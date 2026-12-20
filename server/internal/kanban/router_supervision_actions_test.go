@@ -97,7 +97,7 @@ func TestSupervisionOnRetriesFailedNode(t *testing.T) {
 	}
 	var reason string
 	err = f.store.db.QueryRowContext(context.Background(),
-		`SELECT json_extract(payload_json,'$.reason') FROM workflow_run_events WHERE run_id=? AND type=? AND node_id=? ORDER BY seq DESC LIMIT 1`,
+		`SELECT json_extract(payload_json,'$.reason') FROM runflow_events WHERE run_id=? AND type=? AND node_id=? ORDER BY seq DESC LIMIT 1`,
 		"run-1", WorkflowEventNodeRetried, "agent-1").Scan(&reason)
 	must(t, err, "node_retried ledger")
 	if reason != "supervisor_retry" {

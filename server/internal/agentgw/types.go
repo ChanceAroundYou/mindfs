@@ -35,7 +35,7 @@ type CallerIdentity struct {
 	RootID        string     `json:"root_id"`
 	SessionKey    string     `json:"session_key"`
 	TaskID        string     `json:"task_id"`
-	RunflowID     string     `json:"workflow_run_id"`
+	RunflowID     string     `json:"runflow_id"`
 	RunflowNodeID string     `json:"node_run_id"`
 	Agent         string     `json:"agent,omitempty"`
 	Role          CallerRole `json:"role"`

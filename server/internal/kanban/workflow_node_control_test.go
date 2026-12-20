@@ -29,7 +29,7 @@ func interruptHarness(t *testing.T, runID string, status, sessionKey string) (*S
 		NodeID: "node-1", Attempt: 1, Status: status, SessionKey: sessionKey,
 	})
 	if _, err := store.db.ExecContext(context.Background(),
-		`UPDATE workflow_node_runs SET session_key = ? WHERE id = ?`, sessionKey, nr.ID); err != nil {
+		`UPDATE runflow_nodes SET session_key = ? WHERE id = ?`, sessionKey, nr.ID); err != nil {
 		t.Fatalf("seed session_key: %v", err)
 	}
 	nr.Status = status
@@ -214,7 +214,7 @@ func TestSendToNodeRejectsRowsNobodyWouldConsume(t *testing.T) {
 				t.Fatalf("claim node run: ok=%v err=%v", ok, err)
 			}
 			if _, err := store.db.ExecContext(ctx,
-				`UPDATE workflow_node_runs SET session_key = ? WHERE id = ?`, tc.session, id); err != nil {
+				`UPDATE runflow_nodes SET session_key = ? WHERE id = ?`, tc.session, id); err != nil {
 				t.Fatalf("seed session_key: %v", err)
 			}
 			act, err := store.AppendTaskActivity(ctx, TaskActivity{

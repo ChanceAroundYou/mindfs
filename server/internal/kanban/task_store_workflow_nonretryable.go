@@ -14,8 +14,8 @@ func (s *TaskStore) RecentSameFailure(ctx context.Context, taskID string) string
 		return ""
 	}
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT nr.output_json FROM workflow_node_runs nr
-		 JOIN workflow_runs w ON w.id = nr.run_id
+		`SELECT nr.output_json FROM runflow_nodes nr
+		 JOIN runflows w ON w.id = nr.run_id
 		 WHERE w.task_id = ? AND w.workflow_id = ? AND nr.status = ?
 		 ORDER BY nr.created_at DESC LIMIT ?`,
 		taskID, WorkflowBuiltInID, RunflowNodeFail, nonRetryableTripThreshold)

@@ -63,7 +63,7 @@ func (s *TaskStore) DecideWorkflowHumanGate(ctx context.Context, run *Runflow, r
 	defer tx.Rollback()
 
 	var current string
-	if err := tx.QueryRowContext(ctx, `SELECT status FROM workflow_node_runs WHERE id=?`, runflowNode.ID).Scan(&current); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT status FROM runflow_nodes WHERE id=?`, runflowNode.ID).Scan(&current); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return RunflowNode{}, false, ErrRunflowNodeNotFound
 		}
@@ -71,7 +71,7 @@ func (s *TaskStore) DecideWorkflowHumanGate(ctx context.Context, run *Runflow, r
 	}
 	if current == status {
 		existing, err := scanRunflowNode(tx.QueryRowContext(ctx,
-			`SELECT `+runflowNodeColumns+` FROM workflow_node_runs WHERE run_id=? AND node_id=? AND loop_path=? AND iteration=? AND attempt=?`,
+			`SELECT `+runflowNodeColumns+` FROM runflow_nodes WHERE run_id=? AND node_id=? AND loop_path=? AND iteration=? AND attempt=?`,
 			run.ID, runflowNode.NodeID, runflowNode.LoopPath, runflowNode.Iteration, runflowNode.Attempt))
 		if err != nil {
 			return RunflowNode{}, false, err
@@ -82,7 +82,7 @@ func (s *TaskStore) DecideWorkflowHumanGate(ctx context.Context, run *Runflow, r
 		return RunflowNode{}, false, ErrWorkflowHumanGateAlreadyDecided
 	}
 	res, err := tx.ExecContext(ctx,
-		`UPDATE workflow_node_runs SET status=?, output_json=?, finished_at=?, updated_at=? WHERE id=? AND status=?`,
+		`UPDATE runflow_nodes SET status=?, output_json=?, finished_at=?, updated_at=? WHERE id=? AND status=?`,
 		status, outputJSON, stamp, stamp, runflowNode.ID, RunflowNodeWaitingUser)
 	if err != nil {
 		return RunflowNode{}, false, err
@@ -112,7 +112,7 @@ func (s *TaskStore) DecideWorkflowHumanGate(ctx context.Context, run *Runflow, r
 		return RunflowNode{}, false, err
 	}
 	updated, err := tx.ExecContext(ctx,
-		`UPDATE workflow_runs SET revision=revision+1,node_states_json=?,node_outputs_json=?,selected_routes_json=?,updated_at=? WHERE id=? AND revision=?`,
+		`UPDATE runflows SET revision=revision+1,node_states_json=?,node_outputs_json=?,selected_routes_json=?,updated_at=? WHERE id=? AND revision=?`,
 		statesJSON, outputsJSON, routesJSON, stamp, run.ID, run.Revision)
 	if err != nil {
 		return RunflowNode{}, false, err
@@ -212,7 +212,7 @@ func (s *TaskStore) AutoApproveTerminalHumanGate(ctx context.Context, run *Runfl
 	}
 	defer tx.Rollback()
 	res, err := tx.ExecContext(ctx,
-		`UPDATE workflow_node_runs SET status=?, output_json=?, finished_at=?, updated_at=? WHERE id=? AND status=?`,
+		`UPDATE runflow_nodes SET status=?, output_json=?, finished_at=?, updated_at=? WHERE id=? AND status=?`,
 		RunflowNodeSuccess, outputJSON, stamp, stamp, runflowNode.ID, RunflowNodeWaitingUser)
 	if err != nil {
 		return RunflowNode{}, false, err
@@ -246,7 +246,7 @@ func (s *TaskStore) AutoApproveTerminalHumanGate(ctx context.Context, run *Runfl
 		return RunflowNode{}, false, err
 	}
 	updated, err := tx.ExecContext(ctx,
-		`UPDATE workflow_runs SET revision=revision+1,node_states_json=?,node_outputs_json=?,selected_routes_json=?,updated_at=? WHERE id=? AND revision=?`,
+		`UPDATE runflows SET revision=revision+1,node_states_json=?,node_outputs_json=?,selected_routes_json=?,updated_at=? WHERE id=? AND revision=?`,
 		statesJSON, outputsJSON, routesJSON, stamp, run.ID, run.Revision)
 	if err != nil {
 		return RunflowNode{}, false, err

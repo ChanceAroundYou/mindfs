@@ -98,7 +98,7 @@ func waitingCommentTargetTx(ctx context.Context, tx *sql.Tx, runID, expected str
 		return RunflowNode{}, false, nil
 	}
 	var graphJSON, statesJSON string
-	if err := tx.QueryRowContext(ctx, `SELECT graph_json, node_states_json FROM workflow_runs WHERE id=?`, runID).Scan(&graphJSON, &statesJSON); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT graph_json, node_states_json FROM runflows WHERE id=?`, runID).Scan(&graphJSON, &statesJSON); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return RunflowNode{}, false, nil
 		}
@@ -114,7 +114,7 @@ func waitingCommentTargetTx(ctx context.Context, tx *sql.Tx, runID, expected str
 	}
 	var n RunflowNode
 	if err := tx.QueryRowContext(ctx,
-		`SELECT id,run_id,node_id,loop_path,iteration,attempt,session_key,status FROM workflow_node_runs WHERE id=? AND run_id=?`,
+		`SELECT id,run_id,node_id,loop_path,iteration,attempt,session_key,status FROM runflow_nodes WHERE id=? AND run_id=?`,
 		expected, runID).Scan(&n.ID, &n.RunID, &n.NodeID, &n.LoopPath, &n.Iteration, &n.Attempt, &n.SessionKey, &n.Status); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return RunflowNode{}, false, nil
@@ -126,7 +126,7 @@ func waitingCommentTargetTx(ctx context.Context, tx *sql.Tx, runID, expected str
 	}
 	var newer int
 	if err := tx.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM workflow_node_runs WHERE run_id=? AND node_id=? AND loop_path=? AND attempt>?`,
+		`SELECT COUNT(*) FROM runflow_nodes WHERE run_id=? AND node_id=? AND loop_path=? AND attempt>?`,
 		runID, n.NodeID, n.LoopPath, n.Attempt).Scan(&newer); err != nil {
 		return RunflowNode{}, false, err
 	}

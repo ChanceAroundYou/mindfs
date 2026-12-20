@@ -98,7 +98,7 @@ func markUnknown(ctx context.Context, store *TaskStore, requestID string) error 
 }
 
 // GetRunflowNode 取 RunflowNode 记录（供恢复/新 attempt 链路检查）。
-// 身份解析 canonical 优先（workflow_node_runs），WP-03 的 node_runs 影子行兜底。
+// 身份解析 canonical 优先（runflow_nodes），WP-03 的 node_runs 影子行兜底。
 func GetRunflowNode(ctx context.Context, store *TaskStore, runflowNodeID string) (RunflowNodeRecord, error) {
 	rec, _, err := ResolveRunflowNode(ctx, store, runflowNodeID)
 	return rec, err

@@ -74,10 +74,10 @@ func (s *TaskStore) CommitWorkflowNodeTransition(ctx context.Context, run *Runfl
 	}
 	if res == nil && n.ExecutionGen > 0 && n.LoopPath == "" && run.NodeStates[n.NodeID] == RunflowNodePending {
 		// 条件重算与重新选中的分支用原节点，投影的 revision CAS 失败时一并回滚。
-		res, err = tx.ExecContext(ctx, `UPDATE workflow_node_runs SET status=?,input_json=?,output_json=?,started_at=?,finished_at=?,updated_at=?,execution_gen=? WHERE id=? AND run_id=? AND node_id=? AND execution_gen=? AND binding_version=? AND status IN (?,?,?,?)`, n.Status, input, output, n.StartedAt.UTC().Format(time.RFC3339Nano), n.FinishedAt.UTC().Format(time.RFC3339Nano), stamp, n.ExecutionGen, n.ID, n.RunID, n.NodeID, n.ExecutionGen-1, n.BindingVersion, RunflowNodeSkipped, RunflowNodeSuccess, RunflowNodeWaitingUser, RunflowNodeFail)
+		res, err = tx.ExecContext(ctx, `UPDATE runflow_nodes SET status=?,input_json=?,output_json=?,started_at=?,finished_at=?,updated_at=?,execution_gen=? WHERE id=? AND run_id=? AND node_id=? AND execution_gen=? AND binding_version=? AND status IN (?,?,?,?)`, n.Status, input, output, n.StartedAt.UTC().Format(time.RFC3339Nano), n.FinishedAt.UTC().Format(time.RFC3339Nano), stamp, n.ExecutionGen, n.ID, n.RunID, n.NodeID, n.ExecutionGen-1, n.BindingVersion, RunflowNodeSkipped, RunflowNodeSuccess, RunflowNodeWaitingUser, RunflowNodeFail)
 	} else if res == nil {
 		res, err = tx.ExecContext(ctx,
-			`INSERT INTO workflow_node_runs(id,run_id,node_id,loop_path,iteration,attempt,agent,model,session_key,status,input_json,output_json,started_at,finished_at,prev_attempt_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,node_id,loop_path,iteration,attempt) DO NOTHING`,
+			`INSERT INTO runflow_nodes(id,run_id,node_id,loop_path,iteration,attempt,agent,model,session_key,status,input_json,output_json,started_at,finished_at,prev_attempt_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,node_id,loop_path,iteration,attempt) DO NOTHING`,
 			n.ID, n.RunID, n.NodeID, n.LoopPath, n.Iteration, n.Attempt, n.Agent, n.Model, n.SessionKey, n.Status, input, output,
 			n.StartedAt.UTC().Format(time.RFC3339Nano), n.FinishedAt.UTC().Format(time.RFC3339Nano), n.PrevAttemptID, stamp, stamp)
 	}
@@ -130,7 +130,7 @@ func (s *TaskStore) CommitWorkflowNodeTransition(ctx context.Context, run *Runfl
 		return RunflowNode{}, false, err
 	}
 	updated, err := tx.ExecContext(ctx,
-		`UPDATE workflow_runs SET revision=revision+1,node_states_json=?,node_outputs_json=?,selected_routes_json=?,updated_at=? WHERE id=? AND revision=?`,
+		`UPDATE runflows SET revision=revision+1,node_states_json=?,node_outputs_json=?,selected_routes_json=?,updated_at=? WHERE id=? AND revision=?`,
 		statesJSON, outputsJSON, routesJSON, stamp, run.ID, run.Revision)
 	if err != nil {
 		return RunflowNode{}, false, err

@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS workflow_node_parks (
 	answer TEXT,
 	parked_at TEXT NOT NULL,
 	answered_at TEXT,
-	FOREIGN KEY (node_run_id) REFERENCES workflow_node_runs(id)
+	FOREIGN KEY (node_run_id) REFERENCES runflow_nodes(id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_parks_task ON workflow_node_parks(task_id, answered);

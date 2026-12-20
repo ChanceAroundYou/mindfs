@@ -12,7 +12,7 @@ import (
 //
 // 与计划 sketch 的差异（都是本仓库的现实约束，不是取舍）：
 //   - 计划里的 WorkflowStore.CreateRun/Execute 不存在：workflow 版本在控制面
-//     WorkflowStore，运行记录却是数据面的 TaskStore 记录（workflow_runs 表），
+//     WorkflowStore，运行记录却是数据面的 TaskStore 记录（runflows 表），
 //     由既有 workflow driver 推进。所以这里 Resolve 版本用 WorkflowStore，
 //     CreateRunflowAndSetEngine 用 TaskStore，执行交给注入的
 //     ActivityWorkflowExecutor 端口；没有端口时 Agent 回复停在 pending，由

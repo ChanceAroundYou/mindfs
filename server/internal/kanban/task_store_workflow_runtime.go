@@ -17,7 +17,7 @@ import (
 
 func (s *TaskStore) RunflowNodeByID(ctx context.Context, id string) (RunflowNode, error) {
 	node, err := scanRunflowNode(s.db.QueryRowContext(ctx,
-		`SELECT `+runflowNodeColumns+` FROM workflow_node_runs WHERE id=?`, id))
+		`SELECT `+runflowNodeColumns+` FROM runflow_nodes WHERE id=?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return RunflowNode{}, ErrRunflowNodeNotFound
 	}
@@ -30,8 +30,8 @@ func (s *TaskStore) RunflowNodeByID(ctx context.Context, id string) (RunflowNode
 func (s *TaskStore) WorkflowNodeHasSession(ctx context.Context, runID, nodeID, sessionKey string) (bool, error) {
 	var count int
 	err := s.db.QueryRowContext(ctx,
-		`SELECT EXISTS(SELECT 1 FROM workflow_node_runs WHERE run_id=?1 AND node_id=?2 AND session_key=?3
- UNION ALL SELECT 1 FROM workflow_run_events WHERE run_id=?1 AND node_id=?2 AND type IN (?4,?5) AND json_extract(payload_json,'$.previous_session_key')=?3)`,
+		`SELECT EXISTS(SELECT 1 FROM runflow_nodes WHERE run_id=?1 AND node_id=?2 AND session_key=?3
+ UNION ALL SELECT 1 FROM runflow_events WHERE run_id=?1 AND node_id=?2 AND type IN (?4,?5) AND json_extract(payload_json,'$.previous_session_key')=?3)`,
 		strings.TrimSpace(runID), strings.TrimSpace(nodeID), strings.TrimSpace(sessionKey), WorkflowEventNodeQueued, WorkflowEventNodeSessionBound).Scan(&count)
 	return count > 0, err
 }
@@ -41,7 +41,7 @@ func (s *TaskStore) WorkflowNodeHasSession(ctx context.Context, runID, nodeID, s
 // rows are history and are never rewritten by cancellation.
 func (s *TaskStore) ListOpenRunflowNodes(ctx context.Context, runID string) ([]RunflowNode, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+runflowNodeColumns+` FROM workflow_node_runs WHERE run_id=? AND status IN (?,?) ORDER BY created_at,id`,
+		`SELECT `+runflowNodeColumns+` FROM runflow_nodes WHERE run_id=? AND status IN (?,?) ORDER BY created_at,id`,
 		runID, RunflowNodeQueued, RunflowNodeRunning)
 	if err != nil {
 		return nil, err
@@ -65,7 +65,7 @@ func (s *TaskStore) ListOpenRunflowNodes(ctx context.Context, runID string) ([]R
 // widens the set.
 func (s *TaskStore) ListCancellableRunflowNodes(ctx context.Context, runID string) ([]RunflowNode, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+runflowNodeColumns+` FROM workflow_node_runs WHERE run_id=? AND status IN (?,?,?) ORDER BY created_at,id`,
+		`SELECT `+runflowNodeColumns+` FROM runflow_nodes WHERE run_id=? AND status IN (?,?,?) ORDER BY created_at,id`,
 		runID, RunflowNodeQueued, RunflowNodeRunning, RunflowNodeWaitingUser)
 	if err != nil {
 		return nil, err
@@ -104,11 +104,11 @@ func (s *TaskStore) transitionRunflowNode(ctx context.Context, n RunflowNode, fr
 	var res sql.Result
 	if resetStart {
 		res, err = tx.ExecContext(ctx,
-			`UPDATE workflow_node_runs SET status=?, execution_gen=execution_gen+1, started_at='', finished_at='', output_json=?, updated_at=? WHERE id=? AND execution_gen=? AND binding_version=? AND status IN (`+sqlPlaceholders(len(from))+`)`,
+			`UPDATE runflow_nodes SET status=?, execution_gen=execution_gen+1, started_at='', finished_at='', output_json=?, updated_at=? WHERE id=? AND execution_gen=? AND binding_version=? AND status IN (`+sqlPlaceholders(len(from))+`)`,
 			append([]any{to, outputJSON, stamp, n.ID, n.ExecutionGen, n.BindingVersion}, statusArgs(from)...)...)
 	} else {
 		res, err = tx.ExecContext(ctx,
-			`UPDATE workflow_node_runs SET status=?, finished_at=?, output_json=?, updated_at=? WHERE id=? AND execution_gen=? AND binding_version=? AND status IN (`+sqlPlaceholders(len(from))+`)`,
+			`UPDATE runflow_nodes SET status=?, finished_at=?, output_json=?, updated_at=? WHERE id=? AND execution_gen=? AND binding_version=? AND status IN (`+sqlPlaceholders(len(from))+`)`,
 			append([]any{to, stamp, outputJSON, stamp, n.ID, n.ExecutionGen, n.BindingVersion}, statusArgs(from)...)...)
 	}
 	if err != nil {
@@ -231,7 +231,7 @@ func (s *TaskStore) ConfirmRunflowNodeVerified(ctx context.Context, n RunflowNod
 	}
 	defer tx.Rollback()
 	res, err := tx.ExecContext(ctx,
-		`UPDATE workflow_node_runs SET output_json=?, updated_at=? WHERE id=? AND status IN (?,?)`,
+		`UPDATE runflow_nodes SET output_json=?, updated_at=? WHERE id=? AND status IN (?,?)`,
 		outputJSON, now.Format(time.RFC3339Nano), n.ID, RunflowNodeSuccess, RunflowNodeSkipped)
 	if err != nil {
 		return false, err

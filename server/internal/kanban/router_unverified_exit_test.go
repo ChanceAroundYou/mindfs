@@ -122,7 +122,7 @@ func TestSettlingUnverifiedNodeKeepsItsOutput(t *testing.T) {
 	}
 	var eventType string
 	if err := store.db.QueryRowContext(ctx,
-		`SELECT type FROM workflow_run_events WHERE node_run_id = ? ORDER BY seq DESC LIMIT 1`, nr.ID,
+		`SELECT type FROM runflow_events WHERE node_run_id = ? ORDER BY seq DESC LIMIT 1`, nr.ID,
 	).Scan(&eventType); err != nil {
 		t.Fatalf("query event: %v", err)
 	}

@@ -248,12 +248,12 @@ func TestClearSessionRefsClearsDeletedNodeSessionFromWorkflowReferences(t *testi
 		t.Fatalf("GetTask: %v", err)
 	}
 	if _, err := store.db.ExecContext(ctx,
-		`INSERT INTO workflow_runs (id, task_id, graph_json, session_key, created_at, updated_at) VALUES (?,?,?,?,?,?)`,
+		`INSERT INTO runflows (id, task_id, graph_json, session_key, created_at, updated_at) VALUES (?,?,?,?,?,?)`,
 		"run-dead", task.ID, `{}`, "sess-node-dead", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"); err != nil {
 		t.Fatalf("insert run: %v", err)
 	}
 	if _, err := store.db.ExecContext(ctx,
-		`INSERT INTO workflow_node_runs (id, run_id, node_id, attempt, session_key, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)`,
+		`INSERT INTO runflow_nodes (id, run_id, node_id, attempt, session_key, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)`,
 		"node-dead", "run-dead", "build", 1, "sess-node-dead", RunflowNodeWaitingUser, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"); err != nil {
 		t.Fatalf("insert node: %v", err)
 	}
@@ -261,10 +261,10 @@ func TestClearSessionRefsClearsDeletedNodeSessionFromWorkflowReferences(t *testi
 		t.Fatalf("ClearSessionRefs: %v", err)
 	}
 	var runKey, nodeKey string
-	if err := store.db.QueryRowContext(ctx, `SELECT session_key FROM workflow_runs WHERE id='run-dead'`).Scan(&runKey); err != nil {
+	if err := store.db.QueryRowContext(ctx, `SELECT session_key FROM runflows WHERE id='run-dead'`).Scan(&runKey); err != nil {
 		t.Fatalf("read run: %v", err)
 	}
-	if err := store.db.QueryRowContext(ctx, `SELECT session_key FROM workflow_node_runs WHERE id='node-dead'`).Scan(&nodeKey); err != nil {
+	if err := store.db.QueryRowContext(ctx, `SELECT session_key FROM runflow_nodes WHERE id='node-dead'`).Scan(&nodeKey); err != nil {
 		t.Fatalf("read node: %v", err)
 	}
 	if runKey != "" || nodeKey != "" {

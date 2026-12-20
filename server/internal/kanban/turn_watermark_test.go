@@ -91,12 +91,12 @@ VALUES ('act-live', 'task-flush', ?, 'agent_reply', 'assistant', ?, 'sess-flush'
 		t.Fatalf("insert activity: %v", err)
 	}
 	if _, err := store.db.ExecContext(ctx, `
-INSERT INTO workflow_runs (id, task_id, graph_json, created_at, updated_at)
+INSERT INTO runflows (id, task_id, graph_json, created_at, updated_at)
 VALUES ('run-flush', 'task-flush', '{}', '2026-11-22T11:00:00Z', '2026-11-22T11:00:00Z')`); err != nil {
 		t.Fatalf("insert run: %v", err)
 	}
 	if _, err := store.db.ExecContext(ctx, `
-INSERT INTO workflow_node_runs (id, run_id, node_id, session_key, status, created_at, updated_at)
+INSERT INTO runflow_nodes (id, run_id, node_id, session_key, status, created_at, updated_at)
 VALUES ('nr-flush', 'run-flush', 'agent1', 'sess-flush', ?, '2026-11-22T11:00:00Z', '2026-11-22T11:00:00Z')`,
 		RunflowNodeRunning); err != nil {
 		t.Fatalf("insert node run: %v", err)
@@ -110,7 +110,7 @@ VALUES ('nr-flush', 'run-flush', 'agent1', 'sess-flush', ?, '2026-11-22T11:00:00
 		t.Fatalf("read activity stamp: %v", err)
 	}
 	if err := store.db.QueryRowContext(ctx,
-		`SELECT last_output_at FROM workflow_node_runs WHERE id = 'nr-flush'`).Scan(&nodeStamp); err != nil {
+		`SELECT last_output_at FROM runflow_nodes WHERE id = 'nr-flush'`).Scan(&nodeStamp); err != nil {
 		t.Fatalf("read node run stamp: %v", err)
 	}
 	want := stamp.Format(time.RFC3339Nano)

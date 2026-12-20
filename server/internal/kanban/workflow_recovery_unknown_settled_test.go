@@ -36,7 +36,7 @@ func TestStartupReconcileEmitsForExplicitRun(t *testing.T) {
 		Nodes: []WorkflowNode{{ID: "plan", Kind: NodeKindAgent, Params: map[string]any{"prompt": "规划"}}},
 	})
 	if _, err := store.db.ExecContext(ctx,
-		`UPDATE workflow_runs SET triggered_by = ? WHERE id = ?`, WorkflowTriggeredByUser, run.ID); err != nil {
+		`UPDATE runflows SET triggered_by = ? WHERE id = ?`, WorkflowTriggeredByUser, run.ID); err != nil {
 		t.Fatalf("set triggered_by: %v", err)
 	}
 	userAct := &TaskActivity{

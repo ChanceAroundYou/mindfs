@@ -202,8 +202,8 @@ func (s *TaskStore) TaskRuntimeSessionKeys(ctx context.Context, taskID string) (
 	}
 	add(mainKey)
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT DISTINCT nr.session_key FROM workflow_node_runs nr
-		   JOIN workflow_runs r ON r.id = nr.run_id
+		`SELECT DISTINCT nr.session_key FROM runflow_nodes nr
+		   JOIN runflows r ON r.id = nr.run_id
 		  WHERE r.task_id = ? AND nr.session_key != ''`, taskID)
 	if err != nil {
 		return nil, err
@@ -221,9 +221,9 @@ func (s *TaskStore) TaskRuntimeSessionKeys(ctx context.Context, taskID string) (
 		return nil, err
 	}
 	// session_reuse_policy=run（2026-11-20 起的默认）：一轮 Run 的共享会话只记
-	// 在 workflow_runs.session_key 上，节点行反查不到，必须单独收一遍。
+	// 在 runflows.session_key 上，节点行反查不到，必须单独收一遍。
 	rows, err = s.db.QueryContext(ctx,
-		`SELECT DISTINCT session_key FROM workflow_runs WHERE task_id = ? AND session_key != ''`, taskID)
+		`SELECT DISTINCT session_key FROM runflows WHERE task_id = ? AND session_key != ''`, taskID)
 	if err != nil {
 		return nil, err
 	}

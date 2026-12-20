@@ -38,7 +38,7 @@ func (s *TaskStore) RestoreNoRunCancelledNodeStates(ctx context.Context, run *Ru
 	}
 	stamp := time.Now().UTC().Format(time.RFC3339Nano)
 	res, err := s.db.ExecContext(ctx,
-		`UPDATE workflow_runs SET node_states_json=?, revision=revision+1, updated_at=? WHERE id=? AND revision=?`,
+		`UPDATE runflows SET node_states_json=?, revision=revision+1, updated_at=? WHERE id=? AND revision=?`,
 		statesJSON, stamp, run.ID, run.Revision)
 	if err != nil {
 		return false, err

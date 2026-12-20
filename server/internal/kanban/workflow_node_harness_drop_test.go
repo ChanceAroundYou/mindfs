@@ -16,7 +16,7 @@ func columnExists(db *sql.DB, table, column string) bool {
 	return n > 0
 }
 
-// G-WTN: the harness column is gone from workflow_node_runs. Deleting it is
+// G-WTN: the harness column is gone from runflow_nodes. Deleting it is
 // irreversible, so the migration snapshots the DB with VACUUM INTO on the
 // persistent disk (next to the DB file) before dropping.
 func TestHarnessColumnDropBacksUpBeforeDeleting(t *testing.T) {
@@ -33,10 +33,10 @@ func TestHarnessColumnDropBacksUpBeforeDeleting(t *testing.T) {
 	if err != nil {
 		t.Fatalf("taskDBPath: %v", err)
 	}
-	if _, err := store.db.Exec(`ALTER TABLE workflow_node_runs ADD COLUMN harness TEXT NOT NULL DEFAULT ''`); err != nil {
+	if _, err := store.db.Exec(`ALTER TABLE runflow_nodes ADD COLUMN harness TEXT NOT NULL DEFAULT ''`); err != nil {
 		t.Fatalf("re-add legacy column: %v", err)
 	}
-	seed := `INSERT INTO workflow_node_runs(id,run_id,node_id,attempt,agent,harness,model,status,created_at,updated_at) ` +
+	seed := `INSERT INTO runflow_nodes(id,run_id,node_id,attempt,agent,harness,model,status,created_at,updated_at) ` +
 		`VALUES('nr-legacy','run-1','a',1,'claude','claude','sonnet','success','2026-12-18T00:00:00Z','2026-12-18T00:00:00Z')`
 	if _, err := store.db.Exec(seed); err != nil {
 		t.Fatalf("seed legacy row: %v", err)
@@ -54,7 +54,7 @@ func TestHarnessColumnDropBacksUpBeforeDeleting(t *testing.T) {
 	}
 	defer func() { _ = migrated.Close() }()
 
-	if columnExists(migrated.db, "workflow_node_runs", "harness") {
+	if columnExists(migrated.db, "runflow_nodes", "harness") {
 		t.Fatal("harness column must be gone after migration")
 	}
 	backup := path + ".pre-harness-drop"
@@ -66,18 +66,18 @@ func TestHarnessColumnDropBacksUpBeforeDeleting(t *testing.T) {
 		t.Fatalf("open backup: %v", err)
 	}
 	defer func() { _ = snap.Close() }()
-	if !columnExists(snap, "workflow_node_runs", "harness") {
+	if !columnExists(snap, "runflow_nodes", "harness") {
 		t.Fatal("backup must predate the drop and still carry the harness column")
 	}
 	var kept string
-	if err := snap.QueryRow(`SELECT agent FROM workflow_node_runs WHERE id='nr-legacy'`).Scan(&kept); err != nil {
+	if err := snap.QueryRow(`SELECT agent FROM runflow_nodes WHERE id='nr-legacy'`).Scan(&kept); err != nil {
 		t.Fatalf("backup row: %v", err)
 	}
 	if kept != "claude" {
 		t.Fatalf("backup agent = %q, want claude", kept)
 	}
 	var runs int
-	if err := migrated.db.QueryRow(`SELECT COUNT(*) FROM workflow_node_runs`).Scan(&runs); err != nil {
+	if err := migrated.db.QueryRow(`SELECT COUNT(*) FROM runflow_nodes`).Scan(&runs); err != nil {
 		t.Fatalf("count after migration: %v", err)
 	}
 	if runs != 1 {

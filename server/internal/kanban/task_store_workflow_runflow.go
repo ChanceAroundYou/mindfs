@@ -87,7 +87,7 @@ func (s *TaskStore) saveRunflowTx(ctx context.Context, tx *sql.Tx, run *Runflow)
 	}
 	var rev int
 	var persistedGraph string
-	if err := tx.QueryRowContext(ctx, `SELECT revision,graph_json FROM workflow_runs WHERE id=?`, run.ID).Scan(&rev, &persistedGraph); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT revision,graph_json FROM runflows WHERE id=?`, run.ID).Scan(&rev, &persistedGraph); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrRunflowNotFound
 		}
@@ -120,7 +120,7 @@ type sqlExec interface {
 // 的：并发写者可能在两者之间推进 revision。SQLite WAL 下这通常表现为 BUSY 错误，
 // 但其他驱动可能静默返回 0 行 —— 一律按冲突处理，绝不让陈旧 revision 悄悄写入。
 func (s *TaskStore) updateRunflowRow(ctx context.Context, ex sqlExec, run *Runflow, nowStr, graph, states, outputs, routes, loops, exits string) error {
-	res, err := ex.ExecContext(ctx, `UPDATE workflow_runs SET revision=revision+1,graph_json=?,graph_hash=?,node_states_json=?,node_outputs_json=?,selected_routes_json=?,loop_state_json=?,loop_exit_expr_json=?,updated_at=? WHERE id=? AND revision=?`, graph, run.GraphHash, states, outputs, routes, loops, exits, nowStr, run.ID, run.Revision)
+	res, err := ex.ExecContext(ctx, `UPDATE runflows SET revision=revision+1,graph_json=?,graph_hash=?,node_states_json=?,node_outputs_json=?,selected_routes_json=?,loop_state_json=?,loop_exit_expr_json=?,updated_at=? WHERE id=? AND revision=?`, graph, run.GraphHash, states, outputs, routes, loops, exits, nowStr, run.ID, run.Revision)
 	if err != nil {
 		return err
 	}

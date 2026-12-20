@@ -70,7 +70,7 @@ func TestCoordinatorBoundedScanWindow(t *testing.T) {
 		// 结算事实：T6 的终态判定优先看 Run 投影，投影没跑完时按「任务仍绑定该
 		// Run 且任务已终态」补解释，这里就是那条路径。
 		f.setTaskStatus(t, taskID, StatusSuccess)
-		if _, err := f.store.db.ExecContext(ctx, `UPDATE workflow_runs SET updated_at = ? WHERE id = ?`,
+		if _, err := f.store.db.ExecContext(ctx, `UPDATE runflows SET updated_at = ? WHERE id = ?`,
 			updatedAt.UTC().Format(routerTimeLayout), runID); err != nil {
 			t.Fatalf("backdate run %s: %v", runID, err)
 		}
@@ -82,7 +82,7 @@ func TestCoordinatorBoundedScanWindow(t *testing.T) {
 	f.addRun(t, "task-3", "run-old-open", WorkflowTriggeredByUser, map[string]string{})
 	f.markOwned(t, "task-3", "run-old-open", "decision-run-old-open")
 	f.addRunflowNode(t, RunflowNode{ID: "nr-gate", RunID: "run-old-open", NodeID: "gate-1", Attempt: 1, Status: RunflowNodeWaitingUser})
-	if _, err := f.store.db.ExecContext(ctx, `UPDATE workflow_runs SET updated_at = ? WHERE id = ?`,
+	if _, err := f.store.db.ExecContext(ctx, `UPDATE runflows SET updated_at = ? WHERE id = ?`,
 		now.Add(-2*time.Hour).Format(routerTimeLayout), "run-old-open"); err != nil {
 		t.Fatalf("backdate run-old-open: %v", err)
 	}

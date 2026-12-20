@@ -18,9 +18,9 @@ func (s *TaskStore) RebindWorkflowNodeSession(ctx context.Context, runflowNode R
 	}
 	defer tx.Rollback()
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	res, err := tx.ExecContext(ctx, `UPDATE workflow_node_runs SET session_key=?, binding_version=binding_version+1, updated_at=?
+	res, err := tx.ExecContext(ctx, `UPDATE runflow_nodes SET session_key=?, binding_version=binding_version+1, updated_at=?
 WHERE id=? AND status IN (?,?,?) AND run_id=? AND node_id=? AND session_key=? AND binding_version=? AND execution_gen=?
-  AND attempt = (SELECT MAX(attempt) FROM workflow_node_runs WHERE run_id=? AND node_id=?)`,
+  AND attempt = (SELECT MAX(attempt) FROM runflow_nodes WHERE run_id=? AND node_id=?)`,
 		sessionKey, now, runflowNode.ID, RunflowNodeFail, RunflowNodeUnknown, RunflowNodeCancelled,
 		runflowNode.RunID, runflowNode.NodeID, runflowNode.SessionKey, runflowNode.BindingVersion, runflowNode.ExecutionGen, runflowNode.RunID, runflowNode.NodeID)
 	if err != nil {
@@ -59,7 +59,7 @@ func (s *TaskStore) WorkflowNodesWithHistory(ctx context.Context, runID string) 
 		byID[nodes[i].ID] = &nodes[i]
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT node_run_id,json_extract(payload_json,'$.previous_session_key') AS previous
- FROM workflow_run_events WHERE run_id=? AND type IN (?,?) AND previous<>''
+ FROM runflow_events WHERE run_id=? AND type IN (?,?) AND previous<>''
  GROUP BY node_run_id,previous ORDER BY MAX(seq) DESC`, runID, WorkflowEventNodeSessionBound, WorkflowEventNodeQueued)
 	if err != nil {
 		return nil, err

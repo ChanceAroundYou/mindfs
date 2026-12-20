@@ -102,9 +102,9 @@ func TestActivityService_RunflowFailure_UnknownRun(t *testing.T) {
 	}
 }
 
-// Step 1 migration: an existing workflow_runs table must gain triggered_by and
+// Step 1 migration: an existing runflows table must gain triggered_by and
 // activity_id without losing its rows. This is the Go-migration equivalent of
-// the plan's 007_workflow_runs_activity.sql (this repo has no SQL migrations).
+// the plan's 007_runflows_activity.sql (this repo has no SQL migrations).
 func TestMigrationRunflowsActivityColumns(t *testing.T) {
 	root := fs.NewRootInfo("legacy-run-root", "legacy-run-root", t.TempDir())
 	path, err := taskDBPath(root)
@@ -119,14 +119,14 @@ func TestMigrationRunflowsActivityColumns(t *testing.T) {
 		t.Fatalf("open raw db: %v", err)
 	}
 	if _, err := raw.Exec(`
-CREATE TABLE workflow_runs (
+CREATE TABLE runflows (
  id TEXT PRIMARY KEY, task_id TEXT NOT NULL, version TEXT NOT NULL DEFAULT '',
  revision INTEGER NOT NULL DEFAULT 1, graph_json TEXT NOT NULL,
  node_states_json TEXT NOT NULL DEFAULT '{}', node_outputs_json TEXT NOT NULL DEFAULT '{}',
  selected_routes_json TEXT NOT NULL DEFAULT '{}', loop_state_json TEXT NOT NULL DEFAULT '{}',
  loop_exit_expr_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
-INSERT INTO workflow_runs(id,task_id,version,revision,graph_json,created_at,updated_at)
+INSERT INTO runflows(id,task_id,version,revision,graph_json,created_at,updated_at)
 VALUES('legacy-run','legacy-task','',1,'{"nodes":[{"id":"n","kind":"agent"}]}','2026-11-10T00:00:00Z','2026-11-10T00:00:00Z');
 `); err != nil {
 		t.Fatalf("seed old schema: %v", err)
@@ -140,10 +140,10 @@ VALUES('legacy-run','legacy-task','',1,'{"nodes":[{"id":"n","kind":"agent"}]}','
 		t.Fatalf("NewTaskStore after old schema: %v", err)
 	}
 	defer store.Close()
-	columns := tableColumns(t, store.db, "workflow_runs")
+	columns := tableColumns(t, store.db, "runflows")
 	for _, col := range []string{"triggered_by", "activity_id"} {
 		if !columns[col] {
-			t.Fatalf("workflow_runs missing migrated column %q", col)
+			t.Fatalf("runflows missing migrated column %q", col)
 		}
 	}
 	old, err := store.RunflowByID(context.Background(), "legacy-run")

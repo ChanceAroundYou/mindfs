@@ -264,7 +264,7 @@ func TestRouterJourneyScenario2MidExecutionReplanAndContinue(t *testing.T) {
 		t.Fatalf("task status = %s, want %s", task.Status, StatusSuccess)
 	}
 	if task.RunflowID != run.ID {
-		t.Fatalf("task workflow_run_id = %q, want %q", task.RunflowID, run.ID)
+		t.Fatalf("task runflow_id = %q, want %q", task.RunflowID, run.ID)
 	}
 	completion, report := journeyCompletionReport(t, f)
 	if completion.Status != CompletionStatusCompleted || completion.DecisionID != third.ID || completion.RunID != run.ID {

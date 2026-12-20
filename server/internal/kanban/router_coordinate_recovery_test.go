@@ -333,7 +333,7 @@ func TestRecoveryDelayedOldRunEventKeepsNewRun(t *testing.T) {
 		"agent-1": RunflowNodeSuccess, "gate-1": RunflowNodeSuccess, "agent-2": RunflowNodeSuccess,
 	})
 	// 早于扫描窗口：有界扫描不会替它补事件，本用例只关心迟到事件的消费。
-	if _, err := f.store.db.ExecContext(ctx, `UPDATE workflow_runs SET updated_at = ? WHERE id = ?`,
+	if _, err := f.store.db.ExecContext(ctx, `UPDATE runflows SET updated_at = ? WHERE id = ?`,
 		time.Now().UTC().Add(-2*time.Hour).Format(routerTimeLayout), "run-old"); err != nil {
 		t.Fatalf("backdate run-old: %v", err)
 	}

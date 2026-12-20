@@ -54,7 +54,7 @@ func TestSchemaMigrationConvergesLegacyAndFresh(t *testing.T) {
 	tables := []string{
 		"tasks", "task_activities", "continue_requests", "node_runs", "outbox_items",
 		"router_sessions", "router_decisions", "router_task_state", "router_launch_effects",
-		"router_events", "workflow_runs", "workflow_node_runs", "workflow_run_events",
+		"router_events", "runflows", "runflow_nodes", "runflow_events",
 		"task_worktrees", "task_execution_engines",
 	}
 	for _, table := range tables {

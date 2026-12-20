@@ -10,7 +10,7 @@ import (
 // TaskIDForSession 反查绑定了该会话的任务。
 //
 // TaskIDForMainSession 只看 tasks.main_session_key，覆盖不了节点会话与委派会话：
-// 一轮工作流跑在独立会话里（workflow_runs.session_key / workflow_node_runs 的
+// 一轮工作流跑在独立会话里（runflows.session_key / runflow_nodes 的
 // session_key），Agent 也可能在别的会话里替任务干活（task_activities.session_key）。
 // 会话回合结算（turn_settled）要覆盖「任务绑定的任何会话」，所以反查必须走全这
 // 四条绑定，而不是只认主会话。
@@ -56,9 +56,9 @@ func (s *TaskStore) taskIDForSession(ctx context.Context, sessionKey string, inc
 	lookups := []lookup{
 		{`SELECT id FROM tasks WHERE main_session_key = ? AND root_id = ? LIMIT 1`,
 			[]any{sessionKey, strings.TrimSpace(s.root.ID)}},
-		{`SELECT task_id FROM workflow_runs WHERE session_key = ? ORDER BY created_at DESC LIMIT 1`,
+		{`SELECT task_id FROM runflows WHERE session_key = ? ORDER BY created_at DESC LIMIT 1`,
 			[]any{sessionKey}},
-		{`SELECT r.task_id FROM workflow_node_runs n JOIN workflow_runs r ON r.id = n.run_id
+		{`SELECT r.task_id FROM runflow_nodes n JOIN runflows r ON r.id = n.run_id
 		 WHERE n.session_key = ? ORDER BY n.created_at DESC LIMIT 1`,
 			[]any{sessionKey}},
 		{`SELECT task_id FROM task_activities WHERE session_key = ? ORDER BY created_at DESC LIMIT 1`,

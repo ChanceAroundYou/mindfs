@@ -24,7 +24,7 @@ type LegacyImportRunRef struct {
 // 处理的历史任务，冻结它等于替用户做决定。
 func (s *TaskStore) ListLegacyImportRunsOnTerminalTasks(ctx context.Context) ([]LegacyImportRunRef, error) {
 	rows, err := s.db.QueryContext(ctx, `
-SELECT r.id, r.task_id FROM workflow_runs r JOIN tasks t ON t.id = r.task_id
+SELECT r.id, r.task_id FROM runflows r JOIN tasks t ON t.id = r.task_id
 WHERE r.triggered_by = ? AND t.status IN (?, ?, ?)
 ORDER BY r.task_id, r.id`,
 		WorkflowTriggeredByLegacyImport, StatusSuccess, StatusFail, StatusCancelled)
@@ -47,7 +47,7 @@ ORDER BY r.task_id, r.id`,
 // ListOpenRunflowNodes 只认 queued/running，迁移留下的 pending 行会漏掉。
 func (s *TaskStore) LegacyImportRunOpenNodes(ctx context.Context, runID string) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT DISTINCT node_id FROM workflow_node_runs WHERE run_id = ? AND status IN (?, ?, ?) ORDER BY node_id`,
+		`SELECT DISTINCT node_id FROM runflow_nodes WHERE run_id = ? AND status IN (?, ?, ?) ORDER BY node_id`,
 		strings.TrimSpace(runID), RunflowNodePending, RunflowNodeQueued, RunflowNodeRunning)
 	if err != nil {
 		return nil, err
@@ -101,7 +101,7 @@ func (s *TaskStore) SettleLegacyImportRun(ctx context.Context, runID string, fin
 
 	if len(openNodes) > 0 {
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE workflow_node_runs SET status = ?, finished_at = ?, updated_at = ?
+			`UPDATE runflow_nodes SET status = ?, finished_at = ?, updated_at = ?
 			 WHERE run_id = ? AND status IN (?, ?, ?)`,
 			RunflowNodeCancelled, stamp, stamp, runID, RunflowNodePending, RunflowNodeQueued, RunflowNodeRunning); err != nil {
 			return nil, err
@@ -110,7 +110,7 @@ func (s *TaskStore) SettleLegacyImportRun(ctx context.Context, runID string, fin
 
 	var revision int
 	var statesJSON string
-	if err := tx.QueryRowContext(ctx, `SELECT revision, node_states_json FROM workflow_runs WHERE id = ?`, runID).
+	if err := tx.QueryRowContext(ctx, `SELECT revision, node_states_json FROM runflows WHERE id = ?`, runID).
 		Scan(&revision, &statesJSON); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrRunflowNotFound
@@ -137,7 +137,7 @@ func (s *TaskStore) SettleLegacyImportRun(ctx context.Context, runID string, fin
 			return nil, err
 		}
 		res, err := tx.ExecContext(ctx,
-			`UPDATE workflow_runs SET revision = revision + 1, node_states_json = ?, updated_at = ? WHERE id = ? AND revision = ?`,
+			`UPDATE runflows SET revision = revision + 1, node_states_json = ?, updated_at = ? WHERE id = ? AND revision = ?`,
 			encoded, stamp, runID, revision)
 		if err != nil {
 			return nil, err
@@ -169,7 +169,7 @@ func (s *TaskStore) SettleLegacyImportRun(ctx context.Context, runID string, fin
 // legacyImportProjectionOpen 报这条 Run 的投影里是否还有非终态节点。
 func (s *TaskStore) legacyImportProjectionOpen(ctx context.Context, runID string) (bool, error) {
 	var statesJSON string
-	if err := s.db.QueryRowContext(ctx, `SELECT node_states_json FROM workflow_runs WHERE id = ?`, runID).Scan(&statesJSON); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT node_states_json FROM runflows WHERE id = ?`, runID).Scan(&statesJSON); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, ErrRunflowNotFound
 		}

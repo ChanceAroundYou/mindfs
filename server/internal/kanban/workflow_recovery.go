@@ -174,10 +174,10 @@ func (s *Service) resumeWorkflowNodeMergeAfterRestart(ctx context.Context, store
 func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, store *TaskStore, probe SessionStateProbe) (RecoveryPlan, error) {
 	plan := RecoveryPlan{}
 	rows, err := store.db.QueryContext(ctx,
-		`SELECT e.task_id, e.workflow_run_id, t.status FROM task_execution_engines e
+		`SELECT e.task_id, e.runflow_id, t.status FROM task_execution_engines e
 		 JOIN tasks t ON t.id=e.task_id
-		 JOIN workflow_runs r ON r.id=e.workflow_run_id
-		 WHERE e.engine=? AND e.workflow_run_id<>'' AND r.triggered_by<>? ORDER BY e.task_id`,
+		 JOIN runflows r ON r.id=e.runflow_id
+		 WHERE e.engine=? AND e.runflow_id<>'' AND r.triggered_by<>? ORDER BY e.task_id`,
 		EngineWorkflow, WorkflowTriggeredByLegacyImport)
 	if err != nil {
 		return plan, err

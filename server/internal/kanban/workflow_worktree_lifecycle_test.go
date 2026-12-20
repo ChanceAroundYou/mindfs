@@ -71,7 +71,7 @@ func TestRunflowNodePersistsWorktreeAssociationAcrossReopen(t *testing.T) {
 	}
 }
 
-// 存量任务库的 workflow_node_runs 没有 worktree 列。升级必须用 ALTER 补列，
+// 存量任务库的 runflow_nodes 没有 worktree 列。升级必须用 ALTER 补列，
 // 而不是只改新库的建表语句 —— 否则旧节点第一次执行工作流就炸在扫描上。
 func TestRunflowNodeWorktreeColumnsMigrateExistingDatabase(t *testing.T) {
 	ctx := context.Background()
@@ -89,14 +89,14 @@ func TestRunflowNodeWorktreeColumnsMigrateExistingDatabase(t *testing.T) {
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	for _, ddl := range []string{
-		`CREATE TABLE workflow_runs (
+		`CREATE TABLE runflows (
  id TEXT PRIMARY KEY, task_id TEXT NOT NULL, version TEXT NOT NULL DEFAULT '',
  revision INTEGER NOT NULL DEFAULT 1, graph_json TEXT NOT NULL,
  node_states_json TEXT NOT NULL DEFAULT '{}', node_outputs_json TEXT NOT NULL DEFAULT '{}',
  selected_routes_json TEXT NOT NULL DEFAULT '{}', loop_state_json TEXT NOT NULL DEFAULT '{}',
  loop_exit_expr_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 )`,
-		`CREATE TABLE workflow_node_runs (
+		`CREATE TABLE runflow_nodes (
  id TEXT PRIMARY KEY, run_id TEXT NOT NULL, node_id TEXT NOT NULL, loop_path TEXT NOT NULL DEFAULT '',
  iteration INTEGER NOT NULL DEFAULT 0, attempt INTEGER NOT NULL DEFAULT 1,
  agent TEXT NOT NULL DEFAULT '', harness TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '',
@@ -105,7 +105,7 @@ func TestRunflowNodeWorktreeColumnsMigrateExistingDatabase(t *testing.T) {
  prev_attempt_id TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
  UNIQUE(run_id,node_id,loop_path,iteration,attempt)
 )`,
-		`INSERT INTO workflow_node_runs(id,run_id,node_id,attempt,status,created_at,updated_at)
+		`INSERT INTO runflow_nodes(id,run_id,node_id,attempt,status,created_at,updated_at)
  VALUES('legacy-nr','legacy-run','build',1,'queued','` + now + `','` + now + `')`,
 	} {
 		if _, err := raw.Exec(ddl); err != nil {

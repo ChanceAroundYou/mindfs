@@ -16,7 +16,7 @@ import (
 // row must never resurrect a task that is not running on the workflow engine.
 func runflowIDForTaskTx(ctx context.Context, tx *sql.Tx, taskID string) (string, error) {
 	var engine, runID string
-	err := tx.QueryRowContext(ctx, `SELECT engine, workflow_run_id FROM task_execution_engines WHERE task_id=?`, taskID).Scan(&engine, &runID)
+	err := tx.QueryRowContext(ctx, `SELECT engine, runflow_id FROM task_execution_engines WHERE task_id=?`, taskID).Scan(&engine, &runID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -38,7 +38,7 @@ func activeWorkflowAgentNodesTx(ctx context.Context, tx *sql.Tx, runID string) (
 		return nil, nil
 	}
 	var graphJSON string
-	if err := tx.QueryRowContext(ctx, `SELECT graph_json FROM workflow_runs WHERE id=?`, runID).Scan(&graphJSON); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT graph_json FROM runflows WHERE id=?`, runID).Scan(&graphJSON); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
 		}
@@ -50,7 +50,7 @@ func activeWorkflowAgentNodesTx(ctx context.Context, tx *sql.Tx, runID string) (
 	}
 	agentIDs := workflowAgentNodeIDs(graph)
 	rows, err := tx.QueryContext(ctx,
-		`SELECT id,run_id,node_id,loop_path,iteration,attempt,session_key,status FROM workflow_node_runs WHERE run_id=? AND status=? ORDER BY created_at,id`,
+		`SELECT id,run_id,node_id,loop_path,iteration,attempt,session_key,status FROM runflow_nodes WHERE run_id=? AND status=? ORDER BY created_at,id`,
 		runID, RunflowNodeRunning)
 	if err != nil {
 		return nil, err
@@ -92,7 +92,7 @@ func (s *TaskStore) ActiveWorkflowAgentRunflowNodes(ctx context.Context, runID s
 	}
 	agentIDs := workflowAgentNodeIDs(run.Graph)
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id,run_id,node_id,loop_path,iteration,attempt,session_key,status FROM workflow_node_runs WHERE run_id=? AND status=? ORDER BY created_at,id`,
+		`SELECT id,run_id,node_id,loop_path,iteration,attempt,session_key,status FROM runflow_nodes WHERE run_id=? AND status=? ORDER BY created_at,id`,
 		runID, RunflowNodeRunning)
 	if err != nil {
 		return nil, err

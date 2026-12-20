@@ -27,8 +27,8 @@ func (s *TaskStore) requeueNode(ctx context.Context, source *Runflow, old, next 
 	}
 	defer tx.Rollback()
 	now := time.Now().UTC()
-	res, err := tx.ExecContext(ctx, `UPDATE workflow_node_runs SET status=?,session_key=?,binding_version=?,execution_gen=?,model=?,input_json=?,output_json='{}',started_at='',finished_at='',not_before=?,updated_at=?
- WHERE id=? AND run_id=? AND node_id=? AND status=? AND session_key=? AND binding_version=? AND execution_gen=? AND attempt=(SELECT MAX(attempt) FROM workflow_node_runs WHERE run_id=? AND node_id=? AND loop_path=? AND iteration=?)`, RunflowNodeQueued, next.SessionKey, next.BindingVersion, next.ExecutionGen, next.Model, input, next.NotBefore, now.Format(time.RFC3339Nano), old.ID, old.RunID, old.NodeID, old.Status, old.SessionKey, old.BindingVersion, old.ExecutionGen, old.RunID, old.NodeID, old.LoopPath, old.Iteration)
+	res, err := tx.ExecContext(ctx, `UPDATE runflow_nodes SET status=?,session_key=?,binding_version=?,execution_gen=?,model=?,input_json=?,output_json='{}',started_at='',finished_at='',not_before=?,updated_at=?
+ WHERE id=? AND run_id=? AND node_id=? AND status=? AND session_key=? AND binding_version=? AND execution_gen=? AND attempt=(SELECT MAX(attempt) FROM runflow_nodes WHERE run_id=? AND node_id=? AND loop_path=? AND iteration=?)`, RunflowNodeQueued, next.SessionKey, next.BindingVersion, next.ExecutionGen, next.Model, input, next.NotBefore, now.Format(time.RFC3339Nano), old.ID, old.RunID, old.NodeID, old.Status, old.SessionKey, old.BindingVersion, old.ExecutionGen, old.RunID, old.NodeID, old.LoopPath, old.Iteration)
 	if err != nil {
 		return RunflowNode{}, false, err
 	}
@@ -56,7 +56,7 @@ func (s *TaskStore) requeueNode(ctx context.Context, source *Runflow, old, next 
 	}
 	if n != 1 {
 		if old.Status != RunflowNodeSuccess && answerID == "" {
-			current, err := scanRunflowNode(tx.QueryRowContext(ctx, `SELECT `+runflowNodeColumns+` FROM workflow_node_runs WHERE id=?`, old.ID))
+			current, err := scanRunflowNode(tx.QueryRowContext(ctx, `SELECT `+runflowNodeColumns+` FROM runflow_nodes WHERE id=?`, old.ID))
 			if err != nil {
 				return RunflowNode{}, false, err
 			}
@@ -67,7 +67,7 @@ func (s *TaskStore) requeueNode(ctx context.Context, source *Runflow, old, next 
 
 		return RunflowNode{}, false, ErrRunflowNodeNotActionable
 	}
-	current, err := scanRunflow(tx.QueryRowContext(ctx, `SELECT `+runflowColumns+` FROM workflow_runs WHERE id=?`, old.RunID))
+	current, err := scanRunflow(tx.QueryRowContext(ctx, `SELECT `+runflowColumns+` FROM runflows WHERE id=?`, old.RunID))
 	if err != nil {
 		return RunflowNode{}, false, err
 	}
@@ -92,7 +92,7 @@ func (s *TaskStore) requeueNode(ctx context.Context, source *Runflow, old, next 
 	if err != nil {
 		return RunflowNode{}, false, err
 	}
-	saved, err := scanRunflowNode(tx.QueryRowContext(ctx, `SELECT `+runflowNodeColumns+` FROM workflow_node_runs WHERE id=?`, old.ID))
+	saved, err := scanRunflowNode(tx.QueryRowContext(ctx, `SELECT `+runflowNodeColumns+` FROM runflow_nodes WHERE id=?`, old.ID))
 	if err != nil {
 		return RunflowNode{}, false, err
 	}
@@ -106,7 +106,7 @@ func answeredNodeID(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }, runID, activityID string) (string, error) {
 	var id string
-	err := q.QueryRowContext(ctx, `SELECT node_run_id FROM workflow_run_events WHERE run_id=? AND type IN (?,?) AND json_extract(payload_json,'$.answer_activity_id')=? LIMIT 1`, runID, WorkflowEventNodeQueued, WorkflowEventNodeRetried, activityID).Scan(&id)
+	err := q.QueryRowContext(ctx, `SELECT node_run_id FROM runflow_events WHERE run_id=? AND type IN (?,?) AND json_extract(payload_json,'$.answer_activity_id')=? LIMIT 1`, runID, WorkflowEventNodeQueued, WorkflowEventNodeRetried, activityID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -119,7 +119,7 @@ func advanceLoopNodeTx(ctx context.Context, tx *sql.Tx, n *RunflowNode, input, o
 	if n.LoopPath == "" {
 		return nil, nil
 	}
-	old, err := scanRunflowNode(tx.QueryRowContext(ctx, `SELECT `+runflowNodeColumns+` FROM workflow_node_runs WHERE run_id=? AND node_id=? AND loop_path=? ORDER BY iteration DESC,attempt DESC LIMIT 1`, n.RunID, n.NodeID, n.LoopPath))
+	old, err := scanRunflowNode(tx.QueryRowContext(ctx, `SELECT `+runflowNodeColumns+` FROM runflow_nodes WHERE run_id=? AND node_id=? AND loop_path=? ORDER BY iteration DESC,attempt DESC LIMIT 1`, n.RunID, n.NodeID, n.LoopPath))
 	if errors.Is(err, ErrRunflowNodeNotFound) {
 		return nil, nil
 	}
@@ -133,7 +133,7 @@ func advanceLoopNodeTx(ctx context.Context, tx *sql.Tx, n *RunflowNode, input, o
 		return nil, ErrRunConflict
 	}
 	var raw string
-	if err := tx.QueryRowContext(ctx, `SELECT loop_state_json FROM workflow_runs WHERE id=?`, n.RunID).Scan(&raw); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT loop_state_json FROM runflows WHERE id=?`, n.RunID).Scan(&raw); err != nil {
 		return nil, err
 	}
 	loops, err := unmarshalWorkflowJSON[map[string]*LoopState](raw)
@@ -143,7 +143,7 @@ func advanceLoopNodeTx(ctx context.Context, tx *sql.Tx, n *RunflowNode, input, o
 	if cursor := loops[n.LoopPath]; cursor == nil || cursor.Iteration != n.Iteration {
 		return nil, ErrRunConflict
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE workflow_node_runs SET iteration=?,execution_gen=execution_gen+1,status=?,input_json=?,output_json=?,started_at=?,finished_at=?,not_before='',updated_at=? WHERE id=? AND iteration=? AND execution_gen=? AND binding_version=? AND status=?`, n.Iteration, n.Status, input, output, started, finished, stamp, old.ID, old.Iteration, old.ExecutionGen, old.BindingVersion, old.Status)
+	res, err := tx.ExecContext(ctx, `UPDATE runflow_nodes SET iteration=?,execution_gen=execution_gen+1,status=?,input_json=?,output_json=?,started_at=?,finished_at=?,not_before='',updated_at=? WHERE id=? AND iteration=? AND execution_gen=? AND binding_version=? AND status=?`, n.Iteration, n.Status, input, output, started, finished, stamp, old.ID, old.Iteration, old.ExecutionGen, old.BindingVersion, old.Status)
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +156,7 @@ func advanceLoopNodeTx(ctx context.Context, tx *sql.Tx, n *RunflowNode, input, o
 	if err != nil {
 		return nil, err
 	}
-	current, err := scanRunflowNode(tx.QueryRowContext(ctx, `SELECT `+runflowNodeColumns+` FROM workflow_node_runs WHERE id=?`, old.ID))
+	current, err := scanRunflowNode(tx.QueryRowContext(ctx, `SELECT `+runflowNodeColumns+` FROM runflow_nodes WHERE id=?`, old.ID))
 	if err != nil {
 		return nil, err
 	}

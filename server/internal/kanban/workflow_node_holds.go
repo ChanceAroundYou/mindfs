@@ -90,8 +90,8 @@ func inQuotaHoldWindow(at, now time.Time) bool {
 func (s *Service) releaseDueNodeHolds(ctx context.Context, store *TaskStore, now time.Time) ([]string, error) {
 	rows, err := store.db.QueryContext(ctx, `
 		SELECT nr.id, nr.run_id, t.status
-		FROM workflow_node_runs nr
-		JOIN workflow_runs wr ON wr.id = nr.run_id
+		FROM runflow_nodes nr
+		JOIN runflows wr ON wr.id = nr.run_id
 		JOIN tasks t ON t.id = wr.task_id
 		WHERE nr.not_before <> '' AND nr.status = ? AND nr.not_before <= ?
 		ORDER BY nr.run_id, nr.id`, RunflowNodeQueued, now.UTC().Format(time.RFC3339))
@@ -122,7 +122,7 @@ func (s *Service) releaseDueNodeHolds(ctx context.Context, store *TaskStore, now
 			continue
 		}
 		if _, err := store.db.ExecContext(ctx,
-			`UPDATE workflow_node_runs SET not_before='', updated_at=? WHERE id=? AND not_before<>''`,
+			`UPDATE runflow_nodes SET not_before='', updated_at=? WHERE id=? AND not_before<>''`,
 			now.UTC().Format(time.RFC3339Nano), row.id); err != nil {
 			return nil, err
 		}

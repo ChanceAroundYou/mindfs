@@ -12,11 +12,11 @@ func TestLatestWorkflowWorkerSessionFollowsMostRecentNodeAttempt(t *testing.T) {
 	store, svc, run, root := newWorkflowCommentFixture(t, "wf-worker-task", "wf-worker-run", workflowCommentTestGraph)
 	build := startWorkflowAgentNode(t, store, run.ID, "build", "sess-build")
 	review := startWorkflowAgentNode(t, store, run.ID, "review", "sess-review")
-	if _, err := store.db.Exec(`UPDATE workflow_node_runs SET worktree_path=? WHERE id=?`, "/wt/review", review.ID); err != nil {
+	if _, err := store.db.Exec(`UPDATE runflow_nodes SET worktree_path=? WHERE id=?`, "/wt/review", review.ID); err != nil {
 		t.Fatalf("set worktree: %v", err)
 	}
 	// 明确把 build 变得更旧，避免同一纳秒内插入时排序不确定。
-	if _, err := store.db.Exec(`UPDATE workflow_node_runs SET updated_at=? WHERE id=?`, "2026-01-01T00:00:00Z", build.ID); err != nil {
+	if _, err := store.db.Exec(`UPDATE runflow_nodes SET updated_at=? WHERE id=?`, "2026-01-01T00:00:00Z", build.ID); err != nil {
 		t.Fatalf("age build: %v", err)
 	}
 

@@ -45,7 +45,7 @@ func TestApplyRouteRecordAcceptanceRejectsMissingBoundRun(t *testing.T) {
 		t.Fatalf("GetTask: %v", err)
 	}
 	if _, err := f.tasks.db.ExecContext(ctx, `
-INSERT INTO task_execution_engines(task_id, engine, workflow_run_id, updated_at)
+INSERT INTO task_execution_engines(task_id, engine, runflow_id, updated_at)
 VALUES(?, ?, ?, ?)`,
 		task.ID, string(EngineWorkflow), "run-missing", time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
 		t.Fatalf("seed engine binding: %v", err)

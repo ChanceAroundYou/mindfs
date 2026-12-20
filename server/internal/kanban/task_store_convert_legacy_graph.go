@@ -407,7 +407,7 @@ func insertLegacyRunTx(ctx context.Context, tx *sql.Tx, conv legacyConversion) e
 		return err
 	}
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO workflow_runs (id, task_id, version, revision, graph_json, node_states_json, node_outputs_json, selected_routes_json, loop_state_json, loop_exit_expr_json, created_at, updated_at, integration_branch, triggered_by, activity_id, graph_hash)
+		`INSERT INTO runflows (id, task_id, version, revision, graph_json, node_states_json, node_outputs_json, selected_routes_json, loop_state_json, loop_exit_expr_json, created_at, updated_at, integration_branch, triggered_by, activity_id, graph_hash)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(id) DO UPDATE SET version=excluded.version, graph_json=excluded.graph_json, graph_hash=excluded.graph_hash, node_states_json=excluded.node_states_json, node_outputs_json=excluded.node_outputs_json, selected_routes_json=excluded.selected_routes_json, loop_state_json=excluded.loop_state_json, loop_exit_expr_json=excluded.loop_exit_expr_json, updated_at=excluded.updated_at, integration_branch=excluded.integration_branch, triggered_by=excluded.triggered_by, activity_id=excluded.activity_id`,
 		run.ID, run.TaskID, run.Version, run.Revision, string(graph), string(states), string(outputs), string(routes), string(loops), string(exits),
@@ -436,7 +436,7 @@ func insertLegacyRunTx(ctx context.Context, tx *sql.Tx, conv legacyConversion) e
 			created = nr.StartedAt
 		}
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO workflow_node_runs (id, run_id, node_id, loop_path, iteration, attempt, agent, model, session_key, status, input_json, output_json, started_at, finished_at, prev_attempt_id, worktree_id, worktree_path, worktree_branch, created_at, updated_at)
+			`INSERT INTO runflow_nodes (id, run_id, node_id, loop_path, iteration, attempt, agent, model, session_key, status, input_json, output_json, started_at, finished_at, prev_attempt_id, worktree_id, worktree_path, worktree_branch, created_at, updated_at)
 			 VALUES (?, ?, ?, '', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', '', '', ?, ?)
 			 ON CONFLICT(id) DO UPDATE SET status=excluded.status, session_key=excluded.session_key, input_json=excluded.input_json, output_json=excluded.output_json, started_at=excluded.started_at, finished_at=excluded.finished_at, updated_at=excluded.updated_at`,
 			nr.ID, nr.RunID, nr.NodeID, nr.Attempt, nr.Agent, nr.Model, nr.SessionKey, nr.Status, string(input), string(output), started, finished,

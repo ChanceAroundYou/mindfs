@@ -33,7 +33,7 @@ var ErrTaskAlreadyWorkflow = errors.New("task already migrated to workflow run")
 type TaskEngine struct {
 	TaskID    string    `json:"task_id"`
 	Engine    string    `json:"engine"`
-	RunflowID string    `json:"workflow_run_id,omitempty"`
+	RunflowID string    `json:"runflow_id,omitempty"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
@@ -49,7 +49,7 @@ func taskEngineOf(ctx context.Context, db *sql.DB, taskID string) (TaskEngine, e
 	var e TaskEngine
 	var ts string
 	err := db.QueryRowContext(ctx,
-		`SELECT task_id, engine, workflow_run_id, updated_at FROM task_execution_engines WHERE task_id=?`, taskID).
+		`SELECT task_id, engine, runflow_id, updated_at FROM task_execution_engines WHERE task_id=?`, taskID).
 		Scan(&e.TaskID, &e.Engine, &e.RunflowID, &ts)
 	if errors.Is(err, sql.ErrNoRows) {
 		return TaskEngine{TaskID: taskID, Engine: EngineConversation}, nil
@@ -70,8 +70,8 @@ func (s *TaskStore) TaskEngine(ctx context.Context, taskID string) (TaskEngine, 
 // 否则会出现引擎切过去却没有 Run 可跑的空窗。
 func setTaskEngine(ctx context.Context, db *sql.DB, taskID, engine, runID string) error {
 	_, err := db.ExecContext(ctx,
-		`INSERT INTO task_execution_engines(task_id, engine, workflow_run_id, updated_at) VALUES(?,?,?,?)
-		 ON CONFLICT(task_id) DO UPDATE SET engine=excluded.engine, workflow_run_id=excluded.workflow_run_id, updated_at=excluded.updated_at`,
+		`INSERT INTO task_execution_engines(task_id, engine, runflow_id, updated_at) VALUES(?,?,?,?)
+		 ON CONFLICT(task_id) DO UPDATE SET engine=excluded.engine, runflow_id=excluded.runflow_id, updated_at=excluded.updated_at`,
 		taskID, engine, runID, nowUTC().Format(time.RFC3339Nano))
 	return err
 }

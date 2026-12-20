@@ -90,19 +90,19 @@ func (s *TaskStore) CreateRunflowAndSetEngine(ctx context.Context, run *Runflow)
 	// 先写 Run 行取得写锁，再读引擎绑定：并发启动时后到事务在此排队，
 	// 直到先到者提交，绑定检查才能看到对方的 Run——「每任务至多一个活跃
 	// Runflow」因此是事务性保证，而不只是检查后写入。检查失败时回滚丢弃本行。
-	_, err = tx.ExecContext(ctx, `INSERT INTO workflow_runs(id,task_id,version,revision,graph_json,node_states_json,node_outputs_json,selected_routes_json,loop_state_json,loop_exit_expr_json,created_at,updated_at,integration_branch,triggered_by,activity_id,session_key,holds_used,graph_hash,workflow_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, run.ID, run.TaskID, run.Version, run.Revision, graph, states, outputs, routes, loops, exits, now, now, strings.TrimSpace(run.IntegrationBranch), strings.TrimSpace(run.TriggeredBy), strings.TrimSpace(run.ActivityID), strings.TrimSpace(run.SessionKey), run.HoldsUsed, run.GraphHash, strings.TrimSpace(run.WorkflowID))
+	_, err = tx.ExecContext(ctx, `INSERT INTO runflows(id,task_id,version,revision,graph_json,node_states_json,node_outputs_json,selected_routes_json,loop_state_json,loop_exit_expr_json,created_at,updated_at,integration_branch,triggered_by,activity_id,session_key,holds_used,graph_hash,workflow_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, run.ID, run.TaskID, run.Version, run.Revision, graph, states, outputs, routes, loops, exits, now, now, strings.TrimSpace(run.IntegrationBranch), strings.TrimSpace(run.TriggeredBy), strings.TrimSpace(run.ActivityID), strings.TrimSpace(run.SessionKey), run.HoldsUsed, run.GraphHash, strings.TrimSpace(run.WorkflowID))
 	if err != nil {
 		return err
 	}
 	var engine, boundRunID string
-	err = tx.QueryRowContext(ctx, `SELECT engine, workflow_run_id FROM task_execution_engines WHERE task_id=?`, run.TaskID).Scan(&engine, &boundRunID)
+	err = tx.QueryRowContext(ctx, `SELECT engine, runflow_id FROM task_execution_engines WHERE task_id=?`, run.TaskID).Scan(&engine, &boundRunID)
 	if err == nil && engine == EngineWorkflow {
 		// D14：历史 Run 可以并存，但绑定中的 Run 必须已结束（投影终态，或每个
 		// 节点都已终态而任务头仍保持待处理），否则同一任务会同时推进两条活运行。
 		// 绑定悬空（run 行不存在）时 fail closed。
 		// 例外：一次性迁移生成的 legacy_import Run 只是审计快照，不是活运行；
 		// 否则一条 waiting_user 的历史任务会永久挡住用户的新留言。
-		bound, berr := scanRunflow(tx.QueryRowContext(ctx, `SELECT `+runflowColumns+` FROM workflow_runs WHERE id=?`, boundRunID))
+		bound, berr := scanRunflow(tx.QueryRowContext(ctx, `SELECT `+runflowColumns+` FROM runflows WHERE id=?`, boundRunID))
 		if berr != nil {
 			return fmt.Errorf("task %s has workflow engine bound to unreadable run %q: %w", run.TaskID, boundRunID, berr)
 		}
@@ -113,7 +113,7 @@ func (s *TaskStore) CreateRunflowAndSetEngine(ctx context.Context, run *Runflow)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO task_execution_engines(task_id,engine,workflow_run_id,updated_at) VALUES(?,?,?,?) ON CONFLICT(task_id) DO UPDATE SET engine=excluded.engine,workflow_run_id=excluded.workflow_run_id,updated_at=excluded.updated_at`, run.TaskID, EngineWorkflow, run.ID, now)
+	_, err = tx.ExecContext(ctx, `INSERT INTO task_execution_engines(task_id,engine,runflow_id,updated_at) VALUES(?,?,?,?) ON CONFLICT(task_id) DO UPDATE SET engine=excluded.engine,runflow_id=excluded.runflow_id,updated_at=excluded.updated_at`, run.TaskID, EngineWorkflow, run.ID, now)
 	if err != nil {
 		return err
 	}
@@ -170,7 +170,7 @@ func (s *TaskStore) RunflowForTask(ctx context.Context, taskID string) (*Runflow
 	if engine.Engine == EngineWorkflow && strings.TrimSpace(engine.RunflowID) != "" {
 		return s.RunflowByID(ctx, engine.RunflowID)
 	}
-	return scanRunflow(s.db.QueryRowContext(ctx, `SELECT `+runflowColumns+` FROM workflow_runs WHERE task_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1`, taskID))
+	return scanRunflow(s.db.QueryRowContext(ctx, `SELECT `+runflowColumns+` FROM runflows WHERE task_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1`, taskID))
 }
 
 // BoundRunflowID 返回任务显式绑定的 Run id；没有绑定返回空串。
@@ -189,7 +189,7 @@ func (s *TaskStore) BoundRunflowID(ctx context.Context, taskID string) (string, 
 
 // ListRunflowsForTask returns the task's run history, newest first.
 func (s *TaskStore) ListRunflowsForTask(ctx context.Context, taskID string) ([]*Runflow, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+runflowColumns+` FROM workflow_runs WHERE task_id=? ORDER BY created_at DESC,rowid DESC`, taskID)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+runflowColumns+` FROM runflows WHERE task_id=? ORDER BY created_at DESC,rowid DESC`, taskID)
 	if err != nil {
 		return nil, err
 	}
@@ -205,13 +205,13 @@ func (s *TaskStore) ListRunflowsForTask(ctx context.Context, taskID string) ([]*
 	return out, rows.Err()
 }
 func (s *TaskStore) RunflowByID(ctx context.Context, runID string) (*Runflow, error) {
-	return scanRunflow(s.db.QueryRowContext(ctx, `SELECT `+runflowColumns+` FROM workflow_runs WHERE id=?`, runID))
+	return scanRunflow(s.db.QueryRowContext(ctx, `SELECT `+runflowColumns+` FROM runflows WHERE id=?`, runID))
 }
 
 // RunflowSessionKey 读这一轮 Run 已经绑定的共享会话，没绑定返回空串。
 func (s *TaskStore) RunflowSessionKey(ctx context.Context, runID string) (string, error) {
 	var key string
-	if err := s.db.QueryRowContext(ctx, `SELECT session_key FROM workflow_runs WHERE id=?`, strings.TrimSpace(runID)).Scan(&key); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT session_key FROM runflows WHERE id=?`, strings.TrimSpace(runID)).Scan(&key); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", ErrRunflowNotFound
 		}
@@ -234,11 +234,11 @@ func (s *TaskStore) SetRunflowSessionKey(ctx context.Context, runID, sessionKey 
 	if runID == "" || sessionKey == "" {
 		return "", errors.New("workflow run id and session key required")
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE workflow_runs SET session_key=? WHERE id=? AND session_key=''`, sessionKey, runID); err != nil {
+	if _, err := s.db.ExecContext(ctx, `UPDATE runflows SET session_key=? WHERE id=? AND session_key=''`, sessionKey, runID); err != nil {
 		return "", err
 	}
 	var current string
-	if err := s.db.QueryRowContext(ctx, `SELECT session_key FROM workflow_runs WHERE id=?`, runID).Scan(&current); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT session_key FROM runflows WHERE id=?`, runID).Scan(&current); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", ErrRunflowNotFound
 		}
@@ -258,7 +258,7 @@ func (s *TaskStore) RunflowIDForSession(ctx context.Context, taskID, sessionKey 
 	}
 	var runID string
 	err := s.db.QueryRowContext(ctx, `
-SELECT id FROM workflow_runs
+SELECT id FROM runflows
  WHERE task_id = ? AND session_key = ?
  ORDER BY created_at DESC, id DESC LIMIT 1`, taskID, sessionKey).Scan(&runID)
 	if err == nil {
@@ -268,8 +268,8 @@ SELECT id FROM workflow_runs
 		return "", err
 	}
 	err = s.db.QueryRowContext(ctx, `
-SELECT r.id FROM workflow_node_runs nr
-  JOIN workflow_runs r ON r.id = nr.run_id
+SELECT r.id FROM runflow_nodes nr
+  JOIN runflows r ON r.id = nr.run_id
  WHERE r.task_id = ? AND nr.session_key = ?
  ORDER BY nr.created_at DESC, nr.id DESC LIMIT 1`, taskID, sessionKey).Scan(&runID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -303,7 +303,7 @@ func (s *TaskStore) LatestTaskSessionKey(ctx context.Context, taskID string) (st
 		return "", err
 	}
 	err = s.db.QueryRowContext(ctx,
-		`SELECT session_key FROM workflow_runs WHERE task_id=? AND session_key != '' ORDER BY created_at DESC,rowid DESC LIMIT 1`,
+		`SELECT session_key FROM runflows WHERE task_id=? AND session_key != '' ORDER BY created_at DESC,rowid DESC LIMIT 1`,
 		taskID).Scan(&key)
 	if err == nil && strings.TrimSpace(key) != "" {
 		return strings.TrimSpace(key), nil

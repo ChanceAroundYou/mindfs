@@ -141,7 +141,7 @@ func TestRetryRollsBackOnProjectionError(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := latestAttemptRow(t, store, run.ID, "worker")
-	if _, err := store.db.Exec(`CREATE TRIGGER fail_projection BEFORE UPDATE ON workflow_runs BEGIN SELECT RAISE(ABORT,'projection failed'); END`); err != nil {
+	if _, err := store.db.Exec(`CREATE TRIGGER fail_projection BEFORE UPDATE ON runflows BEGIN SELECT RAISE(ABORT,'projection failed'); END`); err != nil {
 		t.Fatal(err)
 	}
 	if _, won, err := store.CreateRetryRunflowNode(ctx, run, done); err == nil || won {

@@ -22,7 +22,7 @@ func seedBuiltinRun(t *testing.T, tasks *TaskStore, taskID, runID, at, agent, mo
 		t.Fatalf("marshal graph: %v", err)
 	}
 	if _, err := tasks.db.ExecContext(ctx,
-		`INSERT INTO workflow_runs(id,task_id,version,revision,graph_json,node_states_json,node_outputs_json,selected_routes_json,loop_state_json,loop_exit_expr_json,created_at,updated_at,workflow_id)
+		`INSERT INTO runflows(id,task_id,version,revision,graph_json,node_states_json,node_outputs_json,selected_routes_json,loop_state_json,loop_exit_expr_json,created_at,updated_at,workflow_id)
 		 VALUES(?,?,'',1,?,'{}','{}','{}','{}','{}',?,?,?)`,
 		runID, taskID, graph, at, at, WorkflowBuiltInID); err != nil {
 		t.Fatalf("seed run %s: %v", runID, err)
@@ -95,12 +95,12 @@ func bindEngine(t *testing.T, tasks *TaskStore, taskID, runID string) {
 	t.Helper()
 	ctx := context.Background()
 	if _, err := tasks.db.ExecContext(ctx,
-		`UPDATE workflow_runs SET node_states_json=? WHERE id=?`, `{"start":"fail"}`, runID); err != nil {
+		`UPDATE runflows SET node_states_json=? WHERE id=?`, `{"start":"fail"}`, runID); err != nil {
 		t.Fatalf("terminalize run: %v", err)
 	}
 	if _, err := tasks.db.ExecContext(ctx,
-		`INSERT INTO task_execution_engines(task_id,engine,workflow_run_id,updated_at) VALUES(?,?,?,?)
-		 ON CONFLICT(task_id) DO UPDATE SET engine=excluded.engine, workflow_run_id=excluded.workflow_run_id`,
+		`INSERT INTO task_execution_engines(task_id,engine,runflow_id,updated_at) VALUES(?,?,?,?)
+		 ON CONFLICT(task_id) DO UPDATE SET engine=excluded.engine, runflow_id=excluded.runflow_id`,
 		taskID, EngineWorkflow, runID, "2026-12-17T19:02:00Z"); err != nil {
 		t.Fatalf("bind engine: %v", err)
 	}

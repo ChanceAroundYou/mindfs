@@ -9,7 +9,7 @@ import "context"
 func (s *TaskStore) CountOpenRunflowNodesOnSession(ctx context.Context, runID, sessionKey, excludeID string) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `
-SELECT COUNT(*) FROM workflow_node_runs
+SELECT COUNT(*) FROM runflow_nodes
 WHERE run_id=? AND session_key=? AND id<>?
   AND status NOT IN (?, ?, ?, ?)`,
 		runID, sessionKey, excludeID,

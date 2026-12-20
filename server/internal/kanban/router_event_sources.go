@@ -74,7 +74,7 @@ func (s *Service) ScanRouterEventSources(ctx context.Context, rootID string, now
 	// legacy_import Run 也取出来，但只记 Note 不判定：Notes 需要说明它们为什么
 	// 不产事件，而 SQL 直接过滤掉会让「跳过」变成「不存在」。
 	rows, err := store.db.QueryContext(ctx, `
-SELECT r.id FROM workflow_runs r JOIN tasks t ON t.id = r.task_id
+SELECT r.id FROM runflows r JOIN tasks t ON t.id = r.task_id
 WHERE t.root_id = ? ORDER BY r.created_at ASC, r.id ASC`, rootID)
 	if err != nil {
 		return result, err
@@ -331,7 +331,7 @@ func routerEventInstanceAttempt(ctx context.Context, store *TaskStore, runID str
 	}
 	var wave int
 	var id string
-	err := store.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE((SELECT node_run_id FROM workflow_run_events WHERE run_id=?1 AND type=?2 ORDER BY seq DESC LIMIT 1),'') FROM workflow_run_events WHERE run_id=?1 AND type=?2`, runID, WorkflowEventNodeFailed).Scan(&wave, &id)
+	err := store.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE((SELECT node_run_id FROM runflow_events WHERE run_id=?1 AND type=?2 ORDER BY seq DESC LIMIT 1),'') FROM runflow_events WHERE run_id=?1 AND type=?2`, runID, WorkflowEventNodeFailed).Scan(&wave, &id)
 	if err != nil {
 		return 0, nil, err
 	}

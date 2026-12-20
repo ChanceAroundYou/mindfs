@@ -39,7 +39,7 @@ func newTerminateFixture(t *testing.T) (*TaskStore, *Service, *Runflow, string) 
 		t.Fatalf("set main_session_key: %v", err)
 	}
 	run.SessionKey = "sess-run"
-	if _, err := store.db.ExecContext(ctx, `UPDATE workflow_runs SET session_key=? WHERE id=?`, "sess-run", run.ID); err != nil {
+	if _, err := store.db.ExecContext(ctx, `UPDATE runflows SET session_key=? WHERE id=?`, "sess-run", run.ID); err != nil {
 		t.Fatalf("set run shared session: %v", err)
 	}
 	return store, svc, run, root.ID

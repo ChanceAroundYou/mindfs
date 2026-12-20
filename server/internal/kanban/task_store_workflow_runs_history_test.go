@@ -82,15 +82,15 @@ func TestMigrateRunflowsDropsTaskUniquePreservingHistory(t *testing.T) {
 		t.Fatalf("open raw db: %v", err)
 	}
 	if _, err := raw.Exec(`
-CREATE TABLE workflow_runs (
+CREATE TABLE runflows (
  id TEXT PRIMARY KEY, task_id TEXT NOT NULL UNIQUE, version TEXT NOT NULL DEFAULT '',
  revision INTEGER NOT NULL DEFAULT 1, graph_json TEXT NOT NULL,
  node_states_json TEXT NOT NULL DEFAULT '{}', node_outputs_json TEXT NOT NULL DEFAULT '{}',
  selected_routes_json TEXT NOT NULL DEFAULT '{}', loop_state_json TEXT NOT NULL DEFAULT '{}',
  loop_exit_expr_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
-CREATE INDEX idx_workflow_runs_task ON workflow_runs(task_id);
-INSERT INTO workflow_runs(id,task_id,version,revision,graph_json,node_states_json,node_outputs_json,selected_routes_json,loop_state_json,loop_exit_expr_json,created_at,updated_at)
+CREATE INDEX idx_runflows_task ON runflows(task_id);
+INSERT INTO runflows(id,task_id,version,revision,graph_json,node_states_json,node_outputs_json,selected_routes_json,loop_state_json,loop_exit_expr_json,created_at,updated_at)
 VALUES('legacy-run','legacy-task','',1,'{"nodes":[{"id":"n","kind":"agent"}]}','{}','{}','{}','{}','{}','2026-11-10T00:00:00Z','2026-11-10T00:00:00Z');
 `); err != nil {
 		t.Fatalf("seed old schema: %v", err)
@@ -104,7 +104,7 @@ VALUES('legacy-run','legacy-task','',1,'{"nodes":[{"id":"n","kind":"agent"}]}','
 		t.Fatalf("NewTaskStore after old schema: %v", err)
 	}
 	var ddl string
-	if err := store.db.QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name='workflow_runs'`).Scan(&ddl); err != nil {
+	if err := store.db.QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name='runflows'`).Scan(&ddl); err != nil {
 		t.Fatalf("read migrated ddl: %v", err)
 	}
 	if strings.Contains(ddl, "task_id TEXT NOT NULL UNIQUE") {

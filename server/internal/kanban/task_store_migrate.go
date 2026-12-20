@@ -228,9 +228,9 @@ func (s *TaskStore) dropColumnIfPresent(table, column, backupSuffix string) erro
 	return nil
 }
 
-// dropRunflowNodeHarness 删掉 workflow_node_runs.harness：它和 agent 永远指同一个值。
+// dropRunflowNodeHarness 删掉运行节点表的 harness：它和 agent 永远指同一个值。
 func (s *TaskStore) dropRunflowNodeHarness() error {
-	return s.dropColumnIfPresent("workflow_node_runs", "harness", ".pre-harness-drop")
+	return s.dropColumnIfPresent(s.runflowNodesTable(), "harness", ".pre-harness-drop")
 }
 
 // dropRouterEventHarness 删掉 router_events.harness（G-WTN 的第二半）。
@@ -246,9 +246,12 @@ func (s *TaskStore) migrateSchema() error {
 	if _, err := s.db.Exec(schemaTasksDDL); err != nil {
 		return err
 	}
-	// Execute workflow runs DDL before Park DDL (Park references workflow_node_runs)
-	if _, err := s.db.Exec(schemaRunflowsDDL); err != nil {
-		return err
+	legacyRunflowTables := s.hasTable("workflow_runs") || s.hasTable("workflow_node_runs")
+	// Execute workflow runs DDL before Park DDL (Park references runflow_nodes)
+	if !legacyRunflowTables {
+		if _, err := s.db.Exec(schemaRunflowsDDL); err != nil {
+			return err
+		}
 	}
 	// G-WTL: workflow_workers / workflow_worker_queue / probe_backoff_state 的建表
 	// 已随死代码删除（2026-12-17）。存量库里的这三张表留着不动，新库不再建。
@@ -256,18 +259,19 @@ func (s *TaskStore) migrateSchema() error {
 	if _, err := s.db.Exec(schemaWorkflowNodeParksDDL); err != nil {
 		return err
 	}
-	// G-WTN: workflow_node_runs.harness 退役 —— 它和 agent 永远指同一个值。
+	// G-WTN: runflow_nodes.harness 退役 —— 它和 agent 永远指同一个值。
 	if err := s.dropRunflowNodeHarness(); err != nil {
 		return err
 	}
-	if _, err := s.db.Exec(`ALTER TABLE workflow_node_runs ADD COLUMN binding_version INTEGER NOT NULL DEFAULT 0`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
+	nodesTable := s.runflowNodesTable()
+	if _, err := s.db.Exec(`ALTER TABLE ` + nodesTable + ` ADD COLUMN binding_version INTEGER NOT NULL DEFAULT 0`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
 		return err
 	}
-	if _, err := s.db.Exec(`ALTER TABLE workflow_node_runs ADD COLUMN execution_gen INTEGER NOT NULL DEFAULT 0`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
+	if _, err := s.db.Exec(`ALTER TABLE ` + nodesTable + ` ADD COLUMN execution_gen INTEGER NOT NULL DEFAULT 0`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
 		return err
 	}
-	// G-WSZ: Add unknown_reason column to workflow_node_runs for narrowed unknown semantics
-	if _, err := s.db.Exec(`ALTER TABLE workflow_node_runs ADD COLUMN unknown_reason TEXT NOT NULL DEFAULT ''`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
+	// G-WSZ: Add unknown_reason column for narrowed unknown semantics
+	if _, err := s.db.Exec(`ALTER TABLE ` + nodesTable + ` ADD COLUMN unknown_reason TEXT NOT NULL DEFAULT ''`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
 		return err
 	}
 	if _, err := s.db.Exec(`ALTER TABLE tasks ADD COLUMN create_worktree INTEGER NOT NULL DEFAULT 0`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
@@ -425,7 +429,7 @@ func (s *TaskStore) migrateSchema() error {
 	if err := recordSchemaMigration(s.db, schemaStepRunflows); err != nil {
 		return err
 	}
-	// D13 append-only run ledger。必须在 workflow_runs 之后建（run 行先存在），
+	// D13 append-only run ledger。必须在 runflows 之后建（run 行先存在），
 	// 与投影同库；旧库升级只建新表，不改存量行。
 	if err := s.migrateRunflowEvents(); err != nil {
 		return err

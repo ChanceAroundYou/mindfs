@@ -12,7 +12,7 @@ import (
 func dumpRouterEventTables(t *testing.T, db *sql.DB) string {
 	t.Helper()
 	var b strings.Builder
-	for _, table := range []string{"tasks", "task_execution_engines", "workflow_runs", "workflow_node_runs", "task_activities", "workflow_run_events"} {
+	for _, table := range []string{"tasks", "task_execution_engines", "runflows", "runflow_nodes", "task_activities", "runflow_events"} {
 		rows, err := db.Query(`SELECT * FROM ` + table + ` ORDER BY rowid`)
 		if err != nil {
 			t.Fatalf("dump %s: %v", table, err)

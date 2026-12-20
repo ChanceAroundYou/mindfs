@@ -24,7 +24,7 @@ func nodeStatusHarness(t *testing.T, runID string) (*Service, fs.RootInfo, *Task
 func setNodeStatusTo(t *testing.T, store *TaskStore, nr RunflowNode, status string) string {
 	t.Helper()
 	ctx := context.Background()
-	if _, err := store.db.ExecContext(ctx, `UPDATE workflow_node_runs SET status = ? WHERE id = ?`, status, nr.ID); err != nil {
+	if _, err := store.db.ExecContext(ctx, `UPDATE runflow_nodes SET status = ? WHERE id = ?`, status, nr.ID); err != nil {
 		t.Fatalf("seed status: %v", err)
 	}
 	nr.Status = status
@@ -101,7 +101,7 @@ func TestSetNodeStatusRecordsFromToAndReason(t *testing.T) {
 	ctx := context.Background()
 	var eventType, payload string
 	if err := store.db.QueryRowContext(ctx,
-		`SELECT type, payload_json FROM workflow_run_events WHERE node_run_id = ? ORDER BY seq DESC LIMIT 1`, nr.ID,
+		`SELECT type, payload_json FROM runflow_events WHERE node_run_id = ? ORDER BY seq DESC LIMIT 1`, nr.ID,
 	).Scan(&eventType, &payload); err != nil {
 		t.Fatalf("query event: %v", err)
 	}
@@ -120,7 +120,7 @@ func nodeStatusNow(t *testing.T, store *TaskStore, runflowNodeID string) string 
 	t.Helper()
 	var status string
 	if err := store.db.QueryRowContext(context.Background(),
-		`SELECT status FROM workflow_node_runs WHERE id = ?`, runflowNodeID).Scan(&status); err != nil {
+		`SELECT status FROM runflow_nodes WHERE id = ?`, runflowNodeID).Scan(&status); err != nil {
 		t.Fatalf("query status: %v", err)
 	}
 	return status

@@ -10,7 +10,7 @@ import (
 
 // D13（2026-11-10 用户确认）：最小 typed、append-only 的 run 事件账本。
 // 每个状态迁移与投影更新同事务写一条事件，seq 在 run 内串行分配。
-// 投影（workflow_runs/workflow_node_runs）可重建，账本是恢复与审计的顺序真相。
+// 投影（runflows/runflow_nodes）可重建，账本是恢复与审计的顺序真相。
 const (
 	WorkflowEventNodeQueued       = "node_queued"
 	WorkflowEventNodeStarted      = "node_started"
@@ -83,6 +83,9 @@ type RunflowEvent struct {
 }
 
 func (s *TaskStore) migrateRunflowEvents() error {
+	if s.hasLegacyRunflowSchema() {
+		return nil
+	}
 	_, err := s.db.Exec(schemaRunflowEventsDDL)
 	return err
 }
@@ -99,14 +102,14 @@ func appendRunflowEventTx(ctx context.Context, tx *sql.Tx, ev RunflowEvent) (Run
 		return RunflowEvent{}, err
 	}
 	var seq int64
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq),0)+1 FROM workflow_run_events WHERE run_id = ?`, ev.RunID).Scan(&seq); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq),0)+1 FROM runflow_events WHERE run_id = ?`, ev.RunID).Scan(&seq); err != nil {
 		return RunflowEvent{}, err
 	}
 	created := time.Now().UTC()
 	if !ev.CreatedAt.IsZero() {
 		created = ev.CreatedAt.UTC()
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO workflow_run_events(run_id,seq,type,node_id,node_run_id,attempt,payload_json,created_at) VALUES(?,?,?,?,?,?,?,?)`,
+	if _, err := tx.ExecContext(ctx, `INSERT INTO runflow_events(run_id,seq,type,node_id,node_run_id,attempt,payload_json,created_at) VALUES(?,?,?,?,?,?,?,?)`,
 		ev.RunID, seq, ev.Type, ev.NodeID, ev.RunflowNodeID, ev.Attempt, payload, created.Format(time.RFC3339Nano)); err != nil {
 		return RunflowEvent{}, err
 	}
@@ -142,14 +145,14 @@ func (s *TaskStore) RunflowHasEvent(ctx context.Context, runID, eventType string
 	}
 	var count int
 	if err := s.db.QueryRowContext(ctx,
-		`SELECT COUNT(1) FROM workflow_run_events WHERE run_id=? AND type=?`, runID, eventType).Scan(&count); err != nil {
+		`SELECT COUNT(1) FROM runflow_events WHERE run_id=? AND type=?`, runID, eventType).Scan(&count); err != nil {
 		return false, err
 	}
 	return count > 0, nil
 }
 
 func (s *TaskStore) ListRunflowEvents(ctx context.Context, runID string) ([]RunflowEvent, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT run_id,seq,type,node_id,node_run_id,attempt,payload_json,created_at FROM workflow_run_events WHERE run_id = ? ORDER BY seq ASC`, runID)
+	rows, err := s.db.QueryContext(ctx, `SELECT run_id,seq,type,node_id,node_run_id,attempt,payload_json,created_at FROM runflow_events WHERE run_id = ? ORDER BY seq ASC`, runID)
 	if err != nil {
 		return nil, err
 	}

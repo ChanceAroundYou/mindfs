@@ -380,7 +380,7 @@ WHERE task_id = ? AND trigger_kind = ? AND created_at >= ?`,
 func (s *TaskStore) settlementTarget(ctx context.Context, key string, owner *RunflowNode) (string, string, *RunflowNode, error) {
 	if owner != nil && owner.ID != "" {
 		var taskID string
-		err := s.db.QueryRowContext(ctx, `SELECT task_id FROM task_execution_engines WHERE workflow_run_id=?`, owner.RunID).Scan(&taskID)
+		err := s.db.QueryRowContext(ctx, `SELECT task_id FROM task_execution_engines WHERE runflow_id=?`, owner.RunID).Scan(&taskID)
 		if err == sql.ErrNoRows {
 			return "", "", nil, nil
 		}
@@ -414,9 +414,9 @@ func (s *TaskStore) recordSettlement(ctx context.Context, ev RouterEvent, key st
 	defer tx.Rollback()
 	// 归属验证与入账同事务，防止重开、解绑、换图后接收旧执行的结果。
 	var valid bool
-	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM workflow_node_runs n
- JOIN task_execution_engines e ON e.workflow_run_id=n.run_id
- JOIN workflow_runs r ON r.id=n.run_id AND r.task_id=e.task_id
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM runflow_nodes n
+ JOIN task_execution_engines e ON e.runflow_id=n.run_id
+ JOIN runflows r ON r.id=n.run_id AND r.task_id=e.task_id
  WHERE e.task_id=? AND n.id=? AND n.run_id=? AND n.node_id=? AND n.session_key=?
  AND n.execution_gen=? AND n.binding_version=?)`, ev.TaskID, owner.ID, owner.RunID, owner.NodeID, key, owner.ExecutionGen, owner.BindingVersion).Scan(&valid)
 	if err != nil || !valid {

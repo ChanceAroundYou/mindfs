@@ -14,8 +14,8 @@ func (s *TaskStore) LatestTaskAgentSelection(ctx context.Context, taskID string)
 		return "", "", errors.New("task store unavailable")
 	}
 	row := s.db.QueryRowContext(ctx,
-		`SELECT nr.agent, nr.model FROM workflow_node_runs nr
-		 JOIN workflow_runs w ON w.id = nr.run_id
+		`SELECT nr.agent, nr.model FROM runflow_nodes nr
+		 JOIN runflows w ON w.id = nr.run_id
 		 WHERE w.task_id = ? AND TRIM(nr.agent) <> ''
 		 ORDER BY nr.created_at DESC LIMIT 1`, taskID)
 	if err := row.Scan(&agent, &model); err != nil {

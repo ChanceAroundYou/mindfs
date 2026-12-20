@@ -379,7 +379,7 @@ CREATE INDEX IF NOT EXISTS idx_router_events_task ON router_events(task_id, crea
 
 // 工作流运行快照与 RunflowNode 尝试。
 const schemaRunflowsDDL = `
-CREATE TABLE IF NOT EXISTS workflow_runs (
+CREATE TABLE IF NOT EXISTS runflows (
  id TEXT PRIMARY KEY, task_id TEXT NOT NULL, version TEXT NOT NULL DEFAULT '',
  revision INTEGER NOT NULL DEFAULT 1, graph_json TEXT NOT NULL,
  node_states_json TEXT NOT NULL DEFAULT '{}', node_outputs_json TEXT NOT NULL DEFAULT '{}',
@@ -391,9 +391,9 @@ CREATE TABLE IF NOT EXISTS workflow_runs (
  graph_hash TEXT NOT NULL DEFAULT '',
  workflow_id TEXT NOT NULL DEFAULT ''
 );
-CREATE INDEX IF NOT EXISTS idx_workflow_runs_task ON workflow_runs(task_id);
-CREATE INDEX IF NOT EXISTS idx_workflow_runs_task_created ON workflow_runs(task_id,created_at DESC);
-CREATE TABLE IF NOT EXISTS workflow_node_runs (
+CREATE INDEX IF NOT EXISTS idx_runflows_task ON runflows(task_id);
+CREATE INDEX IF NOT EXISTS idx_runflows_task_created ON runflows(task_id,created_at DESC);
+CREATE TABLE IF NOT EXISTS runflow_nodes (
  id TEXT PRIMARY KEY, run_id TEXT NOT NULL, node_id TEXT NOT NULL, loop_path TEXT NOT NULL DEFAULT '',
  iteration INTEGER NOT NULL DEFAULT 0, attempt INTEGER NOT NULL DEFAULT 1,
  agent TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '',
@@ -405,12 +405,12 @@ CREATE TABLE IF NOT EXISTS workflow_node_runs (
  not_before TEXT NOT NULL DEFAULT '', last_output_at TEXT NOT NULL DEFAULT '',
  UNIQUE(run_id,node_id,loop_path,iteration,attempt)
 );
-CREATE INDEX IF NOT EXISTS idx_workflow_node_runs_run ON workflow_node_runs(run_id,created_at);
+CREATE INDEX IF NOT EXISTS idx_runflow_nodes_run ON runflow_nodes(run_id,created_at);
 `
 
 // append-only 的 Run 事件账本。
 const schemaRunflowEventsDDL = `
-CREATE TABLE IF NOT EXISTS workflow_run_events (
+CREATE TABLE IF NOT EXISTS runflow_events (
 	run_id TEXT NOT NULL,
 	seq INTEGER NOT NULL,
 	type TEXT NOT NULL,
@@ -421,7 +421,7 @@ CREATE TABLE IF NOT EXISTS workflow_run_events (
 	created_at TEXT NOT NULL,
 	PRIMARY KEY (run_id, seq)
 );
-CREATE INDEX IF NOT EXISTS idx_workflow_run_events_node ON workflow_run_events(run_id, node_id, node_run_id, seq);
+CREATE INDEX IF NOT EXISTS idx_runflow_events_node ON runflow_events(run_id, node_id, node_run_id, seq);
 `
 
 // 多 worktree 注册表。
@@ -451,7 +451,7 @@ const schemaTaskEnginesDDL = `
 CREATE TABLE IF NOT EXISTS task_execution_engines (
 	task_id TEXT PRIMARY KEY,
 	engine TEXT NOT NULL DEFAULT 'legacy',
-	workflow_run_id TEXT NOT NULL DEFAULT '',
+	runflow_id TEXT NOT NULL DEFAULT '',
 	updated_at TEXT NOT NULL
 );
 `

@@ -16,7 +16,7 @@ import (
 // 表本身早在 workflow 原型（migrateComments）时就已存在，这里只做加列。
 //
 // 与计划的字段映射：
-//   - workflow_run_id → 既有 run_id 列（TaskActivity.RunID）。两者指同一关系，
+//   - runflow_id → 既有 run_id 列（TaskActivity.RunID）。两者指同一关系，
 //     不新增第二列，避免同一语义两份真相。
 //   - created_at/updated_at 沿用本表既有的 TEXT RFC3339Nano 表示（存量行如此），
 //     不改成 INTEGER 毫秒，否则存量活动流会读不出来。

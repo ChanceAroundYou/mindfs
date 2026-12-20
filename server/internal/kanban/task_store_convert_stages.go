@@ -349,7 +349,7 @@ func activityExistsTx(ctx context.Context, tx *sql.Tx, taskID, activityID string
 
 func taskEngineTx(ctx context.Context, tx *sql.Tx, taskID string) (string, string, error) {
 	var engine, runID string
-	err := tx.QueryRowContext(ctx, `SELECT engine, workflow_run_id FROM task_execution_engines WHERE task_id=?`, taskID).Scan(&engine, &runID)
+	err := tx.QueryRowContext(ctx, `SELECT engine, runflow_id FROM task_execution_engines WHERE task_id=?`, taskID).Scan(&engine, &runID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return EngineConversation, "", nil
 	}
@@ -447,8 +447,8 @@ func upsertLegacyEngineTx(ctx context.Context, tx *sql.Tx, taskID string, run *R
 		_, err := tx.ExecContext(ctx, `DELETE FROM task_execution_engines WHERE task_id=?`, taskID)
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO task_execution_engines(task_id,engine,workflow_run_id,updated_at) VALUES(?,?,?,?)
-	 ON CONFLICT(task_id) DO UPDATE SET engine=excluded.engine, workflow_run_id=excluded.workflow_run_id, updated_at=excluded.updated_at`,
+	_, err := tx.ExecContext(ctx, `INSERT INTO task_execution_engines(task_id,engine,runflow_id,updated_at) VALUES(?,?,?,?)
+	 ON CONFLICT(task_id) DO UPDATE SET engine=excluded.engine, runflow_id=excluded.runflow_id, updated_at=excluded.updated_at`,
 		taskID, EngineWorkflow, run.ID, now.UTC().Format(time.RFC3339Nano))
 	return err
 }

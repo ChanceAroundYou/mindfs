@@ -41,7 +41,7 @@ func TestWorkflowAgentNodeUsesWorkflowRunner(t *testing.T) {
 	}
 	run := &Runflow{ID: "wf-runner-run", TaskID: "wf-runner-task", Revision: 1,
 		Graph: WorkflowDefinition{Nodes: []WorkflowNode{{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "实现登录页", "session_reuse_policy": "run"}}}}}
-	// session_reuse_policy=run 的「先到先得」要写回 workflow_runs.session_key，
+	// session_reuse_policy=run 的「先到先得」要写回 runflows.session_key，
 	// 所以 Run 必须是持久化的行——生产路径里它本来就由 driver 从库里读出来。
 	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatalf("CreateRunflowAndSetEngine: %v", err)

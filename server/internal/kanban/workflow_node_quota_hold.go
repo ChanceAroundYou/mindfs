@@ -35,7 +35,7 @@ func (s *TaskStore) IncrementRunflowHolds(ctx context.Context, runID string, cap
 		return false, 0, errors.New("workflow run id required")
 	}
 	res, err := s.db.ExecContext(ctx,
-		`UPDATE workflow_runs SET holds_used = holds_used + 1 WHERE id=? AND holds_used < ?`, runID, cap)
+		`UPDATE runflows SET holds_used = holds_used + 1 WHERE id=? AND holds_used < ?`, runID, cap)
 	if err != nil {
 		return false, 0, err
 	}
@@ -44,7 +44,7 @@ func (s *TaskStore) IncrementRunflowHolds(ctx context.Context, runID string, cap
 	} else if n == 0 {
 		// 行不存在也是 0：区分「额度用完」与「没有这轮 Run」，后者是真的错。
 		var used int
-		if err := s.db.QueryRowContext(ctx, `SELECT holds_used FROM workflow_runs WHERE id=?`, runID).Scan(&used); err != nil {
+		if err := s.db.QueryRowContext(ctx, `SELECT holds_used FROM runflows WHERE id=?`, runID).Scan(&used); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return false, 0, ErrRunflowNotFound
 			}
@@ -53,7 +53,7 @@ func (s *TaskStore) IncrementRunflowHolds(ctx context.Context, runID string, cap
 		return false, used, nil
 	}
 	var used int
-	if err := s.db.QueryRowContext(ctx, `SELECT holds_used FROM workflow_runs WHERE id=?`, runID).Scan(&used); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT holds_used FROM runflows WHERE id=?`, runID).Scan(&used); err != nil {
 		return true, 0, err
 	}
 	return true, used, nil

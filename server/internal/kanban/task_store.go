@@ -328,11 +328,11 @@ func (s *TaskStore) ClearSessionRefs(ctx context.Context, taskID, sessionKey str
 		now, taskID, key); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE workflow_runs SET session_key = '', updated_at = ? WHERE task_id = ? AND session_key = ?`,
+	if _, err := tx.ExecContext(ctx, `UPDATE runflows SET session_key = '', updated_at = ? WHERE task_id = ? AND session_key = ?`,
 		now, taskID, key); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE workflow_node_runs SET session_key = '', updated_at = ? WHERE session_key = ? AND run_id IN (SELECT id FROM workflow_runs WHERE task_id = ?)`,
+	if _, err := tx.ExecContext(ctx, `UPDATE runflow_nodes SET session_key = '', updated_at = ? WHERE session_key = ? AND run_id IN (SELECT id FROM runflows WHERE task_id = ?)`,
 		now, key, taskID); err != nil {
 		return err
 	}
@@ -395,9 +395,9 @@ func (s *TaskStore) DeleteTask(ctx context.Context, id string) error {
 	// workflow 的三张表按 run 归属：node_run / run_event 没有 task_id 列，只能先
 	// 按 run_id 子查询。子表必须先删，否则删 run 后子行再也找不到归属。
 	runOwned := []string{
-		`DELETE FROM workflow_run_events WHERE run_id IN (SELECT id FROM workflow_runs WHERE task_id = ?)`,
-		`DELETE FROM workflow_node_runs WHERE run_id IN (SELECT id FROM workflow_runs WHERE task_id = ?)`,
-		`DELETE FROM workflow_runs WHERE task_id = ?`,
+		`DELETE FROM runflow_events WHERE run_id IN (SELECT id FROM runflows WHERE task_id = ?)`,
+		`DELETE FROM runflow_nodes WHERE run_id IN (SELECT id FROM runflows WHERE task_id = ?)`,
+		`DELETE FROM runflows WHERE task_id = ?`,
 	}
 	for _, stmt := range runOwned {
 		if _, err := tx.ExecContext(ctx, stmt, id); err != nil {

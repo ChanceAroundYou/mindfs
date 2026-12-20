@@ -115,7 +115,7 @@ func TestReleaseDueNodeHoldsWakesRun(t *testing.T) {
 	}
 
 	// 任务已取消：到期也不唤醒，避免把终态任务拉回运行。
-	if _, err := store.db.ExecContext(ctx, `UPDATE workflow_node_runs SET not_before=? WHERE id='nr-future'`, past); err != nil {
+	if _, err := store.db.ExecContext(ctx, `UPDATE runflow_nodes SET not_before=? WHERE id='nr-future'`, past); err != nil {
 		t.Fatalf("force due: %v", err)
 	}
 	if _, err := store.db.ExecContext(ctx, `UPDATE tasks SET status=? WHERE id=?`, StatusCancelled, run.TaskID); err != nil {

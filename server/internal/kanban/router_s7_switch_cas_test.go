@@ -14,12 +14,12 @@ import (
 //
 // A08 已有覆盖：新副本不继承旧副本的节点状态/输出/绑定
 // （workflow_runflow_edit_attempt_test.go、workflow_runflow_contract_test.go）、
-// 每任务至多一个活动 Runflow（task_store_workflow_runs_history_test.go）、
+// 每任务至多一个活动 Runflow（task_store_runflows_history_test.go）、
 // supersede 冻结停在 waiting_user 的旧 Run（activity_service_test.go）。
 // 缺的是 §9.3 里那句「旧 Runflow 保留历史可查，不再参与当前调度」：没有任何
 // 测试断言切换之后调度只走新副本、旧副本原地不动、两份副本各自演化。
 //
-// A09 已有覆盖：顺序过期 revision 被拒（task_store_workflow_runs_test.go）、
+// A09 已有覆盖：顺序过期 revision 被拒（task_store_runflows_test.go）、
 // 图编辑 baseRevision 不符（workflow_test.go）、patch 过期 revision
 // （workflow_agent_ops_test.go）、0 行更新按冲突处理
 // （task_store_workflow_run_cas_test.go）、重排队失败整体回滚

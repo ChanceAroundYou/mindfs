@@ -7,7 +7,7 @@ import (
 )
 
 // Regression (task #59, 2026-12-18): run-26260fac51aee14b carried
-// node_states_json={"start":"pending"} while workflow_node_runs had
+// node_states_json={"start":"pending"} while runflow_nodes had
 // start::0:2 running. NodeStates is only written on Run-level transitions
 // (cancel / human gate / runflow patch), never per attempt, so it drifts.
 // The brief read NodeStates first, which meant Router saw a running node as
@@ -74,7 +74,7 @@ func staleProjection(t *testing.T, store *TaskStore, runID string, states map[st
 		t.Fatalf("marshal states: %v", err)
 	}
 	if _, err := store.db.ExecContext(context.Background(),
-		`UPDATE workflow_runs SET node_states_json = ? WHERE id = ?`, encoded, runID); err != nil {
+		`UPDATE runflows SET node_states_json = ? WHERE id = ?`, encoded, runID); err != nil {
 		t.Fatalf("write stale projection: %v", err)
 	}
 }

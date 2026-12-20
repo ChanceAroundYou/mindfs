@@ -353,7 +353,7 @@ func TestRouterJourneyScenario5WorkflowAbstractionReuseInNewTask(t *testing.T) {
 		t.Fatalf("task-2 status = %s, want %s", task2.Status, StatusSuccess)
 	}
 	if task2.RunflowID != run2.ID {
-		t.Fatalf("task-2 workflow_run_id = %q, want %q", task2.RunflowID, run2.ID)
+		t.Fatalf("task-2 runflow_id = %q, want %q", task2.RunflowID, run2.ID)
 	}
 	completion, found, err := f.store.GetTaskCompletion(ctx, "task-2")
 	journeyRequireNoErr(t, err, "GetTaskCompletion(task-2)")

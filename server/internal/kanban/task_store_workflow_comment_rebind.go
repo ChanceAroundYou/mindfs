@@ -26,13 +26,13 @@ func (s *TaskStore) RebindNeedsUserComments(ctx context.Context, taskID, runID, 
 	rows, err := tx.QueryContext(ctx, `
 SELECT request_id FROM continue_requests
 WHERE task_id = ? AND status = ? AND node_run_id IN (
-  SELECT id FROM workflow_node_runs WHERE run_id = ? AND node_id = ?
+  SELECT id FROM runflow_nodes WHERE run_id = ? AND node_id = ?
 ) AND NOT EXISTS (
   SELECT 1 FROM message_queue q
   WHERE q.task_id=continue_requests.task_id AND q.target_kind=?
     AND q.idempotency_key='node:'||continue_requests.comment_id
     AND (q.runflow_id<>? OR q.node_id<>? OR q.target_session_key<>? OR NOT EXISTS (
-      SELECT 1 FROM workflow_node_runs n WHERE n.id=? AND n.run_id=q.runflow_id
+      SELECT 1 FROM runflow_nodes n WHERE n.id=? AND n.run_id=q.runflow_id
         AND n.node_id=q.node_id AND n.session_key=q.target_session_key AND n.binding_version=q.binding_version
     ))
 )`, taskID, ContinueRequestNeedsUser, runID, nodeID, MessageTargetNode, runID, nodeID, sessionKey, runflowNodeID)
@@ -87,7 +87,7 @@ func (s *TaskStore) BindPendingPhaseComments(ctx context.Context, taskID, runID,
 	}
 	var active int
 	if err := s.db.QueryRowContext(ctx, `
-SELECT COUNT(*) FROM workflow_node_runs
+SELECT COUNT(*) FROM runflow_nodes
 WHERE run_id = ? AND status = ? AND session_key <> ''`,
 		runID, RunflowNodeRunning).Scan(&active); err != nil {
 		return 0, err

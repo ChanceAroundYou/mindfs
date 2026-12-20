@@ -99,7 +99,7 @@ func TestLatestTaskSessionKeyOrder(t *testing.T) {
 	}
 }
 
-// 任务归档的级联必须能看见 Run 的共享会话：它只记在 workflow_runs.session_key
+// 任务归档的级联必须能看见 Run 的共享会话：它只记在 runflows.session_key
 // 上，节点行反查不到（2026-11-20 起的默认策略）。漏收会让归档后它继续留在侧栏。
 func TestTaskRelatedSessionKeysIncludesRunSession(t *testing.T) {
 	ctx := context.Background()

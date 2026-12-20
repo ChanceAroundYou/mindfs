@@ -4,7 +4,7 @@
 // 同事务落库），投递结算的唯一实现是 workflow_comments.go 的收敛逻辑。这里
 // 只保留启动恢复与诊断需要的读取路径，以及建表兼容：
 //   - continue_requests: 每条留言对应的幂等执行请求（(task_id, comment_id) 唯一）
-//   - node_runs:         WP-03 遗留 RunflowNode 行，只读兜底（canonical 是 workflow_node_runs）
+//   - node_runs:         WP-03 遗留 RunflowNode 行，只读兜底（canonical 是 runflow_nodes）
 //   - outbox_items:      留言投递的持久投影，随 continue_requests 同步更新
 //
 // 旧版本的 RecordComment/Consume/DrainAfterRunflowNode 与生产投递路径重叠，接线会

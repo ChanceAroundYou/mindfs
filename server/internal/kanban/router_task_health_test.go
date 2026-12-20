@@ -131,12 +131,12 @@ func (f *taskHealthFixture) insertOpenNode(t *testing.T, runID, runflowNodeID st
 	t.Helper()
 	ctx := context.Background()
 	if _, err := f.store.db.ExecContext(ctx, `
-INSERT INTO workflow_runs (id, task_id, graph_json, created_at, updated_at)
+INSERT INTO runflows (id, task_id, graph_json, created_at, updated_at)
 VALUES (?, ?, '{}', '2026-11-22T11:00:00Z', '2026-11-22T11:00:00Z')`, runID, f.taskID); err != nil {
 		t.Fatalf("insert run: %v", err)
 	}
 	if _, err := f.store.db.ExecContext(ctx, `
-INSERT INTO workflow_node_runs (id, run_id, node_id, status, created_at, updated_at)
+INSERT INTO runflow_nodes (id, run_id, node_id, status, created_at, updated_at)
 VALUES (?, ?, 'agent1', ?, '2026-11-22T11:00:00Z', '2026-11-22T11:00:00Z')`, runflowNodeID, runID, RunflowNodeRunning); err != nil {
 		t.Fatalf("insert node run: %v", err)
 	}
@@ -226,14 +226,14 @@ func TestHeartbeatEventMapsToTrigger(t *testing.T) {
 	}
 }
 
-// 显式发起的 Workflow Run 把共享会话写在 workflow_runs.session_key，任务主会话
+// 显式发起的 Workflow Run 把共享会话写在 runflows.session_key，任务主会话
 // 仍是空的。巡检必须把这条会话算进「任务还在跑」，否则会每 5 分钟判一次孤儿。
 func TestTaskHealthSweepTreatsRunflowSessionAsLive(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC)
 	f := newTaskHealthFixture(t, "task-run-live", StatusRunning, "")
 	if _, err := f.store.db.ExecContext(ctx, `
-INSERT INTO workflow_runs (id, task_id, graph_json, created_at, updated_at)
+INSERT INTO runflows (id, task_id, graph_json, created_at, updated_at)
 VALUES ('run-live', ?, '{}', '2026-11-22T11:00:00Z', '2026-11-22T11:00:00Z')`, f.taskID); err != nil {
 		t.Fatalf("insert run: %v", err)
 	}

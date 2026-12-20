@@ -369,7 +369,7 @@ func (s *TaskStore) saveEditedRun(ctx context.Context, run *Runflow, old Workflo
 		if err != nil {
 			return err
 		}
-		res, err := tx.ExecContext(ctx, `UPDATE workflow_node_runs SET status=?,execution_gen=execution_gen+1,model=?,input_json=?,output_json='{}',started_at='',finished_at='',not_before='',updated_at=? WHERE id=? AND run_id=? AND status=? AND execution_gen=? AND session_key=? AND binding_version=? AND NOT EXISTS(SELECT 1 FROM workflow_node_runs newer WHERE newer.run_id=? AND newer.node_id=? AND newer.loop_path='' AND newer.iteration=0 AND newer.attempt>?)`, RunflowNodeQueued, runflowNodeModelForAttempt(run, n), raw, now.Format(time.RFC3339Nano), n.ID, run.ID, n.Status, n.ExecutionGen, n.SessionKey, n.BindingVersion, run.ID, n.NodeID, n.Attempt)
+		res, err := tx.ExecContext(ctx, `UPDATE runflow_nodes SET status=?,execution_gen=execution_gen+1,model=?,input_json=?,output_json='{}',started_at='',finished_at='',not_before='',updated_at=? WHERE id=? AND run_id=? AND status=? AND execution_gen=? AND session_key=? AND binding_version=? AND NOT EXISTS(SELECT 1 FROM runflow_nodes newer WHERE newer.run_id=? AND newer.node_id=? AND newer.loop_path='' AND newer.iteration=0 AND newer.attempt>?)`, RunflowNodeQueued, runflowNodeModelForAttempt(run, n), raw, now.Format(time.RFC3339Nano), n.ID, run.ID, n.Status, n.ExecutionGen, n.SessionKey, n.BindingVersion, run.ID, n.NodeID, n.Attempt)
 		if err != nil {
 			return err
 		}

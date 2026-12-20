@@ -37,11 +37,11 @@ func (s *TaskStore) attachCurrentSessionKeys(ctx context.Context, tasks []Task) 
 		SELECT task_id, session_key, updated_at AS at FROM task_activities
 		WHERE task_id IN (` + placeholders + `) AND TRIM(session_key) <> ''
 		UNION ALL
-		SELECT task_id, session_key, updated_at AS at FROM workflow_runs
+		SELECT task_id, session_key, updated_at AS at FROM runflows
 		WHERE task_id IN (` + placeholders + `) AND TRIM(session_key) <> ''
 		UNION ALL
-		SELECT r.task_id, n.session_key, n.updated_at AS at FROM workflow_node_runs n
-		JOIN workflow_runs r ON r.id = n.run_id
+		SELECT r.task_id, n.session_key, n.updated_at AS at FROM runflow_nodes n
+		JOIN runflows r ON r.id = n.run_id
 		WHERE r.task_id IN (` + placeholders + `) AND TRIM(n.session_key) <> ''
 	) ORDER BY at DESC`
 	queryArgs := make([]any, 0, len(args)*3)

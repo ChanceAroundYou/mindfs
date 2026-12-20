@@ -231,7 +231,7 @@ func TestEditRunflowRollsBackWhenNodeResetFails(t *testing.T) {
 	before, err := store.RunflowByID(ctx, run.ID)
 	must(t, err, "before")
 	for _, op := range []string{"INSERT", "UPDATE"} {
-		_, err = store.db.ExecContext(ctx, `CREATE TRIGGER fail_reset_`+op+` BEFORE `+op+` ON workflow_node_runs BEGIN SELECT RAISE(ABORT,'injected reset failure');END`)
+		_, err = store.db.ExecContext(ctx, `CREATE TRIGGER fail_reset_`+op+` BEFORE `+op+` ON runflow_nodes BEGIN SELECT RAISE(ABORT,'injected reset failure');END`)
 		must(t, err, "inject")
 	}
 	_, err = svc.EditRunflowGraph(ctx, "root", run.TaskID, before.Revision, runflowEditedGraph(t, WorkflowNode{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "edited"}}))

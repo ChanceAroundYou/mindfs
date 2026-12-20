@@ -94,7 +94,7 @@ func (s *TaskStore) DeliverActivityToRunflowNodeSession(ctx context.Context, tas
 
 	var n RunflowNode
 	if err := tx.QueryRowContext(ctx,
-		`SELECT id, run_id, node_id, status, session_key, binding_version FROM workflow_node_runs WHERE id=?`,
+		`SELECT id, run_id, node_id, status, session_key, binding_version FROM runflow_nodes WHERE id=?`,
 		runflowNodeID).Scan(&n.ID, &n.RunID, &n.NodeID, &n.Status, &n.SessionKey, &n.BindingVersion); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ContinueRequest{}, fmt.Errorf("%w: node run %s not found", ErrCommentTargetNotActive, runflowNodeID)
@@ -123,7 +123,7 @@ func (s *TaskStore) DeliverActivityToRunflowNodeSession(ctx context.Context, tas
 	if requestedSessionKey != "" {
 		var sessionAttempts int
 		if err := tx.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM workflow_node_runs WHERE run_id=? AND node_id=? AND session_key=?`,
+			`SELECT COUNT(*) FROM runflow_nodes WHERE run_id=? AND node_id=? AND session_key=?`,
 			runID, n.NodeID, requestedSessionKey).Scan(&sessionAttempts); err != nil {
 			return ContinueRequest{}, err
 		}

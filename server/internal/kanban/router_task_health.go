@@ -321,7 +321,7 @@ func (s *Service) taskHealthInputFor(ctx context.Context, store *TaskStore, root
 		return taskHealthInput{}, err
 	}
 	// 判活必须覆盖全部绑定会话：显式发起的 Run 把共享会话写在
-	// workflow_runs.session_key，节点会话写在 workflow_node_runs.session_key，
+	// runflows.session_key，节点会话写在 runflow_nodes.session_key，
 	// 它们都不会出现在 tasks.main_session_key 里。只看主会话会把一个正在干活的
 	// Run 每 5 分钟判一次孤儿（#112 连续 17 条 task_orphaned）。
 	live := s.taskRuntimeLive(ctx, store, task.ID, "")
@@ -366,8 +366,8 @@ func taskHeartbeat(ctx context.Context, store *TaskStore, taskID string, replies
 	var startedRaw string
 	err := store.db.QueryRowContext(ctx, `
 SELECT r.id, COALESCE(r.session_key, ''), r.updated_at
-FROM workflow_node_runs n
-JOIN workflow_runs r ON r.id = n.run_id
+FROM runflow_nodes n
+JOIN runflows r ON r.id = n.run_id
 WHERE r.task_id = ? AND n.status = ?
 ORDER BY r.updated_at DESC
 LIMIT 1`, taskID, RunflowNodeRunning).Scan(&heartbeat.RunID, &heartbeat.SessionKey, &startedRaw)
@@ -409,8 +409,8 @@ ORDER BY created_at ASC`,
 func taskHasOpenNodes(ctx context.Context, store *TaskStore, taskID string) (bool, error) {
 	var one int
 	err := store.db.QueryRowContext(ctx, `
-SELECT 1 FROM workflow_node_runs n
-JOIN workflow_runs r ON r.id = n.run_id
+SELECT 1 FROM runflow_nodes n
+JOIN runflows r ON r.id = n.run_id
 WHERE r.task_id = ? AND n.status IN (?, ?, ?)
 LIMIT 1`,
 		taskID, RunflowNodeQueued, RunflowNodeRunning, RunflowNodeWaitingUser).Scan(&one)

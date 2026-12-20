@@ -53,7 +53,7 @@ type Task struct {
 	Status             string `json:"status"`
 	// Derived from task_execution_engines for task-card routing decisions.
 	ExecutionEngine   string `json:"execution_engine,omitempty"`
-	RunflowID         string `json:"workflow_run_id,omitempty"`
+	RunflowID         string `json:"runflow_id,omitempty"`
 	WorkflowRetryable bool   `json:"workflow_retryable,omitempty"`
 	MainSessionKey    string `json:"main_session_key,omitempty"`
 	// ResultSummary 是最近一轮结算后的可读结果（成功摘要是节点汇报，失败/等待
@@ -317,7 +317,7 @@ type TaskActivity struct {
 	WorkflowChoice    string `json:"workflow_choice"`
 	WorkflowVersionID string `json:"workflow_version_id,omitempty"`
 	// RunID/RunflowNodeID 关联 workflow 运行证据；legacy 留言与 WP-03 行保持空串。
-	// 对话式模型里 RunID 就是计划所称的 workflow_run_id：同一关系不设第二列。
+	// 对话式模型里 RunID 就是计划所称的 runflow_id：同一关系不设第二列。
 	RunID         string `json:"run_id,omitempty"`
 	RunflowNodeID string `json:"node_run_id,omitempty"`
 	// 对话式模型（Phase 2）字段。用户留言/系统事件不写 Status/Summary。

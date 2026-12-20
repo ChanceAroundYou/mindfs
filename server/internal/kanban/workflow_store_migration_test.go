@@ -182,7 +182,7 @@ func TestRunflowBackfillDerivesWorkflowID(t *testing.T) {
 		{"run-empty", ""},
 	}
 	for _, r := range legacy {
-		if _, err := store.db.Exec(`INSERT INTO workflow_runs(id,task_id,version,revision,graph_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?)`,
+		if _, err := store.db.Exec(`INSERT INTO runflows(id,task_id,version,revision,graph_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?)`,
 			r.id, "task-1", r.version, 1, "{}", now, now); err != nil {
 			t.Fatalf("insert %s: %v", r.id, err)
 		}
@@ -198,7 +198,7 @@ func TestRunflowBackfillDerivesWorkflowID(t *testing.T) {
 	want := map[string]string{"run-published": "wf1", "run-draft": "wf2", "run-adhoc": "", "run-empty": ""}
 	for id, wantID := range want {
 		var got string
-		if err := reopened.db.QueryRow(`SELECT workflow_id FROM workflow_runs WHERE id=?`, id).Scan(&got); err != nil {
+		if err := reopened.db.QueryRow(`SELECT workflow_id FROM runflows WHERE id=?`, id).Scan(&got); err != nil {
 			t.Fatalf("query %s: %v", id, err)
 		}
 		if got != wantID {

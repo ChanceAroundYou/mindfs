@@ -135,7 +135,7 @@ func (s *TaskStore) MigrateExistingWaitingNodesToParks(ctx context.Context) erro
 	// Find all waiting_user nodes without a park record
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT n.id, n.task_id, n.output_json
-		 FROM workflow_node_runs n
+		 FROM runflow_nodes n
 		 WHERE n.status = 'waiting_user'
 		 AND NOT EXISTS (SELECT 1 FROM workflow_node_parks p WHERE p.node_run_id = n.id)`)
 	if err != nil {

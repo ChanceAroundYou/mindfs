@@ -351,7 +351,7 @@ func (s *TaskStore) RouterSessionLastOutputAt(ctx context.Context, sessionKey st
 	err := s.db.QueryRowContext(ctx, `
 SELECT COALESCE((
 	SELECT stamp FROM (
-		SELECT last_output_at AS stamp FROM workflow_node_runs
+		SELECT last_output_at AS stamp FROM runflow_nodes
 		WHERE session_key = ? AND last_output_at != ''
 		UNION ALL
 		SELECT last_output_at AS stamp FROM task_activities

@@ -83,8 +83,8 @@ func TestRouterStartupRecoveryFailsInterruptedApply(t *testing.T) {
 	}
 	var runCount int
 	if err := store.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM workflow_runs WHERE task_id = ?`, "task-1").Scan(&runCount); err != nil {
-		t.Fatalf("count workflow_runs: %v", err)
+		`SELECT COUNT(*) FROM runflows WHERE task_id = ?`, "task-1").Scan(&runCount); err != nil {
+		t.Fatalf("count runflows: %v", err)
 	}
 	if runCount != 0 {
 		t.Fatalf("startup recovery created %d workflow runs, want 0 (no Worker fallback)", runCount)

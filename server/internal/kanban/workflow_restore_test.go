@@ -34,7 +34,7 @@ func TestRestoreRunflowNode(t *testing.T) {
 
 	// 验证状态已变为 queued
 	var status string
-	if err := store.db.QueryRowContext(ctx, `SELECT status FROM workflow_node_runs WHERE id = ?`, cancelledNode.ID).Scan(&status); err != nil {
+	if err := store.db.QueryRowContext(ctx, `SELECT status FROM runflow_nodes WHERE id = ?`, cancelledNode.ID).Scan(&status); err != nil {
 		t.Fatalf("query status: %v", err)
 	}
 	if status != RunflowNodeQueued {
@@ -67,7 +67,7 @@ func TestRestoreRunflowNodeAudit(t *testing.T) {
 	var eventType string
 	var payload string
 	err := store.db.QueryRowContext(ctx, `
-		SELECT type, payload_json FROM workflow_run_events
+		SELECT type, payload_json FROM runflow_events
 		WHERE run_id = ? AND node_id = ? AND type = ?
 		ORDER BY created_at DESC LIMIT 1
 	`, run.ID, node.NodeID, WorkflowEventNodeRestored).Scan(&eventType, &payload)
