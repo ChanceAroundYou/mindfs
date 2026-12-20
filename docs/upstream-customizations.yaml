@@ -25145,6 +25145,7 @@ groups:
       - server/internal/kanban/pending_ask_approval_lifecycle_execution_test.go
       - server/internal/kanban/router_journey_harness_test.go
       - server/internal/kanban/router_journey_scenario1_test.go
+      - server/internal/kanban/router_journey_scenario2_test.go
       - server/internal/kanban/router_journey_scenario3_test.go
       - server/internal/kanban/router_journey_scenario4_test.go
       - server/internal/kanban/task_store_node_reopen.go
