@@ -79,7 +79,7 @@ func TestSendToNodeHandlesBlockedAndNonAgentTargets(t *testing.T) {
 		if err == nil {
 			t.Fatal("send_to_node against a waiting_user node was recorded instead of rejected")
 		}
-		if !explainsUndeliverable(err.Error()) || !strings.Contains(err.Error(), "router_answer_waiting_node") {
+		if !explainsUndeliverable(err.Error()) || !strings.Contains(err.Error(), "router_answer_ask") {
 			t.Fatalf("rejection %q must explain why and point at the answer verb", err.Error())
 		}
 	})

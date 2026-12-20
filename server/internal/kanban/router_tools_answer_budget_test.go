@@ -6,7 +6,7 @@ import (
 
 // 现场形态（2026-12-16，P2 wave 4 三设备并行）：三条 lane 同时停在 waiting_user，
 // Router 每轮只能答复一条，另外两条一直没人理，它自己把这个限制说成「系统规定」。
-// 当时的拦点是 validateRouterActions 把 answer_waiting_node 计进 executions，
+// 当时的拦点是 validateRouterActions 把 answer_ask 计进 executions，
 // 第二条起撞上「at most one execution action per turn」。
 //
 // 2026-12-17 裁决：答复是「把已经停住的推起来」，不占 executions 名额；流程层
@@ -58,7 +58,7 @@ func TestAnswerMayCombineWithNewExecution(t *testing.T) {
 		answerAction("lane-a", 1),
 	}
 	if err := validateRouterActions(brief, actions, RouterConfig{}.Normalized()); err != nil {
-		t.Fatalf("message_agent + answer_waiting_node rejected: %v", err)
+		t.Fatalf("message_agent + answer_ask rejected: %v", err)
 	}
 }
 
@@ -80,7 +80,7 @@ func TestAnswerWithCompleteAllowedOnlyWhenNoNodeRuns(t *testing.T) {
 		{Kind: RouterActionComplete, Summary: "done", Seq: 1},
 	}
 	if err := validateRouterActions(threeWaitingLanes(), actions, RouterConfig{}.Normalized()); err != nil {
-		t.Fatalf("answer_waiting_node + complete_task rejected while nothing runs: %v", err)
+		t.Fatalf("answer_ask + complete_task rejected while nothing runs: %v", err)
 	}
 	brief := threeWaitingLanes()
 	brief.ActiveExecution.CurrentNodes = []RouterBriefNode{{NodeID: "lane-a", Status: NodeRunRunning}}

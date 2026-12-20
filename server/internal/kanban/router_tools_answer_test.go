@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// router_answer_waiting_node 是「答复真的落进节点」的写入工具：它把用户的
+// router_answer_ask 是「答复真的落进节点」的写入工具：它把用户的
 // 回答绑到那个停在 waiting_user 的 Agent 节点上，由服务建下一次尝试带着答复重跑。
 //
 // 闸门必须在**当轮**判掉。回合末的 validateRouterActions 拒绝会让整条决策
@@ -61,12 +61,12 @@ func answerToolHandler(t *testing.T, env *routerToolEnv) func(nodeID string) err
 	t.Helper()
 	var spec *RouterToolSpec
 	for _, candidate := range env.tools() {
-		if candidate.Name == "router_answer_waiting_node" {
+		if candidate.Name == "router_answer_ask" {
 			spec = &candidate
 		}
 	}
 	if spec == nil {
-		t.Fatal("router_answer_waiting_node is not exposed")
+		t.Fatal("router_answer_ask is not exposed")
 	}
 	return func(nodeID string) error {
 		args := map[string]any{"body": "我希望是A", "reason": "回答停住的节点", "session_mode": RouterSessionModeContinue}

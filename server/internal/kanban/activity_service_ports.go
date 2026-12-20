@@ -85,13 +85,14 @@ type ActivityService struct {
 	mirrorWorkflows *WorkflowStore
 	// workflowRemote 在本地解析 miss 时拉取主控目录（TTL 内有缓存）。
 	// 仅 worker 装配；nil 时解析行为与改造前一致。
-	workflowRemote WorkflowCatalogPuller
-	recommender    *WorkflowRecommender
-	broadcaster    ActivityBroadcaster
-	executor       ActivityWorkflowExecutor
-	branch         ActivityBranchResolver
-	lifecycle      ActivityRunLifecycle
-	nodeAnswerer   ActivityNodeAnswerer
+	workflowRemote    WorkflowCatalogPuller
+	recommender       *WorkflowRecommender
+	broadcaster       ActivityBroadcaster
+	executor          ActivityWorkflowExecutor
+	branch            ActivityBranchResolver
+	lifecycle         ActivityRunLifecycle
+	nodeAnswerer      ActivityNodeAnswerer
+	questionDeliverer NodeQuestionDeliverer
 	// nodeRetrier 是主动监管的「重试失败节点」端口；nil 时 retry_node 明确失败。
 	nodeRetrier ActivityNodeRetrier
 	// runResumer 是主动监管的「唤醒停住的 Run」端口；nil 时 resume_run 明确失败。
@@ -371,5 +372,12 @@ func (s *ActivityService) SetRunLifecycle(l ActivityRunLifecycle) {
 func (s *ActivityService) SetNodeAnswerer(a ActivityNodeAnswerer) {
 	if s != nil {
 		s.nodeAnswerer = a
+	}
+}
+
+// SetNodeQuestionDeliverer 装配 Router 代答 Node 提问的会话投递端口。
+func (s *ActivityService) SetNodeQuestionDeliverer(d NodeQuestionDeliverer) {
+	if s != nil {
+		s.questionDeliverer = d
 	}
 }

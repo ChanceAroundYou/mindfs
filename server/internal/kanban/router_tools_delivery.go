@@ -81,9 +81,9 @@ func (e *routerToolEnv) deliverTargetError(nodeID string, broadcast bool) error 
 	case "human_gate":
 		return fmt.Errorf("无法转交：当前工作流正在等待你审批，普通留言不能替代批准/驳回（消息不会被投递）")
 	case "agent_blocked":
-		return fmt.Errorf("无法转交：当前没有正在执行的 Agent 节点，工作流停在一个等你答复的节点上；请改用 router_answer_waiting_node 把答复交给它（留言不会被投递）")
+		return fmt.Errorf("无法转交：当前没有正在执行的 Agent 节点，工作流停在一个等你答复的节点上；请改用 router_answer_ask 把答复交给它（留言不会被投递）")
 	case "agent_no_session":
-		return fmt.Errorf("无法转交：工作流停在等你答复的 Agent 节点，但它还没有会话，留言暂时投不进去；请改用 router_answer_waiting_node 把答复交给它，或先 router_resume_node 重跑（留言不会被投递）")
+		return fmt.Errorf("无法转交：工作流停在等你答复的 Agent 节点，但它还没有会话，留言暂时投不进去；请改用 router_answer_ask 把答复交给它，或先 router_resume_node 重跑（留言不会被投递）")
 	}
 	return fmt.Errorf("无法转交：当前没有正在执行的 Agent 节点，留言没有投递目标（消息不会被投递）")
 }

@@ -22,7 +22,7 @@ func briefNodeActions(node WorkflowNode, status string, unverified bool) []strin
 		if node.Kind == NodeKindHumanGate {
 			return nil
 		}
-		return []string{"answer_waiting_node", "cancel_node"}
+		return []string{"answer_ask", "cancel_node"}
 	case NodeRunFail:
 		return []string{"resume_node", "set_node_model", "set_node_session", "set_node_status"}
 	case NodeRunUnknown:

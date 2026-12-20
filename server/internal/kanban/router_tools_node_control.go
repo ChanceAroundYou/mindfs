@@ -237,7 +237,7 @@ const routerSendBodyLimit = 2000
 
 // supervisionRunningNode 在 OpenNodes 里找正在运行的那一个。OpenNodes 混着
 // queued / running / waiting_user 三种，打断与送话只认 running：前两者没有活回合，
-// 第三者有专用动词 answer_waiting_node。
+// 第三者有专用动词 answer_ask。
 func supervisionRunningNode(obs *SupervisionObservation, nodeID string) (*SupervisionNodeState, bool) {
 	if obs == nil {
 		return nil, false
@@ -270,7 +270,7 @@ func supervisionRunningNodeList(obs *SupervisionObservation) string {
 func sendToNodeStatusError(nodeID, status string) error {
 	switch strings.TrimSpace(status) {
 	case NodeRunWaitingUser:
-		return fmt.Errorf("send_to_node cannot deliver to %s: waiting_user is waiting for an Ask（无法投递）; answer the pending Ask with router_answer_waiting_node using its ask_id/node_id", nodeID)
+		return fmt.Errorf("send_to_node cannot deliver to %s: waiting_user is waiting for an Ask（无法投递）; answer the pending Ask with router_answer_ask using its ask_id/node_id", nodeID)
 	case NodeRunSuccess:
 		return fmt.Errorf("send_to_node cannot deliver to %s: node is success; call router_resume_node with reopen=true first", nodeID)
 	case NodeRunCancelled:

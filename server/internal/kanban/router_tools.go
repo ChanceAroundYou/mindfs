@@ -297,7 +297,11 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 				return err
 			}
 		case RouterActionAnswerWaiting:
-			if strings.TrimSpace(action.Body) == "" {
+			if strings.TrimSpace(action.AskID) != "" {
+				if len(action.Answers) == 0 {
+					return fmt.Errorf("%s answers required for ask %s", action.Kind, action.AskID)
+				}
+			} else if strings.TrimSpace(action.Body) == "" {
 				return fmt.Errorf("%s body required", action.Kind)
 			}
 		case RouterActionComplete:

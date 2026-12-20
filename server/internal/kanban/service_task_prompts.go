@@ -41,9 +41,9 @@ func (s *ActivityService) RecordTaskQuestion(ctx context.Context, in TaskQuestio
 		return nil, false, err
 	}
 
-	var runID, nodeRunID string
+	var runID, nodeRunID, nodeID string
 	if nodeRun, err := s.tasks.WorkflowNodeRunBySessionKey(ctx, in.TaskID, in.SessionKey); err == nil {
-		runID, nodeRunID = nodeRun.RunID, nodeRun.ID
+		runID, nodeRunID, nodeID = nodeRun.RunID, nodeRun.ID, nodeRun.NodeID
 	} else if !errors.Is(err, ErrWorkflowNodeRunNotFound) {
 		return nil, false, err
 	}
@@ -77,9 +77,11 @@ func (s *ActivityService) RecordTaskQuestion(ctx context.Context, in TaskQuestio
 		if err != nil {
 			return nil, false, err
 		}
+		s.ensureTaskQuestionPendingAsk(ctx, task, existing, in, runID, nodeID)
 		return existing, false, nil
 	}
 	s.broadcastCreated(activity)
+	s.ensureTaskQuestionPendingAsk(ctx, task, activity, in, runID, nodeID)
 	// 同一会话里更早的等待卡此刻已经不可能被回答：Agent 用新的 tool_use_id
 	// 重问了一次，旧卡既不会被去重命中（键是 tool_use_id）也不会被任何收尾
 	// 路径碰到。而前端锁输入框读的是**最早**那张等待卡 —— 留着它，用户答完
@@ -117,6 +119,9 @@ func (s *ActivityService) closeQuestionsBefore(
 			return err
 		}
 		if changed {
+			if _, err := NewPendingAskStore(s.tasks.db).EndNodeQuestionAskForToolCall(ctx, sessionKey, question.ToolUseID, reason); err != nil {
+				log.Printf("[kanban/questions] close superseded pending ask in %s: %v", sessionKey, err)
+			}
 			s.broadcastUpdated(updated, map[string]any{"status": ActivityStatusCancelled, "summary": reason})
 		}
 	}
@@ -171,6 +176,7 @@ func (s *ActivityService) MarkTaskQuestionAnswered(ctx context.Context, sessionK
 		// 会话先收到 complete、任务卡已 completed 但没答案时，允许真实答案补一次。
 		// 以原 payload 做 CAS，重复/并发补写只有第一个生效，不覆盖已有答案。
 		if len(answers) == 0 || alreadyAnswered {
+			s.markTaskQuestionPendingAskAnswered(ctx, sessionKey, toolUseID, answers)
 			return question, false, nil
 		}
 		updated, changed, err := store.FillCompletedPromptPayload(ctx, question.ID, question.PayloadJSON, string(encoded))
@@ -178,6 +184,7 @@ func (s *ActivityService) MarkTaskQuestionAnswered(ctx context.Context, sessionK
 			return nil, false, err
 		}
 		if changed {
+			s.markTaskQuestionPendingAskAnswered(ctx, sessionKey, toolUseID, answers)
 			s.broadcastUpdated(updated, map[string]any{
 				"payload_json": string(encoded),
 			})
@@ -192,6 +199,7 @@ func (s *ActivityService) MarkTaskQuestionAnswered(ctx context.Context, sessionK
 		return nil, false, err
 	}
 	if changed {
+		s.markTaskQuestionPendingAskAnswered(ctx, sessionKey, toolUseID, answers)
 		s.broadcastUpdated(updated, map[string]any{
 			"status":       ActivityStatusCompleted,
 			"payload_json": string(encoded),
@@ -224,6 +232,9 @@ func (s *ActivityService) CloseOpenTaskQuestions(ctx context.Context, sessionKey
 		return 0, err
 	}
 	reason = strings.TrimSpace(reason)
+	if _, err := NewPendingAskStore(s.tasks.db).EndOpenNodeQuestionAsksForSession(ctx, sessionKey, reason); err != nil {
+		log.Printf("[kanban/questions] close pending asks in %s: %v", sessionKey, err)
+	}
 	closed := 0
 	touched := map[string]struct{}{}
 	for _, question := range open {

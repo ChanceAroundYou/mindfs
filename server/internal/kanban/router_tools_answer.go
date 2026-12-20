@@ -23,28 +23,39 @@ type answerTarget struct {
 // 目标」，否则宁可报错让模型问用户，也不扇出。
 func (e *routerToolEnv) answerTool() RouterToolSpec {
 	return RouterToolSpec{
-		Name:        "router_answer_waiting_node",
+		Name:        "router_answer_ask",
 		Object:      RouterToolNode,
-		Action:      "answer_waiting_node",
-		Description: "把用户的答复交给停在 waiting_user 的唯一 Agent 节点，必须显式选择 session_mode。continue 续用当前绑定会话，或用 session_key 选择同一节点已停止生成的历史会话；new 明确开新会话。运行中的节点请改用 deliver_to_active_run。",
+		Action:      "answer_ask",
+		Description: "回答一条待处理 Ask：给 ask_id，并在 answers 里按 q_0/q_1 填选项或文本；也兼容把答复交给停在 waiting_user 的节点（body + node_id + session_mode）。",
 		Class:       RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
-			"body":         map[string]any{"type": "string", "minLength": 1},
-			"node_id":      map[string]any{"type": "string", "description": "可选；有多个停住的节点时必须指定"},
+			"ask_id": map[string]any{"type": "string", "description": "待处理 Ask 的 ID（来自现场 pending_asks）"},
+			"answers": map[string]any{
+				"type":                 "object",
+				"description":          "问题 ID → 答案：字符串、字符串数组，或 {selected, free_text}",
+				"additionalProperties": map[string]any{},
+			},
+			"body":         map[string]any{"type": "string", "minLength": 1, "description": "兼容阻塞节点的答复文本，或单题 Ask 的简写答案"},
+			"node_id":      map[string]any{"type": "string", "description": "可选；阻塞节点答复的候选节点 ID"},
 			"session_mode": map[string]any{"type": "string", "enum": []string{RouterSessionModeNew, RouterSessionModeContinue}},
 			"session_key":  map[string]any{"type": "string", "description": "可选；continue 时指定同一节点的历史会话，必须属于本 Run 且已停止生成"},
 			"reason":       map[string]any{"type": "string"},
-		}, []string{"body", "session_mode"}),
+		}, nil),
 		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			var args struct {
-				Body        string `json:"body"`
-				NodeID      string `json:"node_id"`
-				SessionMode string `json:"session_mode"`
-				SessionKey  string `json:"session_key"`
-				Reason      string `json:"reason"`
+				AskID       string          `json:"ask_id"`
+				Answers     json.RawMessage `json:"answers"`
+				Body        string          `json:"body"`
+				NodeID      string          `json:"node_id"`
+				SessionMode string          `json:"session_mode"`
+				SessionKey  string          `json:"session_key"`
+				Reason      string          `json:"reason"`
 			}
 			if err := json.Unmarshal(raw, &args); err != nil {
 				return "", fmt.Errorf("invalid arguments: %w", err)
+			}
+			if askID := strings.TrimSpace(args.AskID); askID != "" {
+				return e.recordAnswerAsk(ctx, askID, args.Answers, strings.TrimSpace(args.Body), args.Reason)
 			}
 			body := strings.TrimSpace(args.Body)
 			if body == "" {

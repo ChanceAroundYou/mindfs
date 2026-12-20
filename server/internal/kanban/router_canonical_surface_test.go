@@ -10,7 +10,7 @@ func TestRouterCanonicalSurface(t *testing.T) {
 		"task":     "stop_runflow complete_task rename_task record_acceptance escalate schedule_check session_maintenance finish_worktree message_agent withdraw_comment",
 		"workflow": "inspect_workflow edit_workflow request_save_workflow_from_runflow",
 		"runflow":  "start_runflow inspect_runflow edit_runflow resume_runflow",
-		"node":     "resume_node cancel_node interrupt_node skip_node reconcile_node set_node_model set_node_session send_to_node read_node_session answer_waiting_node repoint_node_session",
+		"node":     "resume_node cancel_node interrupt_node skip_node reconcile_node set_node_model set_node_session send_to_node read_node_session answer_ask repoint_node_session",
 		"user":     "message_user ask_user notify_user stay_silent create_approval",
 	}
 	want := map[string]RouterToolObject{}

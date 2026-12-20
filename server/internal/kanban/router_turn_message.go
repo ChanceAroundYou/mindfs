@@ -339,6 +339,29 @@ func routerLiveNote(brief *SituationBrief) string {
 		line += "。要作答或撤回请调 router_ask_user。"
 		lines = append(lines, line)
 	}
+	for _, ask := range brief.PendingAsks {
+		var details []string
+		for _, q := range ask.Questions {
+			part := fmt.Sprintf("%s(%s): %s", q.ID, q.Header, routerClip(q.Question, 200))
+			if len(q.Options) > 0 {
+				opts := make([]string, 0, len(q.Options))
+				for _, opt := range q.Options {
+					opts = append(opts, opt.ID+"="+opt.Label)
+				}
+				part += "；选项：" + strings.Join(opts, " / ")
+			}
+			if q.MultiSelect {
+				part += "；可多选"
+			}
+			if q.AllowFreeText {
+				part += "；可自由填写"
+			}
+			details = append(details, part)
+		}
+		line := fmt.Sprintf("待答 Ask（ask_id=%s，来源=%s，节点=%s）：%s。请用 router_answer_ask 回答。",
+			ask.AskID, ask.Source, firstNonEmptyString(ask.NodeID, "无"), strings.Join(details, " | "))
+		lines = append(lines, line)
+	}
 	if obs := brief.Supervision; obs != nil {
 		if budget := routerSupervisionBudgetLine(obs); budget != "" {
 			lines = append(lines, budget)

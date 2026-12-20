@@ -79,6 +79,7 @@ type SituationBrief struct {
 	// 就会在卡还开着的情况下被 complete 收掉（#77）。有卡开着时同轮
 	// complete 必须先关卡（见 validateRouterActions）。
 	PendingQuestion *RouterBriefPendingQuestion `json:"pending_question,omitempty"`
+	PendingAsks     []RouterBriefPendingAsk     `json:"pending_asks,omitempty"`
 }
 
 // RouterBriefPendingQuestion 是还能被回答的 Router 提问卡在 brief 里的
@@ -121,6 +122,18 @@ type RouterBriefActivity struct {
 	Status      string `json:"status,omitempty"`
 	BodyExcerpt string `json:"body_excerpt,omitempty"`
 	At          string `json:"at"`
+}
+
+// RouterBriefPendingAsk 是 Router 现场里的统一待处理提问投影。故意不带
+// session_key/tool_call_id：Router 只需用 ask_id 调 router_answer_ask。
+type RouterBriefPendingAsk struct {
+	AskID     string               `json:"ask_id"`
+	TaskID    string               `json:"task_id,omitempty"`
+	RunflowID string               `json:"runflow_id,omitempty"`
+	NodeID    string               `json:"node_id,omitempty"`
+	Source    string               `json:"source,omitempty"`
+	Status    string               `json:"status,omitempty"`
+	Questions []PendingAskQuestion `json:"questions"`
 }
 
 type RouterBriefExecution struct {

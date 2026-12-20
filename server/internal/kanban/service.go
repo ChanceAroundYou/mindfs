@@ -85,6 +85,8 @@ type Service struct {
 	// sessionArchiver 是任务归档级联用的「只打标记」端口（#86）。nil 时只改
 	// 任务自己的 archived_at，不动会话。
 	sessionArchiver SessionArchiver
+	// questionDeliverer 是 Router 代答 Node 提问的会话投递端口。
+	questionDeliverer NodeQuestionDeliverer
 	// sessionTurnCanceller 是「终止任务」用的会话打断端口：按 root + 会话 key
 	// 取消此刻在跑的那一轮。nil（单测 / 老装配）时终止只结算回复行。
 	sessionTurnCanceller func(ctx context.Context, rootID, sessionKey string) error

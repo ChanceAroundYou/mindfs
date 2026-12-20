@@ -167,10 +167,30 @@ func (rs *RouterService) attachPendingQuestion(ctx context.Context, store *TaskS
 		return
 	}
 	items, err := NewActivityStore(store.db).List(ctx, brief.Task.ID)
+	if err == nil {
+		brief.PendingQuestion = briefPendingQuestion(items)
+	}
+	asks, err := NewPendingAskStore(store.db).ListOpenPendingAsks(ctx, PendingAskFilter{
+		TaskID: brief.Task.ID, Kind: PendingAskKindQuestion,
+	})
 	if err != nil {
 		return
 	}
-	brief.PendingQuestion = briefPendingQuestion(items)
+	out := make([]RouterBriefPendingAsk, 0, len(asks))
+	for _, ask := range asks {
+		if ask.Source == PendingAskSourceRouter {
+			continue
+		}
+		if ask.Status != PendingAskStatusPending && ask.Status != PendingAskStatusAnswering {
+			continue
+		}
+		out = append(out, RouterBriefPendingAsk{
+			AskID: ask.ID, TaskID: ask.TaskID, RunflowID: ask.RunflowID,
+			NodeID: ask.NodeID, Source: string(ask.Source), Status: string(ask.Status),
+			Questions: ask.Questions,
+		})
+	}
+	brief.PendingAsks = out
 }
 
 // transcriptEvidence 报告本回合是否有转录证据：brief 注入过进度，或回合内

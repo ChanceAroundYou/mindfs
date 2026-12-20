@@ -181,7 +181,7 @@ func questionJourneyDecisionFailure(decision *RouterDecision) string {
 //  2. node-a / node-b 首轮 503 失败、node-c 停在 waiting_user；
 //  3. run_failed 事件回合里 Router 调两次 router_resume_node 自行修复 a/b；
 //  4. worker_request 事件回合里 Router 调 router_ask_user，仅落一张提问卡；
-//  5. 用户通过 AnswerQuestionCard 回答 → Router 调 router_answer_waiting_node，
+//  5. 用户通过 AnswerQuestionCard 回答 → Router 调 router_answer_ask，
 //     node-c 带答复进入第二次尝试并成功，运行整体成功。
 func TestRouterQuestionJourneyMultiNodeOnlyOneUserQuestion(t *testing.T) {
 	ctx := context.Background()
@@ -214,7 +214,7 @@ func TestRouterQuestionJourneyMultiNodeOnlyOneUserQuestion(t *testing.T) {
 			},
 		}},
 		{{
-			tool: "router_answer_waiting_node",
+			tool: "router_answer_ask",
 			args: map[string]any{
 				"node_id":      "node-c",
 				"body":         "用户选择：A",

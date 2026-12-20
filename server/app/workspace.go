@@ -437,6 +437,7 @@ func (m *workspaceManager) emptyWorkspace() (*api.AppContext, error) {
 	// 结算结果压缩（task #87）：同一套便宜 agent/model，把节点原文压成一段短总结。
 	services.Kanban.SetSummaryCompressor(api.NewWorkflowSummaryCompressor(services, m.shared.routerConfig.Agent, m.shared.routerConfig.Model))
 	services.Kanban.SetRouterAgent(services)
+	services.Kanban.SetNodeQuestionDeliverer(services)
 	services.Kanban.SetRouterBroadcaster(api.NewTaskRouterDecisionBroadcaster(services))
 	services.WireFinishTeardown(services.Kanban)
 	services.WireSessionRunningProbe(services.Kanban)

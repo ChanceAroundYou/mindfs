@@ -40,7 +40,7 @@ var canonicalRouterToolNames = []string{
 	"router_resume_node", "router_cancel_node", "router_interrupt_node",
 	"router_skip_node", "router_reconcile_node", "router_set_node_model",
 	"router_set_node_session",
-	"router_send_to_node", "router_read_node_session", "router_answer_waiting_node",
+	"router_send_to_node", "router_read_node_session", "router_answer_ask",
 	"router_repoint_node_session",
 	"router_message_user", "router_ask_user", "router_notify_user", "router_stay_silent", "router_create_approval",
 }

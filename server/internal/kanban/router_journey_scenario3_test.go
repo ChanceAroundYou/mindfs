@@ -34,7 +34,7 @@ func TestRouterJourneyScenario3ThreeQuestionsOneUserChoice(t *testing.T) {
 	f.svc.SetWorkflowNodeRunner(r)
 	answers := map[string]string{"node-a": "make build", "node-b": "make test", "node-c": "用户选择：A"}
 	answer := func(id string) scriptedRouterCall {
-		return scriptedRouterCall{tool: "router_answer_waiting_node", args: map[string]any{"node_id": id, "body": answers[id], "session_mode": "continue"}}
+		return scriptedRouterCall{tool: "router_answer_ask", args: map[string]any{"node_id": id, "body": answers[id], "session_mode": "continue"}}
 	}
 	f.agent.steps = [][]scriptedRouterCall{
 		{{tool: "router_start_runflow", args: map[string]any{"reason": "并行核实", "graph": questionJourneyGraph()}}},

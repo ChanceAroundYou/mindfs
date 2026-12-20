@@ -240,7 +240,7 @@ const (
 	RouterActionAskUser       RouterActionKind = "ask_user"
 	RouterActionSilent        RouterActionKind = "silent"
 	RouterActionDeliver       RouterActionKind = "deliver_to_active_run"
-	RouterActionAnswerWaiting RouterActionKind = "answer_waiting_node"
+	RouterActionAnswerWaiting RouterActionKind = "answer_ask"
 	// RouterActionComplete 是 Router 宣告「这一轮做完了」的唯一动作。它只是
 	// 意图：能不能收尾由完成契约的证据门判定，不由动作本身成立。
 	RouterActionComplete RouterActionKind = "complete_task"
@@ -339,11 +339,13 @@ type RouterAction struct {
 	// 的答案。工具在当轮记动作时就把空答案过滤掉，apply 阶段走
 	// AnswerQuestionCardWithSource(answered_by=router) 收口；AnsweredCardID
 	// 绑定被关的那张卡（brief.PendingQuestion），apply 不再重新猜关哪张。
-	Answers        map[string]string `json:"answers,omitempty"`
-	AnsweredCardID string            `json:"answered_card_id,omitempty"`
-	Options        []string          `json:"options,omitempty"`
-	RunID          string            `json:"run_id,omitempty"`
-	// NodeRunID 是 answer_waiting_node / retry_node / retry_direct 的目标：工具在
+	Answers map[string]string `json:"answers,omitempty"`
+	// AskID 只对 answer_ask 的统一 PendingAsk 分支有意义；为空时沿用 node_run_id 的阻塞节点答复。
+	AskID          string   `json:"ask_id,omitempty"`
+	AnsweredCardID string   `json:"answered_card_id,omitempty"`
+	Options        []string `json:"options,omitempty"`
+	RunID          string   `json:"run_id,omitempty"`
+	// NodeRunID 是 answer_ask / retry_node / retry_direct 的目标：工具在
 	// 当轮就把它解析成具体行（retry_direct 带的是回复活动 ID），apply 阶段不再
 	// 重新判定「哪个节点在等我答复 / 该重试哪一行 / 哪条回复卡住了」。
 	NodeRunID string `json:"node_run_id,omitempty"`

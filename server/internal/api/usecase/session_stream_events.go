@@ -18,38 +18,88 @@ func (s *Service) AnswerQuestion(ctx context.Context, in AnswerQuestionInput) er
 	if sessionKey == "" {
 		return errors.New("session key required")
 	}
-	manager, err := s.Registry.GetSessionManager(in.RootID)
+	manager, sess, answer, answeredAt, err := s.resolveQuestionTarget(ctx, in.RootID, sessionKey, in.Agent, in.ToolUseID, in.Answers)
 	if err != nil {
 		return err
 	}
-	agentName := strings.TrimSpace(in.Agent)
-	if agentName == "" {
-		current, err := manager.Get(ctx, sessionKey, 0)
+	var claim PendingQuestionClaim
+	coordinator, managed := s.Registry.(PendingAskQuestionCoordinator)
+	if managed {
+		claim, err = coordinator.ClaimSessionQuestionAnswer(ctx, in.RootID, sessionKey, answer.ToolUseID, answer.Answers, "user")
 		if err != nil {
 			return err
 		}
-		agentName = strings.TrimSpace(session.InferAgentFromSession(current))
 	}
-	if agentName == "" {
-		return errors.New("agent required")
+	if claim.Managed && claim.AlreadyDelivered {
+		return nil
 	}
-	pool := s.Registry.GetAgentPool()
-	if pool == nil {
-		return errors.New("agent pool unavailable")
+	if err := manager.MarkPendingAskUserAnswered(ctx, sessionKey, answer.ToolUseID, answer.Answers, answeredAt); err != nil {
+		if claim.Managed {
+			coordinator.ReleaseSessionQuestionAnswer(ctx, in.RootID, claim)
+		}
+		return err
 	}
-	sess, ok := pool.Get(agentPoolSessionKey(sessionKey, agentName))
-	if !ok {
-		return errors.New("agent session not found")
+	if err := deliverAskUserAnswer(ctx, manager, sess, sessionKey, answer, answeredAt); err != nil {
+		if claim.Managed {
+			coordinator.ReleaseSessionQuestionAnswer(ctx, in.RootID, claim)
+		}
+		return err
 	}
-	answer := agenttypes.AskUserAnswer{
-		ToolUseID: strings.TrimSpace(in.ToolUseID),
-		Answers:   in.Answers,
+	if claim.Managed {
+		if err := coordinator.AcknowledgeSessionQuestionAnswer(ctx, in.RootID, claim, sessionKey, answer.ToolUseID); err != nil {
+			return err
+		}
 	}
-	answeredAt := time.Now()
+	return nil
+}
+
+// DeliverSessionQuestionAnswer 给已经完成 PendingAsk 领取（例如 Router 代答）
+// 的调用方使用：只把答案投进等待中的 agent 会话，不做 CAS。
+func DeliverSessionQuestionAnswer(ctx context.Context, registry Registry, rootID, sessionKey, toolCallID string, answers map[string]string) error {
+	if registry == nil {
+		return errors.New("services not configured")
+	}
+	svc := &Service{Registry: registry}
+	sessionKey = strings.TrimSpace(sessionKey)
+	if sessionKey == "" {
+		return errors.New("session key required")
+	}
+	manager, sess, answer, answeredAt, err := svc.resolveQuestionTarget(ctx, rootID, sessionKey, "", toolCallID, answers)
+	if err != nil {
+		return err
+	}
 	if err := manager.MarkPendingAskUserAnswered(ctx, sessionKey, answer.ToolUseID, answer.Answers, answeredAt); err != nil {
 		return err
 	}
 	return deliverAskUserAnswer(ctx, manager, sess, sessionKey, answer, answeredAt)
+}
+
+func (s *Service) resolveQuestionTarget(ctx context.Context, rootID, sessionKey, agentHint, toolCallID string, answers map[string]string) (*session.Manager, agenttypes.Session, agenttypes.AskUserAnswer, time.Time, error) {
+	manager, err := s.Registry.GetSessionManager(rootID)
+	if err != nil {
+		return nil, nil, agenttypes.AskUserAnswer{}, time.Time{}, err
+	}
+	agentName := strings.TrimSpace(agentHint)
+	if agentName == "" {
+		current, err := manager.Get(ctx, sessionKey, 0)
+		if err != nil {
+			return nil, nil, agenttypes.AskUserAnswer{}, time.Time{}, err
+		}
+		agentName = strings.TrimSpace(session.InferAgentFromSession(current))
+	}
+	if agentName == "" {
+		return nil, nil, agenttypes.AskUserAnswer{}, time.Time{}, errors.New("agent required")
+	}
+	pool := s.Registry.GetAgentPool()
+	if pool == nil {
+		return nil, nil, agenttypes.AskUserAnswer{}, time.Time{}, errors.New("agent pool unavailable")
+	}
+	sess, ok := pool.Get(agentPoolSessionKey(sessionKey, agentName))
+	if !ok {
+		return nil, nil, agenttypes.AskUserAnswer{}, time.Time{}, errors.New("agent session not found")
+	}
+	answer := agenttypes.AskUserAnswer{ToolUseID: strings.TrimSpace(toolCallID), Answers: answers}
+	return manager, sess, answer, time.Now(), nil
 }
 
 // deliverAskUserAnswer 把答案投给 agent，投递失败时撤回刚写下的「已回答」标记。

@@ -54,7 +54,7 @@ var routerActionAuthorities = map[RouterActionKind]RouterActionAuthority{
 	RouterActionMessageAgent:        {AllowsWithoutUserMessage: true},
 	RouterActionRunWorkflow:         {AllowsWithoutUserMessage: true},
 	RouterActionDeliver:             {AllowsWithoutUserMessage: false},
-	RouterActionAnswerWaiting:       {AllowsWithoutUserMessage: false},
+	RouterActionAnswerWaiting:       {AllowsWithoutUserMessage: true},
 }
 
 // RouterActionAllowedWithoutUserMessage reports whether a supervision event
