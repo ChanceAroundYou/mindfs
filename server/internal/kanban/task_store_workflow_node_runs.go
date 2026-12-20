@@ -302,7 +302,7 @@ func (s *TaskStore) BindWorkflowNodeWorktree(ctx context.Context, nodeRun NodeRu
 func (s *TaskStore) FinishWorkflowNodeRun(ctx context.Context, nodeRun NodeRun, status string, output map[string]any, finishedAt time.Time, eventType string, payload map[string]any) error {
 	allowed := false
 	switch status {
-	case NodeRunSuccess, NodeRunFail, NodeRunWaitingUser, NodeRunUnknown, NodeRunCancelled:
+	case NodeRunPending, NodeRunSuccess, NodeRunFail, NodeRunWaitingUser, NodeRunUnknown, NodeRunCancelled:
 		allowed = true
 	}
 	if !allowed {

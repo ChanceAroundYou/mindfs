@@ -11,7 +11,7 @@ import (
 // from the completed execution even if its session is reused.
 func (s *TaskStore) requeueNode(ctx context.Context, source *WorkflowRun, old, next NodeRun, answerID string) (NodeRun, bool, error) {
 	switch old.Status {
-	case NodeRunSuccess, NodeRunFail, NodeRunUnknown, NodeRunSkipped, NodeRunWaitingUser, NodeRunCancelled:
+	case NodeRunPending, NodeRunSuccess, NodeRunFail, NodeRunUnknown, NodeRunSkipped, NodeRunWaitingUser, NodeRunCancelled:
 	default:
 		return NodeRun{}, false, ErrWorkflowNodeRunNotActionable
 	}

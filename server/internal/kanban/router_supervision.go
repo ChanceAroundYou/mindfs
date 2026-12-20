@@ -219,7 +219,7 @@ func (s *Service) supervisionObservation(ctx context.Context, store *TaskStore, 
 			continue
 		}
 		row, exists := latest[node.ID]
-		if exists && row.LoopPath == "" && row.Status == NodeRunSkipped {
+		if exists && row.LoopPath == "" && (row.Status == NodeRunSkipped || row.Status == NodeRunPending) {
 			obs.resumeTargets[node.ID] = row.ID
 		}
 		if !exists && (run.NodeStates[node.ID] == "" || run.NodeStates[node.ID] == NodeRunPending) {

@@ -127,7 +127,7 @@ func checkNodeResumePath(run *WorkflowRun, id string) error {
 	for k, v := range run.NodeStates {
 		probe.NodeStates[k] = v
 	}
-	probe.NodeStates[id] = NodeRunPending
+	probe.NodeStates[id] = ""
 	ready, _, err := EngineReadyNodes(&probe)
 	if err != nil {
 		return err
@@ -138,4 +138,18 @@ func checkNodeResumePath(run *WorkflowRun, id string) error {
 		}
 	}
 	return fmt.Errorf("节点 %s 的前置条件尚未满足", id)
+}
+
+func pendingNodeNeedsResume(output map[string]any) bool {
+	outcome, _ := output["outcome"].(string)
+	return outcome == string(WorkflowNodeBlocked) || outcome == string(WorkflowNodeSilent)
+}
+
+func hasSuspendedNode(run *WorkflowRun) bool {
+	for id, state := range run.NodeStates {
+		if state == NodeRunPending && pendingNodeNeedsResume(run.NodeOutputs[id]) {
+			return true
+		}
+	}
+	return false
 }

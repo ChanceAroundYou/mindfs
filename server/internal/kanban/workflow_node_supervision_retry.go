@@ -184,7 +184,10 @@ func (s *Service) ResumeSelectedNode(ctx context.Context, rootID, taskID string,
 		return err
 	}
 	if latest.ID != "" {
-		_, err = s.createWorkflowNodeAttemptWithSession(ctx, rootID, taskID, latest.ID, "resume_selected_skip", "", "", "", NodeRunSkipped)
+		if latest.Status != NodeRunSkipped && latest.Status != NodeRunPending {
+			return ErrWorkflowNodeRunNotActionable
+		}
+		_, err = s.createWorkflowNodeAttemptWithSession(ctx, rootID, taskID, latest.ID, "resume_selected", "", a.SessionMode, a.BoundSessionKey, latest.Status)
 		return err
 	}
 	if state := run.NodeStates[a.NodeID]; state != "" && state != NodeRunPending {

@@ -354,8 +354,8 @@ func (s *Service) createWorkflowNodeAttemptWithSession(ctx context.Context, root
 	// 可重试性由原 NodeRun 的状态决定，而不是任务当前的终态。Cancelled 也在内：
 	// 进程重启时未知节点之外的节点会被投影成 cancelled，用户明确要求继续时它们
 	// 必须能重新排上（否则「让这一轮跑完」永远只能逐个新开）。
-	if expectedStatus == NodeRunSkipped {
-		if original.Status != NodeRunSkipped {
+	if expectedStatus == NodeRunSkipped || expectedStatus == NodeRunPending {
+		if original.Status != expectedStatus {
 			return NodeRun{}, ErrWorkflowNodeRunNotActionable
 		}
 		if err := checkNodeResumePath(run, original.NodeID); err != nil {

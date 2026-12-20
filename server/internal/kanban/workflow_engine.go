@@ -247,6 +247,10 @@ func EngineReadyNodes(run *WorkflowRun) (ready []string, skipped []string, err e
 	}
 	for _, n := range run.Graph.Nodes {
 		st := run.NodeStates[n.ID]
+		// Pending with a diagnostic outcome needs explicit Router intervention.
+		if st == NodeRunPending && pendingNodeNeedsResume(run.NodeOutputs[n.ID]) {
+			continue
+		}
 		// cancelled/unknown are terminal decisions (D8: never auto-replay an
 		// ambiguous side effect); treating them as ready would re-enter the same
 		// persisted row and spin the driver to its step limit.

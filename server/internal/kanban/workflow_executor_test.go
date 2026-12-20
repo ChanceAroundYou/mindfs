@@ -132,14 +132,14 @@ func TestWorkflowNodeAttemptFailingRunnerProjectsFail(t *testing.T) {
 	}
 }
 
-func TestWorkflowNodeAttemptBlockedAndSilentProjectWaitingUser(t *testing.T) {
+func TestWorkflowNodeAttemptBlockedAndSilentRemainPending(t *testing.T) {
 	cases := []struct {
 		name    string
 		outcome WorkflowNodeOutcome
 		reason  string
 		event   string
 	}{
-		{"blocked", WorkflowNodeBlocked, "缺权限", WorkflowEventNodeBlocked},
+		{"blocked", WorkflowNodeBlocked, "训练仍在执行", WorkflowEventNodeBlocked},
 		{"silent", WorkflowNodeSilent, "没有回报完成", WorkflowEventNodeSilent},
 	}
 	for _, tc := range cases {
@@ -153,18 +153,28 @@ func TestWorkflowNodeAttemptBlockedAndSilentProjectWaitingUser(t *testing.T) {
 			if err != nil {
 				t.Fatalf("RunWorkflowNodeAttempt: %v", err)
 			}
-			if got.Status != NodeRunWaitingUser {
-				t.Fatalf("node run status = %q, want waiting_user (never success)", got.Status)
+			if got.Status != NodeRunPending {
+				t.Fatalf("node run status = %q, want pending (never success)", got.Status)
 			}
 			if got.Output["outcome"] != string(tc.outcome) || got.Output["reason"] != tc.reason {
 				t.Fatalf("node output = %#v, want outcome/reason", got.Output)
+			}
+			fresh, err := store.WorkflowRunByID(ctx, run.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ready, _, err := EngineReadyNodes(fresh); err != nil || len(ready) != 0 {
+				t.Fatalf("automatic replay: %v %v", ready, err)
+			}
+			if err := checkNodeResumePath(fresh, node.ID); err != nil {
+				t.Fatal(err)
 			}
 			task, err := store.GetTask(ctx, run.TaskID)
 			if err != nil {
 				t.Fatalf("GetTask: %v", err)
 			}
-			if task.Status != StatusWaitingUser {
-				t.Fatalf("task status = %q, want waiting_user", task.Status)
+			if task.Status != StatusPending {
+				t.Fatalf("task status = %q, want pending", task.Status)
 			}
 			// 节点终态不写对话行：原因保留在 NodeRun 输出里，Router 结算时带上。
 			acts, err := store.ListActivities(ctx, run.TaskID)

@@ -377,10 +377,14 @@ func (s *Service) finalizeWorkflowNodeResult(ctx context.Context, store *TaskSto
 		return s.finishWorkflowNodeAttempt(ctx, store, run, node, nodeRun, NodeRunSuccess,
 			WorkflowEventNodeSucceeded, output, result.Reason)
 	case WorkflowNodeBlocked:
-		return s.finishWorkflowNodeAttempt(ctx, store, run, node, nodeRun, NodeRunWaitingUser,
+		status := NodeRunPending
+		if question, _ := output["question"].(string); strings.TrimSpace(question) != "" {
+			status = NodeRunWaitingUser
+		}
+		return s.finishWorkflowNodeAttempt(ctx, store, run, node, nodeRun, status,
 			WorkflowEventNodeBlocked, output, result.Reason)
 	case WorkflowNodeSilent:
-		return s.finishWorkflowNodeAttempt(ctx, store, run, node, nodeRun, NodeRunWaitingUser,
+		return s.finishWorkflowNodeAttempt(ctx, store, run, node, nodeRun, NodeRunPending,
 			WorkflowEventNodeSilent, output, result.Reason)
 	default:
 		return s.finishWorkflowNodeAttempt(ctx, store, run, node, nodeRun, NodeRunUnknown,
