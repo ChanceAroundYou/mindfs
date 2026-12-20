@@ -100,7 +100,7 @@ func (h *HTTPHandler) handleTaskWorkflowNodeRunsGet(w http.ResponseWriter, r *ht
 		workflows = svc.Workflows
 	}
 	for i := len(runs) - 1; i >= 0; i-- {
-		nodes, err := store.ListWorkflowNodeRuns(r.Context(), runs[i].ID)
+		nodes, err := store.WorkflowNodesWithHistory(r.Context(), runs[i].ID)
 		if err != nil {
 			respondError(w, http.StatusInternalServerError, err)
 			return

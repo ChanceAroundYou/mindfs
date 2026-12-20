@@ -41,3 +41,38 @@ WHERE id=? AND status IN (?,?,?) AND run_id=? AND node_id=? AND session_key=? AN
 	}
 	return tx.Commit()
 }
+
+// WorkflowNodesWithHistory reads current bindings and prior sessions in one
+// snapshot. Only the detail view needs history, never the scheduling loop.
+func (s *TaskStore) WorkflowNodesWithHistory(ctx context.Context, runID string) ([]NodeRun, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	nodes, err := listWorkflowNodeRuns(ctx, tx, runID)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]*NodeRun, len(nodes))
+	for i := range nodes {
+		byID[nodes[i].ID] = &nodes[i]
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT node_run_id,json_extract(payload_json,'$.previous_session_key') AS previous
+ FROM workflow_run_events WHERE run_id=? AND type IN (?,?) AND previous<>''
+ GROUP BY node_run_id,previous ORDER BY MAX(seq) DESC`, runID, WorkflowEventNodeSessionBound, WorkflowEventNodeQueued)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, key string
+		if err := rows.Scan(&id, &key); err != nil {
+			return nil, err
+		}
+		if node := byID[id]; node != nil && key != node.SessionKey {
+			node.SessionHistory = append(node.SessionHistory, key)
+		}
+	}
+	return nodes, rows.Err()
+}

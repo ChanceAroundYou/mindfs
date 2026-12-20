@@ -191,12 +191,14 @@ export function nodeSessionKeys(nodeRuns: NodeRunPayload[], nodeID: string): str
     .filter((row) => row.node_id === nodeID)
     .slice()
     .sort((a, b) => (laterNodeRun(a, b) === a ? -1 : 1));
-  const keys: string[] = [];
+  const keys = new Set<string>();
   for (const row of rows) {
-    const key = (row.session_key ?? "").trim();
-    if (key && !keys.includes(key)) keys.push(key);
+    for (const raw of [row.session_key, ...(row.session_history ?? [])]) {
+      const key = raw?.trim();
+      if (key) keys.add(key);
+    }
   }
-  return keys;
+  return [...keys];
 }
 
 /**
@@ -208,7 +210,8 @@ export function nodeSessionSplit(
   nodeID: string,
 ): { current: string | null; history: string[] } {
   const keys = nodeSessionKeys(nodeRuns, nodeID);
-  return { current: keys[0] ?? null, history: keys.slice(1) };
+  const current = latestNodeRun(nodeRuns, nodeID)?.session_key?.trim() || null;
+  return { current, history: keys.filter((key) => key !== current) };
 }
 
 /** 取某个会话下最近的一次节点执行（给历史会话回填 agent 等真实执行事实）。 */

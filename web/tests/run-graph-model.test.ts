@@ -4,6 +4,7 @@ import {
   buildRunGraphLayout,
   nodeRunStatus,
   nodeSessionKeys,
+  nodeSessionSplit,
   nodesSharingSession,
   nodeShowsNotRunYet,
   runDoneCount,
@@ -120,4 +121,10 @@ test("runVersionLabel keeps the readable revision only", () => {
   assert.equal(runVersionLabel("workflow-mesh:v3"), "v3");
   assert.equal(runVersionLabel("adhoc:9f8e"), "");
   assert.equal(runVersionLabel(""), "");
+});
+test("unbound node never promotes historical sessions", () => {
+ const row = {id:"n",node_id:"fix",run_id:"r",attempt:1,status:"fail", session_history:["b","a","b"]};
+ assert.deepEqual(nodeSessionSplit([row], "fix"),{current:null,history:["b","a"]});
+ assert.deepEqual(nodeSessionSplit([{...row,session_key:"a"}], "fix"),{current:"a",history:["b"]});
+ assert.deepEqual(nodeSessionSplit([{...row,session_history:[],attempt:2},{...row,session_key:"a"}],"fix"),{current:null,history:["a","b"]});
 });

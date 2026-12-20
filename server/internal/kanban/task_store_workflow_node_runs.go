@@ -416,7 +416,13 @@ func (s *TaskStore) WorkflowNodeRunBySessionKeyForRun(ctx context.Context, runID
 }
 
 func (s *TaskStore) ListWorkflowNodeRuns(ctx context.Context, runID string) ([]NodeRun, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+workflowNodeRunColumns+` FROM workflow_node_runs WHERE run_id=? ORDER BY created_at,node_id,loop_path,iteration,attempt`, runID)
+	return listWorkflowNodeRuns(ctx, s.db, runID)
+}
+
+func listWorkflowNodeRuns(ctx context.Context, store interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, runID string) ([]NodeRun, error) {
+	rows, err := store.QueryContext(ctx, `SELECT `+workflowNodeRunColumns+` FROM workflow_node_runs WHERE run_id=? ORDER BY created_at,node_id,loop_path,iteration,attempt`, runID)
 	if err != nil {
 		return nil, err
 	}

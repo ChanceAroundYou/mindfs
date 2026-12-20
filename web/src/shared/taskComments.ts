@@ -169,6 +169,7 @@ export type NodeRunPayload = {
   attempt: number;
   agent?: string;
   model?: string;
+  session_history?: string[];
   session_key?: string;
   status: string;
   input?: Record<string, unknown> | string;

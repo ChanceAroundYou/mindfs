@@ -6,7 +6,9 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
+	"time"
 
 	"mindfs/server/internal/kanban"
 )
@@ -98,12 +100,38 @@ func TestWorkflowNodeRunsListReturnsEveryRound(t *testing.T) {
 	if len(out.Runs[1].NodeRuns) != 1 || out.Runs[1].NodeRuns[0].SessionKey != "session-round-2" {
 		t.Fatalf("round2 node runs = %+v", out.Runs[1].NodeRuns)
 	}
+	n, err := store.WorkflowNodeRunByID(ctx, "nr-round-2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.BeginWorkflowNodeRun(ctx, n, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FinishWorkflowNodeRun(ctx, n, kanban.NodeRunFail, nil, time.Now(), kanban.WorkflowEventNodeFailed, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"another", "session-round-2"} {
+		n, err = store.WorkflowNodeRunByID(ctx, n.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.RebindWorkflowNodeSession(ctx, n, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rec = doReq(t, h, http.MethodGet, nodesPath, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("history status=%d", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), `"session_history":["another"]`) {
+		t.Fatal("missing session history or current key duplicated")
+	}
 	if len(out.NodeRuns) != 2 {
 		t.Fatalf("flat node_runs = %d, want 2 (shape kept)", len(out.NodeRuns))
 	}
 }
 
-func TestWorkflowNodeRunRetryEndpointCreatesLinkedAttempt(t *testing.T) {
+func TestWorkflowNodeRunRetryEndpointReusesNode(t *testing.T) {
 	h, svc, rootID := workflowsHandler(t)
 	doReq(t, h, http.MethodPost, "/api/workflows", `{"workflow_id":"wf2","author":"agent","graph":`+wfGraphJSON+`}`)
 	doReq(t, h, http.MethodPost, "/api/workflows/wf2/publish", `{"confirmed_revision":"r1","published_by":"user"}`)
@@ -138,7 +166,7 @@ func TestWorkflowNodeRunRetryEndpointCreatesLinkedAttempt(t *testing.T) {
 	var retried struct {
 		NodeRun kanban.NodeRun `json:"node_run"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &retried); err != nil || retried.NodeRun.Attempt != 2 || retried.NodeRun.PrevAttemptID != original.ID {
+	if err := json.Unmarshal(rec.Body.Bytes(), &retried); err != nil || retried.NodeRun.ID != original.ID || retried.NodeRun.Attempt != original.Attempt {
 		t.Fatalf("retried=%s err=%v", rec.Body.String(), err)
 	}
 	if err := svc.WaitWorkflowRunIdle(context.Background(), rootID, detail.Task.ID); err != nil {
@@ -151,16 +179,11 @@ func TestWorkflowNodeRunRetryEndpointCreatesLinkedAttempt(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &after); err != nil {
 		t.Fatalf("decode nodes: %v", err)
 	}
-	byAttempt := map[int]kanban.NodeRun{}
-	for _, nr := range after.NodeRuns {
-		byAttempt[nr.Attempt] = nr
+	if len(after.NodeRuns) != 1 || after.NodeRuns[0].ID != original.ID || after.NodeRuns[0].Status != kanban.NodeRunSuccess || after.NodeRuns[0].SessionKey != original.SessionKey {
+		t.Fatalf("retry changed identity or failed: %+v", after.NodeRuns)
 	}
-	if byAttempt[1].Status != kanban.NodeRunFail || byAttempt[2].Status != kanban.NodeRunSuccess || byAttempt[2].PrevAttemptID != original.ID {
-		t.Fatalf("attempts after retry = %+v", after.NodeRuns)
-	}
-	// A terminal success row is not retryable; the API must say conflict, not
-	// silently create attempt 3.
-	rec = doReq(t, h, http.MethodPost, "/api/tasks/"+detail.Task.ID+"/workflow-run/nodes/"+url.PathEscape(byAttempt[2].ID)+"/retry", `{"root_id":"`+rootID+`"}`)
+	// Success requires an explicit reopen.
+	rec = doReq(t, h, http.MethodPost, "/api/tasks/"+detail.Task.ID+"/workflow-run/nodes/"+url.PathEscape(original.ID)+"/retry", `{"root_id":"`+rootID+`"}`)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("retry success = %d want 409 body=%s", rec.Code, rec.Body.String())
 	}
