@@ -433,12 +433,14 @@ func TestRouterQuestionJourneyMultiNodeOnlyOneUserQuestion(t *testing.T) {
 	waitRuntimeIdle(t, f.svc, f.rootID, "task-1")
 
 	final := latestNodeRunByNode(finalRuns)
-	if final["node-a"].Attempt != 2 || final["node-b"].Attempt != 2 || final["node-c"].Attempt != 2 {
-		t.Fatalf("final latest attempts = a:%d b:%d c:%d, want 2/2/2",
-			final["node-a"].Attempt, final["node-b"].Attempt, final["node-c"].Attempt)
+	if len(finalRuns) != 3 {
+		t.Fatalf("expected three logical nodes, got %d", len(finalRuns))
 	}
-	if final["node-c"].PrevAttemptID != waitingC.ID {
-		t.Fatalf("node-c answered attempt prev = %q, want %q", final["node-c"].PrevAttemptID, waitingC.ID)
+	for id, before := range latest {
+		after := final[id]
+		if after.ID != before.ID || after.ExecutionGen != before.ExecutionGen+1 || after.Attempt != before.Attempt {
+			t.Fatalf("%s: unexpected retry %s/%d", id, after.ID, after.ExecutionGen)
+		}
 	}
 	if final["node-c"].SessionKey == "" || final["node-c"].SessionKey != waitingC.SessionKey {
 		t.Fatalf("node-c answer session = %q, want continue %q", final["node-c"].SessionKey, waitingC.SessionKey)

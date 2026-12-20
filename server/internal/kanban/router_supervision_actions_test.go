@@ -65,7 +65,7 @@ func TestSupervisionShadowRecordsWithoutSideEffects(t *testing.T) {
 	if len(decision.Actions) != 2 {
 		t.Fatalf("recorded actions = %+v, want both supervision actions", decision.Actions)
 	}
-	if _, err := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-1", "", 0, 2); err == nil {
+	if nr, err := f.store.WorkflowNodeRunByID(context.Background(), "nr-1"); err != nil || nr.ExecutionGen != 0 || nr.Status != NodeRunFail {
 		t.Fatal("shadow created a retry NodeRun")
 	}
 	acts, err := NewActivityStore(f.store.db).List(context.Background(), "task-1")
@@ -77,7 +77,7 @@ func TestSupervisionShadowRecordsWithoutSideEffects(t *testing.T) {
 	}
 }
 
-// 行为：on 下 retry_node 真的建 attempt+1（链接原行、理由 supervisor_retry），
+// 行为：on 下 retry_node 原地重排节点（理由 supervisor_retry），
 // 成功调用端口前先校验节点确实可重试。
 func TestSupervisionOnRetriesFailedNode(t *testing.T) {
 	f := supervisionFixture(t, RouterSupervisionOn)
@@ -90,10 +90,10 @@ func TestSupervisionOnRetriesFailedNode(t *testing.T) {
 		t.Fatalf("ConsumeRouterEvents: %v", err)
 	}
 	f.waitEvent(t, ev.ID, RouterEventDone)
-	retried, err := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-1", "", 0, 2)
+	retried, err := f.store.WorkflowNodeRunByID(context.Background(), "nr-1")
 	must(t, err, "retry NodeRun")
-	if retried.PrevAttemptID != "nr-1" {
-		t.Fatalf("prev attempt = %q, want nr-1", retried.PrevAttemptID)
+	if retried.ID != "nr-1" || retried.ExecutionGen != 1 {
+		t.Fatalf("retry identity = %s/%d", retried.ID, retried.ExecutionGen)
 	}
 	var reason string
 	err = f.store.db.QueryRowContext(context.Background(),
@@ -134,15 +134,15 @@ func TestSupervisionOnRetriesUncertainFailure(t *testing.T) {
 		t.Fatalf("ConsumeRouterEvents: %v", err)
 	}
 	f.waitEvent(t, ev.ID, RouterEventDone)
-	// attempt 2 是本用例自己造的 unknown 行；重试会再开 attempt 3。
-	if _, err := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-1", "", 0, 3); err != nil {
+	// attempt 2 是本用例自己造的 unknown 行；重试必须复用它。
+	if nr, err := f.store.WorkflowNodeRunByID(context.Background(), "nr-unknown"); err != nil || nr.ExecutionGen != 1 || nr.Attempt != 2 {
 		t.Fatalf("uncertain failure was not retried: %v", err)
 	}
 }
 
 // 行为（2026-12-17 重设计裁决）：每节点重试预算已移除 —— 即使观测水位显示
 // retries_left=0，Router 仍可对失败节点发起重试；不再产生内部暂停，任务状态
-// 由重试本身推进（新 attempt 排队）。
+// 由重试本身推进（原地排队）。
 func TestSupervisionRetryBeyondPerNodeBudgetProceeds(t *testing.T) {
 	f := supervisionFixture(t, RouterSupervisionOn)
 	f.addNodeRun(t, NodeRun{ID: "nr-2", RunID: "run-1", NodeID: "agent-1", Status: NodeRunFail,
@@ -157,7 +157,7 @@ func TestSupervisionRetryBeyondPerNodeBudgetProceeds(t *testing.T) {
 		t.Fatalf("ConsumeRouterEvents: %v", err)
 	}
 	f.waitEvent(t, ev.ID, RouterEventDone)
-	if _, err := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-1", "", 0, 4); err != nil {
+	if nr, err := f.store.WorkflowNodeRunByID(context.Background(), "nr-3"); err != nil || nr.ExecutionGen != 1 || nr.Attempt != 3 {
 		t.Fatalf("retry beyond per-node budget was blocked: %v", err)
 	}
 	decision, err := NewRouterStore(f.store.db).DecisionByTurn(context.Background(), "task-1", "budget-turn")

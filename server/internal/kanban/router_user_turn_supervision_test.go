@@ -48,16 +48,16 @@ func TestUserTurnRetriesUnknownNodeWithoutEventTurn(t *testing.T) {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
 	waitForCondition(t, func() bool {
-		_, err := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-1", "", 0, 2)
-		return err == nil
+		nr, err := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-1", "", 0, 1)
+		return err == nil && nr.ExecutionGen == 1
 	})
-	retried, err := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-1", "", 0, 2)
+	retried, err := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-1", "", 0, 1)
 	must(t, err, "retry NodeRun")
 	if retried.SessionKey != "" || sessionModeForNodeRun(retried) != RouterSessionModeNew {
 		t.Fatalf("explicit new reused %q", retried.SessionKey)
 	}
-	if retried.PrevAttemptID != "nr-1" {
-		t.Fatalf("prev attempt = %q, want nr-1", retried.PrevAttemptID)
+	if retried.ID != "nr-1" || retried.ExecutionGen != 1 {
+		t.Fatalf("retry identity = %s/%d", retried.ID, retried.ExecutionGen)
 	}
 	prompt, ok := f.agent.lastPrompt()
 	if !ok {
@@ -89,10 +89,10 @@ func TestUserTurnRetriesUnknownNodeWithItsPreviousSession(t *testing.T) {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
 	waitForCondition(t, func() bool {
-		nr, err := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-1", "", 0, 2)
-		return err == nil && nr.SessionKey == "sess-nr1"
+		nr, err := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-1", "", 0, 1)
+		return err == nil && nr.ID == "nr-1" && nr.ExecutionGen == 1 && nr.SessionKey == "sess-nr1"
 	})
-	retried, err := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-1", "", 0, 2)
+	retried, err := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-1", "", 0, 1)
 	must(t, err, "retry NodeRun")
 	if retried.SessionKey != "sess-nr1" {
 		t.Fatalf("retried session = %q, want sess-nr1", retried.SessionKey)
@@ -175,10 +175,10 @@ func TestUserTurnRetriesUnknownNodeByDefault(t *testing.T) {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
 	waitForCondition(t, func() bool {
-		nr, err := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-1", "", 0, 2)
-		return err == nil && nr.SessionKey == "sess-nr1"
+		nr, err := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-1", "", 0, 1)
+		return err == nil && nr.ID == "nr-1" && nr.ExecutionGen == 1 && nr.SessionKey == "sess-nr1"
 	})
-	retried, err := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-1", "", 0, 2)
+	retried, err := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-1", "", 0, 1)
 	must(t, err, "retry NodeRun")
 	if retried.SessionKey != "sess-nr1" {
 		t.Fatalf("retried session = %q, want sess-nr1", retried.SessionKey)
@@ -239,8 +239,8 @@ func TestUserTurnResumesSelectedSkippedNode(t *testing.T) {
 	_, _, err := f.activity.CreateUserActivity(ctx, "task-1", "继续已跳过节点", CommentWorkflowChoiceEmpty, nil)
 	must(t, err, "resume")
 	waitForCondition(t, func() bool {
-		nr, err := f.store.WorkflowNodeRunByKey(ctx, "run-1", "agent-1", "", 0, 2)
-		return err == nil && nr.PrevAttemptID == "nr-1"
+		nr, err := f.store.WorkflowNodeRunByKey(ctx, "run-1", "agent-1", "", 0, 1)
+		return err == nil && nr.ID == "nr-1" && nr.ExecutionGen == 1
 	})
 }
 
