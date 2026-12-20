@@ -214,13 +214,17 @@ func (s *Service) emitRouterEvent(ctx context.Context, store *TaskStore, runID s
 	}
 	now := time.Now().UTC()
 	instanceKey = strings.TrimSpace(instanceKey)
+	wave, failedNode, err := routerEventInstanceAttempt(ctx, store, run.ID, kind, attempt, nil)
+	if err != nil {
+		return err
+	}
 	if instanceKey == "" {
-		instanceKey, err = RouterEventInstanceKey(kind, run.ID, "", routerEventInstanceAttempt(ctx, store, run.ID, kind, attempt), now)
+		instanceKey, err = RouterEventInstanceKey(kind, run.ID, "", wave, now)
 		if err != nil {
 			return err
 		}
 	}
-	_, _, err = s.insertRouterEventForRun(ctx, store, task, run, origin, kind, instanceKey, attempt, extra, turnID, now)
+	_, _, err = s.insertRouterEventForRun(ctx, store, task, run, origin, kind, instanceKey, attempt, extra, turnID, now, failedNode)
 	return err
 }
 

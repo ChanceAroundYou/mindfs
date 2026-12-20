@@ -221,13 +221,13 @@ func (s *Service) scanRouterEventsForRun(ctx context.Context, store *TaskStore, 
 		return nil, nil, err
 	}
 	if kind != "" {
-		instanceKey, err := RouterEventInstanceKey(kind, run.ID, "", routerEventInstanceAttempt(ctx, store, run.ID, kind, 0), now)
+		wave, failedNode, err := routerEventInstanceAttempt(ctx, store, run.ID, kind, 0, nodeRuns)
 		if err != nil {
 			return nil, nil, err
 		}
-		var failedNode *NodeRun
-		if kind == RouterEventRunFailed {
-			failedNode = routerEventFailedNodeRun(nodeRuns)
+		instanceKey, err := RouterEventInstanceKey(kind, run.ID, "", wave, now)
+		if err != nil {
+			return nil, nil, err
 		}
 		ev, inserted, err := s.insertRouterEventForRun(ctx, store, task, run, origin, kind, instanceKey, 0, nil, "", now, failedNode)
 		if err != nil {
@@ -323,16 +323,39 @@ func (s *Service) routerEventTerminalKind(ctx context.Context, store *TaskStore,
 }
 
 // 只有实际失败的执行才推进故障波次；其它并行节点的领取、重排和成功不构成新故障。
-func routerEventInstanceAttempt(ctx context.Context, store *TaskStore, runID string, kind RouterEventKind, attempt int) int {
-	if kind != RouterEventRunFailed || store == nil {
-		return attempt
+// Count persisted failures, not the highest generation of a sibling. Starting
+// or resolving another node must not change the identity of the last failure.
+func routerEventInstanceAttempt(ctx context.Context, store *TaskStore, runID string, kind RouterEventKind, attempt int, nodes []NodeRun) (int, *NodeRun, error) {
+	if kind != RouterEventRunFailed {
+		return attempt, nil, nil
 	}
 	var wave int
-	if err := store.db.QueryRowContext(ctx,
-		`SELECT COALESCE(MAX(attempt+execution_gen),0) FROM workflow_node_runs WHERE run_id=? AND status=?`, runID, NodeRunFail).Scan(&wave); err != nil {
-		return attempt
+	var id string
+	err := store.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE((SELECT node_run_id FROM workflow_run_events WHERE run_id=?1 AND type=?2 ORDER BY seq DESC LIMIT 1),'') FROM workflow_run_events WHERE run_id=?1 AND type=?2`, runID, WorkflowEventNodeFailed).Scan(&wave, &id)
+	if err != nil {
+		return 0, nil, err
 	}
-	return wave
+	if nodes == nil {
+		nodes, err = store.ListWorkflowNodeRuns(ctx, runID)
+		if err != nil {
+			return 0, nil, err
+		}
+	}
+	if wave == 0 {
+		// Historical runs may only have node rows and no failure ledger.
+		for _, n := range nodes {
+			if n.Status == NodeRunFail {
+				wave = max(wave, n.Attempt+int(n.ExecutionGen))
+			}
+		}
+	} else {
+		for i := range nodes {
+			if nodes[i].ID == id && nodes[i].Status == NodeRunFail {
+				return wave, &nodes[i], nil
+			}
+		}
+	}
+	return wave, routerEventFailedNodeRun(nodes), nil
 }
 
 // routerEventOriginForRun 是 Router-owned 判据的唯一口径：非 legacy_import，
