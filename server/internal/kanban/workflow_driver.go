@@ -168,7 +168,7 @@ func (s *Service) advanceWorkflowNode(ctx context.Context, store *TaskStore, run
 func (s *Service) advanceWorkflowCondition(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode) (bool, error) {
 	route, evalErr := EvaluateWorkflowCondition(run, node)
 	if evalErr != nil {
-		nr, nrErr := nextTopLevelAttempt(ctx, store, run, node)
+		nr, nrErr := internalTransitionNode(ctx, store, run, node)
 		if nrErr != nil {
 			return false, nrErr
 		}
@@ -190,7 +190,7 @@ func (s *Service) advanceWorkflowCondition(ctx context.Context, store *TaskStore
 		}
 		return false, s.projectWorkflowTaskStatus(ctx, store, run)
 	}
-	nr, nrErr := nextTopLevelAttempt(ctx, store, run, node)
+	nr, nrErr := internalTransitionNode(ctx, store, run, node)
 	if nrErr != nil {
 		return false, nrErr
 	}
@@ -213,7 +213,7 @@ func (s *Service) advanceWorkflowNotify(ctx context.Context, store *TaskStore, r
 	if message == "" {
 		message = node.ID
 	}
-	nr, nrErr := nextTopLevelAttempt(ctx, store, run, node)
+	nr, nrErr := internalTransitionNode(ctx, store, run, node)
 	if nrErr != nil {
 		return false, nrErr
 	}
@@ -314,7 +314,7 @@ func (s *Service) emitGateWaitingRouterEvent(ctx context.Context, store *TaskSto
 
 // reason 非空时写进 output：条件未选中是 ""，Router 手动跳过带一句来由。
 func (s *Service) commitSkippedWorkflowNode(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode, reason string) (NodeRun, error) {
-	nr, nrErr := nextTopLevelAttempt(ctx, store, run, node)
+	nr, nrErr := internalTransitionNode(ctx, store, run, node)
 	if nrErr != nil {
 		return NodeRun{}, nrErr
 	}

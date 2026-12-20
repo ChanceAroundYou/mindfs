@@ -316,28 +316,19 @@ func runflowApplyEditResets(run *WorkflowRun, oldGraph, newGraph WorkflowDefinit
 
 // nextTopLevelAttempt returns a NodeRun with the next top-level attempt id so
 // synchronous nodes / skips can be recomputed without colliding with history.
-func nextTopLevelAttempt(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode) (NodeRun, error) {
+func internalTransitionNode(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode) (NodeRun, error) {
 	rows, err := store.ListWorkflowNodeRuns(ctx, run.ID)
 	if err != nil {
-		return workflowAttemptNodeRun(run, node), err
+		return NodeRun{}, err
 	}
-	maxAttempt := 0
-	for _, row := range rows {
-		if row.NodeID == node.ID && row.LoopPath == "" && row.Iteration == 0 && row.Attempt > maxAttempt {
-			maxAttempt = row.Attempt
+	n := workflowAttemptNodeRun(run, node)
+	if prior, ok := latestTopLevelRow(rows, node.ID); ok && run.NodeStates[node.ID] == NodeRunPending {
+		if prior.Status == NodeRunSkipped || node.Kind == NodeKindCondition && (prior.Status == NodeRunSuccess || prior.Status == NodeRunWaitingUser || prior.Status == NodeRunFail) {
+			n.ID, n.Attempt, n.ExecutionGen = prior.ID, prior.Attempt, prior.ExecutionGen+1
+			n.SessionKey, n.BindingVersion = prior.SessionKey, prior.BindingVersion
 		}
 	}
-	attempt := maxAttempt + 1
-	if attempt < 1 {
-		attempt = 1
-	}
-	return NodeRun{
-		ID:      workflowNodeRunID(run.ID, node.ID, "", 0, attempt),
-		RunID:   run.ID,
-		NodeID:  node.ID,
-		Attempt: attempt,
-		Status:  NodeRunQueued,
-	}, nil
+	return n, nil
 }
 
 func pendingConditionRecompute(run *WorkflowRun) bool {

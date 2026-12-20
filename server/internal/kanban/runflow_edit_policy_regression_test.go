@@ -79,18 +79,23 @@ func TestRunflowPatchConditionFlipRerunsSkippedBranch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListWorkflowNodeRuns: %v", err)
 	}
-	var hitAttempt2 bool
-	for _, row := range rows {
-		if row.NodeID == "hit" && row.Attempt == 2 && row.Status == NodeRunSuccess {
-			hitAttempt2 = true
+	for _, id := range []string{"c", "hit"} {
+		count := 0
+		for _, row := range rows {
+			if row.NodeID == id {
+				count++
+				if row.ExecutionGen != 1 || row.Status != NodeRunSuccess {
+					t.Errorf("%s: generation=%d status=%s", id, row.ExecutionGen, row.Status)
+				}
+			}
 		}
-	}
-	if !hitAttempt2 {
-		t.Fatalf("hit was not rerun as attempt 2: %+v", rows)
+		if count != 1 {
+			t.Errorf("%s: got %d rows, want one", id, count)
+		}
 	}
 }
 
-func TestRunflowPatchConditionRepairsWaitingUserOnNextAttempt(t *testing.T) {
+func TestRunflowPatchConditionRepairsConditionInPlace(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, _ := newWorkflowAttemptFixture(t, "wf-cond-wait-task", "wf-cond-wait-run")
 	run.Graph = conditionBranchGraph("build.output.missing > 0")
@@ -119,12 +124,12 @@ func TestRunflowPatchConditionRepairsWaitingUserOnNextAttempt(t *testing.T) {
 	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
 		t.Fatalf("second AdvanceWorkflowRun: %v", err)
 	}
-	second, err := store.WorkflowNodeRunByKey(ctx, run.ID, "c", "", 0, 2)
+	second, err := store.WorkflowNodeRunByID(ctx, first.ID)
 	if err != nil {
-		t.Fatalf("condition attempt 2: %v", err)
+		t.Fatalf("recomputed condition: %v", err)
 	}
-	if second.Status != NodeRunSuccess {
-		t.Fatalf("condition attempt 2 status = %q, want success", second.Status)
+	if second.Status != NodeRunSuccess || second.ExecutionGen != first.ExecutionGen+1 {
+		t.Fatalf("recomputed condition status = %q, want success", second.Status)
 	}
 	after, err := store.WorkflowRunByID(ctx, run.ID)
 	if err != nil {
