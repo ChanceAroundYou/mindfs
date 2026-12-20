@@ -239,3 +239,31 @@ func TestWorkflowNodeAttemptClaimFailureDoesNotDispatch(t *testing.T) {
 		t.Fatalf("runner dispatched after claim failure: ensure=%d run=%d", runner.ensureCalls, runner.runCalls)
 	}
 }
+
+func TestRouterExplicitResumeOfExternalWait(t *testing.T) {
+	ctx := context.Background()
+	f := newCoordinateFixture(t, RouterModeCoordinate)
+	f.stopLoop(t)
+	run := f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunPending, "gate-1": NodeRunSuccess, "agent-2": NodeRunSuccess})
+	run.NodeOutputs = map[string]map[string]any{"agent-1": {"outcome": "blocked", "reason": "训练仍在执行"}}
+	must(t, f.store.SaveWorkflowRun(ctx, run), "persist wait")
+	f.markOwned(t, "task-1", "run-1", "decision-1")
+	f.setTaskStatus(t, "task-1", StatusPending)
+	f.addNodeRun(t, NodeRun{ID: "nr-1", RunID: run.ID, NodeID: "agent-1", Status: NodeRunPending, Attempt: 1, SessionKey: "wf-attempt-session", Output: run.NodeOutputs["agent-1"]})
+	runner := &scriptedWorkflowNodeRunner{}
+	f.svc.SetWriterGate(NewWriterGate())
+	f.svc.SetWorkflowNodeRunner(runner)
+	f.agent.calls = []scriptedRouterCall{{tool: "router_resume_node", args: map[string]any{"node_id": "agent-1"}}}
+	_, _, err := f.activity.CreateUserActivity(ctx, "task-1", "训练完成，继续", CommentWorkflowChoiceEmpty, nil)
+	must(t, err, "resume")
+	waitForCondition(t, func() bool {
+		n, err := f.store.WorkflowNodeRunByID(ctx, "nr-1")
+		return err == nil && n.Status == NodeRunSuccess
+	})
+	waitRuntimeIdle(t, f.svc, f.root.ID, "task-1")
+	rows, err := f.store.ListWorkflowNodeRuns(ctx, run.ID)
+	must(t, err, "rows")
+	if len(rows) != 1 || rows[0].ExecutionGen != 1 || len(runner.execs) != 1 || runner.execs[0].NodeRun.ID != "nr-1" || runner.execs[0].BoundSessionKey != "wf-attempt-session" {
+		t.Fatalf("rows=%d execs=%d", len(rows), len(runner.execs))
+	}
+}
