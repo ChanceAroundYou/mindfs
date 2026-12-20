@@ -21761,7 +21761,7 @@ groups:
       - 'server/internal/kanban/workflow_node_answer.go:func latestAnswerableByNode('
       - 'server/internal/kanban/workflow_node_answer.go:if prior != nr.ID && (prior != "" || strings.TrimSpace(got) != activityID) {'
       - 'server/internal/kanban/activity_route_deliver.go:此前已交过，重跑正在进行，无需重复提交。'
-      - 'server/internal/kanban/workflow_node_answer_test.go:func TestAnswerWaitingNodeStaleTargetStillCreatesNewAttempt'
+      - 'server/internal/kanban/workflow_node_answer_test.go:func TestAnswerWaitingNodeSameTargetResumesNextQuestion'
       - 'server/internal/kanban/workflow_node_answer_test.go:func TestAnswerWaitingNodeRepeatedWaitingRowsCollapseToOneTarget'
       - 'server/internal/kanban/router_tools_answer_test.go:repeated_waiting_rows_bind_latest_attempt'
       - 'server/internal/kanban/activity_route_answer_test.go:func TestApplyRouteAnswerWaitingNodeReplayDoesNotClaimARerun'
