@@ -476,6 +476,7 @@ func (rs *RouterService) applyRoute(ctx context.Context, decision *RouterDecisio
 func (rs *RouterService) newRouterToolEnv(brief *SituationBrief, collector *routerTurnCollector) *routerToolEnv {
 	return &routerToolEnv{
 		store:             rs.taskStore(),
+		service:           rs.service,
 		brief:             brief,
 		collector:         collector,
 		transcripts:       rs.service.routerTranscriptReader(),

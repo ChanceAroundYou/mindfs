@@ -11,6 +11,7 @@ import (
 
 type routerToolEnv struct {
 	store     *TaskStore
+	service   *Service
 	brief     *SituationBrief
 	collector *routerTurnCollector
 	// transcripts 是 router_read_node_session 的读端口；nil 时该工具显式报错。
@@ -77,7 +78,6 @@ func (e *routerToolEnv) tools() []RouterToolSpec {
 func withRouterToolMetadata(tools []RouterToolSpec) []RouterToolSpec {
 	for i := range tools {
 		tools[i].Mutability = RouterToolMutability(tools[i].Class)
-		tools[i].RequiresSupervision = tools[i].Mutability == RouterToolMutable && tools[i].Object == RouterToolNode
 	}
 	return tools
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // 监管写入工具的暴露条件：实例开着监管（mode != off）时，五个工具名在**每一轮**
@@ -38,10 +39,47 @@ func (e *routerToolEnv) supervisionTools() []RouterToolSpec {
 // supervisionObservation 返回本轮的观测块；没有观测（本回合无 Run/直连回复）
 // 时返回 nil，各 handler 据此拒绝调用。mode=off 也有观测，不再是拒绝理由。
 func (e *routerToolEnv) supervisionObservation() *SupervisionObservation {
-	if e == nil || e.brief == nil || e.brief.Supervision == nil {
+	if e == nil || e.brief == nil {
 		return nil
 	}
-	return e.brief.Supervision
+	if e.brief.Supervision != nil {
+		return e.brief.Supervision
+	}
+	return e.lazySupervisionObservation()
+}
+
+// lazySupervisionObservation builds the observation on demand for ordinary
+// turns whose brief was not tagged as a supervision turn. Tool authority must
+// not depend on the event source or turn type, so any turn bound to a task/run
+// can inspect and operate on that run.
+func (e *routerToolEnv) lazySupervisionObservation() *SupervisionObservation {
+	if e.store == nil || e.service == nil {
+		return nil
+	}
+	taskID := strings.TrimSpace(e.brief.Task.ID)
+	if taskID == "" {
+		return nil
+	}
+	runID := ""
+	if e.brief.EventRun != nil {
+		runID = e.brief.EventRun.ID
+	}
+	if runID == "" && e.brief.LatestRun != nil {
+		runID = e.brief.LatestRun.ID
+	}
+	if runID == "" {
+		return nil
+	}
+	ctx := context.Background()
+	task, err := e.store.GetTask(ctx, taskID)
+	if err != nil {
+		return nil
+	}
+	run, err := e.store.WorkflowRunByID(ctx, runID)
+	if err != nil || run == nil || run.TaskID != taskID {
+		return nil
+	}
+	return e.service.supervisionObservation(ctx, e.store, task, run, time.Now())
 }
 
 // errNoSupervisionTurn 是「这一轮没有监管观测」的统一拒绝文案。
@@ -333,9 +371,6 @@ func (e *routerToolEnv) escalateTool(obs *SupervisionObservation) RouterToolSpec
 			if err := json.Unmarshal(raw, &args); err != nil {
 				return "", fmt.Errorf("invalid arguments: %w", err)
 			}
-			if obs == nil {
-				return "", errNoSupervisionTurn("router_escalate")
-			}
 			summary := strings.TrimSpace(args.Summary)
 			if summary == "" {
 				return "", fmt.Errorf("summary required")
@@ -369,9 +404,6 @@ func (e *routerToolEnv) notifyUserTool(obs *SupervisionObservation) RouterToolSp
 			}
 			if err := json.Unmarshal(raw, &args); err != nil {
 				return "", fmt.Errorf("invalid arguments: %w", err)
-			}
-			if obs == nil {
-				return "", errNoSupervisionTurn("router_notify_user")
 			}
 			body := strings.TrimSpace(args.Body)
 			if body == "" {
