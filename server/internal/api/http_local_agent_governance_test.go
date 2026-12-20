@@ -297,7 +297,8 @@ func TestGatewayOperatorProtectedRoutes(t *testing.T) {
 	if err := f.svc.AdvanceRunflow(ctx, db, f.taskID); err != nil {
 		t.Fatal(err)
 	}
-	for _, action := range []string{"human-gate", "archive"} {
+	// human-gate 路由已随统一 PendingAsk 端点下线；算子保护只剩 archive。
+	for _, action := range []string{"archive"} {
 		body := `{"root_id":"` + f.root.ID + `","node_id":"gate","decision":"approve","archived":false}`
 		for _, verified := range []bool{false, true} {
 			req := httptest.NewRequest(http.MethodPost, "/local/api/agent/tasks/"+f.taskID+"/"+action+"?root="+url.QueryEscape(f.root.ID), strings.NewReader(body))

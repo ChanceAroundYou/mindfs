@@ -313,10 +313,11 @@ func TestWorkflowTaskCompleteAndFailFreezeRun(t *testing.T) {
 				t.Fatalf("%s detail=%s err=%v, want %s", action.verb, rec.Body.String(), err, action.status)
 			}
 			// The gate was still waiting when the operator finished; approving it
-			// afterwards must conflict instead of running the downstream node.
-			rec = doReq(t, h, http.MethodPost, "/api/tasks/"+detail.Task.ID+"/human-gate", `{"root_id":"`+rootID+`","node_id":"`+gateID+`","decision":"approve"}`)
-			if rec.Code != http.StatusConflict {
-				t.Fatalf("gate approve after %s = %d want 409 body=%s", action.verb, rec.Code, rec.Body.String())
+			// afterwards must fail instead of running the downstream node. The
+			// /human-gate HTTP route is retired; the invariant is pinned at the
+			// service layer (ResolveWorkflowHumanGateAs is the remaining entry).
+			if _, err := svc.ResolveWorkflowHumanGateAs(context.Background(), rootID, detail.Task.ID, gateID, "approve", "", "", "test"); err == nil {
+				t.Fatalf("gate approve after %s must fail, run is frozen", action.verb)
 			}
 		})
 	}
