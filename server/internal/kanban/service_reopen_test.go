@@ -13,8 +13,8 @@ import (
 // 一轮失败就把任务投影成终态 fail，看板把它归进「已结束 → 取消」，对话输入框
 // 禁用，再发留言直接 ErrTaskClosed —— 一次可以重试的偶发失败被当成了封板。
 //
-// 现在的语义：失败的一轮和其它跑完的一轮一样停在「待审核」，用户读完失败原因
-// 可以直接继续（新的一轮），也可以显式「完成」或「取消」。
+// 现在的语义：失败的一轮回到「待处理」，任务不封板，用户读完失败原因可以
+// 直接继续（新的一轮），也可以显式「完成」或「取消」。
 func TestFailedRoundKeepsTaskInReviewAndAllowsNextMessage(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
@@ -31,8 +31,8 @@ func TestFailedRoundKeepsTaskInReviewAndAllowsNextMessage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if settled.Status != StatusWaitingUser {
-		t.Fatalf("failed round status = %q, want waiting_user (a single failed turn is work to review, not a closed task)", settled.Status)
+	if settled.Status != StatusPending {
+		t.Fatalf("failed round status = %q, want pending (a single failed turn is work to continue, not a closed task)", settled.Status)
 	}
 	if settled.CompletedAt != "" {
 		t.Fatalf("failed round stamped completed_at = %q, want empty", settled.CompletedAt)

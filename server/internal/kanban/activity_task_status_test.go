@@ -119,13 +119,11 @@ func TestService_ProjectWorkflowTaskStatusKeepsRunningTaskRunning(t *testing.T) 
 	waitTaskStatus(t, f.tasks, "task-1", StatusRunning)
 }
 
-// 失败的一轮同样要停在待审核。以前失败路径只把任务「恢复原状」，于是回了
-// 一条失败原因的卡片落在「待处理」列（现场：任务 #97 的「任务卡卡死」，
-// 唯一回复 failed，任务 status=pending，用户以为它从没跑过）。
+// 失败的一轮回到待处理列，不封板。成功才停在待审核等用户确认。
 //
 // Task 8 之后普通留言走内置单节点 Workflow：失败投影由运行层负责 —— 节点
-// 落 fail 时 projectWorkflowTaskStatus 把任务写成 waiting_user（失败的 Run
-// 投影为待审核，等用户接着说话），失败原因经 OnWorkflowRunFailed 留在回复上。
+// 落 fail 时 projectWorkflowTaskStatus 把任务写成 pending（失败的 Run 投影
+// 回到待处理，等用户或 Router 继续），失败原因经 OnWorkflowRunFailed 留在回复上。
 func TestActivityService_FailedBuiltInTurnLandsInWaitingUser(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
@@ -150,7 +148,7 @@ func TestActivityService_FailedBuiltInTurnLandsInWaitingUser(t *testing.T) {
 	if _, err := runtime.RunWorkflowNodeAttempt(ctx, f.tasks, run, node, nodeRun); err == nil {
 		t.Fatal("failing node runner must surface the error")
 	}
-	waitTaskStatus(t, f.tasks, "task-1", StatusWaitingUser)
+	waitTaskStatus(t, f.tasks, "task-1", StatusPending)
 
 	if err := f.service.OnWorkflowRunFailed(ctx, run.ID, "response stream ended unexpectedly"); err != nil {
 		t.Fatalf("OnWorkflowRunFailed: %v", err)

@@ -141,8 +141,8 @@ func TestHoldsExhaustedParksTaskWithoutNewAttempt(t *testing.T) {
 	if !IsQuotaHoldsExhausted(err) {
 		t.Fatalf("err = %v, want the typed quota-holds-exhausted refusal", err)
 	}
-	if got := nodeRunCount(t, store, run.ID); got != 3 {
-		t.Fatalf("node runs = %d, want 3 (two failed originals + the one granted retry, none past the cap)", got)
+	if got := nodeRunCount(t, store, run.ID); got != 2 {
+		t.Fatalf("node runs = %d, want 2 (in-place retry reuses its row; a refused hold creates none)", got)
 	}
 	if got := loadTaskStatus(t, svc, rootID, run.TaskID); got != StatusWaitingUser {
 		t.Fatalf("task status = %q, want %q once the hold cap is spent", got, StatusWaitingUser)
@@ -196,8 +196,8 @@ func TestHoldsExhaustedSurfacesParkingFailure(t *testing.T) {
 	if !strings.Contains(err.Error(), "injected park failure") {
 		t.Fatalf("err = %v, want the parking failure surfaced (otherwise the task looks parked while it is not)", err)
 	}
-	if got := nodeRunCount(t, store, run.ID); got != 3 {
-		t.Fatalf("node runs = %d, want 3 (a refused hold never creates an attempt)", got)
+	if got := nodeRunCount(t, store, run.ID); got != 2 {
+		t.Fatalf("node runs = %d, want 2 (in-place retry reuses its row; a refused hold creates none)", got)
 	}
 	if got := loadTaskStatus(t, svc, rootID, run.TaskID); got != StatusRunning {
 		t.Fatalf("task status = %q, want %q (the park genuinely did not happen)", got, StatusRunning)

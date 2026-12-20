@@ -78,7 +78,17 @@ func TestRetryAttemptRebindsNeedsUserComments(t *testing.T) {
 	if err := store.SetWorkflowCommentStatus(ctx, run.TaskID, "c1", ContinueRequestNeedsUser, first.ID, first.SessionKey); err != nil {
 		t.Fatalf("mark needs_user: %v", err)
 	}
-	retry, _, err := store.CreateRetryWorkflowNodeRun(ctx, run, first)
+	node, _ := workflowNodeByID(run.Graph, "build")
+	finished, err := svc.finishWorkflowNodeAttempt(ctx, store, run, node, first, NodeRunFail, WorkflowEventNodeFailed,
+		map[string]any{"error": "compile failed"}, "compile failed")
+	if err != nil {
+		t.Fatalf("finishWorkflowNodeAttempt: %v", err)
+	}
+	run, err = store.WorkflowRunByID(ctx, run.ID)
+	if err != nil {
+		t.Fatalf("WorkflowRunByID: %v", err)
+	}
+	retry, _, err := store.CreateRetryWorkflowNodeRun(ctx, run, finished)
 	if err != nil {
 		t.Fatalf("CreateRetryWorkflowNodeRun: %v", err)
 	}

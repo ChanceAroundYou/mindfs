@@ -176,8 +176,8 @@ func TestWorkflowAdvanceCapabilityFailurePersistsNodeAndStopsWithoutSession(t *t
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if task.Status != StatusWaitingUser {
-		t.Fatalf("task status = %q, want waiting_user", task.Status)
+	if task.Status != StatusPending {
+		t.Fatalf("task status = %q, want pending", task.Status)
 	}
 	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
 		t.Fatalf("second AdvanceWorkflowRun: %v", err)

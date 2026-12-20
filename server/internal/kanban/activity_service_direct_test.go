@@ -68,9 +68,10 @@ func TestService_ProjectWorkflowTaskStatusSettlesRouterReply(t *testing.T) {
 		wantTaskStatus string
 	}{
 		{"success", NodeRunSuccess, NodeRunSuccess, map[string]any{"summary": "改完了"}, ActivityStatusCompleted, "转述摘要尚未生成", StatusWaitingUser},
-		// 一轮失败也交回待审核：回复行照实标 failed 并带原因（证据），但任务不封板，
-		// 用户可以接着发消息重试（2026-11-19 用户现场：一次 502 把任务扔进了取消）。
-		{"fail", NodeRunFail, NodeRunFail, map[string]any{"error": "测试没过"}, ActivityStatusFailed, "测试没过", StatusWaitingUser},
+		// 一轮失败仍回到待处理：回复行照实标 failed 并带原因（证据），任务不封板，
+		// 用户可以接着发消息重试或由 Router 接手（2026-11-19 用户现场：一次 502
+		// 把任务扔进了取消）。
+		{"fail", NodeRunFail, NodeRunFail, map[string]any{"error": "测试没过"}, ActivityStatusFailed, "测试没过", StatusPending},
 		{"waiting_user", NodeRunWaitingUser, NodeRunWaitingUser, map[string]any{"reason": "缺权限"}, ActivityStatusWaitingUser, "缺权限", StatusWaitingUser},
 	}
 	for _, tc := range cases {
