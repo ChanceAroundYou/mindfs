@@ -22,9 +22,12 @@ func TestRunWorkflowNodeForwardsNodeRunID(t *testing.T) {
 	}
 	exec := workflowAdapterExec(rootID, kanban.Task{ID: "task-wf-owner"},
 		kanban.WorkflowNode{ID: "build", Kind: kanban.NodeKindAgent},
-		kanban.NodeRun{ID: "nr-owner", RunID: "run-owner", NodeID: "build", Attempt: 1, SessionKey: "sess-owner"})
+		kanban.NodeRun{ID: "nr-owner", RunID: "run-owner", NodeID: "build", Attempt: 1, ExecutionGen: 3, BindingVersion: 2, SessionKey: "sess-owner"})
 	if _, err := app.RunWorkflowNode(context.Background(), exec); err != nil {
 		t.Fatalf("RunWorkflowNode: %v", err)
+	}
+	if captured.SettlementOwner == nil || captured.SettlementOwner.ID != captured.NodeRunID || captured.SettlementOwner.ExecutionGen != 3 || captured.SettlementOwner.BindingVersion != 2 {
+		t.Fatal("missing settlement identity")
 	}
 	if captured.NodeRunID != "nr-owner" {
 		t.Fatalf("NodeRunID = %q, want nr-owner", captured.NodeRunID)
@@ -40,9 +43,12 @@ func TestSendWorkflowCommentForwardsNodeRunID(t *testing.T) {
 	}
 	exec := workflowAdapterExec(rootID, kanban.Task{ID: "task-wf-comment"},
 		kanban.WorkflowNode{ID: "build", Kind: kanban.NodeKindAgent},
-		kanban.NodeRun{ID: "nr-comment", RunID: "run-comment", NodeID: "build", Attempt: 1, SessionKey: "sess-comment"})
+		kanban.NodeRun{ID: "nr-comment", RunID: "run-comment", NodeID: "build", Attempt: 1, ExecutionGen: 3, BindingVersion: 2, SessionKey: "sess-comment"})
 	if err := app.SendWorkflowComment(context.Background(), exec, "补充一句"); err != nil {
 		t.Fatalf("SendWorkflowComment: %v", err)
+	}
+	if captured.SettlementOwner == nil || captured.SettlementOwner.ID != captured.NodeRunID || captured.SettlementOwner.ExecutionGen != 3 || captured.SettlementOwner.BindingVersion != 2 {
+		t.Fatal("missing settlement identity")
 	}
 	if captured.NodeRunID != "nr-comment" {
 		t.Fatalf("NodeRunID = %q, want nr-comment", captured.NodeRunID)

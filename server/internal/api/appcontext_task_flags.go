@@ -55,6 +55,10 @@ func (s *AppContext) UpdateTaskSessionErrorForSession(rootID, sessionKey, messag
 //   - 正常 done 幂等；
 //   - 调用方用 defer 保证 panic/提前 return 也必达 —— 这正是「灯不灭」的根治点。
 func (s *AppContext) EndSessionTurn(rootID, sessionKey, requestID string, turnID string) {
+	s.endSessionTurn(rootID, sessionKey, requestID, turnID, nil)
+}
+
+func (s *AppContext) endSessionTurn(rootID, sessionKey, requestID, turnID string, owner *kanban.NodeRun) {
 	hub := s.GetSessionStreamHub()
 	// 身份不匹配 ⇒ 这是别的回合的迟到/重复 done：整条丢弃。
 	// 如果在此时仍广播 session.done 帧，前端会按 key 清掉**新轮**的灯（灯不亮）。
@@ -72,7 +76,7 @@ func (s *AppContext) EndSessionTurn(rootID, sessionKey, requestID string, turnID
 		hub.RecordCompletion(pending, sessionKey)
 		// 会话回合结算：让 Router 知道「任务绑定的某个会话刚走完一轮」。没有这一步，
 		// 用户在任务详情里推进的会话在 Router 眼里根本不存在（线上 #68）。
-		s.settleSessionTurnForRouter(rootID, sessionKey, turnID, pending)
+		s.settleSessionTurnForRouter(rootID, sessionKey, turnID, pending, owner)
 	}
 	// 输出水位随回合结束清零：下一轮从零算起，别拿上一轮的产出时刻当这一轮的进展。
 	s.clearSessionTurnWatermark(rootID, sessionKey)
@@ -108,7 +112,7 @@ func (s *AppContext) EndSessionTurn(rootID, sessionKey, requestID string, turnID
 // 都会经过它，所以「三种回合各产一条」是结构性保证，而不是靠调用方自觉。
 // 不是任务会话时 SettleSessionTurn 自己返回 false；本条链路只记日志，绝不因为
 // Router 账本写不进去而拖住回合收尾。
-func (s *AppContext) settleSessionTurnForRouter(rootID, sessionKey, turnID string, pending PendingSessionSnapshot) {
+func (s *AppContext) settleSessionTurnForRouter(rootID, sessionKey, turnID string, pending PendingSessionSnapshot, owner *kanban.NodeRun) {
 	if s == nil {
 		return
 	}
@@ -124,6 +128,7 @@ func (s *AppContext) settleSessionTurnForRouter(rootID, sessionKey, turnID strin
 		excerpt = pending.Summary
 	}
 	inserted, err := svc.SettleSessionTurn(ctx, rootID, kanban.TurnSettledInput{
+		Owner:      owner,
 		SessionKey: sessionKey,
 		TurnID:     turnID,
 		Excerpt:    excerpt,

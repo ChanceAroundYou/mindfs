@@ -42,7 +42,8 @@ type workflowTurnRequest struct {
 	// NodeRunID 标记这一轮属于哪个节点（RunWorkflowNode / SendWorkflowComment
 	// 置位）。它作为回合 owner 登记进会话层：共享会话上取消按 owner 钉住，
 	// 兄弟节点的取消打不到这一轮（I-1）。
-	NodeRunID string
+	NodeRunID       string
+	SettlementOwner *kanban.NodeRun
 	// OnToolCall 让调用方观察本轮流式上报的工具调用（含状态变化）。结果转换
 	// 用它数写操作，核对「声称完成」是否有事实支撑；可为 nil。
 	OnToolCall func(agenttypes.ToolCall)
@@ -197,6 +198,7 @@ func (s *AppContext) RunWorkflowNode(ctx context.Context, exec kanban.WorkflowNo
 		Prompt:           exec.Prompt,
 		SilentCompletion: true,
 		NodeRunID:        strings.TrimSpace(exec.NodeRun.ID),
+		SettlementOwner:  &exec.NodeRun,
 	}
 	// 写操作证据只从本轮流式工具事件里数（不看转录正文）：修复轮产出的 done
 	// 要靠它核对「说做完了」与「真写过」是否一致。
@@ -254,6 +256,7 @@ func (s *AppContext) SendWorkflowComment(ctx context.Context, exec kanban.Workfl
 		PlanMode:        profile.PlanMode,
 		Prompt:          message,
 		NodeRunID:       strings.TrimSpace(exec.NodeRun.ID),
+		SettlementOwner: &exec.NodeRun,
 	}
 	_, err := s.runWorkflowTurn(ctx, req)
 	return err
@@ -360,7 +363,7 @@ func (s *AppContext) executeWorkflowTurn(ctx context.Context, req workflowTurnRe
 			subIDs[k] = turnIDs[k]
 		}
 		turnMu.Unlock()
-		s.EndSessionTurn(req.RootID, sessionKey, "", mainID)
+		s.endSessionTurn(req.RootID, sessionKey, "", mainID, req.SettlementOwner)
 		for _, subKey := range subs {
 			s.EndSessionTurn(req.RootID, subKey, "", subIDs[subKey])
 		}
