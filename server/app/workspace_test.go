@@ -321,6 +321,8 @@ func TestPinSeedRunsOnceAndNeverResurrectsUnpinned(t *testing.T) {
 func TestWorkspaceWorkerDerivesAccountID(t *testing.T) {
 	cfgDir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", cfgDir)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
 
 	usersPath := filepath.Join(cfgDir, "mindfs", "users.json")
 	if err := os.MkdirAll(filepath.Dir(usersPath), 0o755); err != nil {
@@ -345,12 +347,14 @@ func TestWorkspaceWorkerDerivesAccountID(t *testing.T) {
 	}
 	pool := agent.NewPool(agent.Config{})
 
-	mgr := newWorkspaceManager(context.Background(), sharedServices{
-		auth:    authStore,
-		prefs:   prefs,
-		nodes:   nodeStore,
-		webPush: webpush.NewService(webpush.Config{}, webpush.NewStoreAt(filepath.Dir(usersPath))),
-		pool:    pool,
+	maintenanceOff := false
+	mgr := newWorkspaceManager(ctx, sharedServices{
+		auth:               authStore,
+		prefs:              prefs,
+		sessionMaintenance: SessionMaintenanceOptions{Enabled: &maintenanceOff},
+		nodes:              nodeStore,
+		webPush:            webpush.NewService(webpush.Config{}, webpush.NewStoreAt(filepath.Dir(usersPath))),
+		pool:               pool,
 	})
 	mgr.SetBaseDir(filepath.Join(filepath.Dir(usersPath), "users"))
 	mgr.SetRole(nodeinfo.RoleWorker)
