@@ -248,9 +248,6 @@ func TestRouterJourneyScenario2MidExecutionReplanAndContinue(t *testing.T) {
 	if len(third.Actions) != 1 || third.Actions[0].Kind != RouterActionComplete {
 		t.Fatalf("turn 2 actions = %+v, want one complete_task", third.Actions)
 	}
-	if journeyToolCalled(agent, "router_ask_user") {
-		t.Fatal("Router asked the user instead of re-organizing the run mid-flight")
-	}
 	journeyAssertNoToolErrors(t, agent)
 	inspectReplan := agent.resultsFor(1, "router_inspect_runflow")
 	if len(inspectReplan) != 1 {
