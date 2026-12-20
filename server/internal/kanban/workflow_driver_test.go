@@ -187,7 +187,7 @@ func TestWorkflowAdvanceCapabilityFailurePersistsNodeAndStopsWithoutSession(t *t
 	}
 }
 
-func TestWorkflowAdvanceConditionMissingFieldBecomesWaitingUser(t *testing.T) {
+func TestWorkflowAdvanceConditionMissingFieldFailsWithoutUserTodo(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, _ := newWorkflowAttemptFixture(t, "wf-cond-bad-task", "wf-cond-bad-run")
 	run.Graph = WorkflowDefinition{
@@ -217,8 +217,8 @@ func TestWorkflowAdvanceConditionMissingFieldBecomesWaitingUser(t *testing.T) {
 	if err != nil {
 		t.Fatalf("condition node run: %v", err)
 	}
-	if cond.Status != NodeRunWaitingUser {
-		t.Fatalf("condition status = %q, want waiting_user (never silently false)", cond.Status)
+	if cond.Status != NodeRunFail {
+		t.Fatalf("condition status = %q, want fail (never silently false)", cond.Status)
 	}
 	if reason, _ := cond.Output["error"].(string); !strings.Contains(reason, "not found") {
 		t.Fatalf("condition output = %#v, want missing-field error", cond.Output)
@@ -230,8 +230,8 @@ func TestWorkflowAdvanceConditionMissingFieldBecomesWaitingUser(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if task.Status != StatusWaitingUser {
-		t.Fatalf("task status = %q, want waiting_user", task.Status)
+	if task.Status != StatusPending {
+		t.Fatalf("task status = %q, want pending", task.Status)
 	}
 	acts, err := store.ListActivities(ctx, run.TaskID)
 	if err != nil {
@@ -243,7 +243,7 @@ func TestWorkflowAdvanceConditionMissingFieldBecomesWaitingUser(t *testing.T) {
 			attention = &acts[i]
 		}
 	}
-	if attention == nil || !strings.Contains(attention.Body, "not found") {
+	if attention == nil || attention.Class != ActivityClassDiagnostic || !strings.Contains(attention.Body, "not found") {
 		t.Fatalf("activities = %#v, want attention with missing-field reason", acts)
 	}
 	if attention.RunID != run.ID || attention.NodeRunID != "wf-cond-bad-run:c::0:1" {

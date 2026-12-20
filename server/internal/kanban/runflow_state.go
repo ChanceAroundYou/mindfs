@@ -147,7 +147,7 @@ func pendingNodeNeedsResume(output map[string]any) bool {
 
 func hasSuspendedNode(run *WorkflowRun) bool {
 	for id, state := range run.NodeStates {
-		if state == NodeRunPending && pendingNodeNeedsResume(run.NodeOutputs[id]) {
+		if state == NodeRunFail || state == NodeRunPending && pendingNodeNeedsResume(run.NodeOutputs[id]) {
 			return true
 		}
 	}

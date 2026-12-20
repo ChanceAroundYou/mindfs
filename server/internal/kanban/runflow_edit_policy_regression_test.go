@@ -123,8 +123,8 @@ func TestRunflowPatchConditionRepairsConditionInPlace(t *testing.T) {
 	if err != nil {
 		t.Fatalf("condition attempt 1: %v", err)
 	}
-	if first.Status != NodeRunWaitingUser {
-		t.Fatalf("condition attempt 1 status = %q, want waiting_user", first.Status)
+	if first.Status != NodeRunFail {
+		t.Fatalf("condition attempt 1 status = %q, want fail", first.Status)
 	}
 	before, err := store.WorkflowRunByID(ctx, run.ID)
 	if err != nil {

@@ -345,6 +345,7 @@ func ProjectStatusFromRun(run *WorkflowRun) string {
 	if run == nil {
 		return ""
 	}
+	hasFailed, hasActive := false, false
 	hasWaiting := false
 	hasRunning := false
 	hasPending := false
@@ -356,11 +357,13 @@ func ProjectStatusFromRun(run *WorkflowRun) string {
 			hasWaiting = true
 			allSuccess = false
 		case NodeRunRunning, NodeRunQueued:
+			hasActive = hasActive || st == NodeRunRunning
 			hasRunning = true
 			allSuccess = false
 		case NodeRunSuccess, NodeRunSkipped:
 		case NodeRunFail:
-			return StatusFail
+			hasFailed = true
+			allSuccess = false
 		case NodeRunCancelled:
 			return StatusCancelled
 		default:
@@ -371,6 +374,9 @@ func ProjectStatusFromRun(run *WorkflowRun) string {
 	// 运行中优先于等待：一个节点停在 human_gate / waiting_user 不等于任务停了，
 	// 别的分支的节点此刻在跑，任务头就必须是 running。反过来的顺序（等待优先）
 	// 会把「节点会话说在跑、任务却显示待处理」变成投影的常态。
+	if hasFailed && !hasActive {
+		return StatusFail
+	}
 	if allSuccess {
 		return StatusSuccess
 	}
@@ -398,7 +404,10 @@ func ProjectStatusFromRun(run *WorkflowRun) string {
 // 取消仍是终态：那是操作员的决定，不是一轮的结果。
 func taskStatusFromRun(run *WorkflowRun) string {
 	status := ProjectStatusFromRun(run)
-	if status == StatusSuccess || status == StatusFail {
+	if status == StatusFail {
+		return StatusPending
+	}
+	if status == StatusSuccess {
 		return StatusWaitingUser
 	}
 	return status

@@ -241,6 +241,17 @@ func TestRunSnapshotInlineNoControlLookup(t *testing.T) {
 	}
 }
 
+func TestActiveNodeOutranksFailure(t *testing.T) {
+	run := &WorkflowRun{Graph: wfDef(wfNode("a", NodeKindAgent), wfNode("b", NodeKindAgent)), NodeStates: map[string]string{"a": NodeRunFail, "b": NodeRunRunning}}
+	if got := ProjectStatusFromRun(run); got != StatusRunning {
+		t.Fatalf("active and failed: %s", got)
+	}
+	run.NodeStates["b"] = NodeRunSuccess
+	if got := ProjectStatusFromRun(run); got != StatusFail {
+		t.Fatalf("unresolved failure: %s", got)
+	}
+}
+
 func TestProjectStatusFromRun(t *testing.T) {
 	run := &WorkflowRun{Graph: wfDef(wfNode("a", NodeKindHumanGate)), NodeStates: map[string]string{"a": NodeRunWaitingUser}}
 	if ProjectStatusFromRun(run) != StatusWaitingUser {
@@ -256,18 +267,15 @@ func TestProjectStatusFromRun(t *testing.T) {
 	}
 }
 
-// 一轮跑完（成功或失败）不等于任务结束：页面要把结果交给用户审核，用户读完
-// 才能继续追问或显式点「完成」。任务级映射因此把 success 与 fail 都降成
-// waiting_user —— 一次失败就是可重试的一轮，不是封板（2026-11-19 用户现场：
-// 一个节点撞 502 就把任务扔进「已结束 → 取消」）。取消仍是操作员的终态。
+// 失败保留在图中，任务回待处理；成功尚待审核，不自动封板。
 func TestTaskStatusFromRunLeavesFinishedWorkInReview(t *testing.T) {
 	run := &WorkflowRun{Graph: wfDef(wfNode("a", NodeKindAgent)), NodeStates: map[string]string{"a": NodeRunSuccess}}
 	if got := taskStatusFromRun(run); got != StatusWaitingUser {
 		t.Fatalf("finished run = %q, want waiting_user (review before closing)", got)
 	}
 	run.NodeStates["a"] = NodeRunFail
-	if got := taskStatusFromRun(run); got != StatusWaitingUser {
-		t.Fatalf("failed run = %q, want waiting_user (a failed turn is not a closed task)", got)
+	if got := taskStatusFromRun(run); got != StatusPending {
+		t.Fatalf("failed run = %q, want pending (a failed turn is not a closed task)", got)
 	}
 	run.NodeStates["a"] = NodeRunCancelled
 	if got := taskStatusFromRun(run); got != StatusCancelled {
