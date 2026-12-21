@@ -86,18 +86,11 @@ func (s *ActivityService) applyRouteSendToNode(
 	default:
 		return fmt.Errorf("send_to_node: node %s is %s and cannot receive a message", nodeID, row.Status)
 	}
-	// ID 由决策 + seq 定死：动作被重放时落回同一行，不会给节点连发两遍同样的话。
-	act, err := s.tasks.AppendTaskActivity(ctx, TaskActivity{
-		ID:     "route-send:" + decision.ID + ":" + strconv.Itoa(action.Seq),
-		TaskID: task.ID, RootID: task.RootID,
-		Type: ActivityTypeSystemEvent, Author: "router", Role: "system",
-		Status: ActivityStatusCompleted, Body: body, RunID: run.ID, RunflowNodeID: row.ID,
-	})
-	if err != nil {
-		return err
-	}
-	created := act
-	req, err := s.tasks.DeliverActivityToRunflowNodeSession(ctx, task.ID, act.ID, row.ID, action.BoundSessionKey)
+	// ID 由决策 + seq 定死：动作被重放时落回同一队列行，不会给节点连发两遍
+	// 同样的话。G-WTQ 退役：不再落 task_activities 占位行、也不再发活动广播 ——
+	// 指令正文活在决策动作与 Router 转录里，投递真值是 message_queue 的一行。
+	_, err = s.tasks.DeliverRouterMessageToNodeSession(ctx, task.ID,
+		"route-send:"+decision.ID+":"+strconv.Itoa(action.Seq), body, row.ID, action.BoundSessionKey)
 	if err != nil {
 		return fmt.Errorf("send to node: %w", err)
 	}
@@ -110,7 +103,6 @@ func (s *ActivityService) applyRouteSendToNode(
 		}
 	}
 	// 节点忙时保留队列；steer 没有稳定接收回执，不能再旁路发送。
-	s.broadcastUpdated(&created, map[string]any{"node_id": req.RunflowNodeID, "session_key": req.SessionKey})
 	return nil
 }
 

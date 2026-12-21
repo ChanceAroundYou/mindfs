@@ -24,16 +24,43 @@ func (s *TaskStore) DeliverActivityToRunflowNode(ctx context.Context, taskID, ac
 	return s.DeliverActivityToRunflowNodeSession(ctx, taskID, activityID, runflowNodeID, "")
 }
 
+// DeliverRouterMessageToNodeSession 把 Router 的一条指令作为节点留言投递：正文与
+// 作者随参数走（G-WTQ 退役：不再经 task_activities 占位行，留言真值是
+// message_queue 的一行）。绑定与校验语义与旧路径一致。
+func (s *TaskStore) DeliverRouterMessageToNodeSession(ctx context.Context, taskID, messageID, body, runflowNodeID, requestedSessionKey string) (ContinueRequest, error) {
+	return s.deliverMessageToNodeSession(ctx, taskID, messageID, body, "router", runflowNodeID, requestedSessionKey)
+}
+
 // DeliverActivityToRunflowNodeSession optionally targets an earlier session of the same
 // workflow node. The requested session must be persisted on one of that node's rows;
 // replay keeps the original binding instead of moving the message.
+//
+// 旧数据兼容路径：正文/作者从 task_activities 行回读，只服务旧留言回放与测试；
+// 新运行时用 DeliverRouterMessageToNodeSession（正文随参数走）。
 func (s *TaskStore) DeliverActivityToRunflowNodeSession(ctx context.Context, taskID, activityID, runflowNodeID, requestedSessionKey string) (ContinueRequest, error) {
 	taskID = strings.TrimSpace(taskID)
 	activityID = strings.TrimSpace(activityID)
+	if taskID == "" || activityID == "" {
+		return ContinueRequest{}, errors.New("task id and activity id required")
+	}
+	var body, author string
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT body, author FROM task_activities WHERE task_id=? AND id=?`, taskID, activityID).Scan(&body, &author); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ContinueRequest{}, ErrActivityNotFound
+		}
+		return ContinueRequest{}, err
+	}
+	return s.deliverMessageToNodeSession(ctx, taskID, activityID, body, author, runflowNodeID, requestedSessionKey)
+}
+
+func (s *TaskStore) deliverMessageToNodeSession(ctx context.Context, taskID, messageID, body, author, runflowNodeID, requestedSessionKey string) (ContinueRequest, error) {
+	taskID = strings.TrimSpace(taskID)
+	messageID = strings.TrimSpace(messageID)
 	runflowNodeID = strings.TrimSpace(runflowNodeID)
 	requestedSessionKey = strings.TrimSpace(requestedSessionKey)
-	if taskID == "" || activityID == "" || runflowNodeID == "" {
-		return ContinueRequest{}, errors.New("task id, activity id and node run id required")
+	if taskID == "" || messageID == "" || runflowNodeID == "" {
+		return ContinueRequest{}, errors.New("task id, message id and node run id required")
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -41,12 +68,11 @@ func (s *TaskStore) DeliverActivityToRunflowNodeSession(ctx context.Context, tas
 	}
 	defer tx.Rollback()
 
-	var body, author, taskStatus, rootID string
+	var taskStatus string
 	if err := tx.QueryRowContext(ctx,
-		`SELECT a.body, a.author, t.status, t.root_id FROM task_activities a JOIN tasks t ON t.id=a.task_id
-		 WHERE a.task_id=? AND a.id=?`, taskID, activityID).Scan(&body, &author, &taskStatus, &rootID); err != nil {
+		`SELECT status FROM tasks WHERE id=?`, taskID).Scan(&taskStatus); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return ContinueRequest{}, ErrActivityNotFound
+			return ContinueRequest{}, fmt.Errorf("task %s not found", taskID)
 		}
 		return ContinueRequest{}, err
 	}
@@ -57,7 +83,7 @@ func (s *TaskStore) DeliverActivityToRunflowNodeSession(ctx context.Context, tas
 		author = "router"
 	}
 	// 留言行本身可能还不存在（Router 自己写的话没有来源留言）。先补齐，绑定才有锚点。
-	msg, err := s.ensureCommentQueueRow(ctx, tx, taskID, activityID, body)
+	msg, err := s.ensureCommentQueueRow(ctx, tx, taskID, messageID, body)
 	if err != nil {
 		return ContinueRequest{}, err
 	}
@@ -68,7 +94,7 @@ func (s *TaskStore) DeliverActivityToRunflowNodeSession(ctx context.Context, tas
 			return ContinueRequest{}, ErrCommentBindingConflict
 		}
 		return ContinueRequest{
-			RequestID: activityID, TaskID: taskID, CommentID: activityID,
+			RequestID: messageID, TaskID: taskID, CommentID: messageID,
 			Status: commentStatusFromState(msg.State), RunflowNodeID: msg.NodeID, SessionKey: msg.TargetSessionKey,
 			CreatedAt: msg.CreatedAt, UpdatedAt: msg.CreatedAt,
 		}, nil
@@ -122,14 +148,14 @@ func (s *TaskStore) DeliverActivityToRunflowNodeSession(ctx context.Context, tas
 
 	// 队列行已经存在（上面 ensure 补齐的），这里只改绑，不再入队。
 	b := workflowCommentBinding{RunID: runID, RunflowNodeID: n.ID, SessionKey: targetSessionKey, Status: ContinueRequestQueued}
-	if err := s.updateCommentBindingTx(ctx, tx, taskID, activityID, b); err != nil {
+	if err := s.updateCommentBindingTx(ctx, tx, taskID, messageID, b); err != nil {
 		return ContinueRequest{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return ContinueRequest{}, err
 	}
 	return ContinueRequest{
-		RequestID: activityID, TaskID: taskID, CommentID: activityID,
+		RequestID: messageID, TaskID: taskID, CommentID: messageID,
 		Status: b.Status, RunflowNodeID: n.ID, SessionKey: targetSessionKey,
 		CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
 	}, nil

@@ -31,21 +31,23 @@ func TestWorkflowCommentBoundToFailedNodeBecomesNeedsUser(t *testing.T) {
 	if reqs[0].Status != ContinueRequestNeedsUser {
 		t.Fatalf("status = %q, want %q (silent blocked loses the comment)", reqs[0].Status, ContinueRequestNeedsUser)
 	}
-	var card *TaskActivity
-	acts, err := store.ListActivities(ctx, run.TaskID)
+	// 出卡是 task_events 的 comment_attention 事件（G-WTQ 退役：不再落活动行）。
+	events, err := store.ListEvents(ctx, run.TaskID)
 	if err != nil {
-		t.Fatalf("ListActivities: %v", err)
+		t.Fatalf("ListEvents: %v", err)
 	}
-	for i := range acts {
-		if acts[i].Type == ActivityTypeAttention && acts[i].Class == ActivityClassNeedsYou && acts[i].RunflowNodeID == build.ID {
-			card = &acts[i]
+	var card *TaskEvent
+	for i := range events {
+		if events[i].Type == TaskEventCommentAttention && strings.Contains(events[i].ID, ":comments-needs-user") {
+			card = &events[i]
 		}
 	}
 	if card == nil {
-		t.Fatalf("no needs_you attention card for the failed node: %#v", acts)
+		t.Fatalf("no comment attention event for the failed node: %#v", events)
 	}
-	if !strings.Contains(card.Body, "重试") || !strings.Contains(card.Body, "1 条留言") {
-		t.Fatalf("card body = %q, want it to count the stuck comments and point at retry", card.Body)
+	body := commentAttentionBody(t, *card)
+	if !strings.Contains(body, "重试") || !strings.Contains(body, "1 条留言") {
+		t.Fatalf("card body = %q, want it to count the stuck comments and point at retry", body)
 	}
 }
 

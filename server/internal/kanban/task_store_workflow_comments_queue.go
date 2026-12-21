@@ -41,12 +41,16 @@ func (s *TaskStore) ListOpenWorkflowComments(ctx context.Context, taskID string)
 		created, body                 string
 	}
 	var rows []row
+	// 正文真值是 message_queue.body（新运行时入队即带正文）；task_activities
+	// 子查询只兜底历史迁移里正文为空的旧行（兼容旧库，只读）。
 	qrows, err := s.db.QueryContext(ctx, `
 		SELECT q.id, q.idempotency_key, q.state, q.runflow_id, q.node_id, q.node_run_id,
 		       q.binding_version, q.target_session_key, q.created_at,
-		       COALESCE((SELECT a.body FROM task_activities a
-		                 WHERE a.task_id = q.task_id
-		                   AND a.id = substr(q.idempotency_key, length(?)+1)), '')
+		       CASE WHEN q.body <> '' THEN q.body
+		            ELSE COALESCE((SELECT a.body FROM task_activities a
+		                             WHERE a.task_id = q.task_id
+		                               AND a.id = substr(q.idempotency_key, length(?)+1)), '')
+		       END
 		FROM message_queue q
 		WHERE q.task_id = ? AND q.target_kind = ? AND q.state IN (?, ?)
 		ORDER BY q.seq ASC, q.created_at ASC, q.id ASC`,

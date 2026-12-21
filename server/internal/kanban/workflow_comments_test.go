@@ -363,18 +363,14 @@ func TestWorkflowCommentWorkspaceFailureKeepsCommentsRetryable(t *testing.T) {
 			t.Fatalf("comment %s status = %q, want needs_user (nothing was sent, retry is safe)", r.CommentID, r.Status)
 		}
 	}
-	acts, err := store.ListActivities(ctx, run.TaskID)
+	// G-WTQ 退役：出卡是 task_events 的 comment_attention 事件，不再落活动行。
+	events, err := store.ListEvents(ctx, run.TaskID)
 	if err != nil {
-		t.Fatalf("ListActivities: %v", err)
+		t.Fatalf("ListEvents: %v", err)
 	}
-	var card *TaskActivity
-	for i := range acts {
-		if acts[i].Type == ActivityTypeAttention && acts[i].RunflowNodeID == build.ID {
-			card = &acts[i]
-		}
-	}
-	if card == nil || !strings.Contains(card.Body, "重试") {
-		t.Fatalf("card = %#v, want a needs_you card pointing at retry", card)
+	card := findCommentAttentionByID(events, "wf:"+build.ID+":comments-not-delivered")
+	if card == nil || !strings.Contains(commentAttentionBody(t, *card), "重试") {
+		t.Fatalf("card = %#v, want a needs_you event pointing at retry", card)
 	}
 }
 

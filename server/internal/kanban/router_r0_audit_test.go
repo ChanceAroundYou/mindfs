@@ -160,9 +160,19 @@ func TestRouterRunningAgentMessageReachesRouter(t *testing.T) {
 		req.RunflowNodeID != build.ID || req.SessionKey != build.SessionKey || req.Body != body {
 		t.Fatalf("delivery request = %#v, want queued %q on %s/%s", req, body, build.ID, build.SessionKey)
 	}
-	bound := reloadTestActivity(t, store, req.CommentID)
-	if bound.RunflowNodeID != build.ID {
-		t.Fatalf("message bound to %q, want the running agent node %q", bound.RunflowNodeID, build.ID)
+	// 绑定真值在 message_queue 行上（G-WTQ 退役：send_to_node 不再落活动行）。
+	msgs, err := store.MessageQueue().ListPending(ctx, run.TaskID)
+	if err != nil {
+		t.Fatalf("ListPending: %v", err)
+	}
+	var bound *QueuedMessage
+	for i := range msgs {
+		if msgs[i].ID == commentQueueID(req.CommentID) {
+			bound = &msgs[i]
+		}
+	}
+	if bound == nil || bound.NodeRunID != build.ID {
+		t.Fatalf("queued message bound to %+v, want the running agent node %q", bound, build.ID)
 	}
 }
 

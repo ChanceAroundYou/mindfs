@@ -141,6 +141,37 @@ func TestRuntime5LegacyUserMessageRowsStayReadable(t *testing.T) {
 	}
 }
 
+// TestRuntime5CommentAttentionJourneyLeavesNoActivityRows 钉住留言队列的 G-WTQ 退役：
+// 留言经新运行时的投递门入队（正文随参数走），终态后投递被 blocked，出卡落在
+// task_events 的 comment_attention 事件；全程 task_activities 零行。
+func TestRuntime5CommentAttentionJourneyLeavesNoActivityRows(t *testing.T) {
+	ctx := context.Background()
+	store, svc, run, _ := newWorkflowCommentFixture(t, "task-rt5-comment", "run-rt5-comment", workflowCommentTestGraph)
+	build := startWorkflowAgentNode(t, store, run.ID, "build", "sess-build")
+
+	if _, err := store.DeliverRouterMessageToNodeSession(ctx, run.TaskID, "c-rt5-1", "别忘了我", build.ID, "sess-build"); err != nil {
+		t.Fatalf("DeliverRouterMessageToNodeSession: %v", err)
+	}
+	if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusCancelled, false); err != nil {
+		t.Fatalf("UpdateTaskStatus: %v", err)
+	}
+	if err := store.FinishRunflowNode(ctx, build, RunflowNodeCancelled, nil, time.Now().UTC(), WorkflowEventNodeCancelled, nil); err != nil {
+		t.Fatalf("FinishRunflowNode: %v", err)
+	}
+	if err := svc.reconcileWorkflowCommentsAfterRunflowNode(ctx, store, run, build, RunflowNodeCancelled); err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+
+	events, err := store.ListEvents(ctx, run.TaskID)
+	if err != nil {
+		t.Fatalf("ListEvents: %v", err)
+	}
+	if findCommentAttentionByID(events, "wf:comment:c-rt5-1:blocked") == nil {
+		t.Fatalf("events = %#v, want a blocked comment notice", events)
+	}
+	assertRuntime5NoActivityRows(t, store, run.TaskID)
+}
+
 func TestMergeRecentActivitiesOrdersAndDedupe(t *testing.T) {
 	base := time.Now().UTC()
 	legacy := []RouterBriefActivity{{ID: "act-old", Role: RoleUser, At: base.Add(-time.Hour).Format(rfc3339)}}
@@ -205,4 +236,16 @@ func routerNoteSeverity(t *testing.T, event TaskEvent) string {
 		t.Fatalf("note payload %q: %v", event.Payload, err)
 	}
 	return payload.Severity
+}
+
+// commentAttentionBody 解出 comment_attention 事件载荷里的正文。
+func commentAttentionBody(t *testing.T, event TaskEvent) string {
+	t.Helper()
+	var payload struct {
+		Body string `json:"body"`
+	}
+	if err := json.Unmarshal([]byte(event.Payload), &payload); err != nil {
+		t.Fatalf("comment attention payload %q: %v", event.Payload, err)
+	}
+	return payload.Body
 }

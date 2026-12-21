@@ -363,7 +363,8 @@ func TestWorkflowCommentEmptyBodyDoesNotStarveLaterComments(t *testing.T) {
 	build := startWorkflowAgentNode(t, store, run.ID, "build", "sess-build")
 	postTestComment(t, store, run.TaskID, "c1", "占位", "")
 	// 存量/异常数据可能留下空白正文；PostComment 本身拒绝空 body。
-	if _, err := store.db.ExecContext(ctx, `UPDATE task_activities SET body='   ' WHERE task_id=? AND id=?`, run.TaskID, "c1"); err != nil {
+	// 新运行时的正文真值是 message_queue.body，空白要落在这张表上才复现旧场景。
+	if _, err := store.db.ExecContext(ctx, `UPDATE message_queue SET body='   ' WHERE task_id=? AND id=?`, run.TaskID, commentQueueID("c1")); err != nil {
 		t.Fatalf("blank comment body: %v", err)
 	}
 	postTestComment(t, store, run.TaskID, "c2", "继续", "")

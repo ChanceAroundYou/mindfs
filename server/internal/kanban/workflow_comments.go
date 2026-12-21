@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // WorkflowCommentSender delivers a queued user comment as a normal continuation
@@ -238,19 +239,11 @@ func deliveryFailure(ctx context.Context, store *TaskStore, run *Runflow, runflo
 		}
 	}
 	if len(pending) > 0 {
-		_, _ = store.AppendTaskActivity(ctx, TaskActivity{
-			ID:     "wf:" + runflowNode.ID + ":comments-not-delivered",
-			TaskID: run.TaskID,
-			Type:   ActivityTypeAttention,
-			Author: "system",
-			Role:   "system",
-			// 一条都没发出去：没有副作用，重试节点即可恢复。
-			Severity:      ActivitySeverityError,
-			Class:         ActivityClassNeedsYou,
-			Body:          fmt.Sprintf("%d 条留言没有投递（%s）。重试节点会把它们一起带过去。", len(pending), cause.Error()),
-			RunID:         run.ID,
-			RunflowNodeID: runflowNode.ID,
-		})
+		// 一条都没发出去：没有副作用，重试节点即可恢复。出卡是尽力而为，
+		// 失败不阻断收尾（与旧活动行同语义）。
+		_ = noteCommentAttention(ctx, store, "wf:"+runflowNode.ID+":comments-not-delivered",
+			run.TaskID, runflowNode.ID,
+			fmt.Sprintf("%d 条留言没有投递（%s）。重试节点会把它们一起带过去。", len(pending), cause.Error()))
 	}
 	return nil
 }
@@ -268,19 +261,8 @@ func (s *Service) markCommentsNeedsUser(ctx context.Context, store *TaskStore, r
 		}
 	}
 	body := fmt.Sprintf("节点 %s 已结束（%s），%d 条留言没有送达；重试该节点会把它们一起带过去。", runflowNodeID, status, len(rows))
-	_, err := store.AppendTaskActivity(ctx, TaskActivity{
-		ID:            "wf:" + runflowNodeID + ":comments-needs-user",
-		TaskID:        run.TaskID,
-		Type:          ActivityTypeAttention,
-		Author:        "system",
-		Role:          "system",
-		Severity:      ActivitySeverityError,
-		Class:         ActivityClassNeedsYou,
-		Body:          body,
-		RunID:         run.ID,
-		RunflowNodeID: runflowNodeID,
-	})
-	return err
+	return noteCommentAttention(ctx, store, "wf:"+runflowNodeID+":comments-needs-user",
+		run.TaskID, runflowNodeID, body)
 }
 
 // rebindNeedsUserCommentsToAttempt 在重试节点真正拿到会话后，把待处理留言
@@ -316,19 +298,25 @@ func blockCommentRows(ctx context.Context, store *TaskStore, taskID, runID, reas
 			return err
 		}
 		// blocked 没有后续投递路径；不落一张可见卡片，用户只会看到留言凭空消失。
-		// ID 以留言为身份，重复 reconcile 不会重复出卡。
-		_, _ = store.AppendTaskActivity(ctx, TaskActivity{
-			ID:            "wf:comment:" + r.CommentID + ":blocked",
-			TaskID:        taskID,
-			Type:          ActivityTypeAttention,
-			Author:        "system",
-			Role:          "system",
-			Severity:      ActivitySeverityError,
-			Class:         ActivityClassNeedsYou,
-			Body:          "留言未送达：" + reason + "。请重新发送，或等任务回到可投递状态后重试。",
-			RunID:         runID,
-			RunflowNodeID: r.RunflowNodeID,
-		})
+		// ID 以留言为身份，重复 reconcile 不会重复出卡（AddEventOnce 去重）。
+		_ = noteCommentAttention(ctx, store, "wf:comment:"+r.CommentID+":blocked",
+			taskID, r.RunflowNodeID,
+			"留言未送达："+reason+"。请重新发送，或等任务回到可投递状态后重试。")
 	}
 	return nil
+}
+
+// noteCommentAttention 把留言投递失败/阻塞的说明落成结构化任务事件
+// （G-WTQ 退役：不再写 task_activities 活动行）。确定性事件 ID 让重复
+// reconcile 命中同一条事件，不会重复出卡。
+func noteCommentAttention(ctx context.Context, store *TaskStore, id, taskID, runflowNodeID, body string) error {
+	payload := map[string]any{"body": body}
+	if runflowNodeID != "" {
+		payload["node_run_id"] = runflowNodeID
+	}
+	_, err := store.AddEventOnce(ctx, TaskEvent{
+		ID: id, TaskID: taskID, Type: TaskEventCommentAttention,
+		Payload: eventPayload(payload), CreatedAt: time.Now().UTC(),
+	})
+	return err
 }

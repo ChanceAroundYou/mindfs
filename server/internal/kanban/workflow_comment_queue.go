@@ -173,6 +173,8 @@ func (s *TaskStore) setCommentBindingTx(ctx context.Context, tx *sql.Tx, taskID,
 	if !retargeted {
 		return ErrCommentNotFound
 	}
+	// 兼容旧库（只影响旧行）：新运行时的留言没有 task_activities 行，这条
+	// UPDATE 无匹配行、是 no-op；只有历史留言才需要补 run/node 关联供审计回查。
 	if b.RunflowNodeID != "" {
 		if _, err := tx.ExecContext(ctx,
 			`UPDATE task_activities SET run_id=?, node_run_id=? WHERE task_id=? AND id=?`,
@@ -291,7 +293,8 @@ func placeholders(n int) string {
 	return strings.Join(parts, ", ")
 }
 
-// commentActivityBody 读留言正文（task_activities 是正文的唯一来源）。
+// commentActivityBody 读留言正文。只服务旧数据兼容路径（BindCommentToActiveRunflowNode
+// 等旧入口）；新运行时的正文真值是 message_queue.body。
 func commentActivityBody(ctx context.Context, tx *sql.Tx, taskID, commentID string) (string, error) {
 	var body string
 	err := tx.QueryRowContext(ctx, `SELECT body FROM task_activities WHERE task_id=? AND id=?`, taskID, commentID).Scan(&body)

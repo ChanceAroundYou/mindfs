@@ -235,6 +235,9 @@ func (s *TaskStore) BindCommentToActiveRunflowNode(ctx context.Context, taskID, 
 // 全部活动 Agent 节点（broadcast）。单目标沿用源留言的绑定；多目标时为每个目标
 // 生成一条隐藏副本 —— 一条队列行只能绑一个目标，绑两次会被判冲突。所有校验与
 // 写入在同一事务里：任一目标不合法则整体不写。
+//
+// 兼容旧路径（deliver 动作入口已退役，生产无调用方，仅测试钉住扇出语义）：
+// 正文经 task_activities 行中转；新运行时用 DeliverRouterMessageToNodeSession。
 func (s *TaskStore) DeliverActivityToActiveNodes(ctx context.Context, taskID, activityID string, nodeIDs []string, broadcast bool) ([]ContinueRequest, error) {
 	taskID = strings.TrimSpace(taskID)
 	activityID = strings.TrimSpace(activityID)

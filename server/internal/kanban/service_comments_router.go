@@ -11,6 +11,9 @@ import (
 // writePostComment atomically records the durable instruction and its Router
 // queue entry. Terminal tasks are rejected inside the transaction so a
 // concurrent completion cannot race a late comment into the queue.
+//
+// 兼容旧路径（仅供旧库回放与测试）：新运行时的用户留言真值是 message_queue
+// 的一行（PostTaskMessage），不再落 task_activities 活动行。
 func (s *TaskStore) writePostComment(ctx context.Context, in PostCommentInput) (TaskActivity, QueuedMessage, bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
