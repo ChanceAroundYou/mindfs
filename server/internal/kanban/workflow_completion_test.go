@@ -337,6 +337,26 @@ func TestEvaluateDirectCompletion(t *testing.T) {
 		}
 	})
 
+	t.Run("a row-less direct task is not blocked by the retired conversation rows", func(t *testing.T) {
+		// G-WTQ 退役：新运行时的留言活在 message_queue 与 Router 会话转录里，表里
+		// 没有用户行。机检不能因为「读不到对话」就把每一次完成声明都推去只读复核。
+		f := newDirectCompletionFixture(t)
+		report, err := evaluateDirectCompletion(ctx, f.store, f.task)
+		if err != nil {
+			t.Fatalf("evaluateDirectCompletion: %v", err)
+		}
+		if !report.Passed {
+			t.Fatalf("report = %+v, want machine pass for a row-less direct task", report)
+		}
+		item := completionItem(t, report, "reply_settled")
+		if !item.Pass {
+			t.Fatalf("reply_settled = %+v, want pass（不适用，不是缺口）", item)
+		}
+		if item.Detail == "任务还没有用户留言" {
+			t.Fatalf("reply_settled detail = %q, want the retirement note", item.Detail)
+		}
+	})
+
 	t.Run("live reply fails no_live_reply and reply_settled", func(t *testing.T) {
 		f := newDirectCompletionFixture(t)
 		f.addActivity(t, TaskActivity{ID: "msg-1", Type: ActivityTypeUserMessage, Body: "做一下"})

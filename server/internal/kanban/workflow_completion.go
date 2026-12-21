@@ -214,7 +214,16 @@ func evaluateDirectCompletion(ctx context.Context, store *TaskStore, task Task) 
 	switch {
 	case err != nil:
 		settled.Detail = "读取对话失败：" + err.Error()
+	case !hasUserMessageRow(list):
+		// G-WTQ 退役：新运行时的用户留言活在 message_queue 与 Router 会话转录里，
+		// 不再落活动行，这里没有可读的对话真值 —— 这一项不适用，直接放行。留言有没有
+		// 被消费由 no_pending_messages 关卡判、未答提问由 open_ask 关卡判、还在生成
+		// 的回复由 no_live_reply 判（启动占位行仍是 agent_reply）。按行判会让每一个
+		// 新运行时直连任务的完成声明都白白多走一轮只读复核。
+		settled.Pass = true
+		settled.Detail = "对话真值在队列与会话转录，机检不适用"
 	default:
+		// 存量卡：用户留言仍是活动行，按行判「最新留言有没有人接」。
 		var latestReply *TaskActivity
 		latestUserIdx, latestReplyIdx := -1, -1
 		for i, a := range list {
@@ -227,8 +236,6 @@ func evaluateDirectCompletion(ctx context.Context, store *TaskStore, task Task) 
 			}
 		}
 		switch {
-		case latestUserIdx < 0:
-			settled.Detail = "任务还没有用户留言"
 		case latestReply == nil:
 			settled.Detail = "还没有任何回复"
 		case latestReplyIdx < latestUserIdx:
@@ -288,4 +295,15 @@ func evaluateDirectCompletion(ctx context.Context, store *TaskStore, task Task) 
 		}
 	}
 	return report, nil
+}
+
+// hasUserMessageRow 判这张卡是不是还留着「用户留言即活动行」的旧形状。新运行时的
+// 留言走 message_queue，表里没有用户行，回复/对话真值都不在 task_activities 里。
+func hasUserMessageRow(list []*TaskActivity) bool {
+	for _, a := range list {
+		if a != nil && a.Type == ActivityTypeUserMessage {
+			return true
+		}
+	}
+	return false
 }

@@ -364,3 +364,32 @@ func TestCompletionGuardOnlyBlocksTheSameRound(t *testing.T) {
 		}
 	})
 }
+
+// TestCompleteTaskDirectRowlessCommit 钉住 G-WTQ 退役后的直连收尾：新运行时的
+// 任务没有用户留言活动行，机检不能再因为「读不到对话」把每一次完成声明都推给
+// 只读复核回合 —— 那正是「莫名其妙拦住收尾」最大的单点来源。
+func TestCompleteTaskDirectRowlessCommit(t *testing.T) {
+	ctx := context.Background()
+	f := newDirectCompletionFixture(t)
+
+	if err := f.svc.applyCompleteTask(ctx, f.store, f.task, completionDecision(f, "dec-direct"), completionAction("改完一行，测试跑过")); err != nil {
+		t.Fatalf("applyCompleteTask: %v", err)
+	}
+
+	task, err := f.store.GetTask(ctx, f.task.ID)
+	must(t, err, "GetTask")
+	if task.Status != StatusSuccess {
+		t.Fatalf("task status = %q, want success：行-less 直连任务的完成声明应由机检直接收尾", task.Status)
+	}
+	if task.ResultSummary != "改完一行，测试跑过" {
+		t.Fatalf("result summary = %q", task.ResultSummary)
+	}
+	completion, found, err := f.store.GetTaskCompletion(ctx, f.task.ID)
+	must(t, err, "GetTaskCompletion")
+	if !found || completion.Status != CompletionStatusCompleted {
+		t.Fatalf("completion = %+v found=%v, want completed（verifying 意味着又走了复核兜底）", completion, found)
+	}
+	if countTaskEvents(t, f, "completed") != 1 {
+		t.Fatalf("completed events = %d, want 1", countTaskEvents(t, f, "completed"))
+	}
+}
