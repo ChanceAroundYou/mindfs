@@ -141,7 +141,7 @@ func TestMCPToolsetTaskGetMessageCancel(t *testing.T) {
 	}
 	want := []string{
 		"GET /local/api/agent/tasks/task_1?root=proj",
-		"POST /local/api/agent/tasks/task_1/activities?",
+		"POST /local/api/agent/tasks/task_1/messages?",
 		"POST /local/api/agent/tasks/task_1/cancel?reason=stop",
 	}
 	for i := range want {

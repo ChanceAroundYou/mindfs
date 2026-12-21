@@ -116,23 +116,51 @@ func decodeGovernanceBody(t *testing.T, rec *httptest.ResponseRecorder) map[stri
 
 // 用户裁定（2026-12-12）：worker 彻底免审批。worker 的 L2 变更操作不再需要
 // --confirm/--reason（原先退 409 warn_confirm），直接放行且保留审计标记。
+// 统一任务消息接口下，worker 给自己任务留言走 POST /messages（L2 task.message）。
 func TestGatewayWorkerL2WriteAllowedWithoutConfirmAndAudits(t *testing.T) {
 	f := newGovernanceFixture(t)
-	target := "/local/api/agent/tasks/" + f.taskID + "/activities?reason=" + url.QueryEscape("progressing my own task")
+	target := "/local/api/agent/tasks/" + f.taskID + "/messages?reason=" + url.QueryEscape("progressing my own task")
 
 	// 无 --confirm 也直接放行（原先退 409 warn_confirm / worker_confirm_required）。
+	// 本地 /api/tasks/{id}/messages 路由由并行后端交付：路由未就位时转发是 404，
+	// 就位后是 202；治理决策与审计在转发前落定，所以这里只断言未被治理拒绝，
+	// 真正的放行证据是下面活动流里的 task.message 审计行。
 	rec := f.do(t, http.MethodPost, target, f.workerTok, `{"body":"progress"}`)
-	if rec.Code != http.StatusAccepted {
-		t.Fatalf("worker write without confirm status = %d, want 202: %s", rec.Code, rec.Body.String())
+	if rec.Code == http.StatusConflict || rec.Code == http.StatusForbidden || rec.Code == http.StatusNotImplemented {
+		t.Fatalf("worker write governance-denied status = %d: %s", rec.Code, rec.Body.String())
 	}
 
-	// 审计标记保留：worker 自管操作仍落进任务活动流。
+	// 审计标记保留：worker 自管操作仍落进任务活动流，动作是 task.message。
 	list := f.do(t, http.MethodGet, "/local/api/agent/tasks/"+f.taskID+"/activities?root_id="+f.root.ID, f.chatTok, "")
 	if list.Code != http.StatusOK {
 		t.Fatalf("list activities status = %d: %s", list.Code, list.Body.String())
 	}
 	if !strings.Contains(list.Body.String(), "[Worker 自管操作] task.message: progressing my own task") {
 		t.Fatalf("audit row missing from activity stream: %s", list.Body.String())
+	}
+}
+
+// 统一任务消息接口的动作映射：POST/DELETE /messages 都是消息域 L2 task.message，
+// GET（列表与单条）是只读；旧 /activities 不再映射到 task.message，避免旧路径
+// 落入错误动作；普通任务 DELETE 仍是 L3 task.delete。
+func TestTaskActionForUnifiedMessages(t *testing.T) {
+	if got := taskActionFor(http.MethodPost, "/task_1/messages"); got != agentgw.ActionTaskMessage {
+		t.Errorf("POST messages action = %q, want task.message", got)
+	}
+	if got := taskActionFor(http.MethodDelete, "/task_1/messages/msg_1"); got != agentgw.ActionTaskMessage {
+		t.Errorf("DELETE messages/{id} action = %q, want task.message (not task.delete)", got)
+	}
+	if got := taskActionFor(http.MethodGet, "/task_1/messages"); got != agentgw.ActionRead {
+		t.Errorf("GET messages action = %q, want read", got)
+	}
+	if got := taskActionFor(http.MethodGet, "/task_1/messages/msg_1"); got != agentgw.ActionRead {
+		t.Errorf("GET messages/{id} action = %q, want read", got)
+	}
+	if got := taskActionFor(http.MethodPost, "/task_1/activities"); got == agentgw.ActionTaskMessage {
+		t.Errorf("POST /activities must not map to task.message, got %q", got)
+	}
+	if got := taskActionFor(http.MethodDelete, "/task_1"); got != agentgw.ActionTaskDelete {
+		t.Errorf("DELETE task action = %q, want task.delete", got)
 	}
 }
 

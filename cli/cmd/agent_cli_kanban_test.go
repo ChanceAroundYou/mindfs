@@ -51,7 +51,7 @@ func TestCLITaskWarnConfirmAndEscalateExitCodes(t *testing.T) {
 		if !strings.Contains(errBuf.String(), "--confirm") {
 			t.Errorf("warn_confirm must print retry guidance, stderr=%q", errBuf.String())
 		}
-		if len(hits) != 1 || hits[0].path != "/local/api/agent/tasks/task_1/activities" {
+		if len(hits) != 1 || hits[0].path != "/local/api/agent/tasks/task_1/messages" {
 			t.Fatalf("hits=%v", hits)
 		}
 		if hits[0].body["body"] != "hello" || hits[0].body["root_id"] != "mindfs" {

@@ -199,7 +199,7 @@ func agentCLITask(args []string, client *agentCLIClient, stdout, stderr io.Write
 		setQueryBody(body, "agent", f.agent)
 		setQueryBody(body, "workflow_choice", choice)
 		setQueryBody(body, "workflow_version_id", versionID)
-		return kanbanRequest(client, http.MethodPost, sessionGatewayPath("tasks", positional[0]+"/activities", node), body, false, stdout, stderr)
+		return kanbanRequest(client, http.MethodPost, sessionGatewayPath("tasks", positional[0]+"/messages", node), body, false, stdout, stderr)
 	case "archive", "unarchive":
 		if len(positional) != 1 || strings.TrimSpace(positional[0]) == "" || strings.ContainsAny(positional[0], "/\\?#%") || positional[0] == "." || positional[0] == ".." {
 			return usageErr(stderr, agentCLITaskUsage)

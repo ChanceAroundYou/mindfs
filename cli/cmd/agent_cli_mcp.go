@@ -249,7 +249,7 @@ func (m *mcpToolset) taskMessage(ctx context.Context, args map[string]any) (any,
 	setQueryBody(body, "agent", argString(args, "agent"))
 	setQueryBody(body, "workflow_choice", choice)
 	setQueryBody(body, "workflow_version_id", versionID)
-	return m.call(ctx, http.MethodPost, sessionGatewayPath("tasks", url.PathEscape(id)+"/activities", node), body)
+	return m.call(ctx, http.MethodPost, sessionGatewayPath("tasks", url.PathEscape(id)+"/messages", node), body)
 }
 
 func (m *mcpToolset) taskCancel(ctx context.Context, args map[string]any) (any, error) {
