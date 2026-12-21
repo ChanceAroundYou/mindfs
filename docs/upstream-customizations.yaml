@@ -25132,6 +25132,8 @@ groups:
       - web/src/components/task/QueuedMessageList.tsx
       - web/src/components/task/TaskMessageInput.tsx
       - web/tests/task-message-composer.test.mjs
+      - server/internal/kanban/test_fixture_sweep_test.go
+      - server/internal/testutil/kanbansweep_test.go
     tests:
       - server/internal/kanban/workflow_session_strategy_test.go
       - server/internal/kanban/workflow_run_session_test.go
@@ -25156,6 +25158,8 @@ groups:
       - server/internal/kanban/router_s1_lifecycle_test.go
       - server/internal/kanban/router_journey_scenario5_test.go
       - server/internal/testutil/kanbantemplate_test.go
+      - server/internal/kanban/test_fixture_sweep_test.go
+      - server/internal/testutil/kanbansweep_test.go
       - server/internal/kanban/message_queue_confirm_test.go
       - server/internal/kanban/message_queue_consume_test.go
       - server/internal/kanban/message_queue_store_test.go
@@ -25195,3 +25199,6 @@ groups:
       - 'server/internal/kanban/workflow_completion_guards.go:if ask.ActionKind == PendingAskActionWorkflowPublish || ask.Source == PendingAskSourceWorkflowGate {'
       - 'server/internal/kanban/workflow_runflow_save.go:func runflowSaveCardBody(req WorkflowPublishRequest) string {'
       - 'server/internal/kanban/service_recover_runflow_save_test.go:func TestRecoverySettlesApprovedSaveCardWithoutRecreating('
+      - 'server/internal/testutil/kanbantemplate.go:func sweepStaleTestFixtureDirs('
+      - 'server/internal/kanban/service_test.go:func setupTestDBTemplateAt('
+      - 'server/internal/kanban/test_fixture_sweep_test.go:func sweepStaleTestFixtureDirs('
