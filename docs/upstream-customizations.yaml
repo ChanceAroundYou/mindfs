@@ -12440,10 +12440,12 @@ groups:
       （悬空边、环、未知 kind、末端 human_gate 都拒）。
       ⑤ 提示词规则 21 说明形状、`save_workflow` 的审批边界：落卡不等于做成，不许汇报「已经
       固化」—— 所有固化保存都落待批准卡、由用户决议（2026-12-19 起，判据与实现见 G-YM）。
-      ⑥ **固化（T2）全部落待批准卡**（2026-12-19 裁定取代 2026-12-12 免批）：新条目 / 派生 /
-      原位编辑都只落一张 `workflow_publish` 待批准卡（`status=waiting_user`），控制面一个字节都
-      不写；批准绑定请求时看到的 revision。人通过专用端点 `POST /api/tasks/{id}/workflow-publish`
-      批准才真正写入 —— 普通留言端点不能批准，和 HumanGate 同一条规矩。
+      ⑥ **固化（T2）全部落待批准卡**（2026-12-19 裁定取代 2026-12-12 免批；2026-12-21 起审批
+      锚点迁到统一 pending_asks，不再写 Activity 影子行）：新条目 / 派生 / 原位编辑都只落一张
+      `workflow.publish` 审批待办（pending），控制面一个字节都不写；批准绑定请求时看到的
+      revision。人通过统一端点 `POST /api/tasks/{id}/pending-asks/{askId}/answer` 批准才真正
+      写入（旧 `POST /api/tasks/{id}/workflow-publish` 收敛为兼容薄层）—— 普通留言端点不能
+      批准，和 HumanGate 同一条规矩。
       ⑦ 批准的是「看过的这一版」：请求里钉住提出时的草稿 `revision`，批准时按它做 CAS；期间有人
       改过草稿就 `ErrWorkflowPublishStale`（HTTP 409），卡片转 failed 并说明「需要重新起草」，绝不把
       旧内容盖到新草稿上。同一张卡重复决定返回 409，不会重复发布。
@@ -12477,6 +12479,7 @@ groups:
       - server/internal/kanban/workflow_publish.go
       - server/internal/kanban/activity_route_workflow_publish.go
       - server/internal/kanban/service_workflow_publish.go
+      - server/internal/kanban/pending_ask_workflow_publish.go
       - server/internal/api/http_task_workflow_publish.go
       - server/internal/api/http_routes.go
       - server/internal/kanban/router_prompt.md
@@ -12517,8 +12520,8 @@ groups:
       - 'server/internal/kanban/workflow_publish.go:func RootIDForScope(taskRootID, scope string) string {'
       - 'server/internal/kanban/activity_route_workflow_publish.go:const ActivityTypeWorkflowPublish = "workflow_publish"'
       - 'server/internal/kanban/activity_route_workflow_publish.go:func (s *ActivityService) applyRouteSaveWorkflow(ctx context.Context, decision *RouterDecision, task Task, action RouterAction) error {'
-      - 'server/internal/kanban/service_workflow_publish.go:func (s *Service) ResolveWorkflowPublish(ctx context.Context, rootID, taskID, activityID, decision, note string) (TaskActivity, error) {'
-      - 'server/internal/kanban/service_workflow_publish.go:commitWorkflowPublish(ctx, s.activityServiceForRoot(store.root.ID), req, task.RootID, "user")'
+      - 'server/internal/kanban/pending_ask_workflow_publish.go:func (s *Service) AnswerWorkflowPublishApproval(ctx context.Context, rootID, taskID, askID string, approve bool, note, userID string) (PendingAsk, error) {'
+      - 'server/internal/kanban/pending_ask_workflow_publish.go:commitWorkflowPublish(ctx, workflows, req, task.RootID, "user")'
       - 'server/internal/api/http_routes.go:	r.Post("/api/tasks/{id}/workflow-publish", h.handleKanbanTaskWorkflowPublish)'
 
       - 'server/internal/kanban/router_prompt.md:20. **自己设计 workflow（`graph`）**'
@@ -23367,13 +23370,15 @@ groups:
       2026-12-19 执行口径（docs/plans/2026-12-19-router-led-lifecycle.md）：保存抽象后的定义须绑定
       revision 并经用户审批 —— 取代 2026-12-12 的免批裁定。批准前目录一动不动；批准绑定请求时看到的
       revision（原位编辑用 inspect_workflow 返回的 revision，新条目/派生用草稿 revision），条目被改过
-      则批准失效、须重新发起；驳回/撤销什么都不写；批准只生效一次。决议只认用户在 CLI/UI 上的
-      ResolveWorkflowPublish；工具面（含 runtime-event 回合）没有任何客户端回传的批准可绕过。上游没有
+      则批准失效、须重新发起；驳回/撤销什么都不写；批准只生效一次。决议只认统一 pending_asks 的
+      AnswerWorkflowPublishApproval（2026-12-21 起审批锚点从 Activity 影子行迁到统一待办）；工具面
+      （含 runtime-event 回合）没有任何客户端回传的批准可绕过。上游没有
       workflow_publish 机制，合上游碰不到这些文件；登记是为了钉住审批语义不被旧免批裁定回退。
     files:
       - server/internal/kanban/workflow_publish.go
       - server/internal/kanban/activity_route_workflow_publish.go
       - server/internal/kanban/service_workflow_publish.go
+      - server/internal/kanban/pending_ask_workflow_publish.go
       - server/internal/kanban/router_save_workflow_approval_test.go
       - docs/archive/plans/worker-workflow-open.md
     tests:
@@ -23381,10 +23386,11 @@ groups:
       - server/internal/kanban/router_workflow_publish_test.go
       - server/internal/kanban/router_workflow_publish_fixtures_test.go
       - server/internal/kanban/workflow_publish_test.go
+      - server/internal/kanban/workflow_runflow_save_approval_test.go
     anchors:
       - 'server/internal/kanban/workflow_publish.go:TemplateBaseRevision string `json:"template_base_revision,omitempty"`'
       - 'server/internal/kanban/activity_route_workflow_publish.go:func (s *ActivityService) recordWorkflowTemplateEditRequest('
-      - 'server/internal/kanban/service_workflow_publish.go:func (s *Service) resolveTemplateEdit('
+      - 'server/internal/kanban/pending_ask_workflow_publish.go:func (s *Service) applyTemplateEditCard('
   - id: G-YN
     title: "运行期事件回合放开 workflow 新建/修改"
     kind: feature
@@ -25033,6 +25039,13 @@ groups:
       - server/internal/api/http_local_agent_approvals.go
       - server/internal/kanban/pending_ask_approval_lifecycle.go
       - server/internal/kanban/pending_ask_approval_lifecycle_test.go
+      # G-WTQ：Workflow 发布审批与 Human Gate 迁到统一 pending_asks（G-PE/G-YM 之外的
+      # 生命周期与门禁部分）：publish 审批走 Claim+Complete 收口到 executed，
+      # gate 审批在 ResolveWorkflowHumanGateAs 各入口幂等结算；完成证据门排除
+      # 这两类审批卡以保持迁移前 Activity 卡不阻塞完成的行为。
+      - server/internal/kanban/pending_ask_workflow_publish.go
+      - server/internal/kanban/pending_ask_workflow_gate.go
+      - server/internal/kanban/workflow_runflow_save.go
       - server/internal/kanban/router_s1_action_dedupe_test.go
       - server/internal/kanban/router_s1_event_noise_test.go
       - server/internal/kanban/router_store.go
@@ -25188,6 +25201,10 @@ groups:
       - server/internal/kanban/router_tools_facts_test.go
       - server/internal/kanban/router_tools_worktree_manage_test.go
       - web/tests/task-message-composer.test.mjs
+      # G-WTQ：统一 pending_asks 审批迁移的针对性回归（gate 结算幂等/收口、
+      # 旧库 Activity 遗留卡崩溃恢复）。
+      - server/internal/kanban/pending_ask_workflow_gate_test.go
+      - server/internal/kanban/service_recover_runflow_save_test.go
     anchors:
       - 'docs/plans/2026-12-19-router-led-lifecycle.md:Task、Workflow、Runflow、Node 四层模型统一'
       - 'server/internal/kanban/runflow_state.go:func deriveRunflowStatus('
@@ -25202,3 +25219,10 @@ groups:
       - 'server/internal/api/http_task_pending_ask_answer.go:func (h *HTTPHandler) handleTaskPendingAskAnswer(w http.ResponseWriter, r *http.Request) {'
       - 'server/internal/kanban/testdata/router_surface.json:router_inspect_task'
       - 'server/internal/kanban/router_tools_specs.go:e.inspectTaskTool()'
+      # G-WTQ：审批迁移锚点——ActionKind 常量、统一 answer 端点分派、完成证据门排除。
+      - 'server/internal/kanban/pending_ask_workflow_publish.go:const PendingAskActionWorkflowPublish = "workflow.publish"'
+      - 'server/internal/kanban/pending_ask_workflow_gate.go:const PendingAskActionWorkflowGate = "workflow.human_gate"'
+      - 'server/internal/api/http_task_pending_ask_answer.go:case ask.ActionKind == kanban.PendingAskActionWorkflowPublish:'
+      - 'server/internal/kanban/workflow_completion_guards.go:if ask.ActionKind == PendingAskActionWorkflowPublish || ask.Source == PendingAskSourceWorkflowGate {'
+      - 'server/internal/kanban/workflow_runflow_save.go:func runflowSaveCardBody(req WorkflowPublishRequest) string {'
+      - 'server/internal/kanban/service_recover_runflow_save_test.go:func TestRecoverySettlesApprovedSaveCardWithoutRecreating('
