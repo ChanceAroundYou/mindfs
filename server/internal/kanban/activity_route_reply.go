@@ -127,7 +127,7 @@ func decisionHasHandoff(decision *RouterDecision) bool {
 	}
 	for _, action := range decision.Actions {
 		switch action.Kind {
-		case RouterActionMessageAgent, RouterActionDeliver, RouterActionRunWorkflow,
+		case RouterActionMessageAgent, RouterActionRunWorkflow,
 			RouterActionAnswerWaiting, RouterActionRetryNode, RouterActionResumeRun:
 			return true
 		}

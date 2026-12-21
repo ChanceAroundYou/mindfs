@@ -19,8 +19,9 @@ type ActivityNodeAdmin interface {
 	SetWorkflowNodeModelForRouter(ctx context.Context, rootID, taskID, nodeID, model, reason string) error
 	SetWorkflowNodeSessionForRouter(ctx context.Context, rootID, taskID, nodeID, sessionKey, reason string) error
 	SkipWorkflowNodeForRouter(ctx context.Context, rootID, taskID, nodeID, reason string) error
-	// ReconcileNodeStateForRouter 只校正 Run 投影：把 node_states 对齐到 RunflowNode 行
-	// 事实。它不碰行、不唤醒 driver、不改任务状态 —— 改变执行仍是别的动作的事。
+	// ReconcileNodeStateForRouter 校正 Run 投影：把 node_states 对齐到 RunflowNode 行
+	// 事实；显式目标是「已收尾但结论没被核对过」的节点时，顺带核实它（清 unverified，
+	// 状态不动）。它不重跑节点、不唤醒 driver、不改任务状态 —— 改变执行仍是别的动作的事。
 	ReconcileNodeStateForRouter(ctx context.Context, rootID, taskID, nodeID, reason string) (NodeStateReconcile, error)
 	// PatchRunflowForRouter 直接修改当前 Run 的未触发子图。revision CAS
 	// 冲突时，若补丁后置条件已经成立则视为成功（重放安全）。
@@ -95,11 +96,14 @@ func (s *ActivityService) applyRouteReconcileNodeState(ctx context.Context, deci
 	return s.recordNodeAdminNote(ctx, decision, task, "route-reconcile:"+decision.ID+":"+strconv.Itoa(action.Seq), body)
 }
 
-// reconcileReportText 把校正结果写成人话：改了什么、哪些没动以及为什么。
+// reconcileReportText 把校正结果写成人话：改了什么、核实了哪些结论、哪些没动以及为什么。
 func reconcileReportText(report NodeStateReconcile) string {
-	parts := make([]string, 0, len(report.Changed)+len(report.Skipped))
+	parts := make([]string, 0, len(report.Changed)+len(report.Verified)+len(report.Skipped))
 	for _, change := range report.Changed {
 		parts = append(parts, change.NodeID+"："+change.From+"→"+change.To)
+	}
+	for _, verified := range report.Verified {
+		parts = append(parts, verified.NodeID+"：结论已核实（"+verified.From+"→"+verified.To+"）")
 	}
 	for _, skip := range report.Skipped {
 		parts = append(parts, skip.NodeID+"：未校正（"+skip.Reason+"）")

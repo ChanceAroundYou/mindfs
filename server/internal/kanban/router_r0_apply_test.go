@@ -41,12 +41,14 @@ func TestRouterApplyFailedDeliveryFinishesUnusedPlaceholder(t *testing.T) {
 			if tc.sayFirst {
 				decision.Actions = append(decision.Actions, RouterAction{Kind: RouterActionSay, Body: say})
 			}
-			decision.Actions = append(decision.Actions, RouterAction{Seq: len(decision.Actions), Kind: RouterActionDeliver, Body: user.Body})
+			// 原 deliver 用例改挂 send_to_node：run 里还没有任何节点行，
+			// apply 层按真实节点事实拒绝，占位回复随之收尾为 failed。
+			decision.Actions = append(decision.Actions, RouterAction{Seq: len(decision.Actions), Kind: RouterActionSendToNode, Body: user.Body, NodeID: "build"})
 			if err := NewRouterStore(store.db).InsertDecision(ctx, decision); err != nil {
 				t.Fatal(err)
 			}
 			err = activity.ApplyRouteActions(ctx, decision)
-			const reason = "no single active agent node run to deliver to"
+			const reason = "has no attempt yet"
 			if err == nil || !strings.Contains(err.Error(), reason) {
 				t.Fatalf("ApplyRouteActions error = %v, want store rejection", err)
 			}

@@ -95,14 +95,11 @@ func TestAutonomousManagementActionsAllowedWithoutUserMessage(t *testing.T) {
 		RouterActionSkipNode,
 		RouterActionPatchRun,
 		RouterActionRestoreNode,
-		RouterActionSetNodeStatus,
+		RouterActionReconcileNodeState,
 	} {
 		if !routeActionAllowedWithoutUserActivity(string(RouterTriggerRunStalled), kind) {
 			t.Fatalf("%s should be available to autonomous task management", kind)
 		}
-	}
-	if routeActionAllowedWithoutUserActivity(string(RouterTriggerRunStalled), RouterActionDeliver) {
-		t.Fatal("deliver must keep a real user message")
 	}
 	if !routeActionAllowedWithoutUserActivity(string(RouterTriggerRunStalled), RouterActionAnswerWaiting) {
 		t.Fatal("answer_ask must be available to autonomous task management")

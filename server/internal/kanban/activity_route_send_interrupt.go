@@ -1,7 +1,7 @@
 package kanban
 
 // send_to_node / interrupt_node 的应用侧。两个动作都属于「Router 对下属节点的
-// 处置权」，与 cancel/answer/deliver 分开成文件，避免 activity_route_apply.go
+// 处置权」，与 cancel/answer 分开成文件，避免 activity_route_apply.go
 // 顶到 500 行硬线。
 
 import (

@@ -358,21 +358,3 @@ func (s *ActivityService) applyRouteRestoreNode(ctx context.Context, decision *R
 	}
 	return s.nodeRestorer.RestoreWorkflowNodeForRouter(ctx, decision.RootID, decision.TaskID, runflowNodeID, reason)
 }
-
-// applyRouteSetNodeStatus 消除节点上的临时状态：把 cancelled/unknown/fail 定到
-// 真实结论。与 restore 分开走是因为出路不同 —— restore 只会回到 queued 重排，
-// 活已经干完只是结论没记下来的节点需要定成 success 才能让下游继续。
-func (s *ActivityService) applyRouteSetNodeStatus(ctx context.Context, decision *RouterDecision, task Task, action RouterAction) error {
-	if s.nodeRestorer == nil {
-		return errors.New("set_node_status is not available: node status setter not configured")
-	}
-	runflowNodeID := strings.TrimSpace(action.RunflowNodeID)
-	if runflowNodeID == "" {
-		return errors.New("set_node_status: node_run_id required")
-	}
-	reason := strings.TrimSpace(action.Body)
-	if reason == "" {
-		return errors.New("set_node_status: reason required")
-	}
-	return s.nodeRestorer.SetNodeStatusForRouter(ctx, decision.RootID, decision.TaskID, runflowNodeID, action.Status, reason)
-}

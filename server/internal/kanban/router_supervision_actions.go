@@ -81,14 +81,7 @@ func validateSupervisionActions(brief *SituationBrief, actions []RouterAction, _
 			if obs == nil {
 				return errors.New("reconcile_node_state needs a runflow run to act on; this task has no run")
 			}
-			if err := validateReconcileAction(obs, action); err != nil {
-				return err
-			}
-		case RouterActionSetNodeStatus:
-			if obs == nil {
-				return errors.New("set_node_status needs a runflow run to act on; this task has no run")
-			}
-			if err := validateSetNodeStatusAction(brief, obs, action); err != nil {
+			if err := validateReconcileAction(brief, obs, action); err != nil {
 				return err
 			}
 		case RouterActionInterruptNode:
@@ -301,40 +294,14 @@ func validateRestoreAction(obs *SupervisionObservation, action RouterAction) err
 		"restorable nodes: %s", action.RunflowNodeID, supervisionRestorableNodeList(obs))
 }
 
-// validateSetNodeStatusAction 校验「消除临时状态」这条动作。
+// validateReconcileAction 校验「校正投影 / 核实结论」这条动作。
 //
-// 与 retry_node 的关键差别：retry 对 unknown 要求转录证据，是为了防止**重复启动**
-// （旧尝试可能还在跑，开新的就是两份活）。定状态不开新尝试，所以不需要那道闸；
-// 但要把 unknown 定成 success 必须有据可依，否则就是凭空改写结论。据的要求落在
-// reason 上：工具层已经强制必填，这里再要求本回合**真的读过会话或 brief 带了进度**，
-// 与 retry 用的是同一种证据口径，只是拦的对象不同。
-func validateSetNodeStatusAction(brief *SituationBrief, obs *SupervisionObservation, action RouterAction) error {
-	if obs == nil {
-		return errors.New("set_node_status needs a runflow run to act on; this task has no run")
-	}
-	if !settableNodeStatuses[action.Status] {
-		return fmt.Errorf("set_node_status status %q is not settable (queued|success|fail|skipped)", action.Status)
-	}
-	if strings.TrimSpace(action.Body) == "" {
-		return errors.New("set_node_status requires a reason saying what the session actually shows")
-	}
-	target, ok := supervisionResolvableNode(obs, action.NodeID)
-	if !ok {
-		return fmt.Errorf("set_node_status targets node %s which is not an unverified/cancelled/unknown/failed node of this run; "+
-			"resolvable nodes: %s", action.NodeID, supervisionResolvableNodeList(obs))
-	}
-	// 定成 success 是最重的一步：它等于宣称活干完了、下游可以继续。必须有据。
-	if action.Status == RunflowNodeSuccess && target.Progress == nil && !transcriptEvidence(brief) {
-		return fmt.Errorf("set_node_status success on node %s requires transcript evidence "+
-			"(brief progress or a router_read_node_session call this turn)", target.NodeID)
-	}
-	return nil
-}
-
-// validateReconcileAction 只要求目标是本轮的节点。校正不改执行，所以它不需要
-// 「本回合读过会话」那种证据；「有没有行可依据、投影是不是被取代冻结」由 apply
-// 层带理由回报，不在这里挡。
-func validateReconcileAction(obs *SupervisionObservation, action RouterAction) error {
+// 目标是开放节点时只要求它在本 Run 里 —— 校正不改执行，所以不需要「本回合读过
+// 会话」那种证据；「有没有行可依据、投影是不是被取代冻结」由 apply 层带理由回报。
+// 目标是「已收尾但结论没被核对过」（unverified）的节点时不同：清掉 unverified
+// 等于宣称活干完了、完成契约在这一项上成立，所以沿用定论的证据口径 —— reason
+// 必填，且本回合真的读过会话或 brief 带了进度；活没干完的正路是 resume_node 补做。
+func validateReconcileAction(brief *SituationBrief, obs *SupervisionObservation, action RouterAction) error {
 	nodeID := strings.TrimSpace(action.NodeID)
 	if nodeID == "" {
 		return nil
@@ -344,7 +311,20 @@ func validateReconcileAction(obs *SupervisionObservation, action RouterAction) e
 			return nil
 		}
 	}
-	return fmt.Errorf("reconcile_node_state targets %q, which is not an open node of run %s; open nodes: %s",
+	for i := range obs.UnverifiedNodes {
+		if obs.UnverifiedNodes[i].NodeID != nodeID {
+			continue
+		}
+		if strings.TrimSpace(action.Body) == "" {
+			return errors.New("reconcile_node on an unverified node requires a reason saying what the session actually shows")
+		}
+		if obs.UnverifiedNodes[i].Progress == nil && !transcriptEvidence(brief) {
+			return fmt.Errorf("reconcile_node on unverified node %s requires transcript evidence "+
+				"(brief progress or a router_read_node_session call this turn)", nodeID)
+		}
+		return nil
+	}
+	return fmt.Errorf("reconcile_node_state targets %q, which is not an open or unverified node of run %s; open nodes: %s",
 		nodeID, obs.RunID, supervisionOpenNodeList(obs))
 }
 

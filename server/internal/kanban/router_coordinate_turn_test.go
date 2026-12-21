@@ -75,9 +75,10 @@ func TestCoordinatorSettledEventReportsToOriginThread(t *testing.T) {
 }
 
 // 行为 7（2026-12-17 裁决改写）：运行期事件回合不再按动作类型白名单放行。
-// run_workflow / message_agent / deliver 在 run_settled、turn_heartbeat、
+// run_workflow / message_agent / send_to_node 在 run_settled、turn_heartbeat、
 // turn_stalled 这类简报上都不再被校验层按种类拒绝；保留的是任务状态、
 // 在跑执行与过期 run 护栏（护栏断言见 router_turn_settled_brief_test.go）。
+// 原 deliver 用例随 deliver_to_active_run 退役改挂 send_to_node。
 func TestCoordinatorRuntimeEventActionWhitelistRemoved(t *testing.T) {
 	triggers := []RouterTriggerKind{
 		RouterTriggerRunSettled, RouterTriggerTurnHeartbeat, RouterTriggerTurnStalled,
@@ -85,7 +86,7 @@ func TestCoordinatorRuntimeEventActionWhitelistRemoved(t *testing.T) {
 	cases := []RouterAction{
 		{Kind: RouterActionRunWorkflow, WorkflowID: "workflow-debug", Seq: 0},
 		{Kind: RouterActionMessageAgent, Body: "转交给 agent", Seq: 0},
-		{Kind: RouterActionDeliver, Body: "转交给节点", NodeID: "agent-1", Seq: 0},
+		{Kind: RouterActionSendToNode, Body: "转交给节点", NodeID: "agent-1", Seq: 0},
 	}
 	for _, trigger := range triggers {
 		for _, action := range cases {

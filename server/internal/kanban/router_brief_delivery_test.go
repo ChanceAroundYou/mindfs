@@ -167,19 +167,27 @@ func TestBriefSettledRunRecommendsNone(t *testing.T) {
 }
 
 // 决策重放会绕过工具层，validateRouterActions 必须独立拒绝同样的动作。
-func TestValidateRejectsDeliverToNodeWithoutSession(t *testing.T) {
+// 原 deliver_to_active_run 已随计划 24 章删除；同口径的回归校验落在 send_to_node。
+func TestValidateRejectsSendToNodeWithoutBody(t *testing.T) {
 	brief := &SituationBrief{
 		Task: RouterBriefTask{ID: "task-1", Status: StatusRunning},
 		ActiveExecution: &RouterBriefExecution{CurrentNodes: []RouterBriefNode{{
 			NodeID: "fix", Status: RunflowNodeRunning, SessionPresent: false,
 		}}},
 	}
-	actions := []RouterAction{{Kind: RouterActionDeliver, Body: "继续"}}
-	if err := validateRouterActions(brief, actions, RouterConfig{}.Normalized()); err == nil {
-		t.Fatal("deliver to a node without a session must be rejected")
+	if err := validateRouterActions(brief,
+		[]RouterAction{{Kind: RouterActionSendToNode, NodeID: "fix"}},
+		RouterConfig{}.Normalized()); err == nil {
+		t.Fatal("send_to_node without body must be rejected")
 	}
-	brief.ActiveExecution.CurrentNodes[0].SessionPresent = true
-	if err := validateRouterActions(brief, actions, RouterConfig{}.Normalized()); err != nil {
-		t.Fatalf("deliver to a bound node must pass: %v", err)
+	if err := validateRouterActions(brief,
+		[]RouterAction{{Kind: RouterActionSendToNode, Body: "继续"}},
+		RouterConfig{}.Normalized()); err == nil {
+		t.Fatal("send_to_node without a target node must be rejected")
+	}
+	if err := validateRouterActions(brief,
+		[]RouterAction{{Kind: RouterActionSendToNode, NodeID: "fix", Body: "继续"}},
+		RouterConfig{}.Normalized()); err != nil {
+		t.Fatalf("send_to_node to a running node must pass: %v", err)
 	}
 }

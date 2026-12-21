@@ -18,7 +18,7 @@ type answerTarget struct {
 
 // answerTool 是「答复回填停住的 Agent 节点」的写入口。
 //
-// 它和 deliver 的分工：deliver 把留言排进**正在执行**节点的下一轮；这个工具是
+// 和 send_to_node 的分工：send_to_node 把留言排进**正在执行**节点的下一轮；这个工具是
 // 给**已经停下**（waiting_user）的节点补一次带答复的重跑。两者都要求「恰好一个
 // 目标」，否则宁可报错让模型问用户，也不扇出。
 func (e *routerToolEnv) answerTool() RouterToolSpec {

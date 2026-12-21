@@ -33,7 +33,6 @@ var routerActionAuthorities = map[RouterActionKind]RouterActionAuthority{
 	RouterActionWithdrawComment:     {AllowsWithoutUserMessage: true},
 	RouterActionReconcileNodeState:  {AllowsWithoutUserMessage: true},
 	RouterActionRestoreNode:         {AllowsWithoutUserMessage: true},
-	RouterActionSetNodeStatus:       {AllowsWithoutUserMessage: true},
 	RouterActionSetNodeModel:        {AllowsWithoutUserMessage: true},
 	RouterActionSetNodeSession:      {AllowsWithoutUserMessage: true},
 	RouterActionSkipNode:            {AllowsWithoutUserMessage: true},
@@ -50,7 +49,6 @@ var routerActionAuthorities = map[RouterActionKind]RouterActionAuthority{
 	RouterActionComplete:            {AllowsWithoutUserMessage: true},
 	RouterActionMessageAgent:        {AllowsWithoutUserMessage: true},
 	RouterActionRunWorkflow:         {AllowsWithoutUserMessage: true},
-	RouterActionDeliver:             {AllowsWithoutUserMessage: false},
 	RouterActionAnswerWaiting:       {AllowsWithoutUserMessage: true},
 }
 

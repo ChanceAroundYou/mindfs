@@ -46,13 +46,14 @@ func TestReconcileNodeStateAlignsProjectionToTheRow(t *testing.T) {
 // 校验层只要求目标是本轮的节点；「有没有行可依据」由 apply 层带理由回报。
 func TestReconcileActionRequiresAnOpenNode(t *testing.T) {
 	obs := &SupervisionObservation{RunID: "run-reconcile-validate", OpenNodes: []SupervisionNodeState{{NodeID: "build"}}}
-	if err := validateReconcileAction(obs, RouterAction{Kind: RouterActionReconcileNodeState}); err != nil {
+	brief := &SituationBrief{Supervision: obs}
+	if err := validateReconcileAction(brief, obs, RouterAction{Kind: RouterActionReconcileNodeState}); err != nil {
 		t.Fatalf("whole-run reconcile: %v", err)
 	}
-	if err := validateReconcileAction(obs, RouterAction{Kind: RouterActionReconcileNodeState, NodeID: "build"}); err != nil {
+	if err := validateReconcileAction(brief, obs, RouterAction{Kind: RouterActionReconcileNodeState, NodeID: "build"}); err != nil {
 		t.Fatalf("open node: %v", err)
 	}
-	if err := validateReconcileAction(obs, RouterAction{Kind: RouterActionReconcileNodeState, NodeID: "ghost"}); err == nil {
+	if err := validateReconcileAction(brief, obs, RouterAction{Kind: RouterActionReconcileNodeState, NodeID: "ghost"}); err == nil {
 		t.Fatal("want a refusal for a node that is not part of this run")
 	}
 }

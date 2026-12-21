@@ -135,7 +135,6 @@ func TestTeamRouterActionClassification(t *testing.T) {
 		{RouterActionSkipNode, TeamCapPlanMutation, true},
 		{RouterActionSetNodeModel, TeamCapConnectorSelection, true},
 		{RouterActionMessageAgent, TeamCapRunAdvancement, true},
-		{RouterActionDeliver, TeamCapRunAdvancement, true},
 		{RouterActionAnswerWaiting, TeamCapRunAdvancement, true},
 		{RouterActionRetryNode, TeamCapRunAdvancement, true},
 		{RouterActionResumeRun, TeamCapRunAdvancement, true},

@@ -130,9 +130,6 @@ type ActivityService struct {
 	// sessionTurnCanceller 是「按会话打断当前回合」的端口（人工终止任务用）。
 	// nil（单测 / 老装配）时终止只结算已经无人推进的回复行。
 	sessionTurnCanceller func(ctx context.Context, rootID, sessionKey string) error
-	// commentSteerer 是「把留言直接送进运行中会话」的端口（批次 4 / D4）。
-	// nil 或 rejected 时保持既有 FIFO：节点收尾再投递。
-	commentSteerer ActivityCommentSteerer
 	// terminations 是「这一轮是被用户终止的」共享登记簿：终止由 HTTP 侧现建的
 	// 实例写、收尾由跑回合的实例读，所以状态挂在共享对象上（见 TurnTerminations）。
 	terminations *TurnTerminations
@@ -322,13 +319,10 @@ func (s *ActivityService) approvalUserID() string {
 	return strings.TrimSpace(s.approvalUser())
 }
 
-// ActivityNodeRestorer 是 Router 的节点恢复端口（router_resume_node），由
-// kanban.Service 实现并装配期注入。nil 时 restore_node 明确失败。
-// SetNodeStatusForRouter 挂在同一个端口上（router_reconcile_node）：两者都是
-// 「Router 对节点状态的裁决权」，共用一条装配线比多一条 nil 检查便宜。
+// ActivityNodeRestorer 是 Router 的节点恢复端口（router_resume_node / restore_node），
+// 由 kanban.Service 实现并装配期注入。nil 时 restore_node 明确失败。
 type ActivityNodeRestorer interface {
 	RestoreWorkflowNodeForRouter(ctx context.Context, rootID, taskID, runflowNodeID, reason string) error
-	SetNodeStatusForRouter(ctx context.Context, rootID, taskID, runflowNodeID, status, reason string) error
 }
 
 // ActivityNodeInterrupter 是「只打断在跑节点当前回合」的端口。单独一个接口而不是

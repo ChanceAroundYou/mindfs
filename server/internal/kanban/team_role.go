@@ -136,7 +136,6 @@ func TeamCapabilityForRouterAction(kind RouterActionKind) (TeamCapability, bool)
 	case RouterActionSetNodeModel:
 		return TeamCapConnectorSelection, true
 	case RouterActionMessageAgent,
-		RouterActionDeliver,
 		RouterActionAnswerWaiting,
 		RouterActionRetryNode,
 		RouterActionResumeRun,

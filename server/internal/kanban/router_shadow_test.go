@@ -189,10 +189,10 @@ func TestRouterValidateMatrix(t *testing.T) {
 		})
 	}
 
-	// 多个活动节点时 deliver 必须显式指定目标或广播，不做隐式选择。
+	// send_to_node 必须显式指定目标节点，不做隐式选择（deliver/广播已随计划 24 章退役）。
 	brief.ActiveExecution.CurrentNodes = []RouterBriefNode{{NodeID: "n1"}, {NodeID: "n2"}}
-	if err := validateRouterActions(brief, []RouterAction{{Kind: RouterActionDeliver, Body: "x", Seq: 0}}, config); err == nil || !strings.Contains(err.Error(), "node_id or broadcast") {
-		t.Fatalf("deliver with two active nodes: %v", err)
+	if err := validateRouterActions(brief, []RouterAction{{Kind: RouterActionSendToNode, Body: "x", Seq: 0}}, config); err == nil || !strings.Contains(err.Error(), "node_id") {
+		t.Fatalf("send_to_node without a target: %v", err)
 	}
 }
 

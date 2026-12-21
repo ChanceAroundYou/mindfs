@@ -10,10 +10,11 @@ func briefNodeActions(node WorkflowNode, status, pendingReason string, unverifie
 	case RunflowNodePending:
 		switch pendingReason {
 		case RunflowNodePendingReasonRecoveryRequired:
-			// recovery-pending 是临时态不是终点：Router 读过会话就该把它定成真实结论。
-			// set_node_status 是正路（活干完了就定 success，让下游继续）；resume_node 是
-			// 「那一轮作废、重排一次」。两条出路不同。
-			return []string{"resume_node", "update_node", "set_node_session", "set_node_status"}
+			// recovery-pending 是临时态不是终点：Router 读过会话就该处置 —— 那一轮
+			// 作废重排（resume_node，要带会话证据），或改档/换会话再跑。不再有
+			// 「不带动作事实直接把节点定成结论」的写入（计划 24 章：强制写入 →
+			// 基于执行事实修正）。
+			return []string{"resume_node", "update_node", "set_node_session"}
 		case RunflowNodePendingReasonAwaitingAnswer:
 			// 审批卡只能由人批准/驳回，Router 代答是越权；agent 节点在等答复时
 			// Router 可以代用户回话。
@@ -42,19 +43,22 @@ func briefNodeActions(node WorkflowNode, status, pendingReason string, unverifie
 		}
 		return []string{"cancel_node", "interrupt_node", "send_to_node"}
 	case RunflowNodeFail:
-		return []string{"resume_node", "update_node", "set_node_session", "set_node_status"}
+		// 失败可能是误判（环境抖动、依赖没装），也可能是真失败：Router 读过会话后
+		// 重排（resume_node）或改档换会话再跑。定结论只来自真实执行。
+		return []string{"resume_node", "update_node", "set_node_session"}
 	case RunflowNodeCancelled:
-		// 同上：取消掉的节点可以 restore 回待调度，也可以定成结论，不必重开一轮 Run。
-		return []string{"resume_node", "set_node_status"}
+		// 取消掉的节点可以 restore 回待调度重跑；不再有「直接定成结论」的写入。
+		return []string{"resume_node"}
 	case RunflowNodeSuccess, RunflowNodeSkipped:
-		if (status == RunflowNodeSuccess || status == RunflowNodeSkipped) && node.Kind == NodeKindAgent && !unverified {
+		if node.Kind == NodeKindAgent && !unverified {
 			return []string{"resume_node"}
 		}
 		// 结论是转换器兜底出来的（unverified）：完成契约在这一项上不成立，而
 		// Router 过去对此一个动作都没有 —— 只能把任务停在「等用户确认」上。
-		// 现在给出一条正路：读会话判清后用 set_node_status 定论。
+		// 现在给出一条正路：读会话判清后用 reconcile_node 核实结论（清 unverified）；
+		// 活没干完就 resume_node 补做。
 		if unverified {
-			return []string{"set_node_status"}
+			return []string{"reconcile_node"}
 		}
 		// 已收尾的节点不再接受动作（重跑成功节点要走新一轮，不是节点级动作）。
 		return nil

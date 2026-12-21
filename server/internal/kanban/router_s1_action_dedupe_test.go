@@ -63,8 +63,8 @@ func TestNormalizeRouterActionOrderDeduplicatesAcrossKinds(t *testing.T) {
 		{Kind: RouterActionSay, Body: "开始"},
 		{Kind: RouterActionMessageAgent, NodeID: "agent-1", Body: "继续"},
 		{Kind: RouterActionMessageAgent, NodeID: "agent-1", Body: "继续"},
-		{Kind: RouterActionSetNodeStatus, NodeID: "agent-1", Status: RunflowNodeSuccess},
-		{Kind: RouterActionSetNodeStatus, NodeID: "agent-1", Status: RunflowNodeSuccess},
+		{Kind: RouterActionReconcileNodeState, NodeID: "agent-1", Body: "会话里活干完了"},
+		{Kind: RouterActionReconcileNodeState, NodeID: "agent-1", Body: "会话里活干完了"},
 		{Kind: RouterActionInterruptNode, NodeID: "agent-1", Reason: "stop"},
 		{Kind: RouterActionInterruptNode, NodeID: "agent-1", Reason: "stop"},
 		{Kind: RouterActionResumeRun, RunID: "run-1"},
@@ -87,7 +87,7 @@ func TestNormalizeRouterActionOrderDeduplicatesAcrossKinds(t *testing.T) {
 		t.Fatalf("len = %d, want 10: %#v", len(got), got)
 	}
 	wantKinds := []RouterActionKind{
-		RouterActionSay, RouterActionMessageAgent, RouterActionSetNodeStatus,
+		RouterActionSay, RouterActionMessageAgent, RouterActionReconcileNodeState,
 		RouterActionInterruptNode, RouterActionResumeRun, RouterActionRunWorkflow,
 		RouterActionCreateApproval, RouterActionComplete,
 		RouterActionMessageAgent, RouterActionMessageAgent,

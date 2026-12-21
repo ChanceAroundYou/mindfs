@@ -289,13 +289,6 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 			if strings.TrimSpace(action.Body) == "" {
 				return fmt.Errorf("%s body required", action.Kind)
 			}
-		case RouterActionDeliver:
-			if strings.TrimSpace(action.Body) == "" {
-				return fmt.Errorf("%s body required", action.Kind)
-			}
-			if err := validateDeliverRecipient(brief, action); err != nil {
-				return err
-			}
 		case RouterActionAnswerWaiting:
 			if strings.TrimSpace(action.AskID) != "" {
 				if len(action.Answers) == 0 {
@@ -377,11 +370,11 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 		case RouterActionRetryNode, RouterActionNotifyUser, RouterActionResumeRun, RouterActionEscalate,
 			RouterActionCancelNode, RouterActionCancelRun,
 			RouterActionPauseTask, RouterActionRestoreNode,
-			RouterActionSetNodeStatus, RouterActionReconcileNodeState:
+			RouterActionReconcileNodeState:
 			// 细节（可重试性、节点归属）在 validateSupervisionActions 里。
-			// withdraw_comment / record_acceptance / session_maintenance 的工具已按
-			// 目标工具面（24.3）移除，动作种保留为内部词汇；没有工具再产出它们，
-			// 走到 default 会被如实拒绝。
+			// withdraw_comment / record_acceptance / session_maintenance /
+			// set_node_status / deliver_to_active_run 的工具已按目标工具面（24.3/24.4）
+			// 移除，动作种保留为内部词汇；没有工具再产出它们，走到 default 会被如实拒绝。
 		default:
 			return fmt.Errorf("invalid action kind %q", action.Kind)
 		}

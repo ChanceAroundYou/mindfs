@@ -60,42 +60,26 @@ func TestSendToNodeToolRejectsRemovedBroadcastArgument(t *testing.T) {
 	}
 }
 
-func TestValidateRouterActionsRequiresTargetOrBroadcastWhenSeveralActive(t *testing.T) {
+// send_to_node 必须显式带目标节点：deliver_to_active_run 与其广播形态已随计划
+// 24 章退役，校验层不再有「多活动节点时可省目标」的旁路。
+func TestValidateRouterActionsRequiresTargetNodeForSend(t *testing.T) {
 	brief := &SituationBrief{ActiveExecution: &RouterBriefExecution{CurrentNodes: []RouterBriefNode{
 		{NodeID: "build", Kind: NodeKindAgent, SessionPresent: true},
 		{NodeID: "review", Kind: NodeKindAgent, SessionPresent: true},
 	}}}
-	err := validateRouterActions(brief, []RouterAction{{Kind: RouterActionDeliver, Body: "x"}}, RouterConfig{}.Normalized())
-	if err == nil || !strings.Contains(err.Error(), "node_id") || !strings.Contains(err.Error(), "broadcast") {
-		t.Fatalf("err = %v, want target-or-broadcast guidance", err)
+	err := validateRouterActions(brief, []RouterAction{{Kind: RouterActionSendToNode, Body: "x"}}, RouterConfig{}.Normalized())
+	if err == nil || !strings.Contains(err.Error(), "node_id") {
+		t.Fatalf("err = %v, want target node guidance", err)
+	}
+	if err := validateRouterActions(brief, []RouterAction{
+		{Seq: 0, Kind: RouterActionSendToNode, Body: "x", NodeID: "review"},
+	}, RouterConfig{}.Normalized()); err != nil {
+		t.Fatalf("targeted send_to_node must pass: %v", err)
 	}
 }
 
-func TestValidateRouterActionsAllowsTargetedAndBroadcastDeliver(t *testing.T) {
-	brief := &SituationBrief{ActiveExecution: &RouterBriefExecution{CurrentNodes: []RouterBriefNode{
-		{NodeID: "build", Kind: NodeKindAgent, SessionPresent: true},
-		{NodeID: "review", Kind: NodeKindAgent, SessionPresent: true},
-	}}}
-	for _, action := range []RouterAction{
-		{Kind: RouterActionDeliver, Body: "x", NodeID: "review"},
-		{Kind: RouterActionDeliver, Body: "x", Broadcast: true},
-	} {
-		if err := validateRouterActions(brief, []RouterAction{action}, RouterConfig{}.Normalized()); err != nil {
-			t.Fatalf("action %#v: %v", action, err)
-		}
-	}
-}
-
-func TestValidateRouterActionsRejectsBroadcastWithSessionlessNode(t *testing.T) {
-	brief := &SituationBrief{ActiveExecution: &RouterBriefExecution{CurrentNodes: []RouterBriefNode{
-		{NodeID: "build", Kind: NodeKindAgent, SessionPresent: true},
-		{NodeID: "review", Kind: NodeKindAgent, SessionPresent: false},
-	}}}
-	err := validateRouterActions(brief, []RouterAction{{Kind: RouterActionDeliver, Body: "x", Broadcast: true}}, RouterConfig{}.Normalized())
-	if err == nil || !strings.Contains(err.Error(), "review") {
-		t.Fatalf("err = %v, want the session-less target named", err)
-	}
-}
+// 下面这组钉住 DeliverActivityToActiveNodes 的扇出语义。deliver 动作入口已退役，
+// 这组 store 设施暂时保留给后续批次；测试跟着设施走，设施删时一并处理。
 
 // 广播把同一留言落到每个活动节点：源留言标记 consumed，每个目标各有一条隐藏
 // 副本（continue_requests 的主键不允许一行绑两次）。
@@ -206,62 +190,6 @@ func TestDeliverActivityToActiveNodesBroadcastIsIdempotent(t *testing.T) {
 	}
 	if len(all) != 2 {
 		t.Fatalf("continue_requests = %#v, want no extra copies after replay", all)
-	}
-}
-
-// applier 层：broadcast 决策执行时必须真的把同一句话送进每个活动节点的会话，
-// 而不是只在校验层放行、执行时又退回单目标。
-func TestApplyRouteDeliverBroadcastReachesEveryActiveNodeSession(t *testing.T) {
-	ctx := context.Background()
-	store, svc, run, root := newWorkflowCommentFixture(t, "task-apply-broadcast", "run-apply-broadcast", twoAgentGraph())
-	startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
-	startWorkflowAgentNode(t, store, run.ID, "verify", "sess-verify")
-	activity, err := svc.ActivityServiceForRoot(root.ID)
-	if err != nil {
-		t.Fatalf("activity service: %v", err)
-	}
-	user, err := activity.QueueUserActivity(ctx, run.TaskID, "两边同步看", CommentWorkflowChoiceEmpty, nil)
-	if err != nil {
-		t.Fatalf("QueueUserActivity: %v", err)
-	}
-	task, err := store.GetTask(ctx, run.TaskID)
-	if err != nil {
-		t.Fatalf("GetTask: %v", err)
-	}
-	reply := activity.newAgentActivity(task, CommentWorkflowChoiceEmpty)
-	if err := activity.activities.Insert(ctx, reply); err != nil {
-		t.Fatalf("insert placeholder: %v", err)
-	}
-	decision := &RouterDecision{
-		ID: "decision-apply-broadcast", TaskID: run.TaskID, RootID: root.ID, TurnID: "msg:" + user.ID,
-		UserActivityID: user.ID, PlaceholderActivityID: reply.ID, Status: RouterDecisionApplying,
-		TriggerKind: RouterTriggerUserMessage,
-		Actions: []RouterAction{{
-			Seq: 0, Kind: RouterActionDeliver, Body: "两边同步看", Broadcast: true,
-		}},
-	}
-	if err := NewRouterStore(store.db).InsertDecision(ctx, decision); err != nil {
-		t.Fatalf("InsertDecision: %v", err)
-	}
-	steered := map[string]string{}
-	activity.SetWorkflowCommentSteerer(func(_ context.Context, in WorkflowCommentSteerInput) (WorkflowCommentSteerReceipt, error) {
-		steered[in.SessionKey] = in.Body
-		return WorkflowSteerConfirmed, nil
-	})
-	if err := activity.ApplyRouteActions(ctx, decision); err != nil {
-		t.Fatalf("ApplyRouteActions: %v", err)
-	}
-	if len(steered) != 2 {
-		t.Fatalf("steered sessions = %#v, want both active nodes", steered)
-	}
-	for _, key := range []string{"sess-execute", "sess-verify"} {
-		if steered[key] != "两边同步看" {
-			t.Fatalf("session %q got %q, want the broadcast body", key, steered[key])
-		}
-	}
-	// 两个目标各一条隐藏副本，加上被收起的同步占位。
-	if hidden := countHiddenActivities(t, store, run.TaskID); hidden != 3 {
-		t.Fatalf("hidden activities = %d, want 2 copies + 1 placeholder", hidden)
 	}
 }
 

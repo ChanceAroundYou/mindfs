@@ -111,7 +111,6 @@ const (
 	RouterActionMessageAgent  RouterActionKind = "message_agent"
 	RouterActionAskUser       RouterActionKind = "ask_user"
 	RouterActionSilent        RouterActionKind = "silent"
-	RouterActionDeliver       RouterActionKind = "deliver_to_active_run"
 	RouterActionAnswerWaiting RouterActionKind = "answer_ask"
 	// RouterActionComplete 是 Router 宣告「这一轮做完了」的唯一动作。它只是
 	// 意图：能不能收尾由完成契约的证据门判定，不由动作本身成立。
@@ -134,9 +133,9 @@ const (
 	// 与 cancel_node 的区别就在「留不留现场」：cancel_node 打断 + 终止 + 落
 	// cancelled；interrupt_node 让节点继续 running，Router 随后可以另作处置。
 	RouterActionInterruptNode RouterActionKind = "interrupt_node"
-	// RouterActionSendToNode 把 Router 自己的话送进某个节点的会话。deliver 投递的
-	// 是**来源用户留言**的正文（工具里的 body 参数从来没用上），且没有来源留言的
-	// 回合直接报错 —— Router 因此只能转述、不能说话。这一条补的就是「说话」。
+	// RouterActionSendToNode 把 Router 自己的话送进某个节点的会话。用户留言的
+	// 直递路径（deliver_to_active_run）已随计划 24 章删除：留言进任务对话，由
+	// Router 决定去向；Router 要说话就用这一条。
 	RouterActionSendToNode RouterActionKind = "send_to_node"
 	// set_node_model / skip_node 是 W2 的节点级管理动作：目标是节点 ID（不是
 	// RunflowNode 行），因为改档与跳过都发生在「下一 attempt」而不是某一行上。
@@ -168,14 +167,10 @@ const (
 	// RouterActionRestoreNode 是运维/Router 修正：节点被标为 cancelled/unknown
 	// 但 worker 实际仍在运行或可以重试，恢复到 queued 让它重新进入可追踪状态。
 	RouterActionRestoreNode RouterActionKind = "restore_node"
-	// RouterActionSetNodeStatus 消除节点上的临时状态：Router 读过节点会话、判清
-	// 实际发生了什么之后，把 cancelled/unknown/fail 定到 queued/success/fail/skipped。
-	// 与 restore_node 的分工：restore 只有「回到 queued 重排」一条出路；活已经干完
-	// 只是结论没记下来的节点，正确动作是定成 success 让下游继续。
-	RouterActionSetNodeStatus RouterActionKind = "set_node_status"
-	// RouterActionReconcileNodeState 只校正 Run 投影：把 node_states_json 对齐到
-	// RunflowNode 行事实。它不改执行 —— 不碰行、不唤醒 driver、不改任务状态；要改变
-	// 执行仍然走 cancel / retry / restore / set_node_status。
+	// RouterActionReconcileNodeState 校正 Run 投影：把 node_states_json 对齐到
+	// RunflowNode 行事实；对「已收尾但结论没被核对过」的节点，还负责把 unverified
+	// 清掉（Router 读过会话、判清活干完了）。它不改执行 —— 不重跑节点、不改任务
+	// 状态；要改变执行仍然走 cancel / retry / restore。
 	RouterActionReconcileNodeState RouterActionKind = "reconcile_node_state"
 	// W1 T3：登记这一轮的验收项。它不是收尾动作，只是把「做完的样子」写下来，
 	// 供 complete_task 的证据门逐条核对。
@@ -200,7 +195,7 @@ const (
 type RouterAction struct {
 	Seq        int              `json:"seq"`
 	Kind       RouterActionKind `json:"kind"`
-	Body       string           `json:"body,omitempty"`    // say / message_agent / deliver / answer
+	Body       string           `json:"body,omitempty"`    // say / message_agent / send_to_node / answer
 	Purpose    string           `json:"purpose,omitempty"` // chat|progress
 	WorkflowID string           `json:"workflow_id,omitempty"`
 	VersionID  string           `json:"version_id,omitempty"`
@@ -216,20 +211,15 @@ type RouterAction struct {
 	// 当轮就把它解析成具体行（retry_direct 带的是回复活动 ID），apply 阶段不再
 	// 重新判定「哪个节点在等我答复 / 该重试哪一行 / 哪条回复卡住了」。
 	RunflowNodeID string `json:"node_run_id,omitempty"`
-	// NodeID 是 set_node_model / skip_node / deliver 的目标节点（图里的节点 ID）。
+	// NodeID 是 set_node_model / skip_node / reconcile_node_state / send_to_node 的
+	// 目标节点（图里的节点 ID）。
 	NodeID string `json:"node_id,omitempty"`
 	// CommentID 只对 withdraw_comment 有意义：要撤回的那条排队留言
 	// （task_activities 与 message_queue 的同一 ID）。工具在当轮就按
 	// brief.execution.pending_comments 解析成具体行，apply 不再重新猜。
 	CommentID string `json:"comment_id,omitempty"`
-	// Broadcast 只对 deliver 有意义：显式把留言投给当轮全部活动 Agent 节点。
-	// 为空时 NodeID 必须唯一指向一个节点；两者都不写只兼容「恰好一个活动节点」。
-	Broadcast bool `json:"broadcast,omitempty"`
 	// Model 只对 set_node_model 有意义：写进节点 params.model 的模型档。
 	Model string `json:"model,omitempty"`
-	// Status 只对 set_node_status 有意义：要把节点定到的真实结论
-	// （queued|success|fail|skipped）。前状态与时间由系统记录，这里只带目标。
-	Status string `json:"status,omitempty"`
 	// SessionKey 对 set_node_session 是要绑定的目标会话（同 task 关联集内）；
 	// 对 session_maintenance / repoint_session 沿用既有语义。
 	BoundSessionKey string `json:"bound_session_key,omitempty"`
@@ -283,7 +273,7 @@ func (a RouterAction) IsExecutionAction() bool {
 	return a.Kind == RouterActionRunWorkflow || a.Kind == RouterActionMessageAgent || a.Kind == RouterActionAnswerWaiting
 }
 
-// routerActionKinds 把动作种类压成一行日志（say,deliver...）。只用于观测：
+// routerActionKinds 把动作种类压成一行日志（say,message_agent...）。只用于观测：
 // 决策问题首先是「模型到底做了什么」，这比完整动作体省好几行日志。
 func routerActionKinds(actions []RouterAction) string {
 	if len(actions) == 0 {

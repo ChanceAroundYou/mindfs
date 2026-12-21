@@ -347,9 +347,10 @@ func (s *TaskStore) DeliverActivityToActiveNodes(ctx context.Context, taskID, ac
 }
 
 // DeliverActivityToActiveRunflowNode 把一条已落库的用户留言作为「运行中补充消息」
-// 交给当前唯一的活动 Agent RunflowNode。route 模式的 deliver_to_active_run 用它：
-// 留言在同一事务里绑定到 message_queue，绑定按 D3 冻结；回复会出现在节点会话里，
-// 而不是任务对话流里的占位回复上。
+// 交给当前唯一的活动 Agent RunflowNode。留言在同一事务里绑定到
+// message_queue，绑定按 D3 冻结；回复会出现在节点会话里，而不是任务对话流里的
+// 占位回复上。原 route 模式的 deliver_to_active_run 入口已随计划 24 章删除，
+// 此方法暂留作后续批次的隔离设施。
 func (s *TaskStore) DeliverActivityToActiveRunflowNode(ctx context.Context, taskID, activityID, expectedRunflowNodeID string) (ContinueRequest, error) {
 	taskID = strings.TrimSpace(taskID)
 	activityID = strings.TrimSpace(activityID)

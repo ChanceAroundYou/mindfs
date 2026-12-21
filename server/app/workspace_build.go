@@ -226,9 +226,6 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 	services.WireFoldUsageReader(services.Kanban)
 	// Router 读节点会话转录（router_read_node_session）：只读本任务会话的文本块。
 	services.WireRouterTranscriptReader(services.Kanban)
-	// 留言中途注入（批次 4 / D4）：适配器支持 steer 时在 agent loop 边界直送；
-	// 不支持就回 rejected，退回节点收尾的 FIFO。
-	services.Kanban.SetWorkflowCommentSteerer(services.SteerWorkflowComment)
 	// 看板任务归档的会话级联只打标记、不删后代（#86，用户裁定 A）。
 	services.Kanban.SetSessionArchiver(api.NewTaskSessionArchiver(services))
 	for _, root := range services.ListRoots() {

@@ -145,10 +145,6 @@ var (
 	activeRunflowNodeStatuses      = []string{RunflowNodePending, RunflowNodeRunning}
 	cancellableRunflowNodeStatuses = []string{RunflowNodePending, RunflowNodeRunning}
 	restorableRunflowNodeStatuses  = []string{RunflowNodeCancelled}
-	// resolvableRunflowNodeStatuses 是「临时/异常状态，Router 有权定论」的集合。
-	// fail 也在里面：失败可能是误判（环境抖动、依赖没装），Router 读过会话后
-	// 可以判它是真失败还是该重排。parked pending（等待核实/回答）同样可被定论。
-	resolvableRunflowNodeStatuses = []string{RunflowNodeCancelled, RunflowNodeFail, RunflowNodePending}
 )
 
 func statusArgs(statuses []string) []any {
@@ -197,28 +193,11 @@ func (s *TaskStore) RestoreRunflowNode(ctx context.Context, n RunflowNode, reaso
 		map[string]any{"reason": reason}, true)
 }
 
-// SetRunflowNodeStatus 消除一个临时状态：把 cancelled/fail/parked pending 的节点
-// 定到真实结论。「执行事实不明」不是终点 —— 它只是「调度器还不知道发生了什么」，
-// Router 读过会话之后必须把它变成 running 能继续、或 success/fail 的定论。
-//
-// 只从 resolvableRunflowNodeStatuses 出发：success/skipped 是已结算的结论，改它等于
-// 篡改历史；running 是活的，改它该走 requeue/cancel/answer。目标只收
-// pending/success/fail/skipped —— running 不是能被「设定」的状态，它由 driver 在
-// 真的拉起节点执行时写。
-func (s *TaskStore) SetRunflowNodeStatus(ctx context.Context, n RunflowNode, target, reason string) (bool, error) {
-	payload := map[string]any{"reason": reason, "from": n.Status, "to": target}
-	// pending 意味着下一轮执行还没开始，起始戳与诊断原因必须清掉；定成结论
-	// 则留着 started_at/finished_at，那是「这一轮什么时候跑的」的唯一痕迹。
-	resetStart := target == RunflowNodePending
-	return s.transitionRunflowNode(ctx, n, resolvableRunflowNodeStatuses, target, "", WorkflowEventNodeStatusSet, payload, resetStart)
-}
-
 // ConfirmRunflowNodeVerified 记下「Router 读过会话，这条结论算数」。
 //
 // 状态不动（节点一直是 success/skipped），只清掉 output 里的 unverified 标记并
-// 留下凭什么。这与 SetRunflowNodeStatus 是两件事：后者改状态并**重写** output
-// （payload 就是新的 output_json），用在 unverified 行上会把节点的真实产出冲掉，
-// 而这里要保住产出、只改证据资格。
+// 留下凭什么。它保住产出、只改证据资格 —— 节点的真实结论来自真实执行，不再有
+// 「不带动作事实直接把节点定成结论」的写入（计划 24 章）。
 //
 // 只从 success/skipped 且带 unverified 的行出发。判重靠读到的行：核对过的行
 // 已经没有 unverified，再调直接返回 false，不重复记账。
