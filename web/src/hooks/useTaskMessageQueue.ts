@@ -66,8 +66,9 @@ export function useTaskMessageQueue({
     void refresh();
   }, [refresh]);
 
-  // 队列变化（新留言入队、RunNow 派发、pending_asks 收口）都伴随 task.updated；
-  // 断线重连后整表补拉。与 useTaskTranscript 同一组信号，各拉各的表。
+  // 队列变化（新留言入队、RunNow 派发、pending_asks 收口）有 task.updated 与
+  // task.message.* 两类推送；断线重连后整表补拉。与 useTaskTranscript 同一组信号，
+  // 各拉各的表。
   useEffect(() => {
     if (!rootId || !taskId || !enabled) return undefined;
     const unsubscribe = sessionService.dispatcher.subscribeEvents((event: SessionServiceEvent) => {
@@ -75,8 +76,12 @@ export function useTaskMessageQueue({
         void refresh();
         return;
       }
-      if (event.type !== "task.updated") return;
       const payload = (event.payload || {}) as Record<string, unknown>;
+      if (event.type === "task.message.queued" || event.type === "task.message.cancelled") {
+        if (payload.task_id === taskId) void refresh();
+        return;
+      }
+      if (event.type !== "task.updated") return;
       const task = payload.task as { id?: string } | undefined;
       if (typeof task?.id === "string" && task.id === taskId) void refresh();
     });

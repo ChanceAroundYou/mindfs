@@ -1,9 +1,10 @@
 // 任务 Router 会话转录的取数逻辑：REST 拉取 + WS 增量补拉。
 //
 // 为什么订阅全局 dispatcher 而不是自开 WebSocket：连接由 SessionConnectionManager
-// 按当前 root 统一管理，面板只是观察者。旧 `task.activity.*` 事件已随活动流退役，
-// 这里认三个信号：
+// 按 root 统一管理，面板只是观察者。旧 `task.activity.*` 事件已随活动流退役，
+// 这里认四个信号：
 //   - `task.updated`（同一任务）—— Router 回合收口、pending_asks 变化都会推它；
+//   - `task.message.queued` / `task.message.cancelled`（同一任务）—— 消息入队/取消；
 //   - `session.done` / `session.error`（Router 会话 key 命中）—— 转录新增 turn 的直接信号；
 //   - `ws.reconnected` —— 断线期间错过的更新靠整表重拉补齐。
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -77,6 +78,10 @@ export function useTaskTranscript({
         return;
       }
       const payload = (event.payload || {}) as Record<string, unknown>;
+      if (event.type === "task.message.queued" || event.type === "task.message.cancelled") {
+        if (payload.task_id === taskId) void reload();
+        return;
+      }
       if (event.type === "task.updated") {
         const task = payload.task as { id?: string } | undefined;
         if (typeof task?.id === "string" && task.id === taskId) void reload();
