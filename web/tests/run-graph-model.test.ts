@@ -64,12 +64,12 @@ test("buildRunGraphLayout tolerates cycles and dangling edges", () => {
   assert.equal(layout.edges.length, 2, "dangling edges are dropped, cycle edges kept");
 });
 
-// node_states 是 Run 级投影，只在 Run 转换时写，每次 attempt 都不更新它，所以
+// node_states 是 Run 级投影，只在 Run 转换时写，每次执行都不更新它，所以
 // 它会落后一行（#59：投影停在 pending，行已经是 running）。行才是执行事实。
 test("nodeRunStatus prefers the latest run row over a stale snapshot state", () => {
   const runs = [
-    { id: "1", runflow_id: "r", graph_node_id: "a", attempt: 1, iteration: 1, status: "fail" },
-    { id: "2", runflow_id: "r", graph_node_id: "a", attempt: 1, iteration: 2, status: "success" },
+    { id: "1", runflow_id: "r", graph_node_id: "a", iteration: 1, status: "fail" },
+    { id: "2", runflow_id: "r", graph_node_id: "a", iteration: 2, status: "success" },
   ];
   assert.equal(nodeRunStatus("a", { a: "pending" }, runs), "success", "run row outranks the stale projection");
   assert.equal(nodeRunStatus("a", null, runs), "success", "latest iteration wins");
@@ -81,9 +81,9 @@ test("nodeRunStatus prefers the latest run row over a stale snapshot state", () 
 // 换会话。详情只列会话入口，去重后按最近一次执行排序。
 test("nodeSessionKeys dedupes shared sessions and nodesSharingSession finds co-owners", () => {
   const runs = [
-    { id: "1", runflow_id: "r", graph_node_id: "plan", attempt: 1, status: "success", session_key: "s-main", started_at: "2026-01-01T00:00:00Z" },
-    { id: "2", runflow_id: "r", graph_node_id: "implement", attempt: 1, status: "success", session_key: "s-main", started_at: "2026-01-01T00:01:00Z" },
-    { id: "3", runflow_id: "r", graph_node_id: "implement", attempt: 2, status: "success", session_key: "s-retry", started_at: "2026-01-01T00:02:00Z" },
+    { id: "1", runflow_id: "r", graph_node_id: "plan", status: "success", session_key: "s-main", started_at: "2026-01-01T00:00:00Z" },
+    { id: "2", runflow_id: "r", graph_node_id: "implement", status: "success", session_key: "s-main", started_at: "2026-01-01T00:01:00Z" },
+    { id: "3", runflow_id: "r", graph_node_id: "implement", status: "success", session_key: "s-retry", started_at: "2026-01-01T00:02:00Z" },
   ];
   assert.deepEqual(nodeSessionKeys(runs, "plan"), ["s-main"]);
   assert.deepEqual(nodeSessionKeys(runs, "implement"), ["s-retry", "s-main"], "latest session first, no duplicates");
@@ -107,8 +107,8 @@ test("runDoneCount and runDurationMs only report real evidence", () => {
     runDurationMs(
       { created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:01:00Z" },
       [
-        { id: "1", runflow_id: "r", graph_node_id: "a", attempt: 1, status: "success", started_at: "2026-01-01T00:00:10Z", finished_at: "2026-01-01T00:00:40Z" },
-        { id: "2", runflow_id: "r", graph_node_id: "b", attempt: 1, status: "success", started_at: "2026-01-01T00:00:20Z", finished_at: "2026-01-01T00:00:50Z" },
+        { id: "1", runflow_id: "r", graph_node_id: "a", status: "success", started_at: "2026-01-01T00:00:10Z", finished_at: "2026-01-01T00:00:40Z" },
+        { id: "2", runflow_id: "r", graph_node_id: "b", status: "success", started_at: "2026-01-01T00:00:20Z", finished_at: "2026-01-01T00:00:50Z" },
       ],
     ),
     40_000,
@@ -123,8 +123,8 @@ test("runVersionLabel keeps the readable revision only", () => {
   assert.equal(runVersionLabel(""), "");
 });
 test("unbound node never promotes historical sessions", () => {
- const row = {id:"n",graph_node_id:"fix",runflow_id:"r",attempt:1,status:"fail", session_history:["b","a","b"]};
+ const row = {id:"n",graph_node_id:"fix",runflow_id:"r",status:"fail", session_history:["b","a","b"]};
  assert.deepEqual(nodeSessionSplit([row], "fix"),{current:null,history:["b","a"]});
  assert.deepEqual(nodeSessionSplit([{...row,session_key:"a"}], "fix"),{current:"a",history:["b"]});
- assert.deepEqual(nodeSessionSplit([{...row,session_history:[],attempt:2},{...row,session_key:"a"}],"fix"),{current:null,history:["a","b"]});
+ assert.deepEqual(nodeSessionSplit([{...row,session_history:[]},{...row,session_key:"a"}],"fix"),{current:null,history:["a","b"]});
 });

@@ -166,11 +166,8 @@ export const zhCNTasks = {
   "task.runTimeline.durationMinutes": "{m} 分",
   "task.runTimeline.durationHours": "{h} 小时 {m} 分",
   "task.runTimeline.durationHoursOnly": "{h} 小时",
-  "task.runTimeline.attempt": "第 {n} 次尝试",
   "task.runTimeline.approve": "批准",
   "task.runTimeline.reject": "驳回",
-  "task.runTimeline.deciding": "提交中…",
-  "task.runTimeline.gateFailed": "审批失败",
   // Router 会话：不出现在会话列表里的控制面会话，只从任务顶栏进入。
   "task.routerSession.label": "Router 会话",
   "task.routerSession.none": "该任务还没有 Router 会话",

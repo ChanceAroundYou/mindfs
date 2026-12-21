@@ -164,7 +164,6 @@ export function buildRunGraphLayout(graph: RunGraphSnapshot): RunGraphLayout {
 function laterNodeRun(a: NodeRunPayload, b: NodeRunPayload): NodeRunPayload {
   const rank = (row: NodeRunPayload) => [
     row.iteration ?? 0,
-    row.attempt ?? 1,
     Date.parse(row.finished_at ?? row.started_at ?? "") || 0,
   ];
   const left = rank(a);

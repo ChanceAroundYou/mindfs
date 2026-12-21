@@ -19,7 +19,7 @@ function renderTimeline(props) {
 //
 // 任务 #87 第 3 条：节点输出里的自然语言段落（summary/result/message/text…）
 // 就是 Router 回复已经写过一遍的原文，运行视图不再重复；只留回复里没有的东西 ——
-// 变更清单、验证字段、耗时、尝试次数、错误。
+// 变更清单、验证字段、耗时、错误。
 test("run node renders only the readable result; prompts and raw JSON are gone", () => {
   const html = renderTimeline({
     nodeRuns: [
@@ -27,7 +27,6 @@ test("run node renders only the readable result; prompts and raw JSON are gone",
         id: "nr-readable",
         runflow_id: "run-readable",
         graph_node_id: "agent-1",
-        attempt: 1,
         status: "success",
         input: { prompt: "把工作流页顶部的重复按钮去掉" },
         output: {
@@ -61,7 +60,6 @@ test("empty metadata adds no readable rows and string input stays hidden", () =>
         id: "nr-string",
         runflow_id: "run-string",
         graph_node_id: "agent-2",
-        attempt: 1,
         status: "success",
         input: "直接输入",
         output: { outcome: "done", reason: "" },
@@ -101,7 +99,6 @@ test("prose output fields are not repeated inside the run view", () => {
         id: "nr-prose",
         runflow_id: "run-prose",
         graph_node_id: "agent-1",
-        attempt: 1,
         status: "success",
         output: { summary: replyText, message: replyText, result: replyText },
       },
@@ -116,7 +113,6 @@ test("prose output fields are not repeated inside the run view", () => {
         id: "nr-str-output",
         runflow_id: "run-str-output",
         graph_node_id: "agent-2",
-        attempt: 1,
         status: "success",
         output: replyText,
       },
@@ -125,15 +121,15 @@ test("prose output fields are not repeated inside the run view", () => {
   assert.doesNotMatch(stringHtml, /这一轮把会话页拆成了三个组件/);
 });
 
-// 运行视图要显示回复里没有的价值信息：耗时与第几次尝试。
-test("run node shows duration and retry attempt instead of echoing the reply", () => {
+// 运行视图要显示回复里没有的价值信息：耗时。NodeRun 已无 attempt 字段
+//（后端 480b3436 移除），重试轮次由 iteration/时间戳区分，不再单独展示。
+test("run node shows duration instead of echoing the reply", () => {
   const html = renderTimeline({
     nodeRuns: [
       {
         id: "nr-timed",
         runflow_id: "run-timed",
         graph_node_id: "agent-1",
-        attempt: 3,
         status: "success",
         started_at: "2026-11-19T10:00:00Z",
         finished_at: "2026-11-19T10:07:05Z",
@@ -143,8 +139,6 @@ test("run node shows duration and retry attempt instead of echoing the reply", (
   });
   assert.match(html, /data-testid="node-run-duration-nr-timed"/, "duration must be rendered");
   assert.match(html, /7 分|7m/, "duration must be human readable; seconds at this scale are noise");
-  assert.match(html, /data-testid="node-run-attempt-nr-timed"/, "a retried node must say which attempt it is");
-  assert.match(html, /第 3 次尝试|attempt 3/);
 });
 
 test("nodeRunDurationMs rejects missing, malformed and inverted timestamps", () => {
@@ -191,10 +185,10 @@ test("运行视图表头不再出现轮次号、节点计数和耗时", () => {
         edges: [],
       },
       node_runs: [
-        { id: "nr-1", runflow_id: "run-4", graph_node_id: "n1", attempt: 1, status: "fail",
+        { id: "nr-1", runflow_id: "run-4", graph_node_id: "n1", status: "fail",
           started_at: new Date(base).toISOString(),
           finished_at: new Date(base + 1_000).toISOString() },
-        { id: "nr-2", runflow_id: "run-4", graph_node_id: "n2", attempt: 1, status: "fail",
+        { id: "nr-2", runflow_id: "run-4", graph_node_id: "n2", status: "fail",
           started_at: new Date(base + 1_000).toISOString(),
           finished_at: new Date(base + 1_000).toISOString() },
       ],

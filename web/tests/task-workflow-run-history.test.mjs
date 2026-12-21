@@ -23,7 +23,6 @@ const nodeRun = (id, runId, nodeId, extra = {}) => ({
   id,
   runflow_id: runId,
   graph_node_id: nodeId,
-  attempt: 1,
   status: "success",
   ...extra,
 });

@@ -28,9 +28,9 @@ const diamondGraph = {
 };
 
 const nodeRuns = [
-  { id: "nr-a", runflow_id: "run-1", graph_node_id: "a", attempt: 1, status: "success", started_at: "2026-01-01T00:00:00Z", finished_at: "2026-01-01T00:00:10Z" },
-  { id: "nr-b", runflow_id: "run-1", graph_node_id: "b", attempt: 1, status: "running", started_at: "2026-01-01T00:00:10Z" },
-  { id: "nr-c", runflow_id: "run-1", graph_node_id: "c", attempt: 1, status: "success", started_at: "2026-01-01T00:00:10Z", finished_at: "2026-01-01T00:00:20Z" },
+  { id: "nr-a", runflow_id: "run-1", graph_node_id: "a", status: "success", started_at: "2026-01-01T00:00:00Z", finished_at: "2026-01-01T00:00:10Z" },
+  { id: "nr-b", runflow_id: "run-1", graph_node_id: "b", status: "running", started_at: "2026-01-01T00:00:10Z" },
+  { id: "nr-c", runflow_id: "run-1", graph_node_id: "c", status: "success", started_at: "2026-01-01T00:00:10Z", finished_at: "2026-01-01T00:00:20Z" },
 ];
 
 // 用户能直接看到「用了哪个工作流」；默认（也是唯一）视图是节点级执行图，
@@ -134,7 +134,6 @@ test("a completed task with an interrupted round is not reported as a failure", 
           id: "nr-plan",
           runflow_id: "run-142",
           graph_node_id: "plan",
-          attempt: 1,
           status: "unknown",
           session_key: "s-main",
           output: { reason: "startup_ambiguous_side_effect" },
@@ -212,7 +211,7 @@ test("legacy run without graph falls back to the timeline and says so", () => {
       created_at: "2026-01-01T00:00:00Z",
       updated_at: "2026-01-01T00:00:10Z",
     },
-    nodeRuns: [{ id: "nr-1", runflow_id: "run-legacy", graph_node_id: "agent-1", attempt: 1, status: "success" }],
+    nodeRuns: [{ id: "nr-1", runflow_id: "run-legacy", graph_node_id: "agent-1", status: "success" }],
     nodeNames: { "agent-1": "执行" },
     nodeKinds: { "agent-1": "agent" },
     round: 1,
@@ -295,7 +294,6 @@ test("collapsed rows show only identity and outcome", () => {
           id: "nr-tight",
           runflow_id: "run-tight",
           graph_node_id: "a",
-          attempt: 1,
           status: "success",
           started_at: "2026-01-01T00:00:00Z",
           finished_at: "2026-01-01T06:01:00Z",
@@ -356,7 +354,6 @@ test("expanded rounds show the exact duration and drop the repeated agent kind",
         id: "nr-a",
         runflow_id: "run-compact",
         graph_node_id: "a",
-        attempt: 1,
         status: "success",
         started_at: "2026-01-01T00:00:00Z",
         finished_at: "2026-01-01T10:00:00Z",

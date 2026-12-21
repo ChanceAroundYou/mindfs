@@ -12,13 +12,13 @@ import { readablePayload } from "./runTimelinePayload";
 
 // 运行时间线里的单个 NodeRun 行。
 //
-// 纯展示且刻意保持轻量：一行「状态点 + 节点名 + 状态 + 耗时 + 尝试次数 + 会话入口」，
+// 纯展示且刻意保持轻量：一行「状态点 + 节点名 + 状态 + 耗时 + 会话入口」，
 // 下面是变更清单、验证字段或失败原因。审批按钮不在这里：审批统一走任务详情的
 // pending_asks 卡片（计划 10.5），节点行只负责把用户指到会话转录。
 //
 // 任务 #87 第 3 条：节点输出里的自然语言段落（summary/result/message…）就是
 // Router 回复的原文，再抄一遍只是噪音 —— 详情去会话里看。运行视图只保留回复里
-// 没有的信息：耗时、第几次尝试、改了哪些东西、验证结果、失败原因、会话入口。
+// 没有的信息：耗时、改了哪些东西、验证结果、失败原因、会话入口。
 
 export type RunNodeRunRowProps = {
   nodeRun: NodeRunSnapshot;
@@ -33,7 +33,6 @@ export function RunNodeRunRow({ nodeRun, displayName, onOpenSession }: RunNodeRu
   const hasOutput = output.text !== "" || output.items.length > 0 || output.fields.length > 0;
   const durationMs = nodeRunDurationMs(nodeRun);
   const durationText = durationMs === null ? "" : formatNodeRunDuration(durationMs, t);
-  const showAttempt = (nodeRun.attempt ?? 1) > 1;
 
   return (
     <div
@@ -52,11 +51,6 @@ export function RunNodeRunRow({ nodeRun, displayName, onOpenSession }: RunNodeRu
         {durationText ? (
           <span data-testid={`node-run-duration-${nodeRun.id}`} style={metaStyle}>
             {durationText}
-          </span>
-        ) : null}
-        {showAttempt ? (
-          <span data-testid={`node-run-attempt-${nodeRun.id}`} style={metaStyle}>
-            {t("task.runTimeline.attempt", { n: nodeRun.attempt })}
           </span>
         ) : null}
         <span style={{ fontSize: 11, color: nodeRunStatusColor(nodeRun.status), flexShrink: 0 }}>

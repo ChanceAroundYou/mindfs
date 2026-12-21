@@ -13,9 +13,6 @@ export type WorkflowChoice = "specified" | "disabled" | "empty";
 // 用户留言与系统事件不带状态，所以字段可选。
 export type ActivityStatus = "pending" | "running" | "completed" | "failed" | "cancelled" | "waiting_user";
 
-/** HumanGate 的专用决定；普通留言永远不能代替它（后端 D4）。 */
-export type HumanGateDecision = "approve" | "reject";
-
 export type TaskActivity = {
   id: string;
   task_id: string;
@@ -167,7 +164,6 @@ export type NodeRunPayload = {
   graph_node_id: string;
   loop_path?: string;
   iteration?: number;
-  attempt: number;
   agent?: string;
   model?: string;
   session_history?: string[];
@@ -178,7 +174,6 @@ export type NodeRunPayload = {
   error?: string;
   started_at?: string;
   finished_at?: string;
-  prev_attempt_id?: string;
   worktree_id?: string;
   worktree_path?: string;
   worktree_branch?: string;
