@@ -180,9 +180,18 @@ func TestRouterRouteAskUserWaitsForReply(t *testing.T) {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
 	f.waitDecision(t, RouterDecisionApplied)
+	// 提问只落一条 Router 提问待办；占位不再变成等待中的卡，而是收进隐藏。
 	act := f.reloadActivity(t, placeholder.ID)
-	if act.Status != ActivityStatusWaitingUser || !strings.Contains(act.Body, "要改哪个登录入口") {
-		t.Fatalf("ask_user activity = status %q body %q", act.Status, act.Body)
+	if !act.Hidden {
+		t.Fatalf("ask_user placeholder must be hidden, got %+v", act)
+	}
+	asks, err := openRouterQuestionAsks(t, f, "task-1")
+	if err != nil {
+		t.Fatalf("open router asks: %v", err)
+	}
+	if len(asks) != 1 || len(asks[0].Questions) == 0 ||
+		!strings.Contains(asks[0].Questions[0].Question, "要改哪个登录入口") {
+		t.Fatalf("router asks = %+v, want the single ask about 要改哪个登录入口", asks)
 	}
 }
 

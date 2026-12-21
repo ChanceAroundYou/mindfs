@@ -77,20 +77,20 @@ func TestRouterJourneyScenario3ThreeQuestionsOneUserChoice(t *testing.T) {
 		if prompt, _ := f.agent.lastPrompt(); !strings.Contains(prompt, qs[id]) {
 			t.Fatalf("Router did not receive %s", id)
 		}
-		open, err := cards.OpenRouterQuestionsByTask(ctx, "task-1")
+		openAsks, err := openRouterQuestionAsks(t, f, "task-1")
 		if err != nil {
 			t.Fatal(err)
 		}
 		if i < 2 {
-			if len(open) != 0 {
+			if len(openAsks) != 0 {
 				t.Fatal("unexpected user question")
 			}
 			continue
 		}
-		if len(open) != 1 || !strings.Contains(open[0].Body, "请选择发布策略") {
-			t.Fatalf("questions: %v", open)
+		if len(openAsks) != 1 || len(openAsks[0].Questions) == 0 || !strings.Contains(openAsks[0].Questions[0].Question, "请选择发布策略") {
+			t.Fatalf("router asks: %v", openAsks)
 		}
-		if _, _, err := f.activity.AnswerQuestionCard(ctx, "task-1", open[0].ID, map[string]string{"q_0": "A"}); err != nil {
+		if _, _, err := f.activity.AnswerQuestionCard(ctx, "task-1", openAsks[0].ID, map[string]string{"q_0": "A"}); err != nil {
 			t.Fatal(err)
 		}
 		check(5)
@@ -117,8 +117,19 @@ func TestRouterJourneyScenario3ThreeQuestionsOneUserChoice(t *testing.T) {
 			t.Errorf("answer not delivered to %s", id)
 		}
 	}
-	all, err := cards.List(ctx, "task-1")
-	if err != nil || countActivityType(all, ActivityTypeQuestion) != 1 {
-		t.Fatalf("expected exactly one question: %v", err)
+	// 全程只有一条 Router 提问待办且已收口；提问不写活动行。
+	allAsks, err := NewPendingAskStore(f.store.db).ListPendingAsks(ctx, PendingAskFilter{
+		TaskID: "task-1", Kind: PendingAskKindQuestion, Source: PendingAskSourceRouter,
+	})
+	if err != nil || len(allAsks) != 1 || allAsks[0].Status != PendingAskStatusDelivered {
+		t.Fatalf("expected exactly one delivered router ask: %v %+v", err, allAsks)
+	}
+	openAsks, err := openRouterQuestionAsks(t, f, "task-1")
+	if err != nil || len(openAsks) != 0 {
+		t.Fatalf("expected no open router asks: %v", err)
+	}
+	all, err := cards.ListIncludingHidden(ctx, "task-1")
+	if err != nil || countActivityType(all, ActivityTypeQuestion) != 0 {
+		t.Fatalf("expected no question activity rows: %v", err)
 	}
 }

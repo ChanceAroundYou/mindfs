@@ -93,20 +93,27 @@ func TestRouterAskUserNotifiesCard(t *testing.T) {
 		args: map[string]any{"question": "要改哪个登录入口？", "options": []any{"Web", "App"}},
 	}}
 	ctx := context.Background()
-	_, placeholder, err := activity.CreateUserActivity(ctx, "task-1", "改登录", CommentWorkflowChoiceEmpty, nil)
+	_, _, err = activity.CreateUserActivity(ctx, "task-1", "改登录", CommentWorkflowChoiceEmpty, nil)
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
 	f.waitDecision(t, RouterDecisionApplied)
 
+	asks, err := openRouterQuestionAsks(t, f, "task-1")
+	if err != nil {
+		t.Fatalf("open router asks: %v", err)
+	}
+	if len(asks) != 1 {
+		t.Fatalf("open router asks = %d, want 1", len(asks))
+	}
 	ask := notifier.byKind(CardKindAsk)
 	if len(ask) != 1 {
 		t.Fatalf("ask notices = %+v", ask)
 	}
-	if want := "ask-" + placeholder.ID; ask[0].ID != want {
+	if want := "ask-" + asks[0].ID; ask[0].ID != want {
 		t.Fatalf("card id = %q, want %q", ask[0].ID, want)
 	}
-	if ask[0].QuestionID != placeholder.ID || !strings.Contains(ask[0].Prompt, "要改哪个登录入口") {
+	if ask[0].QuestionID != asks[0].ID || !strings.Contains(ask[0].Prompt, "要改哪个登录入口") {
 		t.Fatalf("notice = %+v", ask[0])
 	}
 	if len(ask[0].Options) != 2 || ask[0].Options[0] != "Web" {

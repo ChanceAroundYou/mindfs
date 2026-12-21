@@ -183,25 +183,24 @@ func TestRouterRouteAskUserWithSilentStillApplies(t *testing.T) {
 	if got := actionKinds(decision.Actions); len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("applied actions = %v, want %v", got, want)
 	}
-	// say 占走同步占位，提问另起一张等待用户的卡。
+	// say 占走同步占位；提问不落卡，只落一条 Router 提问待办。
 	say := f.reloadActivity(t, placeholder.ID)
 	if say.Status != ActivityStatusCompleted || !strings.Contains(say.Body, "两个方案都可行") {
 		t.Fatalf("say activity = status %q body %q", say.Status, say.Body)
 	}
-	all, err := NewActivityStore(f.store.db).List(ctx, "task-1")
+	all, err := NewActivityStore(f.store.db).ListIncludingHidden(ctx, "task-1")
 	if err != nil {
-		t.Fatalf("List: %v", err)
+		t.Fatalf("ListIncludingHidden: %v", err)
 	}
-	var question *TaskActivity
-	for _, act := range all {
-		if act.ID != placeholder.ID && act.Type == ActivityTypeQuestion {
-			question = act
-		}
+	if got := countActivityType(all, ActivityTypeQuestion); got != 0 {
+		t.Fatalf("question activity rows = %d, want 0; ask must live only in pending_asks", got)
 	}
-	if question == nil {
-		t.Fatalf("no question card; activities = %+v", all)
+	asks, err := openRouterQuestionAsks(t, f, "task-1")
+	if err != nil {
+		t.Fatalf("open router asks: %v", err)
 	}
-	if question.Status != ActivityStatusWaitingUser || !strings.Contains(question.Body, "走哪个？") {
-		t.Fatalf("ask_user activity = status %q body %q", question.Status, question.Body)
+	if len(asks) != 1 || len(asks[0].Questions) == 0 ||
+		!strings.Contains(asks[0].Questions[0].Question, "走哪个？") {
+		t.Fatalf("router asks = %+v, want the single ask about 走哪个？", asks)
 	}
 }

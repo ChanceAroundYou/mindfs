@@ -42,8 +42,9 @@ func (s *AppContext) ApplyFeishuAnswer(ctx context.Context, a feishu.Answer) err
 		if err != nil {
 			return err
 		}
-		_, _, err = activityService.CreateUserReply(ctx, a.TaskID, text, a.QuestionID)
-		return err
+		// 新卡的 QuestionID 是 PendingAsk 主键：回答落成下一条用户留言并收口待办；
+		// 迁移期旧卡（活动行主键）仍走旧回复路径。
+		return activityService.AnswerRouterQuestionText(ctx, a.TaskID, a.QuestionID, text, "user")
 	default:
 		return fmt.Errorf("飞书卡片 %s：未知类型 %q", a.CardID, a.Kind)
 	}

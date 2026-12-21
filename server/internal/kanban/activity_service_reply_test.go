@@ -5,14 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 )
 
-// askReplyHarness 是「任务停在一条 Router 提问上」的最小现场：一条等待回答的
-// 提问活动（waiting_user），加上能让回答重新走一轮路由的 service。
+// askReplyHarness 是「任务停在一条 Router 提问上」的最小现场。新运行时的真值是
+// 一条 Router 提问待办（pending_asks，source=router）。
 type askReplyHarness struct {
 	f        *routeFixture
 	task     Task
-	question *TaskActivity
+	question *TaskActivity // 迁移期旧形态提问卡（仅旧路径用例携带）
+	ask      PendingAsk    // 新运行时真值
 }
 
 func newAskHarness(t *testing.T) *askReplyHarness {
@@ -23,23 +25,50 @@ func newAskHarness(t *testing.T) *askReplyHarness {
 		args: map[string]any{"question": "先做哪个？", "options": []any{"A", "B"}},
 	}}
 	ctx := context.Background()
-	_, placeholder, err := f.activity.CreateUserActivity(ctx, "task-1", "帮我排个优先级", CommentWorkflowChoiceEmpty, nil)
+	_, _, err := f.activity.CreateUserActivity(ctx, "task-1", "帮我排个优先级", CommentWorkflowChoiceEmpty, nil)
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
 	f.waitDecision(t, RouterDecisionApplied)
-	question, err := NewActivityStore(f.store.db).Get(ctx, placeholder.ID)
-	if err != nil {
-		t.Fatalf("load question: %v", err)
-	}
-	if question.Status != ActivityStatusWaitingUser {
-		t.Fatalf("question status = %q, want waiting_user", question.Status)
-	}
 	task, err := f.store.GetTask(ctx, "task-1")
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	return &askReplyHarness{f: f, task: task, question: question}
+	asks, err := openRouterQuestionAsks(t, f, "task-1")
+	if err != nil {
+		t.Fatalf("open router asks: %v", err)
+	}
+	if len(asks) != 1 {
+		t.Fatalf("open router asks = %d, want exactly 1", len(asks))
+	}
+	return &askReplyHarness{f: f, task: task, ask: asks[0]}
+}
+
+// newAskHarnessWithLegacyCard 额外补一张迁移期旧形态的提问活动卡（活动行主键为
+// ID），让旧路径的回退兼容也有现场可跑。
+func newAskHarnessWithLegacyCard(t *testing.T) *askReplyHarness {
+	t.Helper()
+	h := newAskHarness(t)
+	legacy := &TaskActivity{
+		ID: "act-legacy-question", TaskID: h.task.ID, RootID: h.f.rootID,
+		Type: ActivityTypeQuestion, Role: RoleAgent, Body: "先做哪个？",
+		Status: ActivityStatusWaitingUser,
+		PayloadJSON: `{"source":"router","header":"需要你拍板","questions":[{"question":"先做哪个？","header":"需要你拍板","options":[{"label":"A"},{"label":"B"}]}]}`,
+		CreatedAt:   time.Now().UTC(),
+	}
+	if err := NewActivityStore(h.f.store.db).Insert(context.Background(), legacy); err != nil {
+		t.Fatalf("insert legacy question card: %v", err)
+	}
+	h.question = legacy
+	return h
+}
+
+// openRouterQuestionAsks 列出任务里仍开着的 Router 提问待办（新运行时真值）。
+func openRouterQuestionAsks(t *testing.T, f *routeFixture, taskID string) ([]PendingAsk, error) {
+	t.Helper()
+	return NewPendingAskStore(f.store.db).ListOpenPendingAsks(context.Background(), PendingAskFilter{
+		TaskID: taskID, Kind: PendingAskKindQuestion, Source: PendingAskSourceRouter,
+	})
 }
 
 // answerQuestion 模拟「网页上已经答过这张卡」：提问卡收成 completed 并带答案。
@@ -63,7 +92,7 @@ func (h *askReplyHarness) answerQuestion(t *testing.T) {
 // 但 include_hidden 审计与按 id 派发仍然查得到。
 func TestCreateUserReplyHidesEchoFromVisibleStream(t *testing.T) {
 	ctx := context.Background()
-	h := newAskHarness(t)
+	h := newAskHarnessWithLegacyCard(t)
 	userAct, _, err := h.f.activity.CreateUserReply(ctx, "task-1", "先做 A", h.question.ID)
 	if err != nil {
 		t.Fatalf("CreateUserReply: %v", err)
@@ -97,7 +126,7 @@ func TestCreateUserReplyHidesEchoFromVisibleStream(t *testing.T) {
 // must re-enter the same dispatch path a typed message takes — otherwise the
 // answer is recorded but nothing continues.
 func TestCreateUserReplyBindsQuestionAndDispatches(t *testing.T) {
-	h := newAskHarness(t)
+	h := newAskHarnessWithLegacyCard(t)
 	userAct, agentAct, err := h.f.activity.CreateUserReply(context.Background(), "task-1", "先做 A", h.question.ID)
 	if err != nil {
 		t.Fatalf("CreateUserReply: %v", err)
@@ -117,7 +146,7 @@ func TestCreateUserReplyBindsQuestionAndDispatches(t *testing.T) {
 // must change nothing.
 func TestCreateUserReplyIsIdempotentAndRejectsAnsweredQuestion(t *testing.T) {
 	ctx := context.Background()
-	h := newAskHarness(t)
+	h := newAskHarnessWithLegacyCard(t)
 	first, _, err := h.f.activity.CreateUserReply(ctx, "task-1", "A", h.question.ID)
 	if err != nil {
 		t.Fatalf("first: %v", err)
@@ -136,7 +165,7 @@ func TestCreateUserReplyIsIdempotentAndRejectsAnsweredQuestion(t *testing.T) {
 // different task, or not exist at all. Neither may write a message into a task.
 func TestCreateUserReplyRejectsUnknownOrForeignQuestion(t *testing.T) {
 	ctx := context.Background()
-	h := newAskHarness(t)
+	h := newAskHarnessWithLegacyCard(t)
 	if _, _, err := h.f.activity.CreateUserReply(ctx, "task-1", "A", "act_missing"); err == nil {
 		t.Fatal("missing question was accepted")
 	}

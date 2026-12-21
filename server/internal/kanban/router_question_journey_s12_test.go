@@ -325,13 +325,16 @@ func TestRouterQuestionJourneyMultiNodeOnlyOneUserQuestion(t *testing.T) {
 	if prompt, ok := f.agent.lastPrompt(); !ok || !strings.Contains(prompt, "node-a") || !strings.Contains(prompt, "node-b") {
 		t.Fatalf("run_failed turn prompt missing failed node evidence: ok=%v prompt=%s", ok, prompt)
 	}
-	// 用户还没被提问：此时只有一条普通用户留言，没有提问卡。
+	// 用户还没被提问：此时只有一条普通用户留言，没有任何提问真值。
 	activities, err := NewActivityStore(f.store.db).List(ctx, "task-1")
 	if err != nil {
 		t.Fatalf("List activities: %v", err)
 	}
 	if countActivityType(activities, ActivityTypeQuestion) != 0 {
 		t.Fatalf("question card appeared before Router needed user input")
+	}
+	if earlyAsks, askErr := openRouterQuestionAsks(t, f, "task-1"); askErr != nil || len(earlyAsks) != 0 {
+		t.Fatalf("router asks before question turn = %d (err=%v), want 0", len(earlyAsks), askErr)
 	}
 
 	// a/b 的第二次尝试成功；c 仍停在 waiting_user，等用户唯一关键决定。
@@ -374,35 +377,29 @@ func TestRouterQuestionJourneyMultiNodeOnlyOneUserQuestion(t *testing.T) {
 	if prompt, ok := f.agent.lastPrompt(); !ok || !strings.Contains(prompt, "node-c") {
 		t.Fatalf("worker_request turn prompt missing node-c: ok=%v prompt=%s", ok, prompt)
 	}
-	open, err := NewActivityStore(f.store.db).OpenRouterQuestionsByTask(ctx, "task-1")
+	openAsks, err := openRouterQuestionAsks(t, f, "task-1")
 	if err != nil {
-		t.Fatalf("OpenRouterQuestionsByTask: %v", err)
+		t.Fatalf("open router asks: %v", err)
 	}
-	if len(open) != 1 {
-		t.Fatalf("open router questions = %d, want exactly 1", len(open))
+	if len(openAsks) != 1 {
+		t.Fatalf("open router asks = %d, want exactly 1", len(openAsks))
 	}
-	question := open[0]
-	if question.Role != "agent" || question.Status != ActivityStatusWaitingUser || !strings.Contains(question.Body, "发布策略选 A 还是 B") {
-		t.Fatalf("question card = %+v", question)
+	ask := openAsks[0]
+	if len(ask.Questions) == 0 || !strings.Contains(ask.Questions[0].Question, "发布策略选 A 还是 B") {
+		t.Fatalf("router ask = %+v", ask)
 	}
 
-	// 5. 用户用真实提问卡答复路径回答：产生绑定留言并触发 Router 用户回合。
-	userReply, answered, err := f.activity.AnswerQuestionCard(ctx, "task-1", question.ID, map[string]string{"q_0": "A"})
-	if err != nil {
+	// 5. 用户走统一答复入口回答：待办收成 delivered，答案落成下一条用户留言，
+	// 由留言调度触发 Router 用户回合。
+	if _, _, err := f.activity.AnswerQuestionCard(ctx, "task-1", ask.ID, map[string]string{"q_0": "A"}); err != nil {
 		t.Fatalf("AnswerQuestionCard: %v", err)
 	}
-	if userReply == nil || userReply.ReplyToID != question.ID || !userReply.Hidden {
-		t.Fatalf("answer user reply = %+v, want hidden reply bound to %s", userReply, question.ID)
-	}
-	answeredCard, err := NewActivityStore(f.store.db).Get(ctx, question.ID)
+	delivered, err := NewPendingAskStore(f.store.db).GetPendingAsk(ctx, ask.ID)
 	if err != nil {
-		t.Fatalf("reload answered card: %v", err)
+		t.Fatalf("reload delivered ask: %v", err)
 	}
-	if answeredCard.Status != ActivityStatusCompleted || !strings.Contains(answeredCard.PayloadJSON, `"q_0":"A"`) {
-		t.Fatalf("answered card = %+v", answeredCard)
-	}
-	if answered == nil || answered.Role != RoleAgent {
-		t.Fatalf("answer reply placeholder = %+v", answered)
+	if delivered.Status != PendingAskStatusDelivered {
+		t.Fatalf("delivered ask status = %q, want delivered", delivered.Status)
 	}
 	fourth := waitQuestionJourneyDecisionCount(t, f, 4)
 	waitRouterLaneIdle(t, f.router, "task-1", true)
@@ -463,20 +460,30 @@ func TestRouterQuestionJourneyMultiNodeOnlyOneUserQuestion(t *testing.T) {
 		t.Fatalf("final task status = %q, want waiting_user (reviewable)", finalTask.Status)
 	}
 
-	// 全程用户只被问了一个问题；答复后没有遗留待答卡，也没有重复问题卡。
-	activities, err = NewActivityStore(f.store.db).List(ctx, "task-1")
+	// 全程用户只被问了一个问题；答复后没有遗留待答，也没有重复问题；提问全程
+	// 不写活动行 —— 真值只在 pending_asks 与 message_queue 里。
+	allAsks, err := NewPendingAskStore(f.store.db).ListPendingAsks(ctx, PendingAskFilter{
+		TaskID: "task-1", Kind: PendingAskKindQuestion, Source: PendingAskSourceRouter,
+	})
+	if err != nil {
+		t.Fatalf("ListPendingAsks final: %v", err)
+	}
+	if len(allAsks) != 1 {
+		t.Fatalf("router question asks = %d, want exactly 1", len(allAsks))
+	}
+	openAsks, err = openRouterQuestionAsks(t, f, "task-1")
+	if err != nil {
+		t.Fatalf("open router asks final: %v", err)
+	}
+	if len(openAsks) != 0 {
+		t.Fatalf("open router asks after answer = %d, want 0", len(openAsks))
+	}
+	activities, err = NewActivityStore(f.store.db).ListIncludingHidden(ctx, "task-1")
 	if err != nil {
 		t.Fatalf("List final activities: %v", err)
 	}
-	if got := countActivityType(activities, ActivityTypeQuestion); got != 1 {
-		t.Fatalf("question cards = %d, want exactly 1", got)
-	}
-	open, err = NewActivityStore(f.store.db).OpenRouterQuestionsByTask(ctx, "task-1")
-	if err != nil {
-		t.Fatalf("OpenRouterQuestionsByTask final: %v", err)
-	}
-	if len(open) != 0 {
-		t.Fatalf("open router questions after answer = %d, want 0", len(open))
+	if got := countActivityType(activities, ActivityTypeQuestion); got != 0 {
+		t.Fatalf("question activity rows = %d, want 0 (questions live only in pending_asks)", got)
 	}
 	if got := runner.attemptsFor("node-c"); got != 2 {
 		t.Fatalf("node-c attempts = %d, want 2 (no duplicate wake/retry)", got)

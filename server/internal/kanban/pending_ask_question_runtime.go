@@ -139,6 +139,40 @@ WHERE session_key = ? AND kind = ? AND source IN (?, ?) AND status IN ('pending'
 	return affected, nil
 }
 
+// EndOpenRouterQuestionAsksForTask 收口任务里除 keepAskID 之外仍开放的 Router
+// 提问待办：Router 发出新提问时，更早且未被回答的提问已不可能被回答。
+func (s *PendingAskStore) EndOpenRouterQuestionAsksForTask(ctx context.Context, taskID, keepAskID, reason string) (int64, error) {
+	if err := s.ready(); err != nil {
+		return 0, err
+	}
+	taskID = strings.TrimSpace(taskID)
+	keepAskID = strings.TrimSpace(keepAskID)
+	if taskID == "" || keepAskID == "" {
+		return 0, fmt.Errorf("%w: task id and ask id are required", ErrPendingAskInvalid)
+	}
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		reason = "router question superseded"
+	}
+	nowText := formatPendingAskTime(s.clock())
+	res, err := s.db.ExecContext(ctx, `
+UPDATE pending_asks
+SET status = 'cancelled', answer_claim_token = '', answer_claimed_by = '',
+    answer_claimed_at = '', end_reason = ?, ended_by = ?, ended_at = ?, updated_at = ?
+WHERE task_id = ? AND kind = ? AND source = ? AND status IN ('pending', 'answering')
+  AND id != ?`,
+		reason, string(PendingAskActorController), nowText, nowText,
+		taskID, string(PendingAskKindQuestion), string(PendingAskSourceRouter), keepAskID)
+	if err != nil {
+		return 0, fmt.Errorf("end open router question asks: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("end open router question asks rows: %w", err)
+	}
+	return affected, nil
+}
+
 // EndNodeQuestionAskForToolCall 关闭单个工具调用对应的待办（例如提问工具失败、
 // 新的提问覆盖旧卡）。已经交付的请求保持 delivered 不受影响。
 func (s *PendingAskStore) EndNodeQuestionAskForToolCall(ctx context.Context, sessionKey, toolCallID, reason string) (int64, error) {

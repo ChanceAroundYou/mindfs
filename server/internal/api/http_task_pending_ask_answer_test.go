@@ -264,22 +264,33 @@ func TestTaskPendingAskAnswerQuestionSessionDelivers(t *testing.T) {
 	}
 }
 
+// Router 源的提问待办不再依赖任何活动卡：作答直接收成 delivered 并落成
+// 下一条用户留言，绝不经过会话投递器（Router 不在任何会话里）。重复作答
+// 幂等命中同一条待办，不再次投递。
 func TestTaskPendingAskAnswerQuestionRouterBypassesSessionDeliverer(t *testing.T) {
 	f := newPendingAskAnswerFixture(t)
 	deliverer := &recordingQuestionDeliverer{}
 	f.svc.SetNodeQuestionDeliverer(deliverer)
 	ask := f.createQuestionAsk(t, kanban.PendingAskSourceRouter, "router-question:"+f.taskID, "act-missing")
-	code, _ := postPendingAskAnswer(t, f.handler, f.taskID, ask.ID,
+	code, body := postPendingAskAnswer(t, f.handler, f.taskID, ask.ID,
 		`{"root_id":"`+f.root.ID+`","action":"answer","answers":{"q_0":"继续"}}`, nil)
-	if code != http.StatusConflict {
-		t.Fatalf("router ask with missing card status=%d want 409", code)
+	if code != http.StatusOK {
+		t.Fatalf("router ask answer status=%d body=%v want 200", code, body)
 	}
 	if len(deliverer.calls) != 0 {
 		t.Fatalf("router ask must not go through the session deliverer: %#v", deliverer.calls)
 	}
 	current, err := f.store.GetPendingAsk(context.Background(), ask.ID)
-	if err != nil || current.Status != kanban.PendingAskStatusPending {
-		t.Fatalf("claim must be released after delivery failure: %+v err=%v", current, err)
+	if err != nil || current.Status != kanban.PendingAskStatusDelivered {
+		t.Fatalf("router ask after answer: %+v err=%v", current, err)
+	}
+	code, _ = postPendingAskAnswer(t, f.handler, f.taskID, ask.ID,
+		`{"root_id":"`+f.root.ID+`","action":"answer","answers":{"q_0":"再来"}}`, nil)
+	if code != http.StatusOK {
+		t.Fatalf("repeat router answer status=%d want 200 (idempotent)", code)
+	}
+	if len(deliverer.calls) != 0 {
+		t.Fatalf("repeat answer delivered again: %#v", deliverer.calls)
 	}
 }
 

@@ -108,12 +108,29 @@ type pendingAskAnswerRequest struct {
 
 // answerPendingAskQuestion 走提问生命周期：答案归一 → CAS 领取 → 投递到来源路径 →
 // 确认送达。投递失败释放领取，让用户能重试。
+//
+// Router 提问整体委托给 kanban：领取、回答落成下一条用户留言（message_queue）
+// 与确认在 AnswerRouterQuestionAsk 内一次完成，这里不再自行领取/确认。
 func (h *HTTPHandler) answerPendingAskQuestion(
 	w http.ResponseWriter, r *http.Request, svc *kanban.Service, store *kanban.PendingAskStore,
 	task kanban.Task, ask kanban.PendingAsk, rootID, action string, req pendingAskAnswerRequest,
 ) {
 	if action != "answer" {
 		respondError(w, http.StatusBadRequest, errInvalidRequest("question asks only accept action=answer"))
+		return
+	}
+	if ask.Source == kanban.PendingAskSourceRouter {
+		activities, activityErr := svc.ActivityServiceForRoot(rootID)
+		if activityErr != nil {
+			respondPendingAskDeliveryError(w, activityErr)
+			return
+		}
+		updated, err := activities.AnswerRouterQuestionAsk(r.Context(), task, ask, req.Answers, kanban.QuestionAnswerSourceUser)
+		if err != nil {
+			respondPendingAskAnswerError(w, err)
+			return
+		}
+		respondJSON(w, http.StatusOK, map[string]any{"ask": projectPendingAskAnswer(updated)})
 		return
 	}
 	live, err := kanban.PendingAskAnswerFromLiveAnswers(ask, req.Answers)
@@ -133,24 +150,9 @@ func (h *HTTPHandler) answerPendingAskQuestion(
 		respondPendingAskAnswerError(w, err)
 		return
 	}
-	var deliverErr error
-	switch ask.Source {
-	case kanban.PendingAskSourceRouter:
-		// Router 提问的送达 = 在提问卡上落一条用户留言（Router 读留言并继续）。
-		// 活动路径内部对自己的账本确认是幂等的：这里已先领取，内部确认会落空，
-		// 真正的确认由下面的 AcknowledgeAnswerDelivered 完成。
-		activities, activityErr := svc.ActivityServiceForRoot(rootID)
-		if activityErr != nil {
-			deliverErr = activityErr
-		} else {
-			_, _, deliverErr = activities.AnswerQuestionCardWithSource(
-				r.Context(), task.ID, ask.ToolCallID, req.Answers, kanban.QuestionAnswerSourceUser)
-		}
-	default:
-		// Node/Session 提问送达回会话里等待的 tool call；待办真值是 pending_asks，
-		// 领取与确认由本处理器完成，不再有任务对话卡需要收口。
-		deliverErr = svc.DeliverNodeQuestionAnswer(r.Context(), rootID, ask.SessionKey, ask.ToolCallID, req.Answers)
-	}
+	// Node/Session 提问送达回会话里等待的 tool call；待办真值是 pending_asks，
+	// 领取与确认由本处理器完成，不再有任务对话卡需要收口。
+	deliverErr := svc.DeliverNodeQuestionAnswer(r.Context(), rootID, ask.SessionKey, ask.ToolCallID, req.Answers)
 	if deliverErr != nil {
 		releasePendingAskAnswerClaim(store, ask.ID, claimToken)
 		respondPendingAskDeliveryError(w, deliverErr)

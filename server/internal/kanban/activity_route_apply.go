@@ -260,8 +260,9 @@ func (s *ActivityService) applyRouteComplete(ctx context.Context, decision *Rout
 	return s.completion.CompleteTaskFromRouter(ctx, s.tasks, task, *decision, action)
 }
 
-// applyRouteAskUser 把提问渲染成一条 waiting_user 的 agent 回复。任务对话流的
-// 提问卡绑定会话 tool call，Router 不在那个会话里，所以用正文承载问题与选项。
+// applyRouteAskUser 把提问只落成 PendingAsk：问题正文已在 Router 会话转录里，
+// 提问卡只是「等你回答」的投影，不再写提问活动行。回答经统一作答入口落成
+// 下一条用户留言（message_queue）；迁移期旧提问卡仍由旧路径收口。
 func (s *ActivityService) applyRouteAskUser(
 	ctx context.Context,
 	decision *RouterDecision,
@@ -271,8 +272,8 @@ func (s *ActivityService) applyRouteAskUser(
 	action RouterAction,
 ) error {
 	// 关卡分支：回答 brief 里开着的那张卡。走统一作答入口（answered_by=router）：
-	// 卡收口、答案落成绑定留言，Router 下一回合拿到它。绝不能再走下面的发卡
-	// 路径——那会在 state.take() 里把占位回复改成新卡，旧卡还开着（#77）。
+	// 新卡落 PendingAsk、旧卡走旧路径，答案落成下一条用户留言。绝不能再走下面的
+	// 发卡路径——那会把占位回复改成新卡，旧卡还开着（#77）。
 	if isQuestionCloseAction(action) {
 		if _, _, err := s.AnswerQuestionCardWithSource(ctx, task.ID,
 			strings.TrimSpace(action.AnsweredCardID), action.Answers, QuestionAnswerSourceRouter); err != nil {
@@ -287,70 +288,26 @@ func (s *ActivityService) applyRouteAskUser(
 	if question == "" {
 		return errors.New("ask_user question required")
 	}
-	body := question
-	if options := cleanRouteOptions(action.Options); len(options) > 0 {
-		body += "\n\n" + strings.Join(options, "\n")
+	// 迁移期 comment: 回合可能还留着占位回复行：提问不再落活动行，
+	// 把占位收口为隐藏，避免旧对话流里留一条悬空的「待回复」。
+	if err := s.hideRouteActivity(ctx, state, nil, "提问已落待办"); err != nil {
+		return err
 	}
-	act := state.take()
-	if act == nil {
-		effectID := routeEffectActivityID(decision, action)
-		act = s.newAgentActivity(task, CommentWorkflowChoiceEmpty)
-		if effectID != "" {
-			act.ID = effectID
-		}
-		act.Body = body
-		act.Status = ActivityStatusWaitingUser
-		if err := s.insertRouteReply(ctx, act, effectID != ""); err != nil {
-			return err
-		}
-	} else {
-		if err := s.activities.UpdateBody(ctx, act.ID, body); err != nil {
-			return err
-		}
-		if err := s.activities.UpdateStatus(ctx, act.ID, ActivityStatusWaitingUser, nil); err != nil {
-			return err
-		}
-		act.Body = body
-		act.Status = ActivityStatusWaitingUser
-	}
-	// Router 的提问落成真正的提问卡：按钮、输入框锁、作答入口都挂在 type=question
-	// 上。正文保留（问题 + 选项各一行），飞书通知与纯文本客户端读的是它。
-	payloadJSON, err := routerAskUserQuestionPayload(question, action.Options, decision.ID)
+	ask, err := s.createRouterQuestionAsk(ctx, task, decision.ID, action.Seq, question, action.Options)
 	if err != nil {
 		return err
 	}
-	if err := s.activities.SetQuestionCard(ctx, act.ID, payloadJSON); err != nil {
-		return err
-	}
-	s.ensureRouterQuestionPendingAsk(ctx, task, act.ID, question, action.Options, decision.ID)
-	act.Type = ActivityTypeQuestion
-	act.PayloadJSON = payloadJSON
-	// 新卡落地前先收口旧的 Router 提问卡：前端锁输入框读的是最早那张，旧卡留着
-	// 用户就会点到过时的问题（#104）。
-	if err := s.closeRouterQuestionsBefore(ctx, task.ID, act.ID); err != nil {
-		return err
-	}
-	fields, err := s.markRouteReply(ctx, decision, userAct, act, action)
-	if err != nil {
-		return err
-	}
-	s.broadcastUpdated(act, map[string]any{
-		"body": body, "status": ActivityStatusWaitingUser,
-		"type": ActivityTypeQuestion, "payload_json": payloadJSON,
-		"purpose": fields["purpose"], "ordinal": action.Seq,
-		"reply_to_id": routeUserActivityID(userAct), "router_decision_id": decision.ID,
-	})
-	// 提问就是「等人回话」：任务头与活动状态一致，停在待审核。
-	if decision.TriggerKind == RouterTriggerUserMessage && act.RunID == "" {
+	// 提问就是「等人回话」：任务头与待办一致，停在待审核。
+	if decision.TriggerKind == RouterTriggerUserMessage {
 		s.markTurnTaskPending(ctx, task.ID)
 	}
 	// 活动事件只喂详情时间线；看板卡片上的「等你回答」徽标靠 task.updated。
 	s.notifyTaskCard(ctx, task.ID)
 	if s.cardNotifier != nil {
 		notice := CardNotice{
-			ID: "ask-" + act.ID, Kind: CardKindAsk,
+			ID: "ask-" + ask.ID, Kind: CardKindAsk,
 			RootID: task.RootID, TaskID: task.ID, TaskTitle: taskTitle(task), TaskNumber: task.TaskNumber,
-			QuestionID: act.ID, Prompt: question, Options: routeOptionLabels(action.Options),
+			QuestionID: ask.ID, Prompt: question, Options: routeOptionLabels(action.Options),
 		}
 		if err := s.cardNotifier.NotifyCard(ctx, notice); err != nil {
 			log.Printf("[kanban/cards] ask %s: %v", notice.ID, err)

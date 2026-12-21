@@ -186,6 +186,19 @@ func (s *ActivityService) AnswerQuestionCardWithSource(
 	if taskID == "" || questionID == "" {
 		return nil, nil, ErrActivityNotFound
 	}
+	// 新运行时的提问卡真值是 PendingAsk（ID 为待办主键）：回答落成下一条
+	// 用户留言并收口待办，不写任何活动行。
+	if ask, askErr := s.routerQuestionAskByID(ctx, taskID, questionID); askErr == nil {
+		task, taskErr := s.tasks.GetTask(ctx, taskID)
+		if taskErr != nil {
+			return nil, nil, taskErr
+		}
+		if _, err := s.AnswerRouterQuestionAsk(ctx, task, ask, answers, answeredBy); err != nil {
+			return nil, nil, err
+		}
+		return nil, nil, nil
+	}
+	// 迁移期旧提问活动卡（ID 为活动行主键）仍走旧路径。
 	question, err := s.activities.Get(ctx, questionID)
 	if err != nil {
 		return nil, nil, err
