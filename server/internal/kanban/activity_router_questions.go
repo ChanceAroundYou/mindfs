@@ -50,9 +50,6 @@ func validQuestionAnswerSource(source string) bool {
 // 这是「需要拍板」而不是「Agent 在报告」。
 const routerQuestionHeader = "需要你拍板"
 
-// routerQuestionSupersededSummary 写进被取代的旧卡，作为收口原因。
-const routerQuestionSupersededSummary = "已被更新的提问取代"
-
 var (
 	// ErrQuestionSessionBound 表示这张提问卡属于某个会话里的 tool call：答案
 	// 必须回到那个会话（tool_result），当成任务留言派发会让 Agent 收不到。
@@ -105,42 +102,6 @@ func routerAskUserQuestionPayload(question string, options []string, decisionID 
 		return "", err
 	}
 	return string(encoded), nil
-}
-
-// closeRouterQuestionsBefore 收口同一任务里更早的 Router 提问卡。
-//
-// 前端锁输入框读的是**最早**那张等待卡（pendingTaskPrompt）：新卡落地时旧卡不
-// 收口，用户点到的就是已经过时的问题，Router 等的却是新问题 —— #104 里问答对
-// 不上的形态。只动 Router 自己的卡（session_key 为空）：会话里的提问卡属于某个
-// tool call，归会话事件管，关掉会让那个 Agent 永远等不到答案。
-func (s *ActivityService) closeRouterQuestionsBefore(ctx context.Context, taskID, keepID string) error {
-	if s == nil || s.activities == nil {
-		return nil
-	}
-	open, err := s.activities.OpenRouterQuestionsByTask(ctx, taskID)
-	if err != nil {
-		return err
-	}
-	reason := routerQuestionSupersededSummary
-	for _, old := range open {
-		if old.ID == keepID {
-			continue
-		}
-		updated, changed, err := s.activities.ResolvePrompt(
-			ctx, old.ID, ActivityStatusCancelled, old.PayloadJSON, &reason)
-		if err != nil {
-			return err
-		}
-		// changed=false 说明这一行在读到之后已被别的路径收口（并发作答/重放）：
-		// 别人的结论优先，不覆盖。
-		if changed && updated != nil {
-			s.broadcastUpdated(updated, map[string]any{
-				"status":  ActivityStatusCancelled,
-				"summary": reason,
-			})
-		}
-	}
-	return nil
 }
 
 // AnswerQuestionCard 回答一张 Router 发起的提问卡（网页点击）。

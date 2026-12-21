@@ -4,41 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
 	"strings"
 )
-
-// closePendingQuestionByCoveringBody 是 dispatch 前的兜底关卡：任务里有
-// 开着的 Router 提问卡、且这条普通留言正文覆盖了某个 option 的完整文本
-// （选项原文不少于 8 个 rune，防止短共同词误命中）时，按 user 关卡留痕。
-// 失败只记日志不挡派发——兜底是增益不是准入，Router brief 的
-// PendingQuestion 仍会在下一轮亮着卡，由模型同轮关卡。
-func (s *ActivityService) closePendingQuestionByCoveringBody(ctx context.Context, taskID, body string) {
-	body = strings.TrimSpace(body)
-	if body == "" {
-		return
-	}
-	open, err := s.activities.OpenRouterQuestionsByTask(ctx, taskID)
-	if err != nil || len(open) == 0 {
-		return
-	}
-	card := open[0]
-	labels := pendingQuestionOptions(card.PayloadJSON)
-	var matched string
-	for _, label := range labels {
-		if len([]rune(label)) >= 8 && strings.Contains(body, label) {
-			matched = label
-			break
-		}
-	}
-	if matched == "" {
-		return
-	}
-	if _, _, err := s.AnswerQuestionCardWithSource(ctx, taskID, card.ID,
-		map[string]string{"q_0": matched}, QuestionAnswerSourceUser); err != nil {
-		log.Printf("[kanban/ask] cover-close question %s failed: %v", card.ID, err)
-	}
-}
 
 // 用户的执行偏好保存在留言上，不是绕过 Router 的派发许可。
 func (s *ActivityService) dispatchUserActivity(ctx context.Context, task Task, userAct *TaskActivity) (*TaskActivity, *TaskActivity, error) {
