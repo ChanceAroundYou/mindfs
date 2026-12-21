@@ -1,6 +1,6 @@
 // run 模式的工作流编辑器：只编辑运行中 workflow run 里尚未触发的节点/边。
 // 已触发节点（含冻结 Loop 的内层）在画布上只读；保存走
-// `PUT /api/tasks/{id}/workflow-run` 的整数 revision CAS，冲突时保留本地编辑、
+// `PUT /api/tasks/{id}/runflow` 的整数 revision CAS，冲突时保留本地编辑、
 // 重拉 revision 后允许重试。与草稿模式（WorkflowDraftEditor 的 draft/create）
 // 是两个页面：不经过草稿生命周期 API，也不动草稿库。
 import React, { useEffect, useState } from "react";

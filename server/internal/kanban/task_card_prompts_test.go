@@ -222,7 +222,7 @@ func TestTaskStorePendingApprovalCoversHumanGate(t *testing.T) {
 	gate := &TaskActivity{
 		ID: "wf-gate", TaskID: "task-gate", RootID: root.ID, Type: ActivityTypeHumanGate,
 		Role: "system", Status: ActivityStatusWaitingUser, Body: "等待你确认：是否发布到 fn？",
-		PayloadJSON: `{"node_id":"publish","node_name":"发布","prompt":"是否发布到 fn？"}`,
+		PayloadJSON: `{"graph_node_id":"publish","node_name":"发布","prompt":"是否发布到 fn？"}`,
 		CreatedAt:   base,
 	}
 	if err := acts.Insert(ctx, gate); err != nil {

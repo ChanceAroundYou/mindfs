@@ -26,9 +26,10 @@ export type TaskActivity = {
   body: string;
   workflow_choice: WorkflowChoice | string;
   workflow_version_id?: string;
-  // RunID 是对话模型里的 workflow_run_id：后端只落 run_id 一列，不设同义第二字段。
-  run_id?: string;
-  node_run_id?: string;
+  // runflow_id / node_id 是运行证据关联：runflow 实例与 Node 实例身份。
+  // DB 列名沿用旧名，线上只认这两个名字。
+  runflow_id?: string;
+  node_id?: string;
   status?: ActivityStatus | string;
   summary?: string;
   // severity 只对提醒（attention）有意义：info / warning / error，空串等价 info。
@@ -60,7 +61,7 @@ export type TaskActivity = {
 export type TaskExecutionEngine = {
   task_id: string;
   engine: "legacy" | "workflow" | string;
-  workflow_run_id?: string;
+  runflow_id?: string;
 };
 
 export type WorkflowRunPayload = {
@@ -87,7 +88,7 @@ export type WorkflowRunPayload = {
 
 /** Compact diagnostic projection rebuilt from the router event ledger. */
 export type RouterRunProjectionPayload = {
-  run_id: string;
+  runflow_id: string;
   task_id: string;
   status: string;
   segments: RouterExecutionSegmentPayload[];
@@ -127,7 +128,7 @@ export function routerStepsForTurn(steps: unknown, turnId: string): RouterStepPa
 
 export type RouterExecutionSegmentPayload = {
   id: string;
-  node_id: string;
+  graph_node_id: string;
   agent?: string;
   model?: string;
   status: string;
@@ -148,7 +149,7 @@ export type RouterAgentTurnPayload = {
 /**
  * 一轮历史运行：Run 快照 + 这一轮自己的节点执行行。
  *
- * 后端 `/workflow-run/nodes` 现在按 Run 分组返回，这样多轮任务不会只剩最后一次
+ * 后端 `/runflow/nodes` 现在按 Run 分组返回，这样多轮任务不会只剩最后一次
  * 执行（旧形状把 `runs` 省掉时，展示层回落到只画当前 Run）。
  */
 export type WorkflowRunNodeRuns = WorkflowRunPayload & {
@@ -158,12 +159,12 @@ export type WorkflowRunNodeRuns = WorkflowRunPayload & {
   trajectory?: RouterRunProjectionPayload;
 };
 
-// 后端 workflow_types.go 的 NodeRun 原样映射。展示层直接复用这一份类型
+// 后端 workflow_types.go 的 RunflowNode 原样映射。展示层直接复用这一份类型
 // （runTimelineTypes 只做别名），避免两处字段各写一遍后漂移。
 export type NodeRunPayload = {
   id: string;
-  run_id: string;
-  node_id: string;
+  runflow_id: string;
+  graph_node_id: string;
   loop_path?: string;
   iteration?: number;
   attempt: number;

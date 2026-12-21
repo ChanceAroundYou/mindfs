@@ -152,7 +152,7 @@ func (s *Service) MigrateTaskToRunflow(ctx context.Context, rootID, taskID, vers
 		ID:        newID("evt"),
 		TaskID:    task.ID,
 		Type:      "task_migrated_to_workflow",
-		Payload:   fmt.Sprintf(`{"run_id":%q,"version":%q,"author":%q}`, run.ID, versionID, strings.TrimSpace(author)),
+		Payload:   fmt.Sprintf(`{"runflow_id":%q,"version":%q,"author":%q}`, run.ID, versionID, strings.TrimSpace(author)),
 		CreatedAt: time.Now().UTC(),
 	})
 	// Migration is an approved trigger (D1): persist first, then wake the

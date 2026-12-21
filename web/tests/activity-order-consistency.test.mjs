@@ -153,13 +153,13 @@ test("gate pinned to its run segment keeps later segments below it", () => {
     type: "human_gate",
     role: "system",
     status: "waiting_user",
-    run_id: "run-1",
+    runflow_id: "run-1",
     created_at: at(1),
   };
   const runReply = {
     ...completedReply,
     id: "reply-4",
-    run_id: "run-1",
+    runflow_id: "run-1",
     created_at: at(1),
     completed_at: at(3),
   };

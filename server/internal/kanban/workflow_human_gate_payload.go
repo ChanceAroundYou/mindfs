@@ -22,10 +22,10 @@ func gateActivityPayload(run *Runflow, node WorkflowNode, nr RunflowNode) (strin
 		prompt = name
 	}
 	payload := map[string]any{
-		"prompt":      prompt,
-		"node_id":     node.ID,
-		"node_name":   name,
-		"node_run_id": nr.ID,
+		"prompt":        prompt,
+		"graph_node_id": node.ID,
+		"node_name":     name,
+		"node_id":       nr.ID,
 	}
 	if upstream := upstreamOutputSummaries(run, node.ID); len(upstream) > 0 {
 		payload["upstream"] = upstream
@@ -62,9 +62,9 @@ func upstreamOutputSummaries(run *Runflow, nodeID string) []map[string]string {
 			name = from.ID
 		}
 		out = append(out, map[string]string{
-			"node_id": edge.From,
-			"name":    name,
-			"summary": summary,
+			"graph_node_id": edge.From,
+			"name":          name,
+			"summary":       summary,
 		})
 	}
 	return out

@@ -65,7 +65,7 @@ def scenario_c_failure(client, db, fixture_versions):
     except TimeoutError:
         pass
     nodes = client.node_runs(task_id)
-    failed_run = next((n.get("run_id") for n in nodes if n.get("run_id")), "")
+    failed_run = next((n.get("runflow_id") for n in nodes if n.get("runflow_id")), "")
     event = wait_event_terminal(db, task_id, "run_failed", SETTLE_TIMEOUT, run_id=failed_run or None)
     failure_decision = wait_event_decision(client, task_id, "run_failed")
     progress = wait_effect_activity(client, task_id, user["id"], failure_decision.get("id"), SETTLE_TIMEOUT)
@@ -133,7 +133,7 @@ def scenario_c_gate(client, db, fixture_versions):
     try:
         wait_for(
             lambda: client.node_runs(task_id),
-            lambda runs: any(r.get("node_id") == "gate" and r.get("status") == "waiting_user" for r in runs),
+            lambda runs: any(r.get("graph_node_id") == "gate" and r.get("status") == "waiting_user" for r in runs),
             GATE_TIMEOUT,
             what="gate node waiting_user",
         )
@@ -142,7 +142,7 @@ def scenario_c_gate(client, db, fixture_versions):
         evidence["node_runs"] = evidence_nodes(client.node_runs(task_id))
         return result("C2", False, evidence, int((time.time() - started) * 1000),
                       "gate 节点没有进入 waiting_user；无法验证审批语义。", status="blocked")
-    gate_run = next((r.get("run_id") for r in client.node_runs(task_id) if r.get("run_id")), "")
+    gate_run = next((r.get("runflow_id") for r in client.node_runs(task_id) if r.get("runflow_id")), "")
     gate_event = wait_event_terminal(db, task_id, "gate_waiting", GATE_TIMEOUT, run_id=gate_run or None)
     gate_decision = wait_event_decision(client, task_id, "gate_waiting")
     gate_report = wait_effect_activity(client, task_id, user["id"], gate_decision.get("id"), SETTLE_TIMEOUT)

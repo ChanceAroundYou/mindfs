@@ -181,7 +181,7 @@ func TestRunflowGetRejectsMismatchedRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The task belongs to rootID; specifying another root must not reveal its run or fall back to a shared store.
-	path := "/api/tasks/" + detail.Task.ID + "/workflow-run?root_id=other-root"
+	path := "/api/tasks/" + detail.Task.ID + "/runflow?root_id=other-root"
 	rec := doReq(t, h, http.MethodGet, path, "")
 	if rec.Code == http.StatusOK {
 		t.Fatalf("mismatched root unexpectedly read task: %s", rec.Body.String())
@@ -212,7 +212,7 @@ func TestRunflowCreateAndEditCAS(t *testing.T) {
 	}
 	// Run GET is task-node scoped; query includes root_id and task_id, so a control-plane
 	// WorkflowStore cannot accidentally serve a run from a different data node.
-	path := "/api/tasks/" + detail.Task.ID + "/workflow-run?root_id=" + rootID
+	path := "/api/tasks/" + detail.Task.ID + "/runflow?root_id=" + rootID
 	rec = doReq(t, h, http.MethodGet, path, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("task-node run get status=%d body=%s", rec.Code, rec.Body.String())
@@ -222,7 +222,7 @@ func TestRunflowCreateAndEditCAS(t *testing.T) {
 	if err := svc.WaitRunflowIdle(context.Background(), rootID, detail.Task.ID); err != nil {
 		t.Fatal(err)
 	}
-	nodesPath := "/api/tasks/" + detail.Task.ID + "/workflow-run/nodes?root_id=" + rootID
+	nodesPath := "/api/tasks/" + detail.Task.ID + "/runflow/nodes?root_id=" + rootID
 	rec = doReq(t, h, http.MethodGet, nodesPath, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("node runs status=%d body=%s", rec.Code, rec.Body.String())

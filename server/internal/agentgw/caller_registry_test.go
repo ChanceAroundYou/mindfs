@@ -1,6 +1,8 @@
 package agentgw
 
 import (
+	"encoding/json"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -106,5 +108,21 @@ func TestCallerRegistryReplaceSessionTokenPreservesInboundHop(t *testing.T) {
 	}
 	if hop := reg.SessionInboundHop("sess-a"); hop != 3 {
 		t.Fatalf("SessionInboundHop = %d, want 3 preserved across token replace", hop)
+	}
+}
+
+// CallerIdentity 的线上字段名是 node_id（Node 实例身份）；旧名 node_run_id 已退出。
+func TestCallerIdentityWireNameIsNodeID(t *testing.T) {
+	id := CallerIdentity{UserID: "u1", RootID: "root-1", TaskID: "task-1", Role: RoleWorker, RunflowNodeID: "nr-1"}
+	body, err := json.Marshal(id)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	text := string(body)
+	if !strings.Contains(text, `"node_id":"nr-1"`) {
+		t.Fatalf("wire payload missing node_id: %s", text)
+	}
+	if strings.Contains(text, "node_run_id") {
+		t.Fatalf("wire payload still carries old node_run_id: %s", text)
 	}
 }

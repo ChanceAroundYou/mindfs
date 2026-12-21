@@ -212,7 +212,7 @@ const (
 	// 之外的任何配额 —— 预算按留言活动各自计算，这条只是新的一条用户活动。
 	ActivityTypeUserAnswer = "user_answer"
 	// ActivityTypeHumanGate 是 HumanGate 的审批卡。PayloadJSON 存
-	// prompt/node_id/node_run_id；卡片本身就是审批入口，普通留言不能批准。
+	// prompt/graph_node_id/node_name/node_id；卡片本身就是审批入口，普通留言不能批准。
 	ActivityTypeHumanGate = "human_gate"
 )
 
@@ -294,9 +294,9 @@ type TaskActivity struct {
 	WorkflowChoice    string `json:"workflow_choice"`
 	WorkflowVersionID string `json:"workflow_version_id,omitempty"`
 	// RunID/RunflowNodeID 关联 workflow 运行证据；legacy 留言与 WP-03 行保持空串。
-	// 对话式模型里 RunID 就是计划所称的 runflow_id：同一关系不设第二列。
-	RunID         string `json:"run_id,omitempty"`
-	RunflowNodeID string `json:"node_run_id,omitempty"`
+	// 线上字段名即 runflow_id / node_id（Node 实例身份），DB 列名沿用旧名不动。
+	RunID         string `json:"runflow_id,omitempty"`
+	RunflowNodeID string `json:"node_id,omitempty"`
 	// 对话式模型（Phase 2）字段。用户留言/系统事件不写 Status/Summary。
 	Status  string `json:"status,omitempty"`
 	Summary string `json:"summary,omitempty"`
@@ -334,7 +334,8 @@ type ContinueRequest struct {
 	Status    string `json:"status"`
 	// RunflowNodeID/SessionKey 是留言提交时绑定的活动 Agent RunflowNode（D3）。
 	// 多分支活动期间为空，收束为唯一活动节点后再补写；绑定后不可变。
-	RunflowNodeID string    `json:"node_run_id,omitempty"`
+	// 线上字段名是 node_id（Node 实例身份）；DB 列名沿用 node_run_id。
+	RunflowNodeID string    `json:"node_id,omitempty"`
 	SessionKey    string    `json:"session_key,omitempty"`
 	CreatedAt     time.Time `json:"created_at"`
 	UpdatedAt     time.Time `json:"updated_at"`
@@ -370,8 +371,8 @@ type WorktreeBaseRunner interface {
 
 // ── WP-04 多 worktree 注册表 ─────────────────────────────────────────────
 //
-// Task→多 worktree：每个 entry 归属一个 RunflowNode（node_run_id 为空表示任务主
-// worktree），生命周期由 state 表达。tasks 表上的
+// Task→多 worktree：每个 entry 归属一个 RunflowNode（node_id 为空表示任务主
+// worktree；DB 列仍是 task_worktrees.node_run_id），生命周期由 state 表达。tasks 表上的
 // 单 worktree 列（WorktreePath/WorktreeRootID/WorktreeBuilt）保持为「主 worktree」
 // （ensureTaskWorktree 第一次建/认领的那棵），registry 是超集：所有 worktree 都在
 // task_worktrees 里，主 worktree 在两处都有记录。兼容要求：存量单 worktree 任务
@@ -395,7 +396,7 @@ type WorktreeEntry struct {
 	Branch         string    `json:"branch"`
 	Path           string    `json:"path"`
 	RootID         string    `json:"root_id"`
-	RunflowNodeID  string    `json:"node_run_id,omitempty"`
+	RunflowNodeID  string    `json:"node_id,omitempty"`
 	State          string    `json:"state"`
 	MergedCommit   string    `json:"merged_commit,omitempty"`
 	ConflictFiles  []string  `json:"conflict_files,omitempty"`

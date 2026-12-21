@@ -487,7 +487,7 @@ func (s *Service) createWorkflowNodeAttemptWithSession(ctx context.Context, root
 	}
 	_ = store.AddEvent(ctx, TaskEvent{
 		ID: newID("event"), TaskID: task.ID, Type: "workflow_node_retried",
-		Payload:   eventPayload(map[string]any{"node_id": original.NodeID, "node_run_id": retried.ID, "execution_gen": retried.ExecutionGen, "reason": strings.TrimSpace(reason), "session_mode": sessionMode}),
+		Payload:   eventPayload(map[string]any{"graph_node_id": original.NodeID, "node_id": retried.ID, "execution_gen": retried.ExecutionGen, "reason": strings.TrimSpace(reason), "session_mode": sessionMode}),
 		CreatedAt: time.Now().UTC(),
 	})
 	if err := s.WakeRunflow(ctx, rootID, task.ID, "retry"); err != nil {

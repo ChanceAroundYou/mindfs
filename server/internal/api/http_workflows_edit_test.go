@@ -111,7 +111,7 @@ func TestRunflowEditReturnsRevisionAndProtectsCompletedNodes(t *testing.T) {
 	if err := store.UpdateTaskStatus(ctx, detail.Task.ID, kanban.StatusPaused, false); err != nil {
 		t.Fatal(err)
 	}
-	base := "/api/tasks/" + detail.Task.ID + "/workflow-run?root_id=" + rootID
+	base := "/api/tasks/" + detail.Task.ID + "/runflow?root_id=" + rootID
 
 	rec := doReq(t, h, http.MethodPut, base, `{"revision":1,"graph":{"nodes":[{"id":"a","kind":"agent","params":{"prompt":"changed"}}],"edges":[]}}`)
 	if rec.Code != http.StatusUnprocessableEntity {

@@ -72,7 +72,7 @@ func BuildRuntimePreamble(id agentgw.CallerIdentity, callerToken, skillsDir, nod
 		identity += " task_id=" + id.TaskID
 	}
 	if id.RunflowNodeID != "" {
-		identity += " node_run_id=" + id.RunflowNodeID
+		identity += " node_id=" + id.RunflowNodeID
 	}
 
 	lines := []string{

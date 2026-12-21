@@ -7686,7 +7686,7 @@ groups:
     title: 运行视图入口 RunViewEntry：挂在对话流之后，仅 workflow 引擎任务可见；按工作流轮级展开/收起
     kind: feature
     symptom: "迁移到工作流的任务，在对话流下方出现「查看运行视图」；展开后是只读节点时间线（含每个节点 run 的 agent/model/状态/输入输出），可返回对话流、点节点跳会话；legacy 任务完全看不到这个入口。多轮运行时每轮是独立可展开的工作流块：默认只展开最新一轮，其余收起；块头常显工作流名、版本与状态，不给轮次编号。收起态只回答「哪个工作流、成了没有」；展开态补回精确信息：N/M 节点完成、并行宽度、耗时（按秒/分/小时收敛）。状态文案不带「本轮」前缀（完成/失败/已中止）。节点卡片不再每条重复默认的「执行」类型名（审批/通知等非默认类型仍保留）。"
-    why: "约定七件：①入口渲染在对话流之后（同一层级的折叠下钻，不是平级 tab，测试钉住 DOM 顺序）；②是否出现由后端 /api/tasks/{id}/engine 的引擎绑定决定，legacy 不渲染；③所有取数显式传 nodeId（跨节点铁律：不传会静默打激活节点）；④run 快照与 NodeRun 落**任务节点**的 SQLite（数据面），控制面 WorkflowStore 只留 Draft/Version，绝不把运行态写回主节点。出口：GET /api/tasks/{id}/workflow-run、GET /api/tasks/{id}/workflow-run/nodes、GET /api/tasks/{id}/engine。⑤运行视图按工作流轮级折叠：表头（工作流名/版本/状态）常显，执行图与时间线只在展开时渲染；默认只展开最新一轮，用户点过的轮次各自保持手动状态。⑥收起态的表头只回答「用了哪个工作流、这一轮成了没有」：轮次号、节点计数、并行宽度与耗时都不渲染；「已发布」是绝大多数轮次的默认值，不再逐轮贴标签。⑦展开态是给人判断「这一轮做了什么」用的：表头补回精确进度（N/M 节点完成）、并行宽度与耗时，耗时走 formatNodeRunDuration（<1 分按秒、<1 小时只给分钟、≥1 小时给「小时 分钟」、整点省略分钟）；执行图按节点画状态，类型名只在非默认 kind（human_gate/notify）前显示，避免每个节点重复「执行」这类零信息量文字。"
+    why: "约定七件：①入口渲染在对话流之后（同一层级的折叠下钻，不是平级 tab，测试钉住 DOM 顺序）；②是否出现由后端 /api/tasks/{id}/engine 的引擎绑定决定，legacy 不渲染；③所有取数显式传 nodeId（跨节点铁律：不传会静默打激活节点）；④run 快照与 NodeRun 落**任务节点**的 SQLite（数据面），控制面 WorkflowStore 只留 Draft/Version，绝不把运行态写回主节点。出口：GET /api/tasks/{id}/runflow、GET /api/tasks/{id}/runflow/nodes、GET /api/tasks/{id}/engine。⑤运行视图按工作流轮级折叠：表头（工作流名/版本/状态）常显，执行图与时间线只在展开时渲染；默认只展开最新一轮，用户点过的轮次各自保持手动状态。⑥收起态的表头只回答「用了哪个工作流、这一轮成了没有」：轮次号、节点计数、并行宽度与耗时都不渲染；「已发布」是绝大多数轮次的默认值，不再逐轮贴标签。⑦展开态是给人判断「这一轮做了什么」用的：表头补回精确进度（N/M 节点完成）、并行宽度与耗时，耗时走 formatNodeRunDuration（<1 分按秒、<1 小时只给分钟、≥1 小时给「小时 分钟」、整点省略分钟）；执行图按节点画状态，类型名只在非默认 kind（human_gate/notify）前显示，避免每个节点重复「执行」这类零信息量文字。"
     boundary: "只做只读运行视图入口与 run/node-run 读取出口；不做画布编辑；节点执行器由工作流 runtime 另行负责（G-KV 等）。"
     files:
       - web/src/components/task/RunViewEntry.tsx
@@ -8047,7 +8047,7 @@ groups:
       - 'server/internal/kanban/task_store_workflow_human_gate.go:func (s *TaskStore) DecideWorkflowHumanGate('
       - 'server/internal/api/http_task_human_gate.go:func (h *HTTPHandler) handleKanbanTaskHumanGate('
       - 'server/internal/api/http_routes.go:r.Post("/api/tasks/{id}/human-gate", h.handleKanbanTaskHumanGate)'
-      - 'server/internal/api/http_routes.go:r.Post("/api/tasks/{id}/workflow-run/nodes/{nodeRunID}/retry", h.handleTaskWorkflowNodeRunRetry)'
+      - 'server/internal/api/http_routes.go:r.Post("/api/tasks/{id}/runflow/nodes/{runflowNodeID}/retry", h.handleTaskRunflowNodeRetry)'
       - 'web/src/components/task/RunTimeline.tsx:data-drill-in="comment-run"'
       - 'web/src/components/task/RunNodeRunRow.tsx:human-gate-approve-'
       - 'web/tests/run-timeline-drill-in.test.ts:unknown must never be rendered as success'
@@ -8079,7 +8079,7 @@ groups:
     title: Agent-first Workflow 管理——自然语言生成提案、只读快照、typed patch、dry-run 与人工确认发布提案
     kind: feature
     symptom: "Agent 想改工作流只能让人照着聊天内容在画布上重画：没有可供 Agent 读取的稳定快照，没有可被校验的结构化补丁，改完也没法在落地前解释分支/通知/循环会发生什么。更危险的是『Agent 直接帮人发布』：草稿被悄悄提升为版本，用户没有确认过具体 revision；或者把任意 JSON 路径写进图里，绕过节点/边校验。工作流管理界面曾把手工粘贴补丁、列出发布提案这两个内部机制暴露成面板，用户既不知道它们是干什么的，也不该需要它们。"
-    why: "必须保留：① 只读快照 `GET /api/workflows/{id}/snapshot` 返回 draft + limits，不授予写权限；② 补丁只接受五种 typed 操作（add_node/update_future_node/remove_future_node/add_edge/remove_future_edge），每个操作有稳定 ID，错误按 operation+field 返回，校验/应用都不改 base、失败不落盘；③ 发布提案只记录 workflow+精确 revision+提议者，确认是独立人工动作，草稿前进后旧提案标 stale 且绝不发布新 revision；确认与版本写入在同一把锁/同一份文件里完成（idempotent 重复确认返回已记录版本）；同一 (workflow, revision) 只保留一个提案，重复提案返回同一记录，已发布版本记录不可被再次 publish 覆盖；提案 API 保留为内部机制，但工作流管理界面不再列出或确认提案；④ dry-run 复用生产 `EngineReadyNodes`/`evaluateWorkflowConditionRoot` 的语义，不碰 Runner/session/notify/DB，只解释 Condition 选路、跳过分支、join、Loop 预算、HumanGate 停点与『会通知』；对真实 Run 做 dry-run 时以已持久化 NodeStates/SelectedRoutes/NodeOutputs/LoopState 为起点，调用方只能补未来节点的模拟输出，不得重演已完成节点；⑤ 运行中的 Run 补丁只允许未触发的未来子图，已触发节点（含 Loop 内部节点）与关联边按冻结规则拒绝；前端不再暴露手工补丁导入面板，补丁只经 AI 提案审阅后应用，且补丁自带 `base_revision`（缺失即拒绝），画布有未保存修改时拒绝操作；⑥ HTTP body 上限按整份请求体校验（含尾随填充），超过即 413，不以流式解码器的首值边界为准；⑦自然语言目标只经生成网关变成提案：`POST /api/workflows/{id}/authoring/proposals`（Draft）与 `POST /api/tasks/{id}/workflow-run/authoring/proposals`（Run）先校验 `base_revision`，不一致直接 409 并回 `current_revision`，一致才调用 Agent；Agent 输出必须过严格 typed 白名单（只允许六种操作、缺字段/未知 op/超限即 422），fenced JSON 容错但任何 issue 都失败关闭；响应只含 proposal+diff+issues+dry_run，从不 apply/publish。前端生成、状态机与逐项审阅分属 `useWorkflowAuthoring`（不 import apply）、`proposalState`/`proposalSelection`（纯 reducer 与依赖闭包）与 `useWorkflowAuthoringReview`（子集 server 复核 + 单次 CAS apply），生成路径永远不能落盘；⑧ 创建 Draft 是独立 scope：`POST /api/workflows/authoring/proposals|validate|apply` 以服务端确定性空图（`start` agent）与合成 base `r0` 审阅，提案阶段不落盘；apply 只对接受子集重校验并一次 `CreateDraft` 写成 `r1`，重复 id 回 409、非法子集回 422 且不留草稿；前端「用 Agent 新建」入口与修改既有 Draft 分开，创建会话固定同一 id，应用后 adopt r1 并退出创建模式；⑨ 修改类操作在审阅 UI 同时显示修改前/后节点状态（`nodeChangeSides` + `data-field=before/after`），不只显示提案值。"
+    why: "必须保留：① 只读快照 `GET /api/workflows/{id}/snapshot` 返回 draft + limits，不授予写权限；② 补丁只接受五种 typed 操作（add_node/update_future_node/remove_future_node/add_edge/remove_future_edge），每个操作有稳定 ID，错误按 operation+field 返回，校验/应用都不改 base、失败不落盘；③ 发布提案只记录 workflow+精确 revision+提议者，确认是独立人工动作，草稿前进后旧提案标 stale 且绝不发布新 revision；确认与版本写入在同一把锁/同一份文件里完成（idempotent 重复确认返回已记录版本）；同一 (workflow, revision) 只保留一个提案，重复提案返回同一记录，已发布版本记录不可被再次 publish 覆盖；提案 API 保留为内部机制，但工作流管理界面不再列出或确认提案；④ dry-run 复用生产 `EngineReadyNodes`/`evaluateWorkflowConditionRoot` 的语义，不碰 Runner/session/notify/DB，只解释 Condition 选路、跳过分支、join、Loop 预算、HumanGate 停点与『会通知』；对真实 Run 做 dry-run 时以已持久化 NodeStates/SelectedRoutes/NodeOutputs/LoopState 为起点，调用方只能补未来节点的模拟输出，不得重演已完成节点；⑤ 运行中的 Run 补丁只允许未触发的未来子图，已触发节点（含 Loop 内部节点）与关联边按冻结规则拒绝；前端不再暴露手工补丁导入面板，补丁只经 AI 提案审阅后应用，且补丁自带 `base_revision`（缺失即拒绝），画布有未保存修改时拒绝操作；⑥ HTTP body 上限按整份请求体校验（含尾随填充），超过即 413，不以流式解码器的首值边界为准；⑦自然语言目标只经生成网关变成提案：`POST /api/workflows/{id}/authoring/proposals`（Draft）与 `POST /api/tasks/{id}/runflow/authoring/proposals`（Run）先校验 `base_revision`，不一致直接 409 并回 `current_revision`，一致才调用 Agent；Agent 输出必须过严格 typed 白名单（只允许六种操作、缺字段/未知 op/超限即 422），fenced JSON 容错但任何 issue 都失败关闭；响应只含 proposal+diff+issues+dry_run，从不 apply/publish。前端生成、状态机与逐项审阅分属 `useWorkflowAuthoring`（不 import apply）、`proposalState`/`proposalSelection`（纯 reducer 与依赖闭包）与 `useWorkflowAuthoringReview`（子集 server 复核 + 单次 CAS apply），生成路径永远不能落盘；⑧ 创建 Draft 是独立 scope：`POST /api/workflows/authoring/proposals|validate|apply` 以服务端确定性空图（`start` agent）与合成 base `r0` 审阅，提案阶段不落盘；apply 只对接受子集重校验并一次 `CreateDraft` 写成 `r1`，重复 id 回 409、非法子集回 422 且不留草稿；前端「用 Agent 新建」入口与修改既有 Draft 分开，创建会话固定同一 id，应用后 adopt r1 并退出创建模式；⑨ 修改类操作在审阅 UI 同时显示修改前/后节点状态（`nodeChangeSides` + `data-field=before/after`），不只显示提案值。"
     boundary: "不新增任何鉴权，`author`/`proposer` 只是元数据；HTTP façade 仍按仓库既有『REST/WS 无鉴权、user= 不是凭证』政策，publish 永远要求人工确认精确 revision。不做任意 JSON-path 写入、不做 Agent 自动发布、不做 Agent 直接运行节点。dry-run 是静态模拟，不承诺与真实 Agent 输出一致；运行补丁的 CAS 只在 TaskStore 内。前端只做 Draft 编辑器内的生成与逐项审阅；Run 级 authoring UI（入口、冻结原因可视化、运行中补丁交互）不在本组，后端 Run 网关保留。范围只覆盖 G-LG 新增文件与下列接线点，执行器/留言/多 worktree 语义仍归 G-LE/G-KV/G-LF。创建 Draft 与修改 Draft 共用 typed 操作与审阅规则，但创建只在 apply 时写一次；不提供 Agent 自动创建后直接发布。"
     files:
       - server/internal/kanban/workflow_agent_ops.go
@@ -8166,14 +8166,14 @@ groups:
       - 'server/internal/api/usecase/session_authoring.go:func RunWorkflowAuthoringPrompt('
       - 'server/internal/api/http_routes.go:r.Post("/api/workflows/{id}/authoring/proposals", h.handleWorkflowDraftAuthoringProposal)'
       - 'server/internal/api/http_routes.go:r.Post("/api/workflows/authoring/apply", h.handleWorkflowCreateAuthoringApply)'
-      - 'server/internal/api/http_routes.go:r.Post("/api/tasks/{id}/workflow-run/authoring/proposals", h.handleTaskWorkflowRunAuthoringProposal)'
+      - 'server/internal/api/http_routes.go:r.Post("/api/tasks/{id}/runflow/authoring/proposals", h.handleTaskRunflowAuthoringProposal)'
       - 'web/src/components/task/useWorkflowAuthoring.ts:export function useWorkflowAuthoring('
       - 'web/src/components/task/workflowAuthoring/proposalState.ts:export function adoptConflictRevision('
       - 'web/src/components/task/workflowAuthoring/proposalSelection.ts:export function canApplyWorkflowProposal('
       - 'web/src/components/task/workflowAuthoring/WorkflowProposalReview.tsx:data-testid="workflow-proposal-review"'
       - 'web/src/components/task/WorkflowAuthoringPanel.tsx:sendTestId="workflow-authoring-generate"'
       - 'server/internal/api/http_routes.go:r.Post("/api/workflows/dry-run", h.handleWorkflowDryRun)'
-      - 'server/internal/api/http_routes.go:r.Get("/api/tasks/{id}/workflow-run/suggestion", h.handleTaskWorkflowRunSuggestion)'
+      - 'server/internal/api/http_routes.go:r.Get("/api/tasks/{id}/runflow/suggestion", h.handleTaskRunflowSuggestion)'
       - 'web/src/services/task/workflowDraft.ts:export async function applyWorkflowDraftPatch('
       - 'web/src/services/task/workflowDraft.ts:export async function generateWorkflowCreateProposal('
       - 'web/src/components/task/workflowAuthoring/proposalDiff.ts:export function nodeChangeSides('
@@ -8619,7 +8619,7 @@ groups:
     title: 任务对话承载 ask_user 提问卡与 HumanGate 审批卡（可回答、可审批、待处理时挡输入）
     kind: feature
     symptom: "会话里的 ask_user 只出现在会话查看器：任务对话里看不到问题，也没有回答入口；HumanGate 只在运行视图里能批准/驳回，任务对话里只有一行等待文字，用户不知道去哪里处理。现在 ask_user 会在任务对话里落一张 question 卡（复用 AskUserQuestionCard 的选项/多选/自定义答案），HumanGate 落一张专用审批卡（批准 / 驳回 / 暂停，暂停后同一张卡给恢复），只要还有 waiting_user 的卡，普通留言输入就被替换成提示，不能用普通消息代替决定。"
-    why: "用户明确要求「ask 这类可以选择的面板要正确传递到会话界面」「human gate 做一种类似 ask 的 UI 控件，普通消息输入被禁用，只能回复 gate 或者 stop」。必须保留：① ask_user 只在 `BroadcastSessionUpdate` 一条路径上投影成 activity，直连回合、工作流节点回合、会话查看器发起的回合都覆盖；`tool_call` awaiting=true 建卡，`tool_call_update` 的 complete 只收口不写答案，真实答案由 WS `session.answer_question` 回答成功后补写，迟到的答案允许从已 completed 的卡补一次；答案只写回提问卡 payload，不再补一条 `user_answer` 镜像行（卡片自身展示「你的答复」，多一行等于多弹一条消息，用户反馈 2026-12-11），收口时同步 `notifyTaskCard` 让看板派生徽标退场；failed/cancelled 按 cancelled 收口，回合终结（`EndSessionTurn`）再兜底收掉该会话所有 waiting 卡 —— 否则 harness 不发 tool update（Codex 取消）时，一张已不可能回答的卡会永久挡住输入框；② question 卡 id 用 `q-` + SHA-256(session_key + NUL + tool_use_id) 前 8 字节，`INSERT ... ON CONFLICT DO NOTHING` 保证同一 tool call 重复广播只有一张卡；Card 必须带 `RootID`，否则回答时无法解析对应 root 的 store；③ HumanGate 卡由 driver 在物化 waiting NodeRun 的同一事务里写入，id 固定 `wf:<nodeRunID>:human_waiting`，payload 存 prompt/node_id/node_run_id；审批仍只走 `/api/tasks/{id}/human-gate`（D4），普通留言永不批准，决定后同一事务把卡改成 completed/cancelled 并记录 decision；④ 前端在 question/human_gate 分支必须先于 role 分支，否则会被渲染成普通 system/agent 气泡；⑤ `pendingTaskPrompt` 取最早一张 waiting 卡，输入框换成提示而不是禁用按钮，避免用户误以为留言能推进流程；⑥ 暂停 = 暂停当前任务/Run，不是替用户做审批决定，恢复后同一张卡继续可操作；⑦ 问答复用 AskUserQuestionCard，两处的问题结构、多选语义与提交状态必须是同一份实现，提交失败保持未提交以便重试。"
+    why: "用户明确要求「ask 这类可以选择的面板要正确传递到会话界面」「human gate 做一种类似 ask 的 UI 控件，普通消息输入被禁用，只能回复 gate 或者 stop」。必须保留：① ask_user 只在 `BroadcastSessionUpdate` 一条路径上投影成 activity，直连回合、工作流节点回合、会话查看器发起的回合都覆盖；`tool_call` awaiting=true 建卡，`tool_call_update` 的 complete 只收口不写答案，真实答案由 WS `session.answer_question` 回答成功后补写，迟到的答案允许从已 completed 的卡补一次；答案只写回提问卡 payload，不再补一条 `user_answer` 镜像行（卡片自身展示「你的答复」，多一行等于多弹一条消息，用户反馈 2026-12-11），收口时同步 `notifyTaskCard` 让看板派生徽标退场；failed/cancelled 按 cancelled 收口，回合终结（`EndSessionTurn`）再兜底收掉该会话所有 waiting 卡 —— 否则 harness 不发 tool update（Codex 取消）时，一张已不可能回答的卡会永久挡住输入框；② question 卡 id 用 `q-` + SHA-256(session_key + NUL + tool_use_id) 前 8 字节，`INSERT ... ON CONFLICT DO NOTHING` 保证同一 tool call 重复广播只有一张卡；Card 必须带 `RootID`，否则回答时无法解析对应 root 的 store；③ HumanGate 卡由 driver 在物化 waiting NodeRun 的同一事务里写入，id 固定 `wf:<nodeRunID>:human_waiting`，payload 存 prompt/graph_node_id/node_name/node_id；审批仍只走 `/api/tasks/{id}/human-gate`（D4），普通留言永不批准，决定后同一事务把卡改成 completed/cancelled 并记录 decision；④ 前端在 question/human_gate 分支必须先于 role 分支，否则会被渲染成普通 system/agent 气泡；⑤ `pendingTaskPrompt` 取最早一张 waiting 卡，输入框换成提示而不是禁用按钮，避免用户误以为留言能推进流程；⑥ 暂停 = 暂停当前任务/Run，不是替用户做审批决定，恢复后同一张卡继续可操作；⑦ 问答复用 AskUserQuestionCard，两处的问题结构、多选语义与提交状态必须是同一份实现，提交失败保持未提交以便重试。"
     boundary: "只覆盖任务对话的 activity 投影、question/human_gate 卡渲染与回答/审批/暂停交互。不改 workflow 引擎/DAG/Loop/HumanGate 的语义与状态机（G-LE/G-LI），不改 Router 分派与直连执行器（G-LN/G-LP），不改会话查看器里提问卡的既有行为（只补提交失败不误标已提交）。本轮不实现「cancelled 任务原地重开」与对话式排队留言的可撤销 UI。"
     files:
       - server/internal/api/appcontext_broadcast.go
@@ -23292,7 +23292,7 @@ groups:
     title: "运行图编辑后唤醒 driver，冲突响应带 current_revision"
     kind: fix
     symptom: "run patch 或全图 PUT 成功后 driver 保持静默，新增的未触发节点永远不被调度；409 只有 error，前端无法接着用正确 revision 重试。"
-    why: "必须保留：HTTP patch apply 与 PUT /workflow-run 成功后调用 WakeWorkflowRun；PUT 在 ErrRunConflict/ErrFrozenNodeEdit 时重新加载 run 并返回 current_revision。合上游若丢失，运行图编辑会静默不生效或前端只能盲目重试。"
+    why: "必须保留：HTTP patch apply 与 PUT /runflow 成功后调用 WakeWorkflowRun；PUT 在 ErrRunConflict/ErrFrozenNodeEdit 时重新加载 run 并返回 current_revision。合上游若丢失，运行图编辑会静默不生效或前端只能盲目重试。"
     files:
       - server/internal/api/http_workflow_agent.go
       - server/internal/api/http_workflow_authoring.go
@@ -23311,7 +23311,7 @@ groups:
   - id: G-YC
     title: "运行中 workflow 的 run 编辑前端：全屏编辑器、冻结节点只读与 revision CAS 保存"
     kind: feature
-    symptom: "任务运行中无法编辑 workflow：RunView 只有时间线，用户不能增删改未触发节点。本组落地后：RunView 出现「编辑未执行节点」入口，打开全屏 run 编辑器；已触发节点（含所在 Loop 已冻结的内层节点）带锁徽章、画布不可拖/删/连线、inspector 只读；未触发节点可编辑；保存走 PUT workflow-run 的 revision CAS，409 冲突时保留本地编辑并提示服务端 current_revision，可直接重试。"
+    symptom: "任务运行中无法编辑 workflow：RunView 只有时间线，用户不能增删改未触发节点。本组落地后：RunView 出现「编辑未执行节点」入口，打开全屏 run 编辑器；已触发节点（含所在 Loop 已冻结的内层节点）带锁徽章、画布不可拖/删/连线、inspector 只读；未触发节点可编辑；保存走 PUT runflow 的 revision CAS，409 冲突时保留本地编辑并提示服务端 current_revision，可直接重试。"
     why: "必须保留：run 模式的写路径只有 putWorkflowRunGraph 的整数 revision CAS（草稿 API 不适用于运行中 workflow）；冻结口径由 runFrozen 客户端镜像服务端 WorkflowRun.FrozenNodeIDs（node_states 非 pending、本轮 NodeRun 的 node_id/loop_path、冻结 Loop 递归内层），丢了会让前端与服务端权威漂移、把已触发节点变得可编辑；flowGraph 的锁补丁只补状态不重建画布（重建会重置用户拖拽位置）；WorkflowRunEditorContext 是看板深处 RunViewEntry 到编辑器的唯一启动通道。合上游若丢失，用户失去运行中编辑能力，或冻结节点可被改坏正在运行的 run。"
     files:
       - web/src/app/useAppKanbanTaskPanel.tsx

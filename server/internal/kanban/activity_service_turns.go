@@ -226,7 +226,7 @@ func (s *ActivityService) persistRunflow(ctx context.Context, task Task, version
 	agentAct.RunID = run.ID
 	agentAct.WorkflowVersionID = version.Version
 	s.broadcastUpdated(agentAct, map[string]any{
-		"run_id":              run.ID,
+		"runflow_id":          run.ID,
 		"workflow_version_id": version.Version,
 	})
 	if s.executor != nil {

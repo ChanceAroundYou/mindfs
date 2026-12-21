@@ -95,7 +95,7 @@ func TestAdvanceRunflowHealsParkedTerminalHumanGate(t *testing.T) {
 	nr.Status = RunflowNodeWaitingUser
 	nr.Output = map[string]any{"prompt": "验收"}
 	payload, err := marshalWorkflowJSON(map[string]any{
-		"prompt": "验收", "node_id": node.ID, "node_run_id": nr.ID,
+		"prompt": "验收", "graph_node_id": node.ID, "node_id": nr.ID,
 	})
 	if err != nil {
 		t.Fatalf("marshal gate payload: %v", err)

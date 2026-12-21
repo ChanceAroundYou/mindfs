@@ -21,8 +21,8 @@ const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
 
 const nodeRun = (id, runId, nodeId, extra = {}) => ({
   id,
-  run_id: runId,
-  node_id: nodeId,
+  runflow_id: runId,
+  graph_node_id: nodeId,
   attempt: 1,
   status: "success",
   ...extra,
@@ -75,10 +75,10 @@ test("只有轨迹没有节点行的 Run 仍然展示", () => {
   const groups = runHistoryGroups([{
     ...run("run-trace", [{ id: "n1", name: "研究", kind: "agent" }], []),
     trajectory: {
-      run_id: "run-trace",
+      runflow_id: "run-trace",
       task_id: "task-1",
       status: "running",
-      segments: [{ id: "seg-1", node_id: "n1", status: "running", turn_ids: ["turn-1"] }],
+      segments: [{ id: "seg-1", graph_node_id: "n1", status: "running", turn_ids: ["turn-1"] }],
       turns: [{ id: "turn-1", execution_segment: "seg-1", status: "running", event_ids: ["evt-1"] }],
     },
   }]);

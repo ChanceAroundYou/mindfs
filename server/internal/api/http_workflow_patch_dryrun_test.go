@@ -56,7 +56,7 @@ func TestWorkflowPatchValidateReturnsServerDryRun(t *testing.T) {
 	if err := store.CreateRunflowAndSetEngine(context.Background(), run); err != nil {
 		t.Fatal(err)
 	}
-	base := "/api/tasks/" + detail.Task.ID + "/workflow-run"
+	base := "/api/tasks/" + detail.Task.ID + "/runflow"
 	runPatch := `{"base_revision":"1","operations":[{"id":"op-future","op":"add_node","node":{"id":"future","kind":"notify","params":{"message":"later"}}}]}`
 	rec = doReq(t, h, http.MethodPost, base+"/patch/validate?root_id="+rootID, runPatch)
 	if rec.Code != http.StatusOK {

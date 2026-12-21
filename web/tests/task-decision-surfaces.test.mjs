@@ -56,9 +56,9 @@ test("human_gate 活动不再在对话流里画审批卡", () => {
     body: "确认可以上线",
     payload_json: JSON.stringify({
       prompt: "确认可以上线",
-      node_id: "verify",
+      graph_node_id: "verify",
       node_name: "验收",
-      run_id: "run-1",
+      node_id: "run-1:verify::0:1",
     }),
   });
   assert.match(html, /确认可以上线/, "审批问题在对话流里仍可读");

@@ -354,7 +354,7 @@ func TestWorkflowHumanGateActivityTracksDecision(t *testing.T) {
 		t.Fatalf("gate root_id = %q, want %q (broadcast and reload must stay in this account)", gate.RootID, root.ID)
 	}
 	if !strings.Contains(gate.PayloadJSON, `"prompt":"确认可以上线"`) ||
-		!strings.Contains(gate.PayloadJSON, `"node_id":"gate"`) {
+		!strings.Contains(gate.PayloadJSON, `"graph_node_id":"gate"`) {
 		t.Fatalf("gate payload = %q", gate.PayloadJSON)
 	}
 

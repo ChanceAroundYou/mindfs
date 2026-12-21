@@ -94,7 +94,7 @@ def scenario_d(client, db, fixture_versions, iso_root, iso_port, repo):
     window = []
     try:
         run_id = wait_for(
-            lambda: [n.get("run_id") for n in client.node_runs(task_id) if n.get("run_id")],
+            lambda: [n.get("runflow_id") for n in client.node_runs(task_id) if n.get("runflow_id")],
             lambda ids: bool(ids), EXEC_TIMEOUT, what="workflow run created", interval=1.0,
         )[0]
         # 盯住结算瞬间：Run 投影一进终态，事件行一出现就立刻抓窗口。

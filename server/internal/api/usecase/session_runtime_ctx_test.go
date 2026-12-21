@@ -250,7 +250,7 @@ func TestBuildRuntimePreambleIncludesRunflowNodeIDAndWhoami(t *testing.T) {
 	if lines := nonEmptyLines(got); len(lines) > 12 {
 		t.Fatalf("preamble has %d lines, want <= 12:\n%s", len(lines), got)
 	}
-	for _, want := range []string{"node_run_id=nr_7", "mindfs whoami", "mindfs skill show"} {
+	for _, want := range []string{"node_id=nr_7", "mindfs whoami", "mindfs skill show"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("preamble missing %q:\n%s", want, got)
 		}

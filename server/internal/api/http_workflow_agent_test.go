@@ -132,7 +132,7 @@ func TestTaskWorkflowAgentPatchAndDryRun(t *testing.T) {
 	if err := store.UpdateTaskStatus(context.Background(), detail.Task.ID, kanban.StatusPaused, false); err != nil {
 		t.Fatal(err)
 	}
-	base := "/api/tasks/" + detail.Task.ID + "/workflow-run"
+	base := "/api/tasks/" + detail.Task.ID + "/runflow"
 	frozen := `{"base_revision":"1","operations":[{"id":"op-frozen","op":"remove_future_edge","edge":{"from":"a","to":"b"}}]}`
 	rec := doReq(t, h, http.MethodPost, base+"/patch/apply?root_id="+rootID, frozen)
 	if rec.Code != http.StatusUnprocessableEntity {
@@ -274,7 +274,7 @@ func TestTaskRunflowAgentPatchScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	base := "/api/tasks/" + detail.Task.ID + "/workflow-run"
+	base := "/api/tasks/" + detail.Task.ID + "/runflow"
 	rec := doReq(t, h, http.MethodPost, base+"/patch/apply", `{"base_revision":"1","operations":[]}`)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("missing root status=%d body=%s", rec.Code, rec.Body.String())

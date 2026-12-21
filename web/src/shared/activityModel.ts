@@ -71,7 +71,7 @@ export function activityPinnedToBottom(activity: TaskActivity): boolean {
  * 调用方按全局钉底兜底。
  */
 export function activitySegmentKey(activity: TaskActivity): string {
-  return (activity.reply_to_id || "").trim() || (activity.run_id || "").trim();
+  return (activity.reply_to_id || "").trim() || (activity.runflow_id || "").trim();
 }
 
 /**
@@ -80,7 +80,7 @@ export function activitySegmentKey(activity: TaskActivity): string {
  *
  * 等待卡（question / human_gate）常复用回合开始的占位行，按创建时间排会被
  * 同一回合的解释压在下面 —— 但它们只钉到**自己段落的末尾**（同 reply_to_id /
- * run_id 一组里时间最晚的位置），不再沉到整个对话流底部：后续新段落时间更晚，
+ * runflow_id 一组里时间最晚的位置），不再沉到整个对话流底部：后续新段落时间更晚，
  * 天然排在等待卡之后，把卡顶回它所属的段落。收口后回到正常时间序。
  * 无归属键的历史行仍全局沉底，与服务端 activityOrderBy 的粗排序兼容。
  */
@@ -324,15 +324,15 @@ export function activityTypeTagKey(activity: TaskActivity): MessageKey | null {
 export function visibleConversationActivities(activities: TaskActivity[]): TaskActivity[] {
   const waitingRuns = new Set<string>();
   for (const activity of activities) {
-    if (activity.type === "human_gate" && normalizeActivityStatus(activity.status) === "waiting_user" && activity.run_id) {
-      waitingRuns.add(activity.run_id);
+    if (activity.type === "human_gate" && normalizeActivityStatus(activity.status) === "waiting_user" && activity.runflow_id) {
+      waitingRuns.add(activity.runflow_id);
     }
   }
   if (waitingRuns.size === 0) return activities;
   return activities.filter((activity) => {
     if (activity.type !== "agent_reply" || activity.role !== "agent") return true;
     if (normalizeActivityStatus(activity.status) !== "waiting_user") return true;
-    return !(activity.run_id && waitingRuns.has(activity.run_id));
+    return !(activity.runflow_id && waitingRuns.has(activity.runflow_id));
   });
 }
 

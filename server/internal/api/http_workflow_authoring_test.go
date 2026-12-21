@@ -152,7 +152,7 @@ func TestWorkflowAuthoringRunScopeKeepsFrozenGraphAndRevision(t *testing.T) {
 	if err := store.CreateRunflowAndSetEngine(context.Background(), run); err != nil {
 		t.Fatal(err)
 	}
-	base := "/api/tasks/" + detail.Task.ID + "/workflow-run/authoring/proposals?root_id=" + rootID
+	base := "/api/tasks/" + detail.Task.ID + "/runflow/authoring/proposals?root_id=" + rootID
 	rec := doReq(t, h, http.MethodPost, base, `{"base_revision":"1","instruction":"add a later notify","agent":"claude"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("run generate status=%d body=%s", rec.Code, rec.Body.String())

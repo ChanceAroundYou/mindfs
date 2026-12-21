@@ -178,7 +178,7 @@ function laterNodeRun(a: NodeRunPayload, b: NodeRunPayload): NodeRunPayload {
 export function latestNodeRun(nodeRuns: NodeRunPayload[], nodeID: string): NodeRunPayload | null {
   let latest: NodeRunPayload | null = null;
   for (const row of nodeRuns) {
-    if (row.node_id !== nodeID) continue;
+    if (row.graph_node_id !== nodeID) continue;
     latest = latest ? laterNodeRun(latest, row) : row;
   }
   return latest;
@@ -188,7 +188,7 @@ export function latestNodeRun(nodeRuns: NodeRunPayload[], nodeID: string): NodeR
 // session_key，重试也可能换到另一个会话。按最近一次执行排序并去重。
 export function nodeSessionKeys(nodeRuns: NodeRunPayload[], nodeID: string): string[] {
   const rows = nodeRuns
-    .filter((row) => row.node_id === nodeID)
+    .filter((row) => row.graph_node_id === nodeID)
     .slice()
     .sort((a, b) => (laterNodeRun(a, b) === a ? -1 : 1));
   const keys = new Set<string>();
@@ -222,7 +222,7 @@ export function latestNodeRunForSession(
 ): NodeRunPayload | null {
   let latest: NodeRunPayload | null = null;
   for (const row of nodeRuns) {
-    if (row.node_id !== nodeID || (row.session_key ?? "").trim() !== sessionKey) continue;
+    if (row.graph_node_id !== nodeID || (row.session_key ?? "").trim() !== sessionKey) continue;
     latest = latest ? laterNodeRun(latest, row) : row;
   }
   return latest;
@@ -272,9 +272,9 @@ export function nodeRunStatuses(
     out.push({ nodeID: node.id, status: nodeRunStatus(node.id, nodeStates, nodeRuns) });
   }
   for (const row of nodeRuns) {
-    if (seen.has(row.node_id)) continue;
-    seen.add(row.node_id);
-    out.push({ nodeID: row.node_id, status: row.status || "pending" });
+    if (seen.has(row.graph_node_id)) continue;
+    seen.add(row.graph_node_id);
+    out.push({ nodeID: row.graph_node_id, status: row.status || "pending" });
   }
   return out;
 }

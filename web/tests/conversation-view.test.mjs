@@ -193,7 +193,7 @@ test("ActivityMessage renders a user message on the user side", () => {
 test("ActivityMessage keeps the reply footer but drops the message-level status", () => {
   const html = render(
     React.createElement(ActivityMessage, {
-      activity: { ...baseActivity, status: "running", body: "步骤 2/4: 写测试", run_id: "run-1" },
+      activity: { ...baseActivity, status: "running", body: "步骤 2/4: 写测试", runflow_id: "run-1" },
     }),
   );
   assert.match(html, /data-testid="activity-agent"/);
@@ -209,7 +209,7 @@ test("ActivityMessage keeps the reply footer but drops the message-level status"
 test("ActivityMessage renders the summary for completed replies without a status chip", () => {
   const html = render(
     React.createElement(ActivityMessage, {
-      activity: { ...baseActivity, status: "completed", body: "步骤 4/4: 收尾", summary: "已修复登录并补了测试", run_id: "run-1" },
+      activity: { ...baseActivity, status: "completed", body: "步骤 4/4: 收尾", summary: "已修复登录并补了测试", runflow_id: "run-1" },
     }),
   );
   assert.match(html, /data-testid="activity-agent"/);
@@ -223,7 +223,7 @@ test("ActivityMessage renders the summary for completed replies without a status
 test("ActivityMessage renders failed replies as errors without a status chip", () => {
   const html = render(
     React.createElement(ActivityMessage, {
-      activity: { ...baseActivity, status: "failed", summary: "工作流校验失败", run_id: "run-1" },
+      activity: { ...baseActivity, status: "failed", summary: "工作流校验失败", runflow_id: "run-1" },
     }),
   );
   assert.match(html, /data-testid="activity-agent"/);
@@ -236,7 +236,7 @@ test("ActivityMessage renders failed replies as errors without a status chip", (
 test("ActivityMessage keeps cancelled replies visible without pretending success", () => {
   const html = render(
     React.createElement(ActivityMessage, {
-      activity: { ...baseActivity, status: "cancelled", summary: "用户取消", run_id: "run-1" },
+      activity: { ...baseActivity, status: "cancelled", summary: "用户取消", runflow_id: "run-1" },
     }),
   );
   assert.match(html, /data-testid="activity-agent"/);
@@ -268,7 +268,7 @@ test("ActivityMessage footer shows the friendly workflow name, not the version i
 test("ActivityMessage offers the session action in the footer when the reply carries one", () => {
   const html = render(
     React.createElement(ActivityMessage, {
-      activity: { ...baseActivity, status: "completed", summary: "ok", run_id: "run-1", session_key: "s-1" },
+      activity: { ...baseActivity, status: "completed", summary: "ok", runflow_id: "run-1", session_key: "s-1" },
       onOpenSession: () => {},
     }),
   );

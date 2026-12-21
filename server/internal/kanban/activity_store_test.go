@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -460,5 +461,36 @@ func TestActivityStore_SeverityRoundTrip(t *testing.T) {
 	}
 	if got.Severity != ActivitySeverityWarning {
 		t.Fatalf("Severity = %q, want %q", got.Severity, ActivitySeverityWarning)
+	}
+}
+
+// 线上字段名即新模型：TaskActivity 序列化必须发 runflow_id / node_id，
+// 旧名（run_id / node_run_id / workflow_run_id）不得再出现在 JSON 里。
+func TestTaskActivityWireNamesAreRunflowIDs(t *testing.T) {
+	act := &TaskActivity{
+		ID:            "act-wire",
+		TaskID:        "task-wire",
+		RootID:        "root-wire",
+		Type:          ActivityTypeAgentReply,
+		Status:        ActivityStatusCompleted,
+		RunID:         "run-wire",
+		RunflowNodeID: "nr-wire",
+		CreatedAt:     time.Now(),
+		UpdatedAt:     time.Now(),
+	}
+	body, err := json.Marshal(act)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	text := string(body)
+	for _, want := range []string{`"runflow_id":"run-wire"`, `"node_id":"nr-wire"`} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("wire payload missing %s: %s", want, text)
+		}
+	}
+	for _, stale := range []string{`"run_id"`, `"node_run_id"`, `"workflow_run_id"`} {
+		if strings.Contains(text, stale) {
+			t.Fatalf("wire payload still carries old name %s: %s", stale, text)
+		}
 	}
 }

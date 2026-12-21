@@ -52,7 +52,7 @@ export function NodeDetail({
   const { t } = useI18n();
   const statusColor = nodeRunStatusColor(status);
   const statusHintKey = NODE_STATUS_HINT_KEYS[status];
-  const runs = nodeRuns.filter((row) => row.node_id === node.id);
+  const runs = nodeRuns.filter((row) => row.graph_node_id === node.id);
   const { current, history } = nodeSessionSplit(nodeRuns, node.id);
   const latest = latestNodeRun(nodeRuns, node.id);
   const name = node.name || nodeLabel(node.id);

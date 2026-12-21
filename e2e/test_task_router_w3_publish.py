@@ -82,7 +82,7 @@ def workflow_ids(client):
 
 
 def run_of(client, task_id):
-    path = f"/api/tasks/{task_id}/workflow-run?root_id={urllib.parse.quote(client.root)}"
+    path = f"/api/tasks/{task_id}/runflow?root_id={urllib.parse.quote(client.root)}"
     try:
         _, resp = client.call("GET", path)
     except ApiError as err:
@@ -269,7 +269,7 @@ def scenario_adhoc(client, tag):
         fail(f"临时图不该进控制面目录：{sorted(leaked)}")
     return {
         "task_id": task_id,
-        "run_id": run.get("id") or run.get("run_id"),
+        "runflow_id": run.get("id") or run.get("runflow_id"),
         "decision": decision.get("id"),
         "states": states,
     }

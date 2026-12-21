@@ -61,7 +61,7 @@ func TestRunflowNodesListReturnsEveryRound(t *testing.T) {
 		t.Fatalf("claim round2 node run: err=%v claimed=%v", err, claimed)
 	}
 
-	nodesPath := "/api/tasks/" + detail.Task.ID + "/workflow-run/nodes?root_id=" + rootID
+	nodesPath := "/api/tasks/" + detail.Task.ID + "/runflow/nodes?root_id=" + rootID
 	rec = doReq(t, h, http.MethodGet, nodesPath, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("node runs status=%d body=%s", rec.Code, rec.Body.String())
@@ -99,6 +99,16 @@ func TestRunflowNodesListReturnsEveryRound(t *testing.T) {
 	}
 	if len(out.Runs[1].RunflowNodes) != 1 || out.Runs[1].RunflowNodes[0].SessionKey != "session-round-2" {
 		t.Fatalf("round2 node runs = %+v", out.Runs[1].RunflowNodes)
+	}
+	// 线上字段名即新模型：runflow_id / graph_node_id；旧名不得再出现在响应里。
+	rn := out.Runs[1].RunflowNodes[0]
+	if rn.RunID != round2.ID || rn.NodeID != "a" {
+		t.Fatalf("wire ids = runflow_id=%q graph_node_id=%q", rn.RunID, rn.NodeID)
+	}
+	for _, stale := range []string{`"run_id"`, `"node_run_id"`} {
+		if strings.Contains(rec.Body.String(), stale) {
+			t.Fatalf("response still carries old wire name %s: %s", stale, rec.Body.String())
+		}
 	}
 	n, err := store.RunflowNodeByID(ctx, "nr-round-2")
 	if err != nil {
@@ -148,7 +158,7 @@ func TestRunflowNodeRetryEndpointReusesNode(t *testing.T) {
 	if err := svc.WaitRunflowIdle(context.Background(), rootID, detail.Task.ID); err != nil {
 		t.Fatalf("wait idle: %v", err)
 	}
-	nodesPath := "/api/tasks/" + detail.Task.ID + "/workflow-run/nodes?root_id=" + rootID
+	nodesPath := "/api/tasks/" + detail.Task.ID + "/runflow/nodes?root_id=" + rootID
 	rec = doReq(t, h, http.MethodGet, nodesPath, "")
 	var before struct {
 		RunflowNodes []kanban.RunflowNode `json:"node_runs"`
@@ -158,7 +168,7 @@ func TestRunflowNodeRetryEndpointReusesNode(t *testing.T) {
 	}
 	original := before.RunflowNodes[0]
 
-	retryPath := "/api/tasks/" + detail.Task.ID + "/workflow-run/nodes/" + url.PathEscape(original.ID) + "/retry"
+	retryPath := "/api/tasks/" + detail.Task.ID + "/runflow/nodes/" + url.PathEscape(original.ID) + "/retry"
 	rec = doReq(t, h, http.MethodPost, retryPath, `{"root_id":"`+rootID+`","reason":"user_retry"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("retry status=%d body=%s", rec.Code, rec.Body.String())
@@ -183,7 +193,7 @@ func TestRunflowNodeRetryEndpointReusesNode(t *testing.T) {
 		t.Fatalf("retry changed identity or failed: %+v", after.RunflowNodes)
 	}
 	// Success requires an explicit reopen.
-	rec = doReq(t, h, http.MethodPost, "/api/tasks/"+detail.Task.ID+"/workflow-run/nodes/"+url.PathEscape(original.ID)+"/retry", `{"root_id":"`+rootID+`"}`)
+	rec = doReq(t, h, http.MethodPost, "/api/tasks/"+detail.Task.ID+"/runflow/nodes/"+url.PathEscape(original.ID)+"/retry", `{"root_id":"`+rootID+`"}`)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("retry success = %d want 409 body=%s", rec.Code, rec.Body.String())
 	}

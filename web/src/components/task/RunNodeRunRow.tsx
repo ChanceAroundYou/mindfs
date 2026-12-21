@@ -39,7 +39,7 @@ export function RunNodeRunRow({ nodeRun, displayName, onOpenSession }: RunNodeRu
     <div
       data-testid={`node-run-${nodeRun.id}`}
       data-node-run-id={nodeRun.id}
-      data-node-id={nodeRun.node_id}
+      data-node-id={nodeRun.graph_node_id}
       data-status={nodeRun.status}
       style={rowStyle}
     >

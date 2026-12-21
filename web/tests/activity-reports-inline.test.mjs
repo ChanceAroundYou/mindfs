@@ -40,7 +40,7 @@ const settledReply = {
   status: "completed",
   summary: "节点结果：快速验证已完成。",
   purpose: "reply",
-  run_id: "run-1",
+  runflow_id: "run-1",
   reply_to_id: "u1",
 };
 
@@ -52,7 +52,7 @@ const progressStarted = {
   body: "已启动「T10 快速确认」流程。",
   status: "completed",
   purpose: "progress",
-  run_id: "run-1",
+  runflow_id: "run-1",
   reply_to_id: "u1",
 };
 

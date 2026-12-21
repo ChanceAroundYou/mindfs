@@ -139,7 +139,7 @@ test("the patch services expose subset review with server dry-run", () => {
   assert.match(reviewDraft, /patch\/validate/, "review reuses the server validate endpoint");
   assert.match(service, /export type WorkflowPatchReview = \{[\s\S]*?dry_run\?: WorkflowDryRunPayload;/, "review carries the server dry-run result");
   const runApply = service.match(/export async function applyWorkflowRunPatch[\s\S]*?\n}/)?.[0] || "";
-  assert.match(runApply, /workflow-run\/patch\/apply/, "Run apply reuses the existing CAS endpoint");
+  assert.match(runApply, /runflow\/patch\/apply/, "Run apply reuses the existing CAS endpoint");
 });
 
 test("the draft editor wires generation and review without a second graph truth", () => {

@@ -155,7 +155,7 @@ class Client:
 
     def node_runs(self, task_id):
         _, resp = self.try_call(
-            "GET", f"/api/tasks/{task_id}/workflow-run/nodes?root_id={self.root}"
+            "GET", f"/api/tasks/{task_id}/runflow/nodes?root_id={self.root}"
         )
         if not resp:
             return []
@@ -322,7 +322,7 @@ def scenario_simple_question(client):
             "status": (reply or {}).get("status"),
             "body_excerpt": clip((reply or {}).get("body") or ""),
         },
-        "node_runs": [{"node_id": n.get("node_id"), "status": n.get("status")} for n in nodes],
+        "node_runs": [{"graph_node_id": n.get("graph_node_id"), "status": n.get("status")} for n in nodes],
     }
     substantive = bool((reply or {}).get("body") and len(str(reply.get("body")).strip()) >= 10)
     passed = wants_execution and substantive and (reply or {}).get("status") == "completed"
@@ -639,7 +639,7 @@ def scenario_active_run(client, versions):
             "task_id": task_id,
             "slow_version": slow_version,
             "active_node_run_before": {
-                "node_id": active.get("node_id"),
+                "graph_node_id": active.get("graph_node_id"),
                 "status": active.get("status"),
                 "session_key": active.get("session_key"),
             },
@@ -780,11 +780,11 @@ def scenario_fallback_timeout(client, induction):
         return result(6, False, {"task_id": task_id, "request": body, "induction": induction, "error": clip(str(err), 400)}, int((time.time() - started) * 1000), "未观察到回退决策", status="blocked")
 
     fallback = decision.get("status") == "fallback"
-    # 回退后的旧路径执行：占位复用（同一 activity id 拿到 run_id 或完成态）。
+    # 回退后的旧路径执行：占位复用（同一 activity id 拿到 runflow_id 或完成态）。
     try:
         wait_for(
             lambda: client.activities(task_id),
-            lambda acts: (activity_by_id(acts, placeholder.get("id")) or {}).get("run_id")
+            lambda acts: (activity_by_id(acts, placeholder.get("id")) or {}).get("runflow_id")
             or (activity_by_id(acts, placeholder.get("id")) or {}).get("status") in ("completed", "failed", "running"),
             120,
             what="legacy fallback execution",
@@ -798,7 +798,7 @@ def scenario_fallback_timeout(client, induction):
     decisions = client.decisions(task_id)
     agent_rows = agent_activities(items)
     users = [a for a in items if a.get("role") == "user"]
-    reused = bool(placeholder_final.get("run_id")) or placeholder_final.get("status") in ("completed", "running")
+    reused = bool(placeholder_final.get("runflow_id")) or placeholder_final.get("status") in ("completed", "running")
     single_execution = len(agent_rows) == 1 and len(nodes) <= 1 and len(users) == 1
     cancel_note = client.cancel_task(task_id)
     # D-3 守卫：取消/失败收尾后，可见的 agent 回复不能停在 running/pending。
@@ -841,7 +841,7 @@ def scenario_fallback_timeout(client, induction):
             "activity_id": placeholder.get("id"),
             "reused": reused,
             "status": placeholder_final.get("status"),
-            "run_id": placeholder_final.get("run_id"),
+            "runflow_id": placeholder_final.get("runflow_id"),
         },
         "counts": {
             "decisions": len(decisions),
@@ -849,8 +849,8 @@ def scenario_fallback_timeout(client, induction):
             "user_activities": len(users),
             "node_runs": len(nodes),
         },
-        "engine": {"engine": engine.get("engine"), "workflow_run_id": engine.get("workflow_run_id")},
-        "node_runs": [{"node_id": n.get("node_id"), "status": n.get("status")} for n in nodes],
+        "engine": {"engine": engine.get("engine"), "runflow_id": engine.get("runflow_id")},
+        "node_runs": [{"graph_node_id": n.get("graph_node_id"), "status": n.get("status")} for n in nodes],
         "cancel": cancel_note,
         "cancel_settle": {
             "wait_seconds": CANCEL_SETTLE_TIMEOUT,

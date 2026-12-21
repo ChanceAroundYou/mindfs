@@ -109,7 +109,7 @@ func (s *ActivityService) applyRouteSendToNode(
 		}
 	}
 	// 节点忙时保留队列；steer 没有稳定接收回执，不能再旁路发送。
-	s.broadcastUpdated(&created, map[string]any{"node_run_id": req.RunflowNodeID, "session_key": req.SessionKey})
+	s.broadcastUpdated(&created, map[string]any{"node_id": req.RunflowNodeID, "session_key": req.SessionKey})
 	return nil
 }
 

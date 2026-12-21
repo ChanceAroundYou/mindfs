@@ -54,7 +54,7 @@ export function RunTimeline({ nodeRuns, nodeNames, nodeKinds, onOpenSession, tra
             return (
               <details key={segment.id} open data-testid={`execution-segment-${segment.id}`} style={segmentStyle}>
                 <summary style={segmentSummaryStyle}>
-                  <span style={segmentTitleStyle}>{nodeNames?.[segment.node_id] ?? segment.node_id}</span>
+                  <span style={segmentTitleStyle}>{nodeNames?.[segment.graph_node_id] ?? segment.graph_node_id}</span>
                   <span style={segmentMetaStyle}>{segment.status || trajectory?.status || "running"}</span>
                   {segment.agent ? <span style={segmentMetaStyle}>{segment.agent}</span> : null}
                   {segment.model ? <span style={segmentMetaStyle}>{segment.model}</span> : null}
@@ -75,7 +75,7 @@ export function RunTimeline({ nodeRuns, nodeNames, nodeKinds, onOpenSession, tra
           <li key={nodeRun.id}>
             <RunNodeRunRow
               nodeRun={nodeRun}
-              displayName={nodeNames?.[nodeRun.node_id] ?? nodeRun.node_id}
+              displayName={nodeNames?.[nodeRun.graph_node_id] ?? nodeRun.graph_node_id}
               onOpenSession={onOpenSession}
             />
           </li>

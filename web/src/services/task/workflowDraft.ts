@@ -196,7 +196,7 @@ export async function generateWorkflowRunProposal(
 ): Promise<WorkflowAuthoringResponse> {
   const params = new URLSearchParams({ root_id: rootId });
   return protectedJSON<WorkflowAuthoringResponse>(
-    appURL(`/api/tasks/${encodeURIComponent(taskId)}/workflow-run/authoring/proposals`, params, nodeId),
+    appURL(`/api/tasks/${encodeURIComponent(taskId)}/runflow/authoring/proposals`, params, nodeId),
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -304,7 +304,7 @@ export async function reviewWorkflowRunPatch(
 ): Promise<WorkflowPatchReview> {
   const params = new URLSearchParams({ root_id: rootId });
   const payload = await protectedJSON<WorkflowPatchReview>(
-    appURL(`/api/tasks/${encodeURIComponent(taskId)}/workflow-run/patch/validate`, params, nodeId),
+    appURL(`/api/tasks/${encodeURIComponent(taskId)}/runflow/patch/validate`, params, nodeId),
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -323,7 +323,7 @@ export async function applyWorkflowRunPatch(
 ): Promise<WorkflowRunPatchResult> {
   const params = new URLSearchParams({ root_id: rootId });
   const payload = await protectedJSON<WorkflowRunPatchResult>(
-    appURL(`/api/tasks/${encodeURIComponent(taskId)}/workflow-run/patch/apply`, params, nodeId),
+    appURL(`/api/tasks/${encodeURIComponent(taskId)}/runflow/patch/apply`, params, nodeId),
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },

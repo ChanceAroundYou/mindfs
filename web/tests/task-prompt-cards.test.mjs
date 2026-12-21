@@ -66,7 +66,7 @@ test("ActivityMessage renders a waiting human gate as a readable row, without ap
         role: "system",
         status: "waiting_user",
         body: "等待你确认：确认可以上线",
-        payload_json: JSON.stringify({ prompt: "确认可以上线", node_id: "gate", node_run_id: "nr-1" }),
+        payload_json: JSON.stringify({ prompt: "确认可以上线", graph_node_id: "gate", node_id: "nr-1" }),
       },
     }),
   );

@@ -9,13 +9,13 @@
         --root /tmp/mindfs-answer-iso/proj \
         --db /tmp/mindfs-answer-iso/config/mindfs/users/u_xxx/meta/proj/tasks/task-kanban.db
 
-`--db` 可选：给了就额外核对账本（`workflow_run_events`），没给只按 HTTP 证据判。
+`--db` 可选：给了就额外核对事件账本（`runflow_events`，旧库为 `workflow_run_events`），没给只按 HTTP 证据判。
 
 断言的是一条完整链路，任一不成立即失败：
 
 1. 夹具节点先停进 `waiting_user`（Run 投影与行状态一致）；
 2. 用户答复那一轮的 Router 决策就是 `answer_waiting_node`，且已 `applied`；
-3. 动作里钉住的目标 `node_run_id` 就是那条停住的行；
+3. 动作里钉住的目标 `node_id` 就是那条停住的行；
 4. 出现 attempt+1 的新 NodeRun：`prev_attempt_id` 指回原行、复用同一 SessionKey、
    `input.user_answer` 带答复正文；
 5. 该尝试带着答复重跑并成功，节点输出里出现用户选择的方案（答复真的进了 prompt）；
@@ -57,8 +57,8 @@ NODE_PROMPT = (
 )
 
 
-def workflow_run(client, task_id):
-    path = f"/api/tasks/{task_id}/workflow-run?root_id={urllib.parse.quote(client.root)}"
+def runflow(client, task_id):
+    path = f"/api/tasks/{task_id}/runflow?root_id={urllib.parse.quote(client.root)}"
     _, resp = client.call("GET", path)
     return resp.get("run") or {}
 
@@ -84,9 +84,9 @@ def check(checks, name, ok, detail):
     return bool(ok)
 
 
-def find_node(nodes, node_run_id):
+def find_node(nodes, node_id):
     for node in nodes:
-        if node.get("id") == node_run_id:
+        if node.get("id") == node_id:
             return node
     return None
 
@@ -126,7 +126,7 @@ def run_scenario(client, db, log):
         what="node run reaches waiting_user",
     )
     first = next(n for n in nodes if n.get("status") == "waiting_user")
-    run = workflow_run(client, task_id)
+    run = runflow(client, task_id)
     check(checks, "1. 节点停在 waiting_user（行状态 + Run 投影）",
           run.get("node_states", {}).get(first["node_id"]) == "waiting_user",
           f"node_run={first['id']} attempt={first['attempt']} state={run.get('node_states')}")
@@ -151,7 +151,7 @@ def run_scenario(client, db, log):
     target = next((a for a in actions if a.get("kind") == "answer_waiting_node"), {})
     check(checks, "3. 动作钉住的目标就是那条停住的行",
           target.get("node_run_id") == first["id"],
-          f"node_run_id={target.get('node_run_id')} want={first['id']} body={clip(target.get('body') or '', 80)}")
+          f"target node_run_id={target.get('node_run_id')} want={first['id']} body={clip(target.get('body') or '', 80)}")
 
     # ③ 等节点带着答复重跑完。
     def answered_attempt():
@@ -181,7 +181,7 @@ def run_scenario(client, db, log):
           f"activity_id={(second.get('input') or {}).get('user_answer_activity_id')}")
 
     # ④ 答复真的进了 prompt：节点的输出里出现用户选的方案。
-    final_run = workflow_run(client, task_id)
+    final_run = runflow(client, task_id)
     check(checks, "5. 带答复重跑成功",
           second.get("status") == "success",
           f"status={second.get('status')} output={clip(output_text(second), 300)}")

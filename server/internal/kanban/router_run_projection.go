@@ -9,7 +9,7 @@ import (
 // The event ledger remains the source of truth. This view only keeps links and
 // execution metadata needed by diagnostics and the task timeline.
 type RouterRunProjection struct {
-	RunID    string                   `json:"run_id"`
+	RunID    string                   `json:"runflow_id"`
 	TaskID   string                   `json:"task_id"`
 	Status   string                   `json:"status"`
 	Segments []RouterExecutionSegment `json:"segments"`
@@ -28,7 +28,7 @@ type RouterStep struct {
 
 type RouterExecutionSegment struct {
 	ID      string   `json:"id"`
-	NodeID  string   `json:"node_id"`
+	NodeID  string   `json:"graph_node_id"`
 	Agent   string   `json:"agent,omitempty"`
 	Model   string   `json:"model,omitempty"`
 	Status  string   `json:"status"`

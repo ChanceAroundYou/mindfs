@@ -36,8 +36,8 @@ test("builtin single-agent run hides workflow identity and the one-node graph la
       nodeRuns: [
         {
           id: "nr-builtin",
-          run_id: "run-builtin",
-          node_id: "agent",
+          runflow_id: "run-builtin",
+          graph_node_id: "agent",
           attempt: 1,
           status: "running",
           session_key: "sess-builtin",
@@ -75,8 +75,8 @@ test("node detail separates the current session from earlier sessions", () => {
   const nodeRuns = [
     {
       id: "nr-old",
-      run_id: "run-sessions",
-      node_id: "a",
+      runflow_id: "run-sessions",
+      graph_node_id: "a",
       attempt: 1,
       status: "success",
       session_key: "sess-old",
@@ -87,8 +87,8 @@ test("node detail separates the current session from earlier sessions", () => {
     },
     {
       id: "nr-current",
-      run_id: "run-sessions",
-      node_id: "a",
+      runflow_id: "run-sessions",
+      graph_node_id: "a",
       attempt: 2,
       status: "success",
       session_key: "sess-current",
@@ -147,8 +147,8 @@ test("node detail reports an empty history instead of inventing sessions", () =>
         nodeRuns: [
           {
             id: "nr-one",
-            run_id: "run-one-session",
-            node_id: "a",
+            runflow_id: "run-one-session",
+            graph_node_id: "a",
             attempt: 1,
             status: "running",
             session_key: "sess-only",

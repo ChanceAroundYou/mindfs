@@ -59,7 +59,7 @@ func (s *ActivityService) applyRouteDeliver(
 	}
 	updated, err := s.activities.Get(ctx, userAct.ID)
 	if err == nil {
-		s.broadcastUpdated(updated, map[string]any{"node_run_id": updated.RunflowNodeID, "run_id": updated.RunID})
+		s.broadcastUpdated(updated, map[string]any{"node_id": updated.RunflowNodeID, "runflow_id": updated.RunID})
 	}
 	return nil
 }

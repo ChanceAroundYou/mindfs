@@ -57,7 +57,6 @@ export type KanbanTask = {
    */
   pending_asks?: PendingAskPayload[];
   execution_engine?: "legacy" | "workflow" | "conversation" | string;
-  workflow_run_id?: string;
   workflow_retryable?: boolean;
   main_session_key?: string;
   /**

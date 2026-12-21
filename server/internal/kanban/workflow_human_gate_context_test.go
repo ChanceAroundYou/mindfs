@@ -3,6 +3,7 @@ package kanban
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -31,12 +32,14 @@ func TestHumanGateActivityCarriesNodeNameAndUpstreamSummary(t *testing.T) {
 		t.Fatalf("gate activity: %v", err)
 	}
 	var payload struct {
-		Prompt   string `json:"prompt"`
-		NodeName string `json:"node_name"`
-		Upstream []struct {
-			NodeID  string `json:"node_id"`
-			Name    string `json:"name"`
-			Summary string `json:"summary"`
+		Prompt      string `json:"prompt"`
+		NodeName    string `json:"node_name"`
+		GraphNodeID string `json:"graph_node_id"`
+		NodeID      string `json:"node_id"`
+		Upstream    []struct {
+			GraphNodeID string `json:"graph_node_id"`
+			Name        string `json:"name"`
+			Summary     string `json:"summary"`
 		} `json:"upstream"`
 	}
 	if err := json.Unmarshal([]byte(card.PayloadJSON), &payload); err != nil {
@@ -45,11 +48,19 @@ func TestHumanGateActivityCarriesNodeNameAndUpstreamSummary(t *testing.T) {
 	if payload.NodeName != "验收" {
 		t.Fatalf("node_name = %q, want the gate node name", payload.NodeName)
 	}
+	if payload.GraphNodeID != "verify" || !strings.HasPrefix(payload.NodeID, "wf-gate-context-run:verify::") {
+		t.Fatalf("payload ids = graph_node_id=%q node_id=%q, want verify + node instance id", payload.GraphNodeID, payload.NodeID)
+	}
+	for _, stale := range []string{"node_run_id", `"run_id"`} {
+		if strings.Contains(card.PayloadJSON, stale) {
+			t.Fatalf("gate payload still carries old wire name %s: %s", stale, card.PayloadJSON)
+		}
+	}
 	if len(payload.Upstream) != 1 {
 		t.Fatalf("upstream = %#v, want exactly the one predecessor", payload.Upstream)
 	}
 	up := payload.Upstream[0]
-	if up.NodeID != "build" || up.Name != "代码实现" || up.Summary != "已实现登录页" {
+	if up.GraphNodeID != "build" || up.Name != "代码实现" || up.Summary != "已实现登录页" {
 		t.Fatalf("upstream entry = %#v, want build/代码实现/已实现登录页", up)
 	}
 }

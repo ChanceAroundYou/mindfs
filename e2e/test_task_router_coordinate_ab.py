@@ -90,7 +90,7 @@ def scenario_a(client, db, fixture_versions):
         what="workflow node terminal",
     )
     nodes_after = client.node_runs(task_id)
-    run_ids = {n.get("run_id") for n in nodes_after}
+    run_ids = {n.get("runflow_id") for n in nodes_after}
     run_id = next((i for i in sorted(run_ids) if i), "")
     event, settle_decision, progress = settle_and_report(client, db, task_id, user["id"], run_id=run_id)
     items_after = client.activities(task_id)
@@ -120,7 +120,7 @@ def scenario_a(client, db, fixture_versions):
             "progress_activity": {
                 "id": progress.get("id"),
                 "purpose": progress.get("purpose"),
-                "run_id": progress.get("run_id") or "",
+                "runflow_id": progress.get("runflow_id") or "",
                 "reply_to_id": progress.get("reply_to_id"),
                 "status": progress.get("status"),
                 "body_excerpt": clip(activity_text(progress)),
@@ -139,7 +139,7 @@ def scenario_a(client, db, fixture_versions):
         "settle_decision_applied": settle_decision.get("status") == "applied",
         "settle_decision_is_event": (settle_decision.get("trigger_kind") or "").startswith("run_"),
         "progress_reported_once": len(effect_rows) == 1,
-        "progress_run_id_empty": not (progress.get("run_id") or ""),
+        "progress_run_id_empty": not (progress.get("runflow_id") or ""),
         "progress_replies_to_user": progress.get("reply_to_id") == user["id"],
         "progress_has_no_internal_id": not has_internal_id(activity_text(progress)),
     }
@@ -213,7 +213,7 @@ def scenario_b(client, db, fixture_versions):
     evidence.update(
         {
             "active_node_before_second_message": {
-                "node_run_id": active.get("id"), "node_id": active.get("node_id"),
+                "node_id": active.get("id"), "graph_node_id": active.get("node_id"),
                 "status": active.get("status"), "session_key": active.get("session_key"),
             },
             "second_request": {"body": body2, "workflow_choice": "empty"},
@@ -232,8 +232,8 @@ def scenario_b(client, db, fixture_versions):
             "continue_requests": evidence_continue_requests(db, task_id),
             "user_activity_after": {
                 "id": user2_after.get("id"),
-                "run_id": user2_after.get("run_id") or "",
-                "node_run_id": user2_after.get("node_run_id") or "",
+                "runflow_id": user2_after.get("runflow_id") or "",
+                "node_id": user2_after.get("node_id") or "",
             },
             "placeholder_after": {
                 "id": placeholder_after.get("id"),
@@ -269,7 +269,7 @@ def scenario_b(client, db, fixture_versions):
     else:
         checks = {
             "decision_applied": decision2.get("status") == "applied",
-            "no_silent_disappearance": visible_reply is not None or bool(user2_after.get("node_run_id")),
+            "no_silent_disappearance": visible_reply is not None or bool(user2_after.get("node_id")),
             "no_agent_required_regression": "agent required" not in clip(
                 (delivery_failure or {}).get("body") or ""
             ),

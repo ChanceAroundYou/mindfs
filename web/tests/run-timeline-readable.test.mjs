@@ -25,8 +25,8 @@ test("run node renders only the readable result; prompts and raw JSON are gone",
     nodeRuns: [
       {
         id: "nr-readable",
-        run_id: "run-readable",
-        node_id: "agent-1",
+        runflow_id: "run-readable",
+        graph_node_id: "agent-1",
         attempt: 1,
         status: "success",
         input: { prompt: "把工作流页顶部的重复按钮去掉" },
@@ -59,8 +59,8 @@ test("empty metadata adds no readable rows and string input stays hidden", () =>
     nodeRuns: [
       {
         id: "nr-string",
-        run_id: "run-string",
-        node_id: "agent-2",
+        runflow_id: "run-string",
+        graph_node_id: "agent-2",
         attempt: 1,
         status: "success",
         input: "直接输入",
@@ -78,10 +78,10 @@ test("trajectory renders execution segments and Agent Turns", () => {
     nodeRuns: [],
     nodeNames: { "node-a": "研究" },
     trajectory: {
-      run_id: "run-trace",
+      runflow_id: "run-trace",
       task_id: "task-1",
       status: "running",
-      segments: [{ id: "segment-a", node_id: "node-a", status: "running", turn_ids: ["turn-a"] }],
+      segments: [{ id: "segment-a", graph_node_id: "node-a", status: "running", turn_ids: ["turn-a"] }],
       turns: [{ id: "turn-a", execution_segment: "segment-a", status: "running", event_ids: ["event-a"] }],
     },
   });
@@ -99,8 +99,8 @@ test("prose output fields are not repeated inside the run view", () => {
     nodeRuns: [
       {
         id: "nr-prose",
-        run_id: "run-prose",
-        node_id: "agent-1",
+        runflow_id: "run-prose",
+        graph_node_id: "agent-1",
         attempt: 1,
         status: "success",
         output: { summary: replyText, message: replyText, result: replyText },
@@ -114,8 +114,8 @@ test("prose output fields are not repeated inside the run view", () => {
     nodeRuns: [
       {
         id: "nr-str-output",
-        run_id: "run-str-output",
-        node_id: "agent-2",
+        runflow_id: "run-str-output",
+        graph_node_id: "agent-2",
         attempt: 1,
         status: "success",
         output: replyText,
@@ -131,8 +131,8 @@ test("run node shows duration and retry attempt instead of echoing the reply", (
     nodeRuns: [
       {
         id: "nr-timed",
-        run_id: "run-timed",
-        node_id: "agent-1",
+        runflow_id: "run-timed",
+        graph_node_id: "agent-1",
         attempt: 3,
         status: "success",
         started_at: "2026-11-19T10:00:00Z",
@@ -191,10 +191,10 @@ test("运行视图表头不再出现轮次号、节点计数和耗时", () => {
         edges: [],
       },
       node_runs: [
-        { id: "nr-1", run_id: "run-4", node_id: "n1", attempt: 1, status: "fail",
+        { id: "nr-1", runflow_id: "run-4", graph_node_id: "n1", attempt: 1, status: "fail",
           started_at: new Date(base).toISOString(),
           finished_at: new Date(base + 1_000).toISOString() },
-        { id: "nr-2", run_id: "run-4", node_id: "n2", attempt: 1, status: "fail",
+        { id: "nr-2", runflow_id: "run-4", graph_node_id: "n2", attempt: 1, status: "fail",
           started_at: new Date(base + 1_000).toISOString(),
           finished_at: new Date(base + 1_000).toISOString() },
       ],

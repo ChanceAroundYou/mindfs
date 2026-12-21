@@ -39,7 +39,7 @@ const placeholderReply = {
   status: "waiting_user",
   summary: "验收",
   purpose: "reply",
-  run_id: "run-d3ef85eed889c18f",
+  runflow_id: "run-d3ef85eed889c18f",
   reply_to_id: "act_6845c9b3",
 };
 
@@ -51,14 +51,14 @@ const waitingGate = {
   role: "system",
   body: "等待你确认：验收",
   status: "waiting_user",
-  run_id: "run-d3ef85eed889c18f",
-  node_run_id: "run-d3ef85eed889c18f:verify::0:1",
+  runflow_id: "run-d3ef85eed889c18f",
+  node_id: "run-d3ef85eed889c18f:verify::0:1",
   payload_json: JSON.stringify({
     prompt: "验收",
-    node_id: "verify",
+    graph_node_id: "verify",
     node_name: "验收",
-    node_run_id: "run-d3ef85eed889c18f:verify::0:1",
-    upstream: [{ node_id: "implement", name: "代码实现", summary: "已补齐 B4 并跑完门禁。" }],
+    node_id: "run-d3ef85eed889c18f:verify::0:1",
+    upstream: [{ graph_node_id: "implement", name: "代码实现", summary: "已补齐 B4 并跑完门禁。" }],
   }),
 };
 
@@ -122,7 +122,7 @@ test("gate 结算后占位回复回到结果行", () => {
 });
 
 test("只抑制同一 Run 的占位行，别的 Run 不受影响", () => {
-  const otherReply = { ...placeholderReply, id: "other", run_id: "run-other" };
+  const otherReply = { ...placeholderReply, id: "other", runflow_id: "run-other" };
   const visible = visibleConversationActivities([waitingGate, otherReply]);
   assert.deepEqual(visible.map((a) => a.id), [waitingGate.id, otherReply.id]);
 });

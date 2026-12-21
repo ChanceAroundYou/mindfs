@@ -105,7 +105,7 @@ func (s *ActivityService) persistBuiltInRun(ctx context.Context, task Task, body
 		return nil, err
 	}
 	agentAct.RunID = run.ID
-	s.broadcastUpdated(agentAct, map[string]any{"run_id": run.ID})
+	s.broadcastUpdated(agentAct, map[string]any{"runflow_id": run.ID})
 	if s.executor != nil {
 		s.runTurn(ctx, func(ctx context.Context) {
 			s.executeRunflow(ctx, task, run, agentAct.ID)

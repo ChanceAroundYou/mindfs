@@ -189,7 +189,7 @@ class Client:
 
     def node_runs(self, task_id):
         _, resp = self.try_call(
-            "GET", f"/api/tasks/{task_id}/workflow-run/nodes?root_id={urllib.parse.quote(self.root)}"
+            "GET", f"/api/tasks/{task_id}/runflow/nodes?root_id={urllib.parse.quote(self.root)}"
         )
         return (resp or {}).get("node_runs") or []
 
@@ -367,9 +367,9 @@ def activity_by_id(items, activity_id):
     return None
 
 
-def node_by_id(nodes, node_id):
+def node_by_id(nodes, graph_node_id):
     for node in nodes:
-        if node.get("node_id") == node_id:
+        if node.get("graph_node_id") == graph_node_id:
             return node
     return None
 
@@ -423,8 +423,8 @@ def evidence_activities(client, task_id):
             "status": a.get("status"),
             "purpose": a.get("purpose"),
             "reply_to_id": a.get("reply_to_id"),
-            "run_id": a.get("run_id"),
-            "node_run_id": a.get("node_run_id"),
+            "runflow_id": a.get("runflow_id"),
+            "node_id": a.get("node_id"),
             "hidden": bool(a.get("hidden")),
             "router_decision_id": a.get("router_decision_id"),
             "body_excerpt": clip(activity_text(a)),
@@ -437,8 +437,8 @@ def evidence_activities(client, task_id):
 def evidence_nodes(nodes):
     return [
         {
-            "node_run_id": n.get("id"),
-            "node_id": n.get("node_id"),
+            "node_id": n.get("id"),
+            "graph_node_id": n.get("node_id"),
             "attempt": n.get("attempt"),
             "status": n.get("status"),
             "agent": n.get("agent"),

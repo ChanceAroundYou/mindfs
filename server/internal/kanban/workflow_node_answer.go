@@ -159,7 +159,7 @@ func (s *Service) AnswerWaitingWorkflowNodeWithSession(ctx context.Context, root
 	_ = store.AddEvent(ctx, TaskEvent{
 		ID: newID("event"), TaskID: task.ID, Type: "workflow_node_answered",
 		Payload: eventPayload(map[string]any{
-			"node_id": original.NodeID, "node_run_id": answered.ID,
+			"graph_node_id": original.NodeID, "node_id": answered.ID,
 			"execution_gen": answered.ExecutionGen, "answer_activity_id": activityID,
 			"session_mode": sessionMode, "session_key": targetSessionKey,
 		}),

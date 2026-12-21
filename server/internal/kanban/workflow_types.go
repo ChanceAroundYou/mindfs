@@ -260,9 +260,9 @@ func (r *Runflow) FrozenNodeIDs() map[string]bool {
 }
 
 type RunflowNode struct {
-	ID        string `json:"id"`
-	RunID     string `json:"run_id"`
-	NodeID    string `json:"node_id"`
+	ID     string `json:"id"`
+	RunID  string `json:"runflow_id"`
+	NodeID string `json:"graph_node_id"`
 	LoopPath  string `json:"loop_path,omitempty"` // e.g. "l/2" iteration path, empty = top-level
 	Iteration int    `json:"iteration,omitempty"`
 	Attempt   int    `json:"attempt"`

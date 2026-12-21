@@ -63,7 +63,7 @@ export function runNodeKinds(graph: RunGraphLike): Record<string, string> {
   return kinds;
 }
 
-// 节点 id → 显示名（来自这一轮 Run 的 graph 快照）。缺名字时回落到 node_id，
+// 节点 id → 显示名（来自这一轮 Run 的 graph 快照）。缺名字时回落到 graph_node_id，
 // 与 RunTimeline 的兜底一致。
 export function runNodeNames(graph: RunGraphLike): Record<string, string> {
   const names: Record<string, string> = {};

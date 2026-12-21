@@ -53,7 +53,7 @@ export function useRunViewEntry(
     fetchTaskEngine(rootId, taskId, nodeId)
       .then((engine) => {
         if (cancelled) return;
-        const next = engine?.engine === "workflow" ? engine.workflow_run_id || "" : "";
+        const next = engine?.engine === "workflow" ? engine.runflow_id || "" : "";
         setRunId(next);
         setEngineReady(true);
       })

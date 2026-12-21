@@ -52,7 +52,7 @@ func TestRunflowEditWakesDriverForAddedNode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
-	path := "/api/tasks/" + detail.Task.ID + "/workflow-run?root_id=" + rootID
+	path := "/api/tasks/" + detail.Task.ID + "/runflow?root_id=" + rootID
 	rec = doReq(t, h, http.MethodPut, path, string(body))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("edit status=%d body=%s", rec.Code, rec.Body.String())
@@ -102,7 +102,7 @@ func TestRunflowEditConflictReportsCurrentRevision(t *testing.T) {
 		t.Fatalf("run: %v", err)
 	}
 	body, _ := json.Marshal(map[string]any{"revision": 999, "graph": run.Graph})
-	path := "/api/tasks/" + detail.Task.ID + "/workflow-run?root_id=" + rootID
+	path := "/api/tasks/" + detail.Task.ID + "/runflow?root_id=" + rootID
 	rec := doReq(t, h, http.MethodPut, path, string(body))
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
@@ -115,5 +115,15 @@ func TestRunflowEditConflictReportsCurrentRevision(t *testing.T) {
 	}
 	if payload.CurrentRevision != run.Revision {
 		t.Fatalf("current_revision=%d want %d body=%s", payload.CurrentRevision, run.Revision, rec.Body.String())
+	}
+
+	// 旧路由已退出：/workflow-run 前缀不再注册，GET/PUT 都打不到 handler。
+	rec = doReq(t, h, http.MethodGet, "/api/tasks/"+detail.Task.ID+"/workflow-run?root_id="+rootID, "")
+	if rec.Code == http.StatusOK || rec.Code == http.StatusConflict {
+		t.Fatalf("old /workflow-run route still served: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = doReq(t, h, http.MethodPut, "/api/tasks/"+detail.Task.ID+"/workflow-run?root_id="+rootID, string(body))
+	if rec.Code == http.StatusOK || rec.Code == http.StatusConflict {
+		t.Fatalf("old /workflow-run route still served: status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }
