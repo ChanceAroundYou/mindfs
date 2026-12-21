@@ -11650,7 +11650,7 @@ groups:
       - 'server/internal/kanban/router_coordinate.go:rs.requeueFailedSettleEvents(ctx, now)'
       - 'server/internal/kanban/router_event_store.go:func (s *RouterStore) RequeueFailedEventForCompensation(ctx context.Context, eventID, reason string) (bool, error) {'
       - 'server/internal/kanban/router_settle_compensation.go:func (rs *RouterService) requeueFailedSettleEvents(ctx context.Context, now time.Time) {'
-      - 'server/internal/kanban/router_prompt.md:18. **结算总结（`run_settled` 或 `turn_settled` 事件）**'
+      - 'server/internal/kanban/router_prompt.md:**结算总结（`run_settled` 或 `turn_settled` 事件）**'
       - 'server/internal/kanban/service_activities_summary.go:const runSummaryCompressTimeout = 90 * time.Second'
 
   - id: G-NW
@@ -12533,8 +12533,8 @@ groups:
       - 'server/internal/kanban/pending_ask_workflow_publish.go:commitWorkflowPublish(ctx, workflows, req, task.RootID, "user")'
       - 'server/internal/api/http_routes.go:	r.Post("/api/tasks/{id}/workflow-publish", h.handleKanbanTaskWorkflowPublish)'
 
-      - 'server/internal/kanban/router_prompt.md:20. **自己设计 workflow（`graph`）**'
-      - 'server/internal/kanban/router_prompt.md:   - **模型档**：整张图可以给 `"defaults":{"model":"..."}`'
+      - 'server/internal/kanban/router_prompt.md:**自己设计 workflow（`graph`）**'
+      - 'server/internal/kanban/router_prompt.md:**模型档**：整张图可以给'
       - 'server/internal/kanban/router_prompt.md:`params.agent` 可省略 —— 默认 claude'
       - 'server/internal/kanban/workflow_types.go:type WorkflowDefaults struct {'
       - 'server/internal/kanban/workflow_types.go:func (d WorkflowDefinition) AgentProfileFor(node WorkflowNode) WorkflowNodeAgentProfile {'
@@ -21108,7 +21108,7 @@ groups:
       - "server/internal/kanban/activity_route_say.go:func isOpeningSay"
       - "server/internal/kanban/activity_route_say.go:routeSaySuppressedByHandoff(decision, action) && !isOpeningSay(decision, action)"
       - "server/internal/kanban/router_action_turn_shape.go:与 say 同轮的其它动作排到 say 之后"
-      - "server/internal/kanban/router_prompt.md:先回复再交付"
+      - "server/internal/kanban/router_prompt.md:说明理解到的目标与去向"
       - 'web/src/shared/taskMessages.ts:if (!text.trim()) continue;'
       # G-WTQ：系统行/工作流名徽标随活动栈退役；空回复不占位改钉 shared 转录过滤。
       - "web/src/components/task/ConversationView.tsx:textAlign: \"left\""
@@ -22665,7 +22665,7 @@ groups:
       - 'server/internal/kanban/router_task_name.go:func (e *routerToolEnv) renameTaskTool() RouterToolSpec {'
       - 'server/internal/kanban/router_types.go:RouterActionRenameTask RouterActionKind = "rename_task"'
       - 'server/internal/kanban/activity_route_apply.go:func (s *ActivityService) applyRouteRenameTask(ctx context.Context, task Task, action RouterAction) error {'
-      - 'server/internal/kanban/router_prompt.md:21. **给任务起名（`router_update_task`）**'
+      - 'server/internal/kanban/router_prompt.md:**给任务起名（`router_update_task`）**'
       - 'web/src/app/useTaskComposer.ts:name: edit.name?.trim(),'
 
   - id: G-XL

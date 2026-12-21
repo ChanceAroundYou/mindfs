@@ -47,7 +47,7 @@ func TestRouterPromptPrefersMessageAgentForContinuity(t *testing.T) {
 // 不受「不用问了」豁免。
 func TestRouterPromptTurnsDecisionItemsIntoQuestionCards(t *testing.T) {
 	prompt := RouterDeveloperInstructions()
-	for _, want := range []string{"2–4 个选项", "规则 17", "不受「不用问了」豁免"} {
+	for _, want := range []string{"2–4 个选项", "默认审核分类", "不受「不用问了」豁免"} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("规则 18 缺少 %q", want)
 		}
@@ -181,5 +181,45 @@ func TestRouterPromptDataBoundaryAndBudgetFields(t *testing.T) {
 	}
 	if strings.Contains(prompt, "`latest_run.outcome`") {
 		t.Fatal("提示词仍引用已移除的 latest_run.outcome")
+	}
+}
+
+// 计划 24.3：Router Prompt 是目标导向的负责人契约，不再维护逐事件/逐状态的
+// 程序化分支，也不能继续出现已退役的模型术语或影子模式说明。
+func TestRouterPromptIsGoalOrientedAndMatchesCurrentModel(t *testing.T) {
+	prompt := RouterDeveloperInstructions()
+	for _, want := range []string{
+		"对任务最终结果负责",
+		"主动组织工作直至完成",
+		"自己能够处理的问题直接处理",
+		"合理使用 Workflow、Runflow 和 Node",
+		"主动检查并解决执行中的异常",
+		"不确定且无法自行查明的重要事项才询问用户",
+		"不重复执行已经完成或结果尚未核实的操作",
+		"根据真实结果验收任务",
+		"安全和权限边界",
+		"pending / running / success / cancelled",
+		"pending_reason",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("目标导向提示词缺少「%s」", want)
+		}
+	}
+	for _, stale := range []string{
+		"实质性回答必须交给",
+		"每轮至少调用一个写入工具",
+		"先回复再交付",
+		"NodeRun",
+		"waiting_user",
+		"`queued`",
+		"最新一次尝试",
+		"尝试",
+		"本轮不会真正执行",
+		"规则 4",
+		"规则 17",
+	} {
+		if strings.Contains(prompt, stale) {
+			t.Fatalf("提示词仍残留过时或程序化内容「%s」", stale)
+		}
 	}
 }

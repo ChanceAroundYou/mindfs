@@ -61,8 +61,8 @@ func (s *ActivityService) ApplyRouteActions(ctx context.Context, decision *Route
 	if s.settledRunSucceeded(ctx, decision) {
 		state.settleSummarySeq = settleSummaryActionSeq(decision, task)
 	}
-	// 会话回合结算同样是收尾回合（prompt 规则 12 与 summaryTriggerAllowed 都这么
-	// 认定），但它没有 Run 可判定「真的跑成了」，所以判据换成「这一轮有没有真实
+	// 会话回合结算同样是收尾回合（与 summaryTriggerAllowed 同口径），但它没有 Run
+	// 可判定「真的跑成了」，所以判据换成「这一轮有没有真实
 	// 执行结果」：会话里跑过工具（decision.HadToolCalls）才把最后一条 say 提升成
 	// 总结；纯文本闲聊不提升 —— 每轮会话都结算，全升会把普通进度顶成卡片结论。
 	// 线上 #68 正是「Router 说对了、说了四条待决策项，但写成 progress，永远不落

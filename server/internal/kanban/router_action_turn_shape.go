@@ -59,10 +59,10 @@ func validateAskUserActionShape(brief *SituationBrief, action RouterAction) erro
 
 // validateSingleTurnAction 校验「必须独占」的动作与同轮其它动作的组合。
 //
-// 历史上 ask_user / silent 都只能是这一轮唯一的动作，而 router_prompt.md 规则 18
-// 又要求「出现待用户拍板的事项就同轮 router_ask_user」—— 两条规则自相矛盾：模型
-// 按规则 18 写了 summary + ask_user，被校验整轮 rejected，用户侧零可见（线上 5 条
-// 决策全是 `ask_user must be the only action`，task_79ce7b7a / task_7280e0df）。
+// 历史上 ask_user / silent 都只能是这一轮唯一的动作，而提问需要允许同轮写出
+// 结论与选择题 —— 两条约束曾自相矛盾：模型写了 summary + ask_user，被校验整轮
+// rejected，用户侧零可见（线上 5 条决策全是 `ask_user must be the only action`，
+// task_79ce7b7a / task_7280e0df）。
 //
 // 产品意图是 say 写结论、ask 写选择题，所以提问允许带**一个** say；silent 仍必须
 // 独占，任何「提问 + 执行/监管动作」的组合仍然整轮拒绝 —— 半套动作比没有动作更
