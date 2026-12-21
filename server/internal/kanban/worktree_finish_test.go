@@ -328,14 +328,17 @@ func mustTaskID(t *testing.T, svc *Service, rootID string) string {
 	return tasks[0].ID
 }
 
-func TestFinishTaskWorktreeDoesNotClobberConcurrentAuxFlags(t *testing.T) {
+func TestFinishTaskWorktreeDoesNotClobberConcurrentTaskFields(t *testing.T) {
 	// 第 4 步清 worktree 归属时如果拿开头的快照整行写回，会把合并那几秒里
-	// agent 写进来的 aux 标记一起覆盖掉（症状：明明报过 plan，任务上却是空的）。
+	// agent 写进来的任务字段一起覆盖掉（症状：明明报过错，任务上却是空的）。
+	// G-WTQ 后任务行只剩 last_error 一个易并发字段，用它替代旧 aux 旗验证。
 	ctx := context.Background()
 	svc, root, _, _ := finishFixture(t, "from worktree\n")
 	taskID := mustTaskID(t, svc, root.ID)
 	store, _ := svc.taskStore(root.ID)
-	markAuxFlags(t, ctx, store, taskID)
+	if err := store.UpdateTaskLastError(ctx, taskID, "agent 报的错"); err != nil {
+		t.Fatalf("UpdateTaskLastError: %v", err)
+	}
 
 	if _, err := svc.FinishTaskWorktree(ctx, FinishWorktreeInput{RootID: root.ID, TaskID: taskID}); err != nil {
 		t.Fatalf("FinishTaskWorktree: %v", err)
@@ -344,8 +347,8 @@ func TestFinishTaskWorktreeDoesNotClobberConcurrentAuxFlags(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if !after.Task.AuxFlags.HasPlan || !after.Task.AuxFlags.HasTodos {
-		t.Fatalf("concurrent aux flags were clobbered: %+v", after.Task.AuxFlags)
+	if after.Task.LastError != "agent 报的错" {
+		t.Fatalf("concurrent last_error was clobbered: %q", after.Task.LastError)
 	}
 	if after.Task.WorktreePath != "" {
 		t.Fatalf("worktree path should still be cleared, got %q", after.Task.WorktreePath)
@@ -376,17 +379,6 @@ func TestFinishTaskWorktreeDoesNotReportAnAlreadyDeletedBranchAsAWarning(t *test
 	}
 	if result.BranchSkipReason != "" {
 		t.Fatalf("an absent branch is not a warning, got %q", result.BranchSkipReason)
-	}
-}
-
-// markAuxFlags 模拟「合并那几秒里 agent 把 aux 标记写进了库」。
-// 走 UpdateTaskAuxFlags 而不是整行 UpdateTask —— 前者只碰 aux 几列，正是线上
-// live 路径写它们的方式。
-func markAuxFlags(t *testing.T, ctx context.Context, store *TaskStore, taskID string) {
-	t.Helper()
-	yes := true
-	if err := store.UpdateTaskAuxFlags(ctx, taskID, TaskAuxFlagsPatch{HasPlan: &yes, HasTodos: &yes}); err != nil {
-		t.Fatalf("mark aux flags: %v", err)
 	}
 }
 

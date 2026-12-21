@@ -131,19 +131,9 @@ func (h *WSHandler) handleSessionAnswerQuestion(ctx context.Context, conn *webso
 	// 答案已经交给 agent，任务对话里的同一张提问卡也要收口并写回答案；
 	// 否则会话侧答完，任务面板会一直停在 waiting_user。
 	h.AppContext.markTaskQuestionAnswered(ctx, rootID, key, toolUseID, answers)
-	if manager, err := h.AppContext.GetSessionManager(rootID); err == nil {
-		if sess, getErr := manager.Get(ctx, key, 0); getErr == nil && sess != nil && strings.TrimSpace(sess.TaskID) != "" {
-			if svc, svcErr := h.AppContext.GetKanbanService(); svcErr == nil {
-				value := false
-				if _, clearErr := svc.UpdateTaskAuxFlags(ctx, rootID, sess.TaskID, kanban.TaskAuxFlagsPatch{AskUserWaiting: &value}, "aux_ask_user_answered"); clearErr != nil {
-					log.Printf("[kanban] ask_user.answered.flag_clear.error root=%s task=%s session=%s err=%v", rootID, sess.TaskID, key, clearErr)
-				}
-			}
-		}
-	}
-	// 卡片回答 = 提问有了答案 ⇒ 会话级的"等你回答"到此为止。上面那条只清看板任务的
-	// aux 标记（且要求会话挂了任务），会话空心灯走的是另一条通道，必须在这里单独清，
-	// 否则答完仍是一条空心灯挂在列表上。
+	// 卡片回答 = 提问有了答案 ⇒ 会话级的"等你回答"到此为止。会话空心灯走的是
+	// 这条通道，必须在这里单独清，否则答完仍是一条空心灯挂在列表上。
+	// （worker ask 的任务侧真值源是 pending_asks，G-WTQ 前的 aux 旗已退役。）
 	h.AppContext.GetSessionStreamHub().MarkSessionAwaiting(rootID, key, "", false)
 	// 会话行的问号徽标（sessions.aux_ask_user_waiting）也必须在**提交答案这一刻**清。
 	// 原来只等 tool_call_update complete 才清（updateTaskAuxFlagsFromEvent 那条），

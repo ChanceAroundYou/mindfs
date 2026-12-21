@@ -406,7 +406,7 @@ func TestAutoFinishInfrastructureFailurePreservesTerminalTask(t *testing.T) {
 	}
 	waitForCondition(t, func() bool {
 		task, err := store.GetTask(ctx, taskID)
-		return err == nil && strings.TrimSpace(task.AuxFlags.SessionError) != ""
+		return err == nil && strings.TrimSpace(task.LastError) != ""
 	})
 	after, err := store.GetTask(ctx, taskID)
 	if err != nil {
@@ -416,8 +416,8 @@ func TestAutoFinishInfrastructureFailurePreservesTerminalTask(t *testing.T) {
 		t.Fatalf("auto-finish infrastructure failure altered terminal task: status %q→%q completed %q→%q",
 			before.Status, after.Status, before.CompletedAt, after.CompletedAt)
 	}
-	if strings.TrimSpace(after.AuxFlags.SessionError) == "" {
-		t.Fatal("auto-finish failure must remain visible in session_error")
+	if strings.TrimSpace(after.LastError) == "" {
+		t.Fatal("auto-finish failure must remain visible in last_error")
 	}
 	if _, err := os.Stat(worktreePath); err != nil {
 		t.Fatalf("auto-finish failure must leave worktree locatable: %v", err)

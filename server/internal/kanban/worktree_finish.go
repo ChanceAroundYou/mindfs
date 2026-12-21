@@ -381,9 +381,9 @@ func (s *Service) FinishTaskWorktree(ctx context.Context, in FinishWorktreeInput
 	// 前端 relatedWorktree 是任务优先（App.tsx），留着会让 git 面板去展开死目录。
 	//
 	// 列级 UPDATE（见 TaskStore.ClearWorktreeRefs）：上面那几步 git 命令要跑好几秒，
-	// 期间 agent 那边可能已经把 aux 标记（has_plan/has_todos/session_error）或
-	// worktree 归属写进库了。整行写回那份开头取的快照，会把这些并发写入一起覆盖掉 ——
-	// 症状是「agent 明明报过 plan，任务上却什么都没有」。
+	// 期间 agent 那边可能已经把 last_error 或 worktree 归属写进库了。整行写回那份
+	// 开头取的快照，会把这些并发写入一起覆盖掉 —— 症状是「agent 明明报过错，
+	// 任务上却什么都没有」。
 	if err := closeTaskWorktreeEntries(ctx, store, task.ID, worktreePath, branch, result.Commit); err != nil {
 		return result, err
 	}

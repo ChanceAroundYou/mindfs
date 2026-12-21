@@ -58,7 +58,7 @@ func (s *Service) ensureTaskWorktree(ctx context.Context, store *TaskStore, task
 			task.WorktreeRootID = task.RootID
 			task.WorktreePath = path
 			task.WorktreeBuilt = true
-			task.AuxFlags.SessionError = ""
+			task.LastError = ""
 			task.UpdatedAt = time.Now().UTC()
 			if err := store.SetWorktreeRefsAndTask(ctx, task); err != nil {
 				return task, err
@@ -132,7 +132,7 @@ func (s *Service) commitCreatedTaskWorktree(ctx context.Context, store *TaskStor
 	// 记住「建过」：之后清归属（收尾拆目录）会清掉路径，但不该把这条事实一起抹掉，
 	// 否则界面分不出「从没建过」和「建过、记录丢了」。
 	task.WorktreeBuilt = true
-	task.AuxFlags.SessionError = ""
+	task.LastError = ""
 	task.UpdatedAt = now
 	// 归属只有一个写入出口（SetWorktreeRefsAndTask），且与状态更新同一事务 ——
 	// 理由见 task_store.go 的 updateTaskCore。
@@ -197,7 +197,7 @@ func (s *Service) RebuildTaskWorktree(ctx context.Context, in MoveInput) (TaskDe
 	}
 	updated, err := s.rebuildDeletedTaskWorktree(ctx, store, task)
 	if err != nil {
-		// 失败原因记到任务上：卡片本来就会渲染 session_error，用户不必去翻日志
+		// 失败原因记到任务上：卡片本来就会渲染 last_error，用户不必去翻日志
 		// （典型是 branch already exists，需要他决定怎么处理那个分支）。
 		_ = s.recordTaskError(ctx, store, task, err.Error())
 		return store.GetDetail(ctx, task.ID)

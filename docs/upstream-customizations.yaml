@@ -1398,8 +1398,9 @@ groups:
       - server/internal/api/http_task_begin_finish.go:func (h *HTTPHandler) teardownFinishWorktree
       - server/internal/api/http_task_overview.go:func projectOverviewTask
       - server/internal/api/http_task_overview.go:type overviewTaskProjection
-      - server/internal/api/http_task_overview.go:type overviewAuxFlags
-      - server/internal/api/http_task_overview.go:func projectOverviewAuxFlags
+      # G-WTQ：aux_flags 投影已退役（TaskAuxFlags 删除），卡片错误只认 last_error；
+      # 锚点改钉投影里的 last_error 透传，防合上游时又退回手抄清单漏字段。
+      - server/internal/api/http_task_overview.go:LastError:         task.LastError,
       - server/internal/api/http_tasks.go:func (h *HTTPHandler) handleKanbanTaskFinishWorktree
       - server/internal/api/http_tasks_finish_teardown.go:type FinishTeardownReport
       - server/internal/kanban/worktree_finish.go:type FinishWorktreeDirty
@@ -10475,7 +10476,8 @@ groups:
       # 点归档后卡片落到「已结束 → 归档」且工作台隐藏、取消归档回到「完成」。
       - e2e/test_kanban_archive.py
     anchors:
-      - 'server/internal/kanban/types.go:ArchivedAt string       `json:"archived_at,omitempty"`'
+      # G-WTQ：AuxFlags 字段删除后 ArchivedAt 不再与它对齐，锚点按现行 gofmt 文本钉。
+      - 'server/internal/kanban/types.go:ArchivedAt string `json:"archived_at,omitempty"`'
       - 'server/internal/kanban/task_store_migrate.go:archived_at TEXT NOT NULL DEFAULT '''''
       - 'server/internal/kanban/task_store_migrate.go:ALTER TABLE tasks ADD COLUMN archived_at TEXT NOT NULL DEFAULT '''''
       - 'server/internal/kanban/task_store_migrate.go:archive_dismissed_at TEXT NOT NULL DEFAULT '''''
@@ -17543,7 +17545,9 @@ groups:
       - 'server/internal/kanban/activity_router_questions.go:s.notifyTaskCard(ctx, taskID)'
       - 'server/internal/kanban/activity_router_questions.go:s.markTurnTaskRunning(ctx, taskID)'
       - 'server/internal/kanban/service_task_prompts.go:for taskID := range touched {'
-      - 'server/internal/api/appcontext_task_prompt.go:kanban.TaskAuxFlagsPatch{AskUserWaiting: &no}'
+      # G-WTQ：收口不再写任务行 aux 旗（TaskAuxFlags 退役），worker ask 真值源是
+      # pending_asks，随卡状态一起退场；锚点改钉收口调用本身。
+      - 'server/internal/api/appcontext_task_prompt.go:closed, err := activityService.CloseOpenTaskQuestions(ctx, sessionKey, reason)'
       - 'web/src/components/session/AskUserQuestionCard.tsx:data-testid="ask-user-state"'
       - 'web/src/components/task/TaskQuestionCard.tsx:const closed = normalized === "cancelled" || normalized === "failed";'
       - 'web/tests/task-ask-state.test.mjs:test("已答复的提问卡标 answered 并显示答案摘要", () => {'
@@ -25147,6 +25151,11 @@ groups:
       - server/internal/kanban/task_pending_list.go
       - server/internal/kanban/task_store_scan.go
       - server/internal/kanban/task_store_write.go
+      # G-WTQ：TaskAuxFlags 退役 + aux_session_error → last_error 统一。
+      # retire 文件做旧库折叠/DROP 迁移；runflow 收尾测试钉并发字段不被整行写回覆盖。
+      - server/internal/kanban/task_store_aux_retire.go
+      - server/internal/kanban/task_store_aux_retire_test.go
+      - server/internal/kanban/worktree_finish_runflow_test.go
       - server/internal/kanban/task_started_at_test.go
       - server/app/approval_recovery.go
       - server/app/approval_recovery_test.go

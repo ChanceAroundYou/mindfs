@@ -14,7 +14,7 @@ import (
 // 策略（spec「多 worktree 与自动合并」）：
 //   - 成功 → registry state=merged（+ 可选关目录删分支），合并提交落到集成分支；
 //   - 冲突 → registry state=needs_user + task_activities 落一行 merge_conflict
-//     activity + 任务卡片 session_error，两分支都保留，**不自动解、不 stash、
+//     activity + 任务卡片 last_error，两分支都保留，**不自动解、不 stash、
 //     不覆盖用户改动**（gitview.MergeBranch 撞冲突后停在 MERGE_HEAD，本文件不做
 //     abort/stash 任何收尾动作；用户解完冲突提交后重跑本方法即可收敛）；
 //   - 主 checkout 脏 → 直接返回脏错误（同 FinishTaskWorktree 口径：那是「你自己
@@ -261,7 +261,7 @@ func (s *Service) handleAutoMergeError(ctx context.Context, store *TaskStore, ta
 		if err != nil {
 			return AutoMergeWorktreeResult{}, err
 		}
-		// merge_conflict activity（WP-01 留言板时间线）+ 卡片 session_error。
+		// merge_conflict activity（WP-01 留言板时间线）+ 卡片 last_error。
 		// 两者都 best-effort：activity 失败不吞掉冲突本身（registry 已记）。
 		if _, err := store.InsertMergeConflictActivity(ctx, task.ID, entry.WorktreeID, entry.Branch, strings.Join(conflictFiles, ", ")); err != nil {
 			// activity 表不存在（库未迁 comments）时不致命：registry needs_user 仍在。

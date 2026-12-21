@@ -21,7 +21,6 @@ import { attentionSeverityColor, normalizeAttentionSeverity } from "./ActivityMe
 import { activityMetaPillStyle } from "./ActivityTypeTag";
 import {
   TASK_CONTROL_GAP,
-  TaskPlanAuxIcon,
   TaskRouterAlertIcon,
   TaskRouterAskIcon,
   TaskSessionErrorIcon,
@@ -97,8 +96,7 @@ export function TaskCardRows({
   const { t } = useI18n();
   const nodeColor = getNodeColor(String(task.root_id || "")) || "";
   const sessionPending = sessionKeys.some((key) => !!sessionByKey[key]?.pending);
-  const auxFlags = task.aux_flags || {};
-  const sessionErrorRaw = auxFlags.session_error || task.last_error;
+  const sessionErrorRaw = task.last_error || "";
   const sessionError = parseTaskSessionErrorMessage(sessionErrorRaw);
   const sessionErrorDetails = parseTaskSessionErrorDetails(sessionErrorRaw);
   // 统一待办/提醒入口：所有来源先归一到稳定活动/目标 ID，再按固定优先级去重。
@@ -157,12 +155,9 @@ export function TaskCardRows({
         return null;
     }
   };
-  const auxBadges = [
-    ...todoEntries.map(reminderBadge),
-    auxFlags.has_plan ? { id: "aux:plan", key: "plan", label: t("task.hasPlan"), icon: <TaskPlanAuxIcon color={nodeColor || undefined} />, attention: false } : null,
-    auxFlags.has_todos ? { id: "aux:todos", key: "todos", label: t("task.hasTodos"), icon: renderToolIcon("todo"), attention: false } : null,
-    auxFlags.has_task ? { id: "aux:task", key: "task", label: t("task.hasTask"), icon: renderToolIcon("task"), attention: false } : null,
-  ].filter((item): item is { id: string; key: string; label: string; icon: React.ReactNode; attention: boolean } => Boolean(item));
+  const auxBadges = todoEntries.map(reminderBadge).filter(
+    (item): item is { id: string; key: string; label: string; icon: React.ReactNode; attention: boolean } => Boolean(item),
+  );
   const statusText = taskStatusLabel(task.status || "", t);
   // 徽标说的是「**现在**有没有 worktree」，不是「当初要不要建树」。create_worktree
   // 是创建时的配置，永久为 true；收尾之后它一点没变，于是徽标照样显示绿色 worktree，

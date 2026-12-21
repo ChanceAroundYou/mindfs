@@ -70,8 +70,8 @@ func TestRecordFinishOutcomeWaitsForTeardown(t *testing.T) {
 	if task.Status != StatusWaitingUser {
 		t.Fatalf("status = %q, want waiting_user after teardown failure", task.Status)
 	}
-	if !strings.Contains(task.AuxFlags.SessionError, "worktree") {
-		t.Fatalf("session_error = %q, want teardown failure reason", task.AuxFlags.SessionError)
+	if !strings.Contains(task.LastError, "worktree") {
+		t.Fatalf("last_error = %q, want teardown failure reason", task.LastError)
 	}
 	assertLatestFinishEvent(t, store, taskID, "finish_teardown_failed")
 

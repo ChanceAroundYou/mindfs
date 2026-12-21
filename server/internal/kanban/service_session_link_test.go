@@ -117,7 +117,7 @@ func TestTaskNameFromSessionStripsNumberSuffix(t *testing.T) {
 	}
 }
 
-// 删会话时清空任务链接：会话没了，任务不能再指向它，且要在 aux_session_error 留痕。
+// 删会话时清空任务链接：会话没了，任务不能再指向它，且要在 last_error 留痕。
 func TestDetachFromSessionClearsTaskLink(t *testing.T) {
 	ctx := context.Background()
 	svc, root := newTestService(t, nil)
@@ -147,19 +147,19 @@ func TestDetachFromSessionClearsTaskLink(t *testing.T) {
 	if got.Task.MainSessionKey != "" {
 		t.Fatalf("main_session_key should be cleared, got %q", got.Task.MainSessionKey)
 	}
-	if strings.TrimSpace(got.Task.AuxFlags.SessionError) == "" {
-		t.Fatal("expected session_error trace left on the task")
+	if strings.TrimSpace(got.Task.LastError) == "" {
+		t.Fatal("expected last_error trace left on the task")
 	}
 	// 留痕要能被前端解析：形状是 {"message":..., "data":[...]}
 	var notice struct {
 		Message string   `json:"message"`
 		Data    []string `json:"data"`
 	}
-	if err := json.Unmarshal([]byte(got.Task.AuxFlags.SessionError), &notice); err != nil {
-		t.Fatalf("session_error is not the expected JSON shape: %v (%q)", err, got.Task.AuxFlags.SessionError)
+	if err := json.Unmarshal([]byte(got.Task.LastError), &notice); err != nil {
+		t.Fatalf("last_error is not the expected JSON shape: %v (%q)", err, got.Task.LastError)
 	}
 	if strings.TrimSpace(notice.Message) == "" {
-		t.Fatalf("session_error.message empty: %q", got.Task.AuxFlags.SessionError)
+		t.Fatalf("last_error.message empty: %q", got.Task.LastError)
 	}
 }
 
@@ -338,8 +338,8 @@ func TestDetachFromSessionClearsTheRouterBindingWhenNoExecutionSideRefers(t *tes
 	if !changed {
 		t.Fatal("expected task updated：Router 绑定也指向这条已删会话")
 	}
-	if strings.TrimSpace(got.Task.AuxFlags.SessionError) == "" {
-		t.Fatal("expected session_error trace left on the task")
+	if strings.TrimSpace(got.Task.LastError) == "" {
+		t.Fatal("expected last_error trace left on the task")
 	}
 	left := routerSessionKey(t, store, detail.Task.ID)
 	if strings.TrimSpace(left) != "" {

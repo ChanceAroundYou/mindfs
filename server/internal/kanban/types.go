@@ -54,15 +54,18 @@ type Task struct {
 	// StartedAt 是任务第一次进入执行的时间；空值表示任务仍停在「未开始」。
 	// 与 Status=pending 一起区分看板的未开始 / 待处理两列（Plan 15.1）。
 	StartedAt string `json:"started_at,omitempty"`
-	// LastError 是任务最近一次失败或取消原因，供卡片解释终态/待处理状态。
+	// LastError 是任务唯一错误字段（G-WTQ）：收尾失败、worktree 冲突、关联会话
+	// 被删等任务级错误都落在这里，供卡片解释终态/待处理状态。旧的
+	// aux_flags.session_error 已折叠进本字段，aux 徽标列整体退役 ——
+	// 「等你回答」由 pending_asks 派生，plan/todo/task 徽标随列删除。
 	LastError string `json:"last_error,omitempty"`
 	// RouterAlert 是任务卡角标（W3-4）：Router 还没处理完的巡检/恢复事件。
 	// 派生值，不落库 —— 由事件账本状态现算（见 task_router_alert.go），
 	// 处理完自然消失。
 	RouterAlert *TaskRouterAlert `json:"router_alert,omitempty"`
 	// RouterAsk 是任务卡上的 Router 提问角标：Router 自己派发的 ask
-	// （session_key 为空的 waiting_user 提问卡）。会话 worker 透传的 ask 走
-	// AuxFlags.AskUserWaiting，两者分源，不互相置位。派生值，不落库。
+	// （session_key 为空的 waiting_user 提问卡）。会话 worker 透传的 ask
+	// 统一走 PendingAsks（G-WTQ），不再落 aux 徽标。派生值，不落库。
 	RouterAsk *TaskRouterAsk `json:"router_ask,omitempty"`
 	// LatestAttention 是该任务最新一条可见提醒（attention），severity 决定卡片
 	// 着色。派生值，不落库；空 severity 由前端按 info 处理，兼容存量行。
@@ -70,7 +73,7 @@ type Task struct {
 	// PendingApproval 是该任务当前等待用户处理的审批/提问卡：工作流 human_gate
 	// 的等待审批，或 Router 自己派发的提问。RouterAsk 的口径只认 type=question，
 	// gate 是 type=human_gate —— 卡片需要两者合一才知道「这张卡在等你动手」。
-	// 派生值，不落库；会话 worker 透传的 ask 仍走 AuxFlags.AskUserWaiting。
+	// 派生值，不落库；会话 worker 透传的 ask 统一走 PendingAsks（G-WTQ）。
 	PendingApproval *TaskPendingApproval `json:"pending_approval,omitempty"`
 	WorktreeRootID  string               `json:"worktree_root_id,omitempty"`
 	WorktreePath    string               `json:"worktree_path,omitempty"`
@@ -92,8 +95,7 @@ type Task struct {
 	// ArchivedAt 非空 = 已归档。归档只是任务自己的标记：卡片从工作台隐藏、留在
 	// 看板「已结束 → 归档」子组；级联到相关会话时同样只打标记，绝不删后代会话。
 	// 取消归档只清这一列，不会反过来解开会话的归档标记。
-	ArchivedAt string       `json:"archived_at,omitempty"`
-	AuxFlags   TaskAuxFlags `json:"aux_flags"`
+	ArchivedAt string `json:"archived_at,omitempty"`
 	// WorktreeMissing 是**派生**字段，不落库：序列化时按 WorktreePath 此刻是否还是
 	// 目录算出来。worktree 目录会事后被删（DELETE /api/git/worktrees、
 	// wt-finish.sh cleanup、手工 rm），而 WorktreePath 全仓只有 ensureTaskWorktree
@@ -169,22 +171,6 @@ func (t Task) MarshalJSON() ([]byte, error) {
 	out := alias(t.PublicState())
 	out.WorktreeMissing = t.WorktreeMissingNow()
 	return json.Marshal(out)
-}
-
-type TaskAuxFlags struct {
-	AskUserWaiting bool   `json:"ask_user_waiting"`
-	HasPlan        bool   `json:"has_plan"`
-	HasTodos       bool   `json:"has_todos"`
-	HasTask        bool   `json:"has_task"`
-	SessionError   string `json:"session_error,omitempty"`
-}
-
-type TaskAuxFlagsPatch struct {
-	AskUserWaiting *bool
-	HasPlan        *bool
-	HasTodos       *bool
-	HasTask        *bool
-	SessionError   *string
 }
 
 type TaskEvent struct {

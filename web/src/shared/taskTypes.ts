@@ -96,13 +96,6 @@ export type KanbanTask = {
    * 见 services/task/routing.ts 与 useWorkspaceBoard 的扇出打标。
    */
   _nodeId?: string;
-  aux_flags?: {
-    ask_user_waiting?: boolean;
-    has_plan?: boolean;
-    has_todos?: boolean;
-    has_task?: boolean;
-    session_error?: string;
-  };
   /**
    * Router 还没处理完的巡检/恢复事件（后端派生字段，不落库）。
    * `kind` 只会是 `turn_interrupted` / `turn_stalled`；处理后服务端不再下发。
@@ -114,8 +107,8 @@ export type KanbanTask = {
   };
   /**
    * Router 自己派发的提问（后端派生字段，不落库）。与会话 worker 透传的 ask
-   * （`aux_flags.ask_user_waiting`）分源：这里只认 `session_key` 为空的
-   * `waiting_user` 提问卡。
+   * 分源：这里只认 `session_key` 为空的 `waiting_user` 提问卡。worker 透传的
+   * ask 走统一待办 `pending_asks`（source=session，G-WTQ 前的 aux_flags 已退役）。
    */
   router_ask?: {
     count?: number;
@@ -135,7 +128,7 @@ export type KanbanTask = {
    * 等你在任务里动手的审批/提问（后端派生字段，不落库）。`kind` 为 `gate`
    * （工作流 human_gate 审批）或 `question`（Router 提问）。`router_ask` 只认
    * `question`，这张卡是它和 gate 的合一口径；会话 worker 透传的 ask 仍走
-   * `aux_flags.ask_user_waiting`。
+   * `pending_asks`（source=session）。
    */
   pending_approval?: {
     kind?: string;

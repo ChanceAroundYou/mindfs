@@ -192,7 +192,9 @@ FROM runflow_nodes WHERE runflow_id = ? AND graph_node_id = ?`, runID, nodeID).S
 	outcome, newState, _, _, _, detail = legacyMigrationTestAudit(t, workDB, "task", "task-failed")
 	if outcome != "migrated" || newState != "cancelled" ||
 		detail["failure_reason"] != "legacy failure: unit tests failed" ||
-		detail["last_error"] != "legacy transport failure" || detail["last_error_source"] != "aux_session_error" {
+		detail["last_error"] != "legacy transport failure" {
+		// G-WTQ 后 aux_session_error 的折叠发生在 MigrateTaskSchema（退役迁移），
+		// 演练读到的 last_error 已是折叠值，不再有 aux_session_error 这个 source 标记。
 		t.Fatalf("failed task audit mismatch: %s %s %+v", outcome, newState, detail)
 	}
 	outcome, newState, _, _, _, detail = legacyMigrationTestAudit(t, workDB, "task", "task-paused")

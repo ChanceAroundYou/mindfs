@@ -212,8 +212,6 @@ func (s *TaskStore) UpdateTaskStatus(ctx context.Context, taskID, status string,
 	if completed {
 		set = append(set, "completed_at = ?")
 		args = append(args, now)
-		set = append(set, "aux_ask_user_waiting = ?")
-		args = append(args, 0)
 	}
 	// 归档只属于终态任务：任何把任务拉回非终态的写入（重开、恢复、新的执行轮）
 	// 都必须顺手清掉归档标记，否则卡片会「明明在跑却躺在归档组里」。
@@ -275,35 +273,13 @@ func (s *TaskStore) ReplaceTaskResultSummaryIfUnchanged(ctx context.Context, tas
 	return n > 0, nil
 }
 
-func (s *TaskStore) UpdateTaskAuxFlags(ctx context.Context, taskID string, patch TaskAuxFlagsPatch) error {
+// UpdateTaskLastError 写任务的唯一错误字段（G-WTQ：原 aux_flags.session_error
+// 通道折叠进 last_error，其余徽标位随 TaskAuxFlags 退役）。空串 = 清除。
+func (s *TaskStore) UpdateTaskLastError(ctx context.Context, taskID, lastError string) error {
 	now := s.now().UTC().Format(time.RFC3339Nano)
-	set := []string{"updated_at = ?"}
-	args := []any{now}
-	if patch.AskUserWaiting != nil {
-		set = append(set, "aux_ask_user_waiting = ?")
-		args = append(args, boolInt(*patch.AskUserWaiting))
-	}
-	if patch.HasPlan != nil {
-		set = append(set, "aux_has_plan = ?")
-		args = append(args, boolInt(*patch.HasPlan))
-	}
-	if patch.HasTodos != nil {
-		set = append(set, "aux_has_todos = ?")
-		args = append(args, boolInt(*patch.HasTodos))
-	}
-	if patch.HasTask != nil {
-		set = append(set, "aux_has_task = ?")
-		args = append(args, boolInt(*patch.HasTask))
-	}
-	if patch.SessionError != nil {
-		set = append(set, "aux_session_error = ?")
-		args = append(args, strings.TrimSpace(*patch.SessionError))
-	}
-	if len(set) == 1 {
-		return nil
-	}
-	args = append(args, strings.TrimSpace(taskID))
-	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET `+strings.Join(set, ", ")+` WHERE id = ?`, args...)
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE tasks SET last_error = ?, updated_at = ? WHERE id = ?`,
+		strings.TrimSpace(lastError), now, strings.TrimSpace(taskID))
 	return err
 }
 

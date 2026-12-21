@@ -359,30 +359,24 @@ func taskEngineTx(ctx context.Context, tx *sql.Tx, taskID string) (string, strin
 // legacyTaskSelectColumns / scanLegacyTaskRow 是迁移专用的读取路径：
 // 线上模型不再有 task_stages_json / task_type / current_stage_index，
 // 但旧库的行还在，迁移必须能读到它们。
-const legacyTaskSelectColumns = "id, task_number, root_id, task_template_id, task_template_name, create_worktree, worktree_branch_mode, worktree_branch, status, main_session_key, worktree_root_id, worktree_path, worktree_built, aux_ask_user_waiting, aux_has_plan, aux_has_todos, aux_has_task, aux_session_error, labels_json, created_at, updated_at, completed_at, name, task_stages_json, task_type"
+// aux 徽标列不在读取范围内：G-WTQ 后它们已退役（值折叠进 last_error），且
+// migrateSchema 先于本转换跑、列已被 DROP —— 再选它们会让旧库转换炸掉。
+const legacyTaskSelectColumns = "id, task_number, root_id, task_template_id, task_template_name, create_worktree, worktree_branch_mode, worktree_branch, status, main_session_key, worktree_root_id, worktree_path, worktree_built, labels_json, created_at, updated_at, completed_at, name, task_stages_json, task_type"
 
 func scanLegacyTaskRow(row interface{ Scan(dest ...any) error }) (legacyTaskRow, error) {
 	var out legacyTaskRow
-	var createWorktree, askUserWaiting, hasPlan, hasTodos, hasTask, worktreeBuilt int
-	var sessionError, labels, stagesJSON, created, updated string
+	var createWorktree, worktreeBuilt int
+	var labels, stagesJSON, created, updated string
 	if err := row.Scan(
 		&out.ID, &out.TaskNumber, &out.RootID, &out.TaskTemplateID, &out.TaskTemplateName,
 		&createWorktree, &out.WorktreeBranchMode, &out.WorktreeBranch, &out.Status, &out.MainSessionKey,
 		&out.WorktreeRootID, &out.WorktreePath, &worktreeBuilt,
-		&askUserWaiting, &hasPlan, &hasTodos, &hasTask, &sessionError,
 		&labels, &created, &updated, &out.CompletedAt, &out.Name, &stagesJSON, &out.TaskType,
 	); err != nil {
 		return legacyTaskRow{}, err
 	}
 	out.CreateWorktree = createWorktree != 0
 	out.WorktreeBuilt = worktreeBuilt != 0 || strings.TrimSpace(out.WorktreePath) != ""
-	out.AuxFlags = TaskAuxFlags{
-		AskUserWaiting: askUserWaiting != 0,
-		HasPlan:        hasPlan != 0,
-		HasTodos:       hasTodos != 0,
-		HasTask:        hasTask != 0,
-		SessionError:   strings.TrimSpace(sessionError),
-	}
 	_ = json.Unmarshal([]byte(labels), &out.Labels)
 	if strings.TrimSpace(stagesJSON) != "" && stagesJSON != "[]" {
 		_ = json.Unmarshal([]byte(stagesJSON), &out.Stages)

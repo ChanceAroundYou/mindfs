@@ -11,11 +11,11 @@ import (
 //
 // 判据与会话 worker 透传的 ask 不同：
 //   - Router 自己派发的提问卡由 applyRouteAskUser 落库，session_key 为空（Router
-//     不在任何会话里），且不写 aux_flags.ask_user_waiting；
-//   - worker 透传的 ask 是会话里的 tool call 提问卡，session_key 非空，卡片走
-//     AuxFlags.AskUserWaiting。
+//     不在任何会话里）；
+//   - worker 透传的 ask 是会话里的 tool call 提问卡，session_key 非空，真值源是
+//     pending_asks（G-WTQ 前还写过 aux_flags.ask_user_waiting，该旗已退役）。
 //
-// 两者同时存在时各显示各的：这里只报 Router 侧，永不读写 aux flag。
+// 两者同时存在时各显示各的：这里只报 Router 侧。
 type TaskRouterAsk struct {
 	Count int `json:"count"`
 	// Since 是本任务最早一张仍未回答的 Router 提问卡时间。

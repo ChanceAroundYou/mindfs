@@ -27,18 +27,20 @@ WITH evidence AS (
  UNION ALL
  SELECT task_id, created_at FROM task_activities WHERE type = 'question' AND created_at <> ''
 ), first_seen AS (SELECT task_id, MIN(at) AS first_at FROM evidence GROUP BY task_id)
-SELECT id, status, result_summary, main_session_key, started_at, aux_session_error, last_error,
+SELECT id, status, result_summary, main_session_key, started_at, last_error,
        COALESCE(first_at, ''), created_at
 FROM tasks LEFT JOIN first_seen ON first_seen.task_id = tasks.id ORDER BY id`)
 	if err != nil {
 		return phase, err
 	}
-	type taskRow struct{ id, status, reason, mainSession, startedAt, auxError, lastError, firstAt, createdAt string }
+	// G-WTQ：历史库的 aux_session_error 已由 MigrateTaskSchema 的退役折叠并入
+	// last_error，再 DROP；这里不再读 aux 列（列已不在），折叠语义与原 fallback 相同。
+	type taskRow struct{ id, status, reason, mainSession, startedAt, lastError, firstAt, createdAt string }
 	var tasks []taskRow
 	for rows.Next() {
 		var task taskRow
 		if err := rows.Scan(&task.id, &task.status, &task.reason, &task.mainSession,
-			&task.startedAt, &task.auxError, &task.lastError, &task.firstAt, &task.createdAt); err != nil {
+			&task.startedAt, &task.lastError, &task.firstAt, &task.createdAt); err != nil {
 			rows.Close()
 			return phase, err
 		}
@@ -132,10 +134,7 @@ FROM tasks LEFT JOIN first_seen ON first_seen.task_id = tasks.id ORDER BY id`)
 		}
 		mappedLastError := task.lastError
 		if strings.TrimSpace(mappedLastError) == "" {
-			if strings.TrimSpace(task.auxError) != "" {
-				mappedLastError = task.auxError
-				detail["last_error_source"] = "aux_session_error"
-			} else if (old == "fail" || old == "failed") && strings.TrimSpace(task.reason) != "" {
+			if (old == "fail" || old == "failed") && strings.TrimSpace(task.reason) != "" {
 				mappedLastError = task.reason
 				detail["last_error_source"] = "result_summary"
 			}

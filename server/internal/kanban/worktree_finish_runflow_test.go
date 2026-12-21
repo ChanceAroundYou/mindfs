@@ -136,8 +136,8 @@ func TestBeginFinishWorktreeRunsDirectFinishTurnWithoutRunflow(t *testing.T) {
 		t.Fatalf("direct finish created %d workflow runs, want none", len(runs))
 	}
 	got := mustGetTask(t, svc, root.ID, taskID)
-	if got.AuxFlags.SessionError != "" {
-		t.Fatalf("successful direct finish left session error: %q", got.AuxFlags.SessionError)
+	if got.LastError != "" {
+		t.Fatalf("successful direct finish left session error: %q", got.LastError)
 	}
 }
 
@@ -165,7 +165,7 @@ func TestBeginFinishWorktreeFailsExplicitlyWhenGitFactsRemain(t *testing.T) {
 	if task.Status != StatusWaitingUser {
 		t.Fatalf("task status = %q, want waiting_user", task.Status)
 	}
-	if strings.TrimSpace(task.AuxFlags.SessionError) == "" {
+	if strings.TrimSpace(task.LastError) == "" {
 		t.Fatal("finish claimed done without Git facts, want visible failure")
 	}
 	store, err := svc.taskStore(root.ID)

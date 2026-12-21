@@ -64,8 +64,7 @@ export type SessionItem = {
   worktree_active?: boolean;
   /** 会话的工作目录（cwd），空 = 项目主 checkout。见 shared/sessionTypes.ts 的同名字段。 */
   work_dir?: string;
-  // aux_flags 是会话行的内容徽标数据源（G-AD）：toSessionItem 从列表 payload 透传，
-  // 与 sessionListTypes.SessionItem 的同名字段同义（WS 增量另见 realtimeWsSessionMeta）。
+  // aux_flags 是会话行的内容徽标数据源（G-AD）：toSessionItem 从列表 payload 透传（WS 增量另见 realtimeWsSessionMeta）。
   aux_flags?: SessionAuxFlags;
   exchanges?: Array<{
     seq?: number;
@@ -341,13 +340,15 @@ export function normalizeSessionAuxFlags(value: unknown): SessionAuxFlags | unde
     return undefined;
   }
   const raw = value as Record<string, unknown>;
-  const error = typeof raw.session_error === "string" ? raw.session_error.trim() : "";
+  // G-WTQ：错误字段改名 last_error；历史 payload / 缓存里的 session_error 仍按旧名读。
+  const rawError = typeof raw.last_error === "string" ? raw.last_error : raw.session_error;
+  const error = typeof rawError === "string" ? rawError.trim() : "";
   const flags: SessionAuxFlags = {
     ask_user_waiting: raw.ask_user_waiting === true,
     has_plan: raw.has_plan === true,
     has_todos: raw.has_todos === true,
     has_task: raw.has_task === true,
-    ...(error ? { session_error: error } : {}),
+    ...(error ? { last_error: error } : {}),
   };
   if (!flags.ask_user_waiting && !flags.has_plan && !flags.has_todos && !flags.has_task && !error) {
     return undefined;

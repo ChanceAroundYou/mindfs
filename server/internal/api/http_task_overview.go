@@ -2,7 +2,6 @@ package api
 
 import (
 	"net/http"
-	"strings"
 	"time"
 
 	"mindfs/server/internal/kanban"
@@ -60,15 +59,9 @@ type overviewTaskProjection struct {
 	WorktreePath    string `json:"worktree_path,omitempty"`
 	WorktreeBuilt   bool   `json:"worktree_built,omitempty"`
 	WorktreeMissing bool   `json:"worktree_missing,omitempty"`
-	// AuxFlags 是卡片的辅助徽标来源（has_plan / has_todos / session_error / ask_user_waiting）。
-	//
-	// 指针 + omitempty：全空时整个键不出现。用值类型的话 kanban.TaskAuxFlags 的四个
-	// 布尔都没有 omitempty，每条任务都会挂一个 {"ask_user_waiting":false,...} 的固定
-	// 开销 —— 跨节点扇出下这是纯浪费，而且前端本来就读 `?? false`。
-	AuxFlags *overviewAuxFlags `json:"aux_flags,omitempty"`
 	// RouterAsk / LatestAttention 是卡片上的两类 Router 来源标记：
-	// Router 自己派发的提问（与 aux_flags.ask_user_waiting 分源）和最新一条
-	// 分级提醒。派生自 activity 行，随列表一起下发，否则工作台卡片会少标记。
+	// Router 自己派发的提问（worker ask 走 PendingAsks，G-WTQ 前的 aux_flags 已退役）
+	// 和最新一条分级提醒。派生自 activity 行，随列表一起下发，否则工作台卡片会少标记。
 	RouterAsk       *overviewRouterAsk       `json:"router_ask,omitempty"`
 	LatestAttention *overviewLatestAttention `json:"latest_attention,omitempty"`
 }
@@ -83,18 +76,6 @@ type overviewLatestAttention struct {
 	Body      string `json:"body"`
 	Severity  string `json:"severity,omitempty"`
 	CreatedAt string `json:"created_at,omitempty"`
-}
-
-// overviewAuxFlags 是辅助徽标的卡片视图。
-//
-// 刻意不复用 kanban.TaskAuxFlags：那个结构体的布尔没有 omitempty（单任务详情与
-// 项目看板共用，加 omitempty 会连带改变那两处的响应形状）。
-type overviewAuxFlags struct {
-	AskUserWaiting bool   `json:"ask_user_waiting,omitempty"`
-	HasPlan        bool   `json:"has_plan,omitempty"`
-	HasTodos       bool   `json:"has_todos,omitempty"`
-	HasTask        bool   `json:"has_task,omitempty"`
-	SessionError   string `json:"session_error,omitempty"`
 }
 
 // projectOverviewTask 把 kanban.Task 压成工作台真正读的字段集。
@@ -124,7 +105,6 @@ func projectOverviewTask(task kanban.Task) overviewTaskProjection {
 		WorktreePath:      task.WorktreePath,
 		WorktreeBuilt:     task.WorktreeBuilt,
 		WorktreeMissing:   task.WorktreeMissingNow(),
-		AuxFlags:          projectOverviewAuxFlags(task.AuxFlags),
 		RouterAsk:         projectOverviewRouterAsk(task.RouterAsk),
 		LatestAttention:   projectOverviewLatestAttention(task.LatestAttention),
 	}
@@ -142,22 +122,6 @@ func projectOverviewLatestAttention(attention *kanban.TaskLatestAttention) *over
 		return nil
 	}
 	return &overviewLatestAttention{Body: attention.Body, Severity: attention.Severity, CreatedAt: attention.CreatedAt}
-}
-
-// projectOverviewAuxFlags 把辅助标记压成卡片视图；一个标记都没有时返回 nil
-// （omitempty 让键整个消失，而不是留一个空对象）。
-func projectOverviewAuxFlags(flags kanban.TaskAuxFlags) *overviewAuxFlags {
-	if !flags.AskUserWaiting && !flags.HasPlan && !flags.HasTodos && !flags.HasTask &&
-		strings.TrimSpace(flags.SessionError) == "" {
-		return nil
-	}
-	return &overviewAuxFlags{
-		AskUserWaiting: flags.AskUserWaiting,
-		HasPlan:        flags.HasPlan,
-		HasTodos:       flags.HasTodos,
-		HasTask:        flags.HasTask,
-		SessionError:   flags.SessionError,
-	}
 }
 
 func (h *HTTPHandler) handleKanbanTasksOverview(w http.ResponseWriter, r *http.Request) {

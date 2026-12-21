@@ -138,7 +138,7 @@ export async function archiveTask(rootId: string, taskId: string, archived: bool
  *
  * 显式动作，服务端不自动重建：目录没了之后那个分支可能还在（代码还在分支上）也可能已经
  * 跟着删了，自动重建等于替用户做这个决定。失败（如 branch already exists）已经把原因
- * 记到任务的 session_error 上，所以这里照样 resolve，由调用方刷详情看那条错误。
+ * 记到任务的 last_error 上，所以这里照样 resolve，由调用方刷详情看那条错误。
  */
 export async function rebuildTaskWorktree(rootId: string, taskId: string, nodeId?: string): Promise<TaskDetail> {
   return protectedJSON<TaskDetail>(appURL(`/api/tasks/${encodeURIComponent(taskId)}/rebuild-worktree`, undefined, nodeId), {

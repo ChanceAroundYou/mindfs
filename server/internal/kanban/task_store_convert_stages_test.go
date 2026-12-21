@@ -11,6 +11,7 @@ import (
 
 // seedLegacyStageTask 直接写冻结列，模拟迁移前的历史任务。
 // 生产写入路径已经完全不再碰这些列，所以这里也不经过 insertTask。
+// aux 徽标列已随 G-WTQ 退役，不在模拟范围内。
 func seedLegacyStageTask(t *testing.T, store *TaskStore, taskID string, status string, stages []legacyStageTemplate, runs []legacyStageRun) {
 	t.Helper()
 	ctx := context.Background()
@@ -19,7 +20,7 @@ func seedLegacyStageTask(t *testing.T, store *TaskStore, taskID string, status s
 	if err != nil {
 		t.Fatalf("marshal stages: %v", err)
 	}
-	if _, err := store.db.ExecContext(ctx, `INSERT INTO tasks (id, task_number, root_id, task_template_id, task_template_name, template_snapshot_json, create_worktree, worktree_branch_mode, worktree_branch, current_stage_index, status, main_session_key, worktree_root_id, worktree_path, worktree_built, aux_ask_user_waiting, aux_has_plan, aux_has_todos, aux_has_task, aux_session_error, labels_json, created_at, updated_at, completed_at, name, task_stages_json, task_type) VALUES (?, 1, ?, '', '', '', 0, '', '', 0, ?, '', '', '', 0, 0, 0, 0, 0, '', '[]', ?, ?, ?, '历史任务', ?, 'stage')`,
+	if _, err := store.db.ExecContext(ctx, `INSERT INTO tasks (id, task_number, root_id, task_template_id, task_template_name, template_snapshot_json, create_worktree, worktree_branch_mode, worktree_branch, current_stage_index, status, main_session_key, worktree_root_id, worktree_path, worktree_built, labels_json, created_at, updated_at, completed_at, name, task_stages_json, task_type) VALUES (?, 1, ?, '', '', '', 0, '', '', 0, ?, '', '', '', 0, '[]', ?, ?, ?, '历史任务', ?, 'stage')`,
 		taskID, store.root.ID, status, now.Format(time.RFC3339Nano), now.Add(2*time.Hour).Format(time.RFC3339Nano), now.Add(2*time.Hour).Format(time.RFC3339Nano), string(stagesJSON)); err != nil {
 		t.Fatalf("insert legacy task: %v", err)
 	}

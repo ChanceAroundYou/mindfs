@@ -49,11 +49,17 @@ assert.equal(normalizeSessionAuxFlags(undefined), undefined, "no payload means n
 assert.equal(normalizeSessionAuxFlags(null), undefined, "null payload means no badges");
 assert.equal(normalizeSessionAuxFlags({}), undefined, "empty flags means no badges");
 assert.equal(
-  normalizeSessionAuxFlags({ ask_user_waiting: false, has_plan: false, has_todos: false, has_task: false, session_error: "" }),
+  normalizeSessionAuxFlags({ ask_user_waiting: false, has_plan: false, has_todos: false, has_task: false, last_error: "" }),
   undefined,
   "all-false flags means no badges",
 );
-assert.equal(normalizeSessionAuxFlags({ session_error: "   " }), undefined, "blank error means no badges");
+assert.equal(normalizeSessionAuxFlags({ last_error: "   " }), undefined, "blank error means no badges");
+// G-WTQ 改名兼容：历史 payload / 缓存里的 session_error 仍按旧名读。
+assert.deepEqual(
+  plain(normalizeSessionAuxFlags({ session_error: "boom" })),
+  { ask_user_waiting: false, has_plan: false, has_todos: false, has_task: false, last_error: "boom" },
+  "legacy session_error payload folds into last_error",
+);
 
 // 各位置 true 都透出来
 assert.deepEqual(
@@ -62,8 +68,8 @@ assert.deepEqual(
   "ask_user_waiting passes through",
 );
 assert.deepEqual(
-  plain(normalizeSessionAuxFlags({ has_plan: true, has_todos: true, has_task: true, session_error: "boom" })),
-  { ask_user_waiting: false, has_plan: true, has_todos: true, has_task: true, session_error: "boom" },
+  plain(normalizeSessionAuxFlags({ has_plan: true, has_todos: true, has_task: true, last_error: "boom" })),
+  { ask_user_waiting: false, has_plan: true, has_todos: true, has_task: true, last_error: "boom" },
   "plan/todo/task/error pass through",
 );
 
@@ -75,7 +81,7 @@ const item = toSessionItem("root-1", {
   related_worktree: { root_id: "root-1", path: "/tmp/wt-1" },
   worktree_missing: false,
   worktree_active: true,
-  aux_flags: { ask_user_waiting: true, has_plan: true, has_todos: false, has_task: false, session_error: "" },
+  aux_flags: { ask_user_waiting: true, has_plan: true, has_todos: false, has_task: false, last_error: "" },
 });
 assert.ok(item, "toSessionItem must build the item");
 assert.equal(item.worktree_missing, false, "worktree_missing passes through");
@@ -313,8 +319,9 @@ assert.match(
   /func relatedWorktreeActive\([\s\S]{0,600}?gitview\.IsWorktree\(wt\.Path\)/,
   "worktree_active 必须由 linked-worktree 判据（.git 是文件）派生，不能退回「目录还在」",
 );
+// G-WTQ：aux_session_error 列改名 last_error（迁移里兼容旧库）。
 const schema = fs.readFileSync(path.resolve(import.meta.dirname, "../../server/internal/session/manager_sqlite.go"), "utf8");
-for (const col of ["aux_ask_user_waiting", "aux_has_plan", "aux_has_todos", "aux_has_task", "aux_session_error"]) {
+for (const col of ["aux_ask_user_waiting", "aux_has_plan", "aux_has_todos", "aux_has_task", "last_error"]) {
   assert.ok(schema.includes(col), `sqlite schema must carry ${col}`);
 }
 });

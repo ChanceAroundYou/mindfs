@@ -180,7 +180,7 @@ export function taskSessionGroupHeading(label: string, number: string, fallback:
  * 普通会话行只有一个 `presence`/`pending`，分组身后是一批会话，所以这里做聚合：
  *   - running：任一成员在跑（自己回复中 pending、派生态 running/delegating）；
  *   - awaiting：任一成员停着等你回答；
- *   - askingUser / errors：挂 aux 问号、带 session_error 的成员条数
+ *   - askingUser / errors：挂 aux 问号、带 last_error 的成员条数
  *     （用户要「有问题和报错则传递出来」，所以报条数而不是布尔）；
  *   - latestAt：成员里最晚的活动时间（closed_at 优先、否则 updated_at，
  *     与会话行取时间同一口径）——「时间按任务组内的最新时间更新」；
@@ -221,7 +221,7 @@ export function taskGroupAggregateState(members: readonly SessionItem[]): TaskGr
     if (member.aux_flags?.ask_user_waiting) {
       askingUser += 1;
     }
-    if (String(member.aux_flags?.session_error || "").trim()) {
+    if (String(member.aux_flags?.last_error || "").trim()) {
       errors += 1;
     }
     if (!member.archived_at) {

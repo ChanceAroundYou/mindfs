@@ -329,8 +329,8 @@ func TestFinishTurnDoesNotSettleWhileUncommittedWorkRemains(t *testing.T) {
 	if after.Status == StatusSuccess {
 		t.Fatalf("还有未提交内容就结算成功: %+v", after)
 	}
-	if !strings.Contains(strings.TrimSpace(after.AuxFlags.SessionError), "pending.txt") {
-		t.Fatalf("收尾失败必须报出未提交文件，session_error=%q", after.AuxFlags.SessionError)
+	if !strings.Contains(strings.TrimSpace(after.LastError), "pending.txt") {
+		t.Fatalf("收尾失败必须报出未提交文件，last_error=%q", after.LastError)
 	}
 	if _, err := os.Stat(filepath.Join(worktreePath, "pending.txt")); err != nil {
 		t.Fatalf("收尾失败把用户的未提交内容清掉了: %v", err)

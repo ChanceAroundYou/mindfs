@@ -62,7 +62,7 @@ func (s *Service) TaskNameFromSession(ctx context.Context, rootID, sessionKey, n
 }
 
 // DetachFromSession：会话被**删除**时（会话→任务方向，与 TaskNameFromSession 互为镜像）
-// 清空任务指向它的所有引用，并在 aux_session_error 上留痕，让任务面板显示
+// 清空任务指向它的所有引用，并在 last_error 上留痕，让任务面板显示
 // 「关联会话已删除」而不是跳进一个不存在的 key。
 //
 // 归档不走这里：归档的会话仍能打开，链接必须保留。
@@ -93,7 +93,7 @@ func (s *Service) DetachFromSession(ctx context.Context, rootID string, sessionK
 			continue
 		}
 		msg := deletedSessionNotice(key)
-		detail, err := s.UpdateTaskAuxFlags(ctx, rootID, taskID, TaskAuxFlagsPatch{SessionError: &msg}, "session_deleted")
+		detail, err := s.UpdateTaskLastError(ctx, rootID, taskID, msg)
 		if err != nil {
 			continue
 		}
@@ -103,7 +103,7 @@ func (s *Service) DetachFromSession(ctx context.Context, rootID string, sessionK
 	return last, changed
 }
 
-// deletedSessionNotice 生成 aux_session_error 的留痕文案。
+// deletedSessionNotice 生成 last_error 的留痕文案。
 // 形状是 {"message":..., "data":[...]}，前端 parseTaskSessionErrorMessage 已按此解析。
 func deletedSessionNotice(sessionKey string) string {
 	payload := map[string]any{

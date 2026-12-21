@@ -72,7 +72,7 @@ func seedTaskDBFromTemplate(dst, tpl string) error {
 
 // scheduler_admitted 已退役（本模型无调度器），不再读也不再写；
 // 列保留在表里不做破坏性迁移，恒为默认值。
-const taskSelectColumns = "id, task_number, root_id, task_template_id, task_template_name, template_snapshot_json, create_worktree, worktree_branch_mode, worktree_branch, current_stage_index, status, main_session_key, result_summary, worktree_root_id, worktree_path, worktree_built, aux_ask_user_waiting, aux_has_plan, aux_has_todos, aux_has_task, aux_session_error, labels_json, created_at, updated_at, completed_at, name, task_stages_json, task_type, archived_at, started_at, last_error"
+const taskSelectColumns = "id, task_number, root_id, task_template_id, task_template_name, template_snapshot_json, create_worktree, worktree_branch_mode, worktree_branch, current_stage_index, status, main_session_key, result_summary, worktree_root_id, worktree_path, worktree_built, labels_json, created_at, updated_at, completed_at, name, task_stages_json, task_type, archived_at, started_at, last_error"
 
 func NewTaskStore(root fs.RootInfo) (*TaskStore, error) {
 	path, err := taskDBPath(root)
@@ -286,21 +286,6 @@ func (s *TaskStore) migrateSchema() error {
 	if _, err := s.db.Exec(`ALTER TABLE tasks ADD COLUMN task_number INTEGER NOT NULL DEFAULT 0`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
 		return err
 	}
-	if _, err := s.db.Exec(`ALTER TABLE tasks ADD COLUMN aux_ask_user_waiting INTEGER NOT NULL DEFAULT 0`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
-		return err
-	}
-	if _, err := s.db.Exec(`ALTER TABLE tasks ADD COLUMN aux_has_plan INTEGER NOT NULL DEFAULT 0`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
-		return err
-	}
-	if _, err := s.db.Exec(`ALTER TABLE tasks ADD COLUMN aux_has_todos INTEGER NOT NULL DEFAULT 0`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
-		return err
-	}
-	if _, err := s.db.Exec(`ALTER TABLE tasks ADD COLUMN aux_has_task INTEGER NOT NULL DEFAULT 0`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
-		return err
-	}
-	if _, err := s.db.Exec(`ALTER TABLE tasks ADD COLUMN aux_session_error TEXT NOT NULL DEFAULT ''`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
-		return err
-	}
 	// 任务命名与任务自有流水（阶段快照）；存在任务身上的 stage 定义不再回查模板。
 	if _, err := s.db.Exec(`ALTER TABLE tasks ADD COLUMN name TEXT NOT NULL DEFAULT ''`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
 		return err
@@ -359,6 +344,11 @@ func (s *TaskStore) migrateSchema() error {
 	// 存量回填：凡是**当前**还带着 worktree 路径的行，一定建过树。这一步只让新列
 	// 对现存活着的 worktree 立刻可用，其余保持 0。
 	if _, err := s.db.Exec(`UPDATE tasks SET worktree_built = 1 WHERE create_worktree = 1 AND TRIM(worktree_path) != ''`); err != nil {
+		return err
+	}
+	// G-WTQ：aux 徽标列退役（TaskAuxFlags 删除）。必须在所有补列之后跑：
+	// 折叠目标 last_error 由上面的 ALTER 保证存在。
+	if err := s.retireAuxFlagColumns(); err != nil {
 		return err
 	}
 	// 旧数据：颓废状态归入新模型（queued→pending）。

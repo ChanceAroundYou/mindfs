@@ -20,7 +20,7 @@ func TestSessionListResponseCarriesAuxFlags(t *testing.T) {
 		Aux: session.SessionAuxFlags{
 			AskUserWaiting: true,
 			HasPlan:        true,
-			SessionError:   "boom",
+			LastError:      "boom",
 		},
 	}
 	item := sessionListResponse(sess, "")
@@ -31,8 +31,8 @@ func TestSessionListResponseCarriesAuxFlags(t *testing.T) {
 	if raw["ask_user_waiting"] != true || raw["has_plan"] != true {
 		t.Fatalf("aux_flags = %#v, want ask_user_waiting/has_plan true", raw)
 	}
-	if raw["session_error"] != "boom" {
-		t.Fatalf("session_error = %#v, want boom", raw["session_error"])
+	if raw["last_error"] != "boom" {
+		t.Fatalf("last_error = %#v, want boom", raw["last_error"])
 	}
 	if _, ok := raw["has_todos"]; !ok {
 		t.Fatalf("aux_flags missing has_todos: %#v", raw)

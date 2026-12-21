@@ -380,8 +380,9 @@ func TestEndSessionTurnClosesStaleTaskQuestions(t *testing.T) {
 	}
 }
 
-// 提问卡被回合终结收口时，任务行上的「等你回答」徽标也必须一起灭。徽标由 aux
-// 标志驱动，不随活动行状态变化：只收卡不清位，看板会一直挂着已失效的等待提示。
+// 提问卡被回合终结收口时，任务侧的「等你回答」真值源（pending_asks 里这条会话的
+// question 卡）也必须一起灭。G-WTQ 后任务行不再存 aux 徽标旗，徽标完全由
+// pending_asks 派生 —— 只收活动卡不关 PendingAsk，看板会一直挂着已失效的等待提示。
 func TestEndSessionTurnClearsAskUserWaitingFlag(t *testing.T) {
 	app, rootID, sessionKey := newTaskQuestionTestApp(t, "task-turn-flag")
 	app.BroadcastSessionUpdate(rootID, sessionKey, agenttypes.Event{
@@ -395,12 +396,18 @@ func TestEndSessionTurnClearsAskUserWaitingFlag(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetKanbanService: %v", err)
 	}
-	before, err := svc.GetTask(context.Background(), rootID, "task-turn-flag")
+	askStore, err := svc.PendingAskStoreForRoot(rootID)
 	if err != nil {
-		t.Fatalf("GetTask before turn end: %v", err)
+		t.Fatalf("PendingAskStoreForRoot: %v", err)
 	}
-	if !before.Task.AuxFlags.AskUserWaiting {
-		t.Fatal("AskUserWaiting = false before the turn ended, want true")
+	before, err := askStore.ListPendingAsks(context.Background(), kanban.PendingAskFilter{
+		RootID: rootID, TaskID: "task-turn-flag", SessionKey: sessionKey, Status: kanban.PendingAskStatusPending,
+	})
+	if err != nil {
+		t.Fatalf("ListPendingAsks before turn end: %v", err)
+	}
+	if len(before) == 0 {
+		t.Fatal("no pending ask before the turn ended, want the worker ask to be pending")
 	}
 
 	turnID := app.SetSessionPendingReply(rootID, sessionKey, "提问会话", "turn-flag")
@@ -409,12 +416,14 @@ func TestEndSessionTurnClearsAskUserWaitingFlag(t *testing.T) {
 	}
 	app.EndSessionTurn(rootID, sessionKey, "", turnID)
 
-	after, err := svc.GetTask(context.Background(), rootID, "task-turn-flag")
+	after, err := askStore.ListPendingAsks(context.Background(), kanban.PendingAskFilter{
+		RootID: rootID, TaskID: "task-turn-flag", SessionKey: sessionKey, Status: kanban.PendingAskStatusPending,
+	})
 	if err != nil {
-		t.Fatalf("GetTask after turn end: %v", err)
+		t.Fatalf("ListPendingAsks after turn end: %v", err)
 	}
-	if after.Task.AuxFlags.AskUserWaiting {
-		t.Fatal("AskUserWaiting = true after the turn closed the question, want false")
+	if len(after) > 0 {
+		t.Fatalf("pending asks = %d after the turn closed the question, want 0", len(after))
 	}
 }
 

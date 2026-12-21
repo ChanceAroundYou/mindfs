@@ -76,8 +76,8 @@ func TestFinishTaskWorktreeStopsOnConflictAndKeepsEverything(t *testing.T) {
 	if after.Task.WorktreePath != worktreePath {
 		t.Fatalf("task worktree path changed on conflict: %q", after.Task.WorktreePath)
 	}
-	// 冲突原因是「仓库待人工处理」，必须让人看见 —— 卡片已经会渲染 session_error。
-	if after.Task.AuxFlags.SessionError == "" {
+	// 冲突原因是「仓库待人工处理」，必须让人看见 —— 卡片已经会渲染 last_error。
+	if after.Task.LastError == "" {
 		t.Fatal("the conflict must be recorded on the task so the card can show it")
 	}
 }

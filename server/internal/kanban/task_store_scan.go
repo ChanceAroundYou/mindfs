@@ -18,26 +18,18 @@ type scanner interface{ Scan(dest ...any) error }
 // 历史阶段任务的内容由启动时的一次性转换（task_store_convert_stages.go）读取。
 func scanTask(row scanner) (Task, error) {
 	var task Task
-	var createWorktree, askUserWaiting, hasPlan, hasTodos, hasTask int
+	var createWorktree int
 	var worktreeBuilt int
-	var sessionError string
 	var labels string
 	var created, updated string
 	var frozenSnapshot, frozenStageIndex, frozenStages, frozenTaskType string
-	if err := row.Scan(&task.ID, &task.TaskNumber, &task.RootID, &task.TaskTemplateID, &task.TaskTemplateName, &frozenSnapshot, &createWorktree, &task.WorktreeBranchMode, &task.WorktreeBranch, &frozenStageIndex, &task.Status, &task.MainSessionKey, &task.ResultSummary, &task.WorktreeRootID, &task.WorktreePath, &worktreeBuilt, &askUserWaiting, &hasPlan, &hasTodos, &hasTask, &sessionError, &labels, &created, &updated, &task.CompletedAt, &task.Name, &frozenStages, &frozenTaskType, &task.ArchivedAt, &task.StartedAt, &task.LastError); err != nil {
+	if err := row.Scan(&task.ID, &task.TaskNumber, &task.RootID, &task.TaskTemplateID, &task.TaskTemplateName, &frozenSnapshot, &createWorktree, &task.WorktreeBranchMode, &task.WorktreeBranch, &frozenStageIndex, &task.Status, &task.MainSessionKey, &task.ResultSummary, &task.WorktreeRootID, &task.WorktreePath, &worktreeBuilt, &labels, &created, &updated, &task.CompletedAt, &task.Name, &frozenStages, &frozenTaskType, &task.ArchivedAt, &task.StartedAt, &task.LastError); err != nil {
 		return Task{}, err
 	}
 	task.CreateWorktree = createWorktree != 0
 	// 存量回填之外还有一层兜底：老库里 worktree_built 可能还是 0，但路径非空说明
 	// 树确实在。按「有路径就算建过」算，界面才不会把一棵活着的树说成没建过。
 	task.WorktreeBuilt = worktreeBuilt != 0 || strings.TrimSpace(task.WorktreePath) != ""
-	task.AuxFlags = TaskAuxFlags{
-		AskUserWaiting: askUserWaiting != 0,
-		HasPlan:        hasPlan != 0,
-		HasTodos:       hasTodos != 0,
-		HasTask:        hasTask != 0,
-		SessionError:   strings.TrimSpace(sessionError),
-	}
 	_ = json.Unmarshal([]byte(labels), &task.Labels)
 	if task.Labels == nil {
 		task.Labels = []string{}

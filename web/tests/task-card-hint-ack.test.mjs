@@ -36,7 +36,10 @@ async function loadTodoModel() {
 function makeTask(overrides = {}) {
   return {
     id: "t1",
-    aux_flags: { ask_user_waiting: true },
+    // worker ask 的真值源是 pending_asks（G-WTQ 前的 aux_flags 已退役）。
+    pending_asks: [
+      { id: "ask-1", source: "session", kind: "question", created_at: "2026-01-01T00:00:00Z" },
+    ],
     latest_attention: { body: "注意", severity: "info", created_at: "2026-01-01T00:00:00Z" },
     result_summary: "done",
     ...overrides,
@@ -74,12 +77,12 @@ test("filterUnseenTodoEntries 藏掉已读的非问号提示，留下换新 id �
 
 test("问号类提问（worker_ask / router_question）不因开卡已读而退场", async () => {
   installLocalStorage();
-  // 直接预置账本：worker_ask 与 activity:q1 都被记过「已读」，attention 也被记过。
+  // 直接预置账本：worker_ask（pending:ask-1）与 activity:q1 都被记过「已读」。
   globalThis.localStorage.setItem(
     "mindfs.taskCardAck.v1",
     JSON.stringify({
       t1: {
-        seenTodoIds: ["worker_ask", "activity:q1", "attention:old"],
+        seenTodoIds: ["pending:ask-1", "activity:q1", "attention:old"],
         result: "",
         body: false,
         updatedAt: Date.now(),
@@ -89,14 +92,14 @@ test("问号类提问（worker_ask / router_question）不因开卡已读而退�
   const { getTaskCardAck, filterUnseenTodoEntries } = await loadModule();
   const ack = getTaskCardAck("t1");
   const entries = [
-    { id: "worker_ask", kind: "worker_ask" },
+    { id: "pending:ask-1", kind: "worker_ask" },
     { id: "activity:q1", kind: "router_question" },
     { id: "attention:old", kind: "attention" },
   ];
   const visible = filterUnseenTodoEntries(entries, ack).map((entry) => entry.id);
   assert.deepEqual(
     visible,
-    ["worker_ask", "activity:q1"],
+    ["pending:ask-1", "activity:q1"],
     "问号提问即使被记过已读也恒留；普通已读 attention 照常隐藏",
   );
 });
@@ -117,13 +120,14 @@ test("再次打开把新出现的提示并进已读集合（并集，不覆盖�
   ackTaskCard(makeTask());
   ackTaskCard(
     makeTask({
-      aux_flags: { ask_user_waiting: false },
+      // 这次打开时 worker ask 已不在：上一次入账的身份不能被覆盖掉。
+      pending_asks: [],
       latest_attention: { body: "第二次", severity: "warning", created_at: "2026-01-02T00:00:00Z" },
       result_summary: "done",
     }),
   );
   const ack = getTaskCardAck("t1");
-  assert.ok(ack.seenTodoIds.includes("worker_ask"), "上一次已读的 worker_ask 不被这次覆盖掉");
+  assert.ok(ack.seenTodoIds.includes("pending:ask-1"), "上一次已读的 worker_ask 不被这次覆盖掉");
   assert.ok(ack.seenTodoIds.length >= 2, "两次打开过的提示都在账上");
 });
 

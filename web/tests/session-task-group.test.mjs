@@ -282,7 +282,7 @@ test("分组头聚合状态：在跑亮空心灯，问题/报错按条数传递�
 
   const busy = taskGroupAggregateState([
     session("a1", { pending: true, updated_at: "2026-11-20T10:00:00Z", aux_flags: { ask_user_waiting: true } }),
-    session("a2", { presence: "delegating", updated_at: "2026-11-20T09:00:00Z", aux_flags: { session_error: "boom" } }),
+    session("a2", { presence: "delegating", updated_at: "2026-11-20T09:00:00Z", aux_flags: { last_error: "boom" } }),
     session("a3", { presence: "awaiting" }),
   ]);
   assert.equal(busy.running, true, "自己回复中与子代理运行中都算「在跑」");

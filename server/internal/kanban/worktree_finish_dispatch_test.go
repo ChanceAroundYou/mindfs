@@ -214,8 +214,8 @@ func TestBeginFinishWorktreeRunsOneFinishTurn(t *testing.T) {
 	if got.Status != StatusWaitingUser {
 		t.Fatalf("task status=%q, want waiting_user after the finish turn", got.Status)
 	}
-	if strings.TrimSpace(got.AuxFlags.SessionError) != "" {
-		t.Fatalf("a successful finish turn must not leave session_error, got %q", got.AuxFlags.SessionError)
+	if strings.TrimSpace(got.LastError) != "" {
+		t.Fatalf("a successful finish turn must not leave last_error, got %q", got.LastError)
 	}
 }
 
@@ -243,7 +243,7 @@ func TestFinishTurnWithoutMarkerIsNotSuccess(t *testing.T) {
 	}
 	waitForCondition(t, func() bool { return !svc.Finishing(root.ID, taskID) })
 	got := mustGetTask(t, svc, root.ID, taskID)
-	if strings.TrimSpace(got.AuxFlags.SessionError) == "" {
+	if strings.TrimSpace(got.LastError) == "" {
 		t.Fatal("a finish turn that left the branch unmerged must leave an error on the task")
 	}
 	if got.Status != StatusWaitingUser {

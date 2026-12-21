@@ -29,8 +29,8 @@ func insertTask(ctx context.Context, tx *sql.Tx, task Task) error {
 	// current_stage_index / task_stages_json / task_type 是冻结列：新任务恒为
 	// 「对话模型」，不再写阶段载荷。task_type 留 'conversation'，启动时的一次性
 	// 迁移据此跳过这些行。
-	_, err := tx.ExecContext(ctx, `INSERT INTO tasks (id, task_number, root_id, task_template_id, task_template_name, template_snapshot_json, create_worktree, worktree_branch_mode, worktree_branch, current_stage_index, status, main_session_key, worktree_root_id, worktree_path, worktree_built, aux_ask_user_waiting, aux_has_plan, aux_has_todos, aux_has_task, aux_session_error, labels_json, created_at, updated_at, completed_at, name, task_stages_json, task_type, result_summary, started_at, last_error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 'conversation', ?, ?, ?)`,
-		task.ID, task.TaskNumber, task.RootID, task.TaskTemplateID, task.TaskTemplateName, "", boolInt(task.CreateWorktree), task.WorktreeBranchMode, task.WorktreeBranch, task.Status, task.MainSessionKey, task.WorktreeRootID, task.WorktreePath, boolInt(task.WorktreeBuilt), boolInt(task.AuxFlags.AskUserWaiting), boolInt(task.AuxFlags.HasPlan), boolInt(task.AuxFlags.HasTodos), boolInt(task.AuxFlags.HasTask), strings.TrimSpace(task.AuxFlags.SessionError), string(labels), task.CreatedAt.UTC().Format(time.RFC3339Nano), task.UpdatedAt.UTC().Format(time.RFC3339Nano), task.CompletedAt, task.Name, strings.TrimSpace(task.ResultSummary), task.StartedAt, task.LastError)
+	_, err := tx.ExecContext(ctx, `INSERT INTO tasks (id, task_number, root_id, task_template_id, task_template_name, template_snapshot_json, create_worktree, worktree_branch_mode, worktree_branch, current_stage_index, status, main_session_key, worktree_root_id, worktree_path, worktree_built, labels_json, created_at, updated_at, completed_at, name, task_stages_json, task_type, result_summary, started_at, last_error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 'conversation', ?, ?, ?)`,
+		task.ID, task.TaskNumber, task.RootID, task.TaskTemplateID, task.TaskTemplateName, "", boolInt(task.CreateWorktree), task.WorktreeBranchMode, task.WorktreeBranch, task.Status, task.MainSessionKey, task.WorktreeRootID, task.WorktreePath, boolInt(task.WorktreeBuilt), string(labels), task.CreatedAt.UTC().Format(time.RFC3339Nano), task.UpdatedAt.UTC().Format(time.RFC3339Nano), task.CompletedAt, task.Name, strings.TrimSpace(task.ResultSummary), task.StartedAt, task.LastError)
 	return err
 }
 
@@ -41,9 +41,9 @@ func updateTaskCore(ctx context.Context, tx *sql.Tx, task Task) error {
 	// 任何拿着旧快照的后台写入都会把已清空的归属又写回去 —— 症状是「清完 worktree，
 	// 路径又回来了」，且只在后台流程还没结束时出现。归属是「谁建的树」这种一次性
 	// 事实，不该跟着每次状态更新漂。阶段三列同理，已经冻结、不再读写。
-	_, err := tx.ExecContext(ctx, `UPDATE tasks SET create_worktree = ?, worktree_branch_mode = ?, worktree_branch = ?, status = ?, main_session_key = ?, aux_ask_user_waiting = ?, aux_has_plan = ?, aux_has_todos = ?, aux_has_task = ?, aux_session_error = ?, labels_json = ?, updated_at = ?, completed_at = ?, name = ?, last_error = ?,
+	_, err := tx.ExecContext(ctx, `UPDATE tasks SET create_worktree = ?, worktree_branch_mode = ?, worktree_branch = ?, status = ?, main_session_key = ?, labels_json = ?, updated_at = ?, completed_at = ?, name = ?, last_error = ?,
  started_at = CASE WHEN started_at = '' AND ? = 'running' THEN ? ELSE started_at END WHERE id = ?`,
-		boolInt(task.CreateWorktree), task.WorktreeBranchMode, task.WorktreeBranch, task.Status, task.MainSessionKey, boolInt(task.AuxFlags.AskUserWaiting), boolInt(task.AuxFlags.HasPlan), boolInt(task.AuxFlags.HasTodos), boolInt(task.AuxFlags.HasTask), strings.TrimSpace(task.AuxFlags.SessionError), string(labels), task.UpdatedAt.UTC().Format(time.RFC3339Nano), task.CompletedAt, task.Name, task.LastError, task.Status, task.UpdatedAt.UTC().Format(time.RFC3339Nano), task.ID)
+		boolInt(task.CreateWorktree), task.WorktreeBranchMode, task.WorktreeBranch, task.Status, task.MainSessionKey, string(labels), task.UpdatedAt.UTC().Format(time.RFC3339Nano), task.CompletedAt, task.Name, task.LastError, task.Status, task.UpdatedAt.UTC().Format(time.RFC3339Nano), task.ID)
 	return err
 }
 
@@ -62,7 +62,7 @@ func (s *TaskStore) setWorktreeRefs(ctx context.Context, taskID, rootID, path st
 
 // SetWorktreeRefsAndTask 在**一个事务**里写归属 + 更新任务其余字段。
 //
-// 建树时两者必须一起生效：只有归属没有状态更新会留下「路径可用但 session_error
+// 建树时两者必须一起生效：只有归属没有状态更新会留下「路径可用但 last_error
 // 还挂着」的中间态，而分开两次写中间撞上读就是那种状态。分开两个方法是为了让
 // ClearWorktreeRefs（只清归属、不碰别的）也能走同一个出口。
 func (s *TaskStore) SetWorktreeRefsAndTask(ctx context.Context, task Task) error {

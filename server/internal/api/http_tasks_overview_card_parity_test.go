@@ -98,12 +98,7 @@ func TestOverviewProjectionCoversEveryFieldTheSharedCardReads(t *testing.T) {
 		ArchivedAt:    "2026-11-18T00:00:00Z",
 		WorktreeBuilt: true,
 		WorktreePath:  "/tmp/worktree/task_parity",
-		AuxFlags: kanban.TaskAuxFlags{
-			AskUserWaiting: true,
-			HasPlan:        true,
-			SessionError:   `{"message":"transport is closed"}`,
-		},
-		RouterAsk: &kanban.TaskRouterAsk{Count: 1, Since: "2026-11-25T10:00:00Z", Question: "走哪个？"},
+		RouterAsk:     &kanban.TaskRouterAsk{Count: 1, Since: "2026-11-25T10:00:00Z", Question: "走哪个？"},
 		LatestAttention: &kanban.TaskLatestAttention{
 			Body: "复核不可用，先把结果交回给你", Severity: "warning", CreatedAt: "2026-11-25T11:00:00Z",
 		},

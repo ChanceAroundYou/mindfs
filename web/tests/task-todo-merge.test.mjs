@@ -67,7 +67,9 @@ test("不同来源的入口按稳定 ID 各自保留，即使文案完全相同"
 
 test("worker ask 与 Router ask 同时存在时只留第一个问号", () => {
   const entries = taskTodoEntries({
-    aux_flags: { ask_user_waiting: true },
+    pending_asks: [
+      { id: "ask-1", source: "session", kind: "question", created_at: "2026-12-10T00:00:00Z", questions: [{ question: "用哪个分支？" }] },
+    ],
     router_ask: { count: 2, question: "走哪个？" },
   });
   assert.deepEqual(

@@ -8,7 +8,7 @@ import (
 
 // 卡片派生字段的判据：
 //   - router_ask 只认 session_key 为空的 waiting_user 提问卡；
-//   - worker 透传 ask 仍只体现在 aux_flags.ask_user_waiting，不进 router_ask；
+//   - worker 透传 ask 的真值源是 pending_asks（source=session），不进 router_ask；
 //   - latest_attention 取最新一条非 hidden 的 attention，severity 原样透传。
 func TestTaskStoreCardPromptsSeparateRouterAskFromWorkerAsk(t *testing.T) {
 	svc, root := newTestService(t, nil)
@@ -26,10 +26,19 @@ func TestTaskStoreCardPromptsSeparateRouterAskFromWorkerAsk(t *testing.T) {
 			t.Fatalf("CreateTask(%s): %v", id, err)
 		}
 	}
-	// worker 透传 ask 的真实形态：会话卡（session_key 非空）+ aux flag。
-	yes := true
-	if err := store.UpdateTaskAuxFlags(ctx, "task-worker", TaskAuxFlagsPatch{AskUserWaiting: &yes}); err != nil {
-		t.Fatalf("UpdateTaskAuxFlags: %v", err)
+	// worker 透传 ask 的真实形态：会话卡（session_key 非空）。G-WTQ 后任务行
+	// 不再存 aux 徽标旗 —— worker ask 的真值源是 pending_asks，由下面的
+	// PendingAsk 行承载。
+	pendingAskStore := NewPendingAskStore(store.db)
+	if _, err := pendingAskStore.CreatePendingAsk(ctx, PendingAskCreate{
+		ID: "ask-worker", TaskID: "task-worker", RootID: root.ID,
+		Source: PendingAskSourceSession, SessionKey: "session-1", ToolCallID: "tool-1",
+		Kind: PendingAskKindQuestion,
+		Questions: []PendingAskQuestion{{
+			ID: "q1", Question: "会话问题", AllowFreeText: true,
+		}},
+	}); err != nil {
+		t.Fatalf("CreatePendingAsk: %v", err)
 	}
 
 	activities := []*TaskActivity{
@@ -85,8 +94,12 @@ func TestTaskStoreCardPromptsSeparateRouterAskFromWorkerAsk(t *testing.T) {
 	if want := base.Format(time.RFC3339Nano); routerTask.RouterAsk.Since != want {
 		t.Fatalf("router_ask.since = %q, want %q", routerTask.RouterAsk.Since, want)
 	}
-	if routerTask.AuxFlags.AskUserWaiting {
-		t.Fatal("router-dispatched ask must not set aux_flags.ask_user_waiting")
+	routerAsks, err := pendingAskStore.ListPendingAsks(ctx, PendingAskFilter{RootID: root.ID, TaskID: "task-router"})
+	if err != nil {
+		t.Fatalf("ListPendingAsks(router): %v", err)
+	}
+	if len(routerAsks) != 0 {
+		t.Fatalf("router-dispatched ask leaked into pending_asks: %+v", routerAsks)
 	}
 	if routerTask.LatestAttention == nil || routerTask.LatestAttention.Body != "最新提醒" ||
 		routerTask.LatestAttention.Severity != ActivitySeverityError {
@@ -97,8 +110,12 @@ func TestTaskStoreCardPromptsSeparateRouterAskFromWorkerAsk(t *testing.T) {
 	if workerTask.RouterAsk != nil {
 		t.Fatalf("session worker ask leaked into router_ask: %+v", workerTask.RouterAsk)
 	}
-	if !workerTask.AuxFlags.AskUserWaiting {
-		t.Fatal("worker ask must keep riding on aux_flags.ask_user_waiting")
+	workerAsks, err := pendingAskStore.ListPendingAsks(ctx, PendingAskFilter{RootID: root.ID, TaskID: "task-worker"})
+	if err != nil {
+		t.Fatalf("ListPendingAsks(worker): %v", err)
+	}
+	if len(workerAsks) != 1 || workerAsks[0].Source != PendingAskSourceSession {
+		t.Fatalf("worker ask must ride on pending_asks (source=session): %+v", workerAsks)
 	}
 	if workerTask.LatestAttention == nil || workerTask.LatestAttention.Severity != "" {
 		t.Fatalf("latest_attention = %+v, want a legacy row with empty severity", workerTask.LatestAttention)

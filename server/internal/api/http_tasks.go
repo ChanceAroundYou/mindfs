@@ -258,7 +258,7 @@ func (h *HTTPHandler) handleKanbanTaskRebuildWorktree(w http.ResponseWriter, r *
 		Reason: strings.TrimSpace(req.Reason),
 	})
 	// 重建失败（典型是分支还在、-b 报 branch already exists）已经把原因记到任务上了，
-	// 卡片会渲染 session_error，所以这里回详情而不是裸 400 —— 前端一次刷新就能看到。
+	// 卡片会渲染 last_error，所以这里回详情而不是裸 400 —— 前端一次刷新就能看到。
 	if err != nil {
 		respondJSON(w, http.StatusOK, detail)
 		return

@@ -55,7 +55,8 @@ export type SessionAuxFlags = {
   has_plan?: boolean;
   has_todos?: boolean;
   has_task?: boolean;
-  session_error?: string;
+  // 会话行唯一错误字段（G-WTQ：后端列 aux_session_error 已改名 last_error）。
+  last_error?: string;
   /** M4 审批卡：本会话有待人工裁决的 action_approval。 */
   approval_waiting?: boolean;
 };

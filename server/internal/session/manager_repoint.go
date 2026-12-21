@@ -47,15 +47,16 @@ func (m *Manager) RecordRelatedWorktree(_ context.Context, key, rootID, path, br
 }
 
 // UpdateSessionAuxFlags 部分更新会话行的内容徽标（G-AD）：nil = 该位不动。
-// 与 kanban.TaskStore.UpdateTaskAuxFlags 同构但互不调用 —— usecase 禁直调别域
-// 存储，任务行与会话行各写各的（见 layering.md 分层铁律）。清零就是全传
-// false + 空串的 patch（ClearTaskAuxFlagsForSession 那条调用链复用它）。
+// 与 kanban 任务行写入并列但互不调用 —— usecase 禁直调别域存储，任务行与会话行
+// 各写各的（见 layering.md 分层铁律）。任务行的同名徽标已随 TaskAuxFlags 退役
+// （G-WTQ），这里是唯一保留 aux 徽标的数据源。清零就是全传 false + 空串的 patch
+// （ClearTaskAuxFlagsForSession 那条调用链复用它）。
 func (m *Manager) UpdateSessionAuxFlags(_ context.Context, key string, patch SessionAuxFlagsPatch) error {
 	key = strings.TrimSpace(key)
 	if key == "" {
 		return errors.New("session key required")
 	}
-	if patch.AskUserWaiting == nil && patch.ApprovalWaiting == nil && patch.HasPlan == nil && patch.HasTodos == nil && patch.HasTask == nil && patch.SessionError == nil {
+	if patch.AskUserWaiting == nil && patch.ApprovalWaiting == nil && patch.HasPlan == nil && patch.HasTodos == nil && patch.HasTask == nil && patch.LastError == nil {
 		return nil
 	}
 	m.mu.Lock()
@@ -79,8 +80,8 @@ func (m *Manager) UpdateSessionAuxFlags(_ context.Context, key string, patch Ses
 	if patch.HasTask != nil {
 		session.Aux.HasTask = *patch.HasTask
 	}
-	if patch.SessionError != nil {
-		session.Aux.SessionError = strings.TrimSpace(*patch.SessionError)
+	if patch.LastError != nil {
+		session.Aux.LastError = strings.TrimSpace(*patch.LastError)
 	}
 	if err := m.upsertSessionMetaUnsafe(session); err != nil {
 		return err

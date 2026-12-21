@@ -201,8 +201,8 @@ func TestTaskWorktreeMergeConflictBecomesNeedsUser(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if !strings.Contains(updated.AuxFlags.SessionError, "冲突") {
-		t.Fatalf("session error = %q, want a conflict explanation", updated.AuxFlags.SessionError)
+	if !strings.Contains(updated.LastError, "冲突") {
+		t.Fatalf("session error = %q, want a conflict explanation", updated.LastError)
 	}
 	// 现场保留：主 checkout 停在未解完的合并里，用户解完再收尾。
 	if out := gitForTest(t, mainDir, "status", "--porcelain"); !strings.Contains(out, "UU note.txt") {
