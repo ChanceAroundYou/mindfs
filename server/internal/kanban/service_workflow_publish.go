@@ -84,6 +84,9 @@ func (s *Service) ResolveWorkflowPublish(ctx context.Context, rootID, taskID, ac
 	if strings.TrimSpace(card.Request.SourceGraphHash) != "" {
 		return s.resolveRunflowSave(ctx, store, act, &card, acts)
 	}
+	if strings.TrimSpace(card.Request.TemplateBaseRevision) != "" {
+		return s.resolveTemplateEdit(ctx, store, act, &card, acts)
+	}
 
 	req, err := card.Request.Normalize()
 	if err != nil {
@@ -120,11 +123,11 @@ func (s *Service) ResolveWorkflowPublish(ctx context.Context, rootID, taskID, ac
 func (s *Service) resolveRunflowSave(ctx context.Context, store *TaskStore, act *TaskActivity, card *workflowPublishCard, acts *ActivityStore) (TaskActivity, error) {
 	run, err := store.RunflowByID(ctx, card.Request.SourceRunID)
 	if err != nil {
-		s.failRunflowSaveCard(ctx, acts, act, "来源 Runflow 已不存在，无法批准另存")
+		s.failWorkflowPublishCard(ctx, acts, act, "来源 Runflow 已不存在，无法批准另存")
 		return *act, ErrWorkflowPublishStale
 	}
 	if run.Revision != card.Request.SourceRunRevision || WorkflowGraphHash(run.Graph) != card.Request.SourceGraphHash {
-		s.failRunflowSaveCard(ctx, acts, act, fmt.Sprintf("Runflow 已编辑（请求钉住 revision %d），批准失效；请重新发起", card.Request.SourceRunRevision))
+		s.failWorkflowPublishCard(ctx, acts, act, fmt.Sprintf("Runflow 已编辑（请求钉住 revision %d），批准失效；请重新发起", card.Request.SourceRunRevision))
 		return *act, ErrWorkflowPublishStale
 	}
 	claimed, err := acts.UpdateStatusFrom(ctx, act.ID, ActivityStatusWaitingUser, ActivityStatusRunning, nil)
@@ -187,7 +190,73 @@ func (s *Service) resolveRunflowSave(ctx context.Context, store *TaskStore, act 
 	return s.reloadWorkflowPublishActivity(ctx, store, act.ID)
 }
 
-func (s *Service) failRunflowSaveCard(ctx context.Context, acts *ActivityStore, act *TaskActivity, body string) {
+// resolveTemplateEdit 决议「原位编辑」卡：批准 = 按卡住的目录 revision CAS 原地
+// 覆盖，只生效一次；条目被改过按 stale 落失败，目录不动。拒绝/撤销已在调用方
+// 落卡，这里不写。图与参数用卡里的快照 —— 批准时看到的就是将要写入的。
+func (s *Service) resolveTemplateEdit(ctx context.Context, store *TaskStore, act *TaskActivity, card *workflowPublishCard, acts *ActivityStore) (TaskActivity, error) {
+	workflows := s.activityServiceForRoot(store.root.ID)
+	if workflows == nil {
+		return *act, errors.New("workflow control-plane store unavailable")
+	}
+	// 先核对来源再领卡：条目已被改过就直接落失败，不让卡进 running。
+	current, err := workflows.GetWorkflow(ctx, card.Request.WorkflowID)
+	if err != nil {
+		s.failWorkflowPublishCard(ctx, acts, act, fmt.Sprintf("批准时条目已不存在（`%s`），这一版没有写入。", card.Request.WorkflowID))
+		return *act, ErrWorkflowPublishStale
+	}
+	if current.Revision != card.Request.TemplateBaseRevision {
+		s.failWorkflowPublishCard(ctx, acts, act, fmt.Sprintf("批准时条目已被改动（绑定的 %s 已过期），这一版没有写入。请让 Router 重新 inspect 后再发起。", card.Request.TemplateBaseRevision))
+		return *act, ErrWorkflowPublishStale
+	}
+	claimed, err := acts.UpdateStatusFrom(ctx, act.ID, ActivityStatusWaitingUser, ActivityStatusRunning, nil)
+	if err != nil {
+		return *act, err
+	}
+	if !claimed {
+		// 并发决议：另一路已领取。已批准完成则幂等返回同一张卡。
+		fresh, lookupErr := acts.Get(ctx, act.ID)
+		if lookupErr == nil && fresh.Status == ActivityStatusCompleted {
+			return *fresh, nil
+		}
+		return *act, ErrWorkflowPublishDecided
+	}
+	graph := cloneWorkflowDefinition(card.Request.Graph)
+	params := cloneWorkflowParameters(card.Request.Parameters)
+	meta, metaErr := workflows.GetMeta(ctx, card.Request.WorkflowID)
+	if metaErr != nil && !errors.Is(metaErr, ErrWorkflowMetaNotFound) {
+		return *act, metaErr
+	}
+	if metaErr != nil {
+		meta = defaultWorkflowMeta(card.Request.WorkflowID)
+	}
+	name := strings.TrimSpace(card.Request.Name)
+	if name == "" {
+		name = strings.TrimSpace(meta.Name)
+	}
+	if name == "" {
+		name = card.Request.WorkflowID
+	}
+	meta.Name = name
+	wf, err := workflows.SaveWorkflowTemplate(ctx, card.Request.WorkflowID, card.Request.TemplateBaseRevision, name, "router", graph, params, meta)
+	if err != nil {
+		if errors.Is(err, ErrWorkflowRevisionConflict) {
+			// 核对与写入之间条目又被改过：CAS 兜住，卡落失败，目录不动。
+			s.failWorkflowPublishCard(ctx, acts, act, fmt.Sprintf("批准时条目已被改动（绑定的 %s 已过期），这一版没有写入。请让 Router 重新 inspect 后再发起。", card.Request.TemplateBaseRevision))
+			return *act, ErrWorkflowPublishStale
+		}
+		return *act, err
+	}
+	body := fmt.Sprintf("已批准：Workflow「%s」（`%s`）按请求时的 %s 原地覆盖，新 revision %s。", name, wf.ID, card.Request.TemplateBaseRevision, wf.Revision)
+	if err := acts.UpdateBody(ctx, act.ID, body); err != nil {
+		return *act, err
+	}
+	if err := acts.UpdateStatus(ctx, act.ID, ActivityStatusCompleted, nil); err != nil {
+		return *act, err
+	}
+	return s.reloadWorkflowPublishActivity(ctx, store, act.ID)
+}
+
+func (s *Service) failWorkflowPublishCard(ctx context.Context, acts *ActivityStore, act *TaskActivity, body string) {
 	_ = acts.UpdateBody(ctx, act.ID, body)
 	_ = acts.UpdateStatus(ctx, act.ID, ActivityStatusFailed, nil)
 	act.Status = ActivityStatusFailed

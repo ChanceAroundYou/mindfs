@@ -228,8 +228,9 @@ func (e *routerToolEnv) saveWorkflowTool() RouterToolSpec {
 		Name:   "router_edit_workflow",
 		Object: RouterToolWorkflow,
 		Action: string(RouterActionSaveWorkflow),
-		Description: "编辑 workflow 静态定义：原地保存必须带 base_revision（inspect_workflow 返回的 revision，CAS——目录被改过就报错，重新 inspect 再来）；" +
-			"graph 与 base_workflow_id 二选一（后者从既有条目派生一份新条目副本，不改来源条目）。新条目直接生效。",
+		Description: "编辑 workflow 静态定义：所有保存都落一张待批准卡，用户在任务详情批准后才写入目录；" +
+			"批准绑定请求时的 revision，条目被改过则批准失效、须重新发起。原地保存必须带 base_revision（inspect_workflow 返回的 revision）；" +
+			"graph 与 base_workflow_id 二选一（后者从既有条目派生一份新条目副本，不改来源条目）。",
 		Class: RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
 			"workflow_id": map[string]any{"type": "string", "minLength": 1, "description": "目录里的条目 id（小写短横线）"},
@@ -237,7 +238,7 @@ func (e *routerToolEnv) saveWorkflowTool() RouterToolSpec {
 			"scope":       map[string]any{"type": "string", "enum": []string{WorkflowScopeProject, WorkflowScopeGlobal}},
 			"graph":       map[string]any{"type": "object", "description": "要保存的图（与 base_workflow_id 二选一）。agent 节点的 params.agent 可省略（默认 claude）。可给 defaults.model 设整张图的默认模型（节点 params.model 优先）"},
 			"base_revision": map[string]any{
-				"type": "string", "description": "原地保存的 CAS 令牌：inspect_workflow 返回的 revision；给了它就按这一版原地覆盖",
+				"type": "string", "description": "原地保存的 CAS 令牌：inspect_workflow 返回的 revision；批准绑定这一版，条目被改过则批准失效",
 			},
 			"base_workflow_id": map[string]any{
 				"type": "string", "description": "从目录里这一版派生（复制它的图；可再用 graph 覆盖）",

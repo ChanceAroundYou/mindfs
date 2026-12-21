@@ -8,105 +8,10 @@ import (
 	"testing"
 )
 
-// W3 T2：把 Router 起草的 workflow 固化进目录，两档判据 —— 项目级新条目直接发布，
-// 全局条目与「改已有」必须人批准。这些用例钉住「谁有权写目录」这条边界。
-
-// 项目级新条目：免批，直接发布，并且作用域落在任务所在的项目上。
-func TestApplySaveWorkflowProjectScopePublishesImmediately(t *testing.T) {
-	store, svc, task, workflows := newPublishFixture(t)
-	decision := &RouterDecision{ID: "dec-publish-1", TaskID: task.ID, RootID: task.RootID}
-	activity := publishActivityService(t, svc, task.RootID)
-	if err := activity.applyRouteSaveWorkflow(context.Background(), decision, task, publishAction(WorkflowScopeProject)); err != nil {
-		t.Fatalf("applyRouteSaveWorkflow: %v", err)
-	}
-
-	versions := versionsOf(t, workflows, "wf-review")
-	if len(versions) != 1 {
-		t.Fatalf("want 1 published version, got %d", len(versions))
-	}
-	if versions[0].Graph.RootID != task.RootID {
-		t.Fatalf("project-scope version root = %q, want task root %q", versions[0].Graph.RootID, task.RootID)
-	}
-	if got := len(versions[0].Graph.Nodes); got != 2 {
-		t.Fatalf("published graph nodes = %d, want 2", got)
-	}
-	meta, err := workflows.GetMeta(context.Background(), "wf-review")
-	if err != nil {
-		t.Fatalf("GetMeta: %v", err)
-	}
-	if meta.SourceRunID != "run-publish" {
-		t.Fatalf("published source run = %q, want run-publish", meta.SourceRunID)
-	}
-	// 发布出去的版本必须能直接跑：Router 只写了 prompt，agent 要在固化时补上。
-	for _, n := range versions[0].Graph.Nodes {
-		if got, _ := n.Params["agent"].(string); strings.TrimSpace(got) != defaultRouterAgent {
-			t.Fatalf("published node %q agent = %q, want %q", n.ID, got, defaultRouterAgent)
-		}
-	}
-	if cards := publishCards(t, store, task.ID); len(cards) != 0 {
-		t.Fatalf("project-scope new workflow must not ask for approval, got %d cards", len(cards))
-	}
-	acts, err := NewActivityStore(store.db).List(context.Background(), task.ID)
-	if err != nil {
-		t.Fatalf("List activities: %v", err)
-	}
-	found := false
-	for _, act := range acts {
-		if strings.Contains(act.Body, versions[0].Version) {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("timeline has no note carrying version %s", versions[0].Version)
-	}
-}
-
-// 用户裁定（2026-12-12）：彻底去掉发布审批。全局 scope 也直接发布，不再落卡。
-func TestApplySaveWorkflowGlobalScopePublishesImmediately(t *testing.T) {
-	store, svc, task, workflows := newPublishFixture(t)
-	decision := &RouterDecision{ID: "dec-publish-2", TaskID: task.ID, RootID: task.RootID}
-	activity := publishActivityService(t, svc, task.RootID)
-	if err := activity.applyRouteSaveWorkflow(context.Background(), decision, task, publishAction(WorkflowScopeGlobal)); err != nil {
-		t.Fatalf("applyRouteSaveWorkflow: %v", err)
-	}
-
-	if cards := publishCards(t, store, task.ID); len(cards) != 0 {
-		t.Fatalf("global save_workflow must not create an approval card, got %d", len(cards))
-	}
-	versions := versionsOf(t, workflows, "wf-review")
-	if len(versions) != 1 {
-		t.Fatalf("global save_workflow must publish directly, got %d versions", len(versions))
-	}
-	if exists, err := workflows.WorkflowExists(context.Background(), "wf-review"); err != nil || !exists {
-		t.Fatalf("catalog must contain the published workflow, exists=%v err=%v", exists, err)
-	}
-	if versions[0].Graph.RootID != "" {
-		t.Fatalf("published graph must be normalized, root_id=%q", versions[0].Graph.RootID)
-	}
-}
-
-// 用户裁定（2026-12-12）：改已有也直接发布，不再落卡 —— 哪怕是项目级。
-func TestApplySaveWorkflowExistingIDPublishesImmediately(t *testing.T) {
-	store, svc, task, workflows := newPublishFixture(t)
-	ctx := context.Background()
-	graph := publishGraph()
-	if _, err := commitWorkflowPublish(ctx, workflows, WorkflowPublishRequest{
-		WorkflowID: "wf-review", Name: "代码复查", Scope: WorkflowScopeProject, Graph: graph,
-	}, task.RootID, "user"); err != nil {
-		t.Fatalf("seed publish: %v", err)
-	}
-	decision := &RouterDecision{ID: "dec-publish-3", TaskID: task.ID, RootID: task.RootID}
-	activity := publishActivityService(t, svc, task.RootID)
-	if err := activity.applyRouteSaveWorkflow(ctx, decision, task, publishAction(WorkflowScopeProject)); err != nil {
-		t.Fatalf("applyRouteSaveWorkflow: %v", err)
-	}
-	if cards := publishCards(t, store, task.ID); len(cards) != 0 {
-		t.Fatalf("modify request must not create an approval card, got %d", len(cards))
-	}
-	if versions := versionsOf(t, workflows, "wf-review"); len(versions) != 2 {
-		t.Fatalf("modifying an existing workflow must publish a new version directly, got %d versions", len(versions))
-	}
-}
+// save_workflow 的决议与校验契约。2026-12-19 起所有固化保存（新条目 / 派生 /
+// 原位编辑）都落待批准卡、批准绑定 revision；「落卡 → 批准才写目录」的门
+// 由 router_save_workflow_approval_test.go 钉住，这里管决议路径（legacy 卡、
+// 批准、驳回、stale CAS）与工具层校验。
 
 // 升级前落下的待批准卡，图里没有 agent。批准时不补，旧卡批出来的版本仍然
 // 一执行就 "agent required" —— 卡片可能已经在队列里躺了几天。
@@ -147,7 +52,7 @@ func TestResolveWorkflowPublishFillsAgentOnLegacyCard(t *testing.T) {
 }
 
 // 批准（legacy 卡路径）：真正写控制面，全局条目的 root 为空，卡片转 completed。
-// 新请求不再落卡，这里用 recordWorkflowPublishRequest 模拟一张已存在的待批准卡。
+// 这里直接落一张待批准卡来走决议路径。
 func TestResolveWorkflowPublishApprovePublishesGlobal(t *testing.T) {
 	store, svc, task, workflows := newPublishFixture(t)
 	ctx := context.Background()
@@ -299,49 +204,6 @@ func TestCommitWorkflowPublishStaleWhenEntryAppearedAfterRequest(t *testing.T) {
 	if versions := versionsOf(t, workflows, "wf-review"); len(versions) != 0 {
 		t.Fatalf("stale 提交不得发布版本，got %d", len(versions))
 	}
-}
-
-// 派生：只给 base_workflow_id 时从已发布最高版本复制图，并记下来源。
-func TestSaveWorkflowDerivesGraphFromBase(t *testing.T) {
-	store, svc, task, workflows := newPublishFixture(t)
-	ctx := context.Background()
-	base := publishGraph()
-	base.RootID = ""
-	if _, err := commitWorkflowPublish(ctx, workflows, WorkflowPublishRequest{
-		WorkflowID: "wf-base", Name: "基础流程", Scope: WorkflowScopeGlobal, Graph: base,
-	}, task.RootID, "user"); err != nil {
-		t.Fatalf("seed base: %v", err)
-	}
-	decision := &RouterDecision{ID: "dec-publish-7", TaskID: task.ID, RootID: task.RootID}
-	action := RouterAction{
-		Kind:         RouterActionSaveWorkflow,
-		WorkflowID:   "wf-derived",
-		WorkflowName: "派生流程",
-		Scope:        WorkflowScopeProject,
-		DerivedFrom:  "wf-base",
-		Reason:       "在这个项目里改两点",
-	}
-	if err := publishActivityService(t, svc, task.RootID).applyRouteSaveWorkflow(ctx, decision, task, action); err != nil {
-		t.Fatalf("applyRouteSaveWorkflow: %v", err)
-	}
-	versions := versionsOf(t, workflows, "wf-derived")
-	if len(versions) != 1 {
-		t.Fatalf("want 1 derived version, got %d", len(versions))
-	}
-	if len(versions[0].Graph.Nodes) != len(base.Nodes) {
-		t.Fatalf("derived graph nodes = %d, want %d copied from base", len(versions[0].Graph.Nodes), len(base.Nodes))
-	}
-	if versions[0].Graph.RootID != task.RootID {
-		t.Fatalf("derived project-scope root = %q, want %q", versions[0].Graph.RootID, task.RootID)
-	}
-	meta, err := workflows.GetMeta(ctx, "wf-derived")
-	if err != nil {
-		t.Fatalf("GetMeta: %v", err)
-	}
-	if len(meta.Tags) == 0 || meta.Tags[0] != "derived:wf-base" {
-		t.Fatalf("derived tag = %v, want [derived:wf-base]", meta.Tags)
-	}
-	_ = store
 }
 
 // 工具层：graph 与 base_workflow_id 互斥，两个都不给也是错。

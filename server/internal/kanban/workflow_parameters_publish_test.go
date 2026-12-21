@@ -165,7 +165,7 @@ func TestPublishDraftFiltersStaleParametersFromVersion(t *testing.T) {
 // derived_from 的参数化 Workflow 必须带上来源版本的参数默认值；否则发布出的新
 // 版本会把 {param.*} 冻结成没有值的占位符，运行时直接漏给 Agent。
 func TestDerivedWorkflowPublishPreservesBaseParameters(t *testing.T) {
-	_, svc, task, workflows := newPublishFixture(t)
+	store, svc, task, workflows := newPublishFixture(t)
 	ctx := context.Background()
 	base := publishGraph()
 	base.RootID = ""
@@ -191,6 +191,14 @@ func TestDerivedWorkflowPublishPreservesBaseParameters(t *testing.T) {
 	decision := &RouterDecision{ID: "decision-derived-param", TaskID: task.ID, RootID: task.RootID}
 	if err := publishActivityService(t, svc, task.RootID).applyRouteSaveWorkflow(ctx, decision, task, action); err != nil {
 		t.Fatalf("applyRouteSaveWorkflow: %v", err)
+	}
+	// 2026-12-19 起固化保存都要用户批准，批准后才写目录。
+	cards := publishCards(t, store, task.ID)
+	if len(cards) != 1 {
+		t.Fatalf("want 1 approval card, got %d", len(cards))
+	}
+	if _, err := svc.ResolveWorkflowPublish(ctx, task.RootID, task.ID, cards[0].ID, "approve", ""); err != nil {
+		t.Fatalf("ResolveWorkflowPublish approve: %v", err)
 	}
 	versions := versionsOf(t, workflows, "wf-param-derived")
 	if len(versions) != 1 {

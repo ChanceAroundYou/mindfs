@@ -379,9 +379,10 @@ type RouterAction struct {
 	WorkflowName string `json:"workflow_name,omitempty"`
 	DerivedFrom  string `json:"derived_from,omitempty"`
 	// BaseRevision 只对 save_workflow 的原地保存有意义：inspect_workflow 返回的
-	// revision，apply 走 WorkflowStore.SaveWorkflow 的 CAS——目录被改过就报错。
+	// revision；apply 落待批准卡时核对它仍是当前版，批准时按它做目录 CAS。
 	BaseRevision string `json:"base_revision,omitempty"`
-	// Graph 只对 run_workflow / save_workflow 有意义：Router 当场起草的临时 workflow（项目级免批）。
+	// Graph 只对 run_workflow / save_workflow 有意义：run_workflow 是当场起草的
+	// 临时 workflow（项目级免批，不进目录）；save_workflow 是要固化的定义（落待批准卡）。
 	// 与 WorkflowID / VersionID 互斥 —— 给了图就是这一次 Run 自己的快照，scope 由 apply 阶段按任务 root 填。
 	Graph *WorkflowDefinition `json:"graph,omitempty"`
 	// Patch 只对 patch_run 有意义：对当前 Run 快照的 typed patch。工具在当轮

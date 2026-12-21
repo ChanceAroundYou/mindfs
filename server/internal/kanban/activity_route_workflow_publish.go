@@ -23,8 +23,9 @@ type workflowPublishCard struct {
 
 // applyRouteSaveWorkflow 落一次「固化 workflow」的决策。
 //
-// 两档判据见 workflowPublishNeedsApproval：项目级新条目直接写目录；全局条目与
-// 「改已有」只落一张待批准卡，等人点批准 —— Router 永远不能自己把人该批的事批了。
+// 2026-12-19 执行口径：保存抽象后的定义须绑定 revision 并经用户审批。新条目、
+// 派生与原位编辑一律落一张待批准卡，等人点批准 —— Router 永远不能自己把人该批
+// 的事批了；批准前目录不动，决议只认 ResolveWorkflowPublish 的人工决定。
 func (s *ActivityService) applyRouteSaveWorkflow(ctx context.Context, decision *RouterDecision, task Task, action RouterAction) error {
 	if s.tasks != nil {
 		engine, err := s.tasks.TaskEngine(ctx, task.ID)
@@ -109,27 +110,25 @@ func (s *ActivityService) applyRouteSaveWorkflowWithRequest(ctx context.Context,
 		return err
 	}
 	if strings.TrimSpace(action.BaseRevision) != "" {
-		// 原地保存：CAS 住 Router 在 inspect_workflow 里看到的那一版。目录被
-		// 改过就报冲突，让 Router 重新 inspect 再改 —— 不静默覆盖别人的编辑。
+		// 原位编辑：绑定 Router 在 inspect_workflow 里看到的那一版落待批准卡。
+		// 批准前不写目录；决议时按这一版做 CAS，目录被改过则批准失效、什么都不写。
+		req.TemplateBaseRevision = strings.TrimSpace(action.BaseRevision)
+		wf, err := s.workflows.GetWorkflow(ctx, req.WorkflowID)
+		if err != nil {
+			return fmt.Errorf("workflow %s not found: %w", req.WorkflowID, err)
+		}
+		if wf.Revision != req.TemplateBaseRevision {
+			return fmt.Errorf("workflow %s was edited since inspect (base_revision %s is stale): run router_inspect_workflow again and re-apply", req.WorkflowID, req.TemplateBaseRevision)
+		}
 		graph := cloneWorkflowDefinition(req.Graph)
 		graph.RootID = RootIDForScope(task.RootID, strings.TrimSpace(action.Scope))
 		fillDefaultNodeAgent(graph.Nodes)
-		meta, metaErr := s.workflows.GetMeta(ctx, req.WorkflowID)
-		if metaErr != nil {
-			meta = defaultWorkflowMeta(req.WorkflowID)
+		req.Graph = graph
+		if strings.TrimSpace(req.Name) == "" {
+			// 卡面要显示将被写入的名字；留空时沿用目标条目现有名字。
+			req.Name = strings.TrimSpace(wf.Name)
 		}
-		if strings.TrimSpace(req.Name) != "" {
-			meta.Name = req.Name
-		}
-		wf, err := s.workflows.SaveWorkflowTemplate(ctx, req.WorkflowID, strings.TrimSpace(action.BaseRevision), req.Name, "router", graph, req.Parameters, meta)
-		if err != nil {
-			if errors.Is(err, ErrWorkflowRevisionConflict) {
-				return fmt.Errorf("workflow %s was edited since inspect (base_revision %s is stale): run router_inspect_workflow again and re-apply", req.WorkflowID, action.BaseRevision)
-			}
-			return err
-		}
-		body := fmt.Sprintf("已原地编辑工作流「%s」（`%s`）：revision %s → %s。", wf.Name, wf.ID, action.BaseRevision, wf.Revision)
-		return s.recordNodeAdminNote(ctx, decision, task, "workflow-edit-note:"+decision.ID, body)
+		return s.recordWorkflowTemplateEditRequest(ctx, decision, task, req)
 	}
 	draft, err := s.workflows.GetDraft(ctx, req.WorkflowID)
 	switch {
@@ -139,18 +138,8 @@ func (s *ActivityService) applyRouteSaveWorkflowWithRequest(ctx context.Context,
 	default:
 		return err
 	}
-	needsApproval, err := workflowPublishNeedsApproval(ctx, s.workflows, req)
-	if err != nil {
-		return err
-	}
-	if !needsApproval {
-		version, err := commitWorkflowPublish(ctx, s.workflows, req, task.RootID, "router")
-		if err != nil {
-			return err
-		}
-		body := fmt.Sprintf("已把工作流「%s」（`%s`）固化为%s版本 `%s`。", req.Name, req.WorkflowID, scopeLabel(req.Scope), version.Version)
-		return s.recordNodeAdminNote(ctx, decision, task, "workflow-publish-note:"+decision.ID, body)
-	}
+	// 新条目 / 派生同样落待批准卡：批准前不写目录，批准后按请求时看到的
+	// 草稿 revision 做 CAS 发布。
 	return s.recordWorkflowPublishRequest(ctx, decision, task, req)
 }
 
@@ -242,7 +231,43 @@ func workflowPublishCardBody(req WorkflowPublishRequest) string {
 	if req.Reason != "" {
 		fmt.Fprintf(&b, "理由：%s\n", req.Reason)
 	}
-	b.WriteString("\n批准后立即生效（发布为一个新版本）；驳回则什么都不写。")
+	b.WriteString("\n批准绑定这一版（请求时的草稿 revision）：草稿被改过则批准失效，须重新发起。批准后发布为一个新版本；驳回/撤销则什么都不写。只有用户能在 CLI/UI 上决议。")
+	return b.String()
+}
+
+// recordWorkflowTemplateEditRequest 落「原位编辑」待批准卡：绑定请求时看到的
+// 目录 revision，批准前不写目录；决议时按这一版做 CAS 原地覆盖。
+func (s *ActivityService) recordWorkflowTemplateEditRequest(ctx context.Context, decision *RouterDecision, task Task, req WorkflowPublishRequest) error {
+	payload, err := json.Marshal(workflowPublishCard{Request: req, DecisionID: decision.ID})
+	if err != nil {
+		return err
+	}
+	act := &TaskActivity{
+		ID:          "workflow-edit:" + decision.ID,
+		TaskID:      task.ID,
+		RootID:      task.RootID,
+		Type:        ActivityTypeWorkflowPublish,
+		Author:      "router",
+		Role:        "system",
+		Status:      ActivityStatusWaitingUser,
+		Body:        workflowTemplateEditCardBody(req),
+		PayloadJSON: string(payload),
+	}
+	_, err = s.activities.InsertOrIgnore(ctx, act)
+	return err
+}
+
+func workflowTemplateEditCardBody(req WorkflowPublishRequest) string {
+	scope := "当前项目"
+	if req.Scope == WorkflowScopeGlobal {
+		scope = "全局（所有项目）"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "Router 想原位编辑一版工作流：**%s**（`%s`，%s，%d 个节点）。\n\n", req.Name, req.WorkflowID, scope, len(req.Graph.Nodes))
+	if req.Reason != "" {
+		fmt.Fprintf(&b, "理由：%s\n", req.Reason)
+	}
+	fmt.Fprintf(&b, "批准绑定这一版（inspect 到的 revision `%s`）：条目被改过则批准失效，须重新发起。批准后按这一版原地覆盖；驳回/撤销则什么都不写。只有用户能在 CLI/UI 上决议。", req.TemplateBaseRevision)
 	return b.String()
 }
 

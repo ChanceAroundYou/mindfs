@@ -12494,7 +12494,7 @@ groups:
       - 'server/internal/kanban/router_types.go:RouterActionSetNodeModel RouterActionKind = "set_node_model"'
       - 'server/internal/kanban/router_types.go:RouterActionSkipNode     RouterActionKind = "skip_node"'
   - id: G-PE
-    title: Super agent 自设计 workflow W3：临时图直接跑（不进目录）+ 固化分两档（项目级新条目免批、全局/改已有需人批准）+ 模型档并入 workflow（节点 > workflow 默认 > harness 全局）
+    title: Super agent 自设计 workflow W3：临时图直接跑（不进目录）+ 固化全落待批准卡（绑定 revision，批准后才写目录）+ 模型档并入 workflow（节点 > workflow 默认 > harness 全局）
     kind: feature
     symptom: |
       brief 里的 workflow 目录是人工维护的固定流程。任务需要的形状（先定位再修、分头排查再汇总）
@@ -12515,18 +12515,18 @@ groups:
       ④ 图是模型写的，三道闸都在 Router 侧：节点 ≤ 12、边（含 Loop 子图）≤ 24、整图 JSON
       ≤ 64 KiB；结构走 `ValidateWorkflowDefinitionForAuthoring`，与工作流编辑器同一套规则
       （悬空边、环、未知 kind、末端 human_gate 都拒）。
-      ⑤ 提示词规则 21 说明形状、`save_workflow` 的两档与边界：落卡不等于做成，不许汇报「已经
-      固化」—— 免批只放开「项目级新条目」。
-      ⑥ **固化（T2）分两档，判据只有一处实现**（`workflowPublishNeedsApproval`）：项目级**新**
-      条目直接 `commitWorkflowPublish`（写草稿 → 发布 → 落一行可核对的时间线凭据）；**全局**条目
-      或**目录里已有 id**（改已有）只落一张 `workflow_publish` 待批准卡（`status=waiting_user`），
-      控制面一个字节都不写。人通过专用端点 `POST /api/tasks/{id}/workflow-publish` 批准才真正写入 ——
-      普通留言端点不能批准，和 HumanGate 同一条规矩。
+      ⑤ 提示词规则 21 说明形状、`save_workflow` 的审批边界：落卡不等于做成，不许汇报「已经
+      固化」—— 所有固化保存都落待批准卡、由用户决议（2026-12-19 起，判据与实现见 G-YM）。
+      ⑥ **固化（T2）全部落待批准卡**（2026-12-19 裁定取代 2026-12-12 免批）：新条目 / 派生 /
+      原位编辑都只落一张 `workflow_publish` 待批准卡（`status=waiting_user`），控制面一个字节都
+      不写；批准绑定请求时看到的 revision。人通过专用端点 `POST /api/tasks/{id}/workflow-publish`
+      批准才真正写入 —— 普通留言端点不能批准，和 HumanGate 同一条规矩。
       ⑦ 批准的是「看过的这一版」：请求里钉住提出时的草稿 `revision`，批准时按它做 CAS；期间有人
       改过草稿就 `ErrWorkflowPublishStale`（HTTP 409），卡片转 failed 并说明「需要重新起草」，绝不把
       旧内容盖到新草稿上。同一张卡重复决定返回 409，不会重复发布。
-      ⑧ 免批路径与批准路径走同一个 `commitWorkflowPublish`，避免「批准后的写入」与「免批写入」
-      出现两套语义；作用域翻译也只有一处（`RootIDForScope`：global → 空 root）。
+      ⑧ 新条目 / 派生 / 旧待批准卡都走同一个 `commitWorkflowPublish`（草稿 CAS、幂等重发、默认
+      agent 补齐、参数过滤、来源证据），原位编辑走 `SaveWorkflowTemplate` 的目录 CAS；作用域翻译
+      也只有一处（`RootIDForScope`：global → 空 root）。
       ⑨ **模型档并入 workflow（T4）**：用户裁定「按任务选模型可以融入到 workflow 里」，所以没有
       独立的 `Task.Model` 列，中间那一档由 `WorkflowDefinition.Defaults.Model` 表达 —— 任务用哪张
       图就继承它的默认模型。层级 `AgentProfileFor`（节点 `params.model` > `defaults.model` > 留空交给
@@ -12589,7 +12589,6 @@ groups:
       - 'server/internal/kanban/activity_route_reply.go:		graph.RootID = task.RootID'
       - 'server/internal/kanban/router_types.go:	RouterActionSaveWorkflow RouterActionKind = "save_workflow"'
       - 'server/internal/kanban/workflow_publish.go:var ErrWorkflowPublishStale = errors.New("workflow draft changed since the request; ask again")'
-      - 'server/internal/kanban/workflow_publish.go:func workflowPublishNeedsApproval(ctx context.Context, store *WorkflowStore, req WorkflowPublishRequest) (bool, error) {'
       - 'server/internal/kanban/workflow_publish.go:func commitWorkflowPublish(ctx context.Context, store *WorkflowStore, req WorkflowPublishRequest, taskRootID, publishedBy string) (WorkflowVersion, error) {'
       - 'server/internal/kanban/workflow_publish.go:			return WorkflowVersion{}, ErrWorkflowPublishStale'
       - 'server/internal/kanban/workflow_publish.go:func RootIDForScope(taskRootID, scope string) string {'
@@ -23554,19 +23553,31 @@ groups:
 
   # ── worker workflow 自由创建与发布审批移除（2026-12-12 用户裁定）──────
   - id: G-YM
-    title: "workflow 发布审批移除：worker 自由发布"
+    title: "workflow 固化保存审批门：Router 起源的可复用定义写入全部落待批准卡并绑定 revision"
     kind: feature
-    symptom: "worker 新建/修改 workflow 时，全局 scope 或覆盖已有版本会落一张待批准卡（waiting_user），创建/发布被挡在卡外，表现为失败或卡死。"
-    why: "用户 2026-12-12 裁定彻底去掉发布审批，worker 必须能自由新建/修改/发布 workflow，不需要人工批准。合上游若恢复「全局/覆盖要批准」的两档判据，worker 会话又会卡在批准卡上。保留待批准卡的解析路径只为兼容历史遗留卡。"
+    symptom: "Router 把成功运行固化成可复用 workflow（新条目 / 派生 / 原位编辑）时，若不经用户批准就写目录，目录会被 Router 单方面改写；2026-12-12 为放开 worker 发布而移除审批后，这条边界彻底消失。"
+    why: |
+      2026-12-19 执行口径（docs/plans/2026-12-19-router-led-lifecycle.md）：保存抽象后的定义须绑定
+      revision 并经用户审批 —— 取代 2026-12-12 的免批裁定。批准前目录一动不动；批准绑定请求时看到的
+      revision（原位编辑用 inspect_workflow 返回的 revision，新条目/派生用草稿 revision），条目被改过
+      则批准失效、须重新发起；驳回/撤销什么都不写；批准只生效一次。决议只认用户在 CLI/UI 上的
+      ResolveWorkflowPublish；工具面（含 runtime-event 回合）没有任何客户端回传的批准可绕过。上游没有
+      workflow_publish 机制，合上游碰不到这些文件；登记是为了钉住审批语义不被旧免批裁定回退。
     files:
       - server/internal/kanban/workflow_publish.go
+      - server/internal/kanban/activity_route_workflow_publish.go
+      - server/internal/kanban/service_workflow_publish.go
+      - server/internal/kanban/router_save_workflow_approval_test.go
       - docs/archive/plans/worker-workflow-open.md
     tests:
-      - server/internal/kanban/workflow_publish_test.go
+      - server/internal/kanban/router_save_workflow_approval_test.go
       - server/internal/kanban/router_workflow_publish_test.go
       - server/internal/kanban/router_workflow_publish_fixtures_test.go
+      - server/internal/kanban/workflow_publish_test.go
     anchors:
-      - 'server/internal/kanban/workflow_publish.go:func workflowPublishNeedsApproval(ctx context.Context, store *WorkflowStore, req WorkflowPublishRequest) (bool, error) {'
+      - 'server/internal/kanban/workflow_publish.go:TemplateBaseRevision string `json:"template_base_revision,omitempty"`'
+      - 'server/internal/kanban/activity_route_workflow_publish.go:func (s *ActivityService) recordWorkflowTemplateEditRequest('
+      - 'server/internal/kanban/service_workflow_publish.go:func (s *Service) resolveTemplateEdit('
   - id: G-YN
     title: "运行期事件回合放开 workflow 新建/修改"
     kind: feature
