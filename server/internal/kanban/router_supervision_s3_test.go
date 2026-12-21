@@ -149,10 +149,11 @@ func TestSupervisionResumeValidationGuards(t *testing.T) {
 		want  string
 	}{
 		{
-			name:  "no supervision block",
+			// 拒绝依据是任务事实（没有 Run 就没有可唤醒的对象），不是回合来源。
+			name:  "no run facts",
 			brief: &SituationBrief{},
 			act:   RouterAction{Kind: RouterActionResumeRun},
-			want:  "requires a supervision block",
+			want:  "needs a runflow run",
 		},
 		{
 			name:  "no open nodes",

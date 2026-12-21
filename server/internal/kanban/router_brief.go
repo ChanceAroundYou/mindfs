@@ -289,9 +289,12 @@ func (rs *RouterService) turnBrief(ctx context.Context, taskID string, trigger R
 		if trigger.Event.Kind == RouterEventCompletionBlocked {
 			rs.attachCompletionBrief(ctx, store, brief, *trigger.Event)
 		}
-	} else if trigger.Kind == RouterTriggerUserMessage {
-		// 用户留言回合同样要能管节点：挂上最新一轮 Run 的 open/failed 水位；
-		// 没有这一块，router_resume_node 会以「本回合没有监管块」直接拒绝。
+	}
+	// 监管块按事实挂，不按回合来源：任务当前有 Runflow Run 时，用户留言、
+	// scheduled_check、worker_request、无 Run 的 turn_settled 都拿到同一份
+	// open/failed 水位；没有 Run 才是真的没有可管目标（计划二十四章：权威跟着
+	// 任务/Run/节点事实走，不跟着事件来源走）。
+	if brief.Supervision == nil {
 		if run, runErr := store.RunflowForTask(ctx, task.ID); runErr == nil && run != nil {
 			if obs := rs.service.supervisionObservation(ctx, store, task, run, time.Now().UTC()); obs != nil {
 				brief.Supervision = obs

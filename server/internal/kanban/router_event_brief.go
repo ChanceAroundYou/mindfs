@@ -161,8 +161,10 @@ func attachRouterEventBrief(ctx context.Context, store *TaskStore, brief *Situat
 	}
 	brief.Trigger.Ref = event.ID
 	attachRouterEventUserMessage(ctx, store, brief, event.UserActivityID)
-	// 运行期动作本来就不允许开新执行；给出别的 Run 或 workflow 列表只会让模型
-	// 把汇报写错对象。
+	// 事件回合的 brief 不附会串话的世界摘要（旧 Run、执行快照、目录、投递建议），
+	// 模型照着事件本体汇报。这不再限制权威：管理动作的权限跟着任务/Run/节点事实
+	// 走（监管块与工具层按事实重建），workflow 目录由工具直接读库（list_workflows
+	// / edit_workflow 的 knowsWorkflow），任何回合同等可用。
 	brief.LatestRun = nil
 	brief.ActiveExecution = nil
 	brief.Workflows = nil

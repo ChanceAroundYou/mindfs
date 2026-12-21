@@ -48,15 +48,15 @@ func (e *routerToolEnv) inspectTaskTool() RouterToolSpec {
 }
 
 // listWorkflowsTool 报「本任务可用的 workflow 目录」——start_runflow 的
-// workflow_id 只能从这里选（briefHasWorkflow 同一口径）。运行期事件回合不附
-// 目录（T8），此时如实报空清单。
+// workflow_id 只能从这里选（knowsWorkflow 同一口径）。事件回合的 brief 不附
+// 目录，但目录在库里：brief 为空时回源 WorkflowStore，任何回合同等可列。
 func (e *routerToolEnv) listWorkflowsTool() RouterToolSpec {
 	return RouterToolSpec{
 		Name:    "router_list_workflows",
 		Object:  RouterToolWorkflow,
 		Action:  "list_workflows",
 		Description: "列出本任务可用的 workflow 目录：router_start_runflow(workflow_id=...) 只能从这里选。" +
-			"首轮消息已附清单；之后要重看（例如 edit_workflow 发布之后）再调它。运行期事件回合不附目录，返回空清单。",
+			"首轮消息已附清单；之后要重看（例如 edit_workflow 发布之后）再调它。事件回合直接读目录，同样可用。",
 		Class:       RouterToolRead,
 		InputSchema: objectSchema(map[string]any{}, nil),
 		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
@@ -64,6 +64,9 @@ func (e *routerToolEnv) listWorkflowsTool() RouterToolSpec {
 				return "", errors.New("list_workflows: 本回合没有任务简报")
 			}
 			workflows := e.brief.Workflows
+			if len(workflows) == 0 && e.workflows != nil {
+				workflows = briefWorkflows(context.Background(), e.workflows)
+			}
 			if workflows == nil {
 				workflows = []RouterBriefWorkflow{}
 			}

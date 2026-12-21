@@ -46,7 +46,7 @@ func validateSupervisionActions(brief *SituationBrief, actions []RouterAction, _
 				return errors.New("retry_node session_key requires session_mode=continue")
 			}
 			if obs == nil {
-				return errors.New("retry_node requires a supervision block; this turn has none")
+				return errors.New("retry_node needs a runflow run to act on; this task has no run")
 			}
 			target, ok := supervisionFailedNode(obs, action)
 			if !ok {
@@ -63,14 +63,14 @@ func validateSupervisionActions(brief *SituationBrief, actions []RouterAction, _
 			}
 		case RouterActionCancelNode, RouterActionCancelRun:
 			if obs == nil {
-				return fmt.Errorf("%s requires a supervision block; this turn has none", action.Kind)
+				return fmt.Errorf("%s needs a runflow run to act on; this task has no run", action.Kind)
 			}
 			if err := validateCancelAction(obs, action); err != nil {
 				return err
 			}
 		case RouterActionRestoreNode:
 			if obs == nil {
-				return errors.New("restore_node requires a supervision block; this turn has none")
+				return errors.New("restore_node needs a runflow run to act on; this task has no run")
 			}
 			// 恢复的节点必须在本 Run 的 unknown 或 cancelled 列表里。
 			// 校验层只保证动作合法性；真正的恢复由 apply 层调用 store.RestoreRunflowNode。
@@ -79,21 +79,21 @@ func validateSupervisionActions(brief *SituationBrief, actions []RouterAction, _
 			}
 		case RouterActionReconcileNodeState:
 			if obs == nil {
-				return errors.New("reconcile_node_state requires a supervision block; this turn has none")
+				return errors.New("reconcile_node_state needs a runflow run to act on; this task has no run")
 			}
 			if err := validateReconcileAction(obs, action); err != nil {
 				return err
 			}
 		case RouterActionSetNodeStatus:
 			if obs == nil {
-				return errors.New("set_node_status requires a supervision block; this turn has none")
+				return errors.New("set_node_status needs a runflow run to act on; this task has no run")
 			}
 			if err := validateSetNodeStatusAction(brief, obs, action); err != nil {
 				return err
 			}
 		case RouterActionInterruptNode:
 			if obs == nil {
-				return errors.New("interrupt_node requires a supervision block; this turn has none")
+				return errors.New("interrupt_node needs a runflow run to act on; this task has no run")
 			}
 			if err := validateInterruptAction(obs, action); err != nil {
 				return err
@@ -104,7 +104,7 @@ func validateSupervisionActions(brief *SituationBrief, actions []RouterAction, _
 			}
 		case RouterActionResumeRun:
 			if obs == nil {
-				return errors.New("resume_run requires a supervision block; this turn has none")
+				return errors.New("resume_node needs a runflow run to act on; this task has no run")
 			}
 			if action.NodeID != "" {
 				row, ok := obs.resumeTargets[action.NodeID]
@@ -124,9 +124,8 @@ func validateSupervisionActions(brief *SituationBrief, actions []RouterAction, _
 				return fmt.Errorf("%s reason exceeds %d bytes", action.Kind, routerActionBodyMaxBytes)
 			}
 		case RouterActionEscalate:
-			if obs == nil {
-				return errors.New("escalate requires a supervision block; this turn has none")
-			}
+			// escalate 是向用户升级说明，不绑定 Run 事实：有没有观测块都不是
+			// 它的权限来源（二十四章：权威跟着事实与权限策略走）。
 			if strings.TrimSpace(action.Body) == "" {
 				return errors.New("escalate summary required")
 			}
@@ -285,7 +284,7 @@ func supervisionRestorableNodeList(obs *SupervisionObservation) string {
 
 func validateRestoreAction(obs *SupervisionObservation, action RouterAction) error {
 	if obs == nil {
-		return errors.New("restore_node requires a supervision block")
+		return errors.New("restore_node needs a runflow run to act on; this task has no run")
 	}
 	// 恢复的节点必须在本 Run 的 unknown 或 cancelled 列表里。
 	for i := range obs.UnknownNodes {
@@ -311,7 +310,7 @@ func validateRestoreAction(obs *SupervisionObservation, action RouterAction) err
 // 与 retry 用的是同一种证据口径，只是拦的对象不同。
 func validateSetNodeStatusAction(brief *SituationBrief, obs *SupervisionObservation, action RouterAction) error {
 	if obs == nil {
-		return errors.New("set_node_status requires a supervision block")
+		return errors.New("set_node_status needs a runflow run to act on; this task has no run")
 	}
 	if !settableNodeStatuses[action.Status] {
 		return fmt.Errorf("set_node_status status %q is not settable (queued|success|fail|skipped)", action.Status)

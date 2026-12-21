@@ -78,19 +78,20 @@ func TestNodeControlAllowedOnRuntimeEventTurnsWithSupervision(t *testing.T) {
 	brief.Trigger = RouterBriefTrigger{Kind: RouterTriggerRunStalled}
 	for _, action := range []RouterAction{
 		{Kind: RouterActionInterruptNode, RunflowNodeID: "nr-a", Seq: 0},
-		{Kind: RouterActionSendToNode, RunflowNodeID: "nr-a", Body: "先跑测试再提交", Seq: 1},
+		{Kind: RouterActionSendToNode, RunflowNodeID: "nr-a", Body: "先跑测试再提交", Seq: 0},
 	} {
-		if err := validateRuntimeEventActions(brief, []RouterAction{action}, RouterConfig{}); err != nil {
+		if err := validateRouterActions(brief, []RouterAction{action}, RouterConfig{}.Normalized()); err != nil {
 			t.Fatalf("%s rejected on a runtime event turn: %v", action.Kind, err)
 		}
 	}
-	// 没有观测块的回合仍然拒 —— 可用性绑定在观测上。
+	// 没有 Run 事实的回合仍然拒 —— 但拒绝依据是任务事实（validateRouterActions
+	// 统一校验），不再是「本回合没有监管块」这种来源话术。
 	bare := &SituationBrief{Trigger: RouterBriefTrigger{Kind: RouterTriggerRunStalled}}
-	err := validateRuntimeEventActions(bare, []RouterAction{
+	err := validateRouterActions(bare, []RouterAction{
 		{Kind: RouterActionInterruptNode, RunflowNodeID: "nr-a", Seq: 0},
-	}, RouterConfig{})
-	if err == nil || !strings.Contains(err.Error(), "requires a supervision block") {
-		t.Fatalf("err = %v, want requires a supervision block", err)
+	}, RouterConfig{}.Normalized())
+	if err == nil || !strings.Contains(err.Error(), "needs a runflow run") {
+		t.Fatalf("err = %v, want fact-based run requirement", err)
 	}
 }
 

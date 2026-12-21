@@ -241,10 +241,9 @@ func (e *routerToolEnv) runWorkflowTool() RouterToolSpec {
 				action.Graph = graph
 				return e.record(action)
 			}
-			// 运行期事件回合的 brief 不带 workflow 目录（T8 有意置空）。这里不再
-			// 按目录拒绝；事件回合开新执行已按 2026-12-17 裁决放行（白名单移除），
-			// 条目不存在由 apply 层如实报错，别让模型看到「没有这个 workflow」。
-			if !isRuntimeEventBrief(e.brief) && !briefHasWorkflow(e.brief, workflowID) {
+			// workflow 可用性按真实目录判定（knowsWorkflow）：事件回合的 brief 不附
+			// 目录，但目录在库里，任何回合同等可查；条目不存在才如实报错。
+			if !e.knowsWorkflow(workflowID) {
 				return "", fmt.Errorf("workflow %q is not available for this task", workflowID)
 			}
 			return e.record(action)
@@ -310,7 +309,7 @@ func (e *routerToolEnv) saveWorkflowTool() RouterToolSpec {
 			default:
 				return "", fmt.Errorf("scope must be %q or %q", WorkflowScopeProject, WorkflowScopeGlobal)
 			}
-			if baseID != "" && !briefHasWorkflow(e.brief, baseID) {
+			if baseID != "" && !e.knowsWorkflow(baseID) {
 				return "", fmt.Errorf("workflow %q is not available to derive from", baseID)
 			}
 			action := RouterAction{

@@ -64,10 +64,17 @@ func (e *routerToolEnv) lazySupervisionObservation() *SupervisionObservation {
 	if runID == "" && e.brief.LatestRun != nil {
 		runID = e.brief.LatestRun.ID
 	}
+	ctx := context.Background()
+	if runID == "" {
+		// 事件回合的 brief 不挂 LatestRun，但任务的当前 Run 就是管理动作的事实
+		// 目标：按任务事实找 Run，而不是按回合来源拒绝。
+		if run, err := e.store.RunflowForTask(ctx, taskID); err == nil && run != nil {
+			runID = run.ID
+		}
+	}
 	if runID == "" {
 		return nil
 	}
-	ctx := context.Background()
 	task, err := e.store.GetTask(ctx, taskID)
 	if err != nil {
 		return nil
@@ -79,9 +86,10 @@ func (e *routerToolEnv) lazySupervisionObservation() *SupervisionObservation {
 	return e.service.supervisionObservation(ctx, e.store, task, run, time.Now())
 }
 
-// errNoSupervisionTurn 是「这一轮没有监管观测」的统一拒绝文案。
+// errNoSupervisionTurn 是「任务没有可监管的 Run」的统一拒绝文案：拒绝依据是
+// 任务事实（没有 Runflow Run），不是回合来源或有没有监管块。
 func errNoSupervisionTurn(name string) error {
-	return fmt.Errorf("%s needs a supervision observation: no workflow run or direct reply to supervise in this turn", name)
+	return fmt.Errorf("%s needs a workflow run to act on; this task has no runflow run", name)
 }
 
 func (e *routerToolEnv) resumeNodeTool(obs *SupervisionObservation) RouterToolSpec {
