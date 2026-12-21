@@ -19686,8 +19686,8 @@ groups:
       - 'server/internal/api/scheduled_workflow.go:workflow_version_id required: scheduled tasks must pin a published workflow version'
       - 'web/src/shared/scheduledTaskTypes.ts:export function hasRunnableWorkflow'
       - 'server/internal/kanban/schema.go:CREATE TABLE IF NOT EXISTS router_launch_effects'
-      - 'server/internal/kanban/router_store.go:var ErrRouterLaunchKindMismatch'
-      - 'server/internal/kanban/router_store.go:func (s *RouterStore) BeginRouteLaunch'
+      - 'server/internal/kanban/router_store_launch.go:var ErrRouterLaunchKindMismatch'
+      - 'server/internal/kanban/router_store_launch.go:func (s *RouterStore) BeginRouteLaunch'
       - 'server/internal/kanban/activity_route_apply.go:var routeLaunchGuards'
       - 'server/internal/kanban/activity_route_launch.go:func lockRouteLaunch'
       - 'server/internal/kanban/activity_route_launch.go:func (s *ActivityService) dispatchRouteLaunchOnce'
@@ -19698,7 +19698,7 @@ groups:
       - 'server/internal/kanban/router_route_launch_test.go:func TestRouterLaunchFailedGateIsNotEvidenceAndRetries'
       - 'server/internal/kanban/router_route_launch_test.go:func TestRouterLaunchBeginRejectsKindMismatch'
       - 'server/internal/kanban/router_route_launch_test.go:func TestRouterLaunchMarkIsMonotonicAndDoesNotClobber'
-      - 'server/internal/kanban/router_route_launch_test.go:func TestRouterRunWorkflowPreRunFailureFailsPlaceholder'
+      - 'server/internal/kanban/router_route_launch_test.go:func TestRouterRunWorkflowPreRunFailureLeavesRetryableIntent'
       - 'server/internal/kanban/router_route_launch_test.go:func TestRouterLaunchEffectTracksDispatchNotCompletion'
       - 'server/internal/kanban/router_route_launch_test.go:func TestRouterLaunchNotMarkedStartedWhenGateRejects'
       - 'server/internal/kanban/router_route_launch_test.go:func TestRuntimeRoutePendingAgentLaunchRecoversByEvidence'
@@ -22837,18 +22837,19 @@ groups:
     title: "完成任务卡摘要只呈现一次：result_summary 权威、completion evidence 留详情"
     kind: fix
     symptom: "新完成的任务卡同时出现 result_summary 与 completion evidence attention 的同一长摘要，归档默认视图也重复铺开；用户难以判断哪条才是最终收尾。"
-    why: "完成摘要只应呈现一次；completion/verification 的结构化结论、报告与独立复核必须保留供审计与详情查看，不能为了去重删除、迁移或重写历史。实现只改默认卡片投影：完成提示行标 needs_you（唯一该发出卡片的完成提示），复核/证据行折叠进 diagnostic，result_summary 保持权威；G-WTQ 后卡片派生不再查 task_activities（pending_approval 由 pending_asks 派生、latest_attention 由 last_error 与 runflow 失败事件派生），旧的「排除 completion-evidence 前缀」查询护栏随查询退役。合上游丢失会恢复双写展示与长文本噪声。"
+    why: "完成摘要只应呈现一次；completion/verification 的结构化结论、报告与独立复核必须保留供审计与详情查看，不能为了去重删除、迁移或重写历史。实现只改默认卡片投影：完成提示落 task_events completion_notice（唯一该发出卡片的完成提示），复核/证据行折叠进 diagnostic，result_summary 保持权威；G-WTQ 后卡片派生不再查 task_activities（pending_approval 由 pending_asks 派生、latest_attention 由 last_error 与 runflow 失败事件派生），旧的「排除 completion-evidence 前缀」查询护栏随查询退役。合上游丢失会恢复双写展示与长文本噪声。"
     files:
       - docs/archive/plans/2026-12-10-router-autonomous-task-management.md
       - docs/plans/README.md
       - server/internal/kanban/service_completion.go
+      - server/internal/kanban/service_completion_verifier.go
       - server/internal/kanban/task_card_prompts.go
       - server/internal/kanban/service_completion_summary_test.go
     tests:
       - server/internal/kanban/service_completion_summary_test.go
     anchors:
       - 'server/internal/kanban/service_completion.go:const completionEvidenceIDPrefix = "completion-evidence:"'
-      - 'server/internal/kanban/service_completion.go:Class:            ActivityClassNeedsYou,'
+      - 'server/internal/kanban/service_completion_verifier.go:Type:      TaskEventCompletionNotice,'
       - 'server/internal/kanban/service_completion_summary_test.go:func TestCompleteTaskCardShowsCompletionSummaryOnce(t *testing.T) {'
       - 'server/internal/kanban/service_completion_summary_test.go:func TestLegacyCompletionEvidenceDoesNotDuplicateCardSummary(t *testing.T) {'
       - 'server/internal/kanban/service_completion_summary_test.go:func TestCompleteTaskReplayKeepsSingleSummaryEntry(t *testing.T) {'
