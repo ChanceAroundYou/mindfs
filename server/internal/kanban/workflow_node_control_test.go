@@ -123,14 +123,15 @@ func TestSendToNodeBindsToTheNamedRunningNode(t *testing.T) {
 	if req.RunflowNodeID != nrID || req.SessionKey != "sess-send-1" {
 		t.Fatalf("request bound to %+v, want node %s / session sess-send-1", req, nrID)
 	}
-	// 留言正文必须进了队列 —— 否则「已送达」是假话。
-	var body, author string
-	if err := store.db.QueryRowContext(ctx,
-		`SELECT message, author FROM continue_requests WHERE comment_id = ?`, act.ID).Scan(&body, &author); err != nil {
-		t.Fatalf("read continue_requests: %v", err)
+	// 留言正文必须进了队列 —— 否则「已送达」是假话。作者留在 task_activities，
+	// 队列只带正文。
+	queued, err := getCommentForTest(ctx, store, act.ID)
+	if err != nil {
+		t.Fatalf("read queued comment: %v", err)
 	}
-	if body != "先把测试跑完再提交" || author != "router" {
-		t.Fatalf("queued body/author = %q/%q", body, author)
+	body := queued.Message
+	if body != "先把测试跑完再提交" {
+		t.Fatalf("queued body = %q", body)
 	}
 	msgs, err := store.MessageQueue().ListPending(ctx, run.TaskID)
 	if err != nil || len(msgs) != 1 || msgs[0].TargetSessionKey != req.SessionKey || msgs[0].RunflowID != run.ID || msgs[0].Body != body {
@@ -264,14 +265,15 @@ func TestNodeQueueReopensAndRetries(t *testing.T) {
 	if req.RunflowNodeID != nrID || req.SessionKey != "sess-send-1" {
 		t.Fatalf("request bound to %+v, want node %s / session sess-send-1", req, nrID)
 	}
-	// 留言正文必须进了队列 —— 否则「已送达」是假话。
-	var body, author string
-	if err := store.db.QueryRowContext(ctx,
-		`SELECT message, author FROM continue_requests WHERE comment_id = ?`, act.ID).Scan(&body, &author); err != nil {
-		t.Fatalf("read continue_requests: %v", err)
+	// 留言正文必须进了队列 —— 否则「已送达」是假话。作者留在 task_activities，
+	// 队列只带正文。
+	queued, err := getCommentForTest(ctx, store, act.ID)
+	if err != nil {
+		t.Fatalf("read queued comment: %v", err)
 	}
-	if body != "先把测试跑完再提交" || author != "router" {
-		t.Fatalf("queued body/author = %q/%q", body, author)
+	body := queued.Message
+	if body != "先把测试跑完再提交" {
+		t.Fatalf("queued body = %q", body)
 	}
 	msgs, err := store.MessageQueue().ListPending(ctx, run.TaskID)
 	if err != nil || len(msgs) != 1 || msgs[0].TargetSessionKey != req.SessionKey || msgs[0].RunflowID != run.ID || msgs[0].Body != body {
@@ -362,7 +364,7 @@ func TestNodeQueueRecoveryUsesEnqueueOrder(t *testing.T) {
 		nr.Status = RunflowNodeSuccess
 		must(t, store.UpsertRunflowNode(ctx, nr), "finish")
 	}
-	_, err := store.db.ExecContext(ctx, `UPDATE continue_requests SET created_at=(SELECT MIN(created_at) FROM continue_requests) WHERE task_id=?`, run.TaskID)
+	_, err := store.db.ExecContext(ctx, `UPDATE message_queue SET created_at=(SELECT MIN(created_at) FROM message_queue) WHERE task_id=?`, run.TaskID)
 	must(t, err, "same timestamp")
 	rs := &RouterService{service: svc, store: NewRouterStore(store.db), rootID: root.ID}
 	sender := &recordingCommentSender{}

@@ -57,7 +57,7 @@ func taskEngineOf(ctx context.Context, db *sql.DB, taskID string) (TaskEngine, e
 	if err != nil {
 		return TaskEngine{}, err
 	}
-	e.UpdatedAt = parseOutboxTime(ts)
+	e.UpdatedAt = parseDBTime(ts)
 	return e, nil
 }
 
@@ -72,7 +72,7 @@ func setTaskEngine(ctx context.Context, db *sql.DB, taskID, engine, runID string
 	_, err := db.ExecContext(ctx,
 		`INSERT INTO task_execution_engines(task_id, engine, runflow_id, updated_at) VALUES(?,?,?,?)
 		 ON CONFLICT(task_id) DO UPDATE SET engine=excluded.engine, runflow_id=excluded.runflow_id, updated_at=excluded.updated_at`,
-		taskID, engine, runID, nowUTC().Format(time.RFC3339Nano))
+		taskID, engine, runID, time.Now().UTC().Format(time.RFC3339Nano))
 	return err
 }
 

@@ -3,6 +3,7 @@ package kanban
 import (
 	"context"
 	"testing"
+	"time"
 
 	"mindfs/server/internal/fs"
 )
@@ -64,16 +65,13 @@ func TestResolveRunflowNodeKeepsLegacyOutboxRowsReadable(t *testing.T) {
 		TaskEvent{ID: "resolve-legacy-event", TaskID: "resolve-legacy-task", Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	outbox := &OutboxService{Store: store}
-	req, err := outbox.recordLegacyCommentForTest(ctx, ContinueRequestRecord{
+	// 升级前的存量：只有 node_runs 影子行 + 一条留言，没有任何 workflow run。
+	seedLegacyNodeRun(t, store, "nr-legacy", "resolve-legacy-task", root.ID, "sess-legacy")
+	if _, err := recordCommentForTest(ctx, t, store, commentFixture{
 		TaskID: "resolve-legacy-task", CommentID: "c-legacy", RootID: root.ID,
-		RunflowNodeID: "nr-legacy", SessionKey: "sess-legacy", Message: "旧留言", Author: "user",
-	})
-	if err != nil {
+		Message: "旧留言", Author: "user",
+	}); err != nil {
 		t.Fatalf("RecordComment: %v", err)
-	}
-	if req.RunflowNodeID != "nr-legacy" {
-		t.Fatalf("request node run = %q", req.RunflowNodeID)
 	}
 
 	rec, source, err := ResolveRunflowNode(ctx, store, "nr-legacy")
@@ -83,15 +81,16 @@ func TestResolveRunflowNodeKeepsLegacyOutboxRowsReadable(t *testing.T) {
 	if source != RunflowNodeSourceLegacy {
 		t.Fatalf("source = %q, want %q", source, RunflowNodeSourceLegacy)
 	}
-	if rec.ID != "nr-legacy" || rec.TaskID != "resolve-legacy-task" || rec.RootID != root.ID || rec.SessionKey != "sess-legacy" || rec.Status != OutboxActive {
+	if rec.ID != "nr-legacy" || rec.TaskID != "resolve-legacy-task" || rec.RootID != root.ID || rec.SessionKey != "sess-legacy" || rec.Status != NodeRunStatusActive {
 		t.Fatalf("legacy record = %#v", rec)
 	}
-	if got, err := outbox.GetRequest(ctx, req.ID); err != nil || got.Message != "旧留言" || got.RunflowNodeID != "nr-legacy" {
-		t.Fatalf("legacy request no longer readable: %#v err=%v", got, err)
+	got, err := getCommentForTest(ctx, store, "c-legacy")
+	if err != nil || got.Message != "旧留言" {
+		t.Fatalf("legacy comment no longer readable: %#v err=%v", got, err)
 	}
-	items, err := outbox.ListForTask(ctx, "resolve-legacy-task")
-	if err != nil || len(items) != 1 || items[0].ID != req.ID {
-		t.Fatalf("ListForTask = %#v err=%v", items, err)
+	items, err := store.ListContinueRequests(ctx, "resolve-legacy-task")
+	if err != nil || len(items) != 1 || items[0].CommentID != "c-legacy" {
+		t.Fatalf("ListContinueRequests = %#v err=%v", items, err)
 	}
 }
 
@@ -109,12 +108,13 @@ func TestResolveRunflowNodePrefersWorkflowWhenLegacyIDCollides(t *testing.T) {
 		TaskEvent{ID: "resolve-collide-event", TaskID: "resolve-collide-task", Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	if _, err := (&OutboxService{Store: store}).recordLegacyCommentForTest(ctx, ContinueRequestRecord{
+	if _, err := recordCommentForTest(ctx, t, store, commentFixture{
 		TaskID: "resolve-collide-task", CommentID: "c-collide", RootID: root.ID,
-		RunflowNodeID: "nr-collide", SessionKey: "sess-legacy", Message: "旧留言", Author: "user",
+		Message: "旧留言", Author: "user",
 	}); err != nil {
 		t.Fatalf("RecordComment: %v", err)
 	}
+	seedLegacyNodeRun(t, store, "nr-collide", "resolve-collide-task", root.ID, "sess-legacy")
 	run := &Runflow{ID: "resolve-collide-run", TaskID: "resolve-collide-task", Revision: 1,
 		Graph: WorkflowDefinition{Nodes: []WorkflowNode{{ID: "n", Kind: NodeKindAgent}}}}
 	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
@@ -133,5 +133,17 @@ func TestResolveRunflowNodePrefersWorkflowWhenLegacyIDCollides(t *testing.T) {
 	}
 	if source != RunflowNodeSourceWorkflow || rec.SessionKey != "sess-wf" || rec.Status != RunflowNodeRunning {
 		t.Fatalf("resolved = %#v source=%q, want canonical running row", rec, source)
+	}
+}
+
+// seedLegacyNodeRun 造一条升级前的 node_runs 影子行——G-WTQ 之后这是
+// ResolveRunflowNode 判 legacy 来源的唯一入口。
+func seedLegacyNodeRun(t *testing.T, store *TaskStore, id, taskID, rootID, sessionKey string) {
+	t.Helper()
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	if _, err := store.db.ExecContext(context.Background(), `
+INSERT INTO node_runs (id, task_id, root_id, session_key, status, attempt, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, 1, ?, ?)`, id, taskID, rootID, sessionKey, NodeRunStatusActive, now, now); err != nil {
+		t.Fatalf("seed node run %s: %v", id, err)
 	}
 }

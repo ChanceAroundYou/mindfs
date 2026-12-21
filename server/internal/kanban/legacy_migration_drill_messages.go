@@ -42,7 +42,17 @@ type legacyMessagePlan struct {
 	ManualReview bool
 }
 
+// legacyAuditWriter 决定迁移结论落在哪张审计表；生产迁移传 nil 表示不留审计，
+// 只把有效行搬进 message_queue。
+type legacyAuditWriter func(ctx context.Context, ex legacyMigrationExecer, now time.Time, a legacyMigrationAudit) error
+
 func legacyMigrateQueuedMessages(ctx context.Context, db *sql.DB, now time.Time) (LegacyMigrationPhaseReport, error) {
+	return legacyMigrateQueuedMessagesTo(ctx, db, now, upsertLegacyMigrationAudit)
+}
+
+// legacyMigrateQueuedMessagesTo 是 messages 阶段的实现：分类规则与审计落点分开，
+// 让生产迁移复用同一套分类而不必建 legacy_migration_map。
+func legacyMigrateQueuedMessagesTo(ctx context.Context, db *sql.DB, now time.Time, write legacyAuditWriter) (LegacyMigrationPhaseReport, error) {
 	phase := LegacyMigrationPhaseReport{
 		Name: legacyMigrationPhaseMessages,
 		Note: "valid pending legacy messages -> message_queue; consumed/uncertain history not auto-resent",
@@ -110,7 +120,7 @@ func legacyMigrateQueuedMessages(ctx context.Context, db *sql.DB, now time.Time)
 				plan.Audit.Outcome = "rejected"
 				plan.Audit.NewState = "rejected"
 				plan.Audit.Detail["reason"] = "idempotency_key_conflict"
-				if err := upsertLegacyMigrationAudit(ctx, tx, now, plan.Audit); err != nil {
+				if err := writeLegacyAudit(ctx, write, tx, now, plan.Audit); err != nil {
 					return phase, err
 				}
 				phase.Rejected++
@@ -122,17 +132,17 @@ func legacyMigrateQueuedMessages(ctx context.Context, db *sql.DB, now time.Time)
 			plan.Audit.TargetID = queued.ID
 			plan.Audit.Detail["result_id"] = queued.ID
 			plan.Audit.Detail["target_kind"] = queued.TargetKind
-			if err := upsertLegacyMigrationAudit(ctx, tx, now, plan.Audit); err != nil {
+			if err := writeLegacyAudit(ctx, write, tx, now, plan.Audit); err != nil {
 				return phase, err
 			}
 			phase.Migrated++
 		case "skipped":
-			if err := upsertLegacyMigrationAudit(ctx, tx, now, plan.Audit); err != nil {
+			if err := writeLegacyAudit(ctx, write, tx, now, plan.Audit); err != nil {
 				return phase, err
 			}
 			phase.Skipped++
 		default:
-			if err := upsertLegacyMigrationAudit(ctx, tx, now, plan.Audit); err != nil {
+			if err := writeLegacyAudit(ctx, write, tx, now, plan.Audit); err != nil {
 				return phase, err
 			}
 			phase.Rejected++
@@ -427,4 +437,12 @@ func legacyParseTime(raw string) (time.Time, bool) {
 		}
 	}
 	return time.Time{}, false
+}
+
+// writeLegacyAudit 在审计写入方为 nil 时跳过落表。
+func writeLegacyAudit(ctx context.Context, write legacyAuditWriter, ex legacyMigrationExecer, now time.Time, a legacyMigrationAudit) error {
+	if write == nil {
+		return nil
+	}
+	return write(ctx, ex, now, a)
 }

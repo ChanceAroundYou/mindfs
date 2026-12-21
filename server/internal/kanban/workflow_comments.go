@@ -97,17 +97,11 @@ func (s *Service) reconcileWorkflowCommentsAfterRunflowNode(ctx context.Context,
 			}
 			continue
 		}
-		// 持久指令只由绑定的尝试处理；另一节点可能已成功，正等待独立恢复。
-		if r.DeliveryID != "" {
-			continue
-		}
-		if _, stillActive := containsRunflowNode(active, r.RunflowNodeID); !stillActive {
-			// The bound node ended without this function seeing a deliverable
-			// state (cancel/fail). Never move the comment to a later node, but
-			// don't swallow it either: needs_user keeps it visible and a retry
-			// of that node re-binds it.
-			needsUser = append(needsUser, r)
-		}
+		// 绑到别的尝试的留言归那次尝试自己收尾：兄弟节点收尾时不能把它扫成
+		// needs_user。needs_user 会把这行移出「还没投递」的可见集，等它自己的
+		// 恢复再投；扫了就会让并行节点各自绑定的留言只剩一条投得出去。
+		// 绑定的尝试自己失败/取消时，上面那条分支已经就地标了 needs_user。
+		continue
 	}
 	if len(needsUser) > 0 {
 		if err := s.markCommentsNeedsUser(ctx, store, run, runflowNode.ID, status, needsUser); err != nil {
@@ -127,7 +121,7 @@ func (s *Service) reconcileWorkflowCommentsAfterRunflowNode(ctx context.Context,
 	node, _ := workflowNodeByID(run.Graph, runflowNode.NodeID)
 	deliveryPath, deliveryBranch, wsErr := s.workflowCommentDeliveryWorkspace(ctx, task, runflowNode, run)
 	if wsErr != nil {
-		return deliveryFailure(ctx, store, run, runflowNode, toDeliver, -1, wsErr, deliveryNotSent)
+		return deliveryFailure(ctx, store, run, runflowNode, toDeliver, -1, wsErr)
 	}
 	for i, r := range toDeliver {
 		if strings.TrimSpace(r.Body) == "" {
@@ -142,7 +136,7 @@ func (s *Service) reconcileWorkflowCommentsAfterRunflowNode(ctx context.Context,
 		// 独立树在 merge 后已被拆掉时，投递会回落到主 checkout（见 workspace 解析）。
 		release, gateErr := s.AcquireNodeWriter(ctx, deliveryPath, deliveryBranch)
 		if gateErr != nil {
-			return deliveryFailure(ctx, store, run, runflowNode, toDeliver, i, gateErr, deliveryNotSent)
+			return deliveryFailure(ctx, store, run, runflowNode, toDeliver, i, gateErr)
 		}
 		// 投递目标就是绑定时记下的那只会话。Router 点名回给某次尝试的会话时，
 		// 回执报的是那个 session_key，实际也必须投到它 —— 一直用节点行当前绑的
@@ -164,10 +158,10 @@ func (s *Service) reconcileWorkflowCommentsAfterRunflowNode(ctx context.Context,
 		sendErr := store.sendBoundComment(ctx, exec, r, sender)
 		release()
 		if sendErr != nil {
-			if r.DeliveryID != "" {
-				return sendErr
-			}
-			return deliveryFailure(ctx, store, run, runflowNode, toDeliver, i, sendErr, deliveryUncertain)
+			// 失败保留（计划 §7.3 规则 5）：行留在队列里，原因原样抛给 Router，
+			// 下一轮恢复按同一个投递 ID 重试。投递 ID 稳定，接收端能去重，所以
+			// 重发不会变成两次对话；后面的留言也没被跳过，FIFO 照旧。
+			return sendErr
 		}
 		if err := store.SetWorkflowCommentStatus(ctx, run.TaskID, r.CommentID, ContinueRequestConsumed, r.RunflowNodeID, r.SessionKey); err != nil {
 			return err
@@ -176,12 +170,9 @@ func (s *Service) reconcileWorkflowCommentsAfterRunflowNode(ctx context.Context,
 	return nil
 }
 
-// Existing comments predate message_queue. Only use their legacy body when no
-// durable message exists; a mismatched binding must never fall back to sending.
+// sendBoundComment 只走队列头：留言现在只有一份，不再有「没有队列行的旧留言」
+// 这种回落路径。绑定对不上就不发。
 func (s *TaskStore) sendBoundComment(ctx context.Context, exec WorkflowNodeExecution, r workflowCommentRow, sender WorkflowCommentSender) error {
-	if r.DeliveryID == "" {
-		return sender.SendWorkflowComment(ctx, exec, r.Body)
-	}
 	q := s.MessageQueue()
 	target := MessageTarget{TaskID: exec.Task.ID, Kind: MessageTargetNode, RunflowID: exec.RunflowNode.RunID, NodeID: exec.Node.ID, SessionKey: exec.RunflowNode.SessionKey, BindingVersion: exec.RunflowNode.BindingVersion}
 	head, err := q.NextPending(ctx, target)
@@ -229,20 +220,10 @@ func (s *Service) workflowCommentDeliveryWorkspace(ctx context.Context, task Tas
 	return "", "", fmt.Errorf("找不到可用的工作目录投递留言（node run %s）", runflowNode.ID)
 }
 
-// 投递失败分两类，恢复语义完全不同：
-//   - deliveryNotSent：发送还没发生（工作区/写锁不可用），没有任何副作用，
-//     整批标 needs_user，重试节点就能原样带走；
-//   - deliveryUncertain：Send 返回了错误，留言可能已经到达 Agent。绝不自动重发，
-//     这一条记 delivery_failed；它后面的留言一条都没发过，同样标 needs_user。
-type deliveryFailurePhase int
-
-const (
-	deliveryNotSent deliveryFailurePhase = iota
-	deliveryUncertain
-)
-
-// deliveryFailure 把没投递出去的留言落在可恢复状态，绝不跳过后面的消息。
-func deliveryFailure(ctx context.Context, store *TaskStore, run *Runflow, runflowNode RunflowNode, toDeliver []workflowCommentRow, at int, cause error, phase deliveryFailurePhase) error {
+// deliveryFailure 处理「发送还没发生」的失败：工作区或写锁不可用，没有任何副作用，
+// 整批标 needs_user，重试节点就能原样带走，绝不跳过后面的消息。Send 已经返回错误
+// 的留言不走这里 —— 那条留在队列里按同一投递 ID 重试。
+func deliveryFailure(ctx context.Context, store *TaskStore, run *Runflow, runflowNode RunflowNode, toDeliver []workflowCommentRow, at int, cause error) error {
 	start := at
 	if start < 0 {
 		start = 0
@@ -250,38 +231,13 @@ func deliveryFailure(ctx context.Context, store *TaskStore, run *Runflow, runflo
 	if start > len(toDeliver) {
 		start = len(toDeliver)
 	}
-	if phase == deliveryUncertain && at >= 0 && at < len(toDeliver) {
-		r := toDeliver[at]
-		_ = store.SetWorkflowCommentStatus(ctx, run.TaskID, r.CommentID, ContinueRequestDeliveryFailed, r.RunflowNodeID, r.SessionKey)
-		pending := len(toDeliver) - at - 1
-		body := "留言投递结果未知：" + cause.Error() + "。这条不会自动重发"
-		if pending > 0 {
-			body += fmt.Sprintf("；后面 %d 条留言仍在等待，重试节点会把它们带过去", pending)
-		} else {
-			body += "。"
-		}
-		_, _ = store.AppendTaskActivity(ctx, TaskActivity{
-			ID:     "wf:" + runflowNode.ID + ":comment:" + r.CommentID + ":delivery_failed",
-			TaskID: run.TaskID,
-			Type:   ActivityTypeAttention,
-			Author: "system",
-			Role:   "system",
-			// 留言没送达 = 这一轮对话断在半路，需要人重新发：标 error，出卡片。
-			Severity:      ActivitySeverityError,
-			Class:         ActivityClassNeedsYou,
-			Body:          body,
-			RunID:         run.ID,
-			RunflowNodeID: runflowNode.ID,
-		})
-		start = at + 1
-	}
 	pending := toDeliver[start:]
 	for _, rest := range pending {
 		if err := store.SetWorkflowCommentStatus(ctx, run.TaskID, rest.CommentID, ContinueRequestNeedsUser, rest.RunflowNodeID, rest.SessionKey); err != nil {
 			return err
 		}
 	}
-	if phase == deliveryNotSent && len(pending) > 0 {
+	if len(pending) > 0 {
 		_, _ = store.AppendTaskActivity(ctx, TaskActivity{
 			ID:     "wf:" + runflowNode.ID + ":comments-not-delivered",
 			TaskID: run.TaskID,

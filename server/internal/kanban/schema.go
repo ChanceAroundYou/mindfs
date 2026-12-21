@@ -11,10 +11,9 @@ import (
 // 约束：
 //   - 已发布的建表语句不能改语义：已有库靠 CREATE TABLE IF NOT EXISTS 跳过，
 //     新列只能追加 ALTER（见各迁移函数）或走新的迁移步骤。
-//   - 同表只允许一份 CREATE。task_activities 与 continue_requests 历史上在
-//     task_store_comments.go / activity_store.go / service_outbox.go 各写过一版，
-//     列集不同、先执行者决定最终 schema；现在统一引用这里最宽的版本，旧库仍由
-//     原来的 ALTER 列表补齐。
+//   - 同表只允许一份 CREATE。task_activities 历史上在 task_store_comments.go /
+//     activity_store.go 各写过一版，列集不同、先执行者决定最终 schema；现在统一
+//     引用这里最宽的版本，旧库仍由原来的 ALTER 列表补齐。
 //   - 迁移顺序由 migrateSchema 固定；每个步骤成功后写入 schema_migrations，
 //     供升级对账与 golden 测试读取。
 
@@ -38,6 +37,7 @@ const (
 	schemaStepRunflowEvents = "009-workflow-run-events"
 	schemaStepMessageQueue  = "010-message-queue"
 	schemaStepPendingAsks   = "011-pending-asks"
+	schemaStepRetireOutbox  = "012-retire-outbox"
 )
 
 // schemaStepIDs 是执行顺序的单一来源；测试用它校验账本。
@@ -53,6 +53,7 @@ var schemaStepIDs = []string{
 	schemaStepRunflowEvents,
 	schemaStepMessageQueue,
 	schemaStepPendingAsks,
+	schemaStepRetireOutbox,
 }
 
 // ensureSchemaMigrations 建账本表；migrateSchema 的每个步骤成功后调用 recordSchemaMigration。
@@ -207,29 +208,11 @@ CREATE TABLE IF NOT EXISTS task_activities (
 	PRIMARY KEY (task_id, id)
 );`
 
-// 留言投递：continue_requests / node_runs / outbox_items 与索引。
-// continue_requests 只此一份建表，富列直接在最宽版本里，旧库由 migrateComments 的 ALTER 补齐。
-//
-// status 默认值取 'queued' 而不是 service_outbox.go 原来的 'recorded'：所有写入
-// 都显式带 status，默认值从未被读取；而线上库都是 migrateComments 的窄 DDL 建的
-// （'queued'），取 'queued' 才能让新库与升级库的 PRAGMA table_info 完全一致。
-const schemaOutboxDDL = `
-CREATE TABLE IF NOT EXISTS continue_requests (
-	request_id TEXT PRIMARY KEY,
-	task_id TEXT NOT NULL,
-	comment_id TEXT NOT NULL,
-	root_id TEXT NOT NULL DEFAULT '',
-	node_run_id TEXT NOT NULL DEFAULT '',
-	session_key TEXT NOT NULL DEFAULT '',
-	message TEXT NOT NULL DEFAULT '',
-	author TEXT NOT NULL DEFAULT '',
-	workflow_choice TEXT NOT NULL DEFAULT '',
-	status TEXT NOT NULL DEFAULT 'queued',
-	prev_attempt_id TEXT NOT NULL DEFAULT '',
-	created_at TEXT NOT NULL,
-	updated_at TEXT NOT NULL,
-	UNIQUE(task_id, comment_id)
-);
+// 留言投递旧表（continue_requests / outbox_items）已随 G-WTQ 退役：新库不再建，
+// 存量库由 012-retire-outbox 步骤先把未消费的行搬进 message_queue 再 DROP。
+// node_runs 是另一回事（WP-03 遗留 RunflowNode 影子表，ResolveRunflowNode 的
+// 只读兜底），不在本次范围内，仍然建。
+const schemaNodeRunsDDL = `
 CREATE TABLE IF NOT EXISTS node_runs (
 	id TEXT PRIMARY KEY,
 	task_id TEXT NOT NULL,
@@ -240,19 +223,6 @@ CREATE TABLE IF NOT EXISTS node_runs (
 	created_at TEXT NOT NULL,
 	updated_at TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS outbox_items (
-	id TEXT PRIMARY KEY,
-	task_id TEXT NOT NULL,
-	request_id TEXT NOT NULL,
-	node_run_id TEXT NOT NULL DEFAULT '',
-	session_key TEXT NOT NULL DEFAULT '',
-	message TEXT NOT NULL DEFAULT '',
-	status TEXT NOT NULL DEFAULT 'recorded',
-	created_at TEXT NOT NULL,
-	updated_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_continue_requests_task ON continue_requests(task_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_outbox_items_task_status ON outbox_items(task_id, status, created_at);
 CREATE INDEX IF NOT EXISTS idx_node_runs_task ON node_runs(task_id, created_at);
 `
 

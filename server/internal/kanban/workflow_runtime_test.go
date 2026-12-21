@@ -419,11 +419,11 @@ func TestRunflowtimeCancelIsBoundedAndPreservesWorktree(t *testing.T) {
 	if len(req) != 0 {
 		t.Fatalf("open comments after cancel = %+v, want none (blocked, not dropped)", req)
 	}
-	blocked, err := (&OutboxService{Store: store}).GetRequest(ctx, "c-cancel")
+	blocked, err := getCommentForTest(ctx, store, "c-cancel")
 	if err != nil {
 		t.Fatalf("GetRequest: %v", err)
 	}
-	if blocked.Status != OutboxBlocked {
+	if blocked.Status != ContinueRequestBlocked {
 		t.Fatalf("comment status = %q, want blocked", blocked.Status)
 	}
 	if _, err := os.Stat(marker); err != nil {

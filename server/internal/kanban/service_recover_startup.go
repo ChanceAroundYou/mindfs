@@ -40,7 +40,7 @@ func (s *Service) RecoverOnStartupForRoot(ctx context.Context, rootID string, pr
 	if err != nil {
 		return plan, err
 	}
-	// D8/D9：Runflow 的 RunflowNode 与 legacy continue_requests 是两套持久行。
+	// D8/D9：Runflow 的 RunflowNode 与排队留言是两套持久行。
 	// 两者都按同一份探针证据对账，但各自只改自己的状态；合并结果只为了把
 	// 「哪些行已安全重排 / 哪些需要用户」统一报给调用方。
 	wfPlan, wfErr := s.recoverRunflowsOnStartup(ctx, rootID, store, probe)
@@ -48,7 +48,7 @@ func (s *Service) RecoverOnStartupForRoot(ctx context.Context, rootID string, pr
 		return plan, wfErr
 	}
 	plan.ResumeRunflowNodeIDs = append(plan.ResumeRunflowNodeIDs, wfPlan.ResumeRunflowNodeIDs...)
-	plan.UnknownIDs = append(plan.UnknownIDs, wfPlan.UnknownIDs...)
+	plan.UnknownTaskIDs = append(plan.UnknownTaskIDs, wfPlan.UnknownTaskIDs...)
 	plan.NeedsUser = plan.NeedsUser || wfPlan.NeedsUser
 	// 升级前已结算的回复可能只有「已完成 <workflow>」：用已落库的 RunflowNode 输出
 	// 重算一次可读 summary。幂等，只补空 summary 的 completed 行。
@@ -68,16 +68,10 @@ func (s *Service) RecoverOnStartupForRoot(ctx context.Context, rootID string, pr
 	// goroutine，卡永远停在「处理中」。按 payload 结算，重发起才有明确依据。
 	s.settleStuckRunflowSaveCards(ctx, store)
 	if plan.NeedsUser {
-		for _, id := range plan.UnknownIDs {
-			// 可确定性地拿到 task_id 就置 waiting_user；拿不到就只保留 unknown 标记，
-			// 用户侧点开任务可见（不丢证据）。
-			req, gerr := (&OutboxService{Store: store}).GetRequest(ctx, id)
-			if gerr != nil {
-				continue
-			}
-			// Unknown outbox remains visible as recovery evidence, but must not resurrect terminal tasks.
-			if task, terr := store.GetTask(ctx, req.TaskID); terr == nil && !isTerminalStatus(task.Status) {
-				_ = store.UpdateTaskStatus(ctx, req.TaskID, StatusWaitingUser, false)
+		for _, taskID := range plan.UnknownTaskIDs {
+			// 队列行自带 task_id，不必再回查投影；只把非终态任务置 waiting_user。
+			if task, terr := store.GetTask(ctx, taskID); terr == nil && !isTerminalStatus(task.Status) {
+				_ = store.UpdateTaskStatus(ctx, taskID, StatusWaitingUser, false)
 			}
 		}
 	}

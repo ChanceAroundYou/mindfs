@@ -5,7 +5,20 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
+	"time"
 )
+
+// RunflowNodeRecord 是 node_runs / runflow_nodes 行的内存形态。
+type RunflowNodeRecord struct {
+	ID         string
+	TaskID     string
+	RootID     string
+	SessionKey string
+	Status     string
+	Attempt    int
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
 
 // RunflowNodeSource 说明一条 RunflowNode 身份由哪张表承载。
 //
@@ -28,7 +41,7 @@ func ResolveRunflowNode(ctx context.Context, store *TaskStore, runflowNodeID str
 	}
 	id := strings.TrimSpace(runflowNodeID)
 	if id == "" {
-		return RunflowNodeRecord{}, "", ErrOutboxNotFound
+		return RunflowNodeRecord{}, "", ErrRunflowNodeNotFound
 	}
 	if rec, found, err := resolveRunflowNode(ctx, store, id); err != nil {
 		return RunflowNodeRecord{}, "", err
@@ -58,8 +71,8 @@ WHERE n.id=?`, id).Scan(
 	if err != nil {
 		return RunflowNodeRecord{}, false, err
 	}
-	rec.CreatedAt = parseOutboxTime(createdAt)
-	rec.UpdatedAt = parseOutboxTime(updatedAt)
+	rec.CreatedAt = parseDBTime(createdAt)
+	rec.UpdatedAt = parseDBTime(updatedAt)
 	return rec, true, nil
 }
 
@@ -70,12 +83,12 @@ func getLegacyRunflowNode(ctx context.Context, store *TaskStore, id string) (Run
 		`SELECT id, task_id, root_id, session_key, status, attempt, created_at, updated_at FROM node_runs WHERE id=?`, id).Scan(
 		&rec.ID, &rec.TaskID, &rec.RootID, &rec.SessionKey, &rec.Status, &rec.Attempt, &createdAt, &updatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
-		return RunflowNodeRecord{}, ErrOutboxNotFound
+		return RunflowNodeRecord{}, ErrRunflowNodeNotFound
 	}
 	if err != nil {
 		return RunflowNodeRecord{}, err
 	}
-	rec.CreatedAt = parseOutboxTime(createdAt)
-	rec.UpdatedAt = parseOutboxTime(updatedAt)
+	rec.CreatedAt = parseDBTime(createdAt)
+	rec.UpdatedAt = parseDBTime(updatedAt)
 	return rec, nil
 }

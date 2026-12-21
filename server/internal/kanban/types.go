@@ -283,6 +283,21 @@ const (
 	ContinueRequestWithdrawn = "withdrawn"
 )
 
+// 留言在 message_queue 之外还需要表达的两类事实（G-WTQ 之后不再有 outbox 投影）：
+// steer 的在途/确认态，以及启动恢复后不可判定投递结果的留痕。它们都不是队列里
+// 的持久状态 —— steer 一旦发出或确认就把队列行删掉，unknown 落在 state 上。
+const (
+	CommentStatusSteerSent      = "steer_sent"
+	CommentStatusSteerConfirmed = "steer_confirmed"
+	CommentStatusUnknown        = "unknown"
+)
+
+// node_runs（WP-03 遗留影子表）的状态。canonical 是 runflow_nodes。
+const (
+	NodeRunStatusActive   = "active"
+	NodeRunStatusFinished = "finished"
+)
+
 type TaskActivity struct {
 	ID                string `json:"id"`
 	TaskID            string `json:"task_id"`

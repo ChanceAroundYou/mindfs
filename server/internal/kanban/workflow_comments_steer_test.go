@@ -60,8 +60,9 @@ func TestDeliverSteersIntoRunningNode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListContinueRequests: %v", err)
 	}
-	if len(reqs) != 1 || reqs[0].Status != OutboxSteerConfirmed {
-		t.Fatalf("requests = %#v, want one steer_confirmed", reqs)
+	// steer_confirmed 是终态：留言已经直送进会话，队列里不再留行。
+	if len(reqs) != 0 {
+		t.Fatalf("requests = %#v, want the steered comment off the queue", reqs)
 	}
 }
 
@@ -101,7 +102,7 @@ func TestDeliverMarksUnknownSteerAsNotAutoReplayed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListContinueRequests: %v", err)
 	}
-	if len(reqs) != 1 || reqs[0].Status != OutboxUnknown {
+	if len(reqs) != 1 || reqs[0].Status != CommentStatusUnknown {
 		t.Fatalf("requests = %#v, want one unknown", reqs)
 	}
 	acts, err := store.ListActivities(ctx, decision.TaskID)

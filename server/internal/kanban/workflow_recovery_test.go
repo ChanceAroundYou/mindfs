@@ -67,11 +67,11 @@ func TestRunflowtimeCompleteAndFailFreezeOpenWork(t *testing.T) {
 			if _, err := store.RunflowNodeByKey(ctx, run.ID, "b", "", 0); err == nil {
 				t.Fatal("node b was claimed after operator finish")
 			}
-			blocked, err := (&OutboxService{Store: store}).GetRequest(ctx, "c-"+tc.name)
+			blocked, err := getCommentForTest(ctx, store, "c-"+tc.name)
 			if err != nil {
 				t.Fatalf("GetRequest: %v", err)
 			}
-			if blocked.Status != OutboxBlocked {
+			if blocked.Status != ContinueRequestBlocked {
 				t.Fatalf("comment status = %q, want blocked", blocked.Status)
 			}
 			events, err := store.ListRunflowEvents(ctx, run.ID)
@@ -268,7 +268,7 @@ func TestRunflowtimeExplicitRetryKeepsNodeAndEvidence(t *testing.T) {
 		t.Fatalf("original status = %q, want fail", orig.Status)
 	}
 	originalOutput := orig.Output["error"]
-	if _, err := (&OutboxService{Store: store}).recordLegacyCommentForTest(ctx, ContinueRequestRecord{
+	if _, err := recordCommentForTest(ctx, t, store, commentFixture{
 		ID: "cr-retry", TaskID: task.ID, CommentID: "c-orig", RootID: root.ID,
 		RunflowNodeID: orig.ID, SessionKey: orig.SessionKey, Message: "原始留言", Author: "user",
 	}); err != nil {
@@ -292,7 +292,9 @@ func TestRunflowtimeExplicitRetryKeepsNodeAndEvidence(t *testing.T) {
 	if final.Status != RunflowNodeSuccess || final.ID != orig.ID || final.ExecutionGen != retried.ExecutionGen {
 		t.Fatalf("retry final = %+v, want success linked to original", final)
 	}
-	comment, err := (&OutboxService{Store: store}).GetRequest(ctx, "cr-retry")
+	// 留言身份不能被重试改写：还是同一条、还是绑在原 attempt 上（重试沿用
+	// runflow_nodes.id），正文原样。
+	comment, err := getCommentForTest(ctx, store, "c-orig")
 	if err != nil {
 		t.Fatalf("GetRequest: %v", err)
 	}

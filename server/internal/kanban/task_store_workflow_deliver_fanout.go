@@ -1,8 +1,6 @@
 package kanban
 
 import (
-	"context"
-	"database/sql"
 	"fmt"
 	"strings"
 	"time"
@@ -76,28 +74,4 @@ func continueRequestFromBinding(taskID, commentID string, b workflowCommentBindi
 		Status: b.Status, RunflowNodeID: b.RunflowNodeID, SessionKey: b.SessionKey,
 		CreatedAt: now, UpdatedAt: now,
 	}
-}
-
-func fanoutRequestsTx(ctx context.Context, tx *sql.Tx, taskID, activityID string) ([]ContinueRequest, error) {
-	prefix := activityID + "@fanout@"
-	rows, err := tx.QueryContext(ctx,
-		`SELECT request_id, task_id, comment_id, status, node_run_id, session_key, created_at, updated_at
-		 FROM continue_requests WHERE task_id=? AND substr(comment_id, 1, ?)=? ORDER BY rowid`,
-		taskID, len(prefix), prefix)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []ContinueRequest
-	for rows.Next() {
-		var req ContinueRequest
-		var created, updated string
-		if err := rows.Scan(&req.RequestID, &req.TaskID, &req.CommentID, &req.Status, &req.RunflowNodeID, &req.SessionKey, &created, &updated); err != nil {
-			return nil, err
-		}
-		req.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
-		req.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updated)
-		out = append(out, req)
-	}
-	return out, rows.Err()
 }

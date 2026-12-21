@@ -38,11 +38,11 @@ func (rs *RouterService) recoverNodeMessages(ctx context.Context) error {
 	if rs.service == nil || rs.store == nil || rs.service.workflowCommentSender() == nil {
 		return nil
 	}
-	rows, err := rs.store.db.QueryContext(ctx, `SELECT DISTINCT q.task_id,q.runflow_id,c.node_run_id
+	rows, err := rs.store.db.QueryContext(ctx, `SELECT DISTINCT q.task_id,q.runflow_id,n.id
  FROM message_queue q JOIN tasks t ON t.id=q.task_id
- JOIN continue_requests c ON c.task_id=q.task_id AND q.idempotency_key='node:'||c.comment_id AND c.session_key=q.target_session_key
- JOIN runflow_nodes n ON n.id=c.node_run_id AND n.run_id=q.runflow_id AND n.node_id=q.node_id AND n.binding_version=q.binding_version
- WHERE q.root_id=? AND q.target_kind=? AND c.status=? AND n.status=? AND t.archived_at='' AND t.status IN (?,?,?)`, rs.rootID, MessageTargetNode, ContinueRequestQueued, RunflowNodeSuccess, StatusPending, StatusRunning, StatusWaitingUser)
+ JOIN runflow_nodes n ON n.run_id=q.runflow_id AND n.node_id=q.node_id AND n.binding_version=q.binding_version
+   AND (?='' OR n.session_key=q.target_session_key)
+ WHERE q.root_id=? AND q.target_kind=? AND q.state=? AND n.status=? AND t.archived_at='' AND t.status IN (?,?,?)`, "", rs.rootID, MessageTargetNode, string(MessageStateQueued), RunflowNodeSuccess, StatusPending, StatusRunning, StatusWaitingUser)
 	if err != nil {
 		return err
 	}

@@ -4,6 +4,7 @@ package kanban
 
 import (
 	"context"
+	"slices"
 	"strings"
 )
 
@@ -11,8 +12,8 @@ import (
 type RecoveryPlan struct {
 	// ResumeSession 非空 = 可确定续跑原 session（可确定无重复时）。
 	ResumeSession string
-	// UnknownIDs 是无法判定执行状态、需要用户处理的请求 id 列表。
-	UnknownIDs []string
+	// UnknownTaskIDs 是留言投递结果不可确定、需要用户处理的任务 id 列表。
+	UnknownTaskIDs []string
 	// ResumeRunflowNodeIDs 是启动对账后已安全重新排队、等待 driver 继续执行的
 	// Workflow RunflowNode id（D8/D9）。这些行有证据表明外部副作用尚未发生
 	// （未发送 / 未绑定会话），或会话探针确认可续接。
@@ -30,27 +31,31 @@ type SessionStateProbe interface {
 	Probe(sessionKey string) (found bool, resumable bool)
 }
 
-// RecoverOnStartup 读取持久的 run/node/request 状态，再查 adapter
-// session/turn 状态。可确定时续跑原 session；否则标 unknown/needs-user，
-// 保留原 Comment/ContinueRequest/RunflowNode/transcript 证据，不重发 prompt、
-// 不自动建 attempt。
+// pendingComment 是启动恢复要判定的单条未消费留言。
+type pendingComment struct {
+	MessageID, taskID, nodeID, sessionKey string
+}
+
+// RecoverOnStartup 从 message_queue 读尚未消费的留言，再查 adapter session/turn
+// 状态。可确定时续跑原 session；否则把留言标 unknown/needs-user，保留原留言、
+// 绑定与 transcript 证据，不重发 prompt、不自动建 attempt。
+//
+// 未绑定目标的留言不算未知：它本来就没投出去过，留在队列里等绑定即可，
+// 这正是「重启不该把没发过的留言变成用户待办」的收口。
 func RecoverOnStartup(ctx context.Context, store *TaskStore, probe SessionStateProbe) (RecoveryPlan, error) {
-	if err := EnsureOutboxTables(ctx, store.db); err != nil {
-		return RecoveryPlan{}, err
-	}
-	rows, err := store.db.QueryContext(ctx,
-		`SELECT request_id, task_id, node_run_id, session_key, status FROM continue_requests WHERE status IN ('delivery_pending','steer_sent','steer_pending','steer_confirmed','recorded','queued') ORDER BY created_at ASC`)
+	rows, err := store.db.QueryContext(ctx, `
+SELECT q.id, q.task_id, q.node_id, q.target_session_key
+FROM message_queue q
+WHERE q.root_id=? AND q.target_kind=? AND q.state=?
+ORDER BY q.seq ASC`, store.root.ID, MessageTargetNode, string(MessageStateQueued))
 	if err != nil {
 		return RecoveryPlan{}, err
 	}
 	defer rows.Close()
-	type pending struct {
-		RequestID, taskID, runflowNodeID, sessionKey, status string
-	}
-	var pendings []pending
+	var pendings []pendingComment
 	for rows.Next() {
-		var p pending
-		if err := rows.Scan(&p.RequestID, &p.taskID, &p.runflowNodeID, &p.sessionKey, &p.status); err != nil {
+		var p pendingComment
+		if err := rows.Scan(&p.MessageID, &p.taskID, &p.nodeID, &p.sessionKey); err != nil {
 			return RecoveryPlan{}, err
 		}
 		pendings = append(pendings, p)
@@ -60,17 +65,13 @@ func RecoverOnStartup(ctx context.Context, store *TaskStore, probe SessionStateP
 	}
 	plan := RecoveryPlan{}
 	for _, p := range pendings {
-		if strings.TrimSpace(p.sessionKey) == "" {
-			plan.UnknownIDs = append(plan.UnknownIDs, p.RequestID)
-			plan.NeedsUser = true
-			_ = markUnknown(ctx, store, p.RequestID)
+		if p.nodeID == "" || strings.TrimSpace(p.sessionKey) == "" {
+			// 未绑定或还没定到会话：留言没发出去过，留在队列里，不算未知。
 			continue
 		}
 		if probe == nil {
 			// 没有探针时无法证明可续接 → unknown，不得自动续跑。
-			plan.UnknownIDs = append(plan.UnknownIDs, p.RequestID)
-			plan.NeedsUser = true
-			_ = markUnknown(ctx, store, p.RequestID)
+			plan.markUnknown(ctx, store, p)
 			continue
 		}
 		found, resumable := probe.Probe(p.sessionKey)
@@ -81,21 +82,21 @@ func RecoverOnStartup(ctx context.Context, store *TaskStore, probe SessionStateP
 			}
 			continue
 		}
-		plan.UnknownIDs = append(plan.UnknownIDs, p.RequestID)
-		plan.NeedsUser = true
-		_ = markUnknown(ctx, store, p.RequestID)
+		plan.markUnknown(ctx, store, p)
 	}
 	return plan, nil
 }
 
-func markUnknown(ctx context.Context, store *TaskStore, requestID string) error {
-	_, err := store.db.ExecContext(ctx, `UPDATE continue_requests SET status=?, updated_at=? WHERE request_id=?`, OutboxUnknown, nowUTC().Format("2006-01-02T15:04:05.999999999Z"), requestID)
-	if err != nil {
-		return err
+func (p *RecoveryPlan) markUnknown(ctx context.Context, store *TaskStore, item pendingComment) {
+	if _, err := store.MessageQueue().SetMessageState(ctx, item.MessageID, MessageStateUnknown); err != nil {
+		return
 	}
-	_, err = store.db.ExecContext(ctx, `UPDATE outbox_items SET status=?, updated_at=? WHERE request_id=?`, OutboxUnknown, nowUTC().Format("2006-01-02T15:04:05.999999999Z"), requestID)
-	return err
+	if !slices.Contains(p.UnknownTaskIDs, item.taskID) {
+		p.UnknownTaskIDs = append(p.UnknownTaskIDs, item.taskID)
+	}
+	p.NeedsUser = true
 }
+
 
 // GetRunflowNode 取 RunflowNode 记录（供恢复/新 attempt 链路检查）。
 // 身份解析 canonical 优先（runflow_nodes），WP-03 的 node_runs 影子行兜底。

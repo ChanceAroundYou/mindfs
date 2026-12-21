@@ -212,7 +212,7 @@ func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, s
 					return plan, err
 				}
 				if changed {
-					plan.UnknownIDs = append(plan.UnknownIDs, nr.ID)
+					plan.UnknownTaskIDs = append(plan.UnknownTaskIDs, nr.ID)
 				}
 			}
 			continue
@@ -226,7 +226,7 @@ func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, s
 		if err != nil {
 			return plan, err
 		}
-		resumedBefore, unknownBefore := len(plan.ResumeRunflowNodeIDs), len(plan.UnknownIDs)
+		resumedBefore, unknownBefore := len(plan.ResumeRunflowNodeIDs), len(plan.UnknownTaskIDs)
 		wake := false
 		for _, nr := range open {
 			// agent-done 证据优先于所有「副作用不明」判断：回合已经返回，重启
@@ -297,7 +297,7 @@ func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, s
 				return plan, err
 			}
 			if changed {
-				plan.UnknownIDs = append(plan.UnknownIDs, nr.ID)
+				plan.UnknownTaskIDs = append(plan.UnknownTaskIDs, nr.ID)
 				plan.NeedsUser = true
 				if !paused {
 					_ = store.UpdateTaskStatus(ctx, b.taskID, StatusWaitingUser, false)
@@ -320,12 +320,12 @@ func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, s
 		if len(open) > 0 {
 			// 这一轮已经彻底停下（没有节点被重排）：补齐半写的投影并结算回复活动，
 			// 否则时间线永远 0 个节点、回复永远转圈（#86）。
-			if len(plan.UnknownIDs) > unknownBefore && !wake && !paused {
+			if len(plan.UnknownTaskIDs) > unknownBefore && !wake && !paused {
 				if err := s.projectRunflowStopped(ctx, store, b.runID); err != nil {
 					return plan, err
 				}
 			}
-			if len(plan.UnknownIDs) > unknownBefore && !wake {
+			if len(plan.UnknownTaskIDs) > unknownBefore && !wake {
 				s.settleWorkflowReplyUnknown(ctx, store, b.runID)
 			}
 			// 启动对账也是一次权威状态落库：把「这个 Run 重启后被怎么处理」记成
@@ -335,7 +335,7 @@ func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, s
 				map[string]any{
 					"open_node_runs": len(open),
 					"resumed":        len(plan.ResumeRunflowNodeIDs) - resumedBefore,
-					"unknown":        len(plan.UnknownIDs) - unknownBefore,
+					"unknown":        len(plan.UnknownTaskIDs) - unknownBefore,
 				}); err != nil {
 				log.Printf("[kanban/recover] router event failed root=%s run=%s err=%v", rootID, b.runID, err)
 			}

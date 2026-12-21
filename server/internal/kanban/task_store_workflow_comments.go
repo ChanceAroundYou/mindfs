@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -31,8 +32,8 @@ type workflowCommentBinding struct {
 	Status        string
 }
 
-// workflowCommentRow 是投递队列要读的一行：留言正文在 activity 上，执行
-// 绑定与状态在 continue_requests 上。
+// workflowCommentRow 是投递队列要读的一行：留言正文在 task_activities 上，
+// 绑定与状态在 message_queue 上（旧 continue_requests / outbox_items 已退役）。
 type workflowCommentRow struct {
 	DeliveryID    string
 	RequestID     string
@@ -131,49 +132,44 @@ func waitingCommentTargetTx(ctx context.Context, tx *sql.Tx, runID, expected str
 	return n, true, nil
 }
 
-func (s *TaskStore) updateCommentBindingTx(ctx context.Context, tx *sql.Tx, taskID, commentID string, b workflowCommentBinding, now string) error {
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE continue_requests SET node_run_id=?, session_key=?, status=?, updated_at=? WHERE task_id=? AND comment_id=?`,
-		b.RunflowNodeID, b.SessionKey, b.Status, now, taskID, commentID); err != nil {
-		return err
-	}
-	if b.RunflowNodeID != "" {
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE task_activities SET run_id=?, node_run_id=? WHERE task_id=? AND id=?`,
-			b.RunID, b.RunflowNodeID, taskID, commentID); err != nil {
-			return err
-		}
-	}
-	_, err := tx.ExecContext(ctx,
-		`INSERT INTO outbox_items(id,task_id,request_id,node_run_id,session_key,message,status,created_at,updated_at)
-		 VALUES(?,?,?,?,?,COALESCE((SELECT message FROM continue_requests WHERE task_id=? AND comment_id=?),''),?,?,?)
-		 ON CONFLICT(id) DO UPDATE SET node_run_id=excluded.node_run_id,session_key=excluded.session_key,message=excluded.message,status=excluded.status,updated_at=excluded.updated_at`,
-		"ob-"+commentID, taskID, commentID, b.RunflowNodeID, b.SessionKey, taskID, commentID, b.Status, now, now)
-	return err
+// updateCommentBindingTx 把留言改绑到 b。绑定事实落在 message_queue 行上；
+// task_activities 只补 run/node 关联供审计回查。
+func (s *TaskStore) updateCommentBindingTx(ctx context.Context, tx *sql.Tx, taskID, commentID string, b workflowCommentBinding) error {
+	return s.setCommentBindingTx(ctx, tx, taskID, commentID, b)
 }
 
-// bindCommentInTx is called with the comment row already persisted. It returns
-// the persisted binding; an already-bound comment is immutable.
+// bindCommentInTx 在留言已经入队之后给它定目标。已绑定的留言不改绑；显式目标
+// 指向别的 attempt 时判冲突。目标可以是 waiting_user 节点（用户正等这条留言）。
 func (s *TaskStore) bindCommentInTx(ctx context.Context, tx *sql.Tx, taskID, commentID, expected string) (workflowCommentBinding, error) {
+	msg, err := s.getCommentMessageTx(ctx, tx, taskID, commentID)
+	if err != nil {
+		return workflowCommentBinding{}, err
+	}
+	// blocked 是用户裁定过的终局：重绑不能把它复活成 pending_phase。
+	if current := commentBindingFromMessage(taskID, msg); current.Status == ContinueRequestBlocked {
+		if e := strings.TrimSpace(expected); e != "" {
+			return workflowCommentBinding{}, ErrCommentBindingConflict
+		}
+		return current, nil
+	}
 	runID, err := runflowIDForTaskTx(ctx, tx, taskID)
 	if err != nil {
 		return workflowCommentBinding{}, err
 	}
-	var existingRunflowNode, existingSession, existingStatus string
-	if err := tx.QueryRowContext(ctx,
-		`SELECT node_run_id, session_key, status FROM continue_requests WHERE task_id=? AND comment_id=?`,
-		taskID, commentID).Scan(&existingRunflowNode, &existingSession, &existingStatus); err != nil {
-		return workflowCommentBinding{}, err
-	}
-	if existingRunflowNode != "" {
-		if e := strings.TrimSpace(expected); e != "" && e != existingRunflowNode {
+	current := commentBindingFromMessage(taskID, msg)
+	current.RunID = runID
+	if msg.NodeID != "" {
+		// msg.NodeID 是图节点 id，expected 是一次 attempt 的 runflow_nodes.id。
+		bound := commentQueueRunflowNodeIDTx(ctx, tx, msg)
+		current.RunflowNodeID = bound
+		if e := strings.TrimSpace(expected); e != "" && e != bound {
 			return workflowCommentBinding{}, ErrCommentBindingConflict
 		}
-		return workflowCommentBinding{RunID: runID, RunflowNodeID: existingRunflowNode, SessionKey: existingSession, Status: existingStatus}, nil
+		return current, nil
 	}
 	if runID == "" {
-		// legacy 任务没有 workflow 运行；保持既有 queued 行为（零回填）。
-		return workflowCommentBinding{Status: existingStatus}, nil
+		// 没有 workflow 运行：留言留在队列里等运行出现，不改绑。
+		return current, nil
 	}
 	active, err := activeWorkflowAgentNodesTx(ctx, tx, runID)
 	if err != nil {
@@ -193,11 +189,8 @@ func (s *TaskStore) bindCommentInTx(ctx context.Context, tx *sql.Tx, taskID, com
 	if err != nil {
 		return workflowCommentBinding{}, err
 	}
-	if b.Status != existingStatus || b.RunflowNodeID != "" {
-		now := s.now().UTC().Format(time.RFC3339Nano)
-		if err := s.updateCommentBindingTx(ctx, tx, taskID, commentID, b, now); err != nil {
-			return workflowCommentBinding{}, err
-		}
+	if err := s.updateCommentBindingTx(ctx, tx, taskID, commentID, b); err != nil {
+		return workflowCommentBinding{}, err
 	}
 	return b, nil
 }
@@ -213,38 +206,35 @@ func (s *TaskStore) BindCommentToActiveRunflowNode(ctx context.Context, taskID, 
 		return ContinueRequest{}, err
 	}
 	defer tx.Rollback()
-	var status, runflowNodeID, sessionKey, created, updated string
-	if err := tx.QueryRowContext(ctx,
-		`SELECT status, node_run_id, session_key, created_at, updated_at FROM continue_requests WHERE task_id=? AND comment_id=?`,
-		taskID, commentID).Scan(&status, &runflowNodeID, &sessionKey, &created, &updated); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return ContinueRequest{}, ErrOutboxNotFound
-		}
+	body, err := commentActivityBody(ctx, tx, taskID, commentID)
+	if err != nil {
 		return ContinueRequest{}, err
 	}
-	if runflowNodeID == "" && status != ContinueRequestBlocked && status != ContinueRequestConsumed {
-		b, berr := s.bindCommentInTx(ctx, tx, taskID, commentID, expectedRunflowNodeID)
-		if berr != nil {
-			return ContinueRequest{}, berr
-		}
-		status, runflowNodeID, sessionKey = b.Status, b.RunflowNodeID, b.SessionKey
-	} else if e := strings.TrimSpace(expectedRunflowNodeID); e != "" && e != runflowNodeID {
+	msg, err := s.ensureCommentQueueRow(ctx, tx, taskID, commentID, body)
+	if err != nil {
+		return ContinueRequest{}, err
+	}
+	if msg.NodeID != "" && strings.TrimSpace(expectedRunflowNodeID) != "" && expectedRunflowNodeID != msg.NodeID {
 		return ContinueRequest{}, ErrCommentBindingConflict
+	}
+	b, berr := s.bindCommentInTx(ctx, tx, taskID, commentID, expectedRunflowNodeID)
+	if berr != nil {
+		return ContinueRequest{}, berr
 	}
 	if err := tx.Commit(); err != nil {
 		return ContinueRequest{}, err
 	}
 	return ContinueRequest{
-		RequestID: commentID, TaskID: taskID, CommentID: commentID, Status: status,
-		RunflowNodeID: runflowNodeID, SessionKey: sessionKey,
-		CreatedAt: parseDBTime(created), UpdatedAt: parseDBTime(updated),
+		RequestID: commentID, TaskID: taskID, CommentID: commentID, Status: b.Status,
+		RunflowNodeID: b.RunflowNodeID, SessionKey: b.SessionKey,
+		CreatedAt: msg.CreatedAt, UpdatedAt: msg.CreatedAt,
 	}, nil
 }
 
 // DeliverActivityToActiveNodes 把一条用户留言投给显式节点集合（nodeIDs）或当前
 // 全部活动 Agent 节点（broadcast）。单目标沿用源留言的绑定；多目标时为每个目标
-// 生成一条隐藏副本 —— continue_requests 的主键（request_id = comment_id）不允许
-// 同一行绑两次。所有校验与写入在同一事务里：任一目标不合法则整体不写。
+// 生成一条隐藏副本 —— 一条队列行只能绑一个目标，绑两次会被判冲突。所有校验与
+// 写入在同一事务里：任一目标不合法则整体不写。
 func (s *TaskStore) DeliverActivityToActiveNodes(ctx context.Context, taskID, activityID string, nodeIDs []string, broadcast bool) ([]ContinueRequest, error) {
 	taskID = strings.TrimSpace(taskID)
 	activityID = strings.TrimSpace(activityID)
@@ -278,38 +268,9 @@ func (s *TaskStore) DeliverActivityToActiveNodes(ctx context.Context, taskID, ac
 		author = "user"
 	}
 	now := s.now().UTC().Format(time.RFC3339Nano)
-
-	var exists int
-	if err := tx.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM continue_requests WHERE task_id=? AND comment_id=?`,
-		taskID, activityID).Scan(&exists); err != nil {
+	// 留言在 node 通道里只有一行；重复投递不产生第二份。
+	if _, err := s.ensureCommentQueueRow(ctx, tx, taskID, activityID, body); err != nil {
 		return nil, err
-	}
-	if exists == 0 {
-		if err := insertContinueReq(ctx, tx, taskID, activityID, ContinueRequestQueued, body, author, now); err != nil {
-			return nil, err
-		}
-		if err := upsertCommentOutbox(ctx, tx, taskID, activityID, ContinueRequestQueued, "", "", now); err != nil {
-			return nil, err
-		}
-	}
-
-	// 已经广播过就只回放既有副本：重放不能因为活动节点集合变了而多出一份投递。
-	var srcStatus string
-	if err := tx.QueryRowContext(ctx,
-		`SELECT status FROM continue_requests WHERE task_id=? AND comment_id=?`,
-		taskID, activityID).Scan(&srcStatus); err != nil {
-		return nil, err
-	}
-	if srcStatus == ContinueRequestConsumed {
-		reqs, err := fanoutRequestsTx(ctx, tx, taskID, activityID)
-		if err != nil {
-			return nil, err
-		}
-		if err := tx.Commit(); err != nil {
-			return nil, err
-		}
-		return reqs, nil
 	}
 
 	runID, err := runflowIDForTaskTx(ctx, tx, taskID)
@@ -349,23 +310,23 @@ func (s *TaskStore) DeliverActivityToActiveNodes(ctx context.Context, taskID, ac
 			copyID, taskID, actType, author, role, body, choice, version, now, now); err != nil {
 			return nil, err
 		}
-		if _, err := tx.ExecContext(ctx,
-			`INSERT OR IGNORE INTO continue_requests (request_id, task_id, comment_id, status, message, author, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			copyID, taskID, copyID, ContinueRequestQueued, body, author, now, now); err != nil {
+		// 每个目标一条独立的 node 通道队列行；幂等键带上目标，重放不会多投。
+		if _, err := s.ensureCommentQueueRow(ctx, tx, taskID, copyID, body); err != nil {
 			return nil, err
 		}
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE continue_requests SET node_run_id=?, session_key=?, status=?, updated_at=? WHERE task_id=? AND comment_id=?`,
-			target.ID, target.SessionKey, ContinueRequestQueued, now, taskID, copyID); err != nil {
+		queue := s.MessageQueueTx(tx)
+		// 队列行存图节点 id（投递目标按它匹配），target.ID 是一次 attempt。
+		graphNodeID := runflowGraphNodeIDTx(ctx, tx, target.ID)
+		if graphNodeID == "" {
+			return nil, fmt.Errorf("workflow node %q has no graph node id", target.ID)
+		}
+		if _, err := queue.RetargetMessage(ctx, commentQueueID(copyID), runID, graphNodeID, target.ID, target.SessionKey,
+			runflowNodeBindingVersionTx(ctx, tx, target.ID), MessageStateQueued); err != nil {
 			return nil, err
 		}
 		if _, err := tx.ExecContext(ctx,
 			`UPDATE task_activities SET run_id=?, node_run_id=? WHERE task_id=? AND id=?`,
 			runID, target.ID, taskID, copyID); err != nil {
-			return nil, err
-		}
-		if err := upsertCommentOutbox(ctx, tx, taskID, copyID, ContinueRequestQueued, target.ID, target.SessionKey, now); err != nil {
 			return nil, err
 		}
 		reqs = append(reqs, ContinueRequest{
@@ -376,12 +337,7 @@ func (s *TaskStore) DeliverActivityToActiveNodes(ctx context.Context, taskID, ac
 	}
 
 	// 源留言本身不再等待投递：内容已经通过副本送达全部目标。
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE continue_requests SET node_run_id='', session_key='', status=?, updated_at=? WHERE task_id=? AND comment_id=?`,
-		ContinueRequestConsumed, now, taskID, activityID); err != nil {
-		return nil, err
-	}
-	if err := upsertCommentOutbox(ctx, tx, taskID, activityID, ContinueRequestConsumed, "", "", now); err != nil {
+	if err := discardCommentMessage(ctx, s, tx, taskID, activityID); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -392,8 +348,8 @@ func (s *TaskStore) DeliverActivityToActiveNodes(ctx context.Context, taskID, ac
 
 // DeliverActivityToActiveRunflowNode 把一条已落库的用户留言作为「运行中补充消息」
 // 交给当前唯一的活动 Agent RunflowNode。route 模式的 deliver_to_active_run 用它：
-// continue_requests 与 outbox 在同一事务内写好，绑定按 D3 冻结；回复会出现在
-// 节点会话里，而不是任务对话流里的占位回复上。
+// 留言在同一事务里绑定到 message_queue，绑定按 D3 冻结；回复会出现在节点会话里，
+// 而不是任务对话流里的占位回复上。
 func (s *TaskStore) DeliverActivityToActiveRunflowNode(ctx context.Context, taskID, activityID, expectedRunflowNodeID string) (ContinueRequest, error) {
 	taskID = strings.TrimSpace(taskID)
 	activityID = strings.TrimSpace(activityID)
@@ -422,20 +378,8 @@ func (s *TaskStore) DeliverActivityToActiveRunflowNode(ctx context.Context, task
 	if strings.TrimSpace(author) == "" {
 		author = "user"
 	}
-	now := s.now().UTC().Format(time.RFC3339Nano)
-	var exists int
-	if err := tx.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM continue_requests WHERE task_id=? AND comment_id=?`,
-		taskID, activityID).Scan(&exists); err != nil {
+	if _, err := s.ensureCommentQueueRow(ctx, tx, taskID, activityID, body); err != nil {
 		return ContinueRequest{}, err
-	}
-	if exists == 0 {
-		if err := insertContinueReq(ctx, tx, taskID, activityID, ContinueRequestQueued, body, author, now); err != nil {
-			return ContinueRequest{}, err
-		}
-		if err := upsertCommentOutbox(ctx, tx, taskID, activityID, ContinueRequestQueued, "", "", now); err != nil {
-			return ContinueRequest{}, err
-		}
 	}
 	b, err := s.bindCommentInTx(ctx, tx, taskID, activityID, expectedRunflowNodeID)
 	if err != nil {

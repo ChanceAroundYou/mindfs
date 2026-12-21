@@ -96,8 +96,8 @@ func TestStartupRecoveryUnknownWritesProjectionAndSettlesReply(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RecoverOnStartupForRoot: %v", err)
 	}
-	if len(plan.UnknownIDs) != 1 || plan.UnknownIDs[0] != nr.ID {
-		t.Fatalf("unknown ids = %v, want [%s]", plan.UnknownIDs, nr.ID)
+	if len(plan.UnknownTaskIDs) != 1 || plan.UnknownTaskIDs[0] != nr.ID {
+		t.Fatalf("unknown ids = %v, want [%s]", plan.UnknownTaskIDs, nr.ID)
 	}
 
 	reloaded, err := store.RunflowByID(ctx, run.ID)

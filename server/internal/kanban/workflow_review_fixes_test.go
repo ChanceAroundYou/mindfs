@@ -75,9 +75,10 @@ func TestRunWorkflowNodeAttemptDeliversCommentWithoutGateDeadlock(t *testing.T) 
 	if len(sender.calls) != 1 || sender.calls[0].message != "继续" {
 		t.Fatalf("comment deliveries = %#v, want exactly one", sender.calls)
 	}
+	// 投递成功即消费：留言离开队列，行被删掉。
 	requests, err := store.ListContinueRequests(ctx, run.TaskID)
-	if err != nil || len(requests) != 1 || requests[0].Status != ContinueRequestConsumed {
-		t.Fatalf("requests = %#v err=%v, want consumed", requests, err)
+	if err != nil || len(requests) != 0 {
+		t.Fatalf("requests = %#v err=%v, want the delivered comment gone", requests, err)
 	}
 }
 
@@ -281,9 +282,10 @@ func TestWorkflowCommentDeliveryPrefersNodeWorktreeAndHoldsGate(t *testing.T) {
 	if !heldWithoutRelease {
 		t.Fatal("delivery did not hold the writer gate for its workspace")
 	}
+	// 投递成功即消费：留言离开队列，行被删掉。
 	requests, err := store.ListContinueRequests(context.Background(), run.TaskID)
-	if err != nil || len(requests) != 1 || requests[0].Status != ContinueRequestConsumed {
-		t.Fatalf("requests = %#v err=%v, want consumed", requests, err)
+	if err != nil || len(requests) != 0 {
+		t.Fatalf("requests = %#v err=%v, want the delivered comment gone", requests, err)
 	}
 }
 
@@ -373,11 +375,12 @@ func TestWorkflowCommentEmptyBodyDoesNotStarveLaterComments(t *testing.T) {
 		t.Fatalf("deliveries = %#v, want only the non-empty comment", sender.calls)
 	}
 	requests, err := store.ListContinueRequests(ctx, run.TaskID)
-	if err != nil || len(requests) != 2 {
+	if err != nil || len(requests) != 1 {
 		t.Fatalf("requests = %#v err=%v", requests, err)
 	}
-	if requests[0].Status != ContinueRequestBlocked || requests[1].Status != ContinueRequestConsumed {
-		t.Fatalf("statuses = %q/%q, want blocked/consumed", requests[0].Status, requests[1].Status)
+	// 空正文那条标 blocked 留在队列里；投递成功的那条已消费，行被删掉。
+	if requests[0].CommentID != "c1" || requests[0].Status != ContinueRequestBlocked {
+		t.Fatalf("requests[0] = %#v, want the blank comment blocked", requests[0])
 	}
 }
 

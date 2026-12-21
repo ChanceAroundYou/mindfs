@@ -242,7 +242,7 @@ func RunLegacyMigrationDrill(ctx context.Context, opts LegacyMigrationDrillOptio
 	if err != nil {
 		return report, err
 	}
-	if err := MigrateTaskSchema(db); err != nil {
+	if err := MigrateTaskSchemaKeepingLegacyTables(db); err != nil {
 		return report, err
 	}
 	if _, err := ConvertStagesToConversation(ctx, db, StageConversionOptions{

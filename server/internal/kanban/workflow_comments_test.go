@@ -256,23 +256,32 @@ func TestWorkflowCommentsDrainFIFOToSameSessionAfterRunflowNode(t *testing.T) {
 			t.Fatalf("delivery[%d] = %#v, want %q to sess-build", i, sender.calls[i], want)
 		}
 	}
-	requests, err := store.ListContinueRequests(ctx, run.TaskID)
+	// 投递完成的留言不再留在队列里——message_queue 只保存尚未消费的留言。
+	open, err := store.ListOpenWorkflowComments(ctx, run.TaskID)
 	if err != nil {
-		t.Fatalf("ListContinueRequests: %v", err)
+		t.Fatalf("ListOpenWorkflowComments: %v", err)
 	}
-	for _, r := range requests {
-		if r.Status != ContinueRequestConsumed || r.RunflowNodeID != build.ID || r.SessionKey != "sess-build" {
-			t.Fatalf("request %s = %#v, want consumed on the bound node", r.CommentID, r)
+	if len(open) != 0 {
+		t.Fatalf("delivered comments still queued: %#v", open)
+	}
+	for _, id := range []string{"c1", "c2", "c3"} {
+		if _, err := getCommentForTest(ctx, store, id); !errors.Is(err, ErrCommentNotFound) {
+			t.Fatalf("comment %s = %v, want deleted after delivery", id, err)
 		}
 	}
-	// The outbox projection must be a faithful copy, not an empty message row.
-	outbox := &OutboxService{Store: store}
-	projected, err := outbox.GetRequest(ctx, "c2")
+	// 但留言正文留在活动流里，用户仍看得到自己说过什么。
+	activities, err := store.ListActivities(ctx, run.TaskID)
 	if err != nil {
-		t.Fatalf("outbox GetRequest: %v", err)
+		t.Fatalf("ListActivities: %v", err)
 	}
-	if projected.Message != "msg-c2" || projected.RunflowNodeID != build.ID || projected.SessionKey != "sess-build" {
-		t.Fatalf("outbox projection = %#v, want msg-c2 on %s/sess-build", projected, build.ID)
+	bodies := map[string]string{}
+	for _, a := range activities {
+		bodies[a.ID] = a.Body
+	}
+	for _, id := range []string{"c1", "c2", "c3"} {
+		if bodies[id] != "msg-"+id {
+			t.Fatalf("activity %s body = %q, want msg-%s", id, bodies[id], id)
+		}
 	}
 	task, err := store.GetTask(ctx, run.TaskID)
 	if err != nil {
@@ -310,9 +319,10 @@ func TestWorkflowCommentDeliveredWhenFinishingNodeCompletesTask(t *testing.T) {
 	if err != nil || task.Status != StatusWaitingUser {
 		t.Fatalf("task after final node = %#v err=%v, want waiting_user (review)", task, err)
 	}
+	// 投递成功即消费：留言离开队列，行被删掉。
 	requests, err := store.ListContinueRequests(ctx, run.TaskID)
-	if err != nil || len(requests) != 1 || requests[0].Status != ContinueRequestConsumed {
-		t.Fatalf("continue requests = %#v err=%v, want consumed", requests, err)
+	if err != nil || len(requests) != 0 {
+		t.Fatalf("continue requests = %#v err=%v, want the delivered comment gone", requests, err)
 	}
 }
 
@@ -366,8 +376,9 @@ func TestWorkflowCommentWorkspaceFailureKeepsCommentsRetryable(t *testing.T) {
 	}
 }
 
-// 发送返回错误时结果未知：这一条可能已经送达，绝不自动重发；后面的留言
-// 一条都没发过，必须保持可重试，而不是被 blocked 永久吞掉。
+// 发送返回错误时留言留在队列里（计划 §7.3 规则 5）：原因原样返回给 Router，
+// 三条都还是可重试状态 —— 投递 ID 稳定，下一轮按同一个 ID 重发，前面的失败
+// 不会把后面的留言饿死，也不会把它们永久吞掉。
 func TestWorkflowCommentSendFailureKeepsUntriedCommentsRetryable(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, _ := newWorkflowCommentFixture(t, "wf-send-fail-task", "wf-send-fail-run", workflowCommentTestGraph)
@@ -380,27 +391,29 @@ func TestWorkflowCommentSendFailureKeepsUntriedCommentsRetryable(t *testing.T) {
 
 	node, _ := workflowNodeByID(run.Graph, "build")
 	if _, err := svc.finishWorkflowNodeAttempt(ctx, store, run, node, build, RunflowNodeSuccess,
-		WorkflowEventNodeSucceeded, map[string]any{"summary": "ok"}, ""); err != nil {
-		t.Fatalf("finishWorkflowNodeAttempt: %v", err)
+		WorkflowEventNodeSucceeded, map[string]any{"summary": "ok"}, ""); err == nil || !strings.Contains(err.Error(), "transport down") {
+		t.Fatalf("finishWorkflowNodeAttempt = %v, want the send reason surfaced to the Router", err)
 	}
 	if len(sender.calls) != 1 {
 		t.Fatalf("sender called %d times, want one attempt", len(sender.calls))
 	}
 	reqs, err := store.ListContinueRequests(ctx, run.TaskID)
 	if err != nil || len(reqs) != 3 {
-		t.Fatalf("requests = %#v err=%v", reqs, err)
+		t.Fatalf("requests = %#v err=%v, want all three still queued", reqs, err)
 	}
-	got := map[string]string{}
 	for _, r := range reqs {
-		got[r.CommentID] = r.Status
-	}
-	if got["c1"] != ContinueRequestDeliveryFailed {
-		t.Fatalf("c1 status = %q, want delivery_failed (send outcome unknown)", got["c1"])
-	}
-	for _, id := range []string{"c2", "c3"} {
-		if got[id] != ContinueRequestNeedsUser {
-			t.Fatalf("%s status = %q, want needs_user (never attempted, retry is safe)", id, got[id])
+		if r.Status != ContinueRequestQueued {
+			t.Fatalf("comment %s status = %q, want queued (send failed, row is retained for retry)", r.CommentID, r.Status)
 		}
+	}
+
+	// 通道恢复后再收一轮：三条按 FIFO 原样重发，一条都不少。
+	sender.err = nil
+	if err := svc.reconcileWorkflowCommentsAfterRunflowNode(ctx, store, run, build, RunflowNodeSuccess); err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	if len(sender.calls) != 4 {
+		t.Fatalf("sender called %d times, want 1 failed attempt + 3 retries", len(sender.calls))
 	}
 }
 

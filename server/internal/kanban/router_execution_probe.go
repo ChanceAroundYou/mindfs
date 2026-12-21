@@ -44,7 +44,7 @@ func (rs *RouterService) attachExecutionObservation(ctx context.Context, store *
 	if rs == nil || rs.service == nil || brief == nil {
 		return
 	}
-	obs := &ExecutionObservation{ObservedAt: nowUTC().Format(time.RFC3339)}
+	obs := &ExecutionObservation{ObservedAt: time.Now().UTC().Format(time.RFC3339)}
 	if live, ok := rs.service.sessionLiveState(task.MainSessionKey); ok {
 		obs.SessionAlive = true
 		obs.Replying = live.Active
@@ -56,7 +56,7 @@ func (rs *RouterService) attachExecutionObservation(ctx context.Context, store *
 		}
 	}
 	if store != nil {
-		if pending, err := (&OutboxService{Store: store}).ListPending(ctx, task.ID); err == nil {
+		if pending, err := store.MessageQueue().ListPending(ctx, task.ID); err == nil {
 			obs.PendingDeliveries = len(pending)
 		}
 		if queued, err := pendingComments(ctx, store, task.ID); err == nil && len(queued) > 0 {

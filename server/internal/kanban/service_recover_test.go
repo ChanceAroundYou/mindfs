@@ -9,11 +9,23 @@ type fakeSessionProbe struct{ found, resumable bool }
 
 func (f fakeSessionProbe) Probe(sessionKey string) (bool, bool) { return f.found, f.resumable }
 
+// newRecoverFixture 建一个「一个任务 + 一个已经绑好 session 的活动节点」，
+// 让恢复路径能拿真实 attempt 当探针目标。
+func newRecoverFixture(t *testing.T, sessionKey string) (*TaskStore, RunflowNode) {
+	t.Helper()
+	store, _, run, _ := newWorkflowCommentFixture(t, "t1", "run-rec", workflowCommentTestGraph)
+	node := startWorkflowAgentNode(t, store, run.ID, "build", sessionKey)
+	return store, node
+}
+
 // 重启可确定续跑原 session。
 func TestRecover_DeterminableResumesOriginalSession(t *testing.T) {
-	store, o := newOutbox(t)
+	store, node := newRecoverFixture(t, "sess1")
 	ctx := context.Background()
-	if _, err := o.recordLegacyCommentForTest(ctx, ContinueRequestRecord{ID: "cr1", TaskID: "t1", CommentID: "c1", RunflowNodeID: "nr1", SessionKey: "sess1", Message: "hello", Author: "user"}); err != nil {
+	if _, err := recordCommentForTest(ctx, t, store, commentFixture{
+		TaskID: "t1", CommentID: "c1", RunflowNodeID: node.ID, SessionKey: "sess1",
+		Message: "hello", Author: "user",
+	}); err != nil {
 		t.Fatal(err)
 	}
 	plan, err := RecoverOnStartup(ctx, store, fakeSessionProbe{found: true, resumable: true})
@@ -30,9 +42,14 @@ func TestRecover_DeterminableResumesOriginalSession(t *testing.T) {
 
 // 重启不可确定 unknown，不重发 prompt，不自动建 attempt。
 func TestRecover_UndeterminableMarksUnknownNoReplay(t *testing.T) {
-	store, o := newOutbox(t)
+	store, node := newRecoverFixture(t, "sess1")
 	ctx := context.Background()
-	rec, _ := o.recordLegacyCommentForTest(ctx, ContinueRequestRecord{ID: "cr1", TaskID: "t1", CommentID: "c1", RunflowNodeID: "nr1", SessionKey: "sess1", Message: "hello", Author: "user"})
+	if _, err := recordCommentForTest(ctx, t, store, commentFixture{
+		TaskID: "t1", CommentID: "c1", RunflowNodeID: node.ID, SessionKey: "sess1",
+		Message: "hello", Author: "user",
+	}); err != nil {
+		t.Fatal(err)
+	}
 	plan, err := RecoverOnStartup(ctx, store, fakeSessionProbe{found: true, resumable: false})
 	if err != nil {
 		t.Fatal(err)
@@ -40,33 +57,44 @@ func TestRecover_UndeterminableMarksUnknownNoReplay(t *testing.T) {
 	if !plan.NeedsUser {
 		t.Fatal("undeterminable recovery must need user")
 	}
-	if len(plan.UnknownIDs) != 1 || plan.UnknownIDs[0] != rec.ID {
-		t.Fatalf("expected unknown [cr1], got %v", plan.UnknownIDs)
+	if len(plan.UnknownTaskIDs) != 1 || plan.UnknownTaskIDs[0] != "t1" {
+		t.Fatalf("expected unknown task [t1], got %v", plan.UnknownTaskIDs)
 	}
 	if plan.ResumeSession != "" {
 		t.Fatalf("must not resume undeterminable session, got %q", plan.ResumeSession)
 	}
-	// 状态已标 unknown，证据保留。
-	got, _ := o.GetRequest(ctx, rec.ID)
-	if got.Status != OutboxUnknown {
+	// 状态已标 unknown，留言本身留在队列里（证据不丢）。
+	got, err := getCommentForTest(ctx, store, "c1")
+	if err != nil {
+		t.Fatalf("comment must stay queued as evidence: %v", err)
+	}
+	if got.Status != CommentStatusUnknown {
 		t.Fatalf("expected unknown, got %s", got.Status)
 	}
-	// 不得自动建 attempt：node_runs 只有原 nr1。
-	if _, err := GetRunflowNode(ctx, store, "nr1"); err != nil {
-		t.Fatalf("original RunflowNode evidence must remain: %v", err)
+}
+
+// 未绑定目标的留言在重启后留在队列里，不算「投递结果不可确定」。这正是
+// 「重启不该把没发出去的留言变成用户待办」的收口。
+func TestRecover_UnboundCommentStaysQueued(t *testing.T) {
+	store := newCommentStore(t)
+	ctx := context.Background()
+	if _, err := recordCommentForTest(ctx, t, store, commentFixture{
+		TaskID: "t1", CommentID: "c1", Message: "还没投", Author: "user",
+	}); err != nil {
+		t.Fatal(err)
 	}
-	// 无探针时同样 unknown。
-	store2, o2 := newOutbox(t)
-	rec2, _ := o2.recordLegacyCommentForTest(ctx, ContinueRequestRecord{ID: "cr1", TaskID: "t1", CommentID: "c1", RunflowNodeID: "nr1", SessionKey: "sess1", Message: "hello", Author: "user"})
-	plan2, err := RecoverOnStartup(ctx, store2, nil)
+	plan, err := RecoverOnStartup(ctx, store, fakeSessionProbe{found: false, resumable: false})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !plan2.NeedsUser {
-		t.Fatal("no probe must need user")
+	if plan.NeedsUser || len(plan.UnknownTaskIDs) != 0 {
+		t.Fatalf("unbound comment must not need user, got %+v", plan)
 	}
-	got2, _ := o2.GetRequest(ctx, rec2.ID)
-	if got2.Status != OutboxUnknown {
-		t.Fatalf("no-probe expected unknown, got %s", got2.Status)
+	got, err := getCommentForTest(ctx, store, "c1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != ContinueRequestQueued {
+		t.Fatalf("unbound comment must stay queued, got %s", got.Status)
 	}
 }

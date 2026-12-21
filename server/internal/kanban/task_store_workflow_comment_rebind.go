@@ -3,7 +3,6 @@ package kanban
 import (
 	"context"
 	"strings"
-	"time"
 )
 
 // RebindNeedsUserComments 把「绑定节点失败/取消」的留言重新挂到同节点的新尝试上。
@@ -23,19 +22,22 @@ func (s *TaskStore) RebindNeedsUserComments(ctx context.Context, taskID, runID, 
 		return 0, err
 	}
 	defer tx.Rollback()
+	// 事务已经开着，这几步必须走 tx：裸库拿不到第二个连接，会把自己锁死。
+	// q.node_id 存图节点 id（投递目标按它匹配），入参 nodeID 就是它。
+	// 两道闸：留言必须绑在这个运行的这个图节点上；目标尝试要么还没绑会话（重试
+	// 刚建、会话随后才绑，世代自然翻新），要么这次要给的会话就是它现在那只、
+	// 且世代还是留言记下的那一代 —— 会话被重绑过就把留言留在 needs_user。
+	bindingVersion := runflowNodeBindingVersionTx(ctx, tx, runflowNodeID)
 	rows, err := tx.QueryContext(ctx, `
-SELECT request_id FROM continue_requests
-WHERE task_id = ? AND status = ? AND node_run_id IN (
-  SELECT id FROM runflow_nodes WHERE run_id = ? AND node_id = ?
-) AND NOT EXISTS (
-  SELECT 1 FROM message_queue q
-  WHERE q.task_id=continue_requests.task_id AND q.target_kind=?
-    AND q.idempotency_key='node:'||continue_requests.comment_id
-    AND (q.runflow_id<>? OR q.node_id<>? OR q.target_session_key<>? OR NOT EXISTS (
-      SELECT 1 FROM runflow_nodes n WHERE n.id=? AND n.run_id=q.runflow_id
-        AND n.node_id=q.node_id AND n.session_key=q.target_session_key AND n.binding_version=q.binding_version
-    ))
-)`, taskID, ContinueRequestNeedsUser, runID, nodeID, MessageTargetNode, runID, nodeID, sessionKey, runflowNodeID)
+SELECT q.id FROM message_queue q
+WHERE q.task_id = ? AND q.target_kind = ? AND q.state = ?
+  AND EXISTS (SELECT 1 FROM runflow_nodes b
+              WHERE b.id = q.node_run_id AND b.run_id = ? AND b.node_id = q.node_id)
+  AND EXISTS (SELECT 1 FROM runflow_nodes t
+              WHERE t.id = ? AND t.run_id = ? AND t.node_id = ?
+                AND (t.session_key = '' OR (t.session_key = ? AND t.binding_version = q.binding_version)))`,
+		taskID, MessageTargetNode, string(MessageStateNeedsUser), runID,
+		runflowNodeID, runID, nodeID, sessionKey)
 	if err != nil {
 		return 0, err
 	}
@@ -55,18 +57,9 @@ WHERE task_id = ? AND status = ? AND node_run_id IN (
 	if len(ids) == 0 {
 		return 0, nil
 	}
-	now := time.Now().UTC().Format(routerTimeLayout)
+	queue := s.MessageQueueTx(tx)
 	for _, id := range ids {
-		if _, err := tx.ExecContext(ctx, `
-UPDATE continue_requests SET status = ?, node_run_id = ?, session_key = ?, updated_at = ?
-WHERE task_id = ? AND request_id = ? AND status = ?`,
-			ContinueRequestQueued, runflowNodeID, sessionKey, now, taskID, id, ContinueRequestNeedsUser); err != nil {
-			return 0, err
-		}
-		if _, err := tx.ExecContext(ctx, `
-UPDATE outbox_items SET status = ?, node_run_id = ?, session_key = ?, updated_at = ?
-WHERE task_id = ? AND request_id = ?`,
-			ContinueRequestQueued, runflowNodeID, sessionKey, now, taskID, id); err != nil {
+		if _, err := queue.RetargetMessage(ctx, id, runID, nodeID, runflowNodeID, sessionKey, bindingVersion, MessageStateQueued); err != nil {
 			return 0, err
 		}
 	}
@@ -101,8 +94,9 @@ WHERE run_id = ? AND status = ? AND session_key <> ''`,
 	}
 	defer tx.Rollback()
 	rows, err := tx.QueryContext(ctx, `
-SELECT request_id FROM continue_requests WHERE task_id = ? AND status = ?`,
-		taskID, ContinueRequestPendingPhase)
+SELECT q.id FROM message_queue q
+WHERE q.task_id = ? AND q.target_kind = ? AND q.state = ? AND q.node_id = ''`,
+		taskID, MessageTargetNode, string(MessageStatePendingPhase))
 	if err != nil {
 		return 0, err
 	}
@@ -119,18 +113,12 @@ SELECT request_id FROM continue_requests WHERE task_id = ? AND status = ?`,
 	if err := rows.Err(); err != nil {
 		return 0, err
 	}
-	now := time.Now().UTC().Format(routerTimeLayout)
+	// 事务已经开着，这几步必须走 tx：裸库拿不到第二个连接，会把自己锁死。
+	bindingVersion := runflowNodeBindingVersionTx(ctx, tx, runflowNodeID)
+	graphNodeID := runflowGraphNodeIDTx(ctx, tx, runflowNodeID)
+	queue := s.MessageQueueTx(tx)
 	for _, id := range ids {
-		if _, err := tx.ExecContext(ctx, `
-UPDATE continue_requests SET status = ?, node_run_id = ?, session_key = ?, updated_at = ?
-WHERE task_id = ? AND request_id = ? AND status = ?`,
-			ContinueRequestQueued, runflowNodeID, sessionKey, now, taskID, id, ContinueRequestPendingPhase); err != nil {
-			return 0, err
-		}
-		if _, err := tx.ExecContext(ctx, `
-UPDATE outbox_items SET status = ?, node_run_id = ?, session_key = ?, updated_at = ?
-WHERE task_id = ? AND request_id = ?`,
-			ContinueRequestQueued, runflowNodeID, sessionKey, now, taskID, id); err != nil {
+		if _, err := queue.RetargetMessage(ctx, id, runID, graphNodeID, runflowNodeID, sessionKey, bindingVersion, MessageStateQueued); err != nil {
 			return 0, err
 		}
 	}

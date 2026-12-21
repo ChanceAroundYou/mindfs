@@ -56,39 +56,21 @@ func (s *TaskStore) DeliverActivityToRunflowNodeSession(ctx context.Context, tas
 	if strings.TrimSpace(author) == "" {
 		author = "router"
 	}
-	now := s.now().UTC().Format(time.RFC3339Nano)
-
 	// 留言行本身可能还不存在（Router 自己写的话没有来源留言）。先补齐，绑定才有锚点。
-	var exists int
-	if err := tx.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM continue_requests WHERE task_id=? AND comment_id=?`,
-		taskID, activityID).Scan(&exists); err != nil {
+	msg, err := s.ensureCommentQueueRow(ctx, tx, taskID, activityID, body)
+	if err != nil {
 		return ContinueRequest{}, err
-	}
-	if exists == 0 {
-		if err := insertContinueReq(ctx, tx, taskID, activityID, ContinueRequestQueued, body, author, now); err != nil {
-			return ContinueRequest{}, err
-		}
-		if err := upsertCommentOutbox(ctx, tx, taskID, activityID, ContinueRequestQueued, "", "", now); err != nil {
-			return ContinueRequest{}, err
-		}
 	}
 
 	// 绑定过的留言不再移动 —— 重放同一条动作不能把话改投到别的节点。
-	var boundRun, boundSession, boundStatus string
-	if err := tx.QueryRowContext(ctx,
-		`SELECT node_run_id, session_key, status FROM continue_requests WHERE task_id=? AND comment_id=?`,
-		taskID, activityID).Scan(&boundRun, &boundSession, &boundStatus); err != nil {
-		return ContinueRequest{}, err
-	}
-	if strings.TrimSpace(boundRun) != "" {
-		if boundRun != runflowNodeID || (requestedSessionKey != "" && boundSession != requestedSessionKey) {
+	if strings.TrimSpace(msg.NodeID) != "" {
+		if msg.NodeID != runflowNodeID || (requestedSessionKey != "" && msg.TargetSessionKey != requestedSessionKey) {
 			return ContinueRequest{}, ErrCommentBindingConflict
 		}
 		return ContinueRequest{
 			RequestID: activityID, TaskID: taskID, CommentID: activityID,
-			Status: boundStatus, RunflowNodeID: boundRun, SessionKey: boundSession,
-			CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+			Status: commentStatusFromState(msg.State), RunflowNodeID: msg.NodeID, SessionKey: msg.TargetSessionKey,
+			CreatedAt: msg.CreatedAt, UpdatedAt: msg.CreatedAt,
 		}, nil
 	}
 
@@ -133,14 +115,9 @@ func (s *TaskStore) DeliverActivityToRunflowNodeSession(ctx context.Context, tas
 		targetSessionKey = requestedSessionKey
 	}
 
-	if _, _, err := s.MessageQueueTx(tx).Enqueue(ctx, QueuedMessage{
-		RootID: rootID, TaskID: taskID, RunflowID: runID, TargetKind: MessageTargetNode, NodeID: n.NodeID,
-		TargetSessionKey: targetSessionKey, BindingVersion: n.BindingVersion, Body: body, IdempotencyKey: "node:" + activityID,
-	}); err != nil {
-		return ContinueRequest{}, err
-	}
+	// 队列行已经存在（上面 ensure 补齐的），这里只改绑，不再入队。
 	b := workflowCommentBinding{RunID: runID, RunflowNodeID: n.ID, SessionKey: targetSessionKey, Status: ContinueRequestQueued}
-	if err := s.updateCommentBindingTx(ctx, tx, taskID, activityID, b, now); err != nil {
+	if err := s.updateCommentBindingTx(ctx, tx, taskID, activityID, b); err != nil {
 		return ContinueRequest{}, err
 	}
 	if err := tx.Commit(); err != nil {

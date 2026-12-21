@@ -92,13 +92,13 @@ func (s *ActivityService) trySteerComment(ctx context.Context, task Task, commen
 	}
 	switch receipt {
 	case WorkflowSteerConfirmed:
-		_ = s.tasks.SetWorkflowCommentStatus(ctx, task.ID, commentID, OutboxSteerConfirmed, req.RunflowNodeID, req.SessionKey)
+		_ = s.tasks.SetWorkflowCommentStatus(ctx, task.ID, commentID, CommentStatusSteerConfirmed, req.RunflowNodeID, req.SessionKey)
 	case WorkflowSteerSent:
-		_ = s.tasks.SetWorkflowCommentStatus(ctx, task.ID, commentID, OutboxSteerSent, req.RunflowNodeID, req.SessionKey)
+		_ = s.tasks.SetWorkflowCommentStatus(ctx, task.ID, commentID, CommentStatusSteerSent, req.RunflowNodeID, req.SessionKey)
 	case WorkflowSteerRejected:
 		// 适配器不支持中途注入：保留 queued，节点收尾按 FIFO 投递。
 	default:
-		_ = s.tasks.SetWorkflowCommentStatus(ctx, task.ID, commentID, OutboxUnknown, req.RunflowNodeID, req.SessionKey)
+		_ = s.tasks.SetWorkflowCommentStatus(ctx, task.ID, commentID, CommentStatusUnknown, req.RunflowNodeID, req.SessionKey)
 		_, _ = s.tasks.AppendTaskActivity(ctx, TaskActivity{
 			ID:            "wf:comment:" + commentID + ":steer-unknown",
 			TaskID:        task.ID,

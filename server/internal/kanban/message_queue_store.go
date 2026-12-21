@@ -52,7 +52,7 @@ func (s *TaskStore) MessageQueueTx(tx *sql.Tx) *MessageQueueStore {
 }
 
 const messageQueueColumns = `id, root_id, task_id, runflow_id, target_kind, node_id, ` +
-	`target_session_key, binding_version, body, idempotency_key, created_at`
+	`node_run_id, target_session_key, binding_version, state, body, idempotency_key, created_at`
 
 const messageQueueSelect = `SELECT ` + messageQueueColumns + ` FROM message_queue`
 
@@ -97,12 +97,12 @@ func (q *MessageQueueStore) Enqueue(ctx context.Context, msg QueuedMessage) (Que
 
 	res, err := exec.ExecContext(ctx, `
 INSERT INTO message_queue (
-  id, root_id, task_id, runflow_id, target_kind, node_id,
-  target_session_key, binding_version, body, idempotency_key, created_at
-) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+  id, root_id, task_id, runflow_id, target_kind, node_id, node_run_id,
+  target_session_key, binding_version, state, body, idempotency_key, created_at
+) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT(task_id, idempotency_key) DO NOTHING`,
-		msg.ID, msg.RootID, msg.TaskID, msg.RunflowID, msg.TargetKind, msg.NodeID,
-		msg.TargetSessionKey, msg.BindingVersion, msg.Body, msg.IdempotencyKey,
+		msg.ID, msg.RootID, msg.TaskID, msg.RunflowID, msg.TargetKind, msg.NodeID, msg.NodeRunID,
+		msg.TargetSessionKey, msg.BindingVersion, string(msg.State), msg.Body, msg.IdempotencyKey,
 		msg.CreatedAt.Format(time.RFC3339Nano))
 	if err != nil {
 		return QueuedMessage{}, false, fmt.Errorf("message queue: enqueue: %w", err)
@@ -144,6 +144,8 @@ func (q *MessageQueueStore) findByIdempotencyKey(ctx context.Context, taskID, ke
 }
 
 // NextPending 返回目标逻辑队列中最老的、与当前绑定快照兼容的待投递留言。
+// 只有 state=queued 的行可被投递：pending_phase / needs_user / unknown 都
+// 停在原地等绑定或人工处理，不能被自动重发。
 // 目标会话键非空时只匹配 targeting 同一会话或尚未固定会话的留言；已切换到
 // 其他绑定版本的旧留言不会被返回。没有待投递留言时返回 (nil, nil)。
 func (q *MessageQueueStore) NextPending(ctx context.Context, target MessageTarget) (*QueuedMessage, error) {
@@ -155,8 +157,10 @@ func (q *MessageQueueStore) NextPending(ctx context.Context, target MessageTarge
 	if err != nil {
 		return nil, err
 	}
-	row := exec.QueryRowContext(ctx, messageQueueSelect+` WHERE `+messageQueueTargetWhere+messageQueueOrder+` LIMIT 1`,
-		target.TaskID, target.Kind, target.RunflowID, target.NodeID, target.BindingVersion, target.SessionKey)
+	row := exec.QueryRowContext(ctx, messageQueueSelect+` WHERE `+messageQueueTargetWhere+
+		` AND state=?`+messageQueueOrder+` LIMIT 1`,
+		target.TaskID, target.Kind, target.RunflowID, target.NodeID, target.BindingVersion, target.SessionKey,
+		string(MessageStateQueued))
 	msg, err := scanQueuedMessage(row.Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -181,8 +185,8 @@ func (q *MessageQueueStore) ListPending(ctx context.Context, taskID string) ([]Q
 	return collectQueuedMessages(ctx, exec, messageQueueSelect+` WHERE task_id=?`+messageQueueOrder, taskID)
 }
 
-// ListPendingForTarget 按目标 FIFO 顺序列出与目标及其当前绑定快照兼容的全部
-// 待投递留言，不消费任何行。
+// ListPendingForTarget 按目标 FIFO 顺序列出与目标及其当前绑定快照兼容的、
+// 可直接投递（state=queued）的全部留言，不消费任何行。
 func (q *MessageQueueStore) ListPendingForTarget(ctx context.Context, target MessageTarget) ([]QueuedMessage, error) {
 	target, err := normalizeMessageTarget(target)
 	if err != nil {
@@ -192,8 +196,9 @@ func (q *MessageQueueStore) ListPendingForTarget(ctx context.Context, target Mes
 	if err != nil {
 		return nil, err
 	}
-	return collectQueuedMessages(ctx, exec, messageQueueSelect+` WHERE `+messageQueueTargetWhere+messageQueueOrder,
-		target.TaskID, target.Kind, target.RunflowID, target.NodeID, target.BindingVersion, target.SessionKey)
+	return collectQueuedMessages(ctx, exec, messageQueueSelect+` WHERE `+messageQueueTargetWhere+` AND state=?`+messageQueueOrder,
+		target.TaskID, target.Kind, target.RunflowID, target.NodeID, target.BindingVersion, target.SessionKey,
+		string(MessageStateQueued))
 }
 
 func collectQueuedMessages(ctx context.Context, exec messageQueueExecer, query string, args ...any) ([]QueuedMessage, error) {
@@ -319,12 +324,122 @@ func (q *MessageQueueStore) ClearTask(ctx context.Context, taskID string) (int64
 	return affected, nil
 }
 
+// GetMessage 按投递 ID 取一条尚未消费的留言。找不到返回 ErrMessageNotFound。
+func (q *MessageQueueStore) GetMessage(ctx context.Context, id string) (QueuedMessage, error) {
+	exec, err := q.execer()
+	if err != nil {
+		return QueuedMessage{}, err
+	}
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return QueuedMessage{}, messageQueueInvalid("message id required")
+	}
+	row := exec.QueryRowContext(ctx, messageQueueSelect+` WHERE id=? LIMIT 1`, id)
+	msg, err := scanQueuedMessage(row.Scan)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return QueuedMessage{}, fmt.Errorf("%w: %s", ErrMessageNotFound, id)
+		}
+		return QueuedMessage{}, err
+	}
+	return msg, nil
+}
+
+// RetargetMessage 把一条未消费留言改绑到新的目标快照并落到新 state。
+// 节点目标要么完整绑定（runflow + node）要么完全不绑定，与 Enqueue 同一约束。
+// RetargetMessage 改一条留言的投递目标。nodeRunID 是这条留言绑到哪一次 attempt
+// （runflow_nodes.id）：nodeID 存图节点 id 供投递匹配，attempt 身份必须另存。
+func (q *MessageQueueStore) RetargetMessage(ctx context.Context, id, runflowID, nodeID, nodeRunID, sessionKey string, bindingVersion int64, state MessageState) (bool, error) {
+	exec, err := q.execer()
+	if err != nil {
+		return false, err
+	}
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return false, messageQueueInvalid("message id required")
+	}
+	runflowID = strings.TrimSpace(runflowID)
+	nodeID = strings.TrimSpace(nodeID)
+	sessionKey = strings.TrimSpace(sessionKey)
+	if (runflowID == "") != (nodeID == "") {
+		return false, messageQueueInvalid("node target must specify both runflow id and node id, or neither")
+	}
+	if bindingVersion < 0 {
+		return false, messageQueueInvalid("binding version must not be negative")
+	}
+	switch state {
+	case MessageStateQueued, MessageStatePendingPhase, MessageStateNeedsUser, MessageStateBlocked, MessageStateUnknown:
+	default:
+		return false, messageQueueInvalid("unknown message state %q", state)
+	}
+	res, err := exec.ExecContext(ctx, `
+UPDATE message_queue
+SET runflow_id=?, node_id=?, node_run_id=?, target_session_key=?, binding_version=?, state=?
+WHERE id=?`,
+		runflowID, nodeID, strings.TrimSpace(nodeRunID), sessionKey, bindingVersion, string(state), id)
+	if err != nil {
+		return false, fmt.Errorf("message queue: retarget: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("message queue: retarget affected: %w", err)
+	}
+	return affected == 1, nil
+}
+
+// SetMessageState 只改留言的 state（例如恢复后标 unknown），不动目标绑定。
+func (q *MessageQueueStore) SetMessageState(ctx context.Context, id string, state MessageState) (bool, error) {
+	exec, err := q.execer()
+	if err != nil {
+		return false, err
+	}
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return false, messageQueueInvalid("message id required")
+	}
+	switch state {
+	case MessageStateQueued, MessageStatePendingPhase, MessageStateNeedsUser, MessageStateBlocked, MessageStateUnknown:
+	default:
+		return false, messageQueueInvalid("unknown message state %q", state)
+	}
+	res, err := exec.ExecContext(ctx, `UPDATE message_queue SET state=? WHERE id=?`, string(state), id)
+	if err != nil {
+		return false, fmt.Errorf("message queue: set state: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("message queue: set state affected: %w", err)
+	}
+	return affected == 1, nil
+}
+
+// DiscardMessage 删除一条留言。留言已不在队列时返回 (false, nil)。
+func (q *MessageQueueStore) DiscardMessage(ctx context.Context, id string) (bool, error) {
+	exec, err := q.execer()
+	if err != nil {
+		return false, err
+	}
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return false, messageQueueInvalid("message id required")
+	}
+	res, err := exec.ExecContext(ctx, `DELETE FROM message_queue WHERE id=?`, id)
+	if err != nil {
+		return false, fmt.Errorf("message queue: discard: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("message queue: discard affected: %w", err)
+	}
+	return affected == 1, nil
+}
+
 func scanQueuedMessage(scan func(dest ...any) error) (QueuedMessage, error) {
 	var msg QueuedMessage
 	var createdAt string
 	if err := scan(&msg.ID, &msg.RootID, &msg.TaskID, &msg.RunflowID, &msg.TargetKind,
-		&msg.NodeID, &msg.TargetSessionKey, &msg.BindingVersion, &msg.Body,
-		&msg.IdempotencyKey, &createdAt); err != nil {
+		&msg.NodeID, &msg.NodeRunID, &msg.TargetSessionKey, &msg.BindingVersion, &msg.State,
+		&msg.Body, &msg.IdempotencyKey, &createdAt); err != nil {
 		return QueuedMessage{}, err
 	}
 	parsed, err := time.Parse(time.RFC3339Nano, createdAt)

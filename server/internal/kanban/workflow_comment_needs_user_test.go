@@ -102,8 +102,8 @@ func TestRetryAttemptRebindsNeedsUserComments(t *testing.T) {
 	if reqs[0].Status != ContinueRequestQueued || reqs[0].RunflowNodeID != retry.ID || reqs[0].SessionKey != "sess-retry" {
 		t.Fatalf("request after rebind = %#v, want queued on the retry attempt", reqs[0])
 	}
-	items, err := (&OutboxService{Store: store}).ListPending(ctx, run.TaskID)
-	if err != nil || len(items) != 1 || items[0].RunflowNodeID != retry.ID || items[0].SessionKey != "sess-retry" {
-		t.Fatalf("outbox after rebind = %#v err=%v", items, err)
+	items, err := store.MessageQueue().ListPending(ctx, run.TaskID)
+	if err != nil || len(items) != 1 || items[0].NodeID != retry.NodeID || items[0].TargetSessionKey != "sess-retry" {
+		t.Fatalf("queue after rebind = %#v err=%v", items, err)
 	}
 }

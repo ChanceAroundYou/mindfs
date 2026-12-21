@@ -16,6 +16,9 @@ type TaskStore struct {
 	root fs.RootInfo
 	db   *sql.DB
 	now  func() time.Time
+	// keepLegacyOutbox 只由 legacy drill 打开：drill 要把旧行分类成报告，
+	// 不做破坏性删除。生产路径永远是 false。
+	keepLegacyOutbox bool
 }
 
 type ListTasksOptions struct {
@@ -385,8 +388,7 @@ func (s *TaskStore) DeleteTask(ctx context.Context, id string) error {
 	for _, table := range []string{
 		"task_activities",
 		"task_acceptance_items",
-		"continue_requests",
-		"outbox_items",
+		"message_queue",
 		"node_runs",
 		"task_worktrees",
 		"task_execution_engines",

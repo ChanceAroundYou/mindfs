@@ -243,7 +243,7 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 			// DB 坏/ctx 取消不阻塞启动：request 行仍在，下次启动再恢复。
 			log.Printf("[kanban/recover] root=%s recover error=%v", root.ID, err)
 		} else if plan.NeedsUser {
-			log.Printf("[kanban/recover] root=%s needs-user unknown=%v", root.ID, plan.UnknownIDs)
+			log.Printf("[kanban/recover] root=%s needs-user unknown=%v", root.ID, plan.UnknownTaskIDs)
 		}
 		// 对账后主动恢复两个执行模式的持久留言，不等下一条消息触发懒加载。
 		if mode := services.Kanban.RouterConfig().ModeForRoot(root.ID); mode == kanban.RouterModeRoute || mode == kanban.RouterModeCoordinate {

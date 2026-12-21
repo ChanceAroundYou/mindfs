@@ -127,13 +127,9 @@ func TestDeliverActivityToActiveNodesBroadcastFansOutToEverySession(t *testing.T
 	if err != nil {
 		t.Fatalf("ListContinueRequests: %v", err)
 	}
-	if len(all) != 3 {
-		t.Fatalf("continue_requests = %#v, want source + two copies", all)
-	}
-	for _, req := range all {
-		if req.CommentID == "c-fanout" && req.Status != ContinueRequestConsumed {
-			t.Fatalf("source request = %#v, want consumed", req)
-		}
+	// 源留言已经通过副本送达，队列里只留两份副本；consumed 行按新语义直接删掉。
+	if len(all) != 2 {
+		t.Fatalf("continue_requests = %#v, want two copies only", all)
 	}
 	if hidden := countHiddenActivities(t, store, run.TaskID); hidden != 2 {
 		t.Fatalf("hidden activities = %d, want the two copies only", hidden)
@@ -208,7 +204,7 @@ func TestDeliverActivityToActiveNodesBroadcastIsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListContinueRequests: %v", err)
 	}
-	if len(all) != 3 {
+	if len(all) != 2 {
 		t.Fatalf("continue_requests = %#v, want no extra copies after replay", all)
 	}
 }

@@ -17,11 +17,13 @@ func TestExecutionObservationCarriesLiveStateAndPendingDeliveries(t *testing.T) 
 	if _, err := store.CreateTask(ctx, task, TaskEvent{ID: task.ID + "-created", TaskID: task.ID, Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	if _, err := store.db.ExecContext(ctx,
-		`INSERT INTO outbox_items(id,task_id,request_id,node_run_id,session_key,message,status,created_at,updated_at)
-		 VALUES('ob-1',?,'req-1','','sess-probe','排队留言','queued',?,?)`,
-		task.ID, nowUTC().Format(time.RFC3339Nano), nowUTC().Format(time.RFC3339Nano)); err != nil {
-		t.Fatalf("insert outbox: %v", err)
+	// 排队留言现在只有一处：message_queue 的 node 通道。
+	if _, _, err := store.MessageQueue().Enqueue(ctx, QueuedMessage{
+		ID: "mq-probe", RootID: root.ID, TaskID: task.ID, TargetKind: MessageTargetNode,
+		RunflowID: "run-probe", NodeID: "agent1", TargetSessionKey: "sess-probe", Body: "排队留言",
+		IdempotencyKey: "node:act-probe",
+	}); err != nil {
+		t.Fatalf("enqueue comment: %v", err)
 	}
 	lastEvent := time.Now().Add(-90 * time.Second)
 	svc.SetSessionLiveProbe(func(sessionKey string) (SessionLiveState, bool) {

@@ -10,19 +10,6 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// legacyContinueRequestsDDL mirrors the narrow table migrateComments created
-// before the canonical DDL moved to schema.go (A1: request_id 主键，A3 富列后来 ALTER)。
-const legacyContinueRequestsDDL = `
-CREATE TABLE IF NOT EXISTS continue_requests (
-	request_id TEXT PRIMARY KEY,
-	task_id TEXT NOT NULL,
-	comment_id TEXT NOT NULL,
-	status TEXT NOT NULL DEFAULT 'queued',
-	created_at TEXT NOT NULL,
-	updated_at TEXT NOT NULL,
-	UNIQUE (task_id, comment_id)
-);`
-
 // TestSchemaMigrationConvergesLegacyAndFresh 钉住「同表只有一份建表」之后的收敛性：
 // 新建库与由旧窄 DDL 升级的库，迁移后必须给出相同的列集、默认值与索引。
 //
@@ -34,7 +21,7 @@ func TestSchemaMigrationConvergesLegacyAndFresh(t *testing.T) {
 	fresh := openSchemaTestDB(t, filepath.Join(t.TempDir(), "fresh.db"))
 	legacy := openSchemaTestDB(t, filepath.Join(t.TempDir(), "legacy.db"))
 	// 模拟线上库存量：A1 的窄 task_activities 与窄 continue_requests。
-	for _, stmt := range []string{legacyTaskActivitiesDDL, legacyContinueRequestsDDL} {
+	for _, stmt := range []string{legacyTaskActivitiesDDL, legacyDrillOutboxDDL} {
 		if _, err := legacy.Exec(stmt); err != nil {
 			t.Fatalf("seed legacy ddl: %v", err)
 		}
@@ -51,8 +38,17 @@ func TestSchemaMigrationConvergesLegacyAndFresh(t *testing.T) {
 		}
 	}
 
+	// 旧留言投递表已随 G-WTQ 退役：迁移后必须消失，而不是留一份没人读的影子表。
+	for name, db := range databases {
+		for _, table := range []string{"continue_requests", "outbox_items"} {
+			if schemaTableExists(t, db, table) {
+				t.Errorf("%s: retired table %s still present", name, table)
+			}
+		}
+	}
+
 	tables := []string{
-		"tasks", "task_activities", "continue_requests", "node_runs", "outbox_items",
+		"tasks", "task_activities", "node_runs",
 		"router_sessions", "router_decisions", "router_task_state", "router_launch_effects",
 		"router_events", "runflows", "runflow_nodes", "runflow_events",
 		"task_worktrees", "task_execution_engines",
@@ -86,7 +82,7 @@ func TestSchemaMigrationConvergesLegacyAndFresh(t *testing.T) {
 func TestCanonicalTablesKeepEveryHistoricColumn(t *testing.T) {
 	realMigrate(t)
 	db := openSchemaTestDB(t, filepath.Join(t.TempDir(), "schema.db"))
-	for _, stmt := range []string{legacyTaskActivitiesDDL, legacyContinueRequestsDDL} {
+	for _, stmt := range []string{legacyTaskActivitiesDDL, legacyDrillOutboxDDL} {
 		if _, err := db.Exec(stmt); err != nil {
 			t.Fatalf("seed legacy ddl: %v", err)
 		}
@@ -102,11 +98,6 @@ func TestCanonicalTablesKeepEveryHistoricColumn(t *testing.T) {
 			"session_key", "payload_json", "tool_use_id", "run_id", "node_run_id",
 			"reply_to_id", "router_decision_id", "purpose", "ordinal", "hidden",
 			"created_at", "updated_at", "last_output_at",
-		},
-		"continue_requests": {
-			"request_id", "task_id", "comment_id", "root_id", "node_run_id",
-			"session_key", "message", "author", "workflow_choice", "status",
-			"prev_attempt_id", "created_at", "updated_at",
 		},
 	}
 	for table, cols := range want {
@@ -128,6 +119,17 @@ func openSchemaTestDB(t *testing.T, path string) *sql.DB {
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { db.Close() })
 	return db
+}
+
+// schemaTableExists 报告库里是否还有这张表。
+func schemaTableExists(t *testing.T, db *sql.DB, table string) bool {
+	t.Helper()
+	var n int
+	err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&n)
+	if err != nil {
+		t.Fatalf("sqlite_master(%s): %v", table, err)
+	}
+	return n > 0
 }
 
 // schemaColumns 用列名映射 类型|NOT NULL|默认值|主键序，顺序无关。

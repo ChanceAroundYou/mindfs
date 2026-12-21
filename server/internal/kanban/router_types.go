@@ -347,7 +347,7 @@ type RouterAction struct {
 	// NodeID 是 set_node_model / skip_node / deliver 的目标节点（图里的节点 ID）。
 	NodeID string `json:"node_id,omitempty"`
 	// CommentID 只对 withdraw_comment 有意义：要撤回的那条排队留言
-	// （task_activities / continue_requests 的同一 ID）。工具在当轮就按
+	// （task_activities 与 message_queue 的同一 ID）。工具在当轮就按
 	// brief.execution.pending_comments 解析成具体行，apply 不再重新猜。
 	CommentID string `json:"comment_id,omitempty"`
 	// Broadcast 只对 deliver 有意义：显式把留言投给当轮全部活动 Agent 节点。
