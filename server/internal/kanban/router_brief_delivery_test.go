@@ -22,10 +22,9 @@ func briefDeliveryGraph() WorkflowDefinition {
 func upsertBriefAttempt(t *testing.T, store *TaskStore, runID, nodeID string, attempt int, status, sessionKey string) {
 	t.Helper()
 	err := store.UpsertRunflowNode(context.Background(), RunflowNode{
-		ID:         runflowNodeID(runID, nodeID, "", 0, attempt),
+		ID:         runflowNodeID(runID, nodeID, "", 0),
 		RunID:      runID,
 		NodeID:     nodeID,
-		Attempt:    attempt,
 		Status:     status,
 		SessionKey: sessionKey,
 	})

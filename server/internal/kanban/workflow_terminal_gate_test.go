@@ -58,7 +58,7 @@ func TestAdvanceRunflowAutoPassesTerminalHumanGate(t *testing.T) {
 	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
 		t.Fatalf("AdvanceRunflow: %v", err)
 	}
-	gate, err := store.RunflowNodeByKey(ctx, run.ID, "verify", "", 0, 1)
+	gate, err := store.RunflowNodeByKey(ctx, run.ID, "verify", "", 0)
 	if err != nil {
 		t.Fatalf("gate node run: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestAdvanceRunflowHealsParkedTerminalHumanGate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reload run: %v", err)
 	}
-	nr := workflowAttemptRunflowNode(loading, node)
+	nr := workflowTopLevelNode(loading, node)
 	nr.Status = RunflowNodeWaitingUser
 	nr.Output = map[string]any{"prompt": "验收"}
 	payload, err := marshalWorkflowJSON(map[string]any{
@@ -114,7 +114,7 @@ func TestAdvanceRunflowHealsParkedTerminalHumanGate(t *testing.T) {
 	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
 		t.Fatalf("AdvanceRunflow: %v", err)
 	}
-	healed, err := store.RunflowNodeByKey(ctx, run.ID, "verify", "", 0, 1)
+	healed, err := store.RunflowNodeByKey(ctx, run.ID, "verify", "", 0)
 	if err != nil || healed.Status != RunflowNodeSuccess {
 		t.Fatalf("healed gate = %#v err=%v, want success", healed, err)
 	}

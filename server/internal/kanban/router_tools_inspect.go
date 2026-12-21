@@ -37,7 +37,7 @@ func inspectNodeGraphStatus(ctx context.Context, store *TaskStore, target *Route
 	return RunflowNodePending, true
 }
 
-// latestRunflowNodeOf 取某节点最近一次（attempt 最大）的顶层行。
+// latestRunflowNodeOf 取某节点的顶层行（唯一节点模型下一个节点一行）。
 func latestRunflowNodeOf(nodes []RunflowNode, nodeID string) (RunflowNode, bool) {
 	var latest RunflowNode
 	found := false
@@ -45,7 +45,7 @@ func latestRunflowNodeOf(nodes []RunflowNode, nodeID string) (RunflowNode, bool)
 		if node.NodeID != nodeID || node.LoopPath != "" {
 			continue
 		}
-		if !found || node.Attempt >= latest.Attempt {
+		if !found {
 			latest, found = node, true
 		}
 	}
@@ -184,11 +184,10 @@ func (e *routerToolEnv) inspectRun(ctx context.Context, runID, nodeID string) (s
 				if !inGraph {
 					return "", fmt.Errorf("节点 %q 不在本轮 Run 里", nodeID)
 				}
-				payload["node"] = map[string]any{"node_id": nodeID, "status": status, "attempt": 0}
+				payload["node"] = map[string]any{"node_id": nodeID, "status": status}
 			} else {
 				payload["node"] = map[string]any{
 					"node_id":     latest.NodeID,
-					"attempt":     latest.Attempt,
 					"status":      latest.Status,
 					"summary":     truncateRouterText(runflowNodeText(latest, "summary", "reason", "error"), inspectNodeExcerpt),
 					"output":      latest.Output,

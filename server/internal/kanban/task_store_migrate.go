@@ -419,6 +419,11 @@ func (s *TaskStore) migrateSchema() error {
 	if err := recordSchemaMigration(s.db, schemaStepRunflows); err != nil {
 		return err
 	}
+	// 唯一 Node 模型（计划 §4.4/§16.2）：旧库的 attempt 维度收敛为一行一节点。
+	// 幂等：没有 attempt 列（新库或已重建）直接跳过，不走 schema 版本门控。
+	if err := s.rebuildRunflowNodesUnique(); err != nil {
+		return err
+	}
 	// D13 append-only run ledger。必须在 runflows 之后建（run 行先存在），
 	// 与投影同库；旧库升级只建新表，不改存量行。
 	if err := s.migrateRunflowEvents(); err != nil {

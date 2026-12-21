@@ -171,7 +171,7 @@ func legacyGraphFromStages(task legacyTaskRow, stages []legacyStageTemplate, lat
 		nr := RunflowNode{
 			ID: legacyRunflowNodePrefix + task.ID + "-" + fmt.Sprint(index),
 			// RunID 由调用方补；node 级证据保留原始 prompt 与会话。
-			NodeID: nodeID, Attempt: 1, Status: status, Agent: stage.Agent, Model: stage.Model,
+			NodeID: nodeID, Status: status, Agent: stage.Agent, Model: stage.Model,
 			Input:  map[string]any{"prompt": prompt, "stage_index": index, "stage_name": node.Name},
 			Output: map[string]any{},
 		}
@@ -436,10 +436,10 @@ func insertLegacyRunTx(ctx context.Context, tx *sql.Tx, conv legacyConversion) e
 			created = nr.StartedAt
 		}
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO runflow_nodes (id, run_id, node_id, loop_path, iteration, attempt, agent, model, session_key, status, input_json, output_json, started_at, finished_at, prev_attempt_id, worktree_id, worktree_path, worktree_branch, created_at, updated_at)
-			 VALUES (?, ?, ?, '', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', '', '', ?, ?)
+			`INSERT INTO runflow_nodes (id, run_id, node_id, loop_path, iteration, agent, model, session_key, status, input_json, output_json, started_at, finished_at, worktree_id, worktree_path, worktree_branch, created_at, updated_at)
+			 VALUES (?, ?, ?, '', 0, ?, ?, ?, ?, ?, ?, ?, ?, '', '', '', ?, ?)
 			 ON CONFLICT(id) DO UPDATE SET status=excluded.status, session_key=excluded.session_key, input_json=excluded.input_json, output_json=excluded.output_json, started_at=excluded.started_at, finished_at=excluded.finished_at, updated_at=excluded.updated_at`,
-			nr.ID, nr.RunID, nr.NodeID, nr.Attempt, nr.Agent, nr.Model, nr.SessionKey, nr.Status, string(input), string(output), started, finished,
+			nr.ID, nr.RunID, nr.NodeID, nr.Agent, nr.Model, nr.SessionKey, nr.Status, string(input), string(output), started, finished,
 			created.UTC().Format(time.RFC3339Nano), run.UpdatedAt.UTC().Format(time.RFC3339Nano)); err != nil {
 			return err
 		}

@@ -57,7 +57,7 @@ func TestWorkflowReplySummaryUsesReadableOutputText(t *testing.T) {
 			run, _ := f.seedRunState(t, RunflowNodeSuccess, RunflowNodeSuccess, StatusSuccess)
 			if err := f.tasks.UpsertRunflowNode(ctx, RunflowNode{
 				ID: run.ID + ":agent-1::1:1", RunID: run.ID, NodeID: "agent-1",
-				Attempt: 1, Status: RunflowNodeSuccess, Output: tc.output, FinishedAt: time.Now().UTC(),
+				Status: RunflowNodeSuccess, Output: tc.output, FinishedAt: time.Now().UTC(),
 			}); err != nil {
 				t.Fatalf("UpsertRunflowNode: %v", err)
 			}
@@ -85,12 +85,12 @@ func TestWorkflowReplySummaryPrefersAgentNodeOverLaterCondition(t *testing.T) {
 	for _, nr := range []RunflowNode{
 		{
 			ID: run.ID + ":agent-1::1:1", RunID: run.ID, NodeID: "agent-1",
-			Attempt: 1, Status: RunflowNodeSuccess, Output: map[string]any{"summary": "登录页改好了"},
+			Status: RunflowNodeSuccess, Output: map[string]any{"summary": "登录页改好了"},
 			FinishedAt: time.Now().UTC(),
 		},
 		{
 			ID: run.ID + ":route-1::1:1", RunID: run.ID, NodeID: "route-1",
-			Attempt: 1, Status: RunflowNodeSuccess, Output: map[string]any{"route": "pass"},
+			Status: RunflowNodeSuccess, Output: map[string]any{"route": "pass"},
 			FinishedAt: time.Now().UTC().Add(time.Second),
 		},
 	} {
@@ -112,7 +112,7 @@ func TestBackfillWorkflowReplySummariesForCompletedRuns(t *testing.T) {
 	run, act := f.seedRunState(t, RunflowNodeSuccess, RunflowNodeSuccess, StatusSuccess)
 	if err := f.tasks.UpsertRunflowNode(ctx, RunflowNode{
 		ID: run.ID + ":agent-1::1:1", RunID: run.ID, NodeID: "agent-1",
-		Attempt: 1, Status: RunflowNodeSuccess, FinishedAt: time.Now().UTC(),
+		Status: RunflowNodeSuccess, FinishedAt: time.Now().UTC(),
 		Output: map[string]any{"changes": []any{"修复了 A", "补了 B"}, "outcome": "done"},
 	}); err != nil {
 		t.Fatalf("UpsertRunflowNode: %v", err)
@@ -158,7 +158,7 @@ func TestSettleWorkflowReplyClearsStaleProgressBody(t *testing.T) {
 	}
 	if err := f.tasks.UpsertRunflowNode(ctx, RunflowNode{
 		ID: run.ID + ":agent-1::1:1", RunID: run.ID, NodeID: "agent-1",
-		Attempt: 1, Status: RunflowNodeSuccess, Output: map[string]any{"result": "已经改好了"}, FinishedAt: time.Now().UTC(),
+		Status: RunflowNodeSuccess, Output: map[string]any{"result": "已经改好了"}, FinishedAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatalf("UpsertRunflowNode: %v", err)
 	}

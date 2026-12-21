@@ -46,7 +46,7 @@ func TestRouterEventSourcesScanDoesNotRewriteState(t *testing.T) {
 	f.markOwned(t, "task-1", "run-new", "decision-new")
 	f.setTaskStatus(t, "task-1", StatusRunning)
 	f.addRunflowNode(t, RunflowNode{ID: "run-new:agent-1::0:1", RunID: "run-new", NodeID: "agent-1",
-		Attempt: 1, Status: RunflowNodeRunning, SessionKey: "sess-new", StartedAt: now.Add(-time.Minute)})
+		Status: RunflowNodeRunning, SessionKey: "sess-new", StartedAt: now.Add(-time.Minute)})
 
 	before := dumpRouterEventTables(t, f.store.db)
 	res := f.scan(t, now)

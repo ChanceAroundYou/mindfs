@@ -50,7 +50,7 @@ func activeWorkflowAgentNodesTx(ctx context.Context, tx *sql.Tx, runID string) (
 	}
 	agentIDs := workflowAgentNodeIDs(graph)
 	rows, err := tx.QueryContext(ctx,
-		`SELECT id,run_id,node_id,loop_path,iteration,attempt,session_key,status FROM runflow_nodes WHERE run_id=? AND status=? ORDER BY created_at,id`,
+		`SELECT id,run_id,node_id,loop_path,iteration,session_key,status FROM runflow_nodes WHERE run_id=? AND status=? ORDER BY created_at,id`,
 		runID, RunflowNodeRunning)
 	if err != nil {
 		return nil, err
@@ -59,7 +59,7 @@ func activeWorkflowAgentNodesTx(ctx context.Context, tx *sql.Tx, runID string) (
 	var out []RunflowNode
 	for rows.Next() {
 		var n RunflowNode
-		if err := rows.Scan(&n.ID, &n.RunID, &n.NodeID, &n.LoopPath, &n.Iteration, &n.Attempt, &n.SessionKey, &n.Status); err != nil {
+		if err := rows.Scan(&n.ID, &n.RunID, &n.NodeID, &n.LoopPath, &n.Iteration, &n.SessionKey, &n.Status); err != nil {
 			return nil, err
 		}
 		if !agentIDs[n.NodeID] {
@@ -92,7 +92,7 @@ func (s *TaskStore) ActiveWorkflowAgentRunflowNodes(ctx context.Context, runID s
 	}
 	agentIDs := workflowAgentNodeIDs(run.Graph)
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id,run_id,node_id,loop_path,iteration,attempt,session_key,status FROM runflow_nodes WHERE run_id=? AND status=? ORDER BY created_at,id`,
+		`SELECT id,run_id,node_id,loop_path,iteration,session_key,status FROM runflow_nodes WHERE run_id=? AND status=? ORDER BY created_at,id`,
 		runID, RunflowNodeRunning)
 	if err != nil {
 		return nil, err
@@ -101,7 +101,7 @@ func (s *TaskStore) ActiveWorkflowAgentRunflowNodes(ctx context.Context, runID s
 	var out []RunflowNode
 	for rows.Next() {
 		var n RunflowNode
-		if err := rows.Scan(&n.ID, &n.RunID, &n.NodeID, &n.LoopPath, &n.Iteration, &n.Attempt, &n.SessionKey, &n.Status); err != nil {
+		if err := rows.Scan(&n.ID, &n.RunID, &n.NodeID, &n.LoopPath, &n.Iteration, &n.SessionKey, &n.Status); err != nil {
 			return nil, err
 		}
 		if !agentIDs[n.NodeID] {

@@ -109,7 +109,6 @@ type journeyNodeExecution struct {
 	RunID         string
 	NodeID        string
 	RunflowNodeID string
-	Attempt       int
 	SessionKey    string
 	PrefilledKey  string
 	Prompt        string
@@ -122,7 +121,7 @@ type journeyNodeExecution struct {
 type journeyNodeRunner struct {
 	mu    sync.Mutex
 	execs []journeyNodeExecution
-	// sessionKeys 把节点 ID 映射到首次生成的会话；后续 attempt 若预先带了
+	// sessionKeys 把节点 ID 映射到首次生成的会话；后续重排若预先带了
 	// RunflowNode.SessionKey 则沿用预填值，用来验证 reopen 后真正复用原会话。
 	sessionKeys map[string]string
 	// defectFirstFix 让场景 4 的首版修复带缺陷，供用户后续指出并要求重开。
@@ -142,7 +141,7 @@ func (r *journeyNodeRunner) sessionKeyFor(exec WorkflowNodeExecution) string {
 	if key := r.sessionKeys[exec.Node.ID]; key != "" {
 		return key
 	}
-	key := fmt.Sprintf("journey-session-%s-%s-a%d", exec.Run.ID, exec.Node.ID, exec.RunflowNode.Attempt)
+	key := fmt.Sprintf("journey-session-%s-%s-g%d", exec.Run.ID, exec.Node.ID, int(exec.RunflowNode.ExecutionGen)+1)
 	r.sessionKeys[exec.Node.ID] = key
 	return key
 }
@@ -154,7 +153,7 @@ func (r *journeyNodeRunner) EnsureWorkflowNodeSession(_ context.Context, exec Wo
 func (r *journeyNodeRunner) RunWorkflowNode(_ context.Context, exec WorkflowNodeExecution) (WorkflowNodeResult, error) {
 	prefilled := strings.TrimSpace(exec.RunflowNode.SessionKey)
 	key := r.sessionKeyFor(exec)
-	summary := fmt.Sprintf("%s 完成（attempt=%d）", exec.Node.ID, exec.RunflowNode.Attempt)
+	summary := fmt.Sprintf("%s 完成（gen=%d）", exec.Node.ID, int(exec.RunflowNode.ExecutionGen)+1)
 	first := len(r.execsFor(exec.Node.ID)) == 0
 	defective := false
 	if exec.Node.ID == "fix" && first && r.defectFirstFix {
@@ -162,7 +161,7 @@ func (r *journeyNodeRunner) RunWorkflowNode(_ context.Context, exec WorkflowNode
 		defective = true
 	}
 	if exec.Node.ID == "fix" && first && !defective {
-		summary = fmt.Sprintf("fix 完成（attempt=%d）：修复并验证通过", exec.RunflowNode.Attempt)
+		summary = fmt.Sprintf("fix 完成（gen=%d）：修复并验证通过", int(exec.RunflowNode.ExecutionGen)+1)
 	}
 	if exec.Node.ID == "fix" && !first {
 		summary = "修复完成：边界分支已修正并验证通过"
@@ -174,7 +173,7 @@ func (r *journeyNodeRunner) RunWorkflowNode(_ context.Context, exec WorkflowNode
 	r.mu.Lock()
 	r.execs = append(r.execs, journeyNodeExecution{
 		RunID: exec.Run.ID, NodeID: exec.Node.ID, RunflowNodeID: exec.RunflowNode.ID,
-		Attempt: exec.RunflowNode.Attempt, SessionKey: key, PrefilledKey: prefilled,
+		SessionKey: key, PrefilledKey: prefilled,
 		Prompt: prompt, OutputSummary: summary, Defective: defective,
 	})
 	r.mu.Unlock()

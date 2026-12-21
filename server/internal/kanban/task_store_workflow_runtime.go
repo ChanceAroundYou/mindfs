@@ -97,7 +97,7 @@ func (s *TaskStore) transitionRunflowNode(ctx context.Context, n RunflowNode, fr
 	if err != nil {
 		return false, err
 	}
-	// Requeue clears the start stamp because the next attempt has not begun.
+	// Requeue clears the start stamp because the next execution has not begun.
 	// Cancel/unknown are terminal evidence: they must keep started_at so the
 	// record still says when the turn began. Wiping it here made the only
 	// trace of an in-flight turn disappear exactly when an operator cancelled.
@@ -123,7 +123,7 @@ func (s *TaskStore) transitionRunflowNode(ctx context.Context, n RunflowNode, fr
 	}
 	if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
 		RunID: n.RunID, Type: eventType, NodeID: n.NodeID, RunflowNodeID: n.ID,
-		Attempt: n.Attempt, Payload: payload, CreatedAt: now,
+		Payload: payload, CreatedAt: now,
 	}); err != nil {
 		return false, err
 	}
@@ -157,7 +157,7 @@ func statusArgs(statuses []string) []any {
 
 // RequeueRunflowNode is only for evidence-backed restart (queued-not-sent
 // or a running row whose session is known resumable). It keeps the session
-// binding and attempt identity; the original claim/start events stay in the
+// binding and row identity; the original claim/start events stay in the
 // ledger, so the retry is auditable.
 func (s *TaskStore) RequeueRunflowNode(ctx context.Context, n RunflowNode, reason string) (bool, error) {
 	return s.transitionRunflowNode(ctx, n, activeRunflowNodeStatuses, RunflowNodeQueued, WorkflowEventNodeRequeued,
@@ -190,10 +190,10 @@ func (s *TaskStore) RestoreRunflowNode(ctx context.Context, n RunflowNode, reaso
 // 只从 resolvableRunflowNodeStatuses 出发：success/skipped 是已结算的结论，改它等于
 // 篡改历史；queued/running/waiting_user 是活的，改它该走 requeue/cancel/answer。
 // 目标只收 queued/success/fail/skipped —— running 不是能被「设定」的状态，它由
-// driver 在真的拉起 attempt 时写。
+// driver 在真的拉起节点执行时写。
 func (s *TaskStore) SetRunflowNodeStatus(ctx context.Context, n RunflowNode, target, reason string) (bool, error) {
 	payload := map[string]any{"reason": reason, "from": n.Status, "to": target}
-	// queued 意味着下一轮 attempt 还没开始，起始戳必须清掉；定成结论则留着
+	// queued 意味着下一轮执行还没开始，起始戳必须清掉；定成结论则留着
 	// started_at/finished_at，那是「这一轮什么时候跑的」的唯一痕迹。
 	resetStart := target == RunflowNodeQueued
 	return s.transitionRunflowNode(ctx, n, resolvableRunflowNodeStatuses, target, WorkflowEventNodeStatusSet, payload, resetStart)
@@ -245,7 +245,7 @@ func (s *TaskStore) ConfirmRunflowNodeVerified(ctx context.Context, n RunflowNod
 	}
 	if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
 		RunID: n.RunID, Type: WorkflowEventNodeVerified, NodeID: n.NodeID, RunflowNodeID: n.ID,
-		Attempt: n.Attempt, Payload: map[string]any{"reason": reason, "status": n.Status}, CreatedAt: now,
+		Payload: map[string]any{"reason": reason, "status": n.Status}, CreatedAt: now,
 	}); err != nil {
 		return false, err
 	}
@@ -259,18 +259,20 @@ func (s *TaskStore) ConfirmRunflowNodeVerified(ctx context.Context, n RunflowNod
 // keeps HTTP callers from translating a program bug into a 500.
 var ErrRunflowNodeNotActionable = errors.New("workflow node run is not in a state this action accepts")
 
-// CreateRetryRunflowNode inserts attempt+1 linked to the original row. The
-// original row, its output, and any comment bound to it are never touched; the
-// retry is a new attempt identity, not a rewrite of history.
+// CreateRetryRunflowNode requeues the original row in place (same unique
+// node row, execution_gen bumped). The original output and any comment bound
+// to it are never rewritten; the retry is recorded as ledger events, not a
+// rewrite of history.
 //
-// created=false 表示 (node, attempt+1) 已被并发调用建好；调用方必须跳过
+// created=false 表示该行已被并发调用重排到不可重入的状态；调用方必须跳过
 // node_retried 记账、投影重置与唤醒，否则同一重试会被记两遍、跑两遍。
 func (s *TaskStore) CreateRetryRunflowNode(ctx context.Context, run *Runflow, original RunflowNode) (RunflowNode, bool, error) {
 	return s.CreateRetryRunflowNodeWithSession(ctx, run, original, "")
 }
 
-// CreateRetryRunflowNodeWithSession creates attempt+1 and optionally carries
-// a deliberately selected session into it. Empty keeps the old fresh-session behavior.
+// CreateRetryRunflowNodeWithSession requeues the row in place and optionally
+// carries a deliberately selected session into it. Empty keeps the old
+// fresh-session behavior.
 func (s *TaskStore) CreateRetryRunflowNodeWithSession(ctx context.Context, run *Runflow, original RunflowNode, sessionKey string) (RunflowNode, bool, error) {
 	mode := RouterSessionModeNew
 	if strings.TrimSpace(sessionKey) != "" {

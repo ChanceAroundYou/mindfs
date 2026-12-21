@@ -135,20 +135,20 @@ func (e *routerToolEnv) resolveAnswerTarget(nodeID string) (answerTarget, error)
 		case nr.Status != RunflowNodeWaitingUser:
 			continue
 		// 投影只当否决票：被新留言取代的 Run 冻成 cancelled 而不动行，行仍停在
-		// waiting_user，只有投影能挡住旧 Run 复活。「现在停没停」由下面的最新尝试
+		// waiting_user，只有投影能挡住旧 Run 复活。「现在停没停」由下面的最新行
 		// 判定 —— 投影会落后一行（#59），不能拿它当候选资格。
 		case run.NodeStates[nr.NodeID] == RunflowNodeCancelled:
 			continue
 		case node.Kind == NodeKindHumanGate:
 			gate = true
 		case node.Kind == NodeKindAgent && nr.LoopPath == "":
-			if prev, ok := latest[nr.NodeID]; !ok || nr.Attempt > prev.Attempt {
+			if _, ok := latest[nr.NodeID]; !ok {
 				latest[nr.NodeID] = nr
 			}
 		}
 	}
-	// 候选还要过「这个节点的最新一次尝试确实在等人」：答复与重试都建 attempt+1，
-	// 历史 waiting_user 行不再代表现在，而同节点的 running 尝试也不该被答复。
+	// 候选还要过「这个节点的最新一行确实在等人」：唯一节点模型下一个节点一行，
+	// 行状态即现况；running 的行不该被答复。
 	for nodeID := range latest {
 		if current, ok := latestRunflowNodeOf(runs, nodeID); ok && current.Status != RunflowNodeWaitingUser {
 			delete(latest, nodeID)

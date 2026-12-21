@@ -253,8 +253,8 @@ func TestClearSessionRefsClearsDeletedNodeSessionFromWorkflowReferences(t *testi
 		t.Fatalf("insert run: %v", err)
 	}
 	if _, err := store.db.ExecContext(ctx,
-		`INSERT INTO runflow_nodes (id, run_id, node_id, attempt, session_key, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)`,
-		"node-dead", "run-dead", "build", 1, "sess-node-dead", RunflowNodeWaitingUser, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"); err != nil {
+		`INSERT INTO runflow_nodes (id, run_id, node_id, session_key, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?)`,
+		"node-dead", "run-dead", "build", "sess-node-dead", RunflowNodeWaitingUser, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"); err != nil {
 		t.Fatalf("insert node: %v", err)
 	}
 	if err := store.ClearSessionRefs(ctx, task.ID, "sess-node-dead"); err != nil {

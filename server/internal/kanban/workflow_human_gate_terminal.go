@@ -26,7 +26,7 @@ func workflowNodeIsTerminal(graph WorkflowDefinition, nodeID string) bool {
 // user asked to remove.
 func (s *Service) autoPassTerminalGate(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode) (bool, error) {
 	prompt, _ := node.Params["prompt"].(string)
-	nr := workflowAttemptRunflowNode(run, node)
+	nr := workflowTopLevelNode(run, node)
 	nr.Status = RunflowNodeSuccess
 	nr.Output = map[string]any{"prompt": prompt, "auto_approved": true}
 	if _, _, err := store.CommitWorkflowNodeTransition(ctx, run, WorkflowNodeTransition{
@@ -64,7 +64,7 @@ func (s *Service) healParkedTerminalGates(ctx context.Context, store *TaskStore,
 		if run.NodeStates[node.ID] != RunflowNodeWaitingUser {
 			continue
 		}
-		nr, err := store.RunflowNodeByKey(ctx, run.ID, node.ID, "", 0, 1)
+		nr, err := store.RunflowNodeByKey(ctx, run.ID, node.ID, "", 0)
 		if err != nil {
 			return false, err
 		}

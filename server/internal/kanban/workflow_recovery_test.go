@@ -57,14 +57,14 @@ func TestRunflowtimeCompleteAndFailFreezeOpenWork(t *testing.T) {
 			if len(calls) != 1 || calls[0].SessionKey == "" {
 				t.Fatalf("canceller calls = %+v, want one bound session interruption", calls)
 			}
-			nr, err := store.RunflowNodeByKey(ctx, run.ID, "a", "", 0, 1)
+			nr, err := store.RunflowNodeByKey(ctx, run.ID, "a", "", 0)
 			if err != nil {
 				t.Fatalf("node a: %v", err)
 			}
 			if nr.Status != RunflowNodeCancelled {
 				t.Fatalf("node a status = %q, want cancelled (evidence must not be rewritten)", nr.Status)
 			}
-			if _, err := store.RunflowNodeByKey(ctx, run.ID, "b", "", 0, 1); err == nil {
+			if _, err := store.RunflowNodeByKey(ctx, run.ID, "b", "", 0); err == nil {
 				t.Fatal("node b was claimed after operator finish")
 			}
 			blocked, err := (&OutboxService{Store: store}).GetRequest(ctx, "c-"+tc.name)
@@ -90,7 +90,7 @@ func TestRunflowtimeCompleteAndFailFreezeOpenWork(t *testing.T) {
 
 			close(runner.release)
 			waitRuntimeIdle(t, svc, root.ID, task.ID)
-			if _, err := store.RunflowNodeByKey(ctx, run.ID, "b", "", 0, 1); err == nil {
+			if _, err := store.RunflowNodeByKey(ctx, run.ID, "b", "", 0); err == nil {
 				t.Fatal("node b appeared after the driver drained")
 			}
 			final, err := store.GetTask(ctx, task.ID)
@@ -113,7 +113,7 @@ func TestRunflowtimeStartupReconciliationMatrix(t *testing.T) {
 		svc, root, store, task, run := newRuntimeHarness(t, agentGraph("build"), "run-start-queued")
 		runner := newRuntimeRunner(-1)
 		svc.SetWorkflowNodeRunner(runner)
-		nr := workflowAttemptRunflowNode(run, run.Graph.Nodes[0])
+		nr := workflowTopLevelNode(run, run.Graph.Nodes[0])
 		if _, won, err := store.ClaimRunflowNode(ctx, nr); err != nil || !won {
 			t.Fatalf("claim queued row: won=%v err=%v", won, err)
 		}
@@ -136,7 +136,7 @@ func TestRunflowtimeStartupReconciliationMatrix(t *testing.T) {
 		svc, root, store, task, run := newRuntimeHarness(t, agentGraph("build"), "run-start-resume")
 		runner := newRuntimeRunner(-1)
 		svc.SetWorkflowNodeRunner(runner)
-		nr := workflowAttemptRunflowNode(run, run.Graph.Nodes[0])
+		nr := workflowTopLevelNode(run, run.Graph.Nodes[0])
 		claimed, won, err := store.ClaimRunflowNode(ctx, nr)
 		if err != nil || !won {
 			t.Fatalf("claim: won=%v err=%v", won, err)
@@ -167,7 +167,7 @@ func TestRunflowtimeStartupReconciliationMatrix(t *testing.T) {
 		svc, root, store, task, run := newRuntimeHarness(t, agentGraph("build"), "run-start-unknown")
 		runner := newRuntimeRunner(-1)
 		svc.SetWorkflowNodeRunner(runner)
-		nr := workflowAttemptRunflowNode(run, run.Graph.Nodes[0])
+		nr := workflowTopLevelNode(run, run.Graph.Nodes[0])
 		claimed, won, err := store.ClaimRunflowNode(ctx, nr)
 		if err != nil || !won {
 			t.Fatalf("claim: won=%v err=%v", won, err)
@@ -192,7 +192,7 @@ func TestRunflowtimeStartupReconciliationMatrix(t *testing.T) {
 		if runner.calls() != 0 {
 			t.Fatalf("runner calls = %d, want 0 (unknown is never auto-replayed)", runner.calls())
 		}
-		final, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0, 1)
+		final, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0)
 		if err != nil {
 			t.Fatalf("RunflowNodeByKey: %v", err)
 		}
@@ -213,7 +213,7 @@ func TestRunflowtimeStartupReconciliationMatrix(t *testing.T) {
 		svc, root, store, task, run := newRuntimeHarness(t, agentGraph("build"), "run-start-paused")
 		runner := newRuntimeRunner(-1)
 		svc.SetWorkflowNodeRunner(runner)
-		nr := workflowAttemptRunflowNode(run, run.Graph.Nodes[0])
+		nr := workflowTopLevelNode(run, run.Graph.Nodes[0])
 		if _, won, err := store.ClaimRunflowNode(ctx, nr); err != nil || !won {
 			t.Fatalf("claim queued row: won=%v err=%v", won, err)
 		}
@@ -239,7 +239,7 @@ func TestRunflowtimeStartupReconciliationMatrix(t *testing.T) {
 		if err != nil || after.Status != StatusPaused {
 			t.Fatalf("task status = %#v err=%v, want paused", after, err)
 		}
-		row, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0, 1)
+		row, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0)
 		if err != nil || row.Status != RunflowNodeQueued {
 			t.Fatalf("queued row = %#v err=%v, want requeued and untouched", row, err)
 		}
@@ -260,7 +260,7 @@ func TestRunflowtimeExplicitRetryKeepsNodeAndEvidence(t *testing.T) {
 		t.Fatalf("Wake: %v", err)
 	}
 	waitRuntimeIdle(t, svc, root.ID, task.ID)
-	orig, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0, 1)
+	orig, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0)
 	if err != nil {
 		t.Fatalf("original node run: %v", err)
 	}
@@ -275,17 +275,17 @@ func TestRunflowtimeExplicitRetryKeepsNodeAndEvidence(t *testing.T) {
 		t.Fatalf("RecordComment: %v", err)
 	}
 
-	retried, err := svc.CreateWorkflowNodeAttempt(ctx, root.ID, task.ID, orig.ID, "user_retry")
+	retried, err := svc.RetryWorkflowNode(ctx, root.ID, task.ID, orig.ID, "user_retry")
 	if err != nil {
-		t.Fatalf("CreateWorkflowNodeAttempt: %v", err)
+		t.Fatalf("RetryWorkflowNode: %v", err)
 	}
-	if retried.ID != orig.ID || retried.ExecutionGen != orig.ExecutionGen+1 || retried.Attempt != orig.Attempt {
+	if retried.ID != orig.ID || retried.ExecutionGen != orig.ExecutionGen+1 {
 		t.Fatalf("retry row = %+v, want retry of %s", retried, orig.ID)
 	}
 	waitRuntimeIdle(t, svc, root.ID, task.ID)
 
 	assertPriorNodeOutput(t, store, orig, RunflowNodeFail, "error", originalOutput)
-	final, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0, 1)
+	final, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0)
 	if err != nil {
 		t.Fatalf("retry node run: %v", err)
 	}
@@ -321,7 +321,7 @@ func TestRetryWorkflowTaskSelectsFailedNodeAndReusesRetryGuards(t *testing.T) {
 		t.Fatal("duplicate card retry unexpectedly succeeded")
 	}
 	waitRuntimeIdle(t, svc, root.ID, task.ID)
-	row, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0, 1)
+	row, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0)
 	if err != nil || row.Status != RunflowNodeSuccess {
 		t.Fatalf("retry row = %+v err=%v, want success", row, err)
 	}

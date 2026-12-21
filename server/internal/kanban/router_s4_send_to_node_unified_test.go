@@ -67,9 +67,9 @@ func TestSendToNodeStoreQueuesPendingAndQueuedNodesWithoutSession(t *testing.T) 
 			if err := store.UpdateTaskStatus(ctx, taskID, StatusRunning, false); err != nil {
 				t.Fatalf("UpdateTaskStatus: %v", err)
 			}
-			id := runflowNodeID(run.ID, "node-1", "", 0, 1)
+			id := runflowNodeID(run.ID, "node-1", "", 0)
 			if _, ok, err := store.ClaimRunflowNode(ctx, RunflowNode{
-				ID: id, RunID: run.ID, NodeID: "node-1", Attempt: 1, Status: status,
+				ID: id, RunID: run.ID, NodeID: "node-1", Status: status,
 			}); err != nil || !ok {
 				t.Fatalf("claim node run: ok=%v err=%v", ok, err)
 			}

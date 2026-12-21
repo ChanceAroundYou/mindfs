@@ -17,7 +17,7 @@ func TestRecordTaskQuestionCreatesWaitingCard(t *testing.T) {
 		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	if err := f.tasks.UpsertRunflowNode(ctx, RunflowNode{
-		ID: "nr-q", RunID: "run-q", NodeID: "agent-1", Attempt: 1,
+		ID: "nr-q", RunID: "run-q", NodeID: "agent-1",
 		Status: RunflowNodeRunning, SessionKey: "sess-q",
 	}); err != nil {
 		t.Fatalf("UpsertRunflowNode: %v", err)

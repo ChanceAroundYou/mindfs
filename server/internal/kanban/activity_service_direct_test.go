@@ -92,7 +92,7 @@ func TestService_ProjectWorkflowTaskStatusSettlesRouterReply(t *testing.T) {
 			run.NodeOutputs["agent-1"] = tc.output
 			if err := f.tasks.UpsertRunflowNode(ctx, RunflowNode{
 				ID: run.ID + ":agent-1::1:1", RunID: run.ID, NodeID: "agent-1",
-				Attempt: 1, Status: tc.nodeStatus, Output: tc.output, FinishedAt: time.Now().UTC(),
+				Status: tc.nodeStatus, Output: tc.output, FinishedAt: time.Now().UTC(),
 			}); err != nil {
 				t.Fatalf("UpsertRunflowNode: %v", err)
 			}

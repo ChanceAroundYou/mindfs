@@ -21,12 +21,12 @@ func TestReadSessionTargetsNamedNodeNotTheMostRecent(t *testing.T) {
 	base := time.Now().UTC()
 	// agent-1 先起、agent-2 后起：缺省路径会挑 agent-2，而 Router 想读的是 agent-1。
 	insertRunflowNode(t, f.svc, f.store, f.root, RunflowNode{
-		ID: "nr-a1", RunID: run.ID, NodeID: "agent-1", Attempt: 1,
+		ID: "nr-a1", RunID: run.ID, NodeID: "agent-1",
 		Status: RunflowNodeUnknown, SessionKey: "sess-a1",
 		StartedAt: base.Add(-time.Hour),
 	})
 	insertRunflowNode(t, f.svc, f.store, f.root, RunflowNode{
-		ID: "nr-a2", RunID: run.ID, NodeID: "agent-2", Attempt: 1,
+		ID: "nr-a2", RunID: run.ID, NodeID: "agent-2",
 		Status: RunflowNodeUnknown, SessionKey: "sess-a2",
 		StartedAt: base.Add(-10 * time.Minute),
 	})
@@ -78,7 +78,7 @@ func TestReadSessionRejectsNodeWithoutItsOwnSession(t *testing.T) {
 	f := newRouterEventFixture(t)
 	run := f.addRun(t, "task-1", "run-1", "user", map[string]string{"agent-1": "pending"})
 	insertRunflowNode(t, f.svc, f.store, f.root, RunflowNode{
-		ID: "nr-q", RunID: run.ID, NodeID: "agent-1", Attempt: 1,
+		ID: "nr-q", RunID: run.ID, NodeID: "agent-1",
 		Status: RunflowNodeQueued, SessionKey: "",
 	})
 	rs := newRouterService(f.svc, f.root.ID, f.svc.RouterConfig(), f.store)

@@ -50,23 +50,23 @@ func newCompletionFixtureAt(t *testing.T, rootPath string, contract *CompletionC
 	return &completionFixture{svc: svc, store: store, acts: NewActivityStore(store.db), root: root, task: task, run: reloaded}
 }
 
-// addAttempt 追加一条 RunflowNode，attempt 自动取该节点已有序号 +1。
+// addAttempt 写入节点行：唯一 Node 模型下一节点一行，同节点重复调用就地覆盖。
 func (f *completionFixture) addAttempt(t *testing.T, nodeID, status string, output map[string]any, worktree string) {
 	t.Helper()
 	ctx := context.Background()
 	rows, err := f.store.ListRunflowNodes(ctx, f.run.ID)
 	must(t, err, "ListRunflowNodes")
-	attempt := 1
+	id := fmt.Sprintf("%s-%s", f.run.ID, nodeID)
 	for _, row := range rows {
-		if row.NodeID == nodeID && row.Attempt >= attempt {
-			attempt = row.Attempt + 1
+		if row.NodeID == nodeID {
+			id = row.ID
+			break
 		}
 	}
 	must(t, f.store.UpsertRunflowNode(ctx, RunflowNode{
-		ID:           fmt.Sprintf("%s-%s-%d", f.run.ID, nodeID, attempt),
+		ID:           id,
 		RunID:        f.run.ID,
 		NodeID:       nodeID,
-		Attempt:      attempt,
 		Status:       status,
 		Output:       output,
 		WorktreePath: worktree,
@@ -150,14 +150,14 @@ func TestEvaluateCompletionNodeDone(t *testing.T) {
 	})
 }
 
-func TestEvaluateCompletionOnlyLatestAttempt(t *testing.T) {
+func TestEvaluateCompletionReflectsLatestNodeRow(t *testing.T) {
 	t.Run("older success does not count once the latest fails", func(t *testing.T) {
 		f := newCompletionFixture(t, nodeDoneContract("files"))
 		f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done", "files": "3"}, "")
 		f.addAttempt(t, "build", RunflowNodeFail, map[string]any{"outcome": "blocked"}, "")
 		report := f.evaluate(t)
 		if report.Passed {
-			t.Fatalf("report = %+v, a failed latest attempt must not pass", report)
+			t.Fatalf("report = %+v, a failed latest node row must not pass", report)
 		}
 	})
 
@@ -418,7 +418,7 @@ func TestEvaluateDirectCompletion(t *testing.T) {
 		graph := wfDef(wfNode("build", NodeKindAgent))
 		run := &Runflow{ID: "run-open", TaskID: f.task.ID, Version: "wf1:v1", Revision: 1, Graph: graph}
 		must(t, f.store.CreateRunflowAndSetEngine(ctx, run), "CreateRunflowAndSetEngine")
-		must(t, f.store.UpsertRunflowNode(ctx, RunflowNode{ID: "nr-open", RunID: run.ID, NodeID: "build", Attempt: 1, Status: RunflowNodeRunning}), "UpsertRunflowNode")
+		must(t, f.store.UpsertRunflowNode(ctx, RunflowNode{ID: "nr-open", RunID: run.ID, NodeID: "build", Status: RunflowNodeRunning}), "UpsertRunflowNode")
 
 		report, err := evaluateDirectCompletion(ctx, f.store, f.task)
 		if err != nil {

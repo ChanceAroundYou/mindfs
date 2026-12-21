@@ -30,11 +30,11 @@ func workflowNodeStateSettled(state string) bool {
 //
 // 只看投影会漏掉 #86 那种半写状态：NodeStates 只在节点终态时写，进程重启把
 // running 行标成 unknown 时投影还是空的 —— 「一个节点都没写」被当成「刚建的
-// Run」，于是永远有活动执行。所以按**每个顶层节点最新一次尝试**的行判断，
+// Run」，于是永远有活动执行。所以按**每个顶层节点的唯一行**判断，
 // 行是比投影更接近现场的证据：
 //
-//   - 最新行是 queued/running/waiting_user → 未收尾。行优先保证重试安全：重试
-//     排队时投影还写着上一次的 fail，而 attempt+1 这一轮马上就要动。
+//   - 行是 queued/running/waiting_user → 未收尾。就地重排不产生新行：重试
+//     排队时投影还写着上一次的 fail，而这一轮马上就要动。
 //   - 最新行是 unknown，但留下的是「独立树没合完」的证据 → 仍未收尾（见
 //     workflowUnknownBlocksRelease）：分支可能只合了一半，新开一轮会在状态
 //     不明的主树上继续写。
@@ -64,15 +64,16 @@ func runflowHasOpenNodes(run *Runflow, rows []RunflowNode) bool {
 	return false
 }
 
-// workflowLatestTopLevelRunflowNodes 按节点取最新一次尝试的行。Loop 内部行有自己的
-// 迭代进度、收尾写在外层 Loop 的投影上，不参与 Run 级闸门。
+// workflowLatestTopLevelRunflowNodes 按节点取唯一顶层行（唯一 Node 模型下每个
+// 节点至多一行）。Loop 内部行有自己的迭代进度、收尾写在外层 Loop 的投影上，
+// 不参与 Run 级闸门。
 func workflowLatestTopLevelRunflowNodes(rows []RunflowNode) map[string]RunflowNode {
 	out := make(map[string]RunflowNode, len(rows))
 	for _, row := range rows {
 		if row.LoopPath != "" {
 			continue
 		}
-		if prev, ok := out[row.NodeID]; ok && prev.Attempt >= row.Attempt {
+		if _, ok := out[row.NodeID]; ok {
 			continue
 		}
 		out[row.NodeID] = row

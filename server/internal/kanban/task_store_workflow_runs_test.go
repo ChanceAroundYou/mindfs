@@ -31,7 +31,7 @@ func TestTaskStoreRunflowPersistsOnTaskNodeAndListsRunflowNodes(t *testing.T) {
 	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
-	runflowNode := RunflowNode{ID: "nr-a1", RunID: run.ID, NodeID: "n1", Attempt: 1, SessionKey: "session-a", Status: RunflowNodeRunning}
+	runflowNode := RunflowNode{ID: "nr-a1", RunID: run.ID, NodeID: "n1", SessionKey: "session-a", Status: RunflowNodeRunning}
 	if err := store.UpsertRunflowNode(ctx, runflowNode); err != nil {
 		t.Fatalf("UpsertRunflowNode: %v", err)
 	}
@@ -90,7 +90,7 @@ func TestRunflowAndRunflowNodeAreIsolatedByTaskNodeDatabase(t *testing.T) {
 			Graph: WorkflowDefinition{Nodes: []WorkflowNode{{ID: "node", Kind: NodeKindAgent}}}}); err != nil {
 			t.Fatalf("CreateRunflow %s: %v", tc.run, err)
 		}
-		if err := tc.store.UpsertRunflowNode(ctx, RunflowNode{ID: "nr-" + tc.task, RunID: tc.run, NodeID: "node", Attempt: 1, Status: RunflowNodeSuccess}); err != nil {
+		if err := tc.store.UpsertRunflowNode(ctx, RunflowNode{ID: "nr-" + tc.task, RunID: tc.run, NodeID: "node", Status: RunflowNodeSuccess}); err != nil {
 			t.Fatalf("Upsert node run %s: %v", tc.run, err)
 		}
 	}
@@ -203,11 +203,10 @@ func TestClaimRunflowNodeIsSingleWinner(t *testing.T) {
 			defer wg.Done()
 			<-start
 			candidate := RunflowNode{
-				ID:      fmt.Sprintf("nr-claim-%d", i+1),
-				RunID:   run.ID,
-				NodeID:  "n",
-				Attempt: 1,
-				Status:  RunflowNodeQueued,
+				ID:     fmt.Sprintf("nr-claim-%d", i+1),
+				RunID:  run.ID,
+				NodeID: "n",
+				Status: RunflowNodeQueued,
 			}
 			node, claimed, err := store.ClaimRunflowNode(ctx, candidate)
 			results <- claimResult{node: node, claimed: claimed, err: err}
@@ -264,11 +263,11 @@ func TestClaimRunflowNodeSurvivesReopenAndReusesIdentity(t *testing.T) {
 	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatalf("CreateRunflow: %v", err)
 	}
-	first, claimed, err := store.ClaimRunflowNode(ctx, RunflowNode{ID: "nr-first", RunID: run.ID, NodeID: "n", Attempt: 1, Status: RunflowNodeQueued})
+	first, claimed, err := store.ClaimRunflowNode(ctx, RunflowNode{ID: "nr-first", RunID: run.ID, NodeID: "n", Status: RunflowNodeQueued})
 	if err != nil || !claimed {
 		t.Fatalf("first claim claimed=%v err=%v", claimed, err)
 	}
-	if err := store.UpsertRunflowNode(ctx, RunflowNode{ID: first.ID, RunID: run.ID, NodeID: "n", Attempt: 1, Status: RunflowNodeRunning, SessionKey: "session-1"}); err != nil {
+	if err := store.UpsertRunflowNode(ctx, RunflowNode{ID: first.ID, RunID: run.ID, NodeID: "n", Status: RunflowNodeRunning, SessionKey: "session-1"}); err != nil {
 		t.Fatalf("mark running: %v", err)
 	}
 	if err := store.Close(); err != nil {
@@ -280,7 +279,7 @@ func TestClaimRunflowNodeSurvivesReopenAndReusesIdentity(t *testing.T) {
 		t.Fatalf("reopen TaskStore: %v", err)
 	}
 	defer reopened.Close()
-	again, claimed, err := reopened.ClaimRunflowNode(ctx, RunflowNode{ID: "nr-second", RunID: run.ID, NodeID: "n", Attempt: 1, Status: RunflowNodeQueued})
+	again, claimed, err := reopened.ClaimRunflowNode(ctx, RunflowNode{ID: "nr-second", RunID: run.ID, NodeID: "n", Status: RunflowNodeQueued})
 	if err != nil {
 		t.Fatalf("second claim: %v", err)
 	}

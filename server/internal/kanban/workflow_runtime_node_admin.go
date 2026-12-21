@@ -12,10 +12,10 @@ import (
 //
 // 共同前置：任务未终态、本轮 Run 存在、节点是图里的顶层 agent 节点。
 // 「运行中不切换」在这里再判一次 —— 工具层用的是当轮卡片，卡片到 apply 之间
-// 节点可能已经跑起来了，所以以**行**为准（最新一次 attempt 还在 queued/running）。
+// 节点可能已经跑起来了，所以以**行**为准（唯一节点行还在 queued/running）。
 
 // SetWorkflowNodeModelForRouter 把节点模型档写进本轮 Run 的图（params.model），
-// 下一次 attempt 生效。失败 / 未跑过的节点允许改；运行中拒绝；已收尾的节点也
+// 下一次执行生效。失败 / 未跑过的节点允许改；运行中拒绝；已收尾的节点也
 // 允许改 —— 改档本身不触发重跑，要重跑得再发 retry_node，或开新一轮。
 func (s *Service) SetWorkflowNodeModelForRouter(ctx context.Context, rootID, taskID, nodeID, model, reason string) error {
 	if s == nil {
@@ -54,7 +54,7 @@ func (s *Service) SetWorkflowNodeModelForRouter(ctx context.Context, rootID, tas
 		return fmt.Errorf("%w: 节点 %s 正在运行，运行中不切换", ErrRunflowNodeNotActionable, nodeID)
 	}
 	profile := run.Graph.AgentProfileFor(node)
-	if latest, ok := latestTopLevelAttempt(rows, nodeID); ok && strings.TrimSpace(latest.CapabilityBasis) != "" {
+	if latest, ok := latestTopLevelRow(rows, nodeID); ok && strings.TrimSpace(latest.CapabilityBasis) != "" {
 		profile = workflowFrozenNodeProfile(profile, latest)
 	}
 	profile.Model = model
@@ -81,7 +81,7 @@ func (s *Service) SetWorkflowNodeModelForRouter(ctx context.Context, rootID, tas
 }
 
 // SetWorkflowNodeSessionForRouter 把一个已存在且属于同 task/root 的会话绑到
-// 未成功收尾节点的最新 attempt 行上（G-ZM P1.3，#78 恢复）。只改那一行的
+// 未成功收尾节点的 RunflowNode 行上（G-ZM P1.3，#78 恢复）。只改那一行的
 // session_key：不改 MainSessionKey、不改节点投影、不自动 resume —— 要不要续跑
 // 由 Router 再发 retry_node / resume_run 决定。会话必须在任务关联会话集内，
 // 绝不凭字符串信任落库；成功收尾的节点拒绝重绑。
@@ -133,7 +133,7 @@ func (s *Service) SetWorkflowNodeSessionForRouter(ctx context.Context, rootID, t
 		if rows[i].NodeID != nodeID {
 			continue
 		}
-		if latest == nil || rows[i].Attempt >= latest.Attempt {
+		if latest == nil {
 			latest = &rows[i]
 		}
 	}
@@ -279,18 +279,19 @@ func setGraphNodeParam(graph *WorkflowDefinition, nodeID, key, value string) {
 	}
 }
 
-// runflowNodeInFlight 报告某节点最新一次尝试是否还在跑（运行中不切换的唯一依据）。
+// runflowNodeInFlight 报告某节点的唯一行是否还在跑（运行中不切换的唯一依据）。
 func runflowNodeInFlight(rows []RunflowNode, nodeID string) bool {
 	latest, ok := latestTopLevelRow(rows, nodeID)
 	return ok && (latest.Status == RunflowNodeQueued || latest.Status == RunflowNodeRunning)
 }
 
-// runflowNodeStarted 报告某节点是否已经有任何一次尝试（跳过只用于真正没跑过的节点）。
+// runflowNodeStarted 报告某节点是否已经跑过（跳过只用于真正没跑过的节点）。
 func runflowNodeStarted(rows []RunflowNode, nodeID string) bool {
 	_, ok := latestTopLevelRow(rows, nodeID)
 	return ok
 }
 
+// latestTopLevelRow 取该节点的顶层行；唯一节点模型下一个节点一行，先到先得。
 func latestTopLevelRow(rows []RunflowNode, nodeID string) (RunflowNode, bool) {
 	var latest RunflowNode
 	found := false
@@ -298,7 +299,7 @@ func latestTopLevelRow(rows []RunflowNode, nodeID string) (RunflowNode, bool) {
 		if row.NodeID != nodeID || row.LoopPath != "" {
 			continue
 		}
-		if !found || row.Attempt >= latest.Attempt {
+		if !found {
 			latest, found = row, true
 		}
 	}

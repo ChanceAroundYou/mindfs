@@ -75,7 +75,7 @@ func TestWorkflowNodeAdapterSessionStrategies(t *testing.T) {
 	// 显式 new_session：每个节点实例自己的会话，名字带上节点名以区分。
 	newSession := func(runID, nodeID string) string {
 		t.Helper()
-		exec := workflowAdapterExec(rootID, task, node, kanban.RunflowNode{ID: "nr-" + nodeID, RunID: runID, NodeID: nodeID, Attempt: 1})
+		exec := workflowAdapterExec(rootID, task, node, kanban.RunflowNode{ID: "nr-" + nodeID, RunID: runID, NodeID: nodeID})
 		exec.SessionStrategy = kanban.SessionStrategyNew
 		key, err := app.EnsureWorkflowNodeSession(ctx, exec)
 		if err != nil {
@@ -91,7 +91,7 @@ func TestWorkflowNodeAdapterSessionStrategies(t *testing.T) {
 		t.Fatal("new_session reused another node run's session")
 	}
 	// Resume: the RunflowNode already has a bound session, so keep it.
-	resumed := workflowAdapterExec(rootID, task, node, kanban.RunflowNode{ID: "nr-1", RunID: "run-1", NodeID: "build", Attempt: 1, SessionKey: nodeFirst})
+	resumed := workflowAdapterExec(rootID, task, node, kanban.RunflowNode{ID: "nr-1", RunID: "run-1", NodeID: "build", SessionKey: nodeFirst})
 	resumed.SessionStrategy = kanban.SessionStrategyNew
 	got, err := app.EnsureWorkflowNodeSession(ctx, resumed)
 	if err != nil || got != nodeFirst {
@@ -100,7 +100,7 @@ func TestWorkflowNodeAdapterSessionStrategies(t *testing.T) {
 
 	// specified_session 绑到指名的已有会话，即使这个节点还没绑定过 —— 共享会话
 	// 就是这么来的：几个节点各自指名同一个 key（plan §8.4）。
-	specified := workflowAdapterExec(rootID, task, node, kanban.RunflowNode{ID: "nr-4", RunID: "run-1", NodeID: "review", Attempt: 3})
+	specified := workflowAdapterExec(rootID, task, node, kanban.RunflowNode{ID: "nr-4", RunID: "run-1", NodeID: "review"})
 	specified.SessionStrategy = kanban.SessionStrategySpecified
 	specified.SpecifiedSessionKey = nodeFirst
 	got, err = app.EnsureWorkflowNodeSession(ctx, specified)
@@ -108,7 +108,7 @@ func TestWorkflowNodeAdapterSessionStrategies(t *testing.T) {
 		t.Fatalf("specified_session = %q err=%v, want %q", got, err, nodeFirst)
 	}
 	// 指名的会话不存在：显式失败，不静默另起一条。
-	missing := workflowAdapterExec(rootID, task, node, kanban.RunflowNode{ID: "nr-6", RunID: "run-1", NodeID: "build", Attempt: 1})
+	missing := workflowAdapterExec(rootID, task, node, kanban.RunflowNode{ID: "nr-6", RunID: "run-1", NodeID: "build"})
 	missing.SessionStrategy = kanban.SessionStrategySpecified
 	missing.SpecifiedSessionKey = "session-that-is-not-there"
 	if got, err = app.EnsureWorkflowNodeSession(ctx, missing); err == nil {
@@ -116,7 +116,7 @@ func TestWorkflowNodeAdapterSessionStrategies(t *testing.T) {
 	}
 	// optional 的指定会话只是「有就用」：内置单节点并入任务主会话时带它，主会话被删
 	// 不该让任务彻底不能留言。
-	optional := workflowAdapterExec(rootID, task, node, kanban.RunflowNode{ID: "nr-5", RunID: "run-1", NodeID: "build", Attempt: 1})
+	optional := workflowAdapterExec(rootID, task, node, kanban.RunflowNode{ID: "nr-5", RunID: "run-1", NodeID: "build"})
 	optional.SessionStrategy = kanban.SessionStrategySpecified
 	optional.SpecifiedSessionKey = "task-main-that-is-gone"
 	optional.SpecifiedSessionOptional = true
@@ -136,7 +136,7 @@ func TestWorkflowNodeAdapterSessionNamesDifferPerRound(t *testing.T) {
 
 	round := func(runflowNodeID, userInput string) string {
 		t.Helper()
-		exec := workflowAdapterExec(rootID, task, node, kanban.RunflowNode{ID: runflowNodeID, RunID: "run-" + runflowNodeID, NodeID: "build", Attempt: 1})
+		exec := workflowAdapterExec(rootID, task, node, kanban.RunflowNode{ID: runflowNodeID, RunID: "run-" + runflowNodeID, NodeID: "build"})
 		exec.UserInput = userInput
 		key, err := app.EnsureWorkflowNodeSession(ctx, exec)
 		if err != nil {
@@ -155,19 +155,19 @@ func TestWorkflowNodeAdapterSessionNamesDifferPerRound(t *testing.T) {
 	}
 }
 
-// 重试是同一条留言、同一个节点、新的 attempt：节点名与留言都一样，只有 attempt
-// 不同。线上出现过（task_94ec32d 的 execute 重试），两个会话名必须仍能分开。
-func TestWorkflowNodeAdapterSessionNamesDifferPerAttempt(t *testing.T) {
+// 唯一 Node 模型：重试就地重排唯一节点行，会话名不带 attempt 标记 ——
+// 同节点同留言的重试轮次名字逐字相同（设计如此，由会话自身区分）；
+// 只有循环迭代（iteration>1）才带「第 N 轮」标记。
+func TestWorkflowNodeAdapterSessionNamesCarryNoAttemptMarker(t *testing.T) {
 	ctx := context.Background()
 	app, rootID := newWorkflowAdapterTestApp(t)
 	task := kanban.Task{ID: "task-wf-attempt", TaskNumber: 13, Name: "收尾"}
 	node := kanban.WorkflowNode{ID: "execute", Name: "执行", Kind: kanban.NodeKindAgent}
 
-	attempt := func(runflowNodeID string, n int) string {
+	session := func(runflowNodeID string, iteration int) string {
 		t.Helper()
-		exec := workflowAdapterExec(rootID, task, node, kanban.RunflowNode{ID: runflowNodeID, RunID: "run-attempt", NodeID: "execute", Attempt: n})
-		// 重试标记属于「每节点一条会话」的语义；指名一条会话时重试回到那条，
-		// 所以这里显式 new_session 来钉命名规则。
+		exec := workflowAdapterExec(rootID, task, node, kanban.RunflowNode{ID: runflowNodeID, RunID: "run-attempt", NodeID: "execute", Iteration: iteration})
+		// 指名一条会话时重试回到那条；这里显式 new_session 来钉命名规则。
 		exec.SessionStrategy = kanban.SessionStrategyNew
 		exec.UserInput = "请提交修改"
 		key, err := app.EnsureWorkflowNodeSession(ctx, exec)
@@ -177,16 +177,17 @@ func TestWorkflowNodeAdapterSessionNamesDifferPerAttempt(t *testing.T) {
 		return sessionNameForTest(t, app, rootID, key)
 	}
 
-	first := attempt("nr-a1", 1)
-	retry := attempt("nr-a2", 2)
-	if first == retry {
-		t.Fatalf("retry reused the first attempt's name %q", first)
+	first := session("nr-a1", 0)
+	retry := session("nr-a2", 0)
+	if first != retry {
+		t.Fatalf("retry must keep the same clean name as first run: %q vs %q", first, retry)
 	}
-	if !strings.Contains(retry, "第2次") {
-		t.Fatalf("retry name %q must carry the attempt marker", retry)
+	if strings.Contains(retry, "第") {
+		t.Fatalf("retry name %q must not carry any attempt marker", retry)
 	}
-	if strings.Contains(first, "第1次") {
-		t.Fatalf("first attempt name %q must stay clean", first)
+	round := session("nr-a3", 2)
+	if !strings.Contains(round, "第2轮") {
+		t.Fatalf("loop round name %q must carry 第2轮", round)
 	}
 }
 
@@ -211,7 +212,7 @@ func TestWorkflowNodeAdapterWorkerAnswersNaturallyAndRouterNormalizes(t *testing
 		"unrelated_param": "ignored",
 	}}
 	exec := workflowAdapterExec(rootID, kanban.Task{ID: "task-wf-2", TaskNumber: 9, Name: "登录页"}, node,
-		kanban.RunflowNode{ID: "nr-9", RunID: "run-2", NodeID: "build", Attempt: 1, SessionKey: "sess-wf-9"})
+		kanban.RunflowNode{ID: "nr-9", RunID: "run-2", NodeID: "build", SessionKey: "sess-wf-9"})
 
 	result, err := app.RunWorkflowNode(context.Background(), exec)
 	if err != nil {
@@ -258,7 +259,7 @@ func TestWorkflowNodeAdapterRouterCanParkBlockedNode(t *testing.T) {
 		response: `{"outcome":"blocked","reason":"缺少 API key"}`,
 	})
 	exec := workflowAdapterExec(rootID, kanban.Task{ID: "task-wf-blocked"}, kanban.WorkflowNode{ID: "build", Kind: kanban.NodeKindAgent},
-		kanban.RunflowNode{ID: "nr-blocked", RunID: "run-blocked", NodeID: "build", Attempt: 1, SessionKey: "sess-blocked"})
+		kanban.RunflowNode{ID: "nr-blocked", RunID: "run-blocked", NodeID: "build", SessionKey: "sess-blocked"})
 	result, err := app.RunWorkflowNode(context.Background(), exec)
 	if err != nil {
 		t.Fatalf("RunWorkflowNode: %v", err)
@@ -275,7 +276,7 @@ func TestWorkflowNodeAdapterNormalizerFailureFallsBackToWorkerText(t *testing.T)
 	}
 	app.SetWorkflowOutputLLM(&fakeWorkflowOutputLLM{err: errors.New("model unavailable")})
 	exec := workflowAdapterExec(rootID, kanban.Task{ID: "task-wf-3"}, kanban.WorkflowNode{ID: "build", Kind: kanban.NodeKindAgent},
-		kanban.RunflowNode{ID: "nr-10", RunID: "run-3", NodeID: "build", Attempt: 1, SessionKey: "sess-wf-10"})
+		kanban.RunflowNode{ID: "nr-10", RunID: "run-3", NodeID: "build", SessionKey: "sess-wf-10"})
 	result, err := app.RunWorkflowNode(context.Background(), exec)
 	if err != nil {
 		t.Fatalf("normalizer failure must not be a transport error: %v", err)
@@ -296,7 +297,7 @@ func TestWorkflowNodeAdapterEmptyWorkerOutputIsSilent(t *testing.T) {
 	llm := &fakeWorkflowOutputLLM{response: `{"outcome":"done","output":{"summary":"不应该被调用"}}`}
 	app.SetWorkflowOutputLLM(llm)
 	exec := workflowAdapterExec(rootID, kanban.Task{ID: "task-wf-empty"}, kanban.WorkflowNode{ID: "build", Kind: kanban.NodeKindAgent},
-		kanban.RunflowNode{ID: "nr-empty", RunID: "run-empty", NodeID: "build", Attempt: 1, SessionKey: "sess-empty"})
+		kanban.RunflowNode{ID: "nr-empty", RunID: "run-empty", NodeID: "build", SessionKey: "sess-empty"})
 	result, err := app.RunWorkflowNode(context.Background(), exec)
 	if err != nil {
 		t.Fatalf("RunWorkflowNode: %v", err)
@@ -317,7 +318,7 @@ func TestWorkflowNodeAdapterNormalizerSeesDownstreamConditionPaths(t *testing.T)
 	llm := &fakeWorkflowOutputLLM{response: `{"outcome":"done","output":{"summary":"改了 3 个文件。","files":"3"},"reason":""}`}
 	app.SetWorkflowOutputLLM(llm)
 	exec := workflowAdapterExec(rootID, kanban.Task{ID: "task-wf-cond"}, kanban.WorkflowNode{ID: "build", Kind: kanban.NodeKindAgent},
-		kanban.RunflowNode{ID: "nr-cond", RunID: "run-cond", NodeID: "build", Attempt: 1, SessionKey: "sess-cond"})
+		kanban.RunflowNode{ID: "nr-cond", RunID: "run-cond", NodeID: "build", SessionKey: "sess-cond"})
 	exec.Run = &kanban.Runflow{ID: "run-cond", Graph: kanban.WorkflowDefinition{
 		Nodes: []kanban.WorkflowNode{
 			{ID: "build", Kind: kanban.NodeKindAgent},
@@ -355,7 +356,7 @@ func TestSendWorkflowCommentCarriesNodeAgentProfile(t *testing.T) {
 		"plan_mode":    true,
 	}}
 	exec := workflowAdapterExec(rootID, kanban.Task{ID: "task-wf-comment", TaskNumber: 11, Name: "长任务"}, node,
-		kanban.RunflowNode{ID: "nr-comment", RunID: "run-comment", NodeID: "slow", Attempt: 1, SessionKey: "sess-wf-comment"})
+		kanban.RunflowNode{ID: "nr-comment", RunID: "run-comment", NodeID: "slow", SessionKey: "sess-wf-comment"})
 	exec.DeliveryID = "delivery-comment-profile"
 
 	if err := app.SendWorkflowComment(context.Background(), exec, "  补充：请在完成后顺便说明耗时。  "); err != nil {

@@ -18,7 +18,7 @@ func quotaFailedRunflowNode(t *testing.T, store *TaskStore, run *Runflow, id str
 func quotaFailedRunflowNodeOn(t *testing.T, store *TaskStore, run *Runflow, id, nodeID string, attempt int) RunflowNode {
 	t.Helper()
 	nr := RunflowNode{
-		ID: id, RunID: run.ID, NodeID: nodeID, Attempt: attempt,
+		ID: id, RunID: run.ID, NodeID: nodeID,
 		Status: RunflowNodeFail,
 		Output: map[string]any{"error": "usage limit reached, resets at 2026-11-22T10:00:00Z"},
 	}

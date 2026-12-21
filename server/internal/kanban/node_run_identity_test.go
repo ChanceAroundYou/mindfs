@@ -24,10 +24,10 @@ func TestResolveRunflowNodePrefersCanonicalWorkflowIdentity(t *testing.T) {
 	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatalf("CreateRunflow: %v", err)
 	}
-	if _, _, err := store.ClaimRunflowNode(ctx, RunflowNode{ID: "nr-wf", RunID: run.ID, NodeID: "n", Attempt: 1, Status: RunflowNodeQueued}); err != nil {
+	if _, _, err := store.ClaimRunflowNode(ctx, RunflowNode{ID: "nr-wf", RunID: run.ID, NodeID: "n", Status: RunflowNodeQueued}); err != nil {
 		t.Fatalf("claim: %v", err)
 	}
-	if err := store.UpsertRunflowNode(ctx, RunflowNode{ID: "nr-wf", RunID: run.ID, NodeID: "n", Attempt: 1, Status: RunflowNodeRunning, SessionKey: "sess-wf"}); err != nil {
+	if err := store.UpsertRunflowNode(ctx, RunflowNode{ID: "nr-wf", RunID: run.ID, NodeID: "n", Status: RunflowNodeRunning, SessionKey: "sess-wf"}); err != nil {
 		t.Fatalf("mark running: %v", err)
 	}
 
@@ -38,7 +38,7 @@ func TestResolveRunflowNodePrefersCanonicalWorkflowIdentity(t *testing.T) {
 	if source != RunflowNodeSourceWorkflow {
 		t.Fatalf("source = %q, want %q", source, RunflowNodeSourceWorkflow)
 	}
-	if rec.ID != "nr-wf" || rec.TaskID != "resolve-wf-task" || rec.RootID != root.ID || rec.SessionKey != "sess-wf" || rec.Status != RunflowNodeRunning || rec.Attempt != 1 {
+	if rec.ID != "nr-wf" || rec.TaskID != "resolve-wf-task" || rec.RootID != root.ID || rec.SessionKey != "sess-wf" || rec.Status != RunflowNodeRunning {
 		t.Fatalf("resolved record = %#v", rec)
 	}
 	legacy, err := GetRunflowNode(ctx, store, "nr-wf")
@@ -120,10 +120,10 @@ func TestResolveRunflowNodePrefersWorkflowWhenLegacyIDCollides(t *testing.T) {
 	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatalf("CreateRunflow: %v", err)
 	}
-	if _, _, err := store.ClaimRunflowNode(ctx, RunflowNode{ID: "nr-collide", RunID: run.ID, NodeID: "n", Attempt: 1, Status: RunflowNodeQueued}); err != nil {
+	if _, _, err := store.ClaimRunflowNode(ctx, RunflowNode{ID: "nr-collide", RunID: run.ID, NodeID: "n", Status: RunflowNodeQueued}); err != nil {
 		t.Fatalf("claim: %v", err)
 	}
-	if err := store.UpsertRunflowNode(ctx, RunflowNode{ID: "nr-collide", RunID: run.ID, NodeID: "n", Attempt: 1, Status: RunflowNodeRunning, SessionKey: "sess-wf"}); err != nil {
+	if err := store.UpsertRunflowNode(ctx, RunflowNode{ID: "nr-collide", RunID: run.ID, NodeID: "n", Status: RunflowNodeRunning, SessionKey: "sess-wf"}); err != nil {
 		t.Fatalf("mark running: %v", err)
 	}
 

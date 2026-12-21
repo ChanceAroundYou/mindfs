@@ -32,7 +32,7 @@ func TestSupervisionUnknownNodesSeparateFromFailed(t *testing.T) {
 	run := f.addRun(t, "task-1", "run-1", "user", map[string]string{"agent-1": "pending"})
 	base := time.Now().UTC()
 	insertRunflowNode(t, f.svc, f.store, f.root, RunflowNode{
-		ID: "nr-unknown", RunID: run.ID, NodeID: "agent-1", Attempt: 1,
+		ID: "nr-unknown", RunID: run.ID, NodeID: "agent-1",
 		Status: RunflowNodeUnknown, SessionKey: "sess-unknown",
 		StartedAt: base.Add(-time.Minute), FinishedAt: base.Add(-time.Minute),
 		Output: map[string]any{"reason": "startup_ambiguous_side_effect"},
@@ -104,7 +104,7 @@ func TestBriefProgressInjectionAndCap(t *testing.T) {
 	run := f.addRun(t, "task-1", "run-1", "user", map[string]string{"agent-1": "pending"})
 	base := time.Now().UTC()
 	insertRunflowNode(t, f.svc, f.store, f.root, RunflowNode{
-		ID: "nr-unknown", RunID: run.ID, NodeID: "agent-1", Attempt: 1,
+		ID: "nr-unknown", RunID: run.ID, NodeID: "agent-1",
 		Status: RunflowNodeUnknown, SessionKey: "sess-unknown",
 		StartedAt: base.Add(-time.Hour), FinishedAt: base.Add(-45 * time.Minute),
 		Output: map[string]any{"reason": "startup_ambiguous_side_effect"},
@@ -142,7 +142,7 @@ func TestRetryCarriesPrevAttemptProgress(t *testing.T) {
 	f := newRouterEventFixture(t)
 	run := f.addRun(t, "task-1", "run-1", "user", map[string]string{"agent-1": "pending"})
 	insertRunflowNode(t, f.svc, f.store, f.root, RunflowNode{
-		ID: "nr-unknown", RunID: run.ID, NodeID: "agent-1", Attempt: 1,
+		ID: "nr-unknown", RunID: run.ID, NodeID: "agent-1",
 		Status: RunflowNodeUnknown, SessionKey: "sess-unknown",
 		Output: map[string]any{"reason": "startup_ambiguous_side_effect", "summary": "长跑 fit 已启动，产物在远端"},
 	})

@@ -137,7 +137,7 @@ func (s *Service) repairCancelledNodeProjections(ctx context.Context, store *Tas
 			if row.LoopPath != "" {
 				continue
 			}
-			if prev, ok := latest[row.NodeID]; ok && prev.Attempt >= row.Attempt {
+			if _, ok := latest[row.NodeID]; ok {
 				continue
 			}
 			latest[row.NodeID] = row

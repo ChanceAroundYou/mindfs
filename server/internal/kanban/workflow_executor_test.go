@@ -72,7 +72,7 @@ func newWorkflowAttemptFixture(t *testing.T, taskID, runID string) (*TaskStore, 
 }
 
 func attemptRunflowNode(runID string) RunflowNode {
-	return RunflowNode{ID: "nr-build-1", RunID: runID, NodeID: "build", LoopPath: "", Iteration: 1, Attempt: 1, Status: RunflowNodeQueued}
+	return RunflowNode{ID: "nr-build-1", RunID: runID, NodeID: "build", LoopPath: "", Iteration: 1, Status: RunflowNodeQueued}
 }
 
 func TestWorkflowNodeAttemptFailingRunnerProjectsFail(t *testing.T) {
@@ -87,7 +87,7 @@ func TestWorkflowNodeAttemptFailingRunnerProjectsFail(t *testing.T) {
 	if runner.runCalls != 1 {
 		t.Fatalf("runner called %d times, want exactly 1", runner.runCalls)
 	}
-	final, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 1, 1)
+	final, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 1)
 	if err != nil {
 		t.Fatalf("RunflowNodeByKey: %v", err)
 	}
@@ -249,7 +249,7 @@ func TestRouterExplicitResumeOfExternalWait(t *testing.T) {
 	must(t, f.store.SaveRunflow(ctx, run), "persist wait")
 	f.markOwned(t, "task-1", "run-1", "decision-1")
 	f.setTaskStatus(t, "task-1", StatusPending)
-	f.addRunflowNode(t, RunflowNode{ID: "nr-1", RunID: run.ID, NodeID: "agent-1", Status: RunflowNodePending, Attempt: 1, SessionKey: "wf-attempt-session", Output: run.NodeOutputs["agent-1"]})
+	f.addRunflowNode(t, RunflowNode{ID: "nr-1", RunID: run.ID, NodeID: "agent-1", Status: RunflowNodePending, SessionKey: "wf-attempt-session", Output: run.NodeOutputs["agent-1"]})
 	runner := &scriptedWorkflowNodeRunner{}
 	f.svc.SetWriterGate(NewWriterGate())
 	f.svc.SetWorkflowNodeRunner(runner)

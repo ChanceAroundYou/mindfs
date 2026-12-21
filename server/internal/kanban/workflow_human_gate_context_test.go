@@ -23,7 +23,7 @@ func TestHumanGateActivityCarriesNodeNameAndUpstreamSummary(t *testing.T) {
 	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
 		t.Fatalf("AdvanceRunflow: %v", err)
 	}
-	gate, err := store.RunflowNodeByKey(ctx, run.ID, "verify", "", 0, 1)
+	gate, err := store.RunflowNodeByKey(ctx, run.ID, "verify", "", 0)
 	if err != nil {
 		t.Fatalf("gate node run: %v", err)
 	}
@@ -79,7 +79,7 @@ func TestHumanGateActivityFallsBackToNodeID(t *testing.T) {
 	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
 		t.Fatalf("AdvanceRunflow: %v", err)
 	}
-	gate, err := store.RunflowNodeByKey(ctx, run.ID, "verify", "", 0, 1)
+	gate, err := store.RunflowNodeByKey(ctx, run.ID, "verify", "", 0)
 	if err != nil {
 		t.Fatalf("gate node run: %v", err)
 	}

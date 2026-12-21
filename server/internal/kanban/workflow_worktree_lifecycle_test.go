@@ -36,7 +36,7 @@ func TestRunflowNodePersistsWorktreeAssociationAcrossReopen(t *testing.T) {
 		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	claimed, won, err := store.ClaimRunflowNode(ctx, RunflowNode{
-		ID: "nr-persist", RunID: "run-persist", NodeID: "build", Attempt: 1, Status: RunflowNodeQueued,
+		ID: "nr-persist", RunID: "run-persist", NodeID: "build", Status: RunflowNodeQueued,
 		WorktreeID: "wt-node", WorktreePath: "/tmp/wt-node", WorktreeBranch: "task-9-node",
 	})
 	if err != nil || !won {
@@ -61,7 +61,7 @@ func TestRunflowNodePersistsWorktreeAssociationAcrossReopen(t *testing.T) {
 		t.Fatalf("reopen NewTaskStore: %v", err)
 	}
 	defer reopened.Close()
-	got, err := reopened.RunflowNodeByKey(ctx, "run-persist", "build", "", 0, 1)
+	got, err := reopened.RunflowNodeByKey(ctx, "run-persist", "build", "", 0)
 	if err != nil {
 		t.Fatalf("RunflowNodeByKey: %v", err)
 	}
@@ -121,7 +121,7 @@ func TestRunflowNodeWorktreeColumnsMigrateExistingDatabase(t *testing.T) {
 		t.Fatalf("NewTaskStore after old schema: %v", err)
 	}
 	defer store.Close()
-	got, err := store.RunflowNodeByKey(ctx, "legacy-run", "build", "", 0, 1)
+	got, err := store.RunflowNodeByKey(ctx, "legacy-run", "build", "", 0)
 	if err != nil {
 		t.Fatalf("scan legacy row after migration: %v", err)
 	}
@@ -247,7 +247,7 @@ func (f *workflowWorktreeFixture) beginRunflowNode(t *testing.T, id string) Runf
 	t.Helper()
 	ctx := context.Background()
 	claimed, won, err := f.store.ClaimRunflowNode(ctx, RunflowNode{
-		ID: id, RunID: f.run.ID, NodeID: f.node.ID, Attempt: 1, Status: RunflowNodeQueued,
+		ID: id, RunID: f.run.ID, NodeID: f.node.ID, Status: RunflowNodeQueued,
 	})
 	if err != nil || !won {
 		t.Fatalf("ClaimRunflowNode won=%v err=%v", won, err)
@@ -262,7 +262,7 @@ func (f *workflowWorktreeFixture) beginRunflowNode(t *testing.T, id string) Runf
 func (f *workflowWorktreeFixture) attempt(t *testing.T, runflowNodeID string) (RunflowNode, error) {
 	t.Helper()
 	return f.svc.RunWorkflowNodeAttempt(context.Background(), f.store, f.run, f.node, RunflowNode{
-		ID: runflowNodeID, RunID: f.run.ID, NodeID: f.node.ID, Attempt: 1, Status: RunflowNodeQueued,
+		ID: runflowNodeID, RunID: f.run.ID, NodeID: f.node.ID, Status: RunflowNodeQueued,
 	})
 }
 

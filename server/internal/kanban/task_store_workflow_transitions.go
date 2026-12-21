@@ -35,9 +35,6 @@ func (s *TaskStore) CommitWorkflowNodeTransition(ctx context.Context, run *Runfl
 	if strings.TrimSpace(n.ID) == "" || n.RunID != run.ID || strings.TrimSpace(n.NodeID) == "" {
 		return RunflowNode{}, false, fmt.Errorf("node run %q does not belong to run %s", n.ID, run.ID)
 	}
-	if n.Attempt < 1 {
-		return RunflowNode{}, false, errors.New("workflow node run attempt must be >= 1")
-	}
 	switch n.Status {
 	case RunflowNodeSuccess, RunflowNodeFail, RunflowNodeWaitingUser, RunflowNodeUnknown, RunflowNodeSkipped:
 	default:
@@ -77,9 +74,9 @@ func (s *TaskStore) CommitWorkflowNodeTransition(ctx context.Context, run *Runfl
 		res, err = tx.ExecContext(ctx, `UPDATE runflow_nodes SET status=?,input_json=?,output_json=?,started_at=?,finished_at=?,updated_at=?,execution_gen=? WHERE id=? AND run_id=? AND node_id=? AND execution_gen=? AND binding_version=? AND status IN (?,?,?,?)`, n.Status, input, output, n.StartedAt.UTC().Format(time.RFC3339Nano), n.FinishedAt.UTC().Format(time.RFC3339Nano), stamp, n.ExecutionGen, n.ID, n.RunID, n.NodeID, n.ExecutionGen-1, n.BindingVersion, RunflowNodeSkipped, RunflowNodeSuccess, RunflowNodeWaitingUser, RunflowNodeFail)
 	} else if res == nil {
 		res, err = tx.ExecContext(ctx,
-			`INSERT INTO runflow_nodes(id,run_id,node_id,loop_path,iteration,attempt,agent,model,session_key,status,input_json,output_json,started_at,finished_at,prev_attempt_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,node_id,loop_path,iteration,attempt) DO NOTHING`,
-			n.ID, n.RunID, n.NodeID, n.LoopPath, n.Iteration, n.Attempt, n.Agent, n.Model, n.SessionKey, n.Status, input, output,
-			n.StartedAt.UTC().Format(time.RFC3339Nano), n.FinishedAt.UTC().Format(time.RFC3339Nano), n.PrevAttemptID, stamp, stamp)
+			`INSERT INTO runflow_nodes(id,run_id,node_id,loop_path,iteration,agent,model,session_key,status,input_json,output_json,started_at,finished_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,node_id,loop_path,iteration) DO NOTHING`,
+			n.ID, n.RunID, n.NodeID, n.LoopPath, n.Iteration, n.Agent, n.Model, n.SessionKey, n.Status, input, output,
+			n.StartedAt.UTC().Format(time.RFC3339Nano), n.FinishedAt.UTC().Format(time.RFC3339Nano), stamp, stamp)
 	}
 	if err != nil {
 		return RunflowNode{}, false, err
@@ -92,7 +89,7 @@ func (s *TaskStore) CommitWorkflowNodeTransition(ctx context.Context, run *Runfl
 		if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
 			return RunflowNode{}, false, err
 		}
-		existing, err := s.RunflowNodeByKey(ctx, run.ID, n.NodeID, n.LoopPath, n.Iteration, n.Attempt)
+		existing, err := s.RunflowNodeByKey(ctx, run.ID, n.NodeID, n.LoopPath, n.Iteration)
 		if err != nil {
 			return RunflowNode{}, false, err
 		}
@@ -176,7 +173,7 @@ func (s *TaskStore) CommitWorkflowNodeTransition(ctx context.Context, run *Runfl
 	}
 	if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
 		RunID: run.ID, Type: tr.EventType, NodeID: n.NodeID, RunflowNodeID: n.ID,
-		Attempt: n.Attempt, Payload: payload, CreatedAt: now,
+		Payload: payload, CreatedAt: now,
 	}); err != nil {
 		return RunflowNode{}, false, err
 	}

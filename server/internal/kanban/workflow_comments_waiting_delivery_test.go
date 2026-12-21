@@ -13,7 +13,7 @@ func TestPostCommentDoesNotDirectlyDeliverToWaitingNode(t *testing.T) {
 	ctx := context.Background()
 	svc, runner, store, task, run := answerHarness(t, "run-comment-waiting")
 
-	orig, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0, 1)
+	orig, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0)
 	if err != nil {
 		t.Fatalf("original node run: %v", err)
 	}

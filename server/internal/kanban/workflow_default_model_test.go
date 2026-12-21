@@ -138,7 +138,7 @@ func TestRunWorkflowNodeAttemptRecordsInheritedDefaultModel(t *testing.T) {
 	if _, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptRunflowNode(run.ID)); err != nil {
 		t.Fatalf("RunWorkflowNodeAttempt: %v", err)
 	}
-	final, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 1, 1)
+	final, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 1)
 	if err != nil {
 		t.Fatalf("RunflowNodeByKey: %v", err)
 	}
@@ -159,7 +159,7 @@ func TestRunWorkflowNodeAttemptKeepsNodeModelOnTheRow(t *testing.T) {
 	if _, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptRunflowNode(run.ID)); err != nil {
 		t.Fatalf("RunWorkflowNodeAttempt: %v", err)
 	}
-	final, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 1, 1)
+	final, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 1)
 	if err != nil {
 		t.Fatalf("RunflowNodeByKey: %v", err)
 	}
@@ -181,7 +181,7 @@ func TestRunWorkflowNodeAttemptRecordsExplicitDefaultSentinel(t *testing.T) {
 	if _, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptRunflowNode(run.ID)); err != nil {
 		t.Fatalf("RunWorkflowNodeAttempt: %v", err)
 	}
-	final, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 1, 1)
+	final, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 1)
 	if err != nil {
 		t.Fatalf("RunflowNodeByKey: %v", err)
 	}

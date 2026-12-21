@@ -71,7 +71,7 @@ func workflowLoopIterationRun(inner WorkflowDefinition, runs []RunflowNode, loop
 		if nr.LoopPath != loopID || nr.Iteration != iteration {
 			continue
 		}
-		if cur, seen := best[nr.NodeID]; !seen || nr.Attempt >= cur.Attempt {
+		if _, seen := best[nr.NodeID]; !seen {
 			best[nr.NodeID] = nr
 		}
 	}

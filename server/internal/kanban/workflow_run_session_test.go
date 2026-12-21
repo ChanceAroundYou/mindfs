@@ -181,14 +181,14 @@ func TestPrepareWorkflowNodeSharesSessionViaSpecifiedStrategy(t *testing.T) {
 	svc := NewService(nil)
 	svc.SetWorkflowNodeRunner(runner)
 
-	first, err := svc.PrepareWorkflowNode(ctx, store, run, graph.Nodes[0], RunflowNode{ID: "nr-1", RunID: run.ID, NodeID: "build", Attempt: 1})
+	first, err := svc.PrepareWorkflowNode(ctx, store, run, graph.Nodes[0], RunflowNode{ID: "nr-1", RunID: run.ID, NodeID: "build"})
 	if err != nil {
 		t.Fatalf("prepare build: %v", err)
 	}
 	if first.RunflowNode.SessionKey != "sess-shared" {
 		t.Fatalf("build session = %q, want sess-shared", first.RunflowNode.SessionKey)
 	}
-	second, err := svc.PrepareWorkflowNode(ctx, store, run, graph.Nodes[1], RunflowNode{ID: "nr-2", RunID: run.ID, NodeID: "review", Attempt: 1})
+	second, err := svc.PrepareWorkflowNode(ctx, store, run, graph.Nodes[1], RunflowNode{ID: "nr-2", RunID: run.ID, NodeID: "review"})
 	if err != nil {
 		t.Fatalf("prepare review: %v", err)
 	}
@@ -204,7 +204,7 @@ func TestPrepareWorkflowNodeSharesSessionViaSpecifiedStrategy(t *testing.T) {
 	}
 
 	// new_session：显式另起一段对话，不受别人的指名会话影响。
-	third, err := svc.PrepareWorkflowNode(ctx, store, run, graph.Nodes[2], RunflowNode{ID: "nr-3", RunID: run.ID, NodeID: "probe", Attempt: 1})
+	third, err := svc.PrepareWorkflowNode(ctx, store, run, graph.Nodes[2], RunflowNode{ID: "nr-3", RunID: run.ID, NodeID: "probe"})
 	if err != nil {
 		t.Fatalf("prepare probe: %v", err)
 	}
@@ -242,7 +242,7 @@ func TestBuiltinNodeJoinsTaskMainSession(t *testing.T) {
 	svc.SetWorkflowNodeRunner(runner)
 
 	node := run.Graph.Nodes[0]
-	exec, err := svc.PrepareWorkflowNode(ctx, store, run, node, RunflowNode{ID: "nr-builtin", RunID: run.ID, NodeID: node.ID, Attempt: 1})
+	exec, err := svc.PrepareWorkflowNode(ctx, store, run, node, RunflowNode{ID: "nr-builtin", RunID: run.ID, NodeID: node.ID})
 	if err != nil {
 		t.Fatalf("prepare builtin node: %v", err)
 	}
@@ -256,7 +256,7 @@ func TestBuiltinNodeJoinsTaskMainSession(t *testing.T) {
 
 	// 已经绑定过的节点沿用当前会话，主会话不抢答（§8.2）。
 	bound, err := svc.PrepareWorkflowNode(ctx, store, run, node,
-		RunflowNode{ID: "nr-builtin-2", RunID: run.ID, NodeID: node.ID, Attempt: 2, SessionKey: "sess-own"})
+		RunflowNode{ID: "nr-builtin-2", RunID: run.ID, NodeID: node.ID, SessionKey: "sess-own"})
 	if err != nil {
 		t.Fatalf("prepare bound builtin node: %v", err)
 	}

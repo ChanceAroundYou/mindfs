@@ -134,33 +134,17 @@ func (s *Service) releaseDueNodeHolds(ctx context.Context, store *TaskStore, now
 	return woken, nil
 }
 
-// supervisionRetriesUsed 数这个节点真正用掉的重试预算。配额挂起产生的 attempt
-// 不算：它们的前一行是按 quota 分类失败的，节点本身没跑过第二次。
+// supervisionRetriesUsed 数这个节点真正用掉的重试预算。唯一节点模型下重试就地
+// 重排，行的 Input["supervision_retries"] 每发生一次非配额重试加一；配额挂起的
+// 重排不计数（节点本身没跑过第二次），所以这里直接读计数即可。
 func supervisionRetriesUsed(rows []RunflowNode, nodeID string) int {
-	byID := make(map[string]RunflowNode, len(rows))
-	for _, nr := range rows {
-		byID[nr.ID] = nr
-	}
-	maxAttempt, quota := 0, 0
 	for _, nr := range rows {
 		if nr.NodeID != nodeID || nr.LoopPath != "" {
 			continue
 		}
-		used, _ := toInt(nr.Input["supervision_retries"])
-		if nr.Attempt+used > maxAttempt {
-			maxAttempt = nr.Attempt + used
+		if used, _ := toInt(nr.Input["supervision_retries"]); used > 0 {
+			return used
 		}
-		if nr.PrevAttemptID == "" {
-			continue
-		}
-		if prev, ok := byID[nr.PrevAttemptID]; ok {
-			if kind, _ := classifySupervisionFailure(prev); kind == SupervisionFailureQuota {
-				quota++
-			}
-		}
-	}
-	if used := maxAttempt - 1 - quota; used > 0 {
-		return used
 	}
 	return 0
 }

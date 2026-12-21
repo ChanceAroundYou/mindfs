@@ -99,7 +99,7 @@ type RouterEvent struct {
 	ParentTurnID     string // 可选：父 Agent Turn；空表示根，未知父不报错也不补造
 	ChainDepth       int    // 原始留言链深度，入口留言=0
 	SourceDecisionID string // 产生该事件的 Router 决策（可空）
-	Attempt          int    // gate/stall 相关 attempt，其他为 0
+	Attempt          int    // 事件投递重试计数（RetryEvent 递增，预算判定用）；新事件为 0
 	EventSchema      string
 	Category         string
 	Subtype          string
@@ -126,22 +126,28 @@ type RouterEvent struct {
 }
 
 // RouterEventUniqueKey 是账本的幂等键。kind 与 InstanceKey 都进键：同一个 Run
-// 的 settled 与 failed 是两条独立事实，不同 gate attempt 也是。
+// 的 settled 与 failed 是两条独立事实，不同 gate 等待实例也是。
 func RouterEventUniqueKey(taskID, runID string, kind RouterEventKind, instanceKey string) string {
 	return taskID + "\x00" + runID + "\x00" + string(kind) + "\x00" + instanceKey
 }
 
 // RouterEventInstanceKey 按事件类型计算实例键。T6 的事件生产端直接复用这里，
-// 保证「生产者算出来的实例」与「账本去重用的实例」是同一套规则：
+// 保证「生产者算出来的实例」与「账本去重用的实例」是同一套规则。
+//
+// seq 参数按 kind 有两种含义（唯一节点模型下不再有 attempt）：
 //
 //   - run_settled / startup_reconcile: RunID
-//   - run_failed: RunID；attempt > 1 时是 RunID + ":a<attempt>"。attempt 在这里
-//     是「第几波失败」（本 Run 已落库的最大节点 attempt）：监管重试把节点重开成
-//     attempt N 之后，第二次失败必须是新实例，否则同一 Run 的后续失败被永久去重，
+//   - run_failed: RunID；seq > 1 时是 RunID + ":a<seq>"。seq 在这里是
+//     「第几波失败」（主路径数账本里的 NodeFailed 事件；兜底路径用节点行的
+//     execution_gen+1）：监管重试就地重排节点行（execution_gen 递增）之后，
+//     第二次失败必须是新实例，否则同一 Run 的后续失败被永久去重，
 //     Router 收不到、每节点重试预算也用不上。
-//   - gate_waiting: runflowNodeID + ":" + attempt
-//   - run_stalled: RunID + ":" + UTC unix/300（5 分钟桶）
-func RouterEventInstanceKey(kind RouterEventKind, runID, runflowNodeID string, attempt int, at time.Time) (string, error) {
+//   - gate_waiting: runflowNodeID + ":" + seq，seq = 节点行 execution_gen+1。
+//     首次等待（gen=0）得 "nr:1"，与历史 attempt=1 的键连续，升级时不会
+//     对正在等待的 gate 重发重复事件；就地重排（gen 递增）后再次等待是
+//     新实例，不会被旧事件去重掉。
+//   - run_stalled: RunID + ":" + UTC unix/300（5 分钟桶）；seq 不参与。
+func RouterEventInstanceKey(kind RouterEventKind, runID, runflowNodeID string, seq int, at time.Time) (string, error) {
 	runID = strings.TrimSpace(runID)
 	switch kind {
 	case RouterEventRunSettled, RouterEventStartupReconcile:
@@ -159,8 +165,8 @@ func RouterEventInstanceKey(kind RouterEventKind, runID, runflowNodeID string, a
 		if runID == "" {
 			return "", fmt.Errorf("router event %s requires a run id", kind)
 		}
-		if attempt > 1 {
-			return runID + ":a" + strconv.Itoa(attempt), nil
+		if seq > 1 {
+			return runID + ":a" + strconv.Itoa(seq), nil
 		}
 		return runID, nil
 	case RouterEventGateWaiting:
@@ -168,10 +174,10 @@ func RouterEventInstanceKey(kind RouterEventKind, runID, runflowNodeID string, a
 		if runflowNodeID == "" {
 			return "", errors.New("router event gate_waiting requires a node run id")
 		}
-		if attempt < 0 {
-			return "", fmt.Errorf("router event gate_waiting attempt %d must be >= 0", attempt)
+		if seq < 0 {
+			return "", fmt.Errorf("router event gate_waiting seq %d must be >= 0", seq)
 		}
-		return runflowNodeID + ":" + strconv.Itoa(attempt), nil
+		return runflowNodeID + ":" + strconv.Itoa(seq), nil
 	case RouterEventRunStalled:
 		if runID == "" {
 			return "", errors.New("router event run_stalled requires a run id")

@@ -55,7 +55,7 @@ func TestEditRunflowFailedNodeReschedulesInPlace(t *testing.T) {
 	svc, store, run, _ := newRunflowEditFixture(t)
 	ctx := context.Background()
 	failed := RunflowNode{
-		ID: "nr-f1", RunID: run.ID, NodeID: "build", Attempt: 1,
+		ID: "nr-f1", RunID: run.ID, NodeID: "build",
 		Status: RunflowNodeFail, SessionKey: "sess-fail", Model: "sonnet",
 	}
 	must(t, store.UpsertRunflowNode(ctx, failed), "UpsertRunflowNode")
@@ -84,7 +84,7 @@ func TestEditRunflowRunningNodeRejectedUntilStopped(t *testing.T) {
 	svc, store, run, _ := newRunflowEditFixture(t)
 	ctx := context.Background()
 	running := RunflowNode{
-		ID: "nr-r1", RunID: run.ID, NodeID: "build", Attempt: 1,
+		ID: "nr-r1", RunID: run.ID, NodeID: "build",
 		Status: RunflowNodeRunning, SessionKey: "sess-run", Model: "sonnet",
 	}
 	must(t, store.UpsertRunflowNode(ctx, running), "UpsertRunflowNode")
@@ -114,7 +114,7 @@ func TestEditRunflowCompletedNodeImmutable(t *testing.T) {
 	svc, store, run, _ := newRunflowEditFixture(t)
 	ctx := context.Background()
 	done := RunflowNode{
-		ID: "nr-ok", RunID: run.ID, NodeID: "build", Attempt: 1,
+		ID: "nr-ok", RunID: run.ID, NodeID: "build",
 		Status: RunflowNodeSuccess, SessionKey: "sess-ok", Model: "sonnet",
 	}
 	must(t, store.UpsertRunflowNode(ctx, done), "UpsertRunflowNode")
@@ -132,7 +132,7 @@ func TestEditRunflowCancelledNodeKeepsSessionHistory(t *testing.T) {
 	svc, store, run, _ := newRunflowEditFixture(t)
 	ctx := context.Background()
 	cancelled := RunflowNode{
-		ID: "nr-c1", RunID: run.ID, NodeID: "build", Attempt: 1,
+		ID: "nr-c1", RunID: run.ID, NodeID: "build",
 		Status: RunflowNodeCancelled, SessionKey: "sess-c", Model: "sonnet",
 	}
 	must(t, store.UpsertRunflowNode(ctx, cancelled), "UpsertRunflowNode")
@@ -151,7 +151,7 @@ func TestFreshRunflowRequiresEndedPreviousAndInheritsNothing(t *testing.T) {
 	_, store, run, _ := newRunflowEditFixture(t)
 	ctx := context.Background()
 	must(t, store.UpsertRunflowNode(ctx, RunflowNode{
-		ID: "nr-old", RunID: run.ID, NodeID: "build", Attempt: 1, Status: RunflowNodeSuccess,
+		ID: "nr-old", RunID: run.ID, NodeID: "build", Status: RunflowNodeSuccess,
 		SessionKey: "sess-old", Model: "sonnet",
 	}), "UpsertRunflowNode(old)")
 
@@ -186,7 +186,7 @@ func TestEditRunflowUnknownNodeReconciles(t *testing.T) {
 	svc, store, run, _ := newRunflowEditFixture(t)
 	ctx := context.Background()
 	unknown := RunflowNode{
-		ID: "nr-u1", RunID: run.ID, NodeID: "build", Attempt: 1,
+		ID: "nr-u1", RunID: run.ID, NodeID: "build",
 		Status: RunflowNodeUnknown, SessionKey: "sess-u", Model: "sonnet",
 	}
 	must(t, store.UpsertRunflowNode(ctx, unknown), "UpsertRunflowNode")

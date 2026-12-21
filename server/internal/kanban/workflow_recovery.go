@@ -7,8 +7,8 @@ import (
 	"strings"
 )
 
-// workflowAttemptForReadyNode picks the attempt row a ready Agent node should
-// execute. Normal first runs have no row yet (attempt 1 is claimed here);
+// workflowAttemptForReadyNode picks the node row a ready Agent node should
+// execute. Normal first runs have no row yet (the unique row is claimed here);
 // recovery/retry rows are already persisted as queued and must be executed
 // instead of pretending the node was never claimed.
 func (s *Service) workflowAttemptForReadyNode(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode) (RunflowNode, error) {
@@ -21,12 +21,12 @@ func (s *Service) workflowAttemptForReadyNode(ctx context.Context, store *TaskSt
 		if nr.NodeID != node.ID || nr.LoopPath != "" {
 			continue
 		}
-		if latest.ID == "" || nr.Attempt > latest.Attempt {
+		if latest.ID == "" {
 			latest = nr
 		}
 	}
 	if latest.ID == "" {
-		return workflowAttemptRunflowNode(run, node), nil
+		return workflowTopLevelNode(run, node), nil
 	}
 	if latest.Status == RunflowNodeSkipped {
 		if err := checkNodeResumePath(run, node.ID); err != nil {

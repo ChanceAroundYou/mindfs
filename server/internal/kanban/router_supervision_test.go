@@ -50,16 +50,13 @@ func TestSupervisionObservationReportsOpenAndFailedNodes(t *testing.T) {
 	})
 	f.addRunflowNode(t, RunflowNode{
 		ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Status: RunflowNodeRunning,
-		Attempt: 1, SessionKey: "sess-busy", StartedAt: now.Add(-5 * time.Minute),
+		SessionKey: "sess-busy", StartedAt: now.Add(-5 * time.Minute),
 	})
+	// 唯一 Node 模型：一节点一行；已用重试次数是行上的确定性计数。
 	f.addRunflowNode(t, RunflowNode{
-		ID: "nr-2a", RunID: "run-1", NodeID: "agent-2", Status: RunflowNodeFail,
-		Attempt: 1, StartedAt: now.Add(-10 * time.Minute), FinishedAt: now.Add(-9 * time.Minute),
-		Output: map[string]any{"error": "response stream ended unexpectedly"},
-	})
-	f.addRunflowNode(t, RunflowNode{
-		ID: "nr-2b", RunID: "run-1", NodeID: "agent-2", Status: RunflowNodeFail,
-		Attempt: 2, PrevAttemptID: "nr-2a", StartedAt: now.Add(-8 * time.Minute), FinishedAt: now.Add(-7 * time.Minute),
+		ID: "nr-2", RunID: "run-1", NodeID: "agent-2", Status: RunflowNodeFail,
+		StartedAt: now.Add(-10 * time.Minute), FinishedAt: now.Add(-9 * time.Minute),
+		Input:  map[string]any{"supervision_retries": 1},
 		Output: map[string]any{"error": "response stream ended unexpectedly"},
 	})
 
@@ -91,7 +88,7 @@ func TestSupervisionObservationReportsOpenAndFailedNodes(t *testing.T) {
 		t.Fatalf("failed node = %+v, want retryable", failed)
 	}
 	if failed.RetriesUsed != 1 {
-		t.Fatalf("retries used = %d, want 1 (attempt 2 minus first)", failed.RetriesUsed)
+		t.Fatalf("retries used = %d, want 1 (in-place retry count on the row)", failed.RetriesUsed)
 	}
 	if obs.RetriesLeft != defaultSupervisionMaxRetriesPerNode-1 {
 		t.Fatalf("retries left = %d, want %d", obs.RetriesLeft, defaultSupervisionMaxRetriesPerNode-1)
@@ -193,7 +190,7 @@ func TestRouterEventFailedRunCarriesSupervisionBlock(t *testing.T) {
 	f.markOwned(t, "task-1", "run-1", "decision-1")
 	f.setTaskStatus(t, "task-1", StatusFail)
 	f.addRunflowNode(t, RunflowNode{ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Status: RunflowNodeFail,
-		Attempt: 1, StartedAt: now.Add(-3 * time.Minute), FinishedAt: now.Add(-2 * time.Minute),
+		StartedAt: now.Add(-3 * time.Minute), FinishedAt: now.Add(-2 * time.Minute),
 		Output: map[string]any{"error": "503 Service Unavailable"}})
 
 	res := f.scan(t, now)

@@ -71,8 +71,8 @@ func (s *TaskStore) DecideWorkflowHumanGate(ctx context.Context, run *Runflow, r
 	}
 	if current == status {
 		existing, err := scanRunflowNode(tx.QueryRowContext(ctx,
-			`SELECT `+runflowNodeColumns+` FROM runflow_nodes WHERE run_id=? AND node_id=? AND loop_path=? AND iteration=? AND attempt=?`,
-			run.ID, runflowNode.NodeID, runflowNode.LoopPath, runflowNode.Iteration, runflowNode.Attempt))
+			`SELECT `+runflowNodeColumns+` FROM runflow_nodes WHERE run_id=? AND node_id=? AND loop_path=? AND iteration=?`,
+			run.ID, runflowNode.NodeID, runflowNode.LoopPath, runflowNode.Iteration))
 		if err != nil {
 			return RunflowNode{}, false, err
 		}
@@ -126,7 +126,7 @@ func (s *TaskStore) DecideWorkflowHumanGate(ctx context.Context, run *Runflow, r
 	}
 	if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
 		RunID: run.ID, Type: eventType, NodeID: runflowNode.NodeID, RunflowNodeID: runflowNode.ID,
-		Attempt: runflowNode.Attempt, Payload: output, CreatedAt: now,
+		Payload: output, CreatedAt: now,
 	}); err != nil {
 		return RunflowNode{}, false, err
 	}
@@ -222,7 +222,7 @@ func (s *TaskStore) AutoApproveTerminalHumanGate(ctx context.Context, run *Runfl
 		return RunflowNode{}, false, err
 	}
 	if changed != 1 {
-		existing, err := s.RunflowNodeByKey(ctx, run.ID, runflowNode.NodeID, runflowNode.LoopPath, runflowNode.Iteration, runflowNode.Attempt)
+		existing, err := s.RunflowNodeByKey(ctx, run.ID, runflowNode.NodeID, runflowNode.LoopPath, runflowNode.Iteration)
 		if err != nil {
 			return RunflowNode{}, false, err
 		}
@@ -260,7 +260,7 @@ func (s *TaskStore) AutoApproveTerminalHumanGate(ctx context.Context, run *Runfl
 	}
 	if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
 		RunID: run.ID, Type: WorkflowEventNodeSucceeded, NodeID: runflowNode.NodeID, RunflowNodeID: runflowNode.ID,
-		Attempt: runflowNode.Attempt, Payload: map[string]any{"auto_approved": true, "status": RunflowNodeSuccess},
+		Payload: map[string]any{"auto_approved": true, "status": RunflowNodeSuccess},
 		CreatedAt: now,
 	}); err != nil {
 		return RunflowNode{}, false, err

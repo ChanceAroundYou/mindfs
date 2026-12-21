@@ -43,11 +43,15 @@ type ContinueRequestRecord struct {
 	Status         string
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
-	// PrevAttemptID 新 attempt 链接的原记录（显式重试时），普通留言为空。
+	// PrevAttemptID 历史 attempt 模型时代的重试链接（显式重试时写入），
+	// 唯一节点模型后不再产生新值；保留字段只为读出旧 continue_requests 行。
 	PrevAttemptID string
 }
 
 // RunflowNodeRecord 是 node_runs 行的内存形态。
+//
+// Attempt 只服务 legacy node_runs 影子行（WP-03 兼容，该表仍是 attempt 模型）；
+// canonical runflow_nodes 唯一节点模型没有 attempt，workflow 来源的记录为 0。
 type RunflowNodeRecord struct {
 	ID         string
 	TaskID     string

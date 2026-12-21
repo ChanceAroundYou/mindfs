@@ -18,7 +18,7 @@ func TestRecordRouterToolStepForRunPreservesHistoricalNodeAttempt(t *testing.T) 
 	if _, err := f.store.SetRunflowSessionKey(ctx, run.ID, "session-old"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.store.UpsertRunflowNode(ctx, RunflowNode{ID: "node-run-old", RunID: run.ID, NodeID: "agent-1", Attempt: 2, Status: RunflowNodeSuccess, SessionKey: "session-old"}); err != nil {
+	if err := f.store.UpsertRunflowNode(ctx, RunflowNode{ID: "node-run-old", RunID: run.ID, NodeID: "agent-1", Status: RunflowNodeSuccess, SessionKey: "session-old"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.svc.recordRouterActivityStepForRun(ctx, f.root.ID, "session-old", "turn-old", "tool:call-old", RouterStepKindTool, 1, "historical", run.ID); err != nil {
@@ -28,7 +28,7 @@ func TestRecordRouterToolStepForRunPreservesHistoricalNodeAttempt(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(events) != 1 || events[0].RunID != run.ID || events[0].NodeID != "agent-1" || events[0].Attempt != 2 {
+	if len(events) != 1 || events[0].RunID != run.ID || events[0].NodeID != "agent-1" {
 		t.Fatalf("historical event=%+v", events)
 	}
 }
@@ -41,7 +41,7 @@ func TestRecordRouterToolStepUsesCallIdentityAndDeduplicates(t *testing.T) {
 	if _, err := f.store.SetRunflowSessionKey(ctx, run.ID, "session-1"); err != nil {
 		t.Fatalf("SetRunflowSessionKey: %v", err)
 	}
-	f.addRunflowNode(t, RunflowNode{ID: "node-run-1", RunID: run.ID, NodeID: "agent-1", Attempt: 1, Status: RunflowNodeRunning, SessionKey: "session-1"})
+	f.addRunflowNode(t, RunflowNode{ID: "node-run-1", RunID: run.ID, NodeID: "agent-1", Status: RunflowNodeRunning, SessionKey: "session-1"})
 	if err := f.svc.RecordRouterToolStep(ctx, f.root.ID, "session-1", "turn-1", "provider-call-7", 3, "run tests"); err != nil {
 		t.Fatalf("RecordRouterToolStep: %v", err)
 	}
@@ -55,8 +55,8 @@ func TestRecordRouterToolStepUsesCallIdentityAndDeduplicates(t *testing.T) {
 	if len(events) != 1 || events[0].StepID != "tool:provider-call-7" || events[0].StepKind != RouterStepKindTool {
 		t.Fatalf("tool events = %+v, want one Tool Step keyed by provider call id", events)
 	}
-	if events[0].NodeID != "agent-1" || events[0].Attempt != 1 {
-		t.Fatalf("tool event envelope = node %q attempt %d, want agent-1 attempt 1", events[0].NodeID, events[0].Attempt)
+	if events[0].NodeID != "agent-1" {
+		t.Fatalf("tool event envelope = node %q, want agent-1", events[0].NodeID)
 	}
 }
 
@@ -67,7 +67,7 @@ func TestRecordRouterFileStepUsesCanonicalPathIdentityAndDeduplicates(t *testing
 	if _, err := f.store.SetRunflowSessionKey(ctx, run.ID, "session-1"); err != nil {
 		t.Fatalf("SetRunflowSessionKey: %v", err)
 	}
-	f.addRunflowNode(t, RunflowNode{ID: "node-run-1", RunID: run.ID, NodeID: "agent-1", Attempt: 1, Status: RunflowNodeRunning, SessionKey: "session-1"})
+	f.addRunflowNode(t, RunflowNode{ID: "node-run-1", RunID: run.ID, NodeID: "agent-1", Status: RunflowNodeRunning, SessionKey: "session-1"})
 	if err := f.svc.RecordRouterFileStep(ctx, f.root.ID, "session-1", "turn-1", "src/a.go", 4, "edited file"); err != nil {
 		t.Fatalf("RecordRouterFileStep: %v", err)
 	}
@@ -81,8 +81,8 @@ func TestRecordRouterFileStepUsesCanonicalPathIdentityAndDeduplicates(t *testing
 	if len(events) != 1 || events[0].StepID != "file:src/a.go" || events[0].StepKind != RouterStepKindFile {
 		t.Fatalf("file events = %+v, want one File Step keyed by canonical path", events)
 	}
-	if events[0].NodeID != "agent-1" || events[0].Attempt != 1 {
-		t.Fatalf("file event envelope = node %q attempt %d, want agent-1 attempt 1", events[0].NodeID, events[0].Attempt)
+	if events[0].NodeID != "agent-1" {
+		t.Fatalf("file event envelope = node %q, want agent-1", events[0].NodeID)
 	}
 }
 
@@ -289,7 +289,7 @@ func TestRouterEventSourcesRunFailedAgainAfterRetry(t *testing.T) {
 	f.markOwned(t, "task-1", "run-1", "decision-1")
 	f.setTaskStatus(t, "task-1", StatusFail)
 	f.addRunflowNode(t, RunflowNode{ID: "run-1:agent-1::0:1", RunID: "run-1", NodeID: "agent-1",
-		Attempt: 1, Status: RunflowNodeFail})
+		Status: RunflowNodeFail})
 
 	first := f.scan(t, now)
 	if len(first.Produced) != 1 || first.Produced[0].Kind != RouterEventRunFailed {
@@ -300,13 +300,14 @@ func TestRouterEventSourcesRunFailedAgainAfterRetry(t *testing.T) {
 	}
 
 	// 另一节点已进入重试，但旧失败尚未清除，不能把旧失败当作新的一波。
-	f.addRunflowNode(t, RunflowNode{ID: "other-retry", RunID: "run-1", NodeID: "other", Attempt: 2, Status: RunflowNodeRunning})
+	f.addRunflowNode(t, RunflowNode{ID: "other-retry", RunID: "run-1", NodeID: "other", Status: RunflowNodeRunning})
 	if mid := f.scan(t, now.Add(time.Second)); len(mid.Produced) != 0 {
 		t.Fatalf("unrelated retry emitted %d new events", len(mid.Produced))
 	}
-	// 监管重试开了 attempt 2，又失败：任务与投影重新落回 fail。
-	f.addRunflowNode(t, RunflowNode{ID: "run-1:agent-1::0:2", RunID: "run-1", NodeID: "agent-1",
-		Attempt: 2, PrevAttemptID: "run-1:agent-1::0:1", Status: RunflowNodeFail})
+	// 监管重试就地重排该行（代数推进），又失败：任务与投影重新落回 fail。
+	if _, err := f.store.db.Exec(`UPDATE runflow_nodes SET execution_gen=1 WHERE id=?`, "run-1:agent-1::0:1"); err != nil {
+		t.Fatalf("bump generation: %v", err)
+	}
 	second := f.scan(t, now.Add(time.Minute))
 	if len(second.Produced) != 1 || second.Produced[0].Kind != RouterEventRunFailed {
 		t.Fatalf("second scan produced %+v, want a second run_failed", second.Produced)
@@ -326,15 +327,15 @@ func TestRouterEventSourcesRunFailedAgainAfterRetry(t *testing.T) {
 	}
 }
 
-// 行为 3：gate waiting 每条 attempt 恰一条，重复物化不重复。
-func TestRouterEventSourcesGateWaitingPerAttempt(t *testing.T) {
+// 行为 3：gate waiting 每个等待实例恰一条，重复物化不重复；实例来自就地重排的代数。
+func TestRouterEventSourcesGateWaitingPerWaitInstance(t *testing.T) {
 	f := newRouterEventFixture(t)
 	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
 	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"gate-1": RunflowNodeWaitingUser})
 	f.markOwned(t, "task-1", "run-1", "decision-1")
 	f.setTaskStatus(t, "task-1", StatusWaitingUser)
 	f.addRunflowNode(t, RunflowNode{ID: "run-1:gate-1::0:1", RunID: "run-1", NodeID: "gate-1",
-		Attempt: 1, Status: RunflowNodeWaitingUser})
+		Status: RunflowNodeWaitingUser})
 
 	res := f.scan(t, now)
 	if len(res.Produced) != 1 || res.Produced[0].Kind != RouterEventGateWaiting {
@@ -343,20 +344,22 @@ func TestRouterEventSourcesGateWaitingPerAttempt(t *testing.T) {
 	if got := res.Produced[0].InstanceKey; got != "run-1:gate-1::0:1:1" {
 		t.Fatalf("instance key = %q, want <runflowNodeID>:1", got)
 	}
-	if res.Produced[0].Attempt != 1 {
-		t.Fatalf("attempt = %d, want 1", res.Produced[0].Attempt)
+	if res.Produced[0].Attempt != 0 {
+		t.Fatalf("attempt = %d, want 0 (delivery counter starts at zero)", res.Produced[0].Attempt)
 	}
 	if again := f.scan(t, now); len(again.Produced) != 0 {
 		t.Fatalf("repeat materialization produced %d, want 0", len(again.Produced))
 	}
-	f.addRunflowNode(t, RunflowNode{ID: "run-1:gate-1::0:2", RunID: "run-1", NodeID: "gate-1",
-		Attempt: 2, Status: RunflowNodeWaitingUser})
+	// 唯一 Node 模型：就地重排推进同一行的代数，再次 waiting 产生新实例键。
+	if _, err := f.store.db.Exec(`UPDATE runflow_nodes SET execution_gen=1 WHERE id=?`, "run-1:gate-1::0:1"); err != nil {
+		t.Fatalf("bump generation: %v", err)
+	}
 	res = f.scan(t, now)
-	if len(res.Produced) != 1 || res.Produced[0].InstanceKey != "run-1:gate-1::0:2:2" {
-		t.Fatalf("second attempt produced = %+v", res.Produced)
+	if len(res.Produced) != 1 || res.Produced[0].InstanceKey != "run-1:gate-1::0:1:2" {
+		t.Fatalf("requeued wait produced = %+v", res.Produced)
 	}
 	if rows := f.list(t, "task-1"); len(rows) != 2 {
-		t.Fatalf("gate rows = %d, want 2 (one per attempt)", len(rows))
+		t.Fatalf("gate rows = %d, want 2 (one per wait instance)", len(rows))
 	}
 }
 
@@ -435,10 +438,10 @@ func TestRouterEventRunflowNodeForSessionSkipsRunSharedSession(t *testing.T) {
 	}
 	for _, nodeID := range []string{"agent-1", "agent-2"} {
 		f.addRunflowNode(t, RunflowNode{ID: "run-1:" + nodeID + "::0:1", RunID: "run-1", NodeID: nodeID,
-			Attempt: 1, Status: RunflowNodeRunning, SessionKey: "sess-shared", StartedAt: base})
+			Status: RunflowNodeRunning, SessionKey: "sess-shared", StartedAt: base})
 	}
 	f.addRunflowNode(t, RunflowNode{ID: "run-1:gate-1::0:1", RunID: "run-1", NodeID: "gate-1",
-		Attempt: 1, Status: RunflowNodeRunning, SessionKey: "sess-gate", StartedAt: base})
+		Status: RunflowNodeRunning, SessionKey: "sess-gate", StartedAt: base})
 
 	node, err := routerEventRunflowNodeForSession(ctx, f.store, "run-1", "sess-shared")
 	if err != nil {

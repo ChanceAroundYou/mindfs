@@ -94,7 +94,7 @@ func TestRouterJourneyScenario1VagueTaskInvestigatedThenCompleted(t *testing.T) 
 	if len(inspectRun) != 1 {
 		t.Fatalf("router_inspect_runflow calls = %d, want 1", len(inspectRun))
 	}
-	for _, want := range []string{"investigate", "fix", `"status":"success"`, `"attempt":1`, "fix 完成"} {
+	for _, want := range []string{"investigate", "fix", `"status":"success"`, "fix 完成"} {
 		if !strings.Contains(inspectRun[0].Output, want) {
 			t.Fatalf("router_inspect_runflow output missing %q: %s", want, inspectRun[0].Output)
 		}

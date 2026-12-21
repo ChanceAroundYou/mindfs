@@ -13,7 +13,7 @@ import (
 func TestAnswerWaitingNodeReadsTheRowNotTheProjection(t *testing.T) {
 	ctx := context.Background()
 	svc, _, store, task, run := answerHarness(t, "run-answer-stale-projection")
-	orig, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0, 1)
+	orig, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0)
 	if err != nil {
 		t.Fatalf("RunflowNodeByKey: %v", err)
 	}
@@ -35,7 +35,7 @@ func TestAnswerWaitingNodeReadsTheRowNotTheProjection(t *testing.T) {
 func TestAnswerWaitingNodeStillRejectsSupersededRun(t *testing.T) {
 	ctx := context.Background()
 	svc, _, store, task, run := answerHarness(t, "run-answer-superseded")
-	orig, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0, 1)
+	orig, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0)
 	if err != nil {
 		t.Fatalf("RunflowNodeByKey: %v", err)
 	}

@@ -35,7 +35,7 @@ func TestBriefRunCarriesNodeCards(t *testing.T) {
 		t.Fatalf("node cards = %+v, want two cards", brief.LatestRun)
 	}
 	failed, pending := brief.LatestRun.Nodes[0], brief.LatestRun.Nodes[1]
-	if failed.NodeID != "execute" || failed.Kind != NodeKindAgent || failed.Status != RunflowNodeUnknown || failed.Attempt != 1 {
+	if failed.NodeID != "execute" || failed.Kind != NodeKindAgent || failed.Status != RunflowNodeUnknown {
 		t.Fatalf("failed card = %+v", failed)
 	}
 	if !strings.Contains(failed.Summary, "502") {
@@ -44,7 +44,7 @@ func TestBriefRunCarriesNodeCards(t *testing.T) {
 	if !hasBriefNodeAction(failed, "resume_node") || !hasBriefNodeAction(failed, "update_node") {
 		t.Fatalf("failed card actions = %v, want resume_node + update_node", failed.Actions)
 	}
-	if pending.NodeID != "verify" || pending.Status != RunflowNodePending || pending.Attempt != 0 {
+	if pending.NodeID != "verify" || pending.Status != RunflowNodePending {
 		t.Fatalf("pending card = %+v", pending)
 	}
 	if !hasBriefNodeAction(pending, "cancel_node") || !hasBriefNodeAction(pending, "update_node") {
@@ -134,7 +134,6 @@ func TestCapSituationBriefTrimsNodeCards(t *testing.T) {
 			NodeID:  "n" + string(rune('a'+i)),
 			Kind:    NodeKindAgent,
 			Status:  RunflowNodeFail,
-			Attempt: 1,
 			Summary: strings.Repeat("x", routerBriefNodeExcerpt),
 		})
 	}

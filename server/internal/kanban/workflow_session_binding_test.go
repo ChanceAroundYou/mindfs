@@ -103,7 +103,7 @@ func TestExplicitSessionBindingReachesExecution(t *testing.T) {
 		"prompt":          "do",
 		"session_binding": map[string]any{"mode": "session_id", "session_id": "sess-9"},
 	}}
-	if _, err := svc.StartWorkflowNode(ctx, store, run, node, RunflowNode{ID: "nr-1", RunID: run.ID, NodeID: "a", Attempt: 1}); err != nil {
+	if _, err := svc.StartWorkflowNode(ctx, store, run, node, RunflowNode{ID: "nr-1", RunID: run.ID, NodeID: "a"}); err != nil {
 		t.Fatalf("start: %v", err)
 	}
 	if runner.exec.BoundSessionKey != "sess-9" {
@@ -141,7 +141,7 @@ func TestFirstExecutableNodeEstablishesTaskMainSession(t *testing.T) {
 	run := seedSessionBindingRun(t, ctx, store, task.ID)
 
 	first := WorkflowNode{ID: "a", Name: "A", Kind: NodeKindAgent, Params: map[string]any{"prompt": "do"}}
-	if _, err := svc.StartWorkflowNode(ctx, store, run, first, RunflowNode{ID: "nr-a1", RunID: run.ID, NodeID: "a", Attempt: 1}); err != nil {
+	if _, err := svc.StartWorkflowNode(ctx, store, run, first, RunflowNode{ID: "nr-a1", RunID: run.ID, NodeID: "a"}); err != nil {
 		t.Fatalf("first node: %v", err)
 	}
 	got, err := store.GetTask(ctx, task.ID)
@@ -156,7 +156,7 @@ func TestFirstExecutableNodeEstablishesTaskMainSession(t *testing.T) {
 	second := WorkflowNode{ID: "b", Name: "B", Kind: NodeKindAgent, Params: map[string]any{
 		"prompt": "do", "session_binding": "new",
 	}}
-	if _, err := svc.StartWorkflowNode(ctx, store, run, second, RunflowNode{ID: "nr-b1", RunID: run.ID, NodeID: "b", Attempt: 1}); err != nil {
+	if _, err := svc.StartWorkflowNode(ctx, store, run, second, RunflowNode{ID: "nr-b1", RunID: run.ID, NodeID: "b"}); err != nil {
 		t.Fatalf("second node: %v", err)
 	}
 	got, _ = store.GetTask(ctx, task.ID)
@@ -195,7 +195,7 @@ func TestRunflowMainBindingNoLongerSharesSession(t *testing.T) {
 	bound := WorkflowNode{ID: "a", Name: "A", Kind: NodeKindAgent, Params: map[string]any{
 		"prompt": "do", "session_binding": "runflow_main",
 	}}
-	if _, err := svc.StartWorkflowNode(ctx, store, run, bound, RunflowNode{ID: "nr-a1", RunID: run.ID, NodeID: "a", Attempt: 1}); err != nil {
+	if _, err := svc.StartWorkflowNode(ctx, store, run, bound, RunflowNode{ID: "nr-a1", RunID: run.ID, NodeID: "a"}); err != nil {
 		t.Fatalf("node a: %v", err)
 	}
 	nodeB := WorkflowNode{ID: "b", Name: "B", Kind: NodeKindAgent, Params: map[string]any{
@@ -204,7 +204,7 @@ func TestRunflowMainBindingNoLongerSharesSession(t *testing.T) {
 		WorkflowNodeSessionStrategyParam:     SessionStrategySpecified,
 		WorkflowNodeSpecifiedSessionKeyParam: "sess-shared",
 	}}
-	if _, err := svc.StartWorkflowNode(ctx, store, run, nodeB, RunflowNode{ID: "nr-b1", RunID: run.ID, NodeID: "b", Attempt: 1}); err != nil {
+	if _, err := svc.StartWorkflowNode(ctx, store, run, nodeB, RunflowNode{ID: "nr-b1", RunID: run.ID, NodeID: "b"}); err != nil {
 		t.Fatalf("node b: %v", err)
 	}
 	if len(runner.execs) != 2 {

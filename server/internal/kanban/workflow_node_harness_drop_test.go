@@ -36,8 +36,8 @@ func TestHarnessColumnDropBacksUpBeforeDeleting(t *testing.T) {
 	if _, err := store.db.Exec(`ALTER TABLE runflow_nodes ADD COLUMN harness TEXT NOT NULL DEFAULT ''`); err != nil {
 		t.Fatalf("re-add legacy column: %v", err)
 	}
-	seed := `INSERT INTO runflow_nodes(id,run_id,node_id,attempt,agent,harness,model,status,created_at,updated_at) ` +
-		`VALUES('nr-legacy','run-1','a',1,'claude','claude','sonnet','success','2026-12-18T00:00:00Z','2026-12-18T00:00:00Z')`
+	seed := `INSERT INTO runflow_nodes(id,run_id,node_id,agent,harness,model,status,created_at,updated_at) ` +
+		`VALUES('nr-legacy','run-1','a','claude','claude','sonnet','success','2026-12-18T00:00:00Z','2026-12-18T00:00:00Z')`
 	if _, err := store.db.Exec(seed); err != nil {
 		t.Fatalf("seed legacy row: %v", err)
 	}

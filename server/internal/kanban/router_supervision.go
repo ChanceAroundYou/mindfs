@@ -118,7 +118,6 @@ type SupervisionNodeState struct {
 	RunflowNodeID string                 `json:"node_run_id"`
 	NodeKind      string                 `json:"node_kind,omitempty"`
 	Status        string                 `json:"status"`
-	Attempt       int                    `json:"attempt"`
 	IdleSeconds   int                    `json:"idle_seconds,omitempty"`
 	RetriesUsed   int                    `json:"retries_used,omitempty"`
 	StartedAt     string                 `json:"started_at,omitempty"`
@@ -192,13 +191,14 @@ func (s *Service) supervisionObservation(ctx context.Context, store *TaskStore, 
 		ActionBudget:      cfg.MaxActionsPerHour,
 		RunActionBudget:   cfg.MaxActionsPerRun,
 	}
-	// 同一节点可能有多次 attempt：水位只认最新一条，重试次数 = 最新 attempt - 1。
+	// 唯一 Node 模型：每个节点至多一行（Loop 行就地轮换迭代），水位只认那一行；
+	// 重试次数读节点行上的确定性计数 supervision_retries（见 supervisionRetriesUsed）。
 	latest := map[string]RunflowNode{}
 	for _, nr := range runflowNodes {
-		prev, ok := latest[nr.NodeID]
-		if !ok || nr.Attempt > prev.Attempt {
-			latest[nr.NodeID] = nr
+		if _, ok := latest[nr.NodeID]; ok {
+			continue
 		}
+		latest[nr.NodeID] = nr
 	}
 	var lastProgress time.Time
 	noteProgress := func(at time.Time) {
@@ -234,7 +234,6 @@ func (s *Service) supervisionObservation(ctx context.Context, store *TaskStore, 
 			RunflowNodeID: nr.ID,
 			NodeKind:      node.Kind,
 			Status:        nr.Status,
-			Attempt:       nr.Attempt,
 		}
 		if used := supervisionRetriesUsed(runflowNodes, nr.NodeID); used > 0 {
 			state.RetriesUsed = used

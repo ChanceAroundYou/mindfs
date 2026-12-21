@@ -329,8 +329,8 @@ func TestWorkflowNodeRestartAfterAgentDoneResumesMergeOnce(t *testing.T) {
 	// 生产路径在 merge 前写下的持久证据。
 	if _, err := f.store.AppendRunflowEvent(ctx, RunflowEvent{
 		RunID: f.run.ID, Type: WorkflowEventNodeAgentDone, NodeID: f.node.ID,
-		RunflowNodeID: nr.ID, Attempt: nr.Attempt,
-		Payload: map[string]any{"output": map[string]any{"summary": "done"}},
+		RunflowNodeID: nr.ID,
+		Payload:       map[string]any{"output": map[string]any{"summary": "done"}},
 	}); err != nil {
 		t.Fatalf("append agent-done: %v", err)
 	}
@@ -398,8 +398,8 @@ func TestWorkflowRecoveryResumeMergeWakesDownstream(t *testing.T) {
 	commitInDir(t, lease.RootPath, "feature.txt", "x\n", "work")
 	if _, err := f.store.AppendRunflowEvent(ctx, RunflowEvent{
 		RunID: f.run.ID, Type: WorkflowEventNodeAgentDone, NodeID: f.node.ID,
-		RunflowNodeID: nr.ID, Attempt: nr.Attempt,
-		Payload: map[string]any{"output": map[string]any{"summary": "done"}},
+		RunflowNodeID: nr.ID,
+		Payload:       map[string]any{"output": map[string]any{"summary": "done"}},
 	}); err != nil {
 		t.Fatalf("append agent-done: %v", err)
 	}
@@ -414,7 +414,7 @@ func TestWorkflowRecoveryResumeMergeWakesDownstream(t *testing.T) {
 	if err := f.svc.WaitRunflowIdle(idle, f.root.ID, "restart-next-task"); err != nil {
 		t.Fatalf("WaitRunflowIdle: %v", err)
 	}
-	downstream, err := f.store.RunflowNodeByKey(ctx, f.run.ID, next.ID, "", 0, 1)
+	downstream, err := f.store.RunflowNodeByKey(ctx, f.run.ID, next.ID, "", 0)
 	if err != nil {
 		t.Fatalf("downstream RunflowNode: %v", err)
 	}

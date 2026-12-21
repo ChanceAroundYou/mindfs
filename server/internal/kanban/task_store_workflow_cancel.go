@@ -62,7 +62,7 @@ func (s *TaskStore) CancelRunflowNodeProjected(ctx context.Context, run *Runflow
 	}
 	if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
 		RunID: n.RunID, Type: WorkflowEventNodeCancelled, NodeID: n.NodeID, RunflowNodeID: n.ID,
-		Attempt: n.Attempt, Payload: payload, CreatedAt: now,
+		Payload: payload, CreatedAt: now,
 	}); err != nil {
 		return false, err
 	}

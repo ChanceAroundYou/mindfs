@@ -22,7 +22,7 @@ func seedBlockedRunflowNode(t *testing.T, store *TaskStore, run *Runflow, nodeID
 	if !ok {
 		t.Fatalf("graph has no node %q", nodeID)
 	}
-	nr := workflowAttemptRunflowNode(run, node)
+	nr := workflowTopLevelNode(run, node)
 	nr.Status = RunflowNodeWaitingUser
 	nr.Output = map[string]any{"outcome": "blocked", "reason": reason}
 	if _, _, err := store.CommitWorkflowNodeTransition(context.Background(), run, WorkflowNodeTransition{
@@ -30,29 +30,6 @@ func seedBlockedRunflowNode(t *testing.T, store *TaskStore, run *Runflow, nodeID
 		EventPayload: map[string]any{"outcome": "blocked", "reason": reason},
 	}); err != nil {
 		t.Fatalf("CommitWorkflowNodeTransition(%s): %v", nodeID, err)
-	}
-	return nr
-}
-
-// seedBlockedAttempt 在 seedBlockedRunflowNode 之上再落一行同节点的后续等待尝试，
-// 复现「历史行永久停在 waiting_user」的线上形态。
-func seedBlockedAttempt(t *testing.T, store *TaskStore, run *Runflow, nodeID, reason string, attempt int, prevID string) RunflowNode {
-	t.Helper()
-	node, ok := run.Graph.node(nodeID)
-	if !ok {
-		t.Fatalf("graph has no node %q", nodeID)
-	}
-	nr := workflowAttemptRunflowNode(run, node)
-	nr.ID = runflowNodeID(run.ID, nodeID, "", 0, attempt)
-	nr.Attempt = attempt
-	nr.PrevAttemptID = prevID
-	nr.Status = RunflowNodeWaitingUser
-	nr.Output = map[string]any{"outcome": "blocked", "reason": reason}
-	if _, _, err := store.CommitWorkflowNodeTransition(context.Background(), run, WorkflowNodeTransition{
-		RunflowNode: nr, EventType: WorkflowEventNodeBlocked,
-		EventPayload: map[string]any{"outcome": "blocked", "reason": reason},
-	}); err != nil {
-		t.Fatalf("CommitWorkflowNodeTransition(%s#%d): %v", nodeID, attempt, err)
 	}
 	return nr
 }
@@ -166,24 +143,24 @@ func TestRouterAnswerWaitingNodeToolGate(t *testing.T) {
 		}
 	})
 
-	// 同一节点反复 blocked 时历史行都停在 waiting_user。工具必须绑定该节点的
-	// **最新**尝试：绑定旧行会让服务把每条新答复都当成上一次的重放（#152）。
-	t.Run("repeated_waiting_rows_bind_latest_attempt", func(t *testing.T) {
+	// #152 的历史形态（旧行永久停在 waiting_user + 新行）在唯一 Node 模型下
+	// 不存在：节点只有一行。答复仍必须绑定那一行 —— 目标为空 / 节点名 / 行 ID
+	// 都解析到同一行，绑定错行会让答复被当成上一次的重放。
+	t.Run("unique_row_binds_regardless_of_target_form", func(t *testing.T) {
 		store, _, run, _ := newWorkflowCommentFixture(t, "task-answer-repeat", "run-answer-repeat", workflowCommentTestGraph)
-		seedBlockedRunflowNode(t, store, run, "build", "先选 A 还是 B")
-		latest := seedBlockedAttempt(t, store, run, "build", "再确认范围", 2, runflowNodeID(run.ID, "build", "", 0, 1))
+		blocked := seedBlockedRunflowNode(t, store, run, "build", "先选 A 还是 B")
 		if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusWaitingUser, false); err != nil {
 			t.Fatalf("UpdateTaskStatus: %v", err)
 		}
 		brief := briefFor(t, store, run.TaskID)
-		for _, name := range []string{"", "build", runflowNodeID(run.ID, "build", "", 0, 1)} {
+		for _, name := range []string{"", "build", runflowNodeID(run.ID, "build", "", 0)} {
 			env := &routerToolEnv{store: store, brief: brief, collector: newRouterTurnCollector(RouterConfig{})}
 			if err := answerToolHandler(t, env)(name); err != nil {
 				t.Fatalf("answer target %q: %v", name, err)
 			}
 			actions := env.collector.snapshot()
-			if len(actions) != 1 || actions[0].RunflowNodeID != latest.ID {
-				t.Fatalf("target %q recorded %#v, want the latest attempt %s", name, actions, latest.ID)
+			if len(actions) != 1 || actions[0].RunflowNodeID != blocked.ID {
+				t.Fatalf("target %q recorded %#v, want the unique row %s", name, actions, blocked.ID)
 			}
 		}
 	})
@@ -269,7 +246,7 @@ func TestRouterAnswerWaitingNodeNamesTargetEvenWhileAGateWaits(t *testing.T) {
 		if !ok {
 			t.Fatalf("graph has no node %q", nodeID)
 		}
-		nr := workflowAttemptRunflowNode(run, node)
+		nr := workflowTopLevelNode(run, node)
 		nr.Status = RunflowNodeWaitingUser
 		nr.Output = map[string]any{"outcome": "blocked", "reason": reason}
 		if _, _, err := store.CommitWorkflowNodeTransition(ctx, run, WorkflowNodeTransition{

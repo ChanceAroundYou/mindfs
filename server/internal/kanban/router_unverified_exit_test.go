@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -25,12 +26,11 @@ func unverifiedRunflowNode(t *testing.T, svc *Service, store *TaskStore, root fs
 		"changes": []string{"server/main.go"},
 	}
 	nr := insertRunflowNode(t, svc, store, root, RunflowNode{
-		ID:      runflowNodeID(run.ID, nodeID, "", 0, attempt),
-		RunID:   run.ID,
-		NodeID:  nodeID,
-		Attempt: attempt,
-		Status:  RunflowNodeSuccess,
-		Output:  output,
+		ID:     runflowNodeID(run.ID, nodeID, "", 0),
+		RunID:  run.ID,
+		NodeID: nodeID,
+		Status: RunflowNodeSuccess,
+		Output: output,
 	})
 	row, err := store.RunflowNodeByID(context.Background(), nr.ID)
 	if err != nil {
@@ -147,7 +147,7 @@ func TestSettlingUnverifiedNodeUnblocksTheCompletionContract(t *testing.T) {
 	// Router 定论后落到库里的那一行：状态不变，unverified 清掉。
 	ctx := context.Background()
 	must(t, f.store.UpsertRunflowNode(ctx, RunflowNode{
-		ID: "run-c-build-1", RunID: f.run.ID, NodeID: "build", Attempt: 1, Status: RunflowNodeSuccess,
+		ID: fmt.Sprintf("%s-build", f.run.ID), RunID: f.run.ID, NodeID: "build", Status: RunflowNodeSuccess,
 		Output: map[string]any{"outcome": "done", "summary": "转换器兜底出来的结论",
 			"verified_by": "会话里活干完了"},
 	}), "UpsertRunflowNode")

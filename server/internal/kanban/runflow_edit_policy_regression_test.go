@@ -119,7 +119,7 @@ func TestRunflowPatchConditionRepairsConditionInPlace(t *testing.T) {
 	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
 		t.Fatalf("first AdvanceRunflow: %v", err)
 	}
-	first, err := store.RunflowNodeByKey(ctx, run.ID, "c", "", 0, 1)
+	first, err := store.RunflowNodeByKey(ctx, run.ID, "c", "", 0)
 	if err != nil {
 		t.Fatalf("condition attempt 1: %v", err)
 	}
@@ -184,10 +184,14 @@ func TestRunflowPatchRunningNodeAllowsModelOnlyAndRejectsPrompt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListRunflowNodes: %v", err)
 	}
+	executeRows := 0
 	for _, row := range rows {
-		if row.NodeID == "execute" && row.Attempt != 1 {
-			t.Fatalf("model-only config opened a new attempt: %+v", row)
+		if row.NodeID == "execute" {
+			executeRows++
 		}
+	}
+	if executeRows != 1 {
+		t.Fatalf("model-only config created extra RunflowNode rows: %+v", rows)
 	}
 
 	prompt := cloneWorkflowNode(updated)
@@ -207,7 +211,7 @@ func TestRunflowPatchRunningNodeAllowsModelOnlyAndRejectsPrompt(t *testing.T) {
 func TestEditRunflowSkippedNodeRequeuesInPlace(t *testing.T) {
 	ctx := context.Background()
 	svc, store, run, _ := newRunflowEditFixture(t)
-	skipped := RunflowNode{ID: "nr-s1", RunID: run.ID, NodeID: "build", Attempt: 1, Status: RunflowNodeSkipped}
+	skipped := RunflowNode{ID: "nr-s1", RunID: run.ID, NodeID: "build", Status: RunflowNodeSkipped}
 	if err := store.UpsertRunflowNode(ctx, skipped); err != nil {
 		t.Fatalf("UpsertRunflowNode: %v", err)
 	}
@@ -224,7 +228,7 @@ func TestEditRunflowSkippedNodeRequeuesInPlace(t *testing.T) {
 func TestEditRunflowRollsBackWhenNodeResetFails(t *testing.T) {
 	ctx := context.Background()
 	svc, store, run, _ := newRunflowEditFixture(t)
-	old := RunflowNode{ID: "failed", RunID: run.ID, NodeID: "build", Attempt: 1, Status: RunflowNodeFail, SessionKey: "bound"}
+	old := RunflowNode{ID: "failed", RunID: run.ID, NodeID: "build", Status: RunflowNodeFail, SessionKey: "bound"}
 	must(t, store.UpsertRunflowNode(ctx, old), "seed")
 	run.NodeStates["build"] = RunflowNodeFail
 	must(t, store.SaveRunflow(ctx, run), "save")

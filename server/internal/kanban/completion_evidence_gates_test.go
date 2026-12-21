@@ -104,7 +104,7 @@ func TestLoopOnlyNodeHasRealEvidenceVerdict(t *testing.T) {
 	}}
 	f := newCompletionFixture(t, contract)
 	must(t, f.store.UpsertRunflowNode(ctx, RunflowNode{
-		ID: "run-c-build-loop-1", RunID: f.run.ID, NodeID: "build", Attempt: 1,
+		ID: "run-c-build-loop-1", RunID: f.run.ID, NodeID: "build",
 		LoopPath: "/loop", Iteration: 1, Status: RunflowNodeSuccess,
 		Output: map[string]any{"outcome": "done"},
 	}), "UpsertRunflowNode")

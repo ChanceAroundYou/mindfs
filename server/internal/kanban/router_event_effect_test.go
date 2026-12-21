@@ -155,7 +155,7 @@ func TestRuntimeSilentReason(t *testing.T) {
 	agent := newEventPromptRouterAgent(scriptedRouterCall{tool: "router_stay_silent", args: map[string]any{"reason": reason}})
 	f.svc.SetRouterAgent(agent)
 	f.addRun(t, "task-1", "run-silent", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeSuccess})
-	f.addRunflowNode(t, RunflowNode{ID: "nr-silent", RunID: "run-silent", NodeID: "agent-1", Attempt: 1,
+	f.addRunflowNode(t, RunflowNode{ID: "nr-silent", RunID: "run-silent", NodeID: "agent-1",
 		Status: RunflowNodeSuccess, Output: map[string]any{"summary": "启动对账完成"}})
 	f.setTaskStatus(t, "task-1", StatusSuccess)
 	user := f.addUserActivity(t, "uact-silent")
@@ -200,7 +200,7 @@ func TestRuntimeEventSynthesizedSayIsProgress(t *testing.T) {
 	agent := &scriptedRouterAgent{final: body}
 	f.svc.SetRouterAgent(agent)
 	f.addRun(t, "task-1", "run-synth", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeSuccess})
-	f.addRunflowNode(t, RunflowNode{ID: "nr-synth", RunID: "run-synth", NodeID: "agent-1", Attempt: 1,
+	f.addRunflowNode(t, RunflowNode{ID: "nr-synth", RunID: "run-synth", NodeID: "agent-1",
 		Status: RunflowNodeSuccess, Output: map[string]any{"summary": "完成"}})
 	f.setTaskStatus(t, "task-1", StatusSuccess)
 	user := f.addUserActivity(t, "uact-synth")
@@ -234,9 +234,9 @@ func TestRuntimeEventPromptTraceability(t *testing.T) {
 	f.addRun(t, "task-1", "run-trace", WorkflowTriggeredByUser, map[string]string{
 		"agent-1": RunflowNodeSuccess, "agent-2": RunflowNodeSuccess,
 	})
-	f.addRunflowNode(t, RunflowNode{ID: "nr-trace-1", RunID: "run-trace", NodeID: "agent-1", Attempt: 1,
+	f.addRunflowNode(t, RunflowNode{ID: "nr-trace-1", RunID: "run-trace", NodeID: "agent-1",
 		Status: RunflowNodeSuccess, Output: map[string]any{"summary": "登录页已改好"}})
-	f.addRunflowNode(t, RunflowNode{ID: "nr-trace-2", RunID: "run-trace", NodeID: "agent-2", Attempt: 1,
+	f.addRunflowNode(t, RunflowNode{ID: "nr-trace-2", RunID: "run-trace", NodeID: "agent-2",
 		Status: RunflowNodeSuccess, Output: map[string]any{"summary": "补了三条测试"}})
 	f.setTaskStatus(t, "task-1", StatusSuccess)
 	user := f.addUserActivity(t, "uact-trace")

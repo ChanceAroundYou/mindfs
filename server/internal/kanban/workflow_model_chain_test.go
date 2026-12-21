@@ -35,12 +35,12 @@ func startFailedClaudeAttempt(t *testing.T, taskID, runID string) (*TaskStore, *
 	}
 	nr := RunflowNode{
 		ID: "nr-execute-1", RunID: run.ID, NodeID: "execute",
-		Iteration: 0, Attempt: 1, Status: RunflowNodeQueued,
+		Iteration: 0, Status: RunflowNodeQueued,
 	}
 	if _, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, nr); err == nil {
 		t.Fatal("RunWorkflowNodeAttempt: want the scripted failure")
 	}
-	failed, err := store.RunflowNodeByKey(ctx, run.ID, "execute", "", 0, 1)
+	failed, err := store.RunflowNodeByKey(ctx, run.ID, "execute", "", 0)
 	if err != nil {
 		t.Fatalf("RunflowNodeByKey: %v", err)
 	}
@@ -104,12 +104,12 @@ func TestAnsweredWaitingRunflowNodeModelDerivesFromCurrentRunGraph(t *testing.T)
 	}
 	nr := RunflowNode{
 		ID: "nr-execute-1", RunID: run.ID, NodeID: "execute",
-		Iteration: 0, Attempt: 1, Status: RunflowNodeQueued,
+		Iteration: 0, Status: RunflowNodeQueued,
 	}
 	if _, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, nr); err != nil {
 		t.Fatalf("RunWorkflowNodeAttempt: %v", err)
 	}
-	waiting, err := store.RunflowNodeByKey(ctx, run.ID, "execute", "", 0, 1)
+	waiting, err := store.RunflowNodeByKey(ctx, run.ID, "execute", "", 0)
 	if err != nil {
 		t.Fatalf("RunflowNodeByKey: %v", err)
 	}
@@ -183,7 +183,7 @@ func TestRetryRunflowNodeKeepsDroppedModelForFallbackConnector(t *testing.T) {
 	}
 	original := RunflowNode{
 		ID: "nr-execute-1", RunID: run.ID, NodeID: "execute",
-		Iteration: 0, Attempt: 1, Status: RunflowNodeFail,
+		Iteration: 0, Status: RunflowNodeFail,
 		Agent: resolved.Agent, Model: resolved.Model,
 		CapabilityBasis: basis,
 	}

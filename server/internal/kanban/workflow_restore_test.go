@@ -13,12 +13,11 @@ func TestRestoreRunflowNode(t *testing.T) {
 
 	// 创建一个 cancelled 节点
 	cancelledNode := RunflowNode{
-		ID:        runflowNodeID(run.ID, "node-1", "", 0, 1),
+		ID:        runflowNodeID(run.ID, "node-1", "", 0),
 		RunID:     run.ID,
 		NodeID:    "node-1",
 		LoopPath:  "",
 		Iteration: 0,
-		Attempt:   1,
 		Status:    RunflowNodeCancelled,
 	}
 	insertRunflowNode(t, svc, store, root, cancelledNode)
@@ -48,12 +47,11 @@ func TestRestoreRunflowNodeAudit(t *testing.T) {
 	ctx := context.Background()
 
 	node := RunflowNode{
-		ID:        runflowNodeID(run.ID, "node-audit", "", 0, 1),
+		ID:        runflowNodeID(run.ID, "node-audit", "", 0),
 		RunID:     run.ID,
 		NodeID:    "node-audit",
 		LoopPath:  "",
 		Iteration: 0,
-		Attempt:   1,
 		Status:    RunflowNodeCancelled,
 	}
 	insertRunflowNode(t, svc, store, root, node)

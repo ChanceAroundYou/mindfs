@@ -52,7 +52,7 @@ func newBoundRunningNode(t *testing.T, f *routerEventFixture, run *Runflow, sess
 		t.Fatalf("SetRunflowSessionKey: %v", err)
 	}
 	if err := f.store.UpsertRunflowNode(ctx, RunflowNode{
-		ID: "node-run-live", RunID: run.ID, NodeID: "agent-1", Attempt: 1,
+		ID: "node-run-live", RunID: run.ID, NodeID: "agent-1",
 		Status: RunflowNodeRunning, SessionKey: sessionKey,
 	}); err != nil {
 		t.Fatalf("UpsertRunflowNode: %v", err)

@@ -27,11 +27,10 @@ func commitTestNodeStatus(t *testing.T, store *TaskStore, runID, nodeID, status 
 		t.Fatalf("RunflowByID: %v", err)
 	}
 	nr := RunflowNode{
-		ID:      runflowNodeID(runID, nodeID, "", 0, 1),
-		RunID:   runID,
-		NodeID:  nodeID,
-		Attempt: 1,
-		Status:  status,
+		ID:     runflowNodeID(runID, nodeID, "", 0),
+		RunID:  runID,
+		NodeID: nodeID,
+		Status: status,
 	}
 	if _, _, err := store.CommitWorkflowNodeTransition(ctx, run, WorkflowNodeTransition{
 		RunflowNode: nr, EventType: "node_" + status,

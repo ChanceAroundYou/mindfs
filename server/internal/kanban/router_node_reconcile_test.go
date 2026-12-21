@@ -27,7 +27,7 @@ func TestReconcileNodeStateAlignsProjectionToTheRow(t *testing.T) {
 	if got := reloaded.NodeStates["build"]; got != RunflowNodeRunning {
 		t.Fatalf("projection = %q, want running", got)
 	}
-	row, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0, 1)
+	row, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0)
 	if err != nil {
 		t.Fatalf("RunflowNodeByKey: %v", err)
 	}

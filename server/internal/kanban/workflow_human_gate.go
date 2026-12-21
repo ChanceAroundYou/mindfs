@@ -50,7 +50,7 @@ func (s *Service) ResolveWorkflowHumanGateAs(ctx context.Context, rootID, taskID
 	if node.Kind != NodeKindHumanGate {
 		return RunflowNode{}, fmt.Errorf("workflow node %q is %s, not human_gate", nodeID, node.Kind)
 	}
-	runflowNode, err := store.RunflowNodeByKey(ctx, run.ID, nodeID, "", 0, 1)
+	runflowNode, err := store.RunflowNodeByKey(ctx, run.ID, nodeID, "", 0)
 	if err != nil {
 		return RunflowNode{}, err
 	}

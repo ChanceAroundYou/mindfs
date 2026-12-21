@@ -6,11 +6,11 @@ import (
 	"time"
 )
 
-// RebindWorkflowNodeSession 把已收尾但未成功的 attempt 行重绑到另一个会话
+// RebindWorkflowNodeSession 把已收尾但未成功的节点行重绑到另一个会话
 // （G-ZM P1.3，#78 恢复）。与 BindWorkflowNodeSession 的区别：那条只服务
-// running 行的启动落盘；这条只认终态非成功行（failed/unknown/cancelled），
-// 且必须仍是该节点最新 attempt —— 旧 attempt 与成功行不许改。只改 session_key
-// 一行事实，不动节点投影、不自动续跑。
+// running 行的启动落盘；这条只认终态非成功行（failed/unknown/cancelled）。
+// 唯一节点模型下一个节点一行，CAS 条件（id + gen + binding_version）即全部
+// 护栏。只改 session_key 一行事实，不动节点投影、不自动续跑。
 func (s *TaskStore) RebindWorkflowNodeSession(ctx context.Context, runflowNode RunflowNode, sessionKey string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -19,10 +19,9 @@ func (s *TaskStore) RebindWorkflowNodeSession(ctx context.Context, runflowNode R
 	defer tx.Rollback()
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	res, err := tx.ExecContext(ctx, `UPDATE runflow_nodes SET session_key=?, binding_version=binding_version+1, updated_at=?
-WHERE id=? AND status IN (?,?,?) AND run_id=? AND node_id=? AND session_key=? AND binding_version=? AND execution_gen=?
-  AND attempt = (SELECT MAX(attempt) FROM runflow_nodes WHERE run_id=? AND node_id=?)`,
+WHERE id=? AND status IN (?,?,?) AND run_id=? AND node_id=? AND session_key=? AND binding_version=? AND execution_gen=?`,
 		sessionKey, now, runflowNode.ID, RunflowNodeFail, RunflowNodeUnknown, RunflowNodeCancelled,
-		runflowNode.RunID, runflowNode.NodeID, runflowNode.SessionKey, runflowNode.BindingVersion, runflowNode.ExecutionGen, runflowNode.RunID, runflowNode.NodeID)
+		runflowNode.RunID, runflowNode.NodeID, runflowNode.SessionKey, runflowNode.BindingVersion, runflowNode.ExecutionGen)
 	if err != nil {
 		return err
 	}
@@ -31,11 +30,11 @@ WHERE id=? AND status IN (?,?,?) AND run_id=? AND node_id=? AND session_key=? AN
 		return err
 	}
 	if changed != 1 {
-		return fmt.Errorf("workflow node run %s cannot rebind session: not the latest unfinished attempt", runflowNode.ID)
+		return fmt.Errorf("workflow node run %s cannot rebind session: stale row state", runflowNode.ID)
 	}
 	if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
 		RunID: runflowNode.RunID, Type: WorkflowEventNodeSessionBound, NodeID: runflowNode.NodeID, RunflowNodeID: runflowNode.ID,
-		Attempt: runflowNode.Attempt, Payload: map[string]any{"session_key": sessionKey, "previous_session_key": runflowNode.SessionKey, "rebind": true},
+		Payload: map[string]any{"session_key": sessionKey, "previous_session_key": runflowNode.SessionKey, "rebind": true},
 	}); err != nil {
 		return err
 	}

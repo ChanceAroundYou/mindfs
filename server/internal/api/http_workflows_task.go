@@ -80,8 +80,8 @@ func (h *HTTPHandler) handleTaskRunflowEdit(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	// 服务层编辑：未完成节点（fail/cancelled/unknown/waiting_user）放宽为可编辑，
-	// 编辑即开新 RunflowNode attempt 并继续调度；修订号由服务层返回权威值（编辑 +1，
-	// 每个新建 attempt 的投影复位再 +1）。
+	// 编辑即就地重排唯一节点行并继续调度；修订号由服务层返回权威值（编辑 +1，
+	// 每次重排的投影复位再 +1）。
 	revision, err := svc.EditRunflowGraph(r.Context(), rootID, taskID, req.Revision, req.Graph)
 	// 已完成节点的编辑是显式拒绝（422），不与修订号冲突（409）混在一起：
 	// 前者说明图里哪些节点不可动，后者让客户端改用权威修订号重试。
@@ -107,9 +107,9 @@ func (h *HTTPHandler) handleTaskRunflowEdit(w http.ResponseWriter, r *http.Reque
 	respondJSON(w, http.StatusOK, map[string]any{"ok": true, "revision": revision})
 }
 
-// handleTaskRunflowNodeRetry is the explicit D9 recovery action: it creates
-// a new attempt linked to the failed/unknown RunflowNode. It never rewrites the
-// original row, its output, or the comment that was bound to it.
+// handleTaskRunflowNodeRetry is the explicit D9 recovery action: it requeues
+// the failed/unknown RunflowNode row in place. It never rewrites the original
+// row's output or the comment that was bound to it.
 func (h *HTTPHandler) handleTaskRunflowNodeRetry(w http.ResponseWriter, r *http.Request) {
 	svc, ok := h.kanbanService(w)
 	if !ok {
@@ -124,7 +124,7 @@ func (h *HTTPHandler) handleTaskRunflowNodeRetry(w http.ResponseWriter, r *http.
 		respondError(w, http.StatusBadRequest, errInvalidRequest("root_id required"))
 		return
 	}
-	runflowNode, err := svc.CreateWorkflowNodeAttempt(r.Context(), req.RootID, chi.URLParam(r, "id"), chi.URLParam(r, "runflowNodeID"), req.Reason)
+	runflowNode, err := svc.RetryWorkflowNode(r.Context(), req.RootID, chi.URLParam(r, "id"), chi.URLParam(r, "runflowNodeID"), req.Reason)
 	if err != nil {
 		switch {
 		case errors.Is(err, kanban.ErrRunflowNodeNotFound):

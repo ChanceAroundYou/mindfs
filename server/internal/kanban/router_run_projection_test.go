@@ -37,7 +37,7 @@ func TestProjectRouterRunFromSessionSettlementCarriesNodeMetadata(t *testing.T) 
 	f := newRouterEventFixture(t)
 	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeSuccess})
 	f.addRunflowNode(t, RunflowNode{ID: "run-1:agent-1::0:1", RunID: "run-1", NodeID: "agent-1",
-		Attempt: 1, Status: RunflowNodeSuccess, SessionKey: "sess-node", Agent: "reviewer",
+		Status: RunflowNodeSuccess, SessionKey: "sess-node", Agent: "reviewer",
 		Model: "gpt-5"})
 
 	inserted, err := f.svc.SettleSessionTurn(ctx, f.root.ID, TurnSettledInput{

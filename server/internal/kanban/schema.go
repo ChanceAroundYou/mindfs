@@ -390,15 +390,15 @@ CREATE INDEX IF NOT EXISTS idx_runflows_task ON runflows(task_id);
 CREATE INDEX IF NOT EXISTS idx_runflows_task_created ON runflows(task_id,created_at DESC);
 CREATE TABLE IF NOT EXISTS runflow_nodes (
  id TEXT PRIMARY KEY, run_id TEXT NOT NULL, node_id TEXT NOT NULL, loop_path TEXT NOT NULL DEFAULT '',
- iteration INTEGER NOT NULL DEFAULT 0, attempt INTEGER NOT NULL DEFAULT 1,
+ iteration INTEGER NOT NULL DEFAULT 0,
  agent TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '',
  capability_basis TEXT NOT NULL DEFAULT '',
  session_key TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, input_json TEXT NOT NULL DEFAULT '{}',
  output_json TEXT NOT NULL DEFAULT '{}', started_at TEXT NOT NULL DEFAULT '', finished_at TEXT NOT NULL DEFAULT '',
- prev_attempt_id TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+ created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
  worktree_id TEXT NOT NULL DEFAULT '', worktree_path TEXT NOT NULL DEFAULT '', worktree_branch TEXT NOT NULL DEFAULT '',
  not_before TEXT NOT NULL DEFAULT '', last_output_at TEXT NOT NULL DEFAULT '',
- UNIQUE(run_id,node_id,loop_path,iteration,attempt)
+ UNIQUE(run_id,node_id,loop_path,iteration)
 );
 CREATE INDEX IF NOT EXISTS idx_runflow_nodes_run ON runflow_nodes(run_id,created_at);
 `

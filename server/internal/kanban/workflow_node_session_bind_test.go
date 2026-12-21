@@ -8,8 +8,8 @@ import (
 )
 
 // G-ZM P1.3：set_node_session 把一个已存在且属于同 task/root 的会话绑到一个
-// 未成功收尾节点的最新 attempt 行上（#78 恢复）。语义（2026-12-15 确认）：
-// 只改最新 attempt 行的 SessionKey，不改 MainSessionKey、不自动 resume；
+// 未成功收尾节点的唯一行上（#78 恢复）。语义（2026-12-15 确认）：
+// 只改该行的 SessionKey，不改 MainSessionKey、不自动 resume；
 // 不在关联会话集的 session_key 直接拒绝，绝不凭字符串信任落库。
 
 func latestAttemptRow(t *testing.T, store *TaskStore, runID, nodeID string) RunflowNode {
@@ -24,7 +24,7 @@ func latestAttemptRow(t *testing.T, store *TaskStore, runID, nodeID string) Runf
 		if row.NodeID != nodeID {
 			continue
 		}
-		if !found || row.Attempt >= latest.Attempt {
+		if !found || row.ExecutionGen >= latest.ExecutionGen {
 			latest, found = row, true
 		}
 	}

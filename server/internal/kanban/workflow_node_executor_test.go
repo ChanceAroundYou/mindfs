@@ -47,7 +47,7 @@ func TestWorkflowAgentNodeUsesWorkflowRunner(t *testing.T) {
 		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	node := run.Graph.Nodes[0]
-	runflowNode := RunflowNode{ID: "nr-build", RunID: run.ID, NodeID: "build", LoopPath: "l/2", Iteration: 1, Attempt: 2, Status: RunflowNodeQueued}
+	runflowNode := RunflowNode{ID: "nr-build", RunID: run.ID, NodeID: "build", LoopPath: "l/2", Iteration: 1, Status: RunflowNodeQueued}
 
 	wf := &fakeWorkflowNodeRunner{result: WorkflowNodeResult{Outcome: WorkflowNodeDone, Output: map[string]any{"summary": "ok"}}}
 	svc := NewService(nil)
@@ -63,7 +63,7 @@ func TestWorkflowAgentNodeUsesWorkflowRunner(t *testing.T) {
 	}
 	got := wf.exec
 	if got.RunflowNode.ID != runflowNode.ID || got.RunflowNode.RunID != run.ID || got.RunflowNode.NodeID != node.ID ||
-		got.RunflowNode.LoopPath != "l/2" || got.RunflowNode.Iteration != 1 || got.RunflowNode.Attempt != 2 {
+		got.RunflowNode.LoopPath != "l/2" || got.RunflowNode.Iteration != 1 {
 		t.Fatalf("runner received RunflowNode %#v, want exact identity %#v", got.RunflowNode, runflowNode)
 	}
 	if got.RunflowNode.SessionKey != "wf-session-1" || got.Prompt != "实现登录页" || got.SessionStrategy != SessionStrategyNew {
@@ -96,7 +96,7 @@ func TestWorkflowNodeExplicitNewSessionOverridesSpecifiedPolicy(t *testing.T) {
 		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	node := run.Graph.Nodes[0]
-	runflowNode := RunflowNode{ID: "nr-new-session", RunID: run.ID, NodeID: "build", Attempt: 2, Status: RunflowNodeQueued,
+	runflowNode := RunflowNode{ID: "nr-new-session", RunID: run.ID, NodeID: "build", Status: RunflowNodeQueued,
 		Input: map[string]any{workflowNodeSessionModeKey: RouterSessionModeNew}}
 	wf := &fakeWorkflowNodeRunner{result: WorkflowNodeResult{Outcome: WorkflowNodeDone, Output: map[string]any{"summary": "ok"}}}
 	svc := NewService(nil)

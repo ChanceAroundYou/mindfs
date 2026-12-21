@@ -169,7 +169,7 @@ func (s *Service) insertRouterEventForRunWithStep(ctx context.Context, store *Ta
 // emitRouterEvent 是生命周期钩子的薄封装：判定该 Run 是否 Router-owned，
 // 不满足就静默返回（不报错、不写事件）。结算窗口内的钩子也走它，保证与扫描
 // 完全同一套判据。
-func (s *Service) emitRouterEvent(ctx context.Context, store *TaskStore, runID string, kind RouterEventKind, instanceKey, userActivityID, turnID, sourceDecisionID string, attempt int, payload any) error {
+func (s *Service) emitRouterEvent(ctx context.Context, store *TaskStore, runID string, kind RouterEventKind, instanceKey, userActivityID, turnID, sourceDecisionID string, payload any) error {
 	if s == nil || store == nil {
 		return errors.New("kanban service and task store required")
 	}
@@ -214,7 +214,7 @@ func (s *Service) emitRouterEvent(ctx context.Context, store *TaskStore, runID s
 	}
 	now := time.Now().UTC()
 	instanceKey = strings.TrimSpace(instanceKey)
-	wave, failedNode, err := routerEventInstanceAttempt(ctx, store, run.ID, kind, attempt, nil)
+	wave, failedNode, err := routerEventInstanceWave(ctx, store, run.ID, kind, nil)
 	if err != nil {
 		return err
 	}
@@ -224,7 +224,7 @@ func (s *Service) emitRouterEvent(ctx context.Context, store *TaskStore, runID s
 			return err
 		}
 	}
-	_, _, err = s.insertRouterEventForRun(ctx, store, task, run, origin, kind, instanceKey, attempt, extra, turnID, now, failedNode)
+	_, _, err = s.insertRouterEventForRun(ctx, store, task, run, origin, kind, instanceKey, 0, extra, turnID, now, failedNode)
 	return err
 }
 
@@ -243,7 +243,7 @@ func (s *Service) emitRunTerminalRouterEvent(ctx context.Context, store *TaskSto
 	if kind == "" {
 		return
 	}
-	if err := s.emitRouterEvent(ctx, store, run.ID, kind, "", "", "", "", 0, nil); err != nil {
+	if err := s.emitRouterEvent(ctx, store, run.ID, kind, "", "", "", "", nil); err != nil {
 		log.Printf("[kanban/router-events] terminal hook run=%s kind=%s err=%v", run.ID, kind, err)
 	}
 }
@@ -260,7 +260,7 @@ func (s *Service) emitOperatorOutcomeRouterEvent(ctx context.Context, store *Tas
 	default:
 		return
 	}
-	if err := s.emitRouterEvent(ctx, store, runID, kind, "", "", "", "", 0, nil); err != nil {
+	if err := s.emitRouterEvent(ctx, store, runID, kind, "", "", "", "", nil); err != nil {
 		log.Printf("[kanban/router-events] operator hook run=%s status=%s err=%v", runID, status, err)
 	}
 }

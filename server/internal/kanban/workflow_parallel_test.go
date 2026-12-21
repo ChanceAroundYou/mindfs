@@ -162,10 +162,9 @@ func TestParallelBranchesRespectNodeHold(t *testing.T) {
 	runner := &overlapWorkflowRunner{hold: 10 * time.Millisecond}
 	svc.SetWorkflowNodeRunner(runner)
 	held := RunflowNode{
-		ID:        runflowNodeID(run.ID, "b", "", 0, 1),
+		ID:        runflowNodeID(run.ID, "b", "", 0),
 		RunID:     run.ID,
 		NodeID:    "b",
-		Attempt:   1,
 		Status:    RunflowNodeQueued,
 		NotBefore: time.Now().UTC().Add(10 * time.Minute).Format(time.RFC3339),
 	}

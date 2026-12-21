@@ -284,7 +284,7 @@ func (f *activityServiceFixture) seedRunState(t *testing.T, nodeState, runflowNo
 	}
 	if err := f.tasks.UpsertRunflowNode(ctx, RunflowNode{
 		ID: run.ID + ":agent-1::1:1", RunID: run.ID, NodeID: "agent-1",
-		Attempt: 1, Status: runflowNodeStatus, FinishedAt: time.Now().UTC(),
+		Status: runflowNodeStatus, FinishedAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatalf("UpsertRunflowNode: %v", err)
 	}
@@ -377,7 +377,7 @@ func TestActivityService_NewMessageAfterCompletedRunStartsFreshTurn(t *testing.T
 	}
 	if err := f.tasks.UpsertRunflowNode(ctx, RunflowNode{
 		ID: oldRun.ID + ":agent-1::1:1", RunID: oldRun.ID, NodeID: "agent-1",
-		Attempt: 1, Status: RunflowNodeSuccess, Output: output, FinishedAt: time.Now().UTC(),
+		Status: RunflowNodeSuccess, Output: output, FinishedAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatalf("UpsertRunflowNode: %v", err)
 	}

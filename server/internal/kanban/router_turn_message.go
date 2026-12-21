@@ -254,13 +254,7 @@ func routerEvidenceText(evd *RouterBriefEvidence) string {
 	for _, node := range evd.Nodes {
 		fmt.Fprintf(&b, "\n- %s[%s]", node.NodeID, node.Status)
 		if node.Kind != "" {
-			fmt.Fprintf(&b, "（%s", node.Kind)
-			if node.Attempt > 0 {
-				fmt.Fprintf(&b, "，第 %d 次", node.Attempt)
-			}
-			b.WriteString("）")
-		} else if node.Attempt > 0 {
-			fmt.Fprintf(&b, "（第 %d 次）", node.Attempt)
+			fmt.Fprintf(&b, "（%s）", node.Kind)
 		}
 		if node.LoopPath != "" {
 			fmt.Fprintf(&b, " 回路 %s", node.LoopPath)
@@ -407,9 +401,6 @@ func routerNodeStateLine(group string, node SupervisionNodeState) string {
 	fmt.Fprintf(&b, "[%s] %s", group, node.NodeID)
 	if node.Status != "" {
 		fmt.Fprintf(&b, " %s", node.Status)
-	}
-	if node.Attempt > 0 {
-		fmt.Fprintf(&b, "（第 %d 次）", node.Attempt)
 	}
 	if node.IdleSeconds > 0 {
 		fmt.Fprintf(&b, " 空闲 %d 秒", node.IdleSeconds)

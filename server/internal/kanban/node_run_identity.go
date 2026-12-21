@@ -9,10 +9,10 @@ import (
 
 // RunflowNodeSource 说明一条 RunflowNode 身份由哪张表承载。
 //
-// canonical 是 runflow_nodes（(run_id,node_id,loop_path,iteration,attempt)
-// 唯一键 + id 主键，承载 Workflow Runtime 的执行身份）；legacy 是 WP-03 的
-// node_runs 影子行（只有 task 级 session 绑定，没有 run/node 归属）。两者都
-// 必须可读：旧留言/恢复数据不能被新运行时丢掉。
+// canonical 是 runflow_nodes（(run_id,node_id,loop_path,iteration) 唯一键 +
+// id 主键，承载 Workflow Runtime 的执行身份）；legacy 是 WP-03 的 node_runs
+// 影子行（只有 task 级 session 绑定，没有 run/node 归属）。两者都必须可读：
+// 旧留言/恢复数据不能被新运行时丢掉。
 type RunflowNodeSource string
 
 const (
@@ -46,12 +46,12 @@ func resolveRunflowNode(ctx context.Context, store *TaskStore, id string) (Runfl
 	var rec RunflowNodeRecord
 	var createdAt, updatedAt string
 	err := store.db.QueryRowContext(ctx, `
-SELECT n.id, r.task_id, COALESCE(t.root_id,''), n.session_key, n.status, n.attempt, n.created_at, n.updated_at
+SELECT n.id, r.task_id, COALESCE(t.root_id,''), n.session_key, n.status, n.created_at, n.updated_at
 FROM runflow_nodes n
 JOIN runflows r ON r.id = n.run_id
 LEFT JOIN tasks t ON t.id = r.task_id
 WHERE n.id=?`, id).Scan(
-		&rec.ID, &rec.TaskID, &rec.RootID, &rec.SessionKey, &rec.Status, &rec.Attempt, &createdAt, &updatedAt)
+		&rec.ID, &rec.TaskID, &rec.RootID, &rec.SessionKey, &rec.Status, &createdAt, &updatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return RunflowNodeRecord{}, false, nil
 	}

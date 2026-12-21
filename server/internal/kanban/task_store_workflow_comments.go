@@ -114,8 +114,8 @@ func waitingCommentTargetTx(ctx context.Context, tx *sql.Tx, runID, expected str
 	}
 	var n RunflowNode
 	if err := tx.QueryRowContext(ctx,
-		`SELECT id,run_id,node_id,loop_path,iteration,attempt,session_key,status FROM runflow_nodes WHERE id=? AND run_id=?`,
-		expected, runID).Scan(&n.ID, &n.RunID, &n.NodeID, &n.LoopPath, &n.Iteration, &n.Attempt, &n.SessionKey, &n.Status); err != nil {
+		`SELECT id,run_id,node_id,loop_path,iteration,session_key,status FROM runflow_nodes WHERE id=? AND run_id=?`,
+		expected, runID).Scan(&n.ID, &n.RunID, &n.NodeID, &n.LoopPath, &n.Iteration, &n.SessionKey, &n.Status); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return RunflowNode{}, false, nil
 		}
@@ -123,15 +123,6 @@ func waitingCommentTargetTx(ctx context.Context, tx *sql.Tx, runID, expected str
 	}
 	if n.Status != RunflowNodeWaitingUser || n.LoopPath != "" || states[n.NodeID] != RunflowNodeWaitingUser {
 		return RunflowNode{}, false, nil
-	}
-	var newer int
-	if err := tx.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM runflow_nodes WHERE run_id=? AND node_id=? AND loop_path=? AND attempt>?`,
-		runID, n.NodeID, n.LoopPath, n.Attempt).Scan(&newer); err != nil {
-		return RunflowNode{}, false, err
-	}
-	if newer > 0 {
-		return RunflowNode{}, false, nil // a later attempt is the live waiting candidate
 	}
 	node, ok := workflowNodeByID(graph, n.NodeID)
 	if !ok || node.Kind != NodeKindAgent {

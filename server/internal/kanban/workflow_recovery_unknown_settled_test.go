@@ -162,7 +162,7 @@ func TestStartupRecoveryRequeueKeepsReplyRunning(t *testing.T) {
 	})
 	// execute 已经跑完，verify 只是排了队（还没发出去）：重启后重排，这一轮继续。
 	commitTestNodeStatus(t, store, run.ID, "execute", RunflowNodeSuccess)
-	queued := RunflowNode{ID: runflowNodeID(run.ID, "verify", "", 0, 1), RunID: run.ID, NodeID: "verify", Attempt: 1, Status: RunflowNodeQueued}
+	queued := RunflowNode{ID: runflowNodeID(run.ID, "verify", "", 0), RunID: run.ID, NodeID: "verify", Status: RunflowNodeQueued}
 	if _, won, err := store.ClaimRunflowNode(ctx, queued); err != nil || !won {
 		t.Fatalf("ClaimRunflowNode(verify) won=%v err=%v", won, err)
 	}

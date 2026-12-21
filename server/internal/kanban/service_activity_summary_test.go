@@ -22,7 +22,7 @@ func TestSettleWorkflowReplyNeverStoresLongNodeOutput(t *testing.T) {
 	}
 	if err := f.tasks.UpsertRunflowNode(ctx, RunflowNode{
 		ID: run.ID + ":agent-1::1:1", RunID: run.ID, NodeID: "agent-1",
-		Attempt: 1, Status: RunflowNodeSuccess, Output: map[string]any{"summary": long},
+		Status: RunflowNodeSuccess, Output: map[string]any{"summary": long},
 		FinishedAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatalf("UpsertRunflowNode: %v", err)
@@ -131,7 +131,7 @@ func seedSettledRun(t *testing.T, f *activityServiceFixture, raw string) (*Runfl
 	run, act := f.seedRunState(t, RunflowNodeSuccess, RunflowNodeSuccess, StatusSuccess)
 	if err := f.tasks.UpsertRunflowNode(ctx, RunflowNode{
 		ID: run.ID + ":agent-1::1:1", RunID: run.ID, NodeID: "agent-1",
-		Attempt: 1, Status: RunflowNodeSuccess, Output: map[string]any{"summary": raw},
+		Status: RunflowNodeSuccess, Output: map[string]any{"summary": raw},
 		FinishedAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatalf("UpsertRunflowNode: %v", err)

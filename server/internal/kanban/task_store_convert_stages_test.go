@@ -227,7 +227,7 @@ func TestLegacyImportRunDoesNotBlockNewRunOrRecovery(t *testing.T) {
 	if _, err := (&Service{}).recoverRunflowsOnStartup(ctx, root.ID, store, nil); err != nil {
 		t.Fatalf("recover: %v", err)
 	}
-	node, err := store.RunflowNodeByKey(ctx, legacyRun.ID, "stage-1", "", 0, 1)
+	node, err := store.RunflowNodeByKey(ctx, legacyRun.ID, "stage-1", "", 0)
 	if err != nil {
 		t.Fatalf("legacy node run: %v", err)
 	}

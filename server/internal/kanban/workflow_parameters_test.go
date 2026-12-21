@@ -240,7 +240,7 @@ func TestSaveWorkflowParameterizesSuccessfulRunAndKeepsSourceEvidence(t *testing
 		t.Fatalf("insert file step: %v", err)
 	}
 	if err := store.UpsertRunflowNode(ctx, RunflowNode{
-		ID: "nr-param-execute", RunID: run.ID, NodeID: "execute", Attempt: 1,
+		ID: "nr-param-execute", RunID: run.ID, NodeID: "execute",
 		Agent: "claude", Model: "sonnet", Status: RunflowNodeSuccess,
 		WorktreeBranch: "feature/login",
 	}); err != nil {

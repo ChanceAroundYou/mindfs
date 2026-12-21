@@ -135,7 +135,7 @@ func resolveSendToRunflowNode(ctx context.Context, store *TaskStore, runID, runf
 	}
 	var best RunflowNode
 	for _, r := range rows {
-		if r.NodeID == nodeID && (best.ID == "" || r.Attempt > best.Attempt) {
+		if r.NodeID == nodeID && best.ID == "" {
 			best = r
 		}
 	}

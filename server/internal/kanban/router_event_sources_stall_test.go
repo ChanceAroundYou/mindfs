@@ -14,7 +14,7 @@ func newStallFixture(t *testing.T, startedAt time.Time, sessionKey string) *rout
 	f.markOwned(t, "task-1", "run-1", "decision-1")
 	f.setTaskStatus(t, "task-1", StatusRunning)
 	f.addRunflowNode(t, RunflowNode{ID: "run-1:agent-1::0:1", RunID: "run-1", NodeID: "agent-1",
-		Attempt: 1, Status: RunflowNodeRunning, SessionKey: sessionKey, StartedAt: startedAt})
+		Status: RunflowNodeRunning, SessionKey: sessionKey, StartedAt: startedAt})
 	return f
 }
 
@@ -115,7 +115,7 @@ func TestRouterEventSourcesStallEnvelopeProjectsRunTrajectory(t *testing.T) {
 	f.markOwned(t, "task-1", "run-1", "decision-1")
 	f.setTaskStatus(t, "task-1", StatusRunning)
 	f.addRunflowNode(t, RunflowNode{ID: "run-1:agent-1::0:1", RunID: "run-1", NodeID: "agent-1",
-		Attempt: 1, Status: RunflowNodeRunning, SessionKey: "sess-agent", Agent: "implementer",
+		Status: RunflowNodeRunning, SessionKey: "sess-agent", Agent: "implementer",
 		Model: "sonnet", StartedAt: base.Add(-2 * time.Minute)})
 	f.svc.SetSessionRunningProbe(func(string) bool { return false })
 	f.scan(t, base)
@@ -167,10 +167,9 @@ func TestRouterEventSourcesRunFailedCarriesFailureNodeEnvelope(t *testing.T) {
 	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeFail})
 	f.markOwned(t, "task-1", "run-1", "decision-1")
 	f.setTaskStatus(t, "task-1", StatusFail)
+	// 唯一 Node 模型：失败信封直接取该行（一节点一行）。
 	f.addRunflowNode(t, RunflowNode{ID: "run-1:agent-1::0:1", RunID: "run-1", NodeID: "agent-1",
-		Attempt: 1, Status: RunflowNodeFail, Agent: "implementer", Model: "sonnet"})
-	f.addRunflowNode(t, RunflowNode{ID: "run-1:agent-1::0:2", RunID: "run-1", NodeID: "agent-1",
-		Attempt: 2, PrevAttemptID: "run-1:agent-1::0:1", Status: RunflowNodeFail, SessionKey: "sess-retry",
+		Status: RunflowNodeFail, SessionKey: "sess-retry",
 		Agent: "implementer", Model: "opus"})
 
 	res := f.scan(t, now)
@@ -186,7 +185,7 @@ func TestRouterEventSourcesRunFailedCarriesFailureNodeEnvelope(t *testing.T) {
 		t.Fatalf("failure envelope = %#v", ev)
 	}
 	if ev.Model != "opus" || ev.ArtifactRef != "session:sess-retry" {
-		t.Fatalf("latest attempt metadata = %#v, want attempt 2", ev)
+		t.Fatalf("failure node metadata = %#v, want the row model/session", ev)
 	}
 
 	projection, err := ProjectRouterRun(events)
@@ -194,6 +193,6 @@ func TestRouterEventSourcesRunFailedCarriesFailureNodeEnvelope(t *testing.T) {
 		t.Fatalf("ProjectRouterRun: %v", err)
 	}
 	if len(projection.Segments) != 1 || len(projection.Turns) != 1 || projection.Segments[0].Model != "opus" || projection.Turns[0].Model != "opus" {
-		t.Fatalf("projection = %#v, want attempt 2 model on segment and turn", projection)
+		t.Fatalf("projection = %#v, want the row model on segment and turn", projection)
 	}
 }

@@ -54,11 +54,11 @@ func s5RunflowNodesOf(t *testing.T, store *TaskStore, runID, nodeID string) int 
 func TestRetryRejectsSessionTheNodeNeverHeld(t *testing.T) {
 	ctx := context.Background()
 	svc, store, task, run := s5Harness(t, "run-s5-reject",
-		RunflowNode{ID: "nr-build", NodeID: "build", Attempt: 1, Status: RunflowNodeFail,
+		RunflowNode{ID: "nr-build", NodeID: "build", Status: RunflowNodeFail,
 			SessionKey: "sess-build", ExecutionGen: 1, BindingVersion: 1},
-		RunflowNode{ID: "nr-review", NodeID: "review", Attempt: 1, Status: RunflowNodeFail,
+		RunflowNode{ID: "nr-review", NodeID: "review", Status: RunflowNodeFail,
 			SessionKey: "sess-review", ExecutionGen: 1, BindingVersion: 1},
-		RunflowNode{ID: "nr-lint", NodeID: "lint", Attempt: 1, Status: RunflowNodeFail,
+		RunflowNode{ID: "nr-lint", NodeID: "lint", Status: RunflowNodeFail,
 			SessionKey: "", ExecutionGen: 1, BindingVersion: 1})
 
 	cases := []struct {
@@ -130,9 +130,9 @@ func nodeIDOf(runflowNodeID string) string {
 func TestAnswerWaitingNodeRejectsForeignSession(t *testing.T) {
 	ctx := context.Background()
 	svc, store, task, run := s5Harness(t, "run-s5-answer",
-		RunflowNode{ID: "nr-build", NodeID: "build", Attempt: 1, Status: RunflowNodeWaitingUser,
+		RunflowNode{ID: "nr-build", NodeID: "build", Status: RunflowNodeWaitingUser,
 			SessionKey: "sess-build", ExecutionGen: 1, BindingVersion: 1},
-		RunflowNode{ID: "nr-review", NodeID: "review", Attempt: 1, Status: RunflowNodeWaitingUser,
+		RunflowNode{ID: "nr-review", NodeID: "review", Status: RunflowNodeWaitingUser,
 			SessionKey: "sess-review", ExecutionGen: 1, BindingVersion: 1})
 
 	_, _, err := svc.AnswerWaitingWorkflowNodeWithSession(ctx, task.RootID, task.ID,
@@ -156,9 +156,9 @@ func TestAnswerWaitingNodeRejectsForeignSession(t *testing.T) {
 func TestRetryAfterFailureKeepsTheNodeSession(t *testing.T) {
 	ctx := context.Background()
 	svc, _, task, _ := s5Harness(t, "run-s5-retry",
-		RunflowNode{ID: "nr-build", NodeID: "build", Attempt: 1, Status: RunflowNodeFail,
+		RunflowNode{ID: "nr-build", NodeID: "build", Status: RunflowNodeFail,
 			SessionKey: "sess-build", ExecutionGen: 1, BindingVersion: 1},
-		RunflowNode{ID: "nr-review", NodeID: "review", Attempt: 1, Status: RunflowNodeFail,
+		RunflowNode{ID: "nr-review", NodeID: "review", Status: RunflowNodeFail,
 			SessionKey: "sess-review", ExecutionGen: 1, BindingVersion: 1})
 
 	retried, err := svc.RetryFailedWorkflowNode(ctx, task.RootID, task.ID, "nr-build", "重试")
@@ -205,7 +205,7 @@ func TestDetachedNodeResumeDoesNotReapplyInitialSessionPolicy(t *testing.T) {
 	}}
 
 	if _, err := svc.StartWorkflowNode(ctx, store, run, node,
-		RunflowNode{ID: "nr-first", RunID: run.ID, NodeID: "a", Attempt: 1}); err != nil {
+		RunflowNode{ID: "nr-first", RunID: run.ID, NodeID: "a"}); err != nil {
 		t.Fatalf("first start: %v", err)
 	}
 	if len(runner.execs) != 1 || runner.execs[0].BoundSessionKey != "sess-initial" {
@@ -214,7 +214,7 @@ func TestDetachedNodeResumeDoesNotReapplyInitialSessionPolicy(t *testing.T) {
 
 	// 解绑后的行：binding_version > 0 且当前会话为空。恢复时既不能复活首次绑定，
 	// 也不能被静默并进 Run 已经绑定的共享会话。
-	detached := RunflowNode{ID: "nr-detached", RunID: run.ID, NodeID: "a", Attempt: 2, BindingVersion: 1}
+	detached := RunflowNode{ID: "nr-detached", RunID: run.ID, NodeID: "a", BindingVersion: 1}
 	if _, err := svc.StartWorkflowNode(ctx, store, run, node, detached); err != nil {
 		t.Fatalf("resume after detach: %v", err)
 	}
@@ -241,7 +241,7 @@ func TestSettleSessionTurnRejectsResultFromSwitchedSession(t *testing.T) {
 	must(t, f.store.CreateRunflowAndSetEngine(ctx, run), "CreateRunflowAndSetEngine")
 
 	// 节点在 sess-old 上失败，binding_version=1。
-	failed := RunflowNode{ID: "nr-s5", RunID: run.ID, NodeID: "build", Attempt: 1,
+	failed := RunflowNode{ID: "nr-s5", RunID: run.ID, NodeID: "build",
 		Status: RunflowNodeFail, SessionKey: "sess-old", ExecutionGen: 1, BindingVersion: 1}
 	must(t, f.store.UpsertRunflowNode(ctx, failed), "UpsertRunflowNode")
 	owner := failed

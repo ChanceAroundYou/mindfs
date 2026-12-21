@@ -23,7 +23,7 @@ func prepareSharedMainTreeLease(t *testing.T, svc *Service, store *TaskStore, ru
 	t.Helper()
 	ctx := context.Background()
 	claimed, won, err := store.ClaimRunflowNode(ctx, RunflowNode{
-		ID: runflowNodeID, RunID: run.ID, NodeID: node.ID, Attempt: 1, Status: RunflowNodeQueued,
+		ID: runflowNodeID, RunID: run.ID, NodeID: node.ID, Status: RunflowNodeQueued,
 	})
 	if err != nil || !won {
 		t.Fatalf("ClaimRunflowNode %s won=%v err=%v", runflowNodeID, won, err)

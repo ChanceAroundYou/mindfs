@@ -236,12 +236,11 @@ func (s *Service) saveWorkflowLoopProjection(ctx context.Context, store *TaskSto
 
 func workflowLoopRunflowNode(run *Runflow, loop, inner WorkflowNode, iteration int, status string) RunflowNode {
 	return RunflowNode{
-		ID:        runflowNodeID(run.ID, inner.ID, loop.ID, iteration, 1),
+		ID:        runflowNodeID(run.ID, inner.ID, loop.ID, iteration),
 		RunID:     run.ID,
 		NodeID:    inner.ID,
 		LoopPath:  loop.ID,
 		Iteration: iteration,
-		Attempt:   1,
 		Status:    status,
 	}
 }
@@ -304,20 +303,19 @@ func (s *Service) projectWorkflowTaskStatus(ctx context.Context, store *TaskStor
 	return nil
 }
 
-// workflowAttemptRunflowNode builds the top-level attempt identity. Loop packages
-// will supply loop_path/iteration/attempt through their own keys.
-func workflowAttemptRunflowNode(run *Runflow, node WorkflowNode) RunflowNode {
+// workflowTopLevelNode builds the top-level node row identity. Loop packages
+// will supply loop_path/iteration through their own keys.
+func workflowTopLevelNode(run *Runflow, node WorkflowNode) RunflowNode {
 	return RunflowNode{
-		ID:      runflowNodeID(run.ID, node.ID, "", 0, 1),
+		ID:      runflowNodeID(run.ID, node.ID, "", 0),
 		RunID:   run.ID,
 		NodeID:  node.ID,
-		Attempt: 1,
 		Status:  RunflowNodeQueued,
 	}
 }
 
-func runflowNodeID(runID, nodeID, loopPath string, iteration, attempt int) string {
-	return fmt.Sprintf("%s:%s:%s:%d:%d", runID, nodeID, loopPath, iteration, attempt)
+func runflowNodeID(runID, nodeID, loopPath string, iteration int) string {
+	return fmt.Sprintf("%s:%s:%s:%d", runID, nodeID, loopPath, iteration)
 }
 
 // EvaluateWorkflowCondition implements the D6-confirmed expression root:

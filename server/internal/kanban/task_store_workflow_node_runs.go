@@ -16,16 +16,16 @@ var ErrRunflowNodeNotFound = errors.New("workflow node run not found on this tas
 // row is already somebody else's outcome", never as a reason to run a turn.
 var ErrRunflowNodeNotQueued = errors.New("workflow node run is not queued")
 
-const runflowNodeColumns = `id,run_id,node_id,loop_path,iteration,attempt,agent,model,capability_basis,session_key,binding_version,execution_gen,status,input_json,output_json,started_at,finished_at,prev_attempt_id,worktree_id,worktree_path,worktree_branch,not_before`
+const runflowNodeColumns = `id,run_id,node_id,loop_path,iteration,agent,model,capability_basis,session_key,binding_version,execution_gen,status,input_json,output_json,started_at,finished_at,worktree_id,worktree_path,worktree_branch,not_before`
 
 // runflowNodeColumnsQualified 是 join 查询用的列名变体：runflows 也有
 // id，裸列名会歧义。
-const runflowNodeColumnsQualified = `nr.id,nr.run_id,nr.node_id,nr.loop_path,nr.iteration,nr.attempt,nr.agent,nr.model,nr.capability_basis,nr.session_key,nr.binding_version,nr.execution_gen,nr.status,nr.input_json,nr.output_json,nr.started_at,nr.finished_at,nr.prev_attempt_id,nr.worktree_id,nr.worktree_path,nr.worktree_branch,nr.not_before`
+const runflowNodeColumnsQualified = `nr.id,nr.run_id,nr.node_id,nr.loop_path,nr.iteration,nr.agent,nr.model,nr.capability_basis,nr.session_key,nr.binding_version,nr.execution_gen,nr.status,nr.input_json,nr.output_json,nr.started_at,nr.finished_at,nr.worktree_id,nr.worktree_path,nr.worktree_branch,nr.not_before`
 
 func scanRunflowNode(row interface{ Scan(...any) error }) (*RunflowNode, error) {
 	var n RunflowNode
 	var input, output, started, finished string
-	if err := row.Scan(&n.ID, &n.RunID, &n.NodeID, &n.LoopPath, &n.Iteration, &n.Attempt, &n.Agent, &n.Model, &n.CapabilityBasis, &n.SessionKey, &n.BindingVersion, &n.ExecutionGen, &n.Status, &input, &output, &started, &finished, &n.PrevAttemptID, &n.WorktreeID, &n.WorktreePath, &n.WorktreeBranch, &n.NotBefore); err != nil {
+	if err := row.Scan(&n.ID, &n.RunID, &n.NodeID, &n.LoopPath, &n.Iteration, &n.Agent, &n.Model, &n.CapabilityBasis, &n.SessionKey, &n.BindingVersion, &n.ExecutionGen, &n.Status, &input, &output, &started, &finished, &n.WorktreeID, &n.WorktreePath, &n.WorktreeBranch, &n.NotBefore); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrRunflowNodeNotFound
 		}
@@ -48,10 +48,10 @@ func scanRunflowNode(row interface{ Scan(...any) error }) (*RunflowNode, error) 
 }
 
 // RunflowNodeByKey loads the canonical row for a RunflowNode unique key.
-func (s *TaskStore) RunflowNodeByKey(ctx context.Context, runID, nodeID, loopPath string, iteration, attempt int) (RunflowNode, error) {
+func (s *TaskStore) RunflowNodeByKey(ctx context.Context, runID, nodeID, loopPath string, iteration int) (RunflowNode, error) {
 	node, err := scanRunflowNode(s.db.QueryRowContext(ctx,
-		`SELECT `+runflowNodeColumns+` FROM runflow_nodes WHERE run_id=? AND node_id=? AND loop_path=? AND iteration=? AND attempt=?`,
-		runID, nodeID, loopPath, iteration, attempt))
+		`SELECT `+runflowNodeColumns+` FROM runflow_nodes WHERE run_id=? AND node_id=? AND loop_path=? AND iteration=?`,
+		runID, nodeID, loopPath, iteration))
 	if err != nil {
 		return RunflowNode{}, err
 	}
@@ -78,10 +78,6 @@ func (s *TaskStore) LatestWorkflowWorkerSession(ctx context.Context, taskID stri
 		 FROM runflow_nodes nr
 		 JOIN runflows wr ON wr.id = nr.run_id
 		 WHERE wr.task_id = ? AND nr.session_key <> ''
-         AND NOT EXISTS (SELECT 1 FROM runflow_nodes newer
-             WHERE newer.run_id=nr.run_id AND newer.node_id=nr.node_id
-             AND newer.loop_path=nr.loop_path AND newer.iteration=nr.iteration
-             AND newer.attempt>nr.attempt)
 		 ORDER BY nr.updated_at DESC, nr.id DESC LIMIT 1`,
 		strings.TrimSpace(taskID)))
 	if err != nil {
@@ -110,16 +106,13 @@ func (s *TaskStore) RunflowNodeBySessionKey(ctx context.Context, taskID, session
 }
 
 // ClaimRunflowNode atomically claims the unique RunflowNode key
-// (run_id,node_id,loop_path,iteration,attempt). Exactly one concurrent caller
+// (run_id,node_id,loop_path,iteration). Exactly one concurrent caller
 // gets claimed=true; every other caller receives the already-persisted row with
 // claimed=false. The claim is a single DB statement and never calls a Runner:
 // external turns start only after the caller observes claimed=true.
 func (s *TaskStore) ClaimRunflowNode(ctx context.Context, n RunflowNode) (RunflowNode, bool, error) {
 	if strings.TrimSpace(n.ID) == "" || strings.TrimSpace(n.RunID) == "" || strings.TrimSpace(n.NodeID) == "" {
 		return RunflowNode{}, false, errors.New("workflow node run id, run id and node id required")
-	}
-	if n.Attempt < 1 {
-		return RunflowNode{}, false, errors.New("workflow node run attempt must be >= 1")
 	}
 	if strings.TrimSpace(n.Status) == "" {
 		return RunflowNode{}, false, errors.New("workflow node run status required")
@@ -149,8 +142,8 @@ func (s *TaskStore) ClaimRunflowNode(ctx context.Context, n RunflowNode) (Runflo
 	result, err := advanceLoopNodeTx(ctx, tx, &n, input, output, started, finished, stamp)
 	if err == nil && result == nil {
 		result, err = tx.ExecContext(ctx,
-			`INSERT INTO runflow_nodes(id,run_id,node_id,loop_path,iteration,attempt,agent,model,capability_basis,session_key,binding_version,execution_gen,status,input_json,output_json,started_at,finished_at,prev_attempt_id,worktree_id,worktree_path,worktree_branch,not_before,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,node_id,loop_path,iteration,attempt) DO NOTHING`,
-			n.ID, n.RunID, n.NodeID, n.LoopPath, n.Iteration, n.Attempt, n.Agent, n.Model, n.CapabilityBasis, n.SessionKey, n.BindingVersion, n.ExecutionGen, n.Status, input, output, started, finished, n.PrevAttemptID, n.WorktreeID, n.WorktreePath, n.WorktreeBranch, n.NotBefore, stamp, stamp)
+			`INSERT INTO runflow_nodes(id,run_id,node_id,loop_path,iteration,agent,model,capability_basis,session_key,binding_version,execution_gen,status,input_json,output_json,started_at,finished_at,worktree_id,worktree_path,worktree_branch,not_before,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,node_id,loop_path,iteration) DO NOTHING`,
+			n.ID, n.RunID, n.NodeID, n.LoopPath, n.Iteration, n.Agent, n.Model, n.CapabilityBasis, n.SessionKey, n.BindingVersion, n.ExecutionGen, n.Status, input, output, started, finished, n.WorktreeID, n.WorktreePath, n.WorktreeBranch, n.NotBefore, stamp, stamp)
 	}
 	if err != nil {
 		return RunflowNode{}, false, err
@@ -163,7 +156,7 @@ func (s *TaskStore) ClaimRunflowNode(ctx context.Context, n RunflowNode) (Runflo
 		// 账本与 claim 同事务：没有 queued 事件的行等于没有赢家。
 		if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
 			RunID: n.RunID, Type: WorkflowEventNodeQueued, NodeID: n.NodeID, RunflowNodeID: n.ID,
-			Attempt: n.Attempt, Payload: map[string]any{
+			Payload: map[string]any{
 				"status": n.Status, "agent": n.Agent,
 				"model": n.Model, "capability_basis": n.CapabilityBasis,
 			}, CreatedAt: now,
@@ -178,7 +171,7 @@ func (s *TaskStore) ClaimRunflowNode(ctx context.Context, n RunflowNode) (Runflo
 	if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
 		return RunflowNode{}, false, err
 	}
-	existing, err := s.RunflowNodeByKey(ctx, n.RunID, n.NodeID, n.LoopPath, n.Iteration, n.Attempt)
+	existing, err := s.RunflowNodeByKey(ctx, n.RunID, n.NodeID, n.LoopPath, n.Iteration)
 	if err != nil {
 		return RunflowNode{}, false, err
 	}
@@ -218,7 +211,7 @@ func (s *TaskStore) BeginRunflowNode(ctx context.Context, runflowNode RunflowNod
 	}
 	if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
 		RunID: runflowNode.RunID, Type: WorkflowEventNodeStarted, NodeID: runflowNode.NodeID, RunflowNodeID: runflowNode.ID,
-		Attempt: runflowNode.Attempt, Payload: map[string]any{
+		Payload: map[string]any{
 			"agent": runflowNode.Agent,
 			"model": runflowNode.Model, "capability_basis": runflowNode.CapabilityBasis,
 		}, CreatedAt: startedAt,
@@ -251,7 +244,7 @@ func (s *TaskStore) BindWorkflowNodeSession(ctx context.Context, runflowNode Run
 	}
 	if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
 		RunID: runflowNode.RunID, Type: WorkflowEventNodeSessionBound, NodeID: runflowNode.NodeID, RunflowNodeID: runflowNode.ID,
-		Attempt: runflowNode.Attempt, Payload: map[string]any{"session_key": sessionKey},
+		Payload: map[string]any{"session_key": sessionKey},
 	}); err != nil {
 		return err
 	}
@@ -290,7 +283,7 @@ func (s *TaskStore) BindWorkflowNodeWorktree(ctx context.Context, runflowNode Ru
 	}
 	if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
 		RunID: runflowNode.RunID, Type: WorkflowEventNodeWorktreeBound, NodeID: runflowNode.NodeID, RunflowNodeID: runflowNode.ID,
-		Attempt: runflowNode.Attempt, Payload: map[string]any{
+		Payload: map[string]any{
 			"worktree_id": entry.WorktreeID, "path": entry.Path, "branch": entry.Branch,
 		}, CreatedAt: time.Now().UTC(),
 	}); err != nil {
@@ -336,7 +329,7 @@ func (s *TaskStore) FinishRunflowNode(ctx context.Context, runflowNode RunflowNo
 	}
 	if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
 		RunID: runflowNode.RunID, Type: eventType, NodeID: runflowNode.NodeID, RunflowNodeID: runflowNode.ID,
-		Attempt: runflowNode.Attempt, Payload: payload, CreatedAt: finishedAt,
+		Payload: payload, CreatedAt: finishedAt,
 	}); err != nil {
 		return err
 	}
@@ -352,7 +345,7 @@ func (s *TaskStore) FinishRunflowNode(ctx context.Context, runflowNode RunflowNo
 func (s *TaskStore) LatestWorkflowNodeSessionKey(ctx context.Context, runID, nodeID, loopPath string) (string, error) {
 	var key string
 	err := s.db.QueryRowContext(ctx,
-		`SELECT session_key FROM runflow_nodes WHERE run_id=? AND node_id=? AND loop_path=? AND session_key<>'' ORDER BY iteration DESC,attempt DESC LIMIT 1`,
+		`SELECT session_key FROM runflow_nodes WHERE run_id=? AND node_id=? AND loop_path=? AND session_key<>'' ORDER BY iteration DESC LIMIT 1`,
 		runID, nodeID, loopPath).Scan(&key)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
@@ -410,7 +403,7 @@ func (s *TaskStore) RunflowIDsByNodeSessionKey(ctx context.Context, sessionKey s
 // RunflowNodeBySessionKeyForRun resolves historical as well as active node bindings.
 func (s *TaskStore) RunflowNodeBySessionKeyForRun(ctx context.Context, runID, sessionKey string) (RunflowNode, error) {
 	node, err := scanRunflowNode(s.db.QueryRowContext(ctx,
-		`SELECT `+runflowNodeColumns+` FROM runflow_nodes WHERE run_id=? AND session_key=? ORDER BY attempt DESC, created_at DESC LIMIT 1`,
+		`SELECT `+runflowNodeColumns+` FROM runflow_nodes WHERE run_id=? AND session_key=? ORDER BY created_at DESC LIMIT 1`,
 		runID, sessionKey))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -428,7 +421,7 @@ func (s *TaskStore) ListRunflowNodes(ctx context.Context, runID string) ([]Runfl
 func listRunflowNodes(ctx context.Context, store interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }, runID string) ([]RunflowNode, error) {
-	rows, err := store.QueryContext(ctx, `SELECT `+runflowNodeColumns+` FROM runflow_nodes WHERE run_id=? ORDER BY created_at,node_id,loop_path,iteration,attempt`, runID)
+	rows, err := store.QueryContext(ctx, `SELECT `+runflowNodeColumns+` FROM runflow_nodes WHERE run_id=? ORDER BY created_at,node_id,loop_path,iteration`, runID)
 	if err != nil {
 		return nil, err
 	}
@@ -461,7 +454,7 @@ func (s *TaskStore) UpsertRunflowNode(ctx context.Context, n RunflowNode) error 
 	if !n.FinishedAt.IsZero() {
 		finished = n.FinishedAt.UTC().Format(time.RFC3339Nano)
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO runflow_nodes(id,run_id,node_id,loop_path,iteration,attempt,agent,model,capability_basis,session_key,binding_version,execution_gen,status,input_json,output_json,started_at,finished_at,prev_attempt_id,worktree_id,worktree_path,worktree_branch,not_before,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET agent=excluded.agent,model=excluded.model,capability_basis=excluded.capability_basis,session_key=excluded.session_key,status=excluded.status,input_json=excluded.input_json,output_json=excluded.output_json,started_at=excluded.started_at,finished_at=excluded.finished_at,prev_attempt_id=excluded.prev_attempt_id,worktree_id=excluded.worktree_id,worktree_path=excluded.worktree_path,worktree_branch=excluded.worktree_branch,not_before=excluded.not_before,updated_at=excluded.updated_at`, n.ID, n.RunID, n.NodeID, n.LoopPath, n.Iteration, n.Attempt, n.Agent, n.Model, n.CapabilityBasis, n.SessionKey, n.BindingVersion, n.ExecutionGen, n.Status, input, output, started, finished, n.PrevAttemptID, n.WorktreeID, n.WorktreePath, n.WorktreeBranch, n.NotBefore, now, now)
+	_, err = s.db.ExecContext(ctx, `INSERT INTO runflow_nodes(id,run_id,node_id,loop_path,iteration,agent,model,capability_basis,session_key,binding_version,execution_gen,status,input_json,output_json,started_at,finished_at,worktree_id,worktree_path,worktree_branch,not_before,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET agent=excluded.agent,model=excluded.model,capability_basis=excluded.capability_basis,session_key=excluded.session_key,status=excluded.status,input_json=excluded.input_json,output_json=excluded.output_json,started_at=excluded.started_at,finished_at=excluded.finished_at,worktree_id=excluded.worktree_id,worktree_path=excluded.worktree_path,worktree_branch=excluded.worktree_branch,not_before=excluded.not_before,updated_at=excluded.updated_at`, n.ID, n.RunID, n.NodeID, n.LoopPath, n.Iteration, n.Agent, n.Model, n.CapabilityBasis, n.SessionKey, n.BindingVersion, n.ExecutionGen, n.Status, input, output, started, finished, n.WorktreeID, n.WorktreePath, n.WorktreeBranch, n.NotBefore, now, now)
 	return err
 }
 

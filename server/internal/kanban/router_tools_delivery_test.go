@@ -60,7 +60,7 @@ func TestSendToNodeHandlesBlockedAndNonAgentTargets(t *testing.T) {
 
 	t.Run("blocked_agent_node_explains_ask", func(t *testing.T) {
 		store, _, run, _ := newWorkflowCommentFixture(t, "task-send-blocked", "run-send-blocked", workflowCommentTestGraph)
-		blocked := workflowAttemptRunflowNode(run, run.Graph.Nodes[0])
+		blocked := workflowTopLevelNode(run, run.Graph.Nodes[0])
 		blocked.Status = RunflowNodeWaitingUser
 		blocked.SessionKey = "sess-build"
 		blocked.Output = map[string]any{"outcome": "blocked", "reason": "等用户选 A 还是 B"}

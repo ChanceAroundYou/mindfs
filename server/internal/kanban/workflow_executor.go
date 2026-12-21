@@ -30,9 +30,6 @@ func (s *Service) RunWorkflowNodeAttempt(ctx context.Context, store *TaskStore, 
 	if runflowNode.ID == "" || runflowNode.RunID != run.ID || runflowNode.NodeID != node.ID {
 		return RunflowNode{}, fmt.Errorf("node run %q does not belong to run/node %s/%s", runflowNode.ID, run.ID, node.ID)
 	}
-	if runflowNode.Attempt < 1 {
-		return RunflowNode{}, errors.New("workflow node run attempt must be >= 1")
-	}
 	// 落行的是**实际会跑的档**：节点 params 优先，其次继承 workflow 默认模型。
 	// 运行视图与 Router 的 inspect_run 都读这张行，写裸 params 会让「继承默认」
 	// 的节点显示成没设模型。
@@ -244,8 +241,8 @@ func (s *Service) finalizeWorkflowNodeWithWorktree(ctx context.Context, store *T
 	if !recorded {
 		if _, err := store.AppendRunflowEvent(ctx, RunflowEvent{
 			RunID: run.ID, Type: WorkflowEventNodeAgentDone, NodeID: node.ID,
-			RunflowNodeID: runflowNode.ID, Attempt: runflowNode.Attempt,
-			Payload: map[string]any{"output": output, "reason": reason, "execution_gen": runflowNode.ExecutionGen},
+			RunflowNodeID: runflowNode.ID,
+			Payload:       map[string]any{"output": output, "reason": reason, "execution_gen": runflowNode.ExecutionGen},
 		}); err != nil {
 			// 没写进证据就别继续 merge：宁可留 running 等恢复判 unknown，
 			// 也不要制造一个重启后无法解释的合并。

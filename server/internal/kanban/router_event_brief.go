@@ -44,7 +44,9 @@ const (
 // 丢弃并标 truncated：账本载荷可能带内部标识，brief 不是它的转储口。
 var routerEventBriefPayloadKeys = []string{
 	"run_id", "task_id", "node_id", "node_run_id", "gate_node_id",
-	"status", "reason", "error", "attempt", "since", "activity_id",
+	// attempt 是历史事件载荷键（旧库事件仍带）；execution_gen 是唯一 Node 模型下
+	// gate/stall 事件的等待实例计数（execution_gen+1 口径的原始值）。
+	"status", "reason", "error", "attempt", "execution_gen", "since", "activity_id",
 	// 会话回合结算（turn_settled）：这一轮跑在哪个会话、跑了多久、有没有产出、
 	// 是不是系统发起、有没有答复提问卡、是不是失败了（failed + error：失败
 	// 回合也有「产出」——错误说明本身就是输出，只看 has_output 会把故障当正常
@@ -122,7 +124,6 @@ type RouterBriefEvidenceNode struct {
 	Iteration      int    `json:"iteration,omitempty"`
 	Kind           string `json:"kind,omitempty"`
 	Status         string `json:"status"`
-	Attempt        int    `json:"attempt,omitempty"`
 	OutputExcerpt  string `json:"output_excerpt,omitempty"`
 	ErrorExcerpt   string `json:"error_excerpt,omitempty"`
 	SessionPresent bool   `json:"session_present,omitempty"`
@@ -226,7 +227,6 @@ func attachRouterEventNodes(ctx context.Context, store *TaskStore, evidence *Rou
 			Iteration:      runflowNode.Iteration,
 			Kind:           kinds[runflowNode.NodeID],
 			Status:         runflowNode.Status,
-			Attempt:        runflowNode.Attempt,
 			OutputExcerpt:  truncateRouterText(runflowNodeOutputSummary(runflowNode), routerEventBriefOutputLimit),
 			ErrorExcerpt:   truncateRouterText(runflowNodeErrorText(runflowNode), routerEventBriefErrorLimit),
 			SessionPresent: strings.TrimSpace(runflowNode.SessionKey) != "",

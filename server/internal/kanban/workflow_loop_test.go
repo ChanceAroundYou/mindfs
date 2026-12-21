@@ -50,7 +50,7 @@ func loopRunflowNodes(t *testing.T, store *TaskStore, runID string) []RunflowNod
 
 func findLoopRunflowNode(runs []RunflowNode, nodeID string, iteration int) (RunflowNode, bool) {
 	for _, nr := range runs {
-		if nr.NodeID == nodeID && nr.LoopPath == "loop1" && nr.Iteration == iteration && nr.Attempt == 1 {
+		if nr.NodeID == nodeID && nr.LoopPath == "loop1" && nr.Iteration == iteration {
 			return nr, true
 		}
 	}
@@ -88,7 +88,7 @@ func TestWorkflowLoopIterationAdvancesOnceWithScopedRunflowNodes(t *testing.T) {
 	}
 	for _, id := range []string{"write", "tick"} {
 		n, ok := findLoopRunflowNode(runs, id, 2)
-		if !ok || n.ExecutionGen != 1 || n.ID != runflowNodeID(run.ID, id, "loop1", 1, 1) {
+		if !ok || n.ExecutionGen != 1 || n.ID != runflowNodeID(run.ID, id, "loop1", 1) {
 			t.Fatalf("lost %s identity", id)
 		}
 	}
@@ -130,8 +130,8 @@ func TestWorkflowLoopRestartBetweenIterationsDoesNotRepeatOrMissIncrement(t *tes
 
 	// Persisted state at the crash point: iteration 1's inner node already
 	// finished, LoopState still says iteration 1, nothing scheduled for 2.
-	first := RunflowNode{ID: runflowNodeID(run.ID, "write", "loop1", 1, 1), RunID: run.ID,
-		NodeID: "write", LoopPath: "loop1", Iteration: 1, Attempt: 1, Status: RunflowNodeQueued}
+	first := RunflowNode{ID: runflowNodeID(run.ID, "write", "loop1", 1), RunID: run.ID,
+		NodeID: "write", LoopPath: "loop1", Iteration: 1, Status: RunflowNodeQueued}
 	claimed, won, err := store.ClaimRunflowNode(ctx, first)
 	if err != nil || !won {
 		t.Fatalf("claim iteration 1: won=%v err=%v", won, err)
@@ -269,8 +269,8 @@ func TestWorkflowLoopInnerAgentIsVisibleToCommentBinding(t *testing.T) {
 	}
 	store, _, run := newLoopFixture(t, "wf-loop-comment-task", "wf-loop-comment-run",
 		loopTestGraph("loop1", inner, "write.output.done == true", 2))
-	agent := RunflowNode{ID: runflowNodeID(run.ID, "write", "loop1", 1, 1), RunID: run.ID,
-		NodeID: "write", LoopPath: "loop1", Iteration: 1, Attempt: 1, Status: RunflowNodeQueued}
+	agent := RunflowNode{ID: runflowNodeID(run.ID, "write", "loop1", 1), RunID: run.ID,
+		NodeID: "write", LoopPath: "loop1", Iteration: 1, Status: RunflowNodeQueued}
 	claimed, won, err := store.ClaimRunflowNode(ctx, agent)
 	if err != nil || !won {
 		t.Fatalf("claim inner agent: won=%v err=%v", won, err)
@@ -278,8 +278,8 @@ func TestWorkflowLoopInnerAgentIsVisibleToCommentBinding(t *testing.T) {
 	if err := store.BeginRunflowNode(ctx, claimed, time.Now().UTC()); err != nil {
 		t.Fatalf("BeginRunflowNode: %v", err)
 	}
-	notify := RunflowNode{ID: runflowNodeID(run.ID, "tick", "loop1", 1, 1), RunID: run.ID,
-		NodeID: "tick", LoopPath: "loop1", Iteration: 1, Attempt: 1, Status: RunflowNodeQueued}
+	notify := RunflowNode{ID: runflowNodeID(run.ID, "tick", "loop1", 1), RunID: run.ID,
+		NodeID: "tick", LoopPath: "loop1", Iteration: 1, Status: RunflowNodeQueued}
 	claimedNotify, won, err := store.ClaimRunflowNode(ctx, notify)
 	if err != nil || !won {
 		t.Fatalf("claim inner notify: won=%v err=%v", won, err)

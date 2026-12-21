@@ -55,7 +55,7 @@ func TestRunflowNodesListReturnsEveryRound(t *testing.T) {
 		t.Fatalf("create round2 run: %v", err)
 	}
 	if _, claimed, err := store.ClaimRunflowNode(ctx, kanban.RunflowNode{
-		ID: "nr-round-2", RunID: round2.ID, NodeID: "a", Attempt: 1,
+		ID: "nr-round-2", RunID: round2.ID, NodeID: "a",
 		Status: kanban.RunflowNodeQueued, SessionKey: "session-round-2",
 	}); err != nil || !claimed {
 		t.Fatalf("claim round2 node run: err=%v claimed=%v", err, claimed)
@@ -176,8 +176,8 @@ func TestRunflowNodeRetryEndpointReusesNode(t *testing.T) {
 	var retried struct {
 		RunflowNode kanban.RunflowNode `json:"node_run"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &retried); err != nil || retried.RunflowNode.ID != original.ID || retried.RunflowNode.Attempt != original.Attempt {
-		t.Fatalf("retried=%s err=%v", rec.Body.String(), err)
+	if err := json.Unmarshal(rec.Body.Bytes(), &retried); err != nil || retried.RunflowNode.ID != original.ID || retried.RunflowNode.Status != kanban.RunflowNodeQueued {
+		t.Fatalf("retry must requeue the unique row in place: retried=%s err=%v", rec.Body.String(), err)
 	}
 	if err := svc.WaitRunflowIdle(context.Background(), rootID, detail.Task.ID); err != nil {
 		t.Fatalf("wait retry: %v", err)

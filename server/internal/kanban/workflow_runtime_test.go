@@ -200,7 +200,7 @@ func TestRunflowtimePostCommentRequiresRouterBeforeDriver(t *testing.T) {
 	if runner.calls() != 0 {
 		t.Fatalf("runner calls = %d, want 0 without Router", runner.calls())
 	}
-	if _, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0, 1); err == nil {
+	if _, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0); err == nil {
 		t.Fatal("PostComment directly created a node run without Router")
 	}
 	pending, err := store.MessageQueue().ListPending(ctx, task.ID)
@@ -240,7 +240,7 @@ func TestRunflowtimeApprovedTriggersWakeDriver(t *testing.T) {
 			t.Fatalf("MigrateTaskToRunflow: %v", err)
 		}
 		waitRuntimeIdle(t, svc, root.ID, task.ID)
-		gate, err := store.RunflowNodeByKey(ctx, run.ID, "gate", "", 0, 1)
+		gate, err := store.RunflowNodeByKey(ctx, run.ID, "gate", "", 0)
 		if err != nil {
 			t.Fatalf("human gate node run: %v", err)
 		}
@@ -312,14 +312,14 @@ func TestRunflowtimePauseInterruptsInFlightAndResumeRetries(t *testing.T) {
 	if runner.calls() != 1 {
 		t.Fatalf("runner calls = %d, want 1 (b must not be claimed while paused)", runner.calls())
 	}
-	pausedRow, err := store.RunflowNodeByKey(ctx, run.ID, "a", "", 0, 1)
+	pausedRow, err := store.RunflowNodeByKey(ctx, run.ID, "a", "", 0)
 	if err != nil {
 		t.Fatalf("node a attempt 1 must exist: %v", err)
 	}
 	if pausedRow.Status != RunflowNodeCancelled {
 		t.Fatalf("node a status = %q, want cancelled after pause", pausedRow.Status)
 	}
-	if _, err := store.RunflowNodeByKey(ctx, run.ID, "b", "", 0, 1); err == nil {
+	if _, err := store.RunflowNodeByKey(ctx, run.ID, "b", "", 0); err == nil {
 		t.Fatal("node b was claimed after pause; pause must block new claims")
 	}
 
@@ -327,7 +327,7 @@ func TestRunflowtimePauseInterruptsInFlightAndResumeRetries(t *testing.T) {
 	// the cancelled attempt or overwrite the operator's paused status.
 	close(runner.release)
 	waitRuntimeIdle(t, svc, root.ID, task.ID)
-	if late, err := store.RunflowNodeByKey(ctx, run.ID, "a", "", 0, 1); err != nil || late.Status != RunflowNodeCancelled {
+	if late, err := store.RunflowNodeByKey(ctx, run.ID, "a", "", 0); err != nil || late.Status != RunflowNodeCancelled {
 		t.Fatalf("late adapter result rewrote paused row: status=%q err=%v", late.Status, err)
 	}
 	if lateTask, err := store.GetTask(ctx, task.ID); err != nil || lateTask.Status != StatusPaused {
@@ -395,14 +395,14 @@ func TestRunflowtimeCancelIsBoundedAndPreservesWorktree(t *testing.T) {
 	if len(calls) != 1 || calls[0].SessionKey == "" {
 		t.Fatalf("canceller calls = %+v, want one bound session cancellation", calls)
 	}
-	nr, err := store.RunflowNodeByKey(ctx, run.ID, "a", "", 0, 1)
+	nr, err := store.RunflowNodeByKey(ctx, run.ID, "a", "", 0)
 	if err != nil {
 		t.Fatalf("node a: %v", err)
 	}
 	if nr.Status != RunflowNodeCancelled {
 		t.Fatalf("node a status = %q, want cancelled", nr.Status)
 	}
-	if _, err := store.RunflowNodeByKey(ctx, run.ID, "b", "", 0, 1); err == nil {
+	if _, err := store.RunflowNodeByKey(ctx, run.ID, "b", "", 0); err == nil {
 		t.Fatal("node b was claimed after cancel")
 	}
 	after, err := store.GetTask(ctx, task.ID)

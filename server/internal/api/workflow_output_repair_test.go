@@ -19,7 +19,7 @@ func repairExec(writes bool) kanban.WorkflowNodeExecution {
 		Params: map[string]any{"writes_workspace": writes, "prompt": "把登录页实现出来"},
 	}
 	return workflowAdapterExec("root-repair", kanban.Task{ID: "task-repair"}, node,
-		kanban.RunflowNode{ID: "nr-repair", RunID: "run-repair", NodeID: "build", Attempt: 1, SessionKey: "sess-repair"})
+		kanban.RunflowNode{ID: "nr-repair", RunID: "run-repair", NodeID: "build", SessionKey: "sess-repair"})
 }
 
 // 转换器偶尔不按约定回 JSON（回一段自然语言）。这时应先要一次格式修复，
@@ -143,7 +143,7 @@ func TestRepairKeepsDoneForUndeclaredNodeAndHints(t *testing.T) {
 		Params: map[string]any{"prompt": "看一下实现"},
 	}
 	exec := workflowAdapterExec("root-undeclared", kanban.Task{ID: "task-undeclared"}, node,
-		kanban.RunflowNode{ID: "nr-undeclared", RunID: "run-undeclared", NodeID: "review", Attempt: 1, SessionKey: "sess-undeclared"})
+		kanban.RunflowNode{ID: "nr-undeclared", RunID: "run-undeclared", NodeID: "review", SessionKey: "sess-undeclared"})
 	app, _ := newWorkflowAdapterTestApp(t)
 	app.SetWorkflowOutputLLM(&fakeWorkflowOutputLLM{responses: []string{
 		"看过了，没问题。",

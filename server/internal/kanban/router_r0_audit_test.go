@@ -209,7 +209,7 @@ func TestRouterHumanGateDeliverTerminatesPlaceholder(t *testing.T) {
 	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
 		t.Fatalf("AdvanceRunflow: %v", err)
 	}
-	gate, err := store.RunflowNodeByKey(ctx, run.ID, "gate", "", 0, 1)
+	gate, err := store.RunflowNodeByKey(ctx, run.ID, "gate", "", 0)
 	if err != nil || gate.Status != RunflowNodeWaitingUser {
 		t.Fatalf("gate = %#v err=%v, want waiting_user", gate, err)
 	}
@@ -272,7 +272,7 @@ func TestRouterHumanGateDeliverTerminatesPlaceholder(t *testing.T) {
 		}
 	}
 
-	gate, err = store.RunflowNodeByKey(ctx, run.ID, "gate", "", 0, 1)
+	gate, err = store.RunflowNodeByKey(ctx, run.ID, "gate", "", 0)
 	if err != nil || gate.Status != RunflowNodeWaitingUser {
 		t.Fatalf("gate after deliver = %#v err=%v, want untouched waiting_user", gate, err)
 	}

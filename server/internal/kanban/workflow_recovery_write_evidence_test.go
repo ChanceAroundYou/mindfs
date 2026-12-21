@@ -12,7 +12,7 @@ func writeEvidenceFixture(t *testing.T, name string) (*Service, string, *Runflow
 	t.Helper()
 	ctx := context.Background()
 	svc, root, store, task, run := newRuntimeHarness(t, agentGraph("build"), "run-"+name)
-	nr := workflowAttemptRunflowNode(run, run.Graph.Nodes[0])
+	nr := workflowTopLevelNode(run, run.Graph.Nodes[0])
 	claimed, won, err := store.ClaimRunflowNode(ctx, nr)
 	if err != nil || !won {
 		t.Fatalf("claim: won=%v err=%v", won, err)
@@ -24,7 +24,7 @@ func writeEvidenceFixture(t *testing.T, name string) (*Service, string, *Runflow
 	if err := store.BindWorkflowNodeSession(ctx, claimed, "sess-"+name); err != nil {
 		t.Fatalf("BindWorkflowNodeSession: %v", err)
 	}
-	claimed, err = store.RunflowNodeByKey(ctx, run.ID, claimed.NodeID, "", 0, 1)
+	claimed, err = store.RunflowNodeByKey(ctx, run.ID, claimed.NodeID, "", 0)
 	if err != nil {
 		t.Fatalf("RunflowNodeByKey: %v", err)
 	}

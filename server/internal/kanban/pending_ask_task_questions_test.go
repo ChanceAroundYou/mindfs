@@ -13,7 +13,7 @@ func TestTaskQuestionProjectsToPendingAskAndCloses(t *testing.T) {
 		t.Fatalf("create run: %v", err)
 	}
 	if err := f.tasks.UpsertRunflowNode(ctx, RunflowNode{
-		ID: "nr-pa", RunID: "run-pa", NodeID: "agent-1", Attempt: 1,
+		ID: "nr-pa", RunID: "run-pa", NodeID: "agent-1",
 		Status: RunflowNodeRunning, SessionKey: "sess-pa",
 	}); err != nil {
 		t.Fatalf("upsert node run: %v", err)

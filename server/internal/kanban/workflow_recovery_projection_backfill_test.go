@@ -131,11 +131,13 @@ func TestStartupRecoveryBackfillSkipsLiveRun(t *testing.T) {
 	if _, err := store.MarkRunflowNodeUnknown(ctx, nr, "startup_ambiguous_side_effect"); err != nil {
 		t.Fatalf("MarkRunflowNodeUnknown: %v", err)
 	}
-	retry := RunflowNode{
-		ID: runflowNodeID(run.ID, "execute", "", 0, 2), RunID: run.ID, NodeID: "execute", Attempt: 2, Status: RunflowNodeQueued,
+	// 唯一 Node 模型：重试就地重排同一行，不另开行。
+	fresh, err := store.RunflowNodeByKey(ctx, run.ID, "execute", "", 0)
+	if err != nil {
+		t.Fatalf("RunflowNodeByKey(execute): %v", err)
 	}
-	if _, won, err := store.ClaimRunflowNode(ctx, retry); err != nil || !won {
-		t.Fatalf("ClaimRunflowNode(retry) won=%v err=%v", won, err)
+	if _, won, err := store.requeueNode(ctx, run, fresh, fresh, ""); err != nil || !won {
+		t.Fatalf("requeueNode(retry) won=%v err=%v", won, err)
 	}
 	acts := NewActivityStore(store.db)
 	if err := acts.Insert(ctx, &TaskActivity{

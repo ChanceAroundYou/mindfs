@@ -117,7 +117,7 @@ func TestRouterApplyRechecksStateAfterModel(t *testing.T) {
 					t.Errorf("terminal result changed to %q", task.ResultSummary)
 				}
 			case StatusWaitingUser:
-				gate, err := store.RunflowNodeByKey(ctx, run.ID, "gate", "", 0, 1)
+				gate, err := store.RunflowNodeByKey(ctx, run.ID, "gate", "", 0)
 				if err != nil || gate.Status != RunflowNodeWaitingUser {
 					t.Fatalf("gate=%#v err=%v", gate, err)
 				}

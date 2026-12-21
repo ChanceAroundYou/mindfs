@@ -23,7 +23,7 @@ func contextFixture(t *testing.T, taskID, runID string, nodes []WorkflowNode, ed
 	if node.ID == "" {
 		t.Fatalf("fixture graph missing node %q", nodeID)
 	}
-	runflowNode := RunflowNode{ID: "nr-" + nodeID + "-1", RunID: runID, NodeID: nodeID, Iteration: 1, Attempt: 1, Status: RunflowNodeQueued}
+	runflowNode := RunflowNode{ID: "nr-" + nodeID + "-1", RunID: runID, NodeID: nodeID, Iteration: 1, Status: RunflowNodeQueued}
 	return store, svc, run, node, runflowNode
 }
 

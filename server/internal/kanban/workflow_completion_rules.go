@@ -10,7 +10,7 @@ import (
 )
 
 // 完成契约的逐条求值规则。每条规则只回答一个可以重算的问题，并且只取每个
-// 节点**最新一次 attempt** —— 历史 attempt 是证据，不是现状；用「曾经成功过」
+// 节点当前行 —— 唯一节点模型一个节点一行，行状态即现状；用「曾经成功过」
 // 判定收尾会让重试失败的节点蒙混过关。
 //
 // 工作区根的解析与路径落点在 workflow_completion_paths.go。
@@ -290,7 +290,7 @@ func evaluateFileExists(ctx context.Context, item *CompletionItemStatus, s *Serv
 	item.Detail = fmt.Sprintf("存在：%s（在 %s）", strings.TrimSpace(req.Path), source)
 }
 
-// completionNodeEvidenceRun 取某个节点的证据行：优先顶层最新 attempt，该节点只有
+// completionNodeEvidenceRun 取某个节点的证据行：优先顶层行，该节点只有
 // Loop 行时退回最新的 Loop 行。
 //
 // 为什么要退回 Loop 行：Loop 内部节点的行带 LoopPath，此前一律跳过，于是循环节点的
@@ -309,7 +309,7 @@ func completionNodeEvidenceRun(rows []RunflowNode, nodeID string) (RunflowNode, 
 			if (strings.TrimSpace(row.LoopPath) == "") != topLevelOnly {
 				continue
 			}
-			if !found || row.Attempt > latest.Attempt {
+			if !found {
 				latest, found = row, true
 			}
 		}

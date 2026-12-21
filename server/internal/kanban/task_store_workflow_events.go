@@ -77,7 +77,6 @@ type RunflowEvent struct {
 	Type          string         `json:"type"`
 	NodeID        string         `json:"node_id,omitempty"`
 	RunflowNodeID string         `json:"node_run_id,omitempty"`
-	Attempt       int            `json:"attempt,omitempty"`
 	Payload       map[string]any `json:"payload,omitempty"`
 	CreatedAt     time.Time      `json:"created_at"`
 }
@@ -109,8 +108,8 @@ func appendRunflowEventTx(ctx context.Context, tx *sql.Tx, ev RunflowEvent) (Run
 	if !ev.CreatedAt.IsZero() {
 		created = ev.CreatedAt.UTC()
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO runflow_events(run_id,seq,type,node_id,node_run_id,attempt,payload_json,created_at) VALUES(?,?,?,?,?,?,?,?)`,
-		ev.RunID, seq, ev.Type, ev.NodeID, ev.RunflowNodeID, ev.Attempt, payload, created.Format(time.RFC3339Nano)); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO runflow_events(run_id,seq,type,node_id,node_run_id,payload_json,created_at) VALUES(?,?,?,?,?,?,?)`,
+		ev.RunID, seq, ev.Type, ev.NodeID, ev.RunflowNodeID, payload, created.Format(time.RFC3339Nano)); err != nil {
 		return RunflowEvent{}, err
 	}
 	ev.Seq = seq
@@ -152,7 +151,7 @@ func (s *TaskStore) RunflowHasEvent(ctx context.Context, runID, eventType string
 }
 
 func (s *TaskStore) ListRunflowEvents(ctx context.Context, runID string) ([]RunflowEvent, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT run_id,seq,type,node_id,node_run_id,attempt,payload_json,created_at FROM runflow_events WHERE run_id = ? ORDER BY seq ASC`, runID)
+	rows, err := s.db.QueryContext(ctx, `SELECT run_id,seq,type,node_id,node_run_id,payload_json,created_at FROM runflow_events WHERE run_id = ? ORDER BY seq ASC`, runID)
 	if err != nil {
 		return nil, err
 	}
@@ -161,7 +160,7 @@ func (s *TaskStore) ListRunflowEvents(ctx context.Context, runID string) ([]Runf
 	for rows.Next() {
 		var ev RunflowEvent
 		var payload, created string
-		if err := rows.Scan(&ev.RunID, &ev.Seq, &ev.Type, &ev.NodeID, &ev.RunflowNodeID, &ev.Attempt, &payload, &created); err != nil {
+		if err := rows.Scan(&ev.RunID, &ev.Seq, &ev.Type, &ev.NodeID, &ev.RunflowNodeID, &payload, &created); err != nil {
 			return nil, err
 		}
 		if ev.Payload, err = unmarshalWorkflowJSON[map[string]any](payload); err != nil {

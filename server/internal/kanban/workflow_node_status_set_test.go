@@ -34,8 +34,8 @@ func setNodeStatusTo(t *testing.T, store *TaskStore, nr RunflowNode, status stri
 func TestSetNodeStatusResolvesUnknownToSuccess(t *testing.T) {
 	svc, root, store, task, run := nodeStatusHarness(t, "run-status-success")
 	nr := insertRunflowNode(t, svc, store, root, RunflowNode{
-		ID: runflowNodeID(run.ID, "node-1", "", 0, 1), RunID: run.ID,
-		NodeID: "node-1", Attempt: 1, Status: RunflowNodeUnknown,
+		ID: runflowNodeID(run.ID, "node-1", "", 0), RunID: run.ID,
+		NodeID: "node-1", Status: RunflowNodeUnknown,
 	})
 	setNodeStatusTo(t, store, nr, RunflowNodeUnknown)
 
@@ -51,8 +51,8 @@ func TestSetNodeStatusResolvesUnknownToSuccess(t *testing.T) {
 func TestSetNodeStatusRejectsLiveNodes(t *testing.T) {
 	svc, root, store, task, run := nodeStatusHarness(t, "run-status-live")
 	nr := insertRunflowNode(t, svc, store, root, RunflowNode{
-		ID: runflowNodeID(run.ID, "node-1", "", 0, 1), RunID: run.ID,
-		NodeID: "node-1", Attempt: 1, Status: RunflowNodeRunning,
+		ID: runflowNodeID(run.ID, "node-1", "", 0), RunID: run.ID,
+		NodeID: "node-1", Status: RunflowNodeRunning,
 	})
 	err := svc.SetNodeStatusForRouter(context.Background(), task.RootID, task.ID, nr.ID, RunflowNodeSuccess, "活干完了")
 	if !errors.Is(err, ErrRunflowNodeNotActionable) {
@@ -66,8 +66,8 @@ func TestSetNodeStatusRejectsLiveNodes(t *testing.T) {
 func TestSetNodeStatusRejectsEmptyReason(t *testing.T) {
 	svc, root, store, task, run := nodeStatusHarness(t, "run-status-noreason")
 	nr := insertRunflowNode(t, svc, store, root, RunflowNode{
-		ID: runflowNodeID(run.ID, "node-1", "", 0, 1), RunID: run.ID,
-		NodeID: "node-1", Attempt: 1, Status: RunflowNodeUnknown,
+		ID: runflowNodeID(run.ID, "node-1", "", 0), RunID: run.ID,
+		NodeID: "node-1", Status: RunflowNodeUnknown,
 	})
 	err := svc.SetNodeStatusForRouter(context.Background(), task.RootID, task.ID, nr.ID, RunflowNodeSuccess, "   ")
 	if err == nil || !strings.Contains(err.Error(), "reason") {
@@ -78,8 +78,8 @@ func TestSetNodeStatusRejectsEmptyReason(t *testing.T) {
 func TestSetNodeStatusRejectsUnsettableTarget(t *testing.T) {
 	svc, root, store, task, run := nodeStatusHarness(t, "run-status-badtarget")
 	nr := insertRunflowNode(t, svc, store, root, RunflowNode{
-		ID: runflowNodeID(run.ID, "node-1", "", 0, 1), RunID: run.ID,
-		NodeID: "node-1", Attempt: 1, Status: RunflowNodeUnknown,
+		ID: runflowNodeID(run.ID, "node-1", "", 0), RunID: run.ID,
+		NodeID: "node-1", Status: RunflowNodeUnknown,
 	})
 	// running 不是能「设定」的状态：它由 driver 在真的拉起 attempt 时写。
 	if err := svc.SetNodeStatusForRouter(context.Background(), task.RootID, task.ID, nr.ID, RunflowNodeRunning, "还在跑"); err == nil {
@@ -90,8 +90,8 @@ func TestSetNodeStatusRejectsUnsettableTarget(t *testing.T) {
 func TestSetNodeStatusRecordsFromToAndReason(t *testing.T) {
 	svc, root, store, task, run := nodeStatusHarness(t, "run-status-audit")
 	nr := insertRunflowNode(t, svc, store, root, RunflowNode{
-		ID: runflowNodeID(run.ID, "node-1", "", 0, 1), RunID: run.ID,
-		NodeID: "node-1", Attempt: 1, Status: RunflowNodeCancelled,
+		ID: runflowNodeID(run.ID, "node-1", "", 0), RunID: run.ID,
+		NodeID: "node-1", Status: RunflowNodeCancelled,
 	})
 	setNodeStatusTo(t, store, nr, RunflowNodeCancelled)
 

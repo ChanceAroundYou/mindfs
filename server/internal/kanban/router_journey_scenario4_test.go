@@ -143,14 +143,15 @@ func TestRouterJourneyScenario4ReopenCompletedNodeReusesSession(t *testing.T) {
 		t.Fatalf("reopen reran investigate executions = %d, want 1", len(got))
 	}
 
-	// 计划第 3 节明确：重新打开成功节点「不创建 RunflowNode，不创建 attempt」。
-	// 检查存储行与实际执行的身份一致，且不增加尝试。
-	if len(fixRows) != 1 || fixRows[0].Attempt != 1 {
-		t.Errorf("PLAN_GAP: section 3 says reopening a completed node must not create RunflowNode/attempt, but fix has %d RunflowNode rows with attempts %v (original=%s, rerun=%s attempt=%d)",
-			len(fixRows), journeyAttempts(fixRows), originalFix.ID, rerunFix.ID, rerunFix.Attempt)
+	// 唯一 Node 模型：重新打开成功节点就地重排同一行，不产生第二行。
+	// 行身份与代数必须连续，会话复用已在上面硬性校验。
+	if len(fixRows) != 1 {
+		t.Errorf("PLAN_GAP: reopening a completed node must keep one RunflowNode row, but fix has %d rows (original=%s, rerun=%s)",
+			len(fixRows), originalFix.ID, rerunFix.ID)
 	}
-	if rerunFix.ID != originalFix.ID {
-		t.Errorf("PLAN_GAP: reopen produced a different RunflowNode ID: original=%s rerun=%s", originalFix.ID, rerunFix.ID)
+	if rerunFix.ID != originalFix.ID || rerunFix.ExecutionGen <= originalFix.ExecutionGen {
+		t.Errorf("PLAN_GAP: reopen did not requeue the unique RunflowNode row in place: original=%s/gen%d rerun=%s/gen%d",
+			originalFix.ID, originalFix.ExecutionGen, rerunFix.ID, rerunFix.ExecutionGen)
 	}
 
 	// 观察同 Run 第二次终态结算：记录 run_settled/turn_settled 事件事实。
@@ -220,14 +221,6 @@ func TestRouterJourneyScenario4ReopenCompletedNodeReusesSession(t *testing.T) {
 	if got := journeyEventCount(finalEvents, RouterEventTurnSettled, RouterEventDone); got != 1 {
 		t.Fatalf("done turn_settled events = %d, want 1", got)
 	}
-	t.Logf("scenario4 evidence: initialRun=%s initialCompletion=%s reopenedDecision=%s finalDecision=%s sameSession=%s originalRunflowNode=%s rerunRunflowNode=%s rerunAttempt=%d",
-		run.ID, initialCompletion.DecisionID, third.ID, fourth.ID, originalKey, originalFix.ID, rerunFix.ID, rerunFix.Attempt)
-}
-
-func journeyAttempts(rows []RunflowNode) []int {
-	out := make([]int, 0, len(rows))
-	for _, row := range rows {
-		out = append(out, row.Attempt)
-	}
-	return out
+	t.Logf("scenario4 evidence: initialRun=%s initialCompletion=%s reopenedDecision=%s finalDecision=%s sameSession=%s originalRunflowNode=%s rerunRunflowNode=%s rerunGen=%d",
+		run.ID, initialCompletion.DecisionID, third.ID, fourth.ID, originalKey, originalFix.ID, rerunFix.ID, rerunFix.ExecutionGen)
 }

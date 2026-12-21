@@ -149,11 +149,12 @@ func waitQuestionJourneyRunflowNodes(t *testing.T, f *routeFixture, runID string
 	return got
 }
 
+// latestRunflowNodeByNode 取每个逻辑节点的行。唯一 Node 模型下一节点一行，
+// 首见即唯一；就地重排只改代数与会话，不产生新行。
 func latestRunflowNodeByNode(runs []RunflowNode) map[string]RunflowNode {
 	out := map[string]RunflowNode{}
 	for _, nr := range runs {
-		cur, ok := out[nr.NodeID]
-		if !ok || nr.Attempt > cur.Attempt {
+		if _, ok := out[nr.NodeID]; !ok {
 			out[nr.NodeID] = nr
 		}
 	}
@@ -257,8 +258,8 @@ func TestRouterQuestionJourneyMultiNodeOnlyOneUserQuestion(t *testing.T) {
 	if ProjectStatusFromRun(mustRun(t, f.store, runID)) != StatusFail {
 		t.Fatalf("initial run projection = %q, want fail", ProjectStatusFromRun(mustRun(t, f.store, runID)))
 	}
-	if latest["node-a"].Attempt != 1 || latest["node-b"].Attempt != 1 || latest["node-c"].Attempt != 1 {
-		t.Fatalf("initial attempts = %+v", latest)
+	if len(latest) != 3 {
+		t.Fatalf("initial rows per node != 3 (unique model violated): %+v", latest)
 	}
 	waitingC := latest["node-c"]
 
@@ -438,7 +439,7 @@ func TestRouterQuestionJourneyMultiNodeOnlyOneUserQuestion(t *testing.T) {
 	}
 	for id, before := range latest {
 		after := final[id]
-		if after.ID != before.ID || after.ExecutionGen != before.ExecutionGen+1 || after.Attempt != before.Attempt {
+		if after.ID != before.ID || after.ExecutionGen != before.ExecutionGen+1 {
 			t.Fatalf("%s: unexpected retry %s/%d", id, after.ID, after.ExecutionGen)
 		}
 	}

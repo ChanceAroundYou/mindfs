@@ -111,7 +111,7 @@ func seedLegacyImportRun(t *testing.T, ctx context.Context, store *TaskStore, ta
 		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	if _, _, err := store.ClaimRunflowNode(ctx, RunflowNode{
-		ID: runflowNodeID, RunID: run.ID, NodeID: "agent-1", Attempt: 1, Status: nodeStatus,
+		ID: runflowNodeID, RunID: run.ID, NodeID: "agent-1", Status: nodeStatus,
 	}); err != nil {
 		t.Fatalf("ClaimRunflowNode: %v", err)
 	}

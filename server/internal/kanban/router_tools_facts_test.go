@@ -101,7 +101,7 @@ func TestRouterInspectNodeTool(t *testing.T) {
 	brief := &SituationBrief{LatestRun: &RouterBriefRun{
 		ID: "run-1",
 		Nodes: []RouterBriefNode{
-			{NodeID: "execute", Status: "success", Attempt: 1, Model: "sonnet", Summary: "改完了"},
+			{NodeID: "execute", Status: "success", Model: "sonnet", Summary: "改完了"},
 			{NodeID: "verify", Status: "pending", Model: "sonnet", Actions: []string{"cancel_node", "update_node"}},
 		},
 	}}

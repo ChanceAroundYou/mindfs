@@ -46,7 +46,7 @@ func stalledRunFixture(t *testing.T, mode RouterSupervisionMode) *coordinateFixt
 	f.markOwned(t, "task-1", "run-1", "decision-1")
 	f.setTaskStatus(t, "task-1", StatusRunning)
 	f.addRunflowNode(t, RunflowNode{ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Status: RunflowNodeRunning,
-		Attempt: 1, SessionKey: "sess-idle", StartedAt: time.Now().Add(-10 * time.Minute)})
+		SessionKey: "sess-idle", StartedAt: time.Now().Add(-10 * time.Minute)})
 	return f
 }
 
@@ -111,10 +111,11 @@ func TestSupervisionResumeRunAllowedDespiteUncertainFailure(t *testing.T) {
 	resumer := &fakeRunResumer{}
 	f.svc.SetActivityRunResumer(resumer)
 	f.saveStates(t, "run-1", map[string]string{"agent-1": RunflowNodeUnknown, "agent-2": RunflowNodeRunning})
-	f.addRunflowNode(t, RunflowNode{ID: "nr-unknown", RunID: "run-1", NodeID: "agent-1", Status: RunflowNodeUnknown,
-		Attempt: 2, PrevAttemptID: "nr-1", Output: map[string]any{"worktree_error": "merge conflict while closing"}})
+	// 唯一 Node 模型：unknown 复用既有行（就地改状态）。
+	f.addRunflowNode(t, RunflowNode{ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Status: RunflowNodeUnknown,
+		Output: map[string]any{"worktree_error": "merge conflict while closing"}})
 	f.addRunflowNode(t, RunflowNode{ID: "nr-open", RunID: "run-1", NodeID: "agent-2", Status: RunflowNodeRunning,
-		Attempt: 1, SessionKey: "sess-idle", StartedAt: time.Now().Add(-10 * time.Minute)})
+		SessionKey: "sess-idle", StartedAt: time.Now().Add(-10 * time.Minute)})
 	f.agent.calls = []scriptedRouterCall{
 		{tool: "router_resume_node", args: map[string]any{"reason": "继续"}},
 	}

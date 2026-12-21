@@ -182,7 +182,7 @@ func s7EditFixture(t *testing.T) (*TaskStore, *Service, *Runflow) {
 	svc, store, run, _ := newRunflowEditFixture(t)
 	run.Graph.Nodes = append(run.Graph.Nodes, WorkflowNode{ID: "review", Kind: NodeKindAgent, Params: map[string]any{"prompt": "review-base"}})
 	run.NodeStates["review"] = RunflowNodePending
-	row := RunflowNode{ID: run.ID + ":build::1:1", RunID: run.ID, NodeID: "build", Attempt: 1, Status: RunflowNodeFail}
+	row := RunflowNode{ID: run.ID + ":build::1:1", RunID: run.ID, NodeID: "build", Status: RunflowNodeFail}
 	must(t, store.UpsertRunflowNode(ctx, row), "seed a failed node run")
 	run.NodeStates["build"] = RunflowNodeFail
 	must(t, store.SaveRunflow(ctx, run), "park the run on the failed node")

@@ -25,7 +25,7 @@ func TestActivityService_NewMessageWhileHumanGateWaitsIsRejected(t *testing.T) {
 	}
 	if err := f.tasks.UpsertRunflowNode(ctx, RunflowNode{
 		ID: run.ID + ":gate-1::1:1", RunID: run.ID, NodeID: "gate-1",
-		Attempt: 1, Status: RunflowNodeWaitingUser, FinishedAt: time.Now().UTC(),
+		Status: RunflowNodeWaitingUser, FinishedAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatalf("UpsertRunflowNode: %v", err)
 	}

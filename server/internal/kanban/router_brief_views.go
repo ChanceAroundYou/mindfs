@@ -212,7 +212,6 @@ func briefNodeCards(run *Runflow, runflowNodes []RunflowNode) ([]RouterBriefNode
 	}
 	type latest struct {
 		status  string
-		attempt int
 		summary string
 		session bool
 		// unverified 标「结论是结果转换器兜底出来的」：节点是 success，但机器没
@@ -226,14 +225,14 @@ func briefNodeCards(run *Runflow, runflowNodes []RunflowNode) ([]RouterBriefNode
 		if runflowNode.LoopPath != "" {
 			continue
 		}
-		prev, ok := rows[runflowNode.NodeID]
-		if ok && prev.attempt >= runflowNode.Attempt {
+		// 唯一 Node 模型：顶层节点至多一行，首个命中即权威。
+		if _, ok := rows[runflowNode.NodeID]; ok {
 			continue
 		}
 		summary := runflowNodeText(runflowNode, "summary", "reason", "error")
 		unverified, _ := runflowNode.Output["unverified"].(bool)
 		rows[runflowNode.NodeID] = latest{
-			status: runflowNode.Status, attempt: runflowNode.Attempt, summary: summary,
+			status: runflowNode.Status, summary: summary,
 			session:    strings.TrimSpace(runflowNode.SessionKey) != "",
 			unverified: unverified,
 		}
@@ -248,11 +247,10 @@ func briefNodeCards(run *Runflow, runflowNodes []RunflowNode) ([]RouterBriefNode
 			continue
 		}
 		cards = append(cards, RouterBriefNode{
-			NodeID:  node.ID,
-			Kind:    node.Kind,
-			Name:    node.Name,
-			Status:  status,
-			Attempt: row.attempt,
+			NodeID: node.ID,
+			Kind:   node.Kind,
+			Name:   node.Name,
+			Status: status,
 			// 只有 agent 节点靠会话接收回复；notify 等节点没有会话是正常的，
 			// 卡片不为它们编一个 session_present。
 			SessionPresent: node.Kind == NodeKindAgent && row.session,
@@ -334,19 +332,17 @@ func briefDelivery(brief *SituationBrief) *RouterBriefDelivery {
 	return &RouterBriefDelivery{Recommended: "none"}
 }
 
-// latestRunflowNodeStatus 取每个节点最新一次尝试的状态。行是执行事实，读取侧优先
+// latestRunflowNodeStatus 取每个节点唯一行的状态。行是执行事实，读取侧优先
 // 于投影（见 effectiveNodeStatus）；投影只用来补还没有行的节点。
 func latestRunflowNodeStatus(runflowNodes []RunflowNode) map[string]string {
 	out := make(map[string]string, len(runflowNodes))
-	attempts := make(map[string]int, len(runflowNodes))
 	for _, runflowNode := range runflowNodes {
 		if runflowNode.LoopPath != "" {
 			continue
 		}
-		if prev, ok := attempts[runflowNode.NodeID]; ok && prev > runflowNode.Attempt {
+		if _, ok := out[runflowNode.NodeID]; ok {
 			continue
 		}
-		attempts[runflowNode.NodeID] = runflowNode.Attempt
 		out[runflowNode.NodeID] = runflowNode.Status
 	}
 	return out

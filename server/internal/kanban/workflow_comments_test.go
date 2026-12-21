@@ -65,7 +65,7 @@ func newWorkflowCommentFixture(t *testing.T, taskID, runID string, graph Workflo
 func startWorkflowAgentNode(t *testing.T, store *TaskStore, runID, nodeID, sessionKey string) RunflowNode {
 	t.Helper()
 	ctx := context.Background()
-	nr := RunflowNode{ID: runflowNodeID(runID, nodeID, "", 0, 1), RunID: runID, NodeID: nodeID, Attempt: 1, Status: RunflowNodeQueued}
+	nr := RunflowNode{ID: runflowNodeID(runID, nodeID, "", 0), RunID: runID, NodeID: nodeID, Status: RunflowNodeQueued}
 	claimed, won, err := store.ClaimRunflowNode(ctx, nr)
 	if err != nil || !won {
 		t.Fatalf("ClaimRunflowNode(%s) won=%v err=%v", nodeID, won, err)
@@ -77,7 +77,7 @@ func startWorkflowAgentNode(t *testing.T, store *TaskStore, runID, nodeID, sessi
 	if err := store.BindWorkflowNodeSession(ctx, claimed, sessionKey); err != nil {
 		t.Fatalf("BindWorkflowNodeSession(%s): %v", nodeID, err)
 	}
-	got, err := store.RunflowNodeByKey(ctx, runID, nodeID, "", 0, 1)
+	got, err := store.RunflowNodeByKey(ctx, runID, nodeID, "", 0)
 	if err != nil {
 		t.Fatalf("RunflowNodeByKey(%s): %v", nodeID, err)
 	}
@@ -404,50 +404,43 @@ func TestWorkflowCommentSendFailureKeepsUntriedCommentsRetryable(t *testing.T) {
 	}
 }
 
-// 现场形态（#134/#135 那一类）：Router 点名把话回给这个节点**更早**那次尝试的
-// 会话。绑定层如实记下那个 session_key（DeliverActivityToRunflowNodeSession 的
-// requestedSessionKey 分支），回执也报它；但 FIFO 投递一直用节点行**当前**绑的
-// 会话。行与点名不同时，留言落在行上那只会话、回执说的却是另一只 ——
-// 「执行器使用的 session 必须等于回执所报告的 session」就是被这条破的。
+// 现场形态（#134/#135 那一类）：Router 点名把话回给这个节点的会话。绑定层如实
+// 记下 session_key（DeliverActivityToRunflowNodeSession 的 requestedSessionKey
+// 分支），回执也报它；FIFO 投递用回执所报告的会话。唯一 Node 模型下点名的会话
+// 只能是行上当前绑定的那一只，「执行器使用的 session 必须等于回执所报告的
+// session」由这条钉住。
 func TestWorkflowCommentDeliversToTheSessionTheReceiptReports(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, _ := newWorkflowCommentFixture(t, "wf-comment-session-task", "wf-comment-session-run", agentGraph("build"))
 	if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusRunning, false); err != nil {
 		t.Fatalf("UpdateTaskStatus: %v", err)
 	}
-	earlierID := runflowNodeID(run.ID, "build", "", 0, 1)
+	currentID := runflowNodeID(run.ID, "build", "", 0)
 	if _, ok, err := store.ClaimRunflowNode(ctx, RunflowNode{
-		ID: earlierID, RunID: run.ID, NodeID: "build", Attempt: 1,
-		Status: RunflowNodeFail, SessionKey: "sess-earlier",
-	}); err != nil || !ok {
-		t.Fatalf("claim earlier attempt: ok=%v err=%v", ok, err)
-	}
-	currentID := runflowNodeID(run.ID, "build", "", 0, 2)
-	if _, ok, err := store.ClaimRunflowNode(ctx, RunflowNode{
-		ID: currentID, RunID: run.ID, NodeID: "build", Attempt: 2,
+		ID: currentID, RunID: run.ID, NodeID: "build",
 		Status: RunflowNodeRunning, SessionKey: "sess-current",
 	}); err != nil || !ok {
-		t.Fatalf("claim current attempt: ok=%v err=%v", ok, err)
+		t.Fatalf("claim node run: ok=%v err=%v", ok, err)
 	}
 	act, err := store.AppendTaskActivity(ctx, TaskActivity{
 		ID: "act-comment-session", TaskID: run.TaskID, Type: ActivityTypeSystemEvent,
-		Author: "router", Role: "system", Status: ActivityStatusCompleted, Body: "回到早先那只会话继续",
+		Author: "router", Role: "system", Status: ActivityStatusCompleted, Body: "在当前会话继续",
 	})
 	if err != nil {
 		t.Fatalf("AppendTaskActivity: %v", err)
 	}
-	req, err := store.DeliverActivityToRunflowNodeSession(ctx, run.TaskID, act.ID, currentID, "sess-earlier")
+	req, err := store.DeliverActivityToRunflowNodeSession(ctx, run.TaskID, act.ID, currentID, "sess-current")
 	if err != nil {
 		t.Fatalf("DeliverActivityToRunflowNodeSession: %v", err)
 	}
-	if req.SessionKey != "sess-earlier" {
-		t.Fatalf("bound session = %q, want the named sess-earlier", req.SessionKey)
+	if req.SessionKey != "sess-current" {
+		t.Fatalf("bound session = %q, want the named sess-current", req.SessionKey)
 	}
 
 	sender := &recordingCommentSender{}
 	svc.SetWorkflowCommentSender(sender)
 	if _, err := svc.finishWorkflowNodeAttempt(ctx, store, run, run.Graph.Nodes[0], RunflowNode{
-		ID: currentID, RunID: run.ID, NodeID: "build", Attempt: 2,
+		ID: currentID, RunID: run.ID, NodeID: "build",
 		Status: RunflowNodeRunning, SessionKey: "sess-current",
 	}, RunflowNodeSuccess, WorkflowEventNodeSucceeded, map[string]any{"summary": "ok"}, ""); err != nil {
 		t.Fatalf("finishWorkflowNodeAttempt: %v", err)
@@ -455,7 +448,7 @@ func TestWorkflowCommentDeliversToTheSessionTheReceiptReports(t *testing.T) {
 	if len(sender.calls) != 1 {
 		t.Fatalf("delivered %d comments, want 1: %#v", len(sender.calls), sender.calls)
 	}
-	if sender.calls[0].sessionKey != "sess-earlier" {
-		t.Fatalf("delivered to %q, want the session the receipt reports (sess-earlier)", sender.calls[0].sessionKey)
+	if sender.calls[0].sessionKey != "sess-current" {
+		t.Fatalf("delivered to %q, want the session the receipt reports (sess-current)", sender.calls[0].sessionKey)
 	}
 }

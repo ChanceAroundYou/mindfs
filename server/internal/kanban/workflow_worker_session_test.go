@@ -37,7 +37,7 @@ func TestLatestWorkflowWorkerSessionIgnoresNodesWithoutSession(t *testing.T) {
 	ctx := context.Background()
 	store, _, run, _ := newWorkflowCommentFixture(t, "wf-nosess-task", "wf-nosess-run", workflowCommentTestGraph)
 	// queued 节点没有会话：不能作为续聊目标。
-	nr := RunflowNode{ID: runflowNodeID(run.ID, "build", "", 0, 1), RunID: run.ID, NodeID: "build", Attempt: 1, Status: RunflowNodeQueued}
+	nr := RunflowNode{ID: runflowNodeID(run.ID, "build", "", 0), RunID: run.ID, NodeID: "build", Status: RunflowNodeQueued}
 	if _, _, err := store.ClaimRunflowNode(ctx, nr); err != nil {
 		t.Fatalf("ClaimRunflowNode: %v", err)
 	}
@@ -50,11 +50,13 @@ func TestLatestWorkflowWorkerSessionDoesNotResurrectUnboundHistory(t *testing.T)
 	ctx := context.Background()
 	store, _, run, _ := newWorkflowCommentFixture(t, "unbound-task", "unbound-run", workflowCommentTestGraph)
 	old := startWorkflowAgentNode(t, store, run.ID, "build", "obsolete")
-	next := RunflowNode{ID: runflowNodeID(run.ID, "build", "", 0, 2), RunID: run.ID, NodeID: "build", Attempt: 2, PrevAttemptID: old.ID, Status: RunflowNodeQueued}
-	if _, ok, err := store.ClaimRunflowNode(ctx, next); !ok || err != nil {
-		t.Fatal(ok, err)
+	// 唯一 Node 模型：重试是就地重排而非新行。模拟重排后的形状：
+	// 行回到 queued、旧会话绑定被清掉（重排未预填会话）。
+	if _, err := store.db.Exec(`UPDATE runflow_nodes SET status=?, session_key='', execution_gen=? WHERE id=?`,
+		RunflowNodeQueued, old.ExecutionGen+1, old.ID); err != nil {
+		t.Fatalf("reset node row: %v", err)
 	}
 	if n, ok, err := store.LatestWorkflowWorkerSession(ctx, run.TaskID); ok || err != nil {
-		t.Fatalf("selected historical binding %q: %v", n.SessionKey, err)
+		t.Fatalf("selected cleared binding %q: %v", n.SessionKey, err)
 	}
 }

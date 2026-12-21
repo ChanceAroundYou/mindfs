@@ -31,7 +31,7 @@ func TestCoordinatorStallRecheck(t *testing.T) {
 			f.stopLoop(t)
 			f.agent.calls = []scriptedRouterCall{{tool: "router_message_user", args: map[string]any{"body": "停摆汇报"}}}
 			f.addUserActivity(t, "uact-stall")
-			f.addRunflowNode(t, RunflowNode{ID: "nr-stall", RunID: "run-stall", NodeID: "agent-1", Attempt: 1, Status: tc.status})
+			f.addRunflowNode(t, RunflowNode{ID: "nr-stall", RunID: "run-stall", NodeID: "agent-1", Status: tc.status})
 			ev := f.addEvent(t, RouterEvent{
 				Kind: RouterEventRunStalled, RunID: "run-stall", TurnID: "stall-1",
 				UserActivityID: "uact-stall", InstanceKey: "nr-stall:1",
@@ -81,7 +81,7 @@ func TestCoordinatorBoundedScanWindow(t *testing.T) {
 	f.addTask(t, "task-3")
 	f.addRun(t, "task-3", "run-old-open", WorkflowTriggeredByUser, map[string]string{})
 	f.markOwned(t, "task-3", "run-old-open", "decision-run-old-open")
-	f.addRunflowNode(t, RunflowNode{ID: "nr-gate", RunID: "run-old-open", NodeID: "gate-1", Attempt: 1, Status: RunflowNodeWaitingUser})
+	f.addRunflowNode(t, RunflowNode{ID: "nr-gate", RunID: "run-old-open", NodeID: "gate-1", Status: RunflowNodeWaitingUser})
 	if _, err := f.store.db.ExecContext(ctx, `UPDATE runflows SET updated_at = ? WHERE id = ?`,
 		now.Add(-2*time.Hour).Format(routerTimeLayout), "run-old-open"); err != nil {
 		t.Fatalf("backdate run-old-open: %v", err)

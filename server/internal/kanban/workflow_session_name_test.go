@@ -79,29 +79,25 @@ func TestWorkflowNodeSessionNameDiffersAcrossRounds(t *testing.T) {
 	}
 }
 
-// 重试是同一条留言把同一个节点又跑一遍：节点名与留言逐字相同，标签只能来自
-// attempt。线上真的出现过（task_94ec32d 的 execute 两次尝试两个会话）。
-func TestWorkflowNodeSessionNameDiffersAcrossAttempts(t *testing.T) {
-	first := RunflowNode{Attempt: 1}
-	second := RunflowNode{Attempt: 2}
+// 唯一 Node 模型：重试就地重排同一行、不自动换会话，会话名与首次执行相同 ——
+// 重试的区分靠会话自身与 execution_gen，不再靠名字里的次数标记。
+func TestWorkflowNodeSessionNameStableAcrossRetries(t *testing.T) {
+	first := RunflowNode{ExecutionGen: 0}
+	retried := RunflowNode{ExecutionGen: 1}
 	got1 := WorkflowNodeSessionName("任务 / #1", "实现", "修一下运行视图", first)
-	got2 := WorkflowNodeSessionName("任务 / #1", "实现", "修一下运行视图", second)
-	if got1 == got2 {
-		t.Fatalf("two attempts share the same name %q", got1)
+	got2 := WorkflowNodeSessionName("任务 / #1", "实现", "修一下运行视图", retried)
+	if got1 != got2 {
+		t.Fatalf("retry name = %q, want same as first run %q", got2, got1)
 	}
-	if want := "任务 / #1 · 实现 · 第2次 · 修一下运行视图"; got2 != want {
-		t.Fatalf("attempt 2 name = %q, want %q", got2, want)
-	}
-	// 首次尝试不带噪音。
 	if want := "任务 / #1 · 实现 · 修一下运行视图"; got1 != want {
-		t.Fatalf("attempt 1 name = %q, want %q", got1, want)
+		t.Fatalf("name = %q, want %q", got1, want)
 	}
 }
 
 // 循环迭代走的是同一条路：每次迭代都是新 RunflowNode、新会话、同样的留言。
 func TestWorkflowNodeSessionNameDiffersAcrossLoopIterations(t *testing.T) {
-	first := RunflowNode{Attempt: 1, Iteration: 1}
-	second := RunflowNode{Attempt: 1, Iteration: 2}
+	first := RunflowNode{Iteration: 1}
+	second := RunflowNode{Iteration: 2}
 	got1 := WorkflowNodeSessionName("任务 / #1", "实现", "跑一遍", first)
 	got2 := WorkflowNodeSessionName("任务 / #1", "实现", "跑一遍", second)
 	if got1 == got2 {
@@ -121,12 +117,10 @@ func TestRunflowNodeMarker(t *testing.T) {
 		runflowNode RunflowNode
 		want        string
 	}{
-		{"first attempt", RunflowNode{Attempt: 1}, ""},
 		{"zero value", RunflowNode{}, ""},
-		{"retry", RunflowNode{Attempt: 3}, "第3次"},
-		{"loop first round", RunflowNode{Attempt: 1, Iteration: 1}, ""},
-		{"loop second round", RunflowNode{Attempt: 1, Iteration: 2}, "第2轮"},
-		{"loop retry", RunflowNode{Attempt: 2, Iteration: 3}, "第3轮 第2次"},
+		{"loop first round", RunflowNode{Iteration: 1}, ""},
+		{"loop second round", RunflowNode{Iteration: 2}, "第2轮"},
+		{"loop third round", RunflowNode{Iteration: 3}, "第3轮"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

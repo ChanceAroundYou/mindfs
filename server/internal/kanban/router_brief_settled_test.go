@@ -108,21 +108,19 @@ func TestSituationBriefRunningRunflowNodeStillBlocksNewExecution(t *testing.T) {
 	}
 }
 
-// 投影说 fail、但已经排了 attempt+1 的 queued 行（重试）：节点其实还会动，
+// 投影说 fail、但同一行已就地重排回 queued（重试）：节点其实还会动，
 // 不能读投影就判「已收尾」，否则 Router 会在重试在飞时再开一条执行。
 func TestSituationBriefQueuedRetryOverridesSettledProjection(t *testing.T) {
 	ctx := context.Background()
 	store, task, run := newSettledGateFixture(t)
 	commitTestNodeStatus(t, store, run.ID, "execute", RunflowNodeFail)
-	retry := RunflowNode{
-		ID:      runflowNodeID(run.ID, "execute", "", 0, 2),
-		RunID:   run.ID,
-		NodeID:  "execute",
-		Attempt: 2,
-		Status:  RunflowNodeQueued,
+	// 唯一 Node 模型：重试就地重排同一行，不另开行。
+	old, err := store.RunflowNodeByKey(ctx, run.ID, "execute", "", 0)
+	if err != nil {
+		t.Fatalf("RunflowNodeByKey: %v", err)
 	}
-	if _, won, err := store.ClaimRunflowNode(ctx, retry); err != nil || !won {
-		t.Fatalf("ClaimRunflowNode(retry) won=%v err=%v", won, err)
+	if _, won, err := store.requeueNode(ctx, run, old, old, ""); err != nil || !won {
+		t.Fatalf("requeueNode(retry) won=%v err=%v", won, err)
 	}
 
 	brief := briefFor(t, store, task.ID)
@@ -140,7 +138,7 @@ func markMergeAmbiguousRunflowNode(t *testing.T, store *TaskStore, runID, nodeID
 	t.Helper()
 	ctx := context.Background()
 	nr := RunflowNode{
-		ID: runflowNodeID(runID, nodeID, "", 0, 1), RunID: runID, NodeID: nodeID, Attempt: 1,
+		ID: runflowNodeID(runID, nodeID, "", 0), RunID: runID, NodeID: nodeID,
 		Status: RunflowNodeQueued, WorktreeID: "wt-" + nodeID, WorktreePath: "/tmp/wt-" + nodeID, WorktreeBranch: "task-merge",
 	}
 	claimed, won, err := store.ClaimRunflowNode(ctx, nr)
@@ -175,22 +173,21 @@ func TestSituationBriefMergeUnknownRunflowNodeStillBlocksNewExecution(t *testing
 	}
 }
 
-// 挡住的条件只对「最新一次尝试」成立：同节点重试成功后，旧 attempt 的合并不明
-// 行不能再把闸门永远锁死。
+// 挡住的条件只对未收敛的行成立：同节点就地重排并成功后，合并不明不能再把
+// 闸门永远锁死。
 func TestSituationBriefMergeUnknownSupersededByRetryAllowsNewExecution(t *testing.T) {
 	ctx := context.Background()
 	store, task, run := newSettledGateFixture(t)
 	markMergeAmbiguousRunflowNode(t, store, run.ID, "execute")
-	retry := RunflowNode{
-		ID:      runflowNodeID(run.ID, "execute", "", 0, 2),
-		RunID:   run.ID,
-		NodeID:  "execute",
-		Attempt: 2,
-		Status:  RunflowNodeQueued,
+	// 唯一 Node 模型：重试就地重排同一行，不另开行。旧结构还带着 queued，
+	// 重排前先读回当前行。
+	fresh, err := store.RunflowNodeByKey(ctx, run.ID, "execute", "", 0)
+	if err != nil {
+		t.Fatalf("RunflowNodeByKey(execute): %v", err)
 	}
-	claimed, won, err := store.ClaimRunflowNode(ctx, retry)
+	claimed, won, err := store.requeueNode(ctx, run, fresh, fresh, "")
 	if err != nil || !won {
-		t.Fatalf("ClaimRunflowNode(retry) won=%v err=%v", won, err)
+		t.Fatalf("requeueNode(retry) won=%v err=%v", won, err)
 	}
 	if err := store.BeginRunflowNode(ctx, claimed, time.Now().UTC()); err != nil {
 		t.Fatalf("BeginRunflowNode(retry): %v", err)
@@ -202,7 +199,7 @@ func TestSituationBriefMergeUnknownSupersededByRetryAllowsNewExecution(t *testin
 
 	brief := briefFor(t, store, task.ID)
 	if brief.ActiveExecution != nil {
-		t.Fatalf("重试成功后旧 attempt 的合并不明不该再挡：%+v", brief.ActiveExecution)
+		t.Fatalf("重试成功后合并不明不该再挡：%+v", brief.ActiveExecution)
 	}
 	if err := runWorkflowActionError(brief); err != nil {
 		t.Fatalf("重试成功后必须放行新一轮，got %v", err)

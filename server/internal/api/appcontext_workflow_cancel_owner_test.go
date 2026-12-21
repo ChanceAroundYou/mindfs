@@ -22,7 +22,7 @@ func TestRunWorkflowNodeForwardsRunflowNodeID(t *testing.T) {
 	}
 	exec := workflowAdapterExec(rootID, kanban.Task{ID: "task-wf-owner"},
 		kanban.WorkflowNode{ID: "build", Kind: kanban.NodeKindAgent},
-		kanban.RunflowNode{ID: "nr-owner", RunID: "run-owner", NodeID: "build", Attempt: 1, ExecutionGen: 3, BindingVersion: 2, SessionKey: "sess-owner"})
+		kanban.RunflowNode{ID: "nr-owner", RunID: "run-owner", NodeID: "build", ExecutionGen: 3, BindingVersion: 2, SessionKey: "sess-owner"})
 	if _, err := app.RunWorkflowNode(context.Background(), exec); err != nil {
 		t.Fatalf("RunWorkflowNode: %v", err)
 	}
@@ -43,7 +43,7 @@ func TestSendWorkflowCommentForwardsRunflowNodeID(t *testing.T) {
 	}
 	exec := workflowAdapterExec(rootID, kanban.Task{ID: "task-wf-comment"},
 		kanban.WorkflowNode{ID: "build", Kind: kanban.NodeKindAgent},
-		kanban.RunflowNode{ID: "nr-comment", RunID: "run-comment", NodeID: "build", Attempt: 1, ExecutionGen: 3, BindingVersion: 2, SessionKey: "sess-comment"})
+		kanban.RunflowNode{ID: "nr-comment", RunID: "run-comment", NodeID: "build", ExecutionGen: 3, BindingVersion: 2, SessionKey: "sess-comment"})
 	if err := app.SendWorkflowComment(context.Background(), exec, "补充一句"); err != nil {
 		t.Fatalf("SendWorkflowComment: %v", err)
 	}

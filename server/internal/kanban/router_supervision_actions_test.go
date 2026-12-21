@@ -25,7 +25,7 @@ func supervisionFixture(t *testing.T, mode RouterSupervisionMode) *coordinateFix
 	f.markOwned(t, "task-1", "run-1", "decision-1")
 	f.setTaskStatus(t, "task-1", StatusFail)
 	f.addRunflowNode(t, RunflowNode{ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Status: RunflowNodeFail,
-		Attempt: 1, StartedAt: time.Now().Add(-3 * time.Minute), FinishedAt: time.Now().Add(-2 * time.Minute),
+		StartedAt: time.Now().Add(-3 * time.Minute), FinishedAt: time.Now().Add(-2 * time.Minute),
 		Output: map[string]any{"error": "503 Service Unavailable"}})
 	return f
 }
@@ -119,9 +119,10 @@ func TestSupervisionOnRetriesFailedNode(t *testing.T) {
 func TestSupervisionOnRetriesUncertainFailure(t *testing.T) {
 	f := supervisionFixture(t, RouterSupervisionOn)
 	f.saveStates(t, "run-1", map[string]string{"agent-1": RunflowNodeUnknown})
-	f.addRunflowNode(t, RunflowNode{ID: "nr-unknown", RunID: "run-1", NodeID: "agent-1", Status: RunflowNodeUnknown,
+	// 唯一 Node 模型：unknown 重试复用既有行（就地改状态），不另开行。
+	f.addRunflowNode(t, RunflowNode{ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Status: RunflowNodeUnknown,
 		SessionKey: "sess-nr-unknown",
-		Attempt:    2, PrevAttemptID: "nr-1", Output: map[string]any{"worktree_error": "merge conflict while closing"}})
+		Output:     map[string]any{"worktree_error": "merge conflict while closing"}})
 	// unknown 重试要转录证据：brief 注入会读这个会话（见 attachNodeProgress）。
 	f.svc.SetRouterTranscriptReader(&fakeTailReader{blocks: map[string][]RouterTranscriptBlock{
 		"sess-nr-unknown": {{Type: "text", Text: "merge conflict 在收尾步骤"}},
@@ -134,8 +135,8 @@ func TestSupervisionOnRetriesUncertainFailure(t *testing.T) {
 		t.Fatalf("ConsumeRouterEvents: %v", err)
 	}
 	f.waitEvent(t, ev.ID, RouterEventDone)
-	// attempt 2 是本用例自己造的 unknown 行；重试必须复用它。
-	if nr, err := f.store.RunflowNodeByID(context.Background(), "nr-unknown"); err != nil || nr.ExecutionGen != 1 || nr.Attempt != 2 {
+	// 重试必须就地复用本用例造的 unknown 行（唯一 Node 模型）。
+	if nr, err := f.store.RunflowNodeByID(context.Background(), "nr-1"); err != nil || nr.ExecutionGen != 1 || nr.ID != "nr-1" {
 		t.Fatalf("uncertain failure was not retried: %v", err)
 	}
 }
@@ -145,10 +146,10 @@ func TestSupervisionOnRetriesUncertainFailure(t *testing.T) {
 // 由重试本身推进（原地排队）。
 func TestSupervisionRetryBeyondPerNodeBudgetProceeds(t *testing.T) {
 	f := supervisionFixture(t, RouterSupervisionOn)
-	f.addRunflowNode(t, RunflowNode{ID: "nr-2", RunID: "run-1", NodeID: "agent-1", Status: RunflowNodeFail,
-		Attempt: 2, PrevAttemptID: "nr-1", Output: map[string]any{"error": "503 Service Unavailable"}})
-	f.addRunflowNode(t, RunflowNode{ID: "nr-3", RunID: "run-1", NodeID: "agent-1", Status: RunflowNodeFail,
-		Attempt: 3, PrevAttemptID: "nr-2", Output: map[string]any{"error": "503 Service Unavailable"}})
+	// 唯一 Node 模型下一节点一行；观测水位用行内计数表达「已经重试过多次」。
+	f.addRunflowNode(t, RunflowNode{ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Status: RunflowNodeFail,
+		Input:  map[string]any{"supervision_retries": 2},
+		Output: map[string]any{"error": "503 Service Unavailable"}})
 	f.agent.calls = []scriptedRouterCall{
 		{tool: "router_resume_node", args: map[string]any{"node_id": "agent-1", "session_mode": RouterSessionModeNew, "reason": "再试一次"}},
 	}
@@ -157,7 +158,7 @@ func TestSupervisionRetryBeyondPerNodeBudgetProceeds(t *testing.T) {
 		t.Fatalf("ConsumeRouterEvents: %v", err)
 	}
 	f.waitEvent(t, ev.ID, RouterEventDone)
-	if nr, err := f.store.RunflowNodeByID(context.Background(), "nr-3"); err != nil || nr.ExecutionGen != 1 || nr.Attempt != 3 {
+	if nr, err := f.store.RunflowNodeByID(context.Background(), "nr-1"); err != nil || nr.ExecutionGen != 1 || nr.ID != "nr-1" {
 		t.Fatalf("retry beyond per-node budget was blocked: %v", err)
 	}
 	decision, err := NewRouterStore(f.store.db).DecisionByTurn(context.Background(), "task-1", "budget-turn")

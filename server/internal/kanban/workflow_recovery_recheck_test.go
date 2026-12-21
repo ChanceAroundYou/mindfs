@@ -14,12 +14,11 @@ func TestRecheckAutoRestoreActiveWorker(t *testing.T) {
 
 	// 插入一个 cancelled 节点，会话键指向一个活跃的会话
 	cancelledNode := RunflowNode{
-		ID:         runflowNodeID(run.ID, "node-1", "", 0, 1),
+		ID:         runflowNodeID(run.ID, "node-1", "", 0),
 		RunID:      run.ID,
 		NodeID:     "node-1",
 		LoopPath:   "",
 		Iteration:  0,
-		Attempt:    1,
 		Status:     RunflowNodeCancelled,
 		SessionKey: "active-session",
 	}
@@ -79,12 +78,11 @@ func TestRecheckNoRestoreInactiveWorker(t *testing.T) {
 
 	// 插入一个 unknown 节点，会话键指向一个不活跃的会话
 	unknownNode := RunflowNode{
-		ID:         runflowNodeID(run.ID, "node-1", "", 0, 1),
+		ID:         runflowNodeID(run.ID, "node-1", "", 0),
 		RunID:      run.ID,
 		NodeID:     "node-1",
 		LoopPath:   "",
 		Iteration:  0,
-		Attempt:    1,
 		Status:     RunflowNodeUnknown,
 		SessionKey: "inactive-session",
 	}
@@ -127,12 +125,11 @@ func TestRecheckNoRestoreStaleWorker(t *testing.T) {
 
 	// 插入一个 cancelled 节点
 	cancelledNode := RunflowNode{
-		ID:         runflowNodeID(run.ID, "node-1", "", 0, 1),
+		ID:         runflowNodeID(run.ID, "node-1", "", 0),
 		RunID:      run.ID,
 		NodeID:     "node-1",
 		LoopPath:   "",
 		Iteration:  0,
-		Attempt:    1,
 		Status:     RunflowNodeCancelled,
 		SessionKey: "stale-session",
 	}

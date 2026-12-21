@@ -128,7 +128,7 @@ func (s *TaskStore) DeliverActivityToRunflowNodeSession(ctx context.Context, tas
 			return ContinueRequest{}, err
 		}
 		if sessionAttempts == 0 {
-			return ContinueRequest{}, fmt.Errorf("%w: session %s is not an attempt of node %s", ErrCommentTargetNotActive, requestedSessionKey, n.NodeID)
+			return ContinueRequest{}, fmt.Errorf("%w: session %s is not bound to node %s", ErrCommentTargetNotActive, requestedSessionKey, n.NodeID)
 		}
 		targetSessionKey = requestedSessionKey
 	}

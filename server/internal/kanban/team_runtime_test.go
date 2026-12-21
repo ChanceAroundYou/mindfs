@@ -17,13 +17,12 @@ func TestTeamLeaderAggregatesNodeReportsInDAGOrder(t *testing.T) {
 		TaskID: "task-1",
 		Graph:  agentGraph("plan", "build", "verify"),
 	}
-	// Deliberately insert rows out of graph order and with an older failed
-	// attempt so the test proves ordering and latest-attempt selection.
+	// Deliberately insert rows out of graph order so the test proves DAG
+	// ordering; unique Node model keeps exactly one row per node.
 	runflowNodes := []RunflowNode{
-		{NodeID: "verify", Status: RunflowNodeFail, Attempt: 1, Output: map[string]any{"error": "verify failed"}},
-		{NodeID: "build", Status: RunflowNodeFail, Attempt: 1, Output: map[string]any{"error": "build attempt 1 failed"}},
-		{NodeID: "plan", Status: RunflowNodeSuccess, Attempt: 1, Output: map[string]any{"summary": "plan ready"}},
-		{NodeID: "build", Status: RunflowNodeSuccess, Attempt: 2, Output: map[string]any{"summary": "build ok"}},
+		{NodeID: "verify", Status: RunflowNodeFail, Output: map[string]any{"error": "verify failed"}},
+		{NodeID: "plan", Status: RunflowNodeSuccess, Output: map[string]any{"summary": "plan ready"}},
+		{NodeID: "build", Status: RunflowNodeSuccess, Output: map[string]any{"summary": "build ok"}},
 	}
 
 	cards, truncated := briefNodeCards(run, runflowNodes)
@@ -48,8 +47,8 @@ func TestTeamLeaderAggregatesNodeReportsInDAGOrder(t *testing.T) {
 	for _, card := range cards {
 		byID[card.NodeID] = card
 	}
-	if got := byID["build"]; got.Attempt != 2 || got.Status != RunflowNodeSuccess || got.Summary != "build ok" {
-		t.Fatalf("build card = %+v, want latest attempt 2 success with summary", got)
+	if got := byID["build"]; got.Status != RunflowNodeSuccess || got.Summary != "build ok" {
+		t.Fatalf("build card = %+v, want success with summary", got)
 	}
 	if got := byID["verify"]; got.Status != RunflowNodeFail || got.Summary != "verify failed" {
 		t.Fatalf("verify card = %+v, want failed with failure reason", got)
@@ -74,14 +73,14 @@ func TestTeamNodeFailurePropagatesAndLeaderRetryContinues(t *testing.T) {
 	if calls := runner.calls(); calls != 1 {
 		t.Fatalf("runner calls = %d, want 1: downstream must not run after an upstream failure", calls)
 	}
-	build, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0, 1)
+	build, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0)
 	if err != nil {
 		t.Fatalf("build node run: %v", err)
 	}
 	if build.Status != RunflowNodeFail {
 		t.Fatalf("build status = %q, want fail", build.Status)
 	}
-	if _, err := store.RunflowNodeByKey(ctx, run.ID, "verify", "", 0, 1); !errors.Is(err, ErrRunflowNodeNotFound) {
+	if _, err := store.RunflowNodeByKey(ctx, run.ID, "verify", "", 0); !errors.Is(err, ErrRunflowNodeNotFound) {
 		t.Fatalf("verify row err = %v, want no row (failure propagation)", err)
 	}
 
@@ -110,19 +109,19 @@ func TestTeamNodeFailurePropagatesAndLeaderRetryContinues(t *testing.T) {
 
 	// The Leader continues the failed node; the existing retry path links a new
 	// attempt and the driver then advances to the downstream Teammate.
-	if _, err := svc.CreateWorkflowNodeAttempt(ctx, root.ID, task.ID, build.ID, "user_retry"); err != nil {
-		t.Fatalf("CreateWorkflowNodeAttempt: %v", err)
+	if _, err := svc.RetryWorkflowNode(ctx, root.ID, task.ID, build.ID, "user_retry"); err != nil {
+		t.Fatalf("RetryWorkflowNode: %v", err)
 	}
 	waitRuntimeIdle(t, svc, root.ID, task.ID)
 
-	retried, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0, 1)
+	retried, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0)
 	if err != nil {
 		t.Fatalf("retry build row: %v", err)
 	}
 	if retried.Status != RunflowNodeSuccess || retried.ID != build.ID || retried.ExecutionGen != build.ExecutionGen+1 {
 		t.Fatalf("retry build = %+v, want success linked to %s", retried, build.ID)
 	}
-	verify, err := store.RunflowNodeByKey(ctx, run.ID, "verify", "", 0, 1)
+	verify, err := store.RunflowNodeByKey(ctx, run.ID, "verify", "", 0)
 	if err != nil {
 		t.Fatalf("verify row after continue: %v", err)
 	}
@@ -236,7 +235,7 @@ func TestTeamWorkflowNodeOriginRejectsLeaderExecution(t *testing.T) {
 	ctx := context.Background()
 	svc, _, store, _, run := newRuntimeHarness(t, agentGraph("build"), "run-team-leader-exec")
 	gate := WorkflowNode{ID: "approve", Kind: NodeKindHumanGate, Params: map[string]any{"prompt": "approve release"}}
-	runflowNode := RunflowNode{ID: "nr-approve", RunID: run.ID, NodeID: gate.ID, Attempt: 1}
+	runflowNode := RunflowNode{ID: "nr-approve", RunID: run.ID, NodeID: gate.ID}
 
 	exec, err := svc.PrepareWorkflowNode(ctx, store, run, gate, runflowNode)
 	var denied *TeamPermissionDeniedError
@@ -253,7 +252,7 @@ func TestTeamWorkflowNodeOriginRejectsLeaderExecution(t *testing.T) {
 	if _, err := svc.RunWorkflowNodeAttempt(ctx, store, run, gate, runflowNode); !errors.As(err, &denied) {
 		t.Fatalf("RunWorkflowNodeAttempt err = %v, want TeamPermissionDeniedError", err)
 	}
-	if _, err := store.RunflowNodeByKey(ctx, run.ID, gate.ID, "", 0, 1); err == nil {
+	if _, err := store.RunflowNodeByKey(ctx, run.ID, gate.ID, "", 0); err == nil {
 		t.Fatal("denied dispatch persisted a node run row")
 	}
 }
@@ -267,7 +266,7 @@ func TestTeamLeaderResultReportDeniedAtFinalizeBoundary(t *testing.T) {
 	ctx := context.Background()
 	svc, _, store, _, run := newRuntimeHarness(t, agentGraph("build"), "run-team-report-gate")
 	gate := WorkflowNode{ID: "approve", Kind: NodeKindHumanGate}
-	runflowNode := RunflowNode{ID: "nr-approve-report", RunID: run.ID, NodeID: gate.ID, Attempt: 1}
+	runflowNode := RunflowNode{ID: "nr-approve-report", RunID: run.ID, NodeID: gate.ID}
 
 	var denied *TeamPermissionDeniedError
 	if _, err := svc.finalizeWorkflowNodeResult(ctx, store, run, gate, runflowNode, WorkflowNodeResult{Outcome: WorkflowNodeDone}); !errors.As(err, &denied) {
@@ -285,7 +284,7 @@ func TestTeamLeaderResultReportDeniedAtFinalizeBoundary(t *testing.T) {
 	if denied.Role != TeamRoleLeader || denied.Capability != TeamCapReportResult {
 		t.Fatalf("finish denial = %+v, want role=leader capability=report_result", denied)
 	}
-	if _, err := store.RunflowNodeByKey(ctx, run.ID, gate.ID, "", 0, 1); err == nil {
+	if _, err := store.RunflowNodeByKey(ctx, run.ID, gate.ID, "", 0); err == nil {
 		t.Fatal("denied result report persisted a node run row")
 	}
 }

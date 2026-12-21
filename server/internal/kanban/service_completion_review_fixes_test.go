@@ -43,7 +43,7 @@ func TestCompleteTaskRejectsStaleDecisionRun(t *testing.T) {
 	next := &Runflow{ID: "run-newer", TaskID: f.task.ID, Version: f.run.Version, Revision: f.run.Revision + 1, Graph: f.run.Graph}
 	must(t, f.store.CreateRunflowAndSetEngine(ctx, next), "CreateRunflowAndSetEngine")
 	must(t, f.store.UpsertRunflowNode(ctx, RunflowNode{
-		ID: "run-newer-build-1", RunID: next.ID, NodeID: "build", Attempt: 1,
+		ID: "run-newer-build-1", RunID: next.ID, NodeID: "build",
 		Status: RunflowNodeSuccess, Output: map[string]any{"outcome": "done", "files": "3 个文件", "summary": "改了 a.go"},
 	}), "UpsertRunflowNode")
 
@@ -68,7 +68,7 @@ func TestCompleteTaskUsesBriefRunWhenActionHasNone(t *testing.T) {
 	next := &Runflow{ID: "run-newer-2", TaskID: f.task.ID, Version: f.run.Version, Revision: f.run.Revision + 1, Graph: f.run.Graph}
 	must(t, f.store.CreateRunflowAndSetEngine(ctx, next), "CreateRunflowAndSetEngine")
 	must(t, f.store.UpsertRunflowNode(ctx, RunflowNode{
-		ID: "run-newer-2-build-1", RunID: next.ID, NodeID: "build", Attempt: 1,
+		ID: "run-newer-2-build-1", RunID: next.ID, NodeID: "build",
 		Status: RunflowNodeSuccess, Output: map[string]any{"outcome": "done", "files": "3 个文件", "summary": "改了 a.go"},
 	}), "UpsertRunflowNode")
 

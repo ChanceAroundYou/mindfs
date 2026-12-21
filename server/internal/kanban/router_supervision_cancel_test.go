@@ -25,7 +25,7 @@ func TestSupervisionCancelNodeCancelsRunningNode(t *testing.T) {
 	}
 	f.waitEvent(t, ev.ID, RouterEventDone)
 
-	nr, err := f.store.RunflowNodeByKey(context.Background(), "run-1", "agent-1", "", 0, 1)
+	nr, err := f.store.RunflowNodeByKey(context.Background(), "run-1", "agent-1", "", 0)
 	if err != nil {
 		t.Fatalf("RunflowNodeByKey: %v", err)
 	}
@@ -86,7 +86,7 @@ func TestSupervisionPauseTaskClosesWaitingUserNode(t *testing.T) {
 	f := stalledRunFixture(t, RouterSupervisionOn)
 	f.saveStates(t, "run-1", map[string]string{"agent-1": RunflowNodeRunning, "agent-2": RunflowNodeWaitingUser})
 	f.addRunflowNode(t, RunflowNode{
-		ID: "nr-wait", RunID: "run-1", NodeID: "agent-2", Attempt: 1,
+		ID: "nr-wait", RunID: "run-1", NodeID: "agent-2",
 		Status: RunflowNodeWaitingUser, StartedAt: time.Now().Add(-time.Minute),
 	})
 	f.agent.calls = []scriptedRouterCall{{
@@ -197,7 +197,7 @@ func TestSupervisionCancelKeepsRunflowNodeEvidence(t *testing.T) {
 	}
 	f.waitEvent(t, ev.ID, RouterEventDone)
 
-	nr, err := f.store.RunflowNodeByKey(context.Background(), "run-1", "agent-1", "", 0, 1)
+	nr, err := f.store.RunflowNodeByKey(context.Background(), "run-1", "agent-1", "", 0)
 	if err != nil {
 		t.Fatalf("RunflowNodeByKey: %v", err)
 	}

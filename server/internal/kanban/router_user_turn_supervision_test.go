@@ -26,14 +26,14 @@ func userTurnRetryFixture(t *testing.T) *coordinateFixture {
 	})
 	f.markOwned(t, "task-1", "run-1", "decision-1")
 	f.setTaskStatus(t, "task-1", StatusWaitingUser)
-	f.addRunflowNode(t, RunflowNode{ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Attempt: 1,
+	f.addRunflowNode(t, RunflowNode{ID: "nr-1", RunID: "run-1", NodeID: "agent-1",
 		SessionKey: "sess-nr1",
 		Status:     RunflowNodeUnknown, Output: map[string]any{"error": "startup_ambiguous_side_effect"}})
 	// 真实 unknown 都有会话键；brief 注入据此把进度挂上，证据门才放行重试。
 	f.svc.SetRouterTranscriptReader(&fakeTailReader{blocks: map[string][]RouterTranscriptBlock{
 		"sess-nr1": {{Type: "text", Text: "上一轮已经启动，继续确认进度"}},
 	}})
-	f.addRunflowNode(t, RunflowNode{ID: "nr-2", RunID: "run-1", NodeID: "agent-2", Attempt: 1,
+	f.addRunflowNode(t, RunflowNode{ID: "nr-2", RunID: "run-1", NodeID: "agent-2",
 		Status: RunflowNodeCancelled})
 	return f
 }
@@ -48,10 +48,10 @@ func TestUserTurnRetriesUnknownNodeWithoutEventTurn(t *testing.T) {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
 	waitForCondition(t, func() bool {
-		nr, err := f.store.RunflowNodeByKey(context.Background(), "run-1", "agent-1", "", 0, 1)
+		nr, err := f.store.RunflowNodeByKey(context.Background(), "run-1", "agent-1", "", 0)
 		return err == nil && nr.ExecutionGen == 1
 	})
-	retried, err := f.store.RunflowNodeByKey(context.Background(), "run-1", "agent-1", "", 0, 1)
+	retried, err := f.store.RunflowNodeByKey(context.Background(), "run-1", "agent-1", "", 0)
 	must(t, err, "retry RunflowNode")
 	if retried.SessionKey != "" || sessionModeForRunflowNode(retried) != RouterSessionModeNew {
 		t.Fatalf("explicit new reused %q", retried.SessionKey)
@@ -89,10 +89,10 @@ func TestUserTurnRetriesUnknownNodeWithItsPreviousSession(t *testing.T) {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
 	waitForCondition(t, func() bool {
-		nr, err := f.store.RunflowNodeByKey(context.Background(), "run-1", "agent-1", "", 0, 1)
+		nr, err := f.store.RunflowNodeByKey(context.Background(), "run-1", "agent-1", "", 0)
 		return err == nil && nr.ID == "nr-1" && nr.ExecutionGen == 1 && nr.SessionKey == "sess-nr1"
 	})
-	retried, err := f.store.RunflowNodeByKey(context.Background(), "run-1", "agent-1", "", 0, 1)
+	retried, err := f.store.RunflowNodeByKey(context.Background(), "run-1", "agent-1", "", 0)
 	must(t, err, "retry RunflowNode")
 	if retried.SessionKey != "sess-nr1" {
 		t.Fatalf("retried session = %q, want sess-nr1", retried.SessionKey)
@@ -113,10 +113,10 @@ func TestUserTurnRestoresCancelledNodesToContinueChain(t *testing.T) {
 	}
 	waitForCondition(t, func() bool {
 		// 等待节点被恢复到 queued
-		nr, err := f.store.RunflowNodeByKey(context.Background(), "run-1", "agent-2", "", 0, 1)
+		nr, err := f.store.RunflowNodeByKey(context.Background(), "run-1", "agent-2", "", 0)
 		return err == nil && nr.Status == RunflowNodeQueued
 	})
-	restored, err := f.store.RunflowNodeByKey(context.Background(), "run-1", "agent-2", "", 0, 1)
+	restored, err := f.store.RunflowNodeByKey(context.Background(), "run-1", "agent-2", "", 0)
 	must(t, err, "restore cancelled RunflowNode")
 	if restored.Status != RunflowNodeQueued {
 		t.Fatalf("expected status=queued, got %s", restored.Status)
@@ -133,7 +133,7 @@ func TestValidateSupervisionRetryAllowedRegardlessOfFailureKind(t *testing.T) {
 			Mode: RouterSupervisionOn,
 			FailedNodes: []SupervisionNodeState{{
 				NodeID: "agent-1", RunflowNodeID: "nr-1", FailureKind: kind,
-				Status: RunflowNodeFail, Attempt: 6, RetriesUsed: 0,
+				Status: RunflowNodeFail, RetriesUsed: 0,
 			}},
 		}}
 		action := RouterAction{Kind: RouterActionRetryNode, RunflowNodeID: "nr-1", Reason: "agent-1"}
@@ -151,7 +151,7 @@ func TestValidateSupervisionRetryIgnoresPerNodeBudget(t *testing.T) {
 		Mode: RouterSupervisionOn,
 		FailedNodes: []SupervisionNodeState{{
 			NodeID: "agent-1", RunflowNodeID: "nr-1", FailureKind: SupervisionFailureUncertain,
-			Status: RunflowNodeFail, Attempt: 6, RetriesUsed: 5,
+			Status: RunflowNodeFail, RetriesUsed: 5,
 		}},
 	}}
 	action := RouterAction{Kind: RouterActionRetryNode, RunflowNodeID: "nr-1", Reason: "agent-1"}
@@ -175,10 +175,10 @@ func TestUserTurnRetriesUnknownNodeByDefault(t *testing.T) {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
 	waitForCondition(t, func() bool {
-		nr, err := f.store.RunflowNodeByKey(context.Background(), "run-1", "agent-1", "", 0, 1)
+		nr, err := f.store.RunflowNodeByKey(context.Background(), "run-1", "agent-1", "", 0)
 		return err == nil && nr.ID == "nr-1" && nr.ExecutionGen == 1 && nr.SessionKey == "sess-nr1"
 	})
-	retried, err := f.store.RunflowNodeByKey(context.Background(), "run-1", "agent-1", "", 0, 1)
+	retried, err := f.store.RunflowNodeByKey(context.Background(), "run-1", "agent-1", "", 0)
 	must(t, err, "retry RunflowNode")
 	if retried.SessionKey != "sess-nr1" {
 		t.Fatalf("retried session = %q, want sess-nr1", retried.SessionKey)
@@ -194,13 +194,13 @@ func TestUserTurnReopensSuccessfulNodeWithBoundSession(t *testing.T) {
 	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeSuccess})
 	f.markOwned(t, "task-1", "run-1", "decision-1")
 	f.setTaskStatus(t, "task-1", StatusWaitingUser)
-	f.addRunflowNode(t, RunflowNode{ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Attempt: 1, Status: RunflowNodeSuccess, SessionKey: "bound"})
+	f.addRunflowNode(t, RunflowNode{ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Status: RunflowNodeSuccess, SessionKey: "bound"})
 	f.agent.calls = []scriptedRouterCall{{tool: "router_resume_node", args: map[string]any{"node_id": "agent-1", "reopen": true}}}
 	ctx := context.Background()
 	_, _, err := f.activity.CreateUserActivity(ctx, "task-1", "重新检查", CommentWorkflowChoiceEmpty, nil)
 	must(t, err, "reopen")
 	waitForCondition(t, func() bool {
-		nr, err := f.store.RunflowNodeByKey(ctx, "run-1", "agent-1", "", 0, 1)
+		nr, err := f.store.RunflowNodeByKey(ctx, "run-1", "agent-1", "", 0)
 		return err == nil && nr.SessionKey == "bound" && nr.ID == "nr-1" && nr.Status != RunflowNodeSuccess
 	})
 }
@@ -233,13 +233,13 @@ func TestUserTurnResumesSelectedSkippedNode(t *testing.T) {
 	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeSkipped})
 	f.markOwned(t, "task-1", "run-1", "decision-1")
 	f.setTaskStatus(t, "task-1", StatusWaitingUser)
-	f.addRunflowNode(t, RunflowNode{ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Attempt: 1, Status: RunflowNodeSkipped})
+	f.addRunflowNode(t, RunflowNode{ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Status: RunflowNodeSkipped})
 	f.agent.calls = []scriptedRouterCall{{tool: "router_resume_node", args: map[string]any{"node_id": "agent-1"}}}
 	ctx := context.Background()
 	_, _, err := f.activity.CreateUserActivity(ctx, "task-1", "继续已跳过节点", CommentWorkflowChoiceEmpty, nil)
 	must(t, err, "resume")
 	waitForCondition(t, func() bool {
-		nr, err := f.store.RunflowNodeByKey(ctx, "run-1", "agent-1", "", 0, 1)
+		nr, err := f.store.RunflowNodeByKey(ctx, "run-1", "agent-1", "", 0)
 		return err == nil && nr.ID == "nr-1" && nr.ExecutionGen == 1
 	})
 }
@@ -255,7 +255,7 @@ func TestUserTurnResumesPendingNode(t *testing.T) {
 	_, _, err := f.activity.CreateUserActivity(ctx, "task-1", "继续待运行节点", CommentWorkflowChoiceEmpty, nil)
 	must(t, err, "resume")
 	waitForCondition(t, func() bool {
-		_, err := f.store.RunflowNodeByKey(ctx, "run-1", "agent-1", "", 0, 1)
+		_, err := f.store.RunflowNodeByKey(ctx, "run-1", "agent-1", "", 0)
 		return err == nil
 	})
 }

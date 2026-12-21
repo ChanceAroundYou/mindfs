@@ -25,7 +25,7 @@ func retryEventCount(t *testing.T, store *TaskStore, runID string) int {
 func TestCreateRetryRunflowNodeConvergesOnAttemptKey(t *testing.T) {
 	ctx := context.Background()
 	_, _, store, _, run := newRuntimeHarness(t, agentGraph("build"), "run-retry-converge")
-	original := workflowAttemptRunflowNode(run, run.Graph.Nodes[0])
+	original := workflowTopLevelNode(run, run.Graph.Nodes[0])
 	original.Status = RunflowNodeFail
 	if _, won, err := store.ClaimRunflowNode(ctx, original); err != nil || !won {
 		t.Fatalf("claim original: won=%v err=%v", won, err)
@@ -53,7 +53,7 @@ func TestRetryRefusesUnknownNodeWhoseSessionIsStillRunning(t *testing.T) {
 	runner := newRuntimeRunner(-1)
 	svc.SetWorkflowNodeRunner(runner)
 
-	original := workflowAttemptRunflowNode(run, run.Graph.Nodes[0])
+	original := workflowTopLevelNode(run, run.Graph.Nodes[0])
 	original.SessionKey = "sess-still-live"
 	if _, won, err := store.ClaimRunflowNode(ctx, original); err != nil || !won {
 		t.Fatalf("claim original: won=%v err=%v", won, err)
@@ -67,15 +67,15 @@ func TestRetryRefusesUnknownNodeWhoseSessionIsStillRunning(t *testing.T) {
 	}
 
 	svc.SetSessionRunningProbe(func(sessionKey string) bool { return sessionKey == "sess-still-live" })
-	if _, err := svc.CreateWorkflowNodeAttempt(ctx, root.ID, task.ID, original.ID, "user_retry"); !errors.Is(err, ErrRunflowNodeNotActionable) {
+	if _, err := svc.RetryWorkflowNode(ctx, root.ID, task.ID, original.ID, "user_retry"); !errors.Is(err, ErrRunflowNodeNotActionable) {
 		t.Fatalf("retry of a live unknown node = %v, want ErrRunflowNodeNotActionable", err)
 	}
-	if _, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0, 2); err == nil {
-		t.Fatal("retry must not create attempt 2 while the unknown session is still running")
+	if got, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0); err != nil || got.ExecutionGen != 0 {
+		t.Fatal("被拒的重试不得在 unknown 会话仍存活时就地重排唯一行")
 	}
 
 	svc.SetSessionRunningProbe(func(string) bool { return false })
-	if _, err := svc.CreateWorkflowNodeAttempt(ctx, root.ID, task.ID, original.ID, "user_retry"); err != nil {
+	if _, err := svc.RetryWorkflowNode(ctx, root.ID, task.ID, original.ID, "user_retry"); err != nil {
 		t.Fatalf("retry after session stopped: %v", err)
 	}
 	waitRuntimeIdle(t, svc, root.ID, task.ID)
@@ -90,7 +90,7 @@ func TestRetryConvergedTerminalAttemptIsRefusedWithoutDuplicateLedger(t *testing
 	runner := newRuntimeRunner(-1)
 	svc.SetWorkflowNodeRunner(runner)
 
-	original := workflowAttemptRunflowNode(run, run.Graph.Nodes[0])
+	original := workflowTopLevelNode(run, run.Graph.Nodes[0])
 	if _, won, err := store.ClaimRunflowNode(ctx, original); err != nil || !won {
 		t.Fatalf("claim original: won=%v err=%v", won, err)
 	}
@@ -124,8 +124,8 @@ func TestRetryConvergedTerminalAttemptIsRefusedWithoutDuplicateLedger(t *testing
 	if after := retryEventCount(t, store, run.ID); after != before {
 		t.Fatalf("node_retried events = %d, want unchanged %d", after, before)
 	}
-	if _, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0, 3); err == nil {
-		t.Fatal("converged retry must not create attempt 3")
+	if rows, err := store.ListRunflowNodes(ctx, run.ID); err != nil || len(rows) != 1 {
+		t.Fatal("收敛的重试必须保持唯一节点行，不得另开一行")
 	}
 }
 
@@ -135,7 +135,7 @@ func TestRetryKeepsBoundSessionByDefault(t *testing.T) {
 	runner := newRuntimeRunner(-1)
 	svc.SetWorkflowNodeRunner(runner)
 
-	original := workflowAttemptRunflowNode(run, run.Graph.Nodes[0])
+	original := workflowTopLevelNode(run, run.Graph.Nodes[0])
 	original.SessionKey = "original-session"
 	claimed, won, err := store.ClaimRunflowNode(ctx, original)
 	if err != nil || !won {
@@ -151,7 +151,7 @@ func TestRetryKeepsBoundSessionByDefault(t *testing.T) {
 	if err := store.FinishRunflowNode(ctx, original, RunflowNodeFail, nil, time.Now().UTC(), WorkflowEventNodeFailed, nil); err != nil {
 		t.Fatal(err)
 	}
-	next, err := svc.createWorkflowNodeAttempt(ctx, root.ID, task.ID, original.ID, "retry", "")
+	next, err := svc.retryWorkflowNode(ctx, root.ID, task.ID, original.ID, "retry", "")
 	if err != nil {
 		t.Fatal(err)
 	}

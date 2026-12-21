@@ -399,14 +399,6 @@ func withUserAnswerPrompt(ctx context.Context, store *TaskStore, runflowNode Run
 	b.WriteString("\n\n## 用户答复\n")
 	if question, _ := runflowNode.Input["answered_question"].(string); question != "" {
 		b.WriteString("你上一次在这个节点停下来向用户提了问题：\n> " + strings.ReplaceAll(truncateRouterText(question, 600), "\n", "\n> ") + "\n\n")
-	} else if store != nil && strings.TrimSpace(runflowNode.PrevAttemptID) != "" {
-		if prev, err := store.RunflowNodeByID(ctx, runflowNode.PrevAttemptID); err == nil {
-			if question := strings.TrimSpace(runflowNodeText(prev, "question", "reason", "summary", "error")); question != "" {
-				b.WriteString("你上一次在这个节点停下来向用户提了问题：\n> ")
-				b.WriteString(strings.ReplaceAll(truncateRouterText(question, 600), "\n", "\n> "))
-				b.WriteString("\n\n")
-			}
-		}
 	}
 	b.WriteString("用户现在答复：\n")
 	b.WriteString(answer)
@@ -415,7 +407,7 @@ func withUserAnswerPrompt(ctx context.Context, store *TaskStore, runflowNode Run
 }
 
 // withPrevAttemptPrompt 把「上一个尝试实际做到哪了」拼进这一次尝试的 prompt。
-// 数据由 createWorkflowNodeAttempt 在建 retry 行时确定性生成并写进
+// 数据由 RetryWorkflowNode 在重排唯一节点行时确定性生成并写进
 // Input["prev_attempt_progress"]（前会话转录尾部 + 最近工具调用 + 在途工具），
 // 不是 Router 自由文本。没有这段时 prompt 与改造前逐字一致；段头短语已在
 // prompt 中出现（重放）则不重复拼——带答复的尝试里 withUserAnswerPrompt 的

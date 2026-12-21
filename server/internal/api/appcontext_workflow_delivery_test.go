@@ -49,7 +49,7 @@ func TestSendWorkflowCommentDeliveryReplayAndUnknown(t *testing.T) {
 		"model": "sonnet",
 	}}
 	exec := workflowAdapterExec(rootID, kanban.Task{ID: "task-comment-delivery", TaskNumber: 21, Name: "留言投递"}, node,
-		kanban.RunflowNode{ID: "nr-delivery", RunID: "run-delivery", NodeID: "slow", Attempt: 1, SessionKey: created.Key})
+		kanban.RunflowNode{ID: "nr-delivery", RunID: "run-delivery", NodeID: "slow", SessionKey: created.Key})
 	exec.DeliveryID = "delivery-comment-1"
 
 	if err := app.SendWorkflowComment(ctx, exec, "第一条留言"); err != nil {
@@ -156,7 +156,7 @@ func TestNodeDeliveryReopenAfterLostAck(t *testing.T) {
 		t.Fatal(err)
 	}
 	node := kanban.WorkflowNode{ID: "worker", Kind: kanban.NodeKindAgent, Params: map[string]any{"agent": "delivery-test"}}
-	exec := workflowAdapterExec(rootID, kanban.Task{ID: "task-replay", TaskNumber: 22, Name: "重放"}, node, kanban.RunflowNode{ID: "nr", RunID: "run", NodeID: node.ID, Attempt: 1, SessionKey: created.Key, BindingVersion: 3})
+	exec := workflowAdapterExec(rootID, kanban.Task{ID: "task-replay", TaskNumber: 22, Name: "重放"}, node, kanban.RunflowNode{ID: "nr", RunID: "run", NodeID: node.ID, SessionKey: created.Key, BindingVersion: 3})
 	store, err := kanban.NewTaskStore(root)
 	if err != nil {
 		t.Fatal(err)

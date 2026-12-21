@@ -131,8 +131,8 @@ func TestRouterQueueModeDecisionPersistsMessage(t *testing.T) {
 	store, svc, run, root := newWorkflowCommentFixture(t, "s12-queue-task", "s12-queue-run", workflowCommentTestGraph)
 	// 节点排队未启动：还没有会话。
 	claimed, won, err := store.ClaimRunflowNode(ctx, RunflowNode{
-		ID: runflowNodeID(run.ID, "build", "", 0, 1), RunID: run.ID, NodeID: "build",
-		Attempt: 1, Status: RunflowNodeQueued,
+		ID: runflowNodeID(run.ID, "build", "", 0), RunID: run.ID, NodeID: "build",
+		Status: RunflowNodeQueued,
 	})
 	if err != nil || !won {
 		t.Fatalf("ClaimRunflowNode: won=%v err=%v", won, err)

@@ -179,7 +179,7 @@ func (s *TaskStore) editRunflowGraph(ctx context.Context, runID string, baseRevi
 		configOnlyActive := existed && node.Kind == NodeKindAgent &&
 			configOnlyChangeFields(old, node) &&
 			(runflowNodeActive(latestByNode[node.ID].Status) || runflowNodeActive(run.NodeStates[node.ID]))
-		if latest, ok := latestTopLevelAttempt(runflowNodeRows, node.ID); ok && !configOnlyActive {
+		if latest, ok := latestByNode[node.ID]; ok && !configOnlyActive {
 			profile = workflowFrozenNodeProfile(profile, latest)
 		}
 		if err := validateWorkflowNodeModel(profile, "", node.ID); err != nil {
@@ -197,7 +197,7 @@ func (s *TaskStore) editRunflowGraph(ctx context.Context, runID string, baseRevi
 		return err
 	}
 	// 未完成节点（可重试、等待用户、跳过）与条件节点可编辑并可移除；编辑后
-	// 由服务层开新 attempt 或由 driver 重算条件分支。运行中的 Agent 节点仅
+	// 由服务层就地重排或 driver 重算条件分支。运行中的 Agent 节点仅
 	// 允许 agent/model 配置更新，结构性改动与出边修改仍要求先安全停止。
 	editable := map[string]bool{}
 	configEditable := map[string]bool{}
@@ -206,7 +206,7 @@ func (s *TaskStore) editRunflowGraph(ctx context.Context, runID string, baseRevi
 			editable[node.ID] = true
 			continue
 		}
-		if row, ok := latestByNode[node.ID]; ok && runflowEditReattemptable(row.Status) {
+		if row, ok := latestByNode[node.ID]; ok && runflowEditReopenable(row.Status) {
 			editable[node.ID] = true
 			continue
 		}

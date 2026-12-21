@@ -153,7 +153,6 @@ type RouterBriefNode struct {
 	Kind           string   `json:"kind,omitempty"`
 	Status         string   `json:"status"`
 	SessionPresent bool     `json:"session_present,omitempty"`
-	Attempt        int      `json:"attempt,omitempty"`
 	Model          string   `json:"model,omitempty"`
 	Summary        string   `json:"summary,omitempty"`
 	Actions        []string `json:"actions,omitempty"`
@@ -173,10 +172,10 @@ type RouterBriefRun struct {
 	Version          string         `json:"version,omitempty"`
 	NodeSummary      map[string]int `json:"node_summary,omitempty"`
 	WaitingUserNodes []string       `json:"waiting_user_nodes,omitempty"`
-	// FailedNodes 是每个节点**最新一次尝试**失败的名字（按图顺序）。
+	// FailedNodes 是当前失败节点的名字（按图顺序）。
 	FailedNodes  []string `json:"failed_nodes,omitempty"`
 	ErrorExcerpt string   `json:"error_excerpt,omitempty"`
-	// Nodes 是逐节点卡片（W2 T1）：状态、attempt、上一次产出摘要与当前可用的
+	// Nodes 是逐节点卡片（W2 T1）：状态、上一次产出摘要与当前可用的
 	// 动作。动作表由状态唯一决定，Router 照卡片动手，不用再猜哪个动作合法。
 	Nodes              []RouterBriefNode `json:"nodes,omitempty"`
 	NodeCardsTruncated int               `json:"node_cards_truncated,omitempty"`

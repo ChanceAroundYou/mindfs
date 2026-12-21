@@ -247,7 +247,7 @@ func (s *Service) advanceWorkflowHumanGate(ctx context.Context, store *TaskStore
 	if prompt == "" {
 		prompt = node.ID
 	}
-	nr := workflowAttemptRunflowNode(run, node)
+	nr := workflowTopLevelNode(run, node)
 	nr.Status = RunflowNodeWaitingUser
 	nr.Output = map[string]any{"prompt": prompt}
 	// 卡片内容由 payload 决定：节点名 + 审批提示 + 上游产出摘要。没有上游时
@@ -273,9 +273,9 @@ func (s *Service) advanceWorkflowHumanGate(ctx context.Context, store *TaskStore
 	}
 	if changed {
 		s.broadcastWorkflowActivity(ctx, store, act, true, nil)
-		// 等待行刚刚物化：这是 gate_waiting 的权威状态落库点。attempt 已冻结在
-		// RunflowNode 上，重复物化会命中同一 InstanceKey 被账本去重；事件写失败只记
-		// 日志，扫描会从 waiting 行补齐。
+		// 等待行刚刚物化：这是 gate_waiting 的权威状态落库点。等待实例 seq =
+		// execution_gen+1（就地重排 bump gen），重复物化命中同一 InstanceKey 被账本
+		// 去重；事件写失败只记日志，扫描会从 waiting 行补齐。
 		if err := s.emitGateWaitingRouterEvent(ctx, store, run, node, nr); err != nil {
 			log.Printf("[kanban/router-events] gate hook run=%s node_run=%s err=%v", run.ID, nr.ID, err)
 		}
@@ -284,7 +284,7 @@ func (s *Service) advanceWorkflowHumanGate(ctx context.Context, store *TaskStore
 	return false, s.projectWorkflowTaskStatus(ctx, store, run)
 }
 
-// emitGateWaitingRouterEvent 与扫描器共用同一 Step 坐标（node run + attempt）。
+// emitGateWaitingRouterEvent 与扫描器共用同一 Step 坐标（node run + seq=execution_gen+1）。
 // unique_key 含 StepID，Hook 漏写 Step 会让同一等待事实再被扫描插一行。
 func (s *Service) emitGateWaitingRouterEvent(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, nr RunflowNode) error {
 	if s == nil || store == nil || run == nil {
@@ -302,13 +302,14 @@ func (s *Service) emitGateWaitingRouterEvent(ctx context.Context, store *TaskSto
 		return nil
 	}
 	now := time.Now().UTC()
-	instanceKey, err := RouterEventInstanceKey(RouterEventGateWaiting, run.ID, nr.ID, nr.Attempt, now)
+	seq := int(nr.ExecutionGen) + 1
+	instanceKey, err := RouterEventInstanceKey(RouterEventGateWaiting, run.ID, nr.ID, seq, now)
 	if err != nil {
 		return err
 	}
-	extra := map[string]any{"node_id": node.ID, "node_run_id": nr.ID, "attempt": nr.Attempt}
+	extra := map[string]any{"node_id": node.ID, "node_run_id": nr.ID, "execution_gen": nr.ExecutionGen}
 	_, _, err = s.insertRouterEventForRunWithStep(ctx, store, task, run, origin, RouterEventGateWaiting,
-		instanceKey, nr.Attempt, extra, "", now, instanceKey, RouterStepKindGate, nr.Attempt, &nr)
+		instanceKey, 0, extra, "", now, instanceKey, RouterStepKindGate, seq, &nr)
 	return err
 }
 

@@ -55,10 +55,9 @@ type WorkflowPublishRequest struct {
 }
 
 type WorkflowPublishSourceNode struct {
-	NodeID  string `json:"node_id"`
-	Attempt int    `json:"attempt"`
-	Agent   string `json:"agent,omitempty"`
-	Model   string `json:"model,omitempty"`
+	NodeID string `json:"node_id"`
+	Agent  string `json:"agent,omitempty"`
+	Model  string `json:"model,omitempty"`
 }
 
 // Normalize 补齐默认值并校验基本形状。scope 只认 project / global。

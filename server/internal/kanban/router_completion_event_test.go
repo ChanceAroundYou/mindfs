@@ -157,7 +157,7 @@ func TestCompletionBlockedTurnCanRetryEvidenceFailedNode(t *testing.T) {
 			ActionBudget:      6,
 			EvidenceFailedNodes: []SupervisionNodeState{{
 				NodeID: "build", RunflowNodeID: "run-c-build-1", NodeKind: "agent",
-				Status: RunflowNodeFail, Attempt: 3, FailureKind: SupervisionFailureEvidenceFailed,
+				Status: RunflowNodeFail, FailureKind: SupervisionFailureEvidenceFailed,
 			}},
 		},
 	}

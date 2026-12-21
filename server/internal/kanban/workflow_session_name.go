@@ -47,19 +47,16 @@ func WorkflowNodeSessionName(base, nodeLabel, userInput string, runflowNode Runf
 }
 
 // RunflowNodeMarker 给「同一条留言把同一个节点又跑一遍」一个短标记：
-// 重试会建 attempt+1 的 RunflowNode（session_key 为空，默认的 new_session 于是又
-// 开一条新会话），循环每次迭代同理 —— 这两条路径的节点名与触发留言都和首次执行
-// 逐字相同，只有这个标记能把它们分开。
+// 唯一 Node 模型下重试就地重排唯一节点行、按计划不自动换会话（继续、恢复、
+// 重试都用当前 Session），节点名与触发留言同首次执行逐字相同 —— 这是设计，
+// 不是撞名；需要区分的是循环的每一轮迭代。
 //
-// 首次尝试（attempt<=1）与首轮迭代（iteration<=1）返回空串：普通执行的会话名
-// 保持干净，不因为「第一次」多出噪音。
+// 首轮迭代（iteration<=1）返回空串：普通执行的会话名保持干净，不因为「第一次」
+// 多出噪音。唯一节点模型没有 attempt，重试轮次由会话自身区分。
 func RunflowNodeMarker(runflowNode RunflowNode) string {
 	parts := make([]string, 0, 2)
 	if runflowNode.Iteration > 1 {
 		parts = append(parts, fmt.Sprintf("第%d轮", runflowNode.Iteration))
-	}
-	if runflowNode.Attempt > 1 {
-		parts = append(parts, fmt.Sprintf("第%d次", runflowNode.Attempt))
 	}
 	return strings.Join(parts, " ")
 }

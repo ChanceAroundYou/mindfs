@@ -142,7 +142,7 @@ func (s *Service) AnswerWaitingWorkflowNodeWithSession(ctx context.Context, root
 	}
 	if _, err := store.AppendRunflowEvent(ctx, RunflowEvent{
 		RunID: run.ID, Type: WorkflowEventNodeRetried, NodeID: original.NodeID, RunflowNodeID: answered.ID,
-		Attempt: answered.Attempt, Payload: map[string]any{
+		Payload: map[string]any{
 			"execution_gen":      answered.ExecutionGen,
 			"reason":             reason,
 			"answer_activity_id": activityID,
@@ -174,8 +174,7 @@ func (s *Service) AnswerWaitingWorkflowNodeWithSession(ctx context.Context, root
 // answerTargetRunflowNode 解析「这段话该回给哪个节点」：给了 ID 就只认它，没给就
 // 要求恰好一个候选。多候选绝不猜 —— 猜错会把答复写进另一个节点的会话。
 //
-// 历史行会永久停在 waiting_user，所以候选先按节点折叠到**最新尝试**：同一节点
-// 的多行等待不算多个候选，答复也永远从当前尝试派生，不能从陈旧行派生。
+// 唯一节点模型下一个节点一行，行状态即现况；答复永远从当前行派生。
 func (s *Service) answerTargetRunflowNode(ctx context.Context, store *TaskStore, run *Runflow, runflowNodeID string, runs []RunflowNode) (RunflowNode, error) {
 	runflowNodeID = strings.TrimSpace(runflowNodeID)
 	waiting := latestAnswerableByNode(run, runs)
@@ -185,14 +184,9 @@ func (s *Service) answerTargetRunflowNode(ctx context.Context, store *TaskStore,
 			return RunflowNode{}, err
 		}
 		if err := answerableRunflowNode(run, original, runs); err == nil {
-			// 陈旧 ID 也是合法目标：该节点投影仍是 waiting_user 时，答复应当
-			// 落在它当前的尝试上，而不是被拒绝或被当成重放（#152）。
-			if current, ok := waiting[original.NodeID]; ok && current.Attempt > original.Attempt {
-				return current, nil
-			}
 			return original, nil
 		}
-		// 显式 ID 已经不是 waiting_user 时，只有「同一节点仍有最新等待尝试」
+		// 显式 ID 已经不是 waiting_user 时，只有「同一节点仍有当前等待行」
 		// 才允许向前解析；否则明确失败，绝不换个节点。
 		if current, ok := waiting[original.NodeID]; ok && original.RunID == run.ID && original.LoopPath == current.LoopPath && original.Iteration == current.Iteration {
 			return current, nil
@@ -214,14 +208,14 @@ func (s *Service) answerTargetRunflowNode(ctx context.Context, store *TaskStore,
 	return RunflowNode{}, fmt.Errorf("%w: %d agent nodes are waiting (%s); name one explicitly", ErrWorkflowNodeAnswerNotActionable, len(waiting), strings.Join(ids, "、"))
 }
 
-// latestAnswerableByNode 把可答复的行按节点折叠成当前尝试（attempt 最大的那行）。
+// latestAnswerableByNode 把可答复的行按节点折叠成当前行（唯一节点模型一个节点一行）。
 func latestAnswerableByNode(run *Runflow, runs []RunflowNode) map[string]RunflowNode {
 	latest := make(map[string]RunflowNode)
 	for _, nr := range runs {
 		if answerableRunflowNode(run, nr, runs) != nil {
 			continue
 		}
-		if prev, ok := latest[nr.NodeID]; !ok || nr.Attempt > prev.Attempt {
+		if _, ok := latest[nr.NodeID]; !ok {
 			latest[nr.NodeID] = nr
 		}
 	}
@@ -238,10 +232,10 @@ func answerableRunflowNode(run *Runflow, nr RunflowNode, runs []RunflowNode) err
 	if nr.Status != RunflowNodeWaitingUser {
 		return fmt.Errorf("%w: node run %s is %s", ErrWorkflowNodeAnswerNotActionable, nr.ID, nr.Status)
 	}
-	// 「现在停没停」看这个节点的最新一次尝试：答复与重试都建 attempt+1，所以历史
-	// waiting_user 行自动失效，不必依赖投影有没有跟上（投影会落后一行，#59）。
+	// 「现在停没停」看这个节点的当前行：唯一节点模型下行状态即现况，
+	// 不必依赖投影有没有跟上（投影会落后一行，#59）。
 	if latest, ok := latestRunflowNodeOf(runs, nr.NodeID); ok && latest.Status != RunflowNodeWaitingUser {
-		return fmt.Errorf("%w: node %s latest attempt is %s", ErrWorkflowNodeAnswerNotActionable, nr.NodeID, latest.Status)
+		return fmt.Errorf("%w: node %s current row is %s", ErrWorkflowNodeAnswerNotActionable, nr.NodeID, latest.Status)
 	}
 	// 投影只剩否决票：被新留言取代的 Run 把投影冻成 cancelled 而不动行，只有它
 	// 能挡住旧 Run 复活（见 markRunflowSuperseded）。

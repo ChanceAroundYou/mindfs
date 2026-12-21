@@ -63,9 +63,9 @@ func TestRouterGateWaitingHookThenScanOneStep(t *testing.T) {
 	}
 	ev := gates[0]
 	wantStepID := gate.ID + ":1"
-	if ev.StepID != wantStepID || ev.StepKind != RouterStepKindGate || ev.StepSeq != gate.Attempt {
+	if ev.StepID != wantStepID || ev.StepKind != RouterStepKindGate || ev.StepSeq != int(gate.ExecutionGen)+1 {
 		t.Fatalf("gate step = %q/%q/%d, want %q/%q/%d", ev.StepID, ev.StepKind, ev.StepSeq,
-			wantStepID, RouterStepKindGate, gate.Attempt)
+			wantStepID, RouterStepKindGate, int(gate.ExecutionGen)+1)
 	}
 	projection, err := ProjectRouterRun(events)
 	if err != nil {

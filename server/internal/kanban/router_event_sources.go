@@ -145,7 +145,6 @@ func applyRouterEventEnvelope(ev *RouterEvent, kind RouterEventKind, node *Runfl
 	}
 	ev.NodeID = strings.TrimSpace(node.NodeID)
 	ev.ExecutionSegment = ev.NodeID
-	ev.Attempt = node.Attempt
 	ev.Agent = strings.TrimSpace(node.Agent)
 	ev.Model = strings.TrimSpace(node.Model)
 	parts := []string{string(kind)}
@@ -184,7 +183,8 @@ func routerEventRunflowNodeForSession(ctx context.Context, store *TaskStore, run
 		if runs[i].SessionKey != sessionKey {
 			continue
 		}
-		if picked == nil || runs[i].Attempt >= picked.Attempt {
+		// 唯一 Node 模型下每个节点只有一行；首个命中即权威（会话绑定唯一）。
+		if picked == nil {
 			picked = &runs[i]
 		}
 	}
@@ -192,14 +192,15 @@ func routerEventRunflowNodeForSession(ctx context.Context, store *TaskStore, run
 }
 
 // routerEventFailedRunflowNode 给 run_failed 选择最近一次失败节点；没有持久化 RunflowNode
-// 时返回 nil，事件仍按 Run 级别结算。
+// 时返回 nil，事件仍按 Run 级别结算。唯一 Node 模型下取 FinishedAt 最新的一行（同刻按 ID）。
 func routerEventFailedRunflowNode(runflowNodes []RunflowNode) *RunflowNode {
 	var picked *RunflowNode
 	for i := range runflowNodes {
 		if runflowNodes[i].Status != RunflowNodeFail {
 			continue
 		}
-		if picked == nil || runflowNodes[i].Attempt >= picked.Attempt {
+		if picked == nil || runflowNodes[i].FinishedAt.After(picked.FinishedAt) ||
+			(runflowNodes[i].FinishedAt.Equal(picked.FinishedAt) && runflowNodes[i].ID > picked.ID) {
 			picked = &runflowNodes[i]
 		}
 	}
@@ -221,7 +222,7 @@ func (s *Service) scanRouterEventsForRun(ctx context.Context, store *TaskStore, 
 		return nil, nil, err
 	}
 	if kind != "" {
-		wave, failedNode, err := routerEventInstanceAttempt(ctx, store, run.ID, kind, 0, runflowNodes)
+		wave, failedNode, err := routerEventInstanceWave(ctx, store, run.ID, kind, runflowNodes)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -248,14 +249,17 @@ func (s *Service) scanRouterEventsForRun(ctx context.Context, store *TaskStore, 
 			if !ok || node.Kind != NodeKindHumanGate {
 				continue
 			}
-			instanceKey, err := RouterEventInstanceKey(RouterEventGateWaiting, run.ID, nr.ID, nr.Attempt, now)
+			// 唯一 Node 模型：等待实例的 seq = execution_gen + 1（每次原地重开都 bump，
+			// 升级前首等 attempt=1 与 gen=0+1 同值，旧事件自然去重）。
+			seq := int(nr.ExecutionGen) + 1
+			instanceKey, err := RouterEventInstanceKey(RouterEventGateWaiting, run.ID, nr.ID, seq, now)
 			if err != nil {
 				return nil, nil, err
 			}
-			extra := map[string]any{"node_id": node.ID, "node_run_id": nr.ID, "attempt": nr.Attempt}
-			// G-UJ（原 G-TB）：gate Step 身份 = RouterEventInstanceKey（node run + attempt），
-			// 与扫描时刻和 payload 文本无关；同一 gate 的不同 attempt 是不同 Step。
-			ev, inserted, err := s.insertRouterEventForRunWithStep(ctx, store, task, run, origin, RouterEventGateWaiting, instanceKey, nr.Attempt, extra, "", now, instanceKey, RouterStepKindGate, nr.Attempt, &nr)
+			extra := map[string]any{"node_id": node.ID, "node_run_id": nr.ID, "execution_gen": nr.ExecutionGen}
+			// G-UJ（原 G-TB）：gate Step 身份 = RouterEventInstanceKey（node run + seq），
+			// 与扫描时刻和 payload 文本无关；同一 gate 的不同等待实例是不同 Step。
+			ev, inserted, err := s.insertRouterEventForRunWithStep(ctx, store, task, run, origin, RouterEventGateWaiting, instanceKey, 0, extra, "", now, instanceKey, RouterStepKindGate, seq, &nr)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -279,12 +283,13 @@ func (s *Service) scanRouterEventsForRun(ctx context.Context, store *TaskStore, 
 			if !s.confirmRouterStallObservation(nr.ID, now) {
 				continue
 			}
-			instanceKey, err := RouterEventInstanceKey(RouterEventRunStalled, run.ID, nr.ID, nr.Attempt, now)
+			// run_stalled 的实例键按 5 分钟桶，seq 不参与；新事件投递计数从 0 起。
+			instanceKey, err := RouterEventInstanceKey(RouterEventRunStalled, run.ID, nr.ID, 0, now)
 			if err != nil {
 				return nil, nil, err
 			}
-			extra := map[string]any{"node_id": nr.NodeID, "node_run_id": nr.ID, "attempt": nr.Attempt, "started_at": nr.StartedAt.UTC().Format(routerTimeLayout)}
-			ev, inserted, err := s.insertRouterEventForRun(ctx, store, task, run, origin, RouterEventRunStalled, instanceKey, nr.Attempt, extra, "", now, &nr)
+			extra := map[string]any{"node_id": nr.NodeID, "node_run_id": nr.ID, "execution_gen": nr.ExecutionGen, "started_at": nr.StartedAt.UTC().Format(routerTimeLayout)}
+			ev, inserted, err := s.insertRouterEventForRun(ctx, store, task, run, origin, RouterEventRunStalled, instanceKey, 0, extra, "", now, &nr)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -325,9 +330,12 @@ func (s *Service) routerEventTerminalKind(ctx context.Context, store *TaskStore,
 // 只有实际失败的执行才推进故障波次；其它并行节点的领取、重排和成功不构成新故障。
 // Count persisted failures, not the highest generation of a sibling. Starting
 // or resolving another node must not change the identity of the last failure.
-func routerEventInstanceAttempt(ctx context.Context, store *TaskStore, runID string, kind RouterEventKind, attempt int, nodes []RunflowNode) (int, *RunflowNode, error) {
+//
+// 唯一 Node 模型下兜底波次 = 节点行 execution_gen+1：监管重试就地重排（gen 递增）
+// 之后第二次失败必然是新实例。主路径数账本 NodeFailed 事件，不受节点行影响。
+func routerEventInstanceWave(ctx context.Context, store *TaskStore, runID string, kind RouterEventKind, nodes []RunflowNode) (int, *RunflowNode, error) {
 	if kind != RouterEventRunFailed {
-		return attempt, nil, nil
+		return 0, nil, nil
 	}
 	var wave int
 	var id string
@@ -345,7 +353,7 @@ func routerEventInstanceAttempt(ctx context.Context, store *TaskStore, runID str
 		// Historical runs may only have node rows and no failure ledger.
 		for _, n := range nodes {
 			if n.Status == RunflowNodeFail {
-				wave = max(wave, n.Attempt+int(n.ExecutionGen))
+				wave = max(wave, int(n.ExecutionGen)+1)
 			}
 		}
 	} else {

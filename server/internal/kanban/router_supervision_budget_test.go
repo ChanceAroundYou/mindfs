@@ -15,7 +15,7 @@ import (
 func exhaustedSupervisionBrief(taskStatus string) *SituationBrief {
 	failed := SupervisionNodeState{
 		NodeID: "agent-1", RunflowNodeID: "nr-3", NodeKind: NodeKindAgent,
-		Status: RunflowNodeFail, Attempt: 3, RetriesUsed: 9, FailureKind: SupervisionFailureRetryable,
+		Status: RunflowNodeFail, RetriesUsed: 9, FailureKind: SupervisionFailureRetryable,
 	}
 	return &SituationBrief{
 		Task: RouterBriefTask{ID: "task-1", Status: taskStatus},

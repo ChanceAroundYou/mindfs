@@ -396,7 +396,7 @@ func TestEditRunflowGraphStagesRunningNodeModel(t *testing.T) {
 	if !ok || node.Params["model"] != "sonnet" {
 		t.Fatalf("future config not stored: %+v", node)
 	}
-	current, err := store.RunflowNodeByKey(ctx, run.ID, "execute", "", 0, 1)
+	current, err := store.RunflowNodeByKey(ctx, run.ID, "execute", "", 0)
 	if err != nil || current.ID != live.ID || current.Model != live.Model || current.Status != RunflowNodeRunning || current.SessionKey != "sess-execute" {
 		t.Fatalf("live execution changed: %+v err=%v", current, err)
 	}

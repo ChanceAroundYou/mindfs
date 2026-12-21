@@ -17,8 +17,8 @@ import (
 // RunflowNode id 形如 run-<hex>:<node>:<loop>:<iteration>:<attempt>。截前 8 位会让
 // 同一次 Run 的所有节点得到同一个短 id，撞进同一棵 worktree/分支。
 func TestShortIDDistinguishesRunflowNodesOfTheSameRun(t *testing.T) {
-	build := shortID(runflowNodeID("run-abcdef12", "build", "", 0, 1))
-	review := shortID(runflowNodeID("run-abcdef12", "review", "", 0, 1))
+	build := shortID(runflowNodeID("run-abcdef12", "build", "", 0))
+	review := shortID(runflowNodeID("run-abcdef12", "review", "", 0))
 	if build == "" || review == "" {
 		t.Fatalf("shortID returned empty (%q, %q)", build, review)
 	}
@@ -61,7 +61,7 @@ func TestRunWorkflowNodeAttemptDeliversCommentWithoutGateDeadlock(t *testing.T) 
 
 	done := make(chan error, 1)
 	go func() {
-		_, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, workflowAttemptRunflowNode(run, node))
+		_, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, workflowTopLevelNode(run, node))
 		done <- err
 	}()
 	select {
@@ -390,8 +390,8 @@ func TestWorkflowRecoveryResumesLoopInnerAgentDone(t *testing.T) {
 	graph := loopTestGraph("loop1", inner, "true", 1)
 	store, svc, run, _ := newWorkflowCommentFixture(t, "wf-loop-recover-task", "wf-loop-recover-run", graph)
 	nr := RunflowNode{
-		ID: runflowNodeID(run.ID, "write", "loop1", 1, 1), RunID: run.ID, NodeID: "write",
-		LoopPath: "loop1", Iteration: 1, Attempt: 1, Status: RunflowNodeQueued,
+		ID: runflowNodeID(run.ID, "write", "loop1", 1), RunID: run.ID, NodeID: "write",
+		LoopPath: "loop1", Iteration: 1, Status: RunflowNodeQueued,
 	}
 	claimed, won, err := store.ClaimRunflowNode(ctx, nr)
 	if err != nil || !won {

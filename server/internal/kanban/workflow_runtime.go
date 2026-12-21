@@ -325,20 +325,20 @@ func (s *Service) projectRunCancelled(ctx context.Context, store *TaskStore, run
 	return ErrRunConflict
 }
 
-// CreateWorkflowNodeAttempt is the explicit retry verb (D9: only with evidence).
-// It creates attempt+1 linked to the failed original and never mutates the
-// original row, its output, or a comment's frozen binding.
-func (s *Service) CreateWorkflowNodeAttempt(ctx context.Context, rootID, taskID, runflowNodeID, reason string) (RunflowNode, error) {
-	return s.createWorkflowNodeAttempt(ctx, rootID, taskID, runflowNodeID, reason, "")
+// RetryWorkflowNode is the explicit retry verb (D9: only with evidence).
+// It requeues the unique node row in place (execution_gen bumped) and never
+// mutates the original row's output or a comment's frozen binding.
+func (s *Service) RetryWorkflowNode(ctx context.Context, rootID, taskID, runflowNodeID, reason string) (RunflowNode, error) {
+	return s.retryWorkflowNodeWithSession(ctx, rootID, taskID, runflowNodeID, reason, "", "", "", "")
 }
 
-// createWorkflowNodeAttempt 是显式重试的唯一实现；notBefore 非空时新行一建好就带
+// retryWorkflowNode 是显式重试的带配额挂起变体；notBefore 非空时行一重排好就带
 // 配额挂起，driver 醒来也只会跳过它，等 coordinate 到点唤醒。
-func (s *Service) createWorkflowNodeAttempt(ctx context.Context, rootID, taskID, runflowNodeID, reason, notBefore string) (RunflowNode, error) {
-	return s.createWorkflowNodeAttemptWithSession(ctx, rootID, taskID, runflowNodeID, reason, notBefore, "", "", "")
+func (s *Service) retryWorkflowNode(ctx context.Context, rootID, taskID, runflowNodeID, reason, notBefore string) (RunflowNode, error) {
+	return s.retryWorkflowNodeWithSession(ctx, rootID, taskID, runflowNodeID, reason, notBefore, "", "", "")
 }
 
-func (s *Service) createWorkflowNodeAttemptWithSession(ctx context.Context, rootID, taskID, runflowNodeID, reason, notBefore, sessionMode, requestedSessionKey string, expectedStatus string) (RunflowNode, error) {
+func (s *Service) retryWorkflowNodeWithSession(ctx context.Context, rootID, taskID, runflowNodeID, reason, notBefore, sessionMode, requestedSessionKey string, expectedStatus string) (RunflowNode, error) {
 	store, task, err := s.loadForMove(ctx, rootID, taskID)
 	if err != nil {
 		return RunflowNode{}, err
@@ -361,7 +361,7 @@ func (s *Service) createWorkflowNodeAttemptWithSession(ctx context.Context, root
 	}
 	// 可重试性由原 RunflowNode 的状态决定，而不是任务当前的终态。Cancelled 也在内：
 	// 进程重启时未知节点之外的节点会被投影成 cancelled，用户明确要求继续时它们
-	// 必须能重新排上（否则「让这一轮跑完」永远只能逐个新开）。
+	// 必须能重新排上（否则「让这一轮跑完」永远只能逐个重开）。
 	if expectedStatus == RunflowNodeSkipped || expectedStatus == RunflowNodePending {
 		if original.Status != expectedStatus {
 			return RunflowNode{}, ErrRunflowNodeNotActionable
@@ -412,9 +412,9 @@ func (s *Service) createWorkflowNodeAttemptWithSession(ctx context.Context, root
 			return RunflowNode{}, fmt.Errorf("%w: session %s is not a session of node %s", ErrRunflowNodeNotActionable, targetSessionKey, original.NodeID)
 		}
 	}
-	// Starting another attempt while an existing or selected session is still replying
+	// Requeueing while an existing or selected session is still replying
 	// can create two writers for one worktree. Active sessions receive messages through
-	// send_to_node; they need to settle before a new attempt starts.
+	// send_to_node; they need to settle before the node runs again.
 	for _, sessionKey := range []string{original.SessionKey, targetSessionKey} {
 		if sessionKey != "" && s.sessionRunning(sessionKey) {
 			return RunflowNode{}, fmt.Errorf("%w: node %s session %s is still replying; send to it or wait for it to settle", ErrRunflowNodeNotActionable, original.NodeID, sessionKey)
@@ -426,12 +426,12 @@ func (s *Service) createWorkflowNodeAttemptWithSession(ctx context.Context, root
 	}
 	for _, nr := range open {
 		if nr.NodeID == original.NodeID && nr.LoopPath == original.LoopPath {
-			return RunflowNode{}, fmt.Errorf("%w: node %s already has an open attempt", ErrRunflowNodeNotActionable, original.NodeID)
+			return RunflowNode{}, fmt.Errorf("%w: node %s is already open", ErrRunflowNodeNotActionable, original.NodeID)
 		}
 	}
 	// 配额挂起记账。挂起本身不改变任务状态（到点自己继续），但同一轮里反复等额度
-	// 不能无人过问：额度用完说明这件事已经需要人介入，才转 waiting_user 且不建
-	// attempt。记账在「已确认这次重试合法」之后，所以一次被拒绝的重试不会白占额度。
+	// 不能无人过问：额度用完说明这件事已经需要人介入，才转 waiting_user 且不重排。
+	// 记账在「已确认这次重试合法」之后，所以一次被拒绝的重试不会白占额度。
 	if notBefore != "" {
 		granted, used, err := store.IncrementRunflowHolds(ctx, run.ID, supervisionMaxHoldsPerRun)
 		if err != nil {
@@ -466,19 +466,18 @@ func (s *Service) createWorkflowNodeAttemptWithSession(ctx context.Context, root
 		return RunflowNode{}, err
 	}
 	if !created {
-		// 并发重试已经建好同一个 (node, attempt+1)：同一 attempt 正在排队/在跑，
+		// 并发重试已经重排了同一行：该节点正在排队/在跑，
 		// 这是幂等结果，不重复记账、不重复唤醒。
 		if retried.Status == RunflowNodeQueued || retried.Status == RunflowNodeRunning {
 			return retried, nil
 		}
-		// 既有行已是终态：说明调用方拿的是非最新 attempt，重试一个早已跑过的
-		// 尝试不会产生新回合，不能假装成功。
-		return RunflowNode{}, fmt.Errorf("%w: attempt %d of node %s already exists as %s",
-			ErrRunflowNodeNotActionable, retried.Attempt, retried.NodeID, retried.Status)
+		// 既有行已是终态：重排没有发生（CAS 输了且行不可重入），不能假装成功。
+		return RunflowNode{}, fmt.Errorf("%w: node %s is %s and cannot be requeued",
+			ErrRunflowNodeNotActionable, retried.NodeID, retried.Status)
 	}
 	if _, err := store.AppendRunflowEvent(ctx, RunflowEvent{
 		RunID: run.ID, Type: WorkflowEventNodeRetried, NodeID: original.NodeID, RunflowNodeID: retried.ID,
-		Attempt: retried.Attempt, Payload: map[string]any{"execution_gen": retried.ExecutionGen, "reason": strings.TrimSpace(reason), "session_mode": sessionMode},
+		Payload: map[string]any{"execution_gen": retried.ExecutionGen, "reason": strings.TrimSpace(reason), "session_mode": sessionMode},
 	}); err != nil {
 		return RunflowNode{}, err
 	}

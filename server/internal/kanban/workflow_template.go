@@ -282,7 +282,7 @@ func workflowTemplateSourceNodes(graph WorkflowDefinition, run *Runflow) []Workf
 			continue
 		}
 		profile := WorkflowNodeAgentProfileOf(node)
-		out = append(out, WorkflowPublishSourceNode{NodeID: id, Attempt: 1, Agent: profile.Agent, Model: profile.Model})
+		out = append(out, WorkflowPublishSourceNode{NodeID: id, Agent: profile.Agent, Model: profile.Model})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].NodeID < out[j].NodeID })
 	return out

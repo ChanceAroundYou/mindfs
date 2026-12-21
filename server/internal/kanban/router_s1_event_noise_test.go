@@ -16,11 +16,11 @@ func TestRecordRouterStepSkipsClosedNodeSession(t *testing.T) {
 	})
 	f.setTaskStatus(t, "task-1", StatusRunning)
 	f.addRunflowNode(t, RunflowNode{
-		ID: "nr-old-agent-1", RunID: run.ID, NodeID: "agent-1", Attempt: 1,
+		ID: "nr-old-agent-1", RunID: run.ID, NodeID: "agent-1",
 		Status: RunflowNodeSuccess, SessionKey: "session-closed",
 	})
 	f.addRunflowNode(t, RunflowNode{
-		ID: "nr-live-agent-2", RunID: run.ID, NodeID: "agent-2", Attempt: 1,
+		ID: "nr-live-agent-2", RunID: run.ID, NodeID: "agent-2",
 		Status: RunflowNodeRunning, SessionKey: "session-live",
 	})
 	if _, err := f.store.SetRunflowSessionKey(ctx, run.ID, "session-live"); err != nil {

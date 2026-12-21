@@ -33,7 +33,7 @@ func seedBuiltinRun(t *testing.T, tasks *TaskStore, taskID, runID, at, agent, mo
 	}
 	if _, _, err := tasks.ClaimRunflowNode(ctx, RunflowNode{
 		ID: runID + ":start::0:1", RunID: runID, NodeID: "start",
-		Attempt: 1, Agent: agent, Model: model, Status: status, Output: out,
+		Agent: agent, Model: model, Status: status, Output: out,
 	}); err != nil {
 		t.Fatalf("seed node run %s: %v", runID, err)
 	}

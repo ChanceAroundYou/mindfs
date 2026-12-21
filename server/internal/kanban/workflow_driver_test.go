@@ -122,7 +122,7 @@ func TestWorkflowAdvanceConditionSelectsRouteAndSkipsUnselectedJoin(t *testing.T
 	if task.Status != StatusWaitingUser {
 		t.Fatalf("task status = %q, want waiting_user (finished work awaits review)", task.Status)
 	}
-	miss, err := store.RunflowNodeByKey(ctx, run.ID, "miss", "", 0, 1)
+	miss, err := store.RunflowNodeByKey(ctx, run.ID, "miss", "", 0)
 	if err != nil {
 		t.Fatalf("miss node run: %v", err)
 	}
@@ -213,7 +213,7 @@ func TestWorkflowAdvanceConditionMissingFieldFailsWithoutUserTodo(t *testing.T) 
 	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
 		t.Fatalf("AdvanceRunflow: %v", err)
 	}
-	cond, err := store.RunflowNodeByKey(ctx, run.ID, "c", "", 0, 1)
+	cond, err := store.RunflowNodeByKey(ctx, run.ID, "c", "", 0)
 	if err != nil {
 		t.Fatalf("condition node run: %v", err)
 	}
@@ -223,7 +223,7 @@ func TestWorkflowAdvanceConditionMissingFieldFailsWithoutUserTodo(t *testing.T) 
 	if reason, _ := cond.Output["error"].(string); !strings.Contains(reason, "not found") {
 		t.Fatalf("condition output = %#v, want missing-field error", cond.Output)
 	}
-	if _, err := store.RunflowNodeByKey(ctx, run.ID, "hit", "", 0, 1); err == nil {
+	if _, err := store.RunflowNodeByKey(ctx, run.ID, "hit", "", 0); err == nil {
 		t.Fatal("unselected branch must not start after condition error")
 	}
 	task, err := store.GetTask(ctx, run.TaskID)
@@ -246,7 +246,7 @@ func TestWorkflowAdvanceConditionMissingFieldFailsWithoutUserTodo(t *testing.T) 
 	if attention == nil || attention.Class != ActivityClassDiagnostic || !strings.Contains(attention.Body, "not found") {
 		t.Fatalf("activities = %#v, want attention with missing-field reason", acts)
 	}
-	if attention.RunID != run.ID || attention.RunflowNodeID != "wf-cond-bad-run:c::0:1" {
+	if attention.RunID != run.ID || attention.RunflowNodeID != "wf-cond-bad-run:c::0" {
 		t.Fatalf("attention correlation = %#v", attention)
 	}
 }
@@ -267,7 +267,7 @@ func TestWorkflowAdvanceNotifyProducesActivityWithoutSessionRunner(t *testing.T)
 	if runner.ensureCalls != 0 || runner.runCalls != 0 {
 		t.Fatalf("notify used session runner: ensure=%d run=%d", runner.ensureCalls, runner.runCalls)
 	}
-	nr, err := store.RunflowNodeByKey(ctx, run.ID, "n", "", 0, 1)
+	nr, err := store.RunflowNodeByKey(ctx, run.ID, "n", "", 0)
 	if err != nil {
 		t.Fatalf("notify node run: %v", err)
 	}

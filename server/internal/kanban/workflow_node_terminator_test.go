@@ -86,7 +86,7 @@ func TestCancelRunWithoutTerminatorStillCancels(t *testing.T) {
 	if err := svc.cancelOpenRunflowNodes(ctx, rootID, store, run.ID, "operator"); err != nil {
 		t.Fatalf("cancelOpenRunflowNodes: %v", err)
 	}
-	nr, err := store.RunflowNodeByID(ctx, runflowNodeID(run.ID, "build", "", 0, 1))
+	nr, err := store.RunflowNodeByID(ctx, runflowNodeID(run.ID, "build", "", 0))
 	if err != nil {
 		t.Fatalf("RunflowNodeByID: %v", err)
 	}
@@ -106,7 +106,7 @@ func TestTerminateFailureDoesNotRewriteCancelledState(t *testing.T) {
 	if err := svc.cancelOpenRunflowNodes(ctx, rootID, store, run.ID, "operator"); err != nil {
 		t.Fatalf("cancelOpenRunflowNodes must not fail on terminate error: %v", err)
 	}
-	nr, err := store.RunflowNodeByID(ctx, runflowNodeID(run.ID, "build", "", 0, 1))
+	nr, err := store.RunflowNodeByID(ctx, runflowNodeID(run.ID, "build", "", 0))
 	if err != nil {
 		t.Fatalf("RunflowNodeByID: %v", err)
 	}

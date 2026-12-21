@@ -33,14 +33,14 @@ func (s *Service) RetryWorkflowTask(ctx context.Context, rootID, taskID, reason 
 		if row.LoopPath != "" {
 			continue
 		}
-		if old, ok := latest[row.NodeID]; !ok || row.Attempt > old.Attempt {
+		if _, ok := latest[row.NodeID]; !ok {
 			latest[row.NodeID] = row
 		}
 	}
 	for _, row := range latest {
 		switch row.Status {
 		case RunflowNodeFail, RunflowNodeUnknown, RunflowNodeWaitingUser:
-			if _, err := s.CreateWorkflowNodeAttempt(ctx, rootID, task.ID, row.ID, reason); err != nil {
+			if _, err := s.RetryWorkflowNode(ctx, rootID, task.ID, row.ID, reason); err != nil {
 				return TaskDetail{}, err
 			}
 			return store.GetDetail(ctx, task.ID)
@@ -61,7 +61,7 @@ func workflowTaskRetryable(ctx context.Context, store *TaskStore, taskID string)
 	latest := map[string]RunflowNode{}
 	for _, row := range rows {
 		if row.LoopPath == "" {
-			if old, ok := latest[row.NodeID]; !ok || row.Attempt > old.Attempt {
+			if _, ok := latest[row.NodeID]; !ok {
 				latest[row.NodeID] = row
 			}
 		}

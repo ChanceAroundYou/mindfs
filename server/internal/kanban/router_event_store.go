@@ -236,7 +236,7 @@ WHERE unique_key = ? AND kind = ? AND step_id = ''`,
 
 func gateWaitingPayload(runflowNode RunflowNode) string {
 	raw, err := json.Marshal(map[string]any{
-		"node_id": runflowNode.NodeID, "node_run_id": runflowNode.ID, "attempt": runflowNode.Attempt,
+		"node_id": runflowNode.NodeID, "node_run_id": runflowNode.ID, "execution_gen": runflowNode.ExecutionGen,
 	})
 	if err != nil {
 		return "{}"
@@ -248,7 +248,10 @@ func insertRouterGateDecisionStepTx(ctx context.Context, tx *sql.Tx, run *Runflo
 	if tx == nil || run == nil {
 		return errors.New("workflow gate transaction and run required")
 	}
-	instanceKey, err := RouterEventInstanceKey(RouterEventGateWaiting, run.ID, runflowNode.ID, runflowNode.Attempt, now)
+	// gate_waiting 实例键用 execution_gen+1：首次等待（gen=0）与历史 attempt=1
+	// 的键连续；就地重排（gen 递增）后再次等待是新实例。与扫描器同口径。
+	seq := int(runflowNode.ExecutionGen) + 1
+	instanceKey, err := RouterEventInstanceKey(RouterEventGateWaiting, run.ID, runflowNode.ID, seq, now)
 	if err != nil {
 		return err
 	}
@@ -266,10 +269,10 @@ func insertRouterGateDecisionStepTx(ctx context.Context, tx *sql.Tx, run *Runflo
 		waiting, _, err = InsertRouterEventTx(ctx, tx, RouterEvent{
 			RootID: rootID, TaskID: run.TaskID, RunID: run.ID, Kind: RouterEventGateWaiting,
 			InstanceKey: instanceKey, TurnID: routerEventTurnID(run.ID, RouterEventGateWaiting, instanceKey),
-			Attempt: runflowNode.Attempt, EventSchema: "router.v1", Category: "gate", Subtype: "waiting",
+			EventSchema: "router.v1", Category: "gate", Subtype: "waiting",
 			NodeID: runflowNode.NodeID, Agent: runflowNode.Agent, Model: runflowNode.Model,
 			Summary: "Human gate waiting", PayloadJSON: gateWaitingPayload(runflowNode),
-			StepID: stepID, StepKind: RouterStepKindGate, StepSeq: runflowNode.Attempt, CreatedAt: waitingAt,
+			StepID: stepID, StepKind: RouterStepKindGate, StepSeq: seq, CreatedAt: waitingAt,
 		})
 	}
 	if err != nil {
@@ -289,7 +292,7 @@ func insertRouterGateDecisionStepTx(ctx context.Context, tx *sql.Tx, run *Runflo
 	}
 	ev := RouterEvent{
 		RootID: rootID, TaskID: run.TaskID, RunID: run.ID, Kind: RouterEventGateDecided,
-		InstanceKey: runflowNode.ID, TurnID: waiting.TurnID, Attempt: runflowNode.Attempt,
+		InstanceKey: runflowNode.ID, TurnID: waiting.TurnID,
 		EventSchema: waiting.EventSchema, Category: "gate", Subtype: subtype,
 		ParentEventID: waiting.ID, NodeID: runflowNode.NodeID, ExecutionSegment: waiting.ExecutionSegment,
 		Agent: waiting.Agent, Model: waiting.Model, Trigger: waiting.Trigger,
