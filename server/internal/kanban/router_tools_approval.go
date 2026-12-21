@@ -67,13 +67,14 @@ func validateCreateApprovalAction(brief *SituationBrief, action RouterAction) er
 
 // createApprovalTool lets the Router hand an out-of-scope L3 action to a human
 // instead of executing it. It only records the action; the apply phase creates
-// the approval card through ApprovalCreator.
+// the approval card through ApprovalCreator. Tool 名是 request_approval：只发起，
+// 批准/拒绝只在用户侧。
 func (e *routerToolEnv) createApprovalTool() RouterToolSpec {
 	return RouterToolSpec{
-		Name:        "router_create_approval",
+		Name:        "router_request_approval",
 		Object:      RouterToolUser,
 		Action:      "create_approval",
-		Description: "Request human approval for an L3 action you must not execute yourself. Records the intended action, target and reason; a human approves or rejects it.",
+		Description: "为不能自行执行的 L3 动作发起人工审批。只记录动作、目标和理由；批准或拒绝由用户在审批卡上决议，Router 没有批准工具。",
 		Class:       RouterToolWrite,
 		InputSchema: map[string]any{
 			"type": "object",

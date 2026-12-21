@@ -2,7 +2,6 @@ package kanban
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -70,40 +69,6 @@ func TestWithdrawRefusesACommentThatIsNotQueued(t *testing.T) {
 	}
 }
 
-// 工具层：目标只能是本轮 brief 里列着的排队留言，且必须带理由。
-func TestWithdrawCommentToolTargetsOnlyQueuedComments(t *testing.T) {
-	ctx := context.Background()
-	store, _, _, _ := newWorkflowCommentFixture(t, "task-withdraw-tool", "run-withdraw-tool", twoAgentGraph())
-	if _, _, err := store.PostComment(ctx, PostCommentInput{
-		TaskID: "task-withdraw-tool", CommentID: "c-1", Author: "user", Role: RoleUser,
-		Body: "先别动", WorkflowChoice: CommentWorkflowChoiceEmpty,
-	}); err != nil {
-		t.Fatalf("PostComment: %v", err)
-	}
-	env := nodeAdminToolEnv(t, store, "task-withdraw-tool")
-	queued, err := pendingComments(ctx, store, "task-withdraw-tool")
-	if err != nil {
-		t.Fatalf("pendingComments: %v", err)
-	}
-	if len(queued) != 1 {
-		t.Fatalf("queued = %+v, want exactly c-1", queued)
-	}
-	env.brief.Execution = &ExecutionObservation{PendingComments: queued}
-	tool := toolByName(t, env, "router_withdraw_comment")
-	if _, err := tool.Handler(ctx, json.RawMessage(`{"comment_id":"ghost","reason":"x"}`)); err == nil {
-		t.Fatalf("err = nil, want a refusal for an unqueued comment")
-	}
-	if _, err := tool.Handler(ctx, json.RawMessage(`{"comment_id":"c-1"}`)); err == nil {
-		t.Fatalf("err = nil, want a refusal for a missing reason")
-	}
-	if _, err := tool.Handler(ctx, json.RawMessage(`{"comment_id":"c-1","reason":"用户改主意"}`)); err != nil {
-		t.Fatalf("handler: %v", err)
-	}
-	actions := calledActions(t, env)
-	if len(actions) != 1 || actions[0].Kind != RouterActionWithdrawComment || actions[0].CommentID != "c-1" {
-		t.Fatalf("actions = %+v", actions)
-	}
-	if err := validateRouterActions(env.brief, actions, RouterConfig{}.Normalized()); err != nil {
-		t.Fatalf("validateRouterActions: %v", err)
-	}
-}
+// 工具层测试随 router_withdraw_comment 一起移除（计划 24.4 删除项）：
+// 撤回只剩服务层与 apply 路由（activity_route_comment_withdraw.go），上面两条
+// 服务层用例继续钉行为。

@@ -126,7 +126,7 @@ func TestRouterClaimAppliedSeqIsCompareAndSwap(t *testing.T) {
 	}
 }
 
-// 回归：模型把 router_stay_silent 和 router_message_agent 同轮调用时，整轮不能被拒。
+// 回归：模型把 router_stay_silent 和内置转交（start_runflow 不带 workflow_id）同轮调用时，整轮不能被拒。
 //
 // 现场（2026-11-26 task_d404e3fb7465e26e，01:34/02:42/03:56 三次）：路由器想
 // 「转交给主会话、但不另写一句用户回复」，于是同时调用 message_agent 与 silent。
@@ -135,7 +135,7 @@ func TestRouterClaimAppliedSeqIsCompareAndSwap(t *testing.T) {
 func TestRouterRouteMessageAgentWithSilentStillApplies(t *testing.T) {
 	f := newRouteFixture(t, RouterModeRoute)
 	f.agent.calls = []scriptedRouterCall{
-		{tool: "router_message_agent", args: map[string]any{"body": "按已选方案继续", "reason": "继续干活"}},
+		{tool: "router_start_runflow", args: map[string]any{"body": "按已选方案继续", "reason": "继续干活"}},
 		{tool: "router_stay_silent", args: map[string]any{"reason": "转交后不另写回复"}},
 	}
 	ctx := context.Background()

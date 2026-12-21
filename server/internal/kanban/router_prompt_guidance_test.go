@@ -7,22 +7,24 @@ import (
 )
 
 // Router 提示词是 fork 定制（上游没有会话连续性这一层）。它没有行为分支可测，
-// 唯一能挡住「合上游时被整份替换」的就是这条内容守卫：规则 4 必须把 message_agent
-// 放在 run_workflow 前面，并且明确写出跨轮的会话选择规则。
+// 唯一能挡住「合上游时被整份替换」的就是这条内容守卫：规则 4 必须把内置模式
+// （沿用任务主会话）放在 workflow 分支前面，并且明确写出跨轮的会话选择规则。
 //
 // 为什么值得钉：2026-11-19 用户报告「每条留言都被派给工作流、每轮都新开会话」；
 // 2026-11-20 用户进一步定下「一轮 workflow 一条会话，跨轮由 Router 选 new/continue」。
 // 规则 4 必须同时表达这两件事 —— 少了任何一句，模型就会滑回「每轮新会话」。
+// 工具面收敛（计划 24 章）后 message_agent 并进 start_runflow 内置模式、
+// run_workflow 并进 start_runflow(workflow_id)；钉的是同一对取舍。
 func TestRouterPromptPrefersMessageAgentForContinuity(t *testing.T) {
 	prompt := RouterDeveloperInstructions()
 
-	msgAt := strings.Index(prompt, "→ `router_message_agent`")
-	wfAt := strings.Index(prompt, "才 `router_start_runflow`")
-	if msgAt < 0 || wfAt < 0 {
-		t.Fatalf("规则 4 的两条分支缺失（message_agent=%d run_workflow=%d）", msgAt, wfAt)
+	builtInAt := strings.Index(prompt, "内置模式（不给 workflow/graph，只给 `body`")
+	wfAt := strings.Index(prompt, "才 `router_start_runflow(workflow_id=...)`")
+	if builtInAt < 0 || wfAt < 0 {
+		t.Fatalf("规则 4 的两条分支缺失（内置模式=%d workflow=%d）", builtInAt, wfAt)
 	}
-	if msgAt > wfAt {
-		t.Fatal("规则 4 必须先说 message_agent（延续主会话），再说 run_workflow")
+	if builtInAt > wfAt {
+		t.Fatal("规则 4 必须先说内置模式（延续主会话），再说 workflow")
 	}
 	if !strings.Contains(prompt, "会话连续性") {
 		t.Fatal("提示词必须明确写出会话连续性原则")
@@ -122,11 +124,13 @@ func TestRouterStallGuidanceAllowsSessionReadForProgress(t *testing.T) {
 // G-ZP/G-ZQ/G-WTQ：stop_runflow 停止当前 Runflow，Task 取消只留给用户 UI/CLI；execution 是每轮
 // 实测事实，replying=false 不能当「进程已死」。提示词与实现必须同口径。
 // G-WTQ：旧 router_cancel_task/router_pause_task/router_resume_task 工具已删除，提示词不得再提。
+// 计划 24 章工具面收敛后，resume_runflow/notify_user/escalate/message_agent 等
+// 旧名同样不得再出现。
 func TestRouterPromptDescribesPauseSemanticsAndExecutionFacts(t *testing.T) {
 	prompt := RouterDeveloperInstructions()
 	for _, want := range []string{
 		"`router_stop_runflow(reason?)`",
-		"`router_resume_runflow(reason?)`",
+		"`router_resume_node(node_id?",
 		"Router 不能自行取消 Task",
 		"执行层实测（`execution`）",
 		"`pending_deliveries`",
@@ -136,7 +140,15 @@ func TestRouterPromptDescribesPauseSemanticsAndExecutionFacts(t *testing.T) {
 			t.Fatalf("提示词缺少新语义「%s」", want)
 		}
 	}
-	for _, stale := range []string{"router_cancel_run", "router_cancel_task", "router_pause_task", "router_resume_task", "router_set_node_status", "router_reconcile_node_state", "router_deliver_to_active_run"} {
+	for _, stale := range []string{
+		"router_cancel_run", "router_cancel_task", "router_pause_task", "router_resume_task",
+		"router_set_node_status", "router_reconcile_node_state", "router_deliver_to_active_run",
+		"router_resume_runflow", "router_notify_user", "router_escalate", "router_message_agent",
+		"router_skip_node", "router_repoint_node_session", "router_set_node_model",
+		"router_rename_task", "router_create_approval", "router_record_acceptance",
+		"router_withdraw_comment", "router_session_maintenance",
+		"router_request_save_workflow_from_runflow",
+	} {
 		if strings.Contains(prompt, stale) {
 			t.Fatalf("%s 已删除，提示词不得再出现旧名", stale)
 		}

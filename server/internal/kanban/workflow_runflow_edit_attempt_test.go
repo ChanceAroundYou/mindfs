@@ -220,11 +220,11 @@ func TestNodeActionMatrixByStatus(t *testing.T) {
 	}{
 		{RunflowNodeQueued, []string{"cancel_node"}},
 		{RunflowNodeRunning, []string{"cancel_node", "interrupt_node", "send_to_node"}},
-		{RunflowNodeFail, []string{"resume_node", "set_node_model", "set_node_session", "set_node_status"}},
+		{RunflowNodeFail, []string{"resume_node", "update_node", "set_node_session", "set_node_status"}},
 		{RunflowNodeCancelled, []string{"resume_node", "set_node_status"}},
-		{RunflowNodeUnknown, []string{"resume_node", "set_node_model", "set_node_session", "set_node_status"}},
+		{RunflowNodeUnknown, []string{"resume_node", "update_node", "set_node_session", "set_node_status"}},
 		{RunflowNodeSuccess, []string{"resume_node"}},
-		{"", []string{"resume_node", "skip_node", "set_node_model"}},
+		{"", []string{"resume_node", "cancel_node", "update_node"}},
 	}
 	for _, c := range cases {
 		got := briefNodeActions(agent, c.status, false)

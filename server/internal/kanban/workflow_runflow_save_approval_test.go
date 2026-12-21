@@ -256,7 +256,7 @@ func TestRouterSurfaceHasNoApproveOperation(t *testing.T) {
 	env := &routerToolEnv{}
 	for _, spec := range env.tools() {
 		for _, banned := range []string{"approve", "resolve", "decide", "reject"} {
-			if strings.Contains(spec.Name, banned) && spec.Name != "router_create_approval" {
+			if strings.Contains(spec.Name, banned) && spec.Name != "router_request_approval" {
 				t.Fatalf("router tool %q exposes %q — Router must not approve runflow saves", spec.Name, banned)
 			}
 		}

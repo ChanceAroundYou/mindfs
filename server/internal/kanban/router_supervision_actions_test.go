@@ -45,7 +45,7 @@ func TestSupervisionShadowRecordsWithoutSideEffects(t *testing.T) {
 	f := supervisionFixture(t, RouterSupervisionShadow)
 	f.agent.calls = []scriptedRouterCall{
 		{tool: "router_resume_node", args: map[string]any{"node_id": "agent-1", "session_mode": RouterSessionModeNew, "reason": "上游 503"}},
-		{tool: "router_notify_user", args: map[string]any{"body": "agent-1 失败，建议重试"}},
+		{tool: "router_message_user", args: map[string]any{"body": "agent-1 失败，建议重试", "severity": "warning"}},
 	}
 	ev := f.runFailedEvent(t, "shadow-turn")
 	if _, err := f.router.ConsumeRouterEvents(context.Background(), time.Now().UTC()); err != nil {
@@ -168,10 +168,12 @@ func TestSupervisionRetryBeyondPerNodeBudgetProceeds(t *testing.T) {
 }
 
 // 行为：on 下 notify_user 落一条可见系统行；同一决策重放不会多出第二行。
+// （notify_user 已并进 router_message_user + severity：带 severity 的留言记录
+// 的还是 NotifyUser 动作，行为不变。）
 func TestSupervisionOnNotifyUserIsIdempotent(t *testing.T) {
 	f := supervisionFixture(t, RouterSupervisionOn)
 	f.agent.calls = []scriptedRouterCall{
-		{tool: "router_notify_user", args: map[string]any{"body": "agent-1 连续失败，建议人工确认"}},
+		{tool: "router_message_user", args: map[string]any{"body": "agent-1 连续失败，建议人工确认", "severity": "warning"}},
 	}
 	ev := f.runFailedEvent(t, "notify-turn")
 	if _, err := f.router.ConsumeRouterEvents(context.Background(), time.Now().UTC()); err != nil {
@@ -237,8 +239,8 @@ func TestSupervisionToolsExposeStableNamesEveryTurn(t *testing.T) {
 	for _, tool := range plain.tools() {
 		names[tool.Name] = true
 	}
-	for _, want := range []string{"router_resume_node", "router_resume_runflow",
-		"router_notify_user", "router_escalate"} {
+	for _, want := range []string{"router_resume_node", "router_reconcile_node",
+		"router_cancel_node", "router_interrupt_node"} {
 		if !names[want] {
 			t.Fatalf("turn without observation is missing %s; tools = %v", want, names)
 		}
@@ -259,8 +261,8 @@ func TestSupervisionToolsExposeStableNamesEveryTurn(t *testing.T) {
 	for _, tool := range off.tools() {
 		offNames[tool.Name] = true
 	}
-	for _, want := range []string{"router_resume_node", "router_resume_runflow",
-		"router_notify_user", "router_escalate"} {
+	for _, want := range []string{"router_resume_node", "router_reconcile_node",
+		"router_cancel_node", "router_interrupt_node"} {
 		if !offNames[want] {
 			t.Fatalf("off mode is missing %s; tools = %v", want, offNames)
 		}
@@ -276,7 +278,7 @@ func TestSupervisionToolsExposeStableNamesEveryTurn(t *testing.T) {
 	for _, tool := range supervised.tools() {
 		supervisedNames[tool.Name] = true
 	}
-	if !supervisedNames["router_resume_node"] || !supervisedNames["router_notify_user"] {
+	if !supervisedNames["router_resume_node"] || !supervisedNames["router_cancel_node"] {
 		t.Fatalf("supervised turn tools = %v", supervisedNames)
 	}
 }

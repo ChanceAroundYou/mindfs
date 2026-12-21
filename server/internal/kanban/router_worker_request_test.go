@@ -106,7 +106,7 @@ func TestRouterCreateApprovalToolAppliesAndCallsPort(t *testing.T) {
 		collector: newRouterTurnCollector(RouterConfig{}),
 	}
 	spec := env.createApprovalTool()
-	if spec.Name != "router_create_approval" {
+	if spec.Name != "router_request_approval" {
 		t.Fatalf("tool name = %q", spec.Name)
 	}
 	if _, err := spec.Handler(ctx, json.RawMessage(`{"action_kind":"skip_node","summary":"skip verify","reason":"fixture unavailable","target":{"task_id":"task-other"}}`)); err == nil {
@@ -176,7 +176,7 @@ func TestWorkerRequestEventConsumedByCoordinateRouterAndCreatesApproval(t *testi
 	approvals := &recordingKanbanApprovalCreator{}
 	f.svc.SetApprovalCreator(approvals)
 	f.agent.calls = []scriptedRouterCall{{
-		tool: "router_create_approval",
+		tool: "router_request_approval",
 		args: map[string]any{
 			"action_kind": "task.patch_run_graph",
 			"summary":     "patch running graph",

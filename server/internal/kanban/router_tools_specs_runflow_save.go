@@ -11,7 +11,7 @@ import (
 // CLI/UI 上决议；Router 没有任何批准/拒绝工具。
 func (e *routerToolEnv) requestSaveWorkflowTool() RouterToolSpec {
 	return RouterToolSpec{
-		Name:   "router_request_save_workflow_from_runflow",
+		Name:   "router_save_as_workflow",
 		Object: RouterToolWorkflow,
 		Action: "request_save_workflow_from_runflow",
 		Description: "发起「把当前 Runflow 的运行图另存为新 Workflow」的审批请求。只能发起，不能批准：" +

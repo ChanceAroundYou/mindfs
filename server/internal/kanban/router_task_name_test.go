@@ -190,15 +190,15 @@ func TestRouterRenameTaskOnlyUsesTheFirstUserMessage(t *testing.T) {
 
 func TestRouterRenameGuidanceAndToolExposed(t *testing.T) {
 	prompt := RouterDeveloperInstructions()
-	for _, want := range []string{"router_rename_task", "≤10 个显示单位", "已有名字"} {
+	for _, want := range []string{"router_update_task", "≤10 个显示单位", "已有名字"} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("提示词缺少 %q", want)
 		}
 	}
 	env := &routerToolEnv{brief: &SituationBrief{}, collector: newRouterTurnCollector(RouterConfig{})}
-	tool := toolByName(t, env, "router_rename_task")
+	tool := toolByName(t, env, "router_update_task")
 	if tool.Class != RouterToolWrite {
-		t.Fatalf("router_rename_task class = %s, want write", tool.Class)
+		t.Fatalf("router_update_task class = %s, want write", tool.Class)
 	}
 }
 

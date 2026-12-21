@@ -8476,7 +8476,6 @@ groups:
       - server/internal/kanban/workflow_acceptance.go
       - server/internal/kanban/acceptance_store.go
       - server/internal/kanban/activity_route_acceptance.go
-      - server/internal/kanban/router_tools_acceptance.go
       - server/internal/kanban/workflow_completion.go
       - server/internal/kanban/service_completion.go
       - server/internal/kanban/service_completion_verifier.go
@@ -10194,10 +10193,10 @@ groups:
     tests:
       - server/internal/kanban/router_prompt_guidance_test.go
     anchors:
-      - 'server/internal/kanban/router_prompt.md:→ `router_message_agent`（它沿用任务主会话，和前几轮是同一段上下文）'
+      - 'server/internal/kanban/router_prompt.md:→ `router_start_runflow` 内置模式（不给 workflow/graph，只给 `body`；它沿用任务主会话，和前几轮是同一段上下文）'
 
       - 'server/internal/kanban/router_prompt.md:**会话连续性**'
-      - 'server/internal/kanban/router_prompt.md:拿不准时选 `message_agent`，不要选 workflow。'
+      - 'server/internal/kanban/router_prompt.md:动作拿不准时选内置模式，不要选 workflow。'
       - 'server/internal/kanban/router_prompt_guidance_test.go:func TestRouterPromptPrefersMessageAgentForContinuity(t *testing.T) {'
 
   # ── 子任务完成静默 + 安卓后台完成补发（服务端完成账本） ──────────────
@@ -12346,17 +12345,15 @@ groups:
 
       - 'cli/cmd/startup.go:MaxActionsPerRun  *int    `json:"max_actions_per_run"`'
       - 'server/app/server_options.go:RouterSupervisionMaxActionsPerRun  int'
-      - 'server/internal/kanban/router_prompt.md:router_cancel_node(node_id, reason)'
+      - 'server/internal/kanban/router_prompt.md:router_cancel_node(node_id, reason?)'
       - 'web/src/components/task/supervisionEntryModel.ts:cancel_task: "task.supervision.action.cancel_task",'
       - 'server/internal/kanban/router_types.go:RouterActionRecordAcceptance RouterActionKind = "record_acceptance"'
-      - 'server/internal/kanban/router_tools_acceptance.go:Name:   "router_record_acceptance"'
       - 'server/internal/kanban/workflow_acceptance.go:func evaluateAcceptanceItems('
       - 'server/internal/kanban/workflow_acceptance.go:func markAcceptanceVerified(report CompletionReport) CompletionReport {'
       - 'server/internal/kanban/acceptance_store.go:func (s *TaskStore) ReplaceAcceptanceItems('
       - 'server/internal/kanban/schema.go:CREATE TABLE IF NOT EXISTS task_acceptance_items ('
       - 'server/internal/kanban/service_completion.go:acceptance.bump_rework.error'
       - 'server/internal/kanban/service_completion_verifier_turn.go:report.Contract && !report.AcceptanceNeedsVerification'
-      - 'server/internal/kanban/router_prompt.md:router_record_acceptance(items)'
       - 'server/internal/kanban/task_store_workflow_cancel.go:func (s *TaskStore) CancelWorkflowNodeRunProjected('
       - 'server/internal/kanban/workflow_engine.go:if run.NodeStates[p.from] == NodeRunCancelled {'
       - 'server/internal/kanban/workflow_recovery_router_cancel.go:func (s *Service) reconcileRouterCancelledRun('
@@ -12483,7 +12480,7 @@ groups:
       - 'server/internal/kanban/router_brief_cap.go:func trimRouterBriefNodeCards(brief *SituationBrief) bool {'
       - 'server/internal/kanban/router_brief_cap.go:func trimRouterBriefNodeCardCount(brief *SituationBrief, keep int) bool {'
       - 'server/internal/kanban/router_node_admin.go:func (e *routerToolEnv) setNodeModelTool() RouterToolSpec {'
-      - 'server/internal/kanban/router_node_admin.go:func (e *routerToolEnv) skipNodeTool() RouterToolSpec {'
+      - 'server/internal/kanban/router_supervision_tools.go:func (e *routerToolEnv) cancelNodeTool(obs *SupervisionObservation) RouterToolSpec {'
       - 'server/internal/kanban/router_node_admin.go:func requireNodeAction(card RouterBriefNode, action string) error {'
       - 'server/internal/kanban/workflow_runtime_node_admin.go:func (s *Service) SetWorkflowNodeModelForRouter(ctx context.Context, rootID, taskID, nodeID, model, reason string) error {'
       - 'server/internal/kanban/workflow_runtime_node_admin.go:func (s *Service) SkipWorkflowNodeForRouter(ctx context.Context, rootID, taskID, nodeID, reason string) error {'
@@ -12598,7 +12595,7 @@ groups:
       - 'server/internal/kanban/service_workflow_publish.go:commitWorkflowPublish(ctx, s.activityServiceForRoot(store.root.ID), req, task.RootID, "user")'
       - 'server/internal/api/http_routes.go:	r.Post("/api/tasks/{id}/workflow-publish", h.handleKanbanTaskWorkflowPublish)'
 
-      - 'server/internal/kanban/router_prompt.md:21. **自己设计 workflow（`graph`）**'
+      - 'server/internal/kanban/router_prompt.md:20. **自己设计 workflow（`graph`）**'
       - 'server/internal/kanban/router_prompt.md:   - **模型档**：整张图可以给 `"defaults":{"model":"..."}`'
       - 'server/internal/kanban/router_prompt.md:`params.agent` 可省略 —— 默认 claude'
       - 'server/internal/kanban/workflow_types.go:type WorkflowDefaults struct {'
@@ -15550,7 +15547,6 @@ groups:
     anchors:
       - 'server/internal/kanban/router_inspection_turn_test.go:TestCoordinatorInspectionEventWithoutOriginAppliesSupervisionNotice'
       - 'server/internal/kanban/router_inspection_turn_test.go:route-notify:'
-      - 'server/internal/kanban/router_inspection_turn_test.go:route-escalate:'
       - 'docs/archive/plans/2026-11-24-router-inspection-supervision-apply.md:rdec_47d5992f117dc51b'
       - 'docs/plans/PLAN_HISTORY.md:2026-11-24-router-inspection-supervision-apply.md'
 
@@ -16307,8 +16303,6 @@ groups:
       - "server/internal/kanban/router_coordinate_turn.go"
       - "server/internal/kanban/router_service.go"
       - "server/internal/kanban/router_tool_finish_worktree.go"
-      - "server/internal/kanban/router_tool_repoint_session.go"
-      - "server/internal/kanban/router_tool_session_maintenance.go"
       - "server/internal/kanban/router_tools.go"
       - "server/internal/kanban/router_types.go"
       - "server/internal/kanban/service.go"
@@ -16351,8 +16345,6 @@ groups:
       - "server/internal/kanban/activity_route_repoint_session_test.go"
       - "server/internal/kanban/activity_router_questions_test.go"
       - "server/internal/kanban/router_tool_finish_worktree_test.go"
-      - "server/internal/kanban/router_tool_repoint_session_test.go"
-      - "server/internal/kanban/router_tool_session_maintenance_test.go"
       - "server/internal/kanban/service_worktree_auto_finish_test.go"
       - "server/internal/kanban/service_worktree_auto_finish_workflow_test.go"
       - "server/internal/kanban/worktree_finish_dispatch_test.go"
@@ -16370,16 +16362,15 @@ groups:
       - "server/internal/kanban/workflow_executor.go:s.maybeAutoFinishWorktree(ctx, task.RootID, task.ID)"
       - "server/internal/kanban/worktree_finish_status.go:Merged bool `json:\"merged\"`"
       - "server/internal/kanban/router_tool_finish_worktree.go:func (e *routerToolEnv) finishWorktreeTool"
-      - "server/internal/kanban/router_tool_repoint_session.go:func (e *routerToolEnv) repointSessionTool"
+      - "server/internal/kanban/router_node_admin.go:func (e *routerToolEnv) setNodeSessionTool() RouterToolSpec {"
       - "server/internal/kanban/activity_route_repoint_session.go:func (s *ActivityService) applyRouteRepointSession"
       - "server/internal/kanban/activity_route_dispatch.go:case RouterActionRepointSession"
       - "server/internal/kanban/router_types.go:RouterActionRepointSession RouterActionKind"
       - "server/internal/kanban/router_service.go:sessionRepointer:  rs.service.sessionRepointer"
       - "server/internal/kanban/router_coordinate_turn.go:setup := rs.prepareRouterModelTurn("
       - "server/internal/kanban/router_service_sessions.go:rs.newRouterToolEnv(brief, collector)"
-      - "server/internal/kanban/router_tools_specs.go:e.repointSessionTool()"
+      - "server/internal/kanban/router_tools_specs.go:e.setNodeSessionTool()"
       - "server/app/workspace_build.go:kanbanSessionRepointer{svc: repointer}"
-      - "server/internal/kanban/router_tool_session_maintenance.go:func (e *routerToolEnv) sessionMaintenanceTool"
       - "server/internal/sessionmaintenance/images.go:func CleanImagesWithOptions"
       - "server/internal/sessionmaintenance/rescue.go:func PreviewRescue"
       - "server/internal/sessionmaintenance/adapter.go:const defaultAttachmentThreshold"
@@ -22788,8 +22779,8 @@ groups:
       - 'server/internal/kanban/router_supervision.go:type SupervisionObservation struct {'
 
       - 'server/internal/kanban/workflow_runtime.go:case NodeRunFail, NodeRunUnknown, NodeRunWaitingUser, NodeRunCancelled:'
-      - 'server/internal/kanban/router_supervision_tools.go:description := "继续本轮节点。失败默认续用原会话'
-      - 'server/internal/kanban/router_prompt.md:router_resume_node(node_id, restore?, reopen?, session_mode?, session_key?, reason?)'
+      - 'server/internal/kanban/router_supervision_tools.go:description := "继续本轮节点或整轮执行。'
+      - 'server/internal/kanban/router_prompt.md:router_resume_node(node_id?, restore?, reopen?, session_mode?, session_key?, reason?)'
       - 'server/internal/kanban/router_user_turn_supervision_test.go:func TestUserTurnRetriesUnknownNodeWithoutEventTurn(t *testing.T) {'
       - 'server/internal/kanban/router_user_turn_supervision_test.go:func TestUserTurnRestoresCancelledNodesToContinueChain(t *testing.T) {'
       - 'server/internal/kanban/router_user_turn_supervision_test.go:func TestValidateSupervisionRetryAllowedRegardlessOfFailureKind(t *testing.T) {'
@@ -22856,7 +22847,7 @@ groups:
       - 'server/internal/kanban/router_task_name.go:func (e *routerToolEnv) renameTaskTool() RouterToolSpec {'
       - 'server/internal/kanban/router_types.go:RouterActionRenameTask RouterActionKind = "rename_task"'
       - 'server/internal/kanban/activity_route_apply.go:func (s *ActivityService) applyRouteRenameTask(ctx context.Context, task Task, action RouterAction) error {'
-      - 'server/internal/kanban/router_prompt.md:22. **给任务起名（`router_rename_task`）**'
+      - 'server/internal/kanban/router_prompt.md:21. **给任务起名（`router_update_task`）**'
       - 'web/src/app/useTaskComposer.ts:name: edit.name?.trim(),'
 
   - id: G-XL
@@ -23273,7 +23264,6 @@ groups:
       - server/internal/kanban/workflow_runtime_node_admin.go
       - server/internal/kanban/router_prompt.md
       - server/internal/kanban/router_run_patch_test.go
-      - server/internal/kanban/router_tool_session_maintenance_test.go
       - server/internal/agentgw/approvals_test.go
       - server/internal/kanban/router_inspect_run_graph_test.go
       - server/internal/kanban/router_node_admin_test.go
@@ -24960,7 +24950,6 @@ groups:
       - server/internal/kanban/router_node_reconcile.go
       - server/internal/kanban/router_tools_node_reconcile.go
       - server/internal/kanban/service_comment_withdraw.go
-      - server/internal/kanban/router_tools_comment_withdraw.go
       - server/internal/kanban/activity_route_comment_withdraw.go
       - server/internal/kanban/workflow_param_enums.go
       - server/internal/kanban/workflow_param_enums_source.go
@@ -25019,7 +25008,6 @@ groups:
       - 'server/internal/kanban/router_tools_node_reconcile.go:Name:        "router_reconcile_node",'
       - 'server/internal/kanban/task_store_workflow_comments_queue.go:func (s *TaskStore) WithdrawWorkflowComment('
       - 'server/internal/kanban/service_comment_withdraw.go:func (s *Service) WithdrawQueuedCommentForRouter('
-      - 'server/internal/kanban/router_tools_comment_withdraw.go:Name:        "router_withdraw_comment",'
       - 'web/src/components/task/runGraphModel.ts:const status = latestNodeRun(nodeRuns, nodeID)?.status;'
       - 'server/internal/kanban/workflow_param_enums.go:func ValidateWorkflowNodeParams(d WorkflowDefinition, enums WorkflowParamEnums) []NodeParamProblem {'
       - 'server/internal/kanban/workflow_param_enums_source.go:var nodeParamEnumsProvider = nodeParamEnumSource'
@@ -25128,7 +25116,6 @@ groups:
       - server/internal/kanban/router_tools_inspect.go
       - server/internal/kanban/router_tools_workflow.go
       - server/internal/kanban/router_tools_specs.go
-      - server/internal/kanban/router_tools_comment_withdraw.go
       - server/internal/kanban/router_prompt.md
     tests:
       - server/internal/kanban/router_turn_message_test.go
@@ -25327,6 +25314,9 @@ groups:
       - server/internal/api/http_kanban_test_helpers_test.go
       - web/src/services/task/pendingAsk.ts
       - web/tests/task-pending-ask.test.mjs
+      - server/internal/kanban/router_tools_facts.go
+      - server/internal/kanban/router_tools_worktree_manage.go
+      - server/internal/kanban/testdata/router_surface.json
     tests:
       - server/internal/kanban/workflow_session_strategy_test.go
       - server/internal/kanban/workflow_run_session_test.go
@@ -25357,6 +25347,9 @@ groups:
       - server/internal/kanban/runflow_state_test.go
       - server/internal/api/http_workflow_node_runs_test.go
       - server/internal/api/http_task_pending_ask_answer_test.go
+      - server/internal/kanban/router_tool_set_node_session_test.go
+      - server/internal/kanban/router_tools_facts_test.go
+      - server/internal/kanban/router_tools_worktree_manage_test.go
     anchors:
       - 'docs/plans/2026-12-19-router-led-lifecycle.md:Task、Workflow、Runflow、Node 四层模型统一'
       - 'server/internal/kanban/runflow_state.go:func deriveRunflowStatus('
@@ -25369,3 +25362,5 @@ groups:
       - 'server/internal/kanban/workflow_session_strategy.go:SessionStrategyValues() []string {'
       - 'server/internal/api/http_routes.go:r.Post("/api/tasks/{id}/pending-asks/{askId}/answer", h.handleTaskPendingAskAnswer)'
       - 'server/internal/api/http_task_pending_ask_answer.go:func (h *HTTPHandler) handleTaskPendingAskAnswer(w http.ResponseWriter, r *http.Request) {'
+      - 'server/internal/kanban/testdata/router_surface.json:router_inspect_task'
+      - 'server/internal/kanban/router_tools_specs.go:e.inspectTaskTool()'

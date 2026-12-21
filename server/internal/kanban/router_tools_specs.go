@@ -37,9 +37,13 @@ func RouterToolSurface() []RouterToolSpec { return (&routerToolEnv{}).tools() }
 // tools 是 Router 的唯一工具注册表。每个构造器显式声明自己的 Name / Object /
 // Action（派发用的 RouterActionKind，只读工具用语义动词）；不存在旧名 alias，
 // 旧名称一律解析不到（G-WTM canonical surface）。
+//
+// 工具面按对象组织（Plan 2026-12-19 §24 三）：task / workflow / runflow / node /
+// user（交互）+ 只读检查。旧的分发、恢复、维护类工具已并入对应对象工具。
 func (e *routerToolEnv) tools() []RouterToolSpec {
 	tools := []RouterToolSpec{
 		// workflow（静态定义，控制面）
+		e.listWorkflowsTool(),
 		e.inspectWorkflowTool(),
 		e.saveWorkflowTool(),
 		e.requestSaveWorkflowTool(),
@@ -49,23 +53,22 @@ func (e *routerToolEnv) tools() []RouterToolSpec {
 		e.runWorkflowTool(),
 		e.routerPatchRunTool(),
 		// task
-		e.messageAgentTool(),
+		e.inspectTaskTool(),
 		e.renameTaskTool(),
 		e.completeTaskTool(),
-		e.recordAcceptanceTool(),
-		e.withdrawCommentTool(),
-		e.finishWorktreeTool(),
-		e.sessionMaintenanceTool(),
 		e.scheduleCheckTool(),
+		// 资源（任务工作区）
+		e.inspectWorktreeTool(),
+		e.manageWorktreeTool(),
+		e.finishWorktreeTool(),
 		// node
+		e.inspectNodeTool(),
 		e.readSessionTool(),
 		e.sendToNodeTool(),
 		e.answerTool(),
 		e.setNodeModelTool(),
 		e.setNodeSessionTool(),
-		e.skipNodeTool(),
-		e.repointSessionTool(),
-		// user
+		// user（交互）
 		e.sayTool(),
 		e.askUserTool(),
 		e.silentTool(),
@@ -111,16 +114,18 @@ func (e *routerToolEnv) sayTool() RouterToolSpec {
 		Name:        "router_message_user",
 		Object:      RouterToolUser,
 		Action:      string(RouterActionSay),
-		Description: "向用户回复一句话（不执行任务）。purpose=chat 是正常对话，progress 是进度说明，summary 是 Run 成功结算这一轮的结果总结（同时写入任务结果摘要）。",
+		Description: "向用户回复一句话（不执行任务）。purpose=chat 是正常对话，progress 是进度说明，summary 是 Run 成功结算这一轮的结果总结（同时写入任务结果摘要）。severity 标注紧急程度（info/warning/error），用于需要用户主动关注、而不是顺口一提的事项。",
 		Class:       RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
-			"body":    map[string]any{"type": "string", "minLength": 1},
-			"purpose": map[string]any{"type": "string", "enum": []string{"chat", "progress", "summary"}},
+			"body":     map[string]any{"type": "string", "minLength": 1},
+			"purpose":  map[string]any{"type": "string", "enum": []string{"chat", "progress", "summary"}},
+			"severity": map[string]any{"type": "string", "enum": []string{"info", "warning", "error"}, "description": "给了 severity 就是提请注意的说明（落库带紧急度），不是普通回复"},
 		}, []string{"body"}),
 		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			var args struct {
-				Body    string `json:"body"`
-				Purpose string `json:"purpose"`
+				Body     string `json:"body"`
+				Purpose  string `json:"purpose"`
+				Severity string `json:"severity"`
 			}
 			if err := json.Unmarshal(raw, &args); err != nil {
 				return "", fmt.Errorf("invalid arguments: %w", err)
@@ -128,6 +133,18 @@ func (e *routerToolEnv) sayTool() RouterToolSpec {
 			body := strings.TrimSpace(args.Body)
 			if body == "" {
 				return "", errors.New("body required")
+			}
+			if severity := strings.TrimSpace(args.Severity); severity != "" {
+				switch severity {
+				case "info", "warning", "error":
+				default:
+					return "", fmt.Errorf("invalid severity %q (want info|warning|error)", severity)
+				}
+				return e.record(RouterAction{
+					Kind:     RouterActionNotifyUser,
+					Body:     body,
+					Severity: severity,
+				})
 			}
 			purpose := strings.TrimSpace(args.Purpose)
 			if purpose == "" {
@@ -152,15 +169,16 @@ func (e *routerToolEnv) runWorkflowTool() RouterToolSpec {
 		Name:        "router_start_runflow",
 		Object:      RouterToolRunflow,
 		Action:      string(RouterActionRunWorkflow),
-		Description: "为任务启动一次 workflow 执行（新建一个 Runflow）。workflow_id 必须来自可用 workflow 清单（首轮消息或 router_inspect_workflow）；也可以直接给 graph 起草一张临时 workflow（项目内、免批，不进目录）。两者只能二选一。有活动执行时禁止调用。",
+		Description: "为任务启动一次执行。workflow_id 必须来自可用 workflow 清单（router_list_workflows 或 router_inspect_workflow）；也可以直接给 graph 起草一张临时 workflow（项目内、免批，不进目录）；两者都不给则启动内置单节点执行（普通 agent 回合，可读文件改代码，此时 body 必填）。有活动执行时禁止调用。",
 		Class:       RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
-			"workflow_id": map[string]any{"type": "string", "minLength": 1},
+			"workflow_id": map[string]any{"type": "string", "minLength": 1, "description": "可用清单里的 workflow id；与 graph 二选一；都不给 = 内置单节点执行"},
 			"version_id":  map[string]any{"type": "string"},
 			"graph": map[string]any{
 				"type":        "object",
 				"description": "临时 workflow：nodes（id/kind/params）+ edges（from/to）。最多 12 个节点，结构按编辑器同一套规则校验。agent 节点的 params.agent 可省略（默认 claude）。可给 defaults.model 设整张图的默认模型（节点 params.model 优先）",
 			},
+			"body": map[string]any{"type": "string", "minLength": 1, "description": "内置单节点执行时交给 agent 的指令；给 workflow_id/graph 时不需要"},
 			"session_mode": map[string]any{
 				"type": "string", "enum": []string{RouterSessionModeNew, RouterSessionModeContinue},
 				"description": "new（默认）= 这一轮开一段新会话；continue = 接续任务最近在用的会话",
@@ -172,6 +190,7 @@ func (e *routerToolEnv) runWorkflowTool() RouterToolSpec {
 				WorkflowID  string              `json:"workflow_id"`
 				VersionID   string              `json:"version_id"`
 				Graph       *WorkflowDefinition `json:"graph"`
+				Body        string              `json:"body"`
 				SessionMode string              `json:"session_mode"`
 				Reason      string              `json:"reason"`
 			}
@@ -182,6 +201,19 @@ func (e *routerToolEnv) runWorkflowTool() RouterToolSpec {
 			versionID := strings.TrimSpace(args.VersionID)
 			if args.Graph != nil && (workflowID != "" || versionID != "") {
 				return "", errors.New("give either graph or workflow_id/version_id, not both")
+			}
+			body := strings.TrimSpace(args.Body)
+			reason := truncateRouterText(args.Reason, 500)
+			if workflowID == "" && versionID == "" && args.Graph == nil {
+				// 内置单节点执行：不给 workflow 也不给临时图时走主会话 agent 回合。
+				if body == "" {
+					return "", errors.New("built-in execution requires body (the instruction for the agent)")
+				}
+				return e.record(RouterAction{
+					Kind:   RouterActionMessageAgent,
+					Body:   body,
+					Reason: reason,
+				})
 			}
 			sessionMode := strings.TrimSpace(args.SessionMode)
 			switch sessionMode {
@@ -196,7 +228,7 @@ func (e *routerToolEnv) runWorkflowTool() RouterToolSpec {
 				WorkflowID:  workflowID,
 				VersionID:   versionID,
 				SessionMode: sessionMode,
-				Reason:      truncateRouterText(args.Reason, 500),
+				Reason:      reason,
 			}
 			if args.Graph != nil {
 				graph, err := sanitizeRouterGraph(args.Graph)
@@ -208,9 +240,6 @@ func (e *routerToolEnv) runWorkflowTool() RouterToolSpec {
 				}
 				action.Graph = graph
 				return e.record(action)
-			}
-			if workflowID == "" {
-				return "", errors.New("start_runflow requires workflow_id, version_id or graph")
 			}
 			// 运行期事件回合的 brief 不带 workflow 目录（T8 有意置空）。这里不再
 			// 按目录拒绝；事件回合开新执行已按 2026-12-17 裁决放行（白名单移除），
@@ -304,38 +333,6 @@ func (e *routerToolEnv) saveWorkflowTool() RouterToolSpec {
 				action.Graph = graph
 			}
 			return e.record(action)
-		},
-	}
-}
-
-func (e *routerToolEnv) messageAgentTool() RouterToolSpec {
-	return RouterToolSpec{
-		Name:        "router_message_agent",
-		Object:      RouterToolTask,
-		Action:      string(RouterActionMessageAgent),
-		Description: "把任务交给任务主会话的普通 agent 回合（可读文件、改代码）。有活动执行时禁止调用。",
-		Class:       RouterToolWrite,
-		InputSchema: objectSchema(map[string]any{
-			"body":   map[string]any{"type": "string", "minLength": 1},
-			"reason": map[string]any{"type": "string"},
-		}, []string{"body"}),
-		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
-			var args struct {
-				Body   string `json:"body"`
-				Reason string `json:"reason"`
-			}
-			if err := json.Unmarshal(raw, &args); err != nil {
-				return "", fmt.Errorf("invalid arguments: %w", err)
-			}
-			body := strings.TrimSpace(args.Body)
-			if body == "" {
-				return "", errors.New("body required")
-			}
-			return e.record(RouterAction{
-				Kind:   RouterActionMessageAgent,
-				Body:   body,
-				Reason: truncateRouterText(args.Reason, 500),
-			})
 		},
 	}
 }

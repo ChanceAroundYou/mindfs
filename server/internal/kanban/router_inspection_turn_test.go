@@ -87,30 +87,25 @@ func TestCoordinatorInspectionEventWithoutOriginRejectsCompleteTask(t *testing.T
 	}
 }
 
-// 巡检/恢复事件没有来源留言，但 notify_user / escalate 的 applier 不消费来源留言。
+// 巡检/恢复事件没有来源留言，但 notify_user 的 applier 不消费来源留言。
 // 生产现场 rdec_04816ea01 / rdec_47d5992f117dc51b 被应用层闸门拒掉，
-// 这里钉住这两个动作应该真的落地，而不是只留一条拒绝说明。
+// 这里钉住这个动作应该真的落地，而不是只留一条拒绝说明。
+// （escalate 已随计划 24.4 删除，没有工具入口；notify_user 并进
+// router_message_user + severity —— 带 severity 的留言记录的还是 NotifyUser 动作。）
 func TestCoordinatorInspectionEventWithoutOriginAppliesSupervisionNotice(t *testing.T) {
 	cases := []struct {
 		name     string
 		tool     string
-		argName  string
+		args     map[string]any
 		body     string
 		idPrefix string
 	}{
 		{
 			name:     "notify_user",
-			tool:     "router_notify_user",
-			argName:  "body",
+			tool:     "router_message_user",
+			args:     map[string]any{"body": "巡检发现回合被中断，请确认是否继续。", "severity": "warning"},
 			body:     "巡检发现回合被中断，请确认是否继续。",
 			idPrefix: "route-notify:",
-		},
-		{
-			name:     "escalate",
-			tool:     "router_escalate",
-			argName:  "summary",
-			body:     "巡检发现回合被中断，需要你决定下一步。",
-			idPrefix: "route-escalate:",
 		},
 	}
 	for _, tc := range cases {
@@ -126,7 +121,7 @@ func TestCoordinatorInspectionEventWithoutOriginAppliesSupervisionNotice(t *test
 			})
 			f.agent.calls = []scriptedRouterCall{{
 				tool: tc.tool,
-				args: map[string]any{tc.argName: tc.body},
+				args: tc.args,
 			}}
 			ev := f.addEvent(t, RouterEvent{
 				Kind:        RouterEventTurnInterrupted,

@@ -9,9 +9,9 @@ import (
 
 // W2 T2：节点级管理的写侧动作与读侧细节。
 //
-//   - router_set_node_model：改节点模型档。运行中的节点一律拒绝（用户裁定「运行中
+//   - router_update_node：改节点模型档。运行中的节点一律拒绝（用户裁定「运行中
 //     不要切换」），失败 / 未跑过的节点允许，下一 attempt 生效。
-//   - router_skip_node：把还没跑过的节点按跳过语义收尾，让下游继续。
+//   - router_cancel_node（还没跑过的节点）：按跳过语义收尾，让下游继续。
 //   - inspect_run(node_id=...)：只取该节点详情，不拉整轮节点列表，更不读转录。
 
 func nodeAdminToolEnv(t *testing.T, store *TaskStore, taskID string) *routerToolEnv {
@@ -52,10 +52,10 @@ func twoAgentGraph() WorkflowDefinition {
 	}
 }
 
-func TestRouterSetNodeModelToolRecordsAndValidates(t *testing.T) {
+func TestRouterUpdateNodeToolRecordsAndValidates(t *testing.T) {
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-model", "run-model", twoAgentGraph())
 	env := nodeAdminToolEnv(t, store, run.TaskID)
-	tool := toolByName(t, env, "router_set_node_model")
+	tool := toolByName(t, env, "router_update_node")
 	if _, err := tool.Handler(context.Background(), json.RawMessage(`{"node_id":"verify","model":"sonnet"}`)); err != nil {
 		t.Fatalf("handler: %v", err)
 	}
@@ -72,11 +72,11 @@ func TestRouterSetNodeModelToolRecordsAndValidates(t *testing.T) {
 }
 
 // 运行中不切换：节点行还在跑时，改档在工具层就要被拒，并且说清楚为什么。
-func TestRouterSetNodeModelRejectsRunningNode(t *testing.T) {
+func TestRouterUpdateNodeRejectsRunningNode(t *testing.T) {
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-model-run", "run-model-run", twoAgentGraph())
 	startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
 	env := nodeAdminToolEnv(t, store, run.TaskID)
-	tool := toolByName(t, env, "router_set_node_model")
+	tool := toolByName(t, env, "router_update_node")
 	_, err := tool.Handler(context.Background(), json.RawMessage(`{"node_id":"execute","model":"sonnet"}`))
 	if err == nil || !strings.Contains(err.Error(), "运行中") {
 		t.Fatalf("err = %v, want a running-node refusal", err)
@@ -414,5 +414,24 @@ func TestEditRunflowGraphStagesRunningNodeModel(t *testing.T) {
 	}
 	if err := store.EditRunflowGraph(ctx, fresh.ID, fresh.Revision, pending); err != nil {
 		t.Fatalf("待跑节点被误挡：%v", err)
+	}
+}
+
+// cancel_node 落在还没跑过的节点上时按跳过语义收尾（skip_node 折叠进
+// cancel_node 的承诺）：记 SkipNode 动作，不是 CancelNode —— 没跑过的节点
+// 没有什么可取消，语义上是「这步不做了，放行下游」。
+func TestRouterCancelNodeSkipsPendingNode(t *testing.T) {
+	store, _, run, _ := newWorkflowCommentFixture(t, "task-cancel-pending", "run-cancel-pending", twoAgentGraph())
+	startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
+	env := nodeAdminToolEnv(t, store, run.TaskID)
+	// verify 还没跑过，不在 open_nodes 里；监管观测存在但与该节点无关。
+	env.brief.Supervision = &SupervisionObservation{RunID: run.ID, TaskID: run.TaskID}
+	tool := toolByName(t, env, "router_cancel_node")
+	if _, err := tool.Handler(context.Background(), json.RawMessage(`{"node_id":"verify","reason":"这步不做了"}`)); err != nil {
+		t.Fatalf("handler: %v", err)
+	}
+	actions := calledActions(t, env)
+	if len(actions) != 1 || actions[0].Kind != RouterActionSkipNode || actions[0].NodeID != "verify" {
+		t.Fatalf("actions = %+v, want one skip on verify", actions)
 	}
 }

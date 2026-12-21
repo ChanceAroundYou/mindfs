@@ -30,7 +30,7 @@ func TestRouterApplyRechecksStateAfterModel(t *testing.T) {
 	}{
 		{"paused_before_delivery", "router_send_to_node", StatusPaused, ErrTaskPaused},
 		{"completed_before_say", "router_message_user", StatusSuccess, ErrTaskClosed},
-		{"human_gate_blocks_message_agent", "router_message_agent", StatusWaitingUser, ErrWorkflowWaitingApproval},
+		{"human_gate_blocks_message_agent", "router_start_runflow", StatusWaitingUser, ErrWorkflowWaitingApproval},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -153,7 +153,7 @@ func TestRouterBuiltInResultDoesNotOverwriteTerminalSummary(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.agent.calls = []scriptedRouterCall{{
-		tool: "router_message_agent",
+		tool: "router_start_runflow",
 		args: map[string]any{"body": "内置修复"},
 	}}
 	var completeErr error

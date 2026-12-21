@@ -102,7 +102,7 @@ func TestRouterJourneyScenario5WorkflowAbstractionReuseInNewTask(t *testing.T) {
 		},
 		{
 			// 结算事件回合：发起另存（Router 只能发起），再完成任务级验收。
-			{Tool: "router_request_save_workflow_from_runflow", Args: map[string]any{"name": saveName}},
+			{Tool: "router_save_as_workflow", Args: map[string]any{"name": saveName}},
 			{Tool: "router_complete_task", Args: map[string]any{
 				"summary": "登录偶发失败已定位并修复，验收通过。",
 				"reason":  "调查与修复两节点均真实成功，runflow 证据完整。",

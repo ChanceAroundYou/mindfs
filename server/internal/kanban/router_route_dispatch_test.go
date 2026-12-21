@@ -142,7 +142,7 @@ func TestRouterRouteRunWorkflowSessionMode(t *testing.T) {
 func TestRouterRouteMessageAgentUsesRouterBody(t *testing.T) {
 	f := newRouteFixture(t, RouterModeRoute)
 	f.agent.calls = []scriptedRouterCall{{
-		tool: "router_message_agent",
+		tool: "router_start_runflow",
 		args: map[string]any{"body": "检查登录接口的超时配置", "reason": "直接改代码"},
 	}}
 	ctx := context.Background()
@@ -326,7 +326,7 @@ func TestRouterRouteInvalidActionsRejectWithoutFallback(t *testing.T) {
 	f := newRouteFixture(t, RouterModeRoute)
 	f.svc.SetRouterConfig(RouterConfig{Mode: RouterModeRoute, IdleClose: time.Hour, MaxBytes: 50})
 	f.agent.calls = []scriptedRouterCall{
-		{tool: "router_message_agent", args: map[string]any{"body": "把这条主线交给节点执行，不要回落旧路径"}},
+		{tool: "router_start_runflow", args: map[string]any{"body": "把这条主线交给节点执行，不要回落旧路径"}},
 		{tool: "router_start_runflow", args: map[string]any{"workflow_id": "workflow-debug"}},
 	}
 	ctx := context.Background()

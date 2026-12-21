@@ -188,40 +188,9 @@ func TestAcceptanceStoreReplacesByRunAndTracksRework(t *testing.T) {
 	}
 }
 
-func TestRecordAcceptanceToolRecordsItems(t *testing.T) {
-	env := &routerToolEnv{
-		brief:     &SituationBrief{Task: RouterBriefTask{ID: "task-1", Status: StatusWaitingUser}, LatestRun: &RouterBriefRun{ID: "run-1"}},
-		collector: newRouterTurnCollector(RouterConfig{}),
-	}
-	tool := env.recordAcceptanceTool()
-	if tool.Name != "router_record_acceptance" || tool.Class != RouterToolWrite {
-		t.Fatalf("tool = %q/%q, want router_record_acceptance/write", tool.Name, tool.Class)
-	}
-	raw, err := json.Marshal(map[string]any{"items": []map[string]any{
-		{"text": "改了 a.go", "evidence_class": "self_report"},
-		{"text": "生成了报告", "evidence_class": "artifact", "evidence_ref": "report.md"},
-	}})
-	must(t, err, "marshal args")
-	res, err := tool.Handler(context.Background(), raw)
-	if err != nil {
-		t.Fatalf("handler: %v", err)
-	}
-	if !strings.Contains(res, "recorded") {
-		t.Fatalf("handler result = %q, want recorded", res)
-	}
-	actions := env.collector.snapshot()
-	if len(actions) != 1 || actions[0].Kind != RouterActionRecordAcceptance {
-		t.Fatalf("actions = %+v, want one record_acceptance", actions)
-	}
-	if len(actions[0].Items) != 2 || actions[0].Items[1].EvidenceRef != "report.md" {
-		t.Fatalf("items = %+v, want both items copied verbatim", actions[0].Items)
-	}
-	bad, err := json.Marshal(map[string]any{"items": []map[string]any{{"text": "x"}}})
-	must(t, err, "marshal bad args")
-	if _, err := tool.Handler(context.Background(), bad); err == nil {
-		t.Fatal("an item without evidence_class must be rejected")
-	}
-}
+// router_record_acceptance 工具已按目标工具面（24.3）移除 —— 29 个目标工具里
+// 没有它的家；动作种、校验与 apply 通路保留为内部词汇（历史决策重放与
+// activity_route_acceptance_test 仍覆盖）。工具层的用例随之删除。
 
 func TestRecordAcceptanceAllowedInRuntimeEventTurn(t *testing.T) {
 	brief := &SituationBrief{

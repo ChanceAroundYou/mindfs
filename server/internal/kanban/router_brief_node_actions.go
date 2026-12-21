@@ -24,12 +24,12 @@ func briefNodeActions(node WorkflowNode, status string, unverified bool) []strin
 		}
 		return []string{"answer_ask", "cancel_node"}
 	case RunflowNodeFail:
-		return []string{"resume_node", "set_node_model", "set_node_session", "set_node_status"}
+		return []string{"resume_node", "update_node", "set_node_session", "set_node_status"}
 	case RunflowNodeUnknown:
 		// unknown 是临时状态，不是终点：Router 读了会话之后要把它定成真实结论。
 		// set_node_status 是正路（活干完了就定 success，让下游继续）；restore_node
 		// 是「那一轮作废、重排一次」；retry_node 开新 attempt。三条出路不同。
-		return []string{"resume_node", "set_node_model", "set_node_session", "set_node_status"}
+		return []string{"resume_node", "update_node", "set_node_session", "set_node_status"}
 	case RunflowNodeCancelled:
 		// 同上：取消掉的节点可以 restore 回待调度，也可以定成结论，不必重开一轮 Run。
 		return []string{"resume_node", "set_node_status"}
@@ -46,9 +46,9 @@ func briefNodeActions(node WorkflowNode, status string, unverified bool) []strin
 		// 已收尾的节点不再接受动作（重跑成功节点要走新一轮，不是节点级动作）。
 		return nil
 	}
-	// 还没跑过（投影与行都没有）：可以跳过、可以改档。
+	// 还没跑过（投影与行都没有）：可以取消（=跳过）、可以唤醒、可以改档。
 	if node.Kind != NodeKindAgent {
 		return nil
 	}
-	return []string{"resume_node", "skip_node", "set_node_model"}
+	return []string{"resume_node", "cancel_node", "update_node"}
 }

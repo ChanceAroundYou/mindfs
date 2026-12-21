@@ -59,12 +59,15 @@ func normalizeRouterTaskName(name string) string {
 	return strings.Trim(out, `"'“”‘’「」『』`)
 }
 
+// renameTaskTool 是 update_task 当前唯一落地的属性：任务命名。任务属性面后续
+// 扩展时在这里加参数，动作派发仍按 RouterActionKind 走。
 func (e *routerToolEnv) renameTaskTool() RouterToolSpec {
 	return RouterToolSpec{
-		Name:   "router_rename_task",
+		Name:   "router_update_task",
 		Object: RouterToolTask,
 		Action: "rename_task",
-		Description: "任务还没有名字时，把任务的首条用户留言概括成任务名（不超过 10 个显示单位：中文按字，连续英文/数字算 1 个）。" +
+		Description: "修改任务属性。当前支持 name：任务还没有名字时，把任务的首条用户留言概括成任务名" +
+			"（不超过 10 个显示单位：中文按字，连续英文/数字算 1 个）。" +
 			"这是元数据动作，不代替执行；已有名字的任务与后续留言不要调用，用户起过的名字不会被覆盖。",
 		Class: RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
@@ -85,12 +88,12 @@ func (e *routerToolEnv) renameTaskTool() RouterToolSpec {
 				return "", fmt.Errorf("任务名有 %d 个显示单位，超过上限 %d（中文按字、连续英文/数字算 1 个）；请概括后再调用，或不再命名", units, routerTaskNameMaxUnits)
 			}
 			if e.brief == nil {
-				return "", errors.New("rename_task requires a task brief")
+				return "", errors.New("update_task requires a task brief")
 			}
 			// 名字只从用户留言概括；事件回合没有「首条留言」可概括，别让它把
 			// 整条决策拖成 rejected。
 			if e.brief.Trigger.Kind != RouterTriggerUserMessage {
-				return "", errors.New("rename_task only runs on a user message turn")
+				return "", errors.New("update_task name only runs on a user message turn")
 			}
 			if strings.TrimSpace(e.brief.Task.Name) != "" {
 				return "", errors.New("任务已有名字，不覆盖")

@@ -374,15 +374,14 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 			if _, err := strconv.Atoi(strings.TrimSpace(action.Patch.BaseRevision)); err != nil {
 				return errors.New("patch_run base_revision must be the run revision integer")
 			}
-		case RouterActionWithdrawComment:
-			if err := validateWithdrawCommentAction(brief, action); err != nil {
-				return err
-			}
 		case RouterActionRetryNode, RouterActionNotifyUser, RouterActionResumeRun, RouterActionEscalate,
 			RouterActionCancelNode, RouterActionCancelRun,
 			RouterActionPauseTask, RouterActionRestoreNode,
 			RouterActionSetNodeStatus, RouterActionReconcileNodeState:
 			// 细节（可重试性、节点归属）在 validateSupervisionActions 里。
+			// withdraw_comment / record_acceptance / session_maintenance 的工具已按
+			// 目标工具面（24.3）移除，动作种保留为内部词汇；没有工具再产出它们，
+			// 走到 default 会被如实拒绝。
 		default:
 			return fmt.Errorf("invalid action kind %q", action.Kind)
 		}

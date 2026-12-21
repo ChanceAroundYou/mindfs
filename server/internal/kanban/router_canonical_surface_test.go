@@ -7,11 +7,11 @@ import (
 
 func TestRouterCanonicalSurface(t *testing.T) {
 	groups := map[RouterToolObject]string{
-		"task":     "stop_runflow complete_task rename_task record_acceptance escalate schedule_check session_maintenance finish_worktree message_agent withdraw_comment",
-		"workflow": "inspect_workflow edit_workflow request_save_workflow_from_runflow",
-		"runflow":  "start_runflow inspect_runflow edit_runflow resume_runflow",
-		"node":     "resume_node cancel_node interrupt_node skip_node reconcile_node set_node_model set_node_session send_to_node read_node_session answer_ask repoint_node_session",
-		"user":     "message_user ask_user notify_user stay_silent create_approval",
+		"task":     "stop_runflow complete_task update_task inspect_task schedule_check inspect_worktree manage_worktree finish_worktree",
+		"workflow": "list_workflows inspect_workflow edit_workflow save_as_workflow",
+		"runflow":  "start_runflow inspect_runflow edit_runflow",
+		"node":     "inspect_node resume_node cancel_node interrupt_node reconcile_node update_node set_node_session send_to_node read_node_session answer_ask",
+		"user":     "message_user ask_user stay_silent request_approval",
 	}
 	want := map[string]RouterToolObject{}
 	for group, names := range groups {
@@ -35,8 +35,9 @@ func TestRouterCanonicalSurface(t *testing.T) {
 }
 
 // legacyRouterToolNames 是 canonical registry 之前的全部旧名（含 Task 1–3 的中间
-// canonical 名）。alias 机制已删除：这些名字一律解析不到，调旧名不可能触发
-// 任何动作（SDK 侧的诊断在 api 包的 canonical surface 测试里钉）。
+// canonical 名，以及 2026-12-21 工具面收敛（计划 24 章）折叠或移除的名字）。
+// alias 机制已删除：这些名字一律解析不到，调旧名不可能触发任何动作
+// （SDK 侧的诊断在 api 包的 canonical surface 测试里钉）。
 var legacyRouterToolNames = []string{
 	"router_say", "router_silent",
 	"router_run_workflow", "router_resume_run", "router_patch_run",
@@ -47,6 +48,15 @@ var legacyRouterToolNames = []string{
 	"router_inspect_workflow_graph",
 	"router_pause_task", "router_resume_task", "router_cancel_task",
 	"router_set_node_status", "router_reconcile_node_state", "router_deliver_to_active_run",
+	// 计划 24 章收敛：改名前的旧名。
+	"router_rename_task", "router_set_node_model", "router_create_approval",
+	"router_request_save_workflow_from_runflow",
+	// 计划 24 章收敛：折叠进其它工具的旧名。
+	"router_repoint_node_session", "router_message_agent", "router_resume_runflow",
+	"router_notify_user", "router_skip_node",
+	// 计划 24.4 删除项：没有目标归宿，直接移除。
+	"router_escalate", "router_record_acceptance", "router_withdraw_comment",
+	"router_session_maintenance",
 }
 
 func TestRouterCanonicalSurfaceRejectsLegacyNames(t *testing.T) {

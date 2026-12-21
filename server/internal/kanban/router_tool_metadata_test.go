@@ -20,7 +20,7 @@ func TestRouterToolsHaveObjectMetadata(t *testing.T) {
 			t.Errorf("router tool %q is incomplete", tool.Name)
 		}
 	}
-	if len(seen) < 30 {
+	if len(seen) < 29 {
 		t.Fatalf("expected the complete router surface, got %d tools", len(seen))
 	}
 }

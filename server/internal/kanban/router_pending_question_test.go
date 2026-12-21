@@ -115,11 +115,11 @@ func TestRouterAnswersPendingQuestionAndContinues(t *testing.T) {
 		t.Fatalf("create question: %v", err)
 	}
 
-	// Router 一轮：先关卡代答，再 message_agent 继续推进。
+	// Router 一轮：先关卡代答，再用内置模式（start_runflow 只给 body）继续推进。
 	f.agent.calls = append([]scriptedRouterCall{
 		{tool: "router_ask_user", args: map[string]any{
 			"answers": map[string]any{"q_0": "暂不取消，先排查"}}},
-		{tool: "router_message_agent", args: map[string]any{"body": "按代答收口"}},
+		{tool: "router_start_runflow", args: map[string]any{"body": "按代答收口"}},
 	}, f.agent.calls...)
 	_, _, err = f.activity.CreateUserActivity(ctx, "task-1", "继续", CommentWorkflowChoiceEmpty, nil)
 	if err != nil {

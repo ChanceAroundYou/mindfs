@@ -41,14 +41,14 @@ func TestBriefRunCarriesNodeCards(t *testing.T) {
 	if !strings.Contains(failed.Summary, "502") {
 		t.Fatalf("failed card summary = %q, want the last output excerpt", failed.Summary)
 	}
-	if !hasBriefNodeAction(failed, "resume_node") || !hasBriefNodeAction(failed, "set_node_model") {
-		t.Fatalf("failed card actions = %v, want resume_node + set_node_model", failed.Actions)
+	if !hasBriefNodeAction(failed, "resume_node") || !hasBriefNodeAction(failed, "update_node") {
+		t.Fatalf("failed card actions = %v, want resume_node + update_node", failed.Actions)
 	}
 	if pending.NodeID != "verify" || pending.Status != RunflowNodePending || pending.Attempt != 0 {
 		t.Fatalf("pending card = %+v", pending)
 	}
-	if !hasBriefNodeAction(pending, "skip_node") || !hasBriefNodeAction(pending, "set_node_model") {
-		t.Fatalf("pending card actions = %v, want skip_node + set_node_model", pending.Actions)
+	if !hasBriefNodeAction(pending, "cancel_node") || !hasBriefNodeAction(pending, "update_node") {
+		t.Fatalf("pending card actions = %v, want cancel_node + update_node", pending.Actions)
 	}
 	if !hasBriefNodeAction(pending, "resume_node") || hasBriefNodeAction(pending, "retry_node") {
 		t.Fatalf("pending card must offer resume, not retry: %v", pending.Actions)

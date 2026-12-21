@@ -60,12 +60,13 @@ func (f *coordinateFixture) runStalledEvent(t *testing.T, turnID string) RouterE
 }
 
 // 行为：on 下 resume_run 真的把唤醒请求交给 Run 的 single-flight 入口，决策 applied。
+// （resume_runflow 已并进 router_resume_node：不给 node_id 就是整轮唤醒一档。）
 func TestSupervisionResumeRunWakesStalledRun(t *testing.T) {
 	f := stalledRunFixture(t, RouterSupervisionOn)
 	resumer := &fakeRunResumer{}
 	f.svc.SetActivityRunResumer(resumer)
 	f.agent.calls = []scriptedRouterCall{
-		{tool: "router_resume_runflow", args: map[string]any{"reason": "节点没有推进"}},
+		{tool: "router_resume_node", args: map[string]any{"reason": "节点没有推进"}},
 	}
 	ev := f.runStalledEvent(t, "resume-turn")
 	if _, err := f.router.ConsumeRouterEvents(context.Background(), time.Now().UTC()); err != nil {
@@ -91,7 +92,7 @@ func TestSupervisionResumeRunAllowedWhileNodeReplying(t *testing.T) {
 	resumer := &fakeRunResumer{}
 	f.svc.SetActivityRunResumer(resumer)
 	f.agent.calls = []scriptedRouterCall{
-		{tool: "router_resume_runflow", args: map[string]any{"reason": "看起来卡了"}},
+		{tool: "router_resume_node", args: map[string]any{"reason": "看起来卡了"}},
 	}
 	ev := f.runStalledEvent(t, "resume-busy-turn")
 	if _, err := f.router.ConsumeRouterEvents(context.Background(), time.Now().UTC()); err != nil {
@@ -115,7 +116,7 @@ func TestSupervisionResumeRunAllowedDespiteUncertainFailure(t *testing.T) {
 	f.addRunflowNode(t, RunflowNode{ID: "nr-open", RunID: "run-1", NodeID: "agent-2", Status: RunflowNodeRunning,
 		Attempt: 1, SessionKey: "sess-idle", StartedAt: time.Now().Add(-10 * time.Minute)})
 	f.agent.calls = []scriptedRouterCall{
-		{tool: "router_resume_runflow", args: map[string]any{"reason": "继续"}},
+		{tool: "router_resume_node", args: map[string]any{"reason": "继续"}},
 	}
 	ev := f.addEvent(t, RouterEvent{
 		Kind: RouterEventRunStalled, RunID: "run-1", TurnID: "resume-uncertain-turn",
@@ -132,50 +133,10 @@ func TestSupervisionResumeRunAllowedDespiteUncertainFailure(t *testing.T) {
 	}
 }
 
-// 行为：escalate 写一条可见系统说明并把任务放回 waiting_user；不取消 Run。
-func TestSupervisionEscalateHandsOffToUser(t *testing.T) {
-	f := supervisionFixture(t, RouterSupervisionOn)
-	f.agent.calls = []scriptedRouterCall{
-		{tool: "router_escalate", args: map[string]any{"summary": "两次重试都失败，需要你决定下一步"}},
-	}
-	ev := f.runFailedEvent(t, "escalate-turn")
-	if _, err := f.router.ConsumeRouterEvents(context.Background(), time.Now().UTC()); err != nil {
-		t.Fatalf("ConsumeRouterEvents: %v", err)
-	}
-	f.waitEvent(t, ev.ID, RouterEventDone)
-	decision, err := NewRouterStore(f.store.db).DecisionByTurn(context.Background(), "task-1", "escalate-turn")
-	must(t, err, "DecisionByTurn")
-	if decision.Status != RouterDecisionApplied {
-		t.Fatalf("decision status = %q, want applied", decision.Status)
-	}
-	act, err := NewActivityStore(f.store.db).Get(context.Background(), "route-escalate:"+decision.ID+":0")
-	must(t, err, "escalate activity")
-	if act.Role != "system" || !strings.Contains(act.Body, "两次重试都失败") {
-		t.Fatalf("escalate activity = %+v", act)
-	}
-	if task := f.task(t, "task-1"); task.Status != StatusWaitingUser {
-		t.Fatalf("task status = %q, want waiting_user", task.Status)
-	}
-}
-
-// 行为：shadow 下 escalate 只落决策，不写系统行、不改任务状态。
-func TestSupervisionEscalateShadowHasNoSideEffects(t *testing.T) {
-	f := supervisionFixture(t, RouterSupervisionShadow)
-	f.agent.calls = []scriptedRouterCall{
-		{tool: "router_escalate", args: map[string]any{"summary": "需要你决定"}},
-	}
-	ev := f.runFailedEvent(t, "escalate-shadow-turn")
-	if _, err := f.router.ConsumeRouterEvents(context.Background(), time.Now().UTC()); err != nil {
-		t.Fatalf("ConsumeRouterEvents: %v", err)
-	}
-	got := f.waitEvent(t, ev.ID, RouterEventDone)
-	if !strings.Contains(got.LastError, "supervision_shadow") {
-		t.Fatalf("event reason = %q, want supervision_shadow", got.LastError)
-	}
-	if task := f.task(t, "task-1"); task.Status != StatusFail {
-		t.Fatalf("task status = %q, want fail (shadow must not touch it)", task.Status)
-	}
-}
+// router_escalate 已随计划 24.4 删除：监管里「交给用户拍板」由 router_ask_user
+// （问题卡 + 等用户）与 router_message_user + severity（可见提醒）覆盖；escalate
+// 动作不再有工具入口，构造校验仍由 TestSupervisionResumeValidationGuards 钉住，
+// shadow 无副作用的通用性质由 TestSupervisionShadowRecordsWithoutSideEffects 钉住。
 
 // 校验层的独立守卫：工具会先挡一次，但重放/手工构造的动作仍然必须过这里。
 func TestSupervisionResumeValidationGuards(t *testing.T) {
