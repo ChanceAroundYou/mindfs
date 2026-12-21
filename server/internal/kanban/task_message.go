@@ -61,6 +61,9 @@ type taskMessagePayload struct {
 	FastService       string `json:"fast_service,omitempty"`
 	AgentMode         string `json:"agent_mode,omitempty"`
 	Source            string `json:"source,omitempty"`
+	// Deferred 标记「先不执行」：新建任务勾掉立即执行时首条留言带它入队，
+	// 调度与恢复扫描都跳过，等 RunNow 清标后再派发（见 DispatchQueuedUserActivity）。
+	Deferred bool `json:"deferred,omitempty"`
 }
 
 // TaskMessageInput 是任务消息入口的输入。Body 必填；ClientMessageID 提供
@@ -78,6 +81,8 @@ type TaskMessageInput struct {
 	FastService       string
 	AgentMode         string
 	Source            string
+	// Defer 置位时留言入队但不调度：任务停在「待开始」，等 RunNow 派发。
+	Defer bool
 }
 
 // PostTaskMessage 把一条用户留言持久进 message_queue 并交给 Router 调度。
@@ -110,6 +115,7 @@ func (s *ActivityService) PostTaskMessage(ctx context.Context, in TaskMessageInp
 		FastService:       in.FastService,
 		AgentMode:         in.AgentMode,
 		Source:            in.Source,
+		Deferred:          in.Defer,
 	})
 	if err != nil {
 		return TaskMessage{}, false, fmt.Errorf("marshal task message payload: %w", err)
@@ -138,6 +144,10 @@ func (s *ActivityService) PostTaskMessage(ctx context.Context, in TaskMessageInp
 	}
 	message := taskMessageOf(stored)
 	s.broadcastTaskMessageQueued(message)
+	if in.Defer {
+		// 「先不执行」：留言留在队列等 RunNow 清标派发，不进 Router lane。
+		return message, true, nil
+	}
 	if scheduleErr := s.scheduleTaskMessage(ctx, task, stored); scheduleErr != nil &&
 		!errors.Is(scheduleErr, ErrRouterUnavailable) {
 		// 入队已成功；调度失败只留日志，消息留在队列等恢复扫描重试。
@@ -233,6 +243,11 @@ func (s *ActivityService) scheduleTaskMessageLocked(ctx context.Context, task Ta
 	payload, err := decodeTaskMessagePayload(msg.PayloadJSON)
 	if err != nil {
 		return err
+	}
+	if payload.Deferred {
+		// 「先不执行」的留言等 RunNow 清标（ClearMessageDeferred）后才调度；
+		// 恢复扫描走到这里一律跳过，不然待开始任务会被 15s 扫描自动派发。
+		return nil
 	}
 	um := RouterUserMessage{
 		ID:                msg.ID,

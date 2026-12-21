@@ -55,27 +55,28 @@ func (s *Service) CreateTask(ctx context.Context, in CreateTaskInput) (TaskDetai
 	// 再把这条留言交给 Router：Router 自己决定这一轮跑工作流还是普通会话。
 	// 留言创建失败时删掉刚建的空任务，不让用户看到一张没有输入的卡。
 	//
-	// 「立即执行」勾掉时（StartImmediately=false）留言以 queued 落库、不派发：
-	// 任务立刻出现在看板上，用户之后点「立即执行」（RunNow）再交给 Router。
+	// 「立即执行」勾掉时（StartImmediately=false）留言带 deferred 标记入队、
+	// 不派发：任务立刻出现在看板上，用户之后点「立即执行」（RunNow）再交给 Router。
 	if input != "" {
 		activitySvc, actErr := s.ActivityServiceForRoot(rootID)
 		if actErr == nil {
 			var choice string
 			var versionID *string
 			choice, versionID, actErr = normalizeCreateTaskWorkflow(in.WorkflowChoice, in.WorkflowVersionID)
-			selection := TurnSelection{
-				Agent:       in.Agent,
-				Model:       in.Model,
-				Effort:      in.Effort,
-				FastService: in.FastService,
-				Mode:        in.Mode,
-			}
 			if actErr == nil {
-				if in.StartImmediately != nil && !*in.StartImmediately {
-					_, actErr = activitySvc.QueueUserActivityWithSelection(ctx, taskID, input, choice, versionID, selection)
-				} else {
-					_, _, actErr = activitySvc.CreateUserActivityWithSelection(ctx, taskID, input, choice, versionID, selection)
-				}
+				_, _, actErr = activitySvc.PostTaskMessage(ctx, TaskMessageInput{
+					RootID:            rootID,
+					TaskID:            taskID,
+					Body:              input,
+					WorkflowChoice:    choice,
+					WorkflowVersionID: versionID,
+					Agent:             in.Agent,
+					Model:             in.Model,
+					Effort:            in.Effort,
+					FastService:       in.FastService,
+					AgentMode:         in.Mode,
+					Defer:             in.StartImmediately != nil && !*in.StartImmediately,
+				})
 			}
 		}
 		// 已持久入队的首条指令不能因 Router 暂不可用而回滚任务。

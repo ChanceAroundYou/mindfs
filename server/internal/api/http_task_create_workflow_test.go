@@ -71,27 +71,33 @@ func TestTaskCreateWorkflowChoice(t *testing.T) {
 			waitCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			_ = svc.WaitActivityTurnsIdle(waitCtx)
-			acts, err := svc.ListTaskActivities(context.Background(), rootID, detail.Task.ID)
+			// 新运行时的留言真值是 message_queue：首条留言（含工作流选择）
+			// 以 queued 状态挂在队列里，task_activities 不再留行。
+			activitySvc, err := svc.ActivityServiceForRoot(rootID)
 			if err != nil {
-				t.Fatalf("ListTaskActivities: %v", err)
+				t.Fatalf("ActivityServiceForRoot: %v", err)
 			}
-			var queued *kanban.TaskActivity
-			for i := range acts {
-				if acts[i].Status == kanban.ActivityStatusQueued {
-					queued = acts[i]
+			messages, err := activitySvc.TaskMessages(context.Background(), detail.Task.ID, rootID, "")
+			if err != nil {
+				t.Fatalf("TaskMessages: %v", err)
+			}
+			var first *kanban.TaskMessage
+			for i := range messages {
+				if string(messages[i].State) == string(kanban.MessageStateQueued) {
+					first = &messages[i]
 				}
 			}
-			if queued == nil {
-				t.Fatalf("no queued first message in %+v", acts)
+			if first == nil {
+				t.Fatalf("no queued first message in %+v", messages)
 			}
 			wantChoice := kanban.CommentWorkflowChoiceEmpty
 			wantVersion := ""
 			if strings.Contains(tc.body(rootID), `"specified"`) {
 				wantChoice, wantVersion = kanban.CommentWorkflowChoiceSpecified, "workflow-1:v1"
 			}
-			if queued.WorkflowChoice != wantChoice || queued.WorkflowVersionID != wantVersion {
+			if first.WorkflowChoice != wantChoice || first.WorkflowVersionID != wantVersion {
 				t.Fatalf("stored choice=%q version=%q, want %q/%q",
-					queued.WorkflowChoice, queued.WorkflowVersionID, wantChoice, wantVersion)
+					first.WorkflowChoice, first.WorkflowVersionID, wantChoice, wantVersion)
 			}
 		})
 	}

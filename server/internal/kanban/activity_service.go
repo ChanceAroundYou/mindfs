@@ -180,6 +180,10 @@ func (s *ActivityService) QueueUserActivityWithSelection(ctx context.Context, ta
 
 // DispatchQueuedUserActivity 把最早一条排队留言交给 Router（RunNow 的实现）。
 // 没有排队留言时是幂等空操作；两个「立即执行」同时到达时只有一个能领走留言。
+//
+// 新运行时的「先不执行」留言带 deferred 标记存在 message_queue（taskmsg: 键）：
+// 这里清标后调度，落库 CAS 保证并发 RunNow 只有一个派发成功。迁移期存量任务
+// 的排队留言仍在 task_activities（comment: 键），走旧领取路径。
 func (s *ActivityService) DispatchQueuedUserActivity(ctx context.Context, taskID string) (*TaskActivity, *TaskActivity, error) {
 	if s == nil || s.tasks == nil || s.activities == nil {
 		return nil, nil, errors.New("activity service not configured")
@@ -187,6 +191,10 @@ func (s *ActivityService) DispatchQueuedUserActivity(ctx context.Context, taskID
 	taskID = strings.TrimSpace(taskID)
 	task, err := s.tasks.GetTask(ctx, taskID)
 	if err != nil {
+		return nil, nil, err
+	}
+	dispatched, err := s.dispatchDeferredTaskMessage(ctx, task)
+	if err != nil || dispatched {
 		return nil, nil, err
 	}
 	userAct, err := s.activities.ClaimFirstQueuedUserMessage(ctx, taskID)
@@ -198,6 +206,41 @@ func (s *ActivityService) DispatchQueuedUserActivity(ctx context.Context, taskID
 	}
 	s.broadcastUpdated(userAct, map[string]any{"status": ""})
 	return s.dispatchUserActivity(ctx, task, userAct)
+}
+
+// dispatchDeferredTaskMessage 派发任务里最早一条带 deferred 标记的消息。
+// 返回 true 表示这次调用领走并调度了它（Router 不可用不算失败：标记已清，
+// 恢复扫描稍后会重试调度）。没有可派发消息时返回 (false, nil)。
+func (s *ActivityService) dispatchDeferredTaskMessage(ctx context.Context, task Task) (bool, error) {
+	messages, err := s.tasks.MessageQueue().ListPendingForTarget(ctx, MessageTarget{
+		TaskID: task.ID,
+		Kind:   MessageTargetRouter,
+	})
+	if err != nil {
+		return false, err
+	}
+	for _, msg := range messages {
+		if !isTaskMessageKey(msg.IdempotencyKey) {
+			continue
+		}
+		payload, err := decodeTaskMessagePayload(msg.PayloadJSON)
+		if err != nil || !payload.Deferred {
+			continue
+		}
+		cleared, err := s.tasks.MessageQueue().ClearMessageDeferred(ctx, msg.ID)
+		if err != nil {
+			return false, err
+		}
+		if !cleared {
+			// 已被并发 RunNow 清标或已消费：换下一条。
+			continue
+		}
+		if err := s.scheduleTaskMessage(ctx, task, msg); err != nil && !errors.Is(err, ErrRouterUnavailable) {
+			return false, err
+		}
+		return true, nil
+	}
+	return false, nil
 }
 
 // insertUserActivity 校验并落一条用户留言，统一负责广播。
