@@ -15,6 +15,14 @@ type ActivityBroadcaster interface {
 	ActivityUpdated(activity *TaskActivity, changes map[string]any)
 }
 
+// TaskMessageBroadcaster 广播任务对话消息（message_queue 真值）的生命周期
+// 事件。独立于 ActivityBroadcaster：新运行时不再产生 activity 事件，前端
+// 按 task.message.* 事件重拉 /messages 与转录。装配期注入；nil 时静默。
+type TaskMessageBroadcaster interface {
+	TaskMessageQueued(message TaskMessage)
+	TaskMessageCancelled(message TaskMessage)
+}
+
 // ActivityWorkflowExecutor 是 Router 交给工作流运行层的端口：只负责把 Run
 // 唤醒/推进，终态由运行层在真正结算的那一步回写（settle）。
 //
@@ -88,11 +96,13 @@ type ActivityService struct {
 	workflowRemote    WorkflowCatalogPuller
 	recommender       *WorkflowRecommender
 	broadcaster       ActivityBroadcaster
-	executor          ActivityWorkflowExecutor
-	branch            ActivityBranchResolver
-	lifecycle         ActivityRunLifecycle
-	nodeAnswerer      ActivityNodeAnswerer
-	questionDeliverer NodeQuestionDeliverer
+	// taskMessageBroadcaster 广播任务消息的入队/取消；nil 静默。
+	taskMessageBroadcaster TaskMessageBroadcaster
+	executor               ActivityWorkflowExecutor
+	branch                 ActivityBranchResolver
+	lifecycle              ActivityRunLifecycle
+	nodeAnswerer           ActivityNodeAnswerer
+	questionDeliverer      NodeQuestionDeliverer
 	// nodeRetrier 是主动监管的「重试失败节点」端口；nil 时 retry_node 明确失败。
 	nodeRetrier ActivityNodeRetrier
 	// runResumer 是主动监管的「唤醒停住的 Run」端口；nil 时 resume_run 明确失败。
@@ -272,6 +282,13 @@ func NewActivityService(tasks *TaskStore, workflows *WorkflowStore, recommender 
 func (s *ActivityService) SetBroadcaster(b ActivityBroadcaster) {
 	if s != nil {
 		s.broadcaster = b
+	}
+}
+
+// SetTaskMessageBroadcaster 装配任务消息广播端口。装配期调用一次；nil 静默。
+func (s *ActivityService) SetTaskMessageBroadcaster(b TaskMessageBroadcaster) {
+	if s != nil {
+		s.taskMessageBroadcaster = b
 	}
 }
 

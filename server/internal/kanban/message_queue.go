@@ -38,6 +38,10 @@ type QueuedMessage struct {
 	BindingVersion int64
 	State          MessageState
 	Body           string
+	// PayloadJSON 携带随行的选择元数据（workflow_choice、agent/model/effort、
+	// client_message_id 等）。任务对话消息把它作为稳定载荷的一部分参与幂等
+	// 比较；非任务消息留空。
+	PayloadJSON    string
 	IdempotencyKey string
 	CreatedAt      time.Time
 }
@@ -52,6 +56,8 @@ var (
 	ErrQueuedMessageInvalid = errors.New("invalid queued message")
 	// ErrQueuedMessageConflict 表示同一任务内复用了幂等键，但消息载荷不一致。
 	ErrQueuedMessageConflict = errors.New("queued message idempotency conflict")
+	// ErrQueuedMessageNotFound 表示幂等键在队列里没有对应行。
+	ErrQueuedMessageNotFound = errors.New("queued message not found by idempotency key")
 	// ErrMessageNotFound 表示队列里没有这条投递 ID —— 已消费或已撤销。
 	ErrMessageNotFound = errors.New("queued message not found")
 )
@@ -84,6 +90,7 @@ CREATE TABLE IF NOT EXISTS message_queue (
   binding_version INTEGER NOT NULL DEFAULT 0 CHECK (binding_version >= 0),
   state TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued','pending_phase','needs_user','blocked','unknown')),
   body TEXT NOT NULL,
+  payload_json TEXT NOT NULL DEFAULT '',
   idempotency_key TEXT NOT NULL,
   created_at TEXT NOT NULL,
   UNIQUE (task_id, idempotency_key)
@@ -183,5 +190,6 @@ func sameQueuedMessagePayload(a, b QueuedMessage) bool {
 		a.NodeID == b.NodeID &&
 		a.TargetSessionKey == b.TargetSessionKey &&
 		a.BindingVersion == b.BindingVersion &&
-		a.Body == b.Body
+		a.Body == b.Body &&
+		a.PayloadJSON == b.PayloadJSON
 }

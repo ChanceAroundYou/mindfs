@@ -46,17 +46,20 @@ func (s *TaskStore) retireOutboxTables() error {
 	return recordSchemaMigration(s.db, schemaStepRetireOutbox)
 }
 
-// migrateMessageQueueState 给存量库补上 message_queue 的两列。
+// migrateMessageQueueState 给存量库补上 message_queue 的三列。
 //
 //   - state：「为什么这行还没消费」的留存判据（queued / pending_phase /
 //     needs_user / blocked / unknown），不是多级投递状态——终态一律删行。
 //   - node_run_id：这条留言绑到哪一次 attempt。node_id 存图节点 id（投递按它
 //     匹配），同一图节点可以有多次 attempt，只靠 session/binding_version 反查
 //     会在「点名投给更早会话」时分不清是哪一次。
+//   - payload_json：任务对话消息随行的选择元数据（workflow_choice、agent、
+//     client_message_id 等），参与幂等载荷比较；普通投递留言留空。
 func (s *TaskStore) migrateMessageQueueState() error {
 	for _, stmt := range []string{
 		`ALTER TABLE message_queue ADD COLUMN state TEXT NOT NULL DEFAULT 'queued'`,
 		`ALTER TABLE message_queue ADD COLUMN node_run_id TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE message_queue ADD COLUMN payload_json TEXT NOT NULL DEFAULT ''`,
 	} {
 		if _, err := s.db.Exec(stmt); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
 			return fmt.Errorf("message queue column: %w", err)

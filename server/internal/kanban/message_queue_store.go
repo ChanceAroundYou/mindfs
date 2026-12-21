@@ -52,7 +52,7 @@ func (s *TaskStore) MessageQueueTx(tx *sql.Tx) *MessageQueueStore {
 }
 
 const messageQueueColumns = `id, root_id, task_id, runflow_id, target_kind, node_id, ` +
-	`node_run_id, target_session_key, binding_version, state, body, idempotency_key, created_at`
+	`node_run_id, target_session_key, binding_version, state, body, payload_json, idempotency_key, created_at`
 
 const messageQueueSelect = `SELECT ` + messageQueueColumns + ` FROM message_queue`
 
@@ -98,11 +98,11 @@ func (q *MessageQueueStore) Enqueue(ctx context.Context, msg QueuedMessage) (Que
 	res, err := exec.ExecContext(ctx, `
 INSERT INTO message_queue (
   id, root_id, task_id, runflow_id, target_kind, node_id, node_run_id,
-  target_session_key, binding_version, state, body, idempotency_key, created_at
-) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+  target_session_key, binding_version, state, body, payload_json, idempotency_key, created_at
+) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT(task_id, idempotency_key) DO NOTHING`,
 		msg.ID, msg.RootID, msg.TaskID, msg.RunflowID, msg.TargetKind, msg.NodeID, msg.NodeRunID,
-		msg.TargetSessionKey, msg.BindingVersion, string(msg.State), msg.Body, msg.IdempotencyKey,
+		msg.TargetSessionKey, msg.BindingVersion, string(msg.State), msg.Body, msg.PayloadJSON, msg.IdempotencyKey,
 		msg.CreatedAt.Format(time.RFC3339Nano))
 	if err != nil {
 		return QueuedMessage{}, false, fmt.Errorf("message queue: enqueue: %w", err)
@@ -141,6 +141,37 @@ func (q *MessageQueueStore) findByIdempotencyKey(ctx context.Context, taskID, ke
 		return QueuedMessage{}, err
 	}
 	return msg, nil
+}
+
+// FetchByIdempotencyKey 返回幂等键对应的已存在留言；不存在时返回
+// ErrQueuedMessageNotFound，调用方据此区分「新入队」与「重复投递」。
+func (q *MessageQueueStore) FetchByIdempotencyKey(ctx context.Context, taskID, key string) (QueuedMessage, error) {
+	msg, err := q.findByIdempotencyKey(ctx, taskID, key)
+	if err != nil && errors.Is(err, sql.ErrNoRows) {
+		return QueuedMessage{}, ErrQueuedMessageNotFound
+	}
+	return msg, err
+}
+
+// ListConversationMessages 按入队顺序列出某任务全部 router 目标的对话留言
+// （任意留存 state；已被消费/撤销的行不在表里）。state 非空时只返回该 state。
+func (q *MessageQueueStore) ListConversationMessages(ctx context.Context, taskID, state string) ([]QueuedMessage, error) {
+	taskID = strings.TrimSpace(taskID)
+	if taskID == "" {
+		return nil, messageQueueInvalid("task id required")
+	}
+	exec, err := q.execer()
+	if err != nil {
+		return nil, err
+	}
+	query := messageQueueSelect + ` WHERE task_id=? AND target_kind=?`
+	args := []any{taskID, MessageTargetRouter}
+	if state = strings.TrimSpace(state); state != "" {
+		query += ` AND state=?`
+		args = append(args, state)
+	}
+	query += messageQueueOrder
+	return collectQueuedMessages(ctx, exec, query, args...)
 }
 
 // NextPending 返回目标逻辑队列中最老的、与当前绑定快照兼容的待投递留言。
@@ -439,7 +470,7 @@ func scanQueuedMessage(scan func(dest ...any) error) (QueuedMessage, error) {
 	var createdAt string
 	if err := scan(&msg.ID, &msg.RootID, &msg.TaskID, &msg.RunflowID, &msg.TargetKind,
 		&msg.NodeID, &msg.NodeRunID, &msg.TargetSessionKey, &msg.BindingVersion, &msg.State,
-		&msg.Body, &msg.IdempotencyKey, &createdAt); err != nil {
+		&msg.Body, &msg.PayloadJSON, &msg.IdempotencyKey, &createdAt); err != nil {
 		return QueuedMessage{}, err
 	}
 	parsed, err := time.Parse(time.RFC3339Nano, createdAt)

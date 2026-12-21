@@ -30,8 +30,10 @@ func (s *Service) ActivityServiceForRoot(rootID string) (*ActivityService, error
 	svc.SetWorkflowRemote(s.WorkflowRemote)
 	s.mu.Lock()
 	broadcaster := s.activityBroadcaster
+	taskMessageBroadcaster := s.taskMessageBroadcaster
 	s.mu.Unlock()
 	svc.SetBroadcaster(broadcaster)
+	svc.SetTaskMessageBroadcaster(taskMessageBroadcaster)
 	svc.SetTurnTracker(&s.activityTurns)
 	svc.SetCardNotifier(s.cardNotifier)
 	// 提问卡的「出现 / 收口」要让看板立刻重拉任务卡（router ask 不写 aux 标志）。
@@ -109,6 +111,17 @@ func (s *Service) SetActivityBroadcaster(b ActivityBroadcaster) {
 	}
 	s.mu.Lock()
 	s.activityBroadcaster = b
+	s.mu.Unlock()
+}
+
+// SetTaskMessageBroadcaster 装配任务消息的广播端口。装配期调用一次；
+// nil 表示不广播（单测/老装配行为不变）。
+func (s *Service) SetTaskMessageBroadcaster(b TaskMessageBroadcaster) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.taskMessageBroadcaster = b
 	s.mu.Unlock()
 }
 

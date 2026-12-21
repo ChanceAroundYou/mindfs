@@ -95,8 +95,19 @@ func (s *ActivityService) scheduleInstructions(ctx context.Context, task Task, w
 	}
 	var result *TaskActivity
 	for _, msg := range messages {
+		if msg.RootID != task.RootID {
+			return nil, ErrCommentConflict
+		}
+		if isTaskMessageKey(msg.IdempotencyKey) {
+			// 新运行时：message_queue 行即真值。不建占位行、不回读
+			// task_activities，载荷随 trigger 走；调用方已持 submit 锁。
+			if err := s.scheduleTaskMessageLocked(ctx, task, msg); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		id, ok := strings.CutPrefix(msg.IdempotencyKey, "comment:")
-		if !ok || msg.RootID != task.RootID {
+		if !ok {
 			return nil, ErrCommentConflict
 		}
 		user, err := s.activities.Get(ctx, id)

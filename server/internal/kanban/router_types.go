@@ -205,7 +205,11 @@ type RouterTrigger struct {
 	RootID         string
 	UserActivityID string
 	PlaceholderID  string
-	TriggerRef     string // run_id / node_run_id / ""
+	TriggerRef     string // run_id / node_run_id / 任务消息 ID / ""
+	// UserMessage 是新运行时的用户留言载荷（message_queue 消息）。非 nil 时
+	// brief 与 apply 都不回读 task_activities；UserActivityID 留空，
+	// TriggerRef 携带消息 ID 作为稳定关联 ID。
+	UserMessage *RouterUserMessage
 	// TurnID 为空时由 RouterService 生成；恢复/重试时调用方复用已落库的值。
 	TurnID string
 	// Mode 是入队时的 Router 模式（shadow 只观察，route 真正应用动作）。
@@ -229,6 +233,16 @@ type RouterLegacyAction struct {
 	WorkflowVersion string `json:"workflow_version,omitempty"`
 	RunID           string `json:"run_id,omitempty"`
 	Error           string `json:"error,omitempty"`
+}
+
+// RouterUserMessage 是用户留言的稳定载荷：ID 即 message_queue 消息 ID，
+// 同时充当对话里的稳定关联/幂等 ID。
+type RouterUserMessage struct {
+	ID                string    `json:"id"`
+	Body              string    `json:"body"`
+	WorkflowChoice    string    `json:"workflow_choice,omitempty"`
+	WorkflowVersionID string    `json:"workflow_version_id,omitempty"`
+	At                time.Time `json:"at"`
 }
 
 type RouterActionKind string
@@ -452,8 +466,12 @@ type RouterDecision struct {
 	OwnerID               string
 	UserActivityID        string
 	PlaceholderActivityID string
-	TriggerKind           RouterTriggerKind
-	TriggerRef            string
+	// UserMessage 是新运行时随决策同行的用户留言载荷（来自 trigger.UserMessage）。
+	// 不单独落列：持久形态在 brief_json 的 trigger 里；本字段只供本进程内
+	// apply 与广播使用。
+	UserMessage         *RouterUserMessage
+	TriggerKind         RouterTriggerKind
+	TriggerRef          string
 	// HadToolCalls 只对 turn_settled 有意义：这一轮会话里真的跑过工具。
 	// 结算总结的判据是「有真实执行结果」而不是「回合结算了」—— 每轮都会结算，
 	// 全升就把纯闲聊顶成卡片结论。
