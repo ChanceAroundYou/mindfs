@@ -119,15 +119,22 @@ func TestAdvanceRunflowHealsParkedTerminalHumanGate(t *testing.T) {
 	if err != nil || healed.Status != RunflowNodeSuccess {
 		t.Fatalf("healed gate = %#v err=%v, want success", healed, err)
 	}
-	card, err := NewActivityStore(store.db).Get(ctx, "wf:"+healed.ID+":human_waiting")
+	// 自愈的证据落在 runflow 事件上：auto_approved 标记说明这不是用户批的。
+	events, err := store.ListRunflowEvents(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("gate activity: %v", err)
+		t.Fatalf("ListRunflowEvents: %v", err)
 	}
-	if card.Status != ActivityStatusCompleted {
-		t.Fatalf("gate activity status = %q, want completed", card.Status)
+	found := false
+	for _, event := range events {
+		if event.Type != WorkflowEventNodeSucceeded || event.RunflowNodeID != healed.ID {
+			continue
+		}
+		if event.Payload["auto_approved"] == true {
+			found = true
+		}
 	}
-	if !strings.Contains(card.PayloadJSON, `"auto_approved":true`) {
-		t.Fatalf("gate payload = %s, want auto_approved marker", card.PayloadJSON)
+	if !found {
+		t.Fatalf("auto_approved node_succeeded event missing: %+v", events)
 	}
 }
 

@@ -2,14 +2,15 @@ package kanban
 
 import (
 	"context"
-	"encoding/json"
-	"strings"
 	"testing"
 )
 
-// 审批卡必须自己说清「在批什么」（2026-11-19 用户裁定）：节点名 + 审批提示 +
-// 上游节点产出的可读摘要。没有上游产出的卡片等于让用户盲批。
-func TestHumanGateActivityCarriesNodeNameAndUpstreamSummary(t *testing.T) {
+// 审批必须自己说清「在批什么」（2026-11-19 用户裁定）：节点名 + 审批提示 +
+// 上游节点产出的可读摘要。没有上游产出的待办等于让用户盲批。
+//
+// 活动流已退役：这些事实冻结在 workflow_gate 统一审批待办的载荷里，
+// 任务卡与统一 pending-ask 端点都从它派生。
+func TestHumanGatePendingAskCarriesNodeNameAndUpstreamSummary(t *testing.T) {
 	ctx := context.Background()
 	graph := WorkflowDefinition{
 		Nodes: []WorkflowNode{
@@ -27,46 +28,32 @@ func TestHumanGateActivityCarriesNodeNameAndUpstreamSummary(t *testing.T) {
 	if err != nil {
 		t.Fatalf("gate node run: %v", err)
 	}
-	card, err := NewActivityStore(store.db).Get(ctx, "wf:"+gate.ID+":human_waiting")
-	if err != nil {
-		t.Fatalf("gate activity: %v", err)
+	ask := workflowGateAskForTest(t, ctx, store, run.TaskID, gate.NodeID)
+	payload := ask.ActionPayload
+	if got, _ := payload["node_name"].(string); got != "验收" {
+		t.Fatalf("node_name = %q, want the gate node name", got)
 	}
-	var payload struct {
-		Prompt      string `json:"prompt"`
-		NodeName    string `json:"node_name"`
-		GraphNodeID string `json:"graph_node_id"`
-		NodeID      string `json:"node_id"`
-		Upstream    []struct {
-			GraphNodeID string `json:"graph_node_id"`
-			Name        string `json:"name"`
-			Summary     string `json:"summary"`
-		} `json:"upstream"`
+	if got, _ := payload["node_id"].(string); got != "verify" || ask.NodeID != "verify" {
+		t.Fatalf("payload ids = node_id=%q ask.NodeID=%q, want verify", got, ask.NodeID)
 	}
-	if err := json.Unmarshal([]byte(card.PayloadJSON), &payload); err != nil {
-		t.Fatalf("gate payload is not JSON: %v (%s)", err, card.PayloadJSON)
+	if got, _ := payload["prompt"].(string); got != "确认可以上线" {
+		t.Fatalf("prompt = %q, want the gate prompt", got)
 	}
-	if payload.NodeName != "验收" {
-		t.Fatalf("node_name = %q, want the gate node name", payload.NodeName)
+	upstream, _ := payload["upstream"].([]any)
+	if len(upstream) != 1 {
+		t.Fatalf("upstream = %#v, want exactly the one predecessor", payload["upstream"])
 	}
-	if payload.GraphNodeID != "verify" || !strings.HasPrefix(payload.NodeID, "wf-gate-context-run:verify::") {
-		t.Fatalf("payload ids = graph_node_id=%q node_id=%q, want verify + node instance id", payload.GraphNodeID, payload.NodeID)
+	entry, ok := upstream[0].(map[string]any)
+	if !ok {
+		t.Fatalf("upstream entry is not an object: %#v", upstream[0])
 	}
-	for _, stale := range []string{"node_run_id", `"run_id"`} {
-		if strings.Contains(card.PayloadJSON, stale) {
-			t.Fatalf("gate payload still carries old wire name %s: %s", stale, card.PayloadJSON)
-		}
-	}
-	if len(payload.Upstream) != 1 {
-		t.Fatalf("upstream = %#v, want exactly the one predecessor", payload.Upstream)
-	}
-	up := payload.Upstream[0]
-	if up.GraphNodeID != "build" || up.Name != "代码实现" || up.Summary != "已实现登录页" {
-		t.Fatalf("upstream entry = %#v, want build/代码实现/已实现登录页", up)
+	if entry["graph_node_id"] != "build" || entry["name"] != "代码实现" || entry["summary"] != "已实现登录页" {
+		t.Fatalf("upstream entry = %#v, want build/代码实现/已实现登录页", entry)
 	}
 }
 
 // 没有名字的旧图不能产出空标题；节点 id 是唯一永远存在的标识。
-func TestHumanGateActivityFallsBackToNodeID(t *testing.T) {
+func TestHumanGatePendingAskFallsBackToNodeID(t *testing.T) {
 	ctx := context.Background()
 	graph := WorkflowDefinition{
 		Nodes: []WorkflowNode{
@@ -83,18 +70,43 @@ func TestHumanGateActivityFallsBackToNodeID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("gate node run: %v", err)
 	}
-	card, err := NewActivityStore(store.db).Get(ctx, "wf:"+gate.ID+":human_waiting")
-	if err != nil {
-		t.Fatalf("gate activity: %v", err)
-	}
-	var payload map[string]any
-	if err := json.Unmarshal([]byte(card.PayloadJSON), &payload); err != nil {
-		t.Fatalf("gate payload is not JSON: %v", err)
-	}
-	if payload["node_name"] != "verify" {
-		t.Fatalf("node_name = %v, want the node id fallback", payload["node_name"])
+	ask := workflowGateAskForTest(t, ctx, store, run.TaskID, gate.NodeID)
+	payload := ask.ActionPayload
+	if name, _ := payload["node_name"].(string); name != "" {
+		t.Fatalf("node_name = %q, want empty when the graph node has no name", name)
 	}
 	if _, ok := payload["upstream"]; ok {
 		t.Fatalf("upstream = %#v, want it omitted when there is no predecessor", payload["upstream"])
 	}
+	// 卡片派生的 node_name 退回节点 id，标题不为空。
+	tasks, err := store.ListTasks(ctx, ListTasksOptions{})
+	if err != nil {
+		t.Fatalf("ListTasks: %v", err)
+	}
+	for _, task := range tasks {
+		if task.ID != run.TaskID {
+			continue
+		}
+		if task.PendingApproval == nil {
+			t.Fatalf("pending_approval = nil, want the gate ask projection")
+		}
+		if task.PendingApproval.NodeName != "verify" || task.PendingApproval.Title == "" {
+			t.Fatalf("pending_approval = %+v, want node-id fallback and a non-empty title", task.PendingApproval)
+		}
+	}
+}
+
+// workflowGateAskForTest 取一个 gate 节点当前开放的统一审批待办。
+func workflowGateAskForTest(t *testing.T, ctx context.Context, store *TaskStore, taskID, nodeID string) PendingAsk {
+	t.Helper()
+	asks, err := NewPendingAskStore(store.db).ListPendingAsks(ctx, PendingAskFilter{
+		Source: PendingAskSourceWorkflowGate, Kind: PendingAskKindApproval, TaskID: taskID, NodeID: nodeID,
+	})
+	if err != nil {
+		t.Fatalf("ListPendingAsks: %v", err)
+	}
+	if len(asks) != 1 {
+		t.Fatalf("gate asks = %d, want exactly 1 for node %s", len(asks), nodeID)
+	}
+	return asks[0]
 }

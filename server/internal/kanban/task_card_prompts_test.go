@@ -9,7 +9,7 @@ import (
 // 卡片派生字段的判据：
 //   - router_ask 只认仍开着的 Router 提问待办（pending_asks，source=router）；
 //   - worker 透传 ask 的真值源也是 pending_asks（source=session），不进 router_ask；
-//   - latest_attention 取最新一条非 hidden 的 attention，severity 原样透传。
+//   - latest_attention 从任务 last_error 与 runflow 失败事件派生，不再读活动流。
 func TestTaskStoreCardPromptsSeparateRouterAskFromWorkerAsk(t *testing.T) {
 	svc, root := newTestService(t, nil)
 	store, err := svc.taskStore(root.ID)
@@ -57,30 +57,25 @@ func TestTaskStoreCardPromptsSeparateRouterAskFromWorkerAsk(t *testing.T) {
 		t.Fatalf("CreatePendingAsk(router-new): %v", err)
 	}
 
-	activities := []*TaskActivity{
-		// 提醒：隐藏行不参与，最新可见行决定卡片内容。
-		{ID: "att-old", TaskID: "task-router", RootID: root.ID, Type: ActivityTypeAttention,
-			Role: "system", Status: ActivityStatusCompleted, Severity: ActivitySeverityWarning,
-			Body: "旧提醒", CreatedAt: base},
-		{ID: "att-new", TaskID: "task-router", RootID: root.ID, Type: ActivityTypeAttention,
-			Role: "system", Status: ActivityStatusCompleted, Severity: ActivitySeverityError,
-			Body: "最新提醒", CreatedAt: base.Add(2 * time.Second)},
-		{ID: "att-hidden", TaskID: "task-router", RootID: root.ID, Type: ActivityTypeAttention,
-			Role: "system", Status: ActivityStatusCompleted, Severity: ActivitySeverityError,
-			Body: "隐藏提醒", Hidden: true, CreatedAt: base.Add(3 * time.Second)},
-		// 诊断行即使更晚、severity 更高也不出卡片：卡片只承载需要用户动作的提醒。
-		{ID: "att-diagnostic", TaskID: "task-router", RootID: root.ID, Type: ActivityTypeAttention,
-			Role: "system", Status: ActivityStatusCompleted, Severity: ActivitySeverityError,
-			Class: ActivityClassDiagnostic, Body: "诊断提醒", CreatedAt: base.Add(4 * time.Second)},
-		// 存量提醒没有 severity。
-		{ID: "att-legacy", TaskID: "task-worker", RootID: root.ID, Type: ActivityTypeAttention,
-			Role: "system", Status: ActivityStatusCompleted, Body: "存量提醒", CreatedAt: base},
+	// 活动流已退役：提醒的真值是任务 last_error 与 runflow 失败事件。
+	routerTaskRow, err := store.GetTask(ctx, "task-router")
+	if err != nil {
+		t.Fatalf("GetTask(router): %v", err)
 	}
-	acts := NewActivityStore(store.db)
-	for _, activity := range activities {
-		if err := acts.Insert(ctx, activity); err != nil {
-			t.Fatalf("Insert(%s): %v", activity.ID, err)
-		}
+	routerTaskRow.LastError = "收尾核对失败：证据不足"
+	if err := store.UpdateTask(ctx, routerTaskRow); err != nil {
+		t.Fatalf("UpdateTask(router): %v", err)
+	}
+	run := &Runflow{ID: "run-worker", TaskID: "task-worker",
+		Graph: WorkflowDefinition{Nodes: []WorkflowNode{{ID: "execute", Kind: NodeKindAgent}}}}
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflow: %v", err)
+	}
+	if _, err := store.AppendRunflowEvent(ctx, RunflowEvent{
+		RunID: "run-worker", Type: WorkflowEventNodeFailed, NodeID: "execute",
+		Payload: map[string]any{"error": "工作树合并冲突"}, CreatedAt: base,
+	}); err != nil {
+		t.Fatalf("AppendRunflowEvent: %v", err)
 	}
 
 	tasks, err := store.ListTasks(ctx, ListTasksOptions{})
@@ -103,9 +98,9 @@ func TestTaskStoreCardPromptsSeparateRouterAskFromWorkerAsk(t *testing.T) {
 	if parseErr != nil || !since.Equal(base) {
 		t.Fatalf("router_ask.since = %q, want %q", routerTask.RouterAsk.Since, base.Format(time.RFC3339Nano))
 	}
-	if routerTask.LatestAttention == nil || routerTask.LatestAttention.Body != "最新提醒" ||
-		routerTask.LatestAttention.Severity != ActivitySeverityError {
-		t.Fatalf("latest_attention = %+v, want the newest visible error notice", routerTask.LatestAttention)
+	if routerTask.LatestAttention == nil || routerTask.LatestAttention.Body != "收尾核对失败：证据不足" ||
+		routerTask.LatestAttention.Severity != "warning" {
+		t.Fatalf("latest_attention = %+v, want the task last_error at warning severity", routerTask.LatestAttention)
 	}
 
 	workerTask := byID["task-worker"]
@@ -119,8 +114,8 @@ func TestTaskStoreCardPromptsSeparateRouterAskFromWorkerAsk(t *testing.T) {
 	if len(workerAsks) != 1 || workerAsks[0].Source != PendingAskSourceSession {
 		t.Fatalf("worker ask must ride on pending_asks (source=session): %+v", workerAsks)
 	}
-	if workerTask.LatestAttention == nil || workerTask.LatestAttention.Severity != "" {
-		t.Fatalf("latest_attention = %+v, want a legacy row with empty severity", workerTask.LatestAttention)
+	if workerTask.LatestAttention == nil || workerTask.LatestAttention.Body != "工作树合并冲突" {
+		t.Fatalf("latest_attention = %+v, want the runflow failure reason", workerTask.LatestAttention)
 	}
 
 	// GetTask 与列表必须给出同一份派生值。
@@ -129,7 +124,7 @@ func TestTaskStoreCardPromptsSeparateRouterAskFromWorkerAsk(t *testing.T) {
 		t.Fatalf("GetTask: %v", err)
 	}
 	if got.RouterAsk == nil || got.RouterAsk.Count != 2 || got.LatestAttention == nil ||
-		got.LatestAttention.Body != "最新提醒" {
+		got.LatestAttention.Body != "收尾核对失败：证据不足" {
 		t.Fatalf("GetTask derived fields = %+v / %+v", got.RouterAsk, got.LatestAttention)
 	}
 }
@@ -206,9 +201,9 @@ func TestTaskStoreCardPromptsDropAnsweredRouterAsk(t *testing.T) {
 	}
 }
 
-// 工作流 human_gate 的等待审批卡与 Router 提问卡一样，必须让看板卡片知道
-// 「这张卡在等你动手」。router_ask 的口径刻意只认 type=question；审批卡是
-// type=human_gate，需要单独的派生字段，否则看板上只有翻进详情才看得见审批。
+// 工作流 human_gate 的等待审批必须让看板卡片知道「这张卡在等你动手」。
+// 真值是 pending_asks 里仍开放的 workflow_gate 待办：决议后收口，卡片派生字段
+// 当场消失。router_ask 只认 type=question，所以审批需要单独的派生字段。
 func TestTaskStorePendingApprovalCoversHumanGate(t *testing.T) {
 	svc, root := newTestService(t, nil)
 	store, err := svc.taskStore(root.ID)
@@ -224,23 +219,34 @@ func TestTaskStorePendingApprovalCoversHumanGate(t *testing.T) {
 			t.Fatalf("CreateTask(%s): %v", id, err)
 		}
 	}
-	acts := NewActivityStore(store.db)
-	gate := &TaskActivity{
-		ID: "wf-gate", TaskID: "task-gate", RootID: root.ID, Type: ActivityTypeHumanGate,
-		Role: "system", Status: ActivityStatusWaitingUser, Body: "等待你确认：是否发布到 fn？",
-		PayloadJSON: `{"graph_node_id":"publish","node_name":"发布","prompt":"是否发布到 fn？"}`,
-		CreatedAt:   base,
+	pendingAskStore := NewPendingAskStore(store.db)
+	if _, err := pendingAskStore.CreatePendingAsk(ctx, PendingAskCreate{
+		ID: "wf-gate-ask", TaskID: "task-gate", RootID: root.ID, RunflowID: "run-gate", NodeID: "publish",
+		Source: PendingAskSourceWorkflowGate, Kind: PendingAskKindApproval,
+		ActionKind: PendingAskActionWorkflowGate,
+		ActionTarget: map[string]any{"node_id": "publish"},
+		ActionPayload: map[string]any{
+			"node_id": "publish", "node_name": "发布", "prompt": "是否发布到 fn？",
+		},
+		ActionSummary: "等待你确认：是否发布到 fn？", ActionReason: "是否发布到 fn？",
+		UserID: publishTestUser, DecisionID: "wf-gate:nr-publish", CreatedAt: base,
+	}); err != nil {
+		t.Fatalf("CreatePendingAsk(gate): %v", err)
 	}
-	if err := acts.Insert(ctx, gate); err != nil {
-		t.Fatalf("Insert gate: %v", err)
+	// 已决议的待办不应再进派生字段。
+	if _, err := pendingAskStore.CreatePendingAsk(ctx, PendingAskCreate{
+		ID: "wf-gate-ask-old", TaskID: "task-gate", RootID: root.ID,
+		RunflowID: "run-gate-old", NodeID: "publish-old",
+		Source: PendingAskSourceWorkflowGate, Kind: PendingAskKindApproval,
+		ActionKind: PendingAskActionWorkflowGate,
+		ActionSummary: "已决定", UserID: publishTestUser, CreatedAt: base.Add(-time.Minute),
+	}); err != nil {
+		t.Fatalf("CreatePendingAsk(old gate): %v", err)
 	}
-	// 已决定的审批不应再进派生字段。
-	decided := &TaskActivity{
-		ID: "wf-gate-old", TaskID: "task-gate", RootID: root.ID, Type: ActivityTypeHumanGate,
-		Role: "system", Status: ActivityStatusCompleted, Body: "已决定", CreatedAt: base.Add(-time.Minute),
-	}
-	if err := acts.Insert(ctx, decided); err != nil {
-		t.Fatalf("Insert decided gate: %v", err)
+	if _, err := pendingAskStore.DecideApproval(ctx, "wf-gate-ask-old", PendingAskDecisionInput{
+		Decision: PendingAskDecisionReject, ActorRole: PendingAskActorUser,
+	}); err != nil {
+		t.Fatalf("DecideApproval(old gate): %v", err)
 	}
 
 	tasks, err := store.ListTasks(ctx, ListTasksOptions{})
@@ -254,10 +260,10 @@ func TestTaskStorePendingApprovalCoversHumanGate(t *testing.T) {
 
 	gateTask := byID["task-gate"]
 	if gateTask.PendingApproval == nil {
-		t.Fatal("waiting human_gate did not produce pending_approval")
+		t.Fatal("open workflow gate ask did not produce pending_approval")
 	}
-	if gateTask.PendingApproval.Kind != "gate" || gateTask.PendingApproval.ActivityID != "wf-gate" {
-		t.Fatalf("pending_approval = %+v, want kind gate activity wf-gate", gateTask.PendingApproval)
+	if gateTask.PendingApproval.Kind != "gate" || gateTask.PendingApproval.ActivityID != "wf-gate-ask" {
+		t.Fatalf("pending_approval = %+v, want kind gate keyed by the pending ask id", gateTask.PendingApproval)
 	}
 	if gateTask.PendingApproval.NodeName != "发布" {
 		t.Fatalf("pending_approval.node_name = %q, want 发布", gateTask.PendingApproval.NodeName)
@@ -270,7 +276,7 @@ func TestTaskStorePendingApprovalCoversHumanGate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if got.PendingApproval == nil || got.PendingApproval.ActivityID != "wf-gate" {
+	if got.PendingApproval == nil || got.PendingApproval.ActivityID != "wf-gate-ask" {
 		t.Fatalf("GetTask pending_approval = %+v", got.PendingApproval)
 	}
 }

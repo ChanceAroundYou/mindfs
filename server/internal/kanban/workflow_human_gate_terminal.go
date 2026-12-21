@@ -76,12 +76,8 @@ func (s *Service) healParkedTerminalGates(ctx context.Context, store *TaskStore,
 		if !changed {
 			return false, nil
 		}
-		if gate, gateErr := NewActivityStore(store.db).Get(ctx, "wf:"+nr.ID+":human_waiting"); gateErr == nil {
-			s.broadcastWorkflowActivity(ctx, store, gate, false, map[string]any{
-				"status":       gate.Status,
-				"payload_json": gate.PayloadJSON,
-			})
-		}
+		// 自愈没有用户决定，卡片只推任务更新；活动流已退役，不再回读历史 gate 卡。
+		s.broadcastTask(ctx, store, run.TaskID)
 		return true, nil
 	}
 	return false, nil

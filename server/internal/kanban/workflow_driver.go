@@ -251,29 +251,16 @@ func (s *Service) advanceWorkflowHumanGate(ctx context.Context, store *TaskStore
 	nr.Status = RunflowNodePending
 	nr.PendingReason = RunflowNodePendingReasonAwaitingApproval
 	nr.Output = parkRunflowOutput(map[string]any{"prompt": prompt}, RunflowNodePendingReasonAwaitingApproval)
-	// 卡片内容由 payload 决定：节点名 + 审批提示 + 上游产出摘要。没有上游时
-	// upstream 键直接省略（旧图/首节点），前端据此不渲染空块。
-	payload, err := gateActivityPayload(run, node, nr)
-	if err != nil {
-		return false, err
-	}
-	act := &TaskActivity{
-		ID:          "wf:" + nr.ID + ":" + WorkflowEventHumanWaiting,
-		Type:        ActivityTypeHumanGate,
-		Author:      "system",
-		Role:        "system",
-		Body:        "等待你确认：" + prompt,
-		Status:      ActivityStatusWaitingUser,
-		PayloadJSON: payload,
-	}
+	// 等待的真值是 RunflowNode（pending/awaiting_approval）+ human_waiting 事件 +
+	// 下面统一审批待办。活动流已退役，这里不再物化 human_gate 活动卡。
 	_, changed, err := store.CommitWorkflowNodeTransition(ctx, run, WorkflowNodeTransition{
-		RunflowNode: nr, EventType: WorkflowEventHumanWaiting, Activity: act,
+		RunflowNode: nr, EventType: WorkflowEventHumanWaiting,
+		EventPayload: map[string]any{"prompt": prompt, "node_name": strings.TrimSpace(node.Name)},
 	})
 	if err != nil {
 		return false, err
 	}
 	if changed {
-		s.broadcastWorkflowActivity(ctx, store, act, true, nil)
 		// 等待行刚刚物化：这是 gate_waiting 的权威状态落库点。等待实例 seq =
 		// execution_gen+1（就地重排 bump gen），重复物化命中同一 InstanceKey 被账本
 		// 去重；事件写失败只记日志，扫描会从 waiting 行补齐。
@@ -281,12 +268,14 @@ func (s *Service) advanceWorkflowHumanGate(ctx context.Context, store *TaskStore
 			log.Printf("[kanban/router-events] gate hook run=%s node_run=%s err=%v", run.ID, nr.ID, err)
 		}
 		s.notifyGateCard(ctx, store, run, node, nr, prompt)
+		s.broadcastTask(ctx, store, run.TaskID)
 	}
-	// 统一审批待办独立于活动卡：每次路过都幂等补落（decision_id 去重），首次
-	// 物化落库失败时后续唤醒能补上；已决议的 gate 不补。失败只记日志，不阻塞
-	// 工作流推进 —— gate 活动卡与 feishu/CLI 入口仍可兜底决议。
+	// 统一审批待办是 gate「等你动手」的唯一真值：任务卡 pending_approval 与
+	// 统一 pending-ask 端点都从它派生。每次路过幂等补落（decision_id 去重），
+	// 首次物化落库失败时后续唤醒能补上；已决议的 gate 不补。失败只记日志，
+	// 不阻塞工作流推进 —— feishu/CLI 入口仍可兜底决议。
 	if nr.Status == RunflowNodePending && workflowNodeAwaitingUser(nr.PendingReason) {
-		if err := s.ensureWorkflowGatePendingAsk(ctx, store, run, nr, prompt); err != nil {
+		if err := s.ensureWorkflowGatePendingAsk(ctx, store, run, node, nr, prompt); err != nil {
 			log.Printf("[kanban/workflow] gate approval ask ensure failed run=%s node_run=%s err=%v", run.ID, nr.ID, err)
 		}
 	}

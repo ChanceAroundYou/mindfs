@@ -113,29 +113,34 @@ func firstPendingAskQuestion(questionsJSON string) string {
 	return ""
 }
 
-// attachPendingApproval 填 TaskPendingApproval：每个任务至多一条，取最新一张仍在
-// waiting_user 的 human_gate 审批卡或 Router 提问卡。gate 优先于 question —— 审批
+// attachPendingApproval 填 TaskPendingApproval：每个任务至多一条，取最新一条仍在
+// 开放态的工作流 gate 审批待办或 Router 提问待办。gate 优先于 question —— 审批
 // 未决时再弹提问没有意义，且用户看到 gate 才知道要进任务详情点批准/退回。
+//
+// 真值是 pending_asks：gate 等待由 ensureWorkflowGatePendingAsk 物化、决议时由
+// settleWorkflowGatePendingAsk 收口；Router 提问只落 source=router 的待办。活动
+// 流已退役，这里不再查询 task_activities。
 func (s *TaskStore) attachPendingApproval(ctx context.Context, tasks []Task) {
-	index, placeholders, args := taskPlaceholders(tasks, 3)
-	args = append(args, ActivityStatusWaitingUser, ActivityTypeHumanGate, ActivityTypeQuestion)
+	index, placeholders, args := taskPlaceholders(tasks, 2)
+	args = append(args, string(PendingAskSourceWorkflowGate), string(PendingAskKindApproval),
+		string(PendingAskSourceRouter), string(PendingAskKindQuestion))
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT task_id, id, type, body, payload_json, created_at, hidden FROM task_activities
+		`SELECT task_id, id, source, action_summary, action_payload_json, questions_json, created_at
+		 FROM pending_asks
 		 WHERE task_id IN (`+strings.Join(placeholders, ",")+`)
-		   AND status = ? AND type IN (?, ?) AND hidden = 0
+		   AND ((source = ? AND kind = ?) OR (source = ? AND kind = ?))
+		   AND status IN ('pending','answering')
 		 ORDER BY created_at DESC, rowid DESC`, args...)
 	if err != nil {
 		log.Printf("[kanban] scan pending approval: %v", err)
 		return
 	}
 	defer rows.Close()
-	gateSeen := make(map[string]bool, len(tasks))
 	for rows.Next() {
 		var (
-			taskID, id, actType, body, payloadJSON, createdAt string
-			hidden                                            int
+			taskID, id, source, summary, payloadJSON, questionsJSON, createdAt string
 		)
-		if err := rows.Scan(&taskID, &id, &actType, &body, &payloadJSON, &createdAt, &hidden); err != nil {
+		if err := rows.Scan(&taskID, &id, &source, &summary, &payloadJSON, &questionsJSON, &createdAt); err != nil {
 			log.Printf("[kanban] scan pending approval row: %v", err)
 			return
 		}
@@ -146,16 +151,23 @@ func (s *TaskStore) attachPendingApproval(ctx context.Context, tasks []Task) {
 		approval := &TaskPendingApproval{
 			Kind:       "question",
 			ActivityID: id,
-			Title:      strings.TrimSpace(body),
+			Title:      strings.TrimSpace(summary),
 			CreatedAt:  createdAt,
 		}
-		if actType == ActivityTypeHumanGate {
-			if gateSeen[taskID] {
-				continue
-			}
-			gateSeen[taskID] = true
+		if source == string(PendingAskSourceWorkflowGate) {
 			approval.Kind = "gate"
-			approval.NodeName = humanGateNodeName(payloadJSON)
+			approval.NodeName = workflowGateApprovalNodeName(payloadJSON)
+			if approval.Title == "" {
+				approval.Title = "等待你确认：" + approval.NodeName
+			}
+		}
+		if approval.Kind == "question" {
+			if question := firstPendingAskQuestion(questionsJSON); question != "" {
+				approval.Title = question
+			}
+		}
+		if approval.Title == "" {
+			continue
 		}
 		tasks[i].PendingApproval = approval
 	}
@@ -164,60 +176,106 @@ func (s *TaskStore) attachPendingApproval(ctx context.Context, tasks []Task) {
 	}
 }
 
-// humanGateNodeName 从审批卡 payload 读节点名；解析失败就留空，让前端退回通用文案。
-func humanGateNodeName(payloadJSON string) string {
+// workflowGateApprovalNodeName 从待办的 action_payload_json 读节点名。节点名在
+// 物化待办时冻结进载荷，卡片显示用它，不必回查工作流图；老载荷没有这个键时
+// 退回节点 id，再退回空串让前端用通用文案。
+func workflowGateApprovalNodeName(payloadJSON string) string {
 	if strings.TrimSpace(payloadJSON) == "" {
 		return ""
 	}
 	var payload struct {
 		NodeName string `json:"node_name"`
+		NodeID   string `json:"node_id"`
 	}
 	if err := json.Unmarshal([]byte(payloadJSON), &payload); err != nil {
 		return ""
 	}
-	return strings.TrimSpace(payload.NodeName)
+	if name := strings.TrimSpace(payload.NodeName); name != "" {
+		return name
+	}
+	return strings.TrimSpace(payload.NodeID)
 }
 
-// attachLatestAttention 取每个任务最新一条非 hidden、需要用户动作的提醒。
-// 存量行没有 severity，原样透传空串，让前端唯一的归一口径（attentionSeverityColor）
-// 决定颜色；class 为空也按 needs_you 处理。诊断层只进详情页折叠，不出卡片。
+// attachLatestAttention 填 TaskLatestAttention：任务是「出事了但还没终态」或
+// 「已经失败」时，卡片要有一句能解释状态的话。真值是任务级 last_error 与
+// runflow 失败事件，不再是活动流里的 attention 行 —— 那些行已随活动流退役。
 //
-// 完成证据行（completionEvidenceIDPrefix）即使存量数据里 class 为空也一律跳过：
-// 它的正文带着完整 result_summary，而卡片已由 result_summary 呈现同一段摘要。
-// 这里只改默认投影，不改写、不迁移历史行。
+// 优先 last_error（它已经是收口后的唯一任务级错误字段，含收尾失败、worktree
+// 冲突、关联会话被删）；没有它时取该任务当前 Runflow 最新一条失败事件。
 func (s *TaskStore) attachLatestAttention(ctx context.Context, tasks []Task) {
+	severity := "warning"
+	for i := range tasks {
+		if body := strings.TrimSpace(tasks[i].LastError); body != "" {
+			if isTerminalStatus(tasks[i].Status) {
+				severity = "error"
+			}
+			tasks[i].LatestAttention = &TaskLatestAttention{Body: body, Severity: severity}
+		}
+	}
+	s.attachRunflowFailureAttention(ctx, tasks)
+}
+
+// attachRunflowFailureAttention 给还没有 last_error 的任务补一条失败提醒：
+// 取它当前 Runflow 最新一条失败事件正文。任务已经带着 last_error 时不覆盖 ——
+// 那是收口后的结论，比单条节点失败更能解释任务状态。
+func (s *TaskStore) attachRunflowFailureAttention(ctx context.Context, tasks []Task) {
+	if len(tasks) == 0 {
+		return
+	}
+	// 索引按入参数组建，命中时才能直接写回 tasks；已有提醒的任务在循环里跳过。
 	index, placeholders, args := taskPlaceholders(tasks, 3)
-	args = append(args, ActivityTypeAttention, ActivityClassNeedsYou, completionEvidenceIDPrefix+"%")
+	args = append(args, WorkflowEventNodeFailed, WorkflowEventRunFailed, WorkflowEventNodeBlocked)
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT task_id, body, severity, created_at FROM task_activities
-		 WHERE task_id IN (`+strings.Join(placeholders, ",")+`)
-		   AND type = ? AND hidden = 0 AND (class = '' OR class = ?)
-		   AND id NOT LIKE ?
-		 ORDER BY created_at DESC, rowid DESC`, args...)
+		`SELECT r.task_id, e.type, e.payload_json, e.created_at
+		 FROM runflow_events e JOIN runflows r ON r.id = e.run_id
+		 WHERE r.task_id IN (`+strings.Join(placeholders, ",")+`) AND e.type IN (?, ?, ?)
+		 ORDER BY e.created_at DESC, e.seq DESC`, args...)
 	if err != nil {
-		log.Printf("[kanban] attach latest attention: %v", err)
+		log.Printf("[kanban] scan runflow attention: %v", err)
 		return
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var taskID, body, severity, createdAt string
-		if err := rows.Scan(&taskID, &body, &severity, &createdAt); err != nil {
-			log.Printf("[kanban] scan latest attention: %v", err)
+		var taskID, eventType, payloadJSON, createdAt string
+		if err := rows.Scan(&taskID, &eventType, &payloadJSON, &createdAt); err != nil {
+			log.Printf("[kanban] scan runflow attention row: %v", err)
 			return
 		}
 		i, ok := index[taskID]
 		if !ok || tasks[i].LatestAttention != nil {
 			continue
 		}
+		body := workflowFailureAttentionBody(eventType, payloadJSON)
+		if body == "" {
+			continue
+		}
 		tasks[i].LatestAttention = &TaskLatestAttention{
-			Body:      strings.TrimSpace(body),
-			Severity:  strings.TrimSpace(severity),
-			CreatedAt: createdAt,
+			Body: body, Severity: "warning", CreatedAt: createdAt,
 		}
 	}
 	if err := rows.Err(); err != nil {
-		log.Printf("[kanban] attach latest attention: %v", err)
+		log.Printf("[kanban] scan runflow attention: %v", err)
 	}
+}
+
+// workflowFailureAttentionBody 从失败事件载荷取一句人能读懂的原因。
+func workflowFailureAttentionBody(eventType, payloadJSON string) string {
+	var payload struct {
+		Error  string `json:"error"`
+		Reason string `json:"reason"`
+	}
+	_ = json.Unmarshal([]byte(payloadJSON), &payload)
+	body := strings.TrimSpace(payload.Error)
+	if body == "" {
+		body = strings.TrimSpace(payload.Reason)
+	}
+	if body == "" {
+		return ""
+	}
+	if eventType == WorkflowEventRunFailed {
+		return "执行失败：" + body
+	}
+	return body
 }
 
 func taskPlaceholders(tasks []Task, extraArgs int) (map[string]int, []string, []any) {

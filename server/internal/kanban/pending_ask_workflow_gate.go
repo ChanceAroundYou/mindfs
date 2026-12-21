@@ -19,9 +19,13 @@ func workflowGatePendingAskID(nodeRunID string) string { return "pending-ask:wf-
 
 // ensureWorkflowGatePendingAsk 把 gate 的「等待你确认」落成统一审批待办。
 // 每次 driver 路过都幂等补落（decision_id 去重）：首次物化落库失败时，后续
-// 唤醒能补上；已决议的 gate 不补。失败只记日志，不阻塞工作流推进 —— gate
-// 活动卡与 feishu/CLI 入口仍可兜底决议。
-func (s *Service) ensureWorkflowGatePendingAsk(ctx context.Context, store *TaskStore, run *Runflow, nr RunflowNode, prompt string) error {
+// 唤醒能补上；已决议的 gate 不补。失败只记日志，不阻塞工作流推进 —— feishu/CLI
+// 入口仍可兜底决议。
+//
+// 活动流已退役：这条待办就是 gate「等你动手」的唯一真值，任务卡的
+// pending_approval 与统一 pending-ask 端点都从它派生。节点名冻结进载荷，
+// 卡片显示不必回查工作流图。
+func (s *Service) ensureWorkflowGatePendingAsk(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, nr RunflowNode, prompt string) error {
 	if s == nil || store == nil || run == nil {
 		return errors.New("gate approval ask requires service, store and run")
 	}
@@ -34,6 +38,16 @@ func (s *Service) ensureWorkflowGatePendingAsk(ctx context.Context, store *TaskS
 		return err
 	}
 	prompt = strings.TrimSpace(prompt)
+	payload := map[string]any{
+		"node_id":   nr.NodeID,
+		"node_name": strings.TrimSpace(node.Name),
+		"prompt":    prompt,
+	}
+	// 上游产出摘要回答「我在批什么」：只放可读文本。没有入边或入边没有产出时
+	// 整个键省略，不让用户对着空块判断。它随待办冻结，卡片与统一端点都不必回查运行视图。
+	if upstream := upstreamOutputSummaries(run, node.ID); len(upstream) > 0 {
+		payload["upstream"] = upstream
+	}
 	_, err = NewPendingAskStore(store.db).CreatePendingAsk(ctx, PendingAskCreate{
 		ID:        workflowGatePendingAskID(nr.ID),
 		TaskID:    run.TaskID,
@@ -47,10 +61,7 @@ func (s *Service) ensureWorkflowGatePendingAsk(ctx context.Context, store *TaskS
 			"node_id": nr.NodeID,
 			"run_id":  run.ID,
 		},
-		ActionPayload: map[string]any{
-			"node_id": nr.NodeID,
-			"prompt":  prompt,
-		},
+		ActionPayload: payload,
 		ActionSummary: "等待你确认：" + prompt,
 		ActionReason:  prompt,
 		UserID:        userID,

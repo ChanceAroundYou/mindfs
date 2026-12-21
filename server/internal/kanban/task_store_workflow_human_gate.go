@@ -3,7 +3,6 @@ package kanban
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -27,15 +26,12 @@ func (s *TaskStore) DecideWorkflowHumanGate(ctx context.Context, run *Runflow, r
 	if run == nil {
 		return RunflowNode{}, false, errors.New("workflow run required")
 	}
-	var status, eventType, activityType, body, severity, class string
+	var status, eventType string
 	switch strings.TrimSpace(decision) {
 	case "approve":
 		status, eventType = RunflowNodeSuccess, WorkflowEventHumanApproved
-		activityType, body = ActivityTypeSystemEvent, "已批准人工确认节点"
 	case "reject":
 		status, eventType = RunflowNodeCancelled, WorkflowEventHumanRejected
-		// 拒绝是用户自己刚做的决定，不是系统告警：留默认浅灰，折进诊断。
-		activityType, body, severity, class = ActivityTypeAttention, "已拒绝人工确认节点", ActivitySeverityInfo, ActivityClassDiagnostic
 	default:
 		return RunflowNode{}, false, fmt.Errorf("invalid human gate decision %q (want approve|reject)", decision)
 	}
@@ -49,7 +45,6 @@ func (s *TaskStore) DecideWorkflowHumanGate(ctx context.Context, run *Runflow, r
 	// 它是审计事实，不参与状态判断。
 	if actor = strings.TrimSpace(actor); actor != "" {
 		output["decided_by"] = actor
-		body = body + "（" + actor + "）"
 	}
 	outputJSON, err := marshalWorkflowJSON(output)
 	if err != nil {
@@ -133,43 +128,9 @@ func (s *TaskStore) DecideWorkflowHumanGate(ctx context.Context, run *Runflow, r
 	if err := insertRouterGateDecisionStepTx(ctx, tx, run, runflowNode, strings.TrimSpace(decision), outputJSON, stamp, now); err != nil {
 		return RunflowNode{}, false, err
 	}
-	activityBody := body
-	if c := strings.TrimSpace(commentID); c != "" {
-		activityBody += "（决定留言 " + c + "）"
-	}
-	gateID := "wf:" + runflowNode.ID + ":human_waiting"
-	var gatePayload string
-	if err := tx.QueryRowContext(ctx,
-		`SELECT payload_json FROM task_activities WHERE task_id=? AND id=?`, run.TaskID, gateID).Scan(&gatePayload); err == nil {
-		merged := map[string]any{}
-		if strings.TrimSpace(gatePayload) != "" {
-			_ = json.Unmarshal([]byte(gatePayload), &merged)
-		}
-		merged["decision"] = strings.TrimSpace(decision)
-		merged["status"] = status
-		encoded, err := marshalWorkflowJSON(merged)
-		if err != nil {
-			return RunflowNode{}, false, err
-		}
-		gateStatus := ActivityStatusCompleted
-		if status == RunflowNodeCancelled {
-			gateStatus = ActivityStatusCancelled
-		}
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE task_activities SET status=?, payload_json=?, updated_at=?, completed_at=? WHERE task_id=? AND id=?`,
-			gateStatus, encoded, stamp, stamp, run.TaskID, gateID); err != nil {
-			return RunflowNode{}, false, err
-		}
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return RunflowNode{}, false, err
-	}
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO task_activities (id, task_id, root_id, type, author, role, body, workflow_choice, workflow_version_id, severity, class, run_id, node_run_id, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(task_id,id) DO NOTHING`,
-		"wf:"+runflowNode.ID+":human:"+strings.TrimSpace(decision), run.TaskID, s.root.ID, activityType, "user", RoleUser,
-		activityBody, CommentWorkflowChoiceEmpty, "", severity, class, run.ID, runflowNode.ID, stamp); err != nil {
-		return RunflowNode{}, false, err
-	}
+	// 决定的真值是节点终态 + human_approved/human_rejected 事件（含 decided_by /
+	// comment_id）+ Router gate 决策 Step。活动流已退役，这里既不再写决定行，
+	// 也不再回填历史 gate 卡 —— 老库的存量卡保持原样只读。
 	if err := tx.Commit(); err != nil {
 		return RunflowNode{}, false, err
 	}
@@ -188,9 +149,9 @@ func (s *TaskStore) DecideWorkflowHumanGate(ctx context.Context, run *Runflow, r
 // pending（awaiting_approval）. A gate with no outgoing edge has nothing downstream to approve,
 // so it must not block the run (2026-11-19 用户裁定).
 //
-// It deliberately writes no extra user-role activity (unlike an explicit
-// approve): nobody approved anything, and a "已批准人工确认节点" bubble would be
-// a false record. The gate activity itself is settled with auto_approved.
+// It deliberately records no user decision: nobody approved anything, and a
+// "已批准人工确认节点" record would be a false one. The node's own terminal
+// state plus the node_succeeded event carry the fact.
 func (s *TaskStore) AutoApproveTerminalHumanGate(ctx context.Context, run *Runflow, runflowNode RunflowNode) (RunflowNode, bool, error) {
 	if run == nil {
 		return RunflowNode{}, false, errors.New("workflow run required")
@@ -267,28 +228,6 @@ func (s *TaskStore) AutoApproveTerminalHumanGate(ctx context.Context, run *Runfl
 		Payload:   map[string]any{"auto_approved": true, "status": RunflowNodeSuccess},
 		CreatedAt: now,
 	}); err != nil {
-		return RunflowNode{}, false, err
-	}
-	gateID := "wf:" + runflowNode.ID + ":human_waiting"
-	var gatePayload string
-	if err := tx.QueryRowContext(ctx,
-		`SELECT payload_json FROM task_activities WHERE task_id=? AND id=?`, run.TaskID, gateID).Scan(&gatePayload); err == nil {
-		merged := map[string]any{}
-		if strings.TrimSpace(gatePayload) != "" {
-			_ = json.Unmarshal([]byte(gatePayload), &merged)
-		}
-		merged["auto_approved"] = true
-		merged["status"] = RunflowNodeSuccess
-		encoded, err := marshalWorkflowJSON(merged)
-		if err != nil {
-			return RunflowNode{}, false, err
-		}
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE task_activities SET status=?, payload_json=?, updated_at=?, completed_at=? WHERE task_id=? AND id=?`,
-			ActivityStatusCompleted, encoded, stamp, stamp, run.TaskID, gateID); err != nil {
-			return RunflowNode{}, false, err
-		}
-	} else if !errors.Is(err, sql.ErrNoRows) {
 		return RunflowNode{}, false, err
 	}
 	if err := tx.Commit(); err != nil {

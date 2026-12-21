@@ -82,14 +82,9 @@ func (s *Service) ResolveWorkflowHumanGateAs(ctx context.Context, rootID, taskID
 		s.settleWorkflowGatePendingAsk(ctx, store, run, updated, actor)
 		return updated, nil
 	}
-	if gate, gateErr := NewActivityStore(store.db).Get(ctx, "wf:"+runflowNode.ID+":human_waiting"); gateErr == nil {
-		s.broadcastWorkflowActivity(ctx, store, gate, false, map[string]any{
-			"status":       gate.Status,
-			"payload_json": gate.PayloadJSON,
-		})
-	}
 	// gate 已决议：把它的开放统一审批待办按同一决定收口，待办投影当场消失。
 	s.settleWorkflowGatePendingAsk(ctx, store, run, updated, actor)
+	s.broadcastTask(ctx, store, run.TaskID)
 	if updated.Status == RunflowNodeCancelled {
 		if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusCancelled, true); err != nil {
 			return updated, err

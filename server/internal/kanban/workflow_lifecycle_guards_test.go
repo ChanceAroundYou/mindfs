@@ -309,9 +309,9 @@ func TestWorkflowHumanGateDecisionRollsBackRouterEvidenceWithDecision(t *testing
 		t.Fatalf("gate = %#v err=%v, want waiting_user", gate, err)
 	}
 	if _, err := store.db.ExecContext(ctx, `
-CREATE TRIGGER fail_gate_decision_activity
-BEFORE INSERT ON task_activities
-WHEN NEW.id LIKE '%:human:approve'
+CREATE TRIGGER fail_gate_decision_event
+BEFORE INSERT ON runflow_events
+WHEN NEW.type = 'human_approved'
 BEGIN
   SELECT RAISE(ABORT, 'injected gate decision failure');
 END`); err != nil {
@@ -334,46 +334,63 @@ END`); err != nil {
 	}
 }
 
-// HumanGate 在任务对话里是一张等待用户决定的卡：必须带 prompt/node 身份，
-// 并在 approve/reject 后落成终态（否则面板上会永远挂着两个按钮）。
-func TestWorkflowHumanGateActivityTracksDecision(t *testing.T) {
+// HumanGate 在任务对话里是一份等待用户决定的统一审批待办：必须带 prompt/node
+// 身份，并在 approve/reject 后按同一决定收口。活动流已退役，新运行不再产生
+// 等待卡与决定行。
+func TestWorkflowHumanGatePendingAskTracksDecision(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, "wf-gate-card-task", "wf-gate-card-run", humanGateGraph())
 	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
 		t.Fatalf("AdvanceRunflow: %v", err)
 	}
-	activities := NewActivityStore(store.db)
-	gate, err := activities.Get(ctx, "wf:"+runflowNodeID(run.ID, "gate", "", 0)+":human_waiting")
+	pending := NewPendingAskStore(store.db)
+	asks, err := pending.ListPendingAsks(ctx, PendingAskFilter{
+		Source: PendingAskSourceWorkflowGate, Kind: PendingAskKindApproval, TaskID: run.TaskID,
+	})
 	if err != nil {
-		t.Fatalf("gate activity: %v", err)
+		t.Fatalf("ListPendingAsks: %v", err)
 	}
-	if gate.Type != ActivityTypeHumanGate || gate.Status != ActivityStatusWaitingUser {
-		t.Fatalf("gate activity = %#v, want human_gate/waiting_user", gate)
+	if len(asks) != 1 {
+		t.Fatalf("gate asks = %d, want exactly 1", len(asks))
 	}
-	if gate.RootID != root.ID {
-		t.Fatalf("gate root_id = %q, want %q (broadcast and reload must stay in this account)", gate.RootID, root.ID)
+	gate := asks[0]
+	if gate.Status != PendingAskStatusPending || gate.RootID != root.ID || gate.NodeID != "gate" {
+		t.Fatalf("gate ask = %#v, want pending in root %q on node gate", gate, root.ID)
 	}
-	if !strings.Contains(gate.PayloadJSON, `"prompt":"确认可以上线"`) ||
-		!strings.Contains(gate.PayloadJSON, `"graph_node_id":"gate"`) {
-		t.Fatalf("gate payload = %q", gate.PayloadJSON)
+	payload := gate.ActionPayload
+	if got, _ := payload["prompt"].(string); got != "确认可以上线" {
+		t.Fatalf("gate payload prompt = %q, want 确认可以上线", got)
+	}
+	if got, _ := payload["node_id"].(string); got != "gate" {
+		t.Fatalf("gate payload node_id = %q, want gate", got)
 	}
 
 	if _, err := svc.ResolveWorkflowHumanGate(ctx, root.ID, run.TaskID, "gate", "approve", "", ""); err != nil {
 		t.Fatalf("approve: %v", err)
 	}
-	gate, err = activities.Get(ctx, gate.ID)
+	settled, err := pending.GetPendingAsk(ctx, gate.ID)
 	if err != nil {
-		t.Fatalf("gate after approve: %v", err)
+		t.Fatalf("gate ask after approve: %v", err)
 	}
-	if gate.Status != ActivityStatusCompleted || !strings.Contains(gate.PayloadJSON, `"decision":"approve"`) {
-		t.Fatalf("gate after approve = %#v", gate)
+	if settled.Status == PendingAskStatusPending || settled.Status == PendingAskStatusAnswering {
+		t.Fatalf("gate ask status after approve = %q, want a settled terminal state", settled.Status)
 	}
-	decisionEcho, err := activities.Get(ctx, "wf:"+runflowNodeID(run.ID, "gate", "", 0)+":human:approve")
+	node, err := store.RunflowNodeByKey(ctx, run.ID, "gate", "", 0)
 	if err != nil {
-		t.Fatalf("decision echo activity: %v", err)
+		t.Fatalf("gate node: %v", err)
 	}
-	if decisionEcho.RootID != root.ID {
-		t.Fatalf("decision echo root_id = %q, want %q", decisionEcho.RootID, root.ID)
+	if node.Status != RunflowNodeSuccess {
+		t.Fatalf("gate node status = %q, want success", node.Status)
+	}
+	activities, err := NewActivityStore(store.db).List(ctx, run.TaskID)
+	if err != nil {
+		t.Fatalf("list activities: %v", err)
+	}
+	// gate 本身零活动行：不再有等待卡（type=human_gate）也不再有决定行（id 含 :human）。
+	for _, item := range activities {
+		if item.Type == ActivityTypeHumanGate || strings.Contains(item.ID, ":human") {
+			t.Fatalf("gate still writes activity rows: %s type=%s id=%s", item.Body, item.Type, item.ID)
+		}
 	}
 }
 

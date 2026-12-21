@@ -37,7 +37,8 @@ func gateFixture(t *testing.T) (*TaskStore, *Service, Task, *Runflow, RunflowNod
 
 func gateAsk(t *testing.T, svc *Service, store *TaskStore, task Task, run *Runflow, nr RunflowNode) PendingAsk {
 	t.Helper()
-	if err := svc.ensureWorkflowGatePendingAsk(context.Background(), store, run, nr, "确认可以上线"); err != nil {
+	node := WorkflowNode{ID: "gate", Name: "上线确认"}
+	if err := svc.ensureWorkflowGatePendingAsk(context.Background(), store, run, node, nr, "确认可以上线"); err != nil {
 		t.Fatalf("ensureWorkflowGatePendingAsk: %v", err)
 	}
 	asks, err := NewPendingAskStore(store.db).ListPendingAsks(context.Background(), PendingAskFilter{
@@ -67,7 +68,7 @@ func TestEnsureWorkflowGatePendingAskCreatesAndIsIdempotent(t *testing.T) {
 		t.Fatalf("ask identity = %+v, want wf-gate decision id and test user", ask)
 	}
 	// 重放：同一节点再 ensure 一次，仍然只有一张。
-	if err := svc.ensureWorkflowGatePendingAsk(ctx, store, run, nr, "确认可以上线"); err != nil {
+	if err := svc.ensureWorkflowGatePendingAsk(ctx, store, run, WorkflowNode{ID: "gate", Name: "上线确认"}, nr, "确认可以上线"); err != nil {
 		t.Fatalf("re-ensure: %v", err)
 	}
 	asks, err := NewPendingAskStore(store.db).ListPendingAsks(ctx, PendingAskFilter{
