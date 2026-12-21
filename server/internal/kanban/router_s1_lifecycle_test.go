@@ -13,7 +13,7 @@ func TestTaskHealthSweepSuppressesUnchangedHeartbeatsUntilNewEvidence(t *testing
 	ctx := context.Background()
 	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 	f := newTaskHealthFixture(t, "task-heartbeat-quiet", StatusRunning, "sess-hb-q")
-	f.insertRunningReply(t, "act-hb-q", "sess-hb-q", now.Add(-31*time.Minute))
+	f.insertRunningNode(t, "run-hb-q", "node-hb-q", "sess-hb-q", now.Add(-31*time.Minute))
 
 	events, err := f.svc.taskHealthSweep(ctx, f.rootID, now)
 	if err != nil {

@@ -151,6 +151,9 @@ func (s *Service) projectRunflowStopped(ctx context.Context, store *TaskStore, r
 // 回合的收尾写在 agent 那一侧，进程重启把它带走了：活动停在 running，前端一直
 // 转圈（#86 实测 `act_bde1960c77dbe52e` 从 18:29 转到次日）。结果不明不等于成功，
 // 所以结算成 cancelled 并留一句可读说明，让用户知道可以继续发消息重开一轮。
+//
+// 兼容（旧运行时，G-WTQ 已退役）：结构化启动的 Run 没有绑定回复行，这里对它们
+// 是 no-op；Run 的恢复由 Run/节点状态承担。
 func (s *Service) settleWorkflowReplyUnknown(ctx context.Context, store *TaskStore, runID string) {
 	activities := NewActivityStore(store.db)
 	activity, err := activities.ActivityByRunID(ctx, runID)

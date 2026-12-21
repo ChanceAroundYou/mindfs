@@ -23,6 +23,9 @@ const restartInterruptedReplySummary = "进程重启时这一轮还在执行，�
 //     一轮活着的回合。
 //
 // 幂等：条件更新只吃 pending/running，已结算的行第二次启动不会再动。
+//
+// 兼容（旧运行时，G-WTQ 已退役）：新运行时不再创建 AgentReply 回复行，本收口
+// 只处理历史遗留行；新运行时的崩溃恢复靠启动账本 + Run/节点状态。
 func (s *Service) settleOrphanDirectReplies(ctx context.Context, store *TaskStore) {
 	if s == nil || store == nil {
 		return

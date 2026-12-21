@@ -53,7 +53,7 @@ func TestPersistRunflowRejectsUnresolvedDeclaredParameter(t *testing.T) {
 		})),
 		Parameters: []WorkflowParameter{{Name: "input", Kind: WorkflowParameterKindInput, Value: "保存时的旧需求"}},
 	}
-	_, err = f.service.persistRunflow(ctx, task, version, "", agentAct, "")
+	_, err = f.service.persistRunflow(ctx, task, version, "", agentAct, "", "")
 	if err == nil {
 		t.Fatal("persistRunflow should reject unresolved declared parameter")
 	}
@@ -78,7 +78,7 @@ func TestPersistRunflowRejectsPlaceholderWithoutDeclaredParameters(t *testing.T)
 			"prompt": " token={param.secret_token}",
 		})),
 	}
-	_, err = f.service.persistRunflow(ctx, task, version, "", agentAct, "")
+	_, err = f.service.persistRunflow(ctx, task, version, "", agentAct, "", "")
 	if err == nil {
 		t.Fatal("persistRunflow should reject placeholder without declared parameters")
 	}
@@ -107,7 +107,7 @@ func TestPersistRunflowFallsBackWorktreePathToProjectRoot(t *testing.T) {
 		})),
 		Parameters: []WorkflowParameter{{Name: "worktree_path", Kind: WorkflowParameterKindPath, Value: "保存时的旧worktree"}},
 	}
-	run, err := f.service.persistRunflow(ctx, task, version, "", agentAct, "")
+	run, err := f.service.persistRunflow(ctx, task, version, "", agentAct, "", "")
 	if err != nil {
 		t.Fatalf("persistRunflow: %v", err)
 	}
@@ -149,7 +149,7 @@ func TestPersistRunflowFallsBackInputToPreviousUserInput(t *testing.T) {
 		})),
 		Parameters: []WorkflowParameter{{Name: "input", Kind: WorkflowParameterKindInput, Value: "保存时的旧需求"}},
 	}
-	run, err := f.service.persistRunflow(ctx, task, version, "", agentAct, "")
+	run, err := f.service.persistRunflow(ctx, task, version, "", agentAct, "", "")
 	if err != nil {
 		t.Fatalf("persistRunflow: %v", err)
 	}

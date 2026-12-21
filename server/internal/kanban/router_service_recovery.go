@@ -115,6 +115,9 @@ func (rs *RouterService) salvageRouteActions(
 // failRoutePlaceholder settles the pending user-message placeholder when a turn
 // ends without applying actions. Without it a rejected or timed-out turn leaves
 // a "thinking" row that never finishes.
+//
+// 兼容（旧运行时）：新运行时没有占位行（PlaceholderActivityID 为空），本函数
+// 对它是 no-op；失败原因由决策的 error 字段携带。
 func (rs *RouterService) failRoutePlaceholder(ctx context.Context, decision *RouterDecision, reason string) {
 	if rs == nil || rs.service == nil || decision == nil {
 		return

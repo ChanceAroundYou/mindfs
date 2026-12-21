@@ -101,20 +101,33 @@ func (s *Service) interruptedTurnState(ctx context.Context, store *TaskStore, ta
 
 // stalledTurnState 从事件载荷与实时水位算出停滞现场。停滞后仍允许重开一次，
 // 且探针报 replying 也不挡 —— 那正是水位证据的意义。
+//
+// G-WTQ：新运行时的停滞证据没有回复行（载荷无 activity_id），现场按载荷里的
+// session_key + 水位 + 探针重建；带 activity_id 的旧载荷仍读回复行核对状态。
 func (s *Service) stalledTurnState(ctx context.Context, store *TaskStore, task Task, event RouterEvent, now time.Time) *SupervisionDirectState {
 	activityID := strings.TrimSpace(routerEventPayloadString(event.PayloadJSON, "activity_id"))
-	if activityID == "" {
+	sessionKey := strings.TrimSpace(routerEventPayloadString(event.PayloadJSON, "session_key"))
+	if activityID == "" && sessionKey == "" {
 		return nil
 	}
-	reply, err := NewActivityStore(store.db).Get(ctx, activityID)
-	if err != nil || reply == nil {
-		return &SupervisionDirectState{ActivityID: activityID, RetryAllowed: false}
+	var status string
+	var startedAt time.Time
+	if activityID != "" {
+		reply, err := NewActivityStore(store.db).Get(ctx, activityID)
+		if err != nil || reply == nil {
+			// 回复行没了就没有可核对的证据：观察块保留，重开关掉。
+			return &SupervisionDirectState{ActivityID: activityID, RetryAllowed: false}
+		}
+		status = reply.Status
+		startedAt = reply.CreatedAt
+	} else {
+		startedAt = routerEventPayloadTime(event.PayloadJSON, "since")
 	}
 	lastOutput := routerEventPayloadTime(event.PayloadJSON, "last_output_at")
-	if watermark, known := s.SessionTurnWatermark(task.RootID, reply.SessionKey); known {
+	if watermark, known := s.SessionTurnWatermark(task.RootID, sessionKey); known {
 		lastOutput = watermark
 	}
-	replying := s.sessionRunning(reply.SessionKey)
+	replying := s.sessionRunning(sessionKey)
 	used := s.supervisionDirectRetriesUsed(ctx, store, task.ID, activityID)
 	retriesLeft := supervisionDirectMaxRetries - used
 	if retriesLeft < 0 {
@@ -122,13 +135,15 @@ func (s *Service) stalledTurnState(ctx context.Context, store *TaskStore, task T
 	}
 	state := &SupervisionDirectState{
 		ActivityID:         activityID,
-		Status:             reply.Status,
-		StartedAt:          reply.CreatedAt.UTC().Format(routerTimeLayout),
+		Status:             status,
 		Replying:           replying,
 		RetriesUsed:        used,
 		RetryAllowed:       retriesLeft > 0,
 		StalledByWatermark: true,
 		MaxRetries:         supervisionDirectMaxRetries,
+	}
+	if !startedAt.IsZero() {
+		state.StartedAt = startedAt.UTC().Format(routerTimeLayout)
 	}
 	if !lastOutput.IsZero() {
 		if idle := int(now.Sub(lastOutput).Seconds()); idle > 0 {

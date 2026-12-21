@@ -140,6 +140,9 @@ func (s *ActivityService) applyCheckedRouteAction(
 
 // Only close the original, still-empty reply. A retried decision may load a reply
 // already claimed by a worker or filled by an earlier action.
+//
+// 兼容（旧运行时）：新运行时没有占位行（PlaceholderActivityID 为空），本函数
+// 直接返回 nil；只有旧触发路径的占位行需要失败写回。
 func (s *ActivityService) failUnusedRoutePlaceholder(ctx context.Context, decision *RouterDecision, reason string) error {
 	id := strings.TrimSpace(decision.PlaceholderActivityID)
 	if id == "" {
@@ -332,6 +335,10 @@ var routeLaunchGuards = struct {
 // applyRouteMessageAgent 把 Router 改写后的任务描述交给内置单节点 Workflow。
 // 用户原话已经作为留言显示在对话流里，Agent 节点收到的是 Router 结构化的
 // brief 正文（写进 Runflow 快照的节点 prompt）。
+//
+// G-WTQ 退役：无占位行的决策（新运行时）走结构化启动——不创建占位回复行，
+// 启动/存活证据在启动账本 + 确定性 Run；带 PlaceholderActivityID 的旧触发
+// 路径继续走兼容路径。
 func (s *ActivityService) applyRouteMessageAgent(
 	ctx context.Context,
 	decision *RouterDecision,
@@ -344,6 +351,27 @@ func (s *ActivityService) applyRouteMessageAgent(
 	if body == "" {
 		return errors.New("message_agent body required")
 	}
+	if strings.TrimSpace(decision.PlaceholderActivityID) != "" {
+		return s.applyRouteMessageAgentLegacy(ctx, decision, task, userAct, state, action, body)
+	}
+	triggerActivityID := routeUserActivityID(userAct)
+	return s.dispatchRouteLaunchStructured(ctx, decision, action, func(runID string) error {
+		return s.beginBuiltInTurnStructured(ctx, task, body, triggerActivityID, activityTurnSelection(userAct), runID)
+	})
+}
+
+// applyRouteMessageAgentLegacy 是旧运行时兼容路径：只服务带 PlaceholderActivityID
+// 的决策（router_instruction_recovery 等旧触发路径）。占位行仍承载路由字段、
+// 失败写回与「已启动」证据。
+func (s *ActivityService) applyRouteMessageAgentLegacy(
+	ctx context.Context,
+	decision *RouterDecision,
+	task Task,
+	userAct *TaskActivity,
+	state *routeApplyState,
+	action RouterAction,
+	body string,
+) error {
 	act, err := s.ensureRouteLaunchActivity(ctx, task, decision, action, state, CommentWorkflowChoiceDisabled)
 	if err != nil {
 		return err
@@ -366,7 +394,34 @@ func (s *ActivityService) applyRouteMessageAgent(
 
 // applyRouteRunWorkflow 用 Router 指定的 workflow/版本起 Run，不再经过
 // recommender —— Router 已经做过选型，再挑一次会覆盖它的决定。
+//
+// G-WTQ 退役：无占位行的决策（新运行时）走结构化启动（见 applyRouteMessageAgent）。
 func (s *ActivityService) applyRouteRunWorkflow(
+	ctx context.Context,
+	decision *RouterDecision,
+	task Task,
+	userAct *TaskActivity,
+	state *routeApplyState,
+	action RouterAction,
+) error {
+	if strings.TrimSpace(decision.PlaceholderActivityID) != "" {
+		return s.applyRouteRunWorkflowLegacy(ctx, decision, task, userAct, state, action)
+	}
+	return s.dispatchRouteLaunchStructured(ctx, decision, action, func(runID string) error {
+		// 版本解析只属于真正启动：重放时若已交付过 Run，不再让一次已失效的
+		// workflow/version 解析把重放挡成失败。
+		version, err := s.resolveRouteWorkflowVersion(ctx, task, action)
+		if err != nil {
+			return err
+		}
+		return s.beginRunflowVersionStructured(ctx, task, version, routeUserActivityID(userAct), action.SessionMode, runID)
+	})
+}
+
+// applyRouteRunWorkflowLegacy 是旧运行时兼容路径（见 applyRouteMessageAgentLegacy）：
+// 占位行仍承载路由字段与启动前失败的写回。failed 不算启动证据，账本仍是
+// pending 意图，重放仍可重试。
+func (s *ActivityService) applyRouteRunWorkflowLegacy(
 	ctx context.Context,
 	decision *RouterDecision,
 	task Task,

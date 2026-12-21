@@ -186,7 +186,7 @@ func TestHealthSupervisionStalledObservesWatermarkWhileProbeReplies(t *testing.T
 	f := newTaskHealthFixture(t, "task-stall", StatusRunning, "sess-stall")
 	ctx := context.Background()
 	now := time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC)
-	f.insertRunningReply(t, "act-stall", "sess-stall", now.Add(-30*time.Minute))
+	f.insertRunningNode(t, "run-stall", "node-stall", "sess-stall", now.Add(-30*time.Minute))
 	f.svc.NoteSessionTurnOutput(ctx, f.rootID, "sess-stall", now.Add(-12*time.Minute))
 	f.svc.SetRouterConfig(RouterConfig{Supervision: RouterSupervisionConfig{Mode: RouterSupervisionOn}})
 	f.svc.SetSessionRunningProbe(func(key string) bool { return key == "sess-stall" })

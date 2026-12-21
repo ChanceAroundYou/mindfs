@@ -144,8 +144,11 @@ func (s *Service) FlushQuietSessionTurnWatermarks(ctx context.Context, now time.
 	return len(due)
 }
 
-// flushSessionTurnWatermark 把水位写进这一轮的回复行与运行中的节点行。写库失败只记
-// 日志：水位是诊断与证据，不是状态机的一部分，不能因为它让回合失败。
+// flushSessionTurnWatermark 把水位写进运行中的节点行。写库失败只记日志：水位是
+// 诊断与证据，不是状态机的一部分，不能因为它让回合失败。
+//
+// G-WTQ 退役：不再写 AgentReply 回复行的 last_output_at——新运行时没有回复行，
+// 旧任务的水位由启动恢复收口，节点行是唯一的持久水位载体。
 func (s *Service) flushSessionTurnWatermark(ctx context.Context, rootID, sessionKey string, at time.Time) {
 	store, err := s.taskStore(rootID)
 	if err != nil || store == nil {
@@ -159,12 +162,6 @@ func (s *Service) flushSessionTurnWatermark(ctx context.Context, rootID, session
 	ctx, cancel := context.WithTimeout(base, 3*time.Second)
 	defer cancel()
 	stamp := at.UTC().Format(time.RFC3339Nano)
-	if _, err := store.db.ExecContext(ctx, `
-UPDATE task_activities SET last_output_at = ?
-WHERE session_key = ? AND status IN (?, ?)`,
-		stamp, sessionKey, ActivityStatusPending, ActivityStatusRunning); err != nil {
-		log.Printf("[kanban/watermark] activity flush session=%s: %v", sessionKey, err)
-	}
 	if _, err := store.db.ExecContext(ctx, `
 UPDATE runflow_nodes SET last_output_at = ?
 WHERE session_key = ? AND status = ?`,

@@ -366,13 +366,27 @@ func routerEventInstanceWave(ctx context.Context, store *TaskStore, runID string
 }
 
 // routerEventOriginForRun 是 Router-owned 判据的唯一口径：非 legacy_import，
-// 且存在一条绑定该 Run、带 router_decision_id 的活动（Router 的 run_workflow）。
+// 且该 Run 在启动账本里有登记（router_launch_effects.run_id；结构化启动在登记
+// 时就写入确定性 run_id，不存在「Run 已建、账本未记」的窗口）。
+//
+// 兼容（旧运行时，G-WTQ 已退役）：账本查不到时回退旧口径——存在一条绑定该
+// Run、带 router_decision_id 的活动行。新运行时不再创建这种行，回退只会命中
+// 历史 Run 或账本之前的崩溃窗口。
 func (s *Service) routerEventOriginForRun(ctx context.Context, store *TaskStore, run *Runflow) (routerEventOrigin, error) {
 	if run.TriggeredBy == WorkflowTriggeredByLegacyImport {
 		return routerEventOrigin{reason: "triggered_by=legacy_import"}, nil
 	}
+	userActivityID := strings.TrimSpace(run.ActivityID)
+	routerStore := NewRouterStore(store.db)
+	effect, err := routerStore.LaunchEffectByRun(ctx, run.ID)
+	if err == nil && effect != nil {
+		return routerEventOrigin{owned: true, userActivityID: userActivityID, decisionID: effect.DecisionID}, nil
+	}
+	if err != nil && !errors.Is(err, ErrRouterLaunchEffectNotFound) {
+		return routerEventOrigin{}, err
+	}
 	var replyToID, decisionID string
-	err := store.db.QueryRowContext(ctx, `
+	err = store.db.QueryRowContext(ctx, `
 SELECT reply_to_id, router_decision_id FROM task_activities
 WHERE task_id = ? AND run_id = ? AND router_decision_id <> ''
 ORDER BY created_at ASC, id ASC LIMIT 1`, run.TaskID, run.ID).Scan(&replyToID, &decisionID)
@@ -382,7 +396,6 @@ ORDER BY created_at ASC, id ASC LIMIT 1`, run.TaskID, run.ID).Scan(&replyToID, &
 	if err != nil {
 		return routerEventOrigin{}, err
 	}
-	userActivityID := strings.TrimSpace(run.ActivityID)
 	if userActivityID == "" {
 		userActivityID = strings.TrimSpace(replyToID)
 	}

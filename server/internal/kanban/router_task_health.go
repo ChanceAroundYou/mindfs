@@ -55,9 +55,11 @@ type taskHealthHeartbeat struct {
 	StartedAt  time.Time
 }
 
-// taskHealthReply 是仍 pending/running 的回复行，附带该会话的输出水位。
+// taskHealthReply 是一个「在飞回合」的证据（G-WTQ 退役后来自 running 节点行；
+// 旧运行时的回复行不再读取），附带该会话的输出水位。ActivityID 仅旧路径非空。
 type taskHealthReply struct {
 	ActivityID  string
+	RunID       string
 	SessionKey  string
 	CreatedAt   time.Time
 	LastOutput  time.Time
@@ -200,7 +202,9 @@ func (s *Service) taskHealthSweep(ctx context.Context, rootID string, now time.T
 		case taskHealthStalledTurn:
 			kind = RouterEventTurnStalled
 			stale := stalestReply(in.Replies, now)
-			payload["activity_id"] = stale.ActivityID
+			if stale.ActivityID != "" {
+				payload["activity_id"] = stale.ActivityID
+			}
 			payload["session_key"] = stale.SessionKey
 			payload["since"] = stale.CreatedAt.UTC().Format(routerTimeLayout)
 			payload["last_output_at"] = stale.LastOutput.UTC().Format(routerTimeLayout)
@@ -326,9 +330,10 @@ ORDER BY updated_at ASC LIMIT ?`,
 	return out, rows.Err()
 }
 
-// taskHealthInputFor 取一个任务的判定事实：在飞回复、open 节点、会话活性、水位。
+// taskHealthInputFor 取一个任务的判定事实：在飞回合（running 节点）、open 节点、
+// 会话活性、水位。G-WTQ 退役：不再读 AgentReply 活动行。
 func (s *Service) taskHealthInputFor(ctx context.Context, store *TaskStore, rootID string, task taskHealthTask, now time.Time) (taskHealthInput, error) {
-	replies, err := runningTurnReplies(ctx, store, task.ID)
+	replies, err := runningTurnNodeReplies(ctx, store, task.ID)
 	if err != nil {
 		return taskHealthInput{}, err
 	}
@@ -346,10 +351,12 @@ func (s *Service) taskHealthInputFor(ctx context.Context, store *TaskStore, root
 			replies[i].LastOutput, replies[i].OutputKnown = watermark, true
 		}
 	}
+	// 最近一次用户可见汇报 = 最近一条 applied 决策（Router 的 say/动作随决策落地）。
+	// applying 不算：挂死的模型回合不该用未落地的决策续心跳。
 	var lastReportRaw string
 	if err := store.db.QueryRowContext(ctx, `
-SELECT COALESCE(MAX(created_at), '') FROM task_activities
-WHERE task_id = ? AND author = 'router' AND hidden = 0`, task.ID).Scan(&lastReportRaw); err != nil {
+SELECT COALESCE(MAX(created_at), '') FROM router_decisions
+WHERE task_id = ? AND status = ?`, task.ID, RouterDecisionApplied).Scan(&lastReportRaw); err != nil {
 		return taskHealthInput{}, err
 	}
 	var lastHeartbeatRaw, lastHeartbeatPayload string
@@ -361,64 +368,31 @@ ORDER BY created_at DESC, rowid DESC LIMIT 1`,
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return taskHealthInput{}, err
 	}
-	heartbeat, err := taskHeartbeat(ctx, store, task.ID, replies)
-	if err != nil {
-		return taskHealthInput{}, err
-	}
+	heartbeat := taskHeartbeat(replies)
 	return taskHealthInput{
 		Status: task.Status, Now: now, Replies: replies, OpenNodes: openNodes, SessionLive: live,
-		Heartbeat: heartbeat, LastReportAt: parseActivityTime(lastReportRaw),
+		Heartbeat: heartbeat, LastReportAt: parseRouterTime(lastReportRaw),
 		LastHeartbeatAt:       parseRouterTime(lastHeartbeatRaw),
 		LastHeartbeatEvidence: routerHeartbeatEvidenceFingerprint(lastHeartbeatPayload),
 	}, nil
 }
 
-func taskHeartbeat(ctx context.Context, store *TaskStore, taskID string, replies []taskHealthReply) (*taskHealthHeartbeat, error) {
-	if len(replies) > 0 {
-		reply := replies[0]
-		return &taskHealthHeartbeat{ActivityID: reply.ActivityID, SessionKey: reply.SessionKey, StartedAt: reply.CreatedAt}, nil
-	}
-	var heartbeat taskHealthHeartbeat
-	var startedRaw string
-	err := store.db.QueryRowContext(ctx, `
-SELECT r.id, COALESCE(r.session_key, ''), r.updated_at
-FROM runflow_nodes n
-JOIN runflows r ON r.id = n.run_id
-WHERE r.task_id = ? AND n.status = ?
-ORDER BY r.updated_at DESC
-LIMIT 1`, taskID, RunflowNodeRunning).Scan(&heartbeat.RunID, &heartbeat.SessionKey, &startedRaw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	heartbeat.StartedAt = parseRouterTime(startedRaw)
-	return &heartbeat, nil
-}
-
-// runningTurnReplies 读任务仍在 pending/running 的回复行。
-func runningTurnReplies(ctx context.Context, store *TaskStore, taskID string) ([]taskHealthReply, error) {
-	rows, err := store.db.QueryContext(ctx, `
-SELECT id, session_key, created_at FROM task_activities
-WHERE task_id = ? AND type = ? AND status IN (?, ?)
-ORDER BY created_at ASC`,
-		taskID, ActivityTypeAgentReply, ActivityStatusPending, ActivityStatusRunning)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []taskHealthReply
-	for rows.Next() {
-		var reply taskHealthReply
-		var created string
-		if err := rows.Scan(&reply.ActivityID, &reply.SessionKey, &created); err != nil {
-			return nil, err
+// taskHeartbeat 从在飞回合证据里挑第一个有锚点的回合做心跳源：只有带活动 id
+// 或已绑定会话的回合才能当心跳锚点。与旧运行时一致——旧运行时 running 节点底下
+// 必有回复行（锚点总在）；新运行时的无会话排队节点不发心跳，静默按健康处理
+// （Run 级兜底查询在旧代码里同样够不到：replies 为空时 running 节点也为空）。
+func taskHeartbeat(replies []taskHealthReply) *taskHealthHeartbeat {
+	for _, reply := range replies {
+		if reply.ActivityID != "" || reply.SessionKey != "" {
+			return &taskHealthHeartbeat{
+				ActivityID: reply.ActivityID,
+				RunID:      reply.RunID,
+				SessionKey: reply.SessionKey,
+				StartedAt:  reply.CreatedAt,
+			}
 		}
-		reply.CreatedAt = parseActivityTime(created)
-		out = append(out, reply)
 	}
-	return out, rows.Err()
+	return nil
 }
 
 // taskHasOpenNodes 报告任务是否还有未终态的节点（引擎随时可能继续推进）。

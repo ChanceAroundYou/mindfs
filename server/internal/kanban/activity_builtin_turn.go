@@ -30,7 +30,7 @@ func (s *ActivityService) beginBuiltInRun(ctx context.Context, task Task, body, 
 			nonRetryableTripThreshold, errMsg))
 		return agentAct, nil
 	}
-	if _, err := s.persistBuiltInRun(ctx, task, body, userActivityID, agentAct, selection); err != nil {
+	if _, err := s.persistBuiltInRun(ctx, task, body, userActivityID, agentAct, selection, ""); err != nil {
 		s.failActivity(ctx, agentAct, err)
 	}
 	return agentAct, nil
@@ -67,18 +67,21 @@ func (s *ActivityService) resolveBuiltInSelection(ctx context.Context, taskID st
 
 // persistBuiltInRun 落库内置 Runflow 并唤醒运行层。图是代码拥有的快照，
 // 不走版本目录，也不做参数绑定（{previous_input} 是运行期占位符，由节点执行期解析）。
-func (s *ActivityService) persistBuiltInRun(ctx context.Context, task Task, body, userActivityID string, agentAct *TaskActivity, selection TurnSelection) (*Runflow, error) {
+//
+// runID 为空时随机生成（旧调用方）；结构化启动传入确定性 ID（routeLaunchRunID）。
+// agentAct 为 nil 时不写活动行链接与广播（G-WTQ 退役：新运行时没有占位行）。
+func (s *ActivityService) persistBuiltInRun(ctx context.Context, task Task, body, userActivityID string, agentAct *TaskActivity, selection TurnSelection, runID string) (*Runflow, error) {
 	if s.tasks == nil {
 		return nil, errors.New("task store unavailable")
 	}
 	triggerActivityID := strings.TrimSpace(userActivityID)
-	if triggerActivityID == "" {
+	if triggerActivityID == "" && agentAct != nil {
 		triggerActivityID = agentAct.ID
 	}
 	selection = s.resolveBuiltInSelection(ctx, task.ID, selection)
 	graph := builtinWorkflowGraph(selection, body)
 	run := &Runflow{
-		ID:             newRunID(),
+		ID:             pickRunID(runID),
 		TaskID:         task.ID,
 		WorkflowID:     WorkflowBuiltInID,
 		Revision:       1,
@@ -101,14 +104,18 @@ func (s *ActivityService) persistBuiltInRun(ctx context.Context, task Task, body
 	if err := s.tasks.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		return nil, err
 	}
-	if err := s.activities.SetWorkflowLink(ctx, agentAct.ID, run.ID, ""); err != nil {
-		return nil, err
+	activityID := ""
+	if agentAct != nil {
+		if err := s.activities.SetWorkflowLink(ctx, agentAct.ID, run.ID, ""); err != nil {
+			return nil, err
+		}
+		agentAct.RunID = run.ID
+		s.broadcastUpdated(agentAct, map[string]any{"runflow_id": run.ID})
+		activityID = agentAct.ID
 	}
-	agentAct.RunID = run.ID
-	s.broadcastUpdated(agentAct, map[string]any{"runflow_id": run.ID})
 	if s.executor != nil {
 		s.runTurn(ctx, func(ctx context.Context) {
-			s.executeRunflow(ctx, task, run, agentAct.ID)
+			s.executeRunflow(ctx, task, run, activityID)
 		})
 	}
 	return run, nil

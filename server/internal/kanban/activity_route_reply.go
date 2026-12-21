@@ -124,6 +124,11 @@ func routeUserActivityID(userAct *TaskActivity) string {
 	return userAct.ID
 }
 
+// markRouteReply 写 Router 归属字段（决策/回复对象/用途/顺序）到占位回复行。
+//
+// 兼容（旧运行时）：新运行时没有占位行，结构化启动不写归属字段——Router 归属
+// 由 router_decisions 与启动账本承载。本函数只服务带 PlaceholderActivityID 的
+// 旧触发路径。
 func (s *ActivityService) markRouteReply(
 	ctx context.Context,
 	decision *RouterDecision,

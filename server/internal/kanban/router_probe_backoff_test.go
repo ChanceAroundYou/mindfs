@@ -23,7 +23,7 @@ func TestTaskHealthStallBackoffGrowsAndSurvivesRestart(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC)
 	f := newTaskHealthFixture(t, "task-backoff", StatusRunning, "sess-backoff")
-	f.insertRunningReply(t, "act-backoff", "sess-backoff", now.Add(-30*time.Minute))
+	f.insertRunningNode(t, "run-backoff", "node-backoff", "sess-backoff", now.Add(-30*time.Minute))
 	// 水位停在 12 分钟前：回合在飞，但没有新输出。
 	f.svc.NoteSessionTurnOutput(ctx, f.rootID, "sess-backoff", now.Add(-12*time.Minute))
 

@@ -255,11 +255,19 @@ func evaluateDirectCompletion(ctx context.Context, store *TaskStore, task Task) 
 	items = append(items, settled)
 
 	live := CompletionItemStatus{ID: "no_live_reply", Label: "没有正在生成的回复", Kind: "no_live_reply"}
-	if alive, err := acts.LiveReplyExists(ctx, task.ID); err != nil {
-		live.Detail = "查询回复状态失败：" + err.Error()
-	} else if alive {
+	// G-WTQ 退役：「还有回复在生成」的真值是 runflow_nodes（pending/running，
+	// 排除 recovery_required 等待）；AgentReply 回复行不再写入。仍有用户留言
+	// 活动行的旧任务保留活动行回退（兼容，只读）。
+	alive, liveErr := liveNodeTurnExists(ctx, store, task.ID)
+	if liveErr == nil && !alive && hasUserMessageRow(list) {
+		alive, liveErr = acts.LiveReplyExists(ctx, task.ID)
+	}
+	switch {
+	case liveErr != nil:
+		live.Detail = "查询回复状态失败：" + liveErr.Error()
+	case alive:
 		live.Detail = "还有回复在生成（pending/running）"
-	} else {
+	default:
 		live.Pass = true
 		live.Detail = "没有正在生成的回复"
 	}

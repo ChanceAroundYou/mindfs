@@ -246,23 +246,25 @@ func TestRouterLaunchMarkIsMonotonicAndDoesNotClobber(t *testing.T) {
 	}
 }
 
-// TestRouterRunWorkflowPreRunFailureFailsPlaceholder 钉住启动前失败补偿：版本解析
-// 失败时不能把刚建出的 pending 旁白永久留在对话里，而要写回失败原因；同时账本
-// 仍是未启动意图，重放可以重试。
-func TestRouterRunWorkflowPreRunFailureFailsPlaceholder(t *testing.T) {
+// TestRouterRunWorkflowPreRunFailureLeavesRetryableIntent 钉住启动前失败的补偿：
+// 版本解析失败时结构化路径不留任何占位回复行（新运行时 task_activities 零行），
+// 账本记下确定性 Run ID 的未启动意图，重放可以重试。
+func TestRouterRunWorkflowPreRunFailureLeavesRetryableIntent(t *testing.T) {
 	f := newRouteFixture(t, RouterModeRoute)
 	ctx := context.Background()
 	task, err := f.store.GetTask(ctx, "task-1")
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	userAct, _, err := f.activity.CreateUserActivity(ctx, "task-1", "source", CommentWorkflowChoiceEmpty, nil)
-	if err != nil {
-		t.Fatal(err)
+	// 新运行时的用户留言锚点没有活动行（真值在 message_queue/决策载荷）。
+	userAct := &TaskActivity{
+		ID: "act-prerun-user", TaskID: "task-1", RootID: f.rootID,
+		Type: ActivityTypeUserMessage, Role: RoleUser, Body: "source",
 	}
 	decision := &RouterDecision{
 		ID: "decision-workflow-prerun", TaskID: "task-1", RootID: f.rootID,
-		TriggerKind: RouterTriggerRunSettled, TriggerRef: "run-source", TurnID: "turn-workflow-prerun",
+		UserActivityID: userAct.ID,
+		TriggerKind:    RouterTriggerRunSettled, TriggerRef: "run-source", TurnID: "turn-workflow-prerun",
 		Status:  RouterDecisionApplying,
 		Actions: []RouterAction{{Seq: 0, Kind: RouterActionRunWorkflow, WorkflowID: "workflow-missing", Body: "run it"}},
 	}
@@ -270,16 +272,12 @@ func TestRouterRunWorkflowPreRunFailureFailsPlaceholder(t *testing.T) {
 	if err := f.activity.applyRouteRunWorkflow(ctx, decision, task, userAct, &routeApplyState{}, action); err == nil {
 		t.Fatal("pre-run version failure should surface as an error")
 	}
-	effectID := routeLaunchEffectActivityID(decision, action)
-	act, err := f.activity.activities.Get(ctx, effectID)
+	rows, err := NewActivityStore(f.store.db).ListIncludingHidden(ctx, "task-1")
 	if err != nil {
-		t.Fatalf("load narration activity: %v", err)
+		t.Fatalf("ListIncludingHidden: %v", err)
 	}
-	if act.Status == ActivityStatusPending {
-		t.Fatalf("narration activity left pending after pre-run failure: %+v", act)
-	}
-	if act.Status != ActivityStatusFailed {
-		t.Fatalf("narration status = %q, want failed", act.Status)
+	if len(rows) != 0 {
+		t.Fatalf("task_activities rows = %+v, want 0 after pre-run failure", rows)
 	}
 	effect, err := NewRouterStore(f.store.db).RouteLaunchEffect(ctx, decision.ID, action.Seq)
 	if err != nil {
@@ -288,13 +286,16 @@ func TestRouterRunWorkflowPreRunFailureFailsPlaceholder(t *testing.T) {
 	if effect.Started {
 		t.Fatalf("effect = %+v, want pending intent (not started)", effect)
 	}
-	// failed 不算启动证据，重放仍可重试。
-	dispatched, err := f.activity.routeLaunchDispatched(ctx, decision, action)
+	if effect.RunID != routeLaunchRunID(decision.ID, action.Seq) {
+		t.Fatalf("effect.RunID = %q, want deterministic run id %q", effect.RunID, routeLaunchRunID(decision.ID, action.Seq))
+	}
+	// Run 没建出来、账本也没 Mark：不算启动证据，重放仍可重试。
+	dispatched, err := f.activity.routeLaunchStructuredDispatched(ctx, decision, action)
 	if err != nil {
-		t.Fatalf("routeLaunchDispatched: %v", err)
+		t.Fatalf("routeLaunchStructuredDispatched: %v", err)
 	}
 	if dispatched {
-		t.Fatal("failed pre-run narration must not count as dispatch evidence")
+		t.Fatal("pre-run failure must not count as dispatch evidence")
 	}
 }
 
