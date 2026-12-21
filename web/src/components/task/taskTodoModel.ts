@@ -80,10 +80,13 @@ export function keepFirstQuestionMark(entries: readonly TaskTodoEntry[]): TaskTo
 /** 把任务上的各种待办/提醒投影归一成稳定、去重后的入口列表。 */
 export function taskTodoEntries(task: TodoTask | null | undefined): TaskTodoEntry[] {
   if (!task) return [];
+  const pendingAsks = (task.pending_asks ?? []).filter((ask) => ask.id && ask.source !== "node");
+  const hasPendingApproval = pendingAsks.some((ask) => ask.kind === "approval");
+  const hasPendingQuestion = pendingAsks.some((ask) => ask.kind === "question");
   const raw: TaskTodoEntry[] = [];
 
   const pending = taskPendingApprovalBadge(task);
-  if (pending && pending.kind === "gate") {
+  if (pending && pending.kind === "gate" && !hasPendingApproval) {
     raw.push({
       id: pending.activityId ? `activity:${pending.activityId}` : "gate:pending",
       kind: "gate",
@@ -96,9 +99,10 @@ export function taskTodoEntries(task: TodoTask | null | undefined): TaskTodoEntr
 
   // pending_approval(question) 与 router_ask 是同一条 Router 提问的两种投影：
   // 有活动 ID 时用它作为稳定身份，没有时退回目标 ID `router_ask`。只产出一个入口。
+  // pending_asks 是待办真值；存在同类的 pending ask 时，派生字段不再重复入列。
   const routerAsk = taskRouterAskBadge(task);
   const pendingQuestion = pending && pending.kind === "question" ? pending : null;
-  if (routerAsk || pendingQuestion) {
+  if (!hasPendingQuestion && (routerAsk || pendingQuestion)) {
     const activityId = pendingQuestion?.activityId || "";
     raw.push({
       id: activityId ? `activity:${activityId}` : "router_ask",

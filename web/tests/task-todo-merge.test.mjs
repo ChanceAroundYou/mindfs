@@ -119,3 +119,26 @@ test("persisted pending asks retain independent identities across updates", () =
   assert.equal(entries[2].nodeName, "review");
   assert.deepEqual(taskTodoEntries({ pending_asks: asks.slice(1) }), entries.slice(1));
 });
+
+test("pending_asks 是待办真值：派生 pending_approval/router_ask 不重复画徽章", () => {
+  const entries = taskTodoEntries({
+    pending_asks: [
+      { id: "q1", source: "router", kind: "question", created_at: "2026-12-10T01:00:00Z", questions: [{ question: "先做哪个？" }] },
+      { id: "g1", source: "workflow_gate", kind: "approval", created_at: "2026-12-10T01:01:00Z", action_summary: "发布确认" },
+    ],
+    pending_approval: { kind: "question", activity_id: "q1", title: "先做哪个？", node_name: "" },
+    router_ask: { count: 1, since: "2026-12-10T01:00:00Z", question: "先做哪个？" },
+  });
+  assert.deepEqual(entries.map((entry) => entry.id), ["pending:q1", "pending:g1"]);
+  assert.deepEqual(entries.map((entry) => entry.kind), ["router_question", "gate"]);
+  const html = renderCard({
+    pending_asks: [
+      { id: "q1", source: "router", kind: "question", created_at: "2026-12-10T01:00:00Z", questions: [{ question: "先做哪个？" }] },
+      { id: "g1", source: "workflow_gate", kind: "approval", created_at: "2026-12-10T01:01:00Z", action_summary: "发布确认" },
+    ],
+    pending_approval: { kind: "gate", activity_id: "g1", title: "发布确认", node_name: "发布" },
+    router_ask: { count: 1, since: "2026-12-10T01:00:00Z", question: "先做哪个？" },
+  });
+  assert.equal((html.match(/data-badge-key="router_ask"/g) || []).length, 1);
+  assert.equal((html.match(/data-badge-key="human_gate"/g) || []).length, 1);
+});
