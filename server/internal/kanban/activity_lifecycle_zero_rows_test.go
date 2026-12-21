@@ -82,7 +82,8 @@ func TestConversationLifecycleLeavesNoActivityRows(t *testing.T) {
 	// 4) 回答触发的第 2 回合：Router 收到回答并选择沉默，全程不落活动行。
 	waitForCondition(t, func() bool {
 		decisions, err := NewRouterStore(f.store.db).ListDecisions(ctx, "task-1", 10, time.Time{})
-		return err == nil && len(decisions) >= 2 && decisions[len(decisions)-1].Status == RouterDecisionApplied
+		// ListDecisions 按 created_at DESC 排：最新一条在 [0]。
+		return err == nil && len(decisions) >= 2 && decisions[0].Status == RouterDecisionApplied
 	})
 	assertNoActivityRows("after answer turn")
 	tasks, err = f.store.ListTasks(ctx, ListTasksOptions{})
@@ -95,5 +96,37 @@ func TestConversationLifecycleLeavesNoActivityRows(t *testing.T) {
 	prompt, ok := f.agent.lastPrompt()
 	if !ok || !strings.Contains(prompt, "先做哪个？") {
 		t.Fatalf("answer turn prompt missing question: %q (ok=%v)", prompt, ok)
+	}
+
+	// 5. Router 声明收尾。对话真值已退役（留言在队列、问答在 PendingAsk、回复在
+	// 会话转录），机检不能再因为「读不到活动行」把这次声明推去只读复核 —— 收尾
+	// 之后整条链仍然零活动行。
+	f.agent.steps = append(f.agent.steps, []scriptedRouterCall{
+		{tool: "router_complete_task", args: map[string]any{
+			"summary": "问题已澄清，用户选定方向后按问答结论执行完毕。",
+			"reason":  "没有未答提问，也没有待投递留言。",
+		}},
+	})
+	if _, _, err := f.activity.PostTaskMessage(ctx, TaskMessageInput{
+		RootID: f.rootID, TaskID: "task-1", Body: "可以收尾了。",
+	}); err != nil {
+		t.Fatalf("PostTaskMessage(completion): %v", err)
+	}
+	waitForCondition(t, func() bool {
+		decisions, err := NewRouterStore(f.store.db).ListDecisions(ctx, "task-1", 10, time.Time{})
+		return err == nil && len(decisions) >= 3 && decisions[0].Status == RouterDecisionApplied
+	})
+	assertNoActivityRows("after completion turn")
+
+	tasks, err = f.store.ListTasks(ctx, ListTasksOptions{})
+	if err != nil {
+		t.Fatalf("ListTasks after completion: %v", err)
+	}
+	if len(tasks) == 0 {
+		t.Fatal("task disappeared after completion")
+	}
+	if tasks[0].Status != StatusSuccess {
+		comp, _, _ := f.store.GetTaskCompletion(ctx, "task-1")
+		t.Fatalf("task status = %q after completion, want success：机检应直接收尾，不是转复核兜底（completion=%+v report=%s）", tasks[0].Status, comp, comp.ReportJSON)
 	}
 }
