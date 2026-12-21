@@ -56,9 +56,11 @@ func answerDecisionFixture(t *testing.T, taskID, runID, decisionID string) (*Tas
 	return store, activity, decision, reply
 }
 
-// 应用答复动作时，必须调到端口并把用户看得见的占位改成事实回执 —— 线上用户
-// 抱怨的正是「转交之后什么都没发生」。
-func TestApplyRouteAnswerWaitingNodeRendersConfirmation(t *testing.T) {
+// 应用答复动作时，必须调到端口并把答复真的交给那个节点 —— 线上用户抱怨的
+// 正是「转交之后什么都没发生」。task_activities 退役后（G-WTQ）回执不再落行：
+// 「发生了」由节点重跑与 Router 会话转录里的这次工具调用承载，决策名下
+// 不允许出现任何活动行。
+func TestApplyRouteAnswerWaitingNodeHandsAnswerToNode(t *testing.T) {
 	ctx := context.Background()
 	store, activity, decision, reply := answerDecisionFixture(t, "task-route-answer", "run-route-answer", "decision-route-answer")
 	answerer := &fakeNodeAnswerer{}
@@ -75,17 +77,16 @@ func TestApplyRouteAnswerWaitingNodeRendersConfirmation(t *testing.T) {
 	if answerer.calls != 1 || answerer.body != "我希望是A" || answerer.runflowNodeID != "run-route-answer:build::0:1" || answerer.activityID != decision.UserActivityID {
 		t.Fatalf("port call = %+v, want the answer handed to the exact node run", answerer)
 	}
+	assertNoDecisionReplyRows(t, store, "task-route-answer", decision.ID)
+	// 占位行也不许被回执改写：它保持未消费状态（失败收尾时才被结算）。
 	got := reloadTestActivity(t, store, reply.ID)
-	if got.Status != ActivityStatusCompleted || got.Hidden || got.RouterDecisionID != decision.ID || got.ReplyToID != decision.UserActivityID {
-		t.Fatalf("confirmation activity = %#v, want a visible completed reply", got)
-	}
-	if !strings.Contains(got.Body, "答复") || !strings.Contains(got.Body, "build") {
-		t.Fatalf("confirmation body = %q, want the node name and what happened", got.Body)
+	if got.Status != ActivityStatusPending || got.RouterDecisionID != "" || got.Body != "" {
+		t.Fatalf("placeholder = %#v, want it untouched by the retired receipt", got)
 	}
 }
 
-// 同一答复活动重放时不能再声称「正在重跑」：什么都没建，回执必须诚实
-// （#152 的假回执正是「说重跑了，实际什么都没发生」）。
+// 同一答复活动重放时端口按答复 ID 幂等收口：不能再声称「正在重跑」，也
+// 不能再落任何行（#152 的假回执正是「说重跑了，实际什么都没发生」）。
 func TestApplyRouteAnswerWaitingNodeReplayDoesNotClaimARerun(t *testing.T) {
 	ctx := context.Background()
 	store, activity, decision, reply := answerDecisionFixture(t, "task-route-replay", "run-route-replay", "decision-route-replay")
@@ -100,12 +101,13 @@ func TestApplyRouteAnswerWaitingNodeReplayDoesNotClaimARerun(t *testing.T) {
 	if err := activity.ApplyRouteActions(ctx, decision); err != nil {
 		t.Fatalf("ApplyRouteActions: %v", err)
 	}
-	got := reloadTestActivity(t, store, reply.ID)
-	if strings.Contains(got.Body, "正在带着答复重跑") {
-		t.Fatalf("replay receipt claims a fresh rerun: %q", got.Body)
+	if answerer.activityID != decision.UserActivityID {
+		t.Fatalf("replay answer id = %q, want the stable per-message idempotency key", answerer.activityID)
 	}
-	if !strings.Contains(got.Body, "此前已交过") {
-		t.Fatalf("replay receipt = %q, want it to say the answer was already handed over", got.Body)
+	assertNoDecisionReplyRows(t, store, "task-route-replay", decision.ID)
+	got := reloadTestActivity(t, store, reply.ID)
+	if got.Status != ActivityStatusPending || got.Body != "" {
+		t.Fatalf("placeholder = %#v, want the replay to leave no receipt behind", got)
 	}
 }
 

@@ -16,7 +16,9 @@ import (
 // applyRouteAnswerWaiting 把用户答复真的交回那个停住的节点：服务重开一次带答复
 // 的尝试，节点回到 running。
 //
-// 它必须留一句事实回执，否则用户会以为又什么都没发生 —— 那正是 2026-11-19 的报障。
+// 回执不落 task_activities（G-WTQ 退役）：#152 的「转交之后什么都没发生」由新
+// 真值承载 —— 答复进入节点会话并驱动重跑，节点投影与 Router 会话转录里的
+// 这次工具调用就是用户可见的发生。
 func (s *ActivityService) applyRouteAnswerWaiting(
 	ctx context.Context,
 	decision *RouterDecision,
@@ -40,8 +42,6 @@ func (s *ActivityService) applyRouteAnswerWaiting(
 	if s.nodeAnswerer == nil {
 		return errors.New("node answer port not configured")
 	}
-	var answered RunflowNode
-	var created bool
 	var err error
 	sessionMode := strings.TrimSpace(action.SessionMode)
 	if sessionMode == "" {
@@ -49,50 +49,16 @@ func (s *ActivityService) applyRouteAnswerWaiting(
 	}
 	answerer, ok := s.nodeAnswerer.(ActivityNodeSessionAnswerer)
 	if ok {
-		answered, created, err = answerer.AnswerWaitingWorkflowNodeWithSession(ctx, task.RootID, task.ID, strings.TrimSpace(action.RunflowNodeID), body, answerID, sessionMode, action.BoundSessionKey)
+		// 返回值（重建的节点、是否新建尝试）只服务旧回执文案，退役后不再消费；
+		// 重放不新建尝试的幂等由 answerer 按答复 ID 保证。
+		_, _, err = answerer.AnswerWaitingWorkflowNodeWithSession(ctx, task.RootID, task.ID, strings.TrimSpace(action.RunflowNodeID), body, answerID, sessionMode, action.BoundSessionKey)
 	} else if sessionMode == RouterSessionModeContinue && strings.TrimSpace(action.BoundSessionKey) == "" {
-		answered, created, err = s.nodeAnswerer.AnswerWaitingWorkflowNode(ctx, task.RootID, task.ID, strings.TrimSpace(action.RunflowNodeID), body, answerID)
+		_, _, err = s.nodeAnswerer.AnswerWaitingWorkflowNode(ctx, task.RootID, task.ID, strings.TrimSpace(action.RunflowNodeID), body, answerID)
 	} else {
 		return errors.New("answer_ask session mode is unavailable: session-aware answerer not configured")
 	}
 	if err != nil {
 		return err
 	}
-	if userAct == nil {
-		return nil
-	}
-	// 只有真的建了新尝试才说「正在重跑」；同一答复活动的重放必须诚实地说
-	// 它此前已经交过（#152 的回执当年就是无条件声称重跑，而什么都没发生）。
-	notice := fmt.Sprintf("已把你的答复交给「%s」节点，此前已交过，重跑正在进行，无需重复提交。", answered.NodeID)
-	if created {
-		notice = fmt.Sprintf("已把你的答复交给「%s」节点，正在带着答复重跑。", answered.NodeID)
-	}
-	act := state.take()
-	if act == nil {
-		act = s.newAgentActivity(task, CommentWorkflowChoiceEmpty)
-		act.Body = notice
-		act.Status = ActivityStatusCompleted
-		if err := s.insertRouteReply(ctx, act, false); err != nil {
-			return err
-		}
-	} else {
-		if err := s.activities.UpdateBody(ctx, act.ID, notice); err != nil {
-			return err
-		}
-		if err := s.activities.UpdateStatus(ctx, act.ID, ActivityStatusCompleted, nil); err != nil {
-			return err
-		}
-		act.Body = notice
-		act.Status = ActivityStatusCompleted
-	}
-	fields, err := s.markRouteReply(ctx, decision, userAct, act, action)
-	if err != nil {
-		return err
-	}
-	s.broadcastUpdated(act, map[string]any{
-		"body": notice, "status": ActivityStatusCompleted,
-		"purpose": fields["purpose"], "ordinal": action.Seq,
-		"reply_to_id": routeUserActivityID(userAct), "router_decision_id": decision.ID,
-	})
 	return nil
 }

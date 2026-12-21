@@ -295,7 +295,9 @@ func routerTranscriptTurns(r *http.Request, uc *usecase.Service, rootID, key str
 				// Router 的回复主要经 router_message_user 工具落进会话
 				// （工具调用即决策，最终文本不是主要输出）；task_activities
 				// 退役后块流是回复的唯一载体，这里把工具正文补进 turn。
-				text = routerSayToolBody(block)
+				// 代答/交答复的回执行已退役，router_answer_ask 的正文同样
+				// 从这里补进对话（#152 的「转交之后什么都没发生」靠它可见）。
+				text = routerConversationToolBody(block)
 			}
 			if text == "" {
 				continue
@@ -340,16 +342,19 @@ func routerTranscriptTurns(r *http.Request, uc *usecase.Service, rootID, key str
 	return turns
 }
 
-// routerSayToolBody 从 tool_call 块提取 router_message_user 的回复正文。
-// Router 回复经该工具落进会话块流：claude 适配层把原始参数 JSON 放在
+// routerConversationToolBody 从 tool_call 块提取用户可见的对话正文：
+// router_message_user（回复）与 router_answer_ask（代答/交答复，回执行退役
+// 后它的 body 是对话里唯一的「发生了什么」）。结构化代答（只有 ask_id +
+// answers、无 body）返回空，由待答卡的收口状态承载。
+// Router 的工具经会话块流落盘：claude 适配层把原始参数 JSON 放在
 // ToolCall.Meta["input"]，codex 适配层同样放 Meta["input"]（Arguments 序列化）。
-// 工具名两种形态都认：mcp__<server>__router_message_user 与裸名。
-func routerSayToolBody(block session.Block) string {
+// 工具名两种形态都认：mcp__<server>__<name> 与裸名。
+func routerConversationToolBody(block session.Block) string {
 	if block.Type != session.BlockTypeToolCall || block.ToolCall == nil {
 		return ""
 	}
 	title := strings.TrimSpace(block.ToolCall.Title)
-	if !strings.HasSuffix(title, "router_message_user") {
+	if !strings.HasSuffix(title, "router_message_user") && !strings.HasSuffix(title, "router_answer_ask") {
 		return ""
 	}
 	raw, _ := block.ToolCall.Meta["input"].(string)

@@ -162,7 +162,7 @@ func TestRouterLaunchFailedGateIsNotEvidenceAndRetries(t *testing.T) {
 	if _, err := store.BeginRouteLaunch(ctx, decision.ID, string(action.Kind), action.Seq); err != nil {
 		t.Fatalf("BeginRouteLaunch: %v", err)
 	}
-	effectID := routeEffectActivityID(decision, action)
+	effectID := routeLaunchEffectActivityID(decision, action)
 	if err := f.activity.activities.Insert(ctx, &TaskActivity{
 		ID: effectID, TaskID: "task-1", Type: ActivityTypeAgentReply, Role: RoleAgent,
 		Status: ActivityStatusFailed, RouterDecisionID: decision.ID,
@@ -270,7 +270,7 @@ func TestRouterRunWorkflowPreRunFailureFailsPlaceholder(t *testing.T) {
 	if err := f.activity.applyRouteRunWorkflow(ctx, decision, task, userAct, &routeApplyState{}, action); err == nil {
 		t.Fatal("pre-run version failure should surface as an error")
 	}
-	effectID := routeEffectActivityID(decision, action)
+	effectID := routeLaunchEffectActivityID(decision, action)
 	act, err := f.activity.activities.Get(ctx, effectID)
 	if err != nil {
 		t.Fatalf("load narration activity: %v", err)

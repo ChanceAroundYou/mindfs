@@ -10,7 +10,8 @@ import (
 
 // applyRouteAnswerAsk 执行统一 PendingAsk 代答：CAS 领取 → 投递进节点会话 →
 // 成功后确认 delivered；投递失败放回 pending。同一决策重放看到 delivered 时
-// 保持幂等。
+// 保持幂等。回执不落 task_activities（G-WTQ 退役）：答案的真值是节点会话与
+// pending_asks 状态，用户可见文本由 Router 会话转录承载。
 func (s *ActivityService) applyRouteAnswerAsk(
 	ctx context.Context,
 	decision *RouterDecision,
@@ -67,47 +68,12 @@ func (s *ActivityService) applyRouteAnswerAsk(
 	}); err != nil {
 		return err
 	}
-	if userAct == nil {
-		return nil
-	}
-	return s.replyAfterAnswerAsk(ctx, decision, task, userAct, state, action, claimed)
+	// task_activities 退役后不再有回执行：答案本身活在节点会话的工具结果与
+	// pending_asks 的 delivered 状态里，这次 router_answer_ask 工具调用留在
+	// Router 会话转录 —— 再落一行只是同一段历史的第二份拷贝。
+	return nil
 }
 
 func (s *ActivityService) releaseAnswerAsk(ctx context.Context, store *PendingAskStore, id, token string) {
 	_, _ = store.ReleaseQuestionAnswerClaim(ctx, id, token)
-}
-
-func (s *ActivityService) replyAfterAnswerAsk(
-	ctx context.Context, decision *RouterDecision, task Task,
-	userAct *TaskActivity, state *routeApplyState, action RouterAction, ask PendingAsk,
-) error {
-	notice := fmt.Sprintf("已代答「%s」节点的提问。", firstNonEmptyString(ask.NodeID, "任务"))
-	act := state.take()
-	if act == nil {
-		act = s.newAgentActivity(task, CommentWorkflowChoiceEmpty)
-		act.Body = notice
-		act.Status = ActivityStatusCompleted
-		if err := s.insertRouteReply(ctx, act, false); err != nil {
-			return err
-		}
-	} else {
-		if err := s.activities.UpdateBody(ctx, act.ID, notice); err != nil {
-			return err
-		}
-		if err := s.activities.UpdateStatus(ctx, act.ID, ActivityStatusCompleted, nil); err != nil {
-			return err
-		}
-		act.Body = notice
-		act.Status = ActivityStatusCompleted
-	}
-	fields, err := s.markRouteReply(ctx, decision, userAct, act, action)
-	if err != nil {
-		return err
-	}
-	s.broadcastUpdated(act, map[string]any{
-		"body": notice, "status": ActivityStatusCompleted,
-		"purpose": fields["purpose"], "ordinal": action.Seq,
-		"reply_to_id": routeUserActivityID(userAct), "router_decision_id": decision.ID,
-	})
-	return nil
 }

@@ -106,3 +106,33 @@ func TestRouterTranscriptKeepsDistinctSayBodies(t *testing.T) {
 		t.Fatalf("assistant turn text = %q, want both bodies", text)
 	}
 }
+
+// 代答/交答复的回执行退役后，router_answer_ask 的 body 是对话里唯一的
+// 「发生了什么」（#152）；结构化代答（只有 ask_id、无 body）不渲染正文，
+// 由待答卡收口状态承载。
+func TestRouterTranscriptShowsAnswerToolBody(t *testing.T) {
+	app, manager, s, rootID := routerTranscriptFixture(t)
+	if err := manager.AppendBlocks(context.Background(), s.Key, []session.Block{
+		{Seq: 2, Pos: 0, Type: session.BlockTypeToolCall, ToolCall: &agenttypes.ToolCall{
+			CallID: "call-answer-1",
+			Title:  "mcp__mindfs_router__router_answer_ask",
+			Status: "completed",
+			Kind:   agenttypes.ToolKindOther,
+			Meta:   map[string]any{"input": `{"body":"已把你的答复交给构建节点，正在带着答复重跑。","node_id":"build"}`},
+		}},
+		{Seq: 2, Pos: 1, Type: session.BlockTypeToolCall, ToolCall: &agenttypes.ToolCall{
+			CallID: "call-answer-2",
+			Title:  "router_answer_ask",
+			Status: "completed",
+			Kind:   agenttypes.ToolKindOther,
+			Meta:   map[string]any{"input": `{"ask_id":"ask-c01","answers":{"q_0":"A"}}`},
+		}},
+	}); err != nil {
+		t.Fatalf("append blocks: %v", err)
+	}
+	turns := renderRouterTranscript(t, app, rootID, s)
+	text, _ := turns[1]["text"].(string)
+	if text != "已把你的答复交给构建节点，正在带着答复重跑。" {
+		t.Fatalf("assistant turn text = %q, want the answer body only (structured answer renders nothing)", text)
+	}
+}

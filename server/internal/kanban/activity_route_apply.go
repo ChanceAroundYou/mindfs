@@ -31,9 +31,9 @@ func (st *routeApplyState) take() *TaskActivity {
 // ClaimAppliedSeq，抢占成功才执行 —— 进程重启或重复投递时，已经应用过的动作
 // 必须跳过，不能重复建 Run / 插活动。
 //
-// 运行期事件相反：可见汇报用确定 effect ID（routeEffectActivityID），重复应用
-// 只会改写同一行。所以它先写效果、后推游标。倒过来一旦崩在两者之间，重放就会
-// 把这条当成已应用，用户永远看不到这次汇报。
+// 运行期事件相反：启动占位行用确定 effect ID（routeLaunchEffectActivityID），
+// 重复应用只会改写同一行。所以它先写效果、后推游标。倒过来一旦崩在两者之间，
+// 重放就会把这条当成已应用，用户永远看不到这次启动。
 func (s *ActivityService) ApplyRouteActions(ctx context.Context, decision *RouterDecision) (applyErr error) {
 	if s == nil || s.tasks == nil || s.activities == nil {
 		return errors.New("activity service not configured")
@@ -73,16 +73,19 @@ func (s *ActivityService) ApplyRouteActions(ctx context.Context, decision *Route
 	// 巡检回合（回合结算 / 停滞 / 孤儿 / 打断）没有来源用户留言：它们由系统
 	// 发起，证据在事件载荷里。此时 userAct 为 nil，只允许回话类动作（见
 	// applyRouteAction），任何需要「回复某条留言」的动作都会被拒绝。
-	userAct, err := s.activities.Get(ctx, strings.TrimSpace(decision.UserActivityID))
-	if err != nil && !(strings.TrimSpace(decision.UserActivityID) == "" && errors.Is(err, ErrActivityNotFound)) {
-		return err
-	}
-	if userAct == nil && decision.UserMessage != nil {
-		// 新运行时：留言真值是 message_queue 行（决策携带载荷，行已在
-		// InsertDecision 时原子消费）。用内存锚点替代占位 Activity 行，
-		// 下游 reply_to_id / workflow choice / 闸门语义不变，且不写
-		// task_activities。
+	//
+	// 用户留言的真值是 message_queue 行（决策携带载荷，行已在 InsertDecision
+	// 时原子消费）：锚点即消息本身，不回读 task_activities；只有旧运行时遗留
+	// 的留言行（UserActivityID 指向真实行、无 UserMessage 载荷）才回读。
+	var userAct *TaskActivity
+	if decision.UserMessage != nil {
 		userAct = messageAnchorActivity(decision.UserMessage, task)
+	} else if id := strings.TrimSpace(decision.UserActivityID); id != "" {
+		var loadErr error
+		userAct, loadErr = s.activities.Get(ctx, id)
+		if loadErr != nil {
+			return loadErr
+		}
 	}
 	store := NewRouterStore(s.tasks.db)
 	runtimeEvent := decision.TriggerKind != RouterTriggerUserMessage

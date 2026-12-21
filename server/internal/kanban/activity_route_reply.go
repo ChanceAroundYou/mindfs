@@ -1,7 +1,7 @@
 package kanban
 
-// 路由动作落库后的收尾：占位回复的隐藏 / 落行 / 结算标记，以及版本解析与
-// 回合起点的确定性 ID。动作分发与各动作实现在 activity_route_apply.go。
+// 路由动作落库后的收尾：占位回复的隐藏 / 结算标记，以及启动动作占位行的
+// 确定性 ID。动作分发与各动作实现在 activity_route_apply.go。
 // 从该文件拆出（硬线 500，2026-11-22）。
 
 import (
@@ -26,49 +26,16 @@ func (s *ActivityService) hideRouteActivity(ctx context.Context, state *routeApp
 	return nil
 }
 
-// routeEffectActivityID 给出运行期事件回合的确定活动 ID。用户留言的
-// say/reply 保持既有语义（同步占位或随机 ID）；launch 占位行走
-// routeLaunchEffectActivityID，两者不共用，避免 say 重放语义被改动。
-func routeEffectActivityID(decision *RouterDecision, action RouterAction) string {
-	if decision == nil || decision.TriggerKind == RouterTriggerUserMessage {
-		return ""
-	}
-	return routerEventEffectID(decision.ID, action.Seq)
-}
-
 // routeLaunchEffectActivityID 给启动动作（message_agent/run_workflow）
 // 的占位活动确定性 ID：用户留言与运行期事件同口径，按 (decision, seq)
 // 派生。G-ZK 批次 5：用户留言触发的启动也走 durable intent，重放时
-// 复用同一占位行而非新建第二行。
+// 复用同一占位行而非新建第二行。（旧 routeEffectActivityID 已随 say 回执
+// 退役删除：运行期事件回行的确定 ID 只剩 launch 这条生产路径。）
 func routeLaunchEffectActivityID(decision *RouterDecision, action RouterAction) string {
 	if decision == nil {
 		return ""
 	}
 	return routerEventEffectID(decision.ID, action.Seq)
-}
-
-// insertRouteReply 插入一条回复活动。确定 ID 路径用 InsertOrIgnore：已存在同一行
-// 时只更新正文/状态（可广播 updated），不插第二行、不广播 created。
-func (s *ActivityService) insertRouteReply(ctx context.Context, act *TaskActivity, deterministic bool) error {
-	if !deterministic {
-		if err := s.activities.Insert(ctx, act); err != nil {
-			return err
-		}
-		s.broadcastCreated(act)
-		return nil
-	}
-	created, err := s.activities.InsertOrIgnore(ctx, act)
-	if err != nil {
-		return err
-	}
-	if created {
-		s.broadcastCreated(act)
-		return nil
-	}
-	if err := s.activities.UpdateBody(ctx, act.ID, act.Body); err != nil {
-		return err
-	}
-	return s.activities.UpdateStatus(ctx, act.ID, act.Status, nil)
 }
 
 // settledRunSucceeded 判定这条 run_settled 决策背后是不是一轮真的成功结算的

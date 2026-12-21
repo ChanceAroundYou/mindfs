@@ -265,7 +265,7 @@ func TestRuntimeRouteMessageAgentReplayStartsOnlyOnce(t *testing.T) {
 	if got := runs[0].Graph.Nodes[0].Params["prompt"]; got != "perform work" {
 		t.Fatalf("node prompt = %v, want the router's body", got)
 	}
-	effectID := routeEffectActivityID(decision, decision.Actions[0])
+	effectID := routeLaunchEffectActivityID(decision, decision.Actions[0])
 	if effectID == "" {
 		t.Fatal("runtime effect id empty")
 	}
@@ -339,7 +339,7 @@ func TestRuntimeRouteWorkflowReplayStartsOnlyOnce(t *testing.T) {
 	if runs := f.runs(t); len(runs) != 1 {
 		t.Fatalf("workflow runs = %d, want exactly one", len(runs))
 	} else {
-		visible := f.reloadActivity(t, routeEffectActivityID(decision, decision.Actions[0]))
+		visible := f.reloadActivity(t, routeLaunchEffectActivityID(decision, decision.Actions[0]))
 		if visible.RunID != runs[0].ID {
 			t.Fatalf("deterministic activity run = %q, want %q", visible.RunID, runs[0].ID)
 		}
