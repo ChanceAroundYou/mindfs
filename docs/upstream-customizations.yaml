@@ -1400,7 +1400,7 @@ groups:
       - server/internal/api/http_task_overview.go:type overviewTaskProjection
       # G-WTQ：aux_flags 投影已退役（TaskAuxFlags 删除），卡片错误只认 last_error；
       # 锚点改钉投影里的 last_error 透传，防合上游时又退回手抄清单漏字段。
-      - server/internal/api/http_task_overview.go:LastError:         task.LastError,
+      - 'server/internal/api/http_task_overview.go:LastError:         task.LastError,'
       - server/internal/api/http_tasks.go:func (h *HTTPHandler) handleKanbanTaskFinishWorktree
       - server/internal/api/http_tasks_finish_teardown.go:type FinishTeardownReport
       - server/internal/kanban/worktree_finish.go:type FinishWorktreeDirty
