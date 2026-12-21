@@ -634,7 +634,7 @@ groups:
       - 'server/internal/kanban/service_tasks.go:input := strings.TrimSpace(in.Input)'
       - server/internal/kanban/worktree_finish.go:FinishTaskWorktree
       # 存量 queued 必须被折进 pending：前端已按「不可能出现」删掉了该分支
-      - server/internal/kanban/task_store_migrate.go:UPDATE tasks SET status = 'pending' WHERE status = 'queued'
+      - server/internal/kanban/task_store_state_migration.go:UPDATE tasks SET status = 'pending', updated_at = ?
 
   - id: G-Z
     title: 跨项目工作台
@@ -7399,8 +7399,8 @@ groups:
     title: 看板任务留言板后端：TaskActivity/ContinueRequest 持久化与幂等 POST/GET
     kind: feature
     symptom: "用户在任务详情里发留言后，留言按时间线出现（user/agent 交替），重复发送不重复执行，任务终态后新留言标记 blocked 而不丢弃。"
-    why: "约定三件：①同一 (task_id, comment_id) 同事务写入 task_activities + continue_requests，重复提交同 author/body 返回原记录，异体返回 conflict；②留言带 workflow_choice（specified/disabled/empty，specified 必须带 workflow_version_id）落库到 activity；③任务为终态（success/fail/cancelled）时 ContinueRequest 直接 blocked。存量库靠 CREATE TABLE IF NOT EXISTS 迁移，零数据改动；不改 StageRun/legacy 语义。2026-11-11 合 main 时为避免与已发布的配置同步组重号，本组由 G-KP 改为 G-LH。2026-11 起 `/api/tasks/{id}/comments` 这一层 HTTP 适配被删除（D4），唯一入口是 `/api/tasks/{id}/activities`：Router 在同一事务里落用户留言并决定这一轮走 workflow 还是直连回复（G-LN）。"
-    boundary: "留言持久化与 `/activities` HTTP 接口；不新增鉴权，steer/恢复留 WP-03，不做跨节点接管。"
+    why: "约定三件：①同一 (task_id, comment_id) 同事务写入 task_activities + continue_requests，重复提交同 author/body 返回原记录，异体返回 conflict；②留言带 workflow_choice（specified/disabled/empty，specified 必须带 workflow_version_id）落库到 activity；③任务为终态（success/fail/cancelled）时 ContinueRequest 直接 blocked。存量库靠 CREATE TABLE IF NOT EXISTS 迁移，零数据改动；不改 StageRun/legacy 语义。2026-11-11 合 main 时为避免与已发布的配置同步组重号，本组由 G-KP 改为 G-LH。2026-12 起 `/api/tasks/{id}/comments` 与 `/api/tasks/{id}/activities` 这两层 HTTP 适配被删除，唯一入口是 `/api/tasks/{id}/messages`（POST 落留言、GET 拉列表、DELETE 撤排队）：Router 在同一事务里落用户留言并决定这一轮走 workflow 还是直连回复（G-LN）。"
+    boundary: "留言持久化与 `/messages` HTTP 接口；不新增鉴权，steer/恢复留 WP-03，不做跨节点接管。"
     files:
       - server/internal/kanban/types.go
       - server/internal/kanban/task_store_migrate.go
@@ -7408,14 +7408,16 @@ groups:
       - server/internal/kanban/service_comments.go
       - server/internal/kanban/service_comment_store_test.go
       - server/internal/api/http_activities.go
+      - server/internal/api/http_task_messages.go
       - server/internal/api/http_activities_test.go
       - server/internal/api/http_routes.go
     tests:
       - server/internal/kanban/service_comment_store_test.go
       - server/internal/api/http_activities_test.go
+      - server/internal/api/http_task_messages_test.go
     anchors:
       - 'server/internal/kanban/task_store_comments.go:func (s *TaskStore) PostComment(ctx context.Context, in PostCommentInput)'
-      - 'server/internal/api/http_activities.go:func (h *HTTPHandler) handleTaskActivitiesCreate'
+      - 'server/internal/api/http_task_messages.go:func (h *HTTPHandler) handleTaskMessageCreate'
   # ── Workflow 领域模型（WP-05）：Version/Draft/Run/NodeRun + DAG/Loop 引擎 ──
   - id: G-LI
     title: Workflow 领域模型：不可变 Version、Draft CAS、Run 快照与 DAG/Loop 引擎（WP-05）
@@ -8449,6 +8451,7 @@ groups:
     boundary: "P0 只管「Router 能想、能记账」：不 apply `say`/`run_workflow`/`message_agent`/`ask_user`/`silent`/`deliver`，不写占位活动，不改 WorkflowRun，不做 `router_task_state` 守卫，不写前端调度记录面板，不做 P2 触发。P1 才接入路由与执行；`route`/`coordinate` 当前显式不处理，避免「以为已接管实际没接管」。不改 workflow 引擎/DAG/Loop/HumanGate 语义（G-LE/G-LI），不改历史任务转换（G-LK）。`server/internal/agent/pool.go`、`pool_open.go` 与 `server/internal/agent/proxy/`、`AGENTS.md` 同时带着并行的 compact-strip proxy 改动，**本组只认领其中的 Router 工具装配与 tool-policy 透传**，proxy 主体与 AGENTS 重写不属于 G-LP。"
     files:
       - server/internal/kanban/router_types.go
+      - server/internal/kanban/router_config.go
       - server/internal/kanban/router_brief.go
       - server/internal/kanban/router_prompt.go
       - server/internal/kanban/router_prompt.md
@@ -8519,7 +8522,7 @@ groups:
     anchors:
       - server/internal/kanban/router_service.go:Enqueue
       - server/internal/kanban/router_service_sessions.go:func (rs *RouterService) runRouterTurn(
-      - server/internal/kanban/router_types.go:func (c RouterConfig) Normalized() RouterConfig
+      - server/internal/kanban/router_config.go:func (c RouterConfig) Normalized() RouterConfig
       - server/internal/kanban/router_tools.go:const routerActionBodyMaxBytes = 4 * 1024
       - server/internal/kanban/router_brief.go:func buildSituationBrief(
       - server/internal/kanban/schema.go:UNIQUE(task_id, turn_id)
@@ -8784,7 +8787,7 @@ groups:
       - 'server/internal/kanban/activity_service_turns.go:func (s *ActivityService) runTurn('
       - 'server/internal/kanban/service_activities.go:func (s *Service) WaitActivityTurnsIdle('
       - 'server/internal/kanban/service_activities.go:svc.SetTurnTracker(&s.activityTurns)'
-      - 'server/internal/kanban/workflow_driver_loop.go:if status == StatusPending && currentStatus == StatusRunning && !hasSuspendedNode(run) {'
+      - 'server/internal/kanban/workflow_driver_loop.go:if status == StatusPending && currentStatus == StatusRunning && !settled && !hasSuspendedNode(run) {'
       - 'server/internal/api/ws_test.go:svc.WaitRunflowIdle(waitCtx, root.ID, detail.Task.ID)'
       # G-WTQ：Activity 消息栈退役，转录消息不再有页脚与工作流名徽标。
       - 'web/src/components/task/useWorkflowNames.ts:export function useWorkflowNames('
@@ -8876,6 +8879,7 @@ groups:
       - server/internal/kanban/activity_store.go
       - server/internal/kanban/activity_service_dispatch.go
       - server/internal/kanban/router_types.go
+      - server/internal/kanban/router_config.go
       - server/internal/kanban/router_service.go
       - server/internal/kanban/router_route_test.go
       - server/internal/kanban/router_agent_override_test.go
@@ -8956,7 +8960,7 @@ groups:
       - 'server/internal/kanban/router_instruction_recovery.go:Effort: selection.Effort'
       - 'server/internal/kanban/router_types.go:// Agent 是本轮用户显式选择的 Router Agent；空值沿用 RouterConfig.Agent。'
       - 'server/internal/kanban/router_types.go:// Model 是本轮用户显式选择的 Router 模型；空值沿用 RouterConfig.Model。'
-      - 'server/internal/kanban/router_types.go:func (c RouterConfig) WithSelection(agent, model, effort string) RouterConfig {'
+      - 'server/internal/kanban/router_config.go:func (c RouterConfig) WithSelection(agent, model, effort string) RouterConfig {'
       - 'server/internal/kanban/router_service.go:config := rs.service.RouterConfig().Normalized().WithSelection(trigger.Agent, trigger.Model, trigger.Effort)'
 
 
@@ -9059,10 +9063,12 @@ groups:
       - server/internal/kanban/router_r0_guard_test.go
       - server/internal/kanban/router_route_test.go
       - server/internal/kanban/router_service.go
+      - server/internal/kanban/router_service_route.go
       - server/internal/kanban/router_service_sessions.go
       - server/internal/kanban/router_store.go
       - server/internal/kanban/router_tools.go
       - server/internal/kanban/router_types.go
+      - server/internal/kanban/router_config.go
       - server/internal/kanban/task_store_router_guards.go
       - server/internal/kanban/task_store_workflow_comments.go
       - cli/cmd/mindfs.go
@@ -9077,11 +9083,11 @@ groups:
     anchors:
       - 'server/internal/kanban/router_store.go:func (s *RouterStore) ClaimAppliedSeq('
       - 'server/internal/kanban/router_tools.go:var errRouterEmptyDecision = errors.New('
-      - 'server/internal/kanban/router_service.go:func (rs *RouterService) finishRouteTurn('
+      - 'server/internal/kanban/router_service_route.go:func (rs *RouterService) finishRouteTurn('
       - 'server/internal/kanban/router_service.go:if synthErr != nil {'
       - 'server/internal/kanban/router_route_dispatch_test.go:func TestRouterRouteEmptyFinalTextFailsVisibly('
       - 'server/internal/kanban/router_service_recovery.go:func (rs *RouterService) finishModelFailure('
-      - 'server/internal/kanban/router_types.go:defaultRouterTurnTimeout = 90 * time.Second'
+      - 'server/internal/kanban/router_config.go:defaultRouterTurnTimeout = 90 * time.Second'
       - 'server/internal/kanban/activity_service_dispatch.go:s.scheduleInstructions(ctx, task, userAct.ID)'
       - 'server/internal/kanban/activity_service_turns.go:errors.Is(err, ErrWorkflowTurnActive)'
 
@@ -9373,7 +9379,7 @@ groups:
       - 'server/internal/kanban/service_activity_broadcast.go:func (s *Service) broadcastActivityUpdated('
       - 'server/internal/kanban/workflow_driver.go:emitGateWaitingRouterEvent'
       - 'server/internal/kanban/workflow_recovery.go:s.emitStartupReconcileRouterEvent(ctx, store, b.runID'
-      - 'server/internal/kanban/workflow_runtime.go:s.emitOperatorOutcomeRouterEvent(ctx, store, run.ID, status)'
+      - 'server/internal/kanban/workflow_runtime.go:s.emitOperatorOutcomeRouterEvent(ctx, store, run.ID, taskEvent)'
 
   # ── Router coordinate 消费（T7）：事件循环、预算、运行期汇报回合 ───────────
   - id: G-MI
@@ -9899,16 +9905,16 @@ groups:
 
   # ── Router 工具句柄按轮路由 + deliver 前置闸门（「已转交」假动作）─────────────
   - id: G-MR
-    title: Router 工具句柄按轮路由 + deliver_to_active_run 前置目标闸门
+    title: Router 工具句柄按轮路由 + send_to_node 前置目标闸门
     kind: fix
     symptom: "用户在任务里回答停住的节点，Router 回一句「（已转交，无其他动作。）」，但没有任何动作：`continue_requests` 与 `outbox_items` 零行，被投递的节点从未被唤醒。两个独立根因叠加：① Router 会话在 agent pool 里按 `router-<taskID>` 长期存活，CLI 只在 OpenSession 时注册一次进程内 MCP 工具；把本轮的 routerToolEnv（collector + brief）直接闭包进注册的 handler，第二轮起所有工具调用都写进第一轮的 collector —— 本轮 collector 永远为空，`synthesizeActions` 只能把最终文本合成一条 say，deliver 从未被校验也从未被应用；决策 seq 跨轮累加（0；1,2；3,4,5）是它的指纹，同一原因让 `router_inspect_run` 恒报 no workflow run。② 即便句柄正确，`deliver_to_active_run` 在 0 个活动节点时也无脑回 recorded，回合末尾 `validateRouterActions` 以「deliver requires exactly one active node, got 0」把整条决策 rejected → `fallbackRoute` 回落旧路径 → `PrepareNewUserTurn(supersede=true)` 冻结当前 Run（线上 `run-be0aa7f7228a67a7` 四个节点全 cancelled，用户 04:16 的整轮勘察结论连同节点一起作废），用户看到的是「回答被吞 + 任务被重开」。"
-    why: "用户 2026-11-19 直接要求修掉「转交了什么？我没有看到任何动作」。必须保留：① 注册给 CLI 的句柄只认工具名，调用时现查**本轮**实现（`routerToolBindings`，按 root+`router-<taskID>` 缓存在 AppContext，`RunRouterTurn` 每轮 `Set`，`CloseRouterSession` 摘表）；会话复用与工具注册次数都不变，只把「实现」与「句柄」分开。② deliver 的目标闸门必须在**工具里**、不能在回合结束后的校验里：`session_open.go` 把 handler 错误作为 `ErrorResult` 回给模型，模型当轮就能改口成 `router_say`/`router_ask_user`；而校验拒绝发生在回合之后，只会触发破坏性的 fallbackRoute。闸门口径与 spec 一致（「活动执行状态与可投递目标分别表达，0/多目标需明确说明」）：唯一活动节点放行；多节点要求显式 node_id 或 broadcast（G-XV 扩展；本组落地时先报「不能扇出」）；0 节点再分辨是停在 HumanGate（报「普通留言不能替代批准/驳回」）还是停在 blocked 的 Agent 节点（报「重试该节点才会把答复带进去」）。③ 运行期事件回合必须在闸门之前短路：那是「这类回合根本不允许执行类动作」，与「这一轮没有投递目标」是两回事，报成后者会掩盖运行期动作白名单的明确拒绝。"
+    why: "用户 2026-11-19 直接要求修掉「转交了什么？我没有看到任何动作」。必须保留：① 注册给 CLI 的句柄只认工具名，调用时现查**本轮**实现（`routerToolBindings`，按 root+`router-<taskID>` 缓存在 AppContext，`RunRouterTurn` 每轮 `Set`，`CloseRouterSession` 摘表）；会话复用与工具注册次数都不变，只把「实现」与「句柄」分开。② send_to_node 的目标闸门必须在**工具里**（原 deliver_to_active_run 已退役，闸门随动作迁移）、不能在回合结束后的校验里：`session_open.go` 把 handler 错误作为 `ErrorResult` 回给模型，模型当轮就能改口成 `router_say`/`router_ask_user`；而校验拒绝发生在回合之后，只会触发破坏性的 fallbackRoute。闸门口径与 spec 一致（「活动执行状态与可投递目标分别表达，0/多目标需明确说明」）：唯一活动节点放行；多节点要求显式 node_id（广播已退役，见 G-XV）；0 节点再分辨是停在 HumanGate（报「普通留言不能替代批准/驳回」）还是停在 blocked 的 Agent 节点（报「重试该节点才会把答复带进去」）。③ 运行期事件回合必须在闸门之前短路：那是「这类回合根本不允许执行类动作」，与「这一轮没有投递目标」是两回事，报成后者会掩盖运行期动作白名单的明确拒绝。"
     boundary: "只修「假动作」与「破坏性回落」两处，不实现「把留言投递到 waiting_user 的 Agent 节点」（D3/D4 冻结的投递语义只覆盖活动/排队节点；让答复真正进入停住的节点需要 retry-with-message，是新的产品语义）。不改 `validateRouterActions` 的既有判据（它仍是最后一道闸），不改 coordinate 的动作白名单/预算/幂等，不动 `router_prompt.md`，不新增 HTTP 端点，不改生产 `router.mode`。"
     files:
       - server/internal/api/router_runtime.go
       - server/internal/api/appcontext.go
       - server/internal/kanban/router_tools.go
-      - server/internal/kanban/router_tools_delivery.go
+      - server/internal/kanban/router_tools_node_control.go
     tests:
       - server/internal/api/router_runtime_bindings_test.go
       - server/internal/kanban/router_tools_delivery_test.go
@@ -9918,10 +9924,10 @@ groups:
       - 'server/internal/api/router_runtime.go:bindings.Set(req.Tools)'
       - 'server/internal/api/router_runtime.go:s.dropRouterToolBindings(rootID, sessionKey)'
       - 'server/internal/api/appcontext.go:routerTools map[string]*routerToolBindings'
-      - 'server/internal/kanban/router_tools_node_control.go:sendToNodeStatusError(nodeID, card.Status)'
-      - 'server/internal/kanban/router_tools_node_control.go:func sendToNodeStatusError(nodeID, status string) error {'
+      - 'server/internal/kanban/router_tools_node_control.go:sendToNodeStatusError(nodeID, card.Status, card.PendingReason)'
+      - 'server/internal/kanban/router_tools_node_control.go:func sendToNodeStatusError(nodeID, status, pendingReason string) error {'
       - 'server/internal/kanban/router_tools_specs.go:if isRuntimeEventBrief(e.brief) {'
-      - 'server/internal/kanban/router_tools_node_control.go:case RunflowNodeWaitingUser:'
+      - 'server/internal/kanban/router_tools_node_control.go:if status == RunflowNodePending && workflowNodeAwaitingUser(pendingReason) {'
       - 'server/internal/api/router_runtime_bindings_test.go:func TestRouterToolBindingsFollowCurrentTurn('
       - 'server/internal/kanban/router_tools_delivery_test.go:func TestSendToNodeHandlesBlockedAndNonAgentTargets(t *testing.T) {'
       - 'server/internal/kanban/router_tools_delivery_test.go:blocked_agent_node_explains_ask'
@@ -9931,7 +9937,7 @@ groups:
     title: 任务详情面板展示收口（总结不截断、结算由 Router 压缩、运行视图只显示增量信息、会话入口图标化、移动端长面板可滚）
     kind: fix
     symptom: "任务详情面板五处展示问题（用户 2026-11-19 报告，任务 #87）：① 总结被截断 —— 线上 17 条活动行 summary 长度恰好 1201 字符、末尾带「…」，句子停在一半。② 总结与节点原文没有区别 —— 结算文案就是最后一个成功 Agent 节点 output 的原样搬运。③ 运行视图里又是同一段原文 —— 详情去会话里看就好。④ 独立的「工作流会话」文字胶囊多余 —— 运行视图里已有逐节点入口（该独立入口已于 2026-11-19 整体删除，逐节点入口改为会话列表同款图标，见 G-MV）。⑤ 移动端长面板被限制滚动，运行视图在可见区外。另有一处状态回归：一轮回复完成后任务卡片写着「未开始」而不是「待审核」。"
-    why: "必须保留：① 截断只该发生在把正文喂给**模型**的地方（brief 有字节上限），落到任务详情的总结是全文；仅保留 20000 字符的病态输出兜底（单节点吐几 MB 转录时不让一行活动撑爆任务库与 WS 广播）。② 结算先写原文（任何时刻都有可见结果），再由与 Router 同一 agent/model（effort=low）的一次性回合压成 1–3 句，CAS 换掉「还是它读到的那个值」的两行（活动 summary + 任务 result_summary）—— 操作员改判、下一轮结算、暂停/完成一律赢；失败/超时/空/过长/等同原文一律落结构化提示，不再写入节点原文（G-WP 收紧：原文不得进入任务流）。重复结算（审批继续、启动对账）按 (activity, raw) 复用压缩结果，绝不把压缩结果盖回原文再压一次。刻意不走 Router 每任务 lane（单飞串行，再排队会和正在跑的回合互等）。提示词里的「用户这一轮的要求」必须回溯到真正的用户留言（Route 路径看 ReplyToID，legacy 路径按列表位置回溯）——结算时回复自己的 body 已被清空。③ 运行视图不再重复展示 summary/result/message/text/title/detail 与字符串 output（那是回复原文），只留 changes 变更清单、verification 等扁平字段、耗时（started_at→finished_at，缺端点/非法/倒挂一律不显示）、第 N 次尝试、错误与 HumanGate 的 prompt（审批问题本身）。④ 运行视图不再重复总结原文，会话入口只留逐节点图标 —— 独立的 WorkflowSessionJump 已在 G-MV 中整体删除，文字只进 title/aria-label。⑤ 移动端卡片高度必须扣掉顶栏 36px 与上下 padding 20px（遮罩从 top:36px 起，旧规则按整屏封顶会让卡片底部 36px+ 露在可见区外），滚动容器加 overscroll-behavior: contain。⑥ 没有 Run 可投影的回合（Router say/ask_user、直连会话）回话后任务头停在 waiting_user（待审核），不能退回 pending —— 暂停与终态不复活。"
+    why: "必须保留：① 截断只该发生在把正文喂给**模型**的地方（brief 有字节上限），落到任务详情的总结是全文；仅保留 20000 字符的病态输出兜底（单节点吐几 MB 转录时不让一行活动撑爆任务库与 WS 广播）。② 结算先写原文（任何时刻都有可见结果），再由与 Router 同一 agent/model（effort=low）的一次性回合压成 1–3 句，CAS 换掉「还是它读到的那个值」的两行（活动 summary + 任务 result_summary）—— 操作员改判、下一轮结算、暂停/完成一律赢；失败/超时/空/过长/等同原文一律落结构化提示，不再写入节点原文（G-WP 收紧：原文不得进入任务流）。重复结算（审批继续、启动对账）按 (activity, raw) 复用压缩结果，绝不把压缩结果盖回原文再压一次。刻意不走 Router 每任务 lane（单飞串行，再排队会和正在跑的回合互等）。提示词里的「用户这一轮的要求」必须回溯到真正的用户留言（Route 路径看 ReplyToID，legacy 路径按列表位置回溯）——结算时回复自己的 body 已被清空。③ 运行视图不再重复展示 summary/result/message/text/title/detail 与字符串 output（那是回复原文），只留 changes 变更清单、verification 等扁平字段、耗时（started_at→finished_at，缺端点/非法/倒挂一律不显示）、第 N 次尝试、错误与 HumanGate 的 prompt（审批问题本身）。④ 运行视图不再重复总结原文，会话入口只留逐节点图标 —— 独立的 WorkflowSessionJump 已在 G-MV 中整体删除，文字只进 title/aria-label。⑤ 移动端卡片高度必须扣掉顶栏 36px 与上下 padding 20px（遮罩从 top:36px 起，旧规则按整屏封顶会让卡片底部 36px+ 露在可见区外），滚动容器加 overscroll-behavior: contain。⑥ 没有 Run 可投影的回合（Router say/ask_user、直连会话）回话后任务头收口到 pending（待处理）—— 暂停与终态不复活。"
     boundary: "只改展示与结算文案：不动 activity/事件/决策的数据模型，不新增 HTTP 端点，不改路由与权限，不改 coordinator（coordinate 模式）的动作白名单/预算/幂等，不改 workflow 引擎的投影语义（有 Run 的回合仍按 taskStatusFromRun 投影）。压缩只影响文案，不宣称提升任务正确性；进程重启后 compressedReplies 丢失，最坏多压一次。移动端修复只针对 PanelShell 的 max-width:640px 分支。"
     files:
       - server/internal/kanban/service_activity_output_text.go
@@ -9979,8 +9985,8 @@ groups:
       - 'server/internal/api/workflow_llm.go:func NewWorkflowSummaryCompressor('
       - 'server/internal/api/workflow_llm.go:func (c workflowLLMClient) Compress('
       - 'server/app/workspace_build.go:services.Kanban.SetSummaryCompressor(api.NewWorkflowSummaryCompressor('
-      - 'server/internal/kanban/activity_service_task_status.go:func (s *ActivityService) markTurnTaskWaitingUser('
-      - 'server/internal/kanban/activity_route_apply.go:s.markTurnTaskWaitingUser(ctx, task.ID)'
+      - 'server/internal/kanban/activity_service_task_status.go:func (s *ActivityService) markTurnTaskPending('
+      - 'server/internal/kanban/activity_route_apply.go:s.markTurnTaskPending(ctx, task.ID)'
 
       - 'web/src/components/task/runTimelinePayload.ts:const PROSE_KEYS = ["summary", "result", "message", "text", "title", "detail"];'
       - 'web/src/components/task/runTimelineModel.ts:export function nodeRunDurationMs('
@@ -9991,17 +9997,16 @@ groups:
 
   # ── Router：用户答复回填停住的 Agent 节点（answer_waiting_node） ──
   - id: G-MT
-    title: 用户答复真正落进停住的 Agent 节点（answer_waiting_node = 带答复重跑 + 可见回执）
+    title: 用户答复真正落进停住的 Agent 节点（router_answer_ask = 带答复重跑 + 可见回执）
     kind: feature
     symptom: "线上 task_2ea72d70e560f8e3：节点 `input` 因为「选 A 还是 B」停在 waiting_user，用户回「我希望是A」，Router 回一句「（已转交，无其他动作。）」，此后什么都没有发生。两个结构性缺口叠加：`deliver_to_active_run` 的投递只在节点回合**结束**时由 `reconcileWorkflowCommentsAfterNodeRun` 消费（还要求该行 NodeRunSuccess），停住的节点没有在跑的回合，留言永远等不到投递；`POST .../retry` 能重开 waiting_user 节点但不带任何消息，用户答了也没人看。G-MR 修掉「假动作」之后模型只能诚实地报「无法转交：……请改用 retry / 直接说明」，答复依然进不了节点 —— 这就是用户 2026-11-19 指出的「仍然存在的产品缺口」。"
-    why: "必须保留：① 答复 = attempt+1 的**带消息重跑**，不是投递：新 NodeRun 继承原行的 SessionKey（接得上该节点自己的上下文）并把答复写进 `Input[\"user_answer\"]`（附 `user_answer_activity_id` 溯源），之后走既有生命周期（worktree → 单回合 → envelope → 终态投影 → 下游推进）—— 不新增执行路径，也不绕过引擎。② 目标解析唯一且宁缺毋滥：工具在**当轮**就把 NodeRunID 钉进动作，apply 只认这个 ID（回合之间状态可能已变，到时再挑会挑到别的节点）；多个候选且没给 node_id 时报错列出候选，绝不扇出、绝不猜。③ 「停没停」以 Run 投影为准：NodeRun 重试不改写原行，历史行会永久停在 waiting_user，只认 `run.NodeStates[node] == waiting_user` 才允许答复（否则答复过的节点会被反复当成候选）。④ 幂等必须早于任何「目标还能不能答复」判定 —— apply 成功而游标没推进的重放，原节点已不在 waiting_user，晚一步判就会报错。判据本身见 G-WF：按 `user_answer_activity_id` 判同一答复，`PrevAttemptID` 后继行判据已被证伪（会吞掉新答复）。⑤ 可见回执：占位回复原地改写成「已把你的答复交给「X」节点，正在带着答复重跑。」，失败落 failed 并显示原因 —— 用户抱怨的正是「转交了但什么都没发生」，静默成功与静默失败都不可接受。⑥ 闸门必须在**工具里**：handler 错误以 ErrorResult 回给模型，模型当轮就能改口问用户；而回合后的 `validateRouterActions` 拒绝会触发破坏性的 fallbackRoute（冻结当前 Run）。运行期事件回合在闸门之前短路，让 `validateRuntimeEventActions` 去说「这类回合根本不允许执行类动作」。⑦ HumanGate 不走这条路：审批只能 approve/reject，普通答复不能代替。"
-    boundary: "不做「把留言投递进正在运行的回合」（steer 语义未变，deliver 仍只覆盖活动/排队节点）；不覆盖 loop 内部节点（与既有「loop 内 human_gate 拒绝」一致）；不改 retry 端点语义、不改 coordinate 的动作白名单/预算（运行期事件回合明确拒绝该动作）；不新增 HTTP 端点；不改生产 `router.mode`。不宣称答复能让节点必然成功 —— 节点仍可能再次 waiting_user/blocked，答复只是给了它一次带上下文的重跑；也不保证会话上下文完整（SessionKey 沿用原行，若原会话已被清理则退化为新会话）。"
+    why: "必须保留：① 答复 = attempt+1 的**带消息重跑**，不是投递：新 NodeRun 继承原行的 SessionKey（接得上该节点自己的上下文）并把答复写进 `Input[\"user_answer\"]`（附 `user_answer_activity_id` 溯源），之后走既有生命周期（worktree → 单回合 → envelope → 终态投影 → 下游推进）—— 不新增执行路径，也不绕过引擎。② 目标解析唯一且宁缺毋滥：工具在**当轮**就把 NodeRunID 钉进动作，apply 只认这个 ID（回合之间状态可能已变，到时再挑会挑到别的节点）；多个候选且没给 node_id 时报错列出候选，绝不扇出、绝不猜。③ 「停没停」以 Run 投影为准：NodeRun 重试不改写原行，历史行会永久停在旧状态，只认最新行 pending 且处于 awaiting-user 才允许答复（否则答复过的节点会被反复当成候选）。④ 幂等必须早于任何「目标还能不能答复」判定 —— apply 成功而游标没推进的重放，原节点已不在待答复状态，晚一步判就会报错。判据本身见 G-WF：按 `user_answer_activity_id` 判同一答复，`PrevAttemptID` 后继行判据已被证伪（会吞掉新答复）。⑤ 可见回执：占位回复原地改写成「已把你的答复交给「X」节点，正在带着答复重跑。」，失败落 failed 并显示原因 —— 用户抱怨的正是「转交了但什么都没发生」，静默成功与静默失败都不可接受。⑥ 闸门必须在**工具里**：handler 错误以 ErrorResult 回给模型，模型当轮就能改口问用户；而回合后的 `validateRouterActions` 拒绝会触发破坏性的 fallbackRoute（冻结当前 Run）。运行期事件回合在闸门之前短路，让 `validateRuntimeEventActions` 去说「这类回合根本不允许执行类动作」。⑦ HumanGate 不走这条路：审批只能 approve/reject，普通答复不能代替。"
+    boundary: "不做「把留言投递进正在运行的回合」（直递与 steer 已随计划 24 章退役，投递只覆盖活动/排队节点）；不覆盖 loop 内部节点（与既有「loop 内 human_gate 拒绝」一致）；不改 retry 端点语义、不改 coordinate 的动作白名单/预算（运行期事件回合明确拒绝该动作）；不新增 HTTP 端点；不改生产 `router.mode`。不宣称答复能让节点必然成功 —— 节点仍可能再次停住/blocked，答复只是给了它一次带上下文的重跑；也不保证会话上下文完整（SessionKey 沿用原行，若原会话已被清理则退化为新会话）。"
     files:
       - server/internal/kanban/router_types.go
       - server/internal/kanban/router_tools.go
       - server/internal/kanban/router_tools_answer.go
       - server/internal/kanban/router_tools_schema.go
-      - server/internal/kanban/router_tools_delivery.go
       - server/internal/kanban/router_prompt.md
       - cli/cmd/startup.go
       - cli/cmd/mindfs.go
@@ -10031,7 +10036,7 @@ groups:
       - 'server/internal/kanban/router_tools_node_control.go:answer the pending Ask with router_answer_ask using its ask_id/node_id'
       - 'server/internal/kanban/workflow_node_answer.go:func (s *Service) AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID, runflowNodeID, body, activityID string) (RunflowNode, bool, error) {'
       - 'server/internal/kanban/workflow_node_answer.go:if prior != nr.ID && (prior != "" || strings.TrimSpace(got) != activityID) {'
-      - 'server/internal/kanban/workflow_node_answer.go:if latest, ok := latestRunflowNodeOf(runs, nr.NodeID); ok && latest.Status != RunflowNodeWaitingUser {'
+      - 'server/internal/kanban/workflow_node_answer.go:if latest, ok := latestRunflowNodeOf(runs, nr.NodeID); ok && (latest.Status != RunflowNodePending || !workflowNodeAwaitingUser(latest.PendingReason)) {'
       - 'server/internal/kanban/task_store_workflow_runtime.go:func (s *TaskStore) CreateAnsweredRunflowNode(ctx context.Context, run *Runflow, original RunflowNode, answer, activityID string) (RunflowNode, bool, error) {'
       - 'server/internal/kanban/task_store_workflow_runtime.go:next.Input["user_answer"] = strings.TrimSpace(answer)'
       - 'server/internal/kanban/workflow_node_executor.go:prompt = withUserAnswerPrompt(ctx, store, runflowNode, prompt)'
@@ -10057,6 +10062,7 @@ groups:
       - server/internal/kanban/activity_service_turns.go
       - server/internal/kanban/router_brief.go
       - server/internal/kanban/router_service.go
+      - server/internal/kanban/router_service_route.go
       - server/internal/kanban/router_types.go
       - server/internal/kanban/task_store.go
     tests:
@@ -10073,7 +10079,7 @@ groups:
       - 'server/internal/kanban/task_store.go:DELETE FROM runflow_events WHERE run_id IN (SELECT id FROM runflows WHERE task_id = ?)'
       - 'server/internal/kanban/task_store.go:"task_activities",'
       - 'server/internal/kanban/router_service_recovery.go:[router] failed task=%s decision=%s latency_ms=%d apply_mode=%v cause=%s'
-      - 'server/internal/kanban/router_service.go:[router] applied task=%s decision=%s actions=%d kinds=%s latency_ms=%d'
+      - 'server/internal/kanban/router_service_route.go:[router] applied task=%s decision=%s actions=%d kinds=%s latency_ms=%d'
       - 'server/internal/kanban/router_types.go:func routerActionKinds(actions []RouterAction) string {'
       - 'server/internal/kanban/activity_service_worker_fallback_test.go:func TestActivityService_NoWorkflowsFailsForSpecifiedChoice(t *testing.T) {'
       - 'server/internal/kanban/router_brief_trigger_body_test.go:func TestSituationBrief_TriggerUserMessageIsNotCutAtActivityExcerpt(t *testing.T) {'
@@ -10323,7 +10329,7 @@ groups:
     title: 已结算的 Run（全节点终态）不再算「活动执行」，Router 不会把用户卡在「先结算 Run」
     kind: fix
     symptom: "用户 2026-11-19 在任务 #88「收尾」上连续发留言，Router 只回「请先结算 Run / 批准或驳回」，而界面上没有「结算 Run」入口、也没有待批卡片，用户原话「这个权限的限制有点古怪 你应该先排查相关问题，我是在正常交互的 不应该被卡死」。现场：Run run-d3ef85eed889c18f 四节点全 success、末端 gate 已批准、任务行 waiting_user。"
-    why: "必须保留：`taskStatusFromRun` 把「全部节点 success」的 Run 投影成 `waiting_user`（待审核，用户点「完成」），`isActiveTaskStatus` 又把它算作活动执行，于是 Situation Brief 给已结算的 Run 挂上 `active_execution`（current_nodes 为空）。`validateRouterActions` 在 ActiveExecution 非空时硬拒 `run_workflow` 与 `message_agent`，`deliver_to_active_run` 要 1 个活动节点、`answer_waiting_node` 要有 waiting_user 节点，两者都不成立，Router 只剩 `router_say` —— 而 `PrepareNewUserTurn` 本来对 success 的 Run 显式放行下一轮，拦住用户的只有 brief。修复：`workflowRunHasOpenNodes` 只在图里还有状态不在 {success, skipped, fail, cancelled} 的节点（或 NodeStates 为空、投影还没写）时算未结算；brief 仅在 `isActiveTaskStatus(status) && (status == StatusPaused || workflowRunHasOpenNodes(run))` 时挂 ActiveExecution。暂停是操作员状态，即使节点全收齐也照旧挡新执行；gate 停在 waiting_user、agent 节点停住、节点在跑、刚建出来的 Run 全部照旧是活动执行；`unknown` 节点当时也算开放（需要操作员 retry/resume）。2026-11-20（G-NJ）按 #86 现场修正了这一条：unknown 行已经不在跑、也没有人会再推进这一轮，永久算开放只会把 Router 挡在门外，改为算已收尾，闸门同时看 NodeRun 行。"
+    why: "必须保留：`taskStatusFromRun` 把「全部节点 success」的 Run 投影成 `waiting_user`（待审核，用户点「完成」），`isActiveTaskStatus` 又把它算作活动执行，于是 Situation Brief 给已结算的 Run 挂上 `active_execution`（current_nodes 为空）。`validateRouterActions` 在 ActiveExecution 非空时硬拒 `run_workflow` 与 `message_agent`，`deliver_to_active_run` 要 1 个活动节点、`answer_waiting_node` 要有 waiting_user 节点，两者都不成立，Router 只剩 `router_say` —— 而 `PrepareNewUserTurn` 本来对 success 的 Run 显式放行下一轮，拦住用户的只有 brief。修复：`runflowHasOpenNodes` 只在图里还有状态不在 {success, skipped, fail, cancelled} 的节点（或 NodeStates 为空、投影还没写）时算未结算；brief 仅在 `isActiveTaskStatus(status) && runflowHasOpenNodes(run, runflowNodes)` 时挂 ActiveExecution。停住但有 open 节点的 Run 照旧挡新执行；gate 停在 waiting_user、agent 节点停住、节点在跑、刚建出来的 Run 全部照旧是活动执行；`unknown` 节点当时也算开放（需要操作员 retry/resume）。2026-11-20（G-NJ）按 #86 现场修正了这一条：unknown 行已经不在跑、也没有人会再推进这一轮，永久算开放只会把 Router 挡在门外，改为算已收尾，闸门同时看 NodeRun 行。"
     boundary: "不改活动执行与动作语义（ActiveExecution 的含义收窄为「真有可能变化的执行」，校验层一字未改）；不改 `briefRun.Status` 的任务级口径（仍是 waiting_user）；不解决历史 Run 的展示与结算入口，不做「结算 Run」这个产品动作；不覆盖 `unknown` 节点需要人工 retry 的展示引导（G-NJ 起 unknown 不再挡闸门，改为由 Router 读会话判断结果）；不改前端。"
     files:
       - server/internal/kanban/router_brief.go
@@ -10332,9 +10338,9 @@ groups:
     tests:
       - server/internal/kanban/router_brief_active_execution_test.go
     anchors:
-      - 'server/internal/kanban/router_brief.go:if isActiveTaskStatus(status) && (status == StatusPaused || runflowHasOpenNodes(run, runflowNodes)) {'
+      - 'server/internal/kanban/router_brief.go:if isActiveTaskStatus(status) && runflowHasOpenNodes(run, runflowNodes) {'
       - 'server/internal/kanban/router_brief_open_nodes.go:func runflowHasOpenNodes(run *Runflow, rows []RunflowNode) bool {'
-      - 'server/internal/kanban/router_brief.go:暂停是操作员状态，不是「这一轮跑完了」：暂停任务照旧挡新执行。'
+      - 'server/internal/kanban/router_brief.go:停住但有 open 节点的 Run 照旧挡新执行。'
   - id: G-NA
     title: Router 回合失败不再丢弃已记录的动作，超时对用户可见，brief 状态跟随 Run 投影
     kind: fix
@@ -10472,7 +10478,7 @@ groups:
     title: 一轮失败不封板、终态任务可「回到待审核」继续对话
     kind: fix
     symptom: "用户 2026-11-19 在任务 #91 上跑 workflow，execute 节点撞上游 502（insufficient credits），整条任务当场变成「失败/已结束」：详情面板输入框禁用、提示「任务已结束，无法继续留言」，看板卡片进「失败·取消」列，只能删卡重建 —— 用户原话「你的这个任务本身失败了 且无法继续对话和操作」「不要把一次失败的任务就扔进取消，这个逻辑不对」。反方向同样缺：点早了「完成」或误点「取消」之后，没有任何入口回到对话。"
-    why: "必须保留：(1) 一轮的成败不是任务的结论。`taskStatusFromRun` 把成功轮次留待审核，失败轮次落到 `pending`，不虚构用户待办，success / fail 只由显式动作（完成 / 取消）写入；一轮失败的证据仍在——Run 的 `ProjectStatusFromRun` 照旧是 fail,回复行照旧标 failed 并带失败原因,NodeRun 输出与账本原样保留。不这么改,一次 502 就等于封板。(2) 终态必须可逆：新增 `POST /api/tasks/{id}/reopen` → `Service.Reopen` → `TaskStore.ReopenTask`,把 status 改回 waiting_user、清 `completed_at`,上一轮的 Run / 回复 / 结果摘要全部保留(它们是证据),写一条 `reopened` 事件并广播;非终态调用幂等返回当前详情、不写事件。(3) 重开后要真能继续发消息：`PrepareNewUserTurn` 对**任何终态 Run**（success / fail / cancelled）都按「这是上一轮」放行新回合,不再冻结成 cancelled、不改写用户刚看到的回复;`briefTaskStatus` 在投影是终态而任务行不是时采信任务行,否则 Router 的 apply 闸门会拿旧 Run 结论把新留言判成「任务已结束」。(4) 两个入口都要有：详情面板头部与卡片终态分支各一个「回到待审核」键,卡片动作还要触发看板重拉（它在列之间挪位置,`applyTaskDetails` 搬不动卡片）。(5) 禁用提示要指路：`task.activity.disabled` 改为「任务已结束，无法继续留言。想接着聊就点上方『回到待审核』。」"
+    why: "必须保留：(1) 一轮的成败不是任务的结论。`taskStatusFromRun` 把成功轮次留待审核，失败轮次落到 `pending`，不虚构用户待办，success / fail 只由显式动作（完成 / 取消）写入；一轮失败的证据仍在——Run 的 `ProjectStatusFromRun` 照旧是 fail,回复行照旧标 failed 并带失败原因,NodeRun 输出与账本原样保留。不这么改,一次 502 就等于封板。(2) 终态必须可逆：新增 `POST /api/tasks/{id}/reopen` → `Service.Reopen` → `TaskStore.ReopenTask`,把 status 改回 pending、清 `completed_at`,上一轮的 Run / 回复 / 结果摘要全部保留(它们是证据),写一条 `reopened` 事件并广播;非终态调用幂等返回当前详情、不写事件。(3) 重开后要真能继续发消息：`PrepareNewUserTurn` 对**任何终态 Run**（success / fail / cancelled）都按「这是上一轮」放行新回合,不再冻结成 cancelled、不改写用户刚看到的回复;`briefTaskStatus` 在投影是终态而任务行不是时采信任务行,否则 Router 的 apply 闸门会拿旧 Run 结论把新留言判成「任务已结束」。(4) 两个入口都要有：详情面板头部与卡片终态分支各一个「回到待审核」键,卡片动作还要触发看板重拉（它在列之间挪位置,`applyTaskDetails` 搬不动卡片）。(5) 禁用提示要指路：`task.activity.disabled` 改为「任务已结束，无法继续留言。想接着聊就点上方『回到待审核』。」"
     boundary: "不改 `ProjectStatusFromRun`（Run 级仍是终态，结算回复、绑定闸门、按 Run 归属的逻辑一字未改）；不改取消语义（取消仍是操作员的决定，不在一轮结束后自动发生）；`fail` 状态词与列仍在（显式「取消/失败」路径和存量数据照旧渲染）；重开不重跑任何东西、不清空历史、不新建 Run，下一轮由用户留言触发；不覆盖「归档」任务的语义（归档由另一组负责，重开只清终态标记）。前端只加键与文案，不改对话视图结构。"
     files:
       - server/internal/kanban/workflow_engine.go
@@ -10501,8 +10507,8 @@ groups:
       - web/tests/task-button-gates.test.mjs
     anchors:
       - 'server/internal/kanban/workflow_engine.go:func taskStatusFromRun(run *Runflow) string {'
-      - 'server/internal/kanban/workflow_engine.go:if status == StatusSuccess {'
-      - 'server/internal/kanban/workflow_engine.go:if status == StatusFail || status == StatusCancelled {'
+      - 'server/internal/kanban/workflow_engine.go:if status == runflowStateFailed || status == StatusCancelled || status == StatusSuccess {'
+      - 'server/internal/kanban/workflow_engine.go:// Run 级结算（成功/失败/取消）都不直接落任务状态：成功要任务级验收，'
       - 'server/internal/kanban/service_user_turn.go:if isTerminalStatus(ProjectStatusFromRun(run)) || runflowEnded(run) {'
       - 'server/internal/kanban/router_brief_views.go:if isTerminalStatus(derived) {'
       - 'server/internal/kanban/task_store.go:func (s *TaskStore) ReopenTask(ctx context.Context, taskID string) error {'
@@ -10806,13 +10812,13 @@ groups:
     anchors:
       - 'server/internal/kanban/router_brief_open_nodes.go:func workflowNodeStateSettled(state string) bool {'
       - 'server/internal/kanban/router_brief_open_nodes.go:func runflowHasOpenNodes(run *Runflow, rows []RunflowNode) bool {'
-      - 'server/internal/kanban/router_brief.go:if isActiveTaskStatus(status) && (status == StatusPaused || runflowHasOpenNodes(run, runflowNodes)) {'
+      - 'server/internal/kanban/router_brief.go:if isActiveTaskStatus(status) && runflowHasOpenNodes(run, runflowNodes) {'
       - 'server/internal/kanban/router_brief_views.go:"unknown": 0}'
       - 'server/internal/kanban/router_brief_views.go:func latestRunflowNodeStatus(runflowNodes []RunflowNode) map[string]string {'
 
       - 'server/internal/kanban/workflow_recovery_projection.go:func (s *Service) projectRunflowStopped(ctx context.Context, store *TaskStore, runID string) error {'
       - 'server/internal/kanban/workflow_recovery_projection.go:func (s *Service) settleWorkflowReplyUnknown(ctx context.Context, store *TaskStore, runID string) {'
-      - 'server/internal/kanban/workflow_recovery.go:if len(plan.UnknownTaskIDs) > unknownBefore && !wake && !paused {'
+      - 'server/internal/kanban/workflow_recovery.go:if len(plan.UnknownTaskIDs) > unknownBefore && !wake {'
       - 'server/internal/kanban/router_read_session.go:routerReadSessionBlockMaxBytes = 8000'
       - 'server/internal/kanban/router_read_session.go:func (e *routerToolEnv) readSessionTool() RouterToolSpec {'
       - 'server/internal/kanban/router_read_session.go:session %s is not a session of this task'
@@ -10824,10 +10830,10 @@ groups:
       - 'server/internal/kanban/workflow_recovery_unknown_settled_test.go:func TestStartupRecoveryUnknownWritesProjectionAndSettlesReply(t *testing.T) {'
       - 'server/internal/kanban/router_read_session_test.go:func TestRouterReadSessionDefaultsToLatestTextBlock(t *testing.T) {'
       - 'server/internal/kanban/router_brief_open_nodes.go:func workflowLatestTopLevelRunflowNodes(rows []RunflowNode) map[string]RunflowNode {'
-      - 'server/internal/kanban/router_brief_open_nodes.go:func workflowUnknownBlocksRelease(row RunflowNode) bool {'
+      - 'server/internal/kanban/router_brief_open_nodes.go:func workflowMergeErrorBlocksRelease(row RunflowNode) bool {'
       - 'server/internal/kanban/workflow_recovery_projection.go:func (s *Service) backfillRunflowStopped(ctx context.Context, store *TaskStore, runID string) error {'
       - 'server/internal/kanban/workflow_recovery.go:if len(open) > 0 || wake {'
-      - 'server/internal/kanban/task_store_workflow_node_runs.go:func (s *TaskStore) ListRunflowIDsWithUnknownNodes(ctx context.Context) ([]string, error) {'
+      - 'server/internal/kanban/task_store_workflow_node_runs.go:func (s *TaskStore) ListRunflowIDsWithUnresolvedNodes(ctx context.Context) ([]string, error) {'
       - 'server/internal/kanban/router_brief_settled_test.go:func TestSituationBriefMergeUnknownRunflowNodeStillBlocksNewExecution(t *testing.T) {'
       - 'server/internal/kanban/workflow_recovery_projection_backfill_test.go:func TestStartupRecoveryBackfillsHistoricalRunProjection(t *testing.T) {'
       - 'server/internal/kanban/service_recover_startup.go:s.settleOrphanDirectReplies(ctx, store)'
@@ -12266,7 +12272,7 @@ groups:
 
       - 'server/internal/kanban/router_supervision_tools.go:Name:        "router_cancel_node"'
       - 'server/internal/kanban/workflow_runtime_router_cancel.go:func (s *Service) CancelRunflowForRouter(ctx context.Context, rootID, taskID, reason string) error {'
-      - 'server/internal/kanban/workflow_runtime_router_cancel.go:if _, err := s.setTaskStatus(ctx, rootID, task.ID, finalStatus, eventType, reason, false); err != nil {'
+      - 'server/internal/kanban/workflow_runtime_router_cancel.go:if _, err := s.setTaskStatus(ctx, rootID, task.ID, StatusPending, eventType, reason, false); err != nil {'
       - 'server/internal/kanban/router_supervision.go:defaultSupervisionMaxActionsPerRun = 12'
 
       - 'cli/cmd/startup.go:MaxActionsPerRun  *int    `json:"max_actions_per_run"`'
@@ -12400,7 +12406,7 @@ groups:
       - 'server/internal/kanban/router_brief.go:type RouterBriefNode struct {'
       - 'server/internal/kanban/router_brief.go:const briefNodeCardLimit = 16'
       - 'server/internal/kanban/router_brief_views.go:func briefNodeCards(run *Runflow, runflowNodes []RunflowNode) ([]RouterBriefNode, int) {'
-      - 'server/internal/kanban/router_brief_node_actions.go:func briefNodeActions(node WorkflowNode, status string, unverified bool) []string {'
+      - 'server/internal/kanban/router_brief_node_actions.go:func briefNodeActions(node WorkflowNode, status, pendingReason string, unverified bool) []string {'
       - 'server/internal/kanban/router_brief_views.go:func graphNodeModel(node WorkflowNode) string {'
       - 'server/internal/kanban/router_brief.go:Nodes              []RouterBriefNode `json:"nodes,omitempty"`'
       - 'server/internal/kanban/router_brief_cap.go:func trimRouterBriefNodeCards(brief *SituationBrief) bool {'
@@ -13738,7 +13744,7 @@ groups:
       - 'server/internal/kanban/service_terminate.go:func (s *Service) Terminate(ctx context.Context, in MoveInput) (TaskDetail, error) {'
       - 'server/internal/kanban/service_terminate.go:func (s *Service) SetSessionTurnCanceller(fn func(ctx context.Context, rootID, sessionKey string) error) {'
       - 'server/internal/kanban/service_terminate.go:func (s *Service) turnTerminationsRegistry() *TurnTerminations {'
-      - 'server/internal/kanban/workflow_runtime_router_cancel.go:func (s *Service) stopRunflowToWaitingUser(ctx context.Context, rootID, taskID, reason, eventType string) error {'
+      - 'server/internal/kanban/workflow_runtime_router_cancel.go:func (s *Service) stopRunflow(ctx context.Context, rootID, taskID, reason, eventType string) error {'
       - 'server/internal/kanban/activity_terminate.go:func (s *ActivityService) TerminateDirectTurn(ctx context.Context, task Task, reason string) {'
       - 'server/internal/kanban/activity_terminations.go:const terminatedTurnSummary = "已被用户终止；可以直接发消息重开一轮。"'
       - 'server/internal/kanban/activity_terminations.go:func (t *TurnTerminations) Consume(id string) bool {'
@@ -15381,9 +15387,9 @@ groups:
       新卡落地前 `closeRouterQuestionsBefore` 只收口同一任务里更早的 Router 卡
       （`session_key` 为空）：前端锁输入框读的是最早那张，旧卡留着用户就会点到过时
       的问题（#104 的形态）；会话里的提问卡不动 —— 它们归会话事件管，关掉会让那个
-      Agent 永远等不到 tool_result。HTTP 入口 `POST /api/tasks/{id}/activities/
-      {activityId}/answer` 按 `payload.source` 分流，会话卡由
-      `ErrQuestionSessionBound` 拒掉（答案属于那个会话，走 WS）。
+      Agent 永远等不到 tool_result。HTTP 入口 `POST /api/tasks/{id}/pending-asks/
+      {askId}/answer` 统一承接提问与审批的作答（提问 answer、审批 approve/reject，
+      caller token 一律 403），会话卡仍由 `ErrQuestionSessionBound` 拒掉（答案属于那个会话，走 WS）。
       合上游时整组消失，症状原样回归。
     files:
       - server/internal/kanban/activity_router_questions.go
@@ -15391,6 +15397,7 @@ groups:
       - server/internal/kanban/activity_store_questions.go
       - server/internal/api/http_activities.go
       - server/internal/api/http_routes.go
+      - server/internal/api/http_task_pending_ask_answer.go
       - web/src/components/session/AskUserQuestionCard.tsx
       - server/internal/kanban/service_turn_settled.go
       - server/internal/kanban/router_prompt.md
@@ -15407,8 +15414,8 @@ groups:
       - 'server/internal/kanban/activity_router_questions.go:if payload.Source != routerQuestionSource {'
       - 'server/internal/kanban/activity_store_questions.go:func (s *ActivityStore) SetQuestionCard(ctx context.Context, id, payloadJSON string) error {'
       - 'server/internal/kanban/activity_store_questions.go:func (s *ActivityStore) OpenRouterQuestionsByTask(ctx context.Context, taskID string) ([]*TaskActivity, error) {'
-      - 'server/internal/api/http_routes.go:r.Post("/api/tasks/{id}/activities/{activityId}/answer", h.handleTaskQuestionAnswer)'
-      - 'server/internal/api/http_activities.go:func respondQuestionAnswerError(w http.ResponseWriter, err error) {'
+      - 'server/internal/api/http_routes.go:r.Post("/api/tasks/{id}/pending-asks/{askId}/answer", h.handleTaskPendingAskAnswer)'
+      - 'server/internal/api/http_task_pending_ask_answer.go:func (h *HTTPHandler) handleTaskPendingAskAnswer(w http.ResponseWriter, r *http.Request) {'
       - 'web/src/components/task/TaskPendingAskCard.tsx:data-source={ask.source}'
       - 'web/src/components/session/AskUserQuestionCard.tsx:const routerCard = !sessionBound && !toolUseId;'
 
@@ -15511,7 +15518,7 @@ groups:
       - 'server/internal/kanban/service_task_runtime_status.go:func (s *Service) markTaskRuntimeRunning('
       - 'server/internal/kanban/service_task_runtime_status.go:func (s *Service) reconcileTaskRuntimeStatus('
       - 'server/internal/kanban/task_store_archive.go:func (s *TaskStore) TaskRuntimeSessionKeys('
-      - 'server/internal/kanban/service_session_follow.go:task.Status != StatusWaitingUser && task.Status != StatusPending'
+      - 'server/internal/kanban/service_session_follow.go:if err != nil || task.Status != StatusPending {'
       - 'server/internal/kanban/service_session_follow.go:s.reconcileTaskRuntimeStatus(ctx, store, taskID, sessionKey)'
       - 'server/internal/kanban/service_turn_settled.go:s.reconcileTaskRuntimeStatus(ctx, store, taskID, sessionKey)'
       - 'server/internal/kanban/workflow_engine.go:if hasRunning {'
@@ -16388,6 +16395,7 @@ groups:
       - server/internal/kanban/router_route_test.go
       - server/internal/kanban/router_prompt.md
       - server/internal/kanban/router_service.go
+      - server/internal/kanban/router_service_route.go
       - server/internal/kanban/router_coordinate_turn.go
       - docs/archive/plans/2026-11-24-router-summary-fidelity-and-turn-output.md
       - docs/archive/analysis/router-summary-problem-analysis.md
@@ -16408,7 +16416,7 @@ groups:
       - 'server/internal/kanban/router_action_turn_shape.go:func normalizeRouterActionOrder(actions []RouterAction) []RouterAction {'
       - 'server/internal/kanban/router_rejected_salvage.go:picked.Purpose = "summary"'
       - 'server/internal/kanban/router_rejected_salvage.go:"route-rejected:" + decision.ID'
-      - 'server/internal/kanban/router_service.go:rs.salvageRejectedTurnText(ctx, decision, actions, errText)'
+      - 'server/internal/kanban/router_service_route.go:rs.salvageRejectedTurnText(ctx, decision, actions, errText)'
       - 'server/internal/kanban/router_coordinate_turn.go:rs.salvageRejectedTurnText(ctx, decision, actions, errText)'
       - 'server/internal/kanban/router_tools.go:return normalizeRouterActionOrder(out)'
 
@@ -20332,6 +20340,7 @@ groups:
       - server/internal/kanban/router_rejected_salvage.go
       - server/internal/kanban/router_turn_repair.go
       - server/internal/kanban/router_service.go
+      - server/internal/kanban/router_service_route.go
       - server/internal/kanban/router_coordinate_turn.go
       - server/internal/kanban/service_completion.go
       - server/internal/kanban/service_completion_verifier.go
@@ -20358,7 +20367,7 @@ groups:
       - 'server/internal/kanban/task_card_prompts.go:(class = '''' OR class = ?)'
       - 'server/internal/kanban/service_completion_verifier_turn.go:ActivityClassProgress'
       - 'server/internal/kanban/router_turn_repair.go:const routerTurnRepairPrompt'
-      - 'server/internal/kanban/router_service.go:rs.repairRejectedTurn(ctx, config, promptHash, brief, decision, validationErr)'
+      - 'server/internal/kanban/router_service_route.go:rs.repairRejectedTurn(ctx, config, promptHash, brief, decision, validationErr)'
       - 'server/internal/kanban/router_coordinate_turn.go:decision.RouterSessionKey = result.SessionKey'
       - 'server/internal/kanban/router_rejected_salvage.go:ActivityClassDiagnostic'
       # G-WTQ：前端活动分类与诊断折叠区退役；needs_you 统一走 pending_asks，服务端分类锚点保留。
@@ -21435,7 +21444,7 @@ groups:
     boundary: "只改 Router 的工具闸门、Brief 组装与提示词；不改 WorkflowRun/NodeRun 的落库语义，不改 outbox 结算，不改任务状态投影。silent 归一既有的行为不变；HumanGate 仍只能由人审批。"
     files:
       - server/internal/kanban/router_tools.go
-      - server/internal/kanban/router_tools_delivery.go
+      - server/internal/kanban/router_tools_node_control.go
       - server/internal/kanban/router_brief.go
       - server/internal/kanban/router_brief_views.go
       - server/internal/kanban/router_prompt.md
@@ -21447,7 +21456,7 @@ groups:
     anchors:
       - 'server/internal/kanban/router_tools.go:func (c *routerTurnCollector) checkSingleTurnShape(action RouterAction) error'
 
-      - 'server/internal/kanban/router_tools_delivery.go:func validateDeliverRecipient(brief *SituationBrief, action RouterAction) error {'
+      - 'server/internal/kanban/router_tools_node_control.go:node %s is not in this run; known nodes: %s'
       - 'server/internal/kanban/router_brief.go:MaxActionsPerTurn int `json:"max_actions_per_turn"`'
       - 'server/internal/kanban/router_brief.go:type RouterBriefDelivery struct {'
       - 'server/internal/kanban/router_brief_views.go:// waiting / failed 必须按**每个节点的最新一次尝试**算'
@@ -22020,14 +22029,13 @@ groups:
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
   - id: G-WS
-    title: 留言投递可靠性：中途注入优先、结果不可判定不重放、未送达必须可见、水位兜底落库
+    title: 留言投递可靠性：未送达必须可见、结果不可判定不重放、水位兜底落库
     kind: feature
     symptom: "任务对话流里发一条留言，要么等了很久才在节点收尾时被看见；要么任务刚结束、留言直接消失，用户只看到自己那句话，没有任何『没送到』的提示；要么留言状态卡在 queued 但节点已经不在跑，反复重试。重启/崩溃后刷新页面，会话时间轴上的最后进展时间可能停在工具调用的间隙，看起来像卡住。"
-    why: "留言的送达路径原本只有一条：绑定运行中的节点，然后在节点收尾时消费。三个缺口各自会造成用户可见的坏结果 ——（1）节点跑很久时留言迟迟不生效，错失介入时机；（2）任务在收尾竞态里结束时，留言被标 blocked，但 blocked 没有任何后续投递路径，界面上不落卡片就等于凭空消失；（3）投递结果不可判定时若自动重发，同一句话会被说两遍，比丢一句更糟。因此实现为：适配器支持 steer 时在 agent loop 边界直送并立即离开 open 队列；明确拒绝则退回既有 FIFO；回执 unknown/传输错误标 unknown，永不自动重放，并落一张可见的『未送达』卡片让用户自己决定补发。水位部分：帧驱动的 30s 节流在工具调用间隙没有新帧可触发，库内诊断副本会落后；定时补写只是诊断与失败重试，不参与投递状态机。"
-    boundary: "只改看板留言的投递路径与水位补写；不改 pool/适配器的 steer 能力（当前无适配器实现，端口存在但恒回 rejected，行为等同旧路径）；不改留言的表结构与既有 open 状态集合；不改 Router 决策与节点收尾的 FIFO 语义。"
+    why: "留言的送达路径原本只有一条：绑定运行中的节点，然后在节点收尾时消费。三个缺口各自会造成用户可见的坏结果 ——（1）任务在收尾竞态里结束时，留言被标 blocked，但 blocked 没有任何后续投递路径，界面上不落卡片就等于凭空消失；（2）投递结果不可判定时若自动重发，同一句话会被说两遍，比丢一句更糟。实现为：明确拒绝则退回既有 FIFO，由 Router/节点收尾消费；回执 unknown/传输错误标 unknown，永不自动重放，并落一张可见的『未送达』卡片让用户自己决定补发。中途注入（steer）已随计划 24 章退役：留言统一进 FIFO 队列，由 Router 决定直连或 workflow，不再在 agent loop 边界直送。水位部分：帧驱动的 30s 节流在工具调用间隙没有新帧可触发，库内诊断副本会落后；定时补写只是诊断与失败重试，不参与投递状态机。"
+    boundary: "只改看板留言的投递路径与水位补写；不改 pool/适配器的 steer 能力（steer 链路已随计划 24 章退役）；不改留言的表结构与既有 open 状态集合；不改 Router 决策与节点收尾的 FIFO 语义。"
     files:
       - server/app/workspace_build.go
-      - server/internal/api/appcontext_workflow_steer.go
       - server/internal/kanban/activity_route_deliver.go
       - server/internal/kanban/activity_service_ports.go
       - server/internal/kanban/service.go
@@ -22035,20 +22043,14 @@ groups:
       - server/internal/kanban/service_watermark_flusher.go
       - server/internal/kanban/turn_watermark.go
       - server/internal/kanban/workflow_comments.go
-      - server/internal/kanban/workflow_comments_steer.go
     tests:
-      - server/internal/kanban/workflow_comments_steer_test.go
       - server/internal/kanban/workflow_comments_block_test.go
       - server/internal/kanban/turn_watermark_test.go
     anchors:
-      - 'server/internal/kanban/activity_route_deliver.go:func (s *ActivityService) trySteerComment'
-      - 'server/internal/kanban/workflow_comments_steer.go:WorkflowCommentSteerReceipt'
       - 'server/internal/kanban/workflow_comments.go:func blockCommentRows'
       - 'server/internal/kanban/workflow_comments.go:wf:comment:'
-      - 'server/internal/kanban/activity_route_deliver.go:steer-unknown'
       - 'server/internal/kanban/turn_watermark.go:func (s *Service) FlushQuietSessionTurnWatermarks'
       - 'server/internal/kanban/service_watermark_flusher.go:func (s *Service) StartTurnWatermarkFlusher'
-      - 'server/internal/api/appcontext_workflow_steer.go:func (s *AppContext) SteerWorkflowComment'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
@@ -22566,7 +22568,7 @@ groups:
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
   - id: G-XF
-    title: "Router 在用户留言回合管理 workflow 节点（重试 unknown / 重启冻结的 cancelled）"
+    title: "Router 在用户留言回合管理 workflow 节点（重试 failed / 重启冻结的 cancelled）"
     kind: fix
     symptom: >-
       用户在任务里说「请让该节点继续 / 把这一轮跑完」，Router 回复「重试指令被系统拒绝 ——
@@ -22574,7 +22576,7 @@ groups:
       回合恒无 supervision 块；即便有，重启后状态不明的 unknown 节点被归为 uncertain、
       被重启对齐投影成 cancelled 的节点被归为 non_retryable，也一律不可重试。
     why: >-
-      用户明确指令是比自动巡检更强的授权：重试 unknown / cancelled 节点不会增加新的风险类别，
+      用户明确指令是比自动巡检更强的授权：重试 failed / cancelled 节点不会增加新的风险类别，
       只是把「人已经决定继续」这件事交给引擎执行。若合上游时丢了这组改动，用户留言回合会
       重新退化为「只能看、不能管」，重启后的任务只能靠新开一轮继续。
       本组取代 G-NQ boundary 里「用户留言回合仍不产生 supervision 块」的口径。注意：
@@ -22598,7 +22600,7 @@ groups:
       - 'server/internal/kanban/router_brief.go:// 监管块按事实挂，不按回合来源'
       - 'server/internal/kanban/router_supervision.go:type SupervisionObservation struct {'
 
-      - 'server/internal/kanban/workflow_runtime.go:case RunflowNodeFail, RunflowNodeUnknown, RunflowNodeWaitingUser, RunflowNodeCancelled:'
+      - 'server/internal/kanban/workflow_runtime.go:} else if !workflowNodeRetryable(original) {'
       - 'server/internal/kanban/router_supervision_tools.go:description := "继续本轮节点或整轮执行。'
       - 'server/internal/kanban/router_prompt.md:router_resume_node(node_id?, restore?, reopen?, session_mode?, session_key?, reason?)'
       - 'server/internal/kanban/router_user_turn_supervision_test.go:func TestUserTurnRetriesUnknownNodeWithoutEventTurn(t *testing.T) {'
@@ -23017,15 +23019,14 @@ groups:
       - 'server/internal/kanban/workflow_parallel_test.go:func TestParallelBranchesConfiguredLimitAboveFour(t *testing.T) {'
 
   - id: G-XV
-    title: "Router 留言显式目标或广播：多活动节点不再整体拒绝，也不隐式扇出"
+    title: "Router 留言显式目标：多活动节点不再整体拒绝，也不隐式扇出"
     kind: feature
     symptom: "两个节点同时活动时 router_deliver_to_active_run 一律报错，Router 失去给节点留言的能力；用户想同时通知两个分支也没有合法动作。"
-    why: "必须保留：deliver 支持 node_id（单个活动节点）与 broadcast=true（显式全体），都不写只兼容恰好一个活动节点；目标必须在当前 run 活动且有会话，广播在写任何一条之前完成全体校验。广播为每个目标生成隐藏副本（continue_requests 主键不允许一行绑两次），源留言标记 consumed，重放只回放既有副本。合上游若丢失，多活动节点期间投递会再次变成不可用或隐式广播。"
+    why: "必须保留：投递动作带显式 node_id，目标必须在当前 run 活动且有会话；多活动节点不再整体拒绝、也不隐式扇出。广播参数已从工具面退役（router_deliver_to_active_run 与 Broadcast 字段随计划 24 章删除，工具拒绝广播参数）；store 侧 DeliverActivityToActiveNodes 的广播设施暂留待后续批次，广播为每个目标生成隐藏副本（continue_requests 主键不允许一行绑两次），源留言标记 consumed，重放只回放既有副本。合上游若丢失，多活动节点期间投递会再次变成不可用或隐式广播。"
     files:
       - server/internal/kanban/router_types.go
       - server/internal/kanban/router_tools.go
       - server/internal/kanban/router_tools_specs.go
-      - server/internal/kanban/router_tools_delivery.go
       - server/internal/kanban/router_prompt.md
       - server/internal/kanban/activity_route_deliver.go
       - server/internal/kanban/task_store_workflow_comments.go
@@ -23039,7 +23040,6 @@ groups:
       - server/internal/kanban/router_brief_delivery_test.go
       - server/internal/kanban/router_shadow_test.go
     anchors:
-      - 'server/internal/kanban/router_types.go:Broadcast bool `json:"broadcast,omitempty"`'
       - 'server/internal/kanban/router_tools_node_control.go:node_id required; known nodes: %s'
       - 'server/internal/kanban/task_store_workflow_comments.go:func (s *TaskStore) DeliverActivityToActiveNodes(ctx context.Context, taskID, activityID string, nodeIDs []string, broadcast bool) ([]ContinueRequest, error) {'
       - 'server/internal/kanban/router_deliver_targets_test.go:func TestDeliverActivityToActiveNodesBroadcastFansOutToEverySession(t *testing.T) {'
@@ -23193,7 +23193,6 @@ groups:
       - server/internal/kanban/router_service.go
       - server/internal/kanban/router_service_recovery.go
       - server/internal/kanban/router_rejected_salvage.go
-      - server/internal/kanban/router_tools_delivery.go
       - server/internal/kanban/router_route_dispatch_test.go
       - server/internal/kanban/router_timeout_salvage_test.go
       - server/internal/kanban/router_rejected_salvage_test.go
@@ -24076,7 +24075,7 @@ groups:
     title: "Router 运行期回合投递缺来源留言导致进程 panic（pc-wsl 崩溃循环）"
     kind: fix
     symptom: "pc-wsl mindfs 每 5s 重启一次：启动恢复重放一条 worker_request 决策（deliver_to_active_run）时 applyRouteDeliver 解引用 nil userAct 触发 SIGSEGV，进程崩溃、事件重放永不完成，worker 全程不可用。同一决策在 wind-diff-world-model 与 wind-super-mimic 两个 root 库里各有一份。"
-    why: "deliver / answer_waiting 的投递体是用户留言（DeliverActivityToActiveNodes 以 activity_id 为外键从 task_activities 读正文），worker_request 回合没有来源留言，两处白名单（service_turn_settled.go 的应用守卫与 router_coordinate_evidence.go 的校验）却放行了 deliver；守卫又只在 userAct==nil 时检查白名单，于是 nil 一路传到 applier。合上游若把 deliver 加回 worker_request 白名单、或去掉 applier 的 nil 早退，pc-wsl 启动即崩溃循环复发。"
+    why: "answer_waiting 的投递体是用户留言（DeliverActivityToActiveNodes 以 activity_id 为外键从 task_activities 读正文），worker_request 回合没有来源留言，两处白名单（service_turn_settled.go 的应用守卫与 router_coordinate_evidence.go 的校验）不得放行需要来源留言的动作；applier 对 nil userAct 必须早退。deliver_to_active_run 已随计划 24 章退役，旧决策 replay 时同样被这道 nil 守卫拒绝。合上游若去掉 applier 的 nil 早退、或把需要来源留言的动作加回 worker_request 白名单，pc-wsl 启动即崩溃循环复发。"
     files:
       - server/internal/kanban/service_turn_settled.go
       - server/internal/kanban/router_coordinate_evidence.go
@@ -24088,8 +24087,8 @@ groups:
     anchors:
       - 'server/internal/kanban/service_turn_settled.go:func routeActionAllowedWithoutUserActivity'
       - 'server/internal/kanban/router_coordinate_evidence.go:func validateRuntimeEventActions'
-      - 'server/internal/kanban/activity_route_deliver.go:func (s *ActivityService) applyRouteDeliver'
-      - 'server/internal/kanban/router_worker_request_deliver_test.go:TestWorkerRequestDeliverWithoutUserActivityIsRejected'
+      - 'server/internal/kanban/activity_route_deliver.go:return fmt.Errorf("%s requires an originating user activity", action.Kind)'
+      - 'server/internal/kanban/router_worker_request_deliver_test.go:TestLegacyDeliverReplayWithoutUserActivityIsRejected'
 
       - 'server/internal/kanban/router_worker_request_deliver_test.go:TestRouteAppliersRejectNilUserActivity'
 
@@ -24443,7 +24442,7 @@ groups:
       - server/internal/kanban/workflow_recovery_recheck_test.go
       - server/internal/kanban/router_user_turn_supervision_test.go
     anchors:
-      - 'server/internal/kanban/task_store_workflow_runtime.go:restorableRunflowNodeStatuses  = []string{RunflowNodeCancelled, RunflowNodeUnknown}'
+      - 'server/internal/kanban/task_store_workflow_runtime.go:restorableRunflowNodeStatuses  = []string{RunflowNodeCancelled}'
       - 'server/internal/kanban/router_types.go:RouterActionRestoreNode RouterActionKind = "restore_node"'
       - 'server/internal/kanban/router_supervision.go:CancelledNodes []SupervisionNodeState `json:"cancelled_nodes,omitempty"`'
       - 'server/internal/kanban/router_supervision_tools.go:func (e *routerToolEnv) resumeNodeTool(obs *SupervisionObservation) RouterToolSpec {'
@@ -24540,33 +24539,6 @@ groups:
       - "server/internal/kanban/router_tools_answer.go:全局 running>0 一律拒"
       - "server/internal/kanban/workflow_node_answer.go:别的节点在跑不再挡答复"
 
-  - id: G-WTD
-    title: "unknown 是待消除的临时状态：Router 有权把节点定到真实结论"
-    kind: feature
-    symptom: "pc-wsl #23 的 repair 节点被启动对账标成 unknown，会话里活其实干完了（237 次工具调用、修复已落盘），但 Router 既不能把它定成已完成、也不能让下游 review→gate→done 继续，只能反复向用户说「调度工具不可用，请你去点重试」。restore_node 只有「回到 queued 重排」一条出路，等于强迫把已干完的活再干一遍。"
-    why: "unknown 的语义是「调度器不知道发生了什么」，不是终点。Router 作为管理员的正确动作是：读那个节点的会话 → 判清实际发生了什么 → 把状态定成真实结论（继续跑 / 已结束 / 出错）。① `SetNodeStatusForRouter` 提供这条出路，且只从 cancelled/unknown/fail 出发 —— 活着的节点各有专门动词，改它等于绕过 requeue/cancel/answer。目标不收 running：它由 driver 在真的拉起 attempt 时写，不是能被「设定」的东西。② 定成 `success` 要求转录证据（brief 带 progress 或本轮调过 router_read_session），否则就是凭空改写结论；queued/fail/skipped 不要求，因为那是「重排」或「确认失败」，不是宣称结论。③ `node_status_set` 事件里必须留 from/to/reason —— 这是「谁把状态改成什么、凭什么」的唯一可核对面，丢了就无从审计 Router 改过的状态。④ `briefNodeActions` 必须列出 set_node_status，否则提示词声明「不在表里 = 此刻不许做」，Router 再想用也会被自己的规则挡回。丢任何一条，Router 又回到只能旁观、把已干完的活重跑一遍。"
-    files:
-      - server/internal/kanban/workflow_node_status_set.go    # 消除临时状态的动词与边界
-      - server/internal/kanban/router_tools_node_status.go    # router_set_node_status 工具
-      - server/internal/kanban/task_store_workflow_runtime.go # SetWorkflowNodeRunStatus 与 resolvable 集合
-      - server/internal/kanban/task_store_workflow_events.go  # node_status_set 事件
-      - server/internal/kanban/router_supervision_actions.go  # success 的转录证据闸
-      - server/internal/kanban/router_supervision_tools.go    # 工具注册（每轮稳定暴露）
-      - server/internal/kanban/activity_service_ports.go      # 端口加 SetNodeStatusForRouter
-      - server/internal/kanban/activity_route_apply.go        # apply 分发
-      - server/internal/kanban/activity_route_supervision.go  # apply 实现
-      - server/internal/kanban/router_types.go                # RouterActionSetNodeStatus 与 Status 字段
-      - server/internal/kanban/router_tools.go                # 动作归类
-      - server/internal/kanban/router_prompt.md               # unknown 是临时状态的说法与工具用法
-    tests:
-      - server/internal/kanban/workflow_node_status_set_test.go  # unknown→success 可定论；活节点被拒；reason 必填；事件留 from/to/reason；success 要转录证据；brief 只在可定论状态给动作
-    anchors:
-      - "server/internal/kanban/workflow_node_status_set.go:SetNodeStatusForRouter"
-      - "server/internal/kanban/workflow_node_status_set.go:settableNodeStatuses"
-      - 'server/internal/kanban/router_canonical_surface_test.go:router_set_node_status'
-      - 'server/internal/kanban/task_store_workflow_runtime.go:resolvableRunflowNodeStatuses'
-      - "server/internal/kanban/task_store_workflow_events.go:WorkflowEventNodeStatusSet"
-      - "server/internal/kanban/router_supervision_actions.go:validateSetNodeStatusAction"
 
   - id: G-WTE
     title: "完成契约的证据落点：相对路径逐个根试，不再只拼项目根"
@@ -24644,7 +24616,7 @@ groups:
     title: "收尾不再停在「只能由人确认」：缺口一律指名 Router 能执行的动词"
     kind: fix
     symptom: "任务反复停在「这一轮还不能收尾」，而给出的动作只有一个「等你确认」。用户看到的是一个看不懂也做不了的拦住：本机 live 库里 task_completion_confirmations 一行都没有，task_6a31bed8e6a0fa05 烧了 4 轮、repairs_used 到 3，最后把任务丢回用户。"
-    why: "完成契约有一档 NeedsUser（节点自称 done 但结论没核对过、结果没落定 unknown、被中止）：它不判失败，而是把任务停到 waiting_user 等 ConfirmCompletion 放行。那个动作全仓没有生产调用方 —— 只有单测在调，http_routes.go 只注册了 GET /api/tasks/{id}/completion，没有任何写入路径。于是这一档是死胡同：缺口既不算失败（不进补做），又永远等不到确认。2026-12-17 用户裁定直接砍掉这一环节：缺口就是普通缺口，照常驳回并发 completion_blocked，而驳回文案必须写出 Router 能执行的动词（读会话 + router_set_node_status 定论 / router_retry_node 补做），否则它只会再问一次用户。配套给 Router 一条真出路：观测里单开 unverified_nodes（节点跑成功了但结论没核对过），router_set_node_status 认它当定论目标，落库时清掉 unverified 而不重写节点产出 —— 走 SetWorkflowNodeRunStatus 会把 output_json 整体换成 payload，把节点干了什么冲掉，证据反而丢了。丢这一条，「莫名其妙拦住」照旧。"
+    why: "完成契约有一档 NeedsUser（节点自称 done 但结论没核对过、被中止）：它不判失败，而是把任务停到 waiting_user 等 ConfirmCompletion 放行。那个动作全仓没有生产调用方 —— 只有单测在调，http_routes.go 只注册了 GET /api/tasks/{id}/completion，没有任何写入路径。于是这一档是死胡同：缺口既不算失败（不进补做），又永远等不到确认。2026-12-17 用户裁定直接砍掉这一环节：缺口就是普通缺口，照常驳回并发 completion_blocked，而驳回文案必须写出 Router 能执行的动词（读会话 + router_reconcile_node 定论 / router_resume_node 补做），否则它只会再问一次用户。配套给 Router 一条真出路：观测里单开 unverified_nodes（节点跑成功了但结论没核对过），router_reconcile_node 认它当核对目标，落库时清掉 unverified 而不重写节点产出 —— 走 SetWorkflowNodeRunStatus 会把 output_json 整体换成 payload，把节点干了什么冲掉，证据反而丢了。丢这一条，「莫名其妙拦住」照旧。"
     files:
       - server/internal/kanban/workflow_completion.go            # 条目与报告去掉 NeedsUser
       - server/internal/kanban/workflow_completion_rules.go      # 三档缺口改成指名动词
@@ -24652,8 +24624,8 @@ groups:
       - server/internal/kanban/service_completion_status.go      # 视图不再给 needs_user
       - server/internal/kanban/workflow_acceptance.go            # user_confirmed 证据类砍掉，登记即拒
       - server/internal/kanban/router_supervision.go             # unverified_nodes 单独成类
-      - server/internal/kanban/router_tools_node_status.go       # set_node_status 认 unverified 节点
-      - server/internal/kanban/workflow_node_status_set.go       # 核对清标记，不改状态不冲产出
+      - server/internal/kanban/router_node_reconcile.go          # reconcile_node 核对 unverified 节点
+      - server/internal/kanban/activity_route_node_admin.go      # 核对走 node_admin 端口，不改状态不冲产出
       - server/internal/kanban/task_store_workflow_runtime.go    # ConfirmWorkflowNodeRunVerified
       - server/internal/kanban/task_store_workflow_events.go     # WorkflowEventNodeVerified
       - server/internal/kanban/router_brief_node_actions.go      # 动作表给 unverified 一档出路
@@ -24676,8 +24648,8 @@ groups:
       - 'server/internal/kanban/workflow_completion.go:CompletionItemStatus struct {'
       - 'server/internal/kanban/workflow_acceptance.go:AcceptanceSelfReport              AcceptanceEvidenceClass = "self_report"'
       - 'server/internal/kanban/router_supervision.go:UnverifiedNodes   []SupervisionNodeState `json:"unverified_nodes,omitempty"`'
-      - 'server/internal/kanban/router_tools_node_status.go:obs.FailedNodes, obs.UnverifiedNodes}'
-      - 'server/internal/kanban/workflow_node_status_set.go:ConfirmRunflowNodeVerified'
+      - 'server/internal/kanban/router_supervision.go:obs.UnverifiedNodes = append(obs.UnverifiedNodes, state)'
+      - 'server/internal/kanban/router_node_reconcile.go:verified, err := store.ConfirmRunflowNodeVerified(ctx, nr, reason)'
       - 'server/internal/kanban/task_store_workflow_runtime.go:func (s *TaskStore) ConfirmRunflowNodeVerified('
       - 'server/internal/kanban/task_store_workflow_events.go:WorkflowEventNodeVerified = "node_verified"'
       - 'server/internal/kanban/router_brief_node_actions.go:if unverified {'
@@ -24919,7 +24891,7 @@ groups:
       - 'server/internal/agentgw/approvals_decision.go:func migrateApprovalDecisionID(db *sql.DB) error {'
       - 'server/internal/agentgw/approvals_exec.go:case "session.maintenance.purge_empty", "session.maintenance.rescue", "session.maintenance.restore":'
       - 'server/internal/kanban/router_action_authority.go:case "purge_empty":'
-      - 'server/internal/kanban/router_types.go:LocalNodeID, LocalNodeName string'
+      - 'server/internal/kanban/router_config.go:LocalNodeID, LocalNodeName string'
 
   # ── Router 对话式回合输入 ──────────────────────────────────────────────
   - id: G-WTP
