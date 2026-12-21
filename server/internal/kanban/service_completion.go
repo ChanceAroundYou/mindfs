@@ -152,8 +152,12 @@ func completionBriefRunIDOf(brief *SituationBrief) string {
 
 // commitCompletion 正式收尾。工作流任务走 finishRunflowByOperator（停 driver、
 // 关 open 节点、写 run_completed、按操作员终态落任务状态）；直连任务只改任务状态。
+//
+// 完成证据不再落 task_activities（G-WTQ 退役）：证据真值是 task_completions
+// 的结构化报告（ReportJSON）与任务 result_summary，卡片摘要也只呈现一次。
+// 存量库里的历史证据行原样保留（只读兼容），卡片查询仍按前缀排除它们。
 func (s *Service) commitCompletion(ctx context.Context, store *TaskStore, task Task, run *Runflow, report CompletionReport, summary, decisionID string) error {
-	// 同一条决策重放：已经收过尾就什么都不做。系统行本身也按确定 ID 插入。
+	// 同一条决策重放：已经收过尾就什么都不做。
 	repairsUsed := 0
 	verifierKey, verifierVerdict := "", ""
 	if existing, found, err := store.GetTaskCompletion(ctx, task.ID); err != nil {
@@ -165,29 +169,6 @@ func (s *Service) commitCompletion(ctx context.Context, store *TaskStore, task T
 		// 复核结论要跟着留下来：它是这一轮收尾的唯一理由，丢了就只剩一句 summary。
 		verifierKey, verifierVerdict = existing.VerifierKey, existing.VerifierVerdict
 	}
-
-	body := fmt.Sprintf("任务收尾：按完成契约核对，%d 项证据全部成立。\n%s", len(report.Items), summary)
-	if !report.Contract {
-		body = "任务收尾：" + summary
-	}
-	row := &TaskActivity{
-		ID:               completionEvidenceIDPrefix + decisionID,
-		TaskID:           task.ID,
-		RootID:           task.RootID,
-		Type:             ActivityTypeAttention,
-		Author:           "system",
-		Role:             "system",
-		Status:           ActivityStatusCompleted,
-		Severity:         ActivitySeverityInfo,
-		Class:            ActivityClassDiagnostic,
-		Body:             body,
-		RouterDecisionID: decisionID,
-	}
-	created, err := NewActivityStore(store.db).InsertOrIgnore(ctx, row)
-	if err != nil {
-		return err
-	}
-	s.broadcastWorkflowActivity(ctx, store, row, created, nil)
 
 	reason := summary
 	// 先落结果摘要，再改状态：setTaskStatus 会带着完整 detail 广播出去，

@@ -33,16 +33,10 @@ func TestCompleteTaskCardShowsCompletionSummaryOnce(t *testing.T) {
 		t.Fatalf("latest_attention = %+v, want nil：完成摘要已由 result_summary 呈现，卡片上不能再重复一次", task.LatestAttention)
 	}
 
-	// 持久证据原样保留，供详情页与审计读取。
-	rows := completionSystemRows(t, f, completionEvidenceIDPrefix+"dec-once")
-	if len(rows) != 1 {
-		t.Fatalf("evidence rows = %d, want 1", len(rows))
-	}
-	if !strings.Contains(rows[0].Body, summary) {
-		t.Fatalf("evidence body = %q, want the summary preserved for the detail view", rows[0].Body)
-	}
-	if rows[0].Class != ActivityClassDiagnostic {
-		t.Fatalf("evidence class = %q, want %q：证据行只进诊断折叠，不上卡片", rows[0].Class, ActivityClassDiagnostic)
+	// 完成证据不再落活动行（G-WTQ 退役）：证据与摘要只活在任务投影与
+	// task_completions 的结构化报告里，不再有二份拷贝。
+	if rows := completionSystemRows(t, f, completionEvidenceIDPrefix+"dec-once"); len(rows) != 0 {
+		t.Fatalf("evidence rows = %d, want 0 (retired)", len(rows))
 	}
 
 	completion, found, err := f.store.GetTaskCompletion(ctx, f.task.ID)
@@ -112,8 +106,8 @@ func TestCompleteTaskReplayKeepsSingleSummaryEntry(t *testing.T) {
 		}
 	}
 
-	if rows := completionSystemRows(t, f, completionEvidenceIDPrefix+"dec-replay"); len(rows) != 1 {
-		t.Fatalf("evidence rows = %d, want 1 after replay", len(rows))
+	if rows := completionSystemRows(t, f, completionEvidenceIDPrefix+"dec-replay"); len(rows) != 0 {
+		t.Fatalf("evidence rows = %d, want 0 after replay (retired)", len(rows))
 	}
 	if got := countTaskEvents(t, f, "completed"); got != 1 {
 		t.Fatalf("completed events = %d, want 1 after replay", got)

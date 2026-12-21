@@ -83,12 +83,10 @@ func TestCompleteTaskCommitsOnPass(t *testing.T) {
 		t.Fatalf("report json does not record the passing verdict: %s", completion.ReportJSON)
 	}
 
-	rows := completionSystemRows(t, f, "completion-evidence:dec-pass")
-	if len(rows) != 1 {
-		t.Fatalf("evidence rows = %d, want 1", len(rows))
-	}
-	if !strings.Contains(rows[0].Body, "三个文件改完") {
-		t.Fatalf("evidence row body = %q, want the summary", rows[0].Body)
+	// 完成证据不再落活动行（G-WTQ 退役）：证据真值是上面的结构化报告与
+	// result_summary，收尾摘要只在任务上呈现一次。
+	if rows := completionSystemRows(t, f, "completion-evidence:dec-pass"); len(rows) != 0 {
+		t.Fatalf("evidence rows = %d, want 0 (completion evidence lives in task_completions)", len(rows))
 	}
 	if countTaskEvents(t, f, "completed") != 1 {
 		t.Fatal("passing completion must finish the task exactly once")
@@ -184,8 +182,9 @@ func TestCompleteTaskIdempotent(t *testing.T) {
 			t.Fatalf("applyCompleteTask #%d: %v", i+1, err)
 		}
 	}
-	if rows := completionSystemRows(t, f, "completion-evidence:dec-twice"); len(rows) != 1 {
-		t.Fatalf("evidence rows = %d after replay, want 1", len(rows))
+	// 证据行退役后重放零行；幂等由完成记录与 completed 事件承载。
+	if rows := completionSystemRows(t, f, "completion-evidence:dec-twice"); len(rows) != 0 {
+		t.Fatalf("evidence rows = %d after replay, want 0", len(rows))
 	}
 	if countTaskEvents(t, f, "completed") != 1 {
 		t.Fatalf("completed events = %d after replay, want 1", countTaskEvents(t, f, "completed"))
