@@ -5,7 +5,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 )
 
 // 末端 human_gate 是 2026-11-19 用户裁定：审批只能出现在执行中间。
@@ -129,7 +128,9 @@ func TestAdvanceRunflowHealsParkedTerminalHumanGate(t *testing.T) {
 	}
 }
 
-func TestHumanGateApproveCarriesNoteAsUserMessage(t *testing.T) {
+// 审批附言走任务对话留言：真值是 message_queue 里的一条 Router 目标消息，
+// task_activities 零行（新运行时不再落用户留言占位行）。
+func TestHumanGateApproveCarriesNoteAsTaskMessage(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, "wf-gate-note-task", "wf-gate-note-run", humanGateGraph())
 	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
@@ -138,8 +139,8 @@ func TestHumanGateApproveCarriesNoteAsUserMessage(t *testing.T) {
 	if _, err := svc.ResolveWorkflowHumanGate(ctx, root.ID, run.TaskID, "gate", "approve", "", ""); err != nil {
 		t.Fatalf("approve without note: %v", err)
 	}
-	if got := userMessages(t, store, run.TaskID); len(got) != 0 {
-		t.Fatalf("empty note created %d user messages, want 0", len(got))
+	if got := gateNotes(t, store, run.TaskID); len(got) != 0 {
+		t.Fatalf("empty note queued %d messages, want 0", len(got))
 	}
 
 	store2, svc2, run2, root2 := newWorkflowCommentFixture(t, "wf-gate-note-task-2", "wf-gate-note-run-2", humanGateGraph())
@@ -150,17 +151,14 @@ func TestHumanGateApproveCarriesNoteAsUserMessage(t *testing.T) {
 	if _, err := svc2.ResolveWorkflowHumanGate(ctx, root2.ID, run2.TaskID, "gate", "approve", "", note); err != nil {
 		t.Fatalf("approve with note: %v", err)
 	}
-	waitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	if err := svc2.WaitRunflowIdle(waitCtx, root2.ID, run2.TaskID); err != nil {
-		t.Fatalf("WaitRunflowIdle: %v", err)
-	}
-	notes := userMessages(t, store2, run2.TaskID)
+	notes := gateNotes(t, store2, run2.TaskID)
 	if len(notes) != 1 || notes[0].Body != "顺便把 README 更新一下" {
-		t.Fatalf("note rows = %#v, want one trimmed user message", notes)
+		t.Fatalf("queued notes = %#v, want one trimmed message", notes)
 	}
-	if notes[0].Status == ActivityStatusQueued {
-		t.Fatal("note stayed queued after the approved round settled: it never reached the next round")
+	if activities, err := NewActivityStore(store2.db).ListIncludingHidden(ctx, run2.TaskID); err != nil {
+		t.Fatalf("list activities: %v", err)
+	} else if len(activities) != 0 {
+		t.Fatalf("task_activities rows = %#v, want 0", activities)
 	}
 
 	store3, svc3, run3, root3 := newWorkflowCommentFixture(t, "wf-gate-note-task-3", "wf-gate-note-run-3", humanGateGraph())
@@ -170,22 +168,18 @@ func TestHumanGateApproveCarriesNoteAsUserMessage(t *testing.T) {
 	if _, err := svc3.ResolveWorkflowHumanGate(ctx, root3.ID, run3.TaskID, "gate", "reject", "", "不要了"); err != nil {
 		t.Fatalf("reject with note: %v", err)
 	}
-	if got := userMessages(t, store3, run3.TaskID); len(got) != 0 {
-		t.Fatalf("reject created %d note messages, want 0", len(got))
+	if got := gateNotes(t, store3, run3.TaskID); len(got) != 0 {
+		t.Fatalf("reject queued %d note messages, want 0", len(got))
 	}
 }
 
-func userMessages(t *testing.T, store *TaskStore, taskID string) []*TaskActivity {
+func gateNotes(t *testing.T, store *TaskStore, taskID string) []QueuedMessage {
 	t.Helper()
-	activities, err := NewActivityStore(store.db).List(context.Background(), taskID)
+	messages, err := store.MessageQueue().ListPendingForTarget(context.Background(), MessageTarget{
+		TaskID: taskID, Kind: MessageTargetRouter,
+	})
 	if err != nil {
-		t.Fatalf("list activities: %v", err)
+		t.Fatalf("list queued notes: %v", err)
 	}
-	var out []*TaskActivity
-	for _, act := range activities {
-		if act.Type == ActivityTypeUserMessage && act.Role == RoleUser {
-			out = append(out, act)
-		}
-	}
-	return out
+	return messages
 }

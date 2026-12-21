@@ -112,8 +112,24 @@ func (s *Service) ResolveWorkflowHumanGateAs(ctx context.Context, rootID, taskID
 		activitySvc, err := s.ActivityServiceForRoot(rootID)
 		if err != nil {
 			log.Printf("[kanban/human-gate] note queue skipped task=%s err=%v", run.TaskID, err)
-		} else if _, err := activitySvc.QueueUserActivity(ctx, run.TaskID, trimmed, CommentWorkflowChoiceEmpty, nil); err != nil {
-			log.Printf("[kanban/human-gate] note queue failed task=%s err=%v", run.TaskID, err)
+		} else {
+			// 附言走任务对话留言：真值是 message_queue 的一行，不再落活动占位行。
+			// commentID 是调用方给的稳定 id，用它做幂等键；没给就每次新投递。
+			clientMessageID := strings.TrimSpace(commentID)
+			if clientMessageID == "" {
+				clientMessageID = "gate-note:" + newID("cmsg")
+			} else {
+				clientMessageID = "gate-note:" + clientMessageID
+			}
+			if _, _, err := activitySvc.PostTaskMessage(ctx, TaskMessageInput{
+				RootID:          rootID,
+				TaskID:          run.TaskID,
+				Body:            trimmed,
+				ClientMessageID: clientMessageID,
+				Source:          "workflow-gate:" + runflowNode.ID,
+			}); err != nil {
+				log.Printf("[kanban/human-gate] note queue failed task=%s err=%v", run.TaskID, err)
+			}
 		}
 	}
 	if err := s.WakeRunflow(ctx, rootID, run.TaskID, "human_gate_approved"); err != nil {

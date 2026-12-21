@@ -140,3 +140,51 @@ func hasRunflowEventType(events []RunflowEvent, eventType, nodeRunID string) boo
 	}
 	return false
 }
+
+// 批准附言走任务对话留言：真值是 message_queue 的一行，task_activities 零行。
+func TestHumanGateNoteQueuesTaskMessageWithoutActivityRow(t *testing.T) {
+	ctx := context.Background()
+	const taskID, runID = "wf-r4-note-task", "wf-r4-note-run"
+	graph := WorkflowDefinition{Nodes: []WorkflowNode{
+		{ID: "gate", Name: "上线确认", Kind: NodeKindHumanGate, Params: map[string]any{"prompt": "确认可以上线"}},
+	}}
+	store, svc, run, root := newWorkflowCommentFixture(t, taskID, runID, graph)
+	node := graph.Nodes[0]
+
+	loading, err := store.RunflowByID(ctx, run.ID)
+	if err != nil {
+		t.Fatalf("RunflowByID: %v", err)
+	}
+	nr := workflowTopLevelNode(loading, node)
+	nr.PendingReason = RunflowNodePendingReasonAwaitingApproval
+	if err := svc.ensureWorkflowGatePendingAsk(ctx, store, loading, node, nr, "确认可以上线"); err != nil {
+		t.Fatalf("ensureWorkflowGatePendingAsk: %v", err)
+	}
+	if _, _, err := store.CommitWorkflowNodeTransition(ctx, loading, WorkflowNodeTransition{
+		RunflowNode: nr, EventType: WorkflowEventHumanWaiting,
+		EventPayload: map[string]any{"prompt": "确认可以上线", "node_name": node.Name},
+	}); err != nil {
+		t.Fatalf("park gate: %v", err)
+	}
+
+	updated, err := svc.ResolveWorkflowHumanGateAs(ctx, root.ID, taskID, "gate", "approve", "cmt-note", "先修一下登录页", "user")
+	if err != nil || updated.Status != RunflowNodeSuccess {
+		t.Fatalf("ResolveWorkflowHumanGateAs = %+v err=%v, want success", updated, err)
+	}
+	messages, err := store.MessageQueue().ListPendingForTarget(ctx, MessageTarget{
+		TaskID: taskID, Kind: MessageTargetRouter,
+	})
+	if err != nil {
+		t.Fatalf("ListPendingForTarget: %v", err)
+	}
+	if len(messages) != 1 || messages[0].Body != "先修一下登录页" {
+		t.Fatalf("queued messages = %+v, want the note body", messages)
+	}
+	rows, err := NewActivityStore(store.db).ListIncludingHidden(ctx, taskID)
+	if err != nil {
+		t.Fatalf("ListIncludingHidden: %v", err)
+	}
+	if len(rows) != 0 {
+		t.Fatalf("task_activities rows = %+v, want 0", rows)
+	}
+}

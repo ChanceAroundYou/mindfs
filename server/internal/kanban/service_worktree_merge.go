@@ -13,8 +13,8 @@ import (
 //
 // 策略（spec「多 worktree 与自动合并」）：
 //   - 成功 → registry state=merged（+ 可选关目录删分支），合并提交落到集成分支；
-//   - 冲突 → registry state=needs_user + task_activities 落一行 merge_conflict
-//     activity + 任务卡片 last_error，两分支都保留，**不自动解、不 stash、
+//   - 冲突 → registry state=needs_user + task_events 落一条 merge_conflict 事件
+//     + 任务卡片 last_error，两分支都保留，**不自动解、不 stash、
 //     不覆盖用户改动**（gitview.MergeBranch 撞冲突后停在 MERGE_HEAD，本文件不做
 //     abort/stash 任何收尾动作；用户解完冲突提交后重跑本方法即可收敛）；
 //   - 主 checkout 脏 → 直接返回脏错误（同 FinishTaskWorktree 口径：那是「你自己
