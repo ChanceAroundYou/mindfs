@@ -287,9 +287,9 @@ SELECT r.id FROM runflow_nodes nr
 // LatestTaskSessionKey 返回「这条任务最近一次真正在用的会话」，供 Router 选择
 // 接续（session_mode=continue）时把新一轮 Run 直接绑上去。
 //
-// 顺序：最近一条带会话的对话活动 → 最近一轮 Run 的共享会话 → 任务主会话。
-// 活动排在前面是因为它反映「用户/agent 最后实际在哪条会话里说话」；Run 表次之
-// 是为了兜住「活动已被清理但 Run 还在」的历史任务。
+// 顺序：最近一条节点会话绑定 → 最近一轮 Run 的共享会话 → 任务主会话。节点绑定
+// 排在前面是因为它反映「节点最后实际在哪条会话里跑」；Run 表次之是为了兜住
+// 「节点行还没绑会话但 Run 已有共享会话」的情况。活动流已退役，不再从对话行回查。
 func (s *TaskStore) LatestTaskSessionKey(ctx context.Context, taskID string) (string, error) {
 	taskID = strings.TrimSpace(taskID)
 	if taskID == "" {
@@ -297,7 +297,8 @@ func (s *TaskStore) LatestTaskSessionKey(ctx context.Context, taskID string) (st
 	}
 	var key string
 	err := s.db.QueryRowContext(ctx,
-		`SELECT session_key FROM task_activities WHERE task_id=? AND session_key != '' ORDER BY created_at DESC,rowid DESC LIMIT 1`,
+		`SELECT n.session_key FROM runflow_nodes n JOIN runflows r ON r.id = n.run_id
+		 WHERE r.task_id = ? AND n.session_key != '' ORDER BY n.updated_at DESC, n.rowid DESC LIMIT 1`,
 		taskID).Scan(&key)
 	if err == nil && strings.TrimSpace(key) != "" {
 		return strings.TrimSpace(key), nil

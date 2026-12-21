@@ -233,25 +233,36 @@ func TestWorkflowAdvanceConditionMissingFieldFailsWithoutUserTodo(t *testing.T) 
 	if task.Status != StatusPending {
 		t.Fatalf("task status = %q, want pending", task.Status)
 	}
+	// Router 从 node_failed 事件里拿诊断原因，不再读诊断活动行。
+	events, err := store.ListRunflowEvents(ctx, run.ID)
+	if err != nil {
+		t.Fatalf("ListRunflowEvents: %v", err)
+	}
+	var failed *RunflowEvent
+	for i := range events {
+		if events[i].Type == WorkflowEventNodeFailed {
+			failed = &events[i]
+		}
+	}
+	if failed == nil {
+		t.Fatalf("events = %#v, want a node_failed event", events)
+	}
+	if reason, _ := failed.Payload["error"].(string); !strings.Contains(reason, "not found") {
+		t.Fatalf("node_failed payload = %#v, want missing-field reason", failed.Payload)
+	}
+	if failed.NodeID != "c" || failed.RunflowNodeID != "wf-cond-bad-run:c::0" {
+		t.Fatalf("node_failed correlation = %#v", failed)
+	}
 	acts, err := store.ListActivities(ctx, run.TaskID)
 	if err != nil {
 		t.Fatalf("ListActivities: %v", err)
 	}
-	var attention *TaskActivity
-	for i := range acts {
-		if acts[i].Type == ActivityTypeAttention {
-			attention = &acts[i]
-		}
-	}
-	if attention == nil || attention.Class != ActivityClassDiagnostic || !strings.Contains(attention.Body, "not found") {
-		t.Fatalf("activities = %#v, want attention with missing-field reason", acts)
-	}
-	if attention.RunID != run.ID || attention.RunflowNodeID != "wf-cond-bad-run:c::0" {
-		t.Fatalf("attention correlation = %#v", attention)
+	if len(acts) != 0 {
+		t.Fatalf("activities = %#v, want none (condition failures leave no activity shadow)", acts)
 	}
 }
 
-func TestWorkflowAdvanceNotifyProducesActivityWithoutSessionRunner(t *testing.T) {
+func TestWorkflowAdvanceNotifyRecordsEventWithoutSessionRunner(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, _ := newWorkflowAttemptFixture(t, "wf-notify-task", "wf-notify-run")
 	run.Graph = WorkflowDefinition{Nodes: []WorkflowNode{{ID: "n", Kind: NodeKindNotify, Params: map[string]any{"message": "任务已开始"}}}}
@@ -274,14 +285,30 @@ func TestWorkflowAdvanceNotifyProducesActivityWithoutSessionRunner(t *testing.T)
 	if nr.Status != RunflowNodeSuccess {
 		t.Fatalf("notify node run status = %q, want success", nr.Status)
 	}
+	events, err := store.ListRunflowEvents(ctx, run.ID)
+	if err != nil {
+		t.Fatalf("ListRunflowEvents: %v", err)
+	}
+	var notified *RunflowEvent
+	for i := range events {
+		if events[i].Type == WorkflowEventNodeNotified {
+			notified = &events[i]
+		}
+	}
+	if notified == nil {
+		t.Fatalf("events = %#v, want a node_notified event", events)
+	}
+	if message, _ := notified.Payload["message"].(string); message != "任务已开始" {
+		t.Fatalf("node_notified payload = %#v, want the notify message", notified.Payload)
+	}
+	if notified.NodeID != "n" || notified.RunflowNodeID != nr.ID {
+		t.Fatalf("node_notified correlation = %#v, want run/node ids", notified)
+	}
 	acts, err := store.ListActivities(ctx, run.TaskID)
 	if err != nil {
 		t.Fatalf("ListActivities: %v", err)
 	}
-	if len(acts) != 1 || acts[0].Type != ActivityTypeSystemEvent || acts[0].Body != "任务已开始" {
-		t.Fatalf("activities = %#v, want one system_event with the message", acts)
-	}
-	if acts[0].RunID != run.ID || acts[0].RunflowNodeID != nr.ID {
-		t.Fatalf("activity correlation = %#v, want run/node ids", acts[0])
+	if len(acts) != 0 {
+		t.Fatalf("activities = %#v, want none (notify leaves no activity shadow)", acts)
 	}
 }

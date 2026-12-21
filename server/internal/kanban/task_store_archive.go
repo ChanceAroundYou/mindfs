@@ -181,9 +181,9 @@ func (s *TaskStore) TaskRelatedSessionKeys(ctx context.Context, taskID string) (
 	return keys, nil
 }
 
-// TaskRuntimeSessionKeys 是任务自己的执行会话：主会话、Run 共享会话、节点会话
-// 与活动行上的会话。归档/删除要用全集（TaskRelatedSessionKeys 在此之上再加
-// Router 会话），判「任务是否在跑」只认这一份。
+// TaskRuntimeSessionKeys 是任务自己的执行会话：主会话、Run 共享会话与节点会话
+// 绑定。归档/删除要用全集（TaskRelatedSessionKeys 在此之上再加 Router 会话），
+// 判「任务是否在跑」只认这一份。活动流已退役，不再从对话行反查会话。
 func (s *TaskStore) TaskRuntimeSessionKeys(ctx context.Context, taskID string) ([]string, error) {
 	taskID = strings.TrimSpace(taskID)
 	keys := []string{}
@@ -224,23 +224,6 @@ func (s *TaskStore) TaskRuntimeSessionKeys(ctx context.Context, taskID string) (
 	// 在 runflows.session_key 上，节点行反查不到，必须单独收一遍。
 	rows, err = s.db.QueryContext(ctx,
 		`SELECT DISTINCT session_key FROM runflows WHERE task_id = ? AND session_key != ''`, taskID)
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
-		var key string
-		if err := rows.Scan(&key); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		add(key)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	rows, err = s.db.QueryContext(ctx,
-		`SELECT DISTINCT session_key FROM task_activities WHERE task_id = ? AND session_key != ''`, taskID)
 	if err != nil {
 		return nil, err
 	}

@@ -95,19 +95,10 @@ func TestAdvanceRunflowHealsParkedTerminalHumanGate(t *testing.T) {
 	nr.Status = RunflowNodePending
 	nr.PendingReason = RunflowNodePendingReasonAwaitingApproval
 	nr.Output = map[string]any{"prompt": "验收"}
-	payload, err := marshalWorkflowJSON(map[string]any{
-		"prompt": "验收", "graph_node_id": node.ID, "node_id": nr.ID,
-	})
-	if err != nil {
-		t.Fatalf("marshal gate payload: %v", err)
-	}
-	act := &TaskActivity{
-		ID: "wf:" + nr.ID + ":human_waiting", Type: ActivityTypeHumanGate,
-		Author: "system", Role: "system", Body: "等待你确认：验收",
-		Status: ActivityStatusWaitingUser, PayloadJSON: payload,
-	}
+	// 等待行的真值是节点状态 + human_waiting 事件；活动流已退役，不再物化 gate 卡。
 	if _, _, err := store.CommitWorkflowNodeTransition(ctx, loading, WorkflowNodeTransition{
-		RunflowNode: nr, EventType: WorkflowEventHumanWaiting, Activity: act,
+		RunflowNode: nr, EventType: WorkflowEventHumanWaiting,
+		EventPayload: map[string]any{"prompt": "验收"},
 	}); err != nil {
 		t.Fatalf("park gate: %v", err)
 	}

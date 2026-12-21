@@ -50,12 +50,19 @@ func TestOutOfBandTurnLivenessRestoresOnlyWhenAlone(t *testing.T) {
 	if err := f.store.UpdateTaskStatus(ctx, f.taskID, StatusPending, false); err != nil {
 		t.Fatalf("set pending: %v", err)
 	}
-	if err := NewActivityStore(f.store.db).Insert(ctx, &TaskActivity{
-		ID: "act-runtime-other", TaskID: f.taskID, RootID: f.rootID,
-		Type: ActivityTypeAgentReply, Role: RoleAgent, Body: "另一条会话在跑",
-		SessionKey: "sess-other", CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
-	}); err != nil {
-		t.Fatalf("insert other session activity: %v", err)
+	// 另一条会话是节点绑定出来的：绑定记在 runflow_nodes.session_key 上，
+	// 活动流已退役，不再从对话行反查。
+	now := time.Now().UTC()
+	if _, err := f.store.db.ExecContext(ctx,
+		`INSERT INTO runflows (id, task_id, graph_json, created_at, updated_at) VALUES (?, ?, '{}', ?, ?)`,
+		"run-runtime-oob", f.taskID, now, now); err != nil {
+		t.Fatalf("seed run: %v", err)
+	}
+	if _, err := f.store.db.ExecContext(ctx,
+		`INSERT INTO runflow_nodes (id, run_id, node_id, session_key, status, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		"nr-runtime-other", "run-runtime-oob", "agent-1", "sess-other", RunflowNodeSuccess, now, now); err != nil {
+		t.Fatalf("bind other session: %v", err)
 	}
 	live := map[string]bool{}
 	f.svc.SetSessionRunningProbe(func(key string) bool { return live[key] })

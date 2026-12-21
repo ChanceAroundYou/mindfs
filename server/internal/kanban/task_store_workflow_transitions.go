@@ -20,13 +20,14 @@ type WorkflowNodeTransition struct {
 	EventPayload map[string]any
 	// Route is the condition route selected by this transition.
 	Route string
-	// Activity is an optional correlated activity written in the same tx.
-	Activity *TaskActivity
 }
 
 // CommitWorkflowNodeTransition writes a terminal internal-node transition. The
 // RunflowNode unique key makes it idempotent: a lost insert returns the persisted
 // row with won=false and changes nothing else.
+//
+// 活动流已退役：节点结论的真值是 RunflowNode 状态 + runflow_events 载荷
+// （EventPayload 带给人看的那句），不再附带 task_activities 行。
 func (s *TaskStore) CommitWorkflowNodeTransition(ctx context.Context, run *Runflow, tr WorkflowNodeTransition) (RunflowNode, bool, error) {
 	if run == nil {
 		return RunflowNode{}, false, errors.New("workflow run required")
@@ -139,28 +140,6 @@ func (s *TaskStore) CommitWorkflowNodeTransition(ctx context.Context, run *Runfl
 	}
 	if changed != 1 {
 		return RunflowNode{}, false, ErrRunConflict
-	}
-
-	if act := tr.Activity; act != nil {
-		act.TaskID = run.TaskID
-		// 广播按 RootID 分区；留空会让这张卡跨账户可见，重载后也认不回本 root。
-		if act.RootID == "" {
-			act.RootID = s.root.ID
-		}
-		if act.RunID == "" {
-			act.RunID = run.ID
-		}
-		if act.RunflowNodeID == "" {
-			act.RunflowNodeID = n.ID
-		}
-		if act.CreatedAt.IsZero() {
-			act.CreatedAt = now
-		}
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO task_activities (id, task_id, root_id, type, author, role, body, workflow_choice, workflow_version_id, status, severity, class, payload_json, tool_use_id, run_id, node_run_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(task_id,id) DO NOTHING`,
-			act.ID, act.TaskID, act.RootID, act.Type, act.Author, act.Role, act.Body, act.WorkflowChoice, act.WorkflowVersionID, act.Status, act.Severity, act.Class, act.PayloadJSON, act.ToolUseID, act.RunID, act.RunflowNodeID, act.CreatedAt.Format(time.RFC3339Nano)); err != nil {
-			return RunflowNode{}, false, err
-		}
 	}
 
 	payload := tr.EventPayload

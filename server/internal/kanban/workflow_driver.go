@@ -174,17 +174,10 @@ func (s *Service) advanceWorkflowCondition(ctx context.Context, store *TaskStore
 		}
 		nr.Output = map[string]any{"error": evalErr.Error()}
 		nr.Status = RunflowNodeFail
-		act := &TaskActivity{
-			ID:   "wf:" + nr.ID + ":" + WorkflowEventNodeFailed,
-			Type: ActivityTypeAttention, Author: "system", Role: "system",
-			// 保留求值错误供 Router 修图，不生成用户待办。
-			Severity: ActivitySeverityError,
-			Class:    ActivityClassDiagnostic,
-			Body:     "条件无法求值：" + evalErr.Error(),
-		}
+		// 求值错误留在事件载荷里供 Router 修图，不生成用户待办。
 		if _, _, cerr := store.CommitWorkflowNodeTransition(ctx, run, WorkflowNodeTransition{
 			RunflowNode: nr, EventType: WorkflowEventNodeFailed,
-			EventPayload: map[string]any{"error": evalErr.Error()}, Activity: act,
+			EventPayload: map[string]any{"error": evalErr.Error()},
 		}); cerr != nil {
 			return false, cerr
 		}
@@ -219,12 +212,9 @@ func (s *Service) advanceWorkflowNotify(ctx context.Context, store *TaskStore, r
 	}
 	nr.Output = map[string]any{"message": message}
 	nr.Status = RunflowNodeSuccess
-	act := &TaskActivity{
-		ID:   "wf:" + nr.ID + ":" + WorkflowEventNodeNotified,
-		Type: ActivityTypeSystemEvent, Author: "system", Role: "system", Body: message,
-	}
 	if _, _, err := store.CommitWorkflowNodeTransition(ctx, run, WorkflowNodeTransition{
-		RunflowNode: nr, EventType: WorkflowEventNodeNotified, Activity: act,
+		RunflowNode: nr, EventType: WorkflowEventNodeNotified,
+		EventPayload: map[string]any{"message": message},
 	}); err != nil {
 		return false, err
 	}

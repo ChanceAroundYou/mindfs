@@ -142,12 +142,9 @@ func (s *Service) advanceWorkflowLoopNotify(ctx context.Context, store *TaskStor
 	}
 	nr := workflowLoopRunflowNode(run, loop, inner, iteration, RunflowNodeSuccess)
 	nr.Output = map[string]any{"message": message}
-	act := &TaskActivity{
-		ID:   "wf:" + nr.ID + ":" + WorkflowEventNodeNotified,
-		Type: ActivityTypeSystemEvent, Author: "system", Role: "system", Body: message,
-	}
 	if _, _, err := store.CommitWorkflowNodeTransition(ctx, run, WorkflowNodeTransition{
-		RunflowNode: nr, EventType: WorkflowEventNodeNotified, Activity: act,
+		RunflowNode: nr, EventType: WorkflowEventNodeNotified,
+		EventPayload: map[string]any{"message": message},
 	}); err != nil {
 		return false, err
 	}

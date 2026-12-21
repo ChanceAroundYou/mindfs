@@ -55,7 +55,7 @@ func TestRouterPatchRepairsFailedConditionAndDriverContinues(t *testing.T) {
 		t.Fatalf("turn 0 actions = %+v, want one start_runflow", first.Actions)
 	}
 
-	// 坏条件落到硬失败：gate fail + 诊断活动（不生成用户待办），任务回到
+	// 坏条件落到硬失败：gate fail + node_failed 事件（不生成用户待办），任务回到
 	// pending，run_failed 事件进入待消费。
 	var runID string
 	journeyWait(t, 8*time.Second, func() bool {
@@ -82,10 +82,10 @@ func TestRouterPatchRepairsFailedConditionAndDriverContinues(t *testing.T) {
 	}
 	diagnostic := findConditionDiagnostic(t, f)
 	if diagnostic == nil {
-		t.Fatal("condition failure left no diagnostic activity for the Router to repair from")
+		t.Fatal("condition failure left no node_failed event for the Router to repair from")
 	}
-	if diagnostic.Class != ActivityClassDiagnostic || diagnostic.Severity != ActivitySeverityError {
-		t.Fatalf("diagnostic activity class=%q severity=%q, want diagnostic/error", diagnostic.Class, diagnostic.Severity)
+	if diagnostic.NodeID != "gate" || diagnostic.RunflowNodeID == "" {
+		t.Fatalf("node_failed correlation = %#v, want the gate node row", diagnostic)
 	}
 	// run_failed 事件随投影异步落账（gate 行先落，事件后到），等它进待消费。
 	journeyWait(t, 5*time.Second, func() bool {
@@ -191,15 +191,22 @@ func brokenConditionPlanArgs() map[string]any {
 	}
 }
 
-func findConditionDiagnostic(t *testing.T, f *routeFixture) *TaskActivity {
+func findConditionDiagnostic(t *testing.T, f *routeFixture) *RunflowEvent {
 	t.Helper()
-	activities, err := NewActivityStore(f.store.db).ListIncludingHidden(context.Background(), "task-1")
-	if err != nil {
-		t.Fatalf("ListIncludingHidden: %v", err)
+	run, err := f.store.RunflowForTask(context.Background(), "task-1")
+	if err != nil || run == nil {
+		t.Fatalf("RunflowForTask: %v", err)
 	}
-	for _, activity := range activities {
-		if activity.Type == ActivityTypeAttention && strings.HasPrefix(activity.Body, "条件无法求值：") {
-			return activity
+	events, err := f.store.ListRunflowEvents(context.Background(), run.ID)
+	if err != nil {
+		t.Fatalf("ListRunflowEvents: %v", err)
+	}
+	for i := range events {
+		if events[i].Type != WorkflowEventNodeFailed {
+			continue
+		}
+		if reason, _ := events[i].Payload["error"].(string); strings.Contains(reason, "not found") {
+			return &events[i]
 		}
 	}
 	return nil

@@ -151,9 +151,9 @@ func TestTaskRelatedSessionKeysCollectsAndDedupes(t *testing.T) {
 	exec(`INSERT INTO runflows (id, task_id, graph_json, created_at, updated_at) VALUES (?, ?, '{}', ?, ?)`, "run-1", "task-1", stamp, stamp)
 	exec(`INSERT INTO runflow_nodes (id, run_id, node_id, session_key, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		"nr-1", "run-1", "agent-1", "s-node", RunflowNodeSuccess, stamp, stamp)
-	exec(`INSERT INTO task_activities (id, task_id, session_key, created_at) VALUES (?, ?, ?, ?)`, "act-1", "task-1", "s-act", stamp)
-	// 同一个 key 出现在两处只能算一次。
-	exec(`INSERT INTO task_activities (id, task_id, session_key, created_at) VALUES (?, ?, ?, ?)`, "act-2", "task-1", "s-main", stamp)
+	// Run 的共享会话和任务主会话是同一个 key，只能算一次。
+	exec(`INSERT INTO runflows (id, task_id, graph_json, session_key, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		"run-2", "task-1", "{}", "s-main", stamp, stamp)
 	exec(`INSERT INTO router_sessions (scope, owner_id, root_id, session_key, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		string(RouterScopeTask), "task-1", "root", "s-router", "idle", stamp, stamp)
 
@@ -162,7 +162,7 @@ func TestTaskRelatedSessionKeysCollectsAndDedupes(t *testing.T) {
 		t.Fatalf("TaskRelatedSessionKeys: %v", err)
 	}
 	sort.Strings(keys)
-	want := []string{"s-act", "s-main", "s-node", "s-router"}
+	want := []string{"s-main", "s-node", "s-router"}
 	if len(keys) != len(want) {
 		t.Fatalf("keys = %v, want %v", keys, want)
 	}

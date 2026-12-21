@@ -43,7 +43,7 @@ func (s *TaskStore) migrateRunflows() error {
 		{nodes, "not_before", "TEXT NOT NULL DEFAULT ''"},
 		// Task 9：claim 时冻结的 Connector 能力选择依据（JSON）。
 		{nodes, "capability_basis", "TEXT NOT NULL DEFAULT ''"},
-		// 输出水位（W3-1，见 turn_watermark.go）：与 task_activities.last_output_at 同源。
+		// 输出水位（W3-1，见 turn_watermark.go）：由会话转录/队列推进时刻写入节点行。
 		{nodes, "last_output_at", "TEXT NOT NULL DEFAULT ''"},
 	} {
 		if err := s.ensureTableColumn(col.table, col.name, col.ddl); err != nil {

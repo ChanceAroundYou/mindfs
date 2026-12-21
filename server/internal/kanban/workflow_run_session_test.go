@@ -55,7 +55,7 @@ func TestRunflowSessionKeyFirstWriterWins(t *testing.T) {
 	}
 }
 
-// Router 的 session_mode=continue 依赖「任务最近实际在用的会话」：活动优先，
+// Router 的 session_mode=continue 依赖「任务最近实际在用的会话」：节点绑定优先，
 // 其次上一轮 Run 的共享会话，最后才是任务主会话。
 func TestLatestTaskSessionKeyOrder(t *testing.T) {
 	ctx := context.Background()
@@ -82,22 +82,25 @@ func TestLatestTaskSessionKeyOrder(t *testing.T) {
 		t.Fatalf("run fallback = %q err=%v, want sess-run", key, err)
 	}
 
-	activities := NewActivityStore(store.db)
-	older := &TaskActivity{ID: "latest-act-1", TaskID: "latest-task", RootID: root.ID, Type: ActivityTypeUserMessage,
-		Role: RoleUser, Body: "旧留言", SessionKey: "sess-older", CreatedAt: time.Now().UTC().Add(-time.Hour)}
-	if err := activities.Insert(ctx, older); err != nil {
-		t.Fatalf("insert older activity: %v", err)
+	// 节点会话绑定优先于 Run 共享会话：节点最后实际在哪条会话里跑，就接续那条。
+	if err := store.UpsertRunflowNode(ctx, RunflowNode{
+		ID: "latest-node", RunID: run.ID, NodeID: "n", SessionKey: "sess-node",
+		Status: RunflowNodeRunning, ExecutionGen: 1, BindingVersion: 1,
+	}); err != nil {
+		t.Fatalf("bind node session: %v", err)
 	}
-	if key, err := store.LatestTaskSessionKey(ctx, "latest-task"); err != nil || key != "sess-older" {
-		t.Fatalf("activity fallback = %q err=%v, want sess-older", key, err)
+	if key, err := store.LatestTaskSessionKey(ctx, "latest-task"); err != nil || key != "sess-node" {
+		t.Fatalf("node binding = %q err=%v, want sess-node", key, err)
 	}
-	newer := &TaskActivity{ID: "latest-act-2", TaskID: "latest-task", RootID: root.ID, Type: ActivityTypeUserMessage,
-		Role: RoleUser, Body: "新留言", SessionKey: "sess-newer", CreatedAt: time.Now().UTC()}
-	if err := activities.Insert(ctx, newer); err != nil {
-		t.Fatalf("insert newer activity: %v", err)
+	// 活动流已退役：新运行时不再从对话行反查会话，写一行 activity 不该改变结果。
+	if err := NewActivityStore(store.db).Insert(ctx, &TaskActivity{
+		ID: "latest-act", TaskID: "latest-task", RootID: root.ID, Type: ActivityTypeUserMessage,
+		Role: RoleUser, Body: "留言", SessionKey: "sess-older", CreatedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("insert activity: %v", err)
 	}
-	if key, err := store.LatestTaskSessionKey(ctx, "latest-task"); err != nil || key != "sess-newer" {
-		t.Fatalf("latest activity = %q err=%v, want sess-newer", key, err)
+	if key, err := store.LatestTaskSessionKey(ctx, "latest-task"); err != nil || key != "sess-node" {
+		t.Fatalf("after activity = %q err=%v, want sess-node (activity is not a binding source)", key, err)
 	}
 }
 

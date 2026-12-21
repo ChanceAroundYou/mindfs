@@ -334,6 +334,12 @@ func (s *TaskStore) ClearSessionRefs(ctx context.Context, taskID, sessionKey str
 		now, key, taskID); err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, `UPDATE node_runs SET session_key = '', updated_at = ? WHERE task_id = ? AND session_key = ?`,
+		now, taskID, key); err != nil {
+		return err
+	}
+	// 存量库可能仍有带会话的活动行；新运行时不写它们，这里只把旧绑定一起摘掉，
+	// 不留指向已删会话的引用。
 	if _, err := tx.ExecContext(ctx, `UPDATE task_activities SET session_key = '', updated_at = ? WHERE task_id = ? AND session_key = ?`,
 		now, taskID, key); err != nil {
 		return err
