@@ -120,8 +120,8 @@ func TestVerifierPassDoesNotOverwriteCancelledTask(t *testing.T) {
 	} else if found && completion.Status == CompletionStatusCompleted {
 		t.Fatal("任务已取消，复核 pass 不能写成完成记录")
 	}
-	if rows := completionSystemRows(t, f, "completion-verifier-stale:dec-cancel-race"); len(rows) != 1 {
-		t.Fatalf("stale verdict rows = %d, want 1：结论没用上要留下可核对的说明", len(rows))
+	if notices := completionNoticeEvents(t, f, "completion-verifier-stale:dec-cancel-race"); len(notices) != 1 {
+		t.Fatalf("stale verdict notices = %d, want 1：结论没用上要留下可核对的说明", len(notices))
 	}
 }
 
@@ -163,12 +163,15 @@ func TestCompletionWithoutRepairableGapParksForUser(t *testing.T) {
 	if task.Status != StatusPending {
 		t.Fatalf("task status = %q, want waiting_user：没有可自动补做的缺口时必须停下等人", task.Status)
 	}
-	rows := completionSystemRows(t, f, "completion-needs-user:dec-needs-user")
-	if len(rows) != 1 {
-		t.Fatalf("needs-user rows = %d, want 1", len(rows))
+	notices := completionNoticeEvents(t, f, "completion-needs-user:dec-needs-user")
+	if len(notices) != 1 {
+		t.Fatalf("needs-user notices = %d, want 1", len(notices))
 	}
-	if !strings.Contains(rows[0].Body, "介入") {
-		t.Fatalf("row body = %q, want it to ask the user to step in", rows[0].Body)
+	if body := completionNoticeBody(t, notices[0]); !strings.Contains(body, "介入") {
+		t.Fatalf("notice body = %q, want it to ask the user to step in", body)
+	}
+	if rows := completionSystemRows(t, f, "completion-needs-user:"); len(rows) != 0 {
+		t.Fatalf("needs-user must not write activity rows, got %+v", rows)
 	}
 }
 
@@ -182,7 +185,7 @@ func TestBlockCompletionReplayKeepsRepairBudget(t *testing.T) {
 	if used := completionRecord(t, f).RepairsUsed; used != 1 {
 		t.Fatalf("repairs_used = %d, want 1：同一决策重放只算一轮", used)
 	}
-	if rows := completionSystemRows(t, f, "completion-blocked:dec-replay"); len(rows) != 1 {
-		t.Fatalf("blocked rows = %d, want 1", len(rows))
+	if notices := completionNoticeEvents(t, f, "completion-blocked:dec-replay"); len(notices) != 1 {
+		t.Fatalf("blocked notices = %d, want 1", len(notices))
 	}
 }

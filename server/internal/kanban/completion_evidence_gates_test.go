@@ -63,8 +63,8 @@ func TestCompletedCompletionIsNotReopenedByLaterClaim(t *testing.T) {
 	if got := completionRecord(t, f).Status; got != CompletionStatusCompleted {
 		t.Fatalf("status = %q, want completed to survive a later claim", got)
 	}
-	if rows := completionSystemRows(t, f, "completion-already-settled:"); len(rows) != 1 {
-		t.Fatalf("already-settled rows = %d, want 1", len(rows))
+	if notices := completionNoticeEvents(t, f, "completion-already-settled:"); len(notices) != 1 {
+		t.Fatalf("already-settled notices = %d, want 1", len(notices))
 	}
 }
 
@@ -90,8 +90,8 @@ func TestVerifierSettleKeepsRepairBudget(t *testing.T) {
 	if got := completionRecord(t, f).RepairsUsed; got != 3 {
 		t.Fatalf("repairs_used = %d, want 3：结算不能把补做预算清零", got)
 	}
-	if rows := completionSystemRows(t, f, "completion-exhausted:"); len(rows) != 1 {
-		t.Fatalf("exhausted rows = %d, want 1", len(rows))
+	if notices := completionNoticeEvents(t, f, "completion-exhausted:"); len(notices) != 1 {
+		t.Fatalf("exhausted notices = %d, want 1", len(notices))
 	}
 }
 

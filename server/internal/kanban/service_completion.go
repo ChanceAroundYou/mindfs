@@ -251,33 +251,17 @@ func (s *Service) blockCompletion(ctx context.Context, store *TaskStore, task Ta
 	if len(gaps) > 0 {
 		body += "\n" + strings.Join(gaps, "\n")
 	}
-	rowID := "completion-blocked:" + decision.ID
+	// 任务被停在这里等人处理：这是唯一该出卡片的完成提醒；细节由复核行折进
+	// 诊断。通知落结构化事件（task_events）而不是 task_activities：确定性 ID
+	// 保证同一条决策重放不多写，卡片刷新走 NotifyTaskCardChanged。
 	// 缺口还能自动补 = warning；补做次数用尽、只能等人 = error。
+	rowID := "completion-blocked:" + decision.ID
 	severity := ActivitySeverityWarning
 	if exhausted {
 		rowID = "completion-exhausted:" + decision.ID
 		severity = ActivitySeverityError
 	}
-	row := &TaskActivity{
-		ID:       rowID,
-		TaskID:   task.ID,
-		RootID:   task.RootID,
-		Type:     ActivityTypeAttention,
-		Author:   "system",
-		Role:     "system",
-		Status:   ActivityStatusCompleted,
-		Severity: severity,
-		// 任务被停在这里等人处理：这是唯一该出卡片的完成提醒；细节由复核行
-		// 折进诊断。
-		Class:            ActivityClassNeedsYou,
-		Body:             body,
-		RouterDecisionID: decision.ID,
-	}
-	created, err := NewActivityStore(store.db).InsertOrIgnore(ctx, row)
-	if err != nil {
-		return err
-	}
-	s.broadcastWorkflowActivity(ctx, store, row, created, nil)
+	s.noteCompletionSystemRow(ctx, store, task, rowID, body, decision.ID, severity, ActivityClassNeedsYou)
 
 	// 缺口没有任何可重试的节点（缺文件、审批没批、直连回合）：Router 补不了，
 	// 不能让它空转烧预算。确定性地停下等人，并写明原因。

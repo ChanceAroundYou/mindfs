@@ -453,3 +453,16 @@ func (s *TaskStore) AddEvent(ctx context.Context, event TaskEvent) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO task_events (id, task_id, stage_run_id, type, payload_json, created_at) VALUES (?, ?, '', ?, ?, ?)`, event.ID, event.TaskID, event.Type, event.Payload, event.CreatedAt.UTC().Format(time.RFC3339Nano))
 	return err
 }
+
+// AddEventOnce 按确定性事件 ID 落一条任务事件：同一条决策重放不会多出一条
+// （G-WTQ：系统通知从 task_activities 退役到 task_events 后，原 InsertOrIgnore
+// 的去重语义改由这里承担）。返回是否新落了一条。
+func (s *TaskStore) AddEventOnce(ctx context.Context, event TaskEvent) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO task_events (id, task_id, stage_run_id, type, payload_json, created_at) VALUES (?, ?, '', ?, ?, ?)`,
+		event.ID, event.TaskID, event.Type, event.Payload, event.CreatedAt.UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return err == nil && n > 0, err
+}

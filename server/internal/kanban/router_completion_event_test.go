@@ -180,15 +180,15 @@ func TestCompletionBlockedBudgetExhaustedStops(t *testing.T) {
 	if events := completionBlockedEvents(t, f); len(events) != 2 {
 		t.Fatalf("completion_blocked events = %d, want 2 (one per repair round)", len(events))
 	}
-	if rows := completionSystemRows(t, f, "completion-blocked:"); len(rows) != 2 {
-		t.Fatalf("blocked rows = %d, want 2 before the budget runs out", len(rows))
+	if notices := completionNoticeEvents(t, f, "completion-blocked:"); len(notices) != 2 {
+		t.Fatalf("blocked notices = %d, want 2 before the budget runs out", len(notices))
 	}
-	exhausted := completionSystemRows(t, f, "completion-exhausted:")
+	exhausted := completionNoticeEvents(t, f, "completion-exhausted:")
 	if len(exhausted) != 1 {
-		t.Fatalf("exhausted rows = %d, want 1", len(exhausted))
+		t.Fatalf("exhausted notices = %d, want 1", len(exhausted))
 	}
-	if !strings.Contains(exhausted[0].Body, "需要你介入") {
-		t.Fatalf("exhausted body = %q, want it to ask the user to step in", exhausted[0].Body)
+	if body := completionNoticeBody(t, exhausted[0]); !strings.Contains(body, "需要你介入") {
+		t.Fatalf("exhausted body = %q, want it to ask the user to step in", body)
 	}
 	completion, found, err := f.store.GetTaskCompletion(context.Background(), f.task.ID)
 	must(t, err, "GetTaskCompletion")

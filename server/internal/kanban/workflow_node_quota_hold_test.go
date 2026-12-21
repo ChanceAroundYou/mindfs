@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -42,17 +43,31 @@ func loadHoldsUsed(t *testing.T, store *TaskStore, runID string) int {
 	return run.HoldsUsed
 }
 
-func holdNotices(t *testing.T, store *TaskStore, taskID string) []*TaskActivity {
+// holdNotices 取落进 task_events 的配额挂起通知（G-WTQ 退役：不再落
+// task_activities 活动行，结构化真值是事件）。
+func holdNotices(t *testing.T, store *TaskStore, taskID string) []TaskEvent {
 	t.Helper()
-	rows, err := NewActivityStore(store.db).List(context.Background(), taskID)
-	must(t, err, "List")
-	var out []*TaskActivity
-	for _, row := range rows {
-		if strings.HasPrefix(row.ID, "quota-hold:") {
-			out = append(out, row)
+	events, err := store.ListEvents(context.Background(), taskID)
+	must(t, err, "ListEvents")
+	var out []TaskEvent
+	for _, event := range events {
+		if event.Type == TaskEventQuotaHold {
+			out = append(out, event)
 		}
 	}
 	return out
+}
+
+// quotaHoldNoticeBodyOf 解出通知载荷里的正文（与完成通知同一载荷形状）。
+func quotaHoldNoticeBodyOf(t *testing.T, event TaskEvent) string {
+	t.Helper()
+	var payload struct {
+		Body string `json:"body"`
+	}
+	if err := json.Unmarshal([]byte(event.Payload), &payload); err != nil {
+		t.Fatalf("notice payload %q: %v", event.Payload, err)
+	}
+	return payload.Body
 }
 
 func runflowNodeCount(t *testing.T, store *TaskStore, runID string) int {
@@ -84,13 +99,14 @@ func TestQuotaHoldKeepsTaskRunningAndNotesIt(t *testing.T) {
 	if len(notices) != 1 {
 		t.Fatalf("hold notices = %d, want 1", len(notices))
 	}
+	body := quotaHoldNoticeBodyOf(t, notices[0])
 	for _, want := range []string{"agent-1", "用量上限", "1/3", "UTC"} {
-		if !strings.Contains(notices[0].Body, want) {
-			t.Fatalf("hold notice %q missing %q", notices[0].Body, want)
+		if !strings.Contains(body, want) {
+			t.Fatalf("hold notice %q missing %q", body, want)
 		}
 	}
-	if notices[0].Author != "system" || notices[0].Status != ActivityStatusCompleted {
-		t.Fatalf("hold notice = %s/%s, want a completed system row", notices[0].Author, notices[0].Status)
+	if notices[0].Type != TaskEventQuotaHold {
+		t.Fatalf("hold notice type = %q, want %q", notices[0].Type, TaskEventQuotaHold)
 	}
 }
 
@@ -108,10 +124,11 @@ func TestQuotaHoldNoticeIsIdempotent(t *testing.T) {
 	// 重放的是同一次挂起：提示行的身份是原节点行（不是新建的 attempt 行），
 	// 所以重放会命中同一行 —— 按 retried.ID 另起一行才是 bug。
 	svc.noteQuotaHold(ctx, store, task, quotaHoldNoticeID(nr.ID), "重放时重算的提示", "", ActivitySeverityInfo, ActivityClassDiagnostic)
-	if got := len(holdNotices(t, store, run.TaskID)); got != 1 {
-		t.Fatalf("hold notices = %d after replay, want 1 (a replayed hold is the same hold)", got)
+	notices := holdNotices(t, store, run.TaskID)
+	if len(notices) != 1 {
+		t.Fatalf("hold notices = %d after replay, want 1 (a replayed hold is the same hold)", len(notices))
 	}
-	if body := holdNotices(t, store, run.TaskID)[0].Body; !strings.Contains(body, "1/3") {
+	if body := quotaHoldNoticeBodyOf(t, notices[0]); !strings.Contains(body, "1/3") {
 		t.Fatalf("replay overwrote the first notice body: %q", body)
 	}
 }
@@ -147,11 +164,29 @@ func TestHoldsExhaustedParksTaskWithoutNewAttempt(t *testing.T) {
 	if got := loadTaskStatus(t, svc, rootID, run.TaskID); got != StatusPending {
 		t.Fatalf("task status = %q, want %q once the hold cap is spent", got, StatusPending)
 	}
-	notices := holdNotices(t, store, run.TaskID)
-	if len(notices) != 2 {
-		t.Fatalf("hold notices = %d, want 2 (the granted hold plus the exhaustion)", len(notices))
+	if got := len(holdNotices(t, store, run.TaskID)); got != 1 {
+		t.Fatalf("hold notices = %d, want 1 (granted hold；额度用完是它自己的任务事件)", got)
 	}
-	exhausted := notices[1].Body
+	// 额度用完的可见投影是 setTaskStatus 落的 quota_holds_exhausted 事件，
+	// 不再由 noteQuotaHold 重复落一条通知。
+	events, err := store.ListEvents(ctx, run.TaskID)
+	must(t, err, "ListEvents")
+	var exhausted string
+	for _, event := range events {
+		if event.Type != "quota_holds_exhausted" {
+			continue
+		}
+		var payload struct {
+			Reason string `json:"reason"`
+		}
+		if err := json.Unmarshal([]byte(event.Payload), &payload); err != nil {
+			t.Fatalf("exhaustion payload %q: %v", event.Payload, err)
+		}
+		exhausted = payload.Reason
+	}
+	if exhausted == "" {
+		t.Fatal("quota_holds_exhausted 事件缺失：额度用完必须可见")
+	}
 	for _, want := range []string{"额度", "3/3", "需要你介入"} {
 		if !strings.Contains(exhausted, want) {
 			t.Fatalf("exhaustion notice %q missing %q", exhausted, want)

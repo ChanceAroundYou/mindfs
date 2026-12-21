@@ -123,7 +123,7 @@ func TestCompleteTaskReplayKeepsSingleSummaryEntry(t *testing.T) {
 	}
 }
 
-// 完成系统行的 ID 由决策派生：不同决策即使正文完全相同也不合并；同一决策重放仍是一条。
+// 完成系统通知的 ID 由决策派生：不同决策即使正文完全相同也不合并；同一决策重放仍是一条。
 func TestCompletionSystemRowsAreDecisionScopedNotTextMerged(t *testing.T) {
 	ctx := context.Background()
 	f := newCompletionFixture(t, nil)
@@ -134,15 +134,15 @@ func TestCompletionSystemRowsAreDecisionScopedNotTextMerged(t *testing.T) {
 	// 同一 ID 重放不新增。
 	f.svc.noteCompletionSystemRow(ctx, f.store, f.task, completionEvidenceIDPrefix+"dec-a", body, "dec-a", ActivitySeverityInfo, ActivityClassDiagnostic)
 
-	rows := completionSystemRows(t, f, completionEvidenceIDPrefix)
-	if len(rows) != 2 {
-		t.Fatalf("rows = %d, want 2：不同决策的相同正文不能合并", len(rows))
+	notices := completionNoticeEvents(t, f, completionEvidenceIDPrefix)
+	if len(notices) != 2 {
+		t.Fatalf("notices = %d, want 2：不同决策的相同正文不能合并", len(notices))
 	}
 	ids := map[string]bool{}
-	for _, row := range rows {
-		ids[row.ID] = true
+	for _, notice := range notices {
+		ids[notice.ID] = true
 	}
 	if !ids[completionEvidenceIDPrefix+"dec-a"] || !ids[completionEvidenceIDPrefix+"dec-b"] {
-		t.Fatalf("row ids = %v, want decision-scoped ids", ids)
+		t.Fatalf("notice ids = %v, want decision-scoped ids", ids)
 	}
 }

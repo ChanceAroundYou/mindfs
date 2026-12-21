@@ -182,6 +182,16 @@ type TaskEvent struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+// 任务事件类型（G-WTQ runtime5）：task_activities 退役后的结构化系统通知。
+const (
+	// TaskEventCompletionNotice 是完成链路的系统通知（受理复核、复核不可用、
+	// 已收尾、补做额度用尽需要用户裁决等）；载荷带 notice_id/body/severity。
+	TaskEventCompletionNotice = "completion_notice"
+	// TaskEventQuotaHold 是 workflow 重试额度挂起的结构化通知；载荷带
+	// notice_id/body/severity。
+	TaskEventQuotaHold = "workflow_quota_hold"
+)
+
 type TaskDetail struct {
 	Task   Task        `json:"task"`
 	Events []TaskEvent `json:"events"`

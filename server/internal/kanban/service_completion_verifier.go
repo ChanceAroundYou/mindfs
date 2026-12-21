@@ -212,31 +212,30 @@ func (s *Service) SweepStaleCompletionVerifications(ctx context.Context) int {
 	return total
 }
 
-// noteCompletionSystemRow 写一条确定性系统行：同一条决策重放不会多出一条。
+// noteCompletionSystemRow 落一条确定性的完成系统通知：同一条决策重放不会多出
+// 一条（AddEventOnce 按事件 ID 去重）。
+//
+// G-WTQ 退役：通知不再写 task_activities 活动行 —— 结构化真值是 task_events
+// （notice_id 保留原确定性 ID，severity/class 随载荷留档），看板刷新走
+// task.updated。旧库里的历史活动行只读兼容，不在这里续写。
 func (s *Service) noteCompletionSystemRow(ctx context.Context, store *TaskStore, task Task, id, body, decisionID, severity, class string) {
-	row := &TaskActivity{
-		ID:               id,
-		TaskID:           task.ID,
-		Type:             ActivityTypeAttention,
-		Author:           "system",
-		Role:             "system",
-		Status:           ActivityStatusCompleted,
-		Severity:         severity,
-		Class:            class,
-		Body:             body,
-		RouterDecisionID: decisionID,
-	}
-	created, err := NewActivityStore(store.db).InsertOrIgnore(ctx, row)
+	created, err := store.AddEventOnce(ctx, TaskEvent{
+		ID:        id,
+		TaskID:    task.ID,
+		Type:      TaskEventCompletionNotice,
+		Payload:   eventPayload(map[string]any{"notice_id": id, "body": body, "decision_id": decisionID, "severity": severity, "class": class}),
+		CreatedAt: time.Now().UTC(),
+	})
 	if err != nil {
-		// 这条写入失败以前是完全静默的：复核在超时 ctx 上写「不可用」系统行，
+		// 这条写入失败以前是完全静默的：复核在超时 ctx 上写「不可用」通知，
 		// SQL 拿到 context canceled 后什么都没留下，日志里也查不到原因。
-		log.Printf("[completion-verifier] note row id=%s task=%s: %v", id, task.ID, err)
+		log.Printf("[completion-verifier] note event id=%s task=%s: %v", id, task.ID, err)
 		return
 	}
 	if !created {
 		return
 	}
-	s.broadcastWorkflowActivity(ctx, store, row, created, nil)
+	s.NotifyTaskCardChanged(ctx, task.RootID, task.ID)
 }
 
 func verifierSummary(summary string, findings []string) string {

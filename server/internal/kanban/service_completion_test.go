@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -30,6 +31,33 @@ func completionSystemRows(t *testing.T, f *completionFixture, prefix string) []*
 		}
 	}
 	return out
+}
+
+// completionNoticeEvents 取这次决策落的完成系统通知（G-WTQ 退役后通知不再落
+// task_activities，结构化真值是 task_events；事件 ID 保留原确定性 ID）。
+func completionNoticeEvents(t *testing.T, f *completionFixture, prefix string) []TaskEvent {
+	t.Helper()
+	events, err := f.store.ListEvents(context.Background(), f.task.ID)
+	must(t, err, "ListEvents")
+	var out []TaskEvent
+	for _, event := range events {
+		if event.Type == TaskEventCompletionNotice && strings.HasPrefix(event.ID, prefix) {
+			out = append(out, event)
+		}
+	}
+	return out
+}
+
+// completionNoticeBody 取通知载荷里的正文。
+func completionNoticeBody(t *testing.T, event TaskEvent) string {
+	t.Helper()
+	var payload struct {
+		Body string `json:"body"`
+	}
+	if err := json.Unmarshal([]byte(event.Payload), &payload); err != nil {
+		t.Fatalf("notice payload %q: %v", event.Payload, err)
+	}
+	return payload.Body
 }
 
 func countTaskEvents(t *testing.T, f *completionFixture, eventType string) int {
@@ -121,15 +149,18 @@ func TestCompleteTaskBlocksWithNumberedGaps(t *testing.T) {
 		t.Fatalf("completion = %+v found=%v, want a blocked row", completion, found)
 	}
 
-	rows := completionSystemRows(t, f, "completion-blocked:dec-block")
-	if len(rows) != 1 {
-		t.Fatalf("blocked rows = %d, want 1", len(rows))
+	notices := completionNoticeEvents(t, f, "completion-blocked:dec-block")
+	if len(notices) != 1 {
+		t.Fatalf("blocked notices = %d, want 1", len(notices))
 	}
-	body := rows[0].Body
+	body := completionNoticeBody(t, notices[0])
 	for _, want := range []string{"1. ", "2. ", "files", "dist/app.js"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("blocked body missing %q:\n%s", want, body)
 		}
+	}
+	if rows := completionSystemRows(t, f, "completion-blocked:"); len(rows) != 0 {
+		t.Fatalf("blocked completion must not write activity rows, got %+v", rows)
 	}
 	if countTaskEvents(t, f, "completed") != 0 {
 		t.Fatal("blocked completion must not finish the task")
@@ -158,12 +189,12 @@ func TestCompleteTaskUnverifiedGapBlocksInsteadOfParking(t *testing.T) {
 	if countTaskEvents(t, f, "completed") != 0 {
 		t.Fatal("unverified evidence must not finish the task")
 	}
-	if rows := completionSystemRows(t, f, "completion-blocked:dec-unverified-gap"); len(rows) != 1 {
-		t.Fatalf("blocked rows = %d, want 1", len(rows))
+	notices := completionNoticeEvents(t, f, "completion-blocked:dec-unverified-gap")
+	if len(notices) != 1 {
+		t.Fatalf("blocked notices = %d, want 1", len(notices))
 	}
-	blocked := completionSystemRows(t, f, "completion-blocked:dec-unverified-gap")[0]
-	if !strings.Contains(blocked.Body, "router_reconcile_node") {
-		t.Fatalf("blocked body 必须指名 Router 能执行的定论动词：\n%s", blocked.Body)
+	if body := completionNoticeBody(t, notices[0]); !strings.Contains(body, "router_reconcile_node") {
+		t.Fatalf("blocked body 必须指名 Router 能执行的定论动词：\n%s", body)
 	}
 }
 
@@ -216,12 +247,12 @@ func TestCompleteTaskNoRunWithoutVerifierParks(t *testing.T) {
 	if countTaskEvents(t, f, "completed") != 0 {
 		t.Fatal("复核不可用时不得写完成事件")
 	}
-	// 复核是后台回合，说明行可能晚一拍才落地。
+	// 复核是后台回合，说明事件可能晚一拍才落地。
 	deadline := time.Now().Add(5 * time.Second)
-	for len(completionSystemRows(t, f, "completion-verifier-unavailable:dec-direct")) != 1 {
+	for len(completionNoticeEvents(t, f, "completion-verifier-unavailable:dec-direct")) != 1 {
 		if time.Now().After(deadline) {
-			t.Fatalf("unavailable rows = %d, want 1：复核不可用要留下可核对的说明",
-				len(completionSystemRows(t, f, "completion-verifier-unavailable:dec-direct")))
+			t.Fatalf("unavailable notices = %d, want 1：复核不可用要留下可核对的说明",
+				len(completionNoticeEvents(t, f, "completion-verifier-unavailable:dec-direct")))
 		}
 		time.Sleep(20 * time.Millisecond)
 	}

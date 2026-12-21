@@ -80,20 +80,25 @@ func quotaHoldsExhaustedBody(cap int) string {
 	return fmt.Sprintf("本 Run 的配额挂起额度已用完（%d/%d），节点需要你介入：上游仍在限额，自动等待已停止。", cap, cap)
 }
 
-// noteQuotaHold 写一行确定性系统提示（幂等）。与 noteCompletionSystemRow 同一套
-// 收口：InsertOrIgnore 保证重放只有一行，broadcast 让界面上立即出现。
+// noteQuotaHold 落一条确定性的配额挂起通知（幂等）。与 noteCompletionSystemRow
+// 同一套收口：AddEventOnce 按事件 ID 去重，看板刷新走 task.updated。
+//
+// G-WTQ 退役：不再写 task_activities 活动行 —— 结构化真值是 task_events；
+// 额度用完那条的可见投影由 setTaskStatus 的 quota_holds_exhausted 事件承担
+// （调用方不再重复落通知）。
 func (s *Service) noteQuotaHold(ctx context.Context, store *TaskStore, task Task, id, body, decisionID, severity, class string) {
 	if s == nil || store == nil {
 		return
 	}
-	row := &TaskActivity{
-		ID: id, TaskID: task.ID, Type: ActivityTypeAttention,
-		Author: "system", Role: "system",
-		Status: ActivityStatusCompleted, Severity: severity, Class: class, Body: body, RouterDecisionID: decisionID,
-	}
-	created, err := NewActivityStore(store.db).InsertOrIgnore(ctx, row)
+	created, err := store.AddEventOnce(ctx, TaskEvent{
+		ID:        id,
+		TaskID:    task.ID,
+		Type:      TaskEventQuotaHold,
+		Payload:   eventPayload(map[string]any{"notice_id": id, "body": body, "decision_id": decisionID, "severity": severity, "class": class}),
+		CreatedAt: time.Now().UTC(),
+	})
 	if err != nil || !created {
 		return
 	}
-	s.broadcastWorkflowActivity(ctx, store, row, created, nil)
+	s.NotifyTaskCardChanged(ctx, task.RootID, task.ID)
 }

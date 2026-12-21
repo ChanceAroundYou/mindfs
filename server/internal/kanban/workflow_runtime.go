@@ -441,8 +441,8 @@ func (s *Service) retryWorkflowNodeWithSession(ctx context.Context, rootID, task
 			return RunflowNode{}, err
 		}
 		if !granted {
-			s.noteQuotaHold(ctx, store, task, quotaHoldNoticeID("exhausted:"+run.ID),
-				quotaHoldsExhaustedBody(supervisionMaxHoldsPerRun), "", ActivitySeverityError, ActivityClassNeedsYou)
+			// 额度用完的可见投影就是下面这条 quota_holds_exhausted 任务事件
+			// （setTaskStatus 落 task_events 并带正文），不再另落通知行。
 			if _, parkErr := s.setTaskStatus(ctx, rootID, task.ID, StatusPending,
 				"quota_holds_exhausted", quotaHoldsExhaustedBody(supervisionMaxHoldsPerRun), false); parkErr != nil {
 				// 额度用完本身是确定的事实，重试它也不会变；但「已经把人叫来」
