@@ -159,6 +159,8 @@ func newRouteFixture(t *testing.T, mode RouterMode) *routeFixture {
 		}
 	}
 	svc.Workflows = workflows
+	// 另存/固化的审批待办必须有归属用户；测试用固定 id。
+	svc.SetApprovalUserProvider(func() string { return publishTestUser })
 	svc.SetWorkflowLLM(fakeWorkflowLLM{response: `{"workflow_id":"workflow-debug","reason":"测试","match_score":0.8}`})
 	agent := &scriptedRouterAgent{}
 	nodeRunner := &scriptedWorkflowNodeRunner{outcomes: []WorkflowNodeResult{{Outcome: WorkflowNodeDone}}}

@@ -181,6 +181,9 @@ type Service struct {
 	routers map[string]*RouterService
 	// approvalCreator 是 L3 审批落库端口；nil 时 create_approval 显式失败。
 	approvalCreator ApprovalCreator
+	// approvalUser 提供审批类 pending_asks 的用户 ID（生产装配 RuntimeUserID）。
+	// nil 时审批类待办落不了库 —— 显式失败，不静默归属到任何人。
+	approvalUser func() string
 	// routerBroadcaster 广播决策落库/状态变化；nil 时静默（单测/老装配）。
 	routerBroadcaster RouterDecisionBroadcaster
 	// routerTranscripts 是 Router 读会话转录的端口（router_read_node_session）。nil 时

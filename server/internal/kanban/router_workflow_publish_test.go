@@ -8,97 +8,127 @@ import (
 	"testing"
 )
 
-// save_workflow 的决议与校验契约。2026-12-19 起所有固化保存（新条目 / 派生 /
-// 原位编辑）都落待批准卡、批准绑定 revision；「落卡 → 批准才写目录」的门
-// 由 router_save_workflow_approval_test.go 钉住，这里管决议路径（legacy 卡、
-// 批准、驳回、stale CAS）与工具层校验。
+// save_workflow 的决议与校验契约。2026-12-21 起审批锚点是统一 pending_asks
+// （ActionKind workflow.publish），不再写 Activity 影子行；「落待办 → 批准才写
+// 目录」的门由 router_save_workflow_approval_test.go 钉住，这里管决议路径
+// （批准、驳回、stale CAS、越权）与工具层校验。
 
-// 升级前落下的待批准卡，图里没有 agent。批准时不补，旧卡批出来的版本仍然
-// 一执行就 "agent required" —— 卡片可能已经在队列里躺了几天。
-func TestResolveWorkflowPublishFillsAgentOnLegacyCard(t *testing.T) {
+// 批准走统一审批待办：快照里的图原样进目录（缺 agent 的节点由发布层补默认），
+// 执行结果落在 ask 上；重复批准被 CAS 拒绝。
+func TestAnswerWorkflowPublishApprovalApprovesSnapshot(t *testing.T) {
 	store, svc, task, workflows := newPublishFixture(t)
 	ctx := context.Background()
+	activity := publishActivityService(t, svc, task.RootID)
+	decision := &RouterDecision{ID: "dec-publish-1", TaskID: task.ID, RootID: task.RootID}
 	req, err := WorkflowPublishRequest{
-		WorkflowID: "wf-legacy-card",
-		Name:       "旧卡",
-		Scope:      WorkflowScopeGlobal,
-		Graph:      publishGraph(),
-		Reason:     "升级前落下的待批准卡",
+		WorkflowID: "wf-review", Name: "代码复查", Scope: WorkflowScopeProject,
+		Graph: WorkflowDefinition{Nodes: []WorkflowNode{{
+			ID: "n1", Name: "干活的", Kind: NodeKindAgent,
+			Params: map[string]any{"prompt": "干点活"},
+		}}},
 	}.Normalize()
 	if err != nil {
 		t.Fatalf("Normalize: %v", err)
 	}
-	activity := publishActivityService(t, svc, task.RootID)
-	decision := &RouterDecision{ID: "dec-legacy-card", TaskID: task.ID, RootID: task.RootID}
 	if err := activity.recordWorkflowPublishRequest(ctx, decision, task, req); err != nil {
 		t.Fatalf("recordWorkflowPublishRequest: %v", err)
 	}
-	cards := publishCards(t, store, task.ID)
-	if len(cards) != 1 {
-		t.Fatalf("want 1 card, got %d", len(cards))
+	asks := publishAsks(t, store, task.ID)
+	if len(asks) != 1 {
+		t.Fatalf("want 1 ask, got %d", len(asks))
 	}
-	if _, err := svc.ResolveWorkflowPublish(ctx, task.RootID, task.ID, cards[0].ID, "approve", ""); err != nil {
-		t.Fatalf("ResolveWorkflowPublish(approve): %v", err)
+	if asks[0].Status != PendingAskStatusPending || asks[0].ActionKind != PendingAskActionWorkflowPublish {
+		t.Fatalf("ask = %+v, want pending workflow.publish approval", asks[0])
 	}
-	versions := versionsOf(t, workflows, "wf-legacy-card")
+	// 批准前目录一动不动。
+	if versions := versionsOf(t, workflows, "wf-review"); len(versions) != 0 {
+		t.Fatalf("catalog touched before approval: %d versions", len(versions))
+	}
+	// Activity 影子行不再写入。
+	acts, err := NewActivityStore(store.db).List(ctx, task.ID)
+	if err != nil {
+		t.Fatalf("List activities: %v", err)
+	}
+	for _, act := range acts {
+		if act.Type == ActivityTypeWorkflowPublish {
+			t.Fatalf("legacy publish activity written: %s", act.ID)
+		}
+	}
+
+	done, err := svc.AnswerWorkflowPublishApproval(ctx, task.RootID, task.ID, asks[0].ID, true, "", publishTestUser)
+	if err != nil {
+		t.Fatalf("AnswerWorkflowPublishApproval(approve): %v", err)
+	}
+	if done.Status != PendingAskStatusExecuted {
+		t.Fatalf("ask status = %s, want executed", done.Status)
+	}
+	if got := done.ExecutionResult["workflow_id"]; got != "wf-review" {
+		t.Fatalf("execution result workflow_id = %v, want wf-review", got)
+	}
+	versions := versionsOf(t, workflows, "wf-review")
 	if len(versions) != 1 {
 		t.Fatalf("want 1 published version, got %d", len(versions))
 	}
 	for _, n := range versions[0].Graph.Nodes {
 		if got, _ := n.Params["agent"].(string); strings.TrimSpace(got) == "" {
-			t.Fatalf("legacy card published node %q without agent: %+v", n.ID, n.Params)
+			t.Fatalf("published node %q without agent: %+v", n.ID, n.Params)
 		}
 	}
-}
-
-// 批准（legacy 卡路径）：真正写控制面，全局条目的 root 为空，卡片转 completed。
-// 这里直接落一张待批准卡来走决议路径。
-func TestResolveWorkflowPublishApprovePublishesGlobal(t *testing.T) {
-	store, svc, task, workflows := newPublishFixture(t)
-	ctx := context.Background()
-	decision := &RouterDecision{ID: "dec-publish-4", TaskID: task.ID, RootID: task.RootID}
-	req, err := WorkflowPublishRequest{
-		WorkflowID: "wf-review", Name: "代码复查", Scope: WorkflowScopeGlobal,
-		Graph: publishGraph(), Reason: "全局条目批准路径", SourceRunID: "run-publish",
-	}.Normalize()
-	if err != nil {
-		t.Fatalf("Normalize: %v", err)
-	}
-	if err := publishActivityService(t, svc, task.RootID).recordWorkflowPublishRequest(ctx, decision, task, req); err != nil {
-		t.Fatalf("recordWorkflowPublishRequest: %v", err)
-	}
-	cards := publishCards(t, store, task.ID)
-	if len(cards) != 1 {
-		t.Fatalf("want 1 card, got %d", len(cards))
-	}
-
-	act, err := svc.ResolveWorkflowPublish(ctx, task.RootID, task.ID, cards[0].ID, "approve", "")
-	if err != nil {
-		t.Fatalf("ResolveWorkflowPublish(approve): %v", err)
-	}
-	if act.Status != ActivityStatusCompleted {
-		t.Fatalf("card status after approval = %q, want completed", act.Status)
-	}
-	versions := versionsOf(t, workflows, "wf-review")
-	if len(versions) != 1 {
-		t.Fatalf("want 1 published version after approval, got %d", len(versions))
-	}
-	if versions[0].Graph.RootID != "" {
-		t.Fatalf("global version root = %q, want empty (global)", versions[0].Graph.RootID)
-	}
-	// 重复批准是幂等拒绝，不是再发布一次。
-	if _, err := svc.ResolveWorkflowPublish(ctx, task.RootID, task.ID, cards[0].ID, "approve", ""); !errors.Is(err, ErrWorkflowPublishDecided) {
-		t.Fatalf("second approval err = %v, want ErrWorkflowPublishDecided", err)
+	// 重复批准被 CAS 拒绝，不会第二次发布。
+	if _, err := svc.AnswerWorkflowPublishApproval(ctx, task.RootID, task.ID, asks[0].ID, true, "", publishTestUser); !errors.Is(err, ErrPendingAskNotOpen) {
+		t.Fatalf("second approval err = %v, want ErrPendingAskNotOpen", err)
 	}
 	if versions := versionsOf(t, workflows, "wf-review"); len(versions) != 1 {
 		t.Fatalf("re-approval published again: %d versions", len(versions))
 	}
 }
 
-// 驳回（legacy 卡路径）：卡片转 cancelled，目录一个字节都不写。
-func TestResolveWorkflowPublishRejectWritesNothing(t *testing.T) {
+// 批准全局 scope：publishedBy 记到人身上，scope 全局。
+func TestAnswerWorkflowPublishApprovalApprovePublishesGlobal(t *testing.T) {
 	store, svc, task, workflows := newPublishFixture(t)
 	ctx := context.Background()
+	activity := publishActivityService(t, svc, task.RootID)
+	decision := &RouterDecision{ID: "dec-publish-2", TaskID: task.ID, RootID: task.RootID}
+	req, err := WorkflowPublishRequest{
+		WorkflowID: "wf-review", Name: "代码复查", Scope: WorkflowScopeGlobal,
+		Graph:  publishGraph(),
+		Reason: "全任务可复用",
+	}.Normalize()
+	if err != nil {
+		t.Fatalf("Normalize: %v", err)
+	}
+	if err := activity.recordWorkflowPublishRequest(ctx, decision, task, req); err != nil {
+		t.Fatalf("recordWorkflowPublishRequest: %v", err)
+	}
+	asks := publishAsks(t, store, task.ID)
+	if len(asks) != 1 {
+		t.Fatalf("want 1 ask, got %d", len(asks))
+	}
+	done, err := svc.AnswerWorkflowPublishApproval(ctx, task.RootID, task.ID, asks[0].ID, true, "", publishTestUser)
+	if err != nil {
+		t.Fatalf("AnswerWorkflowPublishApproval(approve): %v", err)
+	}
+	if done.Status != PendingAskStatusExecuted {
+		t.Fatalf("ask status = %s, want executed", done.Status)
+	}
+	version, err := workflows.GetVersion(ctx, "wf-review:v1")
+	if err != nil {
+		t.Fatalf("GetVersion: %v", err)
+	}
+	if version.PublishedBy != "user" {
+		t.Fatalf("publishedBy = %q, want user", version.PublishedBy)
+	}
+	// 全局作用域：root 归一为空（目录层没有 scope 字段，作用域落在 root 归一上）。
+	if version.Graph.RootID != "" {
+		t.Fatalf("global version root = %q, want normalized empty root", version.Graph.RootID)
+	}
+}
+
+// 驳回：待办转 rejected，目录一个字节都不写；附言随决定留痕。
+func TestAnswerWorkflowPublishApprovalRejectWritesNothing(t *testing.T) {
+	store, svc, task, workflows := newPublishFixture(t)
+	ctx := context.Background()
+	activity := publishActivityService(t, svc, task.RootID)
 	decision := &RouterDecision{ID: "dec-publish-5", TaskID: task.ID, RootID: task.RootID}
 	req, err := WorkflowPublishRequest{
 		WorkflowID: "wf-review", Name: "代码复查", Scope: WorkflowScopeGlobal,
@@ -107,106 +137,149 @@ func TestResolveWorkflowPublishRejectWritesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Normalize: %v", err)
 	}
-	if err := publishActivityService(t, svc, task.RootID).recordWorkflowPublishRequest(ctx, decision, task, req); err != nil {
+	if err := activity.recordWorkflowPublishRequest(ctx, decision, task, req); err != nil {
 		t.Fatalf("recordWorkflowPublishRequest: %v", err)
 	}
-	cards := publishCards(t, store, task.ID)
-	act, err := svc.ResolveWorkflowPublish(ctx, task.RootID, task.ID, cards[0].ID, "reject", "先不要固化")
+	asks := publishAsks(t, store, task.ID)
+	if len(asks) != 1 {
+		t.Fatalf("want 1 ask, got %d", len(asks))
+	}
+	decided, err := svc.AnswerWorkflowPublishApproval(ctx, task.RootID, task.ID, asks[0].ID, false, "先不要固化", publishTestUser)
 	if err != nil {
-		t.Fatalf("ResolveWorkflowPublish(reject): %v", err)
+		t.Fatalf("AnswerWorkflowPublishApproval(reject): %v", err)
 	}
-	if act.Status != ActivityStatusCancelled {
-		t.Fatalf("card status after reject = %q, want cancelled", act.Status)
+	if decided.Status != PendingAskStatusRejected {
+		t.Fatalf("ask status = %s, want rejected", decided.Status)
 	}
-	if !strings.Contains(act.Body, "先不要固化") {
-		t.Fatalf("reject note lost: %q", act.Body)
+	if decided.DecisionNote != "先不要固化" {
+		t.Fatalf("decision note = %q, want 先不要固化", decided.DecisionNote)
 	}
-	if exists, err := workflows.WorkflowExists(ctx, "wf-review"); err != nil || exists {
-		t.Fatalf("reject must not touch the catalog, exists=%v err=%v", exists, err)
+	if versions := versionsOf(t, workflows, "wf-review"); len(versions) != 0 {
+		t.Fatalf("catalog touched by rejection: %d versions", len(versions))
 	}
 }
 
-// 草稿在等待批准期间被改过：批准被拒（CAS），卡片转 failed，不覆盖别人的改动。
-func TestResolveWorkflowPublishStaleDraftFails(t *testing.T) {
+// 快照过期（草稿被改过）：执行按失败留痕，返回 stale，目录不动。
+func TestAnswerWorkflowPublishApprovalStaleDraftFails(t *testing.T) {
 	store, svc, task, workflows := newPublishFixture(t)
 	ctx := context.Background()
-	graph := publishGraph()
-	if _, err := commitWorkflowPublish(ctx, workflows, WorkflowPublishRequest{
-		WorkflowID: "wf-review", Name: "代码复查", Scope: WorkflowScopeProject, Graph: graph,
-	}, task.RootID, "user"); err != nil {
-		t.Fatalf("seed publish: %v", err)
-	}
+	activity := publishActivityService(t, svc, task.RootID)
 	decision := &RouterDecision{ID: "dec-publish-6", TaskID: task.ID, RootID: task.RootID}
-	seedDraft, err := workflows.GetDraft(ctx, "wf-review")
-	if err != nil {
-		t.Fatalf("GetDraft: %v", err)
-	}
 	req, err := WorkflowPublishRequest{
 		WorkflowID: "wf-review", Name: "代码复查", Scope: WorkflowScopeProject,
-		Graph: publishGraph(), Reason: "stale 路径", BaseDraftRevision: seedDraft.Revision,
+		Graph:             publishGraph(),
+		BaseDraftRevision: "v2",
 	}.Normalize()
 	if err != nil {
 		t.Fatalf("Normalize: %v", err)
 	}
-	if err := publishActivityService(t, svc, task.RootID).recordWorkflowPublishRequest(ctx, decision, task, req); err != nil {
+	if err := activity.recordWorkflowPublishRequest(ctx, decision, task, req); err != nil {
 		t.Fatalf("recordWorkflowPublishRequest: %v", err)
 	}
-	// 等待期间有人（例如另一个会话）改了草稿。
-	draft, err := workflows.GetDraft(ctx, "wf-review")
-	if err != nil {
-		t.Fatalf("GetDraft: %v", err)
-	}
-	edited := publishGraph()
-	edited.Nodes = append(edited.Nodes, WorkflowNode{ID: "check", Name: "复核", Kind: NodeKindAgent, Params: map[string]any{"prompt": "复核"}})
-	edited.Edges = append(edited.Edges, WorkflowEdge{From: "fix", To: "check"})
-	if _, err := workflows.UpdateDraft(ctx, "wf-review", draft.Revision, "user", edited); err != nil {
-		t.Fatalf("UpdateDraft: %v", err)
-	}
-
-	cards := publishCards(t, store, task.ID)
-	act, err := svc.ResolveWorkflowPublish(ctx, task.RootID, task.ID, cards[0].ID, "approve", "")
-	if !errors.Is(err, ErrWorkflowPublishStale) {
-		t.Fatalf("stale approval err = %v, want ErrWorkflowPublishStale", err)
-	}
-	if act.Status != ActivityStatusFailed {
-		t.Fatalf("stale card status = %q, want failed", act.Status)
-	}
-	if versions := versionsOf(t, workflows, "wf-review"); len(versions) != 1 {
-		t.Fatalf("stale approval must not publish, got %d versions", len(versions))
-	}
-}
-
-// 提出请求时目录里还没有这个 id，等待批准期间别人把它建了出来：批准看的
-// 「新条目」已经不存在了，必须按 stale 失败，绝不静默覆盖别人刚建的草稿。
-func TestCommitWorkflowPublishStaleWhenEntryAppearedAfterRequest(t *testing.T) {
-	_, _, task, workflows := newPublishFixture(t)
-	ctx := context.Background()
-	other := publishGraph()
-	other.Nodes = append(other.Nodes, WorkflowNode{ID: "check", Name: "复核", Kind: NodeKindAgent, Params: map[string]any{"prompt": "复核"}})
-	other.Edges = append(other.Edges, WorkflowEdge{From: "fix", To: "check"})
-	if _, err := workflows.CreateDraft(ctx, "wf-review", task.RootID, "someone", other); err != nil {
+	// 请求之后目录里出现了带草稿的条目：绑定过期，批准失效。
+	if _, err := workflows.CreateDraft(ctx, "wf-review", "", "router", publishGraph()); err != nil {
 		t.Fatalf("CreateDraft: %v", err)
 	}
-
-	_, err := commitWorkflowPublish(ctx, workflows, WorkflowPublishRequest{
-		WorkflowID: "wf-review", Name: "代码复查", Scope: WorkflowScopeProject, Graph: publishGraph(),
-	}, task.RootID, "user")
+	asks := publishAsks(t, store, task.ID)
+	if len(asks) != 1 {
+		t.Fatalf("want 1 ask, got %d", len(asks))
+	}
+	failed, err := svc.AnswerWorkflowPublishApproval(ctx, task.RootID, task.ID, asks[0].ID, true, "", publishTestUser)
 	if !errors.Is(err, ErrWorkflowPublishStale) {
-		t.Fatalf("commit err = %v, want ErrWorkflowPublishStale", err)
+		t.Fatalf("approve stale err = %v, want ErrWorkflowPublishStale", err)
 	}
-	draft, err := workflows.GetDraft(ctx, "wf-review")
-	if err != nil {
-		t.Fatalf("GetDraft: %v", err)
+	if failed.Status != PendingAskStatusFailed {
+		t.Fatalf("ask status = %s, want failed", failed.Status)
 	}
-	if len(draft.Graph.Nodes) != len(other.Nodes) {
-		t.Fatalf("别人的草稿被覆盖了：%+v", draft.Graph.Nodes)
+	if failed.ExecutionError == "" {
+		t.Fatal("execution error empty, want stale reason")
 	}
 	if versions := versionsOf(t, workflows, "wf-review"); len(versions) != 0 {
-		t.Fatalf("stale 提交不得发布版本，got %d", len(versions))
+		t.Fatalf("stale approval published: %d versions", len(versions))
 	}
 }
 
-// 工具层：graph 与 base_workflow_id 互斥，两个都不给也是错。
+// 越权决议：非归属用户不能批准/驳回这张待办，目录不动。
+func TestAnswerWorkflowPublishApprovalRejectsOtherUser(t *testing.T) {
+	store, svc, task, workflows := newPublishFixture(t)
+	ctx := context.Background()
+	activity := publishActivityService(t, svc, task.RootID)
+	decision := &RouterDecision{ID: "dec-publish-7", TaskID: task.ID, RootID: task.RootID}
+	req, err := WorkflowPublishRequest{
+		WorkflowID: "wf-review", Name: "代码复查", Scope: WorkflowScopeProject,
+		Graph: publishGraph(),
+	}.Normalize()
+	if err != nil {
+		t.Fatalf("Normalize: %v", err)
+	}
+	if err := activity.recordWorkflowPublishRequest(ctx, decision, task, req); err != nil {
+		t.Fatalf("recordWorkflowPublishRequest: %v", err)
+	}
+	asks := publishAsks(t, store, task.ID)
+	if len(asks) != 1 {
+		t.Fatalf("want 1 ask, got %d", len(asks))
+	}
+	if _, err := svc.AnswerWorkflowPublishApproval(ctx, task.RootID, task.ID, asks[0].ID, true, "", "other-user"); !errors.Is(err, ErrPendingAskUnauthorized) {
+		t.Fatalf("other-user approve err = %v, want ErrPendingAskUnauthorized", err)
+	}
+	if versions := versionsOf(t, workflows, "wf-review"); len(versions) != 0 {
+		t.Fatalf("catalog touched by unauthorized decision: %d versions", len(versions))
+	}
+}
+
+// 载荷往返：ask 的 ActionPayload 能还原卡片快照（执行靠它，不靠 Activity 行）。
+func TestWorkflowPublishAskPayloadRoundTrips(t *testing.T) {
+	store, svc, task, _ := newPublishFixture(t)
+	ctx := context.Background()
+	activity := publishActivityService(t, svc, task.RootID)
+	decision := &RouterDecision{ID: "dec-publish-8", TaskID: task.ID, RootID: task.RootID}
+	req, err := WorkflowPublishRequest{
+		WorkflowID: "wf-review", Name: "代码复查", Scope: WorkflowScopeProject,
+		Graph: publishGraph(), Reason: "载荷往返",
+	}.Normalize()
+	if err != nil {
+		t.Fatalf("Normalize: %v", err)
+	}
+	if err := activity.recordWorkflowPublishRequest(ctx, decision, task, req); err != nil {
+		t.Fatalf("recordWorkflowPublishRequest: %v", err)
+	}
+	asks := publishAsks(t, store, task.ID)
+	if len(asks) != 1 {
+		t.Fatalf("want 1 ask, got %d", len(asks))
+	}
+	card, err := workflowPublishCardFromPayload(asks[0].ActionPayload)
+	if err != nil {
+		t.Fatalf("card from payload: %v", err)
+	}
+	if card.DecisionID != decision.ID || card.Request.WorkflowID != "wf-review" || card.Request.Scope != WorkflowScopeProject {
+		t.Fatalf("card = %+v, want decision %s", card, decision.ID)
+	}
+	if len(card.Request.Graph.Nodes) != len(publishGraph().Nodes) {
+		t.Fatalf("card graph nodes = %d, want %d", len(card.Request.Graph.Nodes), len(publishGraph().Nodes))
+	}
+	pre := asks[0].ActionPrecondition
+	if pre["workflow_id"] != "wf-review" || pre["scope"] != string(WorkflowScopeProject) {
+		t.Fatalf("precondition = %+v, want workflow_id/scope", pre)
+	}
+}
+
+// 目录层 stale：请求钉住的 draft revision 过期时拒绝发布（不依赖审批路径）。
+func TestCommitWorkflowPublishStaleWhenEntryAppearedAfterRequest(t *testing.T) {
+	workflows := NewWorkflowStoreAt(t.TempDir())
+	ctx := context.Background()
+	req, err := WorkflowPublishRequest{
+		WorkflowID: "wf-late", Name: "迟到条目", Scope: WorkflowScopeProject,
+		Graph:             publishGraph(),
+		BaseDraftRevision: "v9",
+	}.Normalize()
+	if err != nil {
+		t.Fatalf("Normalize: %v", err)
+	}
+	if _, err := commitWorkflowPublish(ctx, workflows, req, "root-1", "router"); !errors.Is(err, ErrWorkflowPublishStale) {
+		t.Fatalf("commit err = %v, want ErrWorkflowPublishStale", err)
+	}
+}
+
 func TestSaveWorkflowToolRejectsAmbiguousSources(t *testing.T) {
 	store, svc, task, _ := newPublishFixture(t)
 	_ = svc

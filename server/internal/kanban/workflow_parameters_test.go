@@ -279,13 +279,13 @@ func TestSaveWorkflowParameterizesSuccessfulRunAndKeepsSourceEvidence(t *testing
 	if err := activity.applyRouteSaveWorkflow(ctx, &RouterDecision{ID: "decision-param", TaskID: task.ID}, task, action); err != nil {
 		t.Fatalf("applyRouteSaveWorkflow: %v", err)
 	}
-	// 2026-12-19 起固化保存都要用户批准，批准后才写目录。
-	cards := publishCards(t, store, task.ID)
-	if len(cards) != 1 {
-		t.Fatalf("want 1 approval card, got %d", len(cards))
+	// 2026-12-19 起固化保存都要用户批准，批准后才写目录（2026-12-21 起锚点是统一 pending_asks）。
+	asks := publishAsks(t, store, task.ID)
+	if len(asks) != 1 {
+		t.Fatalf("want 1 approval ask, got %d", len(asks))
 	}
-	if _, err := svc.ResolveWorkflowPublish(ctx, task.RootID, task.ID, cards[0].ID, "approve", ""); err != nil {
-		t.Fatalf("ResolveWorkflowPublish approve: %v", err)
+	if _, err := svc.AnswerWorkflowPublishApproval(ctx, task.RootID, task.ID, asks[0].ID, true, "", publishTestUser); err != nil {
+		t.Fatalf("AnswerWorkflowPublishApproval approve: %v", err)
 	}
 
 	version, err := workflows.GetVersion(ctx, "wf-param:v1")

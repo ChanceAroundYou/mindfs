@@ -113,11 +113,23 @@ func evaluateOpenAskGuard(ctx context.Context, store *TaskStore, task Task) *Com
 			Detail: "读取待处理 Ask/审批失败：" + err.Error(),
 		}
 	}
-	if len(asks) == 0 {
+	// workflow 发布固化审批与 human gate 审批不阻塞任务完成：它们绑定的是
+	// runflow/目录快照，不是任务本身的未答问题。迁移前这两类是 Activity 卡
+	// （publish 卡 waiting_user / gate 卡 waiting_user），从不进这道门；
+	// 迁到 pending_asks 后必须保持同一语义，否则「同回合 request_save +
+	// complete_task」的既有流程会被新守卫拦死。
+	blocking := asks[:0:0]
+	for _, ask := range asks {
+		if ask.ActionKind == PendingAskActionWorkflowPublish || ask.Source == PendingAskSourceWorkflowGate {
+			continue
+		}
+		blocking = append(blocking, ask)
+	}
+	if len(blocking) == 0 {
 		return nil
 	}
-	ids := make([]string, 0, len(asks))
-	for _, ask := range asks {
+	ids := make([]string, 0, len(blocking))
+	for _, ask := range blocking {
 		label := strings.TrimSpace(ask.NodeID)
 		if label == "" {
 			label = strings.TrimSpace(ask.ID)

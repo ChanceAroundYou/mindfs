@@ -189,6 +189,17 @@ func (h *HTTPHandler) answerPendingAskApproval(
 		// 附言只对批准有意义；store 也拒绝把 note 写进 reject。
 		note = ""
 	}
+	// kanban 原生审批（workflow 发布固化 / human gate）不走 agentgw 账本：决定与
+	// 执行由 kanban 服务一次完成（CAS 决定 → 领取执行权 → 执行 → 留痕），补上
+	// 「账本缺失 = 只决定不执行」的缺口。账本路径保持原样。
+	switch {
+	case ask.ActionKind == kanban.PendingAskActionWorkflowPublish:
+		h.answerWorkflowPublishApproval(w, r, store, ask, req, approve, note, userID)
+		return
+	case ask.Source == kanban.PendingAskSourceWorkflowGate:
+		h.answerWorkflowGateApproval(w, r, store, ask, req, approve, note, userID)
+		return
+	}
 	lifecycle := h.pendingAskApprovalLifecycle()
 	if lifecycle == nil {
 		respondApprovalError(w, agentgw.ErrApprovalStoreNotReady)
@@ -235,6 +246,44 @@ func (h *HTTPHandler) answerPendingAskApproval(
 		}
 	}
 	respondFinalPendingAsk(w, r, store, ask.ID, updated)
+}
+
+// answerWorkflowPublishApproval 把「固化进目录」审批路由到 kanban 服务：CAS
+// 决定 → 领取执行权 → 按卡片快照写目录 → 执行留痕。快照过期按执行失败留痕并
+// 返回 409；重复决定/越权被 CAS 拒绝。拒绝分支什么都不写目录。
+func (h *HTTPHandler) answerWorkflowPublishApproval(
+	w http.ResponseWriter, r *http.Request, store *kanban.PendingAskStore,
+	ask kanban.PendingAsk, req pendingAskAnswerRequest, approve bool, note, userID string,
+) {
+	svc, ok := h.kanbanService(w)
+	if !ok {
+		return
+	}
+	final, err := svc.AnswerWorkflowPublishApproval(r.Context(), req.RootID, ask.TaskID, ask.ID, approve, note, userID)
+	if err != nil {
+		respondPendingAskAnswerError(w, err)
+		return
+	}
+	respondFinalPendingAsk(w, r, store, ask.ID, final)
+}
+
+// answerWorkflowGateApproval 把 human gate 审批路由到 kanban 服务：权威决议在
+// gate 节点的 CAS（ResolveWorkflowHumanGateAs），待办由决议路径按同一决定收口。
+// gate 已在别处决议时本待办作废并返回 409 —— 这次回答没有生效。
+func (h *HTTPHandler) answerWorkflowGateApproval(
+	w http.ResponseWriter, r *http.Request, store *kanban.PendingAskStore,
+	ask kanban.PendingAsk, req pendingAskAnswerRequest, approve bool, note, userID string,
+) {
+	svc, ok := h.kanbanService(w)
+	if !ok {
+		return
+	}
+	final, err := svc.AnswerWorkflowHumanGateApproval(r.Context(), req.RootID, ask.TaskID, ask.ID, approve, note, userID)
+	if err != nil {
+		respondPendingAskAnswerError(w, err)
+		return
+	}
+	respondFinalPendingAsk(w, r, store, ask.ID, final)
 }
 
 func respondFinalPendingAsk(w http.ResponseWriter, r *http.Request, store *kanban.PendingAskStore, id string, fallback kanban.PendingAsk) {
@@ -311,7 +360,8 @@ func releasePendingAskAnswerClaim(store *kanban.PendingAskStore, id, claimToken 
 }
 
 // respondPendingAskAnswerError 把统一回答端点的失败映射成状态码：
-// 领取/决定冲突与过期 → 409，越权 → 403，缺失 → 404。
+// 领取/决定冲突与过期 → 409，越权 → 403，缺失 → 404。workflow 发布快照过期与
+// gate 的「已在别处决议 / 不再可操作」也按冲突 409 返回。
 func respondPendingAskAnswerError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, kanban.ErrPendingAskNotOpen),
@@ -321,7 +371,11 @@ func respondPendingAskAnswerError(w http.ResponseWriter, err error) {
 		errors.Is(err, kanban.ErrPendingAskExecutionUnknown),
 		errors.Is(err, agentgw.ErrApprovalAlreadyDecided),
 		errors.Is(err, agentgw.ErrApprovalDecisionConflict),
-		errors.Is(err, agentgw.ErrPreconditionFailed):
+		errors.Is(err, agentgw.ErrPreconditionFailed),
+		errors.Is(err, kanban.ErrWorkflowPublishStale),
+		errors.Is(err, kanban.ErrWorkflowHumanGateAlreadyDecided),
+		errors.Is(err, kanban.ErrWorkflowHumanGateNotWaiting),
+		errors.Is(err, kanban.ErrRunflowNodeNotActionable):
 		respondError(w, http.StatusConflict, err)
 	case errors.Is(err, kanban.ErrPendingAskUnauthorized):
 		respondError(w, http.StatusForbidden, err)

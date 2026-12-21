@@ -9,16 +9,19 @@ import (
 	"testing"
 )
 
-// Runflow 另存 Workflow 的审批（Runflow 改造 2026-12-17 任务 7）：
-// Router 只能发起（RequestWorkflowSave 把 Runflow 的 revision 与图摘要钉进待批准卡），
-// 决议只能由 CLI/UI 的人来做；批准原子校验 revision 并恰好创建一个新 Workflow；
-// 同一请求重复批准幂等；拒绝、撤销、revision 漂移都不产生定义。
+// Runflow 另存 Workflow 的审批（2026-12-21 起锚点是统一 pending_asks：
+// Router 只能发起 —— RequestWorkflowSave 把 Runflow 的 revision 与图摘要钉进
+// 审批待办；决议只能由 CLI/UI 的人做（AnswerWorkflowPublishApproval）；批准原子
+// 校验 revision 并恰好创建一个新 Workflow；批准后待办执行完成，重复批准被 CAS
+// 拒绝；拒绝、撤销、revision 漂移都不产生定义。
 
 func newRunflowSaveFixture(t *testing.T) (*TaskStore, *Service, Task, *WorkflowStore) {
 	t.Helper()
 	svc, store, run, _ := newRunflowEditFixture(t)
 	workflows := NewWorkflowStoreAt(t.TempDir())
 	svc.Workflows = workflows
+	// 审批待办必须有归属用户；测试用固定 id。
+	svc.SetApprovalUserProvider(func() string { return publishTestUser })
 	task, err := store.GetTask(context.Background(), run.TaskID)
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
@@ -26,13 +29,22 @@ func newRunflowSaveFixture(t *testing.T) (*TaskStore, *Service, Task, *WorkflowS
 	return store, svc, task, workflows
 }
 
-func decodeSaveCard(t *testing.T, act TaskActivity) workflowPublishCard {
+func decodeSaveAsk(t *testing.T, ask PendingAsk) workflowPublishCard {
 	t.Helper()
-	var card workflowPublishCard
-	if err := json.Unmarshal([]byte(act.PayloadJSON), &card); err != nil {
-		t.Fatalf("decode card %s: %v", act.ID, err)
+	card, err := workflowPublishCardFromPayload(ask.ActionPayload)
+	if err != nil {
+		t.Fatalf("decode ask %s: %v", ask.ID, err)
 	}
 	return card
+}
+
+func getPublishAsk(t *testing.T, store *TaskStore, id string) PendingAsk {
+	t.Helper()
+	ask, err := NewPendingAskStore(store.db).GetPendingAsk(context.Background(), id)
+	if err != nil {
+		t.Fatalf("GetPendingAsk(%s): %v", id, err)
+	}
+	return ask
 }
 
 func workflowCatalogCount(t *testing.T, store *WorkflowStore) int {
@@ -60,14 +72,14 @@ func TestRequestWorkflowSavePinsRevisionAndGraphDigest(t *testing.T) {
 		t.Fatalf("RunflowForTask: %v", err)
 	}
 
-	act, err := activity.RequestWorkflowSave(ctx, task, "dec-save-1", "", 0)
-	if err != nil {
+	if err := activity.RequestWorkflowSave(ctx, task, "dec-save-1", "", 0); err != nil {
 		t.Fatalf("RequestWorkflowSave: %v", err)
 	}
-	if act.Type != ActivityTypeWorkflowPublish || act.Status != ActivityStatusWaitingUser {
-		t.Fatalf("card = %s/%s, want workflow_publish/waiting_user", act.Type, act.Status)
+	asks := publishAsks(t, store, task.ID)
+	if len(asks) != 1 || asks[0].Status != PendingAskStatusPending {
+		t.Fatalf("asks = %d (status %v), want exactly 1 pending", len(asks), asks[0].Status)
 	}
-	card := decodeSaveCard(t, act)
+	card := decodeSaveAsk(t, asks[0])
 	if card.Request.SourceRunID != run.ID {
 		t.Fatalf("source run = %q, want %q", card.Request.SourceRunID, run.ID)
 	}
@@ -81,17 +93,16 @@ func TestRequestWorkflowSavePinsRevisionAndGraphDigest(t *testing.T) {
 		t.Fatalf("request created %d workflows, want 0 (only approval may create)", n)
 	}
 
-	// 同一决策重放不再产生第二张卡（InsertOrIgnore 幂等）。
-	again, err := activity.RequestWorkflowSave(ctx, task, "dec-save-1", "", 0)
-	if err != nil {
+	// 同一决策重放不再产生第二张待办（decision_id 去重幂等）。
+	if err := activity.RequestWorkflowSave(ctx, task, "dec-save-1", "", 0); err != nil {
 		t.Fatalf("replay RequestWorkflowSave: %v", err)
 	}
-	if again.ID != act.ID {
-		t.Fatalf("replay created %q, want same card %q", again.ID, act.ID)
+	asks = publishAsks(t, store, task.ID)
+	if len(asks) != 1 {
+		t.Fatalf("asks = %d, want 1 after replay", len(asks))
 	}
-	cards := publishCards(t, store, task.ID)
-	if len(cards) != 1 {
-		t.Fatalf("cards = %d, want 1", len(cards))
+	if asks[0].ID != workflowSaveAsAskID("dec-save-1") {
+		t.Fatalf("replay ask id = %q, want %q", asks[0].ID, workflowSaveAsAskID("dec-save-1"))
 	}
 }
 
@@ -104,19 +115,19 @@ func TestRequestWorkflowSaveRejectsStaleExpectedRevision(t *testing.T) {
 		t.Fatalf("RunflowForTask: %v", err)
 	}
 
-	_, err = activity.RequestWorkflowSave(ctx, task, "dec-save-stale", "", run.Revision+1)
+	err = activity.RequestWorkflowSave(ctx, task, "dec-save-stale", "", run.Revision+1)
 	if !errors.Is(err, ErrRunConflict) {
 		t.Fatalf("RequestWorkflowSave err = %v, want ErrRunConflict", err)
 	}
-	if cards := publishCards(t, store, task.ID); len(cards) != 0 {
-		t.Fatalf("stale request created %d cards, want 0", len(cards))
+	if asks := publishAsks(t, store, task.ID); len(asks) != 0 {
+		t.Fatalf("stale request created %d asks, want 0", len(asks))
 	}
 	if n := workflowCatalogCount(t, workflows); n != 0 {
 		t.Fatalf("stale request created %d workflows, want 0", n)
 	}
 }
 
-func TestUserApprovalCreatesExactlyOneWorkflowAndIsIdempotent(t *testing.T) {
+func TestUserApprovalCreatesExactlyOneWorkflow(t *testing.T) {
 	store, svc, task, workflows := newRunflowSaveFixture(t)
 	ctx := context.Background()
 	activity := publishActivityService(t, svc, task.RootID)
@@ -125,27 +136,30 @@ func TestUserApprovalCreatesExactlyOneWorkflowAndIsIdempotent(t *testing.T) {
 		t.Fatalf("RunflowForTask: %v", err)
 	}
 
-	act, err := activity.RequestWorkflowSave(ctx, task, "dec-save-ok", "", 0)
-	if err != nil {
+	if err := activity.RequestWorkflowSave(ctx, task, "dec-save-ok", "", 0); err != nil {
 		t.Fatalf("RequestWorkflowSave: %v", err)
 	}
-	decided, err := svc.ResolveWorkflowPublish(ctx, task.RootID, task.ID, act.ID, "approve", "")
+	asks := publishAsks(t, store, task.ID)
+	if len(asks) != 1 {
+		t.Fatalf("asks = %d, want 1", len(asks))
+	}
+	decided, err := svc.AnswerWorkflowPublishApproval(ctx, task.RootID, task.ID, asks[0].ID, true, "", publishTestUser)
 	if err != nil {
 		t.Fatalf("approve: %v", err)
 	}
-	if decided.Status != ActivityStatusCompleted {
-		t.Fatalf("card status = %q, want completed", decided.Status)
+	if decided.Status != PendingAskStatusExecuted {
+		t.Fatalf("ask status = %q, want executed", decided.Status)
 	}
-	card := decodeSaveCard(t, decided)
-	if card.Request.SavedWorkflowID == "" {
-		t.Fatal("approved card records no saved workflow id")
+	savedID, _ := decided.ExecutionResult["saved_workflow_id"].(string)
+	if strings.TrimSpace(savedID) == "" {
+		t.Fatal("approved ask records no saved workflow id")
 	}
 	if n := workflowCatalogCount(t, workflows); n != 1 {
 		t.Fatalf("approval created %d workflows, want exactly 1", n)
 	}
-	wf, err := workflows.GetWorkflow(ctx, card.Request.SavedWorkflowID)
+	wf, err := workflows.GetWorkflow(ctx, savedID)
 	if err != nil {
-		t.Fatalf("GetWorkflow(%s): %v", card.Request.SavedWorkflowID, err)
+		t.Fatalf("GetWorkflow(%s): %v", savedID, err)
 	}
 	if wf.Revision != "r1" {
 		t.Fatalf("saved workflow revision = %q, want r1 (new definition, no inheritance)", wf.Revision)
@@ -157,13 +171,9 @@ func TestUserApprovalCreatesExactlyOneWorkflowAndIsIdempotent(t *testing.T) {
 		t.Fatal("saved workflow graph differs from the approved runflow graph")
 	}
 
-	// 同一请求重复批准幂等：不再创建，返回同一张卡与同一个 Workflow。
-	again, err := svc.ResolveWorkflowPublish(ctx, task.RootID, task.ID, act.ID, "approve", "")
-	if err != nil {
-		t.Fatalf("repeat approve: %v", err)
-	}
-	if again.ID != act.ID {
-		t.Fatalf("repeat approve returned %q, want %q", again.ID, act.ID)
+	// 批准后重复批准被拒：只生效一次，不再创建。
+	if _, err := svc.AnswerWorkflowPublishApproval(ctx, task.RootID, task.ID, asks[0].ID, true, "", publishTestUser); !errors.Is(err, ErrPendingAskNotOpen) {
+		t.Fatalf("repeat approve err = %v, want ErrPendingAskNotOpen", err)
 	}
 	if n := workflowCatalogCount(t, workflows); n != 1 {
 		t.Fatalf("repeat approve created %d workflows total, want still 1", n)
@@ -171,47 +181,53 @@ func TestUserApprovalCreatesExactlyOneWorkflowAndIsIdempotent(t *testing.T) {
 }
 
 func TestUserRejectionCreatesNoWorkflow(t *testing.T) {
-	_, svc, task, workflows := newRunflowSaveFixture(t)
+	store, svc, task, workflows := newRunflowSaveFixture(t)
 	ctx := context.Background()
 	activity := publishActivityService(t, svc, task.RootID)
 
-	act, err := activity.RequestWorkflowSave(ctx, task, "dec-save-reject", "", 0)
-	if err != nil {
+	if err := activity.RequestWorkflowSave(ctx, task, "dec-save-reject", "", 0); err != nil {
 		t.Fatalf("RequestWorkflowSave: %v", err)
 	}
-	decided, err := svc.ResolveWorkflowPublish(ctx, task.RootID, task.ID, act.ID, "reject", "不要了")
+	asks := publishAsks(t, store, task.ID)
+	if len(asks) != 1 {
+		t.Fatalf("asks = %d, want 1", len(asks))
+	}
+	decided, err := svc.AnswerWorkflowPublishApproval(ctx, task.RootID, task.ID, asks[0].ID, false, "", publishTestUser)
 	if err != nil {
 		t.Fatalf("reject: %v", err)
 	}
-	if decided.Status != ActivityStatusCancelled {
-		t.Fatalf("card status = %q, want cancelled", decided.Status)
+	if decided.Status != PendingAskStatusRejected {
+		t.Fatalf("ask status = %q, want rejected", decided.Status)
 	}
 	if n := workflowCatalogCount(t, workflows); n != 0 {
-		t.Fatalf("rejection created %d workflows, want 0", n)
+		t.Fatalf("rejected request created %d workflows, want 0", n)
 	}
 }
 
 func TestRevokedSaveRequestCannotBeApproved(t *testing.T) {
-	_, svc, task, workflows := newRunflowSaveFixture(t)
+	store, svc, task, workflows := newRunflowSaveFixture(t)
 	ctx := context.Background()
 	activity := publishActivityService(t, svc, task.RootID)
 
-	act, err := activity.RequestWorkflowSave(ctx, task, "dec-save-revoke", "", 0)
-	if err != nil {
+	if err := activity.RequestWorkflowSave(ctx, task, "dec-save-revoke", "", 0); err != nil {
 		t.Fatalf("RequestWorkflowSave: %v", err)
 	}
-	revoked, err := svc.ResolveWorkflowPublish(ctx, task.RootID, task.ID, act.ID, "revoke", "")
+	asks := publishAsks(t, store, task.ID)
+	if len(asks) != 1 {
+		t.Fatalf("asks = %d, want 1", len(asks))
+	}
+	revoked, err := svc.AnswerWorkflowPublishApproval(ctx, task.RootID, task.ID, asks[0].ID, false, "", publishTestUser)
 	if err != nil {
-		t.Fatalf("revoke: %v", err)
+		t.Fatalf("reject: %v", err)
 	}
-	if revoked.Status != ActivityStatusCancelled {
-		t.Fatalf("card status = %q, want cancelled", revoked.Status)
+	if revoked.Status != PendingAskStatusRejected {
+		t.Fatalf("ask status = %q, want rejected", revoked.Status)
 	}
-	if _, err := svc.ResolveWorkflowPublish(ctx, task.RootID, task.ID, act.ID, "approve", ""); !errors.Is(err, ErrWorkflowPublishDecided) {
-		t.Fatalf("approve after revoke err = %v, want ErrWorkflowPublishDecided", err)
+	if _, err := svc.AnswerWorkflowPublishApproval(ctx, task.RootID, task.ID, asks[0].ID, true, "", publishTestUser); !errors.Is(err, ErrPendingAskNotOpen) {
+		t.Fatalf("approve after reject err = %v, want ErrPendingAskNotOpen", err)
 	}
 	if n := workflowCatalogCount(t, workflows); n != 0 {
-		t.Fatalf("revoked request created %d workflows, want 0", n)
+		t.Fatalf("rejected request created %d workflows, want 0", n)
 	}
 }
 
@@ -220,9 +236,12 @@ func TestApprovalFailsWhenRunflowRevisionMoved(t *testing.T) {
 	ctx := context.Background()
 	activity := publishActivityService(t, svc, task.RootID)
 
-	act, err := activity.RequestWorkflowSave(ctx, task, "dec-save-drift", "", 0)
-	if err != nil {
+	if err := activity.RequestWorkflowSave(ctx, task, "dec-save-drift", "", 0); err != nil {
 		t.Fatalf("RequestWorkflowSave: %v", err)
+	}
+	asks := publishAsks(t, store, task.ID)
+	if len(asks) != 1 {
+		t.Fatalf("asks = %d, want 1", len(asks))
 	}
 	// 批准后、决议前 Runflow 被编辑：批准绑定的那一版失效。
 	run, err := store.RunflowForTask(ctx, task.ID)
@@ -235,20 +254,15 @@ func TestApprovalFailsWhenRunflowRevisionMoved(t *testing.T) {
 		t.Fatalf("EditRunflowGraph: %v", err)
 	}
 
-	_, err = svc.ResolveWorkflowPublish(ctx, task.RootID, task.ID, act.ID, "approve", "")
-	if !errors.Is(err, ErrWorkflowPublishStale) {
+	if _, err := svc.AnswerWorkflowPublishApproval(ctx, task.RootID, task.ID, asks[0].ID, true, "", publishTestUser); !errors.Is(err, ErrWorkflowPublishStale) {
 		t.Fatalf("approve after drift err = %v, want ErrWorkflowPublishStale", err)
 	}
 	if n := workflowCatalogCount(t, workflows); n != 0 {
 		t.Fatalf("stale approval created %d workflows, want 0", n)
 	}
-	acts := NewActivityStore(store.db)
-	stored, err := acts.Get(ctx, act.ID)
-	if err != nil {
-		t.Fatalf("GetActivity: %v", err)
-	}
-	if stored.Status != ActivityStatusFailed {
-		t.Fatalf("card status = %q, want failed", stored.Status)
+	stored := getPublishAsk(t, store, asks[0].ID)
+	if stored.Status != PendingAskStatusFailed {
+		t.Fatalf("ask status = %q, want failed", stored.Status)
 	}
 }
 
@@ -273,6 +287,7 @@ func TestRouterSurfaceHasNoApproveOperation(t *testing.T) {
 		}
 	}
 }
+
 func TestSaveCardPinsSanitizedNestedTemplate(t *testing.T) {
 	store, svc, task, _ := newRunflowSaveFixture(t)
 	ctx := context.Background()
@@ -285,9 +300,12 @@ func TestSaveCardPinsSanitizedNestedTemplate(t *testing.T) {
 	run.Graph.Nodes = []WorkflowNode{{ID: "loop", Kind: NodeKindLoop, Params: map[string]any{"graph": inner, "session_key": "outer-session"}}}
 	must(t, store.SaveRunflow(ctx, run), "save")
 	activity := publishActivityService(t, svc, task.RootID)
-	act, err := activity.RequestWorkflowSave(ctx, task, "nested-save", "nested", run.Revision)
-	must(t, err, "request")
-	req := decodeSaveCard(t, act).Request
+	must(t, activity.RequestWorkflowSave(ctx, task, "nested-save", "nested", run.Revision), "request")
+	asks := publishAsks(t, store, task.ID)
+	if len(asks) != 1 {
+		t.Fatalf("asks = %d, want 1", len(asks))
+	}
+	req := decodeSaveAsk(t, asks[0]).Request
 	check := func(graph WorkflowDefinition) {
 		t.Helper()
 		sub, err := workflowLoopGraph(graph.Nodes[0])

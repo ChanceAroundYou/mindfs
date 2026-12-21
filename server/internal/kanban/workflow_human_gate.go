@@ -56,7 +56,13 @@ func (s *Service) ResolveWorkflowHumanGateAs(ctx context.Context, rootID, taskID
 	}
 	if runflowNode.Status != RunflowNodePending || !workflowNodeAwaitingUser(runflowNode.PendingReason) {
 		// Let the store produce the precise idempotent/decided error.
-		return s.decideExistingHumanGate(ctx, store, run, runflowNode, decision, commentID)
+		updated, derr := s.decideExistingHumanGate(ctx, store, run, runflowNode, decision, commentID)
+		if derr == nil {
+			// 同决定重放：把仍开放的统一审批待办一并收口（例如上一次收口失败），
+			// 用户只会看到一次生效的回答。
+			s.settleWorkflowGatePendingAsk(ctx, store, run, updated, actor)
+		}
+		return updated, derr
 	}
 	// An undecided gate on an already-finished task must not resurrect the run.
 	// A decision that was recorded before completion still follows the
@@ -73,6 +79,7 @@ func (s *Service) ResolveWorkflowHumanGateAs(ctx context.Context, rootID, taskID
 		return RunflowNode{}, err
 	}
 	if !changed {
+		s.settleWorkflowGatePendingAsk(ctx, store, run, updated, actor)
 		return updated, nil
 	}
 	if gate, gateErr := NewActivityStore(store.db).Get(ctx, "wf:"+runflowNode.ID+":human_waiting"); gateErr == nil {
@@ -81,6 +88,8 @@ func (s *Service) ResolveWorkflowHumanGateAs(ctx context.Context, rootID, taskID
 			"payload_json": gate.PayloadJSON,
 		})
 	}
+	// gate 已决议：把它的开放统一审批待办按同一决定收口，待办投影当场消失。
+	s.settleWorkflowGatePendingAsk(ctx, store, run, updated, actor)
 	if updated.Status == RunflowNodeCancelled {
 		if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusCancelled, true); err != nil {
 			return updated, err

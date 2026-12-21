@@ -2,17 +2,16 @@ package kanban
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
 )
 
-// save_workflow 的审批门（2026-12-19 执行口径：保存抽象后的定义须绑定 revision
-// 并经用户审批）。这里钉住契约：批准前目录一动不动；批准绑定请求时看到的
-// revision；过期 revision 拒绝；驳回/撤销什么都不写；批准只生效一次。决议只认
-// ResolveWorkflowPublish 的人工决定 —— 工具面（含 runtime-event 回合产生的
-// 决策）没有任何客户端回传的批准可以绕过这条门。
+// save_workflow 的审批门（2026-12-21 起锚点是统一 pending_asks：批准前目录
+// 一动不动；批准绑定请求时看到的 revision 做 CAS；过期 revision 拒绝；驳回
+// 什么都不写；批准只生效一次）。决议只认 AnswerWorkflowPublishApproval 的人工
+// 决定 —— 工具面（含 runtime-event 回合产生的决策）没有任何客户端回传的批准
+// 可以绕过这条门。
 
 func applySaveWorkflow(t *testing.T, svc *Service, task Task, action RouterAction, decisionID string) error {
 	t.Helper()
@@ -20,11 +19,11 @@ func applySaveWorkflow(t *testing.T, svc *Service, task Task, action RouterActio
 	return publishActivityService(t, svc, task.RootID).applyRouteSaveWorkflow(context.Background(), decision, task, action)
 }
 
-func approveCard(t *testing.T, svc *Service, task Task, card *TaskActivity) TaskActivity {
+func approveAsk(t *testing.T, svc *Service, task Task, ask PendingAsk) PendingAsk {
 	t.Helper()
-	approved, err := svc.ResolveWorkflowPublish(context.Background(), task.RootID, task.ID, card.ID, "approve", "")
+	approved, err := svc.AnswerWorkflowPublishApproval(context.Background(), task.RootID, task.ID, ask.ID, true, "", publishTestUser)
 	if err != nil {
-		t.Fatalf("ResolveWorkflowPublish approve: %v", err)
+		t.Fatalf("AnswerWorkflowPublishApproval approve: %v", err)
 	}
 	return approved
 }
@@ -60,19 +59,19 @@ func editAction(workflowID string, graph WorkflowDefinition, baseRevision string
 	}
 }
 
-// 项目级新条目也落待批准卡：批准前目录里什么都没有。
+// 项目级新条目也落待批准待办：批准前目录里什么都没有。
 func TestSaveWorkflowProjectScopeWaitsForApproval(t *testing.T) {
 	store, svc, task, workflows := newPublishFixture(t)
 	ctx := context.Background()
 	if err := applySaveWorkflow(t, svc, task, publishAction(WorkflowScopeProject), "dec-project"); err != nil {
 		t.Fatalf("applyRouteSaveWorkflow: %v", err)
 	}
-	cards := publishCards(t, store, task.ID)
-	if len(cards) != 1 {
-		t.Fatalf("want 1 approval card, got %d", len(cards))
+	asks := publishAsks(t, store, task.ID)
+	if len(asks) != 1 {
+		t.Fatalf("want 1 approval ask, got %d", len(asks))
 	}
-	if cards[0].Status != ActivityStatusWaitingUser {
-		t.Fatalf("card status = %q, want waiting_user", cards[0].Status)
+	if asks[0].Status != PendingAskStatusPending {
+		t.Fatalf("ask status = %q, want pending", asks[0].Status)
 	}
 	if versions := versionsOf(t, workflows, "wf-review"); len(versions) != 0 {
 		t.Fatalf("approval pending: catalog must stay untouched, got %d versions", len(versions))
@@ -88,13 +87,13 @@ func TestSaveWorkflowApprovalPublishesOnApprove(t *testing.T) {
 	if err := applySaveWorkflow(t, svc, task, publishAction(WorkflowScopeProject), "dec-approve"); err != nil {
 		t.Fatalf("applyRouteSaveWorkflow: %v", err)
 	}
-	cards := publishCards(t, store, task.ID)
-	if len(cards) != 1 {
-		t.Fatalf("want 1 approval card, got %d", len(cards))
+	asks := publishAsks(t, store, task.ID)
+	if len(asks) != 1 {
+		t.Fatalf("want 1 approval ask, got %d", len(asks))
 	}
-	approved := approveCard(t, svc, task, cards[0])
-	if approved.Status != ActivityStatusCompleted {
-		t.Fatalf("card status after approve = %q, want completed", approved.Status)
+	approved := approveAsk(t, svc, task, asks[0])
+	if approved.Status != PendingAskStatusExecuted {
+		t.Fatalf("ask status after approve = %q, want executed", approved.Status)
 	}
 	versions := versionsOf(t, workflows, "wf-review")
 	if len(versions) != 1 {
@@ -126,14 +125,14 @@ func TestSaveWorkflowGlobalScopeWaitsForApproval(t *testing.T) {
 	if err := applySaveWorkflow(t, svc, task, publishAction(WorkflowScopeGlobal), "dec-global"); err != nil {
 		t.Fatalf("applyRouteSaveWorkflow: %v", err)
 	}
-	cards := publishCards(t, store, task.ID)
-	if len(cards) != 1 || cards[0].Status != ActivityStatusWaitingUser {
-		t.Fatalf("global save must drop one waiting card, got %d cards", len(cards))
+	asks := publishAsks(t, store, task.ID)
+	if len(asks) != 1 || asks[0].Status != PendingAskStatusPending {
+		t.Fatalf("global save must drop one pending ask, got %d asks", len(asks))
 	}
 	if versions := versionsOf(t, workflows, "wf-review"); len(versions) != 0 {
 		t.Fatalf("approval pending: catalog must stay untouched, got %d versions", len(versions))
 	}
-	approveCard(t, svc, task, cards[0])
+	approveAsk(t, svc, task, asks[0])
 	versions := versionsOf(t, workflows, "wf-review")
 	if len(versions) != 1 {
 		t.Fatalf("want 1 published version after approve, got %d", len(versions))
@@ -154,14 +153,14 @@ func TestSaveWorkflowExistingIDWaitsForApproval(t *testing.T) {
 	if err := applySaveWorkflow(t, svc, task, publishAction(WorkflowScopeProject), "dec-existing"); err != nil {
 		t.Fatalf("applyRouteSaveWorkflow: %v", err)
 	}
-	cards := publishCards(t, store, task.ID)
-	if len(cards) != 1 {
-		t.Fatalf("want 1 approval card, got %d", len(cards))
+	asks := publishAsks(t, store, task.ID)
+	if len(asks) != 1 {
+		t.Fatalf("want 1 approval ask, got %d", len(asks))
 	}
 	if versions := versionsOf(t, workflows, "wf-review"); len(versions) != 1 {
 		t.Fatalf("approval pending: catalog must keep only the seeded version, got %d", len(versions))
 	}
-	approveCard(t, svc, task, cards[0])
+	approveAsk(t, svc, task, asks[0])
 	if versions := versionsOf(t, workflows, "wf-review"); len(versions) != 2 {
 		t.Fatalf("approved publish must add a version, got %d", len(versions))
 	}
@@ -184,14 +183,14 @@ func TestSaveWorkflowDeriveWaitsForApproval(t *testing.T) {
 	if err := applySaveWorkflow(t, svc, task, action, "dec-derive"); err != nil {
 		t.Fatalf("applyRouteSaveWorkflow: %v", err)
 	}
-	cards := publishCards(t, store, task.ID)
-	if len(cards) != 1 || cards[0].Status != ActivityStatusWaitingUser {
-		t.Fatalf("derive must drop one waiting card, got %d cards", len(cards))
+	asks := publishAsks(t, store, task.ID)
+	if len(asks) != 1 || asks[0].Status != PendingAskStatusPending {
+		t.Fatalf("derive must drop one pending ask, got %d asks", len(asks))
 	}
 	if versions := versionsOf(t, workflows, "wf-derived"); len(versions) != 0 {
 		t.Fatalf("approval pending: derived workflow must not exist, got %d versions", len(versions))
 	}
-	approveCard(t, svc, task, cards[0])
+	approveAsk(t, svc, task, asks[0])
 	derived := versionsOf(t, workflows, "wf-derived")
 	if len(derived) != 1 {
 		t.Fatalf("want 1 derived version after approve, got %d", len(derived))
@@ -217,7 +216,7 @@ func TestSaveWorkflowDeriveWaitsForApproval(t *testing.T) {
 	}
 }
 
-// 原位编辑：绑定 inspect 到的 revision 落卡；批准前目录一动不动。
+// 原位编辑：绑定 inspect 到的 revision 落待办；批准前目录一动不动。
 func TestInPlaceEditWaitsForApprovalBoundToRevision(t *testing.T) {
 	store, svc, task, workflows := newPublishFixture(t)
 	ctx := context.Background()
@@ -229,16 +228,16 @@ func TestInPlaceEditWaitsForApprovalBoundToRevision(t *testing.T) {
 	if err := applySaveWorkflow(t, svc, task, editAction("wf-inplace", edited, seed.Revision), "dec-edit"); err != nil {
 		t.Fatalf("applyRouteSaveWorkflow: %v", err)
 	}
-	cards := publishCards(t, store, task.ID)
-	if len(cards) != 1 || cards[0].Status != ActivityStatusWaitingUser {
-		t.Fatalf("edit must drop one waiting card, got %d cards", len(cards))
+	asks := publishAsks(t, store, task.ID)
+	if len(asks) != 1 || asks[0].Status != PendingAskStatusPending {
+		t.Fatalf("edit must drop one pending ask, got %d asks", len(asks))
 	}
-	var card workflowPublishCard
-	if err := json.Unmarshal([]byte(cards[0].PayloadJSON), &card); err != nil {
-		t.Fatalf("card payload: %v", err)
+	card, err := workflowPublishCardFromPayload(asks[0].ActionPayload)
+	if err != nil {
+		t.Fatalf("ask payload: %v", err)
 	}
 	if card.Request.TemplateBaseRevision != seed.Revision {
-		t.Fatalf("card binds %q, want %q", card.Request.TemplateBaseRevision, seed.Revision)
+		t.Fatalf("ask binds %q, want %q", card.Request.TemplateBaseRevision, seed.Revision)
 	}
 	after, err := workflows.GetWorkflow(ctx, "wf-inplace")
 	if err != nil {
@@ -264,11 +263,11 @@ func TestInPlaceEditApprovalAppliesOnce(t *testing.T) {
 	if err := applySaveWorkflow(t, svc, task, editAction("wf-inplace", edited, seed.Revision), "dec-edit-once"); err != nil {
 		t.Fatalf("applyRouteSaveWorkflow: %v", err)
 	}
-	cards := publishCards(t, store, task.ID)
-	if len(cards) != 1 {
-		t.Fatalf("want 1 approval card, got %d", len(cards))
+	asks := publishAsks(t, store, task.ID)
+	if len(asks) != 1 {
+		t.Fatalf("want 1 approval ask, got %d", len(asks))
 	}
-	approveCard(t, svc, task, cards[0])
+	approveAsk(t, svc, task, asks[0])
 	wf, err := workflows.GetWorkflow(ctx, "wf-inplace")
 	if err != nil {
 		t.Fatalf("GetWorkflow: %v", err)
@@ -279,9 +278,9 @@ func TestInPlaceEditApprovalAppliesOnce(t *testing.T) {
 	if got, _ := wf.Graph.Nodes[0].Params["prompt"].(string); got != "new prompt" {
 		t.Fatalf("approved graph prompt = %q, want new prompt", got)
 	}
-	// 重复批准：已决议，拒绝且不重复写。
-	if _, err := svc.ResolveWorkflowPublish(ctx, task.RootID, task.ID, cards[0].ID, "approve", ""); !errors.Is(err, ErrWorkflowPublishDecided) {
-		t.Fatalf("repeat approve err = %v, want ErrWorkflowPublishDecided", err)
+	// 重复批准：待办已执行，拒绝且不重复写。
+	if _, err := svc.AnswerWorkflowPublishApproval(ctx, task.RootID, task.ID, asks[0].ID, true, "", publishTestUser); !errors.Is(err, ErrPendingAskNotOpen) {
+		t.Fatalf("repeat approve err = %v, want ErrPendingAskNotOpen", err)
 	}
 	again, err := workflows.GetWorkflow(ctx, "wf-inplace")
 	if err != nil {
@@ -292,7 +291,7 @@ func TestInPlaceEditApprovalAppliesOnce(t *testing.T) {
 	}
 }
 
-// 条目在批准前被改过：批准失效，目录保持别人的版本，卡落失败。
+// 条目在批准前被改过：批准失效，目录保持别人的版本，待办落失败。
 func TestInPlaceEditApprovalStaleRevisionFails(t *testing.T) {
 	store, svc, task, workflows := newPublishFixture(t)
 	ctx := context.Background()
@@ -304,9 +303,9 @@ func TestInPlaceEditApprovalStaleRevisionFails(t *testing.T) {
 	if err := applySaveWorkflow(t, svc, task, editAction("wf-inplace", edited, seed.Revision), "dec-edit-stale"); err != nil {
 		t.Fatalf("applyRouteSaveWorkflow: %v", err)
 	}
-	cards := publishCards(t, store, task.ID)
-	if len(cards) != 1 {
-		t.Fatalf("want 1 approval card, got %d", len(cards))
+	asks := publishAsks(t, store, task.ID)
+	if len(asks) != 1 {
+		t.Fatalf("want 1 approval ask, got %d", len(asks))
 	}
 	// 别人先改到下一版。
 	theirs := WorkflowDefinition{Nodes: []WorkflowNode{{
@@ -316,7 +315,7 @@ func TestInPlaceEditApprovalStaleRevisionFails(t *testing.T) {
 	if _, err := workflows.SaveWorkflowTemplate(ctx, "wf-inplace", seed.Revision, "旧名", "user", theirs, nil, nil); err != nil {
 		t.Fatalf("concurrent edit: %v", err)
 	}
-	_, err := svc.ResolveWorkflowPublish(ctx, task.RootID, task.ID, cards[0].ID, "approve", "")
+	failed, err := svc.AnswerWorkflowPublishApproval(ctx, task.RootID, task.ID, asks[0].ID, true, "", publishTestUser)
 	if !errors.Is(err, ErrWorkflowPublishStale) {
 		t.Fatalf("approve err = %v, want ErrWorkflowPublishStale", err)
 	}
@@ -327,13 +326,12 @@ func TestInPlaceEditApprovalStaleRevisionFails(t *testing.T) {
 	if got, _ := wf.Graph.Nodes[0].Params["prompt"].(string); got != "theirs" {
 		t.Fatalf("stale approve overwrote catalog: prompt = %q, want theirs", got)
 	}
-	reloaded := publishCards(t, store, task.ID)
-	if len(reloaded) != 1 || reloaded[0].Status != ActivityStatusFailed {
-		t.Fatalf("card status after stale approve = %v, want failed", reloaded[0].Status)
+	if failed.Status != PendingAskStatusFailed {
+		t.Fatalf("ask status after stale approve = %v, want failed", failed.Status)
 	}
 }
 
-// base_revision 在落卡时已经过期：直接拒绝，不落卡也不写。
+// base_revision 在落待办时已经过期：直接拒绝，不落待办也不写。
 func TestInPlaceEditRejectsStaleBaseRevision(t *testing.T) {
 	store, svc, task, workflows := newPublishFixture(t)
 	ctx := context.Background()
@@ -353,8 +351,8 @@ func TestInPlaceEditRejectsStaleBaseRevision(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "stale") {
 		t.Fatalf("apply err = %v, want stale rejection", err)
 	}
-	if cards := publishCards(t, store, task.ID); len(cards) != 0 {
-		t.Fatalf("stale base_revision must not drop a card, got %d cards", len(cards))
+	if asks := publishAsks(t, store, task.ID); len(asks) != 0 {
+		t.Fatalf("stale base_revision must not drop an ask, got %d asks", len(asks))
 	}
 	wf, err := workflows.GetWorkflow(ctx, "wf-inplace")
 	if err != nil {
@@ -365,7 +363,7 @@ func TestInPlaceEditRejectsStaleBaseRevision(t *testing.T) {
 	}
 }
 
-// 驳回：卡落 cancelled，目录一动不动（原位编辑）。
+// 驳回：待办落 rejected，目录一动不动（原位编辑）。
 func TestInPlaceEditApprovalRejectWritesNothing(t *testing.T) {
 	store, svc, task, workflows := newPublishFixture(t)
 	ctx := context.Background()
@@ -377,12 +375,13 @@ func TestInPlaceEditApprovalRejectWritesNothing(t *testing.T) {
 	if err := applySaveWorkflow(t, svc, task, editAction("wf-inplace", edited, seed.Revision), "dec-edit-reject"); err != nil {
 		t.Fatalf("applyRouteSaveWorkflow: %v", err)
 	}
-	cards := publishCards(t, store, task.ID)
-	if len(cards) != 1 {
-		t.Fatalf("want 1 approval card, got %d", len(cards))
+	asks := publishAsks(t, store, task.ID)
+	if len(asks) != 1 {
+		t.Fatalf("want 1 approval ask, got %d", len(asks))
 	}
-	if _, err := svc.ResolveWorkflowPublish(ctx, task.RootID, task.ID, cards[0].ID, "reject", ""); err != nil {
-		t.Fatalf("ResolveWorkflowPublish reject: %v", err)
+	decided, err := svc.AnswerWorkflowPublishApproval(ctx, task.RootID, task.ID, asks[0].ID, false, "", publishTestUser)
+	if err != nil {
+		t.Fatalf("AnswerWorkflowPublishApproval reject: %v", err)
 	}
 	wf, err := workflows.GetWorkflow(ctx, "wf-inplace")
 	if err != nil {
@@ -391,25 +390,24 @@ func TestInPlaceEditApprovalRejectWritesNothing(t *testing.T) {
 	if wf.Revision != seed.Revision {
 		t.Fatalf("reject changed revision %q -> %q, want nothing written", seed.Revision, wf.Revision)
 	}
-	reloaded := publishCards(t, store, task.ID)
-	if len(reloaded) != 1 || reloaded[0].Status != ActivityStatusCancelled {
-		t.Fatalf("card status after reject = %v, want cancelled", reloaded[0].Status)
+	if decided.Status != PendingAskStatusRejected {
+		t.Fatalf("ask status after reject = %v, want rejected", decided.Status)
 	}
 }
 
-// 驳回：新条目卡也不写目录（发布路径的拒绝面）。
+// 驳回：新条目待办也不写目录（发布路径的拒绝面）。
 func TestSaveWorkflowApprovalRejectWritesNothing(t *testing.T) {
 	store, svc, task, workflows := newPublishFixture(t)
 	ctx := context.Background()
 	if err := applySaveWorkflow(t, svc, task, publishAction(WorkflowScopeProject), "dec-reject"); err != nil {
 		t.Fatalf("applyRouteSaveWorkflow: %v", err)
 	}
-	cards := publishCards(t, store, task.ID)
-	if len(cards) != 1 {
-		t.Fatalf("want 1 approval card, got %d", len(cards))
+	asks := publishAsks(t, store, task.ID)
+	if len(asks) != 1 {
+		t.Fatalf("want 1 approval ask, got %d", len(asks))
 	}
-	if _, err := svc.ResolveWorkflowPublish(ctx, task.RootID, task.ID, cards[0].ID, "reject", ""); err != nil {
-		t.Fatalf("ResolveWorkflowPublish reject: %v", err)
+	if _, err := svc.AnswerWorkflowPublishApproval(ctx, task.RootID, task.ID, asks[0].ID, false, "", publishTestUser); err != nil {
+		t.Fatalf("AnswerWorkflowPublishApproval reject: %v", err)
 	}
 	if versions := versionsOf(t, workflows, "wf-review"); len(versions) != 0 {
 		t.Fatalf("reject must not write catalog, got %d versions", len(versions))

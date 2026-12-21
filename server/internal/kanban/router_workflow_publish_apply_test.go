@@ -23,8 +23,8 @@ func TestApplySaveWorkflowRejectsIncompleteRun(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "successful workflow run") {
 		t.Fatalf("incomplete save error = %v, want successful-run guard", err)
 	}
-	if got := len(publishCards(t, store, task.ID)); got != 0 {
-		t.Fatalf("incomplete run created %d publish cards", got)
+	if got := len(publishAsks(t, store, task.ID)); got != 0 {
+		t.Fatalf("incomplete run created %d publish asks", got)
 	}
 	_ = root
 }
@@ -93,8 +93,8 @@ func TestApplySaveWorkflowRejectsNonSuccessRunStatuses(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), "successful workflow run") {
 				t.Fatalf("%s save error = %v", tc.name, err)
 			}
-			if got := len(publishCards(t, store, task.ID)); got != 0 {
-				t.Fatalf("%s run created %d publish cards", tc.name, got)
+			if got := len(publishAsks(t, store, task.ID)); got != 0 {
+				t.Fatalf("%s run created %d publish asks", tc.name, got)
 			}
 			if versions := versionsOf(t, workflows, "wf-review"); len(versions) != 0 {
 				t.Fatalf("%s run published %d versions", tc.name, len(versions))

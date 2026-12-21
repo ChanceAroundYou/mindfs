@@ -142,6 +142,9 @@ type ActivityService struct {
 	// approvalCreator 是 Router create_approval 的 L3 审批落库端口。M4 落库前
 	// 生产未装配，此时动作显式返回 ErrApprovalStoreNotReady。
 	approvalCreator ApprovalCreator
+	// approvalUser 提供审批类 pending_asks 的用户 ID（由 Service 装配线传入）。
+	// 空时审批类待办落不了库 —— 显式失败，不静默归属到任何人。
+	approvalUser func() string
 	// routerLocalNodeID 是本机在节点表里的身份，Router 创建审批卡时用来绑定
 	// 执行目标节点。空值表示旧测试/未装配，保持既有行为。
 	routerLocalNodeID string
@@ -284,6 +287,22 @@ func (s *ActivityService) SetApprovalCreator(creator ApprovalCreator) {
 	if s != nil {
 		s.approvalCreator = creator
 	}
+}
+
+// SetApprovalUserProvider 装配审批类 pending_asks 的用户 ID 提供者。装配期调用一次。
+func (s *ActivityService) SetApprovalUserProvider(fn func() string) {
+	if s != nil {
+		s.approvalUser = fn
+	}
+}
+
+// approvalUserID 返回审批类待办的用户 ID；空串表示未装配。审批类 pending_asks
+// 必须有用户身份（校验器拒绝空 UserID），创建方据此显式失败。
+func (s *ActivityService) approvalUserID() string {
+	if s == nil || s.approvalUser == nil {
+		return ""
+	}
+	return strings.TrimSpace(s.approvalUser())
 }
 
 // ActivityNodeRestorer 是 Router 的节点恢复端口（router_resume_node），由

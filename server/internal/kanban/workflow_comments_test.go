@@ -57,6 +57,8 @@ func newWorkflowCommentFixture(t *testing.T, taskID, runID string, graph Workflo
 	svc := NewService(testRoots{root: root})
 	svc.SetWriterGate(NewWriterGate())
 	svc.stores = map[string]*TaskStore{root.ID: store}
+	// 固化保存的审批待办必须有归属用户；测试用固定 id。
+	svc.SetApprovalUserProvider(func() string { return publishTestUser })
 	return store, svc, run, root
 }
 

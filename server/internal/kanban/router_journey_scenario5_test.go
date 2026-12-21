@@ -146,32 +146,20 @@ func TestRouterJourneyScenario5WorkflowAbstractionReuseInNewTask(t *testing.T) {
 		t.Fatalf("task-1 status = %s, want %s", task1.Status, StatusSuccess)
 	}
 
-	// 另存请求只落一张待批准卡，钉住这一版 runflow；Router 侧没有任何批准动作。
-	all, err := NewActivityStore(f.store.db).List(ctx, "task-1")
-	journeyRequireNoErr(t, err, "List activities")
-	var card *TaskActivity
-	publishCount := 0
-	for _, act := range all {
-		if act.Type == ActivityTypeWorkflowPublish {
-			publishCount++
-			c := *act
-			card = &c
-		}
+	// 另存请求只落一张统一审批待办，钉住这一版 runflow；Router 侧没有任何批准动作。
+	asks := publishAsks(t, f.store, "task-1")
+	if len(asks) != 1 {
+		t.Fatalf("workflow publish asks = %d, want exactly 1", len(asks))
 	}
-	if publishCount != 1 || card == nil {
-		t.Fatalf("workflow publish cards = %d, want exactly 1", publishCount)
+	if asks[0].Status != PendingAskStatusPending {
+		t.Fatalf("publish ask status = %s, want %s", asks[0].Status, PendingAskStatusPending)
 	}
-	if card.Status != ActivityStatusWaitingUser {
-		t.Fatalf("publish card status = %s, want %s", card.Status, ActivityStatusWaitingUser)
-	}
-	var pinned workflowPublishCard
-	if err := json.Unmarshal([]byte(card.PayloadJSON), &pinned); err != nil {
-		t.Fatalf("unmarshal publish card: %v", err)
-	}
+	pinned, err := workflowPublishCardFromPayload(asks[0].ActionPayload)
+	journeyRequireNoErr(t, err, "unmarshal publish ask payload")
 	if pinned.Request.SourceRunID != run1.ID ||
 		pinned.Request.SourceRunRevision != run1.Revision ||
 		pinned.Request.SourceGraphHash != WorkflowGraphHash(run1.Graph) {
-		t.Fatalf("card pins run %s rev %d hash %s, want %s rev %d hash %s",
+		t.Fatalf("ask pins run %s rev %d hash %s, want %s rev %d hash %s",
 			pinned.Request.SourceRunID, pinned.Request.SourceRunRevision, pinned.Request.SourceGraphHash,
 			run1.ID, run1.Revision, WorkflowGraphHash(run1.Graph))
 	}
@@ -181,16 +169,13 @@ func TestRouterJourneyScenario5WorkflowAbstractionReuseInNewTask(t *testing.T) {
 	}
 
 	// ── 阶段二：用户在 CLI/UI 决议入口批准（不是 Router 工具）。 ──
-	approved, err := f.svc.ResolveWorkflowPublish(ctx, f.rootID, "task-1", card.ID, "approve", "")
-	journeyRequireNoErr(t, err, "ResolveWorkflowPublish(approve)")
-	if approved.Status != ActivityStatusCompleted {
-		t.Fatalf("approved card status = %s, want %s", approved.Status, ActivityStatusCompleted)
+	approved, err := f.svc.AnswerWorkflowPublishApproval(ctx, f.rootID, "task-1", asks[0].ID, true, "", publishTestUser)
+	journeyRequireNoErr(t, err, "AnswerWorkflowPublishApproval(approve)")
+	if approved.Status != PendingAskStatusExecuted {
+		t.Fatalf("approved ask status = %s, want %s", approved.Status, PendingAskStatusExecuted)
 	}
-	var approvedCard workflowPublishCard
-	if err := json.Unmarshal([]byte(approved.PayloadJSON), &approvedCard); err != nil {
-		t.Fatalf("unmarshal approved card: %v", err)
-	}
-	savedID := strings.TrimSpace(approvedCard.Request.SavedWorkflowID)
+	savedID, _ := approved.ExecutionResult["saved_workflow_id"].(string)
+	savedID = strings.TrimSpace(savedID)
 	if savedID == "" {
 		t.Fatal("approval did not record saved_workflow_id")
 	}

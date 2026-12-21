@@ -5,9 +5,14 @@ import (
 	"testing"
 )
 
+// publishTestUser 是审批类待办的归属用户：创建端（provider）与决议端
+// （AnswerWorkflowPublishApproval 的 userID）必须一致，否则 CAS 拒绝越权。
+const publishTestUser = "test-user"
+
 func newPublishFixture(t *testing.T) (*TaskStore, *Service, Task, *WorkflowStore) {
 	t.Helper()
 	store, svc, run, root := newWorkflowCommentFixture(t, "task-publish", "run-publish", twoAgentGraph())
+	svc.SetApprovalUserProvider(func() string { return publishTestUser })
 	run.NodeStates = map[string]string{}
 	for _, node := range run.Graph.Nodes {
 		run.NodeStates[node.ID] = RunflowNodeSuccess
@@ -56,16 +61,20 @@ func publishAction(scope string) RouterAction {
 	}
 }
 
-func publishCards(t *testing.T, store *TaskStore, taskID string) []*TaskActivity {
+// publishAsks 返回任务下全部「固化进目录」审批待办（ActionKind workflow.publish）。
+func publishAsks(t *testing.T, store *TaskStore, taskID string) []PendingAsk {
 	t.Helper()
-	acts, err := NewActivityStore(store.db).List(context.Background(), taskID)
+	asks, err := NewPendingAskStore(store.db).ListPendingAsks(context.Background(), PendingAskFilter{
+		Kind:   PendingAskKindApproval,
+		TaskID: taskID,
+	})
 	if err != nil {
-		t.Fatalf("List activities: %v", err)
+		t.Fatalf("ListPendingAsks: %v", err)
 	}
-	var out []*TaskActivity
-	for _, act := range acts {
-		if act.Type == ActivityTypeWorkflowPublish {
-			out = append(out, act)
+	var out []PendingAsk
+	for _, ask := range asks {
+		if ask.ActionKind == PendingAskActionWorkflowPublish {
+			out = append(out, ask)
 		}
 	}
 	return out

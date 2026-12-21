@@ -282,6 +282,14 @@ func (s *Service) advanceWorkflowHumanGate(ctx context.Context, store *TaskStore
 		}
 		s.notifyGateCard(ctx, store, run, node, nr, prompt)
 	}
+	// 统一审批待办独立于活动卡：每次路过都幂等补落（decision_id 去重），首次
+	// 物化落库失败时后续唤醒能补上；已决议的 gate 不补。失败只记日志，不阻塞
+	// 工作流推进 —— gate 活动卡与 feishu/CLI 入口仍可兜底决议。
+	if nr.Status == RunflowNodePending && workflowNodeAwaitingUser(nr.PendingReason) {
+		if err := s.ensureWorkflowGatePendingAsk(ctx, store, run, nr, prompt); err != nil {
+			log.Printf("[kanban/workflow] gate approval ask ensure failed run=%s node_run=%s err=%v", run.ID, nr.ID, err)
+		}
+	}
 	return false, s.projectWorkflowTaskStatus(ctx, store, run)
 }
 

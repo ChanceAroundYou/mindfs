@@ -52,6 +52,9 @@ func wireApprovalLedger(services *api.AppContext, handler *api.HTTPHandler) {
 	if pending != nil {
 		services.Kanban.SetApprovalCreator(adapter)
 	}
+	// 审批类 pending_asks（workflow 发布固化 / human gate）必须有用户身份；
+	// 生产用账户的 RuntimeUserID 作为归属者。
+	services.Kanban.SetApprovalUserProvider(services.RuntimeUserID)
 	handler.ApprovalCreator = adapter
 }
 
