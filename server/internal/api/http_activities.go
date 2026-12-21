@@ -140,6 +140,10 @@ func (h *HTTPHandler) handleTaskQuestionAnswer(w http.ResponseWriter, r *http.Re
 		respondActivityError(w, err)
 		return
 	}
+	if h.answerRouterQuestionCardViaPendingAsk(w, r, svc, activityService,
+		taskID, activityID, rootID, req.Answers, strings.TrimSpace(req.AnsweredBy)) {
+		return
+	}
 	userAct, agentAct, err := activityService.AnswerQuestionCardWithSource(r.Context(), taskID, activityID, req.Answers, strings.TrimSpace(req.AnsweredBy))
 	if err != nil {
 		respondQuestionAnswerError(w, err)

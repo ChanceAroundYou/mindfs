@@ -294,11 +294,16 @@ func (s *ActivityService) markTaskQuestionPendingAskAnswered(ctx context.Context
 
 const routerQuestionPendingAskSessionPrefix = "router-question:"
 
-func routerQuestionPendingAskID(actID string) string {
+// RouterQuestionPendingAskID 给出 Router 提问卡在 pending_asks 里的稳定主键。
+// 两个 HTTP 入口（统一 /pending-asks/{askId}/answer 与迁移期的活动入口）都由提问
+// 卡 id 推出同一个 ask，所以作答能共用一次领取。
+func RouterQuestionPendingAskID(actID string) string {
 	return "pending-ask:router:" + strings.TrimSpace(actID)
 }
 
-func routerQuestionPendingAskSession(taskID string) string {
+// RouterQuestionPendingAskSession 给出 Router 提问待办的虚拟会话键。Router 不在
+// 任何会话里，但待办的投递目标要有一致的形状；这个键只是标识，不指向真实会话。
+func RouterQuestionPendingAskSession(taskID string) string {
 	return routerQuestionPendingAskSessionPrefix + strings.TrimSpace(taskID)
 }
 
@@ -323,11 +328,11 @@ func (s *ActivityService) ensureRouterQuestionPendingAsk(ctx context.Context, ta
 		opts = append(opts, PendingAskOption{ID: fmt.Sprintf("opt_%d", i), Label: label})
 	}
 	_, err := NewPendingAskStore(s.tasks.db).CreatePendingAsk(ctx, PendingAskCreate{
-		ID:         routerQuestionPendingAskID(actID),
+		ID:         RouterQuestionPendingAskID(actID),
 		TaskID:     task.ID,
 		Source:     PendingAskSourceRouter,
 		Kind:       PendingAskKindQuestion,
-		SessionKey: routerQuestionPendingAskSession(task.ID),
+		SessionKey: RouterQuestionPendingAskSession(task.ID),
 		ToolCallID: actID,
 		Questions: []PendingAskQuestion{{
 			ID:            "q_0",
@@ -348,7 +353,7 @@ func (s *ActivityService) acknowledgeRouterQuestionPendingAsk(ctx context.Contex
 		return
 	}
 	store := NewPendingAskStore(s.tasks.db)
-	ask, err := store.GetPendingAsk(ctx, routerQuestionPendingAskID(actID))
+	ask, err := store.GetPendingAsk(ctx, RouterQuestionPendingAskID(actID))
 	if err != nil {
 		return
 	}

@@ -9,7 +9,7 @@ func TestRouterQuestionProjectsToPendingAskAndUserAnswerDelivers(t *testing.T) {
 	ctx := context.Background()
 	h := newAskHarness(t)
 	store := NewPendingAskStore(h.f.store.db)
-	ask, err := store.GetPendingAsk(ctx, routerQuestionPendingAskID(h.question.ID))
+	ask, err := store.GetPendingAsk(ctx, RouterQuestionPendingAskID(h.question.ID))
 	if err != nil {
 		t.Fatalf("router question must project into pending_asks: %v", err)
 	}
