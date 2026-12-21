@@ -138,18 +138,16 @@ func (s *ActivityService) applyRoutePatchRun(ctx context.Context, decision *Rout
 	return s.recordNodeAdminNote(ctx, decision, task, "route-patch:"+decision.ID+":"+strconv.Itoa(action.Seq), body)
 }
 
-// recordNodeAdminNote 落一条确定性的系统行：节点级动作改的是执行路线，用户要在
-// 任务详情里看得见「谁动了什么」，而不是只在日志里。
+// recordNodeAdminNote 落一条确定性的系统说明：节点级动作改的是执行路线，用户要在
+// 任务详情里看得见「谁动了什么」，而不是只在日志里。task_activities 退役后落
+// task_events 结构化事件；effect ID 由调用方给确定值，重放只会命中同一事件。
 func (s *ActivityService) recordNodeAdminNote(ctx context.Context, decision *RouterDecision, task Task, id, body string) error {
-	act := &TaskActivity{
-		ID:     id,
-		TaskID: decision.TaskID, RootID: task.RootID,
-		Type: ActivityTypeAttention, Author: "system", Role: "system",
-		Status: ActivityStatusCompleted,
-		// 节点路线调整是执行过程记录，需要可查，但不需要用户动作。
-		Class: ActivityClassDiagnostic,
-		Body:  body,
-	}
-	_, err := s.activities.InsertOrIgnore(ctx, act)
+	// 节点路线调整是执行过程记录，需要可查，但不需要用户动作。
+	_, err := s.applyVisibleSystemNote(ctx, routerNote{
+		ID:       id,
+		TaskID:   decision.TaskID,
+		Body:     body,
+		Class:    ActivityClassDiagnostic,
+	})
 	return err
 }

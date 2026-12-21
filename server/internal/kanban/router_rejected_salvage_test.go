@@ -54,30 +54,28 @@ func TestCoordinatorRejectedTurnKeepsVisibleSay(t *testing.T) {
 	}
 	assertNoDecisionReplyRows(t, f.store, "task-1", decision.ID)
 
-	activities, err := NewActivityStore(f.store.db).List(ctx, "task-1")
-	must(t, err, "List activities")
-	var notice *TaskActivity
-	for _, act := range activities {
-		if act.ID == "route-rejected:"+decision.ID+":1" {
-			notice = act
-		}
-	}
+	// task_events 承载系统说明：确定性事件 ID 去重，正文/严重度在载荷里。
+	notice := findRouterNoteEvent(t, f.store, "task-1", "route-rejected:"+decision.ID+":1")
 	// S2 的批准口径是「按 summary 应用」：只进流不占摘要所有权的话，卡片会继续
 	// 停在节点原文上，被拒回合的结论仍然到不了用户眼前。
 	if task := f.task(t, "task-1"); task.ResultSummary != "结论：两个节点都跑完了，只差最后一步合并。" {
 		t.Fatalf("task result summary = %q, want the salvaged text", task.ResultSummary)
 	}
 	if notice == nil {
-		t.Fatalf("missing route-rejected notice; activities = %+v", activities)
+		t.Fatal("missing route-rejected notice event")
 	}
-	if notice.Type != ActivityTypeAttention || notice.Role != "system" || notice.Status != ActivityStatusCompleted {
-		t.Fatalf("notice = type %q role %q status %q", notice.Type, notice.Role, notice.Status)
+	if notice.Type != TaskEventRouterNote {
+		t.Fatalf("notice type = %q, want %q", notice.Type, TaskEventRouterNote)
 	}
-	if !strings.Contains(notice.Body, "complete_task is not allowed") {
-		t.Fatalf("notice body = %q, want the rejection reason", notice.Body)
+	if got := routerNoteSeverity(t, *notice); got != ActivitySeverityInfo {
+		t.Fatalf("notice severity = %q, want the neutral diagnostic level", got)
 	}
-	if !strings.Contains(notice.Body, "结论单独保留") {
-		t.Fatalf("notice body = %q, want it to point at the kept reply", notice.Body)
+	body := routerNoteBody(t, *notice)
+	if !strings.Contains(body, "complete_task is not allowed") {
+		t.Fatalf("notice body = %q, want the rejection reason", body)
+	}
+	if !strings.Contains(body, "结论单独保留") {
+		t.Fatalf("notice body = %q, want it to point at the kept reply", body)
 	}
 }
 
@@ -102,18 +100,11 @@ func TestCoordinatorRejectedTurnWithoutTextStillNotices(t *testing.T) {
 	if len(decisions) != 1 || decisions[0].Status != RouterDecisionRejected {
 		t.Fatalf("decisions = %+v, want one rejected decision", decisions)
 	}
-	activities, err := NewActivityStore(f.store.db).List(ctx, "task-1")
-	must(t, err, "List activities")
-	var notice *TaskActivity
-	for _, act := range activities {
-		if act.ID == "route-rejected:"+decisions[0].ID+":0" {
-			notice = act
-		}
-	}
+	notice := findRouterNoteEvent(t, f.store, "task-1", "route-rejected:"+decisions[0].ID+":0")
 	if notice == nil {
-		t.Fatalf("missing route-rejected notice; activities = %+v", activities)
+		t.Fatal("missing route-rejected notice event")
 	}
-	if !strings.Contains(notice.Body, "没有可保留的纯文本结论") {
-		t.Fatalf("notice body = %q", notice.Body)
+	if got := routerNoteBody(t, *notice); !strings.Contains(got, "没有可保留的纯文本结论") {
+		t.Fatalf("notice body = %q", got)
 	}
 }

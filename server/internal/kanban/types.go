@@ -190,6 +190,14 @@ const (
 	// TaskEventQuotaHold 是 workflow 重试额度挂起的结构化通知；载荷带
 	// notice_id/body/severity。
 	TaskEventQuotaHold = "workflow_quota_hold"
+	// TaskEventRouterNote 是 Router 动作与系统诊断的用户可见说明（升级、暂停、
+	// 取消、打断、节点管理、被拒回合、回合超时/失败等）；载荷带
+	// notice_id/body/severity/class，确定性事件 ID 去重（AddEventOnce）。
+	TaskEventRouterNote = "router_note"
+	// TaskEventCommentAttention 是留言投递失败/阻塞的用户可见说明（G-WTQ 退役：
+	// 不再落 task_activities 活动行）；载荷带 body/node_run_id，确定性事件 ID
+	// 去重（AddEventOnce），重复 reconcile 不会重复出卡。
+	TaskEventCommentAttention = "comment_attention"
 )
 
 type TaskDetail struct {

@@ -77,12 +77,12 @@ func TestRouterPlaceholderToolCallDoesNotLoop(t *testing.T) {
 			t.Fatalf("placeholder status = %q, want failed", act.Status)
 		}
 		notice := waitRouterFailureNotice(t, f, ctx)
-		if !strings.Contains(notice.Body, placeholderToolName) {
-			t.Fatalf("notice = %q, want the diagnostic to name the tool", notice.Body)
+		if got := routerNoteBody(t, *notice); !strings.Contains(got, placeholderToolName) {
+			t.Fatalf("notice = %q, want the diagnostic to name the tool", got)
 		}
 		// 不是超时：不得写超时归因说明。
 		if notice := findTimeoutNotice(t, f, ctx); notice != nil {
-			t.Fatalf("timeout notice written for a non-timeout failure: %q", notice.Body)
+			t.Fatalf("timeout notice written for a non-timeout failure: %q", routerNoteBody(t, *notice))
 		}
 	})
 

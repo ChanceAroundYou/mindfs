@@ -129,17 +129,36 @@ func (rs *RouterService) failRoutePlaceholder(ctx context.Context, decision *Rou
 	}
 }
 
-// notifyRouterTurnTimeout 写一条用户可见的系统行：调度回合超时了。
-//
-// 没有这一行，线上表现只是「90 秒后突然出现一条旧路径回复」，用户无法分辨是
-// Router 超时、模型故意沉默，还是自己的话被吞了。ID 由决策派生，重放/重启不会
-// 写出第二行（InsertOrIgnore）。
-func (rs *RouterService) notifyRouterTurnTimeout(config RouterConfig, decision *RouterDecision, salvaged int) {
-	if rs == nil || rs.service == nil || decision == nil {
+// noteRouterTurnEvent 把 Router 回合的用户可见系统说明落成结构化事件
+// （task_events）。task_activities 退役后不再写活动行、也不再播 activity 帧；
+// 确定性事件 ID 去重（AddEventOnce），重放/重启不会写出第二条事件。
+func (rs *RouterService) noteRouterTurnEvent(ctx context.Context, decision *RouterDecision, id, body, severity string) {
+	store := rs.taskStore()
+	if store == nil || decision == nil {
 		return
 	}
-	store := rs.taskStore()
-	if store == nil {
+	payload := map[string]any{"notice_id": id, "body": body}
+	if severity != "" {
+		payload["severity"] = severity
+	}
+	if _, err := store.AddEventOnce(ctx, TaskEvent{
+		ID:        id,
+		TaskID:    decision.TaskID,
+		Type:      TaskEventRouterNote,
+		Payload:   eventPayload(payload),
+		CreatedAt: time.Now().UTC(),
+	}); err != nil {
+		log.Printf("[router] turn.notice.error task=%s decision=%s err=%v", decision.TaskID, decision.ID, err)
+	}
+}
+
+// notifyRouterTurnTimeout 落一条用户可见的系统说明：调度回合超时了。
+//
+// 没有这一条，线上表现只是「90 秒后突然出现一条旧路径回复」，用户无法分辨是
+// Router 超时、模型故意沉默，还是自己的话被吞了。ID 由决策派生，重放/重启不会
+// 写出第二条事件（AddEventOnce）。
+func (rs *RouterService) notifyRouterTurnTimeout(config RouterConfig, decision *RouterDecision, salvaged int) {
+	if rs == nil || rs.service == nil || decision == nil {
 		return
 	}
 	timeout := config.TurnTimeout
@@ -155,26 +174,8 @@ func (rs *RouterService) notifyRouterTurnTimeout(config RouterConfig, decision *
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	activity := &TaskActivity{
-		ID:     "router-turn-timeout:" + decision.ID,
-		TaskID: decision.TaskID,
-		RootID: decision.RootID,
-		Type:   ActivityTypeAttention,
-		Author: "system",
-		Role:   "system",
-		Status: ActivityStatusCompleted,
-		// 超时且没有自动改走其它路径：这一轮就是失败，标 warning 提醒用户重发。
-		Severity: ActivitySeverityWarning,
-		Body:     body,
-	}
-	created, err := NewActivityStore(store.db).InsertOrIgnore(ctx, activity)
-	if err != nil {
-		log.Printf("[router] timeout.notice.error task=%s decision=%s err=%v", decision.TaskID, decision.ID, err)
-		return
-	}
-	if created {
-		rs.service.broadcastWorkflowActivity(ctx, store, activity, true, nil)
-	}
+	// 超时且没有自动改走其它路径：这一轮就是失败，标 warning 提醒用户重发。
+	rs.noteRouterTurnEvent(ctx, decision, "router-turn-timeout:"+decision.ID, body, ActivitySeverityWarning)
 }
 
 // isRouterTurnTimeout 区分「回合超时」与其它失败。SendMessage 用 %w 包装了落库
@@ -189,14 +190,10 @@ func isRouterTurnTimeout(err error) bool {
 	return strings.Contains(err.Error(), "deadline exceeded")
 }
 
-// notifyRouterTurnFailure 写一条用户可见的系统行：Router 本轮失败且没有自动
-// 回落 Worker。ID 由决策派生，重放/重启不会写出第二行（InsertOrIgnore）。
+// notifyRouterTurnFailure 落一条用户可见的系统说明：Router 本轮失败且没有自动
+// 回落 Worker。ID 由决策派生，重放/重启不会写出第二条事件（AddEventOnce）。
 func (rs *RouterService) notifyRouterTurnFailure(decision *RouterDecision, cause string) {
 	if rs == nil || rs.service == nil || decision == nil {
-		return
-	}
-	store := rs.taskStore()
-	if store == nil {
 		return
 	}
 	cause = strings.TrimSpace(cause)
@@ -206,25 +203,7 @@ func (rs *RouterService) notifyRouterTurnFailure(decision *RouterDecision, cause
 	body := "Router 本轮未能完成：" + cause + "。没有自动改走 Worker，也没有执行未经确认的动作；可以重新发送留言恢复。"
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	activity := &TaskActivity{
-		ID:       "router-turn-failed:" + decision.ID,
-		TaskID:   decision.TaskID,
-		RootID:   decision.RootID,
-		Type:     ActivityTypeAttention,
-		Author:   "system",
-		Role:     "system",
-		Status:   ActivityStatusCompleted,
-		Severity: ActivitySeverityWarning,
-		Body:     body,
-	}
-	created, err := NewActivityStore(store.db).InsertOrIgnore(ctx, activity)
-	if err != nil {
-		log.Printf("[router] failure.notice.error task=%s decision=%s err=%v", decision.TaskID, decision.ID, err)
-		return
-	}
-	if created {
-		rs.service.broadcastWorkflowActivity(ctx, store, activity, true, nil)
-	}
+	rs.noteRouterTurnEvent(ctx, decision, "router-turn-failed:"+decision.ID, body, ActivitySeverityWarning)
 }
 
 // finishModelFailure 把模型失败（brief 构建、agent 不可用、模型报错、空回合）

@@ -156,3 +156,53 @@ func TestMergeRecentActivitiesOrdersAndDedupe(t *testing.T) {
 		t.Fatalf("merged order = %+v", merged)
 	}
 }
+
+// findRouterNoteEvent 返回 ID 带给定前缀的 Router 系统说明事件（task_events）。
+// task_activities 退役后，升级/暂停/取消/打断/节点管理/被拒回合/回合超时等
+// 说明都落结构化事件；找不到返回 nil。
+func findRouterNoteEvent(t *testing.T, store *TaskStore, taskID, idPrefix string) *TaskEvent {
+	t.Helper()
+	events, err := store.ListEvents(context.Background(), taskID)
+	must(t, err, "ListEvents")
+	for i := range events {
+		if events[i].Type == TaskEventRouterNote && strings.HasPrefix(events[i].ID, idPrefix) {
+			return &events[i]
+		}
+	}
+	return nil
+}
+
+// waitRouterNoteEvent 等 Router 系统说明事件出现（说明由回落/恢复路径异步落库）。
+func waitRouterNoteEvent(t *testing.T, store *TaskStore, taskID, idPrefix string) *TaskEvent {
+	t.Helper()
+	var notice *TaskEvent
+	waitForCondition(t, func() bool {
+		notice = findRouterNoteEvent(t, store, taskID, idPrefix)
+		return notice != nil
+	})
+	return notice
+}
+
+// routerNoteBody 解出说明事件载荷里的正文。
+func routerNoteBody(t *testing.T, event TaskEvent) string {
+	t.Helper()
+	var payload struct {
+		Body string `json:"body"`
+	}
+	if err := json.Unmarshal([]byte(event.Payload), &payload); err != nil {
+		t.Fatalf("note payload %q: %v", event.Payload, err)
+	}
+	return payload.Body
+}
+
+// routerNoteSeverity 解出说明事件载荷里的紧急度；没带紧急度的说明返回空串。
+func routerNoteSeverity(t *testing.T, event TaskEvent) string {
+	t.Helper()
+	var payload struct {
+		Severity string `json:"severity"`
+	}
+	if err := json.Unmarshal([]byte(event.Payload), &payload); err != nil {
+		t.Fatalf("note payload %q: %v", event.Payload, err)
+	}
+	return payload.Severity
+}

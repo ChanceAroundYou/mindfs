@@ -184,25 +184,25 @@ func TestSupervisionOnNotifyUserIsIdempotent(t *testing.T) {
 	}
 	f.waitEvent(t, ev.ID, RouterEventDone)
 	count := func() int {
-		acts, err := NewActivityStore(f.store.db).List(context.Background(), "task-1")
-		must(t, err, "List activities")
+		events, err := f.store.ListEvents(context.Background(), "task-1")
+		must(t, err, "List events")
 		n := 0
-		for _, act := range acts {
-			if act.Role == "system" && strings.Contains(act.Body, "建议人工确认") {
+		for _, ev := range events {
+			if ev.Type == TaskEventRouterNote && strings.Contains(routerNoteBody(t, ev), "建议人工确认") {
 				n++
 			}
 		}
 		return n
 	}
 	if got := count(); got != 1 {
-		t.Fatalf("system rows = %d, want 1", got)
+		t.Fatalf("router note events = %d, want 1", got)
 	}
 	decision, err := NewRouterStore(f.store.db).DecisionByTurn(context.Background(), "task-1", "notify-turn")
 	must(t, err, "DecisionByTurn")
 	// 运行期事件回合「先写效果、后推游标」：崩在中间就会重放同一个决策。
 	must(t, f.activity.ApplyRouteActions(context.Background(), decision), "replay ApplyRouteActions")
 	if got := count(); got != 1 {
-		t.Fatalf("system rows after replay = %d, want 1", got)
+		t.Fatalf("router note events after replay = %d, want 1", got)
 	}
 }
 

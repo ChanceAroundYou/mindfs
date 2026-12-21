@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // 监管动作的应用端（S2）。两个动作都必须幂等：运行期事件回合走「先写效果、
@@ -89,23 +90,20 @@ func (s *ActivityService) applyRouteResumeRun(ctx context.Context, decision *Rou
 
 // applyRouteEscalate 把「机器停手」交给用户：一条可见系统说明 + 任务放回
 // waiting_user。**不取消 Run** —— 用户裁定（B8-2）由用户接手，而不是替他把
-// 正在跑的东西砍掉。effect ID 由决策 + seq 确定，重放只会命中同一行。
+// 正在跑的东西砍掉。effect ID 由决策 + seq 确定，重放只会命中同一事件。
 func (s *ActivityService) applyRouteEscalate(ctx context.Context, decision *RouterDecision, task Task, action RouterAction) error {
 	body := strings.TrimSpace(action.Body)
 	if body == "" {
 		return errors.New("escalate summary required")
 	}
-	activity := &TaskActivity{
-		ID:     "route-escalate:" + decision.ID + ":" + strconv.Itoa(action.Seq),
-		TaskID: decision.TaskID, RootID: task.RootID,
-		Type: ActivityTypeAttention, Author: "system", Role: "system",
-		Status: ActivityStatusCompleted,
-		// 把决定权交回用户：需要人接手，标 warning，并且必须出卡片。
+	// 把决定权交回用户：需要人接手，标 warning。
+	if _, err := s.applyVisibleSystemNote(ctx, routerNote{
+		ID:       "route-escalate:" + decision.ID + ":" + strconv.Itoa(action.Seq),
+		TaskID:   decision.TaskID,
+		Body:     body,
 		Severity: ActivitySeverityWarning,
 		Class:    ActivityClassNeedsYou,
-		Body:     body,
-	}
-	if _, err := s.applyVisibleSystemRow(ctx, activity); err != nil {
+	}); err != nil {
 		return err
 	}
 	return s.parkTaskPending(ctx, decision.TaskID)
@@ -158,36 +156,30 @@ func (s *ActivityService) applyRoutePauseTask(ctx context.Context, decision *Rou
 	return s.notePause(ctx, decision, task, action, "任务执行")
 }
 
-// notePause 把暂停原因落成一条用户可见的系统行（paused 是中间态，提示可 resume）。
+// notePause 把暂停原因落成一条用户可见的系统说明（paused 是中间态，提示可 resume）。
 func (s *ActivityService) notePause(ctx context.Context, decision *RouterDecision, task Task, action RouterAction, target string) error {
-	activity := &TaskActivity{
-		ID:     "route-pause:" + decision.ID + ":" + strconv.Itoa(action.Seq),
-		TaskID: decision.TaskID, RootID: task.RootID,
-		Type: ActivityTypeAttention, Author: "system", Role: "system",
-		Status: ActivityStatusCompleted,
-		Class:  ActivityClassDiagnostic,
-		Body:   "已暂停" + target + "；发送消息或 resume 可继续。",
-	}
-	_, err := s.applyVisibleSystemRow(ctx, activity)
+	_, err := s.applyVisibleSystemNote(ctx, routerNote{
+		ID:       "route-pause:" + decision.ID + ":" + strconv.Itoa(action.Seq),
+		TaskID:   decision.TaskID,
+		Body:     "已暂停" + target + "；发送消息或 resume 可继续。",
+		Class:    ActivityClassDiagnostic,
+	})
 	return err
 }
 
-// noteCancel 把取消原因落成一条用户可见的系统行。effect ID 由决策 + seq 确定，
-// 重放只会命中同一行。
+// noteCancel 把取消原因落成一条用户可见的系统说明。effect ID 由决策 + seq 确定，
+// 重放只会命中同一事件。
 func (s *ActivityService) noteCancel(ctx context.Context, decision *RouterDecision, task Task, action RouterAction, target string) error {
 	body := "已取消" + target
 	if reason := cancelReasonOf(action); reason != "" {
 		body += "：" + reason
 	}
-	activity := &TaskActivity{
-		ID:     "route-cancel:" + decision.ID + ":" + strconv.Itoa(action.Seq),
-		TaskID: decision.TaskID, RootID: task.RootID,
-		Type: ActivityTypeAttention, Author: "system", Role: "system",
-		Status: ActivityStatusCompleted,
-		Class:  ActivityClassDiagnostic,
-		Body:   body,
-	}
-	_, err := s.applyVisibleSystemRow(ctx, activity)
+	_, err := s.applyVisibleSystemNote(ctx, routerNote{
+		ID:       "route-cancel:" + decision.ID + ":" + strconv.Itoa(action.Seq),
+		TaskID:   decision.TaskID,
+		Body:     body,
+		Class:    ActivityClassDiagnostic,
+	})
 	return err
 }
 
@@ -196,20 +188,38 @@ func cancelReasonOf(action RouterAction) string {
 	return truncateRouterText(strings.TrimSpace(action.Body), supervisionSummaryLimit)
 }
 
-// applyVisibleSystemRow 落一条用户可见的系统行；返回是否真的新建。运行期动作
-// 的 effect ID 是确定的，InsertOrIgnore 让重放变成同一行的空操作。
-func (s *ActivityService) applyVisibleSystemRow(ctx context.Context, activity *TaskActivity) (bool, error) {
-	if activity == nil {
-		return false, errors.New("activity required")
+// routerNote 是一条用户可见的 Router 系统说明。task_activities 退役后（计划 5.1），
+// 这类说明落 task_events 结构化事件：确定性事件 ID 去重，载荷带正文与紧急度；
+// 不再写活动行、也不再播 activity 帧 —— 任务时间线（任务详情的 events）是
+// 可见载体，状态变化本身仍由各自的真值表与推送承担。
+type routerNote struct {
+	ID       string // 确定性事件 ID（决策 + seq 派生），重放命中同一事件
+	TaskID   string
+	Body     string
+	Severity string
+	Class    string
+}
+
+// applyVisibleSystemNote 落一条用户可见的系统说明；返回是否真的新建。运行期
+// 动作的 effect ID 是确定的，AddEventOnce 让重放变成同一事件的空操作。
+func (s *ActivityService) applyVisibleSystemNote(ctx context.Context, note routerNote) (bool, error) {
+	if s.tasks == nil {
+		return false, nil
 	}
-	created, err := s.activities.InsertOrIgnore(ctx, activity)
-	if err != nil {
-		return false, err
+	payload := map[string]any{"notice_id": note.ID, "body": note.Body}
+	if note.Severity != "" {
+		payload["severity"] = note.Severity
 	}
-	if created {
-		s.broadcastCreated(activity)
+	if note.Class != "" {
+		payload["class"] = note.Class
 	}
-	return created, nil
+	return s.tasks.AddEventOnce(ctx, TaskEvent{
+		ID:        note.ID,
+		TaskID:    note.TaskID,
+		Type:      TaskEventRouterNote,
+		Payload:   eventPayload(payload),
+		CreatedAt: time.Now().UTC(),
+	})
 }
 
 // parkTaskPending 把仍停在执行/失败态的任务放回 pending（待处理）；已是 pending、终态
@@ -278,31 +288,22 @@ func notifySeverity(raw string) string {
 }
 
 // applyRouteNotifyUser 落一条可见的系统说明。effect ID 由决策 + seq 确定，
-// InsertOrIgnore 保证重放只会命中同一行。
+// AddEventOnce 保证重放只会命中同一事件。
 func (s *ActivityService) applyRouteNotifyUser(ctx context.Context, decision *RouterDecision, task Task, action RouterAction) error {
 	body := strings.TrimSpace(action.Body)
 	if body == "" {
 		return errors.New("notify_user body required")
 	}
-	act := &TaskActivity{
-		ID:     "route-notify:" + decision.ID + ":" + strconv.Itoa(action.Seq),
-		TaskID: decision.TaskID, RootID: task.RootID,
-		Type: ActivityTypeAttention, Author: "system", Role: "system",
-		Status: ActivityStatusCompleted,
-		// 紧急程度由 Router 决策时指定；旧决策没有这一项，按 info 处理。
-		// notify_user 是 Router 主动要求用户看的内容，属 needs_you 层。
+	// 紧急程度由 Router 决策时指定；旧决策没有这一项，按 info 处理。
+	// notify_user 是 Router 主动要求用户看的内容，属 needs_you 层。
+	_, err := s.applyVisibleSystemNote(ctx, routerNote{
+		ID:       "route-notify:" + decision.ID + ":" + strconv.Itoa(action.Seq),
+		TaskID:   decision.TaskID,
+		Body:     body,
 		Severity: notifySeverity(action.Severity),
 		Class:    ActivityClassNeedsYou,
-		Body:     body,
-	}
-	created, err := s.activities.InsertOrIgnore(ctx, act)
-	if err != nil {
-		return err
-	}
-	if created && s.broadcaster != nil {
-		s.broadcaster.ActivityCreated(act)
-	}
-	return nil
+	})
+	return err
 }
 
 // recordRejectedInspectionAction 把巡检回合里被闸门拒掉的动作折成一条可见系统
@@ -317,29 +318,20 @@ func (s *ActivityService) recordRejectedInspectionAction(
 	task Task,
 	action RouterAction,
 ) error {
-	if s == nil || s.activities == nil || decision == nil {
+	if s == nil || s.tasks == nil || decision == nil {
 		return errors.New("activity service not configured")
 	}
 	body := fmt.Sprintf("巡检回合未能执行 `%s`：这类动作需要一条用户留言作为来源（回复归属、证据与投递目标都绑在它上面），本轮是系统自己发现的现场，没有来源留言。需要推进请先在任务里说一句，或让 Router 用提问卡征得你的意见。", action.Kind)
-	act := &TaskActivity{
-		ID:     "route-rejected:" + decision.ID + ":" + strconv.Itoa(action.Seq),
-		TaskID: decision.TaskID, RootID: task.RootID,
-		Type: ActivityTypeAttention, Author: "system", Role: "system",
-		Status: ActivityStatusCompleted,
-		// 系统发现了问题却没权限动：这是自愈链上的诊断，不是任务失败，
-		// 也不该长期霸占卡片；详情页折在「诊断」里。
+	// 系统发现了问题却没权限动：这是自愈链上的诊断，不是任务失败，
+	// 也不该长期霸占卡片；详情页折在「诊断」里。
+	_, err := s.applyVisibleSystemNote(ctx, routerNote{
+		ID:       "route-rejected:" + decision.ID + ":" + strconv.Itoa(action.Seq),
+		TaskID:   decision.TaskID,
+		Body:     body,
 		Severity: ActivitySeverityWarning,
 		Class:    ActivityClassDiagnostic,
-		Body:     body,
-	}
-	created, err := s.activities.InsertOrIgnore(ctx, act)
-	if err != nil {
-		return err
-	}
-	if created {
-		s.broadcastCreated(act)
-	}
-	return nil
+	})
+	return err
 }
 
 // applyRouteRestoreNode 恢复一个节点：把 cancelled/unknown 状态改回 queued，

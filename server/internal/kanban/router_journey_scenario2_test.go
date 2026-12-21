@@ -182,16 +182,19 @@ func TestRouterJourneyScenario2MidExecutionReplanAndContinue(t *testing.T) {
 	}
 
 	// 改图必须留下用户可见的诊断记录，而不是只活在决策动作里。
-	all, err := NewActivityStore(f.store.db).List(ctx, "task-1")
-	journeyRequireNoErr(t, err, "List activities")
-	var patchNote string
-	for _, act := range all {
-		if strings.Contains(act.Body, "已直接修改运行中的 workflow") {
-			patchNote = act.Body
+	noteEvents, err := f.store.ListEvents(ctx, "task-1")
+	journeyRequireNoErr(t, err, "List events")
+	patchNote := ""
+	for _, ev := range noteEvents {
+		if ev.Type != TaskEventRouterNote {
+			continue
+		}
+		if body := routerNoteBody(t, ev); strings.Contains(body, "已直接修改运行中的 workflow") {
+			patchNote = body
 		}
 	}
 	if patchNote == "" {
-		t.Fatalf("no patch diagnostic note among %d activities", len(all))
+		t.Fatalf("no patch diagnostic note among %d events", len(noteEvents))
 	}
 
 	// 放行闸门：执行必须带着改后的图继续，而不是按旧图跑完或停摆。

@@ -317,7 +317,8 @@ func TestApplyNodeAdminActionsCallPortAndLeaveNote(t *testing.T) {
 	ctx := context.Background()
 	store, _, run, root := newWorkflowCommentFixture(t, "task-apply-admin", "run-apply-admin", twoAgentGraph())
 	port := &stubNodeAdmin{}
-	svc := &ActivityService{activities: NewActivityStore(store.db)}
+	// 诊断说明落 task_events，必须经 NewActivityService 装配 tasks 才会写出。
+	svc := NewActivityService(store, nil, nil)
 	svc.SetNodeAdmin(port)
 	decision := &RouterDecision{ID: "dec-admin", TaskID: run.TaskID, RootID: root.ID}
 	task := Task{ID: run.TaskID, RootID: root.ID}
@@ -338,21 +339,26 @@ func TestApplyNodeAdminActionsCallPortAndLeaveNote(t *testing.T) {
 	if len(port.skipCalls) != 1 || port.skipCalls[0] != run.TaskID+"/verify" {
 		t.Fatalf("skip calls = %v", port.skipCalls)
 	}
-	rows, err := store.db.QueryContext(ctx, `SELECT body FROM task_activities WHERE task_id=? ORDER BY id`, run.TaskID)
+	// 诊断说明落 task_events 的 router_note，不再落活动行。
+	events, err := store.ListEvents(ctx, run.TaskID)
 	if err != nil {
-		t.Fatalf("query activities: %v", err)
+		t.Fatalf("list events: %v", err)
 	}
-	defer rows.Close()
-	var bodies []string
-	for rows.Next() {
-		var body string
-		if err := rows.Scan(&body); err != nil {
-			t.Fatalf("scan: %v", err)
+	var modelNote, skipNote string
+	for _, ev := range events {
+		if ev.Type != TaskEventRouterNote {
+			continue
 		}
-		bodies = append(bodies, body)
+		body := routerNoteBody(t, ev)
+		switch {
+		case strings.Contains(body, "sonnet"):
+			modelNote = body
+		case strings.Contains(body, "跳过"):
+			skipNote = body
+		}
 	}
-	if len(bodies) != 2 || !strings.Contains(bodies[0], "sonnet") || !strings.Contains(bodies[1], "跳过") {
-		t.Fatalf("activity notes = %v", bodies)
+	if modelNote == "" || skipNote == "" {
+		t.Fatalf("router note events = %+v, want model and skip notes", events)
 	}
 
 	// 端口没装配：两个动作都要明确报错。

@@ -256,11 +256,11 @@ func TestRouterRouteAgentFailureFailsVisibleAndRecoverable(t *testing.T) {
 	if notice.ID != "router-turn-failed:"+decision.ID {
 		t.Fatalf("notice id = %q, want %q", notice.ID, "router-turn-failed:"+decision.ID)
 	}
-	if notice.Type != ActivityTypeAttention || notice.Role != "system" {
-		t.Fatalf("notice = type %q role %q, want system attention row", notice.Type, notice.Role)
+	if notice.Type != TaskEventRouterNote {
+		t.Fatalf("notice = type %q, want a router note event", notice.Type)
 	}
-	if !strings.Contains(notice.Body, "没有自动改走 Worker") {
-		t.Fatalf("notice body = %q, want explicit no-Worker-fallback message", notice.Body)
+	if body := routerNoteBody(t, *notice); !strings.Contains(body, "没有自动改走 Worker") {
+		t.Fatalf("notice body = %q, want explicit no-Worker-fallback message", body)
 	}
 
 	// 失败可恢复：模型恢复后重新留言正常完成，且原失败气泡保持失败。
@@ -319,12 +319,13 @@ func TestRouterRouteEmptyFinalTextFailsVisibly(t *testing.T) {
 		t.Fatalf("placeholder = status %q hidden %v summary %q, want visible failure", act.Status, act.Hidden, act.Summary)
 	}
 	notice := waitRouterFailureNotice(t, f, ctx)
-	if notice.Type != ActivityTypeAttention || notice.Role != "system" {
-		t.Fatalf("notice = type %q role %q, want system attention row", notice.Type, notice.Role)
+	if notice.Type != TaskEventRouterNote {
+		t.Fatalf("notice = type %q, want a router note event", notice.Type)
 	}
+	body := routerNoteBody(t, *notice)
 	for _, want := range []string{"no decision", "没有自动改走 Worker"} {
-		if !strings.Contains(notice.Body, want) {
-			t.Fatalf("notice body = %q, missing %q", notice.Body, want)
+		if !strings.Contains(body, want) {
+			t.Fatalf("notice body = %q, missing %q", body, want)
 		}
 	}
 	if runs := f.runs(t); len(runs) != 0 {
@@ -356,18 +357,10 @@ func TestRouterRouteInvalidActionsRejectWithoutFallback(t *testing.T) {
 	if runs := f.runs(t); len(runs) != 0 {
 		t.Fatalf("rejected turn must not fall back to a run: %#v", runs)
 	}
-	all, err := NewActivityStore(f.store.db).ListIncludingHidden(ctx, "task-1")
-	if err != nil {
-		t.Fatalf("ListIncludingHidden: %v", err)
-	}
-	var notice *TaskActivity
-	for i := range all {
-		if strings.HasPrefix(all[i].ID, "route-rejected:") {
-			notice = all[i]
-		}
-	}
+	// 被拒回合的说明落 task_events 结构化事件（task_activities 已退役）。
+	notice := findRouterNoteEvent(t, f.store, "task-1", "route-rejected:")
 	if notice == nil {
-		t.Fatal("rejected user turn must leave a visible route-rejected notice")
+		t.Fatal("rejected user turn must leave a visible route-rejected notice event")
 	}
 	act := f.reloadActivity(t, placeholder.ID)
 	if act.Status != ActivityStatusFailed {

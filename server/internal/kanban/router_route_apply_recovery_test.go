@@ -59,26 +59,18 @@ func TestRouterStartupRecoveryFailsInterruptedApply(t *testing.T) {
 	if !strings.Contains(failedAct.Summary, "interrupted") {
 		t.Fatalf("recovered placeholder summary = %q, want interrupted reason", failedAct.Summary)
 	}
-	var notice *TaskActivity
-	waitForCondition(t, func() bool {
-		all, err := activities.ListIncludingHidden(ctx, "task-1")
-		if err != nil {
-			return false
-		}
-		for _, act := range all {
-			if act.ID == "router-turn-failed:"+decision.ID {
-				notice = act
-				return true
-			}
-		}
-		return false
-	})
-	if notice.Type != ActivityTypeAttention || notice.Role != "system" {
-		t.Fatalf("recovery notice = type %q role %q, want system attention row", notice.Type, notice.Role)
+	// task_events 承载系统说明：恢复失败落结构化 router_note 事件，不再落活动行。
+	notice := waitRouterNoteEvent(t, store, "task-1", "router-turn-failed:"+decision.ID)
+	if notice.Type != TaskEventRouterNote {
+		t.Fatalf("recovery notice = type %q, want %q", notice.Type, TaskEventRouterNote)
 	}
+	if got := routerNoteSeverity(t, *notice); got != ActivitySeverityWarning {
+		t.Fatalf("recovery notice severity = %q, want warning", got)
+	}
+	body := routerNoteBody(t, *notice)
 	for _, want := range []string{"没有自动改走 Worker", "interrupted"} {
-		if !strings.Contains(notice.Body, want) {
-			t.Fatalf("recovery notice body = %q, missing %q", notice.Body, want)
+		if !strings.Contains(body, want) {
+			t.Fatalf("recovery notice body = %q, missing %q", body, want)
 		}
 	}
 	var runCount int

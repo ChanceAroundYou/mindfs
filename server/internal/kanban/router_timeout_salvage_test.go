@@ -58,54 +58,28 @@ func wrappedDeadline() error {
 	return fmt.Errorf("persist turn blocks: %w", context.DeadlineExceeded)
 }
 
-func findTimeoutNotice(t *testing.T, f *routeFixture, ctx context.Context) *TaskActivity {
+// task_activities 退役后，回合超时/失败说明落 task_events 结构化事件；
+// 读取真值统一走 findRouterNoteEvent / waitRouterNoteEvent。
+func findTimeoutNotice(t *testing.T, f *routeFixture, ctx context.Context) *TaskEvent {
 	t.Helper()
-	all, err := NewActivityStore(f.store.db).ListIncludingHidden(ctx, "task-1")
-	if err != nil {
-		t.Fatalf("ListIncludingHidden: %v", err)
-	}
-	for _, act := range all {
-		if strings.HasPrefix(act.ID, "router-turn-timeout:") {
-			return act
-		}
-	}
-	return nil
+	return findRouterNoteEvent(t, f.store, "task-1", "router-turn-timeout:")
 }
 
-// waitTimeoutNotice 等系统行出现：决策状态先落库，告知行在回落分发之前写，
+// waitTimeoutNotice 等说明事件出现：决策状态先落库，说明事件在回落分发之前写，
 // 两者之间有一个很短的窗口，不能拿「决策已是 fallback」当同步点。
-func waitTimeoutNotice(t *testing.T, f *routeFixture, ctx context.Context) *TaskActivity {
+func waitTimeoutNotice(t *testing.T, f *routeFixture, ctx context.Context) *TaskEvent {
 	t.Helper()
-	var notice *TaskActivity
-	waitForCondition(t, func() bool {
-		notice = findTimeoutNotice(t, f, ctx)
-		return notice != nil
-	})
-	return notice
+	return waitRouterNoteEvent(t, f.store, "task-1", "router-turn-timeout:")
 }
 
-func findRouterFailureNotice(t *testing.T, f *routeFixture, ctx context.Context) *TaskActivity {
+func findRouterFailureNotice(t *testing.T, f *routeFixture, ctx context.Context) *TaskEvent {
 	t.Helper()
-	all, err := NewActivityStore(f.store.db).ListIncludingHidden(ctx, "task-1")
-	if err != nil {
-		t.Fatalf("ListIncludingHidden: %v", err)
-	}
-	for _, act := range all {
-		if strings.HasPrefix(act.ID, "router-turn-failed:") {
-			return act
-		}
-	}
-	return nil
+	return findRouterNoteEvent(t, f.store, "task-1", "router-turn-failed:")
 }
 
-func waitRouterFailureNotice(t *testing.T, f *routeFixture, ctx context.Context) *TaskActivity {
+func waitRouterFailureNotice(t *testing.T, f *routeFixture, ctx context.Context) *TaskEvent {
 	t.Helper()
-	var notice *TaskActivity
-	waitForCondition(t, func() bool {
-		notice = findRouterFailureNotice(t, f, ctx)
-		return notice != nil
-	})
-	return notice
+	return waitRouterNoteEvent(t, f.store, "task-1", "router-turn-failed:")
 }
 
 func TestRouterRouteTimeoutKeepsRecordedActions(t *testing.T) {
@@ -139,11 +113,11 @@ func TestRouterRouteTimeoutKeepsRecordedActions(t *testing.T) {
 		t.Fatalf("salvaged decision fell back to a legacy run: %#v", runs)
 	}
 	notice := waitTimeoutNotice(t, f, ctx)
-	if notice.Type != ActivityTypeAttention || notice.Role != "system" {
-		t.Fatalf("notice = type %q role %q, want a system attention row", notice.Type, notice.Role)
+	if notice.Type != TaskEventRouterNote {
+		t.Fatalf("notice = type %q, want a router note event", notice.Type)
 	}
-	if !strings.Contains(notice.Body, "已保留并执行") {
-		t.Fatalf("notice body = %q, want to say the recorded actions were kept", notice.Body)
+	if body := routerNoteBody(t, *notice); !strings.Contains(body, "已保留并执行") {
+		t.Fatalf("notice body = %q, want to say the recorded actions were kept", body)
 	}
 }
 
@@ -166,8 +140,8 @@ func TestRouterRouteTimeoutWithoutActionsNotifiesWithoutFallback(t *testing.T) {
 		t.Fatalf("timed-out turn must not fall back to a run: %#v", runs)
 	}
 	notice := waitTimeoutNotice(t, f, ctx)
-	if !strings.Contains(notice.Body, "没有自动改走 Worker") {
-		t.Fatalf("notice body = %q, want it to say no Worker fallback happened", notice.Body)
+	if body := routerNoteBody(t, *notice); !strings.Contains(body, "没有自动改走 Worker") {
+		t.Fatalf("notice body = %q, want it to say no Worker fallback happened", body)
 	}
 	act := f.reloadActivity(t, placeholder.ID)
 	if act.Status != ActivityStatusFailed {
@@ -243,12 +217,13 @@ func TestRouterRouteNonTimeoutFailureWritesVisibleFailureNotice(t *testing.T) {
 	if notice.ID != "router-turn-failed:"+decision.ID {
 		t.Fatalf("notice id = %q, want decision-derived id", notice.ID)
 	}
-	if notice.Type != ActivityTypeAttention || notice.Role != "system" || notice.Severity != ActivitySeverityWarning {
-		t.Fatalf("notice = type %q role %q severity %q", notice.Type, notice.Role, notice.Severity)
+	if notice.Type != TaskEventRouterNote || routerNoteSeverity(t, *notice) != ActivitySeverityWarning {
+		t.Fatalf("notice = type %q severity %q, want a warning router note event", notice.Type, routerNoteSeverity(t, *notice))
 	}
+	body := routerNoteBody(t, *notice)
 	for _, want := range []string{"router cli crashed", "没有自动改走 Worker", "重新发送留言恢复"} {
-		if !strings.Contains(notice.Body, want) {
-			t.Fatalf("notice body = %q, missing %q", notice.Body, want)
+		if !strings.Contains(body, want) {
+			t.Fatalf("notice body = %q, missing %q", body, want)
 		}
 	}
 	if timeout := findTimeoutNotice(t, f, ctx); timeout != nil {

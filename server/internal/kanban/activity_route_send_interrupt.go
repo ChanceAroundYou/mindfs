@@ -165,21 +165,18 @@ func (s *ActivityService) applyRouteInterruptNode(
 	return s.noteInterrupt(ctx, decision, task, action, "节点 "+nodeID)
 }
 
-// noteInterrupt 落一条用户可见的打断回执。必须说话：打断不改节点状态，
+// noteInterrupt 落一条用户可见的打断说明。必须说话：打断不改节点状态，
 // 用户看不到任何界面变化，没有这句话就会以为什么都没发生。
 func (s *ActivityService) noteInterrupt(ctx context.Context, decision *RouterDecision, task Task, action RouterAction, target string) error {
 	body := "已打断" + target + "的当前回合，节点仍在运行"
 	if reason := cancelReasonOf(action); reason != "" {
 		body += "：" + reason
 	}
-	activity := &TaskActivity{
-		ID:     "route-interrupt:" + decision.ID + ":" + strconv.Itoa(action.Seq),
-		TaskID: decision.TaskID, RootID: task.RootID,
-		Type: ActivityTypeAttention, Author: "system", Role: "system",
-		Status: ActivityStatusCompleted,
-		Class:  ActivityClassDiagnostic,
-		Body:   body,
-	}
-	_, err := s.applyVisibleSystemRow(ctx, activity)
+	_, err := s.applyVisibleSystemNote(ctx, routerNote{
+		ID:       "route-interrupt:" + decision.ID + ":" + strconv.Itoa(action.Seq),
+		TaskID:   decision.TaskID,
+		Body:     body,
+		Class:    ActivityClassDiagnostic,
+	})
 	return err
 }

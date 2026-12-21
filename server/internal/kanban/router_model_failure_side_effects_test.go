@@ -109,8 +109,8 @@ func TestRouterModel429TimeoutAndStreamInterruptDoNotCancelOrRepeatUnknownSideEf
 			t.Fatalf("placeholder status = %q, want failed", act.Status)
 		}
 		notice := waitRouterFailureNotice(t, f, ctx)
-		if !strings.Contains(notice.Body, "429") {
-			t.Fatalf("notice = %q, want it to carry the 429 cause", notice.Body)
+		if got := routerNoteBody(t, *notice); !strings.Contains(got, "429") {
+			t.Fatalf("notice = %q, want it to carry the 429 cause", got)
 		}
 	})
 
@@ -147,7 +147,7 @@ func TestRouterModel429TimeoutAndStreamInterruptDoNotCancelOrRepeatUnknownSideEf
 		}
 		// 流中断不是超时：不得写超时归因。
 		if notice := findTimeoutNotice(t, f, ctx); notice != nil {
-			t.Fatalf("timeout notice written for a stream interrupt: %q", notice.Body)
+			t.Fatalf("timeout notice written for a stream interrupt: %q", routerNoteBody(t, *notice))
 		}
 	})
 

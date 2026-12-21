@@ -135,24 +135,17 @@ func TestCoordinatorInspectionEventWithoutOriginAppliesSupervisionNotice(t *test
 				t.Fatalf("决策不该凭空长出用户留言: %q", decision.UserActivityID)
 			}
 
-			acts, err := NewActivityStore(f.store.db).List(ctx, "task-1")
-			must(t, err, "List")
+			// task_activities 退役后，巡检说明落 task_events 结构化事件。
 			wantID := tc.idPrefix + decision.ID + ":0"
-			var found *TaskActivity
-			for _, act := range acts {
-				if act.ID == wantID {
-					found = act
-					break
-				}
+			notice := findRouterNoteEvent(t, f.store, "task-1", wantID)
+			if notice == nil {
+				t.Fatalf("库里没有可见系统说明事件 %q", wantID)
 			}
-			if found == nil {
-				t.Fatalf("库里没有可见系统行 %q: %#v", wantID, acts)
+			if notice.Type != TaskEventRouterNote {
+				t.Fatalf("系统说明 type = %q, want a router note event", notice.Type)
 			}
-			if found.Type != ActivityTypeAttention || found.Role != "system" || found.Status != ActivityStatusCompleted {
-				t.Fatalf("系统行 type/role/status = %q/%q/%q", found.Type, found.Role, found.Status)
-			}
-			if found.Body != tc.body {
-				t.Fatalf("系统行正文 = %q, want %q", found.Body, tc.body)
+			if body := routerNoteBody(t, *notice); body != tc.body {
+				t.Fatalf("系统说明正文 = %q, want %q", body, tc.body)
 			}
 		})
 	}
