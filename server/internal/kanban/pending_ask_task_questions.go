@@ -214,52 +214,13 @@ func pendingAskOptionLabel(q PendingAskQuestion, optionID string) string {
 	return ""
 }
 
-// ensureTaskQuestionPendingAsk 为任务提问卡建立统一的 PendingAsk 记录。
-// 写入失败只记日志，卡片本身已经落库，不能让 PendingAsk 的投影问题吞掉
-// 对话里的提问卡；幂等键与卡片一致，重复广播不会产生第二条。
-func (s *ActivityService) ensureTaskQuestionPendingAsk(
-	ctx context.Context, task Task, activity *TaskActivity,
-	in TaskQuestionInput, runID, nodeID string,
-) {
-	if s == nil || s.tasks == nil || activity == nil {
-		return
-	}
-	questions, err := PendingAskQuestionsFromTaskPayload(activity.PayloadJSON)
-	if err != nil || len(questions) == 0 {
-		return
-	}
-	hash := taskPromptHash(in.SessionKey, in.ToolUseID)
-	source := PendingAskSourceSession
-	originNode := ""
-	if strings.TrimSpace(nodeID) != "" {
-		source = PendingAskSourceNode
-		originNode = strings.TrimSpace(nodeID)
-	}
-	_, err = NewPendingAskStore(s.tasks.db).CreatePendingAsk(ctx, PendingAskCreate{
-		ID:         "pending-ask:" + hash,
-		TaskID:     in.TaskID,
-		RunflowID:  runID,
-		NodeID:     strings.TrimSpace(nodeID),
-		Source:     source,
-		Kind:       PendingAskKindQuestion,
-		SessionKey: in.SessionKey,
-		ToolCallID: in.ToolUseID,
-		Questions:  questions,
-		OriginNode: originNode,
-		RootID:     task.RootID,
-		DecisionID: "task-question:" + hash,
-	})
-	if err != nil && !errors.Is(err, ErrPendingAskExists) {
-		log.Printf("[kanban/questions] create pending ask for %s/%s: %v", in.TaskID, in.ToolUseID, err)
-	}
-}
-
 // markTaskQuestionPendingAskAnswered 让不经 usecase 领取路径的调用方也能把
 // 待办推进到 delivered：只有仍处于 pending 时才由这里领取并确认。
 // usecase 已领取（answering）的记录留给持有 claim token 的调用方确认。
-func (s *ActivityService) markTaskQuestionPendingAskAnswered(ctx context.Context, sessionKey, toolUseID string, answers map[string]string) {
+// 返回值表示这条待办是否真的被收口（重复提交、并发领取、空答案都算未收口）。
+func (s *ActivityService) markTaskQuestionPendingAskAnswered(ctx context.Context, sessionKey, toolUseID string, answers map[string]string) bool {
 	if s == nil || s.tasks == nil || len(answers) == 0 {
-		return
+		return false
 	}
 	store := NewPendingAskStore(s.tasks.db)
 	ask, err := store.GetPendingAskByToolCall(ctx, sessionKey, toolUseID)
@@ -267,15 +228,15 @@ func (s *ActivityService) markTaskQuestionPendingAskAnswered(ctx context.Context
 		if !errors.Is(err, ErrPendingAskNotFound) {
 			log.Printf("[kanban/questions] lookup pending ask for answer %s/%s: %v", sessionKey, toolUseID, err)
 		}
-		return
+		return false
 	}
 	if ask.Status != PendingAskStatusPending {
-		return
+		return false
 	}
 	converted, err := PendingAskAnswerFromLiveAnswers(ask, answers)
 	if err != nil {
 		log.Printf("[kanban/questions] convert answer for %s: %v", ask.ID, err)
-		return
+		return false
 	}
 	token := "task-prompt-ack:" + ask.ID
 	claimed, err := store.ClaimQuestionAnswer(ctx, ask.ID, PendingAskAnswerClaim{
@@ -283,13 +244,15 @@ func (s *ActivityService) markTaskQuestionPendingAskAnswered(ctx context.Context
 	})
 	if err != nil {
 		log.Printf("[kanban/questions] claim pending ask %s: %v", ask.ID, err)
-		return
+		return false
 	}
 	if _, err := store.AcknowledgeAnswerDelivered(ctx, ask.ID, PendingAskDeliveryAck{
 		ClaimToken: claimed.AnswerClaimToken, SessionKey: sessionKey, ToolCallID: toolUseID,
 	}); err != nil && !errors.Is(err, ErrPendingAskAlreadyClaimed) {
 		log.Printf("[kanban/questions] acknowledge pending ask %s: %v", ask.ID, err)
+		return false
 	}
+	return true
 }
 
 const routerQuestionPendingAskSessionPrefix = "router-question:"

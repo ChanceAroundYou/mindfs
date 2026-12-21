@@ -67,9 +67,6 @@ func (s *ActivityService) applyRouteAnswerAsk(
 	}); err != nil {
 		return err
 	}
-	if _, _, err := s.MarkTaskQuestionAnswered(ctx, claimed.SessionKey, claimed.ToolCallID, live); err != nil {
-		return err
-	}
 	if userAct == nil {
 		return nil
 	}

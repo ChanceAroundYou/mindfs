@@ -105,6 +105,40 @@ WHERE session_key = ? AND kind = ? AND source IN (?, ?) AND status IN ('pending'
 	return affected, nil
 }
 
+// EndOpenSessionQuestionAsksExceptToolCall 收口会话里除指定工具调用之外的开放
+// 问题待办：新提问到达时，同会话更早的待办已不可能被回答。
+func (s *PendingAskStore) EndOpenSessionQuestionAsksExceptToolCall(ctx context.Context, sessionKey, keepToolCallID, reason string) (int64, error) {
+	if err := s.ready(); err != nil {
+		return 0, err
+	}
+	sessionKey = strings.TrimSpace(sessionKey)
+	keepToolCallID = strings.TrimSpace(keepToolCallID)
+	if sessionKey == "" || keepToolCallID == "" {
+		return 0, fmt.Errorf("%w: session key and tool call id are required", ErrPendingAskInvalid)
+	}
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		reason = "node question closed"
+	}
+	nowText := formatPendingAskTime(s.clock())
+	res, err := s.db.ExecContext(ctx, `
+UPDATE pending_asks
+SET status = 'cancelled', answer_claim_token = '', answer_claimed_by = '',
+    answer_claimed_at = '', end_reason = ?, ended_by = ?, ended_at = ?, updated_at = ?
+WHERE session_key = ? AND kind = ? AND source IN (?, ?) AND status IN ('pending', 'answering')
+  AND tool_call_id != ?`,
+		reason, string(PendingAskActorController), nowText, nowText,
+		sessionKey, string(PendingAskKindQuestion), string(PendingAskSourceNode), string(PendingAskSourceSession), keepToolCallID)
+	if err != nil {
+		return 0, fmt.Errorf("end open session question asks: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("end open session question asks rows: %w", err)
+	}
+	return affected, nil
+}
+
 // EndNodeQuestionAskForToolCall 关闭单个工具调用对应的待办（例如提问工具失败、
 // 新的提问覆盖旧卡）。已经交付的请求保持 delivered 不受影响。
 func (s *PendingAskStore) EndNodeQuestionAskForToolCall(ctx context.Context, sessionKey, toolCallID, reason string) (int64, error) {

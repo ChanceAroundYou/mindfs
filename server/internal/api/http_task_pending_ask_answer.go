@@ -133,14 +133,13 @@ func (h *HTTPHandler) answerPendingAskQuestion(
 		respondPendingAskAnswerError(w, err)
 		return
 	}
-	activities, activityErr := svc.ActivityServiceForRoot(rootID)
-
 	var deliverErr error
 	switch ask.Source {
 	case kanban.PendingAskSourceRouter:
 		// Router 提问的送达 = 在提问卡上落一条用户留言（Router 读留言并继续）。
 		// 活动路径内部对自己的账本确认是幂等的：这里已先领取，内部确认会落空，
 		// 真正的确认由下面的 AcknowledgeAnswerDelivered 完成。
+		activities, activityErr := svc.ActivityServiceForRoot(rootID)
 		if activityErr != nil {
 			deliverErr = activityErr
 		} else {
@@ -148,13 +147,9 @@ func (h *HTTPHandler) answerPendingAskQuestion(
 				r.Context(), task.ID, ask.ToolCallID, req.Answers, kanban.QuestionAnswerSourceUser)
 		}
 	default:
-		// Node/Session 提问送达回会话里等待的 tool call；顺带把任务对话里的卡收掉。
+		// Node/Session 提问送达回会话里等待的 tool call；待办真值是 pending_asks，
+		// 领取与确认由本处理器完成，不再有任务对话卡需要收口。
 		deliverErr = svc.DeliverNodeQuestionAnswer(r.Context(), rootID, ask.SessionKey, ask.ToolCallID, req.Answers)
-		if deliverErr == nil && activityErr == nil {
-			if _, _, markErr := activities.MarkTaskQuestionAnswered(r.Context(), ask.SessionKey, ask.ToolCallID, req.Answers); markErr != nil {
-				log.Printf("[pending-ask] mark task question answered %s: %v", ask.ID, markErr)
-			}
-		}
 	}
 	if deliverErr != nil {
 		releasePendingAskAnswerClaim(store, ask.ID, claimToken)

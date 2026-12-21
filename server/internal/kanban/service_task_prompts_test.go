@@ -2,419 +2,212 @@ package kanban
 
 import (
 	"context"
-	"strings"
 	"testing"
 )
 
-// WP0: ask_user 事件必须落成任务对话里的 question 卡，并且同一 tool call
-// 只能有一张。工作流节点会话还要绑定当前活动的 RunflowNode，便于运行视图对账。
-func TestRecordTaskQuestionCreatesWaitingCard(t *testing.T) {
-	ctx := context.Background()
-	f := setupActivityService(t)
+// activityRowCount 数 task_activities 里的行：新运行时的提问路径不允许再写这张表。
+func activityRowCount(t *testing.T, store *TaskStore) int {
+	t.Helper()
+	var count int
+	if err := store.db.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM task_activities`).Scan(&count); err != nil {
+		t.Fatalf("count task_activities: %v", err)
+	}
+	return count
+}
 
-	run := &Runflow{ID: "run-q", TaskID: "task-1", Revision: 1, Graph: wfDef(wfNode("agent-1", NodeKindAgent))}
-	if err := f.tasks.CreateRunflowAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
-	}
-	if err := f.tasks.UpsertRunflowNode(ctx, RunflowNode{
-		ID: "nr-q", RunID: "run-q", NodeID: "agent-1",
-		Status: RunflowNodeRunning, SessionKey: "sess-q",
-	}); err != nil {
-		t.Fatalf("UpsertRunflowNode: %v", err)
-	}
-
-	payload := `{"questions":[{"question":"继续吗？","options":[{"label":"继续"},{"label":"停止"}]}],"agent":"claude"}`
-	input := TaskQuestionInput{
-		TaskID:      "task-1",
-		SessionKey:  "sess-q",
-		ToolUseID:   "tool-q",
-		Body:        "需要确认：继续吗？",
-		PayloadJSON: payload,
-	}
-	act, created, err := f.service.RecordTaskQuestion(ctx, input)
-	if err != nil {
-		t.Fatalf("RecordTaskQuestion: %v", err)
-	}
-	if !created {
-		t.Fatal("first RecordTaskQuestion created = false, want true")
-	}
-	if act == nil || act.Type != ActivityTypeQuestion || act.Status != ActivityStatusWaitingUser {
-		t.Fatalf("activity = %#v, want question/waiting_user", act)
-	}
-	if act.Role != RoleAgent || act.Author != "agent" {
-		t.Fatalf("activity role/author = %q/%q", act.Role, act.Author)
-	}
-	if act.TaskID != "task-1" || act.SessionKey != "sess-q" || act.ToolUseID != "tool-q" {
-		t.Fatalf("activity identity = %#v", act)
-	}
-	if act.RootID == "" || act.RootID != f.root.ID {
-		t.Fatalf("activity root id = %q, want %q", act.RootID, f.root.ID)
-	}
-	if act.RunID != "run-q" || act.RunflowNodeID != "nr-q" {
-		t.Fatalf("activity run binding = %q/%q, want run-q/nr-q", act.RunID, act.RunflowNodeID)
-	}
-	if act.PayloadJSON != payload || act.Body != input.Body {
-		t.Fatalf("activity payload/body = %q/%q", act.PayloadJSON, act.Body)
-	}
-
-	got, err := NewActivityStore(f.tasks.db).QuestionByToolUseID(ctx, "sess-q", "tool-q")
-	if err != nil || got.ID != act.ID {
-		t.Fatalf("QuestionByToolUseID = %#v err=%v, want %q", got, err, act.ID)
-	}
-
-	again, createdAgain, err := f.service.RecordTaskQuestion(ctx, input)
-	if err != nil {
-		t.Fatalf("duplicate RecordTaskQuestion: %v", err)
-	}
-	if createdAgain {
-		t.Fatal("duplicate RecordTaskQuestion created = true, want idempotent false")
-	}
-	if again == nil || again.ID != act.ID {
-		t.Fatalf("duplicate activity = %#v, want %q", again, act.ID)
-	}
-	list, err := NewActivityStore(f.tasks.db).List(ctx, "task-1")
-	if err != nil {
-		t.Fatalf("List: %v", err)
-	}
-	questions := 0
-	for _, item := range list {
-		if item.Type == ActivityTypeQuestion {
-			questions++
-		}
-	}
-	if questions != 1 {
-		t.Fatalf("question activities = %d, want 1", questions)
-	}
-	if created := f.broadcast.createdIDs(); len(created) != 1 || created[0] != act.ID {
-		t.Fatalf("broadcast created = %v, want [%s]", created, act.ID)
-	}
-
-	// 直连会话没有活动 RunflowNode：卡片照建，但不绑 run/node。
-	chat, _, err := f.service.RecordTaskQuestion(ctx, TaskQuestionInput{
-		TaskID: "task-1", SessionKey: "sess-chat", ToolUseID: "tool-chat",
-		Body: "需要确认", PayloadJSON: `{"questions":[]}`,
+func recordQuestion(t *testing.T, svc *ActivityService, taskID, sessionKey, toolUseID, body, payload string) (*TaskActivity, bool) {
+	t.Helper()
+	act, created, err := svc.RecordTaskQuestion(context.Background(), TaskQuestionInput{
+		TaskID: taskID, SessionKey: sessionKey, ToolUseID: toolUseID,
+		Body: body, PayloadJSON: payload,
 	})
 	if err != nil {
-		t.Fatalf("RecordTaskQuestion direct: %v", err)
+		t.Fatalf("record question: %v", err)
 	}
-	if chat.RunID != "" || chat.RunflowNodeID != "" {
-		t.Fatalf("direct question binding = %q/%q, want empty", chat.RunID, chat.RunflowNodeID)
+	return act, created
+}
+
+func pendingAskByID(t *testing.T, store *TaskStore, id string) PendingAsk {
+	t.Helper()
+	ask, err := NewPendingAskStore(store.db).GetPendingAsk(context.Background(), id)
+	if err != nil {
+		t.Fatalf("get pending ask %s: %v", id, err)
+	}
+	return ask
+}
+
+const questionPayload = `{"questions":[{"question":"继续吗？","options":[{"label":"继续"},{"label":"停止"}]}]}`
+
+func TestRecordTaskQuestionCreatesPendingAsk(t *testing.T) {
+	f := setupActivityService(t)
+	run := &Runflow{ID: "run-pa", TaskID: "task-1", Revision: 1, Graph: wfDef(wfNode("agent-1", NodeKindAgent))}
+	if err := f.tasks.CreateRunflowAndSetEngine(context.Background(), run); err != nil {
+		t.Fatalf("create run: %v", err)
+	}
+	if err := f.tasks.UpsertRunflowNode(context.Background(), RunflowNode{
+		ID: "nr-pa", RunID: "run-pa", NodeID: "agent-1",
+		Status: RunflowNodeRunning, SessionKey: "sess-1",
+	}); err != nil {
+		t.Fatalf("upsert node run: %v", err)
+	}
+
+	act, created := recordQuestion(t, f.service, "task-1", "sess-1", "tool-1", "继续吗？", questionPayload)
+	if !created {
+		t.Fatal("first record must report created")
+	}
+	// 幂等重放：同一 (session, tool) 再来一次不新建，也不产生第二份历史。
+	_, replayed := recordQuestion(t, f.service, "task-1", "sess-1", "tool-1", "继续吗？", questionPayload)
+	if replayed {
+		t.Fatal("replay must not report created")
+	}
+	if count := activityRowCount(t, f.tasks); count != 0 {
+		t.Fatalf("task_activities rows = %d, want 0", count)
+	}
+
+	ask := pendingAskByID(t, f.tasks, act.ID)
+	if ask.Source != PendingAskSourceNode || ask.Kind != PendingAskKindQuestion ||
+		ask.TaskID != "task-1" || ask.RunflowID != "run-pa" || ask.NodeID != "agent-1" ||
+		ask.RootID != f.root.ID || len(ask.Questions) != 1 ||
+		ask.Status != PendingAskStatusPending {
+		t.Fatalf("pending ask = %+v", ask)
+	}
+	if ask.Questions[0].Question != "继续吗？" || len(ask.Questions[0].Options) != 2 {
+		t.Fatalf("questions = %+v", ask.Questions)
+	}
+	// 投影保持旧调用方熟悉的形状：正文、类型、等待态。
+	if act.Type != ActivityTypeQuestion || act.Status != ActivityStatusWaitingUser ||
+		act.Body != "继续吗？" || act.SessionKey != "sess-1" || act.ToolUseID != "tool-1" {
+		t.Fatalf("projection = %+v", act)
+	}
+}
+
+func TestRecordTaskQuestionFallsBackToFreeTextQuestion(t *testing.T) {
+	f := setupActivityService(t)
+	// 载荷解析不出结构化问题（例如直接聊天的空 questions）时，摘要兜底成一条
+	// 可自由作答的问题，统一回答入口仍然收得了口。
+	act, _ := recordQuestion(t, f.service, "task-1", "sess-chat", "tool-chat", "怎么走？", `{"questions":[]}`)
+	ask := pendingAskByID(t, f.tasks, act.ID)
+	if len(ask.Questions) != 1 || !ask.Questions[0].AllowFreeText || ask.Questions[0].Question != "怎么走？" {
+		t.Fatalf("fallback questions = %+v", ask.Questions)
+	}
+	if count := activityRowCount(t, f.tasks); count != 0 {
+		t.Fatalf("task_activities rows = %d, want 0", count)
 	}
 }
 
 func TestRecordTaskQuestionRequiresIdentity(t *testing.T) {
-	ctx := context.Background()
 	f := setupActivityService(t)
 	for _, in := range []TaskQuestionInput{
 		{SessionKey: "s", ToolUseID: "t"},
 		{TaskID: "task-1", ToolUseID: "t"},
 		{TaskID: "task-1", SessionKey: "s"},
 	} {
-		if _, _, err := f.service.RecordTaskQuestion(ctx, in); err == nil {
-			t.Fatalf("RecordTaskQuestion(%#v) should reject missing identity", in)
+		if _, _, err := f.service.RecordTaskQuestion(context.Background(), in); err == nil {
+			t.Fatalf("identity %+v accepted", in)
 		}
 	}
 }
 
-// 回答可以从任务卡或会话查看器任一侧提交；无论从哪边来，任务卡都必须落成
-// completed、把答案写回 payload，并且重复提交只生效一次。
-func TestMarkTaskQuestionAnsweredCompletesCard(t *testing.T) {
-	ctx := context.Background()
+func TestMarkTaskQuestionAnsweredDeliversPendingAsk(t *testing.T) {
 	f := setupActivityService(t)
-	payload := `{"questions":[{"question":"继续吗？"}],"agent":"claude"}`
-	act, _, err := f.service.RecordTaskQuestion(ctx, TaskQuestionInput{
-		TaskID: "task-1", SessionKey: "sess-answer", ToolUseID: "tool-answer", Body: "需要确认", PayloadJSON: payload,
-	})
-	if err != nil {
-		t.Fatalf("RecordTaskQuestion: %v", err)
-	}
+	act, _ := recordQuestion(t, f.service, "task-1", "sess-1", "tool-1", "继续吗？", questionPayload)
 
-	answered, changed, err := f.service.MarkTaskQuestionAnswered(ctx, "sess-answer", "tool-answer", map[string]string{"q_0": "继续"})
+	_, changed, err := f.service.MarkTaskQuestionAnswered(context.Background(), "sess-1", "tool-1", map[string]string{"q_0": "继续"})
 	if err != nil {
-		t.Fatalf("MarkTaskQuestionAnswered: %v", err)
+		t.Fatalf("mark answered: %v", err)
 	}
 	if !changed {
-		t.Fatal("first MarkTaskQuestionAnswered changed = false, want true")
+		t.Fatal("first answer must report changed")
 	}
-	if answered == nil || answered.ID != act.ID || answered.Status != ActivityStatusCompleted {
-		t.Fatalf("answered = %#v, want completed %q", answered, act.ID)
+	ask := pendingAskByID(t, f.tasks, act.ID)
+	if ask.Status != PendingAskStatusDelivered || ask.AnswerClaimToken == "" {
+		t.Fatalf("delivered ask = %+v", ask)
 	}
-	if !strings.Contains(answered.PayloadJSON, `"q_0":"继续"`) {
-		t.Fatalf("answered payload = %q, want answers q_0=继续", answered.PayloadJSON)
+	answer := ask.Answer.Values["q_0"]
+	if len(answer.Selected) != 1 || answer.Selected[0] != "opt_0" {
+		t.Fatalf("answer = %+v, want opt_0", answer)
 	}
-	if !strings.Contains(answered.PayloadJSON, "继续吗？") {
-		t.Fatalf("answered payload lost the original questions: %q", answered.PayloadJSON)
+	// 重复提交幂等：先到的答案赢，不再改动。
+	_, changed, err = f.service.MarkTaskQuestionAnswered(context.Background(), "sess-1", "tool-1", map[string]string{"q_0": "停止"})
+	if err != nil || changed {
+		t.Fatalf("replay changed=%v err=%v", changed, err)
 	}
-	updated := f.broadcast.updatedIDs()
-	if len(updated) != 1 || updated[0] != act.ID {
-		t.Fatalf("broadcast updated = %v, want [%s]", updated, act.ID)
+	if again := pendingAskByID(t, f.tasks, act.ID); again.Answer.Values["q_0"].Selected[0] != "opt_0" {
+		t.Fatalf("replay overwrote answer: %+v", again.Answer)
 	}
-
-	again, changedAgain, err := f.service.MarkTaskQuestionAnswered(ctx, "sess-answer", "tool-answer", map[string]string{"q_0": "停止"})
-	if err != nil {
-		t.Fatalf("duplicate MarkTaskQuestionAnswered: %v", err)
-	}
-	if changedAgain {
-		t.Fatal("duplicate MarkTaskQuestionAnswered changed = true, want idempotent false")
-	}
-	if again == nil || again.Status != ActivityStatusCompleted || strings.Contains(again.PayloadJSON, "停止") {
-		t.Fatalf("duplicate answer overwrote the first one: %#v", again)
-	}
-	if updated := f.broadcast.updatedIDs(); len(updated) != 1 {
-		t.Fatalf("duplicate answer broadcast = %v, want no second update", updated)
-	}
-
-	missing, changed, err := f.service.MarkTaskQuestionAnswered(ctx, "sess-answer", "missing-tool", map[string]string{"q_0": "x"})
-	if err != nil || changed || missing != nil {
-		t.Fatalf("missing question = %#v/%v/%v, want nil/false/nil", missing, changed, err)
+	if count := activityRowCount(t, f.tasks); count != 0 {
+		t.Fatalf("task_activities rows = %d, want 0", count)
 	}
 }
 
-// 会话侧的 tool_call_update complete 可能先到、且不带答案；这时卡先收成
-// completed，随后 WS 提交的真实答案仍要能补进 payload，不能被幂等挡掉。
-func TestMarkTaskQuestionAnsweredFillsAnswersAfterSilentCompletion(t *testing.T) {
-	ctx := context.Background()
+func TestSilentCompletionKeepsAskPendingForLateAnswer(t *testing.T) {
 	f := setupActivityService(t)
-	act, _, err := f.service.RecordTaskQuestion(ctx, TaskQuestionInput{
-		TaskID: "task-1", SessionKey: "sess-race", ToolUseID: "tool-race", Body: "需要确认", PayloadJSON: `{"questions":[{"question":"继续吗？"}]}`,
-	})
-	if err != nil {
-		t.Fatalf("RecordTaskQuestion: %v", err)
-	}
-	silent, changed, err := f.service.MarkTaskQuestionAnswered(ctx, "sess-race", "tool-race", nil)
-	if err != nil || !changed {
-		t.Fatalf("silent completion = %#v/%v/%v, want completed", silent, changed, err)
-	}
-	if silent.Status != ActivityStatusCompleted || strings.Contains(silent.PayloadJSON, `"answers"`) {
-		t.Fatalf("silent completion = %#v, want completed without answers", silent)
-	}
+	act, _ := recordQuestion(t, f.service, "task-1", "sess-1", "tool-1", "继续吗？", questionPayload)
 
-	filled, changed, err := f.service.MarkTaskQuestionAnswered(ctx, "sess-race", "tool-race", map[string]string{"q_0": "继续"})
-	if err != nil || !changed {
-		t.Fatalf("late answer = %#v/%v/%v, want filled", filled, changed, err)
+	// tool_call_update complete 先到且不带答案：待办保持 pending，迟到的答案
+	// 仍能收口（旧行为里卡先 completed、答案后补 payload 的等价语义）。
+	_, changed, err := f.service.MarkTaskQuestionAnswered(context.Background(), "sess-1", "tool-1", nil)
+	if err != nil || changed {
+		t.Fatalf("silent completion changed=%v err=%v", changed, err)
 	}
-	if filled.ID != act.ID || !strings.Contains(filled.PayloadJSON, `"q_0":"继续"`) {
-		t.Fatalf("late answer payload = %q, want q_0=继续", filled.PayloadJSON)
+	if ask := pendingAskByID(t, f.tasks, act.ID); ask.Status != PendingAskStatusPending {
+		t.Fatalf("ask after silent completion = %+v", ask)
+	}
+	if _, _, err := f.service.MarkTaskQuestionAnswered(context.Background(), "sess-1", "tool-1", map[string]string{"q_0": "继续"}); err != nil {
+		t.Fatalf("late answer: %v", err)
+	}
+	if ask := pendingAskByID(t, f.tasks, act.ID); ask.Status != PendingAskStatusDelivered {
+		t.Fatalf("late answer did not deliver: %+v", ask)
 	}
 }
 
-// 回合结束/取消时，仍停在 waiting_user 的提问卡必须收口。任务对话在存在
-// waiting 卡时会挡住输入框；不收起一张已经不可能回答的卡，用户既答不了也
-// 发不了新消息，任务就永久卡死。
-//
-// 这里直接插行而不走 RecordTaskQuestion：后者现在会在同一会话插入新卡时把更早
-// 的卡收口（见下一个用例），造不出「同一会话两张同时等待」的现场。而本用例要
-// 钉的正是收口函数的筛选口径 —— 升级前遗留的多张等待卡必须都能被这一条路收掉。
-func TestCloseOpenTaskQuestionsClosesOnlyWaitingCardsForSession(t *testing.T) {
-	ctx := context.Background()
+func TestCloseOpenTaskQuestionsClosesOnlySessionAsks(t *testing.T) {
 	f := setupActivityService(t)
-	store := NewActivityStore(f.tasks.db)
-	seed := func(id, session, tool, status string) *TaskActivity {
-		act := &TaskActivity{
-			ID: id, TaskID: "task-1", RootID: f.root.ID,
-			Type: ActivityTypeQuestion, Author: "agent", Role: RoleAgent,
-			Body: "需要确认", Status: status,
-			SessionKey: session, ToolUseID: tool,
-			PayloadJSON: `{"questions":[{"question":"继续吗？"}]}`,
-		}
-		if _, err := store.InsertOrIgnore(ctx, act); err != nil {
-			t.Fatalf("seed %s: %v", id, err)
-		}
-		return act
-	}
-	openA := seed("q-close-a", "sess-close", "tool-a", ActivityStatusWaitingUser)
-	openB := seed("q-close-b", "sess-close", "tool-b", ActivityStatusWaitingUser)
-	other := seed("q-close-other", "sess-other", "tool-c", ActivityStatusWaitingUser)
-	answered := seed("q-close-done", "sess-close", "tool-d", ActivityStatusCompleted)
-
-	closed, err := f.service.CloseOpenTaskQuestions(ctx, "sess-close", "回合已结束，提问未回答")
-	if err != nil {
-		t.Fatalf("CloseOpenTaskQuestions: %v", err)
-	}
-	if closed != 2 {
-		t.Fatalf("closed = %d, want 2 (only waiting cards in this session)", closed)
-	}
-	for _, id := range []string{openA.ID, openB.ID} {
-		got, err := store.Get(ctx, id)
-		if err != nil {
-			t.Fatalf("Get(%s): %v", id, err)
-		}
-		if got.Status != ActivityStatusCancelled {
-			t.Fatalf("%s status = %q, want cancelled", id, got.Status)
-		}
-		if !strings.Contains(got.Summary, "提问未回答") {
-			t.Fatalf("%s summary = %q, want the close reason", id, got.Summary)
-		}
-	}
-	otherReload, err := store.Get(ctx, other.ID)
-	if err != nil || otherReload.Status != ActivityStatusWaitingUser {
-		t.Fatalf("other session card = %#v err=%v, want untouched waiting_user", otherReload, err)
-	}
-	answeredReload, err := store.Get(ctx, answered.ID)
-	if err != nil || answeredReload.Status != ActivityStatusCompleted {
-		t.Fatalf("answered card = %#v err=%v, want completed", answeredReload, err)
+	// 同会话的新提问会收口旧提问（supersede），所以这里每个会话只留一张开放。
+	open, _ := recordQuestion(t, f.service, "task-1", "sess-1", "tool-open", "开放", questionPayload)
+	done, _ := recordQuestion(t, f.service, "task-1", "sess-2", "tool-done", "已答", questionPayload)
+	if _, _, err := f.service.MarkTaskQuestionAnswered(context.Background(), "sess-2", "tool-done", map[string]string{"q_0": "继续"}); err != nil {
+		t.Fatalf("answer done: %v", err)
 	}
 
-	again, err := f.service.CloseOpenTaskQuestions(ctx, "sess-close", "回合已结束，提问未回答")
-	if err != nil || again != 0 {
-		t.Fatalf("second close = %d/%v, want idempotent 0", again, err)
+	closed, err := f.service.CloseOpenTaskQuestions(context.Background(), "sess-1", "turn ended")
+	if err != nil || closed != 1 {
+		t.Fatalf("close = %d, %v", closed, err)
+	}
+	if ask := pendingAskByID(t, f.tasks, open.ID); ask.Status != PendingAskStatusCancelled {
+		t.Fatalf("open ask = %+v, want cancelled", ask)
+	}
+	if ask := pendingAskByID(t, f.tasks, done.ID); ask.Status != PendingAskStatusDelivered {
+		t.Fatalf("answered ask = %+v, want delivered", ask)
 	}
 }
 
-// 用户回答提问卡时，答案只写进提问卡 payload；对话里不再补一条 user_answer
-// 镜像行（卡片自己就显示「你的答复」，多一行等于多弹一条消息）。
-//
-// 同一张卡收口后还必须通知看板重拉：pending_approval / router_ask 是从活动
-// 派生的字段，活动更新只喂对话流，不推 task.updated 的话卡上的问号会一直亮着。
-func TestMarkTaskQuestionAnsweredUpdatesCardWithoutMirrorRow(t *testing.T) {
-	ctx := context.Background()
+func TestRecordTaskQuestionSupersedesOlderAskInSession(t *testing.T) {
 	f := setupActivityService(t)
-	var notified []string
-	f.service.SetTaskCardNotifier(func(_ context.Context, _, taskID string) {
-		notified = append(notified, taskID)
-	})
-	if _, _, err := f.service.RecordTaskQuestion(ctx, TaskQuestionInput{
-		TaskID: "task-1", SessionKey: "sess-1", ToolUseID: "tool-1",
-		Body: "需要确认", PayloadJSON: `{"questions":[{"question":"继续吗？"}]}`,
-	}); err != nil {
-		t.Fatalf("RecordTaskQuestion: %v", err)
+	old, _ := recordQuestion(t, f.service, "task-1", "sess-1", "tool-old", "旧问题", questionPayload)
+	fresh, created := recordQuestion(t, f.service, "task-1", "sess-1", "tool-new", "新问题", questionPayload)
+	if !created {
+		t.Fatal("second question must be created")
 	}
-	if _, changed, err := f.service.MarkTaskQuestionAnswered(ctx, "sess-1", "tool-1",
-		map[string]string{"继续吗？": "继续，按方案二改"}); err != nil {
-		t.Fatalf("MarkTaskQuestionAnswered: %v", err)
-	} else if !changed {
-		t.Fatal("first answer did not change the question card")
+	if ask := pendingAskByID(t, f.tasks, old.ID); ask.Status != PendingAskStatusCancelled {
+		t.Fatalf("old ask = %+v, want cancelled", ask)
 	}
-	if len(notified) != 1 || notified[0] != "task-1" {
-		t.Fatalf("task card notifications = %v, want [task-1]", notified)
-	}
-
-	assertNoMirrorRow := func(step string) {
-		t.Helper()
-		list, err := NewActivityStore(f.tasks.db).List(ctx, "task-1")
-		if err != nil {
-			t.Fatalf("List (%s): %v", step, err)
-		}
-		for _, item := range list {
-			if item.Type == ActivityTypeUserAnswer {
-				t.Fatalf("%s created a user_answer mirror row: %#v", step, item)
-			}
-		}
-	}
-	assertNoMirrorRow("answer")
-
-	// 重放同一个答案不会二次收口，也不会通知两次。
-	if _, changed, err := f.service.MarkTaskQuestionAnswered(ctx, "sess-1", "tool-1",
-		map[string]string{"继续吗？": "继续，按方案二改"}); err != nil {
-		t.Fatalf("replay: %v", err)
-	} else if changed {
-		t.Fatal("replayed answer reported a change")
-	}
-	if len(notified) != 1 {
-		t.Fatalf("replay notified the card again: %v", notified)
-	}
-
-	// 只收口（空答案）同样不产生镜像行。
-	if _, _, err := f.service.RecordTaskQuestion(ctx, TaskQuestionInput{
-		TaskID: "task-1", SessionKey: "sess-1", ToolUseID: "tool-2",
-		Body: "再确认", PayloadJSON: `{"questions":[{"question":"还好吗？"}]}`,
-	}); err != nil {
-		t.Fatalf("RecordTaskQuestion(2): %v", err)
-	}
-	if _, changed, err := f.service.MarkTaskQuestionAnswered(ctx, "sess-1", "tool-2", nil); err != nil {
-		t.Fatalf("MarkTaskQuestionAnswered(empty): %v", err)
-	} else if !changed {
-		t.Fatal("empty answers did not close the card")
-	}
-	assertNoMirrorRow("empty close")
-}
-
-// 同一会话里新插一张等待卡时，更早那张必须退出等待态。
-//
-// 现场 #104：Agent 用新的 tool_use_id 重问了一次，旧卡（q-84825203e4fe3902）
-// 永远停在 waiting_user —— 去重键是 (session_key, tool_use_id)，换了 id 就是
-// 新卡，而前端取的是**最早**那张等待卡来锁输入框。结果用户答了新卡，挡住
-// 输入框的却是那张再也没人回答的旧卡。
-func TestRecordTaskQuestionCancelsOlderWaitingCards(t *testing.T) {
-	ctx := context.Background()
-	f := setupActivityService(t)
-
-	first, _, err := f.service.RecordTaskQuestion(ctx, TaskQuestionInput{
-		TaskID: "task-1", SessionKey: "sess-q", ToolUseID: "tool-old",
-		Body: "第一问", PayloadJSON: `{"questions":[{"question":"第一问"}]}`,
-	})
-	if err != nil {
-		t.Fatalf("RecordTaskQuestion(first): %v", err)
-	}
-	second, _, err := f.service.RecordTaskQuestion(ctx, TaskQuestionInput{
-		TaskID: "task-1", SessionKey: "sess-q", ToolUseID: "tool-new",
-		Body: "第二问", PayloadJSON: `{"questions":[{"question":"第二问"}]}`,
-	})
-	if err != nil {
-		t.Fatalf("RecordTaskQuestion(second): %v", err)
-	}
-
-	store := NewActivityStore(f.tasks.db)
-	old, err := store.Get(ctx, first.ID)
-	if err != nil {
-		t.Fatalf("Get(old): %v", err)
-	}
-	if old.Status != ActivityStatusCancelled {
-		t.Fatalf("older card status = %q, want cancelled", old.Status)
-	}
-	if !strings.Contains(old.Summary, "已被更新的提问取代") {
-		t.Fatalf("older card summary = %q, want the superseded explanation", old.Summary)
-	}
-	latest, err := store.Get(ctx, second.ID)
-	if err != nil {
-		t.Fatalf("Get(new): %v", err)
-	}
-	if latest.Status != ActivityStatusWaitingUser {
-		t.Fatalf("newest card status = %q, want waiting_user", latest.Status)
-	}
-
-	// 只留一张可回答的卡：这正是前端锁输入框时读到的集合。
-	open, err := store.OpenQuestionsBySession(ctx, "sess-q")
-	if err != nil {
-		t.Fatalf("OpenQuestionsBySession: %v", err)
-	}
-	if len(open) != 1 || open[0].ID != second.ID {
-		t.Fatalf("open questions = %v, want only the newest card", ids(open))
+	if ask := pendingAskByID(t, f.tasks, fresh.ID); ask.Status != PendingAskStatusPending {
+		t.Fatalf("new ask = %+v, want pending", ask)
 	}
 }
 
-// 换会话/换任务不算「被更新的提问取代」：别的任务或别的会话里的卡照旧等答案。
 func TestRecordTaskQuestionOnlySupersedesSameSession(t *testing.T) {
-	ctx := context.Background()
 	f := setupActivityService(t)
+	a1, _ := recordQuestion(t, f.service, "task-1", "sess-a", "tool-a1", "A1", questionPayload)
+	b1, _ := recordQuestion(t, f.service, "task-1", "sess-b", "tool-b1", "B1", questionPayload)
 
-	if _, _, err := f.service.RecordTaskQuestion(ctx, TaskQuestionInput{
-		TaskID: "task-1", SessionKey: "sess-a", ToolUseID: "tool-a",
-		Body: "会话 A", PayloadJSON: `{"questions":[{"question":"会话 A"}]}`,
-	}); err != nil {
-		t.Fatalf("RecordTaskQuestion(sess-a): %v", err)
+	recordQuestion(t, f.service, "task-1", "sess-a", "tool-a2", "A2", questionPayload)
+	// sess-a 的旧卡被新提问收口；sess-b 的卡不受影响。
+	if ask := pendingAskByID(t, f.tasks, a1.ID); ask.Status != PendingAskStatusCancelled {
+		t.Fatalf("sess-a old ask = %+v, want cancelled", ask)
 	}
-	if _, _, err := f.service.RecordTaskQuestion(ctx, TaskQuestionInput{
-		TaskID: "task-1", SessionKey: "sess-b", ToolUseID: "tool-b",
-		Body: "会话 B", PayloadJSON: `{"questions":[{"question":"会话 B"}]}`,
-	}); err != nil {
-		t.Fatalf("RecordTaskQuestion(sess-b): %v", err)
+	if ask := pendingAskByID(t, f.tasks, b1.ID); ask.Status != PendingAskStatusPending {
+		t.Fatalf("sess-b ask = %+v, want pending", ask)
 	}
-
-	openA, err := NewActivityStore(f.tasks.db).OpenQuestionsBySession(ctx, "sess-a")
-	if err != nil {
-		t.Fatalf("OpenQuestionsBySession(sess-a): %v", err)
-	}
-	if len(openA) != 1 {
-		t.Fatalf("session A open questions = %d, want 1 (other sessions must not close it)", len(openA))
-	}
-}
-
-// ids 把卡列表压成 id 列表，失败信息里能看出是哪几张卡。
-func ids(list []*TaskActivity) []string {
-	out := make([]string, 0, len(list))
-	for _, item := range list {
-		out = append(out, item.ID)
-	}
-	return out
 }
