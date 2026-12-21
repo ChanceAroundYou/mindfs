@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { test } from "vitest";
+import { afterEach, test } from "vitest";
 
 // 内网镜像发布（G-ZZ）：`make mirror` 的最后一步。镜像目录形状必须与 GitHub 发布
 // 同形，否则节点按约定合成的产物名会 404，而故障要到某台节点下载时才暴露。
@@ -13,9 +13,17 @@ import { test } from "vitest";
 const root = path.resolve(fileURLToPath(import.meta.url), "../../..");
 const SCRIPT = path.join(root, "scripts/publish-mirror.sh");
 const TAG = "v9.9.9";
+const createdDirs = [];
+
+afterEach(() => {
+  for (const dir of createdDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 function makeFixture(tag) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mindfs-mirror-"));
+  createdDirs.push(dir);
   fs.writeFileSync(
     path.join(dir, "release-notes.md"),
     `# MindFS ${tag} probe\n\nnotes body\n\n# MindFS v0.0.1 old\n`,
