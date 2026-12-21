@@ -45,20 +45,13 @@ func TestRunSettledSummaryWritesTaskResultSummary(t *testing.T) {
 	if task.ResultSummary != summary {
 		t.Fatalf("result_summary = %q, want the router summary", task.ResultSummary)
 	}
-	visible, err := NewActivityStore(f.store.db).List(ctx, "task-1")
-	must(t, err, "List activities")
-	var reply *TaskActivity
-	for _, act := range visible {
-		if act.RouterDecisionID != "" && act.Type == ActivityTypeAgentReply {
-			reply = act
-		}
+	// Router 的回复正文落在决策动作里（task_activities 退役后不再落第二份历史）。
+	decision := f.decisionForTurn(t, "task-1", "summary-1")
+	actions := sayActionsOf(decision)
+	if len(actions) != 1 || actions[0].Body != summary || actions[0].Purpose != "summary" {
+		t.Fatalf("settle decision says = %+v, want one summary say", actions)
 	}
-	if reply == nil || reply.Purpose != "summary" {
-		t.Fatalf("settle reply = %#v, want purpose=summary", reply)
-	}
-	if reply.Body != summary {
-		t.Fatalf("settle reply body = %q, want the summary text", reply.Body)
-	}
+	assertNoDecisionReplyRows(t, f.store, "task-1", decision.ID)
 }
 
 // 线上补偿回合的现场（llmux #19，2026-11-21 重启后第一拍）：run_settled 事件被
@@ -95,17 +88,13 @@ func TestRunSettledProgressSayIsPromotedToSummary(t *testing.T) {
 	if task.ResultSummary != body {
 		t.Fatalf("result_summary = %q, want the settle progress report promoted to summary", task.ResultSummary)
 	}
-	visible, err := NewActivityStore(f.store.db).List(ctx, "task-1")
-	must(t, err, "List activities")
-	var reply *TaskActivity
-	for _, act := range visible {
-		if act.RouterDecisionID != "" && act.Type == ActivityTypeAgentReply {
-			reply = act
-		}
+	// 模型写的是 progress；提升发生在应用层，决策动作保留模型原话。
+	decision := f.decisionForTurn(t, "task-1", "summary-progress")
+	actions := sayActionsOf(decision)
+	if len(actions) != 1 || actions[0].Body != body || actions[0].Purpose != "progress" {
+		t.Fatalf("settle decision says = %+v, want one progress say", actions)
 	}
-	if reply == nil || reply.Purpose != "summary" {
-		t.Fatalf("settle reply = %#v, want purpose=summary", reply)
-	}
+	assertNoDecisionReplyRows(t, f.store, "task-1", decision.ID)
 }
 
 // 显式写了 summary 时以它为准：同一回合同样允许先留一条进度汇报，最后的总结
@@ -138,22 +127,14 @@ func TestExplicitSettleSummaryWinsOverLastSay(t *testing.T) {
 	if task.ResultSummary != "结论：全部通过。" {
 		t.Fatalf("result_summary = %q, want the explicit summary", task.ResultSummary)
 	}
-	// 显式 summary 之前的进度汇报保持 progress：兜底规则只补缺失，不改写模型
-	// 已经分好类的其它回复。
-	visible, err := NewActivityStore(f.store.db).List(ctx, "task-1")
-	must(t, err, "List activities")
-	purposes := map[string]string{}
-	for _, act := range visible {
-		if act.RouterDecisionID != "" && act.Type == ActivityTypeAgentReply {
-			purposes[act.Body] = act.Purpose
-		}
+	// 决策动作保留模型的分好类：显式 summary 之前的进度汇报不被兜底改写。
+	decision := f.decisionForTurn(t, "task-1", "summary-explicit")
+	actions := sayActionsOf(decision)
+	if len(actions) != 2 || actions[0].Body != "先跑测试，稍后给结论。" || actions[0].Purpose != "progress" ||
+		actions[1].Body != "结论：全部通过。" || actions[1].Purpose != "summary" {
+		t.Fatalf("settle decision says = %+v, want progress then explicit summary", actions)
 	}
-	if purposes["先跑测试，稍后给结论。"] != "progress" {
-		t.Fatalf("progress reply purpose = %q, want progress (the fallback must not rewrite it)", purposes["先跑测试，稍后给结论。"])
-	}
-	if purposes["结论：全部通过。"] != "summary" {
-		t.Fatalf("summary reply purpose = %q, want summary", purposes["结论：全部通过。"])
-	}
+	assertNoDecisionReplyRows(t, f.store, "task-1", decision.ID)
 }
 
 // 失败回合的进度汇报不能被兜底规则提升成总结：只有 Run 成功结算的那一轮才写
@@ -218,23 +199,13 @@ func TestFailureEventSayIsNeverASummary(t *testing.T) {
 	if task.ResultSummary != "上一轮的摘要" {
 		t.Fatalf("result_summary = %q, want the previous turn's summary untouched", task.ResultSummary)
 	}
-	visible, err := NewActivityStore(f.store.db).List(ctx, "task-1")
-	must(t, err, "List activities")
-	var reply *TaskActivity
-	for _, act := range visible {
-		if act.RouterDecisionID == "" || act.Type != ActivityTypeAgentReply {
-			continue
-		}
-		if act.Purpose == "progress" {
-			reply = act
-		}
+	// 失败回合的汇报正文仍留在决策动作里（降级只影响任务摘要所有权）。
+	decision := f.decisionForTurn(t, "task-1", "failed-summary")
+	actions := sayActionsOf(decision)
+	if len(actions) != 1 || actions[0].Body != "这一轮失败了，我已经重试过节点。" {
+		t.Fatalf("failure decision says = %+v, want the failure report body", actions)
 	}
-	if reply == nil {
-		t.Fatalf("failure reply missing; want a progress report, got %#v", visible)
-	}
-	if reply.Body != "这一轮失败了，我已经重试过节点。" {
-		t.Fatalf("failure reply body = %q", reply.Body)
-	}
+	assertNoDecisionReplyRows(t, f.store, "task-1", decision.ID)
 }
 
 // llmux task_260f5740cced704f 的现场：Run 最终成功，run_settled 汇报回合撞死线
@@ -330,4 +301,27 @@ func TestSettleSummaryRequiresExplicitSummaryUnlessClosing(t *testing.T) {
 	if got := settleSummaryActionSeq(run, Task{Status: StatusSuccess}); got != -1 {
 		t.Fatalf("handoff run fallback seq = %d, want -1", got)
 	}
+}
+
+// decisionForTurn 找到这一轮写下的决策。task_activities 退役后，决策动作就是
+// Router 回复的唯一落库记录。
+func (f *coordinateFixture) decisionForTurn(t *testing.T, taskID, turnID string) *RouterDecision {
+	t.Helper()
+	for _, decision := range f.decisions(t, taskID) {
+		if decision.TurnID == turnID {
+			return decision
+		}
+	}
+	t.Fatalf("decision for turn %s not recorded", turnID)
+	return nil
+}
+
+func sayActionsOf(decision *RouterDecision) []RouterAction {
+	var out []RouterAction
+	for _, action := range decision.Actions {
+		if action.Kind == RouterActionSay {
+			out = append(out, action)
+		}
+	}
+	return out
 }

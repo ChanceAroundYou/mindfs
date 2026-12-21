@@ -202,28 +202,46 @@ func TestCoordinatorModeMatrix(t *testing.T) {
 	})
 }
 
-// 行为 2：coordinate 用户留言沿用 route 的同步占位 + 动作应用；specified /
-// disabled 是用户明确指令，严格绕过 Router（零决策）。
+// 行为 2：coordinate 用户留言走 route 路径：留言进 message_queue，决策携带
+// 载荷，回复正文落在决策动作与会话转录里；specified / disabled 是用户明确
+// 指令，严格绕过 Router（零决策）。
 func TestCoordinatorUserMessageUsesRoutePath(t *testing.T) {
 	ctx := context.Background()
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
 	f.agent.calls = []scriptedRouterCall{{tool: "router_message_user", args: map[string]any{"body": "收到，我先梳理一下"}}}
 
-	userAct, placeholder, err := f.activity.CreateUserActivity(ctx, "task-1", "帮我改登录", CommentWorkflowChoiceEmpty, nil)
-	must(t, err, "CreateUserActivity")
-	if placeholder == nil || placeholder.Status != ActivityStatusPending {
-		t.Fatalf("placeholder = %#v, want pending", placeholder)
+	var err error
+	if _, _, err = f.activity.PostTaskMessage(ctx, TaskMessageInput{
+		RootID: f.root.ID, TaskID: "task-1", Body: "帮我改登录",
+	}); err != nil {
+		t.Fatalf("PostTaskMessage: %v", err)
 	}
-	decision := f.waitDecision(t, "task-1", "msg:"+userAct.ID, RouterDecisionApplied)
-	if decision.TriggerKind != RouterTriggerUserMessage || decision.PlaceholderActivityID != placeholder.ID {
-		t.Fatalf("decision = kind %q placeholder %q", decision.TriggerKind, decision.PlaceholderActivityID)
+	var decision *RouterDecision
+	waitForCondition(t, func() bool {
+		decisions := f.decisions(t, "task-1")
+		if len(decisions) == 0 {
+			return false
+		}
+		decision = decisions[0]
+		return decision.Status == RouterDecisionApplied
+	})
+	if decision == nil || decision.Status != RouterDecisionApplied {
+		t.Fatalf("decision = %+v, want applied", decision)
 	}
-	act, err := NewActivityStore(f.store.db).Get(ctx, placeholder.ID)
-	must(t, err, "load placeholder")
-	if act.Status != ActivityStatusCompleted || act.Body != "收到，我先梳理一下" || act.ReplyToID != userAct.ID {
-		t.Fatalf("applied say = status %q body %q reply_to %q", act.Status, act.Body, act.ReplyToID)
+	if decision.TriggerKind != RouterTriggerUserMessage {
+		t.Fatalf("decision trigger = %q, want user_message", decision.TriggerKind)
 	}
+	// 留言正文随 brief 落库（队列行原子转移给决策后可追溯）。
+	if !strings.Contains(decision.BriefJSON, "帮我改登录") {
+		t.Fatalf("brief missing user text: %s", decision.BriefJSON)
+	}
+	actions := sayActionsOf(decision)
+	if len(actions) != 1 || actions[0].Body != "收到，我先梳理一下" {
+		t.Fatalf("decision says = %+v, want the say body", actions)
+	}
+	// task_activities 退役后不再落回复行：对话真值是 message_queue + 转录。
+	assertNoDecisionReplyRows(t, f.store, "task-1", decision.ID)
 	if runs := f.runs(t); len(runs) != 0 {
 		t.Fatalf("coordinate say created legacy runs: %d", len(runs))
 	}

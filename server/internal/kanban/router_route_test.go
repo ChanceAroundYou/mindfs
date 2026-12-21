@@ -39,6 +39,9 @@ type scriptedRouterAgent struct {
 	sessionKeys []string
 	// prompts 记录每轮实际下发的 brief JSON，用于断言 payload 里有什么/没有什么。
 	prompts []string
+	// beforeCall 非 nil 时在每次工具调用前回调，用于在回合中途注入外部状态变化
+	// （如任务完成）；nil 时行为与既有用例一致。
+	beforeCall func(callIndex int)
 }
 
 func (a *scriptedRouterAgent) RunRouterTurn(ctx context.Context, req RouterAgentRequest) (RouterAgentResult, error) {
@@ -63,11 +66,14 @@ func (a *scriptedRouterAgent) RunRouterTurn(ctx context.Context, req RouterAgent
 	if err != nil {
 		return RouterAgentResult{}, err
 	}
-	for _, call := range calls {
+	for i, call := range calls {
+		if a.beforeCall != nil {
+			a.beforeCall(i)
+		}
 		var spec *RouterToolSpec
-		for i := range req.Tools {
-			if req.Tools[i].Name == call.tool {
-				spec = &req.Tools[i]
+		for j := range req.Tools {
+			if req.Tools[j].Name == call.tool {
+				spec = &req.Tools[j]
 				break
 			}
 		}

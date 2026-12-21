@@ -42,17 +42,12 @@ func TestCoordinatorInspectionEventWithoutOriginCanSay(t *testing.T) {
 				t.Fatalf("决策不该凭空长出用户留言: %q", decision.UserActivityID)
 			}
 
-			acts, err := NewActivityStore(f.store.db).List(ctx, "task-1")
-			must(t, err, "List")
-			if len(acts) != 1 {
-				t.Fatalf("可见活动 = %d 条, want 1: %#v", len(acts), acts)
+			// task_activities 退役后：汇报正文落在决策动作里，不产生第二份历史。
+			actions := sayActionsOf(decision)
+			if len(actions) != 1 || actions[0].Body != "这一轮停了，我再试一次。" || actions[0].Purpose != "progress" {
+				t.Fatalf("decision says = %+v, want the progress report body", actions)
 			}
-			if acts[0].Body != "这一轮停了，我再试一次。" || acts[0].Purpose != "progress" {
-				t.Fatalf("汇报 = %#v", acts[0])
-			}
-			if acts[0].ReplyToID != "" || acts[0].RouterDecisionID != decision.ID {
-				t.Fatalf("回复绑定错误: reply_to_id=%q decision=%q", acts[0].ReplyToID, acts[0].RouterDecisionID)
-			}
+			assertNoDecisionReplyRows(t, f.store, "task-1", decision.ID)
 		})
 	}
 }

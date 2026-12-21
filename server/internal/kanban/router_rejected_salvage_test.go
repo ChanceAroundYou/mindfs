@@ -11,8 +11,9 @@ import (
 //
 // 现场（只读诊断报告 R4）：5 条 `ask_user must be the only action` 都是没有
 // 来源留言的结算/巡检回合，旧路径无处回落，模型写下的结论跟着动作一起消失，
-// 用户侧零可见。这里钉住两件事：结论要按正常回复落成可见活动，且必须有一条
-// 确定 ID 的系统说明解释「为什么这一轮只留下结论」。
+// 用户侧零可见。task_activities 退役后这里钉住两件事：结论不丢（决策动作承载、
+// 摘要按正常回复口径写入），且必须有一条确定 ID 的系统说明解释「为什么这一轮
+// 只留下结论」。
 //
 // 拒绝触发器原为运行期白名单（deliver）；白名单已按 2026-12-17 裁决移除，
 // 改用仍然成立的校验层拒绝：终态任务上的 complete_task。
@@ -45,28 +46,24 @@ func TestCoordinatorRejectedTurnKeepsVisibleSay(t *testing.T) {
 		t.Fatalf("rejected turn created runs: %d", len(runs))
 	}
 
+	// task_activities 退役后：被拒回合的正文不再落第二份历史 —— 决策动作承载
+	// 模型写下的结论，task_activities 只留系统说明行。
+	if len(decision.Actions) == 0 || decision.Actions[0].Kind != RouterActionSay ||
+		decision.Actions[0].Body != "结论：两个节点都跑完了，只差最后一步合并。" {
+		t.Fatalf("the rejected turn dropped its text; actions = %+v", decision.Actions)
+	}
+	assertNoDecisionReplyRows(t, f.store, "task-1", decision.ID)
+
 	activities, err := NewActivityStore(f.store.db).List(ctx, "task-1")
 	must(t, err, "List activities")
-	var say, notice *TaskActivity
+	var notice *TaskActivity
 	for _, act := range activities {
-		switch {
-		case act.RouterDecisionID == decision.ID:
-			say = act
-		case act.ID == "route-rejected:"+decision.ID+":1":
+		if act.ID == "route-rejected:"+decision.ID+":1" {
 			notice = act
 		}
 	}
-	if say == nil {
-		t.Fatalf("the rejected turn dropped its text; activities = %+v", activities)
-	}
-	if say.Body != "结论：两个节点都跑完了，只差最后一步合并。" || say.Status != ActivityStatusCompleted {
-		t.Fatalf("salvaged say = status %q body %q", say.Status, say.Body)
-	}
 	// S2 的批准口径是「按 summary 应用」：只进流不占摘要所有权的话，卡片会继续
 	// 停在节点原文上，被拒回合的结论仍然到不了用户眼前。
-	if say.Purpose != "summary" {
-		t.Fatalf("salvaged say purpose = %q, want summary", say.Purpose)
-	}
 	if task := f.task(t, "task-1"); task.ResultSummary != "结论：两个节点都跑完了，只差最后一步合并。" {
 		t.Fatalf("task result summary = %q, want the salvaged text", task.ResultSummary)
 	}

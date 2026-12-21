@@ -58,20 +58,13 @@ func TestCoordinatorSettledEventReportsToOriginThread(t *testing.T) {
 	if decision.TurnID != event.TurnID || decision.TriggerKind != RouterTriggerRunSettled || decision.TriggerRef != "run-1" {
 		t.Fatalf("decision trigger = turn %q kind %q ref %q", decision.TurnID, decision.TriggerKind, decision.TriggerRef)
 	}
-	activities, err := NewActivityStore(f.store.db).List(ctx, "task-1")
-	must(t, err, "List activities")
-	var reply *TaskActivity
-	for _, act := range activities {
-		if act.RouterDecisionID == decision.ID {
-			reply = act
-		}
+	// task_activities 退役后，运行期汇报的真值是决策动作：正文在这里，
+	// 会话转录里也有同一份（SDK 落块），不再写第二份历史。
+	actions := sayActionsOf(decision)
+	if len(actions) != 1 || actions[0].Body != "流程已完成" {
+		t.Fatalf("decision says = %+v, want the report body", actions)
 	}
-	if reply == nil {
-		t.Fatal("runtime say did not create a visible activity")
-	}
-	if reply.ReplyToID != "uact-run-1" || reply.Status != ActivityStatusCompleted || reply.Body != "流程已完成" {
-		t.Fatalf("reply = to %q status %q body %q", reply.ReplyToID, reply.Status, reply.Body)
-	}
+	assertNoDecisionReplyRows(t, f.store, "task-1", decision.ID)
 }
 
 // 行为 7（2026-12-17 裁决改写）：运行期事件回合不再按动作类型白名单放行。
@@ -186,22 +179,18 @@ func TestCoordinatorRuntimeSayKeepsTaskSummary(t *testing.T) {
 	if task := f.task(t, "task-1"); task.ResultSummary != "旧摘要" {
 		t.Fatalf("result summary = %q, runtime say must not overwrite it", task.ResultSummary)
 	}
-	activities, err := NewActivityStore(f.store.db).List(ctx, "task-1")
-	must(t, err, "List activities")
-	found := false
-	for _, act := range activities {
-		if act.Body == "运行期汇报" && act.ReplyToID == "uact-summary" {
-			found = true
-		}
+	decision := f.waitDecision(t, "task-1", ev.TurnID, RouterDecisionApplied)
+	actions := sayActionsOf(decision)
+	if len(actions) != 1 || actions[0].Body != "运行期汇报" {
+		t.Fatalf("decision says = %+v, want the runtime report body", actions)
 	}
-	if !found {
-		t.Fatal("runtime say was not visible in the origin thread")
-	}
+	assertNoDecisionReplyRows(t, f.store, "task-1", decision.ID)
 }
 
-// 行为 13：游标已经推进、可见汇报却没写成（进程死在「先推游标、再写活动」
-// 之间）。运行期汇报的确定 effect ID 本身就是幂等闸门，replay 必须重放这条
-// 动作把它补回来；把 applied_seq 当成「副作用已完成」会永久丢掉这次汇报。
+// 行为 13：决策行已落、动作副作用没写完就崩溃。replay 重新应用动作把它补回
+// 来：游标只是观测值，不是「副作用已完成」的闸门 —— 把 applied_seq 当成完成
+// 会永久丢掉这次汇报。task_activities 退役后，say 的可观察副作用只有任务
+// 摘要（这里用 summary 让重放可判），正文真值在决策动作与会话转录里。
 func TestCoordinatorReplayRepairsUnwrittenRuntimeEffect(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
@@ -212,7 +201,7 @@ func TestCoordinatorReplayRepairsUnwrittenRuntimeEffect(t *testing.T) {
 		ID: "rdec-repair", TaskID: "task-1", RootID: f.root.ID, UserActivityID: user,
 		TriggerKind: RouterTriggerRunSettled, TriggerRef: "run-repair", TurnID: "repair-turn",
 		Status: RouterDecisionApplying, AppliedSeq: 1,
-		Actions: []RouterAction{{Seq: 0, Kind: RouterActionSay, Body: "补回来的汇报"}},
+		Actions: []RouterAction{{Seq: 0, Kind: RouterActionSay, Body: "补回来的汇报", Purpose: "summary"}},
 	}
 	must(t, NewRouterStore(f.store.db).InsertDecision(ctx, decision), "InsertDecision")
 	ev := f.addEvent(t, RouterEvent{Kind: RouterEventRunSettled, TurnID: "repair-turn", UserActivityID: user})
@@ -226,21 +215,10 @@ func TestCoordinatorReplayRepairsUnwrittenRuntimeEffect(t *testing.T) {
 	if calls := len(f.agent.sessions); calls != 0 {
 		t.Fatalf("model calls = %d, want 0: replay must not spend a new model turn", calls)
 	}
-	activities, err := NewActivityStore(f.store.db).List(ctx, "task-1")
-	must(t, err, "List activities")
-	var report *TaskActivity
-	for _, act := range activities {
-		if act.RouterDecisionID == decision.ID {
-			report = act
-		}
+	if task := f.task(t, "task-1"); task.ResultSummary != "补回来的汇报" {
+		t.Fatalf("result summary = %q, want the replayed summary effect", task.ResultSummary)
 	}
-	if report == nil {
-		t.Fatal("replay dropped the runtime report: no activity carries the decision")
-	}
-	if report.ID != wantRouterEffectID(decision.ID, 0) || report.Body != "补回来的汇报" ||
-		report.Status != ActivityStatusCompleted || report.Purpose != "progress" {
-		t.Fatalf("report = %#v, want the deterministic effect row", report)
-	}
+	assertNoDecisionReplyRows(t, f.store, "task-1", decision.ID)
 }
 
 // 行为 14：决策行已插入、模型回合没留下任何结果就崩溃。零动作的 applying 不
@@ -270,15 +248,9 @@ func TestCoordinatorReplayRetriesInterruptedModelTurn(t *testing.T) {
 	if len(decisions) != 1 || decisions[0].ID == "rdec-stale" || decisions[0].Status != RouterDecisionApplied {
 		t.Fatalf("decisions = %#v, want one fresh applied row replacing the stale one", decisions)
 	}
-	activities, err := NewActivityStore(f.store.db).List(ctx, "task-1")
-	must(t, err, "List activities")
-	reports := 0
-	for _, act := range activities {
-		if act.RouterDecisionID == decisions[0].ID && act.Body == "重跑后的汇报" {
-			reports++
-		}
+	actions := sayActionsOf(decisions[0])
+	if len(actions) != 1 || actions[0].Body != "重跑后的汇报" {
+		t.Fatalf("decision says = %+v, want the report body", actions)
 	}
-	if reports != 1 {
-		t.Fatalf("visible reports = %d, want exactly 1 after the retried model turn", reports)
-	}
+	assertNoDecisionReplyRows(t, f.store, "task-1", decisions[0].ID)
 }

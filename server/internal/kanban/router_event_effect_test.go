@@ -2,22 +2,13 @@ package kanban
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 )
 
-// 运行期汇报的确定 effect 标识、silent 理由与端到端可追溯（R1 T8）。
-
-// wantRouterEffectID 在测试里独立重算冻结规则，避免「实现即预期」。
-func wantRouterEffectID(decisionID string, seq int) string {
-	sum := sha256.Sum256([]byte(decisionID + ":" + strconv.Itoa(seq)))
-	return "act-rtev-" + hex.EncodeToString(sum[:])[:20]
-}
+// 运行期汇报的端到端可追溯（R1 T8）。
 
 // eventPromptRouterAgent 记录 Router 回合真正看到的 brief，再按脚本动作执行。
 type eventPromptRouterAgent struct {
@@ -47,9 +38,9 @@ func (a *eventPromptRouterAgent) lastPrompt(t *testing.T) string {
 	return a.prompts[len(a.prompts)-1]
 }
 
-// 行为 6：重复应用同一决策/动作只留一条可见汇报，ID 是确定的，且旧 Run 的结果
-// 活动一个字都不能改。
-func TestRuntimeReportDeterministicEffect(t *testing.T) {
+// 运行期汇报不再落第二份历史（计划 §7.4）：重复应用同一决策的 say 既不留
+// 活动行也不产生任务侧副作用，旧 Run 的结果一个字都不能改。
+func TestRuntimeReportApplyHasNoSideEffects(t *testing.T) {
 	ctx := context.Background()
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
@@ -72,40 +63,23 @@ func TestRuntimeReportDeterministicEffect(t *testing.T) {
 	action := RouterAction{Seq: 1, Kind: RouterActionSay, Body: "两个节点都成功了"}
 	decision.Actions = []RouterAction{action}
 
-	if got := routerEventEffectID("", 1); got != "" {
-		t.Fatalf("routerEventEffectID(empty) = %q, want empty", got)
-	}
-	if got := routerEventEffectID("rdec-effect", -1); got != "" {
-		t.Fatalf("routerEventEffectID(negative seq) = %q, want empty", got)
-	}
 	for i := 0; i < 2; i++ {
 		if err := f.activity.applyRouteSay(ctx, decision, task, userAct, &routeApplyState{}, action); err != nil {
 			t.Fatalf("applyRouteSay run %d: %v", i+1, err)
 		}
 	}
-	var reports []*TaskActivity
+
 	visible, err := activities.List(ctx, "task-1")
 	must(t, err, "List activities")
 	for _, act := range visible {
 		if act.RouterDecisionID == decision.ID {
-			reports = append(reports, act)
+			t.Fatalf("runtime report wrote activity row %s (body=%q), want none: %#v", act.ID, act.Body, act)
 		}
 	}
-	if len(reports) != 1 {
-		t.Fatalf("visible reports for one decision = %d, want exactly 1: %#v", len(reports), reports)
-	}
-	report := reports[0]
-	if want := wantRouterEffectID(decision.ID, action.Seq); report.ID != want {
-		t.Fatalf("report id = %q, want deterministic %q", report.ID, want)
-	}
-	if report.RunID != "" {
-		t.Fatalf("report run_id = %q, want empty (must not bind to the old run)", report.RunID)
-	}
-	if report.Purpose != "progress" {
-		t.Fatalf("report purpose = %q, want progress for runtime events", report.Purpose)
-	}
-	if report.Body != action.Body || report.Status != ActivityStatusCompleted || report.ReplyToID != user {
-		t.Fatalf("report = %#v, want completed body reply to the original message", report)
+	task, err = f.store.GetTask(ctx, "task-1")
+	must(t, err, "reload task")
+	if task.ResultSummary != "" {
+		t.Fatalf("result_summary = %q, want empty（运行期进度汇报不写卡片）", task.ResultSummary)
 	}
 	old, err := activities.Get(ctx, "old-run-result")
 	must(t, err, "reload old result")
@@ -115,7 +89,8 @@ func TestRuntimeReportDeterministicEffect(t *testing.T) {
 	}
 }
 
-func TestHeartbeatProgressBypassesCrossTriggerDuplicateSuppression(t *testing.T) {
+// 心跳进度只是转录里的一段话：不落历史、不碰卡片，先前那条进度也纹丝不动。
+func TestHeartbeatProgressWritesNoHistory(t *testing.T) {
 	ctx := context.Background()
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
@@ -138,10 +113,20 @@ func TestHeartbeatProgressBypassesCrossTriggerDuplicateSuppression(t *testing.T)
 	action := RouterAction{Seq: 1, Kind: RouterActionSay, Purpose: "progress", Body: "仍在运行"}
 	must(t, f.activity.applyRouteSay(ctx, decision, task, userAct, &routeApplyState{}, action), "apply heartbeat progress")
 
-	got, err := activities.Get(ctx, routerEventEffectID(decision.ID, action.Seq))
-	must(t, err, "load heartbeat progress")
-	if got.Status != ActivityStatusCompleted || got.Hidden {
-		t.Fatalf("heartbeat progress = %#v, want visible completed activity", got)
+	got, err := activities.Get(ctx, "prior-progress")
+	must(t, err, "reload prior progress")
+	if got.Body != "仍在运行" || got.Status != ActivityStatusCompleted || got.Hidden {
+		t.Fatalf("prior progress was rewritten: %#v", got)
+	}
+	visible, err := activities.List(ctx, "task-1")
+	must(t, err, "List activities")
+	if len(visible) != 2 {
+		t.Fatalf("heartbeat progress added history rows: %#v", visible)
+	}
+	task, err = f.store.GetTask(ctx, "task-1")
+	must(t, err, "reload task")
+	if task.ResultSummary != "" {
+		t.Fatalf("result_summary = %q, want empty（心跳进度不写卡片）", task.ResultSummary)
 	}
 }
 
@@ -221,9 +206,11 @@ func TestRuntimeEventSynthesizedSayIsProgress(t *testing.T) {
 	if decision.Actions[0].Purpose != "progress" {
 		t.Fatalf("synthesized say purpose = %q, want progress for runtime events", decision.Actions[0].Purpose)
 	}
+	assertNoDecisionReplyRows(t, f.store, "task-1", decision.ID)
 }
 
-// 出现在原始留言线程里并指向原始留言。
+// 行为 7：运行期汇报的真值是决策动作与会话转录：决策 applied、动作带正文、
+// 不落活动行，且事件 brief 的证据出现在 prompt 里。
 func TestRuntimeEventPromptTraceability(t *testing.T) {
 	ctx := context.Background()
 	f := newCoordinateFixture(t, RouterModeCoordinate)
@@ -260,23 +247,17 @@ func TestRuntimeEventPromptTraceability(t *testing.T) {
 	if decision.Status != RouterDecisionApplied {
 		t.Fatalf("decision status = %q (%s), want applied", decision.Status, decision.Error)
 	}
-	visible, err := NewActivityStore(f.store.db).List(ctx, "task-1")
-	must(t, err, "List activities")
-	var reply *TaskActivity
-	for _, act := range visible {
-		if act.RouterDecisionID == decision.ID {
-			reply = act
-		}
-	}
-	if reply == nil {
-		t.Fatalf("final say is not visible in the task thread: %#v", visible)
-	}
-	if reply.Body != body || reply.ReplyToID != user || reply.RunID != "" {
-		t.Fatalf("final say = %#v, want body %q replying to %q without a run binding", reply, body, user)
+	if len(decision.Actions) != 1 || decision.Actions[0].Kind != RouterActionSay || decision.Actions[0].Body != body {
+		t.Fatalf("decision actions = %#v, want one say carrying the reply body", decision.Actions)
 	}
 	// 模型没写 purpose 时，运行期 say 的默认必须是 progress（用户留言仍是 chat）。
 	// 只能在工具默认值层做：apply 层看到的已经是工具填好的值。
-	if reply.Purpose != "progress" {
-		t.Fatalf("final say purpose = %q, want progress for runtime events", reply.Purpose)
+	if decision.Actions[0].Purpose != "progress" {
+		t.Fatalf("final say purpose = %q, want progress for runtime events", decision.Actions[0].Purpose)
+	}
+	visible, err := NewActivityStore(f.store.db).List(ctx, "task-1")
+	must(t, err, "List activities")
+	if len(visible) != 1 || visible[0].ID != user {
+		t.Fatalf("runtime report added history rows: %#v", visible)
 	}
 }

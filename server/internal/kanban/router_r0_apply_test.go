@@ -12,7 +12,8 @@ func TestRouterApplyFailedDeliveryFinishesUnusedPlaceholder(t *testing.T) {
 		sayFirst bool
 	}{
 		{"unused", false},
-		{"visible_reply_already_applied", true},
+		// say 不再认领占位行：先应用一条回复也不改变投递失败后的收尾。
+		{"say_applied_placeholder_still_unused", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -53,12 +54,14 @@ func TestRouterApplyFailedDeliveryFinishesUnusedPlaceholder(t *testing.T) {
 				t.Fatalf("ApplyRouteActions error = %v, want store rejection", err)
 			}
 			got := reloadTestActivity(t, store, reply.ID)
+			// 投递失败把「还没用上」的占位回复收尾成失败，原因进 summary。
+			// say 动作零行副作用：即便先应用了一条回复，占位行也保持未认领，
+			// 收尾照常发生；task_activities 不为这轮回复落任何行。
+			if got.Status != ActivityStatusFailed || !strings.Contains(got.Summary, reason) || got.Hidden {
+				t.Errorf("reply=%#v, want failed placeholder with the rejection reason", got)
+			}
 			if tc.sayFirst {
-				if got.Status != ActivityStatusCompleted || got.Body != say || got.Hidden {
-					t.Errorf("previously applied reply changed: %#v", got)
-				}
-			} else if got.Status != ActivityStatusFailed || !strings.Contains(got.Summary, reason) || got.Hidden {
-				t.Errorf("unused reply=%#v, want visible failed reply explaining the rejection", got)
+				assertNoDecisionReplyRows(t, store, task.ID, decision.ID)
 			}
 			runs, err := store.ListRunflowsForTask(ctx, task.ID)
 			if err != nil || len(runs) != 1 || runs[0].ID != run.ID {

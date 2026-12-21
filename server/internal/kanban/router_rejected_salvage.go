@@ -130,7 +130,8 @@ func rejectedTurnNoticeBody(reason string, salvaged bool) string {
 	b.WriteString(reason)
 	b.WriteString("。有副作用的动作一个都没有执行")
 	if salvaged {
-		b.WriteString("；模型已经写下的结论单独保留在上面那条回复里")
+		// task_activities 退役后回复不落行：正文活在决策动作与 Router 对话转录里。
+		b.WriteString("；模型已经写下的结论单独保留在任务对话里")
 	} else {
 		b.WriteString("；这一轮也没有可保留的纯文本结论")
 	}

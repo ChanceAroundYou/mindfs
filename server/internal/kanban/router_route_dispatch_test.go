@@ -27,10 +27,12 @@ func TestRouterRouteSayRepliesWithoutLegacyDispatch(t *testing.T) {
 	if decision.Agreement != RouterAgreementNoRouter || decision.LegacyAction != nil {
 		t.Fatalf("route decision kept shadow fields: agreement=%q legacy=%#v", decision.Agreement, decision.LegacyAction)
 	}
-	act := f.reloadActivity(t, placeholder.ID)
-	if act.Status != ActivityStatusCompleted || act.Body != "收到，我先梳理一下" {
-		t.Fatalf("applied say = status %q body %q", act.Status, act.Body)
+	// task_activities 退役后：say 的正文落在决策动作里，不再回填占位行。
+	actions := sayActionsOf(decision)
+	if len(actions) != 1 || actions[0].Body != "收到，我先梳理一下" {
+		t.Fatalf("decision says = %+v, want the say body", actions)
 	}
+	assertNoDecisionReplyRows(t, f.store, "task-1", decision.ID)
 	// 回了话就是「等人看」：任务头停在待审核，不能退回未开始（任务 #87）。
 	task, err := f.store.GetTask(ctx, "task-1")
 	if err != nil {
@@ -269,8 +271,7 @@ func TestRouterRouteAgentFailureFailsVisibleAndRecoverable(t *testing.T) {
 		args: map[string]any{"body": "恢复后回复"},
 	}}
 	f.agent.mu.Unlock()
-	_, secondPlaceholder, err := f.activity.CreateUserActivity(ctx, "task-1", "再试一次", CommentWorkflowChoiceEmpty, nil)
-	if err != nil {
+	if _, _, err := f.activity.CreateUserActivity(ctx, "task-1", "再试一次", CommentWorkflowChoiceEmpty, nil); err != nil {
 		t.Fatalf("second CreateUserActivity: %v", err)
 	}
 	var second *RouterDecision
@@ -282,10 +283,12 @@ func TestRouterRouteAgentFailureFailsVisibleAndRecoverable(t *testing.T) {
 		second = decisions[0]
 		return second.Status == RouterDecisionApplied
 	})
-	done := f.reloadActivity(t, secondPlaceholder.ID)
-	if done.Status != ActivityStatusCompleted || done.Body != "恢复后回复" {
-		t.Fatalf("second placeholder = status %q body %q, want completed recovery reply", done.Status, done.Body)
+	// 恢复回合的回复正文落在决策动作里（task_activities 退役后不再回填占位行）。
+	actions := sayActionsOf(second)
+	if len(actions) != 1 || actions[0].Body != "恢复后回复" {
+		t.Fatalf("recovery decision says = %+v, want the recovery reply", actions)
 	}
+	assertNoDecisionReplyRows(t, f.store, "task-1", second.ID)
 	if still := f.reloadActivity(t, placeholder.ID); still.Status != ActivityStatusFailed {
 		t.Fatalf("first placeholder changed to %q after recovery", still.Status)
 	}

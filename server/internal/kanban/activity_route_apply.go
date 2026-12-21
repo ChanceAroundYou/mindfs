@@ -17,11 +17,6 @@ type routeApplyState struct {
 	used        bool
 	// settleSummarySeq 是结算回合里承担总结的那条 say（-1 = 不适用）。
 	settleSummarySeq int
-	// settleTurn 表示这是一轮收尾（Run 成功结算 / 会话回合结算）。
-	settleTurn bool
-	// settleSummarySeen 表示本回合已经出现过承担总结的那条 say。之后的
-	// progress 只是把总结再念一遍，落库但不进可见流。
-	settleSummarySeen bool
 }
 
 func (st *routeApplyState) take() *TaskActivity {
@@ -65,7 +60,6 @@ func (s *ActivityService) ApplyRouteActions(ctx context.Context, decision *Route
 	}()
 	if s.settledRunSucceeded(ctx, decision) {
 		state.settleSummarySeq = settleSummaryActionSeq(decision, task)
-		state.settleTurn = true
 	}
 	// 会话回合结算同样是收尾回合（prompt 规则 12 与 summaryTriggerAllowed 都这么
 	// 认定），但它没有 Run 可判定「真的跑成了」，所以判据换成「这一轮有没有真实
@@ -74,7 +68,6 @@ func (s *ActivityService) ApplyRouteActions(ctx context.Context, decision *Route
 	// 线上 #68 正是「Router 说对了、说了四条待决策项，但写成 progress，永远不落
 	// 任务摘要」，卡片上只剩压缩器那段短句。
 	if decision.TriggerKind == RouterTriggerTurnSettled {
-		state.settleTurn = true
 		state.settleSummarySeq = settleSummaryActionSeq(decision, task)
 	}
 	// 巡检回合（回合结算 / 停滞 / 孤儿 / 打断）没有来源用户留言：它们由系统

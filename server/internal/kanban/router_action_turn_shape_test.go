@@ -34,8 +34,7 @@ func TestRouterRouteAllowsSayBeforeAskUser(t *testing.T) {
 			f.agent.calls = tc.calls
 			ctx := context.Background()
 
-			_, placeholder, err := f.activity.CreateUserActivity(ctx, "task-1", "这个怎么选", CommentWorkflowChoiceEmpty, nil)
-			if err != nil {
+			if _, _, err := f.activity.CreateUserActivity(ctx, "task-1", "这个怎么选", CommentWorkflowChoiceEmpty, nil); err != nil {
 				t.Fatalf("CreateUserActivity: %v", err)
 			}
 			decision := f.waitDecision(t, RouterDecisionApplied)
@@ -49,14 +48,15 @@ func TestRouterRouteAllowsSayBeforeAskUser(t *testing.T) {
 				t.Fatalf("action order = %s, %s; want say then ask_user", decision.Actions[0].Kind, decision.Actions[1].Kind)
 			}
 
-			// 占位归第一条回复（结论）；提问不再落活动卡，只落一条 Router 提问待办。
-			say := f.reloadActivity(t, placeholder.ID)
-			if say.Status != ActivityStatusCompleted || !strings.Contains(say.Body, "两个方案都可行") {
-				t.Fatalf("placeholder = status %q body %q", say.Status, say.Body)
+			// task_activities 退役后：say 正文只落决策动作；提问只落一条
+			// Router 提问待办，历史表不再多任何回复行。
+			if !strings.Contains(decision.Actions[0].Body, "两个方案都可行") {
+				t.Fatalf("say body = %q, want the leading conclusion", decision.Actions[0].Body)
 			}
-			if say.Ordinal != 0 || say.Purpose != "chat" {
-				t.Fatalf("say ordinal %d purpose %q, want the leading position", say.Ordinal, say.Purpose)
+			if decision.Actions[0].Purpose != "chat" {
+				t.Fatalf("say purpose = %q, want chat for the leading position", decision.Actions[0].Purpose)
 			}
+			assertNoDecisionReplyRows(t, f.store, "task-1", decision.ID)
 			all, err := NewActivityStore(f.store.db).ListIncludingHidden(ctx, "task-1")
 			if err != nil {
 				t.Fatalf("ListIncludingHidden: %v", err)

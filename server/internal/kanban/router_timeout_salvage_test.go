@@ -119,8 +119,7 @@ func TestRouterRouteTimeoutKeepsRecordedActions(t *testing.T) {
 	})
 	ctx := context.Background()
 
-	_, placeholder, err := f.activity.CreateUserActivity(ctx, "task-1", "帮我看下这个报错", CommentWorkflowChoiceEmpty, nil)
-	if err != nil {
+	if _, _, err := f.activity.CreateUserActivity(ctx, "task-1", "帮我看下这个报错", CommentWorkflowChoiceEmpty, nil); err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
 	decision := f.waitDecision(t, RouterDecisionApplied)
@@ -130,10 +129,11 @@ func TestRouterRouteTimeoutKeepsRecordedActions(t *testing.T) {
 	if !strings.Contains(decision.Error, "did not finish") {
 		t.Fatalf("decision error = %q, want the truncation note", decision.Error)
 	}
-	act := f.reloadActivity(t, placeholder.ID)
-	if act.Status != ActivityStatusCompleted || act.Body != "超时前已经决定的回复" {
-		t.Fatalf("placeholder = status %q body %q, want the salvaged say", act.Status, act.Body)
+	// task_activities 退役后：救回的正文只落决策动作，不回填占位行。
+	if len(decision.Actions) != 1 || decision.Actions[0].Body != "超时前已经决定的回复" {
+		t.Fatalf("salvaged say body = %+v, want the recorded reply", decision.Actions)
 	}
+	assertNoDecisionReplyRows(t, f.store, "task-1", decision.ID)
 	// 救回动作就不能再回落：回落会另起一条 Run，把同一句话执行两遍。
 	if runs := f.runs(t); len(runs) != 0 {
 		t.Fatalf("salvaged decision fell back to a legacy run: %#v", runs)
@@ -191,18 +191,18 @@ func TestRouterRouteNonTimeoutSalvageKeepsActionsWithoutTimeoutNotice(t *testing
 	})
 	ctx := context.Background()
 
-	_, placeholder, err := f.activity.CreateUserActivity(ctx, "task-1", "帮我看下这个报错", CommentWorkflowChoiceEmpty, nil)
-	if err != nil {
+	if _, _, err := f.activity.CreateUserActivity(ctx, "task-1", "帮我看下这个报错", CommentWorkflowChoiceEmpty, nil); err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
 	decision := f.waitDecision(t, RouterDecisionApplied)
 	if len(decision.Actions) != 1 || decision.Actions[0].Kind != RouterActionSay {
 		t.Fatalf("salvaged actions = %#v, want the recorded say", decision.Actions)
 	}
-	act := f.reloadActivity(t, placeholder.ID)
-	if act.Status != ActivityStatusCompleted || act.Body != "崩溃前已经决定的回复" {
-		t.Fatalf("placeholder = status %q body %q, want the salvaged say", act.Status, act.Body)
+	// task_activities 退役后：救回的正文只落决策动作，不回填占位行。
+	if decision.Actions[0].Body != "崩溃前已经决定的回复" {
+		t.Fatalf("salvaged say body = %q, want the recorded reply", decision.Actions[0].Body)
 	}
+	assertNoDecisionReplyRows(t, f.store, "task-1", decision.ID)
 	if runs := f.runs(t); len(runs) != 0 {
 		t.Fatalf("salvaged decision fell back to a legacy run: %#v", runs)
 	}

@@ -122,21 +122,18 @@ func TestRouterModel429TimeoutAndStreamInterruptDoNotCancelOrRepeatUnknownSideEf
 			cause: errors.New("stream ended unexpectedly mid-response"),
 		})
 
-		_, placeholder, err := f.activity.CreateUserActivity(ctx, "task-1", "帮我看下这个报错", CommentWorkflowChoiceEmpty, nil)
-		if err != nil {
+		if _, _, err := f.activity.CreateUserActivity(ctx, "task-1", "帮我看下这个报错", CommentWorkflowChoiceEmpty, nil); err != nil {
 			t.Fatalf("CreateUserActivity: %v", err)
 		}
 		decision := f.waitDecision(t, RouterDecisionApplied)
 		if len(decision.Actions) != 1 || decision.Actions[0].Kind != RouterActionSay {
 			t.Fatalf("actions = %d kinds=%v, want one salvaged say", len(decision.Actions), decision.Actions)
 		}
-		act := f.reloadActivity(t, placeholder.ID)
-		if act.Status != ActivityStatusCompleted || act.Body != body {
-			t.Fatalf("placeholder = %s %q, want completed with the recorded body", act.Status, act.Body)
-		}
-		// 不重复：同一正文只落一行，salvage 不制造第二条可见回复。
-		if got := countActivitiesWithBody(t, f, body); got != 1 {
-			t.Fatalf("reply body appears %d times, want exactly 1 (no repeat)", got)
+		// task_activities 退役后：salvage 的回复正文只落决策动作（上面已断言），
+		// 历史表零行，salvage 不制造第二份可见回复。
+		assertNoDecisionReplyRows(t, f.store, "task-1", decision.ID)
+		if got := countActivitiesWithBody(t, f, body); got != 0 {
+			t.Fatalf("reply body leaked into task_activities history: %d rows", got)
 		}
 		task, err := f.store.GetTask(ctx, "task-1")
 		if err != nil {
@@ -230,6 +227,8 @@ func TestRouterModel429TimeoutAndStreamInterruptDoNotCancelOrRepeatUnknownSideEf
 			t.Fatalf("agent calls = %d, want 2 (initial + one retry)", got)
 		}
 		// 不重复：第一回合已记录未应用的动作被丢弃，重试回合的效果恰好落一次。
+		// task_activities 退役后没有活动行可重复；「恰好一次」的判据落在决策
+		// 动作上：全部决策里恰好一条带这条 say，且历史表零行。
 		acts, err := NewActivityStore(f.store.db).ListIncludingHidden(ctx, "task-1")
 		if err != nil {
 			t.Fatalf("ListIncludingHidden: %v", err)
@@ -240,8 +239,19 @@ func TestRouterModel429TimeoutAndStreamInterruptDoNotCancelOrRepeatUnknownSideEf
 				count++
 			}
 		}
-		if count != 1 {
-			t.Fatalf("reply body appears %d times, want exactly 1 (recorded side effect not replayed)", count)
+		if count != 0 {
+			t.Fatalf("reply body leaked into task_activities history: %d rows", count)
+		}
+		sayCount := 0
+		for _, decision := range f.decisions(t, "task-1") {
+			for _, action := range decision.Actions {
+				if action.Kind == RouterActionSay && action.Body == body {
+					sayCount++
+				}
+			}
+		}
+		if sayCount != 1 {
+			t.Fatalf("reply say appears %d times across decisions, want exactly 1 (recorded side effect not replayed)", sayCount)
 		}
 		task, err := f.store.GetTask(ctx, "task-1")
 		if err != nil {

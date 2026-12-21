@@ -58,14 +58,18 @@ func journeyActivityBodies(t *testing.T, f *routeFixture) []string {
 	return out
 }
 
-func journeyRequireActivityContains(t *testing.T, f *routeFixture, needle, label string) {
+// journeyRequireDecisionSays 检查第 n 个决策的 say 正文包含 needle。
+// task_activities 退役后，回复正文的真值是决策动作（会话转录同文），
+// 不再往活动表写第二份历史。
+func journeyRequireDecisionSays(t *testing.T, f *routeFixture, n int, needle, label string) {
 	t.Helper()
-	for _, body := range journeyActivityBodies(t, f) {
-		if strings.Contains(body, needle) {
+	decision := journeyWaitDecision(t, f, n)
+	for _, action := range decision.Actions {
+		if action.Kind == RouterActionSay && strings.Contains(action.Body, needle) {
 			return
 		}
 	}
-	t.Fatalf("no activity contains %q (%s); activities=%q", needle, label, journeyActivityBodies(t, f))
+	t.Fatalf("decision #%d has no say containing %q (%s); actions=%+v", n, needle, label, decision.Actions)
 }
 
 // journeyWaitScheduledCheckStatus 轮询直到指定预约事件进入目标状态。
@@ -132,7 +136,7 @@ func TestRouterJourneyProactiveScheduledCheck(t *testing.T) {
 		t.Fatalf("appointment payload = %+v, want due=%d excerpt=检查训练结果", payload, firstDue)
 	}
 	// 回合 0 的可见进展落在任务对话里。
-	journeyRequireActivityContains(t, f, "先安排其他工作", "turn-0 progress")
+	journeyRequireDecisionSays(t, f, 1, "先安排其他工作", "turn-0 progress")
 
 	// 到期：拨回时钟，走真实消费链路驱动 Router 下一回合。
 	journeyTimeTravelCheckDue(t, f, checks[0].ID, time.Now().Add(-time.Minute).Unix())
@@ -153,7 +157,7 @@ func TestRouterJourneyProactiveScheduledCheck(t *testing.T) {
 	journeyWaitScheduledCheckStatus(t, f, checks[0].ID, RouterEventDone)
 
 	// 可见进展：回合 1 留下新留言，并预约下一次检查（到期在未来，仍是 pending）。
-	journeyRequireActivityContains(t, f, "训练仍在进行", "turn-1 progress")
+	journeyRequireDecisionSays(t, f, 2, "训练仍在进行", "turn-1 progress")
 	checks = journeyScheduledChecks(t, f)
 	if len(checks) != 2 {
 		t.Fatalf("scheduled checks = %d, want 2 after re-arm", len(checks))

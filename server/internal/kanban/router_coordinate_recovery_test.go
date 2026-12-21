@@ -100,22 +100,6 @@ func awaitEvent(t *testing.T, f *coordinateFixture, eventID, want string) Router
 	}
 }
 
-// visibleReplies 数某条决策的可见汇报（默认列表已过滤 hidden 行）。
-func visibleReplies(t *testing.T, f *coordinateFixture, decisionID string) []*TaskActivity {
-	t.Helper()
-	acts, err := NewActivityStore(f.store.db).List(context.Background(), "task-1")
-	if err != nil {
-		t.Fatalf("List activities: %v", err)
-	}
-	out := make([]*TaskActivity, 0, 1)
-	for _, act := range acts {
-		if act.RouterDecisionID == decisionID {
-			out = append(out, act)
-		}
-	}
-	return out
-}
-
 func (f *coordinateFixture) runByID(t *testing.T, runID string) *Runflow {
 	t.Helper()
 	run, err := f.store.RunflowByID(context.Background(), runID)
@@ -145,9 +129,12 @@ func TestRecoveryPendingEventSurvivesRestart(t *testing.T) {
 	if calls := agent.count(); calls != 1 {
 		t.Fatalf("model calls = %d, want exactly 1 across the restart", calls)
 	}
-	if replies := visibleReplies(t, f, decision.ID); len(replies) != 1 {
-		t.Fatalf("visible reports = %d, want exactly 1: %#v", len(replies), replies)
+	// task_activities 退役后，汇报的真值是决策动作；不落第二份历史。
+	actions := sayActionsOf(decision)
+	if len(actions) != 1 || actions[0].Body != "流程已完成，汇报一次" {
+		t.Fatalf("decision says = %+v, want the report body", actions)
 	}
+	assertNoDecisionReplyRows(t, f.store, "task-1", decision.ID)
 	if decisions := f.decisions(t, "task-1"); len(decisions) != 1 {
 		t.Fatalf("decisions = %d, want exactly 1", len(decisions))
 	}
@@ -173,9 +160,11 @@ func TestRecoveryClaimedEventRequeuedAfterRestart(t *testing.T) {
 	if calls := agent.count(); calls != 1 {
 		t.Fatalf("model calls = %d, want exactly 1 after recovering the dead claim", calls)
 	}
-	if replies := visibleReplies(t, f, decision.ID); len(replies) != 1 {
-		t.Fatalf("visible reports = %d, want exactly 1: %#v", len(replies), replies)
+	actions := sayActionsOf(decision)
+	if len(actions) != 1 || actions[0].Body != "重启后补上的汇报" {
+		t.Fatalf("decision says = %+v, want the report body", actions)
 	}
+	assertNoDecisionReplyRows(t, f.store, "task-1", decision.ID)
 	if decisions := f.decisions(t, "task-1"); len(decisions) != 1 {
 		t.Fatalf("decisions = %d, want exactly 1", len(decisions))
 	}
@@ -185,8 +174,9 @@ func TestRecoveryClaimedEventRequeuedAfterRestart(t *testing.T) {
 	}
 }
 
-// 行为 3：可见效果已写、完成游标未推进。确定 effect ID 是幂等闸门：效果先写
-// 不会出现第二行，游标在效果之后推进。
+// 行为 3：决策行已带动作、游标未推进（进程死在应用中途）。重启回收后重放：
+// 决策收敛到 applied、游标补齐，且不再落任何活动行 —— task_activities 退役后
+// 重放没有「第二份历史」可补，幂等由游标与动作的无副作用性保证。
 func TestRecoveryEffectBeforeCursorDoesNotDuplicate(t *testing.T) {
 	ctx := context.Background()
 	f := newCoordinateFixture(t, RouterModeCoordinate)
@@ -196,19 +186,13 @@ func TestRecoveryEffectBeforeCursorDoesNotDuplicate(t *testing.T) {
 	f.svc.SetRouterAgent(agent)
 	user := f.addUserActivity(t, "uact-effect-recovery")
 	const decisionID = "rdec-effect-recovery"
-	const body = "上一进程已经写好的汇报"
+	const body = "上一进程已经决定的汇报"
 	must(t, NewRouterStore(f.store.db).InsertDecision(ctx, &RouterDecision{
 		ID: decisionID, TaskID: "task-1", RootID: f.root.ID, UserActivityID: user,
 		TriggerKind: RouterTriggerRunSettled, TriggerRef: "run-effect", TurnID: "effect-turn",
 		Status: RouterDecisionApplying, RouterSessionKey: "router-session-effect",
 		Actions: []RouterAction{{Seq: 0, Kind: RouterActionSay, Body: body, Purpose: "progress"}},
 	}), "InsertDecision")
-	effectID := wantRouterEffectID(decisionID, 0)
-	must(t, NewActivityStore(f.store.db).Insert(ctx, &TaskActivity{
-		ID: effectID, TaskID: "task-1", RootID: f.root.ID, Type: ActivityTypeAgentReply, Role: RoleAgent,
-		Body: body, Status: ActivityStatusCompleted, Purpose: "progress",
-		ReplyToID: user, RouterDecisionID: decisionID,
-	}), "insert effect activity")
 	before, err := NewActivityStore(f.store.db).ListIncludingHidden(ctx, "task-1")
 	must(t, err, "ListIncludingHidden before")
 	ev := f.addEvent(t, RouterEvent{
@@ -230,19 +214,7 @@ func TestRecoveryEffectBeforeCursorDoesNotDuplicate(t *testing.T) {
 	if len(after) != len(before) {
 		t.Fatalf("activities before=%d after=%d, replay must not add rows", len(before), len(after))
 	}
-	rows := 0
-	for _, act := range after {
-		if act.ID != effectID {
-			continue
-		}
-		rows++
-		if act.Body != body {
-			t.Fatalf("effect body = %q, want the already-written %q", act.Body, body)
-		}
-	}
-	if rows != 1 {
-		t.Fatalf("rows carrying the deterministic effect id = %d, want exactly 1", rows)
-	}
+	assertNoDecisionReplyRows(t, f.store, "task-1", decisionID)
 	if applied := f.waitDecision(t, "task-1", "effect-turn", RouterDecisionApplied); applied.AppliedSeq != 1 {
 		t.Fatalf("applied_seq = %d, want 1 (cursor advances after the effect)", applied.AppliedSeq)
 	}
@@ -311,15 +283,15 @@ func TestRecoveryConcurrentClaimSingleEffect(t *testing.T) {
 	if decisions[0].Status != RouterDecisionApplied {
 		t.Fatalf("decision status = %q (%s), want applied", decisions[0].Status, decisions[0].Error)
 	}
-	if replies := visibleReplies(t, f, decisions[0].ID); len(replies) != 1 {
-		t.Fatalf("visible reports = %d, want exactly 1: %#v", len(replies), replies)
-	}
 	if got := f.eventByID(t, "task-1", ev.ID).Status; got != RouterEventDone {
 		t.Fatalf("event status = %q, want done: the losing instance must not fail it", got)
 	}
-	if replies := visibleReplies(t, f, decisions[0].ID); len(replies) != 1 {
-		t.Fatalf("visible reports after both lanes drained = %d, want exactly 1", len(replies))
+	// 汇报正文在决策动作里；两条 lane 排空后也不落活动行。
+	actions := sayActionsOf(decisions[0])
+	if len(actions) != 1 || actions[0].Body != "只应汇报一次" {
+		t.Fatalf("decision says = %+v, want the report body", actions)
 	}
+	assertNoDecisionReplyRows(t, f.store, "task-1", decisions[0].ID)
 }
 
 // 行为 5：旧 Run 的迟到事件只汇报自己的 Run，不改写当前 Run。
@@ -369,10 +341,15 @@ func TestRecoveryDelayedOldRunEventKeepsNewRun(t *testing.T) {
 	if task := f.task(t, "task-1"); task.Status != StatusRunning {
 		t.Fatalf("task status = %q, want running: a delayed event must not rewrite the task", task.Status)
 	}
-	replies := visibleReplies(t, f, decision.ID)
-	if len(replies) != 1 || replies[0].ReplyToID != user || replies[0].RunID != "" {
-		t.Fatalf("reply = %#v, want exactly one report in the original message thread", replies)
+	// 迟到事件只汇报自己的 Run：决策指向 run-old，正文落在动作里。
+	if decision.TriggerRef != "run-old" || decision.UserActivityID != user {
+		t.Fatalf("decision origin = ref %q user %q, want run-old/%s", decision.TriggerRef, decision.UserActivityID, user)
 	}
+	actions := sayActionsOf(decision)
+	if len(actions) != 1 || actions[0].Body != "旧 Run 的迟到汇报" {
+		t.Fatalf("decision says = %+v, want the delayed report body", actions)
+	}
+	assertNoDecisionReplyRows(t, f.store, "task-1", decision.ID)
 }
 
 // 行为 6：暂停/终态任务仍可收到汇报，但不执行任何东西。运行期事件不是执行指令，
@@ -393,9 +370,11 @@ func TestRecoveryPausedAndTerminalTaskStillReports(t *testing.T) {
 			awaitEvent(t, f, ev.ID, RouterEventDone)
 			decision := f.waitDecision(t, "task-1", "status-turn", RouterDecisionApplied)
 
-			if replies := visibleReplies(t, f, decision.ID); len(replies) != 1 {
-				t.Fatalf("visible reports = %d, want exactly 1", len(replies))
+			actions := sayActionsOf(decision)
+			if len(actions) != 1 || actions[0].Body != "任务已结束，补一条汇报" {
+				t.Fatalf("decision says = %+v, want the report body", actions)
 			}
+			assertNoDecisionReplyRows(t, f.store, "task-1", decision.ID)
 			if task := f.task(t, "task-1"); task.Status != status {
 				t.Fatalf("task status = %q, want %q unchanged", task.Status, status)
 			}

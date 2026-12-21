@@ -174,8 +174,7 @@ func TestRouterRouteAskUserWithSilentStillApplies(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	_, placeholder, err := f.activity.CreateUserActivity(ctx, "task-1", "这个怎么选", CommentWorkflowChoiceEmpty, nil)
-	if err != nil {
+	if _, _, err := f.activity.CreateUserActivity(ctx, "task-1", "这个怎么选", CommentWorkflowChoiceEmpty, nil); err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
 	decision := f.waitDecision(t, RouterDecisionApplied)
@@ -183,11 +182,12 @@ func TestRouterRouteAskUserWithSilentStillApplies(t *testing.T) {
 	if got := actionKinds(decision.Actions); len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("applied actions = %v, want %v", got, want)
 	}
-	// say 占走同步占位；提问不落卡，只落一条 Router 提问待办。
-	say := f.reloadActivity(t, placeholder.ID)
-	if say.Status != ActivityStatusCompleted || !strings.Contains(say.Body, "两个方案都可行") {
-		t.Fatalf("say activity = status %q body %q", say.Status, say.Body)
+	// task_activities 退役后：say 正文只落决策动作；提问只落一条 Router 提问
+	// 待办，历史表不再多任何回复行。
+	if len(decision.Actions) != 2 || !strings.Contains(decision.Actions[0].Body, "两个方案都可行") {
+		t.Fatalf("say body = %+v, want the leading conclusion", decision.Actions)
 	}
+	assertNoDecisionReplyRows(t, f.store, "task-1", decision.ID)
 	all, err := NewActivityStore(f.store.db).ListIncludingHidden(ctx, "task-1")
 	if err != nil {
 		t.Fatalf("ListIncludingHidden: %v", err)
