@@ -7,8 +7,8 @@ import (
 )
 
 // 卡片派生字段的判据：
-//   - router_ask 只认 session_key 为空的 waiting_user 提问卡；
-//   - worker 透传 ask 的真值源是 pending_asks（source=session），不进 router_ask；
+//   - router_ask 只认仍开着的 Router 提问待办（pending_asks，source=router）；
+//   - worker 透传 ask 的真值源也是 pending_asks（source=session），不进 router_ask；
 //   - latest_attention 取最新一条非 hidden 的 attention，severity 原样透传。
 func TestTaskStoreCardPromptsSeparateRouterAskFromWorkerAsk(t *testing.T) {
 	svc, root := newTestService(t, nil)
@@ -26,9 +26,8 @@ func TestTaskStoreCardPromptsSeparateRouterAskFromWorkerAsk(t *testing.T) {
 			t.Fatalf("CreateTask(%s): %v", id, err)
 		}
 	}
-	// worker 透传 ask 的真实形态：会话卡（session_key 非空）。G-WTQ 后任务行
-	// 不再存 aux 徽标旗 —— worker ask 的真值源是 pending_asks，由下面的
-	// PendingAsk 行承载。
+	// G-WTQ 后任务行不再存 aux 徽标旗 —— 提问的真值源全部是 pending_asks：
+	// Router 派发的是 source=router，worker 透传的是 source=session。
 	pendingAskStore := NewPendingAskStore(store.db)
 	if _, err := pendingAskStore.CreatePendingAsk(ctx, PendingAskCreate{
 		ID: "ask-worker", TaskID: "task-worker", RootID: root.ID,
@@ -38,18 +37,27 @@ func TestTaskStoreCardPromptsSeparateRouterAskFromWorkerAsk(t *testing.T) {
 			ID: "q1", Question: "会话问题", AllowFreeText: true,
 		}},
 	}); err != nil {
-		t.Fatalf("CreatePendingAsk: %v", err)
+		t.Fatalf("CreatePendingAsk(worker): %v", err)
+	}
+	// Router 自己派发的两轮提问：后一条是当前问题，最早时间仍从第一条算。
+	if _, err := pendingAskStore.CreatePendingAsk(ctx, PendingAskCreate{
+		ID: "ask-router-old", TaskID: "task-router", RootID: root.ID,
+		Source: PendingAskSourceRouter, Kind: PendingAskKindQuestion,
+		Questions: []PendingAskQuestion{{ID: "q_0", Question: "旧问题", AllowFreeText: true}},
+		CreatedAt: base,
+	}); err != nil {
+		t.Fatalf("CreatePendingAsk(router-old): %v", err)
+	}
+	if _, err := pendingAskStore.CreatePendingAsk(ctx, PendingAskCreate{
+		ID: "ask-router-new", TaskID: "task-router", RootID: root.ID,
+		Source: PendingAskSourceRouter, Kind: PendingAskKindQuestion,
+		Questions: []PendingAskQuestion{{ID: "q_0", Question: "新问题", AllowFreeText: true}},
+		CreatedAt: base.Add(time.Second),
+	}); err != nil {
+		t.Fatalf("CreatePendingAsk(router-new): %v", err)
 	}
 
 	activities := []*TaskActivity{
-		// Router 自己派发的两轮提问：后一张是当前问题，最早时间仍从第一张算。
-		{ID: "router-old", TaskID: "task-router", RootID: root.ID, Type: ActivityTypeQuestion,
-			Role: "agent", Status: ActivityStatusWaitingUser, Body: "旧问题", CreatedAt: base},
-		{ID: "router-new", TaskID: "task-router", RootID: root.ID, Type: ActivityTypeQuestion,
-			Role: "agent", Status: ActivityStatusWaitingUser, Body: "新问题", CreatedAt: base.Add(time.Second)},
-		// 会话 worker 透传的提问卡：同类型同状态，但 session_key 非空。
-		{ID: "worker-ask", TaskID: "task-worker", RootID: root.ID, Type: ActivityTypeQuestion,
-			Role: "agent", Status: ActivityStatusWaitingUser, SessionKey: "session-1", Body: "会话问题", CreatedAt: base},
 		// 提醒：隐藏行不参与，最新可见行决定卡片内容。
 		{ID: "att-old", TaskID: "task-router", RootID: root.ID, Type: ActivityTypeAttention,
 			Role: "system", Status: ActivityStatusCompleted, Severity: ActivitySeverityWarning,
@@ -91,15 +99,9 @@ func TestTaskStoreCardPromptsSeparateRouterAskFromWorkerAsk(t *testing.T) {
 	if routerTask.RouterAsk.Count != 2 || routerTask.RouterAsk.Question != "新问题" {
 		t.Fatalf("router_ask = %+v, want count 2 with the newest question", routerTask.RouterAsk)
 	}
-	if want := base.Format(time.RFC3339Nano); routerTask.RouterAsk.Since != want {
-		t.Fatalf("router_ask.since = %q, want %q", routerTask.RouterAsk.Since, want)
-	}
-	routerAsks, err := pendingAskStore.ListPendingAsks(ctx, PendingAskFilter{RootID: root.ID, TaskID: "task-router"})
-	if err != nil {
-		t.Fatalf("ListPendingAsks(router): %v", err)
-	}
-	if len(routerAsks) != 0 {
-		t.Fatalf("router-dispatched ask leaked into pending_asks: %+v", routerAsks)
+	since, parseErr := time.Parse(time.RFC3339Nano, routerTask.RouterAsk.Since)
+	if parseErr != nil || !since.Equal(base) {
+		t.Fatalf("router_ask.since = %q, want %q", routerTask.RouterAsk.Since, base.Format(time.RFC3339Nano))
 	}
 	if routerTask.LatestAttention == nil || routerTask.LatestAttention.Body != "最新提醒" ||
 		routerTask.LatestAttention.Severity != ActivitySeverityError {
@@ -184,12 +186,16 @@ func TestTaskStoreCardPromptsDropAnsweredRouterAsk(t *testing.T) {
 		TaskEvent{ID: "task-1-created", TaskID: "task-1", Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	if err := NewActivityStore(store.db).Insert(ctx, &TaskActivity{
-		ID: "answered", TaskID: "task-1", RootID: root.ID, Type: ActivityTypeQuestion,
-		Role: "agent", Status: ActivityStatusCompleted, Body: "已答问题",
-		CreatedAt: time.Now().UTC(),
+	if _, err := NewPendingAskStore(store.db).CreatePendingAsk(ctx, PendingAskCreate{
+		ID: "answered", TaskID: "task-1", RootID: root.ID,
+		Source: PendingAskSourceRouter, Kind: PendingAskKindQuestion,
+		Questions: []PendingAskQuestion{{ID: "q_0", Question: "已答问题", AllowFreeText: true}},
 	}); err != nil {
-		t.Fatalf("Insert: %v", err)
+		t.Fatalf("CreatePendingAsk: %v", err)
+	}
+	if _, err := NewPendingAskStore(store.db).EndOpenRouterQuestionAsksForTask(
+		ctx, "task-1", "keep-other", "已回答"); err != nil {
+		t.Fatalf("EndOpenRouterQuestionAsksForTask: %v", err)
 	}
 	tasks, err := store.ListTasks(ctx, ListTasksOptions{})
 	if err != nil {

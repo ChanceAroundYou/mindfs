@@ -55,16 +55,17 @@ func (s *TaskStore) attachCardPrompts(ctx context.Context, tasks []Task) {
 	s.attachLatestAttention(ctx, tasks)
 }
 
-// attachRouterAsk 只认 session_key 为空的 waiting_user 提问卡。查询口径与
-// ActivityStore.OpenRouterQuestionsByTask 保持一致 —— 那里的注释已说明为什么
-// 空 session_key 是 Router 卡与会话卡的分界，这里不另造判据。
+// attachRouterAsk 派生 router_ask 徽章：真值是仍开着的 Router 提问待办
+// （pending_asks，source=router）。Router 自己派发的提问只落待办，不再写
+// 提问活动行；会话 worker 的透传 ask 是 source=session 的另一条待办，不进
+// 这个徽章。
 func (s *TaskStore) attachRouterAsk(ctx context.Context, tasks []Task) {
 	index, placeholders, args := taskPlaceholders(tasks, 2)
-	args = append(args, ActivityTypeQuestion, ActivityStatusWaitingUser)
+	args = append(args, string(PendingAskKindQuestion), string(PendingAskSourceRouter))
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT task_id, body, created_at FROM task_activities
+		`SELECT task_id, id, questions_json, created_at FROM pending_asks
 		 WHERE task_id IN (`+strings.Join(placeholders, ",")+`)
-		   AND type = ? AND status = ? AND COALESCE(session_key, '') = ''
+		   AND kind = ? AND source = ? AND status IN ('pending','answering')
 		 ORDER BY created_at ASC, rowid ASC`, args...)
 	if err != nil {
 		log.Printf("[kanban] attach router ask: %v", err)
@@ -72,8 +73,8 @@ func (s *TaskStore) attachRouterAsk(ctx context.Context, tasks []Task) {
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var taskID, body, createdAt string
-		if err := rows.Scan(&taskID, &body, &createdAt); err != nil {
+		var taskID, id, questionsJSON, createdAt string
+		if err := rows.Scan(&taskID, &id, &questionsJSON, &createdAt); err != nil {
 			log.Printf("[kanban] scan router ask: %v", err)
 			return
 		}
@@ -85,12 +86,31 @@ func (s *TaskStore) attachRouterAsk(ctx context.Context, tasks []Task) {
 			tasks[i].RouterAsk = &TaskRouterAsk{Since: createdAt}
 		}
 		tasks[i].RouterAsk.Count++
-		// 行按 created_at 升序；最后写入的正文就是最新那张提问卡。
-		tasks[i].RouterAsk.Question = strings.TrimSpace(body)
+		// 行按 created_at 升序；最后写入的正文就是最新那条提问。
+		if question := firstPendingAskQuestion(questionsJSON); question != "" {
+			tasks[i].RouterAsk.Question = question
+		}
 	}
 	if err := rows.Err(); err != nil {
 		log.Printf("[kanban] attach router ask: %v", err)
 	}
+}
+
+// firstPendingAskQuestion 从待办的 questions_json 里取第一题正文；解析失败
+// 就留空，让前端退回通用文案。
+func firstPendingAskQuestion(questionsJSON string) string {
+	var questions []struct {
+		Question string `json:"question"`
+	}
+	if err := json.Unmarshal([]byte(questionsJSON), &questions); err != nil {
+		return ""
+	}
+	for _, question := range questions {
+		if strings.TrimSpace(question.Question) != "" {
+			return question.Question
+		}
+	}
+	return ""
 }
 
 // attachPendingApproval 填 TaskPendingApproval：每个任务至多一条，取最新一张仍在

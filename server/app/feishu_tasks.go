@@ -59,7 +59,7 @@ func (c *feishuTaskClient) Append(ctx context.Context, target feishu.TargetRef, 
 	if err != nil {
 		return err
 	}
-	endpoint := base + "/api/tasks/" + url.PathEscape(target.TaskID) + "/activities"
+	endpoint := base + "/api/tasks/" + url.PathEscape(target.TaskID) + "/messages"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return err
@@ -88,8 +88,16 @@ func (c *feishuTaskClient) appendLocal(ctx context.Context, target feishu.Target
 	if err != nil {
 		return err
 	}
-	_, _, err = workspace.Kanban.CreateUserActivity(ctx, target.RootID, target.TaskID, input, kanban.CommentWorkflowChoiceEmpty, nil)
+	// 追加留言走统一的任务留言入口（message_queue）：不再写活动行，
+	// 任务忙时排队、空闲时直接触发 Router 调度。
+	activitySvc, err := workspace.Kanban.ActivityServiceForRoot(target.RootID)
 	if err != nil {
+		return err
+	}
+	if _, _, err := activitySvc.PostTaskMessage(ctx, kanban.TaskMessageInput{
+		RootID: target.RootID, TaskID: target.TaskID, Body: input,
+		WorkflowChoice: kanban.CommentWorkflowChoiceEmpty,
+	}); err != nil {
 		if taskGone(err) {
 			return fmt.Errorf("%w: %v", feishu.ErrTargetStale, err)
 		}
