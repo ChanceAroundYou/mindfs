@@ -11,7 +11,7 @@ test("workflow authoring generation is read-only until the user applies", () => 
   const hook = read("src/components/task/useWorkflowAuthoring.ts");
 
   assert.match(service, /export async function generateWorkflowDraftProposal\(/, "Draft generation service is exported");
-  assert.match(service, /export async function generateWorkflowRunProposal\(/, "Run generation service is exported");
+  assert.doesNotMatch(service, /generateWorkflowRunProposal/, "Run generation service is gone");
 
   const draftFn = service.match(/export async function generateWorkflowDraftProposal[\s\S]*?\n}/)?.[0] || "";
   assert.match(draftFn, /controlPath\(/, "Draft authoring stays on the control plane");
@@ -21,15 +21,13 @@ test("workflow authoring generation is read-only until the user applies", () => 
   assert.match(draftFn, /agent/, "generation names the harness");
   assert.doesNotMatch(draftFn, /patch\/apply|publish|confirmWorkflowPublishProposal/, "generation never persists");
 
-  const runFn = service.match(/export async function generateWorkflowRunProposal[\s\S]*?\n}/)?.[0] || "";
-  assert.match(runFn, /appURL\(/, "Run authoring follows the task's data-plane node");
-  assert.match(runFn, /root_id/, "Run authoring passes the project root");
-  assert.match(runFn, /\/authoring\/proposals/, "Run authoring uses the authoring gateway");
-  assert.doesNotMatch(runFn, /patch\/apply|publish|confirmWorkflowPublishProposal/, "Run generation never persists");
+  // Runflow 编辑只剩 PUT /api/tasks/{id}/runflow 一条保存路径：没有提案服务，
+  // 也没有 data-plane 的 authoring/patch 端点。
+  assert.doesNotMatch(service, /appURL\(|runflow\//, "no Runflow authoring/patch service remains");
 
   assert.match(hook, /useWorkflowAuthoring/, "the authoring hook is the single state owner");
   assert.match(hook, /generateWorkflowDraftProposal\(/, "Draft scope calls the Draft gateway");
-  assert.match(hook, /generateWorkflowRunProposal\(/, "Run scope calls the Run gateway");
+  assert.doesNotMatch(hook, /scope === "run"/, "the authoring hook has no Run scope branch");
   assert.match(hook, /type: "begin"/, "generation starts a revision-bound attempt");
   assert.match(hook, /type: "observe-revision"/, "snapshot changes mark the proposal stale");
   assert.match(hook, /type: "validation"/, "server validate and dry-run feed the review state");

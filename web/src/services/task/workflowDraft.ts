@@ -1,5 +1,4 @@
 import { controlPath } from "../net/controlPlane";
-import { appURL } from "../net/base";
 import { protectedJSON } from "../net/api";
 import type { WorkflowGraph, WorkflowVersion } from "../../shared/workflowModel";
 import type { WorkflowDraft } from "../../shared/workflowModel";
@@ -9,8 +8,8 @@ export type { WorkflowDraft, WorkflowVersion };
 type DraftEnvelope = { draft?: WorkflowDraft };
 
 // Typed Agent patch: the server accepts only structural operations, never an
-// arbitrary JSON-path write. The same shape is returned by /snapshot for an
-// Agent to read and by /patch/validate for a human to review before applying.
+// arbitrary JSON-path write. This is the Workflow-Draft (control-plane) editing
+// surface; Runflow editing goes through PUT /api/tasks/{id}/runflow instead.
 export type WorkflowPatchOperation = {
   id: string;
   op: "add_node" | "update_future_node" | "remove_future_node" | "add_edge" | "remove_future_edge";
@@ -188,28 +187,6 @@ export async function generateWorkflowDraftProposal(
   );
 }
 
-export async function generateWorkflowRunProposal(
-  rootId: string,
-  taskId: string,
-  input: WorkflowAuthoringGenerateInput,
-  nodeId?: string,
-): Promise<WorkflowAuthoringResponse> {
-  const params = new URLSearchParams({ root_id: rootId });
-  return protectedJSON<WorkflowAuthoringResponse>(
-    appURL(`/api/tasks/${encodeURIComponent(taskId)}/runflow/authoring/proposals`, params, nodeId),
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        base_revision: input.baseRevision,
-        instruction: input.instruction,
-        agent: input.agent,
-        model: input.model || "",
-      }),
-    },
-  );
-}
-
 export type WorkflowPatchReview = {
   diff: WorkflowDiff;
   dry_run?: WorkflowDryRunPayload;
@@ -275,11 +252,6 @@ export async function applyWorkflowCreateProposal(
   return { draft: payload.draft, diff: payload.diff };
 }
 
-export type WorkflowRunPatchResult = {
-  run: { revision: number };
-  diff: WorkflowDiff;
-};
-
 // Re-check exactly the operations a human accepted. The server rebuilds the
 // candidate graph and statically dry-runs it, so a partial subset never relies
 // on a client-side copy of the graph.
@@ -293,44 +265,6 @@ export async function reviewWorkflowDraftPatch(workflowId: string, patch: Workfl
     },
   );
   if (!payload?.diff) throw new Error("patch review: empty response");
-  return payload;
-}
-
-export async function reviewWorkflowRunPatch(
-  rootId: string,
-  taskId: string,
-  patch: WorkflowPatch,
-  nodeId?: string,
-): Promise<WorkflowPatchReview> {
-  const params = new URLSearchParams({ root_id: rootId });
-  const payload = await protectedJSON<WorkflowPatchReview>(
-    appURL(`/api/tasks/${encodeURIComponent(taskId)}/runflow/patch/validate`, params, nodeId),
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(patch),
-    },
-  );
-  if (!payload?.diff) throw new Error("run patch review: empty response");
-  return payload;
-}
-
-export async function applyWorkflowRunPatch(
-  rootId: string,
-  taskId: string,
-  patch: WorkflowPatch,
-  nodeId?: string,
-): Promise<WorkflowRunPatchResult> {
-  const params = new URLSearchParams({ root_id: rootId });
-  const payload = await protectedJSON<WorkflowRunPatchResult>(
-    appURL(`/api/tasks/${encodeURIComponent(taskId)}/runflow/patch/apply`, params, nodeId),
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(patch),
-    },
-  );
-  if (!payload?.run || !payload.diff) throw new Error("run patch apply: empty response");
   return payload;
 }
 

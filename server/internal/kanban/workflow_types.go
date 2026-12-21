@@ -1,7 +1,6 @@
 package kanban
 
 import (
-	"fmt"
 	"strings"
 	"time"
 )
@@ -289,25 +288,4 @@ type RunflowNode struct {
 	// NotBefore 是配额挂起的解除时刻（RFC3339 UTC，空 = 立即可跑）。撞到上游用量
 	// 上限的节点不立刻重试，而是挂到重置时刻由扫描唤醒，避免几秒内烧光重试预算。
 	NotBefore string `json:"not_before,omitempty"`
-}
-
-// ── Template suggestion (WP-06: suggest, never auto-publish) ────────────────
-
-type TemplateSuggestion struct {
-	SourceRunID string             `json:"source_run_id"`
-	Graph       WorkflowDefinition `json:"graph"`
-	Note        string             `json:"note"`
-	Published   bool               `json:"published"`
-}
-
-func SuggestTemplateFromRun(run *Runflow, author string) TemplateSuggestion {
-	if run == nil {
-		return TemplateSuggestion{Note: "no run to suggest from"}
-	}
-	return TemplateSuggestion{
-		SourceRunID: run.ID,
-		Graph:       run.Graph,
-		Note:        fmt.Sprintf("suggested by %s from run %s; requires explicit user confirm before publish", author, run.ID),
-		Published:   false,
-	}
 }

@@ -2,20 +2,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   applyWorkflowCreateProposal,
   applyWorkflowDraftPatch,
-  applyWorkflowRunPatch,
   reviewWorkflowCreatePatch,
   reviewWorkflowDraftPatch,
-  reviewWorkflowRunPatch,
   workflowPatchConflictRevision,
   workflowPatchIssues,
   type WorkflowDraft,
   type WorkflowPatch,
 } from "../../services/task/workflowDraft";
-import type { WorkflowAuthoring, WorkflowAuthoringGenerateInput } from "./useWorkflowAuthoring";
+import type { WorkflowAuthoring } from "./useWorkflowAuthoring";
 import { resolveWorkflowSelection, workflowReviewIssues, type WorkflowSelectionResult } from "./workflowAuthoring/proposalSelection";
 
 export type WorkflowAuthoringApplyResult = {
-  scope: "create" | "draft" | "run";
+  scope: "create" | "draft";
   revision: string;
   draft?: WorkflowDraft;
 };
@@ -31,22 +29,15 @@ export type WorkflowAuthoringReview = {
   apply: () => Promise<WorkflowAuthoringApplyResult | null>;
 };
 
-type ReviewContext = Pick<WorkflowAuthoringGenerateInput, "rootID" | "taskID" | "nodeId">;
-
 // Review is a separate step from generation so the generation path cannot
 // persist anything. Applying is one CAS request per click: the selected subset
 // is revalidated and dry-run on the server first, and a conflict is reported
 // without retrying or rebasing.
-export function useWorkflowAuthoringReview(
-  authoring: WorkflowAuthoring,
-  context: ReviewContext,
-): WorkflowAuthoringReview {
+export function useWorkflowAuthoringReview(authoring: WorkflowAuthoring): WorkflowAuthoringReview {
   const [selection, setSelection] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const authoringRef = useRef(authoring);
   authoringRef.current = authoring;
-  const contextRef = useRef(context);
-  contextRef.current = context;
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
   const busyRef = useRef(false);
@@ -92,14 +83,7 @@ export function useWorkflowAuthoringReview(
     try {
       const review = target.scope === "create"
         ? await reviewWorkflowCreatePatch(target.resourceID, patch)
-        : target.scope === "draft"
-          ? await reviewWorkflowDraftPatch(target.resourceID, patch)
-          : await reviewWorkflowRunPatch(
-            contextRef.current.rootID || "",
-            contextRef.current.taskID || "",
-            patch,
-            contextRef.current.nodeId,
-          );
+        : await reviewWorkflowDraftPatch(target.resourceID, patch);
       // The server reports dry-run failure as issues (200 + waiting_user), not
       // as a status. Blocking here is what stops an invalid subset from ever
       // reaching the CAS apply below.
@@ -108,24 +92,11 @@ export function useWorkflowAuthoringReview(
         authoringRef.current.transitions.validation(review.diff, review.dry_run, dryRunIssues);
         return null;
       }
-      if (target.scope === "create") {
-        const result = await applyWorkflowCreateProposal(target.resourceID, patch);
-        authoringRef.current.transitions.applied(result.draft.revision);
-        return { scope: "create", revision: result.draft.revision, draft: result.draft };
-      }
-      if (target.scope === "draft") {
-        const result = await applyWorkflowDraftPatch(target.resourceID, patch);
-        authoringRef.current.transitions.applied(result.draft.revision);
-        return { scope: target.scope, revision: result.draft.revision, draft: result.draft };
-      }
-      const result = await applyWorkflowRunPatch(
-        contextRef.current.rootID || "",
-        contextRef.current.taskID || "",
-        patch,
-        contextRef.current.nodeId,
-      );
-      authoringRef.current.transitions.applied(String(result.run.revision));
-      return { scope: target.scope, revision: String(result.run.revision) };
+      const result = target.scope === "create"
+        ? await applyWorkflowCreateProposal(target.resourceID, patch)
+        : await applyWorkflowDraftPatch(target.resourceID, patch);
+      authoringRef.current.transitions.applied(result.draft.revision);
+      return { scope: target.scope, revision: result.draft.revision, draft: result.draft };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const currentRevision = target.scope === "create" ? "" : workflowPatchConflictRevision(error);

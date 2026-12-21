@@ -112,8 +112,8 @@ test("stale, malformed, blocked and concurrent paths never leave an applicable p
 
 test("the review hook applies once, revalidates the subset, and never publishes", () => {
   const hook = read("src/components/task/useWorkflowAuthoringReview.ts");
-  assert.match(hook, /reviewWorkflowDraftPatch|reviewWorkflowRunPatch/, "subset is revalidated server-side");
-  assert.match(hook, /applyWorkflowDraftPatch|applyWorkflowRunPatch/, "apply goes through the existing CAS endpoint");
+  assert.match(hook, /reviewWorkflowDraftPatch\(/, "subset is revalidated server-side");
+  assert.match(hook, /applyWorkflowDraftPatch\(/, "apply goes through the existing CAS endpoint");
   assert.match(hook, /busy/, "duplicate clicks are gated by a busy guard");
   assert.doesNotMatch(hook, /publishWorkflowDraft|ProposeWorkflowPublish/, "authoring never publishes");
   assert.doesNotMatch(hook, /\bretry\(|\brebase\(|setInterval/, "conflicts are never retried or rebased automatically");

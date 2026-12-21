@@ -2,18 +2,15 @@
 // 已触发节点（含冻结 Loop 的内层）在画布上只读；保存走
 // `PUT /api/tasks/{id}/runflow` 的整数 revision CAS，冲突时保留本地编辑、
 // 重拉 revision 后允许重试。与草稿模式（WorkflowDraftEditor 的 draft/create）
-// 是两个页面：不经过草稿生命周期 API，也不动草稿库。
-import React, { useEffect, useState } from "react";
+// 是两个页面：不经过草稿生命周期 API，也不动草稿库。这里没有 AI 提案/审阅面板：
+// Runflow 只有这一条保存路径，AI 改运行图走 Router 的 router_edit_runflow。
+import React from "react";
 import { useI18n } from "../../i18n/index";
 import { useResponsive } from "../../hooks/useResponsive";
 import { useBackLayer } from "../../hooks/useBackLayer";
 import { panelButtonStyle, panelSurfaceStyle } from "../shell/PanelShell";
 import { WorkflowCanvas } from "./WorkflowCanvas";
-import { WorkflowAuthoringPanel } from "./WorkflowAuthoringPanel";
-import { useWorkflowAuthoring } from "./useWorkflowAuthoring";
-import { useWorkflowAuthoringReview } from "./useWorkflowAuthoringReview";
 import { useWorkflowRunEditor, type WorkflowRunEditorTarget } from "./useWorkflowRunEditor";
-import { authoringPanelExpanded } from "./workflowEditorLayout";
 import { CloseIcon } from "./WorkflowNodeIcons";
 import type { AgentStatus } from "../../shared/agentTypes";
 
@@ -29,52 +26,14 @@ export function WorkflowRunEditorView({ runContext, onClose, agents = [] }: Work
   const { t } = useI18n();
   const { isMobile } = useResponsive();
   const editor = useWorkflowRunEditor(runContext);
-  const authoring = useWorkflowAuthoring();
-  const review = useWorkflowAuthoringReview(authoring, { rootID: runContext.rootId, taskID: runContext.taskId, nodeId: runContext.nodeId });
-  const [instruction, setInstruction] = useState("");
-  const [authoringOpen, setAuthoringOpen] = useState(false);
   useBackLayer(true, onClose);
 
   const runId = editor.run?.id ?? "";
-  const revisionText = editor.revision > 0 ? String(editor.revision) : "";
-  const observeRevision = authoring.observeRevision;
-
-  // AI 提案基于当前 revision；run 被别人推进后旧提案标记冲突，提示重新生成。
-  useEffect(() => {
-    if (!runId || !revisionText) return;
-    observeRevision({ scope: "run", resourceID: runId, revision: revisionText });
-  }, [runId, revisionText, observeRevision]);
-
   // 本地编辑发生与否：本地图与服务端快照不再一致。
   const dirty = Boolean(
     editor.graph && editor.run &&
     JSON.stringify(editor.graph) !== JSON.stringify(editor.run.graph ?? { nodes: [], edges: [] }),
   );
-
-  const generate = (text?: string) => {
-    const instructionText = (text ?? instruction).trim();
-    if (!runId || !instructionText) return;
-    setInstruction(instructionText);
-    void authoring.generate({
-      scope: "run",
-      resourceID: runId,
-      revision: revisionText,
-      instruction: instructionText,
-      rootID: runContext.rootId,
-      taskID: runContext.taskId,
-      nodeId: runContext.nodeId,
-    }).then((result) => {
-      if (result.conflictRevision) void editor.reload();
-    });
-  };
-
-  const authoringExpanded = authoringPanelExpanded({
-    isMobile,
-    open: authoringOpen,
-    createMode: false,
-    hasProposal: !!authoring.state.proposal,
-    hasError: !!authoring.state.error,
-  });
 
   return (
     <div data-testid="workflow-run-editor" style={{ display: "flex", flexDirection: "column", height: isMobile ? "auto" : "100%", minHeight: isMobile ? "100%" : 0, gap: 10, padding: isMobile ? 8 : 12 }}>
@@ -119,24 +78,6 @@ export function WorkflowRunEditorView({ runContext, onClose, agents = [] }: Work
       {editor.error ? <div role="alert" style={{ fontSize: 12, color: "var(--danger-color, #ef4444)" }}>{editor.error}</div> : null}
       {editor.graph ? (
         <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: isMobile ? "visible" : "auto", display: "flex", flexDirection: "column", gap: 10 }}>
-          <WorkflowAuthoringPanel
-            isMobile={isMobile}
-            expanded={authoringExpanded}
-            onToggle={() => setAuthoringOpen((open) => !open)}
-            createMode={false}
-            instruction={instruction}
-            onInstructionChange={setInstruction}
-            resetKey={runId}
-            onGenerate={generate}
-            generating={authoring.state.phase === "generating"}
-            dirty={dirty}
-            authoring={authoring}
-            review={review}
-            onApplied={() => {
-              // 提案应用到 run 图后重拉：revision 前进，冻结集合随之刷新。
-              void editor.reload();
-            }}
-          />
           <WorkflowCanvas
             draftId={runId || "run"}
             graph={editor.graph}

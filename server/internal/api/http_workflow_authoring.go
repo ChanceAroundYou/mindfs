@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -90,68 +89,6 @@ func (h *HTTPHandler) handleWorkflowDraftAuthoringProposal(w http.ResponseWriter
 	}
 	patch := kanban.WorkflowPatch{BaseRevision: d.Revision, Author: "agent", Operations: proposal.Operations}
 	result := reviewAuthoringCandidate(d.Graph, patch, nil, nil)
-	result.Proposal = proposal
-	respondJSON(w, http.StatusOK, result)
-}
-
-// handleTaskRunflowAuthoringProposal is the Run-scope twin: only the
-// untriggered future subgraph may be proposed, and frozen history is checked by
-// the same engine the apply path uses.
-func (h *HTTPHandler) handleTaskRunflowAuthoringProposal(w http.ResponseWriter, r *http.Request) {
-	_, store, _, runID, ok := h.taskRunflowTarget(w, r)
-	if !ok {
-		return
-	}
-	body, ok := decodeWorkflowAuthoringBody(w, r)
-	if !ok {
-		return
-	}
-	revision, err := strconv.Atoi(strings.TrimSpace(body.BaseRevision))
-	if err != nil {
-		respondError(w, http.StatusBadRequest, errInvalidRequest("base_revision must be the run revision integer"))
-		return
-	}
-	run, err := store.RunflowByID(r.Context(), runID)
-	if err != nil {
-		respondWorkflowReadFailure(w, err, kanban.ErrRunflowNotFound)
-		return
-	}
-	if run.Revision != revision {
-		respondJSON(w, http.StatusConflict, map[string]any{
-			"error":            kanban.ErrRunConflict.Error(),
-			"current_revision": strconv.Itoa(run.Revision),
-		})
-		return
-	}
-	constraint := "Nodes that already have a RunflowNode are frozen. Do not modify or delete them or their incident edges."
-	prompt := buildWorkflowAuthoringPrompt("run", strconv.Itoa(run.Revision), run.Graph, body.Instruction, constraint)
-	raw, err := h.runWorkflowAuthoring(r.Context(), body, prompt)
-	if err != nil {
-		respondError(w, http.StatusBadGateway, errInvalidRequest("agent generation failed: "+err.Error()))
-		return
-	}
-	proposal, issues := kanban.ParseWorkflowAuthoringProposal(raw, strconv.Itoa(run.Revision))
-	if proposal == nil {
-		respondJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "agent proposal invalid", "issues": issues})
-		return
-	}
-	patch := kanban.WorkflowPatch{BaseRevision: strconv.Itoa(run.Revision), Author: "agent", Operations: proposal.Operations}
-	graph, diff, issues, err := store.PreviewRunflowPatch(r.Context(), chi.URLParam(r, "id"), runID, revision, patch)
-	if err != nil {
-		respondWorkflowPatchFailure(w, err)
-		return
-	}
-	result := workflowAuthoringResult{Diff: &diff, Issues: issues}
-	if len(issues) == 0 {
-		dry, _ := kanban.RunWorkflowDryRun(kanban.WorkflowDryRunInput{
-			Graph:          graph,
-			Outputs:        run.NodeOutputs,
-			LoopState:      run.LoopState,
-			NodeStates:     run.NodeStates,
-			SelectedRoutes: run.SelectedRoutes,
-		})
-		result.DryRun = &dry
-	}
 	result.Proposal = proposal
 	respondJSON(w, http.StatusOK, result)
 }

@@ -3,7 +3,6 @@ package kanban
 import (
 	"context"
 	"encoding/json"
-	"strings"
 	"testing"
 	"time"
 
@@ -287,20 +286,6 @@ func TestTaskStatusFromRunLeavesFinishedWorkInReview(t *testing.T) {
 	}
 	if got := taskStatusFromRun(nil); got != "" {
 		t.Fatalf("nil run = %q, want empty (legacy drives status)", got)
-	}
-}
-
-func TestSuggestTemplateFromSuccess(t *testing.T) {
-	run := &Runflow{ID: "r9", TaskID: "t9", Graph: wfDef(wfNode("a", NodeKindAgent)), NodeStates: map[string]string{"a": RunflowNodeSuccess}}
-	sug := SuggestTemplateFromRun(run, "user")
-	if sug.Published {
-		t.Fatal("suggestion must not auto-publish")
-	}
-	if sug.SourceRunID != "r9" {
-		t.Fatalf("bad suggestion %+v", sug)
-	}
-	if !strings.Contains(sug.Note, "confirm") {
-		t.Fatalf("suggestion should note user confirmation: %s", sug.Note)
 	}
 }
 
