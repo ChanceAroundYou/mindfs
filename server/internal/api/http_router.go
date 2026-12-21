@@ -290,13 +290,24 @@ func routerTranscriptTurns(r *http.Request, uc *usecase.Service, rootID, key str
 	for seq, group := range blocks {
 		var body strings.Builder
 		for _, block := range group {
-			if strings.TrimSpace(block.Text) == "" {
+			text := strings.TrimSpace(block.Text)
+			if text == "" {
+				// Router 的回复主要经 router_message_user 工具落进会话
+				// （工具调用即决策，最终文本不是主要输出）；task_activities
+				// 退役后块流是回复的唯一载体，这里把工具正文补进 turn。
+				text = routerSayToolBody(block)
+			}
+			if text == "" {
+				continue
+			}
+			if body.Len() > 0 && strings.Contains(body.String(), text) {
+				// 模型同一轮既发文本又调 say 工具时正文重复，去重。
 				continue
 			}
 			if body.Len() > 0 {
 				body.WriteString("\n")
 			}
-			body.WriteString(block.Text)
+			body.WriteString(text)
 		}
 		textBySeq[seq] = truncateRouterRunes(body.String(), routerTranscriptBodyLimit)
 	}
@@ -327,6 +338,32 @@ func routerTranscriptTurns(r *http.Request, uc *usecase.Service, rootID, key str
 		turns = append(turns, turn)
 	}
 	return turns
+}
+
+// routerSayToolBody 从 tool_call 块提取 router_message_user 的回复正文。
+// Router 回复经该工具落进会话块流：claude 适配层把原始参数 JSON 放在
+// ToolCall.Meta["input"]，codex 适配层同样放 Meta["input"]（Arguments 序列化）。
+// 工具名两种形态都认：mcp__<server>__router_message_user 与裸名。
+func routerSayToolBody(block session.Block) string {
+	if block.Type != session.BlockTypeToolCall || block.ToolCall == nil {
+		return ""
+	}
+	title := strings.TrimSpace(block.ToolCall.Title)
+	if !strings.HasSuffix(title, "router_message_user") {
+		return ""
+	}
+	raw, _ := block.ToolCall.Meta["input"].(string)
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	var payload struct {
+		Body string `json:"body"`
+	}
+	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(payload.Body)
 }
 
 func truncateRouterRunes(value string, limit int) string {
