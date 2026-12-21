@@ -8599,8 +8599,8 @@ groups:
   - id: G-LT
     title: 任务对话承载 ask_user 提问卡与 HumanGate 审批卡（可回答、可审批、待处理时挡输入）
     kind: feature
-    symptom: "会话里的 ask_user 只出现在会话查看器：任务对话里看不到问题，也没有回答入口；HumanGate 只在运行视图里能批准/驳回，任务对话里只有一行等待文字，用户不知道去哪里处理。现在 ask_user 会在任务对话里落一张 question 卡（复用 AskUserQuestionCard 的选项/多选/自定义答案），HumanGate 落一张专用审批卡（批准 / 驳回 / 暂停，暂停后同一张卡给恢复），只要还有 waiting_user 的卡，普通留言输入就被替换成提示，不能用普通消息代替决定。"
-    why: "用户明确要求「ask 这类可以选择的面板要正确传递到会话界面」「human gate 做一种类似 ask 的 UI 控件，普通消息输入被禁用，只能回复 gate 或者 stop」。必须保留：① ask_user 只在 `BroadcastSessionUpdate` 一条路径上投影成 activity，直连回合、工作流节点回合、会话查看器发起的回合都覆盖；`tool_call` awaiting=true 建卡，`tool_call_update` 的 complete 只收口不写答案，真实答案由 WS `session.answer_question` 回答成功后补写，迟到的答案允许从已 completed 的卡补一次；答案只写回提问卡 payload，不再补一条 `user_answer` 镜像行（卡片自身展示「你的答复」，多一行等于多弹一条消息，用户反馈 2026-12-11），收口时同步 `notifyTaskCard` 让看板派生徽标退场；failed/cancelled 按 cancelled 收口，回合终结（`EndSessionTurn`）再兜底收掉该会话所有 waiting 卡 —— 否则 harness 不发 tool update（Codex 取消）时，一张已不可能回答的卡会永久挡住输入框；② question 卡 id 用 `q-` + SHA-256(session_key + NUL + tool_use_id) 前 8 字节，`INSERT ... ON CONFLICT DO NOTHING` 保证同一 tool call 重复广播只有一张卡；Card 必须带 `RootID`，否则回答时无法解析对应 root 的 store；③ HumanGate 卡由 driver 在物化 waiting NodeRun 的同一事务里写入，id 固定 `wf:<nodeRunID>:human_waiting`，payload 存 prompt/graph_node_id/node_name/node_id；审批仍只走 `/api/tasks/{id}/human-gate`（D4），普通留言永不批准，决定后同一事务把卡改成 completed/cancelled 并记录 decision；④ 前端在 question/human_gate 分支必须先于 role 分支，否则会被渲染成普通 system/agent 气泡；⑤ `pendingTaskPrompt` 取最早一张 waiting 卡，输入框换成提示而不是禁用按钮，避免用户误以为留言能推进流程；⑥ 暂停 = 暂停当前任务/Run，不是替用户做审批决定，恢复后同一张卡继续可操作；⑦ 问答复用 AskUserQuestionCard，两处的问题结构、多选语义与提交状态必须是同一份实现，提交失败保持未提交以便重试。"
+    symptom: "会话里的 ask_user 只出现在会话查看器：任务对话里看不到问题，也没有回答入口；HumanGate 只在运行视图里能批准/驳回，任务对话里只有一行等待文字，用户不知道去哪里处理。现在 ask_user 与 HumanGate 审批统一在任务对话上方由 TaskPendingAskCard 承接（问题选项/多选/自定义答案；批准 / 驳回），待答提问不再阻塞输入框，但普通留言仍不能代替审批决定；暂停走任务 move，恢复后待办继续可操作。"
+    why: "用户明确要求「ask 这类可以选择的面板要正确传递到会话界面」「human gate 做一种类似 ask 的 UI 控件，普通消息输入被禁用，只能回复 gate 或者 stop」。必须保留：① ask_user 只在 `BroadcastSessionUpdate` 一条路径上投影成 activity，直连回合、工作流节点回合、会话查看器发起的回合都覆盖；`tool_call` awaiting=true 建卡，`tool_call_update` 的 complete 只收口不写答案，真实答案由 WS `session.answer_question` 回答成功后补写，迟到的答案允许从已 completed 的卡补一次；答案只写回提问卡 payload，不再补一条 `user_answer` 镜像行（卡片自身展示「你的答复」，多一行等于多弹一条消息，用户反馈 2026-12-11），收口时同步 `notifyTaskCard` 让看板派生徽标退场；failed/cancelled 按 cancelled 收口，回合终结（`EndSessionTurn`）再兜底收掉该会话所有 waiting 卡 —— 否则 harness 不发 tool update（Codex 取消）时，一张已不可能回答的卡会永久挡住输入框；② question 卡 id 用 `q-` + SHA-256(session_key + NUL + tool_use_id) 前 8 字节，`INSERT ... ON CONFLICT DO NOTHING` 保证同一 tool call 重复广播只有一张卡；Card 必须带 `RootID`，否则回答时无法解析对应 root 的 store；③ gate 等待的真值是 pending_asks 的 workflow_gate 审批待办（`workflowGatePendingAskID` 从 NodeRun 行派生 `pending-ask:wf-gate:<nodeRunID>`，重复物化不插第二条）+ RunflowNode（停在 awaiting_user）+ human_waiting 事件；活动流已退役，不再物化 human_gate 审批卡（G-WTQ），存量卡只读保留。批准/驳回经统一 pending-ask 端点（`AnswerWorkflowHumanGateApproval` → DecideWorkflowHumanGate），批准立即推进下游、驳回取消 Run 并阻塞未投递留言，普通留言永不批准，决定后广播任务更新；任务卡 pending_approval 由开放 pending_asks 派生（gate 优先于 question）；④ 前端在 question/human_gate 分支必须先于 role 分支，否则会被渲染成普通 system/agent 气泡；⑤ 待答提问不再阻塞输入框（G-WTQ）：提问与审批统一在对话上方由 TaskPendingAskCard 承接，审批仍需显式批准/驳回，避免用户误以为留言能推进流程；⑥ 暂停 = 暂停当前任务/Run（任务 move pause），不是替用户做审批决定，恢复后审批待办继续可操作；⑦ 问答复用 AskUserQuestionCard，两处的问题结构、多选语义与提交状态必须是同一份实现，提交失败保持未提交以便重试。"
     boundary: "只覆盖任务对话的 activity 投影、question/human_gate 卡渲染与回答/审批/暂停交互。不改 workflow 引擎/DAG/Loop/HumanGate 的语义与状态机（G-LE/G-LI），不改 Router 分派与直连执行器（G-LN/G-LP），不改会话查看器里提问卡的既有行为（只补提交失败不误标已提交）。本轮不实现「cancelled 任务原地重开」与对话式排队留言的可撤销 UI。"
     files:
       - server/internal/api/appcontext_broadcast.go
@@ -8648,7 +8648,7 @@ groups:
       - 'server/internal/api/appcontext_notify.go:func askUserToolStatusClosed('
       - 'server/internal/api/ws.go:h.AppContext.markTaskQuestionAnswered(ctx, rootID, key, toolUseID, answers)'
       - 'server/internal/kanban/workflow_driver.go:func (s *Service) advanceWorkflowHumanGate('
-      - 'server/internal/kanban/task_store_workflow_human_gate.go:gateID := "wf:" + runflowNode.ID + ":human_waiting"'
+      - 'server/internal/kanban/pending_ask_workflow_gate.go:func workflowGatePendingAskID(nodeRunID string) string { return "pending-ask:wf-gate:" + nodeRunID }'
       # G-WTQ：待答提问不再阻塞输入框；提问/审批统一在对话上方由 TaskPendingAskCard 承接。
       - 'web/src/components/task/TaskPendingAskCard.tsx:data-testid="task-pending-ask"'
       - 'web/src/components/task/TaskDetailPanel.tsx:<TaskPendingAskCard'
@@ -8936,7 +8936,7 @@ groups:
       - 'server/internal/api/http_tasks.go:AgentMode          string `json:"agent_mode"`'
       - 'server/internal/kanban/activity_service_ports.go:type TurnSelection struct {'
       - 'server/internal/kanban/activity_service.go:func (s *ActivityService) QueueUserActivityWithSelection(ctx context.Context, taskID, body, choice string, versionID *string, selection TurnSelection) (*TaskActivity, error) {'
-      - 'server/internal/kanban/service_tasks.go:selection := TurnSelection{'
+      - 'server/internal/kanban/service_tasks.go:activitySvc.PostTaskMessage(ctx, TaskMessageInput{'
       - 'web/src/components/app/TaskInlineEditPanel.tsx:<AgentSelector'
       - 'web/src/components/app/TaskInlineEditPanel.tsx:model={taskInlineEdit.model}'
       - 'web/src/components/app/TaskInlineEditPanel.tsx:effort={taskInlineEdit.effort}'
@@ -9435,7 +9435,7 @@ groups:
     title: Router 运行期事件证据 brief 与确定性里程碑汇报
     kind: feature
     symptom: "T7 已经能让 coordinate 消费 Run 结束/失败/gate 等待/停摆/启动对账事件，但事件回合拿到的 SituationBrief 仍是用户留言那一套：LatestRun 是任务当前最新 Run（旧事件会拿新 Run 的节点顶替）、Workflows 列着可开的新执行、没有任何节点输出证据，模型只能凭事件类型编汇报；同时运行期 say 没有确定活动标识，重复应用同一决策会插出第二条可见汇报，甚至可能把旧 Run 的结果活动改写掉。"
-    why: "用户 2026-11-18 授权的 R1 计划（T8）要求汇报必须可追溯到真实节点结果。上游没有这条链路，必须保留：① 事件 brief 只读 `event.RunID` 那个 Run 的节点证据（`WorkflowRunByID` + `ListWorkflowNodeRuns`），并把 `LatestRun`/`ActiveExecution`/`Workflows` 置空——运行期动作本来就不许开新执行，给出别的 Run 或 workflow 目录只会让模型把汇报写错对象；Run 不存在时写 `run_status=missing` 与未验证项；② 证据有界：节点按 failed→waiting_user→running→queued→pending→cancelled→success 取前 20，输出摘要复用 `nodeRunOutputSummary` 截 800 字节、错误摘要 500 字节，事件载荷只保留白名单键、单值 500 字节、整包 2KB，任何裁剪都置 `Truncated` 并把省略数写出来；未验证项（终态任务下的非终态节点、成功无输出、失败无错误、停摆事件不宣告失败、gate 事件缺 waiting_user 节点、完成事件无成功节点）给模型直读，24KB 紧急裁剪后仍保留「还有 N 条」标记；③ 预算随 brief 下发（每条原始留言 ≤3 回合、链深度 ≤3），模型能自己看到还剩几轮；④ 运行期 say/ask_user 用确定 effect ID（`act-rtev-<sha256(decisionID:seq) 前 20>` + `InsertOrIgnore`），同一决策同一动作重复应用只落同一行、不广播第二条 created，`RunID` 恒为空、不写任务结果摘要，绝不通过任何方式绑成旧 Run 的结果活动；⑤ 运行期 say 默认 `purpose=progress`：工具默认值、模型只说话时合成的 say、应用层默认值三处都按事件语义改写，用户留言仍是 chat/reply；⑥ 事件回合不带 workflow 目录，所以 `router_run_workflow` 的目录可用性检查必须跳过事件 brief（`isRuntimeEventBrief`），让拒绝原因始终是运行期白名单那句「运行期事件回合不允许」，而不是误导性的「目录里没有这个 workflow」；⑦ 提示词补规则 11–14：只依据 brief.event/brief.evidence 汇报、未验证项按未验证描述、silent 必须说明理由、自然语言不输出 JSON/内部 ID。（2026-11-19 补）⑧ 生产端 `routerEventPayload` 自己写的摘要键（`nodes`/`nodes_truncated`/`workflow_id`/`revision`）是受控键：它们不进 brief 载荷（节点证据在 `brief.evidence` 里），也不得被判成越界截断 —— 否则每条真实事件都会多一句「载荷被截断」，把没被裁过的信息说成不全。"
+    why: "用户 2026-11-18 授权的 R1 计划（T8）要求汇报必须可追溯到真实节点结果。上游没有这条链路，必须保留：① 事件 brief 只读 `event.RunID` 那个 Run 的节点证据（`RunflowByID` + `ListRunflowNodes`），并把 `LatestRun`/`ActiveExecution`/`Workflows` 置空——运行期动作本来就不许开新执行，给出别的 Run 或 workflow 目录只会让模型把汇报写错对象；Run 不存在时写 `run_status=missing` 与未验证项；② 证据有界：节点按 failed→waiting_user→running→queued→pending→cancelled→success 取前 20，输出摘要复用 `runflowNodeOutputSummary` 截 800 字节、错误摘要 500 字节，事件载荷只保留白名单键、单值 500 字节、整包 2KB，任何裁剪都置 `Truncated` 并把省略数写出来；未验证项（终态任务下的非终态节点、成功无输出、失败无错误、停摆事件不宣告失败、gate 事件缺 waiting_user 节点、完成事件无成功节点）给模型直读，24KB 紧急裁剪后仍保留「还有 N 条」标记；③ 预算随 brief 下发（每条原始留言 ≤3 回合、链深度 ≤3），模型能自己看到还剩几轮；④ 启动动作（message_agent/run_workflow）占位仍用确定 effect ID（`act-rtev-<sha256(decisionID:seq) 前 20>` + `InsertOrIgnore`），重放复用同一占位行、不建第二行；say/ask_user 的回复行已随 S0-S12 退役 —— Router 回复只落会话转录，同一决策重复应用由决策游标（ClaimAppliedSeq）与同决策动作去重挡住，`RunID` 恒为空、不写任务结果摘要，绝不通过任何方式绑成旧 Run 的结果活动；⑤ 运行期 say 默认 `purpose=progress`：工具默认值、模型只说话时合成的 say、应用层默认值三处都按事件语义改写，用户留言仍是 chat/reply；⑥ 事件回合不带 workflow 目录，所以 `router_run_workflow` 的目录可用性检查必须跳过事件 brief（`isRuntimeEventBrief`），让拒绝原因始终是运行期白名单那句「运行期事件回合不允许」，而不是误导性的「目录里没有这个 workflow」；⑦ 提示词补规则 11–14：只依据 brief.event/brief.evidence 汇报、未验证项按未验证描述、silent 必须说明理由、自然语言不输出 JSON/内部 ID。（2026-11-19 补）⑧ 生产端 `routerEventPayload` 自己写的摘要键（`nodes`/`nodes_truncated`/`workflow_id`/`revision`）是受控键：它们不进 brief 载荷（节点证据在 `brief.evidence` 里），也不得被判成越界截断 —— 否则每条真实事件都会多一句「载荷被截断」，把没被裁过的信息说成不全。"
     boundary: "只做汇报侧：不产事件（T6）、不做消费循环/预算闸门（T7）、不改事件账本语义与 `router_event_*store/sources/coordinate` 行为、不启新 Run、不直连 agent、不 cancel/retry/审批/merge、不新增 HTTP 端点、不改前端与线上配置。用户留言回合的 brief、活动语义、结果摘要写入保持不变；`router_tools.go` 只在事件 brief 分支跳过目录检查并调整 say 默认 purpose。"
     files:
       - server/internal/kanban/router_event_brief.go
@@ -9468,8 +9468,7 @@ groups:
       - 'server/internal/kanban/router_brief.go:if trigger.Event != nil {'
       - 'server/internal/kanban/router_brief.go:Event    *RouterBriefEvent    `json:"event,omitempty"`'
       - 'server/internal/kanban/router_brief_cap.go:func trimRouterEventUnverified(brief *SituationBrief) bool {'
-      - 'server/internal/kanban/activity_route_reply.go:func routeEffectActivityID(decision *RouterDecision, action RouterAction) string {'
-      - 'server/internal/kanban/activity_route_reply.go:func (s *ActivityService) insertRouteReply(ctx context.Context, act *TaskActivity, deterministic bool) error {'
+      - 'server/internal/kanban/activity_route_reply.go:func routeLaunchEffectActivityID(decision *RouterDecision, action RouterAction) string {'
       - 'server/internal/kanban/activity_route_reply.go:if purpose == "" {'
       - 'server/internal/kanban/router_coordinate_turn.go:actions[i].Purpose = "progress"'
       - 'server/internal/kanban/router_tools_schema.go:func isRuntimeEventBrief(brief *SituationBrief) bool {'
@@ -9538,7 +9537,7 @@ groups:
       - e2e/test_task_router_coordinate_fixtures.py
     anchors:
       - 'e2e/test_task_router_coordinate.py:ONLINE_PORT = 7331'
-      - 'e2e/test_task_router_coordinate_common.py:self.uri = f"file:{urllib.parse.quote(path)}?mode=ro"'
+      - 'e2e/test_task_router_coordinate_common.py:self.conn = sqlite3.connect(f"file:{quoted}?mode=ro", uri=True)'
       - 'e2e/test_task_router_coordinate_ab.py:def scenario_a(client, db, fixture_versions):'
       - 'e2e/test_task_router_coordinate_cd.py:def scenario_d(client, db, fixture_versions, iso_root, iso_port, repo):'
 
@@ -9997,10 +9996,10 @@ groups:
 
   # ── Router：用户答复回填停住的 Agent 节点（answer_waiting_node） ──
   - id: G-MT
-    title: 用户答复真正落进停住的 Agent 节点（router_answer_ask = 带答复重跑 + 可见回执）
+    title: 用户答复真正落进停住的 Agent 节点（router_answer_ask = 带答复重跑、重放幂等、失败可见）
     kind: feature
     symptom: "线上 task_2ea72d70e560f8e3：节点 `input` 因为「选 A 还是 B」停在 waiting_user，用户回「我希望是A」，Router 回一句「（已转交，无其他动作。）」，此后什么都没有发生。两个结构性缺口叠加：`deliver_to_active_run` 的投递只在节点回合**结束**时由 `reconcileWorkflowCommentsAfterNodeRun` 消费（还要求该行 NodeRunSuccess），停住的节点没有在跑的回合，留言永远等不到投递；`POST .../retry` 能重开 waiting_user 节点但不带任何消息，用户答了也没人看。G-MR 修掉「假动作」之后模型只能诚实地报「无法转交：……请改用 retry / 直接说明」，答复依然进不了节点 —— 这就是用户 2026-11-19 指出的「仍然存在的产品缺口」。"
-    why: "必须保留：① 答复 = attempt+1 的**带消息重跑**，不是投递：新 NodeRun 继承原行的 SessionKey（接得上该节点自己的上下文）并把答复写进 `Input[\"user_answer\"]`（附 `user_answer_activity_id` 溯源），之后走既有生命周期（worktree → 单回合 → envelope → 终态投影 → 下游推进）—— 不新增执行路径，也不绕过引擎。② 目标解析唯一且宁缺毋滥：工具在**当轮**就把 NodeRunID 钉进动作，apply 只认这个 ID（回合之间状态可能已变，到时再挑会挑到别的节点）；多个候选且没给 node_id 时报错列出候选，绝不扇出、绝不猜。③ 「停没停」以 Run 投影为准：NodeRun 重试不改写原行，历史行会永久停在旧状态，只认最新行 pending 且处于 awaiting-user 才允许答复（否则答复过的节点会被反复当成候选）。④ 幂等必须早于任何「目标还能不能答复」判定 —— apply 成功而游标没推进的重放，原节点已不在待答复状态，晚一步判就会报错。判据本身见 G-WF：按 `user_answer_activity_id` 判同一答复，`PrevAttemptID` 后继行判据已被证伪（会吞掉新答复）。⑤ 可见回执：占位回复原地改写成「已把你的答复交给「X」节点，正在带着答复重跑。」，失败落 failed 并显示原因 —— 用户抱怨的正是「转交了但什么都没发生」，静默成功与静默失败都不可接受。⑥ 闸门必须在**工具里**：handler 错误以 ErrorResult 回给模型，模型当轮就能改口问用户；而回合后的 `validateRouterActions` 拒绝会触发破坏性的 fallbackRoute（冻结当前 Run）。运行期事件回合在闸门之前短路，让 `validateRuntimeEventActions` 去说「这类回合根本不允许执行类动作」。⑦ HumanGate 不走这条路：审批只能 approve/reject，普通答复不能代替。"
+    why: "必须保留：① 答复 = attempt+1 的**带消息重跑**，不是投递：新 NodeRun 继承原行的 SessionKey（接得上该节点自己的上下文）并把答复写进 `Input[\"user_answer\"]`（附 `user_answer_activity_id` 溯源），之后走既有生命周期（worktree → 单回合 → envelope → 终态投影 → 下游推进）—— 不新增执行路径，也不绕过引擎。② 目标解析唯一且宁缺毋滥：工具在**当轮**就把 NodeRunID 钉进动作，apply 只认这个 ID（回合之间状态可能已变，到时再挑会挑到别的节点）；多个候选且没给 node_id 时报错列出候选，绝不扇出、绝不猜。③ 「停没停」以 Run 投影为准：NodeRun 重试不改写原行，历史行会永久停在旧状态，只认最新行 pending 且处于 awaiting-user 才允许答复（否则答复过的节点会被反复当成候选）。④ 幂等必须早于任何「目标还能不能答复」判定 —— apply 成功而游标没推进的重放，原节点已不在待答复状态，晚一步判就会报错。判据本身见 G-WF：按 `user_answer_activity_id` 判同一答复，`PrevAttemptID` 后继行判据已被证伪（会吞掉新答复）。⑤ 回执不再落行（随 say 回执退役，G-WTQ）：成功时占位行不被回执改写、重放不落行也不伪造「正在重跑」（端口按答复 ID 幂等收口），失败落 failed 并显示原因 —— 用户抱怨的正是「转交了但什么都没发生」，静默成功与静默失败都不可接受。⑥ 闸门必须在**工具里**：handler 错误以 ErrorResult 回给模型，模型当轮就能改口问用户；而回合后的 `validateRouterActions` 拒绝会触发破坏性的 fallbackRoute（冻结当前 Run）。运行期事件回合在闸门之前短路，让 `validateRuntimeEventActions` 去说「这类回合根本不允许执行类动作」。⑦ HumanGate 不走这条路：审批只能 approve/reject，普通答复不能代替。"
     boundary: "不做「把留言投递进正在运行的回合」（直递与 steer 已随计划 24 章退役，投递只覆盖活动/排队节点）；不覆盖 loop 内部节点（与既有「loop 内 human_gate 拒绝」一致）；不改 retry 端点语义、不改 coordinate 的动作白名单/预算（运行期事件回合明确拒绝该动作）；不新增 HTTP 端点；不改生产 `router.mode`。不宣称答复能让节点必然成功 —— 节点仍可能再次停住/blocked，答复只是给了它一次带上下文的重跑；也不保证会话上下文完整（SessionKey 沿用原行，若原会话已被清理则退化为新会话）。"
     files:
       - server/internal/kanban/router_types.go
@@ -10041,14 +10040,14 @@ groups:
       - 'server/internal/kanban/task_store_workflow_runtime.go:next.Input["user_answer"] = strings.TrimSpace(answer)'
       - 'server/internal/kanban/workflow_node_executor.go:prompt = withUserAnswerPrompt(ctx, store, runflowNode, prompt)'
       - 'server/internal/kanban/workflow_node_executor.go:func withUserAnswerPrompt(ctx context.Context, store *TaskStore, runflowNode RunflowNode, prompt string) string {'
-      - 'server/internal/kanban/activity_route_deliver.go:notice = fmt.Sprintf("已把你的答复交给「%s」节点，正在带着答复重跑。", answered.NodeID)'
+      - 'server/internal/kanban/activity_route_deliver.go:answerer.AnswerWaitingWorkflowNodeWithSession(ctx, task.RootID, task.ID,'
       - 'server/internal/kanban/activity_service_ports.go:AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID, runflowNodeID, body, activityID string) (RunflowNode, bool, error)'
       - 'server/internal/kanban/service_activities.go:svc.SetNodeAnswerer(s)'
       - 'server/internal/kanban/router_prompt.md:router_answer_ask(ask_id, answers?, body?, node_id?, session_key?, reason?)'
       - 'server/internal/kanban/router_tools_answer_test.go:func TestRouterAnswerWaitingNodeToolGate(t *testing.T) {'
       - 'server/internal/kanban/router_tools_answer_test.go:t.Run("single_waiting_node_is_recorded"'
       - 'server/internal/kanban/workflow_node_answer_test.go:func TestAnswerWaitingNodeRetriesWithAnswer(t *testing.T) {'
-      - 'server/internal/kanban/activity_route_answer_test.go:func TestApplyRouteAnswerWaitingNodeRendersConfirmation(t *testing.T) {'
+      - 'server/internal/kanban/activity_route_answer_test.go:func TestApplyRouteAnswerWaitingNodeHandsAnswerToNode(t *testing.T) {'
       - 'e2e/test_task_router_answer.py:if ":7331" in args.base:'
 
   # ── 执行历史审计：worker 无工作流库降级 + Router brief 不截断需求 + 删卡级联 + Router 结果日志 ──
@@ -10276,7 +10275,7 @@ groups:
     title: 末端 human_gate 不允许做最后节点；审批卡说明「在批什么」并接受附言交给 Router
     kind: fix
     symptom: "用户 2026-11-19 对任务 #88「收尾」的任务详情面板逐条报告：① 整轮已经跑完，末尾还挂着一个人工确认，卡片上什么都不说，用户「都不知道要我审批什么」，而任务本身有自己的完成按钮，多这一步毫无意义；② 卡片没有额外的输入口，只有批准 / 驳回；③ 同一屏里占位回复显示「等待你处理」、审批状态却是「已完成」，两处口径冲突；④ 运行汇报被折叠起来，用户看不到流程跑到哪一步。现场数据：`workflow-new-feature:v1` 的图是 input→plan→implement→verify(human_gate)，verify 就是最后一个节点。"
-    why: "必须保留：① 定义期规则 `ValidateWorkflowDefinitionForAuthoring` 拒绝「human_gate 没有出边」，只挂在草稿创建 / 更新与 typed patch 校验上；**不能**进 `ValidateWorkflowDefinition` —— 已发布的 `workflow-new-feature:v1` 必须仍然能建 Run。前端画布 `validateWorkflowGraph` 镜像同一条规则（用户在画布上连完就该看到红字，而不是保存时才被服务端拒绝）。② 运行期兼容：`engine` 看见末端 gate 时由 `autoPassTerminalGate` 直接以 success 收尾（输出带 `auto_approved:true`，不写等待卡、不写假「已批准」气泡）；升级前已经停在 waiting_user 的末端 gate 由 driver 每次推进前的 `healParkedTerminalGates` 与启动对账的 `hasParkedTerminalHumanGate` 唤醒收尾，`AutoApproveTerminalHumanGate` 在同一事务里 CAS 节点行、合并 run 投影、补事件、把审批卡结算成 completed（payload 带 auto_approved）。③ 审批卡内容由 `gateActivityPayload` 生成：`node_name`（缺名字回落节点 id）+ `prompt` + `upstream`（入边节点的 `nodeRunOutputSummary`，没有产出的跳过），前端 `TaskHumanGateCard` 渲染节点名、上游产出摘要与自动通过标记。④ 卡片内附言：`HumanGateInput.note` 随批准提交，后端 `ResolveWorkflowHumanGate` 只对 approve 且非空附言走 `QueueUserActivity` 落成排队用户留言，等这一轮真的 `StatusSuccess` 收尾后由 `dispatchQueuedGateNote` → `DispatchQueuedUserActivity` 交给 Router 决定下一轮；失败/取消的回合附言留在队列、不假装执行；驳回永不排队。⑤ 展示层：同一 Run 有等待中的审批卡时，`visibleConversationActivities` 隐藏那条 waiting_user 的占位回复（#88 的两张冲突卡），gate 结算后占位回复回到结果行；审批等待态文案改为「待你审批」；运行汇报不再折叠，改为按时间平铺 + 浅色「运行汇报」标记。"
+    why: "必须保留：① 定义期规则 `ValidateWorkflowDefinitionForAuthoring` 拒绝「human_gate 没有出边」，只挂在草稿创建 / 更新与 typed patch 校验上；**不能**进 `ValidateWorkflowDefinition` —— 已发布的 `workflow-new-feature:v1` 必须仍然能建 Run。前端画布 `validateWorkflowGraph` 镜像同一条规则（用户在画布上连完就该看到红字，而不是保存时才被服务端拒绝）。② 运行期兼容：`engine` 看见末端 gate 时由 `autoPassTerminalGate` 直接以 success 收尾（输出带 `auto_approved:true`，不写等待卡、不写假「已批准」气泡）；升级前已经停在 waiting_user 的末端 gate 由 driver 每次推进前的 `healParkedTerminalGates` 与启动对账的 `hasParkedTerminalHumanGate` 唤醒收尾，`AutoApproveTerminalHumanGate` 在同一事务里 CAS 节点行、合并 run 投影、补事件、把审批卡结算成 completed（payload 带 auto_approved）。③ 审批待办内容由 `ensureWorkflowGatePendingAsk` 冻结：`node_id` + `node_name` + `prompt` + `upstream`（`upstreamOutputSummaries` 取入边节点的 `runflowNodeOutputSummary`，没有产出整键省略），随待办冻结，卡片与统一端点都不必回查运行视图或工作流图。④ 审批附言：`note` 随批准提交，`ResolveWorkflowHumanGateAs` 只对 approve 且非空附言经 `PostTaskMessage` 入队（source 标 `workflow-gate:<nodeRunID>`、幂等键用调用方 commentID），真值是 message_queue 的一行、不再落活动占位行；先排队再唤醒 —— 这一轮可能在请求返回前就结算，结算钩子才是唯一投递点，成功收尾后由 `dispatchQueuedGateNote` 派发（route 模式下交给 Router 决定下一轮）；失败/取消的回合附言留在队列、不假装执行；驳回没有「下一轮」，附言不排队并阻塞未投递留言。⑤ 展示层：gate 等待不再物化审批卡，#88 的两张冲突卡（审批状态 vs 占位回复）的结构性来源已消除；审批可见性由 `task.pendingApprovalGate` 文案（「有审批等你处理」）与 pending_asks 派生的 pending_approval 徽标承接（G-WTQ）。"
     boundary: "不改 D4（普通留言永远不能批准/驳回）；不新增 Router 动作 —— 附言复用既有用户留言通道；不迁移历史任务、不重发旧工作流版本（旧版本靠运行期自动放行）；不改 gate 的幂等与 409 语义；不做运行视图重构与虚拟化改动；`auto_approved` 只影响展示与审计，不写用户决定证据；队列里多条附言只在这一轮收尾时派发最早一条，其余留到下一次收尾（不丢、不并发派发）；`ValidateWorkflowDefinition` 保持宽松，旧版本创建 Run 的能力不能被定义期规则收紧。"
     files:
       - server/internal/kanban/workflow_validate.go
@@ -10312,10 +10311,10 @@ groups:
       - 'server/internal/kanban/workflow_driver.go:if healed, err := s.healParkedTerminalGates(ctx, store, run); err != nil {'
       - 'server/internal/kanban/task_store_workflow_human_gate.go:func (s *TaskStore) AutoApproveTerminalHumanGate(ctx context.Context, run *Runflow, runflowNode RunflowNode) (RunflowNode, bool, error) {'
       - 'server/internal/kanban/workflow_recovery.go:if run, err := store.RunflowByID(ctx, b.runID); err == nil && hasParkedTerminalHumanGate(run) {'
-      - 'server/internal/kanban/workflow_human_gate_payload.go:func gateActivityPayload(run *Runflow, node WorkflowNode, nr RunflowNode) (string, error) {'
-      - 'server/internal/kanban/workflow_human_gate_payload.go:payload["upstream"] = upstream'
+      - 'server/internal/kanban/workflow_human_gate_payload.go:func upstreamOutputSummaries(run *Runflow, nodeID string) []map[string]string {'
+      - 'server/internal/kanban/pending_ask_workflow_gate.go:payload["upstream"] = upstream'
       - 'server/internal/kanban/workflow_human_gate.go:func (s *Service) ResolveWorkflowHumanGate(ctx context.Context, rootID, taskID, nodeID, decision, commentID, note string) (RunflowNode, error) {'
-      - 'server/internal/kanban/workflow_human_gate.go:activitySvc.QueueUserActivity(ctx, run.TaskID, trimmed, CommentWorkflowChoiceEmpty, nil)'
+      - 'server/internal/kanban/workflow_human_gate.go:"workflow-gate:" + runflowNode.ID'
       - 'server/internal/kanban/service_gate_note.go:func (s *Service) dispatchQueuedGateNote(ctx context.Context, store *TaskStore, run *Runflow) {'
       - 'server/internal/api/http_task_pending_ask_answer.go:type pendingAskAnswerRequest struct {'
       # G-WTQ：活动分类/类型胶囊退役；human_gate 待审批可见性改钉 pendingApprovalGate 文案。
@@ -10324,7 +10323,7 @@ groups:
       - 'web/src/shared/workflowModel.ts:人工确认（human_gate）节点 ${n.id} 不能是最后一个节点'
       - 'web/tests/workflow-canvas.test.ts:test("末端 human_gate 被画布校验拒绝：审批只能拦在执行中间"'
       - 'server/internal/kanban/workflow_terminal_gate_test.go:func TestAdvanceRunflowHealsParkedTerminalHumanGate(t *testing.T) {'
-      - 'server/internal/kanban/workflow_terminal_gate_test.go:func TestHumanGateApproveCarriesNoteAsUserMessage(t *testing.T) {'
+      - 'server/internal/kanban/workflow_terminal_gate_test.go:func TestHumanGateApproveCarriesNoteAsTaskMessage(t *testing.T) {'
   - id: G-MZ
     title: 已结算的 Run（全节点终态）不再算「活动执行」，Router 不会把用户卡在「先结算 Run」
     kind: fix
@@ -11639,7 +11638,7 @@ groups:
       - server/internal/kanban/activity_store_test.go
     anchors:
       - 'server/internal/kanban/activity_route_reply.go:if purpose == "summary" && !summaryTriggerAllowed(decision.TriggerKind) {'
-      - 'server/internal/kanban/activity_route_say.go:if act.Purpose == "summary" {'
+      - 'server/internal/kanban/activity_route_say.go:if action.Purpose == "summary" {'
       - 'server/internal/kanban/activity_store.go:activityOrderBy'
       - 'server/internal/kanban/router_tools_specs.go:case "chat", "progress", "summary":'
       - 'server/internal/kanban/router_coordinate_turn.go:const routerEventTurnMaxAttempts = 3'
@@ -12976,7 +12975,7 @@ groups:
 
       - 'server/internal/kanban/service_activity_output_text.go:const maxStoredSummaryRunes = 1000'
       - 'server/internal/kanban/service_activity_output_text.go:return cutAtSentence(text, maxStoredSummaryRunes)'
-      - 'server/internal/kanban/activity_route_say.go:if act.Purpose == "chat" && !decisionHasHandoff(decision) {'
+      - 'server/internal/kanban/activity_route_say.go:if action.Purpose == "chat" && !decisionHasHandoff(decision) {'
       - 'server/internal/kanban/activity_route_reply.go:func decisionHasHandoff(decision *RouterDecision) bool {'
       - 'server/internal/kanban/activity_route_reply.go:func summaryTriggerAllowed(kind RouterTriggerKind) bool {'
       - 'server/internal/kanban/activity_route_reply.go:if purpose == "summary" && !summaryTriggerAllowed(decision.TriggerKind) {'
@@ -13395,7 +13394,7 @@ groups:
       - server/internal/kanban/session_follow_test.go
       - server/internal/api/appcontext_task_prompt_test.go
     anchors:
-      - 'server/internal/kanban/service_task_prompts.go:s.notifyTaskCard(ctx, question.TaskID)'
+      - 'server/internal/kanban/service_task_prompts.go:s.notifyTaskCard(ctx, ask.TaskID)'
       - 'server/internal/kanban/service.go:sessionFollowMu  sync.Mutex'
       - 'server/internal/kanban/service_session_follow.go:func sessionFollowKey(rootID, sessionKey string) string {'
       - 'server/internal/kanban/service_session_follow.go:func (s *Service) NoteSessionAnsweredQuestion(rootID, sessionKey string) {'
@@ -13426,8 +13425,8 @@ groups:
       `router_decisions.kinds`、回复行终态），不是实现细节；
       ③ A 必须等 `summary_source == "router"` 再判：兜底摘要是回合结束那一刻先落的占位，
       Router 结算回合实测晚 10–25 s 应用，早了会把占位当结论（第一版断言就栽在这里）；
-      ④ 提问卡载荷可能是顶层 `questions`，也可能是 adapter 原样透传的 `input`（JSON 字符串），
-      按前端 `AskUserQuestionCard.tsx::getAskUserQuestions` 同口径解析；
+      ④ 问题的落地状态直接读 pending_asks 真值行断言（`ask_status(db, ask_id)`：答复后为
+      delivered），不再解析提问卡载荷 —— 提问落的是待办，不是活动行；
       ⑤ 杀进程树取 `/proc/<pid>/task/*/children` 并集 —— Go 运行时从任意线程 fork，只看主线程
       会漏掉 CLI 子进程，模拟不出断电。
       测试 → 钉住什么（脚本自证，无 Go/Vitest 测试，kind=docs 豁免）：
@@ -13440,7 +13439,7 @@ groups:
       - e2e/test_router_turn_settle_follow_restart.py
     anchors:
       - 'e2e/test_router_turn_settle_follow.py:def summary_source(text):'
-      - 'e2e/test_router_turn_settle_follow.py:def payload_questions(payload):'
+      - 'e2e/test_router_turn_settle_follow.py:def ask_status(db, ask_id):'
       - 'e2e/test_router_turn_settle_follow.py:def scenario_a(client, db, opts):'
       - 'e2e/test_router_turn_settle_follow.py:def scenario_b(client, db, opts):'
       - 'e2e/test_router_turn_settle_follow.py:if ":7331" in opts.base:'
@@ -14592,8 +14591,7 @@ groups:
       - 'server/internal/kanban/service_turn_settled.go:payload["error"] = cutAtSentence(strings.TrimSpace(in.Error), turnSettledErrorRunes)'
       - 'server/internal/kanban/router_event_brief.go:"answered_question", "failed",'
 
-      - 'server/internal/kanban/router_progress_suppression_test.go:func TestTurnSettledProgressIsHiddenWhenSummaryExists(t *testing.T) {'
-      - 'server/internal/kanban/activity_route_say.go:hiddenReason == "" && state != nil && state.settleTurn && state.settleSummarySeen &&'
+      - 'server/internal/kanban/router_progress_suppression_test.go:func TestTurnSettledProgressAfterSummaryKeepsCardOnSummary(t *testing.T) {'
       - 'server/internal/kanban/service_turn_settled.go:func routerEventAllowsNoUserActivity(kind RouterEventKind) bool {'
       - 'server/internal/kanban/activity_route_apply.go:requires an originating user activity'
       - 'server/internal/kanban/activity_route_reply.go:func routeUserActivityID(userAct *TaskActivity) string {'
@@ -14870,7 +14868,7 @@ groups:
       ① `restoreStaleOutOfBandTasks` 必须先问 `sessionRunning`（本进程里还活着的
       会话一律不动，**尤其不能清标记** —— 清了之后回合收尾找不到 OOB 归属，任务
       再也回不到 `waiting_user`）；② `RecordTaskQuestion` 建新卡后收口同会话更早的
-      等待卡（`closeQuestionsBefore`），只动 `type=question`，不动 HumanGate；
+      等待提问（`EndOpenSessionQuestionAsksExceptToolCall`，保留当前工具调用），只动会话提问待办，不动 HumanGate；
       ③ 巡检回合（`routerTurnAllowsNoUserActivity` 的四类触发）被拒的动作折成
       `route-rejected:<decision>:<seq>` 的 attention 行，`InsertOrIgnore` 保证重放幂等。
       `router_prompt.md` 规则 11/12 已按同一口径订正（巡检回合用 `ask_user` 表达待拍板，
@@ -14887,7 +14885,7 @@ groups:
       - server/internal/kanban/router_inspection_turn_test.go
     anchors:
       - 'server/internal/kanban/service_recover_out_of_band.go:if s.sessionRunning(item.SessionKey) {'
-      - 'server/internal/kanban/service_task_prompts.go:if err := s.closeQuestionsBefore(ctx, store, activity.SessionKey, activity.CreatedAt, activity.ID); err != nil {'
+      - 'server/internal/kanban/service_task_prompts.go:asks.EndOpenSessionQuestionAsksExceptToolCall(ctx, in.SessionKey, in.ToolUseID, supersededByNewerQuestion)'
       - 'server/internal/kanban/service_task_prompts.go:const supersededByNewerQuestion = "已被更新的提问取代"'
       - 'server/internal/kanban/activity_route_apply.go:if noteErr := s.recordRejectedInspectionAction(ctx, decision, task, action); noteErr != nil {'
       - 'server/internal/kanban/activity_route_supervision.go:func (s *ActivityService) recordRejectedInspectionAction('
@@ -14903,7 +14901,7 @@ groups:
       03:21:57 的卡在两分钟后被重问，之后一直挂着）。
     why: |
       fork 侧新增语义，上游没有对应实现：运行期的收口（`RecordTaskQuestion` →
-      `closeQuestionsBefore`）只覆盖「新卡进来」那一刻，升级前已经存在的存量卡
+      `EndOpenSessionQuestionAsksExceptToolCall`）只覆盖「新卡进来」那一刻，升级前已经存在的存量卡
       没有任何路径会碰。`RecoverOnStartupForRoot` 里补一拍
       `closeSupersededQuestionsOnStartup`：`ListSupersededOpenQuestions` 找出同
       会话存在更晚提问、自己仍 `waiting_user` 的卡，用 `ResolvePrompt` 的 CAS 收成
@@ -15374,22 +15372,18 @@ groups:
       线上 #68 的四条待拍板事项就是这么漂走的：用户读完只能自己重打一遍，Router
       收不到「哪一项被拍成了什么」，下一轮继续问。
     why: |
-      fork 侧新增语义，上游没有对应实现。`applyRouteAskUser` 建完占位回复后调
-      `SetQuestionCard` 把同一行改成 `type=question` 并写入 `payload_json`
-      （`source=router`、`questions[].question/header/options[].label`，与会话里的
-      AskUserQuestionCard 同形 —— 两处共用同一个渲染组件，形状分叉就会一边能点、
-      一边点不动）；正文同时保留问题与选项，飞书通知和纯文本客户端读的是它。
-      `type=question` 一次给齐三样：卡片按钮、输入框锁（`pendingTaskPrompt` 只认
-      question / human_gate）、一个明确的作答入口 `AnswerQuestionCard` —— 答案经
-      `CreateUserReply` 落成一条绑定该卡的用户留言，卡片随后 CAS 收口并回写
-      `payload.answers`。顺序必须是先留言后收口（`CreateUserReply` 要求卡还停在
-      `waiting_user`）；中途失败时重试命中已有留言的幂等分支，不会写出第二条。
-      新卡落地前 `closeRouterQuestionsBefore` 只收口同一任务里更早的 Router 卡
-      （`session_key` 为空）：前端锁输入框读的是最早那张，旧卡留着用户就会点到过时
-      的问题（#104 的形态）；会话里的提问卡不动 —— 它们归会话事件管，关掉会让那个
-      Agent 永远等不到 tool_result。HTTP 入口 `POST /api/tasks/{id}/pending-asks/
-      {askId}/answer` 统一承接提问与审批的作答（提问 answer、审批 approve/reject，
-      caller token 一律 403），会话卡仍由 `ErrQuestionSessionBound` 拒掉（答案属于那个会话，走 WS）。
+      fork 侧新增语义，上游没有对应实现。`applyRouteAskUser` 把提问只落成 PendingAsk
+      （`source=router`、askID 由 `routerEventEffectID` 派生，重放幂等）：问题正文
+      已在 Router 会话转录里，提问卡只是「等你回答」的投影 —— 不再把活动行改成
+      `type=question`（迁移期占位回复行收口为 hidden）。答复经统一作答端点
+      `POST /api/tasks/{id}/pending-asks/{askId}/answer`（caller token 一律 403）
+      落成用户的下一条留言（message_queue 幂等键 `answer:<askID>`），Router 下一轮
+      读到；gate 分支（答复简报里仍有开放卡）走 `AnswerQuestionCardWithSource`
+      （`answered_by=router`）：新卡落待办、旧卡走旧路径，答复同样落成下一条用户留言。
+      新提问落地前收口同任务更早的 Router 待办（`EndOpenRouterQuestionAsksForTask`）：
+      前端读的是最早那条，旧待办不收就会让用户点到过期问题（#104 的形态）；会话里的
+      提问卡不动 —— 它们归会话事件管，关掉会让那个 Agent 永远等不到 tool_result。
+      会话卡仍由 `ErrQuestionSessionBound` 拒掉（答案属于那个会话，走 WS）。
       合上游时整组消失，症状原样回归。
     files:
       - server/internal/kanban/activity_router_questions.go
@@ -15406,9 +15400,9 @@ groups:
       - server/internal/kanban/router_turn_settled_test.go
       - server/internal/kanban/router_prompt_guidance_test.go
     anchors:
-      - 'server/internal/kanban/activity_route_apply.go:if err := s.activities.SetQuestionCard(ctx, act.ID, payloadJSON); err != nil {'
+      - 'server/internal/kanban/activity_route_apply.go:ask, err := s.createRouterQuestionAsk(ctx, task, decision.ID, action.Seq, question, action.Options)'
       - 'server/internal/kanban/service_turn_settled.go:const routerSettlementExcerptRunes = 4000'
-      - 'server/internal/kanban/activity_route_apply.go:"type": ActivityTypeQuestion, "payload_json": payloadJSON,'
+      - 'server/internal/kanban/activity_route_apply.go:s.AnswerQuestionCardWithSource(ctx, task.ID,'
       - 'server/internal/kanban/activity_router_questions.go:const routerQuestionSource = "router"'
       - 'server/internal/kanban/activity_router_questions.go:func (s *ActivityService) AnswerQuestionCard('
       - 'server/internal/kanban/activity_router_questions.go:if payload.Source != routerQuestionSource {'
@@ -16442,11 +16436,12 @@ groups:
       中间用「…（中间省略 N 字）…」并保留中段的要点行（结论段在头、待办在尾）。
       S4 只在一轮**没有实质变化**时把总结降级成 progress：零工具调用、系统发起
       （out_of_band=false）、未作答提问卡、且与卡片上那条字符三元组 Jaccard > 0.6
-      四条同时成立；漏降级优于误降级，卡片保持上一条实质结论。S5 让巡检类回合
-      （turn_stalled / task_orphaned / turn_interrupted）的重复汇报落库但标 hidden，
-      指纹 = 触发类 + 任务状态 + 归一化正文（去空白、去标点、小写），窗口 30 分钟，
-      并放行巡检回合的 router_silent（沉默没有副作用，拒掉只会更吵）。合上游丢了
-      会回到「卡片切在 IP 中间」与「同一条巡检刷屏」。
+      四条同时成立；漏降级优于误降级，卡片保持上一条实质结论。S5 的退役形态：say 行退役后巡检类回合
+      （turn_stalled / task_orphaned / turn_interrupted）的重复汇报根本不落库 ——
+      Router 仍会在会话里说一句「无变化」，但那只是转录里的一段话，巡检回合碰不到
+      卡片、没有任务侧副作用可判；去重口径（指纹 = 触发类 + 任务状态 + 归一化正文，
+      窗口 30 分钟）保留为纯函数回归，登记簿仍在装配线上，巡检回合的 router_silent
+      仍被接受。合上游丢了会回到「卡片切在 IP 中间」与「同一条巡检刷屏」。
     boundary: |
       不改提示词的总结契约与前端渲染（属 G-RK）。不做跨进程持久化：去重登记簿是进程内
       map，重启后第一次巡检重新可见一次。S4 判据缺证据（brief 解析失败、无上一条摘要）
@@ -16500,9 +16495,9 @@ groups:
       - server/internal/kanban/router_full_excerpt_test.go
       # TestTurnSettledRepeatedSummaryDoesNotOverwriteCard（零工具系统回合降级 / 跑过工具照写 / 用户刚说过话照写 / 作答后照写）与 TestTurnSettledDifferentSummaryStillWritesCard → 钉住 S4 四条判据同时成立才降级、不相干的总结照常写卡片。
       - server/internal/kanban/route_say_repetition_test.go
-      # TestInspectionDuplicateSayIsHidden / TestInspectionDedupeFingerprintAndWindow / TestInspectionSilentTurnIsAccepted → 钉住 S5 的 hidden 落地、指纹与 30 分钟窗口、巡检回合 silent 放行。
+      # TestInspectionSayWritesNoTaskSideEffects / TestInspectionDedupeFingerprintAndWindow / TestInspectionSilentTurnIsAccepted → 钉住 S5 的退役形态（巡检回合不碰卡片）、指纹与 30 分钟窗口、巡检回合 silent 放行。
       - server/internal/kanban/route_say_repetition_test.go
-      # TestProgressAfterSettlementSummaryIsHidden → 钉住 M1 通道在改用 hiddenReason 之后仍生效。
+      # TestTurnSettledProgressAfterSummaryKeepsCardOnSummary / TestTurnSettledProgressWithoutSummaryKeepsCardEmpty → 钉住 M1 的退役形态：结算回合卡片只认总结、进度不碰卡片。
       - server/internal/kanban/router_progress_suppression_test.go
     anchors:
       - 'server/internal/kanban/turn_summary.go:func cutAtSentence(text string, limit int) string {'
@@ -16519,8 +16514,6 @@ groups:
       - 'server/internal/kanban/inspection_dedupe.go:const inspectionDedupeWindow = 30 * time.Minute'
       - 'server/internal/kanban/inspection_dedupe.go:func (d *InspectionDedupe) Repeated(taskID, triggerKind, taskStatus, body string) bool {'
       - 'server/internal/kanban/activity_route_say.go:if action.Purpose == "summary" && demoteRepeatedSettlementSummary(decision, task, body) {'
-      - 'server/internal/kanban/activity_route_say.go:hiddenReason = "duplicate_inspection"'
-      - 'server/internal/kanban/activity_route_say.go:hiddenReason == "" && state != nil && state.settleTurn && state.settleSummarySeen &&'
       - 'server/internal/kanban/activity_service_ports.go:inspectionDedupe *InspectionDedupe'
       - 'server/internal/kanban/service_terminate.go:func (s *Service) inspectionDedupeRegistry() *InspectionDedupe {'
 
@@ -16530,7 +16523,7 @@ groups:
       - 'server/internal/kanban/router_full_excerpt_test.go:func TestBriefActivityExcerptKeepsLongChineseBody(t *testing.T) {'
       - 'server/internal/api/stream_hub_turn_excerpt_test.go:func TestPendingSnapshotKeepsFullTurnExcerpt(t *testing.T) {'
       - 'server/internal/kanban/route_say_repetition_test.go:func TestTurnSettledRepeatedSummaryDoesNotOverwriteCard(t *testing.T) {'
-      - 'server/internal/kanban/route_say_repetition_test.go:func TestInspectionDuplicateSayIsHidden(t *testing.T) {'
+      - 'server/internal/kanban/route_say_repetition_test.go:func TestInspectionSayWritesNoTaskSideEffects(t *testing.T) {'
       - 'server/internal/kanban/route_say_repetition_test.go:func TestInspectionSilentTurnIsAccepted(t *testing.T) {'
   - id: G-RK
     title: "结算总结的固定标签行与卡片摘要纯文本渲染"
@@ -16752,7 +16745,7 @@ groups:
       - server/internal/api/http_tasks_overview_card_parity_test.go
       - web/tests/task-card-router-marks.test.mjs
     tests:
-      # Go：router_ask 只认空 session_key，worker ask 不串源；最新提醒跳过 hidden；
+      # Go：router_ask 真值是仍开着的 Router 提问待办（pending_asks，source=router），worker/session ask 不进这个徽章；最新提醒由 last_error 与 runflow 失败事件派生；
       # 列表与单任务一致。API：overview 投影与卡片字段对齐。
       # Web：两种 ask 的 key/文案/图标不同，三档 severity 着色与 info 回退。
       - server/internal/kanban/task_card_prompts_test.go
@@ -16761,7 +16754,7 @@ groups:
     anchors:
       - 'server/internal/kanban/types.go:RouterAsk *TaskRouterAsk `json:"router_ask,omitempty"`'
       - 'server/internal/kanban/task_card_prompts.go:func (s *TaskStore) attachRouterAsk(ctx context.Context, tasks []Task) {'
-      - 'server/internal/kanban/task_card_prompts.go:AND type = ? AND status = ? AND COALESCE(session_key, '''') = '''''
+      - 'server/internal/kanban/task_card_prompts.go:AND kind = ? AND source = ? AND status IN (''pending'',''answering'')'
       - 'server/internal/api/http_task_overview.go:RouterAsk       *overviewRouterAsk       `json:"router_ask,omitempty"`'
       - 'web/src/components/task/routerAskModel.ts:key: "router_ask",'
       - 'web/src/components/task/TaskCardRows.tsx:data-testid="task-card-attention"'
@@ -20364,7 +20357,6 @@ groups:
       - 'server/internal/kanban/types.go:ActivityClassNeedsYou = "needs_you"'
       - 'server/internal/kanban/types.go:Class      string `json:"class,omitempty"`'
       - 'server/internal/kanban/activity_store.go:ALTER TABLE task_activities ADD COLUMN class'
-      - 'server/internal/kanban/task_card_prompts.go:(class = '''' OR class = ?)'
       - 'server/internal/kanban/service_completion_verifier_turn.go:ActivityClassProgress'
       - 'server/internal/kanban/router_turn_repair.go:const routerTurnRepairPrompt'
       - 'server/internal/kanban/router_service_route.go:rs.repairRejectedTurn(ctx, config, promptHash, brief, decision, validationErr)'
@@ -21572,7 +21564,7 @@ groups:
     title: 答复停住节点：目标解析折叠到最新尝试，幂等按答复活动判重，回执只说事实
     kind: fix
     symptom: "线上 kanban #152（task_70b63385ab1806ab / run-fa2cd15a62cdea74）：`execute` 节点两次 blocked 停在 waiting_user。用户两次在任务里给出新指令，Router 各产出一条 `answer_waiting_node` 决策、记为 applied，会话里还出现「已把你的答复交给「execute」节点，正在带着答复重跑。」，但节点没有第三次尝试、没有任何新回合。rdec_38981f52f1280b40（12-05T07:05Z）与 rdec_3b18f21f9ee1945d（12-06T05:32Z）都把 node_run_id 钉在陈旧行 …:execute::0:1。task_45be4eeb3c90c809 的同形数据说明这不是孤例。"
-    why: "必须保留：① Router 工具与 apply 端口解析答复目标时，历史等待行会永久停在 waiting_user，必须按节点折叠到 attempt 最大的当前尝试；绑定旧行会让服务把每条新答复当成上一次的重放。② 幂等只认 `input.user_answer_activity_id == activityID`：G-MT 引入的 `PrevAttemptID == nodeRunID` 快捷判据本意是 apply 重放，但当工具递来陈旧 ID 时，它与「新答复」不可区分，会静默吞掉用户指令。③ 新尝试永远从当前最新尝试派生（会话、输入继承），陈旧显式 ID 在该节点投影仍 waiting_user 时向前解析；投影已离开 waiting_user 才明确失败。④ 回执只有 created=true 才说「正在带着答复重跑」，重放必须说「此前已交过」。合上游若覆盖这几处，答复会再次被静默吞掉或产生假回执。"
+    why: "必须保留：① Router 工具与 apply 端口解析答复目标时，历史等待行会永久停在 waiting_user，必须按节点折叠到 attempt 最大的当前尝试；绑定旧行会让服务把每条新答复当成上一次的重放。② 幂等只认 `input.user_answer_activity_id == activityID`：G-MT 引入的 `PrevAttemptID == nodeRunID` 快捷判据本意是 apply 重放，但当工具递来陈旧 ID 时，它与「新答复」不可区分，会静默吞掉用户指令。③ 新尝试永远从当前最新尝试派生（会话、输入继承），陈旧显式 ID 在该节点投影仍 waiting_user 时向前解析；投影已离开 waiting_user 才明确失败。④ 重放幂等：同一答复活动的重放返回既有行且 created=false，端口按答复 ID 幂等收口（回执行已随 say 回执退役，G-WTQ —— 重放不伪造「正在重跑」）。合上游若覆盖这几处，答复会再次被静默吞掉或产生假回执。"
     files:
       - server/internal/kanban/router_tools_answer.go
       - server/internal/kanban/router_tools_answer_test.go
@@ -21590,7 +21582,7 @@ groups:
       - 'server/internal/kanban/router_tools_answer.go:latest := make(map[string]RunflowNode)'
       - 'server/internal/kanban/workflow_node_answer.go:func latestAnswerableByNode('
       - 'server/internal/kanban/workflow_node_answer.go:if prior != nr.ID && (prior != "" || strings.TrimSpace(got) != activityID) {'
-      - 'server/internal/kanban/activity_route_deliver.go:此前已交过，重跑正在进行，无需重复提交。'
+      - 'server/internal/kanban/workflow_node_answer.go:if !created {'
       - 'server/internal/kanban/workflow_node_answer_test.go:func TestAnswerWaitingNodeSameTargetResumesNextQuestion'
       - 'server/internal/kanban/workflow_node_answer_test.go:func TestAnswerWaitingNodeRepeatedWaitingRowsCollapseToOneTarget'
       - 'server/internal/kanban/router_tools_answer_test.go:unique_row_binds_regardless_of_target_form'
@@ -21938,7 +21930,7 @@ groups:
       - server/internal/kanban/task_card_prompts.go:type TaskPendingApproval
       - server/internal/kanban/types.go:PendingApproval *TaskPendingApproval
       - server/internal/kanban/task_card_prompts.go:func (s *TaskStore) attachPendingApproval
-      - server/internal/kanban/task_card_prompts.go:func humanGateNodeName
+      - server/internal/kanban/task_card_prompts.go:func workflowGateApprovalNodeName
       - web/src/components/task/pendingApprovalModel.ts:export function taskPendingApprovalBadge
       - web/src/components/task/taskTodoModel.ts:taskPendingApprovalBadge(task)
       - web/src/app/realtimeWsTaskHandlers.ts:playNotificationSound("intervene")
@@ -21949,7 +21941,7 @@ groups:
     title: worker 原文与任务流彻底隔离（直连 / 工作流只展示转述）
     kind: feature
     symptom: "任务流里直接出现 worker 会话的原始长文（直连写 body、工作流结算写 summary + task.result_summary），后面又紧跟一条总结；Router 的收尾转述还会被旧节点原文遮住，前端 completed 态优先显示 summary。"
-    why: "必须保留：agent_reply 活动行 body 永不含 worker 原文，summary 只承载转述——工作流取 Router purpose=summary 发言经 CAS 压缩，直连取压缩器输出；没有转述时落结构化提示（尚未生成 / 生成失败），原文只留在会话转录。迁移期不能回填历史行（用户拍板「只隔离新写入」）。三处关键保护：applyRouteSay 对 purpose=summary 清空旧 summary，让终态回落到 Router 正文；压缩器用 CAS 只替换自己排队的占位，迟到结果不覆盖 Router；settleWorkflowReply 遇到 Purpose=summary 的行只推进状态。回合一直未结束时由 Router 用 router_read_session 简报实际进度（提示词规则 12）。合上游若丢失任何一处，原文会重新泄漏进任务卡或 Router 转述被旧摘要遮住。批次 3–5（ask 沉底、派发时序、重启分类）不在本组。"
+    why: "必须保留：agent_reply 活动行 body 永不含 worker 原文，summary 只承载转述——工作流取 Router purpose=summary 发言经 CAS 压缩，直连取压缩器输出；没有转述时落结构化提示（尚未生成 / 生成失败），原文只留在会话转录。迁移期不能回填历史行（用户拍板「只隔离新写入」）。三处关键保护：applyRouteSay 对 purpose=summary 无条件写任务结果摘要（节点原文截断只被结算轮总结覆盖，用户轮正文兜底走 recordReplySummaryIfActive、终态不写）；压缩器用 CAS 只替换自己排队的占位（期望值是结算写入的结构化兜底，不是原文），迟到结果不覆盖 Router；settleWorkflowReply 遇到 Purpose=summary 的行只推进状态。回合一直未结束时由 Router 用 router_read_session 简报实际进度（提示词规则 12）。合上游若丢失任何一处，原文会重新泄漏进任务卡或 Router 转述被旧摘要遮住。批次 3–5（ask 沉底、派发时序、重启分类）不在本组。"
     files:
       - server/internal/kanban/turn_summary.go
       - server/internal/kanban/activity_service_turns.go
@@ -21994,7 +21986,7 @@ groups:
       - server/internal/kanban/turn_summary.go:转述摘要尚未生成
       - server/internal/kanban/turn_summary.go:转述摘要生成失败
       - server/internal/kanban/activity_store.go:func (s *ActivityStore) ClearSummary
-      - server/internal/kanban/activity_route_say.go:s.activities.ClearSummary(ctx, act.ID)
+      - server/internal/kanban/activity_route_say.go:return s.tasks.UpdateTaskResultSummary(ctx, task.ID, body)
 
       - server/internal/kanban/service_activities.go:current.Purpose == "summary"
       - server/internal/kanban/service_activities_summary.go:func (t replySummaryTarget) acceptsCompressed
@@ -22845,7 +22837,7 @@ groups:
     title: "完成任务卡摘要只呈现一次：result_summary 权威、completion evidence 留详情"
     kind: fix
     symptom: "新完成的任务卡同时出现 result_summary 与 completion evidence attention 的同一长摘要，归档默认视图也重复铺开；用户难以判断哪条才是最终收尾。"
-    why: "完成摘要只应呈现一次；completion/verification 的结构化结论、报告与独立复核必须保留供审计与详情查看，不能为了去重删除、迁移或重写历史。实现只改默认卡片投影：证据行标为 diagnostic 并排除 completion-evidence 前缀，result_summary 保持权威。合上游丢失会恢复双写展示与长文本噪声。"
+    why: "完成摘要只应呈现一次；completion/verification 的结构化结论、报告与独立复核必须保留供审计与详情查看，不能为了去重删除、迁移或重写历史。实现只改默认卡片投影：完成提示行标 needs_you（唯一该发出卡片的完成提示），复核/证据行折叠进 diagnostic，result_summary 保持权威；G-WTQ 后卡片派生不再查 task_activities（pending_approval 由 pending_asks 派生、latest_attention 由 last_error 与 runflow 失败事件派生），旧的「排除 completion-evidence 前缀」查询护栏随查询退役。合上游丢失会恢复双写展示与长文本噪声。"
     files:
       - docs/archive/plans/2026-12-10-router-autonomous-task-management.md
       - docs/plans/README.md
@@ -22856,8 +22848,7 @@ groups:
       - server/internal/kanban/service_completion_summary_test.go
     anchors:
       - 'server/internal/kanban/service_completion.go:const completionEvidenceIDPrefix = "completion-evidence:"'
-      - 'server/internal/kanban/service_completion.go:Class:            ActivityClassDiagnostic,'
-      - 'server/internal/kanban/task_card_prompts.go:AND id NOT LIKE ?'
+      - 'server/internal/kanban/service_completion.go:Class:            ActivityClassNeedsYou,'
       - 'server/internal/kanban/service_completion_summary_test.go:func TestCompleteTaskCardShowsCompletionSummaryOnce(t *testing.T) {'
       - 'server/internal/kanban/service_completion_summary_test.go:func TestLegacyCompletionEvidenceDoesNotDuplicateCardSummary(t *testing.T) {'
       - 'server/internal/kanban/service_completion_summary_test.go:func TestCompleteTaskReplayKeepsSingleSummaryEntry(t *testing.T) {'
@@ -23950,11 +23941,13 @@ groups:
       Router 提问卡（pending_question，含可选项列表），router_ask_user
       补 answers 关卡分支（answered_by=router、可与执行动作同轮），
       pending 时 complete 必须同轮关卡（校验层硬拒）；⑫ 外部普通
-      user_message 派发前兜底关卡：正文精确覆盖开着卡某个选项完整文本
-      （不少于 8 rune）时先按 user 关卡并留痕，再走正常回合。#77 实证：
-      主控以普通文本答复 Router ask、任务随即收口，卡却停在 waiting，
-      web 端点选另一选项才补关——普通文本不自动关闭 open 卡、brief
-      不暴露待答卡时必然复发。合上游丢了会同时复发废话、
+      user_message 正文覆盖兜底关卡已退役（G-WTQ 279014c7）：普通文本里引用某个
+      选项不等于提交回答，派发时不再按 user 关卡留痕 —— 留言经持久投递进 Router
+      回合，brief 结构暴露待答问题（⑪），Router 补 answers 关卡分支（⑤，
+      answered_by=router）或继续处理；TestPlainUserMessageCoveringOptionLeavesCardOpen
+      钉住这个形态（卡保持开放直到被真正答复），closePendingQuestionByCoveringBody
+      作为无调用方死代码已删除（e7775e37），迁移期旧卡回退与关卡行为由现有测试
+      继续钉住。合上游丢了会同时复发废话、
       误判无进展、假完成、Ask 挂死、重复投递、CLI 403、以及不读会话
       冒充已读与 unknown 重复启动长任务。
     files:
@@ -24041,7 +24034,6 @@ groups:
       - 'server/internal/kanban/router_prompt.md:状态不明的节点在'
       - 'server/internal/kanban/router_brief.go:pending_question'
       - 'server/internal/kanban/router_action_turn_shape.go:isQuestionCloseAction'
-      - 'server/internal/kanban/activity_service_dispatch.go:closePendingQuestionByCoveringBody'
       - 'server/internal/kanban/router_progress_inject.go:attachPendingQuestion'
       - 'server/internal/kanban/router_pending_question_test.go:TestPlainUserMessageCoveringOptionLeavesCardOpen'
 
