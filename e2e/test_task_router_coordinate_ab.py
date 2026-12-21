@@ -5,7 +5,11 @@
 机械部分（HTTP/只读库/取证）在 `test_task_router_coordinate_common.py`，
 夹具定义在 `test_task_router_coordinate_fixtures.py`。
 
-判据一律「有库行/有决策/有活动」才算通过；任何跑不起来的子项写 blocked。
+判据一律「有库行/有决策/有对话回合」才算通过；任何跑不起来的子项写 blocked。
+
+G-WTQ 契约：用户留言走 POST /messages（message_queue 真值），对话历史经
+/router-session/transcript 可见，汇报文本的持久公开真值是决策详情里的 say
+动作正文；旧 /activities 活动行一律不再作为证据。
 """
 
 from __future__ import annotations
@@ -13,299 +17,191 @@ from __future__ import annotations
 import time
 
 from test_task_router_coordinate_common import (
-    activity_by_id,
-    activity_text,
+    DECISION_TIMEOUT,
+    SETTLE_TIMEOUT,
     clip,
-    evidence_activities,
     evidence_decisions,
     evidence_events,
     evidence_message_queue,
     evidence_nodes,
     has_internal_id,
-    node_by_id,
-    node_settled,
     nodes_all_settled,
-    is_router_effect,
     result,
+    say_bodies,
     wait_decision,
-    wait_effect_activity,
     wait_event_decision,
     wait_event_terminal,
     wait_for,
 )
 
-EXEC_TIMEOUT = 300
-SETTLE_TIMEOUT = 300
-DELIVERY_TIMEOUT = 60
-# message_queue 的结算态：留在队列但不再等投递。consumed/withdrawn/steer 结算
-# 直接删行，所以「行没了」也是归宿（G-WTQ：continue_requests 已退役）。
-QUEUE_SETTLED = ("needs_user", "blocked", "unknown")
+A_PROMPT = (
+    "帮我实现一个需求：统计本仓库里所有的 TODO 注释，按文件汇总数量，"
+    "把结果写进 todos.md。用 workflow 跑，跑完回我一句结果。"
+)
+
+B_PROMPT = (
+    "帮我重构 auth 模块的登录入口：拆出独立的凭证校验函数，补一个最小单测，"
+    "改完跑一遍测试确认没回归。用 workflow 跑，中途我会再发一条留言，"
+    "到时按我说的调整方向。"
+)
 
 
 def comment_home(db, task_id, comment_id):
-    """留言在 message_queue 的 node 通道归宿行（幂等键 `node:<comment_id>`）。"""
-    rows = [r for r in db.message_queue(task_id)
-            if r.get("idempotency_key") == "node:" + comment_id]
-    return rows[0] if rows else None
+    """send_to_node 投递给节点的那条留言落在哪（key `node:<message_id>`）。
+
+    投递完成后删行；返回 None = 已消费或没走节点通道。
+    """
+    for row in db.message_queue(task_id):
+        if row.get("idempotency_key") == "node:" + comment_id:
+            return row
+    return None
 
 
-def settle_and_report(client, db, task_id, user_activity_id, run_id=None):
-    """等 Run 结算事件 + 该事件回合写的汇报行；返回 (事件行, 决策, 汇报活动)。
+def settle_and_report(client, db, task_id, run_id):
+    """等 run 落定，取结算事件、事件决策、节点与汇报取证。
 
-    一条留言会先得到消息回合的 `say`（也是 purpose=progress），再得到事件回合的
-    确定性 effect 行。要先等事件决策落库，才能按 decision/effect 精确收窄。
+    旧契约里「主动汇报」的证据是 bound_user_activity_id 的 progress 活动行；
+    G-WTQ 后它的公开真值是 run_settled 决策 + 决策里的 say 动作正文。
     """
     event = wait_event_terminal(db, task_id, "run_settled", SETTLE_TIMEOUT, run_id=run_id)
     decision = wait_event_decision(client, task_id, "run_settled")
-    activity = wait_effect_activity(client, task_id, user_activity_id, decision.get("id"), SETTLE_TIMEOUT)
-    return event, decision, activity
+    nodes = client.node_runs(task_id)
+    node_ok = nodes_all_settled(nodes) and all(n.get("status") == "success" for n in nodes)
+    reports = say_bodies(client, task_id, decision.get("id"))
+    replies = [text for role, _kind, text in client.transcript_texts(task_id) if role == "assistant"]
+    report = {
+        "decision_id": decision.get("id"),
+        "status": decision.get("status"),
+        "say_bodies": [clip(body, 200) for body in reports],
+        "assistant_turns": len(replies),
+    }
+    return node_ok, nodes, event, decision, report
 
-# ── 场景 A：一次需求 → 执行 → 主动汇报 ──────────────────────────────────────
 
-
+# ── 场景 A：需求 → 执行 → 主动汇报 ─────────────────────────────────────────
 def scenario_a(client, db, fixture_versions):
+    """子项 A：一条需求 → 路由执行 workflow → 跑完主动汇报一句结果。"""
     started = time.time()
-    task_id = client.create_task("T10-A 需求→执行→汇报")
-    body = "请执行快速验证流程：这是 t10-quick 的一步式确认，跑完回我一句结果就行。"
-    user, _ = client.post_activity(task_id, body)
-    decision = wait_decision(client, task_id, user["id"])
-    detail = client.decision_detail(task_id, decision["id"])
-    kinds = set(decision.get("action_kinds") or [])
-    evidence = {
-        "task_id": task_id,
-        "request": {"body": body, "workflow_choice": "empty"},
-        "decision": {
-            "id": decision.get("id"),
-            "trigger_kind": decision.get("trigger_kind"),
-            "status": decision.get("status"),
-            "action_kinds": decision.get("action_kinds"),
-            "latency_ms": decision.get("latency_ms"),
-            "error": clip(decision.get("error") or ""),
-        },
-        "actions": [
-            {"kind": a.get("kind"), "workflow_id": a.get("workflow_id"), "body": clip(a.get("body") or ""),
-             "purpose": a.get("purpose")}
-            for a in (detail.get("actions") or [])
-        ],
-        "router_status": client.router_status(),
-    }
-    if "run_workflow" not in kinds:
-        evidence["node_runs"] = evidence_nodes(client.node_runs(task_id))
-        return result(
-            "A", False, evidence, int((time.time() - started) * 1000),
-            f"Router 没有选执行动作（action_kinds={sorted(kinds)}）；场景 A 需要一次真实执行。",
-        )
-    chosen = next(a for a in (detail.get("actions") or []) if a.get("kind") == "run_workflow")
-    nodes = wait_for(
-        lambda: client.node_runs(task_id),
-        lambda runs: nodes_all_settled(runs),
-        EXEC_TIMEOUT,
-        what="workflow node terminal",
-    )
-    nodes_after = client.node_runs(task_id)
-    run_ids = {n.get("runflow_id") for n in nodes_after}
-    run_id = next((i for i in sorted(run_ids) if i), "")
-    event, settle_decision, progress = settle_and_report(client, db, task_id, user["id"], run_id=run_id)
-    items_after = client.activities(task_id)
-    effect_rows = [a for a in items_after if is_router_effect(a)]
-    node_ok = nodes_after and all(n.get("status") == "success" for n in nodes_after)
-    evidence.update(
-        {
-            "chosen_workflow": chosen.get("workflow_id"),
-            "fixture_versions": fixture_versions,
-            "run_ids": sorted(i for i in run_ids if i),
-            "node_runs": evidence_nodes(nodes_after),
-            "router_events": evidence_events(db, task_id),
-            "settle_event": {
-                "id": event.get("id"), "kind": event.get("kind"), "status": event.get("status"),
-                "run_id": event.get("run_id"), "completed_at": event.get("completed_at"),
-                "last_error": clip(event.get("last_error") or ""),
-            },
-            "settle_decision": {
-                "id": settle_decision.get("id"),
-                "trigger_kind": settle_decision.get("trigger_kind"),
-                "trigger_ref": settle_decision.get("trigger_ref"),
-                "status": settle_decision.get("status"),
-                "action_kinds": settle_decision.get("action_kinds"),
-                "latency_ms": settle_decision.get("latency_ms"),
-                "error": clip(settle_decision.get("error") or ""),
-            },
-            "progress_activity": {
-                "id": progress.get("id"),
-                "purpose": progress.get("purpose"),
-                "runflow_id": progress.get("runflow_id") or "",
-                "reply_to_id": progress.get("reply_to_id"),
-                "status": progress.get("status"),
-                "body_excerpt": clip(activity_text(progress)),
-                "mentions_internal_id": has_internal_id(activity_text(progress)),
-            },
-            "router_effect_activity_ids": [a.get("id") for a in effect_rows],
-            "progress_activity_count": len(effect_rows),
-            "decisions": evidence_decisions(client, task_id),
-            "activities": evidence_activities(client, task_id),
-            "task_status": client.task(task_id).get("status"),
-        }
-    )
-    checks = {
-        "execution_succeeded": bool(node_ok),
-        "settle_event_done": event.get("status") == "done",
-        "settle_decision_applied": settle_decision.get("status") == "applied",
-        "settle_decision_is_event": (settle_decision.get("trigger_kind") or "").startswith("run_"),
-        "progress_reported_once": len(effect_rows) == 1,
-        "progress_run_id_empty": not (progress.get("runflow_id") or ""),
-        "progress_replies_to_user": progress.get("reply_to_id") == user["id"],
-        "progress_has_no_internal_id": not has_internal_id(activity_text(progress)),
-    }
-    evidence["checks"] = checks
-    passed = all(checks.values())
+    task_id = client.create_task("T10-A 需求→执行→主动汇报")
+    checks = {}
+    evidence = {"task_id": task_id}
+    error = ""
+    try:
+        user = client.post_message(task_id, A_PROMPT)
+        evidence["user_message"] = {"id": user.get("id"), "state": user.get("state"),
+                                    "body": clip(user.get("body"), 120)}
+        decision = wait_decision(client, task_id, user["id"])
+        kinds = set(decision.get("action_kinds") or [])
+        evidence["decision"] = {"id": decision.get("id"), "trigger_kind": decision.get("trigger_kind"),
+                                "status": decision.get("status"), "action_kinds": sorted(kinds)}
+        checks["message_decision_applied"] = decision.get("status") == "applied"
+        checks["decision_routes_workflow"] = "run_workflow" in kinds
+
+        if "run_workflow" in kinds:
+            run_id = wait_for(lambda: (db.run_ids(task_id) or [None])[0],
+                              lambda rid: rid is not None, DECISION_TIMEOUT, what="runflow row")
+            evidence["run_id"] = run_id
+            node_ok, nodes, event, settle, report = settle_and_report(client, db, task_id, run_id)
+            evidence["nodes"] = evidence_nodes(nodes)
+            evidence["settle_event"] = {"id": event.get("id"), "kind": event.get("kind"),
+                                        "status": event.get("status")}
+            evidence["settle_decision"] = {"id": settle.get("id"), "status": settle.get("status"),
+                                           "trigger_kind": settle.get("trigger_kind")}
+            evidence["report"] = report
+            checks["execution_succeeded"] = node_ok
+            checks["settle_event_done"] = event.get("status") == "done"
+            checks["settle_decision_applied"] = settle.get("status") == "applied"
+            checks["settle_decision_is_event"] = (settle.get("trigger_kind") or "").startswith("run_")
+            # 「只汇报一次」的新口径：run_settled 决策只有一条，且带动作正文。
+            settle_count = sum(1 for d in client.decisions(task_id)
+                               if d.get("trigger_kind") == "run_settled")
+            checks["report_decision_once"] = settle_count == 1
+            checks["report_has_say_action"] = any(report["say_bodies"])
+            checks["report_has_no_internal_id"] = not any(has_internal_id(b) for b in report["say_bodies"])
+            checks["conversation_has_replies"] = report["assistant_turns"] >= 1
+        else:
+            # 需求明确要求执行：没走 workflow 就是契约失败（模型直接答复不算达标）。
+            checks["execution_succeeded"] = False
+            evidence["note"] = "router did not choose run_workflow"
+    except TimeoutError as exc:
+        error = str(exc)
+        checks["timeout"] = False
+    except Exception as exc:  # noqa: BLE001 —— 验收脚本要把任何失败落成证据
+        error = f"{type(exc).__name__}: {exc}"
+        checks["error"] = False
+
+    evidence["decisions"] = evidence_decisions(client, task_id)
+    evidence["events"] = evidence_events(db, task_id)
+    passed = all(checks.values()) and not error
     notes = ""
     if not passed:
         notes = "未通过的判据：" + "、".join(k for k, v in checks.items() if not v)
     return result("A", passed, evidence, int((time.time() - started) * 1000), notes)
 
 
-# ── 场景 B：中途留言 → 有归宿 ──────────────────────────────────────────────
-
-
+# ── 场景 B：中途留言有归宿 ─────────────────────────────────────────────────
 def scenario_b(client, db, fixture_versions):
+    """子项 B：执行中途再发一条留言，Router 必须给它一个归宿。"""
     started = time.time()
-    task_id = client.create_task("T10-B 中途留言归宿")
-    body1 = "请执行快速验证流程，跑完回我一句结果。"
-    user1, _ = client.post_activity(task_id, body1)
-    decision1 = wait_decision(client, task_id, user1["id"])
-    evidence = {
-        "task_id": task_id,
-        "first_request": {"body": body1, "workflow_choice": "empty"},
-        "first_decision": {"id": decision1.get("id"), "status": decision1.get("status"),
-                           "action_kinds": decision1.get("action_kinds")},
-        "fixture_versions": fixture_versions,
-    }
+    task_id = client.create_task("T10-B 中途留言有归宿")
+    checks = {}
+    evidence = {"task_id": task_id}
+    error = ""
     try:
-        running = wait_for(
-            lambda: client.node_runs(task_id),
-            lambda runs: any(r.get("status") == "running" for r in runs),
-            90,
-            what="a node run enters running",
+        user = client.post_message(task_id, B_PROMPT)
+        wait_decision(client, task_id, user["id"])
+        run_id = wait_for(lambda: (db.run_ids(task_id) or [None])[0],
+                          lambda rid: rid is not None, DECISION_TIMEOUT, what="runflow row")
+        evidence["run_id"] = run_id
+
+        body2 = "先不用管那个问题，把 n2 的产物路径贴出来就行。"
+        user2 = client.post_message(task_id, body2)
+        evidence["user_message2"] = {"id": user2.get("id"), "state": user2.get("state"),
+                                     "body": clip(user2.get("body"), 120)}
+        decision2 = wait_decision(client, task_id, user2["id"])
+        kinds2 = set(decision2.get("action_kinds") or [])
+        evidence["decision2"] = {"id": decision2.get("id"), "status": decision2.get("status"),
+                                 "trigger_kind": decision2.get("trigger_kind"),
+                                 "action_kinds": sorted(kinds2),
+                                 "error": clip(decision2.get("error") or "")}
+        checks["delivered_decision_applied"] = decision2.get("status") == "applied"
+
+        # D-1 回归：任何派发路径都不得再因「agent required」失败。
+        checks["no_agent_required_regression"] = "agent required" not in (decision2.get("error") or "")
+
+        # 留言在对话面有身份：转录里出现 kind=user_message 的回合。
+        turns = client.transcript_texts(task_id)
+        user_turns = [text for role, kind, text in turns if role == "user" and kind == "user_message"]
+        evidence["user_turns"] = len(user_turns)
+        checks["message_visible_in_conversation"] = any(body2[:20] in text for text in user_turns)
+
+        # 归宿三选一：节点通道落过库（send_to_node）、被决策消费、对话面可见。
+        home = comment_home(db, task_id, user2["id"])
+        evidence["comment_home"] = home
+        evidence["comment_queue"] = evidence_message_queue(db, task_id)
+        queued_ids = {m.get("id") for m in client.messages(task_id)}
+        consumed = user2["id"] not in queued_ids
+        assistant_after = sum(1 for role, _k, _t in turns if role == "assistant")
+        checks["comment_has_home"] = home is not None or consumed or assistant_after >= 1
+        checks["no_silent_disappearance"] = (
+            decision2.get("status") == "applied"
+            and (consumed or home is not None or assistant_after >= 1)
         )
-    except TimeoutError as err:
-        evidence["error"] = clip(str(err), 400)
-        node = node_by_id(client.node_runs(task_id), "run") or {}
-        return result("B", False, evidence, int((time.time() - started) * 1000),
-                      "未能在节点运行中插入第二条留言（执行太快/没起来）；无法验证中途归宿。",
-                      status="blocked")
-    active = next(r for r in running if r.get("status") == "running")
-    body2 = "补充：完成后请顺带说明耗时。"
-    user2, placeholder2 = client.post_activity(task_id, body2)
-    decision2 = wait_decision(client, task_id, user2["id"])
-    detail2 = client.decision_detail(task_id, decision2["id"])
-    kinds2 = set(decision2.get("action_kinds") or [])
-    # 等整轮收尾后再读归宿，不能只看运行中快照。
-    try:
-        wait_for(
-            lambda: client.node_runs(task_id),
-            lambda runs: nodes_all_settled(runs),
-            EXEC_TIMEOUT,
-            what="node runs terminal after the second message",
-        )
-    except TimeoutError:
-        pass
-    items_after = client.activities(task_id)
-    user2_after = activity_by_id(items_after, user2["id"]) or {}
-    placeholder_after = activity_by_id(items_after, placeholder2.get("id")) or {}
-    # 中途留言的归宿：等它落定 —— steer/消费结算删行（已投递），或留在队列
-    # 结算态（needs_user/blocked/unknown）。等不到本身就是证据，进下面判据。
-    try:
-        home_row = wait_for(
-            lambda: comment_home(db, task_id, user2["id"]),
-            lambda row: row is None or row.get("state") in QUEUE_SETTLED,
-            DELIVERY_TIMEOUT,
-            what="second comment settles in message_queue",
-        )
-    except TimeoutError:
-        home_row = comment_home(db, task_id, user2["id"])
-    home_state = "delivered" if home_row is None else (home_row.get("state") or "")
-    visible_reply = next(
-        (a for a in items_after if a.get("role") == "agent" and a.get("reply_to_id") == user2["id"]), None
-    )
-    # 投递失败的新信号（G-WTQ）：attention 活动 —— 单条 `wf:comment:<id>:steer-unknown`、
-    # 批量 `wf:<node>:comments-not-delivered` / `:comments-needs-user`；
-    # 旧 `:delivery_failed` 活动与 continue_requests 终态已退役。
-    delivery_attention = next(
-        (a for a in items_after
-         if str(a.get("id", "")).endswith((":steer-unknown", ":comments-not-delivered", ":comments-needs-user"))),
-        None,
-    )
-    evidence.update(
-        {
-            "active_node_before_second_message": {
-                "node_id": active.get("id"), "graph_node_id": active.get("node_id"),
-                "status": active.get("status"), "session_key": active.get("session_key"),
-            },
-            "second_request": {"body": body2, "workflow_choice": "empty"},
-            "second_decision": {
-                "id": decision2.get("id"),
-                "trigger_kind": decision2.get("trigger_kind"),
-                "status": decision2.get("status"),
-                "action_kinds": decision2.get("action_kinds"),
-                "latency_ms": decision2.get("latency_ms"),
-                "error": clip(decision2.get("error") or ""),
-            },
-            "second_actions": [
-                {"kind": a.get("kind"), "body": clip(a.get("body") or ""), "reason": clip(a.get("reason") or "")}
-                for a in (detail2.get("actions") or [])
-            ],
-            "message_queue": evidence_message_queue(db, task_id),
-            "comment_home": {"state": home_state},
-            "user_activity_after": {
-                "id": user2_after.get("id"),
-                "runflow_id": user2_after.get("runflow_id") or "",
-                "node_id": user2_after.get("node_id") or "",
-            },
-            "placeholder_after": {
-                "id": placeholder_after.get("id"),
-                "hidden": bool(placeholder_after.get("hidden")),
-                "status": placeholder_after.get("status"),
-                "body_excerpt": clip(placeholder_after.get("body") or ""),
-            },
-            "visible_reply": None if visible_reply is None else {
-                "id": visible_reply.get("id"),
-                "purpose": visible_reply.get("purpose"),
-                "status": visible_reply.get("status"),
-                "body_excerpt": clip(visible_reply.get("body") or ""),
-            },
-            "delivery_attention": None if delivery_attention is None else {
-                "id": delivery_attention.get("id"),
-                "body_excerpt": clip(delivery_attention.get("body") or ""),
-            },
-            "router_events": evidence_events(db, task_id),
-            "activities": evidence_activities(client, task_id),
-        }
-    )
-    if "deliver_to_active_run" in kinds2:
-        settled = home_row is None or home_state in QUEUE_SETTLED
-        d1_regression = "agent required" in clip(decision2.get("error") or "") or "agent required" in clip(
-            (delivery_attention or {}).get("body") or ""
-        )
-        checks = {
-            "delivered_decision_applied": decision2.get("status") == "applied",
-            "comment_has_home": settled,
-            "no_agent_required_regression": not d1_regression,
-            "no_silent_disappearance": settled or visible_reply is not None,
-        }
-    else:
-        checks = {
-            "decision_applied": decision2.get("status") == "applied",
-            "no_silent_disappearance": visible_reply is not None or bool(user2_after.get("node_id")),
-            "no_agent_required_regression": "agent required" not in clip(
-                (delivery_attention or {}).get("body") or ""
-            ),
-        }
-    evidence["checks"] = checks
-    passed = all(checks.values())
+        evidence["nodes"] = evidence_nodes(client.node_runs(task_id))
+    except TimeoutError as exc:
+        error = str(exc)
+        checks["timeout"] = False
+    except Exception as exc:  # noqa: BLE001
+        error = f"{type(exc).__name__}: {exc}"
+        checks["error"] = False
+
+    evidence["decisions"] = evidence_decisions(client, task_id)
+    evidence["events"] = evidence_events(db, task_id)
+    passed = all(checks.values()) and not error
     notes = ""
     if not passed:
         notes = "未通过的判据：" + "、".join(k for k, v in checks.items() if not v)
     if checks.get("no_agent_required_regression") is False:
-        notes += "（D-1 回归：deliver 出现 agent required → 直接 BLOCKED）"
+        notes += "（D-1 回归：派发出现 agent required → 直接 BLOCKED）"
         return result("B", False, evidence, int((time.time() - started) * 1000), notes, status="blocked")
     return result("B", passed, evidence, int((time.time() - started) * 1000), notes)

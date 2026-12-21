@@ -3,6 +3,9 @@
 
 从 `test_task_router_coordinate_scenarios.py` 再拆一层（500 行硬线）。场景 D 只动
 `--iso-root` 自己的 pid/端口，并且每次停/起都核对线上 7331 的 health。
+
+G-WTQ 契约：对账快照取 message_queue / router_decisions / router_events / runflows；
+「主动汇报只一次」的真值是 run_settled/run_failed 决策唯一，不再有活动行。
 """
 
 from __future__ import annotations
@@ -12,11 +15,9 @@ import subprocess
 import time
 
 from test_task_router_coordinate_common import (
-    ApiError,
     clip,
     evidence_events,
     evidence_nodes,
-    is_router_effect,
     result,
     wait_decision,
     wait_for,
@@ -27,6 +28,7 @@ GATE_TIMEOUT = 240
 SETTLE_TIMEOUT = 300
 RESTART_CONVERGE_TIMEOUT = 180
 TERMINAL_EVENT = {"done", "failed", "skipped"}
+REPORT_KINDS = ("run_settled", "run_failed")
 
 
 # ── 场景 D：隔离进程重启对账 ───────────────────────────────────────────────
@@ -62,7 +64,7 @@ def iso_ctl(repo, root, port, action, timeout=900):
 def snapshot_task(db, task_id):
     return {
         "run_ids": db.run_ids(task_id),
-        "activity_ids": db.activity_ids(task_id),
+        "message_ids": db.message_ids(task_id),
         "decision_ids": db.decision_ids(task_id),
         "events": db.events(task_id),
     }
@@ -73,7 +75,7 @@ def scenario_d(client, db, fixture_versions, iso_root, iso_port, repo):
     started = time.time()
     task_id = client.create_task("T10-D 重启对账")
     body = "请执行快速验证流程，跑完回我一句结果。"
-    user, _ = client.post_activity(task_id, body)
+    user = client.post_message(task_id, body)
     decision = wait_decision(client, task_id, user["id"])
     evidence = {
         "task_id": task_id,
@@ -116,7 +118,7 @@ def scenario_d(client, db, fixture_versions, iso_root, iso_port, repo):
     before = snapshot_task(db, task_id)
     evidence["snapshot_before_restart"] = {
         "run_count": len(before["run_ids"]),
-        "activity_count": len(before["activity_ids"]),
+        "message_count": len(before["message_ids"]),
         "decision_count": len(before["decision_ids"]),
         "events": evidence_events(db, task_id),
         "pending_or_claimed": [
@@ -140,34 +142,25 @@ def scenario_d(client, db, fixture_versions, iso_root, iso_port, repo):
             break
         time.sleep(2.0)
     after = snapshot_task(db, task_id)
-    try:
-        effect_rows = [
-            a for a in client.activities(task_id)
-            if is_router_effect(a) and a.get("reply_to_id") == user["id"]
-        ]
-    except ApiError as err:
-        effect_rows = []
-        evidence["post_restart_activity_error"] = clip(str(err), 300)
     event_ids = [e.get("id") for e in after["events"]]
-    effect_ids = [a.get("id") for a in effect_rows]
-    effect_decisions = [a.get("router_decision_id") for a in effect_rows if a.get("router_decision_id")]
-    # 重启后允许新增的只有「确定性 effect 行」：任何别的活动都说明重启改写了既有结果。
-    added_ids = sorted(set(after["activity_ids"]) - set(before["activity_ids"]))
-    added_non_effect = [i for i in added_ids if not i.startswith("act-rtev-")]
+    # 汇报决策：重启对账不得把同一次结算汇报做成两条。
+    report_decisions = [d for d in client.decisions(task_id) if d.get("trigger_kind") in REPORT_KINDS]
+    report_ids = [d.get("id") for d in report_decisions]
+    added_messages = sorted(set(after["message_ids"]) - set(before["message_ids"]))
+    added_decisions = sorted(set(after["decision_ids"]) - set(before["decision_ids"]))
     evidence["snapshot_after_restart"] = {
         "run_count": len(after["run_ids"]),
-        "activity_count": len(after["activity_ids"]),
+        "message_count": len(after["message_ids"]),
         "decision_count": len(after["decision_ids"]),
         "events": evidence_events(db, task_id),
-        "effect_activity_count": len(effect_rows),
-        "effect_activities": [
-            {"id": a.get("id"), "purpose": a.get("purpose"), "status": a.get("status"),
-             "router_decision_id": a.get("router_decision_id"),
-             "body_excerpt": clip(a.get("body") or "")}
-            for a in effect_rows
+        "report_decision_count": len(report_decisions),
+        "report_decisions": [
+            {"id": d.get("id"), "trigger_kind": d.get("trigger_kind"), "status": d.get("status"),
+             "action_kinds": d.get("action_kinds")}
+            for d in report_decisions
         ],
-        "added_activity_ids": added_ids,
-        "added_non_effect_ids": added_non_effect,
+        "added_message_ids": added_messages,
+        "added_decision_ids": added_decisions,
         "online_health_after": client.health(),
         "router_status": client.router_status(),
     }
@@ -178,9 +171,8 @@ def scenario_d(client, db, fixture_versions, iso_root, iso_port, repo):
         ),
         "no_duplicate_event_rows": len(event_ids) == len(set(event_ids)),
         "no_new_run": len(after["run_ids"]) == len(before["run_ids"]),
-        "no_duplicate_effect_rows": len(effect_ids) == len(set(effect_ids)) and len(effect_rows) == 1,
-        "same_progress_decision_once": len(effect_decisions) == len(set(effect_decisions)),
-        "activity_set_only_grew_by_effect": not added_non_effect,
+        "report_decision_once": len(report_decisions) == 1 and len(report_ids) == len(set(report_ids)),
+        "no_new_message_rows": not added_messages,
         "online_health_200_after": client.health() == 200,
     }
     evidence["checks"] = checks

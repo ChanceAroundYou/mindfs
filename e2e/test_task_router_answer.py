@@ -11,7 +11,7 @@
 
 `--db` 可选：给了就额外核对事件账本（`runflow_events`）与 `execution_gen`，没给只按 HTTP 证据判。
 
-G-WTQ 唯一 Node 模型下的断言链路，任一不成立即失败：
+G-WTQ 契约下的断言链路（活动流已退役，留言/对话/账本是真值），任一不成立即失败：
 
 1. 夹具节点先停成 `status=pending` + `pending_reason=awaiting_answer`（Run 投影
    `node_states` 对齐到 pending；`waiting_user` 节点态已退役）；
@@ -21,9 +21,10 @@ G-WTQ 唯一 Node 模型下的断言链路，任一不成立即失败：
    复用同一 SessionKey、`input.user_answer` 带答复正文；`execution_gen` +1 只在
    DB（HTTP 不暴露），给了 `--db` 时核对；
 5. 该行带着答复重跑并成功，节点输出里出现用户选择的方案（答复真的进了 prompt）；
-6. 用户看得到事实回执：「已把你的答复交给「…」节点，正在带着答复重跑。」；
+6. 用户答复在对话面可见：Router 会话转录里有 kind=user_message 的回合含答复原话
+   （旧契约的「已把你的答复交给…」回执活动行已退役，不再作为证据）；
 7. 账本（给了 `--db` 时）：`node_retried` 事件的 payload 对得上
-   （reason=user_answer、answer_activity_id、answer_excerpt）；
+   （reason=user_answer、answer_activity_id=留言 ID、answer_excerpt）；
 8. 任务状态落在现役词表（pending/running/success/cancelled）：成功轮次待验收停
    `pending`，任务级 `waiting_user`/`paused` 已随 G-WTQ 退役。
 
@@ -51,7 +52,6 @@ WORKFLOW_ID = "gmt-answer"
 NODE_ID = "run"
 ANSWER = "我希望是A"
 CHOICE_MARK = "已按用户答复采用方案A"
-RECEIPT = "已把你的答复交给"
 
 NODE_PROMPT = (
     "这是 G-MT 隔离验收夹具。不要读取任何文件、不要调用任何工具、不要修改任何东西。\n"
@@ -112,7 +112,7 @@ def run_scenario(client, db, log):
     log(f"[task] {task_id}")
 
     # ① 用 specified 直接把流程跑起来（绕开 Router，保证首个回合是确定性的）。
-    client.post_activity(task_id, "请确认采用方案 A 还是方案 B。", choice="specified", version_id=version)
+    client.post_message(task_id, "请确认采用方案 A 还是方案 B。", choice="specified", version_id=version)
 
     # G-WTQ 唯一 Node 模型：节点停住 = status=pending + pending_reason=awaiting_answer
     # （waiting_user 节点态已退役，等待事实只在 pending_reason 上表达）。
@@ -145,8 +145,8 @@ def run_scenario(client, db, log):
         f"session={first.get('session_key')}")
 
     # ② 用户回复 → Router 决策。空 workflow_choice 才会进 Router。
-    user_act, _ = client.post_activity(task_id, ANSWER, choice="empty")
-    log(f"[answer] activity={user_act['id']} body={ANSWER}")
+    user_act = client.post_message(task_id, ANSWER, choice="empty")
+    log(f"[answer] message={user_act['id']} body={ANSWER}")
     decision = wait_decision(client, task_id, user_act["id"])
     kinds = decision.get("action_kinds") or []
     check(checks, "2. 决策动作是 answer_ask 且 applied",
@@ -193,19 +193,21 @@ def run_scenario(client, db, log):
           (final_run.get("node_states") or {}).get(NODE_ID) == "success",
           f"node_states={final_run.get('node_states')}")
 
-    # ⑤ 可见回执。
-    receipt = wait_for(
-        lambda: [
-            a for a in client.activities(task_id)
-            if RECEIPT in str(a.get("body") or "") and a.get("status") == "completed"
-        ],
-        lambda rows: bool(rows),
+    # ⑤ 对话面：用户答复作为 kind=user_message 的回合出现在 Router 会话转录里
+    #（旧契约的「已把你的答复交给…」回执活动行已随活动流退役，不再作为证据）。
+    answer_turn = wait_for(
+        lambda: next(
+            (text for role, kind, text in client.transcript_texts(task_id)
+             if role == "user" and kind == "user_message" and ANSWER in text),
+            None,
+        ),
+        lambda text: text is not None,
         60,
-        what="visible answer receipt",
-    )[0]
-    check(checks, "6. 用户看得到事实回执",
-          receipt.get("reply_to_id") == user_act["id"],
-          f"activity={receipt.get('id')} purpose={receipt.get('purpose')} body={clip(receipt.get('body') or '', 120)}")
+        what="answer visible in transcript",
+    )
+    check(checks, "6. 用户答复在对话面可见（转录 user 回合含答复原话）",
+          answer_turn is not None,
+          f"answer_turn={clip(answer_turn or '', 160)}")
 
     # ⑥ 账本（可选）。G-WTQ 账本表是 runflow_events；同一行原地重开记 node_retried，
     # payload 带 answer_activity_id（不再有 prev_attempt_id / attempt 语义）。
@@ -270,7 +272,10 @@ def run_scenario(client, db, log):
             "latency_ms": decision.get("latency_ms"),
             "target_node_run_id": target.get("node_run_id"),
         },
-        "receipt": {"id": receipt.get("id"), "body": clip(receipt.get("body") or "", 200)},
+        "conversation": {
+            "user_message_id": user_act.get("id"),
+            "answer_turn": clip(answer_turn or "", 200),
+        },
         "checks": checks,
     }
 

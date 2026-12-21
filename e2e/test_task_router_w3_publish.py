@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
 """W3 固化验收（隔离实例，真实模型）：Router 把一张图固化进目录的两条路径。
 
-A. 全局条目：Router `router_edit_workflow(scope=global)` 只落一张 `workflow_publish`
-   待批准卡，控制面零写入；用户在任务详情里批准后发布为一个新版本，`defaults.model`
-   随图带过去。
-B. 项目级新条目：同一工具直接发布，不落卡、不需要批准。
+A. 全局条目：Router `router_edit_workflow(scope=global)` 只落一张发布审批待办
+   （pending_asks，source=action_gate、id=workflow-publish:<decisionID>），
+   控制面零写入；用户在任务详情里经统一作答端点批准后发布为一个新版本，
+   `defaults.model` 随图带过去。
+B. 项目级新条目：同一工具直接发布，不落待办、不需要批准。
+
+G-WTQ 契约（2026-12-22）：发布审批的真值是 pending_asks（ActionKind
+workflow.publish，审批锚点是 CAS 状态），批准走
+`POST /api/tasks/{id}/pending-asks/{askId}/answer`；旧 workflow_publish
+活动行一律不再作为证据。
 
 用法（只在隔离实例上跑，绝不指向线上 7331）：
 
@@ -50,23 +56,26 @@ def wait_decision(client, task_id, predicate, timeout=DECISION_TIMEOUT, what="de
     fail(f"等不到{what}；最后一条决策：{short(last)}")
 
 
-def wait_activity(client, task_id, predicate, timeout=120, what="activity"):
+def wait_publish_ask(client, task_id, decision_id, timeout=120):
+    """等发布审批待办物化：id 是确定性的 workflow-publish:<decisionID>。"""
+    ask_id = f"workflow-publish:{decision_id}"
     deadline = time.time() + timeout
     last = []
     while time.time() < deadline:
-        items = client.activities(task_id)
-        last = items
-        for item in items:
-            if predicate(item):
-                return item
+        asks = client.pending_asks(task_id)
+        last = asks
+        for ask in asks:
+            if ask.get("id") == ask_id and ask.get("source") == "action_gate" \
+                    and ask.get("kind") == "approval":
+                return ask
         time.sleep(POLL_INTERVAL)
-    fail(f"等不到{what}；活动：{short(last)}")
+    fail(f"等不到发布审批待办 {ask_id}；待办：{short(last)}")
 
 
 def decision_done(item, kind):
     return (
         kind in (item.get("action_kinds") or [])
-        and item.get("status") not in (None, "pending", "applying")
+        and item.get("status") not in (None, "", "applying", "shadow")
     )
 
 
@@ -122,7 +131,7 @@ def save_prompt(workflow_id, name):
 def scenario_global(client, tag):
     workflow_id = f"wf-iso-w3g-{tag}"
     task_id = client.create_task("ISO W3 全局固化验收")
-    client.post_activity(
+    client.post_message(
         task_id,
         save_prompt(workflow_id, "ISO W3 全局流程")
         + "这是全局条目：按规矩只落一张待批准卡，不要自行批准，也不要谎称已经发布。",
@@ -136,24 +145,15 @@ def scenario_global(client, tag):
     if decision.get("status") != "applied":
         fail(f"save_workflow 决策未应用：{short(decision)}")
 
-    card = wait_activity(
-        client,
-        task_id,
-        lambda a: a.get("type") == "workflow_publish" and a.get("status") == "waiting_user",
-        what="workflow_publish 待批准卡",
-    )
+    ask = wait_publish_ask(client, task_id, decision.get("id"))
     if workflow_id in workflow_ids(client):
         fail("批准之前控制面就出现了草稿")
     if versions_for(client, workflow_id):
         fail("批准之前就发布了版本")
 
-    status, resp = client.call(
-        "POST",
-        f"/api/tasks/{task_id}/workflow-publish",
-        {"root_id": client.root, "activity_id": card.get("id"), "decision": "approve"},
-    )
-    if status != 200:
-        fail(f"批准失败：{status} {short(resp)}")
+    answered = client.answer_pending_ask(task_id, ask.get("id"), "approve")
+    if answered.get("status") not in ("approved", "executing", "executed", "delivered"):
+        fail(f"批准作答后待办状态异常：{short(answered)}")
 
     if workflow_id not in workflow_ids(client):
         fail("批准后控制面仍没有草稿")
@@ -173,7 +173,7 @@ def scenario_global(client, tag):
     return {
         "workflow_id": workflow_id,
         "version": versions[-1].get("version"),
-        "card": card.get("id"),
+        "ask": ask.get("id"),
         "decision": decision.get("id"),
         "defaults_model": model,
         "node_agent": agent,
@@ -183,7 +183,7 @@ def scenario_global(client, tag):
 def scenario_project(client, tag):
     workflow_id = f"wf-iso-w3p-{tag}"
     task_id = client.create_task("ISO W3 项目固化验收")
-    client.post_activity(
+    client.post_message(
         task_id,
         save_prompt(workflow_id, "ISO W3 项目流程")
         + "这是项目级新条目：按规矩直接发布、不需要批准，发布后告诉我。",
@@ -199,13 +199,13 @@ def scenario_project(client, tag):
     versions = versions_for(client, workflow_id)
     if not versions:
         fail("项目级条目没有直接发布版本")
-    cards = [
+    asks = [
         a
-        for a in client.activities(task_id)
-        if a.get("type") == "workflow_publish"
+        for a in client.pending_asks(task_id)
+        if a.get("source") == "action_gate" and str(a.get("id") or "").startswith("workflow-publish:")
     ]
-    if cards:
-        fail(f"项目级条目不该落待批准卡：{short(cards)}")
+    if asks:
+        fail(f"项目级条目不该落发布审批待办：{short(asks)}")
     graph = versions[-1].get("graph") or {}
     model = ((graph.get("defaults") or {}).get("model") or "").strip()
     if model != "sonnet":
@@ -231,7 +231,7 @@ def scenario_adhoc(client, tag):
     """
     catalog_before = workflow_ids(client)
     task_id = client.create_task(f"ISO W3 临时执行验收 {tag}")
-    client.post_activity(
+    client.post_message(
         task_id,
         "请现场起草一张临时工作流，用 router_start_runflow 的 graph 参数直接执行这一轮；"
         "不要保存到目录，不要传 workflow_id，不要问我确认。"
@@ -292,7 +292,7 @@ def main(argv=None):
     results = {}
     if "A" in args.scenario:
         results["A"] = scenario_global(client, tag)
-        print("PASS A：全局条目落卡 → 批准 → 发布，defaults.model / 节点 harness 都带过去了", flush=True)
+        print("PASS A：全局条目落发布审批待办 → 统一端点批准 → 发布，defaults.model / 节点 harness 都带过去了", flush=True)
     if "B" in args.scenario:
         results["B"] = scenario_project(client, tag)
         print("PASS B：项目级条目直接发布、没有待批准卡，节点 harness 已补", flush=True)
