@@ -385,6 +385,12 @@ func buildSituationBrief(
 			}
 		}
 	}
+	// 新运行时的对话背景：用户留言不落 task_activities，RecentActivities 由
+	// router_decisions 持久化留言载荷补齐（与旧行合并按 ID 去重）。旧库任务
+	// 没有决策载荷，行为不变。
+	if messages, messageErr := listRouterUserMessages(ctx, store.db, task.ID); messageErr == nil && len(messages) > 0 {
+		brief.RecentActivities = mergeRecentActivities(brief.RecentActivities, messages)
+	}
 	if run, err := store.RunflowForTask(ctx, task.ID); err == nil && run != nil {
 		// RunflowNode 行是活动执行的另一半证据：投影只在节点终态写，重启把 running
 		// 标成 unknown 时投影还是空的（#86）。一次取出，闸门与摘要共用。
@@ -411,11 +417,25 @@ func buildSituationBrief(
 
 // attachRouterEventUserMessage 用原始留言全文（上限 2000 字节）覆盖 build 阶段
 // 写入的 500 字节摘要：事件回合要照着原始要求汇报。
+//
+// 新运行时的 user_activity_id 是 message_queue 消息 ID，正文真值在
+// router_decisions 触发载荷里；查不到才回落旧库的活动行（只服务历史数据）。
 func attachRouterEventUserMessage(ctx context.Context, store *TaskStore, brief *SituationBrief, userActivityID string) {
 	userActivityID = strings.TrimSpace(userActivityID)
 	if userActivityID == "" {
 		return
 	}
+	if record, ok := routerUserMessageByID(ctx, store.db, brief.Task.ID, userActivityID); ok {
+		brief.Trigger.UserMessage = &RouterBriefUserMessage{
+			ID:                record.ID,
+			Body:              truncateRouterText(record.Body, routerEventBriefUserMessageLimit),
+			WorkflowChoice:    record.WorkflowChoice,
+			WorkflowVersionID: record.WorkflowVersionID,
+			At:                record.At.UTC().Format(rfc3339),
+		}
+		return
+	}
+	// 兼容旧库（只读）：旧事件行的 user_activity_id 指向 task_activities。
 	act, err := NewActivityStore(store.db).Get(ctx, userActivityID)
 	if err != nil || act == nil {
 		return

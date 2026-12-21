@@ -257,7 +257,14 @@ const completionVerifierInstructions = `你是一个独立的完成度复核者�
 
 // latestUserMessageBody 取该任务最后一条用户留言：复核判断「做没做到」只能靠
 // 任务名与这句要求，不是靠任务名。
+//
+// 新运行时的真值是 router_decisions 触发载荷（留言不落 task_activities）；
+// 查不到才回落旧库的活动行 —— 那条路径只服务历史数据。
 func latestUserMessageBody(ctx context.Context, store *TaskStore, taskID string) string {
+	if record, ok := latestRouterUserMessage(ctx, store.db, taskID); ok {
+		return record.Body
+	}
+	// 兼容旧库（只读）：旧任务的用户留言仍在 task_activities。
 	items, err := NewActivityStore(store.db).ListIncludingHidden(ctx, taskID)
 	if err != nil {
 		return ""

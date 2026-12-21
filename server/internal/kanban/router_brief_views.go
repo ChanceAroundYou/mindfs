@@ -7,8 +7,55 @@ package kanban
 import (
 	"context"
 	"encoding/json"
+	"sort"
 	"strings"
+	"time"
 )
+
+// mergeRecentActivities 把 router_decisions 持久化的用户留言投影与旧活动行按
+// 时间合并（新运行时的对话背景不再依赖活动表），ID 去重后只保留最近
+// routerBriefMaxActivities 条。旧库任务没有决策载荷，原样保留旧行。
+func mergeRecentActivities(legacy []RouterBriefActivity, messages []routerUserMessageRecord) []RouterBriefActivity {
+	type timedActivity struct {
+		at   time.Time
+		item RouterBriefActivity
+	}
+	seen := make(map[string]bool, len(legacy)+len(messages))
+	var all []timedActivity
+	for _, item := range legacy {
+		if item.ID == "" || seen[item.ID] {
+			continue
+		}
+		seen[item.ID] = true
+		all = append(all, timedActivity{parseRouterTime(item.At), item})
+	}
+	for _, message := range messages {
+		if message.ID == "" || seen[message.ID] {
+			continue
+		}
+		seen[message.ID] = true
+		all = append(all, timedActivity{message.At, RouterBriefActivity{
+			ID:          message.ID,
+			Type:        ActivityTypeUserComment,
+			Role:        RoleUser,
+			BodyExcerpt: truncateRouterRunes(message.Body, routerBriefActivityExcerptRunes),
+			At:          message.At.UTC().Format(rfc3339),
+		}})
+	}
+	sort.SliceStable(all, func(i, j int) bool { return all[i].at.Before(all[j].at) })
+	start := len(all) - routerBriefMaxActivities
+	if start < 0 {
+		start = 0
+	}
+	out := make([]RouterBriefActivity, 0, len(all)-start)
+	for _, item := range all[start:] {
+		out = append(out, item.item)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
 
 // briefPendingQuestion 从本任务的活动列表里找最早一张仍开着的 Router
 // 提问卡（session_key 为空、status=waiting_user）。顺序与正文来自调用方
