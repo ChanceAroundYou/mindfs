@@ -49,6 +49,11 @@ type RouterToolCallBlock struct {
 	Status string
 	Kind   string
 	Paths  []string
+	// Body 是工具入参的原始 JSON（api 层从块 Meta["input"] 透出）。会话型工具
+	// （router_message_user / router_answer_ask）的正文只在这里：task_activities
+	// 退役后，回复与问答的持久载体是块流本身。读取方按需解析，不解析不影响
+	// 其余字段。
+	Body string
 }
 
 type RouterToolCallReplayReader interface {

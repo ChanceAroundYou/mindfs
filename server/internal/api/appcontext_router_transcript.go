@@ -78,7 +78,11 @@ func (r routerTranscriptReader) ReadCompletedToolCalls(ctx context.Context, root
 		for i := range paths {
 			paths[i] = filepath.Clean(paths[i])
 		}
-		out = append(out, kanban.RouterToolCallBlock{TurnID: block.MindFSID, CallID: call.CallID, Title: call.Title, Status: call.Status, Kind: string(call.Kind), Paths: paths})
+		// 工具入参原样透出：router_message_user / router_answer_ask 的正文只在
+		// Meta["input"] 里（task_activities 退役后块流是回复的唯一载体），看板
+		// 侧按需解析；其余工具调用同样带正文，读取方自行取舍。
+		input, _ := call.Meta["input"].(string)
+		out = append(out, kanban.RouterToolCallBlock{TurnID: block.MindFSID, CallID: call.CallID, Title: call.Title, Status: call.Status, Kind: string(call.Kind), Paths: paths, Body: input})
 	}
 	return out, nil
 }
