@@ -168,11 +168,11 @@ func (h *HTTPHandler) Routes() http.Handler {
 	// 已随计划 §9.2 退出；AI 改运行图走 Router 的 router_edit_runflow。
 	r.Post("/api/tasks/{id}/migrate-workflow", h.handleTaskMigrateToWorkflow)
 	r.Get("/api/tasks/{id}/engine", h.handleTaskEngineGet)
-	r.Get("/api/tasks/{id}/activities", h.handleTaskActivitiesList)
-	r.Post("/api/tasks/{id}/activities", h.handleTaskActivitiesCreate)
-	r.Get("/api/tasks/{id}/activities/{activityId}", h.handleTaskActivityGet)
-	// Router 提问卡的作答入口：答案落成用户留言 + 卡片收口（会话卡不走这里）。
-	r.Post("/api/tasks/{id}/activities/{activityId}/answer", h.handleTaskQuestionAnswer)
+	// 任务对话消息入口（真值 message_queue；旧 /activities 运行时路由已随
+	// Activity 退役删除，问题作答统一走 pending-asks 入口）。
+	r.Get("/api/tasks/{id}/messages", h.handleTaskMessagesList)
+	r.Post("/api/tasks/{id}/messages", h.handleTaskMessageCreate)
+	r.Delete("/api/tasks/{id}/messages/{messageId}", h.handleTaskMessageCancel)
 	// 完成证据清单（只读投影：报告条目 + 补做预算 + 复核结论）。
 	r.Get("/api/tasks/{id}/completion", h.handleTaskCompletionGet)
 	// Task Router 调度记录（只读；决策/会话是每节点自己的运行数据）。

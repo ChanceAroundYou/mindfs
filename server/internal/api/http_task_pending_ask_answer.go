@@ -294,65 +294,6 @@ func respondFinalPendingAsk(w http.ResponseWriter, r *http.Request, store *kanba
 	respondJSON(w, http.StatusOK, map[string]any{"ask": projectPendingAskAnswer(final)})
 }
 
-// answerRouterQuestionCardViaPendingAsk 把旧活动入口（POST /api/tasks/{id}/activities/
-// {activityId}/answer）的作答接进统一 pending_asks 生命周期。
-//
-// 为什么必须在这里领取：旧入口过去直接调 AnswerQuestionCardWithSource，而那条路径
-// 先写用户留言、后确认 ask。提问卡的状态检查是读后写，两个作答者并发时都可能通过，
-// 于是留下两条用户留言、Router 把同一件事做两遍（计划 10.6：并发作答只有一个生效）。
-// 先 CAS 领取再投递，旧入口与统一端点就共用同一次领取。
-//
-// 返回 false 表示这张卡没有可用的统一记录，调用方按原有规则直接作答：
-// 账本不可用、卡不是提问、答案对不上题目（旧客户端的自由格式），或作答者不是
-// 网页用户（Router / controller 的作答由各自的工具路径领取）。
-func (h *HTTPHandler) answerRouterQuestionCardViaPendingAsk(
-	w http.ResponseWriter, r *http.Request, svc *kanban.Service, activities *kanban.ActivityService,
-	taskID, activityID, rootID string, answers map[string]string, answeredBy string,
-) bool {
-	if answeredBy != "" && answeredBy != kanban.QuestionAnswerSourceUser {
-		return false
-	}
-	store, err := svc.PendingAskStoreForRoot(rootID)
-	if err != nil {
-		return false
-	}
-	ask, err := store.GetPendingAsk(r.Context(), kanban.RouterQuestionPendingAskID(activityID))
-	if err != nil || ask.Kind != kanban.PendingAskKindQuestion {
-		return false
-	}
-	live, err := kanban.PendingAskAnswerFromLiveAnswers(ask, answers)
-	if err != nil {
-		return false
-	}
-	claimToken, err := newPendingAskClaimToken()
-	if err != nil {
-		respondError(w, http.StatusInternalServerError, err)
-		return true
-	}
-	claimed, err := store.ClaimQuestionAnswer(r.Context(), ask.ID, kanban.PendingAskAnswerClaim{
-		Answers: live, AnsweredBy: kanban.PendingAskActorUser, ClaimToken: claimToken,
-	})
-	if err != nil {
-		respondPendingAskAnswerError(w, err)
-		return true
-	}
-	userAct, agentAct, deliverErr := activities.AnswerQuestionCardWithSource(
-		r.Context(), taskID, activityID, answers, kanban.QuestionAnswerSourceUser)
-	if deliverErr != nil {
-		releasePendingAskAnswerClaim(store, ask.ID, claimToken)
-		respondQuestionAnswerError(w, deliverErr)
-		return true
-	}
-	if _, err := store.AcknowledgeAnswerDelivered(r.Context(), ask.ID, kanban.PendingAskDeliveryAck{
-		ClaimToken: claimToken, SessionKey: claimed.SessionKey, ToolCallID: claimed.ToolCallID,
-	}); err != nil {
-		// 留言已经落成，Router 能读到答案；只是 ask 还停在 answering，不能让用户重发。
-		log.Printf("[pending-ask] acknowledge activity answer delivered %s: %v", ask.ID, err)
-	}
-	respondJSON(w, http.StatusOK, map[string]any{"user_activity": userAct, "agent_activity": agentAct})
-	return true
-}
-
 func releasePendingAskAnswerClaim(store *kanban.PendingAskStore, id, claimToken string) {
 	if _, err := store.ReleaseQuestionAnswerClaim(context.Background(), id, claimToken); err != nil {
 		log.Printf("[pending-ask] release answer claim %s: %v", id, err)

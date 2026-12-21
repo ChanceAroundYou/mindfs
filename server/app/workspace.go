@@ -420,6 +420,7 @@ func (m *workspaceManager) emptyWorkspace() (*api.AppContext, error) {
 	services.Scheduled.SetWorkflowRunner(services)
 	// 空工作区同样要能广播对话式活动事件（Task 7）；hub 每账户独立。
 	services.Kanban.SetActivityBroadcaster(api.NewTaskActivityBroadcaster(services))
+	services.Kanban.SetTaskMessageBroadcaster(api.NewTaskMessageBroadcaster(services))
 	services.Kanban.SetRunner(services)
 	services.Kanban.SetWorkflowNodeRunner(services)
 	services.Kanban.SetWorkflowCommentSender(services)

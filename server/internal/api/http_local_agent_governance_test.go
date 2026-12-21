@@ -116,27 +116,42 @@ func decodeGovernanceBody(t *testing.T, rec *httptest.ResponseRecorder) map[stri
 
 // 用户裁定（2026-12-12）：worker 彻底免审批。worker 的 L2 变更操作不再需要
 // --confirm/--reason（原先退 409 warn_confirm），直接放行且保留审计标记。
-// 统一任务消息接口下，worker 给自己任务留言走 POST /messages（L2 task.message）。
+// 留言入口已迁到 /messages（真值 message_queue）；审计标记是网关侧的治理
+// 记录，经服务直读核对，不再依赖已退役的活动流读取路由。
 func TestGatewayWorkerL2WriteAllowedWithoutConfirmAndAudits(t *testing.T) {
 	f := newGovernanceFixture(t)
 	target := "/local/api/agent/tasks/" + f.taskID + "/messages?reason=" + url.QueryEscape("progressing my own task")
 
 	// 无 --confirm 也直接放行（原先退 409 warn_confirm / worker_confirm_required）。
-	// 本地 /api/tasks/{id}/messages 路由由并行后端交付：路由未就位时转发是 404，
-	// 就位后是 202；治理决策与审计在转发前落定，所以这里只断言未被治理拒绝，
-	// 真正的放行证据是下面活动流里的 task.message 审计行。
-	rec := f.do(t, http.MethodPost, target, f.workerTok, `{"body":"progress"}`)
-	if rec.Code == http.StatusConflict || rec.Code == http.StatusForbidden || rec.Code == http.StatusNotImplemented {
-		t.Fatalf("worker write governance-denied status = %d: %s", rec.Code, rec.Body.String())
+	rec := f.do(t, http.MethodPost, target, f.workerTok, `{"root_id":"`+f.root.ID+`","body":"progress"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("worker write without confirm status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
 
-	// 审计标记保留：worker 自管操作仍落进任务活动流，动作是 task.message。
-	list := f.do(t, http.MethodGet, "/local/api/agent/tasks/"+f.taskID+"/activities?root_id="+f.root.ID, f.chatTok, "")
-	if list.Code != http.StatusOK {
-		t.Fatalf("list activities status = %d: %s", list.Code, list.Body.String())
+	// 审计标记保留：worker 自管操作仍落账（系统事件），留言本体进 message_queue。
+	activities, err := f.svc.ListTaskActivities(context.Background(), f.root.ID, f.taskID)
+	if err != nil {
+		t.Fatalf("list activities: %v", err)
 	}
-	if !strings.Contains(list.Body.String(), "[Worker 自管操作] task.message: progressing my own task") {
-		t.Fatalf("audit row missing from activity stream: %s", list.Body.String())
+	found := false
+	for _, act := range activities {
+		if strings.Contains(act.Body, "[Worker 自管操作] task.message: progressing my own task") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("audit row missing: %+v", activities)
+	}
+	messages, err := f.svc.ActivityServiceForRoot(f.root.ID)
+	if err != nil {
+		t.Fatalf("activity service: %v", err)
+	}
+	queued, err := messages.TaskMessages(context.Background(), f.taskID, f.root.ID, "")
+	if err != nil {
+		t.Fatalf("task messages: %v", err)
+	}
+	if len(queued) == 0 || queued[0].Body != "progress" {
+		t.Fatalf("worker message not queued: %+v", queued)
 	}
 }
 

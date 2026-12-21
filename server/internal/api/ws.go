@@ -23,6 +23,11 @@ const (
 	EventTaskActivityCreated = "task.activity.created"
 	EventTaskActivityUpdated = "task.activity.updated"
 	EventTaskRouterDecision  = "task.router.decision"
+	// 任务消息（真值 message_queue）：入队 / 取消。前端收到后重拉
+	// /api/tasks/{id}/messages 与 router-session/transcript；
+	// task.activity.* 不再承载对话流。
+	EventTaskMessageQueued    = "task.message.queued"
+	EventTaskMessageCancelled = "task.message.cancelled"
 )
 
 type TaskActivityCreatedPayload struct {

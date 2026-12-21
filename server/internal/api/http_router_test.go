@@ -39,7 +39,7 @@ func TestRouterAPI_RouteDecisionAndStatus(t *testing.T) {
 	}
 
 	body := `{"root_id":"` + rootID + `","body":"请修复登录","workflow_choice":"empty"}`
-	rec := doReq(t, h, http.MethodPost, "/api/tasks/"+taskID+"/activities", body)
+	rec := doReq(t, h, http.MethodPost, "/api/tasks/"+taskID+"/messages", body)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("create status=%d body=%s", rec.Code, rec.Body.String())
 	}

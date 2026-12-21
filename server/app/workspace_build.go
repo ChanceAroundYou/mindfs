@@ -192,6 +192,8 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 	services.Scheduled.SetWorkflowRunner(services)
 	// 对话式活动流事件走本账户的 WS hub（Task 7）：hub 每账户独立，跨账户不能泄漏。
 	services.Kanban.SetActivityBroadcaster(api.NewTaskActivityBroadcaster(services))
+	// 任务消息（message_queue 真值）的入队/取消事件同样走本账户 hub。
+	services.Kanban.SetTaskMessageBroadcaster(api.NewTaskMessageBroadcaster(services))
 	services.Kanban.SetRunner(services)
 	// Workflow Agent 节点走独立端口（D2/D5），不得经 legacy StageRun 双写。
 	services.Kanban.SetWorkflowNodeRunner(services)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -101,6 +102,7 @@ func newActivityWSFixture(t *testing.T, hold ...bool) (*AppContext, *kanban.Serv
 
 	app := &AppContext{Kanban: svc}
 	svc.SetActivityBroadcaster(NewTaskActivityBroadcaster(app))
+	svc.SetTaskMessageBroadcaster(NewTaskMessageBroadcaster(app))
 	return app, svc, root.ID, detail.Task.ID
 }
 
@@ -124,63 +126,84 @@ func readActivityBroadcast(t *testing.T, conn *websocket.Conn, wantType string, 
 	}
 }
 
-func TestWebSocket_ActivityEvents(t *testing.T) {
+// 任务消息的 WS 事件（真值 message_queue）：入队广播 task.message.queued。
+// 前端不再依赖 task.activity.created 承载对话流。
+func TestWebSocket_TaskMessageEvents(t *testing.T) {
 	app, _, rootID, taskID := newActivityWSFixture(t)
 	conn := dialHub(t, app.GetSessionStreamHub())
 	h := (&HTTPHandler{AppContext: app}).Routes()
 
 	body := `{"root_id":"` + rootID + `","body":"test","workflow_choice":"empty"}`
-	rec := doReq(t, h, http.MethodPost, "/api/tasks/"+taskID+"/activities", body)
+	rec := doReq(t, h, http.MethodPost, "/api/tasks/"+taskID+"/messages", body)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("create status=%d body=%s", rec.Code, rec.Body.String())
 	}
 
-	payload := readActivityBroadcast(t, conn, "task.activity.created", func(p map[string]any) bool {
+	payload := readActivityBroadcast(t, conn, EventTaskMessageQueued, func(p map[string]any) bool {
 		return p["task_id"] == taskID
 	})
 	if payload["task_id"] != taskID {
 		t.Fatalf("payload task_id = %v, want %q", payload["task_id"], taskID)
 	}
-	activity, ok := payload["activity"].(map[string]any)
-	if !ok || activity == nil {
-		t.Fatalf("payload.activity missing: %#v", payload)
+	message, ok := payload["message"].(map[string]any)
+	if !ok || message == nil {
+		t.Fatalf("payload.message missing: %#v", payload)
 	}
-	if activity["type"] != kanban.ActivityTypeUserMessage {
-		t.Fatalf("activity type = %v, want %s", activity["type"], kanban.ActivityTypeUserMessage)
-	}
-
-	// The agent reply is a second created event and must carry its id.
-	agentPayload := readActivityBroadcast(t, conn, "task.activity.created", func(p map[string]any) bool {
-		a, _ := p["activity"].(map[string]any)
-		return a != nil && a["type"] == kanban.ActivityTypeAgentReply
-	})
-	agent, _ := agentPayload["activity"].(map[string]any)
-	if agent["id"] == "" || agent["id"] == nil {
-		t.Fatalf("agent activity has no id: %#v", agent)
+	if message["body"] != "test" || message["id"] == "" || message["state"] == "" || message["target_kind"] == "" {
+		t.Fatalf("message payload incomplete: %#v", message)
 	}
 }
 
-func TestWebSocket_ActivityUpdatedEvent(t *testing.T) {
+// 取消广播：Router 关闭时留言留在队列不消费，取消时序才确定。
+func TestWebSocket_TaskMessageCancelledEvent(t *testing.T) {
 	app, svc, rootID, taskID := newActivityWSFixture(t)
+	svc.SetRouterConfig(kanban.RouterConfig{Mode: kanban.RouterModeOff})
 	conn := dialHub(t, app.GetSessionStreamHub())
 	h := (&HTTPHandler{AppContext: app}).Routes()
 
 	body := `{"root_id":"` + rootID + `","body":"test","workflow_choice":"empty"}`
-	rec := doReq(t, h, http.MethodPost, "/api/tasks/"+taskID+"/activities", body)
+	rec := doReq(t, h, http.MethodPost, "/api/tasks/"+taskID+"/messages", body)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("create status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	agent := decodeBody(t, rec)["agent_activity"].(map[string]any)
-	activityID := agent["id"].(string)
-	runID := awaitRouterRun(t, svc, rootID, taskID, activityID)
-	if runID == "" {
-		t.Fatal("precondition: agent activity must own a run")
+	messageID, _ := decodeBody(t, rec)["message"].(map[string]any)["id"].(string)
+	if messageID == "" {
+		t.Fatal("message id missing")
 	}
+
+	cancelRec := doReq(t, h, http.MethodDelete, "/api/tasks/"+taskID+"/messages/"+messageID+"?root_id="+rootID, "")
+	if cancelRec.Code != http.StatusOK {
+		t.Fatalf("cancel status=%d body=%s", cancelRec.Code, cancelRec.Body.String())
+	}
+	cancelPayload := readActivityBroadcast(t, conn, EventTaskMessageCancelled, func(p map[string]any) bool {
+		return p["task_id"] == taskID
+	})
+	cancelled, _ := cancelPayload["message"].(map[string]any)
+	if id, _ := cancelled["id"].(string); id != messageID {
+		t.Fatalf("cancel payload message = %v, want %s", cancelled, messageID)
+	}
+}
+
+// Run 结算把占位回复写成终态的广播仍由 kanban 侧遗留路径产生；HTTP 活动
+// 入口已退役，前置状态改经服务直接驱动。
+func TestWebSocket_ActivityUpdatedEvent(t *testing.T) {
+	app, svc, rootID, taskID := newActivityWSFixture(t)
+	conn := dialHub(t, app.GetSessionStreamHub())
 
 	activitySvc, err := svc.ActivityServiceForRoot(rootID)
 	if err != nil {
 		t.Fatalf("ActivityServiceForRoot: %v", err)
 	}
+	_, agentAct, err := activitySvc.CreateUserActivity(context.Background(), taskID, "test", kanban.CommentWorkflowChoiceEmpty, nil)
+	if err != nil {
+		t.Fatalf("CreateUserActivity: %v", err)
+	}
+	activityID := agentAct.ID
+	runID := awaitRouterRun(t, svc, rootID, taskID, activityID)
+	if runID == "" {
+		t.Fatal("precondition: agent activity must own a run")
+	}
+
 	if err := activitySvc.OnRunflowCompleted(context.Background(), runID, "done"); err != nil {
 		t.Fatalf("OnRunflowCompleted: %v", err)
 	}
@@ -235,20 +258,24 @@ func TestWebSocket_ActivityStaysRunningAfterWake(t *testing.T) {
 
 // Review Focus #4: WebSocket 断线重连。
 // Events sent while disconnected are intentionally not replayed; the client
-// compensates by refetching over HTTP. This test locks that contract.
+// compensates by refetching over HTTP. This test locks that contract on the
+// 任务消息面：断线期间取消的留言不重放，重连后 GET /messages 不再出现它。
 func TestWebSocket_ReconnectReceivesMissedUpdates(t *testing.T) {
 	app, svc, rootID, taskID := newActivityWSFixture(t)
+	// Router 关：留言留在队列不被消费，断线/取消/重拉的时序才确定。
+	svc.SetRouterConfig(kanban.RouterConfig{Mode: kanban.RouterModeOff})
 	conn := dialHub(t, app.GetSessionStreamHub())
 	h := (&HTTPHandler{AppContext: app}).Routes()
 
 	body := `{"root_id":"` + rootID + `","body":"test","workflow_choice":"empty"}`
-	rec := doReq(t, h, http.MethodPost, "/api/tasks/"+taskID+"/activities", body)
+	rec := doReq(t, h, http.MethodPost, "/api/tasks/"+taskID+"/messages", body)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("create status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	agent := decodeBody(t, rec)["agent_activity"].(map[string]any)
-	activityID := agent["id"].(string)
-	runID := awaitRouterRun(t, svc, rootID, taskID, activityID)
+	messageID, _ := decodeBody(t, rec)["message"].(map[string]any)["id"].(string)
+	if messageID == "" {
+		t.Fatal("message id missing")
+	}
 
 	_ = conn.Close()
 
@@ -256,20 +283,20 @@ func TestWebSocket_ReconnectReceivesMissedUpdates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ActivityServiceForRoot: %v", err)
 	}
-	if err := activitySvc.OnRunflowCompleted(context.Background(), runID, "done"); err != nil {
-		t.Fatalf("OnRunflowCompleted: %v", err)
+	if _, err := activitySvc.CancelTaskMessage(context.Background(), taskID, messageID, rootID); err != nil {
+		t.Fatalf("CancelTaskMessage: %v", err)
 	}
 
 	// A fresh client is a reconnect: it must be able to reconstruct the latest
 	// state through HTTP GET even though it missed the broadcast.
 	conn2 := dialHub(t, app.GetSessionStreamHub())
 	_ = conn2
-	getRec := doReq(t, h, http.MethodGet, "/api/tasks/"+taskID+"/activities/"+activityID+"?root_id="+rootID, "")
+	getRec := doReq(t, h, http.MethodGet, "/api/tasks/"+taskID+"/messages?root_id="+rootID, "")
 	if getRec.Code != http.StatusOK {
 		t.Fatalf("get status=%d body=%s", getRec.Code, getRec.Body.String())
 	}
-	if got := decodeBody(t, getRec)["status"]; got != kanban.ActivityStatusCompleted {
-		t.Fatalf("activity status = %v, want %s", got, kanban.ActivityStatusCompleted)
+	if strings.Contains(getRec.Body.String(), messageID) {
+		t.Fatalf("cancelled message still listed: %s", getRec.Body.String())
 	}
 }
 

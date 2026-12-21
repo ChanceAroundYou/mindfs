@@ -306,14 +306,25 @@ func routerTranscriptTurns(r *http.Request, uc *usecase.Service, rootID, key str
 			// 旧会话或块流尚未回填：回退到主日志里的唯一残留正文。
 			body = truncateRouterRunes(exchange.LegacyContent, routerTranscriptBodyLimit)
 		}
-		turns = append(turns, map[string]any{
+		turn := map[string]any{
 			"seq":       exchange.Seq,
 			"role":      exchange.Role,
 			"agent":     exchange.Agent,
 			"model":     exchange.Model,
 			"timestamp": exchange.Timestamp,
 			"text":      body,
-		})
+		}
+		// 归一化对话身份：user 回合区分用户留言与内部提示（事件通知 /
+		// 修复指令），前端只把 user_message 当对话展示。字段是增量，
+		// 旧字段全部保留。
+		if exchange.Role == "user" {
+			if kanban.RouterTurnIsInternalPrompt(body) {
+				turn["kind"] = "internal_prompt"
+			} else {
+				turn["kind"] = "user_message"
+			}
+		}
+		turns = append(turns, turn)
 	}
 	return turns
 }
