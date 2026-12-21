@@ -211,8 +211,8 @@ func TestSetWorkflowNodeModelForRouterAcceptsHarnessDefault(t *testing.T) {
 	store, svc, run, root := newWorkflowCommentFixture(t, "task-model-default", "run-model-default", twoAgentGraph())
 	svc.SetWorkflowNodeRunner(&scriptedWorkflowNodeRunner{})
 	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
-	if _, err := store.MarkRunflowNodeUnknown(ctx, nr, "上游 502"); err != nil {
-		t.Fatalf("MarkRunflowNodeUnknown: %v", err)
+	if _, err := store.MarkRunflowNodeRecoveryPending(ctx, nr, "上游 502"); err != nil {
+		t.Fatalf("MarkRunflowNodeRecoveryPending: %v", err)
 	}
 	if err := svc.SetWorkflowNodeModelForRouter(ctx, root.ID, run.TaskID, "execute", "default", "交给 harness"); err != nil {
 		t.Fatalf("SetWorkflowNodeModelForRouter(default): %v", err)

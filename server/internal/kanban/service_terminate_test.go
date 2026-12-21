@@ -44,7 +44,7 @@ func TestServicePauseStopsRunflow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if task.Status != StatusPaused {
-		t.Fatalf("task status = %q, want %q after pause", task.Status, StatusPaused)
+	if task.Status != StatusPending {
+		t.Fatalf("task status = %q, want %q after pause", task.Status, StatusPending)
 	}
 }

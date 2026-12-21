@@ -37,7 +37,7 @@ func TestLatestWorkflowWorkerSessionIgnoresNodesWithoutSession(t *testing.T) {
 	ctx := context.Background()
 	store, _, run, _ := newWorkflowCommentFixture(t, "wf-nosess-task", "wf-nosess-run", workflowCommentTestGraph)
 	// queued 节点没有会话：不能作为续聊目标。
-	nr := RunflowNode{ID: runflowNodeID(run.ID, "build", "", 0), RunID: run.ID, NodeID: "build", Status: RunflowNodeQueued}
+	nr := RunflowNode{ID: runflowNodeID(run.ID, "build", "", 0), RunID: run.ID, NodeID: "build", Status: RunflowNodePending}
 	if _, _, err := store.ClaimRunflowNode(ctx, nr); err != nil {
 		t.Fatalf("ClaimRunflowNode: %v", err)
 	}
@@ -53,7 +53,7 @@ func TestLatestWorkflowWorkerSessionDoesNotResurrectUnboundHistory(t *testing.T)
 	// 唯一 Node 模型：重试是就地重排而非新行。模拟重排后的形状：
 	// 行回到 queued、旧会话绑定被清掉（重排未预填会话）。
 	if _, err := store.db.Exec(`UPDATE runflow_nodes SET status=?, session_key='', execution_gen=? WHERE id=?`,
-		RunflowNodeQueued, old.ExecutionGen+1, old.ID); err != nil {
+		RunflowNodePending, old.ExecutionGen+1, old.ID); err != nil {
 		t.Fatalf("reset node row: %v", err)
 	}
 	if n, ok, err := store.LatestWorkflowWorkerSession(ctx, run.TaskID); ok || err != nil {

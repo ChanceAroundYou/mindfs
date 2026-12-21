@@ -245,7 +245,7 @@ func TestBuiltInRunflowRunflowNodesThroughNodeRunner(t *testing.T) {
 	runtime.SetWriterGate(NewWriterGate())
 	runner := &scriptedWorkflowNodeRunner{}
 	runtime.SetWorkflowNodeRunner(runner)
-	runflowNode := RunflowNode{ID: "nr-start-1", RunID: run.ID, NodeID: node.ID, LoopPath: "", Iteration: 1, Status: RunflowNodeQueued}
+	runflowNode := RunflowNode{ID: "nr-start-1", RunID: run.ID, NodeID: node.ID, LoopPath: "", Iteration: 1, Status: RunflowNodePending}
 	if _, err := runtime.RunWorkflowNodeAttempt(ctx, store, run, node, runflowNode); err != nil {
 		t.Fatalf("RunWorkflowNodeAttempt: %v", err)
 	}

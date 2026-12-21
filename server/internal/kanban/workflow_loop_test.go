@@ -113,7 +113,7 @@ func TestWorkflowLoopIterationAdvancesOnceWithScopedRunflowNodes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if task.Status != StatusWaitingUser {
+	if task.Status != StatusPending {
 		t.Fatalf("task status = %q, want waiting_user (finished work awaits review)", task.Status)
 	}
 }
@@ -131,7 +131,7 @@ func TestWorkflowLoopRestartBetweenIterationsDoesNotRepeatOrMissIncrement(t *tes
 	// Persisted state at the crash point: iteration 1's inner node already
 	// finished, LoopState still says iteration 1, nothing scheduled for 2.
 	first := RunflowNode{ID: runflowNodeID(run.ID, "write", "loop1", 1), RunID: run.ID,
-		NodeID: "write", LoopPath: "loop1", Iteration: 1, Status: RunflowNodeQueued}
+		NodeID: "write", LoopPath: "loop1", Iteration: 1, Status: RunflowNodePending}
 	claimed, won, err := store.ClaimRunflowNode(ctx, first)
 	if err != nil || !won {
 		t.Fatalf("claim iteration 1: won=%v err=%v", won, err)
@@ -222,7 +222,7 @@ func TestWorkflowLoopMaxIterationsStopsInWaitingUserAndKeepsOutputs(t *testing.T
 	if got := reloaded.LoopState["loop1"]; got == nil || got.Iteration != 2 || got.MaxIterations != 2 {
 		t.Fatalf("loop state = %#v, want iteration 2 of max 2 (no overflow)", got)
 	}
-	if reloaded.NodeStates["loop1"] != RunflowNodeWaitingUser {
+	if reloaded.NodeStates["loop1"] != RunflowNodePending {
 		t.Fatalf("loop state = %q, want waiting_user", reloaded.NodeStates["loop1"])
 	}
 	if _, ran := reloaded.NodeStates["after"]; ran {
@@ -243,7 +243,7 @@ func TestWorkflowLoopMaxIterationsStopsInWaitingUserAndKeepsOutputs(t *testing.T
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if task.Status != StatusWaitingUser {
+	if task.Status != StatusPending {
 		t.Fatalf("task status = %q, want waiting_user (needs-user, never silent success)", task.Status)
 	}
 	// Repeated advance must not start iteration 3 past the bound.
@@ -270,7 +270,7 @@ func TestWorkflowLoopInnerAgentIsVisibleToCommentBinding(t *testing.T) {
 	store, _, run := newLoopFixture(t, "wf-loop-comment-task", "wf-loop-comment-run",
 		loopTestGraph("loop1", inner, "write.output.done == true", 2))
 	agent := RunflowNode{ID: runflowNodeID(run.ID, "write", "loop1", 1), RunID: run.ID,
-		NodeID: "write", LoopPath: "loop1", Iteration: 1, Status: RunflowNodeQueued}
+		NodeID: "write", LoopPath: "loop1", Iteration: 1, Status: RunflowNodePending}
 	claimed, won, err := store.ClaimRunflowNode(ctx, agent)
 	if err != nil || !won {
 		t.Fatalf("claim inner agent: won=%v err=%v", won, err)
@@ -279,7 +279,7 @@ func TestWorkflowLoopInnerAgentIsVisibleToCommentBinding(t *testing.T) {
 		t.Fatalf("BeginRunflowNode: %v", err)
 	}
 	notify := RunflowNode{ID: runflowNodeID(run.ID, "tick", "loop1", 1), RunID: run.ID,
-		NodeID: "tick", LoopPath: "loop1", Iteration: 1, Status: RunflowNodeQueued}
+		NodeID: "tick", LoopPath: "loop1", Iteration: 1, Status: RunflowNodePending}
 	claimedNotify, won, err := store.ClaimRunflowNode(ctx, notify)
 	if err != nil || !won {
 		t.Fatalf("claim inner notify: won=%v err=%v", won, err)
@@ -329,7 +329,7 @@ func TestRunflowGraphEditFreezesTriggeredNodesAndIncidentEdges(t *testing.T) {
 	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
-	run.NodeStates["a"] = RunflowNodeQueued
+	run.NodeStates["a"] = RunflowNodeRunning
 	if err := store.SaveRunflow(ctx, run); err != nil {
 		t.Fatalf("SaveRunflow: %v", err)
 	}

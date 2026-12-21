@@ -58,8 +58,8 @@ func TestVerifierWatchdogSettlesAbandonedRow(t *testing.T) {
 	}
 	task, err := f.store.GetTask(ctx, f.task.ID)
 	must(t, err, "GetTask")
-	if task.Status != StatusWaitingUser {
-		t.Fatalf("task status = %q, want %q", task.Status, StatusWaitingUser)
+	if task.Status != StatusPending {
+		t.Fatalf("task status = %q, want %q", task.Status, StatusPending)
 	}
 }
 

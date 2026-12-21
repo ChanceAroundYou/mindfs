@@ -104,7 +104,7 @@ func TestCompleteTaskBlocksWithNumberedGaps(t *testing.T) {
 		},
 	})
 	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, "")
-	must(t, f.store.UpdateTaskStatus(ctx, f.task.ID, StatusWaitingUser, false), "UpdateTaskStatus")
+	must(t, f.store.UpdateTaskStatus(ctx, f.task.ID, StatusPending, false), "UpdateTaskStatus")
 
 	decision := completionDecision(f, "dec-block")
 	if err := f.svc.applyCompleteTask(ctx, f.store, f.task, decision, completionAction("做完了")); err != nil {
@@ -113,7 +113,7 @@ func TestCompleteTaskBlocksWithNumberedGaps(t *testing.T) {
 
 	task, err := f.store.GetTask(ctx, f.task.ID)
 	must(t, err, "GetTask")
-	if task.Status != StatusWaitingUser {
+	if task.Status != StatusPending {
 		t.Fatalf("blocked completion moved the task to %q, want waiting_user", task.Status)
 	}
 
@@ -202,7 +202,7 @@ func TestCompleteTaskNoRunWithoutVerifierParks(t *testing.T) {
 	f := newDirectCompletionFixture(t)
 	f.addActivity(t, TaskActivity{ID: "msg-1", Type: ActivityTypeUserMessage, Body: "看下这个问题"})
 	f.addActivity(t, TaskActivity{ID: "reply-1", Type: ActivityTypeAgentReply, Status: ActivityStatusRunning, ReplyToID: "msg-1"})
-	must(t, f.store.UpdateTaskStatus(ctx, f.task.ID, StatusWaitingUser, false), "UpdateTaskStatus")
+	must(t, f.store.UpdateTaskStatus(ctx, f.task.ID, StatusPending, false), "UpdateTaskStatus")
 
 	decision := completionDecision(f, "dec-direct")
 	if err := f.svc.applyCompleteTask(ctx, f.store, f.task, decision, completionAction("已经答复完了")); err != nil {
@@ -236,7 +236,7 @@ func TestCompleteTaskNoRunWithMachinePassCommits(t *testing.T) {
 	f := newDirectCompletionFixture(t)
 	f.addActivity(t, TaskActivity{ID: "msg-1", Type: ActivityTypeUserMessage, Body: "看下这个问题"})
 	f.addActivity(t, TaskActivity{ID: "reply-1", Type: ActivityTypeAgentReply, Status: ActivityStatusCompleted, Body: "已经答复了", ReplyToID: "msg-1"})
-	must(t, f.store.UpdateTaskStatus(ctx, f.task.ID, StatusWaitingUser, false), "UpdateTaskStatus")
+	must(t, f.store.UpdateTaskStatus(ctx, f.task.ID, StatusPending, false), "UpdateTaskStatus")
 
 	decision := completionDecision(f, "dec-direct-pass")
 	if err := f.svc.applyCompleteTask(ctx, f.store, f.task, decision, completionAction("已经答复完了")); err != nil {

@@ -148,7 +148,7 @@ func TestEngineLoopExceedsMaxNeedsUser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st != RunflowNodeWaitingUser {
+	if st != RunflowNodePending {
 		t.Fatalf("expected waiting_user (needs-user) got %s", st)
 	}
 }
@@ -208,7 +208,9 @@ func TestRunRevisionCASAndFrozenNodes(t *testing.T) {
 	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatal(err)
 	}
-	run.NodeStates["a"] = RunflowNodeQueued
+	// 收敛后 pending 只是「还没做」，可编辑（新一轮会带上它）；冻结判据是
+	// 已经跑过/正在跑的节点。用 running 钉住结构性改动被拒。
+	run.NodeStates["a"] = RunflowNodeRunning
 	if err := store.SaveRunflow(ctx, run); err != nil {
 		t.Fatal(err)
 	}
@@ -246,15 +248,17 @@ func TestActiveNodeOutranksFailure(t *testing.T) {
 		t.Fatalf("active and failed: %s", got)
 	}
 	run.NodeStates["b"] = RunflowNodeSuccess
-	if got := ProjectStatusFromRun(run); got != StatusFail {
+	// Run 级派生状态：未结算失败投影成 "fail"（§3.3），不是任务状态；
+	// 任务映射见 taskStatusFromRun（失败回到 pending）。
+	if got := ProjectStatusFromRun(run); got != runflowStateFailed {
 		t.Fatalf("unresolved failure: %s", got)
 	}
 }
 
 func TestProjectStatusFromRun(t *testing.T) {
-	run := &Runflow{Graph: wfDef(wfNode("a", NodeKindHumanGate)), NodeStates: map[string]string{"a": RunflowNodeWaitingUser}}
-	if ProjectStatusFromRun(run) != StatusWaitingUser {
-		t.Fatalf("human gate should project waiting_user got %s", ProjectStatusFromRun(run))
+	run := &Runflow{Graph: wfDef(wfNode("a", NodeKindHumanGate)), NodeStates: map[string]string{"a": RunflowNodePending}}
+	if ProjectStatusFromRun(run) != StatusPending {
+		t.Fatalf("pending human gate should project pending got %s", ProjectStatusFromRun(run))
 	}
 	run.NodeStates["a"] = RunflowNodeSuccess
 	if ProjectStatusFromRun(run) != StatusSuccess {
@@ -269,8 +273,8 @@ func TestProjectStatusFromRun(t *testing.T) {
 // 失败保留在图中，任务回待处理；成功尚待审核，不自动封板。
 func TestTaskStatusFromRunLeavesFinishedWorkInReview(t *testing.T) {
 	run := &Runflow{Graph: wfDef(wfNode("a", NodeKindAgent)), NodeStates: map[string]string{"a": RunflowNodeSuccess}}
-	if got := taskStatusFromRun(run); got != StatusWaitingUser {
-		t.Fatalf("finished run = %q, want waiting_user (review before closing)", got)
+	if got := taskStatusFromRun(run); got != StatusPending {
+		t.Fatalf("finished run = %q, want pending (review before closing)", got)
 	}
 	run.NodeStates["a"] = RunflowNodeFail
 	if got := taskStatusFromRun(run); got != StatusPending {
@@ -280,9 +284,9 @@ func TestTaskStatusFromRunLeavesFinishedWorkInReview(t *testing.T) {
 	if got := taskStatusFromRun(run); got != StatusPending {
 		t.Fatalf("cancelled node = %q, want pending", got)
 	}
-	run.NodeStates["a"] = RunflowNodeWaitingUser
-	if got := taskStatusFromRun(run); got != StatusWaitingUser {
-		t.Fatalf("waiting run = %q, want waiting_user", got)
+	run.NodeStates["a"] = RunflowNodePending
+	if got := taskStatusFromRun(run); got != StatusPending {
+		t.Fatalf("pending run = %q, want pending", got)
 	}
 	if got := taskStatusFromRun(nil); got != "" {
 		t.Fatalf("nil run = %q, want empty (legacy drives status)", got)
@@ -304,7 +308,7 @@ func wfContains(s []string, v string) bool {
 
 func TestNodeCancellationDoesNotStopSiblings(t *testing.T) {
 	run := &Runflow{Graph: wfDef(wfNode("a", NodeKindAgent), wfNode("b", NodeKindAgent)), NodeStates: map[string]string{"a": RunflowNodeCancelled}}
-	for state, want := range map[string]string{RunflowNodeRunning: StatusRunning, RunflowNodeFail: StatusFail, RunflowNodeSuccess: StatusPending} {
+	for state, want := range map[string]string{RunflowNodeRunning: StatusRunning, RunflowNodeFail: runflowStateFailed, RunflowNodeSuccess: StatusPending} {
 		run.NodeStates["b"] = state
 		if got := ProjectStatusFromRun(run); got != want {
 			t.Errorf("sibling=%s: got %s want %s", state, got, want)

@@ -132,7 +132,7 @@ func TestRouterQueueModeDecisionPersistsMessage(t *testing.T) {
 	// 节点排队未启动：还没有会话。
 	claimed, won, err := store.ClaimRunflowNode(ctx, RunflowNode{
 		ID: runflowNodeID(run.ID, "build", "", 0), RunID: run.ID, NodeID: "build",
-		Status: RunflowNodeQueued,
+		Status: RunflowNodePending,
 	})
 	if err != nil || !won {
 		t.Fatalf("ClaimRunflowNode: won=%v err=%v", won, err)
@@ -185,7 +185,7 @@ func TestRouterQueueModeDecisionPersistsMessage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunflowNodeByID: %v", err)
 	}
-	if row.Status != RunflowNodeQueued {
+	if row.Status != RunflowNodePending {
 		t.Fatalf("node status = %q, want still queued (queue mode does not start the node)", row.Status)
 	}
 	if len(wakes.reasons) == 0 || wakes.reasons[len(wakes.reasons)-1] != "send_to_node" {

@@ -13,7 +13,7 @@ import (
 func completeTaskEnv(t *testing.T) (*routerToolEnv, func(summary string) (string, error)) {
 	t.Helper()
 	env := &routerToolEnv{
-		brief:     &SituationBrief{Task: RouterBriefTask{ID: "task-1", Status: StatusWaitingUser}},
+		brief:     &SituationBrief{Task: RouterBriefTask{ID: "task-1", Status: StatusPending}},
 		collector: newRouterTurnCollector(RouterConfig{}),
 	}
 	tool := env.completeTaskTool()
@@ -36,7 +36,7 @@ func TestCompleteTaskToolBindsDecisionRun(t *testing.T) {
 		{
 			name: "event turn binds the event run",
 			brief: &SituationBrief{
-				Task:  RouterBriefTask{ID: "task-1", Status: StatusWaitingUser},
+				Task:  RouterBriefTask{ID: "task-1", Status: StatusPending},
 				Event: &RouterBriefEvent{ID: "ev-1", RunID: "run-event"},
 			},
 			want: "run-event",
@@ -44,7 +44,7 @@ func TestCompleteTaskToolBindsDecisionRun(t *testing.T) {
 		{
 			name: "user turn binds the latest run",
 			brief: &SituationBrief{
-				Task:      RouterBriefTask{ID: "task-1", Status: StatusWaitingUser},
+				Task:      RouterBriefTask{ID: "task-1", Status: StatusPending},
 				LatestRun: &RouterBriefRun{ID: "run-latest"},
 			},
 			want: "run-latest",
@@ -103,7 +103,7 @@ func TestCompleteTaskToolRecords(t *testing.T) {
 // 流程白名单或动作次数限制 Router 的流程选择）。
 func TestCompleteTaskMayCombineWithExecution(t *testing.T) {
 	brief := &SituationBrief{
-		Task:      RouterBriefTask{ID: "task-1", Status: StatusWaitingUser},
+		Task:      RouterBriefTask{ID: "task-1", Status: StatusPending},
 		Workflows: []RouterBriefWorkflow{{ID: "wf-1", Name: "默认"}},
 	}
 	actions := []RouterAction{
@@ -134,7 +134,7 @@ func TestCompleteTaskRejectedWithOpenNodes(t *testing.T) {
 // summary 必填保留；两条 complete_task 同轮不再拦（动作计数上限已按
 // 2026-12-17 裁决移除，重复收口由 apply 层与证据门处理）。
 func TestCompleteTaskRequiresSummary(t *testing.T) {
-	brief := &SituationBrief{Task: RouterBriefTask{ID: "task-1", Status: StatusWaitingUser}}
+	brief := &SituationBrief{Task: RouterBriefTask{ID: "task-1", Status: StatusPending}}
 	if err := validateRouterActions(brief, []RouterAction{{Kind: RouterActionComplete}}, RouterConfig{}.Normalized()); err == nil {
 		t.Fatal("complete_task without summary must be rejected")
 	}
@@ -148,7 +148,7 @@ func TestCompleteTaskRequiresSummary(t *testing.T) {
 }
 
 func TestCompleteTaskRejectedOnTerminalTask(t *testing.T) {
-	for _, status := range []string{StatusSuccess, StatusFail, StatusCancelled} {
+	for _, status := range []string{StatusSuccess, StatusCancelled, StatusCancelled} {
 		brief := &SituationBrief{Task: RouterBriefTask{ID: "task-1", Status: status}}
 		err := validateRouterActions(brief, []RouterAction{{Kind: RouterActionComplete, Summary: "做完了"}}, RouterConfig{}.Normalized())
 		if err == nil {
@@ -159,7 +159,7 @@ func TestCompleteTaskRejectedOnTerminalTask(t *testing.T) {
 
 func TestCompleteTaskAllowedInRuntimeEventTurn(t *testing.T) {
 	brief := &SituationBrief{
-		Task:  RouterBriefTask{ID: "task-1", Status: StatusWaitingUser},
+		Task:  RouterBriefTask{ID: "task-1", Status: StatusPending},
 		Event: &RouterBriefEvent{ID: "ev-1", Kind: string(RouterEventRunFailed)},
 	}
 	actions := []RouterAction{{Kind: RouterActionComplete, Summary: "做完了"}}
@@ -169,7 +169,7 @@ func TestCompleteTaskAllowedInRuntimeEventTurn(t *testing.T) {
 }
 
 func TestSuggestFinishEnumRemoved(t *testing.T) {
-	brief := &SituationBrief{Task: RouterBriefTask{ID: "task-1", Status: StatusWaitingUser}}
+	brief := &SituationBrief{Task: RouterBriefTask{ID: "task-1", Status: StatusPending}}
 	err := validateRouterActions(brief, []RouterAction{{Kind: "suggest_finish"}}, RouterConfig{}.Normalized())
 	if err == nil || !strings.Contains(err.Error(), "invalid action kind") {
 		t.Fatalf("suggest_finish = %v, want invalid action kind", err)

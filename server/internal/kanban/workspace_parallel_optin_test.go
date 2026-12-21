@@ -42,7 +42,7 @@ func claimBeginSharedMainTreeRunflowNode(t *testing.T, store *TaskStore, run *Ru
 	t.Helper()
 	ctx := context.Background()
 	claimed, won, err := store.ClaimRunflowNode(ctx, RunflowNode{
-		ID: runflowNodeID, RunID: run.ID, NodeID: node.ID, Status: RunflowNodeQueued,
+		ID: runflowNodeID, RunID: run.ID, NodeID: node.ID, Status: RunflowNodePending,
 	})
 	if err != nil || !won {
 		t.Fatalf("ClaimRunflowNode %s won=%v err=%v", runflowNodeID, won, err)

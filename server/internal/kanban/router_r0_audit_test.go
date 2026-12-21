@@ -210,7 +210,7 @@ func TestRouterHumanGateDeliverTerminatesPlaceholder(t *testing.T) {
 		t.Fatalf("AdvanceRunflow: %v", err)
 	}
 	gate, err := store.RunflowNodeByKey(ctx, run.ID, "gate", "", 0)
-	if err != nil || gate.Status != RunflowNodeWaitingUser {
+	if err != nil || gate.Status != RunflowNodePending {
 		t.Fatalf("gate = %#v err=%v, want waiting_user", gate, err)
 	}
 
@@ -273,7 +273,7 @@ func TestRouterHumanGateDeliverTerminatesPlaceholder(t *testing.T) {
 	}
 
 	gate, err = store.RunflowNodeByKey(ctx, run.ID, "gate", "", 0)
-	if err != nil || gate.Status != RunflowNodeWaitingUser {
+	if err != nil || gate.Status != RunflowNodePending {
 		t.Fatalf("gate after deliver = %#v err=%v, want untouched waiting_user", gate, err)
 	}
 	runs, err := store.ListRunflowsForTask(ctx, run.TaskID)
@@ -284,7 +284,7 @@ func TestRouterHumanGateDeliverTerminatesPlaceholder(t *testing.T) {
 		t.Fatalf("runs = %d, want the original run only (no new execution)", len(runs))
 	}
 	task, err := store.GetTask(ctx, run.TaskID)
-	if err != nil || task.Status != StatusWaitingUser {
+	if err != nil || task.Status != StatusPending {
 		t.Fatalf("task = %#v err=%v, want still waiting_user", task, err)
 	}
 }
@@ -340,8 +340,10 @@ func TestRouterRouteRefreshesQueuedBrief(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildSituationBrief: %v", err)
 	}
-	if queuedBrief.ActiveExecution != nil {
-		t.Fatalf("fixture precondition: queued brief already has an active execution: %#v", queuedBrief.ActiveExecution)
+	// 收敛口径下 pending 任务 + 未开跑的 Run 已算活动执行（pending 占着这一轮，
+	// §3.1）；夹具前提因此是「还没有节点在跑」—— 世界变化是随后 build 开跑。
+	if queuedBrief.ActiveExecution != nil && len(queuedBrief.ActiveExecution.CurrentNodes) != 0 {
+		t.Fatalf("fixture precondition: queued brief already reports running nodes: %#v", queuedBrief.ActiveExecution)
 	}
 
 	// 旧 brief 构建后、入队前：一个 agent 节点开始跑，世界已经变化。

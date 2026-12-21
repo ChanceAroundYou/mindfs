@@ -230,7 +230,7 @@ func TestRunflowPatchRejectsFrozenEdgeAndStaleRevision(t *testing.T) {
 	}
 	graph := wfDef(wfNode("a", NodeKindAgent), wfNode("b", NodeKindNotify))
 	graph.Edges = []WorkflowEdge{{From: "a", To: "b"}}
-	run := &Runflow{ID: "run-1", TaskID: "task-1", Revision: 1, Graph: graph, NodeStates: map[string]string{"a": RunflowNodeQueued}, NodeOutputs: map[string]map[string]any{}, SelectedRoutes: map[string]string{}, LoopState: map[string]*LoopState{}, LoopExitExpr: map[string]string{}}
+	run := &Runflow{ID: "run-1", TaskID: "task-1", Revision: 1, Graph: graph, NodeStates: map[string]string{"a": RunflowNodeRunning}, NodeOutputs: map[string]map[string]any{}, SelectedRoutes: map[string]string{}, LoopState: map[string]*LoopState{}, LoopExitExpr: map[string]string{}}
 	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatal(err)
 	}

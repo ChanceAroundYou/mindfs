@@ -146,10 +146,9 @@ func (s *Service) driveRunflow(ctx context.Context, key, rootID, taskID, cause s
 	}
 }
 
-// PauseRunflow 是操作员暂停：先停执行层（打断在飞回合、冻结本轮投影），
-// 最后把任务头落成 paused。paused 是中间态，resume 会为被打断的节点重开尝试。
+// PauseRunflow 是操作员暂停：停执行层（打断在飞回合、冻结投影），任务头落回 pending。
 func (s *Service) PauseRunflow(ctx context.Context, rootID, taskID, reason string) error {
-	return s.stopRunflow(ctx, rootID, taskID, reason, "task_paused", StatusPaused, false)
+	return s.stopRunflow(ctx, rootID, taskID, reason, "task_paused")
 }
 
 // ResumeRunflow requires a non-terminal task, marks it running and wakes
@@ -236,11 +235,9 @@ func (s *Service) CancelRunflow(ctx context.Context, rootID, taskID, reason stri
 	return nil
 }
 
-// finishRunflowByOperator implements D7's per-verb mapping for Complete and
-// Fail. Both are human assertions about the task, not agent results, so they
-// stop open Agent turns and freeze the run the same way cancel does, while the
-// persisted terminal outcome is success/fail rather than cancelled. The run's
-// historical RunflowNodes are never rewritten, and the worktree is left alone.
+// finishRunflowByOperator 是 D7 里 Complete/Fail 的映射：两者都是人对任务的断言，
+// 不是 agent 结果，所以停掉打开的 Agent 回合、按 cancel 冻结 run，但落库的终态是
+// success/fail 而非 cancelled。Run 的历史 RunflowNodes 不重写，worktree 不动。
 func (s *Service) finishRunflowByOperator(ctx context.Context, rootID, taskID, status, taskEvent, runEvent, reason string) (TaskDetail, error) {
 	store, task, err := s.loadForMove(ctx, rootID, taskID)
 	if err != nil {
@@ -265,6 +262,9 @@ func (s *Service) finishRunflowByOperator(ctx context.Context, rootID, taskID, s
 	if err := s.cancelOpenAgentRunflowNodes(ctx, rootID, store, run.ID, reason); err != nil {
 		return TaskDetail{}, err
 	}
+	if err := s.guardSuccessNodeConsistency(ctx, store, run.ID, status); err != nil {
+		return TaskDetail{}, err
+	}
 	if _, err := store.AppendRunflowEvent(ctx, RunflowEvent{
 		RunID: run.ID, Type: runEvent,
 		Payload: map[string]any{"reason": strings.TrimSpace(reason)},
@@ -278,9 +278,10 @@ func (s *Service) finishRunflowByOperator(ctx context.Context, rootID, taskID, s
 	if err != nil {
 		return TaskDetail{}, err
 	}
-	// 操作员终态不重写 Run 投影，事件按操作员给出的任务终态产生；事件写失败
+	// 操作员终态不重写 Run 投影，事件按操作员给出的任务事件产生（任务状态已无
+	// fail —— Fail 落 cancelled，「这一轮失败」的信息由事件类型携带）；事件写失败
 	// 不回滚已经落库的决定，下一次扫描会补齐。
-	s.emitOperatorOutcomeRouterEvent(ctx, store, run.ID, status)
+	s.emitOperatorOutcomeRouterEvent(ctx, store, run.ID, taskEvent)
 	return detail, nil
 }
 
@@ -344,7 +345,7 @@ func (s *Service) retryWorkflowNodeWithSession(ctx context.Context, rootID, task
 		return RunflowNode{}, err
 	}
 	// 显式重试是用户对失败/未知证据的处理动作，可以重开一个已进入 fail/cancelled
-	// 的终态任务；可重试性由原 RunflowNode 的状态决定，而不是任务当前的终态。
+	// 的终态任务。
 	run, found, err := s.runflowForTask(ctx, store, task.ID)
 	if err != nil {
 		return RunflowNode{}, err
@@ -374,12 +375,9 @@ func (s *Service) retryWorkflowNodeWithSession(ctx context.Context, rootID, task
 		if !ok || node.Kind != NodeKindAgent || original.Status != RunflowNodeSuccess {
 			return RunflowNode{}, fmt.Errorf("%w: only completed agent nodes can reopen", ErrRunflowNodeNotActionable)
 		}
-	} else {
-		switch original.Status {
-		case RunflowNodeFail, RunflowNodeUnknown, RunflowNodeWaitingUser, RunflowNodeCancelled:
-		default:
-			return RunflowNode{}, fmt.Errorf("%w: node run %s is %s", ErrRunflowNodeNotActionable, original.ID, original.Status)
-		}
+	} else if !workflowNodeRetryable(original) {
+		// 可重开：fail、cancelled、recovery-pending；答复/审批行由对应路径收口。
+		return RunflowNode{}, fmt.Errorf("%w: node run %s is %s", ErrRunflowNodeNotActionable, original.ID, original.Status)
 	}
 	sessionMode = strings.TrimSpace(sessionMode)
 	if sessionMode == "" {
@@ -412,9 +410,7 @@ func (s *Service) retryWorkflowNodeWithSession(ctx context.Context, rootID, task
 			return RunflowNode{}, fmt.Errorf("%w: session %s is not a session of node %s", ErrRunflowNodeNotActionable, targetSessionKey, original.NodeID)
 		}
 	}
-	// Requeueing while an existing or selected session is still replying
-	// can create two writers for one worktree. Active sessions receive messages through
-	// send_to_node; they need to settle before the node runs again.
+	// 会话仍在回复时另起一轮执行会造成同一 worktree 双写；活跃会话走 send_to_node。
 	for _, sessionKey := range []string{original.SessionKey, targetSessionKey} {
 		if sessionKey != "" && s.sessionRunning(sessionKey) {
 			return RunflowNode{}, fmt.Errorf("%w: node %s session %s is still replying; send to it or wait for it to settle", ErrRunflowNodeNotActionable, original.NodeID, sessionKey)
@@ -425,13 +421,20 @@ func (s *Service) retryWorkflowNodeWithSession(ctx context.Context, rootID, task
 		return RunflowNode{}, err
 	}
 	for _, nr := range open {
-		if nr.NodeID == original.NodeID && nr.LoopPath == original.LoopPath {
-			return RunflowNode{}, fmt.Errorf("%w: node %s is already open", ErrRunflowNodeNotActionable, original.NodeID)
+		if nr.NodeID != original.NodeID || nr.LoopPath != original.LoopPath {
+			continue
 		}
+		// 目标自己的行不算挡路：它正是这次重试/恢复要收口的行。挡路的是同节点的
+		// 其它 open 行。
+		if nr.ID == original.ID {
+			continue
+		}
+		return RunflowNode{}, fmt.Errorf("%w: node %s already has an open row", ErrRunflowNodeNotActionable, original.NodeID)
 	}
 	// 配额挂起记账。挂起本身不改变任务状态（到点自己继续），但同一轮里反复等额度
-	// 不能无人过问：额度用完说明这件事已经需要人介入，才转 waiting_user 且不重排。
-	// 记账在「已确认这次重试合法」之后，所以一次被拒绝的重试不会白占额度。
+	// 不能无人过问：额度用完说明这件事已经需要人介入，才把任务头落回 pending
+	//（待处理）且不重排。记账在「已确认这次重试合法」之后，所以一次被
+	// 拒绝的重试不会白占额度。
 	if notBefore != "" {
 		granted, used, err := store.IncrementRunflowHolds(ctx, run.ID, supervisionMaxHoldsPerRun)
 		if err != nil {
@@ -440,7 +443,7 @@ func (s *Service) retryWorkflowNodeWithSession(ctx context.Context, rootID, task
 		if !granted {
 			s.noteQuotaHold(ctx, store, task, quotaHoldNoticeID("exhausted:"+run.ID),
 				quotaHoldsExhaustedBody(supervisionMaxHoldsPerRun), "", ActivitySeverityError, ActivityClassNeedsYou)
-			if _, parkErr := s.setTaskStatus(ctx, rootID, task.ID, StatusWaitingUser,
+			if _, parkErr := s.setTaskStatus(ctx, rootID, task.ID, StatusPending,
 				"quota_holds_exhausted", quotaHoldsExhaustedBody(supervisionMaxHoldsPerRun), false); parkErr != nil {
 				// 额度用完本身是确定的事实，重试它也不会变；但「已经把人叫来」
 				// 这件事没做成，必须和额度一起报出去，否则任务看起来像停住了。
@@ -468,7 +471,7 @@ func (s *Service) retryWorkflowNodeWithSession(ctx context.Context, rootID, task
 	if !created {
 		// 并发重试已经重排了同一行：该节点正在排队/在跑，
 		// 这是幂等结果，不重复记账、不重复唤醒。
-		if retried.Status == RunflowNodeQueued || retried.Status == RunflowNodeRunning {
+		if retried.Status == RunflowNodePending || retried.Status == RunflowNodeRunning {
 			return retried, nil
 		}
 		// 既有行已是终态：重排没有发生（CAS 输了且行不可重入），不能假装成功。

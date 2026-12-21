@@ -119,12 +119,12 @@ func (e *routerToolEnv) sendToNodeTool() RouterToolSpec {
 				return "", fmt.Errorf("send_to_node cannot reach %s: a %s node has no agent session and no human approval flow（人工审批/MCP 动作请走审批流程）", nodeID, target.NodeKind)
 			}
 			if ok {
-				if err := sendToNodeStatusError(nodeID, card.Status); err != nil {
+				if err := sendToNodeStatusError(nodeID, card.Status, card.PendingReason); err != nil {
 					return "", err
 				}
 			}
 			if target != nil {
-				if err := sendToNodeStatusError(nodeID, target.Status); err != nil {
+				if err := sendToNodeStatusError(nodeID, target.Status, target.PendingReason); err != nil {
 					return "", err
 				}
 			}
@@ -267,10 +267,13 @@ func supervisionRunningNodeList(obs *SupervisionObservation) string {
 }
 
 // sendToNodeStatusError 把 §6.3 的终态/待答拒绝转成可执行的修复指引。
-func sendToNodeStatusError(nodeID, status string) error {
-	switch strings.TrimSpace(status) {
-	case RunflowNodeWaitingUser:
-		return fmt.Errorf("send_to_node cannot deliver to %s: waiting_user is waiting for an Ask（无法投递）; answer the pending Ask with router_answer_ask using its ask_id/node_id", nodeID)
+// 「停在等待上」由 pending 行的诊断原因识别（waiting_user 状态已退休）。
+func sendToNodeStatusError(nodeID, status, pendingReason string) error {
+	status = strings.TrimSpace(status)
+	if status == RunflowNodePending && workflowNodeAwaitingUser(pendingReason) {
+		return fmt.Errorf("send_to_node cannot deliver to %s: the node is waiting for an Ask（无法投递）; answer the pending Ask with router_answer_ask using its ask_id/node_id", nodeID)
+	}
+	switch status {
 	case RunflowNodeSuccess:
 		return fmt.Errorf("send_to_node cannot deliver to %s: node is success; call router_resume_node with reopen=true first", nodeID)
 	case RunflowNodeCancelled:

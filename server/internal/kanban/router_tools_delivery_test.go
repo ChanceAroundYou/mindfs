@@ -61,7 +61,8 @@ func TestSendToNodeHandlesBlockedAndNonAgentTargets(t *testing.T) {
 	t.Run("blocked_agent_node_explains_ask", func(t *testing.T) {
 		store, _, run, _ := newWorkflowCommentFixture(t, "task-send-blocked", "run-send-blocked", workflowCommentTestGraph)
 		blocked := workflowTopLevelNode(run, run.Graph.Nodes[0])
-		blocked.Status = RunflowNodeWaitingUser
+		blocked.Status = RunflowNodePending
+		blocked.PendingReason = RunflowNodePendingReasonAwaitingAnswer
 		blocked.SessionKey = "sess-build"
 		blocked.Output = map[string]any{"outcome": "blocked", "reason": "等用户选 A 还是 B"}
 		if _, _, err := store.CommitWorkflowNodeTransition(ctx, run, WorkflowNodeTransition{
@@ -70,7 +71,7 @@ func TestSendToNodeHandlesBlockedAndNonAgentTargets(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("CommitWorkflowNodeTransition: %v", err)
 		}
-		if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusWaitingUser, false); err != nil {
+		if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusPending, false); err != nil {
 			t.Fatalf("UpdateTaskStatus: %v", err)
 		}
 		brief := briefFor(t, store, run.TaskID)

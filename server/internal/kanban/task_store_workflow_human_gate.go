@@ -62,8 +62,8 @@ func (s *TaskStore) DecideWorkflowHumanGate(ctx context.Context, run *Runflow, r
 	}
 	defer tx.Rollback()
 
-	var current string
-	if err := tx.QueryRowContext(ctx, `SELECT status FROM runflow_nodes WHERE id=?`, runflowNode.ID).Scan(&current); err != nil {
+	var current, currentReason string
+	if err := tx.QueryRowContext(ctx, `SELECT status, pending_reason FROM runflow_nodes WHERE id=?`, runflowNode.ID).Scan(&current, &currentReason); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return RunflowNode{}, false, ErrRunflowNodeNotFound
 		}
@@ -78,12 +78,12 @@ func (s *TaskStore) DecideWorkflowHumanGate(ctx context.Context, run *Runflow, r
 		}
 		return *existing, false, nil
 	}
-	if current != RunflowNodeWaitingUser {
+	if current != RunflowNodePending || currentReason != RunflowNodePendingReasonAwaitingApproval {
 		return RunflowNode{}, false, ErrWorkflowHumanGateAlreadyDecided
 	}
 	res, err := tx.ExecContext(ctx,
-		`UPDATE runflow_nodes SET status=?, output_json=?, finished_at=?, updated_at=? WHERE id=? AND status=?`,
-		status, outputJSON, stamp, stamp, runflowNode.ID, RunflowNodeWaitingUser)
+		`UPDATE runflow_nodes SET status=?, pending_reason='', output_json=?, finished_at=?, updated_at=? WHERE id=? AND status=? AND pending_reason=?`,
+		status, outputJSON, stamp, stamp, runflowNode.ID, RunflowNodePending, RunflowNodePendingReasonAwaitingApproval)
 	if err != nil {
 		return RunflowNode{}, false, err
 	}
@@ -185,7 +185,7 @@ func (s *TaskStore) DecideWorkflowHumanGate(ctx context.Context, run *Runflow, r
 }
 
 // AutoApproveTerminalHumanGate closes a legacy terminal gate that is parked in
-// waiting_user. A gate with no outgoing edge has nothing downstream to approve,
+// pending（awaiting_approval）. A gate with no outgoing edge has nothing downstream to approve,
 // so it must not block the run (2026-11-19 用户裁定).
 //
 // It deliberately writes no extra user-role activity (unlike an explicit
@@ -212,8 +212,8 @@ func (s *TaskStore) AutoApproveTerminalHumanGate(ctx context.Context, run *Runfl
 	}
 	defer tx.Rollback()
 	res, err := tx.ExecContext(ctx,
-		`UPDATE runflow_nodes SET status=?, output_json=?, finished_at=?, updated_at=? WHERE id=? AND status=?`,
-		RunflowNodeSuccess, outputJSON, stamp, stamp, runflowNode.ID, RunflowNodeWaitingUser)
+		`UPDATE runflow_nodes SET status=?, pending_reason='', output_json=?, finished_at=?, updated_at=? WHERE id=? AND status=? AND pending_reason=?`,
+		RunflowNodeSuccess, outputJSON, stamp, stamp, runflowNode.ID, RunflowNodePending, RunflowNodePendingReasonAwaitingApproval)
 	if err != nil {
 		return RunflowNode{}, false, err
 	}
@@ -222,6 +222,10 @@ func (s *TaskStore) AutoApproveTerminalHumanGate(ctx context.Context, run *Runfl
 		return RunflowNode{}, false, err
 	}
 	if changed != 1 {
+		// 行不在预期 parked 形态（pending+awaiting_approval）：本事务已无
+		// 可提交内容，必须先释放连接再重查——否则单连接池里事务占着唯一
+		// 连接、下面的查询等自己，永久死锁。
+		_ = tx.Rollback()
 		existing, err := s.RunflowNodeByKey(ctx, run.ID, runflowNode.NodeID, runflowNode.LoopPath, runflowNode.Iteration)
 		if err != nil {
 			return RunflowNode{}, false, err
@@ -260,7 +264,7 @@ func (s *TaskStore) AutoApproveTerminalHumanGate(ctx context.Context, run *Runfl
 	}
 	if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
 		RunID: run.ID, Type: WorkflowEventNodeSucceeded, NodeID: runflowNode.NodeID, RunflowNodeID: runflowNode.ID,
-		Payload: map[string]any{"auto_approved": true, "status": RunflowNodeSuccess},
+		Payload:   map[string]any{"auto_approved": true, "status": RunflowNodeSuccess},
 		CreatedAt: now,
 	}); err != nil {
 		return RunflowNode{}, false, err

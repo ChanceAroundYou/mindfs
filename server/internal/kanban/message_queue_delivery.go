@@ -42,7 +42,7 @@ func (rs *RouterService) recoverNodeMessages(ctx context.Context) error {
  FROM message_queue q JOIN tasks t ON t.id=q.task_id
  JOIN runflow_nodes n ON n.run_id=q.runflow_id AND n.node_id=q.node_id AND n.binding_version=q.binding_version
    AND (?='' OR n.session_key=q.target_session_key)
- WHERE q.root_id=? AND q.target_kind=? AND q.state=? AND n.status=? AND t.archived_at='' AND t.status IN (?,?,?)`, "", rs.rootID, MessageTargetNode, string(MessageStateQueued), RunflowNodeSuccess, StatusPending, StatusRunning, StatusWaitingUser)
+ WHERE q.root_id=? AND q.target_kind=? AND q.state=? AND n.status=? AND t.archived_at='' AND t.status IN (?,?)`, "", rs.rootID, MessageTargetNode, string(MessageStateQueued), RunflowNodeSuccess, StatusPending, StatusRunning)
 	if err != nil {
 		return err
 	}

@@ -54,7 +54,7 @@ func (s *Service) ResolveWorkflowHumanGateAs(ctx context.Context, rootID, taskID
 	if err != nil {
 		return RunflowNode{}, err
 	}
-	if runflowNode.Status != RunflowNodeWaitingUser {
+	if runflowNode.Status != RunflowNodePending || !workflowNodeAwaitingUser(runflowNode.PendingReason) {
 		// Let the store produce the precise idempotent/decided error.
 		return s.decideExistingHumanGate(ctx, store, run, runflowNode, decision, commentID)
 	}

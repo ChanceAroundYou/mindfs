@@ -9,7 +9,7 @@ import (
 
 // workflowAttemptForReadyNode picks the node row a ready Agent node should
 // execute. Normal first runs have no row yet (the unique row is claimed here);
-// recovery/retry rows are already persisted as queued and must be executed
+// recovery/retry rows are already persisted as pending and must be executed
 // instead of pretending the node was never claimed.
 func (s *Service) workflowAttemptForReadyNode(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode) (RunflowNode, error) {
 	runs, err := store.ListRunflowNodes(ctx, run.ID)
@@ -32,7 +32,7 @@ func (s *Service) workflowAttemptForReadyNode(ctx context.Context, store *TaskSt
 		if err := checkNodeResumePath(run, node.ID); err != nil {
 			return RunflowNode{}, err
 		}
-		changed, err := store.transitionRunflowNode(ctx, latest, []string{RunflowNodeSkipped}, RunflowNodeQueued, WorkflowEventNodeRequeued, map[string]any{"reason": "route_selected"}, true)
+		changed, err := store.transitionRunflowNode(ctx, latest, []string{RunflowNodeSkipped}, RunflowNodePending, "", WorkflowEventNodeRequeued, map[string]any{"reason": "route_selected"}, true)
 		if err != nil {
 			return RunflowNode{}, err
 		}
@@ -44,7 +44,7 @@ func (s *Service) workflowAttemptForReadyNode(ctx context.Context, store *TaskSt
 			return RunflowNode{}, err
 		}
 	}
-	if latest.Status == RunflowNodeQueued && latest.Input == nil {
+	if latest.Status == RunflowNodePending && latest.Input == nil {
 		latest.Input = map[string]any{"prompt": node.Params["prompt"]}
 	}
 	return latest, nil
@@ -113,9 +113,16 @@ func (s *Service) resumeWorkflowNodeMergeAfterRestart(ctx context.Context, store
 			return true, prepErr
 		}
 		output["worktree_error"] = prepErr.Error()
-		status, eventType := RunflowNodeUnknown, WorkflowEventNodeUnknown
+		// merge 失败不再产生 unknown/waiting_user：行落 pending。副作用不明的
+		// 归 recovery_required（复核按会话证据裁决）；需要用户裁定的归
+		// awaiting_user + park 标记（与 executor 轮内口径一致）。
+		nr.PendingReason = RunflowNodePendingReasonRecoveryRequired
+		output = parkRunflowOutput(output, "recovery_required")
+		status, eventType := RunflowNodePending, WorkflowEventNodeUnknown
 		if workflowNeedsUserMergeError(prepErr) {
-			status, eventType = RunflowNodeWaitingUser, WorkflowEventNodeBlocked
+			eventType = WorkflowEventNodeBlocked
+			nr.PendingReason = RunflowNodePendingReasonAwaitingUser
+			output = parkRunflowOutput(output, "awaiting_merge")
 		}
 		_, err := s.finishWorkflowNodeAttempt(ctx, store, run, node, nr, status, eventType, output, prepErr.Error())
 		return true, err
@@ -147,9 +154,16 @@ func (s *Service) resumeWorkflowNodeMergeAfterRestart(ctx context.Context, store
 		unlock()
 		releaseGate()
 		output["worktree_error"] = mergeErr.Error()
-		status, eventType := RunflowNodeUnknown, WorkflowEventNodeUnknown
+		// merge 失败不再产生 unknown/waiting_user：行落 pending。副作用不明的
+		// 归 recovery_required（复核按会话证据裁决）；需要用户裁定的归
+		// awaiting_user + park 标记（与 executor 轮内口径一致）。
+		nr.PendingReason = RunflowNodePendingReasonRecoveryRequired
+		output = parkRunflowOutput(output, "recovery_required")
+		status, eventType := RunflowNodePending, WorkflowEventNodeUnknown
 		if workflowNeedsUserMergeError(mergeErr) {
-			status, eventType = RunflowNodeWaitingUser, WorkflowEventNodeBlocked
+			eventType = WorkflowEventNodeBlocked
+			nr.PendingReason = RunflowNodePendingReasonAwaitingUser
+			output = parkRunflowOutput(output, "awaiting_merge")
 		}
 		_, err := s.finishWorkflowNodeAttempt(ctx, store, run, node, nr, status, eventType, output, mergeErr.Error())
 		return true, err
@@ -167,10 +181,10 @@ func (s *Service) resumeWorkflowNodeMergeAfterRestart(ctx context.Context, store
 }
 
 // recoverRunflowsOnStartup applies D8/D9 to persisted RunflowNodes:
-//   - queued-not-sent is safe to resume;
+//   - pending-not-sent is safe to resume;
 //   - running without a bound session cannot have sent a turn yet → safe;
 //   - running with a bound session resumes only when the adapter proves the
-//     session is reachable and resumable; otherwise unknown/needs-user.
+//     session is reachable and resumable; otherwise park as recovery-required.
 func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, store *TaskStore, probe SessionStateProbe) (RecoveryPlan, error) {
 	plan := RecoveryPlan{}
 	rows, err := store.db.QueryContext(ctx,
@@ -200,14 +214,25 @@ func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, s
 	liveRuns := map[string]bool{}
 	for _, b := range bounds {
 		if isTerminalStatus(b.status) {
-			// 终态任务不会再被驱动：残留的 open 行没有收口方。至少把它们改成
-			// unknown 并留事件，让投影回填/审计能看到「这一行没有结论」。
+			// 终态任务不会再被驱动：残留的 open 行没有收口方。至少把它们停成
+			// recovery-pending 并留事件，让投影回填/审计能看到「这一行没有结论」。
 			open, err := store.ListOpenRunflowNodes(ctx, b.runID)
 			if err != nil {
 				return plan, err
 			}
 			for _, nr := range open {
-				changed, err := store.MarkRunflowNodeUnknown(ctx, nr, "startup_terminal_task_open_node")
+				// 等用户答复/审批的行保留诊断原因：终态任务上它没有收口方，
+				// 但事实是已知的，不改成 recovery-pending。
+				if nr.Status == RunflowNodePending && workflowNodeAwaitingUser(nr.PendingReason) {
+					continue
+				}
+				// 已经停成 recovery-pending 的行：目标状态已达成。旧的 unknown
+				// 不在 open 集合里所以天然幂等；收敛后 pending+parked 仍算 open，
+				// 不跳过就会每次启动多写一条 node_unknown 事件。
+				if nr.Status == RunflowNodePending && nr.PendingReason == RunflowNodePendingReasonRecoveryRequired {
+					continue
+				}
+				changed, err := store.MarkRunflowNodeRecoveryPending(ctx, nr, "startup_terminal_task_open_node")
 				if err != nil {
 					return plan, err
 				}
@@ -217,11 +242,6 @@ func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, s
 			}
 			continue
 		}
-		// Paused tasks are reconciled too: a process restart can leave an open
-		// row that pause's "let the in-flight node finish" contract cannot
-		// complete. Requeue/unknown still applies, but we neither wake the
-		// driver nor overwrite the operator's paused status.
-		paused := b.status == StatusPaused
 		open, err := store.ListOpenRunflowNodes(ctx, b.runID)
 		if err != nil {
 			return plan, err
@@ -245,17 +265,19 @@ func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, s
 						plan.ResumeRunflowNodeIDs = append(plan.ResumeRunflowNodeIDs, nr.ID)
 						// merge 收尾把 RunflowNode 推进到终态，但启动恢复里没有正在
 						// 自循环的 driver。不唤醒的话，下游节点会永远停在未开始。
-						if !paused {
-							wake = true
-						}
+						wake = true
 						continue
 					}
 				}
 			}
 			reason := ""
 			switch {
-			case nr.Status == RunflowNodeQueued:
-				reason = "startup_queued_not_sent"
+			case nr.Status == RunflowNodePending && nr.PendingReason == "":
+				reason = "startup_pending_not_sent"
+			case nr.Status == RunflowNodePending:
+				// 等用户答复/审批或 recovery-pending 的 parked 行：启动对账
+				// 不动它们——前者留给用户，后者由复核按会话证据裁决。
+				continue
 			case nr.Status == RunflowNodeRunning && strings.TrimSpace(nr.SessionKey) == "":
 				reason = "startup_started_without_session"
 			case nr.Status == RunflowNodeRunning && probe != nil:
@@ -268,7 +290,8 @@ func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, s
 					reason = "startup_session_resumable"
 				} else {
 					// 会话不存在或无法证明已结束，但工作区自 StartedAt 后没被改过：
-					// 没有副作用可重放。扫描失败或拿不准时 known=false，保持 unknown。
+					// 没有副作用可重放。扫描失败或拿不准时 known=false，保持
+					// recovery-required 现场。
 					if wrote, known := s.runflowNodeWorkspaceWritesSinceStart(ctx, store, b.taskID, nr); known && !wrote {
 						reason = "startup_no_write_evidence"
 					}
@@ -291,22 +314,21 @@ func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, s
 				continue
 			}
 			// Running with a session the probe cannot vouch for (or no probe at
-			// all): never replay the side effect. Keep the row as unknown evidence.
-			changed, err := store.MarkRunflowNodeUnknown(ctx, nr, "startup_ambiguous_side_effect")
+			// all): never replay the side effect. Park the row as recovery-required
+			// evidence for the router to adjudicate.
+			changed, err := store.MarkRunflowNodeRecoveryPending(ctx, nr, "startup_ambiguous_side_effect")
 			if err != nil {
 				return plan, err
 			}
 			if changed {
 				plan.UnknownTaskIDs = append(plan.UnknownTaskIDs, nr.ID)
 				plan.NeedsUser = true
-				if !paused {
-					_ = store.UpdateTaskStatus(ctx, b.taskID, StatusWaitingUser, false)
-				}
+				_ = store.UpdateTaskStatus(ctx, b.taskID, StatusPending, false)
 			}
 		}
 		// 取消类补口（W1 T4）：整轮取消写到一半 → 按账本重放收尾；只取消了一个
 		// 节点 → 唤醒 driver 让下游继续。见 workflow_recovery_router_cancel.go。
-		if !wake && !paused && len(open) == 0 {
+		if !wake && len(open) == 0 {
 			cancelWake, err := s.reconcileRouterCancelledRun(ctx, store, b.taskID, b.runID, b.status)
 			if err != nil {
 				log.Printf("[kanban/recover] router cancel reconcile failed root=%s task=%s err=%v", rootID, b.taskID, err)
@@ -320,7 +342,7 @@ func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, s
 		if len(open) > 0 {
 			// 这一轮已经彻底停下（没有节点被重排）：补齐半写的投影并结算回复活动，
 			// 否则时间线永远 0 个节点、回复永远转圈（#86）。
-			if len(plan.UnknownTaskIDs) > unknownBefore && !wake && !paused {
+			if len(plan.UnknownTaskIDs) > unknownBefore && !wake {
 				if err := s.projectRunflowStopped(ctx, store, b.runID); err != nil {
 					return plan, err
 				}
@@ -340,25 +362,25 @@ func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, s
 				log.Printf("[kanban/recover] router event failed root=%s run=%s err=%v", rootID, b.runID, err)
 			}
 		}
-		// 升级前留下的末端 human_gate 停在 waiting_user，没有 queued/running 行，
-		// 上面的对账看不到它。必须唤醒 driver，让兼容收尾把它放行；否则任务会
-		// 卡在一张永远没人需要批的审批卡上。
-		if !wake && !paused {
+		// 升级前留下的末端 human_gate 停在 pending（awaiting_approval），没有
+		// running 行，上面的对账看不到它。必须唤醒 driver，让兼容收尾把它放行；
+		// 否则任务会卡在一张永远没人需要批的审批卡上。
+		if !wake {
 			if run, err := store.RunflowByID(ctx, b.runID); err == nil && hasParkedTerminalHumanGate(run) {
 				wake = true
 			}
 		}
-		if wake && !paused {
+		if wake {
 			if err := s.WakeRunflow(ctx, rootID, b.taskID, "startup_reconcile"); err != nil {
 				log.Printf("[kanban/recover] workflow wake failed root=%s task=%s err=%v", rootID, b.taskID, err)
 			}
 		}
 	}
-	// 历史回填（用户裁定 2026-11-20）：上面那圈只看得到 queued/running 行，还要求
+	// 历史回填（用户裁定 2026-11-20）：上面那圈只看得到 running/pending 行，还要求
 	// 任务未终态。#86 那种「已经停下、任务后来还收尾/归档了」的 Run 永远扫不到，
-	// 投影停在 0 个节点、回复一直转圈。按 unknown 行反查所有 Run，补缺失的投影键
+	// 投影停在 0 个节点、回复一直转圈。按未收口行反查所有 Run，补缺失的投影键
 	// 并结算陈旧的回复活动；正在继续的那一轮（liveRuns）不碰。
-	unknownRunIDs, err := store.ListRunflowIDsWithUnknownNodes(ctx)
+	unknownRunIDs, err := store.ListRunflowIDsWithUnresolvedNodes(ctx)
 	if err != nil {
 		return plan, err
 	}

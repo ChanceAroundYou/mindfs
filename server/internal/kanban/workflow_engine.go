@@ -76,13 +76,7 @@ func workflowLoopIterationRun(inner WorkflowDefinition, runs []RunflowNode, loop
 		}
 	}
 	for id, nr := range best {
-		state := nr.Status
-		if state == RunflowNodeQueued {
-			// A requeued inner row is ready to execute again; the persisted row
-			// (not a fresh attempt) is what the executor claims.
-			state = RunflowNodePending
-		}
-		sub.NodeStates[id] = state
+		sub.NodeStates[id] = nr.Status
 		if nr.Output != nil {
 			sub.NodeOutputs[id] = nr.Output
 		}
@@ -100,7 +94,13 @@ func workflowLoopIterationRun(inner WorkflowDefinition, runs []RunflowNode, loop
 func workflowLoopIterationTerminal(inner WorkflowDefinition, sub *Runflow) bool {
 	for _, n := range inner.Nodes {
 		switch sub.NodeStates[n.ID] {
-		case RunflowNodeSuccess, RunflowNodeSkipped, RunflowNodeFail, RunflowNodeWaitingUser, RunflowNodeUnknown, RunflowNodeCancelled:
+		case RunflowNodeSuccess, RunflowNodeSkipped, RunflowNodeFail, RunflowNodeCancelled:
+		case RunflowNodePending:
+			// 停在等待/核实上的内部节点（带诊断标记）= 这一轮到此为止；
+			// 还没开始的 fresh pending 不是终态，driver 要等它开跑。
+			if !workflowNodeParked(sub.NodeOutputs[n.ID]) {
+				return false
+			}
 		default:
 			return false
 		}
@@ -247,14 +247,14 @@ func EngineReadyNodes(run *Runflow) (ready []string, skipped []string, err error
 	}
 	for _, n := range run.Graph.Nodes {
 		st := run.NodeStates[n.ID]
-		// Pending with a diagnostic outcome needs explicit Router intervention.
-		if st == RunflowNodePending && pendingNodeNeedsResume(run.NodeOutputs[n.ID]) {
+		// Parked pending（等待回答/审批/核实，输出带诊断标记）需要显式干预，
+		// 不进 ready 集；事实判定在行与会话层，这里只挡住已停下的那一行。
+		if st == RunflowNodePending && workflowNodeParked(run.NodeOutputs[n.ID]) {
 			continue
 		}
-		// cancelled/unknown are terminal decisions (D8: never auto-replay an
-		// ambiguous side effect); treating them as ready would re-enter the same
-		// persisted row and spin the driver to its step limit.
-		if st == RunflowNodeSuccess || st == RunflowNodeRunning || st == RunflowNodeQueued || st == RunflowNodeWaitingUser || st == RunflowNodeFail || st == RunflowNodeSkipped || st == RunflowNodeCancelled || st == RunflowNodeUnknown {
+		// 其余非 pending 状态都是「不该再被拉起」的事实：执行中、已结算。
+		// 把它们当 ready 会重进同一行并把 driver 空转到步数上限。
+		if st != RunflowNodePending && st != "" {
 			continue
 		}
 		if skippedSet[n.ID] {
@@ -309,7 +309,8 @@ func EngineReadyNodes(run *Runflow) (ready []string, skipped []string, err error
 
 // EngineEvaluateLoop evaluates the loop exit expression after an iteration.
 // Returns RunflowNodeSuccess if exit=true, RunflowNodeRunning to continue another
-// iteration, or RunflowNodeWaitingUser when max iterations reached (needs-user).
+// iteration, or RunflowNodePending when max iterations reached（停在等待上，
+// 调用方负责给输出打 park 标记）。
 func EngineEvaluateLoop(run *Runflow, loopID string, outputs map[string]any) (string, error) {
 	ls, ok := run.LoopState[loopID]
 	if !ok || ls == nil {
@@ -333,22 +334,20 @@ func EngineEvaluateLoop(run *Runflow, loopID string, outputs map[string]any) (st
 		return RunflowNodeSuccess, nil
 	}
 	if ls.Iteration >= ls.MaxIterations {
-		return RunflowNodeWaitingUser, nil
+		return RunflowNodePending, nil
 	}
 	return RunflowNodeRunning, nil
 }
 
-// ProjectStatusFromRun projects Runflow/RunflowNode states onto the legacy
-// Task.Status column (spec §新旧执行模型互斥). Nil run => "" (legacy engine
-// keeps driving Status; migrated tasks only are projected).
+// ProjectStatusFromRun 是 Run 级派生状态（§3.3）：pending / running / success /
+// fail / cancelled，读取时算出，不落库。它不是任务状态——任务只有四态，映射见
+// taskStatusFromRun。Nil run => ""（legacy 引擎仍由 Status 驱动）。
 func ProjectStatusFromRun(run *Runflow) string {
 	if run == nil {
 		return ""
 	}
 	hasFailed, hasActive := false, false
-	hasWaiting := false
 	hasRunning := false
-	hasPending := false
 	allSuccess := len(run.Graph.Nodes) > 0
 	allCancelled := len(run.Graph.Nodes) > 0
 	for _, n := range run.Graph.Nodes {
@@ -357,11 +356,8 @@ func ProjectStatusFromRun(run *Runflow) string {
 			allCancelled = false
 		}
 		switch st {
-		case RunflowNodeWaitingUser, RunflowNodeUnknown:
-			hasWaiting = true
-			allSuccess = false
-		case RunflowNodeRunning, RunflowNodeQueued:
-			hasActive = hasActive || st == RunflowNodeRunning
+		case RunflowNodeRunning:
+			hasActive = true
 			hasRunning = true
 			allSuccess = false
 		case RunflowNodeSuccess, RunflowNodeSkipped:
@@ -371,15 +367,13 @@ func ProjectStatusFromRun(run *Runflow) string {
 		case RunflowNodeCancelled:
 			allSuccess = false
 		default:
-			hasPending = true
+			// pending（含 parked：等待回答/审批/核实）只是「还没做」，
+			// 不再是任务级等待状态；用户在等什么由 pending_asks/审批载荷表达。
 			allSuccess = false
 		}
 	}
-	// 运行中优先于等待：一个节点停在 human_gate / waiting_user 不等于任务停了，
-	// 别的分支的节点此刻在跑，任务头就必须是 running。反过来的顺序（等待优先）
-	// 会把「节点会话说在跑、任务却显示待处理」变成投影的常态。
 	if hasFailed && !hasActive {
-		return StatusFail
+		return runflowStateFailed
 	}
 	if allSuccess {
 		return StatusSuccess
@@ -387,16 +381,24 @@ func ProjectStatusFromRun(run *Runflow) string {
 	if hasRunning {
 		return StatusRunning
 	}
-	if hasWaiting {
-		return StatusWaitingUser
-	}
 	if allCancelled {
 		return StatusCancelled
 	}
-	if hasPending {
-		return StatusPending
-	}
 	return StatusPending
+}
+
+// runflowStateFailed 是 Run 级派生状态（§3.3）：存在未结算的失败节点。
+// 它不是任务状态——任务词表只有 pending/running/success/cancelled。
+const runflowStateFailed = "fail"
+
+// runProjectionSettled 回答「这一轮 Run 的派生结果是否已结算」：
+// success / fail / cancelled 都是结算；pending / running 不是。
+func runProjectionSettled(run *Runflow) bool {
+	switch ProjectStatusFromRun(run) {
+	case StatusSuccess, runflowStateFailed, StatusCancelled:
+		return true
+	}
+	return false
 }
 
 // taskStatusFromRun 把 Run 投影映射成**任务看板**状态。
@@ -412,11 +414,10 @@ func ProjectStatusFromRun(run *Runflow) string {
 // 绑定守卫、Run 历史和回复结算判断「这一轮已结束」。
 func taskStatusFromRun(run *Runflow) string {
 	status := ProjectStatusFromRun(run)
-	if status == StatusFail || status == StatusCancelled {
+	// Run 级结算（成功/失败/取消）都不直接落任务状态：成功要任务级验收，
+	// 失败与取消回到待处理等用户或 Router 继续处理（A02/A03）。
+	if status == runflowStateFailed || status == StatusCancelled || status == StatusSuccess {
 		return StatusPending
-	}
-	if status == StatusSuccess {
-		return StatusWaitingUser
 	}
 	return status
 }

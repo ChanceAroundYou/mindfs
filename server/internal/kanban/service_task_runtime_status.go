@@ -87,7 +87,7 @@ func (s *Service) markTaskRuntimeRunning(ctx context.Context, store *TaskStore, 
 		return
 	}
 	switch task.Status {
-	case StatusWaitingUser, StatusPending:
+	case StatusPending:
 	default:
 		return
 	}
@@ -98,7 +98,7 @@ func (s *Service) markTaskRuntimeRunning(ctx context.Context, store *TaskStore, 
 	s.broadcastTask(ctx, store, task.ID)
 }
 
-// reconcileTaskRuntimeStatus 在回合收尾时把 running 放回 waiting_user —— 只有确实
+// reconcileTaskRuntimeStatus 在回合收尾时把 running 放回 pending（待人处理）—— 只有确实
 // 没人跑了才落。工作流 Run 还有未终态节点时状态归 driver 投影，这里不抢先改。
 func (s *Service) reconcileTaskRuntimeStatus(ctx context.Context, store *TaskStore, taskID, excludeSessionKey string) {
 	if s == nil || store == nil {
@@ -119,7 +119,7 @@ func (s *Service) reconcileTaskRuntimeStatus(ctx context.Context, store *TaskSto
 	if s.taskRuntimeLive(ctx, store, task.ID, excludeSessionKey) {
 		return
 	}
-	if err := store.UpdateTaskStatus(ctx, task.ID, StatusWaitingUser, false); err != nil {
+	if err := store.UpdateTaskStatus(ctx, task.ID, StatusPending, false); err != nil {
 		log.Printf("[kanban/runtime] reconcile task=%s: %v", task.ID, err)
 		return
 	}

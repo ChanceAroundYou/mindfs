@@ -110,10 +110,11 @@ func TestSupervisionResumeRunAllowedDespiteUncertainFailure(t *testing.T) {
 	f := supervisionFixture(t, RouterSupervisionOn)
 	resumer := &fakeRunResumer{}
 	f.svc.SetActivityRunResumer(resumer)
-	f.saveStates(t, "run-1", map[string]string{"agent-1": RunflowNodeUnknown, "agent-2": RunflowNodeRunning})
-	// 唯一 Node 模型：unknown 复用既有行（就地改状态）。
-	f.addRunflowNode(t, RunflowNode{ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Status: RunflowNodeUnknown,
-		Output: map[string]any{"worktree_error": "merge conflict while closing"}})
+	f.saveStates(t, "run-1", map[string]string{"agent-1": RunflowNodePending, "agent-2": RunflowNodeRunning})
+	// 唯一 Node 模型：recovery-required 复用既有行（就地改状态），不另建行。
+	f.addRunflowNode(t, RunflowNode{ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Status: RunflowNodePending,
+		PendingReason: RunflowNodePendingReasonRecoveryRequired,
+		Output:        map[string]any{"worktree_error": "merge conflict while closing"}})
 	f.addRunflowNode(t, RunflowNode{ID: "nr-open", RunID: "run-1", NodeID: "agent-2", Status: RunflowNodeRunning,
 		SessionKey: "sess-idle", StartedAt: time.Now().Add(-10 * time.Minute)})
 	f.agent.calls = []scriptedRouterCall{

@@ -49,7 +49,7 @@ func TestRecheckAutoRestoreActiveWorker(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunflowNodeByID failed: %v", err)
 	}
-	if fresh.Status != RunflowNodeQueued {
+	if fresh.Status != RunflowNodePending {
 		t.Fatalf("expected status=queued, got %s", fresh.Status)
 	}
 
@@ -83,7 +83,7 @@ func TestRecheckNoRestoreInactiveWorker(t *testing.T) {
 		NodeID:     "node-1",
 		LoopPath:   "",
 		Iteration:  0,
-		Status:     RunflowNodeUnknown,
+		Status:     RunflowNodePending,
 		SessionKey: "inactive-session",
 	}
 	insertRunflowNode(t, svc, store, root, unknownNode)
@@ -112,7 +112,7 @@ func TestRecheckNoRestoreInactiveWorker(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunflowNodeByID failed: %v", err)
 	}
-	if fresh.Status != RunflowNodeUnknown {
+	if fresh.Status != RunflowNodePending {
 		t.Fatalf("expected status=unknown (not restored), got %s", fresh.Status)
 	}
 }

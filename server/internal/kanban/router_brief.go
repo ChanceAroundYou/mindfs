@@ -148,10 +148,13 @@ type RouterBriefExecution struct {
 // RouterBriefNode 是「一个节点此刻长什么样」的唯一卡片类型：执行中的
 // current_nodes 与整轮的逐节点卡片共用它，免得两处各说一遍。
 type RouterBriefNode struct {
-	NodeID         string   `json:"node_id"`
-	Name           string   `json:"name,omitempty"`
-	Kind           string   `json:"kind,omitempty"`
-	Status         string   `json:"status"`
+	NodeID string `json:"node_id"`
+	Name   string `json:"name,omitempty"`
+	Kind   string `json:"kind,omitempty"`
+	Status string `json:"status"`
+	// PendingReason 只是诊断：节点停在等待上时在等什么（answer/approval/user/
+	// recovery）。它不是状态机的第二层，可执行性仍由依赖与执行事实决定。
+	PendingReason  string   `json:"pending_reason,omitempty"`
 	SessionPresent bool     `json:"session_present,omitempty"`
 	Model          string   `json:"model,omitempty"`
 	Summary        string   `json:"summary,omitempty"`
@@ -164,9 +167,10 @@ type RouterBriefRun struct {
 	// Revision 是 Run 快照的 CAS revision；patch_run 必须原样带回，否则会被
 	// 当成 stale 写入拒绝。
 	Revision int `json:"revision"`
-	// Outcome 是**这一轮 Run 自己的结果**（success/fail/waiting_user/running/
-	// pending/cancelled），与 task.status 是两个事实：一轮跑失败后任务仍停在
-	// waiting_user 等用户审核，只读 task.status 会把「失败」读成「待人处理」。
+	// Outcome 是**这一轮 Run 自己的派生结果**（success/fail/running/pending/
+	// cancelled，读取时从节点事实算出，不是可写状态），与 task.status 是两个
+	// 事实：一轮跑失败后任务仍停在 pending 等用户处理，只读 task.status 会把
+	// 「失败」读成「待人处理」。
 	Outcome          string         `json:"outcome,omitempty"`
 	Status           string         `json:"status,omitempty"`
 	Version          string         `json:"version,omitempty"`
@@ -382,9 +386,9 @@ func buildSituationBrief(
 		// 只是为了让用户来审核，它已经没有节点会自己再动一下。若仍报成活动执行，
 		// 校验层会永久拒绝 run_workflow / message_agent，Router 只能反复劝用户
 		// 「先结算 Run」——而界面上根本没有这个入口（#88 现场）。
-		// 暂停是操作员状态，不是「这一轮跑完了」：暂停任务照旧挡新执行。
+		// 停住但有 open 节点的 Run 照旧挡新执行。
 		status := briefTaskStatus(run, task)
-		if isActiveTaskStatus(status) && (status == StatusPaused || runflowHasOpenNodes(run, runflowNodes)) {
+		if isActiveTaskStatus(status) && runflowHasOpenNodes(run, runflowNodes) {
 			brief.ActiveExecution = briefActiveExecution(ctx, store, run, task)
 		}
 		brief.Delivery = briefDelivery(brief)

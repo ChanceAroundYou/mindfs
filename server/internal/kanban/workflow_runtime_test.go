@@ -244,7 +244,7 @@ func TestRunflowtimeApprovedTriggersWakeDriver(t *testing.T) {
 		if err != nil {
 			t.Fatalf("human gate node run: %v", err)
 		}
-		if gate.Status != RunflowNodeWaitingUser {
+		if gate.Status != RunflowNodePending {
 			t.Fatalf("gate status = %q, want waiting_user (driver must have started the run)", gate.Status)
 		}
 		if runner.calls() != 0 {
@@ -272,7 +272,7 @@ func TestRunflowtimeApprovedTriggersWakeDriver(t *testing.T) {
 		svc, root, store, task, _ := newRuntimeHarness(t, agentGraph("build"), "run-resume-trigger")
 		runner := newRuntimeRunner(-1)
 		svc.SetWorkflowNodeRunner(runner)
-		if err := store.UpdateTaskStatus(ctx, task.ID, StatusPaused, false); err != nil {
+		if err := store.UpdateTaskStatus(ctx, task.ID, StatusPending, false); err != nil {
 			t.Fatalf("set paused: %v", err)
 		}
 		if _, err := svc.Resume(ctx, MoveInput{RootID: root.ID, TaskID: task.ID}); err != nil {
@@ -306,7 +306,7 @@ func TestRunflowtimePauseInterruptsInFlightAndResumeRetries(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if afterPause.Status != StatusPaused {
+	if afterPause.Status != StatusPending {
 		t.Fatalf("task status = %q, want paused", afterPause.Status)
 	}
 	if runner.calls() != 1 {
@@ -330,7 +330,7 @@ func TestRunflowtimePauseInterruptsInFlightAndResumeRetries(t *testing.T) {
 	if late, err := store.RunflowNodeByKey(ctx, run.ID, "a", "", 0); err != nil || late.Status != RunflowNodeCancelled {
 		t.Fatalf("late adapter result rewrote paused row: status=%q err=%v", late.Status, err)
 	}
-	if lateTask, err := store.GetTask(ctx, task.ID); err != nil || lateTask.Status != StatusPaused {
+	if lateTask, err := store.GetTask(ctx, task.ID); err != nil || lateTask.Status != StatusPending {
 		t.Fatalf("late adapter result rewrote task status: %q err=%v", lateTask.Status, err)
 	}
 
@@ -345,7 +345,7 @@ func TestRunflowtimePauseInterruptsInFlightAndResumeRetries(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if afterResume.Status != StatusWaitingUser {
+	if afterResume.Status != StatusPending {
 		t.Fatalf("task status = %q, want waiting_user after resume (finished work awaits review)", afterResume.Status)
 	}
 }

@@ -15,7 +15,7 @@ import (
 // 运行期的收口只覆盖「新卡进来」那一刻，升级前已经存在的存量卡要由启动清扫收掉。
 func TestRecoverOnStartupClosesSupersededQuestionCards(t *testing.T) {
 	ctx := context.Background()
-	store, svc, root := newDirectReplyRecoveryFixture(t, "task-q", "sess-live", StatusWaitingUser)
+	store, svc, root := newDirectReplyRecoveryFixture(t, "task-q", "sess-live", StatusPending)
 	acts := NewActivityStore(store.db)
 
 	seed := func(id, session string, status string, at time.Time) *TaskActivity {

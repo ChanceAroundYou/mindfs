@@ -114,10 +114,12 @@ type NodeProgressView struct {
 
 // SupervisionNodeState 是单个节点在观测时刻的水位。
 type SupervisionNodeState struct {
-	NodeID        string                 `json:"node_id"`
-	RunflowNodeID string                 `json:"node_run_id"`
-	NodeKind      string                 `json:"node_kind,omitempty"`
-	Status        string                 `json:"status"`
+	NodeID        string `json:"node_id"`
+	RunflowNodeID string `json:"node_run_id"`
+	NodeKind      string `json:"node_kind,omitempty"`
+	Status        string `json:"status"`
+	// PendingReason 只是诊断：节点停在等待上时在等什么，不是状态机的第二层。
+	PendingReason string                 `json:"pending_reason,omitempty"`
 	IdleSeconds   int                    `json:"idle_seconds,omitempty"`
 	RetriesUsed   int                    `json:"retries_used,omitempty"`
 	StartedAt     string                 `json:"started_at,omitempty"`
@@ -219,7 +221,9 @@ func (s *Service) supervisionObservation(ctx context.Context, store *TaskStore, 
 			continue
 		}
 		row, exists := latest[node.ID]
-		if exists && row.LoopPath == "" && (row.Status == RunflowNodeSkipped || row.Status == RunflowNodePending) {
+		// recovery-pending 不是 resume 目标：它等的是重试收口，不是唤醒。
+		if exists && row.LoopPath == "" && (row.Status == RunflowNodeSkipped ||
+			row.Status == RunflowNodePending && row.PendingReason != RunflowNodePendingReasonRecoveryRequired) {
 			obs.resumeTargets[node.ID] = row.ID
 		}
 		if !exists && (run.NodeStates[node.ID] == "" || run.NodeStates[node.ID] == RunflowNodePending) {
@@ -234,12 +238,22 @@ func (s *Service) supervisionObservation(ctx context.Context, store *TaskStore, 
 			RunflowNodeID: nr.ID,
 			NodeKind:      node.Kind,
 			Status:        nr.Status,
+			PendingReason: nr.PendingReason,
 		}
 		if used := supervisionRetriesUsed(runflowNodes, nr.NodeID); used > 0 {
 			state.RetriesUsed = used
 		}
-		switch nr.Status {
-		case RunflowNodeQueued, RunflowNodeRunning, RunflowNodeWaitingUser:
+		switch {
+		case nr.Status == RunflowNodePending && nr.PendingReason == RunflowNodePendingReasonRecoveryRequired:
+			// 待核实的 pending 是旧 unknown 的承载：临时态，不是结论。
+			state.FailureKind, state.Summary = classifySupervisionFailure(nr)
+			if state.RetriesUsed > usedMax {
+				usedMax = state.RetriesUsed
+			}
+			if len(obs.UnknownNodes) < supervisionNodeLimit {
+				obs.UnknownNodes = append(obs.UnknownNodes, state)
+			}
+		case nr.Status == RunflowNodeRunning || nr.Status == RunflowNodePending:
 			if !nr.StartedAt.IsZero() {
 				state.StartedAt = nr.StartedAt.UTC().Format(routerTimeLayout)
 				if idle := int(now.Sub(nr.StartedAt).Seconds()); idle > 0 {
@@ -252,15 +266,7 @@ func (s *Service) supervisionObservation(ctx context.Context, store *TaskStore, 
 			if len(obs.OpenNodes) < supervisionNodeLimit {
 				obs.OpenNodes = append(obs.OpenNodes, state)
 			}
-		case RunflowNodeUnknown:
-			state.FailureKind, state.Summary = classifySupervisionFailure(nr)
-			if state.RetriesUsed > usedMax {
-				usedMax = state.RetriesUsed
-			}
-			if len(obs.UnknownNodes) < supervisionNodeLimit {
-				obs.UnknownNodes = append(obs.UnknownNodes, state)
-			}
-		case RunflowNodeSuccess, RunflowNodeSkipped:
+		case nr.Status == RunflowNodeSuccess, nr.Status == RunflowNodeSkipped:
 			if nr.Status == RunflowNodeSuccess && node.Kind == NodeKindAgent && nr.LoopPath == "" {
 				obs.CompletedNodes = append(obs.CompletedNodes, state)
 			}
@@ -270,7 +276,7 @@ func (s *Service) supervisionObservation(ctx context.Context, store *TaskStore, 
 					obs.UnverifiedNodes = append(obs.UnverifiedNodes, state)
 				}
 			}
-		case RunflowNodeFail, RunflowNodeCancelled:
+		case nr.Status == RunflowNodeFail, nr.Status == RunflowNodeCancelled:
 			state.FailureKind, state.Summary = classifySupervisionFailure(nr)
 			if state.RetriesUsed > usedMax {
 				usedMax = state.RetriesUsed
@@ -367,7 +373,7 @@ func classifySupervisionFailure(nr RunflowNode) (SupervisionFailureKind, string)
 	if worktreeErr, _ := nr.Output["worktree_error"].(string); strings.TrimSpace(worktreeErr) != "" {
 		return SupervisionFailureUncertain, "workspace merge state is unknown: " + summary
 	}
-	if nr.Status == RunflowNodeUnknown {
+	if nr.Status == RunflowNodePending && nr.PendingReason == RunflowNodePendingReasonRecoveryRequired {
 		return SupervisionFailureUncertain, summary
 	}
 	if nr.Status == RunflowNodeCancelled {

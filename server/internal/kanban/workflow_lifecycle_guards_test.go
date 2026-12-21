@@ -46,10 +46,10 @@ func TestWorkflowNodeProjectionRetriesRevisionConflict(t *testing.T) {
 }
 
 // The driver checks task status at the top of its step. An operator decision
-// can still land before this attempt's queued→running transition, so the guard
-// must live in the same UPDATE: a terminal or paused task never starts a turn.
-func TestBeginRunflowNodeRefusesTerminalOrPausedTask(t *testing.T) {
-	for _, status := range []string{StatusSuccess, StatusFail, StatusCancelled, StatusPaused} {
+// can still land before this attempt's pending→running transition, so the guard
+// must live in the same UPDATE: a terminal task never starts a turn.
+func TestBeginRunflowNodeRefusesTerminalTask(t *testing.T) {
+	for _, status := range []string{StatusSuccess, StatusCancelled} {
 		t.Run(status, func(t *testing.T) {
 			ctx := context.Background()
 			graph := WorkflowDefinition{Nodes: []WorkflowNode{
@@ -58,7 +58,7 @@ func TestBeginRunflowNodeRefusesTerminalOrPausedTask(t *testing.T) {
 			store, _, run, _ := newWorkflowCommentFixture(t, "wf-guard-task-"+status, "wf-guard-run-"+status, graph)
 			nr := RunflowNode{
 				ID: runflowNodeID(run.ID, "build", "", 0), RunID: run.ID, NodeID: "build",
-				Status: RunflowNodeQueued,
+				Status: RunflowNodePending,
 			}
 			claimed, won, err := store.ClaimRunflowNode(ctx, nr)
 			if err != nil || !won {
@@ -67,12 +67,12 @@ func TestBeginRunflowNodeRefusesTerminalOrPausedTask(t *testing.T) {
 			if err := store.UpdateTaskStatus(ctx, run.TaskID, status, false); err != nil {
 				t.Fatalf("UpdateTaskStatus: %v", err)
 			}
-			if err := store.BeginRunflowNode(ctx, claimed, time.Now().UTC()); !errors.Is(err, ErrRunflowNodeNotQueued) {
-				t.Fatalf("BeginRunflowNode on %s err = %v, want ErrRunflowNodeNotQueued", status, err)
+			if err := store.BeginRunflowNode(ctx, claimed, time.Now().UTC()); !errors.Is(err, ErrRunflowNodeNotPending) {
+				t.Fatalf("BeginRunflowNode on %s err = %v, want ErrRunflowNodeNotPending", status, err)
 			}
 			row, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0)
-			if err != nil || row.Status != RunflowNodeQueued || !row.StartedAt.IsZero() {
-				t.Fatalf("row after refused begin = %#v err=%v, want untouched queued", row, err)
+			if err != nil || row.Status != RunflowNodePending || !row.StartedAt.IsZero() {
+				t.Fatalf("row after refused begin = %#v err=%v, want untouched pending", row, err)
 			}
 		})
 	}
@@ -131,8 +131,8 @@ func TestCancelAndUnknownPreserveRunflowNodeStartedAt(t *testing.T) {
 			return s.CancelRunflowNode(context.Background(), n, "operator")
 		}, RunflowNodeCancelled},
 		{"unknown", func(s *TaskStore, n RunflowNode) (bool, error) {
-			return s.MarkRunflowNodeUnknown(context.Background(), n, "ambiguous")
-		}, RunflowNodeUnknown},
+			return s.MarkRunflowNodeRecoveryPending(context.Background(), n, "ambiguous")
+		}, RunflowNodePending},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -180,7 +180,7 @@ func TestWorkflowHumanGateCannotResurrectTerminalTask(t *testing.T) {
 		t.Fatalf("approve on terminal task err = %v, want ErrRunflowNodeNotActionable", err)
 	}
 	gate, err := store.RunflowNodeByKey(ctx, run.ID, "gate", "", 0)
-	if err != nil || gate.Status != RunflowNodeWaitingUser {
+	if err != nil || gate.Status != RunflowNodePending {
 		t.Fatalf("gate after refused approval = %#v err=%v, want waiting_user", gate, err)
 	}
 	if _, err := store.RunflowNodeByKey(ctx, run.ID, "done", "", 0); err == nil {
@@ -207,7 +207,7 @@ func TestWorkflowHumanGateRequiresExplicitDecisionAndIsIdempotent(t *testing.T) 
 		t.Fatalf("AdvanceRunflow: %v", err)
 	}
 	gate, err := store.RunflowNodeByKey(ctx, run.ID, "gate", "", 0)
-	if err != nil || gate.Status != RunflowNodeWaitingUser {
+	if err != nil || gate.Status != RunflowNodePending {
 		t.Fatalf("gate = %#v err=%v, want waiting_user", gate, err)
 	}
 
@@ -216,11 +216,11 @@ func TestWorkflowHumanGateRequiresExplicitDecisionAndIsIdempotent(t *testing.T) 
 		t.Fatalf("comment during gate = %#v, want pending_phase (no implicit approval)", req)
 	}
 	gate, err = store.RunflowNodeByKey(ctx, run.ID, "gate", "", 0)
-	if err != nil || gate.Status != RunflowNodeWaitingUser {
+	if err != nil || gate.Status != RunflowNodePending {
 		t.Fatalf("normal comment decided the gate: %#v err=%v", gate, err)
 	}
 	task, _ := store.GetTask(ctx, run.TaskID)
-	if task.Status != StatusWaitingUser {
+	if task.Status != StatusPending {
 		t.Fatalf("task status after comment = %q, want waiting_user", task.Status)
 	}
 
@@ -232,7 +232,7 @@ func TestWorkflowHumanGateRequiresExplicitDecisionAndIsIdempotent(t *testing.T) 
 		t.Fatalf("approved gate status = %q, want success", approved.Status)
 	}
 	task, _ = store.GetTask(ctx, run.TaskID)
-	if task.Status != StatusWaitingUser {
+	if task.Status != StatusPending {
 		t.Fatalf("task after approval = %q, want waiting_user (downstream ran; review before closing)", task.Status)
 	}
 	downstream, err := store.RunflowNodeByKey(ctx, run.ID, "done", "", 0)
@@ -305,7 +305,7 @@ func TestWorkflowHumanGateDecisionRollsBackRouterEvidenceWithDecision(t *testing
 		t.Fatalf("AdvanceRunflow: %v", err)
 	}
 	gate, err := store.RunflowNodeByKey(ctx, run.ID, "gate", "", 0)
-	if err != nil || gate.Status != RunflowNodeWaitingUser {
+	if err != nil || gate.Status != RunflowNodePending {
 		t.Fatalf("gate = %#v err=%v, want waiting_user", gate, err)
 	}
 	if _, err := store.db.ExecContext(ctx, `
@@ -322,7 +322,7 @@ END`); err != nil {
 		t.Fatalf("approve err = %v, want injected transaction failure", err)
 	}
 	gate, err = store.RunflowNodeByKey(ctx, run.ID, "gate", "", 0)
-	if err != nil || gate.Status != RunflowNodeWaitingUser {
+	if err != nil || gate.Status != RunflowNodePending {
 		t.Fatalf("gate after rollback = %#v err=%v, want waiting_user", gate, err)
 	}
 	events, err := NewRouterStore(store.db).ListEventsByTask(ctx, run.TaskID)
@@ -423,7 +423,7 @@ func TestWorkflowHumanGateInvalidDecisionKeepsWaiting(t *testing.T) {
 		t.Fatalf("invalid decision err = %v, want explicit invalid error", err)
 	}
 	gate, err := store.RunflowNodeByKey(ctx, run.ID, "gate", "", 0)
-	if err != nil || gate.Status != RunflowNodeWaitingUser {
+	if err != nil || gate.Status != RunflowNodePending {
 		t.Fatalf("gate after invalid decision = %#v err=%v, want still waiting_user", gate, err)
 	}
 }

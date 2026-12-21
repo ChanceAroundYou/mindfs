@@ -48,7 +48,7 @@ func (s *Service) RunWorkflowNodeAttempt(ctx context.Context, store *TaskStore, 
 		runflowNode.Model = resolved.Model
 		runflowNode.CapabilityBasis = basis
 	}
-	runflowNode.Status = RunflowNodeQueued
+	runflowNode.Status = RunflowNodePending
 	if runflowNode.Input == nil {
 		runflowNode.Input = map[string]any{"prompt": node.Params["prompt"]}
 	}
@@ -61,14 +61,14 @@ func (s *Service) RunWorkflowNodeAttempt(ctx context.Context, store *TaskStore, 
 		// A persisted queued row is not "already executed": it is the restart or
 		// retry path. Only queued rows may be begun; running/terminal rows are
 		// somebody else's living attempt (or history) and are never re-dispatched.
-		if claimed.Status != RunflowNodeQueued || !claimed.StartedAt.IsZero() {
+		if claimed.Status != RunflowNodePending || !claimed.StartedAt.IsZero() {
 			return claimed, nil
 		}
 	}
 	runflowNode = claimed
 	started := time.Now().UTC()
 	if err := store.BeginRunflowNode(ctx, runflowNode, started); err != nil {
-		if errors.Is(err, ErrRunflowNodeNotQueued) {
+		if errors.Is(err, ErrRunflowNodeNotPending) {
 			// Lost the queued→running race to a cancel/finish. Report the row's
 			// current truth without starting an external turn.
 			if current, rerr := store.RunflowNodeByID(ctx, runflowNode.ID); rerr == nil {
@@ -100,8 +100,9 @@ func (s *Service) RunWorkflowNodeAttempt(ctx context.Context, store *TaskStore, 
 	if err != nil {
 		status, eventType := RunflowNodeFail, WorkflowEventNodeFailed
 		if errors.Is(err, ErrWorktreeOwnerConflict) || errors.Is(err, ErrWorktreeNeedsUser) {
-			// owner/branch 冲突需要人处理，不是执行失败。
-			status, eventType = RunflowNodeWaitingUser, WorkflowEventNodeBlocked
+			// owner/branch 冲突需要人处理，不是执行失败：停在等待上。
+			status, eventType = RunflowNodePending, WorkflowEventNodeBlocked
+			runflowNode.PendingReason = RunflowNodePendingReasonAwaitingUser
 		}
 		finished, ferr := s.finishWorkflowNodeAttempt(ctx, store, run, node, runflowNode, status, eventType,
 			map[string]any{"error": err.Error()}, err.Error())
@@ -274,8 +275,9 @@ func (s *Service) finalizeWorkflowNodeWithWorktree(ctx context.Context, store *T
 		}
 		output["worktree_error"] = prepErr.Error()
 		if workflowNeedsUserMergeError(prepErr) {
-			return s.finishWorkflowNodeAttempt(ctx, store, run, node, runflowNode, RunflowNodeWaitingUser,
-				WorkflowEventNodeBlocked, output, prepErr.Error())
+			runflowNode.PendingReason = RunflowNodePendingReasonAwaitingUser
+			return s.finishWorkflowNodeAttempt(ctx, store, run, node, runflowNode, RunflowNodePending,
+				WorkflowEventNodeBlocked, parkRunflowOutput(output, "awaiting_merge"), prepErr.Error())
 		}
 		if workflowDriverStopped(ctx.Err()) {
 			current, readErr := store.RunflowNodeByID(context.WithoutCancel(ctx), runflowNode.ID)
@@ -337,9 +339,10 @@ func (s *Service) finalizeWorkflowNodeWithWorktree(ctx context.Context, store *T
 		output["worktree_error"] = reason
 		if workflowNeedsUserMergeError(mergeErr) {
 			// 冲突 / 脏主 checkout 都不是「节点执行失败」：两边现场都保留，
-			// 需要人处理后再收敛。
-			return s.finishWorkflowNodeAttempt(ctx, store, run, node, runflowNode, RunflowNodeWaitingUser,
-				WorkflowEventNodeBlocked, output, reason)
+			// 停在等待上，需要人处理后再收敛。
+			runflowNode.PendingReason = RunflowNodePendingReasonAwaitingUser
+			return s.finishWorkflowNodeAttempt(ctx, store, run, node, runflowNode, RunflowNodePending,
+				WorkflowEventNodeBlocked, parkRunflowOutput(output, "awaiting_merge"), reason)
 		}
 		return s.failWorkflowNodeAttempt(ctx, store, run, node, runflowNode, mergeErr, output)
 	}
@@ -374,17 +377,22 @@ func (s *Service) finalizeWorkflowNodeResult(ctx context.Context, store *TaskSto
 		return s.finishWorkflowNodeAttempt(ctx, store, run, node, runflowNode, RunflowNodeSuccess,
 			WorkflowEventNodeSucceeded, output, result.Reason)
 	case WorkflowNodeBlocked:
-		status := RunflowNodePending
 		if question, _ := output["question"].(string); strings.TrimSpace(question) != "" {
-			status = RunflowNodeWaitingUser
+			// 带问题的 blocked：停在「等待回答」上，答案由 Router/用户给出。
+			runflowNode.PendingReason = RunflowNodePendingReasonAwaitingAnswer
 		}
-		return s.finishWorkflowNodeAttempt(ctx, store, run, node, runflowNode, status,
+		return s.finishWorkflowNodeAttempt(ctx, store, run, node, runflowNode, RunflowNodePending,
 			WorkflowEventNodeBlocked, output, result.Reason)
 	case WorkflowNodeSilent:
 		return s.finishWorkflowNodeAttempt(ctx, store, run, node, runflowNode, RunflowNodePending,
 			WorkflowEventNodeSilent, output, result.Reason)
 	default:
-		return s.finishWorkflowNodeAttempt(ctx, store, run, node, runflowNode, RunflowNodeUnknown,
+		// 结果无法证明：停在 pending + recovery_required，由恢复对账按会话
+		// 证据定论；绝不按「成功」或「失败」草率结算，也不自动重跑。
+		runflowNode.PendingReason = RunflowNodePendingReasonRecoveryRequired
+		// park 标记必须带上：没有它引擎会把「待核实」当「可启动」重新拉起。
+		output = parkRunflowOutput(output, RunflowNodePendingReasonRecoveryRequired)
+		return s.finishWorkflowNodeAttempt(ctx, store, run, node, runflowNode, RunflowNodePending,
 			WorkflowEventNodeUnknown, output, result.Reason)
 	}
 }

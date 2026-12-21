@@ -65,7 +65,7 @@ func newWorkflowCommentFixture(t *testing.T, taskID, runID string, graph Workflo
 func startWorkflowAgentNode(t *testing.T, store *TaskStore, runID, nodeID, sessionKey string) RunflowNode {
 	t.Helper()
 	ctx := context.Background()
-	nr := RunflowNode{ID: runflowNodeID(runID, nodeID, "", 0), RunID: runID, NodeID: nodeID, Status: RunflowNodeQueued}
+	nr := RunflowNode{ID: runflowNodeID(runID, nodeID, "", 0), RunID: runID, NodeID: nodeID, Status: RunflowNodePending}
 	claimed, won, err := store.ClaimRunflowNode(ctx, nr)
 	if err != nil || !won {
 		t.Fatalf("ClaimRunflowNode(%s) won=%v err=%v", nodeID, won, err)
@@ -316,7 +316,7 @@ func TestWorkflowCommentDeliveredWhenFinishingNodeCompletesTask(t *testing.T) {
 	}
 	// 跑完停在待审核（不是终态）：留言投递仍必须先于任务状态投影完成。
 	task, err := store.GetTask(ctx, run.TaskID)
-	if err != nil || task.Status != StatusWaitingUser {
+	if err != nil || task.Status != StatusPending {
 		t.Fatalf("task after final node = %#v err=%v, want waiting_user (review)", task, err)
 	}
 	// 投递成功即消费：留言离开队列，行被删掉。

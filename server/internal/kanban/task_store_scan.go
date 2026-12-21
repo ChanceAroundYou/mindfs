@@ -59,7 +59,7 @@ func boolInt(value bool) int {
 
 func isTerminalStatus(status string) bool {
 	switch status {
-	case StatusSuccess, StatusFail, StatusCancelled:
+	case StatusSuccess, StatusCancelled:
 		return true
 	default:
 		return false

@@ -40,10 +40,10 @@ func (s *Service) AdvanceRunflow(ctx context.Context, store *TaskStore, taskID s
 		if err != nil {
 			return err
 		}
-		// Pause and terminal states are hard stops: an in-flight node may still
+		// Terminal states are hard stops: an in-flight node may still
 		// finish (its own path persists the result), but this driver must not
 		// claim another node or overwrite the operator's status.
-		if task.Status == StatusPaused || isTerminalStatus(task.Status) {
+		if isTerminalStatus(task.Status) {
 			return nil
 		}
 		run, err := store.RunflowForTask(ctx, taskID)
@@ -248,8 +248,9 @@ func (s *Service) advanceWorkflowHumanGate(ctx context.Context, store *TaskStore
 		prompt = node.ID
 	}
 	nr := workflowTopLevelNode(run, node)
-	nr.Status = RunflowNodeWaitingUser
-	nr.Output = map[string]any{"prompt": prompt}
+	nr.Status = RunflowNodePending
+	nr.PendingReason = RunflowNodePendingReasonAwaitingApproval
+	nr.Output = parkRunflowOutput(map[string]any{"prompt": prompt}, RunflowNodePendingReasonAwaitingApproval)
 	// 卡片内容由 payload 决定：节点名 + 审批提示 + 上游产出摘要。没有上游时
 	// upstream 键直接省略（旧图/首节点），前端据此不渲染空块。
 	payload, err := gateActivityPayload(run, node, nr)

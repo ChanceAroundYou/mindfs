@@ -187,7 +187,7 @@ func TestWorkflowNodeMergeConflictWaitsUserAndKeepsBothSides(t *testing.T) {
 	if err != nil {
 		t.Fatalf("waiting_user must not surface as an execution error: %v", err)
 	}
-	if nr.Status != RunflowNodeWaitingUser {
+	if nr.Status != RunflowNodePending {
 		t.Fatalf("status = %q, want waiting_user", nr.Status)
 	}
 	entry, err := f.store.FindWorktreeEntryByRunflowNode(context.Background(), "conflict-task", "nr-conflict")
@@ -213,7 +213,7 @@ func TestWorkflowNodeMergeConflictWaitsUserAndKeepsBothSides(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if task.Status != StatusWaitingUser {
+	if task.Status != StatusPending {
 		t.Fatalf("task status = %q, want waiting_user", task.Status)
 	}
 }
@@ -233,7 +233,7 @@ func TestWorkflowNodeMergeRefusesDirtyMainCheckout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("dirty main must surface as waiting_user, got error: %v", err)
 	}
-	if nr.Status != RunflowNodeWaitingUser {
+	if nr.Status != RunflowNodePending {
 		t.Fatalf("status = %q, want waiting_user", nr.Status)
 	}
 	if got, _ := os.ReadFile(filepath.Join(mainDir, "note.txt")); string(got) != "user edit\n" {

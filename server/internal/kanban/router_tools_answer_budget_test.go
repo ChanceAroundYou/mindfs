@@ -16,11 +16,11 @@ import (
 
 func threeWaitingLanes() *SituationBrief {
 	return &SituationBrief{
-		Task:    RouterBriefTask{Status: StatusWaitingUser},
+		Task:    RouterBriefTask{Status: StatusPending},
 		Trigger: RouterBriefTrigger{Kind: RouterTriggerUserMessage},
 		// 全部停在等答复，没有节点在跑 —— 这正是 ActiveExecution.CurrentNodes
 		// 为空、答复被允许的前提。
-		ActiveExecution: &RouterBriefExecution{Kind: "workflow", Status: StatusWaitingUser},
+		ActiveExecution: &RouterBriefExecution{Kind: "workflow", Status: StatusPending},
 	}
 }
 
@@ -50,7 +50,7 @@ func TestMultipleAnswersToWaitingNodesAllowedInOneTurn(t *testing.T) {
 // 用无 ActiveExecution 的等待用户简报。
 func TestAnswerMayCombineWithNewExecution(t *testing.T) {
 	brief := &SituationBrief{
-		Task:    RouterBriefTask{Status: StatusWaitingUser},
+		Task:    RouterBriefTask{Status: StatusPending},
 		Trigger: RouterBriefTrigger{Kind: RouterTriggerUserMessage},
 	}
 	actions := []RouterAction{
@@ -91,20 +91,24 @@ func TestAnswerWithCompleteAllowedOnlyWhenNoRunflowNodes(t *testing.T) {
 
 func TestRecoverableNodesOfferResumeNode(t *testing.T) {
 	node := WorkflowNode{ID: "repair", Kind: NodeKindAgent}
-	for status, want := range map[string]bool{
-		RunflowNodeUnknown:   true,
-		RunflowNodeCancelled: true,
-		RunflowNodeFail:      true,
-		RunflowNodeSuccess:   true,
+	for _, tc := range []struct {
+		status, reason string
+		want           bool
+	}{
+		{RunflowNodePending, "", true},                                       // 还没跑也能 resume：检查条件并继续（统一入口）
+		{RunflowNodePending, RunflowNodePendingReasonRecoveryRequired, true}, // recovery-pending 可重排
+		{RunflowNodeCancelled, "", true},
+		{RunflowNodeFail, "", true},
+		{RunflowNodeSuccess, "", true},
 	} {
 		found := false
-		for _, a := range briefNodeActions(node, status, false) {
+		for _, a := range briefNodeActions(node, tc.status, tc.reason, false) {
 			if a == "resume_node" {
 				found = true
 			}
 		}
-		if found != want {
-			t.Fatalf("status %s: resume_node offered=%v, want %v (actions=%v)", status, found, want, briefNodeActions(node, status, false))
+		if found != tc.want {
+			t.Fatalf("status %s reason %q: resume_node offered=%v, want %v (actions=%v)", tc.status, tc.reason, found, tc.want, briefNodeActions(node, tc.status, tc.reason, false))
 		}
 	}
 }

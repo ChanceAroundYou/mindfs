@@ -57,7 +57,7 @@ func TestSituationBriefSettledRunIsNotActiveExecution(t *testing.T) {
 	if status := ProjectStatusFromRun(run); status != StatusSuccess {
 		t.Fatalf("run projection = %q, want %q", status, StatusSuccess)
 	}
-	if err := store.UpdateTaskStatus(ctx, taskID, StatusWaitingUser, false); err != nil {
+	if err := store.UpdateTaskStatus(ctx, taskID, StatusPending, false); err != nil {
 		t.Fatalf("UpdateTaskStatus: %v", err)
 	}
 
@@ -83,8 +83,8 @@ func TestSituationBriefWaitingHumanGateStillBlocksNewExecution(t *testing.T) {
 	taskID, runID := "task-gate", "run-gate"
 	store, _, _, _ := newWorkflowCommentFixture(t, taskID, runID, task88SettledGraph())
 	commitTestNodeStatus(t, store, runID, "build", RunflowNodeSuccess)
-	commitTestNodeStatus(t, store, runID, "verify", RunflowNodeWaitingUser)
-	if err := store.UpdateTaskStatus(ctx, taskID, StatusWaitingUser, false); err != nil {
+	commitTestNodeStatus(t, store, runID, "verify", RunflowNodePending)
+	if err := store.UpdateTaskStatus(ctx, taskID, StatusPending, false); err != nil {
 		t.Fatalf("UpdateTaskStatus: %v", err)
 	}
 
@@ -115,28 +115,5 @@ func TestSituationBriefUnstartedRunStaysActiveExecution(t *testing.T) {
 	brief := briefFor(t, store, taskID)
 	if brief.ActiveExecution == nil {
 		t.Fatal("unstarted run lost its active execution")
-	}
-}
-
-// 暂停是操作员状态，不是「这一轮跑完了」：即使节点都收了，
-// 暂停中的任务也不能被 Router 当成可以新开一轮。
-func TestSituationBriefPausedTaskKeepsActiveExecution(t *testing.T) {
-	ctx := context.Background()
-	taskID, runID := "task-paused", "run-paused"
-	store, _, _, _ := newWorkflowCommentFixture(t, taskID, runID, task88SettledGraph())
-	commitTestNodeStatus(t, store, runID, "build", RunflowNodeSuccess)
-	commitTestNodeStatus(t, store, runID, "verify", RunflowNodeSuccess)
-	if err := store.UpdateTaskStatus(ctx, taskID, StatusPaused, false); err != nil {
-		t.Fatalf("UpdateTaskStatus: %v", err)
-	}
-
-	brief := briefFor(t, store, taskID)
-	if brief.ActiveExecution == nil {
-		t.Fatal("paused task lost its active execution")
-	}
-	brief.Workflows = []RouterBriefWorkflow{{ID: "wf-x", Name: "x"}}
-	action := RouterAction{Kind: RouterActionRunWorkflow, WorkflowID: "wf-x"}
-	if err := validateRouterActions(brief, []RouterAction{action}, RouterConfig{}.Normalized()); err == nil {
-		t.Fatal("run_workflow accepted on a paused task")
 	}
 }

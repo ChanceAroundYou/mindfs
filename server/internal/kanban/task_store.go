@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -204,11 +205,29 @@ func (s *TaskStore) ListEvents(ctx context.Context, taskID string) ([]TaskEvent,
 	return items, rows.Err()
 }
 
+// ErrTaskStatusRetired 在 live 写入尝试落退役任务状态时返回。历史库里遗留的
+// paused / waiting_user / fail / queued 只允许经 migrate() 的迁移 SQL 归一，
+// 运行时代码不得再写它们。
+var ErrTaskStatusRetired = errors.New("task status retired")
+
+// taskStatusAllowed 判定任务状态是否在当前四态词表内（§3.1）。
+func taskStatusAllowed(status string) bool {
+	switch strings.TrimSpace(status) {
+	case StatusPending, StatusRunning, StatusSuccess, StatusCancelled:
+		return true
+	}
+	return false
+}
+
 func (s *TaskStore) UpdateTaskStatus(ctx context.Context, taskID, status string, completed bool) error {
+	status = strings.TrimSpace(status)
+	if !taskStatusAllowed(status) {
+		return fmt.Errorf("%w: %q (task statuses are pending/running/success/cancelled)", ErrTaskStatusRetired, status)
+	}
 	now := s.now().UTC().Format(time.RFC3339Nano)
 	set := []string{"status = ?", "updated_at = ?"}
-	args := []any{strings.TrimSpace(status), now}
-	if strings.TrimSpace(status) == StatusRunning {
+	args := []any{status, now}
+	if status == StatusRunning {
 		set = append(set, "started_at = CASE WHEN started_at = '' THEN ? ELSE started_at END")
 		args = append(args, now)
 	}
@@ -220,7 +239,7 @@ func (s *TaskStore) UpdateTaskStatus(ctx context.Context, taskID, status string,
 	// 都必须顺手清掉归档标记，否则卡片会「明明在跑却躺在归档组里」。
 	// archive_dismissed_at 一起清：那是针对旧一轮终态的取舍，新一轮开始后自动归档
 	// 应该重新按新的完成时间正常生效。
-	if !isTerminalStatus(strings.TrimSpace(status)) {
+	if !isTerminalStatus(status) {
 		set = append(set, "archived_at = ''", "archive_dismissed_at = ''", "completed_at = ''")
 	}
 	args = append(args, strings.TrimSpace(taskID))
@@ -228,19 +247,19 @@ func (s *TaskStore) UpdateTaskStatus(ctx context.Context, taskID, status string,
 	return err
 }
 
-// ReopenTask 把终态任务放回「待审核」。只动状态与 completed_at：
+// ReopenTask 把终态任务放回「待处理」。只动状态与 completed_at：
 // 上一轮的 Run、回复、结果摘要都是证据，重开不该抹掉它们。
 //
 // 单独的 SQL 而不是复用 UpdateTaskStatus：UpdateTaskStatus 只在目标状态非终态时
 // 顺手清 completed_at，调用方仍需自己决定目标状态；ReopenTask 固定回到
-// waiting_user，只动状态与封板/归档标记，语义更窄，不容易被误用。
+// pending（started_at 保留，UI 据此显示「待处理」而非「未开始」），语义更窄。
 func (s *TaskStore) ReopenTask(ctx context.Context, taskID string) error {
 	now := s.now().UTC().Format(time.RFC3339Nano)
 	// archived_at = ''：重开后任务回到活动列，归档标记必须一起清掉（归档只属于终态）。
 	// archive_dismissed_at 同理：它约束的是旧一轮终态下的自动归档，重开后重新计。
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE tasks SET status = ?, completed_at = '', archived_at = '', archive_dismissed_at = '', updated_at = ? WHERE id = ?`,
-		StatusWaitingUser, now, strings.TrimSpace(taskID))
+		StatusPending, now, strings.TrimSpace(taskID))
 	return err
 }
 

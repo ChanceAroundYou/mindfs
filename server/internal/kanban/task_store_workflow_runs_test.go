@@ -206,7 +206,7 @@ func TestClaimRunflowNodeIsSingleWinner(t *testing.T) {
 				ID:     fmt.Sprintf("nr-claim-%d", i+1),
 				RunID:  run.ID,
 				NodeID: "n",
-				Status: RunflowNodeQueued,
+				Status: RunflowNodePending,
 			}
 			node, claimed, err := store.ClaimRunflowNode(ctx, candidate)
 			results <- claimResult{node: node, claimed: claimed, err: err}
@@ -240,7 +240,7 @@ func TestClaimRunflowNodeIsSingleWinner(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListRunflowNodes: %v", err)
 	}
-	if len(rows) != 1 || rows[0].ID != winnerID || rows[0].Status != RunflowNodeQueued {
+	if len(rows) != 1 || rows[0].ID != winnerID || rows[0].Status != RunflowNodePending {
 		t.Fatalf("persisted rows = %#v, want one queued row with id %s", rows, winnerID)
 	}
 }
@@ -263,7 +263,7 @@ func TestClaimRunflowNodeSurvivesReopenAndReusesIdentity(t *testing.T) {
 	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatalf("CreateRunflow: %v", err)
 	}
-	first, claimed, err := store.ClaimRunflowNode(ctx, RunflowNode{ID: "nr-first", RunID: run.ID, NodeID: "n", Status: RunflowNodeQueued})
+	first, claimed, err := store.ClaimRunflowNode(ctx, RunflowNode{ID: "nr-first", RunID: run.ID, NodeID: "n", Status: RunflowNodePending})
 	if err != nil || !claimed {
 		t.Fatalf("first claim claimed=%v err=%v", claimed, err)
 	}
@@ -279,7 +279,7 @@ func TestClaimRunflowNodeSurvivesReopenAndReusesIdentity(t *testing.T) {
 		t.Fatalf("reopen TaskStore: %v", err)
 	}
 	defer reopened.Close()
-	again, claimed, err := reopened.ClaimRunflowNode(ctx, RunflowNode{ID: "nr-second", RunID: run.ID, NodeID: "n", Status: RunflowNodeQueued})
+	again, claimed, err := reopened.ClaimRunflowNode(ctx, RunflowNode{ID: "nr-second", RunID: run.ID, NodeID: "n", Status: RunflowNodePending})
 	if err != nil {
 		t.Fatalf("second claim: %v", err)
 	}

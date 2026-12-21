@@ -85,7 +85,7 @@ func (s *TaskStore) PostComment(ctx context.Context, in PostCommentInput) (TaskA
 	}
 	now := s.now().UTC()
 	status := ContinueRequestQueued
-	isTerminal := func(st string) bool { return st == StatusSuccess || st == StatusFail || st == StatusCancelled }
+	isTerminal := func(st string) bool { return isTerminalStatus(st) }
 	task, _ := s.GetTask(ctx, in.TaskID)
 	if isTerminal(task.Status) {
 		status = ContinueRequestBlocked

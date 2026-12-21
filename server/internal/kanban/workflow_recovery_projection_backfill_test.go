@@ -19,8 +19,8 @@ func TestStartupRecoveryBackfillsHistoricalRunProjection(t *testing.T) {
 		Edges: []WorkflowEdge{{From: "execute", To: "verify"}},
 	})
 	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
-	if _, err := store.MarkRunflowNodeUnknown(ctx, nr, "startup_ambiguous_side_effect"); err != nil {
-		t.Fatalf("MarkRunflowNodeUnknown: %v", err)
+	if _, err := store.MarkRunflowNodeRecoveryPending(ctx, nr, "startup_ambiguous_side_effect"); err != nil {
+		t.Fatalf("MarkRunflowNodeRecoveryPending: %v", err)
 	}
 	// 这一轮之后用户已经把卡片收尾：活跃对账分支（isTerminalStatus）会整条跳过，
 	// 历史 Run 只能靠按 unknown 行反查的回填路径。
@@ -43,7 +43,7 @@ func TestStartupRecoveryBackfillsHistoricalRunProjection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunflowByID: %v", err)
 	}
-	if got := reloaded.NodeStates["execute"]; got != RunflowNodeUnknown {
+	if got := reloaded.NodeStates["execute"]; got != RunflowNodePending {
 		t.Fatalf("execute 投影 = %q, want unknown（时间线不能是 0 个节点）", got)
 	}
 	if got := reloaded.NodeStates["verify"]; got != RunflowNodeCancelled {
@@ -99,8 +99,8 @@ func TestStartupRecoveryBackfillKeepsExistingProjection(t *testing.T) {
 		t.Fatalf("SaveRunflowWithEvent: %v", err)
 	}
 	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
-	if _, err := store.MarkRunflowNodeUnknown(ctx, nr, "startup_ambiguous_side_effect"); err != nil {
-		t.Fatalf("MarkRunflowNodeUnknown: %v", err)
+	if _, err := store.MarkRunflowNodeRecoveryPending(ctx, nr, "startup_ambiguous_side_effect"); err != nil {
+		t.Fatalf("MarkRunflowNodeRecoveryPending: %v", err)
 	}
 	if err := store.UpdateTaskStatus(ctx, "task-keep", StatusSuccess, true); err != nil {
 		t.Fatalf("UpdateTaskStatus: %v", err)
@@ -116,7 +116,7 @@ func TestStartupRecoveryBackfillKeepsExistingProjection(t *testing.T) {
 	if got := reloaded.NodeStates["verify"]; got != RunflowNodeSuccess {
 		t.Fatalf("已有 success 投影被覆盖成 %q（没有行不代表没跑过）", got)
 	}
-	if got := reloaded.NodeStates["execute"]; got != RunflowNodeUnknown {
+	if got := reloaded.NodeStates["execute"]; got != RunflowNodePending {
 		t.Fatalf("execute 投影 = %q, want unknown", got)
 	}
 }
@@ -128,8 +128,8 @@ func TestStartupRecoveryBackfillSkipsLiveRun(t *testing.T) {
 		Nodes: []WorkflowNode{{ID: "execute", Kind: NodeKindAgent, Params: map[string]any{"prompt": "归档会话"}}},
 	})
 	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
-	if _, err := store.MarkRunflowNodeUnknown(ctx, nr, "startup_ambiguous_side_effect"); err != nil {
-		t.Fatalf("MarkRunflowNodeUnknown: %v", err)
+	if _, err := store.MarkRunflowNodeRecoveryPending(ctx, nr, "startup_ambiguous_side_effect"); err != nil {
+		t.Fatalf("MarkRunflowNodeRecoveryPending: %v", err)
 	}
 	// 唯一 Node 模型：重试就地重排同一行，不另开行。
 	fresh, err := store.RunflowNodeByKey(ctx, run.ID, "execute", "", 0)

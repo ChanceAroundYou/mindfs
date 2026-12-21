@@ -15,7 +15,7 @@ import (
 // task_2ea72d70e560f8e3 的勘察结论就是这么被作废的（见 dad415bf）。
 
 // seedBlockedRunflowNode 造一个与线上同形的节点行：Agent 交回 blocked，节点行停在
-// waiting_user，输出里带着它当时问用户的问题。
+// pending + awaiting_answer，输出里带着它当时问用户的问题。
 func seedBlockedRunflowNode(t *testing.T, store *TaskStore, run *Runflow, nodeID, reason string) RunflowNode {
 	t.Helper()
 	node, ok := run.Graph.node(nodeID)
@@ -23,7 +23,8 @@ func seedBlockedRunflowNode(t *testing.T, store *TaskStore, run *Runflow, nodeID
 		t.Fatalf("graph has no node %q", nodeID)
 	}
 	nr := workflowTopLevelNode(run, node)
-	nr.Status = RunflowNodeWaitingUser
+	nr.Status = RunflowNodePending
+	nr.PendingReason = RunflowNodePendingReasonAwaitingAnswer
 	nr.Output = map[string]any{"outcome": "blocked", "reason": reason}
 	if _, _, err := store.CommitWorkflowNodeTransition(context.Background(), run, WorkflowNodeTransition{
 		RunflowNode: nr, EventType: WorkflowEventNodeBlocked,
@@ -87,7 +88,7 @@ func TestRouterAnswerWaitingNodeToolGate(t *testing.T) {
 		store, _, run, _ := newWorkflowCommentFixture(t, "task-answer-two", "run-answer-two", workflowCommentTestGraph)
 		seedBlockedRunflowNode(t, store, run, "build", "等用户选 A 还是 B")
 		review := seedBlockedRunflowNode(t, store, run, "review", "等用户确认范围")
-		if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusWaitingUser, false); err != nil {
+		if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusPending, false); err != nil {
 			t.Fatalf("UpdateTaskStatus: %v", err)
 		}
 		brief := briefFor(t, store, run.TaskID)
@@ -129,7 +130,7 @@ func TestRouterAnswerWaitingNodeToolGate(t *testing.T) {
 	t.Run("single_waiting_node_is_recorded", func(t *testing.T) {
 		store, _, run, _ := newWorkflowCommentFixture(t, "task-answer-one", "run-answer-one", workflowCommentTestGraph)
 		blocked := seedBlockedRunflowNode(t, store, run, "build", "等用户选 A 还是 B")
-		if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusWaitingUser, false); err != nil {
+		if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusPending, false); err != nil {
 			t.Fatalf("UpdateTaskStatus: %v", err)
 		}
 		brief := briefFor(t, store, run.TaskID)
@@ -149,7 +150,7 @@ func TestRouterAnswerWaitingNodeToolGate(t *testing.T) {
 	t.Run("unique_row_binds_regardless_of_target_form", func(t *testing.T) {
 		store, _, run, _ := newWorkflowCommentFixture(t, "task-answer-repeat", "run-answer-repeat", workflowCommentTestGraph)
 		blocked := seedBlockedRunflowNode(t, store, run, "build", "先选 A 还是 B")
-		if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusWaitingUser, false); err != nil {
+		if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusPending, false); err != nil {
 			t.Fatalf("UpdateTaskStatus: %v", err)
 		}
 		brief := briefFor(t, store, run.TaskID)
@@ -185,7 +186,7 @@ func TestRouterAnswerWaitingNodeKeepsNamedTargetOnEventTurns(t *testing.T) {
 	t.Run("named_node_wins_over_the_only_candidate", func(t *testing.T) {
 		store, _, run, _ := newWorkflowCommentFixture(t, "task-answer-event-one", "run-answer-event-one", workflowCommentTestGraph)
 		blocked := seedBlockedRunflowNode(t, store, run, "build", "等用户选 A 还是 B")
-		if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusWaitingUser, false); err != nil {
+		if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusPending, false); err != nil {
 			t.Fatalf("UpdateTaskStatus: %v", err)
 		}
 		env := &routerToolEnv{store: store, brief: newEventBrief(t, store, run), collector: newRouterTurnCollector(RouterConfig{})}
@@ -210,7 +211,7 @@ func TestRouterAnswerWaitingNodeKeepsNamedTargetOnEventTurns(t *testing.T) {
 		store, _, run, _ := newWorkflowCommentFixture(t, "task-answer-event-two", "run-answer-event-two", workflowCommentTestGraph)
 		seedBlockedRunflowNode(t, store, run, "build", "等用户选 A 还是 B")
 		review := seedBlockedRunflowNode(t, store, run, "review", "等用户确认范围")
-		if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusWaitingUser, false); err != nil {
+		if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusPending, false); err != nil {
 			t.Fatalf("UpdateTaskStatus: %v", err)
 		}
 		env := &routerToolEnv{store: store, brief: newEventBrief(t, store, run), collector: newRouterTurnCollector(RouterConfig{})}
@@ -247,7 +248,13 @@ func TestRouterAnswerWaitingNodeNamesTargetEvenWhileAGateWaits(t *testing.T) {
 			t.Fatalf("graph has no node %q", nodeID)
 		}
 		nr := workflowTopLevelNode(run, node)
-		nr.Status = RunflowNodeWaitingUser
+		nr.Status = RunflowNodePending
+		// 门禁停在等批准、Agent 停在等答复——两者都是 pending 的等待形态。
+		if node.Kind == NodeKindHumanGate {
+			nr.PendingReason = RunflowNodePendingReasonAwaitingApproval
+		} else {
+			nr.PendingReason = RunflowNodePendingReasonAwaitingAnswer
+		}
 		nr.Output = map[string]any{"outcome": "blocked", "reason": reason}
 		if _, _, err := store.CommitWorkflowNodeTransition(ctx, run, WorkflowNodeTransition{
 			RunflowNode: nr, EventType: WorkflowEventNodeBlocked,
@@ -259,7 +266,7 @@ func TestRouterAnswerWaitingNodeNamesTargetEvenWhileAGateWaits(t *testing.T) {
 	}
 	gate := seed("gate", "等批准")
 	build := seed("build", "等用户选 A 还是 B")
-	if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusWaitingUser, false); err != nil {
+	if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusPending, false); err != nil {
 		t.Fatalf("UpdateTaskStatus: %v", err)
 	}
 

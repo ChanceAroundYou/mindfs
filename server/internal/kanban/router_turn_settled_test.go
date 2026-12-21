@@ -31,7 +31,7 @@ func newTurnSettledFixture(t *testing.T, taskID, mainSession string) *turnSettle
 		t.Fatalf("task store: %v", err)
 	}
 	if _, err := store.CreateTask(ctx,
-		Task{ID: taskID, RootID: root.ID, Name: "会话跟进", Status: StatusWaitingUser, MainSessionKey: mainSession},
+		Task{ID: taskID, RootID: root.ID, Name: "会话跟进", Status: StatusPending, MainSessionKey: mainSession},
 		TaskEvent{ID: taskID + "-created", TaskID: taskID, Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
@@ -248,8 +248,8 @@ func TestTurnSettledCarriesBoundRunEvidence(t *testing.T) {
 		t.Fatalf("SetRunflowSessionKey: %v", err)
 	}
 	nr := startWorkflowAgentNode(t, f.store, run.ID, "build", "sess-main")
-	if _, err := f.store.MarkRunflowNodeUnknown(ctx, nr, "startup_ambiguous_side_effect"); err != nil {
-		t.Fatalf("MarkRunflowNodeUnknown: %v", err)
+	if _, err := f.store.MarkRunflowNodeRecoveryPending(ctx, nr, "startup_ambiguous_side_effect"); err != nil {
+		t.Fatalf("MarkRunflowNodeRecoveryPending: %v", err)
 	}
 
 	inserted, err := f.svc.SettleSessionTurn(ctx, f.rootID, TurnSettledInput{

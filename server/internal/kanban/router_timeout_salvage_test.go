@@ -279,7 +279,7 @@ func briefTestRun(nodeStates map[string]string) *Runflow {
 // 活动执行」，一条本该转交的留言会被判成新开一轮。
 func TestBriefTaskStatusFollowsRunProjection(t *testing.T) {
 	run := briefTestRun(map[string]string{"input": RunflowNodeSuccess, "locate": RunflowNodeRunning})
-	stale := Task{ID: "task-1", Status: StatusWaitingUser}
+	stale := Task{ID: "task-1", Status: StatusPending}
 	if got := briefTaskStatus(run, stale); got != StatusRunning {
 		t.Fatalf("briefTaskStatus = %q, want %q", got, StatusRunning)
 	}
@@ -290,11 +290,8 @@ func TestBriefTaskStatusFollowsRunProjection(t *testing.T) {
 		t.Fatalf("briefActiveExecution.Status = %q, want %q", got.Status, StatusRunning)
 	}
 
-	// 操作员的暂停必须压过投影：暂停期间节点可能还在收尾。
-	paused := Task{ID: "task-1", Status: StatusPaused}
-	if got := briefTaskStatus(run, paused); got != StatusPaused {
-		t.Fatalf("paused task derived %q, want %q", got, StatusPaused)
-	}
+	// 操作员的暂停已退休（§3.1）：暂停任务落回 pending，brief 不再有「任务状态
+	// 压过投影」的特例；暂停护栏在执行层（pause 先打断执行，见 service_run_moves）。
 
 	// 任务已终态时投影不能把它拉回来。
 	done := briefTestRun(map[string]string{"input": RunflowNodeSuccess, "locate": RunflowNodeSuccess})
@@ -304,7 +301,7 @@ func TestBriefTaskStatusFollowsRunProjection(t *testing.T) {
 	}
 
 	// 没有 Run 时保持任务行原值。
-	if got := briefTaskStatus(nil, stale); got != StatusWaitingUser {
-		t.Fatalf("task without run derived %q, want %q", got, StatusWaitingUser)
+	if got := briefTaskStatus(nil, stale); got != StatusPending {
+		t.Fatalf("task without run derived %q, want %q", got, StatusPending)
 	}
 }

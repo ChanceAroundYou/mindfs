@@ -21,14 +21,17 @@ func userTurnRetryFixture(t *testing.T) *coordinateFixture {
 	})
 	f.stopLoop(t)
 	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{
-		"agent-1": RunflowNodeUnknown,
+		"agent-1": RunflowNodePending,
 		"agent-2": RunflowNodeCancelled,
 	})
 	f.markOwned(t, "task-1", "run-1", "decision-1")
-	f.setTaskStatus(t, "task-1", StatusWaitingUser)
+	f.setTaskStatus(t, "task-1", StatusPending)
 	f.addRunflowNode(t, RunflowNode{ID: "nr-1", RunID: "run-1", NodeID: "agent-1",
 		SessionKey: "sess-nr1",
-		Status:     RunflowNodeUnknown, Output: map[string]any{"error": "startup_ambiguous_side_effect"}})
+		// 旧 unknown 的新承载：pending + recovery_required，待核实而非待运行。
+		Status:        RunflowNodePending,
+		PendingReason: RunflowNodePendingReasonRecoveryRequired,
+		Output:        map[string]any{"error": "startup_ambiguous_side_effect"}})
 	// 真实 unknown 都有会话键；brief 注入据此把进度挂上，证据门才放行重试。
 	f.svc.SetRouterTranscriptReader(&fakeTailReader{blocks: map[string][]RouterTranscriptBlock{
 		"sess-nr1": {{Type: "text", Text: "上一轮已经启动，继续确认进度"}},
@@ -114,11 +117,11 @@ func TestUserTurnRestoresCancelledNodesToContinueChain(t *testing.T) {
 	waitForCondition(t, func() bool {
 		// 等待节点被恢复到 queued
 		nr, err := f.store.RunflowNodeByKey(context.Background(), "run-1", "agent-2", "", 0)
-		return err == nil && nr.Status == RunflowNodeQueued
+		return err == nil && nr.Status == RunflowNodePending
 	})
 	restored, err := f.store.RunflowNodeByKey(context.Background(), "run-1", "agent-2", "", 0)
 	must(t, err, "restore cancelled RunflowNode")
-	if restored.Status != RunflowNodeQueued {
+	if restored.Status != RunflowNodePending {
 		t.Fatalf("expected status=queued, got %s", restored.Status)
 	}
 }
@@ -193,7 +196,7 @@ func TestUserTurnReopensSuccessfulNodeWithBoundSession(t *testing.T) {
 	f.stopLoop(t)
 	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeSuccess})
 	f.markOwned(t, "task-1", "run-1", "decision-1")
-	f.setTaskStatus(t, "task-1", StatusWaitingUser)
+	f.setTaskStatus(t, "task-1", StatusPending)
 	f.addRunflowNode(t, RunflowNode{ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Status: RunflowNodeSuccess, SessionKey: "bound"})
 	f.agent.calls = []scriptedRouterCall{{tool: "router_resume_node", args: map[string]any{"node_id": "agent-1", "reopen": true}}}
 	ctx := context.Background()
@@ -232,7 +235,7 @@ func TestUserTurnResumesSelectedSkippedNode(t *testing.T) {
 	f.stopLoop(t)
 	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeSkipped})
 	f.markOwned(t, "task-1", "run-1", "decision-1")
-	f.setTaskStatus(t, "task-1", StatusWaitingUser)
+	f.setTaskStatus(t, "task-1", StatusPending)
 	f.addRunflowNode(t, RunflowNode{ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Status: RunflowNodeSkipped})
 	f.agent.calls = []scriptedRouterCall{{tool: "router_resume_node", args: map[string]any{"node_id": "agent-1"}}}
 	ctx := context.Background()
@@ -249,7 +252,7 @@ func TestUserTurnResumesPendingNode(t *testing.T) {
 	f.stopLoop(t)
 	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodePending})
 	f.markOwned(t, "task-1", "run-1", "decision-1")
-	f.setTaskStatus(t, "task-1", StatusWaitingUser)
+	f.setTaskStatus(t, "task-1", StatusPending)
 	f.agent.calls = []scriptedRouterCall{{tool: "router_resume_node", args: map[string]any{"node_id": "agent-1"}}}
 	ctx := context.Background()
 	_, _, err := f.activity.CreateUserActivity(ctx, "task-1", "继续待运行节点", CommentWorkflowChoiceEmpty, nil)

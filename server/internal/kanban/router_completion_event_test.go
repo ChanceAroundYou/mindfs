@@ -148,7 +148,7 @@ func TestCompletionBlockedPayloadAvoidsForbiddenSubstrings(t *testing.T) {
 
 func TestCompletionBlockedTurnCanRetryEvidenceFailedNode(t *testing.T) {
 	brief := &SituationBrief{
-		Task:    RouterBriefTask{ID: "task-c", Status: StatusWaitingUser},
+		Task:    RouterBriefTask{ID: "task-c", Status: StatusPending},
 		Trigger: RouterBriefTrigger{Kind: RouterTriggerCompletionBlocked},
 		Supervision: &SupervisionObservation{
 			Mode:              RouterSupervisionOn,

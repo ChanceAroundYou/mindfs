@@ -290,7 +290,7 @@ func callSendToNodeToolE(t *testing.T, store *TaskStore, brief *SituationBrief, 
 func startWorkflowNodeWithoutSession(t *testing.T, store *TaskStore, runID, nodeID string) RunflowNode {
 	t.Helper()
 	ctx := context.Background()
-	nr := RunflowNode{ID: runflowNodeID(runID, nodeID, "", 0), RunID: runID, NodeID: nodeID, Status: RunflowNodeQueued}
+	nr := RunflowNode{ID: runflowNodeID(runID, nodeID, "", 0), RunID: runID, NodeID: nodeID, Status: RunflowNodePending}
 	claimed, won, err := store.ClaimRunflowNode(ctx, nr)
 	if err != nil || !won {
 		t.Fatalf("ClaimRunflowNode(%s) won=%v err=%v", nodeID, won, err)

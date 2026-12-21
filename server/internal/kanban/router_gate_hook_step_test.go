@@ -30,7 +30,7 @@ func TestRouterGateWaitingHookThenScanOneStep(t *testing.T) {
 	}
 	var gate RunflowNode
 	for _, nr := range runflowNodes {
-		if nr.NodeID == "gate" && nr.Status == RunflowNodeWaitingUser {
+		if nr.NodeID == "gate" && nr.Status == RunflowNodePending {
 			gate = nr
 		}
 	}

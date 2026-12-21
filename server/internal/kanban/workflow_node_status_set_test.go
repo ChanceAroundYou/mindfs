@@ -35,9 +35,10 @@ func TestSetNodeStatusResolvesUnknownToSuccess(t *testing.T) {
 	svc, root, store, task, run := nodeStatusHarness(t, "run-status-success")
 	nr := insertRunflowNode(t, svc, store, root, RunflowNode{
 		ID: runflowNodeID(run.ID, "node-1", "", 0), RunID: run.ID,
-		NodeID: "node-1", Status: RunflowNodeUnknown,
+		NodeID: "node-1", Status: RunflowNodePending,
+		PendingReason: RunflowNodePendingReasonRecoveryRequired,
 	})
-	setNodeStatusTo(t, store, nr, RunflowNodeUnknown)
+	setNodeStatusTo(t, store, nr, RunflowNodePending)
 
 	if err := svc.SetNodeStatusForRouter(context.Background(), task.RootID, task.ID, nr.ID, RunflowNodeSuccess, "会话里 237 次工具调用、修复已落盘"); err != nil {
 		t.Fatalf("SetNodeStatusForRouter: %v", err)
@@ -67,7 +68,7 @@ func TestSetNodeStatusRejectsEmptyReason(t *testing.T) {
 	svc, root, store, task, run := nodeStatusHarness(t, "run-status-noreason")
 	nr := insertRunflowNode(t, svc, store, root, RunflowNode{
 		ID: runflowNodeID(run.ID, "node-1", "", 0), RunID: run.ID,
-		NodeID: "node-1", Status: RunflowNodeUnknown,
+		NodeID: "node-1", Status: RunflowNodePending,
 	})
 	err := svc.SetNodeStatusForRouter(context.Background(), task.RootID, task.ID, nr.ID, RunflowNodeSuccess, "   ")
 	if err == nil || !strings.Contains(err.Error(), "reason") {
@@ -79,7 +80,7 @@ func TestSetNodeStatusRejectsUnsettableTarget(t *testing.T) {
 	svc, root, store, task, run := nodeStatusHarness(t, "run-status-badtarget")
 	nr := insertRunflowNode(t, svc, store, root, RunflowNode{
 		ID: runflowNodeID(run.ID, "node-1", "", 0), RunID: run.ID,
-		NodeID: "node-1", Status: RunflowNodeUnknown,
+		NodeID: "node-1", Status: RunflowNodePending,
 	})
 	// running 不是能「设定」的状态：它由 driver 在真的拉起 attempt 时写。
 	if err := svc.SetNodeStatusForRouter(context.Background(), task.RootID, task.ID, nr.ID, RunflowNodeRunning, "还在跑"); err == nil {
@@ -148,7 +149,7 @@ func TestSetNodeStatusSuccessRequiresTranscriptEvidence(t *testing.T) {
 	}
 	// 定成 queued 不需要同一种证据：那是「重排一次」，不是宣称结论。
 	queued := base
-	queued.Status = RunflowNodeQueued
+	queued.Status = RunflowNodePending
 	if err := validateSetNodeStatusAction(&SituationBrief{}, obs, queued); err != nil {
 		t.Fatalf("queued without transcript evidence rejected: %v", err)
 	}
@@ -166,17 +167,25 @@ func TestSetNodeStatusRejectsTargetsOutsideResolvableList(t *testing.T) {
 
 func TestBriefOffersSetNodeStatusOnlyForResolvableStatuses(t *testing.T) {
 	node := WorkflowNode{ID: "repair", Kind: NodeKindAgent}
-	want := map[string]bool{RunflowNodeUnknown: true, RunflowNodeCancelled: true, RunflowNodeFail: true,
-		RunflowNodeSuccess: false, RunflowNodeRunning: false}
-	for status, expects := range want {
+	for _, tc := range []struct {
+		status, reason string
+		want           bool
+	}{
+		{RunflowNodePending, "", false},                                      // 还没跑：没有结论可定
+		{RunflowNodePending, RunflowNodePendingReasonRecoveryRequired, true}, // recovery-pending 要定真实结论
+		{RunflowNodeCancelled, "", true},
+		{RunflowNodeFail, "", true},
+		{RunflowNodeSuccess, "", false},
+		{RunflowNodeRunning, "", false},
+	} {
 		found := false
-		for _, a := range briefNodeActions(node, status, false) {
+		for _, a := range briefNodeActions(node, tc.status, tc.reason, false) {
 			if a == "set_node_status" {
 				found = true
 			}
 		}
-		if found != expects {
-			t.Fatalf("status %s: set_node_status offered=%v, want %v", status, found, expects)
+		if found != tc.want {
+			t.Fatalf("status %s reason %q: set_node_status offered=%v, want %v", tc.status, tc.reason, found, tc.want)
 		}
 	}
 }

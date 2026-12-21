@@ -119,14 +119,16 @@ type RouterBriefEvidence struct {
 }
 
 type RouterBriefEvidenceNode struct {
-	NodeID         string `json:"node_id"`
-	LoopPath       string `json:"loop_path,omitempty"`
-	Iteration      int    `json:"iteration,omitempty"`
-	Kind           string `json:"kind,omitempty"`
-	Status         string `json:"status"`
-	OutputExcerpt  string `json:"output_excerpt,omitempty"`
-	ErrorExcerpt   string `json:"error_excerpt,omitempty"`
-	SessionPresent bool   `json:"session_present,omitempty"`
+	NodeID    string `json:"node_id"`
+	LoopPath  string `json:"loop_path,omitempty"`
+	Iteration int    `json:"iteration,omitempty"`
+	Kind      string `json:"kind,omitempty"`
+	Status    string `json:"status"`
+	// PendingReason 只是诊断：节点停在等待上时在等什么，不是状态机的第二层。
+	PendingReason string `json:"pending_reason,omitempty"`
+	OutputExcerpt string `json:"output_excerpt,omitempty"`
+	ErrorExcerpt  string `json:"error_excerpt,omitempty"`
+	SessionPresent bool  `json:"session_present,omitempty"`
 }
 
 type RouterBriefBudget struct {
@@ -229,6 +231,7 @@ func attachRouterEventNodes(ctx context.Context, store *TaskStore, evidence *Rou
 			Iteration:      runflowNode.Iteration,
 			Kind:           kinds[runflowNode.NodeID],
 			Status:         runflowNode.Status,
+			PendingReason:  runflowNode.PendingReason,
 			OutputExcerpt:  truncateRouterText(runflowNodeOutputSummary(runflowNode), routerEventBriefOutputLimit),
 			ErrorExcerpt:   truncateRouterText(runflowNodeErrorText(runflowNode), routerEventBriefErrorLimit),
 			SessionPresent: strings.TrimSpace(runflowNode.SessionKey) != "",
@@ -256,7 +259,7 @@ func routerEventKeepNodeIndexes(nodes []RouterBriefEvidenceNode) []int {
 		indexes[i] = i
 	}
 	sort.SliceStable(indexes, func(a, b int) bool {
-		left, right := routerEventNodePriority(nodes[indexes[a]].Status), routerEventNodePriority(nodes[indexes[b]].Status)
+		left, right := routerEventNodePriority(nodes[indexes[a]]), routerEventNodePriority(nodes[indexes[b]])
 		if left != right {
 			return left < right
 		}
@@ -267,18 +270,19 @@ func routerEventKeepNodeIndexes(nodes []RouterBriefEvidenceNode) []int {
 	return indexes
 }
 
-func routerEventNodePriority(status string) int {
-	switch status {
+// routerEventNodePriority 是节点的展示优先级：失败与停在等待上的最靠前，已结算的
+// 最后。「停在等待」由 pending 行的诊断原因识别（waiting_user 状态已退休）。
+func routerEventNodePriority(node RouterBriefEvidenceNode) int {
+	switch node.Status {
 	case RunflowNodeFail:
 		return 0
-	case RunflowNodeWaitingUser:
-		return 1
+	case RunflowNodePending:
+		if workflowNodeAwaitingUser(node.PendingReason) {
+			return 1
+		}
+		return 3
 	case RunflowNodeRunning:
 		return 2
-	case RunflowNodeQueued:
-		return 3
-	case RunflowNodePending:
-		return 4
 	case RunflowNodeCancelled:
 		return 5
 	case RunflowNodeSuccess:
@@ -307,7 +311,7 @@ func routerEventUnverifiedNodes(taskStatus string, event RouterEvent, nodes []Ro
 		if node.Status == RunflowNodeFail && node.ErrorExcerpt == "" {
 			out = append(out, fmt.Sprintf("node %s: failed without recorded error", node.NodeID))
 		}
-		if node.Status == RunflowNodeWaitingUser {
+		if node.Status == RunflowNodePending && workflowNodeAwaitingUser(node.PendingReason) {
 			hasWaitingUser = true
 		}
 		if node.Status == RunflowNodeRunning && runningNodeID == "" {

@@ -58,7 +58,7 @@ func TestRouterJourneyScenario3ThreeQuestionsOneUserChoice(t *testing.T) {
 			return false
 		}
 		for _, n := range rows {
-			if n.Status != RunflowNodeWaitingUser {
+			if n.Status != RunflowNodePending {
 				return false
 			}
 		}

@@ -73,7 +73,7 @@ func TestSupervisionPauseTaskStopsCurrentRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if task.Status != StatusPaused {
+	if task.Status != StatusPending {
 		t.Fatalf("task status = %q, want paused after pause_task", task.Status)
 	}
 }
@@ -84,10 +84,10 @@ func TestSupervisionPauseTaskStopsCurrentRun(t *testing.T) {
 // TestSupervisionRefusesCancelRunWhileGateWaiting）。
 func TestSupervisionPauseTaskClosesWaitingUserNode(t *testing.T) {
 	f := stalledRunFixture(t, RouterSupervisionOn)
-	f.saveStates(t, "run-1", map[string]string{"agent-1": RunflowNodeRunning, "agent-2": RunflowNodeWaitingUser})
+	f.saveStates(t, "run-1", map[string]string{"agent-1": RunflowNodeRunning, "agent-2": RunflowNodePending})
 	f.addRunflowNode(t, RunflowNode{
 		ID: "nr-wait", RunID: "run-1", NodeID: "agent-2",
-		Status: RunflowNodeWaitingUser, StartedAt: time.Now().Add(-time.Minute),
+		Status: RunflowNodePending, StartedAt: time.Now().Add(-time.Minute),
 	})
 	f.agent.calls = []scriptedRouterCall{{
 		tool: "router_stop_runflow",
@@ -124,7 +124,7 @@ func TestSupervisionRefusesCancelOfGateWaitingNode(t *testing.T) {
 		Mode: RouterSupervisionOn,
 		OpenNodes: []SupervisionNodeState{{
 			NodeID: "gate-1", RunflowNodeID: "nr-gate", NodeKind: NodeKindHumanGate,
-			Status: RunflowNodeWaitingUser,
+			Status: RunflowNodePending,
 		}},
 	}}
 	err := validateSupervisionActions(brief, []RouterAction{{
@@ -147,7 +147,7 @@ func TestSupervisionRefusesCancelRunWhileGateWaiting(t *testing.T) {
 		OpenNodes: []SupervisionNodeState{
 			{
 				NodeID: "gate-1", RunflowNodeID: "nr-gate", NodeKind: NodeKindHumanGate,
-				Status: RunflowNodeWaitingUser,
+				Status: RunflowNodePending, PendingReason: RunflowNodePendingReasonAwaitingApproval,
 			},
 			{
 				NodeID: "agent-1", RunflowNodeID: "nr-agent", NodeKind: NodeKindAgent,
@@ -259,7 +259,7 @@ func TestSupervisionOffStillPausesTask(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if task.Status != StatusPaused {
+	if task.Status != StatusPending {
 		t.Fatalf("task status = %q, want paused with supervision off", task.Status)
 	}
 }

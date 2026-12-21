@@ -45,7 +45,7 @@ func finishAlertEvent(t *testing.T, store *TaskStore, id string) {
 // 行为：未处理的 turn_interrupted 让任务卡带角标；Router 处理完之后（事件 done）
 // 同一张卡再读一次就没有角标 —— 「处理后消失」由账本状态决定，不靠前端计时。
 func TestTaskCarriesUnhandledHealthAlert(t *testing.T) {
-	f := newTaskHealthFixture(t, "task-alert", StatusWaitingUser, "sess-alert")
+	f := newTaskHealthFixture(t, "task-alert", StatusPending, "sess-alert")
 	ctx := context.Background()
 	now := time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC)
 	insertAlertEvent(t, f.store, "ev-interrupted", RouterEventTurnInterrupted, now.Add(-3*time.Minute))

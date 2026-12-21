@@ -19,16 +19,19 @@ func briefDeliveryGraph() WorkflowDefinition {
 	}}}
 }
 
-func upsertBriefAttempt(t *testing.T, store *TaskStore, runID, nodeID string, attempt int, status, sessionKey string) {
+func upsertBriefAttempt(t *testing.T, store *TaskStore, runID, nodeID string, attempt int, status, sessionKey string, pendingReason ...string) {
 	t.Helper()
-	err := store.UpsertRunflowNode(context.Background(), RunflowNode{
+	n := RunflowNode{
 		ID:         runflowNodeID(runID, nodeID, "", 0),
 		RunID:      runID,
 		NodeID:     nodeID,
 		Status:     status,
 		SessionKey: sessionKey,
-	})
-	if err != nil {
+	}
+	if len(pendingReason) > 0 {
+		n.PendingReason = pendingReason[0]
+	}
+	if err := store.UpsertRunflowNode(context.Background(), n); err != nil {
 		t.Fatalf("UpsertRunflowNode(%s a%d): %v", nodeID, attempt, err)
 	}
 }
@@ -60,13 +63,13 @@ func buildDeliveryBrief(t *testing.T, store *TaskStore, svc *Service, taskStatus
 	return brief
 }
 
-// 旧尝试停在 waiting_user、新尝试已经失败：waiting 列表必须按最新尝试算空，
+// 旧尝试停在等待回答、新尝试已经失败：waiting 列表必须按最新尝试算空，
 // 否则 Router 会去答复一个早已不存在的等待。
 func TestBriefWaitingNodesUseLatestAttempt(t *testing.T) {
 	store, svc, run := briefFixture(t)
-	upsertBriefAttempt(t, store, run.ID, "fix", 1, RunflowNodeWaitingUser, "sess-1")
+	upsertBriefAttempt(t, store, run.ID, "fix", 1, RunflowNodePending, "sess-1", RunflowNodePendingReasonAwaitingAnswer)
 	upsertBriefAttempt(t, store, run.ID, "fix", 2, RunflowNodeFail, "sess-2")
-	brief := buildDeliveryBrief(t, store, svc, StatusWaitingUser)
+	brief := buildDeliveryBrief(t, store, svc, StatusPending)
 
 	if got := brief.LatestRun.WaitingUserNodes; len(got) != 0 {
 		t.Fatalf("waiting_user_nodes = %v, want empty: the waiting row is a superseded attempt", got)
@@ -77,7 +80,7 @@ func TestBriefWaitingNodesUseLatestAttempt(t *testing.T) {
 	if got := brief.LatestRun.FailedNodes; len(got) != 1 || got[0] != "fix" {
 		t.Fatalf("failed_nodes = %v, want [fix]", got)
 	}
-	if brief.LatestRun.Outcome != StatusFail {
+	if brief.LatestRun.Outcome != runflowStateFailed {
 		t.Fatalf("latest_run.outcome = %q, want fail (task.status is a different fact)", brief.LatestRun.Outcome)
 	}
 	if brief.Delivery == nil || brief.Delivery.Recommended != "retry" {
@@ -90,8 +93,8 @@ func TestBriefWaitingNodesUseLatestAttempt(t *testing.T) {
 
 func TestBriefWaitingNodeRecommendsAnswer(t *testing.T) {
 	store, svc, run := briefFixture(t)
-	upsertBriefAttempt(t, store, run.ID, "fix", 1, RunflowNodeWaitingUser, "sess-1")
-	brief := buildDeliveryBrief(t, store, svc, StatusWaitingUser)
+	upsertBriefAttempt(t, store, run.ID, "fix", 1, RunflowNodePending, "sess-1", RunflowNodePendingReasonAwaitingAnswer)
+	brief := buildDeliveryBrief(t, store, svc, StatusPending)
 
 	if got := brief.LatestRun.WaitingUserNodes; len(got) != 1 || got[0] != "fix" {
 		t.Fatalf("waiting_user_nodes = %v, want [fix]", got)
@@ -150,7 +153,7 @@ func TestBriefRunningNodeWithoutSessionIsReportedNotDeliverable(t *testing.T) {
 func TestBriefSettledRunRecommendsNone(t *testing.T) {
 	store, svc, run := briefFixture(t)
 	upsertBriefAttempt(t, store, run.ID, "fix", 1, RunflowNodeSuccess, "sess-1")
-	brief := buildDeliveryBrief(t, store, svc, StatusWaitingUser)
+	brief := buildDeliveryBrief(t, store, svc, StatusPending)
 
 	if brief.ActiveExecution != nil {
 		t.Fatalf("active_execution = %+v, want nil for a settled run", brief.ActiveExecution)

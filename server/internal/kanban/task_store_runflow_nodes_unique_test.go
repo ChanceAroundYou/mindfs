@@ -160,7 +160,7 @@ func TestRebuildRunflowNodesUniqueNoBackupWhenClean(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open old db: %v", err)
 	}
-	legacyInsert(t, raw, "nr-1", "run-1", "build", 1, "sess-1", RunflowNodeQueued, "", "2026-12-01T00:00:00Z", "2026-12-01T00:00:00Z")
+	legacyInsert(t, raw, "nr-1", "run-1", "build", 1, "sess-1", "queued", "", "2026-12-01T00:00:00Z", "2026-12-01T00:00:00Z")
 	legacyInsert(t, raw, "nr-2", "run-1", "verify", 1, "sess-2", RunflowNodeSuccess, "", "2026-12-01T00:00:00Z", "2026-12-01T00:00:00Z")
 	if err := raw.Close(); err != nil {
 		t.Fatalf("close old db: %v", err)
@@ -176,7 +176,7 @@ func TestRebuildRunflowNodesUniqueNoBackupWhenClean(t *testing.T) {
 		t.Fatalf("stat backup: %v", err)
 	}
 	got, err := store.RunflowNodeByKey(context.Background(), "run-1", "build", "", 0)
-	if err != nil || got.ID != "nr-1" || got.Status != RunflowNodeQueued {
+	if err != nil || got.ID != "nr-1" || got.Status != RunflowNodePending {
 		t.Fatalf("clean row after rebuild = %#v err=%v", got, err)
 	}
 }
@@ -196,7 +196,7 @@ func TestRunflowNodesUniqueSchemaConvergence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open old db: %v", err)
 	}
-	legacyInsert(t, raw, "nr-1", "run-1", "build", 1, "sess-1", RunflowNodeQueued, "", "2026-12-01T00:00:00Z", "2026-12-01T00:00:00Z")
+	legacyInsert(t, raw, "nr-1", "run-1", "build", 1, "sess-1", "queued", "", "2026-12-01T00:00:00Z", "2026-12-01T00:00:00Z")
 	if err := raw.Close(); err != nil {
 		t.Fatalf("close old db: %v", err)
 	}

@@ -77,9 +77,9 @@ func TestLegacyMigrationDrillResumesAfterInterruptionWithoutDuplicates(t *testin
 			}
 			switch interruptedPhase {
 			case legacyMigrationPhaseCopy, legacyMigrationPhaseSchema, legacyMigrationPhaseMap:
-				assertPartial(StatusFail, 0, 0, 0)
+				assertPartial("fail", 0, 0, 0)
 			case legacyMigrationPhaseNodes:
-				assertPartial(StatusFail, 0, 0, 9)
+				assertPartial("fail", 0, 0, 9)
 			case legacyMigrationPhaseTask:
 				assertPartial(StatusCancelled, 0, 0, 17)
 			case legacyMigrationPhaseMessages:

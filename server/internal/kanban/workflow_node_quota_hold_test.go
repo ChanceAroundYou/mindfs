@@ -71,7 +71,7 @@ func TestQuotaHoldKeepsTaskRunningAndNotesIt(t *testing.T) {
 
 	retried, err := svc.RetryFailedWorkflowNode(ctx, rootID, run.TaskID, nr.ID, "")
 	must(t, err, "RetryFailedWorkflowNode")
-	if retried.Status != RunflowNodeQueued || retried.NotBefore == "" {
+	if retried.Status != RunflowNodePending || retried.NotBefore == "" {
 		t.Fatalf("retried node = %s not_before=%q, want queued with a hold", retried.Status, retried.NotBefore)
 	}
 	if got := loadTaskStatus(t, svc, rootID, run.TaskID); got != StatusRunning {
@@ -144,8 +144,8 @@ func TestHoldsExhaustedParksTaskWithoutNewAttempt(t *testing.T) {
 	if got := runflowNodeCount(t, store, run.ID); got != 2 {
 		t.Fatalf("node runs = %d, want 2 (in-place retry reuses its row; a refused hold creates none)", got)
 	}
-	if got := loadTaskStatus(t, svc, rootID, run.TaskID); got != StatusWaitingUser {
-		t.Fatalf("task status = %q, want %q once the hold cap is spent", got, StatusWaitingUser)
+	if got := loadTaskStatus(t, svc, rootID, run.TaskID); got != StatusPending {
+		t.Fatalf("task status = %q, want %q once the hold cap is spent", got, StatusPending)
 	}
 	notices := holdNotices(t, store, run.TaskID)
 	if len(notices) != 2 {
@@ -174,10 +174,10 @@ func TestHoldsExhaustedSurfacesParkingFailure(t *testing.T) {
 			t.Fatalf("seed quota hold #%d = (ok=%v, err=%v)", i+1, ok, err)
 		}
 	}
-	// 只让「转 waiting_user」这一步写失败；其余路径（建 attempt 之前的额度记账、
-	// 正常挂起）都不碰 tasks.status，所以这个触发器精确命中 park 这一次写入。
+	// 只让「额度用完落回 pending」这一步写失败；其余路径（建 attempt 之前的额度
+	// 记账、正常挂起）都不碰 tasks.status，所以这个触发器精确命中 park 这一次写入。
 	if _, err := store.db.Exec(`CREATE TRIGGER fail_park BEFORE UPDATE ON tasks
-		WHEN NEW.status = 'waiting_user'
+		WHEN NEW.status = 'pending'
 		BEGIN SELECT RAISE(ABORT, 'injected park failure'); END`); err != nil {
 		t.Fatalf("create park-failure trigger: %v", err)
 	}

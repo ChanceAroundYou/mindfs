@@ -17,7 +17,7 @@ func TestCompleteTaskDirectAlwaysVerifies(t *testing.T) {
 	f := newDirectCompletionFixture(t)
 	f.addActivity(t, TaskActivity{ID: "msg-1", Type: ActivityTypeUserMessage, Body: "看下这个问题"})
 	f.addActivity(t, TaskActivity{ID: "reply-1", Type: ActivityTypeAgentReply, Status: ActivityStatusCompleted, ReplyToID: "msg-1"})
-	must(t, f.store.UpdateTaskStatus(ctx, f.task.ID, StatusWaitingUser, false), "UpdateTaskStatus")
+	must(t, f.store.UpdateTaskStatus(ctx, f.task.ID, StatusPending, false), "UpdateTaskStatus")
 	agent := &verifierAgent{reply: `{"verdict":"pass","findings":["回复里给出了排查结论"]}`}
 	f.svc.SetRouterAgent(agent)
 	f.svc.SetRouterConfig(RouterConfig{Mode: RouterModeCoordinate, Agent: "claude", Model: "sonnet"})
@@ -160,7 +160,7 @@ func TestCompletionWithoutRepairableGapParksForUser(t *testing.T) {
 
 	task, err := f.store.GetTask(context.Background(), f.task.ID)
 	must(t, err, "GetTask")
-	if task.Status != StatusWaitingUser {
+	if task.Status != StatusPending {
 		t.Fatalf("task status = %q, want waiting_user：没有可自动补做的缺口时必须停下等人", task.Status)
 	}
 	rows := completionSystemRows(t, f, "completion-needs-user:dec-needs-user")

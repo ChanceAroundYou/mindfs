@@ -108,7 +108,7 @@ func TestRunflowEditReturnsRevisionAndProtectsCompletedNodes(t *testing.T) {
 	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.UpdateTaskStatus(ctx, detail.Task.ID, kanban.StatusPaused, false); err != nil {
+	if err := store.UpdateTaskStatus(ctx, detail.Task.ID, kanban.StatusPending, false); err != nil {
 		t.Fatal(err)
 	}
 	base := "/api/tasks/" + detail.Task.ID + "/runflow?root_id=" + rootID

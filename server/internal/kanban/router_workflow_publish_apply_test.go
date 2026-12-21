@@ -36,7 +36,7 @@ func TestApplySaveWorkflowRejectsDynamicGraphOnLegacyTask(t *testing.T) {
 		t.Fatalf("NewTaskStore: %v", err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	if _, err := store.CreateTask(context.Background(), Task{ID: "task-dynamic-legacy", RootID: root.ID, Status: StatusWaitingUser}, TaskEvent{ID: "created", TaskID: "task-dynamic-legacy", Type: "created"}); err != nil {
+	if _, err := store.CreateTask(context.Background(), Task{ID: "task-dynamic-legacy", RootID: root.ID, Status: StatusPending}, TaskEvent{ID: "created", TaskID: "task-dynamic-legacy", Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
 	svc := NewService(testRoots{root: root})

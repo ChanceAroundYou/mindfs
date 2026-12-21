@@ -33,7 +33,7 @@ func TestSupervisionUnknownNodesSeparateFromFailed(t *testing.T) {
 	base := time.Now().UTC()
 	insertRunflowNode(t, f.svc, f.store, f.root, RunflowNode{
 		ID: "nr-unknown", RunID: run.ID, NodeID: "agent-1",
-		Status: RunflowNodeUnknown, SessionKey: "sess-unknown",
+		Status: RunflowNodePending, PendingReason: RunflowNodePendingReasonRecoveryRequired, SessionKey: "sess-unknown",
 		StartedAt: base.Add(-time.Minute), FinishedAt: base.Add(-time.Minute),
 		Output: map[string]any{"reason": "startup_ambiguous_side_effect"},
 	})
@@ -60,7 +60,7 @@ func TestEvidenceGateRejectsUnreadAssertionAndBareRetry(t *testing.T) {
 		Trigger: RouterBriefTrigger{Kind: RouterTriggerUserMessage},
 		Supervision: &SupervisionObservation{
 			Mode: RouterSupervisionOn, RunID: "run-1", TaskID: "task-1",
-			UnknownNodes: []SupervisionNodeState{{NodeID: "agent-1", RunflowNodeID: "nr-unknown", Status: RunflowNodeUnknown, FailureKind: SupervisionFailureUncertain}},
+			UnknownNodes: []SupervisionNodeState{{NodeID: "agent-1", RunflowNodeID: "nr-unknown", Status: RunflowNodePending, PendingReason: RunflowNodePendingReasonRecoveryRequired, FailureKind: SupervisionFailureUncertain}},
 		},
 	}
 	cfg := RouterConfig{Mode: RouterModeRoute, Supervision: RouterSupervisionConfig{Mode: RouterSupervisionOn}}.Normalized()
@@ -84,7 +84,7 @@ func TestEvidenceGateRejectsUnreadAssertionAndBareRetry(t *testing.T) {
 func TestEvidenceGateAllowsRetryAfterRead(t *testing.T) {
 	obs := &SupervisionObservation{
 		Mode: RouterSupervisionOn, RunID: "run-1", TaskID: "task-1",
-		UnknownNodes: []SupervisionNodeState{{NodeID: "agent-1", RunflowNodeID: "nr-unknown", Status: RunflowNodeUnknown,
+		UnknownNodes: []SupervisionNodeState{{NodeID: "agent-1", RunflowNodeID: "nr-unknown", Status: RunflowNodePending, PendingReason: RunflowNodePendingReasonRecoveryRequired,
 			FailureKind: SupervisionFailureUncertain,
 			Progress:    &NodeProgressView{LatestText: "fit 仍在远端运行", InFlightTool: "Bash 远端 fit"}}},
 	}
@@ -105,7 +105,7 @@ func TestBriefProgressInjectionAndCap(t *testing.T) {
 	base := time.Now().UTC()
 	insertRunflowNode(t, f.svc, f.store, f.root, RunflowNode{
 		ID: "nr-unknown", RunID: run.ID, NodeID: "agent-1",
-		Status: RunflowNodeUnknown, SessionKey: "sess-unknown",
+		Status: RunflowNodePending, PendingReason: RunflowNodePendingReasonRecoveryRequired, SessionKey: "sess-unknown",
 		StartedAt: base.Add(-time.Hour), FinishedAt: base.Add(-45 * time.Minute),
 		Output: map[string]any{"reason": "startup_ambiguous_side_effect"},
 	})
@@ -143,7 +143,7 @@ func TestRetryCarriesPrevAttemptProgress(t *testing.T) {
 	run := f.addRun(t, "task-1", "run-1", "user", map[string]string{"agent-1": "pending"})
 	insertRunflowNode(t, f.svc, f.store, f.root, RunflowNode{
 		ID: "nr-unknown", RunID: run.ID, NodeID: "agent-1",
-		Status: RunflowNodeUnknown, SessionKey: "sess-unknown",
+		Status: RunflowNodePending, PendingReason: RunflowNodePendingReasonRecoveryRequired, SessionKey: "sess-unknown",
 		Output: map[string]any{"reason": "startup_ambiguous_side_effect", "summary": "长跑 fit 已启动，产物在远端"},
 	})
 	f.svc.SetRouterTranscriptReader(&fakeTailReader{blocks: map[string][]RouterTranscriptBlock{

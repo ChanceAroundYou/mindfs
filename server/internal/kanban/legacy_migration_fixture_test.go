@@ -198,7 +198,7 @@ func buildLegacyMigrationFixture(t *testing.T, now time.Time) legacyDrillFixture
 	}{
 		{"task-active", "root-a", StatusRunning, "", "", "", 1},
 		{"task-unbound", "root-a", StatusPending, "", "sess-old-unbound-router", "", 2},
-		{"task-failed", "root-a", StatusFail, "legacy failure: unit tests failed", "", "legacy transport failure", 3},
+		{"task-failed", "root-a", "fail", "legacy failure: unit tests failed", "", "legacy transport failure", 3},
 		{"task-paused", "root-a", "paused", "", "", "", 4},
 		{"task-waiting", "root-a", "waiting_user", "", "", "", 5},
 		{"task-running-stale", "root-a", StatusRunning, "", "", "", 6},

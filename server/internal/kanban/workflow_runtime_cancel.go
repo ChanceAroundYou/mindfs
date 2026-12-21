@@ -21,8 +21,8 @@ func (s *Service) cancelOpenRunflowNodes(ctx context.Context, rootID string, sto
 }
 
 // cancelOpenAgentRunflowNodes is the operator Complete/Fail variant: it
-// stops queued/running agent turns but leaves an undecided human gate as
-// historical waiting_user evidence. Completing a task must not rewrite the
+// stops running agent turns but leaves an undecided human gate as
+// historical waiting evidence. Completing a task must not rewrite the
 // record of what was still awaiting a human decision.
 func (s *Service) cancelOpenAgentRunflowNodes(ctx context.Context, rootID string, store *TaskStore, runID, reason string) error {
 	return s.cancelRunflowNodes(ctx, rootID, store, runID, reason, false)
@@ -35,9 +35,20 @@ func (s *Service) cancelRunflowNodes(ctx context.Context, rootID string, store *
 		open, err = store.ListCancellableRunflowNodes(ctx, runID)
 	} else {
 		open, err = store.ListOpenRunflowNodes(ctx, runID)
-	}
-	if err != nil {
-		return err
+		if err != nil {
+			return err
+		}
+		// Complete/Fail 不收停在等批准的门禁行：审批是人的决定，任务收口不能把
+		//「还在等人批」改写成已取消。旧词表的 waiting_user 天然不在 open 集合，
+		// 现在门禁停在 pending + awaiting_approval，必须在这里排除。
+		kept := open[:0]
+		for _, nr := range open {
+			if nr.PendingReason == RunflowNodePendingReasonAwaitingApproval {
+				continue
+			}
+			kept = append(kept, nr)
+		}
+		open = kept
 	}
 	s.interruptRunflowNodes(ctx, rootID, open)
 	for _, nr := range open {

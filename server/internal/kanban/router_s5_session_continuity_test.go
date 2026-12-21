@@ -130,10 +130,12 @@ func nodeIDOf(runflowNodeID string) string {
 func TestAnswerWaitingNodeRejectsForeignSession(t *testing.T) {
 	ctx := context.Background()
 	svc, store, task, run := s5Harness(t, "run-s5-answer",
-		RunflowNode{ID: "nr-build", NodeID: "build", Status: RunflowNodeWaitingUser,
-			SessionKey: "sess-build", ExecutionGen: 1, BindingVersion: 1},
-		RunflowNode{ID: "nr-review", NodeID: "review", Status: RunflowNodeWaitingUser,
-			SessionKey: "sess-review", ExecutionGen: 1, BindingVersion: 1})
+		RunflowNode{ID: "nr-build", NodeID: "build", Status: RunflowNodePending,
+			PendingReason: RunflowNodePendingReasonAwaitingAnswer,
+			SessionKey:    "sess-build", ExecutionGen: 1, BindingVersion: 1},
+		RunflowNode{ID: "nr-review", NodeID: "review", Status: RunflowNodePending,
+			PendingReason: RunflowNodePendingReasonAwaitingAnswer,
+			SessionKey:    "sess-review", ExecutionGen: 1, BindingVersion: 1})
 
 	_, _, err := svc.AnswerWaitingWorkflowNodeWithSession(ctx, task.RootID, task.ID,
 		"nr-build", "选 A", "", RouterSessionModeContinue, "sess-review")

@@ -34,7 +34,7 @@ func (s *AppContext) notifyTaskTerminal(rootID string, detail kanban.TaskDetail)
 	}
 	s.taskTerminalNotified[task.ID] = status
 	s.mu.Unlock()
-	if status != kanban.StatusSuccess && status != kanban.StatusFail && status != kanban.StatusCancelled {
+	if status != kanban.StatusSuccess && status != kanban.StatusCancelled {
 		return
 	}
 

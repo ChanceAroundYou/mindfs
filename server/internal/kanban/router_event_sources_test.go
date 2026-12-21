@@ -252,7 +252,7 @@ func TestRouterEventSourcesFailedRunKeepsOwnRow(t *testing.T) {
 	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
 	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeFail})
 	f.markOwned(t, "task-1", "run-1", "decision-1")
-	f.setTaskStatus(t, "task-1", StatusFail)
+	f.setTaskStatus(t, "task-1", StatusCancelled)
 
 	res := f.scan(t, now)
 	if len(res.Produced) != 1 || res.Produced[0].Kind != RouterEventRunFailed {
@@ -287,7 +287,7 @@ func TestRouterEventSourcesRunFailedAgainAfterRetry(t *testing.T) {
 	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
 	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeFail})
 	f.markOwned(t, "task-1", "run-1", "decision-1")
-	f.setTaskStatus(t, "task-1", StatusFail)
+	f.setTaskStatus(t, "task-1", StatusCancelled)
 	f.addRunflowNode(t, RunflowNode{ID: "run-1:agent-1::0:1", RunID: "run-1", NodeID: "agent-1",
 		Status: RunflowNodeFail})
 
@@ -331,11 +331,11 @@ func TestRouterEventSourcesRunFailedAgainAfterRetry(t *testing.T) {
 func TestRouterEventSourcesGateWaitingPerWaitInstance(t *testing.T) {
 	f := newRouterEventFixture(t)
 	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
-	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"gate-1": RunflowNodeWaitingUser})
+	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"gate-1": RunflowNodePending})
 	f.markOwned(t, "task-1", "run-1", "decision-1")
-	f.setTaskStatus(t, "task-1", StatusWaitingUser)
+	f.setTaskStatus(t, "task-1", StatusPending)
 	f.addRunflowNode(t, RunflowNode{ID: "run-1:gate-1::0:1", RunID: "run-1", NodeID: "gate-1",
-		Status: RunflowNodeWaitingUser})
+		Status: RunflowNodePending, PendingReason: RunflowNodePendingReasonAwaitingApproval})
 
 	res := f.scan(t, now)
 	if len(res.Produced) != 1 || res.Produced[0].Kind != RouterEventGateWaiting {

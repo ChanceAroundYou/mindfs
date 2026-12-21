@@ -63,7 +63,7 @@ func TestFailedRoundKeepsTaskInReviewAndAllowsNextMessage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reload old run: %v", err)
 	}
-	if got := ProjectStatusFromRun(frozen); got != StatusFail {
+	if got := ProjectStatusFromRun(frozen); got != runflowStateFailed {
 		t.Fatalf("old run projects as %q, want fail (a failed turn is not superseded)", got)
 	}
 	events, err := f.tasks.ListRunflowEvents(ctx, oldRun.ID)
@@ -103,7 +103,7 @@ func TestReopenTerminalTaskReturnsToReview(t *testing.T) {
 		t.Fatalf("taskStore: %v", err)
 	}
 
-	for _, status := range []string{StatusSuccess, StatusFail, StatusCancelled} {
+	for _, status := range []string{StatusSuccess, StatusCancelled} {
 		taskID := "task-reopen-" + status
 		now := time.Now().UTC()
 		if _, err := store.CreateTask(ctx, Task{
@@ -118,7 +118,7 @@ func TestReopenTerminalTaskReturnsToReview(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Reopen(%s): %v", status, err)
 		}
-		if detail.Task.Status != StatusWaitingUser {
+		if detail.Task.Status != StatusPending {
 			t.Fatalf("%s reopened to %q, want waiting_user", status, detail.Task.Status)
 		}
 		if detail.Task.CompletedAt != "" {
@@ -154,7 +154,7 @@ func TestReopenIsIdempotentOutsideTerminalStates(t *testing.T) {
 	}
 	now := time.Now().UTC()
 	if _, err := store.CreateTask(ctx, Task{
-		ID: "task-live", RootID: root.ID, Status: StatusWaitingUser, CreatedAt: now, UpdatedAt: now,
+		ID: "task-live", RootID: root.ID, Status: StatusPending, CreatedAt: now, UpdatedAt: now,
 	}, TaskEvent{ID: "event-live", TaskID: "task-live", Type: "created", CreatedAt: now}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
@@ -162,7 +162,7 @@ func TestReopenIsIdempotentOutsideTerminalStates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Reopen: %v", err)
 	}
-	if detail.Task.Status != StatusWaitingUser {
+	if detail.Task.Status != StatusPending {
 		t.Fatalf("status = %q, want waiting_user untouched", detail.Task.Status)
 	}
 	events, err := store.ListEvents(ctx, "task-live")
@@ -192,7 +192,7 @@ func TestReopenedCancelledTaskAcceptsNewMessage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if reopened.Status != StatusWaitingUser {
+	if reopened.Status != StatusPending {
 		t.Fatalf("reopened status = %q, want waiting_user", reopened.Status)
 	}
 
@@ -240,8 +240,8 @@ func TestBriefTaskStatusHonoursReopenedTaskRow(t *testing.T) {
 		Graph:      WorkflowDefinition{Nodes: []WorkflowNode{{ID: "execute", Kind: NodeKindAgent}}},
 		NodeStates: map[string]string{"execute": RunflowNodeCancelled},
 	}
-	task := Task{ID: "task-1", Status: StatusWaitingUser}
-	if got := briefTaskStatus(run, task); got != StatusWaitingUser {
+	task := Task{ID: "task-1", Status: StatusPending}
+	if got := briefTaskStatus(run, task); got != StatusPending {
 		t.Fatalf("reopened task derived %q, want waiting_user (operator state wins over the old terminal run)", got)
 	}
 	// 任务行自己还是终态时，旧结论照旧是真相。

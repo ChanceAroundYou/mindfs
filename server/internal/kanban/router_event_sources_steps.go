@@ -249,18 +249,19 @@ func (s *Service) emitRunTerminalRouterEvent(ctx context.Context, store *TaskSto
 }
 
 // emitOperatorOutcomeRouterEvent 是操作员 Complete/Fail 的钩子：这条路径不重写
-// Run 投影，按操作员给出的任务终态决定类型。写事件失败只记日志，不回滚决定。
-func (s *Service) emitOperatorOutcomeRouterEvent(ctx context.Context, store *TaskStore, runID, status string) {
+// Run 投影，按操作员给出的任务事件决定类型（任务状态已无 fail —— Fail 落
+// cancelled，「这一轮失败」的信息由事件类型携带）。写事件失败只记日志，不回滚决定。
+func (s *Service) emitOperatorOutcomeRouterEvent(ctx context.Context, store *TaskStore, runID, taskEvent string) {
 	kind := RouterEventKind("")
-	switch status {
-	case StatusSuccess:
+	switch taskEvent {
+	case "completed":
 		kind = RouterEventRunSettled
-	case StatusFail:
+	case "task_failed":
 		kind = RouterEventRunFailed
 	default:
 		return
 	}
 	if err := s.emitRouterEvent(ctx, store, runID, kind, "", "", "", "", nil); err != nil {
-		log.Printf("[kanban/router-events] operator hook run=%s status=%s err=%v", runID, status, err)
+		log.Printf("[kanban/router-events] operator hook run=%s event=%s err=%v", runID, taskEvent, err)
 	}
 }

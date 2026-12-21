@@ -30,7 +30,7 @@ func TestAssertNotRunningConsultsTheSessionProbeFirst(t *testing.T) {
 	}
 	// 探针说在跑，任务状态却是 waiting_user —— 这正是「任务卡在待审核、agent 其实
 	// 还在动」的形状。判据只看状态就会把保护整个架空。
-	task.Status = StatusWaitingUser
+	task.Status = StatusPending
 	task.MainSessionKey = "live-session"
 	if err := store.UpdateTask(ctx, task); err != nil {
 		t.Fatalf("mark waiting_user: %v", err)
@@ -211,7 +211,7 @@ func TestBeginFinishWorktreeRunsOneFinishTurn(t *testing.T) {
 		t.Fatalf("finish prompt looks wrong: %q", prompt)
 	}
 	got := mustGetTask(t, svc, root.ID, taskID)
-	if got.Status != StatusWaitingUser {
+	if got.Status != StatusPending {
 		t.Fatalf("task status=%q, want waiting_user after the finish turn", got.Status)
 	}
 	if strings.TrimSpace(got.LastError) != "" {
@@ -246,7 +246,7 @@ func TestFinishTurnWithoutMarkerIsNotSuccess(t *testing.T) {
 	if strings.TrimSpace(got.LastError) == "" {
 		t.Fatal("a finish turn that left the branch unmerged must leave an error on the task")
 	}
-	if got.Status != StatusWaitingUser {
+	if got.Status != StatusPending {
 		t.Fatalf("task status=%q, want waiting_user", got.Status)
 	}
 }

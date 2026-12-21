@@ -64,7 +64,7 @@ func TestBeginFinishWorktreeRefusesWithoutNodeRunner(t *testing.T) {
 // 终态任务也能发起收尾，但收尾流程不再把任务改回 running：终态、completed_at
 // 与节点业务结果都保持不变。收尾失败也只记事实与事件，不能破坏已经成立的业务结果。
 func TestBeginFinishWorktreePreservesTerminalTasks(t *testing.T) {
-	for _, status := range []string{StatusSuccess, StatusCancelled, StatusFail} {
+	for _, status := range []string{StatusSuccess, StatusCancelled, StatusCancelled} {
 		t.Run(status, func(t *testing.T) {
 			ctx := context.Background()
 			svc, root, _, _ := finishFixture(t, "")

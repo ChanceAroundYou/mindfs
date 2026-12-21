@@ -53,13 +53,15 @@ func editedRunflowNodeIDs(old, updated WorkflowDefinition) map[string]bool {
 	return changed
 }
 
-// runflowEditRetryable 是「编辑后能重开一轮」的状态口径，与 RetryWorkflowNode
-// 的可重试集合一致：fail / cancelled / unknown / waiting_user。running 必须先停，
+// runflowEditRetryable 是「编辑后能重开一轮」的状态口径：fail / cancelled，
+// 以及停在诊断上的 pending 行（等待回答/审批/待核实）。running 必须先停，
 // success/skipped 是结论，不可变。
-func runflowEditRetryable(status string) bool {
-	switch status {
-	case RunflowNodeFail, RunflowNodeCancelled, RunflowNodeUnknown, RunflowNodeWaitingUser:
+func runflowEditRetryable(nr RunflowNode) bool {
+	switch nr.Status {
+	case RunflowNodeFail, RunflowNodeCancelled:
 		return true
+	case RunflowNodePending:
+		return nr.PendingReason != ""
 	}
 	return false
 }
@@ -72,7 +74,7 @@ func runflowRetryableTopLevelNodes(rows []RunflowNode) map[string]bool {
 		if r.LoopPath != "" {
 			continue
 		}
-		if runflowEditRetryable(r.Status) {
+		if runflowEditRetryable(r) {
 			editable[r.NodeID] = true
 		}
 	}

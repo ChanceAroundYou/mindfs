@@ -85,7 +85,7 @@ func supervisionAlreadyRetried(ctx context.Context, store *TaskStore, taskID, ru
 		return RunflowNode{}, false, err
 	}
 	for _, nr := range runs {
-		if nr.ID == runflowNodeID && nr.ExecutionGen > 0 && (nr.Status == RunflowNodeRunning || nr.Status == RunflowNodeQueued || nr.Status == RunflowNodeSuccess) {
+		if nr.ID == runflowNodeID && nr.ExecutionGen > 0 && (nr.Status == RunflowNodeRunning || nr.Status == RunflowNodePending || nr.Status == RunflowNodeSuccess) {
 			return nr, true, nil
 		}
 	}
@@ -160,7 +160,7 @@ func (s *Service) ResumeSelectedNode(ctx context.Context, rootID, taskID string,
 	if err != nil {
 		return err
 	}
-	if task.Status == StatusPaused || task.Status == StatusCancelled {
+	if task.Status == StatusCancelled {
 		return ErrRunflowNodeNotActionable
 	}
 	run, found, err := s.runflowForTask(ctx, store, taskID)

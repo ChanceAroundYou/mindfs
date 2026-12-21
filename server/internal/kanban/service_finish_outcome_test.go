@@ -67,7 +67,7 @@ func TestRecordFinishOutcomeWaitsForTeardown(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if task.Status != StatusWaitingUser {
+	if task.Status != StatusPending {
 		t.Fatalf("status = %q, want waiting_user after teardown failure", task.Status)
 	}
 	if !strings.Contains(task.LastError, "worktree") {

@@ -25,7 +25,7 @@ func TestResolveRunflowNodePrefersCanonicalWorkflowIdentity(t *testing.T) {
 	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatalf("CreateRunflow: %v", err)
 	}
-	if _, _, err := store.ClaimRunflowNode(ctx, RunflowNode{ID: "nr-wf", RunID: run.ID, NodeID: "n", Status: RunflowNodeQueued}); err != nil {
+	if _, _, err := store.ClaimRunflowNode(ctx, RunflowNode{ID: "nr-wf", RunID: run.ID, NodeID: "n", Status: RunflowNodePending}); err != nil {
 		t.Fatalf("claim: %v", err)
 	}
 	if err := store.UpsertRunflowNode(ctx, RunflowNode{ID: "nr-wf", RunID: run.ID, NodeID: "n", Status: RunflowNodeRunning, SessionKey: "sess-wf"}); err != nil {
@@ -120,7 +120,7 @@ func TestResolveRunflowNodePrefersWorkflowWhenLegacyIDCollides(t *testing.T) {
 	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatalf("CreateRunflow: %v", err)
 	}
-	if _, _, err := store.ClaimRunflowNode(ctx, RunflowNode{ID: "nr-collide", RunID: run.ID, NodeID: "n", Status: RunflowNodeQueued}); err != nil {
+	if _, _, err := store.ClaimRunflowNode(ctx, RunflowNode{ID: "nr-collide", RunID: run.ID, NodeID: "n", Status: RunflowNodePending}); err != nil {
 		t.Fatalf("claim: %v", err)
 	}
 	if err := store.UpsertRunflowNode(ctx, RunflowNode{ID: "nr-collide", RunID: run.ID, NodeID: "n", Status: RunflowNodeRunning, SessionKey: "sess-wf"}); err != nil {

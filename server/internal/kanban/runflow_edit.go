@@ -9,23 +9,26 @@ import (
 	"time"
 )
 
-// Runflow 动态改图的统一规则：未完成节点（可重试、失败、等待用户、跳过）
-// 与运行中 Agent 节点的 agent/model 配置可编辑；已完成/成功节点保持冻结；
+// Runflow 动态改图的统一规则：未完成节点（可重试、失败、停在等待上的 pending、
+// 跳过）与运行中 Agent 节点的 agent/model 配置可编辑；已完成/成功节点保持冻结；
 // 条件节点修改后清除选中路由并重算其未完成分支。
 
 // runflowEditReopenable 是编辑路径的「可重开」口径（含 skipped）；与
 // runflowEditRetryable（不含 skipped）是两套口径，patch 路径用前者。
-func runflowEditReopenable(status string) bool {
-	switch status {
-	case RunflowNodeFail, RunflowNodeCancelled, RunflowNodeUnknown, RunflowNodeWaitingUser, RunflowNodeSkipped:
+// 停在诊断上的 pending 行（等待回答/审批/待核实）可重开；普通 pending（还没跑）
+// 不算 —— 它本来就会被新一轮带上。
+func runflowEditReopenable(nr RunflowNode) bool {
+	switch nr.Status {
+	case RunflowNodeFail, RunflowNodeCancelled, RunflowNodeSkipped:
 		return true
-	default:
-		return false
+	case RunflowNodePending:
+		return nr.PendingReason != ""
 	}
+	return false
 }
 
 func runflowNodeActive(status string) bool {
-	return status == RunflowNodeRunning || status == RunflowNodeQueued
+	return status == RunflowNodeRunning || status == RunflowNodePending
 }
 
 func latestTopLevelStatuses(rows []RunflowNode) map[string]RunflowNode {
@@ -109,7 +112,7 @@ func runflowPatchFrozen(base WorkflowDefinition, rows []RunflowNode, frozen map[
 		if !hasRow {
 			continue
 		}
-		if runflowEditReopenable(row.Status) {
+		if runflowEditReopenable(row) {
 			delete(out, node.ID)
 			continue
 		}
@@ -326,7 +329,7 @@ func internalTransitionNode(ctx context.Context, store *TaskStore, run *Runflow,
 	}
 	n := workflowTopLevelNode(run, node)
 	if prior, ok := latestTopLevelRow(rows, node.ID); ok && run.NodeStates[node.ID] == RunflowNodePending {
-		if prior.Status == RunflowNodeSkipped || node.Kind == NodeKindCondition && (prior.Status == RunflowNodeSuccess || prior.Status == RunflowNodeWaitingUser || prior.Status == RunflowNodeFail) {
+		if prior.Status == RunflowNodeSkipped || node.Kind == NodeKindCondition && (prior.Status == RunflowNodeSuccess || prior.Status == RunflowNodePending || prior.Status == RunflowNodeFail) {
 			n.ID, n.ExecutionGen = prior.ID, prior.ExecutionGen+1
 			n.SessionKey, n.BindingVersion = prior.SessionKey, prior.BindingVersion
 		}
@@ -357,7 +360,7 @@ func (s *TaskStore) saveEditedRun(ctx context.Context, run *Runflow, old Workflo
 	defer tx.Rollback()
 	for _, node := range run.Graph.Nodes {
 		n, ok := latest[node.ID]
-		if !ok || !changed[node.ID] || node.Kind != NodeKindAgent || !runflowEditReopenable(n.Status) {
+		if !ok || !changed[node.ID] || node.Kind != NodeKindAgent || !runflowEditReopenable(n) {
 			continue
 		}
 		if busy != nil && n.SessionKey != "" && busy(n.SessionKey) {
@@ -372,7 +375,7 @@ func (s *TaskStore) saveEditedRun(ctx context.Context, run *Runflow, old Workflo
 		if err != nil {
 			return err
 		}
-		res, err := tx.ExecContext(ctx, `UPDATE runflow_nodes SET status=?,execution_gen=execution_gen+1,model=?,input_json=?,output_json='{}',started_at='',finished_at='',not_before='',updated_at=? WHERE id=? AND run_id=? AND status=? AND execution_gen=? AND session_key=? AND binding_version=?`, RunflowNodeQueued, runflowNodeModelForAttempt(run, n), raw, now.Format(time.RFC3339Nano), n.ID, run.ID, n.Status, n.ExecutionGen, n.SessionKey, n.BindingVersion)
+		res, err := tx.ExecContext(ctx, `UPDATE runflow_nodes SET status=?,pending_reason='',execution_gen=execution_gen+1,model=?,input_json=?,output_json='{}',started_at='',finished_at='',not_before='',updated_at=? WHERE id=? AND run_id=? AND status=? AND execution_gen=? AND session_key=? AND binding_version=?`, RunflowNodePending, runflowNodeModelForAttempt(run, n), raw, now.Format(time.RFC3339Nano), n.ID, run.ID, n.Status, n.ExecutionGen, n.SessionKey, n.BindingVersion)
 		if err != nil {
 			return err
 		}

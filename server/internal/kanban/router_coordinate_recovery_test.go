@@ -378,7 +378,7 @@ func TestRecoveryDelayedOldRunEventKeepsNewRun(t *testing.T) {
 // 行为 6：暂停/终态任务仍可收到汇报，但不执行任何东西。运行期事件不是执行指令，
 // 终态闸门只约束用户留言。
 func TestRecoveryPausedAndTerminalTaskStillReports(t *testing.T) {
-	for _, status := range []string{StatusPaused, StatusSuccess, StatusCancelled} {
+	for _, status := range []string{StatusPending, StatusSuccess, StatusCancelled} {
 		t.Run(status, func(t *testing.T) {
 			f := newCoordinateFixture(t, RouterModeCoordinate)
 			f.stopLoop(t)

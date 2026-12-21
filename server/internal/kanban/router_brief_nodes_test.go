@@ -20,8 +20,8 @@ func TestBriefRunCarriesNodeCards(t *testing.T) {
 		Edges: []WorkflowEdge{{From: "execute", To: "verify"}},
 	})
 	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
-	if _, err := store.MarkRunflowNodeUnknown(ctx, nr, "上游 502，回合未完成"); err != nil {
-		t.Fatalf("MarkRunflowNodeUnknown: %v", err)
+	if _, err := store.MarkRunflowNodeRecoveryPending(ctx, nr, "上游 502，回合未完成"); err != nil {
+		t.Fatalf("MarkRunflowNodeRecoveryPending: %v", err)
 	}
 	task, err := store.GetTask(ctx, "task-cards")
 	if err != nil {
@@ -35,7 +35,7 @@ func TestBriefRunCarriesNodeCards(t *testing.T) {
 		t.Fatalf("node cards = %+v, want two cards", brief.LatestRun)
 	}
 	failed, pending := brief.LatestRun.Nodes[0], brief.LatestRun.Nodes[1]
-	if failed.NodeID != "execute" || failed.Kind != NodeKindAgent || failed.Status != RunflowNodeUnknown {
+	if failed.NodeID != "execute" || failed.Kind != NodeKindAgent || failed.Status != RunflowNodePending {
 		t.Fatalf("failed card = %+v", failed)
 	}
 	if !strings.Contains(failed.Summary, "502") {

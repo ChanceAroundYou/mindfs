@@ -81,7 +81,7 @@ func TestCoordinatorBoundedScanWindow(t *testing.T) {
 	f.addTask(t, "task-3")
 	f.addRun(t, "task-3", "run-old-open", WorkflowTriggeredByUser, map[string]string{})
 	f.markOwned(t, "task-3", "run-old-open", "decision-run-old-open")
-	f.addRunflowNode(t, RunflowNode{ID: "nr-gate", RunID: "run-old-open", NodeID: "gate-1", Status: RunflowNodeWaitingUser})
+	f.addRunflowNode(t, RunflowNode{ID: "nr-gate", RunID: "run-old-open", NodeID: "gate-1", Status: RunflowNodePending, PendingReason: RunflowNodePendingReasonAwaitingApproval})
 	if _, err := f.store.db.ExecContext(ctx, `UPDATE runflows SET updated_at = ? WHERE id = ?`,
 		now.Add(-2*time.Hour).Format(routerTimeLayout), "run-old-open"); err != nil {
 		t.Fatalf("backdate run-old-open: %v", err)

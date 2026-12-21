@@ -35,7 +35,7 @@ func startFailedClaudeAttempt(t *testing.T, taskID, runID string) (*TaskStore, *
 	}
 	nr := RunflowNode{
 		ID: "nr-execute-1", RunID: run.ID, NodeID: "execute",
-		Iteration: 0, Status: RunflowNodeQueued,
+		Iteration: 0, Status: RunflowNodePending,
 	}
 	if _, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, nr); err == nil {
 		t.Fatal("RunWorkflowNodeAttempt: want the scripted failure")
@@ -104,7 +104,7 @@ func TestAnsweredWaitingRunflowNodeModelDerivesFromCurrentRunGraph(t *testing.T)
 	}
 	nr := RunflowNode{
 		ID: "nr-execute-1", RunID: run.ID, NodeID: "execute",
-		Iteration: 0, Status: RunflowNodeQueued,
+		Iteration: 0, Status: RunflowNodePending,
 	}
 	if _, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, nr); err != nil {
 		t.Fatalf("RunWorkflowNodeAttempt: %v", err)
@@ -113,7 +113,7 @@ func TestAnsweredWaitingRunflowNodeModelDerivesFromCurrentRunGraph(t *testing.T)
 	if err != nil {
 		t.Fatalf("RunflowNodeByKey: %v", err)
 	}
-	if waiting.Status != RunflowNodeWaitingUser {
+	if waiting.Status != RunflowNodePending {
 		t.Fatalf("original status = %q, want waiting_user", waiting.Status)
 	}
 	if waiting.Model != "sonnet" || waiting.CapabilityBasis == "" {

@@ -168,11 +168,11 @@ func completionNodeHasConclusion(run *Runflow, rows []RunflowNode, nodeID string
 	if !ok {
 		return false
 	}
-	switch latest.Status {
-	case RunflowNodeFail, RunflowNodeUnknown, RunflowNodeCancelled:
+	if latest.Status == RunflowNodeFail || latest.Status == RunflowNodeCancelled {
 		return true
 	}
-	return false
+	// recovery-pending 是「结论没落定」的承载，验收侧必须看见它。
+	return latest.Status == RunflowNodePending && latest.PendingReason == RunflowNodePendingReasonRecoveryRequired
 }
 
 // completionItemsPassed 汇总条目是否全部通过。
@@ -233,8 +233,8 @@ func evaluateImplicitContract(run *Runflow, rows []RunflowNode, rowsErr error) [
 			items = append(items, item)
 			continue
 		}
-		switch latest.Status {
-		case RunflowNodeSuccess, RunflowNodeSkipped:
+		switch {
+		case latest.Status == RunflowNodeSuccess || latest.Status == RunflowNodeSkipped:
 			if unverified, _ := latest.Output["unverified"].(bool); unverified {
 				item.Detail = fmt.Sprintf("节点 %s 自称完成，但结论没被核对过（转换器兜底）；"+
 					"读它的会话判清活干没干完，再用 router_reconcile_node 定论", node.ID)
@@ -242,13 +242,13 @@ func evaluateImplicitContract(run *Runflow, rows []RunflowNode, rowsErr error) [
 				item.Pass = true
 				item.Detail = "节点已完成"
 			}
-		case RunflowNodeUnknown:
+		case latest.Status == RunflowNodePending && latest.PendingReason == RunflowNodePendingReasonRecoveryRequired:
 			item.Detail = fmt.Sprintf("节点 %s 结果没有落定（多为服务重启时无法确认副作用）；"+
 				"读它的会话判清，再用 router_reconcile_node 定论", node.ID)
-		case RunflowNodeCancelled:
+		case latest.Status == RunflowNodeCancelled:
 			item.Detail = fmt.Sprintf("节点 %s 在这一轮被中止；活没干完就 router_resume_node，"+
 				"已被后续轮次做完就 router_reconcile_node 定论", node.ID)
-		case RunflowNodeFail:
+		case latest.Status == RunflowNodeFail:
 			item.Detail = "节点执行失败"
 		default:
 			item.Detail = fmt.Sprintf("节点状态是 %s，还没有完成结论", latest.Status)
@@ -330,4 +330,28 @@ func completionOutputHasValue(output map[string]any, key string) bool {
 		return strings.TrimSpace(text) != ""
 	}
 	return true
+}
+
+// guardSuccessNodeConsistency 是 12.4 完成守卫的节点一致性断言：成功的任务
+// 不得留下调度器还能继续动作的节点 —— running 节点，以及没有 park 标记的
+// pending 节点（普通 pending 是「还没跑」，成功任务不能把它丢在半路）。
+// 停在诊断上的 pending（人工闸门等待审批、等待回答、待核实）是冻结证据：
+// 任务终态后它们既不能被批准、回答，也不会被引擎重新拉起。
+func (s *Service) guardSuccessNodeConsistency(ctx context.Context, store *TaskStore, runID, status string) error {
+	if status != StatusSuccess {
+		return nil
+	}
+	rows, err := store.ListRunflowNodes(ctx, runID)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		switch {
+		case row.Status == RunflowNodeRunning:
+			return fmt.Errorf("%w: node %s is still running", ErrRunflowNodeNotActionable, row.NodeID)
+		case row.Status == RunflowNodePending && !workflowNodeParked(row.Output):
+			return fmt.Errorf("%w: node %s is pending without a parked reason", ErrRunflowNodeNotActionable, row.NodeID)
+		}
+	}
+	return nil
 }

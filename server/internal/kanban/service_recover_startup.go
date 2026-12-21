@@ -69,9 +69,10 @@ func (s *Service) RecoverOnStartupForRoot(ctx context.Context, rootID string, pr
 	s.settleStuckRunflowSaveCards(ctx, store)
 	if plan.NeedsUser {
 		for _, taskID := range plan.UnknownTaskIDs {
-			// 队列行自带 task_id，不必再回查投影；只把非终态任务置 waiting_user。
+			// 队列行自带 task_id，不必再回查投影；只把非终态任务置 pending
+			// （「等用户」由 pending 承载，任务不再有 waiting_user 一档）。
 			if task, terr := store.GetTask(ctx, taskID); terr == nil && !isTerminalStatus(task.Status) {
-				_ = store.UpdateTaskStatus(ctx, taskID, StatusWaitingUser, false)
+				_ = store.UpdateTaskStatus(ctx, taskID, StatusPending, false)
 			}
 		}
 	}

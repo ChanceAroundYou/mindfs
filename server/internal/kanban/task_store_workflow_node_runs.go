@@ -11,21 +11,21 @@ import (
 
 var ErrRunflowNodeNotFound = errors.New("workflow node run not found on this task node")
 
-// ErrRunflowNodeNotQueued is returned when a queued→running transition is
+// ErrRunflowNodeNotPending is returned when a pending→running transition is
 // lost to another actor (cancelled/finished first). Callers treat it as "this
 // row is already somebody else's outcome", never as a reason to run a turn.
-var ErrRunflowNodeNotQueued = errors.New("workflow node run is not queued")
+var ErrRunflowNodeNotPending = errors.New("workflow node run is not pending")
 
-const runflowNodeColumns = `id,run_id,node_id,loop_path,iteration,agent,model,capability_basis,session_key,binding_version,execution_gen,status,input_json,output_json,started_at,finished_at,worktree_id,worktree_path,worktree_branch,not_before`
+const runflowNodeColumns = `id,run_id,node_id,loop_path,iteration,agent,model,capability_basis,session_key,binding_version,execution_gen,status,pending_reason,input_json,output_json,started_at,finished_at,worktree_id,worktree_path,worktree_branch,not_before`
 
 // runflowNodeColumnsQualified 是 join 查询用的列名变体：runflows 也有
 // id，裸列名会歧义。
-const runflowNodeColumnsQualified = `nr.id,nr.run_id,nr.node_id,nr.loop_path,nr.iteration,nr.agent,nr.model,nr.capability_basis,nr.session_key,nr.binding_version,nr.execution_gen,nr.status,nr.input_json,nr.output_json,nr.started_at,nr.finished_at,nr.worktree_id,nr.worktree_path,nr.worktree_branch,nr.not_before`
+const runflowNodeColumnsQualified = `nr.id,nr.run_id,nr.node_id,nr.loop_path,nr.iteration,nr.agent,nr.model,nr.capability_basis,nr.session_key,nr.binding_version,nr.execution_gen,nr.status,nr.pending_reason,nr.input_json,nr.output_json,nr.started_at,nr.finished_at,nr.worktree_id,nr.worktree_path,nr.worktree_branch,nr.not_before`
 
 func scanRunflowNode(row interface{ Scan(...any) error }) (*RunflowNode, error) {
 	var n RunflowNode
 	var input, output, started, finished string
-	if err := row.Scan(&n.ID, &n.RunID, &n.NodeID, &n.LoopPath, &n.Iteration, &n.Agent, &n.Model, &n.CapabilityBasis, &n.SessionKey, &n.BindingVersion, &n.ExecutionGen, &n.Status, &input, &output, &started, &finished, &n.WorktreeID, &n.WorktreePath, &n.WorktreeBranch, &n.NotBefore); err != nil {
+	if err := row.Scan(&n.ID, &n.RunID, &n.NodeID, &n.LoopPath, &n.Iteration, &n.Agent, &n.Model, &n.CapabilityBasis, &n.SessionKey, &n.BindingVersion, &n.ExecutionGen, &n.Status, &n.PendingReason, &input, &output, &started, &finished, &n.WorktreeID, &n.WorktreePath, &n.WorktreeBranch, &n.NotBefore); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrRunflowNodeNotFound
 		}
@@ -59,11 +59,11 @@ func (s *TaskStore) RunflowNodeByKey(ctx context.Context, runID, nodeID, loopPat
 }
 
 // SetRunflowNodeNotBefore 写/清一行的配额挂起时刻（空串 = 立即可跑）。
-// 只有仍是 queued 的行会被改：已经跑起来的行不该被扫描重新拉回。
+// 只有仍是 pending 的行会被改：已经跑起来的行不该被扫描重新拉回。
 func (s *TaskStore) SetRunflowNodeNotBefore(ctx context.Context, id, notBefore string) error {
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE runflow_nodes SET not_before=?, updated_at=? WHERE id=? AND status=?`,
-		strings.TrimSpace(notBefore), time.Now().UTC().Format(time.RFC3339Nano), id, RunflowNodeQueued)
+		strings.TrimSpace(notBefore), time.Now().UTC().Format(time.RFC3339Nano), id, RunflowNodePending)
 	return err
 }
 
@@ -98,7 +98,7 @@ func (s *TaskStore) RunflowNodeBySessionKey(ctx context.Context, taskID, session
 		 JOIN runflows wr ON wr.id = nr.run_id
 		 WHERE wr.task_id = ? AND nr.session_key = ? AND nr.status IN (?, ?)
 		 ORDER BY nr.created_at DESC, nr.id DESC LIMIT 1`,
-		strings.TrimSpace(taskID), strings.TrimSpace(sessionKey), RunflowNodeRunning, RunflowNodeWaitingUser))
+		strings.TrimSpace(taskID), strings.TrimSpace(sessionKey), RunflowNodeRunning, RunflowNodePending))
 	if err != nil {
 		return RunflowNode{}, err
 	}
@@ -142,8 +142,8 @@ func (s *TaskStore) ClaimRunflowNode(ctx context.Context, n RunflowNode) (Runflo
 	result, err := advanceLoopNodeTx(ctx, tx, &n, input, output, started, finished, stamp)
 	if err == nil && result == nil {
 		result, err = tx.ExecContext(ctx,
-			`INSERT INTO runflow_nodes(id,run_id,node_id,loop_path,iteration,agent,model,capability_basis,session_key,binding_version,execution_gen,status,input_json,output_json,started_at,finished_at,worktree_id,worktree_path,worktree_branch,not_before,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,node_id,loop_path,iteration) DO NOTHING`,
-			n.ID, n.RunID, n.NodeID, n.LoopPath, n.Iteration, n.Agent, n.Model, n.CapabilityBasis, n.SessionKey, n.BindingVersion, n.ExecutionGen, n.Status, input, output, started, finished, n.WorktreeID, n.WorktreePath, n.WorktreeBranch, n.NotBefore, stamp, stamp)
+			`INSERT INTO runflow_nodes(id,run_id,node_id,loop_path,iteration,agent,model,capability_basis,session_key,binding_version,execution_gen,status,pending_reason,input_json,output_json,started_at,finished_at,worktree_id,worktree_path,worktree_branch,not_before,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,node_id,loop_path,iteration) DO NOTHING`,
+			n.ID, n.RunID, n.NodeID, n.LoopPath, n.Iteration, n.Agent, n.Model, n.CapabilityBasis, n.SessionKey, n.BindingVersion, n.ExecutionGen, n.Status, n.PendingReason, input, output, started, finished, n.WorktreeID, n.WorktreePath, n.WorktreeBranch, n.NotBefore, stamp, stamp)
 	}
 	if err != nil {
 		return RunflowNode{}, false, err
@@ -153,7 +153,7 @@ func (s *TaskStore) ClaimRunflowNode(ctx context.Context, n RunflowNode) (Runflo
 		return RunflowNode{}, false, err
 	}
 	if inserted == 1 {
-		// 账本与 claim 同事务：没有 queued 事件的行等于没有赢家。
+		// 账本与 claim 同事务：没有 claim 事件的行等于没有赢家。
 		if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
 			RunID: n.RunID, Type: WorkflowEventNodeQueued, NodeID: n.NodeID, RunflowNodeID: n.ID,
 			Payload: map[string]any{
@@ -178,7 +178,7 @@ func (s *TaskStore) ClaimRunflowNode(ctx context.Context, n RunflowNode) (Runflo
 	return existing, false, nil
 }
 
-// BeginRunflowNode moves a claimed row queued→running and records the
+// BeginRunflowNode moves a claimed row pending→running and records the
 // started event in the same transaction. A rejected transition returns an
 // error so the caller never starts an external turn on a row it does not own.
 func (s *TaskStore) BeginRunflowNode(ctx context.Context, runflowNode RunflowNode, startedAt time.Time) error {
@@ -188,17 +188,18 @@ func (s *TaskStore) BeginRunflowNode(ctx context.Context, runflowNode RunflowNod
 	}
 	defer tx.Rollback()
 	stamp := startedAt.UTC().Format(time.RFC3339Nano)
-	// D7/终态与暂停：driver 在步首看过任务状态之后，操作员的 complete/fail/
-	// cancel/pause 仍可能落库。把闸门放在 queued→running 的同一条 UPDATE 里，
-	// 才不会出现「检查通过 → 开始外部回合」的窗口。终态/暂停任务永远不启动
-	// 新的 Agent 回合，残留的 queued 行只是历史，不会被重新派发。
+	// D7/终态：driver 在步首看过任务状态之后，操作员的 complete/cancel 仍可能落库。
+	// 把闸门放在 pending→running 的同一条 UPDATE 里，才不会出现「检查通过 →
+	// 开始外部回合」的窗口。终态任务永远不启动新的 Agent 回合，残留的 pending
+	// 行只是历史，不会被重新派发。parked 行（pending_reason 非空、等待核实或
+	// 等待用户）由调用方先经事实判定，不会走到这里。
 	res, err := tx.ExecContext(ctx,
 		`UPDATE runflow_nodes SET status=?, started_at=?, updated_at=? WHERE id=? AND status=? AND session_key=? AND binding_version=? AND execution_gen=? AND EXISTS (
 			SELECT 1 FROM runflows wr JOIN tasks t ON t.id = wr.task_id
-			WHERE wr.id = runflow_nodes.run_id AND t.status NOT IN (?,?,?,?)
+			WHERE wr.id = runflow_nodes.run_id AND t.status NOT IN (?,?)
 		)`,
-		RunflowNodeRunning, stamp, stamp, runflowNode.ID, RunflowNodeQueued, runflowNode.SessionKey, runflowNode.BindingVersion, runflowNode.ExecutionGen,
-		StatusSuccess, StatusFail, StatusCancelled, StatusPaused)
+		RunflowNodeRunning, stamp, stamp, runflowNode.ID, RunflowNodePending, runflowNode.SessionKey, runflowNode.BindingVersion, runflowNode.ExecutionGen,
+		StatusSuccess, StatusCancelled)
 	if err != nil {
 		return err
 	}
@@ -207,7 +208,7 @@ func (s *TaskStore) BeginRunflowNode(ctx context.Context, runflowNode RunflowNod
 		return err
 	}
 	if changed != 1 {
-		return fmt.Errorf("%w: %s cannot transition to running (row not queued or task paused/terminal)", ErrRunflowNodeNotQueued, runflowNode.ID)
+		return fmt.Errorf("%w: %s cannot transition to running (row not pending or task terminal)", ErrRunflowNodeNotPending, runflowNode.ID)
 	}
 	if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
 		RunID: runflowNode.RunID, Type: WorkflowEventNodeStarted, NodeID: runflowNode.NodeID, RunflowNodeID: runflowNode.ID,
@@ -292,17 +293,22 @@ func (s *TaskStore) BindWorkflowNodeWorktree(ctx context.Context, runflowNode Ru
 	return tx.Commit()
 }
 
-// FinishRunflowNode moves running→terminal/waiting and records the result
+// FinishRunflowNode moves running→terminal/awaiting and records the result
 // event atomically. Only a row still observed as running may finish, so a
-// duplicate callback cannot overwrite the first outcome.
+// duplicate callback cannot overwrite the first outcome. status=pending 表示
+// 本轮以「等待」收尾（等待用户回答/合并/核实），诊断原因取 runflowNode.PendingReason。
 func (s *TaskStore) FinishRunflowNode(ctx context.Context, runflowNode RunflowNode, status string, output map[string]any, finishedAt time.Time, eventType string, payload map[string]any) error {
 	allowed := false
 	switch status {
-	case RunflowNodePending, RunflowNodeSuccess, RunflowNodeFail, RunflowNodeWaitingUser, RunflowNodeUnknown, RunflowNodeCancelled:
+	case RunflowNodePending, RunflowNodeSuccess, RunflowNodeFail, RunflowNodeSkipped, RunflowNodeCancelled:
 		allowed = true
 	}
 	if !allowed {
 		return fmt.Errorf("invalid workflow node terminal status %q", status)
+	}
+	pendingReason := ""
+	if status == RunflowNodePending {
+		pendingReason = strings.TrimSpace(runflowNode.PendingReason)
 	}
 	outputJSON, err := marshalWorkflowJSON(output)
 	if err != nil {
@@ -315,8 +321,8 @@ func (s *TaskStore) FinishRunflowNode(ctx context.Context, runflowNode RunflowNo
 	defer tx.Rollback()
 	stamp := finishedAt.UTC().Format(time.RFC3339Nano)
 	res, err := tx.ExecContext(ctx,
-		`UPDATE runflow_nodes SET status=?, output_json=?, finished_at=?, updated_at=? WHERE id=? AND status=? AND session_key=? AND binding_version=? AND execution_gen=?`,
-		status, outputJSON, stamp, stamp, runflowNode.ID, RunflowNodeRunning, runflowNode.SessionKey, runflowNode.BindingVersion, runflowNode.ExecutionGen)
+		`UPDATE runflow_nodes SET status=?, pending_reason=?, output_json=?, finished_at=?, updated_at=? WHERE id=? AND status=? AND session_key=? AND binding_version=? AND execution_gen=?`,
+		status, pendingReason, outputJSON, stamp, stamp, runflowNode.ID, RunflowNodeRunning, runflowNode.SessionKey, runflowNode.BindingVersion, runflowNode.ExecutionGen)
 	if err != nil {
 		return err
 	}
@@ -356,15 +362,15 @@ func (s *TaskStore) LatestWorkflowNodeSessionKey(ctx context.Context, runID, nod
 	return key, nil
 }
 
-// ListRunflowIDsWithUnknownNodes 找出「有 unknown 行、需要回填投影」的 Run。
+// ListRunflowIDsWithUnresolvedNodes 找出「有未决节点、需要回填投影」的 Run。
 //
-// 启动对账原来只看 queued/running 行，所以 #86 那种已经停下、甚至任务早已收尾的
-// 历史 Run 永远不会被扫到（投影 0 个节点、回复一直转圈）。按 unknown 行反查是
-// 唯一不依赖「还有 open 行」的入口。
-func (s *TaskStore) ListRunflowIDsWithUnknownNodes(ctx context.Context) ([]string, error) {
+// 启动对账原来只看 open 行，所以 #86 那种已经停下、甚至任务早已收尾的历史 Run
+// 永远不会被扫到（投影 0 个节点、回复一直转圈）。按 cancelled 行或带诊断原因的
+// parked pending 行反查，是唯一不依赖「还有 open 行」的入口。
+func (s *TaskStore) ListRunflowIDsWithUnresolvedNodes(ctx context.Context) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT DISTINCT run_id FROM runflow_nodes WHERE status IN (?, ?) ORDER BY run_id`,
-		RunflowNodeUnknown, RunflowNodeCancelled)
+		`SELECT DISTINCT run_id FROM runflow_nodes WHERE status=? OR (status=? AND pending_reason <> '') ORDER BY run_id`,
+		RunflowNodeCancelled, RunflowNodePending)
 	if err != nil {
 		return nil, err
 	}
@@ -454,7 +460,7 @@ func (s *TaskStore) UpsertRunflowNode(ctx context.Context, n RunflowNode) error 
 	if !n.FinishedAt.IsZero() {
 		finished = n.FinishedAt.UTC().Format(time.RFC3339Nano)
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO runflow_nodes(id,run_id,node_id,loop_path,iteration,agent,model,capability_basis,session_key,binding_version,execution_gen,status,input_json,output_json,started_at,finished_at,worktree_id,worktree_path,worktree_branch,not_before,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET agent=excluded.agent,model=excluded.model,capability_basis=excluded.capability_basis,session_key=excluded.session_key,status=excluded.status,input_json=excluded.input_json,output_json=excluded.output_json,started_at=excluded.started_at,finished_at=excluded.finished_at,worktree_id=excluded.worktree_id,worktree_path=excluded.worktree_path,worktree_branch=excluded.worktree_branch,not_before=excluded.not_before,updated_at=excluded.updated_at`, n.ID, n.RunID, n.NodeID, n.LoopPath, n.Iteration, n.Agent, n.Model, n.CapabilityBasis, n.SessionKey, n.BindingVersion, n.ExecutionGen, n.Status, input, output, started, finished, n.WorktreeID, n.WorktreePath, n.WorktreeBranch, n.NotBefore, now, now)
+	_, err = s.db.ExecContext(ctx, `INSERT INTO runflow_nodes(id,run_id,node_id,loop_path,iteration,agent,model,capability_basis,session_key,binding_version,execution_gen,status,pending_reason,input_json,output_json,started_at,finished_at,worktree_id,worktree_path,worktree_branch,not_before,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET agent=excluded.agent,model=excluded.model,capability_basis=excluded.capability_basis,session_key=excluded.session_key,status=excluded.status,pending_reason=excluded.pending_reason,input_json=excluded.input_json,output_json=excluded.output_json,started_at=excluded.started_at,finished_at=excluded.finished_at,worktree_id=excluded.worktree_id,worktree_path=excluded.worktree_path,worktree_branch=excluded.worktree_branch,not_before=excluded.not_before,updated_at=excluded.updated_at`, n.ID, n.RunID, n.NodeID, n.LoopPath, n.Iteration, n.Agent, n.Model, n.CapabilityBasis, n.SessionKey, n.BindingVersion, n.ExecutionGen, n.Status, n.PendingReason, input, output, started, finished, n.WorktreeID, n.WorktreePath, n.WorktreeBranch, n.NotBefore, now, now)
 	return err
 }
 

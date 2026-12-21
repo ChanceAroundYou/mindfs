@@ -58,7 +58,7 @@ func TestAdvanceSkipsHeldNode(t *testing.T) {
 	ctx := context.Background()
 	nr := RunflowNode{
 		ID: "nr-held", RunID: run.ID, NodeID: "agent-1",
-		Status:    RunflowNodeQueued,
+		Status:    RunflowNodePending,
 		NotBefore: time.Now().UTC().Add(10 * time.Minute).Format(time.RFC3339),
 	}
 	must(t, store.UpsertRunflowNode(ctx, nr), "UpsertRunflowNode")
@@ -76,7 +76,7 @@ func TestAdvanceSkipsHeldNode(t *testing.T) {
 	}
 	reloaded, err := store.RunflowNodeByKey(ctx, run.ID, "agent-1", "", 0)
 	must(t, err, "RunflowNodeByKey")
-	if reloaded.Status != RunflowNodeQueued {
+	if reloaded.Status != RunflowNodePending {
 		t.Fatalf("held node status = %q, want queued", reloaded.Status)
 	}
 	if reloaded.SessionKey != "" {
@@ -90,7 +90,7 @@ func TestReleaseDueNodeHoldsWakesRun(t *testing.T) {
 	past := time.Now().UTC().Add(-time.Minute).Format(time.RFC3339)
 	future := time.Now().UTC().Add(time.Minute).Format(time.RFC3339)
 	must(t, store.UpsertRunflowNode(ctx, RunflowNode{
-		ID: "nr-due", RunID: run.ID, NodeID: "agent-1", Status: RunflowNodeQueued, NotBefore: past,
+		ID: "nr-due", RunID: run.ID, NodeID: "agent-1", Status: RunflowNodePending, NotBefore: past,
 	}), "UpsertRunflowNode due")
 
 	woken, err := svc.releaseDueNodeHolds(ctx, store, time.Now().UTC())
@@ -106,7 +106,7 @@ func TestReleaseDueNodeHoldsWakesRun(t *testing.T) {
 
 	// 还没到点的一行不动，也不唤醒。
 	must(t, store.UpsertRunflowNode(ctx, RunflowNode{
-		ID: "nr-due", RunID: run.ID, NodeID: "agent-1", Status: RunflowNodeQueued, NotBefore: future,
+		ID: "nr-due", RunID: run.ID, NodeID: "agent-1", Status: RunflowNodePending, NotBefore: future,
 	}), "UpsertRunflowNode future")
 	woken, err = svc.releaseDueNodeHolds(ctx, store, time.Now().UTC())
 	must(t, err, "releaseDueNodeHolds future")

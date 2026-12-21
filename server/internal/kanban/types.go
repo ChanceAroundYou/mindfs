@@ -12,15 +12,14 @@ const (
 	RoleUser  = "user"
 	RoleAgent = "agent"
 
-	// 任务状态对齐全局状态列：待开始 / 进行中 / 等待你 / 已完成 / 失败·取消。
-	// 旧数据中的 queued/paused 在迁移时分别归入 pending/running。
-	StatusPending     = "pending"
-	StatusRunning     = "running"
-	StatusWaitingUser = "waiting_user"
-	StatusPaused      = "paused"
-	StatusSuccess     = "success"
-	StatusFail        = "fail"
-	StatusCancelled   = "cancelled"
+	// 任务只有四个状态（docs/plans/2026-12-19 §3.1）：pending = 未启动或暂无
+	// 正在推进的执行（started_at 非空即「待处理」）；running = 有实际执行中的工作；
+	// success / cancelled = 终态。paused / waiting_user / fail / queued 已退役，
+	// 只允许出现在历史迁移输入里（task_store_migrate.go 把它们确定性归一）。
+	StatusPending   = "pending"
+	StatusRunning   = "running"
+	StatusSuccess   = "success"
+	StatusCancelled = "cancelled"
 
 	// 首次会话策略见 workflow_session_strategy.go：SessionStrategy 的取值与
 	// 校验都在那里。任务本身不再有阶段，策略只由节点定义消费。
@@ -142,16 +141,18 @@ func worktreeDirUsable(path string) bool {
 	return err == nil && info.IsDir()
 }
 
-// PublicState 将历史任务状态转换为详情和概览共用的四态，不改变调度器持有的快照。
+// PublicState 是读取侧的防御性归一：库内行在 NewTaskStore 打开时已被
+// migrate() 归一到四态，这里只兜底混版本写入或尚未迁移的行，不改变调度器快照。
+// 历史状态只能以字面量出现（迁移与兼容输入），不得再作为常量引用。
 func (t Task) PublicState() Task {
 	switch t.Status {
-	case StatusPaused, StatusWaitingUser:
+	case "paused", "waiting_user", "queued":
 		t.Status = StatusPending
 		// 旧记录没有启动时间时沿用迁移演练的估算规则，避免被当作新任务。
 		if t.StartedAt == "" && !t.CreatedAt.IsZero() {
 			t.StartedAt = t.CreatedAt.UTC().Format(time.RFC3339Nano)
 		}
-	case StatusFail, "failed":
+	case "fail", "failed":
 		t.Status = StatusCancelled
 		if t.LastError == "" {
 			t.LastError = t.ResultSummary

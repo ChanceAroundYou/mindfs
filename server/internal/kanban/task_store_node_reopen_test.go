@@ -31,7 +31,7 @@ func TestReopenKeepsQueueButRejectsOldExecution(t *testing.T) {
 	if err != nil || msg == nil || msg.Body != "continue" || next.BindingVersion != old.BindingVersion {
 		t.Errorf("pending message=%v err=%v binding %d -> %d", msg, err, old.BindingVersion, next.BindingVersion)
 	}
-	if err := store.BeginRunflowNode(ctx, old, time.Now()); !errors.Is(err, ErrRunflowNodeNotQueued) {
+	if err := store.BeginRunflowNode(ctx, old, time.Now()); !errors.Is(err, ErrRunflowNodeNotPending) {
 		t.Fatalf("stale execution started: %v", err)
 	}
 	if err := store.BeginRunflowNode(ctx, next, time.Now()); err != nil {
@@ -49,7 +49,7 @@ func TestReopenKeepsQueueButRejectsOldExecution(t *testing.T) {
 	if out, found, err := svc.workflowNodeAgentDoneOutput(ctx, store, next); !found || err != nil || out["summary"] != "new" {
 		t.Errorf("current output: %v %t %v", out, found, err)
 	}
-	if ok, err := store.MarkRunflowNodeUnknown(ctx, old, "late"); ok || err != nil {
+	if ok, err := store.MarkRunflowNodeRecoveryPending(ctx, old, "late"); ok || err != nil {
 		t.Fatalf("late interrupt %v %v", ok, err)
 	}
 	if err := store.FinishRunflowNode(ctx, old, RunflowNodeFail, nil, time.Now(), WorkflowEventNodeFailed, nil); err == nil {
@@ -94,11 +94,14 @@ func TestRequeueInvalidatesOldExecution(t *testing.T) {
 }
 
 func TestRetryAndAnswerKeepLogicalNode(t *testing.T) {
-	for _, status := range []string{RunflowNodeFail, RunflowNodeWaitingUser} {
+	for _, status := range []string{RunflowNodeFail, RunflowNodePending} {
 		t.Run(status, func(t *testing.T) {
 			ctx := context.Background()
 			store, _, run, _ := newWorkflowCommentFixture(t, "task-identity", "run-identity", agentGraph("worker"))
 			old := startWorkflowAgentNode(t, store, run.ID, "worker", "bound")
+			if status == RunflowNodePending {
+				old.PendingReason = RunflowNodePendingReasonAwaitingAnswer
+			}
 			if err := store.FinishRunflowNode(ctx, old, status, map[string]any{"summary": "before"}, time.Now(), WorkflowEventNodeFailed, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -157,7 +160,8 @@ func TestEarlierAnswerReplayCannotResumeLaterQuestion(t *testing.T) {
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-replay", "run-replay", agentGraph("worker"))
 	node := startWorkflowAgentNode(t, store, run.ID, "worker", "bound")
 	for i, id := range []string{"first", "second", "first"} {
-		if err := store.FinishRunflowNode(ctx, node, RunflowNodeWaitingUser, map[string]any{"question": "which?"}, time.Now(), WorkflowEventNodeFailed, nil); err != nil {
+		node.PendingReason = RunflowNodePendingReasonAwaitingAnswer
+		if err := store.FinishRunflowNode(ctx, node, RunflowNodePending, map[string]any{"question": "which?"}, time.Now(), WorkflowEventNodeFailed, nil); err != nil {
 			t.Fatal(err)
 		}
 		waiting := latestAttemptRow(t, store, run.ID, "worker")
@@ -166,7 +170,7 @@ func TestEarlierAnswerReplayCannotResumeLaterQuestion(t *testing.T) {
 			t.Fatalf("answer %d claimed=%v err=%v", i, won, err)
 		}
 		if i == 2 {
-			if got := latestAttemptRow(t, store, run.ID, "worker"); got.Status != RunflowNodeWaitingUser || got.ExecutionGen != 2 {
+			if got := latestAttemptRow(t, store, run.ID, "worker"); got.Status != RunflowNodePending || got.ExecutionGen != 2 {
 				t.Fatal("replay changed execution")
 			}
 			return
@@ -208,8 +212,10 @@ func TestAnswerReplayRejectsDifferentNode(t *testing.T) {
 	store, svc, run, root := newWorkflowCommentFixture(t, "task-answer-target", "run-answer-target", agentGraph("a", "b"))
 	a := startWorkflowAgentNode(t, store, run.ID, "a", "session-a")
 	b := startWorkflowAgentNode(t, store, run.ID, "b", "session-b")
+	a.PendingReason = RunflowNodePendingReasonAwaitingAnswer
+	b.PendingReason = RunflowNodePendingReasonAwaitingAnswer
 	for _, n := range []RunflowNode{a, b} {
-		if err := store.FinishRunflowNode(ctx, n, RunflowNodeWaitingUser, map[string]any{"question": "which?"}, time.Now(), WorkflowEventNodeBlocked, nil); err != nil {
+		if err := store.FinishRunflowNode(ctx, n, RunflowNodePending, map[string]any{"question": "which?"}, time.Now(), WorkflowEventNodeBlocked, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

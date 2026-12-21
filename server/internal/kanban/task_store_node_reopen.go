@@ -11,7 +11,7 @@ import (
 // from the completed execution even if its session is reused.
 func (s *TaskStore) requeueNode(ctx context.Context, source *Runflow, old, next RunflowNode, answerID string) (RunflowNode, bool, error) {
 	switch old.Status {
-	case RunflowNodePending, RunflowNodeSuccess, RunflowNodeFail, RunflowNodeUnknown, RunflowNodeSkipped, RunflowNodeWaitingUser, RunflowNodeCancelled:
+	case RunflowNodePending, RunflowNodeSuccess, RunflowNodeFail, RunflowNodeSkipped, RunflowNodeCancelled:
 	default:
 		return RunflowNode{}, false, ErrRunflowNodeNotActionable
 	}
@@ -27,8 +27,8 @@ func (s *TaskStore) requeueNode(ctx context.Context, source *Runflow, old, next 
 	}
 	defer tx.Rollback()
 	now := time.Now().UTC()
-	res, err := tx.ExecContext(ctx, `UPDATE runflow_nodes SET status=?,session_key=?,binding_version=?,execution_gen=?,model=?,input_json=?,output_json='{}',started_at='',finished_at='',not_before=?,updated_at=?
- WHERE id=? AND run_id=? AND node_id=? AND status=? AND session_key=? AND binding_version=? AND execution_gen=?`, RunflowNodeQueued, next.SessionKey, next.BindingVersion, next.ExecutionGen, next.Model, input, next.NotBefore, now.Format(time.RFC3339Nano), old.ID, old.RunID, old.NodeID, old.Status, old.SessionKey, old.BindingVersion, old.ExecutionGen)
+	res, err := tx.ExecContext(ctx, `UPDATE runflow_nodes SET status=?,session_key=?,binding_version=?,execution_gen=?,model=?,input_json=?,output_json='{}',pending_reason='',started_at='',finished_at='',not_before=?,updated_at=?
+ WHERE id=? AND run_id=? AND node_id=? AND status=? AND session_key=? AND binding_version=? AND execution_gen=?`, RunflowNodePending, next.SessionKey, next.BindingVersion, next.ExecutionGen, next.Model, input, next.NotBefore, now.Format(time.RFC3339Nano), old.ID, old.RunID, old.NodeID, old.Status, old.SessionKey, old.BindingVersion, old.ExecutionGen)
 	if err != nil {
 		return RunflowNode{}, false, err
 	}
@@ -60,7 +60,7 @@ func (s *TaskStore) requeueNode(ctx context.Context, source *Runflow, old, next 
 			if err != nil {
 				return RunflowNode{}, false, err
 			}
-			if current.ExecutionGen == next.ExecutionGen && current.Status == RunflowNodeQueued && current.BindingVersion == next.BindingVersion && current.SessionKey == next.SessionKey {
+			if current.ExecutionGen == next.ExecutionGen && current.Status == RunflowNodePending && current.PendingReason == "" && current.BindingVersion == next.BindingVersion && current.SessionKey == next.SessionKey {
 				return *current, false, nil
 			}
 		}
@@ -85,7 +85,7 @@ func (s *TaskStore) requeueNode(ctx context.Context, source *Runflow, old, next 
 	_, err = appendRunflowEventTx(ctx, tx, RunflowEvent{
 		RunID: old.RunID, Type: WorkflowEventNodeQueued, NodeID: old.NodeID, RunflowNodeID: old.ID,
 		Payload: map[string]any{
-			"status": RunflowNodeQueued, "reopen": old.Status == RunflowNodeSuccess,
+			"status": RunflowNodePending, "reopen": old.Status == RunflowNodeSuccess,
 			"previous_model": old.Model, "previous_session_key": old.SessionKey, "previous_status": old.Status, "previous_output": old.Output,
 			"answer_activity_id": answerID, "execution_gen": next.ExecutionGen, "binding_version": next.BindingVersion,
 		}, CreatedAt: now})

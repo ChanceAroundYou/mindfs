@@ -104,8 +104,8 @@ func TestStartupRecoveryUnknownWritesProjectionAndSettlesReply(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunflowByID: %v", err)
 	}
-	if got := reloaded.NodeStates["execute"]; got != RunflowNodeUnknown {
-		t.Fatalf("node projection = %q, want %q（否则时间线永远是 0 个节点）", got, RunflowNodeUnknown)
+	if got := reloaded.NodeStates["execute"]; got != RunflowNodePending {
+		t.Fatalf("node projection = %q, want %q（否则时间线永远是 0 个节点）", got, RunflowNodePending)
 	}
 
 	activity, err := acts.Get(ctx, "act-ghost")
@@ -138,7 +138,7 @@ func TestStartupRecoveryUnknownUnblocksRouterTurn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if task.Status != StatusWaitingUser {
+	if task.Status != StatusPending {
 		t.Fatalf("task status = %q, want waiting_user", task.Status)
 	}
 	brief := briefFor(t, store, task.ID)
@@ -162,7 +162,7 @@ func TestStartupRecoveryRequeueKeepsReplyRunning(t *testing.T) {
 	})
 	// execute 已经跑完，verify 只是排了队（还没发出去）：重启后重排，这一轮继续。
 	commitTestNodeStatus(t, store, run.ID, "execute", RunflowNodeSuccess)
-	queued := RunflowNode{ID: runflowNodeID(run.ID, "verify", "", 0), RunID: run.ID, NodeID: "verify", Status: RunflowNodeQueued}
+	queued := RunflowNode{ID: runflowNodeID(run.ID, "verify", "", 0), RunID: run.ID, NodeID: "verify", Status: RunflowNodePending}
 	if _, won, err := store.ClaimRunflowNode(ctx, queued); err != nil || !won {
 		t.Fatalf("ClaimRunflowNode(verify) won=%v err=%v", won, err)
 	}
@@ -202,7 +202,7 @@ func TestRecoveredUnknownNodeRecheckBacksOffWithoutReplay(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunflowNodeByID: %v", err)
 	}
-	if fresh.Status != RunflowNodeUnknown {
+	if fresh.Status != RunflowNodePending {
 		t.Fatalf("node run status = %q, want unknown", fresh.Status)
 	}
 
@@ -222,7 +222,7 @@ func TestRecoveredUnknownNodeRecheckBacksOffWithoutReplay(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ListRunflowNodes: %v", err)
 		}
-		if len(rows) != 1 || rows[0].Status != RunflowNodeUnknown {
+		if len(rows) != 1 || rows[0].Status != RunflowNodePending {
 			t.Fatalf("自动核查不得重放/新增节点：%+v", rows)
 		}
 	}

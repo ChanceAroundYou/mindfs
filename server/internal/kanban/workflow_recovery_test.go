@@ -23,7 +23,7 @@ func TestRunflowtimeCompleteAndFailFreezeOpenWork(t *testing.T) {
 		{
 			name:       "fail",
 			call:       func(s *Service, in MoveInput) (TaskDetail, error) { return s.Fail(context.Background(), in) },
-			wantStatus: StatusFail,
+			wantStatus: StatusCancelled,
 			wantEvent:  WorkflowEventRunFailed,
 		},
 	} {
@@ -196,19 +196,19 @@ func TestRunflowtimeStartupReconciliationMatrix(t *testing.T) {
 		if err != nil {
 			t.Fatalf("RunflowNodeByKey: %v", err)
 		}
-		if final.Status != RunflowNodeUnknown {
+		if final.Status != RunflowNodePending {
 			t.Fatalf("node status = %q, want unknown", final.Status)
 		}
 		after, err := store.GetTask(ctx, task.ID)
 		if err != nil {
 			t.Fatalf("GetTask: %v", err)
 		}
-		if after.Status != StatusWaitingUser {
+		if after.Status != StatusPending {
 			t.Fatalf("task status = %q, want waiting_user", after.Status)
 		}
 	})
 
-	t.Run("paused_task_is_reconciled_but_not_woken_or_overwritten", func(t *testing.T) {
+	t.Run("paused_task_is_not_woken_or_overwritten", func(t *testing.T) {
 		ctx := context.Background()
 		svc, root, store, task, run := newRuntimeHarness(t, agentGraph("build"), "run-start-paused")
 		runner := newRuntimeRunner(-1)
@@ -217,31 +217,33 @@ func TestRunflowtimeStartupReconciliationMatrix(t *testing.T) {
 		if _, won, err := store.ClaimRunflowNode(ctx, nr); err != nil || !won {
 			t.Fatalf("claim queued row: won=%v err=%v", won, err)
 		}
-		if err := store.UpdateTaskStatus(ctx, task.ID, StatusPaused, false); err != nil {
-			t.Fatalf("UpdateTaskStatus: %v", err)
+		// 暂停不再是任务状态（§3.1）：PauseRunflow 把 open 行停成 cancelled、
+		// 任务落回 pending。启动对账因此看不到 open 行，也不能唤醒或覆盖。
+		if err := svc.PauseRunflow(ctx, root.ID, task.ID, "人工暂停"); err != nil {
+			t.Fatalf("PauseRunflow: %v", err)
 		}
 
 		plan, err := svc.RecoverOnStartupForRoot(ctx, root.ID, fakeSessionProbe{found: true, resumable: true})
 		if err != nil {
 			t.Fatalf("RecoverOnStartupForRoot: %v", err)
 		}
-		if len(plan.ResumeRunflowNodeIDs) != 1 || plan.ResumeRunflowNodeIDs[0] != nr.ID {
-			t.Fatalf("resume node runs = %v, want [%s]", plan.ResumeRunflowNodeIDs, nr.ID)
+		if len(plan.ResumeRunflowNodeIDs) != 0 {
+			t.Fatalf("resume node runs = %v, want none (paused rows are cancelled)", plan.ResumeRunflowNodeIDs)
 		}
 		if plan.NeedsUser {
-			t.Fatalf("paused queued row must not be reported as unknown: %+v", plan)
+			t.Fatalf("paused row must not be reported as unknown: %+v", plan)
 		}
 		waitRuntimeIdle(t, svc, root.ID, task.ID)
 		if runner.calls() != 0 {
-			t.Fatalf("runner calls = %d, want 0 (paused tasks are never woken)", runner.calls())
+			t.Fatalf("runner calls = %d, want 0 (paused rows are never woken)", runner.calls())
 		}
 		after, err := store.GetTask(ctx, task.ID)
-		if err != nil || after.Status != StatusPaused {
-			t.Fatalf("task status = %#v err=%v, want paused", after, err)
+		if err != nil || after.Status != StatusPending {
+			t.Fatalf("task status = %#v err=%v, want pending", after, err)
 		}
 		row, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0)
-		if err != nil || row.Status != RunflowNodeQueued {
-			t.Fatalf("queued row = %#v err=%v, want requeued and untouched", row, err)
+		if err != nil || row.Status != RunflowNodeCancelled {
+			t.Fatalf("paused row = %#v err=%v, want cancelled and untouched", row, err)
 		}
 	})
 

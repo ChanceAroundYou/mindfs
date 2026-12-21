@@ -7,11 +7,11 @@ import (
 	"time"
 )
 
-// recheckRecoveredRunflows 对启动对账留下的 unknown/cancelled 节点做持续核查。
+// recheckRecoveredRunflows 对启动对账留下的 recovery-pending/cancelled 节点做持续核查。
 //
 // 核查两类情况：
 // 1. 状态已被其他路径推进 → 清掉退避行
-// 2. worker 实际仍活但节点被错误标为 unknown/cancelled → 自动恢复到 queued
+// 2. worker 实际仍活但节点被错误停成 recovery-pending/cancelled → 自动恢复到 pending
 //
 // 自动恢复的判据：worker 会话仍在回复（Active=true）。证据充分时直接调用
 // RestoreRunflowNode，让节点重新进入调度器跟踪。
@@ -25,7 +25,7 @@ func (s *Service) recheckRecoveredRunflows(ctx context.Context, rootID string, n
 	if err != nil {
 		return err
 	}
-	runIDs, err := store.ListRunflowIDsWithUnknownNodes(ctx)
+	runIDs, err := store.ListRunflowIDsWithUnresolvedNodes(ctx)
 	if err != nil {
 		return err
 	}
@@ -48,18 +48,16 @@ func (s *Service) recheckRecoveredRunflows(ctx context.Context, rootID string, n
 		if err != nil {
 			continue
 		}
-		resolvedRun := isTerminalStatus(task.Status) || task.Status == StatusPaused
+		resolvedRun := isTerminalStatus(task.Status)
 		for _, nr := range runflowNodes {
 			if checked >= routerProbePerTickLimit {
 				break
 			}
 			key := routerProbeKeyUnknownNode(nr.ID)
-			if state, ok := run.NodeStates[nr.NodeID]; ok && state != RunflowNodeUnknown {
-				_ = routerStore.clearRouterProbe(ctx, rootID, key)
-				continue
-			}
-			// 检查两种可恢复状态：unknown 和 cancelled
-			if (nr.Status != RunflowNodeUnknown && nr.Status != RunflowNodeCancelled) || resolvedRun {
+			// 可恢复目标按行判定：cancelled 行与 recovery-required 的 parked pending
+			// 行。NodeStates 投影不再区分二者，不能用投影状态筛除。
+			recovery := nr.Status == RunflowNodePending && nr.PendingReason == RunflowNodePendingReasonRecoveryRequired
+			if (nr.Status != RunflowNodeCancelled && !recovery) || resolvedRun {
 				_ = routerStore.clearRouterProbe(ctx, rootID, key)
 				continue
 			}
@@ -73,23 +71,29 @@ func (s *Service) recheckRecoveredRunflows(ctx context.Context, rootID string, n
 			checked++
 			// 读后复核：operator retry 或别的进程可能已把这一行推进到终态。
 			fresh, err := store.RunflowNodeByID(ctx, nr.ID)
-			if err == nil && fresh.Status != RunflowNodeUnknown && fresh.Status != RunflowNodeCancelled {
-				_ = routerStore.clearRouterProbe(ctx, rootID, key)
-				continue
+			if err == nil {
+				stillRecovery := fresh.Status == RunflowNodePending && fresh.PendingReason == RunflowNodePendingReasonRecoveryRequired
+				if fresh.Status != RunflowNodeCancelled && !stillRecovery {
+					_ = routerStore.clearRouterProbe(ctx, rootID, key)
+					continue
+				}
 			}
 
 			// 尝试自动恢复：检查 worker 是否仍活
 			if s.workerStillActive(ctx, store, task, nr) {
-				// 证据充分，自动恢复到 queued
+				// 证据充分，自动恢复到可调度的 pending
 				reason := fmt.Sprintf("worker session still active; auto-restored by recheck")
 				if _, err := store.RestoreRunflowNode(ctx, fresh, reason); err != nil {
 					// 恢复失败只记日志，不中断巡检
 					log.Printf("[recheck] restore.failed run=%s node=%s err=%v", run.ID, nr.NodeID, err)
 					continue
 				}
+				// 恢复后把投影重置为 pending 并清掉 park 标记，否则引擎仍把该行
+				// 当成「停在等待上」而跳过。
+				_ = s.resetWorkflowNodeProjection(ctx, store, run.ID, nr.NodeID)
 				// 恢复成功，清掉退避行
 				_ = routerStore.clearRouterProbe(ctx, rootID, key)
-				log.Printf("[recheck] restored run=%s node=%s status=%s→queued", run.ID, nr.NodeID, nr.Status)
+				log.Printf("[recheck] restored run=%s node=%s status=%s→pending", run.ID, nr.NodeID, nr.Status)
 				continue
 			}
 

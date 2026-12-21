@@ -35,7 +35,7 @@ func TestProjectStatusFromRunRunningBeatsWaiting(t *testing.T) {
 			{ID: "gate", Kind: NodeKindHumanGate},
 			{ID: "build", Kind: NodeKindAgent},
 		}},
-		NodeStates: map[string]string{"gate": RunflowNodeWaitingUser, "build": RunflowNodeRunning},
+		NodeStates: map[string]string{"gate": RunflowNodePending, "build": RunflowNodeRunning},
 	}
 	if got := taskStatusFromRun(run); got != StatusRunning {
 		t.Fatalf("taskStatusFromRun = %q, want %q (a live node outranks a waiting one)", got, StatusRunning)
@@ -88,8 +88,8 @@ func TestOutOfBandTurnLivenessRestoresOnlyWhenAlone(t *testing.T) {
 		t.Fatalf("SettleSessionTurn (other): %v", err)
 	}
 	task, _ = f.store.GetTask(ctx, f.taskID)
-	if task.Status != StatusWaitingUser {
-		t.Fatalf("status after all sessions settled = %q, want %q", task.Status, StatusWaitingUser)
+	if task.Status != StatusPending {
+		t.Fatalf("status after all sessions settled = %q, want %q", task.Status, StatusPending)
 	}
 }
 
@@ -99,7 +99,7 @@ func TestWorkflowNodeTurnMarksWaitingTaskRunning(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, node := newWorkflowAttemptFixture(t, "task-node-live", "run-node-live")
 	const taskID = "task-node-live"
-	if err := store.UpdateTaskStatus(ctx, taskID, StatusWaitingUser, false); err != nil {
+	if err := store.UpdateTaskStatus(ctx, taskID, StatusPending, false); err != nil {
 		t.Fatalf("set waiting_user: %v", err)
 	}
 	var seen string
@@ -130,7 +130,7 @@ func TestHealthSweepCorrectsWaitingBusyTask(t *testing.T) {
 	}
 	const taskID = "task-health-busy"
 	if _, err := store.CreateTask(ctx, Task{
-		ID: taskID, RootID: root.ID, Status: StatusWaitingUser, MainSessionKey: "sess-health-live",
+		ID: taskID, RootID: root.ID, Status: StatusPending, MainSessionKey: "sess-health-live",
 	}, TaskEvent{ID: taskID + "-event", TaskID: taskID, Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}

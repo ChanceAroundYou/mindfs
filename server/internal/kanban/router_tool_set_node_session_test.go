@@ -99,14 +99,14 @@ func TestRouterSetNodeSessionRepointPreconditions(t *testing.T) {
 	}
 }
 
-// 绑定分支：把任务关联集里的会话绑到 unknown 节点，动作与校验都走老通路。
+// 绑定分支：把任务关联集里的会话绑到 recovery-required 节点，动作与校验都走老通路。
 func TestRouterSetNodeSessionToolBindsExistingSession(t *testing.T) {
 	ctx := context.Background()
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-sess-tool", "run-sess-tool", twoAgentGraph())
 	_ = startWorkflowAgentNode(t, store, run.ID, "plan", "sess-live")
 	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-dead")
-	if _, err := store.MarkRunflowNodeUnknown(ctx, nr, "上游 502"); err != nil {
-		t.Fatalf("MarkRunflowNodeUnknown: %v", err)
+	if _, err := store.MarkRunflowNodeRecoveryPending(ctx, nr, "上游 502"); err != nil {
+		t.Fatalf("MarkRunflowNodeRecoveryPending: %v", err)
 	}
 	env := nodeAdminToolEnv(t, store, run.TaskID)
 	tool := toolByName(t, env, "router_set_node_session")

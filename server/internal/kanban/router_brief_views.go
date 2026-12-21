@@ -88,11 +88,12 @@ func briefActivities(items []*TaskActivity, triggerUserActivityID string) []Rout
 // briefTaskStatus 是 brief 里「任务现在到底在干什么」的唯一来源。
 //
 // 任务行的 status 由另一条投影写入，可能落后于 Run 的节点事实（实测：任务行
-// waiting_user、节点却在 running）。brief 是 Router 的唯一世界快照，陈旧状态会
-// 直接变成错误决策，所以这里以 Run 投影为准；只有操作员拥有的状态（暂停）与
-// 任务已经终态这两种「投影看不见 / 不该覆盖」的情况才采信任务行。
+// 落后、节点却在 running）。brief 是 Router 的唯一世界快照，陈旧状态会直接
+// 变成错误决策，所以这里以 Run 投影为准；任务已经终态时采信任务行（投影不该
+// 覆盖操作员结论）。paused/waiting_user 已退休（§3.1），旧库读到也归一为
+// pending/cancelled（PublicState）。
 func briefTaskStatus(run *Runflow, task Task) string {
-	if task.Status == StatusPaused || isTerminalStatus(task.Status) {
+	if isTerminalStatus(task.Status) {
 		return task.Status
 	}
 	if run == nil {
@@ -136,29 +137,30 @@ func briefRun(ctx context.Context, store *TaskStore, run *Runflow, task Task, ru
 		runflowNodes, _ = store.ListRunflowNodes(ctx, run.ID)
 	}
 	latest := latestRunflowNodeStatus(runflowNodes)
-	for _, status := range latest {
-		briefCountSummary(summary, status)
+	reasons := latestRunflowNodePendingReasons(runflowNodes)
+	for nodeID, status := range latest {
+		briefCountSummary(summary, status, reasons[nodeID])
 	}
 	for nodeID, status := range run.NodeStates {
 		if _, ok := latest[nodeID]; ok {
 			continue
 		}
-		briefCountSummary(summary, status)
+		// 只有投影、没有行的节点（notify 一类）拿不到诊断原因，按状态计桶。
+		briefCountSummary(summary, status, "")
 	}
 	// waiting / failed 必须按**每个节点的最新一次尝试**算。按全部历史行收集会
-	// 把「上一轮停在 waiting_user、这一轮已失败」的节点同时报成等待中（#155
-	// 03:15:08Z：waiting_user_nodes=['fix']，node_summary.waiting_user=0，
-	// fix.status=fail）。有效的状态与卡片同一口径：行优先、投影兜底。
+	// 把「上一轮停在等待、这一轮已失败」的节点同时报成等待中（#155 03:15:08Z）。
+	// 有效的状态与卡片同一口径：行优先、投影兜底；「等待」按 pending 行的诊断
+	// 原因识别（waiting_user 状态已退休）。
 	effective := make(map[string]string, len(run.Graph.Nodes))
 	waiting := make([]string, 0)
 	failed := make([]string, 0)
 	for _, node := range run.Graph.Nodes {
 		status := effectiveNodeStatus(node.ID, run.NodeStates, latest[node.ID])
 		effective[node.ID] = status
-		switch status {
-		case RunflowNodeWaitingUser:
+		if status == RunflowNodePending && workflowNodeAwaitingUser(reasons[node.ID]) {
 			waiting = append(waiting, node.ID)
-		case RunflowNodeFail:
+		} else if status == RunflowNodeFail {
 			failed = append(failed, node.ID)
 		}
 	}
@@ -211,9 +213,10 @@ func briefNodeCards(run *Runflow, runflowNodes []RunflowNode) ([]RouterBriefNode
 		return nil, 0
 	}
 	type latest struct {
-		status  string
-		summary string
-		session bool
+		status        string
+		pendingReason string
+		summary       string
+		session       bool
 		// unverified 标「结论是结果转换器兜底出来的」：节点是 success，但机器没
 		// 核对过实际产出，完成契约在这一项上不成立（见 evaluateNodeDone）。
 		unverified bool
@@ -232,7 +235,8 @@ func briefNodeCards(run *Runflow, runflowNodes []RunflowNode) ([]RouterBriefNode
 		summary := runflowNodeText(runflowNode, "summary", "reason", "error")
 		unverified, _ := runflowNode.Output["unverified"].(bool)
 		rows[runflowNode.NodeID] = latest{
-			status: runflowNode.Status, summary: summary,
+			status: runflowNode.Status, pendingReason: runflowNode.PendingReason,
+			summary: summary,
 			session:    strings.TrimSpace(runflowNode.SessionKey) != "",
 			unverified: unverified,
 		}
@@ -256,7 +260,8 @@ func briefNodeCards(run *Runflow, runflowNodes []RunflowNode) ([]RouterBriefNode
 			SessionPresent: node.Kind == NodeKindAgent && row.session,
 			Model:          graphNodeModel(node),
 			Summary:        truncateRouterText(row.summary, routerBriefNodeExcerpt),
-			Actions:        briefNodeActions(node, status, row.unverified),
+			PendingReason:  row.pendingReason,
+			Actions:        briefNodeActions(node, status, row.pendingReason, row.unverified),
 		})
 	}
 	if len(cards) == 0 {
@@ -267,40 +272,58 @@ func briefNodeCards(run *Runflow, runflowNodes []RunflowNode) ([]RouterBriefNode
 
 // briefRunBucket 把节点状态映射到 node_summary 的桶；未知状态返回空串，
 // 宁可少报一个桶也不要把状态名拼进 map 里造出没人认识的新桶。
-func briefRunBucket(status string) string {
+//
+// pending 行按诊断原因分桶：等用户答复/审批的进 waiting_user、待核实的进
+// unknown——这两个桶是诊断聚合，不是状态；节点本身只有 6 个状态（§3.4）。
+func briefRunBucket(status, pendingReason string) string {
 	switch status {
 	case RunflowNodeSuccess:
 		return "success"
 	case RunflowNodeRunning:
 		return "running"
-	case RunflowNodePending, RunflowNodeQueued:
-		return "pending"
+	case RunflowNodePending:
+		switch pendingReason {
+		case RunflowNodePendingReasonAwaitingApproval, RunflowNodePendingReasonAwaitingAnswer, RunflowNodePendingReasonAwaitingUser:
+			return "waiting_user"
+		case RunflowNodePendingReasonRecoveryRequired:
+			return "unknown"
+		default:
+			return "pending"
+		}
 	case RunflowNodeFail:
 		return "failed"
-	case RunflowNodeWaitingUser:
-		return "waiting_user"
 	case RunflowNodeCancelled:
 		return "cancelled"
-	case RunflowNodeUnknown:
-		return "unknown"
 	default:
 		return ""
 	}
+}
+
+// latestRunflowNodePendingReasons 取每个节点最新一次尝试的诊断原因（与
+// latestRunflowNodeStatus 同一「后行覆盖前行」口径）。
+func latestRunflowNodePendingReasons(runflowNodes []RunflowNode) map[string]string {
+	out := make(map[string]string, len(runflowNodes))
+	for _, row := range runflowNodes {
+		out[row.NodeID] = row.PendingReason
+	}
+	return out
 }
 
 // briefDelivery 把「留言现在能投给谁」算成一个结论。Router 不需要自己把
 // waiting_user_nodes / active_execution / failed_nodes 拼起来判断；三处各读
 // 一份事实正是 #155/#158 里回答与执行互相打架的来源。
 //
-// 优先级：停住且能答复的节点 > 在跑的节点 > 已失败可重试 > 无目标。
+// 优先级：停住等答复且能答复的节点 > 在跑的节点 > 已失败可重试 > 无目标。
 func briefDelivery(brief *SituationBrief) *RouterBriefDelivery {
 	if brief == nil || brief.LatestRun == nil {
 		return &RouterBriefDelivery{Recommended: "none"}
 	}
 	answerable := make([]string, 0, len(brief.LatestRun.WaitingUserNodes))
 	for _, card := range brief.LatestRun.Nodes {
-		// HumanGate 只能由人批准/驳回，Router 代答是越权。
-		if card.Status == RunflowNodeWaitingUser && card.Kind != NodeKindHumanGate && card.SessionPresent {
+		// HumanGate 只能由人批准/驳回，Router 代答是越权；只有等答复
+		// （awaiting_answer）的 pending 行才收留言。
+		if card.Status == RunflowNodePending && card.PendingReason == RunflowNodePendingReasonAwaitingAnswer &&
+			card.Kind != NodeKindHumanGate && card.SessionPresent {
 			answerable = append(answerable, card.NodeID)
 		}
 	}
@@ -435,8 +458,9 @@ func briefWorkflows(ctx context.Context, workflows *WorkflowStore) []RouterBrief
 }
 
 func isActiveTaskStatus(status string) bool {
+	// waiting_user/paused 已退休：旧语义（停住但占着这一轮）由 pending + open 行承载。
 	switch status {
-	case StatusRunning, StatusWaitingUser, StatusPaused:
+	case StatusRunning, StatusPending:
 		return true
 	default:
 		return false

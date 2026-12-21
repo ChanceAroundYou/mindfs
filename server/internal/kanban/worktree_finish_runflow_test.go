@@ -162,7 +162,7 @@ func TestBeginFinishWorktreeFailsExplicitlyWhenGitFactsRemain(t *testing.T) {
 	waitFinishIdle(t, svc, root.ID, taskID)
 
 	task := mustGetTask(t, svc, root.ID, taskID)
-	if task.Status != StatusWaitingUser {
+	if task.Status != StatusPending {
 		t.Fatalf("task status = %q, want waiting_user", task.Status)
 	}
 	if strings.TrimSpace(task.LastError) == "" {

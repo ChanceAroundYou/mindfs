@@ -127,7 +127,7 @@ func TestAcceptanceIndependentVerificationWaitsForVerifier(t *testing.T) {
 
 func TestAcceptanceRecordActionValidation(t *testing.T) {
 	brief := &SituationBrief{
-		Task:      RouterBriefTask{ID: "task-c", Status: StatusWaitingUser},
+		Task:      RouterBriefTask{ID: "task-c", Status: StatusPending},
 		LatestRun: &RouterBriefRun{ID: "run-c"},
 	}
 	ok := RouterAction{Kind: RouterActionRecordAcceptance, Items: []AcceptanceItemInput{
@@ -194,7 +194,7 @@ func TestAcceptanceStoreReplacesByRunAndTracksRework(t *testing.T) {
 
 func TestRecordAcceptanceAllowedInRuntimeEventTurn(t *testing.T) {
 	brief := &SituationBrief{
-		Task:  RouterBriefTask{ID: "task-1", Status: StatusWaitingUser},
+		Task:  RouterBriefTask{ID: "task-1", Status: StatusPending},
 		Event: &RouterBriefEvent{ID: "ev-1", Kind: string(RouterEventCompletionBlocked)},
 	}
 	actions := []RouterAction{

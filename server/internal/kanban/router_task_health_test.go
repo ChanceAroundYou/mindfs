@@ -65,18 +65,18 @@ func TestClassifyTaskHealth(t *testing.T) {
 		},
 		{
 			name: "waiting_user with a replying session is waiting_busy",
-			in: taskHealthInput{Status: StatusWaitingUser, Now: now,
+			in: taskHealthInput{Status: StatusPending, Now: now,
 				Replies: []taskHealthReply{freshReply}, SessionLive: true},
 			want: taskHealthWaitingBusy,
 		},
 		{
 			name: "waiting_user and idle is healthy",
-			in:   taskHealthInput{Status: StatusWaitingUser, Now: now},
+			in:   taskHealthInput{Status: StatusPending, Now: now},
 			want: taskHealthHealthy,
 		},
 		{
 			name: "paused is healthy",
-			in:   taskHealthInput{Status: StatusPaused, Now: now, Replies: []taskHealthReply{staleReply}},
+			in:   taskHealthInput{Status: StatusPending, Now: now, Replies: []taskHealthReply{staleReply}},
 			want: taskHealthHealthy,
 		},
 		{
@@ -320,7 +320,7 @@ func TestTaskHealthSweepLeavesHealthyTasksAlone(t *testing.T) {
 	open.insertOpenNode(t, "run-open", "nr-open")
 
 	// waiting_user 且空闲：什么都不用做。
-	idle := newTaskHealthFixture(t, "task-idle", StatusWaitingUser, "sess-idle")
+	idle := newTaskHealthFixture(t, "task-idle", StatusPending, "sess-idle")
 
 	for _, f := range []*taskHealthFixture{fresh, open, idle} {
 		if _, err := f.svc.taskHealthSweep(ctx, f.rootID, now); err != nil {

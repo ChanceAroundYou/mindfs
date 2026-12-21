@@ -1,6 +1,9 @@
 package kanban
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 const (
 	NodePending   = "pending"
@@ -75,8 +78,7 @@ func (r *Runflow) RunflowStatus(rows []RunflowNode, stopped bool) string {
 	states := make([]string, 0, len(r.Graph.Nodes))
 	for _, node := range r.Graph.Nodes {
 		state := effectiveNodeStatus(node.ID, r.NodeStates, latest[node.ID].Status)
-		switch state {
-		case RunflowNodeQueued, RunflowNodeWaitingUser, RunflowNodeUnknown, "":
+		if state == "" {
 			state = NodePending
 		}
 		states = append(states, state)
@@ -140,14 +142,58 @@ func checkNodeResumePath(run *Runflow, id string) error {
 	return fmt.Errorf("节点 %s 的前置条件尚未满足", id)
 }
 
-func pendingNodeNeedsResume(output map[string]any) bool {
+// WorkflowParkOutputKey 把一个 pending 节点「停在等待上」的诊断写进它的输出。
+// 纯引擎据此把 parked 行挡在 ready 集外——这是一份诊断标记，不是第二状态机：
+// 能不能执行仍由依赖、PendingAsk、执行事实与资源锁决定。
+const WorkflowParkOutputKey = "parked"
+
+// parkRunflowOutput 给等待中的节点输出打上诊断标记，reason 为空时给通用值。
+func parkRunflowOutput(output map[string]any, reason string) map[string]any {
+	out := map[string]any{}
+	for k, v := range output {
+		out[k] = v
+	}
+	if strings.TrimSpace(reason) == "" {
+		reason = "awaiting_user"
+	}
+	out[WorkflowParkOutputKey] = strings.TrimSpace(reason)
+	return out
+}
+
+// parkProjectionIfParked 把已停行的 park 标记同步进 Run 投影：pending 行只有
+// 投影里没有 park 标记才可被引擎启动，所以停在等待上（等用户答复/审批、
+// recovery-required）的行必须把标记带进 NodeOutputs，否则调度器会把「等待」
+// 当成「可启动」。
+func parkProjectionIfParked(run *Runflow, row RunflowNode) {
+	if row.Status != RunflowNodePending || !workflowNodeParked(row.Output) {
+		return
+	}
+	if run.NodeOutputs == nil {
+		run.NodeOutputs = map[string]map[string]any{}
+	}
+	merged := map[string]any{}
+	for k, v := range run.NodeOutputs[row.NodeID] {
+		merged[k] = v
+	}
+	for k, v := range row.Output {
+		merged[k] = v
+	}
+	run.NodeOutputs[row.NodeID] = merged
+}
+
+// workflowNodeParked 判定一个 pending 节点的输出是否带「停在等待上」的诊断：
+// park 标记，或模型结果 blocked/silent（旧标记，等价语义）。
+func workflowNodeParked(output map[string]any) bool {
+	if parked, _ := output[WorkflowParkOutputKey].(string); strings.TrimSpace(parked) != "" {
+		return true
+	}
 	outcome, _ := output["outcome"].(string)
 	return outcome == string(WorkflowNodeBlocked) || outcome == string(WorkflowNodeSilent)
 }
 
 func hasSuspendedNode(run *Runflow) bool {
 	for id, state := range run.NodeStates {
-		if state == RunflowNodeCancelled || state == RunflowNodeFail || state == RunflowNodePending && pendingNodeNeedsResume(run.NodeOutputs[id]) {
+		if state == RunflowNodeCancelled || state == RunflowNodeFail || state == RunflowNodePending && workflowNodeParked(run.NodeOutputs[id]) {
 			return true
 		}
 	}

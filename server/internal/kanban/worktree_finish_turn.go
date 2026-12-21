@@ -230,7 +230,7 @@ func (s *Service) runFinishTurn(ctx context.Context, rootID string, task Task, e
 	reason := strings.Join(reasons, "；")
 	_ = s.recordTaskError(ctx, store, current, reason)
 	if !isTerminalStatus(current.Status) {
-		_, _ = s.setTaskStatus(ctx, rootID, task.ID, StatusWaitingUser, "finish_turn_failed", reason, false)
+		_, _ = s.setTaskStatus(ctx, rootID, task.ID, StatusPending, "finish_turn_failed", reason, false)
 	} else {
 		_ = store.AddEvent(ctx, TaskEvent{
 			ID: newID("event"), TaskID: task.ID, Type: "finish_turn_failed",

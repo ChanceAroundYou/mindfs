@@ -243,8 +243,8 @@ func (s *Service) scanRouterEventsForRun(ctx context.Context, store *TaskStore, 
 	}
 
 	for _, nr := range runflowNodes {
-		switch nr.Status {
-		case RunflowNodeWaitingUser:
+		switch {
+		case nr.Status == RunflowNodePending && workflowNodeAwaitingUser(nr.PendingReason):
 			node, ok := workflowNodeByID(run.Graph, nr.NodeID)
 			if !ok || node.Kind != NodeKindHumanGate {
 				continue
@@ -264,7 +264,7 @@ func (s *Service) scanRouterEventsForRun(ctx context.Context, store *TaskStore, 
 				return nil, nil, err
 			}
 			appendInserted(ev, inserted)
-		case RunflowNodeRunning:
+		case nr.Status == RunflowNodeRunning:
 			running[nr.ID] = true
 			if !s.sessionProbeConfigured() {
 				continue
@@ -306,7 +306,7 @@ func (s *Service) routerEventTerminalKind(ctx context.Context, store *TaskStore,
 	switch ProjectStatusFromRun(run) {
 	case StatusSuccess:
 		return RouterEventRunSettled
-	case StatusFail:
+	case runflowStateFailed:
 		return RouterEventRunFailed
 	case StatusCancelled:
 		return ""
@@ -318,11 +318,10 @@ func (s *Service) routerEventTerminalKind(ctx context.Context, store *TaskStore,
 	if err != nil || engine.Engine != EngineWorkflow || engine.RunflowID != run.ID {
 		return ""
 	}
-	switch task.Status {
-	case StatusSuccess:
+	// 操作员的 Fail 动词写 cancelled（RunFailed 由操作员路径 emitOperatorOutcome
+	// 发出）；扫描路径只认 Run 投影与 success。
+	if task.Status == StatusSuccess {
 		return RouterEventRunSettled
-	case StatusFail:
-		return RouterEventRunFailed
 	}
 	return ""
 }

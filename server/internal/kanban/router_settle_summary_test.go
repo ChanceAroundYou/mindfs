@@ -166,7 +166,7 @@ func TestFailedEventProgressSayDoesNotBecomeSummary(t *testing.T) {
 	f.addRun(t, "task-1", "run-summary-4", "uact-run-summary-4",
 		map[string]string{"agent-1": RunflowNodeFail})
 	f.markOwned(t, "task-1", "run-summary-4", "decision-seed")
-	f.setTaskStatus(t, "task-1", StatusWaitingUser)
+	f.setTaskStatus(t, "task-1", StatusPending)
 	must(t, f.store.UpdateTaskResultSummary(ctx, "task-1", "上一轮的结论。"), "seed summary")
 
 	f.agent.calls = []scriptedRouterCall{{tool: "router_message_user", args: map[string]any{
@@ -301,11 +301,11 @@ func TestSettleSummaryRequiresExplicitSummaryUnlessClosing(t *testing.T) {
 	explicit := RouterAction{Seq: 1, Kind: RouterActionSay, Purpose: "summary", Body: "改完了。"}
 
 	turn := &RouterDecision{TriggerKind: RouterTriggerTurnSettled, Actions: []RouterAction{progress}}
-	if got := settleSummaryActionSeq(turn, Task{Status: StatusWaitingUser}); got != -1 {
+	if got := settleSummaryActionSeq(turn, Task{Status: StatusPending}); got != -1 {
 		t.Fatalf("turn_settled progress-only summary seq = %d, want -1", got)
 	}
 	turn.Actions = append(turn.Actions, explicit)
-	if got := settleSummaryActionSeq(turn, Task{Status: StatusWaitingUser}); got != 1 {
+	if got := settleSummaryActionSeq(turn, Task{Status: StatusPending}); got != 1 {
 		t.Fatalf("explicit summary seq = %d, want 1", got)
 	}
 	withHandoff := &RouterDecision{
@@ -315,7 +315,7 @@ func TestSettleSummaryRequiresExplicitSummaryUnlessClosing(t *testing.T) {
 			{Seq: 2, Kind: RouterActionMessageAgent, Body: "继续"},
 		},
 	}
-	if got := settleSummaryActionSeq(withHandoff, Task{Status: StatusWaitingUser}); got != -1 {
+	if got := settleSummaryActionSeq(withHandoff, Task{Status: StatusPending}); got != -1 {
 		t.Fatalf("summary with handoff seq = %d, want -1", got)
 	}
 
@@ -323,7 +323,7 @@ func TestSettleSummaryRequiresExplicitSummaryUnlessClosing(t *testing.T) {
 	if got := settleSummaryActionSeq(run, Task{Status: StatusSuccess}); got != 0 {
 		t.Fatalf("terminal run fallback seq = %d, want 0", got)
 	}
-	if got := settleSummaryActionSeq(run, Task{Status: StatusWaitingUser}); got != -1 {
+	if got := settleSummaryActionSeq(run, Task{Status: StatusPending}); got != -1 {
 		t.Fatalf("open run fallback seq = %d, want -1", got)
 	}
 	run.Actions = append(run.Actions, RouterAction{Seq: 2, Kind: RouterActionMessageAgent, Body: "继续"})

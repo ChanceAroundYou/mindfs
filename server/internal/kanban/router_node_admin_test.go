@@ -91,8 +91,8 @@ func TestSetWorkflowNodeModelForRouterUpdatesGraph(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, "task-model-svc", "run-model-svc", twoAgentGraph())
 	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
-	if _, err := store.MarkRunflowNodeUnknown(ctx, nr, "上游 502"); err != nil {
-		t.Fatalf("MarkRunflowNodeUnknown: %v", err)
+	if _, err := store.MarkRunflowNodeRecoveryPending(ctx, nr, "上游 502"); err != nil {
+		t.Fatalf("MarkRunflowNodeRecoveryPending: %v", err)
 	}
 	before, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
@@ -119,7 +119,7 @@ func TestSetWorkflowNodeModelForRouterUpdatesGraph(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListRunflowNodes: %v", err)
 	}
-	if latest, ok := latestTopLevelRow(rows, "execute"); !ok || latest.Status != RunflowNodeUnknown {
+	if latest, ok := latestTopLevelRow(rows, "execute"); !ok || latest.Status != RunflowNodePending {
 		t.Fatalf("latest row = %+v, want the unknown attempt preserved", latest)
 	}
 }
@@ -210,8 +210,8 @@ func TestInspectRunScopesToNode(t *testing.T) {
 	ctx := context.Background()
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-inspect-node", "run-inspect-node", twoAgentGraph())
 	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
-	if _, err := store.MarkRunflowNodeUnknown(ctx, nr, "上游 502，回合未完成"); err != nil {
-		t.Fatalf("MarkRunflowNodeUnknown: %v", err)
+	if _, err := store.MarkRunflowNodeRecoveryPending(ctx, nr, "上游 502，回合未完成"); err != nil {
+		t.Fatalf("MarkRunflowNodeRecoveryPending: %v", err)
 	}
 	env := nodeAdminToolEnv(t, store, run.TaskID)
 	tool := toolByName(t, env, "router_inspect_runflow")
@@ -227,7 +227,7 @@ func TestInspectRunScopesToNode(t *testing.T) {
 	if !ok {
 		t.Fatalf("payload = %s, want node detail", raw)
 	}
-	if node["node_id"] != "execute" || node["status"] != RunflowNodeUnknown {
+	if node["node_id"] != "execute" || node["status"] != RunflowNodePending {
 		t.Fatalf("node = %+v", node)
 	}
 	if summary, _ := node["summary"].(string); !strings.Contains(summary, "502") {
@@ -248,8 +248,8 @@ func TestSkipWorkflowNodeForRouterRejectsStartedNode(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, "task-skip-ran", "run-skip-ran", twoAgentGraph())
 	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
-	if _, err := store.MarkRunflowNodeUnknown(ctx, nr, "上游 502"); err != nil {
-		t.Fatalf("MarkRunflowNodeUnknown: %v", err)
+	if _, err := store.MarkRunflowNodeRecoveryPending(ctx, nr, "上游 502"); err != nil {
+		t.Fatalf("MarkRunflowNodeRecoveryPending: %v", err)
 	}
 	err := svc.SkipWorkflowNodeForRouter(ctx, root.ID, run.TaskID, "execute", "")
 	if err == nil || !strings.Contains(err.Error(), "已经跑过") {

@@ -343,6 +343,11 @@ CREATE INDEX IF NOT EXISTS idx_router_events_task ON router_events(task_id, crea
 `
 
 // 工作流运行快照与 RunflowNode 尝试。
+//
+// runflow_nodes.pending_reason 刻意不在建表 DDL 里：存量库经唯一模型重建后由
+// migrateTaskNodeStates 的 ALTER 追加到表尾，新库走同一条 ALTER（重复即跳过）。
+// 两边都把它落在最后一列，列序才逐列收敛（TestRunflowNodesUniqueSchemaConvergence
+// 按位置钉住）。
 const schemaRunflowsDDL = `
 CREATE TABLE IF NOT EXISTS runflows (
  id TEXT PRIMARY KEY, task_id TEXT NOT NULL, version TEXT NOT NULL DEFAULT '',

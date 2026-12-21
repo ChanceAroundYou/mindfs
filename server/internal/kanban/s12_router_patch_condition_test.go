@@ -77,7 +77,7 @@ func TestRouterPatchRepairsFailedConditionAndDriverContinues(t *testing.T) {
 	// 没有可推进的节点 —— 这就是 §2.5 的死角形状，只能靠修图走出来。
 	failedRun, err := f.store.RunflowByID(ctx, runID)
 	journeyRequireNoErr(t, err, "RunflowByID(condition failure)")
-	if projected := ProjectStatusFromRun(failedRun); projected != StatusFail {
+	if projected := ProjectStatusFromRun(failedRun); projected != runflowStateFailed {
 		t.Fatalf("run projection = %q after condition failure, want fail", projected)
 	}
 	diagnostic := findConditionDiagnostic(t, f)

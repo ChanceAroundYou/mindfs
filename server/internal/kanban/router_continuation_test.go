@@ -6,7 +6,7 @@ import "testing"
 // patch_run 不再只限 worker_request 回合，任何运行期事件回合都能直接发。
 func TestRuntimeEventAllowsWorkflowAuthoring(t *testing.T) {
 	base := &SituationBrief{
-		Task:      RouterBriefTask{Status: StatusWaitingUser},
+		Task:      RouterBriefTask{Status: StatusPending},
 		Trigger:   RouterBriefTrigger{Kind: RouterTriggerRunSettled},
 		Event:     &RouterBriefEvent{Kind: string(RouterEventRunSettled)},
 		LatestRun: &RouterBriefRun{ID: "run-1"},
@@ -23,7 +23,7 @@ func TestRuntimeEventAllowsWorkflowAuthoring(t *testing.T) {
 
 func TestCheckpointTurnAllowsContinuationWithGuards(t *testing.T) {
 	base := &SituationBrief{
-		Task:    RouterBriefTask{Status: StatusWaitingUser},
+		Task:    RouterBriefTask{Status: StatusPending},
 		Trigger: RouterBriefTrigger{Kind: RouterTriggerTurnSettled},
 		Event:   &RouterBriefEvent{Kind: string(RouterEventTurnSettled)},
 	}
@@ -35,11 +35,8 @@ func TestCheckpointTurnAllowsContinuationWithGuards(t *testing.T) {
 			t.Fatalf("%s rejected on checkpoint: %v", action.Kind, err)
 		}
 	}
-	paused := *base
-	paused.Task.Status = StatusPaused
-	if err := validateRuntimeEventActions(&paused, []RouterAction{{Kind: RouterActionMessageAgent, Body: "继续"}}, RouterConfig{}); err == nil {
-		t.Fatal("paused task accepted continuation")
-	}
+	// 暂停已退休（§3.1）：暂停任务落回 pending，校验层不再按任务状态拦续聊；
+	// 暂停护栏在执行层（pause 先打断执行，见 service_run_moves）。
 	stale := *base
 	stale.Trigger = RouterBriefTrigger{Kind: RouterTriggerRunSettled, Ref: "run-old"}
 	stale.Event = &RouterBriefEvent{Kind: string(RouterEventRunSettled)}

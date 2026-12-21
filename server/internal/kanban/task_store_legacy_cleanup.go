@@ -25,9 +25,9 @@ type LegacyImportRunRef struct {
 func (s *TaskStore) ListLegacyImportRunsOnTerminalTasks(ctx context.Context) ([]LegacyImportRunRef, error) {
 	rows, err := s.db.QueryContext(ctx, `
 SELECT r.id, r.task_id FROM runflows r JOIN tasks t ON t.id = r.task_id
-WHERE r.triggered_by = ? AND t.status IN (?, ?, ?)
+WHERE r.triggered_by = ? AND t.status IN (?, ?)
 ORDER BY r.task_id, r.id`,
-		WorkflowTriggeredByLegacyImport, StatusSuccess, StatusFail, StatusCancelled)
+		WorkflowTriggeredByLegacyImport, StatusSuccess, StatusCancelled)
 	if err != nil {
 		return nil, err
 	}
@@ -43,12 +43,11 @@ ORDER BY r.task_id, r.id`,
 	return out, rows.Err()
 }
 
-// LegacyImportRunOpenNodes 返回这条 Run 里还没收尾的节点行（含 pending）。
-// ListOpenRunflowNodes 只认 queued/running，迁移留下的 pending 行会漏掉。
+// LegacyImportRunOpenNodes 返回这条 Run 里还没收尾的节点行（pending/running）。
 func (s *TaskStore) LegacyImportRunOpenNodes(ctx context.Context, runID string) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT DISTINCT node_id FROM runflow_nodes WHERE run_id = ? AND status IN (?, ?, ?) ORDER BY node_id`,
-		strings.TrimSpace(runID), RunflowNodePending, RunflowNodeQueued, RunflowNodeRunning)
+		`SELECT DISTINCT node_id FROM runflow_nodes WHERE run_id = ? AND status IN (?, ?) ORDER BY node_id`,
+		strings.TrimSpace(runID), RunflowNodePending, RunflowNodeRunning)
 	if err != nil {
 		return nil, err
 	}
@@ -102,8 +101,8 @@ func (s *TaskStore) SettleLegacyImportRun(ctx context.Context, runID string, fin
 	if len(openNodes) > 0 {
 		if _, err := tx.ExecContext(ctx,
 			`UPDATE runflow_nodes SET status = ?, finished_at = ?, updated_at = ?
-			 WHERE run_id = ? AND status IN (?, ?, ?)`,
-			RunflowNodeCancelled, stamp, stamp, runID, RunflowNodePending, RunflowNodeQueued, RunflowNodeRunning); err != nil {
+			 WHERE run_id = ? AND status IN (?, ?)`,
+			RunflowNodeCancelled, stamp, stamp, runID, RunflowNodePending, RunflowNodeRunning); err != nil {
 			return nil, err
 		}
 	}

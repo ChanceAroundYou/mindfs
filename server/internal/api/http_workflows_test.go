@@ -340,8 +340,8 @@ func TestWorkflowTaskPauseResumeCancelMapToRunLifecycle(t *testing.T) {
 		t.Fatalf("wait idle: %v", err)
 	}
 	before, err := svc.GetTask(context.Background(), rootID, detail.Task.ID)
-	if err != nil || before.Task.Status != kanban.StatusWaitingUser {
-		t.Fatalf("after migration status=%v err=%v, want waiting_user", before.Task.Status, err)
+	if err != nil || before.Task.Status != kanban.StatusPending {
+		t.Fatalf("after migration status=%v err=%v, want pending", before.Task.Status, err)
 	}
 
 	move := func(action string) kanban.TaskDetail {
@@ -356,8 +356,10 @@ func TestWorkflowTaskPauseResumeCancelMapToRunLifecycle(t *testing.T) {
 		}
 		return out
 	}
-	if got := move("pause"); got.Task.Status != kanban.StatusPending || got.Task.StartedAt == "" {
-		t.Fatalf("pause status=%q", got.Task.Status)
+	// paused 已退休：停在人工闸门的任务本来就是 pending，pause 只冻结 run，
+	// 不改任务状态；任务从未 running 过，StartedAt 保持为空是正常的。
+	if got := move("pause"); got.Task.Status != kanban.StatusPending {
+		t.Fatalf("pause status=%q, want pending", got.Task.Status)
 	}
 	if got := move("resume"); got.Task.Status != kanban.StatusRunning {
 		t.Fatalf("resume status=%q", got.Task.Status)

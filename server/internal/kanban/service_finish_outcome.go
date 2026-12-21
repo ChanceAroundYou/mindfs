@@ -40,7 +40,7 @@ func (s *Service) RecordFinishOutcome(ctx context.Context, rootID, taskID string
 	}
 	if succeeded {
 		if !isTerminalStatus(task.Status) {
-			_, _ = s.setTaskStatus(ctx, rootID, taskID, StatusWaitingUser, "finish_finished", "", false)
+			_, _ = s.setTaskStatus(ctx, rootID, taskID, StatusPending, "finish_finished", "", false)
 			return
 		}
 		// 终态任务（自动收尾的 plan.Merged 路径）不改状态，但仍要留成功事件：
@@ -57,7 +57,7 @@ func (s *Service) RecordFinishOutcome(ctx context.Context, rootID, taskID string
 		msg = "收尾清场失败"
 	}
 	if !isTerminalStatus(task.Status) {
-		_, _ = s.setTaskStatus(ctx, rootID, taskID, StatusWaitingUser, "finish_teardown_failed", msg, false)
+		_, _ = s.setTaskStatus(ctx, rootID, taskID, StatusPending, "finish_teardown_failed", msg, false)
 	} else {
 		_ = store.AddEvent(ctx, TaskEvent{
 			ID: newID("event"), TaskID: taskID, Type: "finish_teardown_failed",

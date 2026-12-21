@@ -96,11 +96,26 @@ func heartbeatAnchor(in taskHealthInput) time.Time {
 // 停滞只看水位，不看会话探针：探针回答的是「进程还在不在回包」，挂死的 CLI 会
 // 一直回包。水位未知（刚重启、本进程没见过帧）一律当健康 —— 把未知当停滞，
 // 每次重启都会给每个在跑的回合记一次假卡死。
+// hasFreshReply 报告是否有一条「还在产出」的回复行：水位未知（刚重启）或水位
+// 在停滞阈值内都算活着；只有水位明确且超过阈值才算停住。pending 任务的等待是否
+// 「还在忙」以此为准——一条又旧又死的水位不代表还有人在等。
+func hasFreshReply(in taskHealthInput) bool {
+	for _, reply := range in.Replies {
+		if !reply.OutputKnown {
+			return true
+		}
+		if in.Now.Sub(reply.LastOutput) < taskHealthStallAfter {
+			return true
+		}
+	}
+	return false
+}
+
 func classifyTaskHealth(in taskHealthInput) taskHealth {
-	if s := strings.TrimSpace(in.Status); s == StatusPaused || isTerminalStatus(s) {
+	if isTerminalStatus(strings.TrimSpace(in.Status)) {
 		return taskHealthHealthy
 	}
-	live := in.SessionLive || len(in.Replies) > 0
+	live := in.SessionLive || hasFreshReply(in)
 	switch strings.TrimSpace(in.Status) {
 	case StatusRunning:
 		if len(in.Replies) == 0 {
@@ -127,7 +142,8 @@ func classifyTaskHealth(in taskHealthInput) taskHealth {
 			return taskHealthHeartbeatDue
 		}
 		return taskHealthHealthy
-	case StatusWaitingUser:
+	case StatusPending:
+		// pending（含停在等待上的行）：会话还在回包就是「在等但不算卡死」。
 		if live {
 			return taskHealthWaitingBusy
 		}
@@ -287,14 +303,14 @@ func routerEventHeartbeatInstanceKey(kind RouterEventKind, ref string, anchor ti
 	return string(kind) + ":" + strings.TrimSpace(ref) + ":" + strconv.FormatInt(anchor.UTC().Unix(), 10)
 }
 
-// listTaskHealthCandidates 只读「可能在跑」的任务：running 与 waiting_user，
-// 未归档。暂停与终态任务不需要巡检。
+// listTaskHealthCandidates 只读「可能在跑」的任务：running 与 pending，
+// 未归档。终态任务不需要巡检。
 func listTaskHealthCandidates(ctx context.Context, store *TaskStore, rootID string) ([]taskHealthTask, error) {
 	rows, err := store.db.QueryContext(ctx, `
 SELECT id, status, main_session_key FROM tasks
 WHERE root_id = ? AND archived_at = '' AND status IN (?, ?)
 ORDER BY updated_at ASC LIMIT ?`,
-		rootID, StatusRunning, StatusWaitingUser, taskHealthSweepLimit)
+		rootID, StatusRunning, StatusPending, taskHealthSweepLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -411,9 +427,9 @@ func taskHasOpenNodes(ctx context.Context, store *TaskStore, taskID string) (boo
 	err := store.db.QueryRowContext(ctx, `
 SELECT 1 FROM runflow_nodes n
 JOIN runflows r ON r.id = n.run_id
-WHERE r.task_id = ? AND n.status IN (?, ?, ?)
+WHERE r.task_id = ? AND n.status IN (?, ?)
 LIMIT 1`,
-		taskID, RunflowNodeQueued, RunflowNodeRunning, RunflowNodeWaitingUser).Scan(&one)
+		taskID, RunflowNodePending, RunflowNodeRunning).Scan(&one)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, nil

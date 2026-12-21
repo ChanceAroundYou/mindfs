@@ -139,7 +139,7 @@ func parkWaitingUser(t *testing.T, svc *kanban.Service, rootID, taskID string) {
 	if err != nil {
 		t.Fatalf("TaskStoreForRoot: %v", err)
 	}
-	if err := store.UpdateTaskStatus(context.Background(), taskID, kanban.StatusWaitingUser, false); err != nil {
+	if err := store.UpdateTaskStatus(context.Background(), taskID, kanban.StatusPending, false); err != nil {
 		t.Fatalf("UpdateTaskStatus: %v", err)
 	}
 }

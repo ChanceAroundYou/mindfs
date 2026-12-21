@@ -66,7 +66,8 @@ func (s *Service) reconcileRouterCancelledRun(ctx context.Context, store *TaskSt
 	}
 	s.settleWorkflowReplyUnknown(ctx, store, runID)
 	if taskStatus == StatusRunning {
-		if err := store.UpdateTaskStatus(ctx, taskID, StatusWaitingUser, false); err != nil {
+		// Run 已被 Router 取消重放冻结：任务头落回 pending（waiting_user 已退休）。
+		if err := store.UpdateTaskStatus(ctx, taskID, StatusPending, false); err != nil {
 			return false, err
 		}
 	}

@@ -69,7 +69,7 @@ func TestBeginFinishRouteStartsAFinishTurn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if detail.Task.Status != kanban.StatusWaitingUser {
+	if detail.Task.Status != kanban.StatusPending {
 		t.Fatalf("status = %q, want waiting_user after the finish turn", detail.Task.Status)
 	}
 	// 机械清场没跑成 / 没跑，worktree 必须还在 —— 那是 agent 接着干的地方。

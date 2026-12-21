@@ -128,7 +128,7 @@ func TestLegacyMigrationDrillMigratesHistoricalCopy(t *testing.T) {
 	legacyMigrationAssertNoTrapWrites(t, trapDir)
 
 	sourceDB := openLegacyMigrationTestDB(t, fx.TaskDBPath)
-	if got := legacyMigrationTestString(t, sourceDB, `SELECT status FROM tasks WHERE id='task-failed'`); got != StatusFail {
+	if got := legacyMigrationTestString(t, sourceDB, `SELECT status FROM tasks WHERE id='task-failed'`); got != "fail" {
 		t.Fatalf("source task-failed status changed to %q", got)
 	}
 	if legacyTableExists(context.Background(), sourceDB, "message_queue") ||
@@ -136,7 +136,7 @@ func TestLegacyMigrationDrillMigratesHistoricalCopy(t *testing.T) {
 		t.Fatal("source task DB gained migrated tables")
 	}
 	backupDB := openLegacyMigrationTestDB(t, report.TaskBackupPath)
-	if got := legacyMigrationTestString(t, backupDB, `SELECT status FROM tasks WHERE id='task-failed'`); got != StatusFail {
+	if got := legacyMigrationTestString(t, backupDB, `SELECT status FROM tasks WHERE id='task-failed'`); got != "fail" {
 		t.Fatalf("backup task-failed status changed to %q", got)
 	}
 	if got := legacyMigrationTestString(t, backupDB, `SELECT harness FROM workflow_node_runs WHERE id='nr-legacy-1'`); got != "legacy-harness-value" {
@@ -198,7 +198,7 @@ func TestLegacyMigrationDrillMigratesHistoricalCopy(t *testing.T) {
 		t.Fatalf("unexpected task status counts: %+v", report.TaskStatusCounts)
 	}
 	outcome, newState, _, _, legacyState, detail := legacyMigrationTestAudit(t, workDB, "task", "task-failed")
-	if outcome != "migrated" || newState != StatusCancelled || legacyState != StatusFail ||
+	if outcome != "migrated" || newState != StatusCancelled || legacyState != "fail" ||
 		detail["failure_reason"] != "legacy failure: unit tests failed" || detail["source"] != "tasks.status" {
 		t.Fatalf("task status audit mismatch: outcome=%s new=%s old=%s detail=%+v", outcome, newState, legacyState, detail)
 	}

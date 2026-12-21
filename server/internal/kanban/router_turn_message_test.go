@@ -11,7 +11,7 @@ import (
 func TestRouterTurnMessageUserTurnIsPlainConversation(t *testing.T) {
 	brief := &SituationBrief{
 		Version: 1,
-		Task:    RouterBriefTask{ID: "task-1", Status: StatusWaitingUser},
+		Task:    RouterBriefTask{ID: "task-1", Status: StatusPending},
 		Trigger: RouterBriefTrigger{
 			Kind:        RouterTriggerUserMessage,
 			UserMessage: &RouterBriefUserMessage{ID: "act-1", Body: "帮我把登录页改好"},
@@ -332,7 +332,7 @@ func TestRouterTurnMessageCapsWholeMessageAndClipsExplicitly(t *testing.T) {
 
 func TestRouterTurnMessageSurfacesSupervisionEvidenceFailedAndBudget(t *testing.T) {
 	brief := &SituationBrief{
-		Task:    RouterBriefTask{ID: "task-1", Status: StatusWaitingUser},
+		Task:    RouterBriefTask{ID: "task-1", Status: StatusPending},
 		Trigger: RouterBriefTrigger{Kind: RouterTriggerCompletionBlocked},
 		Event:   &RouterBriefEvent{ID: "ev-1", Kind: string(RouterEventCompletionBlocked)},
 		Execution: &ExecutionObservation{
@@ -340,7 +340,7 @@ func TestRouterTurnMessageSurfacesSupervisionEvidenceFailedAndBudget(t *testing.
 			ObservedAt: "2026-12-19T04:00:00Z",
 		},
 		Supervision: &SupervisionObservation{
-			Mode: RouterSupervisionOn, TaskStatus: StatusWaitingUser,
+			Mode: RouterSupervisionOn, TaskStatus: StatusPending,
 			LastProgressAt:    "2026-12-19T03:58:00Z",
 			MaxRetriesPerNode: 2, RetriesLeft: 1,
 			ActionsLastHour: 4, ActionBudget: 6, ActionsThisRun: 1, RunActionBudget: 3,
@@ -358,7 +358,7 @@ func TestRouterTurnMessageSurfacesSupervisionEvidenceFailedAndBudget(t *testing.
 	for _, want := range []string{
 		"监管水位（数据）：",
 		"模式=on",
-		"任务状态=waiting_user",
+		"任务状态=pending",
 		"最近进展=2026-12-19T03:58:00Z",
 		"每节点重试上限=2；剩余重试=1",
 		"本小时动作=4/6",

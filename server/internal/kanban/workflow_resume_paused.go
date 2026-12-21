@@ -5,13 +5,13 @@ import (
 	"errors"
 )
 
-// retryPausedWorkflowNodes 为暂停打断的节点重开执行。
+// retryPausedWorkflowNodes resumes execution for nodes interrupted by a stop.
 //
-// 暂停沿用「停本轮 Run」的现场处理：在飞节点被打断、open 行取消、投影冻结。
+// 停止沿用「停本轮 Run」的现场处理：在飞节点被打断、open 行取消、投影冻结。
 // 恢复因此不能只唤醒 driver —— 取消行是终态，driver 不会自己重跑。这里按节点取
-// 当前行，只为 fail/unknown/cancelled 就地重排；waiting_user 是 agent 的提问，
-// 必须留给用户回答，不能被 resume 吞掉。Loop 子行不在此处理（与 RetryWorkflowTask
-// 同一口径，只重开顶层节点）。
+// 当前行，只为 fail/cancelled/recovery-pending 重排（workflowNodeRetryable）；
+// 等用户答复/审批的 parked 行必须留给用户，不能被 resume 吞掉。Loop 子行不在此
+// 处理（与 RetryWorkflowTask 同一口径，只重开顶层节点）。
 func (s *Service) retryPausedWorkflowNodes(ctx context.Context, store *TaskStore, rootID, taskID, reason string) error {
 	run, found, err := s.runflowForTask(ctx, store, taskID)
 	if err != nil || !found || run == nil {
@@ -31,9 +31,7 @@ func (s *Service) retryPausedWorkflowNodes(ctx context.Context, store *TaskStore
 		}
 	}
 	for _, row := range latest {
-		switch row.Status {
-		case RunflowNodeFail, RunflowNodeUnknown, RunflowNodeCancelled:
-		default:
+		if !workflowNodeRetryable(row) {
 			continue
 		}
 		if _, err := s.RetryWorkflowNode(ctx, rootID, taskID, row.ID, reason); err != nil {

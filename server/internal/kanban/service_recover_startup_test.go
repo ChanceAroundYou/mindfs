@@ -177,7 +177,7 @@ func TestRecoverOnStartupForRoot_UnknownMarksNeedsUserWithoutReplay(t *testing.T
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if after.Status != StatusWaitingUser {
+	if after.Status != StatusPending {
 		t.Fatalf("task status=%s, want waiting_user（unknown 要人处理）", after.Status)
 	}
 	// 不重发、不建 attempt：队列里还是原来那一行。
@@ -314,7 +314,7 @@ func TestRecoverOnStartupForRoot_ProbeIsPerRoot(t *testing.T) {
 		t.Fatalf("A task status=%s, want pending", tA.Status)
 	}
 	tB, _ := storeB.GetTask(ctx, taskB)
-	if tB.Status != StatusWaitingUser {
+	if tB.Status != StatusPending {
 		t.Fatalf("B task status=%s, want waiting_user", tB.Status)
 	}
 }

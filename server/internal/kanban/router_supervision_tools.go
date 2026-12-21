@@ -166,7 +166,7 @@ func (e *routerToolEnv) resumeNodeTool(obs *SupervisionObservation) RouterToolSp
 				return "", errors.New("restore and reopen cannot be combined")
 			}
 			for _, node := range obs.OpenNodes {
-				if node.NodeID == nodeID && (node.Status == RunflowNodeRunning || node.Status == RunflowNodeQueued) && !args.Restore && !args.Reopen && sessionMode == "" {
+				if node.NodeID == nodeID && (node.Status == RunflowNodeRunning || node.Status == RunflowNodePending) && !args.Restore && !args.Reopen && sessionMode == "" {
 					return `{"status":"already_active"}`, nil
 				}
 			}

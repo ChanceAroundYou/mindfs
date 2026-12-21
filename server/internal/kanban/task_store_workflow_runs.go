@@ -106,7 +106,7 @@ func (s *TaskStore) CreateRunflowAndSetEngine(ctx context.Context, run *Runflow)
 		if berr != nil {
 			return fmt.Errorf("task %s has workflow engine bound to unreadable run %q: %w", run.TaskID, boundRunID, berr)
 		}
-		if !isTerminalStatus(ProjectStatusFromRun(bound)) && !runflowEnded(bound) && bound.TriggeredBy != WorkflowTriggeredByLegacyImport {
+		if !runProjectionSettled(bound) && !runflowEnded(bound) && bound.TriggeredBy != WorkflowTriggeredByLegacyImport {
 			return ErrTaskAlreadyWorkflow
 		}
 	}

@@ -77,7 +77,7 @@ func TestStartupRecoveryFreezesLegacyImportRunflowNodesAndProjection(t *testing.
 // 继续处理的历史任务，冻结它的节点等于替用户做决定。
 func TestStartupRecoveryKeepsLegacyRunOfNonTerminalTask(t *testing.T) {
 	ctx := context.Background()
-	store, svc, root := newDirectReplyRecoveryFixture(t, "task-legacy-paused", "sess-legacy-paused", StatusPaused)
+	store, svc, root := newDirectReplyRecoveryFixture(t, "task-legacy-paused", "sess-legacy-paused", "paused")
 	run := seedLegacyImportRun(t, ctx, store, "task-legacy-paused", map[string]string{"agent-1": RunflowNodePending},
 		"nr-legacy-task-legacy-paused-1", RunflowNodePending)
 

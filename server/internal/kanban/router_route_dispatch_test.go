@@ -36,7 +36,7 @@ func TestRouterRouteSayRepliesWithoutLegacyDispatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if task.Status != StatusWaitingUser {
+	if task.Status != StatusPending {
 		t.Fatalf("task status = %q, want waiting_user after a router say", task.Status)
 	}
 	if runs := f.runs(t); len(runs) != 0 {

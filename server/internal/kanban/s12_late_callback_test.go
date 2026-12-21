@@ -44,7 +44,7 @@ func TestLateCallbackAfterNodeSuccessKeepsCompletion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if task.Status != StatusWaitingUser {
+	if task.Status != StatusPending {
 		t.Fatalf("task status = %q after node success, want waiting_user", task.Status)
 	}
 	eventsBefore, err := store.ListRunflowEvents(ctx, run.ID)
@@ -100,7 +100,7 @@ func TestLateCallbackAfterNodeSuccessKeepsCompletion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask after late callback: %v", err)
 	}
-	if task.Status != StatusWaitingUser {
+	if task.Status != StatusPending {
 		t.Fatalf("task status = %q after late callback, want waiting_user kept", task.Status)
 	}
 }

@@ -335,7 +335,7 @@ func (s *ActivityService) applyRouteAskUser(
 	})
 	// 提问就是「等人回话」：任务头与活动状态一致，停在待审核。
 	if decision.TriggerKind == RouterTriggerUserMessage && act.RunID == "" {
-		s.markTurnTaskWaitingUser(ctx, task.ID)
+		s.markTurnTaskPending(ctx, task.ID)
 	}
 	// 活动事件只喂详情时间线；看板卡片上的「等你回答」徽标靠 task.updated。
 	s.notifyTaskCard(ctx, task.ID)

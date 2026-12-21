@@ -89,7 +89,7 @@ func (s *Service) resumeTaskAfterOrphanReply(ctx context.Context, store *TaskSto
 	if live, err := activities.LiveReplyExists(ctx, taskID); err != nil || live {
 		return
 	}
-	if err := store.UpdateTaskStatus(ctx, taskID, StatusWaitingUser, false); err != nil {
+	if err := store.UpdateTaskStatus(ctx, taskID, StatusPending, false); err != nil {
 		log.Printf("[kanban/recover] resume task failed task=%s err=%v", taskID, err)
 		return
 	}

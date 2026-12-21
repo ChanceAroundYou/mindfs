@@ -180,23 +180,24 @@ func TestFreshRunflowRequiresEndedPreviousAndInheritsNothing(t *testing.T) {
 	}
 }
 
-// unknown 节点的编辑走同一对账口：会话不在跑时开新 attempt 收口；会话仍在跑时拒绝，
-// 不允许 unknown 无限滞留。
-func TestEditRunflowUnknownNodeReconciles(t *testing.T) {
+// recovery-pending 节点的编辑走同一对账口：会话不在跑时就地重排收口；会话仍在跑时拒绝，
+// 不允许待核实的行无限滞留。
+func TestEditRunflowRecoveryPendingNodeReconciles(t *testing.T) {
 	svc, store, run, _ := newRunflowEditFixture(t)
 	ctx := context.Background()
-	unknown := RunflowNode{
+	recovery := RunflowNode{
 		ID: "nr-u1", RunID: run.ID, NodeID: "build",
-		Status: RunflowNodeUnknown, SessionKey: "sess-u", Model: "sonnet",
+		Status: RunflowNodePending, PendingReason: RunflowNodePendingReasonRecoveryRequired,
+		SessionKey: "sess-u", Model: "sonnet",
 	}
-	must(t, store.UpsertRunflowNode(ctx, unknown), "UpsertRunflowNode")
-	run.NodeStates["build"] = RunflowNodeUnknown
-	must(t, store.SaveRunflow(ctx, run), "SaveRunflow(unknown projection)")
+	must(t, store.UpsertRunflowNode(ctx, recovery), "UpsertRunflowNode")
+	run.NodeStates["build"] = RunflowNodePending
+	must(t, store.SaveRunflow(ctx, run), "SaveRunflow(recovery projection)")
 
 	svc.SetSessionRunningProbe(func(string) bool { return true })
 	graph := runflowEditedGraph(t, WorkflowNode{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "second"}})
 	if _, err := svc.EditRunflowGraph(ctx, "root", run.TaskID, currentRunRevision(t, store, run.ID), graph); err == nil {
-		t.Fatal("editing an unknown node whose session is still running must be rejected")
+		t.Fatal("editing a recovery-pending node whose session is still running must be rejected")
 	}
 	svc.SetSessionRunningProbe(nil)
 
@@ -208,7 +209,7 @@ func TestEditRunflowUnknownNodeReconciles(t *testing.T) {
 	if _, err := svc.EditRunflowGraph(ctx, "root", run.TaskID, after.Revision, graph); err != nil {
 		t.Fatal(err)
 	}
-	assertEditedNodeRequeued(t, store, RunflowNode{ID: "nr-u1", RunID: run.ID, NodeID: "build", Status: RunflowNodeUnknown, SessionKey: "sess-u"})
+	assertEditedNodeRequeued(t, store, RunflowNode{ID: "nr-u1", RunID: run.ID, NodeID: "build", Status: RunflowNodePending, SessionKey: "sess-u"})
 }
 
 // 状态 × 动作矩阵：briefNodeActions 是 Router 可对节点动作的唯一口径。
@@ -216,20 +217,22 @@ func TestNodeActionMatrixByStatus(t *testing.T) {
 	agent := WorkflowNode{ID: "build", Kind: NodeKindAgent}
 	cases := []struct {
 		status string
+		reason string
 		want   []string
 	}{
-		{RunflowNodeQueued, []string{"cancel_node"}},
-		{RunflowNodeRunning, []string{"cancel_node", "interrupt_node", "send_to_node"}},
-		{RunflowNodeFail, []string{"resume_node", "update_node", "set_node_session", "set_node_status"}},
-		{RunflowNodeCancelled, []string{"resume_node", "set_node_status"}},
-		{RunflowNodeUnknown, []string{"resume_node", "update_node", "set_node_session", "set_node_status"}},
-		{RunflowNodeSuccess, []string{"resume_node"}},
-		{"", []string{"resume_node", "cancel_node", "update_node"}},
+		{RunflowNodePending, "", []string{"resume_node", "update_node", "cancel_node"}},
+		{RunflowNodePending, RunflowNodePendingReasonAwaitingAnswer, []string{"answer_ask", "cancel_node"}},
+		{RunflowNodePending, RunflowNodePendingReasonRecoveryRequired, []string{"resume_node", "update_node", "set_node_session", "set_node_status"}},
+		{RunflowNodeRunning, "", []string{"cancel_node", "interrupt_node", "send_to_node"}},
+		{RunflowNodeFail, "", []string{"resume_node", "update_node", "set_node_session", "set_node_status"}},
+		{RunflowNodeCancelled, "", []string{"resume_node", "set_node_status"}},
+		{RunflowNodeSuccess, "", []string{"resume_node"}},
+		{"", "", []string{"resume_node", "cancel_node", "update_node"}},
 	}
 	for _, c := range cases {
-		got := briefNodeActions(agent, c.status, false)
+		got := briefNodeActions(agent, c.status, c.reason, false)
 		if !sameStrings(got, c.want) {
-			t.Fatalf("status %q actions = %v, want %v", c.status, got, c.want)
+			t.Fatalf("status %q reason %q actions = %v, want %v", c.status, c.reason, got, c.want)
 		}
 	}
 }
@@ -255,7 +258,7 @@ func assertEditedNodeRequeued(t *testing.T, store *TaskStore, old RunflowNode) {
 		t.Fatalf("want one node, got %d", len(rows))
 	}
 	n := rows[0]
-	if n.ID != old.ID || n.Status != RunflowNodeQueued && n.Status != RunflowNodeRunning || n.SessionKey != old.SessionKey || n.BindingVersion != old.BindingVersion || n.ExecutionGen != old.ExecutionGen+1 {
+	if n.ID != old.ID || n.Status != RunflowNodePending && n.Status != RunflowNodeRunning || n.SessionKey != old.SessionKey || n.BindingVersion != old.BindingVersion || n.ExecutionGen != old.ExecutionGen+1 {
 		t.Fatalf("unexpected node after edit: %+v", n)
 	}
 	events, err := store.ListRunflowEvents(ctx, old.RunID)

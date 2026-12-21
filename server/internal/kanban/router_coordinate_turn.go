@@ -164,7 +164,7 @@ func (rs *RouterService) beginCoordinateEventTurn(ctx context.Context, decision 
 			rs.completeCoordinatedEvent(ctx, event.ID, RouterEventFailed, "load scheduled task: "+err.Error())
 			return false
 		}
-		if task.RootID != event.RootID || task.ArchivedAt != "" || isTerminalStatus(task.Status) || task.Status == StatusPaused {
+		if task.RootID != event.RootID || task.ArchivedAt != "" || isTerminalStatus(task.Status) {
 			rs.completeCoordinatedEvent(ctx, event.ID, RouterEventSkipped, "scheduled task no longer active")
 			return false
 		}

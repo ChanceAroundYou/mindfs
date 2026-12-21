@@ -109,7 +109,7 @@ func TestStartupRequeuesWhenSessionGoneAndWorkspaceUntouched(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if after.Status == StatusWaitingUser {
+	if isTerminalStatus(after.Status) {
 		t.Fatalf("task status = %q, requeue must not need user", after.Status)
 	}
 }

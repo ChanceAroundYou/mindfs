@@ -66,10 +66,10 @@ func TestInterruptNodeLeavesNodeRunningAndAsksTheAdapter(t *testing.T) {
 
 func TestInterruptNodeRejectsRowsWithoutALiveTurn(t *testing.T) {
 	cases := []struct{ name, status, session string }{
-		{"queued", RunflowNodeQueued, ""},
-		{"waiting_user", RunflowNodeWaitingUser, "sess-w"},
+		{"queued", RunflowNodePending, ""},
+		{"waiting_user", RunflowNodePending, "sess-w"},
 		{"running without session", RunflowNodeRunning, ""},
-		{"unknown", RunflowNodeUnknown, "sess-u"},
+		{"unknown", RunflowNodePending, "sess-u"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -196,13 +196,17 @@ func TestSendToNodeBindsSelectedSessionAndRejectsUnbound(t *testing.T) {
 }
 
 func TestSendToNodeRejectsRowsNobodyWouldConsume(t *testing.T) {
-	cases := []struct{ name, status, session string }{
-		{"success", RunflowNodeSuccess, "sess-send-ok"},
-		{"fail", RunflowNodeFail, "sess-send-f"},
-		{"unknown", RunflowNodeUnknown, "sess-send-u"},
-		{"cancelled", RunflowNodeCancelled, "sess-send-c"},
-		{"waiting_user", RunflowNodeWaitingUser, "sess-send-w"},
-		{"running without session", RunflowNodeRunning, ""},
+	cases := []struct {
+		name, status, reason, session string
+	}{
+		{"success", RunflowNodeSuccess, "", "sess-send-ok"},
+		{"fail", RunflowNodeFail, "", "sess-send-f"},
+		// recovery-pending 承接旧 unknown：先 resume_node 重排，不直接投递。
+		{"recovery_pending", RunflowNodePending, RunflowNodePendingReasonRecoveryRequired, "sess-send-u"},
+		{"cancelled", RunflowNodeCancelled, "", "sess-send-c"},
+		// 等答复的行承接旧 waiting_user：先 answer_ask，不直接投递。
+		{"awaiting_answer", RunflowNodePending, RunflowNodePendingReasonAwaitingAnswer, "sess-send-w"},
+		{"running without session", RunflowNodeRunning, "", ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -214,7 +218,7 @@ func TestSendToNodeRejectsRowsNobodyWouldConsume(t *testing.T) {
 			id := runflowNodeID(run.ID, "node-1", "", 0)
 			if _, ok, err := store.ClaimRunflowNode(ctx, RunflowNode{
 				ID: id, RunID: run.ID, NodeID: "node-1",
-				Status: tc.status, SessionKey: tc.session,
+				Status: tc.status, PendingReason: tc.reason, SessionKey: tc.session,
 			}); err != nil || !ok {
 				t.Fatalf("claim node run: ok=%v err=%v", ok, err)
 			}
@@ -414,7 +418,7 @@ func TestNodeQueueRebindRejectsOldGeneration(t *testing.T) {
 	if err := store.SetWorkflowCommentStatus(ctx, run.TaskID, act.ID, ContinueRequestNeedsUser, nr.ID, "old"); err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := store.MarkRunflowNodeUnknown(ctx, nr, "timeout"); err != nil || !ok {
+	if ok, err := store.MarkRunflowNodeRecoveryPending(ctx, nr, "timeout"); err != nil || !ok {
 		t.Fatalf("unknown %v %v", ok, err)
 	}
 	for _, key := range []string{"new", "old"} {

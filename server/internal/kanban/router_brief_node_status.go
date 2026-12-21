@@ -21,10 +21,11 @@ func effectiveNodeStatus(nodeID string, projection map[string]string, rowStatus 
 }
 
 // briefCountSummary folds one node's status into node_summary: total always
-// counts the node, buckets only statuses briefRunBucket recognizes.
-func briefCountSummary(summary map[string]int, status string) {
+// counts the node, buckets only statuses briefRunBucket recognizes. pendingReason
+// 只用于把「停在等待上」的 pending 行分进诊断桶，不改变行本身的状态。
+func briefCountSummary(summary map[string]int, status, pendingReason string) {
 	summary["total"]++
-	if bucket := briefRunBucket(status); bucket != "" {
+	if bucket := briefRunBucket(status, pendingReason); bucket != "" {
 		summary[bucket]++
 	}
 }

@@ -61,7 +61,7 @@ func TestReconcileActionRequiresAnOpenNode(t *testing.T) {
 func TestReconcileNodeStateKeepsSupersededProjection(t *testing.T) {
 	ctx := context.Background()
 	svc, _, store, task, run := newRuntimeHarness(t, agentGraph("build"), "run-reconcile-superseded")
-	upsertBriefAttempt(t, store, run.ID, "build", 1, RunflowNodeWaitingUser, "sess-1")
+	upsertBriefAttempt(t, store, run.ID, "build", 1, RunflowNodePending, "sess-1")
 	staleProjection(t, store, run.ID, map[string]string{"build": RunflowNodeCancelled})
 
 	report, err := svc.ReconcileNodeStateForRouter(ctx, task.RootID, task.ID, "", "对齐投影")

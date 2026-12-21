@@ -45,7 +45,7 @@ func TestWorkflowAdvanceRunsReadyNodesOnceAndProjectsSuccess(t *testing.T) {
 		t.Fatalf("GetTask: %v", err)
 	}
 	// 一轮跑完停在待审核：success 只由用户显式「完成」写入，执行结果要先给用户看。
-	if task.Status != StatusWaitingUser {
+	if task.Status != StatusPending {
 		t.Fatalf("task status = %q, want waiting_user (finished work awaits review)", task.Status)
 	}
 	nodes, err := store.ListRunflowNodes(ctx, run.ID)
@@ -119,7 +119,7 @@ func TestWorkflowAdvanceConditionSelectsRouteAndSkipsUnselectedJoin(t *testing.T
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if task.Status != StatusWaitingUser {
+	if task.Status != StatusPending {
 		t.Fatalf("task status = %q, want waiting_user (finished work awaits review)", task.Status)
 	}
 	miss, err := store.RunflowNodeByKey(ctx, run.ID, "miss", "", 0)

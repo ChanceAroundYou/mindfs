@@ -166,7 +166,7 @@ func TestRouterEventSourcesRunFailedCarriesFailureNodeEnvelope(t *testing.T) {
 	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
 	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeFail})
 	f.markOwned(t, "task-1", "run-1", "decision-1")
-	f.setTaskStatus(t, "task-1", StatusFail)
+	f.setTaskStatus(t, "task-1", StatusCancelled)
 	// 唯一 Node 模型：失败信封直接取该行（一节点一行）。
 	f.addRunflowNode(t, RunflowNode{ID: "run-1:agent-1::0:1", RunID: "run-1", NodeID: "agent-1",
 		Status: RunflowNodeFail, SessionKey: "sess-retry",

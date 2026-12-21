@@ -39,9 +39,6 @@ func (s *Service) AnswerWaitingWorkflowNodeWithSession(ctx context.Context, root
 	if err != nil {
 		return RunflowNode{}, false, err
 	}
-	if task.Status == StatusPaused {
-		return RunflowNode{}, false, ErrTaskPaused
-	}
 	run, found, err := s.runflowForTask(ctx, store, task.ID)
 	if err != nil {
 		return RunflowNode{}, false, err
@@ -229,12 +226,12 @@ func answerableRunflowNode(run *Runflow, nr RunflowNode, runs []RunflowNode) err
 	if nr.LoopPath != "" {
 		return fmt.Errorf("%w: loop-internal nodes cannot be answered directly", ErrWorkflowNodeAnswerNotActionable)
 	}
-	if nr.Status != RunflowNodeWaitingUser {
+	if nr.Status != RunflowNodePending || !workflowNodeAwaitingUser(nr.PendingReason) {
 		return fmt.Errorf("%w: node run %s is %s", ErrWorkflowNodeAnswerNotActionable, nr.ID, nr.Status)
 	}
-	// 「现在停没停」看这个节点的当前行：唯一节点模型下行状态即现况，
-	// 不必依赖投影有没有跟上（投影会落后一行，#59）。
-	if latest, ok := latestRunflowNodeOf(runs, nr.NodeID); ok && latest.Status != RunflowNodeWaitingUser {
+	// 「现在停没停」看这个节点的当前行：唯一节点模型下行状态即现况，是否还在等
+	// 用户由 PendingReason 区分；不必依赖投影有没有跟上（投影会落后一行，#59）。
+	if latest, ok := latestRunflowNodeOf(runs, nr.NodeID); ok && (latest.Status != RunflowNodePending || !workflowNodeAwaitingUser(latest.PendingReason)) {
 		return fmt.Errorf("%w: node %s current row is %s", ErrWorkflowNodeAnswerNotActionable, nr.NodeID, latest.Status)
 	}
 	// 投影只剩否决票：被新留言取代的 Run 把投影冻成 cancelled 而不动行，只有它

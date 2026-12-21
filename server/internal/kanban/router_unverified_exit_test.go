@@ -47,15 +47,15 @@ func unverifiedRunflowNode(t *testing.T, svc *Service, store *TaskStore, root fs
 func TestUnverifiedNodeIsOfferedTheSettlingVerb(t *testing.T) {
 	node := WorkflowNode{ID: "build", Kind: NodeKindAgent}
 	found := false
-	for _, a := range briefNodeActions(node, RunflowNodeSuccess, true) {
+	for _, a := range briefNodeActions(node, RunflowNodeSuccess, "", true) {
 		if a == "set_node_status" {
 			found = true
 		}
 	}
 	if !found {
-		t.Fatalf("actions = %v, want set_node_status for an unverified success", briefNodeActions(node, RunflowNodeSuccess, true))
+		t.Fatalf("actions = %v, want set_node_status for an unverified success", briefNodeActions(node, RunflowNodeSuccess, "", true))
 	}
-	if actions := briefNodeActions(node, RunflowNodeSuccess, false); len(actions) != 1 || actions[0] != "resume_node" {
+	if actions := briefNodeActions(node, RunflowNodeSuccess, "", false); len(actions) != 1 || actions[0] != "resume_node" {
 		t.Fatalf("actions = %v, a verified success only allows explicit reopen", actions)
 	}
 }

@@ -7,10 +7,10 @@ import (
 
 // backfillRunflowStopped 给「已经停下、但投影没写完」的历史 Run 补投影。
 //
-// 与 projectRunflowStopped 的分工：那个只在本次启动刚把在飞行标成 unknown
-// 时跑；这里按 unknown 行反查所有历史 Run（含任务早已收尾/归档的），只补**缺失**
+// 与 projectRunflowStopped 的分工：那个只在本次启动刚把在飞行停成 recovery-pending
+// 时跑；这里按未收口行反查所有历史 Run（含任务早已收尾/归档的），只补**缺失**
 // 的键，绝不覆盖已有终态证据：
-//   - 最新尝试行是终态 / waiting_user → 用行状态（unknown 仍是 unknown，
+//   - 最新尝试行是终态 / pending（含 parked）→ 用行状态（recovery-pending 仍是
 //     真在等答复的节点也保持 waiting_user，见「操作员完成时不冻结」）；
 //   - 行还停在 queued/running（这一轮已经没人推进）→ cancelled；
 //   - 从没跑过的节点 → cancelled（这一轮放弃了它们）；
@@ -40,15 +40,18 @@ func (s *Service) backfillRunflowStopped(ctx context.Context, store *TaskStore, 
 		filled := []string{}
 		frozen := []string{}
 		for _, node := range run.Graph.Nodes {
-			if row, ok := latest[node.ID]; ok && row.Status == RunflowNodeUnknown {
+			if row, ok := latest[node.ID]; ok && row.Status == RunflowNodePending && row.PendingReason == RunflowNodePendingReasonRecoveryRequired {
 				unknown = append(unknown, node.ID)
 			}
 			if _, ok := run.NodeStates[node.ID]; ok {
 				continue
 			}
 			status := RunflowNodeCancelled
-			if row, ok := latest[node.ID]; ok && (workflowNodeStateSettled(row.Status) || row.Status == RunflowNodeWaitingUser) {
+			if row, ok := latest[node.ID]; ok && (workflowNodeStateSettled(row.Status) || row.Status == RunflowNodePending) {
 				status = row.Status
+				if status == RunflowNodePending {
+					parkProjectionIfParked(run, row)
+				}
 			}
 			run.NodeStates[node.ID] = status
 			if status == RunflowNodeCancelled {
@@ -104,10 +107,11 @@ func (s *Service) projectRunflowStopped(ctx context.Context, store *TaskStore, r
 		}
 		unknown := make([]string, 0, len(runflowNodes))
 		for _, nr := range runflowNodes {
-			if nr.Status != RunflowNodeUnknown {
+			if nr.Status != RunflowNodePending || nr.PendingReason != RunflowNodePendingReasonRecoveryRequired {
 				continue
 			}
-			run.NodeStates[nr.NodeID] = RunflowNodeUnknown
+			run.NodeStates[nr.NodeID] = RunflowNodePending
+			parkProjectionIfParked(run, nr)
 			unknown = append(unknown, nr.NodeID)
 		}
 		if len(unknown) == 0 {
@@ -116,6 +120,11 @@ func (s *Service) projectRunflowStopped(ctx context.Context, store *TaskStore, r
 		frozen := make([]string, 0, len(run.Graph.Nodes))
 		for _, node := range run.Graph.Nodes {
 			if workflowNodeStateSettled(run.NodeStates[node.ID]) {
+				continue
+			}
+			if run.NodeStates[node.ID] == RunflowNodePending {
+				// recovery-pending 行保持 pending 投影（带 park 标记），不冻成
+				// cancelled——它们是「待核实」，不是「已停掉」。
 				continue
 			}
 			run.NodeStates[node.ID] = RunflowNodeCancelled

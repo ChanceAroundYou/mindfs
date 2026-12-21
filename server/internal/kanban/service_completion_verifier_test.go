@@ -160,7 +160,7 @@ func TestVerifierFailBlocks(t *testing.T) {
 
 	task, err := f.store.GetTask(ctx, f.task.ID)
 	must(t, err, "GetTask")
-	if task.Status != StatusWaitingUser {
+	if task.Status != StatusPending {
 		t.Fatalf("task status = %q, want waiting_user", task.Status)
 	}
 	completion := completionRecord(t, f)
@@ -212,7 +212,7 @@ func TestVerifierUnavailableFailsClosed(t *testing.T) {
 
 	task, err := f.store.GetTask(ctx, f.task.ID)
 	must(t, err, "GetTask")
-	if task.Status != StatusWaitingUser {
+	if task.Status != StatusPending {
 		t.Fatalf("task status = %q, want waiting_user", task.Status)
 	}
 	if completion := completionRecord(t, f); completion.Status != CompletionStatusBlocked {
@@ -392,8 +392,8 @@ func TestVerifierFailureAfterDeadlineStillWritesState(t *testing.T) {
 	}
 	task, err := f.store.GetTask(context.Background(), f.task.ID)
 	must(t, err, "GetTask")
-	if task.Status != StatusWaitingUser {
-		t.Fatalf("task status = %q, want %q", task.Status, StatusWaitingUser)
+	if task.Status != StatusPending {
+		t.Fatalf("task status = %q, want %q", task.Status, StatusPending)
 	}
 	agent.mu.Lock()
 	closeCalls := agent.closeCalls

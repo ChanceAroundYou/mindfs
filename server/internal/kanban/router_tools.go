@@ -325,7 +325,7 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 			}
 			// 已经收过尾的任务没有「再做一轮」的余地；再补一次只会覆盖原结论。
 			switch brief.Task.Status {
-			case StatusSuccess, StatusFail, StatusCancelled:
+			case StatusSuccess, StatusCancelled:
 				return fmt.Errorf("complete_task is not allowed on a %s task", brief.Task.Status)
 			}
 		case RouterActionRecordAcceptance:
@@ -333,7 +333,7 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 				return err
 			}
 			switch brief.Task.Status {
-			case StatusSuccess, StatusFail, StatusCancelled:
+			case StatusSuccess, StatusCancelled:
 				return fmt.Errorf("record_acceptance is not allowed on a %s task", brief.Task.Status)
 			}
 		case RouterActionInterruptNode:

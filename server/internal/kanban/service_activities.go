@@ -412,10 +412,11 @@ func (s *Service) resumeWorkflowReply(ctx context.Context, store *TaskStore, tas
 
 // workflowReplyOutcome maps the **run's** projection to the reply the Router
 // shows the user. 用 Run 而不是任务状态，是因为成功的一轮会把任务停在
-// waiting_user（待审核）：如果看任务状态，成功的回复会被写成 waiting_user，
+// pending（待人处理）：如果看任务状态，成功的回复会被写成 pending，
 // 用户永远看不到这一轮的结果。
 //
-// waiting_user 表示这一轮没结束、在等人；它不是失败，审批后同一个 Run 会继续。
+// pending（停在等待上）表示这一轮没结束、在等人；它不是失败，回答后同一个
+// Run 会继续。活动域的 waiting_user 是消息状态，不在任务状态收敛范围内。
 //
 // 这里只写「内容」，不写「壳」：状态徽标与占位文案由前端按 locale 渲染，
 // 后端硬编码中文会让英文界面出现中英混排。
@@ -423,11 +424,11 @@ func workflowReplyOutcome(ctx context.Context, store *TaskStore, run *Runflow) (
 	switch ProjectStatusFromRun(run) {
 	case StatusSuccess:
 		return ActivityStatusCompleted, workflowReplySummary(ctx, store, run)
-	case StatusFail:
+	case runflowStateFailed:
 		return ActivityStatusFailed, workflowReplyReason(ctx, store, run)
 	case StatusCancelled:
 		return ActivityStatusCancelled, workflowReplyReason(ctx, store, run)
-	case StatusWaitingUser:
+	case StatusPending:
 		return ActivityStatusWaitingUser, workflowReplyReason(ctx, store, run)
 	default:
 		return "", ""
@@ -473,7 +474,7 @@ func workflowReplyReason(ctx context.Context, store *TaskStore, run *Runflow) st
 		return ""
 	}
 	for i := len(runs) - 1; i >= 0; i-- {
-		if runs[i].Status == RunflowNodeSuccess || runs[i].Status == RunflowNodeQueued {
+		if runs[i].Status == RunflowNodeSuccess || (runs[i].Status == RunflowNodePending && runs[i].PendingReason == "") {
 			continue
 		}
 		if reason := runflowNodeText(runs[i], "reason", "error", "prompt", "summary"); reason != "" {

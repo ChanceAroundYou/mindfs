@@ -223,7 +223,9 @@ func legacyNodeStatus(status string) string {
 	case legacyStageStatusCancelled, legacyStageStatusRejected:
 		return RunflowNodeCancelled
 	case legacyStageStatusWaitingUser:
-		return RunflowNodeWaitingUser
+		// 历史「等你输入」的阶段没有可恢复的执行：归一为 pending，等待解释
+		// 由转换摘要与活动记录保留。
+		return RunflowNodePending
 	case legacyStageStatusRunning:
 		return RunflowNodeRunning
 	default:
@@ -231,20 +233,24 @@ func legacyNodeStatus(status string) string {
 	}
 }
 
+// isLegacyTerminalNodeStatus 只作用于历史转换输入：老库行里可能残留已退役的
+// waiting_user / unknown，转换时按终态对待（字面量，不是 live 词表）。
 func isLegacyTerminalNodeStatus(status string) bool {
 	switch status {
-	case RunflowNodeSuccess, RunflowNodeFail, RunflowNodeCancelled, RunflowNodeWaitingUser, RunflowNodeUnknown:
+	case RunflowNodeSuccess, RunflowNodeFail, RunflowNodeCancelled, "waiting_user", "unknown":
 		return true
 	default:
 		return false
 	}
 }
 
+// activityStatusFromTask 消费历史任务状态（旧库可能是 fail / waiting_user），
+// 字面量是迁移输入，不是 live 词表。
 func activityStatusFromTask(status string) string {
 	switch status {
 	case StatusSuccess:
 		return ActivityStatusCompleted
-	case StatusFail:
+	case "fail":
 		return ActivityStatusFailed
 	case StatusCancelled:
 		return ActivityStatusCancelled
@@ -273,13 +279,13 @@ func legacySummary(task legacyTaskRow, runs []legacyStageRun) string {
 			return "任务已完成（无详细记录）"
 		}
 		return "已完成 " + count
-	case StatusFail:
+	case "fail":
 		return "任务失败（已完成 " + count + "）"
 	case StatusCancelled:
 		return "任务已取消（已完成 " + count + "）"
 	case StatusRunning:
 		return "正在执行（已完成 " + count + "）"
-	case StatusWaitingUser:
+	case "waiting_user":
 		return "等待你的输入（已完成 " + count + "）"
 	default:
 		if total == 0 {

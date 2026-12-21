@@ -394,7 +394,7 @@ func TestWorkflowRecoveryResumesLoopInnerAgentDone(t *testing.T) {
 	store, svc, run, _ := newWorkflowCommentFixture(t, "wf-loop-recover-task", "wf-loop-recover-run", graph)
 	nr := RunflowNode{
 		ID: runflowNodeID(run.ID, "write", "loop1", 1), RunID: run.ID, NodeID: "write",
-		LoopPath: "loop1", Iteration: 1, Status: RunflowNodeQueued,
+		LoopPath: "loop1", Iteration: 1, Status: RunflowNodePending,
 	}
 	claimed, won, err := store.ClaimRunflowNode(ctx, nr)
 	if err != nil || !won {

@@ -9,18 +9,18 @@ import (
 // settableNodeStatuses 是 Router 能把一个节点定到的目标状态。
 // 不含 running：running 由 driver 在真的拉起 attempt 时写，不是能「设定」的东西。
 var settableNodeStatuses = map[string]bool{
-	RunflowNodeQueued:  true,
+	RunflowNodePending: true,
 	RunflowNodeSuccess: true,
 	RunflowNodeFail:    true,
 	RunflowNodeSkipped: true,
 }
 
-// SetNodeStatusForRouter 消除节点上的临时状态。
+// SetNodeStatusForRouter 消除节点上的异常状态。
 //
-// 为什么这个动词要和 restore_node 并存：restore 只有一条出路（回到 queued 重排）。
-// 但 unknown 的真相常常是「活已经干完了，只是服务重启没记下结论」—— 那时正确动作
-// 是定成 success 并让下游继续，而不是再跑一遍。用户要的正是这个：
-// unknown 是需要被消除的临时状态，Router 读清会话后把它变成运行/结束/错误。
+// 为什么这个动词要和 restore_node 并存：restore 只有一条出路（回到 pending 重排）。
+// 但 recovery-pending 的真相常常是「活已经干完了，只是服务重启没记下结论」——
+// 那时正确动作是定成 success 并让下游继续，而不是再跑一遍。用户要的正是这个：
+// recovery-pending 是需要被消除的临时态，Router 读清会话后把它变成运行/结束/错误。
 //
 // 「已收尾但结论没被核对过」那一档（unverified）也走这里：节点状态本来就是 success，
 // 缺的是核对，于是这一支不改状态、只清 unverified（见 ConfirmRunflowNodeVerified）。
@@ -32,7 +32,7 @@ var settableNodeStatuses = map[string]bool{
 func (s *Service) SetNodeStatusForRouter(ctx context.Context, rootID, taskID, runflowNodeID, status, reason string) error {
 	status = strings.TrimSpace(status)
 	if !settableNodeStatuses[status] {
-		return fmt.Errorf("%w: %q is not a status a node can be set to (queued|success|fail|skipped)",
+		return fmt.Errorf("%w: %q is not a status a node can be set to (pending|success|fail|skipped)",
 			ErrRunflowNodeNotActionable, status)
 	}
 	reason = strings.TrimSpace(reason)
@@ -58,12 +58,12 @@ func (s *Service) SetNodeStatusForRouter(ctx context.Context, rootID, taskID, ru
 	if !found || run.ID != nr.RunID {
 		return fmt.Errorf("%w: node run %s does not belong to the task's current run", ErrRunflowNodeNotActionable, runflowNodeID)
 	}
-	// 活的节点不改：queued/running/waiting_user 各有一个语义明确的动词
-	// （requeue / cancel / answer）。这里只消除临时与异常状态。
+	// 活的节点不改：running/pending 各有一个语义明确的动词（interrupt /
+	// cancel / answer）。这里只消除异常状态与待核实的 pending。
 	unverified, _ := nr.Output["unverified"].(bool)
 	settled := nr.Status == RunflowNodeSuccess || nr.Status == RunflowNodeSkipped
-	if nr.Status != RunflowNodeCancelled && nr.Status != RunflowNodeUnknown && nr.Status != RunflowNodeFail && !settled {
-		return fmt.Errorf("%w: node %s is %s; only cancelled/unknown/fail can be resolved (use requeue/cancel/answer for live nodes)",
+	if !workflowNodeFailed(nr) && nr.Status != RunflowNodeCancelled && !settled {
+		return fmt.Errorf("%w: node %s is %s; only cancelled/fail/recovery-pending can be resolved (use interrupt/cancel/answer for live nodes)",
 			ErrRunflowNodeNotActionable, nr.NodeID, nr.Status)
 	}
 	if settled {
@@ -96,7 +96,7 @@ func (s *Service) SetNodeStatusForRouter(ctx context.Context, rootID, taskID, ru
 	if !changed {
 		return fmt.Errorf("%w: node %s changed under us (now %s)", ErrRunflowNodeNotActionable, nr.NodeID, nr.Status)
 	}
-	// 定成 queued 要唤醒 driver 重排；定成 success 也要唤醒 —— 下游节点能不能
+	// 定成 pending 要唤醒 driver 重排；定成 success 也要唤醒 —— 下游节点能不能
 	// 继续，取决于 driver 重新算一遍依赖，而不是这次写入本身。
 	s.WakeRunflow(ctx, rootID, task.ID, "router_reconcile_node")
 	return nil

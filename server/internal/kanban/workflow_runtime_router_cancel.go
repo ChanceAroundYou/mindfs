@@ -38,9 +38,12 @@ func (s *Service) CancelWorkflowNodeForRouter(ctx context.Context, rootID, taskI
 	case RunflowNodeSuccess, RunflowNodeFail, RunflowNodeCancelled, RunflowNodeSkipped:
 		// 已经收敛的行：取消是幂等的，不重写尝试记录。
 		return nil
-	case RunflowNodeWaitingUser:
-		// 用户在等这条节点给答复/审批：不能替用户取消。
-		return fmt.Errorf("%w: node %s is waiting for the user", ErrRunflowNodeNotActionable, nr.NodeID)
+	case RunflowNodePending:
+		// 等用户答复/审批的 parked 行不能替用户取消；普通 pending（未启动）
+		// 与 recovery-pending 行照常取消。
+		if workflowNodeAwaitingUser(nr.PendingReason) {
+			return fmt.Errorf("%w: node %s is waiting for the user", ErrRunflowNodeNotActionable, nr.NodeID)
+		}
 	}
 	s.interruptRunflowNodes(ctx, rootID, []RunflowNode{nr})
 	// 与合并收尾共用锁：agent 已返回、正在 merge 的行不能被改成 cancelled。
@@ -82,7 +85,8 @@ func (s *Service) CancelWorkflowNodeForRouter(ctx context.Context, rootID, taskI
 // Router 想让一条跑偏的 lane 停下来就只能把它判死。
 //
 // 打断不保证节点随后收敛成什么：SDK 收到中断后可能返回 result、可能报错、也可能
-// 什么都不返回（那种情况行会落 unknown）。这是如实结果，不在这里替它下结论。
+// 什么都不返回（那种情况行会落 pending + recovery_required，由恢复复核按会话
+// 证据裁决）。这是如实结果，不在这里替它下结论。
 func (s *Service) InterruptWorkflowNodeForRouter(ctx context.Context, rootID, taskID, runflowNodeID, reason string) error {
 	store, task, err := s.loadForMove(ctx, rootID, taskID)
 	if err != nil {
@@ -139,28 +143,23 @@ func (s *Service) cancelRunflowNodeProjected(ctx context.Context, store *TaskSto
 	return false, ErrRunConflict
 }
 
-// CancelRunflowForRouter 停掉这一轮 Run，但把任务放回 waiting_user 交给用户；
+// CancelRunflowForRouter 停掉这一轮 Run，但把任务落回 pending（待处理）交给用户；
 // 取消任务本身属用户面控制（Service.Cancel），不是 Router 动作。
+// waiting_user/paused 已退休：停止现场由事件类型与 Run 投影区分。
 func (s *Service) CancelRunflowForRouter(ctx context.Context, rootID, taskID, reason string) error {
-	return s.stopRunflowToWaitingUser(ctx, rootID, taskID, reason, "run_cancelled_by_router")
+	return s.stopRunflow(ctx, rootID, taskID, reason, "run_cancelled_by_router")
 }
 
-// stopRunflowToWaitingUser 是「停掉这一轮 Run、任务回待处理」的入口；
-// 现场处理统一走 stopRunflow，只由最后的任务头状态区分暂停与终止。
-func (s *Service) stopRunflowToWaitingUser(ctx context.Context, rootID, taskID, reason, eventType string) error {
-	return s.stopRunflow(ctx, rootID, taskID, reason, eventType, StatusWaitingUser, true)
-}
-
-// PauseRunflowForRouter 是 cancel_run 的新语义：停活不取消任务，落 paused。
-// 旧动作名保留一版，行为与人工暂停一致。
+// PauseRunflowForRouter 保留旧动作名：停掉在跑的 Run、不取消任务，任务头落回
+// pending，与 cancel_run 的区别只在事件类型。
 func (s *Service) PauseRunflowForRouter(ctx context.Context, rootID, taskID, reason string) error {
 	return s.PauseRunflow(ctx, rootID, taskID, reason)
 }
 
 // stopRunflow 是「停掉这一轮 Run」的唯一实现：节点回合一并打断、driver
-// 停摆、投影冻结成 cancelled，最后由 finalStatus 决定任务头（暂停= paused，
-// 终止/旧 cancel_run= waiting_user）。
-func (s *Service) stopRunflow(ctx context.Context, rootID, taskID, reason, eventType, finalStatus string, includeWaitingUser bool) error {
+// 停摆、投影冻结成 cancelled，任务头落回 pending（待处理）。
+// paused/waiting_user 已退休：停止现场由 eventType 与 Run 投影区分。
+func (s *Service) stopRunflow(ctx context.Context, rootID, taskID, reason, eventType string) error {
 	store, task, err := s.loadForMove(ctx, rootID, taskID)
 	if err != nil {
 		return err
@@ -186,7 +185,7 @@ func (s *Service) stopRunflow(ctx context.Context, rootID, taskID, reason, event
 	if err := s.projectRunCancelled(ctx, store, run.ID, reason); err != nil {
 		return err
 	}
-	if _, err := s.setTaskStatus(ctx, rootID, task.ID, finalStatus, eventType, reason, false); err != nil {
+	if _, err := s.setTaskStatus(ctx, rootID, task.ID, StatusPending, eventType, reason, false); err != nil {
 		return err
 	}
 	// 投影写回之后再读一次，settleWorkflowReply 才会看到「全部终态」。
@@ -199,9 +198,9 @@ func (s *Service) stopRunflow(ctx context.Context, rootID, taskID, reason, event
 	return nil
 }
 
-// RestoreWorkflowNodeForRouter 恢复已取消/未知的节点到可追踪状态（queued）。
-// 用于运维/Router 修正：节点被标为 cancelled/unknown 但 worker 实际仍在运行或可以重试。
-// 只允许从 cancelled/unknown 恢复，不能从 success/fail/skipped 恢复。
+// RestoreWorkflowNodeForRouter 把已取消/recovery-pending 的节点恢复成可继续的
+// pending。用于运维/Router 修正：节点被停摆打断或停在待核实，但 worker 实际仍在
+// 运行或可以重试。等答复/审批的 parked 行与 success/fail/skipped 不可恢复。
 func (s *Service) RestoreWorkflowNodeForRouter(ctx context.Context, rootID, taskID, runflowNodeID, reason string) error {
 	store, task, err := s.loadForMove(ctx, rootID, taskID)
 	if err != nil {
@@ -222,8 +221,13 @@ func (s *Service) RestoreWorkflowNodeForRouter(ctx context.Context, rootID, task
 		return fmt.Errorf("%w: node run %s does not belong to the task's current run", ErrRunflowNodeNotActionable, runflowNodeID)
 	}
 	switch nr.Status {
-	case RunflowNodeCancelled, RunflowNodeUnknown:
+	case RunflowNodeCancelled:
 		// 允许恢复
+	case RunflowNodePending:
+		// 只有 recovery-pending 行可恢复；等答复/审批的行走 answer/approval 路径。
+		if nr.PendingReason != RunflowNodePendingReasonRecoveryRequired {
+			return fmt.Errorf("%w: cannot restore node %s in %s (%s)", ErrRunflowNodeNotActionable, nr.NodeID, nr.Status, nr.PendingReason)
+		}
 	case RunflowNodeSuccess, RunflowNodeFail, RunflowNodeSkipped:
 		return fmt.Errorf("%w: cannot restore node %s from terminal status %s", ErrRunflowNodeNotActionable, nr.NodeID, nr.Status)
 	}
@@ -232,6 +236,11 @@ func (s *Service) RestoreWorkflowNodeForRouter(ctx context.Context, rootID, task
 		return cerr
 	}
 	if changed {
+		// 恢复后把投影重置为 pending 并清掉 park 标记，否则引擎仍把该行
+		// 当成「停在等待上」而跳过。
+		if err := s.resetWorkflowNodeProjection(ctx, store, run.ID, nr.NodeID); err != nil {
+			return err
+		}
 		s.WakeRunflow(ctx, rootID, task.ID, "router_resume_node")
 	}
 	return nil

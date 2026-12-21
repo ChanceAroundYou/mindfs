@@ -17,7 +17,7 @@ func TestAnswerWaitingNodeReadsTheRowNotTheProjection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunflowNodeByKey: %v", err)
 	}
-	if orig.Status != RunflowNodeWaitingUser {
+	if orig.Status != RunflowNodePending {
 		t.Fatalf("original status = %q, want waiting_user", orig.Status)
 	}
 	staleProjection(t, store, run.ID, map[string]string{"build": RunflowNodePending})

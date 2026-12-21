@@ -81,8 +81,8 @@ func TestAdvanceRunflowAutoPassesTerminalHumanGate(t *testing.T) {
 	}
 }
 
-// 旧版本已经停在 waiting_user 的末端 gate（#88 的 verify）必须在 driver 下一次
-// 推进时被兼容收尾，而不是继续挂着审批卡。
+// 旧版本已经停在 pending（awaiting_approval）的末端 gate（#88 的 verify）必须在
+// driver 下一次推进时被兼容收尾，而不是继续挂着审批卡。
 func TestAdvanceRunflowHealsParkedTerminalHumanGate(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, _ := newWorkflowCommentFixture(t, "wf-parked-gate-task", "wf-parked-gate-run", terminalGateGraph())
@@ -92,7 +92,8 @@ func TestAdvanceRunflowHealsParkedTerminalHumanGate(t *testing.T) {
 		t.Fatalf("reload run: %v", err)
 	}
 	nr := workflowTopLevelNode(loading, node)
-	nr.Status = RunflowNodeWaitingUser
+	nr.Status = RunflowNodePending
+	nr.PendingReason = RunflowNodePendingReasonAwaitingApproval
 	nr.Output = map[string]any{"prompt": "验收"}
 	payload, err := marshalWorkflowJSON(map[string]any{
 		"prompt": "验收", "graph_node_id": node.ID, "node_id": nr.ID,

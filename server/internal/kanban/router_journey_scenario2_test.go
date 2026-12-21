@@ -123,7 +123,7 @@ func TestRouterJourneyScenario2MidExecutionReplanAndContinue(t *testing.T) {
 	}
 	investigateRows := journeyRunflowNodesByNode(t, f, run.ID, "investigate")
 	if len(investigateRows) != 1 ||
-		(investigateRows[0].Status != RunflowNodeRunning && investigateRows[0].Status != RunflowNodeQueued) {
+		(investigateRows[0].Status != RunflowNodeRunning && investigateRows[0].Status != RunflowNodePending) {
 		t.Fatalf("investigate mid-run rows = %+v, want one queued/running row", investigateRows)
 	}
 

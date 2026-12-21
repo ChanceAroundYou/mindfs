@@ -78,16 +78,6 @@ func (s *ActivityService) applyRouteResumeRun(ctx context.Context, decision *Rou
 		}
 		return r.ResumeSelectedNode(ctx, decision.RootID, decision.TaskID, action)
 	}
-	// paused 任务必须先补回被暂停打断的 attempt；Service.Resume 负责这一步。
-	// 非 paused 的停住 Run 仍走原来的唤醒语义（也保住单测里的唤醒端口）。
-	if s.taskMover != nil && s.tasks != nil {
-		if task, err := s.tasks.GetTask(ctx, decision.TaskID); err == nil && task.Status == StatusPaused {
-			if _, err := s.taskMover.Resume(ctx, MoveInput{RootID: decision.RootID, TaskID: decision.TaskID, Reason: supervisionResumeReason}); err != nil {
-				return fmt.Errorf("resume run: %w", err)
-			}
-			return nil
-		}
-	}
 	if s.runResumer == nil {
 		return errors.New("resume_run is not available: run resumer not configured")
 	}
@@ -118,7 +108,7 @@ func (s *ActivityService) applyRouteEscalate(ctx context.Context, decision *Rout
 	if _, err := s.applyVisibleSystemRow(ctx, activity); err != nil {
 		return err
 	}
-	return s.parkTaskWaitingUser(ctx, decision.TaskID)
+	return s.parkTaskPending(ctx, decision.TaskID)
 }
 
 // applyRouteCancelNode 取消一个节点。取消保留 worktree 与会话，下游按跳过语义
@@ -222,18 +212,18 @@ func (s *ActivityService) applyVisibleSystemRow(ctx context.Context, activity *T
 	return created, nil
 }
 
-// parkTaskWaitingUser 把仍停在执行/失败态的任务放回待审核；已是待审核、终态
+// parkTaskPending 把仍停在执行/失败态的任务放回 pending（待处理）；已是 pending、终态
 // 或暂停的任务不改（暂停是操作员状态）。
-func (s *ActivityService) parkTaskWaitingUser(ctx context.Context, taskID string) error {
+func (s *ActivityService) parkTaskPending(ctx context.Context, taskID string) error {
 	task, err := s.tasks.GetTask(ctx, taskID)
 	if err != nil {
 		return err
 	}
 	switch task.Status {
-	case StatusWaitingUser, StatusCancelled, StatusSuccess, StatusPaused:
+	case StatusPending, StatusCancelled, StatusSuccess:
 		return nil
 	}
-	return s.tasks.UpdateTaskStatus(ctx, taskID, StatusWaitingUser, false)
+	return s.tasks.UpdateTaskStatus(ctx, taskID, StatusPending, false)
 }
 
 func (s *ActivityService) applyRouteRetryNode(ctx context.Context, decision *RouterDecision, action RouterAction) error {

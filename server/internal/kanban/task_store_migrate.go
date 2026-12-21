@@ -304,10 +304,8 @@ func (s *TaskStore) migrateSchema() error {
 	if err := s.retireAuxFlagColumns(); err != nil {
 		return err
 	}
-	// 旧数据：颓废状态归入新模型（queued→pending）。
-	if _, err := s.db.Exec(`UPDATE tasks SET status = 'pending' WHERE status = 'queued'`); err != nil {
-		return err
-	}
+	// 旧数据的状态归一（queued/paused/waiting_user/fail 及节点退役状态）统一
+	// 由 migrateTaskNodeStates 处理，见 task_store_state_migration.go。
 	if err := s.backfillTaskNumbers(); err != nil {
 		return err
 	}
@@ -400,7 +398,13 @@ func (s *TaskStore) migrateSchema() error {
 	if err := recordSchemaMigration(s.db, schemaStepPendingAsks); err != nil {
 		return err
 	}
-	return s.retireOutboxTables()
+	if err := s.retireOutboxTables(); err != nil {
+		return err
+	}
+	// 状态收敛迁移放最后：runflow_nodes/runflows 表与 pending_reason 列此时
+	// 都已就绪，且每次启动幂等重跑。实现见 task_store_state_migration.go。
+	// drill 模式（keepLegacyOutbox）跳过：演练的职责是分类报告，不是改写存量。
+	return s.migrateTaskNodeStates()
 }
 
 func (s *TaskStore) backfillTaskNumbers() error {

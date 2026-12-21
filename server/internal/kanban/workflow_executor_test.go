@@ -72,7 +72,7 @@ func newWorkflowAttemptFixture(t *testing.T, taskID, runID string) (*TaskStore, 
 }
 
 func attemptRunflowNode(runID string) RunflowNode {
-	return RunflowNode{ID: "nr-build-1", RunID: runID, NodeID: "build", LoopPath: "", Iteration: 1, Status: RunflowNodeQueued}
+	return RunflowNode{ID: "nr-build-1", RunID: runID, NodeID: "build", LoopPath: "", Iteration: 1, Status: RunflowNodePending}
 }
 
 func TestWorkflowNodeAttemptFailingRunnerProjectsFail(t *testing.T) {

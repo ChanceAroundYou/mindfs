@@ -21,7 +21,7 @@ func TestTaskStoreCardPromptsSeparateRouterAskFromWorkerAsk(t *testing.T) {
 
 	for _, id := range []string{"task-router", "task-worker"} {
 		if _, err := store.CreateTask(ctx,
-			Task{ID: id, RootID: root.ID, Name: id, Status: StatusWaitingUser},
+			Task{ID: id, RootID: root.ID, Name: id, Status: StatusPending},
 			TaskEvent{ID: id + "-created", TaskID: id, Type: "created"}); err != nil {
 			t.Fatalf("CreateTask(%s): %v", id, err)
 		}
@@ -180,7 +180,7 @@ func TestTaskStoreCardPromptsDropAnsweredRouterAsk(t *testing.T) {
 	}
 	ctx := context.Background()
 	if _, err := store.CreateTask(ctx,
-		Task{ID: "task-1", RootID: root.ID, Status: StatusWaitingUser},
+		Task{ID: "task-1", RootID: root.ID, Status: StatusPending},
 		TaskEvent{ID: "task-1-created", TaskID: "task-1", Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
@@ -213,7 +213,7 @@ func TestTaskStorePendingApprovalCoversHumanGate(t *testing.T) {
 	base := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
 	for _, id := range []string{"task-gate", "task-plain"} {
 		if _, err := store.CreateTask(ctx,
-			Task{ID: id, RootID: root.ID, Name: id, Status: StatusWaitingUser},
+			Task{ID: id, RootID: root.ID, Name: id, Status: StatusPending},
 			TaskEvent{ID: id + "-created", TaskID: id, Type: "created"}); err != nil {
 			t.Fatalf("CreateTask(%s): %v", id, err)
 		}

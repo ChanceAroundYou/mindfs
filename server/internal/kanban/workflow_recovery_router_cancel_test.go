@@ -62,7 +62,7 @@ func TestStartupRecoveryReplaysInterruptedRouterCancelRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if task.Status != StatusWaitingUser {
+	if task.Status != StatusPending {
 		t.Fatalf("task status = %q, want waiting_user", task.Status)
 	}
 	activity, err := acts.Get(ctx, "act-cancel")

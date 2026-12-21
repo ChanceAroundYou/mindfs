@@ -62,7 +62,7 @@ func TestRetryRefusesUnknownNodeWhoseSessionIsStillRunning(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reload original: %v", err)
 	}
-	if _, err := store.MarkRunflowNodeUnknown(ctx, claimed, "startup_ambiguous_side_effect"); err != nil {
+	if _, err := store.MarkRunflowNodeRecoveryPending(ctx, claimed, "startup_ambiguous_side_effect"); err != nil {
 		t.Fatalf("mark unknown: %v", err)
 	}
 
@@ -98,7 +98,7 @@ func TestRetryConvergedTerminalAttemptIsRefusedWithoutDuplicateLedger(t *testing
 	if err != nil {
 		t.Fatalf("reload original: %v", err)
 	}
-	if _, err := store.MarkRunflowNodeUnknown(ctx, claimed, "startup_ambiguous_side_effect"); err != nil {
+	if _, err := store.MarkRunflowNodeRecoveryPending(ctx, claimed, "startup_ambiguous_side_effect"); err != nil {
 		t.Fatalf("mark unknown: %v", err)
 	}
 	claimed = latestAttemptRow(t, store, run.ID, original.NodeID)
@@ -111,14 +111,14 @@ func TestRetryConvergedTerminalAttemptIsRefusedWithoutDuplicateLedger(t *testing
 	if next.ID != claimed.ID || next.ExecutionGen != claimed.ExecutionGen+1 {
 		t.Fatal("retry lost node identity")
 	}
-	if changed, err := store.MarkRunflowNodeUnknown(ctx, next, "seed"); err != nil || !changed {
+	if changed, err := store.MarkRunflowNodeRecoveryPending(ctx, next, "seed"); err != nil || !changed {
 		t.Fatalf("mark new execution: %v", err)
 	}
 	before := retryEventCount(t, store, run.ID)
 	if _, won, err := store.CreateRetryRunflowNode(ctx, run, claimed); won || !errors.Is(err, ErrRunflowNodeNotActionable) {
 		t.Fatalf("obsolete execution requeued: %v", err)
 	}
-	if got := latestAttemptRow(t, store, run.ID, original.NodeID); got.ExecutionGen != next.ExecutionGen || got.Status != RunflowNodeUnknown {
+	if got := latestAttemptRow(t, store, run.ID, original.NodeID); got.ExecutionGen != next.ExecutionGen || got.Status != RunflowNodePending {
 		t.Fatal("stale retry altered node")
 	}
 	if after := retryEventCount(t, store, run.ID); after != before {

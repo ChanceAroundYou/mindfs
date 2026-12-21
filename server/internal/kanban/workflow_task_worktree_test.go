@@ -245,7 +245,7 @@ func TestNestedWorktreesMergeNodeIntoTaskTreeThenTaskTreeIntoMain(t *testing.T) 
 	}
 
 	nr, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, RunflowNode{
-		ID: "nr-nested", RunID: run.ID, NodeID: "build", Status: RunflowNodeQueued,
+		ID: "nr-nested", RunID: run.ID, NodeID: "build", Status: RunflowNodePending,
 	})
 	if err != nil {
 		t.Fatalf("RunWorkflowNodeAttempt: %v", err)
@@ -343,7 +343,7 @@ func TestIndependentNodeWithoutCommitsStillDeletesBranch(t *testing.T) {
 	}
 	svc.SetWorkflowNodeRunner(&scriptedWorkflowNodeRunner{})
 	nr, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, RunflowNode{
-		ID: "nr-no-commit", RunID: run.ID, NodeID: "build", Status: RunflowNodeQueued,
+		ID: "nr-no-commit", RunID: run.ID, NodeID: "build", Status: RunflowNodePending,
 	})
 	if err != nil || nr.Status != RunflowNodeSuccess {
 		t.Fatalf("node = %#v err=%v, want success", nr, err)

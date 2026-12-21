@@ -75,7 +75,7 @@ func TestWorkflowContinueKeepsOriginalSession(t *testing.T) {
 	if retried.SessionKey != "wf-session-orig" {
 		t.Fatalf("reopened session = %q, want the original session kept", retried.SessionKey)
 	}
-	if retried.Status != RunflowNodeQueued {
+	if retried.Status != RunflowNodePending {
 		t.Fatalf("reopened status = %q, want queued", retried.Status)
 	}
 

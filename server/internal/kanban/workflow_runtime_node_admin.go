@@ -280,9 +280,10 @@ func setGraphNodeParam(graph *WorkflowDefinition, nodeID, key, value string) {
 }
 
 // runflowNodeInFlight 报告某节点的唯一行是否还在跑（运行中不切换的唯一依据）。
+// 普通 pending（还没跑）也算在飞；停在等待/待核实的行由各自动词处理。
 func runflowNodeInFlight(rows []RunflowNode, nodeID string) bool {
 	latest, ok := latestTopLevelRow(rows, nodeID)
-	return ok && (latest.Status == RunflowNodeQueued || latest.Status == RunflowNodeRunning)
+	return ok && (latest.Status == RunflowNodeRunning || (latest.Status == RunflowNodePending && latest.PendingReason == ""))
 }
 
 // runflowNodeStarted 报告某节点是否已经跑过（跳过只用于真正没跑过的节点）。

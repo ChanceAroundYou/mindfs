@@ -32,7 +32,7 @@ func TestTaskStoreDeleteTaskRemovesCardAndItsRows(t *testing.T) {
 	seeded, err := store.CreateTask(ctx, Task{
 		ID:        "keep-me-company",
 		RootID:    "test",
-		Status:    StatusWaitingUser,
+		Status:    StatusPending,
 		CreatedAt: now,
 		UpdatedAt: now,
 	}, TaskEvent{})
@@ -42,7 +42,7 @@ func TestTaskStoreDeleteTaskRemovesCardAndItsRows(t *testing.T) {
 	doomed, err := store.CreateTask(ctx, Task{
 		ID:        "doomed",
 		RootID:    "test",
-		Status:    StatusWaitingUser,
+		Status:    StatusPending,
 		CreatedAt: now,
 		UpdatedAt: now,
 	}, TaskEvent{ID: "evt-doomed-1", TaskID: "doomed", Type: "created"})
@@ -254,7 +254,7 @@ func TestServiceDeleteTaskRefusesWhileRunning(t *testing.T) {
 
 	// ② 状态已经落回 waiting_user，但会话还在回复：探针说了算。
 	// 只看 task.Status 会漏掉「agent 刚起、状态还没落库」那个窗口。
-	task.Status = StatusWaitingUser
+	task.Status = StatusPending
 	task.MainSessionKey = "sess-live"
 	if err := store.UpdateTask(ctx, task); err != nil {
 		t.Fatal(err)

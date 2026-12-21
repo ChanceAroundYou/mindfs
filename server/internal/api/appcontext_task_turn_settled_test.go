@@ -91,7 +91,7 @@ func TestEndSessionTurnReopenedWorker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	node, ok, err := store.ClaimRunflowNode(ctx, kanban.RunflowNode{ID: "nr-fix", NodeID: "fix", RunID: run.ID, Status: kanban.RunflowNodeQueued, SessionKey: key})
+	node, ok, err := store.ClaimRunflowNode(ctx, kanban.RunflowNode{ID: "nr-fix", NodeID: "fix", RunID: run.ID, Status: kanban.RunflowNodePending, SessionKey: key})
 	if err != nil || !ok {
 		t.Fatalf("claim: %v %v", ok, err)
 	}
@@ -114,7 +114,7 @@ func TestEndSessionTurnReopenedWorker(t *testing.T) {
 	if err := store.BeginRunflowNode(ctx, next, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, err := store.ClaimRunflowNode(ctx, kanban.RunflowNode{ID: "nr-verify", NodeID: "verify", RunID: run.ID, Status: kanban.RunflowNodeQueued, SessionKey: key}); err != nil || !ok {
+	if _, ok, err := store.ClaimRunflowNode(ctx, kanban.RunflowNode{ID: "nr-verify", NodeID: "verify", RunID: run.ID, Status: kanban.RunflowNodePending, SessionKey: key}); err != nil || !ok {
 		t.Fatalf("sibling: %v %v", ok, err)
 	}
 	second := app.SetSessionPendingReply(rootID, key, "fix", "second")

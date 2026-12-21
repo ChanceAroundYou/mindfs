@@ -47,7 +47,7 @@ func TestWorkflowAgentNodeUsesWorkflowRunner(t *testing.T) {
 		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	node := run.Graph.Nodes[0]
-	runflowNode := RunflowNode{ID: "nr-build", RunID: run.ID, NodeID: "build", LoopPath: "l/2", Iteration: 1, Status: RunflowNodeQueued}
+	runflowNode := RunflowNode{ID: "nr-build", RunID: run.ID, NodeID: "build", LoopPath: "l/2", Iteration: 1, Status: RunflowNodePending}
 
 	wf := &fakeWorkflowNodeRunner{result: WorkflowNodeResult{Outcome: WorkflowNodeDone, Output: map[string]any{"summary": "ok"}}}
 	svc := NewService(nil)
@@ -96,7 +96,7 @@ func TestWorkflowNodeExplicitNewSessionOverridesSpecifiedPolicy(t *testing.T) {
 		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	node := run.Graph.Nodes[0]
-	runflowNode := RunflowNode{ID: "nr-new-session", RunID: run.ID, NodeID: "build", Status: RunflowNodeQueued,
+	runflowNode := RunflowNode{ID: "nr-new-session", RunID: run.ID, NodeID: "build", Status: RunflowNodePending,
 		Input: map[string]any{workflowNodeSessionModeKey: RouterSessionModeNew}}
 	wf := &fakeWorkflowNodeRunner{result: WorkflowNodeResult{Outcome: WorkflowNodeDone, Output: map[string]any{"summary": "ok"}}}
 	svc := NewService(nil)

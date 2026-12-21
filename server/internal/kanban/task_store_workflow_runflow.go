@@ -206,7 +206,7 @@ func (s *TaskStore) editRunflowGraph(ctx context.Context, runID string, baseRevi
 			editable[node.ID] = true
 			continue
 		}
-		if row, ok := latestByNode[node.ID]; ok && runflowEditReopenable(row.Status) {
+		if row, ok := latestByNode[node.ID]; ok && runflowEditReopenable(row) {
 			editable[node.ID] = true
 			continue
 		}

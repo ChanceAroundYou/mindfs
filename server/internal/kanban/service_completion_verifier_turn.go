@@ -297,7 +297,7 @@ func (s *Service) completionVerifierStaleReason(ctx context.Context, store *Task
 		return "", err
 	}
 	switch fresh.Status {
-	case StatusSuccess, StatusFail, StatusCancelled:
+	case StatusSuccess, StatusCancelled:
 		return "任务已经结束（" + fresh.Status + "）", nil
 	}
 	if run == nil {
@@ -330,13 +330,13 @@ func (s *Service) markVerifierVerdictStale(ctx context.Context, store *TaskStore
 		decision.ID, ActivitySeverityInfo, ActivityClassDiagnostic)
 }
 
-// parkForUser 把非终态任务放回 waiting_user；终态（含已收尾）不动。
+// parkForUser 把非终态任务放回 pending（待人处理）；终态（含已收尾）不动。
 func (s *Service) parkForUser(ctx context.Context, store *TaskStore, task Task) {
 	switch task.Status {
-	case StatusSuccess, StatusFail, StatusCancelled:
+	case StatusSuccess, StatusCancelled:
 		return
 	}
-	if err := store.UpdateTaskStatus(ctx, task.ID, StatusWaitingUser, false); err != nil {
+	if err := store.UpdateTaskStatus(ctx, task.ID, StatusPending, false); err != nil {
 		log.Printf("[completion-verifier] task=%s park status: %v", task.ID, err)
 	}
 }

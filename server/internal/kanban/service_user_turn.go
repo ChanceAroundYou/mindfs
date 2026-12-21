@@ -12,7 +12,7 @@ import (
 // 为什么必须在这里而不仅靠 CreateRunflowAndSetEngine 的绑定守卫：
 //   - 绑定守卫只会拒绝（ErrTaskAlreadyWorkflow），用户看到的是「task already
 //     migrated」这种实现细节，而不是「等这一轮结束」；
-//   - 任务处于 waiting_user / 终态时，新建 Run 根本不会报错，driver 也会在
+//   - 任务处于终态时，新建 Run 根本不会报错，driver 也会在
 //     AdvanceRunflow 的终态闸门直接返回 —— 结果是一条永远 pending 的僵尸
 //     Run，用户等不到任何回复（2026-11-14 隔离实例实测）。
 var (
@@ -25,8 +25,6 @@ var (
 	// ErrTaskClosed 表示任务已进入终态。继续对话需要新建任务；这里显式拒绝，
 	// 不建一条 driver 永远不会推进的 Run。
 	ErrTaskClosed = errors.New("任务已结束，要开始新一轮请新建任务")
-	// ErrTaskPaused 表示任务被暂停。暂停是操作员状态，不能靠发消息隐式恢复。
-	ErrTaskPaused = errors.New("任务已暂停，请先点「继续」")
 )
 
 // PrepareNewUserTurn implements ActivityRunLifecycle.
@@ -49,8 +47,6 @@ func (s *Service) PrepareNewUserTurn(ctx context.Context, task Task, supersede b
 	switch {
 	case isTerminalStatus(current.Status):
 		return ErrTaskClosed
-	case current.Status == StatusPaused:
-		return ErrTaskPaused
 	}
 	run, found, err := s.runflowForTask(ctx, store, current.ID)
 	if err != nil || !found || run == nil {
@@ -144,11 +140,12 @@ func waitingHumanGate(run *Runflow, runflowNodes []RunflowNode) (string, bool) {
 		return "", false
 	}
 	latest := latestRunflowNodeStatus(runflowNodes)
+	reasons := latestRunflowNodePendingReasons(runflowNodes)
 	for _, node := range run.Graph.Nodes {
 		if node.Kind != NodeKindHumanGate {
 			continue
 		}
-		if effectiveNodeStatus(node.ID, run.NodeStates, latest[node.ID]) != RunflowNodeWaitingUser {
+		if status := effectiveNodeStatus(node.ID, run.NodeStates, latest[node.ID]); status != RunflowNodePending || !workflowNodeAwaitingUser(reasons[node.ID]) {
 			continue
 		}
 		prompt := ""
@@ -203,9 +200,9 @@ func workflowNodeStateTerminal(state string) bool {
 	case RunflowNodeSuccess, RunflowNodeFail, RunflowNodeSkipped, RunflowNodeCancelled:
 		return true
 	default:
-		// unknown / waiting_user / running / queued / pending 都还不是终态：
-		// 被取代时必须冻结成 cancelled，否则 ProjectStatusFromRun 仍会报
-		// waiting_user / running，绑定守卫继续拒绝下一条留言。
+		// running / pending（含 parked 与 recovery-pending）都还不是终态：
+		// 被取代时必须冻结成 cancelled，否则投影仍会报 running，
+		// 绑定守卫继续拒绝下一条留言。
 		return false
 	}
 }

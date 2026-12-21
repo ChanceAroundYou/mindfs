@@ -310,7 +310,7 @@ func TestActivityService_NewMessageSupersedesWaitingRun(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
 	f.wireRunLifecycle(t)
-	oldRun, oldReply := f.seedRunState(t, RunflowNodeUnknown, RunflowNodeUnknown, StatusWaitingUser)
+	oldRun, oldReply := f.seedRunState(t, RunflowNodePending, RunflowNodePending, StatusPending)
 
 	_, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "换个方法再试", CommentWorkflowChoiceEmpty, nil, TurnSelection{})
 	if err != nil {
@@ -350,7 +350,7 @@ func TestActivityService_NewMessageSupersedesWaitingRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if task.Status == StatusWaitingUser || isTerminalStatus(task.Status) {
+	if isTerminalStatus(task.Status) {
 		t.Fatalf("task status = %q, want a fresh, drivable status", task.Status)
 	}
 	engine, err := taskEngineOf(ctx, f.tasks.db, "task-1")
@@ -390,7 +390,7 @@ func TestActivityService_NewMessageAfterCompletedRunStartsFreshTurn(t *testing.T
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if settled.Status != StatusWaitingUser || !strings.Contains(settled.ResultSummary, "转述摘要尚未生成") {
+	if settled.Status != StatusPending || !strings.Contains(settled.ResultSummary, "转述摘要尚未生成") {
 		t.Fatalf("settled task = %#v, want waiting_user carrying the relay notice", settled)
 	}
 
@@ -434,7 +434,7 @@ func TestActivityService_NewMessageAfterCompletedRunStartsFreshTurn(t *testing.T
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if task.Status == StatusWaitingUser || isTerminalStatus(task.Status) {
+	if isTerminalStatus(task.Status) {
 		t.Fatalf("task status = %q, want a fresh, drivable status", task.Status)
 	}
 	engine, err := taskEngineOf(ctx, f.tasks.db, "task-1")

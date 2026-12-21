@@ -126,7 +126,7 @@ func TestEventBriefFailedError(t *testing.T) {
 	f.addRun(t, "task-1", "run-failed", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeFail})
 	f.addRunflowNode(t, RunflowNode{ID: "nr-failed-1", RunID: "run-failed", NodeID: "agent-1",
 		Status: RunflowNodeFail, Output: map[string]any{"error": "编译失败：unused import"}})
-	f.setTaskStatus(t, "task-1", StatusFail)
+	f.setTaskStatus(t, "task-1", StatusCancelled)
 	ev := RouterEvent{
 		ID: "revt-failed", RootID: f.root.ID, TaskID: "task-1", RunID: "run-failed",
 		Kind: RouterEventRunFailed, TurnID: "revt-turn:failed", UserActivityID: user, Attempt: 2,
@@ -156,10 +156,10 @@ func TestEventBriefGateWaiting(t *testing.T) {
 	ctx := context.Background()
 	f, user := eventBriefFixture(t)
 	f.addRun(t, "task-1", "run-gate", WorkflowTriggeredByUser, map[string]string{
-		"agent-1": RunflowNodeSuccess, "gate-1": RunflowNodeWaitingUser,
+		"agent-1": RunflowNodeSuccess, "gate-1": RunflowNodePending,
 	})
-	f.addRunflowNode(t, RunflowNode{ID: "nr-gate-1", RunID: "run-gate", NodeID: "gate-1", Status: RunflowNodeWaitingUser})
-	f.setTaskStatus(t, "task-1", StatusWaitingUser)
+	f.addRunflowNode(t, RunflowNode{ID: "nr-gate-1", RunID: "run-gate", NodeID: "gate-1", Status: RunflowNodePending})
+	f.setTaskStatus(t, "task-1", StatusPending)
 	ev := RouterEvent{
 		ID: "revt-gate", RootID: f.root.ID, TaskID: "task-1", RunID: "run-gate",
 		Kind: RouterEventGateWaiting, TurnID: "revt-turn:gate", UserActivityID: user, Attempt: 1,
@@ -175,7 +175,7 @@ func TestEventBriefGateWaiting(t *testing.T) {
 		t.Fatalf("evidence.run_status = %q, want gate_waiting", brief.Evidence.RunStatus)
 	}
 	node, ok := evidenceNodesByID(brief)["gate-1"]
-	if !ok || node.Status != RunflowNodeWaitingUser {
+	if !ok || node.Status != RunflowNodePending {
 		t.Fatalf("gate evidence = %#v (all=%#v), want a waiting_user node", node, brief.Evidence.Nodes)
 	}
 	if node.Kind != NodeKindHumanGate {

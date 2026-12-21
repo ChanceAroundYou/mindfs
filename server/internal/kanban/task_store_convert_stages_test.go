@@ -211,7 +211,7 @@ func TestLegacyImportRunDoesNotBlockNewRunOrRecovery(t *testing.T) {
 		{ID: "sr-wait-0", StageIndex: 0, StageName: "任务输入", Role: RoleUser, Status: legacyStageStatusSuccess, Input: "继续"},
 		{ID: "sr-wait-1", StageIndex: 1, StageName: "方案", Role: RoleAgent, Status: legacyStageStatusRunning, SessionKey: "sess-running"},
 	}
-	seedLegacyStageTask(t, store, "task-history-running", StatusWaitingUser, stages, runs)
+	seedLegacyStageTask(t, store, "task-history-running", "waiting_user", stages, runs)
 	if _, err := ConvertStagesToConversation(ctx, store.db, StageConversionOptions{SkipLogFile: true}); err != nil {
 		t.Fatalf("convert: %v", err)
 	}

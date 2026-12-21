@@ -17,7 +17,7 @@ func TestPostCommentDoesNotDirectlyDeliverToWaitingNode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("original node run: %v", err)
 	}
-	if orig.Status != RunflowNodeWaitingUser {
+	if orig.Status != RunflowNodePending {
 		t.Fatalf("original status = %q, want waiting_user", orig.Status)
 	}
 

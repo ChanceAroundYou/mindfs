@@ -401,16 +401,16 @@ func (s *Service) scanRouterEventSourcesBounded(ctx context.Context, rootID stri
 	// substr(...,1,19) 抹掉 RFC3339Nano 的小数位：字符串比较在整秒边界上必须
 	// 同精度，否则 '...:00.5Z' < '...:00Z' 这类比较会把候选排错序。
 	cutoff := now.Add(-window).UTC().Format(routerCoordinateSQLTimeLayout)
-	// open = 还没进终态：queued/running/waiting_user 的节点都可能继续推进，
+	// open = 还没进终态：pending/running 的节点都可能继续推进，
 	// 所以它的 Run 必须留在候选集里、不按 updated_at 丢弃。
 	rows, err := store.db.QueryContext(ctx, `
 SELECT r.id FROM runflows r JOIN tasks t ON t.id = r.task_id
 WHERE t.root_id = ?
   AND t.archived_at = ''
   AND (substr(r.updated_at, 1, 19) >= ?
-       OR EXISTS (SELECT 1 FROM runflow_nodes n WHERE n.run_id = r.id AND n.status IN (?, ?, ?)))
+       OR EXISTS (SELECT 1 FROM runflow_nodes n WHERE n.run_id = r.id AND n.status IN (?, ?)))
 ORDER BY r.created_at ASC, r.id ASC`,
-		rootID, cutoff, RunflowNodeQueued, RunflowNodeRunning, RunflowNodeWaitingUser)
+		rootID, cutoff, RunflowNodePending, RunflowNodeRunning)
 	if err != nil {
 		return result, err
 	}

@@ -49,7 +49,7 @@ func (s *TaskStore) CancelRunflowNodeProjected(ctx context.Context, run *Runflow
 	stamp := now.Format(time.RFC3339Nano)
 	res, err := tx.ExecContext(ctx,
 		`UPDATE runflow_nodes SET status=?, finished_at=?, output_json=?, updated_at=? WHERE id=? AND status IN (?,?)`,
-		RunflowNodeCancelled, stamp, outputJSON, stamp, n.ID, RunflowNodeQueued, RunflowNodeRunning)
+		RunflowNodeCancelled, stamp, outputJSON, stamp, n.ID, RunflowNodePending, RunflowNodeRunning)
 	if err != nil {
 		return false, err
 	}

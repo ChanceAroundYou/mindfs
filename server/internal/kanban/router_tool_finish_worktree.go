@@ -46,7 +46,7 @@ func (e *routerToolEnv) finishWorktreeTool() RouterToolSpec {
 			if !briefTask.CreateWorktree {
 				return "该任务没有 worktree", nil
 			}
-			if briefTask.Status == StatusRunning || briefTask.Status == StatusPaused {
+			if briefTask.Status == StatusRunning {
 				return "", errors.New("finish_worktree: 任务仍在运行，不能收尾")
 			}
 			if mode == "status" {

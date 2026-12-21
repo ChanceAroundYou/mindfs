@@ -10,11 +10,11 @@ import (
 // 几百毫秒内再次 429，两次重试预算就此烧光，之后整轮只能停给用户。所以这类失败改为
 // 把节点挂到重置时刻（NotBefore），由 coordinate 每拍扫描唤醒；挂起不消耗重试预算。
 
-// runflowNodeHoldUntil 报告这一行是否仍处在挂起窗口内。空值、非法时间、非 queued 行
+// runflowNodeHoldUntil 报告这一行是否仍处在挂起窗口内。空值、非法时间、非 pending 行
 // 都算「没有挂起」——已经跑过或已经失败的行不受影响。
 func runflowNodeHoldUntil(nr RunflowNode) (time.Time, bool) {
 	raw := strings.TrimSpace(nr.NotBefore)
-	if raw == "" || nr.Status != RunflowNodeQueued {
+	if raw == "" || nr.Status != RunflowNodePending {
 		return time.Time{}, false
 	}
 	at, err := time.Parse(time.RFC3339, raw)
@@ -86,7 +86,7 @@ func inQuotaHoldWindow(at, now time.Time) bool {
 
 // releaseDueNodeHolds 清掉到期的挂起并返回可以唤醒的 RunID。终态任务不唤醒：
 // 用户已经取消或收尾的 Run 不能因为一行旧配额被拉回运行。调用方拿到 RunID 后
-// 走 WakeRunflow，driver 会把节点当普通 queued 行执行。
+// 走 WakeRunflow，driver 会把节点当普通 pending 行执行。
 func (s *Service) releaseDueNodeHolds(ctx context.Context, store *TaskStore, now time.Time) ([]string, error) {
 	rows, err := store.db.QueryContext(ctx, `
 		SELECT nr.id, nr.run_id, t.status
@@ -94,7 +94,7 @@ func (s *Service) releaseDueNodeHolds(ctx context.Context, store *TaskStore, now
 		JOIN runflows wr ON wr.id = nr.run_id
 		JOIN tasks t ON t.id = wr.task_id
 		WHERE nr.not_before <> '' AND nr.status = ? AND nr.not_before <= ?
-		ORDER BY nr.run_id, nr.id`, RunflowNodeQueued, now.UTC().Format(time.RFC3339))
+		ORDER BY nr.run_id, nr.id`, RunflowNodePending, now.UTC().Format(time.RFC3339))
 	if err != nil {
 		return nil, err
 	}

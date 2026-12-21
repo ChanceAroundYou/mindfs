@@ -133,8 +133,9 @@ func supervisionEvidenceFailedNodes(ctx context.Context, store *TaskStore, run *
 		if !ok {
 			continue
 		}
-		switch nr.Status {
-		case RunflowNodeFail, RunflowNodeUnknown, RunflowNodeWaitingUser:
+		switch {
+		case nr.Status == RunflowNodeFail:
+		case nr.Status == RunflowNodePending && (nr.PendingReason == RunflowNodePendingReasonRecoveryRequired || workflowNodeAwaitingUser(nr.PendingReason)):
 		default:
 			continue
 		}
@@ -145,6 +146,7 @@ func supervisionEvidenceFailedNodes(ctx context.Context, store *TaskStore, run *
 			RunflowNodeID: nr.ID,
 			NodeKind:      node.Kind,
 			Status:        nr.Status,
+			PendingReason: nr.PendingReason,
 			FailureKind:   SupervisionFailureEvidenceFailed,
 			Summary:       truncateRouterText(item.Detail, 240),
 		}

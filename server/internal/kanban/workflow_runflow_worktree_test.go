@@ -17,7 +17,7 @@ func prepareLeaseAttempt(t *testing.T, svc *Service, store *TaskStore, run *Runf
 	t.Helper()
 	ctx := context.Background()
 	claimed, won, err := store.ClaimRunflowNode(ctx, RunflowNode{
-		ID: runflowNodeID, RunID: run.ID, NodeID: node.ID, Status: RunflowNodeQueued,
+		ID: runflowNodeID, RunID: run.ID, NodeID: node.ID, Status: RunflowNodePending,
 	})
 	if err != nil {
 		t.Fatalf("ClaimRunflowNode %s: %v", runflowNodeID, err)
@@ -31,7 +31,7 @@ func prepareLeaseAttempt(t *testing.T, svc *Service, store *TaskStore, run *Runf
 		}
 		if _, err := store.db.ExecContext(ctx,
 			`UPDATE runflow_nodes SET status=?, execution_gen=execution_gen+1 WHERE id=?`,
-			RunflowNodeQueued, existing.ID); err != nil {
+			RunflowNodePending, existing.ID); err != nil {
 			t.Fatalf("reset node row: %v", err)
 		}
 		claimed, err = store.RunflowNodeByKey(ctx, run.ID, node.ID, "", 0)

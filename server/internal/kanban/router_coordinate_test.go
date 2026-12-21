@@ -26,7 +26,7 @@ func newCoordinateFixture(t *testing.T, mode RouterMode) *coordinateFixture {
 	// 后台第一拍巡检会把它判成孤儿并真的跑一轮（巡检回合现在允许没有来源留言），
 	// 那轮会多消耗一次模型调用、多写一条决策，与用例要测的事件抢断言。需要
 	// running 的用例在起完 fixture 后自己 setTaskStatus。
-	f.setTaskStatus(t, "task-1", StatusWaitingUser)
+	f.setTaskStatus(t, "task-1", StatusPending)
 	f.svc.SetRouterConfig(RouterConfig{Mode: mode, IdleClose: time.Hour})
 	agent := &scriptedRouterAgent{}
 	f.svc.SetRouterAgent(agent)

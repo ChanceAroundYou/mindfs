@@ -39,13 +39,13 @@ func TestBriefNodeCardPrefersRunflowNodeOverStaleProjection(t *testing.T) {
 // 投影仍是兜底证据：#86 的恢复补写只落在投影上，没有行可优先，丢掉它就又看不见了。
 func TestBriefNodeCardFallsBackToProjectionWithoutRunRow(t *testing.T) {
 	store, svc, run := briefFixture(t)
-	staleProjection(t, store, run.ID, map[string]string{"fix": RunflowNodeUnknown})
+	staleProjection(t, store, run.ID, map[string]string{"fix": RunflowNodePending})
 	brief := buildDeliveryBrief(t, store, svc, StatusRunning)
 
-	if card := briefNodeCard(t, brief, "fix"); card.Status != RunflowNodeUnknown {
+	if card := briefNodeCard(t, brief, "fix"); card.Status != RunflowNodePending {
 		t.Fatalf("node card status = %q, want unknown: with no run row the projection is the only evidence", card.Status)
 	}
-	if got := brief.LatestRun.NodeSummary[RunflowNodeUnknown]; got != 1 {
+	if got := brief.LatestRun.NodeSummary[RunflowNodePending]; got != 1 {
 		t.Fatalf("node_summary.unknown = %d, want 1", got)
 	}
 }

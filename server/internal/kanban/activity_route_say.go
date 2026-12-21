@@ -154,7 +154,7 @@ func (s *ActivityService) applyRouteSay(
 	if act.RunID == "" && decision.TriggerKind == RouterTriggerUserMessage {
 		// 这一轮已经回了话、又没有 Run 可投影任务头：任务必须停在「待审核」，
 		// 不能退回「未开始」（用户实测：#87 回复完成后卡片仍是未开始）。
-		s.markTurnTaskWaitingUser(ctx, task.ID)
+		s.markTurnTaskPending(ctx, task.ID)
 		if act.Purpose == "chat" && !decisionHasHandoff(decision) {
 			return s.tasks.recordReplySummaryIfActive(ctx, task.ID, body)
 		}

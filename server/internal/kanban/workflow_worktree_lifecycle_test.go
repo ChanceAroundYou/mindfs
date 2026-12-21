@@ -36,7 +36,7 @@ func TestRunflowNodePersistsWorktreeAssociationAcrossReopen(t *testing.T) {
 		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	claimed, won, err := store.ClaimRunflowNode(ctx, RunflowNode{
-		ID: "nr-persist", RunID: "run-persist", NodeID: "build", Status: RunflowNodeQueued,
+		ID: "nr-persist", RunID: "run-persist", NodeID: "build", Status: RunflowNodePending,
 		WorktreeID: "wt-node", WorktreePath: "/tmp/wt-node", WorktreeBranch: "task-9-node",
 	})
 	if err != nil || !won {
@@ -125,7 +125,7 @@ func TestRunflowNodeWorktreeColumnsMigrateExistingDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatalf("scan legacy row after migration: %v", err)
 	}
-	if got.Status != RunflowNodeQueued || got.WorktreeID != "" || got.WorktreePath != "" || got.WorktreeBranch != "" {
+	if got.Status != RunflowNodePending || got.WorktreeID != "" || got.WorktreePath != "" || got.WorktreeBranch != "" {
 		t.Fatalf("legacy row = %#v, want queued with empty worktree identity", got)
 	}
 }
@@ -247,7 +247,7 @@ func (f *workflowWorktreeFixture) beginRunflowNode(t *testing.T, id string) Runf
 	t.Helper()
 	ctx := context.Background()
 	claimed, won, err := f.store.ClaimRunflowNode(ctx, RunflowNode{
-		ID: id, RunID: f.run.ID, NodeID: f.node.ID, Status: RunflowNodeQueued,
+		ID: id, RunID: f.run.ID, NodeID: f.node.ID, Status: RunflowNodePending,
 	})
 	if err != nil || !won {
 		t.Fatalf("ClaimRunflowNode won=%v err=%v", won, err)
@@ -262,7 +262,7 @@ func (f *workflowWorktreeFixture) beginRunflowNode(t *testing.T, id string) Runf
 func (f *workflowWorktreeFixture) attempt(t *testing.T, runflowNodeID string) (RunflowNode, error) {
 	t.Helper()
 	return f.svc.RunWorkflowNodeAttempt(context.Background(), f.store, f.run, f.node, RunflowNode{
-		ID: runflowNodeID, RunID: f.run.ID, NodeID: f.node.ID, Status: RunflowNodeQueued,
+		ID: runflowNodeID, RunID: f.run.ID, NodeID: f.node.ID, Status: RunflowNodePending,
 	})
 }
 
@@ -361,7 +361,7 @@ func TestWorkflowNodeAttemptBranchConflictWaitsForUserAndKeepsOwner(t *testing.T
 	if !errors.Is(err, ErrWorktreeOwnerConflict) {
 		t.Fatalf("attempt err = %v, want ErrWorktreeOwnerConflict", err)
 	}
-	if got.Status != RunflowNodeWaitingUser {
+	if got.Status != RunflowNodePending {
 		t.Fatalf("node run status = %q, want waiting_user", got.Status)
 	}
 	if f.wf.runCalls != 0 {
@@ -388,7 +388,7 @@ func TestWorkflowNodeAttemptRetainsIndependentTree(t *testing.T) {
 		{"failure", func(f *workflowWorktreeFixture) { f.wf.errs = []error{errors.New("transport down")} }, RunflowNodeFail, true},
 		{"unknown", func(f *workflowWorktreeFixture) {
 			f.wf.outcomes = []WorkflowNodeResult{{Outcome: WorkflowNodeUnknown}}
-		}, RunflowNodeUnknown, false},
+		}, RunflowNodePending, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

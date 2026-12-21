@@ -107,7 +107,7 @@ func TestPauseResumeRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Pause: %v", err)
 	}
-	if paused.Task.Status != StatusPaused {
+	if paused.Task.Status != StatusPending {
 		t.Fatalf("status=%s, want paused", paused.Task.Status)
 	}
 	resumed, err := svc.Resume(ctx, MoveInput{RootID: root.ID, TaskID: d.Task.ID})

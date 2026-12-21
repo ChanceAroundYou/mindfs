@@ -41,7 +41,7 @@ func TestRouterEventSourcesScanDoesNotRewriteState(t *testing.T) {
 	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
 	f.addRun(t, "task-1", "run-old", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeFail})
 	f.markOwned(t, "task-1", "run-old", "decision-old")
-	f.setTaskStatus(t, "task-1", StatusFail)
+	f.setTaskStatus(t, "task-1", StatusCancelled)
 	f.addRun(t, "task-1", "run-new", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeRunning})
 	f.markOwned(t, "task-1", "run-new", "decision-new")
 	f.setTaskStatus(t, "task-1", StatusRunning)
@@ -76,11 +76,11 @@ func TestRouterEventSourcesCancelAndPauseProduceNoSettlement(t *testing.T) {
 	paused := newRouterEventFixture(t)
 	paused.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeRunning})
 	paused.markOwned(t, "task-1", "run-1", "decision-1")
-	paused.setTaskStatus(t, "task-1", StatusPaused)
+	paused.setTaskStatus(t, "task-1", StatusPending)
 	if res := paused.scan(t, now); len(res.Produced) != 0 {
 		t.Fatalf("paused run produced %+v, want none", res.Produced)
 	}
-	if task := paused.task(t, "task-1"); task.Status != StatusPaused {
+	if task := paused.task(t, "task-1"); task.Status != StatusPending {
 		t.Fatalf("paused task status = %q, scan must not revive it", task.Status)
 	}
 }

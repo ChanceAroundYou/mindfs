@@ -76,7 +76,7 @@ func (s *Service) BeginOutOfBandSessionTurn(ctx context.Context, rootID, session
 		return false
 	}
 	task, err := store.GetTask(ctx, taskID)
-	if err != nil || (task.Status != StatusWaitingUser && task.Status != StatusPending) {
+	if err != nil || task.Status != StatusPending {
 		return false
 	}
 	if err := store.UpdateTaskStatus(ctx, taskID, StatusRunning, false); err != nil {

@@ -76,8 +76,8 @@ func (s *TaskStore) DeliverActivityToRunflowNodeSession(ctx context.Context, tas
 
 	var n RunflowNode
 	if err := tx.QueryRowContext(ctx,
-		`SELECT id, run_id, node_id, status, session_key, binding_version FROM runflow_nodes WHERE id=?`,
-		runflowNodeID).Scan(&n.ID, &n.RunID, &n.NodeID, &n.Status, &n.SessionKey, &n.BindingVersion); err != nil {
+		`SELECT id, run_id, node_id, status, pending_reason, session_key, binding_version FROM runflow_nodes WHERE id=?`,
+		runflowNodeID).Scan(&n.ID, &n.RunID, &n.NodeID, &n.Status, &n.PendingReason, &n.SessionKey, &n.BindingVersion); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ContinueRequest{}, fmt.Errorf("%w: node run %s not found", ErrCommentTargetNotActive, runflowNodeID)
 		}
@@ -95,7 +95,12 @@ func (s *TaskStore) DeliverActivityToRunflowNodeSession(ctx context.Context, tas
 		if strings.TrimSpace(n.SessionKey) == "" {
 			return ContinueRequest{}, fmt.Errorf("%w: node %s is running but has no session yet", ErrCommentTargetNotActive, n.NodeID)
 		}
-	case RunflowNodePending, RunflowNodeQueued:
+	case RunflowNodePending:
+		// 等答复/审批与 recovery-parked 的行各有收口方（answer_ask / resume_node），
+		// 直接投递会把话塞进没人消费的队列 —— 与旧 waiting_user/unknown 同口径拒绝。
+		if workflowNodeAwaitingUser(n.PendingReason) || n.PendingReason == RunflowNodePendingReasonRecoveryRequired {
+			return ContinueRequest{}, fmt.Errorf("%w: node %s is pending (%s); settle it before sending", ErrCommentTargetNotActive, n.NodeID, n.PendingReason)
+		}
 		// 尚无会话的待运行节点也能持久排队：绑定保留在命名的尝试上，等它
 		// 真正启动并拿到会话后再由正常投递路径消费。
 	default:

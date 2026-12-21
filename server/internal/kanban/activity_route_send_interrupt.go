@@ -13,8 +13,8 @@ import (
 )
 
 // applyRouteSendToNode 按目标节点当前的真实状态处理 Router 写给节点的话：
-// running 排队（mode=interrupt 先打断当前回合）、pending/queued 入队并唤醒、
-// fail/unknown 沿原会话重试后入队；success/cancelled/waiting_user 等给出明确
+// running 排队（mode=interrupt 先打断当前回合）、pending 入队并唤醒；
+// fail/recovery-required 沿原会话重试后入队；success/cancelled 等给出明确
 // 修复路径，而不是假装送达。
 func (s *ActivityService) applyRouteSendToNode(
 	ctx context.Context,
@@ -60,11 +60,14 @@ func (s *ActivityService) applyRouteSendToNode(
 			return fmt.Errorf("send_to_node interrupt node %s: %w", nodeID, err)
 		}
 	}
-	switch row.Status {
-	case RunflowNodeRunning, RunflowNodePending, RunflowNodeQueued:
-		// 这些状态可直接绑定：running 立即进会话队列；pending/queued 先排队，
+	recovery := row.Status == RunflowNodePending && row.PendingReason == RunflowNodePendingReasonRecoveryRequired
+	switch {
+	case row.Status == RunflowNodePending && workflowNodeAwaitingUser(row.PendingReason):
+		return fmt.Errorf("send_to_node: node %s is waiting for the user; answer its pending Ask with the answer tool instead of sending a message", nodeID)
+	case row.Status == RunflowNodeRunning || (row.Status == RunflowNodePending && !recovery):
+		// 这些状态可直接绑定：running 立即进会话队列；pending 先排队，
 		// 等节点启动拿到会话后由正常投递路径消费。
-	case RunflowNodeFail, RunflowNodeUnknown:
+	case row.Status == RunflowNodeFail || recovery:
 		retrier, ok := s.nodeRetrier.(ActivityNodeSessionRetrier)
 		if !ok || retrier == nil {
 			return fmt.Errorf("send_to_node: node %s is %s; retry requires node retrier, which is not configured", nodeID, row.Status)
@@ -74,13 +77,11 @@ func (s *ActivityService) applyRouteSendToNode(
 			return fmt.Errorf("send_to_node retry node %s: %w", nodeID, err)
 		}
 		row = newRow
-	case RunflowNodeWaitingUser:
-		return fmt.Errorf("send_to_node: node %s is waiting_user; answer its pending Ask with the answer tool instead of sending a message", nodeID)
-	case RunflowNodeSuccess:
+	case row.Status == RunflowNodeSuccess:
 		return fmt.Errorf("send_to_node: node %s already succeeded; call router_resume_node with reopen=true before sending a new instruction", nodeID)
-	case RunflowNodeCancelled:
+	case row.Status == RunflowNodeCancelled:
 		return fmt.Errorf("send_to_node: node %s is cancelled; restore it with router_resume_node before sending", nodeID)
-	case RunflowNodeSkipped:
+	case row.Status == RunflowNodeSkipped:
 		return fmt.Errorf("send_to_node: node %s is skipped; verify the path and call router_resume_node before sending", nodeID)
 	default:
 		return fmt.Errorf("send_to_node: node %s is %s and cannot receive a message", nodeID, row.Status)
@@ -100,9 +101,9 @@ func (s *ActivityService) applyRouteSendToNode(
 	if err != nil {
 		return fmt.Errorf("send to node: %w", err)
 	}
-	if row.Status == RunflowNodePending || row.Status == RunflowNodeQueued {
+	if row.Status == RunflowNodePending {
 		if s.runResumer == nil {
-			return errors.New("send_to_node: node queued but run resumer is not configured")
+			return errors.New("send_to_node: node pending but run resumer is not configured")
 		}
 		if err := s.runResumer.WakeRunflow(ctx, decision.RootID, task.ID, "send_to_node"); err != nil {
 			return fmt.Errorf("send_to_node wake run: %w", err)

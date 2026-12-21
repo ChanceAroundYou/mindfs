@@ -412,7 +412,7 @@ func parkAtWaitingUser(t *testing.T, svc *Service, rootID, taskID string) Task {
 	if err != nil {
 		t.Fatalf("taskStore: %v", err)
 	}
-	if err := store.UpdateTaskStatus(context.Background(), taskID, StatusWaitingUser, false); err != nil {
+	if err := store.UpdateTaskStatus(context.Background(), taskID, StatusPending, false); err != nil {
 		t.Fatalf("park waiting_user: %v", err)
 	}
 	return mustGetTask(t, svc, rootID, taskID)

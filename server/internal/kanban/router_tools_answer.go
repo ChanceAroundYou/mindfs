@@ -132,10 +132,10 @@ func (e *routerToolEnv) resolveAnswerTarget(nodeID string) (answerTarget, error)
 		// 运行中的节点不是答复候选，也不参与候选计数。
 		case node.Kind == NodeKindAgent && nr.Status == RunflowNodeRunning:
 			continue
-		case nr.Status != RunflowNodeWaitingUser:
+		case nr.Status != RunflowNodePending || !workflowNodeAwaitingUser(nr.PendingReason):
 			continue
 		// 投影只当否决票：被新留言取代的 Run 冻成 cancelled 而不动行，行仍停在
-		// waiting_user，只有投影能挡住旧 Run 复活。「现在停没停」由下面的最新行
+		// 等待上，只有投影能挡住旧 Run 复活。「现在停没停」由下面的最新行
 		// 判定 —— 投影会落后一行（#59），不能拿它当候选资格。
 		case run.NodeStates[nr.NodeID] == RunflowNodeCancelled:
 			continue
@@ -150,7 +150,7 @@ func (e *routerToolEnv) resolveAnswerTarget(nodeID string) (answerTarget, error)
 	// 候选还要过「这个节点的最新一行确实在等人」：唯一节点模型下一个节点一行，
 	// 行状态即现况；running 的行不该被答复。
 	for nodeID := range latest {
-		if current, ok := latestRunflowNodeOf(runs, nodeID); ok && current.Status != RunflowNodeWaitingUser {
+		if current, ok := latestRunflowNodeOf(runs, nodeID); ok && (current.Status != RunflowNodePending || !workflowNodeAwaitingUser(current.PendingReason)) {
 			delete(latest, nodeID)
 		}
 	}

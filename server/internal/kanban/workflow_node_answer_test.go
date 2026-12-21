@@ -84,7 +84,7 @@ func TestAnswerWaitingNodeRetriesWithAnswer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("original node run: %v", err)
 	}
-	if orig.Status != RunflowNodeWaitingUser {
+	if orig.Status != RunflowNodePending {
 		t.Fatalf("original status = %q, want waiting_user", orig.Status)
 	}
 
@@ -126,7 +126,7 @@ func TestAnswerWaitingNodeRetriesWithAnswer(t *testing.T) {
 	if reloaded.Status != RunflowNodeSuccess {
 		t.Fatalf("answer attempt status = %q, want success", reloaded.Status)
 	}
-	assertPriorNodeOutput(t, store, orig, RunflowNodeWaitingUser, "reason", "需要用户在 A/B 之间选择")
+	assertPriorNodeOutput(t, store, orig, RunflowNodePending, "reason", "需要用户在 A/B 之间选择")
 	events, err := store.ListRunflowEvents(ctx, run.ID)
 	if err != nil {
 		t.Fatalf("ListRunflowEvents: %v", err)
@@ -202,7 +202,7 @@ func TestAnswerWaitingNodeSameTargetResumesNextQuestion(t *testing.T) {
 	if got, want := runner.sessionAt(2), runner.sessionAt(0); got != want || got == "" {
 		t.Fatalf("third turn session = %q, want the same conversation %q", got, want)
 	}
-	assertPriorNodeOutput(t, store, first, RunflowNodeWaitingUser, "question", "范围多大？")
+	assertPriorNodeOutput(t, store, first, RunflowNodePending, "question", "范围多大？")
 }
 
 // 节点重排后再次 waiting_user 时，不给 ID 也只算一个候选：
@@ -283,7 +283,7 @@ func TestAnswerWaitingNodeRejectsBadTargets(t *testing.T) {
 			t.Fatalf("AdvanceRunflow: %v", err)
 		}
 		gate, err := store.RunflowNodeByKey(ctx, run.ID, "gate", "", 0)
-		if err != nil || gate.Status != RunflowNodeWaitingUser {
+		if err != nil || gate.Status != RunflowNodePending {
 			t.Fatalf("gate row = %#v err=%v", gate, err)
 		}
 		if _, _, err := svc.AnswerWaitingWorkflowNode(ctx, root.ID, run.TaskID, gate.ID, "批准", "act-1"); err == nil {

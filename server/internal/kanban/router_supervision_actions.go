@@ -53,12 +53,12 @@ func validateSupervisionActions(brief *SituationBrief, actions []RouterAction, _
 				return fmt.Errorf("retry_node targets an unknown failed node (node_run_id=%q): %s",
 					action.RunflowNodeID, supervisionFailedNodeList(obs))
 			}
-			// unknown 只在读过会话后才许重试：状态不明意味着旧尝试可能还
-			// 在远端跑着，不看转录直接开新尝试就是 #78 的重复启动源头。
+			// recovery-pending 只在读过会话后才许重试：结果没落定意味着旧尝试
+			// 可能还在远端跑着，不看转录直接开新尝试就是 #78 的重复启动源头。
 			// brief 已注入进度（target.Progress）或本回合调过 read 工具，
 			// 两种证据任一成立即可；都没有就拒绝，决策走 rejected 回路重来。
-			if target.Status == RunflowNodeUnknown && target.Progress == nil && !transcriptEvidence(brief) {
-				return fmt.Errorf("retry_node on unknown node %s requires transcript evidence "+
+			if target.Status == RunflowNodePending && target.PendingReason == RunflowNodePendingReasonRecoveryRequired && target.Progress == nil && !transcriptEvidence(brief) {
+				return fmt.Errorf("retry_node on recovery-pending node %s requires transcript evidence "+
 					"(brief progress or a router_read_node_session call this turn)", target.NodeID)
 			}
 		case RouterActionCancelNode, RouterActionCancelRun:
@@ -194,8 +194,8 @@ func validateCancelAction(obs *SupervisionObservation, action RouterAction) erro
 			return fmt.Errorf("cancel_node targets a node that is not open in this run (node_run_id=%q): %s",
 				runflowNodeID, supervisionOpenNodeList(obs))
 		}
-		// 用户裁定：等待审批的节点不自动取消 —— 审批只能由人批准或驳回。
-		if target.NodeKind == NodeKindHumanGate || target.Status == RunflowNodeWaitingUser {
+		// 用户裁定：停在等待上的节点不自动取消 —— 审批/回答只能由人给出。
+		if target.NodeKind == NodeKindHumanGate || (target.Status == RunflowNodePending && workflowNodeAwaitingUser(target.PendingReason)) {
 			return fmt.Errorf("cancel_node is not allowed on %s (%s): a node waiting for approval can only be approved or rejected by the user",
 				target.NodeID, target.NodeKind)
 		}
@@ -203,12 +203,12 @@ func validateCancelAction(obs *SupervisionObservation, action RouterAction) erro
 		if len(obs.OpenNodes) == 0 {
 			return errors.New("cancel_run is not allowed: this run has no open nodes left")
 		}
-		// 用户裁定：cancel_run 能关闭 waiting_user 节点（给 Router 更大自由度，减少
-		// 人工介入），实现层 cancellableRunflowNodeStatuses 含 waiting_user。但 human_gate
-		// 也停在 waiting_user —— 审批只能由人批准或驳回，不能被自动收口，所以这里
+		// 用户裁定：cancel_run 能关闭停在等待上的节点（给 Router 更大自由度，减少
+		// 人工介入），实现层 cancellableRunflowNodeStatuses 含 pending。但 human_gate
+		// 也停在等待上 —— 审批只能由人批准或驳回，不能被自动收口，所以这里
 		// 显式拒绝，与 cancel_node 的保护边界一致。
 		for _, node := range obs.OpenNodes {
-			if node.NodeKind == NodeKindHumanGate && node.Status == RunflowNodeWaitingUser {
+			if node.NodeKind == NodeKindHumanGate && node.Status == RunflowNodePending && workflowNodeAwaitingUser(node.PendingReason) {
 				return fmt.Errorf("cancel_run is not allowed: node %s (%s) is waiting for approval and can only be approved or rejected by the user",
 					node.NodeID, node.NodeKind)
 			}
@@ -408,7 +408,7 @@ func validateSendToNodeAction(brief *SituationBrief, action RouterAction) error 
 			if card.Kind != "" && card.Kind != NodeKindAgent {
 				return fmt.Errorf("send_to_node cannot reach %s: a %s node has no agent session and no human approval flow（人工审批/MCP 动作请走审批流程）", nodeID, card.Kind)
 			}
-			if err := sendToNodeStatusError(nodeID, card.Status); err != nil {
+			if err := sendToNodeStatusError(nodeID, card.Status, card.PendingReason); err != nil {
 				return err
 			}
 			return nil
@@ -417,7 +417,7 @@ func validateSendToNodeAction(brief *SituationBrief, action RouterAction) error 
 			if target.NodeKind != "" && target.NodeKind != NodeKindAgent {
 				return fmt.Errorf("send_to_node cannot reach %s: a %s node has no agent session and no human approval flow（人工审批/MCP 动作请走审批流程）", nodeID, target.NodeKind)
 			}
-			if err := sendToNodeStatusError(nodeID, target.Status); err != nil {
+			if err := sendToNodeStatusError(nodeID, target.Status, target.PendingReason); err != nil {
 				return err
 			}
 			return nil

@@ -292,7 +292,7 @@ const (
 	RouterActionSessionMaintenance RouterActionKind = "session_maintenance"
 	// repoint_session 把当前任务的一条会话搬到指定目录（留空 = 项目主 checkout）；属写动作（关 agent pool、搬转录、推进游标），不能与同轮执行/收尾并排。
 	RouterActionRepointSession RouterActionKind = "repoint_session"
-	RouterActionCancelRun RouterActionKind = "cancel_run"
+	RouterActionCancelRun      RouterActionKind = "cancel_run"
 	// RouterActionRestoreNode 是运维/Router 修正：节点被标为 cancelled/unknown
 	// 但 worker 实际仍在运行或可以重试，恢复到 queued 让它重新进入可追踪状态。
 	RouterActionRestoreNode RouterActionKind = "restore_node"

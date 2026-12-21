@@ -308,9 +308,9 @@ func (s *Service) blockCompletion(ctx context.Context, store *TaskStore, task Ta
 	}
 
 	if exhausted {
-		// 任务停回待审核：补做不再自动发生，等用户回话。
-		if !isTerminalStatus(task.Status) && task.Status != StatusWaitingUser {
-			if err := store.UpdateTaskStatus(ctx, task.ID, StatusWaitingUser, false); err != nil {
+		// 任务停回 pending（待人处理）：补做不再自动发生，等用户回话。
+		if !isTerminalStatus(task.Status) && task.Status != StatusPending {
+			if err := store.UpdateTaskStatus(ctx, task.ID, StatusPending, false); err != nil {
 				return err
 			}
 		}

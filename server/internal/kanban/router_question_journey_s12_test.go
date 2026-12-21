@@ -234,7 +234,7 @@ func TestRouterQuestionJourneyMultiNodeOnlyOneUserQuestion(t *testing.T) {
 		t.Fatalf("initial decision = %s", questionJourneyDecisionFailure(first))
 	}
 
-	// 2. 三节点并行首轮：a/b 失败，c 停在 waiting_user。
+	// 2. 三节点并行首轮：a/b 失败，c 停在等待回答（pending + awaiting_answer）。
 	var runID string
 	waitForCondition(t, func() bool {
 		runs := f.runs(t)
@@ -251,11 +251,12 @@ func TestRouterQuestionJourneyMultiNodeOnlyOneUserQuestion(t *testing.T) {
 		latest := latestRunflowNodeByNode(runs)
 		return latest["node-a"].Status == RunflowNodeFail &&
 			latest["node-b"].Status == RunflowNodeFail &&
-			latest["node-c"].Status == RunflowNodeWaitingUser
+			latest["node-c"].Status == RunflowNodePending &&
+			latest["node-c"].PendingReason == RunflowNodePendingReasonAwaitingAnswer
 	})
 	waitRuntimeIdle(t, f.svc, f.rootID, "task-1")
 	latest := latestRunflowNodeByNode(initial)
-	if ProjectStatusFromRun(mustRun(t, f.store, runID)) != StatusFail {
+	if ProjectStatusFromRun(mustRun(t, f.store, runID)) != runflowStateFailed {
 		t.Fatalf("initial run projection = %q, want fail", ProjectStatusFromRun(mustRun(t, f.store, runID)))
 	}
 	if len(latest) != 3 {
@@ -341,10 +342,10 @@ func TestRouterQuestionJourneyMultiNodeOnlyOneUserQuestion(t *testing.T) {
 		latest := latestRunflowNodeByNode(runs)
 		return latest["node-a"].Status == RunflowNodeSuccess &&
 			latest["node-b"].Status == RunflowNodeSuccess &&
-			latest["node-c"].Status == RunflowNodeWaitingUser
+			latest["node-c"].Status == RunflowNodePending
 	})
 	waitRuntimeIdle(t, f.svc, f.rootID, "task-1")
-	if got := latestRunflowNodeByNode(recovered)["node-c"]; got.ID != waitingC.ID || got.Status != RunflowNodeWaitingUser {
+	if got := latestRunflowNodeByNode(recovered)["node-c"]; got.ID != waitingC.ID || got.Status != RunflowNodePending {
 		t.Fatalf("node-c changed unexpectedly after a/b retries: %+v", got)
 	}
 	events, err := NewRouterStore(f.store.db).ListEventsByTask(ctx, "task-1")
@@ -458,7 +459,7 @@ func TestRouterQuestionJourneyMultiNodeOnlyOneUserQuestion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if finalTask.Status != StatusWaitingUser {
+	if finalTask.Status != StatusPending {
 		t.Fatalf("final task status = %q, want waiting_user (reviewable)", finalTask.Status)
 	}
 

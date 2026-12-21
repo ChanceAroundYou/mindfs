@@ -25,7 +25,7 @@ func nodeControlBrief(open []SupervisionNodeState) *SituationBrief {
 func TestInterruptNodeAcceptsRunningTargetOnly(t *testing.T) {
 	obs := []SupervisionNodeState{
 		{NodeID: "a", RunflowNodeID: "nr-a", Status: RunflowNodeRunning, NodeKind: NodeKindAgent},
-		{NodeID: "b", RunflowNodeID: "nr-b", Status: RunflowNodeQueued, NodeKind: NodeKindAgent},
+		{NodeID: "b", RunflowNodeID: "nr-b", Status: RunflowNodePending, NodeKind: NodeKindAgent},
 	}
 	if err := validateRouterActions(nodeControlBrief(obs),
 		[]RouterAction{{Kind: RouterActionInterruptNode, RunflowNodeID: "nr-a", Seq: 0}},

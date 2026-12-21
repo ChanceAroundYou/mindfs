@@ -211,7 +211,7 @@ func TestEvaluateCompletionImplicitContract(t *testing.T) {
 	})
 
 	t.Run("unknown or cancelled nodes are gaps, not silent passes", func(t *testing.T) {
-		for _, status := range []string{RunflowNodeUnknown, RunflowNodeCancelled} {
+		for _, status := range []string{RunflowNodePending, RunflowNodeCancelled} {
 			f := newCompletionFixture(t, nil)
 			f.addAttempt(t, "build", status, nil, "")
 			report := f.evaluate(t)
@@ -304,7 +304,7 @@ func newDirectCompletionFixture(t *testing.T) *completionFixture {
 	store, err := svc.taskStore(root.ID)
 	must(t, err, "taskStore")
 	t.Cleanup(func() { _ = store.Close() })
-	task := Task{ID: "task-d", RootID: root.ID, Status: StatusWaitingUser}
+	task := Task{ID: "task-d", RootID: root.ID, Status: StatusPending}
 	if _, err := store.CreateTask(ctx, task, TaskEvent{ID: "ev-d", TaskID: task.ID, Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}

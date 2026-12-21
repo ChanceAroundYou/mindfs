@@ -35,10 +35,11 @@ func (s *TaskStore) CommitWorkflowNodeTransition(ctx context.Context, run *Runfl
 	if strings.TrimSpace(n.ID) == "" || n.RunID != run.ID || strings.TrimSpace(n.NodeID) == "" {
 		return RunflowNode{}, false, fmt.Errorf("node run %q does not belong to run %s", n.ID, run.ID)
 	}
-	switch n.Status {
-	case RunflowNodeSuccess, RunflowNodeFail, RunflowNodeWaitingUser, RunflowNodeUnknown, RunflowNodeSkipped:
-	default:
+	if !workflowNodeStatusValid(n.Status) || n.Status == RunflowNodePending && !workflowNodePendingReasonValid(n.PendingReason) {
 		return RunflowNode{}, false, fmt.Errorf("invalid internal workflow node terminal status %q", n.Status)
+	}
+	if n.Status != RunflowNodePending {
+		n.PendingReason = ""
 	}
 	if strings.TrimSpace(tr.EventType) == "" {
 		return RunflowNode{}, false, errors.New("workflow transition event type required")
@@ -71,11 +72,11 @@ func (s *TaskStore) CommitWorkflowNodeTransition(ctx context.Context, run *Runfl
 	}
 	if res == nil && n.ExecutionGen > 0 && n.LoopPath == "" && run.NodeStates[n.NodeID] == RunflowNodePending {
 		// 条件重算与重新选中的分支用原节点，投影的 revision CAS 失败时一并回滚。
-		res, err = tx.ExecContext(ctx, `UPDATE runflow_nodes SET status=?,input_json=?,output_json=?,started_at=?,finished_at=?,updated_at=?,execution_gen=? WHERE id=? AND run_id=? AND node_id=? AND execution_gen=? AND binding_version=? AND status IN (?,?,?,?)`, n.Status, input, output, n.StartedAt.UTC().Format(time.RFC3339Nano), n.FinishedAt.UTC().Format(time.RFC3339Nano), stamp, n.ExecutionGen, n.ID, n.RunID, n.NodeID, n.ExecutionGen-1, n.BindingVersion, RunflowNodeSkipped, RunflowNodeSuccess, RunflowNodeWaitingUser, RunflowNodeFail)
+		res, err = tx.ExecContext(ctx, `UPDATE runflow_nodes SET status=?,pending_reason=?,input_json=?,output_json=?,started_at=?,finished_at=?,updated_at=?,execution_gen=? WHERE id=? AND run_id=? AND node_id=? AND execution_gen=? AND binding_version=? AND status IN (?,?,?,?)`, n.Status, n.PendingReason, input, output, n.StartedAt.UTC().Format(time.RFC3339Nano), n.FinishedAt.UTC().Format(time.RFC3339Nano), stamp, n.ExecutionGen, n.ID, n.RunID, n.NodeID, n.ExecutionGen-1, n.BindingVersion, RunflowNodeSkipped, RunflowNodeSuccess, RunflowNodePending, RunflowNodeFail)
 	} else if res == nil {
 		res, err = tx.ExecContext(ctx,
-			`INSERT INTO runflow_nodes(id,run_id,node_id,loop_path,iteration,agent,model,session_key,status,input_json,output_json,started_at,finished_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,node_id,loop_path,iteration) DO NOTHING`,
-			n.ID, n.RunID, n.NodeID, n.LoopPath, n.Iteration, n.Agent, n.Model, n.SessionKey, n.Status, input, output,
+			`INSERT INTO runflow_nodes(id,run_id,node_id,loop_path,iteration,agent,model,session_key,status,pending_reason,input_json,output_json,started_at,finished_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,node_id,loop_path,iteration) DO NOTHING`,
+			n.ID, n.RunID, n.NodeID, n.LoopPath, n.Iteration, n.Agent, n.Model, n.SessionKey, n.Status, n.PendingReason, input, output,
 			n.StartedAt.UTC().Format(time.RFC3339Nano), n.FinishedAt.UTC().Format(time.RFC3339Nano), stamp, stamp)
 	}
 	if err != nil {

@@ -49,7 +49,7 @@ func TestSupervisionBudgetDefaultsPerRunAndHour(t *testing.T) {
 // 观测水位全部用尽时，写入动作与重试都不再被预算拦下 —— 校验只保留目标解析、
 // 转录证据与审批保护边界。
 func TestSupervisionActionCeilingsNoLongerBlockWriteActions(t *testing.T) {
-	brief := exhaustedSupervisionBrief(StatusFail)
+	brief := exhaustedSupervisionBrief(StatusCancelled)
 	actions := []RouterAction{
 		{Kind: RouterActionNotifyUser, Body: "agent-1 连续失败", Seq: 0},
 		{Kind: RouterActionRetryNode, NodeID: "agent-1", RunflowNodeID: "nr-3", Reason: "agent-1", Seq: 1},
@@ -62,7 +62,7 @@ func TestSupervisionActionCeilingsNoLongerBlockWriteActions(t *testing.T) {
 // 每节点重试预算不再拦重试：观测里 retries_left=0、RetriesUsed 远超默认值，
 // 只要目标是本 Run 的失败节点，retry_node 就合法。
 func TestSupervisionRetryPerNodeBudgetNoLongerBlocks(t *testing.T) {
-	brief := exhaustedSupervisionBrief(StatusFail)
+	brief := exhaustedSupervisionBrief(StatusCancelled)
 	actions := []RouterAction{{Kind: RouterActionRetryNode, NodeID: "agent-1", RunflowNodeID: "nr-3", Reason: "agent-1", Seq: 0}}
 	if err := validateSupervisionActions(brief, actions, RouterConfig{}); err != nil {
 		t.Fatalf("retry beyond per-node budget still blocked: %v", err)
@@ -71,7 +71,7 @@ func TestSupervisionRetryPerNodeBudgetNoLongerBlocks(t *testing.T) {
 
 // 取消不再是排他收口：cancel 与 resume_run / 其它写入动作同轮合法。
 func TestSupervisionCancelActionsNoLongerExclusive(t *testing.T) {
-	brief := exhaustedSupervisionBrief(StatusFail)
+	brief := exhaustedSupervisionBrief(StatusCancelled)
 	actions := []RouterAction{
 		{Kind: RouterActionResumeRun, Seq: 0},
 		{Kind: RouterActionCancelNode, RunflowNodeID: "nr-3", Reason: "停这条 lane", Seq: 1},

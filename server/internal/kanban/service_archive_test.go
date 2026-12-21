@@ -47,7 +47,7 @@ func TestSetTaskArchivedRejectsNonTerminalTask(t *testing.T) {
 	store := newArchiveStore(t)
 	ctx := context.Background()
 	now := time.Date(2026, 11, 19, 0, 0, 0, 0, time.UTC)
-	for _, status := range []string{StatusPending, StatusRunning, StatusWaitingUser, StatusPaused, StatusFail} {
+	for _, status := range []string{StatusPending, StatusRunning} {
 		seedArchiveTask(t, store, "task-"+status, status, now, "")
 		if _, err := store.SetTaskArchived(ctx, "task-"+status, true); !errors.Is(err, ErrTaskNotArchivable) {
 			t.Fatalf("status %q archive err = %v, want ErrTaskNotArchivable (a running task must never disappear from the board)", status, err)
@@ -112,7 +112,7 @@ func TestListTasksDueForArchiveUsesCompletedAtFallsBackToUpdatedAt(t *testing.T)
 	seedArchiveTask(t, store, "due-by-completed", StatusSuccess, now.Add(-time.Hour), old.Format(time.RFC3339Nano))
 	seedArchiveTask(t, store, "due-by-updated", StatusCancelled, old, "")
 	seedArchiveTask(t, store, "fresh", StatusSuccess, now.Add(-time.Hour), fresh.Format(time.RFC3339Nano))
-	seedArchiveTask(t, store, "active", StatusWaitingUser, now.Add(-30*24*time.Hour), "")
+	seedArchiveTask(t, store, "active", StatusPending, now.Add(-30*24*time.Hour), "")
 	// 已归档的不再返回，否则每次扫描都会重复级联。
 	seedArchiveTask(t, store, "already", StatusCancelled, old, old.Format(time.RFC3339Nano))
 	if _, err := store.SetTaskArchived(ctx, "already", true); err != nil {
@@ -309,7 +309,7 @@ func TestUpdateTaskStatusClearsArchiveWhenTaskReturnsToActive(t *testing.T) {
 	if _, err := store.SetTaskArchived(ctx, "task-1", true); err != nil {
 		t.Fatalf("archive: %v", err)
 	}
-	if err := store.UpdateTaskStatus(ctx, "task-1", StatusWaitingUser, false); err != nil {
+	if err := store.UpdateTaskStatus(ctx, "task-1", StatusPending, false); err != nil {
 		t.Fatalf("UpdateTaskStatus: %v", err)
 	}
 	if got := mustTask(t, store, "task-1").ArchivedAt; got != "" {
@@ -374,7 +374,7 @@ func TestArchiveDismissalLifetime(t *testing.T) {
 	if _, err := store.SetTaskArchived(ctx, "task-1", false); err != nil {
 		t.Fatalf("unarchive again: %v", err)
 	}
-	if err := store.UpdateTaskStatus(ctx, "task-1", StatusWaitingUser, false); err != nil {
+	if err := store.UpdateTaskStatus(ctx, "task-1", StatusPending, false); err != nil {
 		t.Fatalf("UpdateTaskStatus: %v", err)
 	}
 	if got := archiveDismissedAt(t, store, "task-1"); got != "" {

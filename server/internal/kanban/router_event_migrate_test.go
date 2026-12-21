@@ -44,7 +44,7 @@ func TestDeleteTaskRemovesRouterEventLedger(t *testing.T) {
 	store := NewRouterStore(tasks.db)
 	ctx := context.Background()
 
-	if _, err := tasks.CreateTask(ctx, Task{ID: "task-1", RootID: root.ID, Status: StatusWaitingUser},
+	if _, err := tasks.CreateTask(ctx, Task{ID: "task-1", RootID: root.ID, Status: "waiting_user"},
 		TaskEvent{ID: "evt-1", TaskID: "task-1", Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}

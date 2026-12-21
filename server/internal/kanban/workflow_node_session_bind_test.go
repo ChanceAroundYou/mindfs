@@ -53,8 +53,8 @@ func TestSetNodeSessionBindsExistingSessionToNode(t *testing.T) {
 		t.Fatalf("related = %v, want sess-live from the sibling row", related)
 	}
 	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-dead")
-	if _, err := store.MarkRunflowNodeUnknown(ctx, nr, "上游 502"); err != nil {
-		t.Fatalf("MarkRunflowNodeUnknown: %v", err)
+	if _, err := store.MarkRunflowNodeRecoveryPending(ctx, nr, "上游 502"); err != nil {
+		t.Fatalf("MarkRunflowNodeRecoveryPending: %v", err)
 	}
 	if err := svc.SetWorkflowNodeSessionForRouter(ctx, root.ID, run.TaskID, "execute", "sess-live", "绑定活会话恢复"); err != nil {
 		t.Fatalf("SetWorkflowNodeSessionForRouter: %v", err)
@@ -63,7 +63,7 @@ func TestSetNodeSessionBindsExistingSessionToNode(t *testing.T) {
 	if latest.SessionKey != "sess-live" {
 		t.Fatalf("latest attempt session = %q, want sess-live", latest.SessionKey)
 	}
-	if latest.Status != RunflowNodeUnknown {
+	if latest.Status != RunflowNodePending {
 		t.Fatalf("latest attempt status = %q, want unknown unchanged (no auto resume)", latest.Status)
 	}
 }
@@ -72,8 +72,8 @@ func TestSetNodeSessionRejectsForeignSession(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, "task-session-foreign", "run-session-foreign", twoAgentGraph())
 	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-dead")
-	if _, err := store.MarkRunflowNodeUnknown(ctx, nr, "上游 502"); err != nil {
-		t.Fatalf("MarkRunflowNodeUnknown: %v", err)
+	if _, err := store.MarkRunflowNodeRecoveryPending(ctx, nr, "上游 502"); err != nil {
+		t.Fatalf("MarkRunflowNodeRecoveryPending: %v", err)
 	}
 	if err := svc.SetWorkflowNodeSessionForRouter(ctx, root.ID, run.TaskID, "execute", "sess-other-task", "x"); err == nil {
 		t.Fatal("binding a session outside the task related set must be refused")
@@ -109,7 +109,7 @@ func TestNodeSessionRebindRejectsStaleBinding(t *testing.T) {
 	ctx := context.Background()
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-cas", "run-cas", twoAgentGraph())
 	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "original")
-	if ok, err := store.MarkRunflowNodeUnknown(ctx, nr, "timeout"); err != nil || !ok {
+	if ok, err := store.MarkRunflowNodeRecoveryPending(ctx, nr, "timeout"); err != nil || !ok {
 		t.Fatalf("unknown %v %v", ok, err)
 	}
 	nr = latestAttemptRow(t, store, run.ID, "execute")

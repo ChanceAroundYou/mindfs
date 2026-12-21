@@ -90,8 +90,8 @@ func decideCommentBinding(runID string, active []RunflowNode, expected string) (
 
 // waitingCommentTargetTx resolves an explicit comment target to the Agent
 // RunflowNode that is really waiting for a user answer in this run. Historical
-// waiting_user rows are evidence only: the run projection must still point at
-// waiting_user for the same node/candidate, mirroring the router answer tool.
+// waiting rows are evidence only: the run projection must still point at pending
+// for the same node/candidate, mirroring the router answer tool.
 func waitingCommentTargetTx(ctx context.Context, tx *sql.Tx, runID, expected string) (RunflowNode, bool, error) {
 	runID = strings.TrimSpace(runID)
 	expected = strings.TrimSpace(expected)
@@ -115,14 +115,14 @@ func waitingCommentTargetTx(ctx context.Context, tx *sql.Tx, runID, expected str
 	}
 	var n RunflowNode
 	if err := tx.QueryRowContext(ctx,
-		`SELECT id,run_id,node_id,loop_path,iteration,session_key,status FROM runflow_nodes WHERE id=? AND run_id=?`,
-		expected, runID).Scan(&n.ID, &n.RunID, &n.NodeID, &n.LoopPath, &n.Iteration, &n.SessionKey, &n.Status); err != nil {
+		`SELECT id,run_id,node_id,loop_path,iteration,session_key,status,pending_reason FROM runflow_nodes WHERE id=? AND run_id=?`,
+		expected, runID).Scan(&n.ID, &n.RunID, &n.NodeID, &n.LoopPath, &n.Iteration, &n.SessionKey, &n.Status, &n.PendingReason); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return RunflowNode{}, false, nil
 		}
 		return RunflowNode{}, false, err
 	}
-	if n.Status != RunflowNodeWaitingUser || n.LoopPath != "" || states[n.NodeID] != RunflowNodeWaitingUser {
+	if n.Status != RunflowNodePending || !workflowNodeAwaitingUser(n.PendingReason) || n.LoopPath != "" || states[n.NodeID] != RunflowNodePending {
 		return RunflowNode{}, false, nil
 	}
 	node, ok := workflowNodeByID(graph, n.NodeID)

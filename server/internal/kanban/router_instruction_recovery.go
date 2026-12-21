@@ -36,7 +36,7 @@ func (rs *RouterService) recoverRouterMessages(ctx context.Context) error {
 	if rs.agent() == nil {
 		return nil
 	}
-	rows, err := rs.store.db.QueryContext(ctx, `SELECT DISTINCT q.task_id FROM message_queue q JOIN tasks t ON t.id=q.task_id WHERE q.root_id=? AND q.target_kind=? AND t.archived_at='' AND t.status IN (?,?,?)`, rs.rootID, MessageTargetRouter, StatusPending, StatusRunning, StatusWaitingUser)
+	rows, err := rs.store.db.QueryContext(ctx, `SELECT DISTINCT q.task_id FROM message_queue q JOIN tasks t ON t.id=q.task_id WHERE q.root_id=? AND q.target_kind=? AND t.archived_at='' AND t.status IN (?,?)`, rs.rootID, MessageTargetRouter, StatusPending, StatusRunning)
 	if err != nil {
 		return err
 	}

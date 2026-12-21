@@ -18,7 +18,7 @@ func TestTerminalStatusRefreshesResultSummary(t *testing.T) {
 			t.Fatalf("seed summary: %v", err)
 		}
 
-		detail, err := f.svc.setTaskStatus(ctx, f.root.ID, f.task.ID, StatusFail, "task_failed", "测试没过", true)
+		detail, err := f.svc.setTaskStatus(ctx, f.root.ID, f.task.ID, StatusCancelled, "task_failed", "测试没过", true)
 		if err != nil {
 			t.Fatalf("setTaskStatus: %v", err)
 		}

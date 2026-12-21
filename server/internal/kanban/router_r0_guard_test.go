@@ -7,15 +7,13 @@ import (
 	"time"
 )
 
-func TestRouterPausedAndClosedGuards(t *testing.T) {
+func TestRouterClosedTaskGuards(t *testing.T) {
 	for _, tc := range []struct {
 		status string
 		reason error
 	}{
-		{StatusPaused, ErrTaskPaused},
 		{StatusSuccess, ErrTaskClosed},
 		{StatusCancelled, ErrTaskClosed},
-		{StatusFail, ErrTaskClosed},
 	} {
 		for _, timing := range []string{"before_send", "while_queued"} {
 			t.Run(tc.status+"/"+timing, func(t *testing.T) {
@@ -129,7 +127,7 @@ func TestRouterHumanGateBriefRetainsExecutionWithoutDeliveryTarget(t *testing.T)
 		t.Fatal(err)
 	}
 	execution := brief.ActiveExecution
-	if execution == nil || execution.RunID != run.ID || execution.Status != StatusWaitingUser || len(execution.CurrentNodes) != 0 {
+	if execution == nil || execution.RunID != run.ID || execution.Status != StatusPending || len(execution.CurrentNodes) != 0 {
 		t.Fatalf("gate execution = %#v, want waiting run without a delivery target", execution)
 	}
 	if brief.LatestRun == nil || len(brief.LatestRun.WaitingUserNodes) != 1 || brief.LatestRun.WaitingUserNodes[0] != "gate" {

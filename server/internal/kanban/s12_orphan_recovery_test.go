@@ -114,7 +114,7 @@ func TestOrphanRunningTaskWithoutSessionAutoVerifiesAndConverges(t *testing.T) {
 		if reply.Summary != restartInterruptedReplySummary {
 			t.Fatalf("orphan reply summary = %q, want restart summary", reply.Summary)
 		}
-		if task := f.task(t); task.Status != StatusWaitingUser {
+		if task := f.task(t); task.Status != StatusPending {
 			t.Fatalf("task status = %q, want waiting_user: an orphan running task must converge, not spin in running", task.Status)
 		}
 		if got := f.interruptedEvents(t); got != 1 {
@@ -128,7 +128,7 @@ func TestOrphanRunningTaskWithoutSessionAutoVerifiesAndConverges(t *testing.T) {
 		if reply := f.reply(t, "act-orphan"); reply.Status != ActivityStatusCancelled {
 			t.Fatalf("reply status after second recovery = %q, want cancelled", reply.Status)
 		}
-		if task := f.task(t); task.Status != StatusWaitingUser {
+		if task := f.task(t); task.Status != StatusPending {
 			t.Fatalf("task status after second recovery = %q, want waiting_user", task.Status)
 		}
 		if got := f.interruptedEvents(t); got != 1 {

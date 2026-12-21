@@ -133,8 +133,6 @@ func terminalResultSummary(status, reason, existing string) string {
 	switch status {
 	case StatusSuccess:
 		return "任务已完成"
-	case StatusFail:
-		return "任务失败"
 	case StatusCancelled:
 		return "任务已取消"
 	default:

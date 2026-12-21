@@ -114,9 +114,9 @@ func TestSupervisionFailureClassification(t *testing.T) {
 		kind   SupervisionFailureKind
 		banned string
 	}{
-		{name: "worktree uncertain", node: RunflowNode{Status: RunflowNodeUnknown,
+		{name: "worktree uncertain", node: RunflowNode{Status: RunflowNodePending,
 			Output: map[string]any{"worktree_error": "merge conflict while closing"}}, kind: SupervisionFailureUncertain},
-		{name: "unknown without evidence", node: RunflowNode{Status: RunflowNodeUnknown}, kind: SupervisionFailureUncertain},
+		{name: "unknown without evidence", node: RunflowNode{Status: RunflowNodePending, PendingReason: RunflowNodePendingReasonRecoveryRequired}, kind: SupervisionFailureUncertain},
 		{name: "upstream 502", node: RunflowNode{Status: RunflowNodeFail,
 			Output: map[string]any{"error": "502 Bad Gateway"}}, kind: SupervisionFailureRetryable},
 		{name: "stream interrupted", node: RunflowNode{Status: RunflowNodeFail,
@@ -188,7 +188,7 @@ func TestRouterEventFailedRunCarriesSupervisionBlock(t *testing.T) {
 		Supervision: RouterSupervisionConfig{Mode: RouterSupervisionShadow}})
 	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeFail})
 	f.markOwned(t, "task-1", "run-1", "decision-1")
-	f.setTaskStatus(t, "task-1", StatusFail)
+	f.setTaskStatus(t, "task-1", StatusCancelled)
 	f.addRunflowNode(t, RunflowNode{ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Status: RunflowNodeFail,
 		StartedAt: now.Add(-3 * time.Minute), FinishedAt: now.Add(-2 * time.Minute),
 		Output: map[string]any{"error": "503 Service Unavailable"}})
@@ -214,7 +214,7 @@ func TestRouterEventFailedRunCarriesSupervisionBlock(t *testing.T) {
 	offNow := now
 	off.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeFail})
 	off.markOwned(t, "task-1", "run-1", "decision-1")
-	off.setTaskStatus(t, "task-1", StatusFail)
+	off.setTaskStatus(t, "task-1", StatusCancelled)
 	offRes := off.scan(t, offNow)
 	var offPayload map[string]any
 	must(t, json.Unmarshal([]byte(offRes.Produced[0].PayloadJSON), &offPayload), "off payload json")

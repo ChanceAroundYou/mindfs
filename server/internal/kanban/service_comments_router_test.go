@@ -135,7 +135,7 @@ func TestPostCommentPreservesInstructionWhenRouterUnavailable(t *testing.T) {
 }
 
 func TestPostCommentRejectsTerminalTaskWithoutWrites(t *testing.T) {
-	for _, status := range []string{StatusSuccess, StatusCancelled, StatusFail} {
+	for _, status := range []string{StatusSuccess, StatusCancelled, StatusCancelled} {
 		t.Run(status, func(t *testing.T) {
 			ctx := context.Background()
 			f := newRouteFixture(t, RouterModeRoute)

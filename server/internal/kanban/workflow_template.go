@@ -318,16 +318,15 @@ func stripTaskBoundRuntimeParams(graph WorkflowDefinition) WorkflowDefinition {
 
 // WorkflowUsageSummary 是 Workflow 的复用/完成情况摘要，来自本 root 历史运行。
 type WorkflowUsageSummary struct {
-	TotalRuns       int    `json:"total_runs"`
-	CompletedRuns   int    `json:"completed_runs"`
-	FailedRuns      int    `json:"failed_runs"`
-	ActiveRuns      int    `json:"active_runs"`
-	WaitingUserRuns int    `json:"waiting_user_runs"`
-	CancelledRuns   int    `json:"cancelled_runs"`
-	LastRunID       string `json:"last_run_id,omitempty"`
-	LastTaskID      string `json:"last_task_id,omitempty"`
-	LastStatus      string `json:"last_status,omitempty"`
-	LastUpdatedAt   string `json:"last_updated_at,omitempty"`
+	TotalRuns     int    `json:"total_runs"`
+	CompletedRuns int    `json:"completed_runs"`
+	FailedRuns    int    `json:"failed_runs"`
+	ActiveRuns    int    `json:"active_runs"`
+	CancelledRuns int    `json:"cancelled_runs"`
+	LastRunID     string `json:"last_run_id,omitempty"`
+	LastTaskID    string `json:"last_task_id,omitempty"`
+	LastStatus    string `json:"last_status,omitempty"`
+	LastUpdatedAt string `json:"last_updated_at,omitempty"`
 }
 
 func workflowUsageSummary(ctx context.Context, store *TaskStore, rootID, workflowID string) WorkflowUsageSummary {
@@ -361,10 +360,8 @@ func workflowUsageSummary(ctx context.Context, store *TaskStore, rootID, workflo
 		switch status {
 		case StatusSuccess:
 			summary.CompletedRuns++
-		case StatusFail:
+		case runflowStateFailed:
 			summary.FailedRuns++
-		case StatusWaitingUser:
-			summary.WaitingUserRuns++
 		case StatusCancelled:
 			summary.CancelledRuns++
 		default:

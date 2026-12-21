@@ -30,17 +30,78 @@ const (
 	WorkflowTriggeredByLegacyImport = "legacy_import"
 )
 
+// 节点只有六个状态（docs/plans/2026-12-19 §3.4）：pending 表示等待依赖、回答、
+// 外部条件或恢复核实；running/success/fail/skipped/cancelled 含义不变。
+// queued / waiting_user / unknown 已退役：等待原因写进 PendingReason 作诊断，
+// 调度只看依赖、PendingAsk、执行事实与资源锁，不再以原因字符串做第二状态机。
 const (
-	RunflowNodePending     = "pending"
-	RunflowNodeQueued      = "queued"
-	RunflowNodeRunning     = "running"
-	RunflowNodeSuccess     = "success"
-	RunflowNodeFail        = "fail"
-	RunflowNodeWaitingUser = "waiting_user"
-	RunflowNodeSkipped     = "skipped"
-	RunflowNodeUnknown     = "unknown"
-	RunflowNodeCancelled   = "cancelled"
+	RunflowNodePending   = "pending"
+	RunflowNodeRunning   = "running"
+	RunflowNodeSuccess   = "success"
+	RunflowNodeFail      = "fail"
+	RunflowNodeSkipped   = "skipped"
+	RunflowNodeCancelled = "cancelled"
 )
+
+// PendingReason 的诊断取值（只解释原因，不参与调度判定）。
+const (
+	RunflowNodePendingReasonAwaitingApproval = "awaiting_approval"
+	RunflowNodePendingReasonAwaitingAnswer   = "awaiting_answer"
+	RunflowNodePendingReasonAwaitingUser     = "awaiting_user"
+	RunflowNodePendingReasonRecoveryRequired = "recovery_required"
+)
+
+// workflowNodeStatusValid 判定状态是否在当前六态词表内。退役的 queued /
+// waiting_user / unknown 一律拒绝： live 代码不得再写出旧状态。
+func workflowNodeStatusValid(status string) bool {
+	switch status {
+	case RunflowNodePending, RunflowNodeRunning, RunflowNodeSuccess, RunflowNodeFail, RunflowNodeSkipped, RunflowNodeCancelled:
+		return true
+	}
+	return false
+}
+
+// workflowNodeAwaitingUser reports whether a diagnostic reason indicates 「等用户
+// 答复/审批」. These parked rows are not auto-retried, auto-cancelled or
+// auto-restored — they stay for the user's answer/approval.
+func workflowNodeAwaitingUser(reason string) bool {
+	switch reason {
+	case RunflowNodePendingReasonAwaitingApproval, RunflowNodePendingReasonAwaitingAnswer, RunflowNodePendingReasonAwaitingUser:
+		return true
+	}
+	return false
+}
+
+// workflowNodeFailed reports whether a runflow node row is retryable by failure:
+// fail, or recovery_required pending（执行事实待核）. Awaiting-user parked rows are
+// not retryable — they go through the answer/approval path.
+func workflowNodeFailed(n RunflowNode) bool {
+	switch n.Status {
+	case RunflowNodeFail:
+		return true
+	case RunflowNodePending:
+		return n.PendingReason == RunflowNodePendingReasonRecoveryRequired
+	default:
+		return false
+	}
+}
+
+// workflowNodeRetryable reports whether a runflow node row may be retried or
+// re-attempted on resume: workflowNodeFailed plus cancelled rows (a stop
+// interrupted them; resume re-opens an attempt for the latest node state).
+func workflowNodeRetryable(n RunflowNode) bool {
+	return workflowNodeFailed(n) || n.Status == RunflowNodeCancelled
+}
+
+// workflowNodePendingReasonValid 判定 pending_reason 诊断值：空串（无等待）或
+// 已知诊断取值。它是解释字段，不是状态机的一部分。
+func workflowNodePendingReasonValid(reason string) bool {
+	switch reason {
+	case "", RunflowNodePendingReasonAwaitingApproval, RunflowNodePendingReasonAwaitingAnswer, RunflowNodePendingReasonAwaitingUser, RunflowNodePendingReasonRecoveryRequired:
+		return true
+	}
+	return false
+}
 
 const (
 	LoopDefaultMax = 5
@@ -281,10 +342,13 @@ type RunflowNode struct {
 	WorktreePath   string         `json:"worktree_path,omitempty"`
 	WorktreeBranch string         `json:"worktree_branch,omitempty"`
 	Status         string         `json:"status"`
-	Input          map[string]any `json:"input,omitempty"`
-	Output         map[string]any `json:"output,omitempty"`
-	StartedAt      time.Time      `json:"started_at,omitempty"`
-	FinishedAt     time.Time      `json:"finished_at,omitempty"`
+	// PendingReason 仅在 Status=pending 时解释等待原因（awaiting_approval /
+	// awaiting_answer / recovery_required 等），是诊断字段：调度器不得据它分支。
+	PendingReason string         `json:"pending_reason,omitempty"`
+	Input         map[string]any `json:"input,omitempty"`
+	Output        map[string]any `json:"output,omitempty"`
+	StartedAt     time.Time      `json:"started_at,omitempty"`
+	FinishedAt    time.Time      `json:"finished_at,omitempty"`
 	// NotBefore 是配额挂起的解除时刻（RFC3339 UTC，空 = 立即可跑）。撞到上游用量
 	// 上限的节点不立刻重试，而是挂到重置时刻由扫描唤醒，避免几秒内烧光重试预算。
 	NotBefore string `json:"not_before,omitempty"`

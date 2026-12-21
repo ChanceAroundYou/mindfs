@@ -14,8 +14,8 @@ func (s *Service) RetryWorkflowTask(ctx context.Context, rootID, taskID, reason 
 	if err != nil {
 		return TaskDetail{}, err
 	}
-	if task.Status != StatusPending && task.Status != StatusFail && task.Status != StatusWaitingUser {
-		return TaskDetail{}, fmt.Errorf("workflow task is not failed: %s", task.Status)
+	if task.Status != StatusPending {
+		return TaskDetail{}, fmt.Errorf("workflow task is not retryable: %s", task.Status)
 	}
 	runs, err := store.ListRunflowsForTask(ctx, task.ID)
 	if err != nil {
@@ -38,8 +38,9 @@ func (s *Service) RetryWorkflowTask(ctx context.Context, rootID, taskID, reason 
 		}
 	}
 	for _, row := range latest {
-		switch row.Status {
-		case RunflowNodeFail, RunflowNodeUnknown, RunflowNodeWaitingUser:
+		// 可重试：fail 或 recovery-pending。等用户答复/审批的行不重试，
+		// 它们由 answer/approval 路径收口。
+		if workflowNodeFailed(row) {
 			if _, err := s.RetryWorkflowNode(ctx, rootID, task.ID, row.ID, reason); err != nil {
 				return TaskDetail{}, err
 			}
@@ -67,7 +68,7 @@ func workflowTaskRetryable(ctx context.Context, store *TaskStore, taskID string)
 		}
 	}
 	for _, row := range latest {
-		if row.Status == RunflowNodeFail || row.Status == RunflowNodeUnknown {
+		if workflowNodeFailed(row) {
 			return true
 		}
 	}

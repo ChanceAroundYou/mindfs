@@ -263,7 +263,7 @@ func TestHealthSupervisionOrphanedAllowsNotifyOnly(t *testing.T) {
 // 行为：监管/恢复回合有自己的预算（重开次数 + 每小时动作数 + 链深度），不挤占
 // 用户留言的 3 回合额度 —— 否则「入口 1 轮 + 3 次自动重开」第 3 次就被静默跳过。
 func TestHealthEventsSkipUserTurnBudget(t *testing.T) {
-	f := newTaskHealthFixture(t, "task-budget", StatusWaitingUser, "sess-budget")
+	f := newTaskHealthFixture(t, "task-budget", StatusPending, "sess-budget")
 	ctx := context.Background()
 	for i := 0; i < RouterCoordinateMaxTurnsPerUserActivity; i++ {
 		if _, err := f.store.db.ExecContext(ctx, `

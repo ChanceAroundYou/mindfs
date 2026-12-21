@@ -23,7 +23,8 @@ func supervisionFixture(t *testing.T, mode RouterSupervisionMode) *coordinateFix
 	// 不能再单独插一条同 ID 的留言。
 	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeFail})
 	f.markOwned(t, "task-1", "run-1", "decision-1")
-	f.setTaskStatus(t, "task-1", StatusFail)
+	// 失败 Run 结算后任务头回到 pending（taskStatusFromRun），不是终态。
+	f.setTaskStatus(t, "task-1", StatusPending)
 	f.addRunflowNode(t, RunflowNode{ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Status: RunflowNodeFail,
 		StartedAt: time.Now().Add(-3 * time.Minute), FinishedAt: time.Now().Add(-2 * time.Minute),
 		Output: map[string]any{"error": "503 Service Unavailable"}})
@@ -118,11 +119,12 @@ func TestSupervisionOnRetriesFailedNode(t *testing.T) {
 // 行为：uncertain 失败也允许重试 —— 确认门槛已移除，由 Router 自行决定。
 func TestSupervisionOnRetriesUncertainFailure(t *testing.T) {
 	f := supervisionFixture(t, RouterSupervisionOn)
-	f.saveStates(t, "run-1", map[string]string{"agent-1": RunflowNodeUnknown})
-	// 唯一 Node 模型：unknown 重试复用既有行（就地改状态），不另开行。
-	f.addRunflowNode(t, RunflowNode{ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Status: RunflowNodeUnknown,
-		SessionKey: "sess-nr-unknown",
-		Output:     map[string]any{"worktree_error": "merge conflict while closing"}})
+	f.saveStates(t, "run-1", map[string]string{"agent-1": RunflowNodePending})
+	// 唯一 Node 模型：recovery-required 重试复用既有行（就地改状态），不另开行。
+	f.addRunflowNode(t, RunflowNode{ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Status: RunflowNodePending,
+		PendingReason: RunflowNodePendingReasonRecoveryRequired,
+		SessionKey:    "sess-nr-unknown",
+		Output:        map[string]any{"worktree_error": "merge conflict while closing"}})
 	// unknown 重试要转录证据：brief 注入会读这个会话（见 attachNodeProgress）。
 	f.svc.SetRouterTranscriptReader(&fakeTailReader{blocks: map[string][]RouterTranscriptBlock{
 		"sess-nr-unknown": {{Type: "text", Text: "merge conflict 在收尾步骤"}},

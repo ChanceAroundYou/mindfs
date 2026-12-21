@@ -92,7 +92,7 @@ func TestRouterJourneyScenario4ReopenCompletedNodeReusesSession(t *testing.T) {
 	// 已结束任务必须先由用户恢复，再发缺陷反馈触发 Router 重新打开节点。
 	_, err = f.svc.Reopen(ctx, MoveInput{RootID: f.rootID, TaskID: "task-1"})
 	journeyRequireNoErr(t, err, "Reopen task")
-	if got := journeyTask(t, f); got.Status != StatusWaitingUser {
+	if got := journeyTask(t, f); got.Status != StatusPending {
 		t.Fatalf("reopened task status = %s, want waiting_user", got.Status)
 	}
 	_, _, err = f.activity.CreateUserActivity(ctx, "task-1",
@@ -119,7 +119,7 @@ func TestRouterJourneyScenario4ReopenCompletedNodeReusesSession(t *testing.T) {
 			return false
 		}
 		latest := rows[len(rows)-1]
-		return len(runner.execsFor("fix")) == 2 && latest.Status == RunflowNodeSuccess && journeyTask(t, f).Status == StatusWaitingUser
+		return len(runner.execsFor("fix")) == 2 && latest.Status == RunflowNodeSuccess && journeyTask(t, f).Status == StatusPending
 	}, "reopened fix node rerun success and task waiting_user")
 	journeyWaitRunIdle(t, f)
 

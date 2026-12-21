@@ -165,7 +165,7 @@ func TestParallelBranchesRespectNodeHold(t *testing.T) {
 		ID:        runflowNodeID(run.ID, "b", "", 0),
 		RunID:     run.ID,
 		NodeID:    "b",
-		Status:    RunflowNodeQueued,
+		Status:    RunflowNodePending,
 		NotBefore: time.Now().UTC().Add(10 * time.Minute).Format(time.RFC3339),
 	}
 	if err := store.UpsertRunflowNode(ctx, held); err != nil {

@@ -123,7 +123,7 @@ func TestInterruptedRunningTaskReturnsToPendingWithoutCancelling(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if got.Status != StatusPaused {
+	if got.Status != StatusPending {
 		t.Fatalf("Status = %q, want paused", got.Status)
 	}
 	if got.Status == StatusCancelled {
@@ -132,7 +132,7 @@ func TestInterruptedRunningTaskReturnsToPendingWithoutCancelling(t *testing.T) {
 	if public := got.PublicState(); public.Status != StatusPending {
 		t.Fatalf("PublicState = %q, want pending (interrupted task is not cancelled)", public.Status)
 	}
-	if detail.Task.Status != StatusPaused || detail.Task.PublicState().Status != StatusPending {
+	if detail.Task.Status != StatusPending || detail.Task.PublicState().Status != StatusPending {
 		t.Fatalf("TaskDetail = %+v, want paused/pending", detail.Task)
 	}
 	// started_at 保留：中断后的任务是「待处理」，不是「未开始」。

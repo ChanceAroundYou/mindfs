@@ -36,8 +36,8 @@ func TestRestoreRunflowNode(t *testing.T) {
 	if err := store.db.QueryRowContext(ctx, `SELECT status FROM runflow_nodes WHERE id = ?`, cancelledNode.ID).Scan(&status); err != nil {
 		t.Fatalf("query status: %v", err)
 	}
-	if status != RunflowNodeQueued {
-		t.Fatalf("expected status=%s, got %s", RunflowNodeQueued, status)
+	if status != RunflowNodePending {
+		t.Fatalf("expected status=%s, got %s", RunflowNodePending, status)
 	}
 }
 

@@ -45,7 +45,7 @@ func TestStartupRecoverySettlesOrphanDirectReply(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if task.Status != StatusWaitingUser {
+	if task.Status != StatusPending {
 		t.Fatalf("任务状态 = %q, want waiting_user（否则卡片永远停在执行中、也不会被自动归档）", task.Status)
 	}
 }

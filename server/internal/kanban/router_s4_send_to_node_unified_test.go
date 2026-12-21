@@ -13,7 +13,7 @@ func TestSendToNodeValidationDoesNotRequireSupervision(t *testing.T) {
 		Task: RouterBriefTask{Status: StatusRunning},
 		LatestRun: &RouterBriefRun{Nodes: []RouterBriefNode{
 			{NodeID: "work", Kind: NodeKindAgent, Status: RunflowNodePending},
-			{NodeID: "gate", Kind: NodeKindHumanGate, Status: RunflowNodeWaitingUser},
+			{NodeID: "gate", Kind: NodeKindHumanGate, Status: RunflowNodePending},
 		}},
 	}
 	for _, action := range []RouterAction{
@@ -59,7 +59,7 @@ func TestSendToNodeToolResolvesIdleNodeFromBrief(t *testing.T) {
 }
 
 func TestSendToNodeStoreQueuesPendingAndQueuedNodesWithoutSession(t *testing.T) {
-	for _, status := range []string{RunflowNodePending, RunflowNodeQueued} {
+	for _, status := range []string{RunflowNodePending, RunflowNodePending} {
 		t.Run(status, func(t *testing.T) {
 			ctx := context.Background()
 			taskID := "task-s4-" + status

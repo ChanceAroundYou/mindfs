@@ -181,7 +181,7 @@ func TestInspectionDedupeFingerprintAndWindow(t *testing.T) {
 	if got := d.Repeated("task-1", "task_orphaned", StatusRunning, "巡检，任务仍在运行；没有新的产出！"); !got {
 		t.Fatalf("punctuation-only difference must be deduped")
 	}
-	if got := d.Repeated("task-1", "task_orphaned", StatusWaitingUser, body); got {
+	if got := d.Repeated("task-1", "task_orphaned", StatusPending, body); got {
 		t.Fatalf("status change must not be deduped")
 	}
 	if got := d.Repeated("task-1", "turn_stalled", StatusRunning, body); got {

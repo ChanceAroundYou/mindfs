@@ -46,7 +46,7 @@ func hasParkedTerminalHumanGate(run *Runflow) bool {
 	}
 	for _, node := range run.Graph.Nodes {
 		if node.Kind == NodeKindHumanGate && workflowNodeIsTerminal(run.Graph, node.ID) &&
-			run.NodeStates[node.ID] == RunflowNodeWaitingUser {
+			run.NodeStates[node.ID] == RunflowNodePending {
 			return true
 		}
 	}
@@ -54,14 +54,15 @@ func hasParkedTerminalHumanGate(run *Runflow) bool {
 }
 
 // healParkedTerminalGates releases a legacy terminal gate that is still parked
-// in waiting_user. It runs before EngineReadyNodes: a waiting row is invisible
-// to the engine, so without this scan the card would wait forever.
+// in pending (awaiting approval). It runs before EngineReadyNodes: a pending row
+// without a park marker is invisible to the engine, so without this scan the
+// card would wait forever.
 func (s *Service) healParkedTerminalGates(ctx context.Context, store *TaskStore, run *Runflow) (bool, error) {
 	for _, node := range run.Graph.Nodes {
 		if node.Kind != NodeKindHumanGate || !workflowNodeIsTerminal(run.Graph, node.ID) {
 			continue
 		}
-		if run.NodeStates[node.ID] != RunflowNodeWaitingUser {
+		if run.NodeStates[node.ID] != RunflowNodePending {
 			continue
 		}
 		nr, err := store.RunflowNodeByKey(ctx, run.ID, node.ID, "", 0)

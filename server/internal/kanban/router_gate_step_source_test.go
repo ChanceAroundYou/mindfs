@@ -11,11 +11,11 @@ import (
 func TestRouterEventSourcesGateWaitingStepIdentity(t *testing.T) {
 	f := newRouterEventFixture(t)
 	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
-	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"gate-1": RunflowNodeWaitingUser})
+	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"gate-1": RunflowNodePending})
 	f.markOwned(t, "task-1", "run-1", "decision-1")
-	f.setTaskStatus(t, "task-1", StatusWaitingUser)
+	f.setTaskStatus(t, "task-1", StatusPending)
 	f.addRunflowNode(t, RunflowNode{ID: "run-1:gate-1::0:1", RunID: "run-1", NodeID: "gate-1",
-		Status: RunflowNodeWaitingUser})
+		Status: RunflowNodePending, PendingReason: RunflowNodePendingReasonAwaitingApproval})
 
 	res := f.scan(t, now)
 	if len(res.Produced) != 1 || res.Produced[0].Kind != RouterEventGateWaiting {
@@ -49,11 +49,11 @@ func TestRouterEventSourcesGateWaitingStepIdentity(t *testing.T) {
 func TestRouterEventSourcesGateWaitingStepPerWaitInstance(t *testing.T) {
 	f := newRouterEventFixture(t)
 	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
-	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"gate-1": RunflowNodeWaitingUser})
+	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"gate-1": RunflowNodePending})
 	f.markOwned(t, "task-1", "run-1", "decision-1")
-	f.setTaskStatus(t, "task-1", StatusWaitingUser)
+	f.setTaskStatus(t, "task-1", StatusPending)
 	f.addRunflowNode(t, RunflowNode{ID: "run-1:gate-1::0:1", RunID: "run-1",
-		NodeID: "gate-1", Status: RunflowNodeWaitingUser})
+		NodeID: "gate-1", Status: RunflowNodePending, PendingReason: RunflowNodePendingReasonAwaitingApproval})
 
 	first := f.scan(t, now)
 	if len(first.Produced) != 1 {
@@ -100,11 +100,11 @@ func TestRouterEventSourcesGateWaitingStepPerWaitInstance(t *testing.T) {
 func TestRouterEventSourcesGateWaitingKeepsLegacyEventsValid(t *testing.T) {
 	f := newRouterEventFixture(t)
 	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
-	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"gate-1": RunflowNodeWaitingUser})
+	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"gate-1": RunflowNodePending})
 	f.markOwned(t, "task-1", "run-1", "decision-1")
-	f.setTaskStatus(t, "task-1", StatusWaitingUser)
+	f.setTaskStatus(t, "task-1", StatusPending)
 	f.addRunflowNode(t, RunflowNode{ID: "run-1:gate-1::0:1", RunID: "run-1",
-		NodeID: "gate-1", Status: RunflowNodeWaitingUser})
+		NodeID: "gate-1", Status: RunflowNodePending, PendingReason: RunflowNodePendingReasonAwaitingApproval})
 	f.scan(t, now)
 
 	legacy := baseRouterEvent(RouterEventGateWaiting, "legacy-gate-instance")

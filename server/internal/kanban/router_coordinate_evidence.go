@@ -22,7 +22,7 @@ func validateRuntimeEventActions(brief *SituationBrief, actions []RouterAction, 
 			if brief == nil {
 				continue
 			}
-			if brief.Task.Status == StatusPaused || isTerminalStatus(brief.Task.Status) {
+			if isTerminalStatus(brief.Task.Status) {
 				return fmt.Errorf("%s is not allowed on a %s task", action.Kind, brief.Task.Status)
 			}
 			if brief.ActiveExecution != nil {

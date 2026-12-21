@@ -81,7 +81,7 @@ func TestStartupRecoveryTerminalTaskOpenRowBecomesUnknown(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reload node run: %v", err)
 	}
-	if got.Status != RunflowNodeUnknown {
+	if got.Status != RunflowNodePending {
 		t.Fatalf("node run status = %q, want unknown", got.Status)
 	}
 	task, err := store.GetTask(ctx, run.TaskID)

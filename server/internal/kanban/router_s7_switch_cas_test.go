@@ -94,7 +94,7 @@ func TestRunflowSwitchLeavesTheOldCopyOutOfScheduling(t *testing.T) {
 		t.Fatalf("the stopped copy gained node rows: %d -> %d", len(beforeRows), len(afterRows))
 	}
 	for _, row := range afterRows {
-		if row.Status == RunflowNodeQueued || row.Status == RunflowNodeRunning {
+		if row.Status == RunflowNodePending || row.Status == RunflowNodeRunning {
 			t.Fatalf("the stopped copy still holds a schedulable row: %+v", row)
 		}
 	}

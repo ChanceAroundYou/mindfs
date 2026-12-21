@@ -123,7 +123,7 @@ func TestTerminalTaskNotifiesNoticeButWaitingUserDoesNot(t *testing.T) {
 	notifier := &fakeCardNotifier{}
 	svc.SetCardNotifier(notifier)
 
-	if _, err := svc.setTaskStatus(ctx, root.ID, run.TaskID, StatusWaitingUser, "waiting", "等人回话", false); err != nil {
+	if _, err := svc.setTaskStatus(ctx, root.ID, run.TaskID, StatusPending, "waiting", "等人回话", false); err != nil {
 		t.Fatalf("setTaskStatus(waiting_user): %v", err)
 	}
 	if got := notifier.byKind(CardKindNotice); len(got) != 0 {
