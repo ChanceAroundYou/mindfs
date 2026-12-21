@@ -193,8 +193,8 @@ export function TaskDetailPanel({ detail, onClose, onOpenSession, onMoved, onTas
           「输入框 ↔ 执行详情/监管记录胶囊」之间堆出一道死区（用户要求收紧）。
           左右内边距走 .task-detail-content：桌面 14px，移动端再收窄（index.css）。 */}
       <div className="task-detail-content" style={{ display: "flex", flexDirection: "column", gap: "6px", minWidth: 0, flex: "1 0 auto" }}>
-        {/* 详情面板只有一条对话流（ConversationView）。旧的 CommentThread 读的是同一份
-            /api/tasks/{id}/activities，再挂一份列表 + 输入框就是「同一段对话出现两套」。 */}
+        {/* 详情面板只有一条对话流（ConversationView）：Router 会话转录 + 留言队列，
+            不再读已退役的 /api/tasks/{id}/activities。 */}
         {/* 审批与提问的唯一回答入口：数据来自 task.pending_asks，不再在时间线里
             另挂 HumanGate / RouterAsk 卡片（计划 10.5）。 */}
         <TaskPendingAskCard task={task} rootId={task.root_id} nodeId={nodeId} onAnswered={() => void panel.refreshTask()} />
@@ -207,7 +207,6 @@ export function TaskDetailPanel({ detail, onClose, onOpenSession, onMoved, onTas
           onPauseTask={panel.pauseTask}
           onResumeTask={panel.resumeTask}
           onAgentActivityChange={() => void panel.refreshTask()}
-          onOpenSession={onOpenSession}
           agents={agents}
         />
         {/* 执行详情 + 监管记录 + 完成证据：同一行的三个胶囊，展开互斥（完成证据按

@@ -86,21 +86,18 @@ test("回答只打统一端点，动作词表只有 approve/reject/answer", () =
   assert.match(service, /export type PendingAskAnswerAction = "approve" \| "reject" \| "answer"/);
   // 空附言必须整键省略：后端把「有 note」当作用户真留了话。
   assert.match(service, /trimmedNote \? \{ note: trimmedNote \} : \{\}/);
-  // 旧端点只在统一路由缺失（404）时兜底，不是常驻分支。
-  assert.match(service, /error\.status === 404/);
-  // 提问答案的旧入口按 activity id 收口，统一路由未部署时兜底。
-  assert.match(service, /\/activities\/\$\{encodeURIComponent\(askId\)\}\/answer/);
-  // 「/human-gate`」是旧审批兜底分支的 URL 模板；该端点已随统一端点下线，模板必须消失。
-  assert.equal(service.split("/human-gate`").length - 1, 0, "旧审批端点 human-gate 不再有兜底模板");
+  // 统一端点是唯一入口；旧 /activities/.../answer 与 /human-gate 都已退役，不再兜底。
+  assert.doesNotMatch(service, /\/activities\//);
+  assert.doesNotMatch(service, /\/human-gate/);
+  assert.doesNotMatch(service, /status === 404/, "no legacy 404 fallback");
 });
 
-test("旧 HumanGate 控件与服务彻底移出代码库", () => {
+test("旧 HumanGate 控件与 Activity 服务彻底移出代码库", () => {
   assert.ok(!existsSync(new URL("../src/components/task/TaskHumanGateCard.tsx", import.meta.url)));
   assert.ok(!existsSync(new URL("../src/services/task/humanGate.ts", import.meta.url)));
-  for (const file of ["../src/components/task/ActivityMessage.tsx", "../src/hooks/useTaskActivities.ts"]) {
-    const source = read(file);
-    assert.doesNotMatch(source, /TaskHumanGateCard|postTaskHumanGate/, `${file} 不再引用旧审批链路`);
-  }
+  assert.ok(!existsSync(new URL("../src/services/activities.ts", import.meta.url)));
+  assert.ok(!existsSync(new URL("../src/hooks/useTaskActivities.ts", import.meta.url)));
+  assert.ok(!existsSync(new URL("../src/components/task/ActivityMessage.tsx", import.meta.url)));
 });
 
 test("运行视图不再暴露审批按钮，节点详情只指向会话", () => {

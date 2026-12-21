@@ -73,7 +73,7 @@ export type WorkflowRunEditor = {
   dismissConflict: () => void;
 };
 
-// /runflow/nodes 按 Run 分组返回；触发标记只取当前 Run 自己的 node_runs 行。
+// /runflow/nodes 按 Run 分组返回；触发标记只取当前 Run 自己的 runflow_nodes 行。
 // 旧「平铺在 runs 条目上」的形状已退出，不再兼容。
 function triggerMarkers(
   runs: ReadonlyArray<WorkflowRunNodeRuns> | null | undefined,
@@ -83,7 +83,7 @@ function triggerMarkers(
   for (const entry of runs ?? []) {
     if (!entry) continue;
     if (runId && entry.id !== runId) continue;
-    for (const nodeRun of entry.node_runs ?? []) {
+    for (const nodeRun of entry.runflow_nodes ?? []) {
       markers.push({ node_id: nodeRun.graph_node_id, loop_path: nodeRun.loop_path });
     }
   }

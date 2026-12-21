@@ -5,7 +5,6 @@ import React from "react";
 import { renderToString } from "react-dom/server";
 import { I18nProvider } from "../src/i18n/index.tsx";
 import { ConversationMessages } from "../src/components/task/ConversationView.tsx";
-import { activityTypeTagKey } from "../src/shared/activityModel.ts";
 import {
   SCROLL_CONVERGE_MAX_FRAMES,
   SCROLL_CONVERGE_MIN_FRAMES,
@@ -14,86 +13,42 @@ import {
   distanceFromBottom,
 } from "../src/components/common/scrollToBottom.ts";
 
-// 任务详情四件事（2026-11-21）：回到底部复用会话那一颗、胶囊换正式 icon、
-// 移动端与桌面一致、每条消息加类型胶囊（不是状态）。
+// 任务详情两件事：回到底部复用会话那一颗、胶囊换正式 icon、移动端与桌面一致。
+// 类型胶囊随 Activity 消息流一起退役（S9）：对话流现在是 Router 会话转录，
+// 用户/Router 两侧由气泡方向区分，不再给每条消息打类型标签。
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
 
-const base = {
-  task_id: "task-1",
-  author: "agent",
-  workflow_choice: "empty",
-  created_at: "2026-11-21T10:00:00Z",
-};
+const turn = (seq, kind, text) => ({ seq, kind, text });
 
-const render = (activities) =>
+const render = (turns, props = {}) =>
   renderToString(
     React.createElement(
       I18nProvider,
       { initialLocale: "zh-CN" },
-      React.createElement(ConversationMessages, { activities, rootId: "root-1" }),
+      React.createElement(ConversationMessages, { turns, locale: "zh-CN", ...props }),
     ),
   );
 
-// ── 类型胶囊的取值来源：后端枚举，不在前端猜 ─────────────────────────────
+// ── 对话流形态：用户/Router 转录，不再有类型胶囊 ────────────────────────
 
-test("activityTypeTagKey 覆盖后端全部活动类型与回复 purpose", () => {
-  const key = (type, purpose) => activityTypeTagKey({ ...base, id: "x", type, purpose });
-
-  assert.equal(key("user_message"), "task.activity.type.userMessage");
-  // 存量阶段任务转换出来的留言仍是 user_comment，读取端必须同样认识。
-  assert.equal(key("user_comment"), "task.activity.type.userMessage");
-  assert.equal(key("agent_reply", "progress"), "task.activity.type.progress");
-  assert.equal(key("agent_reply", "summary"), "task.activity.type.summary");
-  assert.equal(key("agent_reply", "result"), "task.activity.type.result");
-  assert.equal(key("agent_reply", "chat"), "task.activity.type.chat");
-  assert.equal(key("agent_reply", "reply"), "task.activity.type.reply");
-  // 后端缺省把空 purpose 写成 reply（activity_route_apply.go），前端同样兜底。
-  assert.equal(key("agent_reply", ""), "task.activity.type.reply");
-  assert.equal(key("system_event"), "task.activity.type.system");
-  assert.equal(key("attention"), "task.activity.type.attention");
-  assert.equal(key("merge_conflict"), "task.activity.type.mergeConflict");
-  assert.equal(key("question"), "task.activity.type.question");
-  assert.equal(key("human_gate"), "task.activity.type.humanGate");
-  // 未知类型不编标签，宁可不显示。
-  assert.equal(key("brand_new_type"), null);
+test("转录按 seq 渲染用户与 Router 两侧，没有类型胶囊", () => {
+  const html = render([
+    turn(1, "user", "帮我看看这个 bug"),
+    turn(2, "assistant", "已经定位到原因了"),
+  ]);
+  assert.match(html, /data-testid="transcript-message-user"/);
+  assert.match(html, /data-testid="transcript-message-assistant"/);
+  assert.match(html, /帮我看看这个 bug/);
+  assert.match(html, /已经定位到原因了/);
+  assert.doesNotMatch(html, /activity-type-tag/);
+  assert.doesNotMatch(html, /activity-status/);
 });
 
-test("进度按 purpose=progress 判定，与 role 无关", () => {
-  // 标签回答的是「这是什么消息」，后端已经把类型写进 purpose，前端不再二次推断 role。
-  for (const role of ["agent", "system"]) {
-    assert.equal(
-      activityTypeTagKey({ ...base, id: "x", type: "agent_reply", role, purpose: "progress" }),
-      "task.activity.type.progress",
-    );
-  }
-});
-
-// ── 每条消息都带类型胶囊，位置在时间前面 ────────────────────────────────
-
-const userMessage = { ...base, id: "u1", type: "user_message", author: "user", role: "user", body: "继续" };
-const agentResult = { ...base, id: "a1", type: "agent_reply", role: "agent", body: "做完了", status: "completed", purpose: "result" };
-const systemEvent = { ...base, id: "s1", type: "system_event", author: "system", role: "system", body: "任务已恢复" };
-
-test("留言、回复、系统事件都渲染类型胶囊，且排在时间前面", () => {
-  for (const activity of [userMessage, agentResult, systemEvent]) {
-    const html = render([activity]);
-    const tagAt = html.indexOf('data-testid="activity-type-tag"');
-    const timeAt = html.indexOf("<time");
-    assert.ok(tagAt >= 0, `${activity.type} carries a type tag`);
-    assert.ok(timeAt > tagAt, `${activity.type}: type tag sits before the timestamp`);
-  }
-  // 文案跟随当前 locale（node 环境默认 en-US），两种语言都算通过。
-  assert.match(render([userMessage]), /data-activity-type="user_message"[^>]*>(留言|Message)/);
-  assert.match(render([agentResult]), /data-activity-purpose="result"[^>]*>(结果|Result)/);
-  assert.match(render([systemEvent]), /data-activity-type="system_event"[^>]*>(系统|System)/);
-});
-
-test("类型胶囊不携带任务状态，状态仍只在面板标题栏", () => {
-  const html = render([{ ...agentResult, status: "running" }]);
-  assert.doesNotMatch(html, /data-testid="activity-status"/);
-  // 类型胶囊只描述「这是什么消息」，不出现运行中/已完成之类的状态词。
-  assert.doesNotMatch(html, /activity-type-tag[^>]*>(运行中|已完成)/);
+test("空转录显示「暂无对话」，加载与错误态各自有 testid", () => {
+  assert.match(render([]), /data-testid="conversation-empty"/);
+  assert.match(render([], { loading: true }), /data-testid="conversation-loading"/);
+  assert.match(render([], { error: "boom", onReload() {} }), /data-testid="conversation-error"/);
 });
 
 // ── 回到底部：同一个按钮、同一套收敛 ───────────────────────────────────

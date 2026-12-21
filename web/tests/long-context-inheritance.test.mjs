@@ -159,8 +159,8 @@ for (const [rel, label] of callSites) {
   );
 }
 
-// 阶段模型已整体删除，任务详情面板不再编辑 agent/model；任务详情输入框与
-// 新建任务面板共用 ActivityInput 里的 AgentSelector，聊天输入框（ActionBar）也是带
+// 阶段模型已整体删除，任务详情面板不再编辑 agent/model；任务详情的留言输入框
+// （TaskMessageInput）与新建任务面板共用 AgentSelector，聊天输入框（ActionBar）也是带
 // AgentSelector 的书写入口。
 const detailPanelSrc = fs.readFileSync(path.join(root, "src/components/TaskDetailPanel.tsx"), "utf8");
 assert.doesNotMatch(

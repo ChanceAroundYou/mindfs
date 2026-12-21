@@ -29,7 +29,7 @@ test("task inline editor delegates candidate rendering and selection to its menu
 test("candidate menu escapes the panel scroll and clip layers", () => {
   const menu = read("../src/components/app/TaskInlineCandidateMenu.tsx");
   const panel = read("../src/components/app/TaskInlineEditPanel.tsx");
-  const detail = read("../src/components/task/ActivityInput.tsx");
+  const detail = read("../src/components/task/TaskMessageInput.tsx");
 
   assert.match(menu, /createPortal\(/);
   assert.match(menu, /document\.body/);

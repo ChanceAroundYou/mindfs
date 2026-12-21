@@ -109,7 +109,7 @@ export function runHistoryGroups(
   const groups: RunHistoryGroup[] = [];
   for (const run of runs) {
     if (!run?.id) continue;
-    const nodeRuns = Array.isArray(run.node_runs) ? run.node_runs : [];
+    const nodeRuns = Array.isArray(run.runflow_nodes) ? run.runflow_nodes : [];
     const hasTrajectory = (run.trajectory?.segments?.length ?? 0) > 0 || (run.trajectory?.turns?.length ?? 0) > 0;
     if (nodeRuns.length === 0 && !hasTrajectory) continue;
     groups.push({

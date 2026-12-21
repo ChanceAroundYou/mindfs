@@ -141,6 +141,21 @@ export function taskWorktreeTagStyle(state: WorktreeTagState): React.CSSProperti
 
 
 
+// 消息/提醒类小胶囊（原 activityMetaPillStyle，活动流退役后随卡面样式收编）。
+// 任务卡摘要行与对话流共用一个尺寸口径。
+export const taskMetaPillStyle: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "3px",
+  border: "1px solid var(--border-subtle, rgba(148, 163, 184, 0.35))",
+  borderRadius: 999,
+  padding: "1px 6px",
+  fontSize: 10,
+  fontWeight: 700,
+  lineHeight: 1.5,
+  color: "var(--text-secondary)",
+};
+
 // 无效 hex 的兜底色 = local 节点色。预先展开成 rgb 分量，避免递归解析。
 export function taskReplyPulseStyle(color?: string | null): React.CSSProperties {
   const c = String(color || DEFAULT_NODE_COLOR).trim() || DEFAULT_NODE_COLOR;

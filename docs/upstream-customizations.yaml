@@ -7548,8 +7548,6 @@ groups:
     why: "前端会话流：ConversationView 是唯一的消息列表（CommentThread 已删除，它与 ConversationView 读同一份活动，同时挂载就是同一段对话出现两套，见 G-LL），留言框保留工作流三态（自动=empty 不带 version、手动=specified 必带 workflow_version_id、禁用=disabled；界面形态见 G-ME 的图标选择器），appURL 显式传 nodeId（跨节点铁律：appPath 不传 nodeId 静默打激活节点），comment_id 客户端生成重试复用，TaskDetailPanel 仅接线（rootId/taskId/nodeId + onOpenSession）。i18n 双语键不漂移，禁硬编码文案。"
     boundary: "只管会话前端展示与发送；不碰执行引擎；steer/恢复留 WP-03，画布/运行视图留 WP-07。"
     files:
-      - web/src/hooks/useTaskActivities.ts
-      - web/src/services/activities.ts
       - web/src/components/task/TaskDetailPanel.tsx
       - web/src/services/task/index.ts
       - web/src/i18n/locales/zh-CN-tasks.ts
@@ -7573,7 +7571,7 @@ groups:
       - server/internal/api/http_activities_test.go
       - web/tests/conversation-view.test.mjs
     anchors:
-      - 'web/src/services/activities.ts:export async function createActivity('
+      - 'web/src/services/task/taskMessages.ts:export async function createTaskMessage('
       # CommentThread/useCommentThread 已删除：它和 ConversationView 读同一份活动，
       # 同时挂载就是「同一段对话出现两套」。约定见 G-LL。
       - 'web/src/components/task/TaskDetailPanel.tsx:<ConversationView'
@@ -7586,9 +7584,7 @@ groups:
     boundary: "只改任务详情面板的展示层（去重 + 气泡样式 + 时间显示）。不动活动数据源、不动发送链路（ConversationView 走 POST /api/tasks/{id}/activities，会触发 workflow）。"
     files:
       - web/src/components/task/TaskDetailPanel.tsx
-      - web/src/components/task/ActivityMessage.tsx
       - web/src/components/task/ConversationView.tsx
-      - web/src/components/task/ActivityInput.tsx
       - web/src/components/task/WorkflowSelector.tsx
       - web/src/shared/datetime.ts
       - web/src/shared/taskComments.ts
@@ -7597,10 +7593,10 @@ groups:
       - web/tests/conversation-view.test.mjs
     anchors:
       - 'web/src/components/task/TaskDetailPanel.tsx:<div className="task-detail-execution">'
-      - 'web/src/components/task/ActivityMessage.tsx:const role = activity.role === "agent" || activity.role === "system" ? activity.role : "user";'
-      - 'web/src/components/task/ActivityMessage.tsx:function parseActivityTime(value: string | undefined): number | null'
+      - 'web/src/shared/taskMessages.ts:if (role !== "user" && role !== "assistant") continue;'
+      - 'web/src/components/task/TranscriptMessage.tsx:formatTime(turn.timestamp, locale)'
       - 'web/src/shared/datetime.ts:export function formatRelativeTime(timestamp: number, locale: string = "zh-CN"): string'
-      - 'web/src/components/task/ActivityInput.tsx:<PromptEditor'
+      - 'web/src/components/task/TaskMessageInput.tsx:<PromptEditor'
       - 'web/tests/run-timeline-drill-in.test.ts:任务详情面板只挂一条对话流，且保留运行视图入口'
   # ── workflow agent 节点的 prompt 占位符替换 ─────────────────────────
   - id: G-LM
@@ -8411,10 +8407,8 @@ groups:
       - web/src/app/useAppKanbanColumns.ts
       - web/src/components/task/TaskCardRows.tsx
       - web/src/components/task/ConversationView.tsx
-      - web/src/components/task/ActivityInput.tsx
       - web/src/components/task/useTaskDetailPanel.ts
       - web/src/components/task/taskStyles.ts
-      - web/src/services/activities.ts
       - web/src/shared/taskTypes.ts
       - web/tests/task-create-panel.test.mjs
       - web/tests/task-button-gates.test.mjs
@@ -8626,17 +8620,12 @@ groups:
       - server/internal/kanban/workflow_human_gate.go
       - server/internal/kanban/workflow_lifecycle_guards_test.go
       - web/src/components/session/AskUserQuestionCard.tsx
-      - web/src/components/task/ActivityMessage.tsx
       - web/src/components/task/ConversationView.tsx
       - web/src/components/task/TaskDetailPanel.tsx
-      - web/src/components/task/TaskQuestionCard.tsx
       - web/src/components/task/useTaskDetailPanel.ts
-      - web/src/hooks/useTaskActivities.ts
       - web/src/i18n/locales/en-US-tasks.ts
       - web/src/i18n/locales/zh-CN-tasks.ts
-      - web/src/shared/activityModel.ts
       - web/src/shared/taskComments.ts
-      - web/tests/task-prompt-cards.test.mjs
     tests:
       - server/internal/api/appcontext_task_prompt_test.go
       - server/internal/kanban/service_task_prompts_test.go
@@ -8644,7 +8633,7 @@ groups:
       - server/internal/kanban/activity_service_test.go
       - server/internal/kanban/activity_service_human_gate_test.go
       - server/internal/kanban/workflow_lifecycle_guards_test.go
-      - web/tests/task-prompt-cards.test.mjs
+      - web/tests/task-decision-surfaces.test.mjs
     anchors:
       - 'server/internal/kanban/service_task_prompts.go:func (s *ActivityService) RecordTaskQuestion('
       - 'server/internal/kanban/service_task_prompts.go:func (s *ActivityService) MarkTaskQuestionAnswered('
@@ -8657,10 +8646,10 @@ groups:
       - 'server/internal/api/ws.go:h.AppContext.markTaskQuestionAnswered(ctx, rootID, key, toolUseID, answers)'
       - 'server/internal/kanban/workflow_driver.go:func (s *Service) advanceWorkflowHumanGate('
       - 'server/internal/kanban/task_store_workflow_human_gate.go:gateID := "wf:" + runflowNode.ID + ":human_waiting"'
-      - 'web/src/shared/activityModel.ts:export function pendingTaskPrompt('
-      - 'web/src/components/task/TaskQuestionCard.tsx:data-testid="task-question-card"'
-      - 'web/src/components/task/ConversationView.tsx:data-testid="conversation-prompt-pending"'
-      - 'web/src/hooks/useTaskActivities.ts:const answerQuestion = useCallback('
+      # G-WTQ：待答提问不再阻塞输入框；提问/审批统一在对话上方由 TaskPendingAskCard 承接。
+      - 'web/src/components/task/TaskPendingAskCard.tsx:data-testid="task-pending-ask"'
+      - 'web/src/components/task/TaskDetailPanel.tsx:<TaskPendingAskCard'
+      - 'web/src/services/task/pendingAsk.ts:export async function answerTaskPendingAsk('
 
   - id: G-LR
     title: 前端过滤无内容思考占位（块流 / 流式 / aux 回退三条路径 + 思考框兜底）
@@ -8760,8 +8749,6 @@ groups:
       - server/internal/kanban/service.go
       - server/internal/kanban/service_activities.go
       - server/internal/kanban/workflow_driver_loop.go
-      - web/src/components/task/ActivityInput.tsx
-      - web/src/components/task/ActivityMessage.tsx
       - web/src/components/task/ConversationView.tsx
       - web/src/components/task/RunNodeRunRow.tsx
       - web/src/components/task/RunTimeline.tsx
@@ -8799,8 +8786,7 @@ groups:
       - 'server/internal/kanban/service_activities.go:svc.SetTurnTracker(&s.activityTurns)'
       - 'server/internal/kanban/workflow_driver_loop.go:if status == StatusPending && currentStatus == StatusRunning && !hasSuspendedNode(run) {'
       - 'server/internal/api/ws_test.go:svc.WaitRunflowIdle(waitCtx, root.ID, detail.Task.ID)'
-      - 'web/src/components/task/ActivityMessage.tsx:data-testid="activity-footer"'
-      - 'web/src/components/task/ActivityMessage.tsx:workflowDisplayName(activity.workflow_version_id, workflowNames)'
+      # G-WTQ：Activity 消息栈退役，转录消息不再有页脚与工作流名徽标。
       - 'web/src/components/task/useWorkflowNames.ts:export function useWorkflowNames('
       - 'web/src/shared/workflowDisplay.ts:export function workflowDisplayName('
       - 'web/src/components/task/WorkflowSelector.tsx:const triggerLabel ='
@@ -8901,10 +8887,8 @@ groups:
       - web/src/app/useTaskComposer.ts
       - web/src/components/app/TaskInlineEditPanel.tsx
       - web/src/components/task/RunImmediatelyControl.tsx
-      - web/src/components/task/ActivityMessage.tsx
       - web/src/components/task/ConversationView.tsx
       - web/src/components/task/taskTurnSelection.ts
-      - web/src/hooks/useTaskActivities.ts
       - web/src/i18n/locales/en-US-tasks.ts
       - web/src/i18n/locales/zh-CN-tasks.ts
       - web/src/services/task/crud.ts
@@ -8934,7 +8918,7 @@ groups:
       - 'server/internal/kanban/service.go:// 排队时一并落在留言行上，RunNow 派发按原选择执行。'
       - 'web/src/components/app/TaskInlineEditPanel.tsx:active={taskInlineEdit.startImmediately}'
       - 'web/src/components/task/RunImmediatelyControl.tsx:const hint = t("task.startImmediatelyHint");'
-      - 'web/src/hooks/useTaskActivities.ts:runQueued: () => Promise<void>;'
+      - 'web/src/components/task/QueuedMessageList.tsx:data-testid="task-queue-run-now"'
       - 'web/src/app/useTaskComposer.ts:workflowChoice: edit.workflowChoice,'
       - 'web/src/services/task/crud.ts:workflow_choice: options.workflowChoice'
       - 'web/src/services/task/crud.ts:start_immediately: options?.startImmediately ?? true'
@@ -9083,8 +9067,6 @@ groups:
       - server/internal/kanban/task_store_workflow_comments.go
       - cli/cmd/mindfs.go
       - server/cmd/mindfs-server/main.go
-      - web/src/shared/activityModel.ts
-      - web/tests/activity-model-updates.test.mjs
       - web/tests/conversation-view.test.mjs
     tests:
       - server/internal/kanban/router_r0_apply_guards_test.go
@@ -9092,7 +9074,6 @@ groups:
       - server/internal/kanban/router_r0_audit_test.go
       - server/internal/kanban/router_r0_guard_test.go
       - server/internal/kanban/router_route_test.go
-      - web/tests/activity-model-updates.test.mjs
     anchors:
       - 'server/internal/kanban/router_store.go:func (s *RouterStore) ClaimAppliedSeq('
       - 'server/internal/kanban/router_tools.go:var errRouterEmptyDecision = errors.New('
@@ -9116,7 +9097,7 @@ groups:
       - 'server/internal/kanban/task_store_workflow_comments.go:if err := routeTaskStatusError(taskStatus); err != nil {'
       - 'server/internal/kanban/activity_store.go:func (s *ActivityStore) SetHidden('
       - 'server/internal/kanban/activity_store.go:func (s *ActivityStore) SetRouteFields('
-      - 'web/src/shared/activityModel.ts:if (changes.hidden === true) continue;'
+      # G-WTQ：hidden 占位过滤随活动模型退役；转录由后端按 seq 构建。
 
   # ── 重启中断回合的转录兜底 + 首轮绑定落库 ───────────────────────────────
   - id: G-MD
@@ -9196,10 +9177,8 @@ groups:
       - web/src/components/task/WorkflowSelector.tsx
       - web/src/components/task/WorkflowOptionList.tsx
       - web/src/components/task/useWorkflowSelectorMenu.ts
-      - web/src/components/task/ActivityInput.tsx
       - web/src/components/task/ConversationView.tsx
       - web/src/components/task/taskIcons.tsx
-      - web/src/hooks/useTaskActivities.ts
       - web/src/components/editor/PromptEditor.tsx
       - web/src/components/editor/ComposerAttachmentStrip.tsx
       - web/src/components/app/TaskInlineEditPanel.tsx
@@ -9207,12 +9186,11 @@ groups:
       - web/src/i18n/locales/zh-CN-tasks.ts
       - web/src/i18n/locales/en-US-tasks.ts
       - web/tests/workflow-selector.test.mjs
-      - web/tests/task-activity-composer.test.mjs
       - web/tests/task-create-panel.test.mjs
       - web/tests/conversation-view.test.mjs
     tests:
       - web/tests/workflow-selector.test.mjs
-      - web/tests/task-activity-composer.test.mjs
+      - web/tests/task-message-composer.test.mjs
       - web/tests/task-create-panel.test.mjs
       - web/tests/conversation-view.test.mjs
     anchors:
@@ -9224,34 +9202,34 @@ groups:
       - 'web/src/components/task/WorkflowOptionList.tsx:export function WorkflowManualPanel'
       - 'web/src/components/task/WorkflowOptionList.tsx:data-workflow-id={workflow.id}'
       - 'web/src/components/task/useWorkflowSelectorMenu.ts:document.addEventListener("pointerdown", handlePointerOutside);'
-      - 'web/src/components/task/ActivityInput.tsx:extraControls={('
-      - 'web/src/components/task/ActivityInput.tsx:onAttach={onAttachFiles ? () => fileInputRef.current?.click() : undefined}'
+      - 'web/src/components/task/TaskMessageInput.tsx:extraControls={'
+      - 'web/src/components/task/TaskMessageInput.tsx:onAttach={onAttachFiles ? () => fileInputRef.current?.click() : undefined}'
       - 'web/src/components/editor/PromptEditor.tsx:(extraControls ? 132 : 96) + extraControlsExtraInset'
       - 'web/src/components/editor/ComposerAttachmentStrip.tsx:data-testid="composer-attachments"'
       - 'web/src/components/editor/ComposerAttachmentStrip.tsx:<CompactUploadProgress'
       - 'web/src/components/app/TaskInlineEditPanel.tsx:<ComposerAttachmentStrip'
-      - 'web/src/hooks/useTaskActivities.ts:const payload = [body.trim(), attachmentTokens].filter(Boolean).join("\n");'
-      - 'web/src/hooks/useTaskActivities.ts:if (!isUploadAbortError(err)) setSendError(errorMessage(err));'
-      - 'web/src/hooks/useTaskActivities.ts:model?: string,'
-      - 'web/src/hooks/useTaskActivities.ts:effort?: string,'
-      - 'web/src/hooks/useTaskActivities.ts:fastService?: "" | "on" | "off",'
-      - 'web/src/hooks/useTaskActivities.ts:mode?: string,'
-      - 'web/src/hooks/useTaskActivities.ts:...(model ? { model } : {}),'
-      - 'web/src/hooks/useTaskActivities.ts:...(effort ? { effort } : {}),'
-      - 'web/src/hooks/useTaskActivities.ts:...(fastService ? { fast_service: fastService } : {}),'
-      - 'web/src/hooks/useTaskActivities.ts:...(mode ? { agent_mode: mode } : {}),'
+      - 'web/src/hooks/useTaskMessageSend.ts:const payload = [String(input.body || "").trim(), attachmentTokens].filter(Boolean).join("\n");'
+      - 'web/src/hooks/useTaskMessageSend.ts:const message = isUploadAbortError(error)'
+      - 'web/src/hooks/useTaskMessageSend.ts:model?: string;'
+      - 'web/src/hooks/useTaskMessageSend.ts:effort?: string;'
+      - 'web/src/hooks/useTaskMessageSend.ts:fastService?: "" | "on" | "off";'
+      - 'web/src/hooks/useTaskMessageSend.ts:mode?: string;'
+      - 'web/src/hooks/useTaskMessageSend.ts:...(input.model ? { model: input.model } : {}),'
+      - 'web/src/hooks/useTaskMessageSend.ts:...(input.effort ? { effort: input.effort } : {}),'
+      - 'web/src/hooks/useTaskMessageSend.ts:...(input.fastService ? { fastService: input.fastService } : {}),'
+      - 'web/src/hooks/useTaskMessageSend.ts:...(input.mode ? { agentMode: input.mode } : {}),'
       - 'web/src/components/task/ConversationView.tsx:const [turn, setTurn] = useState<TaskTurnChoice>'
       - 'web/src/components/task/ConversationView.tsx:effort={turn.effort || ""}'
       - 'web/src/components/task/ConversationView.tsx:longContext={!!turn.longContext}'
       - 'web/src/components/task/ConversationView.tsx:fastService={turn.fastService || ""}'
       - 'web/src/components/task/ConversationView.tsx:mode={turn.mode || ""}'
-      - 'web/src/components/task/ConversationView.tsx:await send(text, choice, versionId, pendingAttachments, turn.agent, effectiveModel, turn.effort, turn.fastService, turn.mode);'
-      - 'web/src/components/task/ActivityInput.tsx:model?: string;'
-      - 'web/src/components/task/ActivityInput.tsx:effort?: string;'
-      - 'web/src/components/task/ActivityInput.tsx:longContext?: boolean;'
-      - 'web/src/components/task/ActivityInput.tsx:fastService?: "" | "on" | "off";'
-      - 'web/src/components/task/ActivityInput.tsx:mode?: string;'
-      - 'web/src/components/task/ActivityInput.tsx:model={model}'
+      - 'web/src/components/task/ConversationView.tsx:...(turn.model ? { model: with1MSuffix(turn.model, !!turn.longContext) } : {}),'
+      - 'web/src/components/task/TaskMessageInput.tsx:model?: string;'
+      - 'web/src/components/task/TaskMessageInput.tsx:effort?: string;'
+      - 'web/src/components/task/TaskMessageInput.tsx:longContext?: boolean;'
+      - 'web/src/components/task/TaskMessageInput.tsx:fastService?: "" | "on" | "off";'
+      - 'web/src/components/task/TaskMessageInput.tsx:mode?: string;'
+      - 'web/src/components/task/TaskMessageInput.tsx:model={model}'
       - 'web/src/shared/uploadTypes.ts:export type ComposerAttachment = {'
       - 'web/src/components/task/taskIcons.tsx:export function WorkflowIcon({ size = 13 }: { size?: number })'
 
@@ -9830,7 +9808,6 @@ groups:
     why: "必须保留：① 运行视图仍是对话流的下钻（两端都排在 ConversationView 之后，即输入框下方的胶囊行里；2026-11-21 删掉了移动端 `order:-1` 置顶，见 G-NY）—— 独立的「工作流会话」直达按钮已按用户要求整体删除（见 G-MV），会话入口只剩逐节点图标。直连对话任务没有 WorkflowRun，入口回落为「打开任务主会话」，不再整条消失（G-NY）。② **2026-11-19 用户裁定推翻了折叠**（原话：「运行汇报为什么要加折叠功能？」）：默认收起的「运行汇报 N 条」小组让用户看不到流程跑到哪一步，还得先点开才知道有没有上报。现在的契约是平铺：所有活动按时间顺序原样渲染，`purpose=progress` 的行只靠页脚的类型胶囊标成「进度」做区分（`activityTypeTagKey` + `activity-type-tag`，见 G-NY）。`ActivityReportsGroup`、`conversationRows`、`isSettledReply` 与 `task.activity.reports/reportsHide` 两个 i18n 键一并删除，不留「以后可能用」的死代码。见 G-MY。"
     boundary: "只改前端展示层；不动活动/事件/决策/结果摘要的数据路径，不新增 HTTP 端点，不改路由与权限。平铺不改变任何活动的可见性判定 —— 唯一例外是等待审批时隐藏同一 Run 的占位回复（见 G-MY 的 `visibleConversationActivities`），那是「一张审批卡」的可读性要求，不是折叠。"
     files:
-      - web/src/shared/activityModel.ts
       - web/src/shared/taskComments.ts
       - web/src/components/task/ConversationView.tsx
       - web/src/components/task/RunViewEntry.tsx
@@ -9839,14 +9816,12 @@ groups:
       - web/src/i18n/locales/zh-CN-tasks.ts
       - web/src/i18n/locales/en-US-tasks.ts
     tests:
-      - web/tests/activity-reports-inline.test.mjs
+      - web/tests/conversation-view.test.mjs
     anchors:
-      - 'web/src/shared/activityModel.ts:export function activityTypeTagKey(activity: TaskActivity): MessageKey | null {'
-      - 'web/src/components/task/ActivityTypeTag.tsx:data-testid="activity-type-tag"'
+      # G-WTQ：类型胶囊与 activity-reports-inline 退役；对话渲染改钉 conversation-view。
       - 'web/src/components/task/runTimelineModel.ts:export function nodeRunStatusColor(status: string): string'
       - 'web/src/components/task/RunViewEntry.tsx:if (!runId) {'
       - 'web/src/components/task/useRunViewEntry.ts:fetchWorkflowNodeRuns(rootId, taskId, nodeId)'
-      - 'web/tests/activity-reports-inline.test.mjs:test("运行汇报按时间顺序原样渲染，不折叠也不隐藏"'
 
   # ── R1 留存缺口收口：删卡级联/关 lane、事件回合 inspect_run、领取租约、账本保留 ──
   - id: G-MP
@@ -10313,10 +10288,7 @@ groups:
       - e2e/test_task_router_gate_note.py
       - e2e/test_task_router_coordinate_common.py
       - docs/archive/plans/2026-11-19-task-gate-and-reports-unfold.md
-      - web/src/components/task/ActivityMessage.tsx
       - web/src/components/task/ConversationView.tsx
-      - web/src/shared/activityModel.ts
-      - web/src/hooks/useTaskActivities.ts
       - web/src/shared/workflowModel.ts
       - web/src/i18n/locales/zh-CN-tasks.ts
       - web/src/i18n/locales/en-US-tasks.ts
@@ -10326,8 +10298,6 @@ groups:
     tests:
       - server/internal/kanban/workflow_terminal_gate_test.go
       - server/internal/kanban/workflow_human_gate_context_test.go
-      - web/tests/gate-waiting-consistency.test.mjs
-      - web/tests/activity-reports-inline.test.mjs
       - web/tests/workflow-canvas.test.ts
     anchors:
       - 'server/internal/kanban/workflow_validate.go:func ValidateWorkflowDefinitionForAuthoring(d WorkflowDefinition) error {'
@@ -10342,16 +10312,13 @@ groups:
       - 'server/internal/kanban/workflow_human_gate.go:activitySvc.QueueUserActivity(ctx, run.TaskID, trimmed, CommentWorkflowChoiceEmpty, nil)'
       - 'server/internal/kanban/service_gate_note.go:func (s *Service) dispatchQueuedGateNote(ctx context.Context, store *TaskStore, run *Runflow) {'
       - 'server/internal/api/http_task_pending_ask_answer.go:type pendingAskAnswerRequest struct {'
-      - 'web/src/shared/activityModel.ts:export function visibleConversationActivities(activities: TaskActivity[]): TaskActivity[] {'
-      - 'web/src/shared/activityModel.ts:export function activityTypeTagKey(activity: TaskActivity): MessageKey | null {'
-      - 'web/src/components/task/ActivityTypeTag.tsx:data-testid="activity-type-tag"'
+      # G-WTQ：活动分类/类型胶囊退役；human_gate 待审批可见性改钉 pendingApprovalGate 文案。
       - 'web/src/services/task/pendingAsk.ts:...(trimmedNote ? { note: trimmedNote } : {}),'
-      - 'web/src/i18n/locales/zh-CN-tasks.ts:"task.activity.gateWaiting": "待你审批",'
+      - 'web/src/i18n/locales/zh-CN-tasks.ts:"task.pendingApprovalGate": "有审批等你处理",'
       - 'web/src/shared/workflowModel.ts:人工确认（human_gate）节点 ${n.id} 不能是最后一个节点'
       - 'web/tests/workflow-canvas.test.ts:test("末端 human_gate 被画布校验拒绝：审批只能拦在执行中间"'
       - 'server/internal/kanban/workflow_terminal_gate_test.go:func TestAdvanceRunflowHealsParkedTerminalHumanGate(t *testing.T) {'
       - 'server/internal/kanban/workflow_terminal_gate_test.go:func TestHumanGateApproveCarriesNoteAsUserMessage(t *testing.T) {'
-      - 'web/tests/gate-waiting-consistency.test.mjs:test("#88 形状：等待审批时占位回复不显示，对话流只留系统行", () => {'
   - id: G-MZ
     title: 已结算的 Run（全节点终态）不再算「活动执行」，Router 不会把用户卡在「先结算 Run」
     kind: fix
@@ -10927,10 +10894,8 @@ groups:
       - web/src/components/editor/PromptEditor.tsx
       - web/src/components/editor/pasteSupport.ts
       - web/src/components/editor/useCandidateKeyboard.ts
-      - web/src/components/task/ActivityInput.tsx
       - web/src/components/task/ConversationView.tsx
       - web/src/hooks/useComposerCandidates.ts
-      - web/src/shared/activityModel.ts
       - docs/archive/plans/2026-11-20-task-composer-mentions-and-pasted-images.md
       - docs/plans/README.md
     tests:
@@ -10939,10 +10904,10 @@ groups:
       - web/tests/conversation-view.test.mjs
       - e2e/test_task_composer_mentions.py
     anchors:
-      - 'web/src/components/task/ActivityInput.tsx:onActiveTokenChange={setActiveToken}'
-      - 'web/src/components/task/ActivityInput.tsx:agent: agent || DEFAULT_TASK_AGENT,'
-      - 'web/src/components/task/ActivityInput.tsx:hasAttachments: attachments.length > 0'
-      - 'web/src/components/task/ActivityInput.tsx:onAttachFiles(imageFiles)'
+      - 'web/src/components/task/TaskMessageInput.tsx:onActiveTokenChange={setActiveToken}'
+      - 'web/src/components/task/TaskMessageInput.tsx:agent: agent || DEFAULT_TASK_AGENT,'
+      - 'web/src/components/task/TaskMessageInput.tsx:hasAttachments: attachments.length > 0'
+      - 'web/src/components/task/TaskMessageInput.tsx:onAttachFiles(imageFiles);'
       - 'web/src/components/app/TaskInlineEditPanel.tsx:onPaste={handleTaskInlinePaste}'
       - 'web/src/components/app/TaskInlineEditPanel.tsx:sendDisabled={!(taskInlineEdit.text.trim() || taskInlineEdit.attachments.length > 0)}'
       - 'web/src/components/app/TaskInlineEditPanel.tsx:appendTaskInlineAttachments(imageFiles)'
@@ -10951,7 +10916,7 @@ groups:
       - 'web/src/components/editor/pasteSupport.ts:export function getClipboardImageFiles('
       - 'web/src/components/editor/useCandidateKeyboard.ts:event.key === "ArrowDown"'
       - 'web/src/hooks/useComposerCandidates.ts:activeToken.type === "slash" ? agent : undefined'
-      - 'web/src/shared/activityModel.ts:if (!input.body.trim() && !input.hasAttachments) return false;'
+      - 'web/src/shared/taskMessages.ts:if (!String(input.body || "").trim() && !input.hasAttachments) return false;'
       - 'web/src/app/useTaskComposer.ts:files.map(buildPendingAttachment)'
       - 'web/src/components/action/useActionBarHandlers.ts:const imageFiles = getClipboardImageFiles(event);'
       - 'web/src/components/task/ConversationView.tsx:nodeId={nodeId}'
@@ -10961,7 +10926,7 @@ groups:
       - 'web/src/components/app/TaskInlineCandidateMenu.tsx:const view = window.visualViewport;'
       - 'web/src/components/app/TaskInlineCandidateMenu.tsx:const MENU_PREFERRED_SPACE = 200;'
       - 'web/src/components/app/TaskInlineEditPanel.tsx:anchorRef={composerAnchorRef}'
-      - 'web/src/components/task/ActivityInput.tsx:anchorRef={composerAnchorRef}'
+      - 'web/src/components/task/TaskMessageInput.tsx:anchorRef={composerAnchorRef}'
       - 'web/tests/task-inline-candidate-menu.test.mjs:candidate menu escapes the panel scroll and clip layers'
       - 'e2e/test_task_composer_mentions.py:def test_mobile_viewport_menu_is_fully_visible('
   - id: G-NM
@@ -11922,13 +11887,11 @@ groups:
       装配顺序、`preserveTaskSelection` 语义与会话页参数解析一律不动；解析失败时面板必须
       留着（否则用户点了没反应还丢了上下文）。
     files:
-      - web/src/components/task/ActivityMessage.tsx
       - web/src/components/app/TaskDetailPanelGate.tsx
       - web/src/app/useAppTaskDrawer.ts
       - web/src/components/task/TaskBoardView.tsx
       - web/src/app/useAppViewCompositionTypes.ts
       - web/src/app/useAppKanbanTaskPanel.tsx
-      - web/src/components/task/ActivityInput.tsx
       - web/src/components/task/ConversationView.tsx
       - web/src/components/task/RunImmediatelyControl.tsx
       - web/src/components/editor/PromptEditor.tsx
@@ -11950,13 +11913,11 @@ groups:
       - web/src/hooks/useMobileKeyboard.ts
       - web/src/components/task/conversationScroll.ts
       - web/src/components/task/useConversationJumpToLatest.ts
-      - web/src/components/task/ActivityTypeTag.tsx
       - web/src/components/common/scrollToBottom.ts
       - web/src/components/common/ScrollToBottomButton.tsx
       - web/src/components/common/ChevronIcon.tsx
       - web/src/components/session/SessionViewerFloatingControls.tsx
       - web/src/components/session/useSessionViewerScroll.ts
-      - web/src/shared/activityModel.ts
       - web/src/hooks/useMarkdownViewer.tsx
       - web/src/index.css
       - web/src/i18n/locales/en-US-tasks.ts
@@ -11967,7 +11928,6 @@ groups:
       - web/tests/conversation-view.test.mjs
       - web/tests/run-timeline-drill-in.test.ts
       - web/tests/task-supervision-entry.test.mjs
-      - web/tests/activity-reports-inline.test.mjs
       - web/tests/task-completion-checklist.test.mjs
       - web/tests/conversation-auto-scroll.test.mjs
       - web/tests/task-detail-scroll-and-tags.test.mjs
@@ -11990,10 +11950,9 @@ groups:
       - e2e/live/detail_to_session.py
       - web/tests/task-detail-open-session-closes-panel.test.mjs
     anchors:
-      - 'web/src/components/task/ActivityMessage.tsx:const displayText = activityDisplayText(activity);'
-      - 'web/src/components/task/ActivityMessage.tsx:{workflowName && <span style={footerItemStyle}>{workflowName}</span>}'
+      # G-WTQ：活动正文抽取/类型胶囊/排队活动选择随活动栈退役；队列与滚动改钉新实现。
       - 'web/src/components/task/ConversationView.tsx:style={{ display: "flex", flexDirection: "column", minWidth: 0, maxWidth: "100%", flex: "1 0 auto" }}'
-      - 'web/src/components/task/ConversationView.tsx:if (initialScrollKeyRef.current === key) return;'
+      - 'web/src/components/task/ConversationView.tsx:if (initialScrollKeyRef.current === scrollKey) return;'
       - 'web/src/components/task/ConversationView.tsx:data-testid="conversation-scroll-anchor"'
       - 'web/src/components/task/conversationScroll.ts:export function alignPanelToBottom(anchor: HTMLElement): HTMLElement | null {'
       - 'web/src/components/task/conversationScroll.ts:return Math.max(0, input.scrollHeight - input.clientHeight);'
@@ -12009,8 +11968,6 @@ groups:
       - 'web/src/components/task/useConversationJumpToLatest.ts:export const JUMP_VISIBLE_PX = 200;'
       - 'web/src/components/task/useConversationJumpToLatest.ts:distanceFromBottom(scroller) > JUMP_VISIBLE_PX'
       - 'web/src/components/task/ConversationView.tsx:testId="conversation-jump-latest"'
-      - 'web/src/shared/activityModel.ts:export function activityTypeTagKey(activity: TaskActivity): MessageKey | null {'
-      - 'web/src/components/task/ActivityTypeTag.tsx:data-testid="activity-type-tag"'
       - 'web/src/components/task/RunViewEntry.tsx:if (!runId) {'
       - 'web/src/components/task/RunViewEntry.tsx:data-testid="direct-node-run"'
       - 'web/src/components/task/RunViewEntry.tsx:data-testid="direct-node-open-session"'
@@ -12033,8 +11990,8 @@ groups:
       - 'web/src/components/task/RunImmediatelyControl.tsx:export function RunImmediatelyControl({'
       - 'web/src/components/task/RunImmediatelyControl.tsx:data-testid="run-immediately-toggle"'
       - 'web/src/components/task/RunImmediatelyControl.tsx:...composerSendButtonStyle({ enabled: active && !disabled, variant: "panel" }),'
-      - 'web/src/components/task/ActivityMessage.tsx:data-testid="activity-run-queued"'
-      - 'web/src/components/task/ConversationView.tsx:const queuedActivity = queuedUserActivity(activities);'
+      - 'web/src/components/task/QueuedMessageList.tsx:data-testid="queued-message"'
+      - 'web/src/components/task/ConversationView.tsx:<QueuedMessageList'
       - 'web/src/components/editor/PromptEditor.tsx:extraControlsExtraInset = 0,'
       - 'web/src/components/editor/PromptEditor.tsx:const intent = resolveEnterIntent(event, {'
       - 'web/src/shared/sendShortcut.ts:export function resolveEnterIntent('
@@ -12078,7 +12035,6 @@ groups:
       - 'web/src/components/task/TaskBoardView.tsx:handleTaskSessionDrawerOpen: (sessionKey: string, rootOverride?: string | null, taskId?: string) => boolean;'
       - 'web/tests/task-detail-open-session-closes-panel.test.mjs:assert.ok(closeAt > handlerAt, "closing the panel must come after the navigation call");'
       - 'e2e/live/harness.py:"matches_dist_entry"'
-      - 'web/src/shared/activityModel.ts:export function queuedUserActivity(activities: TaskActivity[]): TaskActivity | null {'
       - 'web/src/i18n/locales/zh-CN-tasks.ts:"task.startImmediatelyHint": "建完任务就立刻派发首条留言",'
       - 'web/src/components/shell/PanelShell.tsx:showCloseButton = false,'
       - 'web/src/components/shell/PanelShell.tsx:if (event.target !== event.currentTarget) return;'
@@ -12088,8 +12044,6 @@ groups:
       - 'web/src/i18n/locales/zh-CN-tasks.ts:"task.runTimeline.label": "执行详情",'
       - 'web/src/i18n/locales/zh-CN-tasks.ts:"task.runTimeline.directNode": "直连对话",'
       - 'web/src/i18n/locales/zh-CN-tasks.ts:"task.supervision.empty": "该任务还没有监管记录",'
-      - 'web/src/i18n/locales/zh-CN-tasks.ts:"task.activity.type.progress": "进度",'
-      - 'web/src/i18n/locales/zh-CN-tasks.ts:"task.activity.type.userMessage": "留言",'
 
   - id: G-NZ
     title: 自动发现不再把 /tmp 下的隔离实例目录注册成项目
@@ -15435,15 +15389,12 @@ groups:
       - server/internal/api/http_activities.go
       - server/internal/api/http_routes.go
       - web/src/components/session/AskUserQuestionCard.tsx
-      - web/src/hooks/useTaskActivities.ts
-      - web/src/services/activities.ts
       - server/internal/kanban/service_turn_settled.go
       - server/internal/kanban/router_prompt.md
     tests:
       - server/internal/kanban/activity_router_questions_test.go
       - server/internal/kanban/router_turn_settled_test.go
       - server/internal/kanban/router_prompt_guidance_test.go
-      - web/tests/task-router-question-card.test.mjs
     anchors:
       - 'server/internal/kanban/activity_route_apply.go:if err := s.activities.SetQuestionCard(ctx, act.ID, payloadJSON); err != nil {'
       - 'server/internal/kanban/service_turn_settled.go:const routerSettlementExcerptRunes = 4000'
@@ -15455,7 +15406,7 @@ groups:
       - 'server/internal/kanban/activity_store_questions.go:func (s *ActivityStore) OpenRouterQuestionsByTask(ctx context.Context, taskID string) ([]*TaskActivity, error) {'
       - 'server/internal/api/http_routes.go:r.Post("/api/tasks/{id}/activities/{activityId}/answer", h.handleTaskQuestionAnswer)'
       - 'server/internal/api/http_activities.go:func respondQuestionAnswerError(w http.ResponseWriter, err error) {'
-      - 'web/src/hooks/useTaskActivities.ts:const routerCard = payload.source === "router" || (!sessionKey && !toolUseId);'
+      - 'web/src/components/task/TaskPendingAskCard.tsx:data-source={ask.source}'
       - 'web/src/components/session/AskUserQuestionCard.tsx:const routerCard = !sessionBound && !toolUseId;'
 
 
@@ -16645,84 +16596,6 @@ groups:
       - server/internal/api/stream_hub_replay.go:func (h *StreamHub) AppendReplyEvent(sessionKey string, event StreamEvent) StreamEvent {
       - server/internal/api/stream_hub_replay.go:func mergeContiguousChunkLocked(state *SessionPendingState, event StreamEvent) bool {
       - server/internal/api/stream_hub_types.go:replyBytes int
-  # ── 任务详情元信息胶囊：类型胶囊 / 排队徽标 / 时间同一档 ──────────────
-  - id: G-RL
-    title: "任务详情消息元信息统一：类型胶囊与排队徽标共用一枚胶囊，三种消息的时间同档"
-    kind: fix
-    symptom: |
-      2026-11-25 用户截图报「提醒字段的样式需要改一下，稍微统一一点」。同一档元信息里
-      三处不一致：① Agent 页脚的「结果」胶囊是 `#A3AAB4`，而系统行「提醒」、用户行
-      「留言」是满不透明的 `#475569` —— 页脚容器挂了 `opacity: 0.5`，胶囊上那句
-      `opacity: 1` 覆盖不了父级（父级不透明度是整棵子树合成的，子级写什么都没用），
-      注释说「单独恢复不透明度」其实从未生效。② 类型胶囊是 9px，同一行的「待执行」
-      徽标是 10px，紧挨着却大小不一；两枚胶囊各自抄了一份 999 圆角 + 1px 边框。
-      ③ 系统行的时间是 opacity 0.7，用户行与 Agent 页脚是 0.5；系统行/用户行的
-      元信息 gap 是 6px，页脚是 `2px 8px` 且允许换行。
-    why: |
-      必须保留：元信息胶囊是用户区分「这条消息是什么」的唯一线索，三处深浅不一等于
-      同一种信息在不同分支长得不一样。现在只有一份外形 `activityMetaPillStyle`
-      （ActivityTypeTag.tsx 导出，10px / 700 / line-height 1.5 / 999 圆角 / 1px 次要色边框），
-      类型胶囊与「待执行」徽标共用；三种消息的时间统一走 `metaTimeStyle`（10px + 次要色 +
-      opacity 0.5）；行容器一律不挂 `opacity`，「次要」只由时间/工作流名/入口键自己的
-      opacity 表达。「立即执行」按钮保留强调色，只把字号/行高/内边距对齐同一档
-      （3px 8px → 1px 8px、line-height 1 → 1.5）。合上游丢了这个文件，胶囊会退回
-      两套字号 + 父级 opacity 压淡。
-    boundary: |
-      只改 `web/src/components/task/` 里这两枚胶囊与三条消息的元信息行。不动消息分类
-      （仍只认 role）、不动正文气泡、不动「打开会话」入口与排队派发逻辑；不加新主题色，
-      仍只用 `--border-color` / `--text-secondary` / `--accent-color`。系统消息的居中
-      对齐、用户气泡右对齐、Agent 正文左对齐都不变 —— 对齐表达身份，不是风格分歧。
-    files:
-      - web/src/components/task/ActivityTypeTag.tsx
-      - web/src/components/task/ActivityMessage.tsx
-      - web/tests/activity-meta-pill-unify.test.mjs
-    tests:
-      # 五条：三条消息的胶囊 style 完全相同；排队徽标 === 类型胶囊；行容器无 opacity；
-      # 三处时间都 10px/0.5；胶囊外形只有一份定义（ActivityMessage 里 999 圆角只剩「立即执行」）。
-      - web/tests/activity-meta-pill-unify.test.mjs
-    anchors:
-      - 'web/src/components/task/ActivityTypeTag.tsx:export const activityMetaPillStyle: React.CSSProperties = {'
-      - 'web/src/components/task/ActivityTypeTag.tsx:不要给行容器挂 opacity'
-      - 'web/src/components/task/ActivityMessage.tsx:import { ActivityTypeTag, activityMetaPillStyle } from "./ActivityTypeTag";'
-      - 'web/src/components/task/ActivityMessage.tsx:<span style={activityMetaPillStyle}>{t("task.queued")}</span>'
-      - 'web/src/components/task/ActivityMessage.tsx:const metaTimeStyle: React.CSSProperties = {'
-      - 'web/tests/activity-meta-pill-unify.test.mjs:test("元信息行容器不挂 opacity：胶囊恒为满不透明", () => {'
-  # ── 提醒消息：居左正文，与无气泡 Agent 回复同一骨架 ────────────────────
-  - id: G-RM
-    title: "任务详情的提醒消息改为居左正文，与 Agent 回复同一骨架"
-    kind: fix
-    symptom: |
-      2026-11-25 用户先反馈「提醒消息不要这么突兀的居中了」，试过居中气泡后改为
-      「算了，提醒也居左吧，样式和普通 assistant 消息基本完全一致，气泡去掉，直接
-      正文居左」。此前 attention 与普通 system_event 共用一条居中灰字
-      （`systemTextStyle`，fontSize 12 + textAlign center），夹在右侧灰色用户气泡与
-      无框 Agent 正文之间，既没有消息形态，长文本还整段居中，读起来像一条通知条。
-    why: |
-      必须保留：三种身份的排布是用户明确确定的最终形态 —— Agent 正文无气泡、用户
-      消息右气泡、提醒消息居左正文且与 Agent 消息基本完全一致。实现上 attention 直接
-      复用 Agent 的 `agentMessageStyle` 骨架与 `footerStyle` 页脚（类型胶囊 + 时间），
-      只多一个 `data-testid="activity-attention-body"` 的正文壳，颜色由 G-RS 的
-      severity 决定（info 时是现有 `--text-secondary`），方便和它提醒的内容区分。
-      气泡、灰底、内边距、居中一律不加。普通系统事件继续用中性居中一行，不受影响。
-      合上游丢了这个分支，提醒会退回不会出现在 Agent 页脚档里的居中灰字。
-    boundary: |
-      只改 `ActivityMessage` 里 `type === "attention"` 的渲染分支与它的正文样式；
-      不改消息分类（仍按 role 分三路）、不改 type→标签映射、不改异步/派发逻辑，
-      也不给 Agent 正文或用户气泡加改动。颜色只用现有 token，不新增主题色或动画；
-      紧急程度的数据来源见 G-RS，本组只负责布局。
-    files:
-      - web/src/components/task/ActivityMessage.tsx
-      - web/tests/activity-attention-inline.test.mjs
-    tests:
-      # 四条：居左正文无气泡/灰底/内边距；三档 severity 颜色与胶囊着色；
-      # 胶囊与时间收进 Agent 页脚；普通系统事件仍居中、用户气泡与 Agent 正文未被波及。
-      - web/tests/activity-attention-inline.test.mjs
-    anchors:
-      - 'web/src/components/task/ActivityMessage.tsx:const isAttention = isSystem && activity.type === "attention";'
-      - 'web/src/components/task/ActivityMessage.tsx:data-testid="activity-attention-body"'
-      - 'web/src/components/task/ActivityMessage.tsx:function attentionBodyStyle(color: string): React.CSSProperties {'
-      - 'web/tests/activity-attention-inline.test.mjs:test("提醒是居左正文：与 Agent 回复同一骨架，没有气泡/灰底/内边距", () => {'
-  # ── 提醒消息的紧急程度：severity 列 + 三档颜色 ────────────────────────
   - id: G-RU
     title: "回合收尾后的续跑增量落盘：迟到的事件追加进同一轮的块流"
     kind: fix
@@ -17489,17 +17362,15 @@ groups:
       - web/src/components/session/AskUserQuestionCard.tsx
       - web/src/components/session/askUserCardState.ts
       - web/src/components/session/askUserIcons.tsx
-      - web/src/components/task/TaskQuestionCard.tsx
       - web/src/i18n/locales/zh-CN-tasks.ts
       - web/src/i18n/locales/en-US-tasks.ts
-      - web/tests/task-ask-state.test.mjs
       - docs/archive/plans/2026-11-27-ask-card-freshness-and-states.md
     tests:
       # Go：Router ask 应用、回答、收口三条路径都会通知任务卡；回合终结收口后
       # aux 标志归零。Web：三态胶囊、答案摘要、收口原因都渲染出来。
       - server/internal/kanban/activity_ask_task_card_test.go
       - server/internal/api/appcontext_task_prompt_test.go
-      - web/tests/task-ask-state.test.mjs
+      - web/tests/task-pending-ask.test.mjs
     anchors:
       - 'server/internal/kanban/activity_service_ports.go:taskCardNotify func(ctx context.Context, rootID, taskID string)'
       - 'server/internal/kanban/service_state_moves.go:func (s *Service) NotifyTaskCardChanged(ctx context.Context, rootID, taskID string) {'
@@ -17511,8 +17382,7 @@ groups:
       # pending_asks，随卡状态一起退场；锚点改钉收口调用本身。
       - 'server/internal/api/appcontext_task_prompt.go:closed, err := activityService.CloseOpenTaskQuestions(ctx, sessionKey, reason)'
       - 'web/src/components/session/AskUserQuestionCard.tsx:data-testid="ask-user-state"'
-      - 'web/src/components/task/TaskQuestionCard.tsx:const closed = normalized === "cancelled" || normalized === "failed";'
-      - 'web/tests/task-ask-state.test.mjs:test("已答复的提问卡标 answered 并显示答案摘要", () => {'
+      # G-WTQ：提问卡三态收口逻辑退役；已答复由后端投影收口，前端只渲染未决 ask。
 
   # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-SE
@@ -20469,7 +20339,6 @@ groups:
       - server/internal/kanban/task_store_workflow_human_gate.go
       - server/internal/kanban/task_store_workflow_transitions.go
       - server/internal/kanban/task_store_comments.go
-      - web/src/shared/activityModel.ts
       - web/src/shared/taskComments.ts
       - web/src/components/task/ConversationView.tsx
       - web/src/i18n/locales/zh-CN-tasks.ts
@@ -20479,8 +20348,6 @@ groups:
       - server/internal/kanban/workflow_node_quota_hold_test.go
       - server/internal/kanban/router_turn_repair_test.go
       - server/internal/kanban/router_route_test.go
-      - web/tests/activity-quiet-default.test.mjs
-      - web/tests/gate-waiting-consistency.test.mjs
     anchors:
       - 'server/internal/kanban/types.go:ActivityClassNeedsYou = "needs_you"'
       - 'server/internal/kanban/types.go:Class      string `json:"class,omitempty"`'
@@ -20491,8 +20358,7 @@ groups:
       - 'server/internal/kanban/router_service.go:rs.repairRejectedTurn(ctx, config, promptHash, brief, decision, validationErr)'
       - 'server/internal/kanban/router_coordinate_turn.go:decision.RouterSessionKey = result.SessionKey'
       - 'server/internal/kanban/router_rejected_salvage.go:ActivityClassDiagnostic'
-      - 'web/src/shared/activityModel.ts:export function splitConversationActivities'
-      - 'web/src/components/task/ConversationView.tsx:data-testid="task-diagnostics"'
+      # G-WTQ：前端活动分类与诊断折叠区退役；needs_you 统一走 pending_asks，服务端分类锚点保留。
 
   - id: G-UZ
     title: "移动端设置页安全区、三列分区导航、Agent 安装列表与配置浮层排版"
@@ -21223,27 +21089,20 @@ groups:
       - "server/internal/kanban/router_action_turn_shape.go"
       - "server/internal/kanban/router_action_turn_shape_test.go"
       - "server/internal/kanban/router_prompt.md"
-      - "web/src/components/task/ActivityMessage.tsx"
       - "web/src/components/task/ConversationView.tsx"
       - "web/src/i18n/locales/en-US-tasks.ts"
       - "web/src/i18n/locales/zh-CN-tasks.ts"
-      - "web/tests/activity-attention-inline.test.mjs"
-      - "web/tests/activity-meta-pill-unify.test.mjs"
-      - "web/tests/activity-placeholder-hide.test.mjs"
       - "web/tests/conversation-view.test.mjs"
     tests:
       - "server/internal/kanban/router_action_turn_shape_test.go"
       - "server/internal/kanban/activity_route_opening_say_test.go"
-      - "web/tests/activity-attention-inline.test.mjs"
-      - "web/tests/activity-meta-pill-unify.test.mjs"
-      - "web/tests/activity-placeholder-hide.test.mjs"
     anchors:
       - "server/internal/kanban/activity_route_say.go:func isOpeningSay"
       - "server/internal/kanban/activity_route_say.go:routeSaySuppressedByHandoff(decision, action) && !isOpeningSay(decision, action)"
       - "server/internal/kanban/router_action_turn_shape.go:与 say 同轮的其它动作排到 say 之后"
       - "server/internal/kanban/router_prompt.md:先回复再交付"
-      - "web/src/components/task/ActivityMessage.tsx:if (role === \"agent\" && !displayText"
-      - "web/src/components/task/ActivityMessage.tsx:const systemBodyStyle"
+      - 'web/src/shared/taskMessages.ts:if (!text.trim()) continue;'
+      # G-WTQ：系统行/工作流名徽标随活动栈退役；空回复不占位改钉 shared 转录过滤。
       - "web/src/components/task/ConversationView.tsx:textAlign: \"left\""
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
@@ -21259,17 +21118,14 @@ groups:
     files:
       - "server/internal/kanban/activity_store.go"
       - "server/internal/kanban/types.go"
-      - "web/src/hooks/useTaskActivities.ts"
-      - "web/src/shared/activityModel.ts"
       - "web/src/shared/taskComments.ts"
-      - "web/src/components/task/ActivityMessage.tsx"
     tests:
       - "server/internal/kanban/activity_store_completed_at_test.go"
-      - "web/tests/activity-order-consistency.test.mjs"
+      - web/tests/conversation-view.test.mjs
     anchors:
       - "server/internal/kanban/activity_store.go:completed_at"
-      - "web/src/shared/activityModel.ts:activitySortTime"
-      - "web/src/hooks/useTaskActivities.ts:sortTaskActivities"
+      - 'web/src/shared/taskMessages.ts:return [...messages].sort((a, b) => {'
+      # G-WTQ：活动排序退役；队列排序改钉 orderedTaskMessages。
 
   - id: G-VQ
     title: "直连任务无 WorkflowRun 时 record_acceptance 不报错"
@@ -21411,15 +21267,12 @@ groups:
       - web/src/components/app/TaskDetailPanelGate.tsx
       - web/src/components/editor/PromptEditor.tsx
       - web/src/components/editor/TokenEditor.tsx
-      - web/src/components/task/ActivityInput.tsx
       - web/src/components/task/ConversationView.tsx
       - web/src/components/task/TaskDetailPanel.tsx
       - web/src/components/task/TaskInspectEntries.tsx
       - web/src/components/task/useTaskRouterSession.ts
-      - web/src/hooks/useTaskActivities.ts
       - web/src/i18n/locales/en-US-tasks.ts
       - web/src/i18n/locales/zh-CN-tasks.ts
-      - web/src/services/activities.ts
       - web/src/services/task/routerDecisions.ts
     tests:
       # 后端：留言 agent 覆盖落库并传给 direct executor；无 override 保持旧路径；dispatch 从 payload 恢复。
@@ -21429,7 +21282,7 @@ groups:
       - web/tests/task-composer-inline-controls.test.mjs
       - web/tests/task-router-session-jump.test.mjs
       - web/tests/task-agent-override.test.mjs
-      - web/tests/task-activity-composer.test.mjs
+      - web/tests/task-message-composer.test.mjs
       - web/tests/task-card-status.test.mjs
       - web/tests/task-composer-mention-image.test.mjs
       - web/tests/task-create-panel.test.mjs
@@ -21440,12 +21293,12 @@ groups:
       - 'web/src/components/task/TaskInspectEntries.tsx:<TaskCompletionEntry'
       - 'web/src/components/editor/PromptEditor.tsx:const insets = composerEditorInsets(isMultiLine, (extraControls ? 132 : 96) + extraControlsExtraInset);'
       - 'web/src/components/editor/PromptEditor.tsx:bottom: isMultiLine ? "6px" : "50%",'
-      - 'web/src/components/task/ActivityInput.tsx:extraControlsExtraInset={agents && agents.length > 0 ? 34 : 0}'
+      - 'web/src/components/task/TaskMessageInput.tsx:extraControlsExtraInset={agents && agents.length > 0 ? 34 : 0}'
       - 'web/src/components/editor/TokenEditor.tsx:const isSingleLine = bottomInset <= 12;'
       - 'web/src/components/task/TaskDetailPanel.tsx:data-testid="task-router-session"'
       - 'web/src/components/task/TaskDetailPanel.tsx:useTaskRouterSession('
       - 'web/src/components/task/taskTurnSelection.ts:export function switchTaskAgent<T extends TaskTurnChoice>'
-      - 'web/src/hooks/useTaskActivities.ts:agent?: string'
+      - 'web/src/hooks/useTaskMessageSend.ts:agent?: string;'
 
 
       - 'server/internal/kanban/activity_service.go:func (s *ActivityService) CreateUserActivityWithAgent('
@@ -22148,21 +22001,15 @@ groups:
       - server/internal/kanban/router_prompt.md
       - server/internal/kanban/router_tools_specs.go
       - server/internal/kanban/router_prompt_guidance_test.go
-      - web/src/shared/activityModel.ts
-      - web/tests/activity-order-consistency.test.mjs
       - docs/archive/plans/2026-12-07-ask-bottom-and-gate-choices.md
       - docs/plans/README.md
     tests:
       - server/internal/kanban/activity_store_test.go
       - server/internal/kanban/router_prompt_guidance_test.go
-      - web/tests/activity-order-consistency.test.mjs
     anchors:
       - server/internal/kanban/activity_store.go:CASE WHEN type IN ('question','human_gate') AND status = 'waiting_user' THEN 1 ELSE 0 END
       - server/internal/kanban/activity_store_test.go:func TestActivityStore_ListPinsOpenPromptsToBottom
-      - web/src/shared/activityModel.ts:export function activityPinnedToBottom
-      - web/src/shared/activityModel.ts:export function activitySegmentKey
-      - web/tests/activity-order-consistency.test.mjs:open prompts sink to the bottom
-      - web/tests/activity-order-consistency.test.mjs:waiting question sinks to the end of its own segment
+      # G-WTQ：前端提示沉底判定退役；服务端 activity_store 钉扎锚点保留。
       - server/internal/kanban/router_prompt.md:worker 收尾时给出的选择
       - server/internal/kanban/router_tools_specs.go:能判断的先直接回答
       - server/internal/kanban/router_prompt_guidance_test.go:func TestRouterPromptConvertsWorkerClosingChoicesIntoAsk
@@ -23038,9 +22885,9 @@ groups:
       - 'web/tests/task-todo-merge.test.mjs:test("同一 Router 提问的两种投影只产出一个入口，稳定 ID 用活动 ID", () => {'
       - 'web/tests/task-todo-merge.test.mjs:test("不同来源的入口按稳定 ID 各自保留，即使文案完全相同", () => {'
       - 'web/tests/task-todo-merge.test.mjs:test("worker ask 与 Router ask 同时存在时只留第一个问号", () => {'
-      - 'web/tests/task-decision-surfaces.test.mjs:test("question 活动仍渲染答题卡，并绑定原回答回调", () => {'
-      - 'web/tests/task-decision-surfaces.test.mjs:test("human_gate 活动不再在对话流里画审批卡", () => {'
-      - 'web/tests/task-decision-surfaces.test.mjs:test("受保护动作 approval 仍由会话 ActionApprovalCard 承接", () => {'
+      - 'web/tests/task-decision-surfaces.test.mjs:test("question 类 pending ask 渲染答题卡，回答走统一 answer 动作", () => {'
+      - 'web/tests/task-decision-surfaces.test.mjs:test("human_gate 审批渲染 approve/reject，批准问题原文进待办卡", () => {'
+      - 'web/tests/task-decision-surfaces.test.mjs:test("审批问题原文进 pending ask；会话时间线的 ActionApprovalCard 路径不动", () => {'
       - 'web/tests/task-archived-compact.test.mjs:test("归档卡默认紧凑：长 attention 收起，保留标题/终态/完成时间/摘要", () => {'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
@@ -25291,6 +25138,18 @@ groups:
       # tlsutil/cert.go 是 649270e6 改名提交顺带的 gofmt 对齐（无行为变化），
       # 登记以免覆盖门禁误报未覆盖 delta。
       - server/internal/tlsutil/cert.go
+      # G-WTQ（2026-12-21）：任务对话迁移到统一留言/转录/PendingAsk（计划 S9/§7）：
+      # 新服务、钩子与组件；旧 Activity 栈（activities.ts、useTaskActivities、ActivityMessage 等）已退役。
+      - web/src/shared/taskMessages.ts
+      - web/src/services/task/taskMessages.ts
+      - web/src/hooks/useTaskTranscript.ts
+      - web/src/hooks/useTaskMessageQueue.ts
+      - web/src/hooks/useTaskMessageSend.ts
+      - web/src/components/task/attentionSeverity.ts
+      - web/src/components/task/TranscriptMessage.tsx
+      - web/src/components/task/QueuedMessageList.tsx
+      - web/src/components/task/TaskMessageInput.tsx
+      - web/tests/task-message-composer.test.mjs
     tests:
       - server/internal/kanban/workflow_session_strategy_test.go
       - server/internal/kanban/workflow_run_session_test.go
@@ -25328,6 +25187,7 @@ groups:
       - server/internal/kanban/router_tool_set_node_session_test.go
       - server/internal/kanban/router_tools_facts_test.go
       - server/internal/kanban/router_tools_worktree_manage_test.go
+      - web/tests/task-message-composer.test.mjs
     anchors:
       - 'docs/plans/2026-12-19-router-led-lifecycle.md:Task、Workflow、Runflow、Node 四层模型统一'
       - 'server/internal/kanban/runflow_state.go:func deriveRunflowStatus('

@@ -58,7 +58,7 @@ test("new-task panel wires @ mentions, candidate keyboard and pasted images", ()
 });
 
 test("task detail input fetches candidates and accepts pasted images", () => {
-  const input = read("components/task/ActivityInput.tsx");
+  const input = read("components/task/TaskMessageInput.tsx");
   assert.match(input, /useComposerCandidates\(\{/);
   assert.match(input, /agent: agent \|\| DEFAULT_TASK_AGENT/);
   assert.match(input, /<TaskInlineCandidateMenu/);
@@ -72,8 +72,13 @@ test("task detail input fetches candidates and accepts pasted images", () => {
   // 候选按任务所属项目 + 节点拉，跨节点任务不会拿到激活节点的候选。
   const view = read("components/task/ConversationView.tsx");
   assert.match(view, /turn\.agent/);
-  assert.match(view, /send\(text, choice, versionId, pendingAttachments, turn\.agent, effectiveModel, turn\.effort, turn\.fastService, turn\.mode\)/);
-  assert.match(view, /<ActivityInput[\s\S]{0,200}rootId=\{rootId\}[\s\S]{0,120}nodeId=\{nodeId\}/);
+  assert.match(view, /usePendingAttachments\(\)/, "conversation still routes attachments through the shared pending queue");
+  assert.match(
+    view,
+    /await sender\.send\(\s*taskId,\s*rootId,\s*\{[\s\S]{0,600}?attachments: pendingAttachments,/,
+    "the message body carries the uploaded attachment references",
+  );
+  assert.match(view, /<TaskMessageInput[\s\S]{0,200}rootId=\{rootId\}[\s\S]{0,120}nodeId=\{nodeId\}/);
 });
 
 test("useComposerCandidates mirrors the session candidate fetch contract", () => {

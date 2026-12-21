@@ -4,7 +4,7 @@ import { useI18n } from "../../i18n/index";
 import type { CandidateItem } from "../../shared/candidateTypes";
 import type { WorkflowChoice } from "../../shared/taskComments";
 import type { ComposerAttachment, UploadProgress } from "../../shared/uploadTypes";
-import { canSendActivity } from "../../shared/activityModel";
+import { canSendTaskMessage } from "../../shared/taskMessages";
 import { DEFAULT_TASK_AGENT } from "../../app/appTask";
 import { useComposerCandidates } from "../../hooks/useComposerCandidates";
 import { TaskInlineCandidateMenu } from "../app/TaskInlineCandidateMenu";
@@ -18,7 +18,7 @@ import { WorkflowSelector } from "./WorkflowSelector";
 import { AgentSelector } from "../agent/AgentSelector";
 import type { AgentStatus } from "../../shared/agentTypes";
 
-export type ActivityInputProps = {
+export type TaskMessageInputProps = {
   body: string;
   onBodyChange: (body: string) => void;
   /** 候选（@ 文件 / # 提示词 / / 命令）按这个项目与节点拉取。 */
@@ -58,7 +58,7 @@ export type ActivityInputProps = {
 };
 
 /**
- * 对话输入框：受控组件，状态由 ConversationView 持有。
+ * 任务对话输入框：受控组件，状态由 ConversationView 持有。
  *
  * 与新建任务面板共用 PromptEditor（Lexical token 编辑器）与附件条：圆角、字号、
  * 回车行为、添加文件按钮、发送键位置都一致；@ 文件 / # 提示词 / / 命令候选与
@@ -67,11 +67,11 @@ export type ActivityInputProps = {
  * 与普通会话输入框同一套布局：单行时控件与文本同一行，正文在右侧让位；折行后
  * 控件沉到底部，正文整宽、只在底部让出高度。不会出现「至少两行」或底部常驻空行。
  *
- * 视图层不碰 services（仓库硬规则），上传在 useTaskActivities 里做、候选拉取在
- * useComposerCandidates 里做；发送动作通过 onSend 回调交给 hook；禁用条件统一走
- * canSendActivity，避免「按钮能点但请求必然 400」的假可用。
+ * 视图层不碰 services（仓库硬规则），上传与候选拉取在各自 hook 里做；发送动作
+ * 通过 onSend 回调交给 ConversationView（走 POST /api/tasks/{id}/messages）；
+ * 禁用条件统一走 canSendTaskMessage，避免「按钮能点但请求必然 400」的假可用。
  */
-export function ActivityInput({
+export function TaskMessageInput({
   body,
   onBodyChange,
   rootId,
@@ -101,7 +101,7 @@ export function ActivityInput({
   placeholder,
   resetKey,
   onSend,
-}: ActivityInputProps) {
+}: TaskMessageInputProps) {
   const { t } = useI18n();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const editorRef = useRef<TokenEditorHandle | null>(null);
@@ -122,7 +122,7 @@ export function ActivityInput({
     activeToken,
   });
 
-  const canSend = canSendActivity({
+  const canSend = canSendTaskMessage({
     body,
     workflowChoice: choice,
     workflowVersionId: versionId,
@@ -157,7 +157,7 @@ export function ActivityInput({
   // 发送入口从编辑器读最新文本：输入后立刻回车时，父层 body 可能还没回流。
   const handleSend = (text: string) => {
     const latest = text || body;
-    if (!canSendActivity({
+    if (!canSendTaskMessage({
       body: latest,
       workflowChoice: choice,
       workflowVersionId: versionId,
@@ -170,7 +170,7 @@ export function ActivityInput({
 
   return (
     <div
-      data-testid="activity-input"
+      data-testid="task-message-input"
       style={{
         display: "flex",
         flexDirection: "column",
@@ -196,13 +196,13 @@ export function ActivityInput({
           onEnter={handleCandidateEnter}
           onPaste={handlePaste}
           resetKey={resetKey}
-          placeholder={placeholder ?? t("task.activity.inputPlaceholder")}
+          placeholder={placeholder ?? t("task.message.inputPlaceholder")}
           onAttach={onAttachFiles ? () => fileInputRef.current?.click() : undefined}
           onSend={handleSend}
           sending={sending}
           sendDisabled={!canSend}
-          sendTestId="activity-send"
-          sendLabel={sending ? t("task.activity.sending") : t("task.activity.send")}
+          sendTestId="task-message-send"
+          sendLabel={sending ? t("task.message.sending") : t("task.message.send")}
           extraControls={(
             <>
               {agents && agents.length > 0 && onAgentChange ? (
@@ -239,7 +239,7 @@ export function ActivityInput({
       {onAttachFiles ? (
         <input
           ref={fileInputRef}
-          data-testid="activity-attachment-input"
+          data-testid="task-message-attachment-input"
           type="file"
           multiple
           style={{ display: "none" }}
@@ -260,7 +260,7 @@ export function ActivityInput({
       />
 
       {error && (
-        <div data-testid="input-error" style={{ fontSize: 12, color: "#dc2626", padding: "4px 0" }}>
+        <div data-testid="task-message-input-error" style={{ fontSize: 12, color: "#dc2626", padding: "4px 0" }}>
           {error}
         </div>
       )}

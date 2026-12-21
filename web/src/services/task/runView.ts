@@ -2,7 +2,6 @@ import { appURL } from "../net/base";
 import { protectedJSON } from "../net/api";
 import type {
   NodeRunPayload,
-  TaskActivity,
   TaskExecutionEngine,
   WorkflowChoice,
   WorkflowRunNodeRuns,
@@ -10,7 +9,7 @@ import type {
 } from "../../shared/taskComments";
 import type { WorkflowGraph } from "../../shared/workflowModel";
 
-export type { NodeRunPayload, TaskActivity, TaskExecutionEngine, WorkflowChoice, WorkflowRunNodeRuns, WorkflowRunPayload };
+export type { NodeRunPayload, TaskExecutionEngine, WorkflowChoice, WorkflowRunNodeRuns, WorkflowRunPayload };
 
 export async function fetchTaskEngine(rootId: string, taskId: string, nodeId?: string): Promise<TaskExecutionEngine> {
   const params = new URLSearchParams({ root_id: rootId });
@@ -38,12 +37,13 @@ export type WorkflowNodeRunsResult = {
 
 export async function fetchWorkflowNodeRuns(rootId: string, taskId: string, nodeId?: string): Promise<WorkflowNodeRunsResult> {
   const params = new URLSearchParams({ root_id: rootId });
-  const payload = await protectedJSON<{ node_runs?: NodeRunPayload[]; runs?: WorkflowRunNodeRuns[] }>(
+  // 后端键 runflow_nodes（旧键 node_runs 已退役，见 http_workflow_node_runs.go 改名）。
+  const payload = await protectedJSON<{ runflow_nodes?: NodeRunPayload[]; runs?: WorkflowRunNodeRuns[] }>(
     appURL(`/api/tasks/${encodeURIComponent(taskId)}/runflow/nodes`, params, nodeId),
   );
   if (!Array.isArray(payload?.runs)) throw new Error("Missing runflow history");
   return {
-    nodeRuns: Array.isArray(payload?.node_runs) ? payload.node_runs : [],
+    nodeRuns: Array.isArray(payload?.runflow_nodes) ? payload.runflow_nodes : [],
     runs: payload.runs,
   };
 }

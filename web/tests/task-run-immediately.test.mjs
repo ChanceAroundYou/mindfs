@@ -4,15 +4,16 @@ import React from "react";
 import { renderToString } from "react-dom/server";
 import { test } from "vitest";
 import { I18nProvider } from "../src/i18n/index.tsx";
-import { ActivityInput } from "../src/components/task/ActivityInput.tsx";
-import { ActivityMessage } from "../src/components/task/ActivityMessage.tsx";
+import { TaskMessageInput } from "../src/components/task/TaskMessageInput.tsx";
+import { QueuedMessageList } from "../src/components/task/QueuedMessageList.tsx";
 import { RunImmediatelyControl } from "../src/components/task/RunImmediatelyControl.tsx";
-import { queuedUserActivity } from "../src/shared/activityModel.ts";
 
-// 「立即执行」的落点与形态：
-//  - 新建任务面板：输入框右下角控件行里的一个纯图标方形开关，外观与发送键同一套
-//    （composerSendButtonStyle 的 panel 形态），旁边是「选择工作流」。
-//  - 任务详情面板：发送框里不再有它；排队留言自己的页脚才带派发按钮。
+// 「立即执行」的两个落点（S9 队列模型）：
+//  - 新建任务面板：输入框右下角控件行里的纯图标方形开关，外观与发送键同一套
+//    （composerSendButtonStyle 的 panel 形态），旁边是「选择工作流」。勾掉时
+//    建完任务的首条留言排队，勾上时立刻派发。
+//  - 任务详情面板：发送框里不再有它；「立即执行」是排队留言列表头部的派发按钮，
+//    打 POST /api/tasks/{id}/run-now，派发最早一条排队留言给 Router。
 // 这里钉源码契约与组件输出，几何由 Playwright 实测。
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
@@ -24,6 +25,7 @@ const inputProps = {
   choice: "empty",
   versionId: "",
   onWorkflowChange: () => {},
+  sending: false,
   onSend: () => {},
 };
 
@@ -52,9 +54,9 @@ test("开关只有一种形态：纯图标方形，与发送键共用 composerSe
   assert.doesNotMatch(control, />\s*\{label\}\s*</, "按钮里不再渲染文字标签");
 });
 
-test("新建面板：开关 + 选择工作流同在控件行，详情面板只有选择工作流", () => {
+test("新建面板：开关 + 选择工作流同在控件行，详情输入框只有选择工作流", () => {
   const panel = read("../src/components/app/TaskInlineEditPanel.tsx");
-  const input = read("../src/components/task/ActivityInput.tsx");
+  const input = read("../src/components/task/TaskMessageInput.tsx");
 
   assert.match(panel, /extraControls=\{\(\n\s+<>/);
   assert.match(panel, /<RunImmediatelyControl[\s\S]{0,300}?active=\{taskInlineEdit\.startImmediately\}/);
@@ -64,7 +66,7 @@ test("新建面板：开关 + 选择工作流同在控件行，详情面板只�
   // 名字那一行只剩输入框：旧的内联 checkbox 已删。
   assert.doesNotMatch(panel, /type="checkbox"/);
 
-  // 详情面板：发送框不带「立即执行」，但有 Agent 选择器 + 选择工作流。
+  // 详情面板：发送框不带「立即执行」（派发入口在排队列表上），但有 Agent 选择器 + 选择工作流。
   // 控件组与普通会话同形：绝对定位在右下角、与文本同一行，不是独立控件行。
   assert.doesNotMatch(input, /RunImmediatelyControl/);
   assert.match(input, /<AgentSelector/);
@@ -73,24 +75,24 @@ test("新建面板：开关 + 选择工作流同在控件行，详情面板只�
   assert.match(input, /extraControlsExtraInset=\{agents && agents\.length > 0 \? 34 : 0\}/);
 });
 
-test("排队留言的派发入口在气泡页脚，不在发送框", () => {
+test("排队留言的派发入口在队列列表头部，不在发送框", () => {
   const view = read("../src/components/task/ConversationView.tsx");
-  const input = read("../src/components/task/ActivityInput.tsx");
-  const message = read("../src/components/task/ActivityMessage.tsx");
+  const queue = read("../src/components/task/QueuedMessageList.tsx");
+  const input = read("../src/components/task/TaskMessageInput.tsx");
 
-  // 气泡页脚：状态胶囊 + 有回调时才出现的派发按钮。
-  assert.match(message, /activity\.status === "queued" \? \([\s\S]{0,200}?t\("task\.queued"\)/);
-  assert.match(message, /data-testid="activity-run-queued"/);
-  assert.match(message, /onRunQueued\(activity\)/);
-  assert.match(message, /runningQueued \? t\("task\.startingNow"\) : t\("task\.startImmediately"\)/);
+  // 队列头部：计数标题 + 派发按钮（runningNow 时禁用并换文案）。
+  assert.match(queue, /data-testid="task-queue-run-now"/);
+  assert.match(queue, /disabled=\{runningNow\}/);
+  assert.match(queue, /runningNow \? t\("task\.queue\.runningNow"\) : t\("task\.queue\.runNow"\)/);
 
-  // 连接层只在真有排队留言、任务未终态时把回调传下去。
-  assert.match(view, /const queuedActivity = queuedUserActivity\(activities\)/);
-  assert.match(view, /onRunQueued=\{queuedActivity && !disabled \? runQueuedFromMessage : undefined\}/);
-  assert.doesNotMatch(input, /onRunQueued/);
+  // 连接层把队列 hook 的 runNow 接下去；取消逐条走 DELETE。
+  assert.match(view, /onRunNow=\{handleRunNow\}/);
+  assert.match(view, /onCancel=\{handleCancelQueued\}/);
+  assert.match(queue, /onCancel\(message\)/);
+  assert.doesNotMatch(input, /onRunNow|run-now/);
 });
 
-test("组件输出：开关是方形图标键，排队气泡按有无回调决定是否带按钮", () => {
+test("组件输出：开关是方形图标键，排队列表按有无留言决定是否出现", () => {
   const off = render(React.createElement(RunImmediatelyControl, { active: false, onToggle: () => {} }));
   const on = render(React.createElement(RunImmediatelyControl, { active: true, onToggle: () => {} }));
   for (const html of [off, on]) {
@@ -105,35 +107,63 @@ test("组件输出：开关是方形图标键，排队气泡按有无回调决�
   assert.match(on, /background:var\(--accent-color\)/);
   assert.match(off, /background:rgba\(100, 116, 139, 0\.22\)/);
 
-  // 详情输入框：只有工作流选择器。
-  const without = render(React.createElement(ActivityInput, inputProps));
-  assert.match(without, /data-testid="workflow-selector"/);
-  assert.doesNotMatch(without, /run-immediately/);
+  // 详情输入框：只有工作流选择器，没有派发按钮。
+  const without = render(React.createElement(TaskMessageInput, inputProps));
+  assert.match(without, /data-testid="workflow-selector-trigger"/);
+  assert.doesNotMatch(without, /task-queue-run-now|run-immediately/);
 
-  // 排队气泡：默认不带按钮，传了回调才带。
-  const queuedActivity = { id: "a1", type: "user_message", status: "queued", body: "hi", created_at: "2026-11-21T00:00:00Z" };
-  const bubble = render(React.createElement(ActivityMessage, { activity: queuedActivity }));
-  assert.match(bubble, /待执行|Queued/);
-  assert.doesNotMatch(bubble, /activity-run-queued/);
-  const bubbleWithButton = render(
-    React.createElement(ActivityMessage, { activity: queuedActivity, onRunQueued: () => {} }),
+  // 排队列表：有留言才有按钮与取消键；派发中禁用。
+  const queuedMessage = {
+    id: "m1",
+    task_id: "task-1",
+    root_id: "root-1",
+    body: "hi",
+    state: "queued",
+    created_at: "2026-12-19T00:00:00Z",
+  };
+  const list = render(
+    React.createElement(QueuedMessageList, {
+      messages: [queuedMessage],
+      cancellingId: null,
+      runningNow: false,
+      locale: "zh-CN",
+      onCancel: () => {},
+      onRunNow: () => {},
+    }),
   );
-  assert.match(bubbleWithButton, /data-testid="activity-run-queued"/);
-  const runningBubble = render(
-    React.createElement(ActivityMessage, { activity: queuedActivity, onRunQueued: () => {}, runningQueued: true }),
+  assert.match(list, /data-testid="task-queue-run-now"/);
+  assert.match(list, /data-testid="queued-message-cancel"/);
+  const dispatching = render(
+    React.createElement(QueuedMessageList, {
+      messages: [queuedMessage],
+      cancellingId: null,
+      runningNow: true,
+      locale: "zh-CN",
+      onCancel: () => {},
+      onRunNow: () => {},
+    }),
   );
-  assert.match(runningBubble, /data-testid="activity-run-queued"[^>]*disabled/);
+  assert.match(dispatching, /data-testid="task-queue-run-now"[^>]*disabled/);
+  const cancelling = render(
+    React.createElement(QueuedMessageList, {
+      messages: [queuedMessage],
+      cancellingId: "m1",
+      runningNow: false,
+      locale: "zh-CN",
+      onCancel: () => {},
+      onRunNow: () => {},
+    }),
+  );
+  assert.match(cancelling, /data-testid="queued-message-cancel"[^>]*disabled/);
 });
 
-test("只有真的存在排队留言时才给入口", () => {
-  const queued = { id: "a1", type: "user_message", status: "queued" };
-  assert.equal(queuedUserActivity([queued])?.id, "a1");
-  // 转换出来的历史留言同样算排队。
-  assert.equal(queuedUserActivity([{ id: "a2", type: "user_comment", status: "queued" }])?.id, "a2");
-  // 已派发 / 别的类型 / 空列表都不算。
-  assert.equal(queuedUserActivity([{ id: "a3", type: "user_message", status: "running" }]), null);
-  assert.equal(queuedUserActivity([{ id: "a4", type: "agent_reply", status: "queued" }]), null);
-  assert.equal(queuedUserActivity([]), null);
+test("RunNow 复用任务控制面：派发最早一条排队留言", () => {
+  const hook = read("../src/hooks/useTaskMessageQueue.ts");
+  // 队列就是后端统一留言队列（GET /messages），取消只删未消费的（DELETE）。
+  assert.match(hook, /listTaskMessages\(taskId, rootId, nodeId\)/);
+  assert.match(hook, /cancelTaskMessage\(taskId, rootId, message\.id, nodeId\)/);
+  assert.match(hook, /runTaskNow\(rootId, taskId, nodeId\)/, "run-now reuses the task control plane");
+  assert.match(hook, /dispatches the earliest queued message|最早一条/i);
 });
 
 test("两种语言都有开关与派发文案", () => {
@@ -143,6 +173,9 @@ test("两种语言都有开关与派发文案", () => {
     assert.match(src, /"task\.startImmediately": "/);
     assert.match(src, /"task\.startImmediatelyHint": "/);
     assert.match(src, /"task\.startingNow": "/);
+    assert.match(src, /"task\.queue\.runNow": "/);
+    assert.match(src, /"task\.queue\.runningNow": "/);
+    assert.match(src, /"task\.queue\.cancel": "/);
   }
   assert.match(zh, /"task\.startImmediatelyHint": "建完任务就立刻派发首条留言"/);
 });

@@ -14,16 +14,16 @@ const root = path.resolve(import.meta.dirname, "..");
 const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
 
 test("task detail composer forwards agent, model and execution tiers", () => {
-  const input = read("src/components/task/ActivityInput.tsx");
+  const input = read("src/components/task/TaskMessageInput.tsx");
   assert.match(input, /onAgentChange\?: \(agent: string, model\?: string\) => void;/);
   assert.match(input, /model=\{model\}/, "the selector must render the stored model");
   for (const prop of ["effort", "longContext", "fastService", "mode"]) {
-    assert.match(input, new RegExp(`${prop}=\\{${prop}\\}`), `ActivityInput must render ${prop}`);
+    assert.match(input, new RegExp(`${prop}=\\{${prop}\\}`), `TaskMessageInput must render ${prop}`);
   }
   assert.match(
     input,
     /onAgentChange=\{\(next, nextModel\) => onAgentChange\(next, nextModel\)\}/,
-    "ActivityInput must not drop the selector's second argument",
+    "TaskMessageInput must not drop the selector's second argument",
   );
   assert.match(input, /onEffortChange=\{onEffortChange\}/);
   assert.match(input, /onLongContextChange=\{onLongContextChange\}/);
@@ -40,8 +40,13 @@ test("task detail composer forwards agent, model and execution tiers", () => {
   );
   assert.match(
     view,
-    /send\(text, choice, versionId, pendingAttachments, turn\.agent, effectiveModel, turn\.effort, turn\.fastService, turn\.mode\)/,
-    "the next task turn must carry the whole selection",
+    /await sender\.send\(\s*taskId,\s*rootId,\s*\{[\s\S]{0,600}?attachments: pendingAttachments,/,
+    "the next task message must carry the whole selection",
+  );
+  assert.match(
+    view,
+    /\.\.\.\(turn\.model \? \{ model: with1MSuffix\(turn\.model, !!turn\.longContext\) \} : \{\}\)/,
+    "the 1m suffix is resolved when the message is posted",
   );
   const helper = read("src/components/task/taskTurnSelection.ts");
   assert.match(helper, /export function switchTaskAgent<T extends TaskTurnChoice>/);
@@ -49,26 +54,26 @@ test("task detail composer forwards agent, model and execution tiers", () => {
   assert.match(helper, /export function toggleTaskLongContext<T extends TaskTurnChoice>/);
 });
 
-test("task activity request carries model and execution tiers", () => {
-  const hook = read("src/hooks/useTaskActivities.ts");
-  assert.match(hook, /model\?: string,/);
-  assert.match(hook, /effort\?: string,/);
-  assert.match(hook, /fastService\?: "" \| "on" \| "off",/);
-  assert.match(hook, /mode\?: string,/);
-  assert.match(hook, /\.\.\.\(model \? \{ model \} : \{\}\),/);
-  assert.match(hook, /\.\.\.\(effort \? \{ effort \} : \{\}\),/);
-  assert.match(hook, /\.\.\.\(fastService \? \{ fast_service: fastService \} : \{\}\),/);
-  assert.match(hook, /\.\.\.\(mode \? \{ agent_mode: mode \} : \{\}\),/);
+test("task message request carries model and execution tiers", () => {
+  const hook = read("src/hooks/useTaskMessageSend.ts");
+  assert.match(hook, /model\?: string;/);
+  assert.match(hook, /effort\?: string;/);
+  assert.match(hook, /fastService\?: "" \| "on" \| "off";/);
+  assert.match(hook, /mode\?: string;/);
+  assert.match(hook, /\.\.\.\(input\.model \? \{ model: input\.model \} : \{\}\),/);
+  assert.match(hook, /\.\.\.\(input\.effort \? \{ effort: input\.effort \} : \{\}\),/);
+  assert.match(hook, /\.\.\.\(input\.fastService \? \{ fastService: input\.fastService \} : \{\}\),/);
+  assert.match(hook, /\.\.\.\(input\.mode \? \{ agentMode: input\.mode \} : \{\}\),/);
 
-  const activities = read("src/services/activities.ts");
-  assert.match(activities, /model\?: string;/);
-  assert.match(activities, /effort\?: string;/);
-  assert.match(activities, /fast_service\?: "" \| "on" \| "off";/);
-  assert.match(activities, /agent_mode\?: string;/);
-  assert.match(activities, /if \(model\) body\.model = model;/);
-  assert.match(activities, /if \(effort\) body\.effort = effort;/);
-  assert.match(activities, /if \(fastService\) body\.fast_service = fastService;/);
-  assert.match(activities, /if \(agentMode\) body\.agent_mode = agentMode;/);
+  const messages = read("src/services/task/taskMessages.ts");
+  assert.match(messages, /model\?: string;/);
+  assert.match(messages, /effort\?: string;/);
+  assert.match(messages, /fastService\?: "" \| "on" \| "off";/);
+  assert.match(messages, /agentMode\?: string;/);
+  assert.match(messages, /if \(input\.model\) body\.model = input\.model;/);
+  assert.match(messages, /if \(input\.effort\) body\.effort = input\.effort;/);
+  assert.match(messages, /if \(input\.fastService\) body\.fast_service = input\.fastService;/);
+  assert.match(messages, /if \(input\.agentMode\) body\.agent_mode = input\.agentMode;/);
 });
 
 test("create panel and createTask carry model and execution tiers", () => {

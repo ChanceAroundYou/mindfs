@@ -184,7 +184,7 @@ test("运行视图表头不再出现轮次号、节点计数和耗时", () => {
         ],
         edges: [],
       },
-      node_runs: [
+      runflow_nodes: [
         { id: "nr-1", runflow_id: "run-4", graph_node_id: "n1", status: "fail",
           started_at: new Date(base).toISOString(),
           finished_at: new Date(base + 1_000).toISOString() },

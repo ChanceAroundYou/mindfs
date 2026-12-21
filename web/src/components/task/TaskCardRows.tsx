@@ -17,8 +17,8 @@ import { TASK_ACTION_BUTTON_META, taskActionButtons } from "./taskCardActions";
 import { taskActionIcons } from "./taskActionIcons";
 import { taskTodoEntries, type TaskTodoEntry } from "./taskTodoModel";
 import { filterUnseenTodoEntries, isResultAcked, useTaskCardAck } from "./taskCardAck";
-import { attentionSeverityColor, normalizeAttentionSeverity } from "./ActivityMessage";
-import { activityMetaPillStyle } from "./ActivityTypeTag";
+import { attentionSeverityColor, normalizeAttentionSeverity } from "./attentionSeverity";
+import { taskMetaPillStyle } from "./taskStyles";
 import {
   TASK_CONTROL_GAP,
   TaskRouterAlertIcon,
@@ -311,7 +311,7 @@ export function TaskCardRows({
             minWidth: 0,
           }}
         >
-          <span style={{ ...activityMetaPillStyle, color: latestAttentionTone, flex: "0 0 auto" }}>
+          <span style={{ ...taskMetaPillStyle, color: latestAttentionTone, flex: "0 0 auto" }}>
             {t("task.activity.type.attention")}
           </span>
           <span

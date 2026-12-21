@@ -32,7 +32,7 @@ const run = (id, nodes, nodeRuns) => ({
   task_id: "task-1",
   revision: 1,
   graph: { nodes, edges: [] },
-  node_runs: nodeRuns,
+  runflow_nodes: nodeRuns,
 });
 
 test("按 Run 分组，轮的顺序 = 后端给的顺序（旧的在前）", () => {
