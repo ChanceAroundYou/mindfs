@@ -17,12 +17,14 @@ from test_task_router_coordinate_common import (
     activity_text,
     clip,
     evidence_activities,
-    evidence_continue_requests,
     evidence_decisions,
     evidence_events,
+    evidence_message_queue,
     evidence_nodes,
     has_internal_id,
     node_by_id,
+    node_settled,
+    nodes_all_settled,
     is_router_effect,
     result,
     wait_decision,
@@ -34,6 +36,17 @@ from test_task_router_coordinate_common import (
 
 EXEC_TIMEOUT = 300
 SETTLE_TIMEOUT = 300
+DELIVERY_TIMEOUT = 60
+# message_queue 的结算态：留在队列但不再等投递。consumed/withdrawn/steer 结算
+# 直接删行，所以「行没了」也是归宿（G-WTQ：continue_requests 已退役）。
+QUEUE_SETTLED = ("needs_user", "blocked", "unknown")
+
+
+def comment_home(db, task_id, comment_id):
+    """留言在 message_queue 的 node 通道归宿行（幂等键 `node:<comment_id>`）。"""
+    rows = [r for r in db.message_queue(task_id)
+            if r.get("idempotency_key") == "node:" + comment_id]
+    return rows[0] if rows else None
 
 
 def settle_and_report(client, db, task_id, user_activity_id, run_id=None):
@@ -85,7 +98,7 @@ def scenario_a(client, db, fixture_versions):
     chosen = next(a for a in (detail.get("actions") or []) if a.get("kind") == "run_workflow")
     nodes = wait_for(
         lambda: client.node_runs(task_id),
-        lambda runs: runs and all(r.get("status") in ("success", "fail", "cancelled", "waiting_user") for r in runs),
+        lambda runs: nodes_all_settled(runs),
         EXEC_TIMEOUT,
         what="workflow node terminal",
     )
@@ -170,7 +183,7 @@ def scenario_b(client, db, fixture_versions):
     try:
         running = wait_for(
             lambda: client.node_runs(task_id),
-            lambda runs: any(r.get("status") in ("running", "queued") for r in runs),
+            lambda runs: any(r.get("status") == "running" for r in runs),
             90,
             what="a node run enters running",
         )
@@ -180,7 +193,7 @@ def scenario_b(client, db, fixture_versions):
         return result("B", False, evidence, int((time.time() - started) * 1000),
                       "未能在节点运行中插入第二条留言（执行太快/没起来）；无法验证中途归宿。",
                       status="blocked")
-    active = next(r for r in running if r.get("status") in ("running", "queued"))
+    active = next(r for r in running if r.get("status") == "running")
     body2 = "补充：完成后请顺带说明耗时。"
     user2, placeholder2 = client.post_activity(task_id, body2)
     decision2 = wait_decision(client, task_id, user2["id"])
@@ -190,8 +203,7 @@ def scenario_b(client, db, fixture_versions):
     try:
         wait_for(
             lambda: client.node_runs(task_id),
-            lambda runs: runs and all(r.get("status") in ("success", "fail", "cancelled", "waiting_user")
-                                      for r in runs),
+            lambda runs: nodes_all_settled(runs),
             EXEC_TIMEOUT,
             what="node runs terminal after the second message",
         )
@@ -200,16 +212,29 @@ def scenario_b(client, db, fixture_versions):
     items_after = client.activities(task_id)
     user2_after = activity_by_id(items_after, user2["id"]) or {}
     placeholder_after = activity_by_id(items_after, placeholder2.get("id")) or {}
-    crs = [r for r in db.continue_requests(task_id) if r.get("comment_id") == user2["id"]]
+    # 中途留言的归宿：等它落定 —— steer/消费结算删行（已投递），或留在队列
+    # 结算态（needs_user/blocked/unknown）。等不到本身就是证据，进下面判据。
+    try:
+        home_row = wait_for(
+            lambda: comment_home(db, task_id, user2["id"]),
+            lambda row: row is None or row.get("state") in QUEUE_SETTLED,
+            DELIVERY_TIMEOUT,
+            what="second comment settles in message_queue",
+        )
+    except TimeoutError:
+        home_row = comment_home(db, task_id, user2["id"])
+    home_state = "delivered" if home_row is None else (home_row.get("state") or "")
     visible_reply = next(
         (a for a in items_after if a.get("role") == "agent" and a.get("reply_to_id") == user2["id"]), None
     )
-    delivery_failure = next(
-        (a for a in items_after if str(a.get("id", "")).endswith(":delivery_failed") and user2["id"] in str(a.get("id", ""))),
+    # 投递失败的新信号（G-WTQ）：attention 活动 —— 单条 `wf:comment:<id>:steer-unknown`、
+    # 批量 `wf:<node>:comments-not-delivered` / `:comments-needs-user`；
+    # 旧 `:delivery_failed` 活动与 continue_requests 终态已退役。
+    delivery_attention = next(
+        (a for a in items_after
+         if str(a.get("id", "")).endswith((":steer-unknown", ":comments-not-delivered", ":comments-needs-user"))),
         None,
     )
-    terminal_cr = {"consumed", "delivery_failed", "blocked", "unknown"}
-    cr_status = crs[0]["status"] if crs else ""
     evidence.update(
         {
             "active_node_before_second_message": {
@@ -229,7 +254,8 @@ def scenario_b(client, db, fixture_versions):
                 {"kind": a.get("kind"), "body": clip(a.get("body") or ""), "reason": clip(a.get("reason") or "")}
                 for a in (detail2.get("actions") or [])
             ],
-            "continue_requests": evidence_continue_requests(db, task_id),
+            "message_queue": evidence_message_queue(db, task_id),
+            "comment_home": {"state": home_state},
             "user_activity_after": {
                 "id": user2_after.get("id"),
                 "runflow_id": user2_after.get("runflow_id") or "",
@@ -247,31 +273,31 @@ def scenario_b(client, db, fixture_versions):
                 "status": visible_reply.get("status"),
                 "body_excerpt": clip(visible_reply.get("body") or ""),
             },
-            "delivery_failure_activity": None if delivery_failure is None else {
-                "id": delivery_failure.get("id"),
-                "body_excerpt": clip(delivery_failure.get("body") or ""),
+            "delivery_attention": None if delivery_attention is None else {
+                "id": delivery_attention.get("id"),
+                "body_excerpt": clip(delivery_attention.get("body") or ""),
             },
             "router_events": evidence_events(db, task_id),
             "activities": evidence_activities(client, task_id),
         }
     )
     if "deliver_to_active_run" in kinds2:
-        has_home = cr_status in terminal_cr
-        d1_regression = cr_status == "delivery_failed" and "agent required" in clip(
-            (delivery_failure or {}).get("body") or ""
+        settled = home_row is None or home_state in QUEUE_SETTLED
+        d1_regression = "agent required" in clip(decision2.get("error") or "") or "agent required" in clip(
+            (delivery_attention or {}).get("body") or ""
         )
         checks = {
             "delivered_decision_applied": decision2.get("status") == "applied",
-            "continue_request_terminal": has_home,
+            "comment_has_home": settled,
             "no_agent_required_regression": not d1_regression,
-            "no_silent_disappearance": has_home or visible_reply is not None,
+            "no_silent_disappearance": settled or visible_reply is not None,
         }
     else:
         checks = {
             "decision_applied": decision2.get("status") == "applied",
             "no_silent_disappearance": visible_reply is not None or bool(user2_after.get("node_id")),
             "no_agent_required_regression": "agent required" not in clip(
-                (delivery_failure or {}).get("body") or ""
+                (delivery_attention or {}).get("body") or ""
             ),
         }
     evidence["checks"] = checks

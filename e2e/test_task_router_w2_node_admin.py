@@ -63,11 +63,13 @@ def wait_run(client, task_id, predicate, timeout=RUNNING_TIMEOUT, what="run"):
     fail(f"等不到{what}；最后状态：{short(last)}")
 
 
-def node_run_status(client, task_id, node_id, attempt=1):
+def node_run_status(client, task_id, node_id):
+    """唯一 Node 模型（G-WTQ）：一行一节点、原地重开，没有 attempt 维度；
+    按 graph_node_id 匹配（JSON 键不是 node_id）。"""
     path = f"/api/tasks/{task_id}/runflow/nodes?root_id={client.root}"
     _, resp = client.call("GET", path)
     for nr in resp.get("node_runs") or []:
-        if nr.get("graph_node_id") == node_id and nr.get("attempt") == attempt:
+        if nr.get("graph_node_id") == node_id:
             return nr.get("status")
     return None
 

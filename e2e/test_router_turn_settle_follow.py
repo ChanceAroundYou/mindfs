@@ -5,7 +5,7 @@
 
   A  #100 型：直连长回合（>10 min）→ 期间卡片摘要不是转交口信 → 结算后有一条可读总结
   B  #68  型：任务绑定会话里用户自己推一轮 → 提问卡作答 → turn_settled 带 out_of_band /
-             answered_question，任务在 running ↔ waiting_user 之间跟随
+             answered_question，任务在 running ↔ pending 之间跟随
   C  #106 型：长回合中途 kill -9（整棵进程树，模拟断电）→ 5 min 内出现 turn_interrupted
              与可见说明 → supervision=on 自动重试一轮并成功
 
@@ -248,8 +248,9 @@ def scenario_a(client, db, opts):
              for s in samples)
 
     # 回合结束后先拿兜底摘要，再等 Router 的结算回合（预算 300s）。
+    # G-WTQ：「这一轮已经回了话」的任务头是 pending（待审核）；paused 已退役。
     task = wait_for(lambda: client.task(task_id),
-                    lambda t: (t or {}).get("status") not in ("running", "pending", "paused"),
+                    lambda t: (t or {}).get("status") == "pending",
                     SETTLE_TIMEOUT + 900, "long turn finished (A)")
     elapsed = time.time() - started
     evidence["turn_seconds"] = round(elapsed)
@@ -296,7 +297,7 @@ def scenario_b(client, db, opts):
     task_id = client.create_task("W5-B 会话跟进")
     client.post_activity(task_id, B_SEED, choice="disabled")
     task = wait_for(lambda: client.task(task_id),
-                    lambda t: (t or {}).get("status") == "waiting_user" and (t or {}).get("main_session_key"),
+                    lambda t: (t or {}).get("status") == "pending" and (t or {}).get("main_session_key"),
                     SETTLE_TIMEOUT, "seed turn done + main session (B)")
     session_key = task.get("main_session_key") or ""
     summary_before = task.get("result_summary") or ""
@@ -345,13 +346,13 @@ def scenario_b(client, db, opts):
         evidence.update({"answered": answered, "labels": labels, "answer_cards": cards})
 
         # 先等这一轮真的结算：种子回合的 Router 决策可能还在飞，任务状态可能被它
-        # 提前翻回 waiting_user，直接等状态会误以为本回合已经结束。
+        # 提前翻回 pending，直接等状态会误以为本回合已经结束。
         wait_for(lambda: [e for e in events(db, task_id, "turn_settled")
                           if parse_ts(e["created_at"]) >= ws_sent_at - 2],
                  lambda rows: bool(rows), SETTLE_TIMEOUT, "WS turn settled (B)")
         final = wait_for(lambda: client.task(task_id),
-                         lambda t: (t or {}).get("status") == "waiting_user", SETTLE_TIMEOUT,
-                         "task back to waiting_user (B)")
+                         lambda t: (t or {}).get("status") == "pending", SETTLE_TIMEOUT,
+                         "task back to pending (B)")
         evidence["status_after"] = final.get("status")
     finally:
         ws.close()

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Router 生命周期 S0–S12 关键验收集合（迁移演练、旅程场景、权威/并发/故障回放、工具与 CLI 面）。
+# Router 生命周期 S0–S12 关键验收集合（迁移演练、旅程场景、权威/并发/故障回放、工具与 CLI 面，
+# 外加计划 §20.3 要求的前端类型检查与 Vitest）。
 # 全量 go test ./... 仍由收尾门禁执行；本脚本提供可复跑的定点验收证据。
+# 只跑本地测试：不起实例、不碰线上节点与 7331 端口、不触生产数据。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -30,10 +32,30 @@ run_step() {
   tail -n 3 "$log"
 }
 
-ACCEPTANCE_REGEX='^(TestLegacyMigrationDrill|TestRouterJourneyScenario|TestInterruptKeepsRunningNodeAndContinuesSameSession|TestRouterQueueModeDecisionPersistsMessage|TestRouterPatchRepairsFailedConditionAndDriverContinues|TestLateCallbackAfterNodeSuccessKeepsCompletion|TestFinishTaskWorktreeRecoversPathFromRegistryWhenTaskPathChanged|TestWorkflowContinueKeepsOriginalSession|TestSharedSessionNodesRunSeriallyWithOwnAttribution|TestTaskProjectionKeepsStartedAtEmptyForUnstartedTask|TestInterruptedRunningTaskReturnsToPendingWithoutCancelling|TestUserTaskPendingAsksExcludesNodeSource|TestAnsweringRouterCardDoesNotDeliverStraightToNode|TestReconnectRestoresUnhandledPendingAsks|TestOrphanRunningTaskWithoutSessionAutoVerifiesAndConverges)'
+ACCEPTANCE_REGEX='^(TestLegacyMigrationDrill|TestRouterJourneyScenario|TestInterruptKeepsRunningNodeAndContinuesSameSession|TestRouterQueueModeDecisionPersistsMessage|TestRouterPatchRepairsFailedConditionAndDriverContinues|TestLateCallbackAfterNodeSuccessKeepsCompletion|TestFinishTaskWorktreeRecoversPathFromRegistryWhenTaskPathChanged|TestWorkflowContinueKeepsOriginalSession|TestSharedSessionNodesRunSeriallyWithOwnAttribution|TestTaskProjectionKeepsStartedAtEmptyForUnstartedTask|TestInterruptedRunningTaskReturnsToPendingWithoutCancelling|TestUserTaskPendingAsksExcludesNodeSource|TestAnsweringRouterCardDoesNotDeliverStraightToNode|TestReconnectRestoresUnhandledPendingAsks|TestOrphanRunningTaskWithoutSessionAutoVerifiesAndConverges|TestRouterJourneyProactiveScheduledCheck|TestRouterJourneyProactiveCheckTerminalTaskNeverWakes)'
+# -run 匹配 0 个测试时 go test 仍退出 0（只 warning「no tests to run」），而
+# `go test -list` 又不受 -run 过滤。编译测试二进制、用它的 -test.list 核实
+# ACCEPTANCE_REGEX 真的匹配到测试，防止正则被改坏后验收静默空转。
+if ! go test -c -o "$LOG_DIR/kanban.test" ./server/internal/kanban; then
+  echo "[s12] FAILED: kanban 测试包编译失败（go test -c）" >&2
+  exit 1
+fi
+kanban_matched="$("$LOG_DIR/kanban.test" -test.list "$ACCEPTANCE_REGEX" | grep -c '^Test' || true)"
+if [[ "$kanban_matched" -eq 0 ]]; then
+  echo "[s12] FAILED: ACCEPTANCE_REGEX 匹配不到任何测试" >&2
+  exit 1
+fi
 run_step kanban-acceptance go test ./server/internal/kanban -count=1 -run "$ACCEPTANCE_REGEX"
 
 run_step router-surface-tests go test ./server/internal/kanban -count=1 -run '^(TestRouterToolSurfaceMatchesGolden|TestRouterToolSurfaceHasNoDirectTools|TestRouterPrompt.*|TestRouterAction.*)$'
 run_step cli-surface-tests go test ./cli/cmd -count=1 -run '^TestSurfaceInventoryMatchesGolden$'
+
+# 计划 §20.3 的全量门禁含 TypeScript 类型检查与 Vitest；worktree 里 web/node_modules
+# 常不存在，先给出可执行的提示再失败，不静默跳过。
+if [[ ! -d "$ROOT/web/node_modules" ]]; then
+  echo "[s12] FAILED: web/node_modules 不存在；先执行 cd web && npm ci 再跑本脚本" >&2
+  exit 1
+fi
+run_step web-gates make test-web
 
 echo "[s12] PASS"

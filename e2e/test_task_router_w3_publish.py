@@ -250,9 +250,9 @@ def scenario_adhoc(client, tag):
     run = wait_run(
         client,
         task_id,
-        lambda r: (r.get("status") or "") in ("success", "fail", "failed", "cancelled", "waiting_user")
+        lambda r: (r.get("status") or "") in ("success", "fail", "cancelled")
         or all(
-            (r.get("node_states") or {}).get(n) in ("success", "failed", "cancelled", "waiting_user")
+            (r.get("node_states") or {}).get(n) in ("success", "fail", "cancelled", "skipped")
             for n in ("n1", "n2")
         ),
         what="临时 Run 收尾",

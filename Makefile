@@ -1,4 +1,4 @@
-.PHONY: help dev dev-backend dev-web build-web build build-android build-ios install uninstall build-all start start-server test test-fast test-kanban test-changed test-web brand-sync brand-check check-upstream mutate dist-clean publish-release-notes verify-release release tag
+.PHONY: help dev dev-backend dev-web build-web build build-android build-ios install uninstall build-all start start-server test test-fast test-kanban test-changed test-web router-s12 brand-sync brand-check check-upstream mutate dist-clean publish-release-notes verify-release release tag
 
 GO ?= go
 NPM ?= npm
@@ -37,6 +37,7 @@ help:
 		"  make test-kanban  # 只跑 internal/kanban（慢，约 6-7min，按需）" \
 		"  make test-changed # 只跑 git 改动波及的包（BASE=origin/main 可改基线）" \
 		"  make test-web     # run web source-guard tests" \
+		"  make router-s12   # Router S0-S12 定点验收（Go 定向+golden+web 类型检查/Vitest）" \
 		"  make check-upstream  # fork 定制覆盖率门禁（需 upstream ref）" \
 		"  make mutate       # 变异账本：注入已知错误改法，确认有测试守得住" \
 		"  make tag TAG=v1.2.3  # create and push a git tag" \
@@ -122,6 +123,12 @@ test-changed:
 test-web:
 	cd $(WEB_DIR) && $(NPM) run typecheck
 	cd $(WEB_DIR) && $(NPM) test
+
+# Router 生命周期 S0–S12 定点验收（scripts/router-s12-acceptance.sh）：
+# Go 定向测试 + Router/CLI surface golden + web 类型检查与 Vitest（计划 §20.3）。
+# 只跑本地测试，不起实例、不碰线上节点。
+router-s12:
+	@bash scripts/router-s12-acceptance.sh
 
 # 安卓壳的纯逻辑单测（ReplyAlertPlanner / ReplyStateMerger）。不进 make test：
 # 它要拉起 Gradle daemon，与每次 ship 的快路径无关。

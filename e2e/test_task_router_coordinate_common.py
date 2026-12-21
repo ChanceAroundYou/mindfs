@@ -193,11 +193,18 @@ class Client:
         )
         return (resp or {}).get("node_runs") or []
 
-    def human_gate(self, task_id, node_id, decision, note=""):
-        payload = {"root_id": self.root, "node_id": node_id, "decision": decision}
+    def pending_asks(self, task_id):
+        """任务详情里统一的待答/待批列表（G-WTQ：审批与提问同一入口）。"""
+        task = self.task(task_id)
+        return task.get("pending_asks") or []
+
+    def answer_pending_ask(self, task_id, ask_id, action, note=""):
+        """统一回答入口：approve/reject（审批）或 answer（提问）。"""
+        payload = {"root_id": self.root, "action": action}
         if note:
             payload["note"] = note
-        return self.call("POST", f"/api/tasks/{task_id}/human-gate", payload)
+        _, resp = self.call("POST", f"/api/tasks/{task_id}/pending-asks/{ask_id}/answer", payload)
+        return resp.get("ask") or {}
 
     def create_specified_activity(self, task_id, body, version_id):
         """显式指定版本建的一轮（main 会话需求）：审批前不需要 Router 决策。"""
@@ -205,7 +212,7 @@ class Client:
 
 
 class DB:
-    """router_events / continue_requests 的只读视图（`mode=ro`，绝不写库）。"""
+    """router_events / runflows / message_queue 的只读视图（`mode=ro`，绝不写库）。"""
 
     def __init__(self, path):
         if not path:
@@ -225,24 +232,27 @@ class DB:
 
     def events(self, task_id=None):
         sql = (
-            "SELECT id, task_id, run_id, kind, status, chain_depth, user_activity_id, turn_id, attempt,"
+            "SELECT id, task_id, run_id, kind, status, chain_depth, user_activity_id, turn_id,"
             " claimed_by, created_at, completed_at, last_error FROM router_events"
         )
         if task_id:
             return self.query(sql + " WHERE task_id = ? ORDER BY created_at ASC, id ASC", (task_id,))
         return self.query(sql + " ORDER BY created_at ASC, id ASC")
 
-    def continue_requests(self, task_id):
+    def message_queue(self, task_id):
+        """留言投递队列（G-WTQ 取代 continue_requests / outbox_items）。Router 通道
+        幂等键 `comment:<activity_id>`，node 通道 id `mq-<comment_id>`；投递完成后删行。"""
         return self.query(
-            "SELECT request_id, task_id, comment_id, status, node_run_id, session_key, updated_at"
-            " FROM continue_requests WHERE task_id = ? ORDER BY created_at ASC",
+            "SELECT id, task_id, target_kind, state, idempotency_key, node_run_id,"
+            " target_session_key, body, created_at"
+            " FROM message_queue WHERE task_id = ? ORDER BY seq ASC",
             (task_id,),
         )
 
     def run_ids(self, task_id):
         return [
             row["id"]
-            for row in self.query("SELECT id FROM workflow_runs WHERE task_id = ? ORDER BY created_at ASC, id ASC",
+            for row in self.query("SELECT id FROM runflows WHERE task_id = ? ORDER BY created_at ASC, id ASC",
                                   (task_id,))
         ]
 
@@ -435,12 +445,13 @@ def evidence_activities(client, task_id):
 
 
 def evidence_nodes(nodes):
+    """节点运行取证。attempt / prev_attempt_id 已随唯一 Node 模型退役（G-WTQ）。"""
     return [
         {
             "node_id": n.get("id"),
-            "graph_node_id": n.get("node_id"),
-            "attempt": n.get("attempt"),
+            "graph_node_id": n.get("graph_node_id"),
             "status": n.get("status"),
+            "pending_reason": n.get("pending_reason"),
             "agent": n.get("agent"),
             "session_key": n.get("session_key"),
             "output_excerpt": clip(json.dumps(n.get("output") or {}, ensure_ascii=False), 240),
@@ -449,17 +460,32 @@ def evidence_nodes(nodes):
     ]
 
 
-def evidence_continue_requests(db, task_id):
+def node_settled(node):
+    """节点已离开执行态：终态，或 pending_reason=awaiting_*（等用户）。Node 仅 6 态。"""
+    if not node:
+        return False
+    if node.get("status") in ("success", "fail", "cancelled", "skipped"):
+        return True
+    return str(node.get("pending_reason") or "").startswith("awaiting")
+
+
+def nodes_all_settled(nodes):
+    return bool(nodes) and all(node_settled(n) for n in nodes)
+
+
+def evidence_message_queue(db, task_id):
+    """留言投递队列取证（G-WTQ：message_queue 取代 continue_requests / outbox）。"""
     return [
         {
-            "request_id": r.get("request_id"),
-            "comment_id": r.get("comment_id"),
-            "status": r.get("status"),
+            "id": r.get("id"),
+            "target_kind": r.get("target_kind"),
+            "state": r.get("state"),
+            "idempotency_key": r.get("idempotency_key"),
             "node_run_id": r.get("node_run_id"),
-            "session_key": r.get("session_key"),
-            "updated_at": r.get("updated_at"),
+            "target_session_key": r.get("target_session_key"),
+            "body_excerpt": clip(r.get("body") or ""),
         }
-        for r in db.continue_requests(task_id)
+        for r in db.message_queue(task_id)
     ]
 
 

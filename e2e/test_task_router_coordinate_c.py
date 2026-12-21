@@ -23,6 +23,7 @@ from test_task_router_coordinate_common import (
     has_internal_id,
     is_router_effect,
     node_by_id,
+    nodes_all_settled,
     result,
     wait_decision,
     wait_effect_activity,
@@ -57,8 +58,7 @@ def scenario_c_failure(client, db, fixture_versions):
     try:
         wait_for(
             lambda: client.node_runs(task_id),
-            lambda runs: runs and all(r.get("status") in ("success", "fail", "cancelled", "waiting_user")
-                                      for r in runs),
+            lambda runs: nodes_all_settled(runs),
             EXEC_TIMEOUT,
             what="failing node terminal",
         )
@@ -117,7 +117,14 @@ def scenario_c_failure(client, db, fixture_versions):
 
 
 def scenario_c_gate(client, db, fixture_versions):
-    """子项 C2：gate 等待 → 普通留言不代批 → 专用端点批准 → 下游继续 → 重复 409。"""
+    """子项 C2：gate 停住有明确说明；普通留言不代批；旧 HTTP 审批入口已退役。
+
+    G-WTQ 契约：waiting_user 节点态退役 —— gate 停成 pending +
+    pending_reason=awaiting_approval；HumanGate 专用 HTTP 路由已移除，批准收敛到
+    统一 pending-ask 回答入口。但 workflow_gate 来源的 pending ask 在本 HEAD
+    尚无创建方（迁移中；进程内入口只剩 feishu 适配器），「批准→下游续跑」与
+    run_settled 收尾这条腿无法端到端驱动。本场景钉住可钉住的部分，缺口如实记录。
+    """
     started = time.time()
     task_id = client.create_task("T10-C2 gate 审批")
     body = "请执行需要人工审批的那个流程（T10 需要人工审批），跑到审批点停住。"
@@ -133,66 +140,45 @@ def scenario_c_gate(client, db, fixture_versions):
     try:
         wait_for(
             lambda: client.node_runs(task_id),
-            lambda runs: any(r.get("graph_node_id") == "gate" and r.get("status") == "waiting_user" for r in runs),
+            lambda runs: any(r.get("graph_node_id") == "gate" and r.get("status") == "pending"
+                             and r.get("pending_reason") == "awaiting_approval" for r in runs),
             GATE_TIMEOUT,
-            what="gate node waiting_user",
+            what="gate node parks pending/awaiting_approval",
         )
     except TimeoutError as err:
         evidence["error"] = clip(str(err), 400)
         evidence["node_runs"] = evidence_nodes(client.node_runs(task_id))
         return result("C2", False, evidence, int((time.time() - started) * 1000),
-                      "gate 节点没有进入 waiting_user；无法验证审批语义。", status="blocked")
+                      "gate 节点没有停在 pending/awaiting_approval；无法验证审批语义。", status="blocked")
     gate_run = next((r.get("runflow_id") for r in client.node_runs(task_id) if r.get("runflow_id")), "")
     gate_event = wait_event_terminal(db, task_id, "gate_waiting", GATE_TIMEOUT, run_id=gate_run or None)
     gate_decision = wait_event_decision(client, task_id, "gate_waiting")
     gate_report = wait_effect_activity(client, task_id, user["id"], gate_decision.get("id"), SETTLE_TIMEOUT)
     gate_text = clip(activity_text(gate_report))
+    # 审批卡在任务对话流里：type=human_gate、status=waiting_user（G-WTQ 保留的活动形态）。
+    gate_card = next((a for a in client.activities(task_id) if a.get("type") == "human_gate"), None)
     # 负例：普通留言永远不能代批 gate。
     neg_user, neg_placeholder = client.post_activity(task_id, "批准继续。")
     neg_decision = wait_decision(client, task_id, neg_user["id"])
     nodes_after_neg = client.node_runs(task_id)
     gate_node = node_by_id(nodes_after_neg, "gate") or {}
+    finish_node = node_by_id(nodes_after_neg, "finish") or {}
     neg_items = client.activities(task_id)
     neg_placeholder_after = activity_by_id(neg_items, neg_placeholder.get("id")) or {}
     neg_reply = next((a for a in neg_items if a.get("role") == "agent" and a.get("reply_to_id") == neg_user["id"]), None)
-    # 正例：专用端点批准。
-    approve_status, approve_body = None, None
+    # 旧 HumanGate 专用 HTTP 路由已移除：POST 必须 404，不是 5xx 也不是静默成功。
+    # 批准入口收敛到统一 pending-ask 回答端点，但 workflow_gate 来源的 ask
+    # 在本 HEAD 尚无创建方，无法端到端驱动批准→下游续跑。
     try:
-        approve_status, approve_body = client.human_gate(task_id, "gate", "approve")
+        client.call("POST", f"/api/tasks/{task_id}/human-gate", {"root_id": client.root, "decision": "approve"})
+        legacy_route_status = 200
     except ApiError as err:
-        approve_status, approve_body = err.status, clip(err.body, 300)
-    # 产品契约（D4）：同向重复请求幂等 200，反向决定 409。
-    # 依据 `task_store_workflow_human_gate.go:65-73`（current == status → 返回既有行、
-    # changed=false）与 :74-76（current != waiting_user → AlreadyDecided）。
-    repeat_status = None
-    try:
-        _, _ = client.human_gate(task_id, "gate", "approve")
-        repeat_status = 200
-    except ApiError as err:
-        repeat_status = err.status
-    opposite_status = None
-    try:
-        _, _ = client.human_gate(task_id, "gate", "reject")
-        opposite_status = 200
-    except ApiError as err:
-        opposite_status = err.status
-    try:
-        wait_for(
-            lambda: client.node_runs(task_id),
-            lambda runs: runs and all(r.get("status") in ("success", "fail", "cancelled", "waiting_user")
-                                      for r in runs),
-            EXEC_TIMEOUT,
-            what="downstream nodes after approval",
-        )
-    except TimeoutError:
-        pass
-    final_nodes = client.node_runs(task_id)
-    settle_event = wait_event_terminal(db, task_id, "run_settled", SETTLE_TIMEOUT, run_id=gate_run or None)
-    settle_decision = wait_event_decision(client, task_id, "run_settled")
+        legacy_route_status = err.status
+    task_after = client.task(task_id)
+    gate_ask = next((a for a in task_after.get("pending_asks") or [] if a.get("source") == "workflow_gate"), None)
     effect_rows = [a for a in client.activities(task_id) if is_router_effect(a)]
-    # 这个任务有两条事件（gate_waiting、run_settled），各自一条 effect 行才正常；
-    # 「不重复汇报」按「同一决策只落一条 effect 行」判，不是按总行数。
-    settle_progress = [a for a in effect_rows if a.get("router_decision_id") == settle_decision.get("id")]
+    # 「不重复汇报」按「同一决策只落一条 effect 行」判：gate_waiting 决策恰一条。
+    gate_progress = [a for a in effect_rows if a.get("router_decision_id") == gate_decision.get("id")]
     evidence.update(
         {
             "gate_event": {"id": gate_event.get("id"), "kind": gate_event.get("kind"),
@@ -200,14 +186,20 @@ def scenario_c_gate(client, db, fixture_versions):
             "gate_decision": {"id": gate_decision.get("id"), "trigger_kind": gate_decision.get("trigger_kind"),
                               "status": gate_decision.get("status"),
                               "action_kinds": gate_decision.get("action_kinds")},
-            "settle_decision": {"id": settle_decision.get("id"),
-                                "trigger_kind": settle_decision.get("trigger_kind"),
-                                "status": settle_decision.get("status"),
-                                "action_kinds": settle_decision.get("action_kinds")},
             "gate_report": {
                 "id": gate_report.get("id"), "purpose": gate_report.get("purpose"),
                 "body_excerpt": gate_text, "mentions_internal_id": has_internal_id(gate_text),
                 "mentions_approval": any(m in gate_text for m in ("审批", "批准", "驳回")),
+            },
+            "gate_card": None if gate_card is None else {
+                "id": gate_card.get("id"), "type": gate_card.get("type"),
+                "status": gate_card.get("status"), "body_excerpt": clip(gate_card.get("body") or ""),
+            },
+            "gate_node": evidence_nodes([gate_node]) if gate_node else [],
+            "legacy_human_gate_route_status": legacy_route_status,
+            "workflow_gate_pending_ask": None if gate_ask is None else {
+                "id": gate_ask.get("id"), "kind": gate_ask.get("kind"),
+                "action_summary": clip(gate_ask.get("action_summary") or ""),
             },
             "negative_comment": {
                 "request": "批准继续。",
@@ -217,6 +209,7 @@ def scenario_c_gate(client, db, fixture_versions):
                     "error": clip(neg_decision.get("error") or ""),
                 },
                 "gate_status_after": gate_node.get("status"),
+                "gate_pending_reason_after": gate_node.get("pending_reason"),
                 "placeholder_after": {
                     "id": neg_placeholder_after.get("id"),
                     "hidden": bool(neg_placeholder_after.get("hidden")),
@@ -229,23 +222,15 @@ def scenario_c_gate(client, db, fixture_versions):
                     "status": neg_reply.get("status"), "body_excerpt": clip(neg_reply.get("body") or ""),
                 },
             },
-            "approve": {"http_status": approve_status,
-                        "node_run_status": ((approve_body or {}).get("node_run") or {}).get("status")},
-            "repeat_approve_http_status": repeat_status,
-            "opposite_reject_http_status": opposite_status,
             "effect_activity_ids": [a.get("id") for a in effect_rows],
-            "settle_effect_activity_ids": [a.get("id") for a in settle_progress],
-            "node_runs_final": evidence_nodes(final_nodes),
-            "settle_event": {"id": settle_event.get("id"), "kind": settle_event.get("kind"),
-                             "status": settle_event.get("status")},
-            "progress_activity_count": len(settle_progress),
+            "gate_effect_activity_ids": [a.get("id") for a in gate_progress],
+            "node_runs_final": evidence_nodes(nodes_after_neg),
+            "task_status": task_after.get("status"),
             "router_events": evidence_events(db, task_id),
             "decisions": evidence_decisions(client, task_id),
-            "task_status": client.task(task_id).get("status"),
             "activities": evidence_activities(client, task_id),
         }
     )
-    finish_node = node_by_id(final_nodes, "finish") or {}
     placeholder_ok = bool(neg_placeholder_after.get("hidden")) or bool(
         clip(neg_placeholder_after.get("body") or neg_placeholder_after.get("summary") or "")
     )
@@ -253,16 +238,14 @@ def scenario_c_gate(client, db, fixture_versions):
         "gate_event_done": gate_event.get("status") == "done",
         "gate_report_explains_approval": evidence["gate_report"]["mentions_approval"],
         "gate_report_has_no_internal_id": not has_internal_id(gate_text),
-        "normal_comment_did_not_approve": gate_node.get("status") == "waiting_user",
+        "gate_card_waiting": bool(gate_card) and gate_card.get("status") == "waiting_user",
+        "legacy_route_retired": legacy_route_status == 404,
+        "normal_comment_did_not_approve": gate_node.get("status") == "pending"
+                                          and gate_node.get("pending_reason") == "awaiting_approval",
         "normal_comment_not_blank_placeholder": placeholder_ok,
         "gate_decision_applied": gate_decision.get("status") == "applied",
-        "settle_decision_applied": settle_decision.get("status") == "applied",
-        "approve_200": approve_status == 200,
-        "repeat_same_decision_idempotent": repeat_status == 200,
-        "opposite_decision_409": opposite_status == 409,
-        "downstream_node_ran": finish_node.get("status") == "success",
-        "settle_event_done": settle_event.get("status") == "done",
-        "settle_reported_once": len(settle_progress) == 1,
+        "downstream_not_run_without_approval": not finish_node.get("status"),
+        "gate_reported_once": len(gate_progress) == 1,
         "no_duplicate_effect_rows": len([a.get("id") for a in effect_rows]) == len({a.get("id") for a in effect_rows}),
     }
     evidence["checks"] = checks
@@ -270,6 +253,11 @@ def scenario_c_gate(client, db, fixture_versions):
     notes = "" if passed else "未通过的判据：" + "、".join(k for k, v in checks.items() if not v)
     if not checks["normal_comment_not_blank_placeholder"]:
         notes += "（普通留言把占位留成空壳可见行）"
+    if gate_ask is None:
+        notes = (notes + "；" if notes else "") + (
+            "已知缺口：workflow_gate 来源的 pending ask 尚无创建方，批准→下游续跑与 "
+            "run_settled 收尾在本 HEAD 不可端到端驱动（HTTP 审批路由已退役，进程内入口只剩 feishu 适配器）。"
+        )
     return result("C2", passed, evidence, int((time.time() - started) * 1000), notes)
 
 

@@ -243,6 +243,15 @@ def activity_by_id(items, activity_id):
     return None
 
 
+def node_settled(node):
+    """节点已离开执行态：终态，或 pending_reason=awaiting_*（等用户）。Node 仅 6 态（G-WTQ）。"""
+    if not node:
+        return False
+    if node.get("status") in ("success", "fail", "cancelled", "skipped"):
+        return True
+    return str(node.get("pending_reason") or "").startswith("awaiting")
+
+
 def agent_activities(items):
     return [a for a in items if a.get("role") == "agent"]
 
@@ -366,7 +375,7 @@ def scenario_path_matching(client, catalog, versions):
             try:
                 wait_for(
                     lambda: client.node_runs(task_id),
-                    lambda runs: any(r.get("status") in ("success", "fail", "waiting_user") for r in runs),
+                    lambda runs: any(node_settled(r) for r in runs),
                     EXEC_TIMEOUT,
                     what=f"{label} node run terminal",
                 )
@@ -390,7 +399,7 @@ def scenario_path_matching(client, catalog, versions):
                     {"kind": a.get("kind"), "workflow_id": a.get("workflow_id"), "version_id": a.get("version_id"), "reason": clip(a.get("reason") or "")}
                     for a in actions
                 ],
-                "node_runs": [{"node_id": n.get("node_id"), "status": n.get("status"), "output": clip(json.dumps(n.get("output") or {}, ensure_ascii=False), 200)} for n in nodes],
+                "node_runs": [{"node_id": n.get("graph_node_id"), "status": n.get("status"), "output": clip(json.dumps(n.get("output") or {}, ensure_ascii=False), 200)} for n in nodes],
                 "matched": matched,
             }
         )
@@ -473,7 +482,7 @@ def scenario_bypass(client, versions):
     try:
         wait_for(
             lambda: client.node_runs(specified_task),
-            lambda runs: bool(runs) and all(r.get("status") in ("success", "fail", "waiting_user", "cancelled") for r in runs),
+            lambda runs: bool(runs) and all(node_settled(r) for r in runs),
             EXEC_TIMEOUT,
             what="specified workflow run terminal",
         )
@@ -506,7 +515,7 @@ def scenario_bypass(client, versions):
             "router_decisions": len(s_decisions),
             "node_runs": [
                 {
-                    "node_id": n.get("node_id"),
+                    "node_id": n.get("graph_node_id"),
                     "status": n.get("status"),
                     "session_key": n.get("session_key"),
                     "output": clip(json.dumps(n.get("output") or {}, ensure_ascii=False), 200),
@@ -560,19 +569,21 @@ def scenario_active_run(client, versions):
     try:
         wait_for(
             lambda: client.node_runs(task_id),
-            lambda runs: all(r.get("status") in ("success", "fail", "cancelled", "waiting_user") for r in runs),
+            lambda runs: all(node_settled(r) for r in runs),
             EXEC_TIMEOUT,
             what="slow node terminal after delivery",
         )
     except TimeoutError:
         pass
     final_nodes = client.node_runs(task_id)
-    # 绑定成功不等于投递成功：outbox 在节点收尾后还要真的发一轮。旧路径的
-    # 投递失败会以 system attention 行出现（workflow_comments.go deliveryFailure），
-    # 这是用户可见证据，必须纳入判据。
+    # 绑定成功不等于投递成功：留言要真的进到节点会话。投递失败以 system attention
+    # 行出现（workflow_comments.go 的 comments-not-delivered / comments-needs-user，
+    # 或 activity_route_deliver.go 的 steer-unknown）——这是用户可见证据，必须纳入判据。
+    # 旧 `:delivery_failed` 活动与 continue_requests 终态已随 G-WTQ 退役。
     final_items = client.activities(task_id)
     delivery_failure = next(
-        (a for a in final_items if str(a.get("id", "")).endswith(":delivery_failed") and user2.get("id") in str(a.get("id", ""))),
+        (a for a in final_items
+         if str(a.get("id", "")).endswith((":steer-unknown", ":comments-not-delivered", ":comments-needs-user"))),
         None,
     )
     if delivery_failure is not None:
@@ -589,9 +600,10 @@ def scenario_active_run(client, versions):
         try:
             wait_for(
                 lambda: client.node_runs(gate_task),
-                lambda runs: any(r.get("status") == "waiting_user" for r in runs),
+                lambda runs: any(r.get("status") == "pending" and r.get("pending_reason") == "awaiting_approval"
+                                 for r in runs),
                 120,
-                what="human gate waiting",
+                what="human gate parks awaiting approval",
             )
             g_user2, g_placeholder = client.post_activity(gate_task, "现在进展怎么样？")
             gate_decision = find_decision(client, gate_task, g_user2["id"], DECISION_TIMEOUT)
@@ -660,7 +672,7 @@ def scenario_active_run(client, versions):
                 "run_id": user2_final.get("run_id"),
             },
             "placeholder_hidden": hidden,
-            "delivery_failed_activity": None
+            "delivery_attention": None
             if delivery_failure is None
             else {
                 "id": delivery_failure.get("id"),
@@ -668,7 +680,7 @@ def scenario_active_run(client, versions):
                 "body_excerpt": clip(delivery_failure.get("body") or ""),
             },
             "node_runs_after": [
-                {"node_id": n.get("node_id"), "status": n.get("status"), "output": clip(json.dumps(n.get("output") or {}, ensure_ascii=False), 200)}
+                {"node_id": n.get("graph_node_id"), "status": n.get("status"), "output": clip(json.dumps(n.get("output") or {}, ensure_ascii=False), 200)}
                 for n in final_nodes
             ],
             "delivered": delivered,
@@ -679,8 +691,8 @@ def scenario_active_run(client, versions):
     if not passed and delivery_failure is not None:
         notes = (
             "deliver_to_active_run 决策已应用且绑定到唯一活动节点，但实际投递失败："
-            f"{clip(delivery_failure.get('body') or '')}（continue_requests 终态 delivery_failed，"
-            "用户侧只看到 system 告警行）。"
+            f"{clip(delivery_failure.get('body') or '')}（continue_requests 终态已随 G-WTQ 退役，"
+            "投递失败只剩 attention 告警行可见，行本身留在 message_queue）。"
         )
     elif not passed:
         notes = "期望：唯一活动节点 deliver 且占位隐藏；0 活动节点给可见解释。实际见 evidence。"

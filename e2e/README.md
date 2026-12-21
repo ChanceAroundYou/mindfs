@@ -81,7 +81,7 @@ uv pip install --python .venv/bin/python -r e2e/requirements.txt
 
 `test_task_router_*.py` 是 Router / 工作流的隔离验收脚本：打 `scripts/mindfs-iso.sh` 起的实例
 （真实模型），各自带 `--base/--user/--root` 参数或读环境变量，按文件头注释单独跑
-（`test_task_router_coordinate_common.py` / `_fixtures.py` 是共用夹具，不是独立脚本）。
+（`test_task_router_coordinate_common.py` 与 `test_task_router_coordinate_fixtures.py` 是共用夹具，不是独立脚本）。
 
 另有两条虽然会被 `pytest e2e/` 收集，但同样要求隔离实例（自带 `agents.json`、能跑真实 Agent），
 跑之前先 `bash scripts/mindfs-iso.sh start`，否则会失败：
@@ -110,8 +110,8 @@ bash scripts/mindfs-iso.sh stop
 
 | 用例 | 钉住什么 |
 |---|---|
-| `test_human_gate_blocks_composer_pause_resume_and_approve` | Gate 卡渲染、普通输入被挡、「停止」=暂停、「恢复」后仍可审批、批准把卡收口 |
-| `test_human_gate_reject_closes_card_and_task` | 驳回走专用端点、卡片收口为 cancelled、任务终态 cancelled |
+| `test_human_gate_parks_node_and_blocks_composer` | Gate 卡渲染、普通输入被挡、节点停在 awaiting_approval、旧批准端点 404、pending_asks 不出现 workflow_gate 卡 |
+| `test_human_gate_legacy_endpoint_retired_and_gate_stays_parked` | 纯 API：旧 `/human-gate` 端点已退役（404），Gate 保持停放、任务头不误翻终态 |
 | `test_real_agent_question_card_answer_round_trip` | 真实 Claude 调 AskUserQuestion → 任务对话出卡 → 输入被挡 → 卡内作答 → 答案写回活动并进入 Agent 最终回复 |
 
 真实 Agent 用例继承隔离实例的 Claude 默认模型；若该模型在当前代理上限流，

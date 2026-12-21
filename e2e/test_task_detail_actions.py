@@ -5,18 +5,19 @@
     .venv/bin/python -m pytest e2e/test_task_detail_actions.py -v -p no:cacheprovider
 
 验的是用户 2026-11-22 的口径：**菜单整个去掉，按状态把可用按钮平铺出来，删除也在
-同一排里**。动作集合来自 `taskDetailActions()`（与看板卡片的 `taskCardActions()`
-有意不同，差异见该模块文件头）：
+同一排里**。动作集合只有一份定义 `taskActionButtons()`（看板卡片与详情 header
+共用，2026-11-22 起两处完全统一）。G-WTQ 后任务只剩四态 pending/running/success/
+cancelled，「未开始 / 待审阅」靠 started_at 区分，paused/waiting_user/fail 已退役：
 
-    完成 / 取消  → 返回、归档、删除
-    已归档      → 返回、取消归档、删除
-    待审阅      → 完成、取消
-    执行中      → 中断
-    待开始      → 开始
-    已暂停      → 恢复（用户清单没列，否则中断后无处可去）
+    待开始（pending 未启动） → 开始、取消
+    待审阅（pending 已启动） → 完成、取消
+    执行中（running）        → 中断（terminate）
+    带 worktree             → 收尾 worktree、完成、取消
+    完成 / 取消（终态）      → 返回、归档、删除
+    已归档（终态）           → 取消归档、删除
 
-隔离：XDG_CONFIG_HOME 指向 pytest 临时目录；running / paused / waiting_user /
-fail 四档直接改隔离库的行（没有真跑 agent）。
+隔离：XDG_CONFIG_HOME 指向 pytest 临时目录；待开始 / 待审阅 / 执行中 / 带 worktree
+直接改隔离库的行（没有真跑 agent）；终态走 /complete、/cancel、/archive 接口。
 """
 
 from __future__ import annotations
@@ -40,11 +41,11 @@ ACTION_ROW = '[data-testid="task-detail-actions"]'
 # 与 zh-CN 无关：浏览器默认 en-US，按钮文案取 en-US-tasks.ts。
 LABELS = {
     "start": "Start task",
-    "interrupt": "Interrupt task",
-    "resume": "Resume task",
+    "terminate": "Terminate task (stop it and return to Awaiting action)",
     "complete": "Complete task",
     "cancel": "Cancel task",
-    "reopen": "Return to review and keep talking",
+    "reopen": "Return to Awaiting action and keep talking",
+    "finish-worktree": "Finish worktree",
     "archive-task": "Archive task (moves it to Ended → Archived)",
     "unarchive-task": "Unarchive task (back to Ended)",
     "delete-task": "Delete task card",
@@ -157,12 +158,10 @@ def action_tasks(api_url: str, user_query: str, project: dict, config_dir: Path)
     root_id = str(project["id"])
     names = {
         "pending": "按钮验收 · 待开始",
-        "waiting": "按钮验收 · 待审阅",
+        "awaiting": "按钮验收 · 待审阅",
         "running": "按钮验收 · 执行中",
-        "paused": "按钮验收 · 已暂停",
         "success": "按钮验收 · 已完成",
         "cancelled": "按钮验收 · 已取消",
-        "failed": "按钮验收 · 失败",
         "archived": "按钮验收 · 已归档",
         "worktree": "按钮验收 · 带 worktree",
     }
@@ -175,17 +174,18 @@ def action_tasks(api_url: str, user_query: str, project: dict, config_dir: Path)
         {"root_id": root_id, "archived": True},
     )
     db = _task_db(config_dir)
-    # worktree 目录真的存在（worktree_missing 由服务端按文件系统派生）；详情口径
-    # 不提供收尾键，这里用来证明 worktree 不会给待审阅任务多加按钮。
+    # worktree 目录真的存在（worktree_missing 由服务端按文件系统派生）：详情
+    # header 与卡片共用 taskActionButtons，带 worktree 的任务会有收尾键。
     (config_dir / ".worktree" / "actions-e2e").mkdir(parents=True, exist_ok=True)
-    _patch_row(db, tasks["waiting"]["id"], status="waiting_user")
-    _patch_row(db, tasks["running"]["id"], status="running")
-    _patch_row(db, tasks["paused"]["id"], status="paused")
-    _patch_row(db, tasks["failed"]["id"], status="fail")
+    # G-WTQ：任务只有四态；「待审阅」= pending + started_at 非空，「执行中」= running。
+    # started_at 只是非空标记（前端 isTaskStarted 只看它），不参与时效判断。
+    started = "2026-01-01T00:00:00Z"
+    _patch_row(db, tasks["awaiting"]["id"], started_at=started)
+    _patch_row(db, tasks["running"]["id"], status="running", started_at=started)
     _patch_row(
         db,
         tasks["worktree"]["id"],
-        status="waiting_user",
+        started_at=started,
         create_worktree=1,
         worktree_path=str(config_dir / ".worktree" / "actions-e2e"),
     )
@@ -212,25 +212,23 @@ def test_detail_actions_match_state(authed_page: Page, action_tasks: dict) -> No
     names = action_tasks["names"]
     terminal = [LABELS["reopen"], LABELS["archive-task"], LABELS["delete-task"]]
     expectations = {
-        "pending": [LABELS["start"]],
-        "waiting": [LABELS["complete"], LABELS["cancel"]],
-        "running": [LABELS["interrupt"]],
-        "paused": [LABELS["resume"]],
+        "pending": [LABELS["start"], LABELS["cancel"]],
+        "awaiting": [LABELS["complete"], LABELS["cancel"]],
+        "running": [LABELS["terminate"]],
         "success": terminal,
         "cancelled": terminal,
-        "failed": terminal,
-        "worktree": [LABELS["complete"], LABELS["cancel"]],
+        "worktree": [LABELS["finish-worktree"], LABELS["complete"], LABELS["cancel"]],
     }
     for state, expected in expectations.items():
         _open_task(page, names[state])
         _assert_actions(page, expected, state)
 
-    # 归档卡默认收在「已结束 → 归档」子组里：返回、取消归档、删除。
+    # 归档卡默认收在「已结束 → 归档」子组里：取消归档、删除（归档不给返回）。
     _close_detail(page)
     page.get_by_role("button", name=re.compile(r"^Archived \d+$")).first.click()
     page.wait_for_timeout(600)
     _open_task(page, names["archived"])
-    _assert_actions(page, [LABELS["reopen"], LABELS["unarchive-task"], LABELS["delete-task"]], "archived")
+    _assert_actions(page, [LABELS["unarchive-task"], LABELS["delete-task"]], "archived")
 
 
 def test_actions_are_a_horizontal_row(authed_page: Page, action_tasks: dict) -> None:
