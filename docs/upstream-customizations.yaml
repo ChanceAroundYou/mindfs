@@ -8549,6 +8549,7 @@ groups:
     boundary: "只改 Anthropic Messages API 请求体 `messages[]` 里**带 post-compact 标记的 text 块**：`invoked_skills` 块整块删除（所在消息只剩它时连消息一起删），`plan_file_reference` 只保留路径首行，其余块（tool_result / image / 普通文本）与消息顺序原样保留；不改 `system`、工具定义、模型参数或流式响应；file-restore 只剩一句「文件太大已省略」的提示、不含正文，因此不处理。响应侧只做逐块 flush（`flushWriter`）保证 SSE 实时性，不改内容。Proxy 不缓存、不落盘请求内容，token 仅进程内。`/compact-signal` 保留仅为兼容已注册的 PostCompact hook 与观测计数，不参与剥离判定，未知 token 也回 204。与 G-LP 的 Router 工具装配共用 `pool_open.go` 的会话开启路径，但 Router 的工具策略与本代理互不依赖：`pool_open.go` 的 Router 工具装配（`session_tools.go` import）归 G-LP，proxy 主体归本组。`e2e/test_compact_footer.py` 是真实打满 200k 窗口、真触发自动压缩并核对四类 `[proxy]` 日志的端到端验收，刻意不进常规门禁（会真调模型烧 token），只登记在 files。AGENTS.md 瘦身属于同批改动但不登记在本组（文档约定，属 G-A 边界）。"
     files:
       - server/internal/agent/proxy/proxy.go
+      - server/internal/agent/proxy/lifecycle.go
       - server/internal/agent/proxy/strip.go
       - server/internal/agent/pool.go
       - server/internal/agent/pool_open.go
@@ -8559,9 +8560,12 @@ groups:
       - e2e/test_compact_footer.py
     tests:
       - server/internal/agent/proxy/proxy_test.go
+      - server/internal/agent/proxy/lifecycle_close_test.go
       - server/internal/agent/pool_compact_proxy_test.go
       - server/internal/agent/claude/session_models_test.go
     anchors:
+      - 'server/internal/agent/proxy/proxy.go:func (s *Server) Close() error'
+      - 'server/internal/agent/proxy/lifecycle.go:func (l *httpLifecycle) wait()'
       - 'server/internal/agent/proxy/proxy.go:func NewServer() (*Server, error)'
       - 'server/internal/agent/proxy/proxy.go:func (s *Server) handleCompactSignal('
       - 'server/internal/agent/proxy/proxy.go:func (s *Server) handleProxied('
