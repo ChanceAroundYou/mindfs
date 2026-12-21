@@ -263,6 +263,18 @@ func (rs *RouterService) turnBrief(ctx context.Context, taskID string, trigger R
 	if err != nil {
 		return nil, fmt.Errorf("build brief: %w", err)
 	}
+	// 新运行时：用户留言真值是 message_queue 行，载荷随 trigger 走；
+	// brief 不回读 task_activities，也不存在占位行。
+	if trigger.UserMessage != nil {
+		brief.Trigger.Ref = trigger.TriggerRef
+		brief.Trigger.UserMessage = &RouterBriefUserMessage{
+			ID:                trigger.UserMessage.ID,
+			Body:              truncateRouterText(trigger.UserMessage.Body, routerBriefTriggerBodyLimit),
+			WorkflowChoice:    trigger.UserMessage.WorkflowChoice,
+			WorkflowVersionID: trigger.UserMessage.WorkflowVersionID,
+			At:                trigger.UserMessage.At.UTC().Format(rfc3339),
+		}
+	}
 	// 运行期事件回合补证据三段；事件语义与用户留言不同，必须单独挂载后再按
 	// 事件顺序重新裁剪（buildSituationBrief 只认用户回合的裁剪顺序）。
 	if trigger.Event != nil {

@@ -110,9 +110,18 @@ INSERT INTO router_decisions (
 		return err
 	}
 	// A lane enqueue is not durable. Transfer ownership to the decision atomically.
-	if decision.TriggerKind == RouterTriggerUserMessage && decision.UserActivityID != "" && decision.TurnID == "msg:"+decision.UserActivityID {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM message_queue WHERE task_id=? AND root_id=? AND target_kind=? AND idempotency_key=? AND binding_version=0 AND target_session_key=''`, decision.TaskID, decision.RootID, MessageTargetRouter, "comment:"+decision.UserActivityID); err != nil {
-			return fmt.Errorf("confirm router instruction: %w", err)
+	if decision.TriggerKind == RouterTriggerUserMessage {
+		switch {
+		case decision.UserActivityID != "" && decision.TurnID == "msg:"+decision.UserActivityID:
+			// 旧运行时：留言以 Activity 行为真值，按 comment:<activityID> 键消费。
+			if _, err := tx.ExecContext(ctx, `DELETE FROM message_queue WHERE task_id=? AND root_id=? AND target_kind=? AND idempotency_key=? AND binding_version=0 AND target_session_key=''`, decision.TaskID, decision.RootID, MessageTargetRouter, "comment:"+decision.UserActivityID); err != nil {
+				return fmt.Errorf("confirm router instruction: %w", err)
+			}
+		case decision.UserMessage != nil && decision.TurnID == "msg:"+decision.UserMessage.ID:
+			// 新运行时：message_queue 行即真值，决策落库即原子消费该行。
+			if _, err := tx.ExecContext(ctx, `DELETE FROM message_queue WHERE task_id=? AND root_id=? AND target_kind=? AND id=? AND binding_version=0 AND target_session_key=''`, decision.TaskID, decision.RootID, MessageTargetRouter, decision.UserMessage.ID); err != nil {
+				return fmt.Errorf("confirm router instruction: %w", err)
+			}
 		}
 	}
 	return tx.Commit()

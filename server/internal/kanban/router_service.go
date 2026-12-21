@@ -254,6 +254,14 @@ func (rs *RouterService) runRouterTurnLocked(taskID string, trigger RouterTrigge
 		return
 	}
 	ctx := context.Background()
+	// 用户留言在排队/执行期间被取消（message_queue 行已删）：丢弃触发，
+	// 不跑回合也不落决策。
+	if trigger.UserMessage != nil {
+		if _, err := rs.taskStore().MessageQueue().GetMessage(ctx, trigger.UserMessage.ID); errors.Is(err, ErrMessageNotFound) {
+			log.Printf("[router] task message cancelled before turn task=%s message=%s", taskID, trigger.UserMessage.ID)
+			return
+		}
+	}
 	config := rs.service.RouterConfig().Normalized().WithSelection(trigger.Agent, trigger.Model, trigger.Effort)
 	// applyMode = 这一轮的动作真的会落可见副作用（route 与 coordinate 留言）。
 	applyMode := trigger.Mode == RouterModeRoute || trigger.Mode == RouterModeCoordinate
@@ -271,6 +279,7 @@ func (rs *RouterService) runRouterTurnLocked(taskID string, trigger RouterTrigge
 		OwnerID:               taskID,
 		UserActivityID:        trigger.UserActivityID,
 		PlaceholderActivityID: trigger.PlaceholderID,
+		UserMessage:           trigger.UserMessage,
 		TriggerKind:           trigger.Kind,
 		TriggerRef:            trigger.TriggerRef,
 		TurnID:                trigger.TurnID,

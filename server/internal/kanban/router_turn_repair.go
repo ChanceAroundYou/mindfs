@@ -4,19 +4,30 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 )
 
 // 一次有限的自动修复：动作被校验拒掉时（形状、数据完整性、终态状态等），
 // 在持久会话里补一条修复指令让模型重出一轮。只重跑一次；修不好就走原有
 // 拒绝路径，不再追加回合。
-const routerTurnRepairPrompt = `上一轮给出的动作没有通过校验：%s
-请重新给出这一轮的完整动作，不要重复被拒的组合。只调用工具，不要输出解释。`
+const routerTurnRepairPromptPrefix = "上一轮给出的动作没有通过校验："
+
+const routerTurnRepairPrompt = routerTurnRepairPromptPrefix + "%s\n请重新给出这一轮的完整动作，不要重复被拒的组合。只调用工具，不要输出解释。"
 
 type routerTurnRepair struct {
 	result  RouterAgentResult
 	actions []RouterAction
 	latency int
+}
+
+// RouterTurnIsInternalPrompt 判断一段 Router 会话 user 回合文本是不是内部提示
+// （事件通知 / 校验修复指令）而非用户对话。转录端（GET
+// /api/tasks/{id}/router-session/transcript）用它给 turn 标 kind，前端据此
+// 隐藏系统提示、只展示真实对话。提示形状知识留在本包。
+func RouterTurnIsInternalPrompt(text string) bool {
+	return strings.HasPrefix(text, "【事件通知】") ||
+		strings.HasPrefix(text, routerTurnRepairPromptPrefix)
 }
 
 // repairRejectedTurn 重跑一次 Router 回合并把新动作合成出来。工具只有记录

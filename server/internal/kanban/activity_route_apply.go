@@ -84,6 +84,13 @@ func (s *ActivityService) ApplyRouteActions(ctx context.Context, decision *Route
 	if err != nil && !(strings.TrimSpace(decision.UserActivityID) == "" && errors.Is(err, ErrActivityNotFound)) {
 		return err
 	}
+	if userAct == nil && decision.UserMessage != nil {
+		// 新运行时：留言真值是 message_queue 行（决策携带载荷，行已在
+		// InsertDecision 时原子消费）。用内存锚点替代占位 Activity 行，
+		// 下游 reply_to_id / workflow choice / 闸门语义不变，且不写
+		// task_activities。
+		userAct = messageAnchorActivity(decision.UserMessage, task)
+	}
 	store := NewRouterStore(s.tasks.db)
 	runtimeEvent := decision.TriggerKind != RouterTriggerUserMessage
 	for _, action := range decision.Actions {
