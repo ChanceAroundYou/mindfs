@@ -191,7 +191,7 @@ func (h *HTTPHandler) writeWorkerAuditIfNeeded(ctx context.Context, in agentgw.P
 	if h == nil || h.AppContext == nil || h.AppContext.Kanban == nil || strings.TrimSpace(in.Caller.TaskID) == "" {
 		return
 	}
-	_, _ = h.AppContext.Kanban.AppendWorkerAuditActivity(
+	_ = h.AppContext.Kanban.AppendWorkerAuditEvent(
 		ctx, firstNonEmpty(in.TargetRootID, in.Caller.RootID), in.Caller.TaskID,
 		in.Caller.SessionKey, string(in.Action), in.Reason,
 	)

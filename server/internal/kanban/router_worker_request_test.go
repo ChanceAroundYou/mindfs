@@ -53,14 +53,26 @@ func TestWorkerRequestEventSupportsDirectTaskWithoutRunID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list activities: %v", err)
 	}
-	found := false
-	for _, act := range activities {
-		if act.Type == ActivityTypeSystemEvent && strings.Contains(act.Body, "skip_node") {
-			found = true
-		}
+	if len(activities) != 0 {
+		t.Fatalf("worker_request must not write activity rows, got %+v", activities)
 	}
-	if !found {
-		t.Fatalf("visible worker upgrade activity missing: %+v", activities)
+	// 升级请求的真值是 router_events 行：幂等由 instanceKey 保证，载荷留在 payload_json。
+	listed, err := NewRouterStore(store.db).ListEventsByTask(ctx, "task-wreq")
+	if err != nil {
+		t.Fatalf("list router events: %v", err)
+	}
+	if len(listed) != 1 {
+		t.Fatalf("worker_request events = %d, want 1", len(listed))
+	}
+	if listed[0].Kind != RouterEventWorkerRequest || listed[0].Status != RouterEventPending {
+		t.Fatalf("event kind/status = %q/%q, want worker_request/pending", listed[0].Kind, listed[0].Status)
+	}
+	var eventPayload map[string]any
+	if err := json.Unmarshal([]byte(listed[0].PayloadJSON), &eventPayload); err != nil {
+		t.Fatalf("event payload: %v", err)
+	}
+	if eventPayload["requested_action"] != "skip_node" {
+		t.Fatalf("requested_action = %v, want skip_node", eventPayload["requested_action"])
 	}
 
 	if _, err := svc.AppendWorkerRequestEvent(ctx, root.ID, "task-wreq", "", "",
@@ -143,14 +155,8 @@ func TestRouterCreateApprovalToolAppliesAndCallsPort(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list activities: %v", err)
 	}
-	visible := false
-	for _, act := range activities {
-		if act.Type == ActivityTypeSystemEvent && strings.Contains(act.Body, "待审批") && strings.Contains(act.Body, "appr-test-1") {
-			visible = true
-		}
-	}
-	if !visible {
-		t.Fatalf("approval card activity missing: %+v", activities)
+	if len(activities) != 0 {
+		t.Fatalf("applyRouteCreateApproval must not write activity rows, got %+v", activities)
 	}
 
 	noStore := NewActivityService(store, nil, nil)

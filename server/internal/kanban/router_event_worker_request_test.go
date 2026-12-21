@@ -2,11 +2,11 @@ package kanban
 
 import (
 	"context"
-	"strings"
+	"encoding/json"
 	"testing"
 )
 
-func TestAppendWorkerAuditActivityWritesVisibleSystemEvent(t *testing.T) {
+func TestAppendWorkerAuditEventWritesTaskTimelineEvent(t *testing.T) {
 	ctx := context.Background()
 	svc, root := newTestService(t, &fakeRunner{})
 	store, err := svc.taskStore(root.ID)
@@ -18,38 +18,43 @@ func TestAppendWorkerAuditActivityWritesVisibleSystemEvent(t *testing.T) {
 		t.Fatalf("CreateTask: %v", err)
 	}
 
-	act, err := svc.AppendWorkerAuditActivity(ctx, root.ID, "task-1", "sess-1", "task.message", "progressing my own task")
+	if err := svc.AppendWorkerAuditEvent(ctx, root.ID, "task-1", "sess-1", "task.message", "progressing my own task"); err != nil {
+		t.Fatalf("AppendWorkerAuditEvent: %v", err)
+	}
+
+	events, err := store.ListEvents(ctx, "task-1")
 	if err != nil {
-		t.Fatalf("AppendWorkerAuditActivity: %v", err)
+		t.Fatalf("ListEvents: %v", err)
 	}
-	if act == nil || act.Type != ActivityTypeSystemEvent {
-		t.Fatalf("audit activity = %+v", act)
+	var audit TaskEvent
+	for _, event := range events {
+		if event.Type == WorkerAuditEventType {
+			audit = event
+		}
 	}
-	if !strings.Contains(act.Body, "[Worker 自管操作]") || !strings.Contains(act.Body, "task.message") || !strings.Contains(act.Body, "progressing my own task") {
-		t.Fatalf("audit body misses marker/action/reason: %q", act.Body)
+	if audit.ID == "" {
+		t.Fatalf("worker audit event missing from task timeline: %+v", events)
 	}
-	if act.SessionKey != "sess-1" || act.RootID != root.ID || act.TaskID != "task-1" {
-		t.Fatalf("audit scope mismatch: %+v", act)
+	var payload map[string]string
+	if err := json.Unmarshal([]byte(audit.Payload), &payload); err != nil {
+		t.Fatalf("audit payload: %v", err)
+	}
+	if payload["action"] != "task.message" || payload["reason"] != "progressing my own task" || payload["session_key"] != "sess-1" {
+		t.Fatalf("audit payload misses action/reason/session: %+v", payload)
 	}
 
 	listed, err := NewActivityStore(store.db).List(ctx, "task-1")
 	if err != nil {
 		t.Fatalf("list activities: %v", err)
 	}
-	found := false
-	for _, item := range listed {
-		if item.ID == act.ID {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("audit activity not persisted: %+v", listed)
+	if len(listed) != 0 {
+		t.Fatalf("worker audit must not write activity rows, got %+v", listed)
 	}
 }
 
-func TestAppendWorkerAuditActivityRequiresTask(t *testing.T) {
+func TestAppendWorkerAuditEventRequiresTask(t *testing.T) {
 	svc, root := newTestService(t, &fakeRunner{})
-	if _, err := svc.AppendWorkerAuditActivity(context.Background(), root.ID, "", "sess-1", "task.message", "why"); err == nil {
+	if err := svc.AppendWorkerAuditEvent(context.Background(), root.ID, "", "sess-1", "task.message", "why"); err == nil {
 		t.Fatal("missing task id must fail")
 	}
 }

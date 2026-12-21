@@ -128,19 +128,32 @@ func TestGatewayWorkerL2WriteAllowedWithoutConfirmAndAudits(t *testing.T) {
 		t.Fatalf("worker write without confirm status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
 
-	// 审计标记保留：worker 自管操作仍落账（系统事件），留言本体进 message_queue。
-	activities, err := f.svc.ListTaskActivities(context.Background(), f.root.ID, f.taskID)
+	// 审计标记保留：worker 自管操作仍落账（task_events），留言本体进 message_queue。
+	store, err := f.svc.TaskStoreForRoot(f.root.ID)
 	if err != nil {
-		t.Fatalf("list activities: %v", err)
+		t.Fatalf("task store: %v", err)
+	}
+	events, err := store.ListEvents(context.Background(), f.taskID)
+	if err != nil {
+		t.Fatalf("list task events: %v", err)
 	}
 	found := false
-	for _, act := range activities {
-		if strings.Contains(act.Body, "[Worker 自管操作] task.message: progressing my own task") {
+	for _, event := range events {
+		if event.Type == kanban.WorkerAuditEventType &&
+			strings.Contains(event.Payload, "task.message") &&
+			strings.Contains(event.Payload, "progressing my own task") {
 			found = true
 		}
 	}
 	if !found {
-		t.Fatalf("audit row missing: %+v", activities)
+		t.Fatalf("worker audit event missing: %+v", events)
+	}
+	activities, err := f.svc.ListTaskActivities(context.Background(), f.root.ID, f.taskID)
+	if err != nil {
+		t.Fatalf("list activities: %v", err)
+	}
+	if len(activities) != 0 {
+		t.Fatalf("worker audit must not write activity rows, got %+v", activities)
 	}
 	messages, err := f.svc.ActivityServiceForRoot(f.root.ID)
 	if err != nil {
