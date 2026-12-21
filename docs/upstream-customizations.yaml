@@ -7458,20 +7458,15 @@ groups:
       - server/internal/kanban/types.go
       - server/internal/kanban/service.go
       - server/internal/kanban/task_store_comments.go
-      - server/internal/kanban/service_outbox.go
-      - server/internal/kanban/service_outbox_types.go
       - server/internal/kanban/service_recover.go
       - server/internal/kanban/service_recover_startup.go
       - server/app/workspace_build.go
       - server/internal/api/http_tasks_finish_teardown.go
     tests:
-      - server/internal/kanban/service_outbox_test.go
-      - server/internal/kanban/service_outbox_legacy_test.go
       - server/internal/kanban/service_recover_test.go
       - server/internal/kanban/service_recover_startup_test.go
     anchors:
       - 'server/internal/agent/types/session_type.go:type SteerCapability interface'
-      - 'server/internal/kanban/service_outbox.go:func (o *OutboxService) GetRequest(ctx context.Context, id string) (ContinueRequestRecord, error)'
       - 'server/internal/kanban/service_recover_startup.go:func (s *Service) RecoverOnStartupForRoot'
       - 'server/app/workspace_build.go:services.Kanban.RecoverOnStartupForRoot(m.ctx, root.ID, probe)'
   # ── 看板多 worktree WriterGate（WP-04 A4 子 slice，仅 gate）─────────────
@@ -7676,7 +7671,7 @@ groups:
     tests:
       - server/internal/kanban/service_engine_test.go
     anchors:
-      - 'server/internal/kanban/service_engine.go:func (s *Service) MigrateTaskToWorkflowRun(ctx context.Context, rootID, taskID, versionID, author string)'
+      - 'server/internal/kanban/service_engine.go:func (s *Service) MigrateTaskToRunflow(ctx context.Context, rootID, taskID, versionID, author string)'
       - 'server/internal/kanban/service_engine.go:if cur.Engine == EngineWorkflow {'
       - 'server/internal/kanban/service_engine.go:func (s *Service) taskRunsOnWorkflow(ctx context.Context, store *TaskStore, taskID string) bool'
       - 'server/internal/api/http_workflows_task.go:func (h *HTTPHandler) handleTaskMigrateToWorkflow('
@@ -7738,8 +7733,8 @@ groups:
       - 'web/src/components/task/RunGraphView.tsx:node.kind !== "agent"'
       - 'web/src/components/task/useRunViewEntry.ts:engine?.engine === "workflow"'
       - 'web/src/components/task/useRunViewEntry.ts:fetchWorkflowNodeRuns('
-      - 'server/internal/api/http_workflows_task.go:func (h *HTTPHandler) handleTaskWorkflowRunGet('
-      - 'server/internal/kanban/task_store_workflow_node_runs.go:func (s *TaskStore) ListWorkflowNodeRuns('
+      - 'server/internal/api/http_workflows_task.go:func (h *HTTPHandler) handleTaskRunflowGet('
+      - 'server/internal/kanban/task_store_workflow_node_runs.go:func (s *TaskStore) ListRunflowNodes('
 
   # ── 工作流草稿画布（WP-07 画布 tranche）：桌面端可视化编辑 ──────────────────
   - id: G-KZ
@@ -7917,11 +7912,11 @@ groups:
       - server/internal/kanban/task_store_workflow_runs_history_test.go
       - server/internal/kanban/node_run_identity_test.go
     anchors:
-      - 'server/internal/kanban/task_store_workflow_node_runs.go:func (s *TaskStore) ClaimWorkflowNodeRun('
-      - 'server/internal/kanban/task_store_workflow_node_runs.go:ON CONFLICT(run_id,node_id,loop_path,iteration,attempt) DO NOTHING'
-      - 'server/internal/kanban/task_store_workflow_run_schema.go:func (s *TaskStore) migrateWorkflowRunsDropTaskUnique('
-      - 'server/internal/kanban/node_run_identity.go:func ResolveNodeRun('
-      - 'server/internal/kanban/task_store_workflow_runs_history_test.go:func TestWorkflowRunHistoryAllowsNewRunOnlyAfterTerminal('
+      - 'server/internal/kanban/task_store_workflow_node_runs.go:func (s *TaskStore) ClaimRunflowNode('
+      - 'server/internal/kanban/task_store_workflow_node_runs.go:ON CONFLICT(run_id,node_id,loop_path,iteration) DO NOTHING'
+      - 'server/internal/kanban/task_store_workflow_run_schema.go:func (s *TaskStore) migrateRunflowsDropTaskUnique('
+      - 'server/internal/kanban/node_run_identity.go:func ResolveRunflowNode('
+      - 'server/internal/kanban/task_store_workflow_runs_history_test.go:func TestRunflowHistoryAllowsNewRunOnlyAfterTerminal('
 
   # ── Kanban Workflow Runtime 的 Agent 节点执行端口与 app adapter ────────────
   - id: G-LD
@@ -7983,7 +7978,6 @@ groups:
       - server/internal/kanban/service_recover_startup.go
       - server/internal/kanban/service.go
       - server/internal/kanban/types.go
-      - server/internal/api/http_task_human_gate.go
       - server/internal/api/http_workflows.go
       - server/internal/api/http_routes.go
       - server/internal/api/appcontext_workflow.go
@@ -7995,7 +7989,6 @@ groups:
       - web/src/components/task/RunViewEntry.tsx
       - web/src/components/task/runTimelineModel.ts
       - web/src/components/task/useRunViewEntry.ts
-      - web/src/services/task/humanGate.ts
     tests:
       - server/internal/kanban/workflow_executor_test.go
       - server/internal/kanban/workflow_driver_test.go
@@ -8007,12 +8000,9 @@ groups:
       - server/internal/kanban/workflow_lifecycle_guards_test.go
       - server/internal/kanban/workflow_review_fixes_test.go
       - server/internal/kanban/workflow_lock_review_test.go
-      - server/internal/kanban/service_outbox_test.go
       - server/internal/api/appcontext_workflow_test.go
-      - server/internal/api/http_task_human_gate_test.go
       - server/internal/api/http_workflows_test.go
       - web/tests/run-timeline-drill-in.test.ts
-      - web/tests/run-timeline-human-gate.test.mjs
       - web/tests/task-card-status.test.mjs
       - web/tests/worktree-finish.test.mjs
     anchors:
@@ -8022,36 +8012,36 @@ groups:
       - 'server/internal/kanban/workflow_executor.go:plan, hasMerge, prepErr := s.prepareWorkflowNodeMerge('
       - 'server/internal/kanban/workflow_recovery.go:plan, hasMerge, prepErr := s.prepareWorkflowNodeMerge('
       - 'server/internal/kanban/workflow_comments.go:// 空留言本身无法投递'
-      - 'server/internal/kanban/workflow_executor.go:s.reconcileWorkflowCommentsAfterNodeRun(ctx, store, run, nodeRun, status)'
-      - 'server/internal/kanban/workflow_driver.go:func (s *Service) AdvanceWorkflowRun('
+      - 'server/internal/kanban/workflow_executor.go:s.reconcileWorkflowCommentsAfterRunflowNode(ctx, store, run, runflowNode, status)'
+      - 'server/internal/kanban/workflow_driver.go:func (s *Service) AdvanceRunflow('
       - 'server/internal/kanban/workflow_driver.go:case NodeKindHumanGate:'
-      - 'server/internal/kanban/workflow_runtime.go:func (s *Service) WakeWorkflowRun('
-      - 'server/internal/kanban/workflow_runtime.go:func (s *Service) CancelWorkflowRun('
-      - 'server/internal/kanban/workflow_runtime.go:func (s *Service) finishWorkflowRunByOperator('
-      - 'server/internal/kanban/workflow_runtime.go:func (s *Service) CreateWorkflowNodeAttempt('
-      - 'server/internal/kanban/workflow_runtime_cancel.go:func (s *Service) cancelOpenWorkflowNodeRuns('
-      - 'server/internal/kanban/workflow_runtime.go:if fresh, ok, err := s.workflowRunForTask(ctx, store, task.ID); err == nil && ok {'
+      - 'server/internal/kanban/workflow_runtime.go:func (s *Service) WakeRunflow('
+      - 'server/internal/kanban/workflow_runtime.go:func (s *Service) CancelRunflow('
+      - 'server/internal/kanban/workflow_runtime.go:func (s *Service) finishRunflowByOperator('
+      - 'server/internal/kanban/workflow_runtime.go:func (s *Service) RetryWorkflowNode('
+      - 'server/internal/kanban/workflow_runtime_cancel.go:func (s *Service) cancelOpenRunflowNodes('
+      - 'server/internal/kanban/workflow_runtime.go:if fresh, ok, err := s.runflowForTask(ctx, store, task.ID); err == nil && ok {'
       - 'server/internal/kanban/workflow_runtime_test.go:func TestWorkflowCancelSettlesBoundReplyActivity('
       - 'server/internal/api/appcontext_workflow.go:profile := workflowNodeProfile(exec)'
       - 'server/internal/api/appcontext_workflow_test.go:func TestSendWorkflowCommentCarriesNodeAgentProfile('
-      - 'server/internal/kanban/task_store_workflow_runtime.go:func (s *TaskStore) RequeueWorkflowNodeRun('
+      - 'server/internal/kanban/task_store_workflow_runtime.go:func (s *TaskStore) RequeueRunflowNode('
       - 'server/internal/kanban/task_store_workflow_events.go:WorkflowEventRunCompleted = "run_completed"'
       - 'server/internal/kanban/task_store_workflow_comments.go:func decideCommentBinding('
       - 'server/internal/kanban/task_store_workflow_comments.go:func (s *TaskStore) bindCommentInTx('
-      - 'server/internal/kanban/workflow_comments.go:func (s *Service) reconcileWorkflowCommentsAfterNodeRun('
+      - 'server/internal/kanban/workflow_comments.go:func (s *Service) reconcileWorkflowCommentsAfterRunflowNode('
       - 'server/internal/kanban/workflow_comments.go:func (s *Service) workflowCommentDeliveryWorkspace('
       - 'server/internal/kanban/workflow_executor.go:func (s *Service) finalizeWorkflowNodeWithWorktree('
       - 'server/internal/kanban/workflow_recovery.go:node, ok := workflowNodeByID(run.Graph, nr.NodeID)'
       - 'server/internal/kanban/workflow_driver_loop.go:func (s *Service) advanceWorkflowLoop('
       - 'server/internal/kanban/workflow_human_gate.go:func (s *Service) ResolveWorkflowHumanGate('
       - 'server/internal/kanban/task_store_workflow_human_gate.go:func (s *TaskStore) DecideWorkflowHumanGate('
-      - 'server/internal/api/http_task_human_gate.go:func (h *HTTPHandler) handleKanbanTaskHumanGate('
-      - 'server/internal/api/http_routes.go:r.Post("/api/tasks/{id}/human-gate", h.handleKanbanTaskHumanGate)'
+      - 'server/internal/api/http_task_pending_ask_answer.go:func (h *HTTPHandler) handleTaskPendingAskAnswer('
+      - 'server/internal/api/http_routes.go:r.Post("/api/tasks/{id}/pending-asks/{askId}/answer", h.handleTaskPendingAskAnswer)'
       - 'server/internal/api/http_routes.go:r.Post("/api/tasks/{id}/runflow/nodes/{runflowNodeID}/retry", h.handleTaskRunflowNodeRetry)'
       - 'web/src/components/task/RunTimeline.tsx:data-drill-in="comment-run"'
-      - 'web/src/components/task/RunNodeRunRow.tsx:human-gate-approve-'
+      - 'web/src/components/task/TaskPendingAskCard.tsx:data-testid="task-pending-ask-approve"'
       - 'web/tests/run-timeline-drill-in.test.ts:unknown must never be rendered as success'
-      - 'server/internal/kanban/workflow_recovery_test.go:func TestWorkflowRuntimeCompleteAndFailFreezeOpenWork('
+      - 'server/internal/kanban/workflow_recovery_test.go:func TestRunflowtimeCompleteAndFailFreezeOpenWork('
 
   # ── Workflow workspace intent + 跨账户物理 worktree gate + owner 唯一 ────────
   - id: G-LF
@@ -8417,7 +8407,6 @@ groups:
       - server/internal/api/http_tasks.go
       - server/internal/api/http_routes.go
       - server/internal/api/http_kanban_test_helpers_test.go
-      - server/internal/api/http_task_human_gate.go
       - web/src/app/useTaskComposer.ts
       - web/src/app/useAppKanbanColumns.ts
       - web/src/components/task/TaskCardRows.tsx
@@ -8450,7 +8439,7 @@ groups:
 
 
       - 'server/internal/kanban/service_user_turn.go:func (s *Service) PrepareNewUserTurn('
-      - 'server/internal/kanban/service_activity_output_text.go:func nodeRunOutputSummary('
+      - 'server/internal/kanban/service_activity_output_text.go:func runflowNodeOutputSummary('
       - 'server/internal/kanban/worktree_finish_turn.go:func (s *Service) runFinishTurn('
       - 'server/internal/kanban/worktree_finish_turn.go:func (s *Service) acquireTaskFinish(rootID, taskID string) (func(), error)'
       - 'web/src/app/useAppKanbanColumns.ts:const kanbanColumns: KanbanColumn[] = ['
@@ -8640,13 +8629,11 @@ groups:
       - web/src/components/task/ActivityMessage.tsx
       - web/src/components/task/ConversationView.tsx
       - web/src/components/task/TaskDetailPanel.tsx
-      - web/src/components/task/TaskHumanGateCard.tsx
       - web/src/components/task/TaskQuestionCard.tsx
       - web/src/components/task/useTaskDetailPanel.ts
       - web/src/hooks/useTaskActivities.ts
       - web/src/i18n/locales/en-US-tasks.ts
       - web/src/i18n/locales/zh-CN-tasks.ts
-      - web/src/services/task/humanGate.ts
       - web/src/shared/activityModel.ts
       - web/src/shared/taskComments.ts
       - web/tests/task-prompt-cards.test.mjs
@@ -8669,13 +8656,11 @@ groups:
       - 'server/internal/api/appcontext_notify.go:func askUserToolStatusClosed('
       - 'server/internal/api/ws.go:h.AppContext.markTaskQuestionAnswered(ctx, rootID, key, toolUseID, answers)'
       - 'server/internal/kanban/workflow_driver.go:func (s *Service) advanceWorkflowHumanGate('
-      - 'server/internal/kanban/task_store_workflow_human_gate.go:gateID := "wf:" + nodeRun.ID + ":human_waiting"'
+      - 'server/internal/kanban/task_store_workflow_human_gate.go:gateID := "wf:" + runflowNode.ID + ":human_waiting"'
       - 'web/src/shared/activityModel.ts:export function pendingTaskPrompt('
       - 'web/src/components/task/TaskQuestionCard.tsx:data-testid="task-question-card"'
-      - 'web/src/components/task/TaskHumanGateCard.tsx:data-testid="task-human-gate"'
       - 'web/src/components/task/ConversationView.tsx:data-testid="conversation-prompt-pending"'
       - 'web/src/hooks/useTaskActivities.ts:const answerQuestion = useCallback('
-      - 'web/src/hooks/useTaskActivities.ts:const decideGate = useCallback('
 
   - id: G-LR
     title: 前端过滤无内容思考占位（块流 / 流式 / aux 回退三条路径 + 思考框兜底）
@@ -8793,7 +8778,6 @@ groups:
       - web/src/i18n/locales/zh-CN-tasks.ts
       - web/tests/conversation-view.test.mjs
       - web/tests/run-timeline-drill-in.test.ts
-      - web/tests/run-timeline-human-gate.test.mjs
       - web/tests/run-timeline-readable.test.mjs
       - web/tests/workflow-selector.test.mjs
     tests:
@@ -8802,7 +8786,6 @@ groups:
       - server/internal/api/ws_test.go
       - web/tests/conversation-view.test.mjs
       - web/tests/run-timeline-drill-in.test.ts
-      - web/tests/run-timeline-human-gate.test.mjs
       - web/tests/run-timeline-readable.test.mjs
       - web/tests/workflow-selector.test.mjs
     anchors:
@@ -8815,7 +8798,7 @@ groups:
       - 'server/internal/kanban/service_activities.go:func (s *Service) WaitActivityTurnsIdle('
       - 'server/internal/kanban/service_activities.go:svc.SetTurnTracker(&s.activityTurns)'
       - 'server/internal/kanban/workflow_driver_loop.go:if status == StatusPending && currentStatus == StatusRunning && !hasSuspendedNode(run) {'
-      - 'server/internal/api/ws_test.go:svc.WaitWorkflowRunIdle(waitCtx, root.ID, detail.Task.ID)'
+      - 'server/internal/api/ws_test.go:svc.WaitRunflowIdle(waitCtx, root.ID, detail.Task.ID)'
       - 'web/src/components/task/ActivityMessage.tsx:data-testid="activity-footer"'
       - 'web/src/components/task/ActivityMessage.tsx:workflowDisplayName(activity.workflow_version_id, workflowNames)'
       - 'web/src/components/task/useWorkflowNames.ts:export function useWorkflowNames('
@@ -8863,11 +8846,11 @@ groups:
       - server/internal/api/http_tasks_overview_card_parity_test.go
       - web/tests/task-card-result.test.mjs
     anchors:
-      - 'server/internal/kanban/workflow_engine.go:func taskStatusFromRun(run *WorkflowRun) string {'
+      - 'server/internal/kanban/workflow_engine.go:func taskStatusFromRun(run *Runflow) string {'
       - 'server/internal/kanban/workflow_driver_loop.go:status := taskStatusFromRun(run)'
-      - 'server/internal/kanban/service_user_turn.go:if isTerminalStatus(ProjectStatusFromRun(run)) || workflowRunEnded(run) {'
+      - 'server/internal/kanban/service_user_turn.go:if isTerminalStatus(ProjectStatusFromRun(run)) || runflowEnded(run) {'
       - 'server/internal/kanban/service_activities.go:switch ProjectStatusFromRun(run) {'
-      - 'server/internal/kanban/service_activities.go:func workflowReplySummary(ctx context.Context, store *TaskStore, run *WorkflowRun) string {'
+      - 'server/internal/kanban/service_activities.go:func workflowReplySummary(ctx context.Context, store *TaskStore, run *Runflow) string {'
       - 'server/internal/kanban/service_activity_output_text.go:"route": true,'
       - 'server/internal/kanban/task_store.go:func (s *TaskStore) UpdateTaskResultSummary(ctx context.Context, taskID, summary string) error {'
       - 'server/internal/kanban/task_store_migrate.go:result_summary TEXT NOT NULL DEFAULT '''''
@@ -9123,13 +9106,13 @@ groups:
 
 
       - 'server/internal/kanban/router_brief.go:if trigger.Mode != RouterModeRoute && trigger.Brief != nil {'
-      - 'server/internal/kanban/router_brief_views.go:kinds[nodeRun.NodeID] != NodeKindAgent'
+      - 'server/internal/kanban/router_brief_views.go:kinds[runflowNode.NodeID] != NodeKindAgent'
       - 'server/internal/kanban/activity_route_apply.go:func (s *ActivityService) ApplyRouteActions('
       - 'server/internal/kanban/activity_route_apply.go:if !claimed {'
       - 'server/internal/kanban/activity_route_apply.go:if err := routeTaskStatusError(task.Status); err != nil {'
       - 'server/internal/kanban/activity_route_apply.go:func (s *ActivityService) failUnusedRoutePlaceholder('
       - 'server/internal/kanban/task_store_router_guards.go:func routeTaskStatusError('
-      - 'server/internal/kanban/task_store_workflow_comments.go:func (s *TaskStore) DeliverActivityToActiveNodeRun('
+      - 'server/internal/kanban/task_store_workflow_comments.go:func (s *TaskStore) DeliverActivityToActiveRunflowNode('
       - 'server/internal/kanban/task_store_workflow_comments.go:if err := routeTaskStatusError(taskStatus); err != nil {'
       - 'server/internal/kanban/activity_store.go:func (s *ActivityStore) SetHidden('
       - 'server/internal/kanban/activity_store.go:func (s *ActivityStore) SetRouteFields('
@@ -9960,10 +9943,10 @@ groups:
       - 'server/internal/api/router_runtime.go:bindings.Set(req.Tools)'
       - 'server/internal/api/router_runtime.go:s.dropRouterToolBindings(rootID, sessionKey)'
       - 'server/internal/api/appcontext.go:routerTools map[string]*routerToolBindings'
-      - 'server/internal/kanban/router_tools_specs.go:e.deliverTargetError(args.NodeID, args.Broadcast)'
-      - 'server/internal/kanban/router_tools_delivery.go:func (e *routerToolEnv) deliverTargetError(nodeID string, broadcast bool) error {'
-      - 'server/internal/kanban/router_tools_delivery.go:if isRuntimeEventBrief(e.brief) {'
-      - 'server/internal/kanban/router_tools_delivery.go:return "agent_blocked"'
+      - 'server/internal/kanban/router_tools_node_control.go:sendToNodeStatusError(nodeID, card.Status)'
+      - 'server/internal/kanban/router_tools_node_control.go:func sendToNodeStatusError(nodeID, status string) error {'
+      - 'server/internal/kanban/router_tools_specs.go:if isRuntimeEventBrief(e.brief) {'
+      - 'server/internal/kanban/router_tools_node_control.go:case RunflowNodeWaitingUser:'
       - 'server/internal/api/router_runtime_bindings_test.go:func TestRouterToolBindingsFollowCurrentTurn('
       - 'server/internal/kanban/router_tools_delivery_test.go:func TestSendToNodeHandlesBlockedAndNonAgentTargets(t *testing.T) {'
       - 'server/internal/kanban/router_tools_delivery_test.go:blocked_agent_node_explains_ask'
@@ -10064,22 +10047,22 @@ groups:
       - server/internal/kanban/router_tools_delivery_test.go
     anchors:
       - 'server/internal/kanban/router_types.go:RouterActionAnswerWaiting RouterActionKind = "answer_ask"'
-      - 'server/internal/kanban/router_types.go:NodeRunID string `json:"node_run_id,omitempty"`'
+      - 'server/internal/kanban/router_types.go:RunflowNodeID string `json:"node_run_id,omitempty"`'
       - 'server/internal/kanban/router_tools_specs.go:e.answerTool(),'
       - 'server/internal/kanban/router_tools.go:case RouterActionAnswerWaiting:'
       - 'server/internal/kanban/router_tools_answer.go:func (e *routerToolEnv) answerTool() RouterToolSpec {'
       - 'server/internal/kanban/router_tools_answer.go:func (e *routerToolEnv) resolveAnswerTarget(nodeID string) (answerTarget, error) {'
-      - 'server/internal/kanban/router_tools_answer.go:case run.NodeStates[nr.NodeID] == NodeRunCancelled:'
-      - 'server/internal/kanban/router_tools_delivery.go:请改用 router_answer_ask 把答复交给它（留言不会被投递）'
-      - 'server/internal/kanban/workflow_node_answer.go:func (s *Service) AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID, nodeRunID, body, activityID string) (NodeRun, bool, error) {'
+      - 'server/internal/kanban/router_tools_answer.go:case run.NodeStates[nr.NodeID] == RunflowNodeCancelled:'
+      - 'server/internal/kanban/router_tools_node_control.go:answer the pending Ask with router_answer_ask using its ask_id/node_id'
+      - 'server/internal/kanban/workflow_node_answer.go:func (s *Service) AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID, runflowNodeID, body, activityID string) (RunflowNode, bool, error) {'
       - 'server/internal/kanban/workflow_node_answer.go:if prior != nr.ID && (prior != "" || strings.TrimSpace(got) != activityID) {'
-      - 'server/internal/kanban/workflow_node_answer.go:if latest, ok := latestNodeRunOf(runs, nr.NodeID); ok && latest.Status != NodeRunWaitingUser {'
-      - 'server/internal/kanban/task_store_workflow_runtime.go:func (s *TaskStore) CreateAnsweredWorkflowNodeRun(ctx context.Context, run *WorkflowRun, original NodeRun, answer, activityID string) (NodeRun, bool, error) {'
+      - 'server/internal/kanban/workflow_node_answer.go:if latest, ok := latestRunflowNodeOf(runs, nr.NodeID); ok && latest.Status != RunflowNodeWaitingUser {'
+      - 'server/internal/kanban/task_store_workflow_runtime.go:func (s *TaskStore) CreateAnsweredRunflowNode(ctx context.Context, run *Runflow, original RunflowNode, answer, activityID string) (RunflowNode, bool, error) {'
       - 'server/internal/kanban/task_store_workflow_runtime.go:next.Input["user_answer"] = strings.TrimSpace(answer)'
-      - 'server/internal/kanban/workflow_node_executor.go:prompt = withUserAnswerPrompt(ctx, store, nodeRun, prompt)'
-      - 'server/internal/kanban/workflow_node_executor.go:func withUserAnswerPrompt(ctx context.Context, store *TaskStore, nodeRun NodeRun, prompt string) string {'
+      - 'server/internal/kanban/workflow_node_executor.go:prompt = withUserAnswerPrompt(ctx, store, runflowNode, prompt)'
+      - 'server/internal/kanban/workflow_node_executor.go:func withUserAnswerPrompt(ctx context.Context, store *TaskStore, runflowNode RunflowNode, prompt string) string {'
       - 'server/internal/kanban/activity_route_deliver.go:notice = fmt.Sprintf("已把你的答复交给「%s」节点，正在带着答复重跑。", answered.NodeID)'
-      - 'server/internal/kanban/activity_service_ports.go:AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID, nodeRunID, body, activityID string) (NodeRun, bool, error)'
+      - 'server/internal/kanban/activity_service_ports.go:AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID, runflowNodeID, body, activityID string) (RunflowNode, bool, error)'
       - 'server/internal/kanban/service_activities.go:svc.SetNodeAnswerer(s)'
       - 'server/internal/kanban/router_prompt.md:router_answer_ask(ask_id, answers?, body?, node_id?, session_key?, reason?)'
       - 'server/internal/kanban/router_tools_answer_test.go:func TestRouterAnswerWaitingNodeToolGate(t *testing.T) {'
@@ -10112,7 +10095,7 @@ groups:
       - 'server/internal/kanban/router_brief.go:routerBriefTriggerBodyLimit = 8000'
       - 'server/internal/kanban/router_brief.go:Body:              truncateRouterText(item.Body, routerBriefTriggerBodyLimit),'
       - 'server/internal/kanban/router_brief_views.go:BodyExcerpt: truncateRouterRunes(item.Body, routerBriefActivityExcerptRunes),'
-      - 'server/internal/kanban/task_store.go:DELETE FROM workflow_run_events WHERE run_id IN (SELECT id FROM workflow_runs WHERE task_id = ?)'
+      - 'server/internal/kanban/task_store.go:DELETE FROM runflow_events WHERE run_id IN (SELECT id FROM runflows WHERE task_id = ?)'
       - 'server/internal/kanban/task_store.go:"task_activities",'
       - 'server/internal/kanban/router_service_recovery.go:[router] failed task=%s decision=%s latency_ms=%d apply_mode=%v cause=%s'
       - 'server/internal/kanban/router_service.go:[router] applied task=%s decision=%s actions=%d kinds=%s latency_ms=%d'
@@ -10152,14 +10135,14 @@ groups:
       - web/tests/task-workflow-run-history.test.mjs
       - web/tests/session-card-name-tooltip.test.ts
     anchors:
-      - 'server/internal/api/http_workflow_node_runs.go:type runWithNodeRuns struct {'
+      - 'server/internal/api/http_workflow_node_runs.go:type runWithRunflowNodes struct {'
       - 'server/internal/api/http_workflow_node_runs.go:respondJSON(w, http.StatusOK, map[string]any{"node_runs": flat, "runs": groups})'
-      - 'server/internal/api/appcontext_workflow.go:name := kanban.WorkflowNodeSessionName(base, exec.Node.Name, exec.UserInput, exec.NodeRun)'
-      - 'server/internal/kanban/workflow_session_name.go:func WorkflowNodeSessionName(base, nodeLabel, userInput string, nodeRun NodeRun) string {'
-      - 'server/internal/kanban/workflow_session_name.go:func WorkflowNodeRunMarker(nodeRun NodeRun) string {'
+      - 'server/internal/api/appcontext_workflow.go:name := kanban.WorkflowNodeSessionName(base, exec.Node.Name, exec.UserInput, exec.RunflowNode)'
+      - 'server/internal/kanban/workflow_session_name.go:func WorkflowNodeSessionName(base, nodeLabel, userInput string, runflowNode RunflowNode) string {'
+      - 'server/internal/kanban/workflow_session_name.go:func RunflowNodeMarker(runflowNode RunflowNode) string {'
       - 'server/internal/kanban/workflow_session_name.go:suffix := strings.Join(parts, " · ")'
       - 'web/src/components/session/SessionCard.tsx:title={shownName}'
-      - 'server/internal/kanban/workflow_node_executor.go:UserInput:       values["previous_input"],'
+      - 'server/internal/kanban/workflow_node_executor.go:UserInput:                values["previous_input"],'
       - 'web/src/services/task/runView.ts:export async function fetchWorkflowNodeRuns('
       - 'web/src/shared/taskComments.ts:export type WorkflowRunNodeRuns = WorkflowRunPayload & {'
       - 'web/src/components/task/runTimelineModel.ts:export function runHistoryGroups('
@@ -10168,7 +10151,7 @@ groups:
       - 'web/src/components/task/RunNodeRunRow.tsx:<SessionTypeIcon type="task" agent={nodeRun.agent || ""} />'
       - 'web/src/components/common/SessionTypeIcon.tsx:export function SessionTypeIcon({ type, agent, shellLabel, shellTitle, color }: SessionTypeIconProps) {'
       - 'web/src/components/task/RunGroupView.tsx:const status = run.status || "unknown";'
-      - 'server/internal/api/http_workflow_node_runs_test.go:func TestWorkflowNodeRunsListReturnsEveryRound(t *testing.T) {'
+      - 'server/internal/api/http_workflow_node_runs_test.go:func TestRunflowNodesListReturnsEveryRound(t *testing.T) {'
       - 'server/internal/api/appcontext_workflow_test.go:func TestWorkflowNodeAdapterSessionNamesDifferPerRound(t *testing.T) {'
       - 'server/internal/kanban/workflow_session_name_test.go:func TestWorkflowNodeSessionNameDiffersAcrossRounds(t *testing.T) {'
       - 'web/tests/task-workflow-run-history.test.mjs:test("按 Run 分组，轮的顺序 = 后端给的顺序（旧的在前）", () => {'
@@ -10326,17 +10309,14 @@ groups:
       - server/internal/kanban/workflow_recovery.go
       - server/internal/kanban/task_store_workflow_human_gate.go
       - server/internal/kanban/service_gate_note.go
-      - server/internal/api/http_task_human_gate.go
       - docs/plans/README.md
       - e2e/test_task_router_gate_note.py
       - e2e/test_task_router_coordinate_common.py
       - docs/archive/plans/2026-11-19-task-gate-and-reports-unfold.md
       - web/src/components/task/ActivityMessage.tsx
       - web/src/components/task/ConversationView.tsx
-      - web/src/components/task/TaskHumanGateCard.tsx
       - web/src/shared/activityModel.ts
       - web/src/hooks/useTaskActivities.ts
-      - web/src/services/task/humanGate.ts
       - web/src/shared/workflowModel.ts
       - web/src/i18n/locales/zh-CN-tasks.ts
       - web/src/i18n/locales/en-US-tasks.ts
@@ -10346,7 +10326,6 @@ groups:
     tests:
       - server/internal/kanban/workflow_terminal_gate_test.go
       - server/internal/kanban/workflow_human_gate_context_test.go
-      - web/tests/task-human-gate-card.test.mjs
       - web/tests/gate-waiting-consistency.test.mjs
       - web/tests/activity-reports-inline.test.mjs
       - web/tests/workflow-canvas.test.ts
@@ -10355,26 +10334,24 @@ groups:
       - 'server/internal/kanban/workflow_validate.go:cannot be the last node: add a node after it'
       - 'server/internal/kanban/workflow_driver.go:if workflowNodeIsTerminal(run.Graph, node.ID) {'
       - 'server/internal/kanban/workflow_driver.go:if healed, err := s.healParkedTerminalGates(ctx, store, run); err != nil {'
-      - 'server/internal/kanban/task_store_workflow_human_gate.go:func (s *TaskStore) AutoApproveTerminalHumanGate(ctx context.Context, run *WorkflowRun, nodeRun NodeRun) (NodeRun, bool, error) {'
-      - 'server/internal/kanban/workflow_recovery.go:if run, err := store.WorkflowRunByID(ctx, b.runID); err == nil && hasParkedTerminalHumanGate(run) {'
-      - 'server/internal/kanban/workflow_human_gate_payload.go:func gateActivityPayload(run *WorkflowRun, node WorkflowNode, nr NodeRun) (string, error) {'
+      - 'server/internal/kanban/task_store_workflow_human_gate.go:func (s *TaskStore) AutoApproveTerminalHumanGate(ctx context.Context, run *Runflow, runflowNode RunflowNode) (RunflowNode, bool, error) {'
+      - 'server/internal/kanban/workflow_recovery.go:if run, err := store.RunflowByID(ctx, b.runID); err == nil && hasParkedTerminalHumanGate(run) {'
+      - 'server/internal/kanban/workflow_human_gate_payload.go:func gateActivityPayload(run *Runflow, node WorkflowNode, nr RunflowNode) (string, error) {'
       - 'server/internal/kanban/workflow_human_gate_payload.go:payload["upstream"] = upstream'
-      - 'server/internal/kanban/workflow_human_gate.go:func (s *Service) ResolveWorkflowHumanGate(ctx context.Context, rootID, taskID, nodeID, decision, commentID, note string) (NodeRun, error) {'
+      - 'server/internal/kanban/workflow_human_gate.go:func (s *Service) ResolveWorkflowHumanGate(ctx context.Context, rootID, taskID, nodeID, decision, commentID, note string) (RunflowNode, error) {'
       - 'server/internal/kanban/workflow_human_gate.go:activitySvc.QueueUserActivity(ctx, run.TaskID, trimmed, CommentWorkflowChoiceEmpty, nil)'
-      - 'server/internal/kanban/service_gate_note.go:func (s *Service) dispatchQueuedGateNote(ctx context.Context, store *TaskStore, run *WorkflowRun) {'
-      - 'server/internal/api/http_task_human_gate.go:Note string `json:"note"`'
+      - 'server/internal/kanban/service_gate_note.go:func (s *Service) dispatchQueuedGateNote(ctx context.Context, store *TaskStore, run *Runflow) {'
+      - 'server/internal/api/http_task_pending_ask_answer.go:type pendingAskAnswerRequest struct {'
       - 'web/src/shared/activityModel.ts:export function visibleConversationActivities(activities: TaskActivity[]): TaskActivity[] {'
       - 'web/src/shared/activityModel.ts:export function activityTypeTagKey(activity: TaskActivity): MessageKey | null {'
-      - 'web/src/components/task/TaskHumanGateCard.tsx:const upstream = gateUpstream(payload.upstream);'
-      - 'web/src/components/task/TaskHumanGateCard.tsx:data-testid="task-human-gate-note"'
       - 'web/src/components/task/ActivityTypeTag.tsx:data-testid="activity-type-tag"'
-      - 'web/src/services/task/humanGate.ts:...(trimmedNote ? { note: trimmedNote } : {}),'
+      - 'web/src/services/task/pendingAsk.ts:...(trimmedNote ? { note: trimmedNote } : {}),'
       - 'web/src/i18n/locales/zh-CN-tasks.ts:"task.activity.gateWaiting": "待你审批",'
       - 'web/src/shared/workflowModel.ts:人工确认（human_gate）节点 ${n.id} 不能是最后一个节点'
       - 'web/tests/workflow-canvas.test.ts:test("末端 human_gate 被画布校验拒绝：审批只能拦在执行中间"'
-      - 'server/internal/kanban/workflow_terminal_gate_test.go:func TestAdvanceWorkflowRunHealsParkedTerminalHumanGate(t *testing.T) {'
+      - 'server/internal/kanban/workflow_terminal_gate_test.go:func TestAdvanceRunflowHealsParkedTerminalHumanGate(t *testing.T) {'
       - 'server/internal/kanban/workflow_terminal_gate_test.go:func TestHumanGateApproveCarriesNoteAsUserMessage(t *testing.T) {'
-      - 'web/tests/gate-waiting-consistency.test.mjs:test("#88 形状：等待审批时占位回复不显示，只留审批卡", () => {'
+      - 'web/tests/gate-waiting-consistency.test.mjs:test("#88 形状：等待审批时占位回复不显示，对话流只留系统行", () => {'
   - id: G-MZ
     title: 已结算的 Run（全节点终态）不再算「活动执行」，Router 不会把用户卡在「先结算 Run」
     kind: fix
@@ -10388,8 +10365,8 @@ groups:
     tests:
       - server/internal/kanban/router_brief_active_execution_test.go
     anchors:
-      - 'server/internal/kanban/router_brief.go:if isActiveTaskStatus(status) && (status == StatusPaused || workflowRunHasOpenNodes(run, nodeRuns)) {'
-      - 'server/internal/kanban/router_brief_open_nodes.go:func workflowRunHasOpenNodes(run *WorkflowRun, rows []NodeRun) bool {'
+      - 'server/internal/kanban/router_brief.go:if isActiveTaskStatus(status) && (status == StatusPaused || runflowHasOpenNodes(run, runflowNodes)) {'
+      - 'server/internal/kanban/router_brief_open_nodes.go:func runflowHasOpenNodes(run *Runflow, rows []RunflowNode) bool {'
       - 'server/internal/kanban/router_brief.go:暂停是操作员状态，不是「这一轮跑完了」：暂停任务照旧挡新执行。'
   - id: G-NA
     title: Router 回合失败不再丢弃已记录的动作，超时对用户可见，brief 状态跟随 Run 投影
@@ -10412,7 +10389,7 @@ groups:
       - 'server/internal/kanban/router_service_recovery.go:func (rs *RouterService) salvageRouteActions('
       - 'server/internal/kanban/router_service_recovery.go:func (rs *RouterService) notifyRouterTurnTimeout('
       - 'server/internal/kanban/router_service_recovery.go:func isRouterTurnTimeout(err error) bool {'
-      - 'server/internal/kanban/router_brief_views.go:func briefTaskStatus(run *WorkflowRun, task Task) string {'
+      - 'server/internal/kanban/router_brief_views.go:func briefTaskStatus(run *Runflow, task Task) string {'
       - 'server/internal/kanban/router_brief_views.go:Status:             briefTaskStatus(run, task),'
       - 'server/internal/kanban/router_brief_cap.go:func capSituationBrief(brief *SituationBrief) *SituationBrief {'
       - 'server/internal/kanban/router_timeout_salvage_test.go:func TestRouterRouteTimeoutKeepsRecordedActions(t *testing.T) {'
@@ -10556,10 +10533,10 @@ groups:
       - server/internal/kanban/workflow_executor_test.go
       - web/tests/task-button-gates.test.mjs
     anchors:
-      - 'server/internal/kanban/workflow_engine.go:func taskStatusFromRun(run *WorkflowRun) string {'
+      - 'server/internal/kanban/workflow_engine.go:func taskStatusFromRun(run *Runflow) string {'
       - 'server/internal/kanban/workflow_engine.go:if status == StatusSuccess {'
       - 'server/internal/kanban/workflow_engine.go:if status == StatusFail || status == StatusCancelled {'
-      - 'server/internal/kanban/service_user_turn.go:if isTerminalStatus(ProjectStatusFromRun(run)) || workflowRunEnded(run) {'
+      - 'server/internal/kanban/service_user_turn.go:if isTerminalStatus(ProjectStatusFromRun(run)) || runflowEnded(run) {'
       - 'server/internal/kanban/router_brief_views.go:if isTerminalStatus(derived) {'
       - 'server/internal/kanban/task_store.go:func (s *TaskStore) ReopenTask(ctx context.Context, taskID string) error {'
       - 'server/internal/kanban/service_run_moves.go:func (s *Service) Reopen(ctx context.Context, in MoveInput) (TaskDetail, error) {'
@@ -10720,13 +10697,12 @@ groups:
       - server/internal/api/http_sessions_list_test.go
     anchors:
       - 'server/internal/kanban/workflow_session_strategy.go:SessionStrategyNew SessionStrategy = "new_session"'
-      - 'server/internal/kanban/workflow_session_name.go:func WorkflowRunSessionName(base, userInput string) string {'
-      - 'server/internal/kanban/task_store_workflow_runs.go:func (s *TaskStore) SetWorkflowRunSessionKey(ctx context.Context, runID, sessionKey string) (string, error) {'
+      - 'server/internal/kanban/task_store_workflow_runs.go:func (s *TaskStore) SetRunflowSessionKey(ctx context.Context, runID, sessionKey string) (string, error) {'
       - 'server/internal/kanban/task_store_workflow_runs.go:func (s *TaskStore) LatestTaskSessionKey(ctx context.Context, taskID string) (string, error) {'
-      - 'server/internal/kanban/service.go:func (s *Service) lockWorkflowRunSession(runID string) func() {'
+      - 'server/internal/kanban/service.go:func (s *Service) lockRunflowSession(runID string) func() {'
       - 'server/internal/kanban/router_types.go:	RouterSessionModeNew      = "new"'
       - 'server/internal/kanban/router_prompt.md:一轮 workflow 内部的所有节点默认共用**一条**会话'
-      - 'server/internal/kanban/task_store_archive.go:SELECT DISTINCT session_key FROM workflow_runs WHERE task_id = ? AND session_key != '''''
+      - 'server/internal/kanban/task_store_archive.go:SELECT DISTINCT session_key FROM runflows WHERE task_id = ? AND session_key != '''''
       - 'web/src/components/session/sessionTaskGroups.ts:const groups = collectTaskSessionGroups(topLevel, seenCount);'
       - 'web/src/components/session/sessionTaskGroups.ts:export function rememberTaskSessions(scope: string, items: readonly SessionItem[]): void {'
       - 'web/src/components/session/sessionTaskGroups.ts:export function taskSessionSeenCount(scope: string, taskId: string): number {'
@@ -10862,14 +10838,14 @@ groups:
       - server/internal/kanban/service_recover_direct_reply_test.go
     anchors:
       - 'server/internal/kanban/router_brief_open_nodes.go:func workflowNodeStateSettled(state string) bool {'
-      - 'server/internal/kanban/router_brief_open_nodes.go:func workflowRunHasOpenNodes(run *WorkflowRun, rows []NodeRun) bool {'
-      - 'server/internal/kanban/router_brief.go:if isActiveTaskStatus(status) && (status == StatusPaused || workflowRunHasOpenNodes(run, nodeRuns)) {'
+      - 'server/internal/kanban/router_brief_open_nodes.go:func runflowHasOpenNodes(run *Runflow, rows []RunflowNode) bool {'
+      - 'server/internal/kanban/router_brief.go:if isActiveTaskStatus(status) && (status == StatusPaused || runflowHasOpenNodes(run, runflowNodes)) {'
       - 'server/internal/kanban/router_brief_views.go:"unknown": 0}'
-      - 'server/internal/kanban/router_brief_views.go:func latestNodeRunStatus(nodeRuns []NodeRun) map[string]string {'
+      - 'server/internal/kanban/router_brief_views.go:func latestRunflowNodeStatus(runflowNodes []RunflowNode) map[string]string {'
 
-      - 'server/internal/kanban/workflow_recovery_projection.go:func (s *Service) projectWorkflowRunStopped(ctx context.Context, store *TaskStore, runID string) error {'
+      - 'server/internal/kanban/workflow_recovery_projection.go:func (s *Service) projectRunflowStopped(ctx context.Context, store *TaskStore, runID string) error {'
       - 'server/internal/kanban/workflow_recovery_projection.go:func (s *Service) settleWorkflowReplyUnknown(ctx context.Context, store *TaskStore, runID string) {'
-      - 'server/internal/kanban/workflow_recovery.go:if len(plan.UnknownIDs) > unknownBefore && !wake && !paused {'
+      - 'server/internal/kanban/workflow_recovery.go:if len(plan.UnknownTaskIDs) > unknownBefore && !wake && !paused {'
       - 'server/internal/kanban/router_read_session.go:routerReadSessionBlockMaxBytes = 8000'
       - 'server/internal/kanban/router_read_session.go:func (e *routerToolEnv) readSessionTool() RouterToolSpec {'
       - 'server/internal/kanban/router_read_session.go:session %s is not a session of this task'
@@ -10877,15 +10853,15 @@ groups:
       - 'server/internal/kanban/service.go:routerToolCallReplay RouterToolCallReplayReader'
       - 'server/internal/api/appcontext_router_transcript.go:func (s *AppContext) WireRouterTranscriptReader(svc *kanban.Service) {'
       - 'server/app/workspace_build.go:services.WireRouterTranscriptReader(services.Kanban)'
-      - 'server/internal/kanban/router_brief_settled_test.go:func TestSituationBriefUnknownNodeRunDoesNotBlockNewExecution(t *testing.T) {'
+      - 'server/internal/kanban/router_brief_settled_test.go:func TestSituationBriefUnknownRunflowNodeDoesNotBlockNewExecution(t *testing.T) {'
       - 'server/internal/kanban/workflow_recovery_unknown_settled_test.go:func TestStartupRecoveryUnknownWritesProjectionAndSettlesReply(t *testing.T) {'
       - 'server/internal/kanban/router_read_session_test.go:func TestRouterReadSessionDefaultsToLatestTextBlock(t *testing.T) {'
-      - 'server/internal/kanban/router_brief_open_nodes.go:func workflowLatestTopLevelNodeRuns(rows []NodeRun) map[string]NodeRun {'
-      - 'server/internal/kanban/router_brief_open_nodes.go:func workflowUnknownBlocksRelease(row NodeRun) bool {'
-      - 'server/internal/kanban/workflow_recovery_projection.go:func (s *Service) backfillWorkflowRunStopped(ctx context.Context, store *TaskStore, runID string) error {'
+      - 'server/internal/kanban/router_brief_open_nodes.go:func workflowLatestTopLevelRunflowNodes(rows []RunflowNode) map[string]RunflowNode {'
+      - 'server/internal/kanban/router_brief_open_nodes.go:func workflowUnknownBlocksRelease(row RunflowNode) bool {'
+      - 'server/internal/kanban/workflow_recovery_projection.go:func (s *Service) backfillRunflowStopped(ctx context.Context, store *TaskStore, runID string) error {'
       - 'server/internal/kanban/workflow_recovery.go:if len(open) > 0 || wake {'
-      - 'server/internal/kanban/task_store_workflow_node_runs.go:func (s *TaskStore) ListWorkflowRunIDsWithUnknownNodes(ctx context.Context) ([]string, error) {'
-      - 'server/internal/kanban/router_brief_settled_test.go:func TestSituationBriefMergeUnknownNodeRunStillBlocksNewExecution(t *testing.T) {'
+      - 'server/internal/kanban/task_store_workflow_node_runs.go:func (s *TaskStore) ListRunflowIDsWithUnknownNodes(ctx context.Context) ([]string, error) {'
+      - 'server/internal/kanban/router_brief_settled_test.go:func TestSituationBriefMergeUnknownRunflowNodeStillBlocksNewExecution(t *testing.T) {'
       - 'server/internal/kanban/workflow_recovery_projection_backfill_test.go:func TestStartupRecoveryBackfillsHistoricalRunProjection(t *testing.T) {'
       - 'server/internal/kanban/service_recover_startup.go:s.settleOrphanDirectReplies(ctx, store)'
       - 'server/internal/kanban/service_recover_direct_reply.go:const restartInterruptedReplySummary = '
@@ -11220,12 +11196,12 @@ groups:
       - 'server/internal/kanban/router_supervision.go:func (c RouterSupervisionConfig) Normalized() RouterSupervisionConfig {'
       - 'server/internal/kanban/router_supervision.go:func (s *Service) supervisionObservation('
       - 'server/internal/kanban/router_supervision.go:func classifySupervisionFailure('
-      - 'server/internal/kanban/workflow_node_holds.go:func nodeRunHoldUntil(nr NodeRun) (time.Time, bool) {'
+      - 'server/internal/kanban/workflow_node_holds.go:func runflowNodeHoldUntil(nr RunflowNode) (time.Time, bool) {'
       - 'server/internal/kanban/workflow_node_holds.go:func (s *Service) releaseDueNodeHolds('
-      - 'server/internal/kanban/workflow_driver.go:if _, held := nodeRunHoldUntil(nr); held {'
+      - 'server/internal/kanban/workflow_driver.go:if _, held := runflowNodeHoldUntil(nr); held {'
       - 'server/internal/kanban/router_event_sources_steps.go:payload["supervision"] = obs'
-      - 'server/internal/kanban/router_event_types.go:return runID + ":a" + strconv.Itoa(attempt), nil'
-      - 'server/internal/kanban/router_event_sources.go:func routerEventInstanceAttempt('
+      - 'server/internal/kanban/router_event_types.go:return runID + ":a" + strconv.Itoa(seq), nil'
+      - 'server/internal/kanban/router_event_sources.go:func routerEventInstanceWave('
       - 'server/internal/kanban/router_event_brief.go:"supervision",'
       - 'server/internal/kanban/router_brief.go:brief.Supervision = rs.service.supervisionObservation('
       - 'server/internal/kanban/router_supervision_actions.go:func validateSupervisionActions('
@@ -11631,7 +11607,7 @@ groups:
       - 'server/internal/kanban/service_workflow_integration_branch.go:ensured, ensureErr := s.ensureTaskWorktreeReady(ctx, store, task)'
       - 'server/internal/kanban/service_workflow_workspace.go:s.AcquireNodeWriter(ctx, plan.targetDir(), plan.target)'
       - 'server/internal/kanban/workflow_driver_loop.go:if err := s.autoMergeTaskWorktreeAfterRun(ctx, store, run); err != nil {'
-      - 'server/internal/kanban/service_task_worktree_merge.go:func (s *Service) autoMergeTaskWorktreeAfterRun(ctx context.Context, store *TaskStore, run *WorkflowRun) error {'
+      - 'server/internal/kanban/service_task_worktree_merge.go:func (s *Service) autoMergeTaskWorktreeAfterRun(ctx context.Context, store *TaskStore, run *Runflow) error {'
 
   - id: G-NX
     title: Router 结算总结（purpose=summary）+ 提问卡排序 + 结算失败补偿
@@ -12335,7 +12311,7 @@ groups:
       - 'server/internal/kanban/router_supervision_actions.go:func validateCancelAction(obs *SupervisionObservation, action RouterAction) error {'
 
       - 'server/internal/kanban/router_supervision_tools.go:Name:        "router_cancel_node"'
-      - 'server/internal/kanban/workflow_runtime_router_cancel.go:func (s *Service) CancelWorkflowRunForRouter(ctx context.Context, rootID, taskID, reason string) error {'
+      - 'server/internal/kanban/workflow_runtime_router_cancel.go:func (s *Service) CancelRunflowForRouter(ctx context.Context, rootID, taskID, reason string) error {'
       - 'server/internal/kanban/workflow_runtime_router_cancel.go:if _, err := s.setTaskStatus(ctx, rootID, task.ID, finalStatus, eventType, reason, false); err != nil {'
       - 'server/internal/kanban/router_supervision.go:defaultSupervisionMaxActionsPerRun = 12'
 
@@ -12350,12 +12326,12 @@ groups:
       - 'server/internal/kanban/schema.go:CREATE TABLE IF NOT EXISTS task_acceptance_items ('
       - 'server/internal/kanban/service_completion.go:acceptance.bump_rework.error'
       - 'server/internal/kanban/service_completion_verifier_turn.go:report.Contract && !report.AcceptanceNeedsVerification'
-      - 'server/internal/kanban/task_store_workflow_cancel.go:func (s *TaskStore) CancelWorkflowNodeRunProjected('
-      - 'server/internal/kanban/workflow_engine.go:if run.NodeStates[p.from] == NodeRunCancelled {'
+      - 'server/internal/kanban/task_store_workflow_cancel.go:func (s *TaskStore) CancelRunflowNodeProjected('
+      - 'server/internal/kanban/workflow_engine.go:if run.NodeStates[p.from] == RunflowNodeCancelled {'
       - 'server/internal/kanban/workflow_recovery_router_cancel.go:func (s *Service) reconcileRouterCancelledRun('
       - 'server/internal/kanban/workflow_recovery_router_cancel.go:func (s *Service) repairCancelledNodeProjections('
       - 'server/internal/kanban/workflow_recovery.go:s.reconcileRouterCancelledRun(ctx, store, b.taskID, b.runID, b.status)'
-      - 'server/internal/kanban/task_store_workflow_events.go:func (s *TaskStore) WorkflowRunHasEvent('
+      - 'server/internal/kanban/task_store_workflow_events.go:func (s *TaskStore) RunflowHasEvent('
 
   - id: G-PC
     title: 移除自动发现（外部项目不再自动注册，项目只能手动添加）
@@ -12469,7 +12445,7 @@ groups:
     anchors:
       - 'server/internal/kanban/router_brief.go:type RouterBriefNode struct {'
       - 'server/internal/kanban/router_brief.go:const briefNodeCardLimit = 16'
-      - 'server/internal/kanban/router_brief_views.go:func briefNodeCards(run *WorkflowRun, nodeRuns []NodeRun) ([]RouterBriefNode, int) {'
+      - 'server/internal/kanban/router_brief_views.go:func briefNodeCards(run *Runflow, runflowNodes []RunflowNode) ([]RouterBriefNode, int) {'
       - 'server/internal/kanban/router_brief_node_actions.go:func briefNodeActions(node WorkflowNode, status string, unverified bool) []string {'
       - 'server/internal/kanban/router_brief_views.go:func graphNodeModel(node WorkflowNode) string {'
       - 'server/internal/kanban/router_brief.go:Nodes              []RouterBriefNode `json:"nodes,omitempty"`'
@@ -12480,7 +12456,7 @@ groups:
       - 'server/internal/kanban/router_node_admin.go:func requireNodeAction(card RouterBriefNode, action string) error {'
       - 'server/internal/kanban/workflow_runtime_node_admin.go:func (s *Service) SetWorkflowNodeModelForRouter(ctx context.Context, rootID, taskID, nodeID, model, reason string) error {'
       - 'server/internal/kanban/workflow_runtime_node_admin.go:func (s *Service) SkipWorkflowNodeForRouter(ctx context.Context, rootID, taskID, nodeID, reason string) error {'
-      - 'server/internal/kanban/workflow_runtime_node_admin.go:func nodeRunInFlight(rows []NodeRun, nodeID string) bool {'
+      - 'server/internal/kanban/workflow_runtime_node_admin.go:func runflowNodeInFlight(rows []RunflowNode, nodeID string) bool {'
       - 'server/internal/kanban/activity_route_node_admin.go:type ActivityNodeAdmin interface {'
       - 'server/internal/kanban/router_node_admin_validate.go:func validateNodeAdminAction(brief *SituationBrief, action RouterAction) error {'
       - 'server/internal/kanban/router_tools_inspect.go:func (e *routerToolEnv) inspectRun(ctx context.Context, runID, nodeID string) (string, error) {'
@@ -12598,7 +12574,7 @@ groups:
       - 'server/internal/kanban/workflow_types.go:func (d WorkflowDefinition) AgentProfileFor(node WorkflowNode) WorkflowNodeAgentProfile {'
       - 'server/internal/kanban/workflow_types.go:	profile.Model = strings.TrimSpace(d.Defaults.Model)'
       - 'server/internal/kanban/workflow_node_executor.go:	Profile WorkflowNodeAgentProfile'
-      - 'server/internal/kanban/workflow_node_executor.go:		Profile: frozenExecutionProfile(run.Graph.AgentProfileFor(node), nodeRun),'
+      - 'server/internal/kanban/workflow_node_executor.go:Profile: frozenExecutionProfile(run.Graph.AgentProfileFor(node), runflowNode),'
       - 'server/internal/kanban/workflow_executor.go:	profile := run.Graph.AgentProfileFor(node)'
       - 'server/internal/api/appcontext_workflow.go:func workflowNodeProfile(exec kanban.WorkflowNodeExecution) kanban.WorkflowNodeAgentProfile {'
   - id: G-PG
@@ -13805,7 +13781,7 @@ groups:
       - 'server/internal/kanban/service_terminate.go:func (s *Service) Terminate(ctx context.Context, in MoveInput) (TaskDetail, error) {'
       - 'server/internal/kanban/service_terminate.go:func (s *Service) SetSessionTurnCanceller(fn func(ctx context.Context, rootID, sessionKey string) error) {'
       - 'server/internal/kanban/service_terminate.go:func (s *Service) turnTerminationsRegistry() *TurnTerminations {'
-      - 'server/internal/kanban/workflow_runtime_router_cancel.go:func (s *Service) stopWorkflowRunToWaitingUser(ctx context.Context, rootID, taskID, reason, eventType string) error {'
+      - 'server/internal/kanban/workflow_runtime_router_cancel.go:func (s *Service) stopRunflowToWaitingUser(ctx context.Context, rootID, taskID, reason, eventType string) error {'
       - 'server/internal/kanban/activity_terminate.go:func (s *ActivityService) TerminateDirectTurn(ctx context.Context, task Task, reason string) {'
       - 'server/internal/kanban/activity_terminations.go:const terminatedTurnSummary = "已被用户终止；可以直接发消息重开一轮。"'
       - 'server/internal/kanban/activity_terminations.go:func (t *TurnTerminations) Consume(id string) bool {'
@@ -14741,10 +14717,10 @@ groups:
     anchors:
       - 'server/internal/kanban/workflow_node_quota_hold.go:const supervisionMaxHoldsPerRun = 3'
       - 'server/internal/kanban/workflow_node_quota_hold.go:var ErrQuotaHoldsExhausted = errors.New("workflow run quota hold budget is exhausted")'
-      - 'server/internal/kanban/workflow_node_quota_hold.go:func (s *TaskStore) IncrementWorkflowRunHolds(ctx context.Context, runID string, cap int) (bool, int, error) {'
-      - 'server/internal/kanban/workflow_node_quota_hold.go:return "quota-hold:" + strings.TrimSpace(nodeRunID)'
-      - 'server/internal/kanban/task_store_workflow_run_schema.go:func (s *TaskStore) migrateWorkflowRunsDropTaskUnique() error {'
-      - 'server/internal/kanban/task_store_workflow_run_schema.go:{"workflow_runs", "holds_used", "INTEGER NOT NULL DEFAULT 0"},'
+      - 'server/internal/kanban/workflow_node_quota_hold.go:func (s *TaskStore) IncrementRunflowHolds(ctx context.Context, runID string, cap int) (bool, int, error) {'
+      - 'server/internal/kanban/workflow_node_quota_hold.go:return "quota-hold:" + strings.TrimSpace(runflowNodeID)'
+      - 'server/internal/kanban/task_store_workflow_run_schema.go:func (s *TaskStore) migrateRunflowsDropTaskUnique() error {'
+      - 'server/internal/kanban/task_store_workflow_run_schema.go:{runs, "holds_used", "INTEGER NOT NULL DEFAULT 0"},'
       - 'server/internal/kanban/task_store_workflow_runs.go:holds_used,graph_hash,workflow_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, run.ID, run.TaskID,'
       - 'server/internal/kanban/workflow_node_quota_hold_test.go:func TestQuotaHoldKeepsTaskRunningAndNotesIt(t *testing.T) {'
       - 'server/internal/kanban/workflow_node_quota_hold_test.go:func TestHoldsExhaustedParksTaskWithoutNewAttempt(t *testing.T) {'
@@ -15706,9 +15682,9 @@ groups:
       - 'server/internal/kanban/router_event_startup.go:func (s *Service) emitStartupReconcileRouterEvent('
       - 'server/internal/kanban/router_event_startup.go:func startupReconcileUserActivity('
       - 'server/internal/kanban/service_turn_settled.go:store.settlementTarget(ctx, sessionKey, in.Owner)'
-      - 'server/internal/kanban/task_store_workflow_runs.go:func (s *TaskStore) WorkflowRunIDForSession('
+      - 'server/internal/kanban/task_store_workflow_runs.go:func (s *TaskStore) RunflowIDForSession('
       - 'server/internal/kanban/router_event_turn_evidence.go:this turn does not prove the workflow run succeeded'
-      - 'server/internal/kanban/router_task_health_test.go:func TestTaskHealthSweepTreatsWorkflowRunSessionAsLive('
+      - 'server/internal/kanban/router_task_health_test.go:func TestTaskHealthSweepTreatsRunflowSessionAsLive('
       - 'server/internal/kanban/router_turn_settled_test.go:func TestTurnSettledCarriesBoundRunEvidence('
       - 'server/internal/kanban/workflow_recovery_unknown_settled_test.go:func TestStartupReconcileEmitsForExplicitRun('
       - 'docs/archive/plans/2026-11-24-workflow-session-liveness-and-turn-evidence.md:# 工作流会话活跃判定 · 显式 Run 启动事件 · 回合结算的 Run 证据'
@@ -19788,7 +19764,6 @@ groups:
       - server/internal/kanban/router_workflow_publish_test.go
       - web/tests/task-workflow-run-history.test.mjs
       - web/tests/run-timeline-readable.test.mjs
-      - web/tests/run-timeline-human-gate.test.mjs
       - web/tests/task-detail-open-session-closes-panel.test.mjs
       # 2026-12-03：执行图分层/并行度、工作流身份与旧 Run 回退。
       - web/tests/run-graph-model.test.ts
@@ -19819,9 +19794,9 @@ groups:
     anchors:
       - 'server/internal/kanban/schema.go:CREATE TABLE IF NOT EXISTS router_events'
       - 'server/internal/kanban/router_event_types.go:type RouterEventKind string'
-      - 'server/internal/kanban/task_store_workflow_events.go:type WorkflowRunEvent struct'
-      - 'server/internal/kanban/workflow_types.go:type WorkflowRun struct'
-      - 'server/internal/kanban/workflow_types.go:type NodeRun struct'
+      - 'server/internal/kanban/task_store_workflow_events.go:type RunflowEvent struct'
+      - 'server/internal/kanban/workflow_types.go:type Runflow struct'
+      - 'server/internal/kanban/workflow_types.go:type RunflowNode struct'
       - 'server/internal/kanban/router_workflow_graph.go:func sanitizeRouterGraph'
       - 'server/internal/kanban/activity_route_workflow_publish.go:func (s *ActivityService) applyRouteSaveWorkflow'
       - 'web/src/components/task/TaskInspectEntries.tsx:export function TaskInspectEntries'
@@ -19876,9 +19851,9 @@ groups:
       - 'server/internal/kanban/team_role.go:func authorizeWorkflowNodeResultReport'
       - 'server/internal/kanban/team_role.go:func AuthorizeRouterAction'
       - 'server/internal/kanban/activity_route_apply.go:origin := RouteDecisionOrigin(decision, userAct)'
-      - 'server/internal/kanban/workflow_node_executor.go:if err := authorizeWorkflowNodeDispatch(node, nodeRun); err != nil {'
-      - 'server/internal/kanban/workflow_executor.go:if err := authorizeWorkflowNodeDispatch(node, nodeRun); err != nil {'
-      - 'server/internal/kanban/workflow_executor.go:if err := authorizeWorkflowNodeResultReport(node, nodeRun); err != nil {'
+      - 'server/internal/kanban/workflow_node_executor.go:if err := authorizeWorkflowNodeDispatch(node, runflowNode); err != nil {'
+      - 'server/internal/kanban/workflow_executor.go:if err := authorizeWorkflowNodeDispatch(node, runflowNode); err != nil {'
+      - 'server/internal/kanban/workflow_executor.go:if err := authorizeWorkflowNodeResultReport(node, runflowNode); err != nil {'
       - 'server/internal/kanban/team_role_test.go:func TestTeamRoleCapabilityMatrix'
       - 'server/internal/kanban/team_role_test.go:func TestTeamOriginFromRouteDecisionState'
       - 'server/internal/kanban/team_role_test.go:func TestTeamOriginFromWorkflowNodeState'
@@ -19948,10 +19923,10 @@ groups:
       - 'server/internal/kanban/workflow_parameters_names.go:func validateWorkflowParameterValues'
       - 'server/internal/kanban/workflow_parameters.go:func workflowParameterEffectiveValues'
       - 'server/internal/kanban/workflow_parameters_match.go:func bindWorkflowParameterText'
-      - 'server/internal/kanban/workflow_node_executor.go:func workflowRunIsAdhoc'
+      - 'server/internal/kanban/workflow_node_executor.go:func runflowIsAdhoc'
       - 'server/internal/kanban/workflow_node_executor.go:func resolveWorkflowNodePrompt(node WorkflowNode, prompt string, values map[string]string, strictParameterGuard bool) (string, error) {'
       - 'server/internal/kanban/task_store_workflow_patch.go:func workflowPatchParameterPlaceholderIssues'
-      - 'server/internal/kanban/task_store_workflow_runflow.go:workflowRunBoundSnapshotMessage'
+      - 'server/internal/kanban/task_store_workflow_runflow.go:runflowBoundSnapshotMessage'
       - 'server/internal/kanban/activity_service_turns.go:run.Graph = BindWorkflowParameters(version.Graph, version.Parameters'
       - 'server/internal/kanban/service_engine.go:graph = BindWorkflowParameters(graph, params'
       - 'server/internal/kanban/service_engine.go:promptValues := WorkflowPromptValues(ctx, store'
@@ -19979,19 +19954,19 @@ groups:
       - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestResolveWorkflowNodePromptStrictWhenRunDeclaresNoParameters'
       - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestResolveWorkflowNodePromptIgnoresMalformedPlaceholderInsideBoundValue'
       - 'server/internal/kanban/workflow_parameters_test.go:func TestBindWorkflowParametersDoesNotRescanInjectedValues'
-      - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestWorkflowRunIsAdhoc'
+      - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestRunflowIsAdhoc'
       - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestResolveWorkflowNodePromptAllowsDeclaredNameLiteralFromUserContent'
       - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestResolveWorkflowNodePromptSkipsParameterScanForPublishedRunWithoutVersionRecord'
-      - 'server/internal/kanban/workflow_parameters_persist_test.go:func TestPersistWorkflowRunRejectsUnresolvedDeclaredParameter'
-      - 'server/internal/kanban/workflow_parameters_persist_test.go:func TestPersistWorkflowRunRejectsPlaceholderWithoutDeclaredParameters'
-      - 'server/internal/kanban/workflow_parameters_persist_test.go:func TestPersistWorkflowRunFallsBackWorktreePathToProjectRoot'
-      - 'server/internal/kanban/workflow_parameters_persist_test.go:func TestPersistWorkflowRunFallsBackInputToPreviousUserInput'
+      - 'server/internal/kanban/workflow_parameters_persist_test.go:func TestPersistRunflowRejectsUnresolvedDeclaredParameter'
+      - 'server/internal/kanban/workflow_parameters_persist_test.go:func TestPersistRunflowRejectsPlaceholderWithoutDeclaredParameters'
+      - 'server/internal/kanban/workflow_parameters_persist_test.go:func TestPersistRunflowFallsBackWorktreePathToProjectRoot'
+      - 'server/internal/kanban/workflow_parameters_persist_test.go:func TestPersistRunflowFallsBackInputToPreviousUserInput'
       - 'server/internal/kanban/workflow_parameters_persist_test.go:func TestExtractWorkflowParametersSkipsPerNodeWorktreePathsAndInitialInput'
-      - 'server/internal/kanban/task_store_workflow_patch_test.go:func TestApplyWorkflowRunPatchRejectsParameterPlaceholderInNodeParams'
-      - 'server/internal/kanban/task_store_workflow_patch_test.go:func TestEditWorkflowRunGraphRejectsParameterPlaceholderInChangedNode'
-      - 'server/internal/kanban/service_engine_test.go:func TestMigrateTaskToWorkflowRunBindsTaskInput'
-      - 'server/internal/kanban/service_engine_test.go:func TestMigrateTaskToWorkflowRunRejectsUnresolvedDeclaredParameter'
-      - 'server/internal/kanban/service_engine_test.go:func TestMigrateTaskToWorkflowRunFallsBackWorktreePathToProjectRoot'
+      - 'server/internal/kanban/task_store_workflow_patch_test.go:func TestApplyRunflowPatchRejectsParameterPlaceholderInNodeParams'
+      - 'server/internal/kanban/task_store_workflow_patch_test.go:func TestEditRunflowGraphRejectsParameterPlaceholderInChangedNode'
+      - 'server/internal/kanban/service_engine_test.go:func TestMigrateTaskToRunflowBindsTaskInput'
+      - 'server/internal/kanban/service_engine_test.go:func TestMigrateTaskToRunflowRejectsUnresolvedDeclaredParameter'
+      - 'server/internal/kanban/service_engine_test.go:func TestMigrateTaskToRunflowFallsBackWorktreePathToProjectRoot'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
@@ -20610,10 +20585,10 @@ groups:
     anchors:
       - 'server/internal/kanban/workflow_parallel.go:const workflowParallelBranchLimit = 4'
       - 'server/internal/kanban/workflow_parallel.go:func (s *Service) parallelReadyNodes'
-      - 'server/internal/kanban/workflow_parallel.go:func cloneWorkflowRunForParallel'
+      - 'server/internal/kanban/workflow_parallel.go:func cloneRunflowForParallel'
       - 'server/internal/kanban/workflow_parallel.go:type workflowBatchProjectionKey struct{}'
       - 'server/internal/kanban/workflow_driver.go:if batch := s.parallelReadyNodes(run, ready); len(batch) > 1 {'
-      - 'server/internal/kanban/workflow_executor.go:if nodeRun.LoopPath == "" && !workflowBatchProjectionDeferred(ctx) {'
+      - 'server/internal/kanban/workflow_executor.go:if runflowNode.LoopPath == "" && !workflowBatchProjectionDeferred(ctx) {'
       - 'server/internal/kanban/service_ports.go:func (s *Service) ParallelBranches() bool {'
       - 'cli/cmd/startup_flags.go:"workflow-parallel-branches"'
       - 'cli/cmd/startup.go:ParallelBranches *bool `json:"parallel_branches"`'
@@ -20653,7 +20628,6 @@ groups:
       - server/internal/kanban/task_store_migrate.go
       - server/internal/kanban/task_store_comments.go
       - server/internal/kanban/activity_store.go
-      - server/internal/kanban/service_outbox.go
       - server/internal/kanban/router_store.go
       - server/internal/kanban/router_event_store.go
       - server/internal/kanban/task_store_workflow_run_schema.go
@@ -20666,10 +20640,10 @@ groups:
     tests:
       - server/internal/kanban/schema_test.go
       - server/internal/kanban/activity_store_test.go
-      - server/internal/kanban/service_outbox_test.go
+      - server/internal/kanban/task_store_migrate_outbox_test.go
     anchors:
       - 'server/internal/kanban/schema.go:const schemaTaskActivitiesDDL'
-      - 'server/internal/kanban/schema.go:const schemaOutboxDDL'
+      - 'server/internal/kanban/schema.go:schemaStepRetireOutbox  = "012-retire-outbox"'
       - 'server/internal/kanban/schema.go:func ensureSchemaMigrations'
       - 'server/internal/kanban/schema_test.go:func TestSchemaMigrationConvergesLegacyAndFresh'
       - 'server/internal/kanban/schema_test.go:func TestCanonicalTablesKeepEveryHistoricColumn'
@@ -20772,7 +20746,7 @@ groups:
       - 'server/internal/kanban/activity_store_migration_test.go:func TestMigration006TaskActivities'
       - 'server/internal/kanban/router_event_store_migration_test.go:func TestRouterEventSurvivesReopenAndMigrationRerun'
       - 'server/internal/kanban/router_route_launch_test.go:func TestRouterLaunchEffectTracksDispatchNotCompletion'
-      - 'server/internal/kanban/workflow_parameters_persist_test.go:func TestPersistWorkflowRunRejectsUnresolvedDeclaredParameter'
+      - 'server/internal/kanban/workflow_parameters_persist_test.go:func TestPersistRunflowRejectsUnresolvedDeclaredParameter'
   - id: G-UY
     title: kanban 生产文件按职责拆分（批次 3）
     kind: arch
@@ -21310,7 +21284,7 @@ groups:
     tests:
       - "server/internal/kanban/activity_route_acceptance_test.go"
     anchors:
-      - "server/internal/kanban/activity_route_acceptance.go:ErrWorkflowRunNotFound"
+      - 'server/internal/kanban/activity_route_acceptance.go:ErrRunflowNotFound'
 
   - id: G-VR
     title: "健康探针只陈述未观察到新输出，不断言卡住"
@@ -21623,7 +21597,7 @@ groups:
       - 'server/internal/kanban/router_brief_views.go:// waiting / failed 必须按**每个节点的最新一次尝试**算'
       - 'server/internal/kanban/router_brief_views.go:Outcome:            ProjectStatusFromRun(&projected),'
       - 'server/internal/kanban/router_brief_views.go:func briefDelivery(brief *SituationBrief) *RouterBriefDelivery'
-      - 'server/internal/kanban/router_tools_delivery.go:"无法转交：活动 Agent 节点还没有会话'
+      - 'server/internal/kanban/router_brief_views.go:节点在跑但还没有会话，留言暂时投不出去'
       - 'server/internal/kanban/router_tools_shape_test.go:func TestRouterCollectorRejectsAskUserWithExecution'
       - 'server/internal/kanban/router_brief_delivery_test.go:func TestBriefWaitingNodesUseLatestAttempt'
   - id: G-WA
@@ -21637,11 +21611,11 @@ groups:
     tests:
       - server/internal/kanban/service_completion_verifier_test.go
     anchors:
-      - 'server/internal/kanban/service_completion_verifier_turn.go:func (s *Service) applyVerifierVerdict(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, report CompletionReport, decision RouterDecision, summary, verdict string, findings []string, trusted bool) error'
+      - 'server/internal/kanban/service_completion_verifier_turn.go:func (s *Service) applyVerifierVerdict(ctx context.Context, store *TaskStore, task Task, run *Runflow, report CompletionReport, decision RouterDecision, summary, verdict string, findings []string, trusted bool) error'
       - 'server/internal/kanban/service_completion_verifier_turn.go:if trusted && len(findings) == 0 && len(gaps) == 0 {'
       - 'server/internal/kanban/service_completion_verifier_turn.go:"completion-verifier-unknown:"+decision.ID'
       - 'server/internal/kanban/service_completion_verifier_turn.go:"独立复核无法判定，但没有可定位的证据缺口；按完成收尾（contract_unknown）。"'
-      - 'server/internal/kanban/service_completion_verifier_turn.go:func (s *Service) blockVerifierVerdict(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, report CompletionReport, decision RouterDecision, label string, findings []string) error'
+      - 'server/internal/kanban/service_completion_verifier_turn.go:func (s *Service) blockVerifierVerdict(ctx context.Context, store *TaskStore, task Task, run *Runflow, report CompletionReport, decision RouterDecision, label string, findings []string) error'
       - 'server/internal/kanban/service_completion_verifier_test.go:func TestVerifierWellFormedUncertainWithoutGapsCompletes'
       - 'server/internal/kanban/service_completion_verifier_test.go:func TestVerifierUntrustedUncertainStillBlocks'
   # ── scope-id claim 占位 ──────────────────────────────────────────────
@@ -21713,13 +21687,13 @@ groups:
       - server/internal/api/session_created_broadcast_test.go
       - server/internal/api/task_session_naming_test.go
     anchors:
-      - 'server/internal/kanban/workflow_comments.go:func (s *Service) markCommentsNeedsUser(ctx context.Context, store *TaskStore, run *WorkflowRun, nodeRunID, status string, rows []workflowCommentRow) error'
-      - 'server/internal/kanban/workflow_comments.go:func (s *Service) attachCommentsToStartedAttempt(ctx context.Context, store *TaskStore, taskID string, nodeRun NodeRun, sessionKey string) error'
-      - 'server/internal/kanban/task_store_workflow_comment_rebind.go:func (s *TaskStore) RebindNeedsUserComments(ctx context.Context, taskID, runID, nodeID, nodeRunID, sessionKey string) (int64, error)'
-      - 'server/internal/kanban/task_store_workflow_comment_rebind.go:func (s *TaskStore) BindPendingPhaseComments(ctx context.Context, taskID, runID, nodeRunID, sessionKey string) (int64, error)'
-      - 'server/internal/kanban/workflow_executor.go:if err := s.attachCommentsToStartedAttempt(ctx, store, run.TaskID, nodeRun, key); err != nil {'
+      - 'server/internal/kanban/workflow_comments.go:func (s *Service) markCommentsNeedsUser(ctx context.Context, store *TaskStore, run *Runflow, runflowNodeID, status string, rows []workflowCommentRow) error'
+      - 'server/internal/kanban/workflow_comments.go:func (s *Service) attachCommentsToStartedAttempt(ctx context.Context, store *TaskStore, taskID string, runflowNode RunflowNode, sessionKey string) error'
+      - 'server/internal/kanban/task_store_workflow_comment_rebind.go:func (s *TaskStore) RebindNeedsUserComments(ctx context.Context, taskID, runID, nodeID, runflowNodeID, sessionKey string) (int64, error)'
+      - 'server/internal/kanban/task_store_workflow_comment_rebind.go:func (s *TaskStore) BindPendingPhaseComments(ctx context.Context, taskID, runID, runflowNodeID, sessionKey string) (int64, error)'
+      - 'server/internal/kanban/workflow_executor.go:if err := s.attachCommentsToStartedAttempt(ctx, store, run.TaskID, runflowNode, key); err != nil {'
       - 'server/internal/kanban/types.go:ContinueRequestNeedsUser = "needs_user"'
-      - 'server/internal/kanban/task_store_workflow_node_runs.go:func (s *TaskStore) LatestWorkflowWorkerSession(ctx context.Context, taskID string) (NodeRun, bool, error)'
+      - 'server/internal/kanban/task_store_workflow_node_runs.go:func (s *TaskStore) LatestWorkflowWorkerSession(ctx context.Context, taskID string) (RunflowNode, bool, error)'
       - 'server/internal/kanban/service_workflow_worker.go:func (s *Service) LatestWorkflowWorkerSession(ctx context.Context, rootID, taskID string) (sessionKey, worktreePath string, ok bool, err error)'
 
       - 'server/internal/kanban/workflow_comment_needs_user_test.go:func TestWorkflowCommentBoundToFailedNodeBecomesNeedsUser'
@@ -21748,13 +21722,13 @@ groups:
       - server/internal/kanban/router_tools_answer_test.go
       - server/internal/kanban/activity_route_answer_test.go
     anchors:
-      - 'server/internal/kanban/router_tools_answer.go:latest := make(map[string]NodeRun)'
+      - 'server/internal/kanban/router_tools_answer.go:latest := make(map[string]RunflowNode)'
       - 'server/internal/kanban/workflow_node_answer.go:func latestAnswerableByNode('
       - 'server/internal/kanban/workflow_node_answer.go:if prior != nr.ID && (prior != "" || strings.TrimSpace(got) != activityID) {'
       - 'server/internal/kanban/activity_route_deliver.go:此前已交过，重跑正在进行，无需重复提交。'
       - 'server/internal/kanban/workflow_node_answer_test.go:func TestAnswerWaitingNodeSameTargetResumesNextQuestion'
       - 'server/internal/kanban/workflow_node_answer_test.go:func TestAnswerWaitingNodeRepeatedWaitingRowsCollapseToOneTarget'
-      - 'server/internal/kanban/router_tools_answer_test.go:repeated_waiting_rows_bind_latest_attempt'
+      - 'server/internal/kanban/router_tools_answer_test.go:unique_row_binds_regardless_of_target_form'
       - 'server/internal/kanban/activity_route_answer_test.go:func TestApplyRouteAnswerWaitingNodeReplayDoesNotClaimARerun'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
@@ -22244,7 +22218,7 @@ groups:
       - server/internal/kanban/workflow_recovery_write_evidence_test.go
     anchors:
       - 'server/internal/kanban/workflow_recovery.go:startup_no_write_evidence'
-      - 'server/internal/kanban/workflow_recovery_write_evidence.go:func (s *Service) nodeRunWorkspaceWritesSinceStart'
+      - 'server/internal/kanban/workflow_recovery_write_evidence.go:func (s *Service) runflowNodeWorkspaceWritesSinceStart'
       - 'server/internal/kanban/service_workspace_gate.go:Declared bool'
       - 'server/internal/api/workflow_output_repair.go:!ws.Declared'
       - 'server/internal/api/workflow_output_repair.go:writes_workspace=true 或检查执行者'
@@ -22771,10 +22745,10 @@ groups:
       - server/internal/kanban/router_user_turn_supervision_test.go
       - server/internal/kanban/router_route_test.go
     anchors:
-      - 'server/internal/kanban/router_brief.go:} else if trigger.Kind == RouterTriggerUserMessage {'
+      - 'server/internal/kanban/router_brief.go:// 监管块按事实挂，不按回合来源'
       - 'server/internal/kanban/router_supervision.go:type SupervisionObservation struct {'
 
-      - 'server/internal/kanban/workflow_runtime.go:case NodeRunFail, NodeRunUnknown, NodeRunWaitingUser, NodeRunCancelled:'
+      - 'server/internal/kanban/workflow_runtime.go:case RunflowNodeFail, RunflowNodeUnknown, RunflowNodeWaitingUser, RunflowNodeCancelled:'
       - 'server/internal/kanban/router_supervision_tools.go:description := "继续本轮节点或整轮执行。'
       - 'server/internal/kanban/router_prompt.md:router_resume_node(node_id?, restore?, reopen?, session_mode?, session_key?, reason?)'
       - 'server/internal/kanban/router_user_turn_supervision_test.go:func TestUserTurnRetriesUnknownNodeWithoutEventTurn(t *testing.T) {'
@@ -23007,8 +22981,8 @@ groups:
     anchors:
       - 'server/internal/kanban/router_probe_state.go:CREATE TABLE IF NOT EXISTS router_probe_state'
       - 'server/internal/kanban/router_probe_state.go:func routerProbeBackoff(attempts int) time.Duration {'
-      - 'server/internal/kanban/workflow_recovery_recheck.go:func (s *Service) recheckRecoveredWorkflowRuns'
-      - 'server/internal/kanban/router_coordinate.go:recheckRecoveredWorkflowRuns(ctx, rs.rootID, now)'
+      - 'server/internal/kanban/workflow_recovery_recheck.go:func (s *Service) recheckRecoveredRunflows'
+      - 'server/internal/kanban/router_coordinate.go:recheckRecoveredRunflows(ctx, rs.rootID, now)'
 
       - 'server/internal/kanban/router_task_health.go:routerStore.clearRouterHealthProbesForTask(ctx, rootID, task.ID)'
 
@@ -23065,7 +23039,7 @@ groups:
       - 'web/tests/task-todo-merge.test.mjs:test("不同来源的入口按稳定 ID 各自保留，即使文案完全相同", () => {'
       - 'web/tests/task-todo-merge.test.mjs:test("worker ask 与 Router ask 同时存在时只留第一个问号", () => {'
       - 'web/tests/task-decision-surfaces.test.mjs:test("question 活动仍渲染答题卡，并绑定原回答回调", () => {'
-      - 'web/tests/task-decision-surfaces.test.mjs:test("human_gate 活动仍渲染审批卡，并绑定原审批回调", () => {'
+      - 'web/tests/task-decision-surfaces.test.mjs:test("human_gate 活动不再在对话流里画审批卡", () => {'
       - 'web/tests/task-decision-surfaces.test.mjs:test("受保护动作 approval 仍由会话 ActionApprovalCard 承接", () => {'
       - 'web/tests/task-archived-compact.test.mjs:test("归档卡默认紧凑：长 attention 收起，保留标题/终态/完成时间/摘要", () => {'
 
@@ -23216,7 +23190,7 @@ groups:
       - server/internal/kanban/router_shadow_test.go
     anchors:
       - 'server/internal/kanban/router_types.go:Broadcast bool `json:"broadcast,omitempty"`'
-      - 'server/internal/kanban/router_tools_delivery.go:func (e *routerToolEnv) deliverTargetError(nodeID string, broadcast bool) error {'
+      - 'server/internal/kanban/router_tools_node_control.go:node_id required; known nodes: %s'
       - 'server/internal/kanban/task_store_workflow_comments.go:func (s *TaskStore) DeliverActivityToActiveNodes(ctx context.Context, taskID, activityID string, nodeIDs []string, broadcast bool) ([]ContinueRequest, error) {'
       - 'server/internal/kanban/router_deliver_targets_test.go:func TestDeliverActivityToActiveNodesBroadcastFansOutToEverySession(t *testing.T) {'
 
@@ -23270,7 +23244,7 @@ groups:
     anchors:
       - 'server/internal/kanban/router_run_patch.go:func (e *routerToolEnv) routerPatchRunTool() RouterToolSpec {'
 
-      - 'server/internal/kanban/workflow_runtime_node_admin.go:func (s *Service) PatchWorkflowRunForRouter(ctx context.Context, rootID, taskID, runID string, baseRevision int, patch WorkflowPatch, reason string) error {'
+      - 'server/internal/kanban/workflow_runtime_node_admin.go:func (s *Service) PatchRunflowForRouter(ctx context.Context, rootID, taskID, runID string, baseRevision int, patch WorkflowPatch, reason string) error {'
       - 'server/internal/kanban/activity_route_node_admin.go:func (s *ActivityService) applyRoutePatchRun(ctx context.Context, decision *RouterDecision, task Task, action RouterAction) error {'
 
   - id: G-YB
@@ -23288,9 +23262,9 @@ groups:
       - server/internal/api/http_workflow_run_edit_test.go
       - server/internal/api/workflow_authoring_prompt_test.go
     anchors:
-      - 'server/internal/api/http_workflow_agent.go:svc.WakeWorkflowRun(r.Context(), rootID, chi.URLParam(r, "id"), "run_patch")'
+      - 'server/internal/api/http_workflows_task.go:svc.WakeRunflow(r.Context(), rootID, taskID, "run_graph_edit")'
       - 'server/internal/api/http_workflows_task.go:payload["current_revision"] = run.Revision'
-      - 'server/internal/api/http_workflow_run_edit_test.go:func TestWorkflowRunEditWakesDriverForAddedNode(t *testing.T) {'
+      - 'server/internal/api/http_workflow_run_edit_test.go:func TestRunflowEditWakesDriverForAddedNode(t *testing.T) {'
       - 'server/internal/api/http_workflow_authoring.go:"To add, update, or remove something inside a Loop, set parent_id to that Loop node''s id on the operation.",'
 
   - id: G-YC
@@ -23358,8 +23332,8 @@ groups:
       - server/internal/kanban/router_supervision_cancel_test.go
       - server/internal/kanban/workflow_runtime_test.go
     anchors:
-      - 'server/internal/kanban/task_store_workflow_runtime.go:func (s *TaskStore) ListCancellableWorkflowNodeRuns(ctx context.Context, runID string) ([]NodeRun, error) {'
-      - 'server/internal/kanban/workflow_runtime_cancel.go:func (s *Service) cancelOpenAgentWorkflowNodeRuns(ctx context.Context, rootID string, store *TaskStore, runID, reason string) error {'
+      - 'server/internal/kanban/task_store_workflow_runtime.go:func (s *TaskStore) ListCancellableRunflowNodes(ctx context.Context, runID string) ([]RunflowNode, error) {'
+      - 'server/internal/kanban/workflow_runtime_cancel.go:func (s *Service) cancelOpenAgentRunflowNodes(ctx context.Context, rootID string, store *TaskStore, runID, reason string) error {'
   - id: G-YJ
     title: "被拒或超时的 Router 回合不再静默换 workflow"
     kind: fix
@@ -23403,7 +23377,7 @@ groups:
       - server/internal/kanban/workflow_comments_waiting_delivery_test.go
     anchors:
       - 'server/internal/kanban/service_comments.go:return s.deliverPostCommentToRouter('
-      - 'server/internal/kanban/task_store_workflow_comments.go:func waitingCommentTargetTx(ctx context.Context, tx *sql.Tx, runID, expected string) (NodeRun, bool, error) {'
+      - 'server/internal/kanban/task_store_workflow_comments.go:func waitingCommentTargetTx(ctx context.Context, tx *sql.Tx, runID, expected string) (RunflowNode, bool, error) {'
       - 'server/internal/kanban/task_store_workflow_comments.go:if errors.Is(err, ErrCommentTargetNotActive) && strings.TrimSpace(expected) != "" {'
   - id: G-YD
     title: "模型来源链：重试/答复新尝试从当前 Run 图取模型，冻结 Connector 与历史行不变"
@@ -23422,11 +23396,11 @@ groups:
       - server/internal/kanban/workflow_model_guard_test.go
       - server/internal/api/usecase/session_model_validation_test.go
     anchors:
-      - 'server/internal/kanban/workflow_node_capability.go:func workflowRunNodeModelForAttempt(run *WorkflowRun, original NodeRun) string {'
-      - 'server/internal/kanban/task_store_workflow_runtime.go:func (s *TaskStore) CreateRetryWorkflowNodeRun(ctx context.Context, run *WorkflowRun, original NodeRun) (NodeRun, bool, error) {'
-      - 'server/internal/kanban/task_store_workflow_runtime.go:func (s *TaskStore) CreateAnsweredWorkflowNodeRun(ctx context.Context, run *WorkflowRun, original NodeRun, answer, activityID string) (NodeRun, bool, error) {'
-      - 'server/internal/kanban/workflow_model_chain_test.go:func TestRetryNodeRunModelDerivesFromCurrentRunGraph(t *testing.T) {'
-      - 'server/internal/kanban/workflow_model_chain_test.go:func TestAnsweredWaitingNodeRunModelDerivesFromCurrentRunGraph(t *testing.T) {'
+      - 'server/internal/kanban/workflow_node_capability.go:func runflowNodeModelForAttempt(run *Runflow, original RunflowNode) string {'
+      - 'server/internal/kanban/task_store_workflow_runtime.go:func (s *TaskStore) CreateRetryRunflowNode(ctx context.Context, run *Runflow, original RunflowNode) (RunflowNode, bool, error) {'
+      - 'server/internal/kanban/task_store_workflow_runtime.go:func (s *TaskStore) CreateAnsweredRunflowNode(ctx context.Context, run *Runflow, original RunflowNode, answer, activityID string) (RunflowNode, bool, error) {'
+      - 'server/internal/kanban/workflow_model_chain_test.go:func TestRetryRunflowNodeModelDerivesFromCurrentRunGraph(t *testing.T) {'
+      - 'server/internal/kanban/workflow_model_chain_test.go:func TestAnsweredWaitingRunflowNodeModelDerivesFromCurrentRunGraph(t *testing.T) {'
       - 'server/internal/api/usecase/session_model_validation.go:func claudeLongContextNotAllowed(model string) bool {'
       - 'server/internal/api/usecase/session_model_validation_test.go:func TestClaudeModelValidationAgreesWithDispatchManifest(t *testing.T) {'
   - id: G-YG
@@ -23887,7 +23861,7 @@ groups:
       - server/internal/kanban/workflow_parallel_test.go
       - server/internal/kanban/workflow_node_context_test.go
     anchors:
-      - 'server/internal/kanban/workflow_parallel.go:func (s *Service) parallelReadyNodes(run *WorkflowRun, ready []string) []WorkflowNode {'
+      - 'server/internal/kanban/workflow_parallel.go:func (s *Service) parallelReadyNodes(run *Runflow, ready []string) []WorkflowNode {'
   - id: G-ZD
     title: "patch_run 在自动运行时事件回合放开"
     kind: feature
@@ -24335,14 +24309,14 @@ groups:
       - 'server/internal/kanban/service_run_moves.go:func (s *Service) Pause'
       - 'server/internal/kanban/service_run_moves.go:func (s *Service) Resume'
       - 'server/internal/kanban/service_terminate.go:func (s *Service) Terminate'
-      - 'server/internal/kanban/workflow_runtime.go:func (s *Service) PauseWorkflowRun'
-      - 'server/internal/kanban/workflow_runtime_router_cancel.go:func (s *Service) stopWorkflowRun'
-      - 'server/internal/kanban/workflow_runtime_router_cancel.go:func (s *Service) PauseWorkflowRunForRouter'
+      - 'server/internal/kanban/workflow_runtime.go:func (s *Service) PauseRunflow'
+      - 'server/internal/kanban/workflow_runtime_router_cancel.go:func (s *Service) stopRunflow'
+      - 'server/internal/kanban/workflow_runtime_router_cancel.go:func (s *Service) PauseRunflowForRouter'
       - 'server/internal/kanban/workflow_resume_paused.go:func (s *Service) retryPausedWorkflowNodes'
       - 'server/internal/kanban/router_supervision_tools.go:func (e *routerToolEnv) pauseTaskTool'
-      - 'server/internal/kanban/router_supervision_tools.go:func (e *routerToolEnv) resumeTaskTool'
-      - 'server/internal/kanban/workflow_runtime_test.go:TestWorkflowRuntimePauseInterruptsInFlightAndResumeRetries'
-      - 'server/internal/kanban/service_terminate_test.go:TestServicePauseStopsWorkflowRun'
+      - 'server/internal/kanban/router_supervision_tools.go:func (e *routerToolEnv) resumeNodeTool'
+      - 'server/internal/kanban/workflow_runtime_test.go:TestRunflowtimePauseInterruptsInFlightAndResumeRetries'
+      - 'server/internal/kanban/service_terminate_test.go:TestServicePauseStopsRunflow'
       - 'server/internal/kanban/router_supervision_cancel_test.go:TestSupervisionAllowsMultipleCancelActions'
       - 'server/internal/kanban/router_prompt_guidance_test.go:func TestRouterPromptDescribesPauseSemanticsAndExecutionFacts(t *testing.T) {'
   - id: G-ZQ
@@ -24388,19 +24362,18 @@ groups:
     symptom: "工作流停在 human_gate 时，只能回浏览器点批准；agent 会话里调审批又没有防自批边界（网关重放会剥掉 caller token）。"
     why: "ResolveWorkflowHumanGateAs 把审批身份落进节点 output 的 decided_by（CLI 为 cli:<user>）；HTTP 层与 /local/api/agent/tasks 网关都拒绝带 X-MindFS-Caller-Token 的审批请求，防止 agent 自批自己卡住的门。合上游时若丢掉网关层检查，令牌会在重放时被剥掉，agent 面能绕过 403。"
     files:
-      - server/internal/api/http_task_human_gate.go
       - server/internal/api/http_local_agent_tasks.go
       - server/internal/kanban/workflow_human_gate.go
       - server/internal/kanban/task_store_workflow_human_gate.go
       - cli/cmd/agent_cli_task.go
     tests:
-      - server/internal/api/http_task_human_gate_test.go
+      - server/internal/api/http_task_pending_ask_answer_test.go
     anchors:
-      - 'server/internal/api/http_task_human_gate.go:func (h *HTTPHandler) humanGateActor'
+      - 'server/internal/api/http_task_pending_ask_answer.go:if strings.TrimSpace(r.Header.Get(callerTokenHeaderName)) != "" {'
       - 'server/internal/api/http_local_agent_tasks.go:func (h *HTTPHandler) handleLocalAgentTasks'
       - 'server/internal/kanban/workflow_human_gate.go:func (s *Service) ResolveWorkflowHumanGateAs'
       - 'server/internal/kanban/task_store_workflow_human_gate.go:func (s *TaskStore) DecideWorkflowHumanGate'
-      - 'server/internal/api/http_task_human_gate_test.go:TestTaskHumanGateRejectsCallerTokenAndRecordsCLIActor'
+      - 'server/internal/api/http_task_pending_ask_answer_test.go:func TestTaskPendingAskAnswerRejectsCallerToken(t *testing.T) {'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
@@ -24432,9 +24405,9 @@ groups:
       - server/internal/kanban/workflow_model_chain_test.go
       - server/internal/kanban/workflow_node_capability_test.go
     anchors:
-      - 'server/internal/kanban/task_store_workflow_runtime.go:func (s *TaskStore) CreateRetryWorkflowNodeRun'
-      - 'server/internal/kanban/workflow_runtime.go:func (s *Service) createWorkflowNodeAttempt'
-      - 'server/internal/kanban/workflow_retry_converge_test.go:TestCreateRetryWorkflowNodeRunConvergesOnAttemptKey'
+      - 'server/internal/kanban/task_store_workflow_runtime.go:func (s *TaskStore) CreateRetryRunflowNode'
+      - 'server/internal/kanban/workflow_runtime.go:func (s *Service) retryWorkflowNode'
+      - 'server/internal/kanban/workflow_retry_converge_test.go:TestCreateRetryRunflowNodeConvergesOnAttemptKey'
       - 'server/internal/kanban/workflow_retry_converge_test.go:TestRetryRefusesUnknownNodeWhoseSessionIsStillRunning'
       - 'server/internal/kanban/workflow_retry_converge_test.go:TestRetryConvergedTerminalAttemptIsRefusedWithoutDuplicateLedger'
   - id: G-ZU
@@ -24465,8 +24438,8 @@ groups:
       - server/internal/kanban/workflow_recovery_unknown_settled_test.go
       - server/internal/kanban/workflow_recovery_test.go
     anchors:
-      - 'server/internal/kanban/workflow_recovery.go:func (s *Service) recoverWorkflowRunsOnStartup'
-      - 'server/internal/kanban/workflow_recovery_write_evidence.go:func (s *Service) nodeRunWorkspaceWritesSinceStart'
+      - 'server/internal/kanban/workflow_recovery.go:func (s *Service) recoverRunflowsOnStartup'
+      - 'server/internal/kanban/workflow_recovery_write_evidence.go:func (s *Service) runflowNodeWorkspaceWritesSinceStart'
       - 'server/internal/kanban/workflow_recovery_startup_tiers_test.go:TestStartupRecoveryLiveSessionLeavesRunningRowAlone'
       - 'server/internal/kanban/workflow_recovery_startup_tiers_test.go:TestStartupRecoveryFoundSessionWithoutWritesRequeues'
       - 'server/internal/kanban/workflow_recovery_startup_tiers_test.go:TestStartupRecoveryTerminalTaskOpenRowBecomesUnknown'
@@ -24486,9 +24459,9 @@ groups:
       - server/internal/kanban/workflow_graph_hash_test.go
     anchors:
       - 'server/internal/kanban/workflow_graph_hash.go:func WorkflowGraphHash'
-      - 'server/internal/kanban/task_store_workflow_runflow.go:func (s *TaskStore) EditWorkflowRunGraph'
+      - 'server/internal/kanban/task_store_workflow_runflow.go:func (s *TaskStore) EditRunflowGraph'
       - 'server/internal/kanban/workflow_graph_hash_test.go:TestWorkflowGraphHashIsOrderInsensitiveAndContentSensitive'
-      - 'server/internal/kanban/workflow_graph_hash_test.go:TestWorkflowRunPersistsGraphHashAcrossCreateAndEdit'
+      - 'server/internal/kanban/workflow_graph_hash_test.go:TestRunflowPersistsGraphHashAcrossCreateAndEdit'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
@@ -24617,12 +24590,12 @@ groups:
       - server/internal/kanban/workflow_recovery_recheck_test.go
       - server/internal/kanban/router_user_turn_supervision_test.go
     anchors:
-      - 'server/internal/kanban/task_store_workflow_runtime.go:restorableNodeRunStatuses  = []string{NodeRunCancelled, NodeRunUnknown}'
+      - 'server/internal/kanban/task_store_workflow_runtime.go:restorableRunflowNodeStatuses  = []string{RunflowNodeCancelled, RunflowNodeUnknown}'
       - 'server/internal/kanban/router_types.go:RouterActionRestoreNode RouterActionKind = "restore_node"'
       - 'server/internal/kanban/router_supervision.go:CancelledNodes []SupervisionNodeState `json:"cancelled_nodes,omitempty"`'
       - 'server/internal/kanban/router_supervision_tools.go:func (e *routerToolEnv) resumeNodeTool(obs *SupervisionObservation) RouterToolSpec {'
-      - 'server/internal/kanban/workflow_recovery_recheck.go:func (s *Service) recheckRecoveredWorkflowRuns(ctx context.Context, rootID string, now time.Time) error {'
-      - 'server/internal/kanban/router_tools.go:RouterActionPauseTask, RouterActionPauseRun, RouterActionResumeTask, RouterActionRestoreNode,'
+      - 'server/internal/kanban/workflow_recovery_recheck.go:func (s *Service) recheckRecoveredRunflows(ctx context.Context, rootID string, now time.Time) error {'
+      - 'server/internal/kanban/router_tools.go:RouterActionPauseTask, RouterActionRestoreNode,'
 
   - id: G-WSY
     title: "Windows 便携布局的自替换：replaceFile 删不掉正在运行的自己时改名挪走"
@@ -24694,7 +24667,7 @@ groups:
       - server/internal/kanban/workflow_node_terminator_test.go   # 收进程范围：只收专开会话
     anchors:
       - "server/internal/kanban/workflow_node_terminator.go:WorkflowNodeTerminator"
-      - "server/internal/kanban/workflow_runtime_cancel.go:terminateWorkflowNodeRuns"
+      - 'server/internal/kanban/workflow_runtime_cancel.go:terminateRunflowNodes'
       - "server/app/workspace_build.go:SetWorkflowNodeTerminatorForRoot"
 
   - id: G-WTC
@@ -24710,7 +24683,7 @@ groups:
     tests:
       - server/internal/kanban/router_tools_answer_budget_test.go  # 三条 lane 同轮可答；与新开执行/收尾仍互斥；别的 lane 在跑时仍可答；unknown/cancelled 给 restore_node
     anchors:
-      - "server/internal/kanban/router_brief_views.go:case NodeRunCancelled:"
+      - 'server/internal/kanban/router_brief_views.go:case RunflowNodeCancelled:'
       - "server/internal/kanban/router_tools_answer.go:全局 running>0 一律拒"
       - "server/internal/kanban/workflow_node_answer.go:别的节点在跑不再挡答复"
 
@@ -24737,8 +24710,8 @@ groups:
     anchors:
       - "server/internal/kanban/workflow_node_status_set.go:SetNodeStatusForRouter"
       - "server/internal/kanban/workflow_node_status_set.go:settableNodeStatuses"
-      - "server/internal/kanban/router_tools_node_status.go:router_set_node_status"
-      - "server/internal/kanban/task_store_workflow_runtime.go:resolvableNodeRunStatuses"
+      - 'server/internal/kanban/router_canonical_surface_test.go:router_set_node_status'
+      - 'server/internal/kanban/task_store_workflow_runtime.go:resolvableRunflowNodeStatuses'
       - "server/internal/kanban/task_store_workflow_events.go:WorkflowEventNodeStatusSet"
       - "server/internal/kanban/router_supervision_actions.go:validateSetNodeStatusAction"
 
@@ -24806,7 +24779,7 @@ groups:
     anchors:
       - "server/internal/kanban/router_tools_node_control.go:router_interrupt_node"
       - "server/internal/kanban/router_tools_node_control.go:router_send_to_node"
-      - "server/internal/kanban/task_store_workflow_send_to_node.go:DeliverActivityToNodeRun"
+      - 'server/internal/kanban/task_store_workflow_send_to_node.go:DeliverActivityToRunflowNode'
       - "server/internal/kanban/workflow_runtime_router_cancel.go:InterruptWorkflowNodeForRouter"
       - "server/internal/kanban/activity_route_send_interrupt.go:applyRouteSendToNode"
       - "server/internal/kanban/activity_service_ports.go:ActivityNodeInterrupter"
@@ -24851,8 +24824,8 @@ groups:
       - 'server/internal/kanban/workflow_acceptance.go:AcceptanceSelfReport              AcceptanceEvidenceClass = "self_report"'
       - 'server/internal/kanban/router_supervision.go:UnverifiedNodes   []SupervisionNodeState `json:"unverified_nodes,omitempty"`'
       - 'server/internal/kanban/router_tools_node_status.go:obs.FailedNodes, obs.UnverifiedNodes}'
-      - 'server/internal/kanban/workflow_node_status_set.go:ConfirmWorkflowNodeRunVerified'
-      - 'server/internal/kanban/task_store_workflow_runtime.go:func (s *TaskStore) ConfirmWorkflowNodeRunVerified('
+      - 'server/internal/kanban/workflow_node_status_set.go:ConfirmRunflowNodeVerified'
+      - 'server/internal/kanban/task_store_workflow_runtime.go:func (s *TaskStore) ConfirmRunflowNodeVerified('
       - 'server/internal/kanban/task_store_workflow_events.go:WorkflowEventNodeVerified = "node_verified"'
       - 'server/internal/kanban/router_brief_node_actions.go:if unverified {'
 
@@ -24994,14 +24967,14 @@ groups:
       - server/internal/kanban/workflow_node_harness_drop_test.go
       - server/internal/kanban/router_event_harness_drop_test.go
     anchors:
-      - 'server/internal/kanban/task_store_migrate.go:func (s *TaskStore) dropWorkflowNodeRunHarness() error {'
+      - 'server/internal/kanban/task_store_migrate_columns.go:func (s *TaskStore) dropRunflowNodeHarness() error {'
       - 'server/internal/kanban/workflow_validate.go:func validateNoHarnessParam(d WorkflowDefinition) error {'
       - 'server/internal/kanban/workflow_node_executor.go:func WorkflowNodeAgentProfileOf(node WorkflowNode) WorkflowNodeAgentProfile {'
       - 'server/internal/kanban/router_brief_views.go:status := effectiveNodeStatus(node.ID, run.NodeStates, latest[node.ID])'
       - 'server/internal/kanban/router_brief_views.go:status := effectiveNodeStatus(node.ID, run.NodeStates, row.status)'
-      - 'server/internal/kanban/workflow_node_answer.go:latestNodeRunOf(runs, nr.NodeID)'
-      - 'server/internal/kanban/router_tools_answer.go:case run.NodeStates[nr.NodeID] == NodeRunCancelled:'
-      - 'server/internal/kanban/service_user_turn.go:func waitingHumanGate(run *WorkflowRun, nodeRuns []NodeRun) (string, bool) {'
+      - 'server/internal/kanban/workflow_node_answer.go:latestRunflowNodeOf(runs, nr.NodeID)'
+      - 'server/internal/kanban/router_tools_answer.go:case run.NodeStates[nr.NodeID] == RunflowNodeCancelled:'
+      - 'server/internal/kanban/service_user_turn.go:func waitingHumanGate(run *Runflow, runflowNodes []RunflowNode) (string, bool) {'
       - 'server/internal/kanban/router_node_reconcile.go:func (s *Service) ReconcileNodeStateForRouter('
       - 'server/internal/kanban/router_tools_node_reconcile.go:Name:        "router_reconcile_node",'
       - 'server/internal/kanban/task_store_workflow_comments_queue.go:func (s *TaskStore) WithdrawWorkflowComment('
@@ -25019,7 +24992,7 @@ groups:
       - 'internal/dispatch/manifest.go:var agentManifests = map[string]Manifest{"claude": claudeManifest, "codex": codexManifest}'
       - 'server/internal/kanban/workflow_node_session_selection.go:func effectiveWorkflowSessionStrategy('
       - 'server/internal/kanban/workflow_runtime_node_admin.go:if err := validateWorkflowNodeModel(profile, "", nodeID); err != nil {'
-      - "server/internal/kanban/task_store.go:UPDATE workflow_node_runs SET session_key = ''"
+      - 'server/internal/kanban/task_store.go:UPDATE runflow_nodes SET session_key = '''''
       - 'server/internal/kanban/router_supervision_tools.go:"session_mode": map[string]any'
 
   # ── Router / Workflow 生命周期职责收敛 ──────────────────────────────
@@ -25076,7 +25049,7 @@ groups:
     anchors:
       - 'server/internal/kanban/workflow_runtime.go:type workflowDrive struct {'
       - 'server/internal/kanban/router_event_lifecycle.go:func (s *RouterStore) ClaimEvent('
-      - 'server/internal/kanban/workflow_recovery.go:func (s *Service) recoverWorkflowRunsOnStartup('
+      - 'server/internal/kanban/workflow_recovery.go:func (s *Service) recoverRunflowsOnStartup('
       - 'server/internal/kanban/service_completion_verifier.go:func (s *Service) reconcileVerifyingCompletions('
       - 'server/internal/kanban/worktree_finish.go:func (s *Service) FinishTaskWorktree('
       - 'server/internal/kanban/router_action_authority.go:var routerActionAuthorities = map[RouterActionKind]RouterActionAuthority{'
@@ -25086,8 +25059,8 @@ groups:
       - 'server/internal/agentgw/approvals_exec.go:func (s *ApprovalStore) RecoverInterruptedExecutions(ctx context.Context) (int64, error) {'
       - 'server/internal/kanban/service_completion.go:if isTerminalStatus(task.Status) {'
       - 'server/internal/kanban/workflow_start_failure.go:func (s *Service) failWorkflowNodeBeforeStart('
-      - 'server/internal/kanban/workflow_node_capability.go:if agent := strings.TrimSpace(nodeRun.Agent); agent != "" {'
-      - 'server/internal/kanban/workflow_comments.go:delivery := nodeRun'
+      - 'server/internal/kanban/workflow_node_capability.go:if agent := strings.TrimSpace(runflowNode.Agent); agent != "" {'
+      - 'server/internal/kanban/workflow_comments.go:delivery := runflowNode'
       - 'server/internal/kanban/task_store_session_lookup.go:FROM router_sessions'
       - 'server/internal/kanban/router_action_authority.go:func (s *ActivityService) requestRouterActionApproval('
       - 'server/internal/agentgw/approvals_decision.go:func migrateApprovalDecisionID(db *sql.DB) error {'
@@ -25315,6 +25288,9 @@ groups:
       - server/internal/kanban/router_tools_facts.go
       - server/internal/kanban/router_tools_worktree_manage.go
       - server/internal/kanban/testdata/router_surface.json
+      # tlsutil/cert.go 是 649270e6 改名提交顺带的 gofmt 对齐（无行为变化），
+      # 登记以免覆盖门禁误报未覆盖 delta。
+      - server/internal/tlsutil/cert.go
     tests:
       - server/internal/kanban/workflow_session_strategy_test.go
       - server/internal/kanban/workflow_run_session_test.go
@@ -25332,6 +25308,10 @@ groups:
       - server/internal/api/usecase/session_delivery_test.go
       - server/internal/api/workflow_queue_recovery_test.go
       - server/internal/session/manager_deliveries_test.go
+      # 7b1726bd / 17e5704a（Scope: G-WTQ）新增回归：注册表移除不重建已删配置目录、
+      # 非 Git 目录扫描不触发 rev-parse 错误日志。
+      - server/internal/fs/registry_remove_missing_dir_test.go
+      - server/internal/gitview/gitview_nongit_probe_test.go
       - server/internal/kanban/router_s1_lifecycle_test.go
       - server/internal/kanban/router_journey_scenario5_test.go
       - server/internal/testutil/kanbantemplate_test.go
