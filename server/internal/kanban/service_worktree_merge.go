@@ -250,21 +250,23 @@ func (s *Service) AutoMergeWorktree(ctx context.Context, in AutoMergeWorktreeInp
 }
 
 // handleAutoMergeError 把 MergeBranch 的失败翻译成 registry 状态：
-// 冲突 → needs_user + activity；脏 → 原样返回（调用方先清主 checkout）；
+// 冲突 → needs_user + 任务时间线冲突事件；脏 → 原样返回（调用方先清主 checkout）；
 // 其它 → 原样返回（不翻状态，下次可重跑）。
 func (s *Service) handleAutoMergeError(ctx context.Context, store *TaskStore, task Task, entry WorktreeEntry, mergeErr error) (AutoMergeWorktreeResult, error) {
 	var conflict gitview.MergeConflict
 	if errors.As(mergeErr, &conflict) {
 		conflictFiles := conflict.ConflictFiles
+		// priorState 守住幂等：已经是 needs_user 的树不再刷一条重复冲突事件。
+		priorState := entry.State
 		updated, err := store.UpdateWorktreeEntryState(ctx, task.ID, entry.WorktreeID,
 			WorktreeStateNeedsUser, "", conflictFiles, conflict.Output)
 		if err != nil {
 			return AutoMergeWorktreeResult{}, err
 		}
-		// merge_conflict activity（WP-01 留言板时间线）+ 卡片 last_error。
-		// 两者都 best-effort：activity 失败不吞掉冲突本身（registry 已记）。
-		if _, err := store.InsertMergeConflictActivity(ctx, task.ID, entry.WorktreeID, entry.Branch, strings.Join(conflictFiles, ", ")); err != nil {
-			// activity 表不存在（库未迁 comments）时不致命：registry needs_user 仍在。
+		// 冲突事件（任务时间线）+ 卡片 last_error。两者都 best-effort：
+		// 事件失败不吞掉冲突本身（registry needs_user 已记全冲突现场）。
+		if err := store.RecordMergeConflictEvent(ctx, task.ID, entry.WorktreeID, entry.Branch,
+			conflictFiles, conflict.Output, priorState); err != nil {
 			_ = err
 		}
 		_ = s.recordTaskError(ctx, store, task, "worktree "+entry.WorktreeID+" 合并冲突，需人工处理")

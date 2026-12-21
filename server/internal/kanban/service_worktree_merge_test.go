@@ -176,19 +176,26 @@ func TestAutoMergeWorktreeConflictKeepsBranches(t *testing.T) {
 	if len(entry.ConflictFiles) != 1 {
 		t.Fatalf("conflict files not persisted: %+v", entry.ConflictFiles)
 	}
-	// merge_conflict activity 落库（留言板时间线）
+	// 冲突落任务时间线（task_events）；卡片提醒来自 tasks.last_error。活动流零行。
+	events, err := store.ListEvents(ctx, detail.Task.ID)
+	if err != nil {
+		t.Fatalf("ListEvents: %v", err)
+	}
+	conflictEvent := TaskEvent{}
+	for _, event := range events {
+		if event.Type == WorktreeMergeConflictEventType {
+			conflictEvent = event
+		}
+	}
+	if conflictEvent.ID == "" {
+		t.Fatalf("merge conflict event missing: %+v", events)
+	}
 	acts, err := store.ListActivities(ctx, detail.Task.ID)
 	if err != nil {
 		t.Fatalf("ListActivities: %v", err)
 	}
-	found := false
-	for _, a := range acts {
-		if a.Type == ActivityTypeMergeConflict {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("merge_conflict activity missing: %+v", acts)
+	if len(acts) != 0 {
+		t.Fatalf("merge conflict must not write activity rows, got %+v", acts)
 	}
 	// 两分支 + worktree 都保留
 	if out := gitForTest(t, mainDir, "branch", "--list", "agent/a"); strings.TrimSpace(out) == "" {

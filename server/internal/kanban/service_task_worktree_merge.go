@@ -103,11 +103,15 @@ func (s *Service) handleTaskWorktreeMergeError(ctx context.Context, store *TaskS
 	if errors.As(mergeErr, &conflict) {
 		// 主 worktree 的 registry 行（node_run_id 空）存在时一并标 needs_user；
 		// 老任务没有这行也不影响合并冲突本身的可见性。
+		// priorState 守住幂等：已经是 needs_user 不再刷重复事件。
+		priorState := ""
 		if entry, err := store.GetWorktreeEntry(ctx, task.ID, branch); err == nil {
+			priorState = entry.State
 			_, _ = store.UpdateWorktreeEntryState(ctx, task.ID, entry.WorktreeID,
 				WorktreeStateNeedsUser, "", conflict.ConflictFiles, conflict.Output)
 		}
-		_, _ = store.InsertMergeConflictActivity(ctx, task.ID, branch, branch, strings.Join(conflict.ConflictFiles, ", "))
+		_ = store.RecordMergeConflictEvent(ctx, task.ID, branch, branch,
+			conflict.ConflictFiles, conflict.Output, priorState)
 		_ = s.recordTaskError(ctx, store, task, "任务 worktree "+branch+" 合并回主分支冲突，需人工处理")
 		return &MergeConflictError{WorktreeID: branch, ConflictFiles: conflict.ConflictFiles, Output: conflict.Output}
 	}

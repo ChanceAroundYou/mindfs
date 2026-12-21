@@ -223,41 +223,51 @@ func (s *TaskStore) UpdateWorktreeEntryState(ctx context.Context, taskID, worktr
 	return s.GetWorktreeEntry(ctx, taskID, worktreeID)
 }
 
-// InsertMergeConflictActivity 往 WP-01 的 task_activities 插一行 merge_conflict。
-// 只插 activity，不建 ContinueRequest（冲突不是新留言，不触发执行）。
-func (s *TaskStore) InsertMergeConflictActivity(ctx context.Context, taskID, worktreeID, branch, detail string) (TaskActivity, error) {
+// WorktreeMergeConflictEventType 是合并冲突在任务时间线上的事件类型。
+const WorktreeMergeConflictEventType = "worktree_merge_conflict"
+
+// RecordMergeConflictEvent 把一次合并冲突落到任务时间线（task_events），结构化
+// 保留冲突文件与 git 输出。活动流已退役，冲突不再是活动行。
+//
+// 冲突的现场与结论仍由 registry 承担：task_worktrees 的 needs_user 状态带
+// conflict_files_json / conflict_output，任务卡由 tasks.last_error 提醒。这条
+// 事件只补「什么时候撞的、撞了哪些文件」的可读时间线。
+//
+// priorState 用来守住幂等：只有在 registry 刚从别的状态翻进 needs_user 时才记
+// 一行，同一棵树的重复冲突不再刷屏。
+func (s *TaskStore) RecordMergeConflictEvent(ctx context.Context, taskID, worktreeID, branch string, conflictFiles []string, output, priorState string) error {
 	taskID = strings.TrimSpace(taskID)
 	if taskID == "" {
-		return TaskActivity{}, errors.New("task id required")
+		return errors.New("task id required")
 	}
+	// task 不存在就拒绝，不在 task_events 里留孤儿行。
 	if _, err := s.GetTask(ctx, taskID); err != nil {
-		return TaskActivity{}, err
+		return err
 	}
-	now := s.now().UTC()
+	if priorState == WorktreeStateNeedsUser {
+		return nil
+	}
 	body := "worktree " + strings.TrimSpace(worktreeID)
 	if b := strings.TrimSpace(branch); b != "" {
 		body += "（分支 " + b + "）"
 	}
 	body += " 合并冲突，需人工处理"
-	if d := strings.TrimSpace(detail); d != "" {
-		body += "：" + d
+	payload := map[string]any{
+		"worktree_id":    strings.TrimSpace(worktreeID),
+		"branch":         strings.TrimSpace(branch),
+		"conflict_files": conflictFiles,
+		"message":        body,
 	}
-	act := TaskActivity{
-		ID:        newID("merge_conflict"),
+	if d := strings.TrimSpace(output); d != "" {
+		payload["output"] = d
+	}
+	return s.AddEvent(ctx, TaskEvent{
+		ID:        newID("event"),
 		TaskID:    taskID,
-		Type:      ActivityTypeMergeConflict,
-		Author:    "system",
-		Role:      "system",
-		Body:      body,
-		CreatedAt: now,
-	}
-	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO task_activities (id, task_id, type, author, role, body, workflow_choice, workflow_version_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		act.ID, act.TaskID, act.Type, act.Author, act.Role, act.Body, CommentWorkflowChoiceEmpty, "", now.Format(time.RFC3339Nano))
-	if err != nil {
-		return TaskActivity{}, err
-	}
-	return act, nil
+		Type:      WorktreeMergeConflictEventType,
+		Payload:   eventPayload(payload),
+		CreatedAt: s.now().UTC(),
+	})
 }
 
 var errWorktreeEntryNotFound = sql.ErrNoRows

@@ -3,8 +3,8 @@ package kanban
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
-	"strings"
 	"testing"
 )
 
@@ -189,36 +189,66 @@ func TestWorktreeRegistryReferenceCount(t *testing.T) {
 	}
 }
 
-func TestMergeConflictActivityInsert(t *testing.T) {
+// 冲突落任务时间线：结构化事件带 worktree/文件/git 输出，不建留言请求，
+// 且新运行时不再产生活动行。重复冲突由 priorState 守住幂等。
+func TestMergeConflictEventRecordsTimelineOnce(t *testing.T) {
 	ctx := context.Background()
 	svc, root := newTestService(t, nil)
-	store, _ := svc.taskStore(root.ID)
+	store, err := svc.taskStore(root.ID)
+	if err != nil {
+		t.Fatalf("taskStore: %v", err)
+	}
 	d, err := svc.CreateTask(ctx, CreateTaskInput{RootID: root.ID, Input: "x"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	act, err := store.InsertMergeConflictActivity(ctx, d.Task.ID, "agent/a", "agent/a", "note.txt")
+	if err := store.RecordMergeConflictEvent(ctx, d.Task.ID, "agent/a", "agent/a",
+		[]string{"note.txt"}, "CONFLICT (content)", WorktreeStateActive); err != nil {
+		t.Fatalf("RecordMergeConflictEvent: %v", err)
+	}
+	// 同一棵树已经是 needs_user：不再刷第二条。
+	if err := store.RecordMergeConflictEvent(ctx, d.Task.ID, "agent/a", "agent/a",
+		[]string{"note.txt"}, "CONFLICT (content)", WorktreeStateNeedsUser); err != nil {
+		t.Fatalf("RecordMergeConflictEvent(idempotent): %v", err)
+	}
+
+	events, err := store.ListEvents(ctx, d.Task.ID)
 	if err != nil {
-		t.Fatalf("InsertMergeConflictActivity: %v", err)
+		t.Fatalf("ListEvents: %v", err)
 	}
-	if act.Type != ActivityTypeMergeConflict {
-		t.Fatalf("type = %q, want merge_conflict", act.Type)
+	var conflict TaskEvent
+	count := 0
+	for _, event := range events {
+		if event.Type == WorktreeMergeConflictEventType {
+			conflict = event
+			count++
+		}
 	}
-	if !strings.Contains(act.Body, "agent/a") || !strings.Contains(act.Body, "note.txt") {
-		t.Fatalf("body = %q, want worktree + files", act.Body)
+	if conflict.ID == "" {
+		t.Fatalf("merge conflict event not in timeline: %+v", events)
 	}
-	acts, err := store.ListActivities(ctx, d.Task.ID)
+	if count != 1 {
+		t.Fatalf("merge conflict events = %d, want 1", count)
+	}
+	var payload struct {
+		WorktreeID    string   `json:"worktree_id"`
+		ConflictFiles []string `json:"conflict_files"`
+		Output        string   `json:"output"`
+	}
+	if err := json.Unmarshal([]byte(conflict.Payload), &payload); err != nil {
+		t.Fatalf("conflict payload: %v", err)
+	}
+	if payload.WorktreeID != "agent/a" || len(payload.ConflictFiles) != 1 ||
+		payload.ConflictFiles[0] != "note.txt" || payload.Output != "CONFLICT (content)" {
+		t.Fatalf("conflict payload = %+v, want worktree/files/output", payload)
+	}
+
+	activities, err := store.ListActivities(ctx, d.Task.ID)
 	if err != nil {
 		t.Fatalf("ListActivities: %v", err)
 	}
-	found := false
-	for _, a := range acts {
-		if a.Type == ActivityTypeMergeConflict && a.ID == act.ID {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("merge_conflict activity not in timeline: %+v", acts)
+	if len(activities) != 0 {
+		t.Fatalf("merge conflict must not write activity rows, got %+v", activities)
 	}
 	// 不建 ContinueRequest：冲突不是新留言
 	reqs, err := store.ListContinueRequests(ctx, d.Task.ID)
@@ -229,7 +259,7 @@ func TestMergeConflictActivityInsert(t *testing.T) {
 		t.Fatalf("conflict must not create continue requests: %d", len(reqs))
 	}
 	// 不存在 task 拒绝
-	if _, err := store.InsertMergeConflictActivity(ctx, "nope", "w", "w", ""); err == nil {
-		t.Fatal("missing task must be rejected")
+	if err := store.RecordMergeConflictEvent(ctx, "nope", "w", "w", nil, "", WorktreeStateActive); err == nil {
+		t.Fatal("missing task id must be rejected")
 	}
 }
