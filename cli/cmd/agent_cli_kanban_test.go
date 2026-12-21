@@ -133,13 +133,9 @@ func TestCLITaskSubcommandWiring(t *testing.T) {
 		{"overview", "--root", "mindfs"},
 		{"create", "fix", "the", "bug", "--name", "fix-bug", "--worktree", "--root", "mindfs"},
 		{"start", "task_1", "--root", "mindfs", "--reason", "go"},
-		{"pause", "task_1", "--root", "mindfs"},
-		{"resume", "task_1", "--root", "mindfs"},
 		{"complete", "task_1", "--root", "mindfs"},
 		{"cancel", "task_1", "--root", "mindfs"},
-		{"terminate", "task_1", "--root", "mindfs"},
 		{"delete", "task_1", "--root", "mindfs"},
-		{"activities", "task_1", "--root", "mindfs"},
 		{"decisions", "task_1", "--root", "mindfs"},
 		{"router-transcript", "task_1", "--root", "mindfs"},
 	}
@@ -157,13 +153,9 @@ func TestCLITaskSubcommandWiring(t *testing.T) {
 		{"GET", "/local/api/agent/tasks/overview", "root=mindfs", nil},
 		{"POST", "/local/api/agent/tasks", "", nil},
 		{"POST", "/local/api/agent/tasks/task_1/start", "root=mindfs", nil},
-		{"POST", "/local/api/agent/tasks/task_1/pause", "root=mindfs", nil},
-		{"POST", "/local/api/agent/tasks/task_1/resume", "root=mindfs", nil},
 		{"POST", "/local/api/agent/tasks/task_1/complete", "root=mindfs", nil},
 		{"POST", "/local/api/agent/tasks/task_1/cancel", "root=mindfs", nil},
-		{"POST", "/local/api/agent/tasks/task_1/terminate", "root=mindfs", nil},
 		{"DELETE", "/local/api/agent/tasks/task_1", "root=mindfs", nil},
-		{"GET", "/local/api/agent/tasks/task_1/activities", "root=mindfs", nil},
 		{"GET", "/local/api/agent/tasks/task_1/router-decisions", "root=mindfs", nil},
 		{"GET", "/local/api/agent/tasks/task_1/router-session/transcript", "root=mindfs", nil},
 	}
@@ -176,7 +168,7 @@ func TestCLITaskSubcommandWiring(t *testing.T) {
 			t.Errorf("hit[%d].query=%q want node=fn passthrough", i, got.query)
 		}
 		// verbs 的 root 走请求体（{"root_id",...}），其余走 query。
-		if i >= 4 && i <= 9 {
+		if i >= 4 && i <= 6 {
 			if got.body["root_id"] != "mindfs" {
 				t.Errorf("hit[%d].body=%v want root_id=mindfs", i, got.body)
 			}

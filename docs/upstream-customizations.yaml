@@ -23739,18 +23739,20 @@ groups:
       - 'server/internal/agent/acp/process_lifecycle.go:McpServers: buildMindFSMCPServers(p.mcpAddr, p.mcpCommand),'
       - 'server/internal/agent/acp/process_lifecycle.go:strings.TrimSpace(env["MINDFS_ADDR"])'
   - id: G-YR
-    title: "MCP 精选最小工具集：session/schedule/node/root，澄清 cancel 与 terminate 分工"
+    title: "MCP 精选最小工具集：session/schedule/node/root，任务收敛到 4 状态且 cancel 唯一收成终态"
     kind: feature
-    symptom: "MCP 工具面只有任务与 workflow，查不了会话、发不了会话消息、列不了或触发不了定时任务、看不到节点与项目根；task_cancel 描述把 cancel 与 terminate 混在一起，agent 容易把「只停当前这轮」误当成「取消整个任务」。"
-    why: "MindFS 精选最小 MCP 工具集：在 task_*/workflow_*/dispatch 之外补 session_list/get/send、schedule_list/run、node_list、root_list，全部走本地 /local/api/agent 网关并带 root/node 作用域；同时在 task_cancel 工具描述与 CLI usage 写清 cancel（任务收成终态 cancelled，已结束不可继续）与 terminate（只停当前轮、任务回 waiting_user 等用户接话、旧现场保留为证据）的分工。二者不是重复定义、不能合并。合上游若丢这些工具、或把 cancel/terminate 当冗余合并，MCP 能力面与 agent 的取消判断都会回退。"
+    symptom: "MCP 工具面只有任务与 workflow，查不了会话、发不了会话消息、列不了或触发不了定时任务、看不到节点与项目根；任务语义残留 paused/pause/resume/terminate 与人工门 gate，agent 容易把 cancel 当成可恢复的「暂停」，或试图代答审批。"
+    why: "MindFS 精选最小 MCP 工具集：在 task_*/workflow_*/dispatch 之外补 session_list/get/send、schedule_list/run、node_list、root_list，全部走本地 /local/api/agent 网关并带 root/node 作用域。2026-12-19 重构最终契约（计划 S10）：任务只有 pending/running/success/cancelled，没有 paused；cancel 是唯一收成终态 cancelled 的取消，终态恢复由用户在 UI/CLI 执行，Router 不能自行取消、只能建议；提问与审批统一为 PendingAsk（用户在 UI 回答），CLI 删除 gate/activities/pause/resume/terminate。合上游若丢这些工具，或把 pause/terminate/gate 语义带回 CLI/MCP 描述，任务状态模型与 agent 的取消判断都会回退。"
     files:
       - cli/cmd/agent_cli_mcp.go
       - cli/cmd/agent_cli_task.go
+      - cli/cmd/agent_cli_permission_matrix_test.go
     tests:
       - cli/cmd/agent_cli_mcp_test.go
+      - cli/cmd/agent_cli_permission_matrix_test.go
     anchors:
       - 'cli/cmd/agent_cli_mcp.go:func (m *mcpToolset) sessionSend(ctx context.Context, args map[string]any) (any, error) {'
-      - 'cli/cmd/agent_cli_task.go:cancel 与 pause 不同：cancel 把任务收成终态 cancelled'
+      - 'cli/cmd/agent_cli_task.go:任务只有 4 个状态：pending / running / success / cancelled，没有 paused。'
   - id: G-YS
     title: "内嵌 Skill 收敛到 mindfs-core，删除 4 个域 skill"
     kind: trim
