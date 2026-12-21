@@ -107,38 +107,6 @@ func (h *HTTPHandler) handleTaskRunflowEdit(w http.ResponseWriter, r *http.Reque
 	respondJSON(w, http.StatusOK, map[string]any{"ok": true, "revision": revision})
 }
 
-// handleTaskRunflowNodeRetry is the explicit D9 recovery action: it requeues
-// the failed/unknown RunflowNode row in place. It never rewrites the original
-// row's output or the comment that was bound to it.
-func (h *HTTPHandler) handleTaskRunflowNodeRetry(w http.ResponseWriter, r *http.Request) {
-	svc, ok := h.kanbanService(w)
-	if !ok {
-		return
-	}
-	var req struct {
-		RootID string `json:"root_id"`
-		Reason string `json:"reason"`
-	}
-	_ = json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req)
-	if strings.TrimSpace(req.RootID) == "" {
-		respondError(w, http.StatusBadRequest, errInvalidRequest("root_id required"))
-		return
-	}
-	runflowNode, err := svc.RetryWorkflowNode(r.Context(), req.RootID, chi.URLParam(r, "id"), chi.URLParam(r, "runflowNodeID"), req.Reason)
-	if err != nil {
-		switch {
-		case errors.Is(err, kanban.ErrRunflowNodeNotFound):
-			respondError(w, http.StatusNotFound, err)
-		case errors.Is(err, kanban.ErrRunflowNodeNotActionable):
-			respondError(w, http.StatusConflict, err)
-		default:
-			respondError(w, http.StatusBadRequest, err)
-		}
-		return
-	}
-	respondJSON(w, http.StatusOK, map[string]any{"node_run": runflowNode})
-}
-
 // handleTaskMigrateToWorkflow 把一个存量任务显式迁移到 Runflow 引擎。
 //
 // 迁移是单向、显式的用户动作（spec「新旧执行模型互斥」）：成功后该任务的 legacy

@@ -3,9 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -15,7 +13,7 @@ import (
 
 // 一个任务跑过多轮时，运行视图必须能看到每一轮（任务 #87 第 1 条）。
 // 引擎只绑定最新一条非终态 Run，所以端点不能只回那一条：它要按 Run 分组返回
-// 全部轮次（旧的在前），平铺的 node_runs 形状继续保留。
+// 全部轮次（旧的在前），平铺的 runflow_nodes 形状继续保留。
 func TestRunflowNodesListReturnsEveryRound(t *testing.T) {
 	ctx := context.Background()
 	h, svc, rootID := workflowsHandler(t)
@@ -64,14 +62,14 @@ func TestRunflowNodesListReturnsEveryRound(t *testing.T) {
 	nodesPath := "/api/tasks/" + detail.Task.ID + "/runflow/nodes?root_id=" + rootID
 	rec = doReq(t, h, http.MethodGet, nodesPath, "")
 	if rec.Code != http.StatusOK {
-		t.Fatalf("node runs status=%d body=%s", rec.Code, rec.Body.String())
+		t.Fatalf("nodes status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	var out struct {
-		RunflowNodes []kanban.RunflowNode `json:"node_runs"`
+		RunflowNodes []kanban.RunflowNode `json:"runflow_nodes"`
 		Runs         []struct {
 			ID             string               `json:"id"`
 			Status         string               `json:"status"`
-			RunflowNodes   []kanban.RunflowNode `json:"node_runs"`
+			RunflowNodes   []kanban.RunflowNode `json:"runflow_nodes"`
 			WorkflowID     string               `json:"workflow_id"`
 			WorkflowName   string               `json:"workflow_name"`
 			WorkflowSource string               `json:"workflow_source"`
@@ -105,7 +103,7 @@ func TestRunflowNodesListReturnsEveryRound(t *testing.T) {
 	if rn.RunID != round2.ID || rn.NodeID != "a" {
 		t.Fatalf("wire ids = runflow_id=%q graph_node_id=%q", rn.RunID, rn.NodeID)
 	}
-	for _, stale := range []string{`"run_id"`, `"node_run_id"`} {
+	for _, stale := range []string{`"run_id"`, `"node_run_id"`, `"node_runs"`} {
 		if strings.Contains(rec.Body.String(), stale) {
 			t.Fatalf("response still carries old wire name %s: %s", stale, rec.Body.String())
 		}
@@ -137,65 +135,22 @@ func TestRunflowNodesListReturnsEveryRound(t *testing.T) {
 		t.Fatal("missing session history or current key duplicated")
 	}
 	if len(out.RunflowNodes) != 2 {
-		t.Fatalf("flat node_runs = %d, want 2 (shape kept)", len(out.RunflowNodes))
+		t.Fatalf("flat runflow_nodes = %d, want 2 (shape kept)", len(out.RunflowNodes))
 	}
 }
 
-func TestRunflowNodeRetryEndpointReusesNode(t *testing.T) {
+// 计划 §24.4：节点的显式重试不再有 HTTP 接口，恢复动作只由 Router/调度器
+// 通过 Service.RetryWorkflowNode 驱动；旧路由必须已经退出。
+func TestRunflowNodeRetryRouteRemoved(t *testing.T) {
 	h, svc, rootID := workflowsHandler(t)
-	doReq(t, h, http.MethodPost, "/api/workflows", `{"workflow_id":"wf2","author":"agent","graph":`+wfGraphJSON+`}`)
-	doReq(t, h, http.MethodPost, "/api/workflows/wf2/publish", `{"confirmed_revision":"r1","published_by":"user"}`)
-	detail, err := svc.CreateTask(context.Background(), kanban.CreateTaskInput{RootID: rootID, Input: ""}) // empty to avoid triggering background activity goroutine
+	detail, err := svc.CreateTask(context.Background(), kanban.CreateTaskInput{RootID: rootID, Input: ""})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	runner := &fakeWorkflowRunner{sessionKey: "session-retry", errs: []error{errors.New("first attempt failed")}}
-	svc.SetWorkflowNodeRunner(runner)
-	rec := doReq(t, h, http.MethodPost, "/api/tasks/"+detail.Task.ID+"/migrate-workflow", `{"root_id":"`+rootID+`","version":"wf2:v1"}`)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("migrate status=%d body=%s", rec.Code, rec.Body.String())
-	}
-	if err := svc.WaitRunflowIdle(context.Background(), rootID, detail.Task.ID); err != nil {
-		t.Fatalf("wait idle: %v", err)
-	}
-	nodesPath := "/api/tasks/" + detail.Task.ID + "/runflow/nodes?root_id=" + rootID
-	rec = doReq(t, h, http.MethodGet, nodesPath, "")
-	var before struct {
-		RunflowNodes []kanban.RunflowNode `json:"node_runs"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &before); err != nil || len(before.RunflowNodes) != 1 || before.RunflowNodes[0].Status != kanban.RunflowNodeFail {
-		t.Fatalf("pre-retry nodes=%s err=%v", rec.Body.String(), err)
-	}
-	original := before.RunflowNodes[0]
-
-	retryPath := "/api/tasks/" + detail.Task.ID + "/runflow/nodes/" + url.PathEscape(original.ID) + "/retry"
-	rec = doReq(t, h, http.MethodPost, retryPath, `{"root_id":"`+rootID+`","reason":"user_retry"}`)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("retry status=%d body=%s", rec.Code, rec.Body.String())
-	}
-	var retried struct {
-		RunflowNode kanban.RunflowNode `json:"node_run"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &retried); err != nil || retried.RunflowNode.ID != original.ID || retried.RunflowNode.Status != kanban.RunflowNodePending {
-		t.Fatalf("retry must requeue the unique row in place: retried=%s err=%v", rec.Body.String(), err)
-	}
-	if err := svc.WaitRunflowIdle(context.Background(), rootID, detail.Task.ID); err != nil {
-		t.Fatalf("wait retry: %v", err)
-	}
-	rec = doReq(t, h, http.MethodGet, nodesPath, "")
-	var after struct {
-		RunflowNodes []kanban.RunflowNode `json:"node_runs"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &after); err != nil {
-		t.Fatalf("decode nodes: %v", err)
-	}
-	if len(after.RunflowNodes) != 1 || after.RunflowNodes[0].ID != original.ID || after.RunflowNodes[0].Status != kanban.RunflowNodeSuccess || after.RunflowNodes[0].SessionKey != original.SessionKey {
-		t.Fatalf("retry changed identity or failed: %+v", after.RunflowNodes)
-	}
-	// Success requires an explicit reopen.
-	rec = doReq(t, h, http.MethodPost, "/api/tasks/"+detail.Task.ID+"/runflow/nodes/"+url.PathEscape(original.ID)+"/retry", `{"root_id":"`+rootID+`"}`)
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("retry success = %d want 409 body=%s", rec.Code, rec.Body.String())
+	rec := doReq(t, h, http.MethodPost, "/api/tasks/"+detail.Task.ID+"/runflow/nodes/nr-1/retry",
+		`{"root_id":"`+rootID+`","reason":"user_retry"}`)
+	if rec.Code != http.StatusNotFound && rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("legacy retry route status=%d want 404/405 body=%s", rec.Code, rec.Body.String())
 	}
 }
 

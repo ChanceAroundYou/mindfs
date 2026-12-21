@@ -8037,7 +8037,7 @@ groups:
       - 'server/internal/kanban/task_store_workflow_human_gate.go:func (s *TaskStore) DecideWorkflowHumanGate('
       - 'server/internal/api/http_task_pending_ask_answer.go:func (h *HTTPHandler) handleTaskPendingAskAnswer('
       - 'server/internal/api/http_routes.go:r.Post("/api/tasks/{id}/pending-asks/{askId}/answer", h.handleTaskPendingAskAnswer)'
-      - 'server/internal/api/http_routes.go:r.Post("/api/tasks/{id}/runflow/nodes/{runflowNodeID}/retry", h.handleTaskRunflowNodeRetry)'
+      - 'server/internal/api/http_workflow_node_runs_test.go:func TestRunflowNodeRetryRouteRemoved('
       - 'web/src/components/task/RunTimeline.tsx:data-drill-in="comment-run"'
       - 'web/src/components/task/TaskPendingAskCard.tsx:data-testid="task-pending-ask-approve"'
       - 'web/tests/run-timeline-drill-in.test.ts:unknown must never be rendered as success'
@@ -10136,7 +10136,7 @@ groups:
       - web/tests/session-card-name-tooltip.test.ts
     anchors:
       - 'server/internal/api/http_workflow_node_runs.go:type runWithRunflowNodes struct {'
-      - 'server/internal/api/http_workflow_node_runs.go:respondJSON(w, http.StatusOK, map[string]any{"node_runs": flat, "runs": groups})'
+      - 'server/internal/api/http_workflow_node_runs.go:respondJSON(w, http.StatusOK, map[string]any{"runflow_nodes": flat, "runs": groups})'
       - 'server/internal/api/appcontext_workflow.go:name := kanban.WorkflowNodeSessionName(base, exec.Node.Name, exec.UserInput, exec.RunflowNode)'
       - 'server/internal/kanban/workflow_session_name.go:func WorkflowNodeSessionName(base, nodeLabel, userInput string, runflowNode RunflowNode) string {'
       - 'server/internal/kanban/workflow_session_name.go:func RunflowNodeMarker(runflowNode RunflowNode) string {'

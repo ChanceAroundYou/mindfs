@@ -19,7 +19,7 @@ import (
 type runWithRunflowNodes struct {
 	Status string `json:"status"`
 	*kanban.Runflow
-	RunflowNodes   []kanban.RunflowNode        `json:"node_runs"`
+	RunflowNodes   []kanban.RunflowNode        `json:"runflow_nodes"`
 	Trajectory     *kanban.RouterRunProjection `json:"trajectory,omitempty"`
 	WorkflowID     string                      `json:"workflow_id,omitempty"`
 	WorkflowName   string                      `json:"workflow_name,omitempty"`
@@ -122,6 +122,6 @@ func (h *HTTPHandler) handleTaskRunflowNodesGet(w http.ResponseWriter, r *http.R
 		})
 		flat = append(flat, nodes...)
 	}
-	// node_runs 仍保留平铺（旧的取数形状）；runs 是给历史运行视图用的分组。
-	respondJSON(w, http.StatusOK, map[string]any{"node_runs": flat, "runs": groups})
+	// runflow_nodes 是平铺的全部节点行；runs 是给历史运行视图用的分组。
+	respondJSON(w, http.StatusOK, map[string]any{"runflow_nodes": flat, "runs": groups})
 }

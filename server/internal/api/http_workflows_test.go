@@ -228,7 +228,7 @@ func TestRunflowCreateAndEditCAS(t *testing.T) {
 		t.Fatalf("node runs status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	var nodeOut struct {
-		RunflowNodes []kanban.RunflowNode `json:"node_runs"`
+		RunflowNodes []kanban.RunflowNode `json:"runflow_nodes"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &nodeOut); err != nil || len(nodeOut.RunflowNodes) != 1 || nodeOut.RunflowNodes[0].SessionKey != "session-a" {
 		t.Fatalf("bad node runs response %s err=%v", rec.Body.String(), err)
