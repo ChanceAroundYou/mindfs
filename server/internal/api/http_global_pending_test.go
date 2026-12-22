@@ -42,3 +42,14 @@ func TestGlobalPendingApproval(t *testing.T) {
 		t.Fatalf("reject %d %s %v %s", rec.Code, rec.Body, err, got.Status)
 	}
 }
+
+func TestRetiredApprovalRoutes(t *testing.T) {
+	f := newPendingAskAnswerFixture(t)
+	for path, method := range map[string]string{"/api/approvals": "GET", "/api/approvals/id": "GET", "/api/approvals/id/decide": "POST"} {
+		rec := httptest.NewRecorder()
+		f.handler.ServeHTTP(rec, httptest.NewRequest(method, path, nil))
+		if rec.Code != 404 {
+			t.Errorf("%s: %d", path, rec.Code)
+		}
+	}
+}

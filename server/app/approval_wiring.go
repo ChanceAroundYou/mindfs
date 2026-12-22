@@ -43,7 +43,9 @@ func (a approvalCreatorAdapter) CreateTaskApproval(ctx context.Context, in kanba
 		return "", err
 	}
 	if ask.Status == kanban.PendingAskStatusPending {
-		a.app.PendingApprovalChanged(ctx, ask)
+		if err := a.app.NotifyPendingApprovalCreated(ctx, ask); err != nil {
+			log.Printf("[approvals] notice.error id=%s err=%v", ask.ID, err)
+		}
 	}
 	return ask.ID, nil
 }

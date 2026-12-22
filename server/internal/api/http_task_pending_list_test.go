@@ -8,7 +8,7 @@ import (
 )
 
 func TestTaskPendingListOwnerIsolation(t *testing.T) {
-	h, _, _, l, root := setupPendingAskApprovalHTTP(t)
+	h, _, l, root := setupPendingAskApprovalHTTP(t)
 	ctx := context.Background()
 	for id, user := range map[string]string{"a": "acct-1", "b": "acct-1", "foreign": "acct-2"} {
 		mirrorApprovalToPendingAsk(t, ctx, l, id, time.Now().Add(time.Hour), map[string]any{"key": id}, user)

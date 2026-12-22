@@ -51,7 +51,7 @@ func TestApprovalDecideRouteNotExposedOnAgentGateway(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	req := localAgentApprovalReq(t, srv, http.MethodPost, "/local/api/agent/approvals/"+a.ID+"/decide", decisionBody(t, "approve", ""))
+	req := localAgentApprovalReq(t, srv, http.MethodPost, "/local/api/agent/approvals/"+a.ID+"/decide", bytes.NewBufferString(`{"decision":"approve"}`))
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("do: %v", err)
