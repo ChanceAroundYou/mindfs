@@ -22,6 +22,9 @@ const (
 
 	DelayBelowNetSavings = "below-net-savings"
 	DelayBatchInterval   = "batch-interval"
+	// DelayRebuildCost means the net-benefit combination search found no
+	// positive-net combo after charging the estimated cache-prefix rebuild.
+	DelayRebuildCost = "rebuild-cost"
 )
 
 // BatchState is the per-session, per-context-epoch accumulation state for the

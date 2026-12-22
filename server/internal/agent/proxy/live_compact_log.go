@@ -28,13 +28,21 @@ func logLiveCompactFold(token string, result foldResult, gate string, elapsed ti
 }
 
 func liveCompactFoldLine(token string, result foldResult, gate string, elapsed time.Duration) string {
-	return fmt.Sprintf("[live-compact] fold token=%s blocks=%d new_blocks=%d new_tokens=%d sticky_blocks=%d tokens_est=%d bytes=%d skipped=%d archive_errors=%d new_net_tokens=%d sticky_net_tokens=%d pending_net_tokens=%d pending_candidates=%d earliest_modified=%d policy=%s delay=%s reqs_since_commit=%d batch_interval=%d fallback_target=%d gate=%s fold_ms=%d",
+	return fmt.Sprintf("[live-compact] fold token=%s blocks=%d new_blocks=%d new_tokens=%d sticky_blocks=%d tokens_est=%d bytes=%d skipped=%d archive_errors=%d new_net_tokens=%d sticky_net_tokens=%d pending_net_tokens=%d pending_candidates=%d earliest_modified=%d policy=%s delay=%s reqs_since_commit=%d batch_interval=%d fallback_target=%d %s gate=%s fold_ms=%d",
 		ShortToken(token), result.foldedBlocks, result.newBlocks, result.newTokens, result.stickyBlocks,
 		result.foldedTokens, result.foldedBytes, result.skipped, result.archiveFailures,
 		result.newNetTokens, result.stickyNetTokens,
 		result.pendingNetTokens, result.pendingCandidates, result.earliestModified,
 		result.policyReason, result.delayReason, result.requestsSinceCommit,
-		result.batchInterval, result.fallbackTarget, gate, elapsed.Milliseconds())
+		result.batchInterval, result.fallbackTarget,
+		selectionFields(result.selectionStrategy, result.selectionEvaluations, result.selectionMicros,
+			result.estimatedRebuildTokens, result.estimatedRebuildSource, result.estimatedRebuildEarliest, result.estimatedNetBenefitTokens),
+		gate, elapsed.Milliseconds())
+}
+
+func selectionFields(strategy string, evaluations int, micros int64, estimateTokens int, source string, earliest, netBenefit int) string {
+	return fmt.Sprintf("selection=%s selection_evals=%d selection_us=%d est_rebuild=%d est_rebuild_source=%s est_rebuild_earliest=%d est_net_benefit=%d",
+		strategy, evaluations, micros, estimateTokens, source, earliest, netBenefit)
 }
 
 // logLiveCompactProvider writes the per-request observation line for a provider
@@ -66,14 +74,17 @@ func liveCompactProviderLine(token string, gate liveCompactGate, result foldResu
 			missing = "unknown"
 		}
 	}
-	return fmt.Sprintf("[live-compact] provider=responses token=%s gate=%s est=%d actual=%d cached=%d usage_missing=%s growth=%d projected=%d candidates=%d cold=%t cold_reason=%s folded=%t blocks=%d new_blocks=%d new_tokens=%d sticky_blocks=%d saved_bytes=%d skipped=%d archive_errors=%d policy=%s delay=%s new_net_tokens=%d sticky_net_tokens=%d pending_net_tokens=%d pending_candidates=%d earliest_modified=%d reqs_since_commit=%d batch_interval=%d fallback_target=%d window=%d window_emergency=%d %s",
+	return fmt.Sprintf("[live-compact] provider=responses token=%s gate=%s est=%d actual=%d cached=%d usage_missing=%s growth=%d projected=%d candidates=%d cold=%t cold_reason=%s folded=%t blocks=%d new_blocks=%d new_tokens=%d sticky_blocks=%d saved_bytes=%d skipped=%d archive_errors=%d policy=%s delay=%s new_net_tokens=%d sticky_net_tokens=%d pending_net_tokens=%d pending_candidates=%d earliest_modified=%d reqs_since_commit=%d batch_interval=%d fallback_target=%d window=%d window_emergency=%d %s %s",
 		ShortToken(token), gate.decision, gate.est, actual, cached, missing, gate.growth, gate.projected, gate.candidates,
 		gate.cold, gate.coldReason, result.changed(), result.foldedBlocks, result.newBlocks, result.newTokens,
 		result.stickyBlocks, result.foldedBytes, result.skipped, result.archiveFailures,
 		gate.policyReason, gate.delayReason, gate.newNetTokens, gate.stickyNetTokens,
 		gate.pendingNetTokens, gate.pendingCandidates, gate.earliestModified,
 		gate.requestsSinceCommit, gate.batchInterval, gate.fallbackTarget,
-		gate.window, gate.windowEmergencyTokens, planStatsFields(gate.plan))
+		gate.window, gate.windowEmergencyTokens,
+		selectionFields(gate.selectionStrategy, gate.selectionEvaluations, gate.selectionMicros,
+			gate.estimatedRebuildTokens, gate.estimatedRebuildSource, gate.estimatedRebuildEarliest, gate.estimatedNetBenefitTokens),
+		planStatsFields(gate.plan))
 }
 
 // planStatsFields renders the kernel planner's composition of a request body.

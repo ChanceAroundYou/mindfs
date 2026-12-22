@@ -9671,7 +9671,7 @@ groups:
       - 'server/internal/agent/proxy/fold_golden_test.go:const foldGoldenDir = "/tmp/mindfs-fold-golden"'
       - 'server/internal/agent/fold/engine.go:var ErrVerifyFailed = errors.New("live-compact: fold verification failed")'
       - 'server/internal/agent/fold/engine.go:func (e *Engine) Fold(req Request) (Outcome, error) {'
-      - 'server/internal/agent/fold/engine.go:func verifyConversation(before *Conversation, folded []byte, adapter Adapter) error {'
+      - 'server/internal/agent/fold/engine_helpers.go:func verifyConversation(before *Conversation, folded []byte, adapter Adapter) error {'
       - 'server/internal/agent/fold/gate.go:func DecideBudget(cfg Config, est Estimate, cold bool, coldReason string, current int, largeBlock bool) (Budget, Decision) {'
       - 'server/internal/agent/fold/plan.go:func PlanCandidates(body []byte, conv *Conversation, cfg Config, commits *Commits) []Candidate {'
       - 'server/internal/agent/fold/plan.go:func largestPart(parts []Span) Span {'
@@ -13269,7 +13269,7 @@ groups:
       - 'server/internal/agent/proxy/live_compact_fold_request.go:st.calibrationReset = false'
       - 'server/internal/agent/proxy/provider_route.go:fold.UsageMissingUpstreamUnreachable,'
       - 'server/internal/agent/proxy/provider_route.go:usage.MissingReason = missingReason'
-      - 'server/internal/agent/proxy/live_compact_ledger.go:UsageMissingReason:      usage.MissingReason,'
+      - 'server/internal/agent/proxy/live_compact_ledger.go:UsageMissingReason:             usage.MissingReason,'
       - 'server/internal/agent/proxy/live_compact_ledger.go:MissingReason: fold.UsageMissingNoUsageBlock,'
       - 'server/internal/agent/proxy/live_compact_log.go:usage_missing=%s'
       - 'server/internal/agent/proxy/live_compact_log.go:plan_unaccounted_bytes=%d'
@@ -25367,3 +25367,42 @@ groups:
       - 'server/internal/agent/proxy/live_compact_usage_tracking.go:func (s *Server) recordProxyResponseUsage('
       - 'server/internal/agent/proxy/live_compact_phase1_test.go:func TestPhase1ProxyMessagesAccumulationIntervalAndLedger(t *testing.T) {'
       - 'server/internal/agent/fold/offline_compare_test.go:func TestOfflinePolicyComparison(t *testing.T) {'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-WTT
+    title: "Live Compact 第二期：缓存前缀重建估算与净收益组合选择"
+    kind: feature
+    symptom: "普通热缓存折叠只看候选累计净节省，不看修改最早候选导致的缓存前缀重建成本；较早修改可能选了实际净收益更差的组合，账本也无法区分重建成本估算与真实观测。"
+    why: "MindFS live compact 的 fold 引擎与代理诊断是 fork 定制；二期必须保留按最早修改位置和已有 usage 估算重建量、确定性后缀组合选择（重叠后缀只计一次）、无可靠数据/非热策略回退一期以及预览/执行共享选择，合上游时丢失会退回盲选或重复计成本。"
+    files:
+      - server/internal/agent/fold/adapter.go
+      - server/internal/agent/fold/config.go
+      - server/internal/agent/fold/engine.go
+      - server/internal/agent/fold/engine_helpers.go
+      - server/internal/agent/fold/ledger.go
+      - server/internal/agent/fold/policy.go
+      - server/internal/agent/fold/preview.go
+      - server/internal/agent/fold/select.go
+      - server/internal/agent/proxy/live_compact.go
+      - server/internal/agent/proxy/live_compact_fold_request.go
+      - server/internal/agent/proxy/live_compact_gate_view.go
+      - server/internal/agent/proxy/live_compact_ledger.go
+      - server/internal/agent/proxy/live_compact_log.go
+      - docs/archive/plans/2026-12-23-live-compact-phase2.md
+      - docs/plans/PLAN_HISTORY.md
+      - docs/upstream-customizations.yaml
+    tests:
+      - server/internal/agent/fold/phase2_engine_test.go
+      - server/internal/agent/fold/offline_phase2_test.go
+      - server/internal/agent/proxy/live_compact_phase2_test.go
+    anchors:
+      - 'server/internal/agent/fold/select.go:func selectCandidates('
+      - 'server/internal/agent/fold/select.go:func estimateRebuildTokens('
+      - 'server/internal/agent/fold/select.go:func selectNetBenefit('
+      - 'server/internal/agent/fold/engine.go:EstimatedNetBenefitTokens'
+      - 'server/internal/agent/fold/ledger.go:EstimatedRebuildTokens'
+      - 'server/internal/agent/proxy/live_compact_ledger.go:ObservedRebuildTokens'
+      - 'server/internal/agent/fold/phase2_engine_test.go:func TestPhase2SelectsNetBenefitSuffixAndCountsRebuildOnce('
+      - 'server/internal/agent/fold/offline_phase2_test.go:func TestOfflinePhase2Comparison('
+      - 'server/internal/agent/proxy/live_compact_phase2_test.go:func TestPhase2ProxyMessagesLedgerEstimateVsObserved('

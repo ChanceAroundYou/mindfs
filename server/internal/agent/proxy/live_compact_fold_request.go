@@ -174,16 +174,18 @@ func (s *Server) foldSession(token string) *fold.Session {
 		st.live.batch = fold.NewBatchState(st.live.compactionEpoch, commits.Len() > 0)
 	}
 	return &fold.Session{
-		Commits:         commits,
-		PendingColdFold: st.live.pendingColdFold,
-		CompactedAt:     st.live.pendingColdFoldAt,
-		LastUsageAt:     st.live.lastUsageAt,
-		NoReadStreak:    st.live.noReadStreak,
-		LastContext:     st.live.lastContext,
-		CacheUnknown:    st.live.cacheUnknown,
-		ContextEpoch:    st.live.compactionEpoch,
-		Batch:           st.live.batch,
-		PrefixWarned:    st.live.prefixWarned,
+		Commits:           commits,
+		PendingColdFold:   st.live.pendingColdFold,
+		CompactedAt:       st.live.pendingColdFoldAt,
+		LastUsageAt:       st.live.lastUsageAt,
+		NoReadStreak:      st.live.noReadStreak,
+		LastContext:       st.live.lastContext,
+		LastCacheRead:     st.live.lastCacheRead,
+		LastCacheCreation: st.live.lastCacheCreation,
+		CacheUnknown:      st.live.cacheUnknown,
+		ContextEpoch:      st.live.compactionEpoch,
+		Batch:             st.live.batch,
+		PrefixWarned:      st.live.prefixWarned,
 	}
 }
 
