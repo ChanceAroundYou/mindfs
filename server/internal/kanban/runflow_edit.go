@@ -353,11 +353,28 @@ func pendingConditionRecompute(run *Runflow) bool {
 func (s *TaskStore) saveEditedRun(ctx context.Context, run *Runflow, old WorkflowDefinition, rows []RunflowNode, busy func(string) bool) error {
 	latest := latestTopLevelStatuses(rows)
 	changed := editedRunflowNodeIDs(old, run.Graph)
+	newNodeIDs := make(map[string]bool, len(run.Graph.Nodes))
+	for _, n := range run.Graph.Nodes {
+		newNodeIDs[n.ID] = true
+	}
+	var removedNodeIDs []string
+	for _, n := range old.Nodes {
+		if !newNodeIDs[n.ID] {
+			removedNodeIDs = append(removedNodeIDs, n.ID)
+		}
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	for _, nodeID := range removedNodeIDs {
+		if _, err := s.MessageQueueTx(tx).ClearTarget(ctx, MessageTarget{
+			TaskID: run.TaskID, Kind: MessageTargetNode, RunflowID: run.ID, NodeID: nodeID,
+		}); err != nil {
+			return err
+		}
+	}
 	for _, node := range run.Graph.Nodes {
 		n, ok := latest[node.ID]
 		if !ok || !changed[node.ID] || node.Kind != NodeKindAgent || !runflowEditReopenable(n) {

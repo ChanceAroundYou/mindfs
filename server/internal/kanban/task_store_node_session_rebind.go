@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -16,17 +17,17 @@ import (
 // （id + gen + binding_version + 状态口径）即全部护栏。只改 session_key
 // 一行事实，不动节点投影、不自动续跑。
 func (s *TaskStore) RebindWorkflowNodeSession(ctx context.Context, runflowNode RunflowNode, sessionKey string) error {
-	return s.rebindWorkflowNodeSession(ctx, runflowNode, sessionKey, "", false)
+	return s.rebindWorkflowNodeSession(ctx, runflowNode, sessionKey, "", false, false)
 }
 
 // RebindWorkflowNodeSessionForRouter is the explicit user/Router switch path.
 // It also accepts a running row after the caller has interrupted that turn;
 // late results from the old session are rejected by the session_key CAS.
 func (s *TaskStore) RebindWorkflowNodeSessionForRouter(ctx context.Context, runflowNode RunflowNode, sessionKey, reason string, allowRunning bool) error {
-	return s.rebindWorkflowNodeSession(ctx, runflowNode, sessionKey, reason, allowRunning)
+	return s.rebindWorkflowNodeSession(ctx, runflowNode, sessionKey, reason, allowRunning, true)
 }
 
-func (s *TaskStore) rebindWorkflowNodeSession(ctx context.Context, runflowNode RunflowNode, sessionKey, reason string, allowRunning bool) error {
+func (s *TaskStore) rebindWorkflowNodeSession(ctx context.Context, runflowNode RunflowNode, sessionKey, reason string, allowRunning bool, clearQueued bool) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -70,6 +71,11 @@ WHERE id=? AND `+statusClause+` AND run_id=? AND node_id=? AND session_key=? AND
 	if changed != 1 {
 		return fmt.Errorf("workflow node run %s cannot rebind session: stale row state", runflowNode.ID)
 	}
+	if clearQueued {
+		if err := s.clearNodeQueueAfterSessionRebindTx(ctx, tx, runflowNode, strings.TrimSpace(sessionKey)); err != nil {
+			return err
+		}
+	}
 	payload := map[string]any{"session_key": sessionKey, "previous_session_key": runflowNode.SessionKey, "rebind": true}
 	if sessionKey == "" {
 		payload["unbind"] = true
@@ -84,6 +90,27 @@ WHERE id=? AND `+statusClause+` AND run_id=? AND node_id=? AND session_key=? AND
 		return err
 	}
 	return tx.Commit()
+}
+
+// clearNodeQueueAfterSessionRebindTx applies §7.3 rule 7 inside the rebind
+// transaction: explicit unbind drops the whole node queue; explicit switch
+// drops rows that no longer match the new binding.
+func (s *TaskStore) clearNodeQueueAfterSessionRebindTx(ctx context.Context, tx *sql.Tx, node RunflowNode, sessionKey string) error {
+	var taskID string
+	if err := tx.QueryRowContext(ctx, `SELECT task_id FROM runflows WHERE id=?`, node.RunID).Scan(&taskID); err != nil {
+		return err
+	}
+	queue := s.MessageQueueTx(tx)
+	target := MessageTarget{
+		TaskID: taskID, Kind: MessageTargetNode, RunflowID: node.RunID, NodeID: node.NodeID,
+		SessionKey: sessionKey, BindingVersion: node.BindingVersion + 1,
+	}
+	if sessionKey == "" {
+		_, err := queue.ClearTarget(ctx, target)
+		return err
+	}
+	_, err := queue.ClearStale(ctx, target)
+	return err
 }
 
 // WorkflowNodesWithHistory reads current bindings and prior sessions in one
