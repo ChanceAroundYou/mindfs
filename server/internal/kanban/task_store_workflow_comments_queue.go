@@ -138,13 +138,6 @@ func (s *TaskStore) SetWorkflowCommentStatus(ctx context.Context, taskID, commen
 		if !retargeted {
 			return ErrCommentNotFound
 		}
-		if runflowNodeID != "" {
-			if _, err := tx.ExecContext(ctx,
-				`UPDATE task_activities SET run_id=?, node_run_id=? WHERE task_id=? AND id=?`,
-				runID, runflowNodeID, taskID, commentID); err != nil {
-				return err
-			}
-		}
 	}
 	return tx.Commit()
 }

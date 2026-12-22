@@ -94,6 +94,7 @@ func (s *ActivityService) scheduleInstructions(ctx context.Context, task Task, w
 		return nil, err
 	}
 	var result *TaskActivity
+	legacyPending := false
 	for _, msg := range messages {
 		if msg.RootID != task.RootID {
 			return nil, ErrCommentConflict
@@ -104,8 +105,16 @@ func (s *ActivityService) scheduleInstructions(ctx context.Context, task Task, w
 			if err := s.scheduleTaskMessageLocked(ctx, task, msg); err != nil {
 				return nil, err
 			}
+			if want != "" && msg.ID == want {
+				payload, _ := decodeTaskMessagePayload(msg.PayloadJSON)
+				result = messageAnchorActivity(&RouterUserMessage{
+					ID: msg.ID, Body: msg.Body, WorkflowChoice: payload.WorkflowChoice,
+					WorkflowVersionID: payload.WorkflowVersionID, At: msg.CreatedAt,
+				}, task)
+			}
 			continue
 		}
+		legacyPending = true
 		id, ok := strings.CutPrefix(msg.IdempotencyKey, "comment:")
 		if !ok {
 			return nil, ErrCommentConflict
@@ -125,7 +134,7 @@ func (s *ActivityService) scheduleInstructions(ctx context.Context, task Task, w
 			result = placeholder
 		}
 	}
-	if result == nil && want != "" {
+	if result == nil && want != "" && legacyPending {
 		return s.activities.Get(ctx, "router-reply:"+want)
 	}
 	return result, nil

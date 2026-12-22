@@ -200,6 +200,26 @@ func TestMCPToolDescriptionsFollowLifecycleSemantics(t *testing.T) {
 	}
 }
 
+func TestMCPTaskListStatusDescriptionMatchesFourStatuses(t *testing.T) {
+	var desc string
+	for _, tool := range newMCPToolset(nil, "", "").tools() {
+		if tool.Name != "task_list" {
+			continue
+		}
+		props, _ := tool.InputSchema["properties"].(map[string]any)
+		status, _ := props["status"].(map[string]any)
+		desc, _ = status["description"].(string)
+	}
+	if !strings.Contains(desc, "pending / running / success / cancelled") {
+		t.Fatalf("task_list status 描述未列出四个任务状态: %q", desc)
+	}
+	for _, stale := range []string{"done", "blocked", "paused"} {
+		if strings.Contains(desc, stale) {
+			t.Fatalf("task_list status 描述仍含退役状态 %q: %q", stale, desc)
+		}
+	}
+}
+
 func TestMCPToolsetWorkflowTools(t *testing.T) {
 	var calls []string
 	h := func(w http.ResponseWriter, r *http.Request) {

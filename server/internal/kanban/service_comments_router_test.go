@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -31,8 +32,13 @@ func TestPostCommentRoutesThroughRouterBeforeWaitingNode(t *testing.T) {
 	}
 
 	decision := f.waitDecision(t, RouterDecisionApplied)
-	if decision.TriggerKind != RouterTriggerUserMessage || decision.UserActivityID != act.ID {
-		t.Fatalf("router decision = %+v, want user message from %s", decision, act.ID)
+	var brief SituationBrief
+	if err := json.Unmarshal([]byte(decision.BriefJSON), &brief); err != nil {
+		t.Fatalf("decode decision brief: %v", err)
+	}
+	if decision.TriggerKind != RouterTriggerUserMessage || decision.UserActivityID != "" ||
+		brief.Trigger.UserMessage == nil || brief.Trigger.UserMessage.ID != act.ID {
+		t.Fatalf("router decision = %+v brief trigger = %+v, want new-ledger user message from %s", decision, brief.Trigger, act.ID)
 	}
 	prompt, ok := f.agent.lastPrompt()
 	if !ok || !strings.Contains(prompt, body) {
@@ -54,6 +60,13 @@ func TestPostCommentRoutesThroughRouterBeforeWaitingNode(t *testing.T) {
 	}
 	if len(pending) != 0 {
 		t.Fatalf("queue after router accepted comment = %+v, want consumed", pending)
+	}
+	all, err := NewActivityStore(f.store.db).ListIncludingHidden(ctx, "task-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 0 {
+		t.Fatalf("activities after accepted comment = %+v, want retired activity table untouched", all)
 	}
 
 	// Idempotent replay: same CommentID must not create a second decision/turn.
@@ -117,8 +130,8 @@ func TestPostCommentPreservesInstructionWhenRouterUnavailable(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(all) != 1 || all[0].ID != "c-no-router" || all[0].Body != body {
-				t.Fatalf("activities = %+v, want preserved instruction", all)
+			if len(all) != 0 {
+				t.Fatalf("activities = %+v, want retired activity table untouched", all)
 			}
 			if runs := f.runs(t); len(runs) != 0 {
 				t.Fatalf("unavailable router launched %d runs", len(runs))

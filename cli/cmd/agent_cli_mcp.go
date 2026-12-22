@@ -46,7 +46,7 @@ func (m *mcpToolset) tools() []mcpserver.Tool {
 			Name:        "task_list",
 			Description: "列出看板任务，可按状态与数量过滤。",
 			InputSchema: mcpSchema(nil, map[string]any{
-				"status":      mcpString("状态过滤，如 pending / running / done / blocked"),
+				"status":      mcpString("状态过滤，如 pending / running / success / cancelled"),
 				"limit":       mcpString("返回条数上限"),
 				"task_number": mcpString("按任务编号精确过滤"),
 				"root_id":     mcpString("项目根路径，可选"),

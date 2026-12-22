@@ -210,8 +210,8 @@ CREATE TABLE IF NOT EXISTS task_activities (
 
 // 留言投递旧表（continue_requests / outbox_items）已随 G-WTQ 退役：新库不再建，
 // 存量库由 012-retire-outbox 步骤先把未消费的行搬进 message_queue 再 DROP。
-// node_runs 是另一回事（WP-03 遗留 RunflowNode 影子表，ResolveRunflowNode 的
-// 只读兜底），不在本次范围内，仍然建。
+// node_runs 是 WP-03 遗留 RunflowNode 影子表：运行时不再读写它，DDL 仅为迁移
+// 演练/存量数据清理保留（见 ClearSessionRefs / DeleteTask），不做破坏性删除。
 const schemaNodeRunsDDL = `
 CREATE TABLE IF NOT EXISTS node_runs (
 	id TEXT PRIMARY KEY,

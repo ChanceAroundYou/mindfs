@@ -311,12 +311,6 @@ const (
 	CommentStatusUnknown        = "unknown"
 )
 
-// node_runs（WP-03 遗留影子表）的状态。canonical 是 runflow_nodes。
-const (
-	NodeRunStatusActive   = "active"
-	NodeRunStatusFinished = "finished"
-)
-
 type TaskActivity struct {
 	ID                string `json:"id"`
 	TaskID            string `json:"task_id"`
