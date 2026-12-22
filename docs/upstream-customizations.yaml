@@ -417,17 +417,21 @@ groups:
   - id: G-Q
     title: 会话别名 / 外部导入 / Fork 扁平
     kind: feature
-    symptom: "外部会话导入后标题是原始 slug 而不是最后一句话；同一个外部会话被重复导入；fork 出来的子会话缩在父会话下面找不到；会话别名换台机器就没了。另有：列表/看板卡片状态圆圈右下角的 agent 徽标，首轮跑完之前只显示占位「AI」。再另有：导入大转录（实测 codex 105MB）时转圈十几分钟才回、期间还会弹一条会自动消失的「导入失败」，而且导进来的会话**只有行没有正文**（150 条里 83 条有块、67 条是空壳）。"
-    why: "别名落服务端 SQLite（不是 localStorage）保证跨端一致；外部名称按 agent+agent_session_id 落盘；fork 完全独立、仅 fork 扁平为顶级；转录重复区块必须按条目 uuid 去重。agent 徽标：列表行是 meta-only 的，agent 只能由 InferAgentFromSession 的 AgentCtxSeq 兜底推出，故建会话时就要写一行占位绑定（agent_session_id='' 表示「agent 已选定、尚无转录」，agent_ctx_seq 必须写 0）。多绑定会话取 ctx_seq 最大的那个，平局按名字定序 —— 不定序的话 map 遍历顺序会让徽标在两次刷新之间来回跳。导入慢/空壳：`exchangeAlreadyRecorded` 的内容兜底循环把**时间窗判据写在了取正文之后**，而取正文要经 `recordedExchangeBody` → `Manager.GetBlocksWindow` 读盘并反序列化整段块窗口；codex 导入行的 NativeID 为空，走不到身份短路，于是每一行都对全部历史行解析两次块窗口 —— 导入 N 条就是 O(N²) 次反序列化（实测每条 5.3s 涨到 21s）。时间窗是这一圈里选择性最高的判据，提到最前即可（纯合取重排，语义不变；150 条从 20 分钟降到 3.7 秒）。空壳行是另一半：`AppendBlocks` 开头有 `ctx.Err()` 检查，客户端 10 秒 abort 会取消请求 context，此后块全写不进去，而 `persistTurnBlocks` 只 `log.Printf` 吞掉错误 —— 行照样落（`addExchangeForAgentAtWithIdentityFactory` 根本不接 ctx），正文全丢。"
+    symptom: "外部会话导入后标题是原始 slug 而不是最后一句话；同一个外部会话被重复导入；fork 出来的子会话缩在父会话下面找不到；会话别名换台机器就没了。另有：列表/看板卡片状态圆圈右下角的 agent 徽标，首轮跑完之前只显示占位「AI」。再另有：导入大转录（实测 codex 105MB）时转圈十几分钟才回、期间还会弹一条会自动消失的「导入失败」，而且导进来的会话**只有行没有正文**（150 条里 83 条有块、67 条是空壳）。另：Claude CLI 用 EnterWorktree 把转录搬到 <repo>/.claude/worktrees/* 对应的项目目录后，fork 与同步找不到转录，直接报 external session not found。"
+    why: "别名落服务端 SQLite（不是 localStorage）保证跨端一致；外部名称按 agent+agent_session_id 落盘；fork 完全独立、仅 fork 扁平为顶级；转录重复区块必须按条目 uuid 去重。agent 徽标：列表行是 meta-only 的，agent 只能由 InferAgentFromSession 的 AgentCtxSeq 兜底推出，故建会话时就要写一行占位绑定（agent_session_id='' 表示「agent 已选定、尚无转录」，agent_ctx_seq 必须写 0）。多绑定会话取 ctx_seq 最大的那个，平局按名字定序 —— 不定序的话 map 遍历顺序会让徽标在两次刷新之间来回跳。导入慢/空壳：`exchangeAlreadyRecorded` 的内容兜底循环把**时间窗判据写在了取正文之后**，而取正文要经 `recordedExchangeBody` → `Manager.GetBlocksWindow` 读盘并反序列化整段块窗口；codex 导入行的 NativeID 为空，走不到身份短路，于是每一行都对全部历史行解析两次块窗口 —— 导入 N 条就是 O(N²) 次反序列化（实测每条 5.3s 涨到 21s）。时间窗是这一圈里选择性最高的判据，提到最前即可（纯合取重排，语义不变；150 条从 20 分钟降到 3.7 秒）。空壳行是另一半：`AppendBlocks` 开头有 `ctx.Err()` 检查，客户端 10 秒 abort 会取消请求 context，此后块全写不进去，而 `persistTurnBlocks` 只 `log.Printf` 吞掉错误 —— 行照样落（`addExchangeForAgentAtWithIdentityFactory` 根本不接 ctx），正文全丢。转录搬家：Claude CLI 的 EnterWorktree 会把同一会话转录搬到新 cwd 的 slug 项目目录（如 <repo>/.claude/worktrees/*），该目录既不是 rootPath 也不是 rootPath/.worktree/*，按 rootPath 推导候选目录必然落空；会话 ID 全局唯一，候选目录都未命中时在 projects 根下按 <sessionID>.jsonl 全局定位，并用转录首部原 cwd 校验归属。"
     anchors:
       - 'web/src/components/session/ExternalSessionList.tsx:CUSTOM(G-Q)'
       - 'server/internal/agent/codex/importer_files.go:func cwdMatchesRoot('
+      - 'server/internal/agent/claude/importer.go:findRelocatedSessionFile(targetID, rootPath)'
+      - 'server/internal/agent/claude/importer_files_helpers.go:func (i *Importer) findRelocatedSessionFile('
+      - 'server/internal/agent/claude/importer_relocated_test.go:func TestClaudeResolveForkPointFindsRelocatedTranscript('
       - 'server/internal/session/manager_agent_bindings.go:空 agent_session_id 表示「agent 已选定、尚无转录」'
       - 'server/internal/session/manager_aliases.go:func (m *Manager) upsertExternalSessionNameUnsafe'
       - 'server/internal/session/manager_aliases.go:func (m *Manager) lookupSessionAliasForAgentUnsafe'
       - 'server/internal/session/types_infer.go:func InferAgentFromSession'
     files:
       - server/internal/agent/claude/importer.go
+      - server/internal/agent/claude/importer_files_helpers.go
       - server/internal/agent/claude/importer_test.go
       - server/internal/agent/codex/importer.go
       - server/internal/agent/codex/importer_test.go
@@ -446,6 +450,7 @@ groups:
       - web/tests/fork-session-name.test.mjs
     tests:
       - server/internal/agent/claude/importer_test.go
+      - server/internal/agent/claude/importer_relocated_test.go
       - server/internal/agent/codex/importer_test.go
       - server/internal/api/usecase/external_sessions_test.go
       - server/internal/api/usecase/exchange_dedup_order_guard_test.go
