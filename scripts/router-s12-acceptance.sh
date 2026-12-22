@@ -33,21 +33,34 @@ run_step() {
 }
 
 ACCEPTANCE_REGEX='^(TestLegacyMigrationDrill|TestRouterJourneyScenario|TestRouterQuestionJourneyMultiNodeOnlyOneUserQuestion|TestRouterModel429TimeoutAndStreamInterruptDoNotCancelOrRepeatUnknownSideEffects|TestInterruptKeepsRunningNodeAndContinuesSameSession|TestRouterQueueModeDecisionPersistsMessage|TestRouterPatchRepairsFailedConditionAndDriverContinues|TestLateCallbackAfterNodeSuccessKeepsCompletion|TestFinishTaskWorktreeRecoversPathFromRegistryWhenTaskPathChanged|TestWorkflowContinueKeepsOriginalSession|TestSharedSessionNodesRunSeriallyWithOwnAttribution|TestTaskProjectionKeepsStartedAtEmptyForUnstartedTask|TestInterruptedRunningTaskReturnsToPendingWithoutCancelling|TestUserTaskPendingAsksExcludesNodeSource|TestAnsweringRouterCardDoesNotDeliverStraightToNode|TestReconnectRestoresUnhandledPendingAsks|TestOrphanRunningTaskWithoutSessionAutoVerifiesAndConverges|TestRouterJourneyProactiveScheduledCheck|TestRouterJourneyProactiveCheckTerminalTaskNeverWakes)'
-# -run 匹配 0 个测试时 go test 仍退出 0（只 warning「no tests to run」），而
-# `go test -list` 又不受 -run 过滤。编译测试二进制、用它的 -test.list 核实
-# ACCEPTANCE_REGEX 真的匹配到测试，防止正则被改坏后验收静默空转。
-if ! go test -c -o "$LOG_DIR/kanban.test" ./server/internal/kanban; then
-  echo "[s12] FAILED: kanban 测试包编译失败（go test -c）" >&2
-  exit 1
-fi
-kanban_matched="$("$LOG_DIR/kanban.test" -test.list "$ACCEPTANCE_REGEX" | grep -c '^Test' || true)"
-if [[ "$kanban_matched" -eq 0 ]]; then
-  echo "[s12] FAILED: ACCEPTANCE_REGEX 匹配不到任何测试" >&2
-  exit 1
-fi
+# Fail on each missing scenario, not just a completely empty test selection.
+require_tests() {
+  local package="$1" pattern="$2" names name
+  names="$(go test -list "$pattern" "$package")" || return 1
+  shift 2
+  for name in "$@"; do
+    if ! grep -Eq "^${name}" <<<"$names"; then
+      echo "[s12] FAILED: $package missing $name" >&2
+      return 1
+    fi
+  done
+}
+IFS='|' read -ra acceptance_cases <<<"${ACCEPTANCE_REGEX:2:${#ACCEPTANCE_REGEX}-3}"
+require_tests ./server/internal/kanban "$ACCEPTANCE_REGEX" "${acceptance_cases[@]}" TestRouterJourneyScenario{1..5}
 run_step kanban-acceptance go test ./server/internal/kanban -count=1 -run "$ACCEPTANCE_REGEX"
 # 计划 §20.3：关键并发路径必须在 -race 下通过（CAS 写入、恢复领取、共享写锁）。
 run_step kanban-race go test -race ./server/internal/kanban -count=1 -run '^(TestConcurrentRunflowEditsKeepOneRevisionWinner|TestConcurrentRunflowSavesLandOneRevision|TestRunflowEditRejectsRevisionLostToAnInterveningSave|TestRecoveryConcurrentClaimSingleEffect|TestWriterGateCausedByRaceStress)$'
+
+approval_cases=(TestConcurrentApprovalAcrossBrowserRoutes TestApprovalCreationBroadcastsWSAndReadOnlyAlert
+  TestTaskPendingAskAnswerApprovalNative TestPlainChatSessionAskAnswerRoundTripUnaffected
+  TestSessionBoundAnswerIsHandledThroughSessionPath TestApprovalToolCallerCannotDecide
+  TestTaskActionCannotDecideUnboundApproval TestApprovalRequiresBrowser TestGlobalPendingApproval TestRetiredApprovalRoutes TestRetiredTaskActions
+  TestLocalApprovalCancelOwnedOnly TestLocalApprovalListAndDetailAreOwnerScoped TestApprovalWaitWakesOnDecideAndCaps20s)
+approval_regex="^($(IFS='|'; echo "${approval_cases[*]}"))$"
+require_tests ./server/internal/api "$approval_regex" "${approval_cases[@]}"
+run_step approval-race go test -race ./server/internal/api -count=1 -run "$approval_regex"
+require_tests ./server/app '^TestWireApprovalLedger' TestWireApprovalLedgerInterruptedClaimNeverReplayed TestWireApprovalLedgerCreatesOnlyPendingAsks
+run_step approval-recovery go test ./server/app -count=1 -run '^TestWireApprovalLedger'
 
 run_step router-surface-tests go test ./server/internal/kanban -count=1 -run '^(TestRouterToolSurfaceMatchesGolden|TestRouterToolSurfaceHasNoDirectTools|TestRouterPrompt.*|TestRouterAction.*)$'
 run_step cli-surface-tests go test ./cli/cmd -count=1 -run '^TestSurfaceInventoryMatchesGolden$'
@@ -71,7 +84,7 @@ isolated_smoke() {
   fi
   local rc=0
   MINDFS_ISO_ROOT="$root" MINDFS_ISO_PORT="$port" bash scripts/mindfs-iso.sh verify || rc=$?
-  MINDFS_ISO_ROOT="$root" MINDFS_ISO_PORT="$port" bash scripts/mindfs-iso.sh stop >/dev/null 2>&1 || true
+  MINDFS_ISO_ROOT="$root" MINDFS_ISO_PORT="$port" bash scripts/mindfs-iso.sh stop || return 1
   return "$rc"
 }
 run_step isolated-instance isolated_smoke
