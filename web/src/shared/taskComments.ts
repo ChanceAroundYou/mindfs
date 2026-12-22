@@ -116,6 +116,14 @@ export type WorkflowRunNodeRuns = WorkflowRunPayload & {
 
 // 后端 workflow_types.go 的 RunflowNode 原样映射。展示层直接复用这一份类型
 // （runTimelineTypes 只做别名），避免两处字段各写一遍后漂移。
+export type WorkflowNodeSessionOperation = "bind" | "unbind" | "new_session" | "restore_history";
+
+export type WorkflowNodeSessionHistoryEntry = {
+  session_key: string;
+  switched_at?: string;
+  reason?: string;
+};
+
 export type NodeRunPayload = {
   id: string;
   runflow_id: string;
@@ -125,6 +133,7 @@ export type NodeRunPayload = {
   agent?: string;
   model?: string;
   session_history?: string[];
+  session_switch_history?: WorkflowNodeSessionHistoryEntry[];
   session_key?: string;
   status: string;
   input?: Record<string, unknown> | string;

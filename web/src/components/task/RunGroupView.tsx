@@ -12,6 +12,7 @@ import {
   runVersionLabel,
 } from "./runGraphModel";
 import type { RunHistoryGroup } from "./runTimelineModel";
+import type { WorkflowNodeSessionOperation } from "../../shared/taskComments";
 import { ChevronDownSmallIcon } from "./taskIcons";
 
 // 运行视图里的一轮：表头先回答「用了哪个工作流、这一轮走到哪」，下面给执行图。
@@ -28,6 +29,12 @@ export type RunGroupViewProps = {
   /** 是否是最后一轮；只有最后一轮才需要和任务级结论对照。 */
   isLatest?: boolean;
   onOpenSession?: (sessionKey: string) => void;
+  onNodeSessionOperation?: (
+    nodeID: string,
+    operation: WorkflowNodeSessionOperation,
+    sessionKey?: string,
+    reason?: string,
+  ) => Promise<void>;
   /** 工作流级展开状态；未传时保持展开（单独渲染的旧调用方 / 快照测试）。 */
   expanded?: boolean;
   onToggleExpanded?: () => void;
@@ -48,6 +55,7 @@ export function RunGroupView({
   taskStatus,
   isLatest,
   onOpenSession,
+  onNodeSessionOperation,
   expanded = true,
   onToggleExpanded,
 }: RunGroupViewProps) {
@@ -141,6 +149,7 @@ export function RunGroupView({
               nodeNames={nodeNames}
               nodeKinds={nodeKinds}
               onOpenSession={onOpenSession}
+              onNodeSessionOperation={onNodeSessionOperation}
               flatSingleNode={builtin}
             />
           ) : (

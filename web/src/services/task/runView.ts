@@ -4,6 +4,7 @@ import type {
   NodeRunPayload,
   TaskExecutionEngine,
   WorkflowChoice,
+  WorkflowNodeSessionOperation,
   WorkflowRunNodeRuns,
   WorkflowRunPayload,
 } from "../../shared/taskComments";
@@ -103,4 +104,35 @@ export async function putWorkflowRunGraph(
     }
     throw error;
   }
+}
+
+/**
+ * 用户从 Node 详情显式解绑、切换或恢复节点会话。
+ * 跨节点请求显式带 nodeId（不传会静默打到激活节点）；运行中的节点由服务端先有界中断。
+ */
+export async function applyWorkflowNodeSessionOperation(
+  rootId: string,
+  taskId: string,
+  nodeID: string,
+  sourceNodeId: string | undefined,
+  operation: WorkflowNodeSessionOperation,
+  sessionKey?: string,
+  reason?: string,
+): Promise<void> {
+  const params = sourceNodeId ? new URLSearchParams({ nodeId: sourceNodeId }) : undefined;
+  await protectedJSON(
+    appURL(
+      `/api/tasks/${encodeURIComponent(taskId)}/runflow/nodes/${encodeURIComponent(nodeID)}/session`,
+      params,
+      sourceNodeId,
+    ),
+    {
+      method: "POST",
+      body: JSON.stringify({
+        operation,
+        session_key: sessionKey ?? "",
+        reason: reason ?? "",
+      }),
+    },
+  );
 }

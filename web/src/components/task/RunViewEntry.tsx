@@ -7,6 +7,8 @@ import { RunTimeline } from "./RunTimeline";
 import { isRunGroupExpanded, runHistoryGroups } from "./runTimelineModel";
 import { useRunViewEntry } from "./useRunViewEntry";
 import { useWorkflowRunEditorLauncher } from "./WorkflowRunEditorContext";
+import { applyWorkflowNodeSessionOperation } from "../../services/task/runView";
+import type { WorkflowNodeSessionOperation } from "../../shared/taskComments";
 
 // 执行详情面板：由 TaskInspectEntries 的胶囊按钮展开，本身不再画按钮。
 //
@@ -45,7 +47,18 @@ export function RunViewEntry({
   taskStatus,
 }: RunViewEntryProps) {
   const { t } = useI18n();
-  const { runId, engineReady, runs, loading, error } = useRunViewEntry(rootId, taskId, nodeId, refreshKey, open);
+  const [nodeOpsNonce, setNodeOpsNonce] = useState(0);
+  const entryRefreshKey = `${refreshKey ?? ""}|${nodeOpsNonce}`;
+  const { runId, engineReady, runs, loading, error } = useRunViewEntry(rootId, taskId, nodeId, entryRefreshKey, open);
+  const handleNodeSessionOperation = async (
+    nodeID: string,
+    operation: WorkflowNodeSessionOperation,
+    sessionKey?: string,
+    reason?: string,
+  ) => {
+    await applyWorkflowNodeSessionOperation(rootId, taskId, nodeID, nodeId, operation, sessionKey, reason);
+    setNodeOpsNonce((n) => n + 1);
+  };
   // 看板内才有 launcher；看板外（理论到不了）不渲染 run 编辑入口。
   const launchRunEditor = useWorkflowRunEditorLauncher();
   // 工作流级展开覆盖表：用户点过的那一条按手动值，其余按「只展开最新一轮」。
@@ -129,6 +142,7 @@ export function RunViewEntry({
                     }))
                   }
                   onOpenSession={onOpenSession}
+                  onNodeSessionOperation={handleNodeSessionOperation}
                 />
               </div>
             ))}

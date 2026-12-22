@@ -1,11 +1,12 @@
-import React from "react";
+import React, { useState } from "react";
 import { useI18n } from "../../i18n/index";
 import type { MessageKey } from "../../i18n";
-import type { NodeRunPayload } from "../../shared/taskComments";
+import type { NodeRunPayload, WorkflowNodeSessionOperation } from "../../shared/taskComments";
 import { SessionTypeIcon } from "../common/SessionTypeIcon";
 import {
   latestNodeRun,
   latestNodeRunForSession,
+  nodeSessionHistory,
   nodeSessionSplit,
   nodesSharingSession,
   nodeShowsNotRunYet,
@@ -25,6 +26,11 @@ export type NodeDetailProps = {
   nodeRuns: NodeRunPayload[];
   nodeIDs: string[];
   onOpenSession?: (sessionKey: string) => void;
+  onSessionOperation?: (
+    operation: WorkflowNodeSessionOperation,
+    sessionKey?: string,
+    reason?: string,
+  ) => Promise<void>;
   hideTitle?: boolean;
 };
 
@@ -47,13 +53,19 @@ export function NodeDetail({
   nodeRuns,
   nodeIDs,
   onOpenSession,
+  onSessionOperation,
   hideTitle = false,
 }: NodeDetailProps) {
   const { t } = useI18n();
+  const [bindSessionKey, setBindSessionKey] = useState("");
+  const [switchReason, setSwitchReason] = useState("");
+  const [sessionBusy, setSessionBusy] = useState(false);
+  const [sessionError, setSessionError] = useState("");
   const statusColor = nodeRunStatusColor(status);
   const statusHintKey = NODE_STATUS_HINT_KEYS[status];
   const runs = nodeRuns.filter((row) => row.graph_node_id === node.id);
-  const { current, history } = nodeSessionSplit(nodeRuns, node.id);
+  const { current } = nodeSessionSplit(nodeRuns, node.id);
+  const history = nodeSessionHistory(nodeRuns, node.id);
   const latest = latestNodeRun(nodeRuns, node.id);
   const name = node.name || nodeLabel(node.id);
   const output = nodeOutputView(latest?.output);
@@ -67,7 +79,34 @@ export function NodeDetail({
     ? `${t("task.runView.workspace")}: ${workspacePath}${workspaceBranch ? ` (${workspaceBranch})` : ""}`
     : "";
 
-  const renderSession = (sessionKey: string) => {
+  const runSessionOperation = async (
+    operation: WorkflowNodeSessionOperation,
+    sessionKey?: string,
+  ) => {
+    if (!onSessionOperation || sessionBusy) return;
+    if (operation === "bind" && !bindSessionKey.trim()) {
+      setSessionError(t("task.runView.bindSessionRequired"));
+      return;
+    }
+    setSessionBusy(true);
+    setSessionError("");
+    try {
+      await onSessionOperation(operation, sessionKey ?? bindSessionKey.trim(), switchReason.trim());
+      if (operation === "bind") setBindSessionKey("");
+    } catch (err) {
+      setSessionError(t("task.runView.sessionOperationFailed", {
+        error: err instanceof Error ? err.message : String(err),
+      }));
+    } finally {
+      setSessionBusy(false);
+    }
+  };
+
+  const renderSession = (
+    sessionKey: string,
+    meta?: { switchedAt?: string; reason?: string },
+    restorable = false,
+  ) => {
     const sessionRun = latestNodeRunForSession(nodeRuns, node.id, sessionKey);
     const shared = nodesSharingSession(nodeRuns, nodeIDs, sessionKey).filter((id) => id !== node.id);
     return (
@@ -82,10 +121,27 @@ export function NodeDetail({
           <SessionTypeIcon type="task" agent={sessionRun?.agent || latest?.agent || ""} />
           <span>{t("task.runView.openSession")}</span>
         </button>
+        {onSessionOperation && restorable ? (
+          <button
+            type="button"
+            data-testid={`restore-node-session-${sessionKey}`}
+            onClick={() => void runSessionOperation("restore_history", sessionKey)}
+            disabled={sessionBusy}
+            style={sessionActionButtonStyle}
+          >
+            {t("task.runView.restoreSession")}
+          </button>
+        ) : null}
         {shared.length > 0 ? (
           <span style={hintStyle}>
             {t("task.runView.sharedSession", { nodes: shared.map(nodeLabel).join("、") })}
           </span>
+        ) : null}
+        {meta?.switchedAt ? (
+          <span style={hintStyle}>{t("task.runView.sessionSwitchedAt", { time: meta.switchedAt })}</span>
+        ) : null}
+        {meta?.reason ? (
+          <span style={hintStyle}>{t("task.runView.sessionSwitchReason", { reason: meta.reason })}</span>
         ) : null}
       </div>
     );
@@ -113,11 +169,64 @@ export function NodeDetail({
             <div data-testid="node-current-session">
               <div style={sessionSectionLabelStyle}>{t("task.runView.currentSession")}</div>
               {current ? renderSession(current) : <div style={hintStyle}>{t("task.runView.noSession")}</div>}
+              {onSessionOperation ? (
+                <div data-testid="node-session-controls" style={sessionControlsStyle}>
+                  <div style={sessionControlRowStyle}>
+                    {current ? (
+                      <button
+                        type="button"
+                        data-testid="unbind-node-session"
+                        onClick={() => void runSessionOperation("unbind")}
+                        disabled={sessionBusy}
+                        style={sessionActionButtonStyle}
+                      >
+                        {t("task.runView.unbindSession")}
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      data-testid="new-node-session"
+                      onClick={() => void runSessionOperation("new_session")}
+                      disabled={sessionBusy}
+                      style={sessionActionButtonStyle}
+                    >
+                      {t("task.runView.newSession")}
+                    </button>
+                  </div>
+                  <div style={sessionControlRowStyle}>
+                    <input
+                      data-testid="bind-node-session-key"
+                      value={bindSessionKey}
+                      onChange={(event) => setBindSessionKey(event.target.value)}
+                      placeholder={t("task.runView.bindSessionPlaceholder")}
+                      disabled={sessionBusy}
+                      style={sessionInputStyle}
+                    />
+                    <button
+                      type="button"
+                      data-testid="bind-node-session"
+                      onClick={() => void runSessionOperation("bind")}
+                      disabled={sessionBusy}
+                      style={sessionActionButtonStyle}
+                    >
+                      {t("task.runView.bindSession")}
+                    </button>
+                  </div>
+                  <input
+                    data-testid="node-session-reason"
+                    value={switchReason}
+                    onChange={(event) => setSwitchReason(event.target.value)}
+                    placeholder={t("task.runView.sessionChangeReason")}
+                    disabled={sessionBusy}
+                    style={sessionInputStyle}
+                  />
+                </div>
+              ) : null}
             </div>
             <div data-testid="node-session-history">
               <div style={sessionSectionLabelStyle}>{t("task.runView.sessionHistory")}</div>
               {history.length > 0
-                ? history.map((sessionKey) => renderSession(sessionKey))
+                ? history.map((entry) => renderSession(entry.sessionKey, entry, true))
                 : <div style={hintStyle}>{t("task.runView.noSessionHistory")}</div>}
             </div>
           </div>
@@ -144,6 +253,9 @@ export function NodeDetail({
         </div>
       ) : null}
 
+      {sessionError ? (
+        <div data-testid="node-session-op-error" role="alert" style={errorStyle}>{sessionError}</div>
+      ) : null}
       {latest?.error?.trim() ? (
         <div role="alert" style={errorStyle}>{latest.error}</div>
       ) : null}
@@ -175,6 +287,41 @@ const detailTitleStyle: React.CSSProperties = {
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
+};
+
+const sessionControlsStyle: React.CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: 4,
+  marginTop: 4,
+};
+
+const sessionControlRowStyle: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: 4,
+  flexWrap: "wrap",
+};
+
+const sessionActionButtonStyle: React.CSSProperties = {
+  border: "1px solid var(--border-color)",
+  background: "transparent",
+  borderRadius: 6,
+  padding: "2px 7px",
+  fontSize: 10,
+  cursor: "pointer",
+  color: "var(--accent-color)",
+};
+
+const sessionInputStyle: React.CSSProperties = {
+  border: "1px solid var(--border-color)",
+  background: "transparent",
+  borderRadius: 6,
+  padding: "2px 6px",
+  fontSize: 10,
+  color: "var(--text-color)",
+  minWidth: 120,
+  flex: "1 1 120px",
 };
 
 const statusLabelStyle: React.CSSProperties = {

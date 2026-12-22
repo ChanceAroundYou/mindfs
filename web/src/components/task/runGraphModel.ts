@@ -183,6 +183,12 @@ export function latestNodeRun(nodeRuns: NodeRunPayload[], nodeID: string): NodeR
   return latest;
 }
 
+export type NodeSessionHistoryEntry = {
+  sessionKey: string;
+  switchedAt?: string;
+  reason?: string;
+};
+
 // 一个节点在这一轮里绑定的会话。节点不拥有会话：多个节点可以复用同一个
 // session_key，重试也可能换到另一个会话。按最近一次执行排序并去重。
 export function nodeSessionKeys(nodeRuns: NodeRunPayload[], nodeID: string): string[] {
@@ -192,7 +198,11 @@ export function nodeSessionKeys(nodeRuns: NodeRunPayload[], nodeID: string): str
     .sort((a, b) => (laterNodeRun(a, b) === a ? -1 : 1));
   const keys = new Set<string>();
   for (const row of rows) {
-    for (const raw of [row.session_key, ...(row.session_history ?? [])]) {
+    for (const raw of [
+      row.session_key,
+      ...(row.session_history ?? []),
+      ...(row.session_switch_history ?? []).map((entry) => entry.session_key),
+    ]) {
       const key = raw?.trim();
       if (key) keys.add(key);
     }
@@ -211,6 +221,34 @@ export function nodeSessionSplit(
   const keys = nodeSessionKeys(nodeRuns, nodeID);
   const current = latestNodeRun(nodeRuns, nodeID)?.session_key?.trim() || null;
   return { current, history: keys.filter((key) => key !== current) };
+}
+
+/**
+ * 历史会话及其最近一次显式切换的时间/原因。当前会话不重复出现在历史里；
+ * 没有切换事件的旧执行仍保留会话入口，但不编造时间或原因。
+ */
+export function nodeSessionHistory(
+  nodeRuns: NodeRunPayload[],
+  nodeID: string,
+): NodeSessionHistoryEntry[] {
+  const { history } = nodeSessionSplit(nodeRuns, nodeID);
+  const metadata = new Map<string, { switchedAt?: string; reason?: string }>();
+  for (const row of nodeRuns) {
+    if (row.graph_node_id !== nodeID) continue;
+    for (const entry of row.session_switch_history ?? []) {
+      const key = entry.session_key?.trim();
+      if (!key) continue;
+      const prev = metadata.get(key);
+      const switchedAt = entry.switched_at?.trim() || prev?.switchedAt;
+      const reason = entry.reason?.trim() || prev?.reason;
+      metadata.set(key, { switchedAt, reason });
+    }
+  }
+  return history.map((sessionKey) => ({
+    sessionKey,
+    switchedAt: metadata.get(sessionKey)?.switchedAt,
+    reason: metadata.get(sessionKey)?.reason,
+  }));
 }
 
 /** 取某个会话下最近的一次节点执行（给历史会话回填 agent 等真实执行事实）。 */

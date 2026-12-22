@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { useI18n } from "../../i18n/index";
 import type { MessageKey } from "../../i18n";
-import type { NodeRunPayload, WorkflowRunPayload } from "../../shared/taskComments";
+import type { NodeRunPayload, WorkflowNodeSessionOperation, WorkflowRunPayload } from "../../shared/taskComments";
 import {
   buildRunGraphLayout,
   nodeRunStatus,
@@ -26,6 +26,12 @@ export type RunGraphViewProps = {
   nodeNames?: Record<string, string>;
   nodeKinds?: Record<string, string>;
   onOpenSession?: (sessionKey: string) => void;
+  onNodeSessionOperation?: (
+    nodeID: string,
+    operation: WorkflowNodeSessionOperation,
+    sessionKey?: string,
+    reason?: string,
+  ) => Promise<void>;
   /** 内置单节点流程：不画流程图层级，直接把唯一节点的详情平铺出来。 */
   flatSingleNode?: boolean;
 };
@@ -43,6 +49,7 @@ export function RunGraphView({
   nodeNames = {},
   nodeKinds = {},
   onOpenSession,
+  onNodeSessionOperation,
   flatSingleNode = false,
 }: RunGraphViewProps) {
   const { t } = useI18n();
@@ -68,6 +75,12 @@ export function RunGraphView({
           nodeRuns={nodeRuns}
           nodeIDs={[flatNode.id]}
           onOpenSession={onOpenSession}
+          onSessionOperation={
+            onNodeSessionOperation
+              ? (operation, sessionKey, reason) =>
+                onNodeSessionOperation(flatNode.id, operation, sessionKey, reason)
+              : undefined
+          }
           hideTitle
         />
       </div>
@@ -166,6 +179,12 @@ export function RunGraphView({
           nodeRuns={nodeRuns}
           nodeIDs={layout.nodes.map((node) => node.id)}
           onOpenSession={onOpenSession}
+          onSessionOperation={
+            onNodeSessionOperation
+              ? (operation, sessionKey, reason) =>
+                onNodeSessionOperation(selectedNode.id, operation, sessionKey, reason)
+              : undefined
+          }
         />
       ) : (
         <div style={hintStyle}>{t("task.runView.selectNode")}</div>

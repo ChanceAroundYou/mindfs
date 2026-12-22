@@ -89,6 +89,9 @@ test("node detail separates the current session from earlier sessions", () => {
       graph_node_id: "a",
       status: "success",
       session_key: "sess-current",
+      session_switch_history: [
+        { session_key: "sess-old", switched_at: "2026-01-01T00:02:00Z", reason: "原会话不可用" },
+      ],
       agent: "codex",
       model: "gpt-5",
       output: "当前输出",
@@ -110,6 +113,7 @@ test("node detail separates the current session from earlier sessions", () => {
         nodeIDs: ["a"],
         isGate: false,
         onOpenSession: () => {},
+        onSessionOperation: async () => {},
       }),
     ),
   );
@@ -122,6 +126,8 @@ test("node detail separates the current session from earlier sessions", () => {
   assert.match(currentHtml, /run-graph-session-sess-current/, "latest execution's session is current");
   assert.doesNotMatch(currentHtml, /run-graph-session-sess-old/, "current section holds only the current session");
   assert.match(historyHtml, /run-graph-session-sess-old/, "earlier session stays accessible");
+  assert.match(historyHtml, /2026-01-01T00:02:00Z/, "history carries the switch time");
+  assert.match(historyHtml, /原会话不可用/, "history carries the switch reason");
   assert.doesNotMatch(historyHtml, /run-graph-session-sess-current/, "current session is not duplicated in history");
   assert.ok(html.includes(translateNow("task.runView.agent")), "binding shows agent label");
   assert.match(html, /codex/, "binding shows the latest real agent");
@@ -130,6 +136,10 @@ test("node detail separates the current session from earlier sessions", () => {
   assert.match(html, /\/tmp\/worktree\/a/, "real worktree path is shown when present");
   assert.match(html, /当前输出/, "node output shows the latest real output");
   assert.doesNotMatch(html, /旧输出/, "node output does not mix in historic output");
+  assert.match(html, /data-testid="unbind-node-session"/, "current session can be unbound");
+  assert.match(html, /data-testid="new-node-session"/, "user can start a new session");
+  assert.match(html, /data-testid="bind-node-session"/, "user can bind an existing session");
+  assert.match(html, /data-testid="restore-node-session-sess-old"/, "historical session can be restored");
 });
 
 test("node detail reports an empty history instead of inventing sessions", () => {
