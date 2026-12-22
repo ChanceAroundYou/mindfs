@@ -258,12 +258,17 @@ export function composeLoadedExchanges(
   // 在途：把 seq=0 接回。取并集（缓存在前 —— 它才是在途内容的权威来源），按对象
   // 同一性去重：同一个 exchange 可能两侧都有（服务端把本地刚发的那条也回传了），
   // 不按引用去重会渲染两遍。
+  const claimed = new Set(persisted.filter(row => row.role === "user" && row.request_id).map(row => row.request_id));
   const transient: any[] = [];
   const seen = new Set<unknown>();
   for (const ex of [...(cachedExs || []), ...(serverExs || [])]) {
     // 同样走谓词：`!== 0` 会漏掉「seq 字段缺失」的行，而那类行按定义也是瞬时行
     // （`isTransientExchange` 把缺字段/非数字一律算瞬时）。
     if (!isTransientExchange(ex)) continue;
+    if (ex?.role === "user" && ex.request_id) {
+      if (claimed.has(ex.request_id)) continue;
+      claimed.add(ex.request_id);
+    }
     if (seen.has(ex)) continue;
     seen.add(ex);
     transient.push(ex);
@@ -319,9 +324,10 @@ export function settlePendingAcks<T>(session: T): T {
 /** 这条待确认的发送与那条乐观回声是不是同一条（`content` + `timestamp` 都对得上）。 */
 export function isSamePendingEcho(
   exchange: any,
-  pending: { message?: string; timestamp?: string } | null | undefined,
+  pending: { message?: string; timestamp?: string; requestId?: string } | null | undefined,
 ): boolean {
   if (!pending || exchange?.pending_ack !== true) return false;
+  if (exchange.request_id && pending.requestId) return exchange.request_id === pending.requestId;
   return exchange.content === pending.message && exchange.timestamp === pending.timestamp;
 }
 

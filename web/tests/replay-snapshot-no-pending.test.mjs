@@ -100,6 +100,7 @@ sessionWrites: createSessionWrites({ read: () => [], write: () => {} }),
       attachContextWindowToLatestAssistant: () => {},
       bumpCacheVersion: () => { calls.bumps += 1; },
       getNodeIdForRoot: () => "home",
+      playNotificationSound: () => {},
       markSessionPending: (...args) => calls.mark.push(args),
       resolveRootForSessionKey: () => null,
     },
@@ -142,5 +143,14 @@ sessionWrites: createSessionWrites({ read: () => [], write: () => {} }),
   });
   assert.equal(calls.mark.length, 1, "message_done 本身不置 pending");
 
-  console.log("replay-snapshot-no-pending.test.mjs: OK");
+  for (const flags of [{background: true}, {_replay: true}]) {
+    for (const type of ["message_chunk", "error"]) {
+      handler({root_id: "root", session_key: "s1", _nodeId: "home", ...flags,
+        event: {type, data: {content: "tail", message: "late"}}});
+    }
+  }
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.equal(calls.append.length, 2, "still deliver background and replay content");
+  assert.equal(calls.mark.length, 1, "background must not start a new execution");
+  assert.deepEqual(calls.done, [], "late errors cannot terminate a different execution");
 });

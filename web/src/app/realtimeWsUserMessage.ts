@@ -116,7 +116,12 @@ export function handleSessionUserMessage(
           )
         : -1;
     let mergeIndex = identityIndex >= 0 ? identityIndex : seqIndex;
-    if (mergeIndex < 0) {
+    const requestId = String(exchange?.request_id || "").trim();
+    if (mergeIndex < 0 && requestId) {
+      mergeIndex = prevExchanges.findIndex(item => item.role === "user" && item.request_id === requestId);
+    }
+    // 新协议永不凭正文认领另一次独立的发送；旧节点仍可用临时行兜底。
+    if (mergeIndex < 0 && !requestId) {
       for (let i = prevExchanges.length - 1; i >= 0; i -= 1) {
         const item = prevExchanges[i];
         if (
@@ -131,6 +136,7 @@ export function handleSessionUserMessage(
     }
     const pushExchange = {
       role: "user",
+      ...(requestId ? { request_id: requestId } : {}),
       agent: exchange?.agent || "",
       model: exchange?.model || "",
       model_display_name: exchange?.model_display_name || "",
@@ -152,6 +158,7 @@ export function handleSessionUserMessage(
             ...prevExchanges.slice(0, mergeIndex),
             {
               ...prevExchanges[mergeIndex],
+              ...(requestId ? { request_id: requestId } : {}),
               ...(incomingMindFSID ? { mindfs_id: incomingMindFSID } : {}),
               ...(incomingUserSeq > 0 ? { seq: incomingUserSeq } : {}),
               timestamp:

@@ -145,7 +145,8 @@ export const SESSION_WINDOW_SIZE = 8;
 export const OPEN_SESSION_WINDOW_REUSE_MS = 2000;
 
 class SessionService {
-  readonly dispatcher = new SessionDispatcher(() => this.nodeId);
+  private streamRootId = "";
+  readonly dispatcher = new SessionDispatcher(() => this.nodeId, () => this.streamRootId);
   private readonly connection: SessionConnectionManager;
   private contextCache = new Map<string, { selectionKey: string }>();
   private readonly clientId = this.generateClientId();
@@ -166,6 +167,7 @@ class SessionService {
   }
 
   connect(rootId: string, nodeId?: string) {
+    this.streamRootId = rootId;
     this.connection.connect(rootId, nodeId);
   }
 

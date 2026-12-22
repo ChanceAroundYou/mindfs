@@ -28,16 +28,18 @@ type QueuedUserMessage struct {
 }
 
 type SessionPendingState struct {
-	RootID          string
-	SessionTitle    string
-	Active          bool
-	QueueFrozen     bool
-	User            *PendingUserMessage
-	Queue           []QueuedUserMessage
-	ReplyingList    []StreamEvent
-	BaseExchangeSeq int
-	NextEventSeq    uint64
-	Summary         string
+	ExecutionID         string
+	Starting, Finishing bool
+	RootID              string
+	SessionTitle        string
+	Active              bool
+	QueueFrozen         bool
+	User                *PendingUserMessage
+	Queue               []QueuedUserMessage
+	ReplyingList        []StreamEvent
+	BaseExchangeSeq     int
+	NextEventSeq        uint64
+	Summary             string
 	// TurnExcerpt 是当前文本段未截断的累积文本，专供回合结算给 Router；
 	// Summary 保持通知/预览用的末尾 1000 字，两者不能互相顶替。
 	TurnExcerpt string
@@ -110,6 +112,8 @@ type ClientReplayState struct {
 }
 
 type ReplyingSessionState struct {
+	ExecutionID  string    `json:"execution_id,omitempty"`
+	Background   bool      `json:"background,omitempty"`
 	RootID       string    `json:"rootId"`
 	SessionKey   string    `json:"sessionKey"`
 	SessionTitle string    `json:"sessionTitle"`

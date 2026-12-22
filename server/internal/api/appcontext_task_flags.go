@@ -54,24 +54,13 @@ func (s *AppContext) EndSessionTurn(rootID, sessionKey, requestID string, turnID
 }
 
 func (s *AppContext) endSessionTurn(rootID, sessionKey, requestID, turnID string, owner *kanban.RunflowNode) {
+	s.finishExecution(rootID, sessionKey, requestID, turnID, owner, "")
+}
+func (s *AppContext) finishExecution(rootID, sessionKey, requestID, turnID string, owner *kanban.RunflowNode, executionID string) {
 	hub := s.GetSessionStreamHub()
-	// 身份不匹配 ⇒ 这是别的回合的迟到/重复 done：整条丢弃。
-	// 如果在此时仍广播 session.done 帧，前端会按 key 清掉**新轮**的灯（灯不亮）。
-	if !hub.PendingTurnIDMatches(sessionKey, turnID) {
+	pending, executionID, ok := hub.claimExecution(rootID, sessionKey, turnID, executionID)
+	if !ok {
 		return
-	}
-	pending, hasPending := hub.PendingSessionSnapshotFound(sessionKey)
-	// 完成账本与对外提醒只认**还在的** pending：ClearSessionPending 会把条目整条删掉，
-	// 同一轮的第二次收尾（子代理先由 OnSubAgentTurnFinished 收尾，回合 defer 再收一次）
-	// 拿到的是零值快照 —— SubSession / SilentCompletion 全变成 false，闸门放行。
-	// 账本自己还有 RootID 守卫，Web Push 没有，所以这里必须显式分流。
-	if hasPending {
-		// 完成补发账本：与「从 pending 表消失」同一时刻入账。客户端边沿检测只在它在线时
-		// 有效，这份账本负责它离线期间漏掉的完成（见 stream_hub_completions.go）。
-		hub.RecordCompletion(pending, sessionKey)
-		// 会话回合结算：让 Router 知道「任务绑定的某个会话刚走完一轮」。没有这一步，
-		// 用户在任务详情里推进的会话在 Router 眼里根本不存在（线上 #68）。
-		s.settleSessionTurnForRouter(rootID, sessionKey, turnID, pending, owner)
 	}
 	// 输出水位随回合结束清零：下一轮从零算起，别拿上一轮的产出时刻当这一轮的进展。
 	s.clearSessionTurnWatermark(rootID, sessionKey)
@@ -81,13 +70,24 @@ func (s *AppContext) endSessionTurn(rootID, sessionKey, requestID, turnID string
 	closeCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	s.closeTaskQuestions(closeCtx, rootID, sessionKey, "回合已结束，提问未回答")
 	cancel()
-	if hasPending {
-		s.notifySessionDone(rootID, sessionKey, requestID, pending)
+	at := time.Now().UTC()
+	if manager, err := s.GetSessionManager(rootID); err == nil && manager != nil {
+		if err := manager.TouchUpdatedAt(context.Background(), sessionKey, at); err != nil {
+			log.Printf("[turn] touch %s: %v", sessionKey, err)
+			at = time.Time{}
+		}
+	} else {
+		at = time.Time{}
 	}
-	// 广播必须在清之前：ClearSessionPending 有超时兜底，但广播是前端唯一的
-	// session.done 来源。如果先清再广播，清卡住时广播永远发不出去。
-	hub.broadcastSessionDone(rootID, sessionKey, requestID, pending.SilentCompletion)
-	hub.ClearSessionPending(sessionKey, turnID)
+	resp, ok := hub.commitExecution(sessionKey, requestID, executionID, pending, at)
+	if !ok {
+		return
+	}
+	for _, client := range hub.GetSessionClientIDs(sessionKey, false) {
+		hub.SendToClient(client, resp)
+	}
+	s.settleSessionTurnForRouter(rootID, sessionKey, pending.MindFSID, pending, owner)
+	s.notifySessionDone(rootID, sessionKey, requestID, pending)
 	// 收尾回合撞上冲突时会停下来等人（提示词要求不输出完成标记）。用户把冲突解掉、
 	// 或无冲突地提交残留改动之后，下一轮对话结算时自动补做机械收尾 —— 不能再让用户
 	// 必须记得「再点一次收尾」。必须放在清 pending 之后：TaskBusy 读的就是这个活跃位，
@@ -95,10 +95,7 @@ func (s *AppContext) endSessionTurn(rootID, sessionKey, requestID, turnID string
 	if svc, err := s.GetKanbanService(); err == nil && svc != nil {
 		svc.ResumeBlockedWorktreeFinish(rootID, sessionKey)
 	}
-	// 回合结束时把 updated_at 推进到当前时刻并落库，避免刷新后回落到上一条消息的时间。
-	if manager, err := s.GetSessionManager(rootID); err == nil && manager != nil {
-		_ = manager.TouchUpdatedAt(context.Background(), sessionKey, time.Now())
-	}
+
 }
 
 // settleSessionTurnForRouter 把一次会话回合写进 Router 账本（turn_settled）。

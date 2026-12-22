@@ -50,6 +50,12 @@ func streamOnlyActiveLocked(state *SessionPendingState) bool {
 func (h *StreamHub) AppendStreamEvent(rootID, sessionKey string, event StreamEvent) StreamEvent {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	return h.appendStreamLocked(rootID, sessionKey, event)
+}
+func (h *StreamHub) appendStreamLocked(rootID, sessionKey string, event StreamEvent) StreamEvent {
+	if s := h.pendingSessions[sessionKey]; s != nil && s.Active && event.MindFSID != "" && event.MindFSID != s.MindFSID {
+		return event
+	}
 	if !blank(sessionKey) && !blank(rootID) {
 		state := h.pendingSessions[sessionKey]
 		if streamEventShowsActivity(event.Type) {
@@ -58,10 +64,19 @@ func (h *StreamHub) AppendStreamEvent(rootID, sessionKey string, event StreamEve
 				if blank(state.RootID) {
 					state.RootID = rootID
 				}
+				if !state.StreamActive {
+					h.revision++
+				}
 				state.StreamActive = true
+				if event.MindFSID != "" {
+					state.MindFSID = event.MindFSID
+				}
 			}
 		} else if state != nil {
 			// 终结帧到了：即便没有回合收尾流程，也不再声称这条会话在回复。
+			if state.StreamActive {
+				h.revision++
+			}
 			state.StreamActive = false
 		}
 	}
@@ -476,21 +491,4 @@ func (h *StreamHub) hasActiveReplayLocked(sessionKey string) bool {
 		}
 	}
 	return false
-}
-
-func (h *StreamHub) getReplayKeyListLocked(sessionKey, clientID string) []string {
-	if len(h.replayStates) == 0 {
-		return nil
-	}
-	keys := make([]string, 0, len(h.replayStates))
-	for replayKey := range h.replayStates {
-		if sessionKey != "" && !strings.HasSuffix(replayKey, "::"+sessionKey) {
-			continue
-		}
-		if clientID != "" && !strings.HasPrefix(replayKey, clientID+"::") {
-			continue
-		}
-		keys = append(keys, replayKey)
-	}
-	return keys
 }

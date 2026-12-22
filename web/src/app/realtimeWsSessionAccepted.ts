@@ -94,7 +94,7 @@ export function handleSessionAccepted(
     const acceptedSeq = Number((payload as any)?.seq || 0);
     const exchanges = Array.isArray((sess as any).exchanges)
       ? ((sess as any).exchanges as Exchange[]).map((exchange) =>
-          isSamePendingEcho(exchange, pending)
+          isSamePendingEcho(exchange, { ...pending, requestId })
             ? {
                 ...exchange,
                 timestamp: acceptedTimestamp,

@@ -175,6 +175,7 @@ export function useSendMessage(params: SendMessageParams): {
         fast_service: effectiveFastService,
         content: message,
         timestamp: now,
+        request_id: requestId,
         pending_ack: true,
       };
       if (sendSessionKey) {

@@ -280,3 +280,19 @@ func (h *WSHandler) replaySessionKey(requestID string) string {
 	defer h.requestMu.Unlock()
 	return h.requests[requestID].sessionKey
 }
+
+// 仅回收创建或校验失败的占位；不能抹掉后来重试成功的绑定。
+func (h *WSHandler) releaseUnboundRequest(id string, at time.Time) {
+	h.requestMu.Lock()
+	defer h.requestMu.Unlock()
+	if r, ok := h.requests[id]; ok && r.seenAt.Equal(at) && r.sessionKey == "" {
+		delete(h.requests, id)
+	}
+}
+
+func uiDeliveryID(requestID string) string {
+	if requestID == "" {
+		return ""
+	}
+	return "ui:" + requestID
+}

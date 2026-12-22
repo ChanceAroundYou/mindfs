@@ -4,6 +4,7 @@ export type OverlayExchange = {
   role?: string;
   content?: string;
   mindfs_id?: string;
+  request_id?: string;
 } & Record<string, unknown>;
 
 export interface TailOverlayInput {
@@ -54,8 +55,8 @@ const identityOf = (ex: OverlayExchange): string => {
  *
  * G-BH: persisted rows are reconciled by seq — only rows **newer than the
  * window's max seq** count as tail (older persisted rows belong to the paging
- * window, see the anchor comment inside). Transient rows are reconciled only by
- * MindFS identity and role category. Text similarity is not identity. Tool
+ * window, see the anchor comment inside). Transient user rows use request_id before
+ * a MindFS identity is available; other rows use MindFS identity and role. Text similarity is not identity. Tool
  * cards retain their own callId reconciliation in the timeline.
  */
 export function computeTailOverlay(input: TailOverlayInput): OverlayExchange[] {
@@ -63,9 +64,11 @@ export function computeTailOverlay(input: TailOverlayInput): OverlayExchange[] {
   const visible = Array.isArray(input.visibleExchanges) ? input.visibleExchanges : [];
   const visibleSeqs = new Set<number>();
   const renderedIdentities = new Set<string>();
+  const claimed = new Set<string>();
 
   for (const ex of [...visible, ...exchanges]) {
     if (seqOf(ex) > 0) {
+      if (roleOf(ex) === "user" && ex.request_id) claimed.add(ex.request_id);
       const identity = identityOf(ex);
       if (identity) renderedIdentities.add(identity);
     }
@@ -126,6 +129,10 @@ export function computeTailOverlay(input: TailOverlayInput): OverlayExchange[] {
       continue;
     }
     if (isStaleTail(ex, index)) continue;
+    if (roleOf(ex) === "user" && ex.request_id) {
+      if (claimed.has(ex.request_id)) continue;
+      claimed.add(ex.request_id);
+    }
 
     // Tool cards have their own callId reconciliation in the timeline.
     if (roleOf(ex) === "tool") {

@@ -33,6 +33,7 @@ export function useSessionStream(
   sessionPending = false,
   blocks: SessionBlockMapLike = {},
 ): UseSessionStreamResult {
+  const streamScope = sessionService.dispatcher.streamScope;
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamVersion, setStreamVersion] = useState(0);
   const [streamStatusText, setStreamStatusText] = useState("");
@@ -102,6 +103,7 @@ export function useSessionStream(
       setIsStreaming(false);
       return;
     }
+    setStreamStatusText("");
     setIsStreaming(
       sessionPending && sessionService.dispatcher.isSessionStreaming(sessionKey),
     );
@@ -113,6 +115,7 @@ export function useSessionStream(
         } else {
           setStreamVersion((value) => value + 1);
         }
+        if (!sessionPending) return;
         if (event.type === "recovery") {
           setStreamStatusText(event.data?.message || translateNow("session.recovering"));
           setIsStreaming(true);
@@ -150,7 +153,7 @@ export function useSessionStream(
         chunkVersionTimerRef.current = null;
       }
     };
-  }, [sessionKey, sessionPending]);
+  }, [sessionKey, sessionPending, streamScope]);
 
   const settledTimeline = useMemo(
     () => dedupeToolCards(settleRunningTools(baseTimeline)),
@@ -161,6 +164,6 @@ export function useSessionStream(
     timeline: settledTimeline,
     isStreaming: isStreaming && !!sessionPending,
     streamVersion,
-    streamStatusText,
+    streamStatusText: sessionPending ? streamStatusText : "",
   };
 }
