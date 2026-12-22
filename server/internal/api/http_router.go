@@ -405,3 +405,26 @@ func respondRouterError(w http.ResponseWriter, err error) {
 		respondError(w, http.StatusInternalServerError, err)
 	}
 }
+
+func (h *HTTPHandler) handleTaskConversation(w http.ResponseWriter, r *http.Request) {
+	svc, ok := h.kanbanService(w)
+	if !ok {
+		return
+	}
+	taskID := strings.TrimSpace(chi.URLParam(r, "id"))
+	rootID := taskActivityRootID(r)
+	if taskID == "" || rootID == "" {
+		respondError(w, http.StatusBadRequest, errInvalidRequest("task id and root_id required"))
+		return
+	}
+	limit := queryInt(r, "limit", routerDecisionDefaultLimit)
+	if limit <= 0 || limit > routerDecisionMaxLimit {
+		limit = routerDecisionDefaultLimit
+	}
+	turns, err := svc.TaskConversation(r.Context(), rootID, taskID, queryInt(r, "before_seq", 0), limit)
+	if err != nil {
+		respondRouterError(w, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, map[string]any{"turns": turns})
+}

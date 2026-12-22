@@ -1,0 +1,47 @@
+package kanban
+
+import (
+	"context"
+	"testing"
+	"time"
+)
+
+func TestTaskConversation(t *testing.T) {
+	ctx := context.Background()
+	store, _, d, _ := answerDecisionFixture(t, "task-conv", "run-conv", "dec-conv")
+	insertUserMessageDecision(t, store, d.TaskID, d.RootID, "msg-real", "用户原文", time.Now().Add(-time.Minute))
+	env := &routerToolEnv{brief: &SituationBrief{}, collector: newRouterTurnCollector(RouterConfig{})}
+	if _, err := env.sayTool().Handler(ctx, []byte(`{"body":"公开回复"}`)); err != nil {
+		t.Fatal(err)
+	}
+	d.Actions = env.collector.snapshot()
+	d.TriggerKind = RouterTriggerTurnSettled
+	d.Status = RouterDecisionApplied
+	d.BriefJSON = `{"trigger":{"user_message":{"id":"msg-real","body":"内部提示"}}}`
+	d.CreatedAt = time.Now()
+	rs := NewRouterStore(store.db)
+	if err := rs.InsertDecision(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want int) {
+		t.Helper()
+		turns, err := store.taskConversation(ctx, d.TaskID, 0, 100)
+		if err != nil || len(turns) != want || turns[0].Text != "用户原文" || turns[0].Role != "user" {
+			t.Fatalf("%+v %v", turns, err)
+		}
+		if want == 2 && (turns[1].Text != "公开回复" || turns[1].Role != "assistant") {
+			t.Fatal(turns)
+		}
+	}
+	check(2)
+	if err := rs.MarkDecisionStatus(ctx, d.ID, RouterDecisionFailed, "failed"); err != nil {
+		t.Fatal(err)
+	}
+	check(1)
+	d.ID, d.TurnID = "dec-private", "turn-private"
+	d.Actions, _, _ = synthesizeActions(nil, "不公开的最终文本")
+	if err := rs.InsertDecision(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	check(1)
+}

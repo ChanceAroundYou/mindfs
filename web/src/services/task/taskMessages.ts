@@ -1,11 +1,11 @@
 import { appURL } from "../net/base";
 import { protectedJSON } from "../net/api";
-import type { RouterTranscript, TaskMessage } from "../../shared/taskMessages";
+import type { TaskConversation, TaskMessage } from "../../shared/taskMessages";
 
-// 任务留言队列与 Router 会话转录的数据层（S9 / 计划 §7）。
+// 任务留言队列与 公开任务对话的数据层（S9 / 计划 §7）。
 //
 // 旧 `/activities` 系列已整体退役：发送留言走 `/messages`，历史对话走
-// `/router-session/transcript`，提问/审批统一走 pending_asks（见 pendingAsk.ts）。
+// `/conversation`，提问/审批统一走 pending_asks（见 pendingAsk.ts）。
 
 export type TaskMessageCreateInput = {
   body: string;
@@ -93,31 +93,28 @@ export async function cancelTaskMessage(
   );
 }
 
-export type RouterTranscriptOptions = {
+export type TaskConversationOptions = {
   /** 只取 seq 小于该值的更早历史；0/缺省 = 最新窗口。 */
   beforeSeq?: number;
   limit?: number;
 };
 
-/** 任务 Router 会话的用户可见转录（后端已滤掉内部 Brief/系统提示）。 */
-export async function fetchTaskRouterTranscript(
+/** 任务 公开对话（后端已滤掉内部 Brief/系统提示）。 */
+export async function fetchTaskConversation(
   taskId: string,
   rootId: string,
-  options: RouterTranscriptOptions = {},
+  options: TaskConversationOptions = {},
   nodeId?: string,
-): Promise<RouterTranscript> {
+): Promise<TaskConversation> {
   const params = new URLSearchParams({ root_id: requiredRoot(rootId) });
   if (options.beforeSeq && options.beforeSeq > 0) {
     params.set("before_seq", String(options.beforeSeq));
   }
   if (options.limit && options.limit > 0) params.set("limit", String(options.limit));
-  const payload = await protectedJSON<Partial<RouterTranscript>>(
-    appURL(`/api/tasks/${encodeURIComponent(taskId)}/router-session/transcript`, params, nodeId),
+  const payload = await protectedJSON<Partial<TaskConversation>>(
+    appURL(`/api/tasks/${encodeURIComponent(taskId)}/conversation`, params, nodeId),
   );
   return {
-    session_key: typeof payload?.session_key === "string" ? payload.session_key : "",
-    model: typeof payload?.model === "string" ? payload.model : "",
-    status: typeof payload?.status === "string" ? payload.status : "",
     turns: Array.isArray(payload?.turns) ? payload.turns : [],
   };
 }

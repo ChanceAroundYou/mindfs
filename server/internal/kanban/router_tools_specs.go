@@ -159,7 +159,7 @@ func (e *routerToolEnv) sayTool() RouterToolSpec {
 			default:
 				return "", fmt.Errorf("invalid purpose %q", purpose)
 			}
-			return e.record(RouterAction{Kind: RouterActionSay, Body: body, Purpose: purpose})
+			return e.record(RouterAction{Kind: RouterActionSay, Body: body, Purpose: purpose, MessageUser: true})
 		},
 	}
 }

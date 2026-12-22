@@ -178,6 +178,7 @@ func (h *HTTPHandler) Routes() http.Handler {
 	r.Get("/api/tasks/{id}/router-decisions", h.handleTaskRouterDecisions)
 	r.Get("/api/tasks/{id}/router-decisions/{decisionId}", h.handleTaskRouterDecisionGet)
 	r.Get("/api/tasks/{id}/router-session", h.handleTaskRouterSession)
+	r.Get("/api/tasks/{id}/conversation", h.handleTaskConversation)
 	r.Get("/api/tasks/{id}/router-session/transcript", h.handleTaskRouterSessionTranscript)
 	r.Get("/api/router/status", h.handleRouterStatus)
 	r.Get("/api/tasks", h.handleKanbanTasksList)
