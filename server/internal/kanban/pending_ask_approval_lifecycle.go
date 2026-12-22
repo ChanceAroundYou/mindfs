@@ -340,3 +340,11 @@ func (l *PendingAskApprovalLifecycle) CancelTaskApprovalForUser(
 		ActorRole: PendingAskActorUser,
 	})
 }
+
+// CreateOrReplayTaskApproval reports whether this caller inserted the decision.
+// A replay returns the original ask ID, not the fresh candidate ID.
+func (l *PendingAskApprovalLifecycle) CreateOrReplayTaskApproval(ctx context.Context, in TaskApprovalRequest) (PendingAsk, bool, error) {
+	id := newID("ask")
+	ask, err := l.CreateTaskApprovalWithID(ctx, in, id, nil)
+	return ask, err == nil && ask.ID == id, err
+}

@@ -282,3 +282,17 @@ func TestPendingAskApprovalLifecycleCancelChecksOwner(t *testing.T) {
 		t.Fatalf("ended ask = %+v", ended)
 	}
 }
+
+func TestApprovalReplayNotifiesOnlyCreator(t *testing.T) {
+	l := newTaskApprovalLifecycle(newPendingAskTestStore(t))
+	in := taskApprovalInput()
+	in.DecisionID = "replay"
+	var id string
+	for i := range 2 {
+		a, created, err := l.CreateOrReplayTaskApproval(context.Background(), in)
+		if err != nil || created != (i == 0) || i > 0 && id != a.ID {
+			t.Fatalf("attempt=%d created=%t id=%s err=%v", i, created, a.ID, err)
+		}
+		id = a.ID
+	}
+}

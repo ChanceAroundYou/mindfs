@@ -35,14 +35,14 @@ func (a approvalCreatorAdapter) CreateTaskApproval(ctx context.Context, in kanba
 		return "", kanban.ErrPendingAskUnauthorized
 	}
 	in.UserID = owner
-	ask, err := a.pending.CreateTaskApprovalWithID(ctx, in, "", nil)
+	ask, created, err := a.pending.CreateOrReplayTaskApproval(ctx, in)
 	if errors.Is(err, kanban.ErrPendingAskDecisionConflict) {
 		return "", agentgw.ErrApprovalDecisionConflict
 	}
 	if err != nil {
 		return "", err
 	}
-	if ask.Status == kanban.PendingAskStatusPending {
+	if created && ask.Status == kanban.PendingAskStatusPending {
 		if err := a.app.NotifyPendingApprovalCreated(ctx, ask); err != nil {
 			log.Printf("[approvals] notice.error id=%s err=%v", ask.ID, err)
 		}
