@@ -139,7 +139,56 @@ func (i *Importer) lookupSessionFile(sessionID, rootPath string) (claudeSessionF
 	if !cwdMatchesRoot(item.Cwd, rootPath) {
 		return claudeSessionFile{}, false
 	}
+	// 索引里的路径可能已被 CLI 搬走（见 findRelocatedSessionFile），不能把失效路径当命中。
+	if info, err := os.Stat(item.Path); err != nil || info.IsDir() {
+		return claudeSessionFile{}, false
+	}
 	return item, true
+}
+
+// findRelocatedSessionFile 在所有项目目录里按会话 ID 查找转录文件。
+// Claude CLI 的 EnterWorktree 等目录切换会把转录搬到新 cwd 对应的项目目录
+// （例如 <repo>/.claude/worktrees/<name>），该目录既不是 rootPath 也不是
+// rootPath/.worktree/*，只按 rootPath 推导候选目录会漏掉，fork/同步报
+// external session not found。会话 ID 全局唯一，按文件名定位后仍用 cwd 归属过滤。
+func (i *Importer) findRelocatedSessionFile(sessionID, rootPath string) (claudeSessionFile, bool, error) {
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" || strings.TrimSpace(i.baseDir) == "" {
+		return claudeSessionFile{}, false, nil
+	}
+	entries, err := os.ReadDir(i.baseDir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return claudeSessionFile{}, false, nil
+		}
+		return claudeSessionFile{}, false, apperr.Wrap("readdir", i.baseDir, err)
+	}
+	var best claudeSessionFile
+	found := false
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		path := filepath.Join(i.baseDir, entry.Name(), sessionID+".jsonl")
+		if info, err := os.Stat(path); err != nil || info.IsDir() {
+			continue
+		}
+		item, ok, err := inspectClaudeSessionFile(path)
+		if err != nil || !ok {
+			continue
+		}
+		if item.AgentSessionID != sessionID || !cwdMatchesRoot(item.Cwd, rootPath) {
+			continue
+		}
+		if !found || item.UpdatedAt.After(best.UpdatedAt) {
+			best = item
+			found = true
+		}
+	}
+	if found {
+		i.storeSessionFiles([]claudeSessionFile{best})
+	}
+	return best, found, nil
 }
 
 // worktreeCandidateRoots 列出 rootPath 本身及其下 .worktree/* 托管工作树目录。

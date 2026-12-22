@@ -125,6 +125,13 @@ func (i *Importer) ImportExternalSession(_ context.Context, in agenttypes.Import
 			return i.importSessionFile(file, in.AfterTimestamp, in.TimestampFloor, in.Cursor, in.ForceRead)
 		}
 	}
+	// 候选目录都没找到时按会话 ID 全局定位：CLI 的 EnterWorktree 等操作会把转录
+	// 搬到新 cwd 对应的项目目录（如 <repo>/.claude/worktrees/*），不在上述候选里。
+	if file, ok, err := i.findRelocatedSessionFile(targetID, rootPath); err != nil {
+		return agenttypes.ImportedExternalSession{}, err
+	} else if ok {
+		return i.importSessionFile(file, in.AfterTimestamp, in.TimestampFloor, in.Cursor, in.ForceRead)
+	}
 	return agenttypes.ImportedExternalSession{}, errors.New("external session not found")
 }
 
@@ -208,6 +215,13 @@ func (i *Importer) ResolveForkPointByAgentTurnIndex(ctx context.Context, in agen
 			if ok {
 				break
 			}
+		}
+	}
+	if !ok {
+		var err error
+		file, ok, err = i.findRelocatedSessionFile(targetID, rootPath)
+		if err != nil {
+			return agenttypes.ResolveForkPointOutput{}, err
 		}
 	}
 	if !ok {
