@@ -2,7 +2,7 @@
 # Router 生命周期 S0–S12 关键验收集合（迁移演练、旅程场景、权威/并发/故障回放、工具与 CLI 面，
 # 外加计划 §20.3 要求的前端类型检查与 Vitest）。
 # 全量 go test ./... 仍由收尾门禁执行；本脚本提供可复跑的定点验收证据。
-# 只跑本地测试：不起实例、不碰线上节点与 7331 端口、不触生产数据。
+# 只跑本地验证：除临时目录里的隔离实例外不起服务，不碰线上节点配置与生产数据。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -59,5 +59,21 @@ if [[ ! -d "$ROOT/web/node_modules" ]]; then
   exit 1
 fi
 run_step web-gates make test-web
+run_step web-build make build-web
+
+isolated_smoke() {
+  local root="$LOG_DIR/iso" port
+  port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')"
+  if ! MINDFS_ISO_ROOT="$root" MINDFS_ISO_PORT="$port" MINDFS_ISO_KEEP=0 \
+    bash scripts/mindfs-iso.sh start; then
+    MINDFS_ISO_ROOT="$root" MINDFS_ISO_PORT="$port" bash scripts/mindfs-iso.sh stop >/dev/null 2>&1 || true
+    return 1
+  fi
+  local rc=0
+  MINDFS_ISO_ROOT="$root" MINDFS_ISO_PORT="$port" bash scripts/mindfs-iso.sh verify || rc=$?
+  MINDFS_ISO_ROOT="$root" MINDFS_ISO_PORT="$port" bash scripts/mindfs-iso.sh stop >/dev/null 2>&1 || true
+  return "$rc"
+}
+run_step isolated-instance isolated_smoke
 
 echo "[s12] PASS"

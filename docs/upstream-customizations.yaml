@@ -24968,6 +24968,7 @@ groups:
       - server/internal/kanban/task_store_node_reopen.go
       - server/internal/kanban/task_store_node_reopen_test.go
       - server/internal/kanban/runflow_edit.go
+      - scripts/router-s12-acceptance.sh
       - server/internal/kanban/task_store_node_session_rebind.go
       - server/internal/kanban/node_queue_cleanup_test.go
       - server/internal/kanban/workflow_template.go
