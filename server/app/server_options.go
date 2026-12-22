@@ -120,9 +120,11 @@ type StartOptions struct {
 	LiveCompactPrefixGuard        *bool
 	LiveCompactPrefixUnsafeModels []string
 	// LiveCompactColdFold 是冷缓存择时折叠；nil = 开。
-	LiveCompactColdFold        *bool
-	LiveCompactColdRailTokens  int
-	LiveCompactCacheTTLSeconds int
+	LiveCompactColdFold         *bool
+	LiveCompactColdRailTokens   int
+	LiveCompactCacheTTLSeconds  int
+	LiveCompactNetSavingsTokens int
+	LiveCompactBatchInterval    int
 	// LiveCompactHarnesses 按 harness 覆盖上面的策略（`live_compact.harness.*`）。
 	// nil = 所有 harness 都用节点配置。
 	LiveCompactHarnesses map[string]LiveCompactHarnessOverride

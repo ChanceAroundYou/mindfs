@@ -40,6 +40,9 @@ const (
 	// GatePrefixGuard: the request targets a model where a proxy-side rewrite
 	// invalidates every later thinking block (design 2026-11-20 §4).
 	GatePrefixGuard = "prefix-guard"
+	// GateBatchPending: ordinary rail crossed, but the accumulated net savings
+	// or the batch interval have not reached their thresholds yet.
+	GateBatchPending = "batch-pending"
 )
 
 // Estimate is what the request path measured before folding.
@@ -100,6 +103,24 @@ type Decision struct {
 	// decision had nothing to act on, which is also what keeps a PostCompact
 	// cold signal alive for the next request instead of spending it here.
 	Candidates int
+	// PolicyReason names the trigger or pending branch: unmeasured,
+	// large-block, window-emergency, cold, net-savings, batch-pending or
+	// below-rail. DelayReason is set only for batch-pending:
+	// below-net-savings, batch-interval, or both comma-joined.
+	PolicyReason string
+	DelayReason  string
+	// PendingNetTokens / PendingCandidates are the active uncommitted
+	// candidates accumulated for this session at decision time.
+	PendingNetTokens  int
+	PendingCandidates int
+	// RequestsSinceCommit / BatchInterval / NetSavingsThreshold / FallbackTarget
+	// expose the hysteresis inputs without re-reading config.
+	RequestsSinceCommit  int
+	BatchInterval        int
+	NetSavingsThreshold  int
+	FallbackTarget       int
+	Window               int
+	WindowEmergencyToken int
 }
 
 // Budget bounds what this request may newly commit.

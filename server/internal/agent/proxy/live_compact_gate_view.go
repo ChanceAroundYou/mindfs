@@ -15,14 +15,15 @@ import (
 // The gate decision strings are the kernel's: changing them would break
 // existing log tooling for no gain.
 const (
-	gateDisabled    = fold.GateDisabled
-	gateObserveOnly = fold.GateObserveOnly
-	gateScanFailed  = fold.GateScanFailed
-	gateUnmeasured  = fold.GateUnmeasured
-	gateBelowRail   = fold.GateBelowRail
-	gateFold        = fold.GateFold
-	gateNoBacklog   = fold.GateNoBacklog
-	gatePrefixGuard = fold.GatePrefixGuard
+	gateDisabled     = fold.GateDisabled
+	gateObserveOnly  = fold.GateObserveOnly
+	gateScanFailed   = fold.GateScanFailed
+	gateUnmeasured   = fold.GateUnmeasured
+	gateBelowRail    = fold.GateBelowRail
+	gateFold         = fold.GateFold
+	gateNoBacklog    = fold.GateNoBacklog
+	gatePrefixGuard  = fold.GatePrefixGuard
+	gateBatchPending = fold.GateBatchPending
 )
 
 // liveCompactGate is one request's rail decision, for the log and the shadow
@@ -54,21 +55,48 @@ type liveCompactGate struct {
 	// cand_* counters predate the current policy; these come from the planner
 	// that actually decided.
 	plan fold.PlanStats
+	// Phase 1 policy diagnostics.
+	policyReason          string
+	delayReason           string
+	newNetTokens          int
+	stickyNetTokens       int
+	pendingNetTokens      int
+	pendingCandidates     int
+	earliestModified      int
+	requestsSinceCommit   int
+	batchInterval         int
+	netSavingsThreshold   int
+	fallbackTarget        int
+	window                int
+	windowEmergencyTokens int
 }
 
 // gateFromOutcome is the kernel outcome in the log's shape.
 func gateFromOutcome(out fold.Outcome, growth int) liveCompactGate {
 	gate := liveCompactGate{
-		decision:        out.Verdict.Reason,
-		est:             out.Estimated,
-		growth:          growth,
-		projected:       out.Projected,
-		wouldFoldTokens: out.FoldedTokens,
-		wouldFoldBlocks: out.FoldedBlocks,
-		cold:            out.Cold,
-		coldReason:      out.ColdReason,
-		candidates:      out.Candidates,
-		plan:            out.Plan,
+		decision:              out.Verdict.Reason,
+		est:                   out.Estimated,
+		growth:                growth,
+		projected:             out.Projected,
+		wouldFoldTokens:       out.FoldedTokens,
+		wouldFoldBlocks:       out.FoldedBlocks,
+		cold:                  out.Cold,
+		coldReason:            out.ColdReason,
+		candidates:            out.Candidates,
+		plan:                  out.Plan,
+		policyReason:          out.PolicyReason,
+		delayReason:           out.DelayReason,
+		newNetTokens:          out.NewNetTokens,
+		stickyNetTokens:       out.StickyNetTokens,
+		pendingNetTokens:      out.PendingNetTokens,
+		pendingCandidates:     out.PendingCandidates,
+		earliestModified:      out.EarliestModified,
+		requestsSinceCommit:   out.RequestsSinceCommit,
+		batchInterval:         out.BatchInterval,
+		netSavingsThreshold:   out.NetSavingsThreshold,
+		fallbackTarget:        out.FallbackTarget,
+		window:                out.Window,
+		windowEmergencyTokens: out.WindowEmergencyToken,
 	}
 	return gate
 }
@@ -92,6 +120,20 @@ type foldResult struct {
 	// archiveFailures counts blocks left alone because the archive write
 	// failed.
 	archiveFailures int
+	// Phase 1 metrics: new net saving excludes sticky reuse and subtracts the
+	// pointer-card tokens; stickyNetTokens is reported separately.
+	newNetTokens          int
+	stickyNetTokens       int
+	pendingNetTokens      int
+	pendingCandidates     int
+	earliestModified      int
+	policyReason          string
+	delayReason           string
+	requestsSinceCommit   int
+	batchInterval         int
+	fallbackTarget        int
+	window                int
+	windowEmergencyTokens int
 }
 
 func (r foldResult) changed() bool { return len(r.body) > 0 }
@@ -99,14 +141,29 @@ func (r foldResult) changed() bool { return len(r.body) > 0 }
 // foldResultFromOutcome is the ledger/log shape of a fold.
 func foldResultFromOutcome(out fold.Outcome) foldResult {
 	result := foldResult{
-		foldedBlocks:    out.FoldedBlocks,
-		foldedTokens:    out.FoldedTokens,
-		foldedBytes:     out.FoldedBytes,
-		stickyBlocks:    out.StickyBlocks,
-		newBlocks:       out.NewBlocks,
-		newTokens:       out.NewTokens,
-		skipped:         out.Skipped,
-		archiveFailures: out.ArchiveFailures,
+		foldedBlocks:          out.FoldedBlocks,
+		foldedTokens:          out.FoldedTokens,
+		foldedBytes:           out.FoldedBytes,
+		stickyBlocks:          out.StickyBlocks,
+		newBlocks:             out.NewBlocks,
+		newTokens:             out.NewTokens,
+		skipped:               out.Skipped,
+		archiveFailures:       out.ArchiveFailures,
+		newNetTokens:          out.NewNetTokens,
+		stickyNetTokens:       out.StickyNetTokens,
+		pendingNetTokens:      out.PendingNetTokens,
+		pendingCandidates:     out.PendingCandidates,
+		earliestModified:      out.EarliestModified,
+		policyReason:          out.PolicyReason,
+		delayReason:           out.DelayReason,
+		requestsSinceCommit:   out.RequestsSinceCommit,
+		batchInterval:         out.BatchInterval,
+		fallbackTarget:        out.FallbackTarget,
+		window:                out.Window,
+		windowEmergencyTokens: out.WindowEmergencyToken,
+	}
+	if out.EarliestModified == 0 && out.FoldedBlocks == 0 {
+		result.earliestModified = -1
 	}
 	if out.Folded {
 		result.body = out.Body

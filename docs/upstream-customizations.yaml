@@ -9654,7 +9654,7 @@ groups:
       - cli/cmd/startup_config_test.go
     anchors:
       - 'server/internal/agent/proxy/proxy.go:turn = s.observeLiveCompact(token, body, gate)'
-      - 'server/internal/agent/proxy/proxy.go:if (turn != nil || chatLedger != nil) && resp.Header.Get("Content-Encoding") == ""'
+      - 'server/internal/agent/proxy/proxy.go:if (trackMessages || chatConversation || chatLedger != nil) && resp.Header.Get("Content-Encoding") == ""'
       - 'server/internal/agent/proxy/live_compact.go:func (s *Server) analyzeLiveCompact('
       - 'server/internal/agent/proxy/live_compact.go:actual_in=%d usg_in=%d usg_create=%d usg_read=%d cand_blocks=%d cand_error_blocks=%d'
       - 'server/internal/agent/proxy/live_compact.go:func isMessagesPath(path string) bool'
@@ -9675,7 +9675,7 @@ groups:
       - 'server/internal/agent/fold/gate.go:func DecideBudget(cfg Config, est Estimate, cold bool, coldReason string, current int, largeBlock bool) (Budget, Decision) {'
       - 'server/internal/agent/fold/plan.go:func PlanCandidates(body []byte, conv *Conversation, cfg Config, commits *Commits) []Candidate {'
       - 'server/internal/agent/fold/plan.go:func largestPart(parts []Span) Span {'
-      - 'server/internal/agent/fold/engine.go:if strings.HasPrefix(text, PointerMarker) {'
+      - 'server/internal/agent/fold/engine_render.go:if strings.HasPrefix(text, PointerMarker) {'
       - 'server/internal/agent/fold/pointer.go:PointerMarker = "[MindFS live-compact]"'
       - 'server/internal/agent/fold/config.go:func (c Config) ForHarness(name string) Config {'
       - 'server/internal/agent/proxy/live_compact_log.go:func liveCompactProviderLine(token string, gate liveCompactGate, result foldResult, usage fold.Usage) string {'
@@ -9683,7 +9683,7 @@ groups:
       - 'server/internal/agent/proxy/provider_route.go:scanned := key != "" && r.Method == http.MethodPost'
       - 'server/internal/agent/proxy/provider_route.go:observed := scanned && s.harnessRuntimeFor(harnessForAdapter(adapterResponses)).cfg.Observes()'
       - 'server/internal/agent/proxy/provider_route.go:if observed && resp.Header.Get("Content-Encoding") == "" {'
-      - 'server/internal/agent/proxy/provider_route.go:if seen {'
+      - 'server/internal/agent/proxy/provider_route.go:s.noteActualContextWithReason(key, foldUsageTotals(usage), usage.MissingReason)'
       - 'server/internal/agent/proxy/usage.go:func foldUsageTotals(usage fold.Usage) usageTotals {'
       - 'server/internal/agent/fold/ledger.go:UsageProvenance string `json:"usage_provenance"`'
       - 'server/internal/agent/fold/ledger.go:UsageProvenanceRelay = "relay"'
@@ -9740,7 +9740,7 @@ groups:
       - 'cli/cmd/startup.go:live_compact'
       - 'server/internal/agent/proxy/live_compact_proxy_test.go:func TestLiveCompactSharesBodyWithoutRacingTheRewrite('
       - 'server/internal/agent/proxy/live_compact_turn_test.go:func TestLiveCompactTurnPairsOneRequestEstimateWithItsOwnUsage('
-      - 'server/internal/agent/proxy/proxy.go:body, _, ledger, gate = s.foldRequestLedger(token, body)'
+      - 'server/internal/agent/proxy/proxy.go:body, _, messagesLedger, gate = s.foldRequestLedger(token, body)'
       - 'server/internal/agent/proxy/live_compact_coverage_test.go:func TestFoldCoversBlocksBelowLegacyTokenFloor('
       - 'server/internal/agent/proxy/live_compact_log.go:gate=%s fold_ms=%d'
       - 'server/internal/agent/proxy/live_compact.go:would_fold_tokens=%d'
@@ -13269,11 +13269,11 @@ groups:
       - 'server/internal/agent/proxy/live_compact_fold_request.go:st.calibrationReset = false'
       - 'server/internal/agent/proxy/provider_route.go:fold.UsageMissingUpstreamUnreachable,'
       - 'server/internal/agent/proxy/provider_route.go:usage.MissingReason = missingReason'
-      - 'server/internal/agent/proxy/live_compact_ledger.go:UsageMissingReason: usage.MissingReason,'
+      - 'server/internal/agent/proxy/live_compact_ledger.go:UsageMissingReason:      usage.MissingReason,'
       - 'server/internal/agent/proxy/live_compact_ledger.go:MissingReason: fold.UsageMissingNoUsageBlock,'
       - 'server/internal/agent/proxy/live_compact_log.go:usage_missing=%s'
       - 'server/internal/agent/proxy/live_compact_log.go:plan_unaccounted_bytes=%d'
-      - 'server/internal/agent/proxy/live_compact.go:obs.cold, obs.coldReason, obs.wouldFoldTokens, planStatsFields(obs.plan))'
+      - 'server/internal/agent/proxy/live_compact.go:obs.cold, obs.coldReason, obs.wouldFoldTokens,'
       - 'server/internal/agent/proxy/lcsmoke/main.go:flag.Int("min-fold-bytes"'
       - 'web/src/components/agent/ContextSavingIndicator.tsx:const billingSized = !!latest && latest.usage_source !== "missing" && billingContext > 0 && foldedTokens > 0;'
       - 'web/src/components/agent/ContextSavingIndicator.tsx:const totalPercent = formatPercent(saving.total_folded_tokens, saving.total_context_tokens + saving.total_folded_tokens);'
@@ -25308,3 +25308,57 @@ groups:
       - 'cli/cmd/agent_cli_mcp.go:mcpString("归档过滤'
       - 'internal/agentskills/skills/mindfs-core.md:**任务归档**'
       - 'internal/agentskills/skills/mindfs-core.md:**任务列表可见性**'
+
+  # ── Live Compact Phase 1：热缓存净节省批量提交（G-WTS）──────────────────
+  - id: G-WTS
+    title: Live Compact 第一期：热缓存按净节省累积与批量提交、冷/未知保守择时与账本诊断
+    kind: feature
+    symptom: "热缓存会话过去在普通 rail 内遇到任意小折叠就立即改写前缀，容易伴随缓存重建；本期把待提交候选按扣除指针卡成本后的净节省累积，并要求与上次提交保持间隔，超大小块与已知窗口紧急压力仍可立即折叠。账本/日志可观察新折与粘性净节省、候选积压、延迟原因、最早修改位置及改写前后缓存状态。"
+    why: "这是 MindFS Live Compact 的第二期演进基础，必须保留：① 热缓存小重写会破坏既有前缀缓存，扣净节省与请求间隔可降低新折叠频率与小事件占比；② 已提交 sticky 指针必须继续复用，冷缓存仍保守但不能把一次折叠后的预期未命中误判为新的冷缓存；③ 未知缓存/缺失 usage 保守处理，超大小块与已知窗口 90% 紧急压力保留绕行以免饥饿；④ 账本与日志只增字段，既有诊断与禁用/观察模式语义不变。合上游若丢失，热缓存又会退化为逐请求小折叠且失去第一期可观测口径。"
+    files:
+      - cli/cmd/mindfs.go
+      - cli/cmd/startup.go
+      - cli/cmd/startup_apply.go
+      - server/app/server.go
+      - server/app/server_options.go
+      - server/cmd/mindfs-server/main.go
+      - server/cmd/mindfs-server/main_config.go
+      - server/internal/agent/fold/adapter.go
+      - server/internal/agent/fold/archive.go
+      - server/internal/agent/fold/cold.go
+      - server/internal/agent/fold/config.go
+      - server/internal/agent/fold/engine.go
+      - server/internal/agent/fold/engine_render.go
+      - server/internal/agent/fold/gate.go
+      - server/internal/agent/fold/ledger.go
+      - server/internal/agent/fold/policy.go
+      - server/internal/agent/fold/preview.go
+      - server/internal/agent/pool.go
+      - server/internal/agent/proxy/live_compact.go
+      - server/internal/agent/proxy/live_compact_chat_conversation.go
+      - server/internal/agent/proxy/live_compact_fold_request.go
+      - server/internal/agent/proxy/live_compact_gate_view.go
+      - server/internal/agent/proxy/live_compact_ledger.go
+      - server/internal/agent/proxy/live_compact_log.go
+      - server/internal/agent/proxy/live_compact_usage_tracking.go
+      - server/internal/agent/proxy/provider_route.go
+      - server/internal/agent/proxy/proxy.go
+      - server/internal/agent/proxy/register.go
+      - server/internal/agent/proxy/thread.go
+      - docs/archive/plans/2026-12-22-live-compact-phase1.md
+      - docs/plans/PLAN_HISTORY.md
+      - docs/upstream-customizations.yaml
+    tests:
+      - server/internal/agent/fold/policy_test.go
+      - server/internal/agent/fold/phase1_engine_test.go
+      - server/internal/agent/fold/offline_compare_test.go
+      - server/internal/agent/proxy/live_compact_phase1_test.go
+      - server/internal/agent/proxy/live_compact_testhelpers_test.go
+    anchors:
+      - 'server/internal/agent/fold/policy.go:func DecidePolicy(cfg Config, in PolicyInput) (Budget, Decision) {'
+      - 'server/internal/agent/fold/policy.go:func (b *BatchState) ReplacePending(active map[PointerCacheKey]int) (net, count int) {'
+      - 'server/internal/agent/fold/engine_render.go:func (e *Engine) probeNet(body []byte, candidate Candidate) (int, bool) {'
+      - 'server/internal/agent/proxy/live_compact_fold_request.go:func (s *Server) noteActualContextWithReason(token string, totals usageTotals, missingReason string) {'
+      - 'server/internal/agent/proxy/live_compact_usage_tracking.go:func (s *Server) recordProxyResponseUsage('
+      - 'server/internal/agent/proxy/live_compact_phase1_test.go:func TestPhase1ProxyMessagesAccumulationIntervalAndLedger(t *testing.T) {'
+      - 'server/internal/agent/fold/offline_compare_test.go:func TestOfflinePolicyComparison(t *testing.T) {'

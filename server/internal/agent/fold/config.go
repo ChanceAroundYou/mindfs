@@ -122,6 +122,15 @@ type Config struct {
 	// prefix is assumed evicted upstream. Zero means the default (300, the
 	// Anthropic 5-minute cache TTL).
 	CacheTTLSeconds int
+	// NetSavingsTokens is the minimum accumulated net token saving (original
+	// block tokens minus the encoded pointer card) required before a hot-cache
+	// fold above the ordinary rail may commit. Zero means the default (8192).
+	NetSavingsTokens int
+	// BatchInterval is the minimum number of requests since the last new fold
+	// commit before another ordinary hot-cache batch may commit. Zero means the
+	// default (10). Large blocks and known-window emergency pressure bypass
+	// this interval; a cold cache lowers the trigger rail but stays on it.
+	BatchInterval int
 	// Harnesses adjusts the policy for one agent harness without changing the
 	// node-wide values. It exists because the harnesses differ in window size
 	// and in how eagerly they compact their own context; a Codex session can
@@ -151,6 +160,8 @@ type HarnessOverride struct {
 	ColdFold         *bool
 	ColdRailTokens   int
 	CacheTTLSeconds  int
+	NetSavingsTokens int
+	BatchInterval    int
 }
 
 // Folds reports whether this configuration may rewrite a request.
@@ -189,6 +200,8 @@ func (c Config) ForHarness(name string) Config {
 	pick(&out.LargeBlockTokens, override.LargeBlockTokens)
 	pick(&out.ColdRailTokens, override.ColdRailTokens)
 	pick(&out.CacheTTLSeconds, override.CacheTTLSeconds)
+	pick(&out.NetSavingsTokens, override.NetSavingsTokens)
+	pick(&out.BatchInterval, override.BatchInterval)
 	if override.ColdFold != nil {
 		out.ColdFold = override.ColdFold
 	}
@@ -281,6 +294,12 @@ func (c Config) Normalized() Config {
 	}
 	if c.CacheTTLSeconds <= 0 {
 		c.CacheTTLSeconds = 300
+	}
+	if c.NetSavingsTokens <= 0 {
+		c.NetSavingsTokens = DefaultNetSavingsTokens
+	}
+	if c.BatchInterval <= 0 {
+		c.BatchInterval = DefaultBatchInterval
 	}
 	if c.RetentionDays <= 0 {
 		c.RetentionDays = int(DefaultRetention / (24 * time.Hour))

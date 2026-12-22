@@ -132,6 +132,12 @@ func applyStartupConfig(cfg startupConfig, explicit map[string]bool, flags start
 		if flags.LiveCompactCacheTTLSeconds != nil && live.CacheTTLSeconds != nil {
 			*flags.LiveCompactCacheTTLSeconds = *live.CacheTTLSeconds
 		}
+		if flags.LiveCompactNetSavingsTokens != nil && live.NetSavingsTokens != nil {
+			*flags.LiveCompactNetSavingsTokens = *live.NetSavingsTokens
+		}
+		if flags.LiveCompactBatchInterval != nil && live.BatchInterval != nil {
+			*flags.LiveCompactBatchInterval = *live.BatchInterval
+		}
 	}
 	// Channels 与 router 无关，必须在那条提前 return 之前落地。
 	if err := applyFeishuConfig(cfg, explicit, flags); err != nil {
@@ -273,6 +279,8 @@ func liveCompactHarnessOverrides(cfg startupConfig) map[string]app.LiveCompactHa
 			ColdFold:         h.ColdFold,
 			ColdRailTokens:   intValue(h.ColdRailTokens),
 			CacheTTLSeconds:  intValue(h.CacheTTLSeconds),
+			NetSavingsTokens: intValue(h.NetSavingsTokens),
+			BatchInterval:    intValue(h.BatchInterval),
 		}
 	}
 	if len(out) == 0 {

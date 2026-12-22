@@ -16,11 +16,13 @@ import (
 // permissive keep window; individual tests raise or lower the rail.
 func foldTestConfig(dir string) LiveCompactConfig {
 	return LiveCompactConfig{
-		Mode:           LiveCompactOn,
-		KeepRounds:     1,
-		MinBlockTokens: 10,
-		ArchiveDir:     dir,
-		ArchiveEnabled: true,
+		Mode:             LiveCompactOn,
+		KeepRounds:       1,
+		MinBlockTokens:   10,
+		ArchiveDir:       dir,
+		ArchiveEnabled:   true,
+		NetSavingsTokens: 1,
+		BatchInterval:    1,
 	}.Normalized()
 }
 

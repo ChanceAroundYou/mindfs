@@ -6,6 +6,10 @@
 
 - [执行与验收](../archive/plans/2026-12-22-session-consistency.md) — 终态提交、消息投递身份、逐节点版本对账与重放隔离。
 
+## 2026-12-22 Live Compact 第一期热缓存批量提交（Scope: G-WTS）
+
+- [Live Compact Phase 1](../archive/plans/2026-12-22-live-compact-phase1.md) — 热缓存新折叠按扣除指针卡成本后的净节省累积，叠加请求间隔与紧急绕行；补齐冷/未知保守择时、账本与日志诊断、Messages/Responses 回归测试及离线模拟对照。仅本地提交，未 push、未部署、未修改线上配置。
+
 ## 2026-12-19 Router 对话式回合输入（Scope: G-WTP）
 
 - [Router 对话式回合输入](../archive/plans/2026-12-19-router-conversational-turn-input.md) — 模型侧输入从每轮重发整份 SituationBrief JSON 改为普通对话消息：用户留言原文 / 简短事件通知 + 首轮开场 + 当前现场；完整 brief 继续落库用于校验审计；`router_inspect_runflow` 返回交付/执行/监管/待答提问卡等现场，`router_inspect_workflow` 可省略 id 列清单；修复回合独立校验提示。`go test ./server/internal/kanban/ ./server/internal/api/ ./cli/cmd/`、`make check-upstream` 通过；仅本地提交，未 push / 未部署。

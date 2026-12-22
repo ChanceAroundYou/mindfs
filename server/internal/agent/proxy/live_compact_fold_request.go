@@ -75,6 +75,7 @@ func (s *Server) foldRequestLedgerFor(token, adapter string, body []byte) ([]byt
 	// produce without touching a byte (design §12.6 观测).
 	allowed := cfg.Mode == LiveCompactOn && rt.archive != nil
 	session := s.foldSession(token)
+	cacheBefore := s.cacheSnapshot(token)
 	out, err := rt.engine.Fold(fold.Request{
 		Body:           body,
 		Session:        session,
@@ -108,9 +109,15 @@ func (s *Server) foldRequestLedgerFor(token, adapter string, body []byte) ([]byt
 		return body, foldResult{}, nil, gate
 	}
 	result := foldResultFromOutcome(out)
+	if out.NewBlocks > 0 {
+		s.noteFoldRewrite(token)
+	}
 	if out.Folded {
 		logLiveCompactFold(token, result, gate.decision, time.Since(start))
 		pending := s.newFoldLedgerPending(harness, cfg.Mode, len(body), len(out.Body), est, estimateByteTokens(out.Body), result, time.Since(start))
+		if pending != nil {
+			pending.cacheBefore = cacheBefore
+		}
 		// Sweep after committing, and protect what this node still points at.
 		// Without the protection set, disk pressure would delete an archive
 		// whose pointer is already inside the model's context; the block would
@@ -149,8 +156,9 @@ func (s *Server) previousEstimate(token string) int {
 }
 
 // foldSession builds the kernel's view of this session's fold state. The
-// commitment set is shared by pointer; the cold signals are copied in and the
-// two the engine may change are written back by applyFoldSession.
+// commitment set and batch accumulation state are shared by pointer; the cold
+// signals are copied in and the one the engine may change is written back by
+// applyFoldSession.
 func (s *Server) foldSession(token string) *fold.Session {
 	commits := s.sessionFoldCommits(token)
 	if commits == nil {
@@ -160,7 +168,10 @@ func (s *Server) foldSession(token string) *fold.Session {
 	defer s.mu.Unlock()
 	st, ok := s.sessions[token]
 	if !ok {
-		return &fold.Session{Commits: commits}
+		return &fold.Session{Commits: commits, Batch: fold.NewBatchState(0, false)}
+	}
+	if st.live.batch == nil {
+		st.live.batch = fold.NewBatchState(st.live.compactionEpoch, commits.Len() > 0)
 	}
 	return &fold.Session{
 		Commits:         commits,
@@ -169,6 +180,9 @@ func (s *Server) foldSession(token string) *fold.Session {
 		LastUsageAt:     st.live.lastUsageAt,
 		NoReadStreak:    st.live.noReadStreak,
 		LastContext:     st.live.lastContext,
+		CacheUnknown:    st.live.cacheUnknown,
+		ContextEpoch:    st.live.compactionEpoch,
+		Batch:           st.live.batch,
 		PrefixWarned:    st.live.prefixWarned,
 	}
 }
@@ -261,7 +275,28 @@ func (st *sessionState) auxiliarySample() bool {
 // reads (design 2026-11-20 §5). Both an unseen usage block and a seen-but-zero
 // count mean "no sample", and neither may overwrite a good size.
 func (s *Server) noteActualContext(token string, totals usageTotals) {
+	s.noteActualContextWithReason(token, totals, "")
+}
+
+func (s *Server) noteActualContextWithReason(token string, totals usageTotals, missingReason string) {
 	if !totals.Seen {
+		// Missing usage is unknown, not zero and not a preserved miss streak.
+		// Mark the cache state unknown and clear the streak so the conservative
+		// cold policy cannot mistake stale observations for this request.
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		st, ok := s.sessions[token]
+		if !ok {
+			return
+		}
+		st.live.cacheUnknown = true
+		st.live.noReadStreak = 0
+		// Keep expectCacheRebuild: a missing sample neither proves the cache
+		// was warm nor consumes the one expected miss after our own rewrite.
+		if missingReason == "" {
+			missingReason = fold.UsageMissingNoUsageBlock
+		}
+		st.live.cacheMissingReason = missingReason
 		return
 	}
 	actual := totals.ContextTokens()
@@ -272,6 +307,11 @@ func (s *Server) noteActualContext(token string, totals usageTotals) {
 		return
 	}
 	st.live.lastUsageAt = time.Now()
+	st.live.cacheUnknown = false
+	st.live.cacheMissingReason = ""
+	st.live.lastCacheContext = actual
+	st.live.lastCacheCreation = totals.CacheCreationInputTokens
+	st.live.lastCacheRead = totals.CacheReadInputTokens
 	if actual > 0 {
 		st.live.lastContext = actual
 		if !st.auxiliarySample() {
@@ -285,12 +325,27 @@ func (s *Server) noteActualContext(token string, totals usageTotals) {
 		}
 	}
 	// Neither read nor write means this response was served without touching
-	// the cache at all. One such response is an ordinary cold start; a streak is
-	// an upstream that does not cache this session.
+	// the cache at all. The first miss after our own new fold is expected (the
+	// rewrite broke the prefix), so it must not count toward the no-read streak.
 	if totals.CacheReadInputTokens == 0 && totals.CacheCreationInputTokens == 0 {
-		st.live.noReadStreak++
+		if st.live.expectCacheRebuild {
+			st.live.expectCacheRebuild = false
+		} else {
+			st.live.noReadStreak++
+		}
 	} else {
 		st.live.noReadStreak = 0
+		st.live.expectCacheRebuild = false
+	}
+}
+
+// noteFoldRewrite marks the next response as an expected cache rebuild after
+// a verified new fold commit, preventing fold→miss→cold folding feedback.
+func (s *Server) noteFoldRewrite(token string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if st, ok := s.sessions[token]; ok {
+		st.live.expectCacheRebuild = true
 	}
 }
 

@@ -249,9 +249,7 @@ func (s *Server) handleProvider(w http.ResponseWriter, r *http.Request) {
 	if pending != nil {
 		s.writeFoldLedgerUsage(key, pending, usage, target.base)
 	}
-	if seen {
-		s.noteActualContext(key, foldUsageTotals(usage))
-	}
+	s.noteActualContextWithReason(key, foldUsageTotals(usage), usage.MissingReason)
 	if scanned && gate.decision != "" {
 		logLiveCompactProvider(key, gate, result, usage)
 	}

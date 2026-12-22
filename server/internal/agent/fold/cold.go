@@ -55,6 +55,10 @@ type ColdSnapshot struct {
 	LastUsageAt    time.Time
 	NoReadStreak   int
 	LastContext    int
+	// CacheUnknown means the latest usage sample is missing. The conservative
+	// rule refuses idle/no-read cold folding until a fresh sample restores a
+	// known cache state; an explicit PostCompact signal is still authoritative.
+	CacheUnknown bool
 }
 
 // ColdDecision reports whether this request may fold below the rail, and why.
@@ -67,6 +71,9 @@ func ColdDecision(s ColdSnapshot, cfg Config, now time.Time) (bool, string) {
 	ttl := time.Duration(cfg.CacheTTLSeconds) * time.Second
 	if s.PendingCompact && (s.CompactedAt.IsZero() || now.Sub(s.CompactedAt) < ttl) {
 		return true, ColdReasonCompact
+	}
+	if s.CacheUnknown {
+		return false, ""
 	}
 	if !s.LastUsageAt.IsZero() && now.Sub(s.LastUsageAt) >= ttl {
 		return true, ColdReasonIdle

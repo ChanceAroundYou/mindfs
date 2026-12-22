@@ -54,6 +54,8 @@ func main() {
 	liveCompactColdFold := true
 	liveCompactColdRailTokens := 0
 	liveCompactCacheTTLSeconds := 0
+	liveCompactNetSavingsTokens := 0
+	liveCompactBatchInterval := 0
 	// 任务派发默认 Agent/模型，只走 config.json（task 段），没有 CLI flag。
 	taskAgent, taskModel := "", ""
 	routerSupervisionMode, routerSupervisionRetries, routerSupervisionRunActions, routerSupervisionActions, routerSupervisionQuotaHold := "", 0, 0, 0, 0
@@ -92,6 +94,8 @@ func main() {
 		LiveCompactColdFold:           &liveCompactColdFold,
 		LiveCompactColdRailTokens:     &liveCompactColdRailTokens,
 		LiveCompactCacheTTLSeconds:    &liveCompactCacheTTLSeconds,
+		LiveCompactNetSavingsTokens:   &liveCompactNetSavingsTokens,
+		LiveCompactBatchInterval:      &liveCompactBatchInterval,
 		TaskAgent:                     &taskAgent,
 		TaskModel:                     &taskModel,
 	}); err != nil {
@@ -157,6 +161,8 @@ func main() {
 		LiveCompactColdFold:                &liveCompactColdFold,
 		LiveCompactColdRailTokens:          liveCompactColdRailTokens,
 		LiveCompactCacheTTLSeconds:         liveCompactCacheTTLSeconds,
+		LiveCompactNetSavingsTokens:        liveCompactNetSavingsTokens,
+		LiveCompactBatchInterval:           liveCompactBatchInterval,
 		LiveCompactHarnesses:               liveCompactHarnessOverrides(&startupCfg),
 	})
 	if err != nil {
@@ -239,6 +245,8 @@ type startupLiveCompactConfig struct {
 	ColdFold           *bool    `json:"cold_fold"`
 	ColdRailTokens     *int     `json:"cold_rail_tokens"`
 	CacheTTLSeconds    *int     `json:"cache_ttl_seconds"`
+	NetSavingsTokens   *int     `json:"net_savings_tokens"`
+	BatchInterval      *int     `json:"batch_interval"`
 	// Harness 按 harness 覆盖上面的策略（`live_compact.harness.codex.*`）。
 	// 只走 config.json：这是节点调参，不是每条命令都要带的东西。
 	Harness map[string]startupLiveCompactHarnessConfig `json:"harness"`
@@ -260,6 +268,8 @@ type startupLiveCompactHarnessConfig struct {
 	ColdFold         *bool `json:"cold_fold"`
 	ColdRailTokens   *int  `json:"cold_rail_tokens"`
 	CacheTTLSeconds  *int  `json:"cache_ttl_seconds"`
+	NetSavingsTokens *int  `json:"net_savings_tokens"`
+	BatchInterval    *int  `json:"batch_interval"`
 }
 
 type startupTaskConfig struct {
@@ -322,6 +332,8 @@ type startupFlags struct {
 	LiveCompactColdFold           *bool
 	LiveCompactColdRailTokens     *int
 	LiveCompactCacheTTLSeconds    *int
+	LiveCompactNetSavingsTokens   *int
+	LiveCompactBatchInterval      *int
 }
 
 func loadStartupConfig(path string) (startupConfig, profile.Selection, *profile.Store, error) {

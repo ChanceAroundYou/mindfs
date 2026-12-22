@@ -272,6 +272,14 @@ func (s *Server) handleCompactSignal(w http.ResponseWriter, r *http.Request) {
 		// that has something to fold.
 		st.live.pendingColdFold = true
 		st.live.pendingColdFoldAt = time.Now()
+		// A compaction starts a new context generation: pending candidate
+		// accumulation and the interval clock must not leak across it, and the
+		// old cache/miss observations describe the previous transcript.
+		st.live.batch = fold.NewBatchState(st.live.compactionEpoch, false)
+		st.live.cacheUnknown = false
+		st.live.cacheMissingReason = ""
+		st.live.noReadStreak = 0
+		st.live.expectCacheRebuild = false
 		// The request after a compaction carries a fraction of the previous
 		// context; the calibration guard must not read that drop as a small
 		// auxiliary request and keep the old scale.
@@ -373,6 +381,7 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 	// session). It is not a bug and nothing reads drift but the log; the drift
 	// gate in the design is measured in shadow, where the body is untouched.
 	var turn *liveCompactTurn
+	var messagesLedger *foldLedgerPending
 	var chatLedger *foldLedgerPending
 	// chatStateKey is token except for an Antigravity chat request whose
 	// conversation the pool registered. One shared `agy acp` process carries
@@ -381,21 +390,23 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 	// is forwarded unfolded, because attributing it to the token's owner would
 	// mix two conversations.
 	chatStateKey := token
+	chatConversation := false
 	if r.Method == http.MethodPost {
 		switch {
 		case isMessagesPath(remainder):
 			// Assign, never declare: `body, _, gate := ...` here would shadow the
 			// outer body inside the if-block and forward the unfolded bytes.
 			var gate liveCompactGate
-			var ledger *foldLedgerPending
-			body, _, ledger, gate = s.foldRequestLedger(token, body)
+			body, _, messagesLedger, gate = s.foldRequestLedger(token, body)
 			turn = s.observeLiveCompact(token, body, gate)
 			if turn != nil {
-				turn.ledger = ledger
-			} else if ledger != nil {
-				// No observation turn (small body, full queue): the line is still
-				// written, with the rewrite cost unknown.
-				s.writeFoldLedger(token, ledger, usageTotals{})
+				turn.ledger = messagesLedger
+			} else if messagesLedger != nil {
+				// Below min_body_bytes there is no observation turn; keep the
+				// legacy immediate row with an explicit missing-usage marker so
+				// small-body disable/observe paths remain synchronous.
+				s.writeFoldLedger(token, messagesLedger, usageTotals{})
+				messagesLedger = nil
 			}
 		case harness == harnessAntigravity && isChatCompletionsPath(remainder):
 			// Antigravity has no observation worker: the Chat Completions body
@@ -408,15 +419,19 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 			chatStateKey = stateKey
+			chatConversation = true
 			body, _, chatLedger, _ = s.foldRequestLedgerFor(chatStateKey, adapterChat, body)
 		}
 	}
 
+	trackMessages := isMessagesPath(remainder) && (turn != nil || messagesLedger != nil ||
+		(s.harnessRuntimeFor(harnessClaude).cfg.Observes() &&
+			!s.liveCompactDisabled() && s.sessionFoldAllowed(token)))
+
 	// Forward request.
 	req, err := http.NewRequestWithContext(r.Context(), r.Method, target.String(), bytes.NewReader(body))
 	if err != nil {
-		s.recordLiveCompactUsage(token, turn, usageTotals{})
-		s.writeFoldLedger(chatStateKey, chatLedger, usageTotals{})
+		s.finishUsageOnError(token, chatStateKey, turn, messagesLedger, chatLedger, trackMessages)
 		http.Error(w, "build request", http.StatusInternalServerError)
 		return
 	}
@@ -425,8 +440,7 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := http.DefaultTransport.RoundTrip(req)
 	if err != nil {
-		s.recordLiveCompactUsage(token, turn, usageTotals{})
-		s.writeFoldLedger(chatStateKey, chatLedger, usageTotals{})
+		s.finishUsageOnError(token, chatStateKey, turn, messagesLedger, chatLedger, trackMessages)
 		http.Error(w, "upstream error: "+err.Error(), http.StatusBadGateway)
 		return
 	}
@@ -446,27 +460,12 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 	// 逐块解压只为观测不值得，宁可把 actual 记成未知。
 	var scanner *usageScanner
 	reader := io.Reader(resp.Body)
-	if (turn != nil || chatLedger != nil) && resp.Header.Get("Content-Encoding") == "" {
+	if (trackMessages || chatConversation || chatLedger != nil) && resp.Header.Get("Content-Encoding") == "" {
 		scanner = newUsageScanner()
 		reader = io.TeeReader(resp.Body, scanner)
 	}
 	_, _ = io.Copy(&flushWriter{w: w}, reader)
-	if turn != nil {
-		var totals usageTotals
-		if scanner != nil {
-			// This turn's own totals: the log line pairs them with this
-			// request's estimate. A stream with no usage block leaves Seen
-			// false, and the turn still closes with actual_in=-1.
-			totals = scanner.Totals()
-		}
-		s.recordLiveCompactUsage(token, turn, totals)
-	} else if chatLedger != nil {
-		var totals usageTotals
-		if scanner != nil {
-			totals = scanner.Totals()
-		}
-		s.writeFoldLedger(chatStateKey, chatLedger, totals)
-	}
+	s.recordProxyResponseUsage(resp, scanner, token, chatStateKey, turn, messagesLedger, chatLedger, chatConversation, trackMessages)
 }
 
 // flushWriter 在每次 Write 之后 flush，保持上游 SSE 的实时性。

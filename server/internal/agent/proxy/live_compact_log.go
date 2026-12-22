@@ -28,10 +28,13 @@ func logLiveCompactFold(token string, result foldResult, gate string, elapsed ti
 }
 
 func liveCompactFoldLine(token string, result foldResult, gate string, elapsed time.Duration) string {
-	return fmt.Sprintf("[live-compact] fold token=%s blocks=%d new_blocks=%d new_tokens=%d sticky_blocks=%d tokens_est=%d bytes=%d skipped=%d archive_errors=%d gate=%s fold_ms=%d",
+	return fmt.Sprintf("[live-compact] fold token=%s blocks=%d new_blocks=%d new_tokens=%d sticky_blocks=%d tokens_est=%d bytes=%d skipped=%d archive_errors=%d new_net_tokens=%d sticky_net_tokens=%d pending_net_tokens=%d pending_candidates=%d earliest_modified=%d policy=%s delay=%s reqs_since_commit=%d batch_interval=%d fallback_target=%d gate=%s fold_ms=%d",
 		ShortToken(token), result.foldedBlocks, result.newBlocks, result.newTokens, result.stickyBlocks,
 		result.foldedTokens, result.foldedBytes, result.skipped, result.archiveFailures,
-		gate, elapsed.Milliseconds())
+		result.newNetTokens, result.stickyNetTokens,
+		result.pendingNetTokens, result.pendingCandidates, result.earliestModified,
+		result.policyReason, result.delayReason, result.requestsSinceCommit,
+		result.batchInterval, result.fallbackTarget, gate, elapsed.Milliseconds())
 }
 
 // logLiveCompactProvider writes the per-request observation line for a provider
@@ -63,11 +66,14 @@ func liveCompactProviderLine(token string, gate liveCompactGate, result foldResu
 			missing = "unknown"
 		}
 	}
-	return fmt.Sprintf("[live-compact] provider=responses token=%s gate=%s est=%d actual=%d cached=%d usage_missing=%s growth=%d projected=%d candidates=%d cold=%t cold_reason=%s folded=%t blocks=%d new_blocks=%d new_tokens=%d sticky_blocks=%d saved_bytes=%d skipped=%d archive_errors=%d %s",
+	return fmt.Sprintf("[live-compact] provider=responses token=%s gate=%s est=%d actual=%d cached=%d usage_missing=%s growth=%d projected=%d candidates=%d cold=%t cold_reason=%s folded=%t blocks=%d new_blocks=%d new_tokens=%d sticky_blocks=%d saved_bytes=%d skipped=%d archive_errors=%d policy=%s delay=%s new_net_tokens=%d sticky_net_tokens=%d pending_net_tokens=%d pending_candidates=%d earliest_modified=%d reqs_since_commit=%d batch_interval=%d fallback_target=%d window=%d window_emergency=%d %s",
 		ShortToken(token), gate.decision, gate.est, actual, cached, missing, gate.growth, gate.projected, gate.candidates,
 		gate.cold, gate.coldReason, result.changed(), result.foldedBlocks, result.newBlocks, result.newTokens,
 		result.stickyBlocks, result.foldedBytes, result.skipped, result.archiveFailures,
-		planStatsFields(gate.plan))
+		gate.policyReason, gate.delayReason, gate.newNetTokens, gate.stickyNetTokens,
+		gate.pendingNetTokens, gate.pendingCandidates, gate.earliestModified,
+		gate.requestsSinceCommit, gate.batchInterval, gate.fallbackTarget,
+		gate.window, gate.windowEmergencyTokens, planStatsFields(gate.plan))
 }
 
 // planStatsFields renders the kernel planner's composition of a request body.
