@@ -154,6 +154,10 @@ func (s *TaskStore) migrate() error {
 	if err := s.enableWAL(); err != nil {
 		return err
 	}
+	// 正常启动必须先切换运行时表名。独立演练仍读取旧表，不走此入口。
+	if err := s.upgradeRunflowNames(); err != nil {
+		return err
+	}
 	if err := s.migrateSchema(); err != nil {
 		return err
 	}
