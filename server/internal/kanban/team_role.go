@@ -136,16 +136,12 @@ func TeamCapabilityForRouterAction(kind RouterActionKind) (TeamCapability, bool)
 	case RouterActionSetNodeModel:
 		return TeamCapConnectorSelection, true
 	case RouterActionMessageAgent,
-		RouterActionDeliver,
 		RouterActionAnswerWaiting,
 		RouterActionRetryNode,
 		RouterActionResumeRun,
 		RouterActionPauseTask,
-		RouterActionPauseRun,
-		RouterActionResumeTask,
 		RouterActionCancelNode,
 		RouterActionCancelRun,
-		RouterActionCancelTask,
 		RouterActionFinishWorktree,
 		RouterActionSessionMaintenance,
 		RouterActionRepointSession:
@@ -231,9 +227,9 @@ func isRouterTriggerKind(kind string) bool {
 // node executor is a forbidden Leader execution. Engine control nodes
 // (condition/loop/notify) are not team actors at all and stay unknown-role
 // denials.
-func WorkflowNodeOrigin(node WorkflowNode, nodeRun NodeRun) TeamOrigin {
+func WorkflowNodeOrigin(node WorkflowNode, runflowNode RunflowNode) TeamOrigin {
 	actor := "node:" + strings.TrimSpace(node.ID)
-	if id := strings.TrimSpace(nodeRun.ID); id != "" {
+	if id := strings.TrimSpace(runflowNode.ID); id != "" {
 		actor = "node_run:" + id
 	}
 	switch node.Kind {
@@ -251,8 +247,8 @@ func WorkflowNodeOrigin(node WorkflowNode, nodeRun NodeRun) TeamOrigin {
 // authorizeWorkflowNodeDispatch is the single node-execution gate. It is called
 // before any claim, workspace, session or external turn so a forbidden actor
 // leaves no side effect.
-func authorizeWorkflowNodeDispatch(node WorkflowNode, nodeRun NodeRun) error {
-	origin := WorkflowNodeOrigin(node, nodeRun)
+func authorizeWorkflowNodeDispatch(node WorkflowNode, runflowNode RunflowNode) error {
+	origin := WorkflowNodeOrigin(node, runflowNode)
 	return AuthorizeTeamCapability(origin.Role, TeamCapExecuteNode, origin.Actor)
 }
 
@@ -260,8 +256,8 @@ func authorizeWorkflowNodeDispatch(node WorkflowNode, nodeRun NodeRun) error {
 // terminal result. Reporting is a Teammate capability; a Leader-side gate that
 // reaches a result sink (via recovery or a mis-wired caller) must fail closed
 // before the row is written.
-func authorizeWorkflowNodeResultReport(node WorkflowNode, nodeRun NodeRun) error {
-	origin := WorkflowNodeOrigin(node, nodeRun)
+func authorizeWorkflowNodeResultReport(node WorkflowNode, runflowNode RunflowNode) error {
+	origin := WorkflowNodeOrigin(node, runflowNode)
 	return AuthorizeTeamCapability(origin.Role, TeamCapReportResult, origin.Actor)
 }
 

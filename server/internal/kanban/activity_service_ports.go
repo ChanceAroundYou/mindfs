@@ -15,6 +15,14 @@ type ActivityBroadcaster interface {
 	ActivityUpdated(activity *TaskActivity, changes map[string]any)
 }
 
+// TaskMessageBroadcaster 广播任务对话消息（message_queue 真值）的生命周期
+// 事件。独立于 ActivityBroadcaster：新运行时不再产生 activity 事件，前端
+// 按 task.message.* 事件重拉 /messages 与转录。装配期注入；nil 时静默。
+type TaskMessageBroadcaster interface {
+	TaskMessageQueued(message TaskMessage)
+	TaskMessageCancelled(message TaskMessage)
+}
+
 // ActivityWorkflowExecutor 是 Router 交给工作流运行层的端口：只负责把 Run
 // 唤醒/推进，终态由运行层在真正结算的那一步回写（settle）。
 //
@@ -22,7 +30,7 @@ type ActivityBroadcaster interface {
 // 「已经开始」误报成「已经完成」——2026-11-14 实测过：占位回复在 0ms 就变成
 // completed，而节点还在跑，之后也没人再回写。
 type ActivityWorkflowExecutor interface {
-	ExecuteActivityWorkflow(ctx context.Context, task Task, run *WorkflowRun) error
+	ExecuteActivityWorkflow(ctx context.Context, task Task, run *Runflow) error
 }
 
 // TurnSelection 是一条用户留言上显式选择的执行档位。空字段表示沿用会话 /
@@ -64,14 +72,14 @@ type ActivityRunLifecycle interface {
 }
 
 // ActivityNodeAnswerer 是「把用户答复交回停住的节点」的执行端口：重开一次
-// 尝试、带着答复重跑，并返回新的 NodeRun。created=false 表示这条答复此前
+// 尝试、带着答复重跑，并返回新的 RunflowNode。created=false 表示这条答复此前
 // 已经交过（同一答复活动的重放），回执不能声称又重跑了一次。
 type ActivityNodeAnswerer interface {
-	AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID, nodeRunID, body, activityID string) (NodeRun, bool, error)
+	AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID, runflowNodeID, body, activityID string) (RunflowNode, bool, error)
 }
 
 type ActivityNodeSessionAnswerer interface {
-	AnswerWaitingWorkflowNodeWithSession(ctx context.Context, rootID, taskID, nodeRunID, body, activityID, sessionMode, sessionKey string) (NodeRun, bool, error)
+	AnswerWaitingWorkflowNodeWithSession(ctx context.Context, rootID, taskID, runflowNodeID, body, activityID, sessionMode, sessionKey string) (RunflowNode, bool, error)
 }
 
 type ActivityService struct {
@@ -85,20 +93,23 @@ type ActivityService struct {
 	mirrorWorkflows *WorkflowStore
 	// workflowRemote 在本地解析 miss 时拉取主控目录（TTL 内有缓存）。
 	// 仅 worker 装配；nil 时解析行为与改造前一致。
-	workflowRemote WorkflowCatalogPuller
-	recommender    *WorkflowRecommender
-	broadcaster    ActivityBroadcaster
-	executor       ActivityWorkflowExecutor
-	branch         ActivityBranchResolver
-	lifecycle      ActivityRunLifecycle
-	nodeAnswerer   ActivityNodeAnswerer
+	workflowRemote    WorkflowCatalogPuller
+	recommender       *WorkflowRecommender
+	broadcaster       ActivityBroadcaster
+	// taskMessageBroadcaster 广播任务消息的入队/取消；nil 静默。
+	taskMessageBroadcaster TaskMessageBroadcaster
+	executor               ActivityWorkflowExecutor
+	branch                 ActivityBranchResolver
+	lifecycle              ActivityRunLifecycle
+	nodeAnswerer           ActivityNodeAnswerer
+	questionDeliverer      NodeQuestionDeliverer
 	// nodeRetrier 是主动监管的「重试失败节点」端口；nil 时 retry_node 明确失败。
 	nodeRetrier ActivityNodeRetrier
 	// runResumer 是主动监管的「唤醒停住的 Run」端口；nil 时 resume_run 明确失败。
 	runResumer ActivityRunResumer
-	// runCanceller 是取消三档的端口；nil 时 cancel_node/run/task 明确失败。
+	// runCanceller 是取消两档的端口；nil 时 cancel_node/cancel_run 明确失败。
 	runCanceller ActivityRunCanceller
-	// taskMover 是暂停/恢复端口（pause_task / resume_task）；nil 时明确失败。
+	// taskMover 是暂停/恢复端口（pause_task / resume_run 对 paused 任务）；nil 时明确失败。
 	taskMover ActivityTaskMover
 	// nodeAdmin 是节点级管理（改档 / 跳过）的端口；nil 时两个动作明确失败。
 	nodeAdmin ActivityNodeAdmin
@@ -119,9 +130,6 @@ type ActivityService struct {
 	// sessionTurnCanceller 是「按会话打断当前回合」的端口（人工终止任务用）。
 	// nil（单测 / 老装配）时终止只结算已经无人推进的回复行。
 	sessionTurnCanceller func(ctx context.Context, rootID, sessionKey string) error
-	// commentSteerer 是「把留言直接送进运行中会话」的端口（批次 4 / D4）。
-	// nil 或 rejected 时保持既有 FIFO：节点收尾再投递。
-	commentSteerer ActivityCommentSteerer
 	// terminations 是「这一轮是被用户终止的」共享登记簿：终止由 HTTP 侧现建的
 	// 实例写、收尾由跑回合的实例读，所以状态挂在共享对象上（见 TurnTerminations）。
 	terminations *TurnTerminations
@@ -141,10 +149,13 @@ type ActivityService struct {
 	// approvalCreator 是 Router create_approval 的 L3 审批落库端口。M4 落库前
 	// 生产未装配，此时动作显式返回 ErrApprovalStoreNotReady。
 	approvalCreator ApprovalCreator
+	// approvalUser 提供审批类 pending_asks 的用户 ID（由 Service 装配线传入）。
+	// 空时审批类待办落不了库 —— 显式失败，不静默归属到任何人。
+	approvalUser func() string
 	// routerLocalNodeID 是本机在节点表里的身份，Router 创建审批卡时用来绑定
 	// 执行目标节点。空值表示旧测试/未装配，保持既有行为。
 	routerLocalNodeID string
-	// nodeRestorer 是 Router 节点恢复端口（router_restore_node）；nil 时明确失败。
+	// nodeRestorer 是 Router 节点恢复端口（router_resume_node）；nil 时明确失败。
 	nodeRestorer ActivityNodeRestorer
 }
 
@@ -271,7 +282,14 @@ func (s *ActivityService) SetBroadcaster(b ActivityBroadcaster) {
 	}
 }
 
-// SetWorkflowExecutor 装配 WorkflowRun 执行端口。装配期调用一次。
+// SetTaskMessageBroadcaster 装配任务消息广播端口。装配期调用一次；nil 静默。
+func (s *ActivityService) SetTaskMessageBroadcaster(b TaskMessageBroadcaster) {
+	if s != nil {
+		s.taskMessageBroadcaster = b
+	}
+}
+
+// SetWorkflowExecutor 装配 Runflow 执行端口。装配期调用一次。
 func (s *ActivityService) SetWorkflowExecutor(e ActivityWorkflowExecutor) {
 	if s != nil {
 		s.executor = e
@@ -285,13 +303,26 @@ func (s *ActivityService) SetApprovalCreator(creator ApprovalCreator) {
 	}
 }
 
-// ActivityNodeRestorer 是 Router 的节点恢复端口（router_restore_node），由
-// kanban.Service 实现并装配期注入。nil 时 restore_node 明确失败。
-// SetNodeStatusForRouter 挂在同一个端口上（router_set_node_status）：两者都是
-// 「Router 对节点状态的裁决权」，共用一条装配线比多一条 nil 检查便宜。
+// SetApprovalUserProvider 装配审批类 pending_asks 的用户 ID 提供者。装配期调用一次。
+func (s *ActivityService) SetApprovalUserProvider(fn func() string) {
+	if s != nil {
+		s.approvalUser = fn
+	}
+}
+
+// approvalUserID 返回审批类待办的用户 ID；空串表示未装配。审批类 pending_asks
+// 必须有用户身份（校验器拒绝空 UserID），创建方据此显式失败。
+func (s *ActivityService) approvalUserID() string {
+	if s == nil || s.approvalUser == nil {
+		return ""
+	}
+	return strings.TrimSpace(s.approvalUser())
+}
+
+// ActivityNodeRestorer 是 Router 的节点恢复端口（router_resume_node / restore_node），
+// 由 kanban.Service 实现并装配期注入。nil 时 restore_node 明确失败。
 type ActivityNodeRestorer interface {
-	RestoreWorkflowNodeForRouter(ctx context.Context, rootID, taskID, nodeRunID, reason string) error
-	SetNodeStatusForRouter(ctx context.Context, rootID, taskID, nodeRunID, status, reason string) error
+	RestoreWorkflowNodeForRouter(ctx context.Context, rootID, taskID, runflowNodeID, reason string) error
 }
 
 // ActivityNodeInterrupter 是「只打断在跑节点当前回合」的端口。单独一个接口而不是
@@ -299,7 +330,7 @@ type ActivityNodeRestorer interface {
 // 实现在升级后静默变成「打断」——那正是 #22 场景里「停了但没停掉」的老坑。
 // nil 时 interrupt_node 明确报错。
 type ActivityNodeInterrupter interface {
-	InterruptWorkflowNodeForRouter(ctx context.Context, rootID, taskID, nodeRunID, reason string) error
+	InterruptWorkflowNodeForRouter(ctx context.Context, rootID, taskID, runflowNodeID, reason string) error
 }
 
 // SetNodeRestorer 挂上节点恢复端口，装配期调用一次。
@@ -371,5 +402,12 @@ func (s *ActivityService) SetRunLifecycle(l ActivityRunLifecycle) {
 func (s *ActivityService) SetNodeAnswerer(a ActivityNodeAnswerer) {
 	if s != nil {
 		s.nodeAnswerer = a
+	}
+}
+
+// SetNodeQuestionDeliverer 装配 Router 代答 Node 提问的会话投递端口。
+func (s *ActivityService) SetNodeQuestionDeliverer(d NodeQuestionDeliverer) {
+	if s != nil {
+		s.questionDeliverer = d
 	}
 }

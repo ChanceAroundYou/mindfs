@@ -21,21 +21,21 @@ func TestRouterGateWaitingHookThenScanOneStep(t *testing.T) {
 		ReplyToID: "uact-gate-hook-step", Status: ActivityStatusRunning}); err != nil {
 		t.Fatalf("insert reply activity: %v", err)
 	}
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
-	nodeRuns, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	runflowNodes, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowNodeRuns: %v", err)
+		t.Fatalf("ListRunflowNodes: %v", err)
 	}
-	var gate NodeRun
-	for _, nr := range nodeRuns {
-		if nr.NodeID == "gate" && nr.Status == NodeRunWaitingUser {
+	var gate RunflowNode
+	for _, nr := range runflowNodes {
+		if nr.NodeID == "gate" && nr.Status == RunflowNodePending {
 			gate = nr
 		}
 	}
 	if gate.ID == "" {
-		t.Fatalf("gate node runs = %+v, want one waiting gate", nodeRuns)
+		t.Fatalf("gate node runs = %+v, want one waiting gate", runflowNodes)
 	}
 
 	res, err := svc.ScanRouterEventSources(ctx, root.ID, time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC))
@@ -63,9 +63,9 @@ func TestRouterGateWaitingHookThenScanOneStep(t *testing.T) {
 	}
 	ev := gates[0]
 	wantStepID := gate.ID + ":1"
-	if ev.StepID != wantStepID || ev.StepKind != RouterStepKindGate || ev.StepSeq != gate.Attempt {
+	if ev.StepID != wantStepID || ev.StepKind != RouterStepKindGate || ev.StepSeq != int(gate.ExecutionGen)+1 {
 		t.Fatalf("gate step = %q/%q/%d, want %q/%q/%d", ev.StepID, ev.StepKind, ev.StepSeq,
-			wantStepID, RouterStepKindGate, gate.Attempt)
+			wantStepID, RouterStepKindGate, int(gate.ExecutionGen)+1)
 	}
 	projection, err := ProjectRouterRun(events)
 	if err != nil {

@@ -3,6 +3,7 @@ package kanban
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"strings"
 )
 
@@ -32,7 +33,6 @@ var routerActionAuthorities = map[RouterActionKind]RouterActionAuthority{
 	RouterActionWithdrawComment:     {AllowsWithoutUserMessage: true},
 	RouterActionReconcileNodeState:  {AllowsWithoutUserMessage: true},
 	RouterActionRestoreNode:         {AllowsWithoutUserMessage: true},
-	RouterActionSetNodeStatus:       {AllowsWithoutUserMessage: true},
 	RouterActionSetNodeModel:        {AllowsWithoutUserMessage: true},
 	RouterActionSetNodeSession:      {AllowsWithoutUserMessage: true},
 	RouterActionSkipNode:            {AllowsWithoutUserMessage: true},
@@ -42,18 +42,14 @@ var routerActionAuthorities = map[RouterActionKind]RouterActionAuthority{
 	RouterActionRetryNode:           {AllowsWithoutUserMessage: true},
 	RouterActionResumeRun:           {AllowsWithoutUserMessage: true},
 	RouterActionPauseTask:           {AllowsWithoutUserMessage: true},
-	RouterActionPauseRun:            {AllowsWithoutUserMessage: true},
-	RouterActionResumeTask:          {AllowsWithoutUserMessage: true},
 	RouterActionCancelNode:          {AllowsWithoutUserMessage: true},
 	RouterActionCancelRun:           {AllowsWithoutUserMessage: true},
-	RouterActionCancelTask:          {AllowsWithoutUserMessage: true},
 	RouterActionRecordAcceptance:    {AllowsWithoutUserMessage: true},
 	RouterActionRenameTask:          {AllowsWithoutUserMessage: true},
 	RouterActionComplete:            {AllowsWithoutUserMessage: true},
 	RouterActionMessageAgent:        {AllowsWithoutUserMessage: true},
 	RouterActionRunWorkflow:         {AllowsWithoutUserMessage: true},
-	RouterActionDeliver:             {AllowsWithoutUserMessage: false},
-	RouterActionAnswerWaiting:       {AllowsWithoutUserMessage: false},
+	RouterActionAnswerWaiting:       {AllowsWithoutUserMessage: true},
 }
 
 // RouterActionAllowedWithoutUserMessage reports whether a supervision event
@@ -117,7 +113,7 @@ func (s *ActivityService) requestRouterActionApproval(ctx context.Context, decis
 	}
 	decisionID := ""
 	if decision != nil {
-		decisionID = strings.TrimSpace(decision.ID)
+		decisionID = routerApprovalKey(decision, action)
 	}
 	request := TaskApprovalRequest{
 		OriginRootID: task.RootID,
@@ -130,6 +126,7 @@ func (s *ActivityService) requestRouterActionApproval(ctx context.Context, decis
 		Summary:      fmt.Sprintf("Router 请求批准 %s", action.Kind),
 		Reason:       strings.TrimSpace(action.Body),
 		Payload:      routerActionApprovalPayload(action),
+		Precondition: action.ApprovalPrecondition,
 		DecisionID:   decisionID,
 	}
 	if payload := routerActionApprovalPayload(action); payload != nil && action.Kind == RouterActionFinishWorktree {
@@ -158,4 +155,29 @@ func routerActionApprovalPayload(action RouterAction) map[string]any {
 	default:
 		return nil
 	}
+}
+
+// Keep the first approval under the original decision key. Additional distinct
+// requests use their first position in the immutable, normalized action list.
+func routerApprovalKey(d *RouterDecision, action RouterAction) string {
+	id := strings.TrimSpace(d.ID)
+	if id == "" {
+		return ""
+	}
+	action.Seq = 0
+	first := true
+	for index, candidate := range d.Actions {
+		if candidate.Kind != RouterActionCreateApproval && !RouterActionNeedsApproval(candidate) {
+			continue
+		}
+		candidate.Seq = 0
+		if reflect.DeepEqual(candidate, action) {
+			if first {
+				return id
+			}
+			return fmt.Sprintf("%s:approval:%d", id, index)
+		}
+		first = false
+	}
+	return id
 }

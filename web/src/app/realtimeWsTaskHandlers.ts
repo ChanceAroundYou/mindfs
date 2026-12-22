@@ -28,12 +28,18 @@ export function createRealtimeWsTaskHandlers(ctx: RealtimeEventsContext) {
             if (payloadNid && curNid && payloadNid !== curNid) { return; }
             const nextTask = payload.task as KanbanTask;
             const detail = payload.detail as TaskDetail | undefined;
-            // 「等你在任务里动手」（human_gate 审批 / Router 提问）从无到有时响一声。
-            // 只看 activity_id 跳变：同一张卡随 meta 重复下发时不重响，答完再刷新也不会。
-            // 审批/提问多数发生在看板前，不响的话用户只能靠翻卡片才发现。
+            // 「等你在任务里动手」从无到有时响一声。审批/提问统一走 pending_asks，
+            // 所以主判据是它的 id 集合；pending_approval 是尚未退役的派生字段，
+            // 只在统一列表为空时兜底。只看「从无到有」：同一批 ask 随 meta 重复
+            // 下发时不重响，答完再刷新也不会。审批/提问多数发生在看板前，不响的
+            // 话用户只能靠翻卡片才发现。
+            const prevAsks = taskDetailsByIdRef.current[nextTask.id]?.task?.pending_asks || [];
+            const nextAsks = nextTask.pending_asks || [];
+            const askIds = (asks: typeof nextAsks) => asks.map((ask) => ask.id).sort().join(",");
             const prevApprovalId = String(taskDetailsByIdRef.current[nextTask.id]?.task?.pending_approval?.activity_id || "");
             const nextApprovalId = String(nextTask.pending_approval?.activity_id || "");
-            const approvalAppeared = nextApprovalId !== "" && nextApprovalId !== prevApprovalId;
+            const approvalAppeared = (prevAsks.length === 0 && nextApprovalId !== "" && nextApprovalId !== prevApprovalId)
+              || askIds(nextAsks) !== askIds(prevAsks);
             // 归档/取消归档是结构变化：卡片在「完成/取消」与「归档」两组之间挪位置，
             // 工作台更是按 archived_at 在 SQL 层过滤。applyTaskDetails 只换卡片内容，
             // 换不掉它落在哪一组、也换不掉工作台上还该不该有它 —— 必须重拉一次扇出。

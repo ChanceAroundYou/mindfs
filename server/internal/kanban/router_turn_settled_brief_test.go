@@ -143,10 +143,7 @@ func TestTurnSettledKeepsExecutionGuardsAfterWhitelistRemoval(t *testing.T) {
 	if err := validateRuntimeEventActions(brief, handoff, RouterConfig{}); err != nil {
 		t.Fatalf("run_workflow should no longer be whitelist-rejected on a settlement turn: %v", err)
 	}
-	paused := &SituationBrief{Event: &RouterBriefEvent{Kind: string(RouterEventTurnSettled)}, Task: RouterBriefTask{Status: StatusPaused}}
-	if err := validateRuntimeEventActions(paused, handoff, RouterConfig{}); err == nil {
-		t.Fatal("run_workflow accepted on a paused task")
-	}
+	// 暂停已退休（§3.1）：暂停任务落回 pending，校验层不再按任务状态拦交新执行。
 	active := &SituationBrief{
 		Event:           &RouterBriefEvent{Kind: string(RouterEventTurnSettled)},
 		ActiveExecution: &RouterBriefExecution{Kind: "workflow", RunID: "run-1", Status: StatusRunning},

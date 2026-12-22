@@ -24,18 +24,18 @@ func IsQuotaHoldsExhausted(err error) bool {
 	return errors.Is(err, ErrQuotaHoldsExhausted)
 }
 
-// IncrementWorkflowRunHolds 给这一轮 Run 记一次配额挂起，返回记账之后的使用次数
+// IncrementRunflowHolds 给这一轮 Run 记一次配额挂起，返回记账之后的使用次数
 // 与是否记上：超过 cap 时返回 (false, used, nil) 且不写库 —— 额度用完这一下不许
 // 把计数继续推高，否则提示行会读成 N/4。used 是**记账后**的计数（成功时是刚占的
 // 那一次，拒绝时是当前已用满的值），提示行的「第 N/3 次」直接用它，不必再猜。
-// 单条 UPDATE 自增，不读-改-写整行，因此与引擎的 SaveWorkflowRun 互不覆盖。
-func (s *TaskStore) IncrementWorkflowRunHolds(ctx context.Context, runID string, cap int) (bool, int, error) {
+// 单条 UPDATE 自增，不读-改-写整行，因此与引擎的 SaveRunflow 互不覆盖。
+func (s *TaskStore) IncrementRunflowHolds(ctx context.Context, runID string, cap int) (bool, int, error) {
 	runID = strings.TrimSpace(runID)
 	if runID == "" {
 		return false, 0, errors.New("workflow run id required")
 	}
 	res, err := s.db.ExecContext(ctx,
-		`UPDATE workflow_runs SET holds_used = holds_used + 1 WHERE id=? AND holds_used < ?`, runID, cap)
+		`UPDATE runflows SET holds_used = holds_used + 1 WHERE id=? AND holds_used < ?`, runID, cap)
 	if err != nil {
 		return false, 0, err
 	}
@@ -44,16 +44,16 @@ func (s *TaskStore) IncrementWorkflowRunHolds(ctx context.Context, runID string,
 	} else if n == 0 {
 		// 行不存在也是 0：区分「额度用完」与「没有这轮 Run」，后者是真的错。
 		var used int
-		if err := s.db.QueryRowContext(ctx, `SELECT holds_used FROM workflow_runs WHERE id=?`, runID).Scan(&used); err != nil {
+		if err := s.db.QueryRowContext(ctx, `SELECT holds_used FROM runflows WHERE id=?`, runID).Scan(&used); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
-				return false, 0, ErrWorkflowRunNotFound
+				return false, 0, ErrRunflowNotFound
 			}
 			return false, 0, err
 		}
 		return false, used, nil
 	}
 	var used int
-	if err := s.db.QueryRowContext(ctx, `SELECT holds_used FROM workflow_runs WHERE id=?`, runID).Scan(&used); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT holds_used FROM runflows WHERE id=?`, runID).Scan(&used); err != nil {
 		return true, 0, err
 	}
 	return true, used, nil
@@ -61,8 +61,8 @@ func (s *TaskStore) IncrementWorkflowRunHolds(ctx context.Context, runID string,
 
 // quotaHoldNoticeID 让「同一次挂起」的提示行幂等：节点行 ID 在一次 Run 里唯一
 // （run_id,node_id,loop_path,iteration,attempt 唯一），重放会命中同一行。
-func quotaHoldNoticeID(nodeRunID string) string {
-	return "quota-hold:" + strings.TrimSpace(nodeRunID)
+func quotaHoldNoticeID(runflowNodeID string) string {
+	return "quota-hold:" + strings.TrimSpace(runflowNodeID)
 }
 
 // quotaHoldNoticeBody 是给用户看的那一行。时间统一写 UTC：挂起的判定、释放与
@@ -80,20 +80,25 @@ func quotaHoldsExhaustedBody(cap int) string {
 	return fmt.Sprintf("本 Run 的配额挂起额度已用完（%d/%d），节点需要你介入：上游仍在限额，自动等待已停止。", cap, cap)
 }
 
-// noteQuotaHold 写一行确定性系统提示（幂等）。与 noteCompletionSystemRow 同一套
-// 收口：InsertOrIgnore 保证重放只有一行，broadcast 让界面上立即出现。
+// noteQuotaHold 落一条确定性的配额挂起通知（幂等）。与 noteCompletionSystemRow
+// 同一套收口：AddEventOnce 按事件 ID 去重，看板刷新走 task.updated。
+//
+// G-WTQ 退役：不再写 task_activities 活动行 —— 结构化真值是 task_events；
+// 额度用完那条的可见投影由 setTaskStatus 的 quota_holds_exhausted 事件承担
+// （调用方不再重复落通知）。
 func (s *Service) noteQuotaHold(ctx context.Context, store *TaskStore, task Task, id, body, decisionID, severity, class string) {
 	if s == nil || store == nil {
 		return
 	}
-	row := &TaskActivity{
-		ID: id, TaskID: task.ID, Type: ActivityTypeAttention,
-		Author: "system", Role: "system",
-		Status: ActivityStatusCompleted, Severity: severity, Class: class, Body: body, RouterDecisionID: decisionID,
-	}
-	created, err := NewActivityStore(store.db).InsertOrIgnore(ctx, row)
+	created, err := store.AddEventOnce(ctx, TaskEvent{
+		ID:        id,
+		TaskID:    task.ID,
+		Type:      TaskEventQuotaHold,
+		Payload:   eventPayload(map[string]any{"notice_id": id, "body": body, "decision_id": decisionID, "severity": severity, "class": class}),
+		CreatedAt: time.Now().UTC(),
+	})
 	if err != nil || !created {
 		return
 	}
-	s.broadcastWorkflowActivity(ctx, store, row, created, nil)
+	s.NotifyTaskCardChanged(ctx, task.RootID, task.ID)
 }

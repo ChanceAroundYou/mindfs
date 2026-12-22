@@ -39,6 +39,11 @@ type scriptedRouterAgent struct {
 	sessionKeys []string
 	// prompts 记录每轮实际下发的 brief JSON，用于断言 payload 里有什么/没有什么。
 	prompts []string
+	// beforeCall 非 nil 时在每次工具调用前回调，用于在回合中途注入外部状态变化
+	// （如任务完成）；nil 时行为与既有用例一致。
+	beforeCall func(callIndex int)
+	// resolveCall 非 nil 时在每次工具调用前改写参数（用真实库里的 Ask ID 等动态值）。
+	resolveCall func(turn, callIndex int, args map[string]any) map[string]any
 }
 
 func (a *scriptedRouterAgent) RunRouterTurn(ctx context.Context, req RouterAgentRequest) (RouterAgentResult, error) {
@@ -51,6 +56,7 @@ func (a *scriptedRouterAgent) RunRouterTurn(ctx context.Context, req RouterAgent
 	if a.turn < len(a.sessionKeys) && a.sessionKeys[a.turn] != "" {
 		sessionKey = a.sessionKeys[a.turn]
 	}
+	turnIndex := a.turn
 	a.turn++
 	err := a.err
 	final := a.final
@@ -63,18 +69,25 @@ func (a *scriptedRouterAgent) RunRouterTurn(ctx context.Context, req RouterAgent
 	if err != nil {
 		return RouterAgentResult{}, err
 	}
-	for _, call := range calls {
+	for i, call := range calls {
+		if a.beforeCall != nil {
+			a.beforeCall(i)
+		}
 		var spec *RouterToolSpec
-		for i := range req.Tools {
-			if req.Tools[i].Name == call.tool {
-				spec = &req.Tools[i]
+		for j := range req.Tools {
+			if req.Tools[j].Name == call.tool {
+				spec = &req.Tools[j]
 				break
 			}
 		}
 		if spec == nil {
 			return RouterAgentResult{}, errors.New("tool not exposed: " + call.tool)
 		}
-		raw, err := json.Marshal(call.args)
+		args := call.args
+		if a.resolveCall != nil {
+			args = a.resolveCall(turnIndex, i, args)
+		}
+		raw, err := json.Marshal(args)
 		if err != nil {
 			return RouterAgentResult{}, err
 		}
@@ -159,6 +172,8 @@ func newRouteFixture(t *testing.T, mode RouterMode) *routeFixture {
 		}
 	}
 	svc.Workflows = workflows
+	// 另存/固化的审批待办必须有归属用户；测试用固定 id。
+	svc.SetApprovalUserProvider(func() string { return publishTestUser })
 	svc.SetWorkflowLLM(fakeWorkflowLLM{response: `{"workflow_id":"workflow-debug","reason":"测试","match_score":0.8}`})
 	agent := &scriptedRouterAgent{}
 	nodeRunner := &scriptedWorkflowNodeRunner{outcomes: []WorkflowNodeResult{{Outcome: WorkflowNodeDone}}}
@@ -203,11 +218,11 @@ func (f *routeFixture) reloadActivity(t *testing.T, id string) *TaskActivity {
 	return act
 }
 
-func (f *routeFixture) runs(t *testing.T) []*WorkflowRun {
+func (f *routeFixture) runs(t *testing.T) []*Runflow {
 	t.Helper()
-	runs, err := f.store.ListWorkflowRunsForTask(context.Background(), "task-1")
+	runs, err := f.store.ListRunflowsForTask(context.Background(), "task-1")
 	if err != nil {
-		t.Fatalf("ListWorkflowRunsForTask: %v", err)
+		t.Fatalf("ListRunflowsForTask: %v", err)
 	}
 	return runs
 }
@@ -238,7 +253,7 @@ func TestRuntimeRouteMessageAgentReplayStartsOnlyOnce(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// 真实运行期路径没有 placeholder；启动回复行由确定性 effect ID 复用。
+		// 真实运行期路径没有 placeholder；启动证据由确定性 Run 与启动账本承载。
 		if loaded.PlaceholderActivityID != "" {
 			t.Fatalf("placeholder = %q, want empty runtime path", loaded.PlaceholderActivityID)
 		}
@@ -257,13 +272,8 @@ func TestRuntimeRouteMessageAgentReplayStartsOnlyOnce(t *testing.T) {
 	if got := runs[0].Graph.Nodes[0].Params["prompt"]; got != "perform work" {
 		t.Fatalf("node prompt = %v, want the router's body", got)
 	}
-	effectID := routeEffectActivityID(decision, decision.Actions[0])
-	if effectID == "" {
-		t.Fatal("runtime effect id empty")
-	}
-	visible := f.reloadActivity(t, effectID)
-	if visible.RouterDecisionID != decision.ID || visible.Ordinal != 0 {
-		t.Fatalf("deterministic activity = %+v, want decision/seq binding", visible)
+	if runs[0].ID != routeLaunchRunID(decision.ID, 0) {
+		t.Fatalf("run id = %q, want deterministic %q", runs[0].ID, routeLaunchRunID(decision.ID, 0))
 	}
 	// 外部启动已发生、applied_seq 尚未推进时的重放。
 	if _, err := f.store.db.ExecContext(ctx, `UPDATE router_decisions SET status=?,applied_seq=0 WHERE id=?`, RouterDecisionApplying, decision.ID); err != nil {
@@ -283,8 +293,8 @@ func TestRuntimeRouteMessageAgentReplayStartsOnlyOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !effect.Started || effect.Kind != string(RouterActionMessageAgent) {
-		t.Fatalf("launch effect = %+v, want started message_agent", effect)
+	if !effect.Started || effect.Kind != string(RouterActionMessageAgent) || effect.RunID != runs[0].ID {
+		t.Fatalf("launch effect = %+v, want started message_agent bound to run %q", effect, runs[0].ID)
 	}
 }
 
@@ -325,16 +335,13 @@ func TestRuntimeRouteWorkflowReplayStartsOnlyOnce(t *testing.T) {
 	if err := f.svc.WaitActivityTurnsIdle(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.svc.WaitWorkflowRunIdle(ctx, f.rootID, "task-1"); err != nil {
+	if err := f.svc.WaitRunflowIdle(ctx, f.rootID, "task-1"); err != nil {
 		t.Fatal(err)
 	}
 	if runs := f.runs(t); len(runs) != 1 {
 		t.Fatalf("workflow runs = %d, want exactly one", len(runs))
-	} else {
-		visible := f.reloadActivity(t, routeEffectActivityID(decision, decision.Actions[0]))
-		if visible.RunID != runs[0].ID {
-			t.Fatalf("deterministic activity run = %q, want %q", visible.RunID, runs[0].ID)
-		}
+	} else if runs[0].ID != routeLaunchRunID(decision.ID, 0) {
+		t.Fatalf("run id = %q, want deterministic %q", runs[0].ID, routeLaunchRunID(decision.ID, 0))
 	}
 	if f.nodeRunner.runCalls != 1 {
 		t.Fatalf("workflow executor runs = %d, want exactly one", f.nodeRunner.runCalls)
@@ -347,7 +354,7 @@ func TestRuntimeRouteWorkflowReplayStartsOnlyOnce(t *testing.T) {
 	if err := f.svc.WaitActivityTurnsIdle(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.svc.WaitWorkflowRunIdle(ctx, f.rootID, "task-1"); err != nil {
+	if err := f.svc.WaitRunflowIdle(ctx, f.rootID, "task-1"); err != nil {
 		t.Fatal(err)
 	}
 	if runs := f.runs(t); len(runs) != 1 {
@@ -360,8 +367,8 @@ func TestRuntimeRouteWorkflowReplayStartsOnlyOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !effect.Started || effect.Kind != string(RouterActionRunWorkflow) || effect.RunID == "" {
-		t.Fatalf("launch effect = %+v, want started run_workflow with run id", effect)
+	if !effect.Started || effect.Kind != string(RouterActionRunWorkflow) || effect.RunID != routeLaunchRunID(decision.ID, 0) {
+		t.Fatalf("launch effect = %+v, want started run_workflow bound to deterministic run %q", effect, routeLaunchRunID(decision.ID, 0))
 	}
 }
 

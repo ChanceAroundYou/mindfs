@@ -21,7 +21,7 @@ func (s *RouterStore) ClaimEvent(ctx context.Context, eventID, claimerID string)
 	now := time.Now().UTC().Format(routerTimeLayout)
 	res, err := s.db.ExecContext(ctx, `
 UPDATE router_events SET status = ?, claimed_by = ?, claimed_at = ?, updated_at = ?
-WHERE id = ? AND status = ?`,
+WHERE id = ? AND status = ? AND `+routerEventDue,
 		RouterEventClaimed, strings.TrimSpace(claimerID), now, now, eventID, RouterEventPending)
 	if err != nil {
 		return false, err
@@ -107,6 +107,22 @@ WHERE id = ? AND status = ?`,
 	return n > 0, nil
 }
 
+// Apply before LIMIT and again on claim so future appointments cannot starve ready work.
+const settlementDeferred = "settlement budget deferred"
+
+// Filter before LIMIT and on claim, including after restart. Budget waits do not
+// count as failed attempts and leave the original event payload intact.
+const routerEventDue = `CASE
+ WHEN kind='scheduled_check' THEN json_extract(payload_json,'$.due') <= unixepoch()
+ WHEN kind='turn_settled' AND last_error='` + settlementDeferred + `' THEN unixepoch(updated_at)+60 <= unixepoch()
+ ELSE 1 END`
+
+func (s *RouterStore) deferSettlement(ctx context.Context, id, owner string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE router_events SET status=?, claimed_by='', claimed_at='', last_error=?, updated_at=?
+ WHERE id=? AND status=? AND claimed_by=? AND kind=?`, RouterEventPending, settlementDeferred, formatRouterTime(time.Now().UTC()), id, RouterEventClaimed, strings.TrimSpace(owner), RouterEventTurnSettled)
+	return err
+}
+
 // ListPendingEvents 按 created_at, id 稳定返回待处理事件。
 func (s *RouterStore) ListPendingEvents(ctx context.Context, limit int) ([]RouterEvent, error) {
 	if err := s.ensureRouterEventTable(); err != nil {
@@ -116,7 +132,7 @@ func (s *RouterStore) ListPendingEvents(ctx context.Context, limit int) ([]Route
 		limit = 50
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT `+routerEventColumns+`
-FROM router_events WHERE status = ? ORDER BY created_at ASC, id ASC LIMIT ?`,
+FROM router_events WHERE status = ? AND `+routerEventDue+` ORDER BY created_at ASC, id ASC LIMIT ?`,
 		RouterEventPending, limit)
 	if err != nil {
 		return nil, err

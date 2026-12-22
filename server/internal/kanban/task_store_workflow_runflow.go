@@ -12,37 +12,37 @@ import (
 // Runflow 快照持久化与编辑（Runflow 改造 2026-12-17）：Runflow 是数据面的运行
 // 实例，从控制面 Workflow 快照而来；这里的保存/编辑只动快照，不回流定义。
 
-func (s *TaskStore) SaveWorkflowRun(ctx context.Context, run *WorkflowRun) error {
+func (s *TaskStore) SaveRunflow(ctx context.Context, run *Runflow) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if err := s.saveWorkflowRunTx(ctx, tx, run); err != nil {
+	if err := s.saveRunflowTx(ctx, tx, run); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-// SaveWorkflowRunWithEvent applies a run projection update and its ledger event
+// SaveRunflowWithEvent applies a run projection update and its ledger event
 // in one transaction (D13: a projection never moves without its typed event).
-func (s *TaskStore) SaveWorkflowRunWithEvent(ctx context.Context, run *WorkflowRun, ev WorkflowRunEvent) error {
+func (s *TaskStore) SaveRunflowWithEvent(ctx context.Context, run *Runflow, ev RunflowEvent) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if err := s.saveWorkflowRunTx(ctx, tx, run); err != nil {
+	if err := s.saveRunflowTx(ctx, tx, run); err != nil {
 		return err
 	}
 	ev.RunID = run.ID
-	if _, err := appendWorkflowRunEventTx(ctx, tx, ev); err != nil {
+	if _, err := appendRunflowEventTx(ctx, tx, ev); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-func (s *TaskStore) saveWorkflowRunTx(ctx context.Context, tx *sql.Tx, run *WorkflowRun) error {
+func (s *TaskStore) saveRunflowTx(ctx context.Context, tx *sql.Tx, run *Runflow) error {
 	if run == nil {
 		return errors.New("workflow run required")
 	}
@@ -65,14 +65,6 @@ func (s *TaskStore) saveWorkflowRunTx(ctx context.Context, tx *sql.Tx, run *Work
 	if err != nil {
 		return err
 	}
-	states, err := marshalWorkflowJSON(run.NodeStates)
-	if err != nil {
-		return err
-	}
-	outputs, err := marshalWorkflowJSON(run.NodeOutputs)
-	if err != nil {
-		return err
-	}
 	routes, err := marshalWorkflowJSON(run.SelectedRoutes)
 	if err != nil {
 		return err
@@ -87,9 +79,9 @@ func (s *TaskStore) saveWorkflowRunTx(ctx context.Context, tx *sql.Tx, run *Work
 	}
 	var rev int
 	var persistedGraph string
-	if err := tx.QueryRowContext(ctx, `SELECT revision,graph_json FROM workflow_runs WHERE id=?`, run.ID).Scan(&rev, &persistedGraph); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT revision,graph_json FROM runflows WHERE id=?`, run.ID).Scan(&rev, &persistedGraph); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return ErrWorkflowRunNotFound
+			return ErrRunflowNotFound
 		}
 		return err
 	}
@@ -103,7 +95,10 @@ func (s *TaskStore) saveWorkflowRunTx(ctx context.Context, tx *sql.Tx, run *Work
 	}
 	now := time.Now().UTC()
 	run.GraphHash = WorkflowGraphHash(run.Graph)
-	if err := s.updateWorkflowRunRow(ctx, tx, run, now.Format(time.RFC3339Nano), graph, states, outputs, routes, loops, exits); err != nil {
+	if err := s.updateRunflowRow(ctx, tx, run, now.Format(time.RFC3339Nano), graph, routes, loops, exits); err != nil {
+		return err
+	}
+	if err := saveNodeFacts(ctx, tx, run, now.Format(time.RFC3339Nano)); err != nil {
 		return err
 	}
 	run.Revision++
@@ -116,11 +111,11 @@ type sqlExec interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
 
-// updateWorkflowRunRow 执行 CAS UPDATE 并检查行数。SELECT 预检与 UPDATE 不是原子
+// updateRunflowRow 执行 CAS UPDATE 并检查行数。SELECT 预检与 UPDATE 不是原子
 // 的：并发写者可能在两者之间推进 revision。SQLite WAL 下这通常表现为 BUSY 错误，
 // 但其他驱动可能静默返回 0 行 —— 一律按冲突处理，绝不让陈旧 revision 悄悄写入。
-func (s *TaskStore) updateWorkflowRunRow(ctx context.Context, ex sqlExec, run *WorkflowRun, nowStr, graph, states, outputs, routes, loops, exits string) error {
-	res, err := ex.ExecContext(ctx, `UPDATE workflow_runs SET revision=revision+1,graph_json=?,graph_hash=?,node_states_json=?,node_outputs_json=?,selected_routes_json=?,loop_state_json=?,loop_exit_expr_json=?,updated_at=? WHERE id=? AND revision=?`, graph, run.GraphHash, states, outputs, routes, loops, exits, nowStr, run.ID, run.Revision)
+func (s *TaskStore) updateRunflowRow(ctx context.Context, ex sqlExec, run *Runflow, nowStr, graph, routes, loops, exits string) error {
+	res, err := ex.ExecContext(ctx, `UPDATE runflows SET revision=revision+1,graph_json=?,graph_hash=?,selected_routes_json=?,loop_state_json=?,loop_exit_expr_json=?,updated_at=? WHERE id=? AND revision=?`, graph, run.GraphHash, routes, loops, exits, nowStr, run.ID, run.Revision)
 	if err != nil {
 		return err
 	}
@@ -133,11 +128,14 @@ func (s *TaskStore) updateWorkflowRunRow(ctx context.Context, ex sqlExec, run *W
 	}
 	return nil
 }
-func (s *TaskStore) EditWorkflowRunGraph(ctx context.Context, runID string, baseRevision int, graph WorkflowDefinition) error {
+func (s *TaskStore) EditRunflowGraph(ctx context.Context, runID string, baseRevision int, graph WorkflowDefinition) error {
+	return s.editRunflowGraph(ctx, runID, baseRevision, graph, nil)
+}
+func (s *TaskStore) editRunflowGraph(ctx context.Context, runID string, baseRevision int, graph WorkflowDefinition, busy func(string) bool) error {
 	if err := ValidateWorkflowDefinition(graph); err != nil {
 		return err
 	}
-	run, err := s.WorkflowRunByID(ctx, runID)
+	run, err := s.RunflowByID(ctx, runID)
 	if err != nil {
 		return err
 	}
@@ -156,22 +154,27 @@ func (s *TaskStore) EditWorkflowRunGraph(ctx context.Context, runID string, base
 			continue
 		}
 		if workflowParamsContainParameterPlaceholder(node.Params) {
-			return fmt.Errorf("%s：节点 %s 的参数含 {param.*}", workflowRunBoundSnapshotMessage, node.ID)
+			return fmt.Errorf("%s：节点 %s 的参数含 {param.*}", runflowBoundSnapshotMessage, node.ID)
 		}
 	}
 	// 模型与 harness 的兼容性也在写入期判，和 set_node_model、patch_run 一条规矩。
 	// 只跑结构性校验的话，不兼容的模型能直接落库，等下一个 attempt 起来才炸
 	// （#47 那一类）。执行档按图上 agent 加这一行冻结的口径算，与执行器同一套。
-	nodeRunRows, err := s.ListWorkflowNodeRuns(ctx, run.ID)
+	runflowNodeRows, err := s.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		return err
 	}
+	latestByNode := latestTopLevelStatuses(runflowNodeRows)
 	for _, node := range graph.Nodes {
-		if old, ok := storedNodes[node.ID]; ok && workflowNodeParamsEquivalent(old, node) {
+		old, existed := storedNodes[node.ID]
+		if existed && workflowNodeParamsEquivalent(old, node) {
 			continue
 		}
 		profile := graph.AgentProfileFor(node)
-		if latest, ok := latestTopLevelAttempt(nodeRunRows, node.ID); ok {
+		configOnlyActive := existed && node.Kind == NodeKindAgent &&
+			configOnlyChangeFields(old, node) &&
+			(runflowNodeActive(latestByNode[node.ID].Status) || runflowNodeActive(run.NodeStates[node.ID]))
+		if latest, ok := latestByNode[node.ID]; ok && !configOnlyActive {
 			profile = workflowFrozenNodeProfile(profile, latest)
 		}
 		if err := validateWorkflowNodeModel(profile, "", node.ID); err != nil {
@@ -184,14 +187,30 @@ func (s *TaskStore) EditWorkflowRunGraph(ctx context.Context, runID string, base
 	if completionContractHash(run.Graph.Completion) != completionContractHash(graph.Completion) {
 		return errors.New("完成契约不能在中途修改：请开新一轮 Run")
 	}
-	frozen, err := s.workflowRunFrozenNodes(ctx, run)
+	frozen, err := s.runflowFrozenNodes(ctx, run)
 	if err != nil {
 		return err
 	}
-	// Runflow 改造（Task 6）：未完成节点（最新顶层 attempt 可重试）放宽为可编辑，
-	// 编辑后由服务层开新 attempt 继续调度；删除有记录的节点仍然拒绝。running 不
-	// 在可重试集合里 —— 必须先停。patch 路径不共享这条放宽，保持更严格。
-	editable := runflowRetryableTopLevelNodes(nodeRunRows)
+	// 未完成节点（可重试、等待用户、跳过）与条件节点可编辑并可移除；编辑后
+	// 由服务层就地重排或 driver 重算条件分支。运行中的 Agent 节点仅
+	// 允许 agent/model 配置更新，结构性改动与出边修改仍要求先安全停止。
+	editable := map[string]bool{}
+	configEditable := map[string]bool{}
+	for _, node := range run.Graph.Nodes {
+		if node.Kind == NodeKindCondition {
+			editable[node.ID] = true
+			continue
+		}
+		if row, ok := latestByNode[node.ID]; ok && runflowEditReopenable(row) {
+			editable[node.ID] = true
+			continue
+		}
+		if runflowNodeActive(run.NodeStates[node.ID]) || runflowNodeActive(latestByNode[node.ID].Status) {
+			if node.Kind == NodeKindAgent {
+				configEditable[node.ID] = true
+			}
+		}
+	}
 	for id := range frozen {
 		old, ok := run.Graph.node(id)
 		if !ok {
@@ -200,11 +219,14 @@ func (s *TaskStore) EditWorkflowRunGraph(ctx context.Context, runID string, base
 		nw, ok := graph.node(id)
 		if !ok {
 			if editable[id] {
-				return fmt.Errorf("%w: %s 仍有 attempt 记录，不能删除", ErrFrozenNodeEdit, id)
+				continue
 			}
 			return fmt.Errorf("%w: %s", ErrFrozenNodeEdit, id)
 		}
 		if editable[id] {
+			continue
+		}
+		if configEditable[id] && configOnlyChangeFields(old, nw) {
 			continue
 		}
 		ob, _ := json.Marshal(old)
@@ -229,8 +251,10 @@ func (s *TaskStore) EditWorkflowRunGraph(ctx context.Context, runID string, base
 	if err := checkWorkflowFrozenEdges(run.Graph.Edges, graph.Edges, edgeFrozen); err != nil {
 		return err
 	}
+	oldGraph := run.Graph
 	run.Graph = cloneGraph(graph)
-	return s.SaveWorkflowRun(ctx, run)
+	runflowApplyEditResets(run, oldGraph, graph, runflowNodeRows)
+	return s.saveEditedRun(ctx, run, oldGraph, runflowNodeRows, busy)
 }
 
 type workflowEdgeKey struct {

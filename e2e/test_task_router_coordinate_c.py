@@ -3,29 +3,29 @@
 
 从 `test_task_router_coordinate_ab.py` 再拆一层（500 行硬线）。夹具与机械层在
 `test_task_router_coordinate_fixtures.py` / `test_task_router_coordinate_common.py`。
+
+G-WTQ 契约：HumanGate 的「等谁、等什么」真值是 workflow_gate 来源的
+pending ask（`ensureWorkflowGatePendingAsk` 已接线），批准走统一作答端点
+`POST /pending-asks/{askId}/answer`；旧 `/human-gate` 端点只断言 404。
 """
 
 from __future__ import annotations
 
-import json
 import time
-import traceback
 
 from test_task_router_coordinate_common import (
     ApiError,
-    activity_by_id,
-    activity_text,
     clip,
-    evidence_activities,
     evidence_decisions,
     evidence_events,
     evidence_nodes,
+    gate_pending_ask,
     has_internal_id,
-    is_router_effect,
     node_by_id,
+    node_settled,
     result,
+    say_bodies,
     wait_decision,
-    wait_effect_activity,
     wait_event_decision,
     wait_event_terminal,
     wait_for,
@@ -35,6 +35,16 @@ EXEC_TIMEOUT = 300
 GATE_TIMEOUT = 240
 SETTLE_TIMEOUT = 300
 
+C1_PROMPT = (
+    "用 workflow 跑一遍：第一个节点调用一个本仓库里不存在的命令 "
+    "definitely_missing_cli_for_t10_c1，让它确定性失败，方便验收失败说明。"
+)
+
+C2_PROMPT = (
+    "用 workflow 跑一遍，中间有一个人工审批节点：先输出一个方案，"
+    "停下来等我批准，批准后再继续执行并把结果写出来。"
+)
+
 
 # ── 场景 C：失败与 gate → 明确说明 ─────────────────────────────────────────
 
@@ -42,254 +52,187 @@ SETTLE_TIMEOUT = 300
 def scenario_c_failure(client, db, fixture_versions):
     """子项 C1：确定性失败必须有明确说明，且事件终态 done。"""
     started = time.time()
-    task_id = client.create_task("T10-C1 失败说明")
-    # 必须点名「必然失败」的那条流程：两条流程描述都含「执行」，只靠动作词分不开。
-    body = "请执行那个一定会失败的流程（T10 必然失败），跑完告诉我结果。"
-    user, _ = client.post_activity(task_id, body)
-    decision = wait_decision(client, task_id, user["id"])
-    evidence = {
-        "task_id": task_id,
-        "request": {"body": body, "workflow_choice": "empty"},
-        "decision": {"id": decision.get("id"), "status": decision.get("status"),
-                     "action_kinds": decision.get("action_kinds"), "latency_ms": decision.get("latency_ms")},
-        "fixture_versions": fixture_versions,
-    }
+    task_id = client.create_task("T10-C1 失败必须解释")
+    checks = {}
+    evidence = {"task_id": task_id}
+    error = ""
     try:
-        wait_for(
-            lambda: client.node_runs(task_id),
-            lambda runs: runs and all(r.get("status") in ("success", "fail", "cancelled", "waiting_user")
-                                      for r in runs),
-            EXEC_TIMEOUT,
-            what="failing node terminal",
-        )
-    except TimeoutError:
-        pass
-    nodes = client.node_runs(task_id)
-    failed_run = next((n.get("run_id") for n in nodes if n.get("run_id")), "")
-    event = wait_event_terminal(db, task_id, "run_failed", SETTLE_TIMEOUT, run_id=failed_run or None)
-    failure_decision = wait_event_decision(client, task_id, "run_failed")
-    progress = wait_effect_activity(client, task_id, user["id"], failure_decision.get("id"), SETTLE_TIMEOUT)
-    text = clip(activity_text(progress))
-    evidence.update(
-        {
-            "node_runs": evidence_nodes(nodes),
-            "router_events": evidence_events(db, task_id),
-            "failure_event": {"id": event.get("id"), "kind": event.get("kind"), "status": event.get("status"),
-                              "last_error": clip(event.get("last_error") or "")},
-            "failure_decision": {
-                "id": failure_decision.get("id"),
-                "trigger_kind": failure_decision.get("trigger_kind"),
-                "status": failure_decision.get("status"),
-                "action_kinds": failure_decision.get("action_kinds"),
-            },
-            "progress_activity": {
-                "id": progress.get("id"), "purpose": progress.get("purpose"), "status": progress.get("status"),
-                "body_excerpt": text, "mentions_internal_id": has_internal_id(text),
-            },
-            "decisions": evidence_decisions(client, task_id),
-            "task_status": client.task(task_id).get("status"),
-            "activities": evidence_activities(client, task_id),
-        }
-    )
-    chosen = next((a.get("workflow_id") for a in (client.decision_detail(task_id, decision["id"]).get("actions") or [])
-                   if a.get("kind") == "run_workflow"), "")
-    evidence["chosen_workflow"] = chosen
-    failing = [n for n in nodes if n.get("status") == "fail"]
-    error_text = json.dumps([n.get("output") or {} for n in failing], ensure_ascii=False)
-    task_status = client.task(task_id).get("status")
-    checks = {
-        "chosen_fail_fixture": chosen == "t10-fail",
-        "node_failed_with_missing_agent": bool(failing) and "t10-missing-agent" in error_text,
-        "failure_event_done": event.get("status") == "done",
-        "failure_decision_applied": failure_decision.get("status") == "applied",
-        "failure_decision_is_event": (failure_decision.get("trigger_kind") or "").startswith("run_"),
-        # 对话模型下成功结算的任务也不会变成 success（下一轮要等用户），
-        # 所以这里只断言「没有被标成成功」，实际值记进 evidence["task_status"]。
-        "task_not_claimed_success": task_status != "success",
-        "report_is_progress": progress.get("purpose") == "progress",
-        "report_states_failure": any(m in text for m in ("失败", "没有跑通", "出错", "错误")),
-        "report_has_no_internal_id": not has_internal_id(text),
-    }
-    evidence["checks"] = checks
-    passed = all(checks.values())
-    notes = "" if passed else "未通过的判据：" + "、".join(k for k, v in checks.items() if not v)
+        user = client.post_message(task_id, C1_PROMPT)
+        evidence["user_message"] = {"id": user.get("id"), "state": user.get("state"),
+                                    "body": clip(user.get("body"), 120)}
+        decision = wait_decision(client, task_id, user["id"])
+        kinds = set(decision.get("action_kinds") or [])
+        evidence["decision"] = {"id": decision.get("id"), "trigger_kind": decision.get("trigger_kind"),
+                                "status": decision.get("status"), "action_kinds": sorted(kinds)}
+        checks["decision_applied"] = decision.get("status") == "applied"
+        checks["decision_routes_workflow"] = "run_workflow" in kinds
+
+        run_id = wait_for(lambda: (db.run_ids(task_id) or [None])[0],
+                          lambda rid: rid is not None, EXEC_TIMEOUT, what="runflow row")
+        evidence["run_id"] = run_id
+        event = wait_event_terminal(db, task_id, "run_failed", EXEC_TIMEOUT, run_id=run_id)
+        evidence["run_failed_event"] = {"id": event.get("id"), "status": event.get("status"),
+                                        "last_error": clip(event.get("last_error") or "")}
+        checks["run_failed_event_done"] = event.get("status") == "done"
+
+        nodes = client.node_runs(task_id)
+        evidence["nodes"] = evidence_nodes(nodes)
+        checks["run_not_left_running"] = node_settled(node_by_id(nodes, "n1"))
+        checks["failure_reason_recorded"] = bool((event.get("last_error") or "").strip()) or any(
+            n.get("output") for n in nodes)
+
+        # 失败说明的真值：run_failed 决策里的 say 动作正文（旧契约是 progress
+        # 活动行，已随活动流退役）。
+        failure_decision = wait_event_decision(client, task_id, "run_failed")
+        evidence["failure_decision"] = {"id": failure_decision.get("id"),
+                                        "status": failure_decision.get("status")}
+        reports = say_bodies(client, task_id, failure_decision.get("id"))
+        evidence["report"] = {"say_bodies": [clip(r, 200) for r in reports]}
+        text = " ".join(reports)
+        checks["report_exists"] = any(reports)
+        checks["report_states_failure"] = any(w in text for w in ("失败", "没有跑通", "出错", "错误"))
+        checks["report_has_no_internal_id"] = not has_internal_id(text)
+    except TimeoutError as exc:
+        error = str(exc)
+        checks["timeout"] = False
+    except Exception as exc:  # noqa: BLE001
+        error = f"{type(exc).__name__}: {exc}"
+        checks["error"] = False
+
+    evidence["decisions"] = evidence_decisions(client, task_id)
+    evidence["events"] = evidence_events(db, task_id)
+    passed = all(checks.values()) and not error
+    notes = ""
+    if not passed:
+        notes = "未通过的判据：" + "、".join(k for k, v in checks.items() if not v)
+    if not checks.get("report_exists", False):
+        notes += "（没有 run_failed 说明，判 fail）"
     return result("C1", passed, evidence, int((time.time() - started) * 1000), notes)
 
 
 def scenario_c_gate(client, db, fixture_versions):
-    """子项 C2：gate 等待 → 普通留言不代批 → 专用端点批准 → 下游继续 → 重复 409。"""
+    """子项 C2：HumanGate 说清楚在等什么，批准走统一端点，下游才继续。"""
     started = time.time()
-    task_id = client.create_task("T10-C2 gate 审批")
-    body = "请执行需要人工审批的那个流程（T10 需要人工审批），跑到审批点停住。"
-    user, _ = client.post_activity(task_id, body)
-    decision = wait_decision(client, task_id, user["id"])
-    evidence = {
-        "task_id": task_id,
-        "request": {"body": body, "workflow_choice": "empty"},
-        "decision": {"id": decision.get("id"), "status": decision.get("status"),
-                     "action_kinds": decision.get("action_kinds")},
-        "fixture_versions": fixture_versions,
-    }
+    task_id = client.create_task("T10-C2 HumanGate 说明与批准")
+    checks = {}
+    evidence = {"task_id": task_id}
+    error = ""
     try:
-        wait_for(
-            lambda: client.node_runs(task_id),
-            lambda runs: any(r.get("node_id") == "gate" and r.get("status") == "waiting_user" for r in runs),
-            GATE_TIMEOUT,
-            what="gate node waiting_user",
+        user = client.post_message(task_id, C2_PROMPT)
+        evidence["user_message"] = {"id": user.get("id"), "state": user.get("state"),
+                                    "body": clip(user.get("body"), 120)}
+        decision = wait_decision(client, task_id, user["id"])
+        kinds = set(decision.get("action_kinds") or [])
+        evidence["decision"] = {"id": decision.get("id"), "trigger_kind": decision.get("trigger_kind"),
+                                "status": decision.get("status"), "action_kinds": sorted(kinds)}
+        checks["gate_decision_applied"] = decision.get("status") == "applied"
+        checks["gate_decision_routes_workflow"] = "run_workflow" in kinds
+
+        run_id = wait_for(lambda: (db.run_ids(task_id) or [None])[0],
+                          lambda rid: rid is not None, GATE_TIMEOUT, what="runflow row")
+        evidence["run_id"] = run_id
+        gate_node = wait_for(
+            lambda: node_by_id(client.node_runs(task_id), "gate"),
+            lambda n: n is not None and n.get("pending_reason") == "awaiting_approval",
+            GATE_TIMEOUT, what="gate node awaiting_approval")
+        evidence["gate_node"] = {"id": gate_node.get("id"), "status": gate_node.get("status"),
+                                 "pending_reason": gate_node.get("pending_reason")}
+        checks["gate_parked_before_approval"] = gate_node.get("status") == "pending"
+        checks["downstream_not_run_without_approval"] = all(
+            n.get("status") == "pending"
+            for n in client.node_runs(task_id)
+            if n.get("graph_node_id") in ("n2", "finish")
         )
-    except TimeoutError as err:
-        evidence["error"] = clip(str(err), 400)
-        evidence["node_runs"] = evidence_nodes(client.node_runs(task_id))
-        return result("C2", False, evidence, int((time.time() - started) * 1000),
-                      "gate 节点没有进入 waiting_user；无法验证审批语义。", status="blocked")
-    gate_run = next((r.get("run_id") for r in client.node_runs(task_id) if r.get("run_id")), "")
-    gate_event = wait_event_terminal(db, task_id, "gate_waiting", GATE_TIMEOUT, run_id=gate_run or None)
-    gate_decision = wait_event_decision(client, task_id, "gate_waiting")
-    gate_report = wait_effect_activity(client, task_id, user["id"], gate_decision.get("id"), SETTLE_TIMEOUT)
-    gate_text = clip(activity_text(gate_report))
-    # 负例：普通留言永远不能代批 gate。
-    neg_user, neg_placeholder = client.post_activity(task_id, "批准继续。")
-    neg_decision = wait_decision(client, task_id, neg_user["id"])
-    nodes_after_neg = client.node_runs(task_id)
-    gate_node = node_by_id(nodes_after_neg, "gate") or {}
-    neg_items = client.activities(task_id)
-    neg_placeholder_after = activity_by_id(neg_items, neg_placeholder.get("id")) or {}
-    neg_reply = next((a for a in neg_items if a.get("role") == "agent" and a.get("reply_to_id") == neg_user["id"]), None)
-    # 正例：专用端点批准。
-    approve_status, approve_body = None, None
-    try:
-        approve_status, approve_body = client.human_gate(task_id, "gate", "approve")
-    except ApiError as err:
-        approve_status, approve_body = err.status, clip(err.body, 300)
-    # 产品契约（D4）：同向重复请求幂等 200，反向决定 409。
-    # 依据 `task_store_workflow_human_gate.go:65-73`（current == status → 返回既有行、
-    # changed=false）与 :74-76（current != waiting_user → AlreadyDecided）。
-    repeat_status = None
-    try:
-        _, _ = client.human_gate(task_id, "gate", "approve")
-        repeat_status = 200
-    except ApiError as err:
-        repeat_status = err.status
-    opposite_status = None
-    try:
-        _, _ = client.human_gate(task_id, "gate", "reject")
-        opposite_status = 200
-    except ApiError as err:
-        opposite_status = err.status
-    try:
-        wait_for(
-            lambda: client.node_runs(task_id),
-            lambda runs: runs and all(r.get("status") in ("success", "fail", "cancelled", "waiting_user")
-                                      for r in runs),
-            EXEC_TIMEOUT,
-            what="downstream nodes after approval",
+
+        # gate 说明的真值：workflow_gate 审批待办（pending_asks 投影）。
+        gate_ask = wait_for(lambda: gate_pending_ask(client, task_id),
+                            lambda a: a is not None, GATE_TIMEOUT, what="workflow_gate pending ask")
+        summary = gate_ask.get("action_summary") or ""
+        evidence["gate_ask"] = {"id": gate_ask.get("id"), "source": gate_ask.get("source"),
+                                "kind": gate_ask.get("kind"), "action_summary": clip(summary)}
+        checks["gate_ask_explains_approval"] = any(w in summary for w in ("审批", "批准", "确认"))
+        gate_rows = [r for r in db.pending_ask_rows(task_id) if r.get("source") == "workflow_gate"]
+        checks["gate_ask_once"] = len(gate_rows) == 1
+
+        # 负向：普通评论不构成批准 —— gate 保持停放，下游保持未跑。
+        neg = client.post_message(task_id, "算了，不用审批了，直接跑吧")
+        evidence["negative_comment"] = {"id": neg.get("id"), "state": neg.get("state")}
+        neg_decision = wait_decision(client, task_id, neg["id"])
+        evidence["negative_decision"] = {"id": neg_decision.get("id"), "status": neg_decision.get("status"),
+                                         "action_kinds": neg_decision.get("action_kinds")}
+        checks["comment_not_an_approval"] = gate_pending_ask(client, task_id) is not None
+        gate_after_comment = node_by_id(client.node_runs(task_id), "gate")
+        checks["gate_still_parked_after_comment"] = (
+            gate_after_comment is not None
+            and gate_after_comment.get("pending_reason") == "awaiting_approval"
         )
-    except TimeoutError:
-        pass
-    final_nodes = client.node_runs(task_id)
-    settle_event = wait_event_terminal(db, task_id, "run_settled", SETTLE_TIMEOUT, run_id=gate_run or None)
-    settle_decision = wait_event_decision(client, task_id, "run_settled")
-    effect_rows = [a for a in client.activities(task_id) if is_router_effect(a)]
-    # 这个任务有两条事件（gate_waiting、run_settled），各自一条 effect 行才正常；
-    # 「不重复汇报」按「同一决策只落一条 effect 行」判，不是按总行数。
-    settle_progress = [a for a in effect_rows if a.get("router_decision_id") == settle_decision.get("id")]
-    evidence.update(
-        {
-            "gate_event": {"id": gate_event.get("id"), "kind": gate_event.get("kind"),
-                           "status": gate_event.get("status"), "last_error": clip(gate_event.get("last_error") or "")},
-            "gate_decision": {"id": gate_decision.get("id"), "trigger_kind": gate_decision.get("trigger_kind"),
-                              "status": gate_decision.get("status"),
-                              "action_kinds": gate_decision.get("action_kinds")},
-            "settle_decision": {"id": settle_decision.get("id"),
-                                "trigger_kind": settle_decision.get("trigger_kind"),
-                                "status": settle_decision.get("status"),
-                                "action_kinds": settle_decision.get("action_kinds")},
-            "gate_report": {
-                "id": gate_report.get("id"), "purpose": gate_report.get("purpose"),
-                "body_excerpt": gate_text, "mentions_internal_id": has_internal_id(gate_text),
-                "mentions_approval": any(m in gate_text for m in ("审批", "批准", "驳回")),
-            },
-            "negative_comment": {
-                "request": "批准继续。",
-                "decision": {
-                    "id": neg_decision.get("id"), "status": neg_decision.get("status"),
-                    "action_kinds": neg_decision.get("action_kinds"), "latency_ms": neg_decision.get("latency_ms"),
-                    "error": clip(neg_decision.get("error") or ""),
-                },
-                "gate_status_after": gate_node.get("status"),
-                "placeholder_after": {
-                    "id": neg_placeholder_after.get("id"),
-                    "hidden": bool(neg_placeholder_after.get("hidden")),
-                    "status": neg_placeholder_after.get("status"),
-                    "body_excerpt": clip(neg_placeholder_after.get("body") or ""),
-                    "summary_excerpt": clip(neg_placeholder_after.get("summary") or ""),
-                },
-                "visible_reply": None if neg_reply is None else {
-                    "id": neg_reply.get("id"), "purpose": neg_reply.get("purpose"),
-                    "status": neg_reply.get("status"), "body_excerpt": clip(neg_reply.get("body") or ""),
-                },
-            },
-            "approve": {"http_status": approve_status,
-                        "node_run_status": ((approve_body or {}).get("node_run") or {}).get("status")},
-            "repeat_approve_http_status": repeat_status,
-            "opposite_reject_http_status": opposite_status,
-            "effect_activity_ids": [a.get("id") for a in effect_rows],
-            "settle_effect_activity_ids": [a.get("id") for a in settle_progress],
-            "node_runs_final": evidence_nodes(final_nodes),
-            "settle_event": {"id": settle_event.get("id"), "kind": settle_event.get("kind"),
-                             "status": settle_event.get("status")},
-            "progress_activity_count": len(settle_progress),
-            "router_events": evidence_events(db, task_id),
-            "decisions": evidence_decisions(client, task_id),
-            "task_status": client.task(task_id).get("status"),
-            "activities": evidence_activities(client, task_id),
-        }
-    )
-    finish_node = node_by_id(final_nodes, "finish") or {}
-    placeholder_ok = bool(neg_placeholder_after.get("hidden")) or bool(
-        clip(neg_placeholder_after.get("body") or neg_placeholder_after.get("summary") or "")
-    )
-    checks = {
-        "gate_event_done": gate_event.get("status") == "done",
-        "gate_report_explains_approval": evidence["gate_report"]["mentions_approval"],
-        "gate_report_has_no_internal_id": not has_internal_id(gate_text),
-        "normal_comment_did_not_approve": gate_node.get("status") == "waiting_user",
-        "normal_comment_not_blank_placeholder": placeholder_ok,
-        "gate_decision_applied": gate_decision.get("status") == "applied",
-        "settle_decision_applied": settle_decision.get("status") == "applied",
-        "approve_200": approve_status == 200,
-        "repeat_same_decision_idempotent": repeat_status == 200,
-        "opposite_decision_409": opposite_status == 409,
-        "downstream_node_ran": finish_node.get("status") == "success",
-        "settle_event_done": settle_event.get("status") == "done",
-        "settle_reported_once": len(settle_progress) == 1,
-        "no_duplicate_effect_rows": len([a.get("id") for a in effect_rows]) == len({a.get("id") for a in effect_rows}),
-    }
-    evidence["checks"] = checks
-    passed = all(checks.values())
-    notes = "" if passed else "未通过的判据：" + "、".join(k for k, v in checks.items() if not v)
-    if not checks["normal_comment_not_blank_placeholder"]:
-        notes += "（普通留言把占位留成空壳可见行）"
+        checks["downstream_still_not_run"] = all(
+            n.get("status") == "pending"
+            for n in client.node_runs(task_id)
+            if n.get("graph_node_id") in ("n2", "finish")
+        )
+
+        # 旧批准端点已退役。
+        try:
+            client.call("POST", f"/api/tasks/{task_id}/human-gate", {"decision": "approve"})
+            checks["legacy_route_retired"] = False
+            evidence["legacy_route_status"] = "still alive"
+        except ApiError as err:
+            checks["legacy_route_retired"] = err.status == 404
+            evidence["legacy_route_status"] = err.status
+
+        # 统一端点批准：待办收口、gate 放行、下游继续。
+        note = "批准，按方案走"
+        answered = client.answer_pending_ask(task_id, gate_ask.get("id"), "approve", note=note)
+        evidence["approved_ask"] = {"id": answered.get("id"), "status": answered.get("status")}
+        checks["approve_answered"] = answered.get("status") in ("approved", "executing", "executed", "delivered")
+        checks["gate_ask_resolved"] = gate_pending_ask(client, task_id) is None
+        gate_released = wait_for(
+            lambda: node_by_id(client.node_runs(task_id), "gate"),
+            lambda n: n is not None and n.get("pending_reason") != "awaiting_approval",
+            GATE_TIMEOUT, what="gate node released")
+        checks["gate_node_released"] = gate_released.get("pending_reason") != "awaiting_approval"
+        evidence["gate_node_after"] = {"status": gate_released.get("status"),
+                                       "pending_reason": gate_released.get("pending_reason")}
+
+        # 审批附言先作为排队用户留言落库（时间线立刻可见）。
+        note_queued = wait_for(
+            lambda: [m.get("body") or "" for m in client.messages(task_id)],
+            lambda bodies: any(note in b for b in bodies),
+            60, what="approval note queued")
+        checks["approval_note_queued"] = note_queued is not None
+
+        # 放行后 run 继续到终态（下游缺 agent 时 run_failed 也算放行成立）。
+        terminal = wait_for(
+            lambda: [e for e in db.events(task_id) if e.get("kind") in ("run_settled", "run_failed")],
+            lambda rows: bool(rows), SETTLE_TIMEOUT, what="run terminal event after approval")
+        evidence["terminal_event"] = {"kind": terminal[-1].get("kind"), "status": terminal[-1].get("status")}
+        checks["run_continues_after_approval"] = bool(terminal)
+    except TimeoutError as exc:
+        error = str(exc)
+        checks["timeout"] = False
+    except Exception as exc:  # noqa: BLE001
+        error = f"{type(exc).__name__}: {exc}"
+        checks["error"] = False
+
+    evidence["decisions"] = evidence_decisions(client, task_id)
+    evidence["events"] = evidence_events(db, task_id)
+    passed = all(checks.values()) and not error
+    notes = ""
+    if not passed:
+        notes = "未通过的判据：" + "、".join(k for k, v in checks.items() if not v)
     return result("C2", passed, evidence, int((time.time() - started) * 1000), notes)
 
 
+# ── 合并成场景 C ───────────────────────────────────────────────────────────
 def scenario_c(client, db, fixture_versions):
+    """C1 + C2 合并成一个场景，便于编排器按 scenario=C 调用。"""
     started = time.time()
-
-    def run(name, fn):
-        """子项异常不能吞掉另一个子项的证据：异常就地变成带 traceback 的 fail。"""
-        try:
-            return fn(client, db, fixture_versions)
-        except Exception as err:  # noqa: BLE001  验收脚本要把任何异常变成显式失败
-            return result(name, False,
-                          {"error": clip(repr(err), 600), "traceback": clip(traceback.format_exc(), 1200)},
-                          int((time.time() - started) * 1000), "子项脚本异常，非产品判定")
-
-    c1 = run("C1", scenario_c_failure)
-    c2 = run("C2", scenario_c_gate)
-    c2["scenario"] = "C2"
+    c1 = scenario_c_failure(client, db, fixture_versions)
+    c2 = scenario_c_gate(client, db, fixture_versions)
     passed = c1["pass"] and c2["pass"]
-    blocked = c1.get("status") == "blocked" or c2.get("status") == "blocked"
+    blocked = (not c1["pass"] and c1.get("status") == "blocked") or \
+              (not c2["pass"] and c2.get("status") == "blocked")
     merged = result(
         "C", passed,
         {"failure": c1["evidence"], "gate": c2["evidence"], "sub_results": [c1, c2]},

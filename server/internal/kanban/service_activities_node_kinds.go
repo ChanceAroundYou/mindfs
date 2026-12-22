@@ -2,7 +2,7 @@ package kanban
 
 // workflowNodeKinds 展开顶层节点与 Loop 内部节点，供按类型挑节点用。
 // service_activities.go 触到 500 行硬线，函数整体移到这里。
-func workflowNodeKinds(run *WorkflowRun) map[string]string {
+func workflowNodeKinds(run *Runflow) map[string]string {
 	kinds := map[string]string{}
 	if run == nil {
 		return kinds

@@ -141,7 +141,7 @@ func TestMCPToolsetTaskGetMessageCancel(t *testing.T) {
 	}
 	want := []string{
 		"GET /local/api/agent/tasks/task_1?root=proj",
-		"POST /local/api/agent/tasks/task_1/activities?",
+		"POST /local/api/agent/tasks/task_1/messages?",
 		"POST /local/api/agent/tasks/task_1/cancel?reason=stop",
 	}
 	for i := range want {
@@ -174,8 +174,9 @@ func TestMCPToolsetTaskCancelReasonOptional(t *testing.T) {
 	}
 }
 
-// 描述跟随生命周期语义：cancel 是终态、pause 才是可恢复的中间态；首推 pause，
-// terminate 只作为旧别名出现。task_get 的返回值也不再含已删除的「阶段」概念。
+// 描述跟随最终生命周期语义：任务只有 pending/running/success/cancelled，
+// 没有 paused；cancel 是唯一收成终态的取消，Router 只能建议、用户经 UI/CLI 取消。
+// task_get 的返回值不再含已删除的「阶段」概念。
 func TestMCPToolDescriptionsFollowLifecycleSemantics(t *testing.T) {
 	tools := newMCPToolset(nil, "", "").tools()
 	byName := map[string]string{}
@@ -183,17 +184,39 @@ func TestMCPToolDescriptionsFollowLifecycleSemantics(t *testing.T) {
 		byName[tool.Name] = tool.Description
 	}
 	cancel := byName["task_cancel"]
-	for _, want := range []string{"终态 cancelled", "mindfs task pause", "mindfs task resume", "弃用别名"} {
+	for _, want := range []string{"终态 cancelled", "用户在 UI/CLI 执行", "Router 不能自行取消"} {
 		if !strings.Contains(cancel, want) {
 			t.Fatalf("task_cancel 描述缺少 %q: %s", want, cancel)
 		}
 	}
-	if strings.Contains(cancel, "mindfs task terminate`") {
-		t.Fatalf("task_cancel 不应再把 terminate 当首选用法: %s", cancel)
+	for _, gone := range []string{"pause", "resume", "terminate"} {
+		if strings.Contains(cancel, gone) {
+			t.Fatalf("task_cancel 描述仍引用已删除的 %q: %s", gone, cancel)
+		}
 	}
 	get := byName["task_get"]
 	if !strings.Contains(get, "最近活动") || strings.Contains(get, "阶段") {
 		t.Fatalf("task_get 描述未跟随对话模型语义: %s", get)
+	}
+}
+
+func TestMCPTaskListStatusDescriptionMatchesFourStatuses(t *testing.T) {
+	var desc string
+	for _, tool := range newMCPToolset(nil, "", "").tools() {
+		if tool.Name != "task_list" {
+			continue
+		}
+		props, _ := tool.InputSchema["properties"].(map[string]any)
+		status, _ := props["status"].(map[string]any)
+		desc, _ = status["description"].(string)
+	}
+	if !strings.Contains(desc, "pending / running / success / cancelled") {
+		t.Fatalf("task_list status 描述未列出四个任务状态: %q", desc)
+	}
+	for _, stale := range []string{"done", "blocked", "paused"} {
+		if strings.Contains(desc, stale) {
+			t.Fatalf("task_list status 描述仍含退役状态 %q: %q", stale, desc)
+		}
 	}
 }
 

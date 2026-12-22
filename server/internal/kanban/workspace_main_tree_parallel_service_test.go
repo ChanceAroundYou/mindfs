@@ -19,31 +19,31 @@ func addSharedMainTreeTask(t *testing.T, store *TaskStore, rootID, taskID string
 	}
 }
 
-func prepareSharedMainTreeLease(t *testing.T, svc *Service, store *TaskStore, run *WorkflowRun, node WorkflowNode, nodeRunID string) (*WorkflowNodeWorkspaceLease, error) {
+func prepareSharedMainTreeLease(t *testing.T, svc *Service, store *TaskStore, run *Runflow, node WorkflowNode, runflowNodeID string) (*WorkflowNodeWorkspaceLease, error) {
 	t.Helper()
 	ctx := context.Background()
-	claimed, won, err := store.ClaimWorkflowNodeRun(ctx, NodeRun{
-		ID: nodeRunID, RunID: run.ID, NodeID: node.ID, Attempt: 1, Status: NodeRunQueued,
+	claimed, won, err := store.ClaimRunflowNode(ctx, RunflowNode{
+		ID: runflowNodeID, RunID: run.ID, NodeID: node.ID, Status: RunflowNodePending,
 	})
 	if err != nil || !won {
-		t.Fatalf("ClaimWorkflowNodeRun %s won=%v err=%v", nodeRunID, won, err)
+		t.Fatalf("ClaimRunflowNode %s won=%v err=%v", runflowNodeID, won, err)
 	}
-	if err := store.BeginWorkflowNodeRun(ctx, claimed, time.Now().UTC()); err != nil {
-		t.Fatalf("BeginWorkflowNodeRun: %v", err)
+	if err := store.BeginRunflowNode(ctx, claimed, time.Now().UTC()); err != nil {
+		t.Fatalf("BeginRunflowNode: %v", err)
 	}
-	claimed.Status = NodeRunRunning
+	claimed.Status = RunflowNodeRunning
 	return svc.PrepareWorkflowNodeWorktree(ctx, store, run, node, claimed)
 }
 
-func addSecondSharedRun(t *testing.T, store *TaskStore, taskID, runID string) (*WorkflowRun, WorkflowNode) {
+func addSecondSharedRun(t *testing.T, store *TaskStore, taskID, runID string) (*Runflow, WorkflowNode) {
 	t.Helper()
 	node := WorkflowNode{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "并行任务"}}
-	run := &WorkflowRun{
+	run := &Runflow{
 		ID: runID, TaskID: taskID, Revision: 1, IntegrationBranch: "main",
 		Graph: WorkflowDefinition{Nodes: []WorkflowNode{node}},
 	}
-	if err := store.CreateWorkflowRunAndSetEngine(context.Background(), run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	if err := store.CreateRunflowAndSetEngine(context.Background(), run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	return run, node
 }

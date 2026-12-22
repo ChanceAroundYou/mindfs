@@ -11,10 +11,9 @@ import (
 // 约束：
 //   - 已发布的建表语句不能改语义：已有库靠 CREATE TABLE IF NOT EXISTS 跳过，
 //     新列只能追加 ALTER（见各迁移函数）或走新的迁移步骤。
-//   - 同表只允许一份 CREATE。task_activities 与 continue_requests 历史上在
-//     task_store_comments.go / activity_store.go / service_outbox.go 各写过一版，
-//     列集不同、先执行者决定最终 schema；现在统一引用这里最宽的版本，旧库仍由
-//     原来的 ALTER 列表补齐。
+//   - 同表只允许一份 CREATE。task_activities 历史上在 task_store_comments.go /
+//     activity_store.go 各写过一版，列集不同、先执行者决定最终 schema；现在统一
+//     引用这里最宽的版本，旧库仍由原来的 ALTER 列表补齐。
 //   - 迁移顺序由 migrateSchema 固定；每个步骤成功后写入 schema_migrations，
 //     供升级对账与 golden 测试读取。
 
@@ -27,15 +26,18 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 
 // 迁移步骤 id 按执行顺序编号；已发布的 id 不再复用到别的步骤。
 const (
-	schemaStepTasks             = "001-tasks"
-	schemaStepComments          = "002-comments"
-	schemaStepActivities        = "003-task-activities"
-	schemaStepRouter            = "004-router"
-	schemaStepRouterEvents      = "005-router-events"
-	schemaStepWorktrees         = "006-task-worktrees"
-	schemaStepTaskEngines       = "007-task-engines"
-	schemaStepWorkflowRuns      = "008-workflow-runs"
-	schemaStepWorkflowRunEvents = "009-workflow-run-events"
+	schemaStepTasks         = "001-tasks"
+	schemaStepComments      = "002-comments"
+	schemaStepActivities    = "003-task-activities"
+	schemaStepRouter        = "004-router"
+	schemaStepRouterEvents  = "005-router-events"
+	schemaStepWorktrees     = "006-task-worktrees"
+	schemaStepTaskEngines   = "007-task-engines"
+	schemaStepRunflows      = "008-workflow-runs"
+	schemaStepRunflowEvents = "009-workflow-run-events"
+	schemaStepMessageQueue  = "010-message-queue"
+	schemaStepPendingAsks   = "011-pending-asks"
+	schemaStepRetireOutbox  = "012-retire-outbox"
 )
 
 // schemaStepIDs 是执行顺序的单一来源；测试用它校验账本。
@@ -47,8 +49,11 @@ var schemaStepIDs = []string{
 	schemaStepRouterEvents,
 	schemaStepWorktrees,
 	schemaStepTaskEngines,
-	schemaStepWorkflowRuns,
-	schemaStepWorkflowRunEvents,
+	schemaStepRunflows,
+	schemaStepRunflowEvents,
+	schemaStepMessageQueue,
+	schemaStepPendingAsks,
+	schemaStepRetireOutbox,
 }
 
 // ensureSchemaMigrations 建账本表；migrateSchema 的每个步骤成功后调用 recordSchemaMigration。
@@ -103,11 +108,6 @@ CREATE TABLE IF NOT EXISTS tasks (
 	worktree_root_id TEXT NOT NULL DEFAULT '',
 	worktree_path TEXT NOT NULL DEFAULT '',
 	worktree_built INTEGER NOT NULL DEFAULT 0,
-	aux_ask_user_waiting INTEGER NOT NULL DEFAULT 0,
-	aux_has_plan INTEGER NOT NULL DEFAULT 0,
-	aux_has_todos INTEGER NOT NULL DEFAULT 0,
-	aux_has_task INTEGER NOT NULL DEFAULT 0,
-	aux_session_error TEXT NOT NULL DEFAULT '',
 	labels_json TEXT NOT NULL DEFAULT '[]',
 	created_at TEXT NOT NULL,
 	updated_at TEXT NOT NULL,
@@ -208,29 +208,11 @@ CREATE TABLE IF NOT EXISTS task_activities (
 	PRIMARY KEY (task_id, id)
 );`
 
-// 留言投递：continue_requests / node_runs / outbox_items 与索引。
-// continue_requests 只此一份建表，富列直接在最宽版本里，旧库由 migrateComments 的 ALTER 补齐。
-//
-// status 默认值取 'queued' 而不是 service_outbox.go 原来的 'recorded'：所有写入
-// 都显式带 status，默认值从未被读取；而线上库都是 migrateComments 的窄 DDL 建的
-// （'queued'），取 'queued' 才能让新库与升级库的 PRAGMA table_info 完全一致。
-const schemaOutboxDDL = `
-CREATE TABLE IF NOT EXISTS continue_requests (
-	request_id TEXT PRIMARY KEY,
-	task_id TEXT NOT NULL,
-	comment_id TEXT NOT NULL,
-	root_id TEXT NOT NULL DEFAULT '',
-	node_run_id TEXT NOT NULL DEFAULT '',
-	session_key TEXT NOT NULL DEFAULT '',
-	message TEXT NOT NULL DEFAULT '',
-	author TEXT NOT NULL DEFAULT '',
-	workflow_choice TEXT NOT NULL DEFAULT '',
-	status TEXT NOT NULL DEFAULT 'queued',
-	prev_attempt_id TEXT NOT NULL DEFAULT '',
-	created_at TEXT NOT NULL,
-	updated_at TEXT NOT NULL,
-	UNIQUE(task_id, comment_id)
-);
+// 留言投递旧表（continue_requests / outbox_items）已随 G-WTQ 退役：新库不再建，
+// 存量库由 012-retire-outbox 步骤先把未消费的行搬进 message_queue 再 DROP。
+// node_runs 是 WP-03 遗留 RunflowNode 影子表：运行时不再读写它，DDL 仅为迁移
+// 演练/存量数据清理保留（见 ClearSessionRefs / DeleteTask），不做破坏性删除。
+const schemaNodeRunsDDL = `
 CREATE TABLE IF NOT EXISTS node_runs (
 	id TEXT PRIMARY KEY,
 	task_id TEXT NOT NULL,
@@ -241,19 +223,6 @@ CREATE TABLE IF NOT EXISTS node_runs (
 	created_at TEXT NOT NULL,
 	updated_at TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS outbox_items (
-	id TEXT PRIMARY KEY,
-	task_id TEXT NOT NULL,
-	request_id TEXT NOT NULL,
-	node_run_id TEXT NOT NULL DEFAULT '',
-	session_key TEXT NOT NULL DEFAULT '',
-	message TEXT NOT NULL DEFAULT '',
-	status TEXT NOT NULL DEFAULT 'recorded',
-	created_at TEXT NOT NULL,
-	updated_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_continue_requests_task ON continue_requests(task_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_outbox_items_task_status ON outbox_items(task_id, status, created_at);
 CREATE INDEX IF NOT EXISTS idx_node_runs_task ON node_runs(task_id, created_at);
 `
 
@@ -373,12 +342,16 @@ CREATE INDEX IF NOT EXISTS idx_router_events_pending ON router_events(status, cr
 CREATE INDEX IF NOT EXISTS idx_router_events_task ON router_events(task_id, created_at);
 `
 
-// 工作流运行快照与 NodeRun 尝试。
-const schemaWorkflowRunsDDL = `
-CREATE TABLE IF NOT EXISTS workflow_runs (
+// 工作流运行快照与 RunflowNode 尝试。
+//
+// runflow_nodes.pending_reason 刻意不在建表 DDL 里：存量库经唯一模型重建后由
+// migrateTaskNodeStates 的 ALTER 追加到表尾，新库走同一条 ALTER（重复即跳过）。
+// 两边都把它落在最后一列，列序才逐列收敛（TestRunflowNodesUniqueSchemaConvergence
+// 按位置钉住）。
+const schemaRunflowsDDL = `
+CREATE TABLE IF NOT EXISTS runflows (
  id TEXT PRIMARY KEY, task_id TEXT NOT NULL, version TEXT NOT NULL DEFAULT '',
  revision INTEGER NOT NULL DEFAULT 1, graph_json TEXT NOT NULL,
- node_states_json TEXT NOT NULL DEFAULT '{}', node_outputs_json TEXT NOT NULL DEFAULT '{}',
  selected_routes_json TEXT NOT NULL DEFAULT '{}', loop_state_json TEXT NOT NULL DEFAULT '{}',
  loop_exit_expr_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
  integration_branch TEXT NOT NULL DEFAULT '',
@@ -387,26 +360,26 @@ CREATE TABLE IF NOT EXISTS workflow_runs (
  graph_hash TEXT NOT NULL DEFAULT '',
  workflow_id TEXT NOT NULL DEFAULT ''
 );
-CREATE INDEX IF NOT EXISTS idx_workflow_runs_task ON workflow_runs(task_id);
-CREATE INDEX IF NOT EXISTS idx_workflow_runs_task_created ON workflow_runs(task_id,created_at DESC);
-CREATE TABLE IF NOT EXISTS workflow_node_runs (
+CREATE INDEX IF NOT EXISTS idx_runflows_task ON runflows(task_id);
+CREATE INDEX IF NOT EXISTS idx_runflows_task_created ON runflows(task_id,created_at DESC);
+CREATE TABLE IF NOT EXISTS runflow_nodes (
  id TEXT PRIMARY KEY, run_id TEXT NOT NULL, node_id TEXT NOT NULL, loop_path TEXT NOT NULL DEFAULT '',
- iteration INTEGER NOT NULL DEFAULT 0, attempt INTEGER NOT NULL DEFAULT 1,
+ iteration INTEGER NOT NULL DEFAULT 0,
  agent TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '',
  capability_basis TEXT NOT NULL DEFAULT '',
  session_key TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, input_json TEXT NOT NULL DEFAULT '{}',
  output_json TEXT NOT NULL DEFAULT '{}', started_at TEXT NOT NULL DEFAULT '', finished_at TEXT NOT NULL DEFAULT '',
- prev_attempt_id TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+ created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
  worktree_id TEXT NOT NULL DEFAULT '', worktree_path TEXT NOT NULL DEFAULT '', worktree_branch TEXT NOT NULL DEFAULT '',
  not_before TEXT NOT NULL DEFAULT '', last_output_at TEXT NOT NULL DEFAULT '',
- UNIQUE(run_id,node_id,loop_path,iteration,attempt)
+ UNIQUE(run_id,node_id,loop_path,iteration)
 );
-CREATE INDEX IF NOT EXISTS idx_workflow_node_runs_run ON workflow_node_runs(run_id,created_at);
+CREATE INDEX IF NOT EXISTS idx_runflow_nodes_run ON runflow_nodes(run_id,created_at);
 `
 
 // append-only 的 Run 事件账本。
-const schemaWorkflowRunEventsDDL = `
-CREATE TABLE IF NOT EXISTS workflow_run_events (
+const schemaRunflowEventsDDL = `
+CREATE TABLE IF NOT EXISTS runflow_events (
 	run_id TEXT NOT NULL,
 	seq INTEGER NOT NULL,
 	type TEXT NOT NULL,
@@ -417,7 +390,7 @@ CREATE TABLE IF NOT EXISTS workflow_run_events (
 	created_at TEXT NOT NULL,
 	PRIMARY KEY (run_id, seq)
 );
-CREATE INDEX IF NOT EXISTS idx_workflow_run_events_node ON workflow_run_events(run_id, node_id, node_run_id, seq);
+CREATE INDEX IF NOT EXISTS idx_runflow_events_node ON runflow_events(run_id, node_id, node_run_id, seq);
 `
 
 // 多 worktree 注册表。
@@ -447,7 +420,7 @@ const schemaTaskEnginesDDL = `
 CREATE TABLE IF NOT EXISTS task_execution_engines (
 	task_id TEXT PRIMARY KEY,
 	engine TEXT NOT NULL DEFAULT 'legacy',
-	workflow_run_id TEXT NOT NULL DEFAULT '',
+	runflow_id TEXT NOT NULL DEFAULT '',
 	updated_at TEXT NOT NULL
 );
 `

@@ -1,9 +1,10 @@
 import { useI18n } from "../i18n";
+import { isTaskStarted } from "./appTask";
 import type { KanbanTask } from "../services/tasks";
 import type { KanbanColumn } from "../components/task/taskBoardTypes";
 
 /**
- * 看板四列（待开始/进行中/等待你/已结束 + 已结束里的成功/取消分组）。
+ * 看板四列（未开始/待处理/运行中/已结束 + 已结束里的完成/取消/归档分组）。
  */
 export type UseAppKanbanColumnsParams = {
   kanbanTasks: KanbanTask[];
@@ -11,8 +12,8 @@ export type UseAppKanbanColumnsParams = {
 };
 
 /**
- * 列 = 任务状态。前三列的数字直接来自按 status 过滤，
- * 「已结束」再按 success / fail 分成两个 tone 不同的子组。
+ * 列 = 任务状态 + pending 的启动事实：pending 由 started_at 拆成
+ * 未开始与待处理；「已结束」再按 success / cancelled / archived 分组。
  *
  * **别在这里滤掉空分组**：TaskBoardView 用「groups 非空」判断要不要画分组行；
  * 滤掉「已完成」后，只要「已取消」还有任务，列头就会显示两状态总和，
@@ -25,25 +26,25 @@ export function useAppKanbanColumns(params: UseAppKanbanColumnsParams) {
     {
       index: 0,
       name: t("task.column.pending"),
-      tasks: kanbanTasks.filter((task) => task.status === "pending"),
+      tasks: kanbanTasks.filter((task) => task.status === "pending" && !isTaskStarted(task)),
     },
     {
       index: 1,
-      name: t("task.column.running"),
-      tasks: kanbanTasks.filter((task) => task.status === "running" || task.status === "paused"),
+      // pending 且已经启动过：仍在等 Router/节点/用户处理，包括 Ask 与审批。
+      name: t("task.column.waitingUser"),
+      tasks: kanbanTasks.filter((task) => task.status === "pending" && isTaskStarted(task)),
     },
     {
       index: 2,
-      name: t("task.column.waitingUser"),
-      tasks: kanbanTasks.filter((task) => task.status === "waiting_user"),
+      name: t("task.column.running"),
+      tasks: kanbanTasks.filter((task) => task.status === "running"),
     },
     {
       index: 3,
-      // 已结束 = 完成 + 取消（失败合并进取消）+ 归档（#86：archived_at 非空）。
-      // 归档是一个**独立子组**而不是另一列：归档的任务仍然是终态任务，只是被
-      // 用户收起来了；`tasks` 三组之和必须等于这里，否则列头数字会对不上。
+      // 已结束 = 完成 + 取消 + 归档（归档是终态上的独立 UI 分组，不是新的 Task 状态）。
+      // 三组之和必须等于 tasks，否则列头数字会对不上。
       name: t("task.column.ended"),
-      tasks: kanbanTasks.filter((task) => task.status === "success" || task.status === "fail" || task.status === "cancelled"),
+      tasks: kanbanTasks.filter((task) => task.status === "success" || task.status === "cancelled"),
       groups: [{
         key: "success",
         name: t("task.group.completed"),
@@ -53,7 +54,7 @@ export function useAppKanbanColumns(params: UseAppKanbanColumnsParams) {
         key: "cancelled",
         name: t("task.group.cancelled"),
         tone: "muted" as const,
-        tasks: kanbanTasks.filter((task) => !task.archived_at && (task.status === "fail" || task.status === "cancelled")),
+        tasks: kanbanTasks.filter((task) => !task.archived_at && task.status === "cancelled"),
       }, {
         key: "archived",
         name: t("task.group.archived"),
@@ -61,8 +62,7 @@ export function useAppKanbanColumns(params: UseAppKanbanColumnsParams) {
         tasks: kanbanTasks.filter((task) => !!task.archived_at),
       }],
       // 别在这里滤掉空分组：TaskBoardView 用「groups 非空」决定走不走分组渲染，
-      // 滤掉「已完成」后，只要「已取消」有任务就整组看不见——列头却仍按 tasks.length
-      // 显示两状态总和，于是出现「列头有数字、里面找不到对应组」。空组由渲染层显示成 0。
+      // 空组由渲染层显示成 0。
     },
   ];
 

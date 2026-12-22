@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -25,7 +26,6 @@ import (
 const (
 	localCLIHeaderName    = "X-MindFS-Local-CLI-Token"
 	callerTokenHeaderName = "X-MindFS-Caller-Token"
-	cliTTYHeaderName      = "X-MindFS-CLI-TTY"
 	cliDefaultAddr        = "127.0.0.1:7331"
 )
 
@@ -43,6 +43,7 @@ type agentCLIGlobals struct {
 	node        string
 	root        string
 	user        string
+	operator    string
 	callerToken string
 	addr        string
 	jsonSet     bool
@@ -54,18 +55,18 @@ type agentCLIGlobals struct {
 // agentCLIClient 是打本机 /local/api/agent/* 网关的瘦客户端。
 // 后续 session / task / workflow / schedule 子命令都复用它。
 type agentCLIClient struct {
-	baseURL     string
-	localToken  string
-	callerToken string
-	node        string
-	root        string
-	user        string
-	tty         bool
-	wantsJSON   bool
-	directAddr  bool
-	confirm     bool
-	reason      string
-	http        *http.Client
+	operator, password string
+	baseURL            string
+	localToken         string
+	callerToken        string
+	node               string
+	root               string
+	user               string
+	wantsJSON          bool
+	directAddr         bool
+	confirm            bool
+	reason             string
+	http               *http.Client
 }
 
 type agentGatewayError struct {
@@ -179,7 +180,6 @@ func newAgentCLIClient(addrOverride, localToken, callerToken string, tty bool, g
 		node:        strings.TrimSpace(globals.node),
 		root:        strings.TrimSpace(globals.root),
 		user:        strings.TrimSpace(globals.user),
-		tty:         tty,
 		wantsJSON:   wantsJSON,
 		directAddr:  directAddr,
 		confirm:     globals.confirm,
@@ -273,10 +273,14 @@ func (c *agentCLIClient) Do(ctx context.Context, method, path string, body any, 
 	if method != http.MethodGet {
 		req.Header.Set("X-MindFS-Local", "1")
 	}
-	if c.tty && !c.directAddr {
-		req.Header.Set(cliTTYHeaderName, "1")
+	client := c.http
+	if c.operator != "" {
+		req.SetBasicAuth(c.operator, c.password)
+		local := *client
+		local.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		client = &local
 	}
-	resp, err := c.http.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return exitRuntime, fmt.Errorf("connect %s: %w", c.baseURL, err)
 	}
@@ -424,4 +428,59 @@ func intOf(v any) int {
 		}
 	}
 	return 0
+}
+
+// readOperator only accepts an explicit password pipe for the local gateway.
+func (c *agentCLIClient) readOperator(name string, r io.Reader) error {
+	u, err := url.Parse(c.baseURL)
+	if err != nil || u.User != nil || !net.ParseIP(u.Hostname()).IsLoopback() || c.directAddr || c.callerToken != "" || strings.TrimSpace(os.Getenv("MINDFS_CALLER_TOKEN")) != "" {
+		return errors.New("operator authentication requires an unmanaged local gateway")
+	}
+	if strings.TrimSpace(name) == "" || strings.Contains(name, ":") {
+		return errors.New("invalid operator name")
+	}
+	if f, ok := r.(*os.File); ok {
+		info, err := f.Stat()
+		if err != nil || info.Mode()&os.ModeCharDevice != 0 {
+			return errors.New("pipe the operator password on stdin")
+		}
+	}
+	data, err := io.ReadAll(io.LimitReader(r, 4097))
+	if err != nil {
+		return err
+	}
+	pass := strings.TrimSuffix(strings.TrimSuffix(string(data), "\n"), "\r")
+	if len(data) > 4096 || pass == "" || strings.ContainsAny(pass, "\r\n") {
+		return errors.New("expected one operator password line")
+	}
+	c.operator, c.password = name, pass
+	return nil
+}
+
+func splitLongFlagKV(arg string) (string, string, bool) {
+	for _, key := range []string{"--node", "--root", "--user", "--operator-stdin", "--caller-token", "--addr", "--reason"} {
+		if strings.HasPrefix(arg, key+"=") {
+			return key, arg[len(key)+1:], true
+		}
+	}
+	return "", "", false
+}
+
+func setAgentCLIGlobal(g *agentCLIGlobals, key, val string) {
+	switch key {
+	case "--node":
+		g.node = val
+	case "--root":
+		g.root = val
+	case "--user":
+		g.user = val
+	case "--operator-stdin":
+		g.operator = val
+	case "--caller-token":
+		g.callerToken = val
+	case "--addr":
+		g.addr = val
+	case "--reason":
+		g.reason = val
+	}
 }

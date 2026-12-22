@@ -9,7 +9,7 @@ import (
 	"mindfs/server/internal/fs"
 )
 
-// SessionBinding 的三个来源都能解析；缺省是「未指定」（沿用 session_reuse_policy）。
+// SessionBinding 的三个来源都能解析；缺省是「未指定」（沿用 session_strategy）。
 func TestParseSessionBindingSources(t *testing.T) {
 	b, err := ParseSessionBinding(WorkflowNode{ID: "a", Params: map[string]any{}})
 	if err != nil || b.Mode != "" {
@@ -82,7 +82,7 @@ func (f *bindingFakeRunner) EnsureWorkflowNodeSession(_ context.Context, exec Wo
 	if strings.TrimSpace(exec.BoundSessionKey) != "" {
 		return strings.TrimSpace(exec.BoundSessionKey), nil
 	}
-	return "wf-session-1", nil
+	return "wf-session-a", nil
 }
 
 func (f *bindingFakeRunner) RunWorkflowNode(_ context.Context, _ WorkflowNodeExecution) (WorkflowNodeResult, error) {
@@ -103,7 +103,7 @@ func TestExplicitSessionBindingReachesExecution(t *testing.T) {
 		"prompt":          "do",
 		"session_binding": map[string]any{"mode": "session_id", "session_id": "sess-9"},
 	}}
-	if _, err := svc.StartWorkflowNode(ctx, store, run, node, NodeRun{ID: "nr-1", RunID: run.ID, NodeID: "a", Attempt: 1}); err != nil {
+	if _, err := svc.StartWorkflowNode(ctx, store, run, node, RunflowNode{ID: "nr-1", RunID: run.ID, NodeID: "a"}); err != nil {
 		t.Fatalf("start: %v", err)
 	}
 	if runner.exec.BoundSessionKey != "sess-9" {
@@ -116,14 +116,15 @@ type sharedSessionFakeRunner struct {
 }
 
 func (f *sharedSessionFakeRunner) EnsureWorkflowNodeSession(_ context.Context, exec WorkflowNodeExecution) (string, error) {
-	if strings.TrimSpace(exec.RunSessionKey) != "" {
-		return strings.TrimSpace(exec.RunSessionKey), nil
+	// 指名的会话就是那条；其余每个节点各自一条。
+	if exec.SessionStrategy == SessionStrategySpecified && strings.TrimSpace(exec.SpecifiedSessionKey) != "" {
+		return strings.TrimSpace(exec.SpecifiedSessionKey), nil
 	}
-	return "wf-session-1", nil
+	return "wf-session-" + exec.Node.ID, nil
 }
 
 func (f *sharedSessionFakeRunner) RunWorkflowNode(_ context.Context, exec WorkflowNodeExecution) (WorkflowNodeResult, error) {
-	// NodeRun.SessionKey 在这里才绑定完成，捕获点必须在 Run 而不是 Ensure。
+	// RunflowNode.SessionKey 在这里才绑定完成，捕获点必须在 Run 而不是 Ensure。
 	f.execs = append(f.execs, exec)
 	return WorkflowNodeResult{Outcome: WorkflowNodeDone, Output: map[string]any{"summary": "ok"}}, nil
 }
@@ -140,26 +141,26 @@ func TestFirstExecutableNodeEstablishesTaskMainSession(t *testing.T) {
 	run := seedSessionBindingRun(t, ctx, store, task.ID)
 
 	first := WorkflowNode{ID: "a", Name: "A", Kind: NodeKindAgent, Params: map[string]any{"prompt": "do"}}
-	if _, err := svc.StartWorkflowNode(ctx, store, run, first, NodeRun{ID: "nr-a1", RunID: run.ID, NodeID: "a", Attempt: 1}); err != nil {
+	if _, err := svc.StartWorkflowNode(ctx, store, run, first, RunflowNode{ID: "nr-a1", RunID: run.ID, NodeID: "a"}); err != nil {
 		t.Fatalf("first node: %v", err)
 	}
 	got, err := store.GetTask(ctx, task.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.MainSessionKey != "wf-session-1" {
-		t.Fatalf("MainSessionKey = %q, want the first node's session wf-session-1", got.MainSessionKey)
+	if got.MainSessionKey != "wf-session-a" {
+		t.Fatalf("MainSessionKey = %q, want the first node's session wf-session-a", got.MainSessionKey)
 	}
 
 	// 第二个节点显式选新会话：它自己用新会话，但主会话不被顶掉。
 	second := WorkflowNode{ID: "b", Name: "B", Kind: NodeKindAgent, Params: map[string]any{
 		"prompt": "do", "session_binding": "new",
 	}}
-	if _, err := svc.StartWorkflowNode(ctx, store, run, second, NodeRun{ID: "nr-b1", RunID: run.ID, NodeID: "b", Attempt: 1}); err != nil {
+	if _, err := svc.StartWorkflowNode(ctx, store, run, second, RunflowNode{ID: "nr-b1", RunID: run.ID, NodeID: "b"}); err != nil {
 		t.Fatalf("second node: %v", err)
 	}
 	got, _ = store.GetTask(ctx, task.ID)
-	if got.MainSessionKey != "wf-session-1" {
+	if got.MainSessionKey != "wf-session-a" {
 		t.Fatalf("MainSessionKey = %q after node-local new session, want it unchanged", got.MainSessionKey)
 	}
 
@@ -178,9 +179,10 @@ func TestFirstExecutableNodeEstablishesTaskMainSession(t *testing.T) {
 	}
 }
 
-// runflow_main 绑定让同轮多个节点共享一条会话；每个 NodeRun 各自保留
-// 自己的 SessionKey（历史会话仍可查看）。
-func TestRunflowMainBindingSharesOneSession(t *testing.T) {
+// runflow_main 是遗留的绑定值：它指的是「一轮 Run 共用的会话」，那条会话随
+// session_strategy=run 一起删掉了（plan §8.1 只保留 new_session / specified_session）。
+// 现在它不再抢答策略 —— 要共享就两个节点各自 specified_session 到同一个 key。
+func TestRunflowMainBindingNoLongerSharesSession(t *testing.T) {
 	svc := NewService(nil)
 	svc.SetWriterGate(NewWriterGate())
 	runner := &sharedSessionFakeRunner{}
@@ -193,24 +195,27 @@ func TestRunflowMainBindingSharesOneSession(t *testing.T) {
 	bound := WorkflowNode{ID: "a", Name: "A", Kind: NodeKindAgent, Params: map[string]any{
 		"prompt": "do", "session_binding": "runflow_main",
 	}}
-	if _, err := svc.StartWorkflowNode(ctx, store, run, bound, NodeRun{ID: "nr-a1", RunID: run.ID, NodeID: "a", Attempt: 1}); err != nil {
+	if _, err := svc.StartWorkflowNode(ctx, store, run, bound, RunflowNode{ID: "nr-a1", RunID: run.ID, NodeID: "a"}); err != nil {
 		t.Fatalf("node a: %v", err)
 	}
 	nodeB := WorkflowNode{ID: "b", Name: "B", Kind: NodeKindAgent, Params: map[string]any{
-		"prompt": "do", "session_binding": "runflow_main",
+		"prompt":                             "do",
+		"session_binding":                    "runflow_main",
+		WorkflowNodeSessionStrategyParam:     SessionStrategySpecified,
+		WorkflowNodeSpecifiedSessionKeyParam: "sess-shared",
 	}}
-	if _, err := svc.StartWorkflowNode(ctx, store, run, nodeB, NodeRun{ID: "nr-b1", RunID: run.ID, NodeID: "b", Attempt: 1}); err != nil {
+	if _, err := svc.StartWorkflowNode(ctx, store, run, nodeB, RunflowNode{ID: "nr-b1", RunID: run.ID, NodeID: "b"}); err != nil {
 		t.Fatalf("node b: %v", err)
 	}
-	// 每个 NodeRun 的执行档各自带 SessionKey（历史会话仍可查看），runflow_main
-	// 绑定让两者落在同一条共享会话上。
 	if len(runner.execs) != 2 {
 		t.Fatalf("execs = %d, want 2", len(runner.execs))
 	}
-	firstKey := strings.TrimSpace(runner.execs[0].NodeRun.SessionKey)
-	secondKey := strings.TrimSpace(runner.execs[1].NodeRun.SessionKey)
-	if firstKey == "" || firstKey != secondKey {
-		t.Fatalf("shared sessions = %q / %q, want both bound to one session", firstKey, secondKey)
+	// runflow_main 不共享：没指名的节点自己一条，指名会话的那条才是共享的结果。
+	if got := strings.TrimSpace(runner.execs[0].RunflowNode.SessionKey); got != "wf-session-a" {
+		t.Fatalf("node a session = %q, want its own wf-session-a", got)
+	}
+	if got := strings.TrimSpace(runner.execs[1].RunflowNode.SessionKey); got != "sess-shared" {
+		t.Fatalf("node b session = %q, want the specified sess-shared", got)
 	}
 }
 
@@ -234,12 +239,12 @@ func seedSessionBindingTask(t *testing.T, ctx context.Context, store *TaskStore,
 	return task
 }
 
-func seedSessionBindingRun(t *testing.T, ctx context.Context, store *TaskStore, taskID string) *WorkflowRun {
+func seedSessionBindingRun(t *testing.T, ctx context.Context, store *TaskStore, taskID string) *Runflow {
 	t.Helper()
-	run := &WorkflowRun{ID: "wf-session-binding-run", TaskID: taskID, Revision: 1,
+	run := &Runflow{ID: "wf-session-binding-run", TaskID: taskID, Revision: 1,
 		Graph: WorkflowDefinition{Nodes: []WorkflowNode{{ID: "a", Kind: NodeKindAgent, Params: map[string]any{"prompt": "do"}}}}}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	return run
 }

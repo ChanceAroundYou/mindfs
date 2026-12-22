@@ -68,7 +68,7 @@ func completionBlockedPayload(taskID, runID string, report CompletionReport, rep
 
 // emitCompletionBlockedEvent 落一条去重的事件。重复调用同缺口返回已有行，
 // 不报错也不产生第二条。
-func (s *Service) emitCompletionBlockedEvent(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, report CompletionReport, decision RouterDecision, repairsUsed, repairsMax int) error {
+func (s *Service) emitCompletionBlockedEvent(ctx context.Context, store *TaskStore, task Task, run *Runflow, report CompletionReport, decision RouterDecision, repairsUsed, repairsMax int) error {
 	if store == nil {
 		return nil
 	}
@@ -99,26 +99,27 @@ func (s *Service) emitCompletionBlockedEvent(ctx context.Context, store *TaskSto
 
 // supervisionEvidenceFailedNodes 把「还值得补做」的缺口翻成节点状态。
 //
-// 只有最新顶层 attempt 停在 fail/unknown/waiting_user 的节点才进这个列表：重试
+// 只有最新顶层节点行停在 fail/unknown/waiting_user 的节点才进这个列表：重试
 // 路径不接受 success / cancelled，把它们列出来只会让模型调一个必然失败的
 // 工具。其余缺口（文件不存在、gate 未批、节点根本没跑）交给 notify_user。
 //
-// 只认顶层行（LoopPath 为空）与证据侧同一口径：router_retry_node 只接受顶层行
+// 只认顶层行（LoopPath 为空）与证据侧同一口径：router_resume_node 只接受顶层行
 // （见 latestTopLevelRow），把 Loop 行列进来会让模型拿到一个必然应用失败的动作。
-func supervisionEvidenceFailedNodes(ctx context.Context, store *TaskStore, run *WorkflowRun, report CompletionReport) []SupervisionNodeState {
+func supervisionEvidenceFailedNodes(ctx context.Context, store *TaskStore, run *Runflow, report CompletionReport) []SupervisionNodeState {
 	if store == nil || run == nil {
 		return nil
 	}
-	nodeRuns, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	runflowNodes, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		return nil
 	}
-	latest := map[string]NodeRun{}
-	for _, nr := range nodeRuns {
+	latest := map[string]RunflowNode{}
+	for _, nr := range runflowNodes {
 		if strings.TrimSpace(nr.LoopPath) != "" {
 			continue
 		}
-		if prev, ok := latest[nr.NodeID]; !ok || nr.Attempt > prev.Attempt {
+		// 唯一节点模型：(run,node) 顶层行唯一，先到先得即可。
+		if _, ok := latest[nr.NodeID]; !ok {
 			latest[nr.NodeID] = nr
 		}
 	}
@@ -132,23 +133,24 @@ func supervisionEvidenceFailedNodes(ctx context.Context, store *TaskStore, run *
 		if !ok {
 			continue
 		}
-		switch nr.Status {
-		case NodeRunFail, NodeRunUnknown, NodeRunWaitingUser:
+		switch {
+		case nr.Status == RunflowNodeFail:
+		case nr.Status == RunflowNodePending && (nr.PendingReason == RunflowNodePendingReasonRecoveryRequired || workflowNodeAwaitingUser(nr.PendingReason)):
 		default:
 			continue
 		}
 		seen[item.NodeID] = true
 		node, _ := workflowNodeByID(run.Graph, nr.NodeID)
 		state := SupervisionNodeState{
-			NodeID:      nr.NodeID,
-			NodeRunID:   nr.ID,
-			NodeKind:    node.Kind,
-			Status:      nr.Status,
-			Attempt:     nr.Attempt,
-			FailureKind: SupervisionFailureEvidenceFailed,
-			Summary:     truncateRouterText(item.Detail, 240),
+			NodeID:        nr.NodeID,
+			RunflowNodeID: nr.ID,
+			NodeKind:      node.Kind,
+			Status:        nr.Status,
+			PendingReason: nr.PendingReason,
+			FailureKind:   SupervisionFailureEvidenceFailed,
+			Summary:       truncateRouterText(item.Detail, 240),
 		}
-		if used := supervisionRetriesUsed(nodeRuns, nr.NodeID); used > 0 {
+		if used := supervisionRetriesUsed(runflowNodes, nr.NodeID); used > 0 {
 			state.RetriesUsed = used
 		}
 		out = append(out, state)

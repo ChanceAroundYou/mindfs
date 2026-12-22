@@ -16,7 +16,7 @@ import (
 // 表本身早在 workflow 原型（migrateComments）时就已存在，这里只做加列。
 //
 // 与计划的字段映射：
-//   - workflow_run_id → 既有 run_id 列（TaskActivity.RunID）。两者指同一关系，
+//   - runflow_id → 既有 run_id 列（TaskActivity.RunID）。两者指同一关系，
 //     不新增第二列，避免同一语义两份真相。
 //   - created_at/updated_at 沿用本表既有的 TEXT RFC3339Nano 表示（存量行如此），
 //     不改成 INTEGER 毫秒，否则存量活动流会读不出来。
@@ -122,7 +122,7 @@ CREATE INDEX IF NOT EXISTS idx_task_activities_prompt_lookup ON task_activities(
 // Insert 写入一条活动，自动补齐时间戳。活动 id 在对话模型里是 UUID，预期
 // 全局唯一；表主键仍是 (task_id, id)，查询按 id 单列走 idx_task_activities_id。
 func (s *ActivityStore) Insert(ctx context.Context, activity *TaskActivity) error {
-	_, err := s.insert(ctx, activity, false)
+	_, err := insertActivity(ctx, s.db, activity, false)
 	return err
 }
 
@@ -130,10 +130,10 @@ func (s *ActivityStore) Insert(ctx context.Context, activity *TaskActivity) erro
 // Prompt 卡的 id 由 (session_key, tool_use_id) 稳定派生，重复广播/重放必须
 // 落成同一张卡，不能报错也不能插出第二行。
 func (s *ActivityStore) InsertOrIgnore(ctx context.Context, activity *TaskActivity) (bool, error) {
-	return s.insert(ctx, activity, true)
+	return insertActivity(ctx, s.db, activity, true)
 }
 
-func (s *ActivityStore) insert(ctx context.Context, activity *TaskActivity, ignoreConflict bool) (bool, error) {
+func insertActivity(ctx context.Context, db messageQueueExecer, activity *TaskActivity, ignoreConflict bool) (bool, error) {
 	if activity == nil {
 		return false, errors.New("activity required")
 	}
@@ -159,10 +159,10 @@ func (s *ActivityStore) insert(ctx context.Context, activity *TaskActivity, igno
 	if ignoreConflict {
 		query += ` ON CONFLICT(task_id,id) DO NOTHING`
 	}
-	res, err := s.db.ExecContext(ctx, query,
+	res, err := db.ExecContext(ctx, query,
 		activity.ID, activity.TaskID, activity.RootID, activity.Type, activity.Author, activity.Role,
 		activity.Body, activity.WorkflowChoice, activity.WorkflowVersionID, activity.Status,
-		truncateSummary(activity.Summary), activity.Severity, activity.Class, activity.RunID, activity.NodeRunID, activity.SessionKey,
+		truncateSummary(activity.Summary), activity.Severity, activity.Class, activity.RunID, activity.RunflowNodeID, activity.SessionKey,
 		activity.PayloadJSON, activity.ToolUseID,
 		activity.ReplyToID, activity.RouterDecisionID, activity.Purpose, activity.Ordinal, boolToInt(activity.Hidden),
 		activity.CreatedAt.Format(time.RFC3339Nano), activity.UpdatedAt.Format(time.RFC3339Nano),
@@ -177,65 +177,6 @@ func (s *ActivityStore) insert(ctx context.Context, activity *TaskActivity, igno
 	return affected == 1, nil
 }
 
-// UserReplyForQuestion 找「已经回答过这张提问卡」的那条用户留言。
-// 卡片重投/连点必须命中同一行，所以按 reply_to_id 找第一条用户留言即可 ——
-// 一张提问只收一个答案。
-func (s *ActivityStore) UserReplyForQuestion(ctx context.Context, questionID string) (*TaskActivity, error) {
-	row := s.db.QueryRowContext(ctx,
-		`SELECT `+activitySelectColumns+` FROM task_activities
-		 WHERE reply_to_id = ? AND type = ?
-		 ORDER BY created_at ASC, rowid ASC LIMIT 1`,
-		strings.TrimSpace(questionID), ActivityTypeUserMessage)
-	activity, err := scanActivityRecord(row)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrActivityNotFound
-	}
-	if err != nil {
-		return nil, err
-	}
-	return activity, nil
-}
-
-// SetReplyTo 把一条活动绑定到触发它的留言（卡片答案绑定到提问卡）。
-func (s *ActivityStore) SetReplyTo(ctx context.Context, id, replyToID string) error {
-	_, err := s.db.ExecContext(ctx,
-		`UPDATE task_activities SET reply_to_id = ?, updated_at = ? WHERE id = ?`,
-		strings.TrimSpace(replyToID), time.Now().UTC().Format(time.RFC3339Nano), strings.TrimSpace(id))
-	return err
-}
-
-// ClaimFirstQueuedUserMessage 领走任务里最早一条排队留言（status=queued），
-// 并把状态清空。只有 RowsAffected==1 的调用方拿到留言：两个「立即执行」同时
-// 到达时不会派发两轮。没有排队留言时返回 ErrActivityNotFound。
-func (s *ActivityStore) ClaimFirstQueuedUserMessage(ctx context.Context, taskID string) (*TaskActivity, error) {
-	row := s.db.QueryRowContext(ctx,
-		`SELECT `+activitySelectColumns+` FROM task_activities
-		 WHERE task_id = ? AND role = ? AND status = ?
-		 ORDER BY created_at ASC, rowid ASC LIMIT 1`,
-		strings.TrimSpace(taskID), RoleUser, ActivityStatusQueued)
-	activity, err := scanActivityRecord(row)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrActivityNotFound
-	}
-	if err != nil {
-		return nil, err
-	}
-	res, err := s.db.ExecContext(ctx,
-		`UPDATE task_activities SET status = '', updated_at = ? WHERE id = ? AND status = ?`,
-		time.Now().UTC().Format(time.RFC3339Nano), activity.ID, ActivityStatusQueued)
-	if err != nil {
-		return nil, err
-	}
-	claimed, err := res.RowsAffected()
-	if err != nil {
-		return nil, err
-	}
-	if claimed == 0 {
-		return nil, ErrActivityNotFound
-	}
-	activity.Status = ""
-	return activity, nil
-}
 
 func (s *ActivityStore) Get(ctx context.Context, id string) (*TaskActivity, error) {
 	row := s.db.QueryRowContext(ctx,

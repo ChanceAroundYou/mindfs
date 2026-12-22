@@ -7,9 +7,9 @@ import (
 	"strings"
 )
 
-// workflowRunBoundSnapshotMessage 是运行图编辑的统一拒绝措辞：Run 的图在创建点
+// runflowBoundSnapshotMessage 是运行图编辑的统一拒绝措辞：Run 的图在创建点
 // 已完成 {param.*} 绑定，运行期再提交占位符等于把模板写进快照。
-const workflowRunBoundSnapshotMessage = "运行图是已绑定快照，请写具体值"
+const runflowBoundSnapshotMessage = "运行图是已绑定快照，请写具体值"
 
 // workflowParamsContainParameterPlaceholder 递归判断节点参数里是否出现任何
 // {param. 片段（合法名与畸形片段都算）。运行图不接受占位符。
@@ -33,7 +33,7 @@ func workflowPatchParameterPlaceholderIssues(patch WorkflowPatch) []WorkflowPatc
 			OperationID: op.ID,
 			NodeID:      op.Node.ID,
 			Field:       "params",
-			Message:     workflowRunBoundSnapshotMessage,
+			Message:     runflowBoundSnapshotMessage,
 		})
 	}
 	return issues
@@ -51,19 +51,22 @@ func workflowNodeParamsEquivalent(a, b WorkflowNode) bool {
 	return string(aj) == string(bj)
 }
 
-// ApplyWorkflowRunPatch edits only the untriggered part of a run's graph.
+// ApplyRunflowPatch edits only the untriggered part of a run's graph.
 // Frozen nodes and their incident edges come from both the run projection and
-// the per-attempt NodeRun rows (loop inner nodes only exist in the latter).
-func (s *TaskStore) ApplyWorkflowRunPatch(ctx context.Context, taskID, runID string, baseRevision int, patch WorkflowPatch) (*WorkflowRun, WorkflowDiff, error) {
+// the per-attempt RunflowNode rows (loop inner nodes only exist in the latter).
+func (s *TaskStore) ApplyRunflowPatch(ctx context.Context, taskID, runID string, baseRevision int, patch WorkflowPatch) (*Runflow, WorkflowDiff, error) {
+	return s.applyRunflowPatch(ctx, taskID, runID, baseRevision, patch, nil)
+}
+func (s *TaskStore) applyRunflowPatch(ctx context.Context, taskID, runID string, baseRevision int, patch WorkflowPatch, busy func(string) bool) (*Runflow, WorkflowDiff, error) {
 	if strings.TrimSpace(taskID) == "" || strings.TrimSpace(runID) == "" {
 		return nil, WorkflowDiff{}, errors.New("task id and workflow run id required")
 	}
-	run, err := s.WorkflowRunByID(ctx, runID)
+	run, err := s.RunflowByID(ctx, runID)
 	if err != nil {
 		return nil, WorkflowDiff{}, err
 	}
 	if run.TaskID != taskID {
-		return nil, WorkflowDiff{}, ErrWorkflowRunNotFound
+		return nil, WorkflowDiff{}, ErrRunflowNotFound
 	}
 	if run.Revision != baseRevision {
 		return run, WorkflowDiff{}, ErrRunConflict
@@ -71,25 +74,35 @@ func (s *TaskStore) ApplyWorkflowRunPatch(ctx context.Context, taskID, runID str
 	if issues := workflowPatchParameterPlaceholderIssues(patch); len(issues) > 0 {
 		return run, WorkflowDiff{}, &WorkflowPatchError{Issues: issues}
 	}
-	frozen, err := s.workflowRunFrozenNodes(ctx, run)
+	frozen, err := s.runflowFrozenNodes(ctx, run)
 	if err != nil {
 		return run, WorkflowDiff{}, err
+	}
+	rows, err := s.ListRunflowNodes(ctx, run.ID)
+	if err != nil {
+		return run, WorkflowDiff{}, err
+	}
+	frozen = runflowPatchFrozen(run.Graph, rows, frozen)
+	if editErr := validateRunflowPatchEditability(run.Graph, patch, rows); editErr != nil {
+		return run, WorkflowDiff{}, editErr
 	}
 	graph, diff, issues := ApplyWorkflowPatchToGraph(run.Graph, patch, frozen)
 	if len(issues) > 0 {
 		return run, diff, &WorkflowPatchError{Issues: issues}
 	}
+	oldGraph := run.Graph
 	run.Graph = graph
-	if err := s.SaveWorkflowRun(ctx, run); err != nil {
+	runflowApplyEditResets(run, oldGraph, graph, rows)
+	if err := s.saveEditedRun(ctx, run, oldGraph, rows, busy); err != nil {
 		return run, diff, err
 	}
 	return run, diff, nil
 }
 
-// ValidateWorkflowRunPatch is the read-only twin of ApplyWorkflowRunPatch. It
+// ValidateRunflowPatch is the read-only twin of ApplyRunflowPatch. It
 // performs the same revision and frozen-history checks but persists nothing.
-func (s *TaskStore) ValidateWorkflowRunPatch(ctx context.Context, taskID, runID string, baseRevision int, patch WorkflowPatch) (WorkflowDiff, []WorkflowPatchIssue, error) {
-	_, diff, issues, err := s.PreviewWorkflowRunPatch(ctx, taskID, runID, baseRevision, patch)
+func (s *TaskStore) ValidateRunflowPatch(ctx context.Context, taskID, runID string, baseRevision int, patch WorkflowPatch) (WorkflowDiff, []WorkflowPatchIssue, error) {
+	_, diff, issues, err := s.PreviewRunflowPatch(ctx, taskID, runID, baseRevision, patch)
 	if err != nil {
 		return diff, issues, err
 	}
@@ -99,19 +112,19 @@ func (s *TaskStore) ValidateWorkflowRunPatch(ctx context.Context, taskID, runID 
 	return diff, nil, nil
 }
 
-// PreviewWorkflowRunPatch returns the candidate future graph in addition to the
+// PreviewRunflowPatch returns the candidate future graph in addition to the
 // diff so an authoring gateway can statically dry-run it. It applies the same
 // CAS and frozen-history checks as the write path and persists nothing.
-func (s *TaskStore) PreviewWorkflowRunPatch(ctx context.Context, taskID, runID string, baseRevision int, patch WorkflowPatch) (WorkflowDefinition, WorkflowDiff, []WorkflowPatchIssue, error) {
+func (s *TaskStore) PreviewRunflowPatch(ctx context.Context, taskID, runID string, baseRevision int, patch WorkflowPatch) (WorkflowDefinition, WorkflowDiff, []WorkflowPatchIssue, error) {
 	if strings.TrimSpace(taskID) == "" || strings.TrimSpace(runID) == "" {
 		return WorkflowDefinition{}, WorkflowDiff{}, nil, errors.New("task id and workflow run id required")
 	}
-	run, err := s.WorkflowRunByID(ctx, runID)
+	run, err := s.RunflowByID(ctx, runID)
 	if err != nil {
 		return WorkflowDefinition{}, WorkflowDiff{}, nil, err
 	}
 	if run.TaskID != taskID {
-		return WorkflowDefinition{}, WorkflowDiff{}, nil, ErrWorkflowRunNotFound
+		return WorkflowDefinition{}, WorkflowDiff{}, nil, ErrRunflowNotFound
 	}
 	if run.Revision != baseRevision {
 		return WorkflowDefinition{}, WorkflowDiff{}, nil, ErrRunConflict
@@ -119,27 +132,39 @@ func (s *TaskStore) PreviewWorkflowRunPatch(ctx context.Context, taskID, runID s
 	if issues := workflowPatchParameterPlaceholderIssues(patch); len(issues) > 0 {
 		return WorkflowDefinition{}, WorkflowDiff{}, issues, nil
 	}
-	frozen, err := s.workflowRunFrozenNodes(ctx, run)
+	frozen, err := s.runflowFrozenNodes(ctx, run)
 	if err != nil {
 		return WorkflowDefinition{}, WorkflowDiff{}, nil, err
+	}
+	rows, err := s.ListRunflowNodes(ctx, run.ID)
+	if err != nil {
+		return WorkflowDefinition{}, WorkflowDiff{}, nil, err
+	}
+	frozen = runflowPatchFrozen(run.Graph, rows, frozen)
+	if editErr := validateRunflowPatchEditability(run.Graph, patch, rows); editErr != nil {
+		var patchErr *WorkflowPatchError
+		if errors.As(editErr, &patchErr) {
+			return WorkflowDefinition{}, WorkflowDiff{}, patchErr.Issues, nil
+		}
+		return WorkflowDefinition{}, WorkflowDiff{}, nil, editErr
 	}
 	graph, diff, issues := ApplyWorkflowPatchToGraph(run.Graph, patch, frozen)
 	return graph, diff, issues, nil
 }
 
-// workflowRunFrozenNodes is the single definition of triggered history used by
+// runflowFrozenNodes is the single definition of triggered history used by
 // both full-graph edits and typed patches.
-func (s *TaskStore) workflowRunFrozenNodes(ctx context.Context, run *WorkflowRun) (map[string]bool, error) {
+func (s *TaskStore) runflowFrozenNodes(ctx context.Context, run *Runflow) (map[string]bool, error) {
 	frozen := run.FrozenNodeIDs()
 	// Loop inner nodes never enter the run-level NodeStates projection (they are
-	// per-iteration facts), so their history lives only in NodeRun rows. Treat a
+	// per-iteration facts), so their history lives only in RunflowNode rows. Treat a
 	// node with any persisted attempt — and the loop container owning it — as
 	// triggered, otherwise deleting an inner node would orphan its records.
-	nodeRuns, err := s.ListWorkflowNodeRuns(ctx, run.ID)
+	runflowNodes, err := s.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		return nil, err
 	}
-	for _, nr := range nodeRuns {
+	for _, nr := range runflowNodes {
 		frozen[nr.NodeID] = true
 		if nr.LoopPath != "" {
 			frozen[nr.LoopPath] = true

@@ -79,14 +79,16 @@ type SituationBrief struct {
 	// 就会在卡还开着的情况下被 complete 收掉（#77）。有卡开着时同轮
 	// complete 必须先关卡（见 validateRouterActions）。
 	PendingQuestion *RouterBriefPendingQuestion `json:"pending_question,omitempty"`
+	PendingAsks     []RouterBriefPendingAsk     `json:"pending_asks,omitempty"`
 }
 
-// RouterBriefPendingQuestion 是还能被回答的 Router 提问卡在 brief 里的
-// 投影：只带回答它需要的那点信息（原问题、各题选项标签）。
+// RouterBriefPendingQuestion 是仍开着的 Router 提问待办在 brief 里的投影：
+// 只带展示它需要的那点信息（原问题、各题选项标签）。Router 只能看到它，
+// 不能代答或撤回。
 type RouterBriefPendingQuestion struct {
-	ActivityID string              `json:"activity_id"`
-	Question   string              `json:"question"`
-	Options    map[string][]string `json:"options,omitempty"` // q_0/q_1… → 选项标签
+	AskID    string              `json:"ask_id"`
+	Question string              `json:"question"`
+	Options  map[string][]string `json:"options,omitempty"` // q_0/q_1… → 选项标签
 }
 
 type RouterBriefTask struct {
@@ -106,10 +108,11 @@ type RouterBriefTrigger struct {
 }
 
 type RouterBriefUserMessage struct {
-	ID             string `json:"id"`
-	Body           string `json:"body"`
-	WorkflowChoice string `json:"workflow_choice"`
-	At             string `json:"at"`
+	ID                string `json:"id"`
+	Body              string `json:"body"`
+	WorkflowChoice    string `json:"workflow_choice"`
+	WorkflowVersionID string `json:"workflow_version_id,omitempty"`
+	At                string `json:"at"`
 }
 
 type RouterBriefActivity struct {
@@ -120,6 +123,18 @@ type RouterBriefActivity struct {
 	Status      string `json:"status,omitempty"`
 	BodyExcerpt string `json:"body_excerpt,omitempty"`
 	At          string `json:"at"`
+}
+
+// RouterBriefPendingAsk 是 Router 现场里的统一待处理提问投影。故意不带
+// session_key/tool_call_id：Router 只需用 ask_id 调 router_answer_ask。
+type RouterBriefPendingAsk struct {
+	AskID     string               `json:"ask_id"`
+	TaskID    string               `json:"task_id,omitempty"`
+	RunflowID string               `json:"runflow_id,omitempty"`
+	NodeID    string               `json:"node_id,omitempty"`
+	Source    string               `json:"source,omitempty"`
+	Status    string               `json:"status,omitempty"`
+	Questions []PendingAskQuestion `json:"questions"`
 }
 
 type RouterBriefExecution struct {
@@ -134,12 +149,14 @@ type RouterBriefExecution struct {
 // RouterBriefNode 是「一个节点此刻长什么样」的唯一卡片类型：执行中的
 // current_nodes 与整轮的逐节点卡片共用它，免得两处各说一遍。
 type RouterBriefNode struct {
-	NodeID         string   `json:"node_id"`
-	Name           string   `json:"name,omitempty"`
-	Kind           string   `json:"kind,omitempty"`
-	Status         string   `json:"status"`
+	NodeID string `json:"node_id"`
+	Name   string `json:"name,omitempty"`
+	Kind   string `json:"kind,omitempty"`
+	Status string `json:"status"`
+	// PendingReason 只是诊断：节点停在等待上时在等什么（answer/approval/user/
+	// recovery）。它不是状态机的第二层，可执行性仍由依赖与执行事实决定。
+	PendingReason  string   `json:"pending_reason,omitempty"`
 	SessionPresent bool     `json:"session_present,omitempty"`
-	Attempt        int      `json:"attempt,omitempty"`
 	Model          string   `json:"model,omitempty"`
 	Summary        string   `json:"summary,omitempty"`
 	Actions        []string `json:"actions,omitempty"`
@@ -151,18 +168,19 @@ type RouterBriefRun struct {
 	// Revision 是 Run 快照的 CAS revision；patch_run 必须原样带回，否则会被
 	// 当成 stale 写入拒绝。
 	Revision int `json:"revision"`
-	// Outcome 是**这一轮 Run 自己的结果**（success/fail/waiting_user/running/
-	// pending/cancelled），与 task.status 是两个事实：一轮跑失败后任务仍停在
-	// waiting_user 等用户审核，只读 task.status 会把「失败」读成「待人处理」。
+	// Outcome 是**这一轮 Run 自己的派生结果**（success/fail/running/pending/
+	// cancelled，读取时从节点事实算出，不是可写状态），与 task.status 是两个
+	// 事实：一轮跑失败后任务仍停在 pending 等用户处理，只读 task.status 会把
+	// 「失败」读成「待人处理」。
 	Outcome          string         `json:"outcome,omitempty"`
 	Status           string         `json:"status,omitempty"`
 	Version          string         `json:"version,omitempty"`
 	NodeSummary      map[string]int `json:"node_summary,omitempty"`
 	WaitingUserNodes []string       `json:"waiting_user_nodes,omitempty"`
-	// FailedNodes 是每个节点**最新一次尝试**失败的名字（按图顺序）。
+	// FailedNodes 是当前失败节点的名字（按图顺序）。
 	FailedNodes  []string `json:"failed_nodes,omitempty"`
 	ErrorExcerpt string   `json:"error_excerpt,omitempty"`
-	// Nodes 是逐节点卡片（W2 T1）：状态、attempt、上一次产出摘要与当前可用的
+	// Nodes 是逐节点卡片（W2 T1）：状态、上一次产出摘要与当前可用的
 	// 动作。动作表由状态唯一决定，Router 照卡片动手，不用再猜哪个动作合法。
 	Nodes              []RouterBriefNode `json:"nodes,omitempty"`
 	NodeCardsTruncated int               `json:"node_cards_truncated,omitempty"`
@@ -185,12 +203,14 @@ type RouterBriefDelivery struct {
 }
 
 type RouterBriefWorkflow struct {
-	ID            string   `json:"id"`
-	Name          string   `json:"name"`
-	Description   string   `json:"description,omitempty"`
-	UseCases      []string `json:"use_cases,omitempty"`
-	Tags          []string `json:"tags,omitempty"`
-	LatestVersion string   `json:"latest_version,omitempty"`
+	ID            string              `json:"id"`
+	Name          string              `json:"name"`
+	Description   string              `json:"description,omitempty"`
+	UseCases      []string            `json:"use_cases,omitempty"`
+	Tags          []string            `json:"tags,omitempty"`
+	Parameters    []WorkflowParameter `json:"parameters,omitempty"`
+	SourceRunID   string              `json:"source_run_id,omitempty"`
+	LatestVersion string              `json:"latest_version,omitempty"`
 }
 
 type RouterBriefLimits struct {
@@ -244,6 +264,18 @@ func (rs *RouterService) turnBrief(ctx context.Context, taskID string, trigger R
 	if err != nil {
 		return nil, fmt.Errorf("build brief: %w", err)
 	}
+	// 新运行时：用户留言真值是 message_queue 行，载荷随 trigger 走；
+	// brief 不回读 task_activities，也不存在占位行。
+	if trigger.UserMessage != nil {
+		brief.Trigger.Ref = trigger.TriggerRef
+		brief.Trigger.UserMessage = &RouterBriefUserMessage{
+			ID:                trigger.UserMessage.ID,
+			Body:              truncateRouterText(trigger.UserMessage.Body, routerBriefTriggerBodyLimit),
+			WorkflowChoice:    trigger.UserMessage.WorkflowChoice,
+			WorkflowVersionID: trigger.UserMessage.WorkflowVersionID,
+			At:                trigger.UserMessage.At.UTC().Format(rfc3339),
+		}
+	}
 	// 运行期事件回合补证据三段；事件语义与用户留言不同，必须单独挂载后再按
 	// 事件顺序重新裁剪（buildSituationBrief 只认用户回合的裁剪顺序）。
 	if trigger.Event != nil {
@@ -264,7 +296,7 @@ func (rs *RouterService) turnBrief(ctx context.Context, taskID string, trigger R
 					brief.Supervision = rs.service.healthEventSupervision(ctx, store, task, *trigger.Event, time.Now().UTC())
 				}
 			case strings.TrimSpace(trigger.Event.RunID) != "":
-				if run, runErr := store.WorkflowRunByID(ctx, trigger.Event.RunID); runErr == nil && run != nil {
+				if run, runErr := store.RunflowByID(ctx, trigger.Event.RunID); runErr == nil && run != nil {
 					if task, taskErr := store.GetTask(ctx, trigger.Event.TaskID); taskErr == nil {
 						brief.Supervision = rs.service.supervisionObservation(ctx, store, task, run, time.Now().UTC())
 					}
@@ -274,10 +306,13 @@ func (rs *RouterService) turnBrief(ctx context.Context, taskID string, trigger R
 		if trigger.Event.Kind == RouterEventCompletionBlocked {
 			rs.attachCompletionBrief(ctx, store, brief, *trigger.Event)
 		}
-	} else if trigger.Kind == RouterTriggerUserMessage {
-		// 用户留言回合同样要能管节点：挂上最新一轮 Run 的 open/failed 水位；
-		// 没有这一块，router_retry_node 会以「本回合没有监管块」直接拒绝。
-		if run, runErr := store.WorkflowRunForTask(ctx, task.ID); runErr == nil && run != nil {
+	}
+	// 监管块按事实挂，不按回合来源：任务当前有 Runflow Run 时，用户留言、
+	// scheduled_check、worker_request、无 Run 的 turn_settled 都拿到同一份
+	// open/failed 水位；没有 Run 才是真的没有可管目标（计划二十四章：权威跟着
+	// 任务/Run/节点事实走，不跟着事件来源走）。
+	if brief.Supervision == nil {
+		if run, runErr := store.RunflowForTask(ctx, task.ID); runErr == nil && run != nil {
 			if obs := rs.service.supervisionObservation(ctx, store, task, run, time.Now().UTC()); obs != nil {
 				brief.Supervision = obs
 			}
@@ -338,23 +373,29 @@ func buildSituationBrief(
 	recent, err := activities.List(ctx, task.ID)
 	if err == nil {
 		brief.RecentActivities = briefActivities(recent, userActivityID)
-		brief.PendingQuestion = briefPendingQuestion(recent)
 		if userActivityID != "" {
 			if item, err := activities.Get(ctx, userActivityID); err == nil && item != nil {
 				brief.Trigger.UserMessage = &RouterBriefUserMessage{
-					ID:             item.ID,
-					Body:           truncateRouterText(item.Body, routerBriefTriggerBodyLimit),
-					WorkflowChoice: item.WorkflowChoice,
-					At:             item.CreatedAt.UTC().Format(rfc3339),
+					ID:                item.ID,
+					Body:              truncateRouterText(item.Body, routerBriefTriggerBodyLimit),
+					WorkflowChoice:    item.WorkflowChoice,
+					WorkflowVersionID: item.WorkflowVersionID,
+					At:                item.CreatedAt.UTC().Format(rfc3339),
 				}
 			}
 		}
 	}
-	if run, err := store.WorkflowRunForTask(ctx, task.ID); err == nil && run != nil {
-		// NodeRun 行是活动执行的另一半证据：投影只在节点终态写，重启把 running
+	// 新运行时的对话背景：用户留言不落 task_activities，RecentActivities 由
+	// router_decisions 持久化留言载荷补齐（与旧行合并按 ID 去重）。旧库任务
+	// 没有决策载荷，行为不变。
+	if messages, messageErr := listRouterUserMessages(ctx, store.db, task.ID); messageErr == nil && len(messages) > 0 {
+		brief.RecentActivities = mergeRecentActivities(brief.RecentActivities, messages)
+	}
+	if run, err := store.RunflowForTask(ctx, task.ID); err == nil && run != nil {
+		// RunflowNode 行是活动执行的另一半证据：投影只在节点终态写，重启把 running
 		// 标成 unknown 时投影还是空的（#86）。一次取出，闸门与摘要共用。
-		nodeRuns, _ := store.ListWorkflowNodeRuns(ctx, run.ID)
-		brief.LatestRun = briefRun(ctx, store, run, task, nodeRuns)
+		runflowNodes, _ := store.ListRunflowNodes(ctx, run.ID)
+		brief.LatestRun = briefRun(ctx, store, run, task, runflowNodes)
 		// 闸门按「Run 投影后的状态」判，而不是可能滞后的任务行：任务行写着
 		// waiting_user、节点其实还在跑时，Router 会被告知「没有活动执行」，于是
 		// 把一条本该转交的留言判成新开一轮。
@@ -363,13 +404,47 @@ func buildSituationBrief(
 		// 只是为了让用户来审核，它已经没有节点会自己再动一下。若仍报成活动执行，
 		// 校验层会永久拒绝 run_workflow / message_agent，Router 只能反复劝用户
 		// 「先结算 Run」——而界面上根本没有这个入口（#88 现场）。
-		// 暂停是操作员状态，不是「这一轮跑完了」：暂停任务照旧挡新执行。
+		// 停住但有 open 节点的 Run 照旧挡新执行。
 		status := briefTaskStatus(run, task)
-		if isActiveTaskStatus(status) && (status == StatusPaused || workflowRunHasOpenNodes(run, nodeRuns)) {
+		if isActiveTaskStatus(status) && runflowHasOpenNodes(run, runflowNodes) {
 			brief.ActiveExecution = briefActiveExecution(ctx, store, run, task)
 		}
 		brief.Delivery = briefDelivery(brief)
 	}
 	brief.Workflows = briefWorkflows(ctx, workflows)
 	return capSituationBrief(brief), nil
+}
+
+// attachRouterEventUserMessage 用原始留言全文（上限 2000 字节）覆盖 build 阶段
+// 写入的 500 字节摘要：事件回合要照着原始要求汇报。
+//
+// 新运行时的 user_activity_id 是 message_queue 消息 ID，正文真值在
+// router_decisions 触发载荷里；查不到才回落旧库的活动行（只服务历史数据）。
+func attachRouterEventUserMessage(ctx context.Context, store *TaskStore, brief *SituationBrief, userActivityID string) {
+	userActivityID = strings.TrimSpace(userActivityID)
+	if userActivityID == "" {
+		return
+	}
+	if record, ok := routerUserMessageByID(ctx, store.db, brief.Task.ID, userActivityID); ok {
+		brief.Trigger.UserMessage = &RouterBriefUserMessage{
+			ID:                record.ID,
+			Body:              truncateRouterText(record.Body, routerEventBriefUserMessageLimit),
+			WorkflowChoice:    record.WorkflowChoice,
+			WorkflowVersionID: record.WorkflowVersionID,
+			At:                record.At.UTC().Format(rfc3339),
+		}
+		return
+	}
+	// 兼容旧库（只读）：旧事件行的 user_activity_id 指向 task_activities。
+	act, err := NewActivityStore(store.db).Get(ctx, userActivityID)
+	if err != nil || act == nil {
+		return
+	}
+	brief.Trigger.UserMessage = &RouterBriefUserMessage{
+		ID:                act.ID,
+		Body:              truncateRouterText(act.Body, routerEventBriefUserMessageLimit),
+		WorkflowChoice:    act.WorkflowChoice,
+		WorkflowVersionID: act.WorkflowVersionID,
+		At:                act.CreatedAt.UTC().Format(rfc3339),
+	}
 }

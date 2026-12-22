@@ -13,8 +13,8 @@ assert.doesNotMatch(view, /services\/(session|prompts|approvals)/);
 assert.match(view, /useSessionViewerTimelineActions\(\)/);
 assert.match(hook, /import \{ isPersistedSeq \} from "\.\.\/\.\.\/services\/session"/);
 assert.match(hook, /import \{ savePrompt \} from "\.\.\/\.\.\/services\/prompts"/);
-assert.match(hook, /import \{ decideApproval \} from "\.\.\/\.\.\/services\/approvals\/approvalApi"/);
-assert.match(hook, /return \{ isPersistedSeq, savePrompt, decideApproval \}/);
+assert.doesNotMatch(hook, /decideApproval|approvalApi/);
+assert.match(hook, /return \{ isPersistedSeq, savePrompt \}/);
 
 console.log("session viewer timeline actions contract ok");
 });

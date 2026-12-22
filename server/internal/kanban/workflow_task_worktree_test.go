@@ -76,7 +76,7 @@ func TestCreateTaskWithWorktreeFlagCreatesTreeImmediately(t *testing.T) {
 	if err != nil {
 		t.Fatalf("primary worktree should be registered: %v", err)
 	}
-	if entry.State != WorktreeStateActive || entry.NodeRunID != "" {
+	if entry.State != WorktreeStateActive || entry.RunflowNodeID != "" {
 		t.Fatalf("primary entry = %#v, want active with empty node_run_id", entry)
 	}
 }
@@ -119,16 +119,16 @@ func createTaskWithWorktree(t *testing.T, svc *Service, rootID string) (Task, st
 }
 
 // runForTaskMerge 造一个「全部节点成功」的 Run，集成分支指到任务树。
-func runForTaskMerge(t *testing.T, store *TaskStore, task Task, runID, integration string) *WorkflowRun {
+func runForTaskMerge(t *testing.T, store *TaskStore, task Task, runID, integration string) *Runflow {
 	t.Helper()
 	node := WorkflowNode{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "干活"}}
-	run := &WorkflowRun{
+	run := &Runflow{
 		ID: runID, TaskID: task.ID, Revision: 1, IntegrationBranch: integration,
 		Graph:      WorkflowDefinition{Nodes: []WorkflowNode{node}},
-		NodeStates: map[string]string{"build": NodeRunSuccess},
+		NodeStates: map[string]string{"build": RunflowNodeSuccess},
 	}
-	if err := store.CreateWorkflowRunAndSetEngine(context.Background(), run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	if err := store.CreateRunflowAndSetEngine(context.Background(), run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	return run
 }
@@ -172,7 +172,7 @@ func TestTaskWorktreeDoesNotMergeWhenRunDidNotSucceed(t *testing.T) {
 	task, branch := createTaskWithWorktree(t, svc, root.ID)
 	commitInDir(t, task.WorktreePath, "feature.txt", "task work\n", "task work")
 	run := runForTaskMerge(t, store, task, "run-task-fail", branch)
-	run.NodeStates["build"] = NodeRunFail
+	run.NodeStates["build"] = RunflowNodeFail
 
 	if err := svc.projectWorkflowTaskStatus(ctx, store, run); err != nil {
 		t.Fatalf("projectWorkflowTaskStatus: %v", err)
@@ -201,8 +201,8 @@ func TestTaskWorktreeMergeConflictBecomesNeedsUser(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if !strings.Contains(updated.AuxFlags.SessionError, "冲突") {
-		t.Fatalf("session error = %q, want a conflict explanation", updated.AuxFlags.SessionError)
+	if !strings.Contains(updated.LastError, "冲突") {
+		t.Fatalf("session error = %q, want a conflict explanation", updated.LastError)
 	}
 	// 现场保留：主 checkout 停在未解完的合并里，用户解完再收尾。
 	if out := gitForTest(t, mainDir, "status", "--porcelain"); !strings.Contains(out, "UU note.txt") {
@@ -223,12 +223,12 @@ func TestNestedWorktreesMergeNodeIntoTaskTreeThenTaskTreeIntoMain(t *testing.T) 
 	node := WorkflowNode{ID: "build", Kind: NodeKindAgent, Params: map[string]any{
 		"prompt": "实现登录页", "worktree": "independent",
 	}}
-	run := &WorkflowRun{
+	run := &Runflow{
 		ID: "run-nested", TaskID: task.ID, Revision: 1, IntegrationBranch: branch,
 		Graph: WorkflowDefinition{Defaults: &WorkflowDefaults{Model: "sonnet"}, Nodes: []WorkflowNode{node}},
 	}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	wf := &scriptedWorkflowNodeRunner{}
 	svc.SetWorkflowNodeRunner(wf)
@@ -244,13 +244,13 @@ func TestNestedWorktreesMergeNodeIntoTaskTreeThenTaskTreeIntoMain(t *testing.T) 
 		return nil
 	}
 
-	nr, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, NodeRun{
-		ID: "nr-nested", RunID: run.ID, NodeID: "build", Attempt: 1, Status: NodeRunQueued,
+	nr, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, RunflowNode{
+		ID: "nr-nested", RunID: run.ID, NodeID: "build", Status: RunflowNodePending,
 	})
 	if err != nil {
 		t.Fatalf("RunWorkflowNodeAttempt: %v", err)
 	}
-	if nr.Status != NodeRunSuccess {
+	if nr.Status != RunflowNodeSuccess {
 		t.Fatalf("node status = %q, want success (output=%v)", nr.Status, nr.Output)
 	}
 	// 第一跳：节点树 → 任务树（任务树此刻正被 checkout 着，老实现会在这里直接 fail）。
@@ -263,7 +263,7 @@ func TestNestedWorktreesMergeNodeIntoTaskTreeThenTaskTreeIntoMain(t *testing.T) 
 		t.Fatalf("node branch %q should be deleted after merging into the task tree", nodeBranch)
 	}
 	// 第二跳：任务树 → 主分支。
-	run.NodeStates = map[string]string{"build": NodeRunSuccess}
+	run.NodeStates = map[string]string{"build": RunflowNodeSuccess}
 	if err := svc.projectWorkflowTaskStatus(ctx, store, run); err != nil {
 		t.Fatalf("projectWorkflowTaskStatus: %v", err)
 	}
@@ -334,18 +334,18 @@ func TestIndependentNodeWithoutCommitsStillDeletesBranch(t *testing.T) {
 	node := WorkflowNode{ID: "build", Kind: NodeKindAgent, Params: map[string]any{
 		"prompt": "看一眼就好", "worktree": "independent",
 	}}
-	run := &WorkflowRun{
+	run := &Runflow{
 		ID: "run-no-commit", TaskID: task.ID, Revision: 1, IntegrationBranch: branch,
 		Graph: WorkflowDefinition{Defaults: &WorkflowDefaults{Model: "sonnet"}, Nodes: []WorkflowNode{node}},
 	}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	svc.SetWorkflowNodeRunner(&scriptedWorkflowNodeRunner{})
-	nr, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, NodeRun{
-		ID: "nr-no-commit", RunID: run.ID, NodeID: "build", Attempt: 1, Status: NodeRunQueued,
+	nr, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, RunflowNode{
+		ID: "nr-no-commit", RunID: run.ID, NodeID: "build", Status: RunflowNodePending,
 	})
-	if err != nil || nr.Status != NodeRunSuccess {
+	if err != nil || nr.Status != RunflowNodeSuccess {
 		t.Fatalf("node = %#v err=%v, want success", nr, err)
 	}
 	nodeBranch := renderWorktreeName("", task) + "-" + shortID("nr-no-commit")

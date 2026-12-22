@@ -32,7 +32,7 @@ type SessionReport struct {
 	// ModifiedAt 是转录文件 mtime（Unix 毫秒），只读；前端用它把最近写入的会话排在前面。
 	ModifiedAt  int64  `json:"modified_at,omitempty"`
 	Unsupported string `json:"unsupported,omitempty"`
-	Error           string `json:"error,omitempty"`
+	Error       string `json:"error,omitempty"`
 }
 
 // Report 是跨会话汇总。清理锁不依赖具体会话，单列在 StaleLocks。

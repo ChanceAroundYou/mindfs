@@ -28,9 +28,9 @@ const diamondGraph = {
 };
 
 const nodeRuns = [
-  { id: "nr-a", run_id: "run-1", node_id: "a", attempt: 1, status: "success", started_at: "2026-01-01T00:00:00Z", finished_at: "2026-01-01T00:00:10Z" },
-  { id: "nr-b", run_id: "run-1", node_id: "b", attempt: 1, status: "running", started_at: "2026-01-01T00:00:10Z" },
-  { id: "nr-c", run_id: "run-1", node_id: "c", attempt: 1, status: "success", started_at: "2026-01-01T00:00:10Z", finished_at: "2026-01-01T00:00:20Z" },
+  { id: "nr-a", runflow_id: "run-1", graph_node_id: "a", status: "success", started_at: "2026-01-01T00:00:00Z", finished_at: "2026-01-01T00:00:10Z" },
+  { id: "nr-b", runflow_id: "run-1", graph_node_id: "b", status: "running", started_at: "2026-01-01T00:00:10Z" },
+  { id: "nr-c", runflow_id: "run-1", graph_node_id: "c", status: "success", started_at: "2026-01-01T00:00:10Z", finished_at: "2026-01-01T00:00:20Z" },
 ];
 
 // 用户能直接看到「用了哪个工作流」；默认（也是唯一）视图是节点级执行图，
@@ -39,6 +39,7 @@ test("run group shows workflow identity and the node-level execution graph", () 
   const html = renderGroup({
     run: {
       id: "run-1",
+      status: "running",
       task_id: "task-1",
       version: "mesh:v2",
       revision: 1,
@@ -88,6 +89,7 @@ test("the execution graph caps its height and scrolls internally", () => {
   const html = renderGroup({
     run: {
       id: "run-scroll",
+        status: "running",
       task_id: "task-1",
       graph: diamondGraph,
       node_states: { a: "success" },
@@ -112,6 +114,7 @@ test("a completed task with an interrupted round is not reported as a failure", 
     {
       run: {
         id: "run-142",
+        status: "unknown",
         task_id: "task-142",
         version: "workflow-new-feature:v4",
         revision: 4,
@@ -129,9 +132,8 @@ test("a completed task with an interrupted round is not reported as a failure", 
       nodeRuns: [
         {
           id: "nr-plan",
-          run_id: "run-142",
-          node_id: "plan",
-          attempt: 1,
+          runflow_id: "run-142",
+          graph_node_id: "plan",
           status: "unknown",
           session_key: "s-main",
           output: { reason: "startup_ambiguous_side_effect" },
@@ -174,6 +176,7 @@ test("workflow identity falls back to the version id when the backend does not s
   const html = renderGroup({
     run: {
       id: "run-version-only",
+        status: "success",
       task_id: "task-1",
       version: "workflow-mesh:v3",
       revision: 1,
@@ -201,13 +204,14 @@ test("legacy run without graph falls back to the timeline and says so", () => {
   const html = renderGroup({
     run: {
       id: "run-legacy",
+        status: "success",
       task_id: "task-1",
       revision: 1,
       graph: { nodes: [], edges: [] },
       created_at: "2026-01-01T00:00:00Z",
       updated_at: "2026-01-01T00:00:10Z",
     },
-    nodeRuns: [{ id: "nr-1", run_id: "run-legacy", node_id: "agent-1", attempt: 1, status: "success" }],
+    nodeRuns: [{ id: "nr-1", runflow_id: "run-legacy", graph_node_id: "agent-1", status: "success" }],
     nodeNames: { "agent-1": "执行" },
     nodeKinds: { "agent-1": "agent" },
     round: 1,
@@ -223,6 +227,7 @@ test("run group is expanded by default", () => {
   const html = renderGroup({
     run: {
       id: "run-default",
+        status: "running",
       task_id: "task-1",
       graph: diamondGraph,
       node_states: { a: "success" },
@@ -244,6 +249,7 @@ test("collapsed run group keeps the header and hides its content", () => {
     {
       run: {
         id: "run-collapsed",
+        status: "running",
         task_id: "task-1",
         workflow_name: "并行审查",
         graph: diamondGraph,
@@ -274,6 +280,7 @@ test("collapsed rows show only identity and outcome", () => {
     {
       run: {
         id: "run-tight",
+        status: "success",
         task_id: "task-1",
         version: "workflow-new-feature:v1",
         workflow_name: "新功能开发",
@@ -285,9 +292,8 @@ test("collapsed rows show only identity and outcome", () => {
       nodeRuns: [
         {
           id: "nr-tight",
-          run_id: "run-tight",
-          node_id: "a",
-          attempt: 1,
+          runflow_id: "run-tight",
+          graph_node_id: "a",
           status: "success",
           started_at: "2026-01-01T00:00:00Z",
           finished_at: "2026-01-01T06:01:00Z",
@@ -330,6 +336,7 @@ test("expanded rounds show the exact duration and drop the repeated agent kind",
   const html = renderGroup({
     run: {
       id: "run-compact",
+        status: "success",
       task_id: "task-1",
       graph: {
         nodes: [
@@ -345,9 +352,8 @@ test("expanded rounds show the exact duration and drop the repeated agent kind",
     nodeRuns: [
       {
         id: "nr-a",
-        run_id: "run-compact",
-        node_id: "a",
-        attempt: 1,
+        runflow_id: "run-compact",
+        graph_node_id: "a",
         status: "success",
         started_at: "2026-01-01T00:00:00Z",
         finished_at: "2026-01-01T10:00:00Z",

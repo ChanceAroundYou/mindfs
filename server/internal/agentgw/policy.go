@@ -32,8 +32,8 @@ const (
 	ActionTaskCreate         ActionKind = "task.create"
 	ActionTaskMessage        ActionKind = "task.message"
 	ActionTaskStart          ActionKind = "task.start"
-	ActionTaskPause          ActionKind = "task.pause"
-	ActionTaskResume         ActionKind = "task.resume"
+	ActionTaskMutation       ActionKind = "task.mutation"
+	ActionTaskArchive        ActionKind = "task.archive"
 	ActionTaskComplete       ActionKind = "task.complete"
 	ActionTaskCancel         ActionKind = "task.cancel"
 	ActionTaskReopen         ActionKind = "task.reopen"
@@ -134,7 +134,7 @@ func EvaluatePolicy(in PolicyInput) PolicyDecision {
 	}
 
 	switch role {
-	case RoleOperatorTTY:
+	case RoleOperator:
 		return PolicyDecision{Decision: DecisionAllow}
 	case RoleChat:
 		if layer == layerL3 {
@@ -146,11 +146,11 @@ func EvaluatePolicy(in PolicyInput) PolicyDecision {
 		// 用户裁定（2026-12-12）：worker 彻底免审批。worker 的任何变更操作直接放行，
 		// 不再落审批卡、不再要求 --confirm/--reason、不再升级 router；保留审计标记。
 		return PolicyDecision{Decision: DecisionAllow, AuditRequired: true}
-	default: // RoleHeadless, RoleSchedule, or unknown role: L3 fails closed; L2/L2-W allowed.
+	default: // RoleLocalCLI, RoleSchedule, or unknown role: L3 fails closed; L2/L2-W allowed.
 		if layer == layerL3 {
 			return PolicyDecision{
 				Decision: DecisionFailClosed, ActionStatus: "fail_closed", ExitCode: 13,
-				Code: "headless_l3_denied", Message: "headless callers may not perform L3 actions",
+				Code: "operator_identity_required", Message: "L3 actions require an authenticated operator or an authorized agent",
 			}
 		}
 		return PolicyDecision{Decision: DecisionAllow}

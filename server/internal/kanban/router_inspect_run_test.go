@@ -48,15 +48,15 @@ func eventInspectFixture(t *testing.T) (*coordinateFixture, string) {
 	// 旧 Run 必须整图终态（含 gate-1）：只有绑定的 Run 已终态时才允许任务切到
 	// 新引擎，否则现场根本造不出来。
 	f.addRun(t, "task-1", "run-old", WorkflowTriggeredByUser, map[string]string{
-		"agent-1": NodeRunSuccess, "gate-1": NodeRunSuccess, "agent-2": NodeRunFail,
+		"agent-1": RunflowNodeSuccess, "gate-1": RunflowNodeSuccess, "agent-2": RunflowNodeFail,
 	})
-	f.addNodeRun(t, NodeRun{ID: "nr-old-1", RunID: "run-old", NodeID: "agent-1", Attempt: 1,
-		Status: NodeRunSuccess, Output: map[string]any{"summary": "旧 Run 的节点一"}})
-	f.addNodeRun(t, NodeRun{ID: "nr-old-2", RunID: "run-old", NodeID: "agent-2", Attempt: 1,
-		Status: NodeRunFail, Output: map[string]any{"error": "旧 Run 的节点二失败"}})
-	f.addRun(t, "task-1", "run-new", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunSuccess})
-	f.addNodeRun(t, NodeRun{ID: "nr-new", RunID: "run-new", NodeID: "agent-1", Attempt: 1,
-		Status: NodeRunSuccess, Output: map[string]any{"summary": "新 Run 的节点"}})
+	f.addRunflowNode(t, RunflowNode{ID: "nr-old-1", RunID: "run-old", NodeID: "agent-1",
+		Status: RunflowNodeSuccess, Output: map[string]any{"summary": "旧 Run 的节点一"}})
+	f.addRunflowNode(t, RunflowNode{ID: "nr-old-2", RunID: "run-old", NodeID: "agent-2",
+		Status: RunflowNodeFail, Output: map[string]any{"error": "旧 Run 的节点二失败"}})
+	f.addRun(t, "task-1", "run-new", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeSuccess})
+	f.addRunflowNode(t, RunflowNode{ID: "nr-new", RunID: "run-new", NodeID: "agent-1",
+		Status: RunflowNodeSuccess, Output: map[string]any{"summary": "新 Run 的节点"}})
 	return f, user
 }
 
@@ -125,8 +125,8 @@ func TestRouterInspectRunServesEventTurn(t *testing.T) {
 		t.Fatal("node detail must not repeat the whole nodes list")
 	}
 	node, _ := detail["node"].(map[string]any)
-	if node == nil || node["node_id"] != "agent-1" || node["attempt"] == nil {
-		t.Fatalf("node detail = %#v, want attempt/status/summary for agent-1", detail["node"])
+	if node == nil || node["node_id"] != "agent-1" || node["status"] == nil || node["summary"] == nil {
+		t.Fatalf("node detail = %#v, want node_id/status/summary for agent-1", detail["node"])
 	}
 }
 
@@ -156,9 +156,9 @@ func TestRouterInspectRunKeepsUserTurnSemantics(t *testing.T) {
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
 	user := f.addUserActivity(t, "uact-inspect-user")
-	f.addRun(t, "task-1", "run-user", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunSuccess})
-	f.addNodeRun(t, NodeRun{ID: "nr-user", RunID: "run-user", NodeID: "agent-1", Attempt: 1,
-		Status: NodeRunSuccess, Output: map[string]any{"summary": "用户回合的节点"}})
+	f.addRun(t, "task-1", "run-user", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeSuccess})
+	f.addRunflowNode(t, RunflowNode{ID: "nr-user", RunID: "run-user", NodeID: "agent-1",
+		Status: RunflowNodeSuccess, Output: map[string]any{"summary": "用户回合的节点"}})
 	brief, err := f.router.turnBrief(ctx, "task-1", RouterTrigger{
 		Kind: RouterTriggerUserMessage, TaskID: "task-1", RootID: f.root.ID,
 		UserActivityID: user, TurnID: "turn-user", Mode: RouterModeRoute,

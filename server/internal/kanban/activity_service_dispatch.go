@@ -4,140 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
 	"strings"
 )
 
-// closePendingQuestionByCoveringBody 是 dispatch 前的兜底关卡：任务里有
-// 开着的 Router 提问卡、且这条普通留言正文覆盖了某个 option 的完整文本
-// （选项原文不少于 8 个 rune，防止短共同词误命中）时，按 user 关卡留痕。
-// 失败只记日志不挡派发——兜底是增益不是准入，Router brief 的
-// PendingQuestion 仍会在下一轮亮着卡，由模型同轮关卡。
-func (s *ActivityService) closePendingQuestionByCoveringBody(ctx context.Context, taskID, body string) {
-	body = strings.TrimSpace(body)
-	if body == "" {
-		return
-	}
-	open, err := s.activities.OpenRouterQuestionsByTask(ctx, taskID)
-	if err != nil || len(open) == 0 {
-		return
-	}
-	card := open[0]
-	labels := pendingQuestionOptions(card.PayloadJSON)
-	var matched string
-	for _, label := range labels {
-		if len([]rune(label)) >= 8 && strings.Contains(body, label) {
-			matched = label
-			break
-		}
-	}
-	if matched == "" {
-		return
-	}
-	if _, _, err := s.AnswerQuestionCardWithSource(ctx, taskID, card.ID,
-		map[string]string{"q_0": matched}, QuestionAnswerSourceUser); err != nil {
-		log.Printf("[kanban/ask] cover-close question %s failed: %v", card.ID, err)
-	}
-}
-
-// dispatchUserActivity 把已落库的用户留言派发出去：route 模式交给 Router 决策；
-// shadow 与旧路径（off）按 workflow_choice 起 Run 或直连回一轮，shadow 额外给
-// Router 记一份观察样本。
-func (s *ActivityService) dispatchUserActivity(
-	ctx context.Context,
-	task Task,
-	userAct *TaskActivity,
-	workflowVersionID *string,
-) (*TaskActivity, *TaskActivity, error) {
-	choice := userAct.WorkflowChoice
-
-	// 服务端兜底关卡（#77）：普通 user_message 的正文若覆盖了任务里开着的
-	// Router 提问卡某个选项的完整文本（主控/用户在对话里直接答复了提问、
-	// 绕过 AnswerQuestionCard 入口的形态），在派发给 Router 之前先按
-	// user 关卡并留痕，再由正常回合处理这条已经绑定的答复。判据是选项
-	// 全文精确命中，不做任何猜测式启发；已绑定的答复留言（CreateUserReply
-	// 来的）跳过，避免重复关卡。
-	if s.activities != nil && strings.TrimSpace(userAct.ReplyToID) == "" {
-		s.closePendingQuestionByCoveringBody(ctx, task.ID, userAct.Body)
-	}
-
-	// route / coordinate 接管「没指定 workflow」的留言。用户在界面上显式选了
-	// 某个 workflow 或「纯对话」时，那是明确指令，不能再用 Router 猜一遍。
-	if s.router != nil {
-		mode := s.router.service.RouterConfig().ModeForRoot(task.RootID)
-		if (mode == RouterModeRoute || mode == RouterModeCoordinate) && choice == CommentWorkflowChoiceEmpty {
-			return s.dispatchRoutedUserActivity(ctx, task, userAct, mode)
-		}
-	}
-
-	// shadow 的 Situation Brief 必须在旧路径分发之前取：旧路径一动手，active
-	// execution / run 状态就变了，之后再取到的是「旧路径已经改变过的世界」。
-	// 这里只做只读快照，任何失败都只丢观察样本，绝不影响用户留言的处理。
-	var brief *SituationBrief
-	router := s.router
-	if router != nil {
-		config := router.service.RouterConfig()
-		if config.ModeForRoot(task.RootID) == RouterModeShadow {
-			if snapshot, briefErr := buildSituationBrief(ctx, s.tasks, s.workflows, config, task, RouterTriggerUserMessage, userAct.ID); briefErr == nil {
-				brief = snapshot
-			}
-		} else {
-			router = nil
-		}
-	}
-
-	agentAct, err := s.dispatchLegacyActivity(ctx, task, userAct, workflowVersionID, nil)
-	var legacy *RouterLegacyAction
-	if err == nil {
-		legacy = legacyActionOf(task, userAct, agentAct)
-	} else {
-		legacy = &RouterLegacyAction{Kind: "failed", Error: strings.TrimSpace(err.Error())}
-	}
-	if router != nil && brief != nil {
-		selection := activityTurnSelection(userAct)
-		router.Enqueue(RouterTrigger{
-			Kind:           RouterTriggerUserMessage,
-			TaskID:         task.ID,
-			RootID:         task.RootID,
-			UserActivityID: userAct.ID,
-			PlaceholderID:  activityIDOf(agentAct),
-			TurnID:         "msg:" + userAct.ID,
-			Mode:           RouterModeShadow,
-			Agent:          selection.Agent,
-			Model:          selection.Model,
-			Effort:         selection.Effort,
-			Brief:          brief,
-			LegacyAction:   legacy,
-		})
-	}
-	return userAct, agentAct, err
-}
-
-// dispatchRoutedUserActivity 同步留下可见占位，允许活动回合接收协调留言。
-// mode 只用于回填触发（route / coordinate 共用同一条同步占位与动作应用路径）。
-func (s *ActivityService) dispatchRoutedUserActivity(ctx context.Context, task Task, userAct *TaskActivity, mode RouterMode) (*TaskActivity, *TaskActivity, error) {
-	placeholder := s.newAgentActivity(task, CommentWorkflowChoiceEmpty)
-	if err := s.activities.Insert(ctx, placeholder); err != nil {
-		return userAct, nil, err
-	}
-	s.broadcastCreated(placeholder)
-	if err := s.prepareRouterTurn(ctx, task, placeholder); err != nil {
-		return userAct, placeholder, nil
-	}
-	selection := activityTurnSelection(userAct)
-	s.router.Enqueue(RouterTrigger{
-		Kind:           RouterTriggerUserMessage,
-		TaskID:         task.ID,
-		RootID:         task.RootID,
-		UserActivityID: userAct.ID,
-		PlaceholderID:  placeholder.ID,
-		TurnID:         "msg:" + userAct.ID,
-		Mode:           mode,
-		Agent:          selection.Agent,
-		Model:          selection.Model,
-		Effort:         selection.Effort,
-	})
-	return userAct, placeholder, nil
+// 用户的执行偏好保存在留言上，不是绕过 Router 的派发许可。
+func (s *ActivityService) dispatchUserActivity(ctx context.Context, task Task, userAct *TaskActivity) (*TaskActivity, *TaskActivity, error) {
+	placeholder, err := s.scheduleInstructions(ctx, task, userAct.ID)
+	return userAct, placeholder, err
 }
 
 // dispatchLegacyActivity 是改造前的分发逻辑。placeholder 非空时复用它，
@@ -153,7 +26,7 @@ func (s *ActivityService) dispatchLegacyActivity(
 		// 「不用 workflow」不再是直连回合：从内置单节点 Workflow 开一个 Runflow。
 		return s.beginBuiltInRun(ctx, task, userAct.Body, userAct.ID, placeholder, CommentWorkflowChoiceDisabled, activityTurnSelection(userAct))
 	}
-	return s.beginWorkflowRun(ctx, task, userAct.Body, userAct.WorkflowChoice, workflowVersionID, userAct.ID, placeholder, activityTurnSelection(userAct))
+	return s.beginRunflow(ctx, task, userAct.Body, userAct.WorkflowChoice, workflowVersionID, userAct.ID, placeholder, activityTurnSelection(userAct))
 }
 
 // activityTurnSelection 读取用户在一条留言上显式选择的执行档位。
@@ -187,19 +60,6 @@ func activityTurnAgent(act *TaskActivity) string {
 
 func activityTurnModel(act *TaskActivity) string {
 	return activityTurnSelection(act).Model
-}
-
-func legacyActionOf(task Task, userAct *TaskActivity, agentAct *TaskActivity) *RouterLegacyAction {
-	if agentAct == nil {
-		return &RouterLegacyAction{Kind: "failed"}
-	}
-	if agentAct.Status == ActivityStatusFailed {
-		return &RouterLegacyAction{Kind: "failed", Error: strings.TrimSpace(agentAct.Summary)}
-	}
-	if userAct != nil && userAct.WorkflowChoice == CommentWorkflowChoiceDisabled {
-		return &RouterLegacyAction{Kind: "direct"}
-	}
-	return &RouterLegacyAction{Kind: "workflow", RunID: agentAct.RunID}
 }
 
 // FallbackRoute 在 Router 失败或拒绝时把这一轮交回旧路径，并复用 Router 同步

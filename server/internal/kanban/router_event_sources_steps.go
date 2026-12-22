@@ -28,35 +28,69 @@ func (s *Service) recordRouterActivityStepForRun(ctx context.Context, rootID, se
 	if s == nil || strings.TrimSpace(rootID) == "" || strings.TrimSpace(sessionKey) == "" || strings.TrimSpace(turnID) == "" || strings.TrimSpace(stepID) == "" {
 		return errors.New("router activity Step identity required")
 	}
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return nil
+	}
 	store, err := s.taskStore(rootID)
 	if err != nil {
 		return err
 	}
 	taskID, err := store.TaskIDForSession(ctx, sessionKey)
-	if err != nil || taskID == "" {
+	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			return nil
+		}
 		return err
 	}
-	run, err := store.WorkflowRunForTask(ctx, taskID)
+	if taskID == "" {
+		return nil
+	}
+	task, err := store.GetTask(ctx, taskID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) || errors.Is(err, context.Canceled) {
+			return nil
+		}
+		return err
+	}
+	if strings.TrimSpace(task.ArchivedAt) != "" || isTerminalStatus(task.Status) {
+		return nil
+	}
+	run, err := store.RunflowForTask(ctx, taskID)
 	if explicitRunID != "" {
-		run, err = store.WorkflowRunByID(ctx, explicitRunID)
+		run, err = store.RunflowByID(ctx, explicitRunID)
 		if err == nil && run != nil && run.TaskID != taskID {
 			return errors.New("replay run does not own session task")
 		}
 	}
-	if err != nil || run == nil {
+	if err != nil {
+		if errors.Is(err, ErrRunflowNotFound) || errors.Is(err, sql.ErrNoRows) || errors.Is(err, context.Canceled) {
+			return nil
+		}
 		return err
 	}
-	var node *NodeRun
+	if run == nil {
+		return nil
+	}
+	var node *RunflowNode
 	if explicitRunID != "" {
-		if nodeRun, nodeErr := store.WorkflowNodeRunBySessionKeyForRun(ctx, run.ID, sessionKey); nodeErr == nil {
-			node = &nodeRun
-		} else if !errors.Is(nodeErr, ErrWorkflowNodeRunNotFound) {
+		if runflowNode, nodeErr := store.RunflowNodeBySessionKeyForRun(ctx, run.ID, sessionKey); nodeErr == nil {
+			node = &runflowNode
+		} else if !errors.Is(nodeErr, ErrRunflowNodeNotFound) && !errors.Is(nodeErr, sql.ErrNoRows) {
+			if errors.Is(nodeErr, context.Canceled) {
+				return nil
+			}
 			return nodeErr
 		}
-	} else if nodeRun, nodeErr := store.WorkflowNodeRunBySessionKey(ctx, taskID, sessionKey); nodeErr == nil {
-		node = &nodeRun
-	} else if !errors.Is(nodeErr, sql.ErrNoRows) {
+	} else if runflowNode, nodeErr := store.RunflowNodeBySessionKey(ctx, taskID, sessionKey); nodeErr == nil {
+		node = &runflowNode
+	} else if !errors.Is(nodeErr, ErrRunflowNodeNotFound) && !errors.Is(nodeErr, sql.ErrNoRows) {
+		if errors.Is(nodeErr, context.Canceled) {
+			return nil
+		}
 		return nodeErr
+	}
+	if explicitRunID == "" && node == nil && !routerActivitySessionAcceptsSteps(task, run, sessionKey) {
+		return nil
 	}
 	raw, err := json.Marshal(map[string]string{"session_key": sessionKey, "identity": stepID})
 	if err != nil {
@@ -65,10 +99,25 @@ func (s *Service) recordRouterActivityStepForRun(ctx context.Context, rootID, se
 	ev := RouterEvent{RootID: rootID, TaskID: taskID, RunID: run.ID, Kind: RouterEventStepObserved, InstanceKey: stepID, TurnID: turnID, Summary: summary, PayloadJSON: string(raw), StepID: stepID, StepKind: kind, StepSeq: seq, CreatedAt: time.Now().UTC()}
 	applyRouterEventEnvelope(&ev, ev.Kind, node)
 	_, _, err = NewRouterStore(store.db).InsertEvent(ctx, ev)
+	if errors.Is(err, context.Canceled) {
+		return nil
+	}
 	return err
 }
 
-func (s *Service) insertRouterEventForRunWithStep(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, origin routerEventOrigin, kind RouterEventKind, instanceKey string, attempt int, extra map[string]any, turnID string, now time.Time, stepID string, stepKind RouterStepKind, stepSeq int, node ...*NodeRun) (RouterEvent, bool, error) {
+// routerActivitySessionAcceptsSteps 判断找不到活跃 RunflowNode 的 Session 是否仍是
+// 在执行中的 Run 共享会话。task.MainSessionKey 会在缺省时回填最近的
+// Activity/Run/RunflowNode 会话，不能用来判断会话是否仍打开。已关闭的旧节点会话
+// 与旧 Run 会话继续上报时不再产生 step_observed。
+func routerActivitySessionAcceptsSteps(task Task, run *Runflow, sessionKey string) bool {
+	if task.Status != StatusRunning || run == nil {
+		return false
+	}
+	return strings.TrimSpace(run.SessionKey) == strings.TrimSpace(sessionKey) &&
+		ProjectStatusFromRun(run) == StatusRunning
+}
+
+func (s *Service) insertRouterEventForRunWithStep(ctx context.Context, store *TaskStore, task Task, run *Runflow, origin routerEventOrigin, kind RouterEventKind, instanceKey string, attempt int, extra map[string]any, turnID string, now time.Time, stepID string, stepKind RouterStepKind, stepSeq int, node ...*RunflowNode) (RouterEvent, bool, error) {
 	payload := s.routerEventPayload(ctx, run)
 	for key, value := range extra {
 		payload[key] = value
@@ -109,18 +158,18 @@ func (s *Service) insertRouterEventForRunWithStep(ctx context.Context, store *Ta
 		StepKind:         stepKind,
 		StepSeq:          stepSeq,
 	}
-	var nodeRun *NodeRun
+	var runflowNode *RunflowNode
 	if len(node) > 0 {
-		nodeRun = node[0]
+		runflowNode = node[0]
 	}
-	applyRouterEventEnvelope(&ev, kind, nodeRun)
+	applyRouterEventEnvelope(&ev, kind, runflowNode)
 	return NewRouterStore(store.db).InsertEvent(ctx, ev)
 }
 
 // emitRouterEvent 是生命周期钩子的薄封装：判定该 Run 是否 Router-owned，
 // 不满足就静默返回（不报错、不写事件）。结算窗口内的钩子也走它，保证与扫描
 // 完全同一套判据。
-func (s *Service) emitRouterEvent(ctx context.Context, store *TaskStore, runID string, kind RouterEventKind, instanceKey, userActivityID, turnID, sourceDecisionID string, attempt int, payload any) error {
+func (s *Service) emitRouterEvent(ctx context.Context, store *TaskStore, runID string, kind RouterEventKind, instanceKey, userActivityID, turnID, sourceDecisionID string, payload any) error {
 	if s == nil || store == nil {
 		return errors.New("kanban service and task store required")
 	}
@@ -131,13 +180,16 @@ func (s *Service) emitRouterEvent(ctx context.Context, store *TaskStore, runID s
 	if !knownRouterEventKind(kind) {
 		return fmt.Errorf("unknown router event kind %q", kind)
 	}
-	run, err := store.WorkflowRunByID(ctx, runID)
+	run, err := store.RunflowByID(ctx, runID)
 	if err != nil {
 		return err
 	}
 	task, err := store.GetTask(ctx, run.TaskID)
 	if err != nil {
 		return err
+	}
+	if strings.TrimSpace(task.ArchivedAt) != "" {
+		return nil
 	}
 	origin, err := s.routerEventOriginForRun(ctx, store, run)
 	if err != nil {
@@ -162,20 +214,24 @@ func (s *Service) emitRouterEvent(ctx context.Context, store *TaskStore, runID s
 	}
 	now := time.Now().UTC()
 	instanceKey = strings.TrimSpace(instanceKey)
+	wave, failedNode, err := routerEventInstanceWave(ctx, store, run.ID, kind, nil)
+	if err != nil {
+		return err
+	}
 	if instanceKey == "" {
-		instanceKey, err = RouterEventInstanceKey(kind, run.ID, "", routerEventInstanceAttempt(ctx, store, run.ID, kind, attempt), now)
+		instanceKey, err = RouterEventInstanceKey(kind, run.ID, "", wave, now)
 		if err != nil {
 			return err
 		}
 	}
-	_, _, err = s.insertRouterEventForRun(ctx, store, task, run, origin, kind, instanceKey, attempt, extra, turnID, now)
+	_, _, err = s.insertRouterEventForRun(ctx, store, task, run, origin, kind, instanceKey, 0, extra, turnID, now, failedNode)
 	return err
 }
 
 // emitRunTerminalRouterEvent 把 Run 的终态翻译成 settled/failed；cancelled 不产
 // 事件（取消是操作员决定）。判据与扫描共用 routerEventTerminalKind，避免「终态
 // 来自任务行」的两条路径给出不同结论。
-func (s *Service) emitRunTerminalRouterEvent(ctx context.Context, store *TaskStore, run *WorkflowRun) {
+func (s *Service) emitRunTerminalRouterEvent(ctx context.Context, store *TaskStore, run *Runflow) {
 	if s == nil || store == nil || run == nil {
 		return
 	}
@@ -187,24 +243,25 @@ func (s *Service) emitRunTerminalRouterEvent(ctx context.Context, store *TaskSto
 	if kind == "" {
 		return
 	}
-	if err := s.emitRouterEvent(ctx, store, run.ID, kind, "", "", "", "", 0, nil); err != nil {
+	if err := s.emitRouterEvent(ctx, store, run.ID, kind, "", "", "", "", nil); err != nil {
 		log.Printf("[kanban/router-events] terminal hook run=%s kind=%s err=%v", run.ID, kind, err)
 	}
 }
 
 // emitOperatorOutcomeRouterEvent 是操作员 Complete/Fail 的钩子：这条路径不重写
-// Run 投影，按操作员给出的任务终态决定类型。写事件失败只记日志，不回滚决定。
-func (s *Service) emitOperatorOutcomeRouterEvent(ctx context.Context, store *TaskStore, runID, status string) {
+// Run 投影，按操作员给出的任务事件决定类型（任务状态已无 fail —— Fail 落
+// cancelled，「这一轮失败」的信息由事件类型携带）。写事件失败只记日志，不回滚决定。
+func (s *Service) emitOperatorOutcomeRouterEvent(ctx context.Context, store *TaskStore, runID, taskEvent string) {
 	kind := RouterEventKind("")
-	switch status {
-	case StatusSuccess:
+	switch taskEvent {
+	case "completed":
 		kind = RouterEventRunSettled
-	case StatusFail:
+	case "task_failed":
 		kind = RouterEventRunFailed
 	default:
 		return
 	}
-	if err := s.emitRouterEvent(ctx, store, runID, kind, "", "", "", "", 0, nil); err != nil {
-		log.Printf("[kanban/router-events] operator hook run=%s status=%s err=%v", runID, status, err)
+	if err := s.emitRouterEvent(ctx, store, runID, kind, "", "", "", "", nil); err != nil {
+		log.Printf("[kanban/router-events] operator hook run=%s event=%s err=%v", runID, taskEvent, err)
 	}
 }

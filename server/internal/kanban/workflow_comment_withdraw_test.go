@@ -27,7 +27,7 @@ func TestWithdrawQueuedCommentLeavesTheDeliveryQueue(t *testing.T) {
 	if len(open) != 0 {
 		t.Fatalf("open comments = %d, want 0: a withdrawn comment must not be delivered", len(open))
 	}
-	pending, err := (&OutboxService{Store: store}).ListPending(ctx, "task-withdraw")
+	pending, err := store.MessageQueue().ListPending(ctx, "task-withdraw")
 	if err != nil {
 		t.Fatalf("ListPending: %v", err)
 	}
@@ -61,11 +61,12 @@ func TestWithdrawRefusesAlreadyDeliveredComments(t *testing.T) {
 	if err := store.WithdrawWorkflowComment(ctx, "task-consumed", "c-2"); !errors.Is(err, ErrCommentNotWithdrawable) {
 		t.Fatalf("err = %v, want ErrCommentNotWithdrawable", err)
 	}
-	list, err := (&OutboxService{Store: store}).ListForTask(ctx, "task-consumed")
+	list, err := store.ListContinueRequests(ctx, "task-consumed")
 	if err != nil {
 		t.Fatalf("ListForTask: %v", err)
 	}
-	if len(list) != 1 || list[0].Status != ContinueRequestConsumed {
-		t.Fatalf("outbox = %+v, want the consumed row untouched", list)
+	// 投出去过的留言已经离开队列（consumed 是终态，行被删掉），撤回自然拒绝。
+	if len(list) != 0 {
+		t.Fatalf("outbox = %+v, want the delivered comment gone", list)
 	}
 }

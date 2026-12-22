@@ -6,7 +6,7 @@ import (
 
 	"mindfs/server/internal/agent"
 	agenttypes "mindfs/server/internal/agent/types"
-	"mindfs/server/internal/agentgw"
+
 	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/auth"
 	"mindfs/server/internal/channels/feishu"
@@ -45,9 +45,7 @@ type AppContext struct {
 	Pins      *pins.Store
 	Scheduled *scheduled.Service
 	Kanban    *kanban.Service
-	// Approvals 是 per-account 审批账本（M4）。与 Kanban 同属一个账户实例；
-	// nil = 未装配，端点回 501 approval_store_not_ready。
-	Approvals *agentgw.ApprovalStore
+
 	// WorkflowRelay 只有 worker 非空：把本地草稿的发布/删除送到主控。
 	// nil = 没有 relay 配置，发布按失败处理（绝不回退到直接写控制面库）。
 	WorkflowRelay WorkflowRelayClient
@@ -77,7 +75,9 @@ type AppContext struct {
 	runtimeContext           usecase.RuntimeContextConfig
 	runtimeUserID            string
 	externalImporters        map[string]agenttypes.ExternalSessionImporter
-	// workflowTurnOverride 是 Workflow NodeRun 执行的单测接缝：不启动真实 CLI，
+	workflowSessions         sync.Map // [workflowSessionID]chan struct{}, closed on turn completion
+
+	// workflowTurnOverride 是 Workflow RunflowNode 执行的单测接缝：不启动真实 CLI，
 	// 只验证 adapter 选中的 agent/model/session 与结果解析。生产装配恒为 nil。
 	workflowTurnOverride func(ctx context.Context, req workflowTurnRequest) (string, error)
 	// workflowOutputLLM 是 Router 的结果转换器：执行节点只写自然语言，由它把

@@ -46,26 +46,23 @@ func TestSupervisionObservationReportsOpenAndFailedNodes(t *testing.T) {
 	f.svc.SetSessionRunningProbe(func(key string) bool { return key == "sess-busy" })
 	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
 	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{
-		"agent-1": NodeRunRunning, "agent-2": NodeRunFail,
+		"agent-1": RunflowNodeRunning, "agent-2": RunflowNodeFail,
 	})
-	f.addNodeRun(t, NodeRun{
-		ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Status: NodeRunRunning,
-		Attempt: 1, SessionKey: "sess-busy", StartedAt: now.Add(-5 * time.Minute),
+	f.addRunflowNode(t, RunflowNode{
+		ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Status: RunflowNodeRunning,
+		SessionKey: "sess-busy", StartedAt: now.Add(-5 * time.Minute),
 	})
-	f.addNodeRun(t, NodeRun{
-		ID: "nr-2a", RunID: "run-1", NodeID: "agent-2", Status: NodeRunFail,
-		Attempt: 1, StartedAt: now.Add(-10 * time.Minute), FinishedAt: now.Add(-9 * time.Minute),
-		Output: map[string]any{"error": "response stream ended unexpectedly"},
-	})
-	f.addNodeRun(t, NodeRun{
-		ID: "nr-2b", RunID: "run-1", NodeID: "agent-2", Status: NodeRunFail,
-		Attempt: 2, PrevAttemptID: "nr-2a", StartedAt: now.Add(-8 * time.Minute), FinishedAt: now.Add(-7 * time.Minute),
+	// 唯一 Node 模型：一节点一行；已用重试次数是行上的确定性计数。
+	f.addRunflowNode(t, RunflowNode{
+		ID: "nr-2", RunID: "run-1", NodeID: "agent-2", Status: RunflowNodeFail,
+		StartedAt: now.Add(-10 * time.Minute), FinishedAt: now.Add(-9 * time.Minute),
+		Input:  map[string]any{"supervision_retries": 1},
 		Output: map[string]any{"error": "response stream ended unexpectedly"},
 	})
 
 	task := f.task(t, "task-1")
-	run, err := f.store.WorkflowRunByID(context.Background(), "run-1")
-	must(t, err, "WorkflowRunByID")
+	run, err := f.store.RunflowByID(context.Background(), "run-1")
+	must(t, err, "RunflowByID")
 	obs := f.svc.supervisionObservation(context.Background(), f.store, task, run, now)
 	if obs == nil {
 		t.Fatal("observation is nil with supervision=on")
@@ -91,7 +88,7 @@ func TestSupervisionObservationReportsOpenAndFailedNodes(t *testing.T) {
 		t.Fatalf("failed node = %+v, want retryable", failed)
 	}
 	if failed.RetriesUsed != 1 {
-		t.Fatalf("retries used = %d, want 1 (attempt 2 minus first)", failed.RetriesUsed)
+		t.Fatalf("retries used = %d, want 1 (in-place retry count on the row)", failed.RetriesUsed)
 	}
 	if obs.RetriesLeft != defaultSupervisionMaxRetriesPerNode-1 {
 		t.Fatalf("retries left = %d, want %d", obs.RetriesLeft, defaultSupervisionMaxRetriesPerNode-1)
@@ -113,25 +110,25 @@ func TestSupervisionObservationReportsOpenAndFailedNodes(t *testing.T) {
 func TestSupervisionFailureClassification(t *testing.T) {
 	cases := []struct {
 		name   string
-		node   NodeRun
+		node   RunflowNode
 		kind   SupervisionFailureKind
 		banned string
 	}{
-		{name: "worktree uncertain", node: NodeRun{Status: NodeRunUnknown,
+		{name: "worktree uncertain", node: RunflowNode{Status: RunflowNodePending,
 			Output: map[string]any{"worktree_error": "merge conflict while closing"}}, kind: SupervisionFailureUncertain},
-		{name: "unknown without evidence", node: NodeRun{Status: NodeRunUnknown}, kind: SupervisionFailureUncertain},
-		{name: "upstream 502", node: NodeRun{Status: NodeRunFail,
+		{name: "unknown without evidence", node: RunflowNode{Status: RunflowNodePending, PendingReason: RunflowNodePendingReasonRecoveryRequired}, kind: SupervisionFailureUncertain},
+		{name: "upstream 502", node: RunflowNode{Status: RunflowNodeFail,
 			Output: map[string]any{"error": "502 Bad Gateway"}}, kind: SupervisionFailureRetryable},
-		{name: "stream interrupted", node: NodeRun{Status: NodeRunFail,
+		{name: "stream interrupted", node: RunflowNode{Status: RunflowNodeFail,
 			Output: map[string]any{"error": "response stream ended unexpectedly"}}, kind: SupervisionFailureRetryable},
 		// 隔离实例实测（2026-11-20）：子进程在握手前死掉时错误是 broken pipe，
 		// 归类成不可重试会让监管一次都不重试就放弃。
-		{name: "child died before handshake", node: NodeRun{Status: NodeRunFail,
+		{name: "child died before handshake", node: RunflowNode{Status: RunflowNodeFail,
 			Output: map[string]any{"error": "failed to initialize: failed to send initialize request: write |1: broken pipe"}},
 			kind: SupervisionFailureRetryable},
-		{name: "validation error", node: NodeRun{Status: NodeRunFail,
+		{name: "validation error", node: RunflowNode{Status: RunflowNodeFail,
 			Output: map[string]any{"error": "invalid workflow graph: missing agent"}}, kind: SupervisionFailureNonRetryable},
-		{name: "auth error", node: NodeRun{Status: NodeRunFail,
+		{name: "auth error", node: RunflowNode{Status: RunflowNodeFail,
 			Output: map[string]any{"error": "401 unauthorized"}}, kind: SupervisionFailureNonRetryable},
 	}
 	for _, tc := range cases {
@@ -171,7 +168,7 @@ func TestRouterEventStalledCarriesSupervisionBlock(t *testing.T) {
 		t.Fatalf("open nodes = %v, want 1", block["open_nodes"])
 	}
 	node, _ := open[0].(map[string]any)
-	if node["node_id"] != "agent-1" || node["status"] != NodeRunRunning {
+	if node["node_id"] != "agent-1" || node["status"] != RunflowNodeRunning {
 		t.Fatalf("open node = %v", node)
 	}
 	if replying, _ := node["replying"].(bool); replying {
@@ -189,11 +186,11 @@ func TestRouterEventFailedRunCarriesSupervisionBlock(t *testing.T) {
 	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
 	f.svc.SetRouterConfig(RouterConfig{Mode: RouterModeCoordinate, IdleClose: time.Hour,
 		Supervision: RouterSupervisionConfig{Mode: RouterSupervisionShadow}})
-	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunFail})
+	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeFail})
 	f.markOwned(t, "task-1", "run-1", "decision-1")
-	f.setTaskStatus(t, "task-1", StatusFail)
-	f.addNodeRun(t, NodeRun{ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Status: NodeRunFail,
-		Attempt: 1, StartedAt: now.Add(-3 * time.Minute), FinishedAt: now.Add(-2 * time.Minute),
+	f.setTaskStatus(t, "task-1", StatusCancelled)
+	f.addRunflowNode(t, RunflowNode{ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Status: RunflowNodeFail,
+		StartedAt: now.Add(-3 * time.Minute), FinishedAt: now.Add(-2 * time.Minute),
 		Output: map[string]any{"error": "503 Service Unavailable"}})
 
 	res := f.scan(t, now)
@@ -215,9 +212,9 @@ func TestRouterEventFailedRunCarriesSupervisionBlock(t *testing.T) {
 
 	off := newRouterEventFixture(t)
 	offNow := now
-	off.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunFail})
+	off.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeFail})
 	off.markOwned(t, "task-1", "run-1", "decision-1")
-	off.setTaskStatus(t, "task-1", StatusFail)
+	off.setTaskStatus(t, "task-1", StatusCancelled)
 	offRes := off.scan(t, offNow)
 	var offPayload map[string]any
 	must(t, json.Unmarshal([]byte(offRes.Produced[0].PayloadJSON), &offPayload), "off payload json")

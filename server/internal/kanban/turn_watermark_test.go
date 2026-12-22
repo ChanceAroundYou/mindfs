@@ -75,7 +75,9 @@ func TestTurnWatermarkClearedWhenTurnSettles(t *testing.T) {
 	}
 }
 
-func TestTurnWatermarkFlushesToReplyAndNodeRunRows(t *testing.T) {
+// TestTurnWatermarkFlushesOnlyToRunflowNodeRows 钉住 G-WTQ 退役后的落库去向：
+// 水位只写运行节点行；遗留回复行不再被写（它的旧水位保持原样，只作历史诊断）。
+func TestTurnWatermarkFlushesOnlyToRunflowNodeRows(t *testing.T) {
 	svc, root := newTestService(t, nil)
 	ctx := context.Background()
 	store, err := svc.taskStore(root.ID)
@@ -91,14 +93,14 @@ VALUES ('act-live', 'task-flush', ?, 'agent_reply', 'assistant', ?, 'sess-flush'
 		t.Fatalf("insert activity: %v", err)
 	}
 	if _, err := store.db.ExecContext(ctx, `
-INSERT INTO workflow_runs (id, task_id, graph_json, created_at, updated_at)
+INSERT INTO runflows (id, task_id, graph_json, created_at, updated_at)
 VALUES ('run-flush', 'task-flush', '{}', '2026-11-22T11:00:00Z', '2026-11-22T11:00:00Z')`); err != nil {
 		t.Fatalf("insert run: %v", err)
 	}
 	if _, err := store.db.ExecContext(ctx, `
-INSERT INTO workflow_node_runs (id, run_id, node_id, session_key, status, created_at, updated_at)
+INSERT INTO runflow_nodes (id, run_id, node_id, session_key, status, created_at, updated_at)
 VALUES ('nr-flush', 'run-flush', 'agent1', 'sess-flush', ?, '2026-11-22T11:00:00Z', '2026-11-22T11:00:00Z')`,
-		NodeRunRunning); err != nil {
+		RunflowNodeRunning); err != nil {
 		t.Fatalf("insert node run: %v", err)
 	}
 
@@ -110,12 +112,12 @@ VALUES ('nr-flush', 'run-flush', 'agent1', 'sess-flush', ?, '2026-11-22T11:00:00
 		t.Fatalf("read activity stamp: %v", err)
 	}
 	if err := store.db.QueryRowContext(ctx,
-		`SELECT last_output_at FROM workflow_node_runs WHERE id = 'nr-flush'`).Scan(&nodeStamp); err != nil {
+		`SELECT last_output_at FROM runflow_nodes WHERE id = 'nr-flush'`).Scan(&nodeStamp); err != nil {
 		t.Fatalf("read node run stamp: %v", err)
 	}
 	want := stamp.Format(time.RFC3339Nano)
-	if activityStamp != want {
-		t.Fatalf("activity last_output_at = %q, want %q", activityStamp, want)
+	if activityStamp != "" {
+		t.Fatalf("activity last_output_at = %q, want untouched by the retired flush", activityStamp)
 	}
 	if nodeStamp != want {
 		t.Fatalf("node run last_output_at = %q, want %q", nodeStamp, want)
@@ -132,16 +134,22 @@ func TestTurnWatermarkQuietFlushCatchesUpAfterToolGap(t *testing.T) {
 		t.Fatalf("task store: %v", err)
 	}
 	seedTask(t, store, "task-quiet", StatusRunning)
+	// G-WTQ 退役后水位只落运行节点行；兜底补写的证据也在这里读。
 	if _, err := store.db.ExecContext(ctx, `
-INSERT INTO task_activities (id, task_id, root_id, type, role, status, session_key, created_at, updated_at)
-VALUES ('act-quiet', 'task-quiet', ?, 'agent_reply', 'assistant', ?, 'sess-quiet', '2026-11-22T12:00:00Z', '2026-11-22T12:00:00Z')`,
-		root.ID, ActivityStatusRunning); err != nil {
-		t.Fatalf("insert activity: %v", err)
+INSERT INTO runflows (id, task_id, graph_json, created_at, updated_at)
+VALUES ('run-quiet', 'task-quiet', '{}', '2026-11-22T12:00:00Z', '2026-11-22T12:00:00Z')`); err != nil {
+		t.Fatalf("insert run: %v", err)
+	}
+	if _, err := store.db.ExecContext(ctx, `
+INSERT INTO runflow_nodes (id, run_id, node_id, session_key, status, created_at, updated_at)
+VALUES ('nr-quiet', 'run-quiet', 'agent1', 'sess-quiet', ?, '2026-11-22T12:00:00Z', '2026-11-22T12:00:00Z')`,
+		RunflowNodeRunning); err != nil {
+		t.Fatalf("insert node run: %v", err)
 	}
 	readStamp := func() string {
 		var stamp string
 		if err := store.db.QueryRowContext(ctx,
-			`SELECT last_output_at FROM task_activities WHERE id = 'act-quiet'`).Scan(&stamp); err != nil {
+			`SELECT last_output_at FROM runflow_nodes WHERE id = 'nr-quiet'`).Scan(&stamp); err != nil {
 			t.Fatalf("read stamp: %v", err)
 		}
 		return stamp

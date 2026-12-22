@@ -10,7 +10,7 @@ import (
 // router_sessions.last_error，排查线上问题时每一行已关闭的会话都像出过错。
 func TestIdleSweepClosesSessionWithoutRecordingError(t *testing.T) {
 	ctx := context.Background()
-	store, _, _ := newDirectReplyRecoveryFixture(t, "task-idle", "sess-idle", StatusWaitingUser)
+	store, _, _ := newDirectReplyRecoveryFixture(t, "task-idle", "sess-idle", StatusPending)
 	routerStore := NewRouterStore(store.db)
 	if err := routerStore.UpsertSession(ctx, &RouterSessionRecord{
 		Scope: RouterScopeTask, OwnerID: "task-idle", RootID: "root", SessionKey: "router-task-idle",
@@ -39,7 +39,7 @@ func TestIdleSweepClosesSessionWithoutRecordingError(t *testing.T) {
 // 在跑（或正要跑）时跳过，回合结束后 LastTurnAt 会刷新。
 func TestIdleSweepSkipsRunningTurn(t *testing.T) {
 	ctx := context.Background()
-	store, _, _ := newDirectReplyRecoveryFixture(t, "task-busy", "sess-busy", StatusWaitingUser)
+	store, _, _ := newDirectReplyRecoveryFixture(t, "task-busy", "sess-busy", StatusPending)
 	routerStore := NewRouterStore(store.db)
 	if err := routerStore.UpsertSession(ctx, &RouterSessionRecord{
 		Scope: RouterScopeTask, OwnerID: "task-busy", RootID: "root", SessionKey: "router-task-busy",

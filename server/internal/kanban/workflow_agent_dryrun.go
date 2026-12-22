@@ -69,7 +69,7 @@ func RunWorkflowDryRun(in WorkflowDryRunInput) (WorkflowDryRunResult, error) {
 	if err != nil {
 		return WorkflowDryRunResult{}, err
 	}
-	run := &WorkflowRun{
+	run := &Runflow{
 		Graph:          graph,
 		NodeStates:     cloneDryRunStates(in.NodeStates),
 		NodeOutputs:    outputs,
@@ -83,8 +83,8 @@ func RunWorkflowDryRun(in WorkflowDryRunInput) (WorkflowDryRunResult, error) {
 		// A supplied output stands in for an Agent only when the run has no
 		// recorded state for that node. A persisted failed/unknown node must not
 		// be rewritten as success by a caller-supplied output.
-		if st := run.NodeStates[id]; st == "" || st == NodeRunPending {
-			run.NodeStates[id] = NodeRunSuccess
+		if st := run.NodeStates[id]; st == "" || st == RunflowNodePending {
+			run.NodeStates[id] = RunflowNodeSuccess
 		}
 	}
 	result := WorkflowDryRunResult{Status: WorkflowDryRunDone}
@@ -94,7 +94,7 @@ func RunWorkflowDryRun(in WorkflowDryRunInput) (WorkflowDryRunResult, error) {
 			return result, err
 		}
 		for _, id := range skipped {
-			run.NodeStates[id] = NodeRunSkipped
+			run.NodeStates[id] = RunflowNodeSkipped
 			result.Steps = append(result.Steps, WorkflowDryRunStep{NodeID: id, Action: WorkflowDryRunSkip, Detail: "condition route not selected"})
 		}
 		if len(ready) == 0 {
@@ -121,14 +121,14 @@ func RunWorkflowDryRun(in WorkflowDryRunInput) (WorkflowDryRunResult, error) {
 
 // simulateDryRunNode returns wait=true when the workflow would stop and need a
 // human, and stop=true when the simulation cannot continue without guessing.
-func simulateDryRunNode(run *WorkflowRun, node WorkflowNode, result *WorkflowDryRunResult) (stop, wait bool) {
+func simulateDryRunNode(run *Runflow, node WorkflowNode, result *WorkflowDryRunResult) (stop, wait bool) {
 	switch node.Kind {
 	case NodeKindAgent:
 		if _, hasOutput := run.NodeOutputs[node.ID]; !hasOutput {
 			result.Steps = append(result.Steps, WorkflowDryRunStep{NodeID: node.ID, Action: WorkflowDryRunWouldRunAgent, Detail: "no simulated output; the Agent would run"})
 			return false, true
 		}
-		run.NodeStates[node.ID] = NodeRunSuccess
+		run.NodeStates[node.ID] = RunflowNodeSuccess
 		return false, false
 	case NodeKindCondition:
 		route, err := evaluateWorkflowConditionRoot(workflowExpressionRoot(run.NodeOutputs, nil), node)
@@ -139,11 +139,11 @@ func simulateDryRunNode(run *WorkflowRun, node WorkflowNode, result *WorkflowDry
 		}
 		run.SelectedRoutes[node.ID] = route
 		run.NodeOutputs[node.ID] = map[string]any{"route": route}
-		run.NodeStates[node.ID] = NodeRunSuccess
+		run.NodeStates[node.ID] = RunflowNodeSuccess
 		result.Steps = append(result.Steps, WorkflowDryRunStep{NodeID: node.ID, Action: WorkflowDryRunWouldEvaluate, Detail: "route=" + route})
 		return false, false
 	case NodeKindNotify:
-		run.NodeStates[node.ID] = NodeRunSuccess
+		run.NodeStates[node.ID] = RunflowNodeSuccess
 		message, _ := node.Params["message"].(string)
 		result.Steps = append(result.Steps, WorkflowDryRunStep{NodeID: node.ID, Action: WorkflowDryRunWouldNotify, Detail: strings.TrimSpace(message)})
 		return false, false

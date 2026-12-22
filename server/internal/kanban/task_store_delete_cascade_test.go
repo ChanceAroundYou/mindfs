@@ -49,14 +49,13 @@ var taskOwnedTables = []struct {
 	count, kept string
 }{
 	{"task_activities", `SELECT COUNT(*) FROM task_activities WHERE task_id = 'task-gone'`, `SELECT COUNT(*) FROM task_activities WHERE task_id = 'task-kept'`},
-	{"continue_requests", `SELECT COUNT(*) FROM continue_requests WHERE task_id = 'task-gone'`, `SELECT COUNT(*) FROM continue_requests WHERE task_id = 'task-kept'`},
+	{"message_queue", `SELECT COUNT(*) FROM message_queue WHERE task_id = 'task-gone'`, `SELECT COUNT(*) FROM message_queue WHERE task_id = 'task-kept'`},
 	{"node_runs", `SELECT COUNT(*) FROM node_runs WHERE task_id = 'task-gone'`, `SELECT COUNT(*) FROM node_runs WHERE task_id = 'task-kept'`},
-	{"outbox_items", `SELECT COUNT(*) FROM outbox_items WHERE task_id = 'task-gone'`, `SELECT COUNT(*) FROM outbox_items WHERE task_id = 'task-kept'`},
 	{"task_worktrees", `SELECT COUNT(*) FROM task_worktrees WHERE task_id = 'task-gone'`, `SELECT COUNT(*) FROM task_worktrees WHERE task_id = 'task-kept'`},
 	{"task_execution_engines", `SELECT COUNT(*) FROM task_execution_engines WHERE task_id = 'task-gone'`, `SELECT COUNT(*) FROM task_execution_engines WHERE task_id = 'task-kept'`},
-	{"workflow_runs", `SELECT COUNT(*) FROM workflow_runs WHERE task_id = 'task-gone'`, `SELECT COUNT(*) FROM workflow_runs WHERE task_id = 'task-kept'`},
-	{"workflow_node_runs", `SELECT COUNT(*) FROM workflow_node_runs WHERE run_id LIKE 'run-gone%'`, `SELECT COUNT(*) FROM workflow_node_runs WHERE run_id LIKE 'run-kept%'`},
-	{"workflow_run_events", `SELECT COUNT(*) FROM workflow_run_events WHERE run_id LIKE 'run-gone%'`, `SELECT COUNT(*) FROM workflow_run_events WHERE run_id LIKE 'run-kept%'`},
+	{"runflows", `SELECT COUNT(*) FROM runflows WHERE task_id = 'task-gone'`, `SELECT COUNT(*) FROM runflows WHERE task_id = 'task-kept'`},
+	{"runflow_nodes", `SELECT COUNT(*) FROM runflow_nodes WHERE run_id LIKE 'run-gone%'`, `SELECT COUNT(*) FROM runflow_nodes WHERE run_id LIKE 'run-kept%'`},
+	{"runflow_events", `SELECT COUNT(*) FROM runflow_events WHERE run_id LIKE 'run-gone%'`, `SELECT COUNT(*) FROM runflow_events WHERE run_id LIKE 'run-kept%'`},
 	{"task_acceptance_items", `SELECT COUNT(*) FROM task_acceptance_items WHERE task_id = 'task-gone'`, `SELECT COUNT(*) FROM task_acceptance_items WHERE task_id = 'task-kept'`},
 }
 
@@ -66,14 +65,13 @@ func seedTaskOwnedRows(t *testing.T, store *TaskStore, taskID string) {
 	runID := "run-" + suffix
 	stmts := []string{
 		`INSERT INTO task_activities (id, task_id, created_at) VALUES ('act-` + suffix + `', '` + taskID + `', '2026-01-01T00:00:00Z')`,
-		`INSERT INTO continue_requests (request_id, task_id, comment_id, created_at, updated_at) VALUES ('req-` + suffix + `', '` + taskID + `', 'act-` + suffix + `', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
 		`INSERT INTO node_runs (id, task_id, created_at, updated_at) VALUES ('nrun-` + suffix + `', '` + taskID + `', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
-		`INSERT INTO outbox_items (id, task_id, request_id, created_at, updated_at) VALUES ('obx-` + suffix + `', '` + taskID + `', 'req-` + suffix + `', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
+		`INSERT INTO message_queue (id, root_id, task_id, target_kind, body, idempotency_key, created_at) VALUES ('mq-` + suffix + `', 'root', '` + taskID + `', 'node', '继续', 'node:act-` + suffix + `', '2026-01-01T00:00:00Z')`,
 		`INSERT INTO task_worktrees (task_id, worktree_id, created_at, updated_at) VALUES ('` + taskID + `', 'wt-` + suffix + `', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
 		`INSERT INTO task_execution_engines (task_id, updated_at) VALUES ('` + taskID + `', '2026-01-01T00:00:00Z')`,
-		`INSERT INTO workflow_runs (id, task_id, graph_json, created_at, updated_at) VALUES ('` + runID + `', '` + taskID + `', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
-		`INSERT INTO workflow_node_runs (id, run_id, node_id, status, created_at, updated_at) VALUES ('nr-` + suffix + `', '` + runID + `', 'agent1', 'success', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
-		`INSERT INTO workflow_run_events (run_id, seq, type, created_at) VALUES ('` + runID + `', 1, 'node_agent_done', '2026-01-01T00:00:00Z')`,
+		`INSERT INTO runflows (id, task_id, graph_json, created_at, updated_at) VALUES ('` + runID + `', '` + taskID + `', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
+		`INSERT INTO runflow_nodes (id, run_id, node_id, status, created_at, updated_at) VALUES ('nr-` + suffix + `', '` + runID + `', 'agent1', 'success', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
+		`INSERT INTO runflow_events (run_id, seq, type, created_at) VALUES ('` + runID + `', 1, 'node_agent_done', '2026-01-01T00:00:00Z')`,
 		`INSERT INTO task_acceptance_items (id, task_id, run_id, seq, text, evidence_class, status, created_at, updated_at) VALUES ('acc-` + suffix + `', '` + taskID + `', '` + runID + `', 1, '改好了', 'artifact', 'open', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
 	}
 	for _, stmt := range stmts {

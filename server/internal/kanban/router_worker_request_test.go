@@ -53,14 +53,26 @@ func TestWorkerRequestEventSupportsDirectTaskWithoutRunID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list activities: %v", err)
 	}
-	found := false
-	for _, act := range activities {
-		if act.Type == ActivityTypeSystemEvent && strings.Contains(act.Body, "skip_node") {
-			found = true
-		}
+	if len(activities) != 0 {
+		t.Fatalf("worker_request must not write activity rows, got %+v", activities)
 	}
-	if !found {
-		t.Fatalf("visible worker upgrade activity missing: %+v", activities)
+	// 升级请求的真值是 router_events 行：幂等由 instanceKey 保证，载荷留在 payload_json。
+	listed, err := NewRouterStore(store.db).ListEventsByTask(ctx, "task-wreq")
+	if err != nil {
+		t.Fatalf("list router events: %v", err)
+	}
+	if len(listed) != 1 {
+		t.Fatalf("worker_request events = %d, want 1", len(listed))
+	}
+	if listed[0].Kind != RouterEventWorkerRequest || listed[0].Status != RouterEventPending {
+		t.Fatalf("event kind/status = %q/%q, want worker_request/pending", listed[0].Kind, listed[0].Status)
+	}
+	var eventPayload map[string]any
+	if err := json.Unmarshal([]byte(listed[0].PayloadJSON), &eventPayload); err != nil {
+		t.Fatalf("event payload: %v", err)
+	}
+	if eventPayload["requested_action"] != "skip_node" {
+		t.Fatalf("requested_action = %v, want skip_node", eventPayload["requested_action"])
 	}
 
 	if _, err := svc.AppendWorkerRequestEvent(ctx, root.ID, "task-wreq", "", "",
@@ -106,7 +118,7 @@ func TestRouterCreateApprovalToolAppliesAndCallsPort(t *testing.T) {
 		collector: newRouterTurnCollector(RouterConfig{}),
 	}
 	spec := env.createApprovalTool()
-	if spec.Name != "router_create_approval" {
+	if spec.Name != "router_request_approval" {
 		t.Fatalf("tool name = %q", spec.Name)
 	}
 	if _, err := spec.Handler(ctx, json.RawMessage(`{"action_kind":"skip_node","summary":"skip verify","reason":"fixture unavailable","target":{"task_id":"task-other"}}`)); err == nil {
@@ -143,14 +155,8 @@ func TestRouterCreateApprovalToolAppliesAndCallsPort(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list activities: %v", err)
 	}
-	visible := false
-	for _, act := range activities {
-		if act.Type == ActivityTypeSystemEvent && strings.Contains(act.Body, "待审批") && strings.Contains(act.Body, "appr-test-1") {
-			visible = true
-		}
-	}
-	if !visible {
-		t.Fatalf("approval card activity missing: %+v", activities)
+	if len(activities) != 0 {
+		t.Fatalf("applyRouteCreateApproval must not write activity rows, got %+v", activities)
 	}
 
 	noStore := NewActivityService(store, nil, nil)
@@ -176,7 +182,7 @@ func TestWorkerRequestEventConsumedByCoordinateRouterAndCreatesApproval(t *testi
 	approvals := &recordingKanbanApprovalCreator{}
 	f.svc.SetApprovalCreator(approvals)
 	f.agent.calls = []scriptedRouterCall{{
-		tool: "router_create_approval",
+		tool: "router_request_approval",
 		args: map[string]any{
 			"action_kind": "task.patch_run_graph",
 			"summary":     "patch running graph",
@@ -245,8 +251,8 @@ func TestWorkerEscalationFallbackReasonDistinguishesMode(t *testing.T) {
 func TestWorkerRequestEventWithRunIDAttachesNodeEvidence(t *testing.T) {
 	ctx := context.Background()
 	f := newRouterEventFixture(t)
-	run := f.addRun(t, "task-1", "run-1", "worker", map[string]string{"agent-1": string(NodeRunRunning)})
-	f.addNodeRun(t, NodeRun{ID: "nr-verify-1", RunID: run.ID, NodeID: "agent-1", Attempt: 1, Status: NodeRunRunning})
+	run := f.addRun(t, "task-1", "run-1", "worker", map[string]string{"agent-1": string(RunflowNodeRunning)})
+	f.addRunflowNode(t, RunflowNode{ID: "nr-verify-1", RunID: run.ID, NodeID: "agent-1", Status: RunflowNodeRunning})
 
 	ev := RouterEvent{
 		ID: "revt-run", RootID: f.root.ID, TaskID: "task-1", RunID: run.ID,

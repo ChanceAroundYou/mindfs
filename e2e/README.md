@@ -81,14 +81,14 @@ uv pip install --python .venv/bin/python -r e2e/requirements.txt
 
 `test_task_router_*.py` 是 Router / 工作流的隔离验收脚本：打 `scripts/mindfs-iso.sh` 起的实例
 （真实模型），各自带 `--base/--user/--root` 参数或读环境变量，按文件头注释单独跑
-（`test_task_router_coordinate_common.py` / `_fixtures.py` 是共用夹具，不是独立脚本）。
+（`test_task_router_coordinate_common.py` 与 `test_task_router_coordinate_fixtures.py` 是共用夹具，不是独立脚本）。
 
 另有两条虽然会被 `pytest e2e/` 收集，但同样要求隔离实例（自带 `agents.json`、能跑真实 Agent），
 跑之前先 `bash scripts/mindfs-iso.sh start`，否则会失败：
 
 | 套件 | 覆盖 |
 |---|---|
-| `test_task_prompt_cards_iso.py` | 任务对话里的 HumanGate / 提问卡（见下节） |
+| `test_task_prompt_cards_iso.py` | HumanGate 停住与统一审批卡、Agent 提问的会话侧真值（见下节） |
 | `test_session_hygiene.py` | 超长会话提示三档 + 真触发一次 harness 压缩（真调模型） |
 
 选择器口径：优先 `data-onboarding`（引导浮层锚点，属对外可观测契约）和 aria-label，
@@ -110,9 +110,9 @@ bash scripts/mindfs-iso.sh stop
 
 | 用例 | 钉住什么 |
 |---|---|
-| `test_human_gate_blocks_composer_pause_resume_and_approve` | Gate 卡渲染、普通输入被挡、「停止」=暂停、「恢复」后仍可审批、批准把卡收口 |
-| `test_human_gate_reject_closes_card_and_task` | 驳回走专用端点、卡片收口为 cancelled、任务终态 cancelled |
-| `test_real_agent_question_card_answer_round_trip` | 真实 Claude 调 AskUserQuestion → 任务对话出卡 → 输入被挡 → 卡内作答 → 答案写回活动并进入 Agent 最终回复 |
+| `test_human_gate_parks_node_and_web_approval_card` | Gate 停住契约：节点停 pending+awaiting_approval、审批真值 = 任务投影里的 workflow_gate 待答；Web 统一审批卡（TaskPendingAskCard，source=workflow_gate）渲染并可真实 approve（统一 answer 端点放行 gate）；composer 不再被审批阻塞——普通留言照发但不代替审批；任务停 pending；旧审批端点 404 且不改状态 |
+| `test_human_gate_legacy_endpoint_retired_without_side_effects` | 纯 API：旧 `/human-gate` 端点已退役（404）且无副作用——节点仍停住、审批待答仍在、任务不被取消；Web 侧审批驱动由上一用例钉住 |
+| `test_real_agent_question_surfaces_in_session_not_task_card` | 真实 Claude 调 AskUserQuestion：真值是会话进入 awaiting_answer（GET /api/sessions），不投影进任务待答；composer 等待期间保持可用，cancel 后收口。任务卡提问面只服务 Router ask_user 待答，其 REST 往返由 `test_task_router_r0.py` S3 钉住 |
 
 真实 Agent 用例继承隔离实例的 Claude 默认模型；若该模型在当前代理上限流，
 用例会带 `agent_reply` 的 429 正文立即失败，换模型（隔离实例 preferences 的

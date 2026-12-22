@@ -17,17 +17,17 @@ type answerRunner struct {
 }
 
 func (r *answerRunner) EnsureWorkflowNodeSession(_ context.Context, exec WorkflowNodeExecution) (string, error) {
-	if key := strings.TrimSpace(exec.NodeRun.SessionKey); key != "" {
+	if key := strings.TrimSpace(exec.RunflowNode.SessionKey); key != "" {
 		return key, nil
 	}
-	return "wf-session:" + exec.NodeRun.ID, nil
+	return "wf-session:" + exec.RunflowNode.ID, nil
 }
 
 func (r *answerRunner) RunWorkflowNode(_ context.Context, exec WorkflowNodeExecution) (WorkflowNodeResult, error) {
 	r.mu.Lock()
 	i := len(r.prompts)
 	r.prompts = append(r.prompts, exec.Prompt)
-	r.sessions = append(r.sessions, exec.NodeRun.SessionKey)
+	r.sessions = append(r.sessions, exec.RunflowNode.SessionKey)
 	outcome := WorkflowNodeResult{Outcome: WorkflowNodeDone, Output: map[string]any{"summary": "ok"}}
 	if i < len(r.outcomes) {
 		outcome = r.outcomes[i]
@@ -60,7 +60,7 @@ func (r *answerRunner) sessionAt(i int) string {
 	return r.sessions[i]
 }
 
-func answerHarness(t *testing.T, runID string) (*Service, *answerRunner, *TaskStore, Task, *WorkflowRun) {
+func answerHarness(t *testing.T, runID string) (*Service, *answerRunner, *TaskStore, Task, *Runflow) {
 	t.Helper()
 	svc, root, store, task, run := newRuntimeHarness(t, agentGraph("build"), runID)
 	runner := &answerRunner{outcomes: []WorkflowNodeResult{
@@ -68,8 +68,8 @@ func answerHarness(t *testing.T, runID string) (*Service, *answerRunner, *TaskSt
 		{Outcome: WorkflowNodeDone, Output: map[string]any{"summary": "按 A 完成"}},
 	}}
 	svc.SetWorkflowNodeRunner(runner)
-	if err := svc.WakeWorkflowRun(context.Background(), root.ID, task.ID, "test"); err != nil {
-		t.Fatalf("WakeWorkflowRun: %v", err)
+	if err := svc.WakeRunflow(context.Background(), root.ID, task.ID, "test"); err != nil {
+		t.Fatalf("WakeRunflow: %v", err)
 	}
 	waitRuntimeIdle(t, svc, root.ID, task.ID)
 	return svc, runner, store, task, run
@@ -80,11 +80,11 @@ func answerHarness(t *testing.T, runID string) (*Service, *answerRunner, *TaskSt
 func TestAnswerWaitingNodeRetriesWithAnswer(t *testing.T) {
 	ctx := context.Background()
 	svc, runner, store, task, run := answerHarness(t, "run-answer-retry")
-	orig, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 1)
+	orig, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0)
 	if err != nil {
 		t.Fatalf("original node run: %v", err)
 	}
-	if orig.Status != NodeRunWaitingUser {
+	if orig.Status != RunflowNodePending {
 		t.Fatalf("original status = %q, want waiting_user", orig.Status)
 	}
 
@@ -95,7 +95,7 @@ func TestAnswerWaitingNodeRetriesWithAnswer(t *testing.T) {
 	if !created {
 		t.Fatal("a fresh answer reported created=false")
 	}
-	if answered.Attempt != 2 || answered.PrevAttemptID != orig.ID || answered.NodeID != "build" {
+	if answered.ID != orig.ID || answered.ExecutionGen != orig.ExecutionGen+1 || answered.NodeID != "build" {
 		t.Fatalf("answered row = %+v, want attempt 2 linked to %s", answered, orig.ID)
 	}
 	if answered.Input["user_answer"] != "我希望是A" || answered.Input["user_answer_activity_id"] != "act-answer" {
@@ -119,32 +119,25 @@ func TestAnswerWaitingNodeRetriesWithAnswer(t *testing.T) {
 		t.Fatalf("second turn session = %q, want %q (continue the same conversation)", got, orig.SessionKey)
 	}
 
-	reloaded, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 2)
+	reloaded, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0)
 	if err != nil {
 		t.Fatalf("reload answer attempt: %v", err)
 	}
-	if reloaded.Status != NodeRunSuccess {
+	if reloaded.Status != RunflowNodeSuccess {
 		t.Fatalf("answer attempt status = %q, want success", reloaded.Status)
 	}
-	original, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 1)
+	assertPriorNodeOutput(t, store, orig, RunflowNodePending, "reason", "需要用户在 A/B 之间选择")
+	events, err := store.ListRunflowEvents(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("reload original: %v", err)
-	}
-	if original.Status != NodeRunWaitingUser || original.Output["reason"] != "需要用户在 A/B 之间选择" {
-		t.Fatalf("original evidence changed: %#v", original)
-	}
-
-	events, err := store.ListWorkflowRunEvents(ctx, run.ID)
-	if err != nil {
-		t.Fatalf("ListWorkflowRunEvents: %v", err)
+		t.Fatalf("ListRunflowEvents: %v", err)
 	}
 	found := false
 	for _, event := range events {
-		if event.Type != WorkflowEventNodeRetried || event.NodeRunID != answered.ID {
+		if event.Type != WorkflowEventNodeRetried || event.RunflowNodeID != answered.ID {
 			continue
 		}
 		found = true
-		if event.Payload["prev_attempt_id"] != orig.ID || event.Payload["answer_activity_id"] != "act-answer" {
+		if event.Payload["execution_gen"] != float64(1) || event.Payload["answer_activity_id"] != "act-answer" {
 			t.Fatalf("retry payload = %#v, want the answer linkage", event.Payload)
 		}
 	}
@@ -155,7 +148,7 @@ func TestAnswerWaitingNodeRetriesWithAnswer(t *testing.T) {
 
 // answerTwiceHarness 让节点连续 blocked 两次，用来复现「第二个答复被当成重放」
 // （#152：两个新答复都被静默吞掉，节点只停在等待上）。
-func answerTwiceHarness(t *testing.T, runID string) (*Service, *answerRunner, *TaskStore, Task, *WorkflowRun) {
+func answerTwiceHarness(t *testing.T, runID string) (*Service, *answerRunner, *TaskStore, Task, *Runflow) {
 	t.Helper()
 	svc, root, store, task, run := newRuntimeHarness(t, agentGraph("build"), runID)
 	runner := &answerRunner{outcomes: []WorkflowNodeResult{
@@ -164,40 +157,40 @@ func answerTwiceHarness(t *testing.T, runID string) (*Service, *answerRunner, *T
 		{Outcome: WorkflowNodeDone, Output: map[string]any{"summary": "按 A、全量完成"}},
 	}}
 	svc.SetWorkflowNodeRunner(runner)
-	if err := svc.WakeWorkflowRun(context.Background(), root.ID, task.ID, "test"); err != nil {
-		t.Fatalf("WakeWorkflowRun: %v", err)
+	if err := svc.WakeRunflow(context.Background(), root.ID, task.ID, "test"); err != nil {
+		t.Fatalf("WakeRunflow: %v", err)
 	}
 	waitRuntimeIdle(t, svc, root.ID, task.ID)
 	return svc, runner, store, task, run
 }
 
 // 节点再次 blocked 后，用户的**新**答复必须建下一次尝试。Router 工具可能
-// 仍然给出上一次的 NodeRunID（#152 的两次决策都指向 :execute::0:1），幂等
+// 仍然给出上一次的 RunflowNodeID（#152 的两次决策都指向 :execute::0:1），幂等
 // 不能凭「已有后继」把新答复当成旧答复的重放吞掉。
-func TestAnswerWaitingNodeStaleTargetStillCreatesNewAttempt(t *testing.T) {
+func TestAnswerWaitingNodeSameTargetResumesNextQuestion(t *testing.T) {
 	ctx := context.Background()
 	svc, runner, store, task, run := answerTwiceHarness(t, "run-answer-stale")
-	staleID := workflowNodeRunID(run.ID, "build", "", 0, 1)
+	staleID := runflowNodeID(run.ID, "build", "", 0)
 
 	first, created, err := svc.AnswerWaitingWorkflowNode(ctx, task.RootID, task.ID, staleID, "选 A", "act-a")
 	if err != nil {
 		t.Fatalf("first answer: %v", err)
 	}
-	if !created || first.Attempt != 2 {
-		t.Fatalf("first answer = %+v created=%v, want a new attempt 2", first, created)
+	if !created || first.ID != staleID || first.ExecutionGen != 1 {
+		t.Fatalf("first answer = %+v created=%v, want generation 1", first, created)
 	}
 	waitRuntimeIdle(t, svc, task.RootID, task.ID)
 
-	// attempt 2 也 blocked；用户的新答复仍然带着陈旧 ID 进来。
+	// 就地重排后再次 blocked；用户的新答复仍然带着陈旧 ID 进来。
 	second, created, err := svc.AnswerWaitingWorkflowNode(ctx, task.RootID, task.ID, staleID, "全量", "act-b")
 	if err != nil {
 		t.Fatalf("second answer: %v", err)
 	}
-	if !created || second.Attempt != 3 {
-		t.Fatalf("second answer = %+v created=%v, want a new attempt 3", second, created)
+	if !created || second.ExecutionGen != 2 {
+		t.Fatalf("second answer = %+v created=%v, want generation 2", second, created)
 	}
-	if want := workflowNodeRunID(run.ID, "build", "", 0, 2); second.PrevAttemptID != want {
-		t.Fatalf("second answer prev = %q, want the current attempt %q", second.PrevAttemptID, want)
+	if second.ID != first.ID {
+		t.Fatal("second answer changed node")
 	}
 	waitRuntimeIdle(t, svc, task.RootID, task.ID)
 	if runner.calls() != 3 {
@@ -209,17 +202,15 @@ func TestAnswerWaitingNodeStaleTargetStillCreatesNewAttempt(t *testing.T) {
 	if got, want := runner.sessionAt(2), runner.sessionAt(0); got != want || got == "" {
 		t.Fatalf("third turn session = %q, want the same conversation %q", got, want)
 	}
-	if _, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 2); err != nil {
-		t.Fatalf("attempt 2 evidence: %v", err)
-	}
+	assertPriorNodeOutput(t, store, first, RunflowNodePending, "question", "范围多大？")
 }
 
-// 同一节点留下多行 waiting_user 历史时，不给 ID 也只算一个候选（最新尝试）：
-// 不能把同一节点的历史行当成多个节点、要求用户挑一个。
+// 节点重排后再次 waiting_user 时，不给 ID 也只算一个候选：
+// 不能把同一节点当成多个节点、要求用户挑一个。
 func TestAnswerWaitingNodeRepeatedWaitingRowsCollapseToOneTarget(t *testing.T) {
 	ctx := context.Background()
 	svc, _, _, task, run := answerTwiceHarness(t, "run-answer-rows")
-	if _, _, err := svc.AnswerWaitingWorkflowNode(ctx, task.RootID, task.ID, workflowNodeRunID(run.ID, "build", "", 0, 1), "选 A", "act-a"); err != nil {
+	if _, _, err := svc.AnswerWaitingWorkflowNode(ctx, task.RootID, task.ID, runflowNodeID(run.ID, "build", "", 0), "选 A", "act-a"); err != nil {
 		t.Fatalf("first answer: %v", err)
 	}
 	waitRuntimeIdle(t, svc, task.RootID, task.ID)
@@ -228,8 +219,8 @@ func TestAnswerWaitingNodeRepeatedWaitingRowsCollapseToOneTarget(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second answer without node id: %v", err)
 	}
-	if !created || second.Attempt != 3 {
-		t.Fatalf("second answer = %+v created=%v, want a new attempt 3", second, created)
+	if !created || second.ExecutionGen != 2 {
+		t.Fatalf("second answer = %+v created=%v, want generation 2", second, created)
 	}
 }
 
@@ -237,7 +228,7 @@ func TestAnswerWaitingNodeRepeatedWaitingRowsCollapseToOneTarget(t *testing.T) {
 func TestAnswerWaitingNodeIsIdempotent(t *testing.T) {
 	ctx := context.Background()
 	svc, runner, store, task, run := answerHarness(t, "run-answer-idem")
-	orig, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 1)
+	orig, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0)
 	if err != nil {
 		t.Fatalf("original node run: %v", err)
 	}
@@ -280,19 +271,19 @@ func TestAnswerWaitingNodeRejectsBadTargets(t *testing.T) {
 		if _, _, err := svc.AnswerWaitingWorkflowNode(ctx, task.RootID, task.ID, "", "再来一次", "act-2"); err == nil {
 			t.Fatal("answering a task with no waiting node succeeded")
 		}
-		orig, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 1)
-		if err != nil || orig.Status != NodeRunWaitingUser {
-			t.Fatalf("original row changed: %#v err=%v", orig, err)
+		orig, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0)
+		if err != nil || orig.Status != RunflowNodeSuccess || orig.ExecutionGen != 1 {
+			t.Fatalf("completed row changed: %#v err=%v", orig, err)
 		}
 	})
 
 	t.Run("human_gate_is_not_an_answer_target", func(t *testing.T) {
 		store, svc, run, root := newWorkflowCommentFixture(t, "task-answer-gate", "run-answer-gate", humanGateGraph())
-		if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-			t.Fatalf("AdvanceWorkflowRun: %v", err)
+		if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+			t.Fatalf("AdvanceRunflow: %v", err)
 		}
-		gate, err := store.WorkflowNodeRunByKey(ctx, run.ID, "gate", "", 0, 1)
-		if err != nil || gate.Status != NodeRunWaitingUser {
+		gate, err := store.RunflowNodeByKey(ctx, run.ID, "gate", "", 0)
+		if err != nil || gate.Status != RunflowNodePending {
 			t.Fatalf("gate row = %#v err=%v", gate, err)
 		}
 		if _, _, err := svc.AnswerWaitingWorkflowNode(ctx, root.ID, run.TaskID, gate.ID, "批准", "act-1"); err == nil {
@@ -302,7 +293,7 @@ func TestAnswerWaitingNodeRejectsBadTargets(t *testing.T) {
 
 	t.Run("empty_answer_is_rejected", func(t *testing.T) {
 		svc, _, store, task, run := answerHarness(t, "run-answer-empty")
-		orig, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 1)
+		orig, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0)
 		if err != nil {
 			t.Fatalf("original node run: %v", err)
 		}
@@ -319,7 +310,7 @@ func TestAnswerWaitingNodeRejectsBadTargets(t *testing.T) {
 func TestAnswerPromptBlockOnlyAppearsForAnsweredAttempts(t *testing.T) {
 	ctx := context.Background()
 	svc, runner, store, task, run := answerHarness(t, "run-answer-plain")
-	orig, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 1)
+	orig, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0)
 	if err != nil {
 		t.Fatalf("original node run: %v", err)
 	}
@@ -333,4 +324,23 @@ func TestAnswerPromptBlockOnlyAppearsForAnsweredAttempts(t *testing.T) {
 	if !strings.Contains(runner.promptAt(1), "用户答复") {
 		t.Fatalf("answered attempt prompt lacks the answer block:\n%s", runner.promptAt(1))
 	}
+}
+
+func assertPriorNodeOutput(t *testing.T, store *TaskStore, old RunflowNode, status, key string, want any) {
+	t.Helper()
+	events, err := store.ListRunflowEvents(context.Background(), old.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ev := range events {
+		if ev.Type != WorkflowEventNodeQueued || ev.RunflowNodeID != old.ID || ev.Payload["execution_gen"] != float64(old.ExecutionGen+1) {
+			continue
+		}
+		out, _ := ev.Payload["previous_output"].(map[string]any)
+		if ev.Payload["previous_status"] == status && out[key] == want {
+			return
+		}
+		t.Fatalf("previous %s: %v", key, out[key])
+	}
+	t.Fatal("missing previous output")
 }

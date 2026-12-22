@@ -14,11 +14,11 @@ func (s *TaskStore) RecentSameFailure(ctx context.Context, taskID string) string
 		return ""
 	}
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT nr.output_json FROM workflow_node_runs nr
-		 JOIN workflow_runs w ON w.id = nr.run_id
+		`SELECT nr.output_json FROM runflow_nodes nr
+		 JOIN runflows w ON w.id = nr.run_id
 		 WHERE w.task_id = ? AND w.workflow_id = ? AND nr.status = ?
 		 ORDER BY nr.created_at DESC LIMIT ?`,
-		taskID, WorkflowBuiltInID, NodeRunFail, nonRetryableTripThreshold)
+		taskID, WorkflowBuiltInID, RunflowNodeFail, nonRetryableTripThreshold)
 	if err != nil {
 		return ""
 	}
@@ -30,7 +30,7 @@ func (s *TaskStore) RecentSameFailure(ctx context.Context, taskID string) string
 		if err := rows.Scan(&raw); err != nil {
 			return ""
 		}
-		got := nodeRunErrorMessage(raw)
+		got := runflowNodeErrorMessage(raw)
 		if got == "" {
 			return ""
 		}
@@ -46,8 +46,8 @@ func (s *TaskStore) RecentSameFailure(ctx context.Context, taskID string) string
 	return seen
 }
 
-// nodeRunErrorMessage 取 NodeRun 输出里的 error 文本。
-func nodeRunErrorMessage(raw string) string {
+// runflowNodeErrorMessage 取 RunflowNode 输出里的 error 文本。
+func runflowNodeErrorMessage(raw string) string {
 	out, err := unmarshalWorkflowJSON[map[string]any](raw)
 	if err != nil {
 		return ""

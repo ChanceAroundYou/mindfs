@@ -33,7 +33,7 @@ func routerEventAllowsEmptyRun(kind RouterEventKind) bool {
 	switch kind {
 	case RouterEventCompletionBlocked, RouterEventTurnSettled,
 		RouterEventTurnStalled, RouterEventTaskOrphaned, RouterEventTurnHeartbeat, RouterEventTurnInterrupted,
-		RouterEventWorkerRequest:
+		RouterEventWorkerRequest, RouterEventScheduledCheck:
 		return true
 	default:
 		return false
@@ -97,6 +97,7 @@ func routerEventBriefExcerptTruncated(payloadJSON string) bool {
 // 读到非空就一定是**本轮内**报过的错。没有这个标记，失败回合在 Router 眼里和正常
 // 回合一模一样（错误说明本身也算 has_output），会被当成「这一轮正常结束」。
 type TurnSettledInput struct {
+	Owner      *RunflowNode `json:"-"`
 	SessionKey string
 	TurnID     string
 	Excerpt    string
@@ -126,7 +127,7 @@ func (s *Service) SettleSessionTurn(ctx context.Context, rootID string, in TurnS
 	if err != nil {
 		return false, nil
 	}
-	taskID, err := store.TaskIDForSession(ctx, sessionKey)
+	taskID, runID, runflowNode, err := store.settlementTarget(ctx, sessionKey, in.Owner)
 	if err != nil || taskID == "" {
 		return false, err
 	}
@@ -144,18 +145,6 @@ func (s *Service) SettleSessionTurn(ctx context.Context, rootID string, in TurnS
 	outOfBand := s.takeSessionOutOfBandTurn(rootID, sessionKey)
 	if outOfBand {
 		in.OutOfBand = true
-	}
-	// 会话可能同时绑着一轮 Workflow Run（显式发起时共享会话记在
-	// workflow_runs.session_key）。不带上 Run 身份，Router 会把「会话里这轮干完
-	// 了」读成「Workflow 成功了」——#112 就是这样：Run 投影 plan=unknown /
-	// implement=cancelled，总结却写成完成。
-	runID, err := store.WorkflowRunIDForSession(ctx, taskID, sessionKey)
-	if err != nil {
-		return false, err
-	}
-	nodeRun, err := routerEventNodeRunForSession(ctx, store, runID, sessionKey)
-	if err != nil {
-		return false, err
 	}
 	now := time.Now().UTC()
 	activities := NewActivityStore(store.db)
@@ -215,8 +204,8 @@ func (s *Service) SettleSessionTurn(ctx context.Context, rootID string, in TurnS
 		StepKind:       RouterStepKindReply,
 		CreatedAt:      now,
 	}
-	applyRouterEventEnvelope(&ev, RouterEventTurnSettled, nodeRun)
-	_, inserted, err := NewRouterStore(store.db).InsertEvent(ctx, ev)
+	applyRouterEventEnvelope(&ev, RouterEventTurnSettled, runflowNode)
+	inserted, err := store.recordSettlement(ctx, ev, sessionKey, in.Owner)
 	// out-of-band 回合结束了：任务头按「确实没人再跑」回落。
 	// 放在错误返回之前：事件落库失败不代表这一轮没结束，任务头不能永远 running。
 	if outOfBand {
@@ -319,6 +308,9 @@ func routerEventAllowsNoUserActivity(kind RouterEventKind) bool {
 // routerTurnAllowsNoUserActivity 是同一口径的字符串版本：决策的 TriggerKind
 // 就是事件 kind，应用侧按它判断「这一轮本来就没有来源留言」。
 func routeActionAllowedWithoutUserActivity(kind string, action RouterActionKind) bool {
+	if action == RouterActionAnswerWaiting && kind == string(RouterTriggerWorkerRequest) {
+		return true
+	}
 	if action == RouterActionMessageAgent || action == RouterActionRunWorkflow {
 		return routerTurnAllowsContinuation(RouterTriggerKind(kind))
 	}
@@ -339,7 +331,7 @@ func routerTurnAllowsNoUserActivity(kind string) bool {
 	switch kind {
 	case string(RouterEventTurnSettled), string(RouterEventTurnStalled),
 		string(RouterEventTaskOrphaned), string(RouterEventTurnInterrupted),
-		string(RouterEventTurnHeartbeat), string(RouterEventWorkerRequest):
+		string(RouterEventTurnHeartbeat), string(RouterEventScheduledCheck), string(RouterEventWorkerRequest):
 		return true
 	case string(RouterEventRunSettled), string(RouterEventRunFailed),
 		string(RouterEventRunStalled), string(RouterEventStartupReconcile),
@@ -365,7 +357,7 @@ func settlementTurnBudget(ctx context.Context, store *TaskStore, taskID string, 
 	}
 	if used >= routerSettlementTurnsPerHour {
 		return false, "settlement turn budget exhausted (" +
-			strconv.Itoa(routerSettlementTurnsPerHour) + "/hour), skipped", nil
+			strconv.Itoa(routerSettlementTurnsPerHour) + "/hour), deferred", nil
 	}
 	return true, "", nil
 }
@@ -382,4 +374,57 @@ WHERE task_id = ? AND trigger_kind = ? AND created_at >= ?`,
 		strings.TrimSpace(taskID), string(RouterTriggerTurnSettled), formatRouterTime(since),
 	).Scan(&turns)
 	return turns, err
+}
+
+// 工作流回合必须以实际执行者为准。共享会话可能同时挂着排队的兄弟节点。
+func (s *TaskStore) settlementTarget(ctx context.Context, key string, owner *RunflowNode) (string, string, *RunflowNode, error) {
+	if owner != nil && owner.ID != "" {
+		var taskID string
+		err := s.db.QueryRowContext(ctx, `SELECT task_id FROM task_execution_engines WHERE runflow_id=?`, owner.RunID).Scan(&taskID)
+		if err == sql.ErrNoRows {
+			return "", "", nil, nil
+		}
+		return taskID, owner.RunID, owner, err
+	}
+	taskID, err := s.TaskIDForSession(ctx, key)
+	if err != nil || taskID == "" {
+		return "", "", nil, err
+	}
+	runID, err := s.RunflowIDForSession(ctx, taskID, key)
+	if err != nil {
+		return "", "", nil, err
+	}
+	node, err := routerEventRunflowNodeForSession(ctx, s, runID, key)
+	return taskID, runID, node, err
+}
+
+func (s *TaskStore) recordSettlement(ctx context.Context, ev RouterEvent, key string, owner *RunflowNode) (bool, error) {
+	rs := NewRouterStore(s.db)
+	if owner == nil || owner.ID == "" {
+		_, inserted, err := rs.InsertEvent(ctx, ev)
+		return inserted, err
+	}
+	if err := rs.ensureRouterEventTable(); err != nil {
+		return false, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	// 归属验证与入账同事务，防止重开、解绑、换图后接收旧执行的结果。
+	var valid bool
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM runflow_nodes n
+ JOIN task_execution_engines e ON e.runflow_id=n.run_id
+ JOIN runflows r ON r.id=n.run_id AND r.task_id=e.task_id
+ WHERE e.task_id=? AND n.id=? AND n.run_id=? AND n.node_id=? AND n.session_key=?
+ AND n.execution_gen=? AND n.binding_version=?)`, ev.TaskID, owner.ID, owner.RunID, owner.NodeID, key, owner.ExecutionGen, owner.BindingVersion).Scan(&valid)
+	if err != nil || !valid {
+		return false, err
+	}
+	_, inserted, err := insertRouterEvent(ctx, tx, ev)
+	if err != nil {
+		return false, err
+	}
+	return inserted, tx.Commit()
 }

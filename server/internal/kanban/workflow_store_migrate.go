@@ -15,7 +15,7 @@ import (
 //	Tombstones         保留原样 + 计数报告                   删除记录属遗留同步语义
 //	Meta / NextSeq      原样保留                             新契约继续使用的元数据
 //	不可转换条目        跳过 + 计数报告                       例如缺 workflow_id 的版本
-//	Run 历史            TaskStore 侧补 workflow_id           见 backfillWorkflowRunIDs
+//	Run 历史            TaskStore 侧补 workflow_id           见 backfillRunflowIDs
 //
 // 任何未来物理删除须另行确认具体范围；本迁移不删任何记录。
 

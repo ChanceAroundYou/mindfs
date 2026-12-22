@@ -22,17 +22,17 @@ test("conflict revision parses numbers, numeric strings, and absent payloads", (
   assert.equal(workflowRunEditConflictRevision(undefined), undefined);
 });
 
-test("putWorkflowRunGraph sends PUT {revision, graph} to the workflow-run route", () => {
+test("putWorkflowRunGraph sends PUT {revision, graph} to the runflow route", () => {
   const src = read("src/services/task/runView.ts");
   assert.match(src, /export\s+async\s+function\s+putWorkflowRunGraph\s*\(/);
   assert.match(src, /method:\s*"PUT"/);
-  assert.match(src, /\/api\/tasks\/\$\{encodeURIComponent\(taskId\)\}\/workflow-run/);
+  assert.match(src, /\/api\/tasks\/\$\{encodeURIComponent\(taskId\)\}\/runflow/);
   assert.match(src, /appURL\(/);
   // body 走服务端契约：{revision, graph}（整数 revision + 完整 WorkflowDefinition）。
   assert.match(src, /JSON\.stringify\(\{\s*revision,\s*graph\s*\}\)/);
   assert.match(src, /root_id/);
   // 节点 id 透传（多节点路由），与 fetchWorkflowRun 同模式。
-  assert.match(src, /appURL\(`[^`]*workflow-run`,\s*params,\s*nodeId\)/);
+  assert.match(src, /appURL\(`[^`]*runflow`,\s*params,\s*nodeId\)/);
 });
 
 test("409 becomes a conflict error carrying current_revision when present", () => {

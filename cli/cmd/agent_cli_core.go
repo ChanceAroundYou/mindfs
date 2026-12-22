@@ -99,13 +99,13 @@ func consumeLeadingGlobalFlag(args []string, i int) (int, bool) {
 		return i + 1, true
 	case "--confirm":
 		return i + 1, true
-	case "--node", "--root", "--user", "--caller-token", "--addr", "--reason":
+	case "--node", "--root", "--user", "--operator-stdin", "--caller-token", "--addr", "--reason":
 		if i+1 < len(args) {
 			return i + 2, true
 		}
 		return i, false
 	}
-	for _, prefix := range []string{"--node=", "--root=", "--user=", "--caller-token=", "--addr=", "--reason="} {
+	for _, prefix := range []string{"--node=", "--root=", "--user=", "--operator-stdin=", "--caller-token=", "--addr=", "--reason="} {
 		if strings.HasPrefix(arg, prefix) {
 			return i + 1, true
 		}
@@ -114,6 +114,16 @@ func consumeLeadingGlobalFlag(args []string, i int) (int, bool) {
 }
 
 func extractAgentCLIGlobals(args []string) (agentCLIGlobals, []string, error) {
+	var operatorFlags, callerFlags int
+	record := func(g *agentCLIGlobals, key, val string) {
+		switch key {
+		case "--operator-stdin":
+			operatorFlags++
+		case "--caller-token":
+			callerFlags++
+		}
+		setAgentCLIGlobal(g, key, val)
+	}
 	var g agentCLIGlobals
 	rest := make([]string, 0, len(args))
 	for i := 0; i < len(args); i++ {
@@ -131,47 +141,24 @@ func extractAgentCLIGlobals(args []string) (agentCLIGlobals, []string, error) {
 			g.jsonSet, g.jsonVal = true, false
 		case "--confirm":
 			g.confirm = true
-		case "--node", "--root", "--user", "--caller-token", "--addr", "--reason":
+		case "--node", "--root", "--user", "--operator-stdin", "--caller-token", "--addr", "--reason":
 			if i+1 >= len(args) {
 				return g, nil, &agentUsageError{err: fmt.Errorf("flag %s requires a value", arg)}
 			}
 			i++
-			setAgentCLIGlobal(&g, arg, args[i])
+			record(&g, arg, args[i])
 		default:
 			if key, val, ok := splitLongFlagKV(arg); ok {
-				setAgentCLIGlobal(&g, key, val)
+				record(&g, key, val)
 			} else {
 				rest = append(rest, arg)
 			}
 		}
 	}
+	if operatorFlags > 0 && (operatorFlags != 1 || callerFlags > 0 || strings.TrimSpace(g.operator) == "") {
+		return g, nil, &agentUsageError{err: errors.New("--operator-stdin requires one nonempty username and cannot be combined with --caller-token")}
+	}
 	return g, rest, nil
-}
-
-func splitLongFlagKV(arg string) (string, string, bool) {
-	for _, key := range []string{"--node", "--root", "--user", "--caller-token", "--addr", "--reason"} {
-		if strings.HasPrefix(arg, key+"=") {
-			return key, arg[len(key)+1:], true
-		}
-	}
-	return "", "", false
-}
-
-func setAgentCLIGlobal(g *agentCLIGlobals, key, val string) {
-	switch key {
-	case "--node":
-		g.node = val
-	case "--root":
-		g.root = val
-	case "--user":
-		g.user = val
-	case "--caller-token":
-		g.callerToken = val
-	case "--addr":
-		g.addr = val
-	case "--reason":
-		g.reason = val
-	}
 }
 
 func agentCLIDispatch(args []string, stdout, stderr io.Writer, addrOverride, localToken, callerToken string, tty bool) (int, error) {
@@ -183,14 +170,21 @@ func agentCLIDispatch(args []string, stdout, stderr io.Writer, addrOverride, loc
 	if err != nil {
 		return agentCLIExitWithError(stderr, err), nil
 	}
-	// dispatch is a local validated entry: it must work for claude/codex even
-	// when no MindFS daemon is running, so it bypasses the gateway client.
+	// dispatch.Parse may read a prompt from stdin. Never give it the password pipe.
 	if verb == "dispatch" {
+		if globals.operator != "" {
+			return agentCLIExitWithError(stderr, &agentUsageError{err: errors.New("dispatch cannot use --operator-stdin")}), nil
+		}
 		return agentCLIRunDispatch(globals, rest, addrOverride, localToken, callerToken, tty, stdout, stderr), nil
 	}
 	client, err := newAgentCLIClient(addrOverride, localToken, callerToken, tty, globals)
 	if err != nil {
 		return agentCLIExitWithError(stderr, err), nil
+	}
+	if globals.operator != "" {
+		if err := client.readOperator(globals.operator, os.Stdin); err != nil {
+			return agentCLIExitWithError(stderr, err), nil
+		}
 	}
 	switch verb {
 	case "whoami":

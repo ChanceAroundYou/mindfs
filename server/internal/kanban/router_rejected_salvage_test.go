@@ -11,8 +11,9 @@ import (
 //
 // 现场（只读诊断报告 R4）：5 条 `ask_user must be the only action` 都是没有
 // 来源留言的结算/巡检回合，旧路径无处回落，模型写下的结论跟着动作一起消失，
-// 用户侧零可见。这里钉住两件事：结论要按正常回复落成可见活动，且必须有一条
-// 确定 ID 的系统说明解释「为什么这一轮只留下结论」。
+// 用户侧零可见。task_activities 退役后这里钉住两件事：结论不丢（决策动作承载、
+// 摘要按正常回复口径写入），且必须有一条确定 ID 的系统说明解释「为什么这一轮
+// 只留下结论」。
 //
 // 拒绝触发器原为运行期白名单（deliver）；白名单已按 2026-12-17 裁决移除，
 // 改用仍然成立的校验层拒绝：终态任务上的 complete_task。
@@ -45,42 +46,36 @@ func TestCoordinatorRejectedTurnKeepsVisibleSay(t *testing.T) {
 		t.Fatalf("rejected turn created runs: %d", len(runs))
 	}
 
-	activities, err := NewActivityStore(f.store.db).List(ctx, "task-1")
-	must(t, err, "List activities")
-	var say, notice *TaskActivity
-	for _, act := range activities {
-		switch {
-		case act.RouterDecisionID == decision.ID:
-			say = act
-		case act.ID == "route-rejected:"+decision.ID+":1":
-			notice = act
-		}
+	// task_activities 退役后：被拒回合的正文不再落第二份历史 —— 决策动作承载
+	// 模型写下的结论，task_activities 只留系统说明行。
+	if len(decision.Actions) == 0 || decision.Actions[0].Kind != RouterActionSay ||
+		decision.Actions[0].Body != "结论：两个节点都跑完了，只差最后一步合并。" {
+		t.Fatalf("the rejected turn dropped its text; actions = %+v", decision.Actions)
 	}
-	if say == nil {
-		t.Fatalf("the rejected turn dropped its text; activities = %+v", activities)
-	}
-	if say.Body != "结论：两个节点都跑完了，只差最后一步合并。" || say.Status != ActivityStatusCompleted {
-		t.Fatalf("salvaged say = status %q body %q", say.Status, say.Body)
-	}
+	assertNoDecisionReplyRows(t, f.store, "task-1", decision.ID)
+
+	// task_events 承载系统说明：确定性事件 ID 去重，正文/严重度在载荷里。
+	notice := findRouterNoteEvent(t, f.store, "task-1", "route-rejected:"+decision.ID+":1")
 	// S2 的批准口径是「按 summary 应用」：只进流不占摘要所有权的话，卡片会继续
 	// 停在节点原文上，被拒回合的结论仍然到不了用户眼前。
-	if say.Purpose != "summary" {
-		t.Fatalf("salvaged say purpose = %q, want summary", say.Purpose)
-	}
 	if task := f.task(t, "task-1"); task.ResultSummary != "结论：两个节点都跑完了，只差最后一步合并。" {
 		t.Fatalf("task result summary = %q, want the salvaged text", task.ResultSummary)
 	}
 	if notice == nil {
-		t.Fatalf("missing route-rejected notice; activities = %+v", activities)
+		t.Fatal("missing route-rejected notice event")
 	}
-	if notice.Type != ActivityTypeAttention || notice.Role != "system" || notice.Status != ActivityStatusCompleted {
-		t.Fatalf("notice = type %q role %q status %q", notice.Type, notice.Role, notice.Status)
+	if notice.Type != TaskEventRouterNote {
+		t.Fatalf("notice type = %q, want %q", notice.Type, TaskEventRouterNote)
 	}
-	if !strings.Contains(notice.Body, "complete_task is not allowed") {
-		t.Fatalf("notice body = %q, want the rejection reason", notice.Body)
+	if got := routerNoteSeverity(t, *notice); got != ActivitySeverityInfo {
+		t.Fatalf("notice severity = %q, want the neutral diagnostic level", got)
 	}
-	if !strings.Contains(notice.Body, "结论单独保留") {
-		t.Fatalf("notice body = %q, want it to point at the kept reply", notice.Body)
+	body := routerNoteBody(t, *notice)
+	if !strings.Contains(body, "complete_task is not allowed") {
+		t.Fatalf("notice body = %q, want the rejection reason", body)
+	}
+	if !strings.Contains(body, "结论单独保留") {
+		t.Fatalf("notice body = %q, want it to point at the kept reply", body)
 	}
 }
 
@@ -105,18 +100,11 @@ func TestCoordinatorRejectedTurnWithoutTextStillNotices(t *testing.T) {
 	if len(decisions) != 1 || decisions[0].Status != RouterDecisionRejected {
 		t.Fatalf("decisions = %+v, want one rejected decision", decisions)
 	}
-	activities, err := NewActivityStore(f.store.db).List(ctx, "task-1")
-	must(t, err, "List activities")
-	var notice *TaskActivity
-	for _, act := range activities {
-		if act.ID == "route-rejected:"+decisions[0].ID+":0" {
-			notice = act
-		}
-	}
+	notice := findRouterNoteEvent(t, f.store, "task-1", "route-rejected:"+decisions[0].ID+":0")
 	if notice == nil {
-		t.Fatalf("missing route-rejected notice; activities = %+v", activities)
+		t.Fatal("missing route-rejected notice event")
 	}
-	if !strings.Contains(notice.Body, "没有可保留的纯文本结论") {
-		t.Fatalf("notice body = %q", notice.Body)
+	if got := routerNoteBody(t, *notice); !strings.Contains(got, "没有可保留的纯文本结论") {
+		t.Fatalf("notice body = %q", got)
 	}
 }

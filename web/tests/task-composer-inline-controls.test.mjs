@@ -14,7 +14,7 @@ const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
 
 test("task composer keeps the normal conversation inline control group", () => {
   const promptEditor = read("src/components/editor/PromptEditor.tsx");
-  const activityInput = read("src/components/task/ActivityInput.tsx");
+  const messageInput = read("src/components/task/TaskMessageInput.tsx");
   const tokenEditor = read("src/components/editor/TokenEditor.tsx");
   const heightHook = read("src/components/action/useComposerEditorHeight.ts");
 
@@ -36,7 +36,7 @@ test("task composer keeps the normal conversation inline control group", () => {
   );
 
   // 旧的两套布局都删干净：独立控件行与自动增高都不许回来。
-  for (const src of [promptEditor, activityInput, tokenEditor]) {
+  for (const src of [promptEditor, messageInput, tokenEditor]) {
     assert.doesNotMatch(src, /controlRowBelow/);
     assert.doesNotMatch(src, /autoGrow/);
   }
@@ -48,7 +48,7 @@ test("task composer keeps the normal conversation inline control group", () => {
   assert.match(tokenEditor, /isSingleLine\s*\?\s*`\$\{12 \+ topInset\}px \$\{rightInset\}px 12px 14px`/);
 
   // 任务详情：Agent 选择器（有 agent 目录时）加宽单行右侧留位，避免文字压控件。
-  assert.match(activityInput, /extraControlsExtraInset=\{agents && agents\.length > 0 \? 34 : 0\}/);
-  assert.match(activityInput, /<AgentSelector/);
-  assert.match(activityInput, /<WorkflowSelector/);
+  assert.match(messageInput, /extraControlsExtraInset=\{agents && agents\.length > 0 \? 34 : 0\}/);
+  assert.match(messageInput, /<AgentSelector/);
+  assert.match(messageInput, /<WorkflowSelector/);
 });

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -103,101 +104,15 @@ func (f *fakeRouterAgent) lastRequest() (RouterAgentRequest, bool) {
 	return f.requests[len(f.requests)-1], true
 }
 
-func TestRouterShadowDoesNotMutateAndSnapshotsBriefBeforeDispatch(t *testing.T) {
-	ctx := context.Background()
-	f := setupActivityService(t)
-	svc, root := newTestService(t, &fakeRunner{})
-	store, err := svc.taskStore(root.ID)
-	if err != nil {
-		t.Fatalf("taskStore: %v", err)
+func TestRouterShadowRetainsUserInstruction(t *testing.T) {
+	f := newRouteFixture(t, RouterModeShadow)
+	user, reply, err := f.activity.CreateUserActivity(t.Context(), "task-1", "修复登录", CommentWorkflowChoiceEmpty, nil)
+	if !errors.Is(err, ErrRouterUnavailable) || user == nil || reply != nil {
+		t.Fatalf("shadow dispatched: %v %v", reply, err)
 	}
-	if _, err := store.CreateTask(ctx, Task{ID: "task-1", RootID: root.ID, Status: StatusPending}, TaskEvent{ID: "e1", TaskID: "task-1", Type: "created"}); err != nil {
-		t.Fatalf("CreateTask: %v", err)
-	}
-	// 复用同一批 workflow 数据：借助 ActivityService fixture 的 store 让推荐器有货。
-	activitySvc := NewActivityService(store, f.workflows, NewWorkflowRecommender(f.workflows, fakeWorkflowLLM{response: `{"workflow_id":"workflow-debug","reason":"测试","match_score":0.8}`}))
-	agent := &fakeRouterAgent{}
-	svc.SetRouterConfig(RouterConfig{Mode: RouterModeShadow, IdleClose: time.Hour})
-	svc.SetRouterAgent(agent)
-	router := svc.RouterServiceForRoot(root.ID)
-	t.Cleanup(router.Close)
-	activitySvc.SetRouter(router)
-
-	userAct, agentAct, err := activitySvc.CreateUserActivity(ctx, "task-1", "修复登录", CommentWorkflowChoiceEmpty, nil)
-	if err != nil {
-		t.Fatalf("CreateUserActivity: %v", err)
-	}
-	if agentAct == nil || agentAct.RunID == "" {
-		t.Fatalf("legacy dispatch did not create a run: %#v", agentAct)
-	}
-	// 行是 shadow 状态先插入、模型回合再把 Actions 写回；只等行数会在重负载下
-	// 抢到「刚插入、Actions 还没落盘」的中间态，必须等到动作真正写完。
-	waitForCondition(t, func() bool {
-		decisions, err := NewRouterStore(store.db).ListDecisions(ctx, "task-1", 10, time.Time{})
-		return err == nil && len(decisions) == 1 && len(decisions[0].Actions) == 1
-	})
-	decisions, err := NewRouterStore(store.db).ListDecisions(ctx, "task-1", 10, time.Time{})
-	if err != nil {
-		t.Fatalf("ListDecisions: %v", err)
-	}
-	decision := decisions[0]
-	if decision.Status != RouterDecisionShadow {
-		t.Fatalf("status = %q, want shadow (err=%q)", decision.Status, decision.Error)
-	}
-	if len(decision.Actions) != 1 || decision.Actions[0].Kind != RouterActionSay || decision.Actions[0].Body != "我先看看" {
-		t.Fatalf("actions = %#v", decision.Actions)
-	}
-	if decision.LegacyAction == nil || decision.LegacyAction.Kind != "workflow" || decision.LegacyAction.RunID != agentAct.RunID {
-		t.Fatalf("legacy action = %#v", decision.LegacyAction)
-	}
-	if decision.Agreement != RouterAgreementMismatch {
-		t.Fatalf("agreement = %q, want mismatch", decision.Agreement)
-	}
-	if decision.UserActivityID != userAct.ID || decision.PlaceholderActivityID != agentAct.ID {
-		t.Fatalf("decision links = %q / %q", decision.UserActivityID, decision.PlaceholderActivityID)
-	}
-	if decision.PromptTokens != 21 || decision.CompletionTokens != 7 {
-		t.Fatalf("tokens = %d/%d", decision.PromptTokens, decision.CompletionTokens)
-	}
-	if decision.RouterSessionKey != "router-test" {
-		t.Fatalf("router_session_key = %q, want router-test", decision.RouterSessionKey)
-	}
-
-	// brief 必须是 legacy 分发前的世界：此时还没有 Run。
-	var brief SituationBrief
-	if err := json.Unmarshal([]byte(decision.BriefJSON), &brief); err != nil {
-		t.Fatalf("decode brief: %v", err)
-	}
-	if brief.LatestRun != nil || brief.ActiveExecution != nil {
-		t.Fatalf("brief was taken after legacy dispatch: run=%#v active=%#v", brief.LatestRun, brief.ActiveExecution)
-	}
-	if brief.Trigger.UserMessage == nil || brief.Trigger.UserMessage.Body != "修复登录" {
-		t.Fatalf("brief trigger = %#v", brief.Trigger.UserMessage)
-	}
-
-	// shadow 不改用户可见数据：仍然只有一条 user + 一条 agent，一个 Run。
-	activities, err := NewActivityStore(store.db).ListIncludingHidden(ctx, "task-1")
-	if err != nil {
-		t.Fatalf("List activities: %v", err)
-	}
-	if len(activities) != 2 {
-		t.Fatalf("activities = %d, want 2 (shadow must not write activities)", len(activities))
-	}
-
-	// 同一 turn 再入队一次：唯一约束保证仍是一条决策。
-	router.Enqueue(RouterTrigger{
-		Kind: RouterTriggerUserMessage, TaskID: "task-1", RootID: root.ID,
-		UserActivityID: userAct.ID, PlaceholderID: agentAct.ID,
-		TurnID: "msg:" + userAct.ID, Brief: &brief,
-		LegacyAction: decision.LegacyAction,
-	})
-	time.Sleep(100 * time.Millisecond)
-	again, err := NewRouterStore(store.db).ListDecisions(ctx, "task-1", 10, time.Time{})
-	if err != nil {
-		t.Fatalf("ListDecisions again: %v", err)
-	}
-	if len(again) != 1 {
-		t.Fatalf("decisions after duplicate enqueue = %d, want 1", len(again))
+	rows, err := f.store.MessageQueue().ListPending(t.Context(), "task-1")
+	if err != nil || len(rows) != 1 || len(f.runs(t)) != 0 {
+		t.Fatalf("shadow pending=%v err=%v", rows, err)
 	}
 }
 
@@ -217,7 +132,7 @@ func TestRouterModeOffDoesNotTouchRouterTables(t *testing.T) {
 		t.Fatalf("mode=off must not create a Router lane: %#v", router)
 	}
 	activitySvc.SetRouter(nil)
-	if _, agentAct, err := activitySvc.CreateUserActivity(ctx, "task-1", "修复登录", CommentWorkflowChoiceEmpty, nil); err != nil || agentAct == nil || agentAct.RunID == "" {
+	if _, agentAct, err := activitySvc.CreateUserActivity(ctx, "task-1", "修复登录", CommentWorkflowChoiceEmpty, nil); !errors.Is(err, ErrRouterUnavailable) || agentAct != nil {
 		t.Fatalf("legacy path changed under mode=off: agent=%#v err=%v", agentAct, err)
 	}
 	var count int
@@ -274,10 +189,10 @@ func TestRouterValidateMatrix(t *testing.T) {
 		})
 	}
 
-	// 多个活动节点时 deliver 必须显式指定目标或广播，不做隐式选择。
+	// send_to_node 必须显式指定目标节点，不做隐式选择（deliver/广播已随计划 24 章退役）。
 	brief.ActiveExecution.CurrentNodes = []RouterBriefNode{{NodeID: "n1"}, {NodeID: "n2"}}
-	if err := validateRouterActions(brief, []RouterAction{{Kind: RouterActionDeliver, Body: "x", Seq: 0}}, config); err == nil || !strings.Contains(err.Error(), "node_id or broadcast") {
-		t.Fatalf("deliver with two active nodes: %v", err)
+	if err := validateRouterActions(brief, []RouterAction{{Kind: RouterActionSendToNode, Body: "x", Seq: 0}}, config); err == nil || !strings.Contains(err.Error(), "node_id") {
+		t.Fatalf("send_to_node without a target: %v", err)
 	}
 }
 

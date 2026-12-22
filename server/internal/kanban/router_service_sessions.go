@@ -149,3 +149,53 @@ func (rs *RouterService) sweepIdleOnce(idleClose time.Duration) {
 		gate.Unlock()
 	}
 }
+
+type routerModelTurnSetup struct {
+	sessionKey string
+	collector  *routerTurnCollector
+	env        *routerToolEnv
+	timeout    time.Duration
+}
+
+// prepareRouterModelTurn 统一普通留言与运行期事件/心跳回合的会话与工具环境
+// 装配。已有会话沿用；仅在没有可复用会话时才按 promptHash 重开。
+func (rs *RouterService) prepareRouterModelTurn(ctx context.Context, agent RouterAgent, rootID, taskID string, config RouterConfig, promptHash, existingSessionKey string, brief *SituationBrief) routerModelTurnSetup {
+	sessionKey := strings.TrimSpace(existingSessionKey)
+	if sessionKey == "" {
+		sessionKey = rs.prepareSessionKey(ctx, agent, rootID, taskID, config, promptHash)
+	}
+	collector := newRouterTurnCollector(config)
+	timeout := config.TurnTimeout
+	if timeout <= 0 {
+		timeout = defaultRouterTurnTimeout
+	}
+	return routerModelTurnSetup{
+		sessionKey: sessionKey,
+		collector:  collector,
+		env:        rs.newRouterToolEnv(brief, collector),
+		timeout:    timeout,
+	}
+}
+
+// recordRouterSessionFailure 把失败落到 Router 会话表，所有回合来源同一路径。
+func (rs *RouterService) recordRouterSessionFailure(ctx context.Context, config RouterConfig, promptHash, taskID, rootID, sessionKey, reason string) error {
+	if rs == nil || rs.store == nil || strings.TrimSpace(sessionKey) == "" {
+		return nil
+	}
+	return rs.store.UpsertSession(ctx, &RouterSessionRecord{
+		Scope: RouterScopeTask, OwnerID: taskID, RootID: rootID,
+		SessionKey: sessionKey, Agent: config.Agent, Model: config.Model, Effort: config.Effort,
+		PromptHash: promptHash, Status: RouterSessionFailed, LastError: reason, LastTurnAt: time.Now().UTC(),
+	})
+}
+
+// recordModelTurnFailure 把空回合/合成失败写入会话表，使下一次留言重新开会话
+// 恢复，而不是复用已经异常的那一条。
+func (rs *RouterService) recordModelTurnFailure(ctx context.Context, config RouterConfig, promptHash, taskID string, decision *RouterDecision, cause error) {
+	if rs == nil || decision == nil || cause == nil {
+		return
+	}
+	if err := rs.recordRouterSessionFailure(ctx, config, promptHash, taskID, decision.RootID, decision.RouterSessionKey, cause.Error()); err != nil {
+		log.Printf("[router] session.upsert.error task=%s err=%v", taskID, err)
+	}
+}

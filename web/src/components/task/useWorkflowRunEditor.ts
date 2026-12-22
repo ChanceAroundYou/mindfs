@@ -2,7 +2,7 @@
 // 暴露本地可编辑图、冻结集合、CAS 保存与冲突恢复。
 //
 // 为什么不用 useWorkflowDraftEditor：那是草稿生命周期（list/create/drafts API）。
-// run 模式只认 `PUT /api/tasks/{id}/workflow-run` 的整数 revision CAS，
+// run 模式只认 `PUT /api/tasks/{id}/runflow` 的整数 revision CAS，
 // 冲突时保留本地编辑、重拉 revision/run，让用户能带着新 revision 重试。
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -73,23 +73,18 @@ export type WorkflowRunEditor = {
   dismissConflict: () => void;
 };
 
-// /workflow-run/nodes 按 Run 分组返回；触发标记取当前 Run 自己的 NodeRun 行。
-// 防御：旧形状若把 node_id/loop_path 平铺在 runs 条目上，也照单全收。
-type RunMarkerEntry = WorkflowRunNodeRuns & { node_id?: string; loop_path?: string };
-
+// /runflow/nodes 按 Run 分组返回；触发标记只取当前 Run 自己的 runflow_nodes 行。
+// 旧「平铺在 runs 条目上」的形状已退出，不再兼容。
 function triggerMarkers(
-  runs: ReadonlyArray<RunMarkerEntry> | null | undefined,
+  runs: ReadonlyArray<WorkflowRunNodeRuns> | null | undefined,
   runId: string | undefined,
 ): WorkflowRunTriggerMarker[] {
   const markers: WorkflowRunTriggerMarker[] = [];
   for (const entry of runs ?? []) {
     if (!entry) continue;
     if (runId && entry.id !== runId) continue;
-    if (entry.node_id || entry.loop_path) {
-      markers.push({ node_id: entry.node_id, loop_path: entry.loop_path });
-    }
-    for (const nodeRun of entry.node_runs ?? []) {
-      markers.push({ node_id: nodeRun.node_id, loop_path: nodeRun.loop_path });
+    for (const nodeRun of entry.runflow_nodes ?? []) {
+      markers.push({ node_id: nodeRun.graph_node_id, loop_path: nodeRun.loop_path });
     }
   }
   return markers;
@@ -116,7 +111,7 @@ export function useWorkflowRunEditor(target: WorkflowRunEditorTarget): WorkflowR
       ]);
       setRun(payload);
       setRevision(payload.revision);
-      setMarkers(triggerMarkers(nodes.runs as ReadonlyArray<RunMarkerEntry> | null, payload.id));
+      setMarkers(triggerMarkers(nodes.runs, payload.id));
       setError("");
       return payload;
     } catch (e) {

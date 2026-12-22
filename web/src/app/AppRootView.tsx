@@ -23,6 +23,8 @@ import {
 import { copyText } from "../platform/clipboard";
 import { AppShell } from "../layout/AppShell";
 import { ControlSyncProvider } from "./ControlSyncProvider";
+import { PendingAsksProvider } from "./PendingAsksContext";
+import { GlobalPendingAskCenter } from "../components/ask/GlobalPendingAskCenter";
 import { ApkUpdatePrompt } from "../components/app/ApkUpdatePrompt";
 import { SyncConflictPanel } from "../components/app/SyncConflictPanel";
 import { SessionMaintenancePanel } from "../components/session/SessionMaintenancePanel";
@@ -141,6 +143,7 @@ export function AppRootView(props: AppRootViewProps) {
   } = view;
 
   return (
+    <PendingAsksProvider>
     <ControlSyncProvider>
     <>
       <AppShell
@@ -422,11 +425,13 @@ drawer={<
       agents={availableAgents}
       />
       <ApkUpdatePrompt />
+      <GlobalPendingAskCenter />
       <SyncConflictPanel />
       <SessionMaintenancePanel />
       <ToastContainer />
       <DialogHost />
     </>
     </ControlSyncProvider>
+    </PendingAsksProvider>
   );
 }

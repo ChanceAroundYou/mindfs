@@ -8,7 +8,9 @@ import type {
 // this bound only keeps an oversized Agent response out of the review state.
 export const WORKFLOW_AUTHORING_MAX_OPERATIONS = 200;
 
-export type WorkflowAuthoringScope = "create" | "draft" | "run";
+// Proposal scopes are Workflow-Draft only: Runflow editing is a single atomic
+// save (PUT /api/tasks/{id}/runflow), so it has no proposal stage.
+export type WorkflowAuthoringScope = "create" | "draft";
 
 export type WorkflowAuthoringTarget = {
   scope: WorkflowAuthoringScope;

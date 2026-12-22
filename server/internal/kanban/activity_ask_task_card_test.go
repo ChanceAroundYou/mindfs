@@ -51,7 +51,7 @@ func TestAnswerQuestionCardNotifiesTaskCard(t *testing.T) {
 	})
 
 	ctx := context.Background()
-	if _, _, err := h.f.activity.AnswerQuestionCard(ctx, "task-1", h.question.ID, map[string]string{"q_0": "A"}); err != nil {
+	if _, _, err := h.f.activity.AnswerQuestionCard(ctx, "task-1", h.ask.ID, map[string]string{"q_0": "A"}); err != nil {
 		t.Fatalf("AnswerQuestionCard: %v", err)
 	}
 
@@ -88,7 +88,7 @@ func TestAnswerQuestionCardBroadcastsRunning(t *testing.T) {
 	runner.mu.Unlock()
 
 	ctx := context.Background()
-	if _, _, err := h.f.activity.AnswerQuestionCard(ctx, "task-1", h.question.ID, map[string]string{"q_0": "A"}); err != nil {
+	if _, _, err := h.f.activity.AnswerQuestionCard(ctx, "task-1", h.ask.ID, map[string]string{"q_0": "A"}); err != nil {
 		t.Fatalf("AnswerQuestionCard: %v", err)
 	}
 

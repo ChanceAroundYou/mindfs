@@ -94,13 +94,14 @@ func TestTaskDBDeviceSingleFileIsolatesRoots(t *testing.T) {
 	}
 
 	// 同号跨 root 允许；同 root 同号被唯一索引拒绝。
-	legacyCols := `id, task_number, root_id, task_template_id, task_template_name, template_snapshot_json, create_worktree, worktree_branch_mode, current_stage_index, status, main_session_key, worktree_root_id, aux_ask_user_waiting, aux_has_plan, aux_has_todos, aux_has_task, created_at, updated_at, labels_json, task_stages_json, task_type`
+	// aux 徽标列已随 G-WTQ 退役，这里用现存的 conversation 列模拟历史行。
+	legacyCols := `id, task_number, root_id, task_template_id, task_template_name, template_snapshot_json, create_worktree, worktree_branch_mode, current_stage_index, status, main_session_key, worktree_root_id, created_at, updated_at, labels_json, task_stages_json, task_type`
 	if _, err := storeA.db.ExecContext(ctx,
-		`INSERT INTO tasks (`+legacyCols+`) VALUES ('dup', 1, 'rootA', '', '', '', 0, '', 0, 'pending', '', '', 0, 0, 0, 0, '', '', '', '[]', 'conversation')`); err == nil {
+		`INSERT INTO tasks (`+legacyCols+`) VALUES ('dup', 1, 'rootA', '', '', '', 0, '', 0, 'pending', '', '', '', '', '', '[]', 'conversation')`); err == nil {
 		t.Fatal("duplicate (root_id, task_number) must be rejected")
 	}
 	if _, err := storeA.db.ExecContext(ctx,
-		`INSERT INTO tasks (`+legacyCols+`) VALUES ('okdup', 1, 'rootC', '', '', '', 0, '', 0, 'pending', '', '', 0, 0, 0, 0, '', '', '', '[]', 'conversation')`); err != nil {
+		`INSERT INTO tasks (`+legacyCols+`) VALUES ('okdup', 1, 'rootC', '', '', '', 0, '', 0, 'pending', '', '', '', '', '', '[]', 'conversation')`); err != nil {
 		t.Fatalf("same number different root must be allowed: %v", err)
 	}
 

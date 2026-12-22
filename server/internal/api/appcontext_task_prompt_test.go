@@ -14,8 +14,9 @@ import (
 	"mindfs/server/internal/session"
 )
 
-// WP0: ask_user 是会话级事件，但用户要在任务对话里看到并回答。广播路径必须
-// 把它同步成任务活动；重复广播（SDK 两条路径/重放）只能有一张卡。
+// WP0: ask_user 是会话级事件，但用户要在任务待办里看到并回答。广播路径必须
+// 把它同步成统一待办（pending_asks 真值）；重复广播（SDK 两条路径/重放）只能
+// 有一条。task_activities 不再承载提问——对话真值是消息队列与 Router 转录。
 func TestBroadcastSessionUpdateRecordsTaskQuestion(t *testing.T) {
 	ctx := context.Background()
 	app, rootID := newWorkflowAdapterTestApp(t)
@@ -63,31 +64,22 @@ func TestBroadcastSessionUpdateRecordsTaskQuestion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetKanbanService: %v", err)
 	}
+	ask := pendingAskForTool(t, svc, rootID, created.Key, "tool-q")
+	if ask.Status != kanban.PendingAskStatusPending || ask.TaskID != "task-q" {
+		t.Fatalf("pending ask = %+v", ask)
+	}
+	if len(ask.Questions) != 1 || ask.Questions[0].Question != "继续执行吗？" || len(ask.Questions[0].Options) != 2 {
+		t.Fatalf("questions = %+v", ask.Questions)
+	}
+	// 提问不再落 task_activities：对话真值是消息队列，待办真值是 pending_asks。
 	activities, err := svc.ListTaskActivities(ctx, rootID, "task-q")
 	if err != nil {
 		t.Fatalf("ListTaskActivities: %v", err)
 	}
-	questions := make([]*kanban.TaskActivity, 0, 1)
 	for _, activity := range activities {
 		if activity.Type == kanban.ActivityTypeQuestion {
-			questions = append(questions, activity)
+			t.Fatalf("question activity must not be written: %#v", activity)
 		}
-	}
-	if len(questions) != 1 {
-		t.Fatalf("question activities = %d, want exactly 1", len(questions))
-	}
-	question := questions[0]
-	if question.Status != kanban.ActivityStatusWaitingUser {
-		t.Fatalf("question status = %q, want waiting_user", question.Status)
-	}
-	if question.SessionKey != created.Key || question.ToolUseID != "tool-q" {
-		t.Fatalf("question identity = session %q tool %q", question.SessionKey, question.ToolUseID)
-	}
-	if !strings.Contains(question.PayloadJSON, "继续执行吗？") {
-		t.Fatalf("question payload = %q, want the question text", question.PayloadJSON)
-	}
-	if question.Body == "" {
-		t.Fatal("question body is empty; task conversation would render a blank card")
 	}
 }
 
@@ -137,7 +129,7 @@ func TestBroadcastSessionUpdateIgnoresNonAskUserTools(t *testing.T) {
 }
 
 // 会话侧的 tool_call_update complete 可能先于用户答复到达（或这一轮被中断）。
-// 任务卡必须跟着收成 completed，但不能写 answers:null —— 迟到的真实答案还要能补。
+// 待办保持 pending 等迟到答案；不写 answers —— 迟到的真实答案还要能补。
 func TestBroadcastSessionUpdateCompletesTaskQuestionOnToolComplete(t *testing.T) {
 	ctx := context.Background()
 	app, rootID := newWorkflowAdapterTestApp(t)
@@ -183,29 +175,17 @@ func TestBroadcastSessionUpdateCompletesTaskQuestionOnToolComplete(t *testing.T)
 	if err != nil {
 		t.Fatalf("GetKanbanService: %v", err)
 	}
-	activities, err := svc.ListTaskActivities(ctx, rootID, "task-done")
-	if err != nil {
-		t.Fatalf("ListTaskActivities: %v", err)
+	pending := pendingAskForTool(t, svc, rootID, created.Key, "tool-done")
+	if pending.Status != kanban.PendingAskStatusPending {
+		t.Fatalf("pending ask after silent completion = %q, want pending (late answer must still land)", pending.Status)
 	}
-	var question *kanban.TaskActivity
-	for _, activity := range activities {
-		if activity.Type == kanban.ActivityTypeQuestion {
-			question = activity
-		}
-	}
-	if question == nil {
-		t.Fatal("question activity missing")
-	}
-	if question.Status != kanban.ActivityStatusCompleted {
-		t.Fatalf("question status = %q, want completed", question.Status)
-	}
-	if strings.Contains(question.PayloadJSON, `"answers"`) {
-		t.Fatalf("silent completion wrote answers: %q", question.PayloadJSON)
+	if len(pending.Answer.Values) != 0 {
+		t.Fatalf("silent completion wrote answers: %+v", pending.Answer)
 	}
 }
 
 // 任务卡/会话查看器提交答案时，任务对话里的同一张卡必须写回答案。
-func TestMarkTaskQuestionAnsweredUpdatesTaskCard(t *testing.T) {
+func TestMarkTaskQuestionAnsweredDeliversPendingAsk(t *testing.T) {
 	ctx := context.Background()
 	app, rootID := newWorkflowAdapterTestApp(t)
 	root, err := app.GetRoot(rootID)
@@ -246,32 +226,17 @@ func TestMarkTaskQuestionAnsweredUpdatesTaskCard(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetKanbanService: %v", err)
 	}
-	activities, err := svc.ListTaskActivities(ctx, rootID, "task-answer")
-	if err != nil {
-		t.Fatalf("ListTaskActivities: %v", err)
+	// 答案落在统一待办上（真值），不再写第二份任务对话历史。
+	pending := pendingAskForTool(t, svc, rootID, created.Key, "tool-answer")
+	if pending.Status != kanban.PendingAskStatusDelivered {
+		t.Fatalf("pending ask status = %q, want delivered", pending.Status)
 	}
-	var question *kanban.TaskActivity
-	for _, activity := range activities {
-		if activity.Type == kanban.ActivityTypeQuestion {
-			question = activity
-		}
-	}
-	if question == nil {
-		t.Fatal("question activity missing")
-	}
-	if question.Status != kanban.ActivityStatusCompleted || !strings.Contains(question.PayloadJSON, `"q_0":"继续"`) {
-		t.Fatalf("answered question = status %q payload %q", question.Status, question.PayloadJSON)
+	if got := pending.Answer.Values["q_0"].FreeText; got != "继续" {
+		t.Fatalf("answer = %q, want 继续", got)
 	}
 
-	// 答案只落在提问卡的 payload 里（卡片自己展示「你的答复」），不再补一条
-	// user_answer 镜像行 —— 那条行与卡片内容重复，现场看起来像多弹了一条消息。
 	// 随后的一轮结算仍要带 answered_question，Router 才知道「用户答复了」；
-	// 这个标记走内存信号，不依赖镜像行。
-	for _, activity := range activities {
-		if activity.Type == kanban.ActivityTypeUserAnswer {
-			t.Fatalf("user_answer mirror activity must not be created: %#v", activity)
-		}
-	}
+	// 这个标记走内存信号，不依赖提问卡。
 	if _, err := svc.SettleSessionTurn(ctx, rootID, kanban.TurnSettledInput{
 		SessionKey: created.Key, TurnID: "turn-answer", Excerpt: "按你的选择继续完成了。",
 	}); err != nil {
@@ -290,6 +255,20 @@ func TestMarkTaskQuestionAnsweredUpdatesTaskCard(t *testing.T) {
 	if !found {
 		t.Fatalf("turn_settled did not carry answered_question=true: %#v", events)
 	}
+}
+
+// pendingAskForTool 取某会话某工具调用的统一待办。
+func pendingAskForTool(t *testing.T, svc *kanban.Service, rootID, sessionKey, toolUseID string) kanban.PendingAsk {
+	t.Helper()
+	askStore, err := svc.PendingAskStoreForRoot(rootID)
+	if err != nil {
+		t.Fatalf("PendingAskStoreForRoot: %v", err)
+	}
+	ask, err := askStore.GetPendingAskByToolCall(context.Background(), sessionKey, toolUseID)
+	if err != nil {
+		t.Fatalf("GetPendingAskByToolCall %s/%s: %v", sessionKey, toolUseID, err)
+	}
+	return ask
 }
 
 // WS 回答成功后必须把同一张任务卡写回答案；漏掉这一句，任务对话会永远停在
@@ -319,8 +298,8 @@ func TestAnswerQuestionHandlerMarksTaskQuestionAnswered(t *testing.T) {
 	}
 }
 
-// 提问卡所在回合被取消/工具失败（tool_call_update failed）时，这张卡必须
-// 立刻退出 waiting_user：它已经不可能再被回答，继续挡着输入框只会让任务死锁。
+// 提问所在回合被取消/工具失败（tool_call_update failed）时，这条待办必须
+// 立刻退出等待态：它已经不可能再被回答，继续挡着任务输入框只会让任务死锁。
 func TestBroadcastSessionUpdateClosesTaskQuestionOnFailedTool(t *testing.T) {
 	app, rootID, sessionKey := newTaskQuestionTestApp(t, "task-failed")
 	app.BroadcastSessionUpdate(rootID, sessionKey, agenttypes.Event{
@@ -339,18 +318,14 @@ func TestBroadcastSessionUpdateClosesTaskQuestionOnFailedTool(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetKanbanService: %v", err)
 	}
-	activities, err := svc.ListTaskActivities(context.Background(), rootID, "task-failed")
-	if err != nil {
-		t.Fatalf("ListTaskActivities: %v", err)
-	}
-	question := findQuestionActivity(t, activities)
-	if question.Status != kanban.ActivityStatusCancelled {
-		t.Fatalf("question status = %q, want cancelled after a failed ask", question.Status)
+	ask := pendingAskForTool(t, svc, rootID, sessionKey, "tool-failed")
+	if ask.Status != kanban.PendingAskStatusCancelled {
+		t.Fatalf("pending ask status = %q, want cancelled after a failed ask", ask.Status)
 	}
 }
 
 // 回合终结是最后一道兜底：harness 取消回合时可能完全不发 tool update
-// （Codex 当前就是如此），只靠事件收口会留下永远 waiting 的卡。
+// （Codex 当前就是如此），只靠事件收口会留下永远等待的待办。
 func TestEndSessionTurnClosesStaleTaskQuestions(t *testing.T) {
 	app, rootID, sessionKey := newTaskQuestionTestApp(t, "task-turn-end")
 	app.BroadcastSessionUpdate(rootID, sessionKey, agenttypes.Event{
@@ -370,18 +345,15 @@ func TestEndSessionTurnClosesStaleTaskQuestions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetKanbanService: %v", err)
 	}
-	activities, err := svc.ListTaskActivities(context.Background(), rootID, "task-turn-end")
-	if err != nil {
-		t.Fatalf("ListTaskActivities: %v", err)
-	}
-	question := findQuestionActivity(t, activities)
-	if question.Status != kanban.ActivityStatusCancelled {
-		t.Fatalf("question status = %q, want cancelled after the turn ended", question.Status)
+	ask := pendingAskForTool(t, svc, rootID, sessionKey, "tool-stale")
+	if ask.Status != kanban.PendingAskStatusCancelled {
+		t.Fatalf("pending ask status = %q, want cancelled after the turn ended", ask.Status)
 	}
 }
 
-// 提问卡被回合终结收口时，任务行上的「等你回答」徽标也必须一起灭。徽标由 aux
-// 标志驱动，不随活动行状态变化：只收卡不清位，看板会一直挂着已失效的等待提示。
+// 提问卡被回合终结收口时，任务侧的「等你回答」真值源（pending_asks 里这条会话的
+// question 卡）也必须一起灭。G-WTQ 后任务行不再存 aux 徽标旗，徽标完全由
+// pending_asks 派生 —— 只收活动卡不关 PendingAsk，看板会一直挂着已失效的等待提示。
 func TestEndSessionTurnClearsAskUserWaitingFlag(t *testing.T) {
 	app, rootID, sessionKey := newTaskQuestionTestApp(t, "task-turn-flag")
 	app.BroadcastSessionUpdate(rootID, sessionKey, agenttypes.Event{
@@ -395,12 +367,18 @@ func TestEndSessionTurnClearsAskUserWaitingFlag(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetKanbanService: %v", err)
 	}
-	before, err := svc.GetTask(context.Background(), rootID, "task-turn-flag")
+	askStore, err := svc.PendingAskStoreForRoot(rootID)
 	if err != nil {
-		t.Fatalf("GetTask before turn end: %v", err)
+		t.Fatalf("PendingAskStoreForRoot: %v", err)
 	}
-	if !before.Task.AuxFlags.AskUserWaiting {
-		t.Fatal("AskUserWaiting = false before the turn ended, want true")
+	before, err := askStore.ListPendingAsks(context.Background(), kanban.PendingAskFilter{
+		RootID: rootID, TaskID: "task-turn-flag", SessionKey: sessionKey, Status: kanban.PendingAskStatusPending,
+	})
+	if err != nil {
+		t.Fatalf("ListPendingAsks before turn end: %v", err)
+	}
+	if len(before) == 0 {
+		t.Fatal("no pending ask before the turn ended, want the worker ask to be pending")
 	}
 
 	turnID := app.SetSessionPendingReply(rootID, sessionKey, "提问会话", "turn-flag")
@@ -409,12 +387,14 @@ func TestEndSessionTurnClearsAskUserWaitingFlag(t *testing.T) {
 	}
 	app.EndSessionTurn(rootID, sessionKey, "", turnID)
 
-	after, err := svc.GetTask(context.Background(), rootID, "task-turn-flag")
+	after, err := askStore.ListPendingAsks(context.Background(), kanban.PendingAskFilter{
+		RootID: rootID, TaskID: "task-turn-flag", SessionKey: sessionKey, Status: kanban.PendingAskStatusPending,
+	})
 	if err != nil {
-		t.Fatalf("GetTask after turn end: %v", err)
+		t.Fatalf("ListPendingAsks after turn end: %v", err)
 	}
-	if after.Task.AuxFlags.AskUserWaiting {
-		t.Fatal("AskUserWaiting = true after the turn closed the question, want false")
+	if len(after) > 0 {
+		t.Fatalf("pending asks = %d after the turn closed the question, want 0", len(after))
 	}
 }
 

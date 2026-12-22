@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-
 )
 
 // MarkProviderSwitch remembers that a Codex thread's history now spans two

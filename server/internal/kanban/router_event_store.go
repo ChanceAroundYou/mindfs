@@ -234,9 +234,9 @@ WHERE unique_key = ? AND kind = ? AND step_id = ''`,
 	return ev, true, nil
 }
 
-func gateWaitingPayload(nodeRun NodeRun) string {
+func gateWaitingPayload(runflowNode RunflowNode) string {
 	raw, err := json.Marshal(map[string]any{
-		"node_id": nodeRun.NodeID, "node_run_id": nodeRun.ID, "attempt": nodeRun.Attempt,
+		"node_id": runflowNode.NodeID, "node_run_id": runflowNode.ID, "execution_gen": runflowNode.ExecutionGen,
 	})
 	if err != nil {
 		return "{}"
@@ -244,11 +244,14 @@ func gateWaitingPayload(nodeRun NodeRun) string {
 	return string(raw)
 }
 
-func insertRouterGateDecisionStepTx(ctx context.Context, tx *sql.Tx, run *WorkflowRun, nodeRun NodeRun, decision, outputJSON, stamp string, now time.Time) error {
+func insertRouterGateDecisionStepTx(ctx context.Context, tx *sql.Tx, run *Runflow, runflowNode RunflowNode, decision, outputJSON, stamp string, now time.Time) error {
 	if tx == nil || run == nil {
 		return errors.New("workflow gate transaction and run required")
 	}
-	instanceKey, err := RouterEventInstanceKey(RouterEventGateWaiting, run.ID, nodeRun.ID, nodeRun.Attempt, now)
+	// gate_waiting 实例键用 execution_gen+1：首次等待（gen=0）与历史 attempt=1
+	// 的键连续；就地重排（gen 递增）后再次等待是新实例。与扫描器同口径。
+	seq := int(runflowNode.ExecutionGen) + 1
+	instanceKey, err := RouterEventInstanceKey(RouterEventGateWaiting, run.ID, runflowNode.ID, seq, now)
 	if err != nil {
 		return err
 	}
@@ -258,7 +261,7 @@ func insertRouterGateDecisionStepTx(ctx context.Context, tx *sql.Tx, run *Workfl
 		if err := tx.QueryRowContext(ctx, `SELECT root_id FROM tasks WHERE id=?`, run.TaskID).Scan(&rootID); err != nil {
 			return err
 		}
-		waitingAt := nodeRun.StartedAt.UTC()
+		waitingAt := runflowNode.StartedAt.UTC()
 		if waitingAt.IsZero() || !waitingAt.Before(now) {
 			waitingAt = now.UTC().Add(-time.Nanosecond)
 		}
@@ -266,10 +269,10 @@ func insertRouterGateDecisionStepTx(ctx context.Context, tx *sql.Tx, run *Workfl
 		waiting, _, err = InsertRouterEventTx(ctx, tx, RouterEvent{
 			RootID: rootID, TaskID: run.TaskID, RunID: run.ID, Kind: RouterEventGateWaiting,
 			InstanceKey: instanceKey, TurnID: routerEventTurnID(run.ID, RouterEventGateWaiting, instanceKey),
-			Attempt: nodeRun.Attempt, EventSchema: "router.v1", Category: "gate", Subtype: "waiting",
-			NodeID: nodeRun.NodeID, Agent: nodeRun.Agent, Model: nodeRun.Model,
-			Summary: "Human gate waiting", PayloadJSON: gateWaitingPayload(nodeRun),
-			StepID: stepID, StepKind: RouterStepKindGate, StepSeq: nodeRun.Attempt, CreatedAt: waitingAt,
+			EventSchema: "router.v1", Category: "gate", Subtype: "waiting",
+			NodeID: runflowNode.NodeID, Agent: runflowNode.Agent, Model: runflowNode.Model,
+			Summary: "Human gate waiting", PayloadJSON: gateWaitingPayload(runflowNode),
+			StepID: stepID, StepKind: RouterStepKindGate, StepSeq: seq, CreatedAt: waitingAt,
 		})
 	}
 	if err != nil {
@@ -289,9 +292,9 @@ func insertRouterGateDecisionStepTx(ctx context.Context, tx *sql.Tx, run *Workfl
 	}
 	ev := RouterEvent{
 		RootID: rootID, TaskID: run.TaskID, RunID: run.ID, Kind: RouterEventGateDecided,
-		InstanceKey: nodeRun.ID, TurnID: waiting.TurnID, Attempt: nodeRun.Attempt,
+		InstanceKey: runflowNode.ID, TurnID: waiting.TurnID,
 		EventSchema: waiting.EventSchema, Category: "gate", Subtype: subtype,
-		ParentEventID: waiting.ID, NodeID: nodeRun.NodeID, ExecutionSegment: waiting.ExecutionSegment,
+		ParentEventID: waiting.ID, NodeID: runflowNode.NodeID, ExecutionSegment: waiting.ExecutionSegment,
 		Agent: waiting.Agent, Model: waiting.Model, Trigger: waiting.Trigger,
 		Purpose: waiting.Purpose, Summary: "Human gate " + subtype, PayloadJSON: string(payload),
 		StepID: waiting.StepID, StepKind: RouterStepKindGate, StepSeq: waiting.StepSeq,

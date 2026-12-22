@@ -15,30 +15,17 @@ var ErrCommentConflict = errors.New("comment id conflict: different author or bo
 
 func (s *TaskStore) migrateComments() error {
 	// 建表语句集中在 schema.go：这里用最宽的 canonical 版本（task_activities 含
-	// root_id/status/...，continue_requests 含 A3 富列），不再各自写一份窄版本。
+	// root_id/status/...）。留言投递旧表（continue_requests / outbox_items）已随
+	// G-WTQ 退役，本步骤不再建它们；存量库的排空与 DROP 在 012-retire-outbox。
 	if _, err := s.db.Exec(schemaTaskActivitiesDDL); err != nil {
 		return err
 	}
-	if _, err := s.db.Exec(schemaOutboxDDL); err != nil {
+	if _, err := s.db.Exec(schemaNodeRunsDDL); err != nil {
 		return err
 	}
-	// WP-03 (A3) 的 Outbox 富列：A1 的 continue_requests 建表时还没有这些列，
-	// A3 的 service_outbox.go 只在自己 EnsureOutboxTables 里 CREATE TABLE IF NOT EXISTS，
-	// 两边表的列集互斥（A1: request_id 主键；A3: id 主键 + root_id/node_run_id/
-	// session_key/message/author/workflow_choice/prev_attempt_id），合并后必缺一列。
-	// 以 A1 的 request_id 主键为 canonical（G-KP 已发布），把 A3 的富列逐列 ALTER 补齐，
-	// 全部幂等（duplicate column name 忽略），存量行读作空串/默认值，与改造前行为一致。
-	// canonical 建表已含全部列；这段 ALTER 只服务由旧窄 DDL 建立的库。
+	// D13/Task 3 Activity 关联：agent_reply/attention 要能指回产生它的 Run/RunflowNode。
+	// 旧行与 legacy 留言留空串，读取端保持兼容。
 	alters := []string{
-		`ALTER TABLE continue_requests ADD COLUMN root_id TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE continue_requests ADD COLUMN node_run_id TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE continue_requests ADD COLUMN session_key TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE continue_requests ADD COLUMN message TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE continue_requests ADD COLUMN author TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE continue_requests ADD COLUMN workflow_choice TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE continue_requests ADD COLUMN prev_attempt_id TEXT NOT NULL DEFAULT ''`,
-		// D13/Task 3 Activity 关联：agent_reply/attention 要能指回产生它的 Run/NodeRun。
-		// 旧行与 legacy 留言留空串，读取端保持兼容。
 		`ALTER TABLE task_activities ADD COLUMN run_id TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE task_activities ADD COLUMN node_run_id TEXT NOT NULL DEFAULT ''`,
 	}
@@ -47,13 +34,7 @@ func (s *TaskStore) migrateComments() error {
 			return err
 		}
 	}
-	// A3 用 id 列做主键而 A1 用 request_id：给 id 列建唯一索引并非 schema 级主键，
-	// 只暴露一个可查投影 id = request_id（A3 测试/代码以 id 访问改为读 request_id）。
-	// 这里不引入 id 列：所有 A3 访问点已改成 request_id（见 service_outbox.go）。
-	//
-	// outbox_items/node_runs 是留言投递的持久投影；PostComment 在绑定事务里
-	// 直接写它，所以旧库也必须在迁移阶段建好，不能等到运行时才懒建。
-	return EnsureOutboxTables(context.Background(), s.db)
+	return nil
 }
 
 func normalizePostCommentInput(in PostCommentInput) (PostCommentInput, error) {
@@ -65,7 +46,7 @@ func normalizePostCommentInput(in PostCommentInput) (PostCommentInput, error) {
 	in.Type = strings.TrimSpace(in.Type)
 	in.WorkflowChoice = strings.TrimSpace(in.WorkflowChoice)
 	in.WorkflowVersionID = strings.TrimSpace(in.WorkflowVersionID)
-	in.ExpectedNodeRunID = strings.TrimSpace(in.ExpectedNodeRunID)
+	in.ExpectedRunflowNodeID = strings.TrimSpace(in.ExpectedRunflowNodeID)
 	if in.TaskID == "" {
 		return in, errors.New("task id required")
 	}
@@ -103,9 +84,8 @@ func (s *TaskStore) PostComment(ctx context.Context, in PostCommentInput) (TaskA
 		return TaskActivity{}, ContinueRequest{}, err
 	}
 	now := s.now().UTC()
-	nowStr := now.Format(time.RFC3339Nano)
 	status := ContinueRequestQueued
-	isTerminal := func(st string) bool { return st == StatusSuccess || st == StatusFail || st == StatusCancelled }
+	isTerminal := func(st string) bool { return isTerminalStatus(st) }
 	task, _ := s.GetTask(ctx, in.TaskID)
 	if isTerminal(task.Status) {
 		status = ContinueRequestBlocked
@@ -126,61 +106,61 @@ func (s *TaskStore) PostComment(ctx context.Context, in PostCommentInput) (TaskA
 		if err != nil {
 			return TaskActivity{}, ContinueRequest{}, err
 		}
-		var req ContinueRequest
-		req, scanErr := scanContinueRequest(tx.QueryRowContext(ctx,
-			`SELECT request_id, task_id, comment_id, status, node_run_id, session_key, created_at, updated_at FROM continue_requests WHERE task_id = ? AND comment_id = ?`,
-			in.TaskID, in.CommentID))
+		msg, scanErr := s.getCommentMessageTx(ctx, tx, in.TaskID, in.CommentID)
 		if scanErr != nil {
-			if errors.Is(scanErr, sql.ErrNoRows) {
-				// 旧行：补写请求。历史留言不重新判定绑定：绑定必须停在首次
-				// 提交那一刻，重试不得把它改投到后来启动的节点。
-				if err := insertContinueReq(ctx, tx, in.TaskID, in.CommentID, status, in.Body, in.Author, nowStr); err != nil {
-					return TaskActivity{}, ContinueRequest{}, err
-				}
-				if err := upsertCommentOutbox(ctx, tx, in.TaskID, in.CommentID, status, "", "", nowStr); err != nil {
-					return TaskActivity{}, ContinueRequest{}, err
-				}
-				req = ContinueRequest{RequestID: in.CommentID, TaskID: in.TaskID, CommentID: in.CommentID, Status: status, CreatedAt: now, UpdatedAt: now}
-				if err := tx.Commit(); err != nil {
-					return TaskActivity{}, ContinueRequest{}, err
-				}
-				return act, req, nil
+			// 旧行补写队列副本。历史留言不重新判定绑定：绑定必须停在首次
+			// 提交那一刻，重试不得把它改投到后来启动的节点。
+			if _, cerr := s.ensureCommentQueueRow(ctx, tx, in.TaskID, in.CommentID, in.Body); cerr != nil {
+				return TaskActivity{}, ContinueRequest{}, cerr
 			}
-			return TaskActivity{}, ContinueRequest{}, scanErr
+			if status == ContinueRequestBlocked {
+				if derr := blockCommentMessageTx(ctx, s, tx, in.TaskID, in.CommentID); derr != nil {
+					return TaskActivity{}, ContinueRequest{}, derr
+				}
+			}
+			req := ContinueRequest{RequestID: in.CommentID, TaskID: in.TaskID, CommentID: in.CommentID, Status: status, CreatedAt: now, UpdatedAt: now}
+			if err := tx.Commit(); err != nil {
+				return TaskActivity{}, ContinueRequest{}, err
+			}
+			return act, req, nil
 		}
-		// Binding is frozen at first submission. A retry naming a different
-		// target is an explicit conflict, never a silent rebind.
-		if e := strings.TrimSpace(in.ExpectedNodeRunID); e != "" && req.NodeRunID != "" && e != req.NodeRunID {
+		bound := commentQueueRunflowNodeIDTx(ctx, tx, msg)
+		if e := strings.TrimSpace(in.ExpectedRunflowNodeID); e != "" && msg.NodeID != "" && e != bound {
 			return TaskActivity{}, ContinueRequest{}, ErrCommentBindingConflict
+		}
+		req := ContinueRequest{
+			RequestID: in.CommentID, TaskID: in.TaskID, CommentID: in.CommentID,
+			Status: commentStatusFromState(msg.State), RunflowNodeID: bound, SessionKey: msg.TargetSessionKey,
+			CreatedAt: msg.CreatedAt, UpdatedAt: msg.CreatedAt,
 		}
 		if err := tx.Commit(); err != nil {
 			return TaskActivity{}, ContinueRequest{}, err
 		}
 		return act, req, nil
 	}
-	if err != sql.ErrNoRows {
+	if !errors.Is(err, sql.ErrNoRows) {
 		return TaskActivity{}, ContinueRequest{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO task_activities (id, task_id, type, author, role, body, workflow_choice, workflow_version_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		in.CommentID, in.TaskID, in.Type, in.Author, in.Role, in.Body, in.WorkflowChoice, in.WorkflowVersionID, nowStr); err != nil {
+		in.CommentID, in.TaskID, in.Type, in.Author, in.Role, in.Body, in.WorkflowChoice, in.WorkflowVersionID, now.Format(time.RFC3339Nano)); err != nil {
 		return TaskActivity{}, ContinueRequest{}, err
 	}
-	if err := insertContinueReq(ctx, tx, in.TaskID, in.CommentID, status, in.Body, in.Author, nowStr); err != nil {
+	if _, err := s.ensureCommentQueueRow(ctx, tx, in.TaskID, in.CommentID, in.Body); err != nil {
 		return TaskActivity{}, ContinueRequest{}, err
 	}
-	if err := upsertCommentOutbox(ctx, tx, in.TaskID, in.CommentID, status, "", "", nowStr); err != nil {
-		return TaskActivity{}, ContinueRequest{}, err
-	}
-	var req ContinueRequest
+	req := ContinueRequest{RequestID: in.CommentID, TaskID: in.TaskID, CommentID: in.CommentID, Status: status, CreatedAt: now, UpdatedAt: now}
 	if !isTerminal(task.Status) {
-		b, err := s.bindCommentInTx(ctx, tx, in.TaskID, in.CommentID, in.ExpectedNodeRunID)
+		b, err := s.bindCommentInTx(ctx, tx, in.TaskID, in.CommentID, in.ExpectedRunflowNodeID)
 		if err != nil {
 			return TaskActivity{}, ContinueRequest{}, err
 		}
 		req = ContinueRequest{RequestID: in.CommentID, TaskID: in.TaskID, CommentID: in.CommentID,
-			Status: b.Status, NodeRunID: b.NodeRunID, SessionKey: b.SessionKey, CreatedAt: now, UpdatedAt: now}
+			Status: b.Status, RunflowNodeID: b.RunflowNodeID, SessionKey: b.SessionKey, CreatedAt: now, UpdatedAt: now}
 	} else {
-		req = ContinueRequest{RequestID: in.CommentID, TaskID: in.TaskID, CommentID: in.CommentID, Status: status, CreatedAt: now, UpdatedAt: now}
+		// 终态任务上的留言标 blocked 留在队列里，不删行。
+		if err := blockCommentMessageTx(ctx, s, tx, in.TaskID, in.CommentID); err != nil {
+			return TaskActivity{}, ContinueRequest{}, err
+		}
 	}
 	act, err := scanActivity(tx, in.TaskID, in.CommentID)
 	if err != nil {
@@ -192,23 +172,6 @@ func (s *TaskStore) PostComment(ctx context.Context, in PostCommentInput) (TaskA
 	return act, req, nil
 }
 
-func insertContinueReq(ctx context.Context, tx *sql.Tx, taskID, commentID, status, message, author, nowStr string) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO continue_requests (request_id, task_id, comment_id, status, message, author, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, commentID, taskID, commentID, status, message, author, nowStr, nowStr)
-	return err
-}
-
-// upsertCommentOutbox keeps the durable delivery projection in step with the
-// canonical ContinueRequest. The outbox row is a copy, never a second truth:
-// status and binding always come from continue_requests.
-func upsertCommentOutbox(ctx context.Context, tx *sql.Tx, taskID, commentID, status, nodeRunID, sessionKey, nowStr string) error {
-	_, err := tx.ExecContext(ctx,
-		`INSERT INTO outbox_items(id,task_id,request_id,node_run_id,session_key,message,status,created_at,updated_at)
-		 VALUES(?,?,?,?,?,COALESCE((SELECT message FROM continue_requests WHERE task_id=? AND comment_id=?),''),?,?,?)
-		 ON CONFLICT(id) DO UPDATE SET node_run_id=excluded.node_run_id,session_key=excluded.session_key,message=excluded.message,status=excluded.status,updated_at=excluded.updated_at`,
-		"ob-"+commentID, taskID, commentID, nodeRunID, sessionKey, taskID, commentID, status, nowStr, nowStr)
-	return err
-}
-
 func parseTime(t time.Time) time.Time { return t }
 
 func scanActivity(q interface {
@@ -216,7 +179,7 @@ func scanActivity(q interface {
 }, taskID, id string) (TaskActivity, error) {
 	var a TaskActivity
 	var created string
-	err := q.QueryRowContext(context.Background(), `SELECT id, task_id, type, author, role, body, workflow_choice, workflow_version_id, severity, class, run_id, node_run_id, created_at FROM task_activities WHERE task_id = ? AND id = ?`, taskID, id).Scan(&a.ID, &a.TaskID, &a.Type, &a.Author, &a.Role, &a.Body, &a.WorkflowChoice, &a.WorkflowVersionID, &a.Severity, &a.Class, &a.RunID, &a.NodeRunID, &created)
+	err := q.QueryRowContext(context.Background(), `SELECT id, task_id, type, author, role, body, workflow_choice, workflow_version_id, severity, class, run_id, node_run_id, created_at FROM task_activities WHERE task_id = ? AND id = ?`, taskID, id).Scan(&a.ID, &a.TaskID, &a.Type, &a.Author, &a.Role, &a.Body, &a.WorkflowChoice, &a.WorkflowVersionID, &a.Severity, &a.Class, &a.RunID, &a.RunflowNodeID, &created)
 	if err != nil {
 		return TaskActivity{}, err
 	}
@@ -239,7 +202,7 @@ func (s *TaskStore) AppendTaskActivity(ctx context.Context, a TaskActivity) (Tas
 		a.CreatedAt = now
 	}
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO task_activities (id, task_id, type, author, role, body, workflow_choice, workflow_version_id, severity, class, run_id, node_run_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(task_id,id) DO NOTHING`,
-		a.ID, a.TaskID, a.Type, a.Author, a.Role, a.Body, a.WorkflowChoice, a.WorkflowVersionID, a.Severity, a.Class, a.RunID, a.NodeRunID, a.CreatedAt.Format(time.RFC3339Nano)); err != nil {
+		a.ID, a.TaskID, a.Type, a.Author, a.Role, a.Body, a.WorkflowChoice, a.WorkflowVersionID, a.Severity, a.Class, a.RunID, a.RunflowNodeID, a.CreatedAt.Format(time.RFC3339Nano)); err != nil {
 		return TaskActivity{}, err
 	}
 	return scanActivity(s.db, a.TaskID, a.ID)
@@ -255,7 +218,7 @@ func (s *TaskStore) ListActivities(ctx context.Context, taskID string) ([]TaskAc
 	for rows.Next() {
 		var a TaskActivity
 		var created string
-		if err := rows.Scan(&a.ID, &a.TaskID, &a.Type, &a.Author, &a.Role, &a.Body, &a.WorkflowChoice, &a.WorkflowVersionID, &a.Severity, &a.Class, &a.RunID, &a.NodeRunID, &created); err != nil {
+		if err := rows.Scan(&a.ID, &a.TaskID, &a.Type, &a.Author, &a.Role, &a.Body, &a.WorkflowChoice, &a.WorkflowVersionID, &a.Severity, &a.Class, &a.RunID, &a.RunflowNodeID, &created); err != nil {
 			return nil, err
 		}
 		a.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
@@ -264,19 +227,56 @@ func (s *TaskStore) ListActivities(ctx context.Context, taskID string) ([]TaskAc
 	return items, rows.Err()
 }
 
+// ListContinueRequests 按入队顺序列出某任务尚未消费的留言。它保留了旧名字与
+// ContinueRequest 形态，但数据来自 message_queue —— 旧投影表已退役。
 func (s *TaskStore) ListContinueRequests(ctx context.Context, taskID string) ([]ContinueRequest, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT request_id, task_id, comment_id, status, node_run_id, session_key, created_at, updated_at FROM continue_requests WHERE task_id = ? ORDER BY created_at ASC`, strings.TrimSpace(taskID))
+	taskID = strings.TrimSpace(taskID)
+	type row struct {
+		msgID, rowTaskID, key, state string
+		runID, nodeID, nodeRunID     string
+		version                      int64
+		sessionKey, created          string
+	}
+	var rows []row
+	// 先读完再解 attempt：游标没关就在同一个库上再查会把自己饿死。
+	qrows, err := s.db.QueryContext(ctx,
+		// 只列 node 通道：那是「投给某个节点」的留言。router 通道是 Router 自己的
+		// 收件箱，不是用户的留言历史。
+		`SELECT q.id, q.task_id, q.idempotency_key, q.state, q.runflow_id, q.node_id, q.node_run_id,
+		        q.binding_version, q.target_session_key, q.created_at
+		 FROM message_queue q WHERE q.task_id = ? AND q.target_kind = ? ORDER BY q.seq ASC, q.id ASC`,
+		taskID, MessageTargetNode)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	items := []ContinueRequest{}
-	for rows.Next() {
-		r, err := scanContinueRequest(rows)
-		if err != nil {
+	for qrows.Next() {
+		var r row
+		if err := qrows.Scan(&r.msgID, &r.rowTaskID, &r.key, &r.state, &r.runID, &r.nodeID, &r.nodeRunID,
+			&r.version, &r.sessionKey, &r.created); err != nil {
+			qrows.Close()
 			return nil, err
 		}
-		items = append(items, r)
+		rows = append(rows, r)
 	}
-	return items, rows.Err()
+	if err := qrows.Err(); err != nil {
+		qrows.Close()
+		return nil, err
+	}
+	qrows.Close()
+
+	items := make([]ContinueRequest, 0, len(rows))
+	for _, r := range rows {
+		at := parseDBTime(r.created)
+		items = append(items, ContinueRequest{
+			RequestID: r.msgID, TaskID: r.rowTaskID, CommentID: strings.TrimPrefix(r.key, "node:"),
+			Status: commentStatusFromState(MessageState(r.state)),
+			// RunflowNodeID 对外一直是一次 attempt 的 runflow_nodes.id。node_run_id
+			// 记着它；存量行没记才按图节点反查。
+			RunflowNodeID: commentQueueAttemptID(r.nodeRunID, func() string {
+				return commentQueueRunflowNodeTx(ctx, s.db, r.runID, r.nodeID, r.version, r.sessionKey)
+			}),
+			SessionKey: r.sessionKey, CreatedAt: at, UpdatedAt: at,
+		})
+	}
+	return items, nil
 }

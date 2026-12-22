@@ -18,10 +18,10 @@ const completionEvidenceIDPrefix = "completion-evidence:"
 // complete_task 的应用路径（Plan 2026-11-20 Task 5）。
 //
 // Router 的 complete_task 只是意图；这里在应用阶段重新求值完成契约：
-//   - 证据全部成立 → 复用 finishWorkflowRunByOperator 正式收尾（不新造收尾路径）；
+//   - 证据全部成立 → 复用 finishRunflowByOperator 正式收尾（不新造收尾路径）；
 //   - 证据不成立   → 任务原地不动，把缺口编号写成一条可见系统行。
 //
-// 求值只读任务库、NodeRun 行与磁盘，不读转录；重放按确定性 ID 幂等。
+// 求值只读任务库、RunflowNode 行与磁盘，不读转录；重放按确定性 ID 幂等。
 
 // CompletionApplier 是 ActivityService → Service 的应用端口。ActivityService 只
 // 负责路由动作，收尾要停 driver、冻结 Run、写事件，这些都在 Service 上。
@@ -100,8 +100,8 @@ func (s *Service) applyCompleteTask(ctx context.Context, store *TaskStore, task 
 // 决策可能重放，也可能在补做之后才应用，按当前 Run 求值会让新一轮的证据替旧
 // 决策背书（Review Focus 5）。action 显式绑定优先；老决策读 brief —— 事件回合
 // 只认 brief.Event.RunID，用户回合认当轮 LatestRun。
-func (s *Service) completionDecisionRun(ctx context.Context, store *TaskStore, task Task, decision RouterDecision, action RouterAction) (*WorkflowRun, error) {
-	current, hasCurrent, err := s.workflowRunForTask(ctx, store, task.ID)
+func (s *Service) completionDecisionRun(ctx context.Context, store *TaskStore, task Task, decision RouterDecision, action RouterAction) (*Runflow, error) {
+	current, hasCurrent, err := s.runflowForTask(ctx, store, task.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -150,10 +150,14 @@ func completionBriefRunIDOf(brief *SituationBrief) string {
 	return ""
 }
 
-// commitCompletion 正式收尾。工作流任务走 finishWorkflowRunByOperator（停 driver、
+// commitCompletion 正式收尾。工作流任务走 finishRunflowByOperator（停 driver、
 // 关 open 节点、写 run_completed、按操作员终态落任务状态）；直连任务只改任务状态。
-func (s *Service) commitCompletion(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, report CompletionReport, summary, decisionID string) error {
-	// 同一条决策重放：已经收过尾就什么都不做。系统行本身也按确定 ID 插入。
+//
+// 完成证据不再落 task_activities（G-WTQ 退役）：证据真值是 task_completions
+// 的结构化报告（ReportJSON）与任务 result_summary，卡片摘要也只呈现一次。
+// 存量库里的历史证据行原样保留（只读兼容），卡片查询仍按前缀排除它们。
+func (s *Service) commitCompletion(ctx context.Context, store *TaskStore, task Task, run *Runflow, report CompletionReport, summary, decisionID string) error {
+	// 同一条决策重放：已经收过尾就什么都不做。
 	repairsUsed := 0
 	verifierKey, verifierVerdict := "", ""
 	if existing, found, err := store.GetTaskCompletion(ctx, task.ID); err != nil {
@@ -166,29 +170,6 @@ func (s *Service) commitCompletion(ctx context.Context, store *TaskStore, task T
 		verifierKey, verifierVerdict = existing.VerifierKey, existing.VerifierVerdict
 	}
 
-	body := fmt.Sprintf("任务收尾：按完成契约核对，%d 项证据全部成立。\n%s", len(report.Items), summary)
-	if !report.Contract {
-		body = "任务收尾：" + summary
-	}
-	row := &TaskActivity{
-		ID:               completionEvidenceIDPrefix + decisionID,
-		TaskID:           task.ID,
-		RootID:           task.RootID,
-		Type:             ActivityTypeAttention,
-		Author:           "system",
-		Role:             "system",
-		Status:           ActivityStatusCompleted,
-		Severity:         ActivitySeverityInfo,
-		Class:            ActivityClassDiagnostic,
-		Body:             body,
-		RouterDecisionID: decisionID,
-	}
-	created, err := NewActivityStore(store.db).InsertOrIgnore(ctx, row)
-	if err != nil {
-		return err
-	}
-	s.broadcastWorkflowActivity(ctx, store, row, created, nil)
-
 	reason := summary
 	// 先落结果摘要，再改状态：setTaskStatus 会带着完整 detail 广播出去，
 	// 反过来的话推送里还是上一轮的旧摘要。
@@ -198,7 +179,7 @@ func (s *Service) commitCompletion(ctx context.Context, store *TaskStore, task T
 	var runID string
 	if run != nil {
 		runID = run.ID
-		if _, err := s.finishWorkflowRunByOperator(ctx, task.RootID, task.ID, StatusSuccess, "completed", WorkflowEventRunCompleted, reason); err != nil {
+		if _, err := s.finishRunflowByOperator(ctx, task.RootID, task.ID, StatusSuccess, "completed", WorkflowEventRunCompleted, reason); err != nil {
 			return err
 		}
 	} else {
@@ -229,7 +210,7 @@ func (s *Service) commitCompletion(ctx context.Context, store *TaskStore, task T
 // 每拒绝一次算用掉一轮自动补做（repairs_used+1）。还有余额就落一条去重的
 // completion_blocked 事件让 Router 补做；余额用尽就写一条可见系统行、把任务
 // 停在 waiting_user，不再产生同缺口的事件 —— 补做不是无限循环。
-func (s *Service) blockCompletion(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, report CompletionReport, decision RouterDecision) error {
+func (s *Service) blockCompletion(ctx context.Context, store *TaskStore, task Task, run *Runflow, report CompletionReport, decision RouterDecision) error {
 	gaps := completionGapLines(report)
 	runID := ""
 	if run != nil {
@@ -270,33 +251,17 @@ func (s *Service) blockCompletion(ctx context.Context, store *TaskStore, task Ta
 	if len(gaps) > 0 {
 		body += "\n" + strings.Join(gaps, "\n")
 	}
-	rowID := "completion-blocked:" + decision.ID
+	// 任务被停在这里等人处理：这是唯一该出卡片的完成提醒；细节由复核行折进
+	// 诊断。通知落结构化事件（task_events）而不是 task_activities：确定性 ID
+	// 保证同一条决策重放不多写，卡片刷新走 NotifyTaskCardChanged。
 	// 缺口还能自动补 = warning；补做次数用尽、只能等人 = error。
+	rowID := "completion-blocked:" + decision.ID
 	severity := ActivitySeverityWarning
 	if exhausted {
 		rowID = "completion-exhausted:" + decision.ID
 		severity = ActivitySeverityError
 	}
-	row := &TaskActivity{
-		ID:       rowID,
-		TaskID:   task.ID,
-		RootID:   task.RootID,
-		Type:     ActivityTypeAttention,
-		Author:   "system",
-		Role:     "system",
-		Status:   ActivityStatusCompleted,
-		Severity: severity,
-		// 任务被停在这里等人处理：这是唯一该出卡片的完成提醒；细节由复核行
-		// 折进诊断。
-		Class:            ActivityClassNeedsYou,
-		Body:             body,
-		RouterDecisionID: decision.ID,
-	}
-	created, err := NewActivityStore(store.db).InsertOrIgnore(ctx, row)
-	if err != nil {
-		return err
-	}
-	s.broadcastWorkflowActivity(ctx, store, row, created, nil)
+	s.noteCompletionSystemRow(ctx, store, task, rowID, body, decision.ID, severity, ActivityClassNeedsYou)
 
 	// 缺口没有任何可重试的节点（缺文件、审批没批、直连回合）：Router 补不了，
 	// 不能让它空转烧预算。确定性地停下等人，并写明原因。
@@ -308,9 +273,9 @@ func (s *Service) blockCompletion(ctx context.Context, store *TaskStore, task Ta
 	}
 
 	if exhausted {
-		// 任务停回待审核：补做不再自动发生，等用户回话。
-		if !isTerminalStatus(task.Status) && task.Status != StatusWaitingUser {
-			if err := store.UpdateTaskStatus(ctx, task.ID, StatusWaitingUser, false); err != nil {
+		// 任务停回 pending（待人处理）：补做不再自动发生，等用户回话。
+		if !isTerminalStatus(task.Status) && task.Status != StatusPending {
+			if err := store.UpdateTaskStatus(ctx, task.ID, StatusPending, false); err != nil {
 				return err
 			}
 		}
@@ -366,7 +331,7 @@ func completionReportJSON(report CompletionReport) string {
 // completionRecordCoversRound 判断已完成的记录是不是这一轮留下的。run 为空或记录
 // 里没有 run 时无从区分，按「是这一轮」处理 —— 守卫宁可多挡一次重放，也不能因为
 // 认不出轮次就把已收口的任务再结算一遍。
-func completionRecordCoversRound(existing TaskCompletion, run *WorkflowRun) bool {
+func completionRecordCoversRound(existing TaskCompletion, run *Runflow) bool {
 	if run == nil {
 		return true
 	}

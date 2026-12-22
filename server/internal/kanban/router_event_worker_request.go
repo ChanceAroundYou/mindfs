@@ -13,7 +13,7 @@ import (
 // what they want to do, against which target, and why they cannot self-manage.
 type WorkerRequestPayload struct {
 	WorkerSessionKey string         `json:"worker_session_key"`
-	NodeRunID        string         `json:"node_run_id,omitempty"`
+	RunflowNodeID    string         `json:"node_run_id,omitempty"`
 	RequestedAction  string         `json:"requested_action"`
 	Target           map[string]any `json:"target,omitempty"`
 	Params           map[string]any `json:"params,omitempty"`
@@ -26,8 +26,11 @@ func RouterEventWorkerRequestInstanceKey(requestID string) string {
 }
 
 // AppendWorkerRequestEvent persists a worker_request event (RunID may be empty
-// for direct-activity tasks), writes a visible system activity row, and wakes an
-// already-running coordinate router so the request is consumed immediately.
+// for direct-activity tasks) and wakes an already-running coordinate router so
+// the request is consumed immediately.
+//
+// router_events 就是这次升级的唯一真值：幂等由 instanceKey 唯一键保证，审计与
+// 唤醒证据都在同一条事件行上（payload/turn_id/created_at），不再另写活动影子行。
 func (s *Service) AppendWorkerRequestEvent(
 	ctx context.Context,
 	rootID, taskID, runID, userActivityID string,
@@ -55,7 +58,7 @@ func (s *Service) AppendWorkerRequestEvent(
 	}
 	now := time.Now().UTC()
 	instanceKey := RouterEventWorkerRequestInstanceKey(requestID)
-	event, inserted, err := NewRouterStore(store.db).InsertEvent(ctx, RouterEvent{
+	event, _, err := NewRouterStore(store.db).InsertEvent(ctx, RouterEvent{
 		ID:          newID("revt"),
 		RootID:      rootID,
 		TaskID:      taskID,
@@ -72,26 +75,6 @@ func (s *Service) AppendWorkerRequestEvent(
 	})
 	if err != nil {
 		return RouterEvent{}, err
-	}
-	if inserted {
-		body := "[Worker 升级请求] " + strings.TrimSpace(payload.RequestedAction)
-		if reason := strings.TrimSpace(payload.Reason); reason != "" {
-			body += ": " + reason
-		}
-		activity := &TaskActivity{
-			ID:         newID("act"),
-			TaskID:     taskID,
-			RootID:     rootID,
-			Type:       ActivityTypeSystemEvent,
-			Author:     "system",
-			Role:       "system",
-			Body:       body,
-			SessionKey: strings.TrimSpace(payload.WorkerSessionKey),
-			CreatedAt:  now,
-		}
-		if err := NewActivityStore(store.db).Insert(ctx, activity); err != nil {
-			return RouterEvent{}, err
-		}
 	}
 	s.wakeWorkerRequestRouter(rootID)
 	return event, nil
@@ -158,7 +141,9 @@ func BuildEventSituationBrief(ctx context.Context, store *TaskStore, event Route
 }
 
 // applyRouteCreateApproval turns a create_approval action into an L3 approval
-// card. It never executes the requested action itself.
+// card. It never executes the requested action itself. The approval ledger is
+// the visible record of the request (/api/approvals), so no activity shadow is
+// written next to it.
 func (s *ActivityService) applyRouteCreateApproval(
 	ctx context.Context,
 	decision *RouterDecision,
@@ -178,12 +163,13 @@ func (s *ActivityService) applyRouteCreateApproval(
 	rootID := strings.TrimSpace(task.RootID)
 	decisionID := ""
 	if decision != nil {
-		decisionID = strings.TrimSpace(decision.ID)
+		decisionID = routerApprovalKey(decision, action)
 		if rootID == "" {
 			rootID = strings.TrimSpace(decision.RootID)
 		}
 	}
-	approvalID, err := s.approvalCreator.CreateTaskApproval(ctx, TaskApprovalRequest{
+	// 审批账本（含 decisionID 回指 Router 决策）就是这次请求的可见记录。
+	if _, err := s.approvalCreator.CreateTaskApproval(ctx, TaskApprovalRequest{
 		OriginRootID: rootID,
 		OriginTaskID: task.ID,
 		CallerRole:   "router",
@@ -193,28 +179,10 @@ func (s *ActivityService) applyRouteCreateApproval(
 		Summary:      firstNonEmptyString(strings.TrimSpace(action.Summary), "router requests "+requested),
 		Reason:       strings.TrimSpace(action.Reason),
 		Payload:      action.ApprovalPayload,
+		Precondition: action.ApprovalPrecondition,
 		DecisionID:   decisionID,
-	})
-	if err != nil {
+	}); err != nil {
 		return err
-	}
-	if s.activities != nil {
-		body := "[待审批] " + requested + ": " + firstNonEmptyString(strings.TrimSpace(action.Summary), strings.TrimSpace(action.Reason))
-		if id := strings.TrimSpace(approvalID); id != "" {
-			body += " (approval_id=" + id + ")"
-		}
-		if err := s.activities.Insert(ctx, &TaskActivity{
-			ID:        newID("act"),
-			TaskID:    task.ID,
-			RootID:    rootID,
-			Type:      ActivityTypeSystemEvent,
-			Author:    "system",
-			Role:      "system",
-			Body:      body,
-			CreatedAt: time.Now().UTC(),
-		}); err != nil {
-			return err
-		}
 	}
 	return nil
 }
@@ -228,34 +196,40 @@ func firstNonEmptyString(values ...string) string {
 	return ""
 }
 
-// AppendWorkerAuditActivity records a visible audit row after a worker passes a
-// self-managed L2 write with --confirm --reason. The row lives in the task
-// activity stream so a human can see exactly what the worker changed and why.
-func (s *Service) AppendWorkerAuditActivity(
+// WorkerAuditEventType 是 worker 自管写操作的审计事件类型，落在 task_events 上。
+const WorkerAuditEventType = "worker_audit"
+
+// AppendWorkerAuditEvent records an audit entry after a worker passes a
+// self-managed L2 write with --confirm --reason. It lands in task_events — the
+// task timeline a human already reads via TaskDetail.Events — instead of the
+// retired activity stream, so the audit stays visible without a shadow row.
+func (s *Service) AppendWorkerAuditEvent(
 	ctx context.Context,
 	rootID, taskID, sessionKey, action, reason string,
-) (*TaskActivity, error) {
+) error {
 	taskID = strings.TrimSpace(taskID)
 	if taskID == "" {
-		return nil, errors.New("worker audit requires a task id")
+		return errors.New("worker audit requires a task id")
 	}
 	store, err := s.taskStore(rootID)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	audit := &TaskActivity{
-		ID:         newID("act"),
-		TaskID:     taskID,
-		RootID:     strings.TrimSpace(rootID),
-		Type:       ActivityTypeSystemEvent,
-		Author:     "system",
-		Role:       "system",
-		Body:       "[Worker 自管操作] " + strings.TrimSpace(action) + ": " + strings.TrimSpace(reason),
-		SessionKey: strings.TrimSpace(sessionKey),
-		CreatedAt:  time.Now().UTC(),
+	payload, err := json.Marshal(map[string]string{
+		"action":      strings.TrimSpace(action),
+		"reason":      strings.TrimSpace(reason),
+		"session_key": strings.TrimSpace(sessionKey),
+		"root_id":     strings.TrimSpace(rootID),
+		"actor":       "worker",
+	})
+	if err != nil {
+		return err
 	}
-	if err := NewActivityStore(store.db).Insert(ctx, audit); err != nil {
-		return nil, err
-	}
-	return audit, nil
+	return store.AddEvent(ctx, TaskEvent{
+		ID:        newID("tev"),
+		TaskID:    taskID,
+		Type:      WorkerAuditEventType,
+		Payload:   string(payload),
+		CreatedAt: time.Now().UTC(),
+	})
 }

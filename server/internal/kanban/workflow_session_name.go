@@ -13,16 +13,16 @@ import (
 //
 // 后缀由三部分组成，都可缺省：
 //   - nodeLabel：节点显示名，多节点工作流靠它区分；
-//   - runMarker：重试/循环轮次的短标记（见 WorkflowNodeRunMarker），同一条留言
+//   - runMarker：重试/循环轮次的短标记（见 RunflowNodeMarker），同一条留言
 //     把同一个节点又跑一遍时靠它区分；
 //   - userInput：触发这一轮 Run 的用户留言，同一节点跨轮靠它区分。
 //
 // 留言只取第一行并截断到 limit 个字符，避免侧栏名字变成一整段话。纯函数，
 // 不碰 store，便于单测。
-func WorkflowNodeSessionName(base, nodeLabel, userInput string, nodeRun NodeRun) string {
+func WorkflowNodeSessionName(base, nodeLabel, userInput string, runflowNode RunflowNode) string {
 	base = strings.TrimSpace(base)
 	label := strings.TrimSpace(nodeLabel)
-	marker := WorkflowNodeRunMarker(nodeRun)
+	marker := RunflowNodeMarker(runflowNode)
 	snippet := firstLineSnippet(userInput, 20)
 
 	parts := make([]string, 0, 3)
@@ -46,36 +46,17 @@ func WorkflowNodeSessionName(base, nodeLabel, userInput string, nodeRun NodeRun)
 	return base + " · " + suffix
 }
 
-// WorkflowRunSessionName 给「一轮工作流共用的那条会话」起名。
+// RunflowNodeMarker 给「同一条留言把同一个节点又跑一遍」一个短标记：
+// 唯一 Node 模型下重试就地重排唯一节点行、按计划不自动换会话（继续、恢复、
+// 重试都用当前 Session），节点名与触发留言同首次执行逐字相同 —— 这是设计，
+// 不是撞名；需要区分的是循环的每一轮迭代。
 //
-// 与节点会话名同源（任务名 / #N + 这轮留言片段），但不带节点名 —— 它不属于
-// 某个节点。留言为空时退回 base，保证名字永远非空。
-func WorkflowRunSessionName(base, userInput string) string {
-	base = strings.TrimSpace(base)
-	snippet := firstLineSnippet(userInput, 20)
-	if snippet == "" {
-		return base
-	}
-	if base == "" {
-		return snippet
-	}
-	return base + " · " + snippet
-}
-
-// WorkflowNodeRunMarker 给「同一条留言把同一个节点又跑一遍」一个短标记：
-// 重试会建 attempt+1 的 NodeRun（session_key 为空，per_node 策略于是又开一个
-// 新会话），循环每次迭代同理 —— 这两条路径的节点名与触发留言都和首次执行
-// 逐字相同，只有这个标记能把它们分开。
-//
-// 首次尝试（attempt<=1）与首轮迭代（iteration<=1）返回空串：普通执行的会话名
-// 保持干净，不因为「第一次」多出噪音。
-func WorkflowNodeRunMarker(nodeRun NodeRun) string {
+// 首轮迭代（iteration<=1）返回空串：普通执行的会话名保持干净，不因为「第一次」
+// 多出噪音。唯一节点模型没有 attempt，重试轮次由会话自身区分。
+func RunflowNodeMarker(runflowNode RunflowNode) string {
 	parts := make([]string, 0, 2)
-	if nodeRun.Iteration > 1 {
-		parts = append(parts, fmt.Sprintf("第%d轮", nodeRun.Iteration))
-	}
-	if nodeRun.Attempt > 1 {
-		parts = append(parts, fmt.Sprintf("第%d次", nodeRun.Attempt))
+	if runflowNode.Iteration > 1 {
+		parts = append(parts, fmt.Sprintf("第%d轮", runflowNode.Iteration))
 	}
 	return strings.Join(parts, " ")
 }

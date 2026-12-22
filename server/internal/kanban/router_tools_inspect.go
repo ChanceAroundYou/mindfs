@@ -24,7 +24,7 @@ func inspectNodeGraphStatus(ctx context.Context, store *TaskStore, target *Route
 	if store == nil {
 		return "", false
 	}
-	run, err := store.WorkflowRunByID(ctx, runID)
+	run, err := store.RunflowByID(ctx, runID)
 	if err != nil {
 		return "", false
 	}
@@ -34,18 +34,18 @@ func inspectNodeGraphStatus(ctx context.Context, store *TaskStore, target *Route
 	if status := run.NodeStates[nodeID]; status != "" {
 		return status, true
 	}
-	return NodeRunPending, true
+	return RunflowNodePending, true
 }
 
-// latestNodeRunOf 取某节点最近一次（attempt 最大）的顶层行。
-func latestNodeRunOf(nodes []NodeRun, nodeID string) (NodeRun, bool) {
-	var latest NodeRun
+// latestRunflowNodeOf 取某节点的顶层行（唯一节点模型下一个节点一行）。
+func latestRunflowNodeOf(nodes []RunflowNode, nodeID string) (RunflowNode, bool) {
+	var latest RunflowNode
 	found := false
 	for _, node := range nodes {
 		if node.NodeID != nodeID || node.LoopPath != "" {
 			continue
 		}
-		if !found || node.Attempt >= latest.Attempt {
+		if !found {
 			latest, found = node, true
 		}
 	}
@@ -154,7 +154,7 @@ func (e *routerToolEnv) inspectRun(ctx context.Context, runID, nodeID string) (s
 	} else if e.store != nil {
 		// 事件 brief 有意不展开 Run 摘要（它描述节点证据，不重写 Run 快照）：
 		// 这里按 ID 取，取不到就如实报错，不拿别的 Run 顶替。
-		run, err := e.store.WorkflowRunByID(ctx, targetRunID)
+		run, err := e.store.RunflowByID(ctx, targetRunID)
 		if err != nil {
 			return "", fmt.Errorf("load run %s: %w", targetRunID, err)
 		}
@@ -162,7 +162,7 @@ func (e *routerToolEnv) inspectRun(ctx context.Context, runID, nodeID string) (s
 		if taskErr != nil {
 			return "", fmt.Errorf("load task %s: %w", run.TaskID, taskErr)
 		}
-		nodes, _ := e.store.ListWorkflowNodeRuns(ctx, run.ID)
+		nodes, _ := e.store.ListRunflowNodes(ctx, run.ID)
 		runView = briefRun(ctx, e.store, run, task, nodes)
 	}
 	if runView != nil {
@@ -176,21 +176,20 @@ func (e *routerToolEnv) inspectRun(ctx context.Context, runID, nodeID string) (s
 		}
 	}
 	if e.store != nil && nodeID != "" {
-		if nodes, err := e.store.ListWorkflowNodeRuns(ctx, targetRunID); err == nil {
-			latest, ok := latestNodeRunOf(nodes, nodeID)
+		if nodes, err := e.store.ListRunflowNodes(ctx, targetRunID); err == nil {
+			latest, ok := latestRunflowNodeOf(nodes, nodeID)
 			if !ok {
 				// 还没跑过的节点也允许看：报它在图里的状态，而不是「不存在」。
 				status, inGraph := inspectNodeGraphStatus(ctx, e.store, runView, targetRunID, nodeID)
 				if !inGraph {
 					return "", fmt.Errorf("节点 %q 不在本轮 Run 里", nodeID)
 				}
-				payload["node"] = map[string]any{"node_id": nodeID, "status": status, "attempt": 0}
+				payload["node"] = map[string]any{"node_id": nodeID, "status": status}
 			} else {
 				payload["node"] = map[string]any{
 					"node_id":     latest.NodeID,
-					"attempt":     latest.Attempt,
 					"status":      latest.Status,
-					"summary":     truncateRouterText(nodeRunText(latest, "summary", "reason", "error"), inspectNodeExcerpt),
+					"summary":     truncateRouterText(runflowNodeText(latest, "summary", "reason", "error"), inspectNodeExcerpt),
 					"output":      latest.Output,
 					"session_key": latest.SessionKey,
 				}

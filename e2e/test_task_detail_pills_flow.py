@@ -22,6 +22,7 @@ run-timeline-drill-in.test.ts。
 
 from __future__ import annotations
 
+import datetime
 import json
 import sqlite3
 import urllib.request
@@ -34,7 +35,7 @@ BOARD_REFRESH = '[data-onboarding="task-refresh"]'
 VIEW_SWITCHER = '[data-onboarding="main-view-switcher"]'
 WORKSPACE = '[data-onboarding="workspace"]'
 PILLS = ".task-detail-execution"
-ACTIVITY_INPUT = '[data-testid="activity-input"]'
+COMPOSER = '[data-testid="task-message-input"]'
 EDITOR = ".token-editor-input"
 
 LONG_NAME = "胶囊流内布局验收任务（长对话）"
@@ -55,7 +56,7 @@ GEOM_JS = """
     body: rect(body),
     scroll: body ? {top: body.scrollTop, height: body.scrollHeight, client: body.clientHeight} : null,
     pills: rect(document.querySelector('.task-detail-execution')),
-    composer: rect(document.querySelector('[data-testid="activity-input"]')),
+    composer: rect(document.querySelector('[data-testid="task-message-input"]')),
   };
 }
 """
@@ -88,33 +89,30 @@ def _create_task(api_url: str, user_query: str, root_id: str, name: str) -> dict
     return task
 
 
-def _seed_activities(config_dir: Path, task_id: str, root_id: str, count: int = 14) -> None:
-    """直接往隔离实例的任务库塞活动行，把对话撑到两万多像素。
+def _seed_messages(config_dir: Path, task_id: str, root_id: str, count: int = 6) -> None:
+    """直接往隔离实例的任务库塞排队留言，把对话撑到上万像素。
 
+    旧版塞的是 `task_activities` 活动行，该表已随活动流退役；排队留言由
+    QueuedMessageList 渲染（whiteSpace: pre-wrap），单条 LONG_BODY 就够撑高度。
     没有比这更省的路：真跑十几轮 agent 不值得，而本用例要验的是布局，不是执行。
     """
     db = next(config_dir.rglob("task-kanban.db"))
     con = sqlite3.connect(db)
     try:
-        cols = [row[1] for row in con.execute("PRAGMA table_info(task_activities)")]
+        base = datetime.datetime(2026, 12, 22, 10, 0, 0, tzinfo=datetime.timezone.utc)
         for i in range(count):
-            row = {
-                "id": f"pills_flow_{i}",
-                "task_id": task_id,
-                "type": "user_message" if i % 2 == 0 else "agent_reply",
-                "author": "user" if i % 2 == 0 else "router",
-                "role": "user" if i % 2 == 0 else "assistant",
-                "body": f"第 {i} 条：\n\n{LONG_BODY}",
-                "root_id": root_id,
-                "status": "completed",
-                "summary": "",
-                "session_key": "",
-                "created_at": f"2026-11-21T10:{i:02d}:00Z",
-            }
-            row = {k: v for k, v in row.items() if k in cols}
             con.execute(
-                f"INSERT OR REPLACE INTO task_activities ({','.join(row)}) VALUES ({','.join('?' for _ in row)})",
-                list(row.values()),
+                "INSERT OR REPLACE INTO message_queue"
+                " (id, root_id, task_id, runflow_id, target_kind, node_id, node_run_id,"
+                "  target_session_key, binding_version, state, body, payload_json,"
+                "  idempotency_key, created_at)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,'','',?,?)",
+                (
+                    f"pills_flow_{i}", root_id, task_id, "", "router", "", "",
+                    "", 0, "queued", f"第 {i} 条：\n\n{LONG_BODY}",
+                    f"pills_flow_{i}",
+                    (base + datetime.timedelta(seconds=i)).isoformat(),
+                ),
             )
         con.commit()
     finally:
@@ -164,7 +162,7 @@ def test_mobile_long_conversation_pills_flow_with_content(
 ) -> None:
     root_id = str(project["id"])
     task = _create_task(api_url, user_query, root_id, LONG_NAME)
-    _seed_activities(config_dir, str(task["id"]), root_id)
+    _seed_messages(config_dir, str(task["id"]), root_id)
 
     page = authed_page
     page.set_viewport_size({"width": 390, "height": 844})
@@ -216,7 +214,7 @@ def test_mobile_typing_keeps_pills_below_composer(
 
     first = _geom(page)
     snaps = [first]
-    page.locator(f"{ACTIVITY_INPUT} {EDITOR}").first.click()
+    page.locator(f"{COMPOSER} {EDITOR}").first.click()
     for i in range(1, 9):
         page.keyboard.type(f"第{i}行")
         page.keyboard.press("Enter")

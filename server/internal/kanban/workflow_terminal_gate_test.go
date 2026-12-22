@@ -5,7 +5,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 )
 
 // 末端 human_gate 是 2026-11-19 用户裁定：审批只能出现在执行中间。
@@ -52,17 +51,17 @@ func TestCreateDraftRejectsTerminalHumanGate(t *testing.T) {
 	}
 }
 
-func TestAdvanceWorkflowRunAutoPassesTerminalHumanGate(t *testing.T) {
+func TestAdvanceRunflowAutoPassesTerminalHumanGate(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, _ := newWorkflowCommentFixture(t, "wf-auto-gate-task", "wf-auto-gate-run", terminalGateGraph())
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
-	gate, err := store.WorkflowNodeRunByKey(ctx, run.ID, "verify", "", 0, 1)
+	gate, err := store.RunflowNodeByKey(ctx, run.ID, "verify", "", 0)
 	if err != nil {
 		t.Fatalf("gate node run: %v", err)
 	}
-	if gate.Status != NodeRunSuccess {
+	if gate.Status != RunflowNodeSuccess {
 		t.Fatalf("terminal gate status = %q, want success", gate.Status)
 	}
 	if approved, _ := gate.Output["auto_approved"].(bool); !approved {
@@ -72,121 +71,115 @@ func TestAdvanceWorkflowRunAutoPassesTerminalHumanGate(t *testing.T) {
 	if _, err := NewActivityStore(store.db).Get(ctx, "wf:"+gate.ID+":human_waiting"); !errors.Is(err, ErrActivityNotFound) {
 		t.Fatalf("waiting activity err = %v, want none", err)
 	}
-	reloaded, err := store.WorkflowRunByID(ctx, run.ID)
+	reloaded, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
 		t.Fatalf("reload run: %v", err)
 	}
-	if reloaded.NodeStates["verify"] != NodeRunSuccess {
+	if reloaded.NodeStates["verify"] != RunflowNodeSuccess {
 		t.Fatalf("run projection = %#v, want verify success", reloaded.NodeStates)
 	}
 }
 
-// 旧版本已经停在 waiting_user 的末端 gate（#88 的 verify）必须在 driver 下一次
-// 推进时被兼容收尾，而不是继续挂着审批卡。
-func TestAdvanceWorkflowRunHealsParkedTerminalHumanGate(t *testing.T) {
+// 旧版本已经停在 pending（awaiting_approval）的末端 gate（#88 的 verify）必须在
+// driver 下一次推进时被兼容收尾，而不是继续挂着审批卡。
+func TestAdvanceRunflowHealsParkedTerminalHumanGate(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, _ := newWorkflowCommentFixture(t, "wf-parked-gate-task", "wf-parked-gate-run", terminalGateGraph())
 	node := terminalGateGraph().Nodes[0]
-	loading, err := store.WorkflowRunByID(ctx, run.ID)
+	loading, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
 		t.Fatalf("reload run: %v", err)
 	}
-	nr := workflowAttemptNodeRun(loading, node)
-	nr.Status = NodeRunWaitingUser
+	nr := workflowTopLevelNode(loading, node)
+	nr.Status = RunflowNodePending
+	nr.PendingReason = RunflowNodePendingReasonAwaitingApproval
 	nr.Output = map[string]any{"prompt": "验收"}
-	payload, err := marshalWorkflowJSON(map[string]any{
-		"prompt": "验收", "node_id": node.ID, "node_run_id": nr.ID,
-	})
-	if err != nil {
-		t.Fatalf("marshal gate payload: %v", err)
-	}
-	act := &TaskActivity{
-		ID: "wf:" + nr.ID + ":human_waiting", Type: ActivityTypeHumanGate,
-		Author: "system", Role: "system", Body: "等待你确认：验收",
-		Status: ActivityStatusWaitingUser, PayloadJSON: payload,
-	}
+	// 等待行的真值是节点状态 + human_waiting 事件；活动流已退役，不再物化 gate 卡。
 	if _, _, err := store.CommitWorkflowNodeTransition(ctx, loading, WorkflowNodeTransition{
-		NodeRun: nr, EventType: WorkflowEventHumanWaiting, Activity: act,
+		RunflowNode: nr, EventType: WorkflowEventHumanWaiting,
+		EventPayload: map[string]any{"prompt": "验收"},
 	}); err != nil {
 		t.Fatalf("park gate: %v", err)
 	}
 
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
-	healed, err := store.WorkflowNodeRunByKey(ctx, run.ID, "verify", "", 0, 1)
-	if err != nil || healed.Status != NodeRunSuccess {
+	healed, err := store.RunflowNodeByKey(ctx, run.ID, "verify", "", 0)
+	if err != nil || healed.Status != RunflowNodeSuccess {
 		t.Fatalf("healed gate = %#v err=%v, want success", healed, err)
 	}
-	card, err := NewActivityStore(store.db).Get(ctx, "wf:"+healed.ID+":human_waiting")
+	// 自愈的证据落在 runflow 事件上：auto_approved 标记说明这不是用户批的。
+	events, err := store.ListRunflowEvents(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("gate activity: %v", err)
+		t.Fatalf("ListRunflowEvents: %v", err)
 	}
-	if card.Status != ActivityStatusCompleted {
-		t.Fatalf("gate activity status = %q, want completed", card.Status)
+	found := false
+	for _, event := range events {
+		if event.Type != WorkflowEventNodeSucceeded || event.RunflowNodeID != healed.ID {
+			continue
+		}
+		if event.Payload["auto_approved"] == true {
+			found = true
+		}
 	}
-	if !strings.Contains(card.PayloadJSON, `"auto_approved":true`) {
-		t.Fatalf("gate payload = %s, want auto_approved marker", card.PayloadJSON)
+	if !found {
+		t.Fatalf("auto_approved node_succeeded event missing: %+v", events)
 	}
 }
 
-func TestHumanGateApproveCarriesNoteAsUserMessage(t *testing.T) {
+// 审批附言走任务对话留言：真值是 message_queue 里的一条 Router 目标消息，
+// task_activities 零行（新运行时不再落用户留言占位行）。
+func TestHumanGateApproveCarriesNoteAsTaskMessage(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, "wf-gate-note-task", "wf-gate-note-run", humanGateGraph())
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
 	if _, err := svc.ResolveWorkflowHumanGate(ctx, root.ID, run.TaskID, "gate", "approve", "", ""); err != nil {
 		t.Fatalf("approve without note: %v", err)
 	}
-	if got := userMessages(t, store, run.TaskID); len(got) != 0 {
-		t.Fatalf("empty note created %d user messages, want 0", len(got))
+	if got := gateNotes(t, store, run.TaskID); len(got) != 0 {
+		t.Fatalf("empty note queued %d messages, want 0", len(got))
 	}
 
 	store2, svc2, run2, root2 := newWorkflowCommentFixture(t, "wf-gate-note-task-2", "wf-gate-note-run-2", humanGateGraph())
-	if err := svc2.AdvanceWorkflowRun(ctx, store2, run2.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc2.AdvanceRunflow(ctx, store2, run2.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
 	note := "  顺便把 README 更新一下  "
 	if _, err := svc2.ResolveWorkflowHumanGate(ctx, root2.ID, run2.TaskID, "gate", "approve", "", note); err != nil {
 		t.Fatalf("approve with note: %v", err)
 	}
-	waitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	if err := svc2.WaitWorkflowRunIdle(waitCtx, root2.ID, run2.TaskID); err != nil {
-		t.Fatalf("WaitWorkflowRunIdle: %v", err)
-	}
-	notes := userMessages(t, store2, run2.TaskID)
+	notes := gateNotes(t, store2, run2.TaskID)
 	if len(notes) != 1 || notes[0].Body != "顺便把 README 更新一下" {
-		t.Fatalf("note rows = %#v, want one trimmed user message", notes)
+		t.Fatalf("queued notes = %#v, want one trimmed message", notes)
 	}
-	if notes[0].Status == ActivityStatusQueued {
-		t.Fatal("note stayed queued after the approved round settled: it never reached the next round")
+	if activities, err := NewActivityStore(store2.db).ListIncludingHidden(ctx, run2.TaskID); err != nil {
+		t.Fatalf("list activities: %v", err)
+	} else if len(activities) != 0 {
+		t.Fatalf("task_activities rows = %#v, want 0", activities)
 	}
 
 	store3, svc3, run3, root3 := newWorkflowCommentFixture(t, "wf-gate-note-task-3", "wf-gate-note-run-3", humanGateGraph())
-	if err := svc3.AdvanceWorkflowRun(ctx, store3, run3.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc3.AdvanceRunflow(ctx, store3, run3.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
 	if _, err := svc3.ResolveWorkflowHumanGate(ctx, root3.ID, run3.TaskID, "gate", "reject", "", "不要了"); err != nil {
 		t.Fatalf("reject with note: %v", err)
 	}
-	if got := userMessages(t, store3, run3.TaskID); len(got) != 0 {
-		t.Fatalf("reject created %d note messages, want 0", len(got))
+	if got := gateNotes(t, store3, run3.TaskID); len(got) != 0 {
+		t.Fatalf("reject queued %d note messages, want 0", len(got))
 	}
 }
 
-func userMessages(t *testing.T, store *TaskStore, taskID string) []*TaskActivity {
+func gateNotes(t *testing.T, store *TaskStore, taskID string) []QueuedMessage {
 	t.Helper()
-	activities, err := NewActivityStore(store.db).List(context.Background(), taskID)
+	messages, err := store.MessageQueue().ListPendingForTarget(context.Background(), MessageTarget{
+		TaskID: taskID, Kind: MessageTargetRouter,
+	})
 	if err != nil {
-		t.Fatalf("list activities: %v", err)
+		t.Fatalf("list queued notes: %v", err)
 	}
-	var out []*TaskActivity
-	for _, act := range activities {
-		if act.Type == ActivityTypeUserMessage && act.Role == RoleUser {
-			out = append(out, act)
-		}
-	}
-	return out
+	return messages
 }

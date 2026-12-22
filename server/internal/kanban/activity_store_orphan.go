@@ -11,6 +11,9 @@ import (
 // 这一组查询只服务「重启后没人推进的直连回复」：run_id 为空、仍停在
 // pending/running 的 agent 回复。绑定到 workflow run 的回复走 Run 侧结算
 // （settleWorkflowReplyUnknown），两条路径按 run_id 分工，互不重叠。
+//
+// 兼容（旧运行时，G-WTQ 已退役）：新运行时不再创建 AgentReply 回复行，本组
+// 查询只会命中历史遗留行；这是有门的兼容收口，不是新运行时的存活判据。
 
 // ListOrphanDirectReplies 返回所有 run_id 为空、仍停在 pending/running 的回复行。
 // 是否真的无人推进要由调用方用会话活跃位判定 —— 这里只回答「谁是候选」。

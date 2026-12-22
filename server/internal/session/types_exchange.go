@@ -23,7 +23,6 @@ type ExchangeSender struct {
 	ReplyMode      string `json:"reply_mode,omitempty"`
 }
 
-
 // ExchangeHasLiveSignature 报告这一行是否带「实时路径」独有字段。
 // 老数据（2026-09 之前）没有 source 标注，只能靠这些字段认：转录导入器写行时
 // mode / effort / fast_service 恒为空串、model_display_name 与 token_usage 也不填，

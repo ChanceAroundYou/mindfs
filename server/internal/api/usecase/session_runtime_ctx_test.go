@@ -236,21 +236,21 @@ func TestRouterSessionDoesNotReceiveUserRuntimePreamble(t *testing.T) {
 	}
 }
 
-func TestBuildRuntimePreambleIncludesNodeRunIDAndWhoami(t *testing.T) {
+func TestBuildRuntimePreambleIncludesRunflowNodeIDAndWhoami(t *testing.T) {
 	id := agentgw.CallerIdentity{
-		UserID:     "u1",
-		NodeName:   "home",
-		RootID:     "mindfs",
-		SessionKey: "s-run",
-		TaskID:     "task_42",
-		NodeRunID:  "nr_7",
-		Role:       agentgw.RoleWorker,
+		UserID:        "u1",
+		NodeName:      "home",
+		RootID:        "mindfs",
+		SessionKey:    "s-run",
+		TaskID:        "task_42",
+		RunflowNodeID: "nr_7",
+		Role:          agentgw.RoleWorker,
 	}
 	got := BuildRuntimePreamble(id, "tok-nr", "/opt/mindfs/skills", "")
 	if lines := nonEmptyLines(got); len(lines) > 12 {
 		t.Fatalf("preamble has %d lines, want <= 12:\n%s", len(lines), got)
 	}
-	for _, want := range []string{"node_run_id=nr_7", "mindfs whoami", "mindfs skill show"} {
+	for _, want := range []string{"node_id=nr_7", "mindfs whoami", "mindfs skill show"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("preamble missing %q:\n%s", want, got)
 		}

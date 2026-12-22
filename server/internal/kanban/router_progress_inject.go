@@ -36,17 +36,17 @@ func (rs *RouterService) attachNodeProgress(ctx context.Context, store *TaskStor
 	if runID == "" {
 		return
 	}
-	nodeRuns, err := store.ListWorkflowNodeRuns(ctx, runID)
+	runflowNodes, err := store.ListRunflowNodes(ctx, runID)
 	if err != nil {
 		return
 	}
-	// 每个被监管的节点行按 NodeRunID 精确匹配：监管块里 state.NodeRunID 即
+	// 每个被监管的节点行按 RunflowNodeID 精确匹配：监管块里 state.RunflowNodeID 即
 	// 该行行号，会话键从行上取。不再按节点取最新尝试——若监管块落的是旧
 	// 尝试、节点已有更新尝试，旧转录正是要看的现场。
-	sessionByNodeRun := make(map[string]string, len(nodeRuns))
-	for _, nr := range nodeRuns {
+	sessionByRunflowNode := make(map[string]string, len(runflowNodes))
+	for _, nr := range runflowNodes {
 		if strings.TrimSpace(nr.SessionKey) != "" {
-			sessionByNodeRun[nr.ID] = nr.SessionKey
+			sessionByRunflowNode[nr.ID] = nr.SessionKey
 		}
 	}
 	obs := brief.Supervision
@@ -54,7 +54,7 @@ func (rs *RouterService) attachNodeProgress(ctx context.Context, store *TaskStor
 	for gi := range groups {
 		for i := range groups[gi] {
 			state := &groups[gi][i]
-			sessionKey := sessionByNodeRun[state.NodeRunID]
+			sessionKey := sessionByRunflowNode[state.RunflowNodeID]
 			if strings.TrimSpace(sessionKey) == "" {
 				continue
 			}
@@ -158,19 +158,65 @@ func assertsTranscriptRead(body string) bool {
 	return false
 }
 
-// attachPendingQuestion 给 brief 挂上任务里仍开着的 Router 提问卡投影。
-// buildSituationBrief 已经按同一次 List 挂过一遍；这里覆盖预置 brief
-// （coordinate 事件快照）——事件快照生产时点与决策时点的 open 卡状态
-// 可能已经变了，必须按决策时点重查。
+// attachPendingQuestion 给 brief 挂上任务里仍开着的 Router 提问投影。真值是
+// Router 提问待办（pending_asks，source=router）。这里覆盖预置 brief
+// （coordinate 事件快照）——事件快照生产时点与决策时点的 open 提问状态可能
+// 已经变了，必须按决策时点重查。
 func (rs *RouterService) attachPendingQuestion(ctx context.Context, store *TaskStore, brief *SituationBrief) {
 	if rs == nil || brief == nil || store == nil || strings.TrimSpace(brief.Task.ID) == "" {
 		return
 	}
-	items, err := NewActivityStore(store.db).List(ctx, brief.Task.ID)
+	if ask, err := oldestOpenRouterQuestionAsk(ctx, store, brief.Task.ID); err == nil && ask != nil {
+		question := RouterBriefPendingQuestion{AskID: ask.ID}
+		if len(ask.Questions) > 0 {
+			question.Question = ask.Questions[0].Question
+			if len(ask.Questions[0].Options) > 0 {
+				question.Options = map[string][]string{}
+				for _, option := range ask.Questions[0].Options {
+					question.Options["q_0"] = append(question.Options["q_0"], option.Label)
+				}
+			}
+		}
+		brief.PendingQuestion = &question
+	}
+	asks, err := NewPendingAskStore(store.db).ListOpenPendingAsks(ctx, PendingAskFilter{
+		TaskID: brief.Task.ID, Kind: PendingAskKindQuestion,
+	})
 	if err != nil {
 		return
 	}
-	brief.PendingQuestion = briefPendingQuestion(items)
+	out := make([]RouterBriefPendingAsk, 0, len(asks))
+	for _, ask := range asks {
+		if ask.Source == PendingAskSourceRouter {
+			continue
+		}
+		if ask.Status != PendingAskStatusPending && ask.Status != PendingAskStatusAnswering {
+			continue
+		}
+		out = append(out, RouterBriefPendingAsk{
+			AskID: ask.ID, TaskID: ask.TaskID, RunflowID: ask.RunflowID,
+			NodeID: ask.NodeID, Source: string(ask.Source), Status: string(ask.Status),
+			Questions: ask.Questions,
+		})
+	}
+	brief.PendingAsks = out
+}
+
+// oldestOpenRouterQuestionAsk 取任务里最早一条仍开着的 Router 提问待办；
+// 没有则返回 nil（提问卡真值已迁到 pending_asks）。
+func oldestOpenRouterQuestionAsk(ctx context.Context, store *TaskStore, taskID string) (*PendingAsk, error) {
+	asks, err := NewPendingAskStore(store.db).ListOpenPendingAsks(ctx, PendingAskFilter{
+		TaskID: taskID, Kind: PendingAskKindQuestion, Source: PendingAskSourceRouter,
+	})
+	if err != nil {
+		return nil, err
+	}
+	for i := range asks {
+		if asks[i].Status == PendingAskStatusPending || asks[i].Status == PendingAskStatusAnswering {
+			return &asks[i], nil
+		}
+	}
+	return nil, nil
 }
 
 // transcriptEvidence 报告本回合是否有转录证据：brief 注入过进度，或回合内

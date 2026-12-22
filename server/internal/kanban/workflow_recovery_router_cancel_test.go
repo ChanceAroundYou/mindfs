@@ -25,14 +25,14 @@ func TestStartupRecoveryReplaysInterruptedRouterCancelRun(t *testing.T) {
 	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
 	// 第一遍取消已经把行改成 cancelled 并落了 node_cancelled 事件，run_cancelled
 	// 也写进了账本 —— 然后进程死在写投影之前。
-	if _, err := store.CancelWorkflowNodeRun(ctx, nr, "router_cancel_run"); err != nil {
-		t.Fatalf("CancelWorkflowNodeRun: %v", err)
+	if _, err := store.CancelRunflowNode(ctx, nr, "router_cancel_run"); err != nil {
+		t.Fatalf("CancelRunflowNode: %v", err)
 	}
-	if _, err := store.AppendWorkflowRunEvent(ctx, WorkflowRunEvent{
+	if _, err := store.AppendRunflowEvent(ctx, RunflowEvent{
 		RunID: run.ID, Type: WorkflowEventRunCancelled,
 		Payload: map[string]any{"reason": "router_cancel_run"},
 	}); err != nil {
-		t.Fatalf("AppendWorkflowRunEvent: %v", err)
+		t.Fatalf("AppendRunflowEvent: %v", err)
 	}
 	if err := store.UpdateTaskStatus(ctx, "task-cancel", StatusRunning, false); err != nil {
 		t.Fatalf("UpdateTaskStatus: %v", err)
@@ -49,12 +49,12 @@ func TestStartupRecoveryReplaysInterruptedRouterCancelRun(t *testing.T) {
 		t.Fatalf("RecoverOnStartupForRoot: %v", err)
 	}
 
-	reloaded, err := store.WorkflowRunByID(ctx, run.ID)
+	reloaded, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	for _, id := range []string{"execute", "verify"} {
-		if got := reloaded.NodeStates[id]; got != NodeRunCancelled {
+		if got := reloaded.NodeStates[id]; got != RunflowNodeCancelled {
 			t.Fatalf("node %s projection = %q, want cancelled (states=%v)", id, got, reloaded.NodeStates)
 		}
 	}
@@ -62,7 +62,7 @@ func TestStartupRecoveryReplaysInterruptedRouterCancelRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if task.Status != StatusWaitingUser {
+	if task.Status != StatusPending {
 		t.Fatalf("task status = %q, want waiting_user", task.Status)
 	}
 	activity, err := acts.Get(ctx, "act-cancel")
@@ -74,16 +74,16 @@ func TestStartupRecoveryReplaysInterruptedRouterCancelRun(t *testing.T) {
 	}
 
 	// 幂等：同一状态再启动一次，不得新增取消事件、也不得改任务状态。
-	before, err := store.ListWorkflowRunEvents(ctx, run.ID)
+	before, err := store.ListRunflowEvents(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowRunEvents: %v", err)
+		t.Fatalf("ListRunflowEvents: %v", err)
 	}
 	if _, err := svc.RecoverOnStartupForRoot(ctx, root.ID, fakeSessionProbe{found: true, resumable: false}); err != nil {
 		t.Fatalf("second RecoverOnStartupForRoot: %v", err)
 	}
-	after, err := store.ListWorkflowRunEvents(ctx, run.ID)
+	after, err := store.ListRunflowEvents(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowRunEvents: %v", err)
+		t.Fatalf("ListRunflowEvents: %v", err)
 	}
 	if len(after) != len(before) {
 		t.Fatalf("第二次启动不该新增事件：%d → %d", len(before), len(after))
@@ -101,8 +101,8 @@ func TestStartupRecoveryWakesRunAfterRouterNodeCancel(t *testing.T) {
 		Edges: []WorkflowEdge{{From: "execute", To: "verify"}},
 	})
 	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
-	if _, err := store.CancelWorkflowNodeRun(ctx, nr, "router_cancel_node"); err != nil {
-		t.Fatalf("CancelWorkflowNodeRun: %v", err)
+	if _, err := store.CancelRunflowNode(ctx, nr, "router_cancel_node"); err != nil {
+		t.Fatalf("CancelRunflowNode: %v", err)
 	}
 	// 没有 run_cancelled 事件：这一轮没被放弃，只是 driver 没被唤醒。
 	if err := store.UpdateTaskStatus(ctx, "task-node-cancel", StatusRunning, false); err != nil {
@@ -114,17 +114,17 @@ func TestStartupRecoveryWakesRunAfterRouterNodeCancel(t *testing.T) {
 	if _, err := svc.RecoverOnStartupForRoot(ctx, root.ID, fakeSessionProbe{found: true, resumable: false}); err != nil {
 		t.Fatalf("RecoverOnStartupForRoot: %v", err)
 	}
-	if err := svc.WaitWorkflowRunIdle(ctx, root.ID, "task-node-cancel"); err != nil {
-		t.Fatalf("WaitWorkflowRunIdle: %v", err)
+	if err := svc.WaitRunflowIdle(ctx, root.ID, "task-node-cancel"); err != nil {
+		t.Fatalf("WaitRunflowIdle: %v", err)
 	}
 	if runner.runCalls != 1 {
 		t.Fatalf("下游节点被派发 %d 次，want 1（取消一个节点不能让整轮停摆）", runner.runCalls)
 	}
-	reloaded, err := store.WorkflowRunByID(ctx, run.ID)
+	reloaded, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
-	if got := reloaded.NodeStates["verify"]; got != NodeRunSuccess {
+	if got := reloaded.NodeStates["verify"]; got != RunflowNodeSuccess {
 		t.Fatalf("verify projection = %q, want success (states=%v)", got, reloaded.NodeStates)
 	}
 }
@@ -148,18 +148,22 @@ func TestRouterCancelNodeProjectsAndAdvancesDownstream(t *testing.T) {
 	if err := svc.CancelWorkflowNodeForRouter(ctx, root.ID, "task-cancel-node-live", nr.ID, "router_cancel_node"); err != nil {
 		t.Fatalf("CancelWorkflowNodeForRouter: %v", err)
 	}
-	if err := svc.WaitWorkflowRunIdle(ctx, root.ID, "task-cancel-node-live"); err != nil {
-		t.Fatalf("WaitWorkflowRunIdle: %v", err)
+	if err := svc.WaitRunflowIdle(ctx, root.ID, "task-cancel-node-live"); err != nil {
+		t.Fatalf("WaitRunflowIdle: %v", err)
 	}
-	reloaded, err := store.WorkflowRunByID(ctx, run.ID)
+	reloaded, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
-	if got := reloaded.NodeStates["execute"]; got != NodeRunCancelled {
+	if got := reloaded.NodeStates["execute"]; got != RunflowNodeCancelled {
 		t.Fatalf("execute projection = %q, want cancelled (states=%v)", got, reloaded.NodeStates)
 	}
-	if got := reloaded.NodeStates["verify"]; got != NodeRunSuccess {
+	if got := reloaded.NodeStates["verify"]; got != RunflowNodeSuccess {
 		t.Fatalf("verify projection = %q, want success（取消一个节点不能让下游停摆）", got)
+	}
+	task, err := store.GetTask(ctx, run.TaskID)
+	if err != nil || task.Status != StatusPending {
+		t.Fatalf("cancelled one node: task=%s err=%v", task.Status, err)
 	}
 	if runner.runCalls != 1 {
 		t.Fatalf("下游节点被派发 %d 次，want 1", runner.runCalls)

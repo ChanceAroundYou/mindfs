@@ -20,12 +20,15 @@ func (h *HTTPHandler) handleLocalAgentTasks(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	suffix := localAgentTaskSuffix(r)
-	// 人工门审批权只属于主控用户：带 caller token 的 agent 面（包括经本网关
-	// 转发、重放时会剥掉令牌的情况）在这里就拒掉，不能自批自己卡住的门。
-	if r.Method == http.MethodPost && strings.HasSuffix(strings.TrimSuffix(suffix, "/"), "/human-gate") &&
-		strings.TrimSpace(r.Header.Get(callerTokenHeaderName)) != "" {
-		respondError(w, http.StatusForbidden,
-			errors.New("caller-token agents may not decide human gates; ask the operator to approve"))
+	if parts := strings.Split(strings.Trim(suffix, "/"), "/"); len(parts) == 2 && (parts[1] == "pause" || parts[1] == "resume") {
+		http.NotFound(w, r)
+		return
+	}
+	isOperator := identity.Role == agentgw.RoleOperator && strings.TrimSpace(identity.UserID) != ""
+	// Check before forwarding: a managed caller must never change task visibility.
+	if r.Method == http.MethodPost && strings.HasSuffix(strings.TrimRight(suffix, "/"), "/archive") &&
+		!isOperator {
+		respondError(w, http.StatusForbidden, errors.New("task archive requires user action"))
 		return
 	}
 	targetNode := strings.TrimSpace(r.URL.Query().Get("node"))
@@ -199,20 +202,22 @@ func taskActionFor(method, suffix string) agentgw.ActionKind {
 	if method == http.MethodGet || method == http.MethodHead {
 		return agentgw.ActionRead
 	}
+	// 统一任务消息接口（POST/DELETE /messages）是消息域变更，不是任务生命周期
+	// 变更：DELETE /messages/{messageId} 撤回单条留言，与发消息同属 L2
+	// task.message，不能落到 L3 task.delete（整任务销毁）或 task.cancel（取消任务）。
+	if taskMessagesPath(suffix) {
+		return agentgw.ActionTaskMessage
+	}
 	if method == http.MethodDelete {
 		return agentgw.ActionTaskDelete
 	}
 	switch {
 	case suffix == "":
 		return agentgw.ActionTaskCreate
-	case strings.HasSuffix(suffix, "/activities"):
-		return agentgw.ActionTaskMessage
 	case strings.HasSuffix(suffix, "/start"):
 		return agentgw.ActionTaskStart
-	case strings.HasSuffix(suffix, "/pause"):
-		return agentgw.ActionTaskPause
-	case strings.HasSuffix(suffix, "/resume"):
-		return agentgw.ActionTaskResume
+	case strings.HasSuffix(strings.TrimRight(suffix, "/"), "/archive"):
+		return agentgw.ActionTaskArchive
 	case strings.HasSuffix(suffix, "/complete"):
 		return agentgw.ActionTaskComplete
 	case strings.HasSuffix(suffix, "/cancel"):
@@ -223,8 +228,21 @@ func taskActionFor(method, suffix string) agentgw.ActionKind {
 		return agentgw.ActionTaskTerminate
 	default:
 		// Unlisted mutations stay L2: chat self-manages, worker needs a human.
-		return agentgw.ActionTaskPause
+		return agentgw.ActionTaskMutation
 	}
+}
+
+// taskMessagesPath reports whether the suffix targets the unified task message
+// interface: /{taskID}/messages or /{taskID}/messages/{messageID}. The first
+// segment is the task id, so only the segment after it decides; a task literally
+// named "messages" with another action is not a message path.
+func taskMessagesPath(suffix string) bool {
+	trimmed := strings.Trim(strings.TrimSpace(suffix), "/")
+	if trimmed == "" {
+		return false
+	}
+	parts := strings.Split(trimmed, "/")
+	return len(parts) >= 2 && parts[1] == "messages"
 }
 
 func queryOrBodyRoot(r *http.Request, body []byte, fallback string) string {

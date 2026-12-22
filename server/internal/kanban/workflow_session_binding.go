@@ -19,7 +19,7 @@ const (
 )
 
 // ParseSessionBinding 解析节点参数 session_binding。缺省为「未指定」（Mode 为空），
-// 沿用 session_reuse_policy。session_id 模式必须携带非空 ID：绑定缺失不是静默
+// 沿用 session_strategy。session_id 模式必须携带非空 ID：绑定缺失不是静默
 // 新建的理由，显式拒绝比悄悄换会话更诚实。
 func ParseSessionBinding(node WorkflowNode) (SessionBinding, error) {
 	raw, ok := node.Params["session_binding"]

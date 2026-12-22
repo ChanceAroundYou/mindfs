@@ -186,7 +186,7 @@ func TestHealthSupervisionStalledObservesWatermarkWhileProbeReplies(t *testing.T
 	f := newTaskHealthFixture(t, "task-stall", StatusRunning, "sess-stall")
 	ctx := context.Background()
 	now := time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC)
-	f.insertRunningReply(t, "act-stall", "sess-stall", now.Add(-30*time.Minute))
+	f.insertRunningNode(t, "run-stall", "node-stall", "sess-stall", now.Add(-30*time.Minute))
 	f.svc.NoteSessionTurnOutput(ctx, f.rootID, "sess-stall", now.Add(-12*time.Minute))
 	f.svc.SetRouterConfig(RouterConfig{Supervision: RouterSupervisionConfig{Mode: RouterSupervisionOn}})
 	f.svc.SetSessionRunningProbe(func(key string) bool { return key == "sess-stall" })
@@ -263,7 +263,7 @@ func TestHealthSupervisionOrphanedAllowsNotifyOnly(t *testing.T) {
 // 行为：监管/恢复回合有自己的预算（重开次数 + 每小时动作数 + 链深度），不挤占
 // 用户留言的 3 回合额度 —— 否则「入口 1 轮 + 3 次自动重开」第 3 次就被静默跳过。
 func TestHealthEventsSkipUserTurnBudget(t *testing.T) {
-	f := newTaskHealthFixture(t, "task-budget", StatusWaitingUser, "sess-budget")
+	f := newTaskHealthFixture(t, "task-budget", StatusPending, "sess-budget")
 	ctx := context.Background()
 	for i := 0; i < RouterCoordinateMaxTurnsPerUserActivity; i++ {
 		if _, err := f.store.db.ExecContext(ctx, `

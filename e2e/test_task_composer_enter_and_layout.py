@@ -37,10 +37,10 @@ TOGGLE = '[data-testid="run-immediately-toggle"]'
 # 所以「新建面板关没关」不能只看有没有编辑器。两个面板的结构性差异正好是需求 2：
 # 「立即执行」只在新建面板里，详情面板没有 —— 用它区分，顺带把这条也钉住。
 CREATE_PANEL = f"{PANEL}:has({TOGGLE})"
-ACTIVITY_INPUT = '[data-testid="activity-input"]'
+COMPOSER_INPUT = '[data-testid="task-message-input"]'
 NAME_INPUT = 'input[placeholder]:visible'
 WORKFLOW_SELECTOR = '[data-testid="workflow-selector"]'
-QUEUED_RUN = '[data-testid="activity-run-queued"]'
+QUEUED_RUN = '[data-testid="task-queue-run-now"]'
 EXECUTION_PILLS = ".task-detail-execution"
 
 TASK_NAME = "输入框按键与布局验收任务 E2E"
@@ -122,7 +122,7 @@ def _open_task(page: Page) -> None:
     card = page.locator("article", has=page.get_by_text(TASK_NAME, exact=True)).first
     card.wait_for(state="visible", timeout=20_000)
     card.get_by_text(TASK_NAME, exact=True).first.click()
-    page.wait_for_selector(f"{ACTIVITY_INPUT} {EDITOR}", timeout=20_000)
+    page.wait_for_selector(f"{COMPOSER_INPUT} {EDITOR}", timeout=20_000)
 
 
 def _editor_text(page: Page, scope: str) -> str:
@@ -229,7 +229,7 @@ def test_detail_composer_has_no_toggle_and_keeps_pills_stable(
     _show_board(page)
     _open_task(page)
 
-    composer = page.locator(ACTIVITY_INPUT).first
+    composer = page.locator(COMPOSER_INPUT).first
     # 2) 发送框里不再有「立即执行」，但保留选择工作流。
     assert composer.locator(TOGGLE).count() == 0, "详情发送框不该再出现立即执行开关"
     assert composer.locator(WORKFLOW_SELECTOR).count() == 1, "详情发送框缺少工作流选择器"
@@ -248,7 +248,7 @@ def test_detail_composer_has_no_toggle_and_keeps_pills_stable(
     composer_before = composer.bounding_box()
     assert before and composer_before
 
-    editor = page.locator(f"{ACTIVITY_INPUT} {EDITOR}").first
+    editor = page.locator(f"{COMPOSER_INPUT} {EDITOR}").first
     editor.click()
     page.keyboard.type("第一行")
     for i in range(2, 8):
@@ -273,7 +273,7 @@ def test_detail_composer_has_no_toggle_and_keeps_pills_stable(
         f"输入区没有向上生长：{composer_before['y']} -> {composer_after['y']}"
     )
     # 回车没有把留言发出去（还停在输入框里）。
-    assert _line_count(_editor_text(page, ACTIVITY_INPUT)) >= 3
+    assert _line_count(_editor_text(page, COMPOSER_INPUT)) >= 3
     assert page.locator(f"{PANEL}:visible").count() == 1, "详情面板被回车关掉了"
 
 

@@ -23,8 +23,8 @@ func TestApplySaveWorkflowRejectsIncompleteRun(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "successful workflow run") {
 		t.Fatalf("incomplete save error = %v, want successful-run guard", err)
 	}
-	if got := len(publishCards(t, store, task.ID)); got != 0 {
-		t.Fatalf("incomplete run created %d publish cards", got)
+	if got := len(publishAsks(t, store, task.ID)); got != 0 {
+		t.Fatalf("incomplete run created %d publish asks", got)
 	}
 	_ = root
 }
@@ -36,7 +36,7 @@ func TestApplySaveWorkflowRejectsDynamicGraphOnLegacyTask(t *testing.T) {
 		t.Fatalf("NewTaskStore: %v", err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	if _, err := store.CreateTask(context.Background(), Task{ID: "task-dynamic-legacy", RootID: root.ID, Status: StatusWaitingUser}, TaskEvent{ID: "created", TaskID: "task-dynamic-legacy", Type: "created"}); err != nil {
+	if _, err := store.CreateTask(context.Background(), Task{ID: "task-dynamic-legacy", RootID: root.ID, Status: StatusPending}, TaskEvent{ID: "created", TaskID: "task-dynamic-legacy", Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
 	svc := NewService(testRoots{root: root})
@@ -63,9 +63,9 @@ func TestApplySaveWorkflowRejectsNonSuccessRunStatuses(t *testing.T) {
 		name  string
 		state string
 	}{
-		{"failed", NodeRunFail},
-		{"cancelled", NodeRunCancelled},
-		{"running", NodeRunRunning},
+		{"failed", RunflowNodeFail},
+		{"cancelled", RunflowNodeCancelled},
+		{"running", RunflowNodeRunning},
 		// 空状态在 ProjectStatusFromRun 里落进 default 分支，投影为 pending。
 		{"pending", ""},
 	}
@@ -76,11 +76,11 @@ func TestApplySaveWorkflowRejectsNonSuccessRunStatuses(t *testing.T) {
 			for i, node := range run.Graph.Nodes {
 				run.NodeStates[node.ID] = tc.state
 				if i > 0 {
-					run.NodeStates[node.ID] = NodeRunSkipped
+					run.NodeStates[node.ID] = RunflowNodeSkipped
 				}
 			}
-			if err := store.SaveWorkflowRun(context.Background(), run); err != nil {
-				t.Fatalf("SaveWorkflowRun: %v", err)
+			if err := store.SaveRunflow(context.Background(), run); err != nil {
+				t.Fatalf("SaveRunflow: %v", err)
 			}
 			workflows := NewWorkflowStoreAt(t.TempDir())
 			svc.Workflows = workflows
@@ -93,8 +93,8 @@ func TestApplySaveWorkflowRejectsNonSuccessRunStatuses(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), "successful workflow run") {
 				t.Fatalf("%s save error = %v", tc.name, err)
 			}
-			if got := len(publishCards(t, store, task.ID)); got != 0 {
-				t.Fatalf("%s run created %d publish cards", tc.name, got)
+			if got := len(publishAsks(t, store, task.ID)); got != 0 {
+				t.Fatalf("%s run created %d publish asks", tc.name, got)
 			}
 			if versions := versionsOf(t, workflows, "wf-review"); len(versions) != 0 {
 				t.Fatalf("%s run published %d versions", tc.name, len(versions))

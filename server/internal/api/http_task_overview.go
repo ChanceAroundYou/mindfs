@@ -2,7 +2,6 @@ package api
 
 import (
 	"net/http"
-	"strings"
 	"time"
 
 	"mindfs/server/internal/kanban"
@@ -38,33 +37,28 @@ type overviewTaskProjection struct {
 	MainSessionKey   string `json:"main_session_key,omitempty"`
 	// ResultSummary 是共享卡片上的「这一轮结果」。没有它，工作台卡片只能显示
 	// 任务名，任务列表和对话开头看不出区别。
-	ResultSummary string    `json:"result_summary,omitempty"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
-	CompletedAt   string    `json:"completed_at,omitempty"`
+	ResultSummary string `json:"result_summary,omitempty"`
+	// StartedAt / LastError 驱动看板 pending 的未开始/待处理拆分与错误说明。
+	StartedAt   string                  `json:"started_at,omitempty"`
+	PendingAsks []kanban.TaskPendingAsk `json:"pending_asks,omitempty"`
+	LastError   string                  `json:"last_error,omitempty"`
+	CreatedAt   time.Time               `json:"created_at"`
+	UpdatedAt   time.Time               `json:"updated_at"`
+	CompletedAt string                  `json:"completed_at,omitempty"`
 	// ArchivedAt 共享卡片读它来决定给「归档」还是「取消归档」键（#86）。
 	// 工作台当前在 SQL 层就把归档任务滤掉了，所以这个键事实上恒为空；留着是因为
 	// 卡片读什么、投影带什么必须一一对应（见 http_tasks_overview_card_parity_test.go），
 	// 哪天放宽过滤也不会静默降级。
 	ArchivedAt string `json:"archived_at,omitempty"`
-	// WorkflowRetryable 是共享卡片的「续跑」按钮开关（taskCardActions.ts）。
-	// 投影漏掉它时按钮静默消失，而卡片字段守卫之外的测试全绿。
-	WorkflowRetryable bool `json:"workflow_retryable,omitempty"`
 	// worktree 字段：前端 TaskCardRows 读取这些字段来显示 worktree 徽标。
 	// 2026-10-07 修复：之前投影丢弃了这些字段，导致工作台所有任务都显示没有 worktree。
 	CreateWorktree  bool   `json:"create_worktree,omitempty"`
 	WorktreePath    string `json:"worktree_path,omitempty"`
 	WorktreeBuilt   bool   `json:"worktree_built,omitempty"`
 	WorktreeMissing bool   `json:"worktree_missing,omitempty"`
-	// AuxFlags 是卡片的辅助徽标来源（has_plan / has_todos / session_error / ask_user_waiting）。
-	//
-	// 指针 + omitempty：全空时整个键不出现。用值类型的话 kanban.TaskAuxFlags 的四个
-	// 布尔都没有 omitempty，每条任务都会挂一个 {"ask_user_waiting":false,...} 的固定
-	// 开销 —— 跨节点扇出下这是纯浪费，而且前端本来就读 `?? false`。
-	AuxFlags *overviewAuxFlags `json:"aux_flags,omitempty"`
 	// RouterAsk / LatestAttention 是卡片上的两类 Router 来源标记：
-	// Router 自己派发的提问（与 aux_flags.ask_user_waiting 分源）和最新一条
-	// 分级提醒。派生自 activity 行，随列表一起下发，否则工作台卡片会少标记。
+	// Router 自己派发的提问（worker ask 走 PendingAsks，G-WTQ 前的 aux_flags 已退役）
+	// 和最新一条分级提醒。派生自 activity 行，随列表一起下发，否则工作台卡片会少标记。
 	RouterAsk       *overviewRouterAsk       `json:"router_ask,omitempty"`
 	LatestAttention *overviewLatestAttention `json:"latest_attention,omitempty"`
 }
@@ -81,44 +75,34 @@ type overviewLatestAttention struct {
 	CreatedAt string `json:"created_at,omitempty"`
 }
 
-// overviewAuxFlags 是辅助徽标的卡片视图。
-//
-// 刻意不复用 kanban.TaskAuxFlags：那个结构体的布尔没有 omitempty（单任务详情与
-// 项目看板共用，加 omitempty 会连带改变那两处的响应形状）。
-type overviewAuxFlags struct {
-	AskUserWaiting bool   `json:"ask_user_waiting,omitempty"`
-	HasPlan        bool   `json:"has_plan,omitempty"`
-	HasTodos       bool   `json:"has_todos,omitempty"`
-	HasTask        bool   `json:"has_task,omitempty"`
-	SessionError   string `json:"session_error,omitempty"`
-}
-
 // projectOverviewTask 把 kanban.Task 压成工作台真正读的字段集。
 // 刻意不在这里复用 kanban.Task：那个结构体是**所有**任务端点共用的，
 // 给它加 omitempty 会连带改变单任务详情与项目看板的响应。
 func projectOverviewTask(task kanban.Task) overviewTaskProjection {
+	task = task.PublicState()
 	return overviewTaskProjection{
-		ID:                task.ID,
-		TaskNumber:        task.TaskNumber,
-		RootID:            task.RootID,
-		Name:              task.Name,
-		TaskTemplateID:    task.TaskTemplateID,
-		TaskTemplateName:  task.TaskTemplateName,
-		Status:            task.Status,
-		MainSessionKey:    task.MainSessionKey,
-		ResultSummary:     task.ResultSummary,
-		WorkflowRetryable: task.WorkflowRetryable,
-		CreatedAt:         task.CreatedAt,
-		UpdatedAt:         task.UpdatedAt,
-		CompletedAt:       task.CompletedAt,
-		ArchivedAt:        task.ArchivedAt,
-		CreateWorktree:    task.CreateWorktree,
-		WorktreePath:      task.WorktreePath,
-		WorktreeBuilt:     task.WorktreeBuilt,
-		WorktreeMissing:   task.WorktreeMissingNow(),
-		AuxFlags:          projectOverviewAuxFlags(task.AuxFlags),
-		RouterAsk:         projectOverviewRouterAsk(task.RouterAsk),
-		LatestAttention:   projectOverviewLatestAttention(task.LatestAttention),
+		ID:               task.ID,
+		TaskNumber:       task.TaskNumber,
+		RootID:           task.RootID,
+		Name:             task.Name,
+		TaskTemplateID:   task.TaskTemplateID,
+		TaskTemplateName: task.TaskTemplateName,
+		Status:           task.Status,
+		MainSessionKey:   task.MainSessionKey,
+		ResultSummary:    task.ResultSummary,
+		StartedAt:        task.StartedAt,
+		LastError:        task.LastError,
+		PendingAsks:      task.PendingAsks,
+		CreatedAt:        task.CreatedAt,
+		UpdatedAt:        task.UpdatedAt,
+		CompletedAt:      task.CompletedAt,
+		ArchivedAt:       task.ArchivedAt,
+		CreateWorktree:   task.CreateWorktree,
+		WorktreePath:     task.WorktreePath,
+		WorktreeBuilt:    task.WorktreeBuilt,
+		WorktreeMissing:  task.WorktreeMissingNow(),
+		RouterAsk:        projectOverviewRouterAsk(task.RouterAsk),
+		LatestAttention:  projectOverviewLatestAttention(task.LatestAttention),
 	}
 }
 
@@ -136,28 +120,15 @@ func projectOverviewLatestAttention(attention *kanban.TaskLatestAttention) *over
 	return &overviewLatestAttention{Body: attention.Body, Severity: attention.Severity, CreatedAt: attention.CreatedAt}
 }
 
-// projectOverviewAuxFlags 把辅助标记压成卡片视图；一个标记都没有时返回 nil
-// （omitempty 让键整个消失，而不是留一个空对象）。
-func projectOverviewAuxFlags(flags kanban.TaskAuxFlags) *overviewAuxFlags {
-	if !flags.AskUserWaiting && !flags.HasPlan && !flags.HasTodos && !flags.HasTask &&
-		strings.TrimSpace(flags.SessionError) == "" {
-		return nil
-	}
-	return &overviewAuxFlags{
-		AskUserWaiting: flags.AskUserWaiting,
-		HasPlan:        flags.HasPlan,
-		HasTodos:       flags.HasTodos,
-		HasTask:        flags.HasTask,
-		SessionError:   flags.SessionError,
-	}
-}
-
 func (h *HTTPHandler) handleKanbanTasksOverview(w http.ResponseWriter, r *http.Request) {
 	svc, ok := h.kanbanService(w)
 	if !ok {
 		return
 	}
 	items, err := svc.Overview(r.Context())
+	if err == nil {
+		err = h.attachOverviewPendingAsks(r.Context(), items)
+	}
 	if err != nil {
 		respondError(w, http.StatusBadRequest, err)
 		return

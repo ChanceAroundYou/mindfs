@@ -15,7 +15,7 @@ import (
 // route 模式只在用户留言进来时跑一轮；coordinate 在此基础上消费 T5/T6 的持久
 // 事件账本：Run 结算/失败、HumanGate 等待、Run 停摆、启动对账都会推进一轮
 // Router。循环的每次扫描必须是有界的——历史 Run 每 30s 全量重扫会把进程拖死，
-// 所以候选集只含「窗口内更新」或「仍有 open NodeRun」的 Run。
+// 所以候选集只含「窗口内更新」或「仍有 open RunflowNode」的 Run。
 
 const (
 	// RouterCoordinateMaxTurnsPerUserActivity 是同一条原始留言最多能触发的
@@ -74,7 +74,7 @@ func routerTriggerForEvent(ev RouterEvent) (RouterTrigger, RouterTriggerKind) {
 		kind = RouterTriggerTurnSettled
 	case RouterEventTurnStalled:
 		kind = RouterTriggerTurnStalled
-	case RouterEventTurnHeartbeat:
+	case RouterEventTurnHeartbeat, RouterEventScheduledCheck:
 		kind = RouterTriggerTurnHeartbeat
 	case RouterEventTurnInterrupted:
 		kind = RouterTriggerTurnInterrupted
@@ -209,7 +209,7 @@ func (rs *RouterService) startCoordinate() {
 	if n, err := rs.store.RecoverClaimedEvents(ctx, "router event claim interrupted by process restart"); err != nil {
 		log.Printf("[router/coordinate] recover.error root=%s err=%v", rs.rootID, err)
 	} else if n > 0 {
-		log.Printf("[router/coordinate] recover root=%s count=%d", rs.rootID, n)
+		kanbanLogDebugf("[router/coordinate] recover root=%s count=%d", rs.rootID, n)
 	}
 	cancel()
 	go rs.coordinateLoop(done)
@@ -267,8 +267,8 @@ func (rs *RouterService) coordinateTick() {
 		log.Printf("[router/coordinate] health.produced root=%s count=%d", rs.rootID, len(produced))
 	}
 	// unknown 节点的持续只读核查：按持久化退避确认现场是否已被别的路径解决，
-	// 不重放、不产生事件。资源上限在 recheckRecoveredWorkflowRuns 内部。
-	if err := rs.service.recheckRecoveredWorkflowRuns(ctx, rs.rootID, now); err != nil {
+	// 不重放、不产生事件。资源上限在 recheckRecoveredRunflows 内部。
+	if err := rs.service.recheckRecoveredRunflows(ctx, rs.rootID, now); err != nil {
 		log.Printf("[router/coordinate] recheck.unknown.error root=%s err=%v", rs.rootID, err)
 	}
 	if _, err := rs.ConsumeRouterEvents(ctx, now); err != nil {
@@ -293,16 +293,16 @@ func (rs *RouterService) releaseDueQuotaHolds(ctx context.Context, now time.Time
 		return
 	}
 	for _, runID := range runs {
-		run, err := store.WorkflowRunByID(ctx, runID)
+		run, err := store.RunflowByID(ctx, runID)
 		if err != nil || run == nil {
 			log.Printf("[router/coordinate] quota_hold.run_lookup root=%s run=%s err=%v", rs.rootID, runID, err)
 			continue
 		}
-		if err := rs.service.WakeWorkflowRun(ctx, rs.rootID, run.TaskID, "quota_hold_released"); err != nil {
+		if err := rs.service.WakeRunflow(ctx, rs.rootID, run.TaskID, "quota_hold_released"); err != nil {
 			log.Printf("[router/coordinate] quota_hold.wake root=%s task=%s err=%v", rs.rootID, run.TaskID, err)
 			continue
 		}
-		log.Printf("[router/coordinate] quota_hold.released root=%s task=%s run=%s", rs.rootID, run.TaskID, runID)
+		kanbanLogDebugf("[router/coordinate] quota_hold.released root=%s task=%s run=%s", rs.rootID, run.TaskID, runID)
 	}
 }
 
@@ -322,7 +322,7 @@ func (rs *RouterService) reclaimStaleEventClaims(ctx context.Context, now time.T
 		return
 	}
 	if n > 0 {
-		log.Printf("[router/coordinate] reclaim root=%s count=%d", rs.rootID, n)
+		kanbanLogDebugf("[router/coordinate] reclaim root=%s count=%d", rs.rootID, n)
 	}
 }
 
@@ -349,7 +349,7 @@ func (rs *RouterService) pruneExpiredEvents(ctx context.Context, now time.Time) 
 		return
 	}
 	if n > 0 {
-		log.Printf("[router/coordinate] prune root=%s count=%d", rs.rootID, n)
+		kanbanLogDebugf("[router/coordinate] prune root=%s count=%d", rs.rootID, n)
 	}
 }
 
@@ -372,7 +372,7 @@ func (rs *RouterService) waitCoordinateLoop(timeout time.Duration) {
 }
 
 // scanRouterEventSourcesBounded 是 T6 全量扫描的有界替代入口：候选 Run 只含
-// 窗口内更新过的、或仍有 open NodeRun 的。逐 Run 复用 T6 的 ownership 判定与
+// 窗口内更新过的、或仍有 open RunflowNode 的。逐 Run 复用 T6 的 ownership 判定与
 // 事件判定，绝不在这里另写一套口径。
 //
 // 取舍：钩子没写、又早于窗口的终态 Run 不会被补齐。钩子是主路径，扫描只是
@@ -401,15 +401,16 @@ func (s *Service) scanRouterEventSourcesBounded(ctx context.Context, rootID stri
 	// substr(...,1,19) 抹掉 RFC3339Nano 的小数位：字符串比较在整秒边界上必须
 	// 同精度，否则 '...:00.5Z' < '...:00Z' 这类比较会把候选排错序。
 	cutoff := now.Add(-window).UTC().Format(routerCoordinateSQLTimeLayout)
-	// open = 还没进终态：queued/running/waiting_user 的节点都可能继续推进，
+	// open = 还没进终态：pending/running 的节点都可能继续推进，
 	// 所以它的 Run 必须留在候选集里、不按 updated_at 丢弃。
 	rows, err := store.db.QueryContext(ctx, `
-SELECT r.id FROM workflow_runs r JOIN tasks t ON t.id = r.task_id
+SELECT r.id FROM runflows r JOIN tasks t ON t.id = r.task_id
 WHERE t.root_id = ?
+  AND t.archived_at = ''
   AND (substr(r.updated_at, 1, 19) >= ?
-       OR EXISTS (SELECT 1 FROM workflow_node_runs n WHERE n.run_id = r.id AND n.status IN (?, ?, ?)))
+       OR EXISTS (SELECT 1 FROM runflow_nodes n WHERE n.run_id = r.id AND n.status IN (?, ?)))
 ORDER BY r.created_at ASC, r.id ASC`,
-		rootID, cutoff, NodeRunQueued, NodeRunRunning, NodeRunWaitingUser)
+		rootID, cutoff, RunflowNodePending, RunflowNodeRunning)
 	if err != nil {
 		return result, err
 	}
@@ -429,13 +430,16 @@ ORDER BY r.created_at ASC, r.id ASC`,
 
 	running := map[string]bool{}
 	for _, runID := range runIDs {
-		run, err := store.WorkflowRunByID(ctx, runID)
+		run, err := store.RunflowByID(ctx, runID)
 		if err != nil {
 			return result, err
 		}
 		task, err := store.GetTask(ctx, run.TaskID)
 		if err != nil {
 			return result, err
+		}
+		if strings.TrimSpace(task.ArchivedAt) != "" {
+			continue
 		}
 		origin, err := s.routerEventOriginForRun(ctx, store, run)
 		if err != nil {
@@ -455,4 +459,3 @@ ORDER BY r.created_at ASC, r.id ASC`,
 	s.pruneRouterStallObservations(running)
 	return result, nil
 }
-

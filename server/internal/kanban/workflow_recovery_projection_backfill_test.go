@@ -6,7 +6,7 @@ import (
 )
 
 // 用户裁定（2026-11-20）1：「补回填」。上一轮修复把回填放在「本轮还有 open 行」
-// 的分支里，而 ListOpenWorkflowNodeRuns 只看 queued/running —— #86 这种已经
+// 的分支里，而 ListOpenRunflowNodes 只看 queued/running —— #86 这种已经
 // 停下、甚至任务早已收尾的历史 Run 永远不会再被扫到：投影 0 个节点、回复一直
 // 转圈。启动对账必须按 unknown 行反查历史 Run 并补齐。
 func TestStartupRecoveryBackfillsHistoricalRunProjection(t *testing.T) {
@@ -19,8 +19,8 @@ func TestStartupRecoveryBackfillsHistoricalRunProjection(t *testing.T) {
 		Edges: []WorkflowEdge{{From: "execute", To: "verify"}},
 	})
 	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
-	if _, err := store.MarkWorkflowNodeRunUnknown(ctx, nr, "startup_ambiguous_side_effect"); err != nil {
-		t.Fatalf("MarkWorkflowNodeRunUnknown: %v", err)
+	if _, err := store.MarkRunflowNodeRecoveryPending(ctx, nr, "startup_ambiguous_side_effect"); err != nil {
+		t.Fatalf("MarkRunflowNodeRecoveryPending: %v", err)
 	}
 	// 这一轮之后用户已经把卡片收尾：活跃对账分支（isTerminalStatus）会整条跳过，
 	// 历史 Run 只能靠按 unknown 行反查的回填路径。
@@ -39,14 +39,14 @@ func TestStartupRecoveryBackfillsHistoricalRunProjection(t *testing.T) {
 		t.Fatalf("RecoverOnStartupForRoot: %v", err)
 	}
 
-	reloaded, err := store.WorkflowRunByID(ctx, run.ID)
+	reloaded, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
-	if got := reloaded.NodeStates["execute"]; got != NodeRunUnknown {
+	if got := reloaded.NodeStates["execute"]; got != RunflowNodePending {
 		t.Fatalf("execute 投影 = %q, want unknown（时间线不能是 0 个节点）", got)
 	}
-	if got := reloaded.NodeStates["verify"]; got != NodeRunCancelled {
+	if got := reloaded.NodeStates["verify"]; got != RunflowNodeCancelled {
 		t.Fatalf("没跑过的 verify 投影 = %q, want cancelled（这一轮已经没人推进）", got)
 	}
 	activity, err := acts.Get(ctx, "act-hist")
@@ -61,16 +61,16 @@ func TestStartupRecoveryBackfillsHistoricalRunProjection(t *testing.T) {
 	}
 
 	// 幂等：回填只补缺失的键，第二次启动不再写事件。
-	before, err := store.ListWorkflowRunEvents(ctx, run.ID)
+	before, err := store.ListRunflowEvents(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowRunEvents: %v", err)
+		t.Fatalf("ListRunflowEvents: %v", err)
 	}
 	if _, err := svc.RecoverOnStartupForRoot(ctx, root.ID, fakeSessionProbe{found: true, resumable: false}); err != nil {
 		t.Fatalf("second RecoverOnStartupForRoot: %v", err)
 	}
-	after, err := store.ListWorkflowRunEvents(ctx, run.ID)
+	after, err := store.ListRunflowEvents(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowRunEvents: %v", err)
+		t.Fatalf("ListRunflowEvents: %v", err)
 	}
 	if len(after) != len(before) {
 		t.Fatalf("第二次启动不该新增事件：%d → %d", len(before), len(after))
@@ -88,19 +88,19 @@ func TestStartupRecoveryBackfillKeepsExistingProjection(t *testing.T) {
 		},
 		Edges: []WorkflowEdge{{From: "execute", To: "verify"}},
 	})
-	projected, err := store.WorkflowRunByID(ctx, run.ID)
+	projected, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
-	projected.NodeStates = map[string]string{"verify": NodeRunSuccess}
-	if err := store.SaveWorkflowRunWithEvent(ctx, projected, WorkflowRunEvent{
+	projected.NodeStates = map[string]string{"verify": RunflowNodeSuccess}
+	if err := store.SaveRunflowWithEvent(ctx, projected, RunflowEvent{
 		Type: WorkflowEventNodeSucceeded, NodeID: "verify",
 	}); err != nil {
-		t.Fatalf("SaveWorkflowRunWithEvent: %v", err)
+		t.Fatalf("SaveRunflowWithEvent: %v", err)
 	}
 	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
-	if _, err := store.MarkWorkflowNodeRunUnknown(ctx, nr, "startup_ambiguous_side_effect"); err != nil {
-		t.Fatalf("MarkWorkflowNodeRunUnknown: %v", err)
+	if _, err := store.MarkRunflowNodeRecoveryPending(ctx, nr, "startup_ambiguous_side_effect"); err != nil {
+		t.Fatalf("MarkRunflowNodeRecoveryPending: %v", err)
 	}
 	if err := store.UpdateTaskStatus(ctx, "task-keep", StatusSuccess, true); err != nil {
 		t.Fatalf("UpdateTaskStatus: %v", err)
@@ -109,14 +109,14 @@ func TestStartupRecoveryBackfillKeepsExistingProjection(t *testing.T) {
 	if _, err := svc.RecoverOnStartupForRoot(ctx, root.ID, fakeSessionProbe{found: true, resumable: false}); err != nil {
 		t.Fatalf("RecoverOnStartupForRoot: %v", err)
 	}
-	reloaded, err := store.WorkflowRunByID(ctx, run.ID)
+	reloaded, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
-	if got := reloaded.NodeStates["verify"]; got != NodeRunSuccess {
+	if got := reloaded.NodeStates["verify"]; got != RunflowNodeSuccess {
 		t.Fatalf("已有 success 投影被覆盖成 %q（没有行不代表没跑过）", got)
 	}
-	if got := reloaded.NodeStates["execute"]; got != NodeRunUnknown {
+	if got := reloaded.NodeStates["execute"]; got != RunflowNodePending {
 		t.Fatalf("execute 投影 = %q, want unknown", got)
 	}
 }
@@ -128,14 +128,16 @@ func TestStartupRecoveryBackfillSkipsLiveRun(t *testing.T) {
 		Nodes: []WorkflowNode{{ID: "execute", Kind: NodeKindAgent, Params: map[string]any{"prompt": "归档会话"}}},
 	})
 	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
-	if _, err := store.MarkWorkflowNodeRunUnknown(ctx, nr, "startup_ambiguous_side_effect"); err != nil {
-		t.Fatalf("MarkWorkflowNodeRunUnknown: %v", err)
+	if _, err := store.MarkRunflowNodeRecoveryPending(ctx, nr, "startup_ambiguous_side_effect"); err != nil {
+		t.Fatalf("MarkRunflowNodeRecoveryPending: %v", err)
 	}
-	retry := NodeRun{
-		ID: workflowNodeRunID(run.ID, "execute", "", 0, 2), RunID: run.ID, NodeID: "execute", Attempt: 2, Status: NodeRunQueued,
+	// 唯一 Node 模型：重试就地重排同一行，不另开行。
+	fresh, err := store.RunflowNodeByKey(ctx, run.ID, "execute", "", 0)
+	if err != nil {
+		t.Fatalf("RunflowNodeByKey(execute): %v", err)
 	}
-	if _, won, err := store.ClaimWorkflowNodeRun(ctx, retry); err != nil || !won {
-		t.Fatalf("ClaimWorkflowNodeRun(retry) won=%v err=%v", won, err)
+	if _, won, err := store.requeueNode(ctx, run, fresh, fresh, ""); err != nil || !won {
+		t.Fatalf("requeueNode(retry) won=%v err=%v", won, err)
 	}
 	acts := NewActivityStore(store.db)
 	if err := acts.Insert(ctx, &TaskActivity{
@@ -149,7 +151,7 @@ func TestStartupRecoveryBackfillSkipsLiveRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RecoverOnStartupForRoot: %v", err)
 	}
-	if len(plan.ResumeNodeRunIDs) == 0 {
+	if len(plan.ResumeRunflowNodeIDs) == 0 {
 		t.Fatal("queued 重试行必须被重排（这一轮会继续跑）")
 	}
 	activity, err := acts.Get(ctx, "act-live")

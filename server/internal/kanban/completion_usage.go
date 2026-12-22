@@ -51,7 +51,7 @@ func (s *Service) SetFoldUsageReader(reader FoldUsageReader) {
 
 // completionUsage 汇总这一轮 Run 的用量。run 为空、没有绑定会话、账本读不出来、
 // 窗口内一条真实读数都没有 —— 全部返回 ok=false。
-func (s *Service) completionUsage(ctx context.Context, task Task, run *WorkflowRun) (CompletionUsage, bool) {
+func (s *Service) completionUsage(ctx context.Context, task Task, run *Runflow) (CompletionUsage, bool) {
 	if s == nil || s.foldUsage == nil || run == nil {
 		return CompletionUsage{}, false
 	}
@@ -72,7 +72,7 @@ func (s *Service) completionUsage(ctx context.Context, task Task, run *WorkflowR
 	// Run 已收尾时右界取它最后一次写入：之后不会有这一轮的行，用 now 只是把
 	// 无关的后续回合算进来。Run 还开着时恰恰相反 —— 投影停在最后一次节点写入上，
 	// 用 UpdatedAt 会把「这一轮刚开始花的钱」整段裁掉。
-	if rows, err := store.ListWorkflowNodeRuns(ctx, run.ID); err == nil && !workflowRunHasOpenNodes(run, rows) {
+	if rows, err := store.ListRunflowNodes(ctx, run.ID); err == nil && !runflowHasOpenNodes(run, rows) {
 		if !run.UpdatedAt.IsZero() {
 			end = run.UpdatedAt
 		}

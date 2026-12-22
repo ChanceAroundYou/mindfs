@@ -50,6 +50,7 @@ type Server struct {
 	sessions    map[string]*sessionState // keyed by token
 	listener    net.Listener
 	srv         *http.Server
+	lifecycle   httpLifecycle
 	liveCompact LiveCompactConfig
 	// archive stores folded tool output. Nil when archiving is disabled, which
 	// also disables folding (mode=on still observes).
@@ -200,7 +201,7 @@ func NewServerWithLiveCompact(liveCompact LiveCompactConfig) (*Server, error) {
 	mux.HandleFunc("/compact-signal", s.handleCompactSignal)
 	mux.HandleFunc("/p/", s.handleProxied)
 	mux.HandleFunc("/c/", s.handleProvider)
-	s.srv = &http.Server{Handler: mux}
+	s.srv = &http.Server{Handler: s.lifecycle.wrap(mux)}
 	go func() {
 		if err := s.srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 			log.Printf("[proxy] serve error: %v", err)
@@ -238,6 +239,7 @@ func (s *Server) SessionFoldAllowed(token string) bool {
 // Close shuts down the proxy server.
 func (s *Server) Close() error {
 	err := s.srv.Close()
+	s.lifecycle.wait()
 	s.closeLiveCompactWorkers()
 	return err
 }

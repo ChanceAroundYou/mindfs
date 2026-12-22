@@ -69,15 +69,15 @@ func routerConfigFromOptions(opts StartOptions) kanban.RouterConfig {
 	}
 	nodeID, nodeName := resolveNodeIdentity(opts)
 	return kanban.RouterConfig{
-		Mode:        kanban.RouterMode(opts.RouterMode),
-		Agent:       routerAgent,
-		Model:       canonicalModelForAgent(routerAgent, opts.RouterModel),
-		LocalNodeID: nodeID,
+		Mode:          kanban.RouterMode(opts.RouterMode),
+		Agent:         routerAgent,
+		Model:         canonicalModelForAgent(routerAgent, opts.RouterModel),
+		LocalNodeID:   nodeID,
 		LocalNodeName: nodeName,
-		Effort:      opts.RouterEffort,
-		TurnTimeout: opts.RouterTurnTimeout,
-		IdleClose:   opts.RouterIdleClose,
-		RootModes:   roots,
+		Effort:        opts.RouterEffort,
+		TurnTimeout:   opts.RouterTurnTimeout,
+		IdleClose:     opts.RouterIdleClose,
+		RootModes:     roots,
 		Supervision: kanban.RouterSupervisionConfig{
 			Mode:              kanban.RouterSupervisionMode(opts.RouterSupervisionMode),
 			MaxRetriesPerNode: opts.RouterSupervisionMaxRetriesPerNode,

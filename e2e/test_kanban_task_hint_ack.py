@@ -12,13 +12,20 @@
 1. attention 提醒、正文预览、结果摘要——首次点击打开后从卡面消失，而任务卡本体
    （结构）仍在；问号类提问（worker_ask / router_question）**不因打开退场**，打开
    不等于回复。
-2. 服务端把提问置为 answered / ask_user_waiting 解除后问号才退场；之后写入新的提问
+2. 服务端把提问/审批待办收口（pending_asks 置终态）后问号才退场；之后写入新的提问
    （router_ask）、新的审批（human_gate）、新的 attention、变化后的结果摘要，刷新后
    重新亮起；正文预览保持已读，不再出现。
 3. 结果文本未变不重亮、变了才重亮；提示按稳定 id 记账，新活动=新 id。
 
 问号语义（用户裁决）：worker_ask / router_question 只随服务端派生状态消失，不参与
-「开卡即已读」；本测试分别在「打开后仍在」与「answered / ask 解除后消失」两侧钉住。
+「开卡即已读」；本测试分别在「打开后仍在」与「待办收口后消失」两侧钉住。
+
+G-WTQ 夹具口径：提问与审批一律经 ``pending_asks`` 种子驱动——aux_ask_user_waiting
+等 aux 旗列已随任务行退役，卡面问号/审批徽标的真值源就是这张表（source=session 的
+question 画 worker 问号，其余来源的 question 画 router 问号，approval 画审批门）；
+attention 仍种 ``task_activities`` 的 attention 行——它是 ``latest_attention`` 投影
+的现行源（退役的只是 /activities 流接口，不是这张表的 attention 语义）；结果摘要
+直接写 ``tasks.result_summary``。
 """
 from __future__ import annotations
 
@@ -40,11 +47,6 @@ BOARD_TAB = re.compile(r"^(Board|看板)$")
 REFRESH_BTN = re.compile(r"^(Refresh tasks|刷新任务)$")
 CLOSE_BTN = re.compile(r"^(Close|关闭)$")
 
-# 只放一个 user 阶段且 auto_advance=False：创建后停在 pending，不触发任何真实 agent 运行。
-_STAGES = [
-    {"name": "准备", "role": "user", "auto_advance": False, "prompt_template": ""},
-]
-
 
 # ── HTTP / DB 夹具辅助 ──────────────────────────────────────────────────────
 
@@ -61,6 +63,8 @@ def _post_json(url: str, payload: dict) -> dict:
 
 
 def _create_task(api_url: str, user_query: str, root_id: str, name: str, input_text: str) -> dict:
+    # start_immediately=False：首条留言带 deferred 标记入队、不派发给 Router，
+    # 任务停在待开始，不触发任何真实 agent 运行（隔离实例没有 agent CLI）。
     detail = _post_json(
         f"{api_url}/api/tasks?{user_query}",
         {
@@ -68,7 +72,7 @@ def _create_task(api_url: str, user_query: str, root_id: str, name: str, input_t
             "input": input_text,
             "name": name,
             "create_worktree": False,
-            "stages": _STAGES,
+            "start_immediately": False,
         },
     )
     task = detail.get("task") or {}
@@ -109,55 +113,99 @@ def _db_exec(db_path: Path, statements: list[tuple[str, tuple]]) -> None:
         con.close()
 
 
-def _set_task(
-    db_path: Path, task_id: str, *, result: str, ask: bool, updated_at: str
-) -> None:
+def _set_result(db_path: Path, task_id: str, result: str, updated_at: str) -> None:
+    """写结果摘要并推进 updated_at（前端 shouldApplyTaskDetail 要求新于缓存）。
+
+    G-WTQ：aux_ask_user_waiting 等 aux 旗列已随任务行退役，问号/审批的真值源
+    改为 pending_asks（见 _seed_pending_ask / _end_pending_ask）。
+    """
     _db_exec(
         db_path,
         [
             (
-                "UPDATE tasks SET result_summary=?, aux_ask_user_waiting=?, updated_at=? WHERE id=?",
-                (result, 1 if ask else 0, updated_at, task_id),
+                "UPDATE tasks SET result_summary=?, updated_at=? WHERE id=?",
+                (result, updated_at, task_id),
             )
         ],
     )
 
 
-def _insert_activity(
+def _seed_pending_ask(
     db_path: Path,
     task_id: str,
-    act_id: str,
+    root_id: str,
+    ask_id: str,
+    source: str,
     kind: str,
-    body: str,
-    created_at: str,
     *,
-    status: str = "",
-    severity: str = "",
-    klass: str = "",
-    session_key: str = "",
-    payload_json: str = "",
+    question: str = "",
+    action_summary: str = "",
+    created_at: str,
 ) -> None:
+    """种一条 pending_asks 待办（status=pending）。
+
+    卡面徽标的真值源：source=session 的 question 画 worker 问号（ask_user），
+    其余来源的 question 画 router 问号（router_ask），approval 画审批门
+    （human_gate，action_summary 即节点名）。root_id 必须与看板查询的根一致，
+    否则列表投影（ListPendingAsks 按 root_id 过滤）看不到它。
+    """
+    questions = [{"id": f"{ask_id}-q1", "question": question}] if question else []
     _db_exec(
         db_path,
         [
             (
-                "INSERT INTO task_activities (id, task_id, type, body, status, severity,"
-                " class, hidden, session_key, payload_json, created_at, updated_at)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO pending_asks (id, task_id, root_id, source, kind, status,"
+                " questions_json, action_summary, expires_at, created_at, updated_at)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                 (
-                    act_id,
+                    ask_id,
                     task_id,
+                    root_id,
+                    source,
                     kind,
-                    body,
-                    status,
-                    severity,
-                    klass,
-                    0,
-                    session_key,
-                    payload_json,
+                    "pending",
+                    json.dumps(questions),
+                    action_summary,
+                    "",
                     created_at,
                     created_at,
                 ),
+            )
+        ],
+    )
+
+
+def _end_pending_ask(
+    db_path: Path, task_id: str, ask_id: str, status: str, updated_at: str
+) -> None:
+    """把待办置终态：卡片投影只认 status='pending'，置终态即从卡面退场。"""
+    _db_exec(
+        db_path,
+        [
+            (
+                "UPDATE pending_asks SET status=?, updated_at=? WHERE task_id=? AND id=?",
+                (status, updated_at, task_id, ask_id),
+            )
+        ],
+    )
+
+
+def _insert_attention(
+    db_path: Path, task_id: str, act_id: str, body: str, created_at: str, severity: str
+) -> None:
+    """种一条 attention 提醒行（task_activities）。
+
+    task_activities 表仍是在用的投影源：attachLatestAttention 读 type=attention、
+    hidden=0、class 空或 needs_you 的行派生 latest_attention（退役的只是
+    /api/tasks/{id}/activities 流接口，不是这张表的 attention 语义）。
+    """
+    _db_exec(
+        db_path,
+        [
+            (
+                "INSERT INTO task_activities (id, task_id, type, body, severity,"
+                " class, hidden, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
+                (act_id, task_id, "attention", body, severity, "needs_you", 0, created_at, created_at),
             )
         ],
     )
@@ -226,29 +274,31 @@ def hint_task(api_url: str, user_query: str, project: dict, config_dir: Path) ->
     preview = f"PREVIEWMARK-{uuid.uuid4().hex[:8]}"
     task = _create_task(api_url, user_query, root_id, name, preview)
     db_path = _task_db_path(config_dir, root_id)
-    return {"id": task["id"], "name": name, "preview": preview, "db": db_path}
+    return {"id": task["id"], "name": name, "preview": preview, "db": db_path, "root": root_id}
 
 
 def test_task_card_hints_dismiss_and_reappear(hint_task: dict, authed_page: Page) -> None:
     page = authed_page
-    name, preview, db, tid = (
+    name, preview, db, tid, root = (
         hint_task["name"],
         hint_task["preview"],
         hint_task["db"],
         hint_task["id"],
+        hint_task["root"],
     )
     A0, A1, A2 = "ATTNMARK-A0", "ATTNMARK-A1", "ATTNMARK-A2"
     R0, R1, R2 = "RESULTMARK-R0", "RESULTMARK-R1", "RESULTMARK-R2"
 
-    # ── 阶段 0：种子「worker_ask 待办 + attention + 结果 + 正文预览」 ──
-    _set_task(db, tid, result=R0, ask=True, updated_at=_ts(10))
-    _insert_activity(db, tid, "attn0", "attention", A0, _ts(11), severity="high", klass="needs_you")
+    # ── 阶段 0：种子「worker 提问待办 + attention + 结果 + 正文预览」 ──
+    _set_result(db, tid, R0, _ts(10))
+    _seed_pending_ask(db, tid, root, "hint_worker", "session", "question", question="W-ASK-0", created_at=_ts(12))
+    _insert_attention(db, tid, "attn0", A0, _ts(11), "high")
 
     _show_board(page)
     card = _card(page, name)
     # 刷新到种子数据出现（看板可能在登录时已挂载、缓存着旧数据）
     _refresh_until(
-        page, lambda: expect(card.locator('[data-todo-id="worker_ask"]')).to_have_count(1, timeout=1200)
+        page, lambda: expect(card.locator('[data-todo-id="pending:hint_worker"]')).to_have_count(1, timeout=1200)
     )
     expect(card).to_be_visible(timeout=20_000)
     # 结构：任务卡本体与名字常显（提示只是卡面附加信息）
@@ -261,50 +311,48 @@ def test_task_card_hints_dismiss_and_reappear(hint_task: dict, authed_page: Page
     # ── 阶段 1：首次点开 → attention/正文/结果消失；问号提问仍亮，卡仍在 ──
     _open_card(page, card, name)
     _close_panel(page)
-    expect(card.locator('[data-todo-id="worker_ask"]')).to_have_count(1)  # 打开≠回复，问号不退场
+    expect(card.locator('[data-todo-id="pending:hint_worker"]')).to_have_count(1)  # 打开≠回复，问号不退场
     expect(card.get_by_test_id("task-card-attention")).to_have_count(0)
     expect(card.get_by_test_id("task-card-result")).to_have_count(0)
     expect(card).not_to_contain_text(preview)
     expect(card.get_by_text(name, exact=True)).to_be_visible()
 
-    # ── 阶段 2：新提问 + 新 attention + 结果变化 + 取消 ask_user ──
+    # ── 阶段 2：新提问 + 新 attention + 结果变化 + worker 待办收口 ──
     #    刷新后重新亮起；正文预览保持已读，不再出现。
-    _set_task(db, tid, result=R1, ask=False, updated_at=_ts(100))
-    _insert_activity(db, tid, "q1", "question", "Q-MARK-1", _ts(101), status="waiting_user", session_key="")
-    _insert_activity(db, tid, "attn1", "attention", A1, _ts(102), severity="warning", klass="needs_you")
+    _set_result(db, tid, R1, _ts(100))
+    _seed_pending_ask(db, tid, root, "hint_router_q", "router", "question", question="Q-MARK-1", created_at=_ts(101))
+    _insert_attention(db, tid, "attn1", A1, _ts(102), "warning")
+    _end_pending_ask(db, tid, "hint_worker", "cancelled", _ts(103))
     _refresh_until(
         page,
-        lambda: expect(card.locator('[data-badge-key="router_ask"]')).to_have_count(1, timeout=1200),
+        lambda: expect(card.locator('[data-todo-id="pending:hint_router_q"]')).to_have_count(1, timeout=1200),
     )
     expect(card.get_by_test_id("task-card-attention")).to_contain_text(A1)
     expect(card.get_by_test_id("task-card-result")).to_contain_text(R1)
     expect(card).not_to_contain_text(preview)  # 正文预览保持已读
-    expect(card.locator('[data-todo-id="worker_ask"]')).to_have_count(0)  # ask_user 已取消
+    expect(card.locator('[data-todo-id="pending:hint_worker"]')).to_have_count(0)  # worker 待办已收口
 
     _open_card(page, card, name)
     _close_panel(page)
-    expect(card.locator('[data-badge-key="router_ask"]')).to_have_count(1)  # 未回复，问号仍亮
+    expect(card.locator('[data-todo-id="pending:hint_router_q"]')).to_have_count(1)  # 未回复，问号仍亮
     expect(card.get_by_test_id("task-card-attention")).to_have_count(0)
     expect(card.get_by_test_id("task-card-result")).to_have_count(0)
 
     # ── 阶段 3：新审批(gate) 取代已答提问 + 新 attention + 结果再变 ──
-    #    gate 重新亮起，旧的 router_ask 不再亮，卡结构仍在。
-    _set_task(db, tid, result=R2, ask=False, updated_at=_ts(200))
-    _db_exec(
-        db,
-        [("UPDATE task_activities SET status='answered' WHERE task_id=? AND id=?", (tid, "q1"))],
-    )
-    _insert_activity(
+    #    gate 重新亮起，旧的 router 问号不再亮，卡结构仍在。
+    _set_result(db, tid, R2, _ts(200))
+    _end_pending_ask(db, tid, "hint_router_q", "delivered", _ts(201))
+    _seed_pending_ask(
         db,
         tid,
-        "gate1",
-        "human_gate",
-        "GATE-MARK-1",
-        _ts(201),
-        status="waiting_user",
-        payload_json=json.dumps({"node_name": "人工审批"}),
+        root,
+        "hint_gate",
+        "workflow_gate",
+        "approval",
+        action_summary="人工审批",
+        created_at=_ts(202),
     )
-    _insert_activity(db, tid, "attn2", "attention", A2, _ts(202), severity="high", klass="needs_you")
+    _insert_attention(db, tid, "attn2", A2, _ts(203), "high")
     _refresh_until(
         page,
         lambda: expect(card.locator('[data-badge-key="human_gate"]')).to_have_count(1, timeout=1200),

@@ -40,13 +40,13 @@ func TestActivityService_CreateUserActivity_InvalidChoice(t *testing.T) {
 	}
 }
 
-// Review Focus #3: a failed WorkflowRun must move its Activity to failed and keep
+// Review Focus #3: a failed Runflow must move its Activity to failed and keep
 // the error text visible in the summary.
-func TestActivityService_WorkflowRunFailure_UpdatesActivity(t *testing.T) {
+func TestActivityService_RunflowFailure_UpdatesActivity(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
 
-	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "test", CommentWorkflowChoiceEmpty, nil)
+	_, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "test", CommentWorkflowChoiceEmpty, nil, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
@@ -54,8 +54,8 @@ func TestActivityService_WorkflowRunFailure_UpdatesActivity(t *testing.T) {
 		t.Fatal("precondition: agent activity must own a run")
 	}
 
-	if err := f.service.OnWorkflowRunFailed(ctx, agentAct.RunID, "execution error"); err != nil {
-		t.Fatalf("OnWorkflowRunFailed: %v", err)
+	if err := f.service.OnRunflowFailed(ctx, agentAct.RunID, "execution error"); err != nil {
+		t.Fatalf("OnRunflowFailed: %v", err)
 	}
 
 	updated, err := f.service.activities.Get(ctx, agentAct.ID)
@@ -70,16 +70,16 @@ func TestActivityService_WorkflowRunFailure_UpdatesActivity(t *testing.T) {
 	}
 }
 
-func TestActivityService_WorkflowRunCompleted_UpdatesActivity(t *testing.T) {
+func TestActivityService_RunflowCompleted_UpdatesActivity(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
 
-	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "test", CommentWorkflowChoiceEmpty, nil)
+	_, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "test", CommentWorkflowChoiceEmpty, nil, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
-	if err := f.service.OnWorkflowRunCompleted(ctx, agentAct.RunID, "已完成：修好了按钮"); err != nil {
-		t.Fatalf("OnWorkflowRunCompleted: %v", err)
+	if err := f.service.OnRunflowCompleted(ctx, agentAct.RunID, "已完成：修好了按钮"); err != nil {
+		t.Fatalf("OnRunflowCompleted: %v", err)
 	}
 	updated, err := f.service.activities.Get(ctx, agentAct.ID)
 	if err != nil {
@@ -93,19 +93,19 @@ func TestActivityService_WorkflowRunCompleted_UpdatesActivity(t *testing.T) {
 	}
 }
 
-func TestActivityService_WorkflowRunFailure_UnknownRun(t *testing.T) {
+func TestActivityService_RunflowFailure_UnknownRun(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
 
-	if err := f.service.OnWorkflowRunFailed(ctx, "run-does-not-exist", "boom"); !errors.Is(err, ErrActivityNotFound) {
+	if err := f.service.OnRunflowFailed(ctx, "run-does-not-exist", "boom"); !errors.Is(err, ErrActivityNotFound) {
 		t.Fatalf("err = %v, want ErrActivityNotFound", err)
 	}
 }
 
-// Step 1 migration: an existing workflow_runs table must gain triggered_by and
+// Step 1 migration: an existing runflows table must gain triggered_by and
 // activity_id without losing its rows. This is the Go-migration equivalent of
-// the plan's 007_workflow_runs_activity.sql (this repo has no SQL migrations).
-func TestMigrationWorkflowRunsActivityColumns(t *testing.T) {
+// the plan's 007_runflows_activity.sql (this repo has no SQL migrations).
+func TestMigrationRunflowsActivityColumns(t *testing.T) {
 	root := fs.NewRootInfo("legacy-run-root", "legacy-run-root", t.TempDir())
 	path, err := taskDBPath(root)
 	if err != nil {
@@ -119,14 +119,14 @@ func TestMigrationWorkflowRunsActivityColumns(t *testing.T) {
 		t.Fatalf("open raw db: %v", err)
 	}
 	if _, err := raw.Exec(`
-CREATE TABLE workflow_runs (
+CREATE TABLE runflows (
  id TEXT PRIMARY KEY, task_id TEXT NOT NULL, version TEXT NOT NULL DEFAULT '',
  revision INTEGER NOT NULL DEFAULT 1, graph_json TEXT NOT NULL,
  node_states_json TEXT NOT NULL DEFAULT '{}', node_outputs_json TEXT NOT NULL DEFAULT '{}',
  selected_routes_json TEXT NOT NULL DEFAULT '{}', loop_state_json TEXT NOT NULL DEFAULT '{}',
  loop_exit_expr_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
-INSERT INTO workflow_runs(id,task_id,version,revision,graph_json,created_at,updated_at)
+INSERT INTO runflows(id,task_id,version,revision,graph_json,created_at,updated_at)
 VALUES('legacy-run','legacy-task','',1,'{"nodes":[{"id":"n","kind":"agent"}]}','2026-11-10T00:00:00Z','2026-11-10T00:00:00Z');
 `); err != nil {
 		t.Fatalf("seed old schema: %v", err)
@@ -140,13 +140,13 @@ VALUES('legacy-run','legacy-task','',1,'{"nodes":[{"id":"n","kind":"agent"}]}','
 		t.Fatalf("NewTaskStore after old schema: %v", err)
 	}
 	defer store.Close()
-	columns := tableColumns(t, store.db, "workflow_runs")
+	columns := tableColumns(t, store.db, "runflows")
 	for _, col := range []string{"triggered_by", "activity_id"} {
 		if !columns[col] {
-			t.Fatalf("workflow_runs missing migrated column %q", col)
+			t.Fatalf("runflows missing migrated column %q", col)
 		}
 	}
-	old, err := store.WorkflowRunByID(context.Background(), "legacy-run")
+	old, err := store.RunflowByID(context.Background(), "legacy-run")
 	if err != nil {
 		t.Fatalf("legacy run lost: %v", err)
 	}
@@ -165,15 +165,12 @@ func TestActivityService_NewMessageOnTerminalTaskIsRejected(t *testing.T) {
 	}
 
 	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "再来一轮", CommentWorkflowChoiceEmpty, nil)
-	if err != nil {
-		t.Fatalf("CreateUserActivity: %v", err)
+	if !errors.Is(err, ErrTaskClosed) || agentAct != nil {
+		t.Fatalf("terminal task accepted message: %v %v", agentAct, err)
 	}
-	if agentAct.Status != ActivityStatusFailed || !strings.Contains(agentAct.Summary, "已结束") {
-		t.Fatalf("agent reply = %#v, want a visible 'task closed' refusal", agentAct)
-	}
-	runs, err := f.tasks.ListWorkflowRunsForTask(ctx, "task-1")
+	runs, err := f.tasks.ListRunflowsForTask(ctx, "task-1")
 	if err != nil {
-		t.Fatalf("ListWorkflowRunsForTask: %v", err)
+		t.Fatalf("ListRunflowsForTask: %v", err)
 	}
 	if len(runs) != 0 {
 		t.Fatalf("terminal task persisted %d runs, want 0", len(runs))

@@ -1,5 +1,7 @@
 package kanban
 
+import "strings"
+
 func (rs *RouterService) agent() RouterAgent {
 	if rs == nil || rs.service == nil {
 		return nil
@@ -38,4 +40,23 @@ func (s *Service) ApprovalCreator() ApprovalCreator {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.approvalCreator
+}
+
+// SetApprovalUserProvider 装配审批类 pending_asks 的用户 ID 提供者。装配期调用一次。
+func (s *Service) SetApprovalUserProvider(fn func() string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.approvalUser = fn
+	s.mu.Unlock()
+}
+
+// ApprovalUser 返回审批类待办的用户 ID；空串表示未装配或提供者为空。审批类
+// pending_asks 必须有用户身份（校验器拒绝空 UserID），调用方据此显式失败。
+func (s *Service) ApprovalUser() string {
+	if s == nil || s.approvalUser == nil {
+		return ""
+	}
+	return strings.TrimSpace(s.approvalUser())
 }

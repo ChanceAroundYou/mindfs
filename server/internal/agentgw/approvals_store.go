@@ -69,7 +69,7 @@ type ApprovalStore struct {
 	path   string
 	userID string
 	now    func() time.Time
-	router *Router
+	ApprovalExecutor
 
 	// waiters 唤醒 Wait 阻塞的调用方（Decide/Cancel/惰性过期/执行落终态时 close）。
 	waitersSync sync.Mutex
@@ -78,6 +78,8 @@ type ApprovalStore struct {
 	// 跨进程互斥由 SQLite 的状态 CAS 承担。
 	executing sync.Mutex
 	execSet   map[string]bool
+	// createMu 串行化 Create 的 decision 查重与写入；跨进程冲突由唯一索引兜底。
+	createMu sync.Mutex
 }
 
 // OpenApprovalStore 打开/创建 <metaDir>/action_approvals.db（WAL）。
@@ -158,19 +160,14 @@ func (s *ApprovalStore) Close() error {
 	return s.db.Close()
 }
 
-func (s *ApprovalStore) clock() time.Time {
-	if s == nil || s.now == nil {
-		return time.Now().UTC()
-	}
-	return s.now()
-}
-
 // Create 落一行 pending 并返回 id（"appr_"+12 字节随机 hex）。
 // 同时按 TTL 过期本账户的 pending 行（惰性清理，无后台 goroutine）。
 func (s *ApprovalStore) Create(ctx context.Context, in ApprovalRequest) (Approval, error) {
 	if s == nil || s.db == nil {
 		return Approval{}, ErrApprovalStoreNotReady
 	}
+	s.createMu.Lock()
+	defer s.createMu.Unlock()
 	ttl := in.TTL
 	if ttl == 0 {
 		ttl = approvalDefaultTTL
@@ -184,20 +181,22 @@ func (s *ApprovalStore) Create(ctx context.Context, in ApprovalRequest) (Approva
 	}
 	now := s.clock()
 	decisionID := strings.TrimSpace(in.DecisionID)
+	target := strings.TrimSpace(in.TargetNode)
+	if target == "" {
+		target = strings.TrimSpace(in.OriginNode)
+	}
 	if decisionID != "" {
-		if existing, err := s.byDecisionID(ctx, decisionID); err == nil {
-			return existing, nil
-		} else if !errors.Is(err, sql.ErrNoRows) {
+		existing, err := s.byDecisionID(ctx, decisionID)
+		switch {
+		case err == nil:
+			return approvalDecisionReplay(existing, in, userID, target, decisionID)
+		case !errors.Is(err, sql.ErrNoRows):
 			return Approval{}, err
 		}
 	}
 	// 惰性清理：把本账户已超时的 pending 行置 expired。失败不阻断新建。
 	expiredIDs, _ := s.expirePending(ctx, userID, now)
 
-	target := strings.TrimSpace(in.TargetNode)
-	if target == "" {
-		target = strings.TrimSpace(in.OriginNode)
-	}
 	id, err := newApprovalID()
 	if err != nil {
 		return Approval{}, err
@@ -214,25 +213,21 @@ func (s *ApprovalStore) Create(ctx context.Context, in ApprovalRequest) (Approva
 		in.CallerRole, in.CallerAgent, in.Reason, target, in.TargetRootID, in.ActionKind, in.Summary,
 		payload, precondition, decisionID, string(ApprovalPending), fmtTime(expires), fmtTime(now), fmtTime(now))
 	if err != nil {
+		if decisionID != "" && isApprovalUniqueConstraint(err) {
+			existing, lookupErr := s.byDecisionID(ctx, decisionID)
+			if lookupErr == nil {
+				return approvalDecisionReplay(existing, in, userID, target, decisionID)
+			}
+			if !errors.Is(lookupErr, sql.ErrNoRows) {
+				return Approval{}, lookupErr
+			}
+		}
 		return Approval{}, err
 	}
 	for _, eid := range expiredIDs {
 		s.publish(eid)
 	}
 	return s.Get(ctx, userID, id)
-}
-
-func (s *ApprovalStore) byDecisionID(ctx context.Context, decisionID string) (Approval, error) {
-	return scanApproval(s.db.QueryRowContext(ctx,
-		`SELECT `+approvalColumns+` FROM action_approvals WHERE decision_id = ?`, decisionID))
-}
-
-func migrateApprovalDecisionID(db *sql.DB) error {
-	_, err := db.Exec(`ALTER TABLE action_approvals ADD COLUMN decision_id TEXT NOT NULL DEFAULT ''`)
-	if err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
-		return err
-	}
-	return nil
 }
 
 // expirePending 把本账户 now > expires_at 的 pending 行置 expired，返回被过期的 id。

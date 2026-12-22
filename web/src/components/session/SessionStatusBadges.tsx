@@ -31,7 +31,7 @@ export function SessionStatusBadges({
 }) {
   const { t } = useI18n();
   const flags = auxFlags || {};
-  const sessionError = extractSessionErrorMessage(flags.session_error);
+  const sessionError = extractSessionErrorMessage(flags.last_error);
   const badges = [
     sessionError
       ? { key: "session-error", label: sessionError, icon: <TaskSessionErrorIcon />, attention: true }
@@ -81,7 +81,7 @@ export function SessionStatusBadges({
 export function hasSessionStatusBadges(auxFlags?: SessionAuxFlags): boolean {
   const flags = auxFlags || {};
   return Boolean(
-    extractSessionErrorMessage(flags.session_error) ||
+    extractSessionErrorMessage(flags.last_error) ||
       flags.has_plan ||
       flags.has_todos ||
       flags.has_task,

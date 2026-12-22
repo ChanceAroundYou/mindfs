@@ -5,14 +5,14 @@ import (
 	"testing"
 )
 
-// M1：结算回合里已经写了总结，后面再补的进度汇报只是把总结再念一遍 —— 用户看到
-// 的就是「回复次数太多、进度和汇报老是重复」。正文不能并进总结（存储上限只有 1000 字
-// 不允许），也不能整条丢掉（审计与回看要原文），所以行照常落库、只是不进默认
-// 活动流。
+// M1 的退役形态：结算回合里「总结 + 追加进度」两条 say，卡片只认总结 ——
+// 进度汇报不碰 result_summary，也不落第二份历史。两条正文都保留在决策动作
+// 与 Router 会话转录里（审计与回看要原文），task_activities 不再复制它们。
 //
-// 顺序有意写成「总结在前、进度在后」：总结**之前**的进度汇报是过程记录，仍是
-// 可见的 progress（既有契约 TestExplicitSettleSummaryWinsOverLastSay 钉住）。
-func TestTurnSettledProgressIsHiddenWhenSummaryExists(t *testing.T) {
+// 顺序有意写成「总结在前、进度在后」：总结**之前**的进度汇报同样不写卡片，
+// 但也不会被隐藏（既有契约 TestExplicitSettleSummaryWinsOverLastSay 钉住
+// 决策动作里的原话顺序）。
+func TestTurnSettledProgressAfterSummaryKeepsCardOnSummary(t *testing.T) {
 	ctx := context.Background()
 	store, activity, decision, _ := answerDecisionFixture(t,
 		"task-progress-dup", "run-progress-dup", "decision-progress-dup")
@@ -31,54 +31,30 @@ func TestTurnSettledProgressIsHiddenWhenSummaryExists(t *testing.T) {
 		t.Fatalf("ApplyRouteActions: %v", err)
 	}
 
-	visible, err := activity.activities.List(ctx, "task-progress-dup")
-	if err != nil {
-		t.Fatalf("List: %v", err)
-	}
-	var summary *TaskActivity
-	for _, act := range visible {
-		if act.Body == progressBody {
-			t.Fatalf("重复的进度汇报仍然出现在可见流里：%#v", act)
-		}
-		if act.Body == summaryBody {
-			summary = act
-		}
-	}
-	if summary == nil || summary.Purpose != "summary" {
-		t.Fatalf("总结回复 = %#v, want purpose=summary", summary)
-	}
 	task, err := store.GetTask(ctx, "task-progress-dup")
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
 	if task.ResultSummary != summaryBody {
-		t.Fatalf("result_summary = %q, want %q", task.ResultSummary, summaryBody)
+		t.Fatalf("result_summary = %q, want %q（追加进度不能碰卡片）", task.ResultSummary, summaryBody)
 	}
 
-	// 正文必须原样保留（hidden 行只是不进默认流）。
-	all, err := activity.activities.ListIncludingHidden(ctx, "task-progress-dup")
-	if err != nil {
-		t.Fatalf("ListIncludingHidden: %v", err)
+	// 两条正文都留在决策动作里，顺序不变；不再落活动行。
+	decisionRow, err := NewRouterStore(store.db).DecisionByTurn(ctx, "task-progress-dup", decision.TurnID)
+	if err != nil || decisionRow == nil {
+		t.Fatalf("decision for turn %s not recorded (%v)", decision.TurnID, err)
 	}
-	var hidden *TaskActivity
-	for _, act := range all {
-		if act.Body == progressBody {
-			hidden = act
-		}
+	if len(decisionRow.Actions) != 2 ||
+		decisionRow.Actions[0].Body != summaryBody || decisionRow.Actions[0].Purpose != "summary" ||
+		decisionRow.Actions[1].Body != progressBody || decisionRow.Actions[1].Purpose != "progress" {
+		t.Fatalf("settle decision says = %+v, want summary then progress", decisionRow.Actions)
 	}
-	if hidden == nil {
-		t.Fatal("进度汇报整条丢了，正文没有落库")
-	}
-	if !hidden.Hidden {
-		t.Fatal("进度汇报没有标成 hidden")
-	}
-	if hidden.Purpose != "progress" {
-		t.Fatalf("进度汇报 purpose = %q, want progress", hidden.Purpose)
-	}
+	assertNoDecisionReplyRows(t, store, "task-progress-dup", decision.ID)
 }
 
-// 没有总结的结算回合不能被误伤：普通进度汇报照旧可见、照旧是 progress。
-func TestTurnSettledProgressStaysVisibleWithoutSummary(t *testing.T) {
+// 没有总结的结算回合不能被误伤：进度汇报只留在转录里，卡片保持空 ——
+// 会话每轮结算，拿进度顶掉卡片结论会把普通汇报升成任务结论。
+func TestTurnSettledProgressWithoutSummaryKeepsCardEmpty(t *testing.T) {
 	ctx := context.Background()
 	store, activity, decision, _ := answerDecisionFixture(t,
 		"task-progress-keep", "run-progress-keep", "decision-progress-keep")
@@ -93,22 +69,6 @@ func TestTurnSettledProgressStaysVisibleWithoutSummary(t *testing.T) {
 		t.Fatalf("ApplyRouteActions: %v", err)
 	}
 
-	visible, err := activity.activities.List(ctx, "task-progress-keep")
-	if err != nil {
-		t.Fatalf("List: %v", err)
-	}
-	var got *TaskActivity
-	for _, act := range visible {
-		if act.Body == body {
-			got = act
-		}
-	}
-	if got == nil {
-		t.Fatal("没有总结的回合里进度汇报被误隐藏了")
-	}
-	if got.Purpose != "progress" {
-		t.Fatalf("purpose = %q, want progress（会话每轮结算，不能拿进度顶掉卡片结论）", got.Purpose)
-	}
 	task, err := store.GetTask(ctx, "task-progress-keep")
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
@@ -116,4 +76,12 @@ func TestTurnSettledProgressStaysVisibleWithoutSummary(t *testing.T) {
 	if task.ResultSummary != "" {
 		t.Fatalf("没有总结的回合写了 result_summary: %q", task.ResultSummary)
 	}
+	decisionRow, err := NewRouterStore(store.db).DecisionByTurn(ctx, "task-progress-keep", decision.TurnID)
+	if err != nil || decisionRow == nil {
+		t.Fatalf("decision for turn %s not recorded (%v)", decision.TurnID, err)
+	}
+	if len(decisionRow.Actions) != 1 || decisionRow.Actions[0].Body != body || decisionRow.Actions[0].Purpose != "progress" {
+		t.Fatalf("settle decision says = %+v, want the progress say", decisionRow.Actions)
+	}
+	assertNoDecisionReplyRows(t, store, "task-progress-keep", decision.ID)
 }

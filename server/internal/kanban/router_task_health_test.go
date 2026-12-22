@@ -65,18 +65,18 @@ func TestClassifyTaskHealth(t *testing.T) {
 		},
 		{
 			name: "waiting_user with a replying session is waiting_busy",
-			in: taskHealthInput{Status: StatusWaitingUser, Now: now,
+			in: taskHealthInput{Status: StatusPending, Now: now,
 				Replies: []taskHealthReply{freshReply}, SessionLive: true},
 			want: taskHealthWaitingBusy,
 		},
 		{
 			name: "waiting_user and idle is healthy",
-			in:   taskHealthInput{Status: StatusWaitingUser, Now: now},
+			in:   taskHealthInput{Status: StatusPending, Now: now},
 			want: taskHealthHealthy,
 		},
 		{
 			name: "paused is healthy",
-			in:   taskHealthInput{Status: StatusPaused, Now: now, Replies: []taskHealthReply{staleReply}},
+			in:   taskHealthInput{Status: StatusPending, Now: now, Replies: []taskHealthReply{staleReply}},
 			want: taskHealthHealthy,
 		},
 		{
@@ -117,27 +117,35 @@ func newTaskHealthFixture(t *testing.T, taskID, status, mainSession string) *tas
 	return &taskHealthFixture{svc: svc, store: store, root: root, rootID: root.ID, taskID: taskID}
 }
 
-func (f *taskHealthFixture) insertRunningReply(t *testing.T, id, sessionKey string, at time.Time) {
+// insertRunningNode 是 G-WTQ 退役后的「在飞回合」现场：running 节点行带会话绑定。
+// 旧 fixture 用 task_activities 回复行，新运行时的存活真值是节点行。
+func (f *taskHealthFixture) insertRunningNode(t *testing.T, runID, nodeID, sessionKey string, at time.Time) {
 	t.Helper()
-	if err := NewActivityStore(f.store.db).Insert(context.Background(), &TaskActivity{
-		ID: id, TaskID: f.taskID, RootID: f.rootID, Type: ActivityTypeAgentReply,
-		Role: RoleAgent, Status: ActivityStatusRunning, SessionKey: sessionKey, CreatedAt: at,
-	}); err != nil {
-		t.Fatalf("insert reply: %v", err)
+	ctx := context.Background()
+	stamp := at.UTC().Format(time.RFC3339Nano)
+	if _, err := f.store.db.ExecContext(ctx, `
+INSERT INTO runflows (id, task_id, graph_json, created_at, updated_at)
+VALUES (?, ?, '{}', ?, ?)`, runID, f.taskID, stamp, stamp); err != nil {
+		t.Fatalf("insert run: %v", err)
+	}
+	if _, err := f.store.db.ExecContext(ctx, `
+INSERT INTO runflow_nodes (id, run_id, node_id, session_key, status, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?)`, nodeID, runID, nodeID, sessionKey, RunflowNodeRunning, stamp, stamp); err != nil {
+		t.Fatalf("insert node run: %v", err)
 	}
 }
 
-func (f *taskHealthFixture) insertOpenNode(t *testing.T, runID, nodeRunID string) {
+func (f *taskHealthFixture) insertOpenNode(t *testing.T, runID, runflowNodeID string) {
 	t.Helper()
 	ctx := context.Background()
 	if _, err := f.store.db.ExecContext(ctx, `
-INSERT INTO workflow_runs (id, task_id, graph_json, created_at, updated_at)
+INSERT INTO runflows (id, task_id, graph_json, created_at, updated_at)
 VALUES (?, ?, '{}', '2026-11-22T11:00:00Z', '2026-11-22T11:00:00Z')`, runID, f.taskID); err != nil {
 		t.Fatalf("insert run: %v", err)
 	}
 	if _, err := f.store.db.ExecContext(ctx, `
-INSERT INTO workflow_node_runs (id, run_id, node_id, status, created_at, updated_at)
-VALUES (?, ?, 'agent1', ?, '2026-11-22T11:00:00Z', '2026-11-22T11:00:00Z')`, nodeRunID, runID, NodeRunRunning); err != nil {
+INSERT INTO runflow_nodes (id, run_id, node_id, status, created_at, updated_at)
+VALUES (?, ?, 'agent1', ?, '2026-11-22T11:00:00Z', '2026-11-22T11:00:00Z')`, runflowNodeID, runID, RunflowNodeRunning); err != nil {
 		t.Fatalf("insert node run: %v", err)
 	}
 }
@@ -187,7 +195,8 @@ func TestTaskHealthSweepEmitsHeartbeatOncePerAnchor(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 	f := newTaskHealthFixture(t, "task-heartbeat", StatusRunning, "sess-hb")
-	f.insertRunningReply(t, "act-hb", "sess-hb", now.Add(-31*time.Minute))
+	// G-WTQ 退役：在飞回合的证据是 running 节点行，不再是有回复活动行。
+	f.insertRunningNode(t, "run-hb", "node-hb", "sess-hb", now.Add(-31*time.Minute))
 	f.svc.NoteSessionTurnOutput(ctx, f.rootID, "sess-hb", now.Add(-time.Minute))
 
 	events, err := f.svc.taskHealthSweep(ctx, f.rootID, now)
@@ -197,8 +206,12 @@ func TestTaskHealthSweepEmitsHeartbeatOncePerAnchor(t *testing.T) {
 	if len(events) != 1 || events[0].Kind != RouterEventTurnHeartbeat {
 		t.Fatalf("first sweep events = %#v, want one turn_heartbeat", events)
 	}
-	if !strings.Contains(events[0].PayloadJSON, `"activity_id":"act-hb"`) {
-		t.Fatalf("payload %s missing activity id", events[0].PayloadJSON)
+	if !strings.Contains(events[0].PayloadJSON, `"run_id":"run-hb"`) ||
+		!strings.Contains(events[0].PayloadJSON, `"session_key":"sess-hb"`) {
+		t.Fatalf("payload %s missing run/session evidence", events[0].PayloadJSON)
+	}
+	if strings.Contains(events[0].PayloadJSON, `"activity_id"`) {
+		t.Fatalf("payload %s must not carry retired activity evidence", events[0].PayloadJSON)
 	}
 
 	events, err = f.svc.taskHealthSweep(ctx, f.rootID, now.Add(time.Minute))
@@ -226,19 +239,19 @@ func TestHeartbeatEventMapsToTrigger(t *testing.T) {
 	}
 }
 
-// 显式发起的 Workflow Run 把共享会话写在 workflow_runs.session_key，任务主会话
+// 显式发起的 Workflow Run 把共享会话写在 runflows.session_key，任务主会话
 // 仍是空的。巡检必须把这条会话算进「任务还在跑」，否则会每 5 分钟判一次孤儿。
-func TestTaskHealthSweepTreatsWorkflowRunSessionAsLive(t *testing.T) {
+func TestTaskHealthSweepTreatsRunflowSessionAsLive(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC)
 	f := newTaskHealthFixture(t, "task-run-live", StatusRunning, "")
 	if _, err := f.store.db.ExecContext(ctx, `
-INSERT INTO workflow_runs (id, task_id, graph_json, created_at, updated_at)
+INSERT INTO runflows (id, task_id, graph_json, created_at, updated_at)
 VALUES ('run-live', ?, '{}', '2026-11-22T11:00:00Z', '2026-11-22T11:00:00Z')`, f.taskID); err != nil {
 		t.Fatalf("insert run: %v", err)
 	}
-	if _, err := f.store.SetWorkflowRunSessionKey(ctx, "run-live", "sess-run"); err != nil {
-		t.Fatalf("SetWorkflowRunSessionKey: %v", err)
+	if _, err := f.store.SetRunflowSessionKey(ctx, "run-live", "sess-run"); err != nil {
+		t.Fatalf("SetRunflowSessionKey: %v", err)
 	}
 	f.svc.SetSessionRunningProbe(func(key string) bool { return key == "sess-run" })
 
@@ -254,7 +267,8 @@ func TestTaskHealthSweepEmitsStalledTurnOncePerBucket(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC)
 	f := newTaskHealthFixture(t, "task-stall", StatusRunning, "sess-stall")
-	f.insertRunningReply(t, "act-stall", "sess-stall", now.Add(-30*time.Minute))
+	// G-WTQ 退役：在飞回合的证据是 running 节点行，不再是有回复活动行。
+	f.insertRunningNode(t, "run-stall", "node-stall", "sess-stall", now.Add(-30*time.Minute))
 	// 水位停在 12 分钟前：回合在飞，但一个字节都没再吐。
 	f.svc.NoteSessionTurnOutput(ctx, f.rootID, "sess-stall", now.Add(-12*time.Minute))
 
@@ -266,10 +280,13 @@ func TestTaskHealthSweepEmitsStalledTurnOncePerBucket(t *testing.T) {
 		t.Fatalf("events = %+v, want one turn_stalled", events)
 	}
 	payload := events[0].PayloadJSON
-	for _, want := range []string{`"session_key":"sess-stall"`, `"activity_id":"act-stall"`} {
+	for _, want := range []string{`"session_key":"sess-stall"`, `"task_id":"task-stall"`, `"since":"2026-11-22T11:30:00Z"`} {
 		if !strings.Contains(payload, want) {
 			t.Fatalf("payload %s missing %s", payload, want)
 		}
+	}
+	if strings.Contains(payload, `"activity_id"`) {
+		t.Fatalf("payload %s must not carry retired activity evidence", payload)
 	}
 
 	// 同一现场、下一个拍（1 分钟后）：5 分钟桶内不重复报。
@@ -312,7 +329,7 @@ func TestTaskHealthSweepLeavesHealthyTasksAlone(t *testing.T) {
 
 	// 在跑且有新鲜产出。
 	fresh := newTaskHealthFixture(t, "task-fresh", StatusRunning, "sess-fresh")
-	fresh.insertRunningReply(t, "act-fresh", "sess-fresh", now.Add(-5*time.Minute))
+	fresh.insertRunningNode(t, "run-fresh", "node-fresh", "sess-fresh", now.Add(-5*time.Minute))
 	fresh.svc.NoteSessionTurnOutput(ctx, fresh.rootID, "sess-fresh", now.Add(-time.Minute))
 
 	// 在跑但底下有 open 节点：引擎随时会推进，不算孤儿。
@@ -320,7 +337,7 @@ func TestTaskHealthSweepLeavesHealthyTasksAlone(t *testing.T) {
 	open.insertOpenNode(t, "run-open", "nr-open")
 
 	// waiting_user 且空闲：什么都不用做。
-	idle := newTaskHealthFixture(t, "task-idle", StatusWaitingUser, "sess-idle")
+	idle := newTaskHealthFixture(t, "task-idle", StatusPending, "sess-idle")
 
 	for _, f := range []*taskHealthFixture{fresh, open, idle} {
 		if _, err := f.svc.taskHealthSweep(ctx, f.rootID, now); err != nil {

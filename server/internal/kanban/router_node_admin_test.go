@@ -3,16 +3,15 @@ package kanban
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"strings"
 	"testing"
 )
 
 // W2 T2：节点级管理的写侧动作与读侧细节。
 //
-//   - router_set_node_model：改节点模型档。运行中的节点一律拒绝（用户裁定「运行中
+//   - router_update_node：改节点模型档。运行中的节点一律拒绝（用户裁定「运行中
 //     不要切换」），失败 / 未跑过的节点允许，下一 attempt 生效。
-//   - router_skip_node：把还没跑过的节点按跳过语义收尾，让下游继续。
+//   - router_cancel_node（还没跑过的节点）：按跳过语义收尾，让下游继续。
 //   - inspect_run(node_id=...)：只取该节点详情，不拉整轮节点列表，更不读转录。
 
 func nodeAdminToolEnv(t *testing.T, store *TaskStore, taskID string) *routerToolEnv {
@@ -53,10 +52,10 @@ func twoAgentGraph() WorkflowDefinition {
 	}
 }
 
-func TestRouterSetNodeModelToolRecordsAndValidates(t *testing.T) {
+func TestRouterUpdateNodeToolRecordsAndValidates(t *testing.T) {
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-model", "run-model", twoAgentGraph())
 	env := nodeAdminToolEnv(t, store, run.TaskID)
-	tool := toolByName(t, env, "router_set_node_model")
+	tool := toolByName(t, env, "router_update_node")
 	if _, err := tool.Handler(context.Background(), json.RawMessage(`{"node_id":"verify","model":"sonnet"}`)); err != nil {
 		t.Fatalf("handler: %v", err)
 	}
@@ -72,18 +71,22 @@ func TestRouterSetNodeModelToolRecordsAndValidates(t *testing.T) {
 	}
 }
 
-// 运行中不切换：节点行还在跑时，改档在工具层就要被拒，并且说清楚为什么。
-func TestRouterSetNodeModelRejectsRunningNode(t *testing.T) {
+// 运行中只改 agent/model 配置允许直接提交（计划 §9.2）：下一 attempt 生效，
+// 不打断当前回合，也不改动正在跑的行。
+func TestRouterUpdateNodeAllowsRunningNodeModelChange(t *testing.T) {
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-model-run", "run-model-run", twoAgentGraph())
 	startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
 	env := nodeAdminToolEnv(t, store, run.TaskID)
-	tool := toolByName(t, env, "router_set_node_model")
-	_, err := tool.Handler(context.Background(), json.RawMessage(`{"node_id":"execute","model":"sonnet"}`))
-	if err == nil || !strings.Contains(err.Error(), "运行中") {
-		t.Fatalf("err = %v, want a running-node refusal", err)
+	tool := toolByName(t, env, "router_update_node")
+	out, err := tool.Handler(context.Background(), json.RawMessage(`{"node_id":"execute","model":"sonnet"}`))
+	if err != nil {
+		t.Fatalf("running node model update refused: %v", err)
 	}
-	if got := len(env.collector.snapshot()); got != 0 {
-		t.Fatalf("recorded %d actions on a refused call", got)
+	if !strings.Contains(out, `"kind":"set_node_model"`) {
+		t.Fatalf("output = %q, want recorded set_node_model", out)
+	}
+	if got := len(env.collector.snapshot()); got != 1 {
+		t.Fatalf("recorded %d actions, want 1", got)
 	}
 }
 
@@ -92,19 +95,19 @@ func TestSetWorkflowNodeModelForRouterUpdatesGraph(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, "task-model-svc", "run-model-svc", twoAgentGraph())
 	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
-	if _, err := store.MarkWorkflowNodeRunUnknown(ctx, nr, "上游 502"); err != nil {
-		t.Fatalf("MarkWorkflowNodeRunUnknown: %v", err)
+	if _, err := store.MarkRunflowNodeRecoveryPending(ctx, nr, "上游 502"); err != nil {
+		t.Fatalf("MarkRunflowNodeRecoveryPending: %v", err)
 	}
-	before, err := store.WorkflowRunByID(ctx, run.ID)
+	before, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	if err := svc.SetWorkflowNodeModelForRouter(ctx, root.ID, run.TaskID, "execute", "sonnet", "中继不稳"); err != nil {
 		t.Fatalf("SetWorkflowNodeModelForRouter: %v", err)
 	}
-	after, err := store.WorkflowRunByID(ctx, run.ID)
+	after, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	node, ok := after.Graph.node("execute")
 	if !ok {
@@ -116,11 +119,11 @@ func TestSetWorkflowNodeModelForRouterUpdatesGraph(t *testing.T) {
 	if after.Revision <= before.Revision {
 		t.Fatalf("revision %d -> %d, want advanced", before.Revision, after.Revision)
 	}
-	rows, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	rows, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowNodeRuns: %v", err)
+		t.Fatalf("ListRunflowNodes: %v", err)
 	}
-	if latest, ok := latestTopLevelRow(rows, "execute"); !ok || latest.Status != NodeRunUnknown {
+	if latest, ok := latestTopLevelRow(rows, "execute"); !ok || latest.Status != RunflowNodePending {
 		t.Fatalf("latest row = %+v, want the unknown attempt preserved", latest)
 	}
 }
@@ -132,9 +135,9 @@ func TestSetWorkflowNodeModelForRouterRejectsTheWrongHarnessModel(t *testing.T) 
 	if err == nil || !strings.Contains(err.Error(), "rejected") {
 		t.Fatalf("SetWorkflowNodeModelForRouter error = %v, want harness rejection", err)
 	}
-	got, err := store.WorkflowRunByID(ctx, run.ID)
+	got, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	node, ok := got.Graph.node("execute")
 	if !ok {
@@ -145,13 +148,27 @@ func TestSetWorkflowNodeModelForRouterRejectsTheWrongHarnessModel(t *testing.T) 
 	}
 }
 
-func TestSetWorkflowNodeModelForRouterRejectsRunningNode(t *testing.T) {
+func TestSetWorkflowNodeModelForRouterAllowsRunningNode(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, "task-model-svc-run", "run-model-svc-run", twoAgentGraph())
-	startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
-	err := svc.SetWorkflowNodeModelForRouter(ctx, root.ID, run.TaskID, "execute", "sonnet", "")
-	if err == nil || !strings.Contains(err.Error(), "运行中") {
-		t.Fatalf("err = %v, want a running-node refusal", err)
+	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
+	if err := svc.SetWorkflowNodeModelForRouter(ctx, root.ID, run.TaskID, "execute", "sonnet", ""); err != nil {
+		t.Fatalf("running node model update: %v", err)
+	}
+	got, err := store.RunflowByID(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, ok := got.Graph.node("execute")
+	if !ok || node.Params["model"] != "sonnet" {
+		t.Fatalf("model not updated in runflow: %#v", node.Params)
+	}
+	row, err := store.RunflowNodeByID(ctx, nr.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row.Status != RunflowNodeRunning || row.Model == "sonnet" {
+		t.Fatalf("running row mutated: status=%s model=%q", row.Status, row.Model)
 	}
 }
 
@@ -164,33 +181,33 @@ func TestSkipWorkflowNodeForRouterUnblocksDownstream(t *testing.T) {
 	if err := svc.SkipWorkflowNodeForRouter(ctx, root.ID, run.TaskID, "execute", "这一步没必要跑"); err != nil {
 		t.Fatalf("SkipWorkflowNodeForRouter: %v", err)
 	}
-	if err := svc.WaitWorkflowRunIdle(ctx, root.ID, run.TaskID); err != nil {
-		t.Fatalf("WaitWorkflowRunIdle: %v", err)
+	if err := svc.WaitRunflowIdle(ctx, root.ID, run.TaskID); err != nil {
+		t.Fatalf("WaitRunflowIdle: %v", err)
 	}
 	if runner.runCalls != 1 {
 		t.Fatalf("下游节点被派发 %d 次，want 1（跳过不能让整轮停摆）", runner.runCalls)
 	}
-	fresh, err := store.WorkflowRunByID(ctx, run.ID)
+	fresh, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
-	if st := fresh.NodeStates["execute"]; st != NodeRunSkipped {
+	if st := fresh.NodeStates["execute"]; st != RunflowNodeSkipped {
 		t.Fatalf("node state = %q, want skipped", st)
 	}
-	rows, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	rows, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowNodeRuns: %v", err)
+		t.Fatalf("ListRunflowNodes: %v", err)
 	}
-	var skipped *NodeRun
+	var skipped *RunflowNode
 	for i := range rows {
 		if rows[i].NodeID == "execute" {
 			skipped = &rows[i]
 		}
 	}
-	if skipped == nil || skipped.Status != NodeRunSkipped {
+	if skipped == nil || skipped.Status != RunflowNodeSkipped {
 		t.Fatalf("skipped row = %+v", skipped)
 	}
-	if st := fresh.NodeStates["verify"]; st != NodeRunSuccess {
+	if st := fresh.NodeStates["verify"]; st != RunflowNodeSuccess {
 		t.Fatalf("verify projection = %q, want success (states=%v)", st, fresh.NodeStates)
 	}
 }
@@ -211,8 +228,8 @@ func TestInspectRunScopesToNode(t *testing.T) {
 	ctx := context.Background()
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-inspect-node", "run-inspect-node", twoAgentGraph())
 	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
-	if _, err := store.MarkWorkflowNodeRunUnknown(ctx, nr, "上游 502，回合未完成"); err != nil {
-		t.Fatalf("MarkWorkflowNodeRunUnknown: %v", err)
+	if _, err := store.MarkRunflowNodeRecoveryPending(ctx, nr, "上游 502，回合未完成"); err != nil {
+		t.Fatalf("MarkRunflowNodeRecoveryPending: %v", err)
 	}
 	env := nodeAdminToolEnv(t, store, run.TaskID)
 	tool := toolByName(t, env, "router_inspect_runflow")
@@ -228,7 +245,7 @@ func TestInspectRunScopesToNode(t *testing.T) {
 	if !ok {
 		t.Fatalf("payload = %s, want node detail", raw)
 	}
-	if node["node_id"] != "execute" || node["status"] != NodeRunUnknown {
+	if node["node_id"] != "execute" || node["status"] != RunflowNodePending {
 		t.Fatalf("node = %+v", node)
 	}
 	if summary, _ := node["summary"].(string); !strings.Contains(summary, "502") {
@@ -249,8 +266,8 @@ func TestSkipWorkflowNodeForRouterRejectsStartedNode(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, "task-skip-ran", "run-skip-ran", twoAgentGraph())
 	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
-	if _, err := store.MarkWorkflowNodeRunUnknown(ctx, nr, "上游 502"); err != nil {
-		t.Fatalf("MarkWorkflowNodeRunUnknown: %v", err)
+	if _, err := store.MarkRunflowNodeRecoveryPending(ctx, nr, "上游 502"); err != nil {
+		t.Fatalf("MarkRunflowNodeRecoveryPending: %v", err)
 	}
 	err := svc.SkipWorkflowNodeForRouter(ctx, root.ID, run.TaskID, "execute", "")
 	if err == nil || !strings.Contains(err.Error(), "已经跑过") {
@@ -260,15 +277,15 @@ func TestSkipWorkflowNodeForRouterRejectsStartedNode(t *testing.T) {
 
 // apply 前复核：卡片是工具那一刻的快照，节点可能已经跑起来了。校验层必须按
 // 同一份卡片口径再拒一次，而不是把越界动作交给 apply。
-func TestValidateRouterActionsRejectsRunningNodeCard(t *testing.T) {
+func TestValidateRouterActionsAllowsRunningNodeModelCard(t *testing.T) {
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-validate-run", "run-validate-run", twoAgentGraph())
 	startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
 	brief := briefFor(t, store, run.TaskID)
 	err := validateRouterActions(brief, []RouterAction{{
 		Seq: 0, Kind: RouterActionSetNodeModel, NodeID: "execute", Model: "sonnet",
 	}}, RouterConfig{}.Normalized())
-	if err == nil || !strings.Contains(err.Error(), "运行中") {
-		t.Fatalf("err = %v, want a running-node refusal", err)
+	if err != nil {
+		t.Fatalf("running node model update rejected: %v", err)
 	}
 	// 未跑过的节点则通过。
 	err = validateRouterActions(brief, []RouterAction{{
@@ -307,7 +324,7 @@ func (s *stubNodeAdmin) ReconcileNodeStateForRouter(ctx context.Context, rootID,
 	return NodeStateReconcile{}, nil
 }
 
-func (s *stubNodeAdmin) PatchWorkflowRunForRouter(ctx context.Context, rootID, taskID, runID string, baseRevision int, patch WorkflowPatch, reason string) error {
+func (s *stubNodeAdmin) PatchRunflowForRouter(ctx context.Context, rootID, taskID, runID string, baseRevision int, patch WorkflowPatch, reason string) error {
 	s.patchCalls = append(s.patchCalls, taskID+"/"+runID)
 	return nil
 }
@@ -318,7 +335,8 @@ func TestApplyNodeAdminActionsCallPortAndLeaveNote(t *testing.T) {
 	ctx := context.Background()
 	store, _, run, root := newWorkflowCommentFixture(t, "task-apply-admin", "run-apply-admin", twoAgentGraph())
 	port := &stubNodeAdmin{}
-	svc := &ActivityService{activities: NewActivityStore(store.db)}
+	// 诊断说明落 task_events，必须经 NewActivityService 装配 tasks 才会写出。
+	svc := NewActivityService(store, nil, nil)
 	svc.SetNodeAdmin(port)
 	decision := &RouterDecision{ID: "dec-admin", TaskID: run.TaskID, RootID: root.ID}
 	task := Task{ID: run.TaskID, RootID: root.ID}
@@ -339,21 +357,26 @@ func TestApplyNodeAdminActionsCallPortAndLeaveNote(t *testing.T) {
 	if len(port.skipCalls) != 1 || port.skipCalls[0] != run.TaskID+"/verify" {
 		t.Fatalf("skip calls = %v", port.skipCalls)
 	}
-	rows, err := store.db.QueryContext(ctx, `SELECT body FROM task_activities WHERE task_id=? ORDER BY id`, run.TaskID)
+	// 诊断说明落 task_events 的 router_note，不再落活动行。
+	events, err := store.ListEvents(ctx, run.TaskID)
 	if err != nil {
-		t.Fatalf("query activities: %v", err)
+		t.Fatalf("list events: %v", err)
 	}
-	defer rows.Close()
-	var bodies []string
-	for rows.Next() {
-		var body string
-		if err := rows.Scan(&body); err != nil {
-			t.Fatalf("scan: %v", err)
+	var modelNote, skipNote string
+	for _, ev := range events {
+		if ev.Type != TaskEventRouterNote {
+			continue
 		}
-		bodies = append(bodies, body)
+		body := routerNoteBody(t, ev)
+		switch {
+		case strings.Contains(body, "sonnet"):
+			modelNote = body
+		case strings.Contains(body, "跳过"):
+			skipNote = body
+		}
 	}
-	if len(bodies) != 2 || !strings.Contains(bodies[0], "sonnet") || !strings.Contains(bodies[1], "跳过") {
-		t.Fatalf("activity notes = %v", bodies)
+	if modelNote == "" || skipNote == "" {
+		t.Fatalf("router note events = %+v, want model and skip notes", events)
 	}
 
 	// 端口没装配：两个动作都要明确报错。
@@ -365,13 +388,13 @@ func TestApplyNodeAdminActionsCallPortAndLeaveNote(t *testing.T) {
 
 // 「改 workflow」（改这一轮 Run 的图）与改档同一条规矩：运行中不切换。节点已经有
 // attempt 行、投影还停在 pending 时也必须挡住 —— 证据在行上，不在投影上。
-func TestEditWorkflowRunGraphRejectsRunningNodeModel(t *testing.T) {
+func TestEditRunflowGraphStagesRunningNodeModel(t *testing.T) {
 	ctx := context.Background()
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-graph-edit", "run-graph-edit", twoAgentGraph())
-	startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
-	fresh, err := store.WorkflowRunByID(ctx, run.ID)
+	live := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
+	fresh, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	edited := fresh.Graph
 	edited.Nodes = append([]WorkflowNode(nil), edited.Nodes...)
@@ -385,11 +408,22 @@ func TestEditWorkflowRunGraphRejectsRunningNodeModel(t *testing.T) {
 			edited.Nodes[i].Params = params
 		}
 	}
-	err = store.EditWorkflowRunGraph(ctx, fresh.ID, fresh.Revision, edited)
-	if !errors.Is(err, ErrFrozenNodeEdit) {
-		t.Fatalf("err = %v, want ErrFrozenNodeEdit（运行中不切换）", err)
+	err = store.EditRunflowGraph(ctx, fresh.ID, fresh.Revision, edited)
+	if err != nil {
+		t.Fatal(err)
 	}
-	// 还没跑过的节点不受影响：运行中只冻结已经开始的那部分。
+	fresh, err = store.RunflowByID(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, ok := workflowNodeByIDTopLevel(fresh.Graph, "execute")
+	if !ok || node.Params["model"] != "sonnet" {
+		t.Fatalf("future config not stored: %+v", node)
+	}
+	current, err := store.RunflowNodeByKey(ctx, run.ID, "execute", "", 0)
+	if err != nil || current.ID != live.ID || current.Model != live.Model || current.Status != RunflowNodeRunning || current.SessionKey != "sess-execute" {
+		t.Fatalf("live execution changed: %+v err=%v", current, err)
+	}
 	pending := fresh.Graph
 	pending.Nodes = append([]WorkflowNode(nil), pending.Nodes...)
 	for i := range pending.Nodes {
@@ -402,7 +436,26 @@ func TestEditWorkflowRunGraphRejectsRunningNodeModel(t *testing.T) {
 			pending.Nodes[i].Params = params
 		}
 	}
-	if err := store.EditWorkflowRunGraph(ctx, fresh.ID, fresh.Revision, pending); err != nil {
+	if err := store.EditRunflowGraph(ctx, fresh.ID, fresh.Revision, pending); err != nil {
 		t.Fatalf("待跑节点被误挡：%v", err)
+	}
+}
+
+// cancel_node 落在还没跑过的节点上时按跳过语义收尾（skip_node 折叠进
+// cancel_node 的承诺）：记 SkipNode 动作，不是 CancelNode —— 没跑过的节点
+// 没有什么可取消，语义上是「这步不做了，放行下游」。
+func TestRouterCancelNodeSkipsPendingNode(t *testing.T) {
+	store, _, run, _ := newWorkflowCommentFixture(t, "task-cancel-pending", "run-cancel-pending", twoAgentGraph())
+	startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
+	env := nodeAdminToolEnv(t, store, run.TaskID)
+	// verify 还没跑过，不在 open_nodes 里；监管观测存在但与该节点无关。
+	env.brief.Supervision = &SupervisionObservation{RunID: run.ID, TaskID: run.TaskID}
+	tool := toolByName(t, env, "router_cancel_node")
+	if _, err := tool.Handler(context.Background(), json.RawMessage(`{"node_id":"verify","reason":"这步不做了"}`)); err != nil {
+		t.Fatalf("handler: %v", err)
+	}
+	actions := calledActions(t, env)
+	if len(actions) != 1 || actions[0].Kind != RouterActionSkipNode || actions[0].NodeID != "verify" {
+		t.Fatalf("actions = %+v, want one skip on verify", actions)
 	}
 }

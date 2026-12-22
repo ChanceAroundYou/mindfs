@@ -33,7 +33,7 @@ func scheduledSourceFiles(t *testing.T) map[string]string {
 // AppContext.executeWorkflowTurn 置 pending 并带 mindfs_id 收尾，守卫在
 // api/workflow_turn_identity_guard_test.go。调度层自己不得再有一份回合驱动代码 ——
 // 旧定时任务的 BroadcastSession*/EndSessionTurn 轨迹已被 Workflow Run 的
-// Run/NodeRun 事件取代，留着会形成既不执行也不更新的死分支。
+// Run/RunflowNode 事件取代，留着会形成既不执行也不更新的死分支。
 func TestScheduledPathHasNoLegacyTurnDriver(t *testing.T) {
 	forbidden := []string{
 		"SessionActivityBroadcaster", "BroadcastSession", "EndSessionTurn",

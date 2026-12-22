@@ -8,32 +8,32 @@ import (
 
 // NodePark represents a waiting_user state that should be persisted for recovery.
 type NodePark struct {
-	NodeRunID  string     `json:"node_run_id"`
-	TaskID     string     `json:"task_id"`
-	Question   string     `json:"question"`
-	Answered   bool       `json:"answered"`
-	Answer     string     `json:"answer,omitempty"`
-	ParkedAt   time.Time  `json:"parked_at"`
-	AnsweredAt *time.Time `json:"answered_at,omitempty"`
+	RunflowNodeID string     `json:"node_run_id"`
+	TaskID        string     `json:"task_id"`
+	Question      string     `json:"question"`
+	Answered      bool       `json:"answered"`
+	Answer        string     `json:"answer,omitempty"`
+	ParkedAt      time.Time  `json:"parked_at"`
+	AnsweredAt    *time.Time `json:"answered_at,omitempty"`
 }
 
 // CreateNodePark creates a park record for a waiting_user node.
-func (s *TaskStore) CreateNodePark(ctx context.Context, nodeRunID, taskID, question string) (*NodePark, error) {
+func (s *TaskStore) CreateNodePark(ctx context.Context, runflowNodeID, taskID, question string) (*NodePark, error) {
 	now := time.Now()
 
 	park := &NodePark{
-		NodeRunID: nodeRunID,
-		TaskID:    taskID,
-		Question:  question,
-		Answered:  false,
-		ParkedAt:  now,
+		RunflowNodeID: runflowNodeID,
+		TaskID:        taskID,
+		Question:      question,
+		Answered:      false,
+		ParkedAt:      now,
 	}
 
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO workflow_node_parks (node_run_id, task_id, question, answered, parked_at)
 		 VALUES (?, ?, ?, ?, ?)
 		 ON CONFLICT(node_run_id) DO UPDATE SET question = ?, parked_at = ?`,
-		park.NodeRunID, park.TaskID, park.Question, park.Answered, park.ParkedAt,
+		park.RunflowNodeID, park.TaskID, park.Question, park.Answered, park.ParkedAt,
 		park.Question, park.ParkedAt,
 	)
 	if err != nil {
@@ -44,18 +44,18 @@ func (s *TaskStore) CreateNodePark(ctx context.Context, nodeRunID, taskID, quest
 }
 
 // GetNodePark returns the park record for a node run.
-func (s *TaskStore) GetNodePark(ctx context.Context, nodeRunID string) (*NodePark, error) {
+func (s *TaskStore) GetNodePark(ctx context.Context, runflowNodeID string) (*NodePark, error) {
 	row := s.db.QueryRowContext(ctx,
 		`SELECT node_run_id, task_id, question, answered, answer, parked_at, answered_at
 		 FROM workflow_node_parks WHERE node_run_id = ?`,
-		nodeRunID,
+		runflowNodeID,
 	)
 
 	var park NodePark
 	var parkedAtStr, answeredAtStr *string
 	var answer *string
 
-	err := row.Scan(&park.NodeRunID, &park.TaskID, &park.Question, &park.Answered, &answer, &parkedAtStr, &answeredAtStr)
+	err := row.Scan(&park.RunflowNodeID, &park.TaskID, &park.Question, &park.Answered, &answer, &parkedAtStr, &answeredAtStr)
 	if err != nil {
 		return nil, fmt.Errorf("get node park: %w", err)
 	}
@@ -74,14 +74,14 @@ func (s *TaskStore) GetNodePark(ctx context.Context, nodeRunID string) (*NodePar
 }
 
 // MarkNodeParkAnswered marks a park as answered.
-func (s *TaskStore) MarkNodeParkAnswered(ctx context.Context, nodeRunID, answer string) error {
+func (s *TaskStore) MarkNodeParkAnswered(ctx context.Context, runflowNodeID, answer string) error {
 	now := time.Now()
 
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE workflow_node_parks
 		 SET answered = TRUE, answer = ?, answered_at = ?
 		 WHERE node_run_id = ?`,
-		answer, now, nodeRunID,
+		answer, now, runflowNodeID,
 	)
 	if err != nil {
 		return fmt.Errorf("mark park answered: %w", err)
@@ -110,7 +110,7 @@ func (s *TaskStore) ListUnansweredParks(ctx context.Context, taskID string) ([]*
 		var parkedAtStr, answeredAtStr *string
 		var answer *string
 
-		if err := rows.Scan(&park.NodeRunID, &park.TaskID, &park.Question, &park.Answered, &answer, &parkedAtStr, &answeredAtStr); err != nil {
+		if err := rows.Scan(&park.RunflowNodeID, &park.TaskID, &park.Question, &park.Answered, &answer, &parkedAtStr, &answeredAtStr); err != nil {
 			return nil, fmt.Errorf("scan park: %w", err)
 		}
 
@@ -135,7 +135,7 @@ func (s *TaskStore) MigrateExistingWaitingNodesToParks(ctx context.Context) erro
 	// Find all waiting_user nodes without a park record
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT n.id, n.task_id, n.output_json
-		 FROM workflow_node_runs n
+		 FROM runflow_nodes n
 		 WHERE n.status = 'waiting_user'
 		 AND NOT EXISTS (SELECT 1 FROM workflow_node_parks p WHERE p.node_run_id = n.id)`)
 	if err != nil {
@@ -145,8 +145,8 @@ func (s *TaskStore) MigrateExistingWaitingNodesToParks(ctx context.Context) erro
 
 	migrated := 0
 	for rows.Next() {
-		var nodeRunID, taskID, outputJSON string
-		if err := rows.Scan(&nodeRunID, &taskID, &outputJSON); err != nil {
+		var runflowNodeID, taskID, outputJSON string
+		if err := rows.Scan(&runflowNodeID, &taskID, &outputJSON); err != nil {
 			continue
 		}
 
@@ -157,7 +157,7 @@ func (s *TaskStore) MigrateExistingWaitingNodesToParks(ctx context.Context) erro
 		_, err := s.db.ExecContext(ctx,
 			`INSERT OR IGNORE INTO workflow_node_parks (node_run_id, task_id, question, answered, parked_at)
 			 VALUES (?, ?, ?, FALSE, ?)`,
-			nodeRunID, taskID, question, now,
+			runflowNodeID, taskID, question, now,
 		)
 		if err == nil {
 			migrated++

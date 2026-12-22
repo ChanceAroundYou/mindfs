@@ -10,7 +10,7 @@ import (
 
 // D13（2026-11-10 用户确认）：最小 typed、append-only 的 run 事件账本。
 // 每个状态迁移与投影更新同事务写一条事件，seq 在 run 内串行分配。
-// 投影（workflow_runs/workflow_node_runs）可重建，账本是恢复与审计的顺序真相。
+// 投影（runflows/runflow_nodes）可重建，账本是恢复与审计的顺序真相。
 const (
 	WorkflowEventNodeQueued       = "node_queued"
 	WorkflowEventNodeStarted      = "node_started"
@@ -19,7 +19,7 @@ const (
 	// 重启恢复靠它区分「agent 已经跑完、可能只差 merge」与「副作用不明」：
 	// 前者可以幂等续 merge，后者只能标 unknown，绝不重放。
 	WorkflowEventNodeAgentDone = "node_agent_done"
-	// WorktreeBound 记录 NodeRun 与物理工作树/分支的归属（D16）。共享主树不写
+	// WorktreeBound 记录 RunflowNode 与物理工作树/分支的归属（D16）。共享主树不写
 	// 这条事件；只有节点自己创建/认领的独立树才需要持久关联。
 	WorkflowEventNodeWorktreeBound = "node_worktree_bound"
 	WorkflowEventNodeSucceeded     = "node_succeeded"
@@ -48,9 +48,9 @@ const (
 	// Router 读过会话、判清活干完了，就把 unverified 清掉并记下凭什么。状态不动 ——
 	// 节点一直是成功的，改的是「这条结论算不算证据」。
 	WorkflowEventNodeVerified = "node_verified"
-	WorkflowEventRunPaused     = "run_paused"
-	WorkflowEventRunResumed    = "run_resumed"
-	WorkflowEventRunCancelled  = "run_cancelled"
+	WorkflowEventRunPaused    = "run_paused"
+	WorkflowEventRunResumed   = "run_resumed"
+	WorkflowEventRunCancelled = "run_cancelled"
 	// WorkflowEventRunSuperseded 表示这一轮没有失败、也没有被人显式取消，而是被
 	// 用户的下一条留言整体取代：旧 Run 的未完成证据冻结为 cancelled，新 Run 接管。
 	WorkflowEventRunSuperseded = "run_superseded"
@@ -71,94 +71,96 @@ const (
 	WorkflowEventLoopLimit     = "loop_limit"
 )
 
-type WorkflowRunEvent struct {
-	RunID     string         `json:"run_id"`
-	Seq       int64          `json:"seq"`
-	Type      string         `json:"type"`
-	NodeID    string         `json:"node_id,omitempty"`
-	NodeRunID string         `json:"node_run_id,omitempty"`
-	Attempt   int            `json:"attempt,omitempty"`
-	Payload   map[string]any `json:"payload,omitempty"`
-	CreatedAt time.Time      `json:"created_at"`
+type RunflowEvent struct {
+	RunID         string         `json:"run_id"`
+	Seq           int64          `json:"seq"`
+	Type          string         `json:"type"`
+	NodeID        string         `json:"node_id,omitempty"`
+	RunflowNodeID string         `json:"node_run_id,omitempty"`
+	Payload       map[string]any `json:"payload,omitempty"`
+	CreatedAt     time.Time      `json:"created_at"`
 }
 
-func (s *TaskStore) migrateWorkflowRunEvents() error {
-	_, err := s.db.Exec(schemaWorkflowRunEventsDDL)
+func (s *TaskStore) migrateRunflowEvents() error {
+	if s.hasLegacyRunflowSchema() {
+		return nil
+	}
+	_, err := s.db.Exec(schemaRunflowEventsDDL)
 	return err
 }
 
-// appendWorkflowRunEventTx must run inside the same transaction as the
+// appendRunflowEventTx must run inside the same transaction as the
 // projection update it describes. SetMaxOpenConns(1) serializes writers, so
 // MAX(seq)+1 inside the tx cannot race another writer.
-func appendWorkflowRunEventTx(ctx context.Context, tx *sql.Tx, ev WorkflowRunEvent) (WorkflowRunEvent, error) {
+func appendRunflowEventTx(ctx context.Context, tx *sql.Tx, ev RunflowEvent) (RunflowEvent, error) {
 	if ev.RunID == "" || ev.Type == "" {
-		return WorkflowRunEvent{}, errors.New("workflow event requires run id and type")
+		return RunflowEvent{}, errors.New("workflow event requires run id and type")
 	}
 	payload, err := marshalWorkflowJSON(ev.Payload)
 	if err != nil {
-		return WorkflowRunEvent{}, err
+		return RunflowEvent{}, err
 	}
 	var seq int64
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq),0)+1 FROM workflow_run_events WHERE run_id = ?`, ev.RunID).Scan(&seq); err != nil {
-		return WorkflowRunEvent{}, err
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq),0)+1 FROM runflow_events WHERE run_id = ?`, ev.RunID).Scan(&seq); err != nil {
+		return RunflowEvent{}, err
 	}
 	created := time.Now().UTC()
 	if !ev.CreatedAt.IsZero() {
 		created = ev.CreatedAt.UTC()
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO workflow_run_events(run_id,seq,type,node_id,node_run_id,attempt,payload_json,created_at) VALUES(?,?,?,?,?,?,?,?)`,
-		ev.RunID, seq, ev.Type, ev.NodeID, ev.NodeRunID, ev.Attempt, payload, created.Format(time.RFC3339Nano)); err != nil {
-		return WorkflowRunEvent{}, err
+	if _, err := tx.ExecContext(ctx, `INSERT INTO runflow_events(run_id,seq,type,node_id,node_run_id,payload_json,created_at) VALUES(?,?,?,?,?,?,?)`,
+		ev.RunID, seq, ev.Type, ev.NodeID, ev.RunflowNodeID, payload, created.Format(time.RFC3339Nano)); err != nil {
+		return RunflowEvent{}, err
 	}
 	ev.Seq = seq
 	ev.CreatedAt = created
 	return ev, nil
 }
 
-// AppendWorkflowRunEvent writes one event in its own transaction. Callers that
+// AppendRunflowEvent writes one event in its own transaction. Callers that
 // also mutate a projection must use the same transaction instead (see
-// transitionWorkflowNodeRun).
-func (s *TaskStore) AppendWorkflowRunEvent(ctx context.Context, ev WorkflowRunEvent) (WorkflowRunEvent, error) {
+// transitionRunflowNode).
+func (s *TaskStore) AppendRunflowEvent(ctx context.Context, ev RunflowEvent) (RunflowEvent, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return WorkflowRunEvent{}, err
+		return RunflowEvent{}, err
 	}
 	defer tx.Rollback()
-	out, err := appendWorkflowRunEventTx(ctx, tx, ev)
+	out, err := appendRunflowEventTx(ctx, tx, ev)
 	if err != nil {
-		return WorkflowRunEvent{}, err
+		return RunflowEvent{}, err
 	}
 	if err := tx.Commit(); err != nil {
-		return WorkflowRunEvent{}, err
+		return RunflowEvent{}, err
 	}
 	return out, nil
 }
 
-// WorkflowRunHasEvent 判断这一轮是否已经落过某类事件（取消收尾的幂等依据）。
-func (s *TaskStore) WorkflowRunHasEvent(ctx context.Context, runID, eventType string) (bool, error) {
+// RunflowHasEvent 判断这一轮是否已经落过某类事件（取消收尾的幂等依据）。
+func (s *TaskStore) RunflowHasEvent(ctx context.Context, runID, eventType string) (bool, error) {
 	runID, eventType = strings.TrimSpace(runID), strings.TrimSpace(eventType)
 	if runID == "" || eventType == "" {
 		return false, nil
 	}
 	var count int
 	if err := s.db.QueryRowContext(ctx,
-		`SELECT COUNT(1) FROM workflow_run_events WHERE run_id=? AND type=?`, runID, eventType).Scan(&count); err != nil {
+		`SELECT COUNT(1) FROM runflow_events WHERE run_id=? AND type=?`, runID, eventType).Scan(&count); err != nil {
 		return false, err
 	}
 	return count > 0, nil
 }
 
-func (s *TaskStore) ListWorkflowRunEvents(ctx context.Context, runID string) ([]WorkflowRunEvent, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT run_id,seq,type,node_id,node_run_id,attempt,payload_json,created_at FROM workflow_run_events WHERE run_id = ? ORDER BY seq ASC`, runID)
+func (s *TaskStore) ListRunflowEvents(ctx context.Context, runID string) ([]RunflowEvent, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT run_id,seq,type,node_id,node_run_id,payload_json,created_at FROM runflow_events WHERE run_id = ? ORDER BY seq ASC`, runID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []WorkflowRunEvent{}
+	items := []RunflowEvent{}
 	for rows.Next() {
-		var ev WorkflowRunEvent
+		var ev RunflowEvent
 		var payload, created string
-		if err := rows.Scan(&ev.RunID, &ev.Seq, &ev.Type, &ev.NodeID, &ev.NodeRunID, &ev.Attempt, &payload, &created); err != nil {
+		if err := rows.Scan(&ev.RunID, &ev.Seq, &ev.Type, &ev.NodeID, &ev.RunflowNodeID, &payload, &created); err != nil {
 			return nil, err
 		}
 		if ev.Payload, err = unmarshalWorkflowJSON[map[string]any](payload); err != nil {

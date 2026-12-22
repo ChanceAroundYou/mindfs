@@ -57,7 +57,7 @@ func (s *AppContext) RunSavedWorkflow(ctx context.Context, rootID, workflowID, v
 	if err != nil {
 		return err
 	}
-	if _, _, err := s.Kanban.MigrateTaskToWorkflowRun(ctx, rootID, detail.Task.ID, versionID, "scheduled"); err != nil {
+	if _, _, err := s.Kanban.MigrateTaskToRunflow(ctx, rootID, detail.Task.ID, versionID, "scheduled"); err != nil {
 		return err
 	}
 	_, err = s.Kanban.RunNow(ctx, kanban.MoveInput{RootID: rootID, TaskID: detail.Task.ID, Reason: "scheduled_workflow"})

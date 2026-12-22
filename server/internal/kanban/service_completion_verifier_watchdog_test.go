@@ -28,9 +28,9 @@ func TestVerifierRestartReconcilesBlocked(t *testing.T) {
 	if completion.Status != CompletionStatusBlocked {
 		t.Fatalf("completion status = %q, want blocked after restart", completion.Status)
 	}
-	rows := completionSystemRows(t, f, "completion-verifier-interrupted:")
-	if len(rows) != 1 || !strings.Contains(rows[0].Body, "复核被重启打断") {
-		t.Fatalf("interrupted row = %+v, want a visible explanation", rows)
+	notices := completionNoticeEvents(t, f, "completion-verifier-interrupted:")
+	if len(notices) != 1 || !strings.Contains(completionNoticeBody(t, notices[0]), "复核被重启打断") {
+		t.Fatalf("interrupted notice = %+v, want a visible explanation", notices)
 	}
 }
 
@@ -53,13 +53,13 @@ func TestVerifierWatchdogSettlesAbandonedRow(t *testing.T) {
 	if got := completionRecord(t, f).Status; got != CompletionStatusBlocked {
 		t.Fatalf("completion status = %q, want blocked", got)
 	}
-	if rows := completionSystemRows(t, f, "completion-verifier-timeout:"); len(rows) != 1 {
-		t.Fatalf("timeout 行 = %d, want 1", len(rows))
+	if notices := completionNoticeEvents(t, f, "completion-verifier-timeout:"); len(notices) != 1 {
+		t.Fatalf("timeout 通知 = %d, want 1", len(notices))
 	}
 	task, err := f.store.GetTask(ctx, f.task.ID)
 	must(t, err, "GetTask")
-	if task.Status != StatusWaitingUser {
-		t.Fatalf("task status = %q, want %q", task.Status, StatusWaitingUser)
+	if task.Status != StatusPending {
+		t.Fatalf("task status = %q, want %q", task.Status, StatusPending)
 	}
 }
 
@@ -100,14 +100,14 @@ func TestVerifierRestartDistinguishesTimeoutFromInterrupt(t *testing.T) {
 	if _, err := f.svc.RecoverOnStartupForRoot(ctx, f.root.ID, nil); err != nil {
 		t.Fatalf("RecoverOnStartupForRoot: %v", err)
 	}
-	rows := completionSystemRows(t, f, "completion-verifier-timeout:")
-	if len(rows) != 1 {
-		t.Fatalf("timeout 行 = %d, want 1", len(rows))
+	notices := completionNoticeEvents(t, f, "completion-verifier-timeout:")
+	if len(notices) != 1 {
+		t.Fatalf("timeout 通知 = %d, want 1", len(notices))
 	}
-	if !strings.Contains(rows[0].Body, "早已超时未收口") {
-		t.Fatalf("正文 = %q，仍把超时归因成重启", rows[0].Body)
+	if !strings.Contains(completionNoticeBody(t, notices[0]), "早已超时未收口") {
+		t.Fatalf("正文 = %q，仍把超时归因成重启", completionNoticeBody(t, notices[0]))
 	}
-	if rows := completionSystemRows(t, f, "completion-verifier-interrupted:"); len(rows) != 0 {
-		t.Fatalf("不该再写 interrupted 行：%+v", rows)
+	if interrupted := completionNoticeEvents(t, f, "completion-verifier-interrupted:"); len(interrupted) != 0 {
+		t.Fatalf("不该再写 interrupted 通知：%+v", interrupted)
 	}
 }

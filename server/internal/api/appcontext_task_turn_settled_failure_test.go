@@ -15,7 +15,7 @@ import (
 // `Prompt is too long` 开头仍然记 completed，就是在这一层丢的：真正的失败信号
 // 只写在会话行 aux（前端徽标用），Router 永远看不到。
 //
-// 唯一的失败写入口是 AppContext.BroadcastSessionError → 会话行 Aux.SessionError，
+// 唯一的失败写入口是 AppContext.BroadcastSessionError → 会话行 Aux.LastError，
 // 而回合开始时 ClearTaskAuxFlagsForSession 会把它清空 —— 所以结算时读到非空，
 // 就一定是**本轮内**真的报过错。
 func TestEndSessionTurnMarksFailedTurnSettled(t *testing.T) {

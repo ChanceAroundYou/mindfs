@@ -27,44 +27,51 @@ func TestRouterApplyRechecksStateAfterModel(t *testing.T) {
 		tool   string
 		status string
 		cause  error
+		// rejected=true：收敛后 pending 任务 + 未结算 Run 已算活动执行，
+		// message_agent 在校验层就被拒（RouterDecisionRejected），回复行落通用拒绝摘要。
+		rejected bool
 	}{
-		{"paused_before_delivery", "router_deliver_to_active_run", StatusPaused, ErrTaskPaused},
-		{"completed_before_say", "router_message_user", StatusSuccess, ErrTaskClosed},
-		{"human_gate_blocks_message_agent", "router_message_agent", StatusWaitingUser, ErrWorkflowWaitingApproval},
+		{"cancelled_before_delivery", "router_send_to_node", StatusPending, errors.New("is cancelled"), false},
+		{"completed_before_say", "router_message_user", StatusSuccess, ErrTaskClosed, false},
+		{"human_gate_blocks_message_agent", "router_start_runflow", StatusPending, errors.New("message_agent is not allowed while an execution is active"), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			graph := workflowCommentTestGraph
-			if tc.status == StatusWaitingUser {
+			if tc.tool == "router_start_runflow" {
 				graph = humanGateGraph()
 			}
 			store, svc, run, root := newWorkflowCommentFixture(t, "task-apply-guard", "run-apply-guard", graph)
 			const summary = "操作员验收的结果"
-			switch tc.status {
-			case StatusPaused:
+			switch tc.tool {
+			case "router_send_to_node":
 				startWorkflowAgentNode(t, store, run.ID, "build", "sess-build")
 				if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusRunning, false); err != nil {
 					t.Fatal(err)
 				}
-			case StatusSuccess:
+			case "router_message_user":
 				if err := store.UpdateTaskResultSummary(ctx, run.TaskID, summary); err != nil {
 					t.Fatal(err)
 				}
 			}
 			beforeAction := func(ctx context.Context) error {
-				switch tc.status {
-				case StatusPaused:
-					return svc.PauseWorkflowRun(ctx, root.ID, run.TaskID, "人工暂停")
-				case StatusSuccess:
+				switch tc.tool {
+				case "router_send_to_node":
+					return svc.PauseRunflow(ctx, root.ID, run.TaskID, "人工暂停")
+				case "router_message_user":
 					_, err := svc.Complete(ctx, MoveInput{RootID: root.ID, TaskID: run.TaskID})
 					return err
 				default:
-					return svc.AdvanceWorkflowRun(ctx, store, run.TaskID)
+					return svc.AdvanceRunflow(ctx, store, run.TaskID)
 				}
 			}
 			agent := &changingTaskRouterAgent{beforeAction: beforeAction}
-			agent.calls = []scriptedRouterCall{{tool: tc.tool, args: map[string]any{"body": "迟到的 Router 回复"}}}
+			args := map[string]any{"body": "迟到的 Router 回复"}
+			if tc.tool == "router_send_to_node" {
+				args["node_id"] = "build"
+			}
+			agent.calls = []scriptedRouterCall{{tool: tc.tool, args: args}}
 			svc.SetRouterConfig(RouterConfig{Mode: RouterModeRoute, IdleClose: time.Hour})
 			svc.SetRouterAgent(agent)
 			router := svc.RouterServiceForRoot(root.ID)
@@ -83,38 +90,47 @@ func TestRouterApplyRechecksStateAfterModel(t *testing.T) {
 			if err := svc.WaitActivityTurnsIdle(ctx); err != nil {
 				t.Fatal(err)
 			}
-			if decision.Status != RouterDecisionFailed || !strings.Contains(decision.Error, tc.cause.Error()) {
-				t.Errorf("decision=%s error=%q, want failed with %q", decision.Status, decision.Error, tc.cause)
+			want := RouterDecisionFailed
+			if tc.rejected {
+				want = RouterDecisionRejected
+			}
+			if decision.Status != want || !strings.Contains(decision.Error, tc.cause.Error()) {
+				t.Errorf("decision=%s error=%q, want %s with %q", decision.Status, decision.Error, want, tc.cause)
 			}
 			got := reloadTestActivity(t, store, reply.ID)
-			if got.Status != ActivityStatusFailed || got.Hidden || !strings.Contains(got.Summary, tc.cause.Error()) {
+			wantSummary := tc.cause.Error()
+			if tc.rejected {
+				wantSummary = "Router 拒绝了这一轮决策"
+			}
+			if got.Status != ActivityStatusFailed || got.Hidden || !strings.Contains(got.Summary, wantSummary) {
 				t.Errorf("reply status=%s hidden=%t summary=%q", got.Status, got.Hidden, got.Summary)
 			}
 			task, err := store.GetTask(ctx, run.TaskID)
 			if err != nil || task.Status != tc.status {
 				t.Fatalf("task status=%s err=%v", task.Status, err)
 			}
-			runs, err := store.ListWorkflowRunsForTask(ctx, run.TaskID)
+			runs, err := store.ListRunflowsForTask(ctx, run.TaskID)
 			if err != nil || len(runs) != 1 || runs[0].ID != run.ID {
 				t.Fatalf("runs=%#v err=%v", runs, err)
 			}
-			switch tc.status {
-			case StatusPaused:
+			switch tc.tool {
+			case "router_send_to_node":
 				requests, err := store.ListOpenWorkflowComments(ctx, run.TaskID)
-				if err != nil || len(requests) != 0 || reloadTestActivity(t, store, user.ID).NodeRunID != "" {
+				if err != nil || len(requests) != 0 || reloadTestActivity(t, store, user.ID).RunflowNodeID != "" {
 					t.Errorf("paused task accepted a binding: requests=%#v err=%v", requests, err)
 				}
-				// Exercise the transaction directly even if the service guard already refused.
-				if _, err := store.DeliverActivityToActiveNodeRun(ctx, run.TaskID, user.ID, ""); !errors.Is(err, ErrTaskPaused) {
-					t.Errorf("binding transaction error=%v, want ErrTaskPaused", err)
+				// 暂停已把 build 节点取消：投递必须被拒绝，节点保持 cancelled。
+				node, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0)
+				if err != nil || node.Status != RunflowNodeCancelled {
+					t.Errorf("build node=%#v err=%v, want cancelled after pause", node, err)
 				}
-			case StatusSuccess:
+			case "router_message_user":
 				if task.ResultSummary != summary {
 					t.Errorf("terminal result changed to %q", task.ResultSummary)
 				}
-			case StatusWaitingUser:
-				gate, err := store.WorkflowNodeRunByKey(ctx, run.ID, "gate", "", 0, 1)
-				if err != nil || gate.Status != NodeRunWaitingUser {
+			case "router_start_runflow":
+				gate, err := store.RunflowNodeByKey(ctx, run.ID, "gate", "", 0)
+				if err != nil || gate.Status != RunflowNodePending || gate.PendingReason != RunflowNodePendingReasonAwaitingApproval {
 					t.Fatalf("gate=%#v err=%v", gate, err)
 				}
 				// Runflow 在人工门等待时，显式「纯对话」也不再绕开引擎绑定：内置
@@ -123,10 +139,11 @@ func TestRouterApplyRechecksStateAfterModel(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				waitRouterLaneIdle(t, router, task.ID, false)
 				if err := svc.WaitActivityTurnsIdle(ctx); err != nil {
 					t.Fatal(err)
 				}
-				runs, err := store.ListWorkflowRunsForTask(ctx, run.TaskID)
+				runs, err := store.ListRunflowsForTask(ctx, run.TaskID)
 				if err != nil || len(runs) != 1 || runs[0].ID != run.ID {
 					t.Fatalf("explicit chat started a second run: runs=%#v err=%v", runs, err)
 				}
@@ -148,7 +165,7 @@ func TestRouterBuiltInResultDoesNotOverwriteTerminalSummary(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.agent.calls = []scriptedRouterCall{{
-		tool: "router_message_agent",
+		tool: "router_start_runflow",
 		args: map[string]any{"body": "内置修复"},
 	}}
 	var completeErr error
@@ -182,20 +199,10 @@ func TestRouterBuiltInResultDoesNotOverwriteTerminalSummary(t *testing.T) {
 	}
 }
 
-// Complete the task when the first reply becomes visible, before its summary
-// projection or the second action can write.
-type completeAfterReply struct {
-	ActivityBroadcaster
-	complete func()
-}
-
-func (b completeAfterReply) ActivityUpdated(a *TaskActivity, _ map[string]any) {
-	if a.Status == ActivityStatusCompleted && a.RouterDecisionID != "" && a.Ordinal == 0 {
-		b.complete()
-	}
-}
-
-func TestRouterCompletionBetweenAppliedRepliesKeepsFirstEffect(t *testing.T) {
+// 完成落在 Router 回合中途（第一条回复已收集、第二条尚未收集）：整轮决策被终态
+// 闸门拒绝、一条都不落，已完成任务的摘要不被迟到回复顶掉。task_activities 退役
+// 后回复只活在决策动作与转录里，这里钉住「迟到回合零写入」。
+func TestRouterCompletionDuringModelTurnKeepsTerminalState(t *testing.T) {
 	ctx := context.Background()
 	f := newRouteFixture(t, RouterModeRoute)
 	const summary = "已验收"
@@ -207,14 +214,12 @@ func TestRouterCompletionBetweenAppliedRepliesKeepsFirstEffect(t *testing.T) {
 		{tool: "router_message_user", args: map[string]any{"body": "第二条"}},
 	}
 	var completeErr error
-	f.svc.SetActivityBroadcaster(completeAfterReply{
-		ActivityBroadcaster: &recordingActivityBroadcaster{},
-		complete: func() {
+	f.agent.beforeCall = func(callIndex int) {
+		if callIndex == 1 {
 			_, completeErr = f.svc.Complete(ctx, MoveInput{RootID: f.rootID, TaskID: "task-1"})
-		},
-	})
-	_, reply, err := f.activity.CreateUserActivity(ctx, "task-1", "汇报", CommentWorkflowChoiceEmpty, nil)
-	if err != nil {
+		}
+	}
+	if _, _, err := f.activity.CreateUserActivity(ctx, "task-1", "汇报", CommentWorkflowChoiceEmpty, nil); err != nil {
 		t.Fatal(err)
 	}
 	decision := waitRouteDecisionTerminal(t, f.store, "task-1")
@@ -223,18 +228,14 @@ func TestRouterCompletionBetweenAppliedRepliesKeepsFirstEffect(t *testing.T) {
 		t.Fatal(completeErr)
 	}
 	if decision.Status != RouterDecisionFailed || !strings.Contains(decision.Error, ErrTaskClosed.Error()) {
-		t.Errorf("decision=%s error=%q", decision.Status, decision.Error)
+		t.Errorf("decision=%s error=%q, want the late turn rejected", decision.Status, decision.Error)
+	}
+	if len(decision.Actions) != 2 || decision.Actions[0].Body != "第一条" || decision.Actions[1].Body != "第二条" {
+		t.Errorf("decision actions lost the collected replies: %+v", decision.Actions)
 	}
 	task, err := f.store.GetTask(ctx, "task-1")
 	if err != nil || task.Status != StatusSuccess || task.ResultSummary != summary {
-		t.Errorf("status=%q summary=%q err=%v", task.Status, task.ResultSummary, err)
+		t.Errorf("status=%q summary=%q err=%v, want the completed summary preserved", task.Status, task.ResultSummary, err)
 	}
-	rows, err := f.activity.activities.List(ctx, "task-1")
-	if err != nil || len(rows) != 2 {
-		t.Fatalf("visible activities=%d err=%v, want user and original reply", len(rows), err)
-	}
-	got := reloadTestActivity(t, f.store, reply.ID)
-	if got.Status != ActivityStatusCompleted || got.Body != "第一条" {
-		t.Errorf("first effect status=%q body=%q", got.Status, got.Body)
-	}
+	assertNoDecisionReplyRows(t, f.store, "task-1", decision.ID)
 }

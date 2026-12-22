@@ -68,10 +68,7 @@ func (h *HTTPHandler) Routes() http.Handler {
 	r.Post("/api/dispatch/jobs", h.handleDispatchJobSubmit)
 	r.Get("/api/dispatch/jobs/{job}", h.handleDispatchJobGet)
 	r.Post("/api/dispatch/jobs/{job}/cancel", h.handleDispatchJobCancel)
-	// 审批账本（M4）：列表/单卡只读；决定权只在同源浏览器（工具面 403）。
-	r.Get("/api/approvals", h.handleApprovalsList)
-	r.Get("/api/approvals/{id}", h.handleApprovalDetail)
-	r.Post("/api/approvals/{id}/decide", h.handleApprovalDecide)
+
 	r.Get("/api/preferences/session-naming", h.handleSessionNamingPreferenceGet)
 	r.Put("/api/preferences/session-naming", h.handleSessionNamingPreferencePut)
 	r.Get("/api/preferences/idle-session-resource-release", h.handleIdleSessionResourceReleasePreferenceGet)
@@ -160,22 +157,20 @@ func (h *HTTPHandler) Routes() http.Handler {
 	r.Delete("/api/workflows/{id}", h.handleWorkflowDraftDelete)
 	r.Post("/api/workflows/{id}/publish", h.handleWorkflowDraftPublish)
 	r.Get("/api/workflows/versions/{version}", h.handleWorkflowVersionGet)
-	r.Get("/api/tasks/{id}/workflow-run", h.handleTaskWorkflowRunGet)
-	r.Put("/api/tasks/{id}/workflow-run", h.handleTaskWorkflowRunEdit)
-	r.Get("/api/tasks/{id}/workflow-run/nodes", h.handleTaskWorkflowNodeRunsGet)
-	r.Post("/api/tasks/{id}/workflow-run/patch/validate", h.handleTaskWorkflowRunPatchValidate)
-	r.Post("/api/tasks/{id}/workflow-run/patch/apply", h.handleTaskWorkflowRunPatchApply)
-	r.Post("/api/tasks/{id}/workflow-run/authoring/proposals", h.handleTaskWorkflowRunAuthoringProposal)
-	r.Post("/api/tasks/{id}/workflow-run/dry-run", h.handleTaskWorkflowRunDryRun)
-	r.Get("/api/tasks/{id}/workflow-run/suggestion", h.handleTaskWorkflowRunSuggestion)
-	r.Post("/api/tasks/{id}/workflow-run/nodes/{nodeRunID}/retry", h.handleTaskWorkflowNodeRunRetry)
+	r.Get("/api/tasks/{id}/runflow", h.handleTaskRunflowGet)
+	r.Put("/api/tasks/{id}/runflow", h.handleTaskRunflowEdit)
+	r.Get("/api/tasks/{id}/runflow/nodes", h.handleTaskRunflowNodesGet)
+	r.Post("/api/tasks/{id}/runflow/nodes/{nodeId}/session", h.handleTaskRunflowNodeSession)
+	// Runflow 编辑只有上面这一条 PUT（校验 revision/结构/冻结/资源锁定后原子保存）：
+	// patch validate/apply、authoring proposal、dry-run、suggestion 这些额外阶段
+	// 已随计划 §9.2 退出；AI 改运行图走 Router 的 router_edit_runflow。
 	r.Post("/api/tasks/{id}/migrate-workflow", h.handleTaskMigrateToWorkflow)
 	r.Get("/api/tasks/{id}/engine", h.handleTaskEngineGet)
-	r.Get("/api/tasks/{id}/activities", h.handleTaskActivitiesList)
-	r.Post("/api/tasks/{id}/activities", h.handleTaskActivitiesCreate)
-	r.Get("/api/tasks/{id}/activities/{activityId}", h.handleTaskActivityGet)
-	// Router 提问卡的作答入口：答案落成用户留言 + 卡片收口（会话卡不走这里）。
-	r.Post("/api/tasks/{id}/activities/{activityId}/answer", h.handleTaskQuestionAnswer)
+	// 任务对话消息入口（真值 message_queue；旧 /activities 运行时路由已随
+	// Activity 退役删除，问题作答统一走 pending-asks 入口）。
+	r.Get("/api/tasks/{id}/messages", h.handleTaskMessagesList)
+	r.Post("/api/tasks/{id}/messages", h.handleTaskMessageCreate)
+	r.Delete("/api/tasks/{id}/messages/{messageId}", h.handleTaskMessageCancel)
 	// 完成证据清单（只读投影：报告条目 + 补做预算 + 复核结论）。
 	r.Get("/api/tasks/{id}/completion", h.handleTaskCompletionGet)
 	// Task Router 调度记录（只读；决策/会话是每节点自己的运行数据）。
@@ -191,8 +186,6 @@ func (h *HTTPHandler) Routes() http.Handler {
 	r.Post("/api/tasks/{id}/run-now", h.handleKanbanTaskRunNow)
 	r.Post("/api/tasks/{id}/start", h.handleKanbanTaskStart)
 	r.Post("/api/tasks/{id}/terminate", h.handleKanbanTaskTerminate)
-	r.Post("/api/tasks/{id}/pause", h.handleKanbanTaskPause)
-	r.Post("/api/tasks/{id}/resume", h.handleKanbanTaskResume)
 	r.Post("/api/tasks/{id}/complete", h.handleKanbanTaskComplete)
 	r.Post("/api/tasks/{id}/cancel", h.handleKanbanTaskCancel)
 	r.Post("/api/tasks/{id}/fail", h.handleKanbanTaskFail)
@@ -202,7 +195,9 @@ func (h *HTTPHandler) Routes() http.Handler {
 	r.Post("/api/tasks/{id}/rebuild-worktree", h.handleKanbanTaskRebuildWorktree)
 	r.Post("/api/tasks/{id}/finish-worktree", h.handleKanbanTaskFinishWorktree)
 	r.Post("/api/tasks/{id}/begin-finish", h.handleKanbanTaskBeginFinish)
-	r.Post("/api/tasks/{id}/human-gate", h.handleKanbanTaskHumanGate)
+	r.Get("/api/pending-asks", h.handleGlobalPendingAsks)
+	r.Post("/api/pending-asks/{askId}/answer", h.handleGlobalPendingAnswer)
+	r.Post("/api/tasks/{id}/pending-asks/{askId}/answer", h.handleTaskPendingAskAnswer)
 	r.Post("/api/tasks/{id}/workflow-publish", h.handleKanbanTaskWorkflowPublish)
 	r.Get("/api/dirs", h.handleDirs)
 	r.Post("/api/dirs", h.handleAddDir)

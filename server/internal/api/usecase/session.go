@@ -139,19 +139,22 @@ type SendMessageInput struct {
 		RecordRouterToolStep(context.Context, string, string, string, string, int, string) error
 		RecordRouterFileStep(context.Context, string, string, string, string, int, string) error
 	}
-	Key                 string
-	Agent               string
-	Model               string
-	Mode                string
-	Effort              string
-	FastService         string
-	PlanMode            *bool
-	Shell               string
-	TerminalCols        int
-	Content             string
-	UserTimestamp       time.Time
-	ClientCtx           ClientContext
-	// TurnOwner 标记这一轮属于谁（workflow 节点 = NodeRun ID，用户直聊留空）。
+	Key           string
+	Agent         string
+	Model         string
+	Mode          string
+	Effort        string
+	FastService   string
+	PlanMode      *bool
+	Shell         string
+	TerminalCols  int
+	Content       string
+	UserTimestamp time.Time
+	ClientCtx     ClientContext
+	// DeliveryID 是跨重试稳定的投递身份；非空时同一会话只接受并执行一次。
+	// 空值保持普通会话每次发送都起回合的行为。
+	DeliveryID string
+	// TurnOwner 标记这一轮属于谁（workflow 节点 = RunflowNode ID，用户直聊留空）。
 	// 共享会话上取消按 owner 钉住：见 CancelSessionTurnInput.TargetOwner。
 	TurnOwner           string
 	OnStart             func(MessageStart)
@@ -310,7 +313,7 @@ type CancelSessionTurnInput struct {
 	TargetPinned bool
 
 	// TargetOwner 与 TargetTurnID 是两条独立的钉住闸门：workflow 层取消某个
-	// NodeRun 时带上它的 ID，活跃回合的 owner（registerActiveTurn 登记）对不上
+	// RunflowNode 时带上它的 ID，活跃回合的 owner（registerActiveTurn 登记）对不上
 	// 就丢弃。共享会话上「此刻活跃的那一轮」可能属于兄弟节点，按会话取消会
 	// 误伤它的在飞回合（I-1）。
 	TargetOwner string

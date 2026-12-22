@@ -1,14 +1,13 @@
 package kanban
 
 import (
-	"fmt"
 	"strings"
 	"time"
 )
 
 // ── WP-05/06 Workflow domain types (spec 2026-11-09) ────────────────────────
 // WorkflowVersion is immutable and lives on the control plane (main node).
-// WorkflowRun/NodeRun are data-plane, stored with the Task's node and carry an
+// Runflow/RunflowNode are data-plane, stored with the Task's node and carry an
 // inlined immutable snapshot so workers never query the control plane.
 
 const (
@@ -19,29 +18,90 @@ const (
 	NodeKindNotify    = "notify"
 )
 
-// WorkflowRun origin (triggered_by). Conversation tasks record who asked for a
+// Runflow origin (triggered_by). Conversation tasks record who asked for a
 // run so failures and history can be attributed without joining activities.
 const (
 	WorkflowTriggeredByUser      = "user"
 	WorkflowTriggeredByAgentAuto = "agent_auto"
 	WorkflowTriggeredByScheduled = "scheduled"
 	// WorkflowTriggeredByLegacyImport 标记一次性迁移生成的历史 Run。
-	// 启动对账必须跳过它：这些 NodeRun 是审计证据，重放会真的再跑一遍 Agent。
+	// 启动对账必须跳过它：这些 RunflowNode 是审计证据，重放会真的再跑一遍 Agent。
 	// 它也不占「每任务至多一个非终态 Run」的名额，用户留言可以替换它。
 	WorkflowTriggeredByLegacyImport = "legacy_import"
 )
 
+// 节点只有六个状态（docs/plans/2026-12-19 §3.4）：pending 表示等待依赖、回答、
+// 外部条件或恢复核实；running/success/fail/skipped/cancelled 含义不变。
+// queued / waiting_user / unknown 已退役：等待原因写进 PendingReason 作诊断，
+// 调度只看依赖、PendingAsk、执行事实与资源锁，不再以原因字符串做第二状态机。
 const (
-	NodeRunPending     = "pending"
-	NodeRunQueued      = "queued"
-	NodeRunRunning     = "running"
-	NodeRunSuccess     = "success"
-	NodeRunFail        = "fail"
-	NodeRunWaitingUser = "waiting_user"
-	NodeRunSkipped     = "skipped"
-	NodeRunUnknown     = "unknown"
-	NodeRunCancelled   = "cancelled"
+	RunflowNodePending   = "pending"
+	RunflowNodeRunning   = "running"
+	RunflowNodeSuccess   = "success"
+	RunflowNodeFail      = "fail"
+	RunflowNodeSkipped   = "skipped"
+	RunflowNodeCancelled = "cancelled"
 )
+
+// PendingReason 的诊断取值（只解释原因，不参与调度判定）。
+const (
+	RunflowNodePendingReasonAwaitingApproval = "awaiting_approval"
+	RunflowNodePendingReasonAwaitingAnswer   = "awaiting_answer"
+	RunflowNodePendingReasonAwaitingUser     = "awaiting_user"
+	RunflowNodePendingReasonRecoveryRequired = "recovery_required"
+)
+
+// workflowNodeStatusValid 判定状态是否在当前六态词表内。退役的 queued /
+// waiting_user / unknown 一律拒绝： live 代码不得再写出旧状态。
+func workflowNodeStatusValid(status string) bool {
+	switch status {
+	case RunflowNodePending, RunflowNodeRunning, RunflowNodeSuccess, RunflowNodeFail, RunflowNodeSkipped, RunflowNodeCancelled:
+		return true
+	}
+	return false
+}
+
+// workflowNodeAwaitingUser reports whether a diagnostic reason indicates 「等用户
+// 答复/审批」. These parked rows are not auto-retried, auto-cancelled or
+// auto-restored — they stay for the user's answer/approval.
+func workflowNodeAwaitingUser(reason string) bool {
+	switch reason {
+	case RunflowNodePendingReasonAwaitingApproval, RunflowNodePendingReasonAwaitingAnswer, RunflowNodePendingReasonAwaitingUser:
+		return true
+	}
+	return false
+}
+
+// workflowNodeFailed reports whether a runflow node row is retryable by failure:
+// fail, or recovery_required pending（执行事实待核）. Awaiting-user parked rows are
+// not retryable — they go through the answer/approval path.
+func workflowNodeFailed(n RunflowNode) bool {
+	switch n.Status {
+	case RunflowNodeFail:
+		return true
+	case RunflowNodePending:
+		return n.PendingReason == RunflowNodePendingReasonRecoveryRequired
+	default:
+		return false
+	}
+}
+
+// workflowNodeRetryable reports whether a runflow node row may be retried or
+// re-attempted on resume: workflowNodeFailed plus cancelled rows (a stop
+// interrupted them; resume re-opens an attempt for the latest node state).
+func workflowNodeRetryable(n RunflowNode) bool {
+	return workflowNodeFailed(n) || n.Status == RunflowNodeCancelled
+}
+
+// workflowNodePendingReasonValid 判定 pending_reason 诊断值：空串（无等待）或
+// 已知诊断取值。它是解释字段，不是状态机的一部分。
+func workflowNodePendingReasonValid(reason string) bool {
+	switch reason {
+	case "", RunflowNodePendingReasonAwaitingApproval, RunflowNodePendingReasonAwaitingAnswer, RunflowNodePendingReasonAwaitingUser, RunflowNodePendingReasonRecoveryRequired:
+		return true
+	}
+	return false
+}
 
 const (
 	LoopDefaultMax = 5
@@ -50,7 +110,7 @@ const (
 )
 
 // WorkflowNode is one node in a workflow graph. Params holds typed config per kind:
-//   - agent:    {agent,harness,model,prompt,writes_workspace(bool,default true),plan_mode(bool,default false),worktree("independent" opt-in),concurrent_shared_tree_write(bool,default false),session_reuse_policy}
+//   - agent:    {agent,harness,model,prompt,writes_workspace(bool,default true),plan_mode(bool,default false),worktree("independent" opt-in),concurrent_shared_tree_write(bool,default false),session_strategy}
 //     concurrent_shared_tree_write=true 只对共享主树写节点生效（只读、独立 worktree、
 //     缺省或非 bool 一律回落 false）：跳过同任务写节点串行锁，仍保留物理树共享锁。
 //     危险：节点会在同一 git checkout 上与同任务其他节点并发执行，图作者必须保证
@@ -122,7 +182,7 @@ func (d WorkflowDefinition) AgentProfileFor(node WorkflowNode) WorkflowNodeAgent
 	return profile
 }
 
-// Triggered reports whether the node has a persisted NodeRun (queued/started).
+// Triggered reports whether the node has a persisted RunflowNode (queued/started).
 func (d WorkflowDefinition) node(id string) (WorkflowNode, bool) {
 	for _, n := range d.Nodes {
 		if n.ID == id {
@@ -188,7 +248,7 @@ type LoopState struct {
 // Workflow 是控制面的静态定义（Workflow/Runflow 改造 2026-12-17）：
 // ID 稳定、Revision 是 CAS 令牌（"rN"）而不是用户可见版本链。保存即原地覆盖
 // 同一 ID；另存为走新建分支（新 ID、r1、不带任何来源关系）。Runflow
-// （WorkflowRun）是它的运行快照，两者各自独立演化。
+// （Runflow）是它的运行快照，两者各自独立演化。
 //
 // WorkflowSaveMode* 是保存模式：in_place 原地更新原定义（CAS 修订号），
 // as_new 从编辑起点派生全新 Workflow，不继承源的修订号或覆盖关系。
@@ -209,9 +269,11 @@ type Workflow struct {
 	UpdatedAt  time.Time           `json:"updated_at"`
 }
 
-type WorkflowRun struct {
-	ID     string `json:"id"`
-	TaskID string `json:"task_id"`
+type Runflow struct {
+	loadedStates  map[string]string
+	loadedOutputs map[string]map[string]any
+	ID            string `json:"id"`
+	TaskID        string `json:"task_id"`
 	// WorkflowID 指向控制面的静态 Workflow 定义（Runflow 的来源）。
 	// ad-hoc Run 可空；与遗留 Version 字段并存，破坏性迁移后 Version 移除。
 	WorkflowID string             `json:"workflow_id,omitempty"`
@@ -229,15 +291,15 @@ type WorkflowRun struct {
 	// 两者在创建时写入、之后不再改，属于审计信息而不是运行状态。
 	TriggeredBy string `json:"triggered_by,omitempty"`
 	ActivityID  string `json:"activity_id,omitempty"`
-	// SessionKey 是这一轮 Run 的共享会话，session_reuse_policy=run 的节点共用它
-	// （默认策略是 per_node，见 WorkflowNodeSessionPolicy；显式 run 才落到 run 共享）。
-	// 创建 Run 时为空 = 第一个 run 策略节点执行时惰性创建；Router 选「接续」
-	// 时预置成上一条会话。为空与非空都必须能读回，所以不进 Run 的 CAS 更新。
+	// SessionKey 是这一轮 Run 的会话键。节点侧已不再由 prepare 惰性写入
+	// （plan §8.1 只保留 new_session / specified_session，共享靠各节点指名同一个 key）；
+	// 它由 Router 选「接续」时预置成上一条会话，投递锁与历史 Run 也读它。
+	// 为空与非空都必须能读回，所以不进 Run 的 CAS 更新。
 	SessionKey string `json:"session_key,omitempty"`
 	// HoldsUsed 是这一轮 Run 已经用掉的配额挂起额度（见 workflow_node_quota_hold.go）。
 	// 配额挂起不改变任务状态，但同一轮里反复撞上游限额不能永远「等 15 分钟再试」，
-	// 所以额度用完就把人叫来。只由 IncrementWorkflowRunHolds 推进，不参与 Run 的
-	// CAS 更新：引擎每次 SaveWorkflowRun 都会写整行，读-改-写会把它抹回旧值。
+	// 所以额度用完就把人叫来。只由 IncrementRunflowHolds 推进，不参与 Run 的
+	// CAS 更新：引擎每次 SaveRunflow 都会写整行，读-改-写会把它抹回旧值。
 	HoldsUsed      int                       `json:"holds_used,omitempty"`
 	NodeStates     map[string]string         `json:"node_states,omitempty"`
 	NodeOutputs    map[string]map[string]any `json:"node_outputs,omitempty"`
@@ -248,65 +310,55 @@ type WorkflowRun struct {
 	UpdatedAt      time.Time                 `json:"updated_at"`
 }
 
-// FrozenNodeIDs returns nodes that already triggered (have a NodeRun).
-func (r *WorkflowRun) FrozenNodeIDs() map[string]bool {
+// FrozenNodeIDs returns nodes that already triggered (have a RunflowNode).
+func (r *Runflow) FrozenNodeIDs() map[string]bool {
 	frozen := map[string]bool{}
 	for id, st := range r.NodeStates {
-		if st != "" && st != NodeRunPending {
+		if st != "" && st != RunflowNodePending {
 			frozen[id] = true
 		}
 	}
 	return frozen
 }
 
-type NodeRun struct {
+type WorkflowNodeSessionHistoryEntry struct {
+	SessionKey string `json:"session_key"`
+	SwitchedAt string `json:"switched_at,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+}
+
+type RunflowNode struct {
 	ID        string `json:"id"`
-	RunID     string `json:"run_id"`
-	NodeID    string `json:"node_id"`
+	RunID     string `json:"runflow_id"`
+	NodeID    string `json:"graph_node_id"`
 	LoopPath  string `json:"loop_path,omitempty"` // e.g. "l/2" iteration path, empty = top-level
 	Iteration int    `json:"iteration,omitempty"`
-	Attempt   int    `json:"attempt"`
 	Agent     string `json:"agent,omitempty"`
 	Model     string `json:"model,omitempty"`
 	// CapabilityBasis 是 claim 时冻结的 Connector 选择依据（JSON，见
 	// workflow_node_capability.go）。非空表示这一行已经做过能力解析：重试/恢复
 	// 必须沿用行上的 agent/harness/model，不得按当前节点配置重新选。为空只可能
 	// 出现在本次改动之前创建的老行，按旧的「直接执行节点 profile」语义处理。
-	CapabilityBasis string `json:"capability_basis,omitempty"`
-	SessionKey      string `json:"session_key,omitempty"`
-	// WorktreeID/Path/Branch 是该 NodeRun 的 workspace 归属（D16）。三者都空 =
+	CapabilityBasis      string                            `json:"capability_basis,omitempty"`
+	SessionKey           string                            `json:"session_key,omitempty"`
+	SessionHistory       []string                          `json:"session_history,omitempty"`
+	SessionSwitchHistory []WorkflowNodeSessionHistoryEntry `json:"session_switch_history,omitempty"`
+	ExecutionGen         int64                             `json:"-"` // 同一绑定原地重开时隔离旧执行，不改变消息目标。
+	BindingVersion       int64                             `json:"binding_version,omitempty"`
+	// WorktreeID/Path/Branch 是该 RunflowNode 的 workspace 归属（D16）。三者都空 =
 	// 节点使用 Task 的共享主工作树/项目根，没有独立 worktree。
-	WorktreeID     string         `json:"worktree_id,omitempty"`
-	WorktreePath   string         `json:"worktree_path,omitempty"`
-	WorktreeBranch string         `json:"worktree_branch,omitempty"`
-	Status         string         `json:"status"`
-	Input          map[string]any `json:"input,omitempty"`
-	Output         map[string]any `json:"output,omitempty"`
-	StartedAt      time.Time      `json:"started_at,omitempty"`
-	FinishedAt     time.Time      `json:"finished_at,omitempty"`
-	PrevAttemptID  string         `json:"prev_attempt_id,omitempty"`
+	WorktreeID     string `json:"worktree_id,omitempty"`
+	WorktreePath   string `json:"worktree_path,omitempty"`
+	WorktreeBranch string `json:"worktree_branch,omitempty"`
+	Status         string `json:"status"`
+	// PendingReason 仅在 Status=pending 时解释等待原因（awaiting_approval /
+	// awaiting_answer / recovery_required 等），是诊断字段：调度器不得据它分支。
+	PendingReason string         `json:"pending_reason,omitempty"`
+	Input         map[string]any `json:"input,omitempty"`
+	Output        map[string]any `json:"output,omitempty"`
+	StartedAt     time.Time      `json:"started_at,omitempty"`
+	FinishedAt    time.Time      `json:"finished_at,omitempty"`
 	// NotBefore 是配额挂起的解除时刻（RFC3339 UTC，空 = 立即可跑）。撞到上游用量
 	// 上限的节点不立刻重试，而是挂到重置时刻由扫描唤醒，避免几秒内烧光重试预算。
 	NotBefore string `json:"not_before,omitempty"`
-}
-
-// ── Template suggestion (WP-06: suggest, never auto-publish) ────────────────
-
-type TemplateSuggestion struct {
-	SourceRunID string             `json:"source_run_id"`
-	Graph       WorkflowDefinition `json:"graph"`
-	Note        string             `json:"note"`
-	Published   bool               `json:"published"`
-}
-
-func SuggestTemplateFromRun(run *WorkflowRun, author string) TemplateSuggestion {
-	if run == nil {
-		return TemplateSuggestion{Note: "no run to suggest from"}
-	}
-	return TemplateSuggestion{
-		SourceRunID: run.ID,
-		Graph:       run.Graph,
-		Note:        fmt.Sprintf("suggested by %s from run %s; requires explicit user confirm before publish", author, run.ID),
-		Published:   false,
-	}
 }

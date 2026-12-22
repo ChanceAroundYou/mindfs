@@ -174,21 +174,21 @@ func TestWorkflowDraftLoopInnerGraphRoundTrip(t *testing.T) {
 	assertLoop("after update", rec.Body.String())
 }
 
-func TestWorkflowRunGetRejectsMismatchedRoot(t *testing.T) {
+func TestRunflowGetRejectsMismatchedRoot(t *testing.T) {
 	h, svc, rootID := workflowsHandler(t)
 	detail, err := svc.CreateTask(context.Background(), kanban.CreateTaskInput{RootID: rootID, Input: ""})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// The task belongs to rootID; specifying another root must not reveal its run or fall back to a shared store.
-	path := "/api/tasks/" + detail.Task.ID + "/workflow-run?root_id=other-root"
+	path := "/api/tasks/" + detail.Task.ID + "/runflow?root_id=other-root"
 	rec := doReq(t, h, http.MethodGet, path, "")
 	if rec.Code == http.StatusOK {
 		t.Fatalf("mismatched root unexpectedly read task: %s", rec.Body.String())
 	}
 }
 
-func TestWorkflowRunCreateAndEditCAS(t *testing.T) {
+func TestRunflowCreateAndEditCAS(t *testing.T) {
 	h, svc, rootID := workflowsHandler(t)
 	doReq(t, h, http.MethodPost, "/api/workflows", `{"workflow_id":"wf2","author":"agent","graph":`+wfGraphJSON+`}`)
 	doReq(t, h, http.MethodPost, "/api/workflows/wf2/publish", `{"confirmed_revision":"r1","published_by":"user"}`)
@@ -212,25 +212,25 @@ func TestWorkflowRunCreateAndEditCAS(t *testing.T) {
 	}
 	// Run GET is task-node scoped; query includes root_id and task_id, so a control-plane
 	// WorkflowStore cannot accidentally serve a run from a different data node.
-	path := "/api/tasks/" + detail.Task.ID + "/workflow-run?root_id=" + rootID
+	path := "/api/tasks/" + detail.Task.ID + "/runflow?root_id=" + rootID
 	rec = doReq(t, h, http.MethodGet, path, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("task-node run get status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	// Persist one real NodeRun on the task-node DB via the driver, then verify
+	// Persist one real RunflowNode on the task-node DB via the driver, then verify
 	// the scoped GET returns it.
-	if err := svc.WaitWorkflowRunIdle(context.Background(), rootID, detail.Task.ID); err != nil {
+	if err := svc.WaitRunflowIdle(context.Background(), rootID, detail.Task.ID); err != nil {
 		t.Fatal(err)
 	}
-	nodesPath := "/api/tasks/" + detail.Task.ID + "/workflow-run/nodes?root_id=" + rootID
+	nodesPath := "/api/tasks/" + detail.Task.ID + "/runflow/nodes?root_id=" + rootID
 	rec = doReq(t, h, http.MethodGet, nodesPath, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("node runs status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	var nodeOut struct {
-		NodeRuns []kanban.NodeRun `json:"node_runs"`
+		RunflowNodes []kanban.RunflowNode `json:"runflow_nodes"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &nodeOut); err != nil || len(nodeOut.NodeRuns) != 1 || nodeOut.NodeRuns[0].SessionKey != "session-a" {
+	if err := json.Unmarshal(rec.Body.Bytes(), &nodeOut); err != nil || len(nodeOut.RunflowNodes) != 1 || nodeOut.RunflowNodes[0].SessionKey != "session-a" {
 		t.Fatalf("bad node runs response %s err=%v", rec.Body.String(), err)
 	}
 	// Stale graph edit on the task-node snapshot must conflict.
@@ -265,7 +265,7 @@ func TestWorkflowTaskCompleteAndFailFreezeRun(t *testing.T) {
 	for _, action := range []struct {
 		verb   string
 		status string
-	}{{"complete", kanban.StatusSuccess}, {"fail", kanban.StatusFail}} {
+	}{{"complete", kanban.StatusSuccess}, {"fail", kanban.StatusCancelled}} {
 		t.Run(action.verb, func(t *testing.T) {
 			h, svc, rootID := workflowsHandler(t)
 			version := publishGateWorkflow(t, h)
@@ -300,7 +300,7 @@ func TestWorkflowTaskCompleteAndFailFreezeRun(t *testing.T) {
 			if gateID == "" {
 				t.Fatalf("migrate response %s err=no gate node", rec.Body.String())
 			}
-			if err := svc.WaitWorkflowRunIdle(context.Background(), rootID, detail.Task.ID); err != nil {
+			if err := svc.WaitRunflowIdle(context.Background(), rootID, detail.Task.ID); err != nil {
 				t.Fatalf("wait idle: %v", err)
 			}
 
@@ -313,16 +313,17 @@ func TestWorkflowTaskCompleteAndFailFreezeRun(t *testing.T) {
 				t.Fatalf("%s detail=%s err=%v, want %s", action.verb, rec.Body.String(), err, action.status)
 			}
 			// The gate was still waiting when the operator finished; approving it
-			// afterwards must conflict instead of running the downstream node.
-			rec = doReq(t, h, http.MethodPost, "/api/tasks/"+detail.Task.ID+"/human-gate", `{"root_id":"`+rootID+`","node_id":"`+gateID+`","decision":"approve"}`)
-			if rec.Code != http.StatusConflict {
-				t.Fatalf("gate approve after %s = %d want 409 body=%s", action.verb, rec.Code, rec.Body.String())
+			// afterwards must fail instead of running the downstream node. The
+			// /human-gate HTTP route is retired; the invariant is pinned at the
+			// service layer (ResolveWorkflowHumanGateAs is the remaining entry).
+			if _, err := svc.ResolveWorkflowHumanGateAs(context.Background(), rootID, detail.Task.ID, gateID, "approve", "", "", "test"); err == nil {
+				t.Fatalf("gate approve after %s must fail, run is frozen", action.verb)
 			}
 		})
 	}
 }
 
-func TestWorkflowTaskPauseResumeCancelMapToRunLifecycle(t *testing.T) {
+func TestWorkflowTaskCancelMapsToRunLifecycle(t *testing.T) {
 	h, svc, rootID := workflowsHandler(t)
 	version := publishGateWorkflow(t, h)
 	detail, err := svc.CreateTask(context.Background(), kanban.CreateTaskInput{
@@ -335,12 +336,12 @@ func TestWorkflowTaskPauseResumeCancelMapToRunLifecycle(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("migrate status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	if err := svc.WaitWorkflowRunIdle(context.Background(), rootID, detail.Task.ID); err != nil {
+	if err := svc.WaitRunflowIdle(context.Background(), rootID, detail.Task.ID); err != nil {
 		t.Fatalf("wait idle: %v", err)
 	}
 	before, err := svc.GetTask(context.Background(), rootID, detail.Task.ID)
-	if err != nil || before.Task.Status != kanban.StatusWaitingUser {
-		t.Fatalf("after migration status=%v err=%v, want waiting_user", before.Task.Status, err)
+	if err != nil || before.Task.Status != kanban.StatusPending {
+		t.Fatalf("after migration status=%v err=%v, want pending", before.Task.Status, err)
 	}
 
 	move := func(action string) kanban.TaskDetail {
@@ -355,19 +356,10 @@ func TestWorkflowTaskPauseResumeCancelMapToRunLifecycle(t *testing.T) {
 		}
 		return out
 	}
-	if got := move("pause"); got.Task.Status != kanban.StatusPaused {
-		t.Fatalf("pause status=%q", got.Task.Status)
-	}
-	if got := move("resume"); got.Task.Status != kanban.StatusRunning {
-		t.Fatalf("resume status=%q", got.Task.Status)
-	}
-	if err := svc.WaitWorkflowRunIdle(context.Background(), rootID, detail.Task.ID); err != nil {
-		t.Fatalf("wait resume: %v", err)
-	}
 	if got := move("cancel"); got.Task.Status != kanban.StatusCancelled {
 		t.Fatalf("cancel status=%q", got.Task.Status)
 	}
-	if err := svc.WaitWorkflowRunIdle(context.Background(), rootID, detail.Task.ID); err != nil {
+	if err := svc.WaitRunflowIdle(context.Background(), rootID, detail.Task.ID); err != nil {
 		t.Fatalf("wait cancel: %v", err)
 	}
 	final, err := svc.GetTask(context.Background(), rootID, detail.Task.ID)

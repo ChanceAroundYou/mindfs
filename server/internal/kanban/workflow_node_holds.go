@@ -10,11 +10,11 @@ import (
 // 几百毫秒内再次 429，两次重试预算就此烧光，之后整轮只能停给用户。所以这类失败改为
 // 把节点挂到重置时刻（NotBefore），由 coordinate 每拍扫描唤醒；挂起不消耗重试预算。
 
-// nodeRunHoldUntil 报告这一行是否仍处在挂起窗口内。空值、非法时间、非 queued 行
+// runflowNodeHoldUntil 报告这一行是否仍处在挂起窗口内。空值、非法时间、非 pending 行
 // 都算「没有挂起」——已经跑过或已经失败的行不受影响。
-func nodeRunHoldUntil(nr NodeRun) (time.Time, bool) {
+func runflowNodeHoldUntil(nr RunflowNode) (time.Time, bool) {
 	raw := strings.TrimSpace(nr.NotBefore)
-	if raw == "" || nr.Status != NodeRunQueued {
+	if raw == "" || nr.Status != RunflowNodePending {
 		return time.Time{}, false
 	}
 	at, err := time.Parse(time.RFC3339, raw)
@@ -86,15 +86,15 @@ func inQuotaHoldWindow(at, now time.Time) bool {
 
 // releaseDueNodeHolds 清掉到期的挂起并返回可以唤醒的 RunID。终态任务不唤醒：
 // 用户已经取消或收尾的 Run 不能因为一行旧配额被拉回运行。调用方拿到 RunID 后
-// 走 WakeWorkflowRun，driver 会把节点当普通 queued 行执行。
+// 走 WakeRunflow，driver 会把节点当普通 pending 行执行。
 func (s *Service) releaseDueNodeHolds(ctx context.Context, store *TaskStore, now time.Time) ([]string, error) {
 	rows, err := store.db.QueryContext(ctx, `
 		SELECT nr.id, nr.run_id, t.status
-		FROM workflow_node_runs nr
-		JOIN workflow_runs wr ON wr.id = nr.run_id
+		FROM runflow_nodes nr
+		JOIN runflows wr ON wr.id = nr.run_id
 		JOIN tasks t ON t.id = wr.task_id
 		WHERE nr.not_before <> '' AND nr.status = ? AND nr.not_before <= ?
-		ORDER BY nr.run_id, nr.id`, NodeRunQueued, now.UTC().Format(time.RFC3339))
+		ORDER BY nr.run_id, nr.id`, RunflowNodePending, now.UTC().Format(time.RFC3339))
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +122,7 @@ func (s *Service) releaseDueNodeHolds(ctx context.Context, store *TaskStore, now
 			continue
 		}
 		if _, err := store.db.ExecContext(ctx,
-			`UPDATE workflow_node_runs SET not_before='', updated_at=? WHERE id=? AND not_before<>''`,
+			`UPDATE runflow_nodes SET not_before='', updated_at=? WHERE id=? AND not_before<>''`,
 			now.UTC().Format(time.RFC3339Nano), row.id); err != nil {
 			return nil, err
 		}
@@ -134,32 +134,17 @@ func (s *Service) releaseDueNodeHolds(ctx context.Context, store *TaskStore, now
 	return woken, nil
 }
 
-// supervisionRetriesUsed 数这个节点真正用掉的重试预算。配额挂起产生的 attempt
-// 不算：它们的前一行是按 quota 分类失败的，节点本身没跑过第二次。
-func supervisionRetriesUsed(rows []NodeRun, nodeID string) int {
-	byID := make(map[string]NodeRun, len(rows))
-	for _, nr := range rows {
-		byID[nr.ID] = nr
-	}
-	maxAttempt, quota := 0, 0
+// supervisionRetriesUsed 数这个节点真正用掉的重试预算。唯一节点模型下重试就地
+// 重排，行的 Input["supervision_retries"] 每发生一次非配额重试加一；配额挂起的
+// 重排不计数（节点本身没跑过第二次），所以这里直接读计数即可。
+func supervisionRetriesUsed(rows []RunflowNode, nodeID string) int {
 	for _, nr := range rows {
 		if nr.NodeID != nodeID || nr.LoopPath != "" {
 			continue
 		}
-		if nr.Attempt > maxAttempt {
-			maxAttempt = nr.Attempt
+		if used, _ := toInt(nr.Input["supervision_retries"]); used > 0 {
+			return used
 		}
-		if nr.PrevAttemptID == "" {
-			continue
-		}
-		if prev, ok := byID[nr.PrevAttemptID]; ok {
-			if kind, _ := classifySupervisionFailure(prev); kind == SupervisionFailureQuota {
-				quota++
-			}
-		}
-	}
-	if used := maxAttempt - 1 - quota; used > 0 {
-		return used
 	}
 	return 0
 }

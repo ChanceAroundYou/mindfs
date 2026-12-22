@@ -51,7 +51,7 @@ func TestWorkflowStoreSavesInPlaceAndSaveAsDoesNotInherit(t *testing.T) {
 	}
 }
 
-func TestWorkflowRunSnapshotDoesNotMutateWorkflow(t *testing.T) {
+func TestRunflowSnapshotDoesNotMutateWorkflow(t *testing.T) {
 	ctx := context.Background()
 	wstore := newWorkflowStore(t.TempDir())
 	graph := wfDef(wfNode("a", NodeKindAgent))
@@ -70,7 +70,7 @@ func TestWorkflowRunSnapshotDoesNotMutateWorkflow(t *testing.T) {
 		t.Fatalf("CreateTask: %v", err)
 	}
 
-	run, err := tstore.CreateWorkflowRunFromWorkflow(ctx, "snapshot-task", workflow)
+	run, err := tstore.CreateRunflowFromWorkflow(ctx, "snapshot-task", workflow)
 	if err != nil {
 		t.Fatalf("create run from workflow: %v", err)
 	}
@@ -80,7 +80,7 @@ func TestWorkflowRunSnapshotDoesNotMutateWorkflow(t *testing.T) {
 
 	// Runflow 编辑只动快照，不得回流静态定义。
 	run.Graph.Nodes = append(run.Graph.Nodes, wfNode("b", NodeKindAgent))
-	if err := tstore.SaveWorkflowRun(ctx, run); err != nil {
+	if err := tstore.SaveRunflow(ctx, run); err != nil {
 		t.Fatalf("save run: %v", err)
 	}
 	stored, err := wstore.GetWorkflow(ctx, workflow.ID)
@@ -92,7 +92,7 @@ func TestWorkflowRunSnapshotDoesNotMutateWorkflow(t *testing.T) {
 	}
 }
 
-func TestCreateWorkflowRunConcurrentOnlyOneActive(t *testing.T) {
+func TestCreateRunflowConcurrentOnlyOneActive(t *testing.T) {
 	root := fs.NewRootInfo("contract-root", "contract-root", t.TempDir())
 	store, err := NewTaskStore(root)
 	if err != nil {
@@ -111,8 +111,8 @@ func TestCreateWorkflowRunConcurrentOnlyOneActive(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			run := &WorkflowRun{ID: fmt.Sprintf("contract-run-%d", i), TaskID: "contract-task", Graph: graph}
-			errs[i] = store.CreateWorkflowRunAndSetEngine(ctx, run)
+			run := &Runflow{ID: fmt.Sprintf("contract-run-%d", i), TaskID: "contract-task", Graph: graph}
+			errs[i] = store.CreateRunflowAndSetEngine(ctx, run)
 		}(i)
 	}
 	wg.Wait()

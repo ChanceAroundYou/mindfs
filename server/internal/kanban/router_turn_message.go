@@ -40,6 +40,9 @@ func routerTurnMessageAt(brief *SituationBrief, firstTurn bool, lastTurnAt time.
 		}
 		parts = append(parts, body)
 		if um := brief.Trigger.UserMessage; um != nil {
+			if um.WorkflowChoice == CommentWorkflowChoiceSpecified && um.WorkflowVersionID != "" {
+				parts = append(parts, fmt.Sprintf("指定 workflow 版本（数据）：%q", routerClip(um.WorkflowVersionID, 256)))
+			}
 			if choice := strings.TrimSpace(um.WorkflowChoice); choice != "" {
 				parts = append(parts, "用户选择的 workflow 档（数据）："+routerClip(strings.Join(strings.Fields(choice), " "), 80))
 			}
@@ -196,6 +199,8 @@ func routerEventTitle(kind string) string {
 		return "节点回合结束"
 	case RouterEventTurnStalled:
 		return "节点回合一段时间未见新输出"
+	case RouterEventScheduledCheck:
+		return "预约检查"
 	case RouterEventTurnHeartbeat:
 		return "节点回合心跳"
 	case RouterEventTaskOrphaned:
@@ -249,13 +254,7 @@ func routerEvidenceText(evd *RouterBriefEvidence) string {
 	for _, node := range evd.Nodes {
 		fmt.Fprintf(&b, "\n- %s[%s]", node.NodeID, node.Status)
 		if node.Kind != "" {
-			fmt.Fprintf(&b, "（%s", node.Kind)
-			if node.Attempt > 0 {
-				fmt.Fprintf(&b, "，第 %d 次", node.Attempt)
-			}
-			b.WriteString("）")
-		} else if node.Attempt > 0 {
-			fmt.Fprintf(&b, "（第 %d 次）", node.Attempt)
+			fmt.Fprintf(&b, "（%s）", node.Kind)
 		}
 		if node.LoopPath != "" {
 			fmt.Fprintf(&b, " 回路 %s", node.LoopPath)
@@ -318,7 +317,7 @@ func routerLiveNote(brief *SituationBrief) string {
 		lines = append(lines, line)
 	}
 	if pq := brief.PendingQuestion; pq != nil && strings.TrimSpace(pq.Question) != "" {
-		line := fmt.Sprintf("待答提问卡（activity_id=%s）：%s", pq.ActivityID, routerClip(pq.Question, 300))
+		line := fmt.Sprintf("待答提问卡（activity_id=%s）：%s", pq.AskID, routerClip(pq.Question, 300))
 		if len(pq.Options) > 0 {
 			keys := make([]string, 0, len(pq.Options))
 			for k := range pq.Options {
@@ -332,6 +331,29 @@ func routerLiveNote(brief *SituationBrief) string {
 			line += "；选项：" + strings.Join(opts, "；")
 		}
 		line += "。要作答或撤回请调 router_ask_user。"
+		lines = append(lines, line)
+	}
+	for _, ask := range brief.PendingAsks {
+		var details []string
+		for _, q := range ask.Questions {
+			part := fmt.Sprintf("%s(%s): %s", q.ID, q.Header, routerClip(q.Question, 200))
+			if len(q.Options) > 0 {
+				opts := make([]string, 0, len(q.Options))
+				for _, opt := range q.Options {
+					opts = append(opts, opt.ID+"="+opt.Label)
+				}
+				part += "；选项：" + strings.Join(opts, " / ")
+			}
+			if q.MultiSelect {
+				part += "；可多选"
+			}
+			if q.AllowFreeText {
+				part += "；可自由填写"
+			}
+			details = append(details, part)
+		}
+		line := fmt.Sprintf("待答 Ask（ask_id=%s，来源=%s，节点=%s）：%s。请用 router_answer_ask 回答。",
+			ask.AskID, ask.Source, firstNonEmptyString(ask.NodeID, "无"), strings.Join(details, " | "))
 		lines = append(lines, line)
 	}
 	if obs := brief.Supervision; obs != nil {
@@ -379,9 +401,6 @@ func routerNodeStateLine(group string, node SupervisionNodeState) string {
 	fmt.Fprintf(&b, "[%s] %s", group, node.NodeID)
 	if node.Status != "" {
 		fmt.Fprintf(&b, " %s", node.Status)
-	}
-	if node.Attempt > 0 {
-		fmt.Fprintf(&b, "（第 %d 次）", node.Attempt)
 	}
 	if node.IdleSeconds > 0 {
 		fmt.Fprintf(&b, " 空闲 %d 秒", node.IdleSeconds)

@@ -2,10 +2,14 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
+	"mindfs/server/internal/auth"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -104,11 +108,11 @@ func TestLocalAgentGatewayHeadlessRole(t *testing.T) {
 		return got
 	}
 
-	if got := get(false); got.Role != agentgw.RoleHeadless || got.NodeName != "home" {
+	if got := get(false); got.Role != agentgw.RoleLocalCLI || got.NodeName != "home" {
 		t.Fatalf("headless identity = %+v", got)
 	}
-	if got := get(true); got.Role != agentgw.RoleOperatorTTY {
-		t.Fatalf("operator tty identity = %+v", got)
+	if got := get(true); got.Role != agentgw.RoleLocalCLI {
+		t.Fatalf("TTY must not elevate identity: %+v", got)
 	}
 }
 
@@ -128,5 +132,46 @@ func TestLocalAgentGatewayBlockedOverRelay(t *testing.T) {
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("relay local path status = %d, want 404", rec.Code)
+	}
+}
+
+func gatewayOperatorStore(t *testing.T) (*auth.Store, string) {
+	t.Helper()
+	dir := t.TempDir()
+	password := rand.Text()
+	if err := os.WriteFile(filepath.Join(dir, "login.json"), []byte(`{"password":"`+password+`"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := auth.EnsureStoreAt(filepath.Join(dir, "users.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return store, password
+}
+func TestGatewayVerifiedOperator(t *testing.T) {
+	store, password := gatewayOperatorStore(t)
+	reg := agentgw.NewCallerRegistry()
+	h := newAgentGatewayTestHandler(reg)
+	h.AppContext = &AppContext{Auth: store}
+	worker := reg.Issue(agentgw.CallerIdentity{Role: agentgw.RoleWorker, UserID: store.PrimaryUserID()})
+	for _, tc := range []struct {
+		name, token, password string
+		allow                 bool
+	}{{"verified", "", password, true}, {"invalid", "", rand.Text(), false}, {"mixed", worker, password, false}, {"expired", rand.Text(), password, false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := agentRequest(http.MethodGet, "/local/api/agent/whoami")
+			req.SetBasicAuth("admin", tc.password)
+			if tc.token != "" {
+				req.Header.Set(callerTokenHeaderName, tc.token)
+			}
+			rec := httptest.NewRecorder()
+			id, ok := h.localAgentCaller(rec, req)
+			if ok != tc.allow || (!ok && rec.Code != http.StatusUnauthorized) || (ok && (id.Role != agentgw.RoleOperator || id.UserID != store.PrimaryUserID())) {
+				t.Fatalf("status=%d role=%s", rec.Code, id.Role)
+			}
+			if req.Header.Get("Authorization") != "" {
+				t.Fatal("credentials left for forwarding")
+			}
+		})
 	}
 }

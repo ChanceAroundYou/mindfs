@@ -25,6 +25,7 @@ type TaskApprovalRequest struct {
 	Summary       string         `json:"summary"`
 	Reason        string         `json:"reason"`
 	Payload       map[string]any `json:"payload,omitempty"`
+	Precondition  map[string]any `json:"precondition,omitempty"`
 	DecisionID    string         `json:"decision_id,omitempty"`
 }
 
@@ -66,13 +67,14 @@ func validateCreateApprovalAction(brief *SituationBrief, action RouterAction) er
 
 // createApprovalTool lets the Router hand an out-of-scope L3 action to a human
 // instead of executing it. It only records the action; the apply phase creates
-// the approval card through ApprovalCreator.
+// the approval card through ApprovalCreator. Tool 名是 request_approval：只发起，
+// 批准/拒绝只在用户侧。
 func (e *routerToolEnv) createApprovalTool() RouterToolSpec {
 	return RouterToolSpec{
-		Name:        "router_create_approval",
+		Name:        "router_request_approval",
 		Object:      RouterToolUser,
 		Action:      "create_approval",
-		Description: "Request human approval for an L3 action you must not execute yourself. Records the intended action, target and reason; a human approves or rejects it.",
+		Description: "为不能自行执行的 L3 动作发起人工审批。只记录动作、目标和理由；批准或拒绝由用户在审批卡上决议，Router 没有批准工具。",
 		Class:       RouterToolWrite,
 		InputSchema: map[string]any{
 			"type": "object",
@@ -93,6 +95,10 @@ func (e *routerToolEnv) createApprovalTool() RouterToolSpec {
 					"type":        "object",
 					"description": "Optional structured execution parameters.",
 				},
+				"precondition": map[string]any{
+					"type":        "object",
+					"description": "Optional CAS anchors required at execution time (e.g. workflow_id, scope, base_draft_revision).",
+				},
 				"reason": map[string]any{
 					"type":        "string",
 					"description": "Why this action needs human approval (max 1000 bytes).",
@@ -102,22 +108,24 @@ func (e *routerToolEnv) createApprovalTool() RouterToolSpec {
 		},
 		Handler: func(_ context.Context, raw json.RawMessage) (string, error) {
 			var args struct {
-				ActionKind string         `json:"action_kind"`
-				Summary    string         `json:"summary"`
-				Target     map[string]any `json:"target"`
-				Payload    map[string]any `json:"payload"`
-				Reason     string         `json:"reason"`
+				ActionKind   string         `json:"action_kind"`
+				Summary      string         `json:"summary"`
+				Target       map[string]any `json:"target"`
+				Payload      map[string]any `json:"payload"`
+				Precondition map[string]any `json:"precondition"`
+				Reason       string         `json:"reason"`
 			}
 			if err := json.Unmarshal(raw, &args); err != nil {
 				return "", fmt.Errorf("invalid arguments: %w", err)
 			}
 			action := RouterAction{
-				Kind:            RouterActionCreateApproval,
-				ApprovalAction:  strings.TrimSpace(args.ActionKind),
-				ApprovalTarget:  args.Target,
-				ApprovalPayload: args.Payload,
-				Summary:         strings.TrimSpace(args.Summary),
-				Reason:          strings.TrimSpace(args.Reason),
+				Kind:                 RouterActionCreateApproval,
+				ApprovalAction:       strings.TrimSpace(args.ActionKind),
+				ApprovalTarget:       args.Target,
+				ApprovalPayload:      args.Payload,
+				ApprovalPrecondition: args.Precondition,
+				Summary:              strings.TrimSpace(args.Summary),
+				Reason:               strings.TrimSpace(args.Reason),
 			}
 			if err := validateCreateApprovalAction(e.brief, action); err != nil {
 				return "", err

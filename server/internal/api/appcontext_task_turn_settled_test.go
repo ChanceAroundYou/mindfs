@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"mindfs/server/internal/kanban"
 )
@@ -66,5 +67,80 @@ func TestEndSessionTurnIgnoresNonTaskSession(t *testing.T) {
 		if ev.Kind == kanban.RouterEventTurnSettled {
 			t.Fatalf("non-task session produced %s", ev.PayloadJSON)
 		}
+	}
+}
+
+func TestEndSessionTurnReopenedWorker(t *testing.T) {
+	const taskID = "task-reopen-turn"
+	ctx := context.Background()
+	app, rootID, key := newTaskQuestionTestApp(t, taskID)
+	root, err := app.GetRoot(rootID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := kanban.NewTaskStore(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	run := &kanban.Runflow{ID: "run-reopen", TaskID: taskID, Revision: 1, Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{ID: "fix", Kind: kanban.NodeKindAgent}, {ID: "verify", Kind: kanban.NodeKindAgent}}}}
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	run, err = store.RunflowByID(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, ok, err := store.ClaimRunflowNode(ctx, kanban.RunflowNode{ID: "nr-fix", NodeID: "fix", RunID: run.ID, Status: kanban.RunflowNodePending, SessionKey: key})
+	if err != nil || !ok {
+		t.Fatalf("claim: %v %v", ok, err)
+	}
+	if err := store.BeginRunflowNode(ctx, node, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	first := app.SetSessionPendingReply(rootID, key, "fix", "first")
+	app.endSessionTurn(rootID, key, "", first, &node)
+	if err := store.FinishRunflowNode(ctx, node, kanban.RunflowNodeSuccess, nil, time.Now(), kanban.WorkflowEventNodeSucceeded, nil); err != nil {
+		t.Fatal(err)
+	}
+	done, err := store.RunflowNodeByID(ctx, node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, ok, err := store.CreateRetryRunflowNodeWithSession(ctx, run, done, key)
+	if err != nil || !ok || next.ID != node.ID || next.ExecutionGen != 1 || next.SessionKey != key {
+		t.Fatalf("reopen: %v %v", ok, err)
+	}
+	if err := store.BeginRunflowNode(ctx, next, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := store.ClaimRunflowNode(ctx, kanban.RunflowNode{ID: "nr-verify", NodeID: "verify", RunID: run.ID, Status: kanban.RunflowNodePending, SessionKey: key}); err != nil || !ok {
+		t.Fatalf("sibling: %v %v", ok, err)
+	}
+	second := app.SetSessionPendingReply(rootID, key, "fix", "second")
+	if first == "" || second == "" || first == second {
+		t.Fatal("missing distinct turn IDs")
+	}
+	app.endSessionTurn(rootID, key, "", first, &node)
+	app.endSessionTurn(rootID, key, "", second, &next)
+	app.endSessionTurn(rootID, key, "", second, &next)
+	stale := app.SetSessionPendingReply(rootID, key, "fix", "stale")
+	app.endSessionTurn(rootID, key, "", stale, &node)
+	events, err := app.Kanban.ListRouterEventsForTask(ctx, rootID, taskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]string{}
+	for _, ev := range events {
+		if ev.Kind != kanban.RouterEventTurnSettled {
+			continue
+		}
+		if ev.RunID != run.ID || ev.TaskID != taskID || ev.NodeID != node.NodeID || seen[ev.StepID] != "" {
+			t.Fatalf("wrong owner or duplicate: %s/%s/%s", ev.RunID, ev.NodeID, ev.StepID)
+		}
+		seen[ev.StepID] = ev.TurnID
+	}
+	if len(seen) != 2 || seen[first] == "" || seen[second] == "" || seen[first] == seen[second] {
+		t.Fatalf("turns: %v", seen)
 	}
 }

@@ -160,7 +160,7 @@ func TestVerifierFailBlocks(t *testing.T) {
 
 	task, err := f.store.GetTask(ctx, f.task.ID)
 	must(t, err, "GetTask")
-	if task.Status != StatusWaitingUser {
+	if task.Status != StatusPending {
 		t.Fatalf("task status = %q, want waiting_user", task.Status)
 	}
 	completion := completionRecord(t, f)
@@ -170,9 +170,9 @@ func TestVerifierFailBlocks(t *testing.T) {
 	if events := completionBlockedEvents(t, f); len(events) != 1 {
 		t.Fatalf("completion_blocked events = %d, want 1", len(events))
 	}
-	rows := completionSystemRows(t, f, "completion-verifier:")
-	if len(rows) != 1 || !strings.Contains(rows[0].Body, "工作区没有任何改动") {
-		t.Fatalf("verifier finding row = %+v, want it to quote the finding", rows)
+	notices := completionNoticeEvents(t, f, "completion-verifier:dec-verify-fail")
+	if len(notices) != 1 || !strings.Contains(completionNoticeBody(t, notices[0]), "工作区没有任何改动") {
+		t.Fatalf("verifier finding notice = %+v, want it to quote the finding", notices)
 	}
 }
 
@@ -212,15 +212,15 @@ func TestVerifierUnavailableFailsClosed(t *testing.T) {
 
 	task, err := f.store.GetTask(ctx, f.task.ID)
 	must(t, err, "GetTask")
-	if task.Status != StatusWaitingUser {
+	if task.Status != StatusPending {
 		t.Fatalf("task status = %q, want waiting_user", task.Status)
 	}
 	if completion := completionRecord(t, f); completion.Status != CompletionStatusBlocked {
 		t.Fatalf("completion = %+v, want blocked", completion)
 	}
-	rows := completionSystemRows(t, f, "completion-verifier-unavailable:")
-	if len(rows) != 1 || !strings.Contains(rows[0].Body, "复核不可用") {
-		t.Fatalf("unavailable row = %+v, want it to say the verifier is unavailable", rows)
+	notices := completionNoticeEvents(t, f, "completion-verifier-unavailable:dec-verify-missing")
+	if len(notices) != 1 || !strings.Contains(completionNoticeBody(t, notices[0]), "复核不可用") {
+		t.Fatalf("unavailable notice = %+v, want it to say the verifier is unavailable", notices)
 	}
 }
 
@@ -272,8 +272,8 @@ func TestVerifierApplyReturnsBeforeVerdict(t *testing.T) {
 	if completion := completionRecord(t, f); completion.Status != CompletionStatusVerifying {
 		t.Fatalf("completion status = %q, want verifying before the verdict arrives", completion.Status)
 	}
-	if rows := completionSystemRows(t, f, "completion-verifying:"); len(rows) != 1 {
-		t.Fatalf("verifying rows = %d, want 1 visible note", len(rows))
+	if notices := completionNoticeEvents(t, f, "completion-verifying:dec-async"); len(notices) != 1 {
+		t.Fatalf("verifying notices = %d, want 1 visible note", len(notices))
 	}
 
 	close(agent.block)
@@ -344,8 +344,8 @@ func TestVerifierSlowTurnStillAppliesVerdict(t *testing.T) {
 	}
 	waitCompletionStatus(t, f, CompletionStatusCompleted, 10*time.Second)
 
-	if rows := completionSystemRows(t, f, "completion-verifier-unavailable:"); len(rows) != 0 {
-		t.Fatalf("慢但持续的复核被当成不可用：%+v", rows)
+	if notices := completionNoticeEvents(t, f, "completion-verifier-unavailable:"); len(notices) != 0 {
+		t.Fatalf("慢但持续的复核被当成不可用：%+v", notices)
 	}
 	req := agent.requestAt(0)
 	if req.Timeout != completionVerifierIdleTimeout {
@@ -380,20 +380,20 @@ func TestVerifierFailureAfterDeadlineStillWritesState(t *testing.T) {
 		t.Fatalf("verifyCompletion 收尾不应因原 ctx 已取消而失败：%v", err)
 	}
 
-	rows := completionSystemRows(t, f, "completion-verifier-unavailable:")
-	if len(rows) != 1 {
-		t.Fatalf("completion-verifier-unavailable 行 = %d, want 1（dead ctx 把写库吞了）", len(rows))
+	notices := completionNoticeEvents(t, f, "completion-verifier-unavailable:dec-dead-ctx")
+	if len(notices) != 1 {
+		t.Fatalf("completion-verifier-unavailable 通知 = %d, want 1（dead ctx 把写库吞了）", len(notices))
 	}
-	if !strings.Contains(rows[0].Body, "独立复核不可用") {
-		t.Fatalf("不可用行正文 = %q", rows[0].Body)
+	if !strings.Contains(completionNoticeBody(t, notices[0]), "独立复核不可用") {
+		t.Fatalf("不可用通知正文 = %q", completionNoticeBody(t, notices[0]))
 	}
 	if got := completionRecord(t, f).Status; got != CompletionStatusBlocked {
 		t.Fatalf("completion status = %q, want blocked", got)
 	}
 	task, err := f.store.GetTask(context.Background(), f.task.ID)
 	must(t, err, "GetTask")
-	if task.Status != StatusWaitingUser {
-		t.Fatalf("task status = %q, want %q", task.Status, StatusWaitingUser)
+	if task.Status != StatusPending {
+		t.Fatalf("task status = %q, want %q", task.Status, StatusPending)
 	}
 	agent.mu.Lock()
 	closeCalls := agent.closeCalls
@@ -460,9 +460,9 @@ func TestVerifierWellFormedUncertainWithoutGapsCompletes(t *testing.T) {
 	if completion := completionRecord(t, f); completion.Status != CompletionStatusCompleted {
 		t.Fatalf("completion = %+v, want completed", completion)
 	}
-	rows := completionSystemRows(t, f, "completion-verifier-unknown:dec-verify-unknown")
-	if len(rows) != 1 || !strings.Contains(rows[0].Body, "contract_unknown") {
-		t.Fatalf("contract_unknown row = %+v", rows)
+	notices := completionNoticeEvents(t, f, "completion-verifier-unknown:dec-verify-unknown")
+	if len(notices) != 1 || !strings.Contains(completionNoticeBody(t, notices[0]), "contract_unknown") {
+		t.Fatalf("contract_unknown notice = %+v", notices)
 	}
 }
 

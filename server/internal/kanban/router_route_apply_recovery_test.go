@@ -15,9 +15,19 @@ func TestRouterStartupRecoveryFailsInterruptedApply(t *testing.T) {
 		t.Fatalf("taskStore: %v", err)
 	}
 	routerStore := NewRouterStore(store.db)
+	activities := NewActivityStore(store.db)
+	placeholder := &TaskActivity{
+		ID: "ph-interrupted", TaskID: "task-1", RootID: root.ID,
+		Type: ActivityTypeAgentReply, Author: "agent", Role: RoleAgent,
+		Status: ActivityStatusPending,
+	}
+	if _, err := activities.InsertOrIgnore(ctx, placeholder); err != nil {
+		t.Fatalf("InsertOrIgnore placeholder: %v", err)
+	}
 	decision := &RouterDecision{
 		ID: "dec-interrupted", TaskID: "task-1", RootID: root.ID, TurnID: "turn-interrupted",
-		Status: RouterDecisionApplying,
+		PlaceholderActivityID: placeholder.ID,
+		Status:                RouterDecisionApplying,
 	}
 	if err := routerStore.InsertDecision(ctx, decision); err != nil {
 		t.Fatalf("InsertDecision: %v", err)
@@ -34,6 +44,42 @@ func TestRouterStartupRecoveryFailsInterruptedApply(t *testing.T) {
 	}
 	if got.Status != RouterDecisionFailed || !strings.Contains(got.Error, "interrupted") {
 		t.Fatalf("interrupted decision = status %q error %q", got.Status, got.Error)
+	}
+	// 恢复不能只改决策行：用户那次留言的占位回复必须收口为失败，并留下
+	// 明确的系统提示；绝不另起 Worker Run。
+	var failedAct *TaskActivity
+	waitForCondition(t, func() bool {
+		act, err := activities.Get(ctx, placeholder.ID)
+		if err != nil {
+			return false
+		}
+		failedAct = act
+		return act.Status == ActivityStatusFailed
+	})
+	if !strings.Contains(failedAct.Summary, "interrupted") {
+		t.Fatalf("recovered placeholder summary = %q, want interrupted reason", failedAct.Summary)
+	}
+	// task_events 承载系统说明：恢复失败落结构化 router_note 事件，不再落活动行。
+	notice := waitRouterNoteEvent(t, store, "task-1", "router-turn-failed:"+decision.ID)
+	if notice.Type != TaskEventRouterNote {
+		t.Fatalf("recovery notice = type %q, want %q", notice.Type, TaskEventRouterNote)
+	}
+	if got := routerNoteSeverity(t, *notice); got != ActivitySeverityWarning {
+		t.Fatalf("recovery notice severity = %q, want warning", got)
+	}
+	body := routerNoteBody(t, *notice)
+	for _, want := range []string{"没有自动改走 Worker", "interrupted"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("recovery notice body = %q, missing %q", body, want)
+		}
+	}
+	var runCount int
+	if err := store.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM runflows WHERE task_id = ?`, "task-1").Scan(&runCount); err != nil {
+		t.Fatalf("count runflows: %v", err)
+	}
+	if runCount != 0 {
+		t.Fatalf("startup recovery created %d workflow runs, want 0 (no Worker fallback)", runCount)
 	}
 }
 
@@ -72,7 +118,7 @@ func TestRouterClaimAppliedSeqIsCompareAndSwap(t *testing.T) {
 	}
 }
 
-// 回归：模型把 router_stay_silent 和 router_message_agent 同轮调用时，整轮不能被拒。
+// 回归：模型把 router_stay_silent 和内置转交（start_runflow 不带 workflow_id）同轮调用时，整轮不能被拒。
 //
 // 现场（2026-11-26 task_d404e3fb7465e26e，01:34/02:42/03:56 三次）：路由器想
 // 「转交给主会话、但不另写一句用户回复」，于是同时调用 message_agent 与 silent。
@@ -81,7 +127,7 @@ func TestRouterClaimAppliedSeqIsCompareAndSwap(t *testing.T) {
 func TestRouterRouteMessageAgentWithSilentStillApplies(t *testing.T) {
 	f := newRouteFixture(t, RouterModeRoute)
 	f.agent.calls = []scriptedRouterCall{
-		{tool: "router_message_agent", args: map[string]any{"body": "按已选方案继续", "reason": "继续干活"}},
+		{tool: "router_start_runflow", args: map[string]any{"body": "按已选方案继续", "reason": "继续干活"}},
 		{tool: "router_stay_silent", args: map[string]any{"reason": "转交后不另写回复"}},
 	}
 	ctx := context.Background()
@@ -120,8 +166,7 @@ func TestRouterRouteAskUserWithSilentStillApplies(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	_, placeholder, err := f.activity.CreateUserActivity(ctx, "task-1", "这个怎么选", CommentWorkflowChoiceEmpty, nil)
-	if err != nil {
+	if _, _, err := f.activity.CreateUserActivity(ctx, "task-1", "这个怎么选", CommentWorkflowChoiceEmpty, nil); err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
 	decision := f.waitDecision(t, RouterDecisionApplied)
@@ -129,25 +174,25 @@ func TestRouterRouteAskUserWithSilentStillApplies(t *testing.T) {
 	if got := actionKinds(decision.Actions); len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("applied actions = %v, want %v", got, want)
 	}
-	// say 占走同步占位，提问另起一张等待用户的卡。
-	say := f.reloadActivity(t, placeholder.ID)
-	if say.Status != ActivityStatusCompleted || !strings.Contains(say.Body, "两个方案都可行") {
-		t.Fatalf("say activity = status %q body %q", say.Status, say.Body)
+	// task_activities 退役后：say 正文只落决策动作；提问只落一条 Router 提问
+	// 待办，历史表不再多任何回复行。
+	if len(decision.Actions) != 2 || !strings.Contains(decision.Actions[0].Body, "两个方案都可行") {
+		t.Fatalf("say body = %+v, want the leading conclusion", decision.Actions)
 	}
-	all, err := NewActivityStore(f.store.db).List(ctx, "task-1")
+	assertNoDecisionReplyRows(t, f.store, "task-1", decision.ID)
+	all, err := NewActivityStore(f.store.db).ListIncludingHidden(ctx, "task-1")
 	if err != nil {
-		t.Fatalf("List: %v", err)
+		t.Fatalf("ListIncludingHidden: %v", err)
 	}
-	var question *TaskActivity
-	for _, act := range all {
-		if act.ID != placeholder.ID && act.Type == ActivityTypeQuestion {
-			question = act
-		}
+	if got := countActivityType(all, ActivityTypeQuestion); got != 0 {
+		t.Fatalf("question activity rows = %d, want 0; ask must live only in pending_asks", got)
 	}
-	if question == nil {
-		t.Fatalf("no question card; activities = %+v", all)
+	asks, err := openRouterQuestionAsks(t, f, "task-1")
+	if err != nil {
+		t.Fatalf("open router asks: %v", err)
 	}
-	if question.Status != ActivityStatusWaitingUser || !strings.Contains(question.Body, "走哪个？") {
-		t.Fatalf("ask_user activity = status %q body %q", question.Status, question.Body)
+	if len(asks) != 1 || len(asks[0].Questions) == 0 ||
+		!strings.Contains(asks[0].Questions[0].Question, "走哪个？") {
+		t.Fatalf("router asks = %+v, want the single ask about 走哪个？", asks)
 	}
 }

@@ -17,13 +17,17 @@ func TestAutoFinishWorktreeQueuesOnlyOnce(t *testing.T) {
 	ctx := context.Background()
 	svc, root, _, worktreePath := finishFixture(t, "from worktree\n")
 	taskID := mustTaskID(t, svc, root.ID)
+	if err := svc.SetTaskMainSessionKey(ctx, root.ID, taskID, "sess-main"); err != nil {
+		t.Fatalf("SetTaskMainSessionKey: %v", err)
+	}
 	svc.SetSessionRunningProbe(func(string) bool { return false })
 	svc.SetAutoFinishEnabled(true)
-	runner := newRuntimeRunner(0)
+	runner := newFinishTurnRunner(0)
 	runner.release = make(chan struct{})
+	runner.mergeOnRun = true
 	runner.outcomes = []WorkflowNodeResult{{
 		Outcome: WorkflowNodeDone,
-		Output:  map[string]any{"summary": "done\n" + finishTurnDoneMarker},
+		Output:  map[string]any{"summary": "done"},
 	}}
 	svc.SetWorkflowNodeRunner(runner)
 	releaseOnce := sync.OnceFunc(func() { close(runner.release) })
@@ -37,7 +41,7 @@ func TestAutoFinishWorktreeQueuesOnlyOnce(t *testing.T) {
 	// 第一轮的收尾回合停在 runner 里，此时 worktree 仍可用；后面的终态投影
 	// 若没有事件去重就会再次起回合。这样事件计数才是幂等判据，而不是靠副作用
 	// 恰好已经拆完树来「看起来只跑一次」。
-	waitRuntimeStarted(t, runner)
+	waitFinishTurnStarted(t, runner)
 	for i := 0; i < 3; i++ {
 		svc.maybeAutoFinishWorktree(ctx, root.ID, taskID)
 	}
@@ -111,7 +115,7 @@ func TestAutoFinishWorktreeTearsDownCleanMergedTreeWithoutFinishTurn(t *testing.
 	taskID := mustTaskID(t, svc, root.ID)
 	svc.SetSessionRunningProbe(func(string) bool { return false })
 	svc.SetAutoFinishEnabled(true)
-	runner := wireFinishNodeRunner(t, svc, "done\n"+finishTurnDoneMarker)
+	runner := wireFinishNodeRunner(t, svc, "done")
 
 	if _, err := svc.setTaskStatus(ctx, root.ID, taskID, StatusSuccess, "task_completed", "", true); err != nil {
 		t.Fatalf("set status: %v", err)
@@ -152,6 +156,9 @@ func TestAutoFinishWorktreeStartsTurnForCleanUnmergedTree(t *testing.T) {
 	ctx := context.Background()
 	svc, root, _, worktreePath := finishFixture(t, "")
 	taskID := mustTaskID(t, svc, root.ID)
+	if err := svc.SetTaskMainSessionKey(ctx, root.ID, taskID, "sess-main"); err != nil {
+		t.Fatalf("SetTaskMainSessionKey: %v", err)
+	}
 	if err := os.WriteFile(filepath.Join(worktreePath, "new.txt"), []byte("new\n"), 0o644); err != nil {
 		t.Fatalf("seed clean worktree commit: %v", err)
 	}
@@ -159,11 +166,12 @@ func TestAutoFinishWorktreeStartsTurnForCleanUnmergedTree(t *testing.T) {
 	gitForTest(t, worktreePath, "commit", "-qm", "worktree only")
 	svc.SetSessionRunningProbe(func(string) bool { return false })
 	svc.SetAutoFinishEnabled(true)
-	runner := newRuntimeRunner(0)
+	runner := newFinishTurnRunner(0)
 	runner.release = make(chan struct{})
+	runner.mergeOnRun = true
 	runner.outcomes = []WorkflowNodeResult{{
 		Outcome: WorkflowNodeDone,
-		Output:  map[string]any{"summary": "done\n" + finishTurnDoneMarker},
+		Output:  map[string]any{"summary": "done"},
 	}}
 	svc.SetWorkflowNodeRunner(runner)
 	releaseOnce := sync.OnceFunc(func() { close(runner.release) })
@@ -172,7 +180,7 @@ func TestAutoFinishWorktreeStartsTurnForCleanUnmergedTree(t *testing.T) {
 	if _, err := svc.setTaskStatus(ctx, root.ID, taskID, StatusSuccess, "task_completed", "", true); err != nil {
 		t.Fatalf("set status: %v", err)
 	}
-	waitRuntimeStarted(t, runner)
+	waitFinishTurnStarted(t, runner)
 	releaseOnce()
 	if !strings.Contains(runner.promptOf(0), "worktree 收尾") {
 		t.Fatalf("clean unmerged tree must run the finish turn, prompt=%q", runner.promptOf(0))
@@ -184,9 +192,12 @@ func TestAutoFinishRetriesAfterFailure(t *testing.T) {
 	ctx := context.Background()
 	svc, root, _, worktreePath := finishFixture(t, "from worktree\n")
 	taskID := mustTaskID(t, svc, root.ID)
+	if err := svc.SetTaskMainSessionKey(ctx, root.ID, taskID, "sess-main"); err != nil {
+		t.Fatalf("SetTaskMainSessionKey: %v", err)
+	}
 	svc.SetSessionRunningProbe(func(string) bool { return false })
 	svc.SetAutoFinishEnabled(true)
-	first := newRuntimeRunner(-1)
+	first := newFinishTurnRunner(-1)
 	first.errs = []error{errors.New("temporary finish failure")}
 	svc.SetWorkflowNodeRunner(first)
 
@@ -215,9 +226,9 @@ failedObserved:
 		t.Fatalf("failed finish must not silently remove the worktree: %v", err)
 	}
 
-	retry := wireFinishNodeRunner(t, svc, "done\n"+finishTurnDoneMarker)
+	retry := wireFinishNodeRunner(t, svc, "done")
 	svc.maybeAutoFinishWorktree(ctx, root.ID, taskID)
-	waitRuntimeStarted(t, retry)
+	waitFinishTurnStarted(t, retry)
 	events, err := store.ListEvents(ctx, taskID)
 	if err != nil {
 		t.Fatal(err)
@@ -238,7 +249,7 @@ func TestAutoFinishDisabledByDefault(t *testing.T) {
 	svc, root, _, _ := finishFixture(t, "from worktree\n")
 	taskID := mustTaskID(t, svc, root.ID)
 	svc.SetSessionRunningProbe(func(string) bool { return false })
-	wireFinishNodeRunner(t, svc, "done\n"+finishTurnDoneMarker)
+	wireFinishNodeRunner(t, svc, "done")
 	if _, err := svc.setTaskStatus(ctx, root.ID, taskID, StatusSuccess, "task_completed", "", true); err != nil {
 		t.Fatal(err)
 	}

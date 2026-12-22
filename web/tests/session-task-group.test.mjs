@@ -239,18 +239,19 @@ test("nested 只借缩进，不改子会话语义", () => {
   assert.doesNotMatch(hook, /nested/, "nested must not leak into the subagent flag");
 });
 
-// 后端 SessionReuseRun 是默认值；节点级勾选是唯一的显式退出方式。
-test("节点「另起会话」写 always_new，取消则回到 Run 共享会话", () => {
-  assert.equal(workflowNodeStartsNewSession({ id: "n", kind: "agent" }), false, "缺省与其他节点共用会话");
-  assert.equal(workflowNodeStartsNewSession({ id: "n", kind: "agent", params: { session_reuse_policy: "run" } }), false);
-  assert.equal(workflowNodeStartsNewSession({ id: "n", kind: "agent", params: { session_reuse_policy: "per_node" } }), true);
-  assert.equal(workflowNodeStartsNewSession({ id: "n", kind: "agent", params: { session_reuse_policy: "always_new" } }), true);
+// 后端只有两种首次策略：new_session（缺省，每节点一条会话）与 specified_session
+// （绑定一条明确指定的已有会话）。开关的判据是显式写了 new_session。
+test("节点「另起会话」写 session_strategy=new_session，取消则回落缺省", () => {
+  assert.equal(workflowNodeStartsNewSession({ id: "n", kind: "agent" }), false, "没写策略时没有显式声明");
+  assert.equal(workflowNodeStartsNewSession({ id: "n", kind: "agent", params: { session_strategy: "run" } }), false, "run 已不是策略");
+  assert.equal(workflowNodeStartsNewSession({ id: "n", kind: "agent", params: { session_strategy: "new_session" } }), true);
+  assert.equal(workflowNodeStartsNewSession({ id: "n", kind: "agent", params: { session_strategy: "specified_session" } }), false, "指名既有会话不是新开");
 
   const on = setWorkflowNodeStartsNewSession({ prompt: "实现" }, true);
-  assert.equal(on.session_reuse_policy, "always_new");
+  assert.equal(on.session_strategy, "new_session");
   assert.equal(on.prompt, "实现", "other params must be preserved");
   const off = setWorkflowNodeStartsNewSession(on, false);
-  assert.equal("session_reuse_policy" in off, false, "unchecking removes the param so the run session applies");
+  assert.equal("session_strategy" in off, false, "unchecking removes the param so the backend default applies");
 });
 
 test("节点属性面板接线到同一组判据", () => {
@@ -281,7 +282,7 @@ test("分组头聚合状态：在跑亮空心灯，问题/报错按条数传递�
 
   const busy = taskGroupAggregateState([
     session("a1", { pending: true, updated_at: "2026-11-20T10:00:00Z", aux_flags: { ask_user_waiting: true } }),
-    session("a2", { presence: "delegating", updated_at: "2026-11-20T09:00:00Z", aux_flags: { session_error: "boom" } }),
+    session("a2", { presence: "delegating", updated_at: "2026-11-20T09:00:00Z", aux_flags: { last_error: "boom" } }),
     session("a3", { presence: "awaiting" }),
   ]);
   assert.equal(busy.running, true, "自己回复中与子代理运行中都算「在跑」");

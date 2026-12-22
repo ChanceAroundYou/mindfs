@@ -12,7 +12,7 @@ import (
 // already owns a `task_activities` table from the workflow prototype
 // (migrateComments). The 006 equivalent is `migrateTaskActivities`, which
 // extends the existing table in place. The workflow run link is the existing
-// `run_id` column / TaskActivity.RunID; the plan's `workflow_run_id` names the
+// `run_id` column / TaskActivity.RunID; the plan's `runflow_id` names the
 // same relation, so no second column is introduced (two columns would be two
 // truths).
 //

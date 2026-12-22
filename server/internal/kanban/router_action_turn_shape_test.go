@@ -34,8 +34,7 @@ func TestRouterRouteAllowsSayBeforeAskUser(t *testing.T) {
 			f.agent.calls = tc.calls
 			ctx := context.Background()
 
-			_, placeholder, err := f.activity.CreateUserActivity(ctx, "task-1", "这个怎么选", CommentWorkflowChoiceEmpty, nil)
-			if err != nil {
+			if _, _, err := f.activity.CreateUserActivity(ctx, "task-1", "这个怎么选", CommentWorkflowChoiceEmpty, nil); err != nil {
 				t.Fatalf("CreateUserActivity: %v", err)
 			}
 			decision := f.waitDecision(t, RouterDecisionApplied)
@@ -49,30 +48,29 @@ func TestRouterRouteAllowsSayBeforeAskUser(t *testing.T) {
 				t.Fatalf("action order = %s, %s; want say then ask_user", decision.Actions[0].Kind, decision.Actions[1].Kind)
 			}
 
-			// 占位归第一条回复（结论），提问新起一条卡。
-			say := f.reloadActivity(t, placeholder.ID)
-			if say.Status != ActivityStatusCompleted || !strings.Contains(say.Body, "两个方案都可行") {
-				t.Fatalf("placeholder = status %q body %q", say.Status, say.Body)
+			// task_activities 退役后：say 正文只落决策动作；提问只落一条
+			// Router 提问待办，历史表不再多任何回复行。
+			if !strings.Contains(decision.Actions[0].Body, "两个方案都可行") {
+				t.Fatalf("say body = %q, want the leading conclusion", decision.Actions[0].Body)
 			}
-			if say.Ordinal != 0 || say.Purpose != "chat" {
-				t.Fatalf("say ordinal %d purpose %q, want the leading position", say.Ordinal, say.Purpose)
+			if decision.Actions[0].Purpose != "chat" {
+				t.Fatalf("say purpose = %q, want chat for the leading position", decision.Actions[0].Purpose)
 			}
-			all, err := NewActivityStore(f.store.db).List(ctx, "task-1")
+			assertNoDecisionReplyRows(t, f.store, "task-1", decision.ID)
+			all, err := NewActivityStore(f.store.db).ListIncludingHidden(ctx, "task-1")
 			if err != nil {
-				t.Fatalf("List: %v", err)
+				t.Fatalf("ListIncludingHidden: %v", err)
 			}
-			var question *TaskActivity
-			for _, act := range all {
-				if act.ID != placeholder.ID && act.Type == ActivityTypeQuestion {
-					question = act
-				}
+			if got := countActivityType(all, ActivityTypeQuestion); got != 0 {
+				t.Fatalf("question activity rows = %d, want 0; ask must live only in pending_asks", got)
 			}
-			if question == nil {
-				t.Fatalf("no question card; activities = %+v", all)
+			asks, err := openRouterQuestionAsks(t, f, "task-1")
+			if err != nil {
+				t.Fatalf("open router asks: %v", err)
 			}
-			if question.Ordinal != 1 || question.Status != ActivityStatusWaitingUser ||
-				!strings.Contains(question.Body, "走哪个？") {
-				t.Fatalf("question = ordinal %d status %q body %q", question.Ordinal, question.Status, question.Body)
+			if len(asks) != 1 || len(asks[0].Questions) == 0 ||
+				!strings.Contains(asks[0].Questions[0].Question, "走哪个？") {
+				t.Fatalf("router asks = %+v, want the single ask about 走哪个？", asks)
 			}
 		})
 	}

@@ -93,6 +93,50 @@ func (s *ApprovalStore) ExecuteApproved(ctx context.Context, userID, id string) 
 
 var errApprovalNotClaimed = errors.New("approval not claimed")
 
+const approvalExecutionInterruptedMessage = "执行被进程中断，外部结果未知；需人工核对，不会自动重试"
+
+func approvalExecutionUnknownMessage(reason string) string {
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return approvalExecutionInterruptedMessage
+	}
+	return approvalExecutionInterruptedMessage + " (" + reason + ")"
+}
+
+// ApprovalExecutionInterrupted 判断该审批是否因执行中断落为结果未知的 failed；
+// 这类记录只能人工核查，不得自动重放。
+func ApprovalExecutionInterrupted(a Approval) bool {
+	return a.Status == ApprovalFailed && strings.Contains(a.ExecutionError, "外部结果未知")
+}
+
+// MarkExecutionUnknown 把仍可进入执行的 pending/approved/executing 审批
+// 收口为 failed+结果未知。用于 pending ask 已标记 execution_unknown、或恢复时
+// 确认执行权已被领取的场景；已 executed/其他终态保持不变，重复调用幂等。
+func (s *ApprovalStore) MarkExecutionUnknown(ctx context.Context, userID, id, reason string) (Approval, error) {
+	if s == nil || s.db == nil {
+		return Approval{}, ErrApprovalStoreNotReady
+	}
+	a, err := s.load(ctx, userID, id)
+	if err != nil {
+		return Approval{}, err
+	}
+	if a.Status != ApprovalPending && a.Status != ApprovalApproved && a.Status != ApprovalExecuting {
+		return a, nil
+	}
+	now := s.clock()
+	msg := approvalExecutionUnknownMessage(reason)
+	_, err = s.db.ExecContext(ctx,
+		`UPDATE action_approvals SET status = ?, execution_error = ?, executed_at = ?, updated_at = ?
+		 WHERE id = ? AND user_id = ? AND status IN (?, ?, ?)`,
+		string(ApprovalFailed), msg, fmtTime(now), fmtTime(now),
+		a.ID, userID, string(ApprovalPending), string(ApprovalApproved), string(ApprovalExecuting))
+	if err != nil {
+		return Approval{}, err
+	}
+	s.publish(a.ID)
+	return s.load(ctx, userID, id)
+}
+
 // RecoverInterruptedExecutions closes rows left in executing by a previous
 // process. Reaching executing means the durable claim happened before an
 // external side effect; whether that side effect completed is unknown, so the
@@ -102,7 +146,7 @@ func (s *ApprovalStore) RecoverInterruptedExecutions(ctx context.Context) (int64
 		return 0, ErrApprovalStoreNotReady
 	}
 	now := s.clock()
-	msg := "执行被进程中断，外部结果未知；需人工核对，不会自动重试"
+	msg := approvalExecutionInterruptedMessage
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE action_approvals SET status = ?, execution_error = ?, executed_at = ?, updated_at = ? WHERE status = ?`,
 		string(ApprovalFailed), msg, fmtTime(now), fmtTime(now), string(ApprovalExecuting))
@@ -133,7 +177,7 @@ func (s *ApprovalStore) claimExecution(ctx context.Context, id string, now time.
 // 无法从本地证实，落 failed 并写明未知，避免再次执行同一动作。
 func (s *ApprovalStore) failInterruptedExecution(ctx context.Context, userID, id string, a Approval) (Approval, error) {
 	now := s.clock()
-	msg := "执行被进程中断，外部结果未知；需人工核对，不会自动重试"
+	msg := approvalExecutionInterruptedMessage
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE action_approvals SET status = ?, execution_error = ?, executed_at = ?, updated_at = ? WHERE id = ? AND status = ?`,
 		string(ApprovalFailed), msg, fmtTime(now), fmtTime(now), id, string(ApprovalExecuting))
@@ -196,7 +240,7 @@ func (s *ApprovalStore) finish(ctx context.Context, id string, status ApprovalSt
 //	updated_at                                → 读目标行 updated_at 比对（会话/任务删除）
 //
 // 未识别的锚点键 → ErrPreconditionFailed（fail-closed）。
-func (s *ApprovalStore) VerifyPrecondition(ctx context.Context, a Approval) error {
+func (s *ApprovalExecutor) VerifyPrecondition(ctx context.Context, a Approval) error {
 	pre := a.Precondition
 	if len(pre) == 0 {
 		return nil
@@ -210,7 +254,7 @@ func (s *ApprovalStore) VerifyPrecondition(ctx context.Context, a Approval) erro
 	return fmt.Errorf("%w: unrecognized precondition keys", ErrPreconditionFailed)
 }
 
-func (s *ApprovalStore) verifyWorkflowRevisionPrecondition(ctx context.Context, a Approval, pre map[string]any) error {
+func (s *ApprovalExecutor) verifyWorkflowRevisionPrecondition(ctx context.Context, a Approval, pre map[string]any) error {
 	want, _ := pre["base_draft_revision"].(string)
 	workflowID := strings.TrimSpace(strOf(pre["workflow_id"]))
 	if workflowID == "" {
@@ -240,7 +284,7 @@ func (s *ApprovalStore) verifyWorkflowRevisionPrecondition(ctx context.Context, 
 	return nil
 }
 
-func (s *ApprovalStore) verifyUpdatedAtPrecondition(ctx context.Context, a Approval, pre map[string]any) error {
+func (s *ApprovalExecutor) verifyUpdatedAtPrecondition(ctx context.Context, a Approval, pre map[string]any) error {
 	want := strings.TrimSpace(strOf(pre["updated_at"]))
 	if want == "" {
 		return fmt.Errorf("%w: empty updated_at anchor", ErrPreconditionFailed)
@@ -257,13 +301,13 @@ func (s *ApprovalStore) verifyUpdatedAtPrecondition(ctx context.Context, a Appro
 
 // readTargetUpdatedAt 读目标动作对象的当前 updated_at。当前没有单行的 GET 目标
 // 端点暴露 updated_at 时，这段按 fail-closed 处理：无法读取 → 返回错误，执行器据此失败。
-func (s *ApprovalStore) readTargetUpdatedAt(ctx context.Context, a Approval) (string, error) {
+func (s *ApprovalExecutor) readTargetUpdatedAt(ctx context.Context, a Approval) (string, error) {
 	return "", fmt.Errorf("%w: updated_at anchor not readable for %s", ErrPreconditionFailed, a.ActionKind)
 }
 
 // executeAction 按 ActionKind 分派；目标节点经 Router.DoNode，工作流发布经
 // Router.DoControlPlane。返回目标 HTTP 状态与 body。
-func (s *ApprovalStore) executeAction(ctx context.Context, a Approval) (int, []byte, error) {
+func (s *ApprovalExecutor) executeAction(ctx context.Context, a Approval) (int, []byte, error) {
 	switch a.ActionKind {
 	case "session.delete":
 		key := strings.TrimSpace(strOf(a.Payload["session_key"]))
@@ -336,7 +380,7 @@ func (s *ApprovalStore) executeAction(ctx context.Context, a Approval) (int, []b
 	}
 }
 
-func (s *ApprovalStore) doNode(ctx context.Context, a Approval, method, path string, body []byte) (int, []byte, error) {
+func (s *ApprovalExecutor) doNode(ctx context.Context, a Approval, method, path string, body []byte) (int, []byte, error) {
 	target := strings.TrimSpace(a.TargetNode)
 	if target == "" {
 		target = strings.TrimSpace(a.OriginNode)
@@ -344,7 +388,7 @@ func (s *ApprovalStore) doNode(ctx context.Context, a Approval, method, path str
 	path = withRoot(path, a.TargetRootID)
 	resp, err := s.router.DoNode(ctx, a.UserID, target, method, path, body)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, fmt.Errorf("%w: %w", ErrDispatchUnknown, err)
 	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		return resp.StatusCode, resp.Body, nil
@@ -352,7 +396,7 @@ func (s *ApprovalStore) doNode(ctx context.Context, a Approval, method, path str
 	return resp.StatusCode, resp.Body, fmt.Errorf("target status %d", resp.StatusCode)
 }
 
-func (s *ApprovalStore) doWorkflowPublish(ctx context.Context, a Approval) (int, []byte, error) {
+func (s *ApprovalExecutor) doWorkflowPublish(ctx context.Context, a Approval) (int, []byte, error) {
 	workflowID := strings.TrimSpace(strOf(a.Payload["workflow_id"]))
 	if workflowID == "" {
 		return 0, nil, errors.New("workflow publish: missing workflow_id")
@@ -363,7 +407,7 @@ func (s *ApprovalStore) doWorkflowPublish(ctx context.Context, a Approval) (int,
 	})
 	resp, err := s.router.DoControlPlane(ctx, a.UserID, http.MethodPost, "/api/workflows/"+url.PathEscape(workflowID)+"/publish", body)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, fmt.Errorf("%w: %w", ErrDispatchUnknown, err)
 	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		return resp.StatusCode, resp.Body, nil

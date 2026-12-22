@@ -17,11 +17,10 @@ import { TASK_ACTION_BUTTON_META, taskActionButtons } from "./taskCardActions";
 import { taskActionIcons } from "./taskActionIcons";
 import { taskTodoEntries, type TaskTodoEntry } from "./taskTodoModel";
 import { filterUnseenTodoEntries, isResultAcked, useTaskCardAck } from "./taskCardAck";
-import { attentionSeverityColor, normalizeAttentionSeverity } from "./ActivityMessage";
-import { activityMetaPillStyle } from "./ActivityTypeTag";
+import { attentionSeverityColor, normalizeAttentionSeverity } from "./attentionSeverity";
+import { taskMetaPillStyle } from "./taskStyles";
 import {
   TASK_CONTROL_GAP,
-  TaskPlanAuxIcon,
   TaskRouterAlertIcon,
   TaskRouterAskIcon,
   TaskSessionErrorIcon,
@@ -97,9 +96,9 @@ export function TaskCardRows({
   const { t } = useI18n();
   const nodeColor = getNodeColor(String(task.root_id || "")) || "";
   const sessionPending = sessionKeys.some((key) => !!sessionByKey[key]?.pending);
-  const auxFlags = task.aux_flags || {};
-  const sessionError = parseTaskSessionErrorMessage(auxFlags.session_error);
-  const sessionErrorDetails = parseTaskSessionErrorDetails(auxFlags.session_error);
+  const sessionErrorRaw = task.last_error || "";
+  const sessionError = parseTaskSessionErrorMessage(sessionErrorRaw);
+  const sessionErrorDetails = parseTaskSessionErrorDetails(sessionErrorRaw);
   // 统一待办/提醒入口：所有来源先归一到稳定活动/目标 ID，再按固定优先级去重。
   // 语义仍在服务端；这里只决定「画几个入口、按什么顺序」，不按标题/正文合并。
   // 打开即已读：过滤掉这张卡看过的稳定 todo 入口；换新 id 的提示仍会亮起。
@@ -156,12 +155,9 @@ export function TaskCardRows({
         return null;
     }
   };
-  const auxBadges = [
-    ...todoEntries.map(reminderBadge),
-    auxFlags.has_plan ? { id: "aux:plan", key: "plan", label: t("task.hasPlan"), icon: <TaskPlanAuxIcon color={nodeColor || undefined} />, attention: false } : null,
-    auxFlags.has_todos ? { id: "aux:todos", key: "todos", label: t("task.hasTodos"), icon: renderToolIcon("todo"), attention: false } : null,
-    auxFlags.has_task ? { id: "aux:task", key: "task", label: t("task.hasTask"), icon: renderToolIcon("task"), attention: false } : null,
-  ].filter((item): item is { id: string; key: string; label: string; icon: React.ReactNode; attention: boolean } => Boolean(item));
+  const auxBadges = todoEntries.map(reminderBadge).filter(
+    (item): item is { id: string; key: string; label: string; icon: React.ReactNode; attention: boolean } => Boolean(item),
+  );
   const statusText = taskStatusLabel(task.status || "", t);
   // 徽标说的是「**现在**有没有 worktree」，不是「当初要不要建树」。create_worktree
   // 是创建时的配置，永久为 true；收尾之后它一点没变，于是徽标照样显示绿色 worktree，
@@ -264,7 +260,7 @@ export function TaskCardRows({
               <span style={{ flex: "0 0 auto", opacity: 0.55 }}>·</span>
               <span style={{ flex: "0 0 auto", color: taskStatusColor(task.status || ""), fontWeight: 800 }}>{statusText}</span>
             </span>
-            {task.status === "fail" && sessionError ? (
+            {task.status === "cancelled" && sessionError ? (
               <button
                 type="button"
                 title={t("task.viewError")}
@@ -315,7 +311,7 @@ export function TaskCardRows({
             minWidth: 0,
           }}
         >
-          <span style={{ ...activityMetaPillStyle, color: latestAttentionTone, flex: "0 0 auto" }}>
+          <span style={{ ...taskMetaPillStyle, color: latestAttentionTone, flex: "0 0 auto" }}>
             {t("task.activity.type.attention")}
           </span>
           <span

@@ -10,7 +10,6 @@ import (
 	sessionpkg "mindfs/server/internal/session"
 )
 
-
 func (c *importCollector) handle(update SessionUpdate) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

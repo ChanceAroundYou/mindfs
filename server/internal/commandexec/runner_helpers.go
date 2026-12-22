@@ -9,7 +9,6 @@ import (
 	"strings"
 )
 
-
 func shouldUseWindowsPipeFallback(shell string) bool {
 	return runtime.GOOS == "windows"
 }

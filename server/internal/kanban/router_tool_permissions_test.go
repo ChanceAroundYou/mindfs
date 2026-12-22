@@ -11,11 +11,11 @@ func TestRouterToolPermissionMetadataIsComplete(t *testing.T) {
 	}
 }
 
-func TestRouterNodeMutationRequiresSupervision(t *testing.T) {
+func TestRouterNodeMutationDoesNotRequireSupervisionTurn(t *testing.T) {
 	env := &routerToolEnv{brief: &SituationBrief{}, collector: newRouterTurnCollector(RouterConfig{})}
 	for _, tool := range env.tools() {
-		if tool.Object == RouterToolNode && tool.Mutability == RouterToolMutable && !tool.RequiresSupervision {
-			t.Errorf("node mutation %q is missing supervision requirement", tool.Name)
+		if tool.RequiresSupervision {
+			t.Errorf("node mutation %q must not depend on supervision turn authority", tool.Name)
 		}
 	}
 }

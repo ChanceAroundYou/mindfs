@@ -26,7 +26,7 @@ func newCoordinateFixture(t *testing.T, mode RouterMode) *coordinateFixture {
 	// 后台第一拍巡检会把它判成孤儿并真的跑一轮（巡检回合现在允许没有来源留言），
 	// 那轮会多消耗一次模型调用、多写一条决策，与用例要测的事件抢断言。需要
 	// running 的用例在起完 fixture 后自己 setTaskStatus。
-	f.setTaskStatus(t, "task-1", StatusWaitingUser)
+	f.setTaskStatus(t, "task-1", StatusPending)
 	f.svc.SetRouterConfig(RouterConfig{Mode: mode, IdleClose: time.Hour})
 	agent := &scriptedRouterAgent{}
 	f.svc.SetRouterAgent(agent)
@@ -144,10 +144,10 @@ func (f *coordinateFixture) publishWorkflow(t *testing.T, workflowID string) {
 	f.svc.Workflows = workflows
 }
 
-func (f *coordinateFixture) runs(t *testing.T) []*WorkflowRun {
+func (f *coordinateFixture) runs(t *testing.T) []*Runflow {
 	t.Helper()
-	runs, err := f.store.ListWorkflowRunsForTask(context.Background(), "task-1")
-	must(t, err, "ListWorkflowRunsForTask")
+	runs, err := f.store.ListRunflowsForTask(context.Background(), "task-1")
+	must(t, err, "ListRunflowsForTask")
 	return runs
 }
 
@@ -202,28 +202,46 @@ func TestCoordinatorModeMatrix(t *testing.T) {
 	})
 }
 
-// 行为 2：coordinate 用户留言沿用 route 的同步占位 + 动作应用；specified /
-// disabled 是用户明确指令，严格绕过 Router（零决策）。
+// 行为 2：coordinate 用户留言走 route 路径：留言进 message_queue，决策携带
+// 载荷，回复正文落在决策动作与会话转录里；specified / disabled 是用户明确
+// 指令，严格绕过 Router（零决策）。
 func TestCoordinatorUserMessageUsesRoutePath(t *testing.T) {
 	ctx := context.Background()
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
 	f.agent.calls = []scriptedRouterCall{{tool: "router_message_user", args: map[string]any{"body": "收到，我先梳理一下"}}}
 
-	userAct, placeholder, err := f.activity.CreateUserActivity(ctx, "task-1", "帮我改登录", CommentWorkflowChoiceEmpty, nil)
-	must(t, err, "CreateUserActivity")
-	if placeholder == nil || placeholder.Status != ActivityStatusPending {
-		t.Fatalf("placeholder = %#v, want pending", placeholder)
+	var err error
+	if _, _, err = f.activity.PostTaskMessage(ctx, TaskMessageInput{
+		RootID: f.root.ID, TaskID: "task-1", Body: "帮我改登录",
+	}); err != nil {
+		t.Fatalf("PostTaskMessage: %v", err)
 	}
-	decision := f.waitDecision(t, "task-1", "msg:"+userAct.ID, RouterDecisionApplied)
-	if decision.TriggerKind != RouterTriggerUserMessage || decision.PlaceholderActivityID != placeholder.ID {
-		t.Fatalf("decision = kind %q placeholder %q", decision.TriggerKind, decision.PlaceholderActivityID)
+	var decision *RouterDecision
+	waitForCondition(t, func() bool {
+		decisions := f.decisions(t, "task-1")
+		if len(decisions) == 0 {
+			return false
+		}
+		decision = decisions[0]
+		return decision.Status == RouterDecisionApplied
+	})
+	if decision == nil || decision.Status != RouterDecisionApplied {
+		t.Fatalf("decision = %+v, want applied", decision)
 	}
-	act, err := NewActivityStore(f.store.db).Get(ctx, placeholder.ID)
-	must(t, err, "load placeholder")
-	if act.Status != ActivityStatusCompleted || act.Body != "收到，我先梳理一下" || act.ReplyToID != userAct.ID {
-		t.Fatalf("applied say = status %q body %q reply_to %q", act.Status, act.Body, act.ReplyToID)
+	if decision.TriggerKind != RouterTriggerUserMessage {
+		t.Fatalf("decision trigger = %q, want user_message", decision.TriggerKind)
 	}
+	// 留言正文随 brief 落库（队列行原子转移给决策后可追溯）。
+	if !strings.Contains(decision.BriefJSON, "帮我改登录") {
+		t.Fatalf("brief missing user text: %s", decision.BriefJSON)
+	}
+	actions := sayActionsOf(decision)
+	if len(actions) != 1 || actions[0].Body != "收到，我先梳理一下" {
+		t.Fatalf("decision says = %+v, want the say body", actions)
+	}
+	// task_activities 退役后不再落回复行：对话真值是 message_queue + 转录。
+	assertNoDecisionReplyRows(t, f.store, "task-1", decision.ID)
 	if runs := f.runs(t); len(runs) != 0 {
 		t.Fatalf("coordinate say created legacy runs: %d", len(runs))
 	}
@@ -249,33 +267,19 @@ func TestCoordinatorUserMessageUsesRoutePath(t *testing.T) {
 	}
 	_, agentAct, err := f.activity.CreateUserActivity(ctx, "task-2", "跑调试流程", CommentWorkflowChoiceSpecified, &explicit)
 	must(t, err, "specified CreateUserActivity")
-	if agentAct == nil || agentAct.RunID == "" {
-		t.Fatalf("specified choice did not take the legacy path: %#v", agentAct)
+	if agentAct == nil || agentAct.RunID != "" {
+		t.Fatal("specified choice bypassed Router")
 	}
-	time.Sleep(100 * time.Millisecond)
-	if got := len(f.decisions(t, "task-2")); got != 0 {
-		t.Fatalf("specified choice reached the router: %d decisions", got)
-	}
-
 	f.addTask(t, "task-3")
 	if _, _, err := f.activity.CreateUserActivity(ctx, "task-3", "纯对话", CommentWorkflowChoiceDisabled, nil); err != nil {
 		t.Fatalf("disabled CreateUserActivity: %v", err)
 	}
-	// 显式「不用 workflow」不再是独立直连链，而是内置单节点 Runflow。
-	var builtIn *WorkflowRun
-	waitForCondition(t, func() bool {
-		runs, err := f.store.ListWorkflowRunsForTask(ctx, "task-3")
-		if err != nil || len(runs) != 1 {
-			return false
+	for _, id := range []string{"task-2", "task-3"} {
+		waitForCondition(t, func() bool { return len(f.decisions(t, id)) == 1 })
+		runs, err := f.store.ListRunflowsForTask(ctx, id)
+		if err != nil || len(runs) != 0 {
+			t.Fatalf("unexpected direct dispatch %s: %v %v", id, runs, err)
 		}
-		builtIn = runs[0]
-		return true
-	})
-	if builtIn == nil || builtIn.WorkflowID != WorkflowBuiltInID {
-		t.Fatalf("disabled choice must land one built-in runflow, got %+v", builtIn)
-	}
-	if got := len(f.decisions(t, "task-3")); got != 0 {
-		t.Fatalf("disabled choice reached the router: %d decisions", got)
 	}
 }
 

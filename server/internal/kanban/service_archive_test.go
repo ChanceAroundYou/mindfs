@@ -47,7 +47,7 @@ func TestSetTaskArchivedRejectsNonTerminalTask(t *testing.T) {
 	store := newArchiveStore(t)
 	ctx := context.Background()
 	now := time.Date(2026, 11, 19, 0, 0, 0, 0, time.UTC)
-	for _, status := range []string{StatusPending, StatusRunning, StatusWaitingUser, StatusPaused} {
+	for _, status := range []string{StatusPending, StatusRunning} {
 		seedArchiveTask(t, store, "task-"+status, status, now, "")
 		if _, err := store.SetTaskArchived(ctx, "task-"+status, true); !errors.Is(err, ErrTaskNotArchivable) {
 			t.Fatalf("status %q archive err = %v, want ErrTaskNotArchivable (a running task must never disappear from the board)", status, err)
@@ -112,9 +112,9 @@ func TestListTasksDueForArchiveUsesCompletedAtFallsBackToUpdatedAt(t *testing.T)
 	seedArchiveTask(t, store, "due-by-completed", StatusSuccess, now.Add(-time.Hour), old.Format(time.RFC3339Nano))
 	seedArchiveTask(t, store, "due-by-updated", StatusCancelled, old, "")
 	seedArchiveTask(t, store, "fresh", StatusSuccess, now.Add(-time.Hour), fresh.Format(time.RFC3339Nano))
-	seedArchiveTask(t, store, "active", StatusWaitingUser, now.Add(-30*24*time.Hour), "")
+	seedArchiveTask(t, store, "active", StatusPending, now.Add(-30*24*time.Hour), "")
 	// 已归档的不再返回，否则每次扫描都会重复级联。
-	seedArchiveTask(t, store, "already", StatusFail, old, old.Format(time.RFC3339Nano))
+	seedArchiveTask(t, store, "already", StatusCancelled, old, old.Format(time.RFC3339Nano))
 	if _, err := store.SetTaskArchived(ctx, "already", true); err != nil {
 		t.Fatalf("pre-archive: %v", err)
 	}
@@ -148,12 +148,12 @@ func TestTaskRelatedSessionKeysCollectsAndDedupes(t *testing.T) {
 		}
 	}
 	stamp := now.Format(time.RFC3339Nano)
-	exec(`INSERT INTO workflow_runs (id, task_id, graph_json, created_at, updated_at) VALUES (?, ?, '{}', ?, ?)`, "run-1", "task-1", stamp, stamp)
-	exec(`INSERT INTO workflow_node_runs (id, run_id, node_id, session_key, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		"nr-1", "run-1", "agent-1", "s-node", NodeRunSuccess, stamp, stamp)
-	exec(`INSERT INTO task_activities (id, task_id, session_key, created_at) VALUES (?, ?, ?, ?)`, "act-1", "task-1", "s-act", stamp)
-	// 同一个 key 出现在两处只能算一次。
-	exec(`INSERT INTO task_activities (id, task_id, session_key, created_at) VALUES (?, ?, ?, ?)`, "act-2", "task-1", "s-main", stamp)
+	exec(`INSERT INTO runflows (id, task_id, graph_json, created_at, updated_at) VALUES (?, ?, '{}', ?, ?)`, "run-1", "task-1", stamp, stamp)
+	exec(`INSERT INTO runflow_nodes (id, run_id, node_id, session_key, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		"nr-1", "run-1", "agent-1", "s-node", RunflowNodeSuccess, stamp, stamp)
+	// Run 的共享会话和任务主会话是同一个 key，只能算一次。
+	exec(`INSERT INTO runflows (id, task_id, graph_json, session_key, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		"run-2", "task-1", "{}", "s-main", stamp, stamp)
 	exec(`INSERT INTO router_sessions (scope, owner_id, root_id, session_key, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		string(RouterScopeTask), "task-1", "root", "s-router", "idle", stamp, stamp)
 
@@ -162,7 +162,7 @@ func TestTaskRelatedSessionKeysCollectsAndDedupes(t *testing.T) {
 		t.Fatalf("TaskRelatedSessionKeys: %v", err)
 	}
 	sort.Strings(keys)
-	want := []string{"s-act", "s-main", "s-node", "s-router"}
+	want := []string{"s-main", "s-node", "s-router"}
 	if len(keys) != len(want) {
 		t.Fatalf("keys = %v, want %v", keys, want)
 	}
@@ -309,7 +309,7 @@ func TestUpdateTaskStatusClearsArchiveWhenTaskReturnsToActive(t *testing.T) {
 	if _, err := store.SetTaskArchived(ctx, "task-1", true); err != nil {
 		t.Fatalf("archive: %v", err)
 	}
-	if err := store.UpdateTaskStatus(ctx, "task-1", StatusWaitingUser, false); err != nil {
+	if err := store.UpdateTaskStatus(ctx, "task-1", StatusPending, false); err != nil {
 		t.Fatalf("UpdateTaskStatus: %v", err)
 	}
 	if got := mustTask(t, store, "task-1").ArchivedAt; got != "" {
@@ -374,7 +374,7 @@ func TestArchiveDismissalLifetime(t *testing.T) {
 	if _, err := store.SetTaskArchived(ctx, "task-1", false); err != nil {
 		t.Fatalf("unarchive again: %v", err)
 	}
-	if err := store.UpdateTaskStatus(ctx, "task-1", StatusWaitingUser, false); err != nil {
+	if err := store.UpdateTaskStatus(ctx, "task-1", StatusPending, false); err != nil {
 		t.Fatalf("UpdateTaskStatus: %v", err)
 	}
 	if got := archiveDismissedAt(t, store, "task-1"); got != "" {

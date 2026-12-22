@@ -20,8 +20,8 @@ func TestBriefRunCarriesNodeCards(t *testing.T) {
 		Edges: []WorkflowEdge{{From: "execute", To: "verify"}},
 	})
 	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
-	if _, err := store.MarkWorkflowNodeRunUnknown(ctx, nr, "上游 502，回合未完成"); err != nil {
-		t.Fatalf("MarkWorkflowNodeRunUnknown: %v", err)
+	if _, err := store.MarkRunflowNodeRecoveryPending(ctx, nr, "上游 502，回合未完成"); err != nil {
+		t.Fatalf("MarkRunflowNodeRecoveryPending: %v", err)
 	}
 	task, err := store.GetTask(ctx, "task-cards")
 	if err != nil {
@@ -35,27 +35,28 @@ func TestBriefRunCarriesNodeCards(t *testing.T) {
 		t.Fatalf("node cards = %+v, want two cards", brief.LatestRun)
 	}
 	failed, pending := brief.LatestRun.Nodes[0], brief.LatestRun.Nodes[1]
-	if failed.NodeID != "execute" || failed.Kind != NodeKindAgent || failed.Status != NodeRunUnknown || failed.Attempt != 1 {
+	if failed.NodeID != "execute" || failed.Kind != NodeKindAgent || failed.Status != RunflowNodePending {
 		t.Fatalf("failed card = %+v", failed)
 	}
 	if !strings.Contains(failed.Summary, "502") {
 		t.Fatalf("failed card summary = %q, want the last output excerpt", failed.Summary)
 	}
-	if !hasBriefNodeAction(failed, "retry_node") || !hasBriefNodeAction(failed, "set_node_model") {
-		t.Fatalf("failed card actions = %v, want retry_node + set_node_model", failed.Actions)
+	if !hasBriefNodeAction(failed, "resume_node") || !hasBriefNodeAction(failed, "update_node") {
+		t.Fatalf("failed card actions = %v, want resume_node + update_node", failed.Actions)
 	}
-	if pending.NodeID != "verify" || pending.Status != NodeRunPending || pending.Attempt != 0 {
+	if pending.NodeID != "verify" || pending.Status != RunflowNodePending {
 		t.Fatalf("pending card = %+v", pending)
 	}
-	if !hasBriefNodeAction(pending, "skip_node") || !hasBriefNodeAction(pending, "set_node_model") {
-		t.Fatalf("pending card actions = %v, want skip_node + set_node_model", pending.Actions)
+	if !hasBriefNodeAction(pending, "cancel_node") || !hasBriefNodeAction(pending, "update_node") {
+		t.Fatalf("pending card actions = %v, want cancel_node + update_node", pending.Actions)
 	}
-	if hasBriefNodeAction(pending, "retry_node") {
-		t.Fatalf("pending card must not offer retry: %v", pending.Actions)
+	if !hasBriefNodeAction(pending, "resume_node") || hasBriefNodeAction(pending, "retry_node") {
+		t.Fatalf("pending card must offer resume, not retry: %v", pending.Actions)
 	}
 }
 
-// 运行中的节点只能取消，不能改档、跳过或重试 —— 「运行中不切换」是这一层的硬约束。
+// 运行中的节点可以停、插话，也可以按计划修改未完成节点的模型/会话配置；
+// 状态流转仍由 pending_reason 等约束守住。
 func TestBriefNodeCardRunningOffersStopAndSpeak(t *testing.T) {
 	ctx := context.Background()
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-cards-run", "run-cards-run", WorkflowDefinition{
@@ -71,13 +72,13 @@ func TestBriefNodeCardRunningOffersStopAndSpeak(t *testing.T) {
 		t.Fatalf("buildSituationBrief: %v", err)
 	}
 	card := brief.LatestRun.Nodes[0]
-	if card.Status != NodeRunRunning {
+	if card.Status != RunflowNodeRunning {
 		t.Fatalf("card status = %q, want running (projection may lag the row)", card.Status)
 	}
 	// 在跑的 Agent 节点有三档处置：收掉（cancel）、只停这一回合（interrupt）、
 	// 把 Router 自己的话送进去（send）。只留 cancel 等于「想停一条跑偏的 lane
 	// 就只能判死它」。
-	want := []string{"cancel_node", "interrupt_node", "send_to_node"}
+	want := []string{"cancel_node", "interrupt_node", "send_to_node", "update_node", "set_node_session"}
 	if len(card.Actions) != len(want) {
 		t.Fatalf("running card actions = %v, want %v", card.Actions, want)
 	}
@@ -133,8 +134,7 @@ func TestCapSituationBriefTrimsNodeCards(t *testing.T) {
 		cards = append(cards, RouterBriefNode{
 			NodeID:  "n" + string(rune('a'+i)),
 			Kind:    NodeKindAgent,
-			Status:  NodeRunFail,
-			Attempt: 1,
+			Status:  RunflowNodeFail,
 			Summary: strings.Repeat("x", routerBriefNodeExcerpt),
 		})
 	}

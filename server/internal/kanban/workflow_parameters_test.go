@@ -218,10 +218,10 @@ func TestSaveWorkflowParameterizesSuccessfulRunAndKeepsSourceEvidence(t *testing
 	run.ActivityID = "act-param-input"
 	run.NodeStates = map[string]string{}
 	for _, node := range run.Graph.Nodes {
-		run.NodeStates[node.ID] = NodeRunSuccess
+		run.NodeStates[node.ID] = RunflowNodeSuccess
 	}
-	if err := store.SaveWorkflowRun(ctx, run); err != nil {
-		t.Fatalf("SaveWorkflowRun: %v", err)
+	if err := store.SaveRunflow(ctx, run); err != nil {
+		t.Fatalf("SaveRunflow: %v", err)
 	}
 	acts := NewActivityStore(store.db)
 	if err := acts.Insert(ctx, &TaskActivity{
@@ -239,12 +239,12 @@ func TestSaveWorkflowParameterizesSuccessfulRunAndKeepsSourceEvidence(t *testing
 	}); err != nil {
 		t.Fatalf("insert file step: %v", err)
 	}
-	if err := store.UpsertWorkflowNodeRun(ctx, NodeRun{
-		ID: "nr-param-execute", RunID: run.ID, NodeID: "execute", Attempt: 1,
-		Agent: "claude", Model: "sonnet", Status: NodeRunSuccess,
+	if err := store.UpsertRunflowNode(ctx, RunflowNode{
+		ID: "nr-param-execute", RunID: run.ID, NodeID: "execute",
+		Agent: "claude", Model: "sonnet", Status: RunflowNodeSuccess,
 		WorktreeBranch: "feature/login",
 	}); err != nil {
-		t.Fatalf("UpsertWorkflowNodeRun: %v", err)
+		t.Fatalf("UpsertRunflowNode: %v", err)
 	}
 
 	workflows := NewWorkflowStoreAt(t.TempDir())
@@ -278,6 +278,14 @@ func TestSaveWorkflowParameterizesSuccessfulRunAndKeepsSourceEvidence(t *testing
 	activity := publishActivityService(t, svc, task.RootID)
 	if err := activity.applyRouteSaveWorkflow(ctx, &RouterDecision{ID: "decision-param", TaskID: task.ID}, task, action); err != nil {
 		t.Fatalf("applyRouteSaveWorkflow: %v", err)
+	}
+	// 2026-12-19 起固化保存都要用户批准，批准后才写目录（2026-12-21 起锚点是统一 pending_asks）。
+	asks := publishAsks(t, store, task.ID)
+	if len(asks) != 1 {
+		t.Fatalf("want 1 approval ask, got %d", len(asks))
+	}
+	if _, err := svc.AnswerWorkflowPublishApproval(ctx, task.RootID, task.ID, asks[0].ID, true, "", publishTestUser); err != nil {
+		t.Fatalf("AnswerWorkflowPublishApproval approve: %v", err)
 	}
 
 	version, err := workflows.GetVersion(ctx, "wf-param:v1")

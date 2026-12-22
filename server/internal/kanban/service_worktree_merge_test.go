@@ -45,12 +45,12 @@ func multiMergeFixture(t *testing.T, editA, editB string) (svc *Service, root fs
 	taskID = detail.Task.ID
 	store, _ := svc.taskStore(root.ID)
 	if _, err := store.UpsertWorktreeEntry(context.Background(), WorktreeEntry{
-		TaskID: taskID, WorktreeID: "agent/a", Branch: "agent/a", Path: wtA, RootID: root.ID, NodeRunID: "nr-a", State: WorktreeStateActive,
+		TaskID: taskID, WorktreeID: "agent/a", Branch: "agent/a", Path: wtA, RootID: root.ID, RunflowNodeID: "nr-a", State: WorktreeStateActive,
 	}); err != nil {
 		t.Fatalf("register a: %v", err)
 	}
 	if _, err := store.UpsertWorktreeEntry(context.Background(), WorktreeEntry{
-		TaskID: taskID, WorktreeID: "agent/b", Branch: "agent/b", Path: wtB, RootID: root.ID, NodeRunID: "nr-b", State: WorktreeStateActive,
+		TaskID: taskID, WorktreeID: "agent/b", Branch: "agent/b", Path: wtB, RootID: root.ID, RunflowNodeID: "nr-b", State: WorktreeStateActive,
 	}); err != nil {
 		t.Fatalf("register b: %v", err)
 	}
@@ -74,7 +74,7 @@ func TestAutoMergeWorktreeSuccess(t *testing.T) {
 	wtA := filepath.Join(mainDir, ".worktree", "agent-a")
 
 	res, err := svc.AutoMergeWorktree(ctx, AutoMergeWorktreeInput{
-		RootID: root.ID, TaskID: taskID, NodeRunID: "nr-a",
+		RootID: root.ID, TaskID: taskID, RunflowNodeID: "nr-a",
 		IntegrationBranch: "main", CloseAfterMerge: true, DeleteBranch: true,
 	})
 	if err != nil {
@@ -147,13 +147,13 @@ func TestAutoMergeWorktreeConflictKeepsBranches(t *testing.T) {
 	}
 	store, _ := svc.taskStore(root.ID)
 	if _, err := store.UpsertWorktreeEntry(ctx, WorktreeEntry{
-		TaskID: detail.Task.ID, WorktreeID: "agent/a", Branch: "agent/a", Path: wtA, RootID: root.ID, NodeRunID: "nr-a", State: WorktreeStateActive,
+		TaskID: detail.Task.ID, WorktreeID: "agent/a", Branch: "agent/a", Path: wtA, RootID: root.ID, RunflowNodeID: "nr-a", State: WorktreeStateActive,
 	}); err != nil {
 		t.Fatalf("register: %v", err)
 	}
 
 	_, err = svc.AutoMergeWorktree(ctx, AutoMergeWorktreeInput{
-		RootID: root.ID, TaskID: detail.Task.ID, NodeRunID: "nr-a", IntegrationBranch: "main", CloseAfterMerge: true, DeleteBranch: true,
+		RootID: root.ID, TaskID: detail.Task.ID, RunflowNodeID: "nr-a", IntegrationBranch: "main", CloseAfterMerge: true, DeleteBranch: true,
 	})
 	if err == nil {
 		t.Fatal("conflicting merge must not succeed")
@@ -176,19 +176,26 @@ func TestAutoMergeWorktreeConflictKeepsBranches(t *testing.T) {
 	if len(entry.ConflictFiles) != 1 {
 		t.Fatalf("conflict files not persisted: %+v", entry.ConflictFiles)
 	}
-	// merge_conflict activity 落库（留言板时间线）
+	// 冲突落任务时间线（task_events）；卡片提醒来自 tasks.last_error。活动流零行。
+	events, err := store.ListEvents(ctx, detail.Task.ID)
+	if err != nil {
+		t.Fatalf("ListEvents: %v", err)
+	}
+	conflictEvent := TaskEvent{}
+	for _, event := range events {
+		if event.Type == WorktreeMergeConflictEventType {
+			conflictEvent = event
+		}
+	}
+	if conflictEvent.ID == "" {
+		t.Fatalf("merge conflict event missing: %+v", events)
+	}
 	acts, err := store.ListActivities(ctx, detail.Task.ID)
 	if err != nil {
 		t.Fatalf("ListActivities: %v", err)
 	}
-	found := false
-	for _, a := range acts {
-		if a.Type == ActivityTypeMergeConflict {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("merge_conflict activity missing: %+v", acts)
+	if len(acts) != 0 {
+		t.Fatalf("merge conflict must not write activity rows, got %+v", acts)
 	}
 	// 两分支 + worktree 都保留
 	if out := gitForTest(t, mainDir, "branch", "--list", "agent/a"); strings.TrimSpace(out) == "" {
@@ -206,7 +213,7 @@ func TestAutoMergeWorktreeConflictKeepsBranches(t *testing.T) {
 		t.Fatalf("no stash must be created, got %q", out)
 	}
 	// needs_user 时关闭被拒
-	if _, err := svc.CloseNodeWorktree(ctx, CloseNodeWorktreeInput{RootID: root.ID, TaskID: detail.Task.ID, NodeRunID: "nr-a", RemoveDir: true}); err == nil {
+	if _, err := svc.CloseNodeWorktree(ctx, CloseNodeWorktreeInput{RootID: root.ID, TaskID: detail.Task.ID, RunflowNodeID: "nr-a", RemoveDir: true}); err == nil {
 		t.Fatal("closing a needs_user worktree must be refused")
 	}
 	// 用户解完冲突 → 重跑合并收敛为 merged
@@ -215,7 +222,7 @@ func TestAutoMergeWorktreeConflictKeepsBranches(t *testing.T) {
 	}
 	gitForTest(t, mainDir, "add", "note.txt")
 	gitForTest(t, mainDir, "commit", "-qm", "merge agent/a (resolve)")
-	res, err := svc.AutoMergeWorktree(ctx, AutoMergeWorktreeInput{RootID: root.ID, TaskID: detail.Task.ID, NodeRunID: "nr-a", IntegrationBranch: "main", CloseAfterMerge: true, DeleteBranch: true})
+	res, err := svc.AutoMergeWorktree(ctx, AutoMergeWorktreeInput{RootID: root.ID, TaskID: detail.Task.ID, RunflowNodeID: "nr-a", IntegrationBranch: "main", CloseAfterMerge: true, DeleteBranch: true})
 	if err != nil {
 		t.Fatalf("re-merge after resolve: %v", err)
 	}
@@ -233,7 +240,7 @@ func TestAutoMergeRefusesDirtyMainCheckout(t *testing.T) {
 	}
 	gitForTest(t, mainDir, "add", "dirty.txt")
 	// 故意不提交：tracked 脏 → MergeBranch 拒绝
-	_, err := svc.AutoMergeWorktree(ctx, AutoMergeWorktreeInput{RootID: root.ID, TaskID: taskID, NodeRunID: "nr-a", IntegrationBranch: "main"})
+	_, err := svc.AutoMergeWorktree(ctx, AutoMergeWorktreeInput{RootID: root.ID, TaskID: taskID, RunflowNodeID: "nr-a", IntegrationBranch: "main"})
 	if err == nil {
 		t.Fatal("dirty main checkout must refuse merge")
 	}

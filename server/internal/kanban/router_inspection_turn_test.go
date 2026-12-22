@@ -42,17 +42,12 @@ func TestCoordinatorInspectionEventWithoutOriginCanSay(t *testing.T) {
 				t.Fatalf("决策不该凭空长出用户留言: %q", decision.UserActivityID)
 			}
 
-			acts, err := NewActivityStore(f.store.db).List(ctx, "task-1")
-			must(t, err, "List")
-			if len(acts) != 1 {
-				t.Fatalf("可见活动 = %d 条, want 1: %#v", len(acts), acts)
+			// task_activities 退役后：汇报正文落在决策动作里，不产生第二份历史。
+			actions := sayActionsOf(decision)
+			if len(actions) != 1 || actions[0].Body != "这一轮停了，我再试一次。" || actions[0].Purpose != "progress" {
+				t.Fatalf("decision says = %+v, want the progress report body", actions)
 			}
-			if acts[0].Body != "这一轮停了，我再试一次。" || acts[0].Purpose != "progress" {
-				t.Fatalf("汇报 = %#v", acts[0])
-			}
-			if acts[0].ReplyToID != "" || acts[0].RouterDecisionID != decision.ID {
-				t.Fatalf("回复绑定错误: reply_to_id=%q decision=%q", acts[0].ReplyToID, acts[0].RouterDecisionID)
-			}
+			assertNoDecisionReplyRows(t, f.store, "task-1", decision.ID)
 		})
 	}
 }
@@ -87,30 +82,25 @@ func TestCoordinatorInspectionEventWithoutOriginRejectsCompleteTask(t *testing.T
 	}
 }
 
-// 巡检/恢复事件没有来源留言，但 notify_user / escalate 的 applier 不消费来源留言。
+// 巡检/恢复事件没有来源留言，但 notify_user 的 applier 不消费来源留言。
 // 生产现场 rdec_04816ea01 / rdec_47d5992f117dc51b 被应用层闸门拒掉，
-// 这里钉住这两个动作应该真的落地，而不是只留一条拒绝说明。
+// 这里钉住这个动作应该真的落地，而不是只留一条拒绝说明。
+// （escalate 已随计划 24.4 删除，没有工具入口；notify_user 并进
+// router_message_user + severity —— 带 severity 的留言记录的还是 NotifyUser 动作。）
 func TestCoordinatorInspectionEventWithoutOriginAppliesSupervisionNotice(t *testing.T) {
 	cases := []struct {
 		name     string
 		tool     string
-		argName  string
+		args     map[string]any
 		body     string
 		idPrefix string
 	}{
 		{
 			name:     "notify_user",
-			tool:     "router_notify_user",
-			argName:  "body",
+			tool:     "router_message_user",
+			args:     map[string]any{"body": "巡检发现回合被中断，请确认是否继续。", "severity": "warning"},
 			body:     "巡检发现回合被中断，请确认是否继续。",
 			idPrefix: "route-notify:",
-		},
-		{
-			name:     "escalate",
-			tool:     "router_escalate",
-			argName:  "summary",
-			body:     "巡检发现回合被中断，需要你决定下一步。",
-			idPrefix: "route-escalate:",
 		},
 	}
 	for _, tc := range cases {
@@ -126,7 +116,7 @@ func TestCoordinatorInspectionEventWithoutOriginAppliesSupervisionNotice(t *test
 			})
 			f.agent.calls = []scriptedRouterCall{{
 				tool: tc.tool,
-				args: map[string]any{tc.argName: tc.body},
+				args: tc.args,
 			}}
 			ev := f.addEvent(t, RouterEvent{
 				Kind:        RouterEventTurnInterrupted,
@@ -145,24 +135,17 @@ func TestCoordinatorInspectionEventWithoutOriginAppliesSupervisionNotice(t *test
 				t.Fatalf("决策不该凭空长出用户留言: %q", decision.UserActivityID)
 			}
 
-			acts, err := NewActivityStore(f.store.db).List(ctx, "task-1")
-			must(t, err, "List")
+			// task_activities 退役后，巡检说明落 task_events 结构化事件。
 			wantID := tc.idPrefix + decision.ID + ":0"
-			var found *TaskActivity
-			for _, act := range acts {
-				if act.ID == wantID {
-					found = act
-					break
-				}
+			notice := findRouterNoteEvent(t, f.store, "task-1", wantID)
+			if notice == nil {
+				t.Fatalf("库里没有可见系统说明事件 %q", wantID)
 			}
-			if found == nil {
-				t.Fatalf("库里没有可见系统行 %q: %#v", wantID, acts)
+			if notice.Type != TaskEventRouterNote {
+				t.Fatalf("系统说明 type = %q, want a router note event", notice.Type)
 			}
-			if found.Type != ActivityTypeAttention || found.Role != "system" || found.Status != ActivityStatusCompleted {
-				t.Fatalf("系统行 type/role/status = %q/%q/%q", found.Type, found.Role, found.Status)
-			}
-			if found.Body != tc.body {
-				t.Fatalf("系统行正文 = %q, want %q", found.Body, tc.body)
+			if body := routerNoteBody(t, *notice); body != tc.body {
+				t.Fatalf("系统说明正文 = %q, want %q", body, tc.body)
 			}
 		})
 	}

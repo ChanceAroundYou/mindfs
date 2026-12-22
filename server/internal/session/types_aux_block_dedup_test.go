@@ -23,7 +23,7 @@ func TestDropAuxThoughtsCoveredByBlocks(t *testing.T) {
 	aux := map[int][]ExchangeAux{
 		1: {
 			{Seq: 1, Thought: "alpha"},
-			{Seq: 1, Thought: "beta"},  // 块里没有
+			{Seq: 1, Thought: "beta"}, // 块里没有
 			{Seq: 1, ToolCall: ptrTool("call-1")},
 		},
 		2: {

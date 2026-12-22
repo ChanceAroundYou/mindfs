@@ -20,14 +20,14 @@ func TestReadSessionTargetsNamedNodeNotTheMostRecent(t *testing.T) {
 	run := f.addRun(t, "task-1", "run-1", "user", map[string]string{"agent-1": "pending", "agent-2": "pending"})
 	base := time.Now().UTC()
 	// agent-1 先起、agent-2 后起：缺省路径会挑 agent-2，而 Router 想读的是 agent-1。
-	insertNodeRun(t, f.svc, f.store, f.root, NodeRun{
-		ID: "nr-a1", RunID: run.ID, NodeID: "agent-1", Attempt: 1,
-		Status: NodeRunUnknown, SessionKey: "sess-a1",
+	insertRunflowNode(t, f.svc, f.store, f.root, RunflowNode{
+		ID: "nr-a1", RunID: run.ID, NodeID: "agent-1",
+		Status: RunflowNodePending, SessionKey: "sess-a1",
 		StartedAt: base.Add(-time.Hour),
 	})
-	insertNodeRun(t, f.svc, f.store, f.root, NodeRun{
-		ID: "nr-a2", RunID: run.ID, NodeID: "agent-2", Attempt: 1,
-		Status: NodeRunUnknown, SessionKey: "sess-a2",
+	insertRunflowNode(t, f.svc, f.store, f.root, RunflowNode{
+		ID: "nr-a2", RunID: run.ID, NodeID: "agent-2",
+		Status: RunflowNodePending, SessionKey: "sess-a2",
 		StartedAt: base.Add(-10 * time.Minute),
 	})
 	reader := &fakeTailReader{blocks: map[string][]RouterTranscriptBlock{
@@ -77,9 +77,9 @@ func TestReadSessionTargetsNamedNodeNotTheMostRecent(t *testing.T) {
 func TestReadSessionRejectsNodeWithoutItsOwnSession(t *testing.T) {
 	f := newRouterEventFixture(t)
 	run := f.addRun(t, "task-1", "run-1", "user", map[string]string{"agent-1": "pending"})
-	insertNodeRun(t, f.svc, f.store, f.root, NodeRun{
-		ID: "nr-q", RunID: run.ID, NodeID: "agent-1", Attempt: 1,
-		Status: NodeRunQueued, SessionKey: "",
+	insertRunflowNode(t, f.svc, f.store, f.root, RunflowNode{
+		ID: "nr-q", RunID: run.ID, NodeID: "agent-1",
+		Status: RunflowNodePending, SessionKey: "",
 	})
 	rs := newRouterService(f.svc, f.root.ID, f.svc.RouterConfig(), f.store)
 	brief, err := rs.turnBrief(context.Background(), "task-1",

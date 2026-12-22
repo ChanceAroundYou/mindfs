@@ -11,21 +11,21 @@ import (
 //
 //	90s 回合超时 → 旧路径新建 Run → 进程重启把唯一节点标成 unknown，但
 //	node_states_json 只在节点终态时写，于是投影一直是空的。
-//	workflowRunHasOpenNodes 把空投影当成「刚建的 Run」，ActiveExecution 永久挂着，
+//	runflowHasOpenNodes 把空投影当成「刚建的 Run」，ActiveExecution 永久挂着，
 //	Router 只能反复说「我不能新开一轮」。
 //
 // 用户裁定：unknown 算已收尾（节点已经不在跑），但仍然要少出 unknown。
 // 「已收尾」与 workflowNodeStateTerminal 是两套语义 —— 后者必须继续把 unknown
 // 当非终态，否则被取代时不会冻结成 cancelled。
 
-func newSettledGateFixture(t *testing.T) (*TaskStore, Task, *WorkflowRun) {
+func newSettledGateFixture(t *testing.T) (*TaskStore, Task, *Runflow) {
 	t.Helper()
 	ctx := context.Background()
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-settled", "run-settled", WorkflowDefinition{
 		Nodes: []WorkflowNode{{ID: "execute", Kind: NodeKindAgent, Params: map[string]any{"prompt": "归档会话"}}},
 	})
 	// 重启对账把任务推到 waiting_user（unknown 要人看），这正是 #86 的形态。
-	if err := store.UpdateTaskStatus(ctx, "task-settled", StatusWaitingUser, false); err != nil {
+	if err := store.UpdateTaskStatus(ctx, "task-settled", StatusPending, false); err != nil {
 		t.Fatalf("UpdateTaskStatus: %v", err)
 	}
 	task, err := store.GetTask(ctx, "task-settled")
@@ -35,11 +35,11 @@ func newSettledGateFixture(t *testing.T) (*TaskStore, Task, *WorkflowRun) {
 	return store, task, run
 }
 
-func markNodeRunUnknown(t *testing.T, store *TaskStore, nr NodeRun) {
+func markRecoveryPending(t *testing.T, store *TaskStore, nr RunflowNode) {
 	t.Helper()
-	changed, err := store.MarkWorkflowNodeRunUnknown(context.Background(), nr, "startup_ambiguous_side_effect")
+	changed, err := store.MarkRunflowNodeRecoveryPending(context.Background(), nr, "startup_ambiguous_side_effect")
 	if err != nil {
-		t.Fatalf("MarkWorkflowNodeRunUnknown: %v", err)
+		t.Fatalf("MarkRunflowNodeRecoveryPending: %v", err)
 	}
 	if !changed {
 		t.Fatalf("node run %s was not transitioned to unknown", nr.ID)
@@ -53,10 +53,10 @@ func runWorkflowActionError(brief *SituationBrief) error {
 	}}, RouterConfig{}.Normalized())
 }
 
-func TestSituationBriefUnknownNodeRunDoesNotBlockNewExecution(t *testing.T) {
+func TestSituationBriefUnknownRunflowNodeDoesNotBlockNewExecution(t *testing.T) {
 	store, task, run := newSettledGateFixture(t)
 	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
-	markNodeRunUnknown(t, store, nr)
+	markRecoveryPending(t, store, nr)
 
 	brief := briefFor(t, store, task.ID)
 	if brief.ActiveExecution != nil {
@@ -74,15 +74,15 @@ func TestSituationBriefUnknownProjectionDoesNotBlockNewExecution(t *testing.T) {
 	ctx := context.Background()
 	store, task, run := newSettledGateFixture(t)
 	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
-	markNodeRunUnknown(t, store, nr)
+	markRecoveryPending(t, store, nr)
 	// 恢复路径补写投影之后同样必须放行（两种形态都要成立）。
-	loaded, err := store.WorkflowRunByID(ctx, run.ID)
+	loaded, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
-	loaded.NodeStates["execute"] = NodeRunUnknown
-	if err := store.SaveWorkflowRunWithEvent(ctx, loaded, WorkflowRunEvent{Type: WorkflowEventNodeUnknown}); err != nil {
-		t.Fatalf("SaveWorkflowRunWithEvent: %v", err)
+	loaded.NodeStates["execute"] = RunflowNodePending
+	if err := store.SaveRunflowWithEvent(ctx, loaded, RunflowEvent{Type: WorkflowEventNodeUnknown}); err != nil {
+		t.Fatalf("SaveRunflowWithEvent: %v", err)
 	}
 
 	brief := briefFor(t, store, task.ID)
@@ -94,7 +94,7 @@ func TestSituationBriefUnknownProjectionDoesNotBlockNewExecution(t *testing.T) {
 	}
 }
 
-func TestSituationBriefRunningNodeRunStillBlocksNewExecution(t *testing.T) {
+func TestSituationBriefRunningRunflowNodeStillBlocksNewExecution(t *testing.T) {
 	store, task, run := newSettledGateFixture(t)
 	startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
 
@@ -108,21 +108,19 @@ func TestSituationBriefRunningNodeRunStillBlocksNewExecution(t *testing.T) {
 	}
 }
 
-// 投影说 fail、但已经排了 attempt+1 的 queued 行（重试）：节点其实还会动，
+// 投影说 fail、但同一行已就地重排回 queued（重试）：节点其实还会动，
 // 不能读投影就判「已收尾」，否则 Router 会在重试在飞时再开一条执行。
 func TestSituationBriefQueuedRetryOverridesSettledProjection(t *testing.T) {
 	ctx := context.Background()
 	store, task, run := newSettledGateFixture(t)
-	commitTestNodeStatus(t, store, run.ID, "execute", NodeRunFail)
-	retry := NodeRun{
-		ID:      workflowNodeRunID(run.ID, "execute", "", 0, 2),
-		RunID:   run.ID,
-		NodeID:  "execute",
-		Attempt: 2,
-		Status:  NodeRunQueued,
+	commitTestNodeStatus(t, store, run.ID, "execute", RunflowNodeFail)
+	// 唯一 Node 模型：重试就地重排同一行，不另开行。
+	old, err := store.RunflowNodeByKey(ctx, run.ID, "execute", "", 0)
+	if err != nil {
+		t.Fatalf("RunflowNodeByKey: %v", err)
 	}
-	if _, won, err := store.ClaimWorkflowNodeRun(ctx, retry); err != nil || !won {
-		t.Fatalf("ClaimWorkflowNodeRun(retry) won=%v err=%v", won, err)
+	if _, won, err := store.requeueNode(ctx, run, old, old, ""); err != nil || !won {
+		t.Fatalf("requeueNode(retry) won=%v err=%v", won, err)
 	}
 
 	brief := briefFor(t, store, task.ID)
@@ -134,26 +132,26 @@ func TestSituationBriefQueuedRetryOverridesSettledProjection(t *testing.T) {
 	}
 }
 
-// markMergeAmbiguousNodeRun 造一条「独立 worktree 已绑定、续合并失败」的 unknown
+// markMergeAmbiguousRunflowNode 造一条「独立 worktree 已绑定、续合并失败」的 unknown
 // 行：output 里带 worktree_error，正是 resumeWorkflowNodeMergeAfterRestart 的落库形状。
-func markMergeAmbiguousNodeRun(t *testing.T, store *TaskStore, runID, nodeID string) NodeRun {
+func markMergeAmbiguousRunflowNode(t *testing.T, store *TaskStore, runID, nodeID string) RunflowNode {
 	t.Helper()
 	ctx := context.Background()
-	nr := NodeRun{
-		ID: workflowNodeRunID(runID, nodeID, "", 0, 1), RunID: runID, NodeID: nodeID, Attempt: 1,
-		Status: NodeRunQueued, WorktreeID: "wt-" + nodeID, WorktreePath: "/tmp/wt-" + nodeID, WorktreeBranch: "task-merge",
+	nr := RunflowNode{
+		ID: runflowNodeID(runID, nodeID, "", 0), RunID: runID, NodeID: nodeID,
+		Status: RunflowNodePending, WorktreeID: "wt-" + nodeID, WorktreePath: "/tmp/wt-" + nodeID, WorktreeBranch: "task-merge",
 	}
-	claimed, won, err := store.ClaimWorkflowNodeRun(ctx, nr)
+	claimed, won, err := store.ClaimRunflowNode(ctx, nr)
 	if err != nil || !won {
-		t.Fatalf("ClaimWorkflowNodeRun(merge) won=%v err=%v", won, err)
+		t.Fatalf("ClaimRunflowNode(merge) won=%v err=%v", won, err)
 	}
-	if err := store.BeginWorkflowNodeRun(ctx, claimed, time.Now().UTC()); err != nil {
-		t.Fatalf("BeginWorkflowNodeRun(merge): %v", err)
+	if err := store.BeginRunflowNode(ctx, claimed, time.Now().UTC()); err != nil {
+		t.Fatalf("BeginRunflowNode(merge): %v", err)
 	}
-	if err := store.FinishWorkflowNodeRun(ctx, claimed, NodeRunUnknown,
+	if err := store.FinishRunflowNode(ctx, claimed, RunflowNodePending,
 		map[string]any{"worktree_error": "merge conflict in kanban.go", "worktree": map[string]any{"merged": false}},
 		time.Now().UTC(), WorkflowEventNodeUnknown, map[string]any{"reason": "merge conflict in kanban.go"}); err != nil {
-		t.Fatalf("FinishWorkflowNodeRun(merge unknown): %v", err)
+		t.Fatalf("FinishRunflowNode(merge unknown): %v", err)
 	}
 	return claimed
 }
@@ -161,9 +159,9 @@ func markMergeAmbiguousNodeRun(t *testing.T, store *TaskStore, runID, nodeID str
 // 用户裁定（2026-11-20）4：merge 来的 unknown 与重启来的 unknown 不是一回事。
 // 前者分支可能只合了一半，主树状态未收敛；此时放行新一轮，新节点会在不明状态
 // 的主树上继续写。它必须继续挡闸门。
-func TestSituationBriefMergeUnknownNodeRunStillBlocksNewExecution(t *testing.T) {
+func TestSituationBriefMergeUnknownRunflowNodeStillBlocksNewExecution(t *testing.T) {
 	store, task, run := newSettledGateFixture(t)
-	markMergeAmbiguousNodeRun(t, store, run.ID, "execute")
+	markMergeAmbiguousRunflowNode(t, store, run.ID, "execute")
 
 	brief := briefFor(t, store, task.ID)
 	if brief.ActiveExecution == nil {
@@ -175,51 +173,51 @@ func TestSituationBriefMergeUnknownNodeRunStillBlocksNewExecution(t *testing.T) 
 	}
 }
 
-// 挡住的条件只对「最新一次尝试」成立：同节点重试成功后，旧 attempt 的合并不明
-// 行不能再把闸门永远锁死。
+// 挡住的条件只对未收敛的行成立：同节点就地重排并成功后，合并不明不能再把
+// 闸门永远锁死。
 func TestSituationBriefMergeUnknownSupersededByRetryAllowsNewExecution(t *testing.T) {
 	ctx := context.Background()
 	store, task, run := newSettledGateFixture(t)
-	markMergeAmbiguousNodeRun(t, store, run.ID, "execute")
-	retry := NodeRun{
-		ID:      workflowNodeRunID(run.ID, "execute", "", 0, 2),
-		RunID:   run.ID,
-		NodeID:  "execute",
-		Attempt: 2,
-		Status:  NodeRunQueued,
+	markMergeAmbiguousRunflowNode(t, store, run.ID, "execute")
+	// 唯一 Node 模型：重试就地重排同一行，不另开行。旧结构还带着 queued，
+	// 重排前先读回当前行。
+	fresh, err := store.RunflowNodeByKey(ctx, run.ID, "execute", "", 0)
+	if err != nil {
+		t.Fatalf("RunflowNodeByKey(execute): %v", err)
 	}
-	claimed, won, err := store.ClaimWorkflowNodeRun(ctx, retry)
+	claimed, won, err := store.requeueNode(ctx, run, fresh, fresh, "")
 	if err != nil || !won {
-		t.Fatalf("ClaimWorkflowNodeRun(retry) won=%v err=%v", won, err)
+		t.Fatalf("requeueNode(retry) won=%v err=%v", won, err)
 	}
-	if err := store.BeginWorkflowNodeRun(ctx, claimed, time.Now().UTC()); err != nil {
-		t.Fatalf("BeginWorkflowNodeRun(retry): %v", err)
+	if err := store.BeginRunflowNode(ctx, claimed, time.Now().UTC()); err != nil {
+		t.Fatalf("BeginRunflowNode(retry): %v", err)
 	}
-	if err := store.FinishWorkflowNodeRun(ctx, claimed, NodeRunSuccess, map[string]any{"outcome": "done"},
-		time.Now().UTC(), WorkflowEventNodeSucceeded, map[string]any{"status": NodeRunSuccess}); err != nil {
-		t.Fatalf("FinishWorkflowNodeRun(retry success): %v", err)
+	if err := store.FinishRunflowNode(ctx, claimed, RunflowNodeSuccess, map[string]any{"outcome": "done"},
+		time.Now().UTC(), WorkflowEventNodeSucceeded, map[string]any{"status": RunflowNodeSuccess}); err != nil {
+		t.Fatalf("FinishRunflowNode(retry success): %v", err)
 	}
 
 	brief := briefFor(t, store, task.ID)
 	if brief.ActiveExecution != nil {
-		t.Fatalf("重试成功后旧 attempt 的合并不明不该再挡：%+v", brief.ActiveExecution)
+		t.Fatalf("重试成功后合并不明不该再挡：%+v", brief.ActiveExecution)
 	}
 	if err := runWorkflowActionError(brief); err != nil {
 		t.Fatalf("重试成功后必须放行新一轮，got %v", err)
 	}
 }
 
-// 「已收尾」不能顺手改掉 workflowNodeStateTerminal：unknown 仍然不是终态，
-// 被新留言取代时必须冻结成 cancelled。
-func TestUnknownIsSettledButNotTerminal(t *testing.T) {
-	if workflowNodeStateTerminal(NodeRunUnknown) {
-		t.Fatal("unknown 不是终态：被取代时要冻结成 cancelled")
+// 「已收尾」不能顺手改掉 workflowNodeStateTerminal：recovery-pending 仍然不是
+// 终态，被新留言取代时必须冻结成 cancelled。
+func TestRecoveryPendingIsSettledButNotTerminal(t *testing.T) {
+	if workflowNodeStateTerminal(RunflowNodePending) {
+		t.Fatal("recovery-pending 不是终态：被取代时要冻结成 cancelled")
 	}
-	if !workflowNodeStateSettled(NodeRunUnknown) {
-		t.Fatal("unknown 必须算已收尾，否则 #86 的幽灵执行永远挡着新回合")
+	row := RunflowNode{Status: RunflowNodePending, PendingReason: RunflowNodePendingReasonRecoveryRequired}
+	if !workflowNodeRowSettled(row) {
+		t.Fatal("recovery-pending 必须算已收尾，否则 #86 的幽灵执行永远挡着新回合")
 	}
-	for _, state := range []string{NodeRunRunning, NodeRunQueued, NodeRunWaitingUser, NodeRunPending} {
-		if workflowNodeStateSettled(state) {
+	for _, state := range []string{RunflowNodeRunning, RunflowNodePending} {
+		if workflowNodeRowSettled(RunflowNode{Status: state}) {
 			t.Fatalf("%s 还会自己变化，不能算已收尾", state)
 		}
 	}
@@ -230,14 +228,16 @@ func TestUnknownIsSettledButNotTerminal(t *testing.T) {
 func TestSituationBriefReportsUnknownFromProjection(t *testing.T) {
 	ctx := context.Background()
 	store, task, run := newSettledGateFixture(t)
-	commitTestNodeStatus(t, store, run.ID, "execute", NodeRunFail)
-	loaded, err := store.WorkflowRunByID(ctx, run.ID)
+	commitTestNodeStatus(t, store, run.ID, "execute", RunflowNodeFail)
+	loaded, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
-	loaded.NodeStates["execute"] = NodeRunUnknown
-	if err := store.SaveWorkflowRunWithEvent(ctx, loaded, WorkflowRunEvent{Type: WorkflowEventNodeUnknown}); err != nil {
-		t.Fatalf("SaveWorkflowRunWithEvent: %v", err)
+	if loaded.NodeStates["execute"] != RunflowNodeFail {
+		t.Fatal("missing failed node fact")
+	}
+	if err := store.SaveRunflowWithEvent(ctx, loaded, RunflowEvent{Type: WorkflowEventNodeUnknown}); err != nil {
+		t.Fatalf("SaveRunflowWithEvent: %v", err)
 	}
 	brief := briefFor(t, store, task.ID)
 	if brief.LatestRun == nil {

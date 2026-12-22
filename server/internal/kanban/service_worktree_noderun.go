@@ -11,11 +11,11 @@ import (
 	"mindfs/server/internal/gitview"
 )
 
-// ── WP-04 多 worktree：按 NodeRun 归属创建/关闭（registry 化）────────────────
+// ── WP-04 多 worktree：按 RunflowNode 归属创建/关闭（registry 化）────────────────
 //
-// 命名：spec 说「节点可声明需要独立 worktree 时自动创建」，NodeRun 是 WP-05 才
-// 落地的执行行（目前不存在）。这里的参数名用 NodeRunID，但**类型仍是 string**：
-// WP-05 接入时只传 NodeRun.ID 进来，不改本节签名。空 NodeRunID = legacy/stage
+// 命名：spec 说「节点可声明需要独立 worktree 时自动创建」，RunflowNode 是 WP-05 才
+// 落地的执行行（目前不存在）。这里的参数名用 RunflowNodeID，但**类型仍是 string**：
+// WP-05 接入时只传 RunflowNode.ID 进来，不改本节签名。空 RunflowNodeID = legacy/stage
 // 归属（等价于 ensureTaskWorktree 的主 worktree）。
 //
 // 生命周期：EnsureNodeWorktree 建树 + 注册（state=active）；CloseNodeWorktree
@@ -28,9 +28,9 @@ import (
 
 // EnsureNodeWorktreeInput 是一次「节点声明独立 worktree」的请求。
 type EnsureNodeWorktreeInput struct {
-	RootID    string
-	TaskID    string
-	NodeRunID string // 空 = legacy/stage 归属（主 worktree 语义）
+	RootID        string
+	TaskID        string
+	RunflowNodeID string // 空 = legacy/stage 归属（主 worktree 语义）
 	// Branch 是这个 worktree 的分支；空 → 按任务的 WorktreeBranch 规则（new 时用目录名）。
 	Branch string
 	// BranchMode "new"（默认）或 "existing"（认领已检出分支，语义同 ensureTaskWorktree）。
@@ -60,7 +60,7 @@ func (s *Service) registerPrimaryWorktree(ctx context.Context, store *TaskStore,
 	_, _ = store.UpsertWorktreeEntry(ctx, WorktreeEntry{
 		TaskID: task.ID, WorktreeID: branch, Branch: branch,
 		Path: task.WorktreePath, RootID: task.WorktreeRootID,
-		NodeRunID: "", State: WorktreeStateActive,
+		RunflowNodeID: "", State: WorktreeStateActive,
 	})
 }
 
@@ -69,22 +69,22 @@ func (s *Service) registerPrimaryWorktree(ctx context.Context, store *TaskStore,
 // generic execution failure.
 var ErrWorktreeNeedsUser = errors.New("worktree needs user intervention")
 
-// registerNodeWorktree 写 registry：node-owned（NodeRunID 非空）必须走
+// registerNodeWorktree 写 registry：node-owned（RunflowNodeID 非空）必须走
 // ClaimWorktreeEntry，它会拒绝覆盖另一个活动 owner；legacy/stage 归属仍是
 // Upsert（主 worktree 的既有语义不变）。
 func (s *Service) registerNodeWorktree(ctx context.Context, store *TaskStore, entry WorktreeEntry) (WorktreeEntry, error) {
-	if strings.TrimSpace(entry.NodeRunID) == "" {
+	if strings.TrimSpace(entry.RunflowNodeID) == "" {
 		return store.UpsertWorktreeEntry(ctx, entry)
 	}
 	return store.ClaimWorktreeEntry(ctx, entry)
 }
 
-// EnsureNodeWorktree 按 NodeRun 归属创建（或认领/复用）一棵独立 worktree，
-// 并注册进 task_worktrees（state=active）。幂等：同一 (task, NodeRun) 已有
+// EnsureNodeWorktree 按 RunflowNode 归属创建（或认领/复用）一棵独立 worktree，
+// 并注册进 task_worktrees（state=active）。幂等：同一 (task, RunflowNode) 已有
 // active 行且目录可用时直接返回现有行，不新建。
 //
 // 「自动创建」在什么时机触发：由 WP-05 workflow engine 在节点启动时调用；
-// legacy 路径（StageRun）继续走 ensureTaskWorktree。本方法不依赖 NodeRun 行
+// legacy 路径（StageRun）继续走 ensureTaskWorktree。本方法不依赖 RunflowNode 行
 // 已存在：归属只记 node_run_id 字符串，WP-05 落地前传 stage_run_id 也可。
 func (s *Service) EnsureNodeWorktree(ctx context.Context, in EnsureNodeWorktreeInput) (WorktreeEntry, error) {
 	store, task, err := s.loadForMove(ctx, strings.TrimSpace(in.RootID), strings.TrimSpace(in.TaskID))
@@ -94,10 +94,10 @@ func (s *Service) EnsureNodeWorktree(ctx context.Context, in EnsureNodeWorktreeI
 	if s.Runner == nil {
 		return WorktreeEntry{}, errors.New("task runner not configured")
 	}
-	nodeRunID := strings.TrimSpace(in.NodeRunID)
-	// 幂等：已有 active 行（按 NodeRun 归属）且目录可用 → 返回。
-	if nodeRunID != "" {
-		if e, err := store.FindWorktreeEntryByNodeRun(ctx, task.ID, nodeRunID); err == nil {
+	runflowNodeID := strings.TrimSpace(in.RunflowNodeID)
+	// 幂等：已有 active 行（按 RunflowNode 归属）且目录可用 → 返回。
+	if runflowNodeID != "" {
+		if e, err := store.FindWorktreeEntryByRunflowNode(ctx, task.ID, runflowNodeID); err == nil {
 			if e.State == WorktreeStateActive && worktreeDirUsable(e.Path) {
 				return e, nil
 			}
@@ -123,15 +123,15 @@ func (s *Service) EnsureNodeWorktree(ctx context.Context, in EnsureNodeWorktreeI
 		if path, ok := s.worktreePathForBranch(ctx, task.RootID, branch); ok {
 			return s.registerNodeWorktree(ctx, store, WorktreeEntry{
 				TaskID: task.ID, WorktreeID: strings.TrimSpace(in.WorktreeID), Branch: branch,
-				Path: path, RootID: task.RootID, NodeRunID: nodeRunID, State: WorktreeStateActive,
+				Path: path, RootID: task.RootID, RunflowNodeID: runflowNodeID, State: WorktreeStateActive,
 			})
 		}
 	}
 	name := strings.TrimSpace(in.Name)
 	if name == "" {
 		name = renderWorktreeName("", task)
-		if nodeRunID != "" {
-			name = name + "-" + shortID(nodeRunID)
+		if runflowNodeID != "" {
+			name = name + "-" + shortID(runflowNodeID)
 		}
 	}
 	base := strings.TrimSpace(in.IntegrationBranch)
@@ -159,16 +159,16 @@ func (s *Service) EnsureNodeWorktree(ctx context.Context, in EnsureNodeWorktreeI
 	}
 	return s.registerNodeWorktree(ctx, store, WorktreeEntry{
 		TaskID: task.ID, WorktreeID: strings.TrimSpace(in.WorktreeID), Branch: branch,
-		Path: wt.Path, RootID: wt.RootID, NodeRunID: nodeRunID, State: WorktreeStateActive,
+		Path: wt.Path, RootID: wt.RootID, RunflowNodeID: runflowNodeID, State: WorktreeStateActive,
 	})
 }
 
 // CloseNodeWorktreeInput 是一次「节点完成/取消 → 关闭归属 worktree」的请求。
 type CloseNodeWorktreeInput struct {
-	RootID     string
-	TaskID     string
-	NodeRunID  string
-	WorktreeID string
+	RootID        string
+	TaskID        string
+	RunflowNodeID string
+	WorktreeID    string
 	// RemoveDir 为 true 时连目录一起拆（仅在已合并/从未有活时由调用方置 true；
 	// 冲突态禁止拆，见 service_worktree_merge.go 的守卫）。
 	RemoveDir bool
@@ -184,7 +184,7 @@ type CloseNodeWorktreeInput struct {
 	BranchProofDir string
 }
 
-// CloseNodeWorktree 按 NodeRun 归属（或 worktree_id）把 registry 行翻到 closed，
+// CloseNodeWorktree 按 RunflowNode 归属（或 worktree_id）把 registry 行翻到 closed，
 // 可选拆目录/删分支。幂等：已 closed 直接返回。
 // 守卫：state=needs_user 时拒绝关闭（冲突没解就拆 = 丢活）；目录还有别的
 // active 引用时只翻状态不拆目录（引用计数判据，见 task_store_worktree_refs.go）。
@@ -196,8 +196,8 @@ func (s *Service) CloseNodeWorktree(ctx context.Context, in CloseNodeWorktreeInp
 	var entry WorktreeEntry
 	if wid := strings.TrimSpace(in.WorktreeID); wid != "" {
 		entry, err = store.GetWorktreeEntry(ctx, task.ID, wid)
-	} else if nrid := strings.TrimSpace(in.NodeRunID); nrid != "" {
-		entry, err = store.FindWorktreeEntryByNodeRun(ctx, task.ID, nrid)
+	} else if nrid := strings.TrimSpace(in.RunflowNodeID); nrid != "" {
+		entry, err = store.FindWorktreeEntryByRunflowNode(ctx, task.ID, nrid)
 	} else {
 		return WorktreeEntry{}, errors.New("node_run_id or worktree_id required")
 	}
@@ -283,7 +283,7 @@ func store_worktreePathRefs(ctx context.Context, s *Service, task Task, entry Wo
 	return store.WorktreePathReferenceCount(ctx, entry.Path, task.ID, entry.WorktreeID)
 }
 
-// shortID 取完整 id 的稳定短哈希。绝不能截前 8 个字符：NodeRun id 形如
+// shortID 取完整 id 的稳定短哈希。绝不能截前 8 个字符：RunflowNode id 形如
 // run-<hex>:<node>:<loop>:<iteration>:<attempt>，同一次 Run 的所有节点前 8 位
 // 完全相同，截断会让不同节点/不同 loop 轮次撞进同一棵 worktree 和分支。
 func shortID(id string) string {

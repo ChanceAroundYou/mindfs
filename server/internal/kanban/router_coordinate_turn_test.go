@@ -38,7 +38,7 @@ func TestCoordinatorSettledEventReportsToOriginThread(t *testing.T) {
 	f.stopLoop(t)
 	f.agent.calls = []scriptedRouterCall{{tool: "router_message_user", args: map[string]any{"body": "流程已完成"}}}
 
-	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunSuccess})
+	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeSuccess})
 	f.markOwned(t, "task-1", "run-1", "decision-1")
 	// Run 结算后任务本来就是终态：运行期汇报不能被终态闸门挡成失败。
 	f.setTaskStatus(t, "task-1", StatusSuccess)
@@ -58,26 +58,20 @@ func TestCoordinatorSettledEventReportsToOriginThread(t *testing.T) {
 	if decision.TurnID != event.TurnID || decision.TriggerKind != RouterTriggerRunSettled || decision.TriggerRef != "run-1" {
 		t.Fatalf("decision trigger = turn %q kind %q ref %q", decision.TurnID, decision.TriggerKind, decision.TriggerRef)
 	}
-	activities, err := NewActivityStore(f.store.db).List(ctx, "task-1")
-	must(t, err, "List activities")
-	var reply *TaskActivity
-	for _, act := range activities {
-		if act.RouterDecisionID == decision.ID {
-			reply = act
-		}
+	// task_activities 退役后，运行期汇报的真值是决策动作：正文在这里，
+	// 会话转录里也有同一份（SDK 落块），不再写第二份历史。
+	actions := sayActionsOf(decision)
+	if len(actions) != 1 || actions[0].Body != "流程已完成" {
+		t.Fatalf("decision says = %+v, want the report body", actions)
 	}
-	if reply == nil {
-		t.Fatal("runtime say did not create a visible activity")
-	}
-	if reply.ReplyToID != "uact-run-1" || reply.Status != ActivityStatusCompleted || reply.Body != "流程已完成" {
-		t.Fatalf("reply = to %q status %q body %q", reply.ReplyToID, reply.Status, reply.Body)
-	}
+	assertNoDecisionReplyRows(t, f.store, "task-1", decision.ID)
 }
 
 // 行为 7（2026-12-17 裁决改写）：运行期事件回合不再按动作类型白名单放行。
-// run_workflow / message_agent / deliver 在 run_settled、turn_heartbeat、
+// run_workflow / message_agent / send_to_node 在 run_settled、turn_heartbeat、
 // turn_stalled 这类简报上都不再被校验层按种类拒绝；保留的是任务状态、
 // 在跑执行与过期 run 护栏（护栏断言见 router_turn_settled_brief_test.go）。
+// 原 deliver 用例随 deliver_to_active_run 退役改挂 send_to_node。
 func TestCoordinatorRuntimeEventActionWhitelistRemoved(t *testing.T) {
 	triggers := []RouterTriggerKind{
 		RouterTriggerRunSettled, RouterTriggerTurnHeartbeat, RouterTriggerTurnStalled,
@@ -85,7 +79,7 @@ func TestCoordinatorRuntimeEventActionWhitelistRemoved(t *testing.T) {
 	cases := []RouterAction{
 		{Kind: RouterActionRunWorkflow, WorkflowID: "workflow-debug", Seq: 0},
 		{Kind: RouterActionMessageAgent, Body: "转交给 agent", Seq: 0},
-		{Kind: RouterActionDeliver, Body: "转交给节点", NodeID: "agent-1", Seq: 0},
+		{Kind: RouterActionSendToNode, Body: "转交给节点", NodeID: "agent-1", Seq: 0},
 	}
 	for _, trigger := range triggers {
 		for _, action := range cases {
@@ -146,22 +140,14 @@ func TestCoordinatorCrashReplayCompletesWithoutModelCall(t *testing.T) {
 	must(t, err, "ListIncludingHidden before")
 	// 巡检只扫 running/waiting_user；把任务钉成 paused，避免首拍巡检产生无关事件、
 	// 抢在本用例手动消费之前触发一次模型回合（0 模型调用的断言只针对崩溃重放）。
-	must(t, f.store.UpdateTaskStatus(ctx, "task-1", StatusPaused, false), "pin task out of health sweep")
+	must(t, f.store.UpdateTaskStatus(ctx, "task-1", StatusPending, false), "pin task out of health sweep")
 
 	router := f.svc.RouterServiceForRoot(f.root.ID)
 	if router == nil {
 		t.Fatal("coordinate root must build a router runtime")
 	}
-	// 手动驱动消费：先让 30s 循环退场，避免它抢走待消费的事件。
-	router.Close()
-	waitForCondition(t, func() bool { return !router.coordinateLoopActive() })
+	// 启动首拍已异步投递恢复的事件，不与任务 lane 竞争读取瞬时 pending。
 	t.Cleanup(router.Close)
-	if got := eventByIDIn(t, f, event.ID).Status; got != RouterEventPending {
-		t.Fatalf("recovered event status = %q, want pending", got)
-	}
-	if _, err := router.ConsumeRouterEvents(ctx, time.Now().UTC()); err != nil {
-		t.Fatalf("ConsumeRouterEvents: %v", err)
-	}
 	done := waitEventIn(t, f, event.ID, RouterEventDone)
 	if done.LastError != "replayed" {
 		t.Fatalf("replay reason = %q, want replayed", done.LastError)
@@ -193,22 +179,18 @@ func TestCoordinatorRuntimeSayKeepsTaskSummary(t *testing.T) {
 	if task := f.task(t, "task-1"); task.ResultSummary != "旧摘要" {
 		t.Fatalf("result summary = %q, runtime say must not overwrite it", task.ResultSummary)
 	}
-	activities, err := NewActivityStore(f.store.db).List(ctx, "task-1")
-	must(t, err, "List activities")
-	found := false
-	for _, act := range activities {
-		if act.Body == "运行期汇报" && act.ReplyToID == "uact-summary" {
-			found = true
-		}
+	decision := f.waitDecision(t, "task-1", ev.TurnID, RouterDecisionApplied)
+	actions := sayActionsOf(decision)
+	if len(actions) != 1 || actions[0].Body != "运行期汇报" {
+		t.Fatalf("decision says = %+v, want the runtime report body", actions)
 	}
-	if !found {
-		t.Fatal("runtime say was not visible in the origin thread")
-	}
+	assertNoDecisionReplyRows(t, f.store, "task-1", decision.ID)
 }
 
-// 行为 13：游标已经推进、可见汇报却没写成（进程死在「先推游标、再写活动」
-// 之间）。运行期汇报的确定 effect ID 本身就是幂等闸门，replay 必须重放这条
-// 动作把它补回来；把 applied_seq 当成「副作用已完成」会永久丢掉这次汇报。
+// 行为 13：决策行已落、动作副作用没写完就崩溃。replay 重新应用动作把它补回
+// 来：游标只是观测值，不是「副作用已完成」的闸门 —— 把 applied_seq 当成完成
+// 会永久丢掉这次汇报。task_activities 退役后，say 的可观察副作用只有任务
+// 摘要（这里用 summary 让重放可判），正文真值在决策动作与会话转录里。
 func TestCoordinatorReplayRepairsUnwrittenRuntimeEffect(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
@@ -219,7 +201,7 @@ func TestCoordinatorReplayRepairsUnwrittenRuntimeEffect(t *testing.T) {
 		ID: "rdec-repair", TaskID: "task-1", RootID: f.root.ID, UserActivityID: user,
 		TriggerKind: RouterTriggerRunSettled, TriggerRef: "run-repair", TurnID: "repair-turn",
 		Status: RouterDecisionApplying, AppliedSeq: 1,
-		Actions: []RouterAction{{Seq: 0, Kind: RouterActionSay, Body: "补回来的汇报"}},
+		Actions: []RouterAction{{Seq: 0, Kind: RouterActionSay, Body: "补回来的汇报", Purpose: "summary"}},
 	}
 	must(t, NewRouterStore(f.store.db).InsertDecision(ctx, decision), "InsertDecision")
 	ev := f.addEvent(t, RouterEvent{Kind: RouterEventRunSettled, TurnID: "repair-turn", UserActivityID: user})
@@ -233,21 +215,10 @@ func TestCoordinatorReplayRepairsUnwrittenRuntimeEffect(t *testing.T) {
 	if calls := len(f.agent.sessions); calls != 0 {
 		t.Fatalf("model calls = %d, want 0: replay must not spend a new model turn", calls)
 	}
-	activities, err := NewActivityStore(f.store.db).List(ctx, "task-1")
-	must(t, err, "List activities")
-	var report *TaskActivity
-	for _, act := range activities {
-		if act.RouterDecisionID == decision.ID {
-			report = act
-		}
+	if task := f.task(t, "task-1"); task.ResultSummary != "补回来的汇报" {
+		t.Fatalf("result summary = %q, want the replayed summary effect", task.ResultSummary)
 	}
-	if report == nil {
-		t.Fatal("replay dropped the runtime report: no activity carries the decision")
-	}
-	if report.ID != wantRouterEffectID(decision.ID, 0) || report.Body != "补回来的汇报" ||
-		report.Status != ActivityStatusCompleted || report.Purpose != "progress" {
-		t.Fatalf("report = %#v, want the deterministic effect row", report)
-	}
+	assertNoDecisionReplyRows(t, f.store, "task-1", decision.ID)
 }
 
 // 行为 14：决策行已插入、模型回合没留下任何结果就崩溃。零动作的 applying 不
@@ -277,15 +248,9 @@ func TestCoordinatorReplayRetriesInterruptedModelTurn(t *testing.T) {
 	if len(decisions) != 1 || decisions[0].ID == "rdec-stale" || decisions[0].Status != RouterDecisionApplied {
 		t.Fatalf("decisions = %#v, want one fresh applied row replacing the stale one", decisions)
 	}
-	activities, err := NewActivityStore(f.store.db).List(ctx, "task-1")
-	must(t, err, "List activities")
-	reports := 0
-	for _, act := range activities {
-		if act.RouterDecisionID == decisions[0].ID && act.Body == "重跑后的汇报" {
-			reports++
-		}
+	actions := sayActionsOf(decisions[0])
+	if len(actions) != 1 || actions[0].Body != "重跑后的汇报" {
+		t.Fatalf("decision says = %+v, want the report body", actions)
 	}
-	if reports != 1 {
-		t.Fatalf("visible reports = %d, want exactly 1 after the retried model turn", reports)
-	}
+	assertNoDecisionReplyRows(t, f.store, "task-1", decisions[0].ID)
 }

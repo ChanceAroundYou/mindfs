@@ -21,14 +21,14 @@ func TestStartupRecoveryLiveSessionLeavesRunningRowAlone(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RecoverOnStartupForRoot: %v", err)
 	}
-	if len(plan.ResumeNodeRunIDs) != 0 || len(plan.UnknownIDs) != 0 {
+	if len(plan.ResumeRunflowNodeIDs) != 0 || len(plan.UnknownTaskIDs) != 0 {
 		t.Fatalf("live session must not be requeued or rewritten: %+v", plan)
 	}
-	got, err := store.WorkflowNodeRunByID(ctx, nr.ID)
+	got, err := store.RunflowNodeByID(ctx, nr.ID)
 	if err != nil {
 		t.Fatalf("reload node run: %v", err)
 	}
-	if got.Status != NodeRunRunning {
+	if got.Status != RunflowNodeRunning {
 		t.Fatalf("node run status = %q, want running (health sweep owns it)", got.Status)
 	}
 }
@@ -48,11 +48,11 @@ func TestStartupRecoveryFoundSessionWithoutWritesRequeues(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RecoverOnStartupForRoot: %v", err)
 	}
-	if len(plan.ResumeNodeRunIDs) != 1 || plan.ResumeNodeRunIDs[0] != nr.ID {
-		t.Fatalf("resume node runs = %v, want [%s]", plan.ResumeNodeRunIDs, nr.ID)
+	if len(plan.ResumeRunflowNodeIDs) != 1 || plan.ResumeRunflowNodeIDs[0] != nr.ID {
+		t.Fatalf("resume node runs = %v, want [%s]", plan.ResumeRunflowNodeIDs, nr.ID)
 	}
-	if len(plan.UnknownIDs) != 0 {
-		t.Fatalf("no-write session must not be unknown: %v", plan.UnknownIDs)
+	if len(plan.UnknownTaskIDs) != 0 {
+		t.Fatalf("no-write session must not be unknown: %v", plan.UnknownTaskIDs)
 	}
 	waitRuntimeIdle(t, svc, root.ID, run.TaskID)
 }
@@ -74,14 +74,14 @@ func TestStartupRecoveryTerminalTaskOpenRowBecomesUnknown(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RecoverOnStartupForRoot: %v", err)
 	}
-	if len(plan.UnknownIDs) != 1 || plan.UnknownIDs[0] != nr.ID {
-		t.Fatalf("unknown ids = %v, want [%s]", plan.UnknownIDs, nr.ID)
+	if len(plan.UnknownTaskIDs) != 1 || plan.UnknownTaskIDs[0] != nr.ID {
+		t.Fatalf("unknown ids = %v, want [%s]", plan.UnknownTaskIDs, nr.ID)
 	}
-	got, err := store.WorkflowNodeRunByID(ctx, nr.ID)
+	got, err := store.RunflowNodeByID(ctx, nr.ID)
 	if err != nil {
 		t.Fatalf("reload node run: %v", err)
 	}
-	if got.Status != NodeRunUnknown {
+	if got.Status != RunflowNodePending {
 		t.Fatalf("node run status = %q, want unknown", got.Status)
 	}
 	task, err := store.GetTask(ctx, run.TaskID)

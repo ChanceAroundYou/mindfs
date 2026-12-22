@@ -11,9 +11,9 @@ import (
 
 func nodeParamsOfRun(t *testing.T, tasks *TaskStore, taskID string) map[string]any {
 	t.Helper()
-	run, err := tasks.WorkflowRunForTask(context.Background(), taskID)
+	run, err := tasks.RunflowForTask(context.Background(), taskID)
 	if err != nil {
-		t.Fatalf("WorkflowRunForTask: %v", err)
+		t.Fatalf("RunflowForTask: %v", err)
 	}
 	if run.WorkflowID != WorkflowBuiltInID {
 		t.Fatalf("run workflow_id = %q, want %q", run.WorkflowID, WorkflowBuiltInID)
@@ -24,13 +24,13 @@ func nodeParamsOfRun(t *testing.T, tasks *TaskStore, taskID string) map[string]a
 	return run.Graph.Nodes[0].Params
 }
 
-func TestActivityService_CreateUserActivity_AgentOverrideStoredAndPassed(t *testing.T) {
+func TestActivityService_SelectedExecution_AgentOverrideStoredAndPassed(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
 	exec := &recordingWorkflowExecutor{done: make(chan struct{})}
 	f.service.SetWorkflowExecutor(exec)
 
-	userAct, _, err := f.service.CreateUserActivityWithAgent(ctx, "task-1", "换个 agent", CommentWorkflowChoiceDisabled, nil, "codex")
+	userAct, _, err := f.service.startSelectedExecution(ctx, "task-1", "换个 agent", CommentWorkflowChoiceDisabled, nil, TurnSelection{Agent: "codex"})
 	if err != nil {
 		t.Fatalf("CreateUserActivityWithAgent: %v", err)
 	}
@@ -58,13 +58,13 @@ func TestActivityService_CreateUserActivity_AgentOverrideStoredAndPassed(t *test
 	}
 }
 
-func TestActivityService_CreateUserActivity_ModelOverrideStoredAndPassed(t *testing.T) {
+func TestActivityService_SelectedExecution_ModelOverrideStoredAndPassed(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
 	exec := &recordingWorkflowExecutor{done: make(chan struct{})}
 	f.service.SetWorkflowExecutor(exec)
 
-	userAct, _, err := f.service.CreateUserActivityWithSelection(ctx, "task-1", "换个模型", CommentWorkflowChoiceDisabled, nil, TurnSelection{Agent: "codex", Model: "sonnet"})
+	userAct, _, err := f.service.startSelectedExecution(ctx, "task-1", "换个模型", CommentWorkflowChoiceDisabled, nil, TurnSelection{Agent: "codex", Model: "sonnet"})
 	if err != nil {
 		t.Fatalf("CreateUserActivityWithSelection: %v", err)
 	}
@@ -93,13 +93,13 @@ func TestActivityService_CreateUserActivity_ModelOverrideStoredAndPassed(t *test
 	}
 }
 
-func TestActivityService_CreateUserActivity_EffortFastModeStoredAndPassed(t *testing.T) {
+func TestActivityService_SelectedExecution_EffortFastModeStoredAndPassed(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
 	exec := &recordingWorkflowExecutor{done: make(chan struct{})}
 	f.service.SetWorkflowExecutor(exec)
 
-	userAct, _, err := f.service.CreateUserActivityWithSelection(ctx, "task-1", "换个档位", CommentWorkflowChoiceDisabled, nil, TurnSelection{
+	userAct, _, err := f.service.startSelectedExecution(ctx, "task-1", "换个档位", CommentWorkflowChoiceDisabled, nil, TurnSelection{
 		Agent:       "codex",
 		Model:       "sonnet[1m]",
 		Effort:      "high",
@@ -178,13 +178,13 @@ func TestActivityService_DispatchLegacyDirect_UsesStoredModelOverride(t *testing
 	}
 }
 
-func TestActivityService_CreateUserActivity_NoAgentOverrideKeepsLegacyPath(t *testing.T) {
+func TestActivityService_SelectedExecution_NoAgentOverrideKeepsLegacyPath(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
 	exec := &recordingWorkflowExecutor{done: make(chan struct{})}
 	f.service.SetWorkflowExecutor(exec)
 
-	userAct, _, err := f.service.CreateUserActivity(ctx, "task-1", "普通留言", CommentWorkflowChoiceDisabled, nil)
+	userAct, _, err := f.service.startSelectedExecution(ctx, "task-1", "普通留言", CommentWorkflowChoiceDisabled, nil, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}

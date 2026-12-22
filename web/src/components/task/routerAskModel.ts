@@ -4,7 +4,8 @@ import type { KanbanTask } from "../../shared/taskTypes";
  * 任务卡上的 Router 提问角标。
  *
  * Router 自己派发的 ask 落在 `router_ask`（服务端只认 `session_key` 为空的
- * `waiting_user` 提问卡）；会话 worker 透传的 ask 仍走 `aux_flags.ask_user_waiting`。
+ * `waiting_user` 提问卡）；会话 worker 透传的 ask 走统一待办 `pending_asks`
+ * （source=session；G-WTQ 退役的 aux 旗不参与本文件的判定）。
  * 两个标记分源，不会互相置位，也不会在卡片上合并成同一个徽标。
  */
 export type TaskRouterAskBadge = {

@@ -4,8 +4,9 @@
 三条现场各一个场景，互不依赖，可单独跑：
 
   A  #100 型：直连长回合（>10 min）→ 期间卡片摘要不是转交口信 → 结算后有一条可读总结
-  B  #68  型：任务绑定会话里用户自己推一轮 → 提问卡作答 → turn_settled 带 out_of_band /
-             answered_question，任务在 running ↔ waiting_user 之间跟随
+  B  #68  型：任务绑定会话里用户自己推一轮 → 提问经统一待答（pending_asks，
+             source=session）作答 → turn_settled 带 out_of_band /
+             answered_question，任务在 running ↔ pending 之间跟随
   C  #106 型：长回合中途 kill -9（整棵进程树，模拟断电）→ 5 min 内出现 turn_interrupted
              与可见说明 → supervision=on 自动重试一轮并成功
 
@@ -184,43 +185,35 @@ class WSClient:
             pass
 
 
-def payload_questions(payload):
-    """提问卡的题干：直写 questions，或 adapter 原样透传的 input（JSON 字符串）。"""
-    raw = payload.get("questions")
-    if isinstance(raw, list):
-        return raw
-    text = payload.get("input")
-    if not isinstance(text, str) or not text.strip():
-        return []
-    try:
-        parsed = json.loads(text)
-    except json.JSONDecodeError:
-        return []
-    questions = parsed.get("questions") if isinstance(parsed, dict) else None
-    return questions if isinstance(questions, list) else []
+def answers_for(ask, preferred=("蓝鲸", "今天")):
+    """从提问待答（任务投影 questions）生成答案：每题选首选标签，没有首选就选第一项。
 
-
-def answers_for(activity, preferred=("蓝鲸", "今天")):
-    """从提问卡 payload 生成答案：每题选首选标签，没有首选就选第一项。"""
-    try:
-        payload = json.loads(activity.get("payload_json") or "{}")
-    except json.JSONDecodeError:
-        payload = {}
-    questions = payload_questions(payload if isinstance(payload, dict) else {})
+    G-WTQ 后提问真值 = pending_asks（kind=question），投影直接带 questions
+    （每题有 id=q_i 与 options[].label）；旧活动行的 payload_json 已退役。
+    """
     answers, labels = {}, []
-    for index, question in enumerate(questions):
+    for index, question in enumerate(ask.get("questions") or []):
+        if not isinstance(question, dict):
+            continue
+        qid = str(question.get("id") or f"q_{index}")
         options = [str((opt or {}).get("label") or "").strip()
                    for opt in (question.get("options") or []) if isinstance(opt, dict)]
         options = [opt for opt in options if opt]
         chosen = next((label for label in preferred if label in options), options[0] if options else "是")
-        answers[f"q_{index}"] = chosen
+        answers[qid] = chosen
         labels.append(chosen)
-    return answers, questions, labels
+    return answers, labels
 
 
 def waiting_questions(client, task_id):
-    return [a for a in client.activities(task_id)
-            if a.get("type") == "question" and a.get("status") == "waiting_user"]
+    """任务投影里 kind=question 的待答（旧 question 活动行已退役）。"""
+    return [a for a in client.pending_asks(task_id) if a.get("kind") == "question"]
+
+
+def ask_status(db, ask_id):
+    """pending_asks 真值行上的状态：delivered=答案已送回会话 tool call。"""
+    row = db.query_one("SELECT status FROM pending_asks WHERE id = ?", (ask_id,))
+    return str((row or {}).get("status") or "")
 
 
 # ── A / #100 型 ──────────────────────────────────────────────────────────────
@@ -229,7 +222,7 @@ def waiting_questions(client, task_id):
 def scenario_a(client, db, opts):
     started = time.time()
     task_id = client.create_task("W5-A 直连长回合")
-    client.post_activity(task_id, A_PROMPT, choice="disabled")
+    client.post_message(task_id, A_PROMPT, choice="disabled")
     evidence = {"task_id": task_id, "prompt_ticks": 13}
     wait_for(lambda: client.task(task_id), lambda t: (t or {}).get("status") == "running",
              180, "task running (A)")
@@ -248,8 +241,9 @@ def scenario_a(client, db, opts):
              for s in samples)
 
     # 回合结束后先拿兜底摘要，再等 Router 的结算回合（预算 300s）。
+    # G-WTQ：「这一轮已经回了话」的任务头是 pending（待审核）；paused 已退役。
     task = wait_for(lambda: client.task(task_id),
-                    lambda t: (t or {}).get("status") not in ("running", "pending", "paused"),
+                    lambda t: (t or {}).get("status") == "pending",
                     SETTLE_TIMEOUT + 900, "long turn finished (A)")
     elapsed = time.time() - started
     evidence["turn_seconds"] = round(elapsed)
@@ -294,9 +288,9 @@ def scenario_a(client, db, opts):
 def scenario_b(client, db, opts):
     started = time.time()
     task_id = client.create_task("W5-B 会话跟进")
-    client.post_activity(task_id, B_SEED, choice="disabled")
+    client.post_message(task_id, B_SEED, choice="disabled")
     task = wait_for(lambda: client.task(task_id),
-                    lambda t: (t or {}).get("status") == "waiting_user" and (t or {}).get("main_session_key"),
+                    lambda t: (t or {}).get("status") == "pending" and (t or {}).get("main_session_key"),
                     SETTLE_TIMEOUT, "seed turn done + main session (B)")
     session_key = task.get("main_session_key") or ""
     summary_before = task.get("result_summary") or ""
@@ -315,43 +309,45 @@ def scenario_b(client, db, opts):
         evidence["status_during"] = running.get("status")
 
         answered, labels, cards = 0, [], 0
-        done_cards = set()
+        done_asks = set()
         deadline = time.time() + 600
         while time.time() < deadline and answered < 2:
             pending = [a for a in waiting_questions(client, task_id)
-                       if a.get("id") not in done_cards]
+                       if a.get("id") not in done_asks]
             if not pending:
                 time.sleep(POLL)
                 continue
             cards += 1
             card = pending[-1]
-            done_cards.add(card.get("id"))
-            answers, questions, chosen = answers_for(card)
+            done_asks.add(card.get("id"))
+            answers, chosen = answers_for(card)
             if not answers:
-                raise RuntimeError(f"提问卡没有 questions：{clip(card.get('payload_json') or '', 400)}")
-            ws.send("session.answer_question", {
-                "root_id": opts.root, "session_key": session_key, "agent": "claude",
-                "tool_use_id": card.get("tool_use_id") or "", "answers": answers,
-            })
+                raise RuntimeError(f"提问待答没有 questions：{clip(json.dumps(card.get('questions') or [], ensure_ascii=False), 400)}")
+            # 作答走统一 answer 端点（G-WTQ）：服务端把答案送回会话里等待的
+            # tool call；旧 WS session.answer_question 与 question 活动行已退役。
+            answered_ask = client.answer_pending_ask(task_id, card["id"], "answer", answers=answers)
+            evidence.setdefault("answered_asks", []).append(
+                {"id": card["id"], "ask_status": answered_ask.get("status")}
+            )
             answered += len(answers)
             labels.extend(chosen)
 
-            def card_row(card_id=card.get("id")):
-                rows = [a for a in client.activities(task_id) if a.get("id") == card_id]
-                return rows[0] if rows else None
+            def ask_closed(ask_id=card["id"]):
+                status = ask_status(db, ask_id)
+                return status in ("delivered", "cancelled", "expired", "failed", "invalidated")
 
-            wait_for(card_row, lambda row: row is not None and row.get("status") in ("completed", "cancelled"),
+            wait_for(lambda: ask_closed(), lambda ok: ok,
                      120, f"answer accepted for {card.get('id')}")
         evidence.update({"answered": answered, "labels": labels, "answer_cards": cards})
 
         # 先等这一轮真的结算：种子回合的 Router 决策可能还在飞，任务状态可能被它
-        # 提前翻回 waiting_user，直接等状态会误以为本回合已经结束。
+        # 提前翻回 pending，直接等状态会误以为本回合已经结束。
         wait_for(lambda: [e for e in events(db, task_id, "turn_settled")
                           if parse_ts(e["created_at"]) >= ws_sent_at - 2],
                  lambda rows: bool(rows), SETTLE_TIMEOUT, "WS turn settled (B)")
         final = wait_for(lambda: client.task(task_id),
-                         lambda t: (t or {}).get("status") == "waiting_user", SETTLE_TIMEOUT,
-                         "task back to waiting_user (B)")
+                         lambda t: (t or {}).get("status") == "pending", SETTLE_TIMEOUT,
+                         "task back to pending (B)")
         evidence["status_after"] = final.get("status")
     finally:
         ws.close()
@@ -408,9 +404,10 @@ def scenario_b(client, db, opts):
 
     flagged = any(p.get("out_of_band") and p.get("answered_question") for p in flags)
     b1 = evidence.get("status_during") == "running"
-    b2 = evidence["answered"] >= 2 and len([
-        a for a in client.activities(task_id) if a.get("type") == "user_answer"
-    ]) >= 1
+    # 第二次提问也被作答（不是伪造终态）：每次作答的 pending_asks 真值行都到了
+    # delivered（答案送回会话 tool call 的确认终态）。
+    ask_statuses = [ask_status(db, item["id"]) for item in evidence.get("answered_asks") or []]
+    b2 = evidence["answered"] >= 2 and bool(ask_statuses) and all(s == "delivered" for s in ask_statuses)
     p = result(
         "B", b1 and b2 and flagged and reason is None and summary.get("tied"),
         evidence, int((time.time() - started) * 1000),

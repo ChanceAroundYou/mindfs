@@ -54,8 +54,8 @@ test("run-timeline-drill-in", async () => {
     nodeRuns: [
       {
         id: "nr-1",
-        run_id: "run-1",
-        node_id: "n1",
+        runflow_id: "run-1",
+        graph_node_id: "n1",
         status: "success",
         agent: "claude",
         model: "opus",
@@ -67,8 +67,8 @@ test("run-timeline-drill-in", async () => {
       },
       {
         id: "nr-2",
-        run_id: "run-1",
-        node_id: "n2",
+        runflow_id: "run-1",
+        graph_node_id: "n2",
         status: "fail",
         error: "超时",
       },
@@ -92,7 +92,7 @@ test("run-timeline-drill-in", async () => {
 
   // 失败节点没有 session_key 时不得出现跳转按钮（避免点进去 404）。
   const noSessionHtml = renderTimeline({
-    nodeRuns: [{ id: "nr-3", node_id: "n9", status: "running" }],
+    nodeRuns: [{ id: "nr-3", graph_node_id: "n9", status: "running" }],
     onOpenSession: () => {},
   });
   assert.doesNotMatch(noSessionHtml, /open-session-nr-3/, "node without session_key must not render a session button");
@@ -104,7 +104,7 @@ test("run-timeline-drill-in", async () => {
 
   // Unknown 是「无法判定」，运行视图不得把它画成成功。
   const unknownHtml = renderTimeline({
-    nodeRuns: [{ id: "nr-unknown", node_id: "n4", status: "unknown", output: { outcome: "unknown" } }],
+    nodeRuns: [{ id: "nr-unknown", graph_node_id: "n4", status: "unknown", output: { outcome: "unknown" } }],
   });
   assert.match(unknownHtml, /data-status="unknown"/, "unknown node run must keep its own status");
   assert.doesNotMatch(unknownHtml, /data-status="success"/, "unknown must never be rendered as success");
@@ -156,7 +156,7 @@ test("任务详情面板只挂一条对话流，且保留运行视图入口", ()
   // 但直连本身就是一种节点：按节点行展示并打开任务主会话，不写提示文案。
   // 引擎门槛在取数 hook（.ts）里：视图层不 import services。
   assert.match(hook, /engine\?\.engine === "workflow"/);
-  assert.match(hook, /workflow_run_id/);
+  assert.match(hook, /engine\.runflow_id/);
   assert.match(entry, /if \(!runId\) \{/);
   assert.match(entry, /fallbackSessionKey/);
   assert.match(entry, /data-testid="direct-node-run"/);

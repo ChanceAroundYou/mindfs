@@ -121,9 +121,9 @@ test("the review hook revalidates the subset and applies exactly once", () => {
   const review = read("src/components/task/useWorkflowAuthoringReview.ts");
   assert.match(review, /resolveWorkflowSelection\(/, "subset comes from the pure selection rules");
   assert.match(review, /reviewWorkflowDraftPatch\(/, "Draft subsets are revalidated on the server");
-  assert.match(review, /reviewWorkflowRunPatch\(/, "Run subsets are revalidated on the server");
   assert.match(review, /applyWorkflowDraftPatch\(/, "Draft apply uses the existing typed CAS endpoint");
-  assert.match(review, /applyWorkflowRunPatch\(/, "Run apply uses the existing typed CAS endpoint");
+  // Runflow 编辑只有一条保存路径（PUT /api/tasks/{id}/runflow），没有提案阶段：
+  assert.doesNotMatch(review, /RunPatch\(/, "no Run proposal stage remains");
   assert.match(review, /busyRef\.current/, "duplicate clicks cannot start a second apply");
   assert.doesNotMatch(review, /\bretry\(|\brebase\(|setInterval/, "conflicts are never retried automatically");
   assert.match(review, /status !== "ready"/, "only a server-ready proposal can start applying");
@@ -132,14 +132,14 @@ test("the review hook revalidates the subset and applies exactly once", () => {
 
 test("the patch services expose subset review with server dry-run", () => {
   const service = read("src/services/task/workflowDraft.ts");
-  for (const name of ["reviewWorkflowDraftPatch", "reviewWorkflowRunPatch", "applyWorkflowRunPatch"]) {
+  for (const name of ["reviewWorkflowDraftPatch", "applyWorkflowDraftPatch"]) {
     assert.match(service, new RegExp(`export async function ${name}\\(`), `${name} is exported`);
   }
+  // Runflow 不走草稿补丁面：validate-before-apply 与 run patch apply 都已移除。
+  assert.doesNotMatch(service, /runflow\/patch|runflow\/authoring/, "no Runflow patch/proposal endpoints remain");
   const reviewDraft = service.match(/export async function reviewWorkflowDraftPatch[\s\S]*?\n}/)?.[0] || "";
   assert.match(reviewDraft, /patch\/validate/, "review reuses the server validate endpoint");
   assert.match(service, /export type WorkflowPatchReview = \{[\s\S]*?dry_run\?: WorkflowDryRunPayload;/, "review carries the server dry-run result");
-  const runApply = service.match(/export async function applyWorkflowRunPatch[\s\S]*?\n}/)?.[0] || "";
-  assert.match(runApply, /workflow-run\/patch\/apply/, "Run apply reuses the existing CAS endpoint");
 });
 
 test("the draft editor wires generation and review without a second graph truth", () => {

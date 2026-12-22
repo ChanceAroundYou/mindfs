@@ -131,50 +131,6 @@ func TestWorkflowAuthoringRejectsUnsafaeAgentOutputWithoutWriting(t *testing.T) 
 	}
 }
 
-func TestWorkflowAuthoringRunScopeKeepsFrozenGraphAndRevision(t *testing.T) {
-	output := `{"summary":"Add future node","base_revision":"1","operations":[{"id":"op","op":"add_node","node":{"id":"future","kind":"notify","params":{"message":"later"}}}]}`
-	h, svc, rootID := authoringHandler(t, func(workflowAuthoringRequest) (string, error) { return output, nil })
-	detail, err := svc.CreateTask(context.Background(), kanban.CreateTaskInput{RootID: rootID})
-	if err != nil {
-		t.Fatal(err)
-	}
-	store, err := svc.TaskStoreForRoot(rootID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	graph := kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{
-		{ID: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "do"}},
-		{ID: "b", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "next"}},
-	}, Edges: []kanban.WorkflowEdge{{From: "a", To: "b"}}}
-	run := &kanban.WorkflowRun{ID: "run-author", TaskID: detail.Task.ID, Revision: 1, Graph: graph,
-		NodeStates:  map[string]string{"a": kanban.NodeRunSuccess},
-		NodeOutputs: map[string]map[string]any{"a": {"done": true}}, SelectedRoutes: map[string]string{}, LoopState: map[string]*kanban.LoopState{}, LoopExitExpr: map[string]string{}}
-	if err := store.CreateWorkflowRunAndSetEngine(context.Background(), run); err != nil {
-		t.Fatal(err)
-	}
-	base := "/api/tasks/" + detail.Task.ID + "/workflow-run/authoring/proposals?root_id=" + rootID
-	rec := doReq(t, h, http.MethodPost, base, `{"base_revision":"1","instruction":"add a later notify","agent":"claude"}`)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("run generate status=%d body=%s", rec.Code, rec.Body.String())
-	}
-	body := decodeBody(t, rec)
-	if body["dry_run"] == nil || len(body["diff"].(map[string]any)["operations"].([]any)) != 1 {
-		t.Fatalf("run proposal body = %s", rec.Body.String())
-	}
-	reloaded, err := store.WorkflowRunByID(context.Background(), run.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if reloaded.Revision != 1 || len(reloaded.Graph.Nodes) != 2 {
-		t.Fatalf("generation mutated run: revision=%d nodes=%d", reloaded.Revision, len(reloaded.Graph.Nodes))
-	}
-
-	rec = doReq(t, h, http.MethodPost, base, `{"base_revision":"0","instruction":"add","agent":"claude"}`)
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("stale run request status=%d body=%s", rec.Code, rec.Body.String())
-	}
-}
-
 func TestWorkflowAuthoringRejectsOversizedRequest(t *testing.T) {
 	h, _, _ := authoringHandler(t, func(workflowAuthoringRequest) (string, error) { return authoringAddNotify, nil })
 	doReq(t, h, http.MethodPost, "/api/workflows", `{"workflow_id":"big-wf","author":"user","graph":`+wfGraphJSON+`}`)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // 监管动作的应用端（S2）。两个动作都必须幂等：运行期事件回合走「先写效果、
@@ -14,11 +15,11 @@ import (
 // ActivityNodeRetrier 是「重试失败节点」端口。Service 实现它；nil 时动作明确
 // 失败而不是假装成功。
 type ActivityNodeRetrier interface {
-	RetryFailedWorkflowNode(ctx context.Context, rootID, taskID, nodeRunID, reason string) (NodeRun, error)
+	RetryFailedWorkflowNode(ctx context.Context, rootID, taskID, runflowNodeID, reason string) (RunflowNode, error)
 }
 
 type ActivityNodeSessionRetrier interface {
-	RetryFailedWorkflowNodeWithSession(ctx context.Context, rootID, taskID, nodeRunID, reason, sessionMode, sessionKey string) (NodeRun, error)
+	RetryFailedWorkflowNodeWithSession(ctx context.Context, rootID, taskID, runflowNodeID, reason, sessionMode, sessionKey string) (RunflowNode, error)
 }
 
 // SetNodeRetrier 装配监管重试端口。装配期调用一次。
@@ -31,7 +32,7 @@ func (s *ActivityService) SetNodeRetrier(r ActivityNodeRetrier) {
 // ActivityRunResumer 是「唤醒停住的 Run」端口（S3）。Service 实现它：唤醒走
 // 既有的 single-flight 入口，driver 重算 ready 节点，没有可推进的节点时无事发生。
 type ActivityRunResumer interface {
-	WakeWorkflowRun(ctx context.Context, rootID, taskID, cause string) error
+	WakeRunflow(ctx context.Context, rootID, taskID, cause string) error
 }
 
 // ActivityTaskMover 是暂停/恢复端口：执行层先停活、任务层再落状态都由
@@ -48,12 +49,12 @@ func (s *ActivityService) SetTaskMover(m ActivityTaskMover) {
 	}
 }
 
-// ActivityRunCanceller 是取消三档端口。取消会停 driver、结算回复行、清工作区
-// 归属，都在 Service 上，ActivityService 只表达「该取消什么」。
+// ActivityRunCanceller 是取消两档端口（节点级与 Run 级）。取消会停 driver、结算回复行、清工作区
+// 归属，都在 Service 上，ActivityService 只表达「该取消什么」。任务级取消属
+// 用户面控制，不是 Router 动作（G-WTQ 删除 cancel_task）。
 type ActivityRunCanceller interface {
-	CancelWorkflowNodeForRouter(ctx context.Context, rootID, taskID, nodeRunID, reason string) error
-	CancelWorkflowRunForRouter(ctx context.Context, rootID, taskID, reason string) error
-	CancelTaskForRouter(ctx context.Context, rootID, taskID, reason string) error
+	CancelWorkflowNodeForRouter(ctx context.Context, rootID, taskID, runflowNodeID, reason string) error
+	CancelRunflowForRouter(ctx context.Context, rootID, taskID, reason string) error
 }
 
 // SetRunCanceller 装配取消端口。装配期调用一次。
@@ -69,20 +70,19 @@ func (s *ActivityService) SetRunResumer(r ActivityRunResumer) {
 }
 
 func (s *ActivityService) applyRouteResumeRun(ctx context.Context, decision *RouterDecision, action RouterAction) error {
-	// paused 任务必须先补回被暂停打断的 attempt；Service.Resume 负责这一步。
-	// 非 paused 的停住 Run 仍走原来的唤醒语义（也保住单测里的唤醒端口）。
-	if s.taskMover != nil && s.tasks != nil {
-		if task, err := s.tasks.GetTask(ctx, decision.TaskID); err == nil && task.Status == StatusPaused {
-			if _, err := s.taskMover.Resume(ctx, MoveInput{RootID: decision.RootID, TaskID: decision.TaskID, Reason: supervisionResumeReason}); err != nil {
-				return fmt.Errorf("resume run: %w", err)
-			}
-			return nil
+	if action.NodeID != "" {
+		r, ok := s.runResumer.(interface {
+			ResumeSelectedNode(context.Context, string, string, RouterAction) error
+		})
+		if !ok {
+			return errors.New("resume_node unavailable")
 		}
+		return r.ResumeSelectedNode(ctx, decision.RootID, decision.TaskID, action)
 	}
 	if s.runResumer == nil {
 		return errors.New("resume_run is not available: run resumer not configured")
 	}
-	if err := s.runResumer.WakeWorkflowRun(ctx, decision.RootID, decision.TaskID, supervisionResumeReason); err != nil {
+	if err := s.runResumer.WakeRunflow(ctx, decision.RootID, decision.TaskID, supervisionResumeReason); err != nil {
 		return fmt.Errorf("resume run: %w", err)
 	}
 	return nil
@@ -90,26 +90,23 @@ func (s *ActivityService) applyRouteResumeRun(ctx context.Context, decision *Rou
 
 // applyRouteEscalate 把「机器停手」交给用户：一条可见系统说明 + 任务放回
 // waiting_user。**不取消 Run** —— 用户裁定（B8-2）由用户接手，而不是替他把
-// 正在跑的东西砍掉。effect ID 由决策 + seq 确定，重放只会命中同一行。
+// 正在跑的东西砍掉。effect ID 由决策 + seq 确定，重放只会命中同一事件。
 func (s *ActivityService) applyRouteEscalate(ctx context.Context, decision *RouterDecision, task Task, action RouterAction) error {
 	body := strings.TrimSpace(action.Body)
 	if body == "" {
 		return errors.New("escalate summary required")
 	}
-	activity := &TaskActivity{
-		ID:     "route-escalate:" + decision.ID + ":" + strconv.Itoa(action.Seq),
-		TaskID: decision.TaskID, RootID: task.RootID,
-		Type: ActivityTypeAttention, Author: "system", Role: "system",
-		Status: ActivityStatusCompleted,
-		// 把决定权交回用户：需要人接手，标 warning，并且必须出卡片。
+	// 把决定权交回用户：需要人接手，标 warning。
+	if _, err := s.applyVisibleSystemNote(ctx, routerNote{
+		ID:       "route-escalate:" + decision.ID + ":" + strconv.Itoa(action.Seq),
+		TaskID:   decision.TaskID,
+		Body:     body,
 		Severity: ActivitySeverityWarning,
 		Class:    ActivityClassNeedsYou,
-		Body:     body,
-	}
-	if _, err := s.applyVisibleSystemRow(ctx, activity); err != nil {
+	}); err != nil {
 		return err
 	}
-	return s.parkTaskWaitingUser(ctx, decision.TaskID)
+	return s.parkTaskPending(ctx, decision.TaskID)
 }
 
 // applyRouteCancelNode 取消一个节点。取消保留 worktree 与会话，下游按跳过语义
@@ -118,13 +115,13 @@ func (s *ActivityService) applyRouteCancelNode(ctx context.Context, decision *Ro
 	if s.runCanceller == nil {
 		return errors.New("cancel_node is not available: run canceller not configured")
 	}
-	nodeRunID := strings.TrimSpace(action.NodeRunID)
-	if nodeRunID == "" {
+	runflowNodeID := strings.TrimSpace(action.RunflowNodeID)
+	if runflowNodeID == "" {
 		return errors.New("cancel_node: node_run_id required")
 	}
 	nodeID := strings.TrimSpace(action.Reason)
-	if err := s.runCanceller.CancelWorkflowNodeForRouter(ctx, decision.RootID, decision.TaskID, nodeRunID, cancelReasonOf(action)); err != nil {
-		return fmt.Errorf("cancel node %s: %w", nodeRunID, err)
+	if err := s.runCanceller.CancelWorkflowNodeForRouter(ctx, decision.RootID, decision.TaskID, runflowNodeID, cancelReasonOf(action)); err != nil {
+		return fmt.Errorf("cancel node %s: %w", runflowNodeID, err)
 	}
 	return s.noteCancel(ctx, decision, task, action, "节点 "+nodeID)
 }
@@ -135,7 +132,7 @@ func (s *ActivityService) applyRouteCancelRun(ctx context.Context, decision *Rou
 		if s.runCanceller == nil {
 			return errors.New("cancel_run is not available: task mover not configured")
 		}
-		if err := s.runCanceller.CancelWorkflowRunForRouter(ctx, decision.RootID, decision.TaskID, cancelReasonOf(action)); err != nil {
+		if err := s.runCanceller.CancelRunflowForRouter(ctx, decision.RootID, decision.TaskID, cancelReasonOf(action)); err != nil {
 			return fmt.Errorf("cancel run: %w", err)
 		}
 		return s.notePause(ctx, decision, task, action, "本轮执行")
@@ -146,12 +143,9 @@ func (s *ActivityService) applyRouteCancelRun(ctx context.Context, decision *Rou
 	return s.notePause(ctx, decision, task, action, "本轮执行")
 }
 
-// applyRoutePauseRun / applyRoutePauseTask 都落到 Service.Pause：先打断执行层，
-// 再写 paused。run 与 task 在对话模型里是同一轮执行，两个名字只为兼容旧提示。
-func (s *ActivityService) applyRoutePauseRun(ctx context.Context, decision *RouterDecision, task Task, action RouterAction) error {
-	return s.applyRoutePauseTask(ctx, decision, task, action)
-}
-
+// applyRoutePauseTask 暂停任务：Service.Pause 先打断执行层，再写 paused。
+// pause_task 是中间态，用户或 resume_runflow 可恢复（G-WTQ 删除 pause_run，
+// run 与 task 在对话模型里是同一轮执行，只保留 pause_task 一个名字）。
 func (s *ActivityService) applyRoutePauseTask(ctx context.Context, decision *RouterDecision, task Task, action RouterAction) error {
 	if s.taskMover == nil {
 		return errors.New("pause_task is not available: task mover not configured")
@@ -162,57 +156,30 @@ func (s *ActivityService) applyRoutePauseTask(ctx context.Context, decision *Rou
 	return s.notePause(ctx, decision, task, action, "任务执行")
 }
 
-func (s *ActivityService) applyRouteResumeTask(ctx context.Context, decision *RouterDecision, action RouterAction) error {
-	if s.taskMover == nil {
-		return errors.New("resume_task is not available: task mover not configured")
-	}
-	if _, err := s.taskMover.Resume(ctx, MoveInput{RootID: decision.RootID, TaskID: decision.TaskID, Reason: supervisionResumeReason}); err != nil {
-		return fmt.Errorf("resume task: %w", err)
-	}
-	return nil
-}
-
-// applyRouteCancelTask 把任务收成 cancelled（终态）。
-func (s *ActivityService) applyRouteCancelTask(ctx context.Context, decision *RouterDecision, task Task, action RouterAction) error {
-	if s.runCanceller == nil {
-		return errors.New("cancel_task is not available: run canceller not configured")
-	}
-	if err := s.runCanceller.CancelTaskForRouter(ctx, decision.RootID, decision.TaskID, cancelReasonOf(action)); err != nil {
-		return fmt.Errorf("cancel task: %w", err)
-	}
-	return s.noteCancel(ctx, decision, task, action, "任务")
-}
-
-// notePause 把暂停原因落成一条用户可见的系统行（paused 是中间态，提示可 resume）。
+// notePause 把暂停原因落成一条用户可见的系统说明（paused 是中间态，提示可 resume）。
 func (s *ActivityService) notePause(ctx context.Context, decision *RouterDecision, task Task, action RouterAction, target string) error {
-	activity := &TaskActivity{
-		ID:     "route-pause:" + decision.ID + ":" + strconv.Itoa(action.Seq),
-		TaskID: decision.TaskID, RootID: task.RootID,
-		Type: ActivityTypeAttention, Author: "system", Role: "system",
-		Status: ActivityStatusCompleted,
-		Class:  ActivityClassDiagnostic,
-		Body:   "已暂停" + target + "；发送消息或 resume 可继续。",
-	}
-	_, err := s.applyVisibleSystemRow(ctx, activity)
+	_, err := s.applyVisibleSystemNote(ctx, routerNote{
+		ID:       "route-pause:" + decision.ID + ":" + strconv.Itoa(action.Seq),
+		TaskID:   decision.TaskID,
+		Body:     "已暂停" + target + "；发送消息或 resume 可继续。",
+		Class:    ActivityClassDiagnostic,
+	})
 	return err
 }
 
-// noteCancel 把取消原因落成一条用户可见的系统行。effect ID 由决策 + seq 确定，
-// 重放只会命中同一行。
+// noteCancel 把取消原因落成一条用户可见的系统说明。effect ID 由决策 + seq 确定，
+// 重放只会命中同一事件。
 func (s *ActivityService) noteCancel(ctx context.Context, decision *RouterDecision, task Task, action RouterAction, target string) error {
 	body := "已取消" + target
 	if reason := cancelReasonOf(action); reason != "" {
 		body += "：" + reason
 	}
-	activity := &TaskActivity{
-		ID:     "route-cancel:" + decision.ID + ":" + strconv.Itoa(action.Seq),
-		TaskID: decision.TaskID, RootID: task.RootID,
-		Type: ActivityTypeAttention, Author: "system", Role: "system",
-		Status: ActivityStatusCompleted,
-		Class:  ActivityClassDiagnostic,
-		Body:   body,
-	}
-	_, err := s.applyVisibleSystemRow(ctx, activity)
+	_, err := s.applyVisibleSystemNote(ctx, routerNote{
+		ID:       "route-cancel:" + decision.ID + ":" + strconv.Itoa(action.Seq),
+		TaskID:   decision.TaskID,
+		Body:     body,
+		Class:    ActivityClassDiagnostic,
+	})
 	return err
 }
 
@@ -221,62 +188,88 @@ func cancelReasonOf(action RouterAction) string {
 	return truncateRouterText(strings.TrimSpace(action.Body), supervisionSummaryLimit)
 }
 
-// applyVisibleSystemRow 落一条用户可见的系统行；返回是否真的新建。运行期动作
-// 的 effect ID 是确定的，InsertOrIgnore 让重放变成同一行的空操作。
-func (s *ActivityService) applyVisibleSystemRow(ctx context.Context, activity *TaskActivity) (bool, error) {
-	if activity == nil {
-		return false, errors.New("activity required")
-	}
-	created, err := s.activities.InsertOrIgnore(ctx, activity)
-	if err != nil {
-		return false, err
-	}
-	if created {
-		s.broadcastCreated(activity)
-	}
-	return created, nil
+// routerNote 是一条用户可见的 Router 系统说明。task_activities 退役后（计划 5.1），
+// 这类说明落 task_events 结构化事件：确定性事件 ID 去重，载荷带正文与紧急度；
+// 不再写活动行、也不再播 activity 帧 —— 任务时间线（任务详情的 events）是
+// 可见载体，状态变化本身仍由各自的真值表与推送承担。
+type routerNote struct {
+	ID       string // 确定性事件 ID（决策 + seq 派生），重放命中同一事件
+	TaskID   string
+	Body     string
+	Severity string
+	Class    string
 }
 
-// parkTaskWaitingUser 把仍停在执行/失败态的任务放回待审核；已是待审核、终态
+// applyVisibleSystemNote 落一条用户可见的系统说明；返回是否真的新建。运行期
+// 动作的 effect ID 是确定的，AddEventOnce 让重放变成同一事件的空操作。
+func (s *ActivityService) applyVisibleSystemNote(ctx context.Context, note routerNote) (bool, error) {
+	if s.tasks == nil {
+		return false, nil
+	}
+	payload := map[string]any{"notice_id": note.ID, "body": note.Body}
+	if note.Severity != "" {
+		payload["severity"] = note.Severity
+	}
+	if note.Class != "" {
+		payload["class"] = note.Class
+	}
+	return s.tasks.AddEventOnce(ctx, TaskEvent{
+		ID:        note.ID,
+		TaskID:    note.TaskID,
+		Type:      TaskEventRouterNote,
+		Payload:   eventPayload(payload),
+		CreatedAt: time.Now().UTC(),
+	})
+}
+
+// parkTaskPending 把仍停在执行/失败态的任务放回 pending（待处理）；已是 pending、终态
 // 或暂停的任务不改（暂停是操作员状态）。
-func (s *ActivityService) parkTaskWaitingUser(ctx context.Context, taskID string) error {
+func (s *ActivityService) parkTaskPending(ctx context.Context, taskID string) error {
 	task, err := s.tasks.GetTask(ctx, taskID)
 	if err != nil {
 		return err
 	}
 	switch task.Status {
-	case StatusWaitingUser, StatusCancelled, StatusSuccess, StatusPaused:
+	case StatusPending, StatusCancelled, StatusSuccess:
 		return nil
 	}
-	return s.tasks.UpdateTaskStatus(ctx, taskID, StatusWaitingUser, false)
+	return s.tasks.UpdateTaskStatus(ctx, taskID, StatusPending, false)
 }
 
 func (s *ActivityService) applyRouteRetryNode(ctx context.Context, decision *RouterDecision, action RouterAction) error {
 	if s.nodeRetrier == nil {
 		return errors.New("retry_node is not available: node retrier not configured")
 	}
-	nodeRunID := strings.TrimSpace(action.NodeRunID)
-	if nodeRunID == "" {
+	runflowNodeID := strings.TrimSpace(action.RunflowNodeID)
+	if runflowNodeID == "" {
 		return errors.New("retry_node: node_run_id required")
 	}
 	// 账本 reason 固定为 supervisor_retry：它是「谁发起的重试」这一维度的枚举，
 	// 模型的解释留在 decision.Actions 里（actions_json 本身就是审计记录）。
 	sessionMode := strings.TrimSpace(action.SessionMode)
-	if sessionMode == "" {
-		sessionMode = RouterSessionModeNew
+
+	if action.Reopen {
+		retrier, ok := s.nodeRetrier.(interface {
+			ReopenWorkflowNode(context.Context, string, string, string, string, string) (RunflowNode, error)
+		})
+		if !ok {
+			return errors.New("reopen unavailable")
+		}
+		_, err := retrier.ReopenWorkflowNode(ctx, decision.RootID, decision.TaskID, runflowNodeID, sessionMode, action.BoundSessionKey)
+		return err
 	}
-	if sessionMode == RouterSessionModeContinue {
+	if sessionMode != "" {
 		retrier, ok := s.nodeRetrier.(ActivityNodeSessionRetrier)
 		if !ok {
-			return errors.New("retry_node continue mode is unavailable: session-aware retrier not configured")
+			return errors.New("retry_node explicit session mode is unavailable: session-aware retrier not configured")
 		}
-		if _, err := retrier.RetryFailedWorkflowNodeWithSession(ctx, decision.RootID, decision.TaskID, nodeRunID, supervisionRetryReason, sessionMode, action.BoundSessionKey); err != nil {
-			return fmt.Errorf("retry node %s: %w", nodeRunID, err)
+		if _, err := retrier.RetryFailedWorkflowNodeWithSession(ctx, decision.RootID, decision.TaskID, runflowNodeID, supervisionRetryReason, sessionMode, action.BoundSessionKey); err != nil {
+			return fmt.Errorf("retry node %s: %w", runflowNodeID, err)
 		}
 		return nil
 	}
-	if _, err := s.nodeRetrier.RetryFailedWorkflowNode(ctx, decision.RootID, decision.TaskID, nodeRunID, supervisionRetryReason); err != nil {
-		return fmt.Errorf("retry node %s: %w", nodeRunID, err)
+	if _, err := s.nodeRetrier.RetryFailedWorkflowNode(ctx, decision.RootID, decision.TaskID, runflowNodeID, supervisionRetryReason); err != nil {
+		return fmt.Errorf("retry node %s: %w", runflowNodeID, err)
 	}
 	return nil
 }
@@ -295,31 +288,22 @@ func notifySeverity(raw string) string {
 }
 
 // applyRouteNotifyUser 落一条可见的系统说明。effect ID 由决策 + seq 确定，
-// InsertOrIgnore 保证重放只会命中同一行。
+// AddEventOnce 保证重放只会命中同一事件。
 func (s *ActivityService) applyRouteNotifyUser(ctx context.Context, decision *RouterDecision, task Task, action RouterAction) error {
 	body := strings.TrimSpace(action.Body)
 	if body == "" {
 		return errors.New("notify_user body required")
 	}
-	act := &TaskActivity{
-		ID:     "route-notify:" + decision.ID + ":" + strconv.Itoa(action.Seq),
-		TaskID: decision.TaskID, RootID: task.RootID,
-		Type: ActivityTypeAttention, Author: "system", Role: "system",
-		Status: ActivityStatusCompleted,
-		// 紧急程度由 Router 决策时指定；旧决策没有这一项，按 info 处理。
-		// notify_user 是 Router 主动要求用户看的内容，属 needs_you 层。
+	// 紧急程度由 Router 决策时指定；旧决策没有这一项，按 info 处理。
+	// notify_user 是 Router 主动要求用户看的内容，属 needs_you 层。
+	_, err := s.applyVisibleSystemNote(ctx, routerNote{
+		ID:       "route-notify:" + decision.ID + ":" + strconv.Itoa(action.Seq),
+		TaskID:   decision.TaskID,
+		Body:     body,
 		Severity: notifySeverity(action.Severity),
 		Class:    ActivityClassNeedsYou,
-		Body:     body,
-	}
-	created, err := s.activities.InsertOrIgnore(ctx, act)
-	if err != nil {
-		return err
-	}
-	if created && s.broadcaster != nil {
-		s.broadcaster.ActivityCreated(act)
-	}
-	return nil
+	})
+	return err
 }
 
 // recordRejectedInspectionAction 把巡检回合里被闸门拒掉的动作折成一条可见系统
@@ -334,29 +318,20 @@ func (s *ActivityService) recordRejectedInspectionAction(
 	task Task,
 	action RouterAction,
 ) error {
-	if s == nil || s.activities == nil || decision == nil {
+	if s == nil || s.tasks == nil || decision == nil {
 		return errors.New("activity service not configured")
 	}
 	body := fmt.Sprintf("巡检回合未能执行 `%s`：这类动作需要一条用户留言作为来源（回复归属、证据与投递目标都绑在它上面），本轮是系统自己发现的现场，没有来源留言。需要推进请先在任务里说一句，或让 Router 用提问卡征得你的意见。", action.Kind)
-	act := &TaskActivity{
-		ID:     "route-rejected:" + decision.ID + ":" + strconv.Itoa(action.Seq),
-		TaskID: decision.TaskID, RootID: task.RootID,
-		Type: ActivityTypeAttention, Author: "system", Role: "system",
-		Status: ActivityStatusCompleted,
-		// 系统发现了问题却没权限动：这是自愈链上的诊断，不是任务失败，
-		// 也不该长期霸占卡片；详情页折在「诊断」里。
+	// 系统发现了问题却没权限动：这是自愈链上的诊断，不是任务失败，
+	// 也不该长期霸占卡片；详情页折在「诊断」里。
+	_, err := s.applyVisibleSystemNote(ctx, routerNote{
+		ID:       "route-rejected:" + decision.ID + ":" + strconv.Itoa(action.Seq),
+		TaskID:   decision.TaskID,
+		Body:     body,
 		Severity: ActivitySeverityWarning,
 		Class:    ActivityClassDiagnostic,
-		Body:     body,
-	}
-	created, err := s.activities.InsertOrIgnore(ctx, act)
-	if err != nil {
-		return err
-	}
-	if created {
-		s.broadcastCreated(act)
-	}
-	return nil
+	})
+	return err
 }
 
 // applyRouteRestoreNode 恢复一个节点：把 cancelled/unknown 状态改回 queued，
@@ -365,31 +340,13 @@ func (s *ActivityService) applyRouteRestoreNode(ctx context.Context, decision *R
 	if s.nodeRestorer == nil {
 		return errors.New("restore_node is not available: node restorer not configured")
 	}
-	nodeRunID := strings.TrimSpace(action.NodeRunID)
-	if nodeRunID == "" {
+	runflowNodeID := strings.TrimSpace(action.RunflowNodeID)
+	if runflowNodeID == "" {
 		return errors.New("restore_node: node_run_id required")
 	}
 	reason := strings.TrimSpace(action.Body)
 	if reason == "" {
 		reason = "router restore"
 	}
-	return s.nodeRestorer.RestoreWorkflowNodeForRouter(ctx, decision.RootID, decision.TaskID, nodeRunID, reason)
-}
-
-// applyRouteSetNodeStatus 消除节点上的临时状态：把 cancelled/unknown/fail 定到
-// 真实结论。与 restore 分开走是因为出路不同 —— restore 只会回到 queued 重排，
-// 活已经干完只是结论没记下来的节点需要定成 success 才能让下游继续。
-func (s *ActivityService) applyRouteSetNodeStatus(ctx context.Context, decision *RouterDecision, task Task, action RouterAction) error {
-	if s.nodeRestorer == nil {
-		return errors.New("set_node_status is not available: node status setter not configured")
-	}
-	nodeRunID := strings.TrimSpace(action.NodeRunID)
-	if nodeRunID == "" {
-		return errors.New("set_node_status: node_run_id required")
-	}
-	reason := strings.TrimSpace(action.Body)
-	if reason == "" {
-		return errors.New("set_node_status: reason required")
-	}
-	return s.nodeRestorer.SetNodeStatusForRouter(ctx, decision.RootID, decision.TaskID, nodeRunID, action.Status, reason)
+	return s.nodeRestorer.RestoreWorkflowNodeForRouter(ctx, decision.RootID, decision.TaskID, runflowNodeID, reason)
 }

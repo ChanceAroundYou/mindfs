@@ -13,7 +13,7 @@
 | 任务类型 | `Task` 没有 `Stages` 字段；新建任务只收一条用户留言（`CreateTaskInput.Input`）。 |
 | 执行 | 每一轮由 Router（`kanban.ActivityService`）决定：命中 workflow 就跑 `WorkflowRun`；`workflow_choice=disabled` 或没有可用 workflow 时走直连执行器 `AppContext.RunDirectActivity`，在任务主会话里跑一轮普通对话并回写一条 Agent 回复。 |
 | 收尾 | 也不再是"阶段"：`Service.runFinishTurn` 用固定提示词跑一轮普通对话，`Finishing` 是内存标记，不落任何阶段数据。 |
-| HTTP | `/api/tasks/{id}/comments` 与所有 `/stages*` 端点已删除；留言统一走 `POST /api/tasks/{id}/activities`。 |
+| HTTP | `/api/tasks/{id}/comments` 与所有 `/stages*` 端点已删除；留言统一走 `GET/POST /api/tasks/{id}/messages` 与 `DELETE /api/tasks/{id}/messages/{messageId}`，对话读取走 `GET /api/tasks/{id}/router-session/transcript`；旧 `/activities` 运行时端点已删除。 |
 | 前端 | 没有 `StageTemplate`、阶段编辑器/选项条、默认流水、推进/立即执行按钮；任务详情只有一条 `ConversationView`，卡片只有完成/暂停/继续/取消/收尾/删除。 |
 | 数据 | `task_stages_json`、`task_type`、`current_stage_index`、`stage_runs` 仅作为**冻结的审计证据**与一次性转换输入保留；生产路径不再读写（新任务写入固定值 `task_type='conversation'`）。 |
 

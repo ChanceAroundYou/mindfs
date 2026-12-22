@@ -36,12 +36,14 @@ func TestQueuedMessageRunsAfterTurnEnds(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
+		var err error
 		for i := 0; i < 100; i++ {
-			if err := os.RemoveAll(rootDir); err == nil {
+			if err = os.RemoveAll(rootDir); err == nil {
 				return
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
+		t.Errorf("测试根目录清理失败（%s）：%v", rootDir, err)
 	})
 	root, err := registry.Upsert(rootDir)
 	if err != nil {
@@ -52,6 +54,16 @@ func TestQueuedMessageRunsAfterTurnEnds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// 清理先把根摘出注册表，再删目录：第二轮的收尾 goroutine 会在 t.TempDir 删完之后
+	// 回查 root，路径没了就触发 removeMissingRoot → 注册表 Save，而 saveLocked 的
+	// MkdirAll 把临时目录连 registry.json 写回来 —— 于是本用例既留残留目录，
+	// 又让「RemoveAll 一次失败即红」的清理偶发失败（实测 -count=2 必现）。
+	// RemoveRoot 同时关掉会话库，后台写入随之停。
+	t.Cleanup(func() {
+		if _, err := app.RemoveRoot(rootDir); err != nil {
+			t.Logf("remove test root %s: %v", root.ID, err)
+		}
+	})
 	chat, err := manager.Create(context.Background(), session.CreateInput{Type: session.TypeChat, Agent: "codex", Model: "test-model"})
 	if err != nil {
 		t.Fatal(err)

@@ -15,7 +15,7 @@ import (
 // 把那个回调和进程内标记一起带走，任务从此永远停在 running。
 //
 // 判定口径（用户 2026-11-23 裁定）：超过 30 分钟的 OOB 标记一定是被重启带走
-// 的 —— 本进程启动后不会再认领同一轮；恢复成 waiting_user，并写一条没有来源
+// 的 —— 本进程启动后不会再认领同一轮；恢复成 pending，并写一条没有来源
 // 留言的 turn_interrupted，让巡检回合（C1）至少能向用户解释这一轮没了。
 
 const (
@@ -63,17 +63,17 @@ func (s *Service) restoreStaleOutOfBandTasks(ctx context.Context, store *TaskSto
 		// 人再推这一轮」成立，对本进程里仍在跑的慢回合不成立 —— 现场 #104
 		// 两次误判时块流都还在持续增长。此时**什么都不动**，尤其是不能清标记：
 		// 清掉之后回合结束时收尾代码找不到 OOB 归属，任务就再也回不到
-		// waiting_user，等于把一种卡死换成另一种。
+		// pending，等于把一种卡死换成另一种。
 		if s.sessionRunning(item.SessionKey) {
 			continue
 		}
-		// 先写事件、后改状态：反过来若崩在两步之间，任务已 waiting_user、事件
+		// 先写事件、后改状态：反过来若崩在两步之间，任务已 pending、事件
 		// 却没落，巡检与用户都看不到「这一轮为什么没了」。
 		if err := s.insertOutOfBandInterruptedEvent(ctx, router, store, task, item, now); err != nil {
 			log.Printf("[kanban/recover] out-of-band task %s event: %v", item.TaskID, err)
 			continue
 		}
-		if err := store.UpdateTaskStatus(ctx, item.TaskID, StatusWaitingUser, false); err != nil {
+		if err := store.UpdateTaskStatus(ctx, item.TaskID, StatusPending, false); err != nil {
 			log.Printf("[kanban/recover] out-of-band task %s status: %v", item.TaskID, err)
 			continue
 		}

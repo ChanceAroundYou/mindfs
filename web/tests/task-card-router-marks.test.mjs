@@ -8,9 +8,12 @@ import { taskRouterAskBadge } from "../src/components/task/routerAskModel.ts";
 
 // 任务卡上的两类 Router 来源标记：
 //   1. router_ask —— Router 自己派发的提问（session_key 为空的 waiting_user 卡）；
-//      会话 worker 透传的 ask 仍走 aux_flags.ask_user_waiting，两者来源分得开。
+//      会话 worker 透传的 ask 走统一待办 pending_asks（source=session），两者来源分得开。
 //      两者同时存在时只画第一个问号（worker ask），不在同一张卡上并排两个问号。
 //   2. latest_attention —— 最新一条提醒，按 severity（info/warning/error）着色。
+//
+// worker ask 的真值源是 pending_asks（G-WTQ 前的 aux_flags.ask_user_waiting 已退役），
+// 所以这里的「worker ask」输入一律用 pending_asks 里的 session/question 项。
 
 const baseTask = {
   id: "task-1",
@@ -56,11 +59,18 @@ test("router_ask 纯函数：缺失不产生角标，count 归一到 >=1，问�
 test("Router ask 与 worker ask 的徽标 key/文案/图标互不混用", () => {
   const workerLabel = translateNow("task.waitingUser");
   const routerLabel = translateNow("task.routerAskWaitingTitle", { question: "走哪个？" });
+  const workerAsk = {
+    id: "ask-1",
+    source: "session",
+    kind: "question",
+    created_at: "2026-11-25T09:30:00Z",
+    questions: [{ question: "用哪个分支？" }],
+  };
 
   // 只有 worker ask：不能出现 Router 的文案或圆圈图标。
   const workerOnly = cardHtml({
     ...baseTask,
-    aux_flags: { ask_user_waiting: true },
+    pending_asks: [workerAsk],
   });
   assert.ok(workerOnly.includes(workerLabel), "worker ask 用 task.waitingUser");
   assert.ok(!workerOnly.includes(routerLabel), "worker ask 不得冒充 Router ask");
@@ -79,7 +89,7 @@ test("Router ask 与 worker ask 的徽标 key/文案/图标互不混用", () => 
   // 卡片上不会并排两个红色问号。
   const both = cardHtml({
     ...baseTask,
-    aux_flags: { ask_user_waiting: true },
+    pending_asks: [workerAsk],
     router_ask: { count: 2, question: "走哪个？" },
   });
   assert.ok(both.includes(workerLabel), "保留第一个问号：worker ask");

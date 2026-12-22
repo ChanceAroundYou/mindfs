@@ -9,16 +9,14 @@ import (
 
 // W3 T2：把 Router 起草的 workflow **固化进目录**。
 //
-// 用户裁定：「发新的 / 改已有的 workflow 需要显式批准，项目级别、临时使用的可以
-// 自由生成，但是固化、提升到全局的 workflow 需要批准」。所以分两档：
+// 2026-12-19 计划执行口径：「保存抽象后的定义须绑定 revision 并经用户审批」。
+// Router 起源的可复用定义写入 —— 新条目、派生、原位编辑 —— 一律先落一张
+// 待批准卡，人在任务详情里批准后才真正写控制面；批准前目录不动。取代
+// 2026-12-12 的免批裁定（当时项目级新条目直接写目录）。
 //
-//   - 项目级**新**条目 → 直接落目录（草稿 + 发布），不需要人批准；
-//   - 全局条目、或**修改**目录里已有的条目 → 先落一张待批准卡，人在任务详情里
-//     批准后才真正写控制面。
-//
-// 批准必须是「批的就是看过的这一版」：请求里记下当时的草稿 revision，批准时按
-// 同一个 revision 做 CAS；期间草稿被人改过就拒绝（ErrWorkflowPublishStale），
-// 让人重新看一遍，而不是把旧内容盖到新草稿上。
+// 批准必须是「批的就是看过的这一版」：请求里记下当时的 revision（草稿或目录），
+// 批准时按同一个 revision 做 CAS；期间被人改过就拒绝（ErrWorkflowPublishStale /
+// ErrWorkflowRevisionConflict），让人重新看一遍，而不是把旧内容盖上去。
 
 var ErrWorkflowPublishStale = errors.New("workflow draft changed since the request; ask again")
 
@@ -32,8 +30,12 @@ type WorkflowPublishRequest struct {
 	DerivedFrom string             `json:"derived_from,omitempty"`
 	Reason      string             `json:"reason,omitempty"`
 	// BaseDraftRevision 是提出请求时该 workflow 草稿的 revision；空 = 当时目录里
-	// 没有这个 workflow。批准/直接发布时按它做 CAS。
+	// 没有这个 workflow。批准时按它做 CAS。
 	BaseDraftRevision string `json:"base_draft_revision,omitempty"`
+	// TemplateBaseRevision 只对「原位编辑」卡有意义：Router 在 inspect_workflow
+	// 里看到的目录 revision。非空 = 这张卡决议时按它做目录 CAS 原地覆盖；
+	// 目录被改过则批准失效。与 BaseDraftRevision 分属两条 revision 序列。
+	TemplateBaseRevision string `json:"template_base_revision,omitempty"`
 	// SourceRunID/SourceNodes keep the successful execution that produced this
 	// reusable workflow traceable without introducing a second persistence model.
 	SourceRunID string                      `json:"source_run_id,omitempty"`
@@ -53,10 +55,9 @@ type WorkflowPublishRequest struct {
 }
 
 type WorkflowPublishSourceNode struct {
-	NodeID  string `json:"node_id"`
-	Attempt int    `json:"attempt"`
-	Agent   string `json:"agent,omitempty"`
-	Model   string `json:"model,omitempty"`
+	NodeID string `json:"node_id"`
+	Agent  string `json:"agent,omitempty"`
+	Model  string `json:"model,omitempty"`
 }
 
 // Normalize 补齐默认值并校验基本形状。scope 只认 project / global。
@@ -118,7 +119,7 @@ func (s *WorkflowStore) WorkflowExists(ctx context.Context, workflowID string) (
 }
 
 // HasPublishedVersions 报告该 workflow 是否已有任一已发布版本。草稿不算：
-// draft-first 发布流程里，Agent 先落草稿，项目级首发仍然是免批的。
+// draft-first 发布流程里，Agent 先落草稿，发布才进版本链。
 func (s *WorkflowStore) HasPublishedVersions(ctx context.Context, workflowID string) (bool, error) {
 	workflowID = strings.TrimSpace(workflowID)
 	if workflowID == "" {
@@ -130,6 +131,9 @@ func (s *WorkflowStore) HasPublishedVersions(ctx context.Context, workflowID str
 	if err != nil {
 		return false, err
 	}
+	if _, ok := f.Workflows[workflowID]; ok {
+		return true, nil
+	}
 	for _, v := range f.Versions {
 		if v != nil && v.WorkflowID == workflowID {
 			return true, nil
@@ -138,24 +142,11 @@ func (s *WorkflowStore) HasPublishedVersions(ctx context.Context, workflowID str
 	return false, nil
 }
 
-// workflowPublishNeedsApproval 用户裁定（2026-12-12，Scope 见提交）：彻底去掉
-// workflow 发布审批。任何 scope、任何已有发布版本都直接固化，不再落待批准卡；
-// Router 与 worker 都能自由新建 / 修改 / 发布 workflow，不需要人工介入。
-// 保留原签名与 store 判空，因为既有注册锚点与历史待批准卡的解析路径仍引用它。
-func workflowPublishNeedsApproval(ctx context.Context, store *WorkflowStore, req WorkflowPublishRequest) (bool, error) {
-	if store == nil {
-		return false, errors.New("workflow control-plane store unavailable")
-	}
-	_, _ = ctx, req
-	return false, nil
-}
-
 // commitWorkflowPublish 真正写控制面：CAS 住请求时看到的草稿 revision，写图，
 // 再发布成一个新版本。目录里没有这个 workflow 时先建 r1。
 //
-// 它同时服务两条路：项目级新条目在 Router 回合里直接调；需要批准的那一档在
-// 人点「批准」时调。两条路走同一份实现，避免「批准后的写入」和「免批写入」
-// 出现两套语义。
+// 唯一调用方是 ResolveWorkflowPublish 的批准分支 —— Router 回合只落待批准卡，
+// 批准前不写目录（2026-12-19 执行口径）。
 func commitWorkflowPublish(ctx context.Context, store *WorkflowStore, req WorkflowPublishRequest, taskRootID, publishedBy string) (WorkflowVersion, error) {
 	if store == nil {
 		return WorkflowVersion{}, errors.New("workflow control-plane store unavailable")
@@ -236,6 +227,18 @@ func commitWorkflowPublish(ctx context.Context, store *WorkflowStore, req Workfl
 		if err := store.UpdateMeta(ctx, req.WorkflowID, meta); err != nil {
 			return WorkflowVersion{}, err
 		}
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		name = req.WorkflowID
+	}
+	finalMeta, metaErr := store.GetMeta(ctx, req.WorkflowID)
+	if metaErr != nil {
+		finalMeta = defaultWorkflowMeta(req.WorkflowID)
+	}
+	finalMeta.Name = name
+	if _, err := syncCanonicalWorkflow(ctx, store, req.WorkflowID, name, publishedBy, version.Graph, version.Parameters, finalMeta); err != nil {
+		return WorkflowVersion{}, err
 	}
 	return version, nil
 }

@@ -1,6 +1,6 @@
 // run 模式编辑器的入口与装配契约（source contract，仓库惯例）：
 //   看板 → RunViewEntry 按钮 → context launcher → 面板状态 → WorkflowDraftEditor
-//   分发到 WorkflowRunEditorView（run 作用域 AI 作者 + CAS 保存）。
+//   分发到 WorkflowRunEditorView（只有一条 CAS 保存路径，没有提案阶段）。
 // 组件渲染需要 DOM；这里钉的是「谁接谁、带什么参数」的装配事实。
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -49,7 +49,7 @@ test("WorkflowDraftEditor：runContext 存在时分发到 run 编辑器，草稿
   assert.match(src, /useBackLayer\(true, close\)/);
 });
 
-test("WorkflowRunEditorView：run 作用域作者 + 冻结画布 + CAS 保存 + 冲突横幅", () => {
+test("WorkflowRunEditorView：冻结画布 + CAS 保存 + 冲突横幅，且没有提案阶段", () => {
   const src = read("src/components/task/WorkflowRunEditorView.tsx");
   assert.match(src, /useWorkflowRunEditor\(/, "状态来自 run 编辑器 hook，不是草稿 hook");
   assert.doesNotMatch(src, /useWorkflowDraftEditor/, "run 模式不碰草稿生命周期");
@@ -61,15 +61,8 @@ test("WorkflowRunEditorView：run 作用域作者 + 冻结画布 + CAS 保存 + 
   assert.match(src, /editor\.reload\(\)/, "还原 = 重拉服务端图");
   assert.match(src, /data-testid="workflow-run-editor-conflict"/);
   assert.match(src, /task\.workflowRunEditor\.conflict/, "冲突横幅有文案");
-  // AI 作者：scope "run" + 真实坐标；应用后重拉。
-  assert.match(src, /scope: "run"/);
-  assert.match(src, /rootID: runContext\.rootId/);
-  assert.match(src, /taskID: runContext\.taskId/);
-  assert.match(src, /nodeId: runContext\.nodeId/);
-  assert.match(src, /useWorkflowAuthoringReview\(authoring, \{ rootID: runContext\.rootId, taskID: runContext\.taskId, nodeId: runContext\.nodeId \}\)/);
-  assert.match(src, /WorkflowAuthoringPanel/);
-  assert.match(src, /onApplied=/);
-  assert.match(src, /editor\.reload\(\)/);
+  // Runflow 只有这一条保存路径：提案/审阅面板与 data-plane 补丁调用都已移除。
+  assert.doesNotMatch(src, /useWorkflowAuthoring|WorkflowAuthoringPanel|scope: "run"/, "no proposal stage in run editor");
 });
 
 test("i18n：新键在两个 locale 都在", () => {

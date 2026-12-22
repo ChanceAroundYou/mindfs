@@ -14,18 +14,18 @@ import (
 func TestSettleWorkflowReplyNeverStoresLongNodeOutput(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
-	run, act := f.seedRunState(t, NodeRunSuccess, NodeRunSuccess, StatusSuccess)
+	run, act := f.seedRunState(t, RunflowNodeSuccess, RunflowNodeSuccess, StatusSuccess)
 
 	long := strings.Repeat("这一轮改了会话页与任务详情面板的事。", 160) // ≈2900 字符
 	if len([]rune(long)) <= maxStoredSummaryRunes {
 		t.Fatalf("fixture summary too short: %d runes", len([]rune(long)))
 	}
-	if err := f.tasks.UpsertWorkflowNodeRun(ctx, NodeRun{
+	if err := f.tasks.UpsertRunflowNode(ctx, RunflowNode{
 		ID: run.ID + ":agent-1::1:1", RunID: run.ID, NodeID: "agent-1",
-		Attempt: 1, Status: NodeRunSuccess, Output: map[string]any{"summary": long},
+		Status: RunflowNodeSuccess, Output: map[string]any{"summary": long},
 		FinishedAt: time.Now().UTC(),
 	}); err != nil {
-		t.Fatalf("UpsertWorkflowNodeRun: %v", err)
+		t.Fatalf("UpsertRunflowNode: %v", err)
 	}
 
 	NewService(testRoots{root: f.root}).settleWorkflowReply(ctx, f.tasks, run)
@@ -125,16 +125,16 @@ func (c *stubCompressor) callCount() int {
 }
 
 // seedSettledRun 准备一条「引擎原文已经写进回复」的成功 Run，供压缩用例复用。
-func seedSettledRun(t *testing.T, f *activityServiceFixture, raw string) (*WorkflowRun, *TaskActivity) {
+func seedSettledRun(t *testing.T, f *activityServiceFixture, raw string) (*Runflow, *TaskActivity) {
 	t.Helper()
 	ctx := context.Background()
-	run, act := f.seedRunState(t, NodeRunSuccess, NodeRunSuccess, StatusSuccess)
-	if err := f.tasks.UpsertWorkflowNodeRun(ctx, NodeRun{
+	run, act := f.seedRunState(t, RunflowNodeSuccess, RunflowNodeSuccess, StatusSuccess)
+	if err := f.tasks.UpsertRunflowNode(ctx, RunflowNode{
 		ID: run.ID + ":agent-1::1:1", RunID: run.ID, NodeID: "agent-1",
-		Attempt: 1, Status: NodeRunSuccess, Output: map[string]any{"summary": raw},
+		Status: RunflowNodeSuccess, Output: map[string]any{"summary": raw},
 		FinishedAt: time.Now().UTC(),
 	}); err != nil {
-		t.Fatalf("UpsertWorkflowNodeRun: %v", err)
+		t.Fatalf("UpsertRunflowNode: %v", err)
 	}
 	return run, act
 }
@@ -323,9 +323,9 @@ func TestBuildReplySummaryCompressPromptCarriesEvidence(t *testing.T) {
 	if err := f.tasks.UpdateTask(ctx, task); err != nil {
 		t.Fatalf("UpdateTask: %v", err)
 	}
-	loaded, err := f.tasks.WorkflowRunByID(ctx, run.ID)
+	loaded, err := f.tasks.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	// 回复活动的 ReplyToID 在 legacy 路径上是空的；用户留言必须靠 ordinal 回溯
 	// 拿到，而不是读回复自己的 body（结算后那是空的）。

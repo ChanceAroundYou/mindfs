@@ -21,7 +21,7 @@ var (
 // WP-04：writer gate，粒度 = (task_id, worktree_id)（spec「多 worktree 与自动合并」）。
 // 同一 worktree 内的写节点串行；不同 worktree 可并行；只读不占 gate。
 //
-// 边界：本 gate 是**进程内**互斥，防的是同进程内多 NodeRun 在同一 worktree 并发写。
+// 边界：本 gate 是**进程内**互斥，防的是同进程内多 RunflowNode 在同一 worktree 并发写。
 // 跨进程的写互斥不归它（那是 task-store 的行锁与 worktree 引用计数的事）。
 // durable 的跨进程语义留待 WP-05 workflow engine 接入时补，本结构体不伪装成 durable。
 //

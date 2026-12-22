@@ -210,6 +210,9 @@ func (m *Manager) deleteSessionUnsafe(key string) error {
 	if _, err := db.Exec(deleteBindingsBySessionSQL, key); err != nil {
 		return err
 	}
+	if _, err := db.Exec(deleteDeliveriesBySessionSQL, key); err != nil {
+		return err
+	}
 	delete(m.sessions, key)
 	path, err := m.exchangePath(key)
 	if err != nil {

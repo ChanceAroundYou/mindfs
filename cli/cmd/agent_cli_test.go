@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -192,8 +193,8 @@ func TestCoreCommandsEndToEnd(t *testing.T) {
 	if !strings.Contains(stdout.String(), "pc-wsl") {
 		t.Fatalf("node list stdout=%q", stdout.String())
 	}
-	if gotTTY != "1" {
-		t.Fatalf("TTY header = %q, want 1", gotTTY)
+	if gotTTY != "" {
+		t.Fatalf("unexpected TTY header = %q", gotTTY)
 	}
 
 	stdout.Reset()
@@ -270,4 +271,54 @@ func TestHandleCLICommandsPlumbsAgentVerbs(t *testing.T) {
 func mustJSON(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
+}
+
+func TestOperatorStdinOnlyLocal(t *testing.T) {
+	t.Setenv("MINDFS_CALLER_TOKEN", "")
+	secret := rand.Text()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name, pass, ok := r.BasicAuth()
+		if !ok || name != "admin" || pass != secret {
+			t.Error("missing operator authentication")
+		}
+		w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	for _, tty := range []bool{false, true} {
+		g, _, err := extractAgentCLIGlobals([]string{"--operator-stdin", "admin", "whoami"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := newAgentCLIClient(srv.URL, "", "", tty, g)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := c.readOperator(g.operator, strings.NewReader(secret+"\n")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.Do(context.Background(), http.MethodGet, "/whoami", nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []*agentCLIClient{{baseURL: "https://example.invalid"}, {baseURL: srv.URL, directAddr: true}, {baseURL: srv.URL, callerToken: rand.Text()}} {
+		if c.readOperator("admin", strings.NewReader(secret)) == nil {
+			t.Fatal("unsafe operator target accepted")
+		}
+	}
+}
+
+func TestOperatorStdinNeverBecomesDispatchPrompt(t *testing.T) {
+	var stderr bytes.Buffer
+	code, _ := agentCLIDispatch([]string{"--operator-stdin", "admin", "dispatch"}, io.Discard, &stderr, "", "", "", false)
+	if code != 2 || !strings.Contains(stderr.String(), "--operator-stdin") {
+		t.Fatalf("operator input reached dispatch parser: exit %d", code)
+	}
+}
+
+func TestOperatorFlagCannotSilentlyLoseIdentity(t *testing.T) {
+	for _, args := range [][]string{{"--operator-stdin=", "dispatch"}, {"--operator-stdin", "", "dispatch"}, {"--operator-stdin=a", "--operator-stdin=b", "dispatch"}, {"--operator-stdin=a", "--caller-token=", "whoami"}} {
+		if _, _, err := extractAgentCLIGlobals(args); err == nil {
+			t.Errorf("accepted ambiguous operator flags %q", args)
+		}
+	}
 }

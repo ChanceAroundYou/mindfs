@@ -134,7 +134,7 @@ func TestWorkflowNodeWriterFailsClosedWithoutSharedGate(t *testing.T) {
 	}
 }
 
-func TestClaimWorktreeEntryRejectsAnotherNodeRunOwner(t *testing.T) {
+func TestClaimWorktreeEntryRejectsAnotherRunflowNodeOwner(t *testing.T) {
 	ctx := context.Background()
 	svc, root := newTestService(t, nil)
 	store, err := svc.taskStore(root.ID)
@@ -149,18 +149,18 @@ func TestClaimWorktreeEntryRejectsAnotherNodeRunOwner(t *testing.T) {
 
 	first, err := store.ClaimWorktreeEntry(ctx, WorktreeEntry{
 		TaskID: taskID, WorktreeID: "agent/a", Branch: "agent/a", Path: "/trees/a",
-		RootID: root.ID, NodeRunID: "nr-a", State: WorktreeStateActive,
+		RootID: root.ID, RunflowNodeID: "nr-a", State: WorktreeStateActive,
 	})
 	if err != nil {
 		t.Fatalf("first claim: %v", err)
 	}
-	if first.NodeRunID != "nr-a" {
-		t.Fatalf("first owner = %q, want nr-a", first.NodeRunID)
+	if first.RunflowNodeID != "nr-a" {
+		t.Fatalf("first owner = %q, want nr-a", first.RunflowNodeID)
 	}
 
 	if _, err := store.ClaimWorktreeEntry(ctx, WorktreeEntry{
 		TaskID: taskID, WorktreeID: "agent/a", Branch: "agent/a", Path: "/trees/a",
-		RootID: root.ID, NodeRunID: "nr-b", State: WorktreeStateActive,
+		RootID: root.ID, RunflowNodeID: "nr-b", State: WorktreeStateActive,
 	}); !errors.Is(err, ErrWorktreeOwnerConflict) {
 		t.Fatalf("second owner err = %v, want ErrWorktreeOwnerConflict", err)
 	}
@@ -168,12 +168,12 @@ func TestClaimWorktreeEntryRejectsAnotherNodeRunOwner(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetWorktreeEntry: %v", err)
 	}
-	if got.NodeRunID != "nr-a" || got.Path != "/trees/a" {
+	if got.RunflowNodeID != "nr-a" || got.Path != "/trees/a" {
 		t.Fatalf("conflicting claim overwrote existing owner: %+v", got)
 	}
 }
 
-func TestClaimWorktreeEntryRejectsSameBranchOtherNodeRun(t *testing.T) {
+func TestClaimWorktreeEntryRejectsSameBranchOtherRunflowNode(t *testing.T) {
 	ctx := context.Background()
 	svc, root := newTestService(t, nil)
 	store, err := svc.taskStore(root.ID)
@@ -188,13 +188,13 @@ func TestClaimWorktreeEntryRejectsSameBranchOtherNodeRun(t *testing.T) {
 
 	if _, err := store.ClaimWorktreeEntry(ctx, WorktreeEntry{
 		TaskID: taskID, WorktreeID: "agent/a", Branch: "feature/shared", Path: "/trees/a",
-		RootID: root.ID, NodeRunID: "nr-a", State: WorktreeStateActive,
+		RootID: root.ID, RunflowNodeID: "nr-a", State: WorktreeStateActive,
 	}); err != nil {
 		t.Fatalf("first claim: %v", err)
 	}
 	if _, err := store.ClaimWorktreeEntry(ctx, WorktreeEntry{
 		TaskID: taskID, WorktreeID: "agent/b", Branch: "feature/shared", Path: "/trees/b",
-		RootID: root.ID, NodeRunID: "nr-b", State: WorktreeStateActive,
+		RootID: root.ID, RunflowNodeID: "nr-b", State: WorktreeStateActive,
 	}); !errors.Is(err, ErrWorktreeOwnerConflict) {
 		t.Fatalf("same branch other owner err = %v, want ErrWorktreeOwnerConflict", err)
 	}
@@ -203,7 +203,7 @@ func TestClaimWorktreeEntryRejectsSameBranchOtherNodeRun(t *testing.T) {
 	}
 }
 
-func TestClaimWorktreeEntryIsIdempotentForSameNodeRun(t *testing.T) {
+func TestClaimWorktreeEntryIsIdempotentForSameRunflowNode(t *testing.T) {
 	ctx := context.Background()
 	svc, root := newTestService(t, nil)
 	store, err := svc.taskStore(root.ID)
@@ -218,7 +218,7 @@ func TestClaimWorktreeEntryIsIdempotentForSameNodeRun(t *testing.T) {
 
 	in := WorktreeEntry{
 		TaskID: taskID, WorktreeID: "agent/a", Branch: "agent/a", Path: "/trees/a",
-		RootID: root.ID, NodeRunID: "nr-a", State: WorktreeStateActive,
+		RootID: root.ID, RunflowNodeID: "nr-a", State: WorktreeStateActive,
 	}
 	if _, err := store.ClaimWorktreeEntry(ctx, in); err != nil {
 		t.Fatalf("first claim: %v", err)
@@ -228,7 +228,7 @@ func TestClaimWorktreeEntryIsIdempotentForSameNodeRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("idempotent claim: %v", err)
 	}
-	if got.NodeRunID != "nr-a" || got.Path != "/trees/a" {
+	if got.RunflowNodeID != "nr-a" || got.Path != "/trees/a" {
 		t.Fatalf("idempotent claim = %+v", got)
 	}
 }

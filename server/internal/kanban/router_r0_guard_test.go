@@ -2,19 +2,18 @@ package kanban
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 )
 
-func TestRouterPausedAndClosedGuards(t *testing.T) {
+func TestRouterClosedTaskGuards(t *testing.T) {
 	for _, tc := range []struct {
 		status string
 		reason error
 	}{
-		{StatusPaused, ErrTaskPaused},
 		{StatusSuccess, ErrTaskClosed},
 		{StatusCancelled, ErrTaskClosed},
-		{StatusFail, ErrTaskClosed},
 	} {
 		for _, timing := range []string{"before_send", "while_queued"} {
 			t.Run(tc.status+"/"+timing, func(t *testing.T) {
@@ -42,7 +41,17 @@ func TestRouterPausedAndClosedGuards(t *testing.T) {
 				if timing == "before_send" {
 					changeStatus()
 				}
-				_, reply, err := activity.CreateUserActivity(ctx, run.TaskID, "补充说明", CommentWorkflowChoiceEmpty, nil)
+				user, reply, err := activity.CreateUserActivity(ctx, run.TaskID, "补充说明", CommentWorkflowChoiceEmpty, nil)
+				if timing == "before_send" {
+					if !errors.Is(err, tc.reason) || user != nil || reply != nil {
+						t.Fatalf("rejected turn: user=%v reply=%v err=%v", user, reply, err)
+					}
+					rows, err := store.MessageQueue().ListPending(ctx, run.TaskID)
+					if err != nil || len(rows) != 0 {
+						t.Fatalf("rejected queue=%v err=%v", rows, err)
+					}
+					return
+				}
 				if err != nil || reply == nil {
 					t.Fatalf("CreateUserActivity reply=%#v err=%v", reply, err)
 				}
@@ -60,7 +69,7 @@ func TestRouterPausedAndClosedGuards(t *testing.T) {
 				if got.Status != ActivityStatusFailed || got.Hidden || got.Summary != tc.reason.Error() {
 					t.Errorf("reply=%#v, want visible failed reply with %q", got, tc.reason)
 				}
-				runs, err := store.ListWorkflowRunsForTask(ctx, run.TaskID)
+				runs, err := store.ListRunflowsForTask(ctx, run.TaskID)
 				if err != nil || len(runs) != 1 || runs[0].ID != run.ID {
 					t.Fatalf("runs=%#v err=%v", runs, err)
 				}
@@ -106,7 +115,7 @@ func TestRouterBriefTargetsRespectAgentSessionAndUniqueness(t *testing.T) {
 func TestRouterHumanGateBriefRetainsExecutionWithoutDeliveryTarget(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, _ := newWorkflowCommentFixture(t, "task-gate-brief", "run-gate-brief", humanGateGraph())
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
 		t.Fatal(err)
 	}
 	task, err := store.GetTask(ctx, run.TaskID)
@@ -118,7 +127,7 @@ func TestRouterHumanGateBriefRetainsExecutionWithoutDeliveryTarget(t *testing.T)
 		t.Fatal(err)
 	}
 	execution := brief.ActiveExecution
-	if execution == nil || execution.RunID != run.ID || execution.Status != StatusWaitingUser || len(execution.CurrentNodes) != 0 {
+	if execution == nil || execution.RunID != run.ID || execution.Status != StatusPending || len(execution.CurrentNodes) != 0 {
 		t.Fatalf("gate execution = %#v, want waiting run without a delivery target", execution)
 	}
 	if brief.LatestRun == nil || len(brief.LatestRun.WaitingUserNodes) != 1 || brief.LatestRun.WaitingUserNodes[0] != "gate" {

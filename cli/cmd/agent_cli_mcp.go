@@ -46,7 +46,7 @@ func (m *mcpToolset) tools() []mcpserver.Tool {
 			Name:        "task_list",
 			Description: "列出看板任务，可按状态与数量过滤。",
 			InputSchema: mcpSchema(nil, map[string]any{
-				"status":      mcpString("状态过滤，如 pending / running / done / blocked"),
+				"status":      mcpString("状态过滤，如 pending / running / success / cancelled"),
 				"limit":       mcpString("返回条数上限"),
 				"task_number": mcpString("按任务编号精确过滤"),
 				"root_id":     mcpString("项目根路径，可选"),
@@ -80,7 +80,7 @@ func (m *mcpToolset) tools() []mcpserver.Tool {
 		},
 		{
 			Name:        "task_cancel",
-			Description: "取消一个任务：任务收成终态 cancelled（卡片落「已结束」），不再可继续。若只想打断在飞回合、把任务停在可恢复的 paused，用 CLI `mindfs task pause`（恢复用 `mindfs task resume`；`terminate` 是 pause 的弃用别名；MCP 最小集不暴露它们）。worker 直接放行（审计留痕），不需要审批；chat 取消运行中的任务属高风险 L3，可能返回 pending_approval 审批卡。reason 是可选的取消原因/审计上下文，不必填。",
+			Description: "取消一个任务：任务收成终态 cancelled（卡片落「已结束」），不再可继续；终态恢复由用户在 UI/CLI 执行。Router 不能自行取消任务、只能建议。worker 直接放行（审计留痕），不需要审批；chat 取消运行中的任务属高风险 L3，可能返回 pending_approval 审批卡。reason 是可选的取消原因/审计上下文，不必填。",
 			InputSchema: mcpSchema([]string{"task_id"}, map[string]any{
 				"task_id": mcpString("任务 ID"),
 				"reason":  mcpString("取消原因，可选"),
@@ -99,7 +99,7 @@ func (m *mcpToolset) tools() []mcpserver.Tool {
 		},
 		{
 			Name:        "workflow_get",
-			Description: "查看单个 workflow 的图与版本信息。worker 本地草稿从 workflows.local.json 读取；发布只在 CLI：worker 直接放行，chat 的 global/覆盖发布走审批卡，headless 被拒。",
+			Description: "查看单个 workflow 的图与版本信息。worker 本地草稿从 workflows.local.json 读取；发布只在 CLI：worker 直接放行，chat 的 global/覆盖发布走审批卡；普通 CLI 的 global/覆盖发布须验证主账户身份，与是否使用终端无关。",
 			InputSchema: mcpSchema([]string{"workflow_id"}, map[string]any{
 				"workflow_id": mcpString("workflow ID"),
 				"root_id":     mcpString("项目根路径，可选"),
@@ -249,7 +249,7 @@ func (m *mcpToolset) taskMessage(ctx context.Context, args map[string]any) (any,
 	setQueryBody(body, "agent", argString(args, "agent"))
 	setQueryBody(body, "workflow_choice", choice)
 	setQueryBody(body, "workflow_version_id", versionID)
-	return m.call(ctx, http.MethodPost, sessionGatewayPath("tasks", url.PathEscape(id)+"/activities", node), body)
+	return m.call(ctx, http.MethodPost, sessionGatewayPath("tasks", url.PathEscape(id)+"/messages", node), body)
 }
 
 func (m *mcpToolset) taskCancel(ctx context.Context, args map[string]any) (any, error) {

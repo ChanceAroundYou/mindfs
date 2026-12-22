@@ -28,9 +28,9 @@ func (h *HTTPHandler) maxSessionMessageHopDepth() int {
 
 func (h *HTTPHandler) handleSessionUserMessage(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		RootID  string                   `json:"root_id"`
-		Message string                   `json:"message"`
-		Sender  *session.ExchangeSender  `json:"sender"`
+		RootID  string                  `json:"root_id"`
+		Message string                  `json:"message"`
+		Sender  *session.ExchangeSender `json:"sender"`
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20))
 	decoder.DisallowUnknownFields()

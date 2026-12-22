@@ -12,25 +12,26 @@ func TestActivityService_NewMessageWhileHumanGateWaitsIsRejected(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
 	f.wireRunLifecycle(t)
-	run, _ := f.seedRunState(t, NodeRunWaitingUser, NodeRunWaitingUser, StatusWaitingUser)
+	run, _ := f.seedRunState(t, RunflowNodePending, RunflowNodePending, StatusPending)
 
-	running, err := f.tasks.WorkflowRunByID(ctx, run.ID)
+	running, err := f.tasks.RunflowByID(ctx, run.ID)
 	if err != nil {
 		t.Fatalf("reload run: %v", err)
 	}
 	running.Graph = WorkflowDefinition{Nodes: []WorkflowNode{{ID: "gate-1", Kind: NodeKindHumanGate}}}
-	running.NodeStates = map[string]string{"gate-1": NodeRunWaitingUser}
-	if err := f.tasks.SaveWorkflowRun(ctx, running); err != nil {
-		t.Fatalf("SaveWorkflowRun: %v", err)
+	running.NodeStates = map[string]string{"gate-1": RunflowNodePending}
+	if err := f.tasks.SaveRunflow(ctx, running); err != nil {
+		t.Fatalf("SaveRunflow: %v", err)
 	}
-	if err := f.tasks.UpsertWorkflowNodeRun(ctx, NodeRun{
+	if err := f.tasks.UpsertRunflowNode(ctx, RunflowNode{
 		ID: run.ID + ":gate-1::1:1", RunID: run.ID, NodeID: "gate-1",
-		Attempt: 1, Status: NodeRunWaitingUser, FinishedAt: time.Now().UTC(),
+		Status: RunflowNodePending, PendingReason: RunflowNodePendingReasonAwaitingApproval,
+		FinishedAt: time.Now().UTC(),
 	}); err != nil {
-		t.Fatalf("UpsertWorkflowNodeRun: %v", err)
+		t.Fatalf("UpsertRunflowNode: %v", err)
 	}
 
-	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "先跳过审批", CommentWorkflowChoiceEmpty, nil)
+	_, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "先跳过审批", CommentWorkflowChoiceEmpty, nil, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}

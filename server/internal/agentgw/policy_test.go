@@ -3,7 +3,7 @@ package agentgw
 import "testing"
 
 func TestPolicyReadAndCollaborationAllowEveryRole(t *testing.T) {
-	for _, role := range []CallerRole{RoleChat, RoleWorker, RoleSchedule, RoleHeadless, RoleOperatorTTY} {
+	for _, role := range []CallerRole{RoleChat, RoleWorker, RoleSchedule, RoleLocalCLI, RoleOperator} {
 		for _, action := range []ActionKind{ActionRead, ActionSessionCreate, ActionSessionSend} {
 			got := EvaluatePolicy(PolicyInput{Caller: CallerIdentity{Role: role}, Action: action})
 			if got.Decision != DecisionAllow || got.ExitCode != 0 {
@@ -33,15 +33,15 @@ func TestPolicyChatTwoTier(t *testing.T) {
 	}
 }
 
-func TestPolicyOperatorTTYAllowsAllLayers(t *testing.T) {
-	op := CallerIdentity{Role: RoleOperatorTTY, NodeName: "home"}
+func TestPolicyAuthenticatedOperatorAllowsAllLayers(t *testing.T) {
+	op := CallerIdentity{Role: RoleOperator, NodeName: "home"}
 	for _, action := range []ActionKind{
 		ActionRead, ActionSessionSend, ActionTaskCreate,
 		ActionTaskSkipNode, ActionTaskDelete, ActionSessionDelete,
 		ActionWorkflowPublishGlobal, ActionScheduleDelete,
 	} {
 		if got := EvaluatePolicy(PolicyInput{Caller: op, Action: action, TargetRunning: true}); got.Decision != DecisionAllow || got.ExitCode != 0 {
-			t.Fatalf("operator_tty %s must be allowed: %+v", action, got)
+			t.Fatalf("operator %s must be allowed: %+v", action, got)
 		}
 	}
 }
@@ -70,7 +70,7 @@ func TestPolicyWorkerFullyAllowed(t *testing.T) {
 	// 跨任务 / 跨节点 / 跨会话 / L2-W 调度 / L3：worker 一律放行并审计。
 	inputs := []PolicyInput{
 		{Caller: worker, Action: ActionTaskMessage, TargetTaskID: "task_2"},
-		{Caller: worker, Action: ActionTaskPause, TargetTaskID: "task_2"},
+		{Caller: worker, Action: ActionTaskMutation, TargetTaskID: "task_2"},
 		{Caller: worker, Action: ActionTaskMessage, TargetNode: "pc-wsl", TargetTaskID: "task_1"},
 		{Caller: worker, Action: ActionSessionCompact, TargetSessionKey: "sess_other"},
 		{Caller: worker, Action: ActionSessionFork},
@@ -98,8 +98,8 @@ func TestPolicyWorkerFullyAllowed(t *testing.T) {
 
 // 用户裁定（2026-12-12）：headless / schedule / 未知角色的 L2-W 调度硬拒绝
 // （headless_l2w_denied）一并去掉，调度操作放行；L3 仍 fail-closed。
-func TestPolicyHeadlessSchedulingAllowedL3FailClosed(t *testing.T) {
-	for _, role := range []CallerRole{RoleHeadless, RoleSchedule, "", CallerRole("bogus")} {
+func TestPolicyUnverifiedSchedulingAllowedL3FailClosed(t *testing.T) {
+	for _, role := range []CallerRole{RoleLocalCLI, RoleSchedule, "", CallerRole("bogus")} {
 		caller := CallerIdentity{Role: role, NodeName: "home"}
 		if got := EvaluatePolicy(PolicyInput{Caller: caller, Action: ActionTaskCreate}); got.Decision != DecisionAllow {
 			t.Fatalf("%q L2 create must be allowed: %+v", role, got)
@@ -114,7 +114,7 @@ func TestPolicyHeadlessSchedulingAllowedL3FailClosed(t *testing.T) {
 			t.Fatalf("%q L2-W scheduling must now be allowed: %+v", role, got)
 		}
 		got := EvaluatePolicy(PolicyInput{Caller: caller, Action: ActionTaskDelete})
-		if got.Decision != DecisionFailClosed || got.ExitCode != 13 || got.Code != "headless_l3_denied" || got.ActionStatus != "fail_closed" {
+		if got.Decision != DecisionFailClosed || got.ExitCode != 13 || got.Code != "operator_identity_required" || got.ActionStatus != "fail_closed" {
 			t.Fatalf("%q L3 must fail closed: %+v", role, got)
 		}
 	}

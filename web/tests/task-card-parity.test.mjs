@@ -39,18 +39,18 @@ assert.match(
 );
 
 // ── 2. 错误图标只能出现一次 ──────────────────────────────────────────────────
-// 工作台恒显示状态文字（看板只有「已结束」列才显示），所以失败任务的红色错误图标
+// 工作台恒显示状态文字（看板只有「待处理/已结束」列才显示），旧失败任务的红色错误图标
 // 会被画两次：一次在状态文字里，一次在 aux 徽章里。hideSessionError 就是那把开关，
 // 两侧必须传同一个值。
 assert.match(
   board,
-  /hideSessionError=\{showTaskStatus && task\.status === "fail"\}/,
+  /hideSessionError=\{showTaskStatus && task\.status === "cancelled"\}/,
   "the board suppresses the aux error icon when the status text already shows failure",
 );
 assert.match(
   taskRow,
-  /hideSessionError=\{task\.status === "fail"\}/,
-  "the workspace row must suppress it too — it always renders the status text",
+  /hideSessionError=\{false\}/,
+  "the workspace row keeps the aux error icon visible for cancelled tasks too",
 );
 
 // ── 3. 收尾键的判据只有一处 ──────────────────────────────────────────────────
@@ -112,28 +112,39 @@ assert.match(
   "delete is always appended last",
 );
 
-// ── 6. 投影必须带上卡片读的每个 aux 标记 ────────────────────────────────────
-// 这是「看板有小图标、工作台没有」的根因：投影丢了 aux_flags。
-// 服务端那条测试从源码抽字段逐条断言；这里钉的是**类型与 i18n 那一半** ——
-// 投影给了字段、类型却没声明，或声明了却没有文案，图标照样画不出来。
-for (const flag of ["ask_user_waiting", "has_plan", "has_todos", "has_task", "session_error"]) {
+// ── 6. 投影必须带上卡片读的每个待办/错误标记 ────────────────────────────────
+// 这是「看板有小图标、工作台没有」的根因：投影丢字段。
+// G-WTQ 后 aux_flags 整组退役：worker ask 走 pending_asks，错误走 last_error，
+// plan/todo/task 内容徽标不再来自任务行。服务端那条测试从源码抽字段逐条断言；
+// 这里钉的是**类型与 i18n 那一半** —— 投影给了字段、类型却没声明，或声明了却
+// 没有文案，图标照样画不出来。
+for (const field of ["pending_asks", "pending_approval", "router_ask", "router_alert", "last_error"]) {
   assert.match(
     types,
-    new RegExp(`\\b${flag}\\?:`),
-    `KanbanTask.aux_flags must declare ${flag} — the workspace card reads it`,
+    new RegExp(`\\b${field}\\??:`),
+    `KanbanTask must declare ${field} — the workspace card reads it`,
   );
 }
-// 四个布尔各对应一个小图标，session_error 对应那个可点的红色错误图标。
+assert.doesNotMatch(
+  types,
+  /aux_flags\?:/,
+  "aux_flags must be gone from the task type — it retired with G-WTQ",
+);
+assert.doesNotMatch(
+  cardRows,
+  /aux_flags|has_plan|has_todos|has_task/,
+  "the card must not read retired aux flags",
+);
+// worker ask 与 Router ask 各自有小图标、last_error 对应那个可点的红色错误图标。
 // 少一条文案，那个图标就退化成一个没有含义的图形 —— 用户原话是「我都不知道什么意思」。
 // 文案是 title + aria-label，两处都要有：只给 title 的话读屏用户听到的是一串乱码。
 const badgeLabels = [
-  ["ask_user_waiting", "task.waitingUser"],
-  ["has_plan", "task.hasPlan"],
-  ["has_todos", "task.hasTodos"],
-  ["has_task", "task.hasTask"],
+  ["pending_asks", "task.waitingUser"],
+  ["router_ask", "task.routerAskWaiting"],
+  ["last_error", "task.viewError"],
 ];
-for (const [flag, key] of badgeLabels) {
-  assert.match(zh, new RegExp(`"${key}":`), `zh-CN must label the ${flag} badge`);
+for (const [field, key] of badgeLabels) {
+  assert.match(zh, new RegExp(`"${key}":`), `zh-CN must label the ${field} badge`);
 }
 assert.match(zh, /"task\.viewTaskSessionError"/, "zh-CN must label the session-error badge");
 assert.match(zh, /"task\.viewError"/, "zh-CN must label the session-error details action");

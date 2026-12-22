@@ -420,6 +420,7 @@ func (m *workspaceManager) emptyWorkspace() (*api.AppContext, error) {
 	services.Scheduled.SetWorkflowRunner(services)
 	// 空工作区同样要能广播对话式活动事件（Task 7）；hub 每账户独立。
 	services.Kanban.SetActivityBroadcaster(api.NewTaskActivityBroadcaster(services))
+	services.Kanban.SetTaskMessageBroadcaster(api.NewTaskMessageBroadcaster(services))
 	services.Kanban.SetRunner(services)
 	services.Kanban.SetWorkflowNodeRunner(services)
 	services.Kanban.SetWorkflowCommentSender(services)
@@ -437,6 +438,7 @@ func (m *workspaceManager) emptyWorkspace() (*api.AppContext, error) {
 	// 结算结果压缩（task #87）：同一套便宜 agent/model，把节点原文压成一段短总结。
 	services.Kanban.SetSummaryCompressor(api.NewWorkflowSummaryCompressor(services, m.shared.routerConfig.Agent, m.shared.routerConfig.Model))
 	services.Kanban.SetRouterAgent(services)
+	services.Kanban.SetNodeQuestionDeliverer(services)
 	services.Kanban.SetRouterBroadcaster(api.NewTaskRouterDecisionBroadcaster(services))
 	services.WireFinishTeardown(services.Kanban)
 	services.WireSessionRunningProbe(services.Kanban)

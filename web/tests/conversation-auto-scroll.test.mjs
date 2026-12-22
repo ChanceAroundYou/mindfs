@@ -24,14 +24,14 @@ test("ConversationView 首屏只滚一次，且不碰两个胶囊的展开状态
 
   assert.match(view, /import \{ alignPanelToBottom, findScrollableAncestor \} from "\.\/conversationScroll"/);
   assert.match(view, /data-testid="conversation-scroll-anchor"/);
-  // 以「任务 + 首条活动」为这一轮的身份，重复的 WS 增量不会再次抢滚动。
+  // 以「任务 + 首条转录 seq」为这一轮的身份，重复的 WS 增量不会再次抢滚动。
   assert.match(view, /initialScrollKeyRef/);
-  assert.match(view, /const key = `\$\{taskId\}:\$\{activities\[0\]\?\.id \|\| "empty"\}`/);
-  assert.match(view, /if \(initialScrollKeyRef\.current === key\) return;/);
+  assert.match(view, /const scrollKey = `\$\{taskId\}:\$\{turns\[0\]\?\.seq \?\? 0\}`/);
+  assert.match(view, /if \(initialScrollKeyRef\.current === scrollKey\) return;/);
   // 布局稳定前重复对齐，但最后一次之后不再继续。
   assert.match(view, /frame < 24 && stable < 3/);
   // 用户自己滚过就让位，不再抢滚动位置。
-  assert.match(view, /Math\.abs\(scroller\.scrollTop - lastApplied\) > 2\) return;/);
+  assert.match(view, /Math\.abs\(scroller\.scrollTop - lastApplied\) > 2\) \{\s*stopped = true;\s*return;/);
   // 目标必须是容器底部；对齐对话锚点会把桌面端对话下方的胶囊留到视口外。
   assert.match(view, /alignPanelToBottom\(anchor\);/);
   assert.match(helper, /return Math\.max\(0, input\.scrollHeight - input\.clientHeight\);/);

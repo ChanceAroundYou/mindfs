@@ -115,9 +115,10 @@ export const COMPONENT_MODULES = {
   "src/components/TaskDetailPanel.tsx": [
     "src/components/task/TaskDetailPanel.tsx",
     "src/components/task/ConversationView.tsx",
-    "src/components/task/ActivityMessage.tsx",
-    "src/components/task/TaskQuestionCard.tsx",
-    "src/components/task/TaskHumanGateCard.tsx",
+    "src/components/task/TranscriptMessage.tsx",
+    "src/components/task/QueuedMessageList.tsx",
+    "src/components/task/TaskPendingAskCard.tsx",
+    "src/components/task/useTaskPendingAsks.ts",
   ],
   "src/components/TaskCardRows.tsx": [
     "src/components/task/TaskCardRows.tsx",

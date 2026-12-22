@@ -41,7 +41,7 @@ func (s *Service) ParallelBranchLimit() int {
 // 同一物理 workspace 的写由运行时 writer gate 串行化（共享主树按任务串行，
 // 独立 worktree 按树独占），不同 workspace 可以真正并行。混合前沿里有条件或
 // 人工门等非 Agent 节点时保持原串行顺序。loop 正在迭代时整批让路。
-func (s *Service) parallelReadyNodes(run *WorkflowRun, ready []string) []WorkflowNode {
+func (s *Service) parallelReadyNodes(run *Runflow, ready []string) []WorkflowNode {
 	if s == nil || run == nil || !s.ParallelBranches() || len(ready) < 2 {
 		return nil
 	}
@@ -82,21 +82,21 @@ func workflowBatchProjectionDeferred(ctx context.Context) bool {
 
 // runReadyNodeBatch 并发执行一批 Agent 节点。每个 goroutine 持有独立的
 // Run 快照：节点终态投影的 CAS 冲突重试会整体替换 *run，共享指针会在并行时
-// 数据竞争。各节点只写自己的 NodeRun 与自己的状态键，冲突重试后收敛。
+// 数据竞争。各节点只写自己的 RunflowNode 与自己的状态键，冲突重试后收敛。
 //
 // 批次里只要有一个节点仍处在配额挂起窗口内，就返回 ran=false 退回串行推进：
 // 等待由既有 hold 判定负责，并发批不能提前放行挂起节点。
-func (s *Service) runReadyNodeBatch(ctx context.Context, store *TaskStore, run *WorkflowRun, nodes []WorkflowNode) (bool, error) {
-	nodeRuns := make([]NodeRun, len(nodes))
+func (s *Service) runReadyNodeBatch(ctx context.Context, store *TaskStore, run *Runflow, nodes []WorkflowNode) (bool, error) {
+	runflowNodes := make([]RunflowNode, len(nodes))
 	for i, node := range nodes {
 		nr, err := s.workflowAttemptForReadyNode(ctx, store, run, node)
 		if err != nil {
 			return false, err
 		}
-		if _, held := nodeRunHoldUntil(nr); held {
+		if _, held := runflowNodeHoldUntil(nr); held {
 			return false, nil
 		}
-		nodeRuns[i] = nr
+		runflowNodes[i] = nr
 	}
 	errs := make([]error, len(nodes))
 	var wg sync.WaitGroup
@@ -105,8 +105,8 @@ func (s *Service) runReadyNodeBatch(ctx context.Context, store *TaskStore, run *
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			clone := cloneWorkflowRunForParallel(run)
-			_, errs[i] = s.RunWorkflowNodeAttempt(deferWorkflowBatchProjection(ctx), store, clone, node, nodeRuns[i])
+			clone := cloneRunflowForParallel(run)
+			_, errs[i] = s.RunWorkflowNodeAttempt(deferWorkflowBatchProjection(ctx), store, clone, node, runflowNodes[i])
 		}()
 	}
 	wg.Wait()
@@ -121,9 +121,9 @@ func (s *Service) runReadyNodeBatch(ctx context.Context, store *TaskStore, run *
 	return true, nil
 }
 
-// cloneWorkflowRunForParallel 复制 Run 里会被节点收尾改写的映射；Graph 与
+// cloneRunflowForParallel 复制 Run 里会被节点收尾改写的映射；Graph 与
 // LoopState 是只读快照，并行批次不推进 loop，保持共享。
-func cloneWorkflowRunForParallel(run *WorkflowRun) *WorkflowRun {
+func cloneRunflowForParallel(run *Runflow) *Runflow {
 	if run == nil {
 		return nil
 	}

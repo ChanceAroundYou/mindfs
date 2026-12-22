@@ -84,7 +84,7 @@ func TestRunSavedWorkflowRequiresExplicitVersion(t *testing.T) {
 	}
 }
 
-func TestRunSavedWorkflowRunsPublishedVersion(t *testing.T) {
+func TestRunSavedRunflowsPublishedVersion(t *testing.T) {
 	ctx := context.Background()
 	app, svc, rootID := savedWorkflowFixture(t)
 	if err := app.RunSavedWorkflow(ctx, rootID, "wf-a", "wf-a:v1"); err != nil {
@@ -96,20 +96,20 @@ func TestRunSavedWorkflowRunsPublishedVersion(t *testing.T) {
 	}
 	waitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if err := svc.WaitWorkflowRunIdle(waitCtx, rootID, tasks[0].ID); err != nil {
-		t.Fatalf("WaitWorkflowRunIdle: %v", err)
+	if err := svc.WaitRunflowIdle(waitCtx, rootID, tasks[0].ID); err != nil {
+		t.Fatalf("WaitRunflowIdle: %v", err)
 	}
 	store, err := svc.TaskStoreForRoot(rootID)
 	if err != nil {
 		t.Fatalf("TaskStoreForRoot: %v", err)
 	}
 	engine, err := store.TaskEngine(ctx, tasks[0].ID)
-	if err != nil || engine.WorkflowRunID == "" {
+	if err != nil || engine.RunflowID == "" {
 		t.Fatalf("engine = %+v, err = %v, want workflow engine", engine, err)
 	}
-	run, err := store.WorkflowRunByID(ctx, engine.WorkflowRunID)
+	run, err := store.RunflowByID(ctx, engine.RunflowID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	if run.Version != "wf-a:v1" {
 		t.Fatalf("run version = %q, want pinned published version", run.Version)

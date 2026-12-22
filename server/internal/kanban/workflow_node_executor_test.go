@@ -39,22 +39,22 @@ func TestWorkflowAgentNodeUsesWorkflowRunner(t *testing.T) {
 		TaskEvent{ID: "wf-runner-event", TaskID: "wf-runner-task", Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	run := &WorkflowRun{ID: "wf-runner-run", TaskID: "wf-runner-task", Revision: 1,
-		Graph: WorkflowDefinition{Nodes: []WorkflowNode{{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "实现登录页", "session_reuse_policy": "run"}}}}}
-	// session_reuse_policy=run 的「先到先得」要写回 workflow_runs.session_key，
-	// 所以 Run 必须是持久化的行——生产路径里它本来就由 driver 从库里读出来。
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	run := &Runflow{ID: "wf-runner-run", TaskID: "wf-runner-task", Revision: 1,
+		Graph: WorkflowDefinition{Nodes: []WorkflowNode{{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "实现登录页"}}}}}
+	// Run 必须是持久化的行：执行期要从库里读 Run 与 Task —— 生产路径里 Run 本来就
+	// 由 driver 读出来。
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	node := run.Graph.Nodes[0]
-	nodeRun := NodeRun{ID: "nr-build", RunID: run.ID, NodeID: "build", LoopPath: "l/2", Iteration: 1, Attempt: 2, Status: NodeRunQueued}
+	runflowNode := RunflowNode{ID: "nr-build", RunID: run.ID, NodeID: "build", LoopPath: "l/2", Iteration: 1, Status: RunflowNodePending}
 
 	wf := &fakeWorkflowNodeRunner{result: WorkflowNodeResult{Outcome: WorkflowNodeDone, Output: map[string]any{"summary": "ok"}}}
 	svc := NewService(nil)
 	svc.SetRunner(&fakeRunner{})
 	svc.SetWorkflowNodeRunner(wf)
 
-	result, err := svc.StartWorkflowNode(ctx, store, run, node, nodeRun)
+	result, err := svc.StartWorkflowNode(ctx, store, run, node, runflowNode)
 	if err != nil {
 		t.Fatalf("StartWorkflowNode: %v", err)
 	}
@@ -62,11 +62,11 @@ func TestWorkflowAgentNodeUsesWorkflowRunner(t *testing.T) {
 		t.Fatalf("workflow runner calls ensure=%d run=%d, want 1/1", wf.ensureCalls, wf.runCalls)
 	}
 	got := wf.exec
-	if got.NodeRun.ID != nodeRun.ID || got.NodeRun.RunID != run.ID || got.NodeRun.NodeID != node.ID ||
-		got.NodeRun.LoopPath != "l/2" || got.NodeRun.Iteration != 1 || got.NodeRun.Attempt != 2 {
-		t.Fatalf("runner received NodeRun %#v, want exact identity %#v", got.NodeRun, nodeRun)
+	if got.RunflowNode.ID != runflowNode.ID || got.RunflowNode.RunID != run.ID || got.RunflowNode.NodeID != node.ID ||
+		got.RunflowNode.LoopPath != "l/2" || got.RunflowNode.Iteration != 1 {
+		t.Fatalf("runner received RunflowNode %#v, want exact identity %#v", got.RunflowNode, runflowNode)
 	}
-	if got.NodeRun.SessionKey != "wf-session-1" || got.Prompt != "实现登录页" || got.SessionPolicy != SessionReuseRun {
+	if got.RunflowNode.SessionKey != "wf-session-1" || got.Prompt != "实现登录页" || got.SessionStrategy != SessionStrategyNew {
 		t.Fatalf("runner exec = %#v", got)
 	}
 	if got.Task.ID != "wf-runner-task" || got.RootID != root.ID {
@@ -77,7 +77,7 @@ func TestWorkflowAgentNodeUsesWorkflowRunner(t *testing.T) {
 	}
 }
 
-func TestWorkflowNodeExplicitNewSessionOverridesRunPolicy(t *testing.T) {
+func TestWorkflowNodeExplicitNewSessionOverridesSpecifiedPolicy(t *testing.T) {
 	ctx := context.Background()
 	root := fs.NewRootInfo("wf-new-session-root", "wf-new-session-root", t.TempDir())
 	store, err := NewTaskStore(root)
@@ -89,46 +89,57 @@ func TestWorkflowNodeExplicitNewSessionOverridesRunPolicy(t *testing.T) {
 		TaskEvent{ID: "wf-new-session-event", TaskID: "wf-new-session-task", Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	run := &WorkflowRun{ID: "wf-new-session-run", TaskID: "wf-new-session-task", Revision: 1,
-		Graph:      WorkflowDefinition{Nodes: []WorkflowNode{{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "build", "session_reuse_policy": "run"}}}},
-		SessionKey: "shared-run-session"}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	run := &Runflow{ID: "wf-new-session-run", TaskID: "wf-new-session-task", Revision: 1,
+		Graph: WorkflowDefinition{Nodes: []WorkflowNode{{ID: "build", Kind: NodeKindAgent,
+			Params: map[string]any{"prompt": "build", "session_strategy": "specified_session", "specified_session_key": "sess-node"}}}}}
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	node := run.Graph.Nodes[0]
-	nodeRun := NodeRun{ID: "nr-new-session", RunID: run.ID, NodeID: "build", Attempt: 2, Status: NodeRunQueued,
+	runflowNode := RunflowNode{ID: "nr-new-session", RunID: run.ID, NodeID: "build", Status: RunflowNodePending,
 		Input: map[string]any{workflowNodeSessionModeKey: RouterSessionModeNew}}
 	wf := &fakeWorkflowNodeRunner{result: WorkflowNodeResult{Outcome: WorkflowNodeDone, Output: map[string]any{"summary": "ok"}}}
 	svc := NewService(nil)
 	svc.SetRunner(&fakeRunner{})
 	svc.SetWorkflowNodeRunner(wf)
-	if _, err := svc.StartWorkflowNode(ctx, store, run, node, nodeRun); err != nil {
+	if _, err := svc.StartWorkflowNode(ctx, store, run, node, runflowNode); err != nil {
 		t.Fatalf("StartWorkflowNode: %v", err)
 	}
-	if wf.exec.SessionPolicy != SessionReuseAlwaysNew {
-		t.Fatalf("session policy = %q, want %q when Router explicitly requested a new session", wf.exec.SessionPolicy, SessionReuseAlwaysNew)
+	if wf.exec.SessionStrategy != SessionStrategyNew || wf.exec.SpecifiedSessionKey != "" {
+		t.Fatalf("exec = %q/%q, want %q/\"\" when Router explicitly requested a new session",
+			wf.exec.SessionStrategy, wf.exec.SpecifiedSessionKey, SessionStrategyNew)
 	}
 }
 
-func TestWorkflowNodeSessionPolicyExplicitValues(t *testing.T) {
+func TestWorkflowNodeSessionStrategyExplicitValues(t *testing.T) {
 	cases := []struct {
-		param string
-		want  string
+		param   string
+		key     string
+		want    SessionStrategy
+		wantKey string
 	}{
-		// 自由度改造（看板 #200）：节点默认各自独立会话，避免并行节点抢同一会话；
-		// 显式 run / task_main / same_stage / always_new 仍按原语义复用。
-		{"", SessionReusePerNode},
-		{"run", SessionReuseRun},
-		{"per_node", SessionReusePerNode},
-		{"task_main", SessionReuseTaskMain},
-		{"same_stage", SessionReuseSameStage},
-		{"always_new", SessionReuseAlwaysNew},
-		{"something_else", SessionReusePerNode},
+		// 未配置落 new_session：节点默认各自独立会话，避免并行节点抢同一会话。
+		{"", "", SessionStrategyNew, ""},
+		{"new_session", "", SessionStrategyNew, ""},
+		{"specified_session", "sess-9", SessionStrategySpecified, "sess-9"},
+		// 指名会话时多余的 key 被忽略：new_session 不绑任何东西。
+		{"new_session", "sess-9", SessionStrategyNew, ""},
 	}
 	for _, tc := range cases {
-		node := WorkflowNode{ID: "n", Kind: NodeKindAgent, Params: map[string]any{"session_reuse_policy": tc.param}}
-		if got := WorkflowNodeSessionPolicy(node); got != tc.want {
-			t.Fatalf("policy(%q) = %q, want %q", tc.param, got, tc.want)
+		node := WorkflowNode{ID: "n", Kind: NodeKindAgent, Params: map[string]any{"session_strategy": tc.param, "specified_session_key": tc.key}}
+		if got, key, err := WorkflowNodeSessionStrategy(node); err != nil || got != tc.want || key != tc.wantKey {
+			t.Fatalf("strategy(%q) = %q/%q, want %q/%q (%v)", tc.param, got, key, tc.want, tc.wantKey, err)
+		}
+	}
+}
+
+// 旧策略名与不认识的值一律明确拒绝，不静默回落成 new_session —— 回落会把
+// 「一轮共用一条会话」「并进任务主会话」的定义悄悄改掉，用户看不到任何提示。
+func TestWorkflowNodeSessionStrategyRejectsUnknownValues(t *testing.T) {
+	for _, param := range []string{"always_new", "per_node", "run", "task_main", "same_stage", "something_else"} {
+		node := WorkflowNode{ID: "n", Kind: NodeKindAgent, Params: map[string]any{"session_strategy": param}}
+		if _, _, err := WorkflowNodeSessionStrategy(node); err == nil {
+			t.Fatalf("strategy(%q) must be rejected", param)
 		}
 	}
 }
@@ -136,7 +147,7 @@ func TestWorkflowNodeSessionPolicyExplicitValues(t *testing.T) {
 func TestWorkflowAgentNodeRequiresPrompt(t *testing.T) {
 	svc := NewService(nil)
 	svc.SetWorkflowNodeRunner(&fakeWorkflowNodeRunner{})
-	_, err := svc.StartWorkflowNode(context.Background(), &TaskStore{}, &WorkflowRun{ID: "r", TaskID: "t"}, WorkflowNode{ID: "n", Kind: NodeKindAgent}, NodeRun{ID: "nr", RunID: "r", NodeID: "n"})
+	_, err := svc.StartWorkflowNode(context.Background(), &TaskStore{}, &Runflow{ID: "r", TaskID: "t"}, WorkflowNode{ID: "n", Kind: NodeKindAgent}, RunflowNode{ID: "nr", RunID: "r", NodeID: "n"})
 	if err == nil || !strings.Contains(err.Error(), "params.prompt") {
 		t.Fatalf("missing prompt err = %v", err)
 	}
@@ -232,23 +243,26 @@ func TestParseWorkflowNodeEnvelopeToleratesSurroundingText(t *testing.T) {
 
 // 独立树节点的会话**绝不能**跨 workspace 复用。
 //
-// 隔离实例 7434 的现场（worktree=independent、其余全默认）：Run 会话先为共享
-// 节点在任务树里打开，CLI 进程的 cwd 在那一刻就固定了；独立节点沿用同一个会话，
-// 于是它的 agent 回合仍在任务树里跑 —— node.txt 写进任务树、独立树空转、合并时
-// 无可合并，`w2 → w1` 名存实亡。每棵独立树都是一次新 attempt 的新目录，跨 attempt
-// 复用同样会落在旧树上，所以一律开新会话。
-func TestWorkflowNodeSessionPolicyIndependentWorktreeAlwaysNew(t *testing.T) {
-	for _, param := range []string{"", "run", "task_main", "per_node", "same_stage", "always_new"} {
-		node := WorkflowNode{ID: "n", Kind: NodeKindAgent, Params: map[string]any{
-			"session_reuse_policy": param, "worktree": "independent",
-		}}
-		if got := WorkflowNodeSessionPolicy(node); got != SessionReuseAlwaysNew {
-			t.Fatalf("independent node policy(%q) = %q, want %q", param, got, SessionReuseAlwaysNew)
+// 隔离实例 7434 的现场（worktree=independent、其余全默认）：任务树里的节点会话先
+// 打开，CLI 进程的 cwd 在那一刻就固定了；独立节点沿用同一个会话，于是它的 agent
+// 回合仍在任务树里跑 —— node.txt 写进任务树、独立树空转、合并时无可合并，
+// `w2 → w1` 名存实亡。每棵独立树都是一次新 attempt 的新目录，跨 attempt 复用同样会
+// 落在旧树上，所以一律开新会话 —— 指名一条会话也不例外。
+func TestWorkflowNodeSessionStrategyIndependentWorktreeAlwaysNew(t *testing.T) {
+	for _, param := range []string{"", "new_session", "specified_session"} {
+		params := map[string]any{"session_strategy": param, "worktree": "independent"}
+		if param == "specified_session" {
+			params["specified_session_key"] = "sess-1"
+		}
+		node := WorkflowNode{ID: "n", Kind: NodeKindAgent, Params: params}
+		got, key, err := WorkflowNodeSessionStrategy(node)
+		if err != nil || got != SessionStrategyNew || key != "" {
+			t.Fatalf("independent node strategy(%q) = %q/%q, want %q/\"\" (%v)", param, got, key, SessionStrategyNew, err)
 		}
 	}
 	// 共享节点不受影响：缺省仍是每个节点自己的会话。
 	shared := WorkflowNode{ID: "n", Kind: NodeKindAgent, Params: map[string]any{}}
-	if got := WorkflowNodeSessionPolicy(shared); got != SessionReusePerNode {
-		t.Fatalf("shared node default policy = %q, want %q", got, SessionReusePerNode)
+	if got, _, err := WorkflowNodeSessionStrategy(shared); err != nil || got != SessionStrategyNew {
+		t.Fatalf("shared node default strategy = %q, want %q (%v)", got, SessionStrategyNew, err)
 	}
 }

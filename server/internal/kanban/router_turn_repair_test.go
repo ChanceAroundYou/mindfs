@@ -2,7 +2,6 @@ package kanban
 
 import (
 	"context"
-	"strings"
 	"testing"
 	"time"
 )
@@ -41,12 +40,9 @@ func TestRejectedTurnGetsOneBoundedRepair(t *testing.T) {
 	if len(decisions) != 1 || decisions[0].Status != RouterDecisionApplied {
 		t.Fatalf("decisions = %+v, want one applied decision after repair", decisions)
 	}
-	activities, err := NewActivityStore(f.store.db).List(ctx, "task-1")
-	must(t, err, "List activities")
-	for _, act := range activities {
-		if strings.HasPrefix(act.ID, "route-rejected:") {
-			t.Fatalf("repaired turn still wrote a rejection notice: %+v", act)
-		}
+	// task_activities 退役后，被拒说明落 task_events；修复成功就不该有说明事件。
+	if notice := findRouterNoteEvent(t, f.store, "task-1", "route-rejected:"); notice != nil {
+		t.Fatalf("repaired turn still wrote a rejection notice: %+v", notice)
 	}
 }
 
@@ -109,21 +105,15 @@ func TestUnrepairableTurnLeavesOneNeutralNotice(t *testing.T) {
 	if len(decisions) != 1 || decisions[0].Status != RouterDecisionRejected {
 		t.Fatalf("decisions = %+v, want one rejected decision", decisions)
 	}
-	activities, err := NewActivityStore(f.store.db).List(ctx, "task-1")
-	must(t, err, "List activities")
-	var notice *TaskActivity
-	for _, act := range activities {
-		if act.ID == "route-rejected:"+decisions[0].ID+":1" {
-			notice = act
-		}
-	}
+	// task_activities 退役后，中性说明落 task_events 结构化事件。
+	notice := findRouterNoteEvent(t, f.store, "task-1", "route-rejected:"+decisions[0].ID+":1")
 	if notice == nil {
-		t.Fatalf("missing neutral notice; activities = %+v", activities)
+		t.Fatal("missing neutral notice event")
 	}
-	if notice.Severity != ActivitySeverityInfo {
-		t.Fatalf("notice severity = %q, want info (neutral)", notice.Severity)
+	if notice.Type != TaskEventRouterNote {
+		t.Fatalf("notice type = %q, want a router note event", notice.Type)
 	}
-	if notice.Class != ActivityClassDiagnostic {
-		t.Fatalf("notice class = %q, want diagnostic", notice.Class)
+	if severity := routerNoteSeverity(t, *notice); severity != ActivitySeverityInfo {
+		t.Fatalf("notice severity = %q, want info (neutral)", severity)
 	}
 }

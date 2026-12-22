@@ -149,13 +149,9 @@ func (s *AppContext) closeTaskQuestions(ctx context.Context, rootID, sessionKey,
 		return
 	}
 	if closed > 0 {
-		// 卡被回合终结/工具失败收口时，任务卡上的「等你回答」徽标也要退场：
-		// 它由 aux 标志驱动，不随提问卡状态变化。清位同时会广播 task.updated。
-		no := false
-		if _, err := kanbanService.UpdateTaskAuxFlags(ctx, rootID, sess.TaskID,
-			kanban.TaskAuxFlagsPatch{AskUserWaiting: &no}, "aux_ask_user_closed"); err != nil {
-			log.Printf("[kanban] task.question.clear_flag.error root=%s task=%s err=%v", rootID, sess.TaskID, err)
-		}
+		// 卡被回合终结/工具失败收口时，worker ask 的真值源（pending_asks）随卡
+		// 状态一起退场 —— G-WTQ 后任务行不再存 aux 旗，这里无需另清徽标。
+		_ = closed
 	}
 }
 

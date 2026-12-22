@@ -62,7 +62,7 @@ func parseVerifierVerdict(raw string) (verdict string, findings []string, err er
 // 有契约且契约项不通过时是硬证据，不再问模型（模型推翻机检只会让证据门失效）。
 // 没有契约（直连任务 / 未声明证据的工作流）才退到复核；契约显式写了
 // verify_when_unverifiable=false 的，按声明直接驳回。
-func completionNeedsVerifier(run *WorkflowRun, report CompletionReport) bool {
+func completionNeedsVerifier(run *Runflow, report CompletionReport) bool {
 	if report.Passed {
 		return false
 	}
@@ -81,7 +81,7 @@ func completionNeedsVerifier(run *WorkflowRun, report CompletionReport) bool {
 
 // beginCompletionVerification 是 apply 里的复核分支：写 verifying 行、留一条可见
 // 说明、起后台复核，然后立即返回。apply 的调用方是 Router 回合，不能在这里等。
-func (s *Service) beginCompletionVerification(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, report CompletionReport, decision RouterDecision, summary string) error {
+func (s *Service) beginCompletionVerification(ctx context.Context, store *TaskStore, task Task, run *Runflow, report CompletionReport, decision RouterDecision, summary string) error {
 	runID := ""
 	if run != nil {
 		runID = run.ID
@@ -244,7 +244,7 @@ func (s *Service) verifyCompletion(ctx context.Context, taskID, runID, decisionI
 //
 // 复核是后台回合，可能跑上一分钟：结论回来时任务可能已被用户取消、被重开、
 // 或已经起了新一轮执行。那时结论不再描述任何现存的执行，只能留痕、不能改状态。
-func (s *Service) applyVerifierVerdict(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, report CompletionReport, decision RouterDecision, summary, verdict string, findings []string, trusted bool) error {
+func (s *Service) applyVerifierVerdict(ctx context.Context, store *TaskStore, task Task, run *Runflow, report CompletionReport, decision RouterDecision, summary, verdict string, findings []string, trusted bool) error {
 	if reason, err := s.completionVerifierStaleReason(ctx, store, task, run); err != nil {
 		return err
 	} else if reason != "" {
@@ -277,7 +277,7 @@ func (s *Service) applyVerifierVerdict(ctx context.Context, store *TaskStore, ta
 	}
 }
 
-func (s *Service) blockVerifierVerdict(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, report CompletionReport, decision RouterDecision, label string, findings []string) error {
+func (s *Service) blockVerifierVerdict(ctx context.Context, store *TaskStore, task Task, run *Runflow, report CompletionReport, decision RouterDecision, label string, findings []string) error {
 	body := verifierVerdictDetail(label, findings)
 	s.noteCompletionSystemRow(ctx, store, task, "completion-verifier:"+decision.ID, body, decision.ID, ActivitySeverityWarning, ActivityClassDiagnostic)
 	// 复核说没做完：任务不能继续显示「进行中」。停在 waiting_user 让人看得见，
@@ -291,19 +291,19 @@ func (s *Service) blockVerifierVerdict(ctx context.Context, store *TaskStore, ta
 
 // completionVerifierStaleReason 判断复核结论回来时这一轮执行还在不在。
 // 返回空串表示仍然有效。
-func (s *Service) completionVerifierStaleReason(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun) (string, error) {
+func (s *Service) completionVerifierStaleReason(ctx context.Context, store *TaskStore, task Task, run *Runflow) (string, error) {
 	fresh, err := store.GetTask(ctx, task.ID)
 	if err != nil {
 		return "", err
 	}
 	switch fresh.Status {
-	case StatusSuccess, StatusFail, StatusCancelled:
+	case StatusSuccess, StatusCancelled:
 		return "任务已经结束（" + fresh.Status + "）", nil
 	}
 	if run == nil {
 		return "", nil
 	}
-	current, hasCurrent, err := s.workflowRunForTask(ctx, store, task.ID)
+	current, hasCurrent, err := s.runflowForTask(ctx, store, task.ID)
 	if err != nil {
 		return "", err
 	}
@@ -330,19 +330,19 @@ func (s *Service) markVerifierVerdictStale(ctx context.Context, store *TaskStore
 		decision.ID, ActivitySeverityInfo, ActivityClassDiagnostic)
 }
 
-// parkForUser 把非终态任务放回 waiting_user；终态（含已收尾）不动。
+// parkForUser 把非终态任务放回 pending（待人处理）；终态（含已收尾）不动。
 func (s *Service) parkForUser(ctx context.Context, store *TaskStore, task Task) {
 	switch task.Status {
-	case StatusSuccess, StatusFail, StatusCancelled:
+	case StatusSuccess, StatusCancelled:
 		return
 	}
-	if err := store.UpdateTaskStatus(ctx, task.ID, StatusWaitingUser, false); err != nil {
+	if err := store.UpdateTaskStatus(ctx, task.ID, StatusPending, false); err != nil {
 		log.Printf("[completion-verifier] task=%s park status: %v", task.ID, err)
 	}
 }
 
 // runCompletionVerifierTurn 起一个只读会话跑一轮复核，返回模型的原始输出。
-func (s *Service) runCompletionVerifierTurn(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, report CompletionReport, summary, key string) (string, error) {
+func (s *Service) runCompletionVerifierTurn(ctx context.Context, store *TaskStore, task Task, run *Runflow, report CompletionReport, summary, key string) (string, error) {
 	config := s.RouterConfig()
 	agentName := strings.TrimSpace(config.Agent)
 	if agentName == "" {
@@ -455,19 +455,19 @@ func (s *Service) loadCompletionDecision(ctx context.Context, store *TaskStore, 
 	return RouterDecision{ID: decisionID, TaskID: task.ID, RootID: task.RootID, TriggerKind: RouterTriggerUserMessage}, nil
 }
 
-func (s *Service) completionRunByID(ctx context.Context, store *TaskStore, runID string) (*WorkflowRun, error) {
+func (s *Service) completionRunByID(ctx context.Context, store *TaskStore, runID string) (*Runflow, error) {
 	runID = strings.TrimSpace(runID)
 	if runID == "" {
 		return nil, nil
 	}
-	run, err := store.WorkflowRunByID(ctx, runID)
+	run, err := store.RunflowByID(ctx, runID)
 	if err != nil {
 		return nil, err
 	}
 	return run, nil
 }
 
-func runIDOf(run *WorkflowRun) string {
+func runIDOf(run *Runflow) string {
 	if run == nil {
 		return ""
 	}

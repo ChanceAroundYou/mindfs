@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -16,6 +17,9 @@ type TaskStore struct {
 	root fs.RootInfo
 	db   *sql.DB
 	now  func() time.Time
+	// keepLegacyOutbox 只由 legacy drill 打开：drill 要把旧行分类成报告，
+	// 不做破坏性删除。生产路径永远是 false。
+	keepLegacyOutbox bool
 }
 
 type ListTasksOptions struct {
@@ -201,21 +205,41 @@ func (s *TaskStore) ListEvents(ctx context.Context, taskID string) ([]TaskEvent,
 	return items, rows.Err()
 }
 
+// ErrTaskStatusRetired 在 live 写入尝试落退役任务状态时返回。历史库里遗留的
+// paused / waiting_user / fail / queued 只允许经 migrate() 的迁移 SQL 归一，
+// 运行时代码不得再写它们。
+var ErrTaskStatusRetired = errors.New("task status retired")
+
+// taskStatusAllowed 判定任务状态是否在当前四态词表内（§3.1）。
+func taskStatusAllowed(status string) bool {
+	switch strings.TrimSpace(status) {
+	case StatusPending, StatusRunning, StatusSuccess, StatusCancelled:
+		return true
+	}
+	return false
+}
+
 func (s *TaskStore) UpdateTaskStatus(ctx context.Context, taskID, status string, completed bool) error {
+	status = strings.TrimSpace(status)
+	if !taskStatusAllowed(status) {
+		return fmt.Errorf("%w: %q (task statuses are pending/running/success/cancelled)", ErrTaskStatusRetired, status)
+	}
 	now := s.now().UTC().Format(time.RFC3339Nano)
 	set := []string{"status = ?", "updated_at = ?"}
-	args := []any{strings.TrimSpace(status), now}
+	args := []any{status, now}
+	if status == StatusRunning {
+		set = append(set, "started_at = CASE WHEN started_at = '' THEN ? ELSE started_at END")
+		args = append(args, now)
+	}
 	if completed {
 		set = append(set, "completed_at = ?")
 		args = append(args, now)
-		set = append(set, "aux_ask_user_waiting = ?")
-		args = append(args, 0)
 	}
 	// 归档只属于终态任务：任何把任务拉回非终态的写入（重开、恢复、新的执行轮）
 	// 都必须顺手清掉归档标记，否则卡片会「明明在跑却躺在归档组里」。
 	// archive_dismissed_at 一起清：那是针对旧一轮终态的取舍，新一轮开始后自动归档
 	// 应该重新按新的完成时间正常生效。
-	if !isTerminalStatus(strings.TrimSpace(status)) {
+	if !isTerminalStatus(status) {
 		set = append(set, "archived_at = ''", "archive_dismissed_at = ''", "completed_at = ''")
 	}
 	args = append(args, strings.TrimSpace(taskID))
@@ -223,19 +247,19 @@ func (s *TaskStore) UpdateTaskStatus(ctx context.Context, taskID, status string,
 	return err
 }
 
-// ReopenTask 把终态任务放回「待审核」。只动状态与 completed_at：
+// ReopenTask 把终态任务放回「待处理」。只动状态与 completed_at：
 // 上一轮的 Run、回复、结果摘要都是证据，重开不该抹掉它们。
 //
 // 单独的 SQL 而不是复用 UpdateTaskStatus：UpdateTaskStatus 只在目标状态非终态时
 // 顺手清 completed_at，调用方仍需自己决定目标状态；ReopenTask 固定回到
-// waiting_user，只动状态与封板/归档标记，语义更窄，不容易被误用。
+// pending（started_at 保留，UI 据此显示「待处理」而非「未开始」），语义更窄。
 func (s *TaskStore) ReopenTask(ctx context.Context, taskID string) error {
 	now := s.now().UTC().Format(time.RFC3339Nano)
 	// archived_at = ''：重开后任务回到活动列，归档标记必须一起清掉（归档只属于终态）。
 	// archive_dismissed_at 同理：它约束的是旧一轮终态下的自动归档，重开后重新计。
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE tasks SET status = ?, completed_at = '', archived_at = '', archive_dismissed_at = '', updated_at = ? WHERE id = ?`,
-		StatusWaitingUser, now, strings.TrimSpace(taskID))
+		StatusPending, now, strings.TrimSpace(taskID))
 	return err
 }
 
@@ -271,35 +295,13 @@ func (s *TaskStore) ReplaceTaskResultSummaryIfUnchanged(ctx context.Context, tas
 	return n > 0, nil
 }
 
-func (s *TaskStore) UpdateTaskAuxFlags(ctx context.Context, taskID string, patch TaskAuxFlagsPatch) error {
+// UpdateTaskLastError 写任务的唯一错误字段（G-WTQ：原 aux_flags.session_error
+// 通道折叠进 last_error，其余徽标位随 TaskAuxFlags 退役）。空串 = 清除。
+func (s *TaskStore) UpdateTaskLastError(ctx context.Context, taskID, lastError string) error {
 	now := s.now().UTC().Format(time.RFC3339Nano)
-	set := []string{"updated_at = ?"}
-	args := []any{now}
-	if patch.AskUserWaiting != nil {
-		set = append(set, "aux_ask_user_waiting = ?")
-		args = append(args, boolInt(*patch.AskUserWaiting))
-	}
-	if patch.HasPlan != nil {
-		set = append(set, "aux_has_plan = ?")
-		args = append(args, boolInt(*patch.HasPlan))
-	}
-	if patch.HasTodos != nil {
-		set = append(set, "aux_has_todos = ?")
-		args = append(args, boolInt(*patch.HasTodos))
-	}
-	if patch.HasTask != nil {
-		set = append(set, "aux_has_task = ?")
-		args = append(args, boolInt(*patch.HasTask))
-	}
-	if patch.SessionError != nil {
-		set = append(set, "aux_session_error = ?")
-		args = append(args, strings.TrimSpace(*patch.SessionError))
-	}
-	if len(set) == 1 {
-		return nil
-	}
-	args = append(args, strings.TrimSpace(taskID))
-	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET `+strings.Join(set, ", ")+` WHERE id = ?`, args...)
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE tasks SET last_error = ?, updated_at = ? WHERE id = ?`,
+		strings.TrimSpace(lastError), now, strings.TrimSpace(taskID))
 	return err
 }
 
@@ -324,14 +326,20 @@ func (s *TaskStore) ClearSessionRefs(ctx context.Context, taskID, sessionKey str
 		now, taskID, key); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE workflow_runs SET session_key = '', updated_at = ? WHERE task_id = ? AND session_key = ?`,
+	if _, err := tx.ExecContext(ctx, `UPDATE runflows SET session_key = '', updated_at = ? WHERE task_id = ? AND session_key = ?`,
 		now, taskID, key); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE workflow_node_runs SET session_key = '', updated_at = ? WHERE session_key = ? AND run_id IN (SELECT id FROM workflow_runs WHERE task_id = ?)`,
+	if _, err := tx.ExecContext(ctx, `UPDATE runflow_nodes SET session_key = '', updated_at = ? WHERE session_key = ? AND run_id IN (SELECT id FROM runflows WHERE task_id = ?)`,
 		now, key, taskID); err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, `UPDATE node_runs SET session_key = '', updated_at = ? WHERE task_id = ? AND session_key = ?`,
+		now, taskID, key); err != nil {
+		return err
+	}
+	// 存量库可能仍有绑定会话的旧表行（node_runs / task_activities）；新运行时
+	// 不写它们，这里只把旧绑定一起摘掉，不留指向已删会话的引用。
 	if _, err := tx.ExecContext(ctx, `UPDATE task_activities SET session_key = '', updated_at = ? WHERE task_id = ? AND session_key = ?`,
 		now, taskID, key); err != nil {
 		return err
@@ -391,9 +399,9 @@ func (s *TaskStore) DeleteTask(ctx context.Context, id string) error {
 	// workflow 的三张表按 run 归属：node_run / run_event 没有 task_id 列，只能先
 	// 按 run_id 子查询。子表必须先删，否则删 run 后子行再也找不到归属。
 	runOwned := []string{
-		`DELETE FROM workflow_run_events WHERE run_id IN (SELECT id FROM workflow_runs WHERE task_id = ?)`,
-		`DELETE FROM workflow_node_runs WHERE run_id IN (SELECT id FROM workflow_runs WHERE task_id = ?)`,
-		`DELETE FROM workflow_runs WHERE task_id = ?`,
+		`DELETE FROM runflow_events WHERE run_id IN (SELECT id FROM runflows WHERE task_id = ?)`,
+		`DELETE FROM runflow_nodes WHERE run_id IN (SELECT id FROM runflows WHERE task_id = ?)`,
+		`DELETE FROM runflows WHERE task_id = ?`,
 	}
 	for _, stmt := range runOwned {
 		if _, err := tx.ExecContext(ctx, stmt, id); err != nil {
@@ -405,8 +413,7 @@ func (s *TaskStore) DeleteTask(ctx context.Context, id string) error {
 	for _, table := range []string{
 		"task_activities",
 		"task_acceptance_items",
-		"continue_requests",
-		"outbox_items",
+		"message_queue",
 		"node_runs",
 		"task_worktrees",
 		"task_execution_engines",
@@ -445,4 +452,17 @@ func (s *TaskStore) UpdateTask(ctx context.Context, task Task) error {
 func (s *TaskStore) AddEvent(ctx context.Context, event TaskEvent) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO task_events (id, task_id, stage_run_id, type, payload_json, created_at) VALUES (?, ?, '', ?, ?, ?)`, event.ID, event.TaskID, event.Type, event.Payload, event.CreatedAt.UTC().Format(time.RFC3339Nano))
 	return err
+}
+
+// AddEventOnce 按确定性事件 ID 落一条任务事件：同一条决策重放不会多出一条
+// （G-WTQ：系统通知从 task_activities 退役到 task_events 后，原 InsertOrIgnore
+// 的去重语义改由这里承担）。返回是否新落了一条。
+func (s *TaskStore) AddEventOnce(ctx context.Context, event TaskEvent) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO task_events (id, task_id, stage_run_id, type, payload_json, created_at) VALUES (?, ?, '', ?, ?, ?)`,
+		event.ID, event.TaskID, event.Type, event.Payload, event.CreatedAt.UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return err == nil && n > 0, err
 }

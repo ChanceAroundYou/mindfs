@@ -176,15 +176,22 @@ func (s *Service) RouterServiceForRoot(rootID string) *RouterService {
 		return nil
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
+
 	if s.routers == nil {
 		s.routers = make(map[string]*RouterService)
 	}
 	if existing := s.routers[rootID]; existing != nil {
+		s.mu.Unlock()
 		return existing
 	}
 	created := newRouterService(s, rootID, config, store)
 	s.routers[rootID] = created
+	s.mu.Unlock()
+	// 失败通知需要重新读取服务。先发布实例并释放服务锁，避免递归构造或自锁。
+	created.flushStartupNotices()
+	if mode := config.ModeForRoot(rootID); created.store != nil && (mode == RouterModeRoute || mode == RouterModeCoordinate) {
+		go created.watchInstructions()
+	}
 	return created
 }
 

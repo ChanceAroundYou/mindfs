@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// 任务终态后留言没人可投：状态仍是 blocked（不再排队），但必须留一张 needs_user
-// 卡片。静默 blocked 正是 2026-12-07 报障「留言凭空消失」的来源。
+// 任务终态后留言没人可投：状态仍是 blocked（不再排队），但必须留一张用户可见的
+// comment_attention 事件。静默 blocked 正是 2026-12-07 报障「留言凭空消失」的来源。
 func TestBlockedCommentsLeaveVisibleNotDeliveredNotice(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, _ := newWorkflowCommentFixture(t, "wf-block-task", "wf-block-run", workflowCommentTestGraph)
@@ -17,10 +17,10 @@ func TestBlockedCommentsLeaveVisibleNotDeliveredNotice(t *testing.T) {
 	if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusCancelled, false); err != nil {
 		t.Fatalf("UpdateTaskStatus: %v", err)
 	}
-	if err := store.FinishWorkflowNodeRun(ctx, build, NodeRunCancelled, nil, time.Now().UTC(), WorkflowEventNodeCancelled, nil); err != nil {
-		t.Fatalf("FinishWorkflowNodeRun: %v", err)
+	if err := store.FinishRunflowNode(ctx, build, RunflowNodeCancelled, nil, time.Now().UTC(), WorkflowEventNodeCancelled, nil); err != nil {
+		t.Fatalf("FinishRunflowNode: %v", err)
 	}
-	if err := svc.reconcileWorkflowCommentsAfterNodeRun(ctx, store, run, build, NodeRunCancelled); err != nil {
+	if err := svc.reconcileWorkflowCommentsAfterRunflowNode(ctx, store, run, build, RunflowNodeCancelled); err != nil {
 		t.Fatalf("reconcile: %v", err)
 	}
 
@@ -38,44 +38,45 @@ func TestBlockedCommentsLeaveVisibleNotDeliveredNotice(t *testing.T) {
 	if len(reqs) != 1 || reqs[0].Status != ContinueRequestBlocked {
 		t.Fatalf("continue requests = %#v, want one blocked", reqs)
 	}
-	acts, err := store.ListActivities(ctx, run.TaskID)
+	// G-WTQ 退役：出卡是 task_events 的 comment_attention 事件，不再落活动行。
+	events, err := store.ListEvents(ctx, run.TaskID)
 	if err != nil {
-		t.Fatalf("ListActivities: %v", err)
+		t.Fatalf("ListEvents: %v", err)
 	}
-	notice := findAttentionByID(acts, "wf:comment:c1:blocked")
+	notice := findCommentAttentionByID(events, "wf:comment:c1:blocked")
 	if notice == nil {
-		t.Fatalf("activities = %#v, want a visible not-delivered notice", acts)
+		t.Fatalf("events = %#v, want a visible not-delivered notice", events)
 	}
-	if notice.Class != ActivityClassNeedsYou || notice.Severity != ActivitySeverityError {
-		t.Fatalf("notice = %#v, want needs_you/error", notice)
+	if body := commentAttentionBody(t, *notice); body == "" {
+		t.Fatalf("notice payload = %q, want a body", notice.Payload)
 	}
 
-	// 重放同一次 reconcile 不得重复出卡（AppendTaskActivity 幂等）。
-	if err := svc.reconcileWorkflowCommentsAfterNodeRun(ctx, store, run, build, NodeRunCancelled); err != nil {
+	// 重放同一次 reconcile 不得重复出卡（AddEventOnce 按事件 ID 去重）。
+	if err := svc.reconcileWorkflowCommentsAfterRunflowNode(ctx, store, run, build, RunflowNodeCancelled); err != nil {
 		t.Fatalf("second reconcile: %v", err)
 	}
-	acts, err = store.ListActivities(ctx, run.TaskID)
+	events, err = store.ListEvents(ctx, run.TaskID)
 	if err != nil {
-		t.Fatalf("ListActivities again: %v", err)
+		t.Fatalf("ListEvents again: %v", err)
 	}
-	if got := countAttentionByID(acts, "wf:comment:c1:blocked"); got != 1 {
-		t.Fatalf("notice rows = %d, want 1", got)
+	if got := countCommentAttentionByID(events, "wf:comment:c1:blocked"); got != 1 {
+		t.Fatalf("notice events = %d, want 1", got)
 	}
 }
 
-func findAttentionByID(acts []TaskActivity, id string) *TaskActivity {
-	for i := range acts {
-		if acts[i].ID == id {
-			return &acts[i]
+func findCommentAttentionByID(events []TaskEvent, id string) *TaskEvent {
+	for i := range events {
+		if events[i].Type == TaskEventCommentAttention && events[i].ID == id {
+			return &events[i]
 		}
 	}
 	return nil
 }
 
-func countAttentionByID(acts []TaskActivity, id string) int {
+func countCommentAttentionByID(events []TaskEvent, id string) int {
 	n := 0
-	for i := range acts {
-		if acts[i].ID == id {
+	for i := range events {
+		if events[i].Type == TaskEventCommentAttention && events[i].ID == id {
 			n++
 		}
 	}

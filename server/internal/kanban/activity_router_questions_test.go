@@ -2,52 +2,49 @@ package kanban
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
 	"time"
 )
 
-// Router 的 ask_user 必须落成**真的**提问卡（type=question）：按钮、输入框锁、
-// 作答入口都挂在这个类型上。等待态的 agent 回复在前端只是一条没说完的话 ——
-// 不锁输入框、没有按钮，答案也回不到 Router（#68 的四条待拍板事项就是这么
-// 漂走的）。这一组用例钉住三件事：卡片的形状、新卡取代旧卡、作答走留言。
+// Router 的 ask_user 在新运行时只落一条 Router 提问待办（pending_asks，
+// source=router）：问题正文已在 Router 会话转录里，待办就是「等你回答」的
+// 投影，不再写提问活动行。这一组用例钉住三件事：待办的形状、新问取代旧问、
+// 作答落成下一条用户留言；迁移期旧提问卡仍由旧路径收口。
 func TestRouteAskUserLandsRealQuestionCard(t *testing.T) {
 	h := newAskHarness(t)
-	if h.question.Type != ActivityTypeQuestion {
-		t.Fatalf("ask_user activity type = %q, want %q", h.question.Type, ActivityTypeQuestion)
+	if h.ask.Source != PendingAskSourceRouter || h.ask.Kind != PendingAskKindQuestion {
+		t.Fatalf("ask = source %q kind %q, want router/question", h.ask.Source, h.ask.Kind)
 	}
-	var payload struct {
-		Source    string               `json:"source"`
-		Questions []routerQuestionItem `json:"questions"`
+	if h.ask.Status != PendingAskStatusPending {
+		t.Fatalf("ask status = %q, want pending", h.ask.Status)
 	}
-	if err := json.Unmarshal([]byte(h.question.PayloadJSON), &payload); err != nil {
-		t.Fatalf("payload json: %v", err)
+	if h.ask.TaskID != "task-1" || h.ask.SessionKey != RouterQuestionPendingAskSession("task-1") {
+		t.Fatalf("ask task/session = %q %q", h.ask.TaskID, h.ask.SessionKey)
 	}
-	if payload.Source != routerQuestionSource {
-		t.Fatalf("payload source = %q, want %q", payload.Source, routerQuestionSource)
+	if len(h.ask.Questions) != 1 || h.ask.Questions[0].Question != "先做哪个？" {
+		t.Fatalf("questions = %+v, want the single router question", h.ask.Questions)
 	}
-	if len(payload.Questions) != 1 {
-		t.Fatalf("questions = %d, want 1", len(payload.Questions))
+	labels := make([]string, 0, len(h.ask.Questions[0].Options))
+	for _, opt := range h.ask.Questions[0].Options {
+		labels = append(labels, opt.Label)
 	}
-	if got := payload.Questions[0].Question; got != "先做哪个？" {
-		t.Fatalf("question = %q", got)
+	if strings.Join(labels, ",") != "A,B" {
+		t.Fatalf("options = %v, want A,B as structured options", labels)
 	}
-	// 选项必须以卡片按钮的结构出现，而不是只拼在正文里。
-	if !strings.Contains(h.question.PayloadJSON, `"label":"A"`) ||
-		!strings.Contains(h.question.PayloadJSON, `"label":"B"`) {
-		t.Fatalf("options missing from payload: %s", h.question.PayloadJSON)
+	// 新运行时不再为提问写活动行：可见流里没有任何 question 类型的卡。
+	all, err := NewActivityStore(h.f.store.db).ListIncludingHidden(context.Background(), "task-1")
+	if err != nil {
+		t.Fatalf("ListIncludingHidden: %v", err)
 	}
-	// 正文仍然保留问题与选项：飞书通知与纯文本客户端读的是它。
-	if !strings.Contains(h.question.Body, "先做哪个？") || !strings.Contains(h.question.Body, "A") {
-		t.Fatalf("body lost the readable question: %q", h.question.Body)
+	if got := countActivityType(all, ActivityTypeQuestion); got != 0 {
+		t.Fatalf("question activity rows = %d, want 0 (ask must live only in pending_asks)", got)
 	}
 }
 
-// 新提问落地时必须收口旧的 Router 提问卡：前端锁输入框读的是**最早**那张
-// waiting 卡（pendingTaskPrompt），旧卡留着用户就会点到过时的问题，而 Router
-// 等的是新问题 —— #104 里问答对不上的形态。
+// 新提问落地时必须收口旧的开放 Router 提问：旧问题已不可能被回答，留着用户
+// 就会点到过时的问题，而 Router 等的是新问题 —— #104 里问答对不上的形态。
 func TestRouteAskUserSupersedesEarlierWaitingCard(t *testing.T) {
 	ctx := context.Background()
 	f := newRouteFixture(t, RouterModeOff)
@@ -67,7 +64,7 @@ func TestRouteAskUserSupersedesEarlierWaitingCard(t *testing.T) {
 		RouterAction{Seq: 0, Kind: RouterActionAskUser, Question: "先做哪个？", Options: []string{"A", "B"}}); err != nil {
 		t.Fatalf("applyRouteAskUser(first): %v", err)
 	}
-	first := openRouterQuestion(t, f, "先做哪个？")
+	first := openOnlyRouterAsk(t, f, "先做哪个？")
 	secondDecision := &RouterDecision{
 		ID: "dec-ask-2", TaskID: "task-1", RootID: f.rootID, TurnID: "msg:2",
 		UserActivityID: userAct.ID, TriggerKind: RouterTriggerUserMessage,
@@ -76,61 +73,143 @@ func TestRouteAskUserSupersedesEarlierWaitingCard(t *testing.T) {
 		RouterAction{Seq: 0, Kind: RouterActionAskUser, Question: "改口了：先做哪个？", Options: []string{"A", "B"}}); err != nil {
 		t.Fatalf("applyRouteAskUser(second): %v", err)
 	}
-	closed := reloadTestActivity(t, f.store, first.ID)
-	if closed.Status != ActivityStatusCancelled {
-		t.Fatalf("superseded card status = %q, want cancelled", closed.Status)
+	superseded, err := NewPendingAskStore(f.store.db).GetPendingAsk(ctx, first.ID)
+	if err != nil {
+		t.Fatalf("GetPendingAsk(first): %v", err)
 	}
-	if !strings.Contains(closed.Summary, "取代") {
-		t.Fatalf("superseded card summary = %q, want the reason", closed.Summary)
+	if superseded.Status != PendingAskStatusCancelled {
+		t.Fatalf("superseded ask status = %q, want cancelled", superseded.Status)
 	}
-	open := openRouterQuestions(t, f)
-	if len(open) != 1 || !strings.Contains(open[0].Body, "改口了") {
-		t.Fatalf("open questions = %d, want only the newer one", len(open))
+	if !strings.Contains(superseded.EndReason, "取代") {
+		t.Fatalf("superseded ask end reason = %q, want the reason", superseded.EndReason)
+	}
+	open := openOnlyRouterAsk(t, f, "改口了")
+	if open.ID == first.ID {
+		t.Fatal("superseded ask must not stay open")
 	}
 }
 
-// 作答 = 一条绑定的用户留言 + 卡片收口。Router 读到的必须是普通留言：它不在
-// 任何会话里，没有 tool call 可回填。
-func TestAnswerQuestionCardCreatesUserReplyAndClosesCard(t *testing.T) {
+// 作答 = 下一条用户留言（message_queue，幂等键 answer:<askID>）+ 待办收口为
+// delivered。Router 读到的必须是普通留言：它不在任何会话里，没有 tool call 可回填。
+// 现场用 RouterModeOff（没有 Router 车道）：留言留在队列里可断言正文与幂等。
+func TestAnswerQuestionCardDeliversUserMessageAndClosesAsk(t *testing.T) {
 	ctx := context.Background()
-	h := newAskHarness(t)
-	userAct, _, err := h.f.activity.AnswerQuestionCard(ctx, "task-1", h.question.ID,
-		map[string]string{"q_0": "A"})
+	f := newRouteFixture(t, RouterModeOff)
+	userAct, err := f.activity.QueueUserActivity(ctx, "task-1", "帮我定一下", CommentWorkflowChoiceEmpty, nil)
 	if err != nil {
-		t.Fatalf("AnswerQuestionCard: %v", err)
+		t.Fatalf("QueueUserActivity: %v", err)
 	}
-	if userAct.Body != "先做哪个？ → A" {
-		t.Fatalf("answer body = %q, want the question paired with the choice", userAct.Body)
+	task, err := f.store.GetTask(ctx, "task-1")
+	if err != nil {
+		t.Fatalf("GetTask: %v", err)
 	}
-	if userAct.ReplyToID != h.question.ID {
-		t.Fatalf("answer reply_to = %q, want the question card", userAct.ReplyToID)
+	decision := &RouterDecision{
+		ID: "dec-ask", TaskID: "task-1", RootID: f.rootID, TurnID: "msg:1",
+		UserActivityID: userAct.ID, TriggerKind: RouterTriggerUserMessage,
 	}
-	// 卡片答复后自己已经显示「你的答复：…」；这条留言只是投递载体，不能作为
-	// 用户气泡重复出现（否则就是截图里「问题 → 答案」那一行）。
-	if !userAct.Hidden {
-		t.Fatal("answer echo must be hidden from the visible conversation stream")
+	if err := f.activity.applyRouteAskUser(ctx, decision, task, userAct, &routeApplyState{},
+		RouterAction{Seq: 0, Kind: RouterActionAskUser, Question: "先做哪个？", Options: []string{"A", "B"}}); err != nil {
+		t.Fatalf("applyRouteAskUser: %v", err)
 	}
-	card := reloadTestActivity(t, h.f.store, h.question.ID)
-	if card.Status != ActivityStatusCompleted {
-		t.Fatalf("card status = %q, want completed", card.Status)
+	ask := openOnlyRouterAsk(t, f, "先做哪个？")
+
+	activitySvc, err := f.svc.ActivityServiceForRoot(f.rootID)
+	if err != nil {
+		t.Fatalf("ActivityServiceForRoot: %v", err)
 	}
-	var payload struct {
-		Source  string            `json:"source"`
-		Answers map[string]string `json:"answers"`
+	if _, _, err := activitySvc.AnswerQuestionCardWithSource(ctx, "task-1", ask.ID,
+		map[string]string{"q_0": "A"}, QuestionAnswerSourceUser); err != nil {
+		t.Fatalf("AnswerQuestionCardWithSource: %v", err)
 	}
-	if err := json.Unmarshal([]byte(card.PayloadJSON), &payload); err != nil {
-		t.Fatalf("card payload: %v", err)
+	delivered, err := NewPendingAskStore(f.store.db).GetPendingAsk(ctx, ask.ID)
+	if err != nil {
+		t.Fatalf("GetPendingAsk: %v", err)
 	}
-	if payload.Answers["q_0"] != "A" {
-		t.Fatalf("card answers = %#v, want the submitted choice", payload.Answers)
+	if delivered.Status != PendingAskStatusDelivered {
+		t.Fatalf("ask status = %q, want delivered", delivered.Status)
 	}
-	if payload.Source != routerQuestionSource {
-		t.Fatalf("answering dropped the card source: %q", payload.Source)
+	if delivered.AnswerClaimedBy != PendingAskActorUser {
+		t.Fatalf("answered by = %q, want user", delivered.AnswerClaimedBy)
 	}
-	// 再点一次：卡已收口，不能写出第二条留言。
+	if len(delivered.Answer.Values) == 0 {
+		t.Fatalf("answer values missing: %+v", delivered.Answer)
+	}
+	messages, err := activitySvc.TaskMessages(ctx, "task-1", f.rootID, "")
+	if err != nil {
+		t.Fatalf("TaskMessages: %v", err)
+	}
+	var answerBody string
+	for i := range messages {
+		if messages[i].Source == "router-question:"+ask.ID {
+			answerBody = messages[i].Body
+		}
+	}
+	if answerBody != "先做哪个？ → A" {
+		t.Fatalf("answer message body = %q, want the question paired with the choice", answerBody)
+	}
+	// 同一份答案再交一次：幂等命中同一条留言，不产生第二条。
+	if _, _, err := activitySvc.AnswerQuestionCardWithSource(ctx, "task-1", ask.ID,
+		map[string]string{"q_0": "B"}, QuestionAnswerSourceUser); err != nil {
+		t.Fatalf("repeat answer: %v", err)
+	}
+	again, err := activitySvc.TaskMessages(ctx, "task-1", f.rootID, "")
+	if err != nil {
+		t.Fatalf("TaskMessages after repeat: %v", err)
+	}
+	count := 0
+	for i := range again {
+		if again[i].Source == "router-question:"+ask.ID {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("answer messages = %d, want exactly 1 (idempotent replay)", count)
+	}
+}
+
+// 迁移期旧提问活动卡（ID 为活动行主键）不再作答：统一入口只认 pending_asks。
+func TestAnswerQuestionCardRejectsLegacyRouterCard(t *testing.T) {
+	ctx := context.Background()
+	h := newAskHarnessWithLegacyCard(t)
+	activities := NewActivityStore(h.f.store.db)
+	before, err := activities.ListIncludingHidden(ctx, "task-1")
+	if err != nil {
+		t.Fatalf("ListIncludingHidden: %v", err)
+	}
 	if _, _, err := h.f.activity.AnswerQuestionCard(ctx, "task-1", h.question.ID,
-		map[string]string{"q_0": "B"}); !errors.Is(err, ErrQuestionAlreadyAnswered) {
-		t.Fatalf("second answer err = %v, want ErrQuestionAlreadyAnswered", err)
+		map[string]string{"q_0": "A"}); !errors.Is(err, ErrLegacyQuestionRetired) {
+		t.Fatalf("legacy router card answer err = %v, want ErrLegacyQuestionRetired", err)
+	}
+	if card := reloadTestActivity(t, h.f.store, h.question.ID); card.Status != ActivityStatusWaitingUser {
+		t.Fatalf("card status = %q, want waiting_user", card.Status)
+	}
+	after, err := activities.ListIncludingHidden(ctx, "task-1")
+	if err != nil {
+		t.Fatalf("ListIncludingHidden after: %v", err)
+	}
+	if len(after) != len(before) {
+		t.Fatalf("legacy card answer created %d activity rows, want 0", len(after)-len(before))
+	}
+}
+
+func TestAnswerRouterQuestionTextRejectsLegacyCard(t *testing.T) {
+	ctx := context.Background()
+	h := newAskHarnessWithLegacyCard(t)
+	activities := NewActivityStore(h.f.store.db)
+	before, err := activities.ListIncludingHidden(ctx, "task-1")
+	if err != nil {
+		t.Fatalf("ListIncludingHidden: %v", err)
+	}
+	err = h.f.activity.AnswerRouterQuestionText(ctx, "task-1", h.question.ID, "A", "user")
+	if !errors.Is(err, ErrLegacyQuestionRetired) {
+		t.Fatalf("legacy external answer err = %v, want ErrLegacyQuestionRetired", err)
+	}
+	after, err := activities.ListIncludingHidden(ctx, "task-1")
+	if err != nil {
+		t.Fatalf("ListIncludingHidden after: %v", err)
+	}
+	if len(after) != len(before) {
+		t.Fatalf("legacy external answer created %d activity rows, want 0", len(after)-len(before))
 	}
 }
 
@@ -155,23 +234,18 @@ func TestAnswerQuestionCardRejectsSessionBoundCard(t *testing.T) {
 	}
 }
 
-// openRouterQuestion 按问题正文找当前唯一一张等待中的 Router 提问卡。
-func openRouterQuestion(t *testing.T, f *routeFixture, want string) *TaskActivity {
+// openOnlyRouterAsk 断言任务里恰好一张开放的 Router 提问待办，且正文含 want。
+func openOnlyRouterAsk(t *testing.T, f *routeFixture, want string) PendingAsk {
 	t.Helper()
-	for _, act := range openRouterQuestions(t, f) {
-		if strings.Contains(act.Body, want) {
-			return act
-		}
-	}
-	t.Fatalf("no open router question containing %q", want)
-	return nil
-}
-
-func openRouterQuestions(t *testing.T, f *routeFixture) []*TaskActivity {
-	t.Helper()
-	open, err := NewActivityStore(f.store.db).OpenRouterQuestionsByTask(context.Background(), "task-1")
+	open, err := openRouterQuestionAsks(t, f, "task-1")
 	if err != nil {
-		t.Fatalf("OpenRouterQuestionsByTask: %v", err)
+		t.Fatalf("open router asks: %v", err)
 	}
-	return open
+	if len(open) != 1 {
+		t.Fatalf("open router asks = %d (%+v), want exactly 1 containing %q", len(open), open, want)
+	}
+	if len(open[0].Questions) == 0 || !strings.Contains(open[0].Questions[0].Question, want) {
+		t.Fatalf("ask question = %+v, want one containing %q", open[0].Questions, want)
+	}
+	return open[0]
 }

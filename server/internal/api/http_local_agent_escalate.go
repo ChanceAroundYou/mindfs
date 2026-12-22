@@ -115,7 +115,12 @@ func (h *HTTPHandler) serveLocalAgentTaskEscalate(
 		Payload:       mergeEscalatePayload(payload.Target, payload.Params),
 	})
 	if err != nil {
-		writeJSONStatus(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		status, code := approvalCreateFailure(err)
+		body := map[string]any{"error": err.Error()}
+		if status != http.StatusInternalServerError {
+			body["code"] = code
+		}
+		writeJSONStatus(w, status, body)
 		return
 	}
 	fallback["approval_id"] = approvalID

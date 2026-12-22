@@ -15,10 +15,10 @@ import (
 
 var errWriteEvidenceFound = errors.New("write evidence found")
 
-// nodeRunWorkspaceWritesSinceStart 扫描节点实际使用的物理目录。
+// runflowNodeWorkspaceWritesSinceStart 扫描节点实际使用的物理目录。
 // known=false 表示无法判断（路径解析失败、StartedAt 缺失、遍历出错），
 // 调用方必须按「可能有副作用」处理。
-func (s *Service) nodeRunWorkspaceWritesSinceStart(ctx context.Context, store *TaskStore, taskID string, nr NodeRun) (wrote, known bool) {
+func (s *Service) runflowNodeWorkspaceWritesSinceStart(ctx context.Context, store *TaskStore, taskID string, nr RunflowNode) (wrote, known bool) {
 	started := nr.StartedAt
 	if started.IsZero() {
 		return false, false

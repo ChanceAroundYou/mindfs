@@ -9,7 +9,7 @@ import (
 
 // WorkflowGraphHash 给运行图一个稳定的身份：节点/边按 ID 排序后再序列化，
 // 因此「同一张图、不同书写顺序」得到同一个指纹，而改 prompt、改连线、改契约
-// 或改默认档都会得到新指纹。它落库到 workflow_runs.graph_hash，随 Run 读出。
+// 或改默认档都会得到新指纹。它落库到 runflows.graph_hash，随 Run 读出。
 func WorkflowGraphHash(def WorkflowDefinition) string {
 	nodes := append([]WorkflowNode(nil), def.Nodes...)
 	sort.SliceStable(nodes, func(i, j int) bool { return nodes[i].ID < nodes[j].ID })

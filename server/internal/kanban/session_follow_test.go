@@ -81,8 +81,8 @@ func TestOutOfBandTurnBumpsWaitingTaskAndSettlesBack(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask after settle: %v", err)
 	}
-	if task.Status != StatusWaitingUser {
-		t.Fatalf("status after out-of-band turn = %q, want %q", task.Status, StatusWaitingUser)
+	if task.Status != StatusPending {
+		t.Fatalf("status after out-of-band turn = %q, want %q", task.Status, StatusPending)
 	}
 
 	// 节点会话同样生效：用户在任务某个节点的会话里动手，也算这一轮在推进任务。
@@ -109,8 +109,8 @@ func TestOutOfBandTurnBumpsWaitingTaskAndSettlesBack(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask after node settle: %v", err)
 	}
-	if task.Status != StatusWaitingUser {
-		t.Fatalf("status after node turn = %q, want %q", task.Status, StatusWaitingUser)
+	if task.Status != StatusPending {
+		t.Fatalf("status after node turn = %q, want %q", task.Status, StatusPending)
 	}
 
 	// 与任务无关的会话不该碰任务头。

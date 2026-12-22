@@ -42,7 +42,7 @@ def short(value, limit=600):
 
 
 def run_of(client, task_id):
-    path = f"/api/tasks/{task_id}/workflow-run?root_id={client.root}"
+    path = f"/api/tasks/{task_id}/runflow?root_id={client.root}"
     try:
         _, resp = client.call("GET", path)
     except ApiError as err:
@@ -63,11 +63,13 @@ def wait_run(client, task_id, predicate, timeout=RUNNING_TIMEOUT, what="run"):
     fail(f"等不到{what}；最后状态：{short(last)}")
 
 
-def node_run_status(client, task_id, node_id, attempt=1):
-    path = f"/api/tasks/{task_id}/workflow-run/nodes?root_id={client.root}"
+def node_run_status(client, task_id, node_id):
+    """唯一 Node 模型（G-WTQ）：一行一节点、原地重开，没有 attempt 维度；
+    按 graph_node_id 匹配（JSON 键不是 node_id）。"""
+    path = f"/api/tasks/{task_id}/runflow/nodes?root_id={client.root}"
     _, resp = client.call("GET", path)
     for nr in resp.get("node_runs") or []:
-        if nr.get("node_id") == node_id and nr.get("attempt") == attempt:
+        if nr.get("graph_node_id") == node_id:
             return nr.get("status")
     return None
 
@@ -87,7 +89,7 @@ def wait_node_run_status(client, task_id, node_id, states, timeout=NODE_TIMEOUT)
 def edit_graph(client, task_id, graph, revision):
     return client.call(
         "PUT",
-        f"/api/tasks/{task_id}/workflow-run?root_id={client.root}",
+        f"/api/tasks/{task_id}/runflow?root_id={client.root}",
         {"revision": revision, "graph": graph},
     )
 
@@ -143,10 +145,10 @@ def main(argv=None):
     version = client.ensure_fixture(wf, "ISO W2 节点管理验收", "运行中编辑冻结与跳过", nodes, edges)
 
     task_id = client.create_task("ISO W2 节点管理验收")
-    client.post_activity(task_id, "请用这个 workflow 跑一轮。", choice="specified", version_id=version)
+    client.post_message(task_id, "请用这个 workflow 跑一轮。", choice="specified", version_id=version)
 
     wait_node_run_status(client, task_id, "n1", {"running"})
-    _, current = client.call("GET", f"/api/tasks/{task_id}/workflow-run?root_id={client.root}")
+    _, current = client.call("GET", f"/api/tasks/{task_id}/runflow?root_id={client.root}")
     run = (current or {}).get("run") or {}
     revision = run.get("revision")
     if not revision:
@@ -170,18 +172,18 @@ def main(argv=None):
     )
     if not resp.get("ok"):
         fail(f"改未触发的 n2 没有生效：{short(resp)}")
-    _, current = client.call("GET", f"/api/tasks/{task_id}/workflow-run?root_id={client.root}")
+    _, current = client.call("GET", f"/api/tasks/{task_id}/runflow?root_id={client.root}")
     new_revision = ((current or {}).get("run") or {}).get("revision")
     if not new_revision or new_revision <= revision:
         fail(f"编辑后 revision 没有前进：{revision} → {new_revision}")
 
     # B. 运行中给 Router 留言：跳过还没开始的 n3。
-    client.post_activity(task_id, "n3 这次不需要跑，请跳过它；n1 正在运行就不用动它。")
+    client.post_message(task_id, "n3 这次不需要跑，请跳过它；n1 正在运行就不用动它。")
     decision = wait_decision(
         client,
         task_id,
         lambda d: "skip_node" in (d.get("action_kinds") or [])
-        and d.get("status") not in (None, "pending", "applying"),
+        and d.get("status") not in (None, "", "applying", "shadow"),
         what="router_skip_node 决策",
     )
     if decision.get("status") != "applied":
@@ -204,7 +206,7 @@ def main(argv=None):
     states = run.get("node_states") or {}
     if states.get("n1") != "success":
         fail(f"n1 没有成功：{short(states)}")
-    n2_runs = [nr for nr in client.node_runs(task_id) if nr.get("node_id") == "n2"]
+    n2_runs = [nr for nr in client.node_runs(task_id) if nr.get("graph_node_id") == "n2"]
     if not n2_runs:
         fail("Task 上没有 n2 的 NodeRun")
     n2_prompt = ((n2_runs[-1].get("input") or {}).get("prompt") or "")

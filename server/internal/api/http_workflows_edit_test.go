@@ -92,7 +92,7 @@ func TestRunflowEditReturnsRevisionAndProtectsCompletedNodes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("save source workflow: %v", err)
 	}
-	run := &kanban.WorkflowRun{
+	run := &kanban.Runflow{
 		ID: "run-edit", TaskID: detail.Task.ID, Revision: 1, WorkflowID: wf.ID,
 		Graph: kanban.WorkflowDefinition{
 			Nodes: []kanban.WorkflowNode{
@@ -101,17 +101,17 @@ func TestRunflowEditReturnsRevisionAndProtectsCompletedNodes(t *testing.T) {
 			},
 			Edges: []kanban.WorkflowEdge{{From: "a", To: "b"}},
 		},
-		NodeStates:     map[string]string{"a": kanban.NodeRunSuccess},
+		NodeStates:     map[string]string{"a": kanban.RunflowNodeSuccess},
 		NodeOutputs:    map[string]map[string]any{"a": {"done": true}},
 		SelectedRoutes: map[string]string{}, LoopState: map[string]*kanban.LoopState{}, LoopExitExpr: map[string]string{},
 	}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.UpdateTaskStatus(ctx, detail.Task.ID, kanban.StatusPaused, false); err != nil {
+	if err := store.UpdateTaskStatus(ctx, detail.Task.ID, kanban.StatusPending, false); err != nil {
 		t.Fatal(err)
 	}
-	base := "/api/tasks/" + detail.Task.ID + "/workflow-run?root_id=" + rootID
+	base := "/api/tasks/" + detail.Task.ID + "/runflow?root_id=" + rootID
 
 	rec := doReq(t, h, http.MethodPut, base, `{"revision":1,"graph":{"nodes":[{"id":"a","kind":"agent","params":{"prompt":"changed"}}],"edges":[]}}`)
 	if rec.Code != http.StatusUnprocessableEntity {
@@ -126,12 +126,21 @@ func TestRunflowEditReturnsRevisionAndProtectsCompletedNodes(t *testing.T) {
 		t.Fatalf("edit revision = %v, want 2 (%s)", got, rec.Body.String())
 	}
 
+	// 编辑会唤醒后台 driver，可能同步推进节点并再增修订号；等 driver 空闲后
+	// 以存储里的权威修订号核对 stale 冲突回报，避免竞态断言写死 2。
+	if err := svc.WaitRunflowIdle(ctx, rootID, detail.Task.ID); err != nil {
+		t.Fatalf("WaitRunflowIdle: %v", err)
+	}
+	current, err := store.RunflowByID(ctx, run.ID)
+	if err != nil {
+		t.Fatalf("reload runflow: %v", err)
+	}
 	rec = doReq(t, h, http.MethodPut, base, `{"revision":1,"graph":{"nodes":[{"id":"a","kind":"agent","params":{"prompt":"do"}},{"id":"b","kind":"agent","params":{"prompt":"rewritten"}}],"edges":[{"from":"a","to":"b"}]}}`)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("stale runflow edit status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	if cur := decodeBody(t, rec)["current_revision"]; cur != float64(2) {
-		t.Fatalf("stale runflow current_revision = %v, want 2 (%s)", cur, rec.Body.String())
+	if cur := decodeBody(t, rec)["current_revision"]; cur != float64(current.Revision) {
+		t.Fatalf("stale runflow current_revision = %v, want %d (%s)", cur, current.Revision, rec.Body.String())
 	}
 
 	src, err := svc.Workflows.GetWorkflow(ctx, wf.ID)

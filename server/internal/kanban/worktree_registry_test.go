@@ -3,8 +3,8 @@ package kanban
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
-	"strings"
 	"testing"
 )
 
@@ -34,15 +34,15 @@ func TestWorktreeRegistryCRUD(t *testing.T) {
 	}
 
 	// upsert + get
-	e, err := store.UpsertWorktreeEntry(ctx, WorktreeEntry{TaskID: taskID, WorktreeID: "agent/a", Branch: "agent/a", Path: "/trees/a", RootID: root.ID, NodeRunID: "nr-1", State: WorktreeStateActive})
+	e, err := store.UpsertWorktreeEntry(ctx, WorktreeEntry{TaskID: taskID, WorktreeID: "agent/a", Branch: "agent/a", Path: "/trees/a", RootID: root.ID, RunflowNodeID: "nr-1", State: WorktreeStateActive})
 	if err != nil {
 		t.Fatalf("UpsertWorktreeEntry: %v", err)
 	}
-	if e.WorktreeID != "agent/a" || e.NodeRunID != "nr-1" || e.State != WorktreeStateActive {
+	if e.WorktreeID != "agent/a" || e.RunflowNodeID != "nr-1" || e.State != WorktreeStateActive {
 		t.Fatalf("upserted = %+v, want active agent/a nr-1", e)
 	}
 	// 幂等 upsert：改 path 不增行
-	e2, err := store.UpsertWorktreeEntry(ctx, WorktreeEntry{TaskID: taskID, WorktreeID: "agent/a", Branch: "agent/a", Path: "/trees/a2", RootID: root.ID, NodeRunID: "nr-1", State: WorktreeStateActive})
+	e2, err := store.UpsertWorktreeEntry(ctx, WorktreeEntry{TaskID: taskID, WorktreeID: "agent/a", Branch: "agent/a", Path: "/trees/a2", RootID: root.ID, RunflowNodeID: "nr-1", State: WorktreeStateActive})
 	if err != nil {
 		t.Fatalf("second UpsertWorktreeEntry: %v", err)
 	}
@@ -54,8 +54,8 @@ func TestWorktreeRegistryCRUD(t *testing.T) {
 		t.Fatalf("after upsert registry = %d rows, want 1", len(list))
 	}
 
-	// 第二棵树（不同 NodeRun）并存
-	if _, err := store.UpsertWorktreeEntry(ctx, WorktreeEntry{TaskID: taskID, WorktreeID: "agent/b", Branch: "agent/b", Path: "/trees/b", RootID: root.ID, NodeRunID: "nr-2", State: WorktreeStateActive}); err != nil {
+	// 第二棵树（不同 RunflowNode）并存
+	if _, err := store.UpsertWorktreeEntry(ctx, WorktreeEntry{TaskID: taskID, WorktreeID: "agent/b", Branch: "agent/b", Path: "/trees/b", RootID: root.ID, RunflowNodeID: "nr-2", State: WorktreeStateActive}); err != nil {
 		t.Fatalf("upsert b: %v", err)
 	}
 	active, err := store.ListActiveWorktreeEntries(ctx, taskID)
@@ -66,16 +66,16 @@ func TestWorktreeRegistryCRUD(t *testing.T) {
 		t.Fatalf("active = %d, want 2", len(active))
 	}
 
-	// 按 NodeRun 归属查
-	byNR, err := store.FindWorktreeEntryByNodeRun(ctx, taskID, "nr-2")
+	// 按 RunflowNode 归属查
+	byNR, err := store.FindWorktreeEntryByRunflowNode(ctx, taskID, "nr-2")
 	if err != nil {
-		t.Fatalf("FindWorktreeEntryByNodeRun: %v", err)
+		t.Fatalf("FindWorktreeEntryByRunflowNode: %v", err)
 	}
 	if byNR.WorktreeID != "agent/b" {
 		t.Fatalf("by node run = %q, want agent/b", byNR.WorktreeID)
 	}
-	if _, err := store.FindWorktreeEntryByNodeRun(ctx, taskID, "nope"); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("missing NodeRun err = %v, want ErrNoRows", err)
+	if _, err := store.FindWorktreeEntryByRunflowNode(ctx, taskID, "nope"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("missing RunflowNode err = %v, want ErrNoRows", err)
 	}
 
 	// state 守卫：merged 不能静默回到 active
@@ -189,36 +189,66 @@ func TestWorktreeRegistryReferenceCount(t *testing.T) {
 	}
 }
 
-func TestMergeConflictActivityInsert(t *testing.T) {
+// 冲突落任务时间线：结构化事件带 worktree/文件/git 输出，不建留言请求，
+// 且新运行时不再产生活动行。重复冲突由 priorState 守住幂等。
+func TestMergeConflictEventRecordsTimelineOnce(t *testing.T) {
 	ctx := context.Background()
 	svc, root := newTestService(t, nil)
-	store, _ := svc.taskStore(root.ID)
+	store, err := svc.taskStore(root.ID)
+	if err != nil {
+		t.Fatalf("taskStore: %v", err)
+	}
 	d, err := svc.CreateTask(ctx, CreateTaskInput{RootID: root.ID, Input: "x"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	act, err := store.InsertMergeConflictActivity(ctx, d.Task.ID, "agent/a", "agent/a", "note.txt")
+	if err := store.RecordMergeConflictEvent(ctx, d.Task.ID, "agent/a", "agent/a",
+		[]string{"note.txt"}, "CONFLICT (content)", WorktreeStateActive); err != nil {
+		t.Fatalf("RecordMergeConflictEvent: %v", err)
+	}
+	// 同一棵树已经是 needs_user：不再刷第二条。
+	if err := store.RecordMergeConflictEvent(ctx, d.Task.ID, "agent/a", "agent/a",
+		[]string{"note.txt"}, "CONFLICT (content)", WorktreeStateNeedsUser); err != nil {
+		t.Fatalf("RecordMergeConflictEvent(idempotent): %v", err)
+	}
+
+	events, err := store.ListEvents(ctx, d.Task.ID)
 	if err != nil {
-		t.Fatalf("InsertMergeConflictActivity: %v", err)
+		t.Fatalf("ListEvents: %v", err)
 	}
-	if act.Type != ActivityTypeMergeConflict {
-		t.Fatalf("type = %q, want merge_conflict", act.Type)
+	var conflict TaskEvent
+	count := 0
+	for _, event := range events {
+		if event.Type == WorktreeMergeConflictEventType {
+			conflict = event
+			count++
+		}
 	}
-	if !strings.Contains(act.Body, "agent/a") || !strings.Contains(act.Body, "note.txt") {
-		t.Fatalf("body = %q, want worktree + files", act.Body)
+	if conflict.ID == "" {
+		t.Fatalf("merge conflict event not in timeline: %+v", events)
 	}
-	acts, err := store.ListActivities(ctx, d.Task.ID)
+	if count != 1 {
+		t.Fatalf("merge conflict events = %d, want 1", count)
+	}
+	var payload struct {
+		WorktreeID    string   `json:"worktree_id"`
+		ConflictFiles []string `json:"conflict_files"`
+		Output        string   `json:"output"`
+	}
+	if err := json.Unmarshal([]byte(conflict.Payload), &payload); err != nil {
+		t.Fatalf("conflict payload: %v", err)
+	}
+	if payload.WorktreeID != "agent/a" || len(payload.ConflictFiles) != 1 ||
+		payload.ConflictFiles[0] != "note.txt" || payload.Output != "CONFLICT (content)" {
+		t.Fatalf("conflict payload = %+v, want worktree/files/output", payload)
+	}
+
+	activities, err := store.ListActivities(ctx, d.Task.ID)
 	if err != nil {
 		t.Fatalf("ListActivities: %v", err)
 	}
-	found := false
-	for _, a := range acts {
-		if a.Type == ActivityTypeMergeConflict && a.ID == act.ID {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("merge_conflict activity not in timeline: %+v", acts)
+	if len(activities) != 0 {
+		t.Fatalf("merge conflict must not write activity rows, got %+v", activities)
 	}
 	// 不建 ContinueRequest：冲突不是新留言
 	reqs, err := store.ListContinueRequests(ctx, d.Task.ID)
@@ -229,7 +259,7 @@ func TestMergeConflictActivityInsert(t *testing.T) {
 		t.Fatalf("conflict must not create continue requests: %d", len(reqs))
 	}
 	// 不存在 task 拒绝
-	if _, err := store.InsertMergeConflictActivity(ctx, "nope", "w", "w", ""); err == nil {
-		t.Fatal("missing task must be rejected")
+	if err := store.RecordMergeConflictEvent(ctx, "nope", "w", "w", nil, "", WorktreeStateActive); err == nil {
+		t.Fatal("missing task id must be rejected")
 	}
 }

@@ -85,7 +85,7 @@ func newGovernanceFixture(t *testing.T) *governanceFixture {
 		handler: h, router: r, svc: svc, root: root, taskID: detail.Task.ID,
 		workerTok: reg.Issue(agentgw.CallerIdentity{UserID: "u1", NodeName: "home", RootID: root.ID, SessionKey: "sess-w", TaskID: detail.Task.ID, Role: agentgw.RoleWorker}),
 		chatTok:   reg.Issue(agentgw.CallerIdentity{UserID: "u1", NodeName: "home", RootID: root.ID, SessionKey: "sess-c", Role: agentgw.RoleChat}),
-		headless:  reg.Issue(agentgw.CallerIdentity{UserID: "u1", NodeName: "home", RootID: root.ID, Role: agentgw.RoleHeadless}),
+		headless:  reg.Issue(agentgw.CallerIdentity{UserID: "u1", NodeName: "home", RootID: root.ID, Role: agentgw.RoleLocalCLI}),
 		approvals: approvals,
 	}
 }
@@ -116,23 +116,79 @@ func decodeGovernanceBody(t *testing.T, rec *httptest.ResponseRecorder) map[stri
 
 // 用户裁定（2026-12-12）：worker 彻底免审批。worker 的 L2 变更操作不再需要
 // --confirm/--reason（原先退 409 warn_confirm），直接放行且保留审计标记。
+// 留言入口已迁到 /messages（真值 message_queue）；审计标记是网关侧的治理
+// 记录，经服务直读核对，不再依赖已退役的活动流读取路由。
 func TestGatewayWorkerL2WriteAllowedWithoutConfirmAndAudits(t *testing.T) {
 	f := newGovernanceFixture(t)
-	target := "/local/api/agent/tasks/" + f.taskID + "/activities?reason=" + url.QueryEscape("progressing my own task")
+	target := "/local/api/agent/tasks/" + f.taskID + "/messages?reason=" + url.QueryEscape("progressing my own task")
 
 	// 无 --confirm 也直接放行（原先退 409 warn_confirm / worker_confirm_required）。
-	rec := f.do(t, http.MethodPost, target, f.workerTok, `{"body":"progress"}`)
+	rec := f.do(t, http.MethodPost, target, f.workerTok, `{"root_id":"`+f.root.ID+`","body":"progress"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("worker write without confirm status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
 
-	// 审计标记保留：worker 自管操作仍落进任务活动流。
-	list := f.do(t, http.MethodGet, "/local/api/agent/tasks/"+f.taskID+"/activities?root_id="+f.root.ID, f.chatTok, "")
-	if list.Code != http.StatusOK {
-		t.Fatalf("list activities status = %d: %s", list.Code, list.Body.String())
+	// 审计标记保留：worker 自管操作仍落账（task_events），留言本体进 message_queue。
+	store, err := f.svc.TaskStoreForRoot(f.root.ID)
+	if err != nil {
+		t.Fatalf("task store: %v", err)
 	}
-	if !strings.Contains(list.Body.String(), "[Worker 自管操作] task.message: progressing my own task") {
-		t.Fatalf("audit row missing from activity stream: %s", list.Body.String())
+	events, err := store.ListEvents(context.Background(), f.taskID)
+	if err != nil {
+		t.Fatalf("list task events: %v", err)
+	}
+	found := false
+	for _, event := range events {
+		if event.Type == kanban.WorkerAuditEventType &&
+			strings.Contains(event.Payload, "task.message") &&
+			strings.Contains(event.Payload, "progressing my own task") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("worker audit event missing: %+v", events)
+	}
+	activities, err := f.svc.ListTaskActivities(context.Background(), f.root.ID, f.taskID)
+	if err != nil {
+		t.Fatalf("list activities: %v", err)
+	}
+	if len(activities) != 0 {
+		t.Fatalf("worker audit must not write activity rows, got %+v", activities)
+	}
+	messages, err := f.svc.ActivityServiceForRoot(f.root.ID)
+	if err != nil {
+		t.Fatalf("activity service: %v", err)
+	}
+	queued, err := messages.TaskMessages(context.Background(), f.taskID, f.root.ID, "")
+	if err != nil {
+		t.Fatalf("task messages: %v", err)
+	}
+	if len(queued) == 0 || queued[0].Body != "progress" {
+		t.Fatalf("worker message not queued: %+v", queued)
+	}
+}
+
+// 统一任务消息接口的动作映射：POST/DELETE /messages 都是消息域 L2 task.message，
+// GET（列表与单条）是只读；旧 /activities 不再映射到 task.message，避免旧路径
+// 落入错误动作；普通任务 DELETE 仍是 L3 task.delete。
+func TestTaskActionForUnifiedMessages(t *testing.T) {
+	if got := taskActionFor(http.MethodPost, "/task_1/messages"); got != agentgw.ActionTaskMessage {
+		t.Errorf("POST messages action = %q, want task.message", got)
+	}
+	if got := taskActionFor(http.MethodDelete, "/task_1/messages/msg_1"); got != agentgw.ActionTaskMessage {
+		t.Errorf("DELETE messages/{id} action = %q, want task.message (not task.delete)", got)
+	}
+	if got := taskActionFor(http.MethodGet, "/task_1/messages"); got != agentgw.ActionRead {
+		t.Errorf("GET messages action = %q, want read", got)
+	}
+	if got := taskActionFor(http.MethodGet, "/task_1/messages/msg_1"); got != agentgw.ActionRead {
+		t.Errorf("GET messages/{id} action = %q, want read", got)
+	}
+	if got := taskActionFor(http.MethodPost, "/task_1/activities"); got == agentgw.ActionTaskMessage {
+		t.Errorf("POST /activities must not map to task.message, got %q", got)
+	}
+	if got := taskActionFor(http.MethodDelete, "/task_1"); got != agentgw.ActionTaskDelete {
+		t.Errorf("DELETE task action = %q, want task.delete", got)
 	}
 }
 
@@ -159,7 +215,7 @@ func TestGatewayHeadlessL3FailsClosed(t *testing.T) {
 		t.Fatalf("status = %d, want 403: %s", rec.Code, rec.Body.String())
 	}
 	body := decodeGovernanceBody(t, rec)
-	if body["action_status"] != "fail_closed" || body["code"] != "headless_l3_denied" {
+	if body["action_status"] != "fail_closed" || body["code"] != "operator_identity_required" {
 		t.Fatalf("fail-closed body = %v", body)
 	}
 }
@@ -276,6 +332,48 @@ func TestGatewayReadAllowedForEveryRole(t *testing.T) {
 		rec := f.do(t, http.MethodGet, "/local/api/agent/tasks?root="+f.root.ID, tok, "")
 		if rec.Code != http.StatusOK {
 			t.Fatalf("read status = %d, want 200: %s", rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestGatewayOperatorProtectedRoutes(t *testing.T) {
+	f := newGovernanceFixture(t)
+	store, password := gatewayOperatorStore(t)
+	f.handler.AppContext.Auth = store
+	ctx := context.Background()
+	db, err := kanban.NewTaskStore(f.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	run := &kanban.Runflow{ID: "operator-gate", TaskID: f.taskID, Revision: 1, Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{ID: "gate", Kind: kanban.NodeKindHumanGate, Params: map[string]any{"prompt": "review"}}, {ID: "done", Kind: kanban.NodeKindNotify, Params: map[string]any{"message": "ok"}}}, Edges: []kanban.WorkflowEdge{{From: "gate", To: "done"}}}}
+	if err := db.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.AdvanceRunflow(ctx, db, f.taskID); err != nil {
+		t.Fatal(err)
+	}
+	// human-gate 路由已随统一 PendingAsk 端点下线；算子保护只剩 archive。
+	for _, action := range []string{"archive"} {
+		body := `{"root_id":"` + f.root.ID + `","node_id":"gate","decision":"approve","archived":false}`
+		for _, verified := range []bool{false, true} {
+			req := httptest.NewRequest(http.MethodPost, "/local/api/agent/tasks/"+f.taskID+"/"+action+"?root="+url.QueryEscape(f.root.ID), strings.NewReader(body))
+			req.RemoteAddr = "127.0.0.1:50000"
+			req.Host = "127.0.0.1:7433"
+			req.Header.Set(localHeaderName, localHeaderValue)
+			req.Header.Set("Content-Type", "application/json")
+			want := http.StatusForbidden
+			if verified {
+				req.SetBasicAuth("admin", password)
+				want = http.StatusOK
+			} else {
+				req.Header.Set("X-MindFS-CLI-TTY", "1")
+			}
+			rec := httptest.NewRecorder()
+			f.router.ServeHTTP(rec, req)
+			if rec.Code != want {
+				t.Fatalf("%s verified=%t status=%d want=%d response=%s", action, verified, rec.Code, want, rec.Body.String())
+			}
 		}
 	}
 }

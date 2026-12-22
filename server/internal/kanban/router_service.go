@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"strings"
 	"sync"
@@ -26,16 +25,16 @@ type RouterService struct {
 	service *Service
 	rootID  string
 	store   *RouterStore
-
-	mu    sync.Mutex
-	lanes map[string]*routerLane
+	mu      sync.Mutex
+	lanes   map[string]*routerLane
 	// turnGates 把同一任务的回合与空闲清扫互斥。清扫按**回合结束**写入的
 	// LastTurnAt 判空闲：任务空闲数小时后第一轮开始时，清扫正好看到旧时间，
 	// 会把正在 OpenSession 的会话关掉并摘掉工具绑定表（#152，2026-12-06
 	// 19:18:45）。回合持锁，清扫 TryLock 失败就跳过；任务删除则等回合结束。
 	turnGates map[string]*sync.Mutex
 	// closed 用于进程退出/测试时让空闲清扫与 coordinate 循环停止。
-	closed chan struct{}
+	closed         chan struct{}
+	startupNotices []string
 	// coordinate 专用：事件领取者标识与循环运行标志。
 	claimerID         string
 	coordinateMu      sync.Mutex
@@ -47,9 +46,11 @@ type RouterService struct {
 }
 
 type routerLane struct {
-	mu      sync.Mutex
-	queue   []RouterTrigger
-	running bool
+	submit     sync.Mutex
+	activeTurn string
+	mu         sync.Mutex
+	queue      []RouterTrigger
+	running    bool
 }
 
 func newRouterService(service *Service, rootID string, config RouterConfig, store *TaskStore) *RouterService {
@@ -81,6 +82,7 @@ func newRouterService(service *Service, rootID string, config RouterConfig, stor
 			log.Printf("[router] recover.applying.error root=%s err=%v", rootID, err)
 		} else if n > 0 {
 			log.Printf("[router] recover.applying root=%s count=%d", rootID, n)
+			rs.startupNotices = append(rs.startupNotices, "router apply interrupted by process restart")
 		}
 		// 上面只处理了用户留言那一类；startup_reconcile 等事件决策可能停在
 		// applying 且对应事件已经被清掉（#158），replay 永远不会来。给 5 分钟
@@ -91,6 +93,9 @@ func newRouterService(service *Service, rootID string, config RouterConfig, stor
 				log.Printf("[router] recover.sweep.error root=%s err=%v", rootID, err)
 			} else if deleted > 0 || failed > 0 {
 				log.Printf("[router] recover.sweep root=%s deleted=%d failed=%d", rootID, deleted, failed)
+				if failed > 0 {
+					rs.startupNotices = append(rs.startupNotices, "interrupted: no replayable event")
+				}
 			}
 		}
 		cancel()
@@ -102,7 +107,7 @@ func newRouterService(service *Service, rootID string, config RouterConfig, stor
 }
 
 // Enqueue 把一个触发放进任务 lane。shadow 只记录决策；route 在回合结束后
-// 按 seq 应用动作。模型或校验失败才回落，apply 失败只记终态。
+// 按 seq 应用动作。模型、校验或恢复失败都落可见终态，不自动回落 Worker。
 func (rs *RouterService) Enqueue(trigger RouterTrigger) {
 	if rs == nil || rs.service == nil {
 		return
@@ -135,6 +140,10 @@ func (rs *RouterService) Enqueue(trigger RouterTrigger) {
 	}
 	lane := rs.lane(taskID)
 	lane.mu.Lock()
+	if lane.hasInstruction(trigger) {
+		lane.mu.Unlock()
+		return
+	}
 	lane.queue = append(lane.queue, trigger)
 	if lane.running {
 		lane.mu.Unlock()
@@ -162,11 +171,13 @@ func (rs *RouterService) drain(taskID string, lane *routerLane) {
 		lane.mu.Lock()
 		if len(lane.queue) == 0 {
 			lane.running = false
+			lane.activeTurn = ""
 			lane.mu.Unlock()
 			return
 		}
 		trigger := lane.queue[0]
 		lane.queue = lane.queue[1:]
+		lane.activeTurn = trigger.TurnID
 		lane.mu.Unlock()
 
 		rs.runRouterTurn(taskID, trigger)
@@ -242,6 +253,14 @@ func (rs *RouterService) runRouterTurnLocked(taskID string, trigger RouterTrigge
 		return
 	}
 	ctx := context.Background()
+	// 用户留言在排队/执行期间被取消（message_queue 行已删）：丢弃触发，
+	// 不跑回合也不落决策。
+	if trigger.UserMessage != nil {
+		if _, err := rs.taskStore().MessageQueue().GetMessage(ctx, trigger.UserMessage.ID); errors.Is(err, ErrMessageNotFound) {
+			log.Printf("[router] task message cancelled before turn task=%s message=%s", taskID, trigger.UserMessage.ID)
+			return
+		}
+	}
 	config := rs.service.RouterConfig().Normalized().WithSelection(trigger.Agent, trigger.Model, trigger.Effort)
 	// applyMode = 这一轮的动作真的会落可见副作用（route 与 coordinate 留言）。
 	applyMode := trigger.Mode == RouterModeRoute || trigger.Mode == RouterModeCoordinate
@@ -259,6 +278,7 @@ func (rs *RouterService) runRouterTurnLocked(taskID string, trigger RouterTrigge
 		OwnerID:               taskID,
 		UserActivityID:        trigger.UserActivityID,
 		PlaceholderActivityID: trigger.PlaceholderID,
+		UserMessage:           trigger.UserMessage,
 		TriggerKind:           trigger.Kind,
 		TriggerRef:            trigger.TriggerRef,
 		TurnID:                trigger.TurnID,
@@ -272,7 +292,7 @@ func (rs *RouterService) runRouterTurnLocked(taskID string, trigger RouterTrigge
 	}
 	brief, err := rs.turnBrief(ctx, taskID, trigger, config)
 	if err != nil {
-		rs.finishFallback(ctx, decision, started, err, applyMode)
+		rs.finishModelFailure(ctx, config, decision, started, err, applyMode)
 		return
 	}
 	if err := routeTaskStatusError(brief.Task.Status); applyMode && err != nil {
@@ -305,20 +325,18 @@ func (rs *RouterService) runRouterTurnLocked(taskID string, trigger RouterTrigge
 
 	agent := rs.agent()
 	if agent == nil {
-		rs.finishFallback(ctx, decision, started, errors.New("router agent unavailable"), applyMode)
+		rs.finishModelFailure(ctx, config, decision, started, errors.New("router agent unavailable"), applyMode)
 		return
 	}
 	promptHash := RouterPromptHash()
-	sessionKey := rs.prepareSessionKey(ctx, agent, decision.RootID, taskID, config, promptHash)
+	setup := rs.prepareRouterModelTurn(ctx, agent, decision.RootID, taskID, config, promptHash, "", brief)
+	sessionKey := setup.sessionKey
 	firstRouteTurn, lastRouteTurnAt := rs.routerTurnState(ctx, taskID, promptHash)
 	prompt := routerTurnMessageAt(brief, firstRouteTurn, lastRouteTurnAt)
 
-	collector := newRouterTurnCollector(config)
-	env := rs.newRouterToolEnv(brief, collector)
-	timeout := config.TurnTimeout
-	if timeout <= 0 {
-		timeout = defaultRouterTurnTimeout
-	}
+	collector := setup.collector
+	env := setup.env
+	timeout := setup.timeout
 	turnCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -338,14 +356,8 @@ func (rs *RouterService) runRouterTurnLocked(taskID string, trigger RouterTrigge
 	})
 	latency := int(time.Since(started).Milliseconds())
 	if err != nil {
-		if sessionKey != "" {
-			if updateErr := rs.store.UpsertSession(ctx, &RouterSessionRecord{
-				Scope: RouterScopeTask, OwnerID: taskID, RootID: decision.RootID,
-				SessionKey: sessionKey, Agent: config.Agent, Model: config.Model, Effort: config.Effort,
-				PromptHash: promptHash, Status: RouterSessionFailed, LastError: err.Error(), LastTurnAt: time.Now().UTC(),
-			}); updateErr != nil {
-				log.Printf("[router] session.upsert.error task=%s err=%v", taskID, updateErr)
-			}
+		if updateErr := rs.recordRouterSessionFailure(ctx, config, promptHash, taskID, decision.RootID, sessionKey, err.Error()); updateErr != nil {
+			log.Printf("[router] session.upsert.error task=%s err=%v", taskID, updateErr)
 		}
 		// 写工具返回 recorded 就是已发生的事实：回合后置失败（多半是 90s 死线
 		// 打在 persistTurnBlocks 上）不能把这些决定一起丢掉。
@@ -358,9 +370,8 @@ func (rs *RouterService) runRouterTurnLocked(taskID string, trigger RouterTrigge
 	}
 	actions, synthesized, synthErr := synthesizeActions(collector.snapshot(), result.FinalText)
 	if synthErr != nil {
-		// 空回合不是「故意沉默」：显式 silent 只能来自 router_stay_silent 工具。
-		// 没有决策就把这一轮交回旧路径，避免用户留言被隐藏占位吞掉。
-		rs.finishFallback(ctx, decision, started, synthErr, applyMode)
+		rs.recordModelTurnFailure(ctx, config, promptHash, taskID, decision, synthErr)
+		rs.finishModelFailure(ctx, config, decision, started, synthErr, applyMode)
 		return
 	}
 	if applyMode {
@@ -392,86 +403,12 @@ func (rs *RouterService) runRouterTurnLocked(taskID string, trigger RouterTrigge
 	rs.broadcast(decision)
 }
 
-// finishRouteTurn 是 route 模式的后半程：校验失败 → rejected 并回落旧路径；
-// 校验通过 → 先持久化 actions（applying），再按 seq 应用，最后 applied/failed。
-func (rs *RouterService) finishRouteTurn(ctx context.Context, config RouterConfig, promptHash string, brief *SituationBrief, decision *RouterDecision, result RouterAgentResult, actions []RouterAction, latency int) {
-	ctx = context.Background()
-	now := func(status RouterDecisionStatus, errText string) {
-		decision.Status = status
-		decision.Error = errText
-		decision.LatencyMS = latency
-		decision.PromptTokens = result.Meta.PromptTokens
-		decision.CompletionTokens = result.Meta.CompletionTokens
-		rs.broadcast(decision)
-	}
-	validationErr := validateRouterActions(brief, actions, config)
-	if validationErr != nil {
-		if repair, ok := rs.repairRejectedTurn(ctx, config, promptHash, brief, decision, validationErr); ok {
-			latency += repair.latency
-			result = mergeRepairedRouterResult(result, repair.result)
-			actions = repair.actions
-			if result.SessionKey != "" {
-				decision.RouterSessionKey = result.SessionKey
-			}
-			decision.LatencyMS = latency
-			validationErr = validateRouterActions(brief, actions, config)
-		}
-	}
-	if validationErr != nil {
-		errText := validationErr.Error()
-		if updateErr := rs.store.UpdateDecisionResult(ctx, decision.ID, RouterDecisionRejected, actions, decision.RouterSessionKey, RouterAgreementNoRouter, errText,
-			latency, result.Meta.PromptTokens, result.Meta.CompletionTokens); updateErr != nil {
-			log.Printf("[router] decision.update.error id=%s err=%v", decision.ID, updateErr)
-		}
-		decision.Actions = actions
-		rs.recordSession(ctx, config, promptHash, decision.TaskID, decision.RootID, result, RouterSessionActive, "")
-		now(RouterDecisionRejected, errText)
-		// 被拒回合不再回落旧路径：fallback 会按留言文本让 recommender 另挑
-		// 一张已发布 workflow，用户明确的选择会被静默替换。保留模型已写下的
-		// 纯文本结论，并把占位回复标成失败，让「这一轮没执行」可见。
-		rs.salvageRejectedTurnText(ctx, decision, actions, errText)
-		rs.failRoutePlaceholder(ctx, decision, "Router 拒绝了这一轮决策，未执行")
-		return
-	}
-	if updateErr := rs.store.UpdateDecisionResult(ctx, decision.ID, RouterDecisionApplying, actions, decision.RouterSessionKey, RouterAgreementNoRouter, "",
-		latency, result.Meta.PromptTokens, result.Meta.CompletionTokens); updateErr != nil {
-		log.Printf("[router] decision.update.error id=%s err=%v", decision.ID, updateErr)
-	}
-	decision.Actions = actions
-	rs.recordSession(ctx, config, promptHash, decision.TaskID, decision.RootID, result, RouterSessionActive, "")
-	now(RouterDecisionApplying, "")
-
-	if err := rs.applyRoute(ctx, decision); err != nil {
-		log.Printf("[router] decision.apply.error id=%s task=%s err=%v", decision.ID, decision.TaskID, err)
-		_ = rs.store.MarkDecisionStatus(ctx, decision.ID, RouterDecisionFailed, err.Error())
-		now(RouterDecisionFailed, err.Error())
-		return
-	}
-	if err := rs.store.MarkDecisionStatus(ctx, decision.ID, RouterDecisionApplied, ""); err != nil {
-		log.Printf("[router] decision.status.error id=%s err=%v", decision.ID, err)
-	}
-	now(RouterDecisionApplied, "")
-	// 与 fallback 对称：成功的决策也要留一行，记下动作种类——「假转交」那次
-	// 线上表现是只有一条 say，但日志里什么都没有。
-	log.Printf("[router] applied task=%s decision=%s actions=%d kinds=%s latency_ms=%d",
-		decision.TaskID, decision.ID, len(actions), routerActionKinds(actions), latency)
-}
-
-// applyRoute 取该 root 的 ActivityService 并应用动作。ActivityService 每次新建，
-// 但 runtime 状态（lane/agent/gate）都挂在长生命周期的 Service 上。
-func (rs *RouterService) applyRoute(ctx context.Context, decision *RouterDecision) error {
-	svc, err := rs.service.ActivityServiceForRoot(rs.rootID)
-	if err != nil {
-		return fmt.Errorf("activity service: %w", err)
-	}
-	return svc.ApplyRouteActions(ctx, decision)
-}
-
 // newRouterToolEnv 装配一轮的工具环境。collector 必须是本轮新建的：写工具只
 // 记录动作，不落副作用，修复回合因此可以安全地换一份 collector 重跑。
 func (rs *RouterService) newRouterToolEnv(brief *SituationBrief, collector *routerTurnCollector) *routerToolEnv {
 	return &routerToolEnv{
 		store:             rs.taskStore(),
+		service:           rs.service,
 		brief:             brief,
 		collector:         collector,
 		transcripts:       rs.service.routerTranscriptReader(),

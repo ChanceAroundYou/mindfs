@@ -15,10 +15,10 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// D16：NodeRun 自身直接持久化工作树归属，恢复/合并时不需要再从旁路推断。
+// D16：RunflowNode 自身直接持久化工作树归属，恢复/合并时不需要再从旁路推断。
 // 这里同时钉住「旧库新增列」的迁移路径：只改 CREATE TABLE 不改存量库，升级后
-// 第一次扫 NodeRun 就会因为列不存在而失败。
-func TestWorkflowNodeRunPersistsWorktreeAssociationAcrossReopen(t *testing.T) {
+// 第一次扫 RunflowNode 就会因为列不存在而失败。
+func TestRunflowNodePersistsWorktreeAssociationAcrossReopen(t *testing.T) {
 	ctx := context.Background()
 	root := fs.NewRootInfo("persist-root", "persist-root", t.TempDir())
 	store, err := NewTaskStore(root)
@@ -29,25 +29,25 @@ func TestWorkflowNodeRunPersistsWorktreeAssociationAcrossReopen(t *testing.T) {
 		TaskEvent{ID: "evt-persist", TaskID: "task-persist", Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, &WorkflowRun{
+	if err := store.CreateRunflowAndSetEngine(ctx, &Runflow{
 		ID: "run-persist", TaskID: "task-persist", Revision: 1,
 		Graph: WorkflowDefinition{Nodes: []WorkflowNode{{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "x"}}}},
 	}); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
-	claimed, won, err := store.ClaimWorkflowNodeRun(ctx, NodeRun{
-		ID: "nr-persist", RunID: "run-persist", NodeID: "build", Attempt: 1, Status: NodeRunQueued,
+	claimed, won, err := store.ClaimRunflowNode(ctx, RunflowNode{
+		ID: "nr-persist", RunID: "run-persist", NodeID: "build", Status: RunflowNodePending,
 		WorktreeID: "wt-node", WorktreePath: "/tmp/wt-node", WorktreeBranch: "task-9-node",
 	})
 	if err != nil || !won {
-		t.Fatalf("ClaimWorkflowNodeRun won=%v err=%v", won, err)
+		t.Fatalf("ClaimRunflowNode won=%v err=%v", won, err)
 	}
-	if err := store.BeginWorkflowNodeRun(ctx, claimed, time.Now().UTC()); err != nil {
-		t.Fatalf("BeginWorkflowNodeRun: %v", err)
+	if err := store.BeginRunflowNode(ctx, claimed, time.Now().UTC()); err != nil {
+		t.Fatalf("BeginRunflowNode: %v", err)
 	}
 	entry := WorktreeEntry{
 		TaskID: "task-persist", WorktreeID: "wt-node", Branch: "task-9-node",
-		Path: "/tmp/wt-node", NodeRunID: "nr-persist", State: WorktreeStateActive,
+		Path: "/tmp/wt-node", RunflowNodeID: "nr-persist", State: WorktreeStateActive,
 	}
 	if err := store.BindWorkflowNodeWorktree(ctx, claimed, entry); err != nil {
 		t.Fatalf("BindWorkflowNodeWorktree: %v", err)
@@ -61,9 +61,9 @@ func TestWorkflowNodeRunPersistsWorktreeAssociationAcrossReopen(t *testing.T) {
 		t.Fatalf("reopen NewTaskStore: %v", err)
 	}
 	defer reopened.Close()
-	got, err := reopened.WorkflowNodeRunByKey(ctx, "run-persist", "build", "", 0, 1)
+	got, err := reopened.RunflowNodeByKey(ctx, "run-persist", "build", "", 0)
 	if err != nil {
-		t.Fatalf("WorkflowNodeRunByKey: %v", err)
+		t.Fatalf("RunflowNodeByKey: %v", err)
 	}
 	if got.WorktreeID != entry.WorktreeID || got.WorktreePath != entry.Path || got.WorktreeBranch != entry.Branch {
 		t.Fatalf("node run worktree = %q/%q/%q, want %q/%q/%q",
@@ -71,9 +71,9 @@ func TestWorkflowNodeRunPersistsWorktreeAssociationAcrossReopen(t *testing.T) {
 	}
 }
 
-// 存量任务库的 workflow_node_runs 没有 worktree 列。升级必须用 ALTER 补列，
+// 存量任务库的 runflow_nodes 没有 worktree 列。升级必须用 ALTER 补列，
 // 而不是只改新库的建表语句 —— 否则旧节点第一次执行工作流就炸在扫描上。
-func TestWorkflowNodeRunWorktreeColumnsMigrateExistingDatabase(t *testing.T) {
+func TestRunflowNodeWorktreeColumnsMigrateExistingDatabase(t *testing.T) {
 	ctx := context.Background()
 	root := fs.NewRootInfo("migrate-root", "migrate-root", t.TempDir())
 	dbPath, err := taskDBPath(root)
@@ -89,14 +89,14 @@ func TestWorkflowNodeRunWorktreeColumnsMigrateExistingDatabase(t *testing.T) {
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	for _, ddl := range []string{
-		`CREATE TABLE workflow_runs (
+		`CREATE TABLE runflows (
  id TEXT PRIMARY KEY, task_id TEXT NOT NULL, version TEXT NOT NULL DEFAULT '',
  revision INTEGER NOT NULL DEFAULT 1, graph_json TEXT NOT NULL,
  node_states_json TEXT NOT NULL DEFAULT '{}', node_outputs_json TEXT NOT NULL DEFAULT '{}',
  selected_routes_json TEXT NOT NULL DEFAULT '{}', loop_state_json TEXT NOT NULL DEFAULT '{}',
  loop_exit_expr_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 )`,
-		`CREATE TABLE workflow_node_runs (
+		`CREATE TABLE runflow_nodes (
  id TEXT PRIMARY KEY, run_id TEXT NOT NULL, node_id TEXT NOT NULL, loop_path TEXT NOT NULL DEFAULT '',
  iteration INTEGER NOT NULL DEFAULT 0, attempt INTEGER NOT NULL DEFAULT 1,
  agent TEXT NOT NULL DEFAULT '', harness TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '',
@@ -105,7 +105,7 @@ func TestWorkflowNodeRunWorktreeColumnsMigrateExistingDatabase(t *testing.T) {
  prev_attempt_id TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
  UNIQUE(run_id,node_id,loop_path,iteration,attempt)
 )`,
-		`INSERT INTO workflow_node_runs(id,run_id,node_id,attempt,status,created_at,updated_at)
+		`INSERT INTO runflow_nodes(id,run_id,node_id,attempt,status,created_at,updated_at)
  VALUES('legacy-nr','legacy-run','build',1,'queued','` + now + `','` + now + `')`,
 	} {
 		if _, err := raw.Exec(ddl); err != nil {
@@ -121,18 +121,18 @@ func TestWorkflowNodeRunWorktreeColumnsMigrateExistingDatabase(t *testing.T) {
 		t.Fatalf("NewTaskStore after old schema: %v", err)
 	}
 	defer store.Close()
-	got, err := store.WorkflowNodeRunByKey(ctx, "legacy-run", "build", "", 0, 1)
+	got, err := store.RunflowNodeByKey(ctx, "legacy-run", "build", "", 0)
 	if err != nil {
 		t.Fatalf("scan legacy row after migration: %v", err)
 	}
-	if got.Status != NodeRunQueued || got.WorktreeID != "" || got.WorktreePath != "" || got.WorktreeBranch != "" {
+	if got.Status != RunflowNodePending || got.WorktreeID != "" || got.WorktreePath != "" || got.WorktreeBranch != "" {
 		t.Fatalf("legacy row = %#v, want queued with empty worktree identity", got)
 	}
 }
 
 // D11：集成分支随 Run 快照持久化。运行时只读 snapshot；这里先钉住它真的能
 // 写进去并读回来，Task 3 的 merge 才有可信来源。
-func TestWorkflowRunPersistsIntegrationBranchSnapshot(t *testing.T) {
+func TestRunflowPersistsIntegrationBranchSnapshot(t *testing.T) {
 	ctx := context.Background()
 	root := fs.NewRootInfo("branch-root", "branch-root", t.TempDir())
 	store, err := NewTaskStore(root)
@@ -140,17 +140,17 @@ func TestWorkflowRunPersistsIntegrationBranchSnapshot(t *testing.T) {
 		t.Fatalf("NewTaskStore: %v", err)
 	}
 	defer store.Close()
-	run := &WorkflowRun{
+	run := &Runflow{
 		ID: "run-branch", TaskID: "task-branch", Revision: 1,
 		IntegrationBranch: "release/2026-11",
 		Graph:             WorkflowDefinition{Nodes: []WorkflowNode{{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "x"}}}},
 	}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
-	got, err := store.WorkflowRunByID(ctx, run.ID)
+	got, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	if got.IntegrationBranch != "release/2026-11" {
 		t.Fatalf("integration branch = %q, want release/2026-11", got.IntegrationBranch)
@@ -197,7 +197,7 @@ func TestSnapshotRunIntegrationBranchRequiresTargetOnlyForIndependentNodes(t *te
 	}
 }
 
-// ── Task 2：NodeRun 启动/结束接线 Ensure/Close ────────────────────────────
+// ── Task 2：RunflowNode 启动/结束接线 Ensure/Close ────────────────────────────
 //
 // 这里的 fixture 用完整 Service（Roots + app 级 gate + fake CreateTaskWorktree），
 // 因为被测行为就是「节点启动前有没有真的拿到可写工作区」；只用 store 测不到。
@@ -206,7 +206,7 @@ type workflowWorktreeFixture struct {
 	root  fs.RootInfo
 	store *TaskStore
 	svc   *Service
-	run   *WorkflowRun
+	run   *Runflow
 	node  WorkflowNode
 	fake  *fakeRunner
 	wf    *scriptedWorkflowNodeRunner
@@ -230,48 +230,48 @@ func newWorkflowWorktreeFixture(t *testing.T, taskID, runID string, independent 
 		params["worktree"] = "independent"
 	}
 	node := WorkflowNode{ID: "build", Kind: NodeKindAgent, Params: params}
-	run := &WorkflowRun{
+	run := &Runflow{
 		ID: runID, TaskID: taskID, Revision: 1, IntegrationBranch: integration,
 		Graph: WorkflowDefinition{Defaults: &WorkflowDefaults{Model: "sonnet"}, Nodes: []WorkflowNode{node}},
 	}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	wf := &scriptedWorkflowNodeRunner{}
 	svc.SetWorkflowNodeRunner(wf)
 	return &workflowWorktreeFixture{root: root, store: store, svc: svc, run: run, node: node, fake: fake, wf: wf}
 }
 
-// beginNodeRun 把 NodeRun 推进到 running：worktree 绑定列只允许落在 running 行上。
-func (f *workflowWorktreeFixture) beginNodeRun(t *testing.T, id string) NodeRun {
+// beginRunflowNode 把 RunflowNode 推进到 running：worktree 绑定列只允许落在 running 行上。
+func (f *workflowWorktreeFixture) beginRunflowNode(t *testing.T, id string) RunflowNode {
 	t.Helper()
 	ctx := context.Background()
-	claimed, won, err := f.store.ClaimWorkflowNodeRun(ctx, NodeRun{
-		ID: id, RunID: f.run.ID, NodeID: f.node.ID, Attempt: 1, Status: NodeRunQueued,
+	claimed, won, err := f.store.ClaimRunflowNode(ctx, RunflowNode{
+		ID: id, RunID: f.run.ID, NodeID: f.node.ID, Status: RunflowNodePending,
 	})
 	if err != nil || !won {
-		t.Fatalf("ClaimWorkflowNodeRun won=%v err=%v", won, err)
+		t.Fatalf("ClaimRunflowNode won=%v err=%v", won, err)
 	}
-	if err := f.store.BeginWorkflowNodeRun(ctx, claimed, time.Now().UTC()); err != nil {
-		t.Fatalf("BeginWorkflowNodeRun: %v", err)
+	if err := f.store.BeginRunflowNode(ctx, claimed, time.Now().UTC()); err != nil {
+		t.Fatalf("BeginRunflowNode: %v", err)
 	}
-	claimed.Status = NodeRunRunning
+	claimed.Status = RunflowNodeRunning
 	return claimed
 }
 
-func (f *workflowWorktreeFixture) attempt(t *testing.T, nodeRunID string) (NodeRun, error) {
+func (f *workflowWorktreeFixture) attempt(t *testing.T, runflowNodeID string) (RunflowNode, error) {
 	t.Helper()
-	return f.svc.RunWorkflowNodeAttempt(context.Background(), f.store, f.run, f.node, NodeRun{
-		ID: nodeRunID, RunID: f.run.ID, NodeID: f.node.ID, Attempt: 1, Status: NodeRunQueued,
+	return f.svc.RunWorkflowNodeAttempt(context.Background(), f.store, f.run, f.node, RunflowNode{
+		ID: runflowNodeID, RunID: f.run.ID, NodeID: f.node.ID, Status: RunflowNodePending,
 	})
 }
 
-// D16：独立节点启动时建/认领一棵树，归属同时落 registry 与 NodeRun 自身。
+// D16：独立节点启动时建/认领一棵树，归属同时落 registry 与 RunflowNode 自身。
 // 重复 prepare（重启/重试的第一步）不能建第二棵。
 func TestPrepareWorkflowNodeWorktreeClaimsIndependentTreeOnce(t *testing.T) {
 	ctx := context.Background()
 	f := newWorkflowWorktreeFixture(t, "wt-claim-task", "wt-claim-run", true, "main")
-	nr := f.beginNodeRun(t, "nr-wt-claim")
+	nr := f.beginRunflowNode(t, "nr-wt-claim")
 
 	lease, err := f.svc.PrepareWorkflowNodeWorktree(ctx, f.store, f.run, f.node, nr)
 	if err != nil {
@@ -280,16 +280,16 @@ func TestPrepareWorkflowNodeWorktreeClaimsIndependentTreeOnce(t *testing.T) {
 	if lease.RootPath == "" || !worktreeDirUsable(lease.RootPath) {
 		t.Fatalf("lease root %q is not a usable directory", lease.RootPath)
 	}
-	entry, err := f.store.FindWorktreeEntryByNodeRun(ctx, "wt-claim-task", nr.ID)
+	entry, err := f.store.FindWorktreeEntryByRunflowNode(ctx, "wt-claim-task", nr.ID)
 	if err != nil {
-		t.Fatalf("FindWorktreeEntryByNodeRun: %v", err)
+		t.Fatalf("FindWorktreeEntryByRunflowNode: %v", err)
 	}
-	if entry.NodeRunID != nr.ID || entry.State != WorktreeStateActive || entry.Path != lease.RootPath {
+	if entry.RunflowNodeID != nr.ID || entry.State != WorktreeStateActive || entry.Path != lease.RootPath {
 		t.Fatalf("registry entry = %#v, want active owner %s at %s", entry, nr.ID, lease.RootPath)
 	}
-	stored, err := f.store.WorkflowNodeRunByID(ctx, nr.ID)
+	stored, err := f.store.RunflowNodeByID(ctx, nr.ID)
 	if err != nil {
-		t.Fatalf("WorkflowNodeRunByID: %v", err)
+		t.Fatalf("RunflowNodeByID: %v", err)
 	}
 	if stored.WorktreeID != entry.WorktreeID || stored.WorktreePath != entry.Path || stored.WorktreeBranch != entry.Branch {
 		t.Fatalf("node run worktree = %q/%q/%q, want %q/%q/%q",
@@ -300,7 +300,7 @@ func TestPrepareWorkflowNodeWorktreeClaimsIndependentTreeOnce(t *testing.T) {
 	}
 	lease.Release()
 
-	again, err := f.svc.PrepareWorkflowNodeWorktree(ctx, f.store, f.run, f.node, lease.NodeRun)
+	again, err := f.svc.PrepareWorkflowNodeWorktree(ctx, f.store, f.run, f.node, lease.RunflowNode)
 	if err != nil {
 		t.Fatalf("second PrepareWorkflowNodeWorktree: %v", err)
 	}
@@ -323,19 +323,19 @@ func TestWorkflowNodeAttemptCreateWorktreeFailureDoesNotCallAgent(t *testing.T) 
 	if err == nil || !strings.Contains(err.Error(), "git worktree add failed") {
 		t.Fatalf("attempt err = %v, want worktree create failure", err)
 	}
-	if got.Status != NodeRunFail {
+	if got.Status != RunflowNodeFail {
 		t.Fatalf("node run status = %q, want fail", got.Status)
 	}
 	if f.wf.ensureCalls != 0 || f.wf.runCalls != 0 {
 		t.Fatalf("agent called without a workspace (ensure=%d run=%d)", f.wf.ensureCalls, f.wf.runCalls)
 	}
-	if _, ferr := f.store.FindWorktreeEntryByNodeRun(ctx, "wt-fail-task", "nr-wt-fail"); ferr == nil {
+	if _, ferr := f.store.FindWorktreeEntryByRunflowNode(ctx, "wt-fail-task", "nr-wt-fail"); ferr == nil {
 		t.Fatal("failed create left a registry owner row")
 	}
 }
 
-// 同一活动分支已被另一个 NodeRun 检出：拒绝，且不能改写既有 owner。
-// 这不是执行失败而是需要人处理，NodeRun 落 waiting_user。
+// 同一活动分支已被另一个 RunflowNode 检出：拒绝，且不能改写既有 owner。
+// 这不是执行失败而是需要人处理，RunflowNode 落 waiting_user。
 func TestWorkflowNodeAttemptBranchConflictWaitsForUserAndKeepsOwner(t *testing.T) {
 	ctx := context.Background()
 	f := newWorkflowWorktreeFixture(t, "wt-conflict-task", "wt-conflict-run", true, "main")
@@ -344,7 +344,7 @@ func TestWorkflowNodeAttemptBranchConflictWaitsForUserAndKeepsOwner(t *testing.T
 		t.Fatalf("GetTask: %v", err)
 	}
 	nrID := "nr-wt-conflict"
-	// EnsureNodeWorktree 的 new 分支名 = renderWorktreeName + NodeRun 短 id。
+	// EnsureNodeWorktree 的 new 分支名 = renderWorktreeName + RunflowNode 短 id。
 	branch := renderWorktreeName("", task) + "-" + shortID(nrID)
 	seedPath := filepath.Join(t.TempDir(), "other")
 	if err := os.MkdirAll(seedPath, 0o755); err != nil {
@@ -352,7 +352,7 @@ func TestWorkflowNodeAttemptBranchConflictWaitsForUserAndKeepsOwner(t *testing.T
 	}
 	if _, err := f.store.ClaimWorktreeEntry(ctx, WorktreeEntry{
 		TaskID: task.ID, WorktreeID: "wt-other", Branch: branch, Path: seedPath,
-		RootID: f.root.ID, NodeRunID: "nr-other", State: WorktreeStateActive,
+		RootID: f.root.ID, RunflowNodeID: "nr-other", State: WorktreeStateActive,
 	}); err != nil {
 		t.Fatalf("seed other owner: %v", err)
 	}
@@ -361,7 +361,7 @@ func TestWorkflowNodeAttemptBranchConflictWaitsForUserAndKeepsOwner(t *testing.T
 	if !errors.Is(err, ErrWorktreeOwnerConflict) {
 		t.Fatalf("attempt err = %v, want ErrWorktreeOwnerConflict", err)
 	}
-	if got.Status != NodeRunWaitingUser {
+	if got.Status != RunflowNodePending {
 		t.Fatalf("node run status = %q, want waiting_user", got.Status)
 	}
 	if f.wf.runCalls != 0 {
@@ -371,7 +371,7 @@ func TestWorkflowNodeAttemptBranchConflictWaitsForUserAndKeepsOwner(t *testing.T
 	if err != nil {
 		t.Fatalf("GetWorktreeEntry: %v", err)
 	}
-	if entry.NodeRunID != "nr-other" || entry.State != WorktreeStateActive {
+	if entry.RunflowNodeID != "nr-other" || entry.State != WorktreeStateActive {
 		t.Fatalf("existing owner overwritten: %#v", entry)
 	}
 }
@@ -385,10 +385,10 @@ func TestWorkflowNodeAttemptRetainsIndependentTree(t *testing.T) {
 		wantStatus string
 		wantErr    bool
 	}{
-		{"failure", func(f *workflowWorktreeFixture) { f.wf.errs = []error{errors.New("transport down")} }, NodeRunFail, true},
+		{"failure", func(f *workflowWorktreeFixture) { f.wf.errs = []error{errors.New("transport down")} }, RunflowNodeFail, true},
 		{"unknown", func(f *workflowWorktreeFixture) {
 			f.wf.outcomes = []WorkflowNodeResult{{Outcome: WorkflowNodeUnknown}}
-		}, NodeRunUnknown, false},
+		}, RunflowNodePending, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -406,7 +406,7 @@ func TestWorkflowNodeAttemptRetainsIndependentTree(t *testing.T) {
 			if got.Status != tc.wantStatus {
 				t.Fatalf("status = %q, want %q", got.Status, tc.wantStatus)
 			}
-			entry, ferr := f.store.FindWorktreeEntryByNodeRun(ctx, "wt-retain-"+tc.name+"-task", nrID)
+			entry, ferr := f.store.FindWorktreeEntryByRunflowNode(ctx, "wt-retain-"+tc.name+"-task", nrID)
 			if ferr != nil {
 				t.Fatalf("registry owner gone after %s: %v", tc.name, ferr)
 			}
@@ -416,9 +416,9 @@ func TestWorkflowNodeAttemptRetainsIndependentTree(t *testing.T) {
 			if !worktreeDirUsable(entry.Path) {
 				t.Fatalf("worktree directory %q removed after %s", entry.Path, tc.name)
 			}
-			stored, ferr := f.store.WorkflowNodeRunByID(ctx, nrID)
+			stored, ferr := f.store.RunflowNodeByID(ctx, nrID)
 			if ferr != nil {
-				t.Fatalf("WorkflowNodeRunByID: %v", ferr)
+				t.Fatalf("RunflowNodeByID: %v", ferr)
 			}
 			if stored.WorktreePath != entry.Path {
 				t.Fatalf("node run worktree path = %q, want %q", stored.WorktreePath, entry.Path)
@@ -427,7 +427,7 @@ func TestWorkflowNodeAttemptRetainsIndependentTree(t *testing.T) {
 	}
 }
 
-// 恢复/重复触发同一 NodeRun：不得建第二棵树，也不得再跑一次 Agent。
+// 恢复/重复触发同一 RunflowNode：不得建第二棵树，也不得再跑一次 Agent。
 func TestWorkflowNodeAttemptRepeatCreatesNoSecondWorktree(t *testing.T) {
 	f := newWorkflowWorktreeFixture(t, "wt-once-task", "wt-once-run", true, "main")
 	// 用失败终态验证重复触发：失败保留树，第二个 attempt 必须复用同一行。
@@ -436,14 +436,14 @@ func TestWorkflowNodeAttemptRepeatCreatesNoSecondWorktree(t *testing.T) {
 	if err == nil {
 		t.Fatal("first attempt must surface the transport failure")
 	}
-	if first.Status != NodeRunFail {
+	if first.Status != RunflowNodeFail {
 		t.Fatalf("first status = %q, want fail", first.Status)
 	}
 	second, err := f.attempt(t, "nr-wt-once")
 	if err != nil {
 		t.Fatalf("second attempt: %v", err)
 	}
-	if second.ID != first.ID || second.Status != NodeRunFail {
+	if second.ID != first.ID || second.Status != RunflowNodeFail {
 		t.Fatalf("second attempt = %#v, want same terminal row", second)
 	}
 	if f.fake.worktreeCreateCount != 1 {

@@ -23,7 +23,7 @@ VIEW_SWITCHER = '[data-onboarding="main-view-switcher"]'
 WORKSPACE = '[data-onboarding="workspace"]'
 CREATE_BUTTON = '[data-onboarding="task-create"]'
 PANEL = ".mindfs-panel-dialog"
-ACTIVITY_INPUT = '[data-testid="activity-input"]'
+COMPOSER_INPUT = '[data-testid="task-message-input"]'
 EDITOR = ".token-editor-input"
 
 TRIGGER = '[data-testid="workflow-selector-trigger"]'
@@ -89,7 +89,7 @@ def _show_board(page: Page) -> None:
 
 
 def _open_task(page: Page) -> None:
-    editor = page.locator(f"{ACTIVITY_INPUT} {EDITOR}").first
+    editor = page.locator(f"{COMPOSER_INPUT} {EDITOR}").first
     if editor.count() and editor.is_visible():
         return  # reload 后可能已经是选中态，再点卡片反而会关掉详情面板
     card = page.locator("article", has=page.get_by_text(TASK_NAME, exact=True)).first
@@ -231,7 +231,7 @@ def _run_viewport(page: Page, width: int, height: int, pending_task: dict) -> No
         except PWTimeout:
             pass
         _open_task(page)
-        _run_panel(page, ACTIVITY_INPUT)
+        _run_panel(page, COMPOSER_INPUT)
     finally:
         # authed_page 是会话级夹具，别把窄屏留给后面的用例。
         page.set_viewport_size({"width": 1440, "height": 900})

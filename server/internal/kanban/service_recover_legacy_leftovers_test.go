@@ -12,8 +12,8 @@ import (
 func TestStartupRecoverySettlesLegacyImportReply(t *testing.T) {
 	ctx := context.Background()
 	store, svc, root := newDirectReplyRecoveryFixture(t, "task-legacy-reply", "sess-legacy-reply", StatusSuccess)
-	run := seedLegacyImportRun(t, ctx, store, "task-legacy-reply", map[string]string{"agent-1": NodeRunPending},
-		"nr-legacy-task-legacy-reply-1", NodeRunPending)
+	run := seedLegacyImportRun(t, ctx, store, "task-legacy-reply", map[string]string{"agent-1": RunflowNodePending},
+		"nr-legacy-task-legacy-reply-1", RunflowNodePending)
 	acts := NewActivityStore(store.db)
 	if err := acts.Insert(ctx, &TaskActivity{
 		ID: "act-legacy-reply", TaskID: "task-legacy-reply", RootID: root.ID,
@@ -41,34 +41,34 @@ func TestStartupRecoverySettlesLegacyImportReply(t *testing.T) {
 	}
 }
 
-// legacy Run 的 NodeRun 同样会永远停在 pending/running（现场最早停在 09-28）。
+// legacy Run 的 RunflowNode 同样会永远停在 pending/running（现场最早停在 09-28）。
 // 任务已经终态，这些行是历史快照，必须和投影一起冻结成 cancelled；否则重开
 // 这张历史任务时，Router brief 会看到「还有开放节点」而拒绝新动作。
-func TestStartupRecoveryFreezesLegacyImportNodeRunsAndProjection(t *testing.T) {
+func TestStartupRecoveryFreezesLegacyImportRunflowNodesAndProjection(t *testing.T) {
 	ctx := context.Background()
 	store, svc, root := newDirectReplyRecoveryFixture(t, "task-legacy-run", "sess-legacy-run", StatusCancelled)
-	run := seedLegacyImportRun(t, ctx, store, "task-legacy-run", map[string]string{"agent-1": NodeRunRunning},
-		"nr-legacy-task-legacy-run-1", NodeRunRunning)
+	run := seedLegacyImportRun(t, ctx, store, "task-legacy-run", map[string]string{"agent-1": RunflowNodeRunning},
+		"nr-legacy-task-legacy-run-1", RunflowNodeRunning)
 
 	if _, err := svc.RecoverOnStartupForRoot(ctx, root.ID, nil); err != nil {
 		t.Fatalf("RecoverOnStartupForRoot: %v", err)
 	}
 
-	nodes, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	nodes, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowNodeRuns: %v", err)
+		t.Fatalf("ListRunflowNodes: %v", err)
 	}
 	if len(nodes) != 1 {
 		t.Fatalf("node runs = %d, want 1", len(nodes))
 	}
-	if nodes[0].Status != NodeRunCancelled {
-		t.Fatalf("legacy NodeRun 状态 = %q, want cancelled", nodes[0].Status)
+	if nodes[0].Status != RunflowNodeCancelled {
+		t.Fatalf("legacy RunflowNode 状态 = %q, want cancelled", nodes[0].Status)
 	}
-	reloaded, err := store.WorkflowRunByID(ctx, run.ID)
+	reloaded, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
-	if got := reloaded.NodeStates["agent-1"]; got != NodeRunCancelled {
+	if got := reloaded.NodeStates["agent-1"]; got != RunflowNodeCancelled {
 		t.Fatalf("legacy Run 投影 = %q, want cancelled", got)
 	}
 }
@@ -77,28 +77,28 @@ func TestStartupRecoveryFreezesLegacyImportNodeRunsAndProjection(t *testing.T) {
 // 继续处理的历史任务，冻结它的节点等于替用户做决定。
 func TestStartupRecoveryKeepsLegacyRunOfNonTerminalTask(t *testing.T) {
 	ctx := context.Background()
-	store, svc, root := newDirectReplyRecoveryFixture(t, "task-legacy-paused", "sess-legacy-paused", StatusPaused)
-	run := seedLegacyImportRun(t, ctx, store, "task-legacy-paused", map[string]string{"agent-1": NodeRunPending},
-		"nr-legacy-task-legacy-paused-1", NodeRunPending)
+	store, svc, root := newDirectReplyRecoveryFixture(t, "task-legacy-paused", "sess-legacy-paused", "paused")
+	run := seedLegacyImportRun(t, ctx, store, "task-legacy-paused", map[string]string{"agent-1": RunflowNodePending},
+		"nr-legacy-task-legacy-paused-1", RunflowNodePending)
 
 	if _, err := svc.RecoverOnStartupForRoot(ctx, root.ID, nil); err != nil {
 		t.Fatalf("RecoverOnStartupForRoot: %v", err)
 	}
 
-	nodes, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	nodes, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowNodeRuns: %v", err)
+		t.Fatalf("ListRunflowNodes: %v", err)
 	}
-	if len(nodes) != 1 || nodes[0].Status != NodeRunPending {
-		t.Fatalf("非终态任务的 legacy NodeRun 被改写了：%+v", nodes)
+	if len(nodes) != 1 || nodes[0].Status != RunflowNodePending {
+		t.Fatalf("非终态任务的 legacy RunflowNode 被改写了：%+v", nodes)
 	}
 }
 
 // seedLegacyImportRun 造一条一次性迁移留下的审计 Run（triggered_by=legacy_import）
-// 和一个停在 nodeStatus 的顶层 NodeRun。
-func seedLegacyImportRun(t *testing.T, ctx context.Context, store *TaskStore, taskID string, states map[string]string, nodeRunID, nodeStatus string) *WorkflowRun {
+// 和一个停在 nodeStatus 的顶层 RunflowNode。
+func seedLegacyImportRun(t *testing.T, ctx context.Context, store *TaskStore, taskID string, states map[string]string, runflowNodeID, nodeStatus string) *Runflow {
 	t.Helper()
-	run := &WorkflowRun{
+	run := &Runflow{
 		ID:          "run-legacy-" + taskID,
 		TaskID:      taskID,
 		Version:     "legacy",
@@ -107,13 +107,13 @@ func seedLegacyImportRun(t *testing.T, ctx context.Context, store *TaskStore, ta
 		NodeStates:  states,
 		TriggeredBy: WorkflowTriggeredByLegacyImport,
 	}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
-	if _, _, err := store.ClaimWorkflowNodeRun(ctx, NodeRun{
-		ID: nodeRunID, RunID: run.ID, NodeID: "agent-1", Attempt: 1, Status: nodeStatus,
+	if _, _, err := store.ClaimRunflowNode(ctx, RunflowNode{
+		ID: runflowNodeID, RunID: run.ID, NodeID: "agent-1", Status: nodeStatus,
 	}); err != nil {
-		t.Fatalf("ClaimWorkflowNodeRun: %v", err)
+		t.Fatalf("ClaimRunflowNode: %v", err)
 	}
 	return run
 }

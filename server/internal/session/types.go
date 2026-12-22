@@ -65,9 +65,10 @@ type Session struct {
 	// 用户在标题栏菜单里手选一个目录时，只该改后者。两者混用会让一次纯换目录的操作
 	// 触发工作树收尾流程、并在会话上亮出一个并不存在的工作树徽标。
 	WorkDir string `json:"work_dir,omitempty"`
-	// Aux 是会话行的内容徽标数据源（G-AD）：ask_user/plan/todo/task/error。
-	// 与任务行的 kanban.TaskAuxFlags 同名同义，但按会话落盘 —— 无 task_id 的
-	// 普通聊天会话也有这份数据（任务行 aux 只写给有 task_id 的会话）。
+	// Aux 是会话行的内容徽标数据源（G-AD）：ask_user/approval/plan/todo/task/last_error。
+	// 按会话落盘 —— 无 task_id 的普通聊天会话也有这份数据。任务行的同名徽标已随
+	// kanban.TaskAuxFlags 退役（G-WTQ）：worker ask 的真值源是 pending_asks，
+	// 任务错误只留 last_error 一处。
 	Aux               SessionAuxFlags          `json:"aux_flags"`
 	LastContextWindow agenttypes.ContextWindow `json:"last_context_window,omitempty"`
 	PinnedAt          *time.Time               `json:"pinned_at,omitempty"`

@@ -80,8 +80,6 @@ test("平铺动作与看板卡片同源：一份键序、一份图形、一份�
   // 九种动作都要有回调；漏一个会在 tsc 的 Record 上直接报错，这里再钉一次。
   for (const key of [
     "finish-worktree",
-    "pause",
-    "resume",
     "complete",
     "cancel",
     "reopen",
@@ -91,9 +89,9 @@ test("平铺动作与看板卡片同源：一份键序、一份图形、一份�
   ]) {
     assert.match(panel, new RegExp(`"?${key}"?: \\(\\) => void `), `panel must wire the ${key} action`);
   }
-  // 收尾与暂停都接到真实处理函数上（用户裁定「详情补收尾」「以卡片为准」）。
+  // 收尾接到真实处理函数上，任务暂停已退役（用户裁定「详情补收尾」「以卡片为准」）。
   assert.match(panel, /"finish-worktree": \(\) => void panel\.finishWorktree\(\)/);
-  assert.match(panel, /pause: \(\) => void panel\.pauseTask\(\)/);
+  assert.doesNotMatch(panel, /pause: \(\) => void panel\.pauseTask\(\)/);
 
   // 不再有菜单弹层：没有 portal、没有 role=menu、没有竖排弹层。
   assert.doesNotMatch(panel, /createPortal|role="menu"|role="menuitem"/);

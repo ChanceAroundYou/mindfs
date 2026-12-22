@@ -112,7 +112,7 @@ func (s *Service) forgetCompressedReply(activityID string) {
 func (s *Service) scheduleReplySummaryCompression(
 	ctx context.Context,
 	store *TaskStore,
-	run *WorkflowRun,
+	run *Runflow,
 	activity *TaskActivity,
 	raw string,
 ) {
@@ -319,16 +319,16 @@ func buildSummaryCompressPrompt(
 	ctx context.Context,
 	store *TaskStore,
 	taskID string,
-	run *WorkflowRun,
+	run *Runflow,
 	userMessage string,
 	raw string,
 ) (string, bool) {
-	var runs []NodeRun
+	var runs []RunflowNode
 	kinds := map[string]string{}
 	names := map[string]string{}
 	if run != nil {
 		var err error
-		runs, err = store.ListWorkflowNodeRuns(ctx, run.ID)
+		runs, err = store.ListRunflowNodes(ctx, run.ID)
 		if err != nil {
 			return "", false
 		}
@@ -375,20 +375,20 @@ func buildSummaryCompressPrompt(
 	}
 	if run != nil {
 		b.WriteString("节点执行记录：\n")
-		for _, nodeRun := range runs {
-			name := strings.TrimSpace(names[nodeRun.NodeID])
+		for _, runflowNode := range runs {
+			name := strings.TrimSpace(names[runflowNode.NodeID])
 			if name == "" {
-				name = nodeRun.NodeID
+				name = runflowNode.NodeID
 			}
-			kind := kinds[nodeRun.NodeID]
+			kind := kinds[runflowNode.NodeID]
 			if kind == "" {
 				kind = "node"
 			}
-			b.WriteString(fmt.Sprintf("- %s [%s] %s", name, kind, nodeRun.Status))
-			if output := nodeRunOutputSummary(nodeRun); output != "" {
+			b.WriteString(fmt.Sprintf("- %s [%s] %s", name, kind, runflowNode.Status))
+			if output := runflowNodeOutputSummary(runflowNode); output != "" {
 				b.WriteString("：")
 				b.WriteString(truncateRouterText(output, 600))
-			} else if reason := nodeRunText(nodeRun, "reason", "error"); reason != "" {
+			} else if reason := runflowNodeText(runflowNode, "reason", "error"); reason != "" {
 				b.WriteString("：")
 				b.WriteString(truncateRouterText(reason, 300))
 			}

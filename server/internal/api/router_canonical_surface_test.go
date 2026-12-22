@@ -30,19 +30,17 @@ func TestRouterInvalidToolDiagnosis(t *testing.T) {
 
 // canonicalRouterToolNames 是与 kanban canonical surface 测试同源的名字。
 // SDK 绑定（api 注册给模型的工具句柄）必须与 registry 一一对应：名字、schema、
-// handler 三者齐备，旧名一律不在其中。
+// handler 三者齐备，旧名一律不在其中。2026-12-21 工具面收敛（计划 24 章）后
+// 为 29 个目标工具。
 var canonicalRouterToolNames = []string{
-	"router_pause_task", "router_resume_task", "router_cancel_task", "router_complete_task",
-	"router_rename_task", "router_record_acceptance", "router_escalate", "router_session_maintenance",
-	"router_finish_worktree", "router_message_agent", "router_withdraw_comment",
-	"router_inspect_workflow", "router_edit_workflow", "router_request_save_workflow_from_runflow",
-	"router_start_runflow", "router_inspect_runflow", "router_edit_runflow", "router_resume_runflow",
-	"router_retry_node", "router_cancel_node", "router_interrupt_node", "router_restore_node",
-	"router_skip_node", "router_set_node_status", "router_reconcile_node_state", "router_set_node_model",
-	"router_set_node_session",
-	"router_send_to_node", "router_read_node_session", "router_answer_waiting_node",
-	"router_deliver_to_active_run", "router_repoint_node_session",
-	"router_message_user", "router_ask_user", "router_notify_user", "router_stay_silent", "router_create_approval",
+	"router_stop_runflow", "router_complete_task", "router_update_task", "router_inspect_task",
+	"router_schedule_check", "router_inspect_worktree", "router_manage_worktree", "router_finish_worktree",
+	"router_list_workflows", "router_inspect_workflow", "router_edit_workflow", "router_save_as_workflow",
+	"router_start_runflow", "router_inspect_runflow", "router_edit_runflow",
+	"router_inspect_node", "router_resume_node", "router_cancel_node", "router_interrupt_node",
+	"router_reconcile_node", "router_update_node", "router_set_node_session",
+	"router_send_to_node", "router_read_node_session", "router_answer_ask",
+	"router_message_user", "router_ask_user", "router_stay_silent", "router_request_approval",
 }
 
 func TestRouterSDKBindingsMatchRegistry(t *testing.T) {
@@ -66,8 +64,8 @@ func TestRouterSDKBindingsMatchRegistry(t *testing.T) {
 	if len(seen) != 0 {
 		t.Errorf("registry exposes tools outside the canonical surface: %v", seen)
 	}
-	// 旧名（含中间 canonical 名）不得出现在 SDK 绑定里：调旧名解析不到任何
-	// handler，也就不可能触发另一个动作。
+	// 旧名（含中间 canonical 名，以及 2026-12-21 收敛掉的折叠/删除名）不得出现在
+	// SDK 绑定里：调旧名解析不到任何 handler，也就不可能触发另一个动作。
 	bindings := newRouterToolBindings()
 	bindings.Set(specs)
 	for _, legacy := range []string{
@@ -75,6 +73,14 @@ func TestRouterSDKBindingsMatchRegistry(t *testing.T) {
 		"router_inspect_run", "router_inspect_run_graph", "router_read_session", "router_repoint_session",
 		"router_save_workflow", "router_cancel_run", "router_start_workflow", "router_resume_workflow",
 		"router_patch_workflow", "router_inspect_workflow_graph", "router_finish_worktree_legacy",
+		"router_pause_task", "router_resume_task", "router_cancel_task",
+		"router_set_node_status", "router_reconcile_node_state", "router_deliver_to_active_run",
+		"router_rename_task", "router_set_node_model", "router_create_approval",
+		"router_request_save_workflow_from_runflow",
+		"router_repoint_node_session", "router_message_agent", "router_resume_runflow",
+		"router_notify_user", "router_skip_node",
+		"router_escalate", "router_record_acceptance", "router_withdraw_comment",
+		"router_session_maintenance",
 	} {
 		if _, err := bindings.call(legacy, context.Background(), json.RawMessage(`{}`)); err == nil {
 			t.Errorf("legacy tool name %q resolved to a handler", legacy)

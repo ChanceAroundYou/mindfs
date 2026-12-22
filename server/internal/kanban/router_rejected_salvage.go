@@ -91,8 +91,9 @@ func salvagedRejectedSeq(actions []RouterAction) int {
 	return 0
 }
 
-// recordRejectedTurnNotice 写一条可见系统说明。没有它，整轮 rejected 在用户侧
+// recordRejectedTurnNotice 落一条可见系统说明。没有它，整轮 rejected 在用户侧
 // 只剩「什么都没发生」—— 现场 5 条决策就是这样，日志里有原因、界面上零变化。
+// task_activities 退役后落 task_events 结构化事件；确定性事件 ID 去重。
 func (s *ActivityService) recordRejectedTurnNotice(
 	ctx context.Context,
 	decision *RouterDecision,
@@ -100,28 +101,19 @@ func (s *ActivityService) recordRejectedTurnNotice(
 	reason string,
 	salvaged bool,
 ) error {
-	if s == nil || s.activities == nil || decision == nil {
+	if s == nil || s.tasks == nil || decision == nil {
 		return nil
 	}
-	act := &TaskActivity{
-		ID:     "route-rejected:" + decision.ID + ":" + strconv.Itoa(seq),
-		TaskID: decision.TaskID, RootID: decision.RootID,
-		Type: ActivityTypeAttention, Author: "system", Role: "system",
-		Status: ActivityStatusCompleted,
-		// 已经自动修复过一次仍未通过：留一条中性说明，进诊断层而不是要人处理
-		// 的红色提醒。模型写下的结论若可救回会另有回复，用户不需要为此动手。
+	// 已经自动修复过一次仍未通过：留一条中性说明，进诊断层而不是要人处理
+	// 的红色提醒。模型写下的结论若可救回会另有回复，用户不需要为此动手。
+	_, err := s.applyVisibleSystemNote(ctx, routerNote{
+		ID:       "route-rejected:" + decision.ID + ":" + strconv.Itoa(seq),
+		TaskID:   decision.TaskID,
+		Body:     rejectedTurnNoticeBody(reason, salvaged),
 		Severity: ActivitySeverityInfo,
 		Class:    ActivityClassDiagnostic,
-		Body:     rejectedTurnNoticeBody(reason, salvaged),
-	}
-	created, err := s.activities.InsertOrIgnore(ctx, act)
-	if err != nil {
-		return err
-	}
-	if created {
-		s.broadcastCreated(act)
-	}
-	return nil
+	})
+	return err
 }
 
 func rejectedTurnNoticeBody(reason string, salvaged bool) string {
@@ -130,7 +122,8 @@ func rejectedTurnNoticeBody(reason string, salvaged bool) string {
 	b.WriteString(reason)
 	b.WriteString("。有副作用的动作一个都没有执行")
 	if salvaged {
-		b.WriteString("；模型已经写下的结论单独保留在上面那条回复里")
+		// task_activities 退役后回复不落行：正文活在决策动作与 Router 对话转录里。
+		b.WriteString("；模型已经写下的结论单独保留在任务对话里")
 	} else {
 		b.WriteString("；这一轮也没有可保留的纯文本结论")
 	}

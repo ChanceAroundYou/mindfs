@@ -2,27 +2,18 @@ package api
 
 import (
 	"context"
+	"log"
+	"mindfs/server/internal/kanban"
 	"strings"
 
-	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/channels/feishu"
 	"mindfs/server/internal/notify"
 	"mindfs/server/internal/session"
 )
 
-// notifyApprovalCreated 处理新审批卡的对外可见面：WS 增量广播、发起会话的
-// approval_waiting 徽标、以及只读提醒（notifyscript / WebPush / Feishu Notice）。
-// 绝不注册 Feishu 交互卡片 —— 决定权只在浏览器（§3.2 工具面门禁）。
-func (s *AppContext) notifyApprovalCreated(ctx context.Context, a agentgw.Approval) error {
-	if s == nil {
-		return nil
-	}
-	s.GetSessionStreamHub().BroadcastAll(WSResponse{
-		Type:    "approval.created",
-		Payload: map[string]any{"approval": a},
-	})
-	s.setApprovalWaiting(a, true)
-
+func (s *AppContext) NotifyPendingApprovalCreated(ctx context.Context, ask kanban.PendingAsk) error {
+	s.PendingApprovalChanged(ctx, ask)
+	a := localApprovalView(ask)
 	payload := notify.Payload{
 		Type:  "approval.waiting",
 		Title: "需要审批",
@@ -51,26 +42,26 @@ func (s *AppContext) notifyApprovalCreated(ctx context.Context, a agentgw.Approv
 	return nil
 }
 
-// notifyApprovalSettled 处理审批卡落终态：广播 approval.updated 并清发起会话徽标。
-func (s *AppContext) notifyApprovalSettled(_ context.Context, a agentgw.Approval) error {
-	if s == nil {
-		return nil
-	}
-	s.GetSessionStreamHub().BroadcastAll(WSResponse{
-		Type:    "approval.updated",
-		Payload: map[string]any{"approval": a},
-	})
-	s.setApprovalWaiting(a, false)
-	return nil
-}
-
-// setApprovalWaiting 在发起会话行上置/清 approval_waiting 徽标（origin 缺失时不动作）。
-func (s *AppContext) setApprovalWaiting(a agentgw.Approval, waiting bool) {
-	root := strings.TrimSpace(a.OriginRootID)
-	key := strings.TrimSpace(a.OriginSession)
-	if root == "" || key == "" {
+func (s *AppContext) PendingApprovalChanged(ctx context.Context, ask kanban.PendingAsk) {
+	if s == nil || s.Kanban == nil {
 		return
 	}
-	v := waiting
-	s.updateSessionAuxFlags(root, key, session.SessionAuxFlagsPatch{ApprovalWaiting: &v})
+	s.GetSessionStreamHub().BroadcastAll(WSResponse{Type: "pending_asks.changed", Payload: map[string]any{}})
+	if ask.SessionKey == "" {
+		return
+	}
+	l := kanban.NewPendingAskApprovalLifecycle(s.Kanban, s.RuntimeUserID)
+	rows, err := l.UserActionApprovals(ctx, ask.UserID)
+	if err != nil {
+		log.Printf("[approvals] waiting.error err=%v", err)
+		return
+	}
+	waiting := false
+	for _, row := range rows {
+		if row.RootID == ask.RootID && row.SessionKey == ask.SessionKey {
+			waiting = true
+			break
+		}
+	}
+	s.updateSessionAuxFlags(ask.RootID, ask.SessionKey, session.SessionAuxFlagsPatch{ApprovalWaiting: &waiting})
 }

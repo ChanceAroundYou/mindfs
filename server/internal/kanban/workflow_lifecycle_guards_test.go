@@ -15,64 +15,64 @@ func TestWorkflowNodeProjectionRetriesRevisionConflict(t *testing.T) {
 	}}
 	store, svc, run, _ := newWorkflowCommentFixture(t, "wf-projection-task", "wf-projection-run", graph)
 	build := startWorkflowAgentNode(t, store, run.ID, "build", "sess-build")
-	stale, err := store.WorkflowRunByID(ctx, run.ID)
+	stale, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	// Another writer (graph edit/loop advance) moves the revision first.
-	other, err := store.WorkflowRunByID(ctx, run.ID)
+	other, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID fresh: %v", err)
+		t.Fatalf("RunflowByID fresh: %v", err)
 	}
-	other.NodeStates = map[string]string{"elsewhere": NodeRunSuccess}
-	if err := store.SaveWorkflowRun(ctx, other); err != nil {
-		t.Fatalf("concurrent SaveWorkflowRun: %v", err)
+	other.NodeStates = map[string]string{"elsewhere": RunflowNodeSuccess}
+	if err := store.SaveRunflow(ctx, other); err != nil {
+		t.Fatalf("concurrent SaveRunflow: %v", err)
 	}
 
-	if _, err := svc.finishWorkflowNodeAttempt(ctx, store, stale, graph.Nodes[0], build, NodeRunSuccess,
+	if _, err := svc.finishWorkflowNodeAttempt(ctx, store, stale, graph.Nodes[0], build, RunflowNodeSuccess,
 		WorkflowEventNodeSucceeded, map[string]any{"summary": "ok"}, ""); err != nil {
 		t.Fatalf("finishWorkflowNodeAttempt: %v", err)
 	}
-	reloaded, err := store.WorkflowRunByID(ctx, run.ID)
+	reloaded, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}
-	if reloaded.NodeStates["build"] != NodeRunSuccess {
+	if reloaded.NodeStates["build"] != RunflowNodeSuccess {
 		t.Fatalf("node projection lost: %#v", reloaded.NodeStates)
 	}
-	if reloaded.NodeStates["elsewhere"] != NodeRunSuccess {
+	if reloaded.NodeStates["elsewhere"] != RunflowNodeSuccess {
 		t.Fatalf("concurrent writer's field was overwritten: %#v", reloaded.NodeStates)
 	}
 }
 
 // The driver checks task status at the top of its step. An operator decision
-// can still land before this attempt's queued→running transition, so the guard
-// must live in the same UPDATE: a terminal or paused task never starts a turn.
-func TestBeginWorkflowNodeRunRefusesTerminalOrPausedTask(t *testing.T) {
-	for _, status := range []string{StatusSuccess, StatusFail, StatusCancelled, StatusPaused} {
+// can still land before this attempt's pending→running transition, so the guard
+// must live in the same UPDATE: a terminal task never starts a turn.
+func TestBeginRunflowNodeRefusesTerminalTask(t *testing.T) {
+	for _, status := range []string{StatusSuccess, StatusCancelled} {
 		t.Run(status, func(t *testing.T) {
 			ctx := context.Background()
 			graph := WorkflowDefinition{Nodes: []WorkflowNode{
 				{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "实现登录页"}},
 			}}
 			store, _, run, _ := newWorkflowCommentFixture(t, "wf-guard-task-"+status, "wf-guard-run-"+status, graph)
-			nr := NodeRun{
-				ID: workflowNodeRunID(run.ID, "build", "", 0, 1), RunID: run.ID, NodeID: "build",
-				Attempt: 1, Status: NodeRunQueued,
+			nr := RunflowNode{
+				ID: runflowNodeID(run.ID, "build", "", 0), RunID: run.ID, NodeID: "build",
+				Status: RunflowNodePending,
 			}
-			claimed, won, err := store.ClaimWorkflowNodeRun(ctx, nr)
+			claimed, won, err := store.ClaimRunflowNode(ctx, nr)
 			if err != nil || !won {
 				t.Fatalf("claim won=%v err=%v", won, err)
 			}
 			if err := store.UpdateTaskStatus(ctx, run.TaskID, status, false); err != nil {
 				t.Fatalf("UpdateTaskStatus: %v", err)
 			}
-			if err := store.BeginWorkflowNodeRun(ctx, claimed, time.Now().UTC()); !errors.Is(err, ErrWorkflowNodeRunNotQueued) {
-				t.Fatalf("BeginWorkflowNodeRun on %s err = %v, want ErrWorkflowNodeRunNotQueued", status, err)
+			if err := store.BeginRunflowNode(ctx, claimed, time.Now().UTC()); !errors.Is(err, ErrRunflowNodeNotPending) {
+				t.Fatalf("BeginRunflowNode on %s err = %v, want ErrRunflowNodeNotPending", status, err)
 			}
-			row, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 1)
-			if err != nil || row.Status != NodeRunQueued || !row.StartedAt.IsZero() {
-				t.Fatalf("row after refused begin = %#v err=%v, want untouched queued", row, err)
+			row, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0)
+			if err != nil || row.Status != RunflowNodePending || !row.StartedAt.IsZero() {
+				t.Fatalf("row after refused begin = %#v err=%v, want untouched pending", row, err)
 			}
 		})
 	}
@@ -95,8 +95,8 @@ func TestHumanGateApproveDoesNotBlockOnLongDownstreamTurn(t *testing.T) {
 	runner := newRuntimeRunner(0)
 	runner.release = make(chan struct{})
 	svc.SetWorkflowNodeRunner(runner)
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
 
 	requestCtx, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
@@ -106,14 +106,14 @@ func TestHumanGateApproveDoesNotBlockOnLongDownstreamTurn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("approve with blocking downstream: %v", err)
 	}
-	if approved.Status != NodeRunSuccess {
+	if approved.Status != RunflowNodeSuccess {
 		t.Fatalf("approved gate = %q, want success", approved.Status)
 	}
 	if elapsed := time.Since(started); elapsed > 3*time.Second {
 		t.Fatalf("approve blocked for %v on a downstream Agent turn", elapsed)
 	}
 	close(runner.release)
-	if err := svc.WaitWorkflowRunIdle(context.Background(), root.ID, run.TaskID); err != nil {
+	if err := svc.WaitRunflowIdle(context.Background(), root.ID, run.TaskID); err != nil {
 		t.Fatalf("wait idle: %v", err)
 	}
 }
@@ -121,18 +121,18 @@ func TestHumanGateApproveDoesNotBlockOnLongDownstreamTurn(t *testing.T) {
 // Terminal evidence keeps its start stamp. Requeue is the only transition that
 // clears it (the next attempt has not begun); cancel/unknown must still record
 // when the cancelled turn started.
-func TestCancelAndUnknownPreserveNodeRunStartedAt(t *testing.T) {
+func TestCancelAndUnknownPreserveRunflowNodeStartedAt(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		end  func(*TaskStore, NodeRun) (bool, error)
+		end  func(*TaskStore, RunflowNode) (bool, error)
 		want string
 	}{
-		{"cancel", func(s *TaskStore, n NodeRun) (bool, error) {
-			return s.CancelWorkflowNodeRun(context.Background(), n, "operator")
-		}, NodeRunCancelled},
-		{"unknown", func(s *TaskStore, n NodeRun) (bool, error) {
-			return s.MarkWorkflowNodeRunUnknown(context.Background(), n, "ambiguous")
-		}, NodeRunUnknown},
+		{"cancel", func(s *TaskStore, n RunflowNode) (bool, error) {
+			return s.CancelRunflowNode(context.Background(), n, "operator")
+		}, RunflowNodeCancelled},
+		{"unknown", func(s *TaskStore, n RunflowNode) (bool, error) {
+			return s.MarkRunflowNodeRecoveryPending(context.Background(), n, "ambiguous")
+		}, RunflowNodePending},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -147,7 +147,7 @@ func TestCancelAndUnknownPreserveNodeRunStartedAt(t *testing.T) {
 			if changed, err := tc.end(store, started); err != nil || !changed {
 				t.Fatalf("transition changed=%v err=%v", changed, err)
 			}
-			row, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 1)
+			row, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0)
 			if err != nil || row.Status != tc.want {
 				t.Fatalf("row = %#v err=%v, want %s", row, err, tc.want)
 			}
@@ -167,23 +167,23 @@ func TestCancelAndUnknownPreserveNodeRunStartedAt(t *testing.T) {
 func TestWorkflowHumanGateCannotResurrectTerminalTask(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, "wf-gate-terminal", "wf-gate-terminal-run", humanGateGraph())
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
-	if _, err := store.WorkflowNodeRunByKey(ctx, run.ID, "gate", "", 0, 1); err != nil {
+	if _, err := store.RunflowNodeByKey(ctx, run.ID, "gate", "", 0); err != nil {
 		t.Fatalf("gate node run: %v", err)
 	}
 	if _, err := svc.Complete(ctx, MoveInput{RootID: root.ID, TaskID: run.TaskID, Reason: "done_by_user"}); err != nil {
 		t.Fatalf("Complete: %v", err)
 	}
-	if _, err := svc.ResolveWorkflowHumanGate(ctx, root.ID, run.TaskID, "gate", "approve", "", ""); !errors.Is(err, ErrWorkflowNodeRunNotActionable) {
-		t.Fatalf("approve on terminal task err = %v, want ErrWorkflowNodeRunNotActionable", err)
+	if _, err := svc.ResolveWorkflowHumanGate(ctx, root.ID, run.TaskID, "gate", "approve", "", ""); !errors.Is(err, ErrRunflowNodeNotActionable) {
+		t.Fatalf("approve on terminal task err = %v, want ErrRunflowNodeNotActionable", err)
 	}
-	gate, err := store.WorkflowNodeRunByKey(ctx, run.ID, "gate", "", 0, 1)
-	if err != nil || gate.Status != NodeRunWaitingUser {
+	gate, err := store.RunflowNodeByKey(ctx, run.ID, "gate", "", 0)
+	if err != nil || gate.Status != RunflowNodePending {
 		t.Fatalf("gate after refused approval = %#v err=%v, want waiting_user", gate, err)
 	}
-	if _, err := store.WorkflowNodeRunByKey(ctx, run.ID, "done", "", 0, 1); err == nil {
+	if _, err := store.RunflowNodeByKey(ctx, run.ID, "done", "", 0); err == nil {
 		t.Fatal("downstream node was created after terminal-task approval")
 	}
 }
@@ -203,24 +203,24 @@ func humanGateGraph() WorkflowDefinition {
 func TestWorkflowHumanGateRequiresExplicitDecisionAndIsIdempotent(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, "wf-gate-task", "wf-gate-run", humanGateGraph())
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
-	gate, err := store.WorkflowNodeRunByKey(ctx, run.ID, "gate", "", 0, 1)
-	if err != nil || gate.Status != NodeRunWaitingUser {
+	gate, err := store.RunflowNodeByKey(ctx, run.ID, "gate", "", 0)
+	if err != nil || gate.Status != RunflowNodePending {
 		t.Fatalf("gate = %#v err=%v, want waiting_user", gate, err)
 	}
 
 	req := postTestComment(t, store, run.TaskID, "c1", "同意，继续", "")
-	if req.Status != ContinueRequestPendingPhase || req.NodeRunID != "" {
+	if req.Status != ContinueRequestPendingPhase || req.RunflowNodeID != "" {
 		t.Fatalf("comment during gate = %#v, want pending_phase (no implicit approval)", req)
 	}
-	gate, err = store.WorkflowNodeRunByKey(ctx, run.ID, "gate", "", 0, 1)
-	if err != nil || gate.Status != NodeRunWaitingUser {
+	gate, err = store.RunflowNodeByKey(ctx, run.ID, "gate", "", 0)
+	if err != nil || gate.Status != RunflowNodePending {
 		t.Fatalf("normal comment decided the gate: %#v err=%v", gate, err)
 	}
 	task, _ := store.GetTask(ctx, run.TaskID)
-	if task.Status != StatusWaitingUser {
+	if task.Status != StatusPending {
 		t.Fatalf("task status after comment = %q, want waiting_user", task.Status)
 	}
 
@@ -228,28 +228,28 @@ func TestWorkflowHumanGateRequiresExplicitDecisionAndIsIdempotent(t *testing.T) 
 	if err != nil {
 		t.Fatalf("approve: %v", err)
 	}
-	if approved.Status != NodeRunSuccess {
+	if approved.Status != RunflowNodeSuccess {
 		t.Fatalf("approved gate status = %q, want success", approved.Status)
 	}
 	task, _ = store.GetTask(ctx, run.TaskID)
-	if task.Status != StatusWaitingUser {
+	if task.Status != StatusPending {
 		t.Fatalf("task after approval = %q, want waiting_user (downstream ran; review before closing)", task.Status)
 	}
-	downstream, err := store.WorkflowNodeRunByKey(ctx, run.ID, "done", "", 0, 1)
-	if err != nil || downstream.Status != NodeRunSuccess {
+	downstream, err := store.RunflowNodeByKey(ctx, run.ID, "done", "", 0)
+	if err != nil || downstream.Status != RunflowNodeSuccess {
 		t.Fatalf("downstream = %#v err=%v, want success", downstream, err)
 	}
 
 	dup, err := svc.ResolveWorkflowHumanGate(ctx, root.ID, run.TaskID, "gate", "approve", "c1", "")
-	if err != nil || dup.Status != NodeRunSuccess {
+	if err != nil || dup.Status != RunflowNodeSuccess {
 		t.Fatalf("duplicate approve = %#v err=%v, want idempotent success", dup, err)
 	}
 	if _, err := svc.ResolveWorkflowHumanGate(ctx, root.ID, run.TaskID, "gate", "reject", "c1", ""); !errors.Is(err, ErrWorkflowHumanGateAlreadyDecided) {
 		t.Fatalf("opposite decision err = %v, want ErrWorkflowHumanGateAlreadyDecided", err)
 	}
-	events, err := store.ListWorkflowRunEvents(ctx, run.ID)
+	events, err := store.ListRunflowEvents(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowRunEvents: %v", err)
+		t.Fatalf("ListRunflowEvents: %v", err)
 	}
 	approvedEvents := 0
 	for _, ev := range events {
@@ -301,17 +301,17 @@ func TestWorkflowHumanGateRequiresExplicitDecisionAndIsIdempotent(t *testing.T) 
 func TestWorkflowHumanGateDecisionRollsBackRouterEvidenceWithDecision(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, "wf-gate-rollback-task", "wf-gate-rollback-run", humanGateGraph())
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
-	gate, err := store.WorkflowNodeRunByKey(ctx, run.ID, "gate", "", 0, 1)
-	if err != nil || gate.Status != NodeRunWaitingUser {
+	gate, err := store.RunflowNodeByKey(ctx, run.ID, "gate", "", 0)
+	if err != nil || gate.Status != RunflowNodePending {
 		t.Fatalf("gate = %#v err=%v, want waiting_user", gate, err)
 	}
 	if _, err := store.db.ExecContext(ctx, `
-CREATE TRIGGER fail_gate_decision_activity
-BEFORE INSERT ON task_activities
-WHEN NEW.id LIKE '%:human:approve'
+CREATE TRIGGER fail_gate_decision_event
+BEFORE INSERT ON runflow_events
+WHEN NEW.type = 'human_approved'
 BEGIN
   SELECT RAISE(ABORT, 'injected gate decision failure');
 END`); err != nil {
@@ -321,8 +321,8 @@ END`); err != nil {
 	if _, err := svc.ResolveWorkflowHumanGate(ctx, root.ID, run.TaskID, "gate", "approve", "", ""); err == nil || !strings.Contains(err.Error(), "injected gate decision failure") {
 		t.Fatalf("approve err = %v, want injected transaction failure", err)
 	}
-	gate, err = store.WorkflowNodeRunByKey(ctx, run.ID, "gate", "", 0, 1)
-	if err != nil || gate.Status != NodeRunWaitingUser {
+	gate, err = store.RunflowNodeByKey(ctx, run.ID, "gate", "", 0)
+	if err != nil || gate.Status != RunflowNodePending {
 		t.Fatalf("gate after rollback = %#v err=%v, want waiting_user", gate, err)
 	}
 	events, err := NewRouterStore(store.db).ListEventsByTask(ctx, run.TaskID)
@@ -334,54 +334,71 @@ END`); err != nil {
 	}
 }
 
-// HumanGate 在任务对话里是一张等待用户决定的卡：必须带 prompt/node 身份，
-// 并在 approve/reject 后落成终态（否则面板上会永远挂着两个按钮）。
-func TestWorkflowHumanGateActivityTracksDecision(t *testing.T) {
+// HumanGate 在任务对话里是一份等待用户决定的统一审批待办：必须带 prompt/node
+// 身份，并在 approve/reject 后按同一决定收口。活动流已退役，新运行不再产生
+// 等待卡与决定行。
+func TestWorkflowHumanGatePendingAskTracksDecision(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, "wf-gate-card-task", "wf-gate-card-run", humanGateGraph())
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
-	activities := NewActivityStore(store.db)
-	gate, err := activities.Get(ctx, "wf:"+workflowNodeRunID(run.ID, "gate", "", 0, 1)+":human_waiting")
+	pending := NewPendingAskStore(store.db)
+	asks, err := pending.ListPendingAsks(ctx, PendingAskFilter{
+		Source: PendingAskSourceWorkflowGate, Kind: PendingAskKindApproval, TaskID: run.TaskID,
+	})
 	if err != nil {
-		t.Fatalf("gate activity: %v", err)
+		t.Fatalf("ListPendingAsks: %v", err)
 	}
-	if gate.Type != ActivityTypeHumanGate || gate.Status != ActivityStatusWaitingUser {
-		t.Fatalf("gate activity = %#v, want human_gate/waiting_user", gate)
+	if len(asks) != 1 {
+		t.Fatalf("gate asks = %d, want exactly 1", len(asks))
 	}
-	if gate.RootID != root.ID {
-		t.Fatalf("gate root_id = %q, want %q (broadcast and reload must stay in this account)", gate.RootID, root.ID)
+	gate := asks[0]
+	if gate.Status != PendingAskStatusPending || gate.RootID != root.ID || gate.NodeID != "gate" {
+		t.Fatalf("gate ask = %#v, want pending in root %q on node gate", gate, root.ID)
 	}
-	if !strings.Contains(gate.PayloadJSON, `"prompt":"确认可以上线"`) ||
-		!strings.Contains(gate.PayloadJSON, `"node_id":"gate"`) {
-		t.Fatalf("gate payload = %q", gate.PayloadJSON)
+	payload := gate.ActionPayload
+	if got, _ := payload["prompt"].(string); got != "确认可以上线" {
+		t.Fatalf("gate payload prompt = %q, want 确认可以上线", got)
+	}
+	if got, _ := payload["node_id"].(string); got != "gate" {
+		t.Fatalf("gate payload node_id = %q, want gate", got)
 	}
 
 	if _, err := svc.ResolveWorkflowHumanGate(ctx, root.ID, run.TaskID, "gate", "approve", "", ""); err != nil {
 		t.Fatalf("approve: %v", err)
 	}
-	gate, err = activities.Get(ctx, gate.ID)
+	settled, err := pending.GetPendingAsk(ctx, gate.ID)
 	if err != nil {
-		t.Fatalf("gate after approve: %v", err)
+		t.Fatalf("gate ask after approve: %v", err)
 	}
-	if gate.Status != ActivityStatusCompleted || !strings.Contains(gate.PayloadJSON, `"decision":"approve"`) {
-		t.Fatalf("gate after approve = %#v", gate)
+	if settled.Status == PendingAskStatusPending || settled.Status == PendingAskStatusAnswering {
+		t.Fatalf("gate ask status after approve = %q, want a settled terminal state", settled.Status)
 	}
-	decisionEcho, err := activities.Get(ctx, "wf:"+workflowNodeRunID(run.ID, "gate", "", 0, 1)+":human:approve")
+	node, err := store.RunflowNodeByKey(ctx, run.ID, "gate", "", 0)
 	if err != nil {
-		t.Fatalf("decision echo activity: %v", err)
+		t.Fatalf("gate node: %v", err)
 	}
-	if decisionEcho.RootID != root.ID {
-		t.Fatalf("decision echo root_id = %q, want %q", decisionEcho.RootID, root.ID)
+	if node.Status != RunflowNodeSuccess {
+		t.Fatalf("gate node status = %q, want success", node.Status)
+	}
+	activities, err := NewActivityStore(store.db).List(ctx, run.TaskID)
+	if err != nil {
+		t.Fatalf("list activities: %v", err)
+	}
+	// gate 本身零活动行：不再有等待卡（type=human_gate）也不再有决定行（id 含 :human）。
+	for _, item := range activities {
+		if item.Type == ActivityTypeHumanGate || strings.Contains(item.ID, ":human") {
+			t.Fatalf("gate still writes activity rows: %s type=%s id=%s", item.Body, item.Type, item.ID)
+		}
 	}
 }
 
 func TestWorkflowHumanGateRejectCancelsAndBlocksComments(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, "wf-gate-reject-task", "wf-gate-reject-run", humanGateGraph())
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
 	postTestComment(t, store, run.TaskID, "c1", "先别上线", "")
 
@@ -389,14 +406,14 @@ func TestWorkflowHumanGateRejectCancelsAndBlocksComments(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reject: %v", err)
 	}
-	if rejected.Status != NodeRunCancelled {
+	if rejected.Status != RunflowNodeCancelled {
 		t.Fatalf("rejected gate status = %q, want cancelled", rejected.Status)
 	}
 	task, _ := store.GetTask(ctx, run.TaskID)
 	if task.Status != StatusCancelled {
 		t.Fatalf("task after reject = %q, want cancelled", task.Status)
 	}
-	if _, err := store.WorkflowNodeRunByKey(ctx, run.ID, "done", "", 0, 1); err == nil {
+	if _, err := store.RunflowNodeByKey(ctx, run.ID, "done", "", 0); err == nil {
 		t.Fatal("downstream node must not run after reject")
 	}
 	requests, err := store.ListContinueRequests(ctx, run.TaskID)
@@ -407,7 +424,7 @@ func TestWorkflowHumanGateRejectCancelsAndBlocksComments(t *testing.T) {
 		t.Fatalf("comments after reject = %#v, want blocked", requests)
 	}
 	dup, err := svc.ResolveWorkflowHumanGate(ctx, root.ID, run.TaskID, "gate", "reject", "c1", "")
-	if err != nil || dup.Status != NodeRunCancelled {
+	if err != nil || dup.Status != RunflowNodeCancelled {
 		t.Fatalf("duplicate reject = %#v err=%v, want idempotent cancelled", dup, err)
 	}
 }
@@ -415,15 +432,15 @@ func TestWorkflowHumanGateRejectCancelsAndBlocksComments(t *testing.T) {
 func TestWorkflowHumanGateInvalidDecisionKeepsWaiting(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, "wf-gate-bad-task", "wf-gate-bad-run", humanGateGraph())
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
 	_, err := svc.ResolveWorkflowHumanGate(ctx, root.ID, run.TaskID, "gate", "maybe", "", "")
 	if err == nil || !strings.Contains(err.Error(), "invalid human gate decision") {
 		t.Fatalf("invalid decision err = %v, want explicit invalid error", err)
 	}
-	gate, err := store.WorkflowNodeRunByKey(ctx, run.ID, "gate", "", 0, 1)
-	if err != nil || gate.Status != NodeRunWaitingUser {
+	gate, err := store.RunflowNodeByKey(ctx, run.ID, "gate", "", 0)
+	if err != nil || gate.Status != RunflowNodePending {
 		t.Fatalf("gate after invalid decision = %#v err=%v, want still waiting_user", gate, err)
 	}
 }

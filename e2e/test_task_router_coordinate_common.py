@@ -5,12 +5,18 @@
 这样两个文件都能稳定留在 500 行硬线内（`docs/agent/rules/common/file-size.md`）。
 
 边界：纯标准库；`DB` 只以 `mode=ro` 打开 SQLite；不做任何写操作。
+
+G-WTQ 契约（2026-12-22）：`/api/tasks/{id}/activities`（GET/POST/单条/answer）与
+`/human-gate` 已退役，e2e 只断言 404；用户留言真值是 message_queue
+（POST/GET/DELETE `/messages`），对话历史经 `/router-session/transcript` 可见
+（user 回合带 kind，Router 回复是 assistant 回合），提问/审批真值是任务
+`pending_asks` 投影 + 统一作答端点 `POST /pending-asks/{askId}/answer`。
+`task_activities` 只剩历史数据，e2e 一律不再拿活动行当证据。
 """
 
 from __future__ import annotations
 
 import json
-import os
 import sqlite3
 import time
 import urllib.error
@@ -38,59 +44,32 @@ def has_internal_id(text):
     return any(prefix in text for prefix in INTERNAL_ID_PREFIXES)
 
 
-def summary_obj(activity):
-    """活动摘要可能是字符串也可能是对象；统一成 dict 再取字段。"""
-    return activity if isinstance(activity, dict) else {}
-
-
-def activity_text(activity):
-    """可见正文优先 `body`，没有就退到 `summary`（字符串或是对象）。"""
-    activity = activity or {}
-    body = (activity.get("body") or "").strip()
-    if body:
-        return body
-    summary = activity.get("summary")
-    if isinstance(summary, str):
-        return summary.strip()
-    if isinstance(summary, dict):
-        return str(summary.get("text") or summary.get("content") or "").strip()
-    return ""
-
-
-def is_router_effect(activity):
-    """运行期事件回合的汇报行：确定性 effect ID（`act-rtev-…`）。"""
-    return str((activity or {}).get("id") or "").startswith("act-rtev-")
-
-
-class ApiError(RuntimeError):
+class ApiError(Exception):
     def __init__(self, status, path, body):
-        super().__init__(f"{status} {path}: {body}")
+        super().__init__(f"HTTP {status} on {path}: {body}")
         self.status = status
         self.path = path
         self.body = body
 
 
 class Client:
-    """账户作用域 HTTP 客户端；所有请求都带 user=。"""
-
     def __init__(self, base, user, root, request_timeout=120):
         self.base = base.rstrip("/")
         self.user = user
         self.root = root
-        self.request_timeout = request_timeout
+        self.timeout = request_timeout
 
     def url(self, path):
         sep = "&" if "?" in path else "?"
         return f"{self.base}{path}{sep}user={urllib.parse.quote(self.user)}"
 
     def call(self, method, path, payload=None):
-        data = json.dumps(payload).encode() if payload is not None else None
-        req = urllib.request.Request(
-            self.url(path), data=data, method=method, headers={"Content-Type": "application/json"}
-        )
+        data = json.dumps(payload).encode("utf-8") if payload is not None else None
+        req = urllib.request.Request(self.url(path), data=data, method=method)
+        req.add_header("Content-Type", "application/json")
         try:
-            with urllib.request.urlopen(req, timeout=self.request_timeout) as resp:
-                return resp.status, json.loads(resp.read().decode() or "{}")
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                return resp.status, json.loads(resp.read().decode("utf-8") or "{}")
         except urllib.error.HTTPError as err:
             raw = err.read().decode(errors="replace")
             raise ApiError(err.code, path, clip(raw, 600)) from None
@@ -105,44 +84,12 @@ class Client:
 
     def health(self):
         try:
-            with urllib.request.urlopen(f"{self.base}/health", timeout=10) as resp:
-                return resp.status
-        except urllib.error.HTTPError as err:
-            return err.code
+            with urllib.request.urlopen(self.base + "/api/health", timeout=15) as resp:
+                return resp.status == 200
         except (urllib.error.URLError, OSError):
-            return 0
+            return False
 
-    def router_status(self):
-        _, resp = self.call("GET", "/api/router/status?root_id=" + urllib.parse.quote(self.root))
-        return resp.get("router") or {}
-
-    # ── 夹具 ────────────────────────────────────────────────────────────────
-
-    def ensure_fixture(self, workflow_id, name, description, nodes, edges):
-        """建并发布一个夹具。已存在就先删，保证图与本脚本一致。"""
-        self.try_call("DELETE", f"/api/workflows/{workflow_id}")
-        _, resp = self.call(
-            "POST",
-            "/api/workflows",
-            {
-                "workflow_id": workflow_id,
-                "root_id": self.root,
-                "author": "t10",
-                "graph": {"nodes": nodes, "edges": edges},
-            },
-        )
-        revision = (resp.get("draft") or {}).get("revision") or "r1"
-        self.call("PUT", f"/api/workflows/{workflow_id}/meta", {"name": name, "description": description})
-        _, pub = self.call(
-            "POST", f"/api/workflows/{workflow_id}/publish", {"confirmed_revision": revision, "published_by": "t10"}
-        )
-        version = (pub.get("version") or {}).get("version")
-        if not version:
-            raise ApiError(0, f"/api/workflows/{workflow_id}/publish", clip(json.dumps(pub, ensure_ascii=False)))
-        return version
-
-    # ── 数据面 ──────────────────────────────────────────────────────────────
-
+    # ── 任务 ────────────────────────────────────────────────────────────────
     def create_task(self, name):
         _, detail = self.call(
             "POST",
@@ -162,95 +109,145 @@ class Client:
                 return task
         return {}
 
-    def post_activity(self, task_id, body, choice="empty", version_id=None):
+    def pending_asks(self, task_id):
+        return (self.task(task_id) or {}).get("pending_asks") or []
+
+    # ── 夹具（workflow 建 + 发布）────────────────────────────────────────────
+    def ensure_fixture(self, workflow_id, name, description, nodes, edges):
+        self.try_call("DELETE", f"/api/workflows/{workflow_id}")
+        graph = {"nodes": nodes, "edges": edges}
+        _, resp = self.call("POST", "/api/workflows", {"workflow_id": workflow_id, "name": name,
+                                                        "description": description, "graph": graph})
+        version = resp.get("version_id") or resp.get("id")
+        if not version:
+            raise ApiError(200, "fixture", f"no version in {clip(str(resp), 200)}")
+        self.call("PUT", f"/api/workflows/{workflow_id}/meta",
+                  {"name": name, "description": description})
+        _, pub = self.call("POST", f"/api/workflows/{workflow_id}/publish",
+                           {"confirmed_revision": version})
+        return pub.get("version_id") or version
+
+    # ── 用户留言（message_queue 真值）────────────────────────────────────────
+    def post_message(self, task_id, body, choice="empty", version_id=None):
         payload = {"root_id": self.root, "body": body, "workflow_choice": choice}
         if version_id:
             payload["workflow_version_id"] = version_id
-        _, resp = self.call("POST", f"/api/tasks/{task_id}/activities", payload)
-        return resp.get("user_activity") or {}, resp.get("agent_activity") or {}
+        _, resp = self.call("POST", f"/api/tasks/{task_id}/messages", payload)
+        return resp.get("message") or {}
 
-    def activities(self, task_id):
-        _, resp = self.call(
-            "GET", f"/api/tasks/{task_id}/activities?root_id={urllib.parse.quote(self.root)}&include_hidden=1"
-        )
-        return resp.get("activities") or []
+    def messages(self, task_id):
+        _, resp = self.call("GET", f"/api/tasks/{task_id}/messages?root_id={urllib.parse.quote(self.root)}")
+        return resp.get("messages") or []
 
+    def cancel_message(self, task_id, message_id):
+        _, resp = self.call("DELETE", f"/api/tasks/{task_id}/messages/{message_id}?root_id={urllib.parse.quote(self.root)}")
+        return resp.get("cancelled")
+
+    def transcript(self, task_id, before_seq=None, limit=None):
+        """Router 会话转录；还没有 Router 会话（404）时返回 None。"""
+        path = f"/api/tasks/{task_id}/router-session/transcript?root_id={urllib.parse.quote(self.root)}"
+        if before_seq is not None:
+            path += f"&before_seq={before_seq}"
+        if limit is not None:
+            path += f"&limit={limit}"
+        _, resp = self.try_call("GET", path)
+        return resp
+
+    def transcript_texts(self, task_id):
+        """[(role, kind, text)] —— 对话面的用户可见序列（assistant 回合无 kind）。"""
+        data = self.transcript(task_id) or {}
+        out = []
+        for turn in data.get("turns") or []:
+            role = str(turn.get("role") or "")
+            if role not in ("user", "assistant"):
+                continue
+            text = str(turn.get("text") or "").strip()
+            if not text:
+                continue
+            out.append((role, str(turn.get("kind") or ""), text))
+        return out
+
+    def answer_pending_ask(self, task_id, ask_id, action, note="", answers=None):
+        payload = {"root_id": self.root, "action": action, "note": note}
+        if answers:
+            payload["answers"] = answers
+        _, resp = self.call("POST", f"/api/tasks/{task_id}/pending-asks/{ask_id}/answer", payload)
+        return resp.get("ask") or {}
+
+    # ── Router 决策与节点 ────────────────────────────────────────────────────
     def decisions(self, task_id):
-        _, resp = self.call(
-            "GET", f"/api/tasks/{task_id}/router-decisions?root_id={urllib.parse.quote(self.root)}&limit=50"
-        )
+        _, resp = self.call("GET", f"/api/tasks/{task_id}/router-decisions?root_id={urllib.parse.quote(self.root)}&limit=50")
         return resp.get("decisions") or []
 
     def decision_detail(self, task_id, decision_id):
-        _, resp = self.call(
-            "GET", f"/api/tasks/{task_id}/router-decisions/{decision_id}?root_id={urllib.parse.quote(self.root)}"
-        )
-        return resp
+        _, resp = self.call("GET", f"/api/tasks/{task_id}/router-decisions/{decision_id}")
+        return resp.get("decision") or resp
 
     def node_runs(self, task_id):
-        _, resp = self.try_call(
-            "GET", f"/api/tasks/{task_id}/workflow-run/nodes?root_id={urllib.parse.quote(self.root)}"
-        )
-        return (resp or {}).get("node_runs") or []
+        _, resp = self.try_call("GET", f"/api/tasks/{task_id}/runflow/nodes?root_id={urllib.parse.quote(self.root)}")
+        return (resp or {}).get("runflow_nodes") or []
 
-    def human_gate(self, task_id, node_id, decision, note=""):
-        payload = {"root_id": self.root, "node_id": node_id, "decision": decision}
-        if note:
-            payload["note"] = note
-        return self.call("POST", f"/api/tasks/{task_id}/human-gate", payload)
-
-    def create_specified_activity(self, task_id, body, version_id):
-        """显式指定版本建的一轮（main 会话需求）：审批前不需要 Router 决策。"""
-        return self.post_activity(task_id, body, choice="specified", version_id=version_id)
+    def router_status(self):
+        _, resp = self.call("GET", "/api/router/status?root_id=" + urllib.parse.quote(self.root))
+        return resp.get("router") or {}
 
 
 class DB:
-    """router_events / continue_requests 的只读视图（`mode=ro`，绝不写库）。"""
+    """router_events / runflows / message_queue / pending_asks 的只读视图。"""
 
     def __init__(self, path):
-        if not path:
-            raise ValueError("--db required：router_events 没有 HTTP 端点，只能只读库")
-        if not os.path.exists(path):
-            raise ValueError(f"DB not found: {path}")
-        self.path = path
-        self.uri = f"file:{urllib.parse.quote(path)}?mode=ro"
+        quoted = urllib.parse.quote(path)
+        self.conn = sqlite3.connect(f"file:{quoted}?mode=ro", uri=True)
+        self.conn.row_factory = sqlite3.Row
 
     def query(self, sql, params=()):
-        conn = sqlite3.connect(self.uri, uri=True, timeout=5)
-        try:
-            conn.row_factory = sqlite3.Row
-            return [dict(row) for row in conn.execute(sql, params)]
-        finally:
-            conn.close()
+        return [dict(row) for row in self.conn.execute(sql, params).fetchall()]
+
+    def query_one(self, sql, params=()):
+        row = self.conn.execute(sql, params).fetchone()
+        return dict(row) if row else None
+
+    def close(self):
+        self.conn.close()
+
+    # ── 取证查询（全部只读）──────────────────────────────────────────────────
+    def run_ids(self, task_id):
+        return [
+            row["id"]
+            for row in self.query("SELECT id FROM runflows WHERE task_id = ? ORDER BY created_at ASC, id ASC",
+                                  (task_id,))
+        ]
+
+    def decision_ids(self, task_id):
+        return [row["id"] for row in self.query("SELECT id FROM router_decisions WHERE task_id = ?", (task_id,))]
+
+    def message_ids(self, task_id):
+        return [row["id"] for row in self.query("SELECT id FROM message_queue WHERE task_id = ?", (task_id,))]
+
+    def pending_ask_rows(self, task_id):
+        return self.query(
+            "SELECT id, source, kind, status, action_kind, action_summary, session_key, "
+            "question_text, option_labels, expires_at, created_at, updated_at "
+            "FROM pending_asks WHERE task_id = ? ORDER BY created_at ASC, id ASC", (task_id,))
 
     def events(self, task_id=None):
         sql = (
-            "SELECT id, task_id, run_id, kind, status, chain_depth, user_activity_id, turn_id, attempt,"
+            "SELECT id, task_id, run_id, kind, status, chain_depth, user_activity_id, turn_id,"
             " claimed_by, created_at, completed_at, last_error FROM router_events"
         )
         if task_id:
             return self.query(sql + " WHERE task_id = ? ORDER BY created_at ASC, id ASC", (task_id,))
         return self.query(sql + " ORDER BY created_at ASC, id ASC")
 
-    def continue_requests(self, task_id):
+    def message_queue(self, task_id):
+        """留言投递队列（G-WTQ 取代 continue_requests / outbox_items）。Router 通道
+        幂等键 `comment:<message_id>`；投递完成后删行。"""
         return self.query(
-            "SELECT request_id, task_id, comment_id, status, node_run_id, session_key, updated_at"
-            " FROM continue_requests WHERE task_id = ? ORDER BY created_at ASC",
+            "SELECT id, task_id, target_kind, state, idempotency_key, node_run_id,"
+            " target_session_key, body, created_at"
+            " FROM message_queue WHERE task_id = ? ORDER BY seq ASC",
             (task_id,),
         )
-
-    def run_ids(self, task_id):
-        return [
-            row["id"]
-            for row in self.query("SELECT id FROM workflow_runs WHERE task_id = ? ORDER BY created_at ASC, id ASC",
-                                  (task_id,))
-        ]
-
-    def activity_ids(self, task_id):
-        return [row["id"] for row in self.query("SELECT id FROM task_activities WHERE task_id = ?", (task_id,))]
-
-    def decision_ids(self, task_id):
-        return [row["id"] for row in self.query("SELECT id FROM router_decisions WHERE task_id = ?", (task_id,))]
 
 
 def wait_for(fetch, predicate, timeout, what="", interval=POLL_INTERVAL):
@@ -267,23 +264,7 @@ def wait_for(fetch, predicate, timeout, what="", interval=POLL_INTERVAL):
     )
 
 
-def wait_decision(client, task_id, user_activity_id, timeout=DECISION_TIMEOUT):
-    """等某条留言的决策落到非过渡态（applying/shadow 不算完成）。"""
-
-    def fetch():
-        for dec in client.decisions(task_id):
-            if dec.get("user_activity_id") == user_activity_id:
-                return dec
-        return None
-
-    return wait_for(
-        fetch,
-        lambda d: d is not None and d.get("status") not in ("applying", "shadow"),
-        timeout,
-        what=f"decision for activity {user_activity_id}",
-    )
-
-
+# ── 等待器 ──────────────────────────────────────────────────────────────────
 def wait_event_terminal(db, task_id, kind, timeout=SETTLE_TIMEOUT, run_id=None):
     def fetch():
         rows = [
@@ -320,67 +301,47 @@ def wait_event_decision(client, task_id, trigger_kind, timeout=DECISION_TIMEOUT,
     )
 
 
-def wait_progress_activity(client, task_id, user_activity_id, timeout=SETTLE_TIMEOUT, decision_id=None):
-    """等该留言的汇报行。给了 decision_id 就只认那条决策写的行。
+def wait_decision(client, task_id, message_id, timeout=DECISION_TIMEOUT):
+    """等这条留言的决策落到非过渡态（applying/shadow 不算完成）。
 
-    一条留言可能先有消息回合写的 `say`（也是 purpose=progress），事件回合的汇报
-    在 Run 结算之后才出现；按 decision 收窄才能区分「应答」与「事件汇报」。
+    新运行时决策的 trigger_ref 携带 message_queue 消息 ID（user_activity_id 为空）；
+    旧运行时反过来。两个字段都认，调用方传 post_message 返回的 id 即可。
     """
 
     def fetch():
-        items = [
-            a
-            for a in client.activities(task_id)
-            if a.get("purpose") == "progress" and a.get("reply_to_id") == user_activity_id
-            and (decision_id is None or a.get("router_decision_id") == decision_id)
-        ]
-        return items[-1] if items else None
+        for dec in client.decisions(task_id):
+            if dec.get("trigger_ref") == message_id or dec.get("user_activity_id") == message_id:
+                return dec
+        return None
 
     return wait_for(
-        fetch, lambda a: a is not None and a.get("status") in ("completed", "failed"), timeout,
-        what="progress activity bound to the originating user activity",
+        fetch,
+        lambda d: d is not None and d.get("status") not in ("applying", "shadow"),
+        timeout,
+        what=f"decision for message {message_id}",
     )
 
 
-def wait_effect_activity(client, task_id, user_activity_id, decision_id=None, timeout=SETTLE_TIMEOUT):
-    """等确定性 effect 行：事件回合的汇报只可能是 `act-rtev-…`。"""
+def wait_report_decision(client, task_id, kinds=("run_settled", "run_failed"), timeout=SETTLE_TIMEOUT):
+    """等事件回合的汇报决策落到非过渡态（kinds 内任一）。
+
+    这是「主动汇报」在公开面上的真值：汇报决策带动作，正文经 Router 会话转录
+    可见。旧契约里等的是 bound_user_activity_id 的 progress 活动行，已退役。
+    """
 
     def fetch():
-        items = [
-            a
-            for a in client.activities(task_id)
-            if is_router_effect(a) and a.get("reply_to_id") == user_activity_id
-            and (decision_id is None or a.get("router_decision_id") == decision_id)
-        ]
-        return items[-1] if items else None
+        for dec in client.decisions(task_id):
+            if dec.get("trigger_kind") not in kinds:
+                continue
+            if dec.get("status") in ("applying", "shadow"):
+                continue
+            return dec
+        return None
 
-    return wait_for(
-        fetch, lambda a: a is not None and a.get("status") in ("completed", "failed"), timeout,
-        what="router event effect activity",
-    )
+    return wait_for(fetch, lambda d: d is not None, timeout, what="report decision (run_settled/run_failed)")
 
 
-def activity_by_id(items, activity_id):
-    for item in items:
-        if item.get("id") == activity_id:
-            return item
-    return None
-
-
-def node_by_id(nodes, node_id):
-    for node in nodes:
-        if node.get("node_id") == node_id:
-            return node
-    return None
-
-
-def is_model_unavailable(text):
-    text = (text or "").lower()
-    markers = ("api key", "authentication", "unauthorized", "401", "model not found", "invalid api key",
-               "credit balance")
-    return any(m in text for m in markers)
-
-
+# ── 取证 helper ─────────────────────────────────────────────────────────────
 def evidence_decisions(client, task_id):
     return [
         {
@@ -395,6 +356,22 @@ def evidence_decisions(client, task_id):
         }
         for d in client.decisions(task_id)
     ]
+
+
+def evidence_report(client, task_id, kinds=("run_settled", "run_failed")):
+    """事件回合汇报取证：最新一条事件决策 + 转录里的 assistant 回复尾段。"""
+    report = None
+    for dec in client.decisions(task_id):  # 列表按 created_at DESC，首条即最新
+        if dec.get("trigger_kind") in kinds:
+            report = {
+                "id": dec.get("id"),
+                "trigger_kind": dec.get("trigger_kind"),
+                "status": dec.get("status"),
+                "action_kinds": dec.get("action_kinds"),
+            }
+            break
+    replies = [text for role, _kind, text in client.transcript_texts(task_id) if role == "assistant"]
+    return {"decision": report, "assistant_turns": len(replies), "last_reply": clip(replies[-1] if replies else "")}
 
 
 def evidence_events(db, task_id):
@@ -414,33 +391,30 @@ def evidence_events(db, task_id):
     ]
 
 
-def evidence_activities(client, task_id):
+def evidence_message_queue(db, task_id):
+    """留言投递队列取证（G-WTQ：message_queue 取代 continue_requests / outbox）。"""
     return [
         {
-            "id": a.get("id"),
-            "type": a.get("type"),
-            "role": a.get("role"),
-            "status": a.get("status"),
-            "purpose": a.get("purpose"),
-            "reply_to_id": a.get("reply_to_id"),
-            "run_id": a.get("run_id"),
-            "node_run_id": a.get("node_run_id"),
-            "hidden": bool(a.get("hidden")),
-            "router_decision_id": a.get("router_decision_id"),
-            "body_excerpt": clip(activity_text(a)),
-            "summary_excerpt": clip(a.get("summary") if isinstance(a.get("summary"), str) else ""),
+            "id": r.get("id"),
+            "target_kind": r.get("target_kind"),
+            "state": r.get("state"),
+            "idempotency_key": r.get("idempotency_key"),
+            "node_run_id": r.get("node_run_id"),
+            "target_session_key": r.get("target_session_key"),
+            "body_excerpt": clip(r.get("body") or ""),
         }
-        for a in client.activities(task_id)
+        for r in db.message_queue(task_id)
     ]
 
 
 def evidence_nodes(nodes):
+    """节点运行取证。attempt / prev_attempt_id 已随唯一 Node 模型退役（G-WTQ）。"""
     return [
         {
-            "node_run_id": n.get("id"),
-            "node_id": n.get("node_id"),
-            "attempt": n.get("attempt"),
+            "node_id": n.get("id"),
+            "graph_node_id": n.get("graph_node_id"),
             "status": n.get("status"),
+            "pending_reason": n.get("pending_reason"),
             "agent": n.get("agent"),
             "session_key": n.get("session_key"),
             "output_excerpt": clip(json.dumps(n.get("output") or {}, ensure_ascii=False), 240),
@@ -449,18 +423,54 @@ def evidence_nodes(nodes):
     ]
 
 
-def evidence_continue_requests(db, task_id):
-    return [
-        {
-            "request_id": r.get("request_id"),
-            "comment_id": r.get("comment_id"),
-            "status": r.get("status"),
-            "node_run_id": r.get("node_run_id"),
-            "session_key": r.get("session_key"),
-            "updated_at": r.get("updated_at"),
-        }
-        for r in db.continue_requests(task_id)
-    ]
+def say_bodies(client, task_id, decision_id):
+    """决策详情里 say 动作的正文 —— Router 发言的持久公开真值。"""
+    detail = client.decision_detail(task_id, decision_id)
+    return [a.get("body") or "" for a in (detail.get("actions") or []) if a.get("kind") == "say"]
+
+
+def gate_pending_ask(client, task_id):
+    """HumanGate 停住时挂着的 workflow_gate 审批待办（pending_asks 真值）。"""
+    for ask in client.pending_asks(task_id):
+        if ask.get("source") == "workflow_gate" and ask.get("kind") == "approval":
+            return ask
+    return None
+
+
+def node_by_id(nodes, graph_node_id):
+    for node in nodes:
+        if node.get("graph_node_id") == graph_node_id:
+            return node
+    return None
+
+
+def node_settled(node):
+    """节点已离开执行态：终态，或 pending_reason=awaiting_*（等用户）。Node 仅 6 态。"""
+    if not node:
+        return False
+    if node.get("status") in ("success", "fail", "cancelled", "skipped"):
+        return True
+    return str(node.get("pending_reason") or "").startswith("awaiting")
+
+
+def nodes_all_settled(nodes):
+    return bool(nodes) and all(node_settled(n) for n in nodes)
+
+
+def retired_route_status(client, path):
+    """已退役路由的现状码（GET）；调用方按 404 断言。"""
+    try:
+        status, _ = client.call("GET", path)
+        return status
+    except ApiError as err:
+        return err.status
+
+
+def is_model_unavailable(text):
+    text = (text or "").lower()
+    markers = ("api key", "authentication", "unauthorized", "401", "model not found", "invalid api key",
+               "credit balance")
+    return any(m in text for m in markers)
 
 
 def result(scenario, passed, evidence, latency_ms, notes="", status=None):

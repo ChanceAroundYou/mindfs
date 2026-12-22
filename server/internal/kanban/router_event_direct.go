@@ -26,11 +26,19 @@ func (s *Service) directTurnUserActivity(ctx context.Context, activities *Activi
 
 // PrecedingUserMessage 返回该任务在 at 之前（同一时刻则按写入顺序在前）最近的
 // 一条用户留言。没有就返回 (nil, nil)。
+//
+// 新运行时的真值是 router_decisions 触发载荷（留言行消费后即删，不落
+// task_activities）；查不到才回落旧库的 task_activities 行 —— 那条路径只服务
+// 历史数据（旧任务的用户留言仍在活动表里），不是活跃写入路径。
 func (s *ActivityStore) PrecedingUserMessage(ctx context.Context, taskID string, at time.Time, excludeID string) (*TaskActivity, error) {
 	taskID = strings.TrimSpace(taskID)
 	if taskID == "" {
 		return nil, errors.New("task id required")
 	}
+	if record, ok := precedingRouterUserMessage(ctx, s.db, taskID, at.UTC(), excludeID); ok {
+		return routerUserMessageActivity(record), nil
+	}
+	// 兼容旧库（只读）：task_activities 里的历史用户留言行。
 	row := s.db.QueryRowContext(ctx,
 		`SELECT `+activitySelectColumns+` FROM task_activities
 		 WHERE task_id = ? AND role = ? AND id <> ? AND created_at <= ?
@@ -45,4 +53,3 @@ func (s *ActivityStore) PrecedingUserMessage(ctx context.Context, taskID string,
 	}
 	return activity, nil
 }
-

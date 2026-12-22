@@ -39,10 +39,8 @@ func TestRecoverOnStartupForRoot_DeterminableOnlyReportsSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("taskStore: %v", err)
 	}
-	o := &OutboxService{Store: store}
-	rec, err := o.recordLegacyCommentForTest(ctx, ContinueRequestRecord{
-		ID: "cr-ok", TaskID: detail.Task.ID, CommentID: "c-ok",
-		NodeRunID: "nr-ok", SessionKey: "sess-ok", Message: "继续", Author: "user",
+	rec, err := recordCommentForTest(ctx, t, store, commentFixture{ TaskID: detail.Task.ID, CommentID: "c-ok",
+		RunflowNodeID: "nr-ok", SessionKey: "sess-ok", Message: "继续", Author: "user",
 	})
 	if err != nil {
 		t.Fatalf("RecordComment: %v", err)
@@ -58,11 +56,11 @@ func TestRecoverOnStartupForRoot_DeterminableOnlyReportsSession(t *testing.T) {
 		t.Fatal("determinable recovery must not need user")
 	}
 	// 证据：请求状态仍是 recorded（没被标 unknown），任务状态没被改成 waiting_user。
-	got, err := o.GetRequest(ctx, rec.ID)
+	got, err := getCommentForTest(ctx, store, rec.CommentID)
 	if err != nil {
 		t.Fatalf("GetRequest: %v", err)
 	}
-	if got.Status != OutboxRecorded {
+	if got.Status != ContinueRequestQueued {
 		t.Fatalf("request status=%s, want recorded（不得误标 unknown）", got.Status)
 	}
 	after, err := store.GetTask(ctx, detail.Task.ID)
@@ -72,12 +70,64 @@ func TestRecoverOnStartupForRoot_DeterminableOnlyReportsSession(t *testing.T) {
 	if after.Status != StatusPending {
 		t.Fatalf("task status=%s, want pending（可确定恢复不得暂停任务）", after.Status)
 	}
-	// 不重发：outbox item 与 node_run 都只有原记录那一行。
-	if n := countRows(t, svc, root.ID, `SELECT COUNT(*) FROM outbox_items WHERE task_id=?`, detail.Task.ID); n != 1 {
-		t.Fatalf("outbox items=%d, want 1（不得重发）", n)
+	// 不重发：队列里只有原留言那一行。
+	if n := countRows(t, svc, root.ID, `SELECT COUNT(*) FROM message_queue WHERE task_id=? AND target_kind='node'`, detail.Task.ID); n != 1 {
+		t.Fatalf("queued comments=%d, want 1（不得重发）", n)
 	}
-	if n := countRows(t, svc, root.ID, `SELECT COUNT(*) FROM node_runs WHERE task_id=?`, detail.Task.ID); n != 1 {
-		t.Fatalf("node runs=%d, want 1（不得新建 attempt）", n)
+}
+
+// 终态任务的回合事实不可被启动恢复反向改写。
+func TestRecoverOnStartupForRoot_UnknownDoesNotResurrectTerminalTask(t *testing.T) {
+	ctx := context.Background()
+	svc, root := newTestService(t, nil)
+	detail, err := svc.CreateTask(ctx, CreateTaskInput{RootID: root.ID, Name: "terminal unknown recovery"})
+	if err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+	store, err := svc.taskStore(root.ID)
+	if err != nil {
+		t.Fatalf("taskStore: %v", err)
+	}
+	if err := store.UpdateTaskStatus(ctx, detail.Task.ID, StatusSuccess, true); err != nil {
+		t.Fatalf("UpdateTaskStatus(success): %v", err)
+	}
+	var completedBefore string
+	if err := store.db.QueryRowContext(ctx, `SELECT completed_at FROM tasks WHERE id=?`, detail.Task.ID).Scan(&completedBefore); err != nil {
+		t.Fatalf("read completed_at before recovery: %v", err)
+	}
+	rec := commentFixture{ TaskID: detail.Task.ID, CommentID: "c-terminal-unknown",
+		RunflowNodeID: "nr-terminal-unknown", SessionKey: "sess-terminal-unknown", Message: "继续", Author: "user",
+	}
+	if _, err := recordCommentForTest(ctx, t, store, rec); err != nil {
+		t.Fatalf("RecordComment: %v", err)
+	}
+	plan, err := svc.RecoverOnStartupForRoot(ctx, root.ID, fakeSessionProbe{})
+	if err != nil {
+		t.Fatalf("RecoverOnStartupForRoot: %v", err)
+	}
+	if !plan.NeedsUser {
+		t.Fatal("unresumable side effect must remain explicitly visible as unknown")
+	}
+	request, err := getCommentForTest(ctx, store, rec.CommentID)
+	if err != nil {
+		t.Fatalf("GetRequest: %v", err)
+	}
+	if request.Status != CommentStatusUnknown {
+		t.Fatalf("outbox status = %s, want unknown evidence preserved", request.Status)
+	}
+	after, err := store.GetTask(ctx, detail.Task.ID)
+	if err != nil {
+		t.Fatalf("GetTask: %v", err)
+	}
+	if after.Status != StatusSuccess {
+		t.Fatalf("task status = %s, want terminal success", after.Status)
+	}
+	var completedAfter string
+	if err := store.db.QueryRowContext(ctx, `SELECT completed_at FROM tasks WHERE id=?`, detail.Task.ID).Scan(&completedAfter); err != nil {
+		t.Fatalf("read completed_at after recovery: %v", err)
+	}
+	if completedAfter == "" || completedAfter != completedBefore {
+		t.Fatalf("completed_at changed across recovery: before=%q after=%q", completedBefore, completedAfter)
 	}
 }
 
@@ -96,10 +146,8 @@ func TestRecoverOnStartupForRoot_UnknownMarksNeedsUserWithoutReplay(t *testing.T
 	if err != nil {
 		t.Fatalf("taskStore: %v", err)
 	}
-	o := &OutboxService{Store: store}
-	rec, err := o.recordLegacyCommentForTest(ctx, ContinueRequestRecord{
-		ID: "cr-unknown", TaskID: detail.Task.ID, CommentID: "c-unknown",
-		NodeRunID: "nr-unknown", SessionKey: "sess-unknown", Message: "继续", Author: "user",
+	rec, err := recordCommentForTest(ctx, t, store, commentFixture{ TaskID: detail.Task.ID, CommentID: "c-unknown",
+		RunflowNodeID: "nr-unknown", SessionKey: "sess-unknown", Message: "继续", Author: "user",
 	})
 	if err != nil {
 		t.Fatalf("RecordComment: %v", err)
@@ -112,32 +160,29 @@ func TestRecoverOnStartupForRoot_UnknownMarksNeedsUserWithoutReplay(t *testing.T
 	if !plan.NeedsUser {
 		t.Fatal("undeterminable recovery must need user")
 	}
-	if len(plan.UnknownIDs) != 1 || plan.UnknownIDs[0] != rec.ID {
-		t.Fatalf("unknown ids=%v, want [%s]", plan.UnknownIDs, rec.ID)
+	if len(plan.UnknownTaskIDs) != 1 || plan.UnknownTaskIDs[0] != rec.TaskID {
+		t.Fatalf("unknown tasks=%v, want [%s]", plan.UnknownTaskIDs, rec.TaskID)
 	}
 	if plan.ResumeSession != "" {
 		t.Fatalf("must not resume, got %q", plan.ResumeSession)
 	}
-	got, err := o.GetRequest(ctx, rec.ID)
+	got, err := getCommentForTest(ctx, store, rec.CommentID)
 	if err != nil {
 		t.Fatalf("GetRequest: %v", err)
 	}
-	if got.Status != OutboxUnknown {
+	if got.Status != CommentStatusUnknown {
 		t.Fatalf("request status=%s, want unknown", got.Status)
 	}
 	after, err := store.GetTask(ctx, detail.Task.ID)
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if after.Status != StatusWaitingUser {
+	if after.Status != StatusPending {
 		t.Fatalf("task status=%s, want waiting_user（unknown 要人处理）", after.Status)
 	}
-	// 不重发、不建 attempt：两张表都还是原来那一行。
-	if n := countRows(t, svc, root.ID, `SELECT COUNT(*) FROM outbox_items WHERE task_id=?`, detail.Task.ID); n != 1 {
-		t.Fatalf("outbox items=%d, want 1（unknown 不得自动重发）", n)
-	}
-	if n := countRows(t, svc, root.ID, `SELECT COUNT(*) FROM node_runs WHERE task_id=?`, detail.Task.ID); n != 1 {
-		t.Fatalf("node runs=%d, want 1（unknown 不得自动建 attempt）", n)
+	// 不重发、不建 attempt：队列里还是原来那一行。
+	if n := countRows(t, svc, root.ID, `SELECT COUNT(*) FROM message_queue WHERE task_id=? AND target_kind='node'`, detail.Task.ID); n != 1 {
+		t.Fatalf("queued comments=%d, want 1（unknown 不得自动重发）", n)
 	}
 }
 
@@ -156,10 +201,8 @@ func TestRecoverOnStartupForRoot_CanceledContextLeavesStateUntouched(t *testing.
 	if err != nil {
 		t.Fatalf("taskStore: %v", err)
 	}
-	o := &OutboxService{Store: store}
-	rec, err := o.recordLegacyCommentForTest(ctx, ContinueRequestRecord{
-		ID: "cr-cancel", TaskID: detail.Task.ID, CommentID: "c-cancel",
-		NodeRunID: "nr-cancel", SessionKey: "sess-cancel", Message: "继续", Author: "user",
+	rec, err := recordCommentForTest(ctx, t, store, commentFixture{ TaskID: detail.Task.ID, CommentID: "c-cancel",
+		RunflowNodeID: "nr-cancel", SessionKey: "sess-cancel", Message: "继续", Author: "user",
 	})
 	if err != nil {
 		t.Fatalf("RecordComment: %v", err)
@@ -172,11 +215,11 @@ func TestRecoverOnStartupForRoot_CanceledContextLeavesStateUntouched(t *testing.
 		t.Fatalf("err=%v, want context.Canceled", err)
 	}
 	// 取消发生在查询阶段：状态不该被改（没有半写）。
-	got, err := o.GetRequest(ctx, rec.ID)
+	got, err := getCommentForTest(ctx, store, rec.CommentID)
 	if err != nil {
 		t.Fatalf("GetRequest: %v", err)
 	}
-	if got.Status != OutboxRecorded {
+	if got.Status != ContinueRequestQueued {
 		t.Fatalf("request status=%s, want recorded（取消不得产生半写）", got.Status)
 	}
 	after, err := store.GetTask(ctx, detail.Task.ID)
@@ -218,7 +261,7 @@ func TestRecoverOnStartupForRoot_ProbeIsPerRoot(t *testing.T) {
 	rootB := fs.NewRootInfo("rootB", "rootB", t.TempDir())
 	svc := NewService(multiRootProvider{rootA.ID: rootA, rootB.ID: rootB})
 
-	mk := func(root fs.RootInfo, name string) (string, *OutboxService) {
+	mk := func(root fs.RootInfo, name string) (string, *TaskStore) {
 		detail, err := svc.CreateTask(ctx, CreateTaskInput{
 			RootID: root.ID, Name: name,
 		})
@@ -229,18 +272,17 @@ func TestRecoverOnStartupForRoot_ProbeIsPerRoot(t *testing.T) {
 		if err != nil {
 			t.Fatalf("taskStore(%s): %v", name, err)
 		}
-		o := &OutboxService{Store: store}
-		if _, err := o.recordLegacyCommentForTest(ctx, ContinueRequestRecord{
+		if _, err := recordCommentForTest(ctx, t, store, commentFixture{
 			ID: "cr-" + name, TaskID: detail.Task.ID, CommentID: "c-" + name,
-			NodeRunID: "nr-" + name, SessionKey: "sess-" + name, Message: "继续", Author: "user",
+			RunflowNodeID: "nr-" + name, SessionKey: "sess-" + name, Message: "继续", Author: "user",
 		}); err != nil {
 			t.Fatalf("RecordComment(%s): %v", name, err)
 		}
-		return detail.Task.ID, o
+		return detail.Task.ID, store
 	}
 
-	taskA, oA := mk(rootA, "a")
-	taskB, oB := mk(rootB, "b")
+	taskA, storeA := mk(rootA, "a")
+	taskB, storeB := mk(rootB, "b")
 
 	// A 可确定、B 不可确定：两个 root 同时恢复，各自结论必须独立成立。
 	planA, err := svc.RecoverOnStartupForRoot(ctx, rootA.ID, fakeSessionProbe{found: true, resumable: true})
@@ -257,23 +299,22 @@ func TestRecoverOnStartupForRoot_ProbeIsPerRoot(t *testing.T) {
 	if !planB.NeedsUser || planB.ResumeSession != "" {
 		t.Fatalf("root B plan=%+v, want needs-user & no resume", planB)
 	}
-	// 各自落库：A 仍 recorded，B 已 unknown；A 任务仍 pending，B 任务 waiting_user。
-	reqA, _ := oA.GetRequest(ctx, "cr-a")
-	if reqA.Status != OutboxRecorded {
-		t.Fatalf("A request status=%s, want recorded", reqA.Status)
+	// 各自落库：B 的留言被标 unknown，A 的不得被 B 的探针污染。A 的节点被恢复
+	// 重排后 driver 会继续推进它，留言状态还会变；这里只钉住「没被标成 unknown」
+	// ——那才是这条用例真正防的串台。A 任务仍 pending，B 任务 waiting_user。
+	if reqA, err := getCommentForTest(ctx, storeA, "c-a"); err == nil && reqA.Status == CommentStatusUnknown {
+		t.Fatalf("A comment status=%s, want not unknown（不得被 B 的探针污染）", reqA.Status)
 	}
-	reqB, _ := oB.GetRequest(ctx, "cr-b")
-	if reqB.Status != OutboxUnknown {
+	reqB, _ := getCommentForTest(ctx, storeB, "c-b")
+	if reqB.Status != CommentStatusUnknown {
 		t.Fatalf("B request status=%s, want unknown", reqB.Status)
 	}
-	storeA, _ := svc.taskStore(rootA.ID)
-	storeB, _ := svc.taskStore(rootB.ID)
 	tA, _ := storeA.GetTask(ctx, taskA)
 	if tA.Status != StatusPending {
 		t.Fatalf("A task status=%s, want pending", tA.Status)
 	}
 	tB, _ := storeB.GetTask(ctx, taskB)
-	if tB.Status != StatusWaitingUser {
+	if tB.Status != StatusPending {
 		t.Fatalf("B task status=%s, want waiting_user", tB.Status)
 	}
 }

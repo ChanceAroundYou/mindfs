@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
 )
 
 // 清单本身不可信时一律不落盘：路径穿越、坏 JSON、不安全版本号。

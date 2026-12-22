@@ -63,14 +63,7 @@ export function runNodeKinds(graph: RunGraphLike): Record<string, string> {
   return kinds;
 }
 
-export function isWaitingHumanGate(
-  nodeRun: { node_id: string; status: string },
-  nodeKinds: Record<string, string> | null | undefined,
-): boolean {
-  return nodeRun.status === "waiting_user" && nodeKinds?.[nodeRun.node_id] === "human_gate";
-}
-
-// 节点 id → 显示名（来自这一轮 Run 的 graph 快照）。缺名字时回落到 node_id，
+// 节点 id → 显示名（来自这一轮 Run 的 graph 快照）。缺名字时回落到 graph_node_id，
 // 与 RunTimeline 的兜底一致。
 export function runNodeNames(graph: RunGraphLike): Record<string, string> {
   const names: Record<string, string> = {};
@@ -116,7 +109,7 @@ export function runHistoryGroups(
   const groups: RunHistoryGroup[] = [];
   for (const run of runs) {
     if (!run?.id) continue;
-    const nodeRuns = Array.isArray(run.node_runs) ? run.node_runs : [];
+    const nodeRuns = Array.isArray(run.runflow_nodes) ? run.runflow_nodes : [];
     const hasTrajectory = (run.trajectory?.segments?.length ?? 0) > 0 || (run.trajectory?.turns?.length ?? 0) > 0;
     if (nodeRuns.length === 0 && !hasTrajectory) continue;
     groups.push({
@@ -129,23 +122,6 @@ export function runHistoryGroups(
     });
   }
   return groups;
-}
-
-// 旧后端（`/workflow-run/nodes` 只回平铺 `node_runs`、没有 `runs`）的归一化：
-// 把平铺节点行包成「一轮」。不归一化的话展示层拿到 `runs=null` 会「加载结束、
-// 什么都不画」—— 前后端版本不一致的窗口里，运行视图展开就是一片空白。
-//
-// Run 快照尽力而为：取不到时用一个最小 Run 顶替（节点名回落成 node_id，没有
-// graph 就没有节点类型），把已经发生的执行记录藏起来比缺节点名更糟。
-export function legacyRunsFromNodeRuns(
-  nodeRuns: ReadonlyArray<NodeRunPayload> | null | undefined,
-  snapshot: WorkflowRunNodeRuns | null | undefined,
-  runId: string,
-  taskId: string,
-): WorkflowRunNodeRuns[] {
-  const rows = Array.isArray(nodeRuns) ? nodeRuns : [];
-  if (rows.length === 0) return [];
-  return [{ ...(snapshot ?? { id: runId, task_id: taskId, revision: 0 }), node_runs: rows }];
 }
 
 // 节点耗时（started_at → finished_at）。缺任一端、时间非法或倒挂都返回 null：

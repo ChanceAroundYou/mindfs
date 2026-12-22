@@ -46,7 +46,6 @@ const renderCard = (task) =>
 test("ended column splits archived tasks into their own third group", () => {
   const tasks = [
     terminalTask({ id: "done" }),
-    terminalTask({ id: "failed", status: "fail" }),
     terminalTask({ id: "cancelled", status: "cancelled" }),
     terminalTask({ id: "archived-success", archived_at: "2026-11-18T00:00:00Z" }),
     terminalTask({ id: "archived-cancelled", status: "cancelled", archived_at: "2026-11-18T00:00:00Z" }),
@@ -56,7 +55,7 @@ test("ended column splits archived tasks into their own third group", () => {
   assert.ok(ended, "the ended column must exist");
   const groups = Object.fromEntries((ended.groups || []).map((group) => [group.key, group.tasks.map((task) => task.id)]));
   assert.deepEqual(groups.success, ["done"], "archived success must leave the 完成 group");
-  assert.deepEqual(groups.cancelled?.sort(), ["cancelled", "failed"], "archived cancelled must leave the 取消 group");
+  assert.deepEqual(groups.cancelled?.sort(), ["cancelled"], "archived cancelled must leave the 取消 group");
   assert.deepEqual(groups.archived?.sort(), ["archived-cancelled", "archived-success"], "archived tasks get their own group");
   const grouped = (ended.groups || []).reduce((sum, group) => sum + group.tasks.length, 0);
   assert.equal(grouped, ended.tasks.length, "column header count must match the sum of its groups");
@@ -124,15 +123,13 @@ test("a terminal card offers archive next to delete", () => {
   assert.match(html, /回到待处理|Return to Awaiting action/, "unarchived cards keep the reopen entry");
 });
 
-test("an archived card offers reopen + unarchive + delete", () => {
-  // 2026-11-22 用户裁定「已归档以卡片为准，卡片补『返回』」：归档卡要先能拿回
-  // 活动列，所以「返回」与「取消归档」并列，删除照旧。
+test("an archived card offers unarchive + delete only", () => {
+  // 归档不恢复执行也不改变终态：归档卡先取消归档，再由用户显式重开。
   const html = renderCard(terminalTask({ archived_at: "2026-11-18T00:00:00Z" }));
   assert.match(html, /取消归档|Unarchive/, "archived cards must offer unarchive");
   assert.doesNotMatch(html, /归档任务|Archive task/, "archived cards must not offer archive again");
-  assert.match(html, /回到待处理|Return to Awaiting action/, "archived cards keep the reopen entry");
+  assert.doesNotMatch(html, /回到待处理|Return to Awaiting action/, "archived cards must not bypass unarchive with reopen directly");
   assert.match(html, /删除任务卡片|Delete task card/, "delete must stay available");
-  // 归档卡只剩三个操作键：返回 + 取消归档 + 删除。
   const buttons = html.match(/<button/g) || [];
-  assert.equal(buttons.length, 3, `archived card must render exactly 3 action buttons, got ${buttons.length}`);
+  assert.equal(buttons.length, 2, `archived card must render exactly 2 action buttons, got ${buttons.length}`);
 });

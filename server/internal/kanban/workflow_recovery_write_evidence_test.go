@@ -8,25 +8,25 @@ import (
 	"time"
 )
 
-func writeEvidenceFixture(t *testing.T, name string) (*Service, string, *WorkflowRun, *TaskStore, Task, NodeRun, string, time.Time) {
+func writeEvidenceFixture(t *testing.T, name string) (*Service, string, *Runflow, *TaskStore, Task, RunflowNode, string, time.Time) {
 	t.Helper()
 	ctx := context.Background()
 	svc, root, store, task, run := newRuntimeHarness(t, agentGraph("build"), "run-"+name)
-	nr := workflowAttemptNodeRun(run, run.Graph.Nodes[0])
-	claimed, won, err := store.ClaimWorkflowNodeRun(ctx, nr)
+	nr := workflowTopLevelNode(run, run.Graph.Nodes[0])
+	claimed, won, err := store.ClaimRunflowNode(ctx, nr)
 	if err != nil || !won {
 		t.Fatalf("claim: won=%v err=%v", won, err)
 	}
 	started := time.Now().UTC()
-	if err := store.BeginWorkflowNodeRun(ctx, claimed, started); err != nil {
-		t.Fatalf("BeginWorkflowNodeRun: %v", err)
+	if err := store.BeginRunflowNode(ctx, claimed, started); err != nil {
+		t.Fatalf("BeginRunflowNode: %v", err)
 	}
 	if err := store.BindWorkflowNodeSession(ctx, claimed, "sess-"+name); err != nil {
 		t.Fatalf("BindWorkflowNodeSession: %v", err)
 	}
-	claimed, err = store.WorkflowNodeRunByKey(ctx, run.ID, claimed.NodeID, "", 0, 1)
+	claimed, err = store.RunflowNodeByKey(ctx, run.ID, claimed.NodeID, "", 0)
 	if err != nil {
-		t.Fatalf("WorkflowNodeRunByKey: %v", err)
+		t.Fatalf("RunflowNodeByKey: %v", err)
 	}
 	dir := filepath.Join(t.TempDir(), "tree")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -50,18 +50,18 @@ func touchAfter(t *testing.T, path string, at time.Time) {
 	}
 }
 
-func TestNodeRunWorkspaceWritesSinceStart(t *testing.T) {
+func TestRunflowNodeWorkspaceWritesSinceStart(t *testing.T) {
 	ctx := context.Background()
 	_, _, _, store, task, nr, dir, started := writeEvidenceFixture(t, "scan")
 	t.Run("untouched tree has no evidence", func(t *testing.T) {
-		wrote, known := (&Service{}).nodeRunWorkspaceWritesSinceStart(ctx, store, task.ID, nr)
+		wrote, known := (&Service{}).runflowNodeWorkspaceWritesSinceStart(ctx, store, task.ID, nr)
 		if !known || wrote {
 			t.Fatalf("wrote=%v known=%v, want no evidence but known", wrote, known)
 		}
 	})
 	t.Run("write after start is evidence", func(t *testing.T) {
 		touchAfter(t, filepath.Join(dir, "src", "main.go"), started.Add(time.Second))
-		wrote, known := (&Service{}).nodeRunWorkspaceWritesSinceStart(ctx, store, task.ID, nr)
+		wrote, known := (&Service{}).runflowNodeWorkspaceWritesSinceStart(ctx, store, task.ID, nr)
 		if !known || !wrote {
 			t.Fatalf("wrote=%v known=%v, want evidence", wrote, known)
 		}
@@ -71,7 +71,7 @@ func TestNodeRunWorkspaceWritesSinceStart(t *testing.T) {
 		touchAfter(t, filepath.Join(empty, ".git", "index"), started.Add(2*time.Second))
 		nr2 := nr
 		nr2.WorktreePath = empty
-		wrote, known := (&Service{}).nodeRunWorkspaceWritesSinceStart(ctx, store, task.ID, nr2)
+		wrote, known := (&Service{}).runflowNodeWorkspaceWritesSinceStart(ctx, store, task.ID, nr2)
 		if !known || wrote {
 			t.Fatalf("wrote=%v known=%v, .git must not count", wrote, known)
 		}
@@ -79,7 +79,7 @@ func TestNodeRunWorkspaceWritesSinceStart(t *testing.T) {
 	t.Run("zero started_at is unknown", func(t *testing.T) {
 		nr2 := nr
 		nr2.StartedAt = time.Time{}
-		wrote, known := (&Service{}).nodeRunWorkspaceWritesSinceStart(ctx, store, task.ID, nr2)
+		wrote, known := (&Service{}).runflowNodeWorkspaceWritesSinceStart(ctx, store, task.ID, nr2)
 		if known || wrote {
 			t.Fatalf("wrote=%v known=%v, want unknown", wrote, known)
 		}
@@ -95,12 +95,12 @@ func TestStartupRequeuesWhenSessionGoneAndWorkspaceUntouched(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RecoverOnStartupForRoot: %v", err)
 	}
-	if plan.NeedsUser || len(plan.ResumeNodeRunIDs) != 1 {
+	if plan.NeedsUser || len(plan.ResumeRunflowNodeIDs) != 1 {
 		t.Fatalf("plan = %+v, want one requeue without needs-user", plan)
 	}
-	evs, err := store.ListWorkflowRunEvents(ctx, run.ID)
+	evs, err := store.ListRunflowEvents(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowRunEvents: %v", err)
+		t.Fatalf("ListRunflowEvents: %v", err)
 	}
 	if reason := lastEventReason(evs, WorkflowEventNodeRequeued); reason != "startup_no_write_evidence" {
 		t.Fatalf("requeue reason = %q, want startup_no_write_evidence", reason)
@@ -109,7 +109,7 @@ func TestStartupRequeuesWhenSessionGoneAndWorkspaceUntouched(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if after.Status == StatusWaitingUser {
+	if isTerminalStatus(after.Status) {
 		t.Fatalf("task status = %q, requeue must not need user", after.Status)
 	}
 }
@@ -124,11 +124,11 @@ func TestStartupKeepsUnknownWhenWorkspaceHasWrites(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RecoverOnStartupForRoot: %v", err)
 	}
-	if !plan.NeedsUser || len(plan.ResumeNodeRunIDs) != 0 {
+	if !plan.NeedsUser || len(plan.ResumeRunflowNodeIDs) != 0 {
 		t.Fatalf("plan = %+v, want needs-user without replay", plan)
 	}
 }
-func lastEventReason(events []WorkflowRunEvent, typ string) string {
+func lastEventReason(events []RunflowEvent, typ string) string {
 	reason := ""
 	for _, ev := range events {
 		if ev.Type != typ {

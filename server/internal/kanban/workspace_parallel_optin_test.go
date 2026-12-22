@@ -38,19 +38,19 @@ func TestWorkflowNodeWorkspaceConcurrentSharedTreeWriteIntent(t *testing.T) {
 	}
 }
 
-func claimBeginSharedMainTreeNodeRun(t *testing.T, store *TaskStore, run *WorkflowRun, node WorkflowNode, nodeRunID string) NodeRun {
+func claimBeginSharedMainTreeRunflowNode(t *testing.T, store *TaskStore, run *Runflow, node WorkflowNode, runflowNodeID string) RunflowNode {
 	t.Helper()
 	ctx := context.Background()
-	claimed, won, err := store.ClaimWorkflowNodeRun(ctx, NodeRun{
-		ID: nodeRunID, RunID: run.ID, NodeID: node.ID, Attempt: 1, Status: NodeRunQueued,
+	claimed, won, err := store.ClaimRunflowNode(ctx, RunflowNode{
+		ID: runflowNodeID, RunID: run.ID, NodeID: node.ID, Status: RunflowNodePending,
 	})
 	if err != nil || !won {
-		t.Fatalf("ClaimWorkflowNodeRun %s won=%v err=%v", nodeRunID, won, err)
+		t.Fatalf("ClaimRunflowNode %s won=%v err=%v", runflowNodeID, won, err)
 	}
-	if err := store.BeginWorkflowNodeRun(ctx, claimed, time.Now().UTC()); err != nil {
-		t.Fatalf("BeginWorkflowNodeRun: %v", err)
+	if err := store.BeginRunflowNode(ctx, claimed, time.Now().UTC()); err != nil {
+		t.Fatalf("BeginRunflowNode: %v", err)
 	}
-	claimed.Status = NodeRunRunning
+	claimed.Status = RunflowNodeRunning
 	return claimed
 }
 
@@ -70,7 +70,7 @@ type asyncWorkflowLease struct {
 	err   error
 }
 
-func prepareSharedMainTreeLeaseAsync(svc *Service, store *TaskStore, run *WorkflowRun, node WorkflowNode, nr NodeRun) <-chan asyncWorkflowLease {
+func prepareSharedMainTreeLeaseAsync(svc *Service, store *TaskStore, run *Runflow, node WorkflowNode, nr RunflowNode) <-chan asyncWorkflowLease {
 	ch := make(chan asyncWorkflowLease, 1)
 	go func() {
 		lease, err := svc.PrepareWorkflowNodeWorktree(context.Background(), store, run, node, nr)
@@ -112,8 +112,8 @@ func TestPrepareSharedMainTreeOptInNodesRunConcurrentlySameTask(t *testing.T) {
 	f := newWorkflowWorktreeFixture(t, "optin-same-task", "optin-same-run", false, "main")
 	node1 := concurrentSharedTreeWriterNode("build-1")
 	node2 := concurrentSharedTreeWriterNode("build-2")
-	nr1 := claimBeginSharedMainTreeNodeRun(t, f.store, f.run, node1, "nr-optin-1")
-	nr2 := claimBeginSharedMainTreeNodeRun(t, f.store, f.run, node2, "nr-optin-2")
+	nr1 := claimBeginSharedMainTreeRunflowNode(t, f.store, f.run, node1, "nr-optin-1")
+	nr2 := claimBeginSharedMainTreeRunflowNode(t, f.store, f.run, node2, "nr-optin-2")
 
 	lease1, err := f.svc.PrepareWorkflowNodeWorktree(context.Background(), f.store, f.run, node1, nr1)
 	if err != nil {
@@ -147,9 +147,9 @@ func TestPrepareSharedMainTreeOptInDoesNotSerializeWithDefaultNodes(t *testing.T
 	default1 := defaultSharedTreeWriterNode("build-default-1")
 	optIn := concurrentSharedTreeWriterNode("build-optin")
 	default2 := defaultSharedTreeWriterNode("build-default-2")
-	nrDefault1 := claimBeginSharedMainTreeNodeRun(t, f.store, f.run, default1, "nr-mix-default-1")
-	nrOptIn := claimBeginSharedMainTreeNodeRun(t, f.store, f.run, optIn, "nr-mix-optin")
-	nrDefault2 := claimBeginSharedMainTreeNodeRun(t, f.store, f.run, default2, "nr-mix-default-2")
+	nrDefault1 := claimBeginSharedMainTreeRunflowNode(t, f.store, f.run, default1, "nr-mix-default-1")
+	nrOptIn := claimBeginSharedMainTreeRunflowNode(t, f.store, f.run, optIn, "nr-mix-optin")
+	nrDefault2 := claimBeginSharedMainTreeRunflowNode(t, f.store, f.run, default2, "nr-mix-default-2")
 
 	leaseDefault1, err := f.svc.PrepareWorkflowNodeWorktree(context.Background(), f.store, f.run, default1, nrDefault1)
 	if err != nil {
@@ -178,8 +178,8 @@ func TestPrepareSharedMainTreeSwitchOffDisablesOptIn(t *testing.T) {
 	f.svc.SetParallelMainTree(false)
 	node1 := concurrentSharedTreeWriterNode("build-1")
 	node2 := concurrentSharedTreeWriterNode("build-2")
-	nr1 := claimBeginSharedMainTreeNodeRun(t, f.store, f.run, node1, "nr-switch-optin-1")
-	nr2 := claimBeginSharedMainTreeNodeRun(t, f.store, f.run, node2, "nr-switch-optin-2")
+	nr1 := claimBeginSharedMainTreeRunflowNode(t, f.store, f.run, node1, "nr-switch-optin-1")
+	nr2 := claimBeginSharedMainTreeRunflowNode(t, f.store, f.run, node2, "nr-switch-optin-2")
 
 	lease1, err := f.svc.PrepareWorkflowNodeWorktree(context.Background(), f.store, f.run, node1, nr1)
 	if err != nil {
@@ -211,8 +211,8 @@ func TestPrepareSharedMainTreeInvalidOptInKeepsSameTaskSerial(t *testing.T) {
 		"prompt":                       "非法 opt-in 节点 2",
 		"concurrent_shared_tree_write": 1,
 	}}
-	nr1 := claimBeginSharedMainTreeNodeRun(t, f.store, f.run, node1, "nr-invalid-1")
-	nr2 := claimBeginSharedMainTreeNodeRun(t, f.store, f.run, node2, "nr-invalid-2")
+	nr1 := claimBeginSharedMainTreeRunflowNode(t, f.store, f.run, node1, "nr-invalid-1")
+	nr2 := claimBeginSharedMainTreeRunflowNode(t, f.store, f.run, node2, "nr-invalid-2")
 
 	lease1, err := f.svc.PrepareWorkflowNodeWorktree(context.Background(), f.store, f.run, node1, nr1)
 	if err != nil {

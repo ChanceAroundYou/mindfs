@@ -3,7 +3,6 @@ import { fetchSessionNamingPreference } from "../../services/prefs/preferences";
 import {
   generateWorkflowCreateProposal,
   generateWorkflowDraftProposal,
-  generateWorkflowRunProposal,
   workflowPatchIssues,
   type WorkflowDiff,
   type WorkflowPatchIssue,
@@ -25,9 +24,6 @@ export type WorkflowAuthoringGenerateInput = {
   instruction: string;
   agent?: string;
   model?: string;
-  rootID?: string;
-  taskID?: string;
-  nodeId?: string;
 };
 
 export type WorkflowAuthoringTransitions = {
@@ -60,9 +56,6 @@ export function useWorkflowAuthoring(): WorkflowAuthoring {
     if (busyRef.current) {
       return {};
     }
-    if (input.scope === "run" && (!input.rootID || !input.taskID)) {
-      throw new Error("run authoring requires rootID and taskID");
-    }
     busyRef.current = true;
     const target: WorkflowAuthoringTarget = {
       scope: input.scope,
@@ -92,9 +85,7 @@ export function useWorkflowAuthoring(): WorkflowAuthoring {
       };
       const response = input.scope === "create"
         ? await generateWorkflowCreateProposal(input.resourceID, authorization)
-        : input.scope === "draft"
-          ? await generateWorkflowDraftProposal(input.resourceID, authorization)
-          : await generateWorkflowRunProposal(input.rootID!, input.taskID!, authorization, input.nodeId);
+        : await generateWorkflowDraftProposal(input.resourceID, authorization);
       if (!response.proposal) {
         dispatch({ type: "reject", token, issues: response.issues ?? [] });
         return {};

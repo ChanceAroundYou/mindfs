@@ -18,7 +18,7 @@ import (
 // updated_at)，主键 (task_id, worktree_id)。
 // worktree_id 默认 = branch（git 里同一分支不能被两棵 worktree 同时检出，
 // 分支天然是身份）；显式传 id 时与 branch 分开存。
-// node_run_id 归属 NodeRun：WP-05 的 NodeRun 尚不存在，留空即 legacy/stage 归属
+// node_run_id 归属 RunflowNode：WP-05 的 RunflowNode 尚不存在，留空即 legacy/stage 归属
 // （ensureTaskWorktree 的主 worktree）。WP-05 接入时只写这一列，不改表。
 //
 // 兼容：tasks 表的单 worktree 列保持为「主 worktree」，registry 只增不改既有
@@ -39,7 +39,7 @@ func normalizeWorktreeEntry(in WorktreeEntry) (WorktreeEntry, error) {
 	in.Branch = strings.TrimSpace(in.Branch)
 	in.Path = strings.TrimSpace(in.Path)
 	in.RootID = strings.TrimSpace(in.RootID)
-	in.NodeRunID = strings.TrimSpace(in.NodeRunID)
+	in.RunflowNodeID = strings.TrimSpace(in.RunflowNodeID)
 	in.State = strings.TrimSpace(in.State)
 	in.MergedCommit = strings.TrimSpace(in.MergedCommit)
 	in.ConflictOutput = strings.TrimSpace(in.ConflictOutput)
@@ -94,7 +94,7 @@ ON CONFLICT(task_id, worktree_id) DO UPDATE SET
 	conflict_files_json = excluded.conflict_files_json,
 	conflict_output = excluded.conflict_output,
 	updated_at = excluded.updated_at`,
-		in.TaskID, in.WorktreeID, in.Branch, in.Path, in.RootID, in.NodeRunID,
+		in.TaskID, in.WorktreeID, in.Branch, in.Path, in.RootID, in.RunflowNodeID,
 		in.State, in.MergedCommit, string(conflictJSON), in.ConflictOutput,
 		in.CreatedAt.UTC().Format(time.RFC3339Nano), nowStr)
 	if err != nil {
@@ -112,7 +112,7 @@ func scanWorktreeEntry(row interface {
 }) (WorktreeEntry, error) {
 	var e WorktreeEntry
 	var conflictJSON, created, updated string
-	err := row.Scan(&e.TaskID, &e.WorktreeID, &e.Branch, &e.Path, &e.RootID, &e.NodeRunID,
+	err := row.Scan(&e.TaskID, &e.WorktreeID, &e.Branch, &e.Path, &e.RootID, &e.RunflowNodeID,
 		&e.State, &e.MergedCommit, &conflictJSON, &e.ConflictOutput, &created, &updated)
 	if err != nil {
 		return WorktreeEntry{}, err
@@ -174,13 +174,13 @@ FROM task_worktrees WHERE task_id = ? AND state = ? ORDER BY created_at ASC, wor
 	return out, rows.Err()
 }
 
-// FindWorktreeEntryByNodeRun 按归属 NodeRun 找行（WP-05 接入点；现阶段返回
+// FindWorktreeEntryByRunflowNode 按归属 RunflowNode 找行（WP-05 接入点；现阶段返回
 // sql.ErrNoRows 时调用方落回 legacy 单 worktree 路径）。
-func (s *TaskStore) FindWorktreeEntryByNodeRun(ctx context.Context, taskID, nodeRunID string) (WorktreeEntry, error) {
+func (s *TaskStore) FindWorktreeEntryByRunflowNode(ctx context.Context, taskID, runflowNodeID string) (WorktreeEntry, error) {
 	return scanWorktreeEntry(s.db.QueryRowContext(ctx, `
 SELECT task_id, worktree_id, branch, path, root_id, node_run_id, state, merged_commit, conflict_files_json, conflict_output, created_at, updated_at
 FROM task_worktrees WHERE task_id = ? AND node_run_id = ? ORDER BY created_at ASC LIMIT 1`,
-		strings.TrimSpace(taskID), strings.TrimSpace(nodeRunID)))
+		strings.TrimSpace(taskID), strings.TrimSpace(runflowNodeID)))
 }
 
 // UpdateWorktreeEntryState 只改 state（+ 可选的 merged/conflict 字段），列级 UPDATE。
@@ -223,41 +223,51 @@ func (s *TaskStore) UpdateWorktreeEntryState(ctx context.Context, taskID, worktr
 	return s.GetWorktreeEntry(ctx, taskID, worktreeID)
 }
 
-// InsertMergeConflictActivity 往 WP-01 的 task_activities 插一行 merge_conflict。
-// 只插 activity，不建 ContinueRequest（冲突不是新留言，不触发执行）。
-func (s *TaskStore) InsertMergeConflictActivity(ctx context.Context, taskID, worktreeID, branch, detail string) (TaskActivity, error) {
+// WorktreeMergeConflictEventType 是合并冲突在任务时间线上的事件类型。
+const WorktreeMergeConflictEventType = "worktree_merge_conflict"
+
+// RecordMergeConflictEvent 把一次合并冲突落到任务时间线（task_events），结构化
+// 保留冲突文件与 git 输出。活动流已退役，冲突不再是活动行。
+//
+// 冲突的现场与结论仍由 registry 承担：task_worktrees 的 needs_user 状态带
+// conflict_files_json / conflict_output，任务卡由 tasks.last_error 提醒。这条
+// 事件只补「什么时候撞的、撞了哪些文件」的可读时间线。
+//
+// priorState 用来守住幂等：只有在 registry 刚从别的状态翻进 needs_user 时才记
+// 一行，同一棵树的重复冲突不再刷屏。
+func (s *TaskStore) RecordMergeConflictEvent(ctx context.Context, taskID, worktreeID, branch string, conflictFiles []string, output, priorState string) error {
 	taskID = strings.TrimSpace(taskID)
 	if taskID == "" {
-		return TaskActivity{}, errors.New("task id required")
+		return errors.New("task id required")
 	}
+	// task 不存在就拒绝，不在 task_events 里留孤儿行。
 	if _, err := s.GetTask(ctx, taskID); err != nil {
-		return TaskActivity{}, err
+		return err
 	}
-	now := s.now().UTC()
+	if priorState == WorktreeStateNeedsUser {
+		return nil
+	}
 	body := "worktree " + strings.TrimSpace(worktreeID)
 	if b := strings.TrimSpace(branch); b != "" {
 		body += "（分支 " + b + "）"
 	}
 	body += " 合并冲突，需人工处理"
-	if d := strings.TrimSpace(detail); d != "" {
-		body += "：" + d
+	payload := map[string]any{
+		"worktree_id":    strings.TrimSpace(worktreeID),
+		"branch":         strings.TrimSpace(branch),
+		"conflict_files": conflictFiles,
+		"message":        body,
 	}
-	act := TaskActivity{
-		ID:        newID("merge_conflict"),
+	if d := strings.TrimSpace(output); d != "" {
+		payload["output"] = d
+	}
+	return s.AddEvent(ctx, TaskEvent{
+		ID:        newID("event"),
 		TaskID:    taskID,
-		Type:      ActivityTypeMergeConflict,
-		Author:    "system",
-		Role:      "system",
-		Body:      body,
-		CreatedAt: now,
-	}
-	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO task_activities (id, task_id, type, author, role, body, workflow_choice, workflow_version_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		act.ID, act.TaskID, act.Type, act.Author, act.Role, act.Body, CommentWorkflowChoiceEmpty, "", now.Format(time.RFC3339Nano))
-	if err != nil {
-		return TaskActivity{}, err
-	}
-	return act, nil
+		Type:      WorktreeMergeConflictEventType,
+		Payload:   eventPayload(payload),
+		CreatedAt: s.now().UTC(),
+	})
 }
 
 var errWorktreeEntryNotFound = sql.ErrNoRows

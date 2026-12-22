@@ -36,8 +36,8 @@ func TestNodeParkCreation(t *testing.T) {
 		t.Fatalf("create park: %v", err)
 	}
 
-	if park.NodeRunID != "node-run-1" {
-		t.Errorf("expected node_run_id node-run-1, got %s", park.NodeRunID)
+	if park.RunflowNodeID != "node-run-1" {
+		t.Errorf("expected node_run_id node-run-1, got %s", park.RunflowNodeID)
 	}
 	if park.Question != "请确认诊断集是否完整" {
 		t.Errorf("expected question, got %s", park.Question)

@@ -5,7 +5,7 @@ import { test } from "vitest";
 
 test("task-detail-open-session-closes-panel", async () => {
 // 从任务详情跳进会话后，详情面板要自己关掉。
-// 症状：点详情里的「打开会话」（活动卡、执行详情、节点行、工作流会话按钮）后，
+// 症状：点详情里的「打开会话」（执行详情、节点行、工作流会话按钮）后，
 // 会话已经在背后切好，面板却还盖在上面，用户看不到刚跳过去的会话。
 // 约束：关闭必须发生在导航之后（导航要用当前任务的 root/taskId），
 // 且解析失败（空 key / 找不到 root / 没有可跳目标）时不许把面板卸掉。
@@ -60,18 +60,18 @@ assert.match(
 );
 
 // 3) 详情面板内部所有「打开会话」入口继续汇到同一个 onOpenSession（别只改其中一处）。
+//    S9 起对话流内联渲染 Router 会话转录，ConversationView 不再有自己的会话入口；
+//    面板里只剩执行详情/监管记录这一处。
 const panel = read("src/components/task/TaskDetailPanel.tsx");
 assert.equal(
   (panel.match(/onOpenSession=\{onOpenSession\}/g) || []).length,
-  2,
-  "ConversationView and TaskInspectEntries must both receive onOpenSession",
+  1,
+  "TaskInspectEntries is the only panel entry that still opens a session",
 );
 const inspect = read("src/components/task/TaskInspectEntries.tsx");
 assert.match(inspect, /onOpenSession=\{onOpenSession\}/, "run view must forward onOpenSession");
 const runView = read("src/components/task/RunViewEntry.tsx");
 assert.match(runView, /onClick=\{\(\) => onOpenSession\(fallbackSessionKey\)\}/, "workflow-session button must use onOpenSession");
-const activity = read("src/components/task/ActivityMessage.tsx");
-assert.match(activity, /onOpenSession\?\.\(activity\.session_key as string\)/, "activity footer must use onOpenSession");
 const nodeRow = read("src/components/task/RunNodeRunRow.tsx");
 assert.match(nodeRow, /onOpenSession\(nodeRun\.session_key as string\)/, "node row must use onOpenSession");
 

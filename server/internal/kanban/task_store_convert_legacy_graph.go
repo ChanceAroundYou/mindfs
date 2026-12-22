@@ -19,8 +19,8 @@ type legacyConversion struct {
 	LatestByIndex  map[int]legacyStageRun
 	UserActivity   TaskActivity
 	ReplyActivity  TaskActivity
-	Run            *WorkflowRun
-	NodeRuns       []NodeRun
+	Run            *Runflow
+	RunflowNodes   []RunflowNode
 	HasRunningNode bool
 }
 
@@ -61,7 +61,7 @@ func buildLegacyConversion(task legacyTaskRow, runs []legacyStageRun) (legacyCon
 		},
 	}
 
-	graph, nodeRuns, hasRunning := legacyGraphFromStages(task, stages, latest)
+	graph, runflowNodes, hasRunning := legacyGraphFromStages(task, stages, latest)
 	replyAt := legacyReplyTime(task, latest, userAt)
 	conv.ReplyActivity = TaskActivity{
 		ID: legacyReplyActivityPrefix + task.ID, TaskID: task.ID, RootID: task.RootID,
@@ -73,7 +73,7 @@ func buildLegacyConversion(task legacyTaskRow, runs []legacyStageRun) (legacyCon
 	if len(graph.Nodes) > 0 {
 		runID := legacyRunPrefix + task.ID
 		conv.ReplyActivity.RunID = runID
-		conv.Run = &WorkflowRun{
+		conv.Run = &Runflow{
 			ID: runID, TaskID: task.ID, Version: legacyWorkflowVersionFor(task.TaskTemplateName),
 			Revision: 1, Graph: graph,
 			IntegrationBranch: strings.TrimSpace(task.WorktreeBranch),
@@ -90,10 +90,10 @@ func buildLegacyConversion(task legacyTaskRow, runs []legacyStageRun) (legacyCon
 		for nodeID, state := range graphNodeStates(graph, latest) {
 			conv.Run.NodeStates[nodeID] = state
 		}
-		for i := range nodeRuns {
-			nodeRuns[i].RunID = runID
+		for i := range runflowNodes {
+			runflowNodes[i].RunID = runID
 		}
-		conv.NodeRuns = nodeRuns
+		conv.RunflowNodes = runflowNodes
 		conv.HasRunningNode = hasRunning
 	}
 	return conv, nil
@@ -126,9 +126,9 @@ func synthesizeStagesFromRuns(runs []legacyStageRun) []legacyStageTemplate {
 	return stages
 }
 
-func legacyGraphFromStages(task legacyTaskRow, stages []legacyStageTemplate, latest map[int]legacyStageRun) (WorkflowDefinition, []NodeRun, bool) {
+func legacyGraphFromStages(task legacyTaskRow, stages []legacyStageTemplate, latest map[int]legacyStageRun) (WorkflowDefinition, []RunflowNode, bool) {
 	graph := WorkflowDefinition{RootID: task.RootID}
-	var nodeRuns []NodeRun
+	var runflowNodes []RunflowNode
 	hasRunning := false
 	previous := ""
 	for index := 1; index < len(stages); index++ {
@@ -161,17 +161,17 @@ func legacyGraphFromStages(task legacyTaskRow, stages []legacyStageTemplate, lat
 		}
 		previous = nodeID
 
-		status := NodeRunPending
+		status := RunflowNodePending
 		if hasRun {
 			status = legacyNodeStatus(run.Status)
 		}
-		if status == NodeRunRunning {
+		if status == RunflowNodeRunning {
 			hasRunning = true
 		}
-		nr := NodeRun{
-			ID: legacyNodeRunPrefix + task.ID + "-" + fmt.Sprint(index),
+		nr := RunflowNode{
+			ID: legacyRunflowNodePrefix + task.ID + "-" + fmt.Sprint(index),
 			// RunID 由调用方补；node 级证据保留原始 prompt 与会话。
-			NodeID: nodeID, Attempt: 1, Status: status, Agent: stage.Agent, Model: stage.Model,
+			NodeID: nodeID, Status: status, Agent: stage.Agent, Model: stage.Model,
 			Input:  map[string]any{"prompt": prompt, "stage_index": index, "stage_name": node.Name},
 			Output: map[string]any{},
 		}
@@ -179,16 +179,16 @@ func legacyGraphFromStages(task legacyTaskRow, stages []legacyStageTemplate, lat
 			nr.SessionKey = run.SessionKey
 			nr.StartedAt = parseLegacyTime(run.StartedAt)
 			nr.FinishedAt = parseLegacyTime(run.FinishedAt)
-			if nr.StartedAt.IsZero() && status != NodeRunPending {
+			if nr.StartedAt.IsZero() && status != RunflowNodePending {
 				nr.StartedAt = run.CreatedAt
 			}
 			if nr.FinishedAt.IsZero() && isLegacyTerminalNodeStatus(status) {
 				nr.FinishedAt = run.UpdatedAt
 			}
 		}
-		nodeRuns = append(nodeRuns, nr)
+		runflowNodes = append(runflowNodes, nr)
 	}
-	return graph, nodeRuns, hasRunning
+	return graph, runflowNodes, hasRunning
 }
 
 func graphNodeStates(graph WorkflowDefinition, latest map[int]legacyStageRun) map[string]string {
@@ -198,7 +198,7 @@ func graphNodeStates(graph WorkflowDefinition, latest map[int]legacyStageRun) ma
 		if _, ok := graph.node(nodeID); !ok {
 			continue
 		}
-		state := NodeRunPending
+		state := RunflowNodePending
 		if run, ok := latest[index]; ok {
 			state = legacyNodeStatus(run.Status)
 		}
@@ -217,34 +217,40 @@ func legacyStageName(stage legacyStageTemplate, index int) string {
 func legacyNodeStatus(status string) string {
 	switch strings.TrimSpace(status) {
 	case legacyStageStatusSuccess, legacyStageStatusApproved:
-		return NodeRunSuccess
+		return RunflowNodeSuccess
 	case legacyStageStatusFail:
-		return NodeRunFail
+		return RunflowNodeFail
 	case legacyStageStatusCancelled, legacyStageStatusRejected:
-		return NodeRunCancelled
+		return RunflowNodeCancelled
 	case legacyStageStatusWaitingUser:
-		return NodeRunWaitingUser
+		// 历史「等你输入」的阶段没有可恢复的执行：归一为 pending，等待解释
+		// 由转换摘要与活动记录保留。
+		return RunflowNodePending
 	case legacyStageStatusRunning:
-		return NodeRunRunning
+		return RunflowNodeRunning
 	default:
-		return NodeRunPending
+		return RunflowNodePending
 	}
 }
 
+// isLegacyTerminalNodeStatus 只作用于历史转换输入：老库行里可能残留已退役的
+// waiting_user / unknown，转换时按终态对待（字面量，不是 live 词表）。
 func isLegacyTerminalNodeStatus(status string) bool {
 	switch status {
-	case NodeRunSuccess, NodeRunFail, NodeRunCancelled, NodeRunWaitingUser, NodeRunUnknown:
+	case RunflowNodeSuccess, RunflowNodeFail, RunflowNodeCancelled, "waiting_user", "unknown":
 		return true
 	default:
 		return false
 	}
 }
 
+// activityStatusFromTask 消费历史任务状态（旧库可能是 fail / waiting_user），
+// 字面量是迁移输入，不是 live 词表。
 func activityStatusFromTask(status string) string {
 	switch status {
 	case StatusSuccess:
 		return ActivityStatusCompleted
-	case StatusFail:
+	case "fail":
 		return ActivityStatusFailed
 	case StatusCancelled:
 		return ActivityStatusCancelled
@@ -273,13 +279,13 @@ func legacySummary(task legacyTaskRow, runs []legacyStageRun) string {
 			return "任务已完成（无详细记录）"
 		}
 		return "已完成 " + count
-	case StatusFail:
+	case "fail":
 		return "任务失败（已完成 " + count + "）"
 	case StatusCancelled:
 		return "任务已取消（已完成 " + count + "）"
 	case StatusRunning:
 		return "正在执行（已完成 " + count + "）"
-	case StatusWaitingUser:
+	case "waiting_user":
 		return "等待你的输入（已完成 " + count + "）"
 	default:
 		if total == 0 {
@@ -372,7 +378,7 @@ func insertLegacyActivitiesTx(ctx context.Context, tx *sql.Tx, conv legacyConver
 			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			activity.ID, activity.TaskID, activity.RootID, activity.Type, activity.Author, activity.Role,
 			activity.Body, activity.WorkflowChoice, activity.WorkflowVersionID, activity.Status,
-			activity.Summary, activity.RunID, activity.NodeRunID, activity.SessionKey,
+			activity.Summary, activity.RunID, activity.RunflowNodeID, activity.SessionKey,
 			activity.CreatedAt.UTC().Format(time.RFC3339Nano), activity.UpdatedAt.UTC().Format(time.RFC3339Nano)); err != nil {
 			return err
 		}
@@ -383,14 +389,6 @@ func insertLegacyActivitiesTx(ctx context.Context, tx *sql.Tx, conv legacyConver
 func insertLegacyRunTx(ctx context.Context, tx *sql.Tx, conv legacyConversion) error {
 	run := conv.Run
 	graph, err := json.Marshal(run.Graph)
-	if err != nil {
-		return err
-	}
-	states, err := json.Marshal(run.NodeStates)
-	if err != nil {
-		return err
-	}
-	outputs, err := json.Marshal(run.NodeOutputs)
 	if err != nil {
 		return err
 	}
@@ -407,15 +405,15 @@ func insertLegacyRunTx(ctx context.Context, tx *sql.Tx, conv legacyConversion) e
 		return err
 	}
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO workflow_runs (id, task_id, version, revision, graph_json, node_states_json, node_outputs_json, selected_routes_json, loop_state_json, loop_exit_expr_json, created_at, updated_at, integration_branch, triggered_by, activity_id, graph_hash)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		 ON CONFLICT(id) DO UPDATE SET version=excluded.version, graph_json=excluded.graph_json, graph_hash=excluded.graph_hash, node_states_json=excluded.node_states_json, node_outputs_json=excluded.node_outputs_json, selected_routes_json=excluded.selected_routes_json, loop_state_json=excluded.loop_state_json, loop_exit_expr_json=excluded.loop_exit_expr_json, updated_at=excluded.updated_at, integration_branch=excluded.integration_branch, triggered_by=excluded.triggered_by, activity_id=excluded.activity_id`,
-		run.ID, run.TaskID, run.Version, run.Revision, string(graph), string(states), string(outputs), string(routes), string(loops), string(exits),
+		`INSERT INTO runflows (id, task_id, version, revision, graph_json, selected_routes_json, loop_state_json, loop_exit_expr_json, created_at, updated_at, integration_branch, triggered_by, activity_id, graph_hash)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		 ON CONFLICT(id) DO UPDATE SET version=excluded.version, graph_json=excluded.graph_json, graph_hash=excluded.graph_hash, selected_routes_json=excluded.selected_routes_json, loop_state_json=excluded.loop_state_json, loop_exit_expr_json=excluded.loop_exit_expr_json, updated_at=excluded.updated_at, integration_branch=excluded.integration_branch, triggered_by=excluded.triggered_by, activity_id=excluded.activity_id`,
+		run.ID, run.TaskID, run.Version, run.Revision, string(graph), string(routes), string(loops), string(exits),
 		run.CreatedAt.UTC().Format(time.RFC3339Nano), run.UpdatedAt.UTC().Format(time.RFC3339Nano),
 		run.IntegrationBranch, run.TriggeredBy, run.ActivityID, WorkflowGraphHash(run.Graph)); err != nil {
 		return err
 	}
-	for _, nr := range conv.NodeRuns {
+	for _, nr := range conv.RunflowNodes {
 		input, err := json.Marshal(nr.Input)
 		if err != nil {
 			return err
@@ -436,13 +434,13 @@ func insertLegacyRunTx(ctx context.Context, tx *sql.Tx, conv legacyConversion) e
 			created = nr.StartedAt
 		}
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO workflow_node_runs (id, run_id, node_id, loop_path, iteration, attempt, agent, model, session_key, status, input_json, output_json, started_at, finished_at, prev_attempt_id, worktree_id, worktree_path, worktree_branch, created_at, updated_at)
-			 VALUES (?, ?, ?, '', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', '', '', ?, ?)
+			`INSERT INTO runflow_nodes (id, run_id, node_id, loop_path, iteration, agent, model, session_key, status, input_json, output_json, started_at, finished_at, worktree_id, worktree_path, worktree_branch, created_at, updated_at)
+			 VALUES (?, ?, ?, '', 0, ?, ?, ?, ?, ?, ?, ?, ?, '', '', '', ?, ?)
 			 ON CONFLICT(id) DO UPDATE SET status=excluded.status, session_key=excluded.session_key, input_json=excluded.input_json, output_json=excluded.output_json, started_at=excluded.started_at, finished_at=excluded.finished_at, updated_at=excluded.updated_at`,
-			nr.ID, nr.RunID, nr.NodeID, nr.Attempt, nr.Agent, nr.Model, nr.SessionKey, nr.Status, string(input), string(output), started, finished,
+			nr.ID, nr.RunID, nr.NodeID, nr.Agent, nr.Model, nr.SessionKey, nr.Status, string(input), string(output), started, finished,
 			created.UTC().Format(time.RFC3339Nano), run.UpdatedAt.UTC().Format(time.RFC3339Nano)); err != nil {
 			return err
 		}
 	}
-	return nil
+	return saveNodeFacts(ctx, tx, run, run.UpdatedAt.UTC().Format(time.RFC3339Nano))
 }

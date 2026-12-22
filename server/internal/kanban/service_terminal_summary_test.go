@@ -18,7 +18,7 @@ func TestTerminalStatusRefreshesResultSummary(t *testing.T) {
 			t.Fatalf("seed summary: %v", err)
 		}
 
-		detail, err := f.svc.setTaskStatus(ctx, f.root.ID, f.task.ID, StatusFail, "task_failed", "测试没过", true)
+		detail, err := f.svc.setTaskStatus(ctx, f.root.ID, f.task.ID, StatusCancelled, "task_failed", "测试没过", true)
 		if err != nil {
 			t.Fatalf("setTaskStatus: %v", err)
 		}
@@ -69,11 +69,11 @@ func TestVerifierUnavailableIsSystemFailureNotUserDecision(t *testing.T) {
 	if err := f.svc.verifyCompletion(ctx, f.task.ID, f.run.ID, "dec-verify-system"); err != nil {
 		t.Fatalf("verifyCompletion: %v", err)
 	}
-	rows := completionSystemRows(t, f, "completion-verifier-unavailable:")
-	if len(rows) != 1 {
-		t.Fatalf("unavailable rows = %d, want 1", len(rows))
+	notices := completionNoticeEvents(t, f, "completion-verifier-unavailable:")
+	if len(notices) != 1 {
+		t.Fatalf("unavailable notices = %d, want 1", len(notices))
 	}
-	body := rows[0].Body
+	body := completionNoticeBody(t, notices[0])
 	if strings.Contains(body, "需要你确认") {
 		t.Fatalf("verifier failure is framed as a user decision: %q", body)
 	}

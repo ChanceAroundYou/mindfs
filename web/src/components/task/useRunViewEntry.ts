@@ -1,18 +1,26 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchTaskEngine, fetchWorkflowNodeRuns, fetchWorkflowRun } from "../../services/task/runView";
-import { postTaskHumanGate, type HumanGateDecision } from "../../services/task/humanGate";
-import type { WorkflowRunNodeRuns } from "../../shared/taskComments";
-import type { NodeRunSnapshot } from "./RunTimeline";
-import { legacyRunsFromNodeRuns } from "./runTimelineModel";
+import { useEffect, useRef, useState } from "react";
+import { applyWorkflowNodeSessionOperation, fetchTaskEngine, fetchWorkflowNodeRuns } from "../../services/task/runView";
+import type { WorkflowNodeSessionOperation, WorkflowRunNodeRuns } from "../../shared/taskComments";
 
 // 运行视图入口的取数逻辑（.ts，允许 import services —— 视图 .tsx 不允许）。
 //
 // 只有任务被显式迁移到 WorkflowRun 引擎后 runId 才非空；legacy 任务一律为空，
 // 入口不渲染。所有请求显式传 nodeId（跨节点铁律：不传会静默打激活节点）。
 //
-// HumanGate 决定也在这里发出（视图层不 import services）：一次只允许一个决定在途
-// （busyRef 挡住同一帧的重复点击），成功后重拉整份运行历史，让连线/project 状态
-// 与后端权威结果一致；错误只展示，不重试、不改写决定。
+// 这里只取数：审批与提问统一走任务详情的 pending_asks（useTaskPendingAsks），
+// 运行视图不再持有任何决定入口。
+export async function applyRunViewNodeSessionOperation(
+  rootId: string,
+  taskId: string,
+  sourceNodeId: string | undefined,
+  nodeID: string,
+  operation: WorkflowNodeSessionOperation,
+  sessionKey?: string,
+  reason?: string,
+): Promise<void> {
+  await applyWorkflowNodeSessionOperation(rootId, taskId, nodeID, sourceNodeId, operation, sessionKey, reason);
+}
+
 export type RunViewState = {
   runId: string;
   /** 引擎探测是否已有结论：false 时入口不该抢先渲染「直连节点」。 */
@@ -21,9 +29,6 @@ export type RunViewState = {
   runs: WorkflowRunNodeRuns[] | null;
   loading: boolean;
   error: string;
-  gateError: string;
-  decidingNodeRunId: string;
-  decideGate: (nodeRun: NodeRunSnapshot, decision: HumanGateDecision) => Promise<void>;
 };
 
 export function useRunViewEntry(
@@ -39,10 +44,8 @@ export function useRunViewEntry(
   const [runs, setRuns] = useState<WorkflowRunNodeRuns[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [gateError, setGateError] = useState("");
-  const [decidingNodeRunId, setDecidingNodeRunId] = useState("");
-  const busyRef = useRef(false);
-  const identityRef = useRef("");  const loadedRunIdRef = useRef("");
+  const identityRef = useRef("");
+  const loadedRunIdRef = useRef("");
 
   // 任务身份变化（切换卡片/节点）时整体重置；refreshKey 变化只重新探测引擎。
   // 引擎绑定在对话回合开始时才从 legacy 变成 workflow，只在挂载时探测一次会让
@@ -56,16 +59,13 @@ export function useRunViewEntry(
       setRuns(null);
       setLoading(false);
       setError("");
-      setGateError("");
-      setDecidingNodeRunId("");
-      busyRef.current = false;
       loadedRunIdRef.current = "";
     }
     let cancelled = false;
     fetchTaskEngine(rootId, taskId, nodeId)
       .then((engine) => {
         if (cancelled) return;
-        const next = engine?.engine === "workflow" ? engine.workflow_run_id || "" : "";
+        const next = engine?.engine === "workflow" ? engine.runflow_id || "" : "";
         setRunId(next);
         setEngineReady(true);
       })
@@ -86,16 +86,11 @@ export function useRunViewEntry(
     loadedRunIdRef.current = runId;
     setRuns(null);
     setError("");
-    setGateError("");
-    setDecidingNodeRunId("");
   }, [runId]);
 
   // 展开时才取数（折叠状态不发请求）。refreshKey 也重取：新回合开始的 Run 与
   // 节点行都是回合中途才出现的，不跟着重取就永远停在展开那一刻的快照。
   //
-  // 旧后端（还没升级、只回平铺 node_runs、没有 runs）在这里就地归一化成「一轮」：
-  // 不归一化的话展示层拿到 runs=null 会「加载结束、什么都不画」，升级窗口里运行
-  // 视图就是一片空白。归一化只在这一层，视图与纯函数仍然只认一种形状。
   useEffect(() => {
     if (!open || !runId) {
       setLoading(false);
@@ -106,14 +101,7 @@ export function useRunViewEntry(
     fetchWorkflowNodeRuns(rootId, taskId, nodeId)
       .then(async (result) => {
         if (cancelled) return;
-        if (result.runs !== null) {
-          setRuns(result.runs);
-        } else {
-          // 旧后端：补取引擎绑定的 Run 快照，把平铺节点行归一化成「一轮」。
-          const snapshot = await fetchWorkflowRun(rootId, taskId, nodeId).catch(() => null);
-          if (cancelled) return;
-          setRuns(legacyRunsFromNodeRuns(result.nodeRuns, snapshot, runId, taskId));
-        }
+        setRuns(result.runs);
         setError("");
       })
       .catch((err) => {
@@ -127,39 +115,11 @@ export function useRunViewEntry(
     };
   }, [open, runId, rootId, taskId, nodeId, refreshKey]);
 
-  const decideGate = useCallback(
-    async (nodeRun: NodeRunSnapshot, decision: HumanGateDecision) => {
-      if (busyRef.current) return;
-      busyRef.current = true;
-      setDecidingNodeRunId(nodeRun.id);
-      setGateError("");
-      try {
-        await postTaskHumanGate(rootId, taskId, { workflowNodeId: nodeRun.node_id, decision }, nodeId);
-        const result = await fetchWorkflowNodeRuns(rootId, taskId, nodeId);
-        if (result.runs !== null) {
-          setRuns(result.runs);
-        } else {
-          const snapshot = await fetchWorkflowRun(rootId, taskId, nodeId).catch(() => null);
-          setRuns(legacyRunsFromNodeRuns(result.nodeRuns, snapshot, runId, taskId));
-        }
-      } catch (err) {
-        setGateError(err instanceof Error ? err.message : String(err));
-      } finally {
-        busyRef.current = false;
-        setDecidingNodeRunId("");
-      }
-    },
-    [rootId, taskId, nodeId, runId],
-  );
-
   return {
     runId,
     engineReady,
     runs,
     loading,
     error,
-    gateError,
-    decidingNodeRunId,
-    decideGate,
   };
 }

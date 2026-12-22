@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-func (s *Service) advanceWorkflowLoop(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode) (bool, error) {
+func (s *Service) advanceWorkflowLoop(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode) (bool, error) {
 	if run.LoopState == nil {
 		run.LoopState = map[string]*LoopState{}
 	}
@@ -22,14 +22,14 @@ func (s *Service) advanceWorkflowLoop(ctx context.Context, store *TaskStore, run
 	if err != nil {
 		// An unparseable loop (legacy/hand-edited snapshot) must stop visibly,
 		// not silently succeed or spin.
-		return false, s.stopWorkflowLoop(ctx, store, run, node, NodeRunWaitingUser,
+		return false, s.stopWorkflowLoop(ctx, store, run, node, RunflowNodePending,
 			map[string]any{"error": err.Error()}, WorkflowEventLoopLimit)
 	}
 	ls := run.LoopState[node.ID]
 	if ls == nil || ls.Iteration <= 0 {
 		fresh := &LoopState{Iteration: 1, MaxIterations: cfg.MaxIterations}
 		run.LoopState[node.ID] = fresh
-		run.NodeStates[node.ID] = NodeRunRunning
+		run.NodeStates[node.ID] = RunflowNodeRunning
 		if err := s.saveWorkflowLoopProjection(ctx, store, run, node, WorkflowEventLoopIteration,
 			map[string]any{"iteration": 1}); err != nil {
 			return false, err
@@ -37,13 +37,13 @@ func (s *Service) advanceWorkflowLoop(ctx context.Context, store *TaskStore, run
 		return true, s.projectWorkflowTaskStatus(ctx, store, run)
 	}
 	if ls.Iteration > cfg.MaxIterations {
-		return false, s.stopWorkflowLoop(ctx, store, run, node, NodeRunWaitingUser,
+		return false, s.stopWorkflowLoop(ctx, store, run, node, RunflowNodePending,
 			map[string]any{"iterations": ls.Iteration, "reason": "loop iteration exceeds max_iterations"},
 			WorkflowEventLoopLimit)
 	}
 	ls.MaxIterations = cfg.MaxIterations
 
-	runs, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	runs, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		return false, err
 	}
@@ -58,8 +58,8 @@ func (s *Service) advanceWorkflowLoop(ctx context.Context, store *TaskStore, run
 			return false, fmt.Errorf("loop %q: engine returned unknown skipped node %q", node.ID, skipped[0])
 		}
 		if _, _, err := store.CommitWorkflowNodeTransition(ctx, run, WorkflowNodeTransition{
-			NodeRun:   workflowLoopNodeRun(run, node, inner, ls.Iteration, NodeRunSkipped),
-			EventType: WorkflowEventNodeSkipped,
+			RunflowNode: workflowLoopRunflowNode(run, node, inner, ls.Iteration, RunflowNodeSkipped),
+			EventType:   WorkflowEventNodeSkipped,
 		}); err != nil {
 			return false, err
 		}
@@ -72,13 +72,13 @@ func (s *Service) advanceWorkflowLoop(ctx context.Context, store *TaskStore, run
 		}
 		switch inner.Kind {
 		case NodeKindAgent:
-			nr := workflowLoopNodeRun(run, node, inner, ls.Iteration, NodeRunQueued)
+			nr := workflowLoopRunflowNode(run, node, inner, ls.Iteration, RunflowNodePending)
 			finished, runErr := s.RunWorkflowNodeAttempt(ctx, store, run, inner, nr)
 			if runErr != nil {
 				// The attempt is already persisted as a terminal failure; the next
 				// step maps it onto the loop projection. Only a non-persisted
 				// error (e.g. DB failure) is returned as fatal.
-				if finished.Status == NodeRunFail || finished.Status == NodeRunUnknown {
+				if finished.Status == RunflowNodeFail || (finished.Status == RunflowNodePending && workflowNodeParked(finished.Output)) {
 					return true, nil
 				}
 				return false, runErr
@@ -89,7 +89,7 @@ func (s *Service) advanceWorkflowLoop(ctx context.Context, store *TaskStore, run
 		case NodeKindNotify:
 			return s.advanceWorkflowLoopNotify(ctx, store, run, node, inner, ls.Iteration)
 		default:
-			return false, s.stopWorkflowLoop(ctx, store, run, node, NodeRunWaitingUser,
+			return false, s.stopWorkflowLoop(ctx, store, run, node, RunflowNodePending,
 				map[string]any{"iterations": ls.Iteration, "reason": "unsupported inner node kind " + inner.Kind},
 				WorkflowEventLoopLimit)
 		}
@@ -103,37 +103,35 @@ func (s *Service) advanceWorkflowLoop(ctx context.Context, store *TaskStore, run
 	return s.finishWorkflowLoopIteration(ctx, store, run, node, cfg, ls, sub)
 }
 
-func (s *Service) advanceWorkflowLoopCondition(ctx context.Context, store *TaskStore, run *WorkflowRun, loop, inner WorkflowNode, iteration int, sub *WorkflowRun) (bool, error) {
+func (s *Service) advanceWorkflowLoopCondition(ctx context.Context, store *TaskStore, run *Runflow, loop, inner WorkflowNode, iteration int, sub *Runflow) (bool, error) {
 	root := workflowExpressionRoot(run.NodeOutputs, sub.NodeOutputs)
 	route, err := evaluateWorkflowConditionRoot(root, inner)
 	if err != nil {
-		// An unresolvable inner condition is a human problem: persist the
-		// waiting NodeRun, then pause the loop for a decision. Continuing with a
-		// guessed route would silently run the wrong branch.
-		nr := workflowLoopNodeRun(run, loop, inner, iteration, NodeRunWaitingUser)
+		// Invalid expressions are graph failures, not questions for the user.
+		nr := workflowLoopRunflowNode(run, loop, inner, iteration, RunflowNodeFail)
 		nr.Output = map[string]any{"error": err.Error()}
 		if _, _, cerr := store.CommitWorkflowNodeTransition(ctx, run, WorkflowNodeTransition{
-			NodeRun: nr, EventType: WorkflowEventNodeUnknown,
+			RunflowNode: nr, EventType: WorkflowEventNodeFailed,
 			EventPayload: map[string]any{"error": err.Error()},
 		}); cerr != nil {
 			return false, cerr
 		}
-		return false, s.stopWorkflowLoop(ctx, store, run, loop, NodeRunWaitingUser,
-			workflowLoopOutput(iteration, sub.NodeOutputs, err.Error()), WorkflowEventNodeUnknown)
+		return false, s.stopWorkflowLoop(ctx, store, run, loop, RunflowNodeFail,
+			workflowLoopOutput(iteration, sub.NodeOutputs, err.Error()), WorkflowEventNodeFailed)
 	}
-	nr := workflowLoopNodeRun(run, loop, inner, iteration, NodeRunSuccess)
-	// The selected route lives on the NodeRun output so recovery can rebuild the
+	nr := workflowLoopRunflowNode(run, loop, inner, iteration, RunflowNodeSuccess)
+	// The selected route lives on the RunflowNode output so recovery can rebuild the
 	// iteration's skip/join state without a run-level field.
 	nr.Output = map[string]any{"route": route}
 	if _, _, err := store.CommitWorkflowNodeTransition(ctx, run, WorkflowNodeTransition{
-		NodeRun: nr, EventType: WorkflowEventNodeSucceeded, Route: route,
+		RunflowNode: nr, EventType: WorkflowEventNodeSucceeded, Route: route,
 	}); err != nil {
 		return false, err
 	}
 	return true, nil
 }
 
-func (s *Service) advanceWorkflowLoopNotify(ctx context.Context, store *TaskStore, run *WorkflowRun, loop, inner WorkflowNode, iteration int) (bool, error) {
+func (s *Service) advanceWorkflowLoopNotify(ctx context.Context, store *TaskStore, run *Runflow, loop, inner WorkflowNode, iteration int) (bool, error) {
 	message, _ := inner.Params["message"].(string)
 	message = strings.TrimSpace(message)
 	if message == "" {
@@ -142,14 +140,11 @@ func (s *Service) advanceWorkflowLoopNotify(ctx context.Context, store *TaskStor
 	if message == "" {
 		message = inner.ID
 	}
-	nr := workflowLoopNodeRun(run, loop, inner, iteration, NodeRunSuccess)
+	nr := workflowLoopRunflowNode(run, loop, inner, iteration, RunflowNodeSuccess)
 	nr.Output = map[string]any{"message": message}
-	act := &TaskActivity{
-		ID:   "wf:" + nr.ID + ":" + WorkflowEventNodeNotified,
-		Type: ActivityTypeSystemEvent, Author: "system", Role: "system", Body: message,
-	}
 	if _, _, err := store.CommitWorkflowNodeTransition(ctx, run, WorkflowNodeTransition{
-		NodeRun: nr, EventType: WorkflowEventNodeNotified, Activity: act,
+		RunflowNode: nr, EventType: WorkflowEventNodeNotified,
+		EventPayload: map[string]any{"message": message},
 	}); err != nil {
 		return false, err
 	}
@@ -158,29 +153,31 @@ func (s *Service) advanceWorkflowLoopNotify(ctx context.Context, store *TaskStor
 
 // finishWorkflowLoopIteration evaluates the exit expression only after every
 // inner node is terminal. Missing/invalid fields and a bound hit both stop as
-// waiting_user with the prior outputs kept; only an explicit exit succeeds.
-func (s *Service) finishWorkflowLoopIteration(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode, cfg workflowLoopConfig, ls *LoopState, sub *WorkflowRun) (bool, error) {
+// pending（输出带 park 标记，等待用户或核实）; only an explicit exit succeeds.
+func (s *Service) finishWorkflowLoopIteration(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, cfg workflowLoopConfig, ls *LoopState, sub *Runflow) (bool, error) {
 	for _, inner := range cfg.Inner.Nodes {
 		switch sub.NodeStates[inner.ID] {
-		case NodeRunFail, NodeRunCancelled:
-			return false, s.stopWorkflowLoop(ctx, store, run, node, NodeRunFail,
+		case RunflowNodeFail, RunflowNodeCancelled:
+			return false, s.stopWorkflowLoop(ctx, store, run, node, RunflowNodeFail,
 				workflowLoopOutput(ls.Iteration, sub.NodeOutputs, "inner node "+inner.ID+" failed"),
 				WorkflowEventNodeFailed)
-		case NodeRunWaitingUser, NodeRunUnknown:
-			return false, s.stopWorkflowLoop(ctx, store, run, node, NodeRunWaitingUser,
-				workflowLoopOutput(ls.Iteration, sub.NodeOutputs, "inner node "+inner.ID+" needs attention"),
-				WorkflowEventNodeBlocked)
+		case RunflowNodePending:
+			if workflowNodeParked(sub.NodeOutputs[inner.ID]) {
+				return false, s.stopWorkflowLoop(ctx, store, run, node, RunflowNodePending,
+					workflowLoopOutput(ls.Iteration, sub.NodeOutputs, "inner node "+inner.ID+" needs attention"),
+					WorkflowEventNodeBlocked)
+			}
 		}
 	}
 	root := workflowExpressionRoot(run.NodeOutputs, sub.NodeOutputs)
 	exit, err := EvalSafeExpression(cfg.ExitExpression, root)
 	if err != nil {
-		return false, s.stopWorkflowLoop(ctx, store, run, node, NodeRunWaitingUser,
-			workflowLoopOutput(ls.Iteration, sub.NodeOutputs, err.Error()), WorkflowEventNodeUnknown)
+		return false, s.stopWorkflowLoop(ctx, store, run, node, RunflowNodeFail,
+			workflowLoopOutput(ls.Iteration, sub.NodeOutputs, err.Error()), WorkflowEventNodeFailed)
 	}
 	if exit {
 		run.LoopState[node.ID] = ls
-		run.NodeStates[node.ID] = NodeRunSuccess
+		run.NodeStates[node.ID] = RunflowNodeSuccess
 		run.NodeOutputs[node.ID] = workflowLoopOutput(ls.Iteration, sub.NodeOutputs, "")
 		if err := s.saveWorkflowLoopProjection(ctx, store, run, node, WorkflowEventLoopExited,
 			map[string]any{"iteration": ls.Iteration}); err != nil {
@@ -191,8 +188,8 @@ func (s *Service) finishWorkflowLoopIteration(ctx context.Context, store *TaskSt
 	}
 	if ls.Iteration >= cfg.MaxIterations {
 		run.LoopState[node.ID] = ls
-		run.NodeStates[node.ID] = NodeRunWaitingUser
-		run.NodeOutputs[node.ID] = workflowLoopOutput(ls.Iteration, sub.NodeOutputs, "loop reached max_iterations")
+		run.NodeStates[node.ID] = RunflowNodePending
+		run.NodeOutputs[node.ID] = parkRunflowOutput(workflowLoopOutput(ls.Iteration, sub.NodeOutputs, "loop reached max_iterations"), "loop_limit_reached")
 		if err := s.saveWorkflowLoopProjection(ctx, store, run, node, WorkflowEventLoopLimit,
 			map[string]any{"iteration": ls.Iteration}); err != nil {
 			return false, err
@@ -201,7 +198,7 @@ func (s *Service) finishWorkflowLoopIteration(ctx context.Context, store *TaskSt
 	}
 	ls.Iteration++
 	run.LoopState[node.ID] = ls
-	run.NodeStates[node.ID] = NodeRunRunning
+	run.NodeStates[node.ID] = RunflowNodeRunning
 	if err := s.saveWorkflowLoopProjection(ctx, store, run, node, WorkflowEventLoopIteration,
 		map[string]any{"iteration": ls.Iteration}); err != nil {
 		return false, err
@@ -209,10 +206,17 @@ func (s *Service) finishWorkflowLoopIteration(ctx context.Context, store *TaskSt
 	return true, nil
 }
 
-func (s *Service) stopWorkflowLoop(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode, status string, output map[string]any, eventType string) error {
+func (s *Service) stopWorkflowLoop(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, status string, output map[string]any, eventType string) error {
 	run.NodeStates[node.ID] = status
 	if run.NodeOutputs == nil {
 		run.NodeOutputs = map[string]map[string]any{}
+	}
+	if status == RunflowNodePending {
+		reason, _ := output["error"].(string)
+		if reason == "" {
+			reason, _ = output["reason"].(string)
+		}
+		output = parkRunflowOutput(output, reason)
 	}
 	run.NodeOutputs[node.ID] = output
 	if err := s.saveWorkflowLoopProjection(ctx, store, run, node, eventType,
@@ -226,8 +230,8 @@ func (s *Service) stopWorkflowLoop(ctx context.Context, store *TaskStore, run *W
 // A concurrent writer winning the revision race is not a failure: this driver
 // reloads the authoritative run on its next step, so the transition is simply
 // recomputed from the persisted iteration number.
-func (s *Service) saveWorkflowLoopProjection(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode, eventType string, payload map[string]any) error {
-	err := store.SaveWorkflowRunWithEvent(ctx, run, WorkflowRunEvent{
+func (s *Service) saveWorkflowLoopProjection(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, eventType string, payload map[string]any) error {
+	err := store.SaveRunflowWithEvent(ctx, run, RunflowEvent{
 		Type: eventType, NodeID: node.ID, Payload: payload,
 	})
 	if errors.Is(err, ErrRunConflict) {
@@ -236,14 +240,13 @@ func (s *Service) saveWorkflowLoopProjection(ctx context.Context, store *TaskSto
 	return err
 }
 
-func workflowLoopNodeRun(run *WorkflowRun, loop, inner WorkflowNode, iteration int, status string) NodeRun {
-	return NodeRun{
-		ID:        workflowNodeRunID(run.ID, inner.ID, loop.ID, iteration, 1),
+func workflowLoopRunflowNode(run *Runflow, loop, inner WorkflowNode, iteration int, status string) RunflowNode {
+	return RunflowNode{
+		ID:        runflowNodeID(run.ID, inner.ID, loop.ID, iteration),
 		RunID:     run.ID,
 		NodeID:    inner.ID,
 		LoopPath:  loop.ID,
 		Iteration: iteration,
-		Attempt:   1,
 		Status:    status,
 	}
 }
@@ -260,28 +263,32 @@ func workflowLoopOutput(iteration int, outputs map[string]map[string]any, reason
 	return out
 }
 
-func (s *Service) projectWorkflowTaskStatus(ctx context.Context, store *TaskStore, run *WorkflowRun) error {
-	// A paused/cancelled task is the operator's state, not a derived one. Node
-	// completion may land after pause; projecting the run over it would make the
-	// pause look ignored and could restart claims on the next wake.
+func (s *Service) projectWorkflowTaskStatus(ctx context.Context, store *TaskStore, run *Runflow) error {
+	// 已结算的任务头是操作员的决定，不是派生量：节点收尾可能晚于结算落地，
+	// 把投影盖上去会让结算看起来被忽略，也可能在下一次唤醒重拉 claim。
 	currentStatus := ""
 	if task, err := store.GetTask(ctx, run.TaskID); err == nil {
-		if task.Status == StatusPaused || isTerminalStatus(task.Status) {
+		if isTerminalStatus(task.Status) {
 			return nil
 		}
 		currentStatus = task.Status
 	}
 	status := taskStatusFromRun(run)
-	// 回合已由 executeWorkflowRun 标记为 running；此刻可能还没有节点真正开跑
+	// Run 级结算（成功/失败/取消）说明这一轮已经收尾：taskStatusFromRun 已把任务头
+	// 交回 pending（等任务级验收），此时不能再按「还在跑」把任务扣在 running ——
+	// 否则节点全部终态后任务头会永远挂在「执行中」。下面两条防闪守卫只服务
+	// 「投影暂时给 pending 但这一轮还没收尾」的窗口。
+	settled := runProjectionSettled(run)
+	// 回合已由 executeRunflow 标记为 running；此刻可能还没有节点真正开跑
 	// （Router 决策/排队）。投影得到 pending 时不能把运行中的任务降级，
 	// 否则界面会在「执行中」和「待开始」之间闪。
-	if status == StatusPending && currentStatus == StatusRunning {
+	if status == StatusPending && currentStatus == StatusRunning && !settled && !hasSuspendedNode(run) {
 		status = StatusRunning
 	}
 	// 投影只看节点行/状态，看不到「会话还在回话」：节点刚收尾、finalize 还没走完，
-	// 或同一任务另一条节点会话仍在跑时，投影会先给出 waiting_user。此刻按活会话
+	// 或同一任务另一条节点会话仍在跑时，投影会先给出 pending。此刻按活会话
 	// 再判一次，有人还在跑就保持 running，避免任务头在待处理/执行中之间闪。
-	if (status == StatusWaitingUser || status == StatusPending) && s.taskRuntimeLive(ctx, store, run.TaskID, "") {
+	if status == StatusPending && !settled && s.taskRuntimeLive(ctx, store, run.TaskID, "") {
 		status = StatusRunning
 	}
 	if err := store.UpdateTaskStatus(ctx, run.TaskID, status, isTerminalStatus(status)); err != nil {
@@ -306,27 +313,26 @@ func (s *Service) projectWorkflowTaskStatus(ctx context.Context, store *TaskStor
 	return nil
 }
 
-// workflowAttemptNodeRun builds the top-level attempt identity. Loop packages
-// will supply loop_path/iteration/attempt through their own keys.
-func workflowAttemptNodeRun(run *WorkflowRun, node WorkflowNode) NodeRun {
-	return NodeRun{
-		ID:      workflowNodeRunID(run.ID, node.ID, "", 0, 1),
+// workflowTopLevelNode builds the top-level node row identity. Loop packages
+// will supply loop_path/iteration through their own keys.
+func workflowTopLevelNode(run *Runflow, node WorkflowNode) RunflowNode {
+	return RunflowNode{
+		ID:      runflowNodeID(run.ID, node.ID, "", 0),
 		RunID:   run.ID,
 		NodeID:  node.ID,
-		Attempt: 1,
-		Status:  NodeRunQueued,
+		Status:  RunflowNodePending,
 	}
 }
 
-func workflowNodeRunID(runID, nodeID, loopPath string, iteration, attempt int) string {
-	return fmt.Sprintf("%s:%s:%s:%d:%d", runID, nodeID, loopPath, iteration, attempt)
+func runflowNodeID(runID, nodeID, loopPath string, iteration int) string {
+	return fmt.Sprintf("%s:%s:%s:%d", runID, nodeID, loopPath, iteration)
 }
 
 // EvaluateWorkflowCondition implements the D6-confirmed expression root:
 // every executed node contributes `{<node_id>: {output: <persisted output>}}`,
 // so expressions read fully qualified paths such as `build.output.files > 0`.
 // A missing node/field is an error (never silently false).
-func EvaluateWorkflowCondition(run *WorkflowRun, node WorkflowNode) (string, error) {
+func EvaluateWorkflowCondition(run *Runflow, node WorkflowNode) (string, error) {
 	return evaluateWorkflowConditionRoot(workflowExpressionRoot(run.NodeOutputs, nil), node)
 }
 

@@ -120,6 +120,10 @@ func openSessionMetaDB(dbFile string) (db *sql.DB, err error) {
 		db.Close()
 		return nil, err
 	}
+	if _, err := db.Exec(sessionDeliveryTableSchema); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if _, err := db.Exec(`ALTER TABLE sessions ADD COLUMN model TEXT NOT NULL DEFAULT ''`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
 		db.Close()
 		return nil, err
@@ -144,7 +148,6 @@ func openSessionMetaDB(dbFile string) (db *sql.DB, err error) {
 		`ALTER TABLE sessions ADD COLUMN aux_has_plan INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE sessions ADD COLUMN aux_has_todos INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE sessions ADD COLUMN aux_has_task INTEGER NOT NULL DEFAULT 0`,
-		`ALTER TABLE sessions ADD COLUMN aux_session_error TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE sessions ADD COLUMN last_context_window_total_tokens INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE sessions ADD COLUMN last_context_window_model_context_window INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE sessions ADD COLUMN pinned_at TEXT`,
@@ -174,6 +177,12 @@ func openSessionMetaDB(dbFile string) (db *sql.DB, err error) {
 			db.Close()
 			return nil, err
 		}
+	}
+	// G-WTQ：aux_session_error 改名 last_error。旧库可能带旧列：有旧列且无新列
+	// → RENAME；两列都在 → 把旧值折叠进新列再 DROP 旧列；新库无旧列，跳过。
+	if err := renameSessionErrorColumn(db); err != nil {
+		db.Close()
+		return nil, err
 	}
 	if normalized, err := normalizeForkParentLinks(db); err != nil {
 		db.Close()
@@ -258,6 +267,60 @@ func normalizeForkParentLinks(db *sql.DB) (int, error) {
 	}
 	tx = nil
 	return len(keys), nil
+}
+
+// renameSessionErrorColumn 把旧列 aux_session_error 改名/折叠为新列 last_error（G-WTQ）。
+// 四种库形态：
+//   - 只有旧列 → RENAME COLUMN（SQLite 3.25+；老版本库会报错，此处按原样失败）；
+//   - 两列都在（历史上已部分迁过）→ 把旧值折叠进新列（新列空才收），DROP 旧列；
+//   - 只有新列（新库）→ 跳过；
+//   - 两列都没有（很老的库）→ ADD COLUMN last_error。
+//
+// 折叠语义与 kanban 侧 retireAuxFlagColumns 一致：旧值不丢、只留一个真值源。
+func renameSessionErrorColumn(db *sql.DB) error {
+	has, err := sessionColumnExists(db, "aux_session_error")
+	if err != nil {
+		return err
+	}
+	if !has {
+		hasNew, err := sessionColumnExists(db, "last_error")
+		if err != nil {
+			return err
+		}
+		if hasNew {
+			return nil
+		}
+		_, err = db.Exec(`ALTER TABLE sessions ADD COLUMN last_error TEXT NOT NULL DEFAULT ''`)
+		return err
+	}
+	hasNew, err := sessionColumnExists(db, "last_error")
+	if err != nil {
+		return err
+	}
+	if !hasNew {
+		if _, err := db.Exec(`ALTER TABLE sessions RENAME COLUMN aux_session_error TO last_error`); err != nil {
+			return err
+		}
+		return nil
+	}
+	if _, err := db.Exec(`
+		UPDATE sessions SET last_error = aux_session_error
+		WHERE TRIM(last_error) = '' AND TRIM(aux_session_error) != ''`); err != nil {
+		return err
+	}
+	if _, err := db.Exec(`ALTER TABLE sessions DROP COLUMN aux_session_error`); err != nil {
+		return err
+	}
+	return nil
+}
+
+// sessionColumnExists 按 pragma_table_info 判断列是否存在（新库与旧库都能问）。
+func sessionColumnExists(db *sql.DB, column string) (bool, error) {
+	var count int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('sessions') WHERE name = ?`, column).Scan(&count); err != nil {
+		return false, err
+	}
+	return count > 0, nil
 }
 
 func readSessionDBLink(linkFile string) (string, bool, error) {

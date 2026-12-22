@@ -39,7 +39,7 @@ EDITOR = ".token-editor-input"
 TOKEN = '[data-mindfs-token-node="true"]'
 ATTACHMENTS = '[data-testid="composer-attachments"]'
 PANEL = ".mindfs-panel-dialog"
-ACTIVITY_INPUT = '[data-testid="activity-input"]'
+COMPOSER_INPUT = '[data-testid="task-message-input"]'
 
 TASK_NAME = "输入框能力验收任务 E2E"
 
@@ -124,7 +124,7 @@ def _open_task(page: Page) -> None:
     card = page.locator("article", has=page.get_by_text(TASK_NAME, exact=True)).first
     card.wait_for(state="visible", timeout=20_000)
     card.get_by_text(TASK_NAME, exact=True).first.click()
-    page.wait_for_selector(f"{ACTIVITY_INPUT} {EDITOR}", timeout=20_000)
+    page.wait_for_selector(f"{COMPOSER_INPUT} {EDITOR}", timeout=20_000)
 
 
 def _type_mention(page: Page, editor_scope: str, query: str, expected: str) -> None:
@@ -239,11 +239,11 @@ def test_task_detail_input_mentions_and_pasted_image(
     _show_board(page)
     _open_task(page)
 
-    _type_mention(page, ACTIVITY_INPUT, "main", "main.ts")
-    _paste_image(page, ACTIVITY_INPUT)
+    _type_mention(page, COMPOSER_INPUT, "main", "main.ts")
+    _paste_image(page, COMPOSER_INPUT)
 
     # 只有附件、没有正文时也能发送（看齐会话输入框），否则粘贴完还得随便打几个字。
-    send = page.locator(f'{ACTIVITY_INPUT} [data-testid="activity-send"]').first
+    send = page.locator(f'{COMPOSER_INPUT} [data-testid="task-message-send"]').first
     send.wait_for(state="visible", timeout=10_000)
     assert send.is_enabled(), "只有附件时发送键应为可用"
 
@@ -293,8 +293,8 @@ def test_mobile_viewport_menu_is_fully_visible(
         # 2) 任务详情输入框（reload 顺便关掉面板）
         _reload_for_loaded_board(page)
         _open_task(page)
-        _type_mention(page, ACTIVITY_INPUT, "main", "main.ts")
-        _paste_image(page, ACTIVITY_INPUT)
+        _type_mention(page, COMPOSER_INPUT, "main", "main.ts")
+        _paste_image(page, COMPOSER_INPUT)
     finally:
         # authed_page 是会话级夹具，别把 375 宽留给后面的用例。
         page.set_viewport_size({"width": 1440, "height": 900})

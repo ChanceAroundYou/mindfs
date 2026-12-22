@@ -2,15 +2,15 @@ import { appURL } from "../net/base";
 import { protectedJSON } from "../net/api";
 import type {
   NodeRunPayload,
-  TaskActivity,
   TaskExecutionEngine,
   WorkflowChoice,
+  WorkflowNodeSessionOperation,
   WorkflowRunNodeRuns,
   WorkflowRunPayload,
 } from "../../shared/taskComments";
 import type { WorkflowGraph } from "../../shared/workflowModel";
 
-export type { NodeRunPayload, TaskActivity, TaskExecutionEngine, WorkflowChoice, WorkflowRunNodeRuns, WorkflowRunPayload };
+export type { NodeRunPayload, TaskExecutionEngine, WorkflowChoice, WorkflowRunNodeRuns, WorkflowRunPayload };
 
 export async function fetchTaskEngine(rootId: string, taskId: string, nodeId?: string): Promise<TaskExecutionEngine> {
   const params = new URLSearchParams({ root_id: rootId });
@@ -23,7 +23,7 @@ export async function fetchTaskEngine(rootId: string, taskId: string, nodeId?: s
 export async function fetchWorkflowRun(rootId: string, taskId: string, nodeId?: string): Promise<WorkflowRunPayload> {
   const params = new URLSearchParams({ root_id: rootId });
   const payload = await protectedJSON<{ run?: WorkflowRunPayload }>(
-    appURL(`/api/tasks/${encodeURIComponent(taskId)}/workflow-run`, params, nodeId),
+    appURL(`/api/tasks/${encodeURIComponent(taskId)}/runflow`, params, nodeId),
   );
   if (!payload?.run) throw new Error("workflow run not found");
   return payload.run;
@@ -32,23 +32,25 @@ export async function fetchWorkflowRun(rootId: string, taskId: string, nodeId?: 
 export type WorkflowNodeRunsResult = {
   /** 平铺的全部节点执行行（旧形状，仍可用于「最近一次有会话的节点」这类挑选）。 */
   nodeRuns: NodeRunPayload[];
-  /** 按 Run 分组的历史轮次（旧的在前）；后端未返回时为 null，展示层回落到单个 Run。 */
-  runs: WorkflowRunNodeRuns[] | null;
+  /** 按 Run 分组的历史轮次（旧的在前）。 */
+  runs: WorkflowRunNodeRuns[];
 };
 
 export async function fetchWorkflowNodeRuns(rootId: string, taskId: string, nodeId?: string): Promise<WorkflowNodeRunsResult> {
   const params = new URLSearchParams({ root_id: rootId });
-  const payload = await protectedJSON<{ node_runs?: NodeRunPayload[]; runs?: WorkflowRunNodeRuns[] }>(
-    appURL(`/api/tasks/${encodeURIComponent(taskId)}/workflow-run/nodes`, params, nodeId),
+  // 后端键 runflow_nodes（旧键 node_runs 已退役，见 http_workflow_node_runs.go 改名）。
+  const payload = await protectedJSON<{ runflow_nodes?: NodeRunPayload[]; runs?: WorkflowRunNodeRuns[] }>(
+    appURL(`/api/tasks/${encodeURIComponent(taskId)}/runflow/nodes`, params, nodeId),
   );
+  if (!Array.isArray(payload?.runs)) throw new Error("Missing runflow history");
   return {
-    nodeRuns: Array.isArray(payload?.node_runs) ? payload.node_runs : [],
-    runs: Array.isArray(payload?.runs) ? payload.runs : null,
+    nodeRuns: Array.isArray(payload?.runflow_nodes) ? payload.runflow_nodes : [],
+    runs: payload.runs,
   };
 }
 
 /**
- * PUT /api/tasks/{id}/workflow-run 的 409：本地 revision 落后，或编辑触碰了冻结节点。
+ * PUT /api/tasks/{id}/runflow 的 409：本地 revision 落后，或编辑触碰了冻结节点。
  * current_revision 由服务端在冲突体里带上（后端并行改动）；缺失时调用方回退到重新拉取。
  */
 export class WorkflowRunEditConflictError extends Error {
@@ -74,7 +76,7 @@ export function workflowRunEditConflictRevision(error: unknown): number | undefi
 
 /**
  * 以 CAS 保存运行中 workflow 的图快照（run 模式编辑的唯一写路径）。
- * revision 用 GET workflow-run 拿到的整数 revision；服务端校验 frozen 节点后整体替换。
+ * revision 用 GET runflow 拿到的整数 revision；服务端校验 frozen 节点后整体替换。
  */
 export async function putWorkflowRunGraph(
   rootId: string,
@@ -86,7 +88,7 @@ export async function putWorkflowRunGraph(
   const params = new URLSearchParams({ root_id: rootId });
   try {
     await protectedJSON<{ ok?: boolean }>(
-      appURL(`/api/tasks/${encodeURIComponent(taskId)}/workflow-run`, params, nodeId),
+      appURL(`/api/tasks/${encodeURIComponent(taskId)}/runflow`, params, nodeId),
       {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -102,4 +104,35 @@ export async function putWorkflowRunGraph(
     }
     throw error;
   }
+}
+
+/**
+ * 用户从 Node 详情显式解绑、切换或恢复节点会话。
+ * 跨节点请求显式带 nodeId（不传会静默打到激活节点）；运行中的节点由服务端先有界中断。
+ */
+export async function applyWorkflowNodeSessionOperation(
+  rootId: string,
+  taskId: string,
+  nodeID: string,
+  sourceNodeId: string | undefined,
+  operation: WorkflowNodeSessionOperation,
+  sessionKey?: string,
+  reason?: string,
+): Promise<void> {
+  const params = sourceNodeId ? new URLSearchParams({ nodeId: sourceNodeId }) : undefined;
+  await protectedJSON(
+    appURL(
+      `/api/tasks/${encodeURIComponent(taskId)}/runflow/nodes/${encodeURIComponent(nodeID)}/session`,
+      params,
+      sourceNodeId,
+    ),
+    {
+      method: "POST",
+      body: JSON.stringify({
+        operation,
+        session_key: sessionKey ?? "",
+        reason: reason ?? "",
+      }),
+    },
+  );
 }

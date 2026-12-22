@@ -48,7 +48,7 @@ func TestVerifierUnavailableRewritesWaitingAcceptance(t *testing.T) {
 func TestCompletedCompletionIsNotReopenedByLaterClaim(t *testing.T) {
 	ctx := context.Background()
 	f := newCompletionFixture(t, nil)
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, "")
 	decision := insertVerifierDecision(t, f, "dec-late-claim", "再做一次")
 
 	report := CompletionReport{Passed: true, Items: []CompletionItemStatus{{ID: "x", Pass: true, Detail: "ok"}}}
@@ -63,8 +63,8 @@ func TestCompletedCompletionIsNotReopenedByLaterClaim(t *testing.T) {
 	if got := completionRecord(t, f).Status; got != CompletionStatusCompleted {
 		t.Fatalf("status = %q, want completed to survive a later claim", got)
 	}
-	if rows := completionSystemRows(t, f, "completion-already-settled:"); len(rows) != 1 {
-		t.Fatalf("already-settled rows = %d, want 1", len(rows))
+	if notices := completionNoticeEvents(t, f, "completion-already-settled:"); len(notices) != 1 {
+		t.Fatalf("already-settled notices = %d, want 1", len(notices))
 	}
 }
 
@@ -90,8 +90,8 @@ func TestVerifierSettleKeepsRepairBudget(t *testing.T) {
 	if got := completionRecord(t, f).RepairsUsed; got != 3 {
 		t.Fatalf("repairs_used = %d, want 3：结算不能把补做预算清零", got)
 	}
-	if rows := completionSystemRows(t, f, "completion-exhausted:"); len(rows) != 1 {
-		t.Fatalf("exhausted rows = %d, want 1", len(rows))
+	if notices := completionNoticeEvents(t, f, "completion-exhausted:"); len(notices) != 1 {
+		t.Fatalf("exhausted notices = %d, want 1", len(notices))
 	}
 }
 
@@ -103,11 +103,11 @@ func TestLoopOnlyNodeHasRealEvidenceVerdict(t *testing.T) {
 		{ID: "built", Kind: CompletionKindNodeDone, NodeID: "build"},
 	}}
 	f := newCompletionFixture(t, contract)
-	must(t, f.store.UpsertWorkflowNodeRun(ctx, NodeRun{
-		ID: "run-c-build-loop-1", RunID: f.run.ID, NodeID: "build", Attempt: 1,
-		LoopPath: "/loop", Iteration: 1, Status: NodeRunSuccess,
+	must(t, f.store.UpsertRunflowNode(ctx, RunflowNode{
+		ID: "run-c-build-loop-1", RunID: f.run.ID, NodeID: "build",
+		LoopPath: "/loop", Iteration: 1, Status: RunflowNodeSuccess,
 		Output: map[string]any{"outcome": "done"},
-	}), "UpsertWorkflowNodeRun")
+	}), "UpsertRunflowNode")
 
 	report := f.evaluate(t)
 	item := completionItem(t, report, "built")
@@ -118,7 +118,7 @@ func TestLoopOnlyNodeHasRealEvidenceVerdict(t *testing.T) {
 		t.Fatalf("loop-backed node should be judged on its own row: %+v", item)
 	}
 
-	// 补做事件仍然只认顶层行：router_retry_node 不接受 Loop 行，列出来只会
+	// 补做事件仍然只认顶层行：router_resume_node 不接受 Loop 行，列出来只会
 	// 让模型调一个必然应用失败的动作。
 	if nodes := supervisionEvidenceFailedNodes(ctx, f.store, f.run, report); len(nodes) != 0 {
 		t.Fatalf("supervision offered loop-backed nodes: %+v", nodes)

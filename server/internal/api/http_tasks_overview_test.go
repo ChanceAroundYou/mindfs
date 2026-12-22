@@ -37,12 +37,6 @@ func TestOverviewProjectionKeepsBoardFieldsAndDropsPromptBodies(t *testing.T) {
 		WorktreeBuilt:      true,
 		WorktreePath:       "/tmp/worktree/task_9",
 		WorktreeMissing:    false,
-		AuxFlags: kanban.TaskAuxFlags{
-			AskUserWaiting: true,
-			HasPlan:        true,
-			HasTodos:       true,
-			SessionError:   `{"message":"transport is closed"}`,
-		},
 	}
 
 	raw, err := json.Marshal(projectOverviewTask(task))
@@ -103,13 +97,9 @@ func TestOverviewProjectionKeepsBoardFieldsAndDropsPromptBodies(t *testing.T) {
 		t.Fatalf("worktree_built 丢了值：%v", got["worktree_built"])
 	}
 
-	// ⑤ aux_flags 必须在：它是卡片徽标的来源。
-	auxFlags, ok := got["aux_flags"].(map[string]any)
-	if !ok {
-		t.Fatalf("aux_flags 必须在：%v", got["aux_flags"])
+	// ⑤ aux_flags 已退役（G-WTQ）：worker ask 走 PendingAsks、错误走 last_error，
+	//    任务行不再存辅助徽标。响应里出现它 = 有人把投影改回了旧形状。
+	if _, ok := got["aux_flags"]; ok {
+		t.Fatalf("aux_flags 不该出现在 overview 响应里：%s", raw)
 	}
-	if auxFlags["has_plan"] != true || auxFlags["has_todos"] != true {
-		t.Fatalf("aux_flags 丢了值：%v", auxFlags)
-	}
-
 }

@@ -78,12 +78,12 @@ func (s *ActivityService) prepareUserTurn(ctx context.Context, task Task, supers
 	return nil
 }
 
-// beginWorkflowRun 落一个 WorkflowRun 并把它挂到占位回复上。
+// beginRunflow 落一个 Runflow 并把它挂到占位回复上。
 //
 // Run 创建失败不向上抛：用户留言已经落库，把失败写回 Agent 回复（status=failed
 // + error summary）比让整条留言消失更符合对话模型。真正的输入错误（空留言、
 // 非法 choice）在调用方已经提前拒绝。
-func (s *ActivityService) beginWorkflowRun(
+func (s *ActivityService) beginRunflow(
 	ctx context.Context,
 	task Task,
 	userInput string,
@@ -120,7 +120,7 @@ func (s *ActivityService) beginWorkflowRun(
 		return s.beginBuiltInRun(ctx, task, userInput, userActivityID, agentAct, CommentWorkflowChoiceDisabled, selection)
 	}
 	if err == nil {
-		_, err = s.persistWorkflowRun(ctx, task, version, userActivityID, agentAct, "")
+		_, err = s.persistRunflow(ctx, task, version, userActivityID, agentAct, "", "")
 	}
 	if err != nil {
 		s.failActivity(ctx, agentAct, err)
@@ -128,9 +128,9 @@ func (s *ActivityService) beginWorkflowRun(
 	return agentAct, nil
 }
 
-// beginWorkflowRunVersion 是 route 的 run_workflow：版本已由决策指定（或已
+// beginRunflowVersion 是 route 的 run_workflow：版本已由决策指定（或已
 // 解析成最新版），不再经过 recommender 重新挑 workflow。
-func (s *ActivityService) beginWorkflowRunVersion(
+func (s *ActivityService) beginRunflowVersion(
 	ctx context.Context,
 	task Task,
 	version WorkflowVersion,
@@ -145,24 +145,28 @@ func (s *ActivityService) beginWorkflowRunVersion(
 	if guardErr := s.prepareUserTurn(ctx, task, true, agentAct); guardErr != nil {
 		return agentAct, nil
 	}
-	if _, err := s.persistWorkflowRun(ctx, task, version, userActivityID, agentAct, sessionMode); err != nil {
+	if _, err := s.persistRunflow(ctx, task, version, userActivityID, agentAct, sessionMode, ""); err != nil {
 		s.failActivity(ctx, agentAct, err)
 	}
 	return agentAct, nil
 }
 
-// persistWorkflowRun creates the data-plane run, links it to the agent activity,
+// persistRunflow creates the data-plane run, links it to the agent activity,
 // and (when an executor is wired) starts asynchronous execution.
 //
-// sessionMode 只影响 Run 的共享会话（session_reuse_policy=run）：continue 时
+// sessionMode 只影响 Run 的共享会话（session_strategy=run）：continue 时
 // 先绑定任务最近实际在用的会话，new/空则留空，由第一个节点惰性建新会话。
-func (s *ActivityService) persistWorkflowRun(ctx context.Context, task Task, version WorkflowVersion, userActivityID string, agentAct *TaskActivity, sessionMode string) (*WorkflowRun, error) {
+//
+// runID 为空时随机生成（旧调用方）；结构化启动传入确定性 ID（routeLaunchRunID）。
+// agentAct 为 nil 时不写活动行链接与广播（G-WTQ 退役：新运行时没有占位行）。
+func (s *ActivityService) persistRunflow(ctx context.Context, task Task, version WorkflowVersion, userActivityID string, agentAct *TaskActivity, sessionMode string, runID string) (*Runflow, error) {
 	if s.tasks == nil {
 		return nil, errors.New("task store unavailable")
 	}
-	run := &WorkflowRun{
-		ID:             newRunID(),
+	run := &Runflow{
+		ID:             pickRunID(runID),
 		TaskID:         task.ID,
+		WorkflowID:     version.WorkflowID,
 		Version:        version.Version,
 		Revision:       1,
 		Graph:          cloneGraph(version.Graph),
@@ -202,7 +206,7 @@ func (s *ActivityService) persistWorkflowRun(ctx context.Context, task Task, ver
 		}
 	}
 	if strings.TrimSpace(input) == "" {
-		input = WorkflowPromptValues(ctx, s.tasks, &WorkflowRun{TaskID: task.ID}, task)["previous_input"]
+		input = WorkflowPromptValues(ctx, s.tasks, &Runflow{TaskID: task.ID}, task)["previous_input"]
 	}
 	overrides := map[string]string{
 		"project_path":  s.tasks.root.RootPath,
@@ -216,51 +220,62 @@ func (s *ActivityService) persistWorkflowRun(ctx context.Context, task Task, ver
 		return nil, err
 	}
 	run.Graph = BindWorkflowParameters(version.Graph, version.Parameters, overrides)
-	if err := s.tasks.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
+	if err := s.tasks.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		return nil, err
 	}
-	if err := s.activities.SetWorkflowLink(ctx, agentAct.ID, run.ID, version.Version); err != nil {
-		return nil, err
+	activityID := ""
+	if agentAct != nil {
+		if err := s.activities.SetWorkflowLink(ctx, agentAct.ID, run.ID, version.Version); err != nil {
+			return nil, err
+		}
+		agentAct.RunID = run.ID
+		agentAct.WorkflowVersionID = version.Version
+		s.broadcastUpdated(agentAct, map[string]any{
+			"runflow_id":          run.ID,
+			"workflow_version_id": version.Version,
+		})
+		activityID = agentAct.ID
 	}
-	agentAct.RunID = run.ID
-	agentAct.WorkflowVersionID = version.Version
-	s.broadcastUpdated(agentAct, map[string]any{
-		"run_id":              run.ID,
-		"workflow_version_id": version.Version,
-	})
 	if s.executor != nil {
 		// The HTTP request returns before the run finishes; the turn is detached
 		// from the response writer but still tracked for test/shutdown waits.
 		s.runTurn(ctx, func(ctx context.Context) {
-			s.executeWorkflowRun(ctx, task, run, agentAct.ID)
+			s.executeRunflow(ctx, task, run, activityID)
 		})
 	}
 	return run, nil
 }
 
-// executeWorkflowRun 只负责把占位回复推进到 running 并唤醒运行层。
+// executeRunflow 只负责把占位回复推进到 running 并唤醒运行层。
 // 终态不在这里写：唤醒是异步的，运行层会在真正结算时回写
 // （Service.settleWorkflowReply），审批后继续跑也走同一条回写路径。
-func (s *ActivityService) executeWorkflowRun(ctx context.Context, task Task, run *WorkflowRun, activityID string) {
+//
+// activityID 为空（结构化启动，G-WTQ 退役后无占位行）时跳过活动行状态门与
+// 广播；Run 的取消/结算判定由执行器自身负责。
+func (s *ActivityService) executeRunflow(ctx context.Context, task Task, run *Runflow, activityID string) {
 	if s == nil || s.executor == nil {
 		return
 	}
-	// 结算可能先于启动 goroutine 落库；running 不能覆盖终态，否则重连后
-	// 这条回复会一直停在「执行中」。
-	started, err := s.activities.MarkRunningIfActive(ctx, activityID)
-	if err != nil {
-		// 状态读写在 SQLite 锁竞争下可能短暂失败；启动本身不能被它挡住。
-		_ = s.activities.UpdateStatus(ctx, activityID, ActivityStatusRunning, nil)
-		started = true
-	}
-	if !started {
-		return
+	if strings.TrimSpace(activityID) != "" {
+		// 结算可能先于启动 goroutine 落库；running 不能覆盖终态，否则重连后
+		// 这条回复会一直停在「执行中」。
+		started, err := s.activities.MarkRunningIfActive(ctx, activityID)
+		if err != nil {
+			// 状态读写在 SQLite 锁竞争下可能短暂失败；启动本身不能被它挡住。
+			_ = s.activities.UpdateStatus(ctx, activityID, ActivityStatusRunning, nil)
+			started = true
+		}
+		if !started {
+			return
+		}
 	}
 	// 回合已经进入执行（Router 决策、等待首个节点都算），任务头不能还写待开始。
 	s.markTurnTaskRunning(ctx, task.ID)
-	s.broadcastUpdatedByID(ctx, activityID, map[string]any{"status": ActivityStatusRunning})
+	if strings.TrimSpace(activityID) != "" {
+		s.broadcastUpdatedByID(ctx, activityID, map[string]any{"status": ActivityStatusRunning})
+	}
 
 	if err := s.executor.ExecuteActivityWorkflow(ctx, task, run); err != nil {
-		_ = s.OnWorkflowRunFailed(ctx, run.ID, err.Error())
+		_ = s.OnRunflowFailed(ctx, run.ID, err.Error())
 	}
 }

@@ -17,19 +17,16 @@ func (s *AppContext) ClearTaskAuxFlagsForSession(rootID, sessionKey string) {
 	// 新一轮的用户消息已经在路上 ⇒ 上一轮的"等你回答"作废（这条入口覆盖的正是
 	// 用户在输入框直接回一句的情形：那时不一定有 tool_update complete 事件）。
 	s.GetSessionStreamHub().MarkSessionAwaiting(rootID, sessionKey, "", false)
-	s.updateTaskAuxFlagsForSession(rootID, sessionKey, kanban.TaskAuxFlagsPatch{
-		AskUserWaiting: &no,
-		HasPlan:        &no,
-		HasTodos:       &no,
-		HasTask:        &no,
-		SessionError:   &empty,
-	}, "aux_flags_cleared")
+	// 任务行只清错误（G-WTQ：aux 徽标旗退役，last_error 是唯一错误字段）。
+	// 为什么任务行也要清：turn_settled 只在失败时写，成功后任务上的旧错误会一直
+	// 挂到下一次失败才被覆盖。用户这一轮开口 = 旧错误已被新指令取代。
+	s.updateTaskLastErrorForSession(rootID, sessionKey, "")
 	s.updateSessionAuxFlags(rootID, sessionKey, session.SessionAuxFlagsPatch{
 		AskUserWaiting: &no,
 		HasPlan:        &no,
 		HasTodos:       &no,
 		HasTask:        &no,
-		SessionError:   &empty,
+		LastError:      &empty,
 	})
 }
 
@@ -38,11 +35,9 @@ func (s *AppContext) UpdateTaskSessionErrorForSession(rootID, sessionKey, messag
 	if trimmed == "" {
 		return
 	}
-	s.updateTaskAuxFlagsForSession(rootID, sessionKey, kanban.TaskAuxFlagsPatch{
-		SessionError: &trimmed,
-	}, "agent_session_error")
+	s.updateTaskLastErrorForSession(rootID, sessionKey, trimmed)
 	s.updateSessionAuxFlags(rootID, sessionKey, session.SessionAuxFlagsPatch{
-		SessionError: &trimmed,
+		LastError: &trimmed,
 	})
 }
 
@@ -55,6 +50,10 @@ func (s *AppContext) UpdateTaskSessionErrorForSession(rootID, sessionKey, messag
 //   - 正常 done 幂等；
 //   - 调用方用 defer 保证 panic/提前 return 也必达 —— 这正是「灯不灭」的根治点。
 func (s *AppContext) EndSessionTurn(rootID, sessionKey, requestID string, turnID string) {
+	s.endSessionTurn(rootID, sessionKey, requestID, turnID, nil)
+}
+
+func (s *AppContext) endSessionTurn(rootID, sessionKey, requestID, turnID string, owner *kanban.RunflowNode) {
 	hub := s.GetSessionStreamHub()
 	// 身份不匹配 ⇒ 这是别的回合的迟到/重复 done：整条丢弃。
 	// 如果在此时仍广播 session.done 帧，前端会按 key 清掉**新轮**的灯（灯不亮）。
@@ -72,7 +71,7 @@ func (s *AppContext) EndSessionTurn(rootID, sessionKey, requestID string, turnID
 		hub.RecordCompletion(pending, sessionKey)
 		// 会话回合结算：让 Router 知道「任务绑定的某个会话刚走完一轮」。没有这一步，
 		// 用户在任务详情里推进的会话在 Router 眼里根本不存在（线上 #68）。
-		s.settleSessionTurnForRouter(rootID, sessionKey, turnID, pending)
+		s.settleSessionTurnForRouter(rootID, sessionKey, turnID, pending, owner)
 	}
 	// 输出水位随回合结束清零：下一轮从零算起，别拿上一轮的产出时刻当这一轮的进展。
 	s.clearSessionTurnWatermark(rootID, sessionKey)
@@ -108,7 +107,7 @@ func (s *AppContext) EndSessionTurn(rootID, sessionKey, requestID string, turnID
 // 都会经过它，所以「三种回合各产一条」是结构性保证，而不是靠调用方自觉。
 // 不是任务会话时 SettleSessionTurn 自己返回 false；本条链路只记日志，绝不因为
 // Router 账本写不进去而拖住回合收尾。
-func (s *AppContext) settleSessionTurnForRouter(rootID, sessionKey, turnID string, pending PendingSessionSnapshot) {
+func (s *AppContext) settleSessionTurnForRouter(rootID, sessionKey, turnID string, pending PendingSessionSnapshot, owner *kanban.RunflowNode) {
 	if s == nil {
 		return
 	}
@@ -124,6 +123,7 @@ func (s *AppContext) settleSessionTurnForRouter(rootID, sessionKey, turnID strin
 		excerpt = pending.Summary
 	}
 	inserted, err := svc.SettleSessionTurn(ctx, rootID, kanban.TurnSettledInput{
+		Owner:      owner,
 		SessionKey: sessionKey,
 		TurnID:     turnID,
 		Excerpt:    excerpt,
@@ -155,7 +155,7 @@ func (s *AppContext) sessionTurnError(rootID, sessionKey string) string {
 	if err != nil || sess == nil {
 		return ""
 	}
-	return strings.TrimSpace(sess.Aux.SessionError)
+	return strings.TrimSpace(sess.Aux.LastError)
 }
 
 // noteSessionTurnOutput 记一帧输出到会话回合的输出水位（W3-1，见
@@ -185,11 +185,11 @@ func (s *AppContext) clearSessionTurnWatermark(rootID, sessionKey string) {
 }
 
 // updateSessionAwaitingFromEvent 把 ask_user 的生命周期镜像进 StreamHub（会话级的
-// "等你回答"）。
+// "等你回答"）。任务行不经这里：worker ask 的真值源是 pending_asks（G-WTQ 前
+// 还写看板任务的 aux 旗，随 TaskAuxFlags 一起退役）。
 //
-// 与 updateTaskAuxFlagsFromEvent 落点不同是有意的：那个写的是**看板任务**的 aux 标记
-// （只有任务卡读得到，且要求会话挂了任务），这里写的是**会话**的，喂前端空心灯。
-// 两条都留 —— 任务卡问的是"这个任务的流水卡在哪一步"，会话灯问的是"这条会话在等谁"。
+// 会话行喂前端空心灯 —— 任务卡问的是"这个任务的流水卡在哪一步"，会话灯问的是
+// "这条会话在等谁"，两者本来就是两条通道。
 func (s *AppContext) updateSessionAwaitingFromEvent(rootID, sessionKey string, event *StreamEvent) {
 	if s == nil {
 		return
@@ -207,20 +207,13 @@ func (s *AppContext) updateTaskAuxFlagsFromEvent(rootID, sessionKey string, even
 	}
 	if _, awaiting, ok := askUserStreamEvent(event); ok {
 		value := awaiting
-		eventType := "aux_ask_user_waiting"
-		if !awaiting {
-			eventType = "aux_ask_user_answered"
-		}
-		patch := kanban.TaskAuxFlagsPatch{AskUserWaiting: &value}
-		s.updateTaskAuxFlagsForSession(rootID, sessionKey, patch, eventType)
-		// 会话行也必须镜像。任务行那条有 sess.TaskID 守卫（普通聊天会话根本写不进去），
-		// 而名字上方的问号徽标（SessionCardTopBadges）读的正是会话行的 aux_flags ——
-		// 少这一行，`ask_user_waiting` 只有清位没有置位，徽标永远不亮（2026-10-19 修）。
-		s.updateSessionAuxFlagsFromTaskPatch(rootID, sessionKey, patch)
+		// 会话行也必须镜像。问号徽标（SessionCardTopBadges）读的正是会话行的
+		// aux_flags —— 少这一行，`ask_user_waiting` 只有清位没有置位，徽标
+		// 永远不亮（2026-10-19 修）。
+		s.updateSessionAuxFlagsFromTaskPatch(rootID, sessionKey, session.SessionAuxFlagsPatch{AskUserWaiting: &value})
 		return
 	}
-	patch := kanban.TaskAuxFlagsPatch{}
-	eventType := ""
+	patch := session.SessionAuxFlagsPatch{}
 	switch event.Type {
 	case string(agenttypes.EventTypeToolCall):
 		toolCall, ok := event.Data.(agenttypes.ToolCall)
@@ -231,26 +224,25 @@ func (s *AppContext) updateTaskAuxFlagsFromEvent(rootID, sessionKey string, even
 		case agenttypes.ToolKindTask:
 			value := true
 			patch.HasTask = &value
-			eventType = "aux_task_seen"
 		default:
 			return
 		}
 	case string(agenttypes.EventTypePlanUpdate):
 		value := true
 		patch.HasPlan = &value
-		eventType = "aux_plan_seen"
 	case string(agenttypes.EventTypeTodoUpdate):
 		value := true
 		patch.HasTodos = &value
-		eventType = "aux_todos_seen"
 	default:
 		return
 	}
-	s.updateTaskAuxFlagsForSession(rootID, sessionKey, patch, eventType)
 	s.updateSessionAuxFlagsFromTaskPatch(rootID, sessionKey, patch)
 }
 
-func (s *AppContext) updateTaskAuxFlagsForSession(rootID, sessionKey string, patch kanban.TaskAuxFlagsPatch, eventType string) {
+// updateTaskLastErrorForSession 写会话挂的任务的唯一错误字段（G-WTQ：原
+// updateTaskAuxFlagsForSession 的 SessionError 通道）。空串 = 清除。
+// 不经过 kanban.TaskStore：usecase 禁直调别域存储（layering.md）。
+func (s *AppContext) updateTaskLastErrorForSession(rootID, sessionKey, lastError string) {
 	if s == nil {
 		return
 	}
@@ -266,8 +258,8 @@ func (s *AppContext) updateTaskAuxFlagsForSession(rootID, sessionKey string, pat
 	if err != nil {
 		return
 	}
-	if _, err := svc.UpdateTaskAuxFlags(context.Background(), rootID, sess.TaskID, patch, eventType); err != nil {
-		log.Printf("[kanban] task.aux_flags.update.error root=%s task=%s session=%s err=%v", rootID, sess.TaskID, sessionKey, err)
+	if _, err := svc.UpdateTaskLastError(context.Background(), rootID, sess.TaskID, lastError); err != nil {
+		log.Printf("[kanban] task.last_error.update.error root=%s task=%s session=%s err=%v", rootID, sess.TaskID, sessionKey, err)
 	}
 }
 
@@ -306,15 +298,9 @@ func (s *AppContext) clearSessionAskUserWaiting(rootID, sessionKey string) {
 	s.updateSessionAuxFlags(rootID, sessionKey, session.SessionAuxFlagsPatch{AskUserWaiting: &no})
 }
 
-// updateSessionAuxFlagsFromTaskPatch 把任务行 patch 同语义镜像到会话行。
-// 字段与 kanban.TaskAuxFlagsPatch 一一对应（同名同义），调用点与
-// updateTaskAuxFlagsForSession 并列，不改任务行语义。
-func (s *AppContext) updateSessionAuxFlagsFromTaskPatch(rootID, sessionKey string, patch kanban.TaskAuxFlagsPatch) {
-	s.updateSessionAuxFlags(rootID, sessionKey, session.SessionAuxFlagsPatch{
-		AskUserWaiting: patch.AskUserWaiting,
-		HasPlan:        patch.HasPlan,
-		HasTodos:       patch.HasTodos,
-		HasTask:        patch.HasTask,
-		SessionError:   patch.SessionError,
-	})
+// updateSessionAuxFlagsFromTaskPatch 把会话行的内容徽标 patch 落盘并广播。
+// 任务行侧的对应写入已随 TaskAuxFlags 退役（G-WTQ）：worker ask 的真值源是
+// pending_asks，任务错误只剩 last_error（见 updateTaskLastErrorForSession）。
+func (s *AppContext) updateSessionAuxFlagsFromTaskPatch(rootID, sessionKey string, patch session.SessionAuxFlagsPatch) {
+	s.updateSessionAuxFlags(rootID, sessionKey, patch)
 }

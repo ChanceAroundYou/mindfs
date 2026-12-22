@@ -11,6 +11,7 @@ import (
 
 // seedLegacyStageTask 直接写冻结列，模拟迁移前的历史任务。
 // 生产写入路径已经完全不再碰这些列，所以这里也不经过 insertTask。
+// aux 徽标列已随 G-WTQ 退役，不在模拟范围内。
 func seedLegacyStageTask(t *testing.T, store *TaskStore, taskID string, status string, stages []legacyStageTemplate, runs []legacyStageRun) {
 	t.Helper()
 	ctx := context.Background()
@@ -19,7 +20,7 @@ func seedLegacyStageTask(t *testing.T, store *TaskStore, taskID string, status s
 	if err != nil {
 		t.Fatalf("marshal stages: %v", err)
 	}
-	if _, err := store.db.ExecContext(ctx, `INSERT INTO tasks (id, task_number, root_id, task_template_id, task_template_name, template_snapshot_json, create_worktree, worktree_branch_mode, worktree_branch, current_stage_index, status, main_session_key, worktree_root_id, worktree_path, worktree_built, aux_ask_user_waiting, aux_has_plan, aux_has_todos, aux_has_task, aux_session_error, labels_json, created_at, updated_at, completed_at, name, task_stages_json, task_type) VALUES (?, 1, ?, '', '', '', 0, '', '', 0, ?, '', '', '', 0, 0, 0, 0, 0, '', '[]', ?, ?, ?, '历史任务', ?, 'stage')`,
+	if _, err := store.db.ExecContext(ctx, `INSERT INTO tasks (id, task_number, root_id, task_template_id, task_template_name, template_snapshot_json, create_worktree, worktree_branch_mode, worktree_branch, current_stage_index, status, main_session_key, worktree_root_id, worktree_path, worktree_built, labels_json, created_at, updated_at, completed_at, name, task_stages_json, task_type) VALUES (?, 1, ?, '', '', '', 0, '', '', 0, ?, '', '', '', 0, '[]', ?, ?, ?, '历史任务', ?, 'stage')`,
 		taskID, store.root.ID, status, now.Format(time.RFC3339Nano), now.Add(2*time.Hour).Format(time.RFC3339Nano), now.Add(2*time.Hour).Format(time.RFC3339Nano), string(stagesJSON)); err != nil {
 		t.Fatalf("insert legacy task: %v", err)
 	}
@@ -64,7 +65,7 @@ func TestConvertStagesToConversationBuildsActivitiesAndRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("convert: %v", err)
 	}
-	if stats.TasksConverted != 1 || stats.ActivitiesCreated != 2 || stats.RunsCreated != 1 || stats.NodeRunsCreated != 2 {
+	if stats.TasksConverted != 1 || stats.ActivitiesCreated != 2 || stats.RunsCreated != 1 || stats.RunflowNodesCreated != 2 {
 		t.Fatalf("stats = %+v", stats)
 	}
 
@@ -106,12 +107,12 @@ func TestConvertStagesToConversationBuildsActivitiesAndRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("TaskEngine: %v", err)
 	}
-	if engine.Engine != EngineWorkflow || engine.WorkflowRunID == "" {
+	if engine.Engine != EngineWorkflow || engine.RunflowID == "" {
 		t.Fatalf("engine = %+v", engine)
 	}
-	run, err := store.WorkflowRunForTask(ctx, task.ID)
+	run, err := store.RunflowForTask(ctx, task.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunForTask: %v", err)
+		t.Fatalf("RunflowForTask: %v", err)
 	}
 	if run.TriggeredBy != WorkflowTriggeredByLegacyImport || run.ActivityID != activities[0].ID {
 		t.Fatalf("run provenance = %q/%q", run.TriggeredBy, run.ActivityID)
@@ -119,12 +120,12 @@ func TestConvertStagesToConversationBuildsActivitiesAndRun(t *testing.T) {
 	if ProjectStatusFromRun(run) != StatusSuccess {
 		t.Fatalf("projected status = %q, want success", ProjectStatusFromRun(run))
 	}
-	nodeRuns, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	runflowNodes, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowNodeRuns: %v", err)
+		t.Fatalf("ListRunflowNodes: %v", err)
 	}
-	if len(nodeRuns) != 2 || nodeRuns[0].Status != NodeRunSuccess || nodeRuns[1].Status != NodeRunSuccess {
-		t.Fatalf("node runs = %+v", nodeRuns)
+	if len(runflowNodes) != 2 || runflowNodes[0].Status != RunflowNodeSuccess || runflowNodes[1].Status != RunflowNodeSuccess {
+		t.Fatalf("node runs = %+v", runflowNodes)
 	}
 
 	var backedUp int
@@ -210,11 +211,11 @@ func TestLegacyImportRunDoesNotBlockNewRunOrRecovery(t *testing.T) {
 		{ID: "sr-wait-0", StageIndex: 0, StageName: "任务输入", Role: RoleUser, Status: legacyStageStatusSuccess, Input: "继续"},
 		{ID: "sr-wait-1", StageIndex: 1, StageName: "方案", Role: RoleAgent, Status: legacyStageStatusRunning, SessionKey: "sess-running"},
 	}
-	seedLegacyStageTask(t, store, "task-history-running", StatusWaitingUser, stages, runs)
+	seedLegacyStageTask(t, store, "task-history-running", "waiting_user", stages, runs)
 	if _, err := ConvertStagesToConversation(ctx, store.db, StageConversionOptions{SkipLogFile: true}); err != nil {
 		t.Fatalf("convert: %v", err)
 	}
-	legacyRun, err := store.WorkflowRunForTask(ctx, "task-history-running")
+	legacyRun, err := store.RunflowForTask(ctx, "task-history-running")
 	if err != nil {
 		t.Fatalf("legacy run: %v", err)
 	}
@@ -223,22 +224,22 @@ func TestLegacyImportRunDoesNotBlockNewRunOrRecovery(t *testing.T) {
 	}
 
 	// 1) 启动对账跳过 legacy_import：运行中的节点不得被改成 unknown/queued。
-	if _, err := (&Service{}).recoverWorkflowRunsOnStartup(ctx, root.ID, store, nil); err != nil {
+	if _, err := (&Service{}).recoverRunflowsOnStartup(ctx, root.ID, store, nil); err != nil {
 		t.Fatalf("recover: %v", err)
 	}
-	node, err := store.WorkflowNodeRunByKey(ctx, legacyRun.ID, "stage-1", "", 0, 1)
+	node, err := store.RunflowNodeByKey(ctx, legacyRun.ID, "stage-1", "", 0)
 	if err != nil {
 		t.Fatalf("legacy node run: %v", err)
 	}
-	if node.Status != NodeRunRunning {
+	if node.Status != RunflowNodeRunning {
 		t.Fatalf("legacy node status = %q, want running untouched", node.Status)
 	}
 
 	// 2) 用户新留言可以建新 Run，不被非终态的 legacy_import Run 挡住。
-	replacement := &WorkflowRun{ID: "run-new-after-legacy", TaskID: "task-history-running", Revision: 1,
+	replacement := &Runflow{ID: "run-new-after-legacy", TaskID: "task-history-running", Revision: 1,
 		Graph:       WorkflowDefinition{Nodes: []WorkflowNode{{ID: "n", Kind: NodeKindAgent}}},
 		TriggeredBy: WorkflowTriggeredByUser}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, replacement); err != nil {
+	if err := store.CreateRunflowAndSetEngine(ctx, replacement); err != nil {
 		t.Fatalf("new run after legacy import: %v", err)
 	}
 }

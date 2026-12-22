@@ -207,36 +207,35 @@ func (s *Service) SweepStaleCompletionVerifications(ctx context.Context) int {
 		}
 	}
 	if total > 0 {
-		log.Printf("[completion-verifier] watchdog settled=%d", total)
+		kanbanLogDebugf("[completion-verifier] watchdog settled=%d", total)
 	}
 	return total
 }
 
-// noteCompletionSystemRow 写一条确定性系统行：同一条决策重放不会多出一条。
+// noteCompletionSystemRow 落一条确定性的完成系统通知：同一条决策重放不会多出
+// 一条（AddEventOnce 按事件 ID 去重）。
+//
+// G-WTQ 退役：通知不再写 task_activities 活动行 —— 结构化真值是 task_events
+// （notice_id 保留原确定性 ID，severity/class 随载荷留档），看板刷新走
+// task.updated。旧库里的历史活动行只读兼容，不在这里续写。
 func (s *Service) noteCompletionSystemRow(ctx context.Context, store *TaskStore, task Task, id, body, decisionID, severity, class string) {
-	row := &TaskActivity{
-		ID:               id,
-		TaskID:           task.ID,
-		Type:             ActivityTypeAttention,
-		Author:           "system",
-		Role:             "system",
-		Status:           ActivityStatusCompleted,
-		Severity:         severity,
-		Class:            class,
-		Body:             body,
-		RouterDecisionID: decisionID,
-	}
-	created, err := NewActivityStore(store.db).InsertOrIgnore(ctx, row)
+	created, err := store.AddEventOnce(ctx, TaskEvent{
+		ID:        id,
+		TaskID:    task.ID,
+		Type:      TaskEventCompletionNotice,
+		Payload:   eventPayload(map[string]any{"notice_id": id, "body": body, "decision_id": decisionID, "severity": severity, "class": class}),
+		CreatedAt: time.Now().UTC(),
+	})
 	if err != nil {
-		// 这条写入失败以前是完全静默的：复核在超时 ctx 上写「不可用」系统行，
+		// 这条写入失败以前是完全静默的：复核在超时 ctx 上写「不可用」通知，
 		// SQL 拿到 context canceled 后什么都没留下，日志里也查不到原因。
-		log.Printf("[completion-verifier] note row id=%s task=%s: %v", id, task.ID, err)
+		log.Printf("[completion-verifier] note event id=%s task=%s: %v", id, task.ID, err)
 		return
 	}
 	if !created {
 		return
 	}
-	s.broadcastWorkflowActivity(ctx, store, row, created, nil)
+	s.NotifyTaskCardChanged(ctx, task.RootID, task.ID)
 }
 
 func verifierSummary(summary string, findings []string) string {
@@ -257,7 +256,14 @@ const completionVerifierInstructions = `你是一个独立的完成度复核者�
 
 // latestUserMessageBody 取该任务最后一条用户留言：复核判断「做没做到」只能靠
 // 任务名与这句要求，不是靠任务名。
+//
+// 新运行时的真值是 router_decisions 触发载荷（留言不落 task_activities）；
+// 查不到才回落旧库的活动行 —— 那条路径只服务历史数据。
 func latestUserMessageBody(ctx context.Context, store *TaskStore, taskID string) string {
+	if record, ok := latestRouterUserMessage(ctx, store.db, taskID); ok {
+		return record.Body
+	}
+	// 兼容旧库（只读）：旧任务的用户留言仍在 task_activities。
 	items, err := NewActivityStore(store.db).ListIncludingHidden(ctx, taskID)
 	if err != nil {
 		return ""
@@ -273,7 +279,7 @@ func latestUserMessageBody(ctx context.Context, store *TaskStore, taskID string)
 }
 
 // completionVerifierPrompt 把任务、声明与缺口摊给复核者。
-func completionVerifierPrompt(task Task, run *WorkflowRun, report CompletionReport, summary, goal string) string {
+func completionVerifierPrompt(task Task, run *Runflow, report CompletionReport, summary, goal string) string {
 	var b strings.Builder
 	b.WriteString("请判断这个任务是否真的做完了。\n\n")
 	fmt.Fprintf(&b, "任务：%s\n", strings.TrimSpace(task.Name))

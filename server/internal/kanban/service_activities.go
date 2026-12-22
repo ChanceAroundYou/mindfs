@@ -30,13 +30,15 @@ func (s *Service) ActivityServiceForRoot(rootID string) (*ActivityService, error
 	svc.SetWorkflowRemote(s.WorkflowRemote)
 	s.mu.Lock()
 	broadcaster := s.activityBroadcaster
+	taskMessageBroadcaster := s.taskMessageBroadcaster
 	s.mu.Unlock()
 	svc.SetBroadcaster(broadcaster)
+	svc.SetTaskMessageBroadcaster(taskMessageBroadcaster)
 	svc.SetTurnTracker(&s.activityTurns)
 	svc.SetCardNotifier(s.cardNotifier)
 	// 提问卡的「出现 / 收口」要让看板立刻重拉任务卡（router ask 不写 aux 标志）。
 	svc.SetTaskCardNotifier(s.NotifyTaskCardChanged)
-	// 装配 WorkflowRun 执行端口：通过 Service.WakeWorkflowRun 触发实际执行
+	// 装配 Runflow 执行端口：通过 Service.WakeRunflow 触发实际执行
 	svc.SetWorkflowExecutor(s)
 	svc.SetWorktreeFinisher(s)
 	svc.SetSessionMaintainer(s.sessionMaintainer)
@@ -65,11 +67,12 @@ func (s *Service) ActivityServiceForRoot(rootID string) (*ActivityService, error
 	// 人工「终止」：打断主会话当前回合；终止标记挂在 Service 上，因为本函数每次
 	// 调用都新建实例，而写标记（HTTP 侧）与读标记（跑回合的实例）不是同一个。
 	svc.SetSessionTurnCanceller(s.sessionTurnCancellerFn())
-	svc.SetWorkflowCommentSteerer(s.workflowCommentSteererFn())
+	svc.SetNodeQuestionDeliverer(s)
 	svc.SetTurnTerminations(s.turnTerminationsRegistry())
 	// 巡检零变化去重（S5）：「这次说的和上次一样」要跨实例可见，同理挂 Service 上。
 	svc.SetInspectionDedupe(s.inspectionDedupeRegistry())
 	svc.SetApprovalCreator(s.ApprovalCreator())
+	svc.SetApprovalUserProvider(s.ApprovalUser)
 	config := s.RouterConfig()
 	id := strings.TrimSpace(config.LocalNodeID)
 	if id == "" {
@@ -80,8 +83,8 @@ func (s *Service) ActivityServiceForRoot(rootID string) (*ActivityService, error
 }
 
 // WaitActivityTurnsIdle 等所有由本 Service 派发的异步对话回合退出。
-// 只用于测试/停机收尾：先等回合（executeWorkflowRun）把 driver 装好，再
-// WaitWorkflowRunIdle 才有确定的等待对象，不会在 TempDir 拆掉后继续写库。
+// 只用于测试/停机收尾：先等回合（executeRunflow）把 driver 装好，再
+// WaitRunflowIdle 才有确定的等待对象，不会在 TempDir 拆掉后继续写库。
 func (s *Service) WaitActivityTurnsIdle(ctx context.Context) error {
 	if s == nil {
 		return nil
@@ -107,6 +110,17 @@ func (s *Service) SetActivityBroadcaster(b ActivityBroadcaster) {
 	}
 	s.mu.Lock()
 	s.activityBroadcaster = b
+	s.mu.Unlock()
+}
+
+// SetTaskMessageBroadcaster 装配任务消息的广播端口。装配期调用一次；
+// nil 表示不广播（单测/老装配行为不变）。
+func (s *Service) SetTaskMessageBroadcaster(b TaskMessageBroadcaster) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.taskMessageBroadcaster = b
 	s.mu.Unlock()
 }
 
@@ -240,15 +254,15 @@ func (s *Service) SetTaskMainSessionKey(ctx context.Context, rootID, taskID, key
 }
 
 // ExecuteActivityWorkflow implements ActivityWorkflowExecutor by triggering
-// the workflow runtime driver (WakeWorkflowRun). 它只说「开始」，结算由
+// the workflow runtime driver (WakeRunflow). 它只说「开始」，结算由
 // projectWorkflowTaskStatus → settleWorkflowReply 在真实终态时完成。
-func (s *Service) ExecuteActivityWorkflow(ctx context.Context, task Task, run *WorkflowRun) error {
-	return s.WakeWorkflowRun(ctx, task.RootID, task.ID, "activity_created")
+func (s *Service) ExecuteActivityWorkflow(ctx context.Context, task Task, run *Runflow) error {
+	return s.WakeRunflow(ctx, task.RootID, task.ID, "activity_created")
 }
 
 // updateWorkflowReplyProgress 把节点完成进度写到这一轮的 Agent 回复上
 // （"步骤 i/n: 名称"）。进度是提示性的：任何失败都静默，不能影响运行。
-func (s *Service) updateWorkflowReplyProgress(ctx context.Context, store *TaskStore, run *WorkflowRun, nodeID string) {
+func (s *Service) updateWorkflowReplyProgress(ctx context.Context, store *TaskStore, run *Runflow, nodeID string) {
 	if s == nil || store == nil || run == nil {
 		return
 	}
@@ -275,7 +289,7 @@ func (s *Service) updateWorkflowReplyProgress(ctx context.Context, store *TaskSt
 //
 // 触发点：任务状态投影（节点终态、HumanGate 之后的继续）与取消。只有任务
 // 进入终态或 waiting_user 时才落；运行中保持 running。
-func (s *Service) settleWorkflowReply(ctx context.Context, store *TaskStore, run *WorkflowRun) {
+func (s *Service) settleWorkflowReply(ctx context.Context, store *TaskStore, run *Runflow) {
 	if s == nil || store == nil || run == nil {
 		return
 	}
@@ -293,11 +307,14 @@ func (s *Service) settleWorkflowReply(ctx context.Context, store *TaskStore, run
 	// 判据与扫描共用 routerEventTerminalKind，写失败由下一次扫描补齐。
 	s.emitRunTerminalRouterEvent(ctx, store, run)
 	status, summary := workflowReplyOutcome(ctx, store, run)
+	// 显式取消整任务时，即使部分节点早已 success 或投影停在 pending，这轮
+	// 回复也属于操作员取消而不是成功结果。
+	if task.Status == StatusCancelled {
+		status, summary = ActivityStatusCancelled, workflowReplyReason(ctx, store, run)
+	}
 	if status == "" {
 		return
 	}
-	// 收尾 Runflow 的结算钩子：节点产出对完成标记、触发清场或落失败（Task 9）。
-	s.maybeCompleteFinishTurn(ctx, store, run, status)
 	// Router 已经用 purpose=summary 接管了这一行：它的正文就是转述，结算只推进
 	// 状态，不再写兜底、也不再把节点原文带回来。
 	if current, loadErr := activities.Get(ctx, activity.ID); loadErr == nil && current.Purpose == "summary" {
@@ -373,7 +390,7 @@ func (s *Service) backfillWorkflowReplySummaries(ctx context.Context, store *Tas
 		if strings.TrimSpace(activity.RunID) == "" {
 			continue
 		}
-		run, err := store.WorkflowRunByID(ctx, activity.RunID)
+		run, err := store.RunflowByID(ctx, activity.RunID)
 		if err != nil || run == nil {
 			continue
 		}
@@ -387,7 +404,7 @@ func (s *Service) resumeWorkflowReply(ctx context.Context, store *TaskStore, tas
 	if s == nil || store == nil {
 		return
 	}
-	run, found, err := s.workflowRunForTask(ctx, store, taskID)
+	run, found, err := s.runflowForTask(ctx, store, taskID)
 	if err != nil || !found || run == nil {
 		return
 	}
@@ -408,22 +425,23 @@ func (s *Service) resumeWorkflowReply(ctx context.Context, store *TaskStore, tas
 
 // workflowReplyOutcome maps the **run's** projection to the reply the Router
 // shows the user. 用 Run 而不是任务状态，是因为成功的一轮会把任务停在
-// waiting_user（待审核）：如果看任务状态，成功的回复会被写成 waiting_user，
+// pending（待人处理）：如果看任务状态，成功的回复会被写成 pending，
 // 用户永远看不到这一轮的结果。
 //
-// waiting_user 表示这一轮没结束、在等人；它不是失败，审批后同一个 Run 会继续。
+// pending（停在等待上）表示这一轮没结束、在等人；它不是失败，回答后同一个
+// Run 会继续。活动域的 waiting_user 是消息状态，不在任务状态收敛范围内。
 //
 // 这里只写「内容」，不写「壳」：状态徽标与占位文案由前端按 locale 渲染，
 // 后端硬编码中文会让英文界面出现中英混排。
-func workflowReplyOutcome(ctx context.Context, store *TaskStore, run *WorkflowRun) (string, string) {
+func workflowReplyOutcome(ctx context.Context, store *TaskStore, run *Runflow) (string, string) {
 	switch ProjectStatusFromRun(run) {
 	case StatusSuccess:
 		return ActivityStatusCompleted, workflowReplySummary(ctx, store, run)
-	case StatusFail:
+	case runflowStateFailed:
 		return ActivityStatusFailed, workflowReplyReason(ctx, store, run)
 	case StatusCancelled:
 		return ActivityStatusCancelled, workflowReplyReason(ctx, store, run)
-	case StatusWaitingUser:
+	case StatusPending:
 		return ActivityStatusWaitingUser, workflowReplyReason(ctx, store, run)
 	default:
 		return "", ""
@@ -434,25 +452,25 @@ func workflowReplyOutcome(ctx context.Context, store *TaskStore, run *WorkflowRu
 // 没有 Agent 产出就退回任意成功节点。条件/通知节点排在 Agent 后面很常见，
 // 它们的输出是路由与簿记（{"route":"pass"}），不是用户要的结果。
 // 绝不把 output 原样 JSON 出来当回复：那是节点之间的数据契约。
-func workflowReplySummary(ctx context.Context, store *TaskStore, run *WorkflowRun) string {
-	runs, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+func workflowReplySummary(ctx context.Context, store *TaskStore, run *Runflow) string {
+	runs, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		return ""
 	}
 	kinds := workflowNodeKinds(run)
 	for i := len(runs) - 1; i >= 0; i-- {
-		if runs[i].Status != NodeRunSuccess || kinds[runs[i].NodeID] != NodeKindAgent {
+		if runs[i].Status != RunflowNodeSuccess || kinds[runs[i].NodeID] != NodeKindAgent {
 			continue
 		}
-		if summary := nodeRunOutputSummary(runs[i]); summary != "" {
+		if summary := runflowNodeOutputSummary(runs[i]); summary != "" {
 			return summary
 		}
 	}
 	for i := len(runs) - 1; i >= 0; i-- {
-		if runs[i].Status != NodeRunSuccess {
+		if runs[i].Status != RunflowNodeSuccess {
 			continue
 		}
-		if summary := nodeRunOutputSummary(runs[i]); summary != "" {
+		if summary := runflowNodeOutputSummary(runs[i]); summary != "" {
 			return summary
 		}
 	}
@@ -462,17 +480,17 @@ func workflowReplySummary(ctx context.Context, store *TaskStore, run *WorkflowRu
 // workflowNodeKinds 在 service_activities_node_kinds.go（500 行硬线拆分）。
 
 // workflowReplyReason 取最近一条非成功节点留下的可读原因（纯原因，不加前缀
-// 或冒号）。NodeRun 本身不存 reason 列；能读的是节点输出里的 reason/prompt/summary。
-func workflowReplyReason(ctx context.Context, store *TaskStore, run *WorkflowRun) string {
-	runs, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+// 或冒号）。RunflowNode 本身不存 reason 列；能读的是节点输出里的 reason/prompt/summary。
+func workflowReplyReason(ctx context.Context, store *TaskStore, run *Runflow) string {
+	runs, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		return ""
 	}
 	for i := len(runs) - 1; i >= 0; i-- {
-		if runs[i].Status == NodeRunSuccess || runs[i].Status == NodeRunQueued {
+		if runs[i].Status == RunflowNodeSuccess || (runs[i].Status == RunflowNodePending && runs[i].PendingReason == "") {
 			continue
 		}
-		if reason := nodeRunText(runs[i], "reason", "error", "prompt", "summary"); reason != "" {
+		if reason := runflowNodeText(runs[i], "reason", "error", "prompt", "summary"); reason != "" {
 			return reason
 		}
 	}

@@ -37,7 +37,7 @@ type RelayToken struct {
 
 // RelayTokenIssued 是唯一一次返回明文的地方。
 type RelayTokenIssued struct {
-	Token string     `json:"token"`
+	Token string `json:"token"`
 	RelayToken
 }
 

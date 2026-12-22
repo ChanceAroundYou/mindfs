@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -31,8 +32,12 @@ type apiFinishNode struct {
 	enterOnce sync.Once
 }
 
-func (f *apiFinishNode) EnsureWorkflowNodeSession(_ context.Context, _ kanban.WorkflowNodeExecution) (string, error) {
-	return "finish-session", nil
+func (f *apiFinishNode) EnsureWorkflowNodeSession(_ context.Context, exec kanban.WorkflowNodeExecution) (string, error) {
+	key := strings.TrimSpace(exec.BoundSessionKey)
+	if key == "" {
+		return "", errors.New("finish runner requires an existing bound session")
+	}
+	return key, nil
 }
 
 func (f *apiFinishNode) RunWorkflowNode(ctx context.Context, _ kanban.WorkflowNodeExecution) (kanban.WorkflowNodeResult, error) {
@@ -62,8 +67,21 @@ func (f *apiFinishNode) callCount() int {
 }
 
 // newBeginFinishHandler 建一套真 git 仓库 + 真 kanban service：主 checkout、
-// 一个已建好的 linked worktree、一张 waiting_user 的对话任务。
+// 一个已建好的 linked worktree、一张带已有执行会话的 waiting_user 对话任务。
+// 收尾直接复用任务原会话，不再新建收尾 Runflow/RunflowNode。
 func newBeginFinishHandler(t *testing.T, edit string) (http.Handler, *kanban.Service, fs.RootInfo, string) {
+	t.Helper()
+	return newBeginFinishHandlerWithSession(t, edit, true)
+}
+
+// newBeginFinishHandlerWithoutSession 用于验证 E06：原会话不可用时必须显式拒绝，
+// 不得静默新建会话或伪造成功。
+func newBeginFinishHandlerWithoutSession(t *testing.T, edit string) (http.Handler, *kanban.Service, fs.RootInfo, string) {
+	t.Helper()
+	return newBeginFinishHandlerWithSession(t, edit, false)
+}
+
+func newBeginFinishHandlerWithSession(t *testing.T, edit string, seedSession bool) (http.Handler, *kanban.Service, fs.RootInfo, string) {
 	t.Helper()
 	mainDir := t.TempDir()
 	gitForAPITest(t, mainDir, "init", "-q")
@@ -105,6 +123,11 @@ func newBeginFinishHandler(t *testing.T, edit string) (http.Handler, *kanban.Ser
 		gitForAPITest(t, wt, "commit", "-qm", "work")
 	}
 	parkWaitingUser(t, svc, root.ID, taskID)
+	if seedSession {
+		if err := svc.SetTaskMainSessionKey(context.Background(), root.ID, taskID, "finish-session"); err != nil {
+			t.Fatalf("SetTaskMainSessionKey: %v", err)
+		}
+	}
 	return (&HTTPHandler{AppContext: &AppContext{Kanban: svc}}).Routes(), svc, root, taskID
 }
 
@@ -116,7 +139,7 @@ func parkWaitingUser(t *testing.T, svc *kanban.Service, rootID, taskID string) {
 	if err != nil {
 		t.Fatalf("TaskStoreForRoot: %v", err)
 	}
-	if err := store.UpdateTaskStatus(context.Background(), taskID, kanban.StatusWaitingUser, false); err != nil {
+	if err := store.UpdateTaskStatus(context.Background(), taskID, kanban.StatusPending, false); err != nil {
 		t.Fatalf("UpdateTaskStatus: %v", err)
 	}
 }

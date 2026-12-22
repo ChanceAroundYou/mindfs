@@ -49,6 +49,11 @@ type RouterToolCallBlock struct {
 	Status string
 	Kind   string
 	Paths  []string
+	// Body 是工具入参的原始 JSON（api 层从块 Meta["input"] 透出）。会话型工具
+	// （router_message_user / router_answer_ask）的正文只在这里：task_activities
+	// 退役后，回复与问答的持久载体是块流本身。读取方按需解析，不解析不影响
+	// 其余字段。
+	Body string
 }
 
 type RouterToolCallReplayReader interface {
@@ -351,7 +356,7 @@ func (s *TaskStore) RouterSessionLastOutputAt(ctx context.Context, sessionKey st
 	err := s.db.QueryRowContext(ctx, `
 SELECT COALESCE((
 	SELECT stamp FROM (
-		SELECT last_output_at AS stamp FROM workflow_node_runs
+		SELECT last_output_at AS stamp FROM runflow_nodes
 		WHERE session_key = ? AND last_output_at != ''
 		UNION ALL
 		SELECT last_output_at AS stamp FROM task_activities
@@ -377,24 +382,24 @@ func (e *routerToolEnv) nodeReadSessionKey(ctx context.Context, nodeID string) (
 		return "", errors.New("no task for this turn")
 	}
 	taskID := e.brief.Task.ID
-	run, err := e.store.WorkflowRunForTask(ctx, taskID)
+	run, err := e.store.RunflowForTask(ctx, taskID)
 	if err != nil || run == nil {
 		return "", fmt.Errorf("node %s: the task has no current run", nodeID)
 	}
-	nodeRuns, err := e.store.ListWorkflowNodeRuns(ctx, run.ID)
+	runflowNodes, err := e.store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		return "", fmt.Errorf("list node runs: %w", err)
 	}
 	best, bestAt := "", time.Time{}
-	for _, nodeRun := range nodeRuns {
-		if nodeRun.NodeID != nodeID {
+	for _, runflowNode := range runflowNodes {
+		if runflowNode.NodeID != nodeID {
 			continue
 		}
-		if strings.TrimSpace(nodeRun.SessionKey) == "" {
+		if strings.TrimSpace(runflowNode.SessionKey) == "" {
 			continue
 		}
-		if best == "" || nodeRun.StartedAt.After(bestAt) {
-			best, bestAt = nodeRun.SessionKey, nodeRun.StartedAt
+		if best == "" || runflowNode.StartedAt.After(bestAt) {
+			best, bestAt = runflowNode.SessionKey, runflowNode.StartedAt
 		}
 	}
 	if best == "" {
@@ -408,16 +413,16 @@ func (e *routerToolEnv) defaultReadSessionKey(ctx context.Context, taskID string
 	if err != nil {
 		return "", fmt.Errorf("load task: %w", err)
 	}
-	if run, err := e.store.WorkflowRunForTask(ctx, taskID); err == nil && run != nil {
-		if nodeRuns, err := e.store.ListWorkflowNodeRuns(ctx, run.ID); err == nil {
+	if run, err := e.store.RunflowForTask(ctx, taskID); err == nil && run != nil {
+		if runflowNodes, err := e.store.ListRunflowNodes(ctx, run.ID); err == nil {
 			best, bestAt := "", time.Time{}
-			for _, nodeRun := range nodeRuns {
-				key := strings.TrimSpace(nodeRun.SessionKey)
+			for _, runflowNode := range runflowNodes {
+				key := strings.TrimSpace(runflowNode.SessionKey)
 				if key == "" {
 					continue
 				}
-				if best == "" || nodeRun.StartedAt.After(bestAt) {
-					best, bestAt = key, nodeRun.StartedAt
+				if best == "" || runflowNode.StartedAt.After(bestAt) {
+					best, bestAt = key, runflowNode.StartedAt
 				}
 			}
 			if best != "" {

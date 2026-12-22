@@ -1,5 +1,5 @@
 // Command convert_stages_to_conversation 把一份任务节点 SQLite 里的历史阶段
-// 任务转成对话 + WorkflowRun。
+// 任务转成对话 + Runflow。
 //
 // 用法：
 //

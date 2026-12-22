@@ -12,8 +12,9 @@ import (
 // validateRuntimeEventActions 只保留运行期事件回合的数据/状态护栏，不再是
 // 动作白名单：2026-12-17 重设计裁决（spec「除禁区外，不用细粒度流程白名单、
 // 动作次数限制或重复审批限制 Router 的流程选择」）移除了按回合类型的放行表与
-// 默认拒绝。这里只剩：执行类动作的任务状态/在跑执行/过期 run 护栏，以及
-// 监管动作要求观测块（免得 Router 用无证据的动作代替汇报）。
+// 默认拒绝；监管动作的观测块门槛也按二十四章裁决移除——权威跟着任务/Run/
+// 节点事实走（validateSupervisionActions 对每个回合统一做事实校验），不跟着
+// 事件来源走。这里只剩执行类动作的任务状态/在跑执行/过期 run 护栏。
 func validateRuntimeEventActions(brief *SituationBrief, actions []RouterAction, _ RouterConfig) error {
 	for _, action := range actions {
 		switch action.Kind {
@@ -21,7 +22,7 @@ func validateRuntimeEventActions(brief *SituationBrief, actions []RouterAction, 
 			if brief == nil {
 				continue
 			}
-			if brief.Task.Status == StatusPaused || isTerminalStatus(brief.Task.Status) {
+			if isTerminalStatus(brief.Task.Status) {
 				return fmt.Errorf("%s is not allowed on a %s task", action.Kind, brief.Task.Status)
 			}
 			if brief.ActiveExecution != nil {
@@ -30,25 +31,6 @@ func validateRuntimeEventActions(brief *SituationBrief, actions []RouterAction, 
 			if brief.Trigger.Kind == RouterTriggerRunSettled &&
 				(brief.LatestRun == nil || (brief.Trigger.Ref != "" && brief.LatestRun.ID != brief.Trigger.Ref)) {
 				return fmt.Errorf("%s is not allowed for a stale run event", action.Kind)
-			}
-		case RouterActionNotifyUser:
-			// 通知是唯一不依赖观测块的监管动作：会话回合（turn_settled）没有任何
-			// 监管水位，但「这一轮停在一个失败上」正是最该告诉用户的一句话。
-			// 其它事件仍要求观测块，免得 Router 用无证据的通知代替汇报。
-			if brief != nil && brief.Event != nil && brief.Event.Kind == string(RouterEventTurnSettled) {
-				continue
-			}
-			if brief == nil || brief.Supervision == nil {
-				return fmt.Errorf("%s requires a supervision block", action.Kind)
-			}
-		case RouterActionRetryNode, RouterActionResumeRun, RouterActionEscalate,
-			RouterActionCancelNode, RouterActionCancelRun, RouterActionCancelTask,
-			RouterActionInterruptNode, RouterActionSendToNode:
-			// 监管动作的可用性绑定在观测块上：没有观测就不该出现这个动作。
-			// interrupt_node / send_to_node 也在此列：run_stalled / turn_stalled /
-			// turn_interrupted 正是「一条 lane 卡住了，先停手或说句话」的现场。
-			if brief == nil || brief.Supervision == nil {
-				return fmt.Errorf("%s requires a supervision block", action.Kind)
 			}
 		}
 	}
@@ -68,7 +50,7 @@ func routerEventHasVerifiableOrigin(ctx context.Context, svc *Service, event Rou
 	}
 	switch event.Kind {
 	case RouterEventTurnSettled, RouterEventTurnStalled, RouterEventTaskOrphaned,
-		RouterEventTurnInterrupted, RouterEventTurnHeartbeat, RouterEventWorkerRequest:
+		RouterEventTurnInterrupted, RouterEventTurnHeartbeat, RouterEventScheduledCheck, RouterEventWorkerRequest:
 		return true
 	case RouterEventRunSettled, RouterEventRunFailed, RouterEventRunStalled,
 		RouterEventStartupReconcile, RouterEventCompletionBlocked, RouterEventGateWaiting:
@@ -79,7 +61,7 @@ func routerEventHasVerifiableOrigin(ctx context.Context, svc *Service, event Rou
 		if err != nil {
 			return false
 		}
-		run, err := store.WorkflowRunByID(ctx, event.RunID)
+		run, err := store.RunflowByID(ctx, event.RunID)
 		return err == nil && run != nil && run.TaskID == event.TaskID
 	default:
 		return false
@@ -137,6 +119,6 @@ func (rs *RouterService) retryCoordinateEventTurn(ctx context.Context, decision 
 		}
 		rs.broadcast(decision)
 	}
-	log.Printf("[router/coordinate] turn.retry event=%s task=%s attempt=%d reason=%s", event.ID, event.TaskID, event.Attempt+1, reason)
+	kanbanLogDebugf("[router/coordinate] turn.retry event=%s task=%s attempt=%d reason=%s", event.ID, event.TaskID, event.Attempt+1, reason)
 	return true
 }

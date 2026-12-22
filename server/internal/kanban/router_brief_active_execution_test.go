@@ -17,30 +17,29 @@ func task88SettledGraph() WorkflowDefinition {
 	}
 }
 
-// commitTestNodeStatus 写一个终态 NodeRun 并返回推进后的 Run 投影
+// commitTestNodeStatus 写一个终态 RunflowNode 并返回推进后的 Run 投影
 // （CommitWorkflowNodeTransition 只动库里的行，内存里那份 revision 会过期）。
-func commitTestNodeStatus(t *testing.T, store *TaskStore, runID, nodeID, status string) *WorkflowRun {
+func commitTestNodeStatus(t *testing.T, store *TaskStore, runID, nodeID, status string) *Runflow {
 	t.Helper()
 	ctx := context.Background()
-	run, err := store.WorkflowRunByID(ctx, runID)
+	run, err := store.RunflowByID(ctx, runID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
-	nr := NodeRun{
-		ID:      workflowNodeRunID(runID, nodeID, "", 0, 1),
-		RunID:   runID,
-		NodeID:  nodeID,
-		Attempt: 1,
-		Status:  status,
+	nr := RunflowNode{
+		ID:     runflowNodeID(runID, nodeID, "", 0),
+		RunID:  runID,
+		NodeID: nodeID,
+		Status: status,
 	}
 	if _, _, err := store.CommitWorkflowNodeTransition(ctx, run, WorkflowNodeTransition{
-		NodeRun: nr, EventType: "node_" + status,
+		RunflowNode: nr, EventType: "node_" + status,
 	}); err != nil {
 		t.Fatalf("CommitWorkflowNodeTransition(%s=%s): %v", nodeID, status, err)
 	}
-	run, err = store.WorkflowRunByID(ctx, runID)
+	run, err = store.RunflowByID(ctx, runID)
 	if err != nil {
-		t.Fatalf("reload WorkflowRunByID: %v", err)
+		t.Fatalf("reload RunflowByID: %v", err)
 	}
 	return run
 }
@@ -53,12 +52,12 @@ func TestSituationBriefSettledRunIsNotActiveExecution(t *testing.T) {
 	ctx := context.Background()
 	taskID, runID := "task-settled", "run-settled"
 	store, _, _, _ := newWorkflowCommentFixture(t, taskID, runID, task88SettledGraph())
-	commitTestNodeStatus(t, store, runID, "build", NodeRunSuccess)
-	run := commitTestNodeStatus(t, store, runID, "verify", NodeRunSuccess)
+	commitTestNodeStatus(t, store, runID, "build", RunflowNodeSuccess)
+	run := commitTestNodeStatus(t, store, runID, "verify", RunflowNodeSuccess)
 	if status := ProjectStatusFromRun(run); status != StatusSuccess {
 		t.Fatalf("run projection = %q, want %q", status, StatusSuccess)
 	}
-	if err := store.UpdateTaskStatus(ctx, taskID, StatusWaitingUser, false); err != nil {
+	if err := store.UpdateTaskStatus(ctx, taskID, StatusPending, false); err != nil {
 		t.Fatalf("UpdateTaskStatus: %v", err)
 	}
 
@@ -83,9 +82,9 @@ func TestSituationBriefWaitingHumanGateStillBlocksNewExecution(t *testing.T) {
 	ctx := context.Background()
 	taskID, runID := "task-gate", "run-gate"
 	store, _, _, _ := newWorkflowCommentFixture(t, taskID, runID, task88SettledGraph())
-	commitTestNodeStatus(t, store, runID, "build", NodeRunSuccess)
-	commitTestNodeStatus(t, store, runID, "verify", NodeRunWaitingUser)
-	if err := store.UpdateTaskStatus(ctx, taskID, StatusWaitingUser, false); err != nil {
+	commitTestNodeStatus(t, store, runID, "build", RunflowNodeSuccess)
+	commitTestNodeStatus(t, store, runID, "verify", RunflowNodePending)
+	if err := store.UpdateTaskStatus(ctx, taskID, StatusPending, false); err != nil {
 		t.Fatalf("UpdateTaskStatus: %v", err)
 	}
 
@@ -116,28 +115,5 @@ func TestSituationBriefUnstartedRunStaysActiveExecution(t *testing.T) {
 	brief := briefFor(t, store, taskID)
 	if brief.ActiveExecution == nil {
 		t.Fatal("unstarted run lost its active execution")
-	}
-}
-
-// 暂停是操作员状态，不是「这一轮跑完了」：即使节点都收了，
-// 暂停中的任务也不能被 Router 当成可以新开一轮。
-func TestSituationBriefPausedTaskKeepsActiveExecution(t *testing.T) {
-	ctx := context.Background()
-	taskID, runID := "task-paused", "run-paused"
-	store, _, _, _ := newWorkflowCommentFixture(t, taskID, runID, task88SettledGraph())
-	commitTestNodeStatus(t, store, runID, "build", NodeRunSuccess)
-	commitTestNodeStatus(t, store, runID, "verify", NodeRunSuccess)
-	if err := store.UpdateTaskStatus(ctx, taskID, StatusPaused, false); err != nil {
-		t.Fatalf("UpdateTaskStatus: %v", err)
-	}
-
-	brief := briefFor(t, store, taskID)
-	if brief.ActiveExecution == nil {
-		t.Fatal("paused task lost its active execution")
-	}
-	brief.Workflows = []RouterBriefWorkflow{{ID: "wf-x", Name: "x"}}
-	action := RouterAction{Kind: RouterActionRunWorkflow, WorkflowID: "wf-x"}
-	if err := validateRouterActions(brief, []RouterAction{action}, RouterConfig{}.Normalized()); err == nil {
-		t.Fatal("run_workflow accepted on a paused task")
 	}
 }

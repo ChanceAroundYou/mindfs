@@ -134,7 +134,7 @@ export function orderTaskGroupedRows(
 /**
  * 分组头显示的任务称呼。会话名的两种来源都要能剥回任务本身：
  *   - 一轮 Run 的共享会话：「任务名 · 第一条留言摘要」
- *   - 显式 per_node / 旧数据的节点会话：「任务名 / #7 · 第一条留言摘要」
+ *   - 显式节点会话（session_strategy 非 run）/ 旧数据的节点会话：「任务名 / #7 · 第一条留言摘要」
  * 取第一条有名字的会话即可 —— 同组会话的任务基名是同一次调用算出来的，必然一致。
  */
 export function taskSessionGroupLabel(sessions: SessionItem[]): string {
@@ -180,7 +180,7 @@ export function taskSessionGroupHeading(label: string, number: string, fallback:
  * 普通会话行只有一个 `presence`/`pending`，分组身后是一批会话，所以这里做聚合：
  *   - running：任一成员在跑（自己回复中 pending、派生态 running/delegating）；
  *   - awaiting：任一成员停着等你回答；
- *   - askingUser / errors：挂 aux 问号、带 session_error 的成员条数
+ *   - askingUser / errors：挂 aux 问号、带 last_error 的成员条数
  *     （用户要「有问题和报错则传递出来」，所以报条数而不是布尔）；
  *   - latestAt：成员里最晚的活动时间（closed_at 优先、否则 updated_at，
  *     与会话行取时间同一口径）——「时间按任务组内的最新时间更新」；
@@ -221,7 +221,7 @@ export function taskGroupAggregateState(members: readonly SessionItem[]): TaskGr
     if (member.aux_flags?.ask_user_waiting) {
       askingUser += 1;
     }
-    if (String(member.aux_flags?.session_error || "").trim()) {
+    if (String(member.aux_flags?.last_error || "").trim()) {
       errors += 1;
     }
     if (!member.archived_at) {

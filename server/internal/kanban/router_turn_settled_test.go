@@ -31,7 +31,7 @@ func newTurnSettledFixture(t *testing.T, taskID, mainSession string) *turnSettle
 		t.Fatalf("task store: %v", err)
 	}
 	if _, err := store.CreateTask(ctx,
-		Task{ID: taskID, RootID: root.ID, Name: "会话跟进", Status: StatusWaitingUser, MainSessionKey: mainSession},
+		Task{ID: taskID, RootID: root.ID, Name: "会话跟进", Status: StatusPending, MainSessionKey: mainSession},
 		TaskEvent{ID: taskID + "-created", TaskID: taskID, Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
@@ -234,22 +234,22 @@ func TestSettlementTurnBudgetCapsPerHour(t *testing.T) {
 func TestTurnSettledCarriesBoundRunEvidence(t *testing.T) {
 	ctx := context.Background()
 	f := newTurnSettledFixture(t, "task-turn-run-bound", "sess-main")
-	run := &WorkflowRun{
+	run := &Runflow{
 		ID: "run-turn-bound", TaskID: f.taskID, Revision: 1,
 		TriggeredBy: WorkflowTriggeredByUser,
 		Graph: WorkflowDefinition{Nodes: []WorkflowNode{{
 			ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "实现"},
 		}}},
 	}
-	if err := f.store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	if err := f.store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
-	if _, err := f.store.SetWorkflowRunSessionKey(ctx, run.ID, "sess-main"); err != nil {
-		t.Fatalf("SetWorkflowRunSessionKey: %v", err)
+	if _, err := f.store.SetRunflowSessionKey(ctx, run.ID, "sess-main"); err != nil {
+		t.Fatalf("SetRunflowSessionKey: %v", err)
 	}
 	nr := startWorkflowAgentNode(t, f.store, run.ID, "build", "sess-main")
-	if _, err := f.store.MarkWorkflowNodeRunUnknown(ctx, nr, "startup_ambiguous_side_effect"); err != nil {
-		t.Fatalf("MarkWorkflowNodeRunUnknown: %v", err)
+	if _, err := f.store.MarkRunflowNodeRecoveryPending(ctx, nr, "startup_ambiguous_side_effect"); err != nil {
+		t.Fatalf("MarkRunflowNodeRecoveryPending: %v", err)
 	}
 
 	inserted, err := f.svc.SettleSessionTurn(ctx, f.rootID, TurnSettledInput{
@@ -321,5 +321,42 @@ func TestSettlementTurnIgnoresExhaustedUserTurnBudget(t *testing.T) {
 	}
 	if !strings.Contains(reason, "turn budget exhausted") {
 		t.Fatalf("run_failed was not budget-limited: %q", reason)
+	}
+}
+
+func TestSettlementBudgetDefersWithoutLosingEvent(t *testing.T) {
+	ctx := context.Background()
+	f := newCoordinateFixture(t, RouterModeCoordinate)
+	f.stopLoop(t)
+	f.addUserActivity(t, "origin")
+	for i := 0; i < routerSettlementTurnsPerHour; i++ {
+		turn := "cap-" + string(rune('a'+i))
+		must(t, f.events.InsertDecision(ctx, &RouterDecision{ID: "dec-" + turn, TaskID: "task-1", RootID: f.root.ID, TurnID: turn, UserActivityID: "origin", TriggerKind: RouterTriggerTurnSettled, Status: RouterDecisionApplied, CreatedAt: time.Now().UTC()}), "seed budget")
+	}
+	ev := f.addEvent(t, RouterEvent{Kind: RouterEventTurnSettled, TurnID: "defer-me", UserActivityID: "origin"})
+	decision := &RouterDecision{TaskID: ev.TaskID, TurnID: ev.TurnID}
+	if f.router.beginCoordinateEventTurn(ctx, decision, &ev) {
+		t.Fatal("budget bypassed")
+	}
+	got := f.eventByID(t, ev.TaskID, ev.ID)
+	if got.Status != RouterEventPending || got.Attempt != ev.Attempt {
+		t.Fatalf("deferred status=%s attempt=%d", got.Status, got.Attempt)
+	}
+	if ok, err := f.events.ClaimEvent(ctx, ev.ID, "early"); err != nil || ok {
+		t.Fatalf("early claim=%v err=%v", ok, err)
+	}
+	pending, err := f.events.ListPendingEvents(ctx, 100)
+	must(t, err, "list pending")
+	for _, p := range pending {
+		if p.ID == ev.ID {
+			t.Fatal("deferred event still polled")
+		}
+	}
+	_, err = f.store.db.Exec(`UPDATE router_decisions SET created_at=? WHERE task_id=?`, formatRouterTime(time.Now().Add(-2*time.Hour)), ev.TaskID)
+	must(t, err, "expire budget")
+	_, err = f.store.db.Exec(`UPDATE router_events SET updated_at=? WHERE id=?`, formatRouterTime(time.Now().Add(-2*time.Minute)), ev.ID)
+	must(t, err, "advance clock")
+	if !f.router.beginCoordinateEventTurn(ctx, decision, &ev) {
+		t.Fatal("original event not resumed")
 	}
 }

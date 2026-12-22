@@ -3,6 +3,7 @@ package kanban
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"strings"
 	"time"
@@ -57,7 +58,7 @@ func (s *Service) healthEventSupervision(ctx context.Context, store *TaskStore, 
 		obs.Direct = s.stalledTurnState(ctx, store, task, event, now)
 	case RouterEventTaskOrphaned:
 		// 孤儿任务既没有回复行也没有 open 节点：只留通用块（预算、任务状态），
-		// 让 notify_user / escalate / cancel_task 可用；retry_direct 已不可执行
+		// 让 notify_user / escalate / cancel_run 可用；retry_direct 已不可执行
 		// （直连执行器已删除，派发层对旧 kind 一律拒绝）。
 	default:
 		return nil
@@ -100,20 +101,33 @@ func (s *Service) interruptedTurnState(ctx context.Context, store *TaskStore, ta
 
 // stalledTurnState 从事件载荷与实时水位算出停滞现场。停滞后仍允许重开一次，
 // 且探针报 replying 也不挡 —— 那正是水位证据的意义。
+//
+// G-WTQ：新运行时的停滞证据没有回复行（载荷无 activity_id），现场按载荷里的
+// session_key + 水位 + 探针重建；带 activity_id 的旧载荷仍读回复行核对状态。
 func (s *Service) stalledTurnState(ctx context.Context, store *TaskStore, task Task, event RouterEvent, now time.Time) *SupervisionDirectState {
 	activityID := strings.TrimSpace(routerEventPayloadString(event.PayloadJSON, "activity_id"))
-	if activityID == "" {
+	sessionKey := strings.TrimSpace(routerEventPayloadString(event.PayloadJSON, "session_key"))
+	if activityID == "" && sessionKey == "" {
 		return nil
 	}
-	reply, err := NewActivityStore(store.db).Get(ctx, activityID)
-	if err != nil || reply == nil {
-		return &SupervisionDirectState{ActivityID: activityID, RetryAllowed: false}
+	var status string
+	var startedAt time.Time
+	if activityID != "" {
+		reply, err := NewActivityStore(store.db).Get(ctx, activityID)
+		if err != nil || reply == nil {
+			// 回复行没了就没有可核对的证据：观察块保留，重开关掉。
+			return &SupervisionDirectState{ActivityID: activityID, RetryAllowed: false}
+		}
+		status = reply.Status
+		startedAt = reply.CreatedAt
+	} else {
+		startedAt = routerEventPayloadTime(event.PayloadJSON, "since")
 	}
 	lastOutput := routerEventPayloadTime(event.PayloadJSON, "last_output_at")
-	if watermark, known := s.SessionTurnWatermark(task.RootID, reply.SessionKey); known {
+	if watermark, known := s.SessionTurnWatermark(task.RootID, sessionKey); known {
 		lastOutput = watermark
 	}
-	replying := s.sessionRunning(reply.SessionKey)
+	replying := s.sessionRunning(sessionKey)
 	used := s.supervisionDirectRetriesUsed(ctx, store, task.ID, activityID)
 	retriesLeft := supervisionDirectMaxRetries - used
 	if retriesLeft < 0 {
@@ -121,13 +135,15 @@ func (s *Service) stalledTurnState(ctx context.Context, store *TaskStore, task T
 	}
 	state := &SupervisionDirectState{
 		ActivityID:         activityID,
-		Status:             reply.Status,
-		StartedAt:          reply.CreatedAt.UTC().Format(routerTimeLayout),
+		Status:             status,
 		Replying:           replying,
 		RetriesUsed:        used,
 		RetryAllowed:       retriesLeft > 0,
 		StalledByWatermark: true,
 		MaxRetries:         supervisionDirectMaxRetries,
+	}
+	if !startedAt.IsZero() {
+		state.StartedAt = startedAt.UTC().Format(routerTimeLayout)
 	}
 	if !lastOutput.IsZero() {
 		if idle := int(now.Sub(lastOutput).Seconds()); idle > 0 {
@@ -193,6 +209,17 @@ func (s *Service) recordTurnInterruptedEvent(ctx context.Context, store *TaskSto
 	if taskID == "" || rootID == "" {
 		return
 	}
+	task, err := store.GetTask(ctx, taskID)
+	if err != nil {
+		if errors.Is(err, context.Canceled) || isNotFound(err) {
+			return
+		}
+		log.Printf("[kanban/recover] interrupted task lookup task=%s activity=%s err=%v", taskID, reply.ID, err)
+		return
+	}
+	if strings.TrimSpace(task.ArchivedAt) != "" || isTerminalStatus(task.Status) {
+		return
+	}
 	userActivityID := s.directTurnUserActivity(ctx, activities, reply)
 	if userActivityID == "" {
 		log.Printf("[kanban/recover] interrupted reply without user message task=%s activity=%s", taskID, reply.ID)
@@ -206,12 +233,10 @@ func (s *Service) recordTurnInterruptedEvent(ctx context.Context, store *TaskSto
 	}
 	// 载荷里的监管块只是账本快照；决策时 brief 会重算（预算必须是最新的）。
 	if probe, probeErr := json.Marshal(map[string]any{"activity_id": reply.ID}); probeErr == nil {
-		if task, taskErr := store.GetTask(ctx, taskID); taskErr == nil {
-			if obs := s.healthEventSupervision(ctx, store, task, RouterEvent{
-				Kind: RouterEventTurnInterrupted, UserActivityID: userActivityID, PayloadJSON: string(probe),
-			}, time.Now().UTC()); obs != nil {
-				payload["supervision"] = obs
-			}
+		if obs := s.healthEventSupervision(ctx, store, task, RouterEvent{
+			Kind: RouterEventTurnInterrupted, UserActivityID: userActivityID, PayloadJSON: string(probe),
+		}, time.Now().UTC()); obs != nil {
+			payload["supervision"] = obs
 		}
 	}
 	raw, err := json.Marshal(payload)

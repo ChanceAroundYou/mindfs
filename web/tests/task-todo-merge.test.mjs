@@ -67,7 +67,9 @@ test("不同来源的入口按稳定 ID 各自保留，即使文案完全相同"
 
 test("worker ask 与 Router ask 同时存在时只留第一个问号", () => {
   const entries = taskTodoEntries({
-    aux_flags: { ask_user_waiting: true },
+    pending_asks: [
+      { id: "ask-1", source: "session", kind: "question", created_at: "2026-12-10T00:00:00Z", questions: [{ question: "用哪个分支？" }] },
+    ],
     router_ask: { count: 2, question: "走哪个？" },
   });
   assert.deepEqual(
@@ -105,4 +107,38 @@ test("重复刷新（字段顺序变化）不改变入口顺序", () => {
   const first = taskTodoEntries(base).map((entry) => entry.id);
   const second = taskTodoEntries({ ...base }).map((entry) => entry.id);
   assert.deepEqual(first, second);
+});
+test("persisted pending asks retain independent identities across updates", () => {
+  const asks = [
+    { id: "a", source: "router", kind: "question", questions: [{ question: "first?" }] },
+    { id: "b", source: "router", kind: "question", questions: [{ question: "second?" }] },
+    { id: "c", source: "action_gate", kind: "approval", action_summary: "review" },
+  ];
+  const entries = taskTodoEntries({ pending_asks: [...asks, asks[1]] });
+  assert.deepEqual(entries.map(e => e.id), ["pending:a", "pending:b", "pending:c"]);
+  assert.equal(entries[2].nodeName, "review");
+  assert.deepEqual(taskTodoEntries({ pending_asks: asks.slice(1) }), entries.slice(1));
+});
+
+test("pending_asks 是待办真值：派生 pending_approval/router_ask 不重复画徽章", () => {
+  const entries = taskTodoEntries({
+    pending_asks: [
+      { id: "q1", source: "router", kind: "question", created_at: "2026-12-10T01:00:00Z", questions: [{ question: "先做哪个？" }] },
+      { id: "g1", source: "workflow_gate", kind: "approval", created_at: "2026-12-10T01:01:00Z", action_summary: "发布确认" },
+    ],
+    pending_approval: { kind: "question", activity_id: "q1", title: "先做哪个？", node_name: "" },
+    router_ask: { count: 1, since: "2026-12-10T01:00:00Z", question: "先做哪个？" },
+  });
+  assert.deepEqual(entries.map((entry) => entry.id), ["pending:q1", "pending:g1"]);
+  assert.deepEqual(entries.map((entry) => entry.kind), ["router_question", "gate"]);
+  const html = renderCard({
+    pending_asks: [
+      { id: "q1", source: "router", kind: "question", created_at: "2026-12-10T01:00:00Z", questions: [{ question: "先做哪个？" }] },
+      { id: "g1", source: "workflow_gate", kind: "approval", created_at: "2026-12-10T01:01:00Z", action_summary: "发布确认" },
+    ],
+    pending_approval: { kind: "gate", activity_id: "g1", title: "发布确认", node_name: "发布" },
+    router_ask: { count: 1, since: "2026-12-10T01:00:00Z", question: "先做哪个？" },
+  });
+  assert.equal((html.match(/data-badge-key="router_ask"/g) || []).length, 1);
+  assert.equal((html.match(/data-badge-key="human_gate"/g) || []).length, 1);
 });

@@ -49,32 +49,39 @@ func TestSupervisionRetryNodeCreatesAttemptAndRunsNode(t *testing.T) {
 		t.Fatalf("ActivityServiceForRoot: %v", err)
 	}
 	nr := startWorkflowAgentNode(t, store, run.ID, "build", "sess-build")
-	if err := store.FinishWorkflowNodeRun(ctx, nr, NodeRunFail,
+	if err := store.FinishRunflowNode(ctx, nr, RunflowNodeFail,
 		map[string]any{"error": "boom"}, time.Now().UTC(), "node_failed", nil); err != nil {
-		t.Fatalf("FinishWorkflowNodeRun: %v", err)
+		t.Fatalf("FinishRunflowNode: %v", err)
 	}
 
 	decision := &RouterDecision{ID: "dec-retry", RootID: root.ID, TaskID: task.ID}
 	if err := actSvc.applyRouteRetryNode(ctx, decision,
-		RouterAction{Kind: RouterActionRetryNode, NodeRunID: nr.ID, Seq: 1}); err != nil {
+		RouterAction{Kind: RouterActionRetryNode, RunflowNodeID: nr.ID, Seq: 1}); err != nil {
 		t.Fatalf("applyRouteRetryNode: %v", err)
 	}
 
-	runs, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	runs, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowNodeRuns: %v", err)
+		t.Fatalf("ListRunflowNodes: %v", err)
 	}
-	var retried *NodeRun
-	for i := range runs {
-		if runs[i].PrevAttemptID == nr.ID {
-			retried = &runs[i]
+	if len(runs) != 1 || runs[0].ID != nr.ID || runs[0].ExecutionGen != nr.ExecutionGen+1 {
+		t.Fatalf("expected in-place retry of %s; rows=%d", nr.ID, len(runs))
+	}
+	events, err := store.ListRunflowEvents(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	preserved := false
+	for _, ev := range events {
+		if ev.RunflowNodeID == nr.ID && ev.Type == WorkflowEventNodeQueued {
+			prev, _ := ev.Payload["previous_output"].(map[string]any)
+			if prev["error"] == "boom" {
+				preserved = true
+			}
 		}
 	}
-	if retried == nil {
-		t.Fatalf("no retried attempt linked to %s; runs = %d", nr.ID, len(runs))
-	}
-	if retried.Attempt != nr.Attempt+1 {
-		t.Fatalf("retried attempt = %d, want %d", retried.Attempt, nr.Attempt+1)
+	if !preserved {
+		t.Fatal("retry discarded failure evidence")
 	}
 	waitRuntimeStarted(t, runner)
 	close(runner.release)

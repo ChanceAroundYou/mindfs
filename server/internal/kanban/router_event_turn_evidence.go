@@ -24,7 +24,7 @@ func attachRouterEventEvidence(ctx context.Context, store *TaskStore, evidence *
 		// 无 Run 的 Worker 升级：动作/目标/理由都在事件载荷里，节点段留空，
 		// 不写「run 不存在」这种误导项。带 RunID 的升级走 default 读节点证据。
 	default:
-		run, err := store.WorkflowRunByID(ctx, event.RunID)
+		run, err := store.RunflowByID(ctx, event.RunID)
 		if err != nil || run == nil {
 			evidence.RunStatus = "missing"
 			evidence.Unverified = append(evidence.Unverified, fmt.Sprintf("run %s: not found in task store", event.RunID))
@@ -41,7 +41,7 @@ func attachRouterEventEvidence(ctx context.Context, store *TaskStore, evidence *
 // queued / waiting_user / fail）或根本没有节点行，就必须留一条确定性的未验证项，
 // 否则 Router 只看得到 tool_calls 与完成正文，会把两者混为一谈（#112）。
 func attachRouterEventTurnRun(ctx context.Context, store *TaskStore, evidence *RouterBriefEvidence, event RouterEvent) {
-	run, err := store.WorkflowRunByID(ctx, event.RunID)
+	run, err := store.RunflowByID(ctx, event.RunID)
 	if err != nil || run == nil {
 		evidence.RunStatus = "missing"
 		evidence.Unverified = append(evidence.Unverified,
@@ -61,7 +61,7 @@ func turnSettledRunUnverified(nodes []RouterBriefEvidenceNode) string {
 	var stuck []string
 	for _, node := range nodes {
 		switch node.Status {
-		case NodeRunSuccess, NodeRunSkipped:
+		case RunflowNodeSuccess, RunflowNodeSkipped:
 			continue
 		}
 		stuck = append(stuck, node.NodeID+"="+node.Status)

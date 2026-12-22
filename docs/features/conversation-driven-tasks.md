@@ -193,11 +193,14 @@ Workflow 执行，并把结果作为一条回复返回。任务详情面板不�
 
 | 方法 | 路径 | 作用 |
 |---|---|---|
-| `GET` | `/api/tasks/{id}/activities?root_id=...` | 获取任务的活动流 |
-| `POST` | `/api/tasks/{id}/activities` | 创建留言并触发 Agent 回复 |
-| `GET` | `/api/tasks/{id}/activities/{activityId}?root_id=...` | 获取单条活动 |
+| `GET` | `/api/tasks/{id}/messages?root_id=...` | 获取待消费/排队中的任务消息 |
+| `POST` | `/api/tasks/{id}/messages` | 创建留言并进入持久队列，由 Router 消费 |
+| `DELETE` | `/api/tasks/{id}/messages/{messageId}` | 取消未消费的排队留言 |
+| `GET` | `/api/tasks/{id}/router-session/transcript?root_id=...` | 获取 Router 会话转录（用户与 Router 对话历史） |
+| `POST` | `/api/tasks/{id}/pending-asks/{askId}/answer` | 统一回答提问与审批卡 |
 | `GET` | `/api/workflows/available` | 列出可自动选择的 Workflow |
 | `POST` | `/api/workflows/recommend` | 根据留言推荐 Workflow |
 
-WebSocket 会推送 `task.activity.created` 与 `task.activity.updated`，所以同一个任务
-在其它窗口或设备上的新留言与状态变化会自动出现，无需手动刷新。
+WebSocket 会推送任务更新（`task.updated`）、任务消息队列变化（`task.message.queued` /
+`task.message.cancelled`）以及会话事件（`session.done` / `session.error`），所以同一个任务
+在其它窗口或设备上的新留言、转录进展与待办状态变化会自动出现，无需手动刷新。

@@ -8,15 +8,15 @@ import (
 	"strings"
 )
 
-// Task 5 (Phase 2): ActivityService 把「用户留言」翻译成「WorkflowRun + Agent 回复」。
+// Task 5 (Phase 2): ActivityService 把「用户留言」翻译成「Runflow + Agent 回复」。
 //
 // 与计划 sketch 的差异（都是本仓库的现实约束，不是取舍）：
 //   - 计划里的 WorkflowStore.CreateRun/Execute 不存在：workflow 版本在控制面
-//     WorkflowStore，运行记录却是数据面的 TaskStore 记录（workflow_runs 表），
+//     WorkflowStore，运行记录却是数据面的 TaskStore 记录（runflows 表），
 //     由既有 workflow driver 推进。所以这里 Resolve 版本用 WorkflowStore，
-//     CreateWorkflowRunAndSetEngine 用 TaskStore，执行交给注入的
+//     CreateRunflowAndSetEngine 用 TaskStore，执行交给注入的
 //     ActivityWorkflowExecutor 端口；没有端口时 Agent 回复停在 pending，由
-//     运行层通过 OnWorkflowRunFailed/OnWorkflowRunCompleted 回报终态。
+//     运行层通过 OnRunflowFailed/OnRunflowCompleted 回报终态。
 //   - 计划里的 StreamHub 住在 api 包（kanban 不能反向 import），广播用
 //     ActivityBroadcaster 接口注入，Task 7 再接 WebSocket。
 //   - 计划里的 ActivityService 直接持有 sessionManager；本仓库的 workflow
@@ -29,8 +29,8 @@ import (
 var ErrEmptyActivityBody = errors.New("body cannot be empty")
 
 // CreateUserActivity 创建用户留言，并按 workflow_choice 产生 Agent 回复：
-//   - empty：推荐/默认一个已发布 workflow，创建 WorkflowRun；
-//   - specified：使用调用方指定的 workflow 版本，创建 WorkflowRun；
+//   - empty：推荐/默认一个已发布 workflow，创建 Runflow；
+//   - specified：使用调用方指定的 workflow 版本，创建 Runflow；
 //   - disabled：不建 Run，只留一条 pending 的 Agent 回复给直连执行路径。
 //
 // 返回值是（用户活动, Agent 活动, error）。空留言返回 ErrEmptyActivityBody。
@@ -83,11 +83,11 @@ func (s *ActivityService) CreateUserActivityWithSelection(
 	if err != nil {
 		return nil, nil, err
 	}
-	userAct, err := s.insertUserActivity(ctx, task, body, choice, workflowVersionOf(choice, workflowVersionID), "", selection)
+	userAct, err := s.insertUserActivity(ctx, task, body, choice, workflowVersionOf(choice, workflowVersionID), "", "", selection)
 	if err != nil {
 		return nil, nil, err
 	}
-	return s.dispatchUserActivity(ctx, task, userAct, workflowVersionID)
+	return s.dispatchUserActivity(ctx, task, userAct)
 }
 
 // workflowVersionOf 只在 specified 时把版本写到留言行上；其余选择带版本没有意义。
@@ -98,65 +98,6 @@ func workflowVersionOf(choice string, versionID *string) string {
 	return strings.TrimSpace(*versionID)
 }
 
-// CreateUserReply 把外部通道（飞书卡片等）上的回答写成一条绑定的用户留言，
-// 再走与手打留言完全相同的派发路径。
-//
-// 为什么不是「直接改提问卡」：提问卡只是一轮对话里的一句 Agent 回话，真正
-// 让任务继续的是下一条用户留言。把它写成普通留言，Router、会话、活动流看到的
-// 与用户在网页上打字完全一样，不需要第二条执行链路。
-//
-// 幂等与陈旧：同一张卡重复投递命中已有留言（返回同一条）；提问已经收口
-// （网页上答过、或另一张卡先答了）时返回 ErrQuestionAlreadyAnswered，
-// 不留下任何痕迹。
-func (s *ActivityService) CreateUserReply(
-	ctx context.Context,
-	taskID, body, replyToID string,
-) (*TaskActivity, *TaskActivity, error) {
-	if s == nil || s.tasks == nil || s.activities == nil {
-		return nil, nil, errors.New("activity service not configured")
-	}
-	replyToID = strings.TrimSpace(replyToID)
-	if replyToID == "" {
-		return nil, nil, ErrActivityNotFound
-	}
-	task, err := s.tasks.GetTask(ctx, taskID)
-	if err != nil {
-		return nil, nil, err
-	}
-	question, err := s.activities.Get(ctx, replyToID)
-	if err != nil {
-		return nil, nil, err
-	}
-	if question.TaskID != task.ID {
-		return nil, nil, ErrActivityNotFound
-	}
-	if question.Status != ActivityStatusWaitingUser {
-		return nil, nil, ErrQuestionAlreadyAnswered
-	}
-	if existing, err := s.activities.UserReplyForQuestion(ctx, replyToID); err == nil {
-		return existing, nil, nil
-	} else if !errors.Is(err, ErrActivityNotFound) {
-		return nil, nil, err
-	}
-	userAct, err := s.insertUserActivity(ctx, task, body, CommentWorkflowChoiceEmpty, "", "", TurnSelection{})
-	if err != nil {
-		return nil, nil, err
-	}
-	if err := s.activities.SetReplyTo(ctx, userAct.ID, replyToID); err != nil {
-		return nil, nil, err
-	}
-	// 这条留言只是把答案交回 Router 的投递载体：提问卡本身答复后已经显示
-	// 「你的答复：…」，再作为用户气泡落进对话就是重复回显。标记 hidden 后
-	// 默认活动流（list 的 hidden=0 过滤、前端 hidden 更新帧）都不再显示它，
-	// 但 Router 按 id 取用、include_hidden 审计回看、幂等查询都不受影响。
-	if err := s.activities.SetHidden(ctx, userAct.ID, true); err != nil {
-		return nil, nil, err
-	}
-	userAct.ReplyToID = replyToID
-	userAct.Hidden = true
-	s.broadcastUpdated(userAct, map[string]any{"reply_to_id": replyToID, "hidden": true})
-	return s.dispatchUserActivity(ctx, task, userAct, nil)
-}
 
 // QueueUserActivity 落一条「先不执行」的用户留言（新建任务勾掉「立即执行」）。
 //
@@ -188,11 +129,15 @@ func (s *ActivityService) QueueUserActivityWithSelection(ctx context.Context, ta
 	if err != nil {
 		return nil, err
 	}
-	return s.insertUserActivity(ctx, task, body, normalized, workflowVersionOf(normalized, versionID), ActivityStatusQueued, selection)
+	return s.insertUserActivity(ctx, task, body, normalized, workflowVersionOf(normalized, versionID), ActivityStatusQueued, "", selection)
 }
 
 // DispatchQueuedUserActivity 把最早一条排队留言交给 Router（RunNow 的实现）。
 // 没有排队留言时是幂等空操作；两个「立即执行」同时到达时只有一个能领走留言。
+//
+// 新运行时的「先不执行」留言带 deferred 标记存在 message_queue（taskmsg: 键）：
+// 这里清标后调度，落库 CAS 保证并发 RunNow 只有一个派发成功。迁移期存量任务
+// 的排队留言仍在 task_activities（comment: 键），走旧领取路径。
 func (s *ActivityService) DispatchQueuedUserActivity(ctx context.Context, taskID string) (*TaskActivity, *TaskActivity, error) {
 	if s == nil || s.tasks == nil || s.activities == nil {
 		return nil, nil, errors.New("activity service not configured")
@@ -200,6 +145,10 @@ func (s *ActivityService) DispatchQueuedUserActivity(ctx context.Context, taskID
 	taskID = strings.TrimSpace(taskID)
 	task, err := s.tasks.GetTask(ctx, taskID)
 	if err != nil {
+		return nil, nil, err
+	}
+	dispatched, err := s.dispatchDeferredTaskMessage(ctx, task)
+	if err != nil || dispatched {
 		return nil, nil, err
 	}
 	userAct, err := s.activities.ClaimFirstQueuedUserMessage(ctx, taskID)
@@ -210,14 +159,42 @@ func (s *ActivityService) DispatchQueuedUserActivity(ctx context.Context, taskID
 		return nil, nil, err
 	}
 	s.broadcastUpdated(userAct, map[string]any{"status": ""})
-	// 排队时记下的工作流选择原样生效：specified 必须把版本一起带回去，
-	// 否则 dispatch 会按「specified 但没版本」直接失败。
-	var versionID *string
-	if strings.TrimSpace(userAct.WorkflowVersionID) != "" {
-		version := userAct.WorkflowVersionID
-		versionID = &version
+	return s.dispatchUserActivity(ctx, task, userAct)
+}
+
+// dispatchDeferredTaskMessage 派发任务里最早一条带 deferred 标记的消息。
+// 返回 true 表示这次调用领走并调度了它（Router 不可用不算失败：标记已清，
+// 恢复扫描稍后会重试调度）。没有可派发消息时返回 (false, nil)。
+func (s *ActivityService) dispatchDeferredTaskMessage(ctx context.Context, task Task) (bool, error) {
+	messages, err := s.tasks.MessageQueue().ListPendingForTarget(ctx, MessageTarget{
+		TaskID: task.ID,
+		Kind:   MessageTargetRouter,
+	})
+	if err != nil {
+		return false, err
 	}
-	return s.dispatchUserActivity(ctx, task, userAct, versionID)
+	for _, msg := range messages {
+		if !isTaskMessageKey(msg.IdempotencyKey) {
+			continue
+		}
+		payload, err := decodeTaskMessagePayload(msg.PayloadJSON)
+		if err != nil || !payload.Deferred {
+			continue
+		}
+		cleared, err := s.tasks.MessageQueue().ClearMessageDeferred(ctx, msg.ID)
+		if err != nil {
+			return false, err
+		}
+		if !cleared {
+			// 已被并发 RunNow 清标或已消费：换下一条。
+			continue
+		}
+		if err := s.scheduleTaskMessage(ctx, task, msg); err != nil && !errors.Is(err, ErrRouterUnavailable) {
+			return false, err
+		}
+		return true, nil
+	}
+	return false, nil
 }
 
 // insertUserActivity 校验并落一条用户留言，统一负责广播。
@@ -228,7 +205,7 @@ func (s *ActivityService) insertUserActivity(
 	body string,
 	choice string,
 	versionID string,
-	status string,
+	status, replyToID string,
 	selection TurnSelection,
 ) (*TaskActivity, error) {
 	body = strings.TrimSpace(body)
@@ -270,16 +247,18 @@ func (s *ActivityService) insertUserActivity(
 			userAct.PayloadJSON = string(encoded)
 		}
 	}
-	if err := s.activities.Insert(ctx, userAct); err != nil {
+	userAct.ReplyToID = replyToID
+	userAct.Hidden = replyToID != ""
+	if err := s.activities.persistUserInstruction(ctx, userAct); err != nil {
 		return nil, err
 	}
 	s.broadcastCreated(userAct)
 	return userAct, nil
 }
 
-// OnWorkflowRunFailed moves the agent reply linked to runID to failed and keeps
+// OnRunflowFailed moves the agent reply linked to runID to failed and keeps
 // the error visible in the summary (Review Focus #3).
-func (s *ActivityService) OnWorkflowRunFailed(ctx context.Context, runID, errMsg string) error {
+func (s *ActivityService) OnRunflowFailed(ctx context.Context, runID, errMsg string) error {
 	errMsg = strings.TrimSpace(errMsg)
 	if errMsg == "" {
 		errMsg = "unknown error"
@@ -287,8 +266,8 @@ func (s *ActivityService) OnWorkflowRunFailed(ctx context.Context, runID, errMsg
 	return s.finishByRunID(ctx, runID, ActivityStatusFailed, errMsg)
 }
 
-// OnWorkflowRunCompleted moves the agent reply linked to runID to completed.
-func (s *ActivityService) OnWorkflowRunCompleted(ctx context.Context, runID, summary string) error {
+// OnRunflowCompleted moves the agent reply linked to runID to completed.
+func (s *ActivityService) OnRunflowCompleted(ctx context.Context, runID, summary string) error {
 	return s.finishByRunID(ctx, runID, ActivityStatusCompleted, summary)
 }
 

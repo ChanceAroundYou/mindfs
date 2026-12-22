@@ -9,6 +9,7 @@ import (
 
 	agenttypes "mindfs/server/internal/agent/types"
 )
+
 func probeConfiguredAgentWithPool(ctx context.Context, name string, def Definition, pool *Pool, probeSessions *probeSessionStore, phase probePhase) Status {
 	status := probeInstallStatus(name, def, time.Now().UTC())
 	if !status.Installed {
@@ -16,7 +17,6 @@ func probeConfiguredAgentWithPool(ctx context.Context, name string, def Definiti
 	}
 	return probeInstalledAgentWithPool(ctx, name, def, pool, probeSessions, status, phase)
 }
-
 
 func probeInstalledAgentWithPool(ctx context.Context, name string, def Definition, pool *Pool, probeSessions *probeSessionStore, status Status, phase probePhase) Status {
 	if !status.Installed {
@@ -96,7 +96,6 @@ func probeInstalledAgentWithPool(ctx context.Context, name string, def Definitio
 	return status
 }
 
-
 func safeProbeConfiguredAgentWithPool(ctx context.Context, name string, def Definition, pool *Pool, probeSessions *probeSessionStore, phase probePhase) (status Status) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -106,7 +105,6 @@ func safeProbeConfiguredAgentWithPool(ctx context.Context, name string, def Defi
 	}()
 	return probeConfiguredAgentWithPool(ctx, name, def, pool, probeSessions, phase)
 }
-
 
 func safeProbeInstalledAgentWithPool(ctx context.Context, name string, def Definition, pool *Pool, probeSessions *probeSessionStore, status Status, phase probePhase) (out Status) {
 	defer func() {
@@ -120,4 +118,3 @@ func safeProbeInstalledAgentWithPool(ctx context.Context, name string, def Defin
 	}()
 	return probeInstalledAgentWithPool(ctx, name, def, pool, probeSessions, status, phase)
 }
-

@@ -14,7 +14,7 @@ import (
 // docs/superpowers/specs/2026-11-20-evidence-gated-autonomous-completion-design.md §6）。
 //
 // 它回答一个问题：这一轮任务凭什么算做完了？答案不是「节点都跑完了」，而是
-// 一组可以逐条核对的证据。求值器只读任务库、NodeRun 行和磁盘，不读转录 —— 证据
+// 一组可以逐条核对的证据。求值器只读任务库、RunflowNode 行和磁盘，不读转录 —— 证据
 // 必须能重算，不能靠叙述。
 const (
 	CompletionKindNodeDone         = "node_done"
@@ -57,7 +57,7 @@ type CompletionItemStatus struct {
 	// 待批）不进补做循环，只把任务停到 waiting_user 等用户确认 —— 而确认动作
 	// ConfirmCompletion 全仓没有生产调用方，于是那些任务只能一轮轮反复 park。
 	// 现在它们就是普通证据缺口：照常驳回、照常发 completion_blocked，Router
-	// 拿到事件后用 router_read_node_session + router_set_node_status 定论。
+	// 拿到事件后用 router_read_node_session + router_reconcile_node 定论。
 	Detail string `json:"detail,omitempty"`
 	// Source / EvidenceClass 只对验收项（W1 T3）有值：Source="acceptance"，
 	// EvidenceClass 取 self_report / artifact / independent_verification。
@@ -135,13 +135,13 @@ func completionContractOfGraphJSON(raw string) *CompletionContract {
 // 这一环节 —— 确认动作 ConfirmCompletion 全仓没有生产调用方，那些任务只能一轮
 // 轮 park 到 waiting_user。现在这些缺口就是普通证据缺口：照常驳回、照常发
 // completion_blocked，Router 拿到事件后自己读会话定论。
-func (s *Service) EvaluateCompletion(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun) (CompletionReport, error) {
+func (s *Service) EvaluateCompletion(ctx context.Context, store *TaskStore, task Task, run *Runflow) (CompletionReport, error) {
 	return s.evaluateCompletionReport(ctx, store, task, run)
 }
 
 // evaluateCompletionReport 是未叠加用户确认的原始求值。对外统一走
 // EvaluateCompletion，避免确认状态在不同调用点表现不一致。
-func (s *Service) evaluateCompletionReport(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun) (CompletionReport, error) {
+func (s *Service) evaluateCompletionReport(ctx context.Context, store *TaskStore, task Task, run *Runflow) (CompletionReport, error) {
 	if store == nil {
 		return CompletionReport{}, errors.New("task store required")
 	}
@@ -151,7 +151,9 @@ func (s *Service) evaluateCompletionReport(ctx context.Context, store *TaskStore
 			return report, err
 		}
 		items, needsVerification := evaluateAcceptanceItems(ctx, s, store, task, nil, nil, nil)
-		return appendAcceptanceItems(report, items, needsVerification), nil
+		report = appendAcceptanceItems(report, items, needsVerification)
+		s.applyCompletionGuards(ctx, store, task, nil, nil, nil, &report)
+		return report, nil
 	}
 	contract := run.Graph.Completion
 	report := CompletionReport{RunID: run.ID, Hash: completionContractHash(contract)}
@@ -159,13 +161,15 @@ func (s *Service) evaluateCompletionReport(ctx context.Context, store *TaskStore
 		// 没声明契约时不再一律 fail-closed：图结构本身就是证据（S4）。只有
 		// 连图都没有的旧运行才退回「无法核对」。
 		if len(run.Graph.Nodes) > 0 {
-			rows, rowsErr := store.ListWorkflowNodeRuns(ctx, run.ID)
+			rows, rowsErr := store.ListRunflowNodes(ctx, run.ID)
 			report.Contract = true
 			report.ContractSource = CompletionSourceImplicit
 			report.Items = evaluateImplicitContract(run, rows, rowsErr)
 			report.Passed = completionItemsPassed(report.Items)
 			items, needsVerification := evaluateAcceptanceItems(ctx, s, store, task, run, rows, rowsErr)
-			return appendAcceptanceItems(report, items, needsVerification), nil
+			report = appendAcceptanceItems(report, items, needsVerification)
+			s.applyCompletionGuards(ctx, store, task, run, rows, rowsErr, &report)
+			return report, nil
 		}
 		report.Items = []CompletionItemStatus{{
 			ID:    "contract",
@@ -176,9 +180,11 @@ func (s *Service) evaluateCompletionReport(ctx context.Context, store *TaskStore
 				"请先在工作流里列出「做到什么算做完」",
 		}}
 		items, needsVerification := evaluateAcceptanceItems(ctx, s, store, task, run, nil, nil)
-		return appendAcceptanceItems(report, items, needsVerification), nil
+		report = appendAcceptanceItems(report, items, needsVerification)
+		s.applyCompletionGuards(ctx, store, task, run, nil, nil, &report)
+		return report, nil
 	}
-	rows, rowsErr := store.ListWorkflowNodeRuns(ctx, run.ID)
+	rows, rowsErr := store.ListRunflowNodes(ctx, run.ID)
 	report.Contract = true
 	report.ContractSource = CompletionSourceDeclared
 	report.Items = make([]CompletionItemStatus, 0, len(contract.Requirements))
@@ -188,7 +194,9 @@ func (s *Service) evaluateCompletionReport(ctx context.Context, store *TaskStore
 	}
 	report.Passed = completionItemsPassed(report.Items)
 	items, needsVerification := evaluateAcceptanceItems(ctx, s, store, task, run, rows, rowsErr)
-	return appendAcceptanceItems(report, items, needsVerification), nil
+	report = appendAcceptanceItems(report, items, needsVerification)
+	s.applyCompletionGuards(ctx, store, task, run, rows, rowsErr, &report)
+	return report, nil
 }
 
 // evaluateDirectCompletion 是直连任务（没有 Run）的机检项：三条固定规则，
@@ -206,7 +214,16 @@ func evaluateDirectCompletion(ctx context.Context, store *TaskStore, task Task) 
 	switch {
 	case err != nil:
 		settled.Detail = "读取对话失败：" + err.Error()
+	case !hasUserMessageRow(list):
+		// G-WTQ 退役：新运行时的用户留言活在 message_queue 与 Router 会话转录里，
+		// 不再落活动行，这里没有可读的对话真值 —— 这一项不适用，直接放行。留言有没有
+		// 被消费由 no_pending_messages 关卡判、未答提问由 open_ask 关卡判、还在生成
+		// 的回复由 no_live_reply 判（启动占位行仍是 agent_reply）。按行判会让每一个
+		// 新运行时直连任务的完成声明都白白多走一轮只读复核。
+		settled.Pass = true
+		settled.Detail = "对话真值在队列与会话转录，机检不适用"
 	default:
+		// 存量卡：用户留言仍是活动行，按行判「最新留言有没有人接」。
 		var latestReply *TaskActivity
 		latestUserIdx, latestReplyIdx := -1, -1
 		for i, a := range list {
@@ -219,8 +236,6 @@ func evaluateDirectCompletion(ctx context.Context, store *TaskStore, task Task) 
 			}
 		}
 		switch {
-		case latestUserIdx < 0:
-			settled.Detail = "任务还没有用户留言"
 		case latestReply == nil:
 			settled.Detail = "还没有任何回复"
 		case latestReplyIdx < latestUserIdx:
@@ -240,30 +255,38 @@ func evaluateDirectCompletion(ctx context.Context, store *TaskStore, task Task) 
 	items = append(items, settled)
 
 	live := CompletionItemStatus{ID: "no_live_reply", Label: "没有正在生成的回复", Kind: "no_live_reply"}
-	if alive, err := acts.LiveReplyExists(ctx, task.ID); err != nil {
-		live.Detail = "查询回复状态失败：" + err.Error()
-	} else if alive {
+	// G-WTQ 退役：「还有回复在生成」的真值是 runflow_nodes（pending/running，
+	// 排除 recovery_required 等待）；AgentReply 回复行不再写入。仍有用户留言
+	// 活动行的旧任务保留活动行回退（兼容，只读）。
+	alive, liveErr := liveNodeTurnExists(ctx, store, task.ID)
+	if liveErr == nil && !alive && hasUserMessageRow(list) {
+		alive, liveErr = acts.LiveReplyExists(ctx, task.ID)
+	}
+	switch {
+	case liveErr != nil:
+		live.Detail = "查询回复状态失败：" + liveErr.Error()
+	case alive:
 		live.Detail = "还有回复在生成（pending/running）"
-	} else {
+	default:
 		live.Pass = true
 		live.Detail = "没有正在生成的回复"
 	}
 	items = append(items, live)
 
 	openRun := CompletionItemStatus{ID: "no_open_run", Label: "没有还在跑的工作流", Kind: "no_open_run"}
-	run, err := store.WorkflowRunForTask(ctx, task.ID)
+	run, err := store.RunflowForTask(ctx, task.ID)
 	switch {
-	case errors.Is(err, ErrWorkflowRunNotFound):
+	case errors.Is(err, ErrRunflowNotFound):
 		openRun.Pass = true
 		openRun.Detail = "任务没有工作流运行"
 	case err != nil:
 		openRun.Detail = "读取工作流运行失败：" + err.Error()
 	default:
-		rows, rowsErr := store.ListWorkflowNodeRuns(ctx, run.ID)
+		rows, rowsErr := store.ListRunflowNodes(ctx, run.ID)
 		switch {
 		case rowsErr != nil:
 			openRun.Detail = "读取节点运行失败：" + rowsErr.Error()
-		case workflowRunHasOpenNodes(run, rows):
+		case runflowHasOpenNodes(run, rows):
 			openRun.Detail = "还有工作流节点没有收尾"
 		default:
 			openRun.Pass = true
@@ -280,4 +303,15 @@ func evaluateDirectCompletion(ctx context.Context, store *TaskStore, task Task) 
 		}
 	}
 	return report, nil
+}
+
+// hasUserMessageRow 判这张卡是不是还留着「用户留言即活动行」的旧形状。新运行时的
+// 留言走 message_queue，表里没有用户行，回复/对话真值都不在 task_activities 里。
+func hasUserMessageRow(list []*TaskActivity) bool {
+	for _, a := range list {
+		if a != nil && a.Type == ActivityTypeUserMessage {
+			return true
+		}
+	}
+	return false
 }

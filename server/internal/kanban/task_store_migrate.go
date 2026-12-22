@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -13,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"mindfs/server/internal/fs"
 	configpkg "mindfs/server/internal/config"
+	"mindfs/server/internal/fs"
 
 	_ "modernc.org/sqlite"
 )
@@ -72,7 +71,7 @@ func seedTaskDBFromTemplate(dst, tpl string) error {
 
 // scheduler_admitted 已退役（本模型无调度器），不再读也不再写；
 // 列保留在表里不做破坏性迁移，恒为默认值。
-const taskSelectColumns = "id, task_number, root_id, task_template_id, task_template_name, template_snapshot_json, create_worktree, worktree_branch_mode, worktree_branch, current_stage_index, status, main_session_key, result_summary, worktree_root_id, worktree_path, worktree_built, aux_ask_user_waiting, aux_has_plan, aux_has_todos, aux_has_task, aux_session_error, labels_json, created_at, updated_at, completed_at, name, task_stages_json, task_type, archived_at"
+const taskSelectColumns = "id, task_number, root_id, task_template_id, task_template_name, template_snapshot_json, create_worktree, worktree_branch_mode, worktree_branch, current_stage_index, status, main_session_key, result_summary, worktree_root_id, worktree_path, worktree_built, labels_json, created_at, updated_at, completed_at, name, task_stages_json, task_type, archived_at, started_at, last_error"
 
 func NewTaskStore(root fs.RootInfo) (*TaskStore, error) {
 	path, err := taskDBPath(root)
@@ -158,85 +157,38 @@ func (s *TaskStore) migrate() error {
 	if err := s.migrateSchema(); err != nil {
 		return err
 	}
-	// 历史阶段任务 → conversation + 内联 WorkflowRun。必须在所有相关表建好之后跑。
+	// 历史阶段任务 → conversation + 内联 Runflow。必须在所有相关表建好之后跑。
 	// 转换失败只记录、不阻断启动：事务已回滚，任务仍可按旧模型读，下一次启动会再试。
 	// 成功时由转换器自己把结果追加到库同目录的 migration log。
 	if stats, convErr := ConvertStagesToConversation(context.Background(), s.db, StageConversionOptions{}); convErr != nil {
 		log.Printf("[kanban/migrate] stages->conversation skipped: %v", convErr)
 	} else if stats.TasksConverted > 0 {
 		log.Printf("[kanban/migrate] stages->conversation converted=%d activities=%d runs=%d node_runs=%d",
-			stats.TasksConverted, stats.ActivitiesCreated, stats.RunsCreated, stats.NodeRunsCreated)
+			stats.TasksConverted, stats.ActivitiesCreated, stats.RunsCreated, stats.RunflowNodesCreated)
 	}
 	return nil
 }
 
 // MigrateTaskSchema 只跑 schema 迁移，不执行历史数据转换。独立转换脚本用它
 // 保证目标库具备 activities/engines/run 表，再把转换结果单独汇报给调用者。
+// 迁移完成后旧 outbox 表被排空并删掉（G-WTQ）。
 func MigrateTaskSchema(db *sql.DB) error {
+	return migrateTaskSchema(db, true)
+}
+
+// MigrateTaskSchemaKeepingLegacyTables 同上，但保留 continue_requests /
+// outbox_items。legacy drill 用它：drill 的职责是把旧行分类成一份报告，
+// 破坏性切换不在授权内，所以旧表必须留到报告跑完。
+func MigrateTaskSchemaKeepingLegacyTables(db *sql.DB) error {
+	return migrateTaskSchema(db, false)
+}
+
+func migrateTaskSchema(db *sql.DB, retireOutbox bool) error {
 	if db == nil {
 		return sql.ErrConnDone
 	}
-	store := &TaskStore{db: db, now: time.Now}
+	store := &TaskStore{db: db, now: time.Now, keepLegacyOutbox: !retireOutbox}
 	return store.migrateSchema()
-}
-
-// dropColumnIfPresent 删掉一个已退役的列（G-WTN 的 harness 退役）。
-//
-// 删列不可逆，所以只要列里还有非空值，动手前先在库旁边留一份 VACUUM INTO 快照
-// （持久盘、跟库同目录）。列全空时不写快照：没有信息可丢，也不该让每台节点白占
-// 一份几十 MB 的副本 —— 本机上这两列实测都是空的。
-// 新库根本没有这一列，直接跳过。
-func (s *TaskStore) dropColumnIfPresent(table, column, backupSuffix string) error {
-	var present int
-	if err := s.db.QueryRow(
-		fmt.Sprintf(`SELECT COUNT(*) FROM pragma_table_info(%q) WHERE name = %q`, table, column),
-	).Scan(&present); err != nil {
-		return err
-	}
-	if present == 0 {
-		return nil
-	}
-	var nonEmpty int
-	if err := s.db.QueryRow(
-		fmt.Sprintf(`SELECT COUNT(*) FROM %q WHERE %q <> ''`, table, column),
-	).Scan(&nonEmpty); err != nil {
-		return err
-	}
-	backup := ""
-	if nonEmpty > 0 {
-		path, err := taskDBPath(s.root)
-		if err != nil {
-			return err
-		}
-		backup = path + backupSuffix
-		if err := os.Remove(backup); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		if _, err := s.db.Exec(`VACUUM INTO ?`, backup); err != nil {
-			return fmt.Errorf("backup before dropping %s.%s: %w", table, column, err)
-		}
-	}
-	if _, err := s.db.Exec(fmt.Sprintf(`ALTER TABLE %q DROP COLUMN %q`, table, column)); err != nil &&
-		!strings.Contains(strings.ToLower(err.Error()), "no such column") {
-		return err
-	}
-	if backup == "" {
-		log.Printf("[kanban] %s.%s column dropped (all values empty, no backup written)", table, column)
-	} else {
-		log.Printf("[kanban] %s.%s column dropped (%d rows carried values); backup at %s", table, column, nonEmpty, backup)
-	}
-	return nil
-}
-
-// dropWorkflowNodeRunHarness 删掉 workflow_node_runs.harness：它和 agent 永远指同一个值。
-func (s *TaskStore) dropWorkflowNodeRunHarness() error {
-	return s.dropColumnIfPresent("workflow_node_runs", "harness", ".pre-harness-drop")
-}
-
-// dropRouterEventHarness 删掉 router_events.harness（G-WTN 的第二半）。
-// 节点行退役 harness 后不再回填事件行，新行一律空，这一列只剩历史包袱。
-func (s *TaskStore) dropRouterEventHarness() error {
-	return s.dropColumnIfPresent("router_events", "harness", ".pre-event-harness-drop")
 }
 
 func (s *TaskStore) migrateSchema() error {
@@ -246,9 +198,12 @@ func (s *TaskStore) migrateSchema() error {
 	if _, err := s.db.Exec(schemaTasksDDL); err != nil {
 		return err
 	}
-	// Execute workflow runs DDL before Park DDL (Park references workflow_node_runs)
-	if _, err := s.db.Exec(schemaWorkflowRunsDDL); err != nil {
-		return err
+	legacyRunflowTables := s.hasTable("workflow_runs") || s.hasTable("workflow_node_runs")
+	// Execute workflow runs DDL before Park DDL (Park references runflow_nodes)
+	if !legacyRunflowTables {
+		if _, err := s.db.Exec(schemaRunflowsDDL); err != nil {
+			return err
+		}
 	}
 	// G-WTL: workflow_workers / workflow_worker_queue / probe_backoff_state 的建表
 	// 已随死代码删除（2026-12-17）。存量库里的这三张表留着不动，新库不再建。
@@ -256,12 +211,19 @@ func (s *TaskStore) migrateSchema() error {
 	if _, err := s.db.Exec(schemaWorkflowNodeParksDDL); err != nil {
 		return err
 	}
-	// G-WTN: workflow_node_runs.harness 退役 —— 它和 agent 永远指同一个值。
-	if err := s.dropWorkflowNodeRunHarness(); err != nil {
+	// G-WTN: runflow_nodes.harness 退役 —— 它和 agent 永远指同一个值。
+	if err := s.dropRunflowNodeHarness(); err != nil {
 		return err
 	}
-	// G-WSZ: Add unknown_reason column to workflow_node_runs for narrowed unknown semantics
-	if _, err := s.db.Exec(`ALTER TABLE workflow_node_runs ADD COLUMN unknown_reason TEXT NOT NULL DEFAULT ''`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
+	nodesTable := s.runflowNodesTable()
+	if _, err := s.db.Exec(`ALTER TABLE ` + nodesTable + ` ADD COLUMN binding_version INTEGER NOT NULL DEFAULT 0`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
+		return err
+	}
+	if _, err := s.db.Exec(`ALTER TABLE ` + nodesTable + ` ADD COLUMN execution_gen INTEGER NOT NULL DEFAULT 0`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
+		return err
+	}
+	// G-WSZ: Add unknown_reason column for narrowed unknown semantics
+	if _, err := s.db.Exec(`ALTER TABLE ` + nodesTable + ` ADD COLUMN unknown_reason TEXT NOT NULL DEFAULT ''`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
 		return err
 	}
 	if _, err := s.db.Exec(`ALTER TABLE tasks ADD COLUMN create_worktree INTEGER NOT NULL DEFAULT 0`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
@@ -276,21 +238,6 @@ func (s *TaskStore) migrateSchema() error {
 	if _, err := s.db.Exec(`ALTER TABLE tasks ADD COLUMN task_number INTEGER NOT NULL DEFAULT 0`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
 		return err
 	}
-	if _, err := s.db.Exec(`ALTER TABLE tasks ADD COLUMN aux_ask_user_waiting INTEGER NOT NULL DEFAULT 0`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
-		return err
-	}
-	if _, err := s.db.Exec(`ALTER TABLE tasks ADD COLUMN aux_has_plan INTEGER NOT NULL DEFAULT 0`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
-		return err
-	}
-	if _, err := s.db.Exec(`ALTER TABLE tasks ADD COLUMN aux_has_todos INTEGER NOT NULL DEFAULT 0`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
-		return err
-	}
-	if _, err := s.db.Exec(`ALTER TABLE tasks ADD COLUMN aux_has_task INTEGER NOT NULL DEFAULT 0`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
-		return err
-	}
-	if _, err := s.db.Exec(`ALTER TABLE tasks ADD COLUMN aux_session_error TEXT NOT NULL DEFAULT ''`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
-		return err
-	}
 	// 任务命名与任务自有流水（阶段快照）；存在任务身上的 stage 定义不再回查模板。
 	if _, err := s.db.Exec(`ALTER TABLE tasks ADD COLUMN name TEXT NOT NULL DEFAULT ''`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
 		return err
@@ -303,6 +250,14 @@ func (s *TaskStore) migrateSchema() error {
 	// 会被标成已转换、永远不进迁移。
 	if _, err := s.db.Exec(`ALTER TABLE tasks ADD COLUMN task_type TEXT NOT NULL DEFAULT 'stage'`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
 		return err
+	}
+	for _, ddl := range []string{
+		`ALTER TABLE tasks ADD COLUMN started_at TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE tasks ADD COLUMN last_error TEXT NOT NULL DEFAULT ''`,
+	} {
+		if _, err := s.db.Exec(ddl); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
+			return err
+		}
 	}
 	// result_summary：最近一轮结算后的可读结果（2026-11-17 加）。看板卡片靠它
 	// 显示「任务做到了什么」；存量留空，卡片自然不渲染结果块。
@@ -343,10 +298,13 @@ func (s *TaskStore) migrateSchema() error {
 	if _, err := s.db.Exec(`UPDATE tasks SET worktree_built = 1 WHERE create_worktree = 1 AND TRIM(worktree_path) != ''`); err != nil {
 		return err
 	}
-	// 旧数据：颓废状态归入新模型（queued→pending）。
-	if _, err := s.db.Exec(`UPDATE tasks SET status = 'pending' WHERE status = 'queued'`); err != nil {
+	// G-WTQ：aux 徽标列退役（TaskAuxFlags 删除）。必须在所有补列之后跑：
+	// 折叠目标 last_error 由上面的 ALTER 保证存在。
+	if err := s.retireAuxFlagColumns(); err != nil {
 		return err
 	}
+	// 旧数据的状态归一（queued/paused/waiting_user/fail 及节点退役状态）统一
+	// 由 migrateTaskNodeStates 处理，见 task_store_state_migration.go。
 	if err := s.backfillTaskNumbers(); err != nil {
 		return err
 	}
@@ -405,18 +363,50 @@ func (s *TaskStore) migrateSchema() error {
 	if err := recordSchemaMigration(s.db, schemaStepTaskEngines); err != nil {
 		return err
 	}
-	if err := s.migrateWorkflowRuns(); err != nil {
+	if err := s.migrateRunflows(); err != nil {
 		return err
 	}
-	if err := recordSchemaMigration(s.db, schemaStepWorkflowRuns); err != nil {
+	if err := recordSchemaMigration(s.db, schemaStepRunflows); err != nil {
 		return err
 	}
-	// D13 append-only run ledger。必须在 workflow_runs 之后建（run 行先存在），
+	// 唯一 Node 模型（计划 §4.4/§16.2）：旧库的 attempt 维度收敛为一行一节点。
+	// 幂等：没有 attempt 列（新库或已重建）直接跳过，不走 schema 版本门控。
+	if err := s.rebuildRunflowNodesUnique(); err != nil {
+		return err
+	}
+	// D13 append-only run ledger。必须在 runflows 之后建（run 行先存在），
 	// 与投影同库；旧库升级只建新表，不改存量行。
-	if err := s.migrateWorkflowRunEvents(); err != nil {
+	if err := s.migrateRunflowEvents(); err != nil {
 		return err
 	}
-	return recordSchemaMigration(s.db, schemaStepWorkflowRunEvents)
+	if err := recordSchemaMigration(s.db, schemaStepRunflowEvents); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(messageQueueDDL); err != nil {
+		return fmt.Errorf("create message queue: %w", err)
+	}
+	if err := s.migrateMessageQueueState(); err != nil {
+		return err
+	}
+	if err := recordSchemaMigration(s.db, schemaStepMessageQueue); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(pendingAsksDDL); err != nil {
+		return fmt.Errorf("create pending asks: %w", err)
+	}
+	if err := recordSchemaMigration(s.db, schemaStepPendingAsks); err != nil {
+		return err
+	}
+	if err := s.retireOutboxTables(); err != nil {
+		return err
+	}
+	// 状态收敛迁移放最后：runflow_nodes/runflows 表与 pending_reason 列此时
+	// 都已就绪，且每次启动幂等重跑。实现见 task_store_state_migration.go。
+	// drill 模式（keepLegacyOutbox）跳过：演练的职责是分类报告，不是改写存量。
+	if err := s.migrateRunflowProjections(); err != nil {
+		return err
+	}
+	return s.migrateTaskNodeStates()
 }
 
 func (s *TaskStore) backfillTaskNumbers() error {
@@ -459,4 +449,3 @@ func (s *TaskStore) backfillTaskNumbers() error {
 	}
 	return tx.Commit()
 }
-

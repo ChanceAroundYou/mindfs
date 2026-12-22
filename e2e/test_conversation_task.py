@@ -1,4 +1,4 @@
-"""对话式任务系统端到端测试（Playwright + pytest）。
+"""对话式任务系统端到端测试（Playwright + pytest）（G-WTQ 最终契约）。
 
 跑法（与其它 e2e 用例一致，刻意不进常规门禁）：
 
@@ -6,26 +6,34 @@
 
 覆盖范围：
 
-- ``test_conversation_task_full_flow``：打开对话式任务 → 选择「禁用 workflow」→
-  发送留言 → 用户留言与 Agent 回复都出现在对话流里 → 状态徽标合法。
-- ``test_legacy_task_shows_summary``：历史任务显示 Agent 总结卡；
-  阶段列表默认收起，展开后每段都能看到。
-- ``test_empty_message_blocked``：文本框为空时发送键禁用，有内容后启用。
+- ``test_conversation_task_full_flow``：输入框契约 —— task-message-input 渲染在
+  详情面板里、workflow 选择器可切到「禁用」、发送键随内容启用/禁用；发送后留言
+  进队列（queued-message）或被消费进转录（transcript-message-user），旧活动流
+  testid（activity-*）全部退役。
+- ``test_legacy_task_no_stages_card``：历史阶段任务不再渲染阶段卡 ——
+  legacy-summary-reply / legacy-stages-collapsible / legacy-stage-row 这套 UI 已
+  从 web 整体移除，详情面板一律渲染对话流（conversation-view）。
+
+契约迁移注记（G-WTQ，2026-12-22）
+----------------------------------
+旧版此文件钉的是 task_activities 活动流 UI：activity-input / activity-send /
+activity-user / activity-agent / activity-footer / activity-status testid，以及
+「workflow_choice=disabled → agent_reply 停在 pending、不依赖真实 Agent」的回合
+形状。这套已整体退役：对话面现在是 message_queue（queued-message /
+transcript-message-user|assistant）+ Router 会话转录；disabled 走 beginBuiltInRun
+真派发 agent。回复往返在隔离 pytest 实例（无可用 agent）里完不成，由带 agent 的
+脚本钉住（``test_task_router_r0`` / ``test_task_router_coordinate_*`` /
+``test_task_prompt_cards_iso``）。
 
 数据准备说明
 ------------
 复用 ``conftest.py`` 的隔离后端（临时 ``XDG_CONFIG_HOME``、随机端口、``e2e_test``
 账户），不碰本机 7331 的真实服务。
 
-任务通过 REST API 创建。Agent 回复统一用 ``workflow_choice=disabled``：
-不创建 WorkflowRun、不依赖外部 workflow 或真实 Agent，回复停在 ``pending``。
-**执行详情与监管记录**是两个始终存在的小胶囊（同一行、展开互斥），默认收起；
-所以这里断言的是胶囊可见，而不是展开后的面板。
-
-对话式新任务在数据模型里的判据是 ``task_stages_json`` 为空（见
-``web/src/components/task/TaskDetailPanel.tsx`` 的 ``hasLegacyStages``）。当前创建
-API 仍要求随包带 ``stages``，因此本文件在创建后把隔离库里该任务的行清成 ``[]``
-来模拟新模型任务 —— 这是**测试夹具**，不修改任何产品代码。
+任务创建不再接受 stages（对话模型：name + 首条留言）；历史阶段任务改为直接向
+隔离库写 ``task_stages_json`` 播种 —— 这是**测试夹具**，不修改任何产品代码。
+前端已无 ``hasLegacyStages`` 分支，也不再需要「把 stages_json 清成 [] 模拟新任务」
+的夹具。
 """
 
 from __future__ import annotations
@@ -43,6 +51,9 @@ from playwright.sync_api import Page
 BOARD_TAB = "Board"
 PANEL_DIALOG = ".mindfs-panel-dialog"
 PANEL_OVERLAY = ".mindfs-panel-overlay"
+
+COMPOSER = '[data-testid="task-message-input"]'
+SEND = '[data-testid="task-message-send"]'
 
 DEFAULT_STAGES = [
     {
@@ -66,120 +77,109 @@ DEFAULT_STAGES = [
 
 
 def _post_json(url: str, payload: dict) -> dict:
-    req = urllib.request.Request(
+    request = urllib.request.Request(
         url,
-        data=json.dumps(payload).encode(),
+        data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        return json.loads(resp.read().decode() or "{}")
-
-
-def _create_task(api_url: str, user_query: str, root_id: str, name: str, input_text: str) -> dict:
-    detail = _post_json(
-        f"{api_url}/api/tasks?{user_query}",
-        {
-            "root_id": root_id,
-            "input": input_text,
-            "name": name,
-            "create_worktree": False,
-            "stages": DEFAULT_STAGES,
-        },
-    )
-    task = detail.get("task") or {}
-    assert task.get("id"), f"创建任务失败：{detail}"
-    return task
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.loads(response.read().decode("utf-8"))
 
 
 def _task_db_path(config_dir: Path, root_id: str) -> Path:
-    """定位隔离实例里该项目的任务库（账户私有 meta 或项目 .mindfs 两种落点都兼容）。"""
-    deadline = time.time() + 10
-    while time.time() < deadline:
-        candidates = [
-            path
-            for path in config_dir.rglob("task-kanban.db")
-            if path.parent.name == "tasks" and path.parent.parent.name == root_id
-        ]
-        if candidates:
-            return candidates[0]
-        time.sleep(0.1)
-    raise AssertionError(f"找不到 root={root_id} 的任务库（config_dir={config_dir}）")
+    roots_path = config_dir / "mindfs" / "roots.json"
+    roots = json.loads(roots_path.read_text(encoding="utf-8"))
+    for root in roots.get("roots", []):
+        if str(root.get("id")) == root_id:
+            return Path(str(root["db_path"]))
+    raise AssertionError(f"root {root_id} not found in {roots_path}")
 
 
-def _mark_task_as_conversation(config_dir: Path, root_id: str, task_id: str) -> None:
-    """把任务流水快照清空，模拟「对话式新任务」（task_stages_json 为空）。"""
+def _seed_legacy_stages(config_dir: Path, root_id: str, task_id: str, stages: list) -> None:
+    """把历史阶段快照直接写进隔离库（创建 API 已不接受 stages）。"""
     db_path = _task_db_path(config_dir, root_id)
-    con = sqlite3.connect(str(db_path), timeout=15)
-    try:
-        con.execute("UPDATE tasks SET task_stages_json = '[]' WHERE id = ?", (task_id,))
-        con.commit()
-        updated = con.execute(
-            "SELECT task_stages_json FROM tasks WHERE id = ?", (task_id,)
-        ).fetchone()
-    finally:
-        con.close()
-    assert updated and updated[0] == "[]", f"清空任务流水失败：{updated}"
-
-
-# ── 浏览器导航辅助 ─────────────────────────────────────────────────────────
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "UPDATE tasks SET task_stages_json = ? WHERE id = ?",
+            (json.dumps(stages, ensure_ascii=False), task_id),
+        )
+        conn.commit()
 
 
 def _show_board(page: Page) -> None:
-    tab = (
-        page.locator('[data-onboarding="main-view-switcher"]')
-        .first.get_by_role("tab", name=BOARD_TAB, exact=True)
-    )
-    tab.click()
-    page.wait_for_selector('[data-onboarding="workspace"]', timeout=20_000)
+    page.get_by_role("button", name=BOARD_TAB).click()
+    page.wait_for_selector('[data-onboarding="task-refresh"]', timeout=10_000)
 
 
-def _open_task(page: Page, task_name: str) -> None:
-    """切换到看板、刷新数据，然后点开同名任务卡。"""
+def _open_task(page: Page, name: str) -> None:
     _show_board(page)
-    page.click('[data-onboarding="task-refresh"]')
-    card = page.get_by_text(task_name, exact=True).first
-    card.wait_for(state="visible", timeout=20_000)
-    card.click()
-    page.wait_for_selector(PANEL_DIALOG, timeout=10_000)
+    row = page.locator('[data-onboarding="task-row"]', has_text=name).first
+    row.click()
+    page.wait_for_selector(
+        f'{PANEL_DIALOG} [data-testid="conversation-view"]',
+        timeout=10_000,
+    )
 
 
 def _close_task_panel(page: Page) -> None:
-    """点面板外的遮罩关闭（PanelShell 只支持遮罩/关闭确认，没有 × 键）。"""
     overlay = page.locator(PANEL_OVERLAY)
-    if overlay.count() == 0:
-        return
-    page.mouse.click(4, 4)
-    overlay.first.wait_for(state="detached", timeout=5_000)
+    if overlay.count():
+        overlay.first.click()
+    page.wait_for_selector(PANEL_OVERLAY, state="detached", timeout=10_000)
+    _show_board(page)
 
 
-# ── 测试夹具 ───────────────────────────────────────────────────────────────
+def _create_task(
+    api_url: str,
+    user_query: str,
+    root_id: str,
+    *,
+    name: str,
+    input_text: str,
+) -> dict:
+    query = urllib.parse.urlencode({"user": user_query})
+    body = {
+        "root_id": root_id,
+        "input": input_text,
+        "name": name,
+        "create_worktree": False,
+    }
+    task = (
+        _post_json(
+            f"{api_url}/api/tasks?{query}",
+            body,
+        ).get("task")
+        or {}
+    )
+    if not task.get("id"):
+        raise AssertionError(f"task create failed: {task}")
+    return {"id": task["id"], "root_id": root_id, "name": name}
 
 
 @pytest.fixture(scope="module")
-def conversation_task(api_url: str, user_query: str, project: dict, config_dir: Path) -> dict:
+def conversation_task(api_url: str, user_query: str, project: dict) -> dict:
     root_id = str(project["id"])
-    task = _create_task(
+    return _create_task(
         api_url,
         user_query,
         root_id,
         name="对话式任务 E2E",
         input_text="请实现用户登录功能",
     )
-    _mark_task_as_conversation(config_dir, root_id, task["id"])
-    return {"id": task["id"], "root_id": root_id, "name": "对话式任务 E2E"}
 
 
 @pytest.fixture(scope="module")
-def legacy_task(api_url: str, user_query: str, project: dict) -> dict:
+def legacy_task(api_url: str, user_query: str, project: dict, config_dir: Path) -> dict:
     root_id = str(project["id"])
     task = _create_task(
         api_url,
         user_query,
         root_id,
         name="历史任务 E2E",
-        input_text="旧版阶段式任务的输入",
+        input_text="",
     )
+    _seed_legacy_stages(config_dir, root_id, task["id"], DEFAULT_STAGES)
     return {"id": task["id"], "root_id": root_id, "name": "历史任务 E2E"}
 
 
@@ -187,90 +187,76 @@ def legacy_task(api_url: str, user_query: str, project: dict) -> dict:
 
 
 def test_conversation_task_full_flow(authed_page: Page, conversation_task: dict) -> None:
-    """完整对话流程：发留言 → 用户消息 → Agent 回复 → 状态徽标。"""
+    """输入框契约：选择切换、发送键启用态、留言进面、旧 testid 退役。"""
     page = authed_page
     _open_task(page, conversation_task["name"])
 
-    # 1. 对话式视图打开（不是历史阶段视图）。
+    # 1. 对话式视图打开；输入框渲染在面板里。
     page.wait_for_selector('[data-testid="conversation-view"]', timeout=10_000)
-    assert page.locator('[data-testid="activity-input"]').count() == 1
+    composer = page.locator(COMPOSER)
+    assert composer.count() == 1
     assert page.locator('[data-testid="legacy-summary-reply"]').count() == 0
 
-    # 2. 选择「禁用 workflow」：Agent 回复停在 pending，不依赖外部 workflow。
-    page.locator('[data-testid="activity-input"] [data-choice="disabled"]').click()
+    # 2. 选择「禁用 workflow」：触发器在输入框内，选项菜单 portal 到 body。
+    trigger = page.locator(f'{COMPOSER} [data-testid="workflow-selector-trigger"]').first
+    trigger.click()
+    page.locator('[data-testid="workflow-choice-disabled"]').first.click()
+    assert trigger.get_attribute("data-choice") == "disabled"
 
-    # 3. 发送留言。
-    message = "先实现基本的表单"
-    page.fill('[data-testid="activity-input"] textarea', message)
-    page.click('[data-testid="activity-send"]')
+    editor = page.locator(f"{COMPOSER} .token-editor-input").first
+    send = page.locator(SEND).first
 
-    # 4. 用户留言出现。
-    user_msg = page.wait_for_selector(
-        f'[data-testid="activity-user"]:has-text("{message}")',
-        timeout=10_000,
+    # 3. 空内容 → 发送禁用；输入后启用。
+    assert send.is_disabled()
+    message = "请只回复「收到」，确认对话可用。不要修改任何文件。"
+    editor.click()
+    page.keyboard.type(message)
+    assert not send.is_disabled()
+
+    # 4. 发送：留言进队列或被消费进转录。隔离实例没有可用 agent，Router 回合
+    #    可能消费留言后即失败，两个面都算有效的进面证据。
+    send.click()
+    queued = page.locator('[data-testid="queued-message"]')
+    transcript_user = page.locator('[data-testid="transcript-message-user"]')
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        if queued.count() or transcript_user.count():
+            break
+        page.wait_for_timeout(500)
+    assert queued.count() or transcript_user.count(), (
+        f"留言没有进面：queued={queued.count()}, transcript_user={transcript_user.count()}"
     )
-    assert message in user_msg.inner_text()
 
-    # 5. Agent 回复出现；状态只留在任务头部，消息页脚不再渲染消息级状态。
-    agent_msg = page.wait_for_selector('[data-testid="activity-agent"]', timeout=10_000)
-    footer = agent_msg.locator('[data-testid="activity-footer"]')
-    assert footer.count() == 1
-    assert page.locator('[data-testid="activity-status"]').count() == 0
+    # 5. 发送成功后输入框清空，发送键回到禁用。
+    deadline = time.time() + 10
+    while time.time() < deadline and not send.is_disabled():
+        page.wait_for_timeout(250)
+    assert send.is_disabled(), "发送后发送键应回到禁用"
 
-    # 6. 执行详情与监管记录是两个始终存在的胶囊（同一行、默认收起）。
-    row = page.wait_for_selector('[data-testid="task-inspect-row"]', timeout=10_000)
-    assert row.is_visible()
-    assert row.locator('[data-testid="run-view-toggle"]').is_visible()
-    assert row.locator('[data-testid="supervision-toggle"]').is_visible()
-    assert page.locator('[data-testid="run-view-entry"]').count() == 0
+    # 6. 旧活动流 testid 全部退役。
+    for testid in ("activity-input", "activity-send", "activity-user",
+                   "activity-agent", "activity-footer", "activity-status"):
+        assert page.locator(f'[data-testid="{testid}"]').count() == 0, \
+            f"旧 testid {testid} 应已退役"
 
     _close_task_panel(page)
 
 
-def test_legacy_task_shows_summary(authed_page: Page, legacy_task: dict) -> None:
-    """历史任务：总结回复卡 + 默认收起的可折叠阶段列表。"""
+def test_legacy_task_no_stages_card(authed_page: Page, legacy_task: dict) -> None:
+    """历史阶段任务不再渲染阶段卡（G-WTQ 契约迁移）。
+
+    旧版此用例断言遗留总结卡（legacy-summary-reply）+ 阶段列表
+    （legacy-stages-collapsible / legacy-stage-row）照常渲染。这套 UI 已从
+    web/src 整体移除（无 hasLegacyStages 分支、无 legacy-* testid）；最终契约
+    是：任何任务的详情面板一律渲染对话流，阶段卡不再出现。
+    """
     page = authed_page
     _open_task(page, legacy_task["name"])
 
-    # 1. 历史任务投影成一条 Agent 总结回复。
-    page.wait_for_selector('[data-testid="legacy-summary-reply"]', timeout=10_000)
-    agent_messages = page.locator('[data-testid="activity-message"][data-role="agent"]')
-    assert agent_messages.count() == 1
-
-    # 2. 阶段折叠区存在，默认收起。
-    collapsible = page.locator('[data-testid="legacy-stages-collapsible"]').first
-    assert collapsible.count() == 1
-    assert collapsible.get_attribute("data-open") is None
-    assert page.locator('[data-testid="legacy-stage-row"]').count() == 0
-
-    # 3. 展开后每个阶段都渲染出来。
-    collapsible.locator("button").first.click()
-    page.wait_for_selector('[data-testid="legacy-stage-row"]', timeout=5_000)
-    assert page.locator('[data-testid="legacy-stage-row"]').count() == len(DEFAULT_STAGES)
-    assert collapsible.get_attribute("data-open") == "true"
-
-    _close_task_panel(page)
-
-
-def test_empty_message_blocked(authed_page: Page, conversation_task: dict) -> None:
-    """空留言不能发送：发送键随文本框内容启用/禁用。"""
-    page = authed_page
-    _open_task(page, conversation_task["name"])
-    page.wait_for_selector('[data-testid="conversation-view"]', timeout=10_000)
-
-    send = page.locator('[data-testid="activity-send"]')
-    textarea = page.locator('[data-testid="activity-input"] textarea')
-
-    # 空文本框 → 禁用
-    assert send.is_disabled()
-    assert textarea.input_value() == ""
-
-    # 有内容 → 启用
-    page.fill('[data-testid="activity-input"] textarea', "test")
-    assert not send.is_disabled()
-
-    # 清空 → 再次禁用
-    page.fill('[data-testid="activity-input"] textarea', "")
-    assert send.is_disabled()
+    assert page.locator('[data-testid="conversation-view"]').count() >= 1
+    for testid in ("legacy-summary-reply", "legacy-stages-collapsible",
+                   "legacy-stage-row"):
+        assert page.locator(f'[data-testid="{testid}"]').count() == 0, \
+            f"阶段卡 {testid} 应已退役"
 
     _close_task_panel(page)

@@ -108,7 +108,7 @@ func (s *Service) supervisionDirectRetriesUsed(ctx context.Context, store *TaskS
 		}
 		for _, action := range actions {
 			// 旧库可能还留着 retry_direct 的已应用决策：按字面 kind 计数。
-			if action.Kind == RouterActionKind("retry_direct") && strings.TrimSpace(action.NodeRunID) == activityID {
+			if action.Kind == RouterActionKind("retry_direct") && strings.TrimSpace(action.RunflowNodeID) == activityID {
 				used++
 			}
 		}

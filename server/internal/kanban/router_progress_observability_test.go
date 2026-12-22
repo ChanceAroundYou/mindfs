@@ -60,7 +60,7 @@ func TestRouterReadSessionDistinguishesToolProgressFromNoProgress(t *testing.T) 
 		},
 	}}
 	stamp := "2026-12-11T03:17:00Z"
-	if _, err := store.db.Exec(`UPDATE workflow_node_runs SET last_output_at = ? WHERE session_key = ?`, stamp, "sess-node"); err != nil {
+	if _, err := store.db.Exec(`UPDATE runflow_nodes SET last_output_at = ? WHERE session_key = ?`, stamp, "sess-node"); err != nil {
 		t.Fatalf("seed last_output_at: %v", err)
 	}
 

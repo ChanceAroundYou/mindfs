@@ -4,10 +4,16 @@
 从 `test_router_turn_settle_follow.py` 拆出来只为守住 500 行硬线：共用取证工具
 （事件/决策读取、摘要判据、wait_for）仍在那个文件里，这里只放 C 场景自己的机械部分。
 
-期望（`docs/archive/superpowers/plans/2026-11-22-router-turn-settlement-supervision-and-session-follow.md` W5-1 C）：
-  1. 重启后 5 min 内出现 `turn_interrupted`；
-  2. 那一轮回复被结算成 cancelled，并带一条用户可见说明（含「进程重启」）；
-  3. `router.supervision.mode=on` 时 Router 自动 `retry_direct` 一次并跑成功。
+期望（G-WTQ 最终契约，由原 W5-1 C 三条断言迁移）：
+  1. 重启后 5 min 内启动对账给这个 Run 留下 `startup_reconcile` 事件，
+     载荷显示它被处理（resumed=重排续跑 / unknown=停成 recovery_required 待裁决）；
+  2. 被打断的回合不被静默丢失：恢复的执行最终跑成功（节点行 status=success）。
+
+G-WTQ 契约注记：旧断言（回复行 cancelled + 含「进程重启」的活动说明 + 监管自动
+retry_direct）依赖已退役的机制——task_activities 活动流与直连执行器。内置单节点
+Workflow 的回复绑定 Run（SetWorkflowLink），重启后走 workflow 恢复路径（续跑或
+停放 + Router 裁决），因此 turn_interrupted（只落 run_id 为空的孤儿直连回复）
+不再出现；retry_direct 也已从动作面移除。
 """
 
 from __future__ import annotations
@@ -95,18 +101,19 @@ def scenario_c(client, db, opts):
         raise SystemExit(f"C 场景要求 router.supervision.mode=on（当前 {mode!r}）：先改实例 config.json 再重启")
     started = time.time()
     task_id = client.create_task("W5-C 重启恢复")
-    client.post_activity(task_id, C_PROMPT, choice="disabled")
+    client.post_message(task_id, C_PROMPT, choice="disabled")
     evidence = {"task_id": task_id}
     wait_for(lambda: client.task(task_id), lambda t: (t or {}).get("status") == "running",
              180, "task running (C)")
 
-    # 等回复行真的进入 running（回合已开始、CLI 已起）再断电。
-    def running_reply():
-        return [a for a in client.activities(task_id) if a.get("type") == "agent_reply"]
+    # 等内置单节点 Workflow 的节点行真的进入 running（回合已开始、CLI 已起）再断电。
+    # 直连回合不再落 agent_reply 活动行；公开证据面是 runflow 节点行。
+    def running_nodes():
+        return client.node_runs(task_id)
 
-    replies = wait_for(running_reply, lambda rs: any(r.get("status") == "running" for r in rs),
-                       240, "reply running (C)")
-    evidence["running_reply"] = next(r.get("id") for r in replies if r.get("status") == "running")
+    nodes = wait_for(running_nodes, lambda ns: any(n.get("status") == "running" for n in ns),
+                     240, "runflow node running (C)")
+    evidence["running_node"] = next(n.get("id") for n in nodes if n.get("status") == "running")
     time.sleep(60)  # 让 CLI 真的在跑（至少完成一次工具调用）
 
     pid_path = os.path.join(opts.iso_root, "server.pid")
@@ -131,63 +138,60 @@ def scenario_c(client, db, opts):
 
     wait_for(lambda: client.health(), lambda code: code == 200, 180, "isolated health (C)")
 
-    interrupted = wait_for(lambda: events(db, task_id, "turn_interrupted"),
-                           lambda rows: bool(rows), 300, "turn_interrupted within 5 min (C)")
-    payload = event_payload(interrupted[0])
-    evidence["turn_interrupted"] = {
+    # 启动对账对该 Run 作出处理：崩溃时 run 有 open 节点行，启动对账必落一条
+    # startup_reconcile 事件（InstanceKey=RunID，幂等），载荷记录这个 run 被怎么处理：
+    # resumed=重排续跑（无副作用的安全重放），unknown=停成 recovery_required 待裁决。
+    reconciled = wait_for(lambda: events(db, task_id, "startup_reconcile"),
+                          lambda rows: bool(rows), 300, "startup_reconcile within 5 min (C)")
+    payload = event_payload(reconciled[0])
+    resumed = int(payload.get("resumed") or 0)
+    unknown = int(payload.get("unknown") or 0)
+    evidence["startup_reconcile"] = {
         "latency_s": round(time.time() - killed_at, 1),
-        "activity_id": payload.get("activity_id"),
+        "open_node_runs": payload.get("open_node_runs"),
+        "resumed": resumed,
+        "unknown": unknown,
         "payload_keys": sorted(payload.keys()),
     }
+    c1 = resumed + unknown > 0
 
-    def visible_note():
-        return [a for a in client.activities(task_id)
-                if a.get("id") == payload.get("activity_id")]
+    # 恢复出来的执行最终跑成功——最终契约下这就是「回合没被静默丢失」的用户可见结果。
+    # 两条路都收敛到同一终点：续跑 → 节点重派发自行完成；停放 → Router（supervision
+    # on）可 retry_node 那一行。旧的 retry_direct 自动重开已随直连执行器退役。
+    def final_node():
+        for n in client.node_runs(task_id):
+            if n.get("id") == evidence["running_node"]:
+                return n
+        return {}
 
-    note = wait_for(visible_note, lambda rows: bool(rows) and bool(rows[0].get("summary")),
-                    180, "visible interrupted note (C)") if payload.get("activity_id") else []
-    evidence["interrupted_reply"] = {
-        "status": note[0].get("status") if note else None,
-        "summary": clip((note[0].get("summary") or "") if note else "", 300),
-    }
-    c2 = bool(note) and note[0].get("status") == "cancelled" and \
-        "进程重启" in (note[0].get("summary") or "")
-
-    retry = wait_for(lambda: [d for d in decisions(db, task_id)
-                              if d["trigger_kind"] == "turn_interrupted"
-                              and "retry_direct" in decision_kinds(d)],
-                     lambda rows: any(r["status"] == "applied" for r in rows), 300,
-                     "retry_direct applied (C)")
-    applied = next(d for d in retry if d["status"] == "applied")
-    evidence["retry_decision"] = {"id": applied["id"], "status": applied["status"],
-                                  "kinds": decision_kinds(applied)}
-
-    def retried_reply():
-        return [a for a in client.activities(task_id)
-                if str(a.get("id") or "").startswith("direct-retry:")]
-
+    terminal = ("success", "fail", "cancelled", "skipped")
     try:
-        retry_rows = wait_for(retried_reply,
-                              lambda rows: any(r.get("status") in ("completed", "failed") for r in rows),
-                              900, "retried direct turn finished (C)")
-        interrupted_at = parse_ts(interrupted[0]["created_at"])
-        settled_after = [e for e in events(db, task_id, "turn_settled")
-                         if parse_ts(e["created_at"]) >= interrupted_at]
+        final = wait_for(final_node, lambda n: bool(n) and n.get("status") in terminal,
+                         1200, "recovered run settled (C)")
     except TimeoutError:
-        retry_rows, settled_after = retried_reply(), []
-    evidence["retried_reply"] = [
-        {"id": r.get("id"), "status": r.get("status"),
-         "summary": clip(r.get("summary") or "", 200)} for r in retry_rows
+        final = final_node()
+    evidence["final_node"] = {"status": final.get("status"),
+                              "pending_reason": final.get("pending_reason")}
+
+    # 重启后的跟进决策只作尽力证据（LLM 驱动，kind 不固定）：旧断言钉死 retry_direct，
+    # 现在只记录实际发生了什么。
+    follow_up = [d for d in decisions(db, task_id)
+                 if parse_ts(d.get("created_at")) >= killed_at]
+    evidence["router_decisions_after_restart"] = [
+        {"id": d["id"], "trigger": d["trigger_kind"], "status": d["status"],
+         "kinds": decision_kinds(d)} for d in follow_up
     ]
+    reconciled_at = parse_ts(reconciled[0]["created_at"])
+    settled_after = [e for e in events(db, task_id, "turn_settled")
+                     if parse_ts(e["created_at"]) >= reconciled_at]
     evidence["turn_settled_after"] = len(settled_after)
-    c4 = bool(retry_rows) and any(r.get("status") == "completed" for r in retry_rows)
+    c2 = final.get("status") == "success"
     return result(
-        "C", c2 and bool(applied) and c4,
+        "C", c1 and c2,
         evidence, int((time.time() - started) * 1000),
         notes=("；".join(filter(None, [
-            "" if c2 else "没有 cancelled + 「进程重启」可见说明",
-            "retry_direct 已应用" if applied else "没有 retry_direct 决策",
-            "" if c4 else "重试回合没有跑成功",
-            f"turn_interrupted 延迟 {evidence['turn_interrupted']['latency_s']}s",
-        ])) or "三条断言全过"),
+            "" if c1 else "startup_reconcile 未显示处理了这个 run",
+            "" if c2 else f"恢复的执行没有跑成功（终态 {final.get('status') or '无'}）",
+            f"对账延迟 {evidence['startup_reconcile']['latency_s']}s，resumed={resumed}/unknown={unknown}",
+        ])) or "恢复断言全过"),
     )

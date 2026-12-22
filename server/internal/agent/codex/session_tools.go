@@ -1,6 +1,7 @@
 package codex
 
 import (
+	"encoding/json"
 	"strings"
 
 	types "mindfs/server/internal/agent/types"
@@ -71,6 +72,14 @@ func mapToolItem(item codexsdk.ThreadItem, started bool) (types.ToolCall, bool) 
 			"rawType": "mcpToolCall",
 			"server":  v.Server,
 			"tool":    v.Tool,
+		}
+		// 与 claude 适配层同形：原始参数 JSON 放 Meta["input"]，
+		// 让 transcript 等读取方能把工具正文（如 router_message_user 的
+		// 回复）从块流里还原出来。
+		if v.Arguments != nil {
+			if raw, err := json.Marshal(v.Arguments); err == nil {
+				meta["input"] = string(raw)
+			}
 		}
 		return types.ToolCall{
 			CallID:  v.ID,

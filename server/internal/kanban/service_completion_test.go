@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -32,6 +33,33 @@ func completionSystemRows(t *testing.T, f *completionFixture, prefix string) []*
 	return out
 }
 
+// completionNoticeEvents 取这次决策落的完成系统通知（G-WTQ 退役后通知不再落
+// task_activities，结构化真值是 task_events；事件 ID 保留原确定性 ID）。
+func completionNoticeEvents(t *testing.T, f *completionFixture, prefix string) []TaskEvent {
+	t.Helper()
+	events, err := f.store.ListEvents(context.Background(), f.task.ID)
+	must(t, err, "ListEvents")
+	var out []TaskEvent
+	for _, event := range events {
+		if event.Type == TaskEventCompletionNotice && strings.HasPrefix(event.ID, prefix) {
+			out = append(out, event)
+		}
+	}
+	return out
+}
+
+// completionNoticeBody 取通知载荷里的正文。
+func completionNoticeBody(t *testing.T, event TaskEvent) string {
+	t.Helper()
+	var payload struct {
+		Body string `json:"body"`
+	}
+	if err := json.Unmarshal([]byte(event.Payload), &payload); err != nil {
+		t.Fatalf("notice payload %q: %v", event.Payload, err)
+	}
+	return payload.Body
+}
+
 func countTaskEvents(t *testing.T, f *completionFixture, eventType string) int {
 	t.Helper()
 	events, err := f.store.ListEvents(context.Background(), f.task.ID)
@@ -52,7 +80,7 @@ func TestCompleteTaskCommitsOnPass(t *testing.T) {
 			{ID: "build", Label: "构建节点完成", Kind: CompletionKindNodeDone, NodeID: "build"},
 		},
 	})
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, "")
 
 	decision := completionDecision(f, "dec-pass")
 	if err := f.svc.applyCompleteTask(ctx, f.store, f.task, decision, completionAction("三个文件改完，测试跑过")); err != nil {
@@ -83,12 +111,10 @@ func TestCompleteTaskCommitsOnPass(t *testing.T) {
 		t.Fatalf("report json does not record the passing verdict: %s", completion.ReportJSON)
 	}
 
-	rows := completionSystemRows(t, f, "completion-evidence:dec-pass")
-	if len(rows) != 1 {
-		t.Fatalf("evidence rows = %d, want 1", len(rows))
-	}
-	if !strings.Contains(rows[0].Body, "三个文件改完") {
-		t.Fatalf("evidence row body = %q, want the summary", rows[0].Body)
+	// 完成证据不再落活动行（G-WTQ 退役）：证据真值是上面的结构化报告与
+	// result_summary，收尾摘要只在任务上呈现一次。
+	if rows := completionSystemRows(t, f, "completion-evidence:dec-pass"); len(rows) != 0 {
+		t.Fatalf("evidence rows = %d, want 0 (completion evidence lives in task_completions)", len(rows))
 	}
 	if countTaskEvents(t, f, "completed") != 1 {
 		t.Fatal("passing completion must finish the task exactly once")
@@ -103,8 +129,8 @@ func TestCompleteTaskBlocksWithNumberedGaps(t *testing.T) {
 			{ID: "dist", Label: "产物存在", Kind: CompletionKindFileExists, Path: "dist/app.js"},
 		},
 	})
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
-	must(t, f.store.UpdateTaskStatus(ctx, f.task.ID, StatusWaitingUser, false), "UpdateTaskStatus")
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, "")
+	must(t, f.store.UpdateTaskStatus(ctx, f.task.ID, StatusPending, false), "UpdateTaskStatus")
 
 	decision := completionDecision(f, "dec-block")
 	if err := f.svc.applyCompleteTask(ctx, f.store, f.task, decision, completionAction("做完了")); err != nil {
@@ -113,7 +139,7 @@ func TestCompleteTaskBlocksWithNumberedGaps(t *testing.T) {
 
 	task, err := f.store.GetTask(ctx, f.task.ID)
 	must(t, err, "GetTask")
-	if task.Status != StatusWaitingUser {
+	if task.Status != StatusPending {
 		t.Fatalf("blocked completion moved the task to %q, want waiting_user", task.Status)
 	}
 
@@ -123,15 +149,18 @@ func TestCompleteTaskBlocksWithNumberedGaps(t *testing.T) {
 		t.Fatalf("completion = %+v found=%v, want a blocked row", completion, found)
 	}
 
-	rows := completionSystemRows(t, f, "completion-blocked:dec-block")
-	if len(rows) != 1 {
-		t.Fatalf("blocked rows = %d, want 1", len(rows))
+	notices := completionNoticeEvents(t, f, "completion-blocked:dec-block")
+	if len(notices) != 1 {
+		t.Fatalf("blocked notices = %d, want 1", len(notices))
 	}
-	body := rows[0].Body
+	body := completionNoticeBody(t, notices[0])
 	for _, want := range []string{"1. ", "2. ", "files", "dist/app.js"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("blocked body missing %q:\n%s", want, body)
 		}
+	}
+	if rows := completionSystemRows(t, f, "completion-blocked:"); len(rows) != 0 {
+		t.Fatalf("blocked completion must not write activity rows, got %+v", rows)
 	}
 	if countTaskEvents(t, f, "completed") != 0 {
 		t.Fatal("blocked completion must not finish the task")
@@ -145,7 +174,7 @@ func TestCompleteTaskBlocksWithNumberedGaps(t *testing.T) {
 func TestCompleteTaskUnverifiedGapBlocksInsteadOfParking(t *testing.T) {
 	ctx := context.Background()
 	f := newCompletionFixture(t, nil)
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done", "unverified": true}, "")
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done", "unverified": true}, "")
 
 	decision := completionDecision(f, "dec-unverified-gap")
 	if err := f.svc.applyCompleteTask(ctx, f.store, f.task, decision, completionAction("做完了")); err != nil {
@@ -160,12 +189,12 @@ func TestCompleteTaskUnverifiedGapBlocksInsteadOfParking(t *testing.T) {
 	if countTaskEvents(t, f, "completed") != 0 {
 		t.Fatal("unverified evidence must not finish the task")
 	}
-	if rows := completionSystemRows(t, f, "completion-blocked:dec-unverified-gap"); len(rows) != 1 {
-		t.Fatalf("blocked rows = %d, want 1", len(rows))
+	notices := completionNoticeEvents(t, f, "completion-blocked:dec-unverified-gap")
+	if len(notices) != 1 {
+		t.Fatalf("blocked notices = %d, want 1", len(notices))
 	}
-	blocked := completionSystemRows(t, f, "completion-blocked:dec-unverified-gap")[0]
-	if !strings.Contains(blocked.Body, "router_set_node_status") {
-		t.Fatalf("blocked body 必须指名 Router 能执行的定论动词：\n%s", blocked.Body)
+	if body := completionNoticeBody(t, notices[0]); !strings.Contains(body, "router_reconcile_node") {
+		t.Fatalf("blocked body 必须指名 Router 能执行的定论动词：\n%s", body)
 	}
 }
 
@@ -176,7 +205,7 @@ func TestCompleteTaskIdempotent(t *testing.T) {
 			{ID: "build", Label: "构建节点完成", Kind: CompletionKindNodeDone, NodeID: "build"},
 		},
 	})
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, "")
 
 	decision := completionDecision(f, "dec-twice")
 	for i := 0; i < 2; i++ {
@@ -184,8 +213,9 @@ func TestCompleteTaskIdempotent(t *testing.T) {
 			t.Fatalf("applyCompleteTask #%d: %v", i+1, err)
 		}
 	}
-	if rows := completionSystemRows(t, f, "completion-evidence:dec-twice"); len(rows) != 1 {
-		t.Fatalf("evidence rows = %d after replay, want 1", len(rows))
+	// 证据行退役后重放零行；幂等由完成记录与 completed 事件承载。
+	if rows := completionSystemRows(t, f, "completion-evidence:dec-twice"); len(rows) != 0 {
+		t.Fatalf("evidence rows = %d after replay, want 0", len(rows))
 	}
 	if countTaskEvents(t, f, "completed") != 1 {
 		t.Fatalf("completed events = %d after replay, want 1", countTaskEvents(t, f, "completed"))
@@ -202,7 +232,7 @@ func TestCompleteTaskNoRunWithoutVerifierParks(t *testing.T) {
 	f := newDirectCompletionFixture(t)
 	f.addActivity(t, TaskActivity{ID: "msg-1", Type: ActivityTypeUserMessage, Body: "看下这个问题"})
 	f.addActivity(t, TaskActivity{ID: "reply-1", Type: ActivityTypeAgentReply, Status: ActivityStatusRunning, ReplyToID: "msg-1"})
-	must(t, f.store.UpdateTaskStatus(ctx, f.task.ID, StatusWaitingUser, false), "UpdateTaskStatus")
+	must(t, f.store.UpdateTaskStatus(ctx, f.task.ID, StatusPending, false), "UpdateTaskStatus")
 
 	decision := completionDecision(f, "dec-direct")
 	if err := f.svc.applyCompleteTask(ctx, f.store, f.task, decision, completionAction("已经答复完了")); err != nil {
@@ -217,12 +247,12 @@ func TestCompleteTaskNoRunWithoutVerifierParks(t *testing.T) {
 	if countTaskEvents(t, f, "completed") != 0 {
 		t.Fatal("复核不可用时不得写完成事件")
 	}
-	// 复核是后台回合，说明行可能晚一拍才落地。
+	// 复核是后台回合，说明事件可能晚一拍才落地。
 	deadline := time.Now().Add(5 * time.Second)
-	for len(completionSystemRows(t, f, "completion-verifier-unavailable:dec-direct")) != 1 {
+	for len(completionNoticeEvents(t, f, "completion-verifier-unavailable:dec-direct")) != 1 {
 		if time.Now().After(deadline) {
-			t.Fatalf("unavailable rows = %d, want 1：复核不可用要留下可核对的说明",
-				len(completionSystemRows(t, f, "completion-verifier-unavailable:dec-direct")))
+			t.Fatalf("unavailable notices = %d, want 1：复核不可用要留下可核对的说明",
+				len(completionNoticeEvents(t, f, "completion-verifier-unavailable:dec-direct")))
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -236,7 +266,7 @@ func TestCompleteTaskNoRunWithMachinePassCommits(t *testing.T) {
 	f := newDirectCompletionFixture(t)
 	f.addActivity(t, TaskActivity{ID: "msg-1", Type: ActivityTypeUserMessage, Body: "看下这个问题"})
 	f.addActivity(t, TaskActivity{ID: "reply-1", Type: ActivityTypeAgentReply, Status: ActivityStatusCompleted, Body: "已经答复了", ReplyToID: "msg-1"})
-	must(t, f.store.UpdateTaskStatus(ctx, f.task.ID, StatusWaitingUser, false), "UpdateTaskStatus")
+	must(t, f.store.UpdateTaskStatus(ctx, f.task.ID, StatusPending, false), "UpdateTaskStatus")
 
 	decision := completionDecision(f, "dec-direct-pass")
 	if err := f.svc.applyCompleteTask(ctx, f.store, f.task, decision, completionAction("已经答复完了")); err != nil {
@@ -269,7 +299,7 @@ func TestCompleteTaskDoesNotResettleAcrossDecisions(t *testing.T) {
 			{ID: "build", Label: "构建节点完成", Kind: CompletionKindNodeDone, NodeID: "build"},
 		},
 	})
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, "")
 
 	if err := f.svc.applyCompleteTask(ctx, f.store, f.task, completionDecision(f, "dec-first"), completionAction("三个文件改完，测试跑过")); err != nil {
 		t.Fatalf("applyCompleteTask first: %v", err)
@@ -315,7 +345,7 @@ func TestCompletionGuardOnlyBlocksTheSameRound(t *testing.T) {
 				{ID: "build", Label: "构建节点完成", Kind: CompletionKindNodeDone, NodeID: "build"},
 			},
 		})
-		f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
+		f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, "")
 		if err := f.svc.applyCompleteTask(ctx, f.store, f.task, completionDecision(f, "dec-first"), completionAction("上一轮收的尾")); err != nil {
 			t.Fatalf("applyCompleteTask first: %v", err)
 		}
@@ -346,7 +376,7 @@ func TestCompletionGuardOnlyBlocksTheSameRound(t *testing.T) {
 				{ID: "build", Label: "构建节点完成", Kind: CompletionKindNodeDone, NodeID: "build"},
 			},
 		})
-		f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
+		f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, "")
 		if err := f.svc.applyCompleteTask(ctx, f.store, f.task, completionDecision(f, "dec-legacy"), completionAction("收过尾")); err != nil {
 			t.Fatalf("applyCompleteTask: %v", err)
 		}
@@ -364,4 +394,33 @@ func TestCompletionGuardOnlyBlocksTheSameRound(t *testing.T) {
 			t.Fatalf("completed events = %d, want %d：认不出轮次时宁可挡住重放", got, before)
 		}
 	})
+}
+
+// TestCompleteTaskDirectRowlessCommit 钉住 G-WTQ 退役后的直连收尾：新运行时的
+// 任务没有用户留言活动行，机检不能再因为「读不到对话」把每一次完成声明都推给
+// 只读复核回合 —— 那正是「莫名其妙拦住收尾」最大的单点来源。
+func TestCompleteTaskDirectRowlessCommit(t *testing.T) {
+	ctx := context.Background()
+	f := newDirectCompletionFixture(t)
+
+	if err := f.svc.applyCompleteTask(ctx, f.store, f.task, completionDecision(f, "dec-direct"), completionAction("改完一行，测试跑过")); err != nil {
+		t.Fatalf("applyCompleteTask: %v", err)
+	}
+
+	task, err := f.store.GetTask(ctx, f.task.ID)
+	must(t, err, "GetTask")
+	if task.Status != StatusSuccess {
+		t.Fatalf("task status = %q, want success：行-less 直连任务的完成声明应由机检直接收尾", task.Status)
+	}
+	if task.ResultSummary != "改完一行，测试跑过" {
+		t.Fatalf("result summary = %q", task.ResultSummary)
+	}
+	completion, found, err := f.store.GetTaskCompletion(ctx, f.task.ID)
+	must(t, err, "GetTaskCompletion")
+	if !found || completion.Status != CompletionStatusCompleted {
+		t.Fatalf("completion = %+v found=%v, want completed（verifying 意味着又走了复核兜底）", completion, found)
+	}
+	if countTaskEvents(t, f, "completed") != 1 {
+		t.Fatalf("completed events = %d, want 1", countTaskEvents(t, f, "completed"))
+	}
 }

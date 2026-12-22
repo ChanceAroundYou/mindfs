@@ -9,7 +9,7 @@ import (
 )
 
 // D11：集成分支在 Run 创建时解析并快照。运行时（Task 3 的 merge）只读
-// WorkflowRun.IntegrationBranch，绝不能再回落到字符串 "main"。
+// Runflow.IntegrationBranch，绝不能再回落到字符串 "main"。
 //
 // 只有图中存在「独立 worktree」节点时才强制要求解析成功：共享主树的节点不
 // 需要 merge target，在非 git 项目里迁移也不该因此被拒。需要时解析失败必须

@@ -16,7 +16,7 @@ func TestCompleteTaskCardShowsCompletionSummaryOnce(t *testing.T) {
 			{ID: "build", Label: "构建节点完成", Kind: CompletionKindNodeDone, NodeID: "build"},
 		},
 	})
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, "")
 
 	summary := "三个文件改完，测试跑过"
 	decision := completionDecision(f, "dec-once")
@@ -33,16 +33,10 @@ func TestCompleteTaskCardShowsCompletionSummaryOnce(t *testing.T) {
 		t.Fatalf("latest_attention = %+v, want nil：完成摘要已由 result_summary 呈现，卡片上不能再重复一次", task.LatestAttention)
 	}
 
-	// 持久证据原样保留，供详情页与审计读取。
-	rows := completionSystemRows(t, f, completionEvidenceIDPrefix+"dec-once")
-	if len(rows) != 1 {
-		t.Fatalf("evidence rows = %d, want 1", len(rows))
-	}
-	if !strings.Contains(rows[0].Body, summary) {
-		t.Fatalf("evidence body = %q, want the summary preserved for the detail view", rows[0].Body)
-	}
-	if rows[0].Class != ActivityClassDiagnostic {
-		t.Fatalf("evidence class = %q, want %q：证据行只进诊断折叠，不上卡片", rows[0].Class, ActivityClassDiagnostic)
+	// 完成证据不再落活动行（G-WTQ 退役）：证据与摘要只活在任务投影与
+	// task_completions 的结构化报告里，不再有二份拷贝。
+	if rows := completionSystemRows(t, f, completionEvidenceIDPrefix+"dec-once"); len(rows) != 0 {
+		t.Fatalf("evidence rows = %d, want 0 (retired)", len(rows))
 	}
 
 	completion, found, err := f.store.GetTaskCompletion(ctx, f.task.ID)
@@ -102,7 +96,7 @@ func TestCompleteTaskReplayKeepsSingleSummaryEntry(t *testing.T) {
 			{ID: "build", Label: "构建节点完成", Kind: CompletionKindNodeDone, NodeID: "build"},
 		},
 	})
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, "")
 
 	summary := "重放也只出现一次"
 	decision := completionDecision(f, "dec-replay")
@@ -112,8 +106,8 @@ func TestCompleteTaskReplayKeepsSingleSummaryEntry(t *testing.T) {
 		}
 	}
 
-	if rows := completionSystemRows(t, f, completionEvidenceIDPrefix+"dec-replay"); len(rows) != 1 {
-		t.Fatalf("evidence rows = %d, want 1 after replay", len(rows))
+	if rows := completionSystemRows(t, f, completionEvidenceIDPrefix+"dec-replay"); len(rows) != 0 {
+		t.Fatalf("evidence rows = %d, want 0 after replay (retired)", len(rows))
 	}
 	if got := countTaskEvents(t, f, "completed"); got != 1 {
 		t.Fatalf("completed events = %d, want 1 after replay", got)
@@ -129,7 +123,7 @@ func TestCompleteTaskReplayKeepsSingleSummaryEntry(t *testing.T) {
 	}
 }
 
-// 完成系统行的 ID 由决策派生：不同决策即使正文完全相同也不合并；同一决策重放仍是一条。
+// 完成系统通知的 ID 由决策派生：不同决策即使正文完全相同也不合并；同一决策重放仍是一条。
 func TestCompletionSystemRowsAreDecisionScopedNotTextMerged(t *testing.T) {
 	ctx := context.Background()
 	f := newCompletionFixture(t, nil)
@@ -140,15 +134,15 @@ func TestCompletionSystemRowsAreDecisionScopedNotTextMerged(t *testing.T) {
 	// 同一 ID 重放不新增。
 	f.svc.noteCompletionSystemRow(ctx, f.store, f.task, completionEvidenceIDPrefix+"dec-a", body, "dec-a", ActivitySeverityInfo, ActivityClassDiagnostic)
 
-	rows := completionSystemRows(t, f, completionEvidenceIDPrefix)
-	if len(rows) != 2 {
-		t.Fatalf("rows = %d, want 2：不同决策的相同正文不能合并", len(rows))
+	notices := completionNoticeEvents(t, f, completionEvidenceIDPrefix)
+	if len(notices) != 2 {
+		t.Fatalf("notices = %d, want 2：不同决策的相同正文不能合并", len(notices))
 	}
 	ids := map[string]bool{}
-	for _, row := range rows {
-		ids[row.ID] = true
+	for _, notice := range notices {
+		ids[notice.ID] = true
 	}
 	if !ids[completionEvidenceIDPrefix+"dec-a"] || !ids[completionEvidenceIDPrefix+"dec-b"] {
-		t.Fatalf("row ids = %v, want decision-scoped ids", ids)
+		t.Fatalf("notice ids = %v, want decision-scoped ids", ids)
 	}
 }

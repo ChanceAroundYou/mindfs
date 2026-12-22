@@ -24,7 +24,7 @@ const (
 	taskArchiveSweepInterval = time.Hour
 )
 
-// ErrTaskNotArchivable 表示只有已完成/失败/取消的任务能归档。
+// ErrTaskNotArchivable 表示只有已完成/取消的任务能归档。
 // 在跑、等用户、暂停的任务归档会把它从工作台里藏起来，但它的 Run 还在动 ——
 // 那正是「看不见却还在跑」的事故形状，所以直接拒绝。
 var ErrTaskNotArchivable = errors.New("only finished tasks can be archived")
@@ -45,7 +45,7 @@ func (s *TaskStore) SetTaskArchived(ctx context.Context, taskID string, archived
 		return Task{}, err
 	}
 	if archived {
-		if !isTerminalStatus(task.Status) {
+		if task.Status != StatusSuccess && task.Status != StatusCancelled {
 			return Task{}, ErrTaskNotArchivable
 		}
 		if task.ArchivedAt != "" {
@@ -53,8 +53,14 @@ func (s *TaskStore) SetTaskArchived(ctx context.Context, taskID string, archived
 		}
 		stamp := s.nowUTC()
 		// 显式归档同时清掉「别再自动收我」的留痕：用户重新归档了，语义回到状态本身。
-		if _, err := s.db.ExecContext(ctx, `UPDATE tasks SET archived_at = ?, archive_dismissed_at = '' WHERE id = ?`, stamp, task.ID); err != nil {
+		res, err := s.db.ExecContext(ctx, `UPDATE tasks SET archived_at = ?, archive_dismissed_at = '' WHERE id = ? AND status IN (?, ?) AND archived_at = ''`, stamp, task.ID, StatusSuccess, StatusCancelled)
+		if err != nil {
 			return Task{}, err
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return Task{}, err
+		} else if n == 0 {
+			return Task{}, ErrTaskNotArchivable
 		}
 		task.ArchivedAt = stamp
 		// 归档刻意不动 updated_at、也不经过状态机，不留事件的话事后无法追「这张卡
@@ -108,12 +114,12 @@ func (s *TaskStore) ListTasksDueForArchive(ctx context.Context, cutoff time.Time
 		  WHERE root_id = ?
 		    AND archived_at = ''
 		    AND archive_dismissed_at = ''
-		    AND status IN (?, ?, ?)
+		    AND status IN (?, ?)
 		    AND COALESCE(NULLIF(completed_at, ''), updated_at) < ?
 		  ORDER BY updated_at ASC
 		  LIMIT ?`,
 		strings.TrimSpace(s.root.ID),
-		StatusSuccess, StatusFail, StatusCancelled,
+		StatusSuccess, StatusCancelled,
 		cutoff.UTC().Format(time.RFC3339Nano), limit)
 	if err != nil {
 		return nil, err
@@ -175,9 +181,9 @@ func (s *TaskStore) TaskRelatedSessionKeys(ctx context.Context, taskID string) (
 	return keys, nil
 }
 
-// TaskRuntimeSessionKeys 是任务自己的执行会话：主会话、Run 共享会话、节点会话
-// 与活动行上的会话。归档/删除要用全集（TaskRelatedSessionKeys 在此之上再加
-// Router 会话），判「任务是否在跑」只认这一份。
+// TaskRuntimeSessionKeys 是任务自己的执行会话：主会话、Run 共享会话与节点会话
+// 绑定。归档/删除要用全集（TaskRelatedSessionKeys 在此之上再加 Router 会话），
+// 判「任务是否在跑」只认这一份。活动流已退役，不再从对话行反查会话。
 func (s *TaskStore) TaskRuntimeSessionKeys(ctx context.Context, taskID string) ([]string, error) {
 	taskID = strings.TrimSpace(taskID)
 	keys := []string{}
@@ -196,8 +202,8 @@ func (s *TaskStore) TaskRuntimeSessionKeys(ctx context.Context, taskID string) (
 	}
 	add(mainKey)
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT DISTINCT nr.session_key FROM workflow_node_runs nr
-		   JOIN workflow_runs r ON r.id = nr.run_id
+		`SELECT DISTINCT nr.session_key FROM runflow_nodes nr
+		   JOIN runflows r ON r.id = nr.run_id
 		  WHERE r.task_id = ? AND nr.session_key != ''`, taskID)
 	if err != nil {
 		return nil, err
@@ -214,27 +220,10 @@ func (s *TaskStore) TaskRuntimeSessionKeys(ctx context.Context, taskID string) (
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	// session_reuse_policy=run（2026-11-20 起的默认）：一轮 Run 的共享会话只记
-	// 在 workflow_runs.session_key 上，节点行反查不到，必须单独收一遍。
+	// session_strategy=run（2026-11-20 起的默认）：一轮 Run 的共享会话只记
+	// 在 runflows.session_key 上，节点行反查不到，必须单独收一遍。
 	rows, err = s.db.QueryContext(ctx,
-		`SELECT DISTINCT session_key FROM workflow_runs WHERE task_id = ? AND session_key != ''`, taskID)
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
-		var key string
-		if err := rows.Scan(&key); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		add(key)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	rows, err = s.db.QueryContext(ctx,
-		`SELECT DISTINCT session_key FROM task_activities WHERE task_id = ? AND session_key != ''`, taskID)
+		`SELECT DISTINCT session_key FROM runflows WHERE task_id = ? AND session_key != ''`, taskID)
 	if err != nil {
 		return nil, err
 	}

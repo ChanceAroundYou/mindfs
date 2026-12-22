@@ -21,11 +21,12 @@ func supervisionFixture(t *testing.T, mode RouterSupervisionMode) *coordinateFix
 	f.stopLoop(t)
 	// markOwned 会建出 Router-owned 判据所需的用户留言（uact-run-1）与回复行，
 	// 不能再单独插一条同 ID 的留言。
-	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunFail})
+	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeFail})
 	f.markOwned(t, "task-1", "run-1", "decision-1")
-	f.setTaskStatus(t, "task-1", StatusFail)
-	f.addNodeRun(t, NodeRun{ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Status: NodeRunFail,
-		Attempt: 1, StartedAt: time.Now().Add(-3 * time.Minute), FinishedAt: time.Now().Add(-2 * time.Minute),
+	// 失败 Run 结算后任务头回到 pending（taskStatusFromRun），不是终态。
+	f.setTaskStatus(t, "task-1", StatusPending)
+	f.addRunflowNode(t, RunflowNode{ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Status: RunflowNodeFail,
+		StartedAt: time.Now().Add(-3 * time.Minute), FinishedAt: time.Now().Add(-2 * time.Minute),
 		Output: map[string]any{"error": "503 Service Unavailable"}})
 	return f
 }
@@ -44,8 +45,8 @@ func (f *coordinateFixture) runFailedEvent(t *testing.T, turnID string) RouterEv
 func TestSupervisionShadowRecordsWithoutSideEffects(t *testing.T) {
 	f := supervisionFixture(t, RouterSupervisionShadow)
 	f.agent.calls = []scriptedRouterCall{
-		{tool: "router_retry_node", args: map[string]any{"node_id": "agent-1", "session_mode": RouterSessionModeNew, "reason": "上游 503"}},
-		{tool: "router_notify_user", args: map[string]any{"body": "agent-1 失败，建议重试"}},
+		{tool: "router_resume_node", args: map[string]any{"node_id": "agent-1", "session_mode": RouterSessionModeNew, "reason": "上游 503"}},
+		{tool: "router_message_user", args: map[string]any{"body": "agent-1 失败，建议重试", "severity": "warning"}},
 	}
 	ev := f.runFailedEvent(t, "shadow-turn")
 	if _, err := f.router.ConsumeRouterEvents(context.Background(), time.Now().UTC()); err != nil {
@@ -65,8 +66,8 @@ func TestSupervisionShadowRecordsWithoutSideEffects(t *testing.T) {
 	if len(decision.Actions) != 2 {
 		t.Fatalf("recorded actions = %+v, want both supervision actions", decision.Actions)
 	}
-	if _, err := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-1", "", 0, 2); err == nil {
-		t.Fatal("shadow created a retry NodeRun")
+	if nr, err := f.store.RunflowNodeByID(context.Background(), "nr-1"); err != nil || nr.ExecutionGen != 0 || nr.Status != RunflowNodeFail {
+		t.Fatal("shadow created a retry RunflowNode")
 	}
 	acts, err := NewActivityStore(f.store.db).List(context.Background(), "task-1")
 	must(t, err, "List activities")
@@ -77,27 +78,27 @@ func TestSupervisionShadowRecordsWithoutSideEffects(t *testing.T) {
 	}
 }
 
-// 行为：on 下 retry_node 真的建 attempt+1（链接原行、理由 supervisor_retry），
+// 行为：on 下 retry_node 原地重排节点（理由 supervisor_retry），
 // 成功调用端口前先校验节点确实可重试。
 func TestSupervisionOnRetriesFailedNode(t *testing.T) {
 	f := supervisionFixture(t, RouterSupervisionOn)
 	f.svc.SetWorkflowNodeRunner(newRuntimeRunner(-1))
 	f.agent.calls = []scriptedRouterCall{
-		{tool: "router_retry_node", args: map[string]any{"node_id": "agent-1", "session_mode": RouterSessionModeNew, "reason": "上游 503"}},
+		{tool: "router_resume_node", args: map[string]any{"node_id": "agent-1", "session_mode": RouterSessionModeNew, "reason": "上游 503"}},
 	}
 	ev := f.runFailedEvent(t, "retry-turn")
 	if _, err := f.router.ConsumeRouterEvents(context.Background(), time.Now().UTC()); err != nil {
 		t.Fatalf("ConsumeRouterEvents: %v", err)
 	}
 	f.waitEvent(t, ev.ID, RouterEventDone)
-	retried, err := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-1", "", 0, 2)
-	must(t, err, "retry NodeRun")
-	if retried.PrevAttemptID != "nr-1" {
-		t.Fatalf("prev attempt = %q, want nr-1", retried.PrevAttemptID)
+	retried, err := f.store.RunflowNodeByID(context.Background(), "nr-1")
+	must(t, err, "retry RunflowNode")
+	if retried.ID != "nr-1" || retried.ExecutionGen != 1 {
+		t.Fatalf("retry identity = %s/%d", retried.ID, retried.ExecutionGen)
 	}
 	var reason string
 	err = f.store.db.QueryRowContext(context.Background(),
-		`SELECT json_extract(payload_json,'$.reason') FROM workflow_run_events WHERE run_id=? AND type=? AND node_id=? ORDER BY seq DESC LIMIT 1`,
+		`SELECT json_extract(payload_json,'$.reason') FROM runflow_events WHERE run_id=? AND type=? AND node_id=? ORDER BY seq DESC LIMIT 1`,
 		"run-1", WorkflowEventNodeRetried, "agent-1").Scan(&reason)
 	must(t, err, "node_retried ledger")
 	if reason != "supervisor_retry" {
@@ -118,46 +119,48 @@ func TestSupervisionOnRetriesFailedNode(t *testing.T) {
 // 行为：uncertain 失败也允许重试 —— 确认门槛已移除，由 Router 自行决定。
 func TestSupervisionOnRetriesUncertainFailure(t *testing.T) {
 	f := supervisionFixture(t, RouterSupervisionOn)
-	f.saveStates(t, "run-1", map[string]string{"agent-1": NodeRunUnknown})
-	f.addNodeRun(t, NodeRun{ID: "nr-unknown", RunID: "run-1", NodeID: "agent-1", Status: NodeRunUnknown,
-		SessionKey: "sess-nr-unknown",
-		Attempt:    2, PrevAttemptID: "nr-1", Output: map[string]any{"worktree_error": "merge conflict while closing"}})
+	f.saveStates(t, "run-1", map[string]string{"agent-1": RunflowNodePending})
+	// 唯一 Node 模型：recovery-required 重试复用既有行（就地改状态），不另开行。
+	f.addRunflowNode(t, RunflowNode{ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Status: RunflowNodePending,
+		PendingReason: RunflowNodePendingReasonRecoveryRequired,
+		SessionKey:    "sess-nr-unknown",
+		Output:        map[string]any{"worktree_error": "merge conflict while closing"}})
 	// unknown 重试要转录证据：brief 注入会读这个会话（见 attachNodeProgress）。
 	f.svc.SetRouterTranscriptReader(&fakeTailReader{blocks: map[string][]RouterTranscriptBlock{
 		"sess-nr-unknown": {{Type: "text", Text: "merge conflict 在收尾步骤"}},
 	}})
 	f.agent.calls = []scriptedRouterCall{
-		{tool: "router_retry_node", args: map[string]any{"node_id": "agent-1", "session_mode": RouterSessionModeNew, "reason": "试试"}},
+		{tool: "router_resume_node", args: map[string]any{"node_id": "agent-1", "session_mode": RouterSessionModeNew, "reason": "试试"}},
 	}
 	ev := f.runFailedEvent(t, "uncertain-turn")
 	if _, err := f.router.ConsumeRouterEvents(context.Background(), time.Now().UTC()); err != nil {
 		t.Fatalf("ConsumeRouterEvents: %v", err)
 	}
 	f.waitEvent(t, ev.ID, RouterEventDone)
-	// attempt 2 是本用例自己造的 unknown 行；重试会再开 attempt 3。
-	if _, err := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-1", "", 0, 3); err != nil {
+	// 重试必须就地复用本用例造的 unknown 行（唯一 Node 模型）。
+	if nr, err := f.store.RunflowNodeByID(context.Background(), "nr-1"); err != nil || nr.ExecutionGen != 1 || nr.ID != "nr-1" {
 		t.Fatalf("uncertain failure was not retried: %v", err)
 	}
 }
 
 // 行为（2026-12-17 重设计裁决）：每节点重试预算已移除 —— 即使观测水位显示
 // retries_left=0，Router 仍可对失败节点发起重试；不再产生内部暂停，任务状态
-// 由重试本身推进（新 attempt 排队）。
+// 由重试本身推进（原地排队）。
 func TestSupervisionRetryBeyondPerNodeBudgetProceeds(t *testing.T) {
 	f := supervisionFixture(t, RouterSupervisionOn)
-	f.addNodeRun(t, NodeRun{ID: "nr-2", RunID: "run-1", NodeID: "agent-1", Status: NodeRunFail,
-		Attempt: 2, PrevAttemptID: "nr-1", Output: map[string]any{"error": "503 Service Unavailable"}})
-	f.addNodeRun(t, NodeRun{ID: "nr-3", RunID: "run-1", NodeID: "agent-1", Status: NodeRunFail,
-		Attempt: 3, PrevAttemptID: "nr-2", Output: map[string]any{"error": "503 Service Unavailable"}})
+	// 唯一 Node 模型下一节点一行；观测水位用行内计数表达「已经重试过多次」。
+	f.addRunflowNode(t, RunflowNode{ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Status: RunflowNodeFail,
+		Input:  map[string]any{"supervision_retries": 2},
+		Output: map[string]any{"error": "503 Service Unavailable"}})
 	f.agent.calls = []scriptedRouterCall{
-		{tool: "router_retry_node", args: map[string]any{"node_id": "agent-1", "session_mode": RouterSessionModeNew, "reason": "再试一次"}},
+		{tool: "router_resume_node", args: map[string]any{"node_id": "agent-1", "session_mode": RouterSessionModeNew, "reason": "再试一次"}},
 	}
 	ev := f.runFailedEvent(t, "budget-turn")
 	if _, err := f.router.ConsumeRouterEvents(context.Background(), time.Now().UTC()); err != nil {
 		t.Fatalf("ConsumeRouterEvents: %v", err)
 	}
 	f.waitEvent(t, ev.ID, RouterEventDone)
-	if _, err := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-1", "", 0, 4); err != nil {
+	if nr, err := f.store.RunflowNodeByID(context.Background(), "nr-1"); err != nil || nr.ExecutionGen != 1 || nr.ID != "nr-1" {
 		t.Fatalf("retry beyond per-node budget was blocked: %v", err)
 	}
 	decision, err := NewRouterStore(f.store.db).DecisionByTurn(context.Background(), "task-1", "budget-turn")
@@ -168,10 +171,12 @@ func TestSupervisionRetryBeyondPerNodeBudgetProceeds(t *testing.T) {
 }
 
 // 行为：on 下 notify_user 落一条可见系统行；同一决策重放不会多出第二行。
+// （notify_user 已并进 router_message_user + severity：带 severity 的留言记录
+// 的还是 NotifyUser 动作，行为不变。）
 func TestSupervisionOnNotifyUserIsIdempotent(t *testing.T) {
 	f := supervisionFixture(t, RouterSupervisionOn)
 	f.agent.calls = []scriptedRouterCall{
-		{tool: "router_notify_user", args: map[string]any{"body": "agent-1 连续失败，建议人工确认"}},
+		{tool: "router_message_user", args: map[string]any{"body": "agent-1 连续失败，建议人工确认", "severity": "warning"}},
 	}
 	ev := f.runFailedEvent(t, "notify-turn")
 	if _, err := f.router.ConsumeRouterEvents(context.Background(), time.Now().UTC()); err != nil {
@@ -179,25 +184,25 @@ func TestSupervisionOnNotifyUserIsIdempotent(t *testing.T) {
 	}
 	f.waitEvent(t, ev.ID, RouterEventDone)
 	count := func() int {
-		acts, err := NewActivityStore(f.store.db).List(context.Background(), "task-1")
-		must(t, err, "List activities")
+		events, err := f.store.ListEvents(context.Background(), "task-1")
+		must(t, err, "List events")
 		n := 0
-		for _, act := range acts {
-			if act.Role == "system" && strings.Contains(act.Body, "建议人工确认") {
+		for _, ev := range events {
+			if ev.Type == TaskEventRouterNote && strings.Contains(routerNoteBody(t, ev), "建议人工确认") {
 				n++
 			}
 		}
 		return n
 	}
 	if got := count(); got != 1 {
-		t.Fatalf("system rows = %d, want 1", got)
+		t.Fatalf("router note events = %d, want 1", got)
 	}
 	decision, err := NewRouterStore(f.store.db).DecisionByTurn(context.Background(), "task-1", "notify-turn")
 	must(t, err, "DecisionByTurn")
 	// 运行期事件回合「先写效果、后推游标」：崩在中间就会重放同一个决策。
 	must(t, f.activity.ApplyRouteActions(context.Background(), decision), "replay ApplyRouteActions")
 	if got := count(); got != 1 {
-		t.Fatalf("system rows after replay = %d, want 1", got)
+		t.Fatalf("router note events after replay = %d, want 1", got)
 	}
 }
 
@@ -211,8 +216,8 @@ func TestSupervisionRetryIsIdempotent(t *testing.T) {
 	if second.ID != first.ID {
 		t.Fatalf("second retry created %s, want existing %s", second.ID, first.ID)
 	}
-	events, err := f.store.ListWorkflowRunEvents(context.Background(), "run-1")
-	must(t, err, "ListWorkflowRunEvents")
+	events, err := f.store.ListRunflowEvents(context.Background(), "run-1")
+	must(t, err, "ListRunflowEvents")
 	ledger := 0
 	for _, ev := range events {
 		if ev.Type == WorkflowEventNodeRetried && ev.NodeID == "agent-1" {
@@ -237,14 +242,14 @@ func TestSupervisionToolsExposeStableNamesEveryTurn(t *testing.T) {
 	for _, tool := range plain.tools() {
 		names[tool.Name] = true
 	}
-	for _, want := range []string{"router_retry_node", "router_resume_runflow",
-		"router_notify_user", "router_escalate"} {
+	for _, want := range []string{"router_resume_node", "router_reconcile_node",
+		"router_cancel_node", "router_interrupt_node"} {
 		if !names[want] {
 			t.Fatalf("turn without observation is missing %s; tools = %v", want, names)
 		}
 	}
 	for _, tool := range plain.tools() {
-		if tool.Name != "router_retry_node" {
+		if tool.Name != "router_resume_node" {
 			continue
 		}
 		if _, err := tool.Handler(context.Background(), []byte(`{"node_id":"run"}`)); err == nil {
@@ -259,8 +264,8 @@ func TestSupervisionToolsExposeStableNamesEveryTurn(t *testing.T) {
 	for _, tool := range off.tools() {
 		offNames[tool.Name] = true
 	}
-	for _, want := range []string{"router_retry_node", "router_resume_runflow",
-		"router_notify_user", "router_escalate"} {
+	for _, want := range []string{"router_resume_node", "router_reconcile_node",
+		"router_cancel_node", "router_interrupt_node"} {
 		if !offNames[want] {
 			t.Fatalf("off mode is missing %s; tools = %v", want, offNames)
 		}
@@ -276,7 +281,7 @@ func TestSupervisionToolsExposeStableNamesEveryTurn(t *testing.T) {
 	for _, tool := range supervised.tools() {
 		supervisedNames[tool.Name] = true
 	}
-	if !supervisedNames["router_retry_node"] || !supervisedNames["router_notify_user"] {
+	if !supervisedNames["router_resume_node"] || !supervisedNames["router_cancel_node"] {
 		t.Fatalf("supervised turn tools = %v", supervisedNames)
 	}
 }

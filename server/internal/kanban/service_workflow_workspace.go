@@ -11,16 +11,16 @@ import (
 // 与建树时的 D11 检查共用同一语义：运行期绝不隐含回落 "main"。
 var ErrWorkflowIntegrationBranchMissing = errors.New("workflow run has no integration branch snapshot")
 
-// WorkflowNodeWorkspaceLease 是一次 Agent NodeRun 的物理 workspace 租约：
+// WorkflowNodeWorkspaceLease 是一次 Agent RunflowNode 的物理 workspace 租约：
 // 目录、独立 worktree 归属，以及必须在本轮结束后释放的 writer gate。
 //
-// 共享主树的节点 Entry 为零值（它不是任何 NodeRun 拥有的树）；独立树的节点
-// Entry 来自 registry，并已持久化到 NodeRun 的 worktree 列（D16）。
+// 共享主树的节点 Entry 为零值（它不是任何 RunflowNode 拥有的树）；独立树的节点
+// Entry 来自 registry，并已持久化到 RunflowNode 的 worktree 列（D16）。
 type WorkflowNodeWorkspaceLease struct {
 	RootPath string
 	Entry    WorktreeEntry
-	// NodeRun 带上了本次解析出的 worktree 身份，调用方后续落库/收尾都用它。
-	NodeRun NodeRun
+	// RunflowNode 带上了本次解析出的 worktree 身份，调用方后续落库/收尾都用它。
+	RunflowNode RunflowNode
 
 	release func()
 }
@@ -34,23 +34,23 @@ func (l *WorkflowNodeWorkspaceLease) Release() {
 	l.release = nil
 }
 
-// PrepareWorkflowNodeWorktree 在外部回合开始前确定该 NodeRun 的物理工作区：
+// PrepareWorkflowNodeWorktree 在外部回合开始前确定该 RunflowNode 的物理工作区：
 //
 //   - 默认共享 Task 主树/项目根（D10），写节点取得该物理树的 writer gate；
-//   - `worktree=independent` 才建/认领独立树，并把 owner 持久化到 NodeRun；
+//   - `worktree=independent` 才建/认领独立树，并把 owner 持久化到 RunflowNode；
 //   - 只读节点（writes_workspace=false）不占 gate。
 //
-// 失败时返回错误且不调用 Agent：调用方必须把 NodeRun 明确收成 fail/waiting_user，
+// 失败时返回错误且不调用 Agent：调用方必须把 RunflowNode 明确收成 fail/waiting_user，
 // 不能在没有可得 workspace 的情况下继续。未知副作用一律保留已有 registry 行。
-func (s *Service) PrepareWorkflowNodeWorktree(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode, nodeRun NodeRun) (*WorkflowNodeWorkspaceLease, error) {
+func (s *Service) PrepareWorkflowNodeWorktree(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, runflowNode RunflowNode) (*WorkflowNodeWorkspaceLease, error) {
 	if s == nil || store == nil || run == nil {
 		return nil, errors.New("workflow service, store and run required")
 	}
 	if node.Kind != NodeKindAgent {
 		return nil, fmt.Errorf("node %q is %s, not agent", node.ID, node.Kind)
 	}
-	if nodeRun.RunID != run.ID || nodeRun.NodeID != node.ID {
-		return nil, fmt.Errorf("node run %s does not belong to run/node %s/%s", nodeRun.ID, run.ID, node.ID)
+	if runflowNode.RunID != run.ID || runflowNode.NodeID != node.ID {
+		return nil, fmt.Errorf("node run %s does not belong to run/node %s/%s", runflowNode.ID, run.ID, node.ID)
 	}
 	task, err := store.GetTask(ctx, run.TaskID)
 	if err != nil {
@@ -66,7 +66,7 @@ func (s *Service) PrepareWorkflowNodeWorktree(ctx context.Context, store *TaskSt
 		task = ensured
 	}
 	intent := WorkflowNodeWorkspaceOf(node)
-	lease := &WorkflowNodeWorkspaceLease{NodeRun: nodeRun, release: func() {}}
+	lease := &WorkflowNodeWorkspaceLease{RunflowNode: runflowNode, release: func() {}}
 
 	if intent.Independent {
 		if strings.TrimSpace(run.IntegrationBranch) == "" {
@@ -77,23 +77,23 @@ func (s *Service) PrepareWorkflowNodeWorktree(ctx context.Context, store *TaskSt
 		entry, err := s.EnsureNodeWorktree(ctx, EnsureNodeWorktreeInput{
 			RootID:            task.RootID,
 			TaskID:            task.ID,
-			NodeRunID:         nodeRun.ID,
+			RunflowNodeID:     runflowNode.ID,
 			BranchMode:        "new",
 			IntegrationBranch: run.IntegrationBranch,
 		})
 		if err != nil {
 			return nil, err
 		}
-		if err := store.BindWorkflowNodeWorktree(ctx, nodeRun, entry); err != nil {
+		if err := store.BindWorkflowNodeWorktree(ctx, runflowNode, entry); err != nil {
 			// 树已建立、绑定失败：不删除目录（可能已被外部引用），留给恢复路径按
-			// registry owner 重新绑定；调用方会把 NodeRun 显式标失败。
+			// registry owner 重新绑定；调用方会把 RunflowNode 显式标失败。
 			return nil, err
 		}
 		lease.RootPath = entry.Path
 		lease.Entry = entry
-		lease.NodeRun.WorktreeID = entry.WorktreeID
-		lease.NodeRun.WorktreePath = entry.Path
-		lease.NodeRun.WorktreeBranch = entry.Branch
+		lease.RunflowNode.WorktreeID = entry.WorktreeID
+		lease.RunflowNode.WorktreePath = entry.Path
+		lease.RunflowNode.WorktreeBranch = entry.Branch
 	} else {
 		lease.RootPath = strings.TrimSpace(task.WorktreePath)
 		if lease.RootPath != "" && !worktreeDirUsable(lease.RootPath) {
@@ -132,7 +132,7 @@ func (s *Service) PrepareWorkflowNodeWorktree(ctx context.Context, store *TaskSt
 	return lease, nil
 }
 
-// WorkflowNodeWorktreeResult 是一个成功 NodeRun 的合并/关闭事实。它只描述
+// WorkflowNodeWorktreeResult 是一个成功 RunflowNode 的合并/关闭事实。它只描述
 // 独立 worktree 节点；共享主树节点返回零值。
 type WorkflowNodeWorktreeResult struct {
 	Merged        bool
@@ -146,8 +146,8 @@ type WorkflowNodeWorktreeResult struct {
 // MergeWorkflowNodeWorktree 在节点报告 done 后把独立 worktree 合并回 Run 快照的
 // 集成分支，并在成功后关闭。冲突/脏主树返回错误且保留两边现场；合并成功但关闭
 // 失败只记 CloseError，不返回错误（否则会把已完成的合并在调用方误标为未合并）。
-func (s *Service) MergeWorkflowNodeWorktree(ctx context.Context, store *TaskStore, run *WorkflowRun, nodeRun NodeRun) (WorkflowNodeWorktreeResult, error) {
-	plan, hasMerge, err := s.prepareWorkflowNodeMerge(ctx, store, run, nodeRun)
+func (s *Service) MergeWorkflowNodeWorktree(ctx context.Context, store *TaskStore, run *Runflow, runflowNode RunflowNode) (WorkflowNodeWorktreeResult, error) {
+	plan, hasMerge, err := s.prepareWorkflowNodeMerge(ctx, store, run, runflowNode)
 	if err != nil {
 		return WorkflowNodeWorktreeResult{}, err
 	}
@@ -166,8 +166,8 @@ func (s *Service) MergeWorkflowNodeWorktree(ctx context.Context, store *TaskStor
 
 // prepareWorkflowNodeMerge 解析独立树节点的合并计划。共享主树节点
 // （WorktreeID 为空）返回 hasMerge=false，不碰 git、不拿 gate。
-func (s *Service) prepareWorkflowNodeMerge(ctx context.Context, store *TaskStore, run *WorkflowRun, nodeRun NodeRun) (autoMergePlan, bool, error) {
-	if strings.TrimSpace(nodeRun.WorktreeID) == "" {
+func (s *Service) prepareWorkflowNodeMerge(ctx context.Context, store *TaskStore, run *Runflow, runflowNode RunflowNode) (autoMergePlan, bool, error) {
+	if strings.TrimSpace(runflowNode.WorktreeID) == "" {
 		return autoMergePlan{}, false, nil
 	}
 	if strings.TrimSpace(run.IntegrationBranch) == "" {
@@ -178,7 +178,7 @@ func (s *Service) prepareWorkflowNodeMerge(ctx context.Context, store *TaskStore
 		return autoMergePlan{}, true, err
 	}
 	plan, err := s.prepareAutoMerge(ctx, AutoMergeWorktreeInput{
-		RootID: task.RootID, TaskID: task.ID, NodeRunID: nodeRun.ID,
+		RootID: task.RootID, TaskID: task.ID, RunflowNodeID: runflowNode.ID,
 		IntegrationBranch: run.IntegrationBranch,
 		CloseAfterMerge:   true,
 		DeleteBranch:      true,
@@ -204,7 +204,7 @@ func (s *Service) acquireWorkflowMergeGate(ctx context.Context, plan autoMergePl
 }
 
 // executeWorkflowNodeMerge 执行已解析的计划；gate 必须已按 plan.needsGate()
-// 取得。返回值把 registry 事实翻译成 NodeRun output 所需的形状。
+// 取得。返回值把 registry 事实翻译成 RunflowNode output 所需的形状。
 func (s *Service) executeWorkflowNodeMerge(ctx context.Context, plan autoMergePlan) (WorkflowNodeWorktreeResult, error) {
 	res, err := s.executeAutoMerge(ctx, plan)
 	out := WorkflowNodeWorktreeResult{

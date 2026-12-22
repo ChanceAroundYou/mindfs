@@ -8,24 +8,24 @@ import (
 // ── #22 根因：取消只打断回合、不收进程 ───────────────────────────────────────
 //
 // 生产现场（pc-wsl task 22）：同一节点 4 次 attempt 被取消 / 挂 waiting_user，
-// 4 个 claude 进程全部还活着，PPID 都是 mindfs 本体。interruptWorkflowNodeRuns
+// 4 个 claude 进程全部还活着，PPID 都是 mindfs 本体。interruptRunflowNodes
 // 只调 CancelSessionTurn，进程不退出，下一轮 driver 看到还有活会话就再拉一个
 // attempt，越拉越多。
 //
-// 这条测试钉住收尾时的收进程范围：只收 per_node 专开的会话，任务主会话与 Run
-// 共享会话必须留着 —— 取消一轮 Run 不该销毁用户的对话主线。
+// 这条测试钉住收尾时的收进程范围：只收 new_session 专开的会话，任务主会话与 Run
+// 已绑定的会话必须留着 —— 取消一轮 Run 不该销毁用户的对话主线。
 
 type recordingTerminator struct {
 	terminated []string
 	err        error
 }
 
-func (r *recordingTerminator) TerminateWorkflowNode(_ context.Context, nodeRun NodeRun) error {
-	r.terminated = append(r.terminated, nodeRun.SessionKey)
+func (r *recordingTerminator) TerminateWorkflowNode(_ context.Context, runflowNode RunflowNode) error {
+	r.terminated = append(r.terminated, runflowNode.SessionKey)
 	return r.err
 }
 
-func newTerminateFixture(t *testing.T) (*TaskStore, *Service, *WorkflowRun, string) {
+func newTerminateFixture(t *testing.T) (*TaskStore, *Service, *Runflow, string) {
 	t.Helper()
 	graph := WorkflowDefinition{Nodes: []WorkflowNode{
 		{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "实现"}},
@@ -39,7 +39,7 @@ func newTerminateFixture(t *testing.T) (*TaskStore, *Service, *WorkflowRun, stri
 		t.Fatalf("set main_session_key: %v", err)
 	}
 	run.SessionKey = "sess-run"
-	if _, err := store.db.ExecContext(ctx, `UPDATE workflow_runs SET session_key=? WHERE id=?`, "sess-run", run.ID); err != nil {
+	if _, err := store.db.ExecContext(ctx, `UPDATE runflows SET session_key=? WHERE id=?`, "sess-run", run.ID); err != nil {
 		t.Fatalf("set run shared session: %v", err)
 	}
 	return store, svc, run, root.ID
@@ -57,8 +57,8 @@ func TestCancelRunTerminatesPerNodeSessionsButKeepsMainAndShared(t *testing.T) {
 	rec := &recordingTerminator{}
 	svc.SetWorkflowNodeTerminatorForRoot(rootID, rec)
 
-	if err := svc.cancelOpenWorkflowNodeRuns(ctx, rootID, store, run.ID, "operator"); err != nil {
-		t.Fatalf("cancelOpenWorkflowNodeRuns: %v", err)
+	if err := svc.cancelOpenRunflowNodes(ctx, rootID, store, run.ID, "operator"); err != nil {
+		t.Fatalf("cancelOpenRunflowNodes: %v", err)
 	}
 
 	terminated := map[string]bool{}
@@ -83,14 +83,14 @@ func TestCancelRunWithoutTerminatorStillCancels(t *testing.T) {
 	store, svc, run, rootID := newTerminateFixture(t)
 	startWorkflowAgentNode(t, store, run.ID, "build", "sess-node-a")
 
-	if err := svc.cancelOpenWorkflowNodeRuns(ctx, rootID, store, run.ID, "operator"); err != nil {
-		t.Fatalf("cancelOpenWorkflowNodeRuns: %v", err)
+	if err := svc.cancelOpenRunflowNodes(ctx, rootID, store, run.ID, "operator"); err != nil {
+		t.Fatalf("cancelOpenRunflowNodes: %v", err)
 	}
-	nr, err := store.WorkflowNodeRunByID(ctx, workflowNodeRunID(run.ID, "build", "", 0, 1))
+	nr, err := store.RunflowNodeByID(ctx, runflowNodeID(run.ID, "build", "", 0))
 	if err != nil {
-		t.Fatalf("WorkflowNodeRunByID: %v", err)
+		t.Fatalf("RunflowNodeByID: %v", err)
 	}
-	if nr.Status != NodeRunCancelled {
+	if nr.Status != RunflowNodeCancelled {
 		t.Errorf("status = %q, want cancelled", nr.Status)
 	}
 }
@@ -103,14 +103,14 @@ func TestTerminateFailureDoesNotRewriteCancelledState(t *testing.T) {
 
 	svc.SetWorkflowNodeTerminatorForRoot(rootID, &recordingTerminator{err: errTerminateBoom{}})
 
-	if err := svc.cancelOpenWorkflowNodeRuns(ctx, rootID, store, run.ID, "operator"); err != nil {
-		t.Fatalf("cancelOpenWorkflowNodeRuns must not fail on terminate error: %v", err)
+	if err := svc.cancelOpenRunflowNodes(ctx, rootID, store, run.ID, "operator"); err != nil {
+		t.Fatalf("cancelOpenRunflowNodes must not fail on terminate error: %v", err)
 	}
-	nr, err := store.WorkflowNodeRunByID(ctx, workflowNodeRunID(run.ID, "build", "", 0, 1))
+	nr, err := store.RunflowNodeByID(ctx, runflowNodeID(run.ID, "build", "", 0))
 	if err != nil {
-		t.Fatalf("WorkflowNodeRunByID: %v", err)
+		t.Fatalf("RunflowNodeByID: %v", err)
 	}
-	if nr.Status != NodeRunCancelled {
+	if nr.Status != RunflowNodeCancelled {
 		t.Errorf("status = %q, want cancelled even though terminate failed", nr.Status)
 	}
 }
@@ -119,8 +119,8 @@ type errTerminateBoom struct{}
 
 func (errTerminateBoom) Error() string { return "terminate boom" }
 
-// router_cancel_node 是 Router 停 worker 的入口，它**不走** cancelOpenWorkflowNodeRuns
-// （直接 interrupt + cancelWorkflowNodeRunProjected）。不在这条路径上接 terminator，
+// router_cancel_node 是 Router 停 worker 的入口，它**不走** cancelOpenRunflowNodes
+// （直接 interrupt + cancelRunflowNodeProjected）。不在这条路径上接 terminator，
 // Router 就还是「停了但没停掉」——#22 现场里那一档正是它。
 func TestRouterCancelNodeTerminatesSession(t *testing.T) {
 	ctx := context.Background()

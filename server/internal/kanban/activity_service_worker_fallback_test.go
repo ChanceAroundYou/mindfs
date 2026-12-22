@@ -21,7 +21,7 @@ func TestActivityService_NoWorkflowsFallsBackToBuiltInWorkflow(t *testing.T) {
 	exec := &recordingWorkflowExecutor{done: make(chan struct{})}
 	f.service.SetWorkflowExecutor(exec)
 
-	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "你好", CommentWorkflowChoiceEmpty, nil)
+	_, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "你好", CommentWorkflowChoiceEmpty, nil, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
@@ -29,9 +29,9 @@ func TestActivityService_NoWorkflowsFallsBackToBuiltInWorkflow(t *testing.T) {
 	if agentAct.RunID == "" {
 		t.Fatal("fallback must link the agent activity to the built-in runflow")
 	}
-	run, err := f.tasks.WorkflowRunForTask(ctx, "task-1")
+	run, err := f.tasks.RunflowForTask(ctx, "task-1")
 	if err != nil {
-		t.Fatalf("WorkflowRunForTask: %v", err)
+		t.Fatalf("RunflowForTask: %v", err)
 	}
 	if run.WorkflowID != WorkflowBuiltInID {
 		t.Fatalf("run workflow_id = %q, want %q", run.WorkflowID, WorkflowBuiltInID)
@@ -45,7 +45,7 @@ func TestActivityService_NoWorkflowsFailsForSpecifiedChoice(t *testing.T) {
 	f := setupWorkflowlessActivityService(t)
 	version := "workflow-from-control-plane@r1"
 
-	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "继续", CommentWorkflowChoiceSpecified, &version)
+	_, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "继续", CommentWorkflowChoiceSpecified, &version, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
@@ -61,7 +61,7 @@ func TestActivityService_NoWorkflowsWithoutExecutorFails(t *testing.T) {
 	ctx := context.Background()
 	f := setupWorkflowlessActivityService(t)
 
-	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "你好", CommentWorkflowChoiceEmpty, nil)
+	_, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "你好", CommentWorkflowChoiceEmpty, nil, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}

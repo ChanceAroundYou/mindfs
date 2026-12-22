@@ -1,4 +1,4 @@
-"""任务对话里的提问卡 / HumanGate 卡：隔离实例浏览器验收。
+"""任务对话里的提问待答 / HumanGate 审批卡：隔离实例浏览器验收。
 
 与 `e2e/test_conversation_task.py` 的区别：那个文件由 conftest 自己起一个随机端口
 的后端（没有 `-agent-config`，跑不了真实 Agent）。这个文件打的是
@@ -10,16 +10,41 @@
     bash scripts/mindfs-iso.sh start
     .venv/bin/python -m pytest e2e/test_task_prompt_cards_iso.py -v -p no:cacheprovider
 
-真实 Agent 用例会继承隔离实例的 Claude 默认模型。若那个模型在当前代理上
-限流（表现为 `agent_reply` 直接 failed、`body` 带 429），用例会立即失败并打出
-该错误正文；换一个可用模型后再跑（隔离实例的 preferences `agents.claude.model`）。
+真实 Agent 用例会继承隔离实例的 Claude 默认模型。若那个模型在当前代理上限流，
+表现为 runflow 节点行 status=fail（输出里带 429 正文），用例会立即失败并打出该
+错误正文；换一个可用模型后再跑（隔离实例的 preferences `agents.claude.model`）。
 
-覆盖：
+覆盖（G-WTQ 最终契约）：
 
-- HumanGate：卡片出现 → 普通输入被挡 → 「停止」暂停任务 → 「恢复」→ 批准后卡片收口；
-- HumanGate 驳回：卡片收口为拒绝、任务 cancelled；
-- 真实 Agent 提问：Claude 调 AskUserQuestion → 任务对话出现提问卡 → 输入被挡 →
-  在任务卡里作答 → 卡片 completed、Agent 继续并把答案写进最终回复。
+- HumanGate 停住：节点停成 pending+awaiting_approval；审批真值 = 任务投影里的
+  source=workflow_gate 待答（ensureWorkflowGatePendingAsk 已接线，旧 known-gap
+  「Web 侧没有创建者、批准只在飞书」已退役）。Web 侧在任务详情顶部渲染统一审批卡
+  `task-pending-ask[data-source="workflow_gate"]`，点 approve 走统一 answer 端点
+  真实放行 gate；composer 不再被审批阻塞（提问/审批统一由 TaskPendingAskCard
+  处理，普通留言照发——但留言不代替审批）；任务停 pending；旧审批端点
+  POST /api/tasks/{id}/human-gate 已随统一 PendingAsk 端点下线（404）。
+- 真实 Agent 提问（新契约）：直连回合（workflow disabled）经内置单节点 Workflow
+  走 NodeRunner 进入任务主会话；Claude 调 AskUserQuestion 的真值是会话进入
+  awaiting_answer（GET /api/sessions 的标志位），**不投影进任务待答** —— 计划
+  §10.2：Node 普通问题不自动进入用户待办，用户在 Node Session 内介入。本用例钉：
+  回合真的执行（runflow 节点行存在）、会话进入 awaiting_answer、任务投影无
+  question 待答、composer 保持可用、cancel 后收口。
+
+known-gaps：
+- 任务卡的提问面（task-pending-ask[data-kind="question"]）只服务 Router 派发的
+  ask_user 待答，其 REST 往返由 test_task_router_r0.py S3 钉住。Node Session 内的
+  AskUserQuestion 没有 REST 可发现的 ask id（投影刻意排除 node 来源），作答走 WS
+  会话通道 —— 本文件不钉「卡内作答 → Agent 回复所选标签」的 UI 往返，只钉上面
+  的可观察真值。
+- 审批停住时发普通留言不代替审批（旧 D4「composer 被阻塞」语义迁移）由服务端
+  侧用例钉住（test_task_router_coordinate_c.py）；本文件只在 UI 面复钉「留言照发、
+  gate 不动」。
+
+旧契约残留（已退役，本文件不再依赖）：
+- `/api/tasks/{id}/activities` 活动流与 `task_activities` 表整体退役；
+- task-question-card / conversation-prompt-pending / activity-input /
+  activity-send / task-human-gate* testid 全部作废；
+- 「提问活动行 blocking composer」不再成立：composer 始终可用。
 
 数据准备全部走隔离实例的 HTTP API（`?user=<隔离账户 id>`），不碰线上 7331。
 """
@@ -29,6 +54,7 @@ from __future__ import annotations
 import json
 import os
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -36,6 +62,7 @@ from typing import Any, Callable
 
 import pytest
 from playwright.sync_api import Page, sync_playwright
+
 
 ISO_URL = os.environ.get("MINDFS_ISO_URL", "http://127.0.0.1:7431/mindfs").rstrip("/")
 ISO_ACCOUNT = Path(os.environ.get("MINDFS_ISO_ACCOUNT", "/tmp/mindfs-iso/account"))
@@ -50,14 +77,15 @@ PANEL_OVERLAY = ".mindfs-panel-overlay"
 TASK_REFRESH = '[data-onboarding="task-refresh"]'
 
 CONVERSATION = '[data-testid="conversation-view"]'
-ACTIVITY_INPUT = '[data-testid="activity-input"]'
-PROMPT_PENDING = '[data-testid="conversation-prompt-pending"]'
-QUESTION_CARD = '[data-testid="task-question-card"]'
-GATE_CARD = '[data-testid="task-human-gate"]'
-GATE_APPROVE = '[data-testid="task-human-gate-approve"]'
-GATE_REJECT = '[data-testid="task-human-gate-reject"]'
-GATE_STOP = '[data-testid="task-human-gate-stop"]'
-GATE_RESUME = '[data-testid="task-human-gate-resume"]'
+MESSAGE_INPUT = '[data-testid="task-message-input"]'
+MESSAGE_SEND = '[data-testid="task-message-send"]'
+# G-WTQ 后提问/审批统一由任务详情顶部的 TaskPendingAskCard 渲染：
+# task-question-card / conversation-prompt-pending / activity-input /
+# activity-send / task-human-gate* 都已退役。
+PENDING_ASK_CARD = '[data-testid="task-pending-ask"]'
+PENDING_ASK_APPROVE = '[data-testid="task-pending-ask-approve"]'
+WORKFLOW_TRIGGER = '[data-testid="workflow-selector-trigger"]'
+WORKFLOW_CHOICE_DISABLED = '[data-testid="workflow-choice-disabled"]'
 
 
 # ── HTTP ────────────────────────────────────────────────────────────────────
@@ -74,6 +102,21 @@ def _request(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
     with urllib.request.urlopen(req, timeout=60) as resp:
         raw = resp.read().decode()
     return json.loads(raw) if raw else {}
+
+
+def _post_raw(iso: dict[str, str], path: str, payload: dict[str, Any]) -> int:
+    """POST 并原样返回状态码（4xx/5xx 不抛异常）：用于钉退役端点的 404。"""
+    req = urllib.request.Request(
+        _api(path, iso["user_query"]),
+        data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return resp.status
+    except urllib.error.HTTPError as err:
+        return err.code
 
 
 def _api(path: str, user_query: str) -> str:
@@ -186,6 +229,9 @@ def _open_task(page: Page, name: str) -> None:
 
 
 def _publish_gate_workflow(iso: dict[str, str], suffix: str) -> str:
+    # G-WTQ 图校验（ValidateWorkflowDefinitionForAuthoring）：末端 human_gate 直接拒绝
+    # ——「批了也不会发生任何事」。审批只能拦在执行中间，所以图必须是 gate → notify；
+    # 批准前 notify 不跑，批准后 notify 随后续跑完。
     workflow_id = f"e2e-gate-{suffix}"
     _request(
         "POST",
@@ -200,8 +246,15 @@ def _publish_gate_workflow(iso: dict[str, str], suffix: str) -> str:
                         "name": "gate",
                         "kind": "human_gate",
                         "params": {"prompt": f"确认可以继续吗？({suffix})"},
-                    }
-                ]
+                    },
+                    {
+                        "id": "notify",
+                        "name": "notify",
+                        "kind": "notify",
+                        "params": {"message": "已批准，继续。"},
+                    },
+                ],
+                "edges": [{"from": "gate", "to": "notify"}],
             },
         },
     )
@@ -227,9 +280,10 @@ def _create_task(iso: dict[str, str], name: str) -> dict[str, Any]:
 
 
 def _start_gate_run(iso: dict[str, str], task_id: str, version: str) -> None:
+    """留言队列触发回合（旧 /activities 活动入口随 Activity 退役删除）。"""
     _request(
         "POST",
-        _api(f"/api/tasks/{task_id}/activities", iso["user_query"]),
+        _api(f"/api/tasks/{task_id}/messages", iso["user_query"]),
         {
             "root_id": iso["root"],
             "body": "开始人工确认",
@@ -239,224 +293,293 @@ def _start_gate_run(iso: dict[str, str], task_id: str, version: str) -> None:
     )
 
 
-def _activities(iso: dict[str, str], task_id: str) -> list[dict[str, Any]]:
-    payload = _request(
-        "GET",
-        _api(f"/api/tasks/{task_id}/activities?root_id={iso['root']}", iso["user_query"]),
-    )
-    return payload.get("activities") or []
+# ── 契约观察助手 ────────────────────────────────────────────────────────────
 
 
-def _find_activity(
-    iso: dict[str, str], task_id: str, **match: Any
-) -> dict[str, Any] | None:
-    for activity in _activities(iso, task_id):
-        if all(activity.get(key) == value for key, value in match.items()):
-            return activity
-    return None
-
-
-def _wait_gate(iso: dict[str, str], task_id: str, status: str) -> dict[str, Any]:
-    found = _poll(
-        lambda: _find_activity(iso, task_id, type="human_gate", status=status),
-        30,
-        f"human_gate status={status}",
-    )
-    return found
-
-
-def _answered_question(
-    iso: dict[str, str], task_id: str, activity_id: str
-) -> dict[str, Any] | None:
-    item = _find_activity(iso, task_id, id=activity_id, status="completed")
-    if not item:
-        return None
-    answers = json.loads(item.get("payload_json") or "{}").get("answers")
-    return item if answers else None
-
-
-def _wait_question(iso: dict[str, str], task_id: str, timeout: float) -> dict[str, Any]:
-    """等真实 Agent 的提问卡；回合失败（限流/鉴权/崩溃）时立刻带着错误正文失败。
-
-    等满 timeout 只会报「没有提问卡」，把真正原因（例如 429）藏起来。
-    """
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        failure = _find_activity(iso, task_id, type="agent_reply", status="failed")
-        if failure:
-            raise AssertionError(
-                f"真实 Agent 回合失败，不会再有提问卡：{failure.get('body')}"
-            )
-        question = _find_activity(iso, task_id, type="question", status="waiting_user")
-        if question:
-            return question
-        time.sleep(1.0)
-    raise AssertionError(f"等待真实 Agent 发出 AskUserQuestion 超时（{timeout:.0f}s）")
-
-
-def _task_status(iso: dict[str, str], task_id: str) -> str:
+def _task_item(iso: dict[str, str], task_id: str) -> dict[str, Any]:
+    """任务列表里的本任务条目（含 pending_asks 等附加字段）。"""
     payload = _request(
         "GET", _api(f"/api/tasks?root={iso['root']}", iso["user_query"])
     )
     for item in payload.get("items") or []:
         task = item.get("task") or {}
         if task.get("id") == task_id:
-            return str(task.get("status") or "")
-    return ""
+            return task
+    return {}
+
+
+def _task_status(iso: dict[str, str], task_id: str) -> str:
+    return str(_task_item(iso, task_id).get("status") or "")
+
+
+def _messages(iso: dict[str, str], task_id: str) -> list[dict[str, Any]]:
+    """未消费留言（message_queue 真值；消费后从队列删除）。"""
+    payload = _request(
+        "GET",
+        _api(f"/api/tasks/{task_id}/messages?root_id={iso['root']}", iso["user_query"]),
+    )
+    return payload.get("messages") or []
+
+
+def _gate_asks(iso: dict[str, str], task_id: str) -> list[dict[str, Any]]:
+    asks = _task_item(iso, task_id).get("pending_asks") or []
+    return [ask for ask in asks if ask.get("source") == "workflow_gate"]
+
+
+def _wait_gate_ask(iso: dict[str, str], task_id: str, timeout: float = 60.0) -> dict[str, Any]:
+    return _poll(
+        lambda: (_gate_asks(iso, task_id) or [None])[0],
+        timeout,
+        "workflow_gate 审批待答（任务投影）",
+        interval=1.0,
+    )
+
+
+def _gate_node(iso: dict[str, str], task_id: str) -> dict[str, Any]:
+    """gate 节点的行（按 graph_node_id 匹配）；停住 = status=pending +
+    pending_reason=awaiting_approval，没有独立的 gate 卡实体。"""
+    payload = _request(
+        "GET",
+        _api(f"/api/tasks/{task_id}/runflow/nodes?root_id={iso['root']}", iso["user_query"]),
+    )
+    for node in payload.get("runflow_nodes") or []:
+        if node.get("graph_node_id") == "gate":
+            return node
+    return {}
+
+
+def _wait_gate_node(iso: dict[str, str], task_id: str) -> dict[str, Any]:
+    """等 gate 节点行出现并停住：pending + awaiting_approval。"""
+
+    def fetch():
+        node = _gate_node(iso, task_id)
+        if (
+            node.get("status") == "pending"
+            and node.get("pending_reason") == "awaiting_approval"
+        ):
+            return node
+        return None
+
+    return _poll(fetch, 30, "gate 节点停成 pending+awaiting_approval")
+
+
+def _sessions(iso: dict[str, str]) -> list[dict[str, Any]]:
+    payload = _request("GET", _api(f"/api/sessions?root={iso['root']}", iso["user_query"]))
+    return payload.get("items") or []
+
+
+def _awaiting_sessions(iso: dict[str, str], exclude: set[str] | None = None) -> list[dict[str, Any]]:
+    """会话里有待答工具调用（AskUserQuestion 等）→ awaiting_answer 标志。"""
+    exclude = exclude or set()
+    return [
+        s
+        for s in _sessions(iso)
+        if s.get("awaiting_answer") and s.get("sessionKey") not in exclude
+    ]
+
+
+def _runflow_nodes(iso: dict[str, str], task_id: str) -> list[dict[str, Any]]:
+    payload = _request(
+        "GET",
+        _api(f"/api/tasks/{task_id}/runflow/nodes?root_id={iso['root']}", iso["user_query"]),
+    )
+    return payload.get("runflow_nodes") or []
 
 
 # ── 用例 ────────────────────────────────────────────────────────────────────
 
 
-def test_human_gate_blocks_composer_pause_resume_and_approve(
+def test_human_gate_parks_node_and_web_approval_card(
     page: Page, iso: dict[str, str]
 ) -> None:
-    """Gate 卡挡住普通输入；停止=暂停、恢复后仍可审批；批准把卡收口。"""
-    suffix = str(int(time.time()))
-    name = f"HumanGate 通过 E2E {suffix}"
-    version = _publish_gate_workflow(iso, suffix)
-    task = _create_task(iso, name)
-    _start_gate_run(iso, task["id"], version)
-    _wait_gate(iso, task["id"], "waiting_user")
-
-    _open_task(page, name)
-
-    gate = page.locator(GATE_CARD).first
-    gate.wait_for(state="visible", timeout=20_000)
-    assert f"({suffix})" in gate.inner_text(), "Gate 卡没有渲染出节点 prompt"
-    # 普通留言不能代替审批（D4）：输入框整体换成提示。
-    page.wait_for_selector(PROMPT_PENDING, timeout=10_000)
-    assert page.locator(ACTIVITY_INPUT).count() == 0
-
-    # 停止 = 暂停当前任务；恢复前不再给审批按钮。
-    page.click(GATE_STOP)
-    page.wait_for_selector(GATE_RESUME, timeout=20_000)
-    assert page.locator(GATE_APPROVE).count() == 0
-    assert _poll(lambda: _task_status(iso, task["id"]) == "paused", 15, "task paused")
-
-    page.click(GATE_RESUME)
-    page.wait_for_selector(GATE_APPROVE, timeout=20_000)
-    assert page.locator(GATE_RESUME).count() == 0
-
-    page.click(GATE_APPROVE)
-    approved = _poll(
-        lambda: (
-            _find_activity(iso, task["id"], type="human_gate", status="completed")
-        ),
-        30,
-        "human_gate completed",
-    )
-    payload = json.loads(approved.get("payload_json") or "{}")
-    assert payload.get("decision") == "approve", f"审批结果没有写回 payload：{approved}"
-    # 任务头也必须从「待开始/等待你」自动变成完成；回复状态与任务头是两条
-    # 独立的推送，任一丢失都会出现「已批准但头部还停在等待」。
-    status = page.locator('[data-testid="task-detail-status"]')
-    assert _poll(
-        lambda: status.inner_text().strip() in {"已完成", "Completed"},
-        20,
-        "task header completed",
-    )
-    # 卡收口后不再挡输入框。
-    page.wait_for_selector(PROMPT_PENDING, state="detached", timeout=20_000)
-
-    _close_panel(page)
-
-
-def test_human_gate_reject_closes_card_and_task(page: Page, iso: dict[str, str]) -> None:
-    """驳回走专用端点：卡片收口为 cancelled，任务终态 cancelled。"""
-    suffix = str(int(time.time())) + "r"
-    name = f"HumanGate 驳回 E2E {suffix}"
-    version = _publish_gate_workflow(iso, suffix)
-    task = _create_task(iso, name)
-    _start_gate_run(iso, task["id"], version)
-    _wait_gate(iso, task["id"], "waiting_user")
-
-    _open_task(page, name)
-    page.wait_for_selector(GATE_CARD, timeout=20_000)
-    page.click(GATE_REJECT)
-
-    rejected = _poll(
-        lambda: _find_activity(iso, task["id"], type="human_gate", status="cancelled"),
-        30,
-        "human_gate cancelled",
-    )
-    payload = json.loads(rejected.get("payload_json") or "{}")
-    assert payload.get("decision") == "reject", f"驳回结果没有写回 payload：{rejected}"
-    assert _poll(lambda: _task_status(iso, task["id"]) == "cancelled", 20, "task cancelled")
-    # 已决定就没有审批按钮了。
-    page.wait_for_selector(GATE_APPROVE, state="detached", timeout=20_000)
-    page.wait_for_selector(PROMPT_PENDING, state="detached", timeout=20_000)
-
-    _close_panel(page)
-
-
-def test_real_agent_question_card_answer_round_trip(
-    page: Page, iso: dict[str, str]
-) -> None:
-    """真实 Claude 提问 → 任务对话出卡 → 在卡里作答 → 答案真的回到 Agent 回复。
-
-    这一条同时钉住三件事：AskUserQuestion 的会话事件能落成任务活动；等待期间
-    普通输入被挡；任务卡提交走的是会话答题链路（不是伪造一个本地 completed）。
+    """Gate 停住契约（G-WTQ 终态）：节点 pending+awaiting_approval、审批真值是任务
+    投影里的 workflow_gate 待答；Web 侧统一审批卡渲染在任务详情顶部，点 approve
+    走统一 answer 端点真实放行 gate。composer 不再被审批阻塞——普通留言照发，
+    但不代替审批；任务停 pending；旧审批端点 404 且不改状态。
     """
-    suffix = str(int(time.time())) + "q"
-    name = f"提问卡 E2E {suffix}"
+    suffix = str(int(time.time()))
+    name = f"HumanGate 停住 E2E {suffix}"
+    version = _publish_gate_workflow(iso, suffix)
     task = _create_task(iso, name)
+    _start_gate_run(iso, task["id"], version)
+    ask = _wait_gate_ask(iso, task["id"])
+    _wait_gate_node(iso, task["id"])
+
+    assert ask.get("kind") == "approval", f"审批待答形态不对：{ask}"
+    # 任务级 paused 已退役：停住时任务停 pending（词表 pending/running/success/cancelled）。
+    # 投影可能短暂给 running（防闪守卫），轮询到 pending 为止。
+    assert _poll(lambda: _task_status(iso, task["id"]) == "pending", 20, "task pending")
 
     _open_task(page, name)
-    # 直连回合：不建 WorkflowRun，由真实 Claude 回答。三态选择器默认折叠，
-    # 先展开高级选项再选「纯对话」。
-    page.locator(f'{ACTIVITY_INPUT} [data-testid="workflow-show-advanced"]').click()
-    page.locator(f'{ACTIVITY_INPUT} [data-testid="workflow-choice-none"]').click()
-    page.fill(f"{ACTIVITY_INPUT} [contenteditable='true']", (
-        "Use the AskUserQuestion tool exactly once to ask me which color I prefer, "
-        "with two options: 'crimson' and 'azure'. After I answer, reply with exactly the "
-        "chosen label and nothing else. Do not use any other tool."
-    ))
-    page.click('[data-testid="activity-send"]')
 
-    # 卡片由会话流的 tool_call 事件创建；先按 API 等它落库，再重开面板强制走 REST，
-    # 这样即使广播丢失也能稳定渲染（也顺带验证 root_id 让重载后仍归位本任务）。
-    question = _wait_question(iso, task["id"], AGENT_TIMEOUT)
-    _close_panel(page)
-    _open_task(page, name)
-
-    card = page.locator(QUESTION_CARD).first
+    # 审批卡渲染在任务详情顶部（TaskPendingAskCard）：source=workflow_gate，
+    # 摘要带 gate prompt。
+    card = page.locator(f'{PENDING_ASK_CARD}[data-source="workflow_gate"]').first
     card.wait_for(state="visible", timeout=20_000)
-    assert page.locator(PROMPT_PENDING).count() == 1
-    assert page.locator(ACTIVITY_INPUT).count() == 0, "等待回答时普通输入必须被挡住"
+    assert f"({suffix})" in card.inner_text(), f"审批卡没带 gate prompt：{card.inner_text()}"
 
-    # 选第一个选项（按 live 用例的 prompt 是 crimson），再点卡片里的提交按钮。
-    card.locator('input[type="radio"]').first.check()
-    card.locator("button").last.click()
-
-    answered = _poll(
-        lambda: _answered_question(iso, task["id"], question["id"]),
-        60,
-        "提问卡收到答案",
-    )
-    answers = json.loads(answered.get("payload_json") or "{}").get("answers") or {}
-    assert "crimson" in json.dumps(answers).lower(), f"答案没有写回任务卡：{answered}"
-
-    # 提交成功后卡片退出等待态，输入框恢复。
-    page.wait_for_selector(PROMPT_PENDING, state="detached", timeout=20_000)
-    page.wait_for_selector(ACTIVITY_INPUT, timeout=20_000)
-
-    # 答案真的到了 Agent：最终回复只包含所选标签。
-    reply = _poll(
-        lambda: next(
-            (
-                item
-                for item in _activities(iso, task["id"])
-                if item.get("type") == "agent_reply"
-                and item.get("status") == "completed"
-                and "crimson" in str(item.get("body", "")).lower()
-            ),
-            None,
-        ),
-        AGENT_TIMEOUT,
-        "Agent 把所选答案写进最终回复",
+    # composer 不再被审批阻塞：输入框可用，普通留言照发。留言不代替审批
+    # （旧 D4 语义迁移）：发一条消息进队列，gate 仍停住、待答仍在。
+    page.wait_for_selector(MESSAGE_INPUT, timeout=10_000)
+    page.fill(f"{MESSAGE_INPUT} [contenteditable='true']", f"再想想，先别批（{suffix}）。")
+    page.click(MESSAGE_SEND)
+    _poll(
+        lambda: any("再想想" in str(m.get("body") or "") for m in _messages(iso, task["id"])),
+        30,
+        "普通留言进队列",
         interval=1.0,
     )
-    assert "crimson" in str(reply.get("body", "")).lower()
+    assert _gate_asks(iso, task["id"]), "普通留言不应消费 workflow_gate 待答"
+    node_mid = _gate_node(iso, task["id"])
+    assert (node_mid.get("status"), node_mid.get("pending_reason")) == (
+        "pending",
+        "awaiting_approval",
+    ), f"普通留言不应放行 gate：{node_mid}"
+
+    # 旧审批端点已随统一 PendingAsk 端点下线：404，且节点保持停住。
+    assert (
+        _post_raw(iso, f"/api/tasks/{task['id']}/human-gate", {"decision": "approve"})
+        == 404
+    )
+    after = _gate_node(iso, task["id"])
+    assert (after.get("status"), after.get("pending_reason")) == (
+        "pending",
+        "awaiting_approval",
+    ), f"404 不应改变节点状态：{after}"
+    assert _task_status(iso, task["id"]) in ("pending", "running"), (
+        "任务不应被 404 取消"
+    )
+
+    # Web 侧可以真实驱动审批（统一审批卡 + 统一 answer 端点）：点 approve →
+    # 待答收口、gate 节点放行（notify 随后续跑，gate 不再 awaiting_approval）。
+    card.locator(PENDING_ASK_APPROVE).first.click()
+    _poll(lambda: not _gate_asks(iso, task["id"]), 60, "approve 后 workflow_gate 待答收口", interval=1.0)
+
+    def gate_released():
+        node = _gate_node(iso, task["id"])
+        if node.get("status") != "pending" or node.get("pending_reason") != "awaiting_approval":
+            return node
+        return None
+
+    released = _poll(gate_released, 120, "gate 节点放行", interval=1.0)
+    assert released.get("status") in ("pending", "running", "success"), (
+        f"放行后 gate 节点不应失败：{released}"
+    )
+    assert _task_status(iso, task["id"]) not in ("failed", "cancelled"), "审批链路不应把任务弄失败"
+
+    _close_panel(page)
+
+
+def test_human_gate_legacy_endpoint_retired_without_side_effects(
+    iso: dict[str, str]
+) -> None:
+    """旧审批端点退役契约：POST /api/tasks/{id}/human-gate 已随统一 PendingAsk 下线（404），
+    404 不产生副作用：节点仍停住、审批待答仍在、任务不被取消。
+
+    旧用例「驳回 → 卡片收口 cancelled → 任务 cancelled」依赖的 GATE_REJECT 按钮与
+    task-human-gate* 卡 testid 已退役；Web 侧的审批驱动（统一审批卡 + 统一 answer
+    端点）由上一用例钉住，这条纯 API 即可，不需要浏览器。
+    """
+    suffix = str(int(time.time())) + "r"
+    name = f"HumanGate 驳回退役 E2E {suffix}"
+    version = _publish_gate_workflow(iso, suffix)
+    task = _create_task(iso, name)
+    _start_gate_run(iso, task["id"], version)
+    _wait_gate_ask(iso, task["id"])
+    _wait_gate_node(iso, task["id"])
+
+    # 旧端点 404（路由已删；统一 answer 端点接管）。
+    assert (
+        _post_raw(iso, f"/api/tasks/{task['id']}/human-gate", {"decision": "reject"})
+        == 404
+    )
+
+    # 404 不产生副作用：节点仍停住、审批待答仍在，任务没有被取消。
+    after = _gate_node(iso, task["id"])
+    assert (after.get("status"), after.get("pending_reason")) == (
+        "pending",
+        "awaiting_approval",
+    ), f"404 不应改变节点状态：{after}"
+    assert _gate_asks(iso, task["id"]), "404 不应消费审批待答"
+    assert _task_status(iso, task["id"]) in ("pending", "running"), (
+        "任务不应被 404 取消"
+    )
+
+
+def test_real_agent_question_surfaces_in_session_not_task_card(
+    page: Page, iso: dict[str, str]
+) -> None:
+    """真实 Agent 提问（G-WTQ 终态契约）：直连回合（workflow disabled）经内置
+    单节点 Workflow 走 NodeRunner 进入任务主会话；Claude 调 AskUserQuestion 的
+    真值是会话进入 awaiting_answer（GET /api/sessions），且不投影进任务待答
+    （计划 §10.2：Node 普通问题不自动进入用户待办，用户在 Node Session 内介入）。
+
+    同时钉：composer 等待期间保持可用（旧「输入被挡」语义已退役），cancel 后
+    收口。旧用例的「任务提问卡出卡 → 卡内作答 → Agent 回复所选标签」UI 往返
+    随活动流退役；任务卡提问面只服务 Router ask_user 待答，其 REST 往返由
+    test_task_router_r0.py S3 钉住（见文件头 known-gaps）。
+    """
+    suffix = str(int(time.time())) + "q"
+    name = f"Agent 提问 E2E {suffix}"
+    task = _create_task(iso, name)
+
+    # 记下发起前已在等待的会话，避免把别的会话的 awaiting_answer 当成本例的证据。
+    pre_existing = {s.get("sessionKey") for s in _awaiting_sessions(iso)}
+
+    _open_task(page, name)
+    # 直连回合：workflow 选择器常驻可见（高级开关已退役）：点触发器开菜单，
+    # 选「不启用工作流」。菜单 portal 到 body，不在输入框里，选项用不带前缀的
+    # 定位。留言队列为真值（旧 activity-send 已退役）。
+    page.locator(f"{MESSAGE_INPUT} {WORKFLOW_TRIGGER}").click()
+    page.wait_for_selector('[data-testid="workflow-menu"]', timeout=10_000)
+    page.locator(WORKFLOW_CHOICE_DISABLED).click()
+    page.fill(f"{MESSAGE_INPUT} [contenteditable='true']", (
+        "Use the AskUserQuestion tool exactly once to ask me which color I prefer, "
+        "with two options: 'crimson' and 'azure'. After I answer, reply with exactly "
+        "the chosen label and nothing else. Do not use any other tool."
+    ))
+    page.click(MESSAGE_SEND)
+
+    # 回合真的执行：内置单节点 Workflow 留下 runflow 节点行（NodeRunner）。
+    # 节点失败（限流/鉴权/崩溃，如 429 重试耗尽）立刻带证据失败，而不是等满
+    # timeout 把真正原因藏起来。
+    deadline = time.time() + AGENT_TIMEOUT
+    awaiting = None
+    while time.time() < deadline:
+        nodes = _runflow_nodes(iso, task["id"])
+        for node in nodes:
+            if node.get("status") == "fail":
+                raise AssertionError(
+                    "真实 Agent 回合失败，不会再有提问："
+                    + json.dumps(node.get("output") or {}, ensure_ascii=False)[:400]
+                )
+        awaiting = next(iter(_awaiting_sessions(iso, exclude=pre_existing)), None)
+        if awaiting:
+            break
+        time.sleep(1.0)
+    assert awaiting, f"等待真实 Agent 发起 AskUserQuestion 超时（{AGENT_TIMEOUT:.0f}s）"
+
+    # Node 提问不进用户待办：任务投影里没有 question 待答（计划 §10.2）。
+    asks = _task_item(iso, task["id"]).get("pending_asks") or []
+    assert not any(a.get("kind") == "question" for a in asks), (
+        f"Node 提问不应投影进任务待答：{asks}"
+    )
+
+    # composer 不被等待阻塞：输入框保持可用（提问/审批不占对话流）。
+    assert page.locator(MESSAGE_INPUT).count() >= 1, "等待作答期间 composer 应保持可用"
+
+    # cancel 收口：任务取消后，会话不再 awaiting answer。
+    _request(
+        "POST",
+        _api(f"/api/tasks/{task['id']}/cancel", iso["user_query"]),
+        {"root_id": iso["root"]},
+    )
+    _poll(
+        lambda: not _awaiting_sessions(iso, exclude=pre_existing),
+        90,
+        "cancel 后会话收口（不再 awaiting answer）",
+        interval=2.0,
+    )
+    assert _task_status(iso, task["id"]) == "cancelled", "cancel 后任务应为 cancelled"
 
     _close_panel(page)

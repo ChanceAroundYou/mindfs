@@ -31,7 +31,7 @@ func TestEvidenceGateAcceptsAbsolutePathWithinResolvedRoot(t *testing.T) {
 		t.Fatalf("write artifact: %v", err)
 	}
 	f := newCompletionFixture(t, absPathContract(artifact))
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, wt)
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, wt)
 	report := f.evaluate(t)
 	if !report.Passed {
 		item := completionItem(t, report, "artifact-exists")
@@ -47,7 +47,7 @@ func TestEvidenceGateRejectsAbsolutePathOutsideResolvedRoot(t *testing.T) {
 		t.Fatalf("write outside: %v", err)
 	}
 	f := newCompletionFixture(t, absPathContract(outsideFile))
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, inside)
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, inside)
 	report := f.evaluate(t)
 	if report.Passed {
 		t.Fatalf("absolute path outside resolved root must fail, report=%+v", report)
@@ -73,7 +73,7 @@ func TestEvidenceGateAbsolutePathSymlinkEscapeStillBlocked(t *testing.T) {
 		t.Fatalf("symlink: %v", err)
 	}
 	f := newCompletionFixture(t, absPathContract(filepath.Join(link, "secret.txt")))
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, root)
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, root)
 	report := f.evaluate(t)
 	if report.Passed {
 		t.Fatalf("symlink-escaped absolute path must not pass, report=%+v", report)
@@ -124,7 +124,7 @@ func TestEvidenceGateAcceptsAbsolutePathInProjectGitWorktree(t *testing.T) {
 	artifact := filepath.Join(worktree, "worker-output", "report.md")
 	writeArtifact(t, artifact)
 	f := newCompletionFixtureAt(t, project, absPathContract(artifact))
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, "")
 	report := f.evaluate(t)
 	if !report.Passed {
 		item := completionItem(t, report, "artifact-exists")
@@ -142,7 +142,7 @@ func TestEvidenceGateRejectsAbsolutePathOutsideProjectGitWorktrees(t *testing.T)
 	outside := filepath.Join(t.TempDir(), "secret.txt")
 	writeArtifact(t, outside)
 	f := newCompletionFixtureAt(t, project, absPathContract(outside))
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, "")
 	report := f.evaluate(t)
 	if report.Passed {
 		t.Fatalf("absolute path outside project worktrees must fail, report=%+v", report)
@@ -159,7 +159,7 @@ func TestEvidenceGateSymlinkEscapeFromProjectWorktreeStillBlocked(t *testing.T) 
 		t.Fatalf("symlink: %v", err)
 	}
 	f := newCompletionFixtureAt(t, project, absPathContract(filepath.Join(link, "secret.txt")))
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, "")
 	report := f.evaluate(t)
 	if report.Passed {
 		t.Fatalf("symlink-escaped artifact inside project worktree must not pass, report=%+v", report)

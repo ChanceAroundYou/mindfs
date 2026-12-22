@@ -86,6 +86,13 @@ func parseTime(raw string) time.Time {
 	return t
 }
 
+func (s *ApprovalStore) clock() time.Time {
+	if s == nil || s.now == nil {
+		return time.Now().UTC()
+	}
+	return s.now()
+}
+
 func parseTimePtr(raw string) *time.Time {
 	if strings.TrimSpace(raw) == "" {
 		return nil

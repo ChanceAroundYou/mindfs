@@ -1,26 +1,38 @@
 #!/usr/bin/env python3
-"""G-MY 隔离验收：审批卡说清在批什么、审批附言驱动下一轮、末端 gate 不再卡人。
+"""G-MY 隔离验收：审批待办说清在批什么、审批附言驱动下一轮、末端 gate 不再卡人。
 
 用法（只在隔离实例上跑，绝不指向线上 7331）：
 
     python3 e2e/test_task_router_gate_note.py \
         --base http://127.0.0.1:7435/mindfs \
         --user <隔离账户 id> --root <隔离 root> \
-        --db /tmp/mindfs-iso-gmy/config/mindfs/users/<uid>/meta/<root>/tasks/task-kanban.db \
-        --out /tmp/mindfs-iso-gmy/gate-note-result.json
+        --iso-root <隔离根目录> --workflows <隔离根>/config/workflows.json \
+        --out <证据 json 路径>
 
-覆盖用户 2026-11-19 的四条原话里可自动判定的三条：
+场景（--scenarios A,B,C，默认全跑）：
+  A. 审批待办自述：跑到 human_gate 必须物化 workflow_gate 审批待办，摘要带上
+     gate 提示；上游产出与 gate 停放状态可见（G-WTQ 后卡片正文 = pending ask 的
+     action_summary，旧 human_gate 活动卡已退役）。
+  B. 审批附言驱动下一轮：统一作答端点带 note 批准 → gate 放行、附言作为排队
+     用户留言立刻可见、这一轮成功收尾后附言交给 Router 形成新一轮决策。
+  C. 末端 gate 不再卡人：定义期拒绝（400）+ 旧版本运行期自动通过、不物化待办。
 
-  A. 审批卡必须自述：节点名 + 审批提示 + 上游节点产出的可读摘要（「我都不知道要我审批什么」）。
-  B. 审批框内附言：批准带 note → 作为一条排队用户留言落库，本轮成功收尾后才派发，
-     并真实驱动下一轮（route 模式下由 Router 决策）。普通输入框仍保持禁用。
-  C. 末端 human_gate 不能再卡人：定义期拒绝（HTTP 400）、已发布旧版本的末端 gate
-     运行期自动通过（auto_approved），不再物化等待卡。
+G-WTQ 契约（2026-12-22）：审批真值是 pending_asks（source=workflow_gate、
+kind=approval，`ensureWorkflowGatePendingAsk` 已接线），批准/附言走统一作答端点
+`POST /pending-asks/{askId}/answer`；旧 `/human-gate` 端点只断言 404；
+活动行（human_gate 卡、回执）一律不再作为证据。
 
-边界：纯标准库；`--db` **只读**打开（`mode=ro`）；只碰 `--base` 指向的实例；
-不采集凭据与转录，正文一律截断。
+判据（任一不成立即失败）：
+  A. 待办物化且 kind/source 正确；action_summary 含 gate 提示；上游节点产出可读；
+     gate 节点停在 pending + awaiting_approval。
+  B. 批准前 gate 停放、下游不跑、旧端点 404 无副作用；批准后待办收口、附言立刻
+     排队可见、gate 放行、这一轮收尾后附言驱动出 trigger_kind=user_message 的
+     新决策。
+  C. 末端 gate 定义被拒；旧版本运行时节点 success 且不物化 workflow_gate 待办。
 
-退出码：全部 pass = 0；有 fail = 1；模型/凭据不可用 = 2。
+已知缺口（如实记录，不当作通过）：
+  - 审批附言的 feishu 侧等价路径不在 e2e 覆盖内；HTTP 统一端点路径已可驱动。
+  - 场景 B/C 需要真实 agent 才能跑到 gate / 收尾（夹具节点是 agent kind）。
 """
 
 from __future__ import annotations
@@ -34,14 +46,15 @@ import traceback
 import urllib.error
 import urllib.request
 
-from test_task_router_coordinate_common import (  # noqa: E402  （同目录导入，脚本直跑）
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from test_task_router_coordinate_common import (  # noqa: E402
     ApiError,
     Client,
-    DB,
-    activity_text,
     clip,
+    gate_pending_ask,
     is_model_unavailable,
-    wait_decision,
+    node_by_id,
     wait_for,
 )
 
@@ -50,17 +63,13 @@ EXEC_TIMEOUT = 300
 SETTLE_TIMEOUT = 300
 
 SCENARIO_NAMES = {
-    "A": "审批卡自述（节点名 + 提示 + 上游产出）",
+    "A": "审批待办自述",
     "B": "审批附言驱动下一轮",
-    "C": "末端 gate 定义期拒绝 + 旧版本自动通过",
+    "C": "末端 gate 不再卡人",
 }
 
-# 同 T10 夹具：agent 节点必须显式给 agent/model，否则适配层以 "agent required" 失败。
-AGENT_PROFILE = {"agent": "claude", "model": "sonnet", "effort": "low"}
-QUIET_PROMPT = (
-    "这是 G-MY 验收夹具。不要读取任何文件、不要调用任何工具、不要修改任何东西。"
-    "只用一句话中文回答：{line}"
-)
+QUIET_PROMPT = "这一轮只输出一行文字：{line}。不要改动任何文件。"
+AGENT_PROFILE = {"agent": "claude", "model": "sonnet"}
 
 
 def online_health(port=ONLINE_PORT):
@@ -78,126 +87,167 @@ def result(key, ok, evidence, latency_ms, error=""):
             "evidence": evidence, "error": clip(error, 500), "latency_ms": latency_ms}
 
 
-def gate_cards(client, task_id):
-    return [a for a in client.activities(task_id) if a.get("type") == "human_gate"]
+def gate_asks(client, task_id):
+    """任务当前挂着的 workflow_gate 审批待办（pending_asks 投影）。"""
+    return [a for a in client.pending_asks(task_id)
+            if a.get("source") == "workflow_gate" and a.get("kind") == "approval"]
 
 
-def waiting_gate_card(client, task_id, timeout=EXEC_TIMEOUT):
-    """等一张停在 waiting_user 的审批卡（运行到 gate 需要真实 agent 回合）。"""
-
-    def fetch():
-        cards = [c for c in gate_cards(client, task_id) if c.get("status") == "waiting_user"]
-        return cards[-1] if cards else None
-
-    return wait_for(fetch, lambda c: c is not None, timeout, what="a waiting human_gate card")
+def waiting_gate_ask(client, task_id, timeout=EXEC_TIMEOUT):
+    """等一个 workflow_gate 审批待办物化（运行到 gate 需要真实 agent 回合）。"""
+    return wait_for(lambda: (gate_asks(client, task_id) or [None])[0],
+                    lambda a: a is not None, timeout, what="a workflow_gate pending ask")
 
 
 def node_statuses(client, task_id):
-    return {r.get("node_id"): r.get("status") for r in client.node_runs(task_id)}
+    """唯一 Node 模型（G-WTQ）：JSON 键是 graph_node_id，没有 attempt 维度。"""
+    return {r.get("graph_node_id"): r.get("status") for r in client.node_runs(task_id)}
+
+
+def node_output(node):
+    return clip(json.dumps((node or {}).get("output") or {}, ensure_ascii=False), 240)
 
 
 def scenario_a(client, fixtures):
-    """审批卡必须自述：只在拿到真实卡片后才判定。"""
+    """审批待办必须自述：只在待办物化后才判定。"""
     started = time.time()
-    task_id = client.create_task("G-MY-A 审批卡自述")
-    client.create_specified_activity(task_id, "跑一遍需要审批的流程，跑到审批那一步停下。", fixtures["gmy-gate"])
-    card = waiting_gate_card(client, task_id)
-    payload = json.loads(card.get("payload_json") or "{}")
-    upstream = payload.get("upstream") or []
+    task_id = client.create_task("G-MY-A 审批待办自述")
+    client.post_message(task_id, "跑一遍需要审批的流程，跑到审批那一步停下。",
+                        choice="specified", version_id=fixtures["gmy-gate"])
+    ask = waiting_gate_ask(client, task_id)
+    summary = ask.get("action_summary") or ""
+    nodes = client.node_runs(task_id)
+    prepare = node_by_id(nodes, "prepare")
+    gate = node_by_id(nodes, "gate")
     evidence = {
         "task_id": task_id,
-        "card": {"id": card.get("id"), "body": clip(card.get("body") or ""),
-                 "status": card.get("status"), "payload": payload},
+        "ask": {"id": ask.get("id"), "source": ask.get("source"), "kind": ask.get("kind"),
+                "action_summary": clip(summary)},
+        "prepare_output": node_output(prepare),
+        "gate_node": {"id": (gate or {}).get("id"), "status": (gate or {}).get("status"),
+                      "pending_reason": (gate or {}).get("pending_reason")},
         "node_statuses": node_statuses(client, task_id),
     }
     problems = []
-    if not str(payload.get("node_name") or "").strip():
-        problems.append("审批卡没有 node_name：用户看不到在批哪个节点")
-    if not str(payload.get("prompt") or "").strip():
-        problems.append("审批卡没有 prompt：用户看不到在批什么")
-    if not upstream:
-        problems.append("审批卡没有 upstream：上游节点的产出没有呈现")
-    else:
-        first = upstream[0]
-        if not str(first.get("name") or "").strip() or not str(first.get("summary") or "").strip():
-            problems.append(f"upstream 条目不完整：{first}")
+    if ask.get("source") != "workflow_gate" or ask.get("kind") != "approval":
+        problems.append(f"审批待办不是 workflow_gate approval：{ask}")
+    if "上面的准备结果可以继续吗" not in summary:
+        problems.append(f"审批待办摘要没有带上 gate 提示：{summary}")
+    if not prepare or prepare.get("status") != "success" or not node_output(prepare).strip():
+        problems.append(f"上游 prepare 节点没有可读产出：{prepare}")
+    if not gate or gate.get("status") != "pending" or gate.get("pending_reason") != "awaiting_approval":
+        problems.append(f"gate 节点没有停在 pending+awaiting_approval：{gate}")
     return result("A", not problems, evidence, int((time.time() - started) * 1000), "；".join(problems))
 
 
-def scenario_b(client, db, fixtures):
-    """批准带附言 → 排队用户留言，本轮成功收尾后派发并驱动下一轮。"""
+def scenario_b(client, fixtures):
+    """审批附言驱动下一轮：统一端点带 note 批准，附言排队→收尾派发→新一轮。
+
+    G-WTQ 后带附言批准的存活入口是统一作答端点
+    `POST /api/tasks/{id}/pending-asks/{askId}/answer`（action=approve + note）。
+    附言经 ResolveWorkflowHumanGate 先作为排队用户留言落库（时间线立刻可见），
+    这一轮成功收尾后 dispatchQueuedGateNote 把它交给 Router 形成新一轮决策。
+    旧 POST /api/tasks/{id}/human-gate 已退役，只断言 404 且无副作用。
+    """
     started = time.time()
-    task_id = client.create_task("G-MY-B 审批附言")
-    client.create_specified_activity(task_id, "跑一遍需要审批的流程，等我批准。", fixtures["gmy-gate"])
-    card = waiting_gate_card(client, task_id)
-    payload = json.loads(card.get("payload_json") or "{}")
-    node_id = payload.get("node_id")
     note = "批准。另外请顺手确认收尾节点确实执行了。"
-    before = {a.get("id") for a in client.activities(task_id)}
-    client.human_gate(task_id, node_id, "approve", note=note)
+    task_id = client.create_task("G-MY-B 审批附言驱动下一轮")
+    client.post_message(task_id, "跑一遍需要审批的流程，等我批准。",
+                        choice="specified", version_id=fixtures["gmy-gate"])
+    ask = waiting_gate_ask(client, task_id)
+    node = wait_for(
+        lambda: node_by_id(client.node_runs(task_id), "gate"),
+        lambda n: n is not None and n.get("status") == "pending"
+        and n.get("pending_reason") == "awaiting_approval",
+        EXEC_TIMEOUT,
+        what="gate node parked pending+awaiting_approval",
+    )
+    finish = node_by_id(client.node_runs(task_id), "finish")
+    problems = []
+    if not finish or finish.get("status") != "pending":
+        problems.append(f"gate 停住时下游 finish 节点不应进执行：{finish}")
 
-    # 附言必须作为可见用户留言落库（用户在时间线里立刻看到）。
-    def fetch_note():
-        fresh = [a for a in client.activities(task_id)
-                 if a.get("id") not in before and a.get("type") == "user_message"
-                 and a.get("role") == "user"]
-        for act in fresh:
-            if note.strip() in (act.get("body") or "").strip():
-                return act
-        return None
+    # 旧审批端点已退役：404（路由随统一 PendingAsk 下线）。
+    legacy_status = None
+    try:
+        legacy_status, _ = client.call(
+            "POST",
+            f"/api/tasks/{task_id}/human-gate",
+            {"decision": "approve", "note": note},
+        )
+        problems.append(f"旧 human-gate 审批端点应已退役（404），实际 {legacy_status}")
+    except ApiError as err:
+        legacy_status = err.status
+        if err.status != 404:
+            problems.append(f"旧审批端点应返回 404，实际 {err.status}：{err}")
 
-    note_act = wait_for(fetch_note, lambda a: a is not None, 60, what="approval note as a user message")
+    # 404 不产生副作用：gate 仍停住、任务不被取消。
+    after = node_by_id(client.node_runs(task_id), "gate")
+    if not after or after.get("status") != "pending" or after.get("pending_reason") != "awaiting_approval":
+        problems.append(f"404 不应改变 gate 节点停住状态：{after}")
+    task_status = client.task(task_id).get("status")
+    if task_status not in ("pending", "running"):
+        problems.append(f"任务不应被 404 结算：status={task_status}")
+
+    # 统一端点带附言批准。
+    answered = client.answer_pending_ask(task_id, ask.get("id"), "approve", note=note)
+    if answered.get("status") not in ("approved", "executing", "executed", "delivered"):
+        problems.append(f"批准作答后待办状态异常：{answered.get('status')}")
+    if gate_pending_ask(client, task_id) is not None:
+        problems.append("批准后 workflow_gate 待办没有收口")
+
+    # 附言先作为排队用户留言落库（时间线立刻可见）。
+    note_queued = wait_for(
+        lambda: [m.get("body") or "" for m in client.messages(task_id)],
+        lambda bodies: any(note in b for b in bodies),
+        60,
+        what="approval note queued as user message",
+    )
+    if note_queued is None:
+        problems.append("审批附言没有作为排队用户留言出现：用户看不到附言已收下")
+
+    # gate 放行：节点离开 awaiting_approval，finish 真的跑了。
+    released = wait_for(
+        lambda: node_by_id(client.node_runs(task_id), "gate"),
+        lambda n: n is not None and n.get("pending_reason") != "awaiting_approval",
+        EXEC_TIMEOUT,
+        what="gate node released",
+    )
+    settled = wait_for(
+        lambda: node_statuses(client, task_id),
+        lambda s: s.get("finish") in ("success", "fail", "cancelled"),
+        EXEC_TIMEOUT,
+        what="finish node to settle",
+    )
+    if settled.get("finish") != "success":
+        problems.append(f"批准后 finish 节点没有成功：{settled}")
+
+    # 这一轮成功收尾后，附言交给 Router：出现 user_message 触发的小决策。
+    # 初始留言是 specified（不进 Router），所以这条决策只能来自附言派发。
+    note_decision = wait_for(
+        lambda: [d for d in client.decisions(task_id) if d.get("trigger_kind") == "user_message"],
+        lambda rows: bool(rows),
+        SETTLE_TIMEOUT,
+        what="note-driven user_message decision",
+    )
+    if not note_decision:
+        problems.append("附言没有驱动出新一轮 Router 决策：dispatchQueuedGateNote 未生效")
+
     evidence = {
         "task_id": task_id,
-        "node_id": node_id,
-        "note_activity": {"id": note_act.get("id"), "body": clip(note_act.get("body") or ""),
-                          "status": note_act.get("status")},
+        "ask": {"id": ask.get("id"), "action_summary": clip(ask.get("action_summary") or "")},
+        "answered_ask": {"id": answered.get("id"), "status": answered.get("status")},
+        "gate_node": {"id": node.get("id"), "status": node.get("status"),
+                      "pending_reason": node.get("pending_reason")},
+        "gate_node_after": {"status": released.get("status"),
+                            "pending_reason": released.get("pending_reason")},
+        "note_queued": note_queued,
+        "node_statuses": settled,
+        "note_decision": {"id": (note_decision or [{}])[0].get("id"),
+                          "status": (note_decision or [{}])[0].get("status")},
+        "legacy_endpoint_status": legacy_status,
+        "task_status": task_status,
     }
-    problems = []
-    if note_act.get("status") in ("queued", "pending"):
-        # 派发前是 queued 属正常；这里只是记录当时值，最终以是否被领走为准。
-        evidence["note_status_at_first_seen"] = note_act.get("status")
-
-    # 下一轮：route 模式下，附言被派发后应有针对它的 Router 决策。
-    decision_ok = False
-    try:
-        decision = wait_decision(client, task_id, note_act["id"], timeout=SETTLE_TIMEOUT)
-        decision_ok = True
-        evidence["decision"] = {
-            "id": decision.get("id"),
-            "status": decision.get("status"),
-            "action_kinds": decision.get("action_kinds"),
-            "error": clip(decision.get("error") or ""),
-        }
-        if decision.get("status") in ("failed", "error"):
-            problems.append(f"附言那一轮 Router 决策失败：{clip(decision.get('error') or '', 200)}")
-    except TimeoutError:
-        # 附言可能被领走但作为普通后续留言走了直连路径；此时以「留言被领走」为准。
-        fresh = next((a for a in client.activities(task_id) if a.get("id") == note_act.get("id")), {})
-        evidence["decision"] = None
-        if (fresh.get("status") or "") in ("", "queued"):
-            problems.append("附言既没有被 Router 决策，也没有被派发（仍停在队列里）")
-
-    # 时间线里必须能看到后续轮的回复行（证明附言真的驱动了下一轮）。
-    def fetch_next_reply():
-        replies = [a for a in client.activities(task_id)
-                   if a.get("type") == "agent_reply" and a.get("reply_to_id") == note_act.get("id")]
-        return replies[-1] if replies else None
-
-    try:
-        reply = wait_for(fetch_next_reply, lambda a: a is not None, SETTLE_TIMEOUT,
-                         what="a reply bound to the approval note")
-        evidence["reply"] = {"id": reply.get("id"), "status": reply.get("status"),
-                             "purpose": reply.get("purpose"), "reply_to_id": reply.get("reply_to_id"),
-                             "text": clip(activity_text(reply))}
-        if reply.get("status") == "failed":
-            problems.append(f"附言那一轮的回复失败：{clip(activity_text(reply), 200)}")
-    except TimeoutError:
-        evidence["reply"] = None
-        problems.append("附言之后没有任何回复行：它没有真正进入下一轮")
-    evidence["decision_round"] = decision_ok
-
-    evidence["node_statuses"] = node_statuses(client, task_id)
     return result("B", not problems, evidence, int((time.time() - started) * 1000), "；".join(problems))
 
 
@@ -229,7 +279,8 @@ def scenario_c(client, workflows_path, fixtures):
     evidence["legacy_version"] = {"id": version_id, **inject_note}
     if version_id:
         task_id = client.create_task("G-MY-C 旧版本末端 gate")
-        client.create_specified_activity(task_id, "跑一遍旧版本的末端审批流程。", version_id)
+        client.post_message(task_id, "跑一遍旧版本的末端审批流程。",
+                            choice="specified", version_id=version_id)
         try:
             statuses = wait_for(
                 lambda: node_statuses(client, task_id),
@@ -243,11 +294,11 @@ def scenario_c(client, workflows_path, fixtures):
         except TimeoutError:
             evidence["node_statuses"] = node_statuses(client, task_id)
             problems.append("旧版本末端 gate 一直没结算：它仍然卡住了用户")
-        waiting = [c for c in gate_cards(client, task_id) if c.get("status") == "waiting_user"]
-        evidence["waiting_cards"] = len(waiting)
+        waiting = gate_asks(client, task_id)
+        evidence["waiting_asks"] = len(waiting)
         if waiting:
-            problems.append("旧版本末端 gate 仍然物化了等待卡：用户会被要求批一个没有下游的东西")
-        gate_runs = [r for r in client.node_runs(task_id) if r.get("node_id") == "verify"]
+            problems.append("旧版本末端 gate 仍然物化了审批待办：用户会被要求批一个没有下游的东西")
+        gate_runs = [r for r in client.node_runs(task_id) if r.get("graph_node_id") == "verify"]
         evidence["gate_node_runs"] = [{"status": r.get("status"), "output": r.get("output")} for r in gate_runs]
 
     return result("C", not problems, evidence, int((time.time() - started) * 1000), "；".join(problems))
@@ -311,11 +362,10 @@ def ensure_fixtures(client):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="G-MY 隔离验收：审批卡 / 附言 / 末端 gate")
+    parser = argparse.ArgumentParser(description="G-MY 隔离验收：审批待办 / 附言 / 末端 gate")
     parser.add_argument("--base", required=True)
     parser.add_argument("--user", required=True)
     parser.add_argument("--root", required=True)
-    parser.add_argument("--db", required=True)
     parser.add_argument("--iso-root", default="",
                         help="隔离根（--workflows 必须落在它里面才会写入）")
     parser.add_argument("--workflows", default="",
@@ -332,11 +382,6 @@ def main(argv=None):
         return 2
 
     client = Client(args.base, args.user, args.root)
-    try:
-        db = DB(args.db)
-    except ValueError as err:
-        print(f"拒绝：{err}", file=sys.stderr)
-        return 2
     if args.workflows and not os.path.abspath(args.workflows).startswith(os.path.abspath(args.iso_root) + os.sep):
         print(f"拒绝：--workflows 必须落在 --iso-root 内：{args.workflows}", file=sys.stderr)
         return 2
@@ -351,7 +396,7 @@ def main(argv=None):
 
     runners = {
         "A": lambda: scenario_a(client, fixtures),
-        "B": lambda: scenario_b(client, db, fixtures),
+        "B": lambda: scenario_b(client, fixtures),
         "C": lambda: scenario_c(client, args.workflows, fixtures),
     }
     results = []

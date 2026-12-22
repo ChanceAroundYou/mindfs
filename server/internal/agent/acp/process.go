@@ -27,11 +27,11 @@ type Process struct {
 	// once the process starts; empty addr means no MCP injection.
 	mcpAddr    string
 	mcpCommand string
-	conn      *acp.ClientSideConnection
-	client    *mindfsClient
-	waitCh    chan error
-	tree      processTree
-	closeMu   sync.Mutex
+	conn       *acp.ClientSideConnection
+	client     *mindfsClient
+	waitCh     chan error
+	tree       processTree
+	closeMu    sync.Mutex
 
 	mu            sync.RWMutex
 	sessions      map[string]*sessionState // sessionKey -> state

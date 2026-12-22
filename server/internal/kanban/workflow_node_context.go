@@ -37,8 +37,8 @@ type workflowContextSelection struct {
 
 // withWorkflowNodeContext 把上游上下文拼到节点 prompt 后面；没有可注入内容时
 // 原样返回。所有失败都在内部降级，调用方拿不到 error。
-func withWorkflowNodeContext(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode, nodeRun NodeRun, prompt string) string {
-	block := workflowNodeContextBlock(ctx, store, run, node, nodeRun)
+func withWorkflowNodeContext(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, runflowNode RunflowNode, prompt string) string {
+	block := workflowNodeContextBlock(ctx, store, run, node, runflowNode)
 	if block == "" {
 		return prompt
 	}
@@ -46,11 +46,11 @@ func withWorkflowNodeContext(ctx context.Context, store *TaskStore, run *Workflo
 }
 
 // workflowNodeContextBlock 构造上下文正文。返回空串表示没有可注入内容。
-func workflowNodeContextBlock(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode, nodeRun NodeRun) string {
+func workflowNodeContextBlock(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, runflowNode RunflowNode) string {
 	if run == nil {
 		return ""
 	}
-	graph, outputs := workflowContextProjection(ctx, store, run, nodeRun)
+	graph, outputs := workflowContextProjection(ctx, store, run, runflowNode)
 	selections, ok := parseWorkflowContextIn(node.Params["context_in"])
 	if !ok || len(selections) == 0 {
 		return renderDirectUpstreamSummaries(graph, outputs, node.ID)
@@ -116,7 +116,7 @@ func renderDirectUpstreamSummaries(graph WorkflowDefinition, outputs map[string]
 	blocks := make([]string, 0, len(incoming))
 	total := 0
 	for _, edge := range incoming {
-		summary := nodeRunOutputSummary(NodeRun{NodeID: edge.From, Output: outputs[edge.From]})
+		summary := runflowNodeOutputSummary(RunflowNode{NodeID: edge.From, Output: outputs[edge.From]})
 		if summary == "" {
 			continue
 		}
@@ -224,8 +224,8 @@ func incomingWorkflowEdges(graph WorkflowDefinition, nodeID string) []WorkflowEd
 // workflowContextProjection 返回「这个节点所属的图」以及它的产出投影。顶层节点
 // 直接读 run；Loop 内部节点读当前迭代的子运行投影。任何解析失败都退回顶层
 // 投影，不阻断节点执行。
-func workflowContextProjection(ctx context.Context, store *TaskStore, run *WorkflowRun, nodeRun NodeRun) (WorkflowDefinition, map[string]map[string]any) {
-	loopPath := strings.TrimSpace(nodeRun.LoopPath)
+func workflowContextProjection(ctx context.Context, store *TaskStore, run *Runflow, runflowNode RunflowNode) (WorkflowDefinition, map[string]map[string]any) {
+	loopPath := strings.TrimSpace(runflowNode.LoopPath)
 	if loopPath == "" {
 		return run.Graph, run.NodeOutputs
 	}
@@ -237,11 +237,11 @@ func workflowContextProjection(ctx context.Context, store *TaskStore, run *Workf
 	if err != nil {
 		return run.Graph, run.NodeOutputs
 	}
-	rows, err := listWorkflowNodeRunsOrNil(ctx, store, run.ID)
+	rows, err := listRunflowNodesOrNil(ctx, store, run.ID)
 	if err != nil {
 		return run.Graph, run.NodeOutputs
 	}
-	iteration := nodeRun.Iteration
+	iteration := runflowNode.Iteration
 	if iteration <= 0 {
 		iteration = 1
 	}
@@ -259,11 +259,11 @@ func workflowNodeDisplayName(graph WorkflowDefinition, nodeID string) string {
 	return nodeID
 }
 
-func listWorkflowNodeRunsOrNil(ctx context.Context, store *TaskStore, runID string) ([]NodeRun, error) {
+func listRunflowNodesOrNil(ctx context.Context, store *TaskStore, runID string) ([]RunflowNode, error) {
 	if store == nil {
 		return nil, nil
 	}
-	runs, err := store.ListWorkflowNodeRuns(ctx, runID)
+	runs, err := store.ListRunflowNodes(ctx, runID)
 	if err != nil {
 		return nil, err
 	}

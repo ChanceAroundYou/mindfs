@@ -6,14 +6,14 @@ import (
 	"time"
 )
 
-// seedAgentHistory 落一条任务真正执行过的 Agent 档。生产里 NodeRun 的 agent/model
+// seedAgentHistory 落一条任务真正执行过的 Agent 档。生产里 RunflowNode 的 agent/model
 // 由执行层写入；这里直接落同一张表，避免先建 Run 撞「每任务至多一个活跃 Runflow」。
 func seedAgentHistory(t *testing.T, tasks *TaskStore, taskID, agent, model string) {
 	t.Helper()
-	seedBuiltinRun(t, tasks, taskID, "run-"+taskID+"-hist", "2026-12-17T19:00:00Z", agent, model, NodeRunSuccess, "")
+	seedBuiltinRun(t, tasks, taskID, "run-"+taskID+"-hist", "2026-12-17T19:00:00Z", agent, model, RunflowNodeSuccess, "")
 }
 
-// seedBuiltinRun 落一条内置单节点 Run 及其 NodeRun，铺「任务最近执行过什么」。
+// seedBuiltinRun 落一条内置单节点 Run 及其 RunflowNode，铺「任务最近执行过什么」。
 func seedBuiltinRun(t *testing.T, tasks *TaskStore, taskID, runID, at, agent, model, status, errMsg string) {
 	t.Helper()
 	ctx := context.Background()
@@ -22,8 +22,8 @@ func seedBuiltinRun(t *testing.T, tasks *TaskStore, taskID, runID, at, agent, mo
 		t.Fatalf("marshal graph: %v", err)
 	}
 	if _, err := tasks.db.ExecContext(ctx,
-		`INSERT INTO workflow_runs(id,task_id,version,revision,graph_json,node_states_json,node_outputs_json,selected_routes_json,loop_state_json,loop_exit_expr_json,created_at,updated_at,workflow_id)
-		 VALUES(?,?,'',1,?,'{}','{}','{}','{}','{}',?,?,?)`,
+		`INSERT INTO runflows(id,task_id,version,revision,graph_json,selected_routes_json,loop_state_json,loop_exit_expr_json,created_at,updated_at,workflow_id)
+		 VALUES(?,?,'',1,?,'{}','{}','{}',?,?,?)`,
 		runID, taskID, graph, at, at, WorkflowBuiltInID); err != nil {
 		t.Fatalf("seed run %s: %v", runID, err)
 	}
@@ -31,9 +31,9 @@ func seedBuiltinRun(t *testing.T, tasks *TaskStore, taskID, runID, at, agent, mo
 	if errMsg != "" {
 		out["error"] = errMsg
 	}
-	if _, _, err := tasks.ClaimWorkflowNodeRun(ctx, NodeRun{
+	if _, _, err := tasks.ClaimRunflowNode(ctx, RunflowNode{
 		ID: runID + ":start::0:1", RunID: runID, NodeID: "start",
-		Attempt: 1, Agent: agent, Model: model, Status: status, Output: out,
+		Agent: agent, Model: model, Status: status, Output: out,
 	}); err != nil {
 		t.Fatalf("seed node run %s: %v", runID, err)
 	}
@@ -43,8 +43,8 @@ func seedBuiltinRun(t *testing.T, tasks *TaskStore, taskID, runID, at, agent, mo
 func TestNonRetryableTripped_AfterTwoSameErrors(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
-	seedBuiltinRun(t, f.tasks, "task-1", "run-f1", "2026-12-17T19:01:00Z", "claude", "", NodeRunFail, "agent required")
-	seedBuiltinRun(t, f.tasks, "task-1", "run-f2", "2026-12-17T19:02:00Z", "claude", "", NodeRunFail, "agent required")
+	seedBuiltinRun(t, f.tasks, "task-1", "run-f1", "2026-12-17T19:01:00Z", "claude", "", RunflowNodeFail, "agent required")
+	seedBuiltinRun(t, f.tasks, "task-1", "run-f2", "2026-12-17T19:02:00Z", "claude", "", RunflowNodeFail, "agent required")
 
 	if got := f.tasks.RecentSameFailure(ctx, "task-1"); got != "agent required" {
 		t.Fatalf("recent same failure = %q, want agent required", got)
@@ -67,8 +67,8 @@ func TestBeginBuiltInRun_TripsInsteadOfOpeningNewRun(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
 	f.service.SetWorkflowExecutor(&recordingWorkflowExecutor{done: make(chan struct{})})
-	seedBuiltinRun(t, f.tasks, "task-1", "run-f1", "2026-12-17T19:01:00Z", "claude", "", NodeRunFail, "agent required")
-	seedBuiltinRun(t, f.tasks, "task-1", "run-f2", "2026-12-17T19:02:00Z", "claude", "", NodeRunFail, "agent required")
+	seedBuiltinRun(t, f.tasks, "task-1", "run-f1", "2026-12-17T19:01:00Z", "claude", "", RunflowNodeFail, "agent required")
+	seedBuiltinRun(t, f.tasks, "task-1", "run-f2", "2026-12-17T19:02:00Z", "claude", "", RunflowNodeFail, "agent required")
 	bindEngine(t, f.tasks, "task-1", "run-f2")
 
 	before := countRuns(t, f.tasks, "task-1")
@@ -95,12 +95,12 @@ func bindEngine(t *testing.T, tasks *TaskStore, taskID, runID string) {
 	t.Helper()
 	ctx := context.Background()
 	if _, err := tasks.db.ExecContext(ctx,
-		`UPDATE workflow_runs SET node_states_json=? WHERE id=?`, `{"start":"fail"}`, runID); err != nil {
+		`UPDATE runflow_nodes SET status='fail' WHERE run_id=? AND node_id='start'`, runID); err != nil {
 		t.Fatalf("terminalize run: %v", err)
 	}
 	if _, err := tasks.db.ExecContext(ctx,
-		`INSERT INTO task_execution_engines(task_id,engine,workflow_run_id,updated_at) VALUES(?,?,?,?)
-		 ON CONFLICT(task_id) DO UPDATE SET engine=excluded.engine, workflow_run_id=excluded.workflow_run_id`,
+		`INSERT INTO task_execution_engines(task_id,engine,runflow_id,updated_at) VALUES(?,?,?,?)
+		 ON CONFLICT(task_id) DO UPDATE SET engine=excluded.engine, runflow_id=excluded.runflow_id`,
 		taskID, EngineWorkflow, runID, "2026-12-17T19:02:00Z"); err != nil {
 		t.Fatalf("bind engine: %v", err)
 	}
@@ -108,9 +108,9 @@ func bindEngine(t *testing.T, tasks *TaskStore, taskID, runID string) {
 
 func countRuns(t *testing.T, tasks *TaskStore, taskID string) int {
 	t.Helper()
-	runs, err := tasks.ListWorkflowRunsForTask(context.Background(), taskID)
+	runs, err := tasks.ListRunflowsForTask(context.Background(), taskID)
 	if err != nil {
-		t.Fatalf("ListWorkflowRunsForTask: %v", err)
+		t.Fatalf("ListRunflowsForTask: %v", err)
 	}
 	return len(runs)
 }
@@ -129,7 +129,7 @@ func activityStatus(t *testing.T, store *ActivityStore, id string) string {
 func TestRestoreNoRunCancelledNodeStates_OnlyTouchesNoRunNodes(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
-	run := seedRunWithStates(t, f.tasks, map[string]string{"notify": NodeRunCancelled, "agent": NodeRunCancelled})
+	run := seedRunWithStates(t, f.tasks, map[string]string{"notify": RunflowNodeCancelled, "agent": RunflowNodeCancelled})
 
 	moved, err := f.tasks.RestoreNoRunCancelledNodeStates(ctx, run, map[string]bool{"agent": true}, "resume")
 	if err != nil {
@@ -138,10 +138,10 @@ func TestRestoreNoRunCancelledNodeStates_OnlyTouchesNoRunNodes(t *testing.T) {
 	if !moved {
 		t.Fatal("moved = false, want true")
 	}
-	if got := run.NodeStates["notify"]; got != NodeRunPending {
+	if got := run.NodeStates["notify"]; got != RunflowNodePending {
 		t.Fatalf("notify = %q, want pending", got)
 	}
-	if got := run.NodeStates["agent"]; got != NodeRunCancelled {
+	if got := run.NodeStates["agent"]; got != RunflowNodeCancelled {
 		t.Fatalf("agent = %q, want cancelled (has a run row)", got)
 	}
 }
@@ -150,7 +150,7 @@ func TestRestoreNoRunCancelledNodeStates_OnlyTouchesNoRunNodes(t *testing.T) {
 func TestRestoreNoRunCancelledNodeStates_NoopWhenNothingCancelled(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
-	run := seedRunWithStates(t, f.tasks, map[string]string{"notify": NodeRunPending})
+	run := seedRunWithStates(t, f.tasks, map[string]string{"notify": RunflowNodePending})
 
 	moved, err := f.tasks.RestoreNoRunCancelledNodeStates(ctx, run, nil, "resume")
 	if err != nil {
@@ -162,22 +162,22 @@ func TestRestoreNoRunCancelledNodeStates_NoopWhenNothingCancelled(t *testing.T) 
 }
 
 // seedRunWithStates 落一条带 graph 与指定 NodeStates 的 Run，用于还原类测试。
-func seedRunWithStates(t *testing.T, tasks *TaskStore, states map[string]string) *WorkflowRun {
+func seedRunWithStates(t *testing.T, tasks *TaskStore, states map[string]string) *Runflow {
 	t.Helper()
 	ctx := context.Background()
 	graph := WorkflowDefinition{Nodes: []WorkflowNode{
 		{ID: "notify", Kind: NodeKindNotify},
 		{ID: "agent", Kind: NodeKindAgent, Params: map[string]any{"agent": "claude"}},
 	}}
-	run := &WorkflowRun{
+	run := &Runflow{
 		ID: "run-restore-" + time.Now().UTC().Format("150405.000000"), TaskID: "task-restore",
 		WorkflowID: WorkflowBuiltInID, Revision: 1, Graph: graph,
 		NodeStates: states, NodeOutputs: map[string]map[string]any{},
 		SelectedRoutes: map[string]string{}, LoopState: map[string]*LoopState{},
 		LoopExitExpr: map[string]string{},
 	}
-	if err := tasks.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	if err := tasks.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	return run
 }

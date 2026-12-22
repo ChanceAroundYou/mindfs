@@ -170,7 +170,7 @@ func validateLoopNode(n WorkflowNode) error {
 		}
 		if in.Kind == NodeKindHumanGate {
 			// v1 limitation, deliberately fail-closed: the gate approval API
-			// addresses top-level NodeRuns, so an inner gate could never be
+			// addresses top-level RunflowNodes, so an inner gate could never be
 			// approved and would strand the iteration. Reject rather than ship a
 			// loop that pauses forever.
 			return fmt.Errorf("loop node %q: human_gate inside a loop is not supported yet", n.ID)

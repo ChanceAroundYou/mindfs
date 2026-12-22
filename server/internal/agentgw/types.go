@@ -10,11 +10,11 @@ import "net/http"
 type CallerRole string
 
 const (
-	RoleChat        CallerRole = "chat"
-	RoleWorker      CallerRole = "worker"
-	RoleSchedule    CallerRole = "schedule"
-	RoleHeadless    CallerRole = "headless"
-	RoleOperatorTTY CallerRole = "operator_tty"
+	RoleChat     CallerRole = "chat"
+	RoleWorker   CallerRole = "worker"
+	RoleSchedule CallerRole = "schedule"
+	RoleLocalCLI CallerRole = "local_cli"
+	RoleOperator CallerRole = "operator"
 )
 
 // Anti-loop hop accounting for cross-node agent conversations (CUSTOM(M2)).
@@ -27,7 +27,7 @@ const (
 )
 
 // CallerIdentity is the resolved identity behind a caller token. SessionKey is
-// the unit of revocation; TaskID/WorkflowRunID/NodeRunID identify the work a
+// the unit of revocation; TaskID/RunflowID/RunflowNodeID identify the work a
 // worker or scheduled caller belongs to.
 type CallerIdentity struct {
 	UserID        string     `json:"user_id"`
@@ -35,8 +35,8 @@ type CallerIdentity struct {
 	RootID        string     `json:"root_id"`
 	SessionKey    string     `json:"session_key"`
 	TaskID        string     `json:"task_id"`
-	WorkflowRunID string     `json:"workflow_run_id"`
-	NodeRunID     string     `json:"node_run_id"`
+	RunflowID     string     `json:"runflow_id"`
+	RunflowNodeID string     `json:"node_id"`
 	Agent         string     `json:"agent,omitempty"`
 	Role          CallerRole `json:"role"`
 }

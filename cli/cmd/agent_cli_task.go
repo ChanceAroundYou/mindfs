@@ -20,22 +20,19 @@ const agentCLITaskUsage = `usage:
   mindfs task overview
   mindfs task create <输入...> [--name <N>] [--worktree] [--workflow-choice <C>] [--workflow-version-id <V>]
   mindfs task message <id> <正文...> [--agent <A>] [--workflow-choice <C>] [--workflow-version-id <V>]
-  mindfs task start|pause|resume|complete|cancel|terminate <id> [--reason <R>]
-  mindfs task gate <id> --node <N> --decision approve|reject [--note <T>] [--comment-id <C>]
+  mindfs task start|complete|cancel <id> [--reason <R>]
+  mindfs task archive|unarchive <task_id> [--root <root>] [--node <node>]
   mindfs task delete <id>
-  mindfs task activities <id>
   mindfs task decisions <id>
   mindfs task router-transcript <id>
   mindfs task escalate <id> --action <A> --reason <W> [--target <JSON>] [--params <JSON>]
 
-cancel 与 pause 不同：cancel 把任务收成终态 cancelled（已结束，不再可继续）；
-pause 打断在飞回合并把任务停在可恢复的 paused，之后用 resume 继续。
-terminate 是 pause 的一版弃用别名（旧脚本兼容），新用法请写 pause。
+任务只有 4 个状态：pending / running / success / cancelled，没有 paused。
+cancel 把任务收成终态 cancelled（已结束，不再可继续）；终态恢复由用户在 UI/CLI 执行。
+Router 不能自行取消任务，只能建议；取消是用户经 UI/CLI 的动作。
+提问与审批统一表现为 PendingAsk，在 UI 里回答，CLI 没有 gate 命令。
 
-task gate 是人工门审批：只有主控用户能执行。带 MINDFS_CALLER_TOKEN 的 agent
-会话会被 403 拒绝（agent 不能自批自己卡住的门），请在操作员终端里运行；
-CLI 身份会以 cli:<user> 记进节点的 decided_by。
-
+本机人工身份与归档：--operator-stdin <主账户名>，从标准输入读取单行密码，不与 --caller-token 或 --addr 混用。TTY 只影响输出格式：授权只取决于调用者身份（本机令牌 / MINDFS_CALLER_TOKEN / 操作员凭据），脚本、远程与交互调用行为一致。
 通用标志：--root / --node / --user / --json / --reason（worker 已免审批，无需 --confirm）
 --workflow-choice 取 empty|specified|disabled|<workflow-id>|<id>:draft-rN|<id>:vN（--workflow 为别名）；
 --workflow <id> 由后端解析：最新发布版本，无发布版本时回落到本地草稿；
@@ -56,9 +53,6 @@ type taskCLIFlags struct {
 	params            string
 	file              string
 	reason            string
-	decision          string
-	note              string
-	commentID         string
 	confirm           bool
 	worktree          bool
 }
@@ -205,8 +199,15 @@ func agentCLITask(args []string, client *agentCLIClient, stdout, stderr io.Write
 		setQueryBody(body, "agent", f.agent)
 		setQueryBody(body, "workflow_choice", choice)
 		setQueryBody(body, "workflow_version_id", versionID)
-		return kanbanRequest(client, http.MethodPost, sessionGatewayPath("tasks", positional[0]+"/activities", node), body, false, stdout, stderr)
-	case "start", "pause", "resume", "complete", "cancel", "terminate":
+		return kanbanRequest(client, http.MethodPost, sessionGatewayPath("tasks", positional[0]+"/messages", node), body, false, stdout, stderr)
+	case "archive", "unarchive":
+		if len(positional) != 1 || strings.TrimSpace(positional[0]) == "" || strings.ContainsAny(positional[0], "/\\?#%") || positional[0] == "." || positional[0] == ".." {
+			return usageErr(stderr, agentCLITaskUsage)
+		}
+		body := map[string]any{"archived": sub == "archive"}
+		setQueryBody(body, "root_id", root)
+		return kanbanRequest(client, http.MethodPost, sessionGatewayPath("tasks", positional[0]+"/archive", node), body, false, stdout, stderr)
+	case "start", "complete", "cancel":
 		if len(positional) != 1 {
 			return usageErr(stderr, agentCLITaskUsage)
 		}
@@ -214,28 +215,11 @@ func agentCLITask(args []string, client *agentCLIClient, stdout, stderr io.Write
 		setQueryBody(body, "root_id", root)
 		setQueryBody(body, "reason", f.reason)
 		return kanbanRequest(client, http.MethodPost, sessionGatewayPath("tasks", positional[0]+"/"+sub, node), body, false, stdout, stderr)
-	case "gate":
-		if len(positional) != 1 {
-			return usageErr(stderr, agentCLITaskUsage)
-		}
-		decision := strings.ToLower(strings.TrimSpace(f.decision))
-		if strings.TrimSpace(f.node) == "" || (decision != "approve" && decision != "reject") {
-			return usageErr(stderr, agentCLITaskUsage)
-		}
-		body := map[string]any{"root_id": root, "node_id": f.node, "decision": decision}
-		setQueryBody(body, "note", f.note)
-		setQueryBody(body, "comment_id", f.commentID)
-		return kanbanRequest(client, http.MethodPost, sessionGatewayPath("tasks", positional[0]+"/human-gate", node), body, false, stdout, stderr)
 	case "delete":
 		if len(positional) != 1 {
 			return usageErr(stderr, agentCLITaskUsage)
 		}
 		return kanbanRequest(client, http.MethodDelete, withQuery(sessionGatewayPath("tasks", positional[0], node), rootQuery(root)), nil, false, stdout, stderr)
-	case "activities":
-		if len(positional) != 1 {
-			return usageErr(stderr, agentCLITaskUsage)
-		}
-		return kanbanRequest(client, http.MethodGet, withQuery(sessionGatewayPath("tasks", positional[0]+"/activities", node), rootQuery(root)), nil, false, stdout, stderr)
 	case "decisions":
 		if len(positional) != 1 {
 			return usageErr(stderr, agentCLITaskUsage)
@@ -290,7 +274,6 @@ func parseTaskFlags(args []string) (*taskCLIFlags, []string, error) {
 			"--workflow-version-id": &f.workflowVersionID,
 			"--agent":               &f.agent, "--action": &f.action, "--target": &f.target, "--params": &f.params,
 			"--file": &f.file, "--reason": &f.reason,
-			"--decision": &f.decision, "--note": &f.note, "--comment-id": &f.commentID,
 		},
 		map[string]*bool{"--confirm": &f.confirm, "--worktree": &f.worktree})
 	if err != nil {

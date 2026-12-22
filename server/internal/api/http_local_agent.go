@@ -153,22 +153,29 @@ func (h *HTTPHandler) forwardLocalAgentRoots(w http.ResponseWriter, r *http.Requ
 // identity. The rotating local CLI token was removed (G-ZK batch 6): the
 // guard (loopback + host allowlist + write headers) is the boundary, and a
 // stale on-disk token could no longer lock the CLI out after a binary swap.
-// An absent caller token is a headless session (operator_tty when
-// X-MindFS-CLI-TTY is 1); a present but unknown token is an expired token,
-// which the caller must re-issue.
+// Terminal properties are not credentials. Unknown tokens never fall back to local access.
 func (h *HTTPHandler) localAgentCaller(w http.ResponseWriter, r *http.Request) (agentgw.CallerIdentity, bool) {
 	write := r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodDelete
 	if !h.localGuard(w, r, write) {
 		return agentgw.CallerIdentity{}, false
 	}
 
+	if values := r.Header.Values("Authorization"); len(values) > 0 {
+		name, password, valid := r.BasicAuth()
+		r.Header.Del("Authorization") // Never replay local credentials downstream.
+		if valid && len(values) == 1 && len(r.Header.Values(callerTokenHeaderName)) == 0 && h.AppContext != nil && h.AppContext.Auth != nil {
+			store := h.AppContext.Auth
+			user, err := store.Authenticate(name, password)
+			if err == nil && user.ID != "" && user.ID == store.PrimaryUserID() {
+				return agentgw.CallerIdentity{NodeName: h.NodeName, UserID: user.ID, Role: agentgw.RoleOperator}, true
+			}
+		}
+		respondError(w, http.StatusUnauthorized, errors.New("operator_authentication_failed"))
+		return agentgw.CallerIdentity{}, false
+	}
 	rawToken := strings.TrimSpace(r.Header.Get(callerTokenHeaderName))
 	if rawToken == "" {
-		role := agentgw.RoleHeadless
-		if strings.TrimSpace(r.Header.Get("X-MindFS-CLI-TTY")) == "1" {
-			role = agentgw.RoleOperatorTTY
-		}
-		return agentgw.CallerIdentity{NodeName: h.NodeName, Role: role}, true
+		return agentgw.CallerIdentity{NodeName: h.NodeName, Role: agentgw.RoleLocalCLI}, true
 	}
 	if h.CallerRegistry == nil {
 		respondError(w, http.StatusUnauthorized, errors.New("caller_token_expired"))

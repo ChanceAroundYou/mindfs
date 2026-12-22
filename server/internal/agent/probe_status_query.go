@@ -4,6 +4,7 @@ import (
 	"sort"
 	"time"
 )
+
 func (p *Prober) GetStatus(name string) (Status, bool) {
 	p.mu.RLock()
 	defer p.mu.RUnlock()

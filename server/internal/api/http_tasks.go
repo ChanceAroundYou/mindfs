@@ -47,6 +47,9 @@ func (h *HTTPHandler) handleKanbanTasksList(w http.ResponseWriter, r *http.Reque
 		opts.TaskNumber = taskNumber
 	}
 	items, err := svc.ListTaskDetails(r.Context(), rootID, opts)
+	if err == nil {
+		err = h.attachTaskPendingAsks(r.Context(), rootID, items)
+	}
 	if err != nil {
 		// 登录态丢失时请求不带 user=，服务端回落主账户；主账户注册表没有这个
 		// root 就是「root not found」。读路径按既有约定回 404，文案带上账户与
@@ -161,14 +164,6 @@ func (h *HTTPHandler) handleKanbanTaskRunNow(w http.ResponseWriter, r *http.Requ
 	h.handleKanbanTaskMove(w, r, "run-now")
 }
 
-func (h *HTTPHandler) handleKanbanTaskPause(w http.ResponseWriter, r *http.Request) {
-	h.handleKanbanTaskMove(w, r, "pause")
-}
-
-func (h *HTTPHandler) handleKanbanTaskResume(w http.ResponseWriter, r *http.Request) {
-	h.handleKanbanTaskMove(w, r, "resume")
-}
-
 func (h *HTTPHandler) handleKanbanTaskComplete(w http.ResponseWriter, r *http.Request) {
 	h.handleKanbanTaskMove(w, r, "complete")
 }
@@ -255,7 +250,7 @@ func (h *HTTPHandler) handleKanbanTaskRebuildWorktree(w http.ResponseWriter, r *
 		Reason: strings.TrimSpace(req.Reason),
 	})
 	// 重建失败（典型是分支还在、-b 报 branch already exists）已经把原因记到任务上了，
-	// 卡片会渲染 session_error，所以这里回详情而不是裸 400 —— 前端一次刷新就能看到。
+	// 卡片会渲染 last_error，所以这里回详情而不是裸 400 —— 前端一次刷新就能看到。
 	if err != nil {
 		respondJSON(w, http.StatusOK, detail)
 		return
@@ -361,10 +356,6 @@ func (h *HTTPHandler) handleKanbanTaskMove(w http.ResponseWriter, r *http.Reques
 	switch action {
 	case "run-now":
 		detail, err = svc.RunNow(r.Context(), in)
-	case "pause":
-		detail, err = svc.Pause(r.Context(), in)
-	case "resume":
-		detail, err = svc.Resume(r.Context(), in)
 	case "complete":
 		detail, err = svc.Complete(r.Context(), in)
 	case "cancel":

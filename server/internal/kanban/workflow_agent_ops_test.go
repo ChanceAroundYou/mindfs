@@ -217,7 +217,7 @@ func TestStalePublishProposalCannotConfirmNewRevision(t *testing.T) {
 	}
 }
 
-func TestWorkflowRunPatchRejectsFrozenEdgeAndStaleRevision(t *testing.T) {
+func TestRunflowPatchRejectsFrozenEdgeAndStaleRevision(t *testing.T) {
 	ctx := context.Background()
 	root := fs.NewRootInfo("root", "root", t.TempDir())
 	store, err := NewTaskStore(root)
@@ -230,14 +230,14 @@ func TestWorkflowRunPatchRejectsFrozenEdgeAndStaleRevision(t *testing.T) {
 	}
 	graph := wfDef(wfNode("a", NodeKindAgent), wfNode("b", NodeKindNotify))
 	graph.Edges = []WorkflowEdge{{From: "a", To: "b"}}
-	run := &WorkflowRun{ID: "run-1", TaskID: "task-1", Revision: 1, Graph: graph, NodeStates: map[string]string{"a": NodeRunQueued}, NodeOutputs: map[string]map[string]any{}, SelectedRoutes: map[string]string{}, LoopState: map[string]*LoopState{}, LoopExitExpr: map[string]string{}}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
+	run := &Runflow{ID: "run-1", TaskID: "task-1", Revision: 1, Graph: graph, NodeStates: map[string]string{"a": RunflowNodeRunning}, NodeOutputs: map[string]map[string]any{}, SelectedRoutes: map[string]string{}, LoopState: map[string]*LoopState{}, LoopExitExpr: map[string]string{}}
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatal(err)
 	}
 	patch := WorkflowPatch{BaseRevision: "1", Operations: []WorkflowPatchOperation{
 		patchEdgeOp("op-frozen-edge", "remove_future_edge", WorkflowEdge{From: "a", To: "b"}),
 	}}
-	_, _, err = store.ApplyWorkflowRunPatch(ctx, "task-1", run.ID, run.Revision, patch)
+	_, _, err = store.ApplyRunflowPatch(ctx, "task-1", run.ID, run.Revision, patch)
 	if err == nil {
 		t.Fatal("expected frozen edge rejection")
 	}
@@ -248,17 +248,17 @@ func TestWorkflowRunPatchRejectsFrozenEdgeAndStaleRevision(t *testing.T) {
 	if issue, ok := issueFor(patchErr.Issues, "op-frozen-edge"); !ok || issue.Field != "edge" {
 		t.Fatalf("frozen edge issue = %+v", patchErr.Issues)
 	}
-	if _, _, err := store.ApplyWorkflowRunPatch(ctx, "task-1", run.ID, 999, WorkflowPatch{}); !errors.Is(err, ErrRunConflict) {
+	if _, _, err := store.ApplyRunflowPatch(ctx, "task-1", run.ID, 999, WorkflowPatch{}); !errors.Is(err, ErrRunConflict) {
 		t.Fatalf("stale revision err = %v, want ErrRunConflict", err)
 	}
-	if _, _, err := store.ApplyWorkflowRunPatch(ctx, "another-task", run.ID, run.Revision, WorkflowPatch{}); !errors.Is(err, ErrWorkflowRunNotFound) {
-		t.Fatalf("cross-task run patch err = %v, want ErrWorkflowRunNotFound", err)
+	if _, _, err := store.ApplyRunflowPatch(ctx, "another-task", run.ID, run.Revision, WorkflowPatch{}); !errors.Is(err, ErrRunflowNotFound) {
+		t.Fatalf("cross-task run patch err = %v, want ErrRunflowNotFound", err)
 	}
 	// A standalone future node is allowed and is persisted through the run CAS.
 	future := WorkflowPatch{Operations: []WorkflowPatchOperation{
 		patchNodeOp("op-add-future", "add_node", WorkflowNode{ID: "future", Kind: NodeKindNotify, Params: map[string]any{"message": "later"}}),
 	}}
-	applied, diff, err := store.ApplyWorkflowRunPatch(ctx, "task-1", run.ID, run.Revision, future)
+	applied, diff, err := store.ApplyRunflowPatch(ctx, "task-1", run.ID, run.Revision, future)
 	if err != nil {
 		t.Fatal(err)
 	}

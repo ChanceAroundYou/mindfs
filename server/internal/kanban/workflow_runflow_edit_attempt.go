@@ -5,47 +5,30 @@ import (
 	"encoding/json"
 )
 
-// EditRunflowGraph 编辑 Runflow 运行图，并为被编辑的未完成节点开新 NodeRun attempt：
-// 旧 attempt 与 Session 历史保留，投影复位后调度自动继续（唤醒 driver）。
-// running/queued 节点冻结（必须先停），success/skipped 不可变，删除有记录的节点拒绝。
-// 返回编辑完成后的权威修订号（编辑 +1；每个新建 attempt 的投影复位再 +1）。
+// EditRunflowGraph 编辑 Runflow 运行图，并原地重新排队被编辑的未完成节点：
+// 保留绑定和历史事件，投影复位后调度自动继续（唤醒 driver）。
+// 未完成节点（可重试/失败/跳过）与条件节点可改；running 的 Agent 节点仅允许
+// agent/model 配置更新；success 保持冻结。返回编辑后的权威修订号。
 func (s *Service) EditRunflowGraph(ctx context.Context, rootID, taskID string, baseRevision int, graph WorkflowDefinition) (int, error) {
 	store, task, err := s.loadForMove(ctx, rootID, taskID)
 	if err != nil {
 		return 0, err
 	}
-	run, found, err := s.workflowRunForTask(ctx, store, task.ID)
+	run, found, err := s.runflowForTask(ctx, store, task.ID)
 	if err != nil {
 		return 0, err
 	}
 	if !found || run == nil {
-		return 0, ErrWorkflowRunNotFound
+		return 0, ErrRunflowNotFound
 	}
-	changed := editedRunflowNodeIDs(run.Graph, graph)
-	if err := store.EditWorkflowRunGraph(ctx, run.ID, baseRevision, graph); err != nil {
+	if err := store.editRunflowGraph(ctx, run.ID, baseRevision, graph, s.sessionRunning); err != nil {
 		return 0, err
 	}
-	rows, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	after, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
 		return 0, err
 	}
-	for _, node := range graph.Nodes {
-		if !changed[node.ID] {
-			continue
-		}
-		latest, ok := latestTopLevelAttempt(rows, node.ID)
-		if !ok || !runflowEditRetryable(latest.Status) {
-			continue
-		}
-		if _, err := s.createWorkflowNodeAttempt(ctx, rootID, task.ID, latest.ID, "runflow_edit", ""); err != nil {
-			return 0, err
-		}
-	}
-	after, err := store.WorkflowRunByID(ctx, run.ID)
-	if err != nil {
-		return 0, err
-	}
-	return after.Revision, s.WakeWorkflowRun(ctx, rootID, task.ID, "runflow_edit")
+	return after.Revision, s.WakeRunflow(ctx, rootID, task.ID, "runflow_edit")
 }
 
 // editedRunflowNodeIDs 返回运行图里 JSON 有变化的节点（含新增节点）。
@@ -70,42 +53,28 @@ func editedRunflowNodeIDs(old, updated WorkflowDefinition) map[string]bool {
 	return changed
 }
 
-// latestTopLevelAttempt 取该节点 attempt 最大的顶层行（loop 内层行不参与）。
-func latestTopLevelAttempt(rows []NodeRun, nodeID string) (NodeRun, bool) {
-	var latest NodeRun
-	found := false
-	for _, r := range rows {
-		if r.NodeID != nodeID || r.LoopPath != "" {
-			continue
-		}
-		if !found || r.Attempt > latest.Attempt {
-			latest, found = r, true
-		}
-	}
-	return latest, found
-}
-
-// runflowEditRetryable 是「编辑后能重开一轮」的状态口径，与 createWorkflowNodeAttempt
-// 的可重试集合一致：fail / cancelled / unknown / waiting_user。running 必须先停，
+// runflowEditRetryable 是「编辑后能重开一轮」的状态口径：fail / cancelled，
+// 以及停在诊断上的 pending 行（等待回答/审批/待核实）。running 必须先停，
 // success/skipped 是结论，不可变。
-func runflowEditRetryable(status string) bool {
-	switch status {
-	case NodeRunFail, NodeRunCancelled, NodeRunUnknown, NodeRunWaitingUser:
+func runflowEditRetryable(nr RunflowNode) bool {
+	switch nr.Status {
+	case RunflowNodeFail, RunflowNodeCancelled:
 		return true
+	case RunflowNodePending:
+		return nr.PendingReason != ""
 	}
 	return false
 }
 
-// runflowRetryableTopLevelNodes 返回运行图里最新顶层 attempt 可重试的节点集合，
-// 供 EditWorkflowRunGraph 放宽冻结判定使用（patch 路径保持更严格，不共享）。
-func runflowRetryableTopLevelNodes(rows []NodeRun) map[string]bool {
+// runflowRetryableTopLevelNodes 返回运行图里顶层行可重试的节点集合，
+// 供 EditRunflowGraph 放宽冻结判定使用（patch 路径保持更严格，不共享）。
+func runflowRetryableTopLevelNodes(rows []RunflowNode) map[string]bool {
 	editable := map[string]bool{}
 	for _, r := range rows {
 		if r.LoopPath != "" {
 			continue
 		}
-		latest, ok := latestTopLevelAttempt(rows, r.NodeID)
-		if ok && runflowEditRetryable(latest.Status) {
+		if runflowEditRetryable(r) {
 			editable[r.NodeID] = true
 		}
 	}

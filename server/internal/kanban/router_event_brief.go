@@ -44,7 +44,9 @@ const (
 // 丢弃并标 truncated：账本载荷可能带内部标识，brief 不是它的转储口。
 var routerEventBriefPayloadKeys = []string{
 	"run_id", "task_id", "node_id", "node_run_id", "gate_node_id",
-	"status", "reason", "error", "attempt", "since", "activity_id",
+	// attempt 是历史事件载荷键（旧库事件仍带）；execution_gen 是唯一 Node 模型下
+	// gate/stall 事件的等待实例计数（execution_gen+1 口径的原始值）。
+	"status", "reason", "error", "attempt", "execution_gen", "since", "activity_id",
 	// 会话回合结算（turn_settled）：这一轮跑在哪个会话、跑了多久、有没有产出、
 	// 是不是系统发起、有没有答复提问卡、是不是失败了（failed + error：失败
 	// 回合也有「产出」——错误说明本身就是输出，只看 has_output 会把故障当正常
@@ -117,15 +119,16 @@ type RouterBriefEvidence struct {
 }
 
 type RouterBriefEvidenceNode struct {
-	NodeID         string `json:"node_id"`
-	LoopPath       string `json:"loop_path,omitempty"`
-	Iteration      int    `json:"iteration,omitempty"`
-	Kind           string `json:"kind,omitempty"`
-	Status         string `json:"status"`
-	Attempt        int    `json:"attempt,omitempty"`
-	OutputExcerpt  string `json:"output_excerpt,omitempty"`
-	ErrorExcerpt   string `json:"error_excerpt,omitempty"`
-	SessionPresent bool   `json:"session_present,omitempty"`
+	NodeID    string `json:"node_id"`
+	LoopPath  string `json:"loop_path,omitempty"`
+	Iteration int    `json:"iteration,omitempty"`
+	Kind      string `json:"kind,omitempty"`
+	Status    string `json:"status"`
+	// PendingReason 只是诊断：节点停在等待上时在等什么，不是状态机的第二层。
+	PendingReason string `json:"pending_reason,omitempty"`
+	OutputExcerpt string `json:"output_excerpt,omitempty"`
+	ErrorExcerpt  string `json:"error_excerpt,omitempty"`
+	SessionPresent bool  `json:"session_present,omitempty"`
 }
 
 type RouterBriefBudget struct {
@@ -160,8 +163,10 @@ func attachRouterEventBrief(ctx context.Context, store *TaskStore, brief *Situat
 	}
 	brief.Trigger.Ref = event.ID
 	attachRouterEventUserMessage(ctx, store, brief, event.UserActivityID)
-	// 运行期动作本来就不允许开新执行；给出别的 Run 或 workflow 列表只会让模型
-	// 把汇报写错对象。
+	// 事件回合的 brief 不附会串话的世界摘要（旧 Run、执行快照、目录、投递建议），
+	// 模型照着事件本体汇报。这不再限制权威：管理动作的权限跟着任务/Run/节点事实
+	// 走（监管块与工具层按事实重建），workflow 目录由工具直接读库（list_workflows
+	// / edit_workflow 的 knowsWorkflow），任何回合同等可用。
 	brief.LatestRun = nil
 	brief.ActiveExecution = nil
 	brief.Workflows = nil
@@ -169,8 +174,8 @@ func attachRouterEventBrief(ctx context.Context, store *TaskStore, brief *Situat
 	// 管理动作需要知道事件绑定的那一条 Run，而不是“任务最新 Run”。这里只挂事件
 	// 自己的只读视图；会把别的 Run 串进来的 LatestRun/目录仍然保持为空。
 	if runID := strings.TrimSpace(event.RunID); runID != "" {
-		if run, err := store.WorkflowRunByID(ctx, runID); err == nil && run != nil && run.TaskID == brief.Task.ID {
-			nodes, _ := store.ListWorkflowNodeRuns(ctx, run.ID)
+		if run, err := store.RunflowByID(ctx, runID); err == nil && run != nil && run.TaskID == brief.Task.ID {
+			nodes, _ := store.ListRunflowNodes(ctx, run.ID)
 			brief.EventRun = briefRun(ctx, store, run, Task{ID: brief.Task.ID}, nodes)
 		}
 	}
@@ -211,44 +216,25 @@ func attachRouterEventBrief(ctx context.Context, store *TaskStore, brief *Situat
 	return nil
 }
 
-// attachRouterEventUserMessage 用原始留言全文（上限 2000 字节）覆盖 build 阶段
-// 写入的 500 字节摘要：事件回合要照着原始要求汇报。
-func attachRouterEventUserMessage(ctx context.Context, store *TaskStore, brief *SituationBrief, userActivityID string) {
-	userActivityID = strings.TrimSpace(userActivityID)
-	if userActivityID == "" {
-		return
-	}
-	act, err := NewActivityStore(store.db).Get(ctx, userActivityID)
-	if err != nil || act == nil {
-		return
-	}
-	brief.Trigger.UserMessage = &RouterBriefUserMessage{
-		ID:             act.ID,
-		Body:           truncateRouterText(act.Body, routerEventBriefUserMessageLimit),
-		WorkflowChoice: act.WorkflowChoice,
-		At:             act.CreatedAt.UTC().Format(rfc3339),
-	}
-}
-
-func attachRouterEventNodes(ctx context.Context, store *TaskStore, evidence *RouterBriefEvidence, run *WorkflowRun, event RouterEvent) {
-	runs, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+func attachRouterEventNodes(ctx context.Context, store *TaskStore, evidence *RouterBriefEvidence, run *Runflow, event RouterEvent) {
+	runs, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		evidence.Unverified = append(evidence.Unverified, fmt.Sprintf("run %s: node runs unreadable: %v", run.ID, err))
 		return
 	}
 	kinds := workflowNodeKinds(run)
 	nodes := make([]RouterBriefEvidenceNode, 0, len(runs))
-	for _, nodeRun := range runs {
+	for _, runflowNode := range runs {
 		nodes = append(nodes, RouterBriefEvidenceNode{
-			NodeID:         nodeRun.NodeID,
-			LoopPath:       nodeRun.LoopPath,
-			Iteration:      nodeRun.Iteration,
-			Kind:           kinds[nodeRun.NodeID],
-			Status:         nodeRun.Status,
-			Attempt:        nodeRun.Attempt,
-			OutputExcerpt:  truncateRouterText(nodeRunOutputSummary(nodeRun), routerEventBriefOutputLimit),
-			ErrorExcerpt:   truncateRouterText(nodeRunErrorText(nodeRun), routerEventBriefErrorLimit),
-			SessionPresent: strings.TrimSpace(nodeRun.SessionKey) != "",
+			NodeID:         runflowNode.NodeID,
+			LoopPath:       runflowNode.LoopPath,
+			Iteration:      runflowNode.Iteration,
+			Kind:           kinds[runflowNode.NodeID],
+			Status:         runflowNode.Status,
+			PendingReason:  runflowNode.PendingReason,
+			OutputExcerpt:  truncateRouterText(runflowNodeOutputSummary(runflowNode), routerEventBriefOutputLimit),
+			ErrorExcerpt:   truncateRouterText(runflowNodeErrorText(runflowNode), routerEventBriefErrorLimit),
+			SessionPresent: strings.TrimSpace(runflowNode.SessionKey) != "",
 		})
 	}
 	evidence.Unverified = append(evidence.Unverified, routerEventUnverifiedNodes(evidence.TaskStatus, event, nodes)...)
@@ -273,7 +259,7 @@ func routerEventKeepNodeIndexes(nodes []RouterBriefEvidenceNode) []int {
 		indexes[i] = i
 	}
 	sort.SliceStable(indexes, func(a, b int) bool {
-		left, right := routerEventNodePriority(nodes[indexes[a]].Status), routerEventNodePriority(nodes[indexes[b]].Status)
+		left, right := routerEventNodePriority(nodes[indexes[a]]), routerEventNodePriority(nodes[indexes[b]])
 		if left != right {
 			return left < right
 		}
@@ -284,21 +270,22 @@ func routerEventKeepNodeIndexes(nodes []RouterBriefEvidenceNode) []int {
 	return indexes
 }
 
-func routerEventNodePriority(status string) int {
-	switch status {
-	case NodeRunFail:
+// routerEventNodePriority 是节点的展示优先级：失败与停在等待上的最靠前，已结算的
+// 最后。「停在等待」由 pending 行的诊断原因识别（waiting_user 状态已退休）。
+func routerEventNodePriority(node RouterBriefEvidenceNode) int {
+	switch node.Status {
+	case RunflowNodeFail:
 		return 0
-	case NodeRunWaitingUser:
-		return 1
-	case NodeRunRunning:
-		return 2
-	case NodeRunQueued:
+	case RunflowNodePending:
+		if workflowNodeAwaitingUser(node.PendingReason) {
+			return 1
+		}
 		return 3
-	case NodeRunPending:
-		return 4
-	case NodeRunCancelled:
+	case RunflowNodeRunning:
+		return 2
+	case RunflowNodeCancelled:
 		return 5
-	case NodeRunSuccess:
+	case RunflowNodeSuccess:
 		return 6
 	default:
 		return 7
@@ -315,19 +302,19 @@ func routerEventUnverifiedNodes(taskStatus string, event RouterEvent, nodes []Ro
 		if taskSettled && !routerEventNodeSettled(node.Status) {
 			out = append(out, fmt.Sprintf("node %s: %s while task is %s", node.NodeID, node.Status, taskStatus))
 		}
-		if node.Status == NodeRunSuccess {
+		if node.Status == RunflowNodeSuccess {
 			hasSuccess = true
 			if node.OutputExcerpt == "" {
 				out = append(out, fmt.Sprintf("node %s: success without recorded output", node.NodeID))
 			}
 		}
-		if node.Status == NodeRunFail && node.ErrorExcerpt == "" {
+		if node.Status == RunflowNodeFail && node.ErrorExcerpt == "" {
 			out = append(out, fmt.Sprintf("node %s: failed without recorded error", node.NodeID))
 		}
-		if node.Status == NodeRunWaitingUser {
+		if node.Status == RunflowNodePending && workflowNodeAwaitingUser(node.PendingReason) {
 			hasWaitingUser = true
 		}
-		if node.Status == NodeRunRunning && runningNodeID == "" {
+		if node.Status == RunflowNodeRunning && runningNodeID == "" {
 			runningNodeID = node.NodeID
 		}
 	}
@@ -352,7 +339,7 @@ func routerEventUnverifiedNodes(taskStatus string, event RouterEvent, nodes []Ro
 
 func routerEventNodeSettled(status string) bool {
 	switch status {
-	case NodeRunSuccess, NodeRunFail, NodeRunCancelled, NodeRunSkipped:
+	case RunflowNodeSuccess, RunflowNodeFail, RunflowNodeCancelled, RunflowNodeSkipped:
 		return true
 	default:
 		return false
@@ -401,10 +388,10 @@ func routerEventRunStatus(kind RouterEventKind) string {
 	}
 }
 
-// nodeRunErrorText 依次取节点 output 里的 error / reason 文本。
-func nodeRunErrorText(nodeRun NodeRun) string {
+// runflowNodeErrorText 依次取节点 output 里的 error / reason 文本。
+func runflowNodeErrorText(runflowNode RunflowNode) string {
 	for _, key := range []string{"error", "reason"} {
-		value, _ := nodeRun.Output[key].(string)
+		value, _ := runflowNode.Output[key].(string)
 		if trimmed := strings.TrimSpace(value); trimmed != "" {
 			return trimmed
 		}

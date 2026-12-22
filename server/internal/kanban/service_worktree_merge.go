@@ -13,8 +13,8 @@ import (
 //
 // 策略（spec「多 worktree 与自动合并」）：
 //   - 成功 → registry state=merged（+ 可选关目录删分支），合并提交落到集成分支；
-//   - 冲突 → registry state=needs_user + task_activities 落一行 merge_conflict
-//     activity + 任务卡片 session_error，两分支都保留，**不自动解、不 stash、
+//   - 冲突 → registry state=needs_user + task_events 落一条 merge_conflict 事件
+//     + 任务卡片 last_error，两分支都保留，**不自动解、不 stash、
 //     不覆盖用户改动**（gitview.MergeBranch 撞冲突后停在 MERGE_HEAD，本文件不做
 //     abort/stash 任何收尾动作；用户解完冲突提交后重跑本方法即可收敛）；
 //   - 主 checkout 脏 → 直接返回脏错误（同 FinishTaskWorktree 口径：那是「你自己
@@ -27,10 +27,10 @@ import (
 
 // AutoMergeWorktreeInput 是一次自动合并的请求。
 type AutoMergeWorktreeInput struct {
-	RootID     string
-	TaskID     string
-	NodeRunID  string
-	WorktreeID string
+	RootID        string
+	TaskID        string
+	RunflowNodeID string
+	WorktreeID    string
 	// IntegrationBranch 是 Run 创建时快照的集成分支（D11）。空 = 缺失，直接失败；
 	// 不允许运行时隐含回落 "main"。
 	IntegrationBranch string
@@ -71,7 +71,7 @@ func (e *MergeConflictError) Unwrap() error { return gitview.ErrMergeConflict }
 // 确定，只差（可选的）主 checkout writer gate 和真正的 git 合并。
 //
 // 拆出来是为了让调用方在**收尾锁之外**等待主 checkout gate。等待可能很久
-// （另一个写者正在跑 agent 回合），如果此时还握着 NodeRun 收尾锁，操作员取消
+// （另一个写者正在跑 agent 回合），如果此时还握着 RunflowNode 收尾锁，操作员取消
 // 就会被一个无关的写者无限期阻塞。
 type autoMergePlan struct {
 	store   *TaskStore
@@ -109,8 +109,8 @@ func (s *Service) prepareAutoMerge(ctx context.Context, in AutoMergeWorktreeInpu
 	var entry WorktreeEntry
 	if wid := strings.TrimSpace(in.WorktreeID); wid != "" {
 		entry, err = store.GetWorktreeEntry(ctx, task.ID, wid)
-	} else if nrid := strings.TrimSpace(in.NodeRunID); nrid != "" {
-		entry, err = store.FindWorktreeEntryByNodeRun(ctx, task.ID, nrid)
+	} else if nrid := strings.TrimSpace(in.RunflowNodeID); nrid != "" {
+		entry, err = store.FindWorktreeEntryByRunflowNode(ctx, task.ID, nrid)
 	} else {
 		return autoMergePlan{}, errors.New("node_run_id or worktree_id required")
 	}
@@ -250,21 +250,23 @@ func (s *Service) AutoMergeWorktree(ctx context.Context, in AutoMergeWorktreeInp
 }
 
 // handleAutoMergeError 把 MergeBranch 的失败翻译成 registry 状态：
-// 冲突 → needs_user + activity；脏 → 原样返回（调用方先清主 checkout）；
+// 冲突 → needs_user + 任务时间线冲突事件；脏 → 原样返回（调用方先清主 checkout）；
 // 其它 → 原样返回（不翻状态，下次可重跑）。
 func (s *Service) handleAutoMergeError(ctx context.Context, store *TaskStore, task Task, entry WorktreeEntry, mergeErr error) (AutoMergeWorktreeResult, error) {
 	var conflict gitview.MergeConflict
 	if errors.As(mergeErr, &conflict) {
 		conflictFiles := conflict.ConflictFiles
+		// priorState 守住幂等：已经是 needs_user 的树不再刷一条重复冲突事件。
+		priorState := entry.State
 		updated, err := store.UpdateWorktreeEntryState(ctx, task.ID, entry.WorktreeID,
 			WorktreeStateNeedsUser, "", conflictFiles, conflict.Output)
 		if err != nil {
 			return AutoMergeWorktreeResult{}, err
 		}
-		// merge_conflict activity（WP-01 留言板时间线）+ 卡片 session_error。
-		// 两者都 best-effort：activity 失败不吞掉冲突本身（registry 已记）。
-		if _, err := store.InsertMergeConflictActivity(ctx, task.ID, entry.WorktreeID, entry.Branch, strings.Join(conflictFiles, ", ")); err != nil {
-			// activity 表不存在（库未迁 comments）时不致命：registry needs_user 仍在。
+		// 冲突事件（任务时间线）+ 卡片 last_error。两者都 best-effort：
+		// 事件失败不吞掉冲突本身（registry needs_user 已记全冲突现场）。
+		if err := store.RecordMergeConflictEvent(ctx, task.ID, entry.WorktreeID, entry.Branch,
+			conflictFiles, conflict.Output, priorState); err != nil {
 			_ = err
 		}
 		_ = s.recordTaskError(ctx, store, task, "worktree "+entry.WorktreeID+" 合并冲突，需人工处理")

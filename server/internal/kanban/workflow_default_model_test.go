@@ -70,7 +70,7 @@ func TestPrepareWorkflowNodeAppliesWorkflowDefaultModel(t *testing.T) {
 	run.Graph.Defaults = &WorkflowDefaults{Model: "sonnet"}
 
 	node := WorkflowNode{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "实现"}}
-	exec, err := svc.PrepareWorkflowNode(ctx, store, run, node, attemptNodeRun(run.ID))
+	exec, err := svc.PrepareWorkflowNode(ctx, store, run, node, attemptRunflowNode(run.ID))
 	if err != nil {
 		t.Fatalf("PrepareWorkflowNode: %v", err)
 	}
@@ -89,7 +89,7 @@ func TestPrepareWorkflowNodeKeepsNodeModelOverWorkflowDefault(t *testing.T) {
 		"prompt": "实现",
 		"model":  "opus",
 	}}
-	exec, err := svc.PrepareWorkflowNode(ctx, store, run, node, attemptNodeRun(run.ID))
+	exec, err := svc.PrepareWorkflowNode(ctx, store, run, node, attemptRunflowNode(run.ID))
 	if err != nil {
 		t.Fatalf("PrepareWorkflowNode: %v", err)
 	}
@@ -110,7 +110,7 @@ func TestPrepareWorkflowNodesAllowDifferentProfilesInOneRun(t *testing.T) {
 	first.Params["model"] = "sonnet"
 	run.Graph.Nodes = []WorkflowNode{first, second}
 	for i, node := range run.Graph.Nodes {
-		nr := attemptNodeRun(run.ID)
+		nr := attemptRunflowNode(run.ID)
 		nr.ID = fmt.Sprintf("nr-%s-1", node.ID)
 		nr.NodeID = node.ID
 		exec, err := svc.PrepareWorkflowNode(ctx, store, run, node, nr)
@@ -127,7 +127,7 @@ func TestPrepareWorkflowNodesAllowDifferentProfilesInOneRun(t *testing.T) {
 	}
 }
 
-// NodeRun 行是运行视图与 Router inspect_run 的事实来源：继承来的默认模型也要
+// RunflowNode 行是运行视图与 Router inspect_run 的事实来源：继承来的默认模型也要
 // 落在行上。否则跑的是 sonnet，界面与 Router 看到的却是「这个节点没设模型」。
 func TestRunWorkflowNodeAttemptRecordsInheritedDefaultModel(t *testing.T) {
 	ctx := context.Background()
@@ -135,12 +135,12 @@ func TestRunWorkflowNodeAttemptRecordsInheritedDefaultModel(t *testing.T) {
 	svc.SetWorkflowNodeRunner(&scriptedWorkflowNodeRunner{})
 	run.Graph.Defaults = &WorkflowDefaults{Model: "sonnet"}
 
-	if _, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptNodeRun(run.ID)); err != nil {
+	if _, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptRunflowNode(run.ID)); err != nil {
 		t.Fatalf("RunWorkflowNodeAttempt: %v", err)
 	}
-	final, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 1, 1)
+	final, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 1)
 	if err != nil {
-		t.Fatalf("WorkflowNodeRunByKey: %v", err)
+		t.Fatalf("RunflowNodeByKey: %v", err)
 	}
 	if final.Model != "sonnet" {
 		t.Fatalf("node run model = %q, want the inherited workflow default", final.Model)
@@ -156,12 +156,12 @@ func TestRunWorkflowNodeAttemptKeepsNodeModelOnTheRow(t *testing.T) {
 	node.Params["model"] = "opus"
 	run.Graph.Nodes = []WorkflowNode{node}
 
-	if _, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptNodeRun(run.ID)); err != nil {
+	if _, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptRunflowNode(run.ID)); err != nil {
 		t.Fatalf("RunWorkflowNodeAttempt: %v", err)
 	}
-	final, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 1, 1)
+	final, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 1)
 	if err != nil {
-		t.Fatalf("WorkflowNodeRunByKey: %v", err)
+		t.Fatalf("RunflowNodeByKey: %v", err)
 	}
 	if final.Model != "opus" {
 		t.Fatalf("node run model = %q, want the node param", final.Model)
@@ -178,12 +178,12 @@ func TestRunWorkflowNodeAttemptRecordsExplicitDefaultSentinel(t *testing.T) {
 	node.Params["model"] = "default"
 	run.Graph.Nodes = []WorkflowNode{node}
 
-	if _, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptNodeRun(run.ID)); err != nil {
+	if _, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptRunflowNode(run.ID)); err != nil {
 		t.Fatalf("RunWorkflowNodeAttempt: %v", err)
 	}
-	final, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 1, 1)
+	final, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 1)
 	if err != nil {
-		t.Fatalf("WorkflowNodeRunByKey: %v", err)
+		t.Fatalf("RunflowNodeByKey: %v", err)
 	}
 	if final.Model != workflowModelDefault {
 		t.Fatalf("node run model = %q, want %q", final.Model, workflowModelDefault)
@@ -199,7 +199,7 @@ func TestRunWorkflowNodeAttemptAllowsHarnessDefaultWithoutAnyTier(t *testing.T) 
 	run.Graph.Defaults = nil
 	run.Graph.Nodes = []WorkflowNode{node}
 
-	if _, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptNodeRun(run.ID)); err != nil {
+	if _, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptRunflowNode(run.ID)); err != nil {
 		t.Fatalf("RunWorkflowNodeAttempt with harness default: %v", err)
 	}
 }
@@ -211,15 +211,15 @@ func TestSetWorkflowNodeModelForRouterAcceptsHarnessDefault(t *testing.T) {
 	store, svc, run, root := newWorkflowCommentFixture(t, "task-model-default", "run-model-default", twoAgentGraph())
 	svc.SetWorkflowNodeRunner(&scriptedWorkflowNodeRunner{})
 	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
-	if _, err := store.MarkWorkflowNodeRunUnknown(ctx, nr, "上游 502"); err != nil {
-		t.Fatalf("MarkWorkflowNodeRunUnknown: %v", err)
+	if _, err := store.MarkRunflowNodeRecoveryPending(ctx, nr, "上游 502"); err != nil {
+		t.Fatalf("MarkRunflowNodeRecoveryPending: %v", err)
 	}
 	if err := svc.SetWorkflowNodeModelForRouter(ctx, root.ID, run.TaskID, "execute", "default", "交给 harness"); err != nil {
 		t.Fatalf("SetWorkflowNodeModelForRouter(default): %v", err)
 	}
-	fresh, err := store.WorkflowRunByID(ctx, run.ID)
+	fresh, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	node, ok := fresh.Graph.node("execute")
 	if !ok {

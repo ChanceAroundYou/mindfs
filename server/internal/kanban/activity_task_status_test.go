@@ -17,7 +17,7 @@ func TestActivityService_BuiltInTurnMarksTaskRunning(t *testing.T) {
 	exec := &blockingWorkflowExecutor{started: make(chan struct{}), release: make(chan struct{})}
 	f.service.SetWorkflowExecutor(exec)
 
-	_, _, err := f.service.CreateUserActivity(ctx, "task-1", "聊一句", CommentWorkflowChoiceDisabled, nil)
+	_, _, err := f.service.startSelectedExecution(ctx, "task-1", "聊一句", CommentWorkflowChoiceDisabled, nil, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
@@ -37,7 +37,7 @@ type blockingWorkflowExecutor struct {
 	release chan struct{}
 }
 
-func (f *blockingWorkflowExecutor) ExecuteActivityWorkflow(_ context.Context, _ Task, _ *WorkflowRun) error {
+func (f *blockingWorkflowExecutor) ExecuteActivityWorkflow(_ context.Context, _ Task, _ *Runflow) error {
 	close(f.started)
 	<-f.release
 	return nil
@@ -83,7 +83,7 @@ func TestActivityService_WorkflowTurnMarksTaskRunningBeforeFirstNode(t *testing.
 	exec := &blockingWorkflowExecutor{started: make(chan struct{}), release: make(chan struct{})}
 	f.service.SetWorkflowExecutor(exec)
 
-	if _, _, err := f.service.CreateUserActivity(ctx, "task-1", "跑一下", CommentWorkflowChoiceEmpty, nil); err != nil {
+	if _, _, err := f.service.startSelectedExecution(ctx, "task-1", "跑一下", CommentWorkflowChoiceEmpty, nil, TurnSelection{}); err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
 	select {
@@ -100,13 +100,13 @@ func TestActivityService_WorkflowTurnMarksTaskRunningBeforeFirstNode(t *testing.
 func TestService_ProjectWorkflowTaskStatusKeepsRunningTaskRunning(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
-	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "跑一下", CommentWorkflowChoiceEmpty, nil)
+	_, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "跑一下", CommentWorkflowChoiceEmpty, nil, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
-	run, err := f.tasks.WorkflowRunByID(ctx, agentAct.RunID)
+	run, err := f.tasks.RunflowByID(ctx, agentAct.RunID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	if err := f.tasks.UpdateTaskStatus(ctx, "task-1", StatusRunning, false); err != nil {
 		t.Fatalf("UpdateTaskStatus: %v", err)
@@ -119,41 +119,39 @@ func TestService_ProjectWorkflowTaskStatusKeepsRunningTaskRunning(t *testing.T) 
 	waitTaskStatus(t, f.tasks, "task-1", StatusRunning)
 }
 
-// 失败的一轮同样要停在待审核。以前失败路径只把任务「恢复原状」，于是回了
-// 一条失败原因的卡片落在「待处理」列（现场：任务 #97 的「任务卡卡死」，
-// 唯一回复 failed，任务 status=pending，用户以为它从没跑过）。
+// 失败的一轮回到待处理列，不封板。成功才停在待审核等用户确认。
 //
 // Task 8 之后普通留言走内置单节点 Workflow：失败投影由运行层负责 —— 节点
-// 落 fail 时 projectWorkflowTaskStatus 把任务写成 waiting_user（失败的 Run
-// 投影为待审核，等用户接着说话），失败原因经 OnWorkflowRunFailed 留在回复上。
+// 落 fail 时 projectWorkflowTaskStatus 把任务写成 pending（失败的 Run 投影
+// 回到待处理，等用户或 Router 继续），失败原因经 OnRunflowFailed 留在回复上。
 func TestActivityService_FailedBuiltInTurnLandsInWaitingUser(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
 	exec := &recordingWorkflowExecutor{done: make(chan struct{})}
 	f.service.SetWorkflowExecutor(exec)
 
-	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "查一下", CommentWorkflowChoiceDisabled, nil)
+	_, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "查一下", CommentWorkflowChoiceDisabled, nil, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
 	exec.waitExecuted(t)
-	run, err := f.tasks.WorkflowRunForTask(ctx, "task-1")
+	run, err := f.tasks.RunflowForTask(ctx, "task-1")
 	if err != nil {
-		t.Fatalf("WorkflowRunForTask: %v", err)
+		t.Fatalf("RunflowForTask: %v", err)
 	}
 	node := run.Graph.Nodes[0]
 
 	runtime := NewService(testRoots{root: f.root})
 	runtime.SetWriterGate(NewWriterGate())
 	runtime.SetWorkflowNodeRunner(&scriptedWorkflowNodeRunner{errs: []error{errors.New("response stream ended unexpectedly")}})
-	nodeRun := NodeRun{ID: "nr-start-1", RunID: run.ID, NodeID: node.ID, Iteration: 1, Attempt: 1, Status: NodeRunQueued}
-	if _, err := runtime.RunWorkflowNodeAttempt(ctx, f.tasks, run, node, nodeRun); err == nil {
+	runflowNode := RunflowNode{ID: "nr-start-1", RunID: run.ID, NodeID: node.ID, Iteration: 1, Status: RunflowNodePending}
+	if _, err := runtime.RunWorkflowNodeAttempt(ctx, f.tasks, run, node, runflowNode); err == nil {
 		t.Fatal("failing node runner must surface the error")
 	}
-	waitTaskStatus(t, f.tasks, "task-1", StatusWaitingUser)
+	waitTaskStatus(t, f.tasks, "task-1", StatusPending)
 
-	if err := f.service.OnWorkflowRunFailed(ctx, run.ID, "response stream ended unexpectedly"); err != nil {
-		t.Fatalf("OnWorkflowRunFailed: %v", err)
+	if err := f.service.OnRunflowFailed(ctx, run.ID, "response stream ended unexpectedly"); err != nil {
+		t.Fatalf("OnRunflowFailed: %v", err)
 	}
 	waitActivityStatus(t, f.service.activities, agentAct.ID, ActivityStatusFailed)
 	activity, err := f.service.activities.Get(ctx, agentAct.ID)

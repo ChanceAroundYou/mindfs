@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 func retryEventCount(t *testing.T, store *TaskStore, runID string) int {
 	t.Helper()
-	events, err := store.ListWorkflowRunEvents(context.Background(), runID)
+	events, err := store.ListRunflowEvents(context.Background(), runID)
 	if err != nil {
-		t.Fatalf("ListWorkflowRunEvents: %v", err)
+		t.Fatalf("ListRunflowEvents: %v", err)
 	}
 	n := 0
 	for _, ev := range events {
@@ -21,20 +22,20 @@ func retryEventCount(t *testing.T, store *TaskStore, runID string) int {
 	return n
 }
 
-func TestCreateRetryWorkflowNodeRunConvergesOnAttemptKey(t *testing.T) {
+func TestCreateRetryRunflowNodeConvergesOnAttemptKey(t *testing.T) {
 	ctx := context.Background()
 	_, _, store, _, run := newRuntimeHarness(t, agentGraph("build"), "run-retry-converge")
-	original := workflowAttemptNodeRun(run, run.Graph.Nodes[0])
-	original.Status = NodeRunFail
-	if _, won, err := store.ClaimWorkflowNodeRun(ctx, original); err != nil || !won {
+	original := workflowTopLevelNode(run, run.Graph.Nodes[0])
+	original.Status = RunflowNodeFail
+	if _, won, err := store.ClaimRunflowNode(ctx, original); err != nil || !won {
 		t.Fatalf("claim original: won=%v err=%v", won, err)
 	}
 
-	first, created, err := store.CreateRetryWorkflowNodeRun(ctx, run, original)
+	first, created, err := store.CreateRetryRunflowNode(ctx, run, original)
 	if err != nil || !created {
 		t.Fatalf("first retry: created=%v err=%v", created, err)
 	}
-	second, created, err := store.CreateRetryWorkflowNodeRun(ctx, run, original)
+	second, created, err := store.CreateRetryRunflowNode(ctx, run, original)
 	if err != nil {
 		t.Fatalf("second retry: %v", err)
 	}
@@ -52,75 +53,109 @@ func TestRetryRefusesUnknownNodeWhoseSessionIsStillRunning(t *testing.T) {
 	runner := newRuntimeRunner(-1)
 	svc.SetWorkflowNodeRunner(runner)
 
-	original := workflowAttemptNodeRun(run, run.Graph.Nodes[0])
+	original := workflowTopLevelNode(run, run.Graph.Nodes[0])
 	original.SessionKey = "sess-still-live"
-	if _, won, err := store.ClaimWorkflowNodeRun(ctx, original); err != nil || !won {
+	if _, won, err := store.ClaimRunflowNode(ctx, original); err != nil || !won {
 		t.Fatalf("claim original: won=%v err=%v", won, err)
 	}
-	claimed, err := store.WorkflowNodeRunByID(ctx, original.ID)
+	claimed, err := store.RunflowNodeByID(ctx, original.ID)
 	if err != nil {
 		t.Fatalf("reload original: %v", err)
 	}
-	if _, err := store.MarkWorkflowNodeRunUnknown(ctx, claimed, "startup_ambiguous_side_effect"); err != nil {
+	if _, err := store.MarkRunflowNodeRecoveryPending(ctx, claimed, "startup_ambiguous_side_effect"); err != nil {
 		t.Fatalf("mark unknown: %v", err)
 	}
 
 	svc.SetSessionRunningProbe(func(sessionKey string) bool { return sessionKey == "sess-still-live" })
-	if _, err := svc.CreateWorkflowNodeAttempt(ctx, root.ID, task.ID, original.ID, "user_retry"); !errors.Is(err, ErrWorkflowNodeRunNotActionable) {
-		t.Fatalf("retry of a live unknown node = %v, want ErrWorkflowNodeRunNotActionable", err)
+	if _, err := svc.RetryWorkflowNode(ctx, root.ID, task.ID, original.ID, "user_retry"); !errors.Is(err, ErrRunflowNodeNotActionable) {
+		t.Fatalf("retry of a live unknown node = %v, want ErrRunflowNodeNotActionable", err)
 	}
-	if _, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 2); err == nil {
-		t.Fatal("retry must not create attempt 2 while the unknown session is still running")
+	if got, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0); err != nil || got.ExecutionGen != 0 {
+		t.Fatal("被拒的重试不得在 unknown 会话仍存活时就地重排唯一行")
 	}
 
 	svc.SetSessionRunningProbe(func(string) bool { return false })
-	if _, err := svc.CreateWorkflowNodeAttempt(ctx, root.ID, task.ID, original.ID, "user_retry"); err != nil {
+	if _, err := svc.RetryWorkflowNode(ctx, root.ID, task.ID, original.ID, "user_retry"); err != nil {
 		t.Fatalf("retry after session stopped: %v", err)
 	}
 	waitRuntimeIdle(t, svc, root.ID, task.ID)
-	if _, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 2); err != nil {
-		t.Fatalf("attempt 2 missing after the session stopped: %v", err)
+	if got, err := store.RunflowNodeByID(ctx, original.ID); err != nil || got.ExecutionGen != 1 {
+		t.Fatalf("new generation missing after the session stopped: %v", err)
 	}
 }
 
 func TestRetryConvergedTerminalAttemptIsRefusedWithoutDuplicateLedger(t *testing.T) {
 	ctx := context.Background()
-	svc, root, store, task, run := newRuntimeHarness(t, agentGraph("build"), "run-retry-terminal")
+	svc, _, store, _, run := newRuntimeHarness(t, agentGraph("build"), "run-retry-terminal")
 	runner := newRuntimeRunner(-1)
 	svc.SetWorkflowNodeRunner(runner)
 
-	original := workflowAttemptNodeRun(run, run.Graph.Nodes[0])
-	if _, won, err := store.ClaimWorkflowNodeRun(ctx, original); err != nil || !won {
+	original := workflowTopLevelNode(run, run.Graph.Nodes[0])
+	if _, won, err := store.ClaimRunflowNode(ctx, original); err != nil || !won {
 		t.Fatalf("claim original: won=%v err=%v", won, err)
 	}
-	claimed, err := store.WorkflowNodeRunByID(ctx, original.ID)
+	claimed, err := store.RunflowNodeByID(ctx, original.ID)
 	if err != nil {
 		t.Fatalf("reload original: %v", err)
 	}
-	if _, err := store.MarkWorkflowNodeRunUnknown(ctx, claimed, "startup_ambiguous_side_effect"); err != nil {
+	if _, err := store.MarkRunflowNodeRecoveryPending(ctx, claimed, "startup_ambiguous_side_effect"); err != nil {
 		t.Fatalf("mark unknown: %v", err)
 	}
+	claimed = latestAttemptRow(t, store, run.ID, original.NodeID)
 	// 旧的一次重试已经跑完（cancelled）：再拿同一个 original 重试会收敛到那行，
 	// 既不会再起回合，也不该补一条 node_retried。
-	if _, _, err := store.CreateRetryWorkflowNodeRun(ctx, run, claimed); err != nil {
+	if _, _, err := store.CreateRetryRunflowNode(ctx, run, claimed); err != nil {
 		t.Fatalf("seed attempt 2: %v", err)
 	}
-	attempt2, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 2)
-	if err != nil {
-		t.Fatalf("load attempt 2: %v", err)
+	next := latestAttemptRow(t, store, run.ID, original.NodeID)
+	if next.ID != claimed.ID || next.ExecutionGen != claimed.ExecutionGen+1 {
+		t.Fatal("retry lost node identity")
 	}
-	if _, err := store.MarkWorkflowNodeRunUnknown(ctx, attempt2, "seed"); err != nil {
-		t.Fatalf("mark attempt 2: %v", err)
+	if changed, err := store.MarkRunflowNodeRecoveryPending(ctx, next, "seed"); err != nil || !changed {
+		t.Fatalf("mark new execution: %v", err)
 	}
 	before := retryEventCount(t, store, run.ID)
-
-	if _, err := svc.CreateWorkflowNodeAttempt(ctx, root.ID, task.ID, original.ID, "user_retry"); !errors.Is(err, ErrWorkflowNodeRunNotActionable) {
-		t.Fatalf("retry converging on a terminal attempt = %v, want ErrWorkflowNodeRunNotActionable", err)
+	if _, won, err := store.CreateRetryRunflowNode(ctx, run, claimed); won || !errors.Is(err, ErrRunflowNodeNotActionable) {
+		t.Fatalf("obsolete execution requeued: %v", err)
+	}
+	if got := latestAttemptRow(t, store, run.ID, original.NodeID); got.ExecutionGen != next.ExecutionGen || got.Status != RunflowNodePending {
+		t.Fatal("stale retry altered node")
 	}
 	if after := retryEventCount(t, store, run.ID); after != before {
 		t.Fatalf("node_retried events = %d, want unchanged %d", after, before)
 	}
-	if _, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 3); err == nil {
-		t.Fatal("converged retry must not create attempt 3")
+	if rows, err := store.ListRunflowNodes(ctx, run.ID); err != nil || len(rows) != 1 {
+		t.Fatal("收敛的重试必须保持唯一节点行，不得另开一行")
+	}
+}
+
+func TestRetryKeepsBoundSessionByDefault(t *testing.T) {
+	ctx := context.Background()
+	svc, root, store, task, run := newRuntimeHarness(t, agentGraph("build"), "run-retry-live")
+	runner := newRuntimeRunner(-1)
+	svc.SetWorkflowNodeRunner(runner)
+
+	original := workflowTopLevelNode(run, run.Graph.Nodes[0])
+	original.SessionKey = "original-session"
+	claimed, won, err := store.ClaimRunflowNode(ctx, original)
+	if err != nil || !won {
+		t.Fatalf("claim=%v err=%v", won, err)
+	}
+	original = claimed
+	if err := store.BeginRunflowNode(ctx, original, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.BindWorkflowNodeSession(ctx, original, "original-session"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FinishRunflowNode(ctx, original, RunflowNodeFail, nil, time.Now().UTC(), WorkflowEventNodeFailed, nil); err != nil {
+		t.Fatal(err)
+	}
+	next, err := svc.retryWorkflowNode(ctx, root.ID, task.ID, original.ID, "retry", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.SessionKey != original.SessionKey || sessionModeForRunflowNode(next) != RouterSessionModeContinue {
+		t.Fatalf("retry session=%q mode=%q", next.SessionKey, sessionModeForRunflowNode(next))
 	}
 }

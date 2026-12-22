@@ -29,7 +29,7 @@ type WorkflowPatchOperation struct {
 	Edge   *WorkflowEdge `json:"edge,omitempty"`
 	// ParentID scopes an operation to one loop's inner graph. Empty targets the
 	// top-level graph. Inner operations are only allowed while the loop container
-	// itself is still untriggered (no NodeRun and no non-pending state).
+	// itself is still untriggered (no RunflowNode and no non-pending state).
 	ParentID string `json:"parent_id,omitempty"`
 }
 

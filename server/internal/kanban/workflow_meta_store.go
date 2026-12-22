@@ -34,6 +34,9 @@ func copyWorkflowMeta(m *WorkflowMeta) *WorkflowMeta {
 // workflowKnownLocked reports whether id names a draft or a published workflow.
 // 调用方须持有 s.mu。
 func workflowKnownLocked(f *workflowFile, id string) bool {
+	if _, ok := f.Workflows[id]; ok {
+		return true
+	}
 	if _, ok := f.Drafts[id]; ok {
 		return true
 	}
@@ -64,7 +67,11 @@ func (s *WorkflowStore) GetMeta(ctx context.Context, id string) (*WorkflowMeta, 
 	if !workflowKnownLocked(f, id) {
 		return nil, ErrWorkflowMetaNotFound
 	}
-	return defaultWorkflowMeta(id), nil
+	meta := defaultWorkflowMeta(id)
+	if w := f.Workflows[id]; w != nil && strings.TrimSpace(w.Name) != "" {
+		meta.Name = w.Name
+	}
+	return meta, nil
 }
 
 // ListAvailable returns auto-select eligible workflows sorted by id. It only
@@ -78,6 +85,9 @@ func (s *WorkflowStore) ListAvailable(ctx context.Context) ([]*WorkflowMeta, err
 		return nil, err
 	}
 	ids := map[string]bool{}
+	for id := range f.Workflows {
+		ids[id] = true
+	}
 	for id := range f.Drafts {
 		ids[id] = true
 	}
@@ -87,6 +97,10 @@ func (s *WorkflowStore) ListAvailable(ctx context.Context) ([]*WorkflowMeta, err
 	out := make([]*WorkflowMeta, 0, len(ids))
 	for id := range ids {
 		meta := defaultWorkflowMeta(id)
+		if w := f.Workflows[id]; w != nil && strings.TrimSpace(w.Name) != "" {
+			meta.Name = w.Name
+			meta.Parameters = cloneWorkflowParameters(w.Parameters)
+		}
 		if stored, ok := f.Meta[id]; ok && stored != nil {
 			meta = copyWorkflowMeta(stored)
 			meta.ID = id

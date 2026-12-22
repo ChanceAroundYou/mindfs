@@ -30,12 +30,12 @@ func readWSHandlerSource(t *testing.T, name string) string {
 // 一个节点停在审批/提问，另一个节点的会话还在跑：投影必须报运行中。
 // 报等待会让任务头从「执行中」掉到「待处理」，正是用户看到的症状。
 func TestProjectStatusFromRunRunningBeatsWaiting(t *testing.T) {
-	run := &WorkflowRun{
+	run := &Runflow{
 		Graph: WorkflowDefinition{Nodes: []WorkflowNode{
 			{ID: "gate", Kind: NodeKindHumanGate},
 			{ID: "build", Kind: NodeKindAgent},
 		}},
-		NodeStates: map[string]string{"gate": NodeRunWaitingUser, "build": NodeRunRunning},
+		NodeStates: map[string]string{"gate": RunflowNodePending, "build": RunflowNodeRunning},
 	}
 	if got := taskStatusFromRun(run); got != StatusRunning {
 		t.Fatalf("taskStatusFromRun = %q, want %q (a live node outranks a waiting one)", got, StatusRunning)
@@ -50,12 +50,19 @@ func TestOutOfBandTurnLivenessRestoresOnlyWhenAlone(t *testing.T) {
 	if err := f.store.UpdateTaskStatus(ctx, f.taskID, StatusPending, false); err != nil {
 		t.Fatalf("set pending: %v", err)
 	}
-	if err := NewActivityStore(f.store.db).Insert(ctx, &TaskActivity{
-		ID: "act-runtime-other", TaskID: f.taskID, RootID: f.rootID,
-		Type: ActivityTypeAgentReply, Role: RoleAgent, Body: "另一条会话在跑",
-		SessionKey: "sess-other", CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
-	}); err != nil {
-		t.Fatalf("insert other session activity: %v", err)
+	// 另一条会话是节点绑定出来的：绑定记在 runflow_nodes.session_key 上，
+	// 活动流已退役，不再从对话行反查。
+	now := time.Now().UTC()
+	if _, err := f.store.db.ExecContext(ctx,
+		`INSERT INTO runflows (id, task_id, graph_json, created_at, updated_at) VALUES (?, ?, '{}', ?, ?)`,
+		"run-runtime-oob", f.taskID, now, now); err != nil {
+		t.Fatalf("seed run: %v", err)
+	}
+	if _, err := f.store.db.ExecContext(ctx,
+		`INSERT INTO runflow_nodes (id, run_id, node_id, session_key, status, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		"nr-runtime-other", "run-runtime-oob", "agent-1", "sess-other", RunflowNodeSuccess, now, now); err != nil {
+		t.Fatalf("bind other session: %v", err)
 	}
 	live := map[string]bool{}
 	f.svc.SetSessionRunningProbe(func(key string) bool { return live[key] })
@@ -88,8 +95,8 @@ func TestOutOfBandTurnLivenessRestoresOnlyWhenAlone(t *testing.T) {
 		t.Fatalf("SettleSessionTurn (other): %v", err)
 	}
 	task, _ = f.store.GetTask(ctx, f.taskID)
-	if task.Status != StatusWaitingUser {
-		t.Fatalf("status after all sessions settled = %q, want %q", task.Status, StatusWaitingUser)
+	if task.Status != StatusPending {
+		t.Fatalf("status after all sessions settled = %q, want %q", task.Status, StatusPending)
 	}
 }
 
@@ -99,7 +106,7 @@ func TestWorkflowNodeTurnMarksWaitingTaskRunning(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, node := newWorkflowAttemptFixture(t, "task-node-live", "run-node-live")
 	const taskID = "task-node-live"
-	if err := store.UpdateTaskStatus(ctx, taskID, StatusWaitingUser, false); err != nil {
+	if err := store.UpdateTaskStatus(ctx, taskID, StatusPending, false); err != nil {
 		t.Fatalf("set waiting_user: %v", err)
 	}
 	var seen string
@@ -112,7 +119,7 @@ func TestWorkflowNodeTurnMarksWaitingTaskRunning(t *testing.T) {
 		return nil
 	}}
 	svc.SetWorkflowNodeRunner(runner)
-	if _, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptNodeRun(run.ID)); err != nil {
+	if _, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptRunflowNode(run.ID)); err != nil {
 		t.Fatalf("RunWorkflowNodeAttempt: %v", err)
 	}
 	if seen != StatusRunning {
@@ -130,7 +137,7 @@ func TestHealthSweepCorrectsWaitingBusyTask(t *testing.T) {
 	}
 	const taskID = "task-health-busy"
 	if _, err := store.CreateTask(ctx, Task{
-		ID: taskID, RootID: root.ID, Status: StatusWaitingUser, MainSessionKey: "sess-health-live",
+		ID: taskID, RootID: root.ID, Status: StatusPending, MainSessionKey: "sess-health-live",
 	}, TaskEvent{ID: taskID + "-event", TaskID: taskID, Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}

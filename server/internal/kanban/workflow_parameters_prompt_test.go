@@ -251,22 +251,22 @@ func TestResolveWorkflowNodePromptStrictWhenRunDeclaresNoParameters(t *testing.T
 	}
 }
 
-// workflowRunIsAdhoc 判定执行期是否仍需严格 {param.*} 守卫：nil、无 Version、
+// runflowIsAdhoc 判定执行期是否仍需严格 {param.*} 守卫：nil、无 Version、
 // adhoc: 前缀都是 ad-hoc；非空且非 adhoc 的版本即使记录已删也不再回退。
-func TestWorkflowRunIsAdhoc(t *testing.T) {
+func TestRunflowIsAdhoc(t *testing.T) {
 	cases := []struct {
 		name string
-		run  *WorkflowRun
+		run  *Runflow
 		want bool
 	}{
 		{"nil", nil, true},
-		{"empty version", &WorkflowRun{}, true},
-		{"adhoc prefix", &WorkflowRun{Version: "adhoc:run-1"}, true},
-		{"published", &WorkflowRun{Version: "wf1:v2"}, false},
+		{"empty version", &Runflow{}, true},
+		{"adhoc prefix", &Runflow{Version: "adhoc:run-1"}, true},
+		{"published", &Runflow{Version: "wf1:v2"}, false},
 	}
 	for _, tc := range cases {
-		if got := workflowRunIsAdhoc(tc.run); got != tc.want {
-			t.Fatalf("%s: workflowRunIsAdhoc = %v, want %v", tc.name, got, tc.want)
+		if got := runflowIsAdhoc(tc.run); got != tc.want {
+			t.Fatalf("%s: runflowIsAdhoc = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }
@@ -274,13 +274,13 @@ func TestWorkflowRunIsAdhoc(t *testing.T) {
 // 已发布 Run 的版本记录被删除、控制面不可用时也不能回到严格扫描：执行期只看
 // run.Version，不再查 WorkflowStore。
 func TestResolveWorkflowNodePromptSkipsParameterScanForPublishedRunWithoutVersionRecord(t *testing.T) {
-	run := &WorkflowRun{ID: "run-gone", Version: "wf-deleted:v9"}
-	if workflowRunIsAdhoc(run) {
+	run := &Runflow{ID: "run-gone", Version: "wf-deleted:v9"}
+	if runflowIsAdhoc(run) {
 		t.Fatal("published run must not be treated as ad-hoc even without a version record")
 	}
 	resolved, err := resolveWorkflowNodePrompt(WorkflowNode{ID: "n1"}, "模板残留 {param.project_path}", map[string]string{
 		"previous_input": "需求", "previous_output": "", "task_initial_input": "需求", "task_number": "1",
-	}, workflowRunIsAdhoc(run))
+	}, runflowIsAdhoc(run))
 	if err != nil {
 		t.Fatalf("published run must not scan placeholders: %v", err)
 	}

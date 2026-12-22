@@ -19,14 +19,14 @@ import (
 )
 
 // workflowNodeCanceller binds the root whose session manager must receive the
-// cancel. NodeRun itself carries no root id, while CancelSessionTurn needs one.
+// cancel. RunflowNode itself carries no root id, while CancelSessionTurn needs one.
 type workflowNodeCanceller struct {
 	rootID string
 	svc    *api.AppContext
 }
 
-func (c workflowNodeCanceller) CancelWorkflowNode(ctx context.Context, nodeRun kanban.NodeRun) error {
-	return c.svc.CancelWorkflowNode(ctx, c.rootID, nodeRun)
+func (c workflowNodeCanceller) CancelWorkflowNode(ctx context.Context, runflowNode kanban.RunflowNode) error {
+	return c.svc.CancelWorkflowNode(ctx, c.rootID, runflowNode)
 }
 
 // workflowNodeTerminator 关掉节点专开的会话。与 canceller 的分工：canceller 打断
@@ -38,8 +38,8 @@ type workflowNodeTerminator struct {
 
 var _ kanban.WorkflowNodeTerminator = workflowNodeTerminator{}
 
-func (t workflowNodeTerminator) TerminateWorkflowNode(ctx context.Context, nodeRun kanban.NodeRun) error {
-	key := strings.TrimSpace(nodeRun.SessionKey)
+func (t workflowNodeTerminator) TerminateWorkflowNode(ctx context.Context, runflowNode kanban.RunflowNode) error {
+	key := strings.TrimSpace(runflowNode.SessionKey)
 	if key == "" {
 		return nil
 	}
@@ -192,6 +192,8 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 	services.Scheduled.SetWorkflowRunner(services)
 	// 对话式活动流事件走本账户的 WS hub（Task 7）：hub 每账户独立，跨账户不能泄漏。
 	services.Kanban.SetActivityBroadcaster(api.NewTaskActivityBroadcaster(services))
+	// 任务消息（message_queue 真值）的入队/取消事件同样走本账户 hub。
+	services.Kanban.SetTaskMessageBroadcaster(api.NewTaskMessageBroadcaster(services))
 	services.Kanban.SetRunner(services)
 	// Workflow Agent 节点走独立端口（D2/D5），不得经 legacy StageRun 双写。
 	services.Kanban.SetWorkflowNodeRunner(services)
@@ -220,12 +222,10 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 	// 人工「终止」要真的打断主会话里正在跑的回合；没有这个端口就只能结算回复行，
 	// 会话那边的工具调用会继续跑到下一轮才停。
 	services.Kanban.SetSessionTurnCanceller(services.CancelTaskSessionTurn)
+	services.Kanban.SetNodeQuestionDeliverer(services)
 	services.WireFoldUsageReader(services.Kanban)
 	// Router 读节点会话转录（router_read_node_session）：只读本任务会话的文本块。
 	services.WireRouterTranscriptReader(services.Kanban)
-	// 留言中途注入（批次 4 / D4）：适配器支持 steer 时在 agent loop 边界直送；
-	// 不支持就回 rejected，退回节点收尾的 FIFO。
-	services.Kanban.SetWorkflowCommentSteerer(services.SteerWorkflowComment)
 	// 看板任务归档的会话级联只打标记、不删后代（#86，用户裁定 A）。
 	services.Kanban.SetSessionArchiver(api.NewTaskSessionArchiver(services))
 	for _, root := range services.ListRoots() {
@@ -242,18 +242,13 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 			// DB 坏/ctx 取消不阻塞启动：request 行仍在，下次启动再恢复。
 			log.Printf("[kanban/recover] root=%s recover error=%v", root.ID, err)
 		} else if plan.NeedsUser {
-			log.Printf("[kanban/recover] root=%s needs-user unknown=%v", root.ID, plan.UnknownIDs)
+			log.Printf("[kanban/recover] root=%s needs-user unknown=%v", root.ID, plan.UnknownTaskIDs)
 		}
-		// coordinate 模式：启动对账之后再构造 Router runtime，让事件循环立即
-		// 接管 startup_reconcile 与结算事件；其它模式维持按需懒构造。
-		if services.Kanban.RouterConfig().ModeForRoot(root.ID) == kanban.RouterModeCoordinate {
+		// 对账后主动恢复两个执行模式的持久留言，不等下一条消息触发懒加载。
+		if mode := services.Kanban.RouterConfig().ModeForRoot(root.ID); mode == kanban.RouterModeRoute || mode == kanban.RouterModeCoordinate {
 			services.Kanban.RouterServiceForRoot(root.ID)
 		}
 	}
-	// 看板归档（#86）：启动即扫一次，之后每小时把超过 7 天的终态任务真正归档。
-	// 低频是有意的 —— 归档不是实时语义，晚一小时没有可见影响；真写 archived_at
-	// 才能让「取消归档 / 工作台过滤 / 分组」三处只有一个答案。
-	services.Kanban.StartArchiveSweeper(m.ctx)
 	// 会话水位兜底（批次 4）：工具调用间隙没有帧，30s 节流不会触发，定时补写库内副本。
 	services.Kanban.StartTurnWatermarkFlusher(m.ctx)
 	// OOB 会话回合的重启恢复（C2）：超过 30 分钟的标记每分钟扫一次，不再依赖

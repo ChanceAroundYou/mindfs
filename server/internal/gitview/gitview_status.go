@@ -23,6 +23,9 @@ func loadRepoContext(ctx context.Context, rootPath string) (repoContext, error) 
 	if resolvedRootPath, err := filepath.EvalSymlinks(rootPath); err == nil {
 		rootPath = filepath.Clean(resolvedRootPath)
 	}
+	if !hasGitMetadataAncestor(rootPath) {
+		return repoContext{}, errNotGitRepo
+	}
 	repoRootOutput, err := runGit(ctx, rootPath, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return repoContext{}, err

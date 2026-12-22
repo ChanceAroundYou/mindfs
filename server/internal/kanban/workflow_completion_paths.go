@@ -14,7 +14,7 @@ import (
 
 // 完成契约里「证据落在哪个工作区」的解析：根集合的组装、相对/绝对路径的落点、
 // 符号链接越界把关。拆出来是因为 workflow_completion_rules.go 已经顶到 500 行硬线。
-func completionWorkspaceRoot(ctx context.Context, s *Service, store *TaskStore, task Task, rows []NodeRun, rowsErr error, nodeID string) (string, string, error) {
+func completionWorkspaceRoot(ctx context.Context, s *Service, store *TaskStore, task Task, rows []RunflowNode, rowsErr error, nodeID string) (string, string, error) {
 	if nodeID = strings.TrimSpace(nodeID); nodeID != "" && rowsErr == nil {
 		if latest, ok := completionNodeEvidenceRun(rows, nodeID); ok {
 			if path := strings.TrimSpace(latest.WorktreePath); path != "" {
@@ -91,7 +91,7 @@ func (r completionRoots) match(path string) (completionRoot, bool) {
 // 节点 prompt 里）必须能被包含性检查接住，否则整个运行只能接受 blocked。相对
 // 路径仍只以 primary 为基准；git 不可用或非 git 项目时静默跳过，行为与改造前
 // 一致。
-func completionWorkspaceRoots(ctx context.Context, s *Service, store *TaskStore, task Task, rows []NodeRun, rowsErr error, nodeID string) (completionRoots, error) {
+func completionWorkspaceRoots(ctx context.Context, s *Service, store *TaskStore, task Task, rows []RunflowNode, rowsErr error, nodeID string) (completionRoots, error) {
 	primary, source, err := completionWorkspaceRoot(ctx, s, store, task, rows, rowsErr, nodeID)
 	if err != nil {
 		return completionRoots{}, err

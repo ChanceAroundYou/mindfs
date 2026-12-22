@@ -171,7 +171,7 @@ var workflowBranchContextKeywords = []string{
 }
 
 // workflowParameterSourcesForSave 汇总成功 Run 中可用于参数化的具体值。
-func (s *ActivityService) workflowParameterSourcesForSave(ctx context.Context, task Task, run *WorkflowRun, graph WorkflowDefinition) workflowParameterSources {
+func (s *ActivityService) workflowParameterSourcesForSave(ctx context.Context, task Task, run *Runflow, graph WorkflowDefinition) workflowParameterSources {
 	sources := workflowParameterSources{Environment: map[string]string{}}
 	// 只收集固定的两个路径槽位：项目根与当前任务 worktree。逐节点 worktree
 	// 路径是执行期临时产物，不能变成可复用 Workflow 的参数默认值。字段各自

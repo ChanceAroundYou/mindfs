@@ -74,7 +74,7 @@ func TestTaskWorktreeNameUsesTaskNumber(t *testing.T) {
 	}
 }
 
-// 建树失败的原因必须落在任务上：卡片本来就会渲染 session_error，
+// 建树失败的原因必须落在任务上：卡片本来就会渲染 last_error，
 // 用户不必去翻日志（典型是 branch already exists）。
 //
 // 建卡时的建树失败已经整张卡回滚（见 TestCreateTaskWorktreeFailureLeavesNoTask），
@@ -99,8 +99,8 @@ func TestWorktreeCreateErrorStoredOnTask(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RebuildTaskWorktree: %v", err)
 	}
-	if rebuilt.Task.AuxFlags.SessionError != "git worktree add failed" {
-		t.Fatalf("session error=%q, want git worktree add failed", rebuilt.Task.AuxFlags.SessionError)
+	if rebuilt.Task.LastError != "git worktree add failed" {
+		t.Fatalf("session error=%q, want git worktree add failed", rebuilt.Task.LastError)
 	}
 	if strings.TrimSpace(rebuilt.Task.WorktreePath) != "" {
 		t.Fatalf("failed creation must not persist a path, got %q", rebuilt.Task.WorktreePath)
@@ -143,8 +143,8 @@ func TestRebuildTaskWorktreeRecreatesDeletedDirectory(t *testing.T) {
 	if !worktreeDirUsable(rebuilt.Task.WorktreePath) {
 		t.Fatalf("rebuilt worktree %q is still not usable", rebuilt.Task.WorktreePath)
 	}
-	if rebuilt.Task.AuxFlags.SessionError != "" {
-		t.Fatalf("rebuild should clear the stale error, got %q", rebuilt.Task.AuxFlags.SessionError)
+	if rebuilt.Task.LastError != "" {
+		t.Fatalf("rebuild should clear the stale error, got %q", rebuilt.Task.LastError)
 	}
 	reloaded, err := svc.GetTask(ctx, root.ID, detail.Task.ID)
 	if err != nil {

@@ -8,24 +8,41 @@ import (
 
 // Runflow 主工作树的默认解析链（Runflow 改造 2026-12-17）：节点显式独立树 >
 // Runflow 主工作树（任务 worktree）> worktree 未启用时回落 main checkout。
-// 每个 NodeRun 至多一棵树；共享主树的节点不各自建私有树。
+// 每个 RunflowNode 至多一棵树；共享主树的节点不各自建私有树。
 //
 // 注意：worktree_path 只由 ensureTaskWorktree 写入（updateTaskCore 刻意不含它），
 // 所以测试给任务开 worktree 用 CreateWorktree=true，让 prepare 的兜底补建真实发生。
 
-func prepareLeaseAttempt(t *testing.T, svc *Service, store *TaskStore, run *WorkflowRun, node WorkflowNode, nodeRunID string, attempt int) (*WorkflowNodeWorkspaceLease, error) {
+func prepareLeaseAttempt(t *testing.T, svc *Service, store *TaskStore, run *Runflow, node WorkflowNode, runflowNodeID string) (*WorkflowNodeWorkspaceLease, error) {
 	t.Helper()
 	ctx := context.Background()
-	claimed, won, err := store.ClaimWorkflowNodeRun(ctx, NodeRun{
-		ID: nodeRunID, RunID: run.ID, NodeID: node.ID, Attempt: attempt, Status: NodeRunQueued,
+	claimed, won, err := store.ClaimRunflowNode(ctx, RunflowNode{
+		ID: runflowNodeID, RunID: run.ID, NodeID: node.ID, Status: RunflowNodePending,
 	})
-	if err != nil || !won {
-		t.Fatalf("ClaimWorkflowNodeRun %s won=%v err=%v", nodeRunID, won, err)
+	if err != nil {
+		t.Fatalf("ClaimRunflowNode %s: %v", runflowNodeID, err)
 	}
-	if err := store.BeginWorkflowNodeRun(ctx, claimed, time.Now().UTC()); err != nil {
-		t.Fatalf("BeginWorkflowNodeRun: %v", err)
+	if !won {
+		// 唯一 Node 模型：再次执行就地重排（复位状态、推进代数），不另开行。
+		// 行 id 沿用第一次 claim 落库的那个（本次传入的 id 不会生效）。
+		existing, err := store.RunflowNodeByKey(ctx, run.ID, node.ID, "", 0)
+		if err != nil {
+			t.Fatalf("RunflowNodeByKey: %v", err)
+		}
+		if _, err := store.db.ExecContext(ctx,
+			`UPDATE runflow_nodes SET status=?, execution_gen=execution_gen+1 WHERE id=?`,
+			RunflowNodePending, existing.ID); err != nil {
+			t.Fatalf("reset node row: %v", err)
+		}
+		claimed, err = store.RunflowNodeByKey(ctx, run.ID, node.ID, "", 0)
+		if err != nil {
+			t.Fatalf("RunflowNodeByKey: %v", err)
+		}
 	}
-	claimed.Status = NodeRunRunning
+	if err := store.BeginRunflowNode(ctx, claimed, time.Now().UTC()); err != nil {
+		t.Fatalf("BeginRunflowNode: %v", err)
+	}
+	claimed.Status = RunflowNodeRunning
 	return svc.PrepareWorkflowNodeWorktree(ctx, store, run, node, claimed)
 }
 
@@ -43,14 +60,14 @@ func TestNodesDefaultToRunflowMainWorktree(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	leaseA, err := prepareLeaseAttempt(t, f.svc, f.store, f.run, f.node, "nr-main-a", 1)
+	leaseA, err := prepareLeaseAttempt(t, f.svc, f.store, f.run, f.node, "nr-main-a")
 	if err != nil {
 		t.Fatalf("lease A: %v", err)
 	}
 	// 同任务共享树串行：先释放 A 再拿 B 的租约（B 解析到同一条树才是本用例的判据）。
 	leaseAPath := leaseA.RootPath
 	leaseA.Release()
-	leaseB, err := prepareLeaseAttempt(t, f.svc, f.store, f.run, f.node, "nr-main-b", 2)
+	leaseB, err := prepareLeaseAttempt(t, f.svc, f.store, f.run, f.node, "nr-main-b")
 	if err != nil {
 		t.Fatalf("lease B: %v", err)
 	}
@@ -66,8 +83,8 @@ func TestNodesDefaultToRunflowMainWorktree(t *testing.T) {
 	if leaseB.RootPath == root.RootPath {
 		t.Fatalf("lease fell back to the main checkout %q although the task has a worktree", leaseB.RootPath)
 	}
-	if leaseB.Entry.NodeRunID != "" {
-		t.Fatalf("shared-main node claimed a private tree owner %q", leaseB.Entry.NodeRunID)
+	if leaseB.Entry.RunflowNodeID != "" {
+		t.Fatalf("shared-main node claimed a private tree owner %q", leaseB.Entry.RunflowNodeID)
 	}
 }
 
@@ -88,16 +105,19 @@ func TestNodesFallBackToMainCheckoutWhenWorktreeDisabled(t *testing.T) {
 	}
 }
 
-// 独立树 opt-in：每个 NodeRun 一棵自己的树，互不共享；归属按 NodeRun 记。
+// 独立树 opt-in：每个逻辑节点一行、一棵自己的树，互不共享；归属按行记。
 func TestIndependentNodesGetOneWorktreeEach(t *testing.T) {
 	f := newWorkflowWorktreeFixture(t, "wf-isolated-task", "wf-isolated-run", true, "main")
+	// 唯一 Node 模型下两棵树来自两个逻辑节点，而不是同一节点的两条 attempt 行。
+	secondNode := WorkflowNode{ID: "verify", Kind: NodeKindAgent, Params: map[string]any{"prompt": "验证", "worktree": "independent"}}
+	f.run.Graph.Nodes = append(f.run.Graph.Nodes, secondNode)
 
-	leaseA, err := prepareLeaseAttempt(t, f.svc, f.store, f.run, f.node, "nr-iso-a", 1)
+	leaseA, err := prepareLeaseAttempt(t, f.svc, f.store, f.run, f.node, "nr-iso-a")
 	if err != nil {
 		t.Fatalf("lease A: %v", err)
 	}
 	defer leaseA.Release()
-	leaseB, err := prepareLeaseAttempt(t, f.svc, f.store, f.run, f.node, "nr-iso-b", 2)
+	leaseB, err := prepareLeaseAttempt(t, f.svc, f.store, f.run, secondNode, "nr-iso-b")
 	if err != nil {
 		t.Fatalf("lease B: %v", err)
 	}
@@ -107,16 +127,16 @@ func TestIndependentNodesGetOneWorktreeEach(t *testing.T) {
 		t.Fatalf("independent nodes must own trees: %+v / %+v", leaseA.Entry, leaseB.Entry)
 	}
 	if leaseA.Entry.Path == leaseB.Entry.Path {
-		t.Fatalf("both NodeRuns share %q; each gets exactly one worktree of its own", leaseA.Entry.Path)
+		t.Fatalf("both RunflowNodes share %q; each gets exactly one worktree of its own", leaseA.Entry.Path)
 	}
-	if leaseA.Entry.NodeRunID != "nr-iso-a" || leaseB.Entry.NodeRunID != "nr-iso-b" {
-		t.Fatalf("tree owners = %q / %q, want per-NodeRun ownership", leaseA.Entry.NodeRunID, leaseB.Entry.NodeRunID)
+	if leaseA.Entry.RunflowNodeID != "nr-iso-a" || leaseB.Entry.RunflowNodeID != "nr-iso-b" {
+		t.Fatalf("tree owners = %q / %q, want per-RunflowNode ownership", leaseA.Entry.RunflowNodeID, leaseB.Entry.RunflowNodeID)
 	}
 }
 
 // 依赖未满足的节点不进就绪集；上游成功后下游才就绪（并行调度的准入面）。
 func TestDependencyBlockedNodesWaitForUpstream(t *testing.T) {
-	run := &WorkflowRun{
+	run := &Runflow{
 		ID: "wf-dep-run", TaskID: "wf-dep-task", Revision: 1,
 		Graph: WorkflowDefinition{
 			Nodes: []WorkflowNode{
@@ -134,7 +154,7 @@ func TestDependencyBlockedNodesWaitForUpstream(t *testing.T) {
 	if len(ready) != 1 || ready[0] != "a" {
 		t.Fatalf("ready = %v, want only a", ready)
 	}
-	run.NodeStates["a"] = NodeRunSuccess
+	run.NodeStates["a"] = RunflowNodeSuccess
 	ready, _, err = EngineReadyNodes(run)
 	if err != nil {
 		t.Fatal(err)
@@ -156,7 +176,7 @@ func TestConcurrentSharedWritersStaySerialized(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	leaseA, err := prepareLeaseAttempt(t, f.svc, f.store, f.run, f.node, "nr-ser-a", 1)
+	leaseA, err := prepareLeaseAttempt(t, f.svc, f.store, f.run, f.node, "nr-ser-a")
 	if err != nil {
 		t.Fatalf("lease A: %v", err)
 	}
@@ -165,7 +185,7 @@ func TestConcurrentSharedWritersStaySerialized(t *testing.T) {
 	acquired := make(chan struct{})
 	errc := make(chan error, 1)
 	go func() {
-		leaseB, err := prepareLeaseAttempt(t, f.svc, f.store, f.run, f.node, "nr-ser-b", 2)
+		leaseB, err := prepareLeaseAttempt(t, f.svc, f.store, f.run, f.node, "nr-ser-b")
 		if err != nil {
 			errc <- err
 			return

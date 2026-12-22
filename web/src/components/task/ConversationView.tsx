@@ -1,160 +1,82 @@
 import { useEffect, useRef, useState } from "react";
+import type React from "react";
 import { useI18n } from "../../i18n/index";
-import { useTaskActivities } from "../../hooks/useTaskActivities";
+import type { Locale } from "../../i18n/types";
+import { useTaskTranscript } from "../../hooks/useTaskTranscript";
+import { useTaskMessageQueue } from "../../hooks/useTaskMessageQueue";
+import { useTaskMessageSend } from "../../hooks/useTaskMessageSend";
 import { usePendingAttachments } from "../action/usePendingAttachments";
-import type { TaskActivity, WorkflowChoice } from "../../shared/taskComments";
+import type { WorkflowChoice } from "../../shared/taskComments";
 import type { AgentStatus } from "../../shared/agentTypes";
-import { pendingTaskPrompt, queuedUserActivity, splitConversationActivities } from "../../shared/activityModel";
+import type { TaskMessage, TranscriptTurn } from "../../shared/taskMessages";
+import { visibleTranscriptTurns } from "../../shared/taskMessages";
 import { with1MSuffix } from "../../shared/modelName";
-import { ActivityInput } from "./ActivityInput";
+import { TaskMessageInput } from "./TaskMessageInput";
 import {
   switchTaskAgent,
   toggleTaskLongContext,
   type TaskTurnChoice,
 } from "./taskTurnSelection";
-import { ActivityMessage } from "./ActivityMessage";
+import { TranscriptMessage } from "./TranscriptMessage";
+import { QueuedMessageList } from "./QueuedMessageList";
 import { ScrollToBottomButton } from "../common/ScrollToBottomButton";
 import { alignPanelToBottom, findScrollableAncestor } from "./conversationScroll";
 import { useConversationJumpToLatest } from "./useConversationJumpToLatest";
 import { useComposerBottomPin } from "./useComposerBottomPin";
 import { useComposerKeyboardReveal } from "./useComposerKeyboardReveal";
-import { useWorkflowNames } from "./useWorkflowNames";
 
 export type ConversationMessagesProps = {
-  activities: TaskActivity[];
-  rootId?: string;
-  /** workflow id → 友好名；页脚显示名字而不显示版本 id。 */
-  workflowNames?: Record<string, string> | null;
-  paused?: boolean;
-  promptDeciding?: boolean;
-  promptError?: string | null;
+  turns: TranscriptTurn[];
+  locale: Locale;
   loading?: boolean;
   error?: string | null;
   onReload?: () => void;
-  onOpenSession?: (sessionKey: string) => void;
-  onAnswerQuestion?: (
-    activity: TaskActivity,
-    answers: Record<string, string>,
-  ) => void | Promise<void>;
-  onGateDecision?: (
-    activity: TaskActivity,
-    decision: "approve" | "reject",
-    note?: string,
-  ) => void | Promise<void>;
-  onWorkflowPublishDecision?: (
-    activity: TaskActivity,
-    decision: "approve" | "reject",
-    note?: string,
-  ) => void | Promise<void>;
-  onPauseTask?: () => void | Promise<void>;
-  onResumeTask?: () => void | Promise<void>;
-  /** 排队留言上的「立即执行」：把最早一条 queued 留言交给 Router。 */
-  onRunQueued?: (activity: TaskActivity) => void;
-  runningQueued?: boolean;
 };
 
 /**
- * 纯展示的对话流。单独导出是为了能在 node 环境直接 SSR 测试 ——
- * 连接层的 ConversationView 会先经过 hook，effect 不跑时只能看到 loading。
+ * 纯展示的对话流：Router 会话转录里的用户留言与 Router 回复。
+ *
+ * 单独导出是为了能在 node 环境直接 SSR 测试 —— 真实组件挂在 WebSocket、
+ * 上传与任务控制上，这里只收数据。提问/审批不在这里：统一走任务详情顶部的
+ * TaskPendingAskCard（pending_asks）；排队留言在 QueuedMessageList。
  */
 export function ConversationMessages({
-  activities,
-  rootId,
-  workflowNames,
-  paused = false,
-  promptDeciding = false,
-  promptError = null,
-  loading = false,
+  turns,
+  locale,
+  loading,
   error,
   onReload,
-  onOpenSession,
-  onAnswerQuestion,
-  onGateDecision,
-  onWorkflowPublishDecision,
-  onPauseTask,
-  onResumeTask,
-  onRunQueued,
-  runningQueued = false,
 }: ConversationMessagesProps) {
   const { t } = useI18n();
-
-  if (loading) {
-    return (
-      <div data-testid="conversation-loading" style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-        {t("common.loading")}
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div data-testid="conversation-error" style={{ fontSize: 12, color: "#dc2626", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-        <span>
-          {t("task.activity.loadFailed")}: {error}
-        </span>
-        {onReload && (
-          <button
-            type="button"
-            data-testid="conversation-retry"
-            onClick={onReload}
-            style={{ fontSize: 11, padding: "3px 8px", borderRadius: 4, border: "1px solid var(--border-color)", background: "transparent", color: "inherit", cursor: "pointer" }}
-          >
-            {t("task.activity.retry")}
-          </button>
-        )}
-      </div>
-    );
-  }
-
-  if (activities.length === 0) {
-    return (
-      <div data-testid="conversation-empty" style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-        {t("task.activity.empty")}
-      </div>
-    );
-  }
-
-  // 进度汇报（purpose=progress）按时间顺序原样平铺：用户需要看到流程跑到了哪一步，
-  // 折叠只会把它藏起来。区分靠每行上的浅色「进度」标记。
-  // S3：诊断层收进一个默认收起的「诊断 (N)」；渲染时把 severity 归一成 info，
-  // 自愈过程不整片标红。
-  const { main: mainActivities, diagnostics } = splitConversationActivities(activities);
-  const messageProps = {
-    rootId,
-    workflowNames,
-    paused,
-    promptDeciding,
-    promptError,
-    onOpenSession,
-    onAnswerQuestion,
-    onGateDecision,
-    onWorkflowPublishDecision,
-    onPauseTask,
-    onResumeTask,
-    onRunQueued,
-    runningQueued,
-  };
-
   return (
     <div
       data-testid="conversation-messages"
       style={{ display: "flex", flexDirection: "column", gap: 10 }}
     >
-      {mainActivities.map((activity) => (
-        <ActivityMessage key={activity.id} activity={activity} {...messageProps} />
+      {loading && (
+        <div data-testid="conversation-loading" style={systemBodyStyle}>
+          {t("task.conversation.loading")}
+        </div>
+      )}
+      {error && (
+        <div data-testid="conversation-error" style={systemBodyStyle}>
+          <span>{error}</span>
+          {onReload && (
+            <button type="button" onClick={onReload} style={linkButtonStyle}>
+              {t("task.conversation.retry")}
+            </button>
+          )}
+        </div>
+      )}
+      {!loading && !error && turns.length === 0 && (
+        <div data-testid="conversation-empty" style={systemBodyStyle}>
+          {t("task.conversation.empty")}
+        </div>
+      )}
+      {turns.map((turn) => (
+        <TranscriptMessage key={turn.seq} turn={turn} locale={locale} />
       ))}
-      {diagnostics.length > 0 ? (
-        <details data-testid="task-diagnostics" style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-          <summary style={{ cursor: "pointer", userSelect: "none" }}>
-            {t("task.activity.diagnostics", { count: diagnostics.length })}
-          </summary>
-          <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 8 }}>
-            {diagnostics.map((activity) => (
-              <ActivityMessage key={activity.id} activity={{ ...activity, severity: "info" }} {...messageProps} />
-            ))}
-          </div>
-        </details>
-      ) : null}
+
     </div>
   );
 }
@@ -163,82 +85,54 @@ export type ConversationViewProps = {
   taskId: string;
   rootId: string;
   nodeId?: string;
-  /** 终态任务不能再发留言；输入框会换成一句说明。 */
+  /** 任务已终态：输入框禁用。 */
   disabled?: boolean;
-  /** 任务已暂停：HumanGate 卡只给恢复入口。 */
-  paused?: boolean;
-  /** Agent 回复的状态/摘要变化时通知父层刷新任务头（进行中/已完成）。 */
+  /** 转录出现新的 Router 回复时通知父层刷新任务头。 */
   onAgentActivityChange?: () => void;
-  onOpenSession?: (sessionKey: string) => void;
-  onPauseTask?: () => void | Promise<void>;
-  onResumeTask?: () => void | Promise<void>;
   /** Agent 目录；不传时输入栏不显示 Agent 选择器。 */
   agents?: AgentStatus[];
 };
 
 /**
- * 对话式任务详情主体：留言流 + 输入框。
+ * 任务详情的对话流（S9）：数据源是 Router 会话转录 + 留言队列，不再是活动流。
  *
- * 数据全部来自 useTaskActivities（REST 首拉 + WS 增量 + 重连补偿），
- * 输入框只持有本地草稿；发送成功后清空草稿，失败时保留内容并展示 sendError。
+ * - 历史与回复：GET /api/tasks/{id}/router-session/transcript，按 role 画用户/
+ *   assistant 文本；system/internal 角色在 shared 层已滤掉。
+ * - 发送：POST /api/tasks/{id}/messages（附件先上传成 token 再拼进正文）。
+ * - 排队：GET/DELETE /api/tasks/{id}/messages，「立即执行」复用任务控制面 RunNow。
+ * - 提问/审批：不在对话流里，统一由任务详情顶部的 TaskPendingAskCard 处理
+ *   （pending_asks 是单一来源，留言排队期间 Router 决定处理优先级）。
+ *
+ * 实时更新不订阅已退役的 task.activity.*：转录/队列各自订阅 task.updated 与
+ * Router 会话的 session.done，断线重连（ws.reconnected）整表补拉。
  */
 export function ConversationView({
   taskId,
   rootId,
   nodeId,
   disabled = false,
-  paused = false,
   onAgentActivityChange,
-  onOpenSession,
-  onPauseTask,
-  onResumeTask,
   agents,
 }: ConversationViewProps) {
-  const { t } = useI18n();
-  const {
-    activities,
-    loading,
-    error,
-    reload,
-    send,
-    sending,
-    sendError,
-    uploadProgress,
-    cancelUpload,
-    answerQuestion,
-    decideGate,
-    decideWorkflowPublish,
-    runQueued,
-    runningQueued,
-    promptDeciding,
-    promptError,
-  } = useTaskActivities(taskId, rootId, nodeId);
+  const { t, locale } = useI18n();
+  const transcript = useTaskTranscript({ rootId, taskId, nodeId });
+  const queue = useTaskMessageQueue({ rootId, taskId, nodeId });
+  const sender = useTaskMessageSend();
+  const turns = visibleTranscriptTurns(transcript.transcript?.turns);
+
+  // 输入框状态：正文、工作流选择、这一轮的 Agent/模型档位。
   const [body, setBody] = useState("");
   const [choice, setChoice] = useState<WorkflowChoice>("empty");
   const [versionId, setVersionId] = useState("");
-  const [composerResetKey, setComposerResetKey] = useState(0);
-  // 本轮显式选择；空值表示沿用主会话 / Agent 默认。Agent、model、effort、1m、
-// fast service、mode 都跟着这条留言落到 payload，排队后派发也能恢复。
   const [turn, setTurn] = useState<TaskTurnChoice>({ agent: "", model: "" });
+  const [composerResetKey, setComposerResetKey] = useState(0);
   const {
     pendingAttachments,
     appendPendingAttachments,
     removePendingAttachment,
     clearPendingAttachments,
   } = usePendingAttachments();
-  const workflowNames = useWorkflowNames();
-  const pendingPrompt = pendingTaskPrompt(activities);
-  const queuedActivity = queuedUserActivity(activities);
-  // 「立即执行」挂在排队那条留言自己的页脚上（发送框里不再放它）：入口只在真有
-  // 排队留言时出现，终态任务不给。派发后任务头（待开始）与 Agent 回复都变了，
-  // 让详情面板重新点查一次。
-  const runQueuedFromMessage = () => {
-    void (async () => {
-      await runQueued();
-      onAgentActivityChange?.();
-    })();
-  };
-  const lastAgentReplyRef = useRef("");
+
   const scrollAnchorRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLDivElement>(null);
   // 输入区长高时把面板底部钉住：对话内容往上顶，下方胶囊与收尾区不掉出视口。
@@ -250,62 +144,58 @@ export function ConversationView({
   // 用户上翻后才出现的「回到底部」：显隐与收敛复用会话时间线那一份。
   const { visible: jumpVisible, jumpToLatest } = useConversationJumpToLatest(scrollAnchorRef, taskId);
 
-  // Agent 回复从 pending → running → completed 时，任务头也要跟着变。
-  // 活动流有独立的 WS 增量，任务头依赖 task.updated；两者丢一个就会出现
-  // 「回复已完成、头部还写待开始」。这里只对最近一条 agent_reply 的身份/状态
-  // 变化触发一次点查，不随流式正文的每个 chunk 扇出请求。
+  // 转录里出现新的 Router 回复时，任务头（进行中/已完成）跟着刷新。
+  // 转录有独立补拉，任务头依赖 task.updated；丢一个就会出现
+  // 「回复已完成、头部还写待开始」。这里只对最新一条 assistant 的身份变化反应。
+  const lastAssistantRef = useRef("");
   useEffect(() => {
-    let latest: TaskActivity | null = null;
-    for (let i = activities.length - 1; i >= 0; i -= 1) {
-      if (activities[i]?.type === "agent_reply") {
-        latest = activities[i];
-        break;
-      }
-    }
-    if (!latest) return;
-    const key = `${latest.id}:${latest.status || ""}:${latest.summary || ""}`;
-    if (key === lastAgentReplyRef.current) return;
-    lastAgentReplyRef.current = key;
-    onAgentActivityChange?.();
-  }, [activities, onAgentActivityChange]);
+    const latest = turns.length > 0 ? turns[turns.length - 1] : null;
+    if (!latest || latest.kind !== "assistant") return;
+    const identity = `${latest.seq}:${latest.text.length}`;
+    if (identity === lastAssistantRef.current) return;
+    const previous = lastAssistantRef.current;
+    lastAssistantRef.current = identity;
+    // 首见不算变化（打开面板时历史已经在那），只认后续新增。
+    if (previous) onAgentActivityChange?.();
+  }, [turns, onAgentActivityChange]);
 
   // 打开详情时直接落到面板真正的底部：最新一条回复 + 输入框，以及桌面端位于
   // 对话下方的两个胶囊与收尾区（只对齐对话末尾会把它们留在视口外）。
   //
-  // 只在「这个任务的内容第一次到齐」时滚一次：以首条活动 id 作为这一轮的身份，
+  // 只在「这个任务的内容第一次到齐」时滚一次：以首条转录 seq 作为这一轮的身份，
   // 任务切换或首拉完成会换 key；之后的新留言/流式回复不抢滚动位置（用户可能正在
-  // 上翻历史）。布局稳定前重复对齐几帧，避免 Markdown/表格铺开后又差一截；一旦发现
-  // 滚动位置不是上一次自己写下的值，说明用户已经手动滚动，立即让位。
+  // 上翻历史）。布局稳定前重复对齐几帧；一旦发现用户已经上翻，立即让位。
   useEffect(() => {
-    if (loading && activities.length === 0) return;
-    const key = `${taskId}:${activities[0]?.id || "empty"}`;
-    if (initialScrollKeyRef.current === key) return;
-    initialScrollKeyRef.current = key;
+    if (!transcript.transcript || turns.length === 0) return;
+    const scrollKey = `${taskId}:${turns[0]?.seq ?? 0}`;
+    if (initialScrollKeyRef.current === scrollKey) return;
+    initialScrollKeyRef.current = scrollKey;
     const anchor = scrollAnchorRef.current;
     if (!anchor) return;
-    let cancelled = false;
+    let stopped = false;
     let frame = 0;
     let stable = 0;
     let lastHeight = -1;
     let lastApplied = -1;
     const step = () => {
-      if (cancelled) return;
+      if (stopped) return;
       frame += 1;
       const scroller = findScrollableAncestor(anchor);
       if (scroller) {
-        if (lastApplied >= 0 && Math.abs(scroller.scrollTop - lastApplied) > 2) return;
+        // 用户自己滚动了（位置不是上一次自己写下的值）：立即让位。
+        if (lastApplied >= 0 && Math.abs(scroller.scrollTop - lastApplied) > 2) {
+          stopped = true;
+          return;
+        }
         alignPanelToBottom(anchor);
         lastApplied = scroller.scrollTop;
         stable = scroller.scrollHeight === lastHeight ? stable + 1 : 0;
         lastHeight = scroller.scrollHeight;
       }
-      if (frame < 24 && stable < 3) requestAnimationFrame(step);
+      if (frame < 24 && stable < 3) window.requestAnimationFrame(step);
     };
-    requestAnimationFrame(step);
-    return () => {
-      cancelled = true;
-    };
-  }, [taskId, loading, activities]);
+    window.requestAnimationFrame(step);
+  }, [taskId, transcript.transcript, turns]);
 
   const handleAgentSwitch = (nextAgent: string, nextModel?: string) => {
     setTurn((prev) => switchTaskAgent(prev, nextAgent, nextModel, agents));
@@ -316,47 +206,73 @@ export function ConversationView({
   };
 
   const handleSend = async (text: string) => {
-    const effectiveModel = with1MSuffix(turn.model || "", !!turn.longContext);
     try {
-      await send(text, choice, versionId, pendingAttachments, turn.agent, effectiveModel, turn.effort, turn.fastService, turn.mode);
+      await sender.send(
+        taskId,
+        rootId,
+        {
+          body: text,
+          workflowChoice: choice,
+          workflowVersionId: versionId,
+          ...(turn.agent ? { agent: turn.agent } : {}),
+          ...(turn.model ? { model: with1MSuffix(turn.model, !!turn.longContext) } : {}),
+          ...(turn.effort ? { effort: turn.effort } : {}),
+          ...(turn.fastService ? { fastService: turn.fastService } : {}),
+          ...(turn.mode ? { mode: turn.mode } : {}),
+          attachments: pendingAttachments,
+        },
+        nodeId,
+      );
       setBody("");
-      setChoice("empty");
-      setVersionId("");
-      clearPendingAttachments();
-      // PromptEditor 内部持有文本；父层清空后必须换一个 resetKey 才会真正清空编辑器。
       setComposerResetKey((key) => key + 1);
+      clearPendingAttachments();
+      // 留言已进队列/已派发：立刻补拉两张表，不等 WS 回声。
+      void transcript.reload();
+      void queue.refresh();
+      onAgentActivityChange?.();
     } catch {
-      // 错误已由 hook 写入 sendError；草稿与附件保留，用户改完可以直接重发。
+      // 失败原因已由 sender 落在 sendError；草稿与附件保留，用户可改后重发。
     }
   };
 
+  const handleCancelQueued = (message: TaskMessage) => {
+    void queue.cancelMessage(message).catch(() => {
+      // 取消失败原因已在 queue.error 展示。
+    });
+  };
+
+  const handleRunNow = () => {
+    void queue.runNow()
+      .then(() => onAgentActivityChange?.())
+      .catch(() => {
+        // 失败原因已在 queue.error 展示。
+      });
+  };
+
   return (
-    // 内部间距一律用显式 margin，不用 flex 的 gap：这里的「回到底部」浮层与滚动锚点
-    // 都是零高度元素，flex gap 会照样在它们两侧各加一份，实测把「对话 → 输入框」从
-    // 16px 撑成 32px、「输入框 → 面板下方胶囊」多出 16px 死区。
+    // 内部间距一律用显式 margin，不用父层 gap：「回到底部」浮层与滚动锚点都是
+    // 零高度元素，gap 会在它们两侧各加一份，实测撑出死区（沿用旧活动流的口径）。
     <div
       data-testid="conversation-view"
       style={{ display: "flex", flexDirection: "column", minWidth: 0, maxWidth: "100%", flex: "1 0 auto" }}
     >
       <ConversationMessages
-        activities={activities}
-        rootId={rootId}
-        workflowNames={workflowNames}
-        paused={paused}
-        promptDeciding={promptDeciding}
-        promptError={promptError}
-        loading={loading && activities.length === 0}
+        turns={turns}
+        locale={locale}
+        loading={transcript.loading && turns.length === 0}
         // 重连补偿失败时不要把已经看到的对话换成整屏错误；只有首拉失败才让错误占位。
-        error={activities.length === 0 ? error : null}
-        onReload={() => void reload()}
-        onOpenSession={onOpenSession}
-        onAnswerQuestion={answerQuestion}
-        onGateDecision={decideGate}
-        onWorkflowPublishDecision={decideWorkflowPublish}
-        onPauseTask={onPauseTask}
-        onResumeTask={onResumeTask}
-        onRunQueued={queuedActivity && !disabled ? runQueuedFromMessage : undefined}
-        runningQueued={runningQueued}
+        error={turns.length === 0 ? transcript.error : null}
+        onReload={() => void transcript.reload()}
+      />
+
+      <QueuedMessageList
+        messages={queue.messages}
+        cancellingId={queue.cancellingId}
+        runningNow={queue.runningNow}
+        error={queue.error}
+        locale={locale}
+        onCancel={handleCancelQueued}
+        onRunNow={handleRunNow}
       />
 
       {/*
@@ -392,8 +308,6 @@ export function ConversationView({
         </div>
       </div>
 
-      {/* 固定高度面板里消息少时把输入框顶到底部；消息多时它收缩到 0，
-          输入框原有的 16px 上边距不变。 */}
       <div aria-hidden style={{ flex: "1 1 auto", minHeight: 0 }} />
       {/* 输入框与对话流之间固定 16px；用 margin 而不是父层 gap，见容器上的注释。 */}
       <div ref={composerRef} style={{ marginTop: 16, minWidth: 0 }}>
@@ -408,26 +322,10 @@ export function ConversationView({
               borderTop: "1px solid var(--border-color)",
             }}
           >
-            {t("task.activity.disabled")}
-          </div>
-        ) : pendingPrompt ? (
-          // 有待回答的问题/审批时普通留言不能代替这个决定（D4），输入框整体换成提示。
-          <div
-            data-testid="conversation-prompt-pending"
-            style={{
-              fontSize: 12,
-              color: "var(--status-warn, #d97706)",
-              textAlign: "left",
-              padding: "12px 0",
-              borderTop: "1px solid var(--border-color)",
-            }}
-          >
-            {pendingPrompt.type === "question"
-              ? t("task.activity.questionPending")
-              : t("task.activity.gatePending")}
+            {t("task.conversation.disabled")}
           </div>
         ) : (
-          <ActivityInput
+          <TaskMessageInput
             body={body}
             onBodyChange={setBody}
             rootId={rootId}
@@ -438,8 +336,8 @@ export function ConversationView({
               setChoice(nextChoice);
               setVersionId(nextVersionId);
             }}
-            sending={sending}
-            error={sendError}
+            sending={sender.sending}
+            error={sender.sendError}
             resetKey={composerResetKey}
             agents={agents}
             agent={turn.agent || ""}
@@ -456,8 +354,8 @@ export function ConversationView({
             attachments={pendingAttachments}
             onAttachFiles={appendPendingAttachments}
             onRemoveAttachment={removePendingAttachment}
-            uploadProgress={uploadProgress}
-            onCancelUpload={cancelUpload}
+            uploadProgress={sender.uploadProgress}
+            onCancelUpload={sender.cancelUpload}
             onSend={(text) => void handleSend(text)}
           />
         )}
@@ -468,3 +366,20 @@ export function ConversationView({
     </div>
   );
 }
+
+const systemBodyStyle: React.CSSProperties = {
+  fontSize: 12,
+  color: "var(--text-secondary)",
+  textAlign: "left",
+  minWidth: 0,
+};
+
+const linkButtonStyle: React.CSSProperties = {
+  fontSize: 12,
+  marginLeft: 8,
+  padding: 0,
+  border: 0,
+  background: "transparent",
+  color: "var(--accent, #2563eb)",
+  cursor: "pointer",
+};

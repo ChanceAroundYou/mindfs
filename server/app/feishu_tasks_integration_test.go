@@ -16,7 +16,7 @@ import (
 )
 
 // TestFeishuTaskClientAppendPostsToRemoteActivities proves the explicit target
-// append reaches a remote worker's /api/tasks/{id}/activities with the same
+// append reaches a remote worker's /api/tasks/{id}/messages with the same
 // body shape the HTTP handler expects.
 func TestFeishuTaskClientAppendPostsToRemoteActivities(t *testing.T) {
 	calls := make(chan feishuITTaskCall, 4)
@@ -38,7 +38,7 @@ func TestFeishuTaskClientAppendPostsToRemoteActivities(t *testing.T) {
 
 	select {
 	case call := <-calls:
-		if call.method != http.MethodPost || call.path != "/api/tasks/task_42/activities" {
+		if call.method != http.MethodPost || call.path != "/api/tasks/task_42/messages" {
 			t.Fatalf("append request = %s %s", call.method, call.path)
 		}
 		var got struct {

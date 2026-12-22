@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	agenttypes "mindfs/server/internal/agent/types"
+	rootfs "mindfs/server/internal/fs"
 	"mindfs/server/internal/session"
 )
 
@@ -72,6 +73,11 @@ type turnCompletion struct {
 	replyText  string
 	model      agenttypes.ModelReport
 	fired      bool
+	// delivery fields are set once a non-empty DeliveryID is claimed.
+	deliveryManager *session.Manager
+	deliveryKey     string
+	deliveryID      string
+	deliveryClaimed bool
 }
 
 func newTurnCompletion(in SendMessageInput) *turnCompletion {
@@ -93,12 +99,16 @@ func (c *turnCompletion) record(agentSeq int, replyText string, sess agenttypes.
 	}
 }
 
-// finish fires OnComplete exactly once, regardless of which exit path the turn
-// took. Early errors before the assistant row is written still fire it, so a
-// waiter never hangs.
-func (c *turnCompletion) finish(turnErr error) {
-	if c == nil || c.fired || c.onComplete == nil {
-		return
+// finish settles a claimed delivery and fires OnComplete exactly once,
+// regardless of which exit path the turn took. Early errors before the
+// assistant row is written still fire it, so a waiter never hangs.
+func (c *turnCompletion) finish(turnErr error) error {
+	if c == nil {
+		return turnErr
+	}
+	turnErr = c.settleDelivery(turnErr)
+	if c.fired || c.onComplete == nil {
+		return turnErr
 	}
 	c.fired = true
 	c.onComplete(MessageComplete{
@@ -108,6 +118,7 @@ func (c *turnCompletion) finish(turnErr error) {
 		Cancelled:        isCanceledTurnError(turnErr),
 		ModelReport:      c.model,
 	})
+	return turnErr
 }
 
 // bindInboundTurnHop records the inbound hop depth of a cross-node agent message
@@ -128,4 +139,13 @@ func (s *Service) bindInboundTurnHop(sessionKey string, sender *session.Exchange
 	return func() {
 		registry.SetSessionInboundHop(sessionKey, previous)
 	}
+}
+
+func (s *Service) registerActiveSessionWatcher(rootID string, manager *session.Manager, sessionKey string) *rootfs.SharedFileWatcher {
+	watcher, _ := s.Registry.GetFileWatcher(rootID, manager)
+	if watcher != nil {
+		watcher.RegisterSession(sessionKey)
+		watcher.MarkSessionActive(sessionKey)
+	}
+	return watcher
 }

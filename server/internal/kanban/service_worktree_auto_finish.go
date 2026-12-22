@@ -65,7 +65,7 @@ func (s *Service) maybeAutoFinishWorktree(ctx context.Context, rootID, taskID st
 	// 任务终态不等于 Run 收敛：引擎会在节点落定后为下游节点建树
 	// （PrepareWorkflowNodeWorktree / snapshotRunIntegrationBranch），中间有一拍
 	// 「上游 success、下游还没 claim」。这一拍拆树，引擎立刻又建一棵，就是
-	// 「清了又建」。判据复用 workflowRunHasOpenNodes —— 它是本仓「Run 还会不会
+	// 「清了又建」。判据复用 runflowHasOpenNodes —— 它是本仓「Run 还会不会
 	// 自己动」的唯一口径；只看 task.Status 或末节点是否在跑都会漏掉这一拍。
 	if s.autoFinishRunStillOpen(ctx, store, taskID) {
 		return
@@ -147,7 +147,7 @@ func (s *Service) maybeAutoFinishWorktree(ctx context.Context, rootID, taskID st
 // open，自动收尾被推迟；树保留，手工「收尾」按钮仍是逃生口。这个取舍是刻意的：
 // 树多留一会儿，好过拆了又建。
 func (s *Service) autoFinishRunStillOpen(ctx context.Context, store *TaskStore, taskID string) bool {
-	run, found, err := s.workflowRunForTask(ctx, store, taskID)
+	run, found, err := s.runflowForTask(ctx, store, taskID)
 	if err != nil {
 		log.Printf("[kanban/auto-finish] read run failed task=%s: %v", taskID, err)
 		return true
@@ -158,16 +158,16 @@ func (s *Service) autoFinishRunStillOpen(ctx context.Context, store *TaskStore, 
 	if strings.TrimSpace(run.TriggeredBy) == WorkflowTriggeredByLegacyImport {
 		return false
 	}
-	rows, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	rows, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		log.Printf("[kanban/auto-finish] read node runs failed task=%s run=%s: %v", taskID, run.ID, err)
 		return true
 	}
-	return workflowRunHasOpenNodes(run, rows)
+	return runflowHasOpenNodes(run, rows)
 }
 
-// failAutoFinish 不静默吞掉后台失败：任务退回 waiting_user 并把原因写到 session_error。
-// 归档任务只记录错误，不靠状态回退把人刚归档的卡复活。
+// failAutoFinish 不静默吞掉后台失败：终态任务保持终态与 completed_at，只记
+// 收尾失败事件与可见错误；基础设施失败不能篡改已经成立的业务结果（E10）。
 func (s *Service) failAutoFinish(ctx context.Context, rootID, taskID, prefix string, cause error) {
 	message := prefix + "：" + cause.Error()
 	log.Printf("[kanban/auto-finish] %s root=%s task=%s: %v", prefix, rootID, taskID, cause)
@@ -183,11 +183,6 @@ func (s *Service) failAutoFinish(ctx context.Context, rootID, taskID, prefix str
 	if strings.TrimSpace(task.ArchivedAt) != "" {
 		_ = s.recordTaskError(ctx, store, task, message)
 		return
-	}
-	if isTerminalStatus(task.Status) {
-		if _, err := s.setTaskStatus(ctx, rootID, taskID, StatusWaitingUser, "auto_finish_failed", message, false); err != nil {
-			log.Printf("[kanban/auto-finish] revert status failed root=%s task=%s: %v", rootID, taskID, err)
-		}
 	}
 	_ = s.recordTaskError(ctx, store, task, message)
 }

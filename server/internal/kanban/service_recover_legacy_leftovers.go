@@ -13,7 +13,7 @@ const legacyImportLeftoverSummary = "历史任务迁移时留下的执行快照�
 
 // settleLegacyImportLeftovers 收尾落在已结束任务上的历史迁移审计 Run。
 //
-// 这是一类单独的死角：legacy Run 不进 recoverWorkflowRunsOnStartup（按
+// 这是一类单独的死角：legacy Run 不进 recoverRunflowsOnStartup（按
 // triggered_by 排除），它的回复 run_id 也不为空，直连孤儿结算同样收不到。
 // 结果是迁移那一刻在跑的节点与回复永远显示「正在想」。任务非终态的 Run 不碰。
 func (s *Service) settleLegacyImportLeftovers(ctx context.Context, store *TaskStore) {

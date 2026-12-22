@@ -7,10 +7,10 @@ import (
 	"testing"
 )
 
-// 多 worktree 创建：同一 task 两个 NodeRun 各一棵树（fakeRunner 真建目录），
+// 多 worktree 创建：同一 task 两个 RunflowNode 各一棵树（fakeRunner 真建目录），
 // registry 双行 active、legacy 主列仍是 ensureTaskWorktree 的那棵（兼容）。
-// 关闭：按 NodeRun 归属关，幂等；needs_user 拒绝关。
-func TestEnsureNodeWorktreeCreatesPerNodeRun(t *testing.T) {
+// 关闭：按 RunflowNode 归属关，幂等；needs_user 拒绝关。
+func TestEnsureNodeWorktreeCreatesPerRunflowNode(t *testing.T) {
 	ctx := context.Background()
 	runner := &fakeRunner{}
 	svc, root := newTestService(t, runner)
@@ -25,18 +25,18 @@ func TestEnsureNodeWorktreeCreatesPerNodeRun(t *testing.T) {
 	store, _ := svc.taskStore(root.ID)
 	storeNow := store
 
-	e1, err := svc.EnsureNodeWorktree(ctx, EnsureNodeWorktreeInput{RootID: root.ID, TaskID: detail.Task.ID, NodeRunID: "nr-1"})
+	e1, err := svc.EnsureNodeWorktree(ctx, EnsureNodeWorktreeInput{RootID: root.ID, TaskID: detail.Task.ID, RunflowNodeID: "nr-1"})
 	if err != nil {
 		t.Fatalf("Ensure(nr-1): %v", err)
 	}
-	e2, err := svc.EnsureNodeWorktree(ctx, EnsureNodeWorktreeInput{RootID: root.ID, TaskID: detail.Task.ID, NodeRunID: "nr-2"})
+	e2, err := svc.EnsureNodeWorktree(ctx, EnsureNodeWorktreeInput{RootID: root.ID, TaskID: detail.Task.ID, RunflowNodeID: "nr-2"})
 	if err != nil {
 		t.Fatalf("Ensure(nr-2): %v", err)
 	}
 	if e1.Path == e2.Path {
-		t.Fatalf("two NodeRuns must get distinct worktrees: %q == %q", e1.Path, e2.Path)
+		t.Fatalf("two RunflowNodes must get distinct worktrees: %q == %q", e1.Path, e2.Path)
 	}
-	if e1.NodeRunID != "nr-1" || e2.NodeRunID != "nr-2" {
+	if e1.RunflowNodeID != "nr-1" || e2.RunflowNodeID != "nr-2" {
 		t.Fatalf("attribution lost: %+v / %+v", e1, e2)
 	}
 	for _, e := range []WorktreeEntry{e1, e2} {
@@ -47,8 +47,8 @@ func TestEnsureNodeWorktreeCreatesPerNodeRun(t *testing.T) {
 			t.Fatalf("dir not usable: %q", e.Path)
 		}
 	}
-	// 幂等：同 NodeRun 再 ensure 返回同一行，不新建
-	e1b, err := svc.EnsureNodeWorktree(ctx, EnsureNodeWorktreeInput{RootID: root.ID, TaskID: detail.Task.ID, NodeRunID: "nr-1"})
+	// 幂等：同 RunflowNode 再 ensure 返回同一行，不新建
+	e1b, err := svc.EnsureNodeWorktree(ctx, EnsureNodeWorktreeInput{RootID: root.ID, TaskID: detail.Task.ID, RunflowNodeID: "nr-1"})
 	if err != nil {
 		t.Fatalf("Ensure idempotent: %v", err)
 	}
@@ -63,7 +63,7 @@ func TestEnsureNodeWorktreeCreatesPerNodeRun(t *testing.T) {
 	if len(active) != 3 {
 		t.Fatalf("active = %d, want 3 (primary + two node trees)", len(active))
 	}
-	// 主列指向建卡时那棵树，且它自己的 registry 行不带 NodeRun 归属。
+	// 主列指向建卡时那棵树，且它自己的 registry 行不带 RunflowNode 归属。
 	task, err := storeNow.GetTask(ctx, detail.Task.ID)
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
@@ -73,7 +73,7 @@ func TestEnsureNodeWorktreeCreatesPerNodeRun(t *testing.T) {
 	}
 	var primary *WorktreeEntry
 	for i := range active {
-		if active[i].NodeRunID == "" {
+		if active[i].RunflowNodeID == "" {
 			primary = &active[i]
 		}
 	}
@@ -89,12 +89,12 @@ func TestCloseNodeWorktreeByAttribution(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	e, err := svc.EnsureNodeWorktree(ctx, EnsureNodeWorktreeInput{RootID: root.ID, TaskID: detail.Task.ID, NodeRunID: "nr-1"})
+	e, err := svc.EnsureNodeWorktree(ctx, EnsureNodeWorktreeInput{RootID: root.ID, TaskID: detail.Task.ID, RunflowNodeID: "nr-1"})
 	if err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
 	path := e.Path
-	closed, err := svc.CloseNodeWorktree(ctx, CloseNodeWorktreeInput{RootID: root.ID, TaskID: detail.Task.ID, NodeRunID: "nr-1"})
+	closed, err := svc.CloseNodeWorktree(ctx, CloseNodeWorktreeInput{RootID: root.ID, TaskID: detail.Task.ID, RunflowNodeID: "nr-1"})
 	if err != nil {
 		t.Fatalf("Close: %v", err)
 	}
@@ -106,7 +106,7 @@ func TestCloseNodeWorktreeByAttribution(t *testing.T) {
 		t.Fatalf("plain close must keep dir: %v", statErr)
 	}
 	// 幂等再关
-	again, err := svc.CloseNodeWorktree(ctx, CloseNodeWorktreeInput{RootID: root.ID, TaskID: detail.Task.ID, NodeRunID: "nr-1"})
+	again, err := svc.CloseNodeWorktree(ctx, CloseNodeWorktreeInput{RootID: root.ID, TaskID: detail.Task.ID, RunflowNodeID: "nr-1"})
 	if err != nil {
 		t.Fatalf("Close idempotent: %v", err)
 	}
@@ -125,14 +125,14 @@ func TestCloseNodeWorktreeRefusesWhenNeedsUser(t *testing.T) {
 	detail, _ := svc.CreateTask(ctx, CreateTaskInput{RootID: root.ID, Input: "x"})
 	store, _ := svc.taskStore(root.ID)
 	_ = store
-	e, err := svc.EnsureNodeWorktree(ctx, EnsureNodeWorktreeInput{RootID: root.ID, TaskID: detail.Task.ID, NodeRunID: "nr-1"})
+	e, err := svc.EnsureNodeWorktree(ctx, EnsureNodeWorktreeInput{RootID: root.ID, TaskID: detail.Task.ID, RunflowNodeID: "nr-1"})
 	if err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
 	if _, err := store.UpdateWorktreeEntryState(ctx, detail.Task.ID, e.WorktreeID, WorktreeStateNeedsUser, "", []string{"a.txt"}, "conflict"); err != nil {
 		t.Fatalf("mark needs_user: %v", err)
 	}
-	if _, err := svc.CloseNodeWorktree(ctx, CloseNodeWorktreeInput{RootID: root.ID, TaskID: detail.Task.ID, NodeRunID: "nr-1", RemoveDir: true}); err == nil {
+	if _, err := svc.CloseNodeWorktree(ctx, CloseNodeWorktreeInput{RootID: root.ID, TaskID: detail.Task.ID, RunflowNodeID: "nr-1", RemoveDir: true}); err == nil {
 		t.Fatal("closing a needs_user worktree must be refused (would lose work)")
 	}
 	// 目录还在、状态未变

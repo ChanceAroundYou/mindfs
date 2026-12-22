@@ -12,7 +12,7 @@ func TestRouterFinishWorktreeToolRecordsWriteModes(t *testing.T) {
 	env := &routerToolEnv{
 		brief: &SituationBrief{Task: RouterBriefTask{
 			ID:              "task-1",
-			Status:          StatusWaitingUser,
+			Status:          StatusPending,
 			CreateWorktree:  true,
 			WorktreePresent: true,
 		}},

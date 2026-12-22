@@ -9,7 +9,10 @@ import (
 	"time"
 )
 
-func (s *Service) UpdateTaskAuxFlags(ctx context.Context, rootID, taskID string, patch TaskAuxFlagsPatch, eventType string) (TaskDetail, error) {
+// UpdateTaskLastError 写任务的唯一错误字段并广播 task.updated（G-WTQ：原
+// UpdateTaskAuxFlags 的 SessionError 通道折叠进 last_error）。空串 = 清除。
+// 提问徽标不再经此路：ask 状态的真值源是 pending_asks，事件层不再写 aux 旗。
+func (s *Service) UpdateTaskLastError(ctx context.Context, rootID, taskID, lastError string) (TaskDetail, error) {
 	store, err := s.taskStore(rootID)
 	if err != nil {
 		return TaskDetail{}, err
@@ -18,20 +21,8 @@ func (s *Service) UpdateTaskAuxFlags(ctx context.Context, rootID, taskID string,
 	if err != nil {
 		return TaskDetail{}, err
 	}
-	if isTerminalStatus(task.Status) && patch.AskUserWaiting != nil && *patch.AskUserWaiting {
-		return store.GetDetail(ctx, task.ID)
-	}
-	if err := store.UpdateTaskAuxFlags(ctx, task.ID, patch); err != nil {
+	if err := store.UpdateTaskLastError(ctx, task.ID, lastError); err != nil {
 		return TaskDetail{}, err
-	}
-	if strings.TrimSpace(eventType) != "" {
-		_ = store.AddEvent(ctx, TaskEvent{
-			ID:        newID("event"),
-			TaskID:    task.ID,
-			Type:      strings.TrimSpace(eventType),
-			Payload:   eventPayload(map[string]any{"aux_flags": patchPayload(patch)}),
-			CreatedAt: time.Now().UTC(),
-		})
 	}
 	detail, err := store.GetDetail(ctx, task.ID)
 	if err == nil && s.Runner != nil {
@@ -67,26 +58,6 @@ func (s *Service) NotifyTaskCardChanged(ctx context.Context, rootID, taskID stri
 		return
 	}
 	s.Runner.TaskUpdated(rootID, detail)
-}
-
-func patchPayload(patch TaskAuxFlagsPatch) map[string]any {
-	out := map[string]any{}
-	if patch.AskUserWaiting != nil {
-		out["ask_user_waiting"] = *patch.AskUserWaiting
-	}
-	if patch.HasPlan != nil {
-		out["has_plan"] = *patch.HasPlan
-	}
-	if patch.HasTodos != nil {
-		out["has_todos"] = *patch.HasTodos
-	}
-	if patch.HasTask != nil {
-		out["has_task"] = *patch.HasTask
-	}
-	if patch.SessionError != nil {
-		out["session_error"] = strings.TrimSpace(*patch.SessionError)
-	}
-	return out
 }
 
 // setTaskStatus 改任务状态（Pause/Resume/Cancel/Fail 共用）。
@@ -162,8 +133,6 @@ func terminalResultSummary(status, reason, existing string) string {
 	switch status {
 	case StatusSuccess:
 		return "任务已完成"
-	case StatusFail:
-		return "任务失败"
 	case StatusCancelled:
 		return "任务已取消"
 	default:
@@ -171,7 +140,7 @@ func terminalResultSummary(status, reason, existing string) string {
 	}
 }
 
-// recordTaskError 把一条错误写到任务的 aux_flags.session_error 上并广播。
+// recordTaskError 把一条错误写到任务的 last_error 上并广播（G-WTQ：原 aux_flags.session_error 通道）。
 func (s *Service) recordTaskError(ctx context.Context, store *TaskStore, task Task, message string) error {
 	message = strings.TrimSpace(message)
 	if message == "" {
@@ -181,7 +150,7 @@ func (s *Service) recordTaskError(ctx context.Context, store *TaskStore, task Ta
 	if err != nil {
 		return err
 	}
-	current.AuxFlags.SessionError = message
+	current.LastError = message
 	current.UpdatedAt = time.Now().UTC()
 	if err := store.UpdateTask(ctx, current); err != nil {
 		return err

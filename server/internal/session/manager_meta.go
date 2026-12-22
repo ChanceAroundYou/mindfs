@@ -113,7 +113,7 @@ func sessionMetaUpsertArgs(session *Session) ([]any, error) {
 		boolToSQLiteInt(session.Aux.HasPlan),
 		boolToSQLiteInt(session.Aux.HasTodos),
 		boolToSQLiteInt(session.Aux.HasTask),
-		strings.TrimSpace(session.Aux.SessionError),
+		strings.TrimSpace(session.Aux.LastError),
 		session.LastContextWindow.TotalTokens,
 		session.LastContextWindow.ModelContextWindow,
 		archivedAt,
@@ -158,7 +158,7 @@ func scanSessionMetaRow(scanner rowScanner, extra ...any) (*Session, error) {
 		auxHasPlan          int
 		auxHasTodos         int
 		auxHasTask          int
-		auxSessionError     string
+		auxLastError        string
 		contextTotalTokens  int
 		contextModelWindow  int
 		archivedAtRaw       sql.NullString
@@ -185,7 +185,7 @@ func scanSessionMetaRow(scanner rowScanner, extra ...any) (*Session, error) {
 		&auxHasPlan,
 		&auxHasTodos,
 		&auxHasTask,
-		&auxSessionError,
+		&auxLastError,
 		&contextTotalTokens,
 		&contextModelWindow,
 		&archivedAtRaw,
@@ -210,12 +210,12 @@ func scanSessionMetaRow(scanner rowScanner, extra ...any) (*Session, error) {
 		Exchanges:        []Exchange{},
 		RelatedFiles:     []RelatedFile{},
 		Aux: SessionAuxFlags{
-			AskUserWaiting: auxAskUserWaiting != 0,
+			AskUserWaiting:  auxAskUserWaiting != 0,
 			ApprovalWaiting: auxApprovalWaiting != 0,
-			HasPlan:        auxHasPlan != 0,
-			HasTodos:       auxHasTodos != 0,
-			HasTask:        auxHasTask != 0,
-			SessionError:   strings.TrimSpace(auxSessionError),
+			HasPlan:         auxHasPlan != 0,
+			HasTodos:        auxHasTodos != 0,
+			HasTask:         auxHasTask != 0,
+			LastError:       strings.TrimSpace(auxLastError),
 		},
 		LastContextWindow: agenttypes.ContextWindow{
 			TotalTokens:        contextTotalTokens,

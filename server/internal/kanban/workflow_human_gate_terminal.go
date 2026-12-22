@@ -24,13 +24,13 @@ func workflowNodeIsTerminal(graph WorkflowDefinition, nodeID string) bool {
 // autoPassTerminalGate commits the fresh-terminal-gate transition. It writes no
 // gate activity: a card whose only buttons lead nowhere is exactly what the
 // user asked to remove.
-func (s *Service) autoPassTerminalGate(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode) (bool, error) {
+func (s *Service) autoPassTerminalGate(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode) (bool, error) {
 	prompt, _ := node.Params["prompt"].(string)
-	nr := workflowAttemptNodeRun(run, node)
-	nr.Status = NodeRunSuccess
+	nr := workflowTopLevelNode(run, node)
+	nr.Status = RunflowNodeSuccess
 	nr.Output = map[string]any{"prompt": prompt, "auto_approved": true}
 	if _, _, err := store.CommitWorkflowNodeTransition(ctx, run, WorkflowNodeTransition{
-		NodeRun:      nr,
+		RunflowNode:  nr,
 		EventType:    WorkflowEventNodeSucceeded,
 		EventPayload: map[string]any{"auto_approved": true},
 	}); err != nil {
@@ -40,13 +40,13 @@ func (s *Service) autoPassTerminalGate(ctx context.Context, store *TaskStore, ru
 }
 
 // hasParkedTerminalHumanGate 供启动对账判断「这次重启要不要唤醒 driver」。
-func hasParkedTerminalHumanGate(run *WorkflowRun) bool {
+func hasParkedTerminalHumanGate(run *Runflow) bool {
 	if run == nil {
 		return false
 	}
 	for _, node := range run.Graph.Nodes {
 		if node.Kind == NodeKindHumanGate && workflowNodeIsTerminal(run.Graph, node.ID) &&
-			run.NodeStates[node.ID] == NodeRunWaitingUser {
+			run.NodeStates[node.ID] == RunflowNodePending {
 			return true
 		}
 	}
@@ -54,17 +54,18 @@ func hasParkedTerminalHumanGate(run *WorkflowRun) bool {
 }
 
 // healParkedTerminalGates releases a legacy terminal gate that is still parked
-// in waiting_user. It runs before EngineReadyNodes: a waiting row is invisible
-// to the engine, so without this scan the card would wait forever.
-func (s *Service) healParkedTerminalGates(ctx context.Context, store *TaskStore, run *WorkflowRun) (bool, error) {
+// in pending (awaiting approval). It runs before EngineReadyNodes: a pending row
+// without a park marker is invisible to the engine, so without this scan the
+// card would wait forever.
+func (s *Service) healParkedTerminalGates(ctx context.Context, store *TaskStore, run *Runflow) (bool, error) {
 	for _, node := range run.Graph.Nodes {
 		if node.Kind != NodeKindHumanGate || !workflowNodeIsTerminal(run.Graph, node.ID) {
 			continue
 		}
-		if run.NodeStates[node.ID] != NodeRunWaitingUser {
+		if run.NodeStates[node.ID] != RunflowNodePending {
 			continue
 		}
-		nr, err := store.WorkflowNodeRunByKey(ctx, run.ID, node.ID, "", 0, 1)
+		nr, err := store.RunflowNodeByKey(ctx, run.ID, node.ID, "", 0)
 		if err != nil {
 			return false, err
 		}
@@ -75,12 +76,8 @@ func (s *Service) healParkedTerminalGates(ctx context.Context, store *TaskStore,
 		if !changed {
 			return false, nil
 		}
-		if gate, gateErr := NewActivityStore(store.db).Get(ctx, "wf:"+nr.ID+":human_waiting"); gateErr == nil {
-			s.broadcastWorkflowActivity(ctx, store, gate, false, map[string]any{
-				"status":       gate.Status,
-				"payload_json": gate.PayloadJSON,
-			})
-		}
+		// 自愈没有用户决定，卡片只推任务更新；活动流已退役，不再回读历史 gate 卡。
+		s.broadcastTask(ctx, store, run.TaskID)
 		return true, nil
 	}
 	return false, nil

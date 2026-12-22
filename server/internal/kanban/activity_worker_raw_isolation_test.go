@@ -6,11 +6,14 @@ import (
 	"testing"
 )
 
-// 批次 2（Scope: G-WP）：Router 的收尾转述是任务流唯一的展示来源。
+// 批次 2（Scope: G-WP）：Router 的收尾转述是任务卡片唯一的展示来源。
 // 结算写的兜底不能被旧摘要遮住；Router 已经转述时，结算也不能覆盖它。
+//
+// task_activities 退役后（计划 §7.4），「接管」发生在任务层：purpose=summary
+// 无条件写 result_summary，旧库残留的占位行不再被改写 —— 它也不再展示。
 
-// Router 的 purpose=summary 发言接管占位行：清掉结算/旧路径留下的摘要，
-// 终态展示回落到 Router 的正文。
+// Router 的 purpose=summary 发言接管任务摘要：清掉结算/旧路径留下的摘要，
+// 卡片展示回落到 Router 的正文。
 func TestRouteSummarySayClearsStaleSummary(t *testing.T) {
 	ctx := context.Background()
 	f := newCoordinateFixture(t, RouterModeCoordinate)
@@ -39,18 +42,17 @@ func TestRouteSummarySayClearsStaleSummary(t *testing.T) {
 		t.Fatalf("applyRouteSay: %v", err)
 	}
 
-	stored, err := activities.Get(ctx, act.ID)
-	must(t, err, "Get activity")
-	if stored.Body != action.Body {
-		t.Fatalf("body = %q, want Router relay", stored.Body)
-	}
-	if stored.Summary != "" {
-		t.Fatalf("summary = %q, want cleared so the Router body is displayed", stored.Summary)
-	}
 	loaded, err := f.store.GetTask(ctx, "task-1")
 	must(t, err, "GetTask after")
 	if loaded.ResultSummary != action.Body {
 		t.Fatalf("task result summary = %q, want Router relay", loaded.ResultSummary)
+	}
+	// 不再写第二份历史：决策不落行，旧库残留行也不被改写。
+	assertNoDecisionReplyRows(t, f.store, "task-1", decision.ID)
+	stored, err := activities.Get(ctx, act.ID)
+	must(t, err, "Get stale activity")
+	if stored.Body != "" || stored.Summary != relayPendingNotice {
+		t.Fatalf("stale row was rewritten: body=%q summary=%q", stored.Body, stored.Summary)
 	}
 }
 

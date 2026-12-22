@@ -26,7 +26,7 @@ func TestManagerUpdateSessionAuxFlagsRoundTrip(t *testing.T) {
 		HasPlan:        boolPtr(true),
 		HasTodos:       boolPtr(true),
 		HasTask:        boolPtr(true),
-		SessionError:   &msg,
+		LastError:      &msg,
 	}); err != nil {
 		t.Fatalf("update aux flags: %v", err)
 	}
@@ -38,8 +38,8 @@ func TestManagerUpdateSessionAuxFlagsRoundTrip(t *testing.T) {
 	if !got.Aux.AskUserWaiting || !got.Aux.HasPlan || !got.Aux.HasTodos || !got.Aux.HasTask {
 		t.Fatalf("aux bools = %+v, want all true", got.Aux)
 	}
-	if got.Aux.SessionError != msg {
-		t.Fatalf("session error = %q, want %q", got.Aux.SessionError, msg)
+	if got.Aux.LastError != msg {
+		t.Fatalf("last error = %q, want %q", got.Aux.LastError, msg)
 	}
 
 	// 空 patch 是 no-op，不报错也不改。
@@ -55,7 +55,7 @@ func TestManagerUpdateSessionAuxFlagsRoundTrip(t *testing.T) {
 		HasPlan:        &no,
 		HasTodos:       &no,
 		HasTask:        &no,
-		SessionError:   &empty,
+		LastError:      &empty,
 	}); err != nil {
 		t.Fatalf("clear aux flags: %v", err)
 	}

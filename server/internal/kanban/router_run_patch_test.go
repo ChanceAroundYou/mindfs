@@ -172,7 +172,7 @@ func TestPatchRunUsesEventBoundRun(t *testing.T) {
 	}
 }
 
-func TestPatchWorkflowRunForRouterAppliesFutureNodeUpdate(t *testing.T) {
+func TestPatchRunflowForRouterAppliesFutureNodeUpdate(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, "task-patch-apply", "run-patch-apply", twoAgentGraph())
 	patch := WorkflowPatch{BaseRevision: "1", Operations: []WorkflowPatchOperation{
@@ -181,10 +181,10 @@ func TestPatchWorkflowRunForRouterAppliesFutureNodeUpdate(t *testing.T) {
 			Params: map[string]any{"prompt": "直接改掉"},
 		}},
 	}}
-	if err := svc.PatchWorkflowRunForRouter(ctx, root.ID, run.TaskID, run.ID, 1, patch, "直接改"); err != nil {
-		t.Fatalf("PatchWorkflowRunForRouter: %v", err)
+	if err := svc.PatchRunflowForRouter(ctx, root.ID, run.TaskID, run.ID, 1, patch, "直接改"); err != nil {
+		t.Fatalf("PatchRunflowForRouter: %v", err)
 	}
-	fresh, err := store.WorkflowRunByID(ctx, run.ID)
+	fresh, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}
@@ -200,7 +200,7 @@ func TestPatchWorkflowRunForRouterAppliesFutureNodeUpdate(t *testing.T) {
 	}
 }
 
-func TestPatchWorkflowRunForRouterRejectsFrozenNode(t *testing.T) {
+func TestPatchRunflowForRouterRejectsFrozenNode(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, "task-patch-frozen-apply", "run-patch-frozen-apply", twoAgentGraph())
 	startWorkflowAgentNode(t, store, run.ID, "execute", "session-frozen-apply")
@@ -209,11 +209,11 @@ func TestPatchWorkflowRunForRouterRejectsFrozenNode(t *testing.T) {
 			ID: "execute", Name: "execute", Kind: NodeKindAgent, Params: map[string]any{"prompt": "改历史"},
 		}},
 	}}
-	err := svc.PatchWorkflowRunForRouter(ctx, root.ID, run.TaskID, run.ID, 1, patch, "改历史")
+	err := svc.PatchRunflowForRouter(ctx, root.ID, run.TaskID, run.ID, 1, patch, "改历史")
 	if err == nil || !strings.Contains(err.Error(), "frozen") {
 		t.Fatalf("err=%v want frozen", err)
 	}
-	fresh, err := store.WorkflowRunByID(ctx, run.ID)
+	fresh, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}
@@ -222,7 +222,7 @@ func TestPatchWorkflowRunForRouterRejectsFrozenNode(t *testing.T) {
 	}
 }
 
-func TestPatchWorkflowRunForRouterLoopInnerAdd(t *testing.T) {
+func TestPatchRunflowForRouterLoopInnerAdd(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, "task-patch-loop", "run-patch-loop", loopPatchBase())
 	patch := WorkflowPatch{BaseRevision: "1", Operations: []WorkflowPatchOperation{
@@ -231,10 +231,10 @@ func TestPatchWorkflowRunForRouterLoopInnerAdd(t *testing.T) {
 		}},
 		{ID: "e1", Op: "add_edge", ParentID: "loop1", Edge: &WorkflowEdge{From: "ia", To: "ic"}},
 	}}
-	if err := svc.PatchWorkflowRunForRouter(ctx, root.ID, run.TaskID, run.ID, 1, patch, "加内部节点"); err != nil {
-		t.Fatalf("PatchWorkflowRunForRouter: %v", err)
+	if err := svc.PatchRunflowForRouter(ctx, root.ID, run.TaskID, run.ID, 1, patch, "加内部节点"); err != nil {
+		t.Fatalf("PatchRunflowForRouter: %v", err)
 	}
-	fresh, err := store.WorkflowRunByID(ctx, run.ID)
+	fresh, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}
@@ -251,7 +251,7 @@ func TestPatchWorkflowRunForRouterLoopInnerAdd(t *testing.T) {
 	}
 }
 
-func TestPatchWorkflowRunForRouterReplaySatisfiedIsSuccess(t *testing.T) {
+func TestPatchRunflowForRouterReplaySatisfiedIsSuccess(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, "task-patch-replay", "run-patch-replay", twoAgentGraph())
 	patch := WorkflowPatch{BaseRevision: "1", Operations: []WorkflowPatchOperation{
@@ -259,22 +259,36 @@ func TestPatchWorkflowRunForRouterReplaySatisfiedIsSuccess(t *testing.T) {
 			ID: "verify", Name: "verify", Kind: NodeKindAgent, Params: map[string]any{"prompt": "幂等"},
 		}},
 	}}
-	if err := svc.PatchWorkflowRunForRouter(ctx, root.ID, run.TaskID, run.ID, 1, patch, "第一次"); err != nil {
+	if err := svc.PatchRunflowForRouter(ctx, root.ID, run.TaskID, run.ID, 1, patch, "第一次"); err != nil {
 		t.Fatalf("first apply: %v", err)
 	}
-	if err := svc.PatchWorkflowRunForRouter(ctx, root.ID, run.TaskID, run.ID, 1, patch, "重放"); err != nil {
+	if err := svc.WaitRunflowIdle(ctx, root.ID, run.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	before, err := store.RunflowByID(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 首次补丁也唤醒调度，调度可能独立推进版本。仅比较两次调度稳定后的快照。
+	if before.Revision <= run.Revision || !WorkflowPatchSatisfied(before.Graph, patch) {
+		t.Fatalf("first patch not persisted: revision=%d", before.Revision)
+	}
+	if err := svc.PatchRunflowForRouter(ctx, root.ID, run.TaskID, run.ID, 1, patch, "重放"); err != nil {
 		t.Fatalf("replay: %v", err)
 	}
-	fresh, err := store.WorkflowRunByID(ctx, run.ID)
+	if err := svc.WaitRunflowIdle(ctx, root.ID, run.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}
-	if fresh.Revision != 2 {
-		t.Fatalf("revision=%d want 2 (replay must not write again)", fresh.Revision)
+	if fresh.Revision != before.Revision || !WorkflowPatchSatisfied(fresh.Graph, patch) {
+		t.Fatalf("replay changed run: revision %d -> %d", before.Revision, fresh.Revision)
 	}
 }
 
-func TestPatchWorkflowRunForRouterConflictWhenUnsatisfied(t *testing.T) {
+func TestPatchRunflowForRouterConflictWhenUnsatisfied(t *testing.T) {
 	ctx := context.Background()
 	_, svc, run, root := newWorkflowCommentFixture(t, "task-patch-conflict", "run-patch-conflict", twoAgentGraph())
 	patch := WorkflowPatch{BaseRevision: "999", Operations: []WorkflowPatchOperation{
@@ -282,13 +296,13 @@ func TestPatchWorkflowRunForRouterConflictWhenUnsatisfied(t *testing.T) {
 			ID: "verify", Name: "verify", Kind: NodeKindAgent, Params: map[string]any{"prompt": "stale"},
 		}},
 	}}
-	err := svc.PatchWorkflowRunForRouter(ctx, root.ID, run.TaskID, run.ID, 999, patch, "过期")
+	err := svc.PatchRunflowForRouter(ctx, root.ID, run.TaskID, run.ID, 999, patch, "过期")
 	if !errors.Is(err, ErrRunConflict) {
 		t.Fatalf("err=%v want ErrRunConflict", err)
 	}
 }
 
-func TestPatchWorkflowRunForRouterWakesDriverForAddedNode(t *testing.T) {
+func TestPatchRunflowForRouterWakesDriverForAddedNode(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, "task-patch-wake", "run-patch-wake", twoAgentGraph())
 	runner := &scriptedWorkflowNodeRunner{outcomes: []WorkflowNodeResult{
@@ -301,10 +315,10 @@ func TestPatchWorkflowRunForRouterWakesDriverForAddedNode(t *testing.T) {
 		}},
 		{ID: "e1", Op: "add_edge", Edge: &WorkflowEdge{From: "execute", To: "more"}},
 	}}
-	if err := svc.PatchWorkflowRunForRouter(ctx, root.ID, run.TaskID, run.ID, 1, patch, "加节点"); err != nil {
-		t.Fatalf("PatchWorkflowRunForRouter: %v", err)
+	if err := svc.PatchRunflowForRouter(ctx, root.ID, run.TaskID, run.ID, 1, patch, "加节点"); err != nil {
+		t.Fatalf("PatchRunflowForRouter: %v", err)
 	}
-	if err := svc.WaitWorkflowRunIdle(ctx, root.ID, run.TaskID); err != nil {
+	if err := svc.WaitRunflowIdle(ctx, root.ID, run.TaskID); err != nil {
 		t.Fatalf("wait idle: %v", err)
 	}
 	ran := false
@@ -316,7 +330,7 @@ func TestPatchWorkflowRunForRouterWakesDriverForAddedNode(t *testing.T) {
 	if !ran {
 		t.Fatalf("added node more was never scheduled; execs=%+v", runner.execs)
 	}
-	runs, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	runs, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		t.Fatalf("node runs: %v", err)
 	}

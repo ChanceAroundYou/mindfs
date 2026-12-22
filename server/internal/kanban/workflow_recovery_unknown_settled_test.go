@@ -12,7 +12,7 @@ import (
 
 // markWorkflowWorkspaceWrote 模拟节点已经把副作用写进工作树：只有出现这种证据，
 // 重启对账才必须停在 unknown，而不是按「无写入」自动重排。
-func markWorkflowWorkspaceWrote(t *testing.T, root fs.RootInfo, nr NodeRun) {
+func markWorkflowWorkspaceWrote(t *testing.T, root fs.RootInfo, nr RunflowNode) {
 	t.Helper()
 	path := filepath.Join(root.RootPath, "agent-side-effect.txt")
 	if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
@@ -36,7 +36,7 @@ func TestStartupReconcileEmitsForExplicitRun(t *testing.T) {
 		Nodes: []WorkflowNode{{ID: "plan", Kind: NodeKindAgent, Params: map[string]any{"prompt": "规划"}}},
 	})
 	if _, err := store.db.ExecContext(ctx,
-		`UPDATE workflow_runs SET triggered_by = ? WHERE id = ?`, WorkflowTriggeredByUser, run.ID); err != nil {
+		`UPDATE runflows SET triggered_by = ? WHERE id = ?`, WorkflowTriggeredByUser, run.ID); err != nil {
 		t.Fatalf("set triggered_by: %v", err)
 	}
 	userAct := &TaskActivity{
@@ -70,7 +70,7 @@ func TestStartupReconcileEmitsForExplicitRun(t *testing.T) {
 	}
 }
 
-// 启动对账把 NodeRun 标成 unknown 时，NodeStates 从来没被写过（投影只在节点
+// 启动对账把 RunflowNode 标成 unknown 时，NodeStates 从来没被写过（投影只在节点
 // 终态时写）。#86 因此同时坏了三件事：
 //  1. 时间线 0 个节点（空投影）；
 //  2. 挂在这一轮上的回复活动永远 running（转圈不停）；
@@ -96,16 +96,16 @@ func TestStartupRecoveryUnknownWritesProjectionAndSettlesReply(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RecoverOnStartupForRoot: %v", err)
 	}
-	if len(plan.UnknownIDs) != 1 || plan.UnknownIDs[0] != nr.ID {
-		t.Fatalf("unknown ids = %v, want [%s]", plan.UnknownIDs, nr.ID)
+	if len(plan.UnknownTaskIDs) != 1 || plan.UnknownTaskIDs[0] != nr.ID {
+		t.Fatalf("unknown ids = %v, want [%s]", plan.UnknownTaskIDs, nr.ID)
 	}
 
-	reloaded, err := store.WorkflowRunByID(ctx, run.ID)
+	reloaded, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
-	if got := reloaded.NodeStates["execute"]; got != NodeRunUnknown {
-		t.Fatalf("node projection = %q, want %q（否则时间线永远是 0 个节点）", got, NodeRunUnknown)
+	if got := reloaded.NodeStates["execute"]; got != RunflowNodePending {
+		t.Fatalf("node projection = %q, want %q（否则时间线永远是 0 个节点）", got, RunflowNodePending)
 	}
 
 	activity, err := acts.Get(ctx, "act-ghost")
@@ -138,7 +138,7 @@ func TestStartupRecoveryUnknownUnblocksRouterTurn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if task.Status != StatusWaitingUser {
+	if task.Status != StatusPending {
 		t.Fatalf("task status = %q, want waiting_user", task.Status)
 	}
 	brief := briefFor(t, store, task.ID)
@@ -161,10 +161,10 @@ func TestStartupRecoveryRequeueKeepsReplyRunning(t *testing.T) {
 		Edges: []WorkflowEdge{{From: "execute", To: "verify"}},
 	})
 	// execute 已经跑完，verify 只是排了队（还没发出去）：重启后重排，这一轮继续。
-	commitTestNodeStatus(t, store, run.ID, "execute", NodeRunSuccess)
-	queued := NodeRun{ID: workflowNodeRunID(run.ID, "verify", "", 0, 1), RunID: run.ID, NodeID: "verify", Attempt: 1, Status: NodeRunQueued}
-	if _, won, err := store.ClaimWorkflowNodeRun(ctx, queued); err != nil || !won {
-		t.Fatalf("ClaimWorkflowNodeRun(verify) won=%v err=%v", won, err)
+	commitTestNodeStatus(t, store, run.ID, "execute", RunflowNodeSuccess)
+	queued := RunflowNode{ID: runflowNodeID(run.ID, "verify", "", 0), RunID: run.ID, NodeID: "verify", Status: RunflowNodePending}
+	if _, won, err := store.ClaimRunflowNode(ctx, queued); err != nil || !won {
+		t.Fatalf("ClaimRunflowNode(verify) won=%v err=%v", won, err)
 	}
 	acts := NewActivityStore(store.db)
 	if err := acts.Insert(ctx, &TaskActivity{
@@ -198,11 +198,11 @@ func TestRecoveredUnknownNodeRecheckBacksOffWithoutReplay(t *testing.T) {
 	if _, err := svc.RecoverOnStartupForRoot(ctx, root.ID, fakeSessionProbe{found: true, resumable: false}); err != nil {
 		t.Fatalf("RecoverOnStartupForRoot: %v", err)
 	}
-	fresh, err := store.WorkflowNodeRunByID(ctx, nr.ID)
+	fresh, err := store.RunflowNodeByID(ctx, nr.ID)
 	if err != nil {
-		t.Fatalf("WorkflowNodeRunByID: %v", err)
+		t.Fatalf("RunflowNodeByID: %v", err)
 	}
-	if fresh.Status != NodeRunUnknown {
+	if fresh.Status != RunflowNodePending {
 		t.Fatalf("node run status = %q, want unknown", fresh.Status)
 	}
 
@@ -218,16 +218,16 @@ func TestRecoveredUnknownNodeRecheckBacksOffWithoutReplay(t *testing.T) {
 	}
 	assertStillUnknown := func(s *TaskStore) {
 		t.Helper()
-		rows, err := s.ListWorkflowNodeRuns(ctx, run.ID)
+		rows, err := s.ListRunflowNodes(ctx, run.ID)
 		if err != nil {
-			t.Fatalf("ListWorkflowNodeRuns: %v", err)
+			t.Fatalf("ListRunflowNodes: %v", err)
 		}
-		if len(rows) != 1 || rows[0].Status != NodeRunUnknown {
+		if len(rows) != 1 || rows[0].Status != RunflowNodePending {
 			t.Fatalf("自动核查不得重放/新增节点：%+v", rows)
 		}
 	}
 
-	if err := svc.recheckRecoveredWorkflowRuns(ctx, root.ID, now); err != nil {
+	if err := svc.recheckRecoveredRunflows(ctx, root.ID, now); err != nil {
 		t.Fatalf("recheck: %v", err)
 	}
 	if got := attempts(store); got != 1 {
@@ -235,14 +235,14 @@ func TestRecoveredUnknownNodeRecheckBacksOffWithoutReplay(t *testing.T) {
 	}
 	assertStillUnknown(store)
 
-	if err := svc.recheckRecoveredWorkflowRuns(ctx, root.ID, now.Add(time.Minute)); err != nil {
+	if err := svc.recheckRecoveredRunflows(ctx, root.ID, now.Add(time.Minute)); err != nil {
 		t.Fatalf("recheck inside window: %v", err)
 	}
 	if got := attempts(store); got != 1 {
 		t.Fatalf("attempts inside the first window = %d, want 1 (backoff)", got)
 	}
 
-	if err := svc.recheckRecoveredWorkflowRuns(ctx, root.ID, now.Add(6*time.Minute)); err != nil {
+	if err := svc.recheckRecoveredRunflows(ctx, root.ID, now.Add(6*time.Minute)); err != nil {
 		t.Fatalf("recheck at next-check: %v", err)
 	}
 	if got := attempts(store); got != 2 {
@@ -257,7 +257,7 @@ func TestRecoveredUnknownNodeRecheckBacksOffWithoutReplay(t *testing.T) {
 		t.Fatalf("restart task store: %v", err)
 	}
 	t.Cleanup(func() { _ = store2.Close() })
-	if err := svc2.recheckRecoveredWorkflowRuns(ctx, root.ID, now.Add(7*time.Minute)); err != nil {
+	if err := svc2.recheckRecoveredRunflows(ctx, root.ID, now.Add(7*time.Minute)); err != nil {
 		t.Fatalf("recheck after restart: %v", err)
 	}
 	if got := attempts(store2); got != 2 {

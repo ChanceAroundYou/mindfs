@@ -3,6 +3,8 @@ package kanban
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -14,8 +16,8 @@ import (
 // commit 哪些文件是成品、哪些是半成品，只有 agent 知道 —— wt-finish.sh 也是这个分工
 // （它把 commit 交给 agent 自己，只把「拆 worktree / 删分支」留给自己做）。
 //
-// 对话模型下这就是**一轮普通回合**：不追加任何阶段，也不写 StageRun。回合成功
-// （末尾出现完成标记）之后由服务端钩子接着调清场。
+// 对话模型下这就是**一轮普通回合**：不追加任何阶段，也不写 StageRun。是否收尾
+// 完成只按 Git 事实和注册表归属判断，不依赖固定文本标记。
 
 // finishTurnPromptTemplate 是收尾回合给 agent 的指令。
 //
@@ -58,7 +60,7 @@ const finishTurnPromptTemplate = `这一轮是 worktree 收尾：把本 worktree
 
 遇到下列情况**停下来问用户**，不要自己拍板：
 - 合并撞上冲突（CONFLICT / MERGE_HEAD 仍存在）：说明哪些文件冲突、你倾向怎么合，
-  然后直接结束这一轮，不要输出完成标记。用户会在 mindfs 里看到并处理。
+  然后直接结束这一轮。用户会在 mindfs 里看到并处理。
 - 主 checkout 有未提交改动，**而且和本分支要合的东西有重叠**：合并会覆盖它，
   先报给用户。
   不重叠时（典型：别人留下的未跟踪文件，分支根本不碰那些路径）**照常合** ——
@@ -67,14 +69,7 @@ const finishTurnPromptTemplate = `这一轮是 worktree 收尾：把本 worktree
 - 不确定某个改动该不该进仓库、或者提交信息拿不准：问，不要猜。
 
 顺利做完（或者本来就没什么可提交、且已经在主干里了）之后，报告你实际做了什么
-（提交了哪些文件、合并到哪个提交），最后单独一行输出 ` + "`" + finishTurnDoneMarker + "`" + `。`
-
-// finishTurnDoneMarker 是收尾回合的完成标记。
-//
-// 为什么还需要标记，而不是「回合没报错就算成功」：agent 撞上冲突时是被要求
-// **停下来问人**的，那一轮同样会正常结束、err 为 nil。没有标记的话服务端会把
-// 一次中途停下的收尾当成成功，直接去拆目录、删分支 —— 而活还没合进去。
-const finishTurnDoneMarker = "[WORKTREE-FINISH-DONE]"
+（提交了哪些文件、合并到哪个提交）。`
 
 // BeginFinishInput 是一次「发起收尾」的请求。
 type BeginFinishInput struct {
@@ -85,31 +80,38 @@ type BeginFinishInput struct {
 // BeginFinishWorktree 给任务发起一轮收尾回合（普通对话，不追加阶段）。
 //
 // 与 FinishTaskWorktree 的分工：那个是**清场**（合并 → 拆目录 → 删分支 → 清归属），
-// 不碰未提交的活；这个是**发起**收尾流程 —— 让 agent 先把活提交合并掉，这一轮成功
-// 之后由服务端钩子接着调清场。
-//
-// 拒绝的情形都返回 error，不静默改状态：
-//   - 已在收尾中 → 不并发起第二轮
-//   - 任务正在执行中 → 收尾回合会和正在跑的那一轮抢同一个 worktree
-//   - 没有 worktree / worktree 目录已失效 → 无从收尾
-//   - 没有直连执行端口 → 起不了回合，显式失败而不是留一个永远不动的「收尾中」
+// 不碰未提交的活；这个是**发起**收尾流程 —— 复用最后一个相关执行节点的会话，让
+// 同一个 agent 接着把活提交合并掉。收尾不创建新的 Runflow / RunflowNode，也不依赖固定
+// 文本标记：是否完成由 Git 事实和注册表归属决定。
 func (s *Service) BeginFinishWorktree(ctx context.Context, in BeginFinishInput) (TaskDetail, error) {
 	store, task, err := s.loadForMove(ctx, in.RootID, in.TaskID)
 	if err != nil {
 		return TaskDetail{}, err
 	}
 	if !task.CreateWorktree {
-		return TaskDetail{}, errors.New("该任务没有 worktree")
+		return TaskDetail{}, ErrWorktreeAbsent
 	}
-	// 判据是「目录还在不在」而不是「字段空不空」：worktree 被手工删掉后字段仍非空，
-	// 但那种情况没有可拆的目录，也没有能合并的分支（该点的是重建）。
-	if p := strings.TrimSpace(task.WorktreePath); p == "" || !worktreeDirUsable(p) {
-		return TaskDetail{}, errors.New("该任务的 worktree 已不存在，请先重建")
+	worktreePath, branch, _, err := resolveTaskWorktreeTarget(ctx, store, task)
+	if err != nil {
+		return TaskDetail{}, err
+	}
+	if worktreePath == "" {
+		return TaskDetail{}, ErrWorktreeAbsent
+	}
+	if !worktreeDirUsable(worktreePath) {
+		return TaskDetail{}, errors.New("worktree 已不存在（" + worktreePath + "），点「重建 worktree」恢复后再执行")
+	}
+	if _, statErr := os.Stat(filepath.Join(worktreePath, ".git")); statErr != nil {
+		return TaskDetail{}, errors.New("worktree 目录里没有 .git，不能作为 Git 工作树收尾（" + worktreePath + "）")
+	}
+	if err := adoptResolvedWorktreeBinding(ctx, store, &task, worktreePath, branch); err != nil {
+		return TaskDetail{}, err
 	}
 	if err := s.assertNotRunning(ctx, store, task); err != nil {
 		return TaskDetail{}, err
 	}
-	if s.workflowNodeRunner() == nil {
+	runner := s.workflowNodeRunner()
+	if runner == nil {
 		return TaskDetail{}, errors.New("收尾执行端口未配置，无法发起收尾回合")
 	}
 	release, err := s.acquireTaskFinish(in.RootID, in.TaskID)
@@ -117,40 +119,138 @@ func (s *Service) BeginFinishWorktree(ctx context.Context, in BeginFinishInput) 
 		return TaskDetail{}, err
 	}
 
-	// 终态任务点收尾是唯一有意义的时刻（活干完了但树还留着）：先拉回 running，
-	// 否则看板仍按「已完成」渲染，而实际正在合并。completed_at 一并清掉。
-	if isTerminalStatus(task.Status) {
-		revived := task
-		revived.Status = StatusRunning
-		revived.CompletedAt = ""
-		revived.UpdatedAt = time.Now().UTC()
-		if err := store.UpdateTask(ctx, revived); err != nil {
-			release()
-			return TaskDetail{}, err
-		}
-		if detail, err := store.GetDetail(ctx, task.ID); err == nil && s.Runner != nil {
-			s.Runner.TaskUpdated(task.RootID, detail)
-		}
-		task = revived
+	sessionKey, err := s.finishWorktreeSessionKey(ctx, store, task)
+	if err != nil {
+		release()
+		return TaskDetail{}, err
 	}
+	node := builtinWorkflowGraph(TurnSelection{}, finishTurnPromptTemplate).Nodes[0]
+	exec := WorkflowNodeExecution{
+		RootID:          task.RootID,
+		RuntimeRootPath: worktreePath,
+		Task:            task,
+		Node:            node,
+		RunflowNode: RunflowNode{
+			NodeID:     node.ID,
+			SessionKey: sessionKey,
+		},
+		BoundSessionKey: sessionKey,
+		Prompt:          finishTurnPromptTemplate,
+		Profile:         WorkflowNodeAgentProfileOf(node),
+	}
+	// 先同步验证会话绑定：绑定指向已不存在的会话时报明确错误，绝不偷偷新建。
+	ensuredKey, err := runner.EnsureWorkflowNodeSession(ctx, exec)
+	if err != nil {
+		release()
+		return TaskDetail{}, err
+	}
+	if strings.TrimSpace(ensuredKey) == "" {
+		release()
+		return TaskDetail{}, errors.New("收尾会话绑定为空，无法复用已有执行会话")
+	}
+	if strings.TrimSpace(ensuredKey) != sessionKey {
+		release()
+		return TaskDetail{}, errors.New("收尾会话被改绑到新会话（" + strings.TrimSpace(ensuredKey) + "），拒绝静默新建；请修复原会话后重试")
+	}
+	exec.RunflowNode.SessionKey = ensuredKey
 
-	go s.runFinishTurn(context.WithoutCancel(ctx), in.RootID, task, release)
+	go s.runFinishTurn(context.WithoutCancel(ctx), in.RootID, task, exec, release)
 	return store.GetDetail(ctx, task.ID)
 }
 
-// runFinishTurn 发起收尾回合：把它落成一个内置单节点 Runflow 并唤醒 driver，节点
-// 经 WorkflowNodeRunner 执行、NodeRun 落库可审计（Task 9，directExecutor 已移除）。
-//
-// 完成判据不变：「没有报错 + 节点产出里有完成标记」。撞冲突时 agent 被要求停下来
-// 问人，那一轮同样正常结束，只看 Run 成败会把中途停下当成成功 —— 判定挪到结算
-// 钩子 maybeCompleteFinishTurn，driver 只在真实终态时结算，这里不轮询、不猜。
-func (s *Service) runFinishTurn(ctx context.Context, rootID string, task Task, release func()) {
+// finishWorktreeSessionKey 选收尾复用的会话：优先最后一个相关执行节点的当前
+// Session，其次任务主会话；都没有时显式报错，不生成新会话。
+func (s *Service) finishWorktreeSessionKey(ctx context.Context, store *TaskStore, task Task) (string, error) {
+	if node, ok, err := store.LatestWorkflowWorkerSession(ctx, task.ID); err != nil {
+		return "", err
+	} else if ok && strings.TrimSpace(node.SessionKey) != "" {
+		return strings.TrimSpace(node.SessionKey), nil
+	}
+	if key := strings.TrimSpace(task.MainSessionKey); key != "" {
+		return key, nil
+	}
+	return "", errors.New("该任务没有可复用的执行会话：请先完成一轮对话或节点执行；原会话不可用时请修复原会话后重试")
+}
+
+// runFinishTurn 直接经 WorkflowNodeRunner 在既有会话里跑收尾回合，不创建收尾
+// 专用 Runflow / RunflowNode。结果先看 Git 事实：即使 runner 返回错误或文本丢失（502），
+// 只要分支已经合并且工作树干净，仍按成功结算；反过来 runner 自称完成但 Git 事实
+// 没完成，必须判失败。
+func (s *Service) runFinishTurn(ctx context.Context, rootID string, task Task, exec WorkflowNodeExecution, release func()) {
+	runner := s.workflowNodeRunner()
+	var result WorkflowNodeResult
+	var runErr error
+	if runner == nil {
+		runErr = errors.New("收尾执行端口未配置")
+	} else {
+		result, runErr = runner.RunWorkflowNode(ctx, exec)
+	}
 	store, err := s.taskStore(rootID)
 	if err != nil {
 		release()
 		return
 	}
-	s.beginFinishRun(ctx, store, task, release, autoFinishFromContext(ctx))
+	current, err := store.GetTask(ctx, task.ID)
+	if err != nil {
+		current = task
+	}
+	facts, factsErr := s.inspectWorktreeFinishFacts(ctx, store, current)
+	if factsErr == nil && facts.Finished {
+		release()
+		s.mu.Lock()
+		fn := s.finishTurnDone
+		s.mu.Unlock()
+		if fn == nil {
+			s.RecordFinishOutcome(ctx, rootID, task.ID, true, "")
+			return
+		}
+		go fn(rootID, task.ID, true)
+		return
+	}
+
+	var reasons []string
+	if factsErr != nil {
+		reasons = append(reasons, "核对 worktree Git 事实失败："+factsErr.Error())
+	} else if strings.TrimSpace(facts.Reason) != "" {
+		reasons = append(reasons, "Git 事实未完成："+strings.TrimSpace(facts.Reason))
+	}
+	if runErr != nil {
+		reasons = append(reasons, "收尾回合执行失败："+runErr.Error())
+	} else if result.Outcome != WorkflowNodeDone {
+		summary := strings.TrimSpace(workflowNodeResultSummary(result))
+		if summary != "" {
+			reasons = append(reasons, "收尾回合结果为 "+string(result.Outcome)+"："+summary)
+		} else {
+			reasons = append(reasons, "收尾回合结果为 "+string(result.Outcome))
+		}
+	}
+	if len(reasons) == 0 {
+		reasons = append(reasons, "收尾回合没有完成分支合并")
+	}
+	reason := strings.Join(reasons, "；")
+	_ = s.recordTaskError(ctx, store, current, reason)
+	if !isTerminalStatus(current.Status) {
+		_, _ = s.setTaskStatus(ctx, rootID, task.ID, StatusPending, "finish_turn_failed", reason, false)
+	} else {
+		_ = store.AddEvent(ctx, TaskEvent{
+			ID: newID("event"), TaskID: task.ID, Type: "finish_turn_failed",
+			Payload:   eventPayload(map[string]any{"message": reason}),
+			CreatedAt: time.Now().UTC(),
+		})
+	}
+	if autoFinishFromContext(ctx) {
+		s.recordAutoFinishFailureEvent(ctx, rootID, task.ID, "自动收尾回合失败："+reason)
+	}
+	release()
+}
+
+func workflowNodeResultSummary(result WorkflowNodeResult) string {
+	for _, key := range []string{"summary", "message", "text", "result", "output"} {
+		if v, ok := result.Output[key].(string); ok && strings.TrimSpace(v) != "" {
+			return firstLine(v)
+		}
+	}
+	return ""
 }
 
 // firstLine 取回复的第一行，用作错误摘要。

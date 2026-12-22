@@ -117,7 +117,7 @@ func TestTaskNameFromSessionStripsNumberSuffix(t *testing.T) {
 	}
 }
 
-// 删会话时清空任务链接：会话没了，任务不能再指向它，且要在 aux_session_error 留痕。
+// 删会话时清空任务链接：会话没了，任务不能再指向它，且要在 last_error 留痕。
 func TestDetachFromSessionClearsTaskLink(t *testing.T) {
 	ctx := context.Background()
 	svc, root := newTestService(t, nil)
@@ -147,19 +147,19 @@ func TestDetachFromSessionClearsTaskLink(t *testing.T) {
 	if got.Task.MainSessionKey != "" {
 		t.Fatalf("main_session_key should be cleared, got %q", got.Task.MainSessionKey)
 	}
-	if strings.TrimSpace(got.Task.AuxFlags.SessionError) == "" {
-		t.Fatal("expected session_error trace left on the task")
+	if strings.TrimSpace(got.Task.LastError) == "" {
+		t.Fatal("expected last_error trace left on the task")
 	}
 	// 留痕要能被前端解析：形状是 {"message":..., "data":[...]}
 	var notice struct {
 		Message string   `json:"message"`
 		Data    []string `json:"data"`
 	}
-	if err := json.Unmarshal([]byte(got.Task.AuxFlags.SessionError), &notice); err != nil {
-		t.Fatalf("session_error is not the expected JSON shape: %v (%q)", err, got.Task.AuxFlags.SessionError)
+	if err := json.Unmarshal([]byte(got.Task.LastError), &notice); err != nil {
+		t.Fatalf("last_error is not the expected JSON shape: %v (%q)", err, got.Task.LastError)
 	}
 	if strings.TrimSpace(notice.Message) == "" {
-		t.Fatalf("session_error.message empty: %q", got.Task.AuxFlags.SessionError)
+		t.Fatalf("last_error.message empty: %q", got.Task.LastError)
 	}
 }
 
@@ -248,23 +248,23 @@ func TestClearSessionRefsClearsDeletedNodeSessionFromWorkflowReferences(t *testi
 		t.Fatalf("GetTask: %v", err)
 	}
 	if _, err := store.db.ExecContext(ctx,
-		`INSERT INTO workflow_runs (id, task_id, graph_json, session_key, created_at, updated_at) VALUES (?,?,?,?,?,?)`,
+		`INSERT INTO runflows (id, task_id, graph_json, session_key, created_at, updated_at) VALUES (?,?,?,?,?,?)`,
 		"run-dead", task.ID, `{}`, "sess-node-dead", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"); err != nil {
 		t.Fatalf("insert run: %v", err)
 	}
 	if _, err := store.db.ExecContext(ctx,
-		`INSERT INTO workflow_node_runs (id, run_id, node_id, attempt, session_key, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)`,
-		"node-dead", "run-dead", "build", 1, "sess-node-dead", NodeRunWaitingUser, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"); err != nil {
+		`INSERT INTO runflow_nodes (id, run_id, node_id, session_key, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?)`,
+		"node-dead", "run-dead", "build", "sess-node-dead", RunflowNodePending, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"); err != nil {
 		t.Fatalf("insert node: %v", err)
 	}
 	if err := store.ClearSessionRefs(ctx, task.ID, "sess-node-dead"); err != nil {
 		t.Fatalf("ClearSessionRefs: %v", err)
 	}
 	var runKey, nodeKey string
-	if err := store.db.QueryRowContext(ctx, `SELECT session_key FROM workflow_runs WHERE id='run-dead'`).Scan(&runKey); err != nil {
+	if err := store.db.QueryRowContext(ctx, `SELECT session_key FROM runflows WHERE id='run-dead'`).Scan(&runKey); err != nil {
 		t.Fatalf("read run: %v", err)
 	}
-	if err := store.db.QueryRowContext(ctx, `SELECT session_key FROM workflow_node_runs WHERE id='node-dead'`).Scan(&nodeKey); err != nil {
+	if err := store.db.QueryRowContext(ctx, `SELECT session_key FROM runflow_nodes WHERE id='node-dead'`).Scan(&nodeKey); err != nil {
 		t.Fatalf("read node: %v", err)
 	}
 	if runKey != "" || nodeKey != "" {
@@ -338,8 +338,8 @@ func TestDetachFromSessionClearsTheRouterBindingWhenNoExecutionSideRefers(t *tes
 	if !changed {
 		t.Fatal("expected task updated：Router 绑定也指向这条已删会话")
 	}
-	if strings.TrimSpace(got.Task.AuxFlags.SessionError) == "" {
-		t.Fatal("expected session_error trace left on the task")
+	if strings.TrimSpace(got.Task.LastError) == "" {
+		t.Fatal("expected last_error trace left on the task")
 	}
 	left := routerSessionKey(t, store, detail.Task.ID)
 	if strings.TrimSpace(left) != "" {

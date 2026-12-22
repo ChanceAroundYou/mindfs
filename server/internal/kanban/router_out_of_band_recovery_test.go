@@ -91,7 +91,7 @@ func TestSettleSessionTurnClearsOutOfBandMarker(t *testing.T) {
 	if state := f.outOfBandState(t); state.Active {
 		t.Fatal("settled out-of-band turn left a stale marker")
 	}
-	if got := f.taskStatus(t); got != StatusWaitingUser {
+	if got := f.taskStatus(t); got != StatusPending {
 		t.Fatalf("task status = %q, want waiting_user", got)
 	}
 }
@@ -112,7 +112,7 @@ func TestRecoverStaleOutOfBandTaskWritesInterruptedTurn(t *testing.T) {
 	if restored != 1 {
 		t.Fatalf("restored = %d, want 1", restored)
 	}
-	if got := f.taskStatus(t); got != StatusWaitingUser {
+	if got := f.taskStatus(t); got != StatusPending {
 		t.Fatalf("task status = %q, want waiting_user", got)
 	}
 	events := f.events(t, RouterEventTurnInterrupted)
@@ -242,7 +242,7 @@ func TestRecoverStaleOutOfBandSkipsLiveSession(t *testing.T) {
 	if restored != 1 {
 		t.Fatalf("restored = %d after session went idle, want 1", restored)
 	}
-	if got := f.taskStatus(t); got != StatusWaitingUser {
+	if got := f.taskStatus(t); got != StatusPending {
 		t.Fatalf("task status = %q, want waiting_user", got)
 	}
 }

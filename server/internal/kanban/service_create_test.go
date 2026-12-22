@@ -2,12 +2,13 @@ package kanban
 
 import (
 	"context"
-	"encoding/json"
+	"strings"
 	"testing"
 )
 
-// 建任务 = 建一张对话卡 + 把首条留言交给 Router。
-// 任务本身没有阶段：状态是这一轮运行的投影，初始停在 pending。
+// 建任务 = 建一张对话卡 + 把首条留言持久进 message_queue。任务本身没有阶段：
+// 状态是这一轮运行的投影，初始停在 pending。新运行时不再写 task_activities：
+// 留言真值是队列行，会话正文在 Router Session 转录里。
 func TestCreateTaskCreatesConversationWithFirstMessage(t *testing.T) {
 	ctx := context.Background()
 	svc, root := newTestService(t, &fakeRunner{})
@@ -30,20 +31,17 @@ func TestCreateTaskCreatesConversationWithFirstMessage(t *testing.T) {
 		t.Fatalf("new tasks must not record a template source, got %q/%q",
 			detail.Task.TaskTemplateID, detail.Task.TaskTemplateName)
 	}
-	activities, err := svc.ListTaskActivities(ctx, root.ID, detail.Task.ID)
-	if err != nil {
-		t.Fatalf("ListTaskActivities: %v", err)
+	msg := onlyQueuedTaskMessage(t, svc, root.ID, detail.Task.ID)
+	if msg.Body != "broken button" {
+		t.Fatalf("queued message body=%q, want broken button", msg.Body)
 	}
-	if len(activities) == 0 {
-		t.Fatal("首条留言必须落成 user_message 活动")
+	if !strings.HasPrefix(msg.IdempotencyKey, taskMessageKeyPrefixFresh) {
+		t.Fatalf("idempotency key=%q, want a taskmsg: key", msg.IdempotencyKey)
 	}
-	if activities[0].Type != ActivityTypeUserMessage || activities[0].Body != "broken button" {
-		t.Fatalf("first activity = %+v, want user_message/broken button", activities[0])
-	}
+	assertNoActivityRows(t, svc, root.ID, detail.Task.ID)
 }
 
-// 没给输入就只建一张空卡：不产生任何活动，请求也不报错
-// （面板允许先建卡、后留言）。
+// 没给输入就只建一张空卡：不产生留言，请求也不报错（面板允许先建卡、后留言）。
 func TestCreateTaskWithoutInputCreatesEmptyCard(t *testing.T) {
 	ctx := context.Background()
 	svc, root := newTestService(t, &fakeRunner{})
@@ -54,13 +52,15 @@ func TestCreateTaskWithoutInputCreatesEmptyCard(t *testing.T) {
 	if detail.Task.Status != StatusPending {
 		t.Fatalf("task status=%s, want pending", detail.Task.Status)
 	}
-	activities, err := svc.ListTaskActivities(ctx, root.ID, detail.Task.ID)
+	store, err := svc.taskStore(root.ID)
 	if err != nil {
-		t.Fatalf("ListTaskActivities: %v", err)
+		t.Fatalf("taskStore: %v", err)
 	}
-	if len(activities) != 0 {
-		t.Fatalf("activities = %d, want 0（没有输入就没有留言）", len(activities))
+	rows, err := store.MessageQueue().ListPending(ctx, detail.Task.ID)
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("queue=%v err=%v（没有输入就没有留言）", rows, err)
 	}
+	assertNoActivityRows(t, svc, root.ID, detail.Task.ID)
 }
 
 func TestCreateTaskRequiresRootID(t *testing.T) {
@@ -88,8 +88,8 @@ func TestCreateTaskStoresWorktreeOptions(t *testing.T) {
 	}
 }
 
-// 勾掉「立即执行」：任务先落卡、留言以 queued 进对话流，但这一轮不派发
-// （没有 Agent 回复、没有 Run），等用户之后点「立即执行」再开跑。
+// 勾掉「立即执行」：留言带 deferred 标记入队、不进 Router lane，任务停在
+// 「待开始」；等用户点「立即执行」再派发。task_activities 不再留排队行。
 func TestCreateTaskStartImmediatelyFalseQueuesFirstMessage(t *testing.T) {
 	ctx := context.Background()
 	svc, root := newTestService(t, &fakeRunner{})
@@ -105,22 +105,21 @@ func TestCreateTaskStartImmediatelyFalseQueuesFirstMessage(t *testing.T) {
 	if detail.Task.Status != StatusPending {
 		t.Fatalf("task status=%s, want pending", detail.Task.Status)
 	}
-	activities, err := svc.ListTaskActivities(ctx, root.ID, detail.Task.ID)
+	msg := onlyQueuedTaskMessage(t, svc, root.ID, detail.Task.ID)
+	if msg.Body != "晚点再跑" {
+		t.Fatalf("queued message body=%q, want 晚点再跑", msg.Body)
+	}
+	payload, err := decodeTaskMessagePayload(msg.PayloadJSON)
 	if err != nil {
-		t.Fatalf("ListTaskActivities: %v", err)
+		t.Fatalf("decode payload: %v", err)
 	}
-	if len(activities) != 1 {
-		t.Fatalf("activities = %d, want 1（只有排队的用户留言）", len(activities))
+	if !payload.Deferred {
+		t.Fatal("deferred first message must carry the deferred marker")
 	}
-	if activities[0].Type != ActivityTypeUserMessage || activities[0].Body != "晚点再跑" {
-		t.Fatalf("first activity = %+v, want user_message", activities[0])
-	}
-	if activities[0].Status != ActivityStatusQueued {
-		t.Fatalf("queued activity status=%q, want %q", activities[0].Status, ActivityStatusQueued)
-	}
+	assertNoActivityRows(t, svc, root.ID, detail.Task.ID)
 }
 
-// 「立即执行」只把最早一条排队留言派发一次；重复点击是幂等空操作。
+// 「立即执行」把带 deferred 标记的最早留言清标派发一次；重复点击是幂等空操作。
 func TestRunNowDispatchesQueuedFirstMessageOnce(t *testing.T) {
 	ctx := context.Background()
 	svc, root := newTestService(t, &fakeRunner{})
@@ -136,31 +135,27 @@ func TestRunNowDispatchesQueuedFirstMessageOnce(t *testing.T) {
 	if _, err := svc.RunNow(ctx, MoveInput{RootID: root.ID, TaskID: created.Task.ID}); err != nil {
 		t.Fatalf("RunNow: %v", err)
 	}
-	activities, err := svc.ListTaskActivities(ctx, root.ID, created.Task.ID)
+	msg := onlyQueuedTaskMessage(t, svc, root.ID, created.Task.ID)
+	payload, err := decodeTaskMessagePayload(msg.PayloadJSON)
 	if err != nil {
-		t.Fatalf("ListTaskActivities: %v", err)
+		t.Fatalf("decode payload: %v", err)
 	}
-	if len(activities) != 2 || activities[0].Status == ActivityStatusQueued {
-		t.Fatalf("after RunNow activities = %+v, want a dispatched user message and one agent reply", activities)
-	}
-	if activities[1].Type != ActivityTypeAgentReply {
-		t.Fatalf("second activity = %+v, want agent_reply", activities[1])
+	if payload.Deferred {
+		t.Fatal("RunNow must clear the deferred marker before dispatching")
 	}
 	if _, err := svc.RunNow(ctx, MoveInput{RootID: root.ID, TaskID: created.Task.ID}); err != nil {
 		t.Fatalf("second RunNow: %v", err)
 	}
-	again, err := svc.ListTaskActivities(ctx, root.ID, created.Task.ID)
-	if err != nil {
-		t.Fatalf("ListTaskActivities: %v", err)
+	again := onlyQueuedTaskMessage(t, svc, root.ID, created.Task.ID)
+	if again.ID != msg.ID {
+		t.Fatalf("second RunNow re-dispatched: %s -> %s", msg.ID, again.ID)
 	}
-	if len(again) != len(activities) {
-		t.Fatalf("second RunNow produced another turn: activities %d -> %d", len(activities), len(again))
-	}
+	assertNoActivityRows(t, svc, root.ID, created.Task.ID)
 }
 
-// 新建面板的「选择工作流」：首条留言的工作流选择要跟着留言一起落库。
-// 排队路径尤其重要 —— 用户建完卡过一阵才点「立即执行」，那时选择只能从留言
-// 行里恢复，不能重新问一遍界面。
+// 新建面板的「选择工作流」：首条留言的工作流选择要随留言载荷一起落库。
+// 排队路径尤其重要 —— 用户建完卡过一阵才点「立即执行」，那时选择只能从
+// 留言载荷里恢复，不能重新问一遍界面。
 func TestCreateTaskQueuedFirstMessageKeepsWorkflowChoice(t *testing.T) {
 	ctx := context.Background()
 	svc, root := newTestService(t, &fakeRunner{})
@@ -175,27 +170,22 @@ func TestCreateTaskQueuedFirstMessageKeepsWorkflowChoice(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	activities, err := svc.ListTaskActivities(ctx, root.ID, detail.Task.ID)
+	msg := onlyQueuedTaskMessage(t, svc, root.ID, detail.Task.ID)
+	payload, err := decodeTaskMessagePayload(msg.PayloadJSON)
 	if err != nil {
-		t.Fatalf("ListTaskActivities: %v", err)
+		t.Fatalf("decode payload: %v", err)
 	}
-	if len(activities) != 1 {
-		t.Fatalf("activities = %d, want 1", len(activities))
+	if payload.WorkflowChoice != CommentWorkflowChoiceSpecified {
+		t.Fatalf("workflow choice=%q, want specified", payload.WorkflowChoice)
 	}
-	act := activities[0]
-	if act.Status != ActivityStatusQueued {
-		t.Fatalf("status=%q, want queued", act.Status)
+	if payload.WorkflowVersionID != "workflow-debug:v1" {
+		t.Fatalf("workflow version=%q, want workflow-debug:v1", payload.WorkflowVersionID)
 	}
-	if act.WorkflowChoice != CommentWorkflowChoiceSpecified {
-		t.Fatalf("workflow choice=%q, want specified", act.WorkflowChoice)
-	}
-	if act.WorkflowVersionID != "workflow-debug:v1" {
-		t.Fatalf("workflow version=%q, want workflow-debug:v1", act.WorkflowVersionID)
-	}
+	assertNoActivityRows(t, svc, root.ID, detail.Task.ID)
 }
 
 // 新建面板选中的 Agent 要随首条留言一起落库。排队路径尤其重要：勾掉「立即执行」
-// 时派发要等用户之后点按钮，Agent 只能从留言行里恢复。
+// 时派发要等用户之后点按钮，Agent 只能从留言载荷里恢复。
 func TestCreateTaskForwardsAgentToFirstActivity(t *testing.T) {
 	ctx := context.Background()
 	svc, root := newTestService(t, &fakeRunner{})
@@ -209,22 +199,15 @@ func TestCreateTaskForwardsAgentToFirstActivity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	activities, err := svc.ListTaskActivities(ctx, root.ID, detail.Task.ID)
+	msg := onlyQueuedTaskMessage(t, svc, root.ID, detail.Task.ID)
+	payload, err := decodeTaskMessagePayload(msg.PayloadJSON)
 	if err != nil {
-		t.Fatalf("ListTaskActivities: %v", err)
-	}
-	if len(activities) != 1 {
-		t.Fatalf("activities = %d, want 1", len(activities))
-	}
-	var payload struct {
-		Agent string `json:"agent"`
-	}
-	if err := json.Unmarshal([]byte(activities[0].PayloadJSON), &payload); err != nil {
-		t.Fatalf("payload json: %v (%q)", err, activities[0].PayloadJSON)
+		t.Fatalf("decode payload: %v", err)
 	}
 	if payload.Agent != "codex" {
 		t.Fatalf("payload agent = %q, want codex", payload.Agent)
 	}
+	assertNoActivityRows(t, svc, root.ID, detail.Task.ID)
 }
 
 // 空选择归一化成 empty；此时即使带了版本 id 也不保存（只有 specified 才有意义）。
@@ -242,19 +225,18 @@ func TestCreateTaskBlankWorkflowChoiceNormalizesToEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	activities, err := svc.ListTaskActivities(ctx, root.ID, detail.Task.ID)
+	msg := onlyQueuedTaskMessage(t, svc, root.ID, detail.Task.ID)
+	payload, err := decodeTaskMessagePayload(msg.PayloadJSON)
 	if err != nil {
-		t.Fatalf("ListTaskActivities: %v", err)
+		t.Fatalf("decode payload: %v", err)
 	}
-	if len(activities) != 1 {
-		t.Fatalf("activities = %d, want 1", len(activities))
+	if payload.WorkflowChoice != CommentWorkflowChoiceEmpty {
+		t.Fatalf("workflow choice=%q, want empty", payload.WorkflowChoice)
 	}
-	if activities[0].WorkflowChoice != CommentWorkflowChoiceEmpty {
-		t.Fatalf("workflow choice=%q, want empty", activities[0].WorkflowChoice)
+	if payload.WorkflowVersionID != "" {
+		t.Fatalf("workflow version=%q, want empty for an auto choice", payload.WorkflowVersionID)
 	}
-	if activities[0].WorkflowVersionID != "" {
-		t.Fatalf("workflow version=%q, want empty for an auto choice", activities[0].WorkflowVersionID)
-	}
+	assertNoActivityRows(t, svc, root.ID, detail.Task.ID)
 }
 
 // 非法选择不许被悄悄吞成 empty：界面传错值时要当场报出来，否则用户选了工作流、
@@ -274,7 +256,7 @@ func TestCreateTaskRejectsUnknownWorkflowChoice(t *testing.T) {
 	}
 }
 
-// 排队留言真的带着当初选的工作流跑起来：派发时从留言行恢复版本，不是重新问
+// 排队留言真的带着当初选的工作流跑起来：派发时从留言载荷恢复版本，不是重新问
 // Router 挑一个。这里用一条只有 notify 节点的 workflow —— 不派 Agent 也能看出
 // Run 建在了那个版本上。
 func TestRunNowDispatchesQueuedFirstMessageWithSavedWorkflowVersion(t *testing.T) {
@@ -298,21 +280,57 @@ func TestRunNowDispatchesQueuedFirstMessageWithSavedWorkflowVersion(t *testing.T
 	if _, err := svc.RunNow(ctx, MoveInput{RootID: root.ID, TaskID: detail.Task.ID, Reason: "test"}); err != nil {
 		t.Fatalf("RunNow: %v", err)
 	}
-	if err := svc.WaitWorkflowRunIdle(ctx, root.ID, detail.Task.ID); err != nil {
-		t.Fatalf("WaitWorkflowRunIdle: %v", err)
+	if err := svc.WaitRunflowIdle(ctx, root.ID, detail.Task.ID); err != nil {
+		t.Fatalf("WaitRunflowIdle: %v", err)
 	}
 	store, err := svc.taskStore(root.ID)
 	if err != nil {
 		t.Fatalf("taskStore: %v", err)
 	}
-	runs, err := store.ListWorkflowRunsForTask(ctx, detail.Task.ID)
+	runs, err := store.ListRunflowsForTask(ctx, detail.Task.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowRunsForTask: %v", err)
+		t.Fatalf("ListRunflowsForTask: %v", err)
 	}
-	if len(runs) != 1 {
-		t.Fatalf("runs = %d, want 1", len(runs))
+	if len(runs) != 0 {
+		t.Fatal("started a workflow without a Router decision")
 	}
-	if runs[0].Version != versionID {
-		t.Fatalf("run version=%q, want %q (choice must be replayed from the queued message)", runs[0].Version, versionID)
+	msg := onlyQueuedTaskMessage(t, svc, root.ID, detail.Task.ID)
+	payload, err := decodeTaskMessagePayload(msg.PayloadJSON)
+	if err != nil {
+		t.Fatalf("decode payload: %v", err)
+	}
+	if payload.WorkflowVersionID != versionID {
+		t.Fatalf("lost queued version: %q, want %q", payload.WorkflowVersionID, versionID)
+	}
+	assertNoActivityRows(t, svc, root.ID, detail.Task.ID)
+}
+
+// onlyQueuedTaskMessage 取任务里唯一一条待投递留言；没有或多于一条都判红。
+func onlyQueuedTaskMessage(t *testing.T, svc *Service, rootID, taskID string) QueuedMessage {
+	t.Helper()
+	store, err := svc.taskStore(rootID)
+	if err != nil {
+		t.Fatalf("taskStore: %v", err)
+	}
+	rows, err := store.MessageQueue().ListPending(context.Background(), taskID)
+	if err != nil {
+		t.Fatalf("ListPending: %v", err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("queued messages = %d, want exactly 1: %+v", len(rows), rows)
+	}
+	return rows[0]
+}
+
+// assertNoActivityRows 钉住「新运行时不再写 task_activities」：任务的活动行
+// 必须为 0。
+func assertNoActivityRows(t *testing.T, svc *Service, rootID, taskID string) {
+	t.Helper()
+	acts, err := svc.ListTaskActivities(context.Background(), rootID, taskID)
+	if err != nil {
+		t.Fatalf("ListTaskActivities: %v", err)
+	}
+	if len(acts) != 0 {
+		t.Fatalf("task_activities rows leaked: %+v", acts)
 	}
 }

@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// 直连任务没有 WorkflowRun 是合法状态：record_acceptance 应把验收项写进空
+// 直连任务没有 Runflow 是合法状态：record_acceptance 应把验收项写进空
 // run_id 命名空间，而不是把「没有 Run」当成存储错误。
 func TestApplyRouteRecordAcceptanceAllowsDirectTaskWithoutRun(t *testing.T) {
 	ctx := context.Background()
@@ -45,7 +45,7 @@ func TestApplyRouteRecordAcceptanceRejectsMissingBoundRun(t *testing.T) {
 		t.Fatalf("GetTask: %v", err)
 	}
 	if _, err := f.tasks.db.ExecContext(ctx, `
-INSERT INTO task_execution_engines(task_id, engine, workflow_run_id, updated_at)
+INSERT INTO task_execution_engines(task_id, engine, runflow_id, updated_at)
 VALUES(?, ?, ?, ?)`,
 		task.ID, string(EngineWorkflow), "run-missing", time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
 		t.Fatalf("seed engine binding: %v", err)
@@ -57,8 +57,8 @@ VALUES(?, ?, ?, ?)`,
 			{Text: "不应落库", EvidenceClass: AcceptanceSelfReport},
 		},
 	})
-	if !errors.Is(err, ErrWorkflowRunNotFound) {
-		t.Fatalf("err = %v, want ErrWorkflowRunNotFound", err)
+	if !errors.Is(err, ErrRunflowNotFound) {
+		t.Fatalf("err = %v, want ErrRunflowNotFound", err)
 	}
 }
 
@@ -80,7 +80,7 @@ func TestApplyRouteRecordAcceptancePropagatesStoreErrors(t *testing.T) {
 			{Text: "不应落库", EvidenceClass: AcceptanceSelfReport},
 		},
 	})
-	if err == nil || errors.Is(err, ErrWorkflowRunNotFound) {
+	if err == nil || errors.Is(err, ErrRunflowNotFound) {
 		t.Fatalf("err = %v, want a generic store error", err)
 	}
 }

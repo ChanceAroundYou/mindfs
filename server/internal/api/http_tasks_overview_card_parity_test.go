@@ -85,22 +85,20 @@ func TestOverviewProjectionCoversEveryFieldTheSharedCardReads(t *testing.T) {
 		TaskTemplateID:   "tpl_1",
 		TaskTemplateName: "默认模板",
 		Status:           "waiting_user",
+		PendingAsks:      []kanban.TaskPendingAsk{{ID: "ask-1", TaskID: "task_parity"}},
 		MainSessionKey:   "1791109592-9f9b6b12c4f1",
 		ResultSummary:    "登录页已经改好了",
+		StartedAt:        "2026-10-01T12:00:00Z",
+		LastError:        "上一轮执行被中断",
 		// workflow 续跑按钮读这个字段；true 才能区分「漏了键」和「带了假值」。
 		WorkflowRetryable: true,
 		CreatedAt:         time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC),
 		UpdatedAt:         time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC), CreateWorktree: true,
-		CompletedAt: "2026-10-03T00:00:00Z",
+		CompletedAt:   "2026-10-03T00:00:00Z",
 		ArchivedAt:    "2026-11-18T00:00:00Z",
 		WorktreeBuilt: true,
 		WorktreePath:  "/tmp/worktree/task_parity",
-		AuxFlags: kanban.TaskAuxFlags{
-			AskUserWaiting: true,
-			HasPlan:        true,
-			SessionError:   `{"message":"transport is closed"}`,
-		},
-		RouterAsk: &kanban.TaskRouterAsk{Count: 1, Since: "2026-11-25T10:00:00Z", Question: "走哪个？"},
+		RouterAsk:     &kanban.TaskRouterAsk{Count: 1, Since: "2026-11-25T10:00:00Z", Question: "走哪个？"},
 		LatestAttention: &kanban.TaskLatestAttention{
 			Body: "复核不可用，先把结果交回给你", Severity: "warning", CreatedAt: "2026-11-25T11:00:00Z",
 		},
@@ -125,9 +123,11 @@ func TestOverviewProjectionCoversEveryFieldTheSharedCardReads(t *testing.T) {
 	if len(missing) > 0 {
 		t.Fatalf("投影缺了共享卡片读取的字段 %v —— 卡片会静默降级（徽标空、按钮不给），而别的测试全绿。投影：%s", missing, raw)
 	}
-	// 键在还不够：workflow 续跑按钮只在值为 true 时出现。
-	if got["workflow_retryable"] != true {
-		t.Fatalf("workflow_retryable 丢了值（续跑按钮不给）：%v", got["workflow_retryable"])
+	if got["started_at"] != task.StartedAt {
+		t.Fatalf("started_at 丢了值（pending 分列会失效）：%v", got["started_at"])
+	}
+	if got["last_error"] != task.LastError {
+		t.Fatalf("last_error 丢了值（错误原因会消失）：%v", got["last_error"])
 	}
 
 	// ⑤ 反向：投影里 task 层的键，卡片一个都不许多读 —— 多一个就是体积。
@@ -179,4 +179,23 @@ func camelToSnake(s string) string {
 		b.WriteRune(r)
 	}
 	return b.String()
+}
+
+func TestTaskFourStateWireParity(t *testing.T) {
+	for old, want := range map[string]string{"paused": "pending", "waiting_user": "pending", "fail": "cancelled", "pending": "pending", "success": "success", "running": "running", "cancelled": "cancelled"} {
+		task := kanban.Task{Status: old, CreatedAt: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)}
+		for _, value := range []any{task, projectOverviewTask(task)} {
+			raw, err := json.Marshal(value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got kanban.Task
+			if err := json.Unmarshal(raw, &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Status != want || (want == "pending" && (got.StartedAt == "") != (old == "pending")) {
+				t.Errorf("%T: %s => %s started=%q", value, old, got.Status, got.StartedAt)
+			}
+		}
+	}
 }

@@ -29,11 +29,11 @@ func (e *routerToolEnv) inspectRunGraph(ctx context.Context, nodeID, parentID st
 	if runID == "" {
 		return "", errors.New("no workflow run for this task")
 	}
-	run, err := e.store.WorkflowRunByID(ctx, runID)
+	run, err := e.store.RunflowByID(ctx, runID)
 	if err != nil {
 		return "", fmt.Errorf("load run %s: %w", runID, err)
 	}
-	frozen := workflowRunFrozenNodeIDs(ctx, e.store, run)
+	frozen := runflowFrozenNodeIDs(ctx, e.store, run)
 	payload := map[string]any{
 		"run_id":   run.ID,
 		"revision": run.Revision,
@@ -159,12 +159,12 @@ func inspectGraphEdge(edge WorkflowEdge, parent string, frozen map[string]bool) 
 	return out
 }
 
-// workflowRunFrozenNodeIDs mirrors the store's frozen rule and adds the loop
+// runflowFrozenNodeIDs mirrors the store's frozen rule and adds the loop
 // container owning any inner attempt, so the Router sees the same lock the patch
 // engine will enforce.
-func workflowRunFrozenNodeIDs(ctx context.Context, store *TaskStore, run *WorkflowRun) map[string]bool {
+func runflowFrozenNodeIDs(ctx context.Context, store *TaskStore, run *Runflow) map[string]bool {
 	frozen := run.FrozenNodeIDs()
-	rows, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	rows, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		return frozen
 	}

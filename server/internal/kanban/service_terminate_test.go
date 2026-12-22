@@ -25,7 +25,7 @@ func TestTurnTerminationsConsumeOnce(t *testing.T) {
 	}
 }
 
-func TestServicePauseStopsWorkflowRun(t *testing.T) {
+func TestServicePauseStopsRunflow(t *testing.T) {
 	ctx := context.Background()
 	f := stalledRunFixture(t, RouterSupervisionOn)
 
@@ -33,18 +33,18 @@ func TestServicePauseStopsWorkflowRun(t *testing.T) {
 		t.Fatalf("Terminate: %v", err)
 	}
 
-	run, err := f.store.WorkflowRunByID(ctx, "run-1")
+	run, err := f.store.RunflowByID(ctx, "run-1")
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
-	if got := run.NodeStates["agent-1"]; got != NodeRunCancelled {
-		t.Fatalf("run projection = %q, want %q", got, NodeRunCancelled)
+	if got := run.NodeStates["agent-1"]; got != RunflowNodeCancelled {
+		t.Fatalf("run projection = %q, want %q", got, RunflowNodeCancelled)
 	}
 	task, err := f.store.GetTask(ctx, "task-1")
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if task.Status != StatusPaused {
-		t.Fatalf("task status = %q, want %q after pause", task.Status, StatusPaused)
+	if task.Status != StatusPending {
+		t.Fatalf("task status = %q, want %q after pause", task.Status, StatusPending)
 	}
 }

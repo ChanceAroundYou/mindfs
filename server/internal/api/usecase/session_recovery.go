@@ -349,7 +349,7 @@ func randomHex(bytes int) string {
 // 在跑的这一轮（含「当时根本没在跑」）。
 func staleCancelTarget(in CancelSessionTurnInput, active *activeTurnState) bool {
 	// owner 钉住与 TargetTurnID 钉住独立：共享会话上活跃回合可能属于兄弟
-	// NodeRun，owner 对不上就丢弃（I-1）。
+	// RunflowNode，owner 对不上就丢弃（I-1）。
 	if in.TargetOwner != "" {
 		if active != nil && active.owner == in.TargetOwner {
 			return false

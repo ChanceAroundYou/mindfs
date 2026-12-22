@@ -54,40 +54,34 @@ func parseWorkflowLoopConfig(n WorkflowNode) (workflowLoopConfig, error) {
 	return workflowLoopConfig{MaxIterations: max, ExitExpression: exit, Inner: inner}, nil
 }
 
-// workflowLoopIterationRun projects one iteration's persisted NodeRuns into the
+// workflowLoopIterationRun projects one iteration's persisted RunflowNodes into the
 // engine's sub-run view. The run's own NodeStates/NodeOutputs never carry inner
 // nodes: they are per-iteration facts, and older iterations must stay in the
-// NodeRun history rather than be overwritten by the next pass.
-func workflowLoopIterationRun(inner WorkflowDefinition, runs []NodeRun, loopID string, iteration int) *WorkflowRun {
-	sub := &WorkflowRun{
+// RunflowNode history rather than be overwritten by the next pass.
+func workflowLoopIterationRun(inner WorkflowDefinition, runs []RunflowNode, loopID string, iteration int) *Runflow {
+	sub := &Runflow{
 		ID:             loopID,
 		Graph:          inner,
 		NodeStates:     map[string]string{},
 		NodeOutputs:    map[string]map[string]any{},
 		SelectedRoutes: map[string]string{},
 	}
-	best := map[string]NodeRun{}
+	best := map[string]RunflowNode{}
 	for _, nr := range runs {
 		if nr.LoopPath != loopID || nr.Iteration != iteration {
 			continue
 		}
-		if cur, seen := best[nr.NodeID]; !seen || nr.Attempt >= cur.Attempt {
+		if _, seen := best[nr.NodeID]; !seen {
 			best[nr.NodeID] = nr
 		}
 	}
 	for id, nr := range best {
-		state := nr.Status
-		if state == NodeRunQueued {
-			// A requeued inner row is ready to execute again; the persisted row
-			// (not a fresh attempt) is what the executor claims.
-			state = NodeRunPending
-		}
-		sub.NodeStates[id] = state
+		sub.NodeStates[id] = nr.Status
 		if nr.Output != nil {
 			sub.NodeOutputs[id] = nr.Output
 		}
 		// Inner condition routes are per-iteration facts; they live on the
-		// condition's NodeRun output so recovery needs no extra run field.
+		// condition's RunflowNode output so recovery needs no extra run field.
 		if route, ok := nr.Output["route"].(string); ok && strings.TrimSpace(route) != "" {
 			sub.SelectedRoutes[id] = route
 		}
@@ -97,10 +91,16 @@ func workflowLoopIterationRun(inner WorkflowDefinition, runs []NodeRun, loopID s
 
 // workflowLoopIterationTerminal reports whether every inner node reached a
 // terminal state in this iteration. Running nodes are not terminal.
-func workflowLoopIterationTerminal(inner WorkflowDefinition, sub *WorkflowRun) bool {
+func workflowLoopIterationTerminal(inner WorkflowDefinition, sub *Runflow) bool {
 	for _, n := range inner.Nodes {
 		switch sub.NodeStates[n.ID] {
-		case NodeRunSuccess, NodeRunSkipped, NodeRunFail, NodeRunWaitingUser, NodeRunUnknown, NodeRunCancelled:
+		case RunflowNodeSuccess, RunflowNodeSkipped, RunflowNodeFail, RunflowNodeCancelled:
+		case RunflowNodePending:
+			// 停在等待/核实上的内部节点（带诊断标记）= 这一轮到此为止；
+			// 还没开始的 fresh pending 不是终态，driver 要等它开跑。
+			if !workflowNodeParked(sub.NodeOutputs[n.ID]) {
+				return false
+			}
 		default:
 			return false
 		}
@@ -147,7 +147,7 @@ func workflowNodeByID(d WorkflowDefinition, id string) (WorkflowNode, bool) {
 }
 
 // workflowAgentNodeIDs returns every agent node id, including agents nested in
-// loop inner graphs. Used to classify active NodeRuns for comment binding.
+// loop inner graphs. Used to classify active RunflowNodes for comment binding.
 func workflowAgentNodeIDs(d WorkflowDefinition) map[string]bool {
 	ids := map[string]bool{}
 	for _, n := range d.Nodes {
@@ -169,7 +169,7 @@ func workflowAgentNodeIDs(d WorkflowDefinition) map[string]bool {
 // A node is ready when all its predecessors are success OR skipped via an
 // unselected condition route. A join node only waits for actually-selected
 // predecessors; unselected branches are reported as skipped (not blocking).
-func EngineReadyNodes(run *WorkflowRun) (ready []string, skipped []string, err error) {
+func EngineReadyNodes(run *Runflow) (ready []string, skipped []string, err error) {
 	if run == nil {
 		return nil, nil, fmt.Errorf("nil run")
 	}
@@ -201,7 +201,7 @@ func EngineReadyNodes(run *WorkflowRun) (ready []string, skipped []string, err e
 	for changed {
 		changed = false
 		for _, n := range run.Graph.Nodes {
-			if skippedSet[n.ID] || run.NodeStates[n.ID] == NodeRunSuccess || run.NodeStates[n.ID] == NodeRunSkipped {
+			if skippedSet[n.ID] || run.NodeStates[n.ID] == RunflowNodeSuccess || run.NodeStates[n.ID] == RunflowNodeSkipped {
 				continue
 			}
 			ps := preds[n.ID]
@@ -239,18 +239,22 @@ func EngineReadyNodes(run *WorkflowRun) (ready []string, skipped []string, err e
 		}
 	}
 	// Seed skipped slice in node order from the fixpoint set, excluding
-	// already-terminal nodes (engine contract: create one NodeRun per skip).
+	// already-terminal nodes (engine contract: create one RunflowNode per skip).
 	for _, n := range run.Graph.Nodes {
-		if skippedSet[n.ID] && (run.NodeStates[n.ID] == "" || run.NodeStates[n.ID] == NodeRunPending) {
+		if skippedSet[n.ID] && (run.NodeStates[n.ID] == "" || run.NodeStates[n.ID] == RunflowNodePending) {
 			skipped = append(skipped, n.ID)
 		}
 	}
 	for _, n := range run.Graph.Nodes {
 		st := run.NodeStates[n.ID]
-		// cancelled/unknown are terminal decisions (D8: never auto-replay an
-		// ambiguous side effect); treating them as ready would re-enter the same
-		// persisted row and spin the driver to its step limit.
-		if st == NodeRunSuccess || st == NodeRunRunning || st == NodeRunQueued || st == NodeRunWaitingUser || st == NodeRunFail || st == NodeRunSkipped || st == NodeRunCancelled || st == NodeRunUnknown {
+		// Parked pending（等待回答/审批/核实，输出带诊断标记）需要显式干预，
+		// 不进 ready 集；事实判定在行与会话层，这里只挡住已停下的那一行。
+		if st == RunflowNodePending && workflowNodeParked(run.NodeOutputs[n.ID]) {
+			continue
+		}
+		// 其余非 pending 状态都是「不该再被拉起」的事实：执行中、已结算。
+		// 把它们当 ready 会重进同一行并把 driver 空转到步数上限。
+		if st != RunflowNodePending && st != "" {
 			continue
 		}
 		if skippedSet[n.ID] {
@@ -282,16 +286,16 @@ func EngineReadyNodes(run *WorkflowRun) (ready []string, skipped []string, err e
 			}
 			// A predecessor whose own state is skipped (unselected branch
 			// already materialized) counts as satisfied for joins.
-			if run.NodeStates[p.from] == NodeRunSkipped || skippedSet[p.from] {
+			if run.NodeStates[p.from] == RunflowNodeSkipped || skippedSet[p.from] {
 				continue
 			}
 			// 被取消的节点同样不再产出，但这一轮还要继续：把它当成「已满足」，
 			// 否则下游全部永远 ready 不了，整轮挂在一个用户主动砍掉的步骤上
 			// （W1 T4 实测：cancel_node 之后驱动空转 1000 步）。
-			if run.NodeStates[p.from] == NodeRunCancelled {
+			if run.NodeStates[p.from] == RunflowNodeCancelled {
 				continue
 			}
-			if run.NodeStates[p.from] != NodeRunSuccess {
+			if run.NodeStates[p.from] != RunflowNodeSuccess {
 				allDone = false
 				break
 			}
@@ -304,9 +308,10 @@ func EngineReadyNodes(run *WorkflowRun) (ready []string, skipped []string, err e
 }
 
 // EngineEvaluateLoop evaluates the loop exit expression after an iteration.
-// Returns NodeRunSuccess if exit=true, NodeRunRunning to continue another
-// iteration, or NodeRunWaitingUser when max iterations reached (needs-user).
-func EngineEvaluateLoop(run *WorkflowRun, loopID string, outputs map[string]any) (string, error) {
+// Returns RunflowNodeSuccess if exit=true, RunflowNodeRunning to continue another
+// iteration, or RunflowNodePending when max iterations reached（停在等待上，
+// 调用方负责给输出打 park 标记）。
+func EngineEvaluateLoop(run *Runflow, loopID string, outputs map[string]any) (string, error) {
 	ls, ok := run.LoopState[loopID]
 	if !ok || ls == nil {
 		return "", fmt.Errorf("loop %q: no loop state", loopID)
@@ -319,83 +324,116 @@ func EngineEvaluateLoop(run *WorkflowRun, loopID string, outputs map[string]any)
 		}
 	}
 	if expr == "" {
-		return NodeRunRunning, nil
+		return RunflowNodeRunning, nil
 	}
 	exit, err := EvalSafeExpression(expr, outputs)
 	if err != nil {
 		return "", err
 	}
 	if exit {
-		return NodeRunSuccess, nil
+		return RunflowNodeSuccess, nil
 	}
 	if ls.Iteration >= ls.MaxIterations {
-		return NodeRunWaitingUser, nil
+		return RunflowNodePending, nil
 	}
-	return NodeRunRunning, nil
+	return RunflowNodeRunning, nil
 }
 
-// ProjectStatusFromRun projects WorkflowRun/NodeRun states onto the legacy
-// Task.Status column (spec §新旧执行模型互斥). Nil run => "" (legacy engine
-// keeps driving Status; migrated tasks only are projected).
-func ProjectStatusFromRun(run *WorkflowRun) string {
+// ProjectStatusFromRun 是 Run 级派生状态（§3.3）：pending / running / success /
+// fail / cancelled，读取时算出，不落库。它不是任务状态——任务只有四态，映射见
+// taskStatusFromRun。Nil run => ""（legacy 引擎仍由 Status 驱动）。
+func ProjectStatusFromRun(run *Runflow) string {
 	if run == nil {
 		return ""
 	}
-	hasWaiting := false
+	hasFailed, hasActive := false, false
 	hasRunning := false
-	hasPending := false
 	allSuccess := len(run.Graph.Nodes) > 0
+	allCancelled := len(run.Graph.Nodes) > 0
 	for _, n := range run.Graph.Nodes {
 		st := run.NodeStates[n.ID]
+		if st != RunflowNodeCancelled {
+			allCancelled = false
+		}
 		switch st {
-		case NodeRunWaitingUser, NodeRunUnknown:
-			hasWaiting = true
-			allSuccess = false
-		case NodeRunRunning, NodeRunQueued:
+		case RunflowNodeRunning:
+			hasActive = true
 			hasRunning = true
 			allSuccess = false
-		case NodeRunSuccess, NodeRunSkipped:
-		case NodeRunFail:
-			return StatusFail
-		case NodeRunCancelled:
-			return StatusCancelled
+		case RunflowNodeSuccess, RunflowNodeSkipped:
+		case RunflowNodeFail:
+			hasFailed = true
+			allSuccess = false
+		case RunflowNodeCancelled:
+			allSuccess = false
 		default:
-			hasPending = true
+			// pending（含 parked：等待回答/审批/核实）只是「还没做」，
+			// 不再是任务级等待状态；用户在等什么由 pending_asks/审批载荷表达。
 			allSuccess = false
 		}
 	}
-	// 运行中优先于等待：一个节点停在 human_gate / waiting_user 不等于任务停了，
-	// 别的分支的节点此刻在跑，任务头就必须是 running。反过来的顺序（等待优先）
-	// 会把「节点会话说在跑、任务却显示待处理」变成投影的常态。
+	if hasFailed && !hasActive {
+		return runflowStateFailed
+	}
 	if allSuccess {
 		return StatusSuccess
 	}
 	if hasRunning {
 		return StatusRunning
 	}
-	if hasWaiting {
-		return StatusWaitingUser
-	}
-	if hasPending {
-		return StatusPending
+	if allCancelled {
+		return StatusCancelled
 	}
 	return StatusPending
+}
+
+// runflowStateFailed 是 Run 级派生状态（§3.3）：存在未结算的失败节点。
+// 它不是任务状态——任务词表只有 pending/running/success/cancelled。
+const runflowStateFailed = "fail"
+
+// runProjectionSettled 回答「这一轮 Run 的派生结果是否已结算」：
+// success / fail / cancelled 都是结算；pending / running 不是。
+func runProjectionSettled(run *Runflow) bool {
+	switch ProjectStatusFromRun(run) {
+	case StatusSuccess, runflowStateFailed, StatusCancelled:
+		return true
+	}
+	return false
 }
 
 // taskStatusFromRun 把 Run 投影映射成**任务看板**状态。
 //
 // 一轮跑完（成功或失败）都不等于任务结束：执行结果要交回用户审核，用户可以
-// 继续追问，也可以显式点「完成」把它收口。因此成功与失败都只推进到
-// waiting_user（界面「待审核」），success / fail 只由显式动作写入。
+// 继续追问，也可以显式点「完成」把它收口。成功轮次待审核，失败轮次回到 pending 等 Router 处理。
 //
 // 一次失败就是封板是错的（2026-11-19 用户：任务 #91 的 execute 撞 502，一轮就
 // 被扔进「已结束 → 取消」，再发留言直接「任务已结束」）。失败信息仍然完整可见
 // —— 回复按 Run 投影结算成 failed + 原因，只是任务本身还开着。
-// 取消仍是终态：那是操作员的决定，不是一轮的结果。
-func taskStatusFromRun(run *WorkflowRun) string {
+// 节点/轮次取消不封板：只有显式停止任务（CancelRunflow）才是终态；这里把
+// cancelled 也归回 pending 等用户或 Router 继续处理。Run 侧保留 cancelled 供
+// 绑定守卫、Run 历史和回复结算判断「这一轮已结束」。
+func taskStatusFromRun(run *Runflow) string {
 	status := ProjectStatusFromRun(run)
-	if status == StatusSuccess || status == StatusFail {
-		return StatusWaitingUser
+	// Run 级结算（成功/失败/取消）都不直接落任务状态：成功要任务级验收，
+	// 失败与取消回到待处理等用户或 Router 继续处理（A02/A03）。
+	if status == runflowStateFailed || status == StatusCancelled || status == StatusSuccess {
+		return StatusPending
 	}
 	return status
+}
+
+// runflowEnded reports whether every node in the run graph reached a
+// terminal state. ProjectStatusFromRun answers the board-status question (a
+// cancelled round leaves the task open); run lifecycle guards need the stricter
+// question of whether any node can still advance.
+func runflowEnded(run *Runflow) bool {
+	if run == nil || len(run.Graph.Nodes) == 0 {
+		return false
+	}
+	for _, n := range run.Graph.Nodes {
+		if !workflowNodeStateTerminal(run.NodeStates[n.ID]) {
+			return false
+		}
+	}
+	return true
 }

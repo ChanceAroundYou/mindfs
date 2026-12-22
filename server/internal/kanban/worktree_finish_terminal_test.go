@@ -61,15 +61,12 @@ func TestBeginFinishWorktreeRefusesWithoutNodeRunner(t *testing.T) {
 	}
 }
 
-// 终态任务也要能收尾（2026-10-04 用户要求）：活跑完了但 worktree 还留着没收，
-// 那正是收尾唯一有意义的时刻。原来这里直接返回「任务已结束」。
-//
-// 顺带钉住 completed_at 被清掉 —— 留着它看板会继续把任务渲染成「已完成」
-// （列归位、卡片打勾），而它实际正在跑收尾段，那种「显示已完成、实际在动」
-// 的状态最容易让人以为按钮没生效。
-func TestBeginFinishWorktreeRevivesTerminalTasks(t *testing.T) {
-	for _, status := range []string{StatusSuccess, StatusCancelled, StatusFail} {
+// 终态任务也能发起收尾，但收尾流程不再把任务改回 running：终态、completed_at
+// 与节点业务结果都保持不变。收尾失败也只记事实与事件，不能破坏已经成立的业务结果。
+func TestBeginFinishWorktreePreservesTerminalTasks(t *testing.T) {
+	for _, status := range []string{StatusSuccess, StatusCancelled, StatusCancelled} {
 		t.Run(status, func(t *testing.T) {
+			ctx := context.Background()
 			svc, root, _, _ := finishFixture(t, "")
 			store, err := svc.taskStore(root.ID)
 			if err != nil {
@@ -79,26 +76,33 @@ func TestBeginFinishWorktreeRevivesTerminalTasks(t *testing.T) {
 			terminalAt := time.Now().UTC()
 			task.Status = status
 			task.CompletedAt = terminalAt.Format(time.RFC3339Nano)
-			if err := store.UpdateTask(context.Background(), task); err != nil {
+			if err := store.UpdateTask(ctx, task); err != nil {
 				t.Fatalf("park terminal: %v", err)
 			}
+			if err := svc.SetTaskMainSessionKey(ctx, root.ID, task.ID, "sess-main"); err != nil {
+				t.Fatalf("SetTaskMainSessionKey: %v", err)
+			}
 
-			wireFinishNodeRunner(t, svc, "收尾完成\n"+finishTurnDoneMarker)
-			if _, err := svc.BeginFinishWorktree(context.Background(), BeginFinishInput{
+			runner := wireFinishNodeRunner(t, svc, "收尾完成\n"+"[WORKTREE-FINISH-DONE]")
+			if _, err := svc.BeginFinishWorktree(ctx, BeginFinishInput{
 				RootID: root.ID, TaskID: task.ID,
 			}); err != nil {
 				t.Fatalf("BeginFinishWorktree on a %s task must work, got %v", status, err)
 			}
+			waitFinishIdle(t, svc, root.ID, task.ID)
+			if runner.calls() != 1 {
+				t.Fatalf("finish runner calls = %d, want 1", runner.calls())
+			}
 
-			after, err := store.GetTask(context.Background(), task.ID)
+			after, err := store.GetTask(ctx, task.ID)
 			if err != nil {
 				t.Fatalf("GetTask after: %v", err)
 			}
-			if after.CompletedAt != "" {
-				t.Fatalf("completed_at must be cleared on revive, got %q", after.CompletedAt)
+			if after.Status != status {
+				t.Fatalf("terminal status changed: got %q, want %q", after.Status, status)
 			}
-			if after.Status == StatusSuccess || after.Status == StatusCancelled || after.Status == StatusFail {
-				t.Fatalf("task must leave the terminal state, still %q", after.Status)
+			if after.CompletedAt != task.CompletedAt {
+				t.Fatalf("completed_at changed: got %q, want %q", after.CompletedAt, task.CompletedAt)
 			}
 		})
 	}

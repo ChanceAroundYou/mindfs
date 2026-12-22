@@ -3,7 +3,6 @@ package kanban
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -23,21 +22,18 @@ var (
 // is idempotent (returns the row with changed=false); the opposite decision (or
 // a decision racing another one) returns ErrWorkflowHumanGateAlreadyDecided.
 // Normal comments never call this path.
-func (s *TaskStore) DecideWorkflowHumanGate(ctx context.Context, run *WorkflowRun, nodeRun NodeRun, decision, commentID, actor string) (NodeRun, bool, error) {
+func (s *TaskStore) DecideWorkflowHumanGate(ctx context.Context, run *Runflow, runflowNode RunflowNode, decision, commentID, actor string) (RunflowNode, bool, error) {
 	if run == nil {
-		return NodeRun{}, false, errors.New("workflow run required")
+		return RunflowNode{}, false, errors.New("workflow run required")
 	}
-	var status, eventType, activityType, body, severity, class string
+	var status, eventType string
 	switch strings.TrimSpace(decision) {
 	case "approve":
-		status, eventType = NodeRunSuccess, WorkflowEventHumanApproved
-		activityType, body = ActivityTypeSystemEvent, "已批准人工确认节点"
+		status, eventType = RunflowNodeSuccess, WorkflowEventHumanApproved
 	case "reject":
-		status, eventType = NodeRunCancelled, WorkflowEventHumanRejected
-		// 拒绝是用户自己刚做的决定，不是系统告警：留默认浅灰，折进诊断。
-		activityType, body, severity, class = ActivityTypeAttention, "已拒绝人工确认节点", ActivitySeverityInfo, ActivityClassDiagnostic
+		status, eventType = RunflowNodeCancelled, WorkflowEventHumanRejected
 	default:
-		return NodeRun{}, false, fmt.Errorf("invalid human gate decision %q (want approve|reject)", decision)
+		return RunflowNode{}, false, fmt.Errorf("invalid human gate decision %q (want approve|reject)", decision)
 	}
 	now := time.Now().UTC()
 	stamp := now.Format(time.RFC3339Nano)
@@ -49,254 +45,185 @@ func (s *TaskStore) DecideWorkflowHumanGate(ctx context.Context, run *WorkflowRu
 	// 它是审计事实，不参与状态判断。
 	if actor = strings.TrimSpace(actor); actor != "" {
 		output["decided_by"] = actor
-		body = body + "（" + actor + "）"
 	}
 	outputJSON, err := marshalWorkflowJSON(output)
 	if err != nil {
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
 	defer tx.Rollback()
 
-	var current string
-	if err := tx.QueryRowContext(ctx, `SELECT status FROM workflow_node_runs WHERE id=?`, nodeRun.ID).Scan(&current); err != nil {
+	var current, currentReason string
+	if err := tx.QueryRowContext(ctx, `SELECT status, pending_reason FROM runflow_nodes WHERE id=?`, runflowNode.ID).Scan(&current, &currentReason); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return NodeRun{}, false, ErrWorkflowNodeRunNotFound
+			return RunflowNode{}, false, ErrRunflowNodeNotFound
 		}
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
 	if current == status {
-		existing, err := scanWorkflowNodeRun(tx.QueryRowContext(ctx,
-			`SELECT `+workflowNodeRunColumns+` FROM workflow_node_runs WHERE run_id=? AND node_id=? AND loop_path=? AND iteration=? AND attempt=?`,
-			run.ID, nodeRun.NodeID, nodeRun.LoopPath, nodeRun.Iteration, nodeRun.Attempt))
+		existing, err := scanRunflowNode(tx.QueryRowContext(ctx,
+			`SELECT `+runflowNodeColumns+` FROM runflow_nodes WHERE run_id=? AND node_id=? AND loop_path=? AND iteration=?`,
+			run.ID, runflowNode.NodeID, runflowNode.LoopPath, runflowNode.Iteration))
 		if err != nil {
-			return NodeRun{}, false, err
+			return RunflowNode{}, false, err
 		}
 		return *existing, false, nil
 	}
-	if current != NodeRunWaitingUser {
-		return NodeRun{}, false, ErrWorkflowHumanGateAlreadyDecided
+	if current != RunflowNodePending || currentReason != RunflowNodePendingReasonAwaitingApproval {
+		return RunflowNode{}, false, ErrWorkflowHumanGateAlreadyDecided
 	}
 	res, err := tx.ExecContext(ctx,
-		`UPDATE workflow_node_runs SET status=?, output_json=?, finished_at=?, updated_at=? WHERE id=? AND status=?`,
-		status, outputJSON, stamp, stamp, nodeRun.ID, NodeRunWaitingUser)
+		`UPDATE runflow_nodes SET status=?, pending_reason='', output_json=?, finished_at=?, updated_at=? WHERE id=? AND status=? AND pending_reason=?`,
+		status, outputJSON, stamp, stamp, runflowNode.ID, RunflowNodePending, RunflowNodePendingReasonAwaitingApproval)
 	if err != nil {
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
 	changed, err := res.RowsAffected()
 	if err != nil {
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
 	if changed != 1 {
-		return NodeRun{}, false, ErrWorkflowHumanGateAlreadyDecided
+		return RunflowNode{}, false, ErrWorkflowHumanGateAlreadyDecided
 	}
 
 	states := cloneWorkflowStringMap(run.NodeStates)
-	states[nodeRun.NodeID] = status
+	states[runflowNode.NodeID] = status
 	outputs := cloneWorkflowOutputMap(run.NodeOutputs)
-	outputs[nodeRun.NodeID] = output
-	statesJSON, err := marshalWorkflowJSON(states)
-	if err != nil {
-		return NodeRun{}, false, err
-	}
-	outputsJSON, err := marshalWorkflowJSON(outputs)
-	if err != nil {
-		return NodeRun{}, false, err
-	}
+	outputs[runflowNode.NodeID] = output
 	routesJSON, err := marshalWorkflowJSON(run.SelectedRoutes)
 	if err != nil {
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
 	updated, err := tx.ExecContext(ctx,
-		`UPDATE workflow_runs SET revision=revision+1,node_states_json=?,node_outputs_json=?,selected_routes_json=?,updated_at=? WHERE id=? AND revision=?`,
-		statesJSON, outputsJSON, routesJSON, stamp, run.ID, run.Revision)
+		`UPDATE runflows SET revision=revision+1,selected_routes_json=?,updated_at=? WHERE id=? AND revision=?`,
+		routesJSON, stamp, run.ID, run.Revision)
 	if err != nil {
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
 	rows, err := updated.RowsAffected()
 	if err != nil {
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
 	if rows != 1 {
-		return NodeRun{}, false, ErrRunConflict
+		return RunflowNode{}, false, ErrRunConflict
 	}
-	if _, err := appendWorkflowRunEventTx(ctx, tx, WorkflowRunEvent{
-		RunID: run.ID, Type: eventType, NodeID: nodeRun.NodeID, NodeRunID: nodeRun.ID,
-		Attempt: nodeRun.Attempt, Payload: output, CreatedAt: now,
+	if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
+		RunID: run.ID, Type: eventType, NodeID: runflowNode.NodeID, RunflowNodeID: runflowNode.ID,
+		Payload: output, CreatedAt: now,
 	}); err != nil {
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
-	if err := insertRouterGateDecisionStepTx(ctx, tx, run, nodeRun, strings.TrimSpace(decision), outputJSON, stamp, now); err != nil {
-		return NodeRun{}, false, err
+	if err := insertRouterGateDecisionStepTx(ctx, tx, run, runflowNode, strings.TrimSpace(decision), outputJSON, stamp, now); err != nil {
+		return RunflowNode{}, false, err
 	}
-	activityBody := body
-	if c := strings.TrimSpace(commentID); c != "" {
-		activityBody += "（决定留言 " + c + "）"
-	}
-	gateID := "wf:" + nodeRun.ID + ":human_waiting"
-	var gatePayload string
-	if err := tx.QueryRowContext(ctx,
-		`SELECT payload_json FROM task_activities WHERE task_id=? AND id=?`, run.TaskID, gateID).Scan(&gatePayload); err == nil {
-		merged := map[string]any{}
-		if strings.TrimSpace(gatePayload) != "" {
-			_ = json.Unmarshal([]byte(gatePayload), &merged)
-		}
-		merged["decision"] = strings.TrimSpace(decision)
-		merged["status"] = status
-		encoded, err := marshalWorkflowJSON(merged)
-		if err != nil {
-			return NodeRun{}, false, err
-		}
-		gateStatus := ActivityStatusCompleted
-		if status == NodeRunCancelled {
-			gateStatus = ActivityStatusCancelled
-		}
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE task_activities SET status=?, payload_json=?, updated_at=?, completed_at=? WHERE task_id=? AND id=?`,
-			gateStatus, encoded, stamp, stamp, run.TaskID, gateID); err != nil {
-			return NodeRun{}, false, err
-		}
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return NodeRun{}, false, err
-	}
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO task_activities (id, task_id, root_id, type, author, role, body, workflow_choice, workflow_version_id, severity, class, run_id, node_run_id, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(task_id,id) DO NOTHING`,
-		"wf:"+nodeRun.ID+":human:"+strings.TrimSpace(decision), run.TaskID, s.root.ID, activityType, "user", RoleUser,
-		activityBody, CommentWorkflowChoiceEmpty, "", severity, class, run.ID, nodeRun.ID, stamp); err != nil {
-		return NodeRun{}, false, err
-	}
+	// 决定的真值是节点终态 + human_approved/human_rejected 事件（含 decided_by /
+	// comment_id）+ Router gate 决策 Step。活动流已退役，这里既不再写决定行，
+	// 也不再回填历史 gate 卡 —— 老库的存量卡保持原样只读。
 	if err := tx.Commit(); err != nil {
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
 
-	nodeRun.Status = status
-	nodeRun.Output = output
-	nodeRun.FinishedAt = now
+	runflowNode.Status = status
+	runflowNode.Output = output
+	runflowNode.FinishedAt = now
 	run.NodeStates = states
 	run.NodeOutputs = outputs
 	run.Revision++
 	run.UpdatedAt = now
-	return nodeRun, true, nil
+	return runflowNode, true, nil
 }
 
 // AutoApproveTerminalHumanGate closes a legacy terminal gate that is parked in
-// waiting_user. A gate with no outgoing edge has nothing downstream to approve,
+// pending（awaiting_approval）. A gate with no outgoing edge has nothing downstream to approve,
 // so it must not block the run (2026-11-19 用户裁定).
 //
-// It deliberately writes no extra user-role activity (unlike an explicit
-// approve): nobody approved anything, and a "已批准人工确认节点" bubble would be
-// a false record. The gate activity itself is settled with auto_approved.
-func (s *TaskStore) AutoApproveTerminalHumanGate(ctx context.Context, run *WorkflowRun, nodeRun NodeRun) (NodeRun, bool, error) {
+// It deliberately records no user decision: nobody approved anything, and a
+// "已批准人工确认节点" record would be a false one. The node's own terminal
+// state plus the node_succeeded event carry the fact.
+func (s *TaskStore) AutoApproveTerminalHumanGate(ctx context.Context, run *Runflow, runflowNode RunflowNode) (RunflowNode, bool, error) {
 	if run == nil {
-		return NodeRun{}, false, errors.New("workflow run required")
+		return RunflowNode{}, false, errors.New("workflow run required")
 	}
 	now := time.Now().UTC()
 	stamp := now.Format(time.RFC3339Nano)
-	output := map[string]any{"auto_approved": true, "status": NodeRunSuccess}
-	for k, v := range nodeRun.Output {
+	output := map[string]any{"auto_approved": true, "status": RunflowNodeSuccess}
+	for k, v := range runflowNode.Output {
 		output[k] = v
 	}
 	outputJSON, err := marshalWorkflowJSON(output)
 	if err != nil {
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
 	defer tx.Rollback()
 	res, err := tx.ExecContext(ctx,
-		`UPDATE workflow_node_runs SET status=?, output_json=?, finished_at=?, updated_at=? WHERE id=? AND status=?`,
-		NodeRunSuccess, outputJSON, stamp, stamp, nodeRun.ID, NodeRunWaitingUser)
+		`UPDATE runflow_nodes SET status=?, pending_reason='', output_json=?, finished_at=?, updated_at=? WHERE id=? AND status=? AND pending_reason=?`,
+		RunflowNodeSuccess, outputJSON, stamp, stamp, runflowNode.ID, RunflowNodePending, RunflowNodePendingReasonAwaitingApproval)
 	if err != nil {
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
 	changed, err := res.RowsAffected()
 	if err != nil {
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
 	if changed != 1 {
-		existing, err := s.WorkflowNodeRunByKey(ctx, run.ID, nodeRun.NodeID, nodeRun.LoopPath, nodeRun.Iteration, nodeRun.Attempt)
+		// 行不在预期 parked 形态（pending+awaiting_approval）：本事务已无
+		// 可提交内容，必须先释放连接再重查——否则单连接池里事务占着唯一
+		// 连接、下面的查询等自己，永久死锁。
+		_ = tx.Rollback()
+		existing, err := s.RunflowNodeByKey(ctx, run.ID, runflowNode.NodeID, runflowNode.LoopPath, runflowNode.Iteration)
 		if err != nil {
-			return NodeRun{}, false, err
+			return RunflowNode{}, false, err
 		}
 		return existing, false, nil
 	}
 
 	states := cloneWorkflowStringMap(run.NodeStates)
-	states[nodeRun.NodeID] = NodeRunSuccess
+	states[runflowNode.NodeID] = RunflowNodeSuccess
 	outputs := cloneWorkflowOutputMap(run.NodeOutputs)
-	outputs[nodeRun.NodeID] = output
-	statesJSON, err := marshalWorkflowJSON(states)
-	if err != nil {
-		return NodeRun{}, false, err
-	}
-	outputsJSON, err := marshalWorkflowJSON(outputs)
-	if err != nil {
-		return NodeRun{}, false, err
-	}
+	outputs[runflowNode.NodeID] = output
 	routesJSON, err := marshalWorkflowJSON(run.SelectedRoutes)
 	if err != nil {
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
 	updated, err := tx.ExecContext(ctx,
-		`UPDATE workflow_runs SET revision=revision+1,node_states_json=?,node_outputs_json=?,selected_routes_json=?,updated_at=? WHERE id=? AND revision=?`,
-		statesJSON, outputsJSON, routesJSON, stamp, run.ID, run.Revision)
+		`UPDATE runflows SET revision=revision+1,selected_routes_json=?,updated_at=? WHERE id=? AND revision=?`,
+		routesJSON, stamp, run.ID, run.Revision)
 	if err != nil {
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
 	rows, err := updated.RowsAffected()
 	if err != nil {
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
 	if rows != 1 {
-		return NodeRun{}, false, ErrRunConflict
+		return RunflowNode{}, false, ErrRunConflict
 	}
-	if _, err := appendWorkflowRunEventTx(ctx, tx, WorkflowRunEvent{
-		RunID: run.ID, Type: WorkflowEventNodeSucceeded, NodeID: nodeRun.NodeID, NodeRunID: nodeRun.ID,
-		Attempt: nodeRun.Attempt, Payload: map[string]any{"auto_approved": true, "status": NodeRunSuccess},
+	if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
+		RunID: run.ID, Type: WorkflowEventNodeSucceeded, NodeID: runflowNode.NodeID, RunflowNodeID: runflowNode.ID,
+		Payload:   map[string]any{"auto_approved": true, "status": RunflowNodeSuccess},
 		CreatedAt: now,
 	}); err != nil {
-		return NodeRun{}, false, err
-	}
-	gateID := "wf:" + nodeRun.ID + ":human_waiting"
-	var gatePayload string
-	if err := tx.QueryRowContext(ctx,
-		`SELECT payload_json FROM task_activities WHERE task_id=? AND id=?`, run.TaskID, gateID).Scan(&gatePayload); err == nil {
-		merged := map[string]any{}
-		if strings.TrimSpace(gatePayload) != "" {
-			_ = json.Unmarshal([]byte(gatePayload), &merged)
-		}
-		merged["auto_approved"] = true
-		merged["status"] = NodeRunSuccess
-		encoded, err := marshalWorkflowJSON(merged)
-		if err != nil {
-			return NodeRun{}, false, err
-		}
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE task_activities SET status=?, payload_json=?, updated_at=?, completed_at=? WHERE task_id=? AND id=?`,
-			ActivityStatusCompleted, encoded, stamp, stamp, run.TaskID, gateID); err != nil {
-			return NodeRun{}, false, err
-		}
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
 	if err := tx.Commit(); err != nil {
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
 
-	nodeRun.Status = NodeRunSuccess
-	nodeRun.Output = output
-	nodeRun.FinishedAt = now
+	runflowNode.Status = RunflowNodeSuccess
+	runflowNode.Output = output
+	runflowNode.FinishedAt = now
 	run.NodeStates = states
 	run.NodeOutputs = outputs
 	run.Revision++
 	run.UpdatedAt = now
-	return nodeRun, true, nil
+	return runflowNode, true, nil
 }

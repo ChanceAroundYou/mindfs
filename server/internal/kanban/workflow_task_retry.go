@@ -14,33 +14,34 @@ func (s *Service) RetryWorkflowTask(ctx context.Context, rootID, taskID, reason 
 	if err != nil {
 		return TaskDetail{}, err
 	}
-	if task.Status != StatusFail && task.Status != StatusWaitingUser {
-		return TaskDetail{}, fmt.Errorf("workflow task is not failed: %s", task.Status)
+	if task.Status != StatusPending {
+		return TaskDetail{}, fmt.Errorf("workflow task is not retryable: %s", task.Status)
 	}
-	runs, err := store.ListWorkflowRunsForTask(ctx, task.ID)
+	runs, err := store.ListRunflowsForTask(ctx, task.ID)
 	if err != nil {
 		return TaskDetail{}, err
 	}
 	if len(runs) == 0 {
-		return TaskDetail{}, fmt.Errorf("%w: task has no workflow run", ErrWorkflowNodeRunNotActionable)
+		return TaskDetail{}, fmt.Errorf("%w: task has no workflow run", ErrRunflowNodeNotActionable)
 	}
-	rows, err := store.ListWorkflowNodeRuns(ctx, runs[0].ID)
+	rows, err := store.ListRunflowNodes(ctx, runs[0].ID)
 	if err != nil {
 		return TaskDetail{}, err
 	}
-	latest := map[string]NodeRun{}
+	latest := map[string]RunflowNode{}
 	for _, row := range rows {
 		if row.LoopPath != "" {
 			continue
 		}
-		if old, ok := latest[row.NodeID]; !ok || row.Attempt > old.Attempt {
+		if _, ok := latest[row.NodeID]; !ok {
 			latest[row.NodeID] = row
 		}
 	}
 	for _, row := range latest {
-		switch row.Status {
-		case NodeRunFail, NodeRunUnknown, NodeRunWaitingUser:
-			if _, err := s.CreateWorkflowNodeAttempt(ctx, rootID, task.ID, row.ID, reason); err != nil {
+		// 可重试：fail 或 recovery-pending。等用户答复/审批的行不重试，
+		// 它们由 answer/approval 路径收口。
+		if workflowNodeFailed(row) {
+			if _, err := s.RetryWorkflowNode(ctx, rootID, task.ID, row.ID, reason); err != nil {
 				return TaskDetail{}, err
 			}
 			return store.GetDetail(ctx, task.ID)
@@ -50,24 +51,24 @@ func (s *Service) RetryWorkflowTask(ctx context.Context, rootID, taskID, reason 
 }
 
 func workflowTaskRetryable(ctx context.Context, store *TaskStore, taskID string) bool {
-	runs, err := store.ListWorkflowRunsForTask(ctx, taskID)
+	runs, err := store.ListRunflowsForTask(ctx, taskID)
 	if err != nil || len(runs) == 0 {
 		return false
 	}
-	rows, err := store.ListWorkflowNodeRuns(ctx, runs[0].ID)
+	rows, err := store.ListRunflowNodes(ctx, runs[0].ID)
 	if err != nil {
 		return false
 	}
-	latest := map[string]NodeRun{}
+	latest := map[string]RunflowNode{}
 	for _, row := range rows {
 		if row.LoopPath == "" {
-			if old, ok := latest[row.NodeID]; !ok || row.Attempt > old.Attempt {
+			if _, ok := latest[row.NodeID]; !ok {
 				latest[row.NodeID] = row
 			}
 		}
 	}
 	for _, row := range latest {
-		if row.Status == NodeRunFail || row.Status == NodeRunUnknown {
+		if workflowNodeFailed(row) {
 			return true
 		}
 	}

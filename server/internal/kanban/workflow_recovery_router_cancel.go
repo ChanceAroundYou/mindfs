@@ -12,18 +12,18 @@ import (
 //
 //   - cancel_node：行改 cancelled → 唤醒 driver 继续跑下游。进程死在两者之间时
 //     这一轮并没有被放弃，重启要做的只是唤醒，绝不能把整轮冻成「已取消」。
-//   - cancel_run / cancel_task：行 → run_cancelled 事件 → 投影冻结 → 结算回复 →
+//   - cancel_run：行 → run_cancelled 事件 → 投影冻结 → 结算回复 →
 //     任务放回 waiting_user。进程死在中间任何一步都会留下「账本说取消了、界面
 //     还在转」的半写状态，启动时按 run_cancelled 幂等重放剩下的收尾。
 //
-// 幂等来自两处：run_cancelled 只落一次（WorkflowRunHasEvent），重放后投影全部
-// 收尾（workflowRunHasOpenNodes 为 false），第二次启动不写任何事件；任务状态
+// 幂等来自两处：run_cancelled 只落一次（RunflowHasEvent），重放后投影全部
+// 收尾（runflowHasOpenNodes 为 false），第二次启动不写任何事件；任务状态
 // 只在还停在 running 时才回落到 waiting_user。
 
 // reconcileRouterCancelledRun 是启动对账的取消补口。返回 true 表示需要唤醒
 // driver（只取消了一个节点的那种情况）。
 func (s *Service) reconcileRouterCancelledRun(ctx context.Context, store *TaskStore, taskID, runID, taskStatus string) (bool, error) {
-	runCancelled, err := store.WorkflowRunHasEvent(ctx, runID, WorkflowEventRunCancelled)
+	runCancelled, err := store.RunflowHasEvent(ctx, runID, WorkflowEventRunCancelled)
 	if err != nil {
 		return false, err
 	}
@@ -35,7 +35,7 @@ func (s *Service) reconcileRouterCancelledRun(ctx context.Context, store *TaskSt
 		if err != nil {
 			return false, err
 		}
-		nodeCancelled, err := workflowRunHasCancelledNode(ctx, store, runID)
+		nodeCancelled, err := runflowHasCancelledNode(ctx, store, runID)
 		if err != nil {
 			return false, err
 		}
@@ -43,15 +43,15 @@ func (s *Service) reconcileRouterCancelledRun(ctx context.Context, store *TaskSt
 		// 停在 waiting_user / paused 的任务等人或操作员，不能替他们继续。
 		return (repaired || nodeCancelled) && taskStatus == StatusRunning, nil
 	}
-	run, err := store.WorkflowRunByID(ctx, runID)
+	run, err := store.RunflowByID(ctx, runID)
 	if err != nil {
 		return false, err
 	}
-	nodeRuns, err := store.ListWorkflowNodeRuns(ctx, runID)
+	runflowNodes, err := store.ListRunflowNodes(ctx, runID)
 	if err != nil {
 		return false, err
 	}
-	if workflowRunHasOpenNodes(run, nodeRuns) {
+	if runflowHasOpenNodes(run, runflowNodes) {
 		if err := s.replayRouterRunCancelled(ctx, store, run); err != nil {
 			// 投影被别的写者动过：下一次启动再来（重放本身幂等）。
 			if errors.Is(err, ErrRunConflict) {
@@ -66,7 +66,8 @@ func (s *Service) reconcileRouterCancelledRun(ctx context.Context, store *TaskSt
 	}
 	s.settleWorkflowReplyUnknown(ctx, store, runID)
 	if taskStatus == StatusRunning {
-		if err := store.UpdateTaskStatus(ctx, taskID, StatusWaitingUser, false); err != nil {
+		// Run 已被 Router 取消重放冻结：任务头落回 pending（waiting_user 已退休）。
+		if err := store.UpdateTaskStatus(ctx, taskID, StatusPending, false); err != nil {
 			return false, err
 		}
 	}
@@ -75,7 +76,7 @@ func (s *Service) reconcileRouterCancelledRun(ctx context.Context, store *TaskSt
 
 // replayRouterRunCancelled 把这一轮里还没收尾的节点冻结成 cancelled 并补一条
 // run_cancelled 事件（reason 标明是启动重放，不是第二次取消）。
-func (s *Service) replayRouterRunCancelled(ctx context.Context, store *TaskStore, run *WorkflowRun) error {
+func (s *Service) replayRouterRunCancelled(ctx context.Context, store *TaskStore, run *Runflow) error {
 	if run.NodeStates == nil {
 		run.NodeStates = map[string]string{}
 	}
@@ -84,13 +85,13 @@ func (s *Service) replayRouterRunCancelled(ctx context.Context, store *TaskStore
 		if workflowNodeStateSettled(run.NodeStates[node.ID]) {
 			continue
 		}
-		run.NodeStates[node.ID] = NodeRunCancelled
+		run.NodeStates[node.ID] = RunflowNodeCancelled
 		frozen = append(frozen, node.ID)
 	}
 	if len(frozen) == 0 {
 		return nil
 	}
-	if err := store.SaveWorkflowRunWithEvent(ctx, run, WorkflowRunEvent{
+	if err := store.SaveRunflowWithEvent(ctx, run, RunflowEvent{
 		Type: WorkflowEventRunCancelled,
 		Payload: map[string]any{
 			"reason":          "startup_cancel_replay",
@@ -103,15 +104,15 @@ func (s *Service) replayRouterRunCancelled(ctx context.Context, store *TaskStore
 	return nil
 }
 
-// workflowRunHasCancelledNode 报告这一轮是否已经有节点被取消（节点级取消的
+// runflowHasCancelledNode 报告这一轮是否已经有节点被取消（节点级取消的
 // 证据）。整轮取消另看 run_cancelled 账本，两者语义不同。
-func workflowRunHasCancelledNode(ctx context.Context, store *TaskStore, runID string) (bool, error) {
-	rows, err := store.ListWorkflowNodeRuns(ctx, runID)
+func runflowHasCancelledNode(ctx context.Context, store *TaskStore, runID string) (bool, error) {
+	rows, err := store.ListRunflowNodes(ctx, runID)
 	if err != nil {
 		return false, err
 	}
 	for _, row := range rows {
-		if row.Status == NodeRunCancelled {
+		if row.Status == RunflowNodeCancelled {
 			return true, nil
 		}
 	}
@@ -124,20 +125,20 @@ func workflowRunHasCancelledNode(ctx context.Context, store *TaskStore, runID st
 func (s *Service) repairCancelledNodeProjections(ctx context.Context, store *TaskStore, runID string) (bool, error) {
 	errConflict := ErrRunConflict
 	for attempt := 0; attempt < 5; attempt++ {
-		run, err := store.WorkflowRunByID(ctx, runID)
+		run, err := store.RunflowByID(ctx, runID)
 		if err != nil {
 			return false, err
 		}
-		rows, err := store.ListWorkflowNodeRuns(ctx, runID)
+		rows, err := store.ListRunflowNodes(ctx, runID)
 		if err != nil {
 			return false, err
 		}
-		latest := map[string]NodeRun{}
+		latest := map[string]RunflowNode{}
 		for _, row := range rows {
 			if row.LoopPath != "" {
 				continue
 			}
-			if prev, ok := latest[row.NodeID]; ok && prev.Attempt >= row.Attempt {
+			if _, ok := latest[row.NodeID]; ok {
 				continue
 			}
 			latest[row.NodeID] = row
@@ -147,16 +148,16 @@ func (s *Service) repairCancelledNodeProjections(ctx context.Context, store *Tas
 		}
 		changed := false
 		for nodeID, row := range latest {
-			if row.Status != NodeRunCancelled || run.NodeStates[nodeID] == NodeRunCancelled {
+			if row.Status != RunflowNodeCancelled || run.NodeStates[nodeID] == RunflowNodeCancelled {
 				continue
 			}
-			run.NodeStates[nodeID] = NodeRunCancelled
+			run.NodeStates[nodeID] = RunflowNodeCancelled
 			changed = true
 		}
 		if !changed {
 			return false, nil
 		}
-		if err := store.SaveWorkflowRun(ctx, run); err != nil {
+		if err := store.SaveRunflow(ctx, run); err != nil {
 			if errors.Is(err, errConflict) {
 				continue
 			}

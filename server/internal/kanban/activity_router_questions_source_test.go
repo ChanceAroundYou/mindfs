@@ -2,35 +2,35 @@ package kanban
 
 import (
 	"context"
-	"encoding/json"
-	"strings"
 	"testing"
 )
 
-// G-ZK 批次 3：Ask 作答来源审计。所有明确回答必须走 AnswerQuestionCard
-// 这一条入口并记录 answered_by（user/controller/router），卡关闭、答案
-// 落成绑定留言；普通聊天文本不许假装销卡——关闭只能经本入口。
-
+// Ask 作答来源审计：所有明确回答必须走 AnswerQuestionCard 这一条入口并记录
+// 作答来源（user/controller）；新运行时的真值是 PendingAsk，来源落在待办的
+// answer_claimed_by 上，待办收成 delivered。Router 不得回答自己的提问。
 func TestAnswerQuestionCardRecordsAnsweredBy(t *testing.T) {
-	for _, source := range []string{QuestionAnswerSourceUser, QuestionAnswerSourceController, QuestionAnswerSourceRouter} {
+	for _, tc := range []struct {
+		source string
+		want   PendingAskActorRole
+	}{
+		{QuestionAnswerSourceUser, PendingAskActorUser},
+		{QuestionAnswerSourceController, PendingAskActorController},
+	} {
 		ctx := context.Background()
 		h := newAskHarness(t)
-		if _, _, err := h.f.activity.AnswerQuestionCardWithSource(ctx, "task-1", h.question.ID,
-			map[string]string{"q_0": "A"}, source); err != nil {
-			t.Fatalf("AnswerQuestionCardWithSource(%s): %v", source, err)
+		if _, _, err := h.f.activity.AnswerQuestionCardWithSource(ctx, "task-1", h.ask.ID,
+			map[string]string{"q_0": "A"}, tc.source); err != nil {
+			t.Fatalf("AnswerQuestionCardWithSource(%s): %v", tc.source, err)
 		}
-		card := reloadTestActivity(t, h.f.store, h.question.ID)
-		if card.Status != ActivityStatusCompleted {
-			t.Fatalf("source=%s card status = %q, want completed", source, card.Status)
+		ask, err := NewPendingAskStore(h.f.store.db).GetPendingAsk(ctx, h.ask.ID)
+		if err != nil {
+			t.Fatalf("GetPendingAsk: %v", err)
 		}
-		var payload struct {
-			AnsweredBy string `json:"answered_by"`
+		if ask.Status != PendingAskStatusDelivered {
+			t.Fatalf("source=%s ask status = %q, want delivered", tc.source, ask.Status)
 		}
-		if err := json.Unmarshal([]byte(card.PayloadJSON), &payload); err != nil {
-			t.Fatalf("payload: %v", err)
-		}
-		if payload.AnsweredBy != source {
-			t.Fatalf("source=%s answered_by = %q", source, payload.AnsweredBy)
+		if ask.AnswerClaimedBy != tc.want {
+			t.Fatalf("source=%s claimed_by = %q, want %q", tc.source, ask.AnswerClaimedBy, tc.want)
 		}
 	}
 }
@@ -38,22 +38,28 @@ func TestAnswerQuestionCardRecordsAnsweredBy(t *testing.T) {
 func TestAnswerQuestionCardDefaultsToUserAndRejectsUnknownSource(t *testing.T) {
 	ctx := context.Background()
 	h := newAskHarness(t)
-	if _, _, err := h.f.activity.AnswerQuestionCard(ctx, "task-1", h.question.ID,
+	if _, _, err := h.f.activity.AnswerQuestionCard(ctx, "task-1", h.ask.ID,
 		map[string]string{"q_0": "A"}); err != nil {
 		t.Fatalf("AnswerQuestionCard default: %v", err)
 	}
-	card := reloadTestActivity(t, h.f.store, h.question.ID)
-	if !strings.Contains(card.PayloadJSON, `"answered_by":"user"`) {
-		t.Fatalf("default answered_by missing: %s", card.PayloadJSON)
+	ask, err := NewPendingAskStore(h.f.store.db).GetPendingAsk(ctx, h.ask.ID)
+	if err != nil {
+		t.Fatalf("GetPendingAsk: %v", err)
+	}
+	if ask.AnswerClaimedBy != PendingAskActorUser || ask.Status != PendingAskStatusDelivered {
+		t.Fatalf("default answer = claimed_by %q status %q, want user/delivered", ask.AnswerClaimedBy, ask.Status)
 	}
 
 	h2 := newAskHarness(t)
-	if _, _, err := h2.f.activity.AnswerQuestionCardWithSource(ctx, "task-1", h2.question.ID,
+	if _, _, err := h2.f.activity.AnswerQuestionCardWithSource(ctx, "task-1", h2.ask.ID,
 		map[string]string{"q_0": "A"}, "ghost"); err == nil {
 		t.Fatal("unknown source must be rejected")
 	}
-	still := reloadTestActivity(t, h2.f.store, h2.question.ID)
-	if still.Status != ActivityStatusWaitingUser {
-		t.Fatalf("rejected answer must not close the card, got %q", still.Status)
+	still, err := NewPendingAskStore(h2.f.store.db).GetPendingAsk(ctx, h2.ask.ID)
+	if err != nil {
+		t.Fatalf("GetPendingAsk: %v", err)
+	}
+	if still.Status != PendingAskStatusPending {
+		t.Fatalf("rejected answer must not close the ask, got %q", still.Status)
 	}
 }

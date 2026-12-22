@@ -7,18 +7,20 @@ import (
 	"strings"
 )
 
-// reconcileNodeStateTool 把 Run 投影校正回 NodeRun 行事实。
+// reconcileNodeStateTool 把 Run 投影校正回 RunflowNode 行事实。
 //
 // 读侧已经行优先（effectiveNodeStatus），所以这个工具不是「让 Router 看见真相」，
 // 而是把投影本身对齐：投影只在节点收尾时写，attempt 开始不写它，于是一整段执行期
-// 里投影停在上一次结论上。改变执行仍然只能走 cancel / retry / restore /
-// set_node_status —— 这个工具一行 NodeRun 都不碰。
+// 里投影停在上一次结论上。显式目标落在「已收尾但结论没被核对过」的节点上时，还
+// 负责核实它（清 unverified、留 verified_by）—— 这是行上唯一会被它改动的东西，
+// 状态与产出都不动。改变执行仍然只能走 cancel / retry / restore。
 func (e *routerToolEnv) reconcileNodeStateTool(obs *SupervisionObservation) RouterToolSpec {
-	description := "把这一轮 Run 的节点投影（node_states）校正回 NodeRun 执行事实。只改投影：不重跑节点、不改任务状态、不动执行。" +
+	description := "把这一轮 Run 的节点投影（node_states）校正回 RunflowNode 执行事实。只改投影与结论的证据资格：不重跑节点、不改任务状态、不动执行。" +
 		"节点在跑的那段时间投影会停在上一次结论上（例如投影 pending、行其实 running），需要让下游按事实判断时才用它。" +
-		"要改变执行请用 router_retry_node / router_cancel_node / router_restore_node / router_set_node_status。"
+		"目标是「跑成功了但结论没被核对过」的节点时，先读它的会话（router_read_node_session）：活确实干完了就用它核实结论（清 unverified），" +
+		"活没干完就 router_resume_node 补做。要改变执行请用 router_resume_node / router_cancel_node。"
 	return RouterToolSpec{
-		Name:        "router_reconcile_node_state",
+		Name:        "router_reconcile_node",
 		Description: description,
 		Object:      RouterToolNode,
 		Action:      "reconcile_node_state",
@@ -36,7 +38,7 @@ func (e *routerToolEnv) reconcileNodeStateTool(obs *SupervisionObservation) Rout
 				return "", fmt.Errorf("invalid arguments: %w", err)
 			}
 			if obs == nil {
-				return "", errNoSupervisionTurn("router_reconcile_node_state")
+				return "", errNoSupervisionTurn("router_reconcile_node")
 			}
 			reason := strings.TrimSpace(args.Reason)
 			if reason == "" {
@@ -45,7 +47,7 @@ func (e *routerToolEnv) reconcileNodeStateTool(obs *SupervisionObservation) Rout
 			nodeID := strings.TrimSpace(args.NodeID)
 			if nodeID != "" {
 				if !supervisionNodeKnown(obs, nodeID) {
-					return "", fmt.Errorf("node %s is not a node of run %s; open nodes: %s", nodeID, obs.RunID, supervisionOpenNodeList(obs))
+					return "", fmt.Errorf("node %s is not an open or unverified node of run %s; open nodes: %s", nodeID, obs.RunID, supervisionOpenNodeList(obs))
 				}
 			}
 			return e.record(RouterAction{
@@ -59,11 +61,17 @@ func (e *routerToolEnv) reconcileNodeStateTool(obs *SupervisionObservation) Rout
 	}
 }
 
-// supervisionNodeKnown 报这个节点在不在本轮的开放节点里。投影校正是节点级动作，
-// 目标必须是这一轮的节点；不在的话直接说清楚，别让 apply 阶段去猜。
+// supervisionNodeKnown 报这个节点在不在本轮的可校正集合里：开放节点，或
+// 「已收尾但结论没被核对过」的 unverified 节点（后者是核实结论的目标）。
+// 投影校正是节点级动作，目标必须是这一轮的节点；不在的话直接说清楚，别让 apply 阶段去猜。
 func supervisionNodeKnown(obs *SupervisionObservation, nodeID string) bool {
 	for i := range obs.OpenNodes {
 		if obs.OpenNodes[i].NodeID == nodeID {
+			return true
+		}
+	}
+	for i := range obs.UnverifiedNodes {
+		if obs.UnverifiedNodes[i].NodeID == nodeID {
 			return true
 		}
 	}

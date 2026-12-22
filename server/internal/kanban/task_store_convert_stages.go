@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// 历史阶段任务 → 对话 + WorkflowRun 的一次性转换。
+// 历史阶段任务 → 对话 + Runflow 的一次性转换。
 //
 // 转换是**单向**的：转换后任务不再有 stages，legacy 引擎也不会再推进它。
 // 旧行先整行复制到 *_backup_legacy* 表，再改 tasks。回滚只能从备份恢复，
@@ -31,7 +31,7 @@ const (
 	legacyUserActivityPrefix  = "act-legacy-user-"
 	legacyReplyActivityPrefix = "act-legacy-reply-"
 	legacyRunPrefix           = "run-legacy-"
-	legacyNodeRunPrefix       = "nr-legacy-"
+	legacyRunflowNodePrefix   = "nr-legacy-"
 
 	legacyImportLogName = "stages-to-conversation.migration.log"
 )
@@ -108,7 +108,7 @@ type StageConversionStats struct {
 	AlreadyConverted     int `json:"already_converted"`
 	ActivitiesCreated    int `json:"activities_created"`
 	RunsCreated          int `json:"runs_created"`
-	NodeRunsCreated      int `json:"node_runs_created"`
+	RunflowNodesCreated  int `json:"node_runs_created"`
 	TasksBackedUp        int `json:"tasks_backed_up"`
 	StageRunsBackedUp    int `json:"stage_runs_backed_up"`
 	TasksWithoutStages   int `json:"tasks_without_stages"`
@@ -116,7 +116,7 @@ type StageConversionStats struct {
 }
 
 // ConvertStagesToConversation 扫描 tasks，把 task_type='stage' 的任务转成
-// conversation + 内联 WorkflowRun。db 必须是任务节点的 SQLite（每项目一份）。
+// conversation + 内联 Runflow。db 必须是任务节点的 SQLite（每项目一份）。
 func ConvertStagesToConversation(ctx context.Context, db *sql.DB, opts StageConversionOptions) (StageConversionStats, error) {
 	stats := StageConversionStats{}
 	if db == nil {
@@ -236,7 +236,7 @@ func ConvertStagesToConversation(ctx context.Context, db *sql.DB, opts StageConv
 				return stats, err
 			}
 			stats.RunsCreated++
-			stats.NodeRunsCreated += len(conv.NodeRuns)
+			stats.RunflowNodesCreated += len(conv.RunflowNodes)
 			if conv.HasRunningNode {
 				stats.TasksWithRunningNode++
 			}
@@ -274,7 +274,7 @@ func (s StageConversionStats) log(opts StageConversionOptions, db *sql.DB, dryRu
 	}
 	line := fmt.Sprintf("%s at %s: seen=%d converted=%d skipped=%d already=%d activities=%d runs=%d node_runs=%d backed_up_tasks=%d backed_up_stage_runs=%d no_stages=%d running_nodes=%d",
 		prefix, time.Now().UTC().Format(time.RFC3339), s.TasksSeen, s.TasksConverted, s.TasksSkipped,
-		s.AlreadyConverted, s.ActivitiesCreated, s.RunsCreated, s.NodeRunsCreated,
+		s.AlreadyConverted, s.ActivitiesCreated, s.RunsCreated, s.RunflowNodesCreated,
 		s.TasksBackedUp, s.StageRunsBackedUp, s.TasksWithoutStages, s.TasksWithRunningNode)
 	opts.Logf("%s", line)
 	if opts.SkipLogFile {
@@ -349,7 +349,7 @@ func activityExistsTx(ctx context.Context, tx *sql.Tx, taskID, activityID string
 
 func taskEngineTx(ctx context.Context, tx *sql.Tx, taskID string) (string, string, error) {
 	var engine, runID string
-	err := tx.QueryRowContext(ctx, `SELECT engine, workflow_run_id FROM task_execution_engines WHERE task_id=?`, taskID).Scan(&engine, &runID)
+	err := tx.QueryRowContext(ctx, `SELECT engine, runflow_id FROM task_execution_engines WHERE task_id=?`, taskID).Scan(&engine, &runID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return EngineConversation, "", nil
 	}
@@ -359,30 +359,24 @@ func taskEngineTx(ctx context.Context, tx *sql.Tx, taskID string) (string, strin
 // legacyTaskSelectColumns / scanLegacyTaskRow 是迁移专用的读取路径：
 // 线上模型不再有 task_stages_json / task_type / current_stage_index，
 // 但旧库的行还在，迁移必须能读到它们。
-const legacyTaskSelectColumns = "id, task_number, root_id, task_template_id, task_template_name, create_worktree, worktree_branch_mode, worktree_branch, status, main_session_key, worktree_root_id, worktree_path, worktree_built, aux_ask_user_waiting, aux_has_plan, aux_has_todos, aux_has_task, aux_session_error, labels_json, created_at, updated_at, completed_at, name, task_stages_json, task_type"
+// aux 徽标列不在读取范围内：G-WTQ 后它们已退役（值折叠进 last_error），且
+// migrateSchema 先于本转换跑、列已被 DROP —— 再选它们会让旧库转换炸掉。
+const legacyTaskSelectColumns = "id, task_number, root_id, task_template_id, task_template_name, create_worktree, worktree_branch_mode, worktree_branch, status, main_session_key, worktree_root_id, worktree_path, worktree_built, labels_json, created_at, updated_at, completed_at, name, task_stages_json, task_type"
 
 func scanLegacyTaskRow(row interface{ Scan(dest ...any) error }) (legacyTaskRow, error) {
 	var out legacyTaskRow
-	var createWorktree, askUserWaiting, hasPlan, hasTodos, hasTask, worktreeBuilt int
-	var sessionError, labels, stagesJSON, created, updated string
+	var createWorktree, worktreeBuilt int
+	var labels, stagesJSON, created, updated string
 	if err := row.Scan(
 		&out.ID, &out.TaskNumber, &out.RootID, &out.TaskTemplateID, &out.TaskTemplateName,
 		&createWorktree, &out.WorktreeBranchMode, &out.WorktreeBranch, &out.Status, &out.MainSessionKey,
 		&out.WorktreeRootID, &out.WorktreePath, &worktreeBuilt,
-		&askUserWaiting, &hasPlan, &hasTodos, &hasTask, &sessionError,
 		&labels, &created, &updated, &out.CompletedAt, &out.Name, &stagesJSON, &out.TaskType,
 	); err != nil {
 		return legacyTaskRow{}, err
 	}
 	out.CreateWorktree = createWorktree != 0
 	out.WorktreeBuilt = worktreeBuilt != 0 || strings.TrimSpace(out.WorktreePath) != ""
-	out.AuxFlags = TaskAuxFlags{
-		AskUserWaiting: askUserWaiting != 0,
-		HasPlan:        hasPlan != 0,
-		HasTodos:       hasTodos != 0,
-		HasTask:        hasTask != 0,
-		SessionError:   strings.TrimSpace(sessionError),
-	}
 	_ = json.Unmarshal([]byte(labels), &out.Labels)
 	if strings.TrimSpace(stagesJSON) != "" && stagesJSON != "[]" {
 		_ = json.Unmarshal([]byte(stagesJSON), &out.Stages)
@@ -442,13 +436,13 @@ func markTaskConversationTx(ctx context.Context, tx *sql.Tx, taskID string) erro
 	return err
 }
 
-func upsertLegacyEngineTx(ctx context.Context, tx *sql.Tx, taskID string, run *WorkflowRun, now time.Time) error {
+func upsertLegacyEngineTx(ctx context.Context, tx *sql.Tx, taskID string, run *Runflow, now time.Time) error {
 	if run == nil {
 		_, err := tx.ExecContext(ctx, `DELETE FROM task_execution_engines WHERE task_id=?`, taskID)
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO task_execution_engines(task_id,engine,workflow_run_id,updated_at) VALUES(?,?,?,?)
-	 ON CONFLICT(task_id) DO UPDATE SET engine=excluded.engine, workflow_run_id=excluded.workflow_run_id, updated_at=excluded.updated_at`,
+	_, err := tx.ExecContext(ctx, `INSERT INTO task_execution_engines(task_id,engine,runflow_id,updated_at) VALUES(?,?,?,?)
+	 ON CONFLICT(task_id) DO UPDATE SET engine=excluded.engine, runflow_id=excluded.runflow_id, updated_at=excluded.updated_at`,
 		taskID, EngineWorkflow, run.ID, now.UTC().Format(time.RFC3339Nano))
 	return err
 }

@@ -12,8 +12,6 @@ export type KanbanColumn = {
 export type TaskCardAction =
   | "start"
   | "terminate"
-  | "pause"
-  | "resume"
   | "complete"
   | "cancel"
   | "reopen"

@@ -290,13 +290,26 @@ func routerTranscriptTurns(r *http.Request, uc *usecase.Service, rootID, key str
 	for seq, group := range blocks {
 		var body strings.Builder
 		for _, block := range group {
-			if strings.TrimSpace(block.Text) == "" {
+			text := strings.TrimSpace(block.Text)
+			if text == "" {
+				// Router 的回复主要经 router_message_user 工具落进会话
+				// （工具调用即决策，最终文本不是主要输出）；task_activities
+				// 退役后块流是回复的唯一载体，这里把工具正文补进 turn。
+				// 代答/交答复的回执行已退役，router_answer_ask 的正文同样
+				// 从这里补进对话（#152 的「转交之后什么都没发生」靠它可见）。
+				text = routerConversationToolBody(block)
+			}
+			if text == "" {
+				continue
+			}
+			if body.Len() > 0 && strings.Contains(body.String(), text) {
+				// 模型同一轮既发文本又调 say 工具时正文重复，去重。
 				continue
 			}
 			if body.Len() > 0 {
 				body.WriteString("\n")
 			}
-			body.WriteString(block.Text)
+			body.WriteString(text)
 		}
 		textBySeq[seq] = truncateRouterRunes(body.String(), routerTranscriptBodyLimit)
 	}
@@ -306,16 +319,56 @@ func routerTranscriptTurns(r *http.Request, uc *usecase.Service, rootID, key str
 			// 旧会话或块流尚未回填：回退到主日志里的唯一残留正文。
 			body = truncateRouterRunes(exchange.LegacyContent, routerTranscriptBodyLimit)
 		}
-		turns = append(turns, map[string]any{
+		turn := map[string]any{
 			"seq":       exchange.Seq,
 			"role":      exchange.Role,
 			"agent":     exchange.Agent,
 			"model":     exchange.Model,
 			"timestamp": exchange.Timestamp,
 			"text":      body,
-		})
+		}
+		// 归一化对话身份：user 回合区分用户留言与内部提示（事件通知 /
+		// 修复指令），前端只把 user_message 当对话展示。字段是增量，
+		// 旧字段全部保留。
+		if exchange.Role == "user" {
+			if kanban.RouterTurnIsInternalPrompt(body) {
+				turn["kind"] = "internal_prompt"
+			} else {
+				turn["kind"] = "user_message"
+			}
+		}
+		turns = append(turns, turn)
 	}
 	return turns
+}
+
+// routerConversationToolBody 从 tool_call 块提取用户可见的对话正文：
+// router_message_user（回复）与 router_answer_ask（代答/交答复，回执行退役
+// 后它的 body 是对话里唯一的「发生了什么」）。结构化代答（只有 ask_id +
+// answers、无 body）返回空，由待答卡的收口状态承载。
+// Router 的工具经会话块流落盘：claude 适配层把原始参数 JSON 放在
+// ToolCall.Meta["input"]，codex 适配层同样放 Meta["input"]（Arguments 序列化）。
+// 工具名两种形态都认：mcp__<server>__<name> 与裸名。
+func routerConversationToolBody(block session.Block) string {
+	if block.Type != session.BlockTypeToolCall || block.ToolCall == nil {
+		return ""
+	}
+	title := strings.TrimSpace(block.ToolCall.Title)
+	if !strings.HasSuffix(title, "router_message_user") && !strings.HasSuffix(title, "router_answer_ask") {
+		return ""
+	}
+	raw, _ := block.ToolCall.Meta["input"].(string)
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	var payload struct {
+		Body string `json:"body"`
+	}
+	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(payload.Body)
 }
 
 func truncateRouterRunes(value string, limit int) string {

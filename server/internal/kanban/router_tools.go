@@ -37,6 +37,16 @@ func (c *routerTurnCollector) record(action RouterAction) (RouterAction, error) 
 	if c.err != nil {
 		return RouterAction{}, c.err
 	}
+	// 完全相同的动作只记录一次：既避免重复落库/重复执行，也避免模型的
+	// 同义重试撞上 ask_user 等单动作形状约束而被整轮拒绝。
+	if key, ok := routerActionIdentityKey(action); ok {
+		for _, existing := range c.actions {
+			existingKey, existingOK := routerActionIdentityKey(existing)
+			if existingOK && existingKey == key {
+				return existing, nil
+			}
+		}
+	}
 	// 形状冲突在工具调用时就拒绝，让模型在同一回合内改口。等到回合结束再
 	// 整轮 rejected，模型已经没有机会补发被丢掉的执行动作（#158 现场：用户
 	// 看到 say 文本，实际什么都没发生）。
@@ -57,11 +67,8 @@ func (c *routerTurnCollector) record(action RouterAction) (RouterAction, error) 
 func (c *routerTurnCollector) checkSingleTurnShape(action RouterAction) error {
 	switch action.Kind {
 	case RouterActionAskUser:
-		// 关卡分支（回答开着的卡）不走 ask+say 的独占口径：它要能与执行/监管
-		// 动作同轮（先答再推进，见 router_action_turn_shape.go）。记录动作前
-		// 先放行，校验层再按 AnsweredCardID 绑定 brief 核对。
-		if isQuestionCloseAction(action) {
-			return nil
+		if len(action.Answers) > 0 {
+			return errors.New("ask_user cannot answer a question; only the user answers Router questions")
 		}
 		asks, says := 0, 0
 		for _, existing := range c.actions {
@@ -108,7 +115,7 @@ func (c *routerTurnCollector) checkSingleTurnShape(action RouterAction) error {
 		}
 		for _, existing := range c.actions {
 			// 发新卡与执行动作同轮仍拒绝；关卡分支不算冲突（见 ask 分支）。
-			if existing.Kind == RouterActionAskUser && !isQuestionCloseAction(existing) {
+			if existing.Kind == RouterActionAskUser {
 				return fmt.Errorf("ask_user can only be combined with one say, not %s", action.Kind)
 			}
 		}
@@ -177,7 +184,7 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 			// 关卡分支形状：必须带答案、必须绑定 brief 里开着的那张卡；
 			// 发新卡分支维持「question 非空」原口径。两分支不能混载。
 			if action.Kind == RouterActionAskUser {
-				if err := validateAskUserActionShape(brief, action); err != nil {
+				if err := validateAskUserActionShape(action); err != nil {
 					return err
 				}
 			}
@@ -270,43 +277,35 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 				}
 			}
 			action.Scope = scope
+		case RouterActionRequestWorkflowSave:
+			// 另存只落一张待批准卡，不写目录也不动 Run：请求的全部实质（来源
+			// Runflow、revision、图摘要、去运行时绑定的模板）由 apply 层按任务
+			// 当前 run 派生并钉进卡片，决策本身不携带可校验的图或版本；run 缺失
+			// 时卡片直接落失败原因（RequestWorkflowSave）。
 		case RouterActionMessageAgent:
 			if strings.TrimSpace(action.Body) == "" {
 				return fmt.Errorf("%s body required", action.Kind)
 			}
-		case RouterActionDeliver:
-			if strings.TrimSpace(action.Body) == "" {
-				return fmt.Errorf("%s body required", action.Kind)
-			}
-			if err := validateDeliverRecipient(brief, action); err != nil {
-				return err
-			}
 		case RouterActionAnswerWaiting:
-			if strings.TrimSpace(action.Body) == "" {
+			if strings.TrimSpace(action.AskID) != "" {
+				if len(action.Answers) == 0 {
+					return fmt.Errorf("%s answers required for ask %s", action.Kind, action.AskID)
+				}
+			} else if strings.TrimSpace(action.Body) == "" {
 				return fmt.Errorf("%s body required", action.Kind)
 			}
 		case RouterActionComplete:
 			if strings.TrimSpace(action.Summary) == "" {
 				return errors.New("complete_task summary required")
 			}
-			// 还有开着的提问卡时，先同轮关卡（ask_user + answers）再收口：
-			// 卡是「还需要用户拍板」的唯一结构化痕迹，任务在卡开着时收掉，
-			// 卡会被留在 waiting_user 里无人再答（#77）。
+			// Router 自己的提问只能由用户回答；任务带着未回答的问题收口会把问题
+			// 悬空在终态任务里，因此必须先等用户回答。
 			if brief != nil && brief.PendingQuestion != nil {
-				closes := false
-				for _, other := range actions {
-					if isQuestionCloseAction(other) && other.AnsweredCardID == brief.PendingQuestion.ActivityID {
-						closes = true
-						break
-					}
-				}
-				if !closes {
-					return fmt.Errorf("complete_task requires closing pending question %s in the same turn (ask_user with answers)", brief.PendingQuestion.ActivityID)
-				}
+				return fmt.Errorf("complete_task is blocked by pending question %s; wait for the user", brief.PendingQuestion.AskID)
 			}
 			// 已经收过尾的任务没有「再做一轮」的余地；再补一次只会覆盖原结论。
 			switch brief.Task.Status {
-			case StatusSuccess, StatusFail, StatusCancelled:
+			case StatusSuccess, StatusCancelled:
 				return fmt.Errorf("complete_task is not allowed on a %s task", brief.Task.Status)
 			}
 		case RouterActionRecordAcceptance:
@@ -314,7 +313,7 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 				return err
 			}
 			switch brief.Task.Status {
-			case StatusSuccess, StatusFail, StatusCancelled:
+			case StatusSuccess, StatusCancelled:
 				return fmt.Errorf("record_acceptance is not allowed on a %s task", brief.Task.Status)
 			}
 		case RouterActionInterruptNode:
@@ -355,15 +354,14 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 			if _, err := strconv.Atoi(strings.TrimSpace(action.Patch.BaseRevision)); err != nil {
 				return errors.New("patch_run base_revision must be the run revision integer")
 			}
-		case RouterActionWithdrawComment:
-			if err := validateWithdrawCommentAction(brief, action); err != nil {
-				return err
-			}
 		case RouterActionRetryNode, RouterActionNotifyUser, RouterActionResumeRun, RouterActionEscalate,
-			RouterActionCancelNode, RouterActionCancelRun, RouterActionCancelTask,
-			RouterActionPauseTask, RouterActionPauseRun, RouterActionResumeTask, RouterActionRestoreNode,
-			RouterActionSetNodeStatus, RouterActionReconcileNodeState:
+			RouterActionCancelNode, RouterActionCancelRun,
+			RouterActionPauseTask, RouterActionRestoreNode,
+			RouterActionReconcileNodeState:
 			// 细节（可重试性、节点归属）在 validateSupervisionActions 里。
+			// withdraw_comment / record_acceptance / session_maintenance /
+			// set_node_status / deliver_to_active_run 的工具已按目标工具面（24.3/24.4）
+			// 移除，动作种保留为内部词汇；没有工具再产出它们，走到 default 会被如实拒绝。
 		default:
 			return fmt.Errorf("invalid action kind %q", action.Kind)
 		}

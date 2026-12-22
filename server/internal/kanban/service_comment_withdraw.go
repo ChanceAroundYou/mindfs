@@ -10,12 +10,12 @@ import (
 
 // QueuedComment 是排队里一条还没投递的留言。
 type QueuedComment struct {
-	CommentID  string `json:"comment_id"`
-	Status     string `json:"status"`
-	NodeRunID  string `json:"node_run_id,omitempty"`
-	SessionKey string `json:"session_key,omitempty"`
-	Body       string `json:"body,omitempty"`
-	CreatedAt  string `json:"created_at,omitempty"`
+	CommentID     string `json:"comment_id"`
+	Status        string `json:"status"`
+	RunflowNodeID string `json:"node_run_id,omitempty"`
+	SessionKey    string `json:"session_key,omitempty"`
+	Body          string `json:"body,omitempty"`
+	CreatedAt     string `json:"created_at,omitempty"`
 }
 
 // CommentWithdraw 是一次撤回的结果。
@@ -47,12 +47,12 @@ func pendingComments(ctx context.Context, store *TaskStore, taskID string) ([]Qu
 	out := make([]QueuedComment, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, QueuedComment{
-			CommentID:  r.CommentID,
-			Status:     r.Status,
-			NodeRunID:  r.NodeRunID,
-			SessionKey: r.SessionKey,
-			Body:       truncateRouterText(strings.TrimSpace(r.Body), routerBriefNodeExcerpt),
-			CreatedAt:  r.CreatedAt.UTC().Format(time.RFC3339),
+			CommentID:     r.CommentID,
+			Status:        r.Status,
+			RunflowNodeID: r.RunflowNodeID,
+			SessionKey:    r.SessionKey,
+			Body:          truncateRouterText(strings.TrimSpace(r.Body), routerBriefNodeExcerpt),
+			CreatedAt:     r.CreatedAt.UTC().Format(time.RFC3339),
 		})
 	}
 	return out, nil

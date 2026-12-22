@@ -34,10 +34,8 @@ func (s *ActivityService) applyRouteActionKind(
 		return s.applyRouteComplete(ctx, decision, task, action)
 	case RouterActionRecordAcceptance:
 		return s.applyRouteRecordAcceptance(ctx, decision, task, action)
-	case RouterActionDeliver:
-		return s.applyRouteDeliver(ctx, decision, task, userAct, state, action)
 	case RouterActionAnswerWaiting:
-		return s.applyRouteAnswerWaiting(ctx, decision, task, userAct, state, action)
+		return s.applyRouteAnswerAsk(ctx, decision, task, userAct, state, action)
 	case RouterActionSilent:
 		return s.hideRouteActivity(ctx, state, nil, "silent")
 	case RouterActionRetryNode:
@@ -62,8 +60,6 @@ func (s *ActivityService) applyRouteActionKind(
 		return s.applyRouteSendToNode(ctx, decision, task, action)
 	case RouterActionRestoreNode:
 		return s.applyRouteRestoreNode(ctx, decision, task, action)
-	case RouterActionSetNodeStatus:
-		return s.applyRouteSetNodeStatus(ctx, decision, task, action)
 	case RouterActionWithdrawComment:
 		return s.applyRouteWithdrawComment(ctx, decision, task, action)
 	case RouterActionReconcileNodeState:
@@ -72,12 +68,6 @@ func (s *ActivityService) applyRouteActionKind(
 		return s.applyRouteCancelRun(ctx, decision, task, action)
 	case RouterActionPauseTask:
 		return s.applyRoutePauseTask(ctx, decision, task, action)
-	case RouterActionPauseRun:
-		return s.applyRoutePauseRun(ctx, decision, task, action)
-	case RouterActionResumeTask:
-		return s.applyRouteResumeTask(ctx, decision, action)
-	case RouterActionCancelTask:
-		return s.applyRouteCancelTask(ctx, decision, task, action)
 	case RouterActionSetNodeModel:
 		return s.applyRouteSetNodeModel(ctx, decision, task, action)
 	case RouterActionSetNodeSession:

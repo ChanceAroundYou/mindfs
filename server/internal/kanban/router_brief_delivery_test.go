@@ -19,28 +19,30 @@ func briefDeliveryGraph() WorkflowDefinition {
 	}}}
 }
 
-func upsertBriefAttempt(t *testing.T, store *TaskStore, runID, nodeID string, attempt int, status, sessionKey string) {
+func upsertBriefAttempt(t *testing.T, store *TaskStore, runID, nodeID string, attempt int, status, sessionKey string, pendingReason ...string) {
 	t.Helper()
-	err := store.UpsertWorkflowNodeRun(context.Background(), NodeRun{
-		ID:         workflowNodeRunID(runID, nodeID, "", 0, attempt),
+	n := RunflowNode{
+		ID:         runflowNodeID(runID, nodeID, "", 0),
 		RunID:      runID,
 		NodeID:     nodeID,
-		Attempt:    attempt,
 		Status:     status,
 		SessionKey: sessionKey,
-	})
-	if err != nil {
-		t.Fatalf("UpsertWorkflowNodeRun(%s a%d): %v", nodeID, attempt, err)
+	}
+	if len(pendingReason) > 0 {
+		n.PendingReason = pendingReason[0]
+	}
+	if err := store.UpsertRunflowNode(context.Background(), n); err != nil {
+		t.Fatalf("UpsertRunflowNode(%s a%d): %v", nodeID, attempt, err)
 	}
 }
 
-func briefFixture(t *testing.T) (*TaskStore, *Service, *WorkflowRun) {
+func briefFixture(t *testing.T) (*TaskStore, *Service, *Runflow) {
 	t.Helper()
 	store, svc, run, _ := newWorkflowCommentFixture(t, "task-brief-delivery", "run-brief-delivery", briefDeliveryGraph())
 	return store, svc, run
 }
 
-// buildDeliveryBrief 必须在准备完 NodeRun 之后调用：brief 是快照，先取快照
+// buildDeliveryBrief 必须在准备完 RunflowNode 之后调用：brief 是快照，先取快照
 // 再补夹具只会测到空世界。
 func buildDeliveryBrief(t *testing.T, store *TaskStore, svc *Service, taskStatus string) *SituationBrief {
 	t.Helper()
@@ -61,13 +63,13 @@ func buildDeliveryBrief(t *testing.T, store *TaskStore, svc *Service, taskStatus
 	return brief
 }
 
-// 旧尝试停在 waiting_user、新尝试已经失败：waiting 列表必须按最新尝试算空，
+// 旧尝试停在等待回答、新尝试已经失败：waiting 列表必须按最新尝试算空，
 // 否则 Router 会去答复一个早已不存在的等待。
 func TestBriefWaitingNodesUseLatestAttempt(t *testing.T) {
 	store, svc, run := briefFixture(t)
-	upsertBriefAttempt(t, store, run.ID, "fix", 1, NodeRunWaitingUser, "sess-1")
-	upsertBriefAttempt(t, store, run.ID, "fix", 2, NodeRunFail, "sess-2")
-	brief := buildDeliveryBrief(t, store, svc, StatusWaitingUser)
+	upsertBriefAttempt(t, store, run.ID, "fix", 1, RunflowNodePending, "sess-1", RunflowNodePendingReasonAwaitingAnswer)
+	upsertBriefAttempt(t, store, run.ID, "fix", 2, RunflowNodeFail, "sess-2")
+	brief := buildDeliveryBrief(t, store, svc, StatusPending)
 
 	if got := brief.LatestRun.WaitingUserNodes; len(got) != 0 {
 		t.Fatalf("waiting_user_nodes = %v, want empty: the waiting row is a superseded attempt", got)
@@ -78,7 +80,7 @@ func TestBriefWaitingNodesUseLatestAttempt(t *testing.T) {
 	if got := brief.LatestRun.FailedNodes; len(got) != 1 || got[0] != "fix" {
 		t.Fatalf("failed_nodes = %v, want [fix]", got)
 	}
-	if brief.LatestRun.Outcome != StatusFail {
+	if brief.LatestRun.Outcome != runflowStateFailed {
 		t.Fatalf("latest_run.outcome = %q, want fail (task.status is a different fact)", brief.LatestRun.Outcome)
 	}
 	if brief.Delivery == nil || brief.Delivery.Recommended != "retry" {
@@ -91,8 +93,8 @@ func TestBriefWaitingNodesUseLatestAttempt(t *testing.T) {
 
 func TestBriefWaitingNodeRecommendsAnswer(t *testing.T) {
 	store, svc, run := briefFixture(t)
-	upsertBriefAttempt(t, store, run.ID, "fix", 1, NodeRunWaitingUser, "sess-1")
-	brief := buildDeliveryBrief(t, store, svc, StatusWaitingUser)
+	upsertBriefAttempt(t, store, run.ID, "fix", 1, RunflowNodePending, "sess-1", RunflowNodePendingReasonAwaitingAnswer)
+	brief := buildDeliveryBrief(t, store, svc, StatusPending)
 
 	if got := brief.LatestRun.WaitingUserNodes; len(got) != 1 || got[0] != "fix" {
 		t.Fatalf("waiting_user_nodes = %v, want [fix]", got)
@@ -107,7 +109,7 @@ func TestBriefWaitingNodeRecommendsAnswer(t *testing.T) {
 
 func TestBriefRunningNodeRecommendsDeliver(t *testing.T) {
 	store, svc, run := briefFixture(t)
-	upsertBriefAttempt(t, store, run.ID, "fix", 1, NodeRunRunning, "sess-1")
+	upsertBriefAttempt(t, store, run.ID, "fix", 1, RunflowNodeRunning, "sess-1")
 	brief := buildDeliveryBrief(t, store, svc, StatusRunning)
 
 	if brief.ActiveExecution == nil {
@@ -126,7 +128,7 @@ func TestBriefRunningNodeRecommendsDeliver(t *testing.T) {
 // 「没有活动执行」，转而去新开一轮。
 func TestBriefRunningNodeWithoutSessionIsReportedNotDeliverable(t *testing.T) {
 	store, svc, run := briefFixture(t)
-	upsertBriefAttempt(t, store, run.ID, "fix", 1, NodeRunRunning, "")
+	upsertBriefAttempt(t, store, run.ID, "fix", 1, RunflowNodeRunning, "")
 	brief := buildDeliveryBrief(t, store, svc, StatusRunning)
 
 	if brief.ActiveExecution == nil {
@@ -150,8 +152,8 @@ func TestBriefRunningNodeWithoutSessionIsReportedNotDeliverable(t *testing.T) {
 // 而不是让模型去猜。
 func TestBriefSettledRunRecommendsNone(t *testing.T) {
 	store, svc, run := briefFixture(t)
-	upsertBriefAttempt(t, store, run.ID, "fix", 1, NodeRunSuccess, "sess-1")
-	brief := buildDeliveryBrief(t, store, svc, StatusWaitingUser)
+	upsertBriefAttempt(t, store, run.ID, "fix", 1, RunflowNodeSuccess, "sess-1")
+	brief := buildDeliveryBrief(t, store, svc, StatusPending)
 
 	if brief.ActiveExecution != nil {
 		t.Fatalf("active_execution = %+v, want nil for a settled run", brief.ActiveExecution)
@@ -164,34 +166,28 @@ func TestBriefSettledRunRecommendsNone(t *testing.T) {
 	}
 }
 
-// 工具层必须在同一回合内拒绝「投给没有会话的节点」，而不是记下来等回合
-// 结束整轮 rejected —— 后者会把用户留言连同 say 一起丢掉。
-func TestDeliverTargetRejectsRunningNodeWithoutSession(t *testing.T) {
-	store, svc, run := briefFixture(t)
-	upsertBriefAttempt(t, store, run.ID, "fix", 1, NodeRunRunning, "")
-	brief := buildDeliveryBrief(t, store, svc, StatusRunning)
-
-	env := &routerToolEnv{brief: brief, store: store}
-	err := env.deliverTargetError("", false)
-	if err == nil || !strings.Contains(err.Error(), "还没有会话") {
-		t.Fatalf("deliverTargetError = %v, want a clear no-session refusal", err)
-	}
-}
-
 // 决策重放会绕过工具层，validateRouterActions 必须独立拒绝同样的动作。
-func TestValidateRejectsDeliverToNodeWithoutSession(t *testing.T) {
+// 原 deliver_to_active_run 已随计划 24 章删除；同口径的回归校验落在 send_to_node。
+func TestValidateRejectsSendToNodeWithoutBody(t *testing.T) {
 	brief := &SituationBrief{
 		Task: RouterBriefTask{ID: "task-1", Status: StatusRunning},
 		ActiveExecution: &RouterBriefExecution{CurrentNodes: []RouterBriefNode{{
-			NodeID: "fix", Status: NodeRunRunning, SessionPresent: false,
+			NodeID: "fix", Status: RunflowNodeRunning, SessionPresent: false,
 		}}},
 	}
-	actions := []RouterAction{{Kind: RouterActionDeliver, Body: "继续"}}
-	if err := validateRouterActions(brief, actions, RouterConfig{}.Normalized()); err == nil {
-		t.Fatal("deliver to a node without a session must be rejected")
+	if err := validateRouterActions(brief,
+		[]RouterAction{{Kind: RouterActionSendToNode, NodeID: "fix"}},
+		RouterConfig{}.Normalized()); err == nil {
+		t.Fatal("send_to_node without body must be rejected")
 	}
-	brief.ActiveExecution.CurrentNodes[0].SessionPresent = true
-	if err := validateRouterActions(brief, actions, RouterConfig{}.Normalized()); err != nil {
-		t.Fatalf("deliver to a bound node must pass: %v", err)
+	if err := validateRouterActions(brief,
+		[]RouterAction{{Kind: RouterActionSendToNode, Body: "继续"}},
+		RouterConfig{}.Normalized()); err == nil {
+		t.Fatal("send_to_node without a target node must be rejected")
+	}
+	if err := validateRouterActions(brief,
+		[]RouterAction{{Kind: RouterActionSendToNode, NodeID: "fix", Body: "继续"}},
+		RouterConfig{}.Normalized()); err != nil {
+		t.Fatalf("send_to_node to a running node must pass: %v", err)
 	}
 }

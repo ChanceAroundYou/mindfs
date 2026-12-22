@@ -7,17 +7,17 @@ import (
 	"time"
 )
 
-// recheckRecoveredWorkflowRuns 对启动对账留下的 unknown/cancelled 节点做持续核查。
+// recheckRecoveredRunflows 对启动对账留下的 recovery-pending/cancelled 节点做持续核查。
 //
 // 核查两类情况：
 // 1. 状态已被其他路径推进 → 清掉退避行
-// 2. worker 实际仍活但节点被错误标为 unknown/cancelled → 自动恢复到 queued
+// 2. worker 实际仍活但节点被错误停成 recovery-pending/cancelled → 自动恢复到 pending
 //
 // 自动恢复的判据：worker 会话仍在回复（Active=true）。证据充分时直接调用
-// RestoreWorkflowNodeRun，让节点重新进入调度器跟踪。
+// RestoreRunflowNode，让节点重新进入调度器跟踪。
 //
 // 频率跟随协调循环（每 30 秒），有界扫描避免资源滥用。
-func (s *Service) recheckRecoveredWorkflowRuns(ctx context.Context, rootID string, now time.Time) error {
+func (s *Service) recheckRecoveredRunflows(ctx context.Context, rootID string, now time.Time) error {
 	if s == nil {
 		return nil
 	}
@@ -25,7 +25,7 @@ func (s *Service) recheckRecoveredWorkflowRuns(ctx context.Context, rootID strin
 	if err != nil {
 		return err
 	}
-	runIDs, err := store.ListWorkflowRunIDsWithUnknownNodes(ctx)
+	runIDs, err := store.ListRunflowIDsWithUnresolvedNodes(ctx)
 	if err != nil {
 		return err
 	}
@@ -35,7 +35,7 @@ func (s *Service) recheckRecoveredWorkflowRuns(ctx context.Context, rootID strin
 		if checked >= routerProbePerTickLimit {
 			break
 		}
-		run, err := store.WorkflowRunByID(ctx, runID)
+		run, err := store.RunflowByID(ctx, runID)
 		if err != nil || run == nil {
 			continue
 		}
@@ -44,22 +44,20 @@ func (s *Service) recheckRecoveredWorkflowRuns(ctx context.Context, rootID strin
 			// 该 Run 不属于这个 root；store 是 root 作用域的，GetTask 会拒绝。
 			continue
 		}
-		nodeRuns, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+		runflowNodes, err := store.ListRunflowNodes(ctx, run.ID)
 		if err != nil {
 			continue
 		}
-		resolvedRun := isTerminalStatus(task.Status) || task.Status == StatusPaused
-		for _, nr := range nodeRuns {
+		resolvedRun := isTerminalStatus(task.Status)
+		for _, nr := range runflowNodes {
 			if checked >= routerProbePerTickLimit {
 				break
 			}
 			key := routerProbeKeyUnknownNode(nr.ID)
-			if state, ok := run.NodeStates[nr.NodeID]; ok && state != NodeRunUnknown {
-				_ = routerStore.clearRouterProbe(ctx, rootID, key)
-				continue
-			}
-			// 检查两种可恢复状态：unknown 和 cancelled
-			if (nr.Status != NodeRunUnknown && nr.Status != NodeRunCancelled) || resolvedRun {
+			// 可恢复目标按行判定：cancelled 行与 recovery-required 的 parked pending
+			// 行。NodeStates 投影不再区分二者，不能用投影状态筛除。
+			recovery := nr.Status == RunflowNodePending && nr.PendingReason == RunflowNodePendingReasonRecoveryRequired
+			if (nr.Status != RunflowNodeCancelled && !recovery) || resolvedRun {
 				_ = routerStore.clearRouterProbe(ctx, rootID, key)
 				continue
 			}
@@ -72,24 +70,30 @@ func (s *Service) recheckRecoveredWorkflowRuns(ctx context.Context, rootID strin
 			}
 			checked++
 			// 读后复核：operator retry 或别的进程可能已把这一行推进到终态。
-			fresh, err := store.WorkflowNodeRunByID(ctx, nr.ID)
-			if err == nil && fresh.Status != NodeRunUnknown && fresh.Status != NodeRunCancelled {
-				_ = routerStore.clearRouterProbe(ctx, rootID, key)
-				continue
+			fresh, err := store.RunflowNodeByID(ctx, nr.ID)
+			if err == nil {
+				stillRecovery := fresh.Status == RunflowNodePending && fresh.PendingReason == RunflowNodePendingReasonRecoveryRequired
+				if fresh.Status != RunflowNodeCancelled && !stillRecovery {
+					_ = routerStore.clearRouterProbe(ctx, rootID, key)
+					continue
+				}
 			}
 
 			// 尝试自动恢复：检查 worker 是否仍活
 			if s.workerStillActive(ctx, store, task, nr) {
-				// 证据充分，自动恢复到 queued
+				// 证据充分，自动恢复到可调度的 pending
 				reason := fmt.Sprintf("worker session still active; auto-restored by recheck")
-				if _, err := store.RestoreWorkflowNodeRun(ctx, fresh, reason); err != nil {
+				if _, err := store.RestoreRunflowNode(ctx, fresh, reason); err != nil {
 					// 恢复失败只记日志，不中断巡检
 					log.Printf("[recheck] restore.failed run=%s node=%s err=%v", run.ID, nr.NodeID, err)
 					continue
 				}
+				// 恢复后把投影重置为 pending 并清掉 park 标记，否则引擎仍把该行
+				// 当成「停在等待上」而跳过。
+				_ = s.resetWorkflowNodeProjection(ctx, store, run.ID, nr.NodeID)
 				// 恢复成功，清掉退避行
 				_ = routerStore.clearRouterProbe(ctx, rootID, key)
-				log.Printf("[recheck] restored run=%s node=%s status=%s→queued", run.ID, nr.NodeID, nr.Status)
+				log.Printf("[recheck] restored run=%s node=%s status=%s→pending", run.ID, nr.NodeID, nr.Status)
 				continue
 			}
 
@@ -107,12 +111,12 @@ func (s *Service) recheckRecoveredWorkflowRuns(ctx context.Context, rootID strin
 
 // workerStillActive 检查 worker 会话是否仍在回复。
 // 判据：会话活跃（Active=true）且最近有输出（LastEventAt 在 5 分钟内）。
-func (s *Service) workerStillActive(ctx context.Context, store *TaskStore, task Task, nr NodeRun) bool {
+func (s *Service) workerStillActive(ctx context.Context, store *TaskStore, task Task, nr RunflowNode) bool {
 	if s.sessionLiveProbe == nil {
 		return false
 	}
 	// 查找节点的会话
-	sessionKey := nodeRunSessionKey(nr)
+	sessionKey := runflowNodeSessionKey(nr)
 	if sessionKey == "" {
 		return false
 	}
@@ -128,9 +132,9 @@ func (s *Service) workerStillActive(ctx context.Context, store *TaskStore, task 
 	return true
 }
 
-// nodeRunSessionKey 从 NodeRun 提取会话键。
+// runflowNodeSessionKey 从 RunflowNode 提取会话键。
 // 节点的会话键在 SessionKey 字段，若为空则回退到任务主会话。
-func nodeRunSessionKey(nr NodeRun) string {
+func runflowNodeSessionKey(nr RunflowNode) string {
 	if nr.SessionKey != "" {
 		return nr.SessionKey
 	}

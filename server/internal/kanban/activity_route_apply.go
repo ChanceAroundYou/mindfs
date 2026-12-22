@@ -17,11 +17,6 @@ type routeApplyState struct {
 	used        bool
 	// settleSummarySeq 是结算回合里承担总结的那条 say（-1 = 不适用）。
 	settleSummarySeq int
-	// settleTurn 表示这是一轮收尾（Run 成功结算 / 会话回合结算）。
-	settleTurn bool
-	// settleSummarySeen 表示本回合已经出现过承担总结的那条 say。之后的
-	// progress 只是把总结再念一遍，落库但不进可见流。
-	settleSummarySeen bool
 }
 
 func (st *routeApplyState) take() *TaskActivity {
@@ -36,9 +31,9 @@ func (st *routeApplyState) take() *TaskActivity {
 // ClaimAppliedSeq，抢占成功才执行 —— 进程重启或重复投递时，已经应用过的动作
 // 必须跳过，不能重复建 Run / 插活动。
 //
-// 运行期事件相反：可见汇报用确定 effect ID（routeEffectActivityID），重复应用
-// 只会改写同一行。所以它先写效果、后推游标。倒过来一旦崩在两者之间，重放就会
-// 把这条当成已应用，用户永远看不到这次汇报。
+// 运行期事件相反：启动占位行用确定 effect ID（routeLaunchEffectActivityID），
+// 重复应用只会改写同一行。所以它先写效果、后推游标。倒过来一旦崩在两者之间，
+// 重放就会把这条当成已应用，用户永远看不到这次启动。
 func (s *ActivityService) ApplyRouteActions(ctx context.Context, decision *RouterDecision) (applyErr error) {
 	if s == nil || s.tasks == nil || s.activities == nil {
 		return errors.New("activity service not configured")
@@ -65,24 +60,32 @@ func (s *ActivityService) ApplyRouteActions(ctx context.Context, decision *Route
 	}()
 	if s.settledRunSucceeded(ctx, decision) {
 		state.settleSummarySeq = settleSummaryActionSeq(decision, task)
-		state.settleTurn = true
 	}
-	// 会话回合结算同样是收尾回合（prompt 规则 12 与 summaryTriggerAllowed 都这么
-	// 认定），但它没有 Run 可判定「真的跑成了」，所以判据换成「这一轮有没有真实
+	// 会话回合结算同样是收尾回合（与 summaryTriggerAllowed 同口径），但它没有 Run
+	// 可判定「真的跑成了」，所以判据换成「这一轮有没有真实
 	// 执行结果」：会话里跑过工具（decision.HadToolCalls）才把最后一条 say 提升成
 	// 总结；纯文本闲聊不提升 —— 每轮会话都结算，全升会把普通进度顶成卡片结论。
 	// 线上 #68 正是「Router 说对了、说了四条待决策项，但写成 progress，永远不落
 	// 任务摘要」，卡片上只剩压缩器那段短句。
 	if decision.TriggerKind == RouterTriggerTurnSettled {
-		state.settleTurn = true
 		state.settleSummarySeq = settleSummaryActionSeq(decision, task)
 	}
 	// 巡检回合（回合结算 / 停滞 / 孤儿 / 打断）没有来源用户留言：它们由系统
 	// 发起，证据在事件载荷里。此时 userAct 为 nil，只允许回话类动作（见
 	// applyRouteAction），任何需要「回复某条留言」的动作都会被拒绝。
-	userAct, err := s.activities.Get(ctx, strings.TrimSpace(decision.UserActivityID))
-	if err != nil && !(strings.TrimSpace(decision.UserActivityID) == "" && errors.Is(err, ErrActivityNotFound)) {
-		return err
+	//
+	// 用户留言的真值是 message_queue 行（决策携带载荷，行已在 InsertDecision
+	// 时原子消费）：锚点即消息本身，不回读 task_activities；只有旧运行时遗留
+	// 的留言行（UserActivityID 指向真实行、无 UserMessage 载荷）才回读。
+	var userAct *TaskActivity
+	if decision.UserMessage != nil {
+		userAct = messageAnchorActivity(decision.UserMessage, task)
+	} else if id := strings.TrimSpace(decision.UserActivityID); id != "" {
+		var loadErr error
+		userAct, loadErr = s.activities.Get(ctx, id)
+		if loadErr != nil {
+			return loadErr
+		}
 	}
 	store := NewRouterStore(s.tasks.db)
 	runtimeEvent := decision.TriggerKind != RouterTriggerUserMessage
@@ -137,6 +140,9 @@ func (s *ActivityService) applyCheckedRouteAction(
 
 // Only close the original, still-empty reply. A retried decision may load a reply
 // already claimed by a worker or filled by an earlier action.
+//
+// 兼容（旧运行时）：新运行时没有占位行（PlaceholderActivityID 为空），本函数
+// 直接返回 nil；只有旧触发路径的占位行需要失败写回。
 func (s *ActivityService) failUnusedRoutePlaceholder(ctx context.Context, decision *RouterDecision, reason string) error {
 	id := strings.TrimSpace(decision.PlaceholderActivityID)
 	if id == "" {
@@ -185,8 +191,8 @@ func (s *ActivityService) applyRouteAction(
 	// 没有来源留言的巡检回合只能回话，或写一条不依赖留言锚点的监管说明/升级卡。
 	// 收尾、起 Run、投递等动作都需要留言当锚点（回复绑定、证据、投递目标），
 	// 没有它就不是「巡检发现问题」，而是「凭空操作任务」。notify_user / escalate
-	// 的 applier 本来就不接收 userAct；本现场的上层 validateRuntimeEventActions
-	// 也已经确认过监管观测块。这里放行它们，真正修掉巡检发现问题却只留下拒绝说明的现场。
+	// 的 applier 本来就不接收 userAct；监管动作的事实校验在 validateSupervisionActions
+	// （按任务/Run 事实，不按回合来源）。这里放行它们，真正修掉巡检发现问题却只留下拒绝说明的现场。
 	// silent 也放行（S5）：巡检零变化时本来就该什么都不说 —— 它没有副作用，
 	// 拒掉只会把「没变化」逼成一条被拒说明，比沉默更吵。
 	// 只对巡检类触发判定：直接调用的应用测试与用户留言回合没有留言是另一回事，
@@ -253,8 +259,9 @@ func (s *ActivityService) applyRouteComplete(ctx context.Context, decision *Rout
 	return s.completion.CompleteTaskFromRouter(ctx, s.tasks, task, *decision, action)
 }
 
-// applyRouteAskUser 把提问渲染成一条 waiting_user 的 agent 回复。任务对话流的
-// 提问卡绑定会话 tool call，Router 不在那个会话里，所以用正文承载问题与选项。
+// applyRouteAskUser 把提问只落成 PendingAsk：问题正文已在 Router 会话转录里，
+// 提问卡只是「等你回答」的投影，不再写提问活动行。回答经统一作答入口落成
+// 下一条用户留言（message_queue）；旧提问活动卡已退役。
 func (s *ActivityService) applyRouteAskUser(
 	ctx context.Context,
 	decision *RouterDecision,
@@ -263,15 +270,8 @@ func (s *ActivityService) applyRouteAskUser(
 	state *routeApplyState,
 	action RouterAction,
 ) error {
-	// 关卡分支：回答 brief 里开着的那张卡。走统一作答入口（answered_by=router）：
-	// 卡收口、答案落成绑定留言，Router 下一回合拿到它。绝不能再走下面的发卡
-	// 路径——那会在 state.take() 里把占位回复改成新卡，旧卡还开着（#77）。
-	if isQuestionCloseAction(action) {
-		if _, _, err := s.AnswerQuestionCardWithSource(ctx, task.ID,
-			strings.TrimSpace(action.AnsweredCardID), action.Answers, QuestionAnswerSourceRouter); err != nil {
-			return fmt.Errorf("answer pending question %s: %w", action.AnsweredCardID, err)
-		}
-		return nil
+	if len(action.Answers) > 0 {
+		return errors.New("ask_user cannot answer a question; only the user answers Router questions")
 	}
 	question := strings.TrimSpace(action.Question)
 	if question == "" {
@@ -280,69 +280,26 @@ func (s *ActivityService) applyRouteAskUser(
 	if question == "" {
 		return errors.New("ask_user question required")
 	}
-	body := question
-	if options := cleanRouteOptions(action.Options); len(options) > 0 {
-		body += "\n\n" + strings.Join(options, "\n")
+	// 迁移期 comment: 回合可能还留着占位回复行：提问不再落活动行，
+	// 把占位收口为隐藏，避免旧对话流里留一条悬空的「待回复」。
+	if err := s.hideRouteActivity(ctx, state, nil, "提问已落待办"); err != nil {
+		return err
 	}
-	act := state.take()
-	if act == nil {
-		effectID := routeEffectActivityID(decision, action)
-		act = s.newAgentActivity(task, CommentWorkflowChoiceEmpty)
-		if effectID != "" {
-			act.ID = effectID
-		}
-		act.Body = body
-		act.Status = ActivityStatusWaitingUser
-		if err := s.insertRouteReply(ctx, act, effectID != ""); err != nil {
-			return err
-		}
-	} else {
-		if err := s.activities.UpdateBody(ctx, act.ID, body); err != nil {
-			return err
-		}
-		if err := s.activities.UpdateStatus(ctx, act.ID, ActivityStatusWaitingUser, nil); err != nil {
-			return err
-		}
-		act.Body = body
-		act.Status = ActivityStatusWaitingUser
-	}
-	// Router 的提问落成真正的提问卡：按钮、输入框锁、作答入口都挂在 type=question
-	// 上。正文保留（问题 + 选项各一行），飞书通知与纯文本客户端读的是它。
-	payloadJSON, err := routerAskUserQuestionPayload(question, action.Options, decision.ID)
+	ask, err := s.createRouterQuestionAsk(ctx, task, decision.ID, action.Seq, question, action.Options)
 	if err != nil {
 		return err
 	}
-	if err := s.activities.SetQuestionCard(ctx, act.ID, payloadJSON); err != nil {
-		return err
-	}
-	act.Type = ActivityTypeQuestion
-	act.PayloadJSON = payloadJSON
-	// 新卡落地前先收口旧的 Router 提问卡：前端锁输入框读的是最早那张，旧卡留着
-	// 用户就会点到过时的问题（#104）。
-	if err := s.closeRouterQuestionsBefore(ctx, task.ID, act.ID); err != nil {
-		return err
-	}
-	fields, err := s.markRouteReply(ctx, decision, userAct, act, action)
-	if err != nil {
-		return err
-	}
-	s.broadcastUpdated(act, map[string]any{
-		"body": body, "status": ActivityStatusWaitingUser,
-		"type": ActivityTypeQuestion, "payload_json": payloadJSON,
-		"purpose": fields["purpose"], "ordinal": action.Seq,
-		"reply_to_id": routeUserActivityID(userAct), "router_decision_id": decision.ID,
-	})
-	// 提问就是「等人回话」：任务头与活动状态一致，停在待审核。
-	if decision.TriggerKind == RouterTriggerUserMessage && act.RunID == "" {
-		s.markTurnTaskWaitingUser(ctx, task.ID)
+	// 提问就是「等人回话」：任务头与待办一致，停在待审核。
+	if decision.TriggerKind == RouterTriggerUserMessage {
+		s.markTurnTaskPending(ctx, task.ID)
 	}
 	// 活动事件只喂详情时间线；看板卡片上的「等你回答」徽标靠 task.updated。
 	s.notifyTaskCard(ctx, task.ID)
 	if s.cardNotifier != nil {
 		notice := CardNotice{
-			ID: "ask-" + act.ID, Kind: CardKindAsk,
+			ID: "ask-" + ask.ID, Kind: CardKindAsk,
 			RootID: task.RootID, TaskID: task.ID, TaskTitle: taskTitle(task), TaskNumber: task.TaskNumber,
-			QuestionID: act.ID, Prompt: question, Options: routeOptionLabels(action.Options),
+			QuestionID: ask.ID, Prompt: question, Options: routeOptionLabels(action.Options),
 		}
 		if err := s.cardNotifier.NotifyCard(ctx, notice); err != nil {
 			log.Printf("[kanban/cards] ask %s: %v", notice.ID, err)
@@ -371,6 +328,10 @@ var routeLaunchGuards = struct {
 // applyRouteMessageAgent 把 Router 改写后的任务描述交给内置单节点 Workflow。
 // 用户原话已经作为留言显示在对话流里，Agent 节点收到的是 Router 结构化的
 // brief 正文（写进 Runflow 快照的节点 prompt）。
+//
+// G-WTQ 退役：无占位行的决策（新运行时）走结构化启动——不创建占位回复行，
+// 启动/存活证据在启动账本 + 确定性 Run；带 PlaceholderActivityID 的旧触发
+// 路径继续走兼容路径。
 func (s *ActivityService) applyRouteMessageAgent(
 	ctx context.Context,
 	decision *RouterDecision,
@@ -383,6 +344,27 @@ func (s *ActivityService) applyRouteMessageAgent(
 	if body == "" {
 		return errors.New("message_agent body required")
 	}
+	if strings.TrimSpace(decision.PlaceholderActivityID) != "" {
+		return s.applyRouteMessageAgentLegacy(ctx, decision, task, userAct, state, action, body)
+	}
+	triggerActivityID := routeUserActivityID(userAct)
+	return s.dispatchRouteLaunchStructured(ctx, decision, action, func(runID string) error {
+		return s.beginBuiltInTurnStructured(ctx, task, body, triggerActivityID, activityTurnSelection(userAct), runID)
+	})
+}
+
+// applyRouteMessageAgentLegacy 是旧运行时兼容路径：只服务带 PlaceholderActivityID
+// 的决策（router_instruction_recovery 等旧触发路径）。占位行仍承载路由字段、
+// 失败写回与「已启动」证据。
+func (s *ActivityService) applyRouteMessageAgentLegacy(
+	ctx context.Context,
+	decision *RouterDecision,
+	task Task,
+	userAct *TaskActivity,
+	state *routeApplyState,
+	action RouterAction,
+	body string,
+) error {
 	act, err := s.ensureRouteLaunchActivity(ctx, task, decision, action, state, CommentWorkflowChoiceDisabled)
 	if err != nil {
 		return err
@@ -405,7 +387,34 @@ func (s *ActivityService) applyRouteMessageAgent(
 
 // applyRouteRunWorkflow 用 Router 指定的 workflow/版本起 Run，不再经过
 // recommender —— Router 已经做过选型，再挑一次会覆盖它的决定。
+//
+// G-WTQ 退役：无占位行的决策（新运行时）走结构化启动（见 applyRouteMessageAgent）。
 func (s *ActivityService) applyRouteRunWorkflow(
+	ctx context.Context,
+	decision *RouterDecision,
+	task Task,
+	userAct *TaskActivity,
+	state *routeApplyState,
+	action RouterAction,
+) error {
+	if strings.TrimSpace(decision.PlaceholderActivityID) != "" {
+		return s.applyRouteRunWorkflowLegacy(ctx, decision, task, userAct, state, action)
+	}
+	return s.dispatchRouteLaunchStructured(ctx, decision, action, func(runID string) error {
+		// 版本解析只属于真正启动：重放时若已交付过 Run，不再让一次已失效的
+		// workflow/version 解析把重放挡成失败。
+		version, err := s.resolveRouteWorkflowVersion(ctx, task, action)
+		if err != nil {
+			return err
+		}
+		return s.beginRunflowVersionStructured(ctx, task, version, routeUserActivityID(userAct), action.SessionMode, runID)
+	})
+}
+
+// applyRouteRunWorkflowLegacy 是旧运行时兼容路径（见 applyRouteMessageAgentLegacy）：
+// 占位行仍承载路由字段与启动前失败的写回。failed 不算启动证据，账本仍是
+// pending 意图，重放仍可重试。
+func (s *ActivityService) applyRouteRunWorkflowLegacy(
 	ctx context.Context,
 	decision *RouterDecision,
 	task Task,
@@ -431,7 +440,7 @@ func (s *ActivityService) applyRouteRunWorkflow(
 		if triggerActivityID == "" {
 			triggerActivityID = act.ID
 		}
-		return s.beginWorkflowRunVersion(ctx, task, version, triggerActivityID, act, action.SessionMode)
+		return s.beginRunflowVersion(ctx, task, version, triggerActivityID, act, action.SessionMode)
 	})
 	if err != nil {
 		// 启动前就失败（版本解析、pre-run 守卫返回 nil,err 等）时，刚建出的 pending

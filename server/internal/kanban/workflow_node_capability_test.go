@@ -108,7 +108,7 @@ func TestResolveWorkflowNodeConnectorDeterministicFallback(t *testing.T) {
 }
 
 // TestWorkflowNodeCapabilityFallbackOnlyClaimsModelDropped pins the audit basis to what
-// actually executes. The executor persists only Agent/Model on the NodeRun
+// actually executes. The executor persists only Agent/Model on the RunflowNode
 // and workflowFrozenNodeProfile reapplies the graph's mode/effort/fast_service/
 // plan_mode. So connector fallback drops the harness-bound model, but the four
 // graph-level knobs keep applying and must not be reported as dropped.
@@ -154,7 +154,7 @@ func TestWorkflowNodeCapabilityFallbackOnlyClaimsModelDropped(t *testing.T) {
 		}}
 		svc.SetWorkflowNodeRunner(runner)
 
-		got, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptNodeRun(run.ID))
+		got, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptRunflowNode(run.ID))
 		if err != nil {
 			t.Fatalf("RunWorkflowNodeAttempt: %v", err)
 		}
@@ -253,7 +253,7 @@ func TestWorkflowNodeAttemptFreezesFallbackConnectorInTrajectory(t *testing.T) {
 	runner := &scriptedWorkflowNodeRunner{outcomes: []WorkflowNodeResult{{Outcome: WorkflowNodeDone, Output: map[string]any{"summary": "ok"}}}}
 	svc.SetWorkflowNodeRunner(runner)
 
-	got, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptNodeRun(run.ID))
+	got, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptRunflowNode(run.ID))
 	if err != nil {
 		t.Fatalf("RunWorkflowNodeAttempt: %v", err)
 	}
@@ -266,11 +266,11 @@ func TestWorkflowNodeAttemptFreezesFallbackConnectorInTrajectory(t *testing.T) {
 	if got.Agent != "codex" || strings.TrimSpace(got.CapabilityBasis) == "" {
 		t.Fatalf("persisted node run = %#v, want frozen codex connector and capability basis", got)
 	}
-	events, err := store.ListWorkflowRunEvents(ctx, run.ID)
+	events, err := store.ListRunflowEvents(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowRunEvents: %v", err)
+		t.Fatalf("ListRunflowEvents: %v", err)
 	}
-	var started *WorkflowRunEvent
+	var started *RunflowEvent
 	for i := range events {
 		if events[i].Type == WorkflowEventNodeStarted {
 			started = &events[i]
@@ -295,16 +295,16 @@ func TestWorkflowNodeAttemptRetryKeepsFrozenConnector(t *testing.T) {
 	}}
 	svc.SetWorkflowNodeRunner(runner)
 
-	first, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptNodeRun(run.ID))
+	first, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptRunflowNode(run.ID))
 	if err != nil {
 		t.Fatalf("first attempt: %v", err)
 	}
 	if first.Agent != "codex" {
 		t.Fatalf("first attempt agent = %q, want codex", first.Agent)
 	}
-	retry, _, err := store.CreateRetryWorkflowNodeRun(ctx, run, first)
+	retry, _, err := store.CreateRetryRunflowNode(ctx, run, first)
 	if err != nil {
-		t.Fatalf("CreateRetryWorkflowNodeRun: %v", err)
+		t.Fatalf("CreateRetryRunflowNode: %v", err)
 	}
 	if retry.Agent != "codex" || retry.CapabilityBasis != first.CapabilityBasis {
 		t.Fatalf("retry row = %#v, want the frozen connector and basis copied", retry)
@@ -331,7 +331,7 @@ func TestWorkflowNodeAttemptFailsClosedBeforeDispatch(t *testing.T) {
 	runner := &scriptedWorkflowNodeRunner{}
 	svc.SetWorkflowNodeRunner(runner)
 
-	_, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptNodeRun(run.ID))
+	_, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptRunflowNode(run.ID))
 	if err == nil {
 		t.Fatal("attempt with no compatible connector must fail closed")
 	}
@@ -343,7 +343,7 @@ func TestWorkflowNodeAttemptFailsClosedBeforeDispatch(t *testing.T) {
 	}
 }
 
-func TestWorkflowNodeAttemptCapabilityFailurePersistsTerminalNodeRun(t *testing.T) {
+func TestWorkflowNodeAttemptCapabilityFailurePersistsTerminalRunflowNode(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, node := newWorkflowAttemptFixture(t, "wf-cap-fail-task", "wf-cap-fail-run")
 	node.Params["agent"] = "claude"
@@ -351,11 +351,11 @@ func TestWorkflowNodeAttemptCapabilityFailurePersistsTerminalNodeRun(t *testing.
 	runner := &scriptedWorkflowNodeRunner{}
 	svc.SetWorkflowNodeRunner(runner)
 
-	got, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptNodeRun(run.ID))
+	got, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptRunflowNode(run.ID))
 	if err == nil || !strings.Contains(err.Error(), "attachments") {
 		t.Fatalf("RunWorkflowNodeAttempt err = %v, want missing attachments capability", err)
 	}
-	if got.Status != NodeRunFail || got.FinishedAt.IsZero() {
+	if got.Status != RunflowNodeFail || got.FinishedAt.IsZero() {
 		t.Fatalf("node run = %#v, want failed terminal row", got)
 	}
 	if runner.ensureCalls != 0 || runner.runCalls != 0 {
@@ -364,9 +364,9 @@ func TestWorkflowNodeAttemptCapabilityFailurePersistsTerminalNodeRun(t *testing.
 	if got.SessionKey != "" {
 		t.Fatalf("node run session = %q, want none when capability resolution fails", got.SessionKey)
 	}
-	events, err := store.ListWorkflowRunEvents(ctx, run.ID)
+	events, err := store.ListRunflowEvents(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowRunEvents: %v", err)
+		t.Fatalf("ListRunflowEvents: %v", err)
 	}
 	if !hasWorkflowEvent(events, WorkflowEventNodeFailed, got.ID) {
 		t.Fatalf("events = %#v, want node_failed for %s", events, got.ID)
@@ -378,14 +378,14 @@ func TestWorkflowNodeAttemptCapabilityFailurePersistsTerminalNodeRun(t *testing.
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if task.Status != StatusWaitingUser {
+	if task.Status != StatusPending {
 		t.Fatalf("task status = %q, want waiting_user for a failed node without a live turn", task.Status)
 	}
 }
 
-func hasWorkflowEvent(events []WorkflowRunEvent, typ, nodeRunID string) bool {
+func hasWorkflowEvent(events []RunflowEvent, typ, runflowNodeID string) bool {
 	for _, event := range events {
-		if event.Type == typ && event.NodeRunID == nodeRunID {
+		if event.Type == typ && event.RunflowNodeID == runflowNodeID {
 			return true
 		}
 	}
@@ -403,7 +403,7 @@ func TestFrozenNodeProfileKeepsGraphAgentWhenTheRowHasNone(t *testing.T) {
 	}
 	profile := WorkflowNodeAgentProfile{Agent: "claude", Model: "sonnet", Mode: "plan"}
 
-	got := workflowFrozenNodeProfile(profile, NodeRun{Agent: "", Model: "sonnet", CapabilityBasis: basis})
+	got := workflowFrozenNodeProfile(profile, RunflowNode{Agent: "", Model: "sonnet", CapabilityBasis: basis})
 	if got.Agent != "claude" {
 		t.Fatalf("agent = %q, want the graph's claude（冻结行的空值不该抹掉它）", got.Agent)
 	}
@@ -412,13 +412,13 @@ func TestFrozenNodeProfileKeepsGraphAgentWhenTheRowHasNone(t *testing.T) {
 	}
 
 	// 冻结行点名了别的 agent 就按行执行。
-	got = workflowFrozenNodeProfile(profile, NodeRun{Agent: "codex", Model: "sonnet", CapabilityBasis: basis})
+	got = workflowFrozenNodeProfile(profile, RunflowNode{Agent: "codex", Model: "sonnet", CapabilityBasis: basis})
 	if got.Agent != "codex" {
 		t.Fatalf("agent = %q, want the frozen codex", got.Agent)
 	}
 
 	// model 的空值是**故意的**（换 Connector 时清掉绑定 harness 的模型），必须保住。
-	got = workflowFrozenNodeProfile(profile, NodeRun{Agent: "codex", Model: "", CapabilityBasis: basis})
+	got = workflowFrozenNodeProfile(profile, RunflowNode{Agent: "codex", Model: "", CapabilityBasis: basis})
 	if got.Model != "" {
 		t.Fatalf("model = %q, want the deliberately dropped model to stay empty", got.Model)
 	}

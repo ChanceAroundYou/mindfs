@@ -44,6 +44,7 @@ import { SessionViewerTurnActionsSlot } from "./SessionViewerTurnActionsSlot";
 import { SessionViewerFloatingControls } from "./SessionViewerFloatingControls";
 import { buildUserMetaButtonStyle, sessionViewerAnimationStyles } from "./sessionViewerStyles";
 import { SessionViewerTimeline } from "./SessionViewerTimeline";
+import { SessionPendingApprovals } from "./SessionPendingApprovals";
 import { useUserMessageSummaries } from "./useUserMessageSummaries";
 import { findActiveAskUserCallId } from "./sessionViewerAskUser";
 import { useSessionViewerExchangeProjection } from "./useSessionViewerExchangeProjection";
@@ -423,6 +424,7 @@ function SessionViewerInner({
             {/* 方案 B：顶部哨兵，进入视口触发历史段加载（IntersectionObserver） */}
             <div ref={topSentinelRef} style={{ height: 1 }} aria-hidden="true" />
             <SessionViewerLoadingState loadingMore={loadingMore} loading={loading} hasVisibleTimeline={hasVisibleTimeline} />
+            <SessionPendingApprovals sessionKey={sessionKey} rootId={rootId} nodeId={sessionNodeId} />
             <SessionViewerTimeline timeline={timeline} timelineItemMeta={timelineItemMeta} locale={locale} rootId={rootId} rootPath={rootPath} sessionKey={sessionKey} sessionAgent={session?.agent} activeAskUserCallId={activeAskUserCallId} onAskUserAnswer={onAskUserAnswer} onFileClickRef={onFileClickRef} onEditUserMessage={onEditUserMessage} onForkAgentMessage={onForkAgentMessage} savedPromptKeys={savedPromptKeys} copiedMessageKeys={copiedMessageKeys} copyResetTimersRef={copyResetTimersRef} setSavedPromptKeys={setSavedPromptKeys} setCopiedMessageKeys={setCopiedMessageKeys} t={t} themeColor={themeColor} userMetaButtonStyle={userMetaButtonStyle} skipActionsAtIndex={tailSkipIndex} virtual={timelineNav.virtual} toolViewCache={toolViewCache} />
             {SessionViewerSlashCommandResult({
               slashCommandResult,

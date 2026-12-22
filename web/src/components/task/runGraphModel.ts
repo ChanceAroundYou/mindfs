@@ -161,36 +161,9 @@ export function buildRunGraphLayout(graph: RunGraphSnapshot): RunGraphLayout {
   };
 }
 
-// 这一轮整体状态。按「人需要先看到什么」排序：等人 > 还在跑 > 失败 > 结果
-// 未确认 > 已中止 > 全部完成 > 其它。
-//
-// cancelled 不是失败：它表示这一轮没有继续执行（被新一轮取代、任务在会话里
-// 继续推进后收尾）。unknown 也不是失败：执行记录没有落定（典型是服务重启
-// 时无法确认副作用），不能据此判定节点出错。把两者都报成「失败」会让已经
-// 完成的任务看起来一团红。
-export function runAggregateStatus(
-  graph: RunGraphSnapshot,
-  nodeStates: Record<string, string> | null | undefined,
-  nodeRuns: NodeRunPayload[],
-): string {
-  const statuses = nodeRunStatuses(graph, nodeStates, nodeRuns).map((row) => row.status);
-  if (statuses.length === 0) return "pending";
-  const set = new Set(statuses);
-  if (set.has("waiting_user")) return "waiting_user";
-  if (set.has("running")) return "running";
-  if (set.has("fail") || set.has("rejected")) return "fail";
-  if (set.has("unknown")) return "unknown";
-  if (set.has("cancelled")) return "cancelled";
-  if (statuses.every((status) => status === "success" || status === "approved" || status === "skipped")) {
-    return "success";
-  }
-  return "pending";
-}
-
 function laterNodeRun(a: NodeRunPayload, b: NodeRunPayload): NodeRunPayload {
   const rank = (row: NodeRunPayload) => [
     row.iteration ?? 0,
-    row.attempt ?? 1,
     Date.parse(row.finished_at ?? row.started_at ?? "") || 0,
   ];
   const left = rank(a);
@@ -204,25 +177,92 @@ function laterNodeRun(a: NodeRunPayload, b: NodeRunPayload): NodeRunPayload {
 export function latestNodeRun(nodeRuns: NodeRunPayload[], nodeID: string): NodeRunPayload | null {
   let latest: NodeRunPayload | null = null;
   for (const row of nodeRuns) {
-    if (row.node_id !== nodeID) continue;
+    if (row.graph_node_id !== nodeID) continue;
     latest = latest ? laterNodeRun(latest, row) : row;
   }
   return latest;
 }
 
+export type NodeSessionHistoryEntry = {
+  sessionKey: string;
+  switchedAt?: string;
+  reason?: string;
+};
+
 // 一个节点在这一轮里绑定的会话。节点不拥有会话：多个节点可以复用同一个
 // session_key，重试也可能换到另一个会话。按最近一次执行排序并去重。
 export function nodeSessionKeys(nodeRuns: NodeRunPayload[], nodeID: string): string[] {
   const rows = nodeRuns
-    .filter((row) => row.node_id === nodeID)
+    .filter((row) => row.graph_node_id === nodeID)
     .slice()
     .sort((a, b) => (laterNodeRun(a, b) === a ? -1 : 1));
-  const keys: string[] = [];
+  const keys = new Set<string>();
   for (const row of rows) {
-    const key = (row.session_key ?? "").trim();
-    if (key && !keys.includes(key)) keys.push(key);
+    for (const raw of [
+      row.session_key,
+      ...(row.session_history ?? []),
+      ...(row.session_switch_history ?? []).map((entry) => entry.session_key),
+    ]) {
+      const key = raw?.trim();
+      if (key) keys.add(key);
+    }
   }
-  return keys;
+  return [...keys];
+}
+
+/**
+ * 节点详情的会话分区：当前会话只出现一次，其余有效会话归历史。
+ * 当前会话取最近一次执行绑定的会话；旧执行/重试换过的会话都进历史。
+ */
+export function nodeSessionSplit(
+  nodeRuns: NodeRunPayload[],
+  nodeID: string,
+): { current: string | null; history: string[] } {
+  const keys = nodeSessionKeys(nodeRuns, nodeID);
+  const current = latestNodeRun(nodeRuns, nodeID)?.session_key?.trim() || null;
+  return { current, history: keys.filter((key) => key !== current) };
+}
+
+/**
+ * 历史会话及其最近一次显式切换的时间/原因。当前会话不重复出现在历史里；
+ * 没有切换事件的旧执行仍保留会话入口，但不编造时间或原因。
+ */
+export function nodeSessionHistory(
+  nodeRuns: NodeRunPayload[],
+  nodeID: string,
+): NodeSessionHistoryEntry[] {
+  const { history } = nodeSessionSplit(nodeRuns, nodeID);
+  const metadata = new Map<string, { switchedAt?: string; reason?: string }>();
+  for (const row of nodeRuns) {
+    if (row.graph_node_id !== nodeID) continue;
+    for (const entry of row.session_switch_history ?? []) {
+      const key = entry.session_key?.trim();
+      if (!key) continue;
+      const prev = metadata.get(key);
+      const switchedAt = entry.switched_at?.trim() || prev?.switchedAt;
+      const reason = entry.reason?.trim() || prev?.reason;
+      metadata.set(key, { switchedAt, reason });
+    }
+  }
+  return history.map((sessionKey) => ({
+    sessionKey,
+    switchedAt: metadata.get(sessionKey)?.switchedAt,
+    reason: metadata.get(sessionKey)?.reason,
+  }));
+}
+
+/** 取某个会话下最近的一次节点执行（给历史会话回填 agent 等真实执行事实）。 */
+export function latestNodeRunForSession(
+  nodeRuns: NodeRunPayload[],
+  nodeID: string,
+  sessionKey: string,
+): NodeRunPayload | null {
+  let latest: NodeRunPayload | null = null;
+  for (const row of nodeRuns) {
+    if (row.graph_node_id !== nodeID || (row.session_key ?? "").trim() !== sessionKey) continue;
+    latest = latest ? laterNodeRun(latest, row) : row;
+  }
+  return latest;
 }
 
 // 同一个会话被这一轮里的哪些节点共用（按传入节点顺序）。用来在节点详情里
@@ -269,9 +309,9 @@ export function nodeRunStatuses(
     out.push({ nodeID: node.id, status: nodeRunStatus(node.id, nodeStates, nodeRuns) });
   }
   for (const row of nodeRuns) {
-    if (seen.has(row.node_id)) continue;
-    seen.add(row.node_id);
-    out.push({ nodeID: row.node_id, status: row.status || "pending" });
+    if (seen.has(row.graph_node_id)) continue;
+    seen.add(row.graph_node_id);
+    out.push({ nodeID: row.graph_node_id, status: row.status || "pending" });
   }
   return out;
 }
@@ -286,6 +326,19 @@ export function runDoneCount(
     status === "success" || status === "approved" || status === "skipped",
   ).length;
   return { done, total: statuses.length };
+}
+
+// 内置单节点 Workflow 是普通执行的实现细节：名称、版本号、单节点图层级与每轮
+// 新副本都不该进入用户界面。id 与版本前缀都由后端常量钉死，不从名字猜。
+export const BUILTIN_WORKFLOW_ID = "wf-builtin-single-agent";
+
+export function isBuiltinWorkflowRun(
+  run: Pick<WorkflowRunPayload, "workflow_id" | "version">,
+): boolean {
+  const id = (run.workflow_id ?? "").trim();
+  if (id === BUILTIN_WORKFLOW_ID) return true;
+  const version = (run.version ?? "").trim();
+  return version === BUILTIN_WORKFLOW_ID || version.startsWith(`${BUILTIN_WORKFLOW_ID}:`);
 }
 
 // 版本标签只保留人能读的部分："wf2:v1" → "v1"。临时生成的运行没有版本号，

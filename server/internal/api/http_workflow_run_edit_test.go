@@ -11,7 +11,7 @@ import (
 )
 
 // Run 图编辑成功必须唤醒 driver：新增的未触发节点在 run 已静默后仍要被调度。
-func TestWorkflowRunEditWakesDriverForAddedNode(t *testing.T) {
+func TestRunflowEditWakesDriverForAddedNode(t *testing.T) {
 	h, svc, rootID := workflowsHandler(t)
 	doReq(t, h, http.MethodPost, "/api/workflows", `{"workflow_id":"wf-wake","author":"agent","graph":`+wfGraphJSON+`}`)
 	doReq(t, h, http.MethodPost, "/api/workflows/wf-wake/publish", `{"confirmed_revision":"r1","published_by":"user"}`)
@@ -24,7 +24,7 @@ func TestWorkflowRunEditWakesDriverForAddedNode(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("migrate status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	if err := svc.WaitWorkflowRunIdle(context.Background(), rootID, detail.Task.ID); err != nil {
+	if err := svc.WaitRunflowIdle(context.Background(), rootID, detail.Task.ID); err != nil {
 		t.Fatalf("wait idle: %v", err)
 	}
 
@@ -33,10 +33,10 @@ func TestWorkflowRunEditWakesDriverForAddedNode(t *testing.T) {
 		t.Fatalf("store: %v", err)
 	}
 	engine, err := store.TaskEngine(context.Background(), detail.Task.ID)
-	if err != nil || engine.WorkflowRunID == "" {
+	if err != nil || engine.RunflowID == "" {
 		t.Fatalf("engine=%+v err=%v", engine, err)
 	}
-	run, err := store.WorkflowRunByID(context.Background(), engine.WorkflowRunID)
+	run, err := store.RunflowByID(context.Background(), engine.RunflowID)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -52,7 +52,7 @@ func TestWorkflowRunEditWakesDriverForAddedNode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
-	path := "/api/tasks/" + detail.Task.ID + "/workflow-run?root_id=" + rootID
+	path := "/api/tasks/" + detail.Task.ID + "/runflow?root_id=" + rootID
 	rec = doReq(t, h, http.MethodPut, path, string(body))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("edit status=%d body=%s", rec.Code, rec.Body.String())
@@ -60,7 +60,7 @@ func TestWorkflowRunEditWakesDriverForAddedNode(t *testing.T) {
 
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		runs, err := store.ListWorkflowNodeRuns(context.Background(), engine.WorkflowRunID)
+		runs, err := store.ListRunflowNodes(context.Background(), engine.RunflowID)
 		if err == nil {
 			for _, nr := range runs {
 				if nr.NodeID == "b" {
@@ -76,7 +76,7 @@ func TestWorkflowRunEditWakesDriverForAddedNode(t *testing.T) {
 }
 
 // 冲突响应要带上当前 revision，前端才能直接改 CAS 重试。
-func TestWorkflowRunEditConflictReportsCurrentRevision(t *testing.T) {
+func TestRunflowEditConflictReportsCurrentRevision(t *testing.T) {
 	h, svc, rootID := workflowsHandler(t)
 	doReq(t, h, http.MethodPost, "/api/workflows", `{"workflow_id":"wf-conflict","author":"agent","graph":`+wfGraphJSON+`}`)
 	doReq(t, h, http.MethodPost, "/api/workflows/wf-conflict/publish", `{"confirmed_revision":"r1","published_by":"user"}`)
@@ -86,7 +86,7 @@ func TestWorkflowRunEditConflictReportsCurrentRevision(t *testing.T) {
 	}
 	svc.SetWorkflowNodeRunner(&fakeWorkflowRunner{sessionKey: "session-conflict"})
 	doReq(t, h, http.MethodPost, "/api/tasks/"+detail.Task.ID+"/migrate-workflow", `{"root_id":"`+rootID+`","version":"wf-conflict:v1"}`)
-	if err := svc.WaitWorkflowRunIdle(context.Background(), rootID, detail.Task.ID); err != nil {
+	if err := svc.WaitRunflowIdle(context.Background(), rootID, detail.Task.ID); err != nil {
 		t.Fatalf("wait idle: %v", err)
 	}
 	store, err := svc.TaskStoreForRoot(rootID)
@@ -97,12 +97,12 @@ func TestWorkflowRunEditConflictReportsCurrentRevision(t *testing.T) {
 	if err != nil {
 		t.Fatalf("engine: %v", err)
 	}
-	run, err := store.WorkflowRunByID(context.Background(), engine.WorkflowRunID)
+	run, err := store.RunflowByID(context.Background(), engine.RunflowID)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
 	body, _ := json.Marshal(map[string]any{"revision": 999, "graph": run.Graph})
-	path := "/api/tasks/" + detail.Task.ID + "/workflow-run?root_id=" + rootID
+	path := "/api/tasks/" + detail.Task.ID + "/runflow?root_id=" + rootID
 	rec := doReq(t, h, http.MethodPut, path, string(body))
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
@@ -115,5 +115,15 @@ func TestWorkflowRunEditConflictReportsCurrentRevision(t *testing.T) {
 	}
 	if payload.CurrentRevision != run.Revision {
 		t.Fatalf("current_revision=%d want %d body=%s", payload.CurrentRevision, run.Revision, rec.Body.String())
+	}
+
+	// 旧路由已退出：/workflow-run 前缀不再注册，GET/PUT 都打不到 handler。
+	rec = doReq(t, h, http.MethodGet, "/api/tasks/"+detail.Task.ID+"/workflow-run?root_id="+rootID, "")
+	if rec.Code == http.StatusOK || rec.Code == http.StatusConflict {
+		t.Fatalf("old /workflow-run route still served: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = doReq(t, h, http.MethodPut, "/api/tasks/"+detail.Task.ID+"/workflow-run?root_id="+rootID, string(body))
+	if rec.Code == http.StatusOK || rec.Code == http.StatusConflict {
+		t.Fatalf("old /workflow-run route still served: status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }

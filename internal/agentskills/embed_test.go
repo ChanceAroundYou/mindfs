@@ -67,23 +67,27 @@ func TestGetUnknownSkill(t *testing.T) {
 	}
 }
 
-// Skill 必须与新生命周期语义一致：pause 可恢复、cancel 终态、terminate 只是旧别名，
-// 人工门只能由操作员终端批。丢掉这段说明会让 agent 把 cancel 当成「暂停」用。
+// Skill 必须与最终生命周期语义一致：任务只有 pending/running/success/cancelled，
+// cancel 是唯一收成终态的取消，Router 只能建议；提问与审批统一为 PendingAsk。
+// 丢掉这段说明会让 agent 把 cancel 当成「暂停」用，或试图代答审批。
 func TestEmbeddedSkillDescribesLifecycleSemantics(t *testing.T) {
 	body, err := Get("mindfs-core")
 	if err != nil {
 		t.Fatalf("Get(mindfs-core): %v", err)
 	}
 	for _, want := range []string{
-		"`pause` 打断在飞回合",
-		"`cancel` 收成终态",
-		"`terminate` 只是 `pause` 的弃用别名",
-		"mindfs task gate",
-		"cli:<user>",
-		"403",
+		"pending / running / success / cancelled",
+		"`cancel` 是唯一收成终态",
+		"Router 不能自行取消、只能建议",
+		"PendingAsk",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("mindfs-core 缺少生命周期说明 %q", want)
+		}
+	}
+	for _, gone := range []string{"`pause` 打断在飞回合", "mindfs task gate", "cli:<user>"} {
+		if strings.Contains(body, gone) {
+			t.Fatalf("mindfs-core 仍引用已删除的语义 %q", gone)
 		}
 	}
 }

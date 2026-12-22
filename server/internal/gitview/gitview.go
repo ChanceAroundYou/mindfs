@@ -85,6 +85,9 @@ func ResolveRepositoryForPath(ctx context.Context, filePath string) (RepositoryI
 	if dir == "" {
 		return RepositoryInfo{}, errors.New("path required")
 	}
+	if !hasGitMetadataAncestor(dir) {
+		return RepositoryInfo{}, errNotGitRepo
+	}
 	repoRootOutput, err := runGit(ctx, dir, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return RepositoryInfo{}, err
@@ -354,7 +357,31 @@ func formatGitError(err error, output []byte) error {
 	return fmt.Errorf("%w: %s", err, text)
 }
 
+var errNotGitRepo = errors.New("fatal: not a git repository (or any of the parent directories): .git")
+
+// hasGitMetadataAncestor 先用文件系统检查最近祖先有没有 .git，避免对非 Git
+// 目录周期性 fork git rev-parse 并在日志里刷 command.error（D12）。
+func hasGitMetadataAncestor(path string) bool {
+	clean := filepath.Clean(path)
+	if resolved, err := filepath.EvalSymlinks(clean); err == nil {
+		clean = filepath.Clean(resolved)
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(clean, ".git")); err == nil {
+			return true
+		}
+		parent := filepath.Dir(clean)
+		if parent == clean {
+			return false
+		}
+		clean = parent
+	}
+}
+
 func isNotRepoError(err error) bool {
+	if errors.Is(err, errNotGitRepo) {
+		return true
+	}
 	msg := strings.ToLower(err.Error())
 	return strings.Contains(msg, "not a git repository")
 }

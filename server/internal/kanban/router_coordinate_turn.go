@@ -88,15 +88,13 @@ func (rs *RouterService) runCoordinateEventTurn(taskID string, trigger RouterTri
 		return
 	}
 	promptHash := RouterPromptHash()
-	sessionKey := rs.prepareSessionKey(ctx, agent, decision.RootID, taskID, config, promptHash)
+	setup := rs.prepareRouterModelTurn(ctx, agent, rootID, taskID, config, promptHash, "", brief)
+	sessionKey := setup.sessionKey
 	firstEventTurn, lastEventTurnAt := rs.routerTurnState(ctx, taskID, promptHash)
 	prompt := routerTurnMessageAt(brief, firstEventTurn, lastEventTurnAt)
-	collector := newRouterTurnCollector(config)
-	env := rs.newRouterToolEnv(brief, collector)
-	timeout := config.TurnTimeout
-	if timeout <= 0 {
-		timeout = defaultRouterTurnTimeout
-	}
+	collector := setup.collector
+	env := setup.env
+	timeout := setup.timeout
 	turnCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -121,14 +119,8 @@ func (rs *RouterService) runCoordinateEventTurn(taskID string, trigger RouterTri
 		if rs.retryCoordinateEventTurn(ctx, decision, event, reason) {
 			return
 		}
-		if sessionKey != "" {
-			if updateErr := rs.store.UpsertSession(ctx, &RouterSessionRecord{
-				Scope: RouterScopeTask, OwnerID: taskID, RootID: decision.RootID,
-				SessionKey: sessionKey, Agent: config.Agent, Model: config.Model, Effort: config.Effort,
-				PromptHash: promptHash, Status: RouterSessionFailed, LastError: reason, LastTurnAt: time.Now().UTC(),
-			}); updateErr != nil {
-				log.Printf("[router]/coordinate session.upsert.error task=%s err=%v", taskID, updateErr)
-			}
+		if updateErr := rs.recordRouterSessionFailure(ctx, config, promptHash, taskID, decision.RootID, sessionKey, reason); updateErr != nil {
+			log.Printf("[router]/coordinate session.upsert.error task=%s err=%v", taskID, updateErr)
 		}
 		rs.failCoordinateEventTurn(ctx, decision, RouterDecisionFailed, event.ID, reason)
 		return
@@ -166,6 +158,17 @@ func (rs *RouterService) beginCoordinateEventTurn(ctx context.Context, decision 
 		// 别的消费者（另一拍/另一进程）已经拿走；它负责落终态。
 		return false
 	}
+	if event.Kind == RouterEventScheduledCheck {
+		task, err := rs.taskStore().GetTask(ctx, event.TaskID)
+		if err != nil {
+			rs.completeCoordinatedEvent(ctx, event.ID, RouterEventFailed, "load scheduled task: "+err.Error())
+			return false
+		}
+		if task.RootID != event.RootID || task.ArchivedAt != "" || isTerminalStatus(task.Status) {
+			rs.completeCoordinatedEvent(ctx, event.ID, RouterEventSkipped, "scheduled task no longer active")
+			return false
+		}
+	}
 	existing, err := rs.store.DecisionByTurn(ctx, decision.TaskID, decision.TurnID)
 	if err == nil && existing != nil {
 		if !rs.retryInterruptedTurnDecision(ctx, existing, *event) {
@@ -195,6 +198,12 @@ func (rs *RouterService) beginCoordinateEventTurn(ctx context.Context, decision 
 		return false
 	}
 	if skipReason != "" {
+		if event.Kind == RouterEventTurnSettled {
+			if err := rs.store.deferSettlement(ctx, event.ID, rs.claimerID); err != nil {
+				log.Printf("[router/coordinate] defer settlement event=%s err=%v", event.ID, err)
+			}
+			return false
+		}
 		rs.completeCoordinatedEvent(ctx, event.ID, RouterEventSkipped, skipReason)
 		return false
 	}
@@ -243,26 +252,26 @@ WHERE task_id = ? AND user_activity_id = ?
 	return turns, err
 }
 
-// stallEvidenceHolds 重查 stop-stall 的证据：payload 指向的 NodeRun 必须仍存在
+// stallEvidenceHolds 重查 stop-stall 的证据：payload 指向的 RunflowNode 必须仍存在
 // 且 running。事件是排队时的事实，轮到消费时可能已经结束。
 func (rs *RouterService) stallEvidenceHolds(ctx context.Context, event RouterEvent) bool {
 	var payload struct {
-		NodeRunID string `json:"node_run_id"`
+		RunflowNodeID string `json:"node_run_id"`
 	}
 	_ = json.Unmarshal([]byte(event.PayloadJSON), &payload)
-	nodeRunID := strings.TrimSpace(payload.NodeRunID)
-	if nodeRunID == "" {
+	runflowNodeID := strings.TrimSpace(payload.RunflowNodeID)
+	if runflowNodeID == "" {
 		return false
 	}
 	store := rs.taskStore()
 	if store == nil {
 		return false
 	}
-	nodeRun, err := store.WorkflowNodeRunByID(ctx, nodeRunID)
+	runflowNode, err := store.RunflowNodeByID(ctx, runflowNodeID)
 	if err != nil {
 		return false
 	}
-	return nodeRun.Status == NodeRunRunning
+	return runflowNode.Status == RunflowNodeRunning
 }
 
 // replayCoordinateEventDecision 收尾「决策已存在」的事件。第一个返回值表示
@@ -346,7 +355,7 @@ func (rs *RouterService) retryInterruptedTurnDecision(ctx context.Context, exist
 		rs.completeCoordinatedEvent(ctx, event.ID, RouterEventFailed, reason)
 		return false
 	}
-	log.Printf("[router/coordinate] decision.retry id=%s turn=%s", existing.ID, existing.TurnID)
+	kanbanLogDebugf("[router/coordinate] decision.retry id=%s turn=%s", existing.ID, existing.TurnID)
 	return true
 }
 

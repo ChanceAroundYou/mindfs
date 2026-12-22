@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// workflow_runs 与其它 workflow 写路径共用的 JSON 编解码小工具。
+// runflows 与其它 workflow 写路径共用的 JSON 编解码小工具。
 
 func marshalWorkflowJSON(v any) (string, error) { b, err := json.Marshal(v); return string(b), err }
 func unmarshalWorkflowJSON[T any](s string) (T, error) {
