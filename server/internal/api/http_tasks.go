@@ -24,11 +24,22 @@ func (h *HTTPHandler) handleKanbanTasksList(w http.ResponseWriter, r *http.Reque
 	rootID := r.URL.Query().Get("root")
 	opts := kanban.ListTasksOptions{
 		Status: r.URL.Query().Get("status"),
+		TaskID: strings.TrimSpace(r.URL.Query().Get("task_id")),
 		After:  r.URL.Query().Get("after"),
 		Before: r.URL.Query().Get("before"),
-		// 归档状态有自己的水位：归档不推动 updated_at（看板排序键 + 自动归档
-		// 起算兜底），只按 after 取增量，归档过的行永远不会回到客户端。
+		// 归档状态有自己的水位：归档不推动 updated_at（看板排序键），
+		// 只按 after 取增量，归档过的行永远不会回到客户端。
 		ArchivedAfter: r.URL.Query().Get("archived_after"),
+	}
+	switch strings.ToLower(strings.TrimSpace(r.URL.Query().Get("archived"))) {
+	case "", "all":
+	case "only":
+		opts.ArchivedOnly = true
+	case "exclude":
+		opts.ExcludeArchived = true
+	default:
+		respondError(w, http.StatusBadRequest, errInvalidRequest("archived must be one of all, only, exclude"))
+		return
 	}
 	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
 		limit, err := strconv.Atoi(raw)

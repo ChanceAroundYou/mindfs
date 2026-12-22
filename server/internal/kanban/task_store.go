@@ -24,20 +24,22 @@ type TaskStore struct {
 
 type ListTasksOptions struct {
 	Status     string
+	TaskID     string
 	TaskNumber int
 	After      string
 	Before     string
 	// ArchivedAfter 是「归档状态」的独立水位：只看 archived_at > 它。
 	//
-	// 必须与 After 分开：归档刻意不推动 updated_at（它既是看板排序键，也是
-	// 自动归档的兜底起算点），所以归档变化只能靠这一条到达增量客户端。混成一个
-	// max 水位会漏掉「先归档、之后别处又更新」的行 —— 客户端的旧副本就永远停在
-	// 「完成」列。
+	// 必须与 After 分开：归档刻意不推动 updated_at（它既是看板排序键），所以
+	// 归档变化只能靠这一条到达增量客户端。混成一个 max 水位会漏掉「先归档、
+	// 之后别处又更新」的行 —— 客户端的旧副本就永远停在「完成」列。
 	ArchivedAfter string
 	Limit         int
 	// ExcludeArchived 给工作台用：归档的任务不在工作台显示（也应该让位给
 	// 未归档任务，而不是先占掉 LIMIT 的名额再被滤掉）。
 	ExcludeArchived bool
+	// ArchivedOnly 给「只查已归档」的列表过滤用，与 ExcludeArchived 对称。
+	ArchivedOnly bool
 }
 
 func (s *TaskStore) CreateTask(ctx context.Context, task Task, event TaskEvent) (Task, error) {
@@ -76,6 +78,10 @@ func (s *TaskStore) ListTasks(ctx context.Context, opts ListTasksOptions) ([]Tas
 		where = append(where, "status = ?")
 		args = append(args, strings.TrimSpace(opts.Status))
 	}
+	if id := strings.TrimSpace(opts.TaskID); id != "" {
+		where = append(where, "id = ?")
+		args = append(args, id)
+	}
 	if opts.TaskNumber > 0 {
 		where = append(where, "task_number = ?")
 		args = append(args, opts.TaskNumber)
@@ -99,8 +105,11 @@ func (s *TaskStore) ListTasks(ctx context.Context, opts ListTasksOptions) ([]Tas
 		where = append(where, "updated_at < ?")
 		args = append(args, strings.TrimSpace(opts.Before))
 	}
-	if opts.ExcludeArchived {
+	switch {
+	case opts.ExcludeArchived:
 		where = append(where, "archived_at = ''")
+	case opts.ArchivedOnly:
+		where = append(where, "archived_at != ''")
 	}
 	limitClause := ""
 	if opts.Limit > 0 {

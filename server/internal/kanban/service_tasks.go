@@ -134,8 +134,8 @@ type TaskOverviewItem struct {
 	Task     Task   `json:"task"`
 }
 
-// Overview 汇总所有项目的在途任务（未终态 + 最近完成的少量，供归档区查看）。
-// 只读，不建 store 之外的缓存；单个项目失败时跳过不阻塞全貌。
+// Overview 汇总所有项目的在途任务（未终态 + 最近完成的少量，供工作台查看）。
+// 始终排除已归档任务；只读，不建 store 之外的缓存；单个项目失败时跳过不阻塞全貌。
 func (s *Service) Overview(ctx context.Context) ([]TaskOverviewItem, error) {
 	if s == nil || s.Roots == nil {
 		return nil, errors.New("root provider not configured")
