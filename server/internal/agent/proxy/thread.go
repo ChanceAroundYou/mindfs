@@ -37,6 +37,7 @@ func (s *Server) RegisterThread(threadID, sessionKey string) {
 		harness:     harnessCodex,
 		sessionKey:  sessionKey,
 		foldAllowed: true,
+		live:        liveCompactState{cacheUnknown: true},
 	}
 	s.mu.Unlock()
 }

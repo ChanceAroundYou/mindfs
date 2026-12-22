@@ -222,6 +222,8 @@ type startupLiveCompactConfig struct {
 	ColdFold           *bool    `json:"cold_fold"`
 	ColdRailTokens     *int     `json:"cold_rail_tokens"`
 	CacheTTLSeconds    *int     `json:"cache_ttl_seconds"`
+	NetSavingsTokens   *int     `json:"net_savings_tokens"`
+	BatchInterval      *int     `json:"batch_interval"`
 	// Harness 按 harness 覆盖上面的策略（`live_compact.harness.codex.*`）。
 	Harness map[string]startupLiveCompactHarnessConfig `json:"harness"`
 }
@@ -242,6 +244,8 @@ type startupLiveCompactHarnessConfig struct {
 	ColdFold         *bool `json:"cold_fold"`
 	ColdRailTokens   *int  `json:"cold_rail_tokens"`
 	CacheTTLSeconds  *int  `json:"cache_ttl_seconds"`
+	NetSavingsTokens *int  `json:"net_savings_tokens"`
+	BatchInterval    *int  `json:"batch_interval"`
 }
 
 // startupWorkflowConfig 是工作流执行的节点本地开关。不配置 = 默认值（并行开启）。
@@ -331,6 +335,8 @@ type startupFlags struct {
 	LiveCompactColdFold           *bool
 	LiveCompactColdRailTokens     *int
 	LiveCompactCacheTTLSeconds    *int
+	LiveCompactNetSavingsTokens   *int
+	LiveCompactBatchInterval      *int
 
 	// 飞书通道没有 CLI flag：只由 config.json 的 channels.feishu 段填充。
 	FeishuEnabled          *bool

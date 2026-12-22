@@ -98,6 +98,35 @@ type LedgerEntry struct {
 	// predates the field or carried no sample, and the UI must then stay silent
 	// instead of guessing.
 	UsageProvenance string `json:"usage_provenance"`
+	// Phase 1 policy diagnostics. Additive and backward-compatible: old rows
+	// decode with zero values, and a missing bool stays false rather than
+	// claiming a cache sample was available.
+	NewNetSavingsTokens     int    `json:"new_net_savings_tokens"`
+	StickyNetSavingsTokens  int    `json:"sticky_net_savings_tokens"`
+	PendingNetSavingsTokens int    `json:"pending_net_savings_tokens"`
+	PendingCandidates       int    `json:"pending_candidates"`
+	PolicyReason            string `json:"policy_reason,omitempty"`
+	DelayReason             string `json:"delay_reason,omitempty"`
+	EarliestModifiedOffset  int    `json:"earliest_modified_offset"`
+	RequestsSinceCommit     int    `json:"requests_since_commit,omitempty"`
+	BatchInterval           int    `json:"batch_interval,omitempty"`
+	FallbackTargetTokens    int    `json:"fallback_target_tokens,omitempty"`
+	WindowTokens            int    `json:"window_tokens,omitempty"`
+	WindowEmergencyTokens   int    `json:"window_emergency_tokens,omitempty"`
+	// Cache state before this request's response (from the previous observed
+	// response) and after it. The before snapshot is captured at fold time; the
+	// after snapshot is this turn's usage. Available=false plus a missing reason
+	// means unknown, not zero.
+	CacheBeforeAvailable     bool   `json:"cache_before_available"`
+	CacheBeforeContextTokens int    `json:"cache_before_context_tokens,omitempty"`
+	CacheBeforeCacheCreation int    `json:"cache_before_cache_creation,omitempty"`
+	CacheBeforeCacheRead     int    `json:"cache_before_cache_read,omitempty"`
+	CacheBeforeMissingReason string `json:"cache_before_missing_reason,omitempty"`
+	CacheAfterAvailable      bool   `json:"cache_after_available"`
+	CacheAfterContextTokens  int    `json:"cache_after_context_tokens,omitempty"`
+	CacheAfterCacheCreation  int    `json:"cache_after_cache_creation,omitempty"`
+	CacheAfterCacheRead      int    `json:"cache_after_cache_read,omitempty"`
+	CacheAfterMissingReason  string `json:"cache_after_missing_reason,omitempty"`
 }
 
 const (
@@ -303,6 +332,13 @@ type ContextSaving struct {
 	TotalContextTokens  int `json:"total_context_tokens"`
 	TotalFoldedTokens   int `json:"total_folded_tokens"`
 	ContextTokenSamples int `json:"context_token_samples"`
+	// Phase 1 policy totals: estimated net savings after pointer-card cost,
+	// split between newly committed and reused sticky blocks, plus how many
+	// rows lacked a usable cache-before or cache-after sample.
+	TotalNewNetSavingsTokens    int `json:"total_new_net_savings_tokens"`
+	TotalStickyNetSavingsTokens int `json:"total_sticky_net_savings_tokens"`
+	CacheBeforeMissing          int `json:"cache_before_missing"`
+	CacheAfterMissing           int `json:"cache_after_missing"`
 }
 
 // SummarizeLedger folds the retained history into the chip's numbers.
@@ -323,6 +359,14 @@ func SummarizeLedger(entries []LedgerEntry) ContextSaving {
 			summary.MaxSavedBytes = entry.SavedBytes
 		}
 		summary.TotalSavedBytes += entry.SavedBytes
+		summary.TotalNewNetSavingsTokens += entry.NewNetSavingsTokens
+		summary.TotalStickyNetSavingsTokens += entry.StickyNetSavingsTokens
+		if !entry.CacheBeforeAvailable {
+			summary.CacheBeforeMissing++
+		}
+		if !entry.CacheAfterAvailable {
+			summary.CacheAfterMissing++
+		}
 		// A row without the token estimates contributes nothing to the token
 		// total rather than an inferred count: bytes/4 is off by ~2x on CJK.
 		if entry.ReqTokensEst > 0 && entry.ForwardTokensEst > 0 {

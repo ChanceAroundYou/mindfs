@@ -228,6 +228,8 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 		LiveCompactColdFold:           opts.LiveCompactColdFold,
 		LiveCompactColdRailTokens:     opts.LiveCompactColdRailTokens,
 		LiveCompactCacheTTLSeconds:    opts.LiveCompactCacheTTLSeconds,
+		LiveCompactNetSavingsTokens:   opts.LiveCompactNetSavingsTokens,
+		LiveCompactBatchInterval:      opts.LiveCompactBatchInterval,
 		LiveCompactHarnesses:          opts.LiveCompactHarnesses,
 	})
 	sharedProber := agent.NewProber(&agentConfig, sharedPool, 5*time.Minute)

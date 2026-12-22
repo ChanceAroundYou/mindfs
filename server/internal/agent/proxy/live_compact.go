@@ -35,6 +35,20 @@ type liveCompactState struct {
 	// noReadStreak counts consecutive responses that neither read from nor
 	// wrote to the upstream cache (see live_compact_cold.go).
 	noReadStreak int
+	// Cache observation state. cacheUnknown is true until a usage sample is
+	// observed and becomes true again on missing usage, making cold decisions
+	// conservative. expectCacheRebuild suppresses the expected cache miss on
+	// the first response after a new fold commit, so our own rewrite cannot
+	// feed the no-read cold detector.
+	cacheUnknown       bool
+	cacheMissingReason string
+	lastCacheContext   int
+	lastCacheCreation  int
+	lastCacheRead      int
+	expectCacheRebuild bool
+	// batch is the per-session hot-cache accumulation state; it is shared by
+	// pointer with fold.Session and reset when compactionEpoch changes.
+	batch *fold.BatchState
 	// prefixWarned keeps the unknown-model warning to one line per session.
 	prefixWarned bool
 }
@@ -76,6 +90,19 @@ type liveCompactObservation struct {
 	// wouldFoldTokens is what this request's fold replaces (sticky plus new).
 	// In shadow it is the rehearsal's answer, not a rewrite.
 	wouldFoldTokens int
+	// Phase 1 policy diagnostics for the observation line.
+	policyReason          string
+	delayReason           string
+	newNetTokens          int
+	stickyNetTokens       int
+	pendingNetTokens      int
+	pendingCandidates     int
+	earliestModified      int
+	requestsSinceCommit   int
+	batchInterval         int
+	fallbackTarget        int
+	window                int
+	windowEmergencyTokens int
 	// plan is the kernel planner's composition of this body: how much tool
 	// output it could never fold and how much it was willing to. The cand_*
 	// counters above come from the older reference analyzer and do not model
@@ -220,6 +247,18 @@ func (s *Server) analyzeLiveCompact(token string, turn *liveCompactTurn, body []
 		coldReason:            turn.gate.coldReason,
 		gateProjected:         turn.gate.projected,
 		wouldFoldTokens:       turn.gate.wouldFoldTokens,
+		policyReason:          turn.gate.policyReason,
+		delayReason:           turn.gate.delayReason,
+		newNetTokens:          turn.gate.newNetTokens,
+		stickyNetTokens:       turn.gate.stickyNetTokens,
+		pendingNetTokens:      turn.gate.pendingNetTokens,
+		pendingCandidates:     turn.gate.pendingCandidates,
+		earliestModified:      turn.gate.earliestModified,
+		requestsSinceCommit:   turn.gate.requestsSinceCommit,
+		batchInterval:         turn.gate.batchInterval,
+		fallbackTarget:        turn.gate.fallbackTarget,
+		window:                turn.gate.window,
+		windowEmergencyTokens: turn.gate.windowEmergencyTokens,
 		plan:                  turn.gate.plan,
 	}
 	if final, totals, ready := turn.completeAnalysis(obs); ready {
@@ -232,11 +271,16 @@ func (s *Server) analyzeLiveCompact(token string, turn *liveCompactTurn, body []
 // (compressed stream, error response) close the turn with actual_in=-1 instead
 // of leaving it pending forever.
 func (s *Server) recordLiveCompactUsage(token string, turn *liveCompactTurn, totals usageTotals) {
+	s.recordLiveCompactUsageWithReason(token, turn, totals, "")
+}
+
+func (s *Server) recordLiveCompactUsageWithReason(token string, turn *liveCompactTurn, totals usageTotals, missingReason string) {
 	if turn == nil {
 		return
 	}
-	s.noteActualContext(token, totals)
+	s.noteActualContextWithReason(token, totals, missingReason)
 	if turn.ledger != nil {
+		turn.ledger.afterMissingReason = missingReason
 		s.writeFoldLedger(token, turn.ledger, totals)
 	}
 	if final, usage, ready := turn.completeTurn(totals); ready {
@@ -262,7 +306,7 @@ func liveCompactObservationLine(token string, obs liveCompactObservation, totals
 	if !obs.foldAllowed {
 		scope = "observe-only"
 	}
-	return fmt.Sprintf("[live-compact] %s token=%s scope=%s msgs=%d rounds=%d closed=%d keep=%d epoch=%d est_in=%d actual_in=%d usg_in=%d usg_create=%d usg_read=%d cand_blocks=%d cand_error_blocks=%d cand_failed_blocks=%d cand_tokens=%d cand_bytes=%d skip_bytes_error=%d skip_bytes_multipart=%d skip_bytes_nontext=%d drift=%d drift_age=%d parse_ms=%d gate=%s gate_est=%d gate_growth=%d gate_projected=%d cold=%t cold_reason=%s would_fold_tokens=%d %s",
+	return fmt.Sprintf("[live-compact] %s token=%s scope=%s msgs=%d rounds=%d closed=%d keep=%d epoch=%d est_in=%d actual_in=%d usg_in=%d usg_create=%d usg_read=%d cand_blocks=%d cand_error_blocks=%d cand_failed_blocks=%d cand_tokens=%d cand_bytes=%d skip_bytes_error=%d skip_bytes_multipart=%d skip_bytes_nontext=%d drift=%d drift_age=%d parse_ms=%d gate=%s gate_est=%d gate_growth=%d gate_projected=%d cold=%t cold_reason=%s would_fold_tokens=%d policy=%s delay=%s new_net_tokens=%d sticky_net_tokens=%d pending_net_tokens=%d pending_candidates=%d earliest_modified=%d reqs_since_commit=%d batch_interval=%d fallback_target=%d window=%d window_emergency=%d %s",
 		obs.mode, ShortToken(token), scope, obs.messages, obs.rounds, obs.closedRounds,
 		obs.keepRounds, obs.epoch, obs.estimatedInput, actual,
 		totals.InputTokens, totals.CacheCreationInputTokens, totals.CacheReadInputTokens, obs.candidates, obs.errorCandidates,
@@ -270,7 +314,11 @@ func liveCompactObservationLine(token string, obs liveCompactObservation, totals
 		obs.skippedErrorBytes, obs.skippedMultiPartBytes, obs.skippedNonTextBytes,
 		obs.driftAt, obs.driftFromTail, obs.parseMillis,
 		obs.gateDecision, obs.gateEst, obs.gateGrowth, obs.gateProjected,
-		obs.cold, obs.coldReason, obs.wouldFoldTokens, planStatsFields(obs.plan))
+		obs.cold, obs.coldReason, obs.wouldFoldTokens,
+		obs.policyReason, obs.delayReason, obs.newNetTokens, obs.stickyNetTokens,
+		obs.pendingNetTokens, obs.pendingCandidates, obs.earliestModified,
+		obs.requestsSinceCommit, obs.batchInterval, obs.fallbackTarget,
+		obs.window, obs.windowEmergencyTokens, planStatsFields(obs.plan))
 }
 
 // driftDistanceFromTail reports how far before the previous request's tail the

@@ -80,6 +80,7 @@ func (s *Server) RegisterConversation(token, conversationID, sessionKey string, 
 		realBaseURL: owner.realBaseURL,
 		sessionKey:  sessionKey,
 		foldAllowed: foldAllowed,
+		live:        liveCompactState{cacheUnknown: true},
 	}
 	delete(s.unknownConversations, key)
 	return true

@@ -6,32 +6,43 @@ package fold
 // with this request, and how much would it save? Answering it must not render a
 // pointer, write an archive, or touch the body — a rehearsal that leaves side
 // effects behind is not a rehearsal, and an archive written by shadow would make
-// a later mode=on turn treat a block it never folded as already folded.
+// a later mode=on turn reuse a block it never folded.
 //
 // It does commit the keys it would fold, though. Without that every request
 // would look unfolded, the rail would fire on every turn, and the rehearsal
 // would describe a policy nobody is going to run (I8).
 //
-// The arithmetic mirrors Engine.Fold's real path exactly, with one difference:
-// sizes come from the scanned byte spans rather than the rendered pointers, so
-// the min/max fold-budget edges can differ by the JSON escaping overhead. The
-// decision itself depends only on estimated tokens and eligibility.
+// The arithmetic mirrors Engine.Fold's real path, including the net-savings
+// probe and batch state. Pointer-card token cost comes from the same probeNet
+// encoder; chunk byte accounting still uses the scanned span widths, so the
+// min/max fold-budget edges can differ by JSON escaping overhead. The decision
+// itself depends on estimated tokens, net savings and eligibility.
 
-// preview applies the rail rules and reports what a fold would have done.
+// preview applies the policy and reports what a fold would have done.
 func (e *Engine) preview(req Request, candidates []Candidate, estimate Estimate, cold bool, coldReason string, out Outcome) Outcome {
+	batch := req.Session.Batch
 	if len(candidates) == 0 {
-		// Mirror the real path: report the rail arithmetic even with nothing to
-		// fold, so a rehearsal's projection is the real projection.
+		batch.ReplacePending(nil)
 		current := out.Estimated
 		if estimate.Actual > 0 {
 			current = estimate.Actual
 		}
-		_, decided := DecideBudget(e.cfg, estimate, cold, coldReason, current, false)
+		window := e.adapter.Window(out.Model)
+		_, decided := DecidePolicy(e.cfg, PolicyInput{
+			Estimate:            estimate,
+			Current:             current,
+			Cold:                cold,
+			ColdReason:          coldReason,
+			Window:              window,
+			RequestsSinceCommit: batch.RequestsSinceCommit,
+			HasCommitted:        batch.HasCommitted,
+		})
 		if decided.Decision == GateFold {
 			decided.Decision = GateNoBacklog
 		}
 		decided.Candidates = 0
 		out.Projected = decided.Projected
+		applyPreviewDecision(&out, decided)
 		out.Verdict = Verdict{Block: true, Reason: decided.Decision}
 		return out
 	}
@@ -47,8 +58,22 @@ func (e *Engine) preview(req Request, candidates []Candidate, estimate Estimate,
 		out.StickyBlocks++
 		out.FoldedBlocks++
 		out.FoldedTokens += candidate.Result.Tokens
+		if net, ok := e.probeNet(req.Body, candidate); ok {
+			out.StickyNetTokens += net
+		}
 		stickyTokens += candidate.Result.Tokens
 	}
+
+	active := make(map[PointerCacheKey]int, len(candidates))
+	for index, candidate := range candidates {
+		if used[index] || candidate.Committed {
+			continue
+		}
+		if net, ok := e.probeNet(req.Body, candidate); ok {
+			active[candidate.Key] = net
+		}
+	}
+	pendingNet, pendingCount := batch.ReplacePending(active)
 
 	// Shadow forwards the unfolded body, so the upstream-reported context still
 	// contains the blocks mode=on would have folded away. Subtract them, scaled
@@ -65,15 +90,28 @@ func (e *Engine) preview(req Request, candidates []Candidate, estimate Estimate,
 			break
 		}
 	}
-	budget, decided := DecideBudget(e.cfg, estimate, cold, coldReason, current, largeBlock)
+	window := e.adapter.Window(out.Model)
+	budget, decided := DecidePolicy(e.cfg, PolicyInput{
+		Estimate:            estimate,
+		Current:             current,
+		Cold:                cold,
+		ColdReason:          coldReason,
+		LargeBlock:          largeBlock,
+		Window:              window,
+		PendingNet:          pendingNet,
+		PendingCandidates:   pendingCount,
+		RequestsSinceCommit: batch.RequestsSinceCommit,
+		HasCommitted:        batch.HasCommitted,
+	})
 	decided.Candidates = len(candidates)
 	out.Projected = decided.Projected
+	applyPreviewDecision(&out, decided)
 
 	if budget.CommitNew {
-		newBytes, newTokens, newBlocks := 0, 0, 0
+		newBytes, newTokens, newNet, newBlocks := 0, 0, 0, 0
 		committed := make([]PointerCacheKey, 0, len(candidates))
-		// Mirror the real path's chunked drain so a rehearsal reports the same
-		// fold depth mode=on would produce.
+		earliest := -1
+		// Mirror the real path's chunked drain and net-savings filter.
 		chunkBytes, chunks := 0, 1
 		for index, candidate := range candidates {
 			if used[index] {
@@ -87,19 +125,20 @@ func (e *Engine) preview(req Request, candidates []Candidate, estimate Estimate,
 				chunks++
 				chunkBytes = 0
 			}
-			// The span width is the un-decoded upper bound on what a pointer can
-			// save, so this is the real per-block floor decided before rendering.
-			if width < FoldMinBlockSavings {
+			net, ok := e.probeNet(req.Body, candidate)
+			if !ok || width < FoldMinBlockSavings {
 				continue
+			}
+			if earliest < 0 || candidate.Result.Parts[0].Start < earliest {
+				earliest = candidate.Result.Parts[0].Start
 			}
 			chunkBytes += width
 			newBytes += width
 			newTokens += candidate.Result.Tokens
+			newNet += net
 			newBlocks++
 			committed = append(committed, candidate.Key)
 		}
-		// A fold event too small to pay for a cache break commits nothing, and
-		// its keys are not recorded either.
 		if budget.MinNewBytes > 0 && newBytes < budget.MinNewBytes {
 			decided.Decision = GateNoBacklog
 		} else {
@@ -108,9 +147,12 @@ func (e *Engine) preview(req Request, candidates []Candidate, estimate Estimate,
 				// or a later mode=on turn would skip the blocks it never folded.
 				req.Session.Commits.Add(key)
 			}
+			batch.NoteNewCommit(committed)
 			out.FoldedTokens += newTokens
 			out.FoldedBlocks += newBlocks
 			out.NewBlocks = newBlocks
+			out.NewNetTokens = newNet
+			out.EarliestModified = earliest
 		}
 	}
 
@@ -118,4 +160,17 @@ func (e *Engine) preview(req Request, candidates []Candidate, estimate Estimate,
 	decided.WouldFoldBlocks = out.FoldedBlocks
 	out.Verdict = Verdict{Block: true, Reason: decided.Decision}
 	return out
+}
+
+func applyPreviewDecision(out *Outcome, decided Decision) {
+	out.PolicyReason = decided.PolicyReason
+	out.DelayReason = decided.DelayReason
+	out.PendingNetTokens = decided.PendingNetTokens
+	out.PendingCandidates = decided.PendingCandidates
+	out.RequestsSinceCommit = decided.RequestsSinceCommit
+	out.BatchInterval = decided.BatchInterval
+	out.NetSavingsThreshold = decided.NetSavingsThreshold
+	out.FallbackTarget = decided.FallbackTarget
+	out.Window = decided.Window
+	out.WindowEmergencyToken = decided.WindowEmergencyToken
 }

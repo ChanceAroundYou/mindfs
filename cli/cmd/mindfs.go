@@ -71,6 +71,8 @@ func main() {
 	liveCompactColdFold := true
 	liveCompactColdRailTokens := 0
 	liveCompactCacheTTLSeconds := 0
+	liveCompactNetSavingsTokens := 0
+	liveCompactBatchInterval := 0
 	// 只由 config.json 填充；没有对应 flag（见 startupFlags.WebPushRelayURL）。
 	webPushRelayURL := ""
 	var feishuBindings []app.FeishuBinding
@@ -302,6 +304,8 @@ func main() {
 		LiveCompactColdFold:           &liveCompactColdFold,
 		LiveCompactColdRailTokens:     &liveCompactColdRailTokens,
 		LiveCompactCacheTTLSeconds:    &liveCompactCacheTTLSeconds,
+		LiveCompactNetSavingsTokens:   &liveCompactNetSavingsTokens,
+		LiveCompactBatchInterval:      &liveCompactBatchInterval,
 		WebPushRelayURL:               &webPushRelayURL,
 		FeishuBindings:                &feishuBindings,
 		FeishuDefaultRootID:           &feishuRootID,
@@ -428,6 +432,8 @@ func main() {
 			LiveCompactColdFold:                &liveCompactColdFold,
 			LiveCompactColdRailTokens:          liveCompactColdRailTokens,
 			LiveCompactCacheTTLSeconds:         liveCompactCacheTTLSeconds,
+			LiveCompactNetSavingsTokens:        liveCompactNetSavingsTokens,
+			LiveCompactBatchInterval:           liveCompactBatchInterval,
 			ControlSync:                        controlSyncCfg,
 			Relay:                              relayCfg,
 			DispatchRemote:                     dispatchRemoteOptions(&startupCfg),

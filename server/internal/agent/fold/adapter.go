@@ -56,6 +56,17 @@ type Session struct {
 	LastContext  int
 	// PrefixWarned records that the "unknown model, allowing rewrite" warning
 	// was already logged for this session.
+	// CacheUnknown is true when the last response carried no usage sample, so
+	// the conservative policy must not use idle/no-read rules. Explicit
+	// PostCompact cold opportunities still apply.
+	CacheUnknown bool
+	// ContextEpoch identifies the compaction/context generation. Batch state is
+	// reset whenever the epoch changes.
+	ContextEpoch int
+	// Batch holds the hot-cache accumulation state. The caller may share the
+	// pointer across requests; the engine mutates it in place.
+	Batch *BatchState
+	// PrefixWarned is written back by the engine after warning once.
 	PrefixWarned bool
 }
 

@@ -95,9 +95,11 @@ type PoolOptions struct {
 	LiveCompactPrefixGuard        *bool
 	LiveCompactPrefixUnsafeModels []string
 	// ColdFold is tri-state (nil = on), see proxy.LiveCompactConfig.
-	LiveCompactColdFold        *bool
-	LiveCompactColdRailTokens  int
-	LiveCompactCacheTTLSeconds int
+	LiveCompactColdFold         *bool
+	LiveCompactColdRailTokens   int
+	LiveCompactCacheTTLSeconds  int
+	LiveCompactNetSavingsTokens int
+	LiveCompactBatchInterval    int
 	// LiveCompactHarnesses 按 harness 覆盖节点策略（`live_compact.harness.*`）。
 	LiveCompactHarnesses map[string]fold.HarnessOverride
 }
@@ -144,6 +146,8 @@ func NewPoolWithOptions(cfg Config, opts PoolOptions) *Pool {
 		ColdFold:           opts.LiveCompactColdFold,
 		ColdRailTokens:     opts.LiveCompactColdRailTokens,
 		CacheTTLSeconds:    opts.LiveCompactCacheTTLSeconds,
+		NetSavingsTokens:   opts.LiveCompactNetSavingsTokens,
+		BatchInterval:      opts.LiveCompactBatchInterval,
 		Harnesses:          opts.LiveCompactHarnesses,
 	}); err == nil {
 		p.compactProxy = ps

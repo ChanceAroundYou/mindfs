@@ -20,7 +20,10 @@ func (s *Server) RegisterSessionWithKey(token, realBaseURL, sessionKey string) {
 // Chat Completions adapter instead of the default Messages one.
 func (s *Server) RegisterSessionWithHarness(token, realBaseURL, sessionKey, harness string, foldAllowed bool) {
 	s.mu.Lock()
-	s.sessions[token] = &sessionState{harness: harness, realBaseURL: realBaseURL, sessionKey: sessionKey, foldAllowed: foldAllowed}
+	s.sessions[token] = &sessionState{
+		harness: harness, realBaseURL: realBaseURL, sessionKey: sessionKey, foldAllowed: foldAllowed,
+		live: liveCompactState{cacheUnknown: true},
+	}
 	s.mu.Unlock()
 }
 

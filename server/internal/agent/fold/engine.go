@@ -3,10 +3,8 @@ package fold
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"time"
 )
 
@@ -44,6 +42,27 @@ type Outcome struct {
 	// the ledger can report "this turn folded 8.3k tokens" instead of only how
 	// many blocks moved. Sticky blocks are not counted here.
 	NewTokens int
+	// NewNetTokens is the estimated token saving of newly committed blocks
+	// after subtracting the encoded pointer card. StickyNetTokens is the same
+	// figure for reused committed blocks; keeping them separate prevents a
+	// sticky rewrite from being counted as new fold cost or new savings.
+	NewNetTokens    int
+	StickyNetTokens int
+	// PendingNetTokens / PendingCandidates describe the active hot-cache
+	// accumulation at decision time. EarliestModified is the minimum byte
+	// offset of an applied replacement, or -1 when the body was untouched.
+	PendingNetTokens     int
+	PendingCandidates    int
+	EarliestModified     int
+	PolicyReason         string
+	DelayReason          string
+	RequestsSinceCommit  int
+	BatchInterval        int
+	NetSavingsThreshold  int
+	FallbackTarget       int
+	Window               int
+	WindowEmergencyToken int
+	CacheUnknown         bool
 	// Plan is the body composition the planner saw: which bytes could never be
 	// folded, and which it was willing to fold. Diagnostic only.
 	Plan PlanStats
@@ -96,7 +115,7 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 	if req.Now.IsZero() {
 		req.Now = time.Now()
 	}
-	out := Outcome{Body: req.Body}
+	out := Outcome{Body: req.Body, EarliestModified: -1}
 	if e.adapter == nil {
 		out.Verdict = Verdict{Block: true, Reason: GateObserveOnly}
 		return out, nil
@@ -122,6 +141,18 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 		out.Verdict = Verdict{Block: true, Reason: GateObserveOnly}
 		return out, nil
 	}
+	out.CacheUnknown = req.Session.CacheUnknown
+	hasCommits := req.Session.Commits != nil && req.Session.Commits.Len() > 0
+	batch := req.Session.Batch
+	if batch == nil {
+		batch = NewBatchState(req.Session.ContextEpoch, hasCommits)
+		req.Session.Batch = batch
+	} else if batch.Epoch != req.Session.ContextEpoch {
+		batch.Reset(req.Session.ContextEpoch, hasCommits)
+	}
+	// Every scanned request advances the interval clock, whether or not it has
+	// foldable candidates. A verified new commit resets it in NoteNewCommit.
+	batch.RequestsSinceCommit++
 	if e.archive == nil && !req.Preview {
 		out.Verdict = Verdict{Block: true, Reason: GateObserveOnly}
 		return out, nil
@@ -197,6 +228,7 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 		out.FoldedBlocks++
 		out.FoldedTokens += rendered.tokens
 		out.FoldedBytes += rendered.textBytes
+		out.StickyNetTokens += rendered.tokens - EstimateTokens(rendered.replacement.Literal)
 		stickyTokens += rendered.tokens
 	}
 	if restoring {
@@ -214,6 +246,16 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 	if estimate.Actual > 0 {
 		current = estimate.Actual
 	}
+	active := make(map[PointerCacheKey]int, len(candidates))
+	for index, candidate := range candidates {
+		if used[index] || candidate.Committed {
+			continue
+		}
+		if net, ok := e.probeNet(req.Body, candidate); ok {
+			active[candidate.Key] = net
+		}
+	}
+	pendingNet, pendingCount := batch.ReplacePending(active)
 	largeBlock := false
 	for index, candidate := range candidates {
 		if !used[index] && candidate.Result.Tokens >= e.cfg.LargeBlockTokens {
@@ -221,13 +263,36 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 			break
 		}
 	}
-	budget, decision := DecideBudget(e.cfg, estimate, cold, coldReason, current, largeBlock)
+	window := e.adapter.Window(conv.Model)
+	budget, decision := DecidePolicy(e.cfg, PolicyInput{
+		Estimate:            estimate,
+		Current:             current,
+		Cold:                cold,
+		ColdReason:          coldReason,
+		LargeBlock:          largeBlock,
+		Window:              window,
+		PendingNet:          pendingNet,
+		PendingCandidates:   pendingCount,
+		RequestsSinceCommit: batch.RequestsSinceCommit,
+		HasCommitted:        batch.HasCommitted,
+	})
 	decision.Candidates = len(candidates)
 	out.Projected = decision.Projected
+	out.PolicyReason = decision.PolicyReason
+	out.DelayReason = decision.DelayReason
+	out.PendingNetTokens = decision.PendingNetTokens
+	out.PendingCandidates = decision.PendingCandidates
+	out.RequestsSinceCommit = decision.RequestsSinceCommit
+	out.BatchInterval = decision.BatchInterval
+	out.NetSavingsThreshold = decision.NetSavingsThreshold
+	out.FallbackTarget = decision.FallbackTarget
+	out.Window = decision.Window
+	out.WindowEmergencyToken = decision.WindowEmergencyToken
 
 	var newKeys []PointerCacheKey
 	var newPaths []string
 	var newSizes []int
+	newNet := 0
 	if budget.CommitNew {
 		var newReplacements []Replacement
 		newBytes, newTokens := 0, 0
@@ -268,16 +333,19 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 			chunkBytes += width
 			newBytes += rendered.textBytes
 			newTokens += rendered.tokens
+			newNet += rendered.tokens - EstimateTokens(rendered.replacement.Literal)
 		}
 		// A fold event that is too small does not justify a cache break. Drop
 		// the whole new set; never go back to accumulate more.
 		if budget.MinNewBytes > 0 && newBytes < budget.MinNewBytes {
 			decision.Decision = GateNoBacklog
 			newKeys, newPaths, newSizes = nil, nil, nil
+			newNet = 0
 		} else {
 			replacements = append(replacements, newReplacements...)
 			out.NewBlocks += len(newReplacements)
 			out.NewTokens += newTokens
+			out.NewNetTokens = newNet
 			out.FoldedBlocks += len(newReplacements)
 			out.FoldedTokens += newTokens
 			out.FoldedBytes += newBytes
@@ -308,6 +376,10 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 	// Only a verified rewrite may commit: otherwise a restart would treat
 	// blocks as folded that the upstream never saw folded.
 	req.Session.Commits.CommitAll(newKeys, newPaths, newSizes)
+	if len(newKeys) > 0 {
+		batch.NoteNewCommit(newKeys)
+	}
+	out.EarliestModified = replacements[0].Span.Start
 	out.Body = folded
 	out.Folded = true
 	out.Verdict = Verdict{Reason: decision.Decision}
@@ -323,6 +395,8 @@ func (e *Engine) abandon(out *Outcome, body []byte, reason string) Outcome {
 	out.Skipped += out.FoldedBlocks
 	out.FoldedBlocks, out.FoldedTokens, out.FoldedBytes = 0, 0, 0
 	out.StickyBlocks, out.NewBlocks = 0, 0
+	out.StickyNetTokens, out.NewNetTokens = 0, 0
+	out.EarliestModified = -1
 	out.Verdict = Verdict{Block: true, Reason: reason}
 	return *out
 }
@@ -337,6 +411,7 @@ func (e *Engine) coldDecision(req Request) (bool, string) {
 		LastUsageAt:    req.Session.LastUsageAt,
 		NoReadStreak:   req.Session.NoReadStreak,
 		LastContext:    req.Session.LastContext,
+		CacheUnknown:   req.Session.CacheUnknown,
 	}
 	if snapshot.PendingCompact {
 		ttl := time.Duration(e.cfg.CacheTTLSeconds) * time.Second
@@ -396,97 +471,4 @@ func verifyConversation(before *Conversation, folded []byte, adapter Adapter) er
 		}
 	}
 	return nil
-}
-
-// Render outcome kinds.
-type renderSkip int
-
-const (
-	renderOK renderSkip = iota
-	renderSkipDecode
-	renderSkipArchive
-	renderSkipTooBig
-	// renderSkipFolded is a candidate whose text is already one of our pointers.
-	renderSkipFolded
-)
-
-// rendered is the replacement for one candidate plus the numbers the log and
-// the ledger report.
-type rendered struct {
-	replacement Replacement
-	tokens      int
-	textBytes   int
-	// savedBytes is how much smaller the pointer is than the wire span it
-	// replaces. A block that saves a trivial amount is not worth an archive
-	// file and a pointer line, so this — not a token floor — decides whether a
-	// candidate is committed.
-	savedBytes int
-	// path is the archive file backing this pointer. Its base name is the
-	// block's stable identity across restarts.
-	path string
-}
-
-// render produces the pointer for one candidate, reusing the archive and the
-// encoded literal when they are still valid.
-func (e *Engine) render(body []byte, candidate Candidate) (rendered, renderSkip) {
-	span := candidate.Result.Parts[0]
-	spanLen := span.End - span.Start
-	if entry, hit := e.cache.Get(candidate.Key); hit {
-		// The sweep can have removed the archive since the entry was written. A
-		// pointer to a missing file is worse than a full-size result, so verify
-		// before reusing it.
-		if info, err := os.Stat(entry.Path); err == nil && info.Size() == int64(entry.Bytes) && len(entry.Literal) < spanLen {
-			return rendered{
-				replacement: Replacement{Span: span, Literal: entry.Literal},
-				tokens:      entry.Tokens,
-				textBytes:   entry.Bytes,
-				savedBytes:  spanLen - len(entry.Literal),
-				path:        entry.Path,
-			}, renderOK
-		}
-	}
-	text, ok := e.adapter.Text(body, candidate.Result)
-	if !ok || text == "" {
-		return rendered{}, renderSkipDecode
-	}
-	// Never fold a pointer. A folded block that is still large on the wire — a
-	// multi-block result whose biggest block is our own card — would otherwise
-	// get an archive of the card and a pointer to the pointer, one level deeper
-	// on every turn.
-	if strings.HasPrefix(text, PointerMarker) {
-		return rendered{}, renderSkipFolded
-	}
-	archivePath, err := e.archive.Write(text)
-	if err != nil {
-		return rendered{}, renderSkipArchive
-	}
-	tokens := EstimateTokens(text)
-	literal := e.adapter.Encode(RenderPointer(PointerInput{
-		ToolName:     candidate.Result.ToolName,
-		InputSummary: candidate.Result.InputSummary,
-		Text:         text,
-		ArchivePath:  archivePath,
-		ErrorText:    candidate.Result.ErrorText || LooksLikeErrorText(text),
-		Failed:       candidate.Result.Failed,
-	}))
-	// A fold that is not smaller is not a fold. This is the backstop for the
-	// excerpt bound: whatever the reason, a pointer that costs more bytes than
-	// the result it replaces would make every subsequent turn bigger,
-	// permanently.
-	if len(literal) >= spanLen {
-		return rendered{}, renderSkipTooBig
-	}
-	e.cache.Put(candidate.Key, CachedPointer{
-		Literal: literal,
-		Path:    archivePath,
-		Tokens:  tokens,
-		Bytes:   len(text),
-	})
-	return rendered{
-		replacement: Replacement{Span: span, Literal: literal},
-		tokens:      tokens,
-		textBytes:   len(text),
-		savedBytes:  spanLen - len(literal),
-		path:        archivePath,
-	}, renderOK
 }

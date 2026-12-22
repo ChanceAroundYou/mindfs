@@ -90,6 +90,12 @@ func applyStartupConfig(cfg startupConfig, explicit map[string]bool, flags start
 		if flags.LiveCompactCacheTTLSeconds != nil && live.CacheTTLSeconds != nil {
 			*flags.LiveCompactCacheTTLSeconds = *live.CacheTTLSeconds
 		}
+		if flags.LiveCompactNetSavingsTokens != nil && live.NetSavingsTokens != nil {
+			*flags.LiveCompactNetSavingsTokens = *live.NetSavingsTokens
+		}
+		if flags.LiveCompactBatchInterval != nil && live.BatchInterval != nil {
+			*flags.LiveCompactBatchInterval = *live.BatchInterval
+		}
 	}
 	if task := cfg.Task; task != nil {
 		if flags.TaskAgent != nil && task.Agent != nil {
@@ -215,6 +221,8 @@ func liveCompactHarnessOverrides(cfg *startupConfig) map[string]fold.HarnessOver
 			ColdFold:         h.ColdFold,
 			ColdRailTokens:   intValue(h.ColdRailTokens),
 			CacheTTLSeconds:  intValue(h.CacheTTLSeconds),
+			NetSavingsTokens: intValue(h.NetSavingsTokens),
+			BatchInterval:    intValue(h.BatchInterval),
 		}
 	}
 	if len(out) == 0 {

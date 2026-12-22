@@ -8,6 +8,14 @@ import (
 
 // foldLedgerPending is one folded request whose ledger line is not written yet:
 // the rewrite cost is only known once the response stream has ended.
+type foldCacheSnapshot struct {
+	available     bool
+	contextTokens int
+	creation      int
+	read          int
+	missingReason string
+}
+
 type foldLedgerPending struct {
 	harness        string
 	mode           string
@@ -17,6 +25,11 @@ type foldLedgerPending struct {
 	forwardTokens  int
 	result         foldResult
 	elapsed        time.Duration
+	cacheBefore    foldCacheSnapshot
+	// afterMissingReason is supplied by the route when the response was not
+	// scanned (for example Content-Encoding), so the ledger records why the
+	// after snapshot is unknown instead of a generic missing label.
+	afterMissingReason string
 }
 
 // newFoldLedgerPending captures the sizes a fold event will report. Returns nil
@@ -37,6 +50,49 @@ func (s *Server) newFoldLedgerPending(harness, mode string, originalBytes, forwa
 	}
 }
 
+// cacheSnapshot captures the previous observed response's cache counters before
+// this request changes them. Unknown is explicit: no sample is not zero.
+func (s *Server) cacheSnapshot(token string) foldCacheSnapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, ok := s.sessions[token]
+	if !ok {
+		return foldCacheSnapshot{missingReason: fold.UsageMissingNotObserved}
+	}
+	if st.live.cacheUnknown {
+		reason := st.live.cacheMissingReason
+		if reason == "" {
+			reason = fold.UsageMissingNotObserved
+		}
+		return foldCacheSnapshot{missingReason: reason}
+	}
+	return foldCacheSnapshot{
+		available:     true,
+		contextTokens: st.live.lastCacheContext,
+		creation:      st.live.lastCacheCreation,
+		read:          st.live.lastCacheRead,
+	}
+}
+
+func cacheSnapshotFromUsage(usage fold.Usage, missingReason string) foldCacheSnapshot {
+	if usage.Source == fold.UsageSourceResponse {
+		return foldCacheSnapshot{
+			available:     true,
+			contextTokens: usage.ContextTokens,
+			creation:      usage.CacheWrite,
+			read:          usage.CacheRead,
+		}
+	}
+	reason := usage.MissingReason
+	if reason == "" {
+		reason = missingReason
+	}
+	if reason == "" {
+		reason = fold.UsageMissingNoUsageBlock
+	}
+	return foldCacheSnapshot{missingReason: reason}
+}
+
 // writeFoldLedger appends the pending line with this turn's rewrite cost. It
 // reads the session key from the proxy's session state rather than taking it as
 // a parameter, so the fold path cannot accidentally log a key it does not own.
@@ -44,6 +100,9 @@ func (s *Server) newFoldLedgerPending(harness, mode string, originalBytes, forwa
 // Observe-only sessions never reach here (they never fold), which is what the
 // design requires: isolated sessions must not inflate the user-facing saving.
 func (s *Server) writeFoldLedger(token string, pending *foldLedgerPending, totals usageTotals) {
+	if pending == nil {
+		return
+	}
 	usage := fold.Usage{
 		Source:        fold.UsageSourceMissing,
 		RewriteTokens: -1,
@@ -60,6 +119,8 @@ func (s *Server) writeFoldLedger(token string, pending *foldLedgerPending, total
 			RewriteTokens: totals.InputTokens + totals.CacheCreationInputTokens,
 			Source:        fold.UsageSourceResponse,
 		}
+	} else if pending.afterMissingReason != "" {
+		usage.MissingReason = pending.afterMissingReason
 	}
 	s.writeFoldLedgerUsage(token, pending, usage, s.sessionUpstreamBase(token))
 }
@@ -91,6 +152,9 @@ func (s *Server) writeFoldLedgerUsage(token string, pending *foldLedgerPending, 
 		source = fold.UsageSourceMissing
 		rewrite = -1
 	}
+	if usage.MissingReason == "" && pending.afterMissingReason != "" {
+		usage.MissingReason = pending.afterMissingReason
+	}
 	// The three stored counters are disjoint (fresh input, cache write, cache
 	// read), so the fresh part is what is left after both cache paths.
 	fresh := usage.ContextTokens - usage.CacheRead - usage.CacheWrite
@@ -98,29 +162,53 @@ func (s *Server) writeFoldLedgerUsage(token string, pending *foldLedgerPending, 
 		fresh = 0
 	}
 	entry := fold.LedgerEntry{
-		TS:                 time.Now().Unix(),
-		Mode:               pending.mode,
-		ReqBytes:           pending.reqBytes,
-		FoldedBytes:        pending.forwardedBytes,
-		SavedBytes:         pending.reqBytes - pending.forwardedBytes,
-		ReqTokensEst:       pending.reqTokens,
-		ForwardTokensEst:   pending.forwardTokens,
-		Blocks:             pending.result.foldedBlocks,
-		NewBlocks:          pending.result.newBlocks,
-		NewTokensEst:       pending.result.newTokens,
-		TokensEst:          pending.result.foldedTokens,
-		Skipped:            pending.result.skipped,
-		ArchiveErrors:      pending.result.archiveFailures,
-		FoldMS:             pending.elapsed.Milliseconds(),
-		RewriteTokens:      rewrite,
-		UsageInput:         fresh,
-		UsageOutput:        usage.Output,
-		UsageCacheCreation: usage.CacheWrite,
-		UsageCacheRead:     usage.CacheRead,
-		UsageSource:        source,
-		UsageMissingReason: usage.MissingReason,
-		UsageProvenance:    usageProvenance(source, upstreamBase),
+		TS:                      time.Now().Unix(),
+		Mode:                    pending.mode,
+		ReqBytes:                pending.reqBytes,
+		FoldedBytes:             pending.forwardedBytes,
+		SavedBytes:              pending.reqBytes - pending.forwardedBytes,
+		ReqTokensEst:            pending.reqTokens,
+		ForwardTokensEst:        pending.forwardTokens,
+		Blocks:                  pending.result.foldedBlocks,
+		NewBlocks:               pending.result.newBlocks,
+		NewTokensEst:            pending.result.newTokens,
+		TokensEst:               pending.result.foldedTokens,
+		Skipped:                 pending.result.skipped,
+		ArchiveErrors:           pending.result.archiveFailures,
+		FoldMS:                  pending.elapsed.Milliseconds(),
+		RewriteTokens:           rewrite,
+		UsageInput:              fresh,
+		UsageOutput:             usage.Output,
+		UsageCacheCreation:      usage.CacheWrite,
+		UsageCacheRead:          usage.CacheRead,
+		UsageSource:             source,
+		UsageMissingReason:      usage.MissingReason,
+		UsageProvenance:         usageProvenance(source, upstreamBase),
+		NewNetSavingsTokens:     pending.result.newNetTokens,
+		StickyNetSavingsTokens:  pending.result.stickyNetTokens,
+		PendingNetSavingsTokens: pending.result.pendingNetTokens,
+		PendingCandidates:       pending.result.pendingCandidates,
+		PolicyReason:            pending.result.policyReason,
+		DelayReason:             pending.result.delayReason,
+		EarliestModifiedOffset:  pending.result.earliestModified,
+		RequestsSinceCommit:     pending.result.requestsSinceCommit,
+		BatchInterval:           pending.result.batchInterval,
+		FallbackTargetTokens:    pending.result.fallbackTarget,
+		WindowTokens:            pending.result.window,
+		WindowEmergencyTokens:   pending.result.windowEmergencyTokens,
 	}
+	before := pending.cacheBefore
+	after := cacheSnapshotFromUsage(usage, pending.afterMissingReason)
+	entry.CacheBeforeAvailable = before.available
+	entry.CacheBeforeContextTokens = before.contextTokens
+	entry.CacheBeforeCacheCreation = before.creation
+	entry.CacheBeforeCacheRead = before.read
+	entry.CacheBeforeMissingReason = before.missingReason
+	entry.CacheAfterAvailable = after.available
+	entry.CacheAfterContextTokens = after.contextTokens
+	entry.CacheAfterCacheCreation = after.creation
+	entry.CacheAfterCacheRead = after.read
+	entry.CacheAfterMissingReason = after.missingReason
 	// The ledger is a diagnostic; a failed write must not fail the turn.
 	_ = rt.ledger.Write(sessionKey, entry)
 }

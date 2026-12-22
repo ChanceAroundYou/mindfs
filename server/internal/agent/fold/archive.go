@@ -87,6 +87,16 @@ func (a *ArchiveStore) path(text string) string {
 	return filepath.Join(a.dir, archiveName(text))
 }
 
+// PathFor returns the content-addressed path a text would be archived at,
+// without writing the file. The probe path uses it to render the same pointer
+// card the real render would produce, so its token cost matches.
+func (a *ArchiveStore) PathFor(text string) string {
+	if a == nil || a.dir == "" {
+		return ""
+	}
+	return a.path(text)
+}
+
 // write stores text and returns its absolute path. It is idempotent: a second
 // write of the same text is a stat, not a copy.
 //
