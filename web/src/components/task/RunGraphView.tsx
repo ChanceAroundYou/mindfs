@@ -69,6 +69,7 @@ export function RunGraphView({
     return (
       <div data-testid="run-graph" data-flat="true" style={containerStyle}>
         <NodeDetail
+          key={flatNode.id}
           node={flatNode}
           nodeLabel={nodeLabel}
           status={nodeRunStatus(flatNode.id, nodeStates, nodeRuns)}
@@ -173,6 +174,7 @@ export function RunGraphView({
 
       {selectedNode ? (
         <NodeDetail
+          key={selectedNode.id}
           node={selectedNode}
           nodeLabel={nodeLabel}
           status={nodeRunStatus(selectedNode.id, nodeStates, nodeRuns)}

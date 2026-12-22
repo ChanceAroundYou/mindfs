@@ -119,30 +119,20 @@ test("node detail separates the current session from earlier sessions", () => {
   );
 
   const currentAt = html.indexOf('data-testid="node-current-session"');
-  const historyAt = html.indexOf('data-testid="node-session-history"');
-  assert.ok(currentAt >= 0 && historyAt > currentAt, "current and history sections render in order");
-  const currentHtml = html.slice(currentAt, historyAt);
-  const historyHtml = html.slice(historyAt);
-  assert.match(currentHtml, /run-graph-session-sess-current/, "latest execution's session is current");
-  assert.doesNotMatch(currentHtml, /run-graph-session-sess-old/, "current section holds only the current session");
-  assert.match(historyHtml, /run-graph-session-sess-old/, "earlier session stays accessible");
-  assert.match(historyHtml, /2026-01-01T00:02:00Z/, "history carries the switch time");
-  assert.match(historyHtml, /原会话不可用/, "history carries the switch reason");
-  assert.doesNotMatch(historyHtml, /run-graph-session-sess-current/, "current session is not duplicated in history");
-  assert.ok(html.includes(translateNow("task.runView.agent")), "binding shows agent label");
-  assert.match(html, /codex/, "binding shows the latest real agent");
-  assert.ok(html.includes(translateNow("task.runView.model")), "binding shows model label");
-  assert.match(html, /gpt-5/, "binding shows the latest real model");
+  assert.ok(currentAt >= 0);
+  assert.match(html, /run-graph-session-sess-current/);
+  assert.doesNotMatch(html, /node-session-history|node-session-reason|sess-old|<input|<textarea/);
+  assert.match(html, /codex/);
+  assert.match(html, /gpt-5/);
   assert.match(html, /\/tmp\/worktree\/a/, "real worktree path is shown when present");
   assert.match(html, /当前输出/, "node output shows the latest real output");
   assert.doesNotMatch(html, /旧输出/, "node output does not mix in historic output");
   assert.match(html, /data-testid="unbind-node-session"/, "current session can be unbound");
-  assert.match(html, /data-testid="new-node-session"/, "user can start a new session");
-  assert.match(html, /data-testid="bind-node-session"/, "user can bind an existing session");
-  assert.match(html, /data-testid="restore-node-session-sess-old"/, "historical session can be restored");
+  assert.doesNotMatch(html, /new-node-session/);
+  assert.match(html, /bind-node-session" aria-expanded="false"/);
 });
 
-test("node detail reports an empty history instead of inventing sessions", () => {
+test("node detail hides empty history", () => {
   const html = renderToString(
     React.createElement(
       I18nProvider,
@@ -167,7 +157,23 @@ test("node detail reports an empty history instead of inventing sessions", () =>
       }),
     ),
   );
-  const historyAt = html.indexOf('data-testid="node-session-history"');
-  assert.ok(historyAt >= 0);
-  assert.match(html.slice(historyAt), new RegExp(translateNow("task.runView.noSessionHistory")));
+  assert.doesNotMatch(html, /node-session-history/);
+});
+
+test("unbound node exposes a collapsed prompt and disables only unbind", async () => {
+  const { NodeSettingsContext } = await import("../src/components/task/NodeSettings.tsx");
+  const node = { id: "a", kind: "agent", name: "分析", params: { prompt: "检查结果" } };
+  const html = renderToString(React.createElement(I18nProvider, null,
+    React.createElement(NodeSettingsContext.Provider, {
+      value: { graph: { nodes: [node] }, agents: [], save: async () => {} },
+    }, React.createElement(NodeDetail, {
+      node, nodeIDs: ["a"], nodeLabel: () => node.name, status: "pending",
+      nodeRuns: [{ id: "n", graph_node_id: "a", runflow_id: "r", status: "pending", session_history: ["prior"] }],
+      onSessionOperation: async () => {},
+    }))));
+  assert.match(html, /<details[^>]*>.*检查结果/);
+  assert.doesNotMatch(html, /<details[^>]*open|<textarea|<input|prior|new-node-session/);
+  assert.match(html, /unbind-node-session" disabled/);
+  assert.doesNotMatch(html, /bind-node-session" aria-expanded="false" disabled/);
+  assert.ok(html.includes(translateNow("task.runView.bindSession")));
 });

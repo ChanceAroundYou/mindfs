@@ -118,8 +118,9 @@ export async function applyWorkflowNodeSessionOperation(
   operation: WorkflowNodeSessionOperation,
   sessionKey?: string,
   reason?: string,
+  runId?: string,
 ): Promise<void> {
-  const params = sourceNodeId ? new URLSearchParams({ nodeId: sourceNodeId }) : undefined;
+  const params = new URLSearchParams({ root_id: rootId });
   await protectedJSON(
     appURL(
       `/api/tasks/${encodeURIComponent(taskId)}/runflow/nodes/${encodeURIComponent(nodeID)}/session`,
@@ -130,9 +131,22 @@ export async function applyWorkflowNodeSessionOperation(
       method: "POST",
       body: JSON.stringify({
         operation,
+        run_id: runId,
         session_key: sessionKey ?? "",
         reason: reason ?? "",
       }),
     },
   );
+}
+
+export async function updateNodeSettings(rootId: string, taskId: string, source: string | undefined,
+  run: WorkflowRunPayload, node: string, patch: {prompt: string} | {agent: string; model: string}) {
+  await protectedJSON(appURL(
+    `/api/tasks/${encodeURIComponent(taskId)}/runflow/nodes/${encodeURIComponent(node)}/settings`,
+    new URLSearchParams({root_id: rootId}), source,
+  ), {
+    method: "PATCH",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({run_id: run.id, revision: run.revision, ...patch}),
+  });
 }

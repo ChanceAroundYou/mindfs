@@ -5,7 +5,8 @@ import { SessionTypeIcon } from "../common/SessionTypeIcon";
 import { RunGroupView } from "./RunGroupView";
 import { RunTimeline } from "./RunTimeline";
 import { isRunGroupExpanded, runHistoryGroups } from "./runTimelineModel";
-import { applyRunViewNodeSessionOperation, useRunViewEntry } from "./useRunViewEntry";
+import { NodeSettingsContext } from "./NodeSettings";
+import { updateNodeSettings, applyRunViewNodeSessionOperation, useRunViewEntry } from "./useRunViewEntry";
 import { useWorkflowRunEditorLauncher } from "./WorkflowRunEditorContext";
 import type { WorkflowNodeSessionOperation } from "../../shared/taskComments";
 
@@ -32,6 +33,7 @@ export type RunViewEntryProps = {
   /** 直连对话任务（`engine=conversation`）的执行会话就是任务主会话。 */
   fallbackSessionKey?: string;
   /** 任务状态：直连节点行沿用任务级状态，与详情面板标题同源。 */
+  agents?: import("../../shared/agentTypes").AgentStatus[];
   taskStatus?: string;
 };
 
@@ -43,6 +45,7 @@ export function RunViewEntry({
   open,
   onOpenSession,
   fallbackSessionKey,
+  agents,
   taskStatus,
 }: RunViewEntryProps) {
   const { t } = useI18n();
@@ -55,7 +58,7 @@ export function RunViewEntry({
     sessionKey?: string,
     reason?: string,
   ) => {
-    await applyRunViewNodeSessionOperation(rootId, taskId, nodeId, nodeID, operation, sessionKey, reason);
+    await applyRunViewNodeSessionOperation(rootId, taskId, nodeId, nodeID, operation, sessionKey, reason, runId);
     setNodeOpsNonce((n) => n + 1);
   };
   // 看板内才有 launcher；看板外（理论到不了）不渲染 run 编辑入口。
@@ -129,6 +132,14 @@ export function RunViewEntry({
           <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
             {groups.map((group, index) => (
               <div key={group.run.id} data-testid={`run-round-${group.round}`}>
+                <NodeSettingsContext.Provider value={{
+                  agents: agents ?? [],
+                  graph: group.run.graph,
+                  save: group.run.id === runId ? async (node, patch) => {
+                    await updateNodeSettings(rootId, taskId, nodeId, group.run, node, patch);
+                    setNodeOpsNonce(n => n + 1);
+                  } : undefined,
+                }}>
                 <RunGroupView
                   group={group}
                   taskStatus={taskStatus}
@@ -141,8 +152,9 @@ export function RunViewEntry({
                     }))
                   }
                   onOpenSession={onOpenSession}
-                  onNodeSessionOperation={handleNodeSessionOperation}
+                  onNodeSessionOperation={group.run.id === runId ? handleNodeSessionOperation : undefined}
                 />
+                </NodeSettingsContext.Provider>
               </div>
             ))}
           </div>
