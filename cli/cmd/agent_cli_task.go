@@ -15,7 +15,7 @@ import (
 // 由网关 action_status 映射（设计 5.4），这里只负责拼参数与打指引。
 
 const agentCLITaskUsage = `usage:
-  mindfs task list [--status <状态>] [--limit <N>] [--task-number <N>]
+  mindfs task list [--status <状态>] [--archived <all|only|exclude>] [--limit <N>] [--task-number <N>]
   mindfs task get <id|#N> [--task-number <N>]
   mindfs task overview
   mindfs task create <输入...> [--name <N>] [--worktree] [--workflow-choice <C>] [--workflow-version-id <V>]
@@ -31,8 +31,11 @@ const agentCLITaskUsage = `usage:
 cancel 把任务收成终态 cancelled（已结束，不再可继续）；终态恢复由用户在 UI/CLI 执行。
 Router 不能自行取消任务，只能建议；取消是用户经 UI/CLI 的动作。
 提问与审批统一表现为 PendingAsk，在 UI 里回答，CLI 没有 gate 命令。
+任务归档：只有终态（success / cancelled）可归档，否则网关回 409；默认列表含已归档任务，
+--archived only 只列已归档，exclude 排除已归档（工作台 overview 始终隐藏已归档）。
+取消归档不恢复执行、不改终态、不解除相关会话归档。
 
-本机人工身份与归档：--operator-stdin <主账户名>，从标准输入读取单行密码，不与 --caller-token 或 --addr 混用。TTY 只影响输出格式：授权只取决于调用者身份（本机令牌 / MINDFS_CALLER_TOKEN / 操作员凭据），脚本、远程与交互调用行为一致。
+本机人工身份与归档：--operator-stdin <主账户名>，从标准输入读取单行密码，不与 --caller-token 或 --addr 混用。受管 caller token 调 archive/unarchive 会被拒绝（fail-closed，退出码 13）；TTY 只影响输出格式：授权只取决于调用者身份（caller token / MINDFS_CALLER_TOKEN / 操作员凭据），脚本、远程与交互调用行为一致。
 通用标志：--root / --node / --user / --json / --reason（worker 已免审批，无需 --confirm）
 --workflow-choice 取 empty|specified|disabled|<workflow-id>|<id>:draft-rN|<id>:vN（--workflow 为别名）；
 --workflow <id> 由后端解析：最新发布版本，无发布版本时回落到本地草稿；
@@ -42,6 +45,7 @@ type taskCLIFlags struct {
 	root              string
 	node              string
 	status            string
+	archived          string
 	limit             string
 	taskNumber        string
 	name              string
@@ -144,8 +148,15 @@ func agentCLITask(args []string, client *agentCLIClient, stdout, stderr io.Write
 
 	switch sub {
 	case "list":
+		archived := strings.ToLower(strings.TrimSpace(f.archived))
+		switch archived {
+		case "", "all", "only", "exclude":
+		default:
+			return agentCLIExitWithError(stderr, &agentUsageError{err: fmt.Errorf("--archived must be all, only, or exclude: %s", f.archived)})
+		}
 		q := rootQuery(root)
 		setQuery(q, "status", f.status)
+		setQuery(q, "archived", archived)
 		setQuery(q, "limit", f.limit)
 		setQuery(q, "task_number", f.taskNumber)
 		return kanbanRequest(client, http.MethodGet, withQuery(sessionGatewayPath("tasks", "", node), q), nil, false, stdout, stderr)
@@ -269,7 +280,7 @@ func parseTaskFlags(args []string) (*taskCLIFlags, []string, error) {
 	positional, err := parseKanbanArgs(args, agentCLITaskUsage,
 		map[string]*string{
 			"--root": &f.root, "--node": &f.node,
-			"--status": &f.status, "--limit": &f.limit, "--task-number": &f.taskNumber,
+			"--status": &f.status, "--archived": &f.archived, "--limit": &f.limit, "--task-number": &f.taskNumber,
 			"--name": &f.name, "--workflow": &f.workflow, "--workflow-choice": &f.workflow,
 			"--workflow-version-id": &f.workflowVersionID,
 			"--agent":               &f.agent, "--action": &f.action, "--target": &f.target, "--params": &f.params,

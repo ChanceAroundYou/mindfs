@@ -11,7 +11,8 @@ import (
 )
 
 // 看板归档（#86）的行为钉子。用户裁定 A：归档只打标记、不删任何后代会话；
-// 自动归档只碰「超过 7 天的终态任务」，起算点 completed_at，空则回退 updated_at。
+// 自动归档已停用（生产不接线），旧 7 天扫描回归保留作历史 helper 覆盖，
+// 手工归档对终态任务即时生效且同样只碰 archived_at。
 
 func newArchiveStore(t *testing.T) *TaskStore {
 	t.Helper()
@@ -84,7 +85,7 @@ func TestSetTaskArchivedIsIdempotentAndKeepsUpdatedAt(t *testing.T) {
 		t.Fatalf("re-archive moved stamp %q -> %q, want idempotent", archived.ArchivedAt, again.ArchivedAt)
 	}
 
-	// updated_at 不能被归档推动：它既是看板排序键，也是 7 天自动归档的兜底起算点。
+	// updated_at 不能被归档推动：它既是看板排序键，也是增量同步的第一水位。
 	stored := mustTask(t, store, "task-1")
 	if !stored.UpdatedAt.Equal(seeded) {
 		t.Fatalf("updated_at = %v after archive, want unchanged %v", stored.UpdatedAt, seeded)

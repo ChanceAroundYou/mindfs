@@ -14,8 +14,8 @@ import (
 )
 
 // mcpToolset 把 CLI 已有的 task / workflow 网关调用暴露成 MCP 工具。
-// 只覆盖 worker 侧「看板任务 + workflow 触发/查看」的最小集合；治理动作
-// （publish / delete / pause / resume）留给 CLI，避免 MCP 客户端绕过治理语义。
+// 只覆盖 worker 侧「看板任务 + workflow 触发/查看」的最小集合；治理/用户专属动作
+// （publish / delete / archive / unarchive；pause/resume 已退役）留给 CLI/UI，不从 MCP 暴露，避免绕过治理语义。
 type mcpToolset struct {
 	client *agentCLIClient
 	root   string
@@ -44,9 +44,10 @@ func (m *mcpToolset) tools() []mcpserver.Tool {
 		},
 		{
 			Name:        "task_list",
-			Description: "列出看板任务，可按状态与数量过滤。",
+			Description: "列出看板任务，可按状态、归档状态与数量过滤。默认含已归档（archived=all）；archived=only 只列已归档，exclude 排除已归档；归档/取消归档是用户操作，请用 CLI 并带操作员身份。",
 			InputSchema: mcpSchema(nil, map[string]any{
 				"status":      mcpString("状态过滤，如 pending / running / success / cancelled"),
+				"archived":    mcpString("归档过滤：all（默认，含已归档）/ only（仅已归档）/ exclude（排除已归档）"),
 				"limit":       mcpString("返回条数上限"),
 				"task_number": mcpString("按任务编号精确过滤"),
 				"root_id":     mcpString("项目根路径，可选"),
@@ -216,6 +217,7 @@ func (m *mcpToolset) taskList(ctx context.Context, args map[string]any) (any, er
 	root, node := m.scope(args)
 	q := rootQuery(root)
 	setQuery(q, "status", argString(args, "status"))
+	setQuery(q, "archived", argString(args, "archived"))
 	setQuery(q, "limit", argString(args, "limit"))
 	setQuery(q, "task_number", argString(args, "task_number"))
 	return m.call(ctx, http.MethodGet, withQuery(sessionGatewayPath("tasks", "", node), q), nil)

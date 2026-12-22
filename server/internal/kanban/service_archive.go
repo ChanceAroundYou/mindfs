@@ -92,9 +92,10 @@ func (s *Service) archiveRelatedSessions(ctx context.Context, store *TaskStore, 
 	log.Printf("[kanban/archive] task=%s marked sessions=%d", taskID, len(keys))
 }
 
-// SweepAutoArchivedTasks 把超过 TaskArchiveAfter 的终态任务真正归档（写
-// archived_at 并级联会话标记）。返回本轮归档的任务数；单个 root 失败只记日志，
-// 不影响其它 root。
+// SweepAutoArchivedTasks 是旧自动归档入口：把超过 TaskArchiveAfter 的终态任务
+// 归档（写 archived_at 并级联会话标记）。生产自动扫描已停用、不接线；保留函数
+// 与回归测试，手工归档只走 ArchiveTask。返回本轮归档的任务数；单个 root 失败只
+// 记日志，不影响其它 root。
 //
 // 「真写」是刻意的：界面上靠 created_at/updated_at 现算「看起来归档了」的话，
 // 取消归档、后台排序、工作台过滤三处会各算各的；一个持久标记只有一个答案。
@@ -133,12 +134,11 @@ func (s *Service) SweepAutoArchivedTasks(ctx context.Context) int {
 	return total
 }
 
-// broadcastArchive 把自动归档的结果推给已打开的看板。
+// broadcastArchive 把旧自动归档路径的结果推给已打开的看板。
 //
-// 手动归档走 HTTP 响应 + 前端那一侧的重拉，自动归档没有这两样：不推的话，卡片
-// 会一直留在「完成」列直到用户手动刷新页面 —— 用户看到的就是「陈旧任务自动归档
-// 没实现」。与手动归档同一条事件（task.updated + 完整 detail），前端不用为
-// 「谁触发的归档」分叉。
+// 手动归档走 HTTP 响应 + 前端那一侧的重拉；旧自动归档路径没有这两样，所以
+// 保留这条事件补推。与手动归档同一条事件（task.updated + 完整 detail），前端
+// 不用为「谁触发的归档」分叉。
 func (s *Service) broadcastArchive(ctx context.Context, store *TaskStore, rootID, taskID string) {
 	if s.Runner == nil {
 		return
@@ -151,7 +151,8 @@ func (s *Service) broadcastArchive(ctx context.Context, store *TaskStore, rootID
 	s.Runner.TaskUpdated(rootID, detail)
 }
 
-// StartArchiveSweeper 起一个低频后台扫描（启动即跑一次，之后每小时）。
+// StartArchiveSweeper 是旧自动归档守护（启动即跑一次，之后每小时）。
+// 生产装配刻意不调用它（计划 2026-12-19：不自动归档）；保留供已有回归测试。
 // ctx 取消即退出，不另留 goroutine；同一个 Service 重复调用只会起一次。
 func (s *Service) StartArchiveSweeper(ctx context.Context) {
 	if s == nil {

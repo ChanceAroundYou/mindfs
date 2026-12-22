@@ -1,6 +1,7 @@
 package api
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -26,9 +27,19 @@ func (h *HTTPHandler) handleLocalAgentTasks(w http.ResponseWriter, r *http.Reque
 	}
 	isOperator := identity.Role == agentgw.RoleOperator && strings.TrimSpace(identity.UserID) != ""
 	// Check before forwarding: a managed caller must never change task visibility.
-	if r.Method == http.MethodPost && strings.HasSuffix(strings.TrimRight(suffix, "/"), "/archive") &&
-		!isOperator {
-		respondError(w, http.StatusForbidden, errors.New("task archive requires user action"))
+	if r.Method == http.MethodPost && strings.HasSuffix(strings.TrimRight(suffix, "/"), "/archive") && !isOperator {
+		decision := agentgw.PolicyDecision{
+			Decision:     agentgw.DecisionFailClosed,
+			ActionStatus: "fail_closed",
+			ExitCode:     13,
+			Code:         "user_action_required",
+			Message:      "task archive requires user action",
+		}
+		writeGovernanceResponse(w, http.StatusForbidden, decision, map[string]any{
+			"error":   "task archive requires user action",
+			"message": "task archive requires user action: sign in as the primary account with --operator-stdin or use the web UI",
+			"code":    "user_action_required",
+		})
 		return
 	}
 	targetNode := strings.TrimSpace(r.URL.Query().Get("node"))
@@ -127,12 +138,26 @@ func (h *HTTPHandler) localAgentTaskDetail(
 	isLocal bool,
 	rootID, taskRef string,
 ) (kanban.TaskDetail, bool, error) {
+	wantID, wantNumber := normalizeTaskRef(taskRef)
+	if wantID == "" && wantNumber <= 0 {
+		return kanban.TaskDetail{}, false, nil
+	}
 	var details []kanban.TaskDetail
 	if isLocal {
 		if h.AppContext == nil || h.AppContext.Kanban == nil {
 			return kanban.TaskDetail{}, false, errInvalidRequest("kanban service not available")
 		}
-		items, err := h.AppContext.Kanban.ListTaskDetails(r.Context(), rootID, kanban.ListTasksOptions{Limit: 500})
+		if wantID != "" {
+			detail, err := h.AppContext.Kanban.GetTask(r.Context(), rootID, wantID)
+			if errors.Is(err, sql.ErrNoRows) {
+				return kanban.TaskDetail{}, false, nil
+			}
+			if err != nil {
+				return kanban.TaskDetail{}, false, err
+			}
+			return detail, true, nil
+		}
+		items, err := h.AppContext.Kanban.ListTaskDetails(r.Context(), rootID, kanban.ListTasksOptions{TaskNumber: wantNumber, Limit: 1})
 		if err != nil {
 			return kanban.TaskDetail{}, false, err
 		}
@@ -141,8 +166,16 @@ func (h *HTTPHandler) localAgentTaskDetail(
 		if h.AgentRouter == nil {
 			return kanban.TaskDetail{}, false, errInvalidRequest("agent gateway router not available")
 		}
-		path := "/api/tasks?root=" + url.QueryEscape(rootID) + "&limit=500"
-		resp, err := h.AgentRouter.DoNode(r.Context(), userID, targetNode, http.MethodGet, path, nil)
+		q := url.Values{}
+		q.Set("root", rootID)
+		q.Set("limit", "1")
+		if wantID != "" {
+			q.Set("task_id", wantID)
+		}
+		if wantNumber > 0 {
+			q.Set("task_number", strconv.Itoa(wantNumber))
+		}
+		resp, err := h.AgentRouter.DoNode(r.Context(), userID, targetNode, http.MethodGet, "/api/tasks?"+q.Encode(), nil)
 		if err != nil {
 			return kanban.TaskDetail{}, false, err
 		}
@@ -154,7 +187,6 @@ func (h *HTTPHandler) localAgentTaskDetail(
 		}
 		details = payload.Items
 	}
-	wantID, wantNumber := normalizeTaskRef(taskRef)
 	for _, d := range details {
 		if wantID != "" && d.Task.ID == wantID {
 			return d, true, nil
