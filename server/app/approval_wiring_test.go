@@ -12,13 +12,9 @@ import (
 
 func TestApprovalCreatorAdapterForwardsPreconditionAndDecisionConflict(t *testing.T) {
 	ctx := context.Background()
-	store, err := agentgw.OpenApprovalStore(t.TempDir())
-	if err != nil {
-		t.Fatalf("OpenApprovalStore: %v", err)
-	}
-	defer store.Close()
-	adapter := approvalCreatorAdapter{store: store}
-
+	app, svc, _ := setupApprovalRecoveryApp(t)
+	store := kanban.NewPendingAskApprovalLifecycle(svc, app.RuntimeUserID)
+	adapter := approvalCreatorAdapter{pending: store, app: app}
 	precondition := map[string]any{
 		"workflow_id":         "wf-1",
 		"scope":               "project",
@@ -43,12 +39,12 @@ func TestApprovalCreatorAdapterForwardsPreconditionAndDecisionConflict(t *testin
 	if err != nil {
 		t.Fatalf("CreateTaskApproval: %v", err)
 	}
-	got, err := store.Get(ctx, "acct-1", id)
+	got, err := store.GetTaskApproval(ctx, id)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if !reflect.DeepEqual(got.Precondition, precondition) {
-		t.Fatalf("precondition = %#v, want %#v", got.Precondition, precondition)
+	if !reflect.DeepEqual(got.ActionPrecondition, precondition) {
+		t.Fatalf("precondition = %#v, want %#v", got.ActionPrecondition, precondition)
 	}
 	if got.DecisionID != "dec-1" {
 		t.Fatalf("decision_id = %q, want dec-1", got.DecisionID)
@@ -78,11 +74,11 @@ func TestApprovalCreatorAdapterForwardsPreconditionAndDecisionConflict(t *testin
 	if !errors.Is(err, agentgw.ErrApprovalDecisionConflict) {
 		t.Fatalf("mismatch err = %v, want ErrApprovalDecisionConflict", err)
 	}
-	again, err := store.Get(ctx, "acct-1", id)
+	again, err := store.GetTaskApproval(ctx, id)
 	if err != nil {
 		t.Fatalf("Get after conflict: %v", err)
 	}
-	if !reflect.DeepEqual(again.Precondition, precondition) {
-		t.Fatalf("stored precondition changed to %#v, want %#v", again.Precondition, precondition)
+	if !reflect.DeepEqual(again.ActionPrecondition, precondition) {
+		t.Fatalf("stored precondition changed to %#v, want %#v", again.ActionPrecondition, precondition)
 	}
 }

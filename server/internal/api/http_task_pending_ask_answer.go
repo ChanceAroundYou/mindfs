@@ -253,6 +253,7 @@ func (h *HTTPHandler) answerPendingAskApproval(
 		respondPendingAskAnswerError(w, err)
 		return
 	}
+	defer h.AppContext.PendingApprovalChanged(context.WithoutCancel(r.Context()), updated)
 	if approve {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), time.Minute)
 		defer cancel()

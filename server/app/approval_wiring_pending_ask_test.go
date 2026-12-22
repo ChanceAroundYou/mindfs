@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"mindfs/server/internal/agentgw"
@@ -27,7 +29,7 @@ func (p approvalWiringRootProvider) ListRoots() []fs.RootInfo {
 	return []fs.RootInfo{p.root}
 }
 
-func TestWireApprovalLedgerMirrorsTaskApprovalIntoPendingAsks(t *testing.T) {
+func TestWireApprovalLedgerCreatesOnlyPendingAsks(t *testing.T) {
 	ctx := context.Background()
 	t.Setenv(kanban.TestTaskDBDirEnv, t.TempDir())
 	root := fs.NewRootInfo("root-1", "root-1", t.TempDir())
@@ -39,11 +41,11 @@ func TestWireApprovalLedgerMirrorsTaskApprovalIntoPendingAsks(t *testing.T) {
 	appCtx.SetRuntimeContext(usecase.RuntimeContextConfig{NodeName: "home"}, "acct-1")
 	handler := &api.HTTPHandler{AppContext: appCtx}
 	wireApprovalLedger(appCtx, handler)
-	if handler.Approvals == nil || handler.ApprovalCreator == nil {
-		t.Fatal("wireApprovalLedger did not wire approval store/creator")
+	if handler.ApprovalCreator == nil {
+		t.Fatal("approval creator missing")
 	}
-	if appCtx.Approvals != handler.Approvals {
-		t.Fatal("handler and app context must share one approval store")
+	if _, err := os.Stat(filepath.Join(appCtx.AccountDir, "approvals", "action_approvals.db")); !os.IsNotExist(err) {
+		t.Fatalf("legacy database opened: %v", err)
 	}
 	if svc.ApprovalCreator() == nil {
 		t.Fatal("kanban approval creator not wired")
@@ -69,17 +71,13 @@ func TestWireApprovalLedgerMirrorsTaskApprovalIntoPendingAsks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateTaskApproval: %v", err)
 	}
-	legacy, err := handler.Approvals.Get(ctx, "acct-1", id)
-	if err != nil {
-		t.Fatalf("legacy Get: %v", err)
-	}
 	lifecycle := kanban.NewPendingAskApprovalLifecycle(svc, nil)
 	pending, err := lifecycle.GetTaskApproval(ctx, id)
 	if err != nil {
 		t.Fatalf("pending Get: %v", err)
 	}
-	if pending.ID != legacy.ID || pending.DecisionID != legacy.DecisionID || pending.ActionKind != legacy.ActionKind {
-		t.Fatalf("mirrored pending ask = %+v, legacy = %+v", pending, legacy)
+	if pending.ID != id || pending.DecisionID != "dec-1" || pending.ActionKind != "workflow.publish" {
+		t.Fatalf("wrong approval: %+v", pending)
 	}
 	if pending.UserID != "acct-1" || pending.RootID != "root-1" || pending.TaskID != "task-1" ||
 		pending.SessionKey != "session-1" || pending.CallerRole != "router" || pending.CallerAgent != "router" {
@@ -88,10 +86,9 @@ func TestWireApprovalLedgerMirrorsTaskApprovalIntoPendingAsks(t *testing.T) {
 	if pending.ActionTarget["node_id"] != "home" || pending.ActionTarget["task_id"] != "task-1" {
 		t.Fatalf("mirrored action target = %#v", pending.ActionTarget)
 	}
-	if pending.ExpiresAt == nil || !pending.ExpiresAt.Equal(legacy.ExpiresAt) {
-		t.Fatalf("pending expiry = %v, want legacy %v", pending.ExpiresAt, legacy.ExpiresAt)
+	if pending.ExpiresAt == nil || !pending.ExpiresAt.After(pending.CreatedAt) {
+		t.Fatal("expiry missing")
 	}
-
 	again, err := handler.ApprovalCreator.CreateTaskApproval(ctx, kanban.TaskApprovalRequest{
 		OriginNode:    "home",
 		OriginRootID:  "root-1",

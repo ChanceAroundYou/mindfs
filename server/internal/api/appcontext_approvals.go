@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"log"
+	"mindfs/server/internal/kanban"
 	"strings"
 
 	"mindfs/server/internal/agentgw"
@@ -73,4 +75,28 @@ func (s *AppContext) setApprovalWaiting(a agentgw.Approval, waiting bool) {
 	}
 	v := waiting
 	s.updateSessionAuxFlags(root, key, session.SessionAuxFlagsPatch{ApprovalWaiting: &v})
+}
+
+func (s *AppContext) PendingApprovalChanged(ctx context.Context, ask kanban.PendingAsk) {
+	if s == nil || s.Kanban == nil {
+		return
+	}
+	s.GetSessionStreamHub().BroadcastAll(WSResponse{Type: "pending_asks.changed", Payload: map[string]any{}})
+	if ask.SessionKey == "" {
+		return
+	}
+	l := kanban.NewPendingAskApprovalLifecycle(s.Kanban, s.RuntimeUserID)
+	rows, err := l.UserActionApprovals(ctx, ask.UserID)
+	if err != nil {
+		log.Printf("[approvals] waiting.error err=%v", err)
+		return
+	}
+	waiting := false
+	for _, row := range rows {
+		if row.RootID == ask.RootID && row.SessionKey == ask.SessionKey {
+			waiting = true
+			break
+		}
+	}
+	s.updateSessionAuxFlags(ask.RootID, ask.SessionKey, session.SessionAuxFlagsPatch{ApprovalWaiting: &waiting})
 }
