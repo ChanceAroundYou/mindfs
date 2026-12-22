@@ -34,6 +34,10 @@ func newRouterTurnCollector(config RouterConfig) *routerTurnCollector {
 func (c *routerTurnCollector) record(action RouterAction) (RouterAction, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.recordLocked(action, false)
+}
+
+func (c *routerTurnCollector) recordLocked(action RouterAction, start bool) (RouterAction, error) {
 	if c.err != nil {
 		return RouterAction{}, c.err
 	}
@@ -44,6 +48,15 @@ func (c *routerTurnCollector) record(action RouterAction) (RouterAction, error) 
 			existingKey, existingOK := routerActionIdentityKey(existing)
 			if existingOK && existingKey == key {
 				return existing, nil
+			}
+		}
+	}
+	// router_start_runflow 的两种启动方式占用同一任务的活动运行槽。
+	// 完全相同的重试已在上面返回；拒绝冲突调用不影响已记录的动作。
+	if start {
+		for _, prior := range c.actions {
+			if prior.Kind == RouterActionRunWorkflow || (prior.Kind == RouterActionMessageAgent && prior.NodeID == "") {
+				return RouterAction{}, fmt.Errorf("router_start_runflow 已记录启动动作 seq=%d，本次未记录；请等待执行结果", prior.Seq)
 			}
 		}
 	}
@@ -143,11 +156,26 @@ func (c *routerTurnCollector) fail(err error) {
 }
 
 func (e *routerToolEnv) record(action RouterAction) (string, error) {
-	recorded, err := e.collector.record(action)
+	return recordedActionResponse(e.collector.record(action))
+}
+
+func (e *routerToolEnv) recordStart(action RouterAction) (string, error) {
+	c := e.collector
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return recordedActionResponse(c.recordLocked(action, true))
+}
+
+func recordedActionResponse(recorded RouterAction, err error) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	raw, _ := json.Marshal(map[string]any{"status": "recorded", "seq": recorded.Seq, "kind": recorded.Kind})
+	response := map[string]any{"status": "recorded", "seq": recorded.Seq, "kind": recorded.Kind}
+	if recorded.Kind == RouterActionSendToNode {
+		response["delivery"] = "unconfirmed"
+		response["note"] = "仅记录投递请求，尚未执行。不得宣称已入队或已送达。"
+	}
+	raw, _ := json.Marshal(response)
 	return string(raw), nil
 }
 
@@ -406,5 +434,5 @@ func synthesizeActions(actions []RouterAction, finalText string) ([]RouterAction
 	if text == "" {
 		return nil, false, errRouterEmptyDecision
 	}
-	return []RouterAction{{Kind: RouterActionSay, Body: text, Purpose: "chat", Seq: 0}}, true, nil
+	return []RouterAction{{Kind: RouterActionSay, Body: text, Purpose: "chat", Seq: 0, Synthetic: true}}, true, nil
 }

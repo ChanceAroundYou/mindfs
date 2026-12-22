@@ -68,7 +68,7 @@ func (e *routerToolEnv) sendToNodeTool() RouterToolSpec {
 		Description: "把你要对节点说的话送进该节点。router_send_to_node 会按节点真实状态处理：" +
 			"running 默认排队，mode=interrupt 先打断当前回合再送；pending/queued 入队并唤醒；" +
 			"fail/unknown 先按原会话重试再送；success 需先 resume_node 显式重新打开，cancelled 需先恢复，" +
-			"waiting_user 需用答复工具回答待答问题。可用 session_key 指定同一节点曾持有的历史会话；结果会说明已送达、已排队或为何送不到。",
+			"waiting_user 需用答复工具回答待答问题。可用 session_key 指定同一节点曾持有的历史会话；recorded 仅记录请求，不代表已送达。",
 		Class: RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
 			"node_id":     map[string]any{"type": "string", "minLength": 1, "description": "目标节点的图内 ID"},

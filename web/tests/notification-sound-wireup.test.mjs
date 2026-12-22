@@ -122,7 +122,12 @@ sessionWrites: createSessionWrites({ read: () => [], write: () => {} }),
   document.visibilityState = "visible";
   const handlers = factory(ctx, NOOP_LOCAL);
 
-  handlers["session.done"]({}, { root_id: "proj", session_key: "s1" });
+  let groups = [{rootId:'proj', _nodeId:'pc', sessions:[{key:'s1'}]}];
+  ctx.setters.setMultiProjectSessionGroups = f => {groups=f(groups)};
+  const done = {root_id:'proj', session_key:'s1', epoch:'service', revision:12, updated_at:'2026-12-22T10:00:00Z'};
+  handlers["session.done"]({}, done);
+  assert.equal(groups[0].sessions[0].updated_at, done.updated_at);
+  handlers["session.done"]({}, {...done, revision:11});
   assert.deepEqual(sound, ["complete"], "任务完成必须响完成音");
   assert.deepEqual(
     Object.keys(JSON.parse(localStorage.getItem("mindfs.unreadCompleted.v3"))),

@@ -71,6 +71,7 @@ func (h *StreamHub) setPendingUserAt(rootID, sessionKey, sessionTitle, agent, mo
 	if turnID == "" {
 		turnID = session.NewUserTurnMindFSID(sessionKey, userExchangeSeq)
 	}
+	h.bindExecutionLocked(state)
 	state.MindFSID = turnID
 	state.RootID = rootID
 	state.SessionTitle = strings.TrimSpace(sessionTitle)
@@ -191,6 +192,7 @@ func (h *StreamHub) MarkSessionAwaiting(rootID, sessionKey, callID string, await
 			state.RootID = rootID
 			state.UpdatedAt = time.Now().UTC()
 		}
+		h.revision++
 		state.AwaitingAnswer = true
 		state.AwaitingCallID = callID
 		return
@@ -212,6 +214,7 @@ func (h *StreamHub) MarkSessionAwaiting(rootID, sessionKey, callID string, await
 			return
 		}
 	}
+	h.revision++
 	state.AwaitingAnswer = false
 	state.AwaitingCallID = ""
 	// 提问是这条条目的**最后一个**存在理由：回合早结束（Active=false）、没有排队
@@ -279,6 +282,7 @@ func (h *StreamHub) SetPendingReply(rootID, sessionKey, sessionTitle string, min
 	if turnID == "" {
 		turnID = h.nextPendingTurnIDLocked()
 	}
+	h.bindExecutionLocked(state)
 	state.MindFSID = turnID
 	state.RootID = rootID
 	state.SessionTitle = strings.TrimSpace(sessionTitle)
@@ -322,6 +326,9 @@ func (h *StreamHub) PendingSessionSnapshotFound(sessionKey string) (PendingSessi
 	}
 	h.mu.RLock()
 	defer h.mu.RUnlock()
+	return h.snapshotLocked(sessionKey)
+}
+func (h *StreamHub) snapshotLocked(sessionKey string) (PendingSessionSnapshot, bool) {
 	state := h.pendingSessions[sessionKey]
 	if state == nil {
 		return PendingSessionSnapshot{}, false

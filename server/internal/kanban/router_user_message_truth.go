@@ -106,20 +106,25 @@ func precedingRouterUserMessage(ctx context.Context, db *sql.DB, taskID string, 
 // routerUserMessageByID 在该任务的决策里按 message_queue 消息 ID 反查一条留言：
 // 事件简报的 user_activity_id 在新运行时就是消息 ID，用它补回原始正文。
 func routerUserMessageByID(ctx context.Context, db *sql.DB, taskID, messageID string) (routerUserMessageRecord, bool) {
+	record, ok, _ := lookupRouterUserMessage(ctx, db, taskID, messageID)
+	return record, ok
+}
+
+func lookupRouterUserMessage(ctx context.Context, db *sql.DB, taskID, messageID string) (routerUserMessageRecord, bool, error) {
 	messageID = strings.TrimSpace(messageID)
 	if messageID == "" {
-		return routerUserMessageRecord{}, false
+		return routerUserMessageRecord{}, false, nil
 	}
 	records, err := listRouterUserMessages(ctx, db, taskID)
 	if err != nil {
-		return routerUserMessageRecord{}, false
+		return routerUserMessageRecord{}, false, err
 	}
 	for _, record := range records {
 		if record.ID == messageID {
-			return record, true
+			return record, true, nil
 		}
 	}
-	return routerUserMessageRecord{}, false
+	return routerUserMessageRecord{}, false, nil
 }
 
 // routerUserMessageActivity 把持久化留言投影成旧调用方期望的 TaskActivity 形状：

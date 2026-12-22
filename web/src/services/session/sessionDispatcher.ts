@@ -25,15 +25,27 @@ export class SessionDispatcher {
   private activeStreams = new Set<string>();
   private listeners = new Set<(event: SessionServiceEvent) => void>();
 
+  // 以连接节点、项目和会话隔离状态；注销订阅时沿用登记时的键，不能重新读当前连接。
+  private readonly watermarks = new Map<string, {epoch: string; revision: number}>();
+  private readonly completed = new Map<string, {turn: string; execution: string; epoch: string}>();
   private readonly getNodeId: () => string | null;
 
-  constructor(getNodeId: () => string | null) {
+  constructor(getNodeId: () => string | null, private readonly getRootId: () => string = () => "") {
     this.getNodeId = getNodeId;
   }
 
   /** 当前 socket 归属的节点。派发时读一次 —— 它会随 connect/切节点变。 */
   private get nodeId(): string | null {
     return this.getNodeId();
+  }
+
+  get streamScope(): string {
+    return this.scoped("");
+  }
+
+  private scoped(sessionKey: string, payload?: Record<string, unknown>) {
+    return JSON.stringify([payload?._nodeId || payload?.nodeId || this.nodeId || "",
+      payload?.root_id || this.getRootId(), sessionKey]);
   }
 
   emitDecrypted(
@@ -56,7 +68,7 @@ export class SessionDispatcher {
     // 重放期间的状态机（isStreaming/streamVersion）整个瞎掉。
     //
     // 现在统一在这里展开：先广播一次 `session.stream.reset`（缓存侧据此**清空瞬时尾巴**，
-    // 这就是「快照重建」的落点），再把每个事件各自走完整的 emit + handlers 流程。
+    // 这就是「快照重建」的落点），再逐条 emit 重建内容；只有活增量进入状态订阅。
     // 同步循环 → React 批处理成一次渲染，服务端做整批的初衷（不要几百次渲染）不变。
     //
     // 判据只看**形状**（`events` 是不是数组），不看 `reset` 标志 —— 两者是不同的东西：
@@ -91,16 +103,26 @@ export class SessionDispatcher {
     //
     // 契约：状态反映**正在派发的这一帧**，不是上一帧。谁在监听者里问「现在还在流吗」，
     // 拿到的必须是这一帧之后的事实。
+    const scope = this.scoped(sessionKey, nextPayload);
+    if (sessionKey && this.staleExecution(type, scope, nextPayload)) {
+      if (type !== "session.stream") return;
+      nextPayload.background = true;
+    }
     if (sessionKey) {
-      this.updateActiveStreamState(type, sessionKey, nextPayload);
+      this.updateActiveStreamState(type, scope, nextPayload);
     }
     this.emit({ type, sessionKey, payload: nextPayload });
     if (!sessionKey) return;
 
+    if (nextPayload._replay || nextPayload.background) return;
+    this.notifySubscribers(type, scope, nextPayload, msg);
+  }
+
+  private notifySubscribers(type: string, sessionKey: string, nextPayload: Record<string, unknown>, msg: any) {
     const handlers = this.handlers.get(sessionKey);
     if ((!handlers || handlers.size === 0) && type === "session.stream") {
       const event = nextPayload.event as StreamEvent;
-      if (event) {
+      if (event && event.type !== "error") {
         const queued = this.pendingStreams.get(sessionKey) || [];
         queued.push(event);
         // 有上限（冲突⑬）：只留最近 N 条 —— 更早的由挂载时的整轮快照重建补回。
@@ -145,19 +167,53 @@ export class SessionDispatcher {
     }
   }
 
+  // 同一执行内所有 chunk 可共享 revision，所以不能用“<=”逐帧去重。
+  private staleExecution(type: string, scope: string, payload: Record<string, unknown>) {
+    if (payload._replay || payload.background) return false;
+    if (type !== "session.done" && type !== "session.stream" &&
+        type !== "session.user_message" && type !== "session.error") return false;
+    const { epoch, revision } = payload;
+    if (typeof epoch !== "string" || typeof revision !== "number" || !Number.isSafeInteger(revision)) return false;
+    const last = this.watermarks.get(scope);
+    if (last && last.epoch === epoch && last.revision > revision) return true;
+    if (last && last.epoch !== epoch) {
+      this.completed.delete(scope);
+      this.activeStreams.delete(scope);
+      this.pendingStreams.delete(scope);
+    }
+    if (last?.epoch !== epoch || last.revision !== revision) this.watermarks.set(scope, {epoch, revision});
+    return false;
+  }
+
   private updateActiveStreamState(
     type: string,
     sessionKey: string,
     payload: Record<string, unknown>,
   ) {
+    if (payload._replay || payload.background) return;
+    const previous = this.completed.get(sessionKey);
+    const execution = String(payload.execution_id || "");
+    const epoch = String(payload.epoch || "");
     if (type === "session.done" || type === "session.error") {
+      const turn = String(payload.turn_id || "");
+      if (turn || execution) this.completed.set(sessionKey, {turn, execution, epoch});
+      this.pendingStreams.delete(sessionKey);
       this.activeStreams.delete(sessionKey);
       return;
+    }
+    if (type === "session.user_message" && execution && previous?.execution !== execution) {
+      this.completed.delete(sessionKey);
     }
     if (type !== "session.stream") return;
     const event = payload.event as StreamEvent | undefined;
     if (!event) return;
+    if (previous && previous.epoch === epoch && (execution ? execution === previous.execution :
+        previous.turn && event.mindfs_id === previous.turn)) {
+      payload.background = true;
+      return;
+    }
     if (event.type === "error") {
+      this.pendingStreams.delete(sessionKey);
       this.activeStreams.delete(sessionKey);
       return;
     }
@@ -167,10 +223,11 @@ export class SessionDispatcher {
   }
 
   isSessionStreaming(sessionKey: string) {
-    return this.activeStreams.has(sessionKey);
+    return this.activeStreams.has(this.scoped(sessionKey));
   }
 
-  subscribe(sessionKey: string, handler: SessionEventHandler) {
+  subscribe(key: string, handler: SessionEventHandler) {
+    const sessionKey = this.scoped(key);
     let set = this.handlers.get(sessionKey);
     if (!set) {
       set = new Set<SessionEventHandler>();

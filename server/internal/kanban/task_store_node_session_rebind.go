@@ -42,6 +42,10 @@ func (s *TaskStore) rebindWorkflowNodeSession(ctx context.Context, runflowNode R
 		args = []any{sessionKey, now, runflowNode.ID, RunflowNodeFail, RunflowNodeCancelled, RunflowNodeRunning,
 			RunflowNodePending, RunflowNodePendingReasonAwaitingApproval, RunflowNodePendingReasonAwaitingAnswer, RunflowNodePendingReasonAwaitingUser}
 	}
+	if allowRunning && runflowNode.Status == RunflowNodeSuccess {
+		statusClause = "status=?"
+		args = append(args[:3], RunflowNodeSuccess)
+	}
 	setInput := ""
 	queryArgs := args
 	if runflowNode.Input != nil {

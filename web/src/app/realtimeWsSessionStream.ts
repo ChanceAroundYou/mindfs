@@ -152,8 +152,9 @@ export function createRealtimeWsSessionStreamHandler(
         : resolveRootForSessionKey(streamKey) || currentRootIdRef.current;
     if (!streamKey || !activeRoot) return;
     const event = payload.event;
+    const contentOnly = payload._replay === true || payload.background === true;
     // Apply client-only activity before filtering stream content to the active node.
-    if (event?.type && event.type !== "message_done") {
+    if (!contentOnly && event?.type && event.type !== "message_done") {
       const eventTime = Date.parse(streamEventTimestamp(event, new Date().toISOString())) || Date.now();
       const activityAt = new Date(Math.floor(eventTime / 100) * 100).toISOString();
       const activityNode = wsNid || getNodeIdForRoot(activeRoot) || "";
@@ -214,6 +215,7 @@ export function createRealtimeWsSessionStreamHandler(
       // 用它置 pending 会让 5s 旁路轮询把它判成「刚完成」→ 重锚 → 再 ready → 再重放，
       // 形成 5 秒一跳。活事件（订阅后新到达的增量）不带这个标，照旧点亮。
       if ((payload as { _replay?: boolean })?._replay) return;
+      if (payload.background) return;
       noteStreamActivity(ck);
       markSessionPending(activeRoot, streamKey);
     };
@@ -239,7 +241,7 @@ export function createRealtimeWsSessionStreamHandler(
           rootID: activeRoot,
           sessionKey: streamKey,
           content: event.data?.content || "",
-          runtimeMeta: pending
+          runtimeMeta: pending && !contentOnly
             ? {
                 agent: pending.agent,
                 model: pending.model,
@@ -316,6 +318,7 @@ export function createRealtimeWsSessionStreamHandler(
         break;
       }
       case "message_done":
+        if (contentOnly) break;
         attachContextWindowToLatestAssistant(
           activeRoot,
           streamKey,
@@ -325,6 +328,7 @@ export function createRealtimeWsSessionStreamHandler(
         setCodexRateLimitsRefreshToken((value) => value + 1);
         break;
       case "error":
+        if (contentOnly) break;
         // agent 侧出错（含 resume 失败）：这条不是 WS 层 session.error，
         // 后者只覆盖「请求没发出去」，两者都要响，用同一个错误音。
         playNotificationSound("error");

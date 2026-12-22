@@ -53,6 +53,7 @@ func (h *StreamHub) reserveOrQueueSessionMessage(rootID, key, title string, item
 		return h.enqueueSessionMessageLocked(rootID, key, title, item), true
 	}
 	state.RootID, state.SessionTitle, state.Active = rootID, title, true
+	h.reserveExecutionLocked(state)
 	state.UpdatedAt = time.Now().UTC()
 	return nil, false
 }
@@ -173,6 +174,7 @@ func (h *StreamHub) PopQueuedSessionMessage(sessionKey, queueID string) (QueuedU
 	}
 	item := state.Queue[index]
 	state.Active = true
+	h.reserveExecutionLocked(state)
 	state.Queue = append(state.Queue[:index], state.Queue[index+1:]...)
 	state.UpdatedAt = time.Now().UTC()
 	h.clearReplayStatesForSessionLocked(sessionKey)

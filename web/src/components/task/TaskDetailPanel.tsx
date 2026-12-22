@@ -212,6 +212,7 @@ export function TaskDetailPanel({ detail, onClose, onOpenSession, onMoved, onTas
             useComposerBottomPin.ts）。 */}
         <div className="task-detail-execution">
           <TaskInspectEntries
+            agents={agents}
             rootId={task.root_id}
             taskId={task.id}
             nodeId={nodeId}

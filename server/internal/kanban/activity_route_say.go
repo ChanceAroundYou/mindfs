@@ -26,18 +26,7 @@ func isOpeningSay(decision *RouterDecision, action RouterAction) bool {
 	return false
 }
 
-// applyRouteSay 处理 Router 的直接回复。task_activities 退役后（计划 §7.4），
-// 用户原文与 Router 回复只存在 Router 会话转录 —— SDK 在回合里已把工具调用与
-// 最终文本落进块流，这里不再写第二份历史，也不再伪造回复行。
-//
-// 本函数只保留任务侧副作用：purpose=summary 写任务结果摘要（看板卡片/任务列表
-// 读的就是这一栏）；用户回合的纯 chat 回复把任务头停到「待审核」并兜底摘要。
-// 重放安全由决策游标（ClaimAppliedSeq / effect ID）与同决策动作去重
-// （routerTurnCollector）保证，不再依赖回复行。
-//
-// 原先标 hidden 的三类回复（巡检重复、近期重复汇报、收尾冗余进度）随可见行
-// 一起退役：可见流就是转录，没有「落库但隐藏」一档；这些回复本来也没有任务侧
-// 副作用（非用户回合、非 summary），跳过与否observable 相同，故不再登记去重。
+// applyRouteSay 只更新任务状态和摘要；公开回复由任务对话接口从显式工具动作投影。
 func (s *ActivityService) applyRouteSay(
 	ctx context.Context,
 	decision *RouterDecision,
@@ -49,6 +38,12 @@ func (s *ActivityService) applyRouteSay(
 	body := strings.TrimSpace(action.Body)
 	if body == "" {
 		return errors.New("say body required")
+	}
+	if action.Synthetic {
+		if decision.TriggerKind == RouterTriggerUserMessage {
+			s.markTurnTaskPending(ctx, task.ID)
+		}
+		return nil
 	}
 	// 带继续动作的回合仍在执行，显式 summary 只是过程口信，不能夺取任务摘要所有权。
 	if action.Purpose == "summary" && decisionHasHandoff(decision) {

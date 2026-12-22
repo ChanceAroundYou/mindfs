@@ -193,13 +193,15 @@ const (
 )
 
 type RouterAction struct {
-	Seq        int              `json:"seq"`
-	Kind       RouterActionKind `json:"kind"`
-	Body       string           `json:"body,omitempty"`    // say / message_agent / send_to_node / answer
-	Purpose    string           `json:"purpose,omitempty"` // chat|progress
-	WorkflowID string           `json:"workflow_id,omitempty"`
-	VersionID  string           `json:"version_id,omitempty"`
-	Question   string           `json:"question,omitempty"`
+	Synthetic   bool             `json:"synthetic,omitempty"`    // 调度会话最终文本，不得写入任务摘要。
+	MessageUser bool             `json:"message_user,omitempty"` // 仅显式 router_message_user，不能从最终文本推断。
+	Seq         int              `json:"seq"`
+	Kind        RouterActionKind `json:"kind"`
+	Body        string           `json:"body,omitempty"`    // say / message_agent / send_to_node / answer
+	Purpose     string           `json:"purpose,omitempty"` // chat|progress
+	WorkflowID  string           `json:"workflow_id,omitempty"`
+	VersionID   string           `json:"version_id,omitempty"`
+	Question    string           `json:"question,omitempty"`
 	// Answers 只对 answer_ask 有意义：q_0/q_1… → 待办问题的答案。
 	Answers map[string]string `json:"answers,omitempty"`
 	AskID   string            `json:"ask_id,omitempty"`

@@ -162,7 +162,7 @@ func TestOverflowResumeStartHookSkipsUserBubble(t *testing.T) {
 		t.Fatal("重发回合没有走「只置 pending、不广播用户气泡」的分支")
 	}
 	pendingIdx := strings.Index(body, "SetSessionPendingReply(")
-	broadcastIdx := strings.Index(body, "BroadcastSessionUserMessageAt(")
+	broadcastIdx := strings.Index(body, "streamHub.broadcastUserRequest(requestID,")
 	if broadcastIdx < 0 {
 		t.Fatal("普通回合的用户气泡广播不见了")
 	}

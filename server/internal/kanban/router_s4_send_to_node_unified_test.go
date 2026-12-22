@@ -46,8 +46,12 @@ func TestSendToNodeToolResolvesIdleNodeFromBrief(t *testing.T) {
 	env := &routerToolEnv{brief: brief, collector: newRouterTurnCollector(RouterConfig{}.Normalized())}
 	spec := toolByName(t, env, "router_send_to_node")
 	raw := []byte(`{"node_id":"work","body":"继续实现并跑测试","mode":"queue","reason":"下一步"}`)
-	if _, err := spec.Handler(context.Background(), raw); err != nil {
+	reply, err := spec.Handler(context.Background(), raw)
+	if err != nil {
 		t.Fatalf("router_send_to_node without supervision: %v", err)
+	}
+	if !strings.Contains(reply, `"delivery":"unconfirmed"`) || !strings.Contains(RouterDeveloperInstructions(), "不代表已送达") {
+		t.Fatalf("missing delivery boundary: %s", reply)
 	}
 	actions := env.collector.actions
 	if len(actions) != 1 || actions[0].Kind != RouterActionSendToNode || actions[0].NodeID != "work" || actions[0].Mode != "queue" {
@@ -95,5 +99,19 @@ func TestSendToNodeStoreQueuesPendingAndQueuedNodesWithoutSession(t *testing.T) 
 				t.Fatalf("queued rows = %#v", pending)
 			}
 		})
+	}
+}
+
+func TestRouterMessageCannotClaimUnconfirmedDelivery(t *testing.T) {
+	env := &routerToolEnv{brief: &SituationBrief{Task: RouterBriefTask{Status: StatusRunning}}, collector: newRouterTurnCollector(RouterConfig{}.Normalized())}
+	say := env.sayTool()
+	if _, err := say.Handler(context.Background(), []byte(`{"body":"校验码留言已送达执行节点，它会续用原会话。"}`)); err == nil {
+		t.Fatal("accepted unconfirmed delivery")
+	}
+	if _, err := say.Handler(context.Background(), []byte(`{"body":"尚未确认执行节点收到留言。"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if len(env.collector.snapshot()) != 1 {
+		t.Fatal("unexpected recorded messages")
 	}
 }

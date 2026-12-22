@@ -1,4 +1,4 @@
-// 任务留言队列与 Router 会话转录的共享类型与纯逻辑（components 与 hooks 共用）。
+// 任务留言队列与 公开任务对话的共享类型与纯逻辑（components 与 hooks 共用）。
 //
 // 为什么单独放 shared：仓库规则禁止 components 直接 import services
 // （web/tests/reviewer-architecture-rules.test.mjs 钉住）。类型与纯函数放这里，
@@ -8,7 +8,7 @@
 //   POST   /api/tasks/{id}/messages   { root_id, body, workflow_choice?, ... } → { message, queued }
 //   GET    /api/tasks/{id}/messages?root_id=                                    → { messages }（待消费/排队）
 //   DELETE /api/tasks/{id}/messages/{messageId}                                 → 取消未消费消息
-//   GET    /api/tasks/{id}/router-session/transcript?root_id=&before_seq=&limit= → { session_key, model, status, turns }
+//   GET    /api/tasks/{id}/conversation?root_id=&before_seq=&limit= → { turns }
 
 /** 留言的投递目标：router（任务对话默认）或某个 node。 */
 export type TaskMessageTargetKind = "router" | "node";
@@ -29,8 +29,8 @@ export type TaskMessage = {
   created_at?: string;
 };
 
-/** Router 会话转录的一条 turn（后端已过滤内部 Brief/系统提示）。 */
-export type RouterTranscriptTurn = {
+/** 公开任务对话的一条 turn（后端已过滤内部 Brief/系统提示）。 */
+export type TaskConversationTurn = {
   seq: number;
   role: string;
   agent?: string;
@@ -39,11 +39,8 @@ export type RouterTranscriptTurn = {
   text?: string;
 };
 
-export type RouterTranscript = {
-  session_key?: string;
-  model?: string;
-  status?: string;
-  turns: RouterTranscriptTurn[];
+export type TaskConversation = {
+  turns: TaskConversationTurn[];
 };
 
 /** 用户可见的转录行：只有 user / assistant 文本，其余角色不渲染。 */
@@ -64,7 +61,7 @@ export type TranscriptTurn = {
  * 「用户说了什么 / Router 答了什么」。
  */
 export function visibleTranscriptTurns(
-  turns: RouterTranscriptTurn[] | undefined,
+  turns: TaskConversationTurn[] | undefined,
 ): TranscriptTurn[] {
   if (!Array.isArray(turns)) return [];
   const out: TranscriptTurn[] = [];

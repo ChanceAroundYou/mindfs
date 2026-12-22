@@ -2,8 +2,45 @@ package kanban
 
 import (
 	"context"
+	"errors"
 	"testing"
+	"time"
 )
+
+func TestSettlementConsumedMessage(t *testing.T) {
+	for _, kind := range []RouterTriggerKind{RouterTriggerTurnSettled, RouterTriggerRunSettled} {
+		t.Run(string(kind), func(t *testing.T) {
+			ctx := context.Background()
+			store, activity, d, _ := answerDecisionFixture(t, "task-anchor", "run-anchor", "decision-anchor")
+			d.TriggerKind, d.TriggerRef = kind, "run-anchor"
+			d.UserActivityID, d.UserMessage = "msg-consumed", nil
+			insertUserMessageDecision(t, store, d.TaskID, d.RootID, d.UserActivityID, "原始留言", time.Now())
+			d.Actions = []RouterAction{{Kind: RouterActionSay, Purpose: "summary", Body: "验收结果"}}
+			if err := NewRouterStore(store.db).InsertDecision(ctx, d); err != nil {
+				t.Fatal(err)
+			}
+			if err := activity.ApplyRouteActions(ctx, d); err != nil {
+				t.Fatal(err)
+			}
+			task, err := store.GetTask(ctx, d.TaskID)
+			if err != nil || task.ResultSummary != "验收结果" {
+				t.Fatalf("summary=%q err=%v", task.ResultSummary, err)
+			}
+			if _, err := activity.activities.Get(ctx, d.UserActivityID); !errors.Is(err, ErrActivityNotFound) {
+				t.Fatalf("unexpected legacy anchor: %v", err)
+			}
+			assertNoDecisionReplyRows(t, store, d.TaskID, d.ID)
+			anchor, err := activity.routeMessageAnchor(ctx, d, task)
+			if err != nil || anchor.Body != "原始留言" || anchor.TaskID != task.ID || anchor.RootID != task.RootID {
+				t.Fatalf("anchor=%+v err=%v", anchor, err)
+			}
+			task.ID = "another-task"
+			if _, err := activity.routeMessageAnchor(ctx, d, task); !errors.Is(err, ErrActivityNotFound) {
+				t.Fatalf("foreign anchor: %v", err)
+			}
+		})
+	}
+}
 
 // M1 的退役形态：结算回合里「总结 + 追加进度」两条 say，卡片只认总结 ——
 // 进度汇报不碰 result_summary，也不落第二份历史。两条正文都保留在决策动作

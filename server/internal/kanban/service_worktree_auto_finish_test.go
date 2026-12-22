@@ -182,6 +182,7 @@ func TestAutoFinishWorktreeStartsTurnForCleanUnmergedTree(t *testing.T) {
 	}
 	waitFinishTurnStarted(t, runner)
 	releaseOnce()
+	waitAutoFinishRecorded(t, svc, root.ID, taskID)
 	if !strings.Contains(runner.promptOf(0), "worktree 收尾") {
 		t.Fatalf("clean unmerged tree must run the finish turn, prompt=%q", runner.promptOf(0))
 	}
@@ -229,6 +230,7 @@ failedObserved:
 	retry := wireFinishNodeRunner(t, svc, "done")
 	svc.maybeAutoFinishWorktree(ctx, root.ID, taskID)
 	waitFinishTurnStarted(t, retry)
+	waitAutoFinishRecorded(t, svc, root.ID, taskID)
 	events, err := store.ListEvents(ctx, taskID)
 	if err != nil {
 		t.Fatal(err)
@@ -260,4 +262,22 @@ func TestAutoFinishDisabledByDefault(t *testing.T) {
 			t.Fatal("auto finish must stay off until explicitly enabled")
 		}
 	}
+}
+
+// release 先于 RecordFinishOutcome，单等 Finishing=false 仍会与清理夹具竞争。
+func waitAutoFinishRecorded(t *testing.T, svc *Service, rootID, taskID string) {
+	t.Helper()
+	store, err := svc.taskStore(rootID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		if !svc.Finishing(rootID, taskID) && latestFinishEvent(t, store, taskID) == "finish_finished" {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	assertLatestFinishEvent(t, store, taskID, "finish_finished")
+	waitFinishIdle(t, svc, rootID, taskID)
 }

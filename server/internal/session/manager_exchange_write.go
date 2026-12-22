@@ -90,11 +90,12 @@ func (m *Manager) addExchangeForAgentAtWithIdentityFactory(session *Session, rol
 		Timestamp:        ts,
 		// 轮次元数据（方案 §3.1）。MindFSID 是权威身份，TurnSeq 是人读排序键，
 		// AgentID 是 agent 侧桥梁键（可空、可后补、fork 后可变更）。
-		MindFSID: identity.MindFSID,
-		TurnSeq:  identity.TurnSeq,
-		AgentID:  identity.AgentID,
-		Partial:  identity.Partial,
-		Sender:   sender,
+		MindFSID:  identity.MindFSID,
+		RequestID: identity.RequestID,
+		TurnSeq:   identity.TurnSeq,
+		AgentID:   identity.AgentID,
+		Partial:   identity.Partial,
+		Sender:    sender,
 	}
 	if err := m.appendExchange(session.Key, record); err != nil {
 		log.Printf("[session/store] append.error session=%s seq=%d role=%s agent=%s err=%v", session.Key, record.Seq, role, resolvedAgent, err)

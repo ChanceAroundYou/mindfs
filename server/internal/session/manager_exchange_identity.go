@@ -42,6 +42,7 @@ func exchangeSenderFromContext(ctx context.Context) *ExchangeSender {
 // 同一轮的用户行与助手行必须带**同一个** mindfs_id，而调用点已有 8 处。
 // 与 WithExchangeSource / WithExchangeModelDisplayName 同一套机制。
 type ExchangeIdentity struct {
+	RequestID string
 	// MindFSID 是 MindFS 权威身份：落盘即定、永不改。由写入点统一 mint
 	// (NewMindFSID, UUIDv5 确定性)，不再由客户端生成、也不再用随机 UUIDv4。
 	MindFSID string

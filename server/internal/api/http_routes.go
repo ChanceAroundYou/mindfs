@@ -160,6 +160,7 @@ func (h *HTTPHandler) Routes() http.Handler {
 	r.Get("/api/tasks/{id}/runflow", h.handleTaskRunflowGet)
 	r.Put("/api/tasks/{id}/runflow", h.handleTaskRunflowEdit)
 	r.Get("/api/tasks/{id}/runflow/nodes", h.handleTaskRunflowNodesGet)
+	r.Patch("/api/tasks/{id}/runflow/nodes/{nodeId}/settings", h.handleNodeSettings)
 	r.Post("/api/tasks/{id}/runflow/nodes/{nodeId}/session", h.handleTaskRunflowNodeSession)
 	// Runflow 编辑只有上面这一条 PUT（校验 revision/结构/冻结/资源锁定后原子保存）：
 	// patch validate/apply、authoring proposal、dry-run、suggestion 这些额外阶段
@@ -177,6 +178,7 @@ func (h *HTTPHandler) Routes() http.Handler {
 	r.Get("/api/tasks/{id}/router-decisions", h.handleTaskRouterDecisions)
 	r.Get("/api/tasks/{id}/router-decisions/{decisionId}", h.handleTaskRouterDecisionGet)
 	r.Get("/api/tasks/{id}/router-session", h.handleTaskRouterSession)
+	r.Get("/api/tasks/{id}/conversation", h.handleTaskConversation)
 	r.Get("/api/tasks/{id}/router-session/transcript", h.handleTaskRouterSessionTranscript)
 	r.Get("/api/router/status", h.handleRouterStatus)
 	r.Get("/api/tasks", h.handleKanbanTasksList)

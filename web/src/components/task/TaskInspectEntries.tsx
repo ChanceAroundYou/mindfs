@@ -27,6 +27,7 @@ export type TaskInspectEntriesProps = {
   /** 直连对话任务的执行会话（任务主会话）。 */
   fallbackSessionKey?: string;
   /** 任务状态：直连节点行沿用任务级状态。 */
+  agents?: import("../../shared/agentTypes").AgentStatus[];
   taskStatus?: string;
   onOpenSession: (sessionKey: string) => void;
 };
@@ -39,6 +40,7 @@ export function TaskInspectEntries({
   nodeId,
   refreshKey,
   fallbackSessionKey,
+  agents,
   taskStatus,
   onOpenSession,
 }: TaskInspectEntriesProps) {
@@ -71,6 +73,7 @@ export function TaskInspectEntries({
         />
       </div>
       <RunViewEntry
+        agents={agents}
         rootId={rootId}
         taskId={taskId}
         nodeId={nodeId}

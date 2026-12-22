@@ -86,7 +86,7 @@ assert.doesNotMatch(
   const body = clip(svc, "if (sessionKey) {\n      this.updateActiveStreamState", "const handlers = this.handlers.get(sessionKey);");
   assert.match(
     body,
-    /this\.updateActiveStreamState\(type, sessionKey, nextPayload\);\s*\}\s*this\.emit\(\{ type, sessionKey, payload: nextPayload \}\);/,
+    /this\.updateActiveStreamState\(type, scope, nextPayload\);\s*\}\s*this\.emit\(\{ type, sessionKey, payload: nextPayload \}\);/,
     "emitDecrypted 必须先 updateActiveStreamState 再 emit（否则监听者读到上一帧的流状态）",
   );
 }

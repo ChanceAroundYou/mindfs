@@ -134,6 +134,10 @@ func (e *routerToolEnv) sayTool() RouterToolSpec {
 			if body == "" {
 				return "", errors.New("body required")
 			}
+			// 当前回合的投递在工具收集结束后才执行，不能提前给用户回执。
+			if e.brief != nil && e.brief.Task.Status == StatusRunning && (strings.Contains(body, "已送达执行节点") || strings.Contains(body, "已送达节点")) && !strings.Contains(body, "未确认") && !strings.Contains(body, "是否") {
+				return "", errors.New("无法确认本轮投递；请用 router_send_to_node 转交，不要提前报告送达")
+			}
 			if severity := strings.TrimSpace(args.Severity); severity != "" {
 				switch severity {
 				case "info", "warning", "error":
@@ -141,7 +145,7 @@ func (e *routerToolEnv) sayTool() RouterToolSpec {
 					return "", fmt.Errorf("invalid severity %q (want info|warning|error)", severity)
 				}
 				return e.record(RouterAction{
-					Kind:     RouterActionNotifyUser,
+					Kind: RouterActionNotifyUser, MessageUser: true,
 					Body:     body,
 					Severity: severity,
 				})
@@ -159,7 +163,7 @@ func (e *routerToolEnv) sayTool() RouterToolSpec {
 			default:
 				return "", fmt.Errorf("invalid purpose %q", purpose)
 			}
-			return e.record(RouterAction{Kind: RouterActionSay, Body: body, Purpose: purpose})
+			return e.record(RouterAction{Kind: RouterActionSay, Body: body, Purpose: purpose, MessageUser: true})
 		},
 	}
 }
@@ -209,7 +213,7 @@ func (e *routerToolEnv) runWorkflowTool() RouterToolSpec {
 				if body == "" {
 					return "", errors.New("built-in execution requires body (the instruction for the agent)")
 				}
-				return e.record(RouterAction{
+				return e.recordStart(RouterAction{
 					Kind:   RouterActionMessageAgent,
 					Body:   body,
 					Reason: reason,
@@ -239,14 +243,14 @@ func (e *routerToolEnv) runWorkflowTool() RouterToolSpec {
 					return "", err
 				}
 				action.Graph = graph
-				return e.record(action)
+				return e.recordStart(action)
 			}
 			// workflow 可用性按真实目录判定（knowsWorkflow）：事件回合的 brief 不附
 			// 目录，但目录在库里，任何回合同等可查；条目不存在才如实报错。
 			if !e.knowsWorkflow(workflowID) {
 				return "", fmt.Errorf("workflow %q is not available for this task", workflowID)
 			}
-			return e.record(action)
+			return e.recordStart(action)
 		},
 	}
 }

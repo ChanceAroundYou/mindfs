@@ -1,7 +1,7 @@
-// 任务对话 = Router 会话转录 + 留言队列（S9 / 计划 §7、§16.4）。
+// 任务对话 = 公开任务对话 + 留言队列（S9 / 计划 §7、§16.4）。
 //
 // 旧的 TaskActivity 时间线整体退役：历史对话读
-// `GET /api/tasks/{id}/router-session/transcript`，新留言打
+// `GET /api/tasks/{id}/conversation`，新留言打
 // `POST /api/tasks/{id}/messages`（可能直接派发、也可能排队），排队留言
 // 可取消 / RunNow；提问与审批统一走 pending_asks（见 task-pending-ask.test.mjs）。
 //
@@ -155,7 +155,7 @@ test("cancelTaskMessage deletes the unconsumed message", async () => {
   assert.equal(String(request.init.method).toUpperCase(), "DELETE");
 });
 
-test("fetchTaskRouterTranscript pages with before_seq and limit", async () => {
+test("fetchTaskConversation pages with before_seq and limit", async () => {
   const { service, calls } = loadTaskMessagesModule({
     response: {
       session_key: "sk-1",
@@ -165,16 +165,16 @@ test("fetchTaskRouterTranscript pages with before_seq and limit", async () => {
     },
   });
 
-  const transcript = await service.fetchTaskRouterTranscript("task-1", "root-1", {
+  const transcript = await service.fetchTaskConversation("task-1", "root-1", {
     beforeSeq: 10,
     limit: 50,
   });
 
-  assert.equal(calls[0].path, "/api/tasks/task-1/router-session/transcript");
+  assert.equal(calls[0].path, "/api/tasks/task-1/conversation");
   assert.equal(new URLSearchParams(calls[0].params).get("root_id"), "root-1");
   assert.equal(new URLSearchParams(calls[0].params).get("before_seq"), "10");
   assert.equal(new URLSearchParams(calls[0].params).get("limit"), "50");
-  assert.equal(transcript.session_key, "sk-1");
+  assert.deepEqual(Object.keys(transcript), ["turns"]);
   assert.equal(transcript.turns.length, 1);
 });
 
@@ -310,13 +310,13 @@ test("ConversationMessages renders turns in order plus empty/loading/error/pause
 
 // ── 接线守卫：hook / WS / 组件数据源 ───────────────────────────────────────
 
-test("useTaskTranscript refetches on task.updated / session done / reconnect, 404 means empty", () => {
+test("useTaskTranscript refetches on task.updated / decision / reconnect, 404 means empty", () => {
   const hook = read("src/hooks/useTaskTranscript.ts");
   assert.match(hook, /subscribeEvents/);
   assert.match(hook, /event\.type === "ws\.reconnected"/);
   assert.match(hook, /event\.type === "task\.updated"/);
-  assert.match(hook, /event\.type === "session\.done" \|\| event\.type === "session\.error"/);
-  assert.match(hook, /status === 404/, "no Router session yet is normal, not an error");
+  assert.match(hook, /event\.type === "task\.router\.decision"/);
+  assert.match(hook, /status === 404/, "missing task is normal, not an error");
   assert.doesNotMatch(hook, /event\.type === "task\.activity/);
 });
 

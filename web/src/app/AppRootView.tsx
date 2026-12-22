@@ -39,6 +39,7 @@ import { hasSessionExchanges, isSessionShownInMain, isTopLevelSessionItem, norma
 import { accountScopedKey, loadGitDiffSideBySide, loadLastRootId, loadLastRootNodeId, loadMobileEnterKeySends, loadPersistedFileScrollPositions, loadPersistedPluginQuery, loadSidebarsSwapped, loadTaskCreateWorktreePreference, persistFileScrollPositions, persistPluginQuery, removeLocalStorageByPrefix, saveTaskCreateWorktreePreference } from "../app/appStorage";
 import { firstTaskInputFromDetail, isTerminalKanbanTask, normalizeFastService, parseTaskSessionErrorDetails, parseTaskSessionErrorMessage, taskSessionKeysFromDetail, taskStatusLabel } from "../app/appTask";
 import { CheckIconSmall, PlusSmallIcon } from "../components/task/taskIcons";
+import { RunSessionsContext } from "../components/task/NodeSettings";
 import { TaskDetailPanelGate } from "../components/app/TaskDetailPanelGate";
 import { TaskInlineEditPanel } from "../components/app/TaskInlineEditPanel";
 import { SessionSheet } from "../components/app/SessionSheet";
@@ -412,7 +413,8 @@ drawer={<
         agents={availableAgents}
         onClose={() => setScheduledAgentDialogOpen(false)}
       />
-<TaskDetailPanelGate
+<RunSessionsContext.Provider value={view.boardSessionByKey}>
+      <TaskDetailPanelGate
       applyTaskDetails={applyTaskDetails}
       currentRootId={currentRootId}
       currentRootIdRef={currentRootIdRef}
@@ -424,6 +426,7 @@ drawer={<
       taskDetailsById={taskDetailsById}
       agents={availableAgents}
       />
+      </RunSessionsContext.Provider>
       <ApkUpdatePrompt />
       <GlobalPendingAskCenter />
       <SyncConflictPanel />

@@ -14,6 +14,7 @@ import (
 )
 
 type StreamHub struct {
+	revision        uint64
 	mu              sync.RWMutex
 	clients         map[string]*websocket.Conn
 	connLocks       map[*websocket.Conn]*sync.Mutex
@@ -44,6 +45,7 @@ const turnWaitTTL = 30 * time.Minute
 
 func NewStreamHub() *StreamHub {
 	return &StreamHub{
+		revision:        1,
 		clients:         make(map[string]*websocket.Conn),
 		connLocks:       make(map[*websocket.Conn]*sync.Mutex),
 		clientNodes:     make(map[string]string),
@@ -193,6 +195,9 @@ func (h *StreamHub) getAllClientIDs() []string {
 func (h *StreamHub) ListReplyingSessions() []ReplyingSessionState {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
+	return h.replyingLocked()
+}
+func (h *StreamHub) replyingLocked() []ReplyingSessionState {
 	items := make([]ReplyingSessionState, 0, len(h.pendingSessions))
 	for sessionKey, state := range h.pendingSessions {
 		if state == nil || blank(sessionKey) || blank(state.RootID) {
@@ -211,10 +216,11 @@ func (h *StreamHub) ListReplyingSessions() []ReplyingSessionState {
 			continue
 		}
 		status := ""
-		if state.Active || streamActive {
+		if state.Active || streamActive && state.MindFSID == "" {
 			status = "replying"
 		}
 		items = append(items, ReplyingSessionState{
+			ExecutionID: state.ExecutionID, Background: !state.Active && streamActive,
 			RootID:         state.RootID,
 			SessionKey:     sessionKey,
 			SessionTitle:   state.SessionTitle,
@@ -288,43 +294,19 @@ func (h *StreamHub) HasReplayClients(rootID, sessionKey string) bool {
 	return false
 }
 
-// ClearSessionPending 删除一条 pending —— 但**只清属于回合 turnID 的那一条**。
-//
-// 这是「在回复」状态与回合生命周期绑定的关键：条目记录 MindFSID，终结器带上同一个
-// id 才生效。于是：
-//   - 第 A 轮迟到的 done（id=A）落在第 B 轮已开始（条目 MindFSID=B）之后 → id 不匹配
-//     → no-op，B 轮的灯不被误抹（症状「正在运行但灯不亮」的成因）。
-//   - 重复的 done 天然幂等（条目已删 / id 已换 → no-op）。
-//
-// turnID=="" 表示调用方没有身份（旧调用点、或该轮从未置过 pending）：此时按
-// 「两侧都有身份才比对」的规则保守清掉，保持改造前的行为，绝不因缺身份而漏清
-// （漏清 = 灯不灭）。
-func (h *StreamHub) ClearSessionPending(sessionKey string, turnID string) {
-	if blank(sessionKey) {
-		return
-	}
-	// 超时兜底：replay 客户端排不空时不能永久卡住 broadcastSessionDone。
-	// 2s 是经验值：正常 replay 排空是毫秒级，2s 足够慢网络下完成；
-	// 超过 2s 说明客户端已失联（后台标签页、WS 写阻塞、连接已断但清理未跑），
-	// 此时必须强制清，否则 session.done 永远发不出去、pending 永远 true。
-	const timeout = 2 * time.Second
-	deadline := time.Now().Add(timeout)
-	for h.HasReplayClients("", sessionKey) {
-		if time.Now().After(deadline) {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+// ClearSessionPending 供显式移除会话使用；执行收尾走 commitExecution。
+func (h *StreamHub) ClearSessionPending(sessionKey, turnID string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	state := h.pendingSessions[sessionKey]
-	if state == nil {
+	if state == nil || (turnID != "" && turnID != state.MindFSID) {
 		return
 	}
-	// 两侧都有身份且不一致 ⇒ 这是**别的回合**的 done，放弃（迟到/重复 done 的护栏）。
-	if turnID != "" && state.MindFSID != "" && state.MindFSID != turnID {
-		return
-	}
+	h.clearPendingLocked(sessionKey, state)
+}
+func (h *StreamHub) clearPendingLocked(sessionKey string, state *SessionPendingState) {
+	h.revision++
+	state.Finishing = false
 	// 有未回答的提问 ⇒ 降级保留，不删：回合是结束了（灯不能再是实心），但 agent 在
 	// 等用户，这条会话远没到"全闲"。删掉就等于把"等你回答"和"任务做完"画成同一个样子，
 	// 那正是 C 要修的观感。
@@ -374,36 +356,45 @@ func (h *StreamHub) BroadcastSessionStream(rootID, sessionKey string, event *Str
 	if event == nil {
 		return
 	}
-	stored := h.AppendStreamEvent(rootID, sessionKey, *event)
-	for _, clientID := range h.GetSessionClientIDs(sessionKey, true) {
-		resp := buildSessionStreamResponse(rootID, sessionKey, &stored)
-		h.SendToClient(clientID, resp)
+	h.mu.Lock()
+	stored := h.appendStreamLocked(rootID, sessionKey, *event)
+	resp := buildSessionStreamResponse(rootID, sessionKey, &stored)
+	h.stampLocked(sessionKey, resp.Payload)
+	if s := h.pendingSessions[sessionKey]; s != nil && s.Active && stored.MindFSID != "" && s.MindFSID != stored.MindFSID {
+		resp.Payload["background"] = true
+		delete(resp.Payload, "execution_id")
+		resp.Payload["turn_id"] = stored.MindFSID
 	}
-}
-
-// broadcastSessionDone 广播一轮的结束。
-//
-// **刻意未导出**：带回合身份的收尾只有 `AppContext.EndSessionTurn` 一条合法路径
-// —— 它先过 `PendingTurnIDMatches` 身份门再调这里。导出它等于又开一个「无身份也能
-// 广播 done」的入口：前端收到 done 就按 key 清 pending，绕过身份门就会把新轮的灯误清
-// （症状「正在运行但会话列表灯不亮」）。用编译器守住这条，比靠源码扫描某个调用点硬。
-//
-// `liveOnly=false`：**重放中的客户端也要收到**。它挂在回合中途、drain 还没走完时
-// 这一轮结束了，这条就是它的终止信号 —— 因此不需要另开一条「补发你错过的 done」的
-// 回执路径（曾有 completed 表 + done(replay:true)，现已删除：客户端对 replay 回执的两处
-// 分支本来就都是空操作 —— 不放提示音、不触发重锚定，而重锚定正是它自己造成的自持闭环）。
-//
-// 「挂上来时这一轮早就结束了」的客户端不需要补偿：它的「在回复」状态取自 pending 列表，
-// 而那时该会话早已不在列表里。**注意 `notifySessionDone` 不是这条路径** —— 它是 Web Push
-// 推送，与 WS 的 pending 状态无关，别拿它当理由（写这段时错过一次）。
-func (h *StreamHub) broadcastSessionDone(rootID, sessionKey, requestID string, silent bool) {
-	resp := buildSessionDoneResponse(rootID, sessionKey, requestID, silent)
-	for _, clientID := range h.GetSessionClientIDs(sessionKey, false) {
+	h.mu.Unlock()
+	for _, clientID := range h.GetSessionClientIDs(sessionKey, true) {
 		h.SendToClient(clientID, resp)
 	}
 }
 
 func (h *StreamHub) BroadcastSessionUserMessageAt(
+	rootID string,
+	sessionKey string,
+	sessionType string,
+	sessionName string,
+	agentName string,
+	model string,
+	modelDisplayName string,
+	mode string,
+	effort string,
+	fastService string,
+	planMode bool,
+	content string,
+	timestamp time.Time,
+	userExchangeSeq int,
+	userTurnID string,
+	excludeClientID string,
+	queued bool,
+	sender ...*session.ExchangeSender,
+) string {
+	return h.broadcastUserRequest("", rootID, sessionKey, sessionType, sessionName, agentName, model, modelDisplayName, mode, effort, fastService, planMode, content, timestamp, userExchangeSeq, userTurnID, excludeClientID, queued, sender...)
+}
+
+func (h *StreamHub) broadcastUserRequest(requestID string,
 	rootID string,
 	sessionKey string,
 	sessionType string,
@@ -429,6 +420,11 @@ func (h *StreamHub) BroadcastSessionUserMessageAt(
 	}
 	pendingUser, turnID := h.setPendingUserAt(rootID, sessionKey, sessionName, agentName, model, modelDisplayName, mode, effort, fastService, planMode, content, timestamp, userExchangeSeq, userTurnID, env)
 	resp := buildSessionUserMessageResponse(rootID, sessionKey, sessionType, sessionName, agentName, model, modelDisplayName, mode, effort, fastService, planMode, content, pendingUser.Timestamp, queued, userExchangeSeq, turnID, env)
+	if requestID != "" {
+		resp.Payload["request_id"] = requestID
+		resp.Payload["exchange"].(map[string]any)["request_id"] = requestID
+	}
+	h.stampExecution(sessionKey, resp.Payload)
 	for _, clientID := range h.GetSessionClientIDs(sessionKey, false) {
 		if excludeClientID != "" && clientID == excludeClientID {
 			continue
@@ -456,6 +452,10 @@ func (h *StreamHub) WriteJSON(clientID string, conn *websocket.Conn, value any) 
 	lock := h.getConnLock(conn)
 	lock.Lock()
 	defer lock.Unlock()
+	if err := conn.SetWriteDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		return err
+	}
+	defer conn.SetWriteDeadline(time.Time{})
 	return conn.WriteJSON(value)
 }
 
@@ -474,4 +474,21 @@ func (h *StreamHub) getConnLock(conn *websocket.Conn) *sync.Mutex {
 	created := &sync.Mutex{}
 	h.connLocks[conn] = created
 	return created
+}
+
+func (h *StreamHub) getReplayKeyListLocked(sessionKey, clientID string) []string {
+	if len(h.replayStates) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(h.replayStates))
+	for replayKey := range h.replayStates {
+		if sessionKey != "" && !strings.HasSuffix(replayKey, "::"+sessionKey) {
+			continue
+		}
+		if clientID != "" && !strings.HasPrefix(replayKey, clientID+"::") {
+			continue
+		}
+		keys = append(keys, replayKey)
+	}
+	return keys
 }

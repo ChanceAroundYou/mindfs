@@ -34,7 +34,7 @@ export type ConversationMessagesProps = {
 };
 
 /**
- * 纯展示的对话流：Router 会话转录里的用户留言与 Router 回复。
+ * 纯展示的对话流：公开任务对话里的用户留言与 Router 回复。
  *
  * 单独导出是为了能在 node 环境直接 SSR 测试 —— 真实组件挂在 WebSocket、
  * 上传与任务控制上，这里只收数据。提问/审批不在这里：统一走任务详情顶部的
@@ -94,9 +94,9 @@ export type ConversationViewProps = {
 };
 
 /**
- * 任务详情的对话流（S9）：数据源是 Router 会话转录 + 留言队列，不再是活动流。
+ * 任务详情的对话流（S9）：数据源是 公开任务对话 + 留言队列，不再是活动流。
  *
- * - 历史与回复：GET /api/tasks/{id}/router-session/transcript，按 role 画用户/
+ * - 历史与回复：GET /api/tasks/{id}/conversation，按 role 画用户/
  *   assistant 文本；system/internal 角色在 shared 层已滤掉。
  * - 发送：POST /api/tasks/{id}/messages（附件先上传成 token 再拼进正文）。
  * - 排队：GET/DELETE /api/tasks/{id}/messages，「立即执行」复用任务控制面 RunNow。
@@ -104,7 +104,7 @@ export type ConversationViewProps = {
  *   （pending_asks 是单一来源，留言排队期间 Router 决定处理优先级）。
  *
  * 实时更新不订阅已退役的 task.activity.*：转录/队列各自订阅 task.updated 与
- * Router 会话的 session.done，断线重连（ws.reconnected）整表补拉。
+ * task.router.decision，断线重连（ws.reconnected）整表补拉。
  */
 export function ConversationView({
   taskId,
