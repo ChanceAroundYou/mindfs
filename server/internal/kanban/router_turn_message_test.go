@@ -35,7 +35,7 @@ func TestRouterTurnMessageUserTurnIsPlainConversation(t *testing.T) {
 			}},
 		},
 		PendingQuestion: &RouterBriefPendingQuestion{
-			ActivityID: "ask-1", Question: "选哪种方案？",
+			AskID: "ask-1", Question: "选哪种方案？",
 			Options: map[string][]string{"q_0": {"方案甲", "方案乙"}},
 		},
 	}

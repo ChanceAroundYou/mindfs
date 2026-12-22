@@ -341,12 +341,11 @@ func (e *routerToolEnv) askUserTool() RouterToolSpec {
 		Name:        "router_ask_user",
 		Object:      RouterToolUser,
 		Action:      string(RouterActionAskUser),
-		Description: "两种用法，别混：①发新提问卡——信息不足或有风险时向用户提问（结论先说、提问在后），question/options 是问题与选项；②关掉开着的卡——本轮现场 pending_question 非空、且你能替用户拍板（有依据的执行细节）时，给 answers（q_0/q_1… → 答案，取自 pending_question.options 里的选项原文）并在同轮继续执行/监管动作，系统以 answered_by=router 关卡并落绑定留言。worker 收尾的备选先判断能否代答：有依据的执行细节能判断的先直接回答，只有缺少依据或命中用户偏好/不可逆/额度权限类边界时才整理成 2–4 个具体 options 转成提问。",
+		Description: "向用户提出新问题（结论先说、提问在后）：question 是问题，options 可选（2–4 个具体选项）。Router 不能回答自己的提问，也不能撤回；挂起的问题只能由用户提交回答。",
 		Class:       RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
 			"question": map[string]any{"type": "string", "minLength": 1},
 			"options":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-			"answers":  map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}},
 		}, nil),
 		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			var args struct {
@@ -357,22 +356,8 @@ func (e *routerToolEnv) askUserTool() RouterToolSpec {
 			if err := json.Unmarshal(raw, &args); err != nil {
 				return "", fmt.Errorf("invalid arguments: %w", err)
 			}
-			// 关卡分支：answers 非空 → 回答本轮现场里开着的那张卡。
-			answers := make(map[string]string, len(args.Answers))
-			for k, v := range args.Answers {
-				if v = strings.TrimSpace(v); v != "" {
-					answers[strings.TrimSpace(k)] = v
-				}
-			}
-			if len(answers) > 0 {
-				if e == nil || e.brief == nil || e.brief.PendingQuestion == nil {
-					return "", errors.New("没有开着的提问卡可答：本轮 pending_question 为空")
-				}
-				return e.record(RouterAction{
-					Kind:           RouterActionAskUser,
-					Answers:        answers,
-					AnsweredCardID: e.brief.PendingQuestion.ActivityID,
-				})
+			if len(args.Answers) > 0 {
+				return "", errors.New("ask_user cannot answer a question; only the user answers Router questions")
 			}
 			question := strings.TrimSpace(args.Question)
 			if question == "" {

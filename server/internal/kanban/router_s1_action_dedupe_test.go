@@ -105,14 +105,11 @@ func TestNormalizeRouterActionOrderDeduplicatesAcrossKinds(t *testing.T) {
 	}
 }
 
-func TestNormalizeRouterActionOrderDeduplicatesCloseAskAndKeepsSequence(t *testing.T) {
-	closeAsk := RouterAction{
-		Kind: RouterActionAskUser, AnsweredCardID: "card-1",
-		Answers: map[string]string{"q_0": "A"},
-	}
-	got := normalizeRouterActionOrder([]RouterAction{closeAsk, closeAsk})
-	if len(got) != 1 || got[0].AnsweredCardID != "card-1" || got[0].Seq != 0 {
-		t.Fatalf("duplicate close ask = %#v, want one", got)
+func TestNormalizeRouterActionOrderDeduplicatesAskAndKeepsSequence(t *testing.T) {
+	ask := RouterAction{Kind: RouterActionAskUser, Question: "选哪个？", Options: []string{"A"}}
+	got := normalizeRouterActionOrder([]RouterAction{ask, ask})
+	if len(got) != 1 || got[0].Question != "选哪个？" || got[0].Seq != 0 {
+		t.Fatalf("duplicate ask = %#v, want one", got)
 	}
 
 	ordered := []RouterAction{

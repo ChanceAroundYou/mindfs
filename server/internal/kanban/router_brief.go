@@ -82,12 +82,13 @@ type SituationBrief struct {
 	PendingAsks     []RouterBriefPendingAsk     `json:"pending_asks,omitempty"`
 }
 
-// RouterBriefPendingQuestion 是还能被回答的 Router 提问卡在 brief 里的
-// 投影：只带回答它需要的那点信息（原问题、各题选项标签）。
+// RouterBriefPendingQuestion 是仍开着的 Router 提问待办在 brief 里的投影：
+// 只带展示它需要的那点信息（原问题、各题选项标签）。Router 只能看到它，
+// 不能代答或撤回。
 type RouterBriefPendingQuestion struct {
-	ActivityID string              `json:"activity_id"`
-	Question   string              `json:"question"`
-	Options    map[string][]string `json:"options,omitempty"` // q_0/q_1… → 选项标签
+	AskID    string              `json:"ask_id"`
+	Question string              `json:"question"`
+	Options  map[string][]string `json:"options,omitempty"` // q_0/q_1… → 选项标签
 }
 
 type RouterBriefTask struct {
@@ -372,7 +373,6 @@ func buildSituationBrief(
 	recent, err := activities.List(ctx, task.ID)
 	if err == nil {
 		brief.RecentActivities = briefActivities(recent, userActivityID)
-		brief.PendingQuestion = briefPendingQuestion(recent)
 		if userActivityID != "" {
 			if item, err := activities.Get(ctx, userActivityID); err == nil && item != nil {
 				brief.Trigger.UserMessage = &RouterBriefUserMessage{

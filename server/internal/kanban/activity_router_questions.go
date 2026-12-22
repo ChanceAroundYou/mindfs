@@ -5,29 +5,21 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 )
 
-// Router 提问卡：把 Router 的 ask_user 落成一张**真的**提问卡（type=question）。
+// Router 提问的统一作答入口。
 //
-// 为什么必须升级：等待态的 agent 回复在前端只是「一条没说完的话」——不锁输入框、
-// 没有按钮、答案也不会以任何形式回到 Router。线上 #68 的四条待拍板事项就是这么
-// 漂走的：Router 把问题写进正文，用户读完只能自己再打一遍，而 Router 收不到
-// 「哪一项被拍成了什么」。
-//
-// type=question 一次给齐三样东西：卡片按钮（payload.questions）、输入框锁
-// （pendingTaskPrompt 只认 question / human_gate）、以及一个明确的作答入口
-// （AnswerQuestionCard 把答案写成任务留言）。正文仍然保留问题与选项，飞书通知
-// 与纯文本客户端读的是它。
+// 提问真值是 pending_asks（source=router）。作答把答案落成下一条用户留言，
+// Router 才能拿到一个 user_message 回合；普通文本提到某个选项不等于提交回答。
+// 迁移前的提问活动卡已退役，按旧卡 ID 作答会得到 ErrLegacyQuestionRetired。
 
-// routerQuestionSource 标记「这张卡是 Router 发起的」，而不是某个会话里的
-// tool call。作答路径靠它分流：会话里的卡必须把答案送回会话，Router 的卡必须
-// 变成一条用户留言。
+// routerQuestionSource 标记迁移前旧提问活动卡是 Router 发起的，仅用于识别
+// 旧卡并返回明确的退役错误。
 const routerQuestionSource = "router"
 
-// 提问卡作答的审计来源（G-ZK 批次 3）：任何明确回答都必须走
-// AnswerQuestionCard 并记录 answered_by；普通聊天文本不能绕过入口假关闭。
+// 提问作答的审计来源：任何明确回答都必须走 AnswerQuestionCard 并记录
+// answered_by；普通聊天文本不能绕过入口假关闭。
 const (
 	QuestionAnswerSourceUser       = "user"
 	QuestionAnswerSourceController = "controller"
@@ -45,76 +37,27 @@ func validQuestionAnswerSource(source string) bool {
 	return false
 }
 
-// routerQuestionHeader 是 Router 提问卡的标题前缀。Router 的 ask_user 只有
-// 一个 question 字段，没有会话卡那种 header；给一个固定标题，用户一眼能看出
-// 这是「需要拍板」而不是「Agent 在报告」。
-const routerQuestionHeader = "需要你拍板"
-
 var (
 	// ErrQuestionSessionBound 表示这张提问卡属于某个会话里的 tool call：答案
 	// 必须回到那个会话（tool_result），当成任务留言派发会让 Agent 收不到。
 	ErrQuestionSessionBound = errors.New("question is bound to a session")
+	// ErrLegacyQuestionRetired 表示提交的是迁移前的提问活动卡 ID；统一入口只认
+	// pending_asks 主键，旧卡不再作答。
+	ErrLegacyQuestionRetired = errors.New("legacy router question card retired; answer by pending ask id")
 	// ErrQuestionAnswerRequired 表示提交里没有任何答案。
 	ErrQuestionAnswerRequired = errors.New("question answer required")
 )
 
-// routerQuestionItem 是提问卡载荷里的一道题。字段与会话卡的
-// AskUserQuestionItem 同形 —— 两处共用同一个渲染组件。
-type routerQuestionItem struct {
-	Question string `json:"question"`
-	Header   string `json:"header"`
+// legacyRouterQuestionPayload 只解析旧提问卡载荷里的 source 字段，用来区分
+// 「会话里的卡」与「已退役的 Router 旧卡」。
+type legacyRouterQuestionPayload struct {
+	Source string `json:"source"`
 }
 
-// routerQuestionPayload 是 Router 提问卡的载荷：与会话卡同形，额外带一个
-// source 用于分流作答路径（见 routerQuestionSource）。
-type routerQuestionPayload struct {
-	Source    string               `json:"source"`
-	Questions []routerQuestionItem `json:"questions"`
-	Answers   map[string]string    `json:"answers,omitempty"`
-}
-
-// routerAskUserQuestionPayload 把 Router 的提问渲染成提问卡载荷。
+// AnswerQuestionCard 回答一条 Router 提问待办（网页点击）。
 //
-// 载荷结构与会话里的 AskUserQuestionCard 完全一致（questions[].question /
-// header / options[].label）：两处共用同一个渲染组件，形状分叉就会一边能点、
-// 一边点不动。
-func routerAskUserQuestionPayload(question string, options []string, decisionID string) (string, error) {
-	item := map[string]any{
-		"question": strings.TrimSpace(question),
-		"header":   routerQuestionHeader,
-	}
-	if labels := routeOptionLabels(options); len(labels) > 0 {
-		opts := make([]map[string]any, 0, len(labels))
-		for _, label := range labels {
-			opts = append(opts, map[string]any{"label": label})
-		}
-		item["options"] = opts
-	}
-	payload := map[string]any{
-		"source":    routerQuestionSource,
-		"questions": []any{item},
-	}
-	if id := strings.TrimSpace(decisionID); id != "" {
-		payload["router_decision_id"] = id
-	}
-	encoded, err := json.Marshal(payload)
-	if err != nil {
-		return "", err
-	}
-	return string(encoded), nil
-}
-
-// AnswerQuestionCard 回答一张 Router 发起的提问卡（网页点击）。
-//
-// 与飞书那一路（CreateUserReply）是同一件事：答案要成为**下一条用户留言**，
-// Router 才能拿到一个 user_message 回合。这里多做两件网页独有的事：
-//   - 多题时把「问题 → 答案」逐条写进留言正文，Router 读到的是一条说得清的
-//     普通留言，不需要知道提问卡存在；
-//   - 答案回写卡片 payload.answers 并把卡收口：按钮变灰、输入框解锁。
-//
-// 顺序是先留言、后收口：CreateUserReply 要在卡还停在 waiting_user 时认领这次
-// 作答，先收口会让它把答案当成「已经答过」直接丢弃。收口失败时卡仍是打开状态，
-// 用户重试会命中已有留言这条幂等分支，再收口一次 —— 不会写出第二条留言。
+// 答案落成下一条用户留言并把待办收口为 delivered；多题时把「问题 → 答案」
+// 逐条写进留言正文，Router 读到的是一条说得清的普通留言。
 func (s *ActivityService) AnswerQuestionCard(
 	ctx context.Context,
 	taskID, questionID string,
@@ -124,8 +67,7 @@ func (s *ActivityService) AnswerQuestionCard(
 }
 
 // AnswerQuestionCardWithSource 与 AnswerQuestionCard 相同，但显式记录
-// answered_by（user/controller/router）：主控或 Router 代答同样关闭卡、
-// 同样留痕，不许从普通聊天绕过本入口。
+// answered_by（user/controller）；Router 不能回答自己的提问。
 func (s *ActivityService) AnswerQuestionCardWithSource(
 	ctx context.Context,
 	taskID, questionID string,
@@ -158,118 +100,37 @@ func (s *ActivityService) AnswerQuestionCardWithSource(
 			return nil, nil, err
 		}
 		return nil, nil, nil
+	} else if legacyErr := s.legacyQuestionCardError(ctx, taskID, questionID); legacyErr != nil {
+		return nil, nil, legacyErr
+	} else {
+		return nil, nil, askErr
 	}
-	// 迁移期旧提问活动卡（ID 为活动行主键）仍走旧路径。
-	question, err := s.activities.Get(ctx, questionID)
+}
+
+// legacyQuestionCardError 只用于把迁移前旧提问活动卡的 ID 识别成明确错误：
+// 旧卡不再执行任何作答兼容路径（作答真值只有 pending_asks）。
+func (s *ActivityService) legacyQuestionCardError(ctx context.Context, taskID, questionID string) error {
+	if s == nil || s.activities == nil {
+		return nil
+	}
+	question, err := s.activities.Get(ctx, strings.TrimSpace(questionID))
 	if err != nil {
-		return nil, nil, err
+		if errors.Is(err, ErrActivityNotFound) {
+			return nil
+		}
+		return err
 	}
-	if question.TaskID != taskID || question.Type != ActivityTypeQuestion {
-		return nil, nil, ErrActivityNotFound
+	if question.TaskID != strings.TrimSpace(taskID) || question.Type != ActivityTypeQuestion {
+		return ErrActivityNotFound
 	}
-	var payload routerQuestionPayload
+	var payload legacyRouterQuestionPayload
 	if raw := strings.TrimSpace(question.PayloadJSON); raw != "" {
 		if err := json.Unmarshal([]byte(raw), &payload); err != nil {
-			return nil, nil, fmt.Errorf("question payload: %w", err)
+			return fmt.Errorf("question payload: %w", err)
 		}
 	}
 	if payload.Source != routerQuestionSource {
-		return nil, nil, ErrQuestionSessionBound
+		return ErrQuestionSessionBound
 	}
-	text := questionAnswerBody(payload.Questions, answers)
-	if text == "" {
-		return nil, nil, ErrQuestionAnswerRequired
-	}
-	userAct, agentAct, err := s.CreateUserReply(ctx, taskID, text, questionID)
-	if err != nil {
-		return nil, nil, err
-	}
-	// 卡片收口：答案与状态一次写进同一行，前端不会看到「有答案但仍等待」的中间态。
-	var encodedPayload string
-	if merged, err := mergeQuestionAnswers(question.PayloadJSON, answers, answeredBy); err != nil {
-		return userAct, agentAct, err
-	} else {
-		encodedPayload = merged
-	}
-	updated, changed, err := s.activities.ResolvePrompt(
-		ctx, questionID, ActivityStatusCompleted, encodedPayload, nil)
-	if err != nil {
-		return userAct, agentAct, err
-	}
-	if changed && updated != nil {
-		s.broadcastUpdated(updated, map[string]any{
-			"status":       ActivityStatusCompleted,
-			"payload_json": encodedPayload,
-			"answered_by":  answeredBy,
-		})
-	}
-	// 作答后卡上的等待徽标要立刻消失（看板只认 task.updated）。只 notify 不够：
-	// 此刻任务头还停在上一轮留下的 waiting_user，广播出去的仍是「等你回答」。
-	// 先把任务头推回 running（这一轮已经开始处理用户的答案），再 notify 才会带上
-	// 新状态；否则卡片要等 Router 真正跑起工作流/会话、或 30s 巡检兜底才更新。
-	s.acknowledgeRouterQuestionPendingAsk(ctx, taskID, questionID, answers, answeredBy)
-	s.markTurnTaskRunning(ctx, taskID)
-	s.notifyTaskCard(ctx, taskID)
-	return userAct, agentAct, nil
-}
-
-// questionAnswerBody 把结构化的问答写成一条用户留言正文。
-//
-// 形如「是否上线 → 上线」：问题在前、答案在后，一行一条。Router 读到的是普通
-// 留言，但「哪一项被拍成了什么」一目了然，它不必再去猜 q_0 是谁。
-func questionAnswerBody(questions []routerQuestionItem, answers map[string]string) string {
-	lines := make([]string, 0, len(answers))
-	for index, item := range questions {
-		answer := strings.TrimSpace(answers[fmt.Sprintf("q_%d", index)])
-		if answer == "" {
-			continue
-		}
-		label := strings.TrimSpace(item.Question)
-		if label == "" {
-			label = strings.TrimSpace(item.Header)
-		}
-		if label == "" {
-			lines = append(lines, answer)
-			continue
-		}
-		lines = append(lines, label+" → "+answer)
-	}
-	if len(lines) > 0 {
-		return strings.Join(lines, "\n")
-	}
-	// 结构化题目对不上（手写请求、旧格式）：把非空答案按 key 排序原样拼上。
-	// 排序是为了让同一次提交的正文稳定 —— Router 的幂等与复读都依赖这一点。
-	keys := make([]string, 0, len(answers))
-	for key := range answers {
-		if strings.TrimSpace(answers[key]) != "" {
-			keys = append(keys, key)
-		}
-	}
-	sort.Strings(keys)
-	for _, key := range keys {
-		lines = append(lines, strings.TrimSpace(answers[key]))
-	}
-	return strings.Join(lines, "\n")
-}
-
-// mergeQuestionAnswers 把答案并进卡片原有的 payload。answers 为空时不写，
-// 保留原样（与 RecordTaskQuestion 同一口径：空答案不等于答过）。
-func mergeQuestionAnswers(payloadJSON string, answers map[string]string, answeredBy ...string) (string, error) {
-	payload := map[string]any{}
-	if raw := strings.TrimSpace(payloadJSON); raw != "" {
-		if err := json.Unmarshal([]byte(raw), &payload); err != nil {
-			return "", fmt.Errorf("question payload: %w", err)
-		}
-	}
-	if len(answers) > 0 {
-		payload["answers"] = answers
-	}
-	if len(answeredBy) > 0 && strings.TrimSpace(answeredBy[0]) != "" {
-		payload["answered_by"] = strings.TrimSpace(answeredBy[0])
-	}
-	encoded, err := json.Marshal(payload)
-	if err != nil {
-		return "", err
-	}
-	return string(encoded), nil
+	return ErrLegacyQuestionRetired
 }

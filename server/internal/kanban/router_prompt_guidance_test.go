@@ -54,9 +54,9 @@ func TestRouterPromptTurnsDecisionItemsIntoQuestionCards(t *testing.T) {
 	}
 }
 
-// 用户反馈（2026-12-07，问题 5）+ 2026-12-15 收敛：worker 收尾时常常自己列了
-// 「要不要 A 还是 B」这类选择。Router 先判断能否代答——有依据的执行细节
-// 直接回答 worker；缺少依据或命中用户偏好/不可逆/额度权限边界才转 Ask。
+// worker 收尾时列出的选择：有依据的可逆执行细节由 Router 通过留言直接答复
+// worker；缺少依据或命中用户偏好/不可逆/额度权限边界才转 Ask。Router 自己
+// 发出的 ask_user 只能由用户回答，不得代答或自行撤回。
 func TestRouterPromptConvertsWorkerClosingChoicesIntoAsk(t *testing.T) {
 	prompt := RouterDeveloperInstructions()
 	for _, want := range []string{
@@ -64,8 +64,9 @@ func TestRouterPromptConvertsWorkerClosingChoicesIntoAsk(t *testing.T) {
 		"回合摘录",
 		"节点 `summary`",
 		"`gate_waiting`",
-		"Router 直接回答",
+		"通过留言路径直接给 worker 答复",
 		"有依据",
+		"Router 不得代答或自行撤回",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("规则 18 缺少 %q", want)
@@ -73,7 +74,7 @@ func TestRouterPromptConvertsWorkerClosingChoicesIntoAsk(t *testing.T) {
 	}
 	env := &routerToolEnv{brief: &SituationBrief{}, collector: newRouterTurnCollector(RouterConfig{})}
 	tool := toolByName(t, env, "router_ask_user")
-	for _, want := range []string{"worker 收尾", "能判断的先直接回答", "2–4 个", "options"} {
+	for _, want := range []string{"不能回答自己的提问", "2–4 个", "options"} {
 		if !strings.Contains(tool.Description, want) {
 			t.Fatalf("router_ask_user 描述缺少 %q：%s", want, tool.Description)
 		}

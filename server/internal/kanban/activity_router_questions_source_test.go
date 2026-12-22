@@ -5,10 +5,9 @@ import (
 	"testing"
 )
 
-// G-ZK 批次 3：Ask 作答来源审计。所有明确回答必须走 AnswerQuestionCard
-// 这一条入口并记录作答来源（user/controller/router）；新运行时的真值是
-// PendingAsk，来源落在待办的 answer_claimed_by 上，待办收成 delivered。
-// Router 源的待办禁止 Router 自己领取回答（防自答守卫），按主控记录。
+// Ask 作答来源审计：所有明确回答必须走 AnswerQuestionCard 这一条入口并记录
+// 作答来源（user/controller）；新运行时的真值是 PendingAsk，来源落在待办的
+// answer_claimed_by 上，待办收成 delivered。Router 不得回答自己的提问。
 func TestAnswerQuestionCardRecordsAnsweredBy(t *testing.T) {
 	for _, tc := range []struct {
 		source string
@@ -16,7 +15,6 @@ func TestAnswerQuestionCardRecordsAnsweredBy(t *testing.T) {
 	}{
 		{QuestionAnswerSourceUser, PendingAskActorUser},
 		{QuestionAnswerSourceController, PendingAskActorController},
-		{QuestionAnswerSourceRouter, PendingAskActorController}, // router 代答按主控记录
 	} {
 		ctx := context.Background()
 		h := newAskHarness(t)

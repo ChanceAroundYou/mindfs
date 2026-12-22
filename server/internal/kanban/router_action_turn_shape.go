@@ -7,45 +7,12 @@ import (
 	"strings"
 )
 
-// isQuestionCloseAction 判断一个 ask_user 动作是不是「关掉开着的卡」分支：
-// 带非空答案且绑定了具体卡片 ID。发新卡分支（只有 question/options）
-// 不是关卡。
-func isQuestionCloseAction(action RouterAction) bool {
-	if action.Kind != RouterActionAskUser {
-		return false
-	}
-	for _, answer := range action.Answers {
-		if strings.TrimSpace(answer) != "" {
-			return true
-		}
-	}
-	return false
-}
-
-// validateAskUserActionShape 校验 ask_user 两分支的载荷形状：
-//   - 关卡分支（Answers 非空）：答案非空、AnsweredCardID 非空且等于
-//     brief.PendingQuestion.ActivityID；不能再同时带 question/options（发卡与关卡混载）。
-//   - 发新卡分支：question 非空（Options 可空，自由文本提问）。
-func validateAskUserActionShape(brief *SituationBrief, action RouterAction) error {
-	hasAnswers := false
-	for _, answer := range action.Answers {
-		if strings.TrimSpace(answer) != "" {
-			hasAnswers = true
-			break
-		}
-	}
-	if hasAnswers {
-		cardID := strings.TrimSpace(action.AnsweredCardID)
-		if cardID == "" {
-			return errors.New("ask_user answers require answered_card_id")
-		}
-		if brief == nil || brief.PendingQuestion == nil || brief.PendingQuestion.ActivityID != cardID {
-			return fmt.Errorf("ask_user answers target %s which is not the pending question in this turn", cardID)
-		}
-		if strings.TrimSpace(action.Question) != "" || len(action.Options) > 0 {
-			return errors.New("ask_user cannot mix a new question with answers to the pending question")
-		}
-		return nil
+// validateAskUserActionShape 校验 ask_user 载荷形状：Router 只能提出新问题
+// （question 非空，Options 可空，自由文本提问）。回答已存在的提问只能由用户通过
+// 前端/HTTP 提交；Router 不得代答或自行撤回自己的 ask_user。
+func validateAskUserActionShape(action RouterAction) error {
+	if len(action.Answers) > 0 {
+		return errors.New("ask_user cannot answer a question; only the user answers Router questions")
 	}
 	if strings.TrimSpace(action.Question) == "" {
 		return errors.New("ask_user question required")
@@ -69,27 +36,12 @@ func validateAskUserActionShape(brief *SituationBrief, action RouterAction) erro
 // 危险（例如 ask 之后紧跟 run_workflow，用户以为只是在回答问题）。同轮的 silent
 // 在 normalizeRouterActionOrder 里就被丢弃（它只是模型的修饰语），这里的 silent
 // 独占规则是绕过归一直接调用时的兜底。
-//
-// 例外：ask_user 的关卡分支（Answers 非空、AnsweredCardID 指向 brief 开着的那张
-// 卡）回答的是已经存在的问题、不是新提问——它必须能与执行/监管动作同轮（#77：
-// 主控代答后立刻收口，卡若不关就被任务收口带过）。关卡动作走
-// validateSingleTurnAction 放行；发新卡分支维持原口径。
 func validateSingleTurnAction(actions []RouterAction, kind RouterActionKind) error {
 	if len(actions) == 1 {
 		return nil
 	}
 	if kind != RouterActionAskUser {
 		return fmt.Errorf("%s must be the only action", kind)
-	}
-	// 关卡分支：本轮全部 ask_user 都是在答开着的卡，则不限制组合。
-	closesCard := true
-	for _, action := range actions {
-		if action.Kind == RouterActionAskUser && !isQuestionCloseAction(action) {
-			closesCard = false
-		}
-	}
-	if closesCard {
-		return nil
 	}
 	says, asks := 0, 0
 	for _, action := range actions {
@@ -154,41 +106,23 @@ func normalizeRouterActionOrder(actions []RouterAction) []RouterAction {
 	}
 	out = dedupeRouterActions(out)
 	if len(out) >= 2 {
-		hasAskCard := false   // 发新卡 → say 在前、提问在后（原口径）
-		hasCloseCard := false // 关卡分支 → 关卡在前，推进在后（先答再开工）
+		hasAskCard := false
 		for _, action := range out {
-			if action.Kind != RouterActionAskUser {
-				continue
-			}
-			if isQuestionCloseAction(action) {
-				hasCloseCard = true
-			} else {
+			if action.Kind == RouterActionAskUser {
 				hasAskCard = true
+				break
 			}
 		}
-		if hasAskCard || hasCloseCard {
+		if hasAskCard {
 			reordered := make([]RouterAction, 0, len(out))
-			if hasAskCard {
-				for _, action := range out {
-					if action.Kind != RouterActionAskUser {
-						reordered = append(reordered, action)
-					}
+			for _, action := range out {
+				if action.Kind != RouterActionAskUser {
+					reordered = append(reordered, action)
 				}
-				for _, action := range out {
-					if action.Kind == RouterActionAskUser {
-						reordered = append(reordered, action)
-					}
-				}
-			} else {
-				for _, action := range out {
-					if isQuestionCloseAction(action) {
-						reordered = append(reordered, action)
-					}
-				}
-				for _, action := range out {
-					if !isQuestionCloseAction(action) {
-						reordered = append(reordered, action)
-					}
+			}
+			for _, action := range out {
+				if action.Kind == RouterActionAskUser {
+					reordered = append(reordered, action)
 				}
 			}
 			out = reordered

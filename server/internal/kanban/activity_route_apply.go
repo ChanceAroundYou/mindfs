@@ -261,7 +261,7 @@ func (s *ActivityService) applyRouteComplete(ctx context.Context, decision *Rout
 
 // applyRouteAskUser 把提问只落成 PendingAsk：问题正文已在 Router 会话转录里，
 // 提问卡只是「等你回答」的投影，不再写提问活动行。回答经统一作答入口落成
-// 下一条用户留言（message_queue）；迁移期旧提问卡仍由旧路径收口。
+// 下一条用户留言（message_queue）；旧提问活动卡已退役。
 func (s *ActivityService) applyRouteAskUser(
 	ctx context.Context,
 	decision *RouterDecision,
@@ -270,15 +270,8 @@ func (s *ActivityService) applyRouteAskUser(
 	state *routeApplyState,
 	action RouterAction,
 ) error {
-	// 关卡分支：回答 brief 里开着的那张卡。走统一作答入口（answered_by=router）：
-	// 新卡落 PendingAsk、旧卡走旧路径，答案落成下一条用户留言。绝不能再走下面的
-	// 发卡路径——那会把占位回复改成新卡，旧卡还开着（#77）。
-	if isQuestionCloseAction(action) {
-		if _, _, err := s.AnswerQuestionCardWithSource(ctx, task.ID,
-			strings.TrimSpace(action.AnsweredCardID), action.Answers, QuestionAnswerSourceRouter); err != nil {
-			return fmt.Errorf("answer pending question %s: %w", action.AnsweredCardID, err)
-		}
-		return nil
+	if len(action.Answers) > 0 {
+		return errors.New("ask_user cannot answer a question; only the user answers Router questions")
 	}
 	question := strings.TrimSpace(action.Question)
 	if question == "" {

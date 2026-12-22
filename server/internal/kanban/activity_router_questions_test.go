@@ -2,7 +2,6 @@ package kanban
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -168,48 +167,49 @@ func TestAnswerQuestionCardDeliversUserMessageAndClosesAsk(t *testing.T) {
 	}
 }
 
-// 迁移期的旧提问活动卡（ID 为活动行主键）仍走旧路径：答案落成绑定留言、
-// 卡片收成 completed 并带答案；卡已收口后不能再写出第二条留言。
-func TestAnswerQuestionCardLegacyCardStillClosesViaReply(t *testing.T) {
+// 迁移期旧提问活动卡（ID 为活动行主键）不再作答：统一入口只认 pending_asks。
+func TestAnswerQuestionCardRejectsLegacyRouterCard(t *testing.T) {
 	ctx := context.Background()
 	h := newAskHarnessWithLegacyCard(t)
-	userAct, _, err := h.f.activity.AnswerQuestionCard(ctx, "task-1", h.question.ID,
-		map[string]string{"q_0": "A"})
+	activities := NewActivityStore(h.f.store.db)
+	before, err := activities.ListIncludingHidden(ctx, "task-1")
 	if err != nil {
-		t.Fatalf("AnswerQuestionCard: %v", err)
+		t.Fatalf("ListIncludingHidden: %v", err)
 	}
-	if userAct.Body != "先做哪个？ → A" {
-		t.Fatalf("answer body = %q, want the question paired with the choice", userAct.Body)
-	}
-	if userAct.ReplyToID != h.question.ID {
-		t.Fatalf("answer reply_to = %q, want the question card", userAct.ReplyToID)
-	}
-	// 卡片答复后自己已经显示「你的答复：…」；这条留言只是投递载体，不能作为
-	// 用户气泡重复出现（否则就是截图里「问题 → 答案」那一行）。
-	if !userAct.Hidden {
-		t.Fatal("answer echo must be hidden from the visible conversation stream")
-	}
-	card := reloadTestActivity(t, h.f.store, h.question.ID)
-	if card.Status != ActivityStatusCompleted {
-		t.Fatalf("card status = %q, want completed", card.Status)
-	}
-	var payload struct {
-		Source  string            `json:"source"`
-		Answers map[string]string `json:"answers"`
-	}
-	if err := json.Unmarshal([]byte(card.PayloadJSON), &payload); err != nil {
-		t.Fatalf("card payload: %v", err)
-	}
-	if payload.Answers["q_0"] != "A" {
-		t.Fatalf("card answers = %#v, want the submitted choice", payload.Answers)
-	}
-	if payload.Source != routerQuestionSource {
-		t.Fatalf("answering dropped the card source: %q", payload.Source)
-	}
-	// 再点一次：卡已收口，不能写出第二条留言。
 	if _, _, err := h.f.activity.AnswerQuestionCard(ctx, "task-1", h.question.ID,
-		map[string]string{"q_0": "B"}); !errors.Is(err, ErrQuestionAlreadyAnswered) {
-		t.Fatalf("second answer err = %v, want ErrQuestionAlreadyAnswered", err)
+		map[string]string{"q_0": "A"}); !errors.Is(err, ErrLegacyQuestionRetired) {
+		t.Fatalf("legacy router card answer err = %v, want ErrLegacyQuestionRetired", err)
+	}
+	if card := reloadTestActivity(t, h.f.store, h.question.ID); card.Status != ActivityStatusWaitingUser {
+		t.Fatalf("card status = %q, want waiting_user", card.Status)
+	}
+	after, err := activities.ListIncludingHidden(ctx, "task-1")
+	if err != nil {
+		t.Fatalf("ListIncludingHidden after: %v", err)
+	}
+	if len(after) != len(before) {
+		t.Fatalf("legacy card answer created %d activity rows, want 0", len(after)-len(before))
+	}
+}
+
+func TestAnswerRouterQuestionTextRejectsLegacyCard(t *testing.T) {
+	ctx := context.Background()
+	h := newAskHarnessWithLegacyCard(t)
+	activities := NewActivityStore(h.f.store.db)
+	before, err := activities.ListIncludingHidden(ctx, "task-1")
+	if err != nil {
+		t.Fatalf("ListIncludingHidden: %v", err)
+	}
+	err = h.f.activity.AnswerRouterQuestionText(ctx, "task-1", h.question.ID, "A", "user")
+	if !errors.Is(err, ErrLegacyQuestionRetired) {
+		t.Fatalf("legacy external answer err = %v, want ErrLegacyQuestionRetired", err)
+	}
+	after, err := activities.ListIncludingHidden(ctx, "task-1")
+	if err != nil {
+		t.Fatalf("ListIncludingHidden after: %v", err)
+	}
+	if len(after) != len(before) {
+		t.Fatalf("legacy external answer created %d activity rows, want 0", len(after)-len(before))
 	}
 }
 

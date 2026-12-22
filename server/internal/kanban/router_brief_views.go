@@ -6,58 +6,8 @@ package kanban
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 )
-
-// briefPendingQuestion 从本任务的活动列表里找最早一张仍开着的 Router
-// 提问卡（session_key 为空、status=waiting_user）。顺序与正文来自调用方
-// 同一次 List，零额外查库；解析失败的卡跳过不猜。
-func briefPendingQuestion(items []*TaskActivity) *RouterBriefPendingQuestion {
-	for _, item := range items {
-		if item == nil || item.Type != ActivityTypeQuestion ||
-			item.Status != ActivityStatusWaitingUser || strings.TrimSpace(item.SessionKey) != "" {
-			continue
-		}
-		var payload routerQuestionPayload
-		if err := json.Unmarshal([]byte(item.PayloadJSON), &payload); err != nil || len(payload.Questions) == 0 {
-			continue
-		}
-		question := strings.TrimSpace(payload.Questions[0].Question)
-		if question == "" {
-			question = strings.TrimSpace(item.Body)
-		}
-		out := &RouterBriefPendingQuestion{ActivityID: item.ID, Question: question}
-		labels := pendingQuestionOptions(item.PayloadJSON)
-		if len(labels) > 0 {
-			out.Options = map[string][]string{"q_0": labels}
-		}
-		return out
-	}
-	return nil
-}
-
-// pendingQuestionOptions 从一张提问卡载荷里摘第一题的选项标签；载荷里
-// 没有 options 数组（自由文本提问）时返回 nil。
-func pendingQuestionOptions(payloadJSON string) []string {
-	var raw struct {
-		Questions []struct {
-			Options []struct {
-				Label string `json:"label"`
-			} `json:"options"`
-		} `json:"questions"`
-	}
-	if err := json.Unmarshal([]byte(payloadJSON), &raw); err != nil || len(raw.Questions) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(raw.Questions[0].Options))
-	for _, opt := range raw.Questions[0].Options {
-		if label := strings.TrimSpace(opt.Label); label != "" {
-			out = append(out, label)
-		}
-	}
-	return out
-}
 
 func briefActivities(items []*TaskActivity, triggerUserActivityID string) []RouterBriefActivity {
 	if len(items) == 0 {
@@ -236,7 +186,7 @@ func briefNodeCards(run *Runflow, runflowNodes []RunflowNode) ([]RouterBriefNode
 		unverified, _ := runflowNode.Output["unverified"].(bool)
 		rows[runflowNode.NodeID] = latest{
 			status: runflowNode.Status, pendingReason: runflowNode.PendingReason,
-			summary: summary,
+			summary:    summary,
 			session:    strings.TrimSpace(runflowNode.SessionKey) != "",
 			unverified: unverified,
 		}

@@ -177,32 +177,6 @@ func insertActivity(ctx context.Context, db messageQueueExecer, activity *TaskAc
 	return affected == 1, nil
 }
 
-// UserReplyForQuestion 找「已经回答过这张提问卡」的那条用户留言。
-// 卡片重投/连点必须命中同一行，所以按 reply_to_id 找第一条用户留言即可 ——
-// 一张提问只收一个答案。
-func (s *ActivityStore) UserReplyForQuestion(ctx context.Context, questionID string) (*TaskActivity, error) {
-	row := s.db.QueryRowContext(ctx,
-		`SELECT `+activitySelectColumns+` FROM task_activities
-		 WHERE reply_to_id = ? AND type = ?
-		 ORDER BY created_at ASC, rowid ASC LIMIT 1`,
-		strings.TrimSpace(questionID), ActivityTypeUserMessage)
-	activity, err := scanActivityRecord(row)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrActivityNotFound
-	}
-	if err != nil {
-		return nil, err
-	}
-	return activity, nil
-}
-
-// SetReplyTo 把一条活动绑定到触发它的留言（卡片答案绑定到提问卡）。
-func (s *ActivityStore) SetReplyTo(ctx context.Context, id, replyToID string) error {
-	_, err := s.db.ExecContext(ctx,
-		`UPDATE task_activities SET reply_to_id = ?, updated_at = ? WHERE id = ?`,
-		strings.TrimSpace(replyToID), time.Now().UTC().Format(time.RFC3339Nano), strings.TrimSpace(id))
-	return err
-}
 
 func (s *ActivityStore) Get(ctx context.Context, id string) (*TaskActivity, error) {
 	row := s.db.QueryRowContext(ctx,

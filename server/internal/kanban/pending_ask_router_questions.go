@@ -13,8 +13,8 @@ import (
 //
 // ask_user 的正文本来就在 Router 会话转录里（决策动作），提问卡只是「等你回答」
 // 的投影；回答也不是新的一条活动留言，而是下一条用户留言（message_queue，
-// 幂等键 answer:<askID>）。迁移期的旧提问活动卡（ID 为活动行主键）仍由
-// AnswerQuestionCardWithSource 的旧路径收口，这里只服务 pending_asks 里的新卡。
+// 幂等键 answer:<askID>）。回答只认 pending_asks 主键；迁移前的旧提问活动卡
+// 已退役（见 ErrLegacyQuestionRetired）。
 
 // createRouterQuestionAsk 为一次 Router ask_user 动作落一条 Router 提问待办。
 // ID/ToolCallID 由决策 ID + 动作序号确定：决策重放命中同一条，不重复打扰用户。
@@ -81,7 +81,7 @@ func (s *ActivityService) createRouterQuestionAsk(
 }
 
 // routerQuestionAskByID 按问题 ID 找一条 Router 提问待办。questionID 是待办主键
-// （新卡）；迁移期旧卡的 ID 是活动行主键，这里查不到、由调用方走旧路径。
+// （pending_asks 主键）；旧提问活动卡已退役。
 func (s *ActivityService) routerQuestionAskByID(ctx context.Context, taskID, questionID string) (PendingAsk, error) {
 	if s == nil || s.tasks == nil {
 		return PendingAsk{}, errors.New("activity service requires a task store")
@@ -129,9 +129,7 @@ func (s *ActivityService) AnswerRouterQuestionAsk(
 		role = PendingAskActorUser
 	}
 	if role == PendingAskActorRouter {
-		// Router 源的待办禁止 Router 自己领取回答（防自答守卫）；Router 决策
-		// 代答按主控记录。
-		role = PendingAskActorController
+		return PendingAsk{}, fmt.Errorf("%w: Router cannot answer its own question", ErrPendingAskUnauthorized)
 	}
 	token := "router-question:" + ask.ID
 	claimed, err := store.ClaimQuestionAnswer(ctx, ask.ID, PendingAskAnswerClaim{
@@ -186,7 +184,7 @@ func (s *ActivityService) AnswerRouterQuestionAsk(
 }
 
 // AnswerRouterQuestionText 回答一条 Router 提问（外部通道如飞书：一次点击一段文字）。
-// questionID 是新卡的待办主键；迁移期旧卡（活动行主键）仍走 CreateUserReply 旧路径。
+// questionID 是 pending_asks 待办主键；迁移期旧活动卡只返回退役错误。
 func (s *ActivityService) AnswerRouterQuestionText(
 	ctx context.Context,
 	taskID, questionID, text, answeredBy string,
@@ -197,8 +195,10 @@ func (s *ActivityService) AnswerRouterQuestionText(
 	}
 	ask, err := s.routerQuestionAskByID(ctx, taskID, questionID)
 	if err != nil {
-		_, _, legacyErr := s.CreateUserReply(ctx, taskID, text, questionID)
-		return legacyErr
+		if legacyErr := s.legacyQuestionCardError(ctx, taskID, questionID); legacyErr != nil {
+			return legacyErr
+		}
+		return err
 	}
 	live := map[string]string{}
 	if len(ask.Questions) > 0 {
@@ -208,7 +208,7 @@ func (s *ActivityService) AnswerRouterQuestionText(
 	return err
 }
 
-// routerQuestionAnswerText 把回答渲染成用户留言正文：与旧路径的
+// routerQuestionAnswerText 把回答渲染成用户留言正文：
 // questionAnswerBody 同形（「问题 → 答案」，无题干时只放答案）。
 func routerQuestionAnswerText(questions []PendingAskQuestion, liveAnswers map[string]string) string {
 	lines := make([]string, 0, len(questions))

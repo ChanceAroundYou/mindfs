@@ -118,8 +118,8 @@ func TestUserTaskPendingAsksExcludesNodeSource(t *testing.T) {
 		t.Fatal("router brief is missing the node ask")
 	}
 	// Router 自己的提问走 PendingQuestion 投影（真值已是 pending_asks，
-	// ActivityID 就是待办主键），不再进 PendingAsks 清单。
-	if brief.PendingQuestion == nil || brief.PendingQuestion.ActivityID != "ask-c01-router" {
+	// AskID 就是待办主键），不再进 PendingAsks 清单。
+	if brief.PendingQuestion == nil || brief.PendingQuestion.AskID != "ask-c01-router" {
 		t.Fatalf("brief pending question = %+v, want the router ask projection", brief.PendingQuestion)
 	}
 	if brief.PendingQuestion.Question != "怎么走？" || len(brief.PendingQuestion.Options["q_0"]) != 2 {

@@ -11736,7 +11736,7 @@ groups:
       - 'server/internal/channels/feishu/store.go:func NewStore(path string) *Store {'
       - 'server/internal/kanban/card_notifier.go:type CardNotice struct {'
       - 'server/internal/kanban/card_notifier.go:func (s *Service) notifyCancelledCard(ctx context.Context, task Task, reason string) {'
-      - 'server/internal/kanban/activity_service.go:func (s *ActivityService) CreateUserReply('
+      - 'server/internal/kanban/activity_router_questions.go:func (s *ActivityService) AnswerQuestionCard('
       - 'server/internal/kanban/activity_store.go:ErrQuestionAlreadyAnswered = errors.New("question already answered")'
       - 'server/internal/kanban/service_state_moves.go:if terminal && err == nil {'
       - 'server/internal/kanban/workflow_human_gate.go:ID: "notice-" + run.TaskID + "-cancelled-gate", Kind: CardKindNotice,'
@@ -15412,7 +15412,7 @@ groups:
     anchors:
       - 'server/internal/kanban/activity_route_apply.go:ask, err := s.createRouterQuestionAsk(ctx, task, decision.ID, action.Seq, question, action.Options)'
       - 'server/internal/kanban/service_turn_settled.go:const routerSettlementExcerptRunes = 4000'
-      - 'server/internal/kanban/activity_route_apply.go:s.AnswerQuestionCardWithSource(ctx, task.ID,'
+      - 'server/internal/kanban/activity_router_questions.go:return ErrLegacyQuestionRetired'
       - 'server/internal/kanban/activity_router_questions.go:const routerQuestionSource = "router"'
       - 'server/internal/kanban/activity_router_questions.go:func (s *ActivityService) AnswerQuestionCard('
       - 'server/internal/kanban/activity_router_questions.go:if payload.Source != routerQuestionSource {'
@@ -17389,8 +17389,6 @@ groups:
       - 'server/internal/kanban/activity_service_ports.go:taskCardNotify func(ctx context.Context, rootID, taskID string)'
       - 'server/internal/kanban/service_state_moves.go:func (s *Service) NotifyTaskCardChanged(ctx context.Context, rootID, taskID string) {'
       - 'server/internal/kanban/activity_route_apply.go:s.notifyTaskCard(ctx, task.ID)'
-      - 'server/internal/kanban/activity_router_questions.go:s.notifyTaskCard(ctx, taskID)'
-      - 'server/internal/kanban/activity_router_questions.go:s.markTurnTaskRunning(ctx, taskID)'
       - 'server/internal/kanban/service_task_prompts.go:for taskID := range touched {'
       # G-WTQ：收口不再写任务行 aux 旗（TaskAuxFlags 退役），worker ask 真值源是
       # pending_asks，随卡状态一起退场；锚点改钉收口调用本身。
@@ -22025,7 +22023,7 @@ groups:
       - server/internal/kanban/activity_store_test.go:func TestActivityStore_ListPinsOpenPromptsToBottom
       # G-WTQ：前端提示沉底判定退役；服务端 activity_store 钉扎锚点保留。
       - server/internal/kanban/router_prompt.md:worker 收尾时给出的选择
-      - server/internal/kanban/router_tools_specs.go:能判断的先直接回答
+      - server/internal/kanban/router_tools_specs.go:不能回答自己的提问
       - server/internal/kanban/router_prompt_guidance_test.go:func TestRouterPromptConvertsWorkerClosingChoicesIntoAsk
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
@@ -24013,10 +24011,10 @@ groups:
       - server/internal/kanban/router_pending_question_test.go
     anchors:
       - 'server/internal/kanban/router_prompt.md:心跳回合默认静默'
-      - 'server/internal/kanban/router_prompt.md:Router 直接回答'
+      - 'server/internal/kanban/router_prompt.md:通过留言路径直接给 worker 答复'
       - 'server/internal/kanban/router_prompt.md:先读结果'
       - 'server/internal/kanban/router_read_session.go:func recentCallSummaries'
-      - 'server/internal/kanban/router_tools_specs.go:能判断的先直接回答'
+      - 'server/internal/kanban/router_tools_specs.go:不能回答自己的提问'
       - 'server/internal/kanban/workflow_completion.go:最新一条回复正文为空'
       - 'cli/cmd/agent_cli_commands_test.go:TestCLIDoesNotSendLocalTokenEvenWhenMINDFSAddrIsSet'
       - 'server/internal/kanban/router_prompt_output_test.go:TestRouterPromptHeartbeatChecksSilentlyByDefault'
@@ -24044,7 +24042,7 @@ groups:
 
       - 'server/internal/kanban/router_prompt.md:状态不明的节点在'
       - 'server/internal/kanban/router_brief.go:pending_question'
-      - 'server/internal/kanban/router_action_turn_shape.go:isQuestionCloseAction'
+      - 'server/internal/kanban/router_action_turn_shape.go:only the user answers Router questions'
       - 'server/internal/kanban/router_progress_inject.go:attachPendingQuestion'
       - 'server/internal/kanban/router_pending_question_test.go:TestPlainUserMessageCoveringOptionLeavesCardOpen'
 

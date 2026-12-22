@@ -200,13 +200,11 @@ type RouterAction struct {
 	WorkflowID string           `json:"workflow_id,omitempty"`
 	VersionID  string           `json:"version_id,omitempty"`
 	Question   string           `json:"question,omitempty"`
-	// Answers 只对 ask_user 关卡分支有意义：q_0/q_1… → 这张开着的提问卡
-	// 的答案。apply 走 AnswerQuestionCardWithSource(answered_by=router)；AnsweredCardID 绑定被关的卡。
-	Answers        map[string]string `json:"answers,omitempty"`
-	AskID          string            `json:"ask_id,omitempty"`
-	AnsweredCardID string            `json:"answered_card_id,omitempty"`
-	Options        []string          `json:"options,omitempty"`
-	RunID          string            `json:"run_id,omitempty"`
+	// Answers 只对 answer_ask 有意义：q_0/q_1… → 待办问题的答案。
+	Answers map[string]string `json:"answers,omitempty"`
+	AskID   string            `json:"ask_id,omitempty"`
+	Options []string          `json:"options,omitempty"`
+	RunID   string            `json:"run_id,omitempty"`
 	// RunflowNodeID 是 answer_ask / retry_node / retry_direct 的目标：工具在
 	// 当轮就把它解析成具体行（retry_direct 带的是回复活动 ID），apply 阶段不再
 	// 重新判定「哪个节点在等我答复 / 该重试哪一行 / 哪条回复卡住了」。
@@ -225,8 +223,8 @@ type RouterAction struct {
 	BoundSessionKey  string `json:"bound_session_key,omitempty"`
 	SessionOperation string `json:"session_operation,omitempty"`
 	SessionMode      string `json:"session_mode,omitempty"`
-	Reopen          bool   `json:"reopen,omitempty"`
-	FinishMode      string `json:"finish_mode,omitempty"` // finish_worktree: begin|teardown
+	Reopen           bool   `json:"reopen,omitempty"`
+	FinishMode       string `json:"finish_mode,omitempty"` // finish_worktree: begin|teardown
 	// MaintenanceAction / SessionKey / Confirm 只对 session_maintenance 有意义。
 	MaintenanceAction string `json:"maintenance_action,omitempty"`
 	SessionKey        string `json:"session_key,omitempty"` // 也是 repoint_session 的目标会话
@@ -318,9 +316,9 @@ type RouterDecision struct {
 	// UserMessage 是新运行时随决策同行的用户留言载荷（来自 trigger.UserMessage）。
 	// 不单独落列：持久形态在 brief_json 的 trigger 里；本字段只供本进程内
 	// apply 与广播使用。
-	UserMessage         *RouterUserMessage
-	TriggerKind         RouterTriggerKind
-	TriggerRef          string
+	UserMessage *RouterUserMessage
+	TriggerKind RouterTriggerKind
+	TriggerRef  string
 	// HadToolCalls 只对 turn_settled 有意义：这一轮会话里真的跑过工具。
 	// 结算总结的判据是「有真实执行结果」而不是「回合结算了」—— 每轮都会结算，
 	// 全升就把纯闲聊顶成卡片结论。

@@ -158,16 +158,16 @@ func assertsTranscriptRead(body string) bool {
 	return false
 }
 
-// attachPendingQuestion 给 brief 挂上任务里仍开着的 Router 提问投影。新运行时
-// 的真值是 Router 提问待办（pending_asks，source=router）；迁移期的旧提问卡
-// 作为回退保留。这里覆盖预置 brief（coordinate 事件快照）——事件快照生产时点
-// 与决策时点的 open 提问状态可能已经变了，必须按决策时点重查。
+// attachPendingQuestion 给 brief 挂上任务里仍开着的 Router 提问投影。真值是
+// Router 提问待办（pending_asks，source=router）。这里覆盖预置 brief
+// （coordinate 事件快照）——事件快照生产时点与决策时点的 open 提问状态可能
+// 已经变了，必须按决策时点重查。
 func (rs *RouterService) attachPendingQuestion(ctx context.Context, store *TaskStore, brief *SituationBrief) {
 	if rs == nil || brief == nil || store == nil || strings.TrimSpace(brief.Task.ID) == "" {
 		return
 	}
 	if ask, err := oldestOpenRouterQuestionAsk(ctx, store, brief.Task.ID); err == nil && ask != nil {
-		question := RouterBriefPendingQuestion{ActivityID: ask.ID}
+		question := RouterBriefPendingQuestion{AskID: ask.ID}
 		if len(ask.Questions) > 0 {
 			question.Question = ask.Questions[0].Question
 			if len(ask.Questions[0].Options) > 0 {
@@ -178,12 +178,6 @@ func (rs *RouterService) attachPendingQuestion(ctx context.Context, store *TaskS
 			}
 		}
 		brief.PendingQuestion = &question
-	} else {
-		// 迁移期回退：旧运行时留在那张活动卡上的提问。
-		items, listErr := NewActivityStore(store.db).List(ctx, brief.Task.ID)
-		if listErr == nil {
-			brief.PendingQuestion = briefPendingQuestion(items)
-		}
 	}
 	asks, err := NewPendingAskStore(store.db).ListOpenPendingAsks(ctx, PendingAskFilter{
 		TaskID: brief.Task.ID, Kind: PendingAskKindQuestion,

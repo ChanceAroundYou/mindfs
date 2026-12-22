@@ -317,7 +317,7 @@ func routerLiveNote(brief *SituationBrief) string {
 		lines = append(lines, line)
 	}
 	if pq := brief.PendingQuestion; pq != nil && strings.TrimSpace(pq.Question) != "" {
-		line := fmt.Sprintf("待答提问卡（activity_id=%s）：%s", pq.ActivityID, routerClip(pq.Question, 300))
+		line := fmt.Sprintf("待答提问卡（activity_id=%s）：%s", pq.AskID, routerClip(pq.Question, 300))
 		if len(pq.Options) > 0 {
 			keys := make([]string, 0, len(pq.Options))
 			for k := range pq.Options {
