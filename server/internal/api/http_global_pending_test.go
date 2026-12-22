@@ -53,3 +53,27 @@ func TestRetiredApprovalRoutes(t *testing.T) {
 		}
 	}
 }
+
+func TestTaskActionCannotDecideUnboundApproval(t *testing.T) {
+	f := newPendingAskAnswerFixture(t)
+	for _, binding := range []struct{ user, root string }{{"", f.root.ID}, {"acct-1", ""}} {
+		a, err := f.store.CreatePendingAsk(context.Background(), kanban.PendingAskCreate{TaskID: f.taskID, RootID: binding.root, UserID: binding.user, Kind: kanban.PendingAskKindApproval, Source: kanban.PendingAskSourceActionGate, ActionKind: "session.delete", ActionSummary: "unbound"})
+		if binding.user == "" {
+			if err == nil {
+				t.Fatal("accepted missing owner")
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		code, _ := postPendingAskAnswer(t, f.handler, f.taskID, a.ID, `{"root_id":"root-1","action":"approve"}`, nil)
+		if code != 404 {
+			t.Errorf("unbound action got %d", code)
+		}
+		after, err := f.store.GetPendingAsk(context.Background(), a.ID)
+		if err != nil || after.Status != kanban.PendingAskStatusPending {
+			t.Errorf("status=%s err=%v", after.Status, err)
+		}
+	}
+}

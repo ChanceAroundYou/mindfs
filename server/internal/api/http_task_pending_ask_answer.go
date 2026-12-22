@@ -102,7 +102,7 @@ func (h *HTTPHandler) handlePendingAnswer(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	if global && (ask.Kind != kanban.PendingAskKindApproval || ask.Source != kanban.PendingAskSourceActionGate || ask.RootID != rootID || ask.UserID == "") {
+	if (global || ask.Source == kanban.PendingAskSourceActionGate) && (!ownedAction(ask, userID) || ask.RootID != rootID) {
 		respondError(w, 404, errors.New("pending ask not found"))
 		return
 	}
