@@ -75,11 +75,12 @@ func (h *WSHandler) handleSessionMessage(ctx context.Context, conn *websocket.Co
 			// accepted 丢了，重连后靠这条自愈），否则它只能再开一个新会话。
 			replayKey := h.replaySessionKey(requestID)
 			if replayKey == "" {
-				replayKey = key
+				return // 首次请求仍在处理，不能确认尚未绑定的请求。
 			}
 			h.sendWSAcceptedAt(conn, clientID, requestID, rootID, replayKey, userTimestamp, "")
 			return
 		}
+		defer h.releaseUnboundRequest(requestID, reservedAt)
 	}
 	sessionName := ""
 	runtimeRootPath := ""
@@ -296,6 +297,7 @@ func (h *WSHandler) runSessionMessage(job sessionMessageJob) {
 	// defer 保证成功 / 出错 / 提前 return / panic 都走到终结器 —— 这是「灯不灭」的根治点
 	// （原先只有函数尾一处显式广播，panic 或 SendMessage 挂死就永久残留）。
 	var turnID string
+	executionID := streamHub.currentExecution(key)
 	subIDs := map[string]string{}
 	var subIDsMu sync.Mutex
 	defer func() {
@@ -312,7 +314,7 @@ func (h *WSHandler) runSessionMessage(job sessionMessageJob) {
 			log.Printf("[ws] session.done.wait_timeout root=%s session=%s request=%s", rootID, key, requestID)
 		}
 		log.Printf("[ws] session.done root=%s session=%s request=%s", rootID, key, requestID)
-		h.AppContext.EndSessionTurn(rootID, key, requestID, turnID)
+		h.AppContext.finishExecution(rootID, key, requestID, turnID, nil, executionID)
 		subIDsMu.Lock()
 		subs := make(map[string]string, len(subIDs))
 		for k, v := range subIDs {
@@ -355,6 +357,7 @@ func (h *WSHandler) runSessionMessage(job sessionMessageJob) {
 		TerminalCols:    job.TerminalCols,
 		Content:         job.User.Content,
 		UserTimestamp:   job.User.Timestamp,
+		DeliveryID:      uiDeliveryID(requestID),
 		ClientCtx:       job.ClientCtx,
 		OverflowResume:  job.OverflowResume,
 		ReuseUserTurn:   job.ReuseUserTurn,
@@ -398,7 +401,7 @@ func (h *WSHandler) runSessionMessage(job sessionMessageJob) {
 				h.AppContext.SetSessionTurnOrigin(rootID, key, turnID)
 				return
 			}
-			turnID = streamHub.BroadcastSessionUserMessageAt(rootID, key, job.SessionType, job.SessionName, job.User.Agent, start.Model, start.ModelDisplayName, start.Mode, start.Effort, start.FastService, job.User.PlanMode, job.User.Content, job.User.Timestamp, start.UserExchangeSeq, start.MindFSID, job.ExcludeClientID, job.Queued, job.Sender)
+			turnID = streamHub.broadcastUserRequest(requestID, rootID, key, job.SessionType, job.SessionName, job.User.Agent, start.Model, start.ModelDisplayName, start.Mode, start.Effort, start.FastService, job.User.PlanMode, job.User.Content, job.User.Timestamp, start.UserExchangeSeq, start.MindFSID, job.ExcludeClientID, job.Queued, job.Sender)
 			h.AppContext.SetSessionTurnOrigin(rootID, key, turnID)
 		},
 		OnUpdate: func(update agenttypes.Event) {

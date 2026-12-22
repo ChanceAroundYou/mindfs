@@ -3,9 +3,7 @@
  * toSessionItem 是服务端原始会话 → 前端列表项的唯一转换点。
  * 拆自 appSupport.tsx（2026-09 App.tsx 拆分）。
  */
-
 import { normalizeFastService } from "./appTask";
-
 import { mergeSessionItems } from "../services/session/sessionListMerge";
 import { sessionKeyNodeId, scopeSessionKey } from "../shared/scope";
 import type { SessionPresence } from "../shared/sessionPresence";
@@ -378,6 +376,7 @@ export type Exchange = {
   todoUpdate?: any;
   planUpdate?: any;
   compactNotice?: any;
+  request_id?: string;
   pending_ack?: boolean;
 };
 

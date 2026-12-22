@@ -92,6 +92,16 @@ export function orderProjectGroupsByNode<T extends ProjectGroupActivity>(
   return orderedKeys.flatMap((key) => (buckets.get(key) || []).slice().sort(compareWithinNode));
 }
 
+/** 延迟的列表只允许补充其它字段，不得回退同一会话已消费的活动时间。 */
+export function keepActivityTime<T extends PinAwareSessionItem>(previous: T | undefined, item: T): T {
+  const previousTime = Date.parse(previous?.updated_at || "");
+  const nextTime = Date.parse(item.updated_at || "");
+  if (previous && Number.isFinite(previousTime) && (!Number.isFinite(nextTime) || previousTime > nextTime)) {
+    return { ...item, updated_at: previous.updated_at };
+  }
+  return item;
+}
+
 export function mergeSessionItems<T extends PinAwareSessionItem>(
   current: T[],
   incoming: T[],
@@ -111,7 +121,7 @@ export function mergeSessionItems<T extends PinAwareSessionItem>(
     const scopedKey = `${String((item as any)?._nodeId || "").trim()}::${key}`;
     const previous = byKey.get(scopedKey);
     const merged = { ...(previous || ({} as T)), ...item };
-    byKey.set(scopedKey, merged);
+    byKey.set(scopedKey, keepActivityTime(previous, merged));
   }
   return Array.from(byKey.values()).sort(compareSessionItems);
 }

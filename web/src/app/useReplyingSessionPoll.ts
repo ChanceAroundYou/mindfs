@@ -11,9 +11,10 @@ import { useCallback, useEffect, useRef, type MutableRefObject, type Dispatch, t
 import { ManagedRootPayload } from "./appMisc";
 import { mergeReplyingStateByNode, MultiProjectSessionGroup } from "./appSession";
 import { APIError, protectedJSON as apiProtectedJSON, withNodeRetry } from "../services/net/api";
+import { beginReplySnapshot, versioned } from "../shared/sessionRevision";
 import { appPath } from "../services/net/base";
 import { getActiveNodeId, getNodes } from "../services/net/nodeRegistry";
-import { parseSessionScopeKey, scopeSessionKey } from "../shared/scope";
+import { parseSessionScopeKey, sessionKeyNodeId, scopeSessionKey } from "../shared/scope";
 import {
   alertableCompletedKeys,
   carrySubSessionKeys,
@@ -151,7 +152,7 @@ export function useReplyingSessionPoll(params: UseReplyingSessionPollParams) {
   // 已读回执游标按节点分开：每个节点有自己的完成账本与 readSeq。首次为 0，
   // 表示这次轮询要拉回最近 6 小时内所有已读回执（幂等地撤掉本地残留徽标）。
   const completionReadCursorRef = useRef<Record<string, { seq: number; epoch: string }>>({});
-  const replyRefreshInFlightRef = useRef(false);
+  const nodeFlights = useRef(new Map<string, { current: boolean }>());
 
   /**
    * 「正在回复」是独立于会话列表数据的旁路状态（SessionItem 没有 running 字段，
@@ -162,8 +163,8 @@ export function useReplyingSessionPoll(params: UseReplyingSessionPollParams) {
    * 会话列表本身早就是多节点正确的（loadMultiProjectSessionGroups 逐节点遍历），
    * 这里补上同一个对称：逐节点拉、逐节点建键。
    */
-  const refreshReplyingOnce = useCallback(async () => {
-    const nodeIds = multiProjectReplyNodeIdsRef.current();
+  const refreshReplyingOnce = useCallback(async (nid: string) => {
+    const accept = beginReplySnapshot(nid);
     const okNodeIds = new Set<string>();
     const freshPending: Record<string, boolean> = {};
     const freshAwaiting: Record<string, boolean> = {};
@@ -172,85 +173,82 @@ export function useReplyingSessionPoll(params: UseReplyingSessionPollParams) {
     const freshReads: Array<{ nodeId: string; rootId: string; sessionKey: string; readAt: number }> = [];
     // 空闲态才用长轮询：有会话在跑时 5 秒轮询才能及时拿到跨节点的完成/蓝灯。
     const anyActive =
-      Object.keys(multiProjectPendingRef.current).length > 0 ||
-      Object.keys(multiProjectAwaitingRef.current).length > 0;
+      Object.keys(multiProjectPendingRef.current).some(k => sessionKeyNodeId(k) === nid) ||
+      Object.keys(multiProjectAwaitingRef.current).some(k => sessionKeyNodeId(k) === nid);
     // 本轮快照里显式标了 subSession（子会话）或 silent（任务内部步骤）的键。
     // 两者的完成音都要跳过，所以合在一张「静默表」里。
     const freshSubSessions = new Set<string>();
-    await Promise.all(
-      nodeIds.map(async (nid) => {
-        const plainURL = appPath(
-          `/api/replying-sessions?completed_read_since=${completionReadCursorRef.current[nid]?.seq || 0}`,
+    let payload: any;
+    const plainURL = appPath(
+      `/api/replying-sessions?completed_read_since=${completionReadCursorRef.current[nid]?.seq || 0}`,
+      nid,
+    );
+    const useWait = !anyActive && !waitUnsupportedRef.current.has(nid);
+    try {
+      if (useWait) {
+        // 客户端 deadline 要比服务端 timeout（25s）长，否则 10s 的跨节点
+        // deadline 会先把一条正常的长轮询掐掉。
+        const waitURL = appPath(
+          `/api/replying-sessions/wait?timeout=25&completed_read_since=${completionReadCursorRef.current[nid]?.seq || 0}`,
           nid,
         );
-        const useWait = !anyActive && !waitUnsupportedRef.current.has(nid);
         try {
-          let payload: any;
-          if (useWait) {
-            // 客户端 deadline 要比服务端 timeout（25s）长，否则 10s 的跨节点
-            // deadline 会先把一条正常的长轮询掐掉。
-            const waitURL = appPath(
-              `/api/replying-sessions/wait?timeout=25&completed_read_since=${completionReadCursorRef.current[nid]?.seq || 0}`,
-              nid,
-            );
-            try {
-              payload = await withNodeRetry(() => apiProtectedJSON<any>(waitURL, {}, 30000));
-            } catch (error) {
-              if (!(error instanceof APIError) || error.status !== 404) throw error;
-              // 旧版节点没有 /wait：记住，之后这个节点回落到 5 秒轮询。
-              waitUnsupportedRef.current.add(nid);
-              payload = await withNodeRetry(() => apiProtectedJSON<any>(plainURL));
-            }
-          } else {
-            payload = await withNodeRetry(() => apiProtectedJSON<any>(plainURL));
-          }
-          const items = Array.isArray(payload?.sessions) ? payload.sessions : [];
-          for (const item of items) {
-            const rootID = String(item?.rootId || item?.root_id || "");
-            const sessionKey = String(item?.sessionKey || item?.session_key || "");
-            if (rootID && sessionKey) {
-              const scoped = scopeSessionKey(nid, rootID, sessionKey);
-              // sidecar 状态拆成两张表：pending=实心灯，awaiting=空心灯，绝不混。
-              if (item?.status === "replying" || item?.active === true) {
-                freshPending[scoped] = true;
-              }
-              if (item?.subSession === true || item?.silent === true) {
-                freshSubSessions.add(scoped);
-              }
-              // 「等回答」要记**显式 false**：轮询里出现过的会话 = 我们知道它的真实
-              // 状态（不在等）；缺席的会话才是不知情。徽标（问号）靠这个区分来灭 ——
-              // 用「缺席=不在等」会误清那些没被轮询到的会话。
-              freshAwaiting[scoped] =
-                item?.awaiting_answer === true || item?.awaitingAnswer === true;
-            }
-          }
-          const readRows = Array.isArray(payload?.completedRead) ? payload.completedRead : [];
-          for (const row of readRows) {
-            const rootId = String(row?.rootId || row?.root_id || "");
-            const sessionKey = String(row?.sessionKey || row?.session_key || "");
-            const readAt = Date.parse(String(row?.readAt || ""));
-            if (rootId && sessionKey) freshReads.push({ nodeId: nid, rootId, sessionKey, readAt });
-          }
-          const readHeadSeq = Number(payload?.completedReadSeq);
-          const readHeadEpoch = String(payload?.completedReadEpoch || "");
-          if (readHeadEpoch) {
-            const previous = completionReadCursorRef.current[nid];
-            if (previous?.epoch && previous.epoch !== readHeadEpoch) {
-              // 节点重启过，旧游标作废；下一帧从 0 拉回新账本里的回执。
-              completionReadCursorRef.current[nid] = { seq: 0, epoch: readHeadEpoch };
-            } else {
-              const nextSeq = Number.isFinite(readHeadSeq)
-                ? Math.max(previous?.seq || 0, readHeadSeq)
-                : previous?.seq || 0;
-              completionReadCursorRef.current[nid] = { seq: nextSeq, epoch: readHeadEpoch };
-            }
-          }
-          okNodeIds.add(nid);
+          payload = await withNodeRetry(() => apiProtectedJSON<any>(waitURL, {}, 30000));
         } catch (error) {
-          console.warn("[multi-project-sessions] sidecar refresh failed", nid, error);
+          if (!(error instanceof APIError) || error.status !== 404) throw error;
+          // 旧版节点没有 /wait：记住，之后这个节点回落到 5 秒轮询。
+          waitUnsupportedRef.current.add(nid);
+          payload = await withNodeRetry(() => apiProtectedJSON<any>(plainURL));
         }
-      }),
-    );
+      } else {
+        payload = await withNodeRetry(() => apiProtectedJSON<any>(plainURL));
+      }
+      if (!Array.isArray(payload?.sessions) || !accept(payload)) return;
+      const items = payload.sessions;
+      for (const item of items) {
+        const rootID = String(item?.rootId || item?.root_id || "");
+        const sessionKey = String(item?.sessionKey || item?.session_key || "");
+        if (rootID && sessionKey) {
+          const scoped = scopeSessionKey(nid, rootID, sessionKey);
+          // sidecar 状态拆成两张表：pending=实心灯，awaiting=空心灯，绝不混。
+          if (item?.background !== true && (item?.status === "replying" || item?.active === true)) {
+            freshPending[scoped] = true;
+          }
+          if (item?.subSession === true || item?.silent === true) {
+            freshSubSessions.add(scoped);
+          }
+          // 「等回答」要记**显式 false**：轮询里出现过的会话 = 我们知道它的真实
+          // 状态（不在等）；缺席的会话才是不知情。徽标（问号）靠这个区分来灭 ——
+          // 用「缺席=不在等」会误清那些没被轮询到的会话。
+          freshAwaiting[scoped] =
+            item?.awaiting_answer === true || item?.awaitingAnswer === true;
+        }
+      }
+      const readRows = Array.isArray(payload?.completedRead) ? payload.completedRead : [];
+      for (const row of readRows) {
+        const rootId = String(row?.rootId || row?.root_id || "");
+        const sessionKey = String(row?.sessionKey || row?.session_key || "");
+        const readAt = Date.parse(String(row?.readAt || ""));
+        if (rootId && sessionKey) freshReads.push({ nodeId: nid, rootId, sessionKey, readAt });
+      }
+      const readHeadSeq = Number(payload?.completedReadSeq);
+      const readHeadEpoch = String(payload?.completedReadEpoch || "");
+      if (readHeadEpoch) {
+        const previous = completionReadCursorRef.current[nid];
+        if (previous?.epoch && previous.epoch !== readHeadEpoch) {
+          // 节点重启过，旧游标作废；下一帧从 0 拉回新账本里的回执。
+          completionReadCursorRef.current[nid] = { seq: 0, epoch: readHeadEpoch };
+        } else {
+          const nextSeq = Number.isFinite(readHeadSeq)
+            ? Math.max(previous?.seq || 0, readHeadSeq)
+            : previous?.seq || 0;
+          completionReadCursorRef.current[nid] = { seq: nextSeq, epoch: readHeadEpoch };
+        }
+      }
+      okNodeIds.add(nid);
+    } catch (error) {
+      console.warn("[multi-project-sessions] sidecar refresh failed", nid, error);
+    }
     if (okNodeIds.size === 0) {
       return;
     }
@@ -270,11 +268,13 @@ export function useReplyingSessionPoll(params: UseReplyingSessionPollParams) {
     }
     // 完成提示只保留 6 小时：轮询每帧修剪一次，过期项无需等用户再操作。
     unreadCompletedPrune(now);
-    const nextPending = retainRecentlyActivePending(
-      previousPending,
-      mergeReplyingStateByNode(multiProjectPendingRef.current, freshPending, okNodeIds),
-      (key) => streamActiveRecently(key, now),
-    );
+    const nextPending = versioned(payload)
+      ? mergeReplyingStateByNode(previousPending, freshPending, okNodeIds)
+      : retainRecentlyActivePending(
+          previousPending,
+          mergeReplyingStateByNode(multiProjectPendingRef.current, freshPending, okNodeIds),
+          (key) => streamActiveRecently(key, now),
+        );
     const nextAwaiting = mergeReplyingStateByNode(multiProjectAwaitingRef.current, freshAwaiting, okNodeIds);
     // 跨节点「刚完成」：远端节点的 session.done 浏览器收不到，完全靠这张 pending 表
     // 的 true→false 差分补完成音与未读徽标。**不新增通道**——轮询本来就在跑，
@@ -344,15 +344,19 @@ export function useReplyingSessionPoll(params: UseReplyingSessionPollParams) {
    * 跳过的那几轮没有信息损失 —— 在途这条返回时拿到的就是最新快照。
    */
   const refreshMultiProjectReplyingSessions = useCallback(async () => {
-    if (replyRefreshInFlightRef.current) {
-      return;
-    }
-    replyRefreshInFlightRef.current = true;
-    try {
-      await refreshReplyingOnce();
-    } finally {
-      replyRefreshInFlightRef.current = false;
-    }
+    await Promise.all(multiProjectReplyNodeIdsRef.current().map(async nid => {
+      const replyRefreshInFlightRef = nodeFlights.current.get(nid) ?? { current: false };
+      if (replyRefreshInFlightRef.current) {
+        return;
+      }
+      nodeFlights.current.set(nid, replyRefreshInFlightRef);
+      replyRefreshInFlightRef.current = true;
+      try {
+        await refreshReplyingOnce(nid);
+      } finally {
+        nodeFlights.current.delete(nid);
+      }
+    }));
   }, [refreshReplyingOnce]);
 
   useEffect(() => {

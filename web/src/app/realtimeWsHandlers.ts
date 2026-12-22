@@ -23,6 +23,7 @@ import { handleSessionAccepted } from "./realtimeWsSessionAccepted";
 import { handleRootChanged } from "./realtimeWsRootChanged";
 import { createRealtimeWsTaskHandlers } from "./realtimeWsTaskHandlers";
 import { recoverOrphanedDrafts } from "./pendingDraftRecovery";
+import { applyTurnCompletion } from "./applyTurnCompletion";
 import { learnNodeIdentitiesOnce } from "./nodeIdentitySync";
 
 /**
@@ -395,6 +396,8 @@ export function createRealtimeWsHandlers(
                 currentRootIdRef.current ||
                 "";
           if (rootID && sessionKey) {
+            const nodeId = wsPayloadNid || getNodeIdForRoot(rootID) || wsCurNid;
+            if (!applyTurnCompletion(ctx, nodeId, rootID, sessionKey, payload)) return;
             // 子会话（fork）与任务内部步骤（silent 工作流节点）完成不响提示音，只主会话响。
             const foundSession =
               (sessionsRef.current || []).find((s: any) => String(s?.key || s?.session_key || "") === sessionKey) ||
@@ -405,7 +408,6 @@ export function createRealtimeWsHandlers(
             const isSilentTurn = (payload as any)?.silent === true;
             if (!isChildSession && !isSilentTurn) playNotificationSound("complete");
             // 未读只标「没在看的那条」：正开着的会话用户已经看到了，标了还得再点一次才灭。
-            const nodeId = wsPayloadNid || getNodeIdForRoot(rootID) || "";
             const viewing =
               document.visibilityState === "visible" &&
               String(selectedSessionRef.current?.key || selectedSessionRef.current?.session_key || "") === sessionKey;

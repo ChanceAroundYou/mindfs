@@ -195,3 +195,33 @@ test("thought stream updates do not rebuild persisted block timeline", () => {
   runtime.render(() => useSessionStream("s1", exchanges, {}, true, changedBlocks));
   assert.equal(buildCount, 2, "new persisted block window must rebuild the blocks-backed base timeline");
 });
+
+test("an idle viewer never displays a recovery status from an in-flight event", () => {
+  const runtime = createHookRuntime();
+  let sub;
+  const hook = loadHook(runtime, {
+    isSessionStreaming: () => false,
+    subscribe: (_, handler) => { sub = handler; return () => {}; },
+  });
+  const render = () => runtime.render(() => hook("s", [], {}, false));
+  render();
+  sub.onStream({type: "recovery", data: {message: "retrying"}});
+  assert.equal(render().streamStatusText, "");
+  runtime.cleanup();
+});
+
+test("viewer switches scope even for same bare key", () => {
+  const runtime = createHookRuntime();
+  let scope = "A", active;
+  const hook = loadHook(runtime, {
+    get streamScope() { return scope; },
+    isSessionStreaming: () => false,
+    subscribe: () => {active = scope; return () => {active = null;};},
+  });
+  const render = () => runtime.render(() => hook("s", [], {}, true));
+  render();
+  scope = "B";
+  render();
+  assert.equal(active, "B");
+  runtime.cleanup();
+});

@@ -48,12 +48,17 @@ func persistDeliveryExchange(ctx context.Context, manager *session.Manager, curr
 	// ACP 若原样回显作为 PromptRequest.MessageId 传入的 turn id，导入判重会直接对比
 	// user 行 mindfs_id；其他 agent 的 user 原生 id 仍只在真实拿到时记录，可为空。
 	// S2d-2：主日志不要再带正文（块流是唯一载体，见下面 persistTurnBlocks）。
+	// 只向浏览器暴露 UI 请求身份，不泄漏内部投递凭证。
+	requestID, ui := strings.CutPrefix(claimedDeliveryID, "ui:")
+	if !ui {
+		requestID = ""
+	}
 	var mindfsID string
 	userSeq, err := manager.AddExchangeForAgentAtWithIdentityFactory(
 		exchangeCtx, current, "user", "", agent, mode, effort, fastService, ts,
 		func(seq int) session.ExchangeIdentity {
 			mindfsID = session.NewUserTurnMindFSID(current.Key, seq)
-			return session.ExchangeIdentity{MindFSID: mindfsID, TurnSeq: seq}
+			return session.ExchangeIdentity{MindFSID: mindfsID, TurnSeq: seq, RequestID: requestID}
 		},
 	)
 	if err != nil {

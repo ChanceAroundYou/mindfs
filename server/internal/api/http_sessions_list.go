@@ -172,20 +172,30 @@ func (h *HTTPHandler) handleReplyingSessions(w http.ResponseWriter, r *http.Requ
 // 新装的客户端不该被账本里已有的旧完成刷屏。客户端拿到游标后，下一次请求带上
 // completed_since，之后的响应才会携带它漏掉的那些完成。
 func (h *HTTPHandler) replyingPayload(r *http.Request, items []ReplyingSessionState, since uint64, hasSince bool) map[string]any {
-	resp := map[string]any{"sessions": h.replyingSessionsPayload(r, items)}
+	resp := map[string]any{}
 	if h.AppContext == nil || h.AppContext.GetSessionStreamHub() == nil {
+		resp["sessions"] = h.replyingSessionsPayload(r, items)
 		return resp
 	}
 	hub := h.AppContext.GetSessionStreamHub()
+	hub.mu.RLock()
+	items = hub.replyingLocked()
+	resp["revision"] = hub.revision
+	_, resp["epoch"] = hub.CompletionHead()
 	if !hasSince {
 		seq, epoch := hub.CompletionHead()
 		resp["completedSeq"] = seq
 		resp["completedEpoch"] = epoch
 	} else {
 		completed, seq, epoch := hub.CompletionsSince(since)
-		resp["completed"] = h.replyingCompletionsPayload(r, completed)
+		resp["completed"] = completed
 		resp["completedSeq"] = seq
 		resp["completedEpoch"] = epoch
+	}
+	hub.mu.RUnlock()
+	resp["sessions"] = h.replyingSessionsPayload(r, items)
+	if rows, ok := resp["completed"].([]SessionCompletion); ok {
+		resp["completed"] = h.replyingCompletionsPayload(r, rows)
 	}
 	// 已读回执与完成补发共用同一次轮询：设备 A 看过提醒后，其他设备在下一帧
 	// 收到对应回执并撤掉提示，不需要额外开一条轮询。
@@ -310,6 +320,7 @@ func (h *HTTPHandler) replyingSessionsPayload(r *http.Request, items []ReplyingS
 			"sessionKey":   item.SessionKey,
 			"sessionTitle": sessionTitle,
 			"status":       item.Status,
+			"background":   item.Background, "execution_id": item.ExecutionID,
 			// 客户端（安卓壳 / Web 轮询）直接拿这个字段当提醒正文显示，
 			// 与 Web Push、完成补发账本同规则：去 Markdown、过长留尾部。
 			"summary":   notify.PlainText(item.Summary, notify.BodyMaxRunes),

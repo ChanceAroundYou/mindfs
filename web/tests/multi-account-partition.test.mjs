@@ -153,7 +153,7 @@ assert.ok(
 //     两者都得到 []，若把空结果当失败，合并逻辑会保留该节点**上一次（另一个账户的）**分组。
 //     真正该保留旧分组的只有请求抛错的情况。
 assert.ok(
-  /failed\[i\] = true;/.test(appSrc) && /failed\[i\] = false;/.test(appSrc),
+  /const failedNids = new Set<string>\(\);/.test(appSrc) && /catch \{\s*if \(latestRequests.current.get\(nodeId\) !== seq\) return;\s*failedNids.add\(nodeId\)/.test(appSrc),
   "多项目会话加载必须分别记录成功为空与请求失败",
 );
 assert.ok(

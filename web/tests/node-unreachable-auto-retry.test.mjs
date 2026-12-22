@@ -41,7 +41,8 @@ test("节点面板的离线徽标随恢复自动消失", () => {
 
 test("多项目会话拉取失败后自动重试，恢复后不再显示不可达", () => {
   const sessions = read("../src/app/useMultiProjectSessions.ts");
-  assert.match(sessions, /useNodeRetry/);
+  assert.match(sessions, /retries.current.get\(nodeId\) \?\? new NodeRetryTimer/);
+  assert.match(sessions, /for \(const timer of retries.current.values\(\)\) timer.clear\(\)/);
   assert.match(sessions, /failedNids\.size > 0[\s\S]{0,240}?\.schedule\(/);
   assert.match(sessions, /loadMultiProjectSessionGroupsRef/);
   assert.match(sessions, /\.reset\(\)/);

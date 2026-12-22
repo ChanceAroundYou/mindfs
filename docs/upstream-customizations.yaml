@@ -1833,7 +1833,7 @@ groups:
     anchors:
       - web/src/app/useReplyingSessionPoll.ts:const refreshMultiProjectReplyingSessions = useCallback(async () => {
       - web/src/app/appSession.ts:applyPendingToMultiProjectGroups
-      - server/internal/api/stream_hub.go:AppendStreamEvent
+      - server/internal/api/stream_hub.go:appendStreamLocked
 
   - id: G-AX
     title: pending 信号兜底（ClearSessionPending 2s 超时 + 广播先于清）
@@ -1876,7 +1876,7 @@ groups:
       - server/internal/agent/codex/session.go
     anchors:
       - server/internal/api/stream_hub.go:ClearSessionPending
-      - server/internal/api/stream_hub.go:PendingTurnIDMatches
+      - server/internal/api/stream_hub_execution.go:s.MindFSID != turn
       - server/internal/api/stream_hub_pending.go:SetPendingReply
       - server/internal/api/appcontext_task_flags.go:EndSessionTurn
   - id: G-BG
@@ -2013,7 +2013,7 @@ groups:
       - server/internal/session/blocks_type.go:func (b *Block) UnmarshalJSON
       - server/internal/api/usecase/session_turn_identity.go:exchangeAgentKey
       - server/internal/api/usecase/session_turn_identity.go:exchangeIdentityRecorded
-      - server/internal/api/stream_hub.go:AppendStreamEvent
+      - server/internal/api/stream_hub.go:appendStreamLocked
       - web/src/shared/sessionOverlay.ts:computeTailOverlay
       - web/src/app/useSessionStreamCache.ts:appendAgentChunkForSession
       - server/internal/api/stream_hub_pending.go:SetPendingUserAt
@@ -2392,7 +2392,7 @@ groups:
       - server/internal/agent/acp/importer_collector.go:isUUIDShape
       - server/internal/api/stream_hub_pending.go:SetPendingUserAt
       - server/internal/api/stream_hub_pending.go:nextPendingTurnIDLocked
-      - server/internal/api/stream_hub.go:PendingTurnIDMatches
+      - server/internal/api/stream_hub_execution.go:s.MindFSID != turn
       - server/internal/api/stream_hub.go:ClearSessionPending
       - server/internal/api/appcontext_task_flags.go:EndSessionTurn
   - id: G-JE
@@ -10222,7 +10222,7 @@ groups:
       - 'server/internal/api/stream_hub_completions.go:func (h *StreamHub) HasCompletionsSince(cursor uint64) bool {'
       - 'server/internal/api/stream_hub_pending.go:state.SubSession = true'
       - 'server/internal/api/stream_hub_types.go:SubSession bool `json:"subSession,omitempty"`'
-      - 'server/internal/api/appcontext_task_flags.go:hub.RecordCompletion(pending, sessionKey)'
+      - 'server/internal/api/stream_hub_execution.go:h.RecordCompletion(p, key)'
       - 'server/internal/api/appcontext_notify.go:return !pending.SubSession'
       - 'server/internal/api/http_sessions_list.go:resp["completedEpoch"] = epoch'
       - 'server/internal/api/http_sessions_replying_wait.go:hub.HasCompletionsSince(since)'
@@ -12186,7 +12186,7 @@ groups:
       - 'server/internal/notify/plaintext.go:func PlainText(value string, maxRunes int) string {'
       - 'server/internal/notify/notify.go:body := PlainText(in.Summary, BodyMaxRunes)'
       - 'server/internal/api/appcontext_notify.go:return !pending.SubSession && !pending.SilentCompletion'
-      - 'server/internal/api/appcontext_task_flags.go:pending, hasPending := hub.PendingSessionSnapshotFound(sessionKey)'
+      - 'server/internal/api/appcontext_task_flags.go:pending, executionID, ok := hub.claimExecution(rootID, sessionKey, turnID, executionID)'
       - 'server/internal/api/stream_hub_pending.go:func (h *StreamHub) PendingSessionSnapshotFound(sessionKey string) (PendingSessionSnapshot, bool) {'
       - 'server/internal/api/appcontext_workflow.go:SilentCompletion: true,'
       - 'server/internal/api/appcontext_workflow.go:s.MarkPendingCompletionSilent(req.RootID, sessionKey, id)'
@@ -13073,7 +13073,7 @@ groups:
       - 'server/internal/kanban/router_event_brief.go:attachRouterEventEvidence(ctx, store, evidence, event)'
       - 'server/internal/kanban/router_coordinate.go:kind = RouterTriggerTurnSettled'
       - 'server/internal/kanban/router_coordinate.go:triggerRef = strings.TrimSpace(ev.TurnID)'
-      - 'server/internal/api/appcontext_task_flags.go:s.settleSessionTurnForRouter(rootID, sessionKey, turnID, pending, owner)'
+      - 'server/internal/api/appcontext_task_flags.go:s.settleSessionTurnForRouter(rootID, sessionKey, pending.MindFSID, pending, owner)'
   - id: G-PP
     title: 1M 开关真正决定窗口：默认模型钉在 200k，只有 [1m] 才给 1M
     kind: fix
@@ -18108,7 +18108,7 @@ groups:
     anchors:
       - 'web/src/shared/streamActivity.ts:export const STREAM_ACTIVITY_TTL_MS = 15_000;'
       - 'web/src/shared/pendingCompletion.ts:export function retainRecentlyActivePending('
-      - 'web/src/app/useReplyingSessionPoll.ts:const nextPending = retainRecentlyActivePending('
+      - 'web/src/app/useReplyingSessionPoll.ts:: retainRecentlyActivePending('
       - 'web/src/app/realtimeWsSessionStream.ts:noteStreamActivity(ck);'
       - 'web/tests/stream-activity-veto.test.mjs:test("流活动时钟：TTL 内算活跃，过期后不活跃"'
 
@@ -18132,7 +18132,7 @@ groups:
       - 'server/internal/api/stream_hub_types.go:StreamActive bool'
       - 'server/internal/api/stream_hub_replay.go:const StreamOnlyActiveTTL = 90 * time.Second'
       - 'server/internal/api/stream_hub_replay.go:func (h *StreamHub) AppendStreamEvent('
-      - 'server/internal/api/stream_hub.go:stored := h.AppendStreamEvent(rootID, sessionKey, *event)'
+      - 'server/internal/api/stream_hub.go:stored := h.appendStreamLocked(rootID, sessionKey, *event)'
       - 'server/internal/api/stream_hub.go:streamActive := streamOnlyActiveLocked(state)'
       - 'server/internal/api/stream_hub_stream_active_test.go:func TestBroadcastStreamEventWithoutTurnReportsReplying('
 
@@ -25223,3 +25223,55 @@ groups:
       - 'server/internal/testutil/kanbantemplate.go:func sweepStaleTestFixtureDirs('
       - 'server/internal/kanban/service_test.go:func setupTestDBTemplateAt('
       - 'server/internal/kanban/test_fixture_sweep_test.go:func sweepStaleTestFixtureDirs('
+
+  - id: G-WTR
+    title: 会话执行所有权、完成提交与跨节点对账
+    kind: feature
+    symptom: 完成后生成状态回跳、卡片时间滞后、乐观消息重复或同文误合并。
+    why: 先提交再通知；迟到事件不能结束下一轮，跨节点不能互相阻塞，消息必须按投递身份认领。
+    files:
+      - server/internal/api/appcontext_task_flags.go
+      - server/internal/api/http_sessions_list.go
+      - server/internal/api/overflow_resume_test.go
+      - server/internal/api/stream_hub.go
+      - server/internal/api/stream_hub_pending.go
+      - server/internal/api/stream_hub_queue.go
+      - server/internal/api/stream_hub_replay.go
+      - server/internal/api/stream_hub_types.go
+      - server/internal/api/usecase/session_turn_identity_persist.go
+      - server/internal/api/ws_broadcast.go
+      - server/internal/api/ws_session_message.go
+      - server/internal/session/manager_exchange_identity.go
+      - server/internal/session/manager_exchange_write.go
+      - server/internal/session/types_exchange.go
+      - web/src/app/appSession.ts
+      - web/src/app/realtimeWsHandlers.ts
+      - web/src/app/realtimeWsSessionAccepted.ts
+      - web/src/app/realtimeWsSessionStream.ts
+      - web/src/app/realtimeWsUserMessage.ts
+      - web/src/app/useMultiProjectSessions.ts
+      - web/src/app/useReplyingSessionPoll.ts
+      - web/src/app/useSendMessage.ts
+      - web/src/hooks/useSessionStream.ts
+      - web/src/services/session/sessionDispatcher.ts
+      - web/src/services/session/sessionExchangeMerge.ts
+      - web/src/services/session/sessionListMerge.ts
+      - web/src/services/session/sessionService.ts
+      - web/src/shared/sessionOverlay.ts
+      - docs/archive/plans/2026-12-22-session-consistency.md
+      - server/internal/api/stream_hub_execution.go
+      - server/internal/api/turn_commit_test.go
+      - server/internal/api/usecase/session_ui_delivery_test.go
+      - server/internal/api/ws_ui_delivery_test.go
+      - web/src/app/applyTurnCompletion.ts
+      - web/src/shared/sessionRevision.ts
+    tests:
+      - server/internal/api/turn_commit_test.go
+      - server/internal/api/ws_ui_delivery_test.go
+      - server/internal/api/usecase/session_ui_delivery_test.go
+      - web/tests/session-revision.test.mjs
+      - web/tests/session-stream-scope.test.mjs
+      - web/tests/session-request-identity.test.ts
+    anchors:
+      - 'server/internal/api/stream_hub_execution.go:func (h *StreamHub) commitExecution('
+      - 'web/src/app/applyTurnCompletion.ts:if (!acceptSessionRevision('

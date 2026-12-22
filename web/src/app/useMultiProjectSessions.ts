@@ -6,7 +6,7 @@
  * 做法：hook，参数面 UseMultiProjectSessionsParams 即完整契约；函数体逐字搬入
  * （保持源码正则断言可命中，配合 source-map 注册）。
  */
-import { useCallback, useMemo, useRef, type MutableRefObject, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useMemo, useRef, type MutableRefObject, type Dispatch, type SetStateAction } from "react";
 import { ManagedRootPayload, useResponsive } from "./appMisc";
 import { rootNodeKey } from "./appPath";
 import { Exchange, MultiProjectSessionGroup, SessionItem, toSessionItem } from "./appSession";
@@ -25,7 +25,8 @@ import { useSessionSidebarView } from "./useSessionSidebarView";
 import { useSessionStreamCache } from "./useSessionStreamCache";
 import { useI18n } from "../i18n";
 import { protectedAPIReady } from "../services/net/api";
-import { useNodeRetry } from "../hooks/useNodeRetry";
+import { NodeRetryTimer } from "../services/net/nodeRetry";
+import { keepActivityTime } from "../services/session/sessionListMerge";
 import { getActiveNode, getNodeById, getNodes } from "../services/net/nodeRegistry";
 import { type MultiRootSessionGroup, type Session, sessionService } from "../services/session";
 import { resolveGroupColor } from "../shared/sessionGroupDisplay";
@@ -102,8 +103,14 @@ export function useMultiProjectSessions(params: UseMultiProjectSessionsParams) {
   } = params;
 
   // 节点拉失败后按退避节奏自动重拉会话组，恢复后「连不上」标记自动消失。
-  const nodeRetry = useNodeRetry();
-  const loadMultiProjectSessionGroupsRef = useRef<() => Promise<void>>(async () => {});
+  const retries = useRef(new Map<string, NodeRetryTimer>());
+  const latestRequests = useRef(new Map<string, number>());
+  useEffect(() => () => {
+    for (const timer of retries.current.values()) timer.clear();
+    retries.current.clear();
+    latestRequests.current.clear();
+  }, []);
+  const loadMultiProjectSessionGroupsRef = useRef<(node?: string) => Promise<void>>(async () => {});
 
   const promotePendingSessionForRoot = useCallback(
     (
@@ -270,7 +277,7 @@ export function useMultiProjectSessions(params: UseMultiProjectSessionsParams) {
     },
     [rootSessionKey, setBoundSessionForRoot, setDrawerSessionForRoot, bumpCacheVersion],
   );
-  const loadMultiProjectSessionGroups = useCallback(async () => {
+  const loadMultiProjectSessionGroups = useCallback(async (retryNode?: string) => {
     if (!multiProjectSessionsEnabled || !protectedAPIReady()) {
       return;
     }
@@ -288,122 +295,118 @@ export function useMultiProjectSessions(params: UseMultiProjectSessionsParams) {
         ),
       );
       const nodeIds = Array.from(new Set([...nodeIdsFromNodes, ...nodeIdsFromRoots]));
-      const allGroups: Array<MultiRootSessionGroup & { _nodeId?: string }> = [];
-      let nodeFetchResults: Array<Array<MultiRootSessionGroup & { _nodeId?: string }>> = [];
-      // 只有**真的请求失败**的节点才保留旧分组（网络抖动时不清屏）；
-      // 成功但为空 = 该账户在这个节点下确实没有会话，必须让空结果生效。
-      let failedNids = new Set<string>();
-      if (nodeIds.length === 0) {
-        // managedRootByKeyRef 未就绪（初始化竞态）：以当前激活节点回退打标，
-        // 避免首批分组 _nodeId 为空串、与 selectRootNode 后的 currentRootNodeId 不等而全部收起
-        const fallbackNodeId =
-          getNodeIdForRoot(String(currentRootIdRef.current || "")) ||
-          String(getActiveNode()?.id || "").trim();
+      const fallback = !nodeIds.length;
+      if (fallback) {
+        nodeIds.push(getNodeIdForRoot(String(currentRootIdRef.current || "")) || String(getActiveNode()?.id || "").trim());
+      }
+      await Promise.all(nodeIds.filter(nid => !retryNode || retryNode === nid).map(async nodeId => {
+        latestRequests.current.set(nodeId, seq);
+        const nodeRetry = retries.current.get(nodeId) ?? new NodeRetryTimer();
+        retries.current.set(nodeId, nodeRetry);
+        const failedNids = new Set<string>();
+        let allGroups: Array<MultiRootSessionGroup & { _nodeId?: string }> = [];
         try {
-          const groups = await sessionService.fetchMultiRootSessions();
-          for (const g of groups) allGroups.push({ ...g, _nodeId: fallbackNodeId });
+          const nid = nodeId;
+          const result = fallback ? await sessionService.fetchMultiRootSessions() : await sessionService.fetchMultiRootSessions(0, nid);
+          allGroups = result.map(group => ({ ...group, _nodeId: nodeId }));
         } catch {
+          if (latestRequests.current.get(nodeId) !== seq) return;
+          failedNids.add(nodeId);
           notifyNodeLoadFailedRef.current({
-            id: fallbackNodeId,
-            name: String(getActiveNode()?.name || fallbackNodeId),
+            id: nodeId, name: String(getNodes().find(n => n.id === nodeId)?.name || nodeId),
           });
         }
-      } else {
-        // 跨机器也带 user=（用户名），服务端解析到对方本地的账户；对方没有这个账户时
-        // 回 **200 空列表**，所以这里不需要「缺账户」分支——空就是空。
-        // 但要区分「拉取失败」与「成功但为空」：两者都是 []，混为一谈会让下面把**上一个账户**
-        // 的分组当成「该节点本次没返回」保留下来，于是新账户看到旧账户的全部会话（实测踩过）。
-        const failed: boolean[] = [];
-        nodeFetchResults = await Promise.all(nodeIds.map(async (nid, i) => {
-          try {
-            const gs = await sessionService.fetchMultiRootSessions(0, nid);
-            failed[i] = false;
-            return gs.map((g) => ({ ...g, _nodeId: nid }));
-          } catch (err) {
-            failed[i] = true;
-            notifyNodeLoadFailedRef.current({
-              id: String(nid),
-              name: String(getNodeById(String(nid))?.name || nid),
-            });
-            return [] as Array<MultiRootSessionGroup & { _nodeId?: string }>;
-          }
-        }));
-        failedNids = new Set(nodeIds.filter((_, i) => failed[i]));
-        for (const groups of nodeFetchResults) allGroups.push(...groups);
-      }
-      const dedup = new Map<string, MultiRootSessionGroup & { _nodeId?: string }>();
-      for (const g of allGroups) { const key = multiProjectGroupScope(g as any, managedRootByKeyRef.current as Record<string, any>); const prev = dedup.get(key); if (!prev || String((g as any).latestSessionTime || "") > String((prev as any).latestSessionTime || "")) dedup.set(key, g); }
-      const groups = Array.from(dedup.values());
-      const nextGroups = groups.map((group: MultiRootSessionGroup): MultiProjectSessionGroup => {
-        const gNid = String((group as any)._nodeId || "").trim();
-        const gMeta = (managedRootByKeyRef.current as Record<string, any>)[rootNodeKey(gNid, group.rootId)];
-        return {
-        rootId: group.rootId,
-        rootName: group.rootName || gMeta?.display_name || group.rootId,
-        _nodeColor: (gMeta?._nodeColor as string | undefined),
-        _nodeId: (gMeta?._nodeId as string | undefined) || gNid || undefined,
-        latestSessionTime: group.latestSessionTime,
-        sessions: applyPinSnapshot(
-          mergeSessionItems(
-            [],
-            [...group.items, ...group.pinnedItems]
-              .map((item) => toSessionItem(group.rootId, { ...(item as any), root_id: group.rootId, _nodeId: gNid }))
-              .filter((item): item is SessionItem => !!item),
-          ),
-          group.rootId,
-        )
-          .filter((item): item is SessionItem => !!item),
-        totalCount: group.totalCount,
-      }});
-      if (seq !== multiProjectLoadSeqRef.current) return; // 丢弃过期响应
-      // C2: 按 nid::rootId 逐组合并（保留本次未返回节点的上次分组），消除整体替换造成的项目消失/穿插帧。
-      // 换账户后必须清掉旧账户的分组：凡本轮**成功**拉取过的节点，其旧分组一律不得保留——
-      // 空结果（该账户在此节点没有会话）同样是有效答案，不是「没拉到」。
-      setMultiProjectSessionGroups((prev) => {
-        const prevList = Array.isArray(prev) ? prev : [];
-        const scopeOf = (g: any) => `${String(g?._nodeId || "").trim()}::${String(g?.rootId || "")}`;
-        // 分组是按**空数组**重建的：服务端 payload 不带「正在回复」这条旁路真值，
-        // 也不带本节点 stream 推进过的时间覆盖层。重建后必须立刻用 pending 真相表
-        // 重新盖章（见末尾 applyPendingToMultiProjectGroups）—— 它同时负责组内重排，
-        // 否则重拉那一刻正在跑的会话会掉回服务端 updated_at 决定的旧位置。
-        const nextMap = new Map(nextGroups.map((g) => [scopeOf(g), g]));
-        const ridSet = new Set(nextGroups.map((g) => String(g.rootId || "")).filter(Boolean));
-        const queriedNids = new Set(nodeIds); // 本轮实际请求过的节点
-        const merged: MultiProjectSessionGroup[] = [];
-        const seen = new Set<string>();
-        for (const g of prevList) {
-          const nid = String((g as any)?._nodeId || "").trim();
-          if (failedNids.has(nid)) {
-            // 节点不可达：**保留旧分组是对的**（不清屏），但必须打标 ——
-            // B3：断联时列表里那批会话只有骨架，正文现拉现挂。标出来让分组头显示
-            // 「节点连不上」，用户才知道是那边断了，而不是这批会话坏了。
-            merged.push({ ...g, _unreachable: true } as MultiProjectSessionGroup);
-            continue;
-          }
-          const k = scopeOf(g);
-          if (nextMap.has(k)) {
-            merged.push(nextMap.get(k)!);
-            seen.add(k);
-            continue;
-          }
-          if (queriedNids.has(nid)) continue; // 成功拉取却未返回此分组 → 该账户下确实没有，清掉
-          if (!nid && ridSet.has(String(g.rootId || ""))) continue; // 节点盲缓存组：被新数据取代
-          merged.push(g);
-        }
-        for (const g of nextGroups) {
-          const k = scopeOf(g);
-          if (!seen.has(k)) {
+        if (latestRequests.current.get(nodeId) !== seq) return;
+        const dedup = new Map<string, MultiRootSessionGroup & { _nodeId?: string }>();
+        for (const g of allGroups) { const key = multiProjectGroupScope(g as any, managedRootByKeyRef.current as Record<string, any>); const prev = dedup.get(key); if (!prev || String((g as any).latestSessionTime || "") > String((prev as any).latestSessionTime || "")) dedup.set(key, g); }
+        const groups = Array.from(dedup.values());
+        const nextGroups = groups.map((group: MultiRootSessionGroup): MultiProjectSessionGroup => {
+          const gNid = String((group as any)._nodeId || "").trim();
+          const gMeta = (managedRootByKeyRef.current as Record<string, any>)[rootNodeKey(gNid, group.rootId)];
+          return {
+          rootId: group.rootId,
+          rootName: group.rootName || gMeta?.display_name || group.rootId,
+          _nodeColor: (gMeta?._nodeColor as string | undefined),
+          _nodeId: (gMeta?._nodeId as string | undefined) || gNid || undefined,
+          latestSessionTime: group.latestSessionTime,
+          sessions: applyPinSnapshot(
+            mergeSessionItems(
+              [],
+              [...group.items, ...group.pinnedItems]
+                .map((item) => toSessionItem(group.rootId, { ...(item as any), root_id: group.rootId, _nodeId: gNid }))
+                .filter((item): item is SessionItem => !!item),
+            ),
+            group.rootId,
+          )
+            .filter((item): item is SessionItem => !!item),
+          totalCount: group.totalCount,
+        }});
+        // C2: 按 nid::rootId 逐组合并（保留本次未返回节点的上次分组），消除整体替换造成的项目消失/穿插帧。
+        // 换账户后必须清掉旧账户的分组：凡本轮**成功**拉取过的节点，其旧分组一律不得保留——
+        // 空结果（该账户在此节点没有会话）同样是有效答案，不是「没拉到」。
+        setMultiProjectSessionGroups((prev) => {
+          const prevList = Array.isArray(prev) ? prev : [];
+          const scopeOf = (g: any) => `${String(g?._nodeId || "").trim()}::${String(g?.rootId || "")}`;
+          // 分组是按**空数组**重建的：服务端 payload 不带「正在回复」这条旁路真值，
+          // 也不带本节点 stream 推进过的时间覆盖层。重建后必须立刻用 pending 真相表
+          // 重新盖章（见末尾 applyPendingToMultiProjectGroups）—— 它同时负责组内重排，
+          // 否则重拉那一刻正在跑的会话会掉回服务端 updated_at 决定的旧位置。
+          const nextMap = new Map(nextGroups.map((g) => [scopeOf(g), g]));
+          const ridSet = new Set(nextGroups.map((g) => String(g.rootId || "")).filter(Boolean));
+          const queriedNids = new Set([nodeId]); // 本轮实际请求过的节点
+          const merged: MultiProjectSessionGroup[] = [];
+          const seen = new Set<string>();
+          for (const g of prevList) {
+            const nid = String((g as any)?._nodeId || "").trim();
+            if (failedNids.has(nid)) {
+              // 节点不可达：**保留旧分组是对的**（不清屏），但必须打标 ——
+              // B3：断联时列表里那批会话只有骨架，正文现拉现挂。标出来让分组头显示
+              // 「节点连不上」，用户才知道是那边断了，而不是这批会话坏了。
+              merged.push({ ...g, _unreachable: true } as MultiProjectSessionGroup);
+              continue;
+            }
+            const k = scopeOf(g);
+            if (nextMap.has(k)) {
+              const next = nextMap.get(k)!;
+              const previousRows = new Map(g.sessions.map(item => [item.key || item.session_key, item]));
+              const sessions = next.sessions.map(item => keepActivityTime(previousRows.get(item.key || item.session_key), item));
+              const latestSessionTime = sessions.reduce<string>((value, item) =>
+                Date.parse(item.updated_at || "") > (Date.parse(value || "") || 0) ? item.updated_at || value : value,
+                next.latestSessionTime);
+              merged.push({ ...next, latestSessionTime, sessions });
+              seen.add(k);
+              continue;
+            }
+            if (queriedNids.has(nid)) continue; // 成功拉取却未返回此分组 → 该账户下确实没有，清掉
+            if (!nid && ridSet.has(String(g.rootId || ""))) continue; // 节点盲缓存组：被新数据取代
             merged.push(g);
-            seen.add(k);
           }
+          for (const g of nextGroups) {
+            const k = scopeOf(g);
+            if (!seen.has(k)) {
+              merged.push(g);
+              seen.add(k);
+            }
+          }
+          // direct/relay 可能指向同一个物理项目。改成逐节点提交后，必须在跨节点合并后去重。
+          const physical = new Map<string, MultiProjectSessionGroup>();
+          for (const group of merged) {
+            const scope = multiProjectGroupScope(group, managedRootByKeyRef.current);
+            const previous = physical.get(scope);
+            if (!previous || (previous._unreachable && !group._unreachable) ||
+                (!!previous._unreachable === !!group._unreachable &&
+                 String(group.latestSessionTime || "") > String(previous.latestSessionTime || ""))) {
+              physical.set(scope, group);
+            }
+          }
+          return applyPendingToMultiProjectGroups([...physical.values()], multiProjectPendingRef.current);
+        });
+        if (failedNids.size > 0) {
+          nodeRetry.schedule(() => { void loadMultiProjectSessionGroupsRef.current(nodeId); });
+        } else {
+          nodeRetry.reset();
         }
-        return applyPendingToMultiProjectGroups(merged, multiProjectPendingRef.current);
-      });
-      if (failedNids.size > 0) {
-        nodeRetry.schedule(() => { void loadMultiProjectSessionGroupsRef.current(); });
-      } else {
-        nodeRetry.reset();
-      }
+      }));
     } finally {
       if (seq === multiProjectLoadSeqRef.current) {
         setMultiProjectSessionsLoading(false);

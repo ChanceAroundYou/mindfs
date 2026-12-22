@@ -36,6 +36,7 @@ func ExchangeHasLiveSignature(exchange Exchange) bool {
 }
 
 type Exchange struct {
+	RequestID        string `json:"request_id,omitempty"`
 	Seq              int    `json:"seq"`
 	Role             string `json:"role"`
 	Source           string `json:"source,omitempty"`
