@@ -116,21 +116,13 @@ func (s *TaskStore) CommitWorkflowNodeTransition(ctx context.Context, run *Runfl
 	} else if n.Output == nil {
 		n.Output = map[string]any{}
 	}
-	statesJSON, err := marshalWorkflowJSON(states)
-	if err != nil {
-		return RunflowNode{}, false, err
-	}
-	outputsJSON, err := marshalWorkflowJSON(outputs)
-	if err != nil {
-		return RunflowNode{}, false, err
-	}
 	routesJSON, err := marshalWorkflowJSON(routes)
 	if err != nil {
 		return RunflowNode{}, false, err
 	}
 	updated, err := tx.ExecContext(ctx,
-		`UPDATE runflows SET revision=revision+1,node_states_json=?,node_outputs_json=?,selected_routes_json=?,updated_at=? WHERE id=? AND revision=?`,
-		statesJSON, outputsJSON, routesJSON, stamp, run.ID, run.Revision)
+		`UPDATE runflows SET revision=revision+1,selected_routes_json=?,updated_at=? WHERE id=? AND revision=?`,
+		routesJSON, stamp, run.ID, run.Revision)
 	if err != nil {
 		return RunflowNode{}, false, err
 	}

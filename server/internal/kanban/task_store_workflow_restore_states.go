@@ -2,7 +2,6 @@ package kanban
 
 import (
 	"context"
-	"time"
 )
 
 // RestoreNoRunCancelledNodeStates 把「没有 RunflowNode 行」却停在 cancelled 的节点状态
@@ -32,25 +31,11 @@ func (s *TaskStore) RestoreNoRunCancelledNodeStates(ctx context.Context, run *Ru
 	if !changed {
 		return false, nil
 	}
-	statesJSON, err := marshalWorkflowJSON(states)
-	if err != nil {
+	next := *run
+	next.NodeStates = states
+	if err := s.SaveRunflow(ctx, &next); err != nil {
 		return false, err
 	}
-	stamp := time.Now().UTC().Format(time.RFC3339Nano)
-	res, err := s.db.ExecContext(ctx,
-		`UPDATE runflows SET node_states_json=?, revision=revision+1, updated_at=? WHERE id=? AND revision=?`,
-		statesJSON, stamp, run.ID, run.Revision)
-	if err != nil {
-		return false, err
-	}
-	moved, err := res.RowsAffected()
-	if err != nil {
-		return false, err
-	}
-	if moved != 1 {
-		return false, ErrRunConflict
-	}
-	run.NodeStates = states
-	run.Revision++
+	*run = next
 	return true, nil
 }

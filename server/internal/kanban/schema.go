@@ -352,7 +352,6 @@ const schemaRunflowsDDL = `
 CREATE TABLE IF NOT EXISTS runflows (
  id TEXT PRIMARY KEY, task_id TEXT NOT NULL, version TEXT NOT NULL DEFAULT '',
  revision INTEGER NOT NULL DEFAULT 1, graph_json TEXT NOT NULL,
- node_states_json TEXT NOT NULL DEFAULT '{}', node_outputs_json TEXT NOT NULL DEFAULT '{}',
  selected_routes_json TEXT NOT NULL DEFAULT '{}', loop_state_json TEXT NOT NULL DEFAULT '{}',
  loop_exit_expr_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
  integration_branch TEXT NOT NULL DEFAULT '',

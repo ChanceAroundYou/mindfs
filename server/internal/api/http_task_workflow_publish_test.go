@@ -94,8 +94,8 @@ func TestTaskPendingAskAnswerRoutesWorkflowGateApproval(t *testing.T) {
 		ID: "run-gate-api:gate::1:1", RunID: run.ID, NodeID: "gate",
 		Status: kanban.RunflowNodePending, PendingReason: kanban.RunflowNodePendingReasonAwaitingApproval,
 	}
-	if err := store.UpsertRunflowNode(ctx, nr); err != nil {
-		t.Fatalf("UpsertRunflowNode: %v", err)
+	if _, won, err := store.ClaimRunflowNode(ctx, nr); err != nil || !won {
+		t.Fatalf("ClaimRunflowNode: won=%v err=%v", won, err)
 	}
 	ask, err := f.store.CreatePendingAsk(ctx, kanban.PendingAskCreate{
 		TaskID: f.taskID, RootID: f.root.ID, Source: kanban.PendingAskSourceWorkflowGate,

@@ -270,8 +270,10 @@ type Workflow struct {
 }
 
 type Runflow struct {
-	ID     string `json:"id"`
-	TaskID string `json:"task_id"`
+	loadedStates  map[string]string
+	loadedOutputs map[string]map[string]any
+	ID            string `json:"id"`
+	TaskID        string `json:"task_id"`
 	// WorkflowID 指向控制面的静态 Workflow 定义（Runflow 的来源）。
 	// ad-hoc Run 可空；与遗留 Version 字段并存，破坏性迁移后 Version 移除。
 	WorkflowID string             `json:"workflow_id,omitempty"`
@@ -326,9 +328,9 @@ type WorkflowNodeSessionHistoryEntry struct {
 }
 
 type RunflowNode struct {
-	ID     string `json:"id"`
-	RunID  string `json:"runflow_id"`
-	NodeID string `json:"graph_node_id"`
+	ID        string `json:"id"`
+	RunID     string `json:"runflow_id"`
+	NodeID    string `json:"graph_node_id"`
 	LoopPath  string `json:"loop_path,omitempty"` // e.g. "l/2" iteration path, empty = top-level
 	Iteration int    `json:"iteration,omitempty"`
 	Agent     string `json:"agent,omitempty"`
@@ -337,18 +339,18 @@ type RunflowNode struct {
 	// workflow_node_capability.go）。非空表示这一行已经做过能力解析：重试/恢复
 	// 必须沿用行上的 agent/harness/model，不得按当前节点配置重新选。为空只可能
 	// 出现在本次改动之前创建的老行，按旧的「直接执行节点 profile」语义处理。
-	CapabilityBasis string   `json:"capability_basis,omitempty"`
-	SessionKey           string                          `json:"session_key,omitempty"`
-	SessionHistory       []string                        `json:"session_history,omitempty"`
+	CapabilityBasis      string                            `json:"capability_basis,omitempty"`
+	SessionKey           string                            `json:"session_key,omitempty"`
+	SessionHistory       []string                          `json:"session_history,omitempty"`
 	SessionSwitchHistory []WorkflowNodeSessionHistoryEntry `json:"session_switch_history,omitempty"`
-	ExecutionGen    int64    `json:"-"` // 同一绑定原地重开时隔离旧执行，不改变消息目标。
-	BindingVersion  int64    `json:"binding_version,omitempty"`
+	ExecutionGen         int64                             `json:"-"` // 同一绑定原地重开时隔离旧执行，不改变消息目标。
+	BindingVersion       int64                             `json:"binding_version,omitempty"`
 	// WorktreeID/Path/Branch 是该 RunflowNode 的 workspace 归属（D16）。三者都空 =
 	// 节点使用 Task 的共享主工作树/项目根，没有独立 worktree。
-	WorktreeID     string         `json:"worktree_id,omitempty"`
-	WorktreePath   string         `json:"worktree_path,omitempty"`
-	WorktreeBranch string         `json:"worktree_branch,omitempty"`
-	Status         string         `json:"status"`
+	WorktreeID     string `json:"worktree_id,omitempty"`
+	WorktreePath   string `json:"worktree_path,omitempty"`
+	WorktreeBranch string `json:"worktree_branch,omitempty"`
+	Status         string `json:"status"`
 	// PendingReason 仅在 Status=pending 时解释等待原因（awaiting_approval /
 	// awaiting_answer / recovery_required 等），是诊断字段：调度器不得据它分支。
 	PendingReason string         `json:"pending_reason,omitempty"`

@@ -30,10 +30,6 @@ func (s *TaskStore) CancelRunflowNodeProjected(ctx context.Context, run *Runflow
 	if n.LoopPath == "" {
 		states[n.NodeID] = RunflowNodeCancelled
 	}
-	statesJSON, err := marshalWorkflowJSON(states)
-	if err != nil {
-		return false, err
-	}
 	payload := map[string]any{"reason": strings.TrimSpace(reason)}
 	outputJSON, err := marshalWorkflowJSON(payload)
 	if err != nil {
@@ -67,8 +63,8 @@ func (s *TaskStore) CancelRunflowNodeProjected(ctx context.Context, run *Runflow
 		return false, err
 	}
 	res, err = tx.ExecContext(ctx,
-		`UPDATE runflows SET node_states_json=?, revision=revision+1, updated_at=? WHERE id=? AND revision=?`,
-		statesJSON, stamp, run.ID, run.Revision)
+		`UPDATE runflows SET revision=revision+1, updated_at=? WHERE id=? AND revision=?`,
+		stamp, run.ID, run.Revision)
 	if err != nil {
 		return false, err
 	}

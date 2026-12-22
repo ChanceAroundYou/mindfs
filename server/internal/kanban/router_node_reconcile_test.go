@@ -11,14 +11,16 @@ func TestReconcileNodeStateAlignsProjectionToTheRow(t *testing.T) {
 	ctx := context.Background()
 	svc, _, store, task, run := newRuntimeHarness(t, agentGraph("build"), "run-reconcile-drift")
 	upsertBriefAttempt(t, store, run.ID, "build", 1, RunflowNodeRunning, "sess-1")
-	staleProjection(t, store, run.ID, map[string]string{"build": RunflowNodePending})
+	if err := store.SaveRunflow(t.Context(), run); err != nil {
+		t.Fatal(err)
+	}
 
 	report, err := svc.ReconcileNodeStateForRouter(ctx, task.RootID, task.ID, "build", "brief 显示 pending，行在跑")
 	if err != nil {
 		t.Fatalf("ReconcileNodeStateForRouter: %v", err)
 	}
-	if len(report.Changed) != 1 || report.Changed[0].To != RunflowNodeRunning {
-		t.Fatalf("changed = %+v, want build -> running", report.Changed)
+	if len(report.Changed) != 0 {
+		t.Fatalf("changed = %+v, canonical state needs no repair", report.Changed)
 	}
 	reloaded, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
@@ -63,7 +65,9 @@ func TestReconcileNodeStateKeepsSupersededProjection(t *testing.T) {
 	ctx := context.Background()
 	svc, _, store, task, run := newRuntimeHarness(t, agentGraph("build"), "run-reconcile-superseded")
 	upsertBriefAttempt(t, store, run.ID, "build", 1, RunflowNodePending, "sess-1")
-	staleProjection(t, store, run.ID, map[string]string{"build": RunflowNodeCancelled})
+	if _, err := store.db.Exec(`UPDATE runflow_nodes SET status=? WHERE run_id=? AND node_id=?`, RunflowNodeCancelled, run.ID, "build"); err != nil {
+		t.Fatal(err)
+	}
 
 	report, err := svc.ReconcileNodeStateForRouter(ctx, task.RootID, task.ID, "", "对齐投影")
 	if err != nil {

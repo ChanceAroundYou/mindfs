@@ -99,7 +99,7 @@ func waitingCommentTargetTx(ctx context.Context, tx *sql.Tx, runID, expected str
 		return RunflowNode{}, false, nil
 	}
 	var graphJSON, statesJSON string
-	if err := tx.QueryRowContext(ctx, `SELECT graph_json, node_states_json FROM runflows WHERE id=?`, runID).Scan(&graphJSON, &statesJSON); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT graph_json, `+nodeStatusColumn+` FROM runflows WHERE id=?`, runID).Scan(&graphJSON, &statesJSON); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return RunflowNode{}, false, nil
 		}

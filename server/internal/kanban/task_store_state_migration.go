@@ -1,7 +1,6 @@
 package kanban
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -40,7 +39,7 @@ func (s *TaskStore) migrateTaskNodeStates() error {
 	if err := s.migrateRetiredNodeStatuses(); err != nil {
 		return err
 	}
-	return s.remapNodeStatesProjection()
+	return nil
 }
 
 func (s *TaskStore) migrateRetiredTaskStatuses() error {
@@ -94,59 +93,6 @@ func (s *TaskStore) migrateRetiredNodeStatuses() error {
 	       updated_at = ?
 	   WHERE status IN ('queued', 'waiting_user')`, stamp); err != nil {
 		return fmt.Errorf("migrate retired node status queued/waiting_user: %w", err)
-	}
-	return nil
-}
-
-// remapNodeStatesProjection 把 runflows.node_states_json 里的退役值重映射为
-// pending。只扫仍然含退役值的行，重跑零成本。
-func (s *TaskStore) remapNodeStatesProjection() error {
-	rows, err := s.db.Query(`SELECT id, node_states_json FROM runflows
-	   WHERE node_states_json LIKE '%"queued"%' OR node_states_json LIKE '%"waiting_user"%' OR node_states_json LIKE '%"unknown"%'`)
-	if err != nil {
-		return fmt.Errorf("scan node_states projections: %w", err)
-	}
-	type projectionFix struct {
-		id     string
-		states map[string]string
-	}
-	var fixes []projectionFix
-	for rows.Next() {
-		var id, raw string
-		if err := rows.Scan(&id, &raw); err != nil {
-			rows.Close()
-			return err
-		}
-		var states map[string]string
-		if err := json.Unmarshal([]byte(raw), &states); err != nil {
-			continue // 坏 JSON 不是这次迁移的责任，留给运行路径处理
-		}
-		changed := false
-		for k, v := range states {
-			switch v {
-			case "queued", "waiting_user", "unknown":
-				states[k] = RunflowNodePending
-				changed = true
-			}
-		}
-		if changed {
-			fixes = append(fixes, projectionFix{id: id, states: states})
-		}
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return err
-	}
-	rows.Close()
-	stamp := s.now().UTC().Format(time.RFC3339Nano)
-	for _, f := range fixes {
-		out, err := json.Marshal(f.states)
-		if err != nil {
-			return err
-		}
-		if _, err := s.db.Exec(`UPDATE runflows SET node_states_json = ?, updated_at = ? WHERE id = ?`, string(out), stamp, f.id); err != nil {
-			return fmt.Errorf("remap node_states projection %s: %w", f.id, err)
-		}
 	}
 	return nil
 }

@@ -443,27 +443,6 @@ func listRunflowNodes(ctx context.Context, store interface {
 	return out, rows.Err()
 }
 
-func (s *TaskStore) UpsertRunflowNode(ctx context.Context, n RunflowNode) error {
-	input, err := marshalWorkflowJSON(n.Input)
-	if err != nil {
-		return err
-	}
-	output, err := marshalWorkflowJSON(n.Output)
-	if err != nil {
-		return err
-	}
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	started, finished := "", ""
-	if !n.StartedAt.IsZero() {
-		started = n.StartedAt.UTC().Format(time.RFC3339Nano)
-	}
-	if !n.FinishedAt.IsZero() {
-		finished = n.FinishedAt.UTC().Format(time.RFC3339Nano)
-	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO runflow_nodes(id,run_id,node_id,loop_path,iteration,agent,model,capability_basis,session_key,binding_version,execution_gen,status,pending_reason,input_json,output_json,started_at,finished_at,worktree_id,worktree_path,worktree_branch,not_before,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET agent=excluded.agent,model=excluded.model,capability_basis=excluded.capability_basis,session_key=excluded.session_key,status=excluded.status,pending_reason=excluded.pending_reason,input_json=excluded.input_json,output_json=excluded.output_json,started_at=excluded.started_at,finished_at=excluded.finished_at,worktree_id=excluded.worktree_id,worktree_path=excluded.worktree_path,worktree_branch=excluded.worktree_branch,not_before=excluded.not_before,updated_at=excluded.updated_at`, n.ID, n.RunID, n.NodeID, n.LoopPath, n.Iteration, n.Agent, n.Model, n.CapabilityBasis, n.SessionKey, n.BindingVersion, n.ExecutionGen, n.Status, n.PendingReason, input, output, started, finished, n.WorktreeID, n.WorktreePath, n.WorktreeBranch, n.NotBefore, now, now)
-	return err
-}
-
 // RunSessionKeys 列出这一轮 Run 绑定过的会话：Run 自己那条会话，加上各
 // RunflowNode 上绑定的会话（去重、丢弃空串）。用量差分只统计这些会话的账本行。
 func (s *TaskStore) RunSessionKeys(ctx context.Context, runID string) ([]string, error) {

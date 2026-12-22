@@ -329,7 +329,7 @@ func internalTransitionNode(ctx context.Context, store *TaskStore, run *Runflow,
 	}
 	n := workflowTopLevelNode(run, node)
 	if prior, ok := latestTopLevelRow(rows, node.ID); ok && run.NodeStates[node.ID] == RunflowNodePending {
-		if prior.Status == RunflowNodeSkipped || node.Kind == NodeKindCondition && (prior.Status == RunflowNodeSuccess || prior.Status == RunflowNodePending || prior.Status == RunflowNodeFail) {
+		if prior.Status == RunflowNodePending || prior.Status == RunflowNodeSkipped || node.Kind == NodeKindCondition && (prior.Status == RunflowNodeSuccess || prior.Status == RunflowNodePending || prior.Status == RunflowNodeFail) {
 			n.ID, n.ExecutionGen = prior.ID, prior.ExecutionGen+1
 			n.SessionKey, n.BindingVersion = prior.SessionKey, prior.BindingVersion
 		}
@@ -377,7 +377,8 @@ func (s *TaskStore) saveEditedRun(ctx context.Context, run *Runflow, old Workflo
 	}
 	for _, node := range run.Graph.Nodes {
 		n, ok := latest[node.ID]
-		if !ok || !changed[node.ID] || node.Kind != NodeKindAgent || !runflowEditReopenable(n) {
+		reactivated := n.Status == RunflowNodeSkipped && run.NodeStates[node.ID] == RunflowNodePending
+		if !ok || (!changed[node.ID] && !reactivated) || node.Kind != NodeKindAgent || !runflowEditReopenable(n) {
 			continue
 		}
 		if busy != nil && n.SessionKey != "" && busy(n.SessionKey) {

@@ -1,8 +1,9 @@
 package kanban
 
 import (
-	"context"
 	"encoding/json"
+	"context"
+
 	"errors"
 	"testing"
 	"time"
@@ -223,29 +224,13 @@ func TestStateMigrationMapsLegacyStates(t *testing.T) {
 	if lastError != "legacy fail reason" {
 		t.Errorf("task last_error = %q, want legacy reason preserved", lastError)
 	}
-	// 投影重映射：写入退役投影值后再迁移一次，必须全部归入 pending。
-	states := map[string]string{"mig-queued": "queued", "mig-waiting": "waiting_user", "mig-unknown": "unknown"}
-	statesJSON, err := json.Marshal(states)
+	gotRun, err := store.RunflowByID(t.Context(), run.ID)
 	if err != nil {
-		t.Fatalf("marshal states: %v", err)
+		t.Fatal(err)
 	}
-	if _, err := store.db.Exec(`UPDATE runflows SET node_states_json=? WHERE id=?`, string(statesJSON), run.ID); err != nil {
-		t.Fatalf("seed projection: %v", err)
-	}
-	if err := store.migrateTaskNodeStates(); err != nil {
-		t.Fatalf("second migrate: %v", err)
-	}
-	var projectionJSON string
-	if err := store.db.QueryRow(`SELECT node_states_json FROM runflows WHERE id=?`, run.ID).Scan(&projectionJSON); err != nil {
-		t.Fatalf("reload projection: %v", err)
-	}
-	var got map[string]string
-	if err := json.Unmarshal([]byte(projectionJSON), &got); err != nil {
-		t.Fatalf("unmarshal projection: %v", err)
-	}
-	for nodeID, status := range got {
-		if status != RunflowNodePending {
-			t.Errorf("projection %s = %q, want pending", nodeID, status)
+	for _, id := range []string{"mig-queued", "mig-waiting", "mig-unknown"} {
+		if gotRun.NodeStates[id] != RunflowNodePending {
+			t.Errorf("%s: %v", id, gotRun.NodeStates)
 		}
 	}
 	// 第二次迁移是幂等的：行与任务都保持收敛后的值。

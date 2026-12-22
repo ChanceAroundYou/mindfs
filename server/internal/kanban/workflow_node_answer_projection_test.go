@@ -20,7 +20,9 @@ func TestAnswerWaitingNodeReadsTheRowNotTheProjection(t *testing.T) {
 	if orig.Status != RunflowNodePending {
 		t.Fatalf("original status = %q, want waiting_user", orig.Status)
 	}
-	staleProjection(t, store, run.ID, map[string]string{"build": RunflowNodePending})
+	if current, err := store.RunflowByID(ctx, run.ID); err != nil || current.NodeStates["build"] != orig.Status {
+		t.Fatalf("fact mismatch: %v %v", current, err)
+	}
 
 	answered, created, err := svc.AnswerWaitingWorkflowNode(ctx, task.RootID, task.ID, orig.ID, "选 A", "act-stale")
 	if err != nil {
@@ -39,7 +41,9 @@ func TestAnswerWaitingNodeStillRejectsSupersededRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunflowNodeByKey: %v", err)
 	}
-	staleProjection(t, store, run.ID, map[string]string{"build": RunflowNodeCancelled})
+	if _, err := store.db.Exec(`UPDATE runflow_nodes SET status=? WHERE run_id=? AND node_id=?`, RunflowNodeCancelled, run.ID, "build"); err != nil {
+		t.Fatal(err)
+	}
 
 	_, _, err = svc.AnswerWaitingWorkflowNode(ctx, task.RootID, task.ID, orig.ID, "选 A", "act-superseded")
 	if !errors.Is(err, ErrWorkflowNodeAnswerNotActionable) {

@@ -94,21 +94,13 @@ func (s *TaskStore) DecideWorkflowHumanGate(ctx context.Context, run *Runflow, r
 	states[runflowNode.NodeID] = status
 	outputs := cloneWorkflowOutputMap(run.NodeOutputs)
 	outputs[runflowNode.NodeID] = output
-	statesJSON, err := marshalWorkflowJSON(states)
-	if err != nil {
-		return RunflowNode{}, false, err
-	}
-	outputsJSON, err := marshalWorkflowJSON(outputs)
-	if err != nil {
-		return RunflowNode{}, false, err
-	}
 	routesJSON, err := marshalWorkflowJSON(run.SelectedRoutes)
 	if err != nil {
 		return RunflowNode{}, false, err
 	}
 	updated, err := tx.ExecContext(ctx,
-		`UPDATE runflows SET revision=revision+1,node_states_json=?,node_outputs_json=?,selected_routes_json=?,updated_at=? WHERE id=? AND revision=?`,
-		statesJSON, outputsJSON, routesJSON, stamp, run.ID, run.Revision)
+		`UPDATE runflows SET revision=revision+1,selected_routes_json=?,updated_at=? WHERE id=? AND revision=?`,
+		routesJSON, stamp, run.ID, run.Revision)
 	if err != nil {
 		return RunflowNode{}, false, err
 	}
@@ -198,21 +190,13 @@ func (s *TaskStore) AutoApproveTerminalHumanGate(ctx context.Context, run *Runfl
 	states[runflowNode.NodeID] = RunflowNodeSuccess
 	outputs := cloneWorkflowOutputMap(run.NodeOutputs)
 	outputs[runflowNode.NodeID] = output
-	statesJSON, err := marshalWorkflowJSON(states)
-	if err != nil {
-		return RunflowNode{}, false, err
-	}
-	outputsJSON, err := marshalWorkflowJSON(outputs)
-	if err != nil {
-		return RunflowNode{}, false, err
-	}
 	routesJSON, err := marshalWorkflowJSON(run.SelectedRoutes)
 	if err != nil {
 		return RunflowNode{}, false, err
 	}
 	updated, err := tx.ExecContext(ctx,
-		`UPDATE runflows SET revision=revision+1,node_states_json=?,node_outputs_json=?,selected_routes_json=?,updated_at=? WHERE id=? AND revision=?`,
-		statesJSON, outputsJSON, routesJSON, stamp, run.ID, run.Revision)
+		`UPDATE runflows SET revision=revision+1,selected_routes_json=?,updated_at=? WHERE id=? AND revision=?`,
+		routesJSON, stamp, run.ID, run.Revision)
 	if err != nil {
 		return RunflowNode{}, false, err
 	}

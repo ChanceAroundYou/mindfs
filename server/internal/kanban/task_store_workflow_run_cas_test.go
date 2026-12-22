@@ -31,7 +31,7 @@ func (failingExec) ExecContext(ctx context.Context, query string, args ...any) (
 func TestUpdateRunflowRowTreatsZeroRowsAsConflict(t *testing.T) {
 	store := &TaskStore{}
 	run := &Runflow{ID: "run-cas", Revision: 3}
-	err := store.updateRunflowRow(context.Background(), zeroRowsExec{}, run, "2026-12-18T00:00:00Z", "", "", "", "", "", "")
+	err := store.updateRunflowRow(context.Background(), zeroRowsExec{}, run, "2026-12-18T00:00:00Z", "", "", "", "")
 	if !errors.Is(err, ErrRunConflict) {
 		t.Fatalf("err = %v, want ErrRunConflict", err)
 	}
@@ -40,7 +40,7 @@ func TestUpdateRunflowRowTreatsZeroRowsAsConflict(t *testing.T) {
 func TestUpdateRunflowRowPropagatesExecError(t *testing.T) {
 	store := &TaskStore{}
 	run := &Runflow{ID: "run-cas", Revision: 3}
-	err := store.updateRunflowRow(context.Background(), failingExec{}, run, "2026-12-18T00:00:00Z", "", "", "", "", "", "")
+	err := store.updateRunflowRow(context.Background(), failingExec{}, run, "2026-12-18T00:00:00Z", "", "", "", "")
 	if err == nil || err.Error() != "boom" {
 		t.Fatalf("err = %v, want the exec error", err)
 	}

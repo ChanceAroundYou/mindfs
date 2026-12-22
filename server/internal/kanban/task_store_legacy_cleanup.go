@@ -2,8 +2,6 @@ package kanban
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -79,14 +77,9 @@ func (s *TaskStore) SettleLegacyImportRun(ctx context.Context, runID string, fin
 		return nil, err
 	}
 	// 先只读判一次：绝大多数历史任务没有可收尾的东西，不该为它们各开一个写事务。
-	needsProjection, err := s.legacyImportProjectionOpen(ctx, runID)
-	if err != nil {
-		return nil, err
-	}
-	if len(openNodes) == 0 && !needsProjection {
+	if len(openNodes) == 0 {
 		return nil, nil
 	}
-
 	now := finishedAt.UTC()
 	if now.IsZero() {
 		now = time.Now().UTC()
@@ -107,52 +100,15 @@ func (s *TaskStore) SettleLegacyImportRun(ctx context.Context, runID string, fin
 		}
 	}
 
-	var revision int
-	var statesJSON string
-	if err := tx.QueryRowContext(ctx, `SELECT revision, node_states_json FROM runflows WHERE id = ?`, runID).
-		Scan(&revision, &statesJSON); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrRunflowNotFound
-		}
+	if _, err := tx.ExecContext(ctx, `UPDATE runflows SET revision=revision+1,updated_at=? WHERE id=?`, stamp, runID); err != nil {
 		return nil, err
 	}
-	states := map[string]string{}
-	if strings.TrimSpace(statesJSON) != "" {
-		if err := json.Unmarshal([]byte(statesJSON), &states); err != nil {
-			return nil, err
-		}
-	}
-	frozen := []string{}
-	for nodeID, state := range states {
-		if workflowNodeStateTerminal(state) {
-			continue
-		}
-		states[nodeID] = RunflowNodeCancelled
-		frozen = append(frozen, nodeID)
-	}
-	if len(frozen) > 0 {
-		encoded, err := marshalWorkflowJSON(states)
-		if err != nil {
-			return nil, err
-		}
-		res, err := tx.ExecContext(ctx,
-			`UPDATE runflows SET revision = revision + 1, node_states_json = ?, updated_at = ? WHERE id = ? AND revision = ?`,
-			encoded, stamp, runID, revision)
-		if err != nil {
-			return nil, err
-		}
-		if affected, err := res.RowsAffected(); err == nil && affected == 0 {
-			return nil, ErrRunConflict
-		}
-	}
-
-	if len(openNodes) > 0 || len(frozen) > 0 {
+	{
 		if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
 			RunID: runID, Type: WorkflowEventNodeCancelled,
 			Payload: map[string]any{
 				"reason":              "legacy_import_leftover",
 				"cancelled_node_runs": openNodes,
-				"frozen_projection":   frozen,
 			},
 			CreatedAt: now,
 		}); err != nil {
@@ -163,27 +119,4 @@ func (s *TaskStore) SettleLegacyImportRun(ctx context.Context, runID string, fin
 		return nil, err
 	}
 	return openNodes, nil
-}
-
-// legacyImportProjectionOpen 报这条 Run 的投影里是否还有非终态节点。
-func (s *TaskStore) legacyImportProjectionOpen(ctx context.Context, runID string) (bool, error) {
-	var statesJSON string
-	if err := s.db.QueryRowContext(ctx, `SELECT node_states_json FROM runflows WHERE id = ?`, runID).Scan(&statesJSON); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return false, ErrRunflowNotFound
-		}
-		return false, err
-	}
-	states := map[string]string{}
-	if strings.TrimSpace(statesJSON) != "" {
-		if err := json.Unmarshal([]byte(statesJSON), &states); err != nil {
-			return false, err
-		}
-	}
-	for _, state := range states {
-		if !workflowNodeStateTerminal(state) {
-			return true, nil
-		}
-	}
-	return false, nil
 }

@@ -335,7 +335,7 @@ func workflowUsageSummary(ctx context.Context, store *TaskStore, rootID, workflo
 		return summary
 	}
 	rows, err := store.db.QueryContext(ctx,
-		`SELECT r.id,r.task_id,r.graph_json,r.node_states_json,r.node_outputs_json,r.selected_routes_json,r.loop_state_json,r.loop_exit_expr_json,r.updated_at,r.version,r.workflow_id
+		`SELECT r.id,r.task_id,r.graph_json,`+strings.ReplaceAll(nodeFactColumns, "runflows.id", "r.id")+`,r.selected_routes_json,r.loop_state_json,r.loop_exit_expr_json,r.updated_at,r.version,r.workflow_id
 		   FROM runflows r JOIN tasks t ON t.id=r.task_id
 		  WHERE t.root_id=? AND (r.workflow_id=? OR r.version LIKE ? OR r.version LIKE ?)
 		  ORDER BY r.updated_at DESC, r.rowid DESC`, rootID, workflowID, workflowID+":%", workflowID+"/%")

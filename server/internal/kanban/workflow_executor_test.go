@@ -263,7 +263,9 @@ func TestRouterExplicitResumeOfExternalWait(t *testing.T) {
 	waitRuntimeIdle(t, f.svc, f.root.ID, "task-1")
 	rows, err := f.store.ListRunflowNodes(ctx, run.ID)
 	must(t, err, "rows")
-	if len(rows) != 1 || rows[0].ExecutionGen != 1 || len(runner.execs) != 1 || runner.execs[0].RunflowNode.ID != "nr-1" || runner.execs[0].BoundSessionKey != "wf-attempt-session" {
+	resumed, err := f.store.RunflowNodeByID(ctx, "nr-1")
+	must(t, err, "resumed row")
+	if len(rows) != 3 || resumed.ExecutionGen != 1 || len(runner.execs) != 1 || runner.execs[0].RunflowNode.ID != "nr-1" || runner.execs[0].BoundSessionKey != "wf-attempt-session" {
 		t.Fatalf("rows=%d execs=%d", len(rows), len(runner.execs))
 	}
 }

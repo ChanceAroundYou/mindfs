@@ -191,7 +191,6 @@ func migrateTaskSchema(db *sql.DB, retireOutbox bool) error {
 	return store.migrateSchema()
 }
 
-
 func (s *TaskStore) migrateSchema() error {
 	if err := ensureSchemaMigrations(s.db); err != nil {
 		return err
@@ -404,6 +403,9 @@ func (s *TaskStore) migrateSchema() error {
 	// 状态收敛迁移放最后：runflow_nodes/runflows 表与 pending_reason 列此时
 	// 都已就绪，且每次启动幂等重跑。实现见 task_store_state_migration.go。
 	// drill 模式（keepLegacyOutbox）跳过：演练的职责是分类报告，不是改写存量。
+	if err := s.migrateRunflowProjections(); err != nil {
+		return err
+	}
 	return s.migrateTaskNodeStates()
 }
 

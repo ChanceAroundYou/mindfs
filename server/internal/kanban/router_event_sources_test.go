@@ -462,7 +462,7 @@ func TestRouterEventRunflowNodeForSessionSkipsRunSharedSession(t *testing.T) {
 func TestRouterEventSourcesBatchedFailures(t *testing.T) {
 	f := newRouterEventFixture(t)
 	now := time.Now().UTC()
-	run := f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeFail, "agent-2": RunflowNodeFail})
+	run := f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodePending, "agent-2": RunflowNodePending})
 	f.markOwned(t, "task-1", run.ID, "decision-1")
 	f.setTaskStatus(t, "task-1", StatusPending)
 	for _, id := range []string{"agent-1", "agent-2"} {

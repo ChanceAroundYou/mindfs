@@ -319,7 +319,7 @@ func TestRunflowtimePauseInterruptsInFlightAndResumeRetries(t *testing.T) {
 	if pausedRow.Status != RunflowNodeCancelled {
 		t.Fatalf("node a status = %q, want cancelled after pause", pausedRow.Status)
 	}
-	if _, err := store.RunflowNodeByKey(ctx, run.ID, "b", "", 0); err == nil {
+	if b, err := store.RunflowNodeByKey(ctx, run.ID, "b", "", 0); err != nil || b.Status != RunflowNodeCancelled || b.SessionKey != "" || !b.StartedAt.IsZero() {
 		t.Fatal("node b was claimed after pause; pause must block new claims")
 	}
 
@@ -402,7 +402,7 @@ func TestRunflowtimeCancelIsBoundedAndPreservesWorktree(t *testing.T) {
 	if nr.Status != RunflowNodeCancelled {
 		t.Fatalf("node a status = %q, want cancelled", nr.Status)
 	}
-	if _, err := store.RunflowNodeByKey(ctx, run.ID, "b", "", 0); err == nil {
+	if b, err := store.RunflowNodeByKey(ctx, run.ID, "b", "", 0); err != nil || b.Status != RunflowNodeCancelled || b.SessionKey != "" || !b.StartedAt.IsZero() {
 		t.Fatal("node b was claimed after cancel")
 	}
 	after, err := store.GetTask(ctx, task.ID)

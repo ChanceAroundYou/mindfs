@@ -61,14 +61,6 @@ func (s *TaskStore) CreateRunflowAndSetEngine(ctx context.Context, run *Runflow)
 	if err != nil {
 		return err
 	}
-	states, err := marshalWorkflowJSON(run.NodeStates)
-	if err != nil {
-		return err
-	}
-	outputs, err := marshalWorkflowJSON(run.NodeOutputs)
-	if err != nil {
-		return err
-	}
 	routes, err := marshalWorkflowJSON(run.SelectedRoutes)
 	if err != nil {
 		return err
@@ -90,7 +82,7 @@ func (s *TaskStore) CreateRunflowAndSetEngine(ctx context.Context, run *Runflow)
 	// 先写 Run 行取得写锁，再读引擎绑定：并发启动时后到事务在此排队，
 	// 直到先到者提交，绑定检查才能看到对方的 Run——「每任务至多一个活跃
 	// Runflow」因此是事务性保证，而不只是检查后写入。检查失败时回滚丢弃本行。
-	_, err = tx.ExecContext(ctx, `INSERT INTO runflows(id,task_id,version,revision,graph_json,node_states_json,node_outputs_json,selected_routes_json,loop_state_json,loop_exit_expr_json,created_at,updated_at,integration_branch,triggered_by,activity_id,session_key,holds_used,graph_hash,workflow_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, run.ID, run.TaskID, run.Version, run.Revision, graph, states, outputs, routes, loops, exits, now, now, strings.TrimSpace(run.IntegrationBranch), strings.TrimSpace(run.TriggeredBy), strings.TrimSpace(run.ActivityID), strings.TrimSpace(run.SessionKey), run.HoldsUsed, run.GraphHash, strings.TrimSpace(run.WorkflowID))
+	_, err = tx.ExecContext(ctx, `INSERT INTO runflows(id,task_id,version,revision,graph_json,selected_routes_json,loop_state_json,loop_exit_expr_json,created_at,updated_at,integration_branch,triggered_by,activity_id,session_key,holds_used,graph_hash,workflow_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, run.ID, run.TaskID, run.Version, run.Revision, graph, routes, loops, exits, now, now, strings.TrimSpace(run.IntegrationBranch), strings.TrimSpace(run.TriggeredBy), strings.TrimSpace(run.ActivityID), strings.TrimSpace(run.SessionKey), run.HoldsUsed, run.GraphHash, strings.TrimSpace(run.WorkflowID))
 	if err != nil {
 		return err
 	}
@@ -117,10 +109,13 @@ func (s *TaskStore) CreateRunflowAndSetEngine(ctx context.Context, run *Runflow)
 	if err != nil {
 		return err
 	}
+	if err := saveNodeFacts(ctx, tx, run, now); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
-const runflowColumns = `id,task_id,version,revision,graph_json,node_states_json,node_outputs_json,selected_routes_json,loop_state_json,loop_exit_expr_json,created_at,updated_at,integration_branch,triggered_by,activity_id,session_key,holds_used,graph_hash,workflow_id`
+const runflowColumns = `id,task_id,version,revision,graph_json,` + nodeFactColumns + `,selected_routes_json,loop_state_json,loop_exit_expr_json,created_at,updated_at,integration_branch,triggered_by,activity_id,session_key,holds_used,graph_hash,workflow_id`
 
 func scanRunflow(row interface{ Scan(...any) error }) (*Runflow, error) {
 	var r Runflow
@@ -156,6 +151,7 @@ func scanRunflow(row interface{ Scan(...any) error }) (*Runflow, error) {
 	}
 	r.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
 	r.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updated)
+	r.snapshotFacts()
 	return &r, nil
 }
 

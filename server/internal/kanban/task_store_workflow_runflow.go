@@ -65,14 +65,6 @@ func (s *TaskStore) saveRunflowTx(ctx context.Context, tx *sql.Tx, run *Runflow)
 	if err != nil {
 		return err
 	}
-	states, err := marshalWorkflowJSON(run.NodeStates)
-	if err != nil {
-		return err
-	}
-	outputs, err := marshalWorkflowJSON(run.NodeOutputs)
-	if err != nil {
-		return err
-	}
 	routes, err := marshalWorkflowJSON(run.SelectedRoutes)
 	if err != nil {
 		return err
@@ -103,7 +95,10 @@ func (s *TaskStore) saveRunflowTx(ctx context.Context, tx *sql.Tx, run *Runflow)
 	}
 	now := time.Now().UTC()
 	run.GraphHash = WorkflowGraphHash(run.Graph)
-	if err := s.updateRunflowRow(ctx, tx, run, now.Format(time.RFC3339Nano), graph, states, outputs, routes, loops, exits); err != nil {
+	if err := s.updateRunflowRow(ctx, tx, run, now.Format(time.RFC3339Nano), graph, routes, loops, exits); err != nil {
+		return err
+	}
+	if err := saveNodeFacts(ctx, tx, run, now.Format(time.RFC3339Nano)); err != nil {
 		return err
 	}
 	run.Revision++
@@ -119,8 +114,8 @@ type sqlExec interface {
 // updateRunflowRow 执行 CAS UPDATE 并检查行数。SELECT 预检与 UPDATE 不是原子
 // 的：并发写者可能在两者之间推进 revision。SQLite WAL 下这通常表现为 BUSY 错误，
 // 但其他驱动可能静默返回 0 行 —— 一律按冲突处理，绝不让陈旧 revision 悄悄写入。
-func (s *TaskStore) updateRunflowRow(ctx context.Context, ex sqlExec, run *Runflow, nowStr, graph, states, outputs, routes, loops, exits string) error {
-	res, err := ex.ExecContext(ctx, `UPDATE runflows SET revision=revision+1,graph_json=?,graph_hash=?,node_states_json=?,node_outputs_json=?,selected_routes_json=?,loop_state_json=?,loop_exit_expr_json=?,updated_at=? WHERE id=? AND revision=?`, graph, run.GraphHash, states, outputs, routes, loops, exits, nowStr, run.ID, run.Revision)
+func (s *TaskStore) updateRunflowRow(ctx context.Context, ex sqlExec, run *Runflow, nowStr, graph, routes, loops, exits string) error {
+	res, err := ex.ExecContext(ctx, `UPDATE runflows SET revision=revision+1,graph_json=?,graph_hash=?,selected_routes_json=?,loop_state_json=?,loop_exit_expr_json=?,updated_at=? WHERE id=? AND revision=?`, graph, run.GraphHash, routes, loops, exits, nowStr, run.ID, run.Revision)
 	if err != nil {
 		return err
 	}

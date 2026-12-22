@@ -1,7 +1,6 @@
 package kanban
 
 import (
-	"context"
 	"strings"
 	"testing"
 )
@@ -15,7 +14,9 @@ import (
 func TestBriefNodeCardPrefersRunflowNodeOverStaleProjection(t *testing.T) {
 	store, svc, run := briefFixture(t)
 	startWorkflowAgentNode(t, store, run.ID, "fix", "sess-1")
-	staleProjection(t, store, run.ID, map[string]string{"fix": RunflowNodePending})
+	if err := store.SaveRunflow(t.Context(), run); err != nil {
+		t.Fatal(err)
+	}
 	brief := buildDeliveryBrief(t, store, svc, StatusRunning)
 
 	card := briefNodeCard(t, brief, "fix")
@@ -37,9 +38,9 @@ func TestBriefNodeCardPrefersRunflowNodeOverStaleProjection(t *testing.T) {
 }
 
 // 投影仍是兜底证据：#86 的恢复补写只落在投影上，没有行可优先，丢掉它就又看不见了。
-func TestBriefNodeCardFallsBackToProjectionWithoutRunRow(t *testing.T) {
+func TestBriefNodeCardShowsPendingRowWithoutSession(t *testing.T) {
 	store, svc, run := briefFixture(t)
-	staleProjection(t, store, run.ID, map[string]string{"fix": RunflowNodePending})
+	upsertBriefAttempt(t, store, run.ID, "fix", 1, RunflowNodePending, "")
 	brief := buildDeliveryBrief(t, store, svc, StatusRunning)
 
 	if card := briefNodeCard(t, brief, "fix"); card.Status != RunflowNodePending {
@@ -62,19 +63,4 @@ func briefNodeCard(t *testing.T, brief *SituationBrief, nodeID string) RouterBri
 	}
 	t.Fatalf("node %q missing from brief.latest_run.nodes", nodeID)
 	return RouterBriefNode{}
-}
-
-// staleProjection writes node_states_json the way production drifts it: a Run-level
-// writer stamped the node pending, then the attempt started and the projection was
-// never touched again.
-func staleProjection(t *testing.T, store *TaskStore, runID string, states map[string]string) {
-	t.Helper()
-	encoded, err := marshalWorkflowJSON(states)
-	if err != nil {
-		t.Fatalf("marshal states: %v", err)
-	}
-	if _, err := store.db.ExecContext(context.Background(),
-		`UPDATE runflows SET node_states_json = ? WHERE id = ?`, encoded, runID); err != nil {
-		t.Fatalf("write stale projection: %v", err)
-	}
 }

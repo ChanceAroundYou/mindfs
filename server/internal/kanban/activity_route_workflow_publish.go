@@ -51,6 +51,9 @@ func (s *ActivityService) applyRouteSaveWorkflow(ctx context.Context, decision *
 						if row.LoopPath != "" {
 							continue
 						}
+						if row.Agent == "" && row.Model == "" {
+							continue
+						}
 						if _, ok := latest[row.NodeID]; !ok {
 							latest[row.NodeID] = WorkflowPublishSourceNode{NodeID: row.NodeID, Agent: row.Agent, Model: row.Model}
 						}
