@@ -5,9 +5,8 @@ import { SessionTypeIcon } from "../common/SessionTypeIcon";
 import { RunGroupView } from "./RunGroupView";
 import { RunTimeline } from "./RunTimeline";
 import { isRunGroupExpanded, runHistoryGroups } from "./runTimelineModel";
-import { useRunViewEntry } from "./useRunViewEntry";
+import { applyRunViewNodeSessionOperation, useRunViewEntry } from "./useRunViewEntry";
 import { useWorkflowRunEditorLauncher } from "./WorkflowRunEditorContext";
-import { applyWorkflowNodeSessionOperation } from "../../services/task/runView";
 import type { WorkflowNodeSessionOperation } from "../../shared/taskComments";
 
 // 执行详情面板：由 TaskInspectEntries 的胶囊按钮展开，本身不再画按钮。
@@ -56,7 +55,7 @@ export function RunViewEntry({
     sessionKey?: string,
     reason?: string,
   ) => {
-    await applyWorkflowNodeSessionOperation(rootId, taskId, nodeID, nodeId, operation, sessionKey, reason);
+    await applyRunViewNodeSessionOperation(rootId, taskId, nodeId, nodeID, operation, sessionKey, reason);
     setNodeOpsNonce((n) => n + 1);
   };
   // 看板内才有 launcher；看板外（理论到不了）不渲染 run 编辑入口。

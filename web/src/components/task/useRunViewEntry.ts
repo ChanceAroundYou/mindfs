@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { fetchTaskEngine, fetchWorkflowNodeRuns } from "../../services/task/runView";
-import type { WorkflowRunNodeRuns } from "../../shared/taskComments";
+import { applyWorkflowNodeSessionOperation, fetchTaskEngine, fetchWorkflowNodeRuns } from "../../services/task/runView";
+import type { WorkflowNodeSessionOperation, WorkflowRunNodeRuns } from "../../shared/taskComments";
 
 // 运行视图入口的取数逻辑（.ts，允许 import services —— 视图 .tsx 不允许）。
 //
@@ -9,6 +9,18 @@ import type { WorkflowRunNodeRuns } from "../../shared/taskComments";
 //
 // 这里只取数：审批与提问统一走任务详情的 pending_asks（useTaskPendingAsks），
 // 运行视图不再持有任何决定入口。
+export async function applyRunViewNodeSessionOperation(
+  rootId: string,
+  taskId: string,
+  sourceNodeId: string | undefined,
+  nodeID: string,
+  operation: WorkflowNodeSessionOperation,
+  sessionKey?: string,
+  reason?: string,
+): Promise<void> {
+  await applyWorkflowNodeSessionOperation(rootId, taskId, nodeID, sourceNodeId, operation, sessionKey, reason);
+}
+
 export type RunViewState = {
   runId: string;
   /** 引擎探测是否已有结论：false 时入口不该抢先渲染「直连节点」。 */
