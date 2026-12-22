@@ -105,8 +105,8 @@ assert.match(
 // 同日晚些「开始 / 终止」随卡片与详情统一回到 header）。
 assert.equal(
   (panel.match(/catch \(error\) \{ fail\(error\); \}/g) || []).length,
-  9,
-  "start / terminate / finishWorktree / complete / pause-resume / reopen / delete / cancel / archive 九个 catch 统一走 fail()",
+  8,
+  "start / terminate / finishWorktree / complete / reopen / delete / cancel / archive 八个 catch 统一走 fail()",
 );
 
 // —— 接线：面板 → 看板 ——
