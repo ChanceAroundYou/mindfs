@@ -41,7 +41,7 @@ func briefNodeActions(node WorkflowNode, status, pendingReason string, unverifie
 		if node.Kind == NodeKindHumanGate {
 			return []string{"cancel_node"}
 		}
-		return []string{"cancel_node", "interrupt_node", "send_to_node"}
+		return []string{"cancel_node", "interrupt_node", "send_to_node", "update_node", "set_node_session"}
 	case RunflowNodeFail:
 		// 失败可能是误判（环境抖动、依赖没装），也可能是真失败：Router 读过会话后
 		// 重排（resume_node）或改档换会话再跑。定结论只来自真实执行。

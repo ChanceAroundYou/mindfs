@@ -134,23 +134,24 @@ func (e *routerToolEnv) setNodeSessionTool() RouterToolSpec {
 		Name:   "router_set_node_session",
 		Object: RouterToolNode,
 		Action: "set_node_session",
-		Description: "两种用法二选一。绑定改档：给 node_id + session_key，把一个已有、且属于本任务的会话" +
-			"绑定到失败/结果未定节点的最新一次尝试上（例如节点会话已死、但任务主会话还活着时对齐回去）；" +
-			"只换绑定，不会自动续跑，已成功收尾、正在运行的节点不能绑。" +
+		Description: "两种用法二选一。会话管理：给 node_id + operation（默认 bind；unbind 解绑；" +
+			"new_session 创建并绑定新会话；restore_history 恢复指定历史会话）。bind/restore_history 另需同任务已有的 session_key；" +
+			"正在运行的节点会先做有界中断，再前移 binding_version，旧会话的迟到结果会被拒绝。" +
 			"搬目录：给 session_key + target_path（留空表示项目主 checkout），会关闭该会话当前 agent pool" +
-			"并切换工作目录/转录，正在回复时会被拒绝；此时不要给 node_id。" +
-			"session_key 只能传本任务已有的会话（先用 router_inspect_runflow / router_read_node_session 确认）。",
+			"并切换工作目录/转录，正在回复时会被拒绝；此时不要给 node_id。",
 		Class: RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
-			"node_id":     map[string]any{"type": "string", "description": "绑定改档时必填；搬目录分支不给"},
-			"session_key": map[string]any{"type": "string", "minLength": 1, "description": "要绑定 / 要搬的那条会话；两种用法都必填"},
+			"node_id":     map[string]any{"type": "string", "description": "会话管理时必填；搬目录分支不给"},
+			"session_key": map[string]any{"type": "string", "minLength": 1, "description": "bind/restore_history/repoint 的目标会话"},
+			"operation":   map[string]any{"type": "string", "enum": []string{SessionOpBind, SessionOpUnbind, SessionOpNew, SessionOpRestore}, "description": "默认 bind"},
 			"target_path": map[string]any{"type": "string", "description": "搬目录用；留空表示项目主 checkout。给了这个字段就进搬目录分支"},
 			"reason":      map[string]any{"type": "string", "description": "可选；写进账本的原因"},
-		}, []string{"session_key"}),
+		}, nil),
 		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			var args struct {
 				NodeID     string  `json:"node_id"`
 				SessionKey string  `json:"session_key"`
+				Operation  string  `json:"operation"`
 				TargetPath *string `json:"target_path"`
 				Reason     string  `json:"reason"`
 			}
@@ -161,8 +162,21 @@ func (e *routerToolEnv) setNodeSessionTool() RouterToolSpec {
 			}
 			nodeID := strings.TrimSpace(args.NodeID)
 			sessionKey := strings.TrimSpace(args.SessionKey)
-			if sessionKey == "" {
-				return "", fmt.Errorf("session_key required")
+			operation, err := normalizeNodeSessionOperation(args.Operation)
+			if err != nil {
+				return "", err
+			}
+			if args.TargetPath != nil {
+				if operation != SessionOpBind {
+					return "", fmt.Errorf("operation 只用于节点会话管理，不能与 target_path 同时给")
+				}
+				if sessionKey == "" {
+					return "", fmt.Errorf("session_key required")
+				}
+			} else if operation == SessionOpBind || operation == SessionOpRestore {
+				if sessionKey == "" {
+					return "", fmt.Errorf("session_key required")
+				}
 			}
 			if args.TargetPath != nil {
 				// 搬目录分支（原 repoint_node_session）：target_path 可空 = 项目
@@ -202,10 +216,11 @@ func (e *routerToolEnv) setNodeSessionTool() RouterToolSpec {
 				return "", err
 			}
 			return e.record(RouterAction{
-				Kind:            RouterActionSetNodeSession,
-				NodeID:          card.NodeID,
-				BoundSessionKey: sessionKey,
-				Reason:          strings.TrimSpace(args.Reason),
+				Kind:             RouterActionSetNodeSession,
+				NodeID:           card.NodeID,
+				BoundSessionKey:  sessionKey,
+				SessionOperation: operation,
+				Reason:           strings.TrimSpace(args.Reason),
 			})
 		},
 	}

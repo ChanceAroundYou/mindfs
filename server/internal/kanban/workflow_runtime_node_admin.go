@@ -50,16 +50,18 @@ func (s *Service) SetWorkflowNodeModelForRouter(ctx context.Context, rootID, tas
 	if err != nil {
 		return err
 	}
-	if runflowNodeInFlight(rows, nodeID) {
-		return fmt.Errorf("%w: 节点 %s 正在运行，运行中不切换", ErrRunflowNodeNotActionable, nodeID)
-	}
-	profile := run.Graph.AgentProfileFor(node)
 	if latest, ok := latestTopLevelRow(rows, nodeID); ok && strings.TrimSpace(latest.CapabilityBasis) != "" {
-		profile = workflowFrozenNodeProfile(profile, latest)
-	}
-	profile.Model = model
-	if err := validateWorkflowNodeModel(profile, "", nodeID); err != nil {
-		return fmt.Errorf("%w: %v", ErrRunflowNodeNotActionable, err)
+		profile := workflowFrozenNodeProfile(run.Graph.AgentProfileFor(node), latest)
+		profile.Model = model
+		if err := validateWorkflowNodeModel(profile, "", nodeID); err != nil {
+			return fmt.Errorf("%w: %v", ErrRunflowNodeNotActionable, err)
+		}
+	} else {
+		profile := run.Graph.AgentProfileFor(node)
+		profile.Model = model
+		if err := validateWorkflowNodeModel(profile, "", nodeID); err != nil {
+			return fmt.Errorf("%w: %v", ErrRunflowNodeNotActionable, err)
+		}
 	}
 	for attempt := 0; attempt < 5; attempt++ {
 		setGraphNodeParam(&run.Graph, nodeID, "model", model)

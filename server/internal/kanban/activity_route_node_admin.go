@@ -49,20 +49,50 @@ func (s *ActivityService) applyRouteSetNodeModel(ctx context.Context, decision *
 		"已把节点「"+nodeID+"」的模型档改为 "+model+"，下一次重跑生效。")
 }
 
+// ActivityNodeSessionOperator is the explicit session-management extension:
+// bind, unbind, create+bind, or restore a historical session.
+type ActivityNodeSessionOperator interface {
+	ApplyWorkflowNodeSessionOperationForRouter(ctx context.Context, rootID, taskID, nodeID, operation, sessionKey, reason string) error
+}
+
 func (s *ActivityService) applyRouteSetNodeSession(ctx context.Context, decision *RouterDecision, task Task, action RouterAction) error {
 	if s.nodeAdmin == nil {
 		return errors.New("set_node_session is not available: node admin not configured")
 	}
 	nodeID := strings.TrimSpace(action.NodeID)
 	sessionKey := strings.TrimSpace(action.BoundSessionKey)
-	if nodeID == "" || sessionKey == "" {
-		return errors.New("set_node_session: node_id and session_key required")
-	}
-	if err := s.nodeAdmin.SetWorkflowNodeSessionForRouter(ctx, task.RootID, decision.TaskID, nodeID, sessionKey, action.Reason); err != nil {
+	operation, err := normalizeNodeSessionOperation(action.SessionOperation)
+	if err != nil {
 		return err
 	}
-	return s.recordNodeAdminNote(ctx, decision, task, "route-bind-session:"+decision.ID+":"+strconv.Itoa(action.Seq),
-		"已把节点「"+nodeID+"」的最新一次尝试绑到会话 "+sessionKey+"；绑定本身不续跑，需要继续时再决定重试。")
+	if nodeID == "" {
+		return errors.New("set_node_session: node_id required")
+	}
+	if (operation == SessionOpBind || operation == SessionOpRestore) && sessionKey == "" {
+		return errors.New("set_node_session: session_key required")
+	}
+	operator, extended := s.nodeAdmin.(ActivityNodeSessionOperator)
+	if !extended && operation != SessionOpBind {
+		return fmt.Errorf("set_node_session: operation %s is not available", operation)
+	}
+	if extended {
+		err = operator.ApplyWorkflowNodeSessionOperationForRouter(ctx, task.RootID, decision.TaskID, nodeID, operation, sessionKey, action.Reason)
+	} else {
+		err = s.nodeAdmin.SetWorkflowNodeSessionForRouter(ctx, task.RootID, decision.TaskID, nodeID, sessionKey, action.Reason)
+	}
+	if err != nil {
+		return err
+	}
+	note := "已把节点「" + nodeID + "」的最新一次尝试绑到会话 " + sessionKey + "；绑定本身不续跑，需要继续时再决定重试。"
+	switch operation {
+	case SessionOpUnbind:
+		note = "已解绑节点「" + nodeID + "」的当前会话；之后继续执行必须显式新建或指定会话。"
+	case SessionOpNew:
+		note = "已为节点「" + nodeID + "」新建并绑定会话 " + sessionKey + "；旧会话的迟到结果会被拒绝。"
+	case SessionOpRestore:
+		note = "已把节点「" + nodeID + "」恢复到历史会话 " + sessionKey + "；绑定本身不续跑。"
+	}
+	return s.recordNodeAdminNote(ctx, decision, task, "route-bind-session:"+decision.ID+":"+strconv.Itoa(action.Seq), note)
 }
 
 func (s *ActivityService) applyRouteSkipNode(ctx context.Context, decision *RouterDecision, task Task, action RouterAction) error {

@@ -71,18 +71,22 @@ func TestRouterUpdateNodeToolRecordsAndValidates(t *testing.T) {
 	}
 }
 
-// 运行中不切换：节点行还在跑时，改档在工具层就要被拒，并且说清楚为什么。
-func TestRouterUpdateNodeRejectsRunningNode(t *testing.T) {
+// 运行中只改 agent/model 配置允许直接提交（计划 §9.2）：下一 attempt 生效，
+// 不打断当前回合，也不改动正在跑的行。
+func TestRouterUpdateNodeAllowsRunningNodeModelChange(t *testing.T) {
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-model-run", "run-model-run", twoAgentGraph())
 	startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
 	env := nodeAdminToolEnv(t, store, run.TaskID)
 	tool := toolByName(t, env, "router_update_node")
-	_, err := tool.Handler(context.Background(), json.RawMessage(`{"node_id":"execute","model":"sonnet"}`))
-	if err == nil || !strings.Contains(err.Error(), "运行中") {
-		t.Fatalf("err = %v, want a running-node refusal", err)
+	out, err := tool.Handler(context.Background(), json.RawMessage(`{"node_id":"execute","model":"sonnet"}`))
+	if err != nil {
+		t.Fatalf("running node model update refused: %v", err)
 	}
-	if got := len(env.collector.snapshot()); got != 0 {
-		t.Fatalf("recorded %d actions on a refused call", got)
+	if !strings.Contains(out, `"kind":"set_node_model"`) {
+		t.Fatalf("output = %q, want recorded set_node_model", out)
+	}
+	if got := len(env.collector.snapshot()); got != 1 {
+		t.Fatalf("recorded %d actions, want 1", got)
 	}
 }
 
@@ -144,13 +148,27 @@ func TestSetWorkflowNodeModelForRouterRejectsTheWrongHarnessModel(t *testing.T) 
 	}
 }
 
-func TestSetWorkflowNodeModelForRouterRejectsRunningNode(t *testing.T) {
+func TestSetWorkflowNodeModelForRouterAllowsRunningNode(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, "task-model-svc-run", "run-model-svc-run", twoAgentGraph())
-	startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
-	err := svc.SetWorkflowNodeModelForRouter(ctx, root.ID, run.TaskID, "execute", "sonnet", "")
-	if err == nil || !strings.Contains(err.Error(), "运行中") {
-		t.Fatalf("err = %v, want a running-node refusal", err)
+	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
+	if err := svc.SetWorkflowNodeModelForRouter(ctx, root.ID, run.TaskID, "execute", "sonnet", ""); err != nil {
+		t.Fatalf("running node model update: %v", err)
+	}
+	got, err := store.RunflowByID(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, ok := got.Graph.node("execute")
+	if !ok || node.Params["model"] != "sonnet" {
+		t.Fatalf("model not updated in runflow: %#v", node.Params)
+	}
+	row, err := store.RunflowNodeByID(ctx, nr.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row.Status != RunflowNodeRunning || row.Model == "sonnet" {
+		t.Fatalf("running row mutated: status=%s model=%q", row.Status, row.Model)
 	}
 }
 
@@ -259,15 +277,15 @@ func TestSkipWorkflowNodeForRouterRejectsStartedNode(t *testing.T) {
 
 // apply 前复核：卡片是工具那一刻的快照，节点可能已经跑起来了。校验层必须按
 // 同一份卡片口径再拒一次，而不是把越界动作交给 apply。
-func TestValidateRouterActionsRejectsRunningNodeCard(t *testing.T) {
+func TestValidateRouterActionsAllowsRunningNodeModelCard(t *testing.T) {
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-validate-run", "run-validate-run", twoAgentGraph())
 	startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
 	brief := briefFor(t, store, run.TaskID)
 	err := validateRouterActions(brief, []RouterAction{{
 		Seq: 0, Kind: RouterActionSetNodeModel, NodeID: "execute", Model: "sonnet",
 	}}, RouterConfig{}.Normalized())
-	if err == nil || !strings.Contains(err.Error(), "运行中") {
-		t.Fatalf("err = %v, want a running-node refusal", err)
+	if err != nil {
+		t.Fatalf("running node model update rejected: %v", err)
 	}
 	// 未跑过的节点则通过。
 	err = validateRouterActions(brief, []RouterAction{{

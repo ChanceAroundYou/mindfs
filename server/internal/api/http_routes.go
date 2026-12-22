@@ -163,6 +163,7 @@ func (h *HTTPHandler) Routes() http.Handler {
 	r.Get("/api/tasks/{id}/runflow", h.handleTaskRunflowGet)
 	r.Put("/api/tasks/{id}/runflow", h.handleTaskRunflowEdit)
 	r.Get("/api/tasks/{id}/runflow/nodes", h.handleTaskRunflowNodesGet)
+	r.Post("/api/tasks/{id}/runflow/nodes/{nodeId}/session", h.handleTaskRunflowNodeSession)
 	// Runflow 编辑只有上面这一条 PUT（校验 revision/结构/冻结/资源锁定后原子保存）：
 	// patch validate/apply、authoring proposal、dry-run、suggestion 这些额外阶段
 	// 已随计划 §9.2 退出；AI 改运行图走 Router 的 router_edit_runflow。

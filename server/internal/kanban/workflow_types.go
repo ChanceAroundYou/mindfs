@@ -319,6 +319,12 @@ func (r *Runflow) FrozenNodeIDs() map[string]bool {
 	return frozen
 }
 
+type WorkflowNodeSessionHistoryEntry struct {
+	SessionKey string `json:"session_key"`
+	SwitchedAt string `json:"switched_at,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+}
+
 type RunflowNode struct {
 	ID     string `json:"id"`
 	RunID  string `json:"runflow_id"`
@@ -332,8 +338,9 @@ type RunflowNode struct {
 	// 必须沿用行上的 agent/harness/model，不得按当前节点配置重新选。为空只可能
 	// 出现在本次改动之前创建的老行，按旧的「直接执行节点 profile」语义处理。
 	CapabilityBasis string   `json:"capability_basis,omitempty"`
-	SessionKey      string   `json:"session_key,omitempty"`
-	SessionHistory  []string `json:"session_history,omitempty"`
+	SessionKey           string                          `json:"session_key,omitempty"`
+	SessionHistory       []string                        `json:"session_history,omitempty"`
+	SessionSwitchHistory []WorkflowNodeSessionHistoryEntry `json:"session_switch_history,omitempty"`
 	ExecutionGen    int64    `json:"-"` // 同一绑定原地重开时隔离旧执行，不改变消息目标。
 	BindingVersion  int64    `json:"binding_version,omitempty"`
 	// WorktreeID/Path/Branch 是该 RunflowNode 的 workspace 归属（D16）。三者都空 =

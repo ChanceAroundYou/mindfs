@@ -222,8 +222,9 @@ type RouterAction struct {
 	Model string `json:"model,omitempty"`
 	// SessionKey 对 set_node_session 是要绑定的目标会话（同 task 关联集内）；
 	// 对 session_maintenance / repoint_session 沿用既有语义。
-	BoundSessionKey string `json:"bound_session_key,omitempty"`
-	SessionMode     string `json:"session_mode,omitempty"`
+	BoundSessionKey  string `json:"bound_session_key,omitempty"`
+	SessionOperation string `json:"session_operation,omitempty"`
+	SessionMode      string `json:"session_mode,omitempty"`
 	Reopen          bool   `json:"reopen,omitempty"`
 	FinishMode      string `json:"finish_mode,omitempty"` // finish_worktree: begin|teardown
 	// MaintenanceAction / SessionKey / Confirm 只对 session_maintenance 有意义。

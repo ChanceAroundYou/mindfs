@@ -47,7 +47,11 @@ func validateSetNodeSessionAction(brief *SituationBrief, action RouterAction, ac
 	if err := validateNodeAdminAction(brief, action); err != nil {
 		return err
 	}
-	if strings.TrimSpace(action.BoundSessionKey) == "" {
+	operation, err := normalizeNodeSessionOperation(action.SessionOperation)
+	if err != nil {
+		return err
+	}
+	if (operation == SessionOpBind || operation == SessionOpRestore) && strings.TrimSpace(action.BoundSessionKey) == "" {
 		return errors.New("set_node_session session_key required")
 	}
 	binds := 0

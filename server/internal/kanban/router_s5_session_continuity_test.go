@@ -215,10 +215,18 @@ func TestDetachedNodeResumeDoesNotReapplyInitialSessionPolicy(t *testing.T) {
 	}
 
 	// 解绑后的行：binding_version > 0 且当前会话为空。恢复时既不能复活首次绑定，
-	// 也不能被静默并进 Run 已经绑定的共享会话。
+	// 也不能被静默并进 Run 已经绑定的共享会话或悄悄开新会话；必须显式要求 new_session。
 	detached := RunflowNode{ID: "nr-detached", RunID: run.ID, NodeID: "a", BindingVersion: 1}
-	if _, err := svc.StartWorkflowNode(ctx, store, run, node, detached); err != nil {
-		t.Fatalf("resume after detach: %v", err)
+	if _, err := svc.StartWorkflowNode(ctx, store, run, node, detached); err == nil {
+		t.Fatal("resume after detach silently created a new session")
+	}
+	if len(runner.execs) != 1 {
+		t.Fatalf("execs after refused detached resume = %d, want 1", len(runner.execs))
+	}
+	explicit := detached
+	explicit.Input = map[string]any{workflowNodeSessionModeKey: RouterSessionModeNew}
+	if _, err := svc.StartWorkflowNode(ctx, store, run, node, explicit); err != nil {
+		t.Fatalf("explicit new_session after detach: %v", err)
 	}
 	if len(runner.execs) != 2 {
 		t.Fatalf("execs = %d, want 2", len(runner.execs))

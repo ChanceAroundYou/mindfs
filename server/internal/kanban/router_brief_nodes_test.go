@@ -55,7 +55,8 @@ func TestBriefRunCarriesNodeCards(t *testing.T) {
 	}
 }
 
-// 运行中的节点只能取消，不能改档、跳过或重试 —— 「运行中不切换」是这一层的硬约束。
+// 运行中的节点可以停、插话，也可以按计划修改未完成节点的模型/会话配置；
+// 状态流转仍由 pending_reason 等约束守住。
 func TestBriefNodeCardRunningOffersStopAndSpeak(t *testing.T) {
 	ctx := context.Background()
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-cards-run", "run-cards-run", WorkflowDefinition{
@@ -77,7 +78,7 @@ func TestBriefNodeCardRunningOffersStopAndSpeak(t *testing.T) {
 	// 在跑的 Agent 节点有三档处置：收掉（cancel）、只停这一回合（interrupt）、
 	// 把 Router 自己的话送进去（send）。只留 cancel 等于「想停一条跑偏的 lane
 	// 就只能判死它」。
-	want := []string{"cancel_node", "interrupt_node", "send_to_node"}
+	want := []string{"cancel_node", "interrupt_node", "send_to_node", "update_node", "set_node_session"}
 	if len(card.Actions) != len(want) {
 		t.Fatalf("running card actions = %v, want %v", card.Actions, want)
 	}

@@ -223,7 +223,7 @@ func TestNodeActionMatrixByStatus(t *testing.T) {
 		{RunflowNodePending, "", []string{"resume_node", "update_node", "cancel_node"}},
 		{RunflowNodePending, RunflowNodePendingReasonAwaitingAnswer, []string{"answer_ask", "cancel_node"}},
 		{RunflowNodePending, RunflowNodePendingReasonRecoveryRequired, []string{"resume_node", "update_node", "set_node_session"}},
-		{RunflowNodeRunning, "", []string{"cancel_node", "interrupt_node", "send_to_node"}},
+		{RunflowNodeRunning, "", []string{"cancel_node", "interrupt_node", "send_to_node", "update_node", "set_node_session"}},
 		{RunflowNodeFail, "", []string{"resume_node", "update_node", "set_node_session"}},
 		{RunflowNodeCancelled, "", []string{"resume_node"}},
 		{RunflowNodeSuccess, "", []string{"resume_node"}},

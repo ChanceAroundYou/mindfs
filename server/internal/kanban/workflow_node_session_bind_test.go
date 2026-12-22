@@ -159,12 +159,18 @@ func TestFinishNodeRejectsStaleSession(t *testing.T) {
 
 func TestDetachedNodeIgnoresInitialSession(t *testing.T) {
 	binding := SessionBinding{Mode: SessionBindingSessionID, SessionID: "initial"}
-	for _, n := range []RunflowNode{{BindingVersion: 2}, {Input: map[string]any{workflowNodeSessionModeKey: RouterSessionModeNew}}} {
-		if got := effectiveWorkflowBoundSessionKey(binding, n); got != "" {
-			t.Errorf("revived %q", got)
-		}
-		if got, _, err := effectiveWorkflowSessionStrategy(WorkflowNode{}, SessionBinding{Mode: SessionBindingRunflowMain}, n); err != nil || got != SessionStrategyNew {
-			t.Errorf("reapplied policy %q (%v)", got, err)
-		}
+	n := RunflowNode{BindingVersion: 2}
+	if got := effectiveWorkflowBoundSessionKey(binding, n); got != "" {
+		t.Errorf("revived %q", got)
+	}
+	if _, _, err := effectiveWorkflowSessionStrategy(WorkflowNode{}, SessionBinding{Mode: SessionBindingRunflowMain}, n); err == nil {
+		t.Error("detached node silently re-applied initial session policy")
+	}
+	explicit := RunflowNode{Input: map[string]any{workflowNodeSessionModeKey: RouterSessionModeNew}}
+	if got := effectiveWorkflowBoundSessionKey(binding, explicit); got != "" {
+		t.Errorf("revived %q", got)
+	}
+	if got, _, err := effectiveWorkflowSessionStrategy(WorkflowNode{}, SessionBinding{Mode: SessionBindingRunflowMain}, explicit); err != nil || got != SessionStrategyNew {
+		t.Errorf("explicit new session strategy = %q (%v)", got, err)
 	}
 }
