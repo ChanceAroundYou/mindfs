@@ -25,13 +25,35 @@ import (
 // 生命周期：提问先 CAS 领取再投递到来源路径（Router 卡 / 会话 tool call），
 // 审批先 CAS 决定再镜像账本并按既有执行保护领取执行权，防双执行。
 func (h *HTTPHandler) handleTaskPendingAskAnswer(w http.ResponseWriter, r *http.Request) {
+	h.handlePendingAnswer(w, r, false)
+}
+func (h *HTTPHandler) handleGlobalPendingAnswer(w http.ResponseWriter, r *http.Request) {
+	h.handlePendingAnswer(w, r, true)
+}
+func (h *HTTPHandler) handleGlobalPendingAsks(w http.ResponseWriter, r *http.Request) {
+	if h.browserToolSurfaceDenied(w, r) {
+		return
+	}
+	lifecycle := h.pendingAskApprovalLifecycle()
+	if lifecycle == nil {
+		respondError(w, 503, errors.New("pending asks unavailable"))
+		return
+	}
+	rows, err := lifecycle.UserActionApprovals(r.Context(), h.approvalUserID())
+	if err != nil {
+		respondPendingAskAnswerError(w, err)
+		return
+	}
+	respondJSON(w, 200, map[string]any{"pending_asks": rows})
+}
+func (h *HTTPHandler) handlePendingAnswer(w http.ResponseWriter, r *http.Request, global bool) {
 	svc, ok := h.kanbanService(w)
 	if !ok {
 		return
 	}
 	taskID := strings.TrimSpace(chi.URLParam(r, "id"))
 	askID := strings.TrimSpace(chi.URLParam(r, "askId"))
-	if taskID == "" || askID == "" {
+	if !global && taskID == "" || askID == "" {
 		respondError(w, http.StatusBadRequest, errInvalidRequest("task id and ask id required"))
 		return
 	}
@@ -59,16 +81,6 @@ func (h *HTTPHandler) handleTaskPendingAskAnswer(w http.ResponseWriter, r *http.
 	}
 	userID := h.approvalUserID()
 
-	taskStore, err := svc.TaskStoreForRoot(rootID)
-	if err != nil {
-		respondError(w, http.StatusNotFound, err)
-		return
-	}
-	task, err := taskStore.GetTask(r.Context(), taskID)
-	if err != nil || task.RootID != rootID {
-		respondError(w, http.StatusNotFound, errors.New("task not found in root"))
-		return
-	}
 	store, err := svc.PendingAskStoreForRoot(rootID)
 	if err != nil {
 		respondError(w, http.StatusInternalServerError, err)
@@ -79,7 +91,7 @@ func (h *HTTPHandler) handleTaskPendingAskAnswer(w http.ResponseWriter, r *http.
 		respondError(w, http.StatusNotFound, err)
 		return
 	}
-	if ask.TaskID != taskID || (ask.RootID != "" && ask.RootID != rootID) {
+	if (!global && ask.TaskID != taskID) || (ask.RootID != "" && ask.RootID != rootID) {
 		respondError(w, http.StatusNotFound, errors.New("pending ask does not belong to this task"))
 		return
 	}
@@ -89,6 +101,32 @@ func (h *HTTPHandler) handleTaskPendingAskAnswer(w http.ResponseWriter, r *http.
 		return
 	}
 
+	if global && (ask.Kind != kanban.PendingAskKindApproval || ask.Source != kanban.PendingAskSourceActionGate || ask.RootID != rootID || ask.UserID == "") {
+		respondError(w, 404, errors.New("pending ask not found"))
+		return
+	}
+	if ask.Kind == kanban.PendingAskKindApproval {
+		if h.browserToolSurfaceDenied(w, r) {
+			return
+		}
+		if !transferBrowserOriginAllowed(r) {
+			writeApprovalForbidden(w)
+			return
+		}
+	}
+	var task kanban.Task
+	if !global {
+		taskStore, err := svc.TaskStoreForRoot(rootID)
+		if err != nil {
+			respondError(w, http.StatusNotFound, err)
+			return
+		}
+		task, err = taskStore.GetTask(r.Context(), taskID)
+		if err != nil || task.RootID != rootID {
+			respondError(w, http.StatusNotFound, errors.New("task not found in root"))
+			return
+		}
+	}
 	switch ask.Kind {
 	case kanban.PendingAskKindQuestion:
 		h.answerPendingAskQuestion(w, r, svc, store, task, ask, rootID, action, req)

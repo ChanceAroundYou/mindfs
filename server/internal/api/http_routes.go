@@ -200,6 +200,8 @@ func (h *HTTPHandler) Routes() http.Handler {
 	r.Post("/api/tasks/{id}/rebuild-worktree", h.handleKanbanTaskRebuildWorktree)
 	r.Post("/api/tasks/{id}/finish-worktree", h.handleKanbanTaskFinishWorktree)
 	r.Post("/api/tasks/{id}/begin-finish", h.handleKanbanTaskBeginFinish)
+	r.Get("/api/pending-asks", h.handleGlobalPendingAsks)
+	r.Post("/api/pending-asks/{askId}/answer", h.handleGlobalPendingAnswer)
 	r.Post("/api/tasks/{id}/pending-asks/{askId}/answer", h.handleTaskPendingAskAnswer)
 	r.Post("/api/tasks/{id}/workflow-publish", h.handleKanbanTaskWorkflowPublish)
 	r.Get("/api/dirs", h.handleDirs)

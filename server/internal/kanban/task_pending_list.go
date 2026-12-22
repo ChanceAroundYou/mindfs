@@ -39,3 +39,38 @@ func (l *PendingAskApprovalLifecycle) UserTaskPendingAsks(ctx context.Context, r
 	}
 	return out, nil
 }
+
+// UserActionApprovals includes requests without a task or origin session.
+// Never expose the executable payload, preconditions or claim tokens.
+type UserActionApproval struct {
+	TaskPendingAsk
+	RootID       string `json:"root_id"`
+	SessionKey   string `json:"session_key,omitempty"`
+	ActionKind   string `json:"action_kind"`
+	ActionReason string `json:"action_reason,omitempty"`
+}
+
+func (l *PendingAskApprovalLifecycle) UserActionApprovals(ctx context.Context, userID string) ([]UserActionApproval, error) {
+	out := []UserActionApproval{}
+	if strings.TrimSpace(userID) == "" {
+		return out, nil
+	}
+	now := l.clock()
+	for _, root := range l.rootIDs() {
+		store, err := l.storeForRoot(root)
+		if err != nil {
+			return nil, err
+		}
+		rows, err := store.ListPendingAsks(ctx, PendingAskFilter{RootID: root, UserID: userID, Source: PendingAskSourceActionGate, Kind: PendingAskKindApproval, Status: PendingAskStatusPending})
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range rows {
+			if a.UserID != userID || a.ExpiresAt != nil && !a.ExpiresAt.After(now) {
+				continue
+			}
+			out = append(out, UserActionApproval{TaskPendingAsk: TaskPendingAsk{ID: a.ID, TaskID: a.TaskID, Source: a.Source, Kind: a.Kind, ActionSummary: a.ActionSummary, CreatedAt: a.CreatedAt}, RootID: root, SessionKey: a.SessionKey, ActionKind: a.ActionKind, ActionReason: a.ActionReason})
+		}
+	}
+	return out, nil
+}

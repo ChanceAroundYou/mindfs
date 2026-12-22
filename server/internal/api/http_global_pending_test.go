@@ -1,0 +1,44 @@
+package api
+
+import (
+	"context"
+	"mindfs/server/internal/kanban"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestApprovalRequiresBrowser(t *testing.T) {
+	f := newPendingAskAnswerFixture(t)
+	for _, headers := range []map[string]string{{localHeaderName: localHeaderValue}, {"Origin": "https://other.invalid"}, {"Sec-Fetch-Site": "cross-site"}} {
+		ask := f.createApprovalAsk(t, "acct-1")
+		code, _ := postPendingAskAnswer(t, f.handler, f.taskID, ask.ID, `{"root_id":"root-1","action":"reject"}`, headers)
+		if code != 403 {
+			t.Errorf("got %d, want 403", code)
+		}
+	}
+}
+
+func TestGlobalPendingApproval(t *testing.T) {
+	f := newPendingAskAnswerFixture(t)
+	ctx := context.Background()
+	other := f.createApprovalAsk(t, "other")
+	ask, err := f.store.CreatePendingAsk(ctx, kanban.PendingAskCreate{RootID: f.root.ID, Source: kanban.PendingAskSourceActionGate, Kind: kanban.PendingAskKindApproval, UserID: "acct-1", ActionKind: "session.delete", ActionSummary: "删除会话", ActionPayload: map[string]any{"private": "hidden-data"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	f.handler.ServeHTTP(rec, httptest.NewRequest("GET", "/api/pending-asks", nil))
+	body := rec.Body.String()
+	if rec.Code != 200 || !strings.Contains(body, ask.ID) || strings.Contains(body, other.ID) || strings.Contains(body, "hidden-data") {
+		t.Fatalf("list %d %s", rec.Code, body)
+	}
+	req := httptest.NewRequest("POST", "/api/pending-asks/"+ask.ID+"/answer", strings.NewReader(`{"root_id":"root-1","action":"reject"}`))
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	rec = httptest.NewRecorder()
+	f.handler.ServeHTTP(rec, req)
+	got, err := f.store.GetPendingAsk(ctx, ask.ID)
+	if rec.Code != 200 || err != nil || got.Status != kanban.PendingAskStatusRejected {
+		t.Fatalf("reject %d %s %v %s", rec.Code, rec.Body, err, got.Status)
+	}
+}

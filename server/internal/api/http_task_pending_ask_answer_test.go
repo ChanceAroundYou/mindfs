@@ -116,6 +116,7 @@ func postPendingAskAnswer(t *testing.T, h http.Handler, taskID, askID, body stri
 		strings.NewReader(body))
 	req.Host = "127.0.0.1:7433"
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
 	for k, v := range header {
 		req.Header.Set(k, v)
 	}
