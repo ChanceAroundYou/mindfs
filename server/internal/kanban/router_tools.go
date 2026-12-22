@@ -429,5 +429,5 @@ func synthesizeActions(actions []RouterAction, finalText string) ([]RouterAction
 	if text == "" {
 		return nil, false, errRouterEmptyDecision
 	}
-	return []RouterAction{{Kind: RouterActionSay, Body: text, Purpose: "chat", Seq: 0}}, true, nil
+	return []RouterAction{{Kind: RouterActionSay, Body: text, Purpose: "chat", Seq: 0, Synthetic: true}}, true, nil
 }

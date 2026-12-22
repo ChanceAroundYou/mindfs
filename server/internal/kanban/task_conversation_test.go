@@ -45,3 +45,21 @@ func TestTaskConversation(t *testing.T) {
 	}
 	check(1)
 }
+
+func TestSyntheticSayDoesNotPublishTaskSummary(t *testing.T) {
+	ctx := context.Background()
+	store, activity, d, _ := answerDecisionFixture(t, "task-private", "run-private", "dec-private")
+	d.TriggerKind = RouterTriggerTurnSettled
+	d.Actions, _, _ = synthesizeActions(nil, "内部调度说明")
+	d.Actions[0].Purpose = "summary"
+	if err := NewRouterStore(store.db).InsertDecision(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	if err := activity.ApplyRouteActions(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	task, err := store.GetTask(ctx, d.TaskID)
+	if err != nil || task.ResultSummary == "内部调度说明" {
+		t.Fatalf("summary=%q err=%v", task.ResultSummary, err)
+	}
+}

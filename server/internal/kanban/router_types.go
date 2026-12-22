@@ -193,6 +193,7 @@ const (
 )
 
 type RouterAction struct {
+	Synthetic   bool             `json:"synthetic,omitempty"`    // 调度会话最终文本，不得写入任务摘要。
 	MessageUser bool             `json:"message_user,omitempty"` // 仅显式 router_message_user，不能从最终文本推断。
 	Seq         int              `json:"seq"`
 	Kind        RouterActionKind `json:"kind"`
