@@ -445,6 +445,7 @@ func (s *Service) finalizeWorkflowNodeTerminal(ctx context.Context, store *TaskS
 		}
 		record(err)
 	}
+	record(s.ensureWorkflowBlockedQuestionAsk(ctx, store, run, node, runflowNode, output))
 
 	// 对话流归 Router（ActivityService）所有：节点终态只在它自己那一轮回复上
 	// 写进度，绝不新开一条活动行。一轮运行只对应一条 Agent 回复。

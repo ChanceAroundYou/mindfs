@@ -64,10 +64,10 @@ func TestRouteAppliersRejectNilUserActivity(t *testing.T) {
 	decision := &RouterDecision{ID: "decision-nil-user"}
 	task := Task{ID: "task-nil-user"}
 	state := &routeApplyState{}
-	if err := svc.applyRouteAnswerWaiting(context.Background(), decision, task, nil, state,
+	if err := svc.applyRouteAnswerAsk(context.Background(), decision, task, nil, state,
 		RouterAction{Kind: RouterActionAnswerWaiting, Body: "x"}); err == nil {
-		t.Fatal("applyRouteAnswerWaiting accepted a nil user activity")
-	} else if !strings.Contains(err.Error(), "user activity") {
-		t.Fatalf("applyRouteAnswerWaiting err = %v, want it to name the missing user activity", err)
+		t.Fatal("applyRouteAnswerAsk accepted a legacy answer without ask_id")
+	} else if !strings.Contains(err.Error(), "ask_id") {
+		t.Fatalf("applyRouteAnswerAsk err = %v, want it to require ask_id", err)
 	}
 }

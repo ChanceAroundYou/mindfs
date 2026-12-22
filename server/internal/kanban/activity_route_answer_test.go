@@ -7,26 +7,6 @@ import (
 	"testing"
 )
 
-type fakeNodeAnswerer struct {
-	calls         int
-	rootID        string
-	taskID        string
-	runflowNodeID string
-	body          string
-	activityID    string
-	replay        bool
-	err           error
-}
-
-func (f *fakeNodeAnswerer) AnswerWaitingWorkflowNode(_ context.Context, rootID, taskID, runflowNodeID, body, activityID string) (RunflowNode, bool, error) {
-	f.calls++
-	f.rootID, f.taskID, f.runflowNodeID, f.body, f.activityID = rootID, taskID, runflowNodeID, body, activityID
-	if f.err != nil {
-		return RunflowNode{}, false, f.err
-	}
-	return RunflowNode{ID: runflowNodeID, NodeID: "build", RunID: "run-route-answer"}, !f.replay, nil
-}
-
 func answerDecisionFixture(t *testing.T, taskID, runID, decisionID string) (*TaskStore, *ActivityService, *RouterDecision, *TaskActivity) {
 	t.Helper()
 	ctx := context.Background()
@@ -56,17 +36,16 @@ func answerDecisionFixture(t *testing.T, taskID, runID, decisionID string) (*Tas
 	return store, activity, decision, reply
 }
 
-// 应用答复动作时，必须调到端口并把答复真的交给那个节点 —— 线上用户抱怨的
-// 正是「转交之后什么都没发生」。task_activities 退役后（G-WTQ）回执不再落行：
-// 「发生了」由节点重跑与 Router 会话转录里的这次工具调用承载，决策名下
-// 不允许出现任何活动行。
+// 应用答复动作时，必须按统一 Ask 的 ask_id 领取并交回节点；task_activities
+// 退役后（G-WTQ）回执不再落行。
 func TestApplyRouteAnswerWaitingNodeHandsAnswerToNode(t *testing.T) {
 	ctx := context.Background()
 	store, activity, decision, reply := answerDecisionFixture(t, "task-route-answer", "run-route-answer", "decision-route-answer")
-	answerer := &fakeNodeAnswerer{}
-	activity.SetNodeAnswerer(answerer)
+	ask := seedLiveNodeAsk(t, store, "task-route-answer", "ask-route-answer")
+	deliverer := &fakeQuestionDeliverer{}
+	activity.SetNodeQuestionDeliverer(deliverer)
 	decision.Actions = append(decision.Actions, RouterAction{
-		Seq: 0, Kind: RouterActionAnswerWaiting, Body: "我希望是A", RunflowNodeID: "run-route-answer:build::0:1",
+		Seq: 0, Kind: RouterActionAnswerWaiting, AskID: ask.ID, Answers: map[string]string{"q_0": "A"},
 	})
 	if err := NewRouterStore(store.db).InsertDecision(ctx, decision); err != nil {
 		t.Fatalf("InsertDecision: %v", err)
@@ -74,26 +53,26 @@ func TestApplyRouteAnswerWaitingNodeHandsAnswerToNode(t *testing.T) {
 	if err := activity.ApplyRouteActions(ctx, decision); err != nil {
 		t.Fatalf("ApplyRouteActions: %v", err)
 	}
-	if answerer.calls != 1 || answerer.body != "我希望是A" || answerer.runflowNodeID != "run-route-answer:build::0:1" || answerer.activityID != decision.UserActivityID {
-		t.Fatalf("port call = %+v, want the answer handed to the exact node run", answerer)
+	if deliverer.calls != 1 || deliverer.rootID != decision.RootID || deliverer.sessionKey != ask.SessionKey ||
+		deliverer.toolCallID != ask.ToolCallID || deliverer.answers["q_0"] != "A" {
+		t.Fatalf("port call = %+v, want the answer handed to ask %s", deliverer, ask.ID)
 	}
 	assertNoDecisionReplyRows(t, store, "task-route-answer", decision.ID)
-	// 占位行也不许被回执改写：它保持未消费状态（失败收尾时才被结算）。
 	got := reloadTestActivity(t, store, reply.ID)
 	if got.Status != ActivityStatusPending || got.RouterDecisionID != "" || got.Body != "" {
 		t.Fatalf("placeholder = %#v, want it untouched by the retired receipt", got)
 	}
 }
 
-// 同一答复活动重放时端口按答复 ID 幂等收口：不能再声称「正在重跑」，也
-// 不能再落任何行（#152 的假回执正是「说重跑了，实际什么都没发生」）。
+// 同一 Ask 的答复决策重放时不再重复投递，也不落任何行。
 func TestApplyRouteAnswerWaitingNodeReplayDoesNotClaimARerun(t *testing.T) {
 	ctx := context.Background()
 	store, activity, decision, reply := answerDecisionFixture(t, "task-route-replay", "run-route-replay", "decision-route-replay")
-	answerer := &fakeNodeAnswerer{replay: true}
-	activity.SetNodeAnswerer(answerer)
+	ask := seedLiveNodeAsk(t, store, "task-route-replay", "ask-route-replay")
+	deliverer := &fakeQuestionDeliverer{}
+	activity.SetNodeQuestionDeliverer(deliverer)
 	decision.Actions = append(decision.Actions, RouterAction{
-		Seq: 0, Kind: RouterActionAnswerWaiting, Body: "我希望是A", RunflowNodeID: "run-route-replay:build::0:1",
+		Seq: 0, Kind: RouterActionAnswerWaiting, AskID: ask.ID, Answers: map[string]string{"q_0": "A"},
 	})
 	if err := NewRouterStore(store.db).InsertDecision(ctx, decision); err != nil {
 		t.Fatalf("InsertDecision: %v", err)
@@ -101,27 +80,35 @@ func TestApplyRouteAnswerWaitingNodeReplayDoesNotClaimARerun(t *testing.T) {
 	if err := activity.ApplyRouteActions(ctx, decision); err != nil {
 		t.Fatalf("ApplyRouteActions: %v", err)
 	}
-	if answerer.activityID != decision.UserActivityID {
-		t.Fatalf("replay answer id = %q, want the stable per-message idempotency key", answerer.activityID)
+	replay := *decision
+	replay.ID = "decision-route-replay-2"
+	replay.TurnID = decision.TurnID + "-2"
+	if err := NewRouterStore(store.db).InsertDecision(ctx, &replay); err != nil {
+		t.Fatalf("InsertDecision replay: %v", err)
 	}
-	assertNoDecisionReplyRows(t, store, "task-route-replay", decision.ID)
+	if err := activity.ApplyRouteActions(ctx, &replay); err != nil {
+		t.Fatalf("ApplyRouteActions replay: %v", err)
+	}
+	if deliverer.calls != 1 {
+		t.Fatalf("deliverer calls = %d, want replay not to deliver twice", deliverer.calls)
+	}
+	assertNoDecisionReplyRows(t, store, "task-route-replay", replay.ID)
 	got := reloadTestActivity(t, store, reply.ID)
 	if got.Status != ActivityStatusPending || got.Body != "" {
 		t.Fatalf("placeholder = %#v, want the replay to leave no receipt behind", got)
 	}
 }
 
-// 端口缺失/失败时必须落 failed 并让占位显示原因，不能假装成功。
+// 投递端口缺失/失败时必须落 failed 并让占位显示原因，不能假装成功。
 func TestApplyRouteAnswerWaitingNodeFailureIsVisible(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("port_not_configured", func(t *testing.T) {
 		store, activity, decision, reply := answerDecisionFixture(t, "task-route-no-port", "run-route-no-port", "decision-no-port")
-		// ActivityServiceForRoot 在生产装配里挂好了端口；这条用例要的是「没挂」
-		// 时明确失败，所以主动清掉。
-		activity.SetNodeAnswerer(nil)
+		ask := seedLiveNodeAsk(t, store, "task-route-no-port", "ask-no-port")
+		activity.SetNodeQuestionDeliverer(nil)
 		decision.Actions = append(decision.Actions, RouterAction{
-			Seq: 0, Kind: RouterActionAnswerWaiting, Body: "我希望是A", RunflowNodeID: "run-route-no-port:build::0:1",
+			Seq: 0, Kind: RouterActionAnswerWaiting, AskID: ask.ID, Answers: map[string]string{"q_0": "A"},
 		})
 		if err := NewRouterStore(store.db).InsertDecision(ctx, decision); err != nil {
 			t.Fatalf("InsertDecision: %v", err)
@@ -138,10 +125,11 @@ func TestApplyRouteAnswerWaitingNodeFailureIsVisible(t *testing.T) {
 
 	t.Run("node_already_moved_on", func(t *testing.T) {
 		store, activity, decision, reply := answerDecisionFixture(t, "task-route-moved", "run-route-moved", "decision-moved")
-		answerer := &fakeNodeAnswerer{err: errors.New("node run is success")}
-		activity.SetNodeAnswerer(answerer)
+		ask := seedLiveNodeAsk(t, store, "task-route-moved", "ask-moved")
+		deliverer := &fakeQuestionDeliverer{err: errors.New("node run is success")}
+		activity.SetNodeQuestionDeliverer(deliverer)
 		decision.Actions = append(decision.Actions, RouterAction{
-			Seq: 0, Kind: RouterActionAnswerWaiting, Body: "我希望是A", RunflowNodeID: "run-route-moved:build::0:1",
+			Seq: 0, Kind: RouterActionAnswerWaiting, AskID: ask.ID, Answers: map[string]string{"q_0": "A"},
 		})
 		if err := NewRouterStore(store.db).InsertDecision(ctx, decision); err != nil {
 			t.Fatalf("InsertDecision: %v", err)

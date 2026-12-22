@@ -55,10 +55,15 @@ func (s *Service) cancelRunflowNodes(ctx context.Context, rootID string, store *
 		// 与合并收尾共用锁：agent 已返回、正在 merge 的行不能被这里改成
 		// cancelled；等收尾 CAS 成功后，这次取消自然 CAS 失败（changed=false）。
 		unlock := s.lockWorkflowNodeFinish(nr.ID)
-		_, cerr := store.CancelRunflowNode(ctx, nr, reason)
+		changed, cerr := store.CancelRunflowNode(ctx, nr, reason)
 		unlock()
 		if cerr != nil {
 			return cerr
+		}
+		if changed {
+			if _, aerr := NewPendingAskStore(store.db).EndOpenWorkflowQuestionAsksForRunflowNode(ctx, nr.ID, reason); aerr != nil {
+				return aerr
+			}
 		}
 	}
 	// 打断回合不等于收掉进程：CancelSessionTurn 只停当前回合，CLI 进程继续活着。

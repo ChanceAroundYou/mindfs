@@ -43,6 +43,9 @@ func (s *Service) questionDelivererSnapshot() NodeQuestionDeliverer {
 // DeliverNodeQuestionAnswer 由 ActivityService 的路由动作调用；未装配端口时
 // 报错而不是假装送达，避免 PendingAsk 被提前确认。
 func (s *Service) DeliverNodeQuestionAnswer(ctx context.Context, rootID, sessionKey, toolCallID string, answers map[string]string) error {
+	if isWorkflowQuestionToolCallID(toolCallID) {
+		return s.deliverWorkflowQuestionAskAnswer(ctx, rootID, sessionKey, toolCallID, answers)
+	}
 	port := s.questionDelivererSnapshot()
 	if port == nil {
 		return errors.New("node question deliverer not configured")

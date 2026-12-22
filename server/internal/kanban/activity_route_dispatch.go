@@ -1,7 +1,5 @@
 package kanban
 
-import "strings"
-
 // 动作分发表。从 activity_route_apply.go 拆出来（硬线 500）：那个文件同时装着
 // 「这一轮能不能执行」的前置闸门与逐动作派发，加动作时会顶破 500 行。
 //
@@ -37,10 +35,7 @@ func (s *ActivityService) applyRouteActionKind(
 	case RouterActionRecordAcceptance:
 		return s.applyRouteRecordAcceptance(ctx, decision, task, action)
 	case RouterActionAnswerWaiting:
-		if strings.TrimSpace(action.AskID) != "" {
-			return s.applyRouteAnswerAsk(ctx, decision, task, userAct, state, action)
-		}
-		return s.applyRouteAnswerWaiting(ctx, decision, task, userAct, state, action)
+		return s.applyRouteAnswerAsk(ctx, decision, task, userAct, state, action)
 	case RouterActionSilent:
 		return s.hideRouteActivity(ctx, state, nil, "silent")
 	case RouterActionRetryNode:

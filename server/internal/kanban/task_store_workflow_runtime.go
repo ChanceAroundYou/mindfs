@@ -295,7 +295,16 @@ func (s *TaskStore) createRetryRunflowNodeWithSessionMode(ctx context.Context, r
 	if next.SessionKey != original.SessionKey || sessionMode == RouterSessionModeNew {
 		next.BindingVersion++
 	}
-	return s.requeueNode(ctx, run, original, next, "")
+	requeued, changed, err := s.requeueNode(ctx, run, original, next, "")
+	if err != nil {
+		return RunflowNode{}, false, err
+	}
+	if changed {
+		if _, aerr := NewPendingAskStore(s.db).EndOpenWorkflowQuestionAsksForRunflowNode(ctx, original.ID, "workflow node left awaiting answer"); aerr != nil {
+			return RunflowNode{}, false, aerr
+		}
+	}
+	return requeued, changed, nil
 }
 
 func resumedNode(run *Runflow, original RunflowNode) RunflowNode {

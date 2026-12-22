@@ -20,13 +20,20 @@ func (s *ActivityService) applyRouteAnswerAsk(
 	state *routeApplyState,
 	action RouterAction,
 ) error {
+	askID := strings.TrimSpace(action.AskID)
+	if askID == "" {
+		return errors.New("router_answer_ask requires ask_id; legacy waiting-node answers are retired")
+	}
 	store := NewPendingAskStore(s.tasks.db)
-	ask, err := store.GetPendingAsk(ctx, strings.TrimSpace(action.AskID))
+	ask, err := store.GetPendingAsk(ctx, askID)
 	if err != nil {
 		return err
 	}
 	if ask.Status == PendingAskStatusDelivered {
 		return nil
+	}
+	if ask.Kind != PendingAskKindQuestion {
+		return fmt.Errorf("pending ask %s is %s, not a question", ask.ID, ask.Kind)
 	}
 	if ask.Source == PendingAskSourceRouter {
 		return errors.New("Router 只能由用户回答自己的 ask_user，不能代答")
@@ -55,13 +62,24 @@ func (s *ActivityService) applyRouteAnswerAsk(
 		s.releaseAnswerAsk(ctx, store, claimed.ID, token)
 		return err
 	}
-	if s.questionDeliverer == nil {
-		s.releaseAnswerAsk(ctx, store, claimed.ID, token)
-		return errors.New("node question deliverer not configured")
+	var deliverErr error
+	if isWorkflowQuestionToolCallID(claimed.ToolCallID) {
+		activityID := workflowQuestionAnswerActivityID(claimed)
+		if routeUserActivityID(userAct) != "" {
+			activityID = routeUserActivityID(userAct)
+		}
+		deliverErr = deliverWorkflowQuestionAnswer(ctx, s.nodeAnswerer, task.RootID, task.ID,
+			claimed, live, activityID)
+	} else {
+		if s.questionDeliverer == nil {
+			deliverErr = errors.New("node question deliverer not configured")
+		} else {
+			deliverErr = s.questionDeliverer.DeliverNodeQuestionAnswer(ctx, task.RootID, claimed.SessionKey, claimed.ToolCallID, live)
+		}
 	}
-	if err := s.questionDeliverer.DeliverNodeQuestionAnswer(ctx, task.RootID, claimed.SessionKey, claimed.ToolCallID, live); err != nil {
+	if deliverErr != nil {
 		s.releaseAnswerAsk(ctx, store, claimed.ID, token)
-		return err
+		return deliverErr
 	}
 	if _, err := store.AcknowledgeAnswerDelivered(ctx, claimed.ID, PendingAskDeliveryAck{
 		ClaimToken: token, SessionKey: claimed.SessionKey, ToolCallID: claimed.ToolCallID,

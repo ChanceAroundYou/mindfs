@@ -10,7 +10,7 @@ import (
 
 // recordAnswerAsk 处理统一 Ask 的回答工具分支：先校验 ask 仍开放且答案满足
 // 问题定义，再把标准化后的现场答案记成 answer_ask 动作交给 apply 领取/投递。
-func (e *routerToolEnv) recordAnswerAsk(ctx context.Context, askID string, rawAnswers json.RawMessage, body, reason string) (string, error) {
+func (e *routerToolEnv) recordAnswerAsk(ctx context.Context, askID string, rawAnswers json.RawMessage, reason string) (string, error) {
 	if e == nil || e.store == nil {
 		return "", errors.New("task store required")
 	}
@@ -35,23 +35,16 @@ func (e *routerToolEnv) recordAnswerAsk(ctx context.Context, askID string, rawAn
 	if err != nil {
 		return "", err
 	}
-	if len(live) == 0 && body != "" && len(ask.Questions) == 1 {
-		live = map[string]string{ask.Questions[0].ID: body}
-	}
 	if len(live) == 0 {
 		return "", errors.New("answers required")
 	}
 	if _, err := PendingAskAnswerFromLiveAnswers(ask, live); err != nil {
 		return "", err
 	}
-	summary := body
-	if summary == "" {
-		summary = summarizeAnswerAsk(live)
-	}
 	return e.record(RouterAction{
 		Kind:    RouterActionAnswerWaiting,
 		AskID:   ask.ID,
-		Body:    truncateRouterText(summary, 500),
+		Body:    truncateRouterText(summarizeAnswerAsk(live), 500),
 		Answers: live,
 		Reason:  truncateRouterText(reason, 500),
 	})

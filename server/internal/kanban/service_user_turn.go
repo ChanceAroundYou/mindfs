@@ -122,10 +122,15 @@ func (s *Service) cancelQueuedRunflowNodes(ctx context.Context, store *TaskStore
 	}
 	for _, nr := range open {
 		unlock := s.lockWorkflowNodeFinish(nr.ID)
-		_, cerr := store.CancelRunflowNode(ctx, nr, reason)
+		changed, cerr := store.CancelRunflowNode(ctx, nr, reason)
 		unlock()
 		if cerr != nil {
 			return cerr
+		}
+		if changed {
+			if _, aerr := NewPendingAskStore(store.db).EndOpenWorkflowQuestionAsksForRunflowNode(ctx, nr.ID, reason); aerr != nil {
+				return aerr
+			}
 		}
 	}
 	return nil

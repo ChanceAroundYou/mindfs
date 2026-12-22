@@ -158,6 +158,9 @@ func (s *Service) Reopen(ctx context.Context, in MoveInput) (TaskDetail, error) 
 	if err := store.ReopenTask(ctx, task.ID); err != nil {
 		return TaskDetail{}, err
 	}
+	if _, err := NewPendingAskStore(store.db).EndOpenWorkflowQuestionAsksForTask(ctx, task.ID, "task reopened"); err != nil {
+		return TaskDetail{}, err
+	}
 	_ = store.AddEvent(ctx, TaskEvent{
 		ID:        newID("event"),
 		TaskID:    task.ID,

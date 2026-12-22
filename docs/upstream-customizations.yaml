@@ -9997,7 +9997,7 @@ groups:
 
   # ── Router：用户答复回填停住的 Agent 节点（answer_waiting_node） ──
   - id: G-MT
-    title: 用户答复真正落进停住的 Agent 节点（router_answer_ask = 带答复重跑、重放幂等、失败可见）
+    title: 用户答复真正落进停住的 Agent 节点（统一 PendingAsk synthetic ask_id = 带答复重跑、重放幂等、失败可见）
     kind: feature
     symptom: "线上 task_2ea72d70e560f8e3：节点 `input` 因为「选 A 还是 B」停在 waiting_user，用户回「我希望是A」，Router 回一句「（已转交，无其他动作。）」，此后什么都没有发生。两个结构性缺口叠加：`deliver_to_active_run` 的投递只在节点回合**结束**时由 `reconcileWorkflowCommentsAfterNodeRun` 消费（还要求该行 NodeRunSuccess），停住的节点没有在跑的回合，留言永远等不到投递；`POST .../retry` 能重开 waiting_user 节点但不带任何消息，用户答了也没人看。G-MR 修掉「假动作」之后模型只能诚实地报「无法转交：……请改用 retry / 直接说明」，答复依然进不了节点 —— 这就是用户 2026-11-19 指出的「仍然存在的产品缺口」。"
     why: "必须保留：① 答复 = attempt+1 的**带消息重跑**，不是投递：新 NodeRun 继承原行的 SessionKey（接得上该节点自己的上下文）并把答复写进 `Input[\"user_answer\"]`（附 `user_answer_activity_id` 溯源），之后走既有生命周期（worktree → 单回合 → envelope → 终态投影 → 下游推进）—— 不新增执行路径，也不绕过引擎。② 目标解析唯一且宁缺毋滥：工具在**当轮**就把 NodeRunID 钉进动作，apply 只认这个 ID（回合之间状态可能已变，到时再挑会挑到别的节点）；多个候选且没给 node_id 时报错列出候选，绝不扇出、绝不猜。③ 「停没停」以 Run 投影为准：NodeRun 重试不改写原行，历史行会永久停在旧状态，只认最新行 pending 且处于 awaiting-user 才允许答复（否则答复过的节点会被反复当成候选）。④ 幂等必须早于任何「目标还能不能答复」判定 —— apply 成功而游标没推进的重放，原节点已不在待答复状态，晚一步判就会报错。判据本身见 G-WF：按 `user_answer_activity_id` 判同一答复，`PrevAttemptID` 后继行判据已被证伪（会吞掉新答复）。⑤ 回执不再落行（随 say 回执退役，G-WTQ）：成功时占位行不被回执改写、重放不落行也不伪造「正在重跑」（端口按答复 ID 幂等收口），失败落 failed 并显示原因 —— 用户抱怨的正是「转交了但什么都没发生」，静默成功与静默失败都不可接受。⑥ 闸门必须在**工具里**：handler 错误以 ErrorResult 回给模型，模型当轮就能改口问用户；而回合后的 `validateRouterActions` 拒绝会触发破坏性的 fallbackRoute（冻结当前 Run）。运行期事件回合在闸门之前短路，让 `validateRuntimeEventActions` 去说「这类回合根本不允许执行类动作」。⑦ HumanGate 不走这条路：审批只能 approve/reject，普通答复不能代替。"
@@ -10016,8 +10016,13 @@ groups:
       - server/internal/kanban/task_store_workflow_runtime.go
       - server/internal/kanban/workflow_node_executor.go
       - server/internal/kanban/activity_route_apply.go
+      - server/internal/kanban/activity_route_answer_ask.go
       - server/internal/kanban/activity_service.go
       - server/internal/kanban/service_activities.go
+      - server/internal/kanban/service_question_delivery.go
+      - server/internal/kanban/router_tools_answer_ask.go
+      - server/internal/kanban/pending_ask_workflow_question.go
+      - server/internal/kanban/pending_ask_workflow_question_store.go
       - docs/archive/plans/2026-11-19-answer-waiting-node.md
       - e2e/test_task_router_answer.py
     tests:
@@ -10025,15 +10030,19 @@ groups:
       - server/internal/kanban/workflow_node_answer_test.go
       - server/internal/kanban/activity_route_answer_test.go
       - server/internal/kanban/router_tools_delivery_test.go
+      - server/internal/kanban/pending_ask_workflow_question_test.go
+      - server/internal/kanban/router_journey_scenario3_test.go
+      - server/internal/kanban/router_question_journey_s12_test.go
+      - server/internal/kanban/router_worker_request_deliver_test.go
     anchors:
       - 'server/internal/kanban/router_types.go:RouterActionAnswerWaiting RouterActionKind = "answer_ask"'
       - 'server/internal/kanban/router_types.go:RunflowNodeID string `json:"node_run_id,omitempty"`'
       - 'server/internal/kanban/router_tools_specs.go:e.answerTool(),'
       - 'server/internal/kanban/router_tools.go:case RouterActionAnswerWaiting:'
       - 'server/internal/kanban/router_tools_answer.go:func (e *routerToolEnv) answerTool() RouterToolSpec {'
-      - 'server/internal/kanban/router_tools_answer.go:func (e *routerToolEnv) resolveAnswerTarget(nodeID string) (answerTarget, error) {'
-      - 'server/internal/kanban/router_tools_answer.go:case run.NodeStates[nr.NodeID] == RunflowNodeCancelled:'
-      - 'server/internal/kanban/router_tools_node_control.go:answer the pending Ask with router_answer_ask using its ask_id/node_id'
+      - 'server/internal/kanban/router_tools_answer.go:return "", errors.New("ask_id required; legacy waiting-node answers are retired")'
+      - 'server/internal/kanban/router_tools_answer_ask.go:func (e *routerToolEnv) recordAnswerAsk('
+      - 'server/internal/kanban/router_tools_node_control.go:answer the pending Ask with router_answer_ask using its ask_id'
       - 'server/internal/kanban/workflow_node_answer.go:func (s *Service) AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID, runflowNodeID, body, activityID string) (RunflowNode, bool, error) {'
       - 'server/internal/kanban/workflow_node_answer.go:if prior != nr.ID && (prior != "" || strings.TrimSpace(got) != activityID) {'
       - 'server/internal/kanban/workflow_node_answer.go:if latest, ok := latestRunflowNodeOf(runs, nr.NodeID); ok && (latest.Status != RunflowNodePending || !workflowNodeAwaitingUser(latest.PendingReason)) {'
@@ -10041,12 +10050,12 @@ groups:
       - 'server/internal/kanban/task_store_workflow_runtime.go:next.Input["user_answer"] = strings.TrimSpace(answer)'
       - 'server/internal/kanban/workflow_node_executor.go:prompt = withUserAnswerPrompt(ctx, store, runflowNode, prompt)'
       - 'server/internal/kanban/workflow_node_executor.go:func withUserAnswerPrompt(ctx context.Context, store *TaskStore, runflowNode RunflowNode, prompt string) string {'
-      - 'server/internal/kanban/activity_route_deliver.go:answerer.AnswerWaitingWorkflowNodeWithSession(ctx, task.RootID, task.ID,'
+      - 'server/internal/kanban/pending_ask_workflow_question.go:func deliverWorkflowQuestionAnswer(ctx context.Context, answerer ActivityNodeAnswerer,'
       - 'server/internal/kanban/activity_service_ports.go:AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID, runflowNodeID, body, activityID string) (RunflowNode, bool, error)'
       - 'server/internal/kanban/service_activities.go:svc.SetNodeAnswerer(s)'
-      - 'server/internal/kanban/router_prompt.md:router_answer_ask(ask_id, answers?, body?, node_id?, session_key?, reason?)'
+      - 'server/internal/kanban/router_prompt.md:router_answer_ask(ask_id, answers, reason?)'
       - 'server/internal/kanban/router_tools_answer_test.go:func TestRouterAnswerWaitingNodeToolGate(t *testing.T) {'
-      - 'server/internal/kanban/router_tools_answer_test.go:t.Run("single_waiting_node_is_recorded"'
+      - 'server/internal/kanban/router_tools_answer_test.go:func TestRouterAnswerAskToolRejectsLegacyTargetOnEventTurns(t *testing.T) {'
       - 'server/internal/kanban/workflow_node_answer_test.go:func TestAnswerWaitingNodeRetriesWithAnswer(t *testing.T) {'
       - 'server/internal/kanban/activity_route_answer_test.go:func TestApplyRouteAnswerWaitingNodeHandsAnswerToNode(t *testing.T) {'
       - 'e2e/test_task_router_answer.py:if ":7331" in args.base:'
@@ -21580,13 +21589,13 @@ groups:
       - server/internal/kanban/router_tools_answer_test.go
       - server/internal/kanban/activity_route_answer_test.go
     anchors:
-      - 'server/internal/kanban/router_tools_answer.go:latest := make(map[string]RunflowNode)'
+      - 'server/internal/kanban/pending_ask_workflow_question.go:func parseWorkflowQuestionToolCallID('
       - 'server/internal/kanban/workflow_node_answer.go:func latestAnswerableByNode('
       - 'server/internal/kanban/workflow_node_answer.go:if prior != nr.ID && (prior != "" || strings.TrimSpace(got) != activityID) {'
       - 'server/internal/kanban/workflow_node_answer.go:if !created {'
       - 'server/internal/kanban/workflow_node_answer_test.go:func TestAnswerWaitingNodeSameTargetResumesNextQuestion'
       - 'server/internal/kanban/workflow_node_answer_test.go:func TestAnswerWaitingNodeRepeatedWaitingRowsCollapseToOneTarget'
-      - 'server/internal/kanban/router_tools_answer_test.go:unique_row_binds_regardless_of_target_form'
+      - 'server/internal/kanban/router_tools_answer_test.go:func TestRouterAnswerWaitingNodeToolGate(t *testing.T) {'
       - 'server/internal/kanban/activity_route_answer_test.go:func TestApplyRouteAnswerWaitingNodeReplayDoesNotClaimARerun'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
@@ -24081,7 +24090,7 @@ groups:
     anchors:
       - 'server/internal/kanban/service_turn_settled.go:func routeActionAllowedWithoutUserActivity'
       - 'server/internal/kanban/router_coordinate_evidence.go:func validateRuntimeEventActions'
-      - 'server/internal/kanban/activity_route_deliver.go:return fmt.Errorf("%s requires an originating user activity", action.Kind)'
+      - 'server/internal/kanban/activity_route_deliver.go:return errors.New("router_answer_ask requires ask_id; legacy waiting-node answers are retired")'
       - 'server/internal/kanban/router_worker_request_deliver_test.go:TestLegacyDeliverReplayWithoutUserActivityIsRejected'
 
       - 'server/internal/kanban/router_worker_request_deliver_test.go:TestRouteAppliersRejectNilUserActivity'
@@ -24530,7 +24539,7 @@ groups:
       - server/internal/kanban/router_tools_answer_budget_test.go  # 三条 lane 同轮可答；与新开执行/收尾仍互斥；别的 lane 在跑时仍可答；unknown/cancelled 给 restore_node
     anchors:
       - 'server/internal/kanban/router_brief_views.go:case RunflowNodeCancelled:'
-      - "server/internal/kanban/router_tools_answer.go:全局 running>0 一律拒"
+      - 'server/internal/kanban/router_tools_answer_budget_test.go:func TestAnswerAllowedWhileAnotherLaneRuns(t *testing.T) {'
       - "server/internal/kanban/workflow_node_answer.go:别的节点在跑不再挡答复"
 
 
@@ -24792,7 +24801,7 @@ groups:
       - 'server/internal/kanban/router_brief_views.go:status := effectiveNodeStatus(node.ID, run.NodeStates, latest[node.ID])'
       - 'server/internal/kanban/router_brief_views.go:status := effectiveNodeStatus(node.ID, run.NodeStates, row.status)'
       - 'server/internal/kanban/workflow_node_answer.go:latestRunflowNodeOf(runs, nr.NodeID)'
-      - 'server/internal/kanban/router_tools_answer.go:case run.NodeStates[nr.NodeID] == RunflowNodeCancelled:'
+      - 'server/internal/kanban/workflow_node_answer.go:if state := strings.TrimSpace(run.NodeStates[nr.NodeID]); state == RunflowNodeCancelled {'
       - 'server/internal/kanban/service_user_turn.go:func waitingHumanGate(run *Runflow, runflowNodes []RunflowNode) (string, bool) {'
       - 'server/internal/kanban/router_node_reconcile.go:func (s *Service) ReconcileNodeStateForRouter('
       - 'server/internal/kanban/router_tools_node_reconcile.go:Name:        "router_reconcile_node",'

@@ -188,6 +188,7 @@ func TestRouterQuestionJourneyMultiNodeOnlyOneUserQuestion(t *testing.T) {
 	ctx := context.Background()
 	f, runner := newQuestionJourney(t)
 	f.svc.SetWorkflowNodeRunner(runner)
+	f.agent.resolveCall = resolveNodeAskArgs(f.store, "task-1")
 
 	f.agent.steps = [][]scriptedRouterCall{
 		{{
@@ -215,12 +216,7 @@ func TestRouterQuestionJourneyMultiNodeOnlyOneUserQuestion(t *testing.T) {
 			},
 		}},
 		{{
-			tool: "router_answer_ask",
-			args: map[string]any{
-				"node_id":      "node-c",
-				"body":         "用户选择：A",
-				"session_mode": "continue",
-			},
+			tool: "router_answer_ask", args: map[string]any{"ask_id": "auto-node:node-c", "answers": map[string]any{"q_0": "用户选择：A"}},
 		}},
 	}
 

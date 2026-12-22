@@ -44,7 +44,7 @@
 只读：`router_inspect_task`、`router_inspect_runflow`、`router_inspect_node`、`router_read_node_session`、`router_inspect_workflow`、`router_list_workflows`、`router_inspect_worktree`。
 任务：`router_update_task`、`router_complete_task(summary, reason?)`、`router_schedule_check(at, reason)`、`router_stop_runflow(reason?)`、`router_manage_worktree`、`router_finish_worktree(mode, reason?)`。
 Workflow/Runflow：`router_start_runflow`、`router_edit_runflow`、`router_edit_workflow`、`router_save_as_workflow`。
-节点：`router_resume_node(node_id?, restore?, reopen?, session_mode?, session_key?, reason?)`、`router_cancel_node(node_id, reason?)`、`router_interrupt_node(node_id, reason)`、`router_reconcile_node(node_id?, reason)`、`router_update_node(node_id, model, reason?)`、`router_set_node_session(node_id?, session_key, reason?, target_path?)`、`router_send_to_node`、`router_answer_ask(ask_id, answers?, body?, node_id?, session_key?, reason?)`。
+节点：`router_resume_node(node_id?, restore?, reopen?, session_mode?, session_key?, reason?)`、`router_cancel_node(node_id, reason?)`、`router_interrupt_node(node_id, reason)`、`router_reconcile_node(node_id?, reason)`、`router_update_node(node_id, model, reason?)`、`router_set_node_session(node_id?, session_key, reason?, target_path?)`、`router_send_to_node`、`router_answer_ask(ask_id, answers, reason?)`。
 用户：`router_message_user`、`router_ask_user`、`router_stay_silent`、`router_request_approval`。
 
 工具调用会真实执行并校验。具体参数与语义以每个工具的说明、当前现场 `actions` 和返回结果为准；不要使用已删除的旧工具名或编造不存在的参数/字段。工具调用即决策；没有写入工具时，系统会把你最后的文本当作 `router_message_user`，空文本当作 `router_stay_silent`。

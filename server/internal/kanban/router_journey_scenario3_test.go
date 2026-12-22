@@ -26,6 +26,36 @@ func newQuestionJourney(t *testing.T) (*routeFixture, *questionJourneyNodeRunner
 	return f, runner
 }
 
+// resolveNodeAskArgs 把脚本里 auto-node:<nodeID> 的 ask_id 换成当前库里该节点
+// 未决的合成 PendingAsk。S6 起节点提问只认 ask_id，不再按 node_id 兼容。
+func resolveNodeAskArgs(store *TaskStore, taskID string) func(turn, callIndex int, args map[string]any) map[string]any {
+	return func(_, _ int, args map[string]any) map[string]any {
+		raw, _ := args["ask_id"].(string)
+		if !strings.HasPrefix(raw, "auto-node:") {
+			return args
+		}
+		nodeID := strings.TrimPrefix(raw, "auto-node:")
+		asks, err := NewPendingAskStore(store.db).ListPendingAsks(context.Background(), PendingAskFilter{
+			TaskID: taskID, Source: PendingAskSourceNode, Kind: PendingAskKindQuestion, OpenOnly: true,
+		})
+		if err != nil {
+			return args
+		}
+		for _, ask := range asks {
+			if ask.NodeID != nodeID {
+				continue
+			}
+			out := make(map[string]any, len(args))
+			for k, v := range args {
+				out[k] = v
+			}
+			out["ask_id"] = ask.ID
+			return out
+		}
+		return args
+	}
+}
+
 func TestRouterJourneyScenario3ThreeQuestionsOneUserChoice(t *testing.T) {
 	ctx := context.Background()
 	f, r := newQuestionJourney(t)
@@ -33,8 +63,9 @@ func TestRouterJourneyScenario3ThreeQuestionsOneUserChoice(t *testing.T) {
 	r.questions = qs
 	f.svc.SetWorkflowNodeRunner(r)
 	answers := map[string]string{"node-a": "make build", "node-b": "make test", "node-c": "用户选择：A"}
+	f.agent.resolveCall = resolveNodeAskArgs(f.store, "task-1")
 	answer := func(id string) scriptedRouterCall {
-		return scriptedRouterCall{tool: "router_answer_ask", args: map[string]any{"node_id": id, "body": answers[id], "session_mode": "continue"}}
+		return scriptedRouterCall{tool: "router_answer_ask", args: map[string]any{"ask_id": "auto-node:" + id, "answers": map[string]any{"q_0": answers[id]}}}
 	}
 	f.agent.steps = [][]scriptedRouterCall{
 		{{tool: "router_start_runflow", args: map[string]any{"reason": "并行核实", "graph": questionJourneyGraph()}}},

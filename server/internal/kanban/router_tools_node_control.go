@@ -271,7 +271,7 @@ func supervisionRunningNodeList(obs *SupervisionObservation) string {
 func sendToNodeStatusError(nodeID, status, pendingReason string) error {
 	status = strings.TrimSpace(status)
 	if status == RunflowNodePending && workflowNodeAwaitingUser(pendingReason) {
-		return fmt.Errorf("send_to_node cannot deliver to %s: the node is waiting for an Ask（无法投递）; answer the pending Ask with router_answer_ask using its ask_id/node_id", nodeID)
+		return fmt.Errorf("send_to_node cannot deliver to %s: the node is waiting for an Ask（无法投递）; answer the pending Ask with router_answer_ask using its ask_id", nodeID)
 	}
 	switch status {
 	case RunflowNodeSuccess:

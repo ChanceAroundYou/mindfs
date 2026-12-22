@@ -42,6 +42,8 @@ type scriptedRouterAgent struct {
 	// beforeCall 非 nil 时在每次工具调用前回调，用于在回合中途注入外部状态变化
 	// （如任务完成）；nil 时行为与既有用例一致。
 	beforeCall func(callIndex int)
+	// resolveCall 非 nil 时在每次工具调用前改写参数（用真实库里的 Ask ID 等动态值）。
+	resolveCall func(turn, callIndex int, args map[string]any) map[string]any
 }
 
 func (a *scriptedRouterAgent) RunRouterTurn(ctx context.Context, req RouterAgentRequest) (RouterAgentResult, error) {
@@ -54,6 +56,7 @@ func (a *scriptedRouterAgent) RunRouterTurn(ctx context.Context, req RouterAgent
 	if a.turn < len(a.sessionKeys) && a.sessionKeys[a.turn] != "" {
 		sessionKey = a.sessionKeys[a.turn]
 	}
+	turnIndex := a.turn
 	a.turn++
 	err := a.err
 	final := a.final
@@ -80,7 +83,11 @@ func (a *scriptedRouterAgent) RunRouterTurn(ctx context.Context, req RouterAgent
 		if spec == nil {
 			return RouterAgentResult{}, errors.New("tool not exposed: " + call.tool)
 		}
-		raw, err := json.Marshal(call.args)
+		args := call.args
+		if a.resolveCall != nil {
+			args = a.resolveCall(turnIndex, i, args)
+		}
+		raw, err := json.Marshal(args)
 		if err != nil {
 			return RouterAgentResult{}, err
 		}
