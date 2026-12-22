@@ -459,7 +459,7 @@ export function useAppViewComposition(params: UseAppViewCompositionParams) {
   });
 
   return {
-    activePendingPluginTrust, currentFileScrollKey, currentRootSlashCommandResult, drawerSessionSnapshot,
+    boardSessionByKey, activePendingPluginTrust, currentFileScrollKey, currentRootSlashCommandResult, drawerSessionSnapshot,
     handleAskUserAnswer, handleDrawerSessionFileClick, handleEditUserMessage, handleMainViewSwitcherChange,
     handleNodeManagerRefresh, handleProjectTreeRefresh, handleRemoveSessionRelatedFile, kanbanTaskPanel,
     onReloadFile, reloadingFile,

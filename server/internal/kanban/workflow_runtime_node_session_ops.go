@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -33,6 +34,12 @@ func normalizeNodeSessionOperation(raw string) (string, error) {
 // asks the adapter to stop its live turn under a bounded timeout; the binding
 // version advances afterwards so late results from the old session are rejected.
 func (s *Service) ApplyWorkflowNodeSessionOperationForRouter(ctx context.Context, rootID, taskID, nodeID, operation, sessionKey, reason string) error {
+	return s.ApplyRunNodeSession(ctx, rootID, taskID, "", nodeID, operation, sessionKey, reason)
+}
+
+// ApplyRunNodeSession scopes UI actions to the displayed run. Router callers
+// retain the stricter lifecycle rules and task-wide session selection.
+func (s *Service) ApplyRunNodeSession(ctx context.Context, rootID, taskID, runID, nodeID, operation, sessionKey, reason string) error {
 	if s == nil {
 		return errors.New("kanban service not configured")
 	}
@@ -58,6 +65,9 @@ func (s *Service) ApplyWorkflowNodeSessionOperationForRouter(ctx context.Context
 	if !found || run == nil {
 		return fmt.Errorf("%w: task has no workflow run", ErrRunflowNodeNotActionable)
 	}
+	if runID != "" && run.ID != runID {
+		return ErrRunflowNodeNotActionable
+	}
 	node, err := requireAgentNode(run, nodeID)
 	if err != nil {
 		return err
@@ -70,7 +80,7 @@ func (s *Service) ApplyWorkflowNodeSessionOperationForRouter(ctx context.Context
 	if !ok {
 		return fmt.Errorf("%w: node %s has no run row to bind", ErrRunflowNodeNotActionable, nodeID)
 	}
-	if latest.Status == RunflowNodeSuccess || latest.Status == RunflowNodeSkipped {
+	if (runID == "" && latest.Status == RunflowNodeSuccess) || latest.Status == RunflowNodeSkipped {
 		return fmt.Errorf("%w: 节点 %s 已成功收尾，不能重绑会话", ErrRunflowNodeNotActionable, nodeID)
 	}
 	if op == SessionOpUnbind {
@@ -101,7 +111,18 @@ func (s *Service) ApplyWorkflowNodeSessionOperationForRouter(ctx context.Context
 		if sessionKey == "" {
 			return errors.New("node id and session key required")
 		}
-		if err := s.requireTaskSession(ctx, store, task.ID, sessionKey); err != nil {
+		if runID != "" {
+			found := false
+			for _, row := range rows {
+				if row.SessionKey == sessionKey || slices.Contains(row.SessionHistory, sessionKey) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return ErrRunflowNodeNotActionable
+			}
+		} else if err := s.requireTaskSession(ctx, store, task.ID, sessionKey); err != nil {
 			return err
 		}
 	}

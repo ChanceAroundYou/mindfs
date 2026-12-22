@@ -1,3 +1,4 @@
+export { updateNodeSettings } from "../../services/task/runView";
 import { useEffect, useRef, useState } from "react";
 import { applyWorkflowNodeSessionOperation, fetchTaskEngine, fetchWorkflowNodeRuns } from "../../services/task/runView";
 import type { WorkflowNodeSessionOperation, WorkflowRunNodeRuns } from "../../shared/taskComments";
@@ -17,8 +18,9 @@ export async function applyRunViewNodeSessionOperation(
   operation: WorkflowNodeSessionOperation,
   sessionKey?: string,
   reason?: string,
+  runId?: string,
 ): Promise<void> {
-  await applyWorkflowNodeSessionOperation(rootId, taskId, nodeID, sourceNodeId, operation, sessionKey, reason);
+  await applyWorkflowNodeSessionOperation(rootId, taskId, nodeID, sourceNodeId, operation, sessionKey, reason, runId);
 }
 
 export type RunViewState = {

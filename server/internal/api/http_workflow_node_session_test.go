@@ -83,3 +83,58 @@ func TestRunflowNodeSessionHTTPRejectsInvalidOperation(t *testing.T) {
 		t.Fatalf("invalid op status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestRunflowNodeSessionSettingsPreserveBinding(t *testing.T) {
+	ctx := context.Background()
+	h, svc, root := workflowsHandler(t)
+	detail, err := svc.CreateTask(ctx, kanban.CreateTaskInput{RootID: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := svc.TaskStoreForRoot(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := &kanban.Runflow{ID: "r-settings", TaskID: detail.Task.ID, Revision: 1, Graph: kanban.WorkflowDefinition{
+		Nodes: []kanban.WorkflowNode{{ID: "a", Name: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{"agent": "claude", "prompt": "before"}}}}}
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	row, ok, err := store.ClaimRunflowNode(ctx, kanban.RunflowNode{ID: "n-settings", RunID: run.ID, NodeID: "a", SessionKey: "keep", Status: kanban.RunflowNodePending})
+	if err != nil || !ok {
+		t.Fatal(err)
+	}
+	if err := store.BeginRunflowNode(ctx, row, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FinishRunflowNode(ctx, row, kanban.RunflowNodeSuccess, nil, time.Now(), kanban.WorkflowEventNodeSucceeded, nil); err != nil {
+		t.Fatal(err)
+	}
+	base := "/api/tasks/" + detail.Task.ID + "/runflow/nodes/a/"
+	check := func(method, path, body string, code int) {
+		t.Helper()
+		rec := doReq(t, h, method, base+path+"?root_id="+root, body)
+		if rec.Code != code {
+			t.Fatalf("%s: %d %s", body, rec.Code, rec.Body.String())
+		}
+	}
+	check("PATCH", "settings", `{"run_id":"r-settings","revision":1,"agent":"codex","model":"default"}`, 200)
+	check("PATCH", "settings", `{"run_id":"r-settings","revision":1,"prompt":"stale"}`, 409)
+	check("PATCH", "settings", `{"run_id":"r-settings","revision":2,"prompt":"after"}`, 200)
+	updated, err := store.RunflowByID(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	params := updated.Graph.Nodes[0].Params
+	if params["prompt"] != "after" || params["agent"] != "codex" {
+		t.Fatal(params)
+	}
+	check("POST", "session", `{"run_id":"r-settings","operation":"bind","session_key":"outside"}`, 409)
+	check("POST", "session", `{"run_id":"wrong","operation":"unbind"}`, 409)
+	current, err := store.RunflowNodeByID(ctx, row.ID)
+	if err != nil || current.SessionKey != "keep" || current.Status != kanban.RunflowNodeSuccess || current.BindingVersion != row.BindingVersion {
+		t.Fatalf("%+v %v", current, err)
+	}
+	check("POST", "session", `{"run_id":"r-settings","operation":"unbind"}`, 200)
+	check("POST", "session", `{"run_id":"r-settings","operation":"restore_history","session_key":"keep"}`, 200)
+}

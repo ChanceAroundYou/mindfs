@@ -13,6 +13,7 @@ import (
 )
 
 type workflowNodeSessionRequest struct {
+	RunID      string `json:"run_id"`
 	Operation  string `json:"operation"`
 	SessionKey string `json:"session_key"`
 	Reason     string `json:"reason"`
@@ -40,8 +41,8 @@ func (h *HTTPHandler) handleTaskRunflowNodeSession(w http.ResponseWriter, r *htt
 		respondError(w, http.StatusBadRequest, errInvalidRequest("node_id required"))
 		return
 	}
-	err := svc.ApplyWorkflowNodeSessionOperationForRouter(
-		r.Context(), rootID, taskID, nodeID, operation,
+	err := svc.ApplyRunNodeSession(
+		r.Context(), rootID, taskID, req.RunID, nodeID, operation,
 		strings.TrimSpace(req.SessionKey), strings.TrimSpace(req.Reason),
 	)
 	if err != nil {
@@ -51,6 +52,27 @@ func (h *HTTPHandler) handleTaskRunflowNodeSession(w http.ResponseWriter, r *htt
 		default:
 			respondError(w, http.StatusBadRequest, err)
 		}
+		return
+	}
+	respondJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (h *HTTPHandler) handleNodeSettings(w http.ResponseWriter, r *http.Request) {
+	svc, _, root, ok := h.taskWorkflowStore(w, r)
+	if !ok {
+		return
+	}
+	var patch kanban.RunNodeSettings
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&patch); err != nil || patch.RunID == "" {
+		respondError(w, http.StatusBadRequest, errInvalidRequest("invalid node settings"))
+		return
+	}
+	if err := svc.UpdateRunNodeSettings(r.Context(), root, chi.URLParam(r, "id"), chi.URLParam(r, "nodeId"), patch); err != nil {
+		status := http.StatusBadRequest
+		if errors.Is(err, kanban.ErrRunConflict) || errors.Is(err, kanban.ErrRunflowNodeNotActionable) {
+			status = http.StatusConflict
+		}
+		respondError(w, status, err)
 		return
 	}
 	respondJSON(w, http.StatusOK, map[string]any{"ok": true})
