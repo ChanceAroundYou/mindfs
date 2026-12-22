@@ -8,8 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-chi/chi/v5"
-
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/fs"
@@ -184,100 +182,33 @@ func TestApprovalDecideWithoutPendingAskFailsClosed(t *testing.T) {
 	}
 }
 
-func TestLocalApprovalCancelSyncsPendingAsk(t *testing.T) {
-	for _, tc := range []struct {
-		name       string
-		askUserID  string
-		wantStatus int
-		wantState  string
-	}{
-		{name: "owner", askUserID: "acct-1", wantStatus: http.StatusOK, wantState: string(kanban.PendingAskStatusCancelled)},
-		{name: "other owner remains pending", askUserID: "another-user", wantStatus: http.StatusForbidden, wantState: string(kanban.PendingAskStatusPending)},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			ctx := context.Background()
-			h, store, _, lifecycle, _ := setupPendingAskApprovalHTTP(t)
-			payload := map[string]any{"session_key": "sess1"}
-			created, err := store.Create(ctx, agentgw.ApprovalRequest{
-				OriginNode: "home", OriginRootID: "root-1", OriginTaskID: "task-1",
-				TargetNode: "home", TargetRootID: "root-1", ActionKind: "session.delete",
-				Payload: payload, TTL: time.Hour,
-			})
-			if err != nil {
-				t.Fatalf("Create approval: %v", err)
-			}
-			mirrorApprovalToPendingAsk(t, ctx, lifecycle, created.ID, created.ExpiresAt, payload, tc.askUserID)
-
-			r := chi.NewRouter()
-			h.registerLocalRoutes(r)
-			srv := httptest.NewServer(r)
-			t.Cleanup(srv.Close)
-			req := localAgentApprovalReq(t, srv, http.MethodPost, "/local/api/agent/approvals/"+created.ID+"/cancel", nil)
-			resp, err := http.DefaultClient.Do(req)
-			if err != nil {
-				t.Fatalf("cancel: %v", err)
-			}
-			_ = resp.Body.Close()
-			if resp.StatusCode != tc.wantStatus {
-				t.Fatalf("cancel status = %d, want %d", resp.StatusCode, tc.wantStatus)
-			}
-			pending, err := lifecycle.GetTaskApproval(ctx, created.ID)
-			if err != nil {
-				t.Fatalf("pending Get: %v", err)
-			}
-			if string(pending.Status) != tc.wantState {
-				t.Fatalf("pending status = %s, want %s", pending.Status, tc.wantState)
-			}
-			legacy, err := store.Get(ctx, "acct-1", created.ID)
-			if err != nil {
-				t.Fatalf("legacy Get: %v", err)
-			}
-			if tc.wantStatus == http.StatusOK && legacy.Status != agentgw.ApprovalCancelled {
-				t.Fatalf("legacy status = %s, want cancelled", legacy.Status)
-			}
-			if tc.wantStatus == http.StatusForbidden && legacy.Status != agentgw.ApprovalPending {
-				t.Fatalf("legacy status = %s, want pending", legacy.Status)
-			}
-		})
-	}
-}
-
-func TestLocalApprovalCancelWithoutPendingAskFailsClosed(t *testing.T) {
+func TestLocalApprovalCancelOwnedOnly(t *testing.T) {
+	srv, l := newLocalAgentApprovalServer(t)
 	ctx := context.Background()
-	h, store, _, _, _ := setupPendingAskApprovalHTTP(t)
-	created, err := store.Create(ctx, agentgw.ApprovalRequest{
-		OriginNode: "home", OriginRootID: "root-1", OriginTaskID: "task-1",
-		TargetNode: "home", TargetRootID: "root-1", ActionKind: "session.delete",
-		Payload: map[string]any{"session_key": "sess1"}, TTL: time.Hour,
-	})
-	if err != nil {
-		t.Fatalf("Create approval: %v", err)
-	}
-	r := chi.NewRouter()
-	h.registerLocalRoutes(r)
-	srv := httptest.NewServer(r)
-	t.Cleanup(srv.Close)
-	req := localAgentApprovalReq(t, srv, http.MethodPost, "/local/api/agent/approvals/"+created.ID+"/cancel", nil)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("cancel: %v", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusConflict {
-		t.Fatalf("cancel status = %d, want conflict", resp.StatusCode)
-	}
-	var body map[string]any
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if body["code"] != "approval_pending_ask_missing" {
-		t.Fatalf("code = %v, want approval_pending_ask_missing", body["code"])
-	}
-	legacy, err := store.Get(ctx, "acct-1", created.ID)
-	if err != nil {
-		t.Fatalf("legacy Get: %v", err)
-	}
-	if legacy.Status != agentgw.ApprovalPending {
-		t.Fatalf("legacy status = %s, want pending", legacy.Status)
+	for _, tc := range []struct {
+		id, user string
+		code     int
+		want     kanban.PendingAskStatus
+	}{
+		{"foreign", "other", 404, kanban.PendingAskStatusPending}, {"owned", "acct-1", 200, kanban.PendingAskStatusCancelled}, {"missing", "", 404, ""},
+	} {
+		if tc.user != "" {
+			mirrorApprovalToPendingAsk(t, ctx, l, tc.id, time.Now().Add(time.Hour), map[string]any{"session_key": "private"}, tc.user)
+		}
+		req := localAgentApprovalReq(t, srv, http.MethodPost, "/local/api/agent/approvals/"+tc.id+"/cancel", nil)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != tc.code {
+			t.Fatalf("%s: got %d", tc.id, resp.StatusCode)
+		}
+		if tc.user != "" {
+			a, err := l.GetTaskApproval(ctx, tc.id)
+			if err != nil || a.Status != tc.want {
+				t.Fatalf("%s: %s %v", tc.id, a.Status, err)
+			}
+		}
 	}
 }
