@@ -70,22 +70,9 @@ func (s *ActivityService) ApplyRouteActions(ctx context.Context, decision *Route
 	if decision.TriggerKind == RouterTriggerTurnSettled {
 		state.settleSummarySeq = settleSummaryActionSeq(decision, task)
 	}
-	// 巡检回合（回合结算 / 停滞 / 孤儿 / 打断）没有来源用户留言：它们由系统
-	// 发起，证据在事件载荷里。此时 userAct 为 nil，只允许回话类动作（见
-	// applyRouteAction），任何需要「回复某条留言」的动作都会被拒绝。
-	//
-	// 用户留言的真值是 message_queue 行（决策携带载荷，行已在 InsertDecision
-	// 时原子消费）：锚点即消息本身，不回读 task_activities；只有旧运行时遗留
-	// 的留言行（UserActivityID 指向真实行、无 UserMessage 载荷）才回读。
-	var userAct *TaskActivity
-	if decision.UserMessage != nil {
-		userAct = messageAnchorActivity(decision.UserMessage, task)
-	} else if id := strings.TrimSpace(decision.UserActivityID); id != "" {
-		var loadErr error
-		userAct, loadErr = s.activities.Get(ctx, id)
-		if loadErr != nil {
-			return loadErr
-		}
+	userAct, err := s.routeMessageAnchor(ctx, decision, task)
+	if err != nil {
+		return err
 	}
 	store := NewRouterStore(s.tasks.db)
 	runtimeEvent := decision.TriggerKind != RouterTriggerUserMessage
@@ -452,4 +439,33 @@ func (s *ActivityService) applyRouteRunWorkflowLegacy(
 		return err
 	}
 	return routeTurnStarted(begun, "run_workflow")
+}
+
+// 结算事件可能只携带已消费的留言 ID；从原用户决策恢复，不另写活动行。
+func (s *ActivityService) routeMessageAnchor(ctx context.Context, d *RouterDecision, task Task) (*TaskActivity, error) {
+	if d.UserMessage != nil {
+		return messageAnchorActivity(d.UserMessage, task), nil
+	}
+	id := strings.TrimSpace(d.UserActivityID)
+	if id == "" {
+		return nil, nil
+	}
+	record, ok, err := lookupRouterUserMessage(ctx, s.tasks.db, task.ID, id)
+	if err != nil {
+		return nil, err
+	}
+	if ok {
+		return messageAnchorActivity(&RouterUserMessage{
+			ID: record.ID, Body: record.Body, At: record.At,
+			WorkflowChoice: record.WorkflowChoice, WorkflowVersionID: record.WorkflowVersionID,
+		}, task), nil
+	}
+	legacy, err := s.activities.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if legacy.TaskID != task.ID || legacy.RootID != task.RootID {
+		return nil, ErrActivityNotFound
+	}
+	return legacy, nil
 }
