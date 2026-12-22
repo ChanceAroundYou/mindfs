@@ -80,12 +80,20 @@ func TestEmbeddedSkillDescribesLifecycleSemantics(t *testing.T) {
 		"`cancel` 是唯一收成终态",
 		"Router 不能自行取消、只能建议",
 		"PendingAsk",
+		"`--wait`、`--timeout` 只属于 `mindfs session send`",
+		"**任务归档**",
+		"**任务列表可见性**",
+		"`--operator-stdin <主账户名>`",
+		"fail-closed 拒绝（退出码 13）",
+		"`archived=only`",
+		"工作台 overview 始终隐藏已归档",
+		"不暴露成 MCP 工具",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("mindfs-core 缺少生命周期说明 %q", want)
 		}
 	}
-	for _, gone := range []string{"`pause` 打断在飞回合", "mindfs task gate", "cli:<user>"} {
+	for _, gone := range []string{"`pause` 打断在飞回合", "mindfs task gate", "cli:<user>", "需要结果时加 `--wait`"} {
 		if strings.Contains(body, gone) {
 			t.Fatalf("mindfs-core 仍引用已删除的语义 %q", gone)
 		}

@@ -7,20 +7,21 @@ import (
 	"time"
 )
 
-// 看板任务归档（#86）：终态任务可以归档 —— 只是任务自己的一个标记，
-// 卡片从工作台隐藏、留在看板「已结束 → 归档」子组。
+// 看板任务归档（#86）：终态任务可以由用户归档 —— 只是任务自己的一个标记，
+// 卡片从工作台隐藏、留在看板「已结束 → 归档」子组。自动归档已停用（生产不启动
+// StartArchiveSweeper），归档只能由用户经 CLI/UI 显式触发。
 //
 // 级联语义（用户裁定 A）：归档任务会**给相关会话打归档标记**，但绝不删除
 // 后代会话或 JSONL。已有的 usecase.ArchiveSession 是破坏性的（先删子树再标记
 // 自己），所以任务归档必须走另一条只标记的路径，见 SessionArchiver。
 const (
-	// TaskArchiveAfter 是「终态任务多久之后自动归档」。
+	// TaskArchiveAfter 是旧自动归档阈值；生产已停用自动扫描，仅保留给历史
+	// helper/回归测试，手工归档不依赖它。
 	TaskArchiveAfter = 7 * 24 * time.Hour
 	// taskArchiveSweepLimit 限制单次扫描归档的行数：一次扫光几千行会让一个
 	// 后台拍点里塞进成千上万次 UPDATE + 会话标记，宁可分多次拍点慢慢来。
 	taskArchiveSweepLimit = 200
-	// taskArchiveSweepInterval 是低频扫描周期（远高于用户操作频率；归档不是
-	// 实时语义，晚一小时没有可见影响）。
+	// taskArchiveSweepInterval 是旧扫描周期；StartArchiveSweeper 生产不接入。
 	taskArchiveSweepInterval = time.Hour
 )
 
@@ -31,14 +32,13 @@ var ErrTaskNotArchivable = errors.New("only finished tasks can be archived")
 
 // SetTaskArchived 只改任务自己的归档标记，不碰 updated_at。
 //
-// 为什么不动 updated_at：它是看板排序键，也是 7 天自动归档的兜底起算点。
-// 归档是「收起来」而不是「这条任务又动了」，改它会让卡片在被归档的瞬间跳到
-// 列表最前，也会推后它下次被自动清理的时间。
+// 为什么不动 updated_at：它是看板排序键。归档是「收起来」而不是「这条任务又动了」，
+// 改它会让卡片在被归档的瞬间跳到列表最前，也会干扰依赖 updated_at 的增量同步水位。
 //
 // 幂等：已归档再归档保留首次的归档时间；未归档再取消归档是空操作。
 //
-// 取消归档会留一个 archive_dismissed_at：自动归档的判据只看时间戳，而时间戳
-// 刻意不动，没这个留痕的话下一拍扫描会把用户刚放回来的卡再收走。
+// 取消归档会留一个 archive_dismissed_at：旧自动归档扫描曾靠它避免把刚放回的卡
+// 再次收走（自动扫描现已停用，字段保留作历史兼容）；时间戳仍刻意不动。
 func (s *TaskStore) SetTaskArchived(ctx context.Context, taskID string, archived bool) (Task, error) {
 	task, err := s.GetTask(ctx, taskID)
 	if err != nil {
@@ -99,7 +99,8 @@ func (s *TaskStore) nowTime() time.Time {
 	return now()
 }
 
-// ListTasksDueForArchive 返回可以直接自动归档的终态任务。
+// ListTasksDueForArchive 返回可直接自动归档的终态任务（旧自动归档扫描 helper；
+// 生产自动扫描已停用，保留给既有回归测试）。
 //
 // 起算点按用户的裁定：#7 —— 用 completed_at，空则回退 updated_at。取消/失败
 // 的任务 completed_at 本来就是空，回退是常态而不是异常。已经归档的不再返回；

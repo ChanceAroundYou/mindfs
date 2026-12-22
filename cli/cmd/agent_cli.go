@@ -18,8 +18,9 @@ import (
 )
 
 // Meta-Harness CLI 的共享回环客户端与全局契约（设计 §5.1 / §5.4）：
-//   - 基址解析顺序：--addr（仅只读排障）→ MINDFS_ADDR → local-cli-tokens.json → 127.0.0.1:7331；
-//   - 所有本机网关请求都带 X-MindFS-Local-CLI-Token，即使 MINDFS_ADDR 已设置也会按地址读令牌；
+//   - 基址解析顺序：--addr（仅只读排障）→ MINDFS_ADDR → local-cli-tokens.json 端点 → 127.0.0.1:7331（令牌不发网络头）；
+//   - 已移除 X-MindFS-Local-CLI-Token 鉴权：localToken 只为旧构造/兼容保留，不发网络头；
+//   - 调用者身份只来自 X-MindFS-Caller-Token（非 --addr）或 --operator-stdin 的 BasicAuth；
 //   - 退出码是稳定契约：0 成功 / 1 运行时 / 2 用法 / 10 worker 软闸 /
 //     11 已升级 Router / 12 已建审批卡 / 13 拒绝·fail-closed·CAS 过期·超时。
 
@@ -143,7 +144,7 @@ func newAgentCLIClient(addrOverride, localToken, callerToken string, tty bool, g
 		return nil, err
 	}
 	// 即使 MINDFS_ADDR 已设置（受管 harness 恒如此），只要未显式传只读 --addr，
-	// 就必须按解析出的回环地址从 local-cli-tokens.json 读取本机 CLI 令牌。
+	// 就必须按解析出的回环地址从 local-cli-tokens.json 读取端点（token 仅保留构造兼容，不发送）。
 	if !directAddr {
 		if base == "" {
 			if ep, epErr := app.ReadLocalCLIEndpoint(""); epErr == nil {
@@ -375,7 +376,7 @@ func agentCLIExitWithError(stderr io.Writer, err error) int {
 
 // printGovernanceHint 对治理类 action_status 打明确指引（设计 5.4）：
 // warn_confirm 打重试指引；escalated 打 event_id 与 fire-and-yield 收口提醒；
-// pending_approval 打 approval_id。其他错误不打。
+// pending_approval 打 approval_id；fail_closed 打拒绝原因。其他错误不打。
 func printGovernanceHint(stderr io.Writer, err error) {
 	var gw *agentGatewayError
 	if !errors.As(err, &gw) || gw.Action == "" {
@@ -388,6 +389,8 @@ func printGovernanceHint(stderr io.Writer, err error) {
 		_, _ = fmt.Fprintf(stderr, "escalated: event_id=%s — fire-and-yield：立即结束本回合交还 Router，不要轮询结果、不要重发或绕过\n", gw.EventID)
 	case "pending_approval":
 		_, _ = fmt.Fprintf(stderr, "approval: approval_id=%s（L3 审批卡已创建，等待用户裁决后才执行）\n", gw.ApprovalID)
+	case "fail_closed":
+		_, _ = fmt.Fprintf(stderr, "denied: %s\n", firstNonEmpty(gw.Message, gw.Code, "action denied"))
 	}
 }
 

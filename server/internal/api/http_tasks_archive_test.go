@@ -2,11 +2,16 @@ package api
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
 	rootfs "mindfs/server/internal/fs"
+	"mindfs/server/internal/kanban"
 	"mindfs/server/internal/session"
 )
 
@@ -173,5 +178,93 @@ func TestArchiveSessionsBroadcastsArchivedMeta(t *testing.T) {
 	}
 	if sessPayload["archived_at"] == nil {
 		t.Fatalf("archived_at missing in broadcast payload: %#v", sessPayload)
+	}
+}
+
+func TestTaskListArchivedAndTaskIDFilters(t *testing.T) {
+	ctx := context.Background()
+	root := rootfs.NewRootInfo("root", "root", t.TempDir())
+	store, err := kanban.NewTaskStore(root)
+	if err != nil {
+		t.Fatalf("NewTaskStore: %v", err)
+	}
+	seeded := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	for _, id := range []string{"task-live", "task-archived"} {
+		if _, err := store.CreateTask(ctx,
+			kanban.Task{ID: id, RootID: root.ID, Status: kanban.StatusSuccess, CreatedAt: seeded, UpdatedAt: seeded, CompletedAt: seeded.Format(time.RFC3339Nano)},
+			kanban.TaskEvent{ID: "event-" + id, TaskID: id, Type: "created", CreatedAt: seeded}); err != nil {
+			t.Fatalf("CreateTask(%s): %v", id, err)
+		}
+	}
+	if _, err := store.SetTaskArchived(ctx, "task-archived", true); err != nil {
+		t.Fatalf("SetTaskArchived: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close store: %v", err)
+	}
+	svc := kanban.NewService(strictRootProviderT{root: root})
+	handler := (&HTTPHandler{AppContext: &AppContext{Kanban: svc}}).Routes()
+	fetch := func(query string) (int, []kanban.Task, string) {
+		req := httptest.NewRequest(http.MethodGet, "/api/tasks?"+query, nil)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			return rec.Code, nil, rec.Body.String()
+		}
+		var payload struct {
+			Items []kanban.TaskDetail `json:"items"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+			t.Fatalf("decode %s: %v", rec.Body.String(), err)
+		}
+		var tasks []kanban.Task
+		for _, item := range payload.Items {
+			tasks = append(tasks, item.Task)
+		}
+		sort.Slice(tasks, func(i, j int) bool { return tasks[i].ID < tasks[j].ID })
+		return rec.Code, tasks, rec.Body.String()
+	}
+	ids := func(tasks []kanban.Task) string {
+		out := make([]string, 0, len(tasks))
+		for _, task := range tasks {
+			out = append(out, task.ID)
+		}
+		return strings.Join(out, ",")
+	}
+	for _, tc := range []struct {
+		name  string
+		query string
+		want  string
+	}{
+		{"default includes archived", "root=root", "task-archived,task-live"},
+		{"all includes archived", "root=root&archived=all", "task-archived,task-live"},
+		{"only archived", "root=root&archived=only", "task-archived"},
+		{"exclude archived", "root=root&archived=exclude", "task-live"},
+		{"task_id exact", "root=root&task_id=task-archived", "task-archived"},
+		{"archived and task_id combine", "root=root&archived=only&task_id=task-live", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, tasks, body := fetch(tc.query)
+			if code != http.StatusOK {
+				t.Fatalf("status = %d body=%s", code, body)
+			}
+			if got := ids(tasks); got != tc.want {
+				t.Fatalf("ids = %q, want %q (body %s)", got, tc.want, body)
+			}
+			if tc.name == "default includes archived" && len(tasks) == 2 {
+				for _, task := range tasks {
+					if task.ID == "task-archived" && task.ArchivedAt == "" {
+						t.Fatalf("archived task lost archived_at: %+v", task)
+					}
+					if task.ID == "task-live" && task.ArchivedAt != "" {
+						t.Fatalf("live task unexpectedly archived: %+v", task)
+					}
+				}
+			}
+		})
+	}
+	code, _, body := fetch("root=root&archived=bogus")
+	if code != http.StatusBadRequest || !strings.Contains(body, "archived") {
+		t.Fatalf("invalid archived: status=%d body=%s", code, body)
 	}
 }

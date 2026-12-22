@@ -173,7 +173,7 @@ Session、Worktree、QueuedMessage、PendingAsk 是执行资源或支撑对象�
 - 不自动归档。
 - 运行中的任务需要取消时，先停止实际执行，再完成显式取消。
 - 已完成任务不能被旧事件、重启恢复或后台扫描重新唤醒。
-- 归档是独立的用户操作，不是新增 Task 状态。用户可用 `mindfs task archive <task_id>` 归档成功或取消的任务，用 `mindfs task unarchive <task_id>` 取消归档；支持 `--node` 和 `--root`。取消归档不恢复执行，也不改变终态。
+- 归档是独立的用户操作，不是新增 Task 状态。用户可用 `mindfs task archive <task_id>` 归档成功或取消的任务，用 `mindfs task unarchive <task_id>` 取消归档；支持 `--node` 和 `--root`。取消归档不恢复执行，也不改变终态。列表默认包含已归档；`mindfs task list` / MCP `task_list` / `GET /api/tasks` 用 `archived=all|only|exclude` 过滤（默认 `all`），工作台 overview 始终隐藏已归档；归档/取消归档不暴露为 MCP 工具。
 
 **历史迁移例外：旧 Task 的 `fail` 一次性迁移为 `cancelled`，保留原失败原因和迁移来源。**
 
