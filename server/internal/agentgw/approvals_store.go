@@ -69,7 +69,7 @@ type ApprovalStore struct {
 	path   string
 	userID string
 	now    func() time.Time
-	router *Router
+	ApprovalExecutor
 
 	// waiters 唤醒 Wait 阻塞的调用方（Decide/Cancel/惰性过期/执行落终态时 close）。
 	waitersSync sync.Mutex

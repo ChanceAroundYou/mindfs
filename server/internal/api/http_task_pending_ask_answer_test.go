@@ -19,14 +19,14 @@ import (
 // 关系校验、actor 门禁、提问/审批两条生命周期与 {"ask": ...} 响应形状。
 
 type pendingAskAnswerFixture struct {
-	handler    http.Handler
-	svc        *kanban.Service
-	root       fs.RootInfo
-	taskID     string
-	store      *kanban.PendingAskStore
-	activities *kanban.ActivityService
-	approvals  *agentgw.ApprovalStore
-	lifecycle  *kanban.PendingAskApprovalLifecycle
+	handler     http.Handler
+	svc         *kanban.Service
+	root        fs.RootInfo
+	taskID      string
+	store       *kanban.PendingAskStore
+	activities  *kanban.ActivityService
+	httpHandler *HTTPHandler
+	lifecycle   *kanban.PendingAskApprovalLifecycle
 }
 
 func newPendingAskAnswerFixture(t *testing.T) *pendingAskAnswerFixture {
@@ -47,25 +47,19 @@ func newPendingAskAnswerFixture(t *testing.T) *pendingAskAnswerFixture {
 	if err != nil {
 		t.Fatalf("ActivityServiceForRoot: %v", err)
 	}
-	approvals, err := agentgw.OpenApprovalStore(t.TempDir())
-	if err != nil {
-		t.Fatalf("OpenApprovalStore: %v", err)
-	}
-	t.Cleanup(func() { _ = approvals.Close() })
-	approvals.SetUserID("acct-1")
 	lifecycle := kanban.NewPendingAskApprovalLifecycle(svc, func() string { return "acct-1" })
 	appCtx := &AppContext{Kanban: svc}
 	appCtx.SetRuntimeContext(usecase.RuntimeContextConfig{NodeName: "home"}, "acct-1")
-	h := &HTTPHandler{AppContext: appCtx, Approvals: approvals, NodeName: "home"}
+	h := &HTTPHandler{AppContext: appCtx, NodeName: "home"}
 	return &pendingAskAnswerFixture{
-		handler:    h.Routes(),
-		svc:        svc,
-		root:       root,
-		taskID:     detail.Task.ID,
-		store:      store,
-		activities: activities,
-		approvals:  approvals,
-		lifecycle:  lifecycle,
+		handler:     h.Routes(),
+		svc:         svc,
+		root:        root,
+		taskID:      detail.Task.ID,
+		store:       store,
+		activities:  activities,
+		httpHandler: h,
+		lifecycle:   lifecycle,
 	}
 }
 
@@ -330,8 +324,8 @@ func TestTaskPendingAskAnswerApprovalDecides(t *testing.T) {
 		t.Fatalf("approve status=%d body=%v want 200", code, body)
 	}
 	askJSON, ok := body["ask"].(map[string]any)
-	if !ok || askJSON["status"] != string(kanban.PendingAskStatusApproved) {
-		t.Fatalf("response ask = %#v, want approved", body["ask"])
+	if !ok || askJSON["status"] != string(kanban.PendingAskStatusFailed) {
+		t.Fatalf("response ask = %#v, want failed", body["ask"])
 	}
 	// 已决的 ask 再答必须 409。
 	code, _ = postPendingAskAnswer(t, f.handler, f.taskID, ask.ID,
@@ -358,42 +352,50 @@ func TestTaskPendingAskAnswerApprovalRejectDropsNote(t *testing.T) {
 	}
 }
 
-func TestTaskPendingAskAnswerApprovalMirrorsLedger(t *testing.T) {
-	f := newPendingAskAnswerFixture(t)
-	ctx := context.Background()
-	created, err := f.approvals.Create(ctx, agentgw.ApprovalRequest{
-		UserID: "acct-1", OriginNode: "home", OriginRootID: f.root.ID, OriginTaskID: f.taskID,
-		CallerRole: "user", CallerAgent: "cli", Reason: "清理",
-		TargetNode: "home", TargetRootID: f.root.ID,
-		ActionKind: "session.delete", Summary: "删除会话",
-		Payload:    map[string]any{"session_key": "sess-1"},
-		DecisionID: "decision-mirror-1",
-	})
-	if err != nil {
-		t.Fatalf("approvals.Create: %v", err)
-	}
-	expires := time.Now().Add(time.Hour)
-	mirror := kanban.TaskApprovalRequest{
-		UserID: "acct-1", OriginNode: "home", OriginRootID: f.root.ID, OriginTaskID: f.taskID,
-		CallerRole: "user", CallerAgent: "cli", TargetNode: "home", TargetRootID: f.root.ID,
-		ActionKind: "session.delete", Summary: "删除会话", Reason: "清理",
-		Payload:    map[string]any{"session_key": "sess-1"},
-		DecisionID: "decision-" + created.ID,
-	}
-	if _, err := f.lifecycle.CreateTaskApprovalWithID(ctx, mirror, created.ID, &expires); err != nil {
-		t.Fatalf("CreateTaskApprovalWithID: %v", err)
-	}
-	code, _ := postPendingAskAnswer(t, f.handler, f.taskID, created.ID,
-		`{"root_id":"`+f.root.ID+`","action":"reject"}`, nil)
-	if code != http.StatusOK {
-		t.Fatalf("mirror reject status=%d want 200", code)
-	}
-	ledger, err := f.approvals.Get(ctx, "acct-1", created.ID)
-	if err != nil || ledger.Status != agentgw.ApprovalRejected {
-		t.Fatalf("ledger after reject: %+v err=%v", ledger, err)
-	}
-	ask, err := f.store.GetPendingAsk(ctx, created.ID)
-	if err != nil || ask.Status != kanban.PendingAskStatusRejected {
-		t.Fatalf("ask after reject: %+v err=%v", ask, err)
+func TestTaskPendingAskAnswerApprovalNative(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		want  kanban.PendingAskStatus
+		calls int
+	}{
+		{"success", kanban.PendingAskStatusExecuted, 1}, {"lost", kanban.PendingAskStatusExecutionUnknown, 1}, {"stale", kanban.PendingAskStatusFailed, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newPendingAskAnswerFixture(t)
+			ctx := context.Background()
+			calls := 0
+			router, err := agentgw.NewRouter(agentgw.RouterConfig{LocalNodeName: "home", LocalControlPlane: func(_ context.Context, user, method, path string, _ []byte) (agentgw.Response, error) {
+				calls++
+				if user != "acct-1" || method != "DELETE" || path != "/api/sessions/sess-1?root=root-1" {
+					t.Errorf("unexpected dispatch %s %s %s", user, method, path)
+				}
+				if tc.name == "lost" {
+					return agentgw.Response{}, context.DeadlineExceeded
+				}
+				return agentgw.Response{StatusCode: 204}, nil
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.httpHandler.AgentRouter = router
+			expires := time.Now().Add(time.Hour)
+			in := kanban.TaskApprovalRequest{UserID: "acct-1", OriginNode: "home", OriginRootID: f.root.ID, OriginTaskID: f.taskID, CallerRole: "user", CallerAgent: "cli", TargetNode: "home", TargetRootID: f.root.ID, ActionKind: "session.delete", Summary: "删除会话", Reason: "清理", Payload: map[string]any{"session_key": "sess-1"}, DecisionID: "decision-native"}
+			if tc.name == "stale" {
+				in.Precondition = map[string]any{"updated_at": "old"}
+			}
+			if _, err := f.lifecycle.CreateTaskApprovalWithID(ctx, in, "native", &expires); err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []int{200, 409} {
+				code, body := postPendingAskAnswer(t, f.handler, f.taskID, "native", `{"root_id":"root-1","action":"approve"}`, nil)
+				if code != want {
+					t.Fatalf("status %d: %v", code, body)
+				}
+			}
+			ask, err := f.store.GetPendingAsk(ctx, "native")
+			if err != nil || ask.Status != tc.want || calls != tc.calls {
+				t.Fatalf("status=%s error=%s calls=%d err=%v", ask.Status, ask.ExecutionError, calls, err)
+			}
+		})
 	}
 }

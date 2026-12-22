@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"time"
 
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/kanban"
@@ -207,9 +208,7 @@ func (h *HTTPHandler) answerPendingAskQuestion(
 	respondJSON(w, http.StatusOK, map[string]any{"ask": projectPendingAskAnswer(updated)})
 }
 
-// answerPendingAskApproval 走审批生命周期：先 CAS 决定 ask（统一端点以 ask 为锚点，
-// 与 handleApprovalDecide 同序），再镜像 agentgw 账本；账本存在且 pending 时按既有
-// 执行保护领取执行权，账本缺失（仅 ask 的旧形态）只决定 ask。执行权 CAS 防双执行。
+// PendingAsk is the sole decision and execution authority.
 func (h *HTTPHandler) answerPendingAskApproval(
 	w http.ResponseWriter, r *http.Request, store *kanban.PendingAskStore,
 	ask kanban.PendingAsk, action string, req pendingAskAnswerRequest, userID string,
@@ -254,30 +253,13 @@ func (h *HTTPHandler) answerPendingAskApproval(
 		respondPendingAskAnswerError(w, err)
 		return
 	}
-	if h.Approvals != nil {
-		ledger, lerr := h.Approvals.Get(r.Context(), userID, ask.ID)
-		if lerr == nil && ledger.Status == agentgw.ApprovalPending {
-			decided, derr := h.Approvals.Decide(r.Context(), userID, ask.ID, approve, note, "pending_ask")
-			if derr != nil {
-				if !errors.Is(derr, agentgw.ErrApprovalAlreadyDecided) {
-					respondApprovalError(w, derr)
-					return
-				}
-				// 账本已被其它入口决定：执行归那个入口，这里不镜像执行。
-				respondFinalPendingAsk(w, r, store, ask.ID, updated)
-				return
-			}
-			h.notifyApprovalSettled(decided)
-			if approve {
-				claimed, cerr := lifecycle.ClaimTaskApprovalExecution(r.Context(), ask.ID, userID, "pending_ask_answer", "")
-				if cerr != nil {
-					respondPendingAskAnswerError(w, cerr)
-					return
-				}
-				executed, execErr := h.Approvals.ExecuteApproved(r.Context(), userID, ask.ID)
-				h.syncPendingAskApprovalExecutionResult(context.WithoutCancel(r.Context()), lifecycle, ask.ID, claimed.ExecutionClaimToken, executed, execErr)
-				h.notifyApprovalSettled(executed)
-			}
+	if approve {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), time.Minute)
+		defer cancel()
+		updated, err = h.executePendingAction(ctx, lifecycle, updated, userID)
+		if err != nil {
+			respondPendingAskAnswerError(w, err)
+			return
 		}
 	}
 	respondFinalPendingAsk(w, r, store, ask.ID, updated)
@@ -399,6 +381,9 @@ func projectPendingAskAnswer(ask kanban.PendingAsk) map[string]any {
 	}
 	if ask.SessionKey != "" {
 		out["session_key"] = ask.SessionKey
+	}
+	if ask.ExecutionError != "" {
+		out["execution_error"] = ask.ExecutionError
 	}
 	if ask.ToolCallID != "" {
 		out["tool_call_id"] = ask.ToolCallID
