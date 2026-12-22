@@ -233,7 +233,9 @@ func TestSituationBriefReportsUnknownFromProjection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunflowByID: %v", err)
 	}
-	loaded.NodeStates["execute"] = RunflowNodePending
+	if loaded.NodeStates["execute"] != RunflowNodeFail {
+		t.Fatal("missing failed node fact")
+	}
 	if err := store.SaveRunflowWithEvent(ctx, loaded, RunflowEvent{Type: WorkflowEventNodeUnknown}); err != nil {
 		t.Fatalf("SaveRunflowWithEvent: %v", err)
 	}

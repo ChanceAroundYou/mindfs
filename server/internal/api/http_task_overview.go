@@ -50,9 +50,6 @@ type overviewTaskProjection struct {
 	// 卡片读什么、投影带什么必须一一对应（见 http_tasks_overview_card_parity_test.go），
 	// 哪天放宽过滤也不会静默降级。
 	ArchivedAt string `json:"archived_at,omitempty"`
-	// WorkflowRetryable 是共享卡片的「续跑」按钮开关（taskCardActions.ts）。
-	// 投影漏掉它时按钮静默消失，而卡片字段守卫之外的测试全绿。
-	WorkflowRetryable bool `json:"workflow_retryable,omitempty"`
 	// worktree 字段：前端 TaskCardRows 读取这些字段来显示 worktree 徽标。
 	// 2026-10-07 修复：之前投影丢弃了这些字段，导致工作台所有任务都显示没有 worktree。
 	CreateWorktree  bool   `json:"create_worktree,omitempty"`
@@ -84,29 +81,28 @@ type overviewLatestAttention struct {
 func projectOverviewTask(task kanban.Task) overviewTaskProjection {
 	task = task.PublicState()
 	return overviewTaskProjection{
-		ID:                task.ID,
-		TaskNumber:        task.TaskNumber,
-		RootID:            task.RootID,
-		Name:              task.Name,
-		TaskTemplateID:    task.TaskTemplateID,
-		TaskTemplateName:  task.TaskTemplateName,
-		Status:            task.Status,
-		MainSessionKey:    task.MainSessionKey,
-		ResultSummary:     task.ResultSummary,
-		StartedAt:         task.StartedAt,
-		LastError:         task.LastError,
-		PendingAsks:       task.PendingAsks,
-		WorkflowRetryable: task.WorkflowRetryable,
-		CreatedAt:         task.CreatedAt,
-		UpdatedAt:         task.UpdatedAt,
-		CompletedAt:       task.CompletedAt,
-		ArchivedAt:        task.ArchivedAt,
-		CreateWorktree:    task.CreateWorktree,
-		WorktreePath:      task.WorktreePath,
-		WorktreeBuilt:     task.WorktreeBuilt,
-		WorktreeMissing:   task.WorktreeMissingNow(),
-		RouterAsk:         projectOverviewRouterAsk(task.RouterAsk),
-		LatestAttention:   projectOverviewLatestAttention(task.LatestAttention),
+		ID:               task.ID,
+		TaskNumber:       task.TaskNumber,
+		RootID:           task.RootID,
+		Name:             task.Name,
+		TaskTemplateID:   task.TaskTemplateID,
+		TaskTemplateName: task.TaskTemplateName,
+		Status:           task.Status,
+		MainSessionKey:   task.MainSessionKey,
+		ResultSummary:    task.ResultSummary,
+		StartedAt:        task.StartedAt,
+		LastError:        task.LastError,
+		PendingAsks:      task.PendingAsks,
+		CreatedAt:        task.CreatedAt,
+		UpdatedAt:        task.UpdatedAt,
+		CompletedAt:      task.CompletedAt,
+		ArchivedAt:       task.ArchivedAt,
+		CreateWorktree:   task.CreateWorktree,
+		WorktreePath:     task.WorktreePath,
+		WorktreeBuilt:    task.WorktreeBuilt,
+		WorktreeMissing:  task.WorktreeMissingNow(),
+		RouterAsk:        projectOverviewRouterAsk(task.RouterAsk),
+		LatestAttention:  projectOverviewLatestAttention(task.LatestAttention),
 	}
 }
 

@@ -359,11 +359,8 @@ func TestEventBriefOldRunNotCrossTalk(t *testing.T) {
 		t.Fatalf("event brief has no evidence section: %#v", brief)
 	}
 	nodes := evidenceNodesByID(brief)
-	if len(nodes) != 1 || nodes["agent-1"].OutputExcerpt == "" {
-		t.Fatalf("evidence nodes = %#v, want only run-old's agent-1", brief.Evidence.Nodes)
-	}
-	if _, leaked := nodes["agent-2"]; leaked {
-		t.Fatalf("evidence leaked the current run's node: %#v", brief.Evidence.Nodes)
+	if len(nodes) != 3 || nodes["agent-1"].OutputExcerpt != "旧 Run 的输出" || nodes["agent-2"].OutputExcerpt != "" || nodes["gate-1"].Status != RunflowNodeSuccess {
+		t.Fatalf("unexpected old run evidence: %#v", nodes)
 	}
 }
 

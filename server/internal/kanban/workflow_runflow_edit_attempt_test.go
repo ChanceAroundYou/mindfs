@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"mindfs/server/internal/fs"
 )
@@ -151,7 +152,7 @@ func TestFreshRunflowRequiresEndedPreviousAndInheritsNothing(t *testing.T) {
 	_, store, run, _ := newRunflowEditFixture(t)
 	ctx := context.Background()
 	must(t, store.UpsertRunflowNode(ctx, RunflowNode{
-		ID: "nr-old", RunID: run.ID, NodeID: "build", Status: RunflowNodeSuccess,
+		ID: "nr-old", RunID: run.ID, NodeID: "build", Status: RunflowNodeRunning,
 		SessionKey: "sess-old", Model: "sonnet",
 	}), "UpsertRunflowNode(old)")
 
@@ -163,8 +164,9 @@ func TestFreshRunflowRequiresEndedPreviousAndInheritsNothing(t *testing.T) {
 		t.Fatal("second Runflow must be rejected while one is active")
 	}
 
-	run.NodeStates["build"] = RunflowNodeSuccess
-	must(t, store.SaveRunflow(ctx, run), "SaveRunflow(end old)")
+	active, err := store.RunflowNodeByID(ctx, "nr-old")
+	must(t, err, "active row")
+	must(t, store.FinishRunflowNode(ctx, active, RunflowNodeSuccess, nil, time.Now(), WorkflowEventNodeSucceeded, nil), "finish old")
 	if err := store.CreateRunflowAndSetEngine(ctx, second); err != nil {
 		t.Fatalf("fresh Runflow after previous ended: %v", err)
 	}

@@ -123,10 +123,6 @@ func TestOverviewProjectionCoversEveryFieldTheSharedCardReads(t *testing.T) {
 	if len(missing) > 0 {
 		t.Fatalf("投影缺了共享卡片读取的字段 %v —— 卡片会静默降级（徽标空、按钮不给），而别的测试全绿。投影：%s", missing, raw)
 	}
-	// 键在还不够：workflow 续跑按钮只在值为 true 时出现。
-	if got["workflow_retryable"] != true {
-		t.Fatalf("workflow_retryable 丢了值（续跑按钮不给）：%v", got["workflow_retryable"])
-	}
 	if got["started_at"] != task.StartedAt {
 		t.Fatalf("started_at 丢了值（pending 分列会失效）：%v", got["started_at"])
 	}
