@@ -5,7 +5,7 @@
 // - Router question / Agent 提问 → 同一张卡里渲染 AskUserQuestionCard，
 //   回答走统一端点的 `answer` 动作（会话时间线的答题路径不变）；
 // - workflow human_gate / 节点审批 → 同一张卡里的 approve/reject 按钮；
-// - 受保护动作 approval → 会话里的 ActionApprovalCard 审批路径。
+// - 受保护动作 approval → 会话审批区与全局待办共用统一 AskCard（不再有独立 ActionApprovalCard）。
 //
 // 卡片待办徽章只是投影，不接管这些动作绑定，也不替代服务端校验。
 
@@ -77,19 +77,24 @@ test("human_gate 审批渲染 approve/reject，批准问题原文进待办卡", 
   assert.match(html, /data-testid="task-pending-ask-approve"/);
   assert.match(html, /data-testid="task-pending-ask-reject"/);
   const card = read("../src/components/task/TaskPendingAskCard.tsx");
-  assert.match(card, /decide\("approve"\)/);
-  assert.match(card, /decide\("reject"\)/);
+  assert.match(card, /AskCard/);
   assert.doesNotMatch(card, /postTaskHumanGate/);
+  const askCard = read("../src/components/ask/AskCard.tsx");
+  assert.match(askCard, /onDecide\("approve",/);
+  assert.match(askCard, /onDecide\("reject",/);
 });
 
-test("审批问题原文进 pending ask；会话时间线的 ActionApprovalCard 路径不动", () => {
+test("审批问题原文进 pending ask；会话审批改由统一 AskCard 承接", () => {
   const hook = read("../src/components/task/useTaskPendingAsks.ts");
   assert.match(hook, /task\.pending_asks/);
   const service = read("../src/services/task/pendingAsk.ts");
   assert.match(service, /action: input\.action/);
-  // 受保护动作审批仍在会话时间线渲染（SessionViewerTimeline），不在任务侧分叉。
+  // 会话审批不再走旧 ActionApprovalCard；会话页与全局待办共用 AskCard。
   const timeline = read("../src/components/session/SessionViewerTimeline.tsx");
-  assert.match(timeline, /ActionApprovalCard/);
+  assert.doesNotMatch(timeline, /ActionApprovalCard|approvalFromMeta/);
+  const sessionApprovals = read("../src/components/session/SessionPendingApprovals.tsx");
+  assert.match(sessionApprovals, /AskCard/);
+  assert.match(sessionApprovals, /selectSessionPendingAsks/);
 });
 
 test("待办模型/卡片徽章不接管三类决策组件", () => {

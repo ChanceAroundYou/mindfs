@@ -24,6 +24,16 @@ export type PendingAskAnswerResult = {
   ask?: PendingAskPayload;
 };
 
+export function pendingAskAnswerBody(rootId: string, input: PendingAskAnswerInput) {
+  const trimmedNote = (input.note || "").trim();
+  return {
+    root_id: requiredRoot(rootId),
+    action: input.action,
+    answers: input.answers || {},
+    ...(trimmedNote ? { note: trimmedNote } : {}),
+  };
+}
+
 export async function answerTaskPendingAsk(
   rootId: string,
   taskId: string,
@@ -31,7 +41,6 @@ export async function answerTaskPendingAsk(
   input: PendingAskAnswerInput,
   nodeId?: string,
 ): Promise<PendingAskAnswerResult> {
-  const trimmedNote = (input.note || "").trim();
   return protectedJSON<PendingAskAnswerResult>(
     appURL(
       `/api/tasks/${encodeURIComponent(taskId)}/pending-asks/${encodeURIComponent(askId)}/answer`,
@@ -41,12 +50,7 @@ export async function answerTaskPendingAsk(
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        root_id: requiredRoot(rootId),
-        action: input.action,
-        answers: input.answers || {},
-        ...(trimmedNote ? { note: trimmedNote } : {}),
-      }),
+      body: JSON.stringify(pendingAskAnswerBody(rootId, input)),
     },
   );
 }

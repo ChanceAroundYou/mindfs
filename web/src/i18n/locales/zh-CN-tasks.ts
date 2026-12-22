@@ -405,4 +405,10 @@ export const zhCNTasks = {
   "task.approval.badge": "待审批",
   "task.pendingAsk.noteLabel": "附言",
   "task.pendingAsk.notePlaceholder": "给 Router 留话（可选）",
+  "task.pendingAsk.globalButton": "待审批 ({count})",
+  "task.pendingAsk.globalTitle": "全局待办审批",
+  "task.pendingAsk.globalOpen": "打开全局待办审批",
+  "task.pendingAsk.close": "关闭",
+  "task.pendingAsk.nodeLabel": "节点：{name}",
+  "task.pendingAsk.sessionTitle": "本会话待审批",
 } as const;

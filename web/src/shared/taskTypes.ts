@@ -12,6 +12,8 @@ export type PendingAskPayload = {
   task_id?: string;
   runflow_id?: string;
   node_id?: string;
+  /** 统一待办表归属的根；全局待办回答接口要求带回 root_id。 */
+  root_id?: string;
   source: PendingAskSource;
   kind?: string;
   session_key?: string;
@@ -23,6 +25,8 @@ export type PendingAskPayload = {
     options?: Array<{ label?: string; description?: string }>;
   }>;
   action_summary?: string;
+  action_kind?: string;
+  action_reason?: string;
   action_target?: Record<string, unknown>;
   action_payload?: Record<string, unknown>;
   action_precondition?: Record<string, unknown>;

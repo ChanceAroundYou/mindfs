@@ -1,7 +1,8 @@
-import React, { useState } from "react";
+import React from "react";
 import { useI18n } from "../../i18n/index";
 import type { KanbanTask, PendingAskPayload } from "../../shared/taskTypes";
 import { AskUserQuestionCard } from "../session/AskUserQuestionCard";
+import { AskCard } from "../ask/AskCard";
 import type { ToolCall } from "../../shared/sessionTypes";
 import type { TaskPendingAsksState } from "./useTaskPendingAsks";
 import { useTaskPendingAsks } from "./useTaskPendingAsks";
@@ -83,55 +84,19 @@ function PendingAskRow({ ask, rootId, busy, error, answerAsk, onAnswered }: Pend
     );
   }
 
-  return <PendingApprovalAsk ask={ask} busy={busy} error={error} answerAsk={answerAsk} onAnswered={onAnswered} />;
-}
-
-function PendingApprovalAsk({
-  ask,
-  busy,
-  error,
-  answerAsk,
-  onAnswered,
-}: Omit<PendingAskRowProps, "rootId">) {
-  const { t } = useI18n();
-  const [note, setNote] = useState("");
-  const summary = ask.action_summary || ask.node_id || ask.id;
-  const decide = (action: "approve" | "reject") => {
-    void answerAsk(ask, { action, note }).then(onAnswered).catch(() => undefined);
-  };
   return (
     <div data-testid="task-pending-ask" data-ask-id={ask.id} data-kind={ask.kind || "approval"} data-source={ask.source}>
-      <div style={summaryStyle}>{summary}</div>
-      <label style={noteLabelStyle}>
-        <span>{t("task.pendingAsk.noteLabel")}</span>
-        <textarea
-          data-testid="task-pending-ask-note"
-          value={note}
-          disabled={busy}
-          rows={2}
-          onChange={(event) => setNote(event.target.value)}
-          placeholder={t("task.pendingAsk.notePlaceholder")}
-          style={noteStyle}
-        />
-      </label>
-      <div style={buttonRowStyle}>
-        <button data-testid="task-pending-ask-approve" disabled={busy} onClick={() => decide("approve")} style={buttonStyle}>
-          {busy ? t("task.approval.deciding") : t("task.approval.approve")}
-        </button>
-        <button data-testid="task-pending-ask-reject" disabled={busy} onClick={() => decide("reject")} style={buttonStyle}>
-          {t("task.approval.reject")}
-        </button>
-      </div>
-      {error ? (
-          <div data-testid="task-pending-ask-error" role="alert" style={errorStyle}>{error}</div>
-        ) : null}
+      <AskCard
+        ask={ask}
+        busy={busy}
+        error={error}
+        testIdPrefix="task-pending-ask"
+        onDecide={(action, note) => {
+          void answerAsk(ask, { action, note }).then(onAnswered).catch(() => undefined);
+        }}
+      />
     </div>
   );
 }
 
-const summaryStyle: React.CSSProperties = { fontSize: 12, marginBottom: 4 };
-const noteLabelStyle: React.CSSProperties = { display: "block", fontSize: 11, color: "var(--text-secondary)" };
-const noteStyle: React.CSSProperties = { width: "100%", fontSize: 12, marginTop: 2 };
-const buttonRowStyle: React.CSSProperties = { display: "flex", gap: 6, marginTop: 6 };
-const buttonStyle: React.CSSProperties = { fontSize: 12 };
 const errorStyle: React.CSSProperties = { fontSize: 12, color: "var(--status-bad, #dc2626)" };

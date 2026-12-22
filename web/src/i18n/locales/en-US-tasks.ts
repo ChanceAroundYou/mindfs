@@ -397,4 +397,10 @@ export const enUSTasks = {
   "task.approval.badge": "Approval",
   "task.pendingAsk.noteLabel": "Note",
   "task.pendingAsk.notePlaceholder": "Leave a note for the Router (optional)",
+  "task.pendingAsk.globalButton": "Approvals ({count})",
+  "task.pendingAsk.globalTitle": "Global approvals",
+  "task.pendingAsk.globalOpen": "Open global approvals",
+  "task.pendingAsk.close": "Close",
+  "task.pendingAsk.nodeLabel": "Node: {name}",
+  "task.pendingAsk.sessionTitle": "Session approvals",
 } as const;
