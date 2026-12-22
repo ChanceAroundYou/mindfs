@@ -333,14 +333,12 @@ func TestRouterRouteEmptyFinalTextFailsVisibly(t *testing.T) {
 	}
 }
 
-// 动作互斥已按 2026-12-17 裁决移除（message_agent + run_workflow 同轮合法），
-// 这里改用仍然成立的校验层拒绝：动作总字节超出 MaxBytes（数据完整性边界）。
+// 单次启动即超过 MaxBytes，避免第二次启动先触发工具层冲突。
 func TestRouterRouteInvalidActionsRejectWithoutFallback(t *testing.T) {
 	f := newRouteFixture(t, RouterModeRoute)
 	f.svc.SetRouterConfig(RouterConfig{Mode: RouterModeRoute, IdleClose: time.Hour, MaxBytes: 50})
 	f.agent.calls = []scriptedRouterCall{
-		{tool: "router_start_runflow", args: map[string]any{"body": "把这条主线交给节点执行，不要回落旧路径"}},
-		{tool: "router_start_runflow", args: map[string]any{"workflow_id": "workflow-debug"}},
+		{tool: "router_start_runflow", args: map[string]any{"body": strings.Repeat("超长指令", 10)}},
 	}
 	ctx := context.Background()
 

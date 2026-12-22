@@ -209,7 +209,7 @@ func (e *routerToolEnv) runWorkflowTool() RouterToolSpec {
 				if body == "" {
 					return "", errors.New("built-in execution requires body (the instruction for the agent)")
 				}
-				return e.record(RouterAction{
+				return e.recordStart(RouterAction{
 					Kind:   RouterActionMessageAgent,
 					Body:   body,
 					Reason: reason,
@@ -239,14 +239,14 @@ func (e *routerToolEnv) runWorkflowTool() RouterToolSpec {
 					return "", err
 				}
 				action.Graph = graph
-				return e.record(action)
+				return e.recordStart(action)
 			}
 			// workflow 可用性按真实目录判定（knowsWorkflow）：事件回合的 brief 不附
 			// 目录，但目录在库里，任何回合同等可查；条目不存在才如实报错。
 			if !e.knowsWorkflow(workflowID) {
 				return "", fmt.Errorf("workflow %q is not available for this task", workflowID)
 			}
-			return e.record(action)
+			return e.recordStart(action)
 		},
 	}
 }

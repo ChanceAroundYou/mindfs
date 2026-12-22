@@ -55,3 +55,27 @@ func TestRouterRunWorkflowToolSessionMode(t *testing.T) {
 		t.Fatal("validateRouterActions accepted an invalid session_mode")
 	}
 }
+
+func TestRouterStartRunflowReservesOneActiveRun(t *testing.T) {
+	for _, pair := range [][2]string{{`{"body":"a"}`, `{"workflow_id":"wf-1"}`}, {`{"workflow_id":"wf-1"}`, `{"body":"a"}`}, {`{"body":"a"}`, `{"body":"b"}`}} {
+		env := &routerToolEnv{brief: &SituationBrief{Workflows: []RouterBriefWorkflow{{ID: "wf-1"}}}, collector: newRouterTurnCollector(RouterConfig{})}
+		tool := env.runWorkflowTool()
+		call := func(raw string) (string, error) { return tool.Handler(context.Background(), json.RawMessage(raw)) }
+		first, err := call(pair[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := call(pair[1]); err == nil {
+			t.Fatalf("second start accepted: %v", pair)
+		}
+		if got, err := call(pair[0]); err != nil || got != first {
+			t.Fatalf("replay: %s %v", got, err)
+		}
+		if _, err := env.record(RouterAction{Kind: RouterActionSay, Body: "progress"}); err != nil {
+			t.Fatal(err)
+		}
+		if got := env.collector.snapshot(); len(got) != 2 || got[1].Seq != 1 || got[0].Kind != RouterActionSay || (got[1].Kind != RouterActionMessageAgent && got[1].Kind != RouterActionRunWorkflow) {
+			t.Fatalf("actions: %+v", got)
+		}
+	}
+}
