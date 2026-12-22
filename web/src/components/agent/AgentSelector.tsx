@@ -13,8 +13,9 @@ import { hasAgentOptions, parseAgentErrorMessage } from "./agentSelectorUtils";
 import { useAgentSelector } from "./useAgentSelector";
 import type { AgentSelectorProps } from "./useAgentSelector";
 
-export function AgentSelector(props: AgentSelectorProps) {
+export function AgentSelector(props: AgentSelectorProps & { showModelLabel?: boolean }) {
   const {
+    showModelLabel,
     compact = false,
     showChevron = false,
     ...rest
@@ -80,6 +81,7 @@ export function AgentSelector(props: AgentSelectorProps) {
         compact={compact}
         showChevron={showChevron}
         warnUnavailable={rest.warnUnavailable}
+        modelLabel={showModelLabel ? props.model : undefined}
         buttonTitle={buttonTitle}
         onClick={() => {
           setViewportMenuPosition(null);

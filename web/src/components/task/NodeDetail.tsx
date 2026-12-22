@@ -108,78 +108,83 @@ export function NodeDetail({
 
   return (
     <div data-testid="run-graph-detail" style={detailStyle}>
-      <NodeSettings key={node.id} id={node.id} agent={latest?.agent} model={latest?.model}>
+      <NodeSettings key={node.id} id={node.id} agent={latest?.agent} model={latest?.model} heading={<>
         {hideTitle ? null : <span style={detailTitleStyle}>{name}</span>}
         <span style={{ ...statusLabelStyle, color: statusColor }}>{nodeRunStatusLabel(status, t)}</span>
-      </NodeSettings>
+      </>}>
+        {nodeShowsNotRunYet(status, runs.length) ? <div style={hintStyle}>{t("task.runView.nodePending")}</div> : null}
+        {statusHintKey ? <div style={hintStyle}>{t(statusHintKey)}</div> : null}
+        {workspaceText ? (
+          <div data-testid="node-detail-workspace" style={hintStyle}>{workspaceText}</div>
+        ) : null}
 
-      {nodeShowsNotRunYet(status, runs.length) ? <div style={hintStyle}>{t("task.runView.nodePending")}</div> : null}
-      {statusHintKey ? <div style={hintStyle}>{t(statusHintKey)}</div> : null}
-      {workspaceText ? (
-        <div data-testid="node-detail-workspace" style={hintStyle}>{workspaceText}</div>
-      ) : null}
-
-      <div data-testid="node-current-session" style={sessionControlRowStyle}>
         {current && (
-          <button type="button" data-testid={`run-graph-session-${current}`} style={sessionButtonStyle}
-            disabled={!onOpenSession} onClick={() => onOpenSession?.(current)}>
-            <SessionTypeIcon type="task" agent={latest?.agent || ""} />
-            {sessions[current]?.name || t("task.runView.openSession")}
-          </button>
+          <div data-testid="node-current-session" style={{ display: "flex", gap: 7, alignItems: "flex-start" }}>
+            <button type="button" data-testid={`run-graph-session-${current}`} style={sessionButtonStyle}
+              title={t("task.runView.openSession")} aria-label={t("task.runView.openSession")}
+              disabled={!onOpenSession} onClick={() => onOpenSession?.(current)}>
+              <SessionTypeIcon type="task" agent={latest?.agent || ""} />
+            </button>
+            <span style={{ fontSize: 13, lineHeight: "20px", paddingBlock: 3, overflowWrap: "anywhere" }}>
+              {sessions[current]?.name || t("task.runView.currentSession")}
+            </span>
+          </div>
         )}
-        {onSessionOperation && (!kind || kind === "agent") && <>
-          <button type="button" data-testid="unbind-node-session" disabled={!current || sessionBusy}
-            style={{ ...sessionActionButtonStyle, opacity: current ? 1 : 0.4 }}
-            onClick={() => void runSessionOperation("unbind")}>{t("task.runView.unbindSession")}</button>
-          <button type="button" data-testid="bind-node-session" aria-expanded={!!menu}
-            disabled={sessionBusy || !latest} style={sessionActionButtonStyle}
-            onClick={() => setMenu(menu ? null : "actions")}>
-            {t(current ? "task.runView.changeBinding" : "task.runView.bindSession")}
-          </button>
-        </>}
-      </div>
-      {menu && onSessionOperation && <div style={sessionControlRowStyle}>
-        <button type="button" data-testid="new-node-session" disabled={sessionBusy} style={sessionActionButtonStyle}
-          onClick={() => void runSessionOperation("new_session")}>{t("task.runView.newSession")}</button>
-        <button type="button" disabled={sessionBusy} style={sessionActionButtonStyle}
-          aria-expanded={menu === "sessions"} onClick={() => setMenu(menu === "sessions" ? "actions" : "sessions")}>
-          {t("task.runView.selectSession")}
-        </button>
-      </div>}
-      {menu === "sessions" && onSessionOperation && <div style={sessionListStyle}>
-        {!choices.size && <span style={hintStyle}>{t("task.runView.noOtherSessions")}</span>}
-        {[...choices].map(([key, label], i) => (
-          <button type="button" key={key} style={sessionActionButtonStyle} disabled={sessionBusy}
-            onClick={() => void runSessionOperation(history.includes(key) ? "restore_history" : "bind", key)}>
-            {i + 1}. {label}
-          </button>
-        ))}
-      </div>}
-
-      {hasOutput ? (
-        <div data-testid="node-detail-output" style={outputStyle}>
-          <div style={sessionSectionLabelStyle}>{t("task.runView.nodeOutput")}</div>
-          {output.text ? <div style={outputTextStyle}>{output.text}</div> : null}
-          {output.items.length > 0 ? (
-            <ul style={outputListStyle}>
-              {output.items.map((item, index) => <li key={index}>{item}</li>)}
-            </ul>
-          ) : null}
-          {output.fields.map((field) => (
-            <div key={field.key} style={outputFieldStyle}>
-              <span style={outputFieldKeyStyle}>{field.key}</span>
-              <span>{field.value}</span>
-            </div>
-          ))}
+        <div style={sessionControlRowStyle}>
+          {onSessionOperation && (!kind || kind === "agent") && <>
+            <button type="button" data-testid="unbind-node-session" disabled={!current || sessionBusy}
+              style={{ ...sessionActionButtonStyle, opacity: current ? 1 : 0.4 }}
+              onClick={() => void runSessionOperation("unbind")}>{t("task.runView.unbindSession")}</button>
+            <button type="button" data-testid="bind-node-session" aria-expanded={!!menu}
+              disabled={sessionBusy || !latest} style={sessionActionButtonStyle}
+              onClick={() => setMenu(menu ? null : "actions")}>
+              {t(current ? "task.runView.changeBinding" : "task.runView.bindSession")}
+            </button>
+          </>}
         </div>
-      ) : null}
+        {menu && onSessionOperation && <div style={sessionControlRowStyle}>
+          <button type="button" data-testid="new-node-session" disabled={sessionBusy} style={sessionActionButtonStyle}
+            onClick={() => void runSessionOperation("new_session")}>{t("task.runView.newSession")}</button>
+          <button type="button" disabled={sessionBusy} style={sessionActionButtonStyle}
+            aria-expanded={menu === "sessions"} onClick={() => setMenu(menu === "sessions" ? "actions" : "sessions")}>
+            {t("task.runView.selectSession")}
+          </button>
+        </div>}
+        {menu === "sessions" && onSessionOperation && <div style={sessionListStyle}>
+          {!choices.size && <span style={hintStyle}>{t("task.runView.noOtherSessions")}</span>}
+          {[...choices].map(([key, label], i) => (
+            <button type="button" key={key} style={sessionActionButtonStyle} disabled={sessionBusy}
+              onClick={() => void runSessionOperation(history.includes(key) ? "restore_history" : "bind", key)}>
+              {i + 1}. {label}
+            </button>
+          ))}
+        </div>}
 
-      {sessionError ? (
-        <div data-testid="node-session-op-error" role="alert" style={errorStyle}>{sessionError}</div>
-      ) : null}
-      {latest?.error?.trim() ? (
-        <div role="alert" style={errorStyle}>{latest.error}</div>
-      ) : null}
+        {hasOutput ? (
+          <div data-testid="node-detail-output" style={outputStyle}>
+            <div style={sessionSectionLabelStyle}>{t("task.runView.nodeOutput")}</div>
+            {output.text ? <div style={outputTextStyle}>{output.text}</div> : null}
+            {output.items.length > 0 ? (
+              <ul style={outputListStyle}>
+                {output.items.map((item, index) => <li key={index}>{item}</li>)}
+              </ul>
+            ) : null}
+            {output.fields.map((field) => (
+              <div key={field.key} style={outputFieldStyle}>
+                <span style={outputFieldKeyStyle}>{field.key}</span>
+                <span>{field.value}</span>
+              </div>
+            ))}
+          </div>
+        ) : null}
+
+        {sessionError ? (
+          <div data-testid="node-session-op-error" role="alert" style={errorStyle}>{sessionError}</div>
+        ) : null}
+        {latest?.error?.trim() ? (
+          <div role="alert" style={errorStyle}>{latest.error}</div>
+        ) : null}
+      </NodeSettings>
     </div>
   );
 }
@@ -187,14 +192,14 @@ export function NodeDetail({
 const detailStyle: React.CSSProperties = {
   border: "1px solid var(--border-color)",
   borderRadius: 8,
-  padding: "5px 10px",
+  padding: "7px 11px",
   display: "flex",
   flexDirection: "column",
-  gap: 3,
+  gap: 7,
 };
 
 const detailTitleStyle: React.CSSProperties = {
-  fontSize: 11,
+  fontSize: 12,
   fontWeight: 700,
   color: "var(--text-color)",
   minWidth: 0,
@@ -273,13 +278,15 @@ const sessionButtonStyle: React.CSSProperties = {
   display: "inline-flex",
   alignItems: "center",
   gap: 4,
-  border: "1px solid var(--border-color)",
-  borderRadius: 999,
+  border: "none",
+  justifyContent: "center",
+  flex: "0 0 26px",
+  height: 26,
   maxWidth: "100%",
   overflowWrap: "anywhere",
   background: "transparent",
   color: "var(--text-color)",
-  padding: "1px 8px",
+  padding: 0,
   fontSize: 12,
   cursor: "pointer",
 };

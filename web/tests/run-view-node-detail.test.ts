@@ -177,3 +177,22 @@ test("unbound node exposes a collapsed prompt and disables only unbind", async (
   assert.doesNotMatch(html, /bind-node-session" aria-expanded="false" disabled/);
   assert.ok(html.includes(translateNow("task.runView.bindSession")));
 });
+
+test("node card keeps model inside selector, session name outside buttons and prompt last", async () => {
+  const { NodeSettingsContext, RunSessionsContext } = await import("../src/components/task/NodeSettings.tsx");
+  const node = { id: "a", kind: "agent", name: "Review", params: { agent: "claude", model: "sonnet" } };
+  const html = renderToString(React.createElement(I18nProvider, null,
+    React.createElement(RunSessionsContext.Provider, { value: { s: { name: "Review notes" } } },
+      React.createElement(NodeSettingsContext.Provider, {
+        value: { graph: { nodes: [node] }, agents: [{ name: "claude" }], save: async () => {} },
+      }, React.createElement(NodeDetail, {
+        node, nodeIDs: ["a"], nodeLabel: () => node.name, status: "success",
+        nodeRuns: [{ id: "n", graph_node_id: "a", session_key: "s", status: "success" }],
+        onSessionOperation: async () => {},
+      })))));
+  const buttons = html.match(/<button\b.*?<\/button>/gs) ?? [];
+  assert.ok(buttons.some(button => button.includes(">sonnet<")));
+  assert.ok(html.includes("Review notes"));
+  assert.ok(buttons.every(button => !button.includes("Review notes")));
+  assert.ok(html.indexOf("<details") > html.indexOf('data-testid="bind-node-session"'));
+});

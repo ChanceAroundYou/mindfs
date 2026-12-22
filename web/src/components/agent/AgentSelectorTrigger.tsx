@@ -2,6 +2,7 @@ import { AgentIcon } from "./AgentIcon";
 
 export type AgentSelectorTriggerProps = {
   agent: string;
+  modelLabel?: string;
   compact: boolean;
   showChevron: boolean;
   warnUnavailable?: boolean;
@@ -11,6 +12,7 @@ export type AgentSelectorTriggerProps = {
 
 export function AgentSelectorTrigger({
   agent,
+  modelLabel,
   compact,
   showChevron,
   warnUnavailable,
@@ -27,6 +29,7 @@ export function AgentSelectorTrigger({
         display: "flex",
         alignItems: "center",
         gap: "4px",
+        ...(modelLabel && { maxWidth: "100%", color: "var(--text-color)" }),
         padding: compact ? "4px 4px" : "6px 8px",
         borderRadius: "12px",
         border: "none",
@@ -45,6 +48,11 @@ export function AgentSelectorTrigger({
       }}
     >
       <AgentIcon agentName={agent} style={{ width: "16px", height: "16px" }} />
+      {modelLabel && (
+        <span style={{ fontSize: 12, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+          {modelLabel}
+        </span>
+      )}
       {showChevron ? (
         <svg
           width="12"

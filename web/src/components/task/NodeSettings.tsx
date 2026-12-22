@@ -18,8 +18,8 @@ type Settings = {
 };
 export const NodeSettingsContext = createContext<Settings>({ agents: [] });
 
-export function NodeSettings({ id, agent, model, children }: React.PropsWithChildren<{
-  id: string; agent?: string; model?: string;
+export function NodeSettings({ id, agent, model, heading, children }: React.PropsWithChildren<{
+  heading: React.ReactNode; id: string; agent?: string; model?: string;
 }>) {
   const { agents, graph, save } = useContext(NodeSettingsContext);
   const { t } = useI18n();
@@ -47,17 +47,19 @@ export function NodeSettings({ id, agent, model, children }: React.PropsWithChil
   }
   return <>
     <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-      {children}
+      {heading}
       {editable && agents.length ? (
-        <><AgentSelector compact showChevron agents={agents} agent={selected || agents[0].name}
+        <div style={{ marginLeft: "auto", maxWidth: "55%" }}>
+          <AgentSelector showModelLabel compact showChevron agents={agents} agent={selected || agents[0].name}
           model={chosen === "default" ? "" : chosen} allowDefaultModel viewportMenu
           onAgentChange={(agent, model) => void apply({ agent, model: model || "default" })} />
-          <span style={{ fontSize: 11, overflowWrap: "anywhere" }}>{chosen}</span></>
+        </div>
       ) : <span style={{ fontSize: 11 }}>{[selected, chosen].filter(Boolean).join(" · ")}</span>}
     </div>
+    {children}
     {node?.kind === "agent" && (
-      <details style={{ fontSize: 12 }}>
-        <summary style={{ cursor: "pointer", paddingBlock: 5 }}>{t("task.prompt")}</summary>
+      <details style={{ fontSize: 12, borderTop: "1px solid var(--border-color)" }}>
+        <summary style={{ cursor: "pointer", paddingTop: 8, paddingBottom: 3 }}>{t("task.prompt")}</summary>
         {draft === null ? <>
           <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 220, overflow: "auto" }}>{prompt}</div>
           {editable && <button type="button" style={pencilStyle(busy)} aria-label={t("common.edit")} disabled={busy} onClick={() => setDraft(prompt)}><PencilIcon /></button>}
