@@ -32,7 +32,7 @@ run_step() {
   tail -n 3 "$log"
 }
 
-ACCEPTANCE_REGEX='^(TestLegacyMigrationDrill|TestRouterJourneyScenario|TestInterruptKeepsRunningNodeAndContinuesSameSession|TestRouterQueueModeDecisionPersistsMessage|TestRouterPatchRepairsFailedConditionAndDriverContinues|TestLateCallbackAfterNodeSuccessKeepsCompletion|TestFinishTaskWorktreeRecoversPathFromRegistryWhenTaskPathChanged|TestWorkflowContinueKeepsOriginalSession|TestSharedSessionNodesRunSeriallyWithOwnAttribution|TestTaskProjectionKeepsStartedAtEmptyForUnstartedTask|TestInterruptedRunningTaskReturnsToPendingWithoutCancelling|TestUserTaskPendingAsksExcludesNodeSource|TestAnsweringRouterCardDoesNotDeliverStraightToNode|TestReconnectRestoresUnhandledPendingAsks|TestOrphanRunningTaskWithoutSessionAutoVerifiesAndConverges|TestRouterJourneyProactiveScheduledCheck|TestRouterJourneyProactiveCheckTerminalTaskNeverWakes)'
+ACCEPTANCE_REGEX='^(TestLegacyMigrationDrill|TestRouterJourneyScenario|TestRouterQuestionJourneyMultiNodeOnlyOneUserQuestion|TestRouterModel429TimeoutAndStreamInterruptDoNotCancelOrRepeatUnknownSideEffects|TestInterruptKeepsRunningNodeAndContinuesSameSession|TestRouterQueueModeDecisionPersistsMessage|TestRouterPatchRepairsFailedConditionAndDriverContinues|TestLateCallbackAfterNodeSuccessKeepsCompletion|TestFinishTaskWorktreeRecoversPathFromRegistryWhenTaskPathChanged|TestWorkflowContinueKeepsOriginalSession|TestSharedSessionNodesRunSeriallyWithOwnAttribution|TestTaskProjectionKeepsStartedAtEmptyForUnstartedTask|TestInterruptedRunningTaskReturnsToPendingWithoutCancelling|TestUserTaskPendingAsksExcludesNodeSource|TestAnsweringRouterCardDoesNotDeliverStraightToNode|TestReconnectRestoresUnhandledPendingAsks|TestOrphanRunningTaskWithoutSessionAutoVerifiesAndConverges|TestRouterJourneyProactiveScheduledCheck|TestRouterJourneyProactiveCheckTerminalTaskNeverWakes)'
 # -run 匹配 0 个测试时 go test 仍退出 0（只 warning「no tests to run」），而
 # `go test -list` 又不受 -run 过滤。编译测试二进制、用它的 -test.list 核实
 # ACCEPTANCE_REGEX 真的匹配到测试，防止正则被改坏后验收静默空转。
@@ -46,6 +46,8 @@ if [[ "$kanban_matched" -eq 0 ]]; then
   exit 1
 fi
 run_step kanban-acceptance go test ./server/internal/kanban -count=1 -run "$ACCEPTANCE_REGEX"
+# 计划 §20.3：关键并发路径必须在 -race 下通过（CAS 写入、恢复领取、共享写锁）。
+run_step kanban-race go test -race ./server/internal/kanban -count=1 -run '^(TestConcurrentRunflowEditsKeepOneRevisionWinner|TestConcurrentRunflowSavesLandOneRevision|TestRunflowEditRejectsRevisionLostToAnInterveningSave|TestRecoveryConcurrentClaimSingleEffect|TestWriterGateCausedByRaceStress)$'
 
 run_step router-surface-tests go test ./server/internal/kanban -count=1 -run '^(TestRouterToolSurfaceMatchesGolden|TestRouterToolSurfaceHasNoDirectTools|TestRouterPrompt.*|TestRouterAction.*)$'
 run_step cli-surface-tests go test ./cli/cmd -count=1 -run '^TestSurfaceInventoryMatchesGolden$'

@@ -36,12 +36,14 @@ func TestQueuedMessageRunsAfterTurnEnds(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
+		var err error
 		for i := 0; i < 100; i++ {
-			if err := os.RemoveAll(rootDir); err == nil {
+			if err = os.RemoveAll(rootDir); err == nil {
 				return
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
+		t.Errorf("测试根目录清理失败（%s）：%v", rootDir, err)
 	})
 	root, err := registry.Upsert(rootDir)
 	if err != nil {
