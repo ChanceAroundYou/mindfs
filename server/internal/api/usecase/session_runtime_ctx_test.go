@@ -397,3 +397,29 @@ func TestEnsureAgentSessionSkipsPremintForPromptInjectedACP(t *testing.T) {
 		t.Fatalf("openSessionCallerToken(claude) resolved = %+v ok=%v, want Agent=claude", id, ok)
 	}
 }
+
+func TestSDKResumeRestoresCallerOnce(t *testing.T) {
+	manager := session.NewManager(fs.NewRootInfo("mindfs", "mindfs", t.TempDir()))
+	current := &session.Session{Key: "resumed"}
+	for _, name := range []string{"codex", "claude"} {
+		t.Run(name, func(t *testing.T) {
+			reg := agentgw.NewCallerRegistry()
+			svc := newRuntimeTestService(reg)
+			if svc.needsRuntimeTokenRefresh(current, manager, true, true, name) {
+				t.Fatal("fresh SDK thread already receives developer instructions")
+			}
+			refresh := svc.needsRuntimeTokenRefresh(current, manager, true, false, name)
+			dev := svc.UserAgentDeveloperInstructions(current.Key, manager.Root().ID, current.TaskID, name)
+			lines := 5
+			prompt := svc.BuildPrompt(BuildPromptInput{Session: current, Manager: manager, Agent: name, Message: "resume", LinesBeforeThisTurn: &lines, RuntimeInUserPrompt: refresh, RuntimeTokenRefreshed: refresh})
+			token := tokenAfterCallerFlag(t, prompt)
+			id, ok := reg.Resolve(token)
+			if !ok || token != tokenAfterCallerFlag(t, dev) || id.Agent != name || id.SessionKey != current.Key || id.Role != agentgw.RoleChat {
+				t.Fatal("SDK resume did not restore the server-issued caller")
+			}
+			if svc.needsRuntimeTokenRefresh(current, manager, true, false, name) {
+				t.Fatal("live SDK caller refreshed twice")
+			}
+		})
+	}
+}

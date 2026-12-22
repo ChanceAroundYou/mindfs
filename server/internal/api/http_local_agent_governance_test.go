@@ -208,6 +208,27 @@ func TestGatewayChatL3CreatesApproval(t *testing.T) {
 	}
 }
 
+func TestLocalCLILocalOnly(t *testing.T) {
+	f := newGovernanceFixture(t)
+	f.handler.NodeID = "local-id"
+	for _, target := range []string{"", "home", "local-id", "remote"} {
+		for _, action := range []string{"archive", "delete"} {
+			method, path, body := http.MethodPost, "/local/api/agent/tasks/"+f.taskID+"/archive", `{"root_id":"`+f.root.ID+`","archived":false}`
+			if action == "delete" {
+				method, path, body = http.MethodDelete, "/local/api/agent/tasks/missing", ""
+			}
+			rec := f.do(t, method, path+"?root="+f.root.ID+"&node="+target, "", body)
+			if target == "remote" {
+				if rec.Code != 403 {
+					t.Fatalf("remote %s: %d %s", action, rec.Code, rec.Body)
+				}
+			} else if (action == "archive" && rec.Code != 200) || (action == "delete" && rec.Code != 404) {
+				t.Fatalf("local %s %s: %d %s", action, target, rec.Code, rec.Body)
+			}
+		}
+	}
+}
+
 func TestGatewayHeadlessL3FailsClosed(t *testing.T) {
 	f := newGovernanceFixture(t)
 	rec := f.do(t, http.MethodDelete, "/local/api/agent/tasks/"+f.taskID, f.headless, "")
@@ -362,10 +383,9 @@ func TestGatewayOperatorProtectedRoutes(t *testing.T) {
 			req.Host = "127.0.0.1:7433"
 			req.Header.Set(localHeaderName, localHeaderValue)
 			req.Header.Set("Content-Type", "application/json")
-			want := http.StatusForbidden
+			want := http.StatusOK
 			if verified {
 				req.SetBasicAuth("admin", password)
-				want = http.StatusOK
 			} else {
 				req.Header.Set("X-MindFS-CLI-TTY", "1")
 			}

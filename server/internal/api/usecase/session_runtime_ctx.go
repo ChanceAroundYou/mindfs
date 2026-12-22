@@ -87,7 +87,7 @@ func BuildRuntimePreamble(id agentgw.CallerIdentity, callerToken, skillsDir, nod
 	}
 	lines = append(lines, skillsLine)
 	if token := strings.TrimSpace(callerToken); token != "" {
-		lines = append(lines, "CLI auth: pass --caller-token "+token+" when MINDFS_CALLER_TOKEN is not already set.")
+		lines = append(lines, "CLI auth: use the latest runtime block for this session. Pass --caller-token "+token+" when MINDFS_CALLER_TOKEN is not already set.")
 	}
 	if role == agentgw.RoleWorker || role == agentgw.RoleSchedule {
 		lines = append(lines, "Worker rule: you are the task executor; keep changes scoped to the task, run the relevant verification, and leave evidence on the task.")
@@ -182,8 +182,9 @@ func (s *Service) HasLiveRuntimeToken(sessionKey, rootID, taskID string, agentNa
 	return ok && sameCallerScope(existing, id)
 }
 
-func (s *Service) needsRuntimeTokenRefresh(current *session.Session, manager *session.Manager, runtimeInUserPrompt bool, agentName ...string) bool {
-	if !runtimeInUserPrompt || current == nil || manager == nil || current.Type == session.TypeRouter {
+// Check before constructing SDK instructions, which issue a token even when a resumed thread keeps the old instructions.
+func (s *Service) needsRuntimeTokenRefresh(current *session.Session, manager *session.Manager, supportsDevInstr, initial bool, agentName ...string) bool {
+	if (supportsDevInstr && initial) || current == nil || manager == nil || current.Type == session.TypeRouter {
 		return false
 	}
 	return !s.HasLiveRuntimeToken(current.Key, manager.Root().ID, current.TaskID, firstAgentName(agentName))

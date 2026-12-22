@@ -141,6 +141,7 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 	developerInstructions := ""
 	includeReplyTipsInUserMessage := isInitial
 	supportsDevInstr := agentPool.SupportsDeveloperInstructions(in.Agent)
+	runtimeTokenRefreshed := s.needsRuntimeTokenRefresh(current, manager, supportsDevInstr, isInitial, in.Agent)
 	if current != nil && current.Type == session.TypeRouter {
 		developerInstructions = in.DeveloperInstructions
 		includeReplyTipsInUserMessage = false
@@ -151,7 +152,7 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 		developerInstructions = s.UserAgentDeveloperInstructions(current.Key, manager.Root().ID, current.TaskID, in.Agent)
 		includeReplyTipsInUserMessage = false
 	}
-	runtimeTokenRefreshed := s.needsRuntimeTokenRefresh(current, manager, !supportsDevInstr, in.Agent)
+
 	sess, agentCtxSeq, err := s.ensureAgentSession(turnCtx, agentPool, manager, current, in.Agent, in.Model, in.Mode, in.Effort, in.FastService, rootAbs, developerInstructions, in.ConfigDir, in.Tools, in.ToolPolicy)
 	if err != nil {
 		return err
@@ -169,7 +170,7 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 		IncludeReplyTipsInUserMessage: includeReplyTipsInUserMessage,
 		LinesBeforeThisTurn:           &linesBeforeThisTurn,
 		JustCompacted:                 sessionJustCompacted(turnCtx, manager, current),
-		RuntimeInUserPrompt:           !supportsDevInstr,
+		RuntimeInUserPrompt:           !supportsDevInstr || runtimeTokenRefreshed,
 		RuntimeTokenRefreshed:         runtimeTokenRefreshed,
 		Sender:                        in.Sender,
 	})

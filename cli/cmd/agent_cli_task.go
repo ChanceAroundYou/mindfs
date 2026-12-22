@@ -35,7 +35,7 @@ Router 不能自行取消任务，只能建议；取消是用户经 UI/CLI 的�
 --archived only 只列已归档，exclude 排除已归档（工作台 overview 始终隐藏已归档）。
 取消归档不恢复执行、不改终态、不解除相关会话归档。
 
-本机人工身份与归档：--operator-stdin <主账户名>，从标准输入读取单行密码，不与 --caller-token 或 --addr 混用。受管 caller token 调 archive/unarchive 会被拒绝（fail-closed，退出码 13）；TTY 只影响输出格式：授权只取决于调用者身份（caller token / MINDFS_CALLER_TOKEN / 操作员凭据），脚本、远程与交互调用行为一致。
+本机普通 CLI 操作本节点免登录。跨节点归档用--operator-stdin <主账户名>，从标准输入读取单行密码，不与 --caller-token 或 --addr 混用。受管 caller token 调 archive/unarchive 会被拒绝（fail-closed，退出码 13）；TTY 只影响输出格式：授权只取决于调用者身份（caller token / MINDFS_CALLER_TOKEN / 操作员凭据），脚本、远程与交互调用行为一致。
 通用标志：--root / --node / --user / --json / --reason（worker 已免审批，无需 --confirm）
 --workflow-choice 取 empty|specified|disabled|<workflow-id>|<id>:draft-rN|<id>:vN（--workflow 为别名）；
 --workflow <id> 由后端解析：最新发布版本，无发布版本时回落到本地草稿；

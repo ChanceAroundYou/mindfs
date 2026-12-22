@@ -16,7 +16,7 @@ MindFS 把你所在的每个 AI 会话（Claude Code / Codex / ACP）当成**受
 - `mindfs nodes`：四端节点在线态与角色（controller / worker / edge）。
 
 身份由服务端令牌注册表解析，**客户端自报的 role 一律不算数**。令牌过期（`caller_token_expired`）
-时重新走会话入口即可，不要手搓 HTTP。
+时使用当前会话最新的 MINDFS_RUNTIME，恢复会话后的首轮会补发身份。不要沿用旧令牌或手搓 HTTP。
 
 ## 唯一支持面：CLI
 
@@ -48,7 +48,7 @@ MindFS 把你所在的每个 AI 会话（Claude Code / Codex / ACP）当成**受
   `cancelled` 的取消（不可继续），终态恢复由用户在 UI/CLI 执行；Router 不能自行取消、只能建议。
 - **任务归档**：归档是独立用户操作，不是新增状态；只有终态 `success` / `cancelled` 可归档，非终态回 409。
   用户用 `mindfs task archive <task_id>` / `mindfs task unarchive <task_id>`，支持 `--root` / `--node`；
-  本机操作员身份用 `--operator-stdin <主账户名>`（从 stdin 读单行密码）。受管 agent 的 caller token
+  本机普通 CLI 操作本节点无需人工登录，跨节点归档用 `--operator-stdin <主账户名>`（从 stdin 读单行密码）。受管 agent 的 caller token
   调归档会被 fail-closed 拒绝（退出码 13）。取消归档不恢复执行、不改终态、不解除相关会话归档；
   归档/取消归档不暴露成 MCP 工具。
 - **任务列表可见性**：`mindfs task list`、MCP `task_list` 与 Web 任务列表接口默认返回含已归档的全集；
@@ -56,7 +56,7 @@ MindFS 把你所在的每个 AI 会话（Claude Code / Codex / ACP）当成**受
   工作台 overview 始终隐藏已归档。
 - **提问与审批**：统一表现为 PendingAsk，由用户在 UI 回答；CLI 没有 gate 命令，
   带 `MINDFS_CALLER_TOKEN` 的 agent 会话也不能代答。
-- **schedule / 受管 Agent 身份**：按调用者身份策略执行，L3 高危动作 fail-closed（退出码 13）。CLI 是否连接交互式终端不参与权限判定；丢弃调用者身份不会获得用户权限。
+- **schedule / 受管 Agent 身份**：按调用者身份策略执行，L3 高危动作 fail-closed（退出码 13）。CLI 是否连接交互式终端不参与权限判定。本机 CLI 免登录只适用于经本机网关验证且未携带受管令牌的本节点请求，不得丢弃受管身份。
 
 ## 能力面在哪
 

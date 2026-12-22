@@ -70,6 +70,11 @@ func (h *HTTPHandler) enforceLocalAgentPolicyWithPrecondition(
 	approvalPayload map[string]any,
 	approvalPrecondition map[string]any,
 ) (agentgw.PolicyDecision, bool) {
+	// Only a direct, tokenless CLI request to this node may skip the
+	// operator gate. Managed identities and forwarded calls keep their policy.
+	if h.directLocalCLI(r, in.Caller, in.TargetNode) {
+		return agentgw.PolicyDecision{Decision: agentgw.DecisionAllow}, true
+	}
 	decision := agentgw.EvaluatePolicy(in)
 	switch decision.Decision {
 	case agentgw.DecisionAllow:
@@ -231,4 +236,8 @@ func atoiOr(raw string, fallback int) int {
 		return fallback
 	}
 	return n
+}
+
+func (h *HTTPHandler) directLocalCLI(r *http.Request, id agentgw.CallerIdentity, target string) bool {
+	return id.Role == agentgw.RoleLocalCLI && len(r.Header.Values(callerTokenHeaderName)) == 0 && localAgentIsLocalTarget(h, target)
 }

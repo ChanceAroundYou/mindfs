@@ -27,7 +27,7 @@ func (h *HTTPHandler) handleLocalAgentTasks(w http.ResponseWriter, r *http.Reque
 	}
 	isOperator := identity.Role == agentgw.RoleOperator && strings.TrimSpace(identity.UserID) != ""
 	// Check before forwarding: a managed caller must never change task visibility.
-	if r.Method == http.MethodPost && strings.HasSuffix(strings.TrimRight(suffix, "/"), "/archive") && !isOperator {
+	if r.Method == http.MethodPost && strings.HasSuffix(strings.TrimRight(suffix, "/"), "/archive") && !isOperator && !h.directLocalCLI(r, identity, r.URL.Query().Get("node")) {
 		decision := agentgw.PolicyDecision{
 			Decision:     agentgw.DecisionFailClosed,
 			ActionStatus: "fail_closed",
@@ -85,6 +85,14 @@ func (h *HTTPHandler) handleLocalAgentTasks(w http.ResponseWriter, r *http.Reque
 		if qerr != nil {
 			respondError(w, http.StatusBadRequest, qerr)
 			return
+		}
+		if action == agentgw.ActionTaskDelete {
+			// The kanban DELETE handler reads root_id; the CLI sends root.
+			q, _ := url.ParseQuery(query) // already validated by prepareLocalAgentForwardQuery
+			if root := q.Get("root"); root != "" {
+				q.Set("root_id", root)
+			}
+			query = q.Encode()
 		}
 		body = defaultTaskBodyRoot(body, identity.RootID)
 		path := "/api/tasks" + suffix
