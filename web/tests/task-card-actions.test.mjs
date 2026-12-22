@@ -59,7 +59,7 @@ test("终态：重新打开 + 归档；worktree 还在就再给收尾", () => {
   }
 });
 
-test("Workflow 可重试任务在已启动且未归档时提供继续；归档后先取消归档", () => {
+test("Workflow 可重试任务不再提供任务级继续；归档后先取消归档", () => {
   assert.deepEqual(
     taskCardActions(task({ workflow_retryable: true, started_at: "" })),
     ["start", "cancel"],
@@ -67,11 +67,11 @@ test("Workflow 可重试任务在已启动且未归档时提供继续；归档�
   );
   assert.deepEqual(
     taskCardActions(task({ execution_engine: "workflow", workflow_retryable: true })),
-    ["resume", "complete", "cancel"],
+    ["complete", "cancel"],
   );
   assert.deepEqual(
     taskCardActions(task({ status: "success", execution_engine: "workflow", workflow_retryable: true })),
-    ["resume", "reopen", "archive-task"],
+    ["reopen", "archive-task"],
   );
   assert.deepEqual(
     taskCardActions(task({ status: "cancelled", workflow_retryable: true, archived_at: "2026-12-18T00:00:00Z" })),
@@ -149,7 +149,7 @@ test("每个动作都有文案键与档位，且两种语言都写了", () => {
   const zh = readFileSync(new URL("../src/i18n/locales/zh-CN-tasks.ts", import.meta.url), "utf8");
   const en = readFileSync(new URL("../src/i18n/locales/en-US-tasks.ts", import.meta.url), "utf8");
   const keys = Object.keys(TASK_ACTION_BUTTON_META);
-  assert.equal(keys.length, 11, "the shared table covers every button, delete included");
+  assert.equal(keys.length, 9, "the shared table covers every button, delete included");
   for (const [action, meta] of Object.entries(TASK_ACTION_BUTTON_META)) {
     assert.match(meta.labelKey, /^task\./, `${action}: labels come from the task namespace`);
     assert.ok(["default", "primary", "success", "warn"].includes(meta.tone), `${action}: known tone`);

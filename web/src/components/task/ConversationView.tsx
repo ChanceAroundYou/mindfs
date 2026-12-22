@@ -31,9 +31,6 @@ export type ConversationMessagesProps = {
   loading?: boolean;
   error?: string | null;
   onReload?: () => void;
-  paused?: boolean;
-  onPauseTask?: () => void | Promise<void>;
-  onResumeTask?: () => void | Promise<void>;
 };
 
 /**
@@ -49,9 +46,6 @@ export function ConversationMessages({
   loading,
   error,
   onReload,
-  paused,
-  onPauseTask,
-  onResumeTask,
 }: ConversationMessagesProps) {
   const { t } = useI18n();
   return (
@@ -82,16 +76,7 @@ export function ConversationMessages({
       {turns.map((turn) => (
         <TranscriptMessage key={turn.seq} turn={turn} locale={locale} />
       ))}
-      {paused && (onPauseTask || onResumeTask) && (
-        <div data-testid="conversation-paused" style={systemBodyStyle}>
-          <span>{t("task.conversation.paused")}</span>
-          {onResumeTask && (
-            <button type="button" onClick={() => void onResumeTask()} style={linkButtonStyle}>
-              {t("task.actionResume")}
-            </button>
-          )}
-        </div>
-      )}
+
     </div>
   );
 }
@@ -102,12 +87,8 @@ export type ConversationViewProps = {
   nodeId?: string;
   /** 任务已终态：输入框禁用。 */
   disabled?: boolean;
-  /** 任务已暂停：输入框换成恢复入口。 */
-  paused?: boolean;
   /** 转录出现新的 Router 回复时通知父层刷新任务头。 */
   onAgentActivityChange?: () => void;
-  onPauseTask?: () => void | Promise<void>;
-  onResumeTask?: () => void | Promise<void>;
   /** Agent 目录；不传时输入栏不显示 Agent 选择器。 */
   agents?: AgentStatus[];
 };
@@ -130,10 +111,7 @@ export function ConversationView({
   rootId,
   nodeId,
   disabled = false,
-  paused = false,
   onAgentActivityChange,
-  onPauseTask,
-  onResumeTask,
   agents,
 }: ConversationViewProps) {
   const { t, locale } = useI18n();
@@ -285,8 +263,6 @@ export function ConversationView({
         // 重连补偿失败时不要把已经看到的对话换成整屏错误；只有首拉失败才让错误占位。
         error={turns.length === 0 ? transcript.error : null}
         onReload={() => void transcript.reload()}
-        paused={paused}
-        onResumeTask={onResumeTask}
       />
 
       <QueuedMessageList

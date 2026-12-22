@@ -22,8 +22,6 @@ export const TASK_ACTION_BUTTON_META: Record<TaskActionButtonKey, TaskCardAction
   "finish-worktree": { labelKey: "task.finishWorktree", tone: "success" },
   start: { labelKey: "task.actionStart", tone: "primary" },
   terminate: { labelKey: "task.actionTerminate", tone: "warn" },
-  pause: { labelKey: "task.actionPause", tone: "default" },
-  resume: { labelKey: "task.actionResume", tone: "primary" },
   complete: { labelKey: "task.complete", tone: "success" },
   cancel: { labelKey: "task.cancelTask", tone: "default" },
   reopen: { labelKey: "task.reopen", tone: "primary" },
@@ -53,7 +51,6 @@ export function taskCardActions(task: KanbanTask): TaskCardActionKey[] {
     if (task.status === "running") return ["terminate"];
     if (canFinishWorktree(task)) actions.push("finish-worktree");
     // Workflow 失败后可重试时先给显式恢复入口；普通 pending 按是否启动过区分。
-    if (task.workflow_retryable === true && isTaskStarted(task)) actions.push("resume");
     if (!isTaskStarted(task)) {
       // 未开始没有任何产出可交付，只能开始或取消。
       actions.push("start");
@@ -66,7 +63,6 @@ export function taskCardActions(task: KanbanTask): TaskCardActionKey[] {
   // 归档只改变 UI 收纳标记，不恢复执行、也不改变终态；要恢复执行先取消归档，
   // 再由用户显式 reopen。因此归档卡不直接给 reopen。
   if (task.archived_at) return ["unarchive-task"];
-  if (task.workflow_retryable === true) actions.push("resume");
   if (canFinishWorktree(task)) actions.push("finish-worktree");
   actions.push("reopen", "archive-task");
   return actions;

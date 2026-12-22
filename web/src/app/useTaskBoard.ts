@@ -38,7 +38,7 @@ import {
 } from "../services/tasks";
 import { protectedAPIReady } from "../services/net/api";
 import { reportError } from "../services/net/error";
-import { confirmDialog, promptDialog } from "../services/dialog";
+import { confirmDialog } from "../services/dialog";
 import { reportTaskNotice } from "./taskNotice";
 import { firstTaskInputFromDetail, taskSessionKeysFromDetail } from "./appTask";
 import { type ManagedRootPayload } from "./appMisc";
@@ -333,14 +333,6 @@ export function useTaskBoard(params: UseTaskBoardParams) {
   const handleMoveKanbanTask = useCallback(async (task: KanbanTask, action: MoveKanbanAction) => {
     const rootId = task.root_id || currentRootIdRef.current;
     if (!rootId) return;
-    let reason = "";
-    if (action === "pause") {
-      const input = await promptDialog({ message: t("task.reasonPrompt", { action: t("task.actionPause") }) });
-      if (input === null) {
-        return;
-      }
-      reason = input.trim();
-    }
     // 卡片自带 _nodeId 时以它为准：工作台是**跨节点扇出**，同名项目（fn 与 pc
     // 都有 `docs`）在 managedRootById 里只留得下第一个，按 rootId 反查会把 fn 的
     // 卡派给 pc —— pc 那边没有这条任务，服务端回 `sql: no rows in result set`，
@@ -401,7 +393,7 @@ export function useTaskBoard(params: UseTaskBoardParams) {
       }
       const detail = action === "rebuild-worktree"
         ? await rebuildTaskWorktree(rootId, task.id, nodeId)
-        : await moveTask(rootId, task.id, action, reason, nodeId);
+        : await moveTask(rootId, task.id, action, "", nodeId);
       applyTaskDetails(rootId, [detail]);
       if (detail.task.worktree_path) {
         void refreshTaskWorktreeRef.current?.(rootId, detail.task.worktree_path);

@@ -70,7 +70,7 @@ func TestPolicyWorkerFullyAllowed(t *testing.T) {
 	// 跨任务 / 跨节点 / 跨会话 / L2-W 调度 / L3：worker 一律放行并审计。
 	inputs := []PolicyInput{
 		{Caller: worker, Action: ActionTaskMessage, TargetTaskID: "task_2"},
-		{Caller: worker, Action: ActionTaskPause, TargetTaskID: "task_2"},
+		{Caller: worker, Action: ActionTaskMutation, TargetTaskID: "task_2"},
 		{Caller: worker, Action: ActionTaskMessage, TargetNode: "pc-wsl", TargetTaskID: "task_1"},
 		{Caller: worker, Action: ActionSessionCompact, TargetSessionKey: "sess_other"},
 		{Caller: worker, Action: ActionSessionFork},

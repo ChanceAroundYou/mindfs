@@ -128,12 +128,12 @@ test("未开始给开始 + 取消，不给完成；待处理给完成 + 取消",
   assert.deepEqual(taskCardActions(plainTask()), ["complete", "cancel"]);
 });
 
-test("暂停已合并回 pending；可重试 Workflow 只在已启动时给继续", () => {
+test("暂停已合并回 pending；重试只在节点入口提供", () => {
   const pending = gatesOf(plainTask());
   assert.equal(pending.canPause, false);
   assert.equal(pending.canResume, false);
   const retryable = gatesOf(plainTask({ workflow_retryable: true }));
-  assert.equal(retryable.canResume, true);
+  assert.equal(retryable.canResume, false);
   assert.equal(retryable.canPause, false);
   assert.equal(gatesOf(plainTask({ started_at: "", workflow_retryable: true })).canResume, false);
 });
@@ -193,7 +193,7 @@ test("卡片与详情都不自己抄条件：两处都读 taskActionButtons", ()
 test("这四个动作都在面板里接到了真实处理函数", () => {
   const panel = fs.readFileSync(path.join(root, "src/components/task/TaskDetailPanel.tsx"), "utf8");
   const hook = fs.readFileSync(path.join(root, "src/components/task/useTaskDetailPanel.ts"), "utf8");
-  for (const fn of ["reopenTask", "cancelTask", "archiveTaskCard", "unarchiveTaskCard", "finishWorktree", "pauseTask", "startTask", "terminateTask"]) {
+  for (const fn of ["reopenTask", "cancelTask", "archiveTaskCard", "unarchiveTaskCard", "finishWorktree", "startTask", "terminateTask"]) {
     assert.ok(hook.includes(`${fn}`), `the panel hook must expose ${fn}`);
   }
   // 卡片与详情读同一份动作列表，所以每个键都得在 header 上接到真实处理函数。

@@ -66,8 +66,6 @@ export function TaskDetailPanel({ detail, onClose, onOpenSession, onMoved, onTas
     "finish-worktree": () => void panel.finishWorktree(),
     start: () => void panel.startTask(),
     terminate: () => void panel.terminateTask(),
-    pause: () => void panel.pauseTask(),
-    resume: () => void panel.resumeTask(),
     complete: () => void completeTask(),
     cancel: () => void cancelTask(),
     reopen: () => void reopenTask(),
@@ -203,9 +201,6 @@ export function TaskDetailPanel({ detail, onClose, onOpenSession, onMoved, onTas
           rootId={task.root_id}
           nodeId={nodeId}
           disabled={terminal}
-          paused={panel.paused}
-          onPauseTask={panel.pauseTask}
-          onResumeTask={panel.resumeTask}
           onAgentActivityChange={() => void panel.refreshTask()}
           agents={agents}
         />

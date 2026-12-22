@@ -20,6 +20,10 @@ func (h *HTTPHandler) handleLocalAgentTasks(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	suffix := localAgentTaskSuffix(r)
+	if parts := strings.Split(strings.Trim(suffix, "/"), "/"); len(parts) == 2 && (parts[1] == "pause" || parts[1] == "resume") {
+		http.NotFound(w, r)
+		return
+	}
 	isOperator := identity.Role == agentgw.RoleOperator && strings.TrimSpace(identity.UserID) != ""
 	// Check before forwarding: a managed caller must never change task visibility.
 	if r.Method == http.MethodPost && strings.HasSuffix(strings.TrimRight(suffix, "/"), "/archive") &&
@@ -212,10 +216,6 @@ func taskActionFor(method, suffix string) agentgw.ActionKind {
 		return agentgw.ActionTaskCreate
 	case strings.HasSuffix(suffix, "/start"):
 		return agentgw.ActionTaskStart
-	case strings.HasSuffix(suffix, "/pause"):
-		return agentgw.ActionTaskPause
-	case strings.HasSuffix(suffix, "/resume"):
-		return agentgw.ActionTaskResume
 	case strings.HasSuffix(strings.TrimRight(suffix, "/"), "/archive"):
 		return agentgw.ActionTaskArchive
 	case strings.HasSuffix(suffix, "/complete"):
@@ -228,7 +228,7 @@ func taskActionFor(method, suffix string) agentgw.ActionKind {
 		return agentgw.ActionTaskTerminate
 	default:
 		// Unlisted mutations stay L2: chat self-manages, worker needs a human.
-		return agentgw.ActionTaskPause
+		return agentgw.ActionTaskMutation
 	}
 }
 

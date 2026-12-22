@@ -88,8 +88,6 @@ export function useTaskDetailPanel({
   if (!task || !detail) return null;
 
   const terminal = isTerminalKanbanTask(task);
-  // 暂停状态已合并回 pending；旧 pause/resume 动作表里只保留 workflow 重试用途。
-  const paused = false;
   const numberLabel = task.task_number ? `#${task.task_number}` : "";
 
   const apply = (next: TaskDetail) => onMoved?.(next);
@@ -207,14 +205,6 @@ export function useTaskDetailPanel({
     } catch (error) { fail(error); } finally { setSaving(false); }
   };
 
-  const setPaused = async (next: "pause" | "resume") => {
-    if (!task) return;
-    try {
-      setSaving(true);
-      apply(await moveTask(task.root_id, task.id, next, "", nodeId));
-    } catch (error) { fail(error); } finally { setSaving(false); }
-  };
-
   // 回到待处理：会话输入框会随状态重新打开，旧轮次的 Run / 回复原样保留。
   const reopenTask = async () => {
     if (!task) return;
@@ -244,9 +234,6 @@ export function useTaskDetailPanel({
     setNameDraft,
     saving,
     terminal,
-    paused,
-    pauseTask: () => setPaused("pause"),
-    resumeTask: () => setPaused("resume"),
     startTask,
     terminateTask,
     cancelTask,

@@ -302,7 +302,7 @@ test("ConversationMessages renders turns in order plus empty/loading/error/pause
     render(React.createElement(ConversationMessages, { turns: [], locale: "zh-CN", error: "boom", onReload() {} })),
     /data-testid="conversation-error"/,
   );
-  assert.match(
+  assert.doesNotMatch(
     render(React.createElement(ConversationMessages, { turns: [], locale: "zh-CN", paused: true, onResumeTask() {} })),
     /data-testid="conversation-paused"/,
   );

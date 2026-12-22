@@ -164,14 +164,6 @@ func (h *HTTPHandler) handleKanbanTaskRunNow(w http.ResponseWriter, r *http.Requ
 	h.handleKanbanTaskMove(w, r, "run-now")
 }
 
-func (h *HTTPHandler) handleKanbanTaskPause(w http.ResponseWriter, r *http.Request) {
-	h.handleKanbanTaskMove(w, r, "pause")
-}
-
-func (h *HTTPHandler) handleKanbanTaskResume(w http.ResponseWriter, r *http.Request) {
-	h.handleKanbanTaskMove(w, r, "resume")
-}
-
 func (h *HTTPHandler) handleKanbanTaskComplete(w http.ResponseWriter, r *http.Request) {
 	h.handleKanbanTaskMove(w, r, "complete")
 }
@@ -364,10 +356,6 @@ func (h *HTTPHandler) handleKanbanTaskMove(w http.ResponseWriter, r *http.Reques
 	switch action {
 	case "run-now":
 		detail, err = svc.RunNow(r.Context(), in)
-	case "pause":
-		detail, err = svc.Pause(r.Context(), in)
-	case "resume":
-		detail, err = svc.Resume(r.Context(), in)
 	case "complete":
 		detail, err = svc.Complete(r.Context(), in)
 	case "cancel":
