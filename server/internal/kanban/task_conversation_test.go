@@ -63,3 +63,15 @@ func TestSyntheticSayDoesNotPublishTaskSummary(t *testing.T) {
 		t.Fatalf("summary=%q err=%v", task.ResultSummary, err)
 	}
 }
+
+func TestConversationExplicitWarning(t *testing.T) {
+	env := &routerToolEnv{brief: &SituationBrief{}, collector: newRouterTurnCollector(RouterConfig{})}
+	if _, err := env.sayTool().Handler(context.Background(), []byte(`{"severity":"warning","body":"需要核实"}`)); err != nil {
+		t.Fatal(err)
+	}
+	d := &RouterDecision{Actions: env.collector.snapshot()}
+	turns := appendPublicReplies(nil, d, TaskCompletion{})
+	if len(turns) != 1 || turns[0].Text != "需要核实" {
+		t.Fatal(turns)
+	}
+}

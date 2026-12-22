@@ -85,7 +85,7 @@ func appendPublicReplies(turns []TaskConversationTurn, d *RouterDecision, c Task
 	for _, a := range d.Actions {
 		var text string
 		switch {
-		case a.Kind == RouterActionSay && a.MessageUser:
+		case (a.Kind == RouterActionSay || a.Kind == RouterActionNotifyUser) && a.MessageUser:
 			if routeSaySuppressedByHandoff(d, a) && !isOpeningSay(d, a) {
 				continue
 			}

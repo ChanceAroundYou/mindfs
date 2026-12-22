@@ -170,7 +170,12 @@ func recordedActionResponse(recorded RouterAction, err error) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	raw, _ := json.Marshal(map[string]any{"status": "recorded", "seq": recorded.Seq, "kind": recorded.Kind})
+	response := map[string]any{"status": "recorded", "seq": recorded.Seq, "kind": recorded.Kind}
+	if recorded.Kind == RouterActionSendToNode {
+		response["delivery"] = "unconfirmed"
+		response["note"] = "仅记录投递请求，尚未执行。不得宣称已入队或已送达。"
+	}
+	raw, _ := json.Marshal(response)
 	return string(raw), nil
 }
 

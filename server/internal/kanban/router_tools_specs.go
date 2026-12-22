@@ -134,6 +134,10 @@ func (e *routerToolEnv) sayTool() RouterToolSpec {
 			if body == "" {
 				return "", errors.New("body required")
 			}
+			// 当前回合的投递在工具收集结束后才执行，不能提前给用户回执。
+			if e.brief != nil && e.brief.Task.Status == StatusRunning && (strings.Contains(body, "已送达执行节点") || strings.Contains(body, "已送达节点")) && !strings.Contains(body, "未确认") && !strings.Contains(body, "是否") {
+				return "", errors.New("无法确认本轮投递；请用 router_send_to_node 转交，不要提前报告送达")
+			}
 			if severity := strings.TrimSpace(args.Severity); severity != "" {
 				switch severity {
 				case "info", "warning", "error":
@@ -141,7 +145,7 @@ func (e *routerToolEnv) sayTool() RouterToolSpec {
 					return "", fmt.Errorf("invalid severity %q (want info|warning|error)", severity)
 				}
 				return e.record(RouterAction{
-					Kind:     RouterActionNotifyUser,
+					Kind: RouterActionNotifyUser, MessageUser: true,
 					Body:     body,
 					Severity: severity,
 				})
