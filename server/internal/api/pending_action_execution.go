@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func (h *HTTPHandler) executePendingAction(ctx context.Context, l *kanban.PendingAskApprovalLifecycle, ask kanban.PendingAsk, user string) (kanban.PendingAsk, error) {
+func (h *HTTPHandler) executePendingAction(ctx context.Context, l pendingExecutionStore, ask kanban.PendingAsk, user string) (kanban.PendingAsk, error) {
 	a, err := l.ClaimTaskApprovalExecution(ctx, ask.ID, user, "pending_ask_answer", "")
 	if err != nil {
 		return a, err
@@ -26,5 +26,25 @@ func (h *HTTPHandler) executePendingAction(ctx context.Context, l *kanban.Pendin
 	if dispatchErr != nil {
 		result.Error = dispatchErr.Error()
 	}
-	return l.CompleteTaskApprovalExecution(finish, a.ID, result)
+	final, err := l.CompleteTaskApprovalExecution(finish, a.ID, result)
+	if err == nil {
+		return final, nil
+	}
+	// A completion timeout may follow a successful dispatch. Keep the original
+	// claim so an already committed result cannot be overwritten.
+	fallback, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer stop()
+	unknown, markErr := l.MarkTaskApprovalExecutionUnknown(fallback, a.ID, kanban.PendingAskExecutionUnknownInput{
+		ClaimToken: a.ExecutionClaimToken, Reason: "审批执行结果未能确认，请核实目标状态",
+	})
+	if markErr != nil {
+		return unknown, errors.Join(err, markErr)
+	}
+	return unknown, nil
+}
+
+type pendingExecutionStore interface {
+	ClaimTaskApprovalExecution(context.Context, string, string, string, string) (kanban.PendingAsk, error)
+	CompleteTaskApprovalExecution(context.Context, string, kanban.PendingAskExecutionCompletion) (kanban.PendingAsk, error)
+	MarkTaskApprovalExecutionUnknown(context.Context, string, kanban.PendingAskExecutionUnknownInput) (kanban.PendingAsk, error)
 }
