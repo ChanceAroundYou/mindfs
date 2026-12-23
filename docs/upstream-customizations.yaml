@@ -25217,6 +25217,9 @@ groups:
     tests:
       # 隔离后端不能继承托管会话身份、用户目录和上游凭据。
       - e2e/test_lifecycle_isolation.py
+      - server/internal/kanban/lifecycle_completion_baseline_test.go
+      - server/internal/kanban/lifecycle_delivery_baseline_test.go
+      - server/internal/kanban/lifecycle_isolation_test.go
       - server/internal/kanban/router_tool_archive_test.go
       - server/internal/api/http_run_session_previews_test.go
       - server/internal/api/http_workflow_node_session_test.go
