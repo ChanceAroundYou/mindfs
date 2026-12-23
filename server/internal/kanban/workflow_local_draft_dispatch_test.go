@@ -123,3 +123,29 @@ func TestSpecifiedChoiceMissingVersionDoesNotFallBackDirect(t *testing.T) {
 		t.Fatalf("summary = %q, want %q", stored.Summary, ErrVersionNotFound.Error())
 	}
 }
+
+func TestRouterLaunchLocalDraft(t *testing.T) {
+	ctx := context.Background()
+	f, local := setupLocalDraftActivityService(t)
+	if _, err := local.CreateDraft(ctx, "wf-local", "", "tester", wfDef(wfNode("draft-node", NodeKindAgent))); err != nil {
+		t.Fatal(err)
+	}
+	task, err := f.tasks.GetTask(ctx, "task-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	action := RouterAction{Kind: RouterActionRunWorkflow, Seq: 1, VersionID: "wf-local:draft-r1"}
+	for _, bad := range []RouterAction{{VersionID: "wf-local:draft-r2"}, {WorkflowID: "other", VersionID: action.VersionID}} {
+		if _, err := f.service.resolveRouteWorkflowVersion(ctx, task, bad); err == nil {
+			t.Fatalf("accepted %+v", bad)
+		}
+	}
+	d := &RouterDecision{ID: "dec-local", TaskID: task.ID}
+	if err := f.service.applyRouteRunWorkflow(ctx, d, task, nil, &routeApplyState{}, action); err != nil {
+		t.Fatal(err)
+	}
+	run, err := f.tasks.RunflowForTask(ctx, task.ID)
+	if err != nil || run.Version != action.VersionID || len(run.Graph.Nodes) != 1 || run.Graph.Nodes[0].ID != "draft-node" {
+		t.Fatalf("draft snapshot: %+v %v", run, err)
+	}
+}

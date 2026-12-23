@@ -7,6 +7,7 @@ import type {
   PendingAskNodeTarget,
 } from "../shared/pendingAskTypes";
 import {
+  answerTaskPendingAsk,
   pendingAskAnswerBody,
   type PendingAskAnswerInput,
   type PendingAskAnswerResult,
@@ -61,6 +62,7 @@ export async function answerGlobalPendingAsk(
   if (!askId) throw new Error("ask id required");
   const rootId = String((ask as PendingAskNodeItem)?.root_id || "").trim();
   const nodeId = String((ask as PendingAskNodeItem)?._nodeId || "").trim() || undefined;
+  if (ask.task_id) return answerTaskPendingAsk(rootId, ask.task_id, askId, input, nodeId);
   return protectedJSON<PendingAskAnswerResult>(
     appURL(
       `/api/pending-asks/${encodeURIComponent(askId)}/answer`,

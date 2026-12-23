@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+
 	"mindfs/server/internal/kanban"
 	"net/http/httptest"
 	"strings"
@@ -74,6 +75,31 @@ func TestTaskActionCannotDecideUnboundApproval(t *testing.T) {
 		after, err := f.store.GetPendingAsk(context.Background(), a.ID)
 		if err != nil || after.Status != kanban.PendingAskStatusPending {
 			t.Errorf("status=%s err=%v", after.Status, err)
+		}
+	}
+}
+
+func TestGlobalPendingTaskQuestion(t *testing.T) {
+	f := newPendingAskAnswerFixture(t)
+	q := f.createQuestionAsk(t, kanban.PendingAskSourceRouter, "", "")
+	rec := httptest.NewRecorder()
+	f.handler.ServeHTTP(rec, httptest.NewRequest("GET", "/api/pending-asks", nil))
+	body := rec.Body.String()
+	if rec.Code != 200 || !strings.Contains(body, q.ID) || !strings.Contains(body, "是否继续") || !strings.Contains(body, `"task_number":`) {
+		t.Fatalf("%d %s", rec.Code, body)
+	}
+}
+func TestPendingApprovalControllerOrigin(t *testing.T) {
+	f := newPendingAskAnswerFixture(t)
+	f.httpHandler.ApprovalPrimaryURL = "https://home.example.org/mindfs"
+	for _, tt := range []struct {
+		origin string
+		want   int
+	}{{"https://other.example.org", 403}, {"https://home.example.org:8888", 403}, {"https://home.example.org", 200}} {
+		a := f.createApprovalAsk(t, "acct-1")
+		code, body := postPendingAskAnswer(t, f.handler, f.taskID, a.ID, `{"root_id":"root-1","action":"reject"}`, map[string]string{"Origin": tt.origin, "Sec-Fetch-Site": "same-site"})
+		if code != tt.want {
+			t.Errorf("%s: %d %v", tt.origin, code, body)
 		}
 	}
 }

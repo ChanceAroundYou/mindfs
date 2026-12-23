@@ -16,7 +16,7 @@ export function GlobalPendingAskCenter() {
 
   const content = (
     <div data-testid="global-pending-asks" style={rootStyle}>
-      {open ? (
+      {open && typeof document !== "undefined" ? createPortal(
         <div data-testid="global-pending-asks-panel" style={panelStyle}>
           <div style={headerStyle}>
             <strong>{t("task.pendingAsk.globalTitle")}</strong>
@@ -45,17 +45,15 @@ export function GlobalPendingAskCenter() {
               >
                 <AskCard
                   ask={ask}
-                  busy={answeringId === ask.id}
+                  busy={!!answeringId}
                   testIdPrefix="global-pending-ask"
-                  meta={nodeLabel ? t("task.pendingAsk.nodeLabel", { name: nodeLabel }) : undefined}
-                  onDecide={(action, note) => {
-                    void answerAsk(ask, { action, note }).catch(() => undefined);
-                  }}
+                  meta={[nodeLabel, ask.task_number ? `#${ask.task_number}` : ask.task_id, ask.task_name].filter(Boolean).join(" · ")}
+                  onAnswer={(input) => answerAsk(ask, input)}
                 />
               </div>
             );
           })}
-        </div>
+        </div>, document.body
       ) : null}
       <button
         type="button"
@@ -69,22 +67,17 @@ export function GlobalPendingAskCenter() {
     </div>
   );
 
-  return typeof document !== "undefined" ? createPortal(content, document.body) : content;
+  return content;
 }
 
 const rootStyle: React.CSSProperties = {
-  position: "fixed",
-  right: 16,
-  bottom: 16,
-  zIndex: 45,
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "flex-end",
-  gap: 8,
+  marginLeft: "auto",
+  flexShrink: 0,
 };
+
 const toggleStyle: React.CSSProperties = {
   fontSize: 12,
-  padding: "6px 10px",
+  padding: "2px 8px", height: 24, whiteSpace: "nowrap",
   borderRadius: 999,
   border: "1px solid var(--border-color)",
   background: "var(--bg-elevated, var(--bg-primary))",
@@ -93,6 +86,7 @@ const toggleStyle: React.CSSProperties = {
   cursor: "pointer",
 };
 const panelStyle: React.CSSProperties = {
+  position: "fixed", top: "10dvh", right: 16, zIndex: 1500, boxSizing: "border-box",
   width: "min(420px, calc(100vw - 32px))",
   maxHeight: "min(60vh, 520px)",
   overflowY: "auto",

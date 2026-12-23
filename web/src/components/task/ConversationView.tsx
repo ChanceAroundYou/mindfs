@@ -25,7 +25,13 @@ import { useConversationJumpToLatest } from "./useConversationJumpToLatest";
 import { useComposerBottomPin } from "./useComposerBottomPin";
 import { useComposerKeyboardReveal } from "./useComposerKeyboardReveal";
 
+import type { KanbanTask } from "../../shared/taskTypes";
+import { TaskPendingAskCard } from "./TaskPendingAskCard";
+
 export type ConversationMessagesProps = {
+  task?: KanbanTask;
+  nodeId?: string;
+  onAnswered?: () => void;
   turns: TranscriptTurn[];
   locale: Locale;
   loading?: boolean;
@@ -33,14 +39,8 @@ export type ConversationMessagesProps = {
   onReload?: () => void;
 };
 
-/**
- * 纯展示的对话流：公开任务对话里的用户留言与 Router 回复。
- *
- * 单独导出是为了能在 node 环境直接 SSR 测试 —— 真实组件挂在 WebSocket、
- * 上传与任务控制上，这里只收数据。提问/审批不在这里：统一走任务详情顶部的
- * TaskPendingAskCard（pending_asks）；排队留言在 QueuedMessageList。
- */
 export function ConversationMessages({
+  task, nodeId, onAnswered,
   turns,
   locale,
   loading,
@@ -48,6 +48,17 @@ export function ConversationMessages({
   onReload,
 }: ConversationMessagesProps) {
   const { t } = useI18n();
+  // 同一时刻先展示消息再展示 Ask。缺失时间的请求放在末尾，不盖住历史。
+  const rows = [
+    ...turns.map(turn => ({ time: turn.timestamp, view: <TranscriptMessage key={turn.seq} turn={turn} locale={locale} /> })),
+    ...(task?.pending_asks || []).map(ask => ({
+      time: ask.created_at,
+      view: task && <TaskPendingAskCard key={`${task.id}:${ask.id}`} task={task} item={ask}
+        rootId={task.root_id} nodeId={nodeId} onAnswered={onAnswered} />,
+    })),
+  ];
+  const time = (value?: string) => Date.parse(value || "") || Number.MAX_SAFE_INTEGER;
+  rows.sort((a, b) => time(a.time) - time(b.time));
   return (
     <div
       data-testid="conversation-messages"
@@ -68,20 +79,18 @@ export function ConversationMessages({
           )}
         </div>
       )}
-      {!loading && !error && turns.length === 0 && (
+      {!loading && !error && rows.length === 0 && (
         <div data-testid="conversation-empty" style={systemBodyStyle}>
           {t("task.conversation.empty")}
         </div>
       )}
-      {turns.map((turn) => (
-        <TranscriptMessage key={turn.seq} turn={turn} locale={locale} />
-      ))}
-
+      {rows.map(row => row.view)}
     </div>
   );
 }
 
 export type ConversationViewProps = {
+  task?: KanbanTask;
   taskId: string;
   rootId: string;
   nodeId?: string;
@@ -100,13 +109,14 @@ export type ConversationViewProps = {
  *   assistant 文本；system/internal 角色在 shared 层已滤掉。
  * - 发送：POST /api/tasks/{id}/messages（附件先上传成 token 再拼进正文）。
  * - 排队：GET/DELETE /api/tasks/{id}/messages，「立即执行」复用任务控制面 RunNow。
- * - 提问/审批：不在对话流里，统一由任务详情顶部的 TaskPendingAskCard 处理
+ * - 提问/审批：按发出时间插入公开对话
  *   （pending_asks 是单一来源，留言排队期间 Router 决定处理优先级）。
  *
  * 实时更新不订阅已退役的 task.activity.*：转录/队列各自订阅 task.updated 与
  * task.router.decision，断线重连（ws.reconnected）整表补拉。
  */
 export function ConversationView({
+  task,
   taskId,
   rootId,
   nodeId,
@@ -257,6 +267,7 @@ export function ConversationView({
       style={{ display: "flex", flexDirection: "column", minWidth: 0, maxWidth: "100%", flex: "1 0 auto" }}
     >
       <ConversationMessages
+        task={task} nodeId={nodeId} onAnswered={onAgentActivityChange}
         turns={turns}
         locale={locale}
         loading={transcript.loading && turns.length === 0}

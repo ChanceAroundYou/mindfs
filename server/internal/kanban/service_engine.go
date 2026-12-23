@@ -9,24 +9,12 @@ import (
 	"time"
 )
 
-// 任务执行引擎标记：一个 Task 同时最多一个活动执行引擎。
-//
-// 为什么单独一张表而不是加到 tasks 的列上：tasks 的列由 task_store_write/scan 逐列
-// 读写，加列要同时改这两处 + 迁移 + 所有存量扫描路径；而「有没有迁移过」只影响少数
-// 入口（legacy 推进前的一次查询）。独立表零侵入，存量任务没有行 = 天然 legacy，
-// 不需要任何回填。
+// 这里记录任务的路由绑定，不提供第二套执行引擎。
 const (
-	// EngineConversation 是默认执行引擎：留言交给 Router，由它决定跑 workflow 还是
-	// 起一轮内置单节点 Workflow（见 ActivityService.beginBuiltInRun）。
-	//
-	// 落库值仍是 "legacy"：存量库与前端 `TaskExecutionEngine.engine` 都按这个字符串
-	// 读，改名要动数据迁移，不划算。别被字面量误导 —— 它现在的含义是「对话/Router」，
-	// 不是已经被删除的阶段引擎。
-	EngineConversation = "legacy"
-	EngineWorkflow     = "workflow" // 迁移后的 Runflow 引擎
+	EngineConversation = "conversation" // 由 Router 按留言创建 Runflow
+	EngineWorkflow     = "workflow"     // 显式绑定 Runflow
 )
 
-// ErrTaskAlreadyWorkflow 表示任务已经迁移到 Runflow，legacy 引擎不再推进它。
 var ErrTaskAlreadyWorkflow = errors.New("task already migrated to workflow run")
 
 // TaskEngine 是一个任务的执行引擎绑定。
@@ -44,7 +32,7 @@ func (s *TaskStore) migrateTaskEngines() error {
 	return err
 }
 
-// taskEngineOf 读任务绑定的引擎；没有行即 legacy（存量零改动）。
+// taskEngineOf 读任务绑定的引擎；没有行即对话（存量零改动）。
 func taskEngineOf(ctx context.Context, db *sql.DB, taskID string) (TaskEngine, error) {
 	var e TaskEngine
 	var ts string
@@ -56,6 +44,9 @@ func taskEngineOf(ctx context.Context, db *sql.DB, taskID string) (TaskEngine, e
 	}
 	if err != nil {
 		return TaskEngine{}, err
+	}
+	if e.Engine == "legacy" {
+		e.Engine = EngineConversation
 	}
 	e.UpdatedAt = parseDBTime(ts)
 	return e, nil
@@ -181,7 +172,7 @@ func (s *Service) migrationGraph(ctx context.Context, versionID string) (Workflo
 	return ver.Graph, ver.Version, ver.Parameters, nil
 }
 
-// taskRunsOnWorkflow 报任务是否已经切到 Runflow 引擎（legacy 推进前必须查）。
+// taskRunsOnWorkflow 报任务是否已经切到 Runflow 引擎。
 func (s *Service) taskRunsOnWorkflow(ctx context.Context, store *TaskStore, taskID string) bool {
 	e, err := taskEngineOf(ctx, store.db, taskID)
 	if err != nil {

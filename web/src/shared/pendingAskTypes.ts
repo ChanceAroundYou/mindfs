@@ -6,6 +6,8 @@
 import type { PendingAskPayload } from "./taskTypes";
 
 export type PendingAskNodeItem = PendingAskPayload & {
+  task_number?: number;
+  task_name?: string;
   /** 审批回答必填的根；全局待办响应会带上。 */
   root_id?: string;
   action_kind?: string;
@@ -115,5 +117,5 @@ export function selectSessionPendingAsks(
 
 /** 触发全局待办重拉的 WS 信号：待办变更或断线重连后的整表补齐。 */
 export function isPendingAskRefreshEvent(eventType: string): boolean {
-  return eventType === "pending_asks.changed" || eventType === "ws.reconnected";
+  return eventType === "task.updated" || eventType === "pending_asks.changed" || eventType === "ws.reconnected";
 }

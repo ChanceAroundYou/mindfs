@@ -458,6 +458,8 @@ func (m *workspaceManager) NewHTTPHandler(ctx *api.AppContext, version string) *
 	nodeID, nodeName := m.NodeIdentity()
 	dispatchEnabled, dispatchToken := m.dispatchRemoteDefaults()
 	handler := &api.HTTPHandler{
+		ApprovalPrimaryURL: m.shared.agentPrimaryURL,
+
 		AppContext:        ctx,
 		StaticDir:         staticDir,
 		StaticDirProvider: staticDirProvider,

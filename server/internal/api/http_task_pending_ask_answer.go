@@ -40,7 +40,7 @@ func (h *HTTPHandler) handleGlobalPendingAsks(w http.ResponseWriter, r *http.Req
 		respondError(w, 503, errors.New("pending asks unavailable"))
 		return
 	}
-	rows, err := lifecycle.UserActionApprovals(r.Context(), h.approvalUserID())
+	rows, err := lifecycle.UserPendingAsks(r.Context(), h.approvalUserID())
 	if err != nil {
 		respondPendingAskAnswerError(w, err)
 		return
@@ -110,7 +110,7 @@ func (h *HTTPHandler) handlePendingAnswer(w http.ResponseWriter, r *http.Request
 		if h.browserToolSurfaceDenied(w, r) {
 			return
 		}
-		if !transferBrowserOriginAllowed(r) {
+		if !h.approvalBrowserOriginAllowed(r) {
 			writeApprovalForbidden(w)
 			return
 		}

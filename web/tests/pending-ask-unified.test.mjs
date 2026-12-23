@@ -112,6 +112,9 @@ test("global pending answer uses unified endpoint, node path, and task-identical
   });
 
   await service.answerGlobalPendingAsk(ask, { action: "reject", note: "   " });
+  await service.answerGlobalPendingAsk({...ask,task_id:"task-1",kind:"question",source:"router"},{action:"answer",answers:{q_0:"yes"}});
+  assert.equal(requests[2].url,"/api/tasks/task-1/pending-asks/ask%2F1/answer");
+  assert.equal(requests[2].nodeId,"node-a");
   const rejectBody = JSON.parse(requests[1].init.body);
   assert.equal(rejectBody.action, "reject");
   assert.equal("note" in rejectBody, false, "empty note must be omitted like task endpoint");
@@ -152,7 +155,7 @@ test("pending ask bucket merge keeps failed nodes, replaces successes, drops rem
   );
   assert.equal(model.isPendingAskRefreshEvent("pending_asks.changed"), true);
   assert.equal(model.isPendingAskRefreshEvent("ws.reconnected"), true);
-  assert.equal(model.isPendingAskRefreshEvent("task.updated"), false);
+  assert.equal(model.isPendingAskRefreshEvent("task.updated"), true);
 });
 
 test("session approvals show only approvals bound to the current session and node", async () => {
@@ -185,7 +188,7 @@ test("unified AskCard renders approve/reject with i18n and note field", async ()
       React.createElement(AskCard, {
         ask: { id: "ask-1", source: "action_gate", kind: "approval", action_summary: "删除会话", action_reason: "不可恢复" },
         testIdPrefix: "global-pending-ask",
-        onDecide: () => {},
+        onAnswer: async () => {},
       }),
     ),
   );
@@ -196,8 +199,8 @@ test("unified AskCard renders approve/reject with i18n and note field", async ()
   assert.match(html, /删除会话/);
   assert.match(html, /不可恢复/);
   const source = read("src/components/ask/AskCard.tsx");
-  assert.match(source, /onDecide\(\s*["']approve["']/);
-  assert.match(source, /onDecide\(\s*["']reject["']/);
+  assert.match(html, /ask-user-state/);
+  assert.equal(html.match(/type="radio"/g)?.length, 2);
   assert.match(source, /\bt\(/, "card text must use i18n");
 });
 
@@ -224,7 +227,7 @@ test("global and session approval surfaces refresh per node and legacy approval 
 
   const appRoot = read("src/app/AppRootView.tsx");
   assert.match(appRoot, /PendingAsksProvider/);
-  assert.match(appRoot, /<GlobalPendingAskCenter\s*\/>/);
+  assert.match(read("src/components/action/ComposerTopChips.tsx"), /<GlobalPendingAskCenter\s*\/>/);
   const viewer = read("src/components/session/SessionViewer.tsx");
   assert.match(viewer, /SessionPendingApprovals/);
 

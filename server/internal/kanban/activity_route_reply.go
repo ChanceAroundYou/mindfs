@@ -175,27 +175,26 @@ func (s *ActivityService) resolveRouteWorkflowVersion(ctx context.Context, task 
 			Author:     "router",
 		}, nil
 	}
-	if s.workflows == nil {
-		return WorkflowVersion{}, errors.New("workflow control-plane store unavailable")
-	}
-	if id := strings.TrimSpace(action.VersionID); id != "" {
-		// 显式版本是精确引用：找不到就是失败，不能退到 workflow 的最新版 ——
-		// 那会把用户/Router 指定的旧版本静默换掉。
-		version, err := s.getVersionInOrder(ctx, id)
-		if err != nil {
-			return WorkflowVersion{}, ErrVersionNotFound
-		}
-		return version, nil
-	}
 	workflowID := strings.TrimSpace(action.WorkflowID)
-	if workflowID == "" {
-		return WorkflowVersion{}, errors.New("run_workflow requires workflow_id or version_id")
+	id := strings.TrimSpace(action.VersionID)
+	if id == "" {
+		if workflowID == "" {
+			return WorkflowVersion{}, errors.New("run_workflow requires workflow_id or version_id")
+		}
+		return s.resolveWorkflowVersion(ctx, "", CommentWorkflowChoiceSpecified, &workflowID)
 	}
-	latest, ok := s.latestVersion(ctx, workflowID)
-	if !ok {
-		return WorkflowVersion{}, fmt.Errorf("workflow %s has no published version", workflowID)
+	// 精确引用不能回退到最新版；本地草稿不要求发布目录存在。
+	version, draft, err := s.draftVersion(ctx, id)
+	if !draft {
+		version, err = s.getVersionInOrder(ctx, id)
 	}
-	return s.getVersionInOrder(ctx, latest)
+	if err != nil {
+		return WorkflowVersion{}, err
+	}
+	if workflowID != "" && workflowID != version.WorkflowID {
+		return WorkflowVersion{}, ErrVersionNotFound
+	}
+	return version, nil
 }
 
 // routeTurnStarted 把「起跑守卫拒绝」翻译成决策失败：占位回复已经显示原因，
