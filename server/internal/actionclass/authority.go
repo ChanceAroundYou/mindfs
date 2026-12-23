@@ -53,7 +53,7 @@ func (a *Authorizer) Authorize(ctx context.Context, req Request) Decision {
 	if !ok {
 		return deny(CodeUnknownAction, ActionClass{}, fmt.Sprintf("unknown action %q", req.Action))
 	}
-	if !req.Actor.Resolved || !trustedSource(req.Actor.Source) {
+	if !req.Actor.Resolved || !trustedSource(req.Actor.Source) || strings.TrimSpace(req.Actor.UserID) == "" {
 		return deny(CodeActorUnresolved, class, "actor must be resolved by the server from a managed identity")
 	}
 	if mismatchedClaim(req.Actor, req.Claimed) {
@@ -351,6 +351,9 @@ func (a *Authorizer) resolveMandate(ctx context.Context, req Request, scopes []s
 			continue
 		}
 		if p.Action != "" && p.Action != req.Action {
+			continue
+		}
+		if p.ActionID != "" && p.ActionID != req.Target.ActionID {
 			continue
 		}
 		if p.TaskID != "" && req.Target.TaskID != "" && p.TaskID != req.Target.TaskID {

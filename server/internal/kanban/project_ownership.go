@@ -233,6 +233,15 @@ func NewProjectOwnership(store *TaskStore, nodeID string, link ProjectPrimaryLin
 	return own
 }
 
+// PrimaryAvailable 报告主控链路是否可用于取得新授权；未配置链路（单机本地
+// 模式）视为可用，显式链路断开时为新授权 fail-closed。
+func (o *ProjectOwnership) PrimaryAvailable() bool {
+	if o == nil || o.link == nil {
+		return true
+	}
+	return o.link.ProjectLinkAvailable()
+}
+
 func (o *ProjectOwnership) SetLink(link ProjectPrimaryLink) {
 	if o != nil {
 		o.link = link

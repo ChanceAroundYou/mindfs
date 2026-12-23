@@ -59,6 +59,7 @@ type projectOwnerIndexData struct {
 	Version  int                                      `json:"version"`
 	Owners   map[string]ProjectOwnerBinding           `json:"owners"`
 	Contexts map[string]map[string]ProjectWorkContext `json:"contexts"`
+	Mandates map[string]ProjectMandate                `json:"mandates,omitempty"`
 }
 
 // ProjectOwnerIndex 是控制端负责人与工作上下文的持久索引。
@@ -102,6 +103,7 @@ func newProjectOwnerIndexData() projectOwnerIndexData {
 		Version:  projectOwnerIndexFileVersion,
 		Owners:   map[string]ProjectOwnerBinding{},
 		Contexts: map[string]map[string]ProjectWorkContext{},
+		Mandates: map[string]ProjectMandate{},
 	}
 }
 
@@ -120,6 +122,9 @@ func (d *projectOwnerIndexData) normalize() {
 			d.Contexts[projectID] = map[string]ProjectWorkContext{}
 		}
 	}
+	if d.Mandates == nil {
+		d.Mandates = map[string]ProjectMandate{}
+	}
 }
 
 func (d projectOwnerIndexData) clone() projectOwnerIndexData {
@@ -134,6 +139,10 @@ func (d projectOwnerIndexData) clone() projectOwnerIndexData {
 			copied[key] = ctx
 		}
 		next.Contexts[projectID] = copied
+	}
+	for k, v := range d.Mandates {
+		v.Scopes = append([]string(nil), v.Scopes...)
+		next.Mandates[k] = v
 	}
 	return next
 }

@@ -51,10 +51,13 @@ func (g *TargetGate) Start(ctx context.Context, conn TargetConnection, permit Ex
 		ActionID: authorized.ActionID, TaskID: authorized.TaskID,
 		ProjectID: authorized.ProjectID, TargetNode: authorized.TargetNode,
 		RootID: authorized.RootID, RootInstance: authorized.RootInstance,
+		Revision: authorized.Revision, Action: authorized.Action,
 		Resource: authorized.Resource, ParamsDigest: authorized.ParamsDigest,
 		ConnectionID: authorized.ConnectionID, ExecutionInstance: authorized.ExecutionInstance,
 		MandateGeneration: authorized.MandateGeneration, DecisionVersion: authorized.DecisionVersion,
 		RequiresApproval: authorized.RequiresApproval,
+		ActorID:          authorized.ActorID, ActorRole: authorized.ActorRole, SessionKey: authorized.SessionKey,
+		MandateTaskID: authorized.MandateTaskID, Scopes: append([]string(nil), authorized.Scopes...),
 	}
 	result, launchErr := g.launcher.Launch(ctx, permit.ActionID, req)
 	if launchErr != nil {

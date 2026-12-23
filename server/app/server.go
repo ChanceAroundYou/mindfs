@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"net"
 	"net/http"
@@ -132,6 +133,15 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 	stateDir := strings.TrimSpace(opts.Profile.StateDir)
 	if stateDir == "" {
 		stateDir = configDir
+	}
+	projectRouterDir := filepath.Join(stateDir, "project-router")
+	projectMap, err := controlsync.NewProjectMapAt(projectRouterDir)
+	if err != nil {
+		return fmt.Errorf("project router map: %w", err)
+	}
+	projectOwnerIndex, err := controlsync.NewProjectOwnerIndexAt(projectRouterDir)
+	if err != nil {
+		return fmt.Errorf("project router owner index: %w", err)
 	}
 	webPushConfig, err := webpush.EnsureConfig(opts.WebPushEnabled)
 	if err != nil {
@@ -288,6 +298,8 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 		callerRegistry:      agentgw.NewCallerRegistry(),
 		agentPrimaryURL:     controlPlanePrimaryURL(opts, addr),
 		agentCAFile:         controlPlaneCAFile(opts),
+		projectMap:          projectMap,
+		projectOwnerIndex:   projectOwnerIndex,
 	})
 	workspaces.SetBaseDir(filepath.Join(configDir, "users"))
 	localAdmin := newLocalAdmin(configDir, addr, opts, stateDir, updateSvc, sharedPool.HasAnyActiveUse)

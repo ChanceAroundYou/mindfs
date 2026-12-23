@@ -17,6 +17,7 @@ import (
 	"mindfs/server/internal/auth"
 	"mindfs/server/internal/channels/feishu"
 	"mindfs/server/internal/config"
+	"mindfs/server/internal/controlsync"
 	"mindfs/server/internal/fs"
 	"mindfs/server/internal/githubimport"
 	"mindfs/server/internal/kanban"
@@ -102,7 +103,10 @@ type sharedServices struct {
 	// 本机，worker/edge 指向主控。
 	agentPrimaryURL string
 	// agentCAFile 是控制面自签/内网 CA（可选）。
-	agentCAFile string
+	agentCAFile        string
+	projectMap         *controlsync.ProjectMap
+	projectOwnerIndex  *controlsync.ProjectOwnerIndex
+	projectPrimaryLink kanban.ProjectPrimaryLink
 }
 
 func (s sharedServices) parallelMainTreeEnabled() bool {
@@ -485,6 +489,7 @@ func (m *workspaceManager) NewHTTPHandler(ctx *api.AppContext, version string) *
 	} else {
 		handler.AgentRouter = router
 	}
+	wireLifecycleAuthority(handler, m.shared, ctx.Kanban)
 	m.controlSyncWiringOf().applyTo(handler)
 	if strings.TrimSpace(handler.InstanceID) == "" {
 		handler.InstanceID = m.shared.relayInstanceID

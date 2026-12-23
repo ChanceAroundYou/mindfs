@@ -72,15 +72,17 @@ func (h *HTTPHandler) enforceLocalAgentPolicyWithPrecondition(
 	approvalPrecondition map[string]any,
 ) (agentgw.PolicyDecision, bool) {
 	// Only a direct, tokenless CLI request to this node may skip the
-	// operator gate. Managed identities and forwarded calls keep their policy.
-	if h.directLocalCLI(r, in.Caller, in.TargetNode) {
+	// operator gate, and only when the 1c authority is not wired. Once wired,
+	// identity-less callers must be rejected by the authorizer.
+	if h.LocalAgentAuthority == nil && h.directLocalCLI(r, in.Caller, in.TargetNode) {
 		return agentgw.PolicyDecision{Decision: agentgw.DecisionAllow}, true
 	}
 	// 1c：所有入口先走服务端共用授权校验（受管身份、动作分类、项目关联、
 	// 1b 委托/禁令、R02 审批绑定）。审批与操作员身份分支交给下方 policy
 	// 生成既有结构化响应；其余拒绝在此 fail-closed。
 	if h.LocalAgentAuthority != nil {
-		if denied, ok := h.authorizeLocalAgent(r.Context(), in); !ok {
+		authDecision, denied, ok := h.authorizeLocalAgent(r, in, approvalPayload)
+		if !ok {
 			writeGovernanceResponse(w, http.StatusForbidden, denied, map[string]any{
 				"error":         denied.Message,
 				"action_status": "fail_closed",
@@ -90,10 +92,28 @@ func (h *HTTPHandler) enforceLocalAgentPolicyWithPrecondition(
 			})
 			return denied, false
 		}
+		if authDecision.Code == actionclass.CodeApprovalRequired || authDecision.Code == actionclass.CodeOperatorRequired {
+			approvalPrecondition = withAuthorityPrecondition(approvalPrecondition, authDecision)
+		}
 	}
 	decision := agentgw.EvaluatePolicy(in)
 	switch decision.Decision {
 	case agentgw.DecisionAllow:
+		if h.TargetExecutionRecheck != nil {
+			req, _ := h.localAgentActionRequest(r, in)
+			req.Parameters = approvalPayload
+			if err := h.TargetExecutionRecheck(r.Context(), req); err != nil {
+				denied := targetRecheckDecision(err)
+				writeGovernanceResponse(w, http.StatusForbidden, denied, map[string]any{
+					"error":         denied.Message,
+					"action_status": "fail_closed",
+					"code":          denied.Code,
+					"action_kind":   string(in.Action),
+					"message":       denied.Message,
+				})
+				return denied, false
+			}
+		}
 		h.writeWorkerAuditIfNeeded(r.Context(), in, decision)
 		return decision, true
 	case agentgw.DecisionWarnConfirm:
@@ -161,7 +181,7 @@ func (h *HTTPHandler) writeApprovalRequired(
 		OriginSession: firstNonEmpty(in.TargetSessionKey, in.Caller.SessionKey),
 		CallerRole:    string(in.Caller.Role),
 		CallerAgent:   in.Caller.Agent,
-		TargetNode:    in.TargetNode,
+		TargetNode:    firstNonEmpty(in.TargetNode, in.Caller.NodeName, h.NodeName),
 		TargetRootID:  firstNonEmpty(in.TargetRootID, in.Caller.RootID),
 		ActionKind:    string(in.Action),
 		Summary:       summary,
@@ -218,6 +238,22 @@ func (h *HTTPHandler) writeWorkerAuditIfNeeded(ctx context.Context, in agentgw.P
 	)
 }
 
+func targetRecheckDecision(err error) agentgw.PolicyDecision {
+	code := actionclass.CodeOwnershipUnavailable
+	switch {
+	case errors.Is(err, actionclass.ErrProhibited), errors.Is(err, actionclass.ErrGrantProhibited):
+		code = actionclass.CodeProhibited
+	case errors.Is(err, actionclass.ErrMandateStale), errors.Is(err, actionclass.ErrGrantStaleVersion):
+		code = actionclass.CodeMandateStale
+	case errors.Is(err, actionclass.ErrMandateMissing), errors.Is(err, actionclass.ErrGrantMandate):
+		code = actionclass.CodeMandateMissing
+	}
+	return agentgw.PolicyDecision{
+		Decision: agentgw.DecisionFailClosed, ActionStatus: "fail_closed", ExitCode: 13,
+		Code: string(code), Message: err.Error(),
+	}
+}
+
 func writeGovernanceResponse(w http.ResponseWriter, status int, decision agentgw.PolicyDecision, body map[string]any) {
 	body["exit_code"] = decision.ExitCode
 	if decision.ActionStatus != "" {
@@ -252,49 +288,6 @@ func atoiOr(raw string, fallback int) int {
 		return fallback
 	}
 	return n
-}
-
-// authorizeLocalAgent maps the resolved gateway caller into the shared
-// actionclass authority request. ProjectRef is intentionally left empty until
-// 1b project ownership integration supplies a verified reference; a
-// project-scoped action then fails closed with project_ref_required.
-func (h *HTTPHandler) authorizeLocalAgent(ctx context.Context, in agentgw.PolicyInput) (agentgw.PolicyDecision, bool) {
-	source := actionclass.SourceManagedToken
-	switch in.Caller.Role {
-	case agentgw.RoleOperator:
-		source = actionclass.SourceOperatorAuth
-	case agentgw.RoleLocalCLI:
-		source = actionclass.SourceLoopbackCLI
-	}
-	targetNode := firstNonEmpty(in.TargetNode, in.Caller.NodeName)
-	actor := actionclass.ManagedActor{
-		UserID: in.Caller.UserID, Role: actionclass.ActorRole(in.Caller.Role),
-		NodeID: in.Caller.NodeName, RootID: in.Caller.RootID,
-		SessionKey: in.Caller.SessionKey, TaskID: in.Caller.TaskID,
-		RunflowID: in.Caller.RunflowID, RunflowNodeID: in.Caller.RunflowNodeID,
-		Source: source, Resolved: true,
-	}
-	decision := h.LocalAgentAuthority.Authorize(ctx, actionclass.Request{
-		Actor:  actor,
-		Action: actionclass.Action(in.Action),
-		Target: actionclass.Target{
-			ProjectRef: in.ProjectRef,
-			NodeID:     targetNode,
-			RootID:     firstNonEmpty(in.TargetRootID, in.Caller.RootID),
-			TaskID:     firstNonEmpty(in.TargetTaskID, in.Caller.TaskID),
-			SessionKey: firstNonEmpty(in.TargetSessionKey, in.Caller.SessionKey),
-			State:      actionclass.TargetActive,
-			Running:    in.TargetRunning,
-		},
-	})
-	switch decision.Code {
-	case actionclass.CodeAllow, actionclass.CodeApprovalRequired, actionclass.CodeOperatorRequired:
-		return agentgw.PolicyDecision{}, true
-	}
-	return agentgw.PolicyDecision{
-		Decision: agentgw.DecisionFailClosed, ActionStatus: "fail_closed", ExitCode: 13,
-		Code: string(decision.Code), Message: decision.Message,
-	}, false
 }
 
 func (h *HTTPHandler) directLocalCLI(r *http.Request, id agentgw.CallerIdentity, target string) bool {

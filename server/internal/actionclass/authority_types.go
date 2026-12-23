@@ -90,6 +90,7 @@ type Target struct {
 	TaskID     string
 	SessionKey string
 	Resource   string
+	ActionID   string
 	State      TargetState
 	Running    bool
 }
@@ -131,6 +132,7 @@ func (m Mandate) HasScope(scope string) bool {
 type Prohibition struct {
 	ProjectID   string
 	Action      Action
+	ActionID    string
 	TaskID      string
 	Resource    string
 	Generation  int64

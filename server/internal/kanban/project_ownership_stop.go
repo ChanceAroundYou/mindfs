@@ -128,3 +128,28 @@ func (o *ProjectOwnership) ProjectStopStatus(ctx context.Context, requestID stri
 	}
 	return stop, nil
 }
+
+// ListProjectStops 返回项目引用下的全部停止记录（含 unconfirmed）；调用方必须
+// 按 Confirmed 区分已确认停止与仅记录，不把离线停止误报成已生效。
+func (o *ProjectOwnership) ListProjectStops(ctx context.Context, ref projectref.ProjectRef) ([]ProjectStop, error) {
+	if err := o.requireLocalRef(ref); err != nil {
+		return nil, err
+	}
+	rows, err := o.store.db.QueryContext(ctx, `SELECT `+projectStopColumns+` FROM project_stops
+WHERE project_id=? AND node_id=? AND root_id=? AND root_instance=? AND revision=?
+ORDER BY created_at ASC, request_id ASC`,
+		ref.ProjectID, ref.NodeID, ref.RootID, ref.RootInstance, ref.Revision)
+	if err != nil {
+		return nil, fmt.Errorf("project ownership: list stops: %w", err)
+	}
+	defer rows.Close()
+	var out []ProjectStop
+	for rows.Next() {
+		stop, err := scanProjectStop(rows)
+		if err != nil {
+			return nil, fmt.Errorf("project ownership: scan stop: %w", err)
+		}
+		out = append(out, stop)
+	}
+	return out, rows.Err()
+}

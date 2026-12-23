@@ -43,10 +43,14 @@ func (e *GrantEngine) Prepare(ctx context.Context, req GrantRequest) (GrantRecor
 	rec := &GrantRecord{
 		ActionID: req.ActionID, TaskID: req.TaskID, ProjectID: req.ProjectID,
 		TargetNode: req.TargetNode, RootID: req.RootID, RootInstance: req.RootInstance,
+		Revision: req.Revision, Action: req.Action,
 		Resource: req.Resource, ParamsDigest: req.ParamsDigest,
 		ConnectionID: req.ConnectionID, ExecutionInstance: req.ExecutionInstance,
 		MandateGeneration: req.MandateGeneration, DecisionVersion: req.DecisionVersion,
-		RequiresApproval: req.RequiresApproval, State: GrantPrepared, UpdatedAt: e.now(),
+		RequiresApproval: req.RequiresApproval,
+		ActorID:          req.ActorID, ActorRole: req.ActorRole, SessionKey: req.SessionKey,
+		MandateTaskID: req.MandateTaskID, Scopes: append([]string(nil), req.Scopes...),
+		State: GrantPrepared, UpdatedAt: e.now(),
 	}
 	e.records[req.ActionID] = rec
 	if req.Resource != "" {

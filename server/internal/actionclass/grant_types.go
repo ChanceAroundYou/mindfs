@@ -52,19 +52,26 @@ var (
 )
 
 type GrantRequest struct {
-	ActionID          string `json:"action_id"`
-	TaskID            string `json:"task_id"`
-	ProjectID         string `json:"project_id"`
-	TargetNode        string `json:"target_node"`
-	RootID            string `json:"root_id"`
-	RootInstance      string `json:"root_instance"`
-	Resource          string `json:"resource"`
-	ParamsDigest      string `json:"params_digest"`
-	ConnectionID      string `json:"connection_id"`
-	ExecutionInstance string `json:"execution_instance"`
-	MandateGeneration int64  `json:"mandate_generation"`
-	DecisionVersion   int64  `json:"decision_version"`
-	RequiresApproval  bool   `json:"requires_approval"`
+	ActionID          string   `json:"action_id"`
+	TaskID            string   `json:"task_id"`
+	ProjectID         string   `json:"project_id"`
+	TargetNode        string   `json:"target_node"`
+	RootID            string   `json:"root_id"`
+	RootInstance      string   `json:"root_instance"`
+	Revision          int64    `json:"revision,omitempty"`
+	Action            string   `json:"action,omitempty"`
+	Resource          string   `json:"resource"`
+	ParamsDigest      string   `json:"params_digest"`
+	ConnectionID      string   `json:"connection_id"`
+	ExecutionInstance string   `json:"execution_instance"`
+	MandateGeneration int64    `json:"mandate_generation"`
+	DecisionVersion   int64    `json:"decision_version"`
+	RequiresApproval  bool     `json:"requires_approval"`
+	ActorID           string   `json:"actor_id,omitempty"`
+	ActorRole         string   `json:"actor_role,omitempty"`
+	SessionKey        string   `json:"session_key,omitempty"`
+	MandateTaskID     string   `json:"mandate_task_id,omitempty"`
+	Scopes            []string `json:"scopes,omitempty"`
 }
 
 type GrantDecision struct {
@@ -107,6 +114,8 @@ type GrantRecord struct {
 	TargetNode        string           `json:"target_node"`
 	RootID            string           `json:"root_id"`
 	RootInstance      string           `json:"root_instance"`
+	Revision          int64            `json:"revision,omitempty"`
+	Action            string           `json:"action,omitempty"`
 	Resource          string           `json:"resource"`
 	ParamsDigest      string           `json:"params_digest"`
 	ConnectionID      string           `json:"connection_id"`
@@ -114,6 +123,11 @@ type GrantRecord struct {
 	MandateGeneration int64            `json:"mandate_generation"`
 	DecisionVersion   int64            `json:"decision_version"`
 	RequiresApproval  bool             `json:"requires_approval"`
+	ActorID           string           `json:"actor_id,omitempty"`
+	ActorRole         string           `json:"actor_role,omitempty"`
+	SessionKey        string           `json:"session_key,omitempty"`
+	MandateTaskID     string           `json:"mandate_task_id,omitempty"`
+	Scopes            []string         `json:"scopes,omitempty"`
 	State             GrantState       `json:"state"`
 	Permit            *ExecutionPermit `json:"permit,omitempty"`
 	LaunchAttempted   bool             `json:"launch_attempted"`
@@ -250,6 +264,7 @@ func cloneGrantRecord(rec *GrantRecord) GrantRecord {
 		receipt := *rec.StopReceipt
 		out.StopReceipt = &receipt
 	}
+	out.Scopes = append([]string(nil), rec.Scopes...)
 	return out
 }
 

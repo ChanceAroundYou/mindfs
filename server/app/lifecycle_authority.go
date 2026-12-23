@@ -1,0 +1,224 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"mindfs/server/internal/actionclass"
+	"mindfs/server/internal/api"
+	"mindfs/server/internal/controlsync"
+	"mindfs/server/internal/kanban"
+)
+
+// lifecycleAuthorityResolver 把 1c Authorizer 接到真实 1a ProjectMap、1b 本地
+// 归属存储与负责人索引上的有效委托/停止记录。任何依赖缺失都返回拒绝错误，
+// 绝不放行。
+type lifecycleAuthorityResolver struct {
+	projects *controlsync.ProjectMap
+	owners   *controlsync.ProjectOwnerIndex
+	kanban   *kanban.Service
+	link     kanban.ProjectPrimaryLink
+}
+
+func newLifecycleAuthorityResolver(
+	projects *controlsync.ProjectMap,
+	owners *controlsync.ProjectOwnerIndex,
+	svc *kanban.Service,
+	link kanban.ProjectPrimaryLink,
+) *lifecycleAuthorityResolver {
+	return &lifecycleAuthorityResolver{projects: projects, owners: owners, kanban: svc, link: link}
+}
+
+// ResolveProjectRef 由服务端按目标节点与根解析项目引用；不信任客户端自报。
+func (r *lifecycleAuthorityResolver) ResolveProjectRef(nodeID, rootID string) (controlsync.ProjectRef, error) {
+	if r == nil || r.projects == nil {
+		return controlsync.ProjectRef{}, controlsync.ErrProjectNotFound
+	}
+	ref, ok, err := r.projects.Resolve(strings.TrimSpace(nodeID), strings.TrimSpace(rootID))
+	if err != nil {
+		return controlsync.ProjectRef{}, err
+	}
+	if !ok {
+		return controlsync.ProjectRef{}, fmt.Errorf("%w: %s/%s", controlsync.ErrProjectNotFound, nodeID, rootID)
+	}
+	return ref, nil
+}
+
+func (r *lifecycleAuthorityResolver) localOwnership(ref controlsync.ProjectRef) (*kanban.ProjectOwnership, error) {
+	if r == nil || r.owners == nil || r.kanban == nil {
+		return nil, actionclass.ErrOwnershipUnavailable
+	}
+	if strings.TrimSpace(ref.ProjectID) == "" || strings.TrimSpace(ref.RootID) == "" {
+		return nil, actionclass.ErrMandateMissing
+	}
+	store, err := r.kanban.TaskStoreForRoot(ref.RootID)
+	if err != nil {
+		return nil, fmt.Errorf("%w: task store unavailable", actionclass.ErrOwnershipUnavailable)
+	}
+	return kanban.NewProjectOwnership(store, ref.NodeID, r.link), nil
+}
+
+// ResolveMandate 返回控制端委托与 1b 本地归属核对后的有效委托。
+func (r *lifecycleAuthorityResolver) ResolveMandate(ctx context.Context, q actionclass.MandateQuery) (actionclass.Mandate, error) {
+	ref := q.Target.ProjectRef
+	own, err := r.localOwnership(ref)
+	if err != nil {
+		return actionclass.Mandate{}, err
+	}
+	// 断线/离线时不能取得新许可：主控链路不可达即拒绝。
+	if !own.PrimaryAvailable() {
+		return actionclass.Mandate{}, actionclass.ErrOwnershipUnavailable
+	}
+	binding, ok, err := r.owners.Owner(ref.ProjectID)
+	if err != nil {
+		return actionclass.Mandate{}, fmt.Errorf("%w: %v", actionclass.ErrOwnershipUnavailable, err)
+	}
+	if !ok || binding.OwnerID == "" || binding.NodeID != ref.NodeID || binding.RootID != ref.RootID ||
+		binding.RootInstance != ref.RootInstance || binding.Revision != ref.Revision {
+		return actionclass.Mandate{}, actionclass.ErrMandateMissing
+	}
+	owner, found, err := own.ProjectOwner(ctx, ref.ProjectID)
+	if err != nil {
+		return actionclass.Mandate{}, fmt.Errorf("%w: %v", actionclass.ErrOwnershipUnavailable, err)
+	}
+	if !found || owner.OwnerID != binding.OwnerID || owner.NodeID != ref.NodeID ||
+		owner.RootID != ref.RootID || owner.RootInstance != ref.RootInstance || owner.Revision != ref.Revision {
+		return actionclass.Mandate{}, actionclass.ErrMandateMissing
+	}
+	currentVersion, err := own.ProjectDecisionVersion(ctx, ref.ProjectID)
+	if err != nil {
+		return actionclass.Mandate{}, fmt.Errorf("%w: %v", actionclass.ErrOwnershipUnavailable, err)
+	}
+	if owner.DecisionVersion != currentVersion {
+		return actionclass.Mandate{}, actionclass.ErrMandateStale
+	}
+	record, found, err := r.owners.WorkMandate(ref.ProjectID, q.Actor.UserID, string(q.Actor.Role), q.Actor.TaskID, q.Actor.SessionKey)
+	if err != nil {
+		return actionclass.Mandate{}, fmt.Errorf("%w: %v", actionclass.ErrOwnershipUnavailable, err)
+	}
+	if !found {
+		return actionclass.Mandate{}, actionclass.ErrMandateMissing
+	}
+	if record.DecisionVersion != currentVersion {
+		return actionclass.Mandate{}, actionclass.ErrMandateStale
+	}
+	return actionclass.Mandate{
+		ActorID: record.ActorID, ProjectID: record.ProjectID, Role: actionclass.ActorRole(record.Role),
+		TaskID: record.TaskID, Generation: record.Generation, DecisionVersion: record.DecisionVersion,
+		Scopes: append([]string(nil), record.Scopes...), ExpiresAt: record.ExpiresAt, Revoked: record.Revoked,
+	}, nil
+}
+
+// ActiveProhibitions 把 1b 已确认停止映射为项目禁令；未确认停止不误停。
+func (r *lifecycleAuthorityResolver) ActiveProhibitions(ctx context.Context, q actionclass.MandateQuery) ([]actionclass.Prohibition, error) {
+	ref := q.Target.ProjectRef
+	own, err := r.localOwnership(ref)
+	if err != nil {
+		return nil, err
+	}
+	stops, err := own.ListProjectStops(ctx, ref)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", actionclass.ErrOwnershipUnavailable, err)
+	}
+	out := make([]actionclass.Prohibition, 0, len(stops))
+	for _, stop := range stops {
+		if !stop.Confirmed {
+			continue
+		}
+		out = append(out, actionclass.Prohibition{
+			ProjectID: stop.ProjectID, ActionID: stop.ActionID, Active: true,
+			Reason: "confirmed project stop", StopReceipt: stop.RequestID,
+		})
+	}
+	return out, nil
+}
+
+// RecheckTarget 在目标端实际执行前再次核对项目引用、归属/决定版本、有效委托
+// 与已确认停止。它与 Authorizer 的放行判断分开保留，供本地/转发执行前闸门调用。
+func (r *lifecycleAuthorityResolver) RecheckTarget(ctx context.Context, req actionclass.Request) error {
+	ref := req.Target.ProjectRef
+	if strings.TrimSpace(ref.ProjectID) == "" {
+		return nil
+	}
+	if r == nil || r.projects == nil || r.owners == nil || r.kanban == nil {
+		return actionclass.ErrOwnershipUnavailable
+	}
+	if err := r.projects.VerifyRef(ref); err != nil {
+		return fmt.Errorf("%w: %v", actionclass.ErrMandateStale, err)
+	}
+	own, err := r.localOwnership(ref)
+	if err != nil {
+		return err
+	}
+	if !own.PrimaryAvailable() {
+		return actionclass.ErrOwnershipUnavailable
+	}
+	binding, ok, err := r.owners.Owner(ref.ProjectID)
+	if err != nil {
+		return fmt.Errorf("%w: %v", actionclass.ErrOwnershipUnavailable, err)
+	}
+	if !ok || binding.OwnerID == "" || binding.NodeID != ref.NodeID || binding.RootID != ref.RootID ||
+		binding.RootInstance != ref.RootInstance || binding.Revision != ref.Revision {
+		return actionclass.ErrMandateMissing
+	}
+	owner, found, err := own.ProjectOwner(ctx, ref.ProjectID)
+	if err != nil {
+		return fmt.Errorf("%w: %v", actionclass.ErrOwnershipUnavailable, err)
+	}
+	if !found || owner.OwnerID != binding.OwnerID || owner.NodeID != ref.NodeID ||
+		owner.RootID != ref.RootID || owner.RootInstance != ref.RootInstance || owner.Revision != ref.Revision {
+		return actionclass.ErrMandateMissing
+	}
+	currentVersion, err := own.ProjectDecisionVersion(ctx, ref.ProjectID)
+	if err != nil {
+		return fmt.Errorf("%w: %v", actionclass.ErrOwnershipUnavailable, err)
+	}
+	if owner.DecisionVersion != currentVersion {
+		return actionclass.ErrMandateStale
+	}
+	record, found, err := r.owners.WorkMandate(ref.ProjectID, req.Actor.UserID, string(req.Actor.Role), req.Actor.TaskID, req.Actor.SessionKey)
+	if err != nil {
+		return fmt.Errorf("%w: %v", actionclass.ErrOwnershipUnavailable, err)
+	}
+	if !found {
+		return actionclass.ErrMandateMissing
+	}
+	if record.Revoked || record.Generation <= 0 ||
+		(!record.ExpiresAt.IsZero() && !time.Now().UTC().Before(record.ExpiresAt)) ||
+		record.DecisionVersion != currentVersion {
+		return actionclass.ErrMandateStale
+	}
+	stops, err := own.ListProjectStops(ctx, ref)
+	if err != nil {
+		return fmt.Errorf("%w: %v", actionclass.ErrOwnershipUnavailable, err)
+	}
+	for _, stop := range stops {
+		if !stop.Confirmed {
+			continue
+		}
+		if stop.ActionID == "" || (req.Target.ActionID != "" && stop.ActionID == req.Target.ActionID) {
+			return fmt.Errorf("%w: %s", actionclass.ErrProhibited, stop.ActionID)
+		}
+	}
+	return nil
+}
+
+func wireLifecycleAuthority(handler *api.HTTPHandler, shared sharedServices, svc *kanban.Service) {
+	resolver := newLifecycleAuthorityResolver(shared.projectMap, shared.projectOwnerIndex, svc, shared.projectPrimaryLink)
+	var verifier actionclass.ProjectVerifier
+	if shared.projectMap != nil {
+		verifier = shared.projectMap
+	}
+	authority := actionclass.NewAuthorizer(verifier, resolver)
+	if handler.LocalAgentAuthority == nil {
+		handler.LocalAgentAuthority = authority
+	}
+	if handler.ProjectRefs == nil {
+		handler.ProjectRefs = resolver
+	}
+	if handler.TargetExecutionRecheck == nil {
+		handler.TargetExecutionRecheck = resolver.RecheckTarget
+	}
+}
