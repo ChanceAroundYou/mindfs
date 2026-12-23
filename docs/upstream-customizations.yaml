@@ -13296,7 +13296,7 @@ groups:
       - 'server/internal/agent/proxy/proxy.go:pendingForwardEst int'
       - 'server/internal/agent/proxy/proxy.go:calibrationReset bool'
       - 'server/internal/agent/proxy/thread.go:st.calibrationReset = true'
-      - 'server/internal/agent/proxy/live_compact_fold_request.go:st.pendingForwardEst = est'
+      - 'server/internal/agent/proxy/live_compact_fold_request.go:owner.pendingForwardEst = est'
       - 'server/internal/agent/proxy/live_compact_fold_request.go:func (st *sessionState) auxiliarySample() bool {'
       - 'server/internal/agent/proxy/live_compact_fold_request.go:if !st.auxiliarySample() {'
       - 'server/internal/agent/proxy/live_compact_fold_request.go:st.calibrationReset = false'
@@ -25570,7 +25570,7 @@ groups:
     anchors:
       - 'server/internal/agent/fold/types.go:ToolInput ToolInput'
       - 'server/internal/agent/fold/tool_input.go:func (e *Engine) archiveReadbackMatch('
-      - 'server/internal/agent/fold/first_forward_engine.go:if _, matched := e.archiveReadbackMatch(req, owned, resultItem); matched {'
+      - 'server/internal/agent/fold/first_forward_engine.go:if signal, matched := e.archiveReadbackSignal(req, owned, resultItem); matched {'
       - 'server/internal/agent/fold/first_forward.go:FirstForwardPreserveReadback = "archive_readback"'
       - 'server/internal/agent/fold/first_forward_json.go:func classifyStructuredJSON('
       - 'server/internal/agent/fold/first_forward_json.go:func failureContextHidden('
