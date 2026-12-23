@@ -65,7 +65,9 @@ test("both sidebar paths delegate child trees to the shared hook", () => {
 
 test("项目分组可多开，文件树展开与会话树展开互斥", () => {
   const projects = read("components/session/useMultiProjectSessionList.ts");
-  assert.match(projects, /setExpandedProjects\(\(prev\) => \(\{ \.\.\.prev, \[key\]: !isProjectExpanded\(group\) \}\)\)/);
+  assert.match(projects, /setExpandedProjects\(\(prev\) => \{/);
+  assert.match(projects, /next\[candidateKey\] = true/);
+  assert.match(projects, /next\[key\] = !expanded/);
   assert.doesNotMatch(projects, /childTree\.collapseTree\(\)/);
   assert.match(hook, /announceSessionTreeExpanded\(\)/);
   assert.match(hook, /onFileTreeExpanded\(\(\) =>/);

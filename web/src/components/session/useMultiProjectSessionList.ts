@@ -195,7 +195,18 @@ export function useMultiProjectSessionList({
 
   const handleProjectHeaderToggle = (group: ProjectSessionGroup) => {
     const key = groupScopeKey(group);
-    setExpandedProjects((prev) => ({ ...prev, [key]: !isProjectExpanded(group) }));
+    setExpandedProjects((prev) => {
+      const next = { ...prev };
+      for (const candidate of orderedGroups) {
+        const candidateKey = groupScopeKey(candidate);
+        if (next[candidateKey] === undefined && groupDefaultExpanded(candidate)) {
+          next[candidateKey] = true;
+        }
+      }
+      const expanded = prev[key] ?? groupDefaultExpanded(group);
+      next[key] = !expanded;
+      return next;
+    });
   };
 
   return {
