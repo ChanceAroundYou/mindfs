@@ -15,12 +15,6 @@
 ``e2e_test`` 账户），任务用 REST API 建、用 ``/complete`` 收尾 —— 不写库、
 不依赖真实 Agent，也不碰本机 7331。
 
-**登录后先 reload 一次**：隔离实例的首屏有个与本功能无关的启动竞态 ——
-``protectedAPIReady()`` 在登录后的首轮渲染里还是 false，看板/工作台的加载
-effect 被静默挡掉且不再重试（实测首屏看板四列全 0、工作台「0 projects」，
-``/api/tasks?root=`` 一次都没发；刷新页面后一切正常）。这里显式 reload 绕开它，
-让用例只对归档行为负责；竞态本身另行上报，不在本用例里「顺手修」。
-
 锚点全部走界面自己的可达性属性（role / aria-label / aria-selected）：首开向导
 连带 ``data-onboarding`` 锚点已在 G-RO 删除，本文件不再依赖那些字面量。
 """
@@ -87,15 +81,6 @@ def _create_finished_task(api_url: str, user_query: str, root_id: str) -> dict:
 # ── 浏览器导航辅助 ─────────────────────────────────────────────────────────
 
 
-def _reload_for_loaded_board(page: Page) -> None:
-    """首屏竞态兜底：reload 一次，让看板/工作台的加载真的发出去（见模块 docstring）。
-
-    去掉这行 reload 用例必红（实测：工作台 20s 内始终不出现任务卡），所以它不是可选优化。
-    """
-    page.reload(wait_until="domcontentloaded")
-    page.wait_for_selector(VIEW_SWITCHER, timeout=60_000)
-
-
 def _switch_view(page: Page, tab_name: str) -> None:
     page.locator(VIEW_SWITCHER).get_by_role("tab", name=tab_name, exact=True).click()
     # 切换生效的判据是选中态跟着走（aria-selected 是唯一真值）；视图内容就绪由用例
@@ -159,7 +144,6 @@ def test_archive_button_moves_task_and_hides_it_from_workspace(
     authed_page: Page, finished_task: dict
 ) -> None:
     page = authed_page
-    _reload_for_loaded_board(page)
 
     # 1. 归档前：工作台看得到这张已结束的卡（否则「归档后看不到」没有意义）。
     _switch_view(page, WORKSPACE_TAB)

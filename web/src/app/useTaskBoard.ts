@@ -135,6 +135,14 @@ export function useTaskBoard(params: UseTaskBoardParams) {
         shouldApplyTaskDetail(taskDetailsByIdRef.current[detail.task.id], detail),
     );
     if (accepted.length === 0) return;
+    // 工作台的卡来自扇出快照，快照**发出即冻结**：之后才出现的任务（别的窗口建的、
+    // 断线期间发生的、另一台设备建的）根本不在快照里，getLiveTask 换不到它的内容 ——
+    // 不重拉，这张卡在工作台上永远不出现（实测：登录后建的卡在默认视图里一直空着，
+    // 只有刷新或切一次视图才看得见）。这里按「本机第一次见到这个 task id」触发一次重拉，
+    // 而不是挂在每条 task.updated 上 —— 后者才是 refreshWorkspaceBoard 注释里禁的那件事。
+    const unseenTask = accepted.some(
+      (detail) => !taskDetailsByIdRef.current[String(detail.task.id)],
+    );
     const nextSnapshot = { ...taskDetailsByIdRef.current };
     accepted.forEach((detail) => {
       nextSnapshot[detail.task.id] = detail;
@@ -168,6 +176,9 @@ export function useTaskBoard(params: UseTaskBoardParams) {
       accepted.forEach((detail) => byId.set(detail.task.id, detail.task));
       return Array.from(byId.values()).sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || "")));
     });
+    if (unseenTask && workspaceOpenRef.current) {
+      workspaceBoardRefreshRef.current?.();
+    }
     if (persist) {
       // 先用数据自带的 `_nodeId`，再退回当前根/回退表：没有节点就等于写老式裸键，
       // 同名项目的另一台会读到同一份缓存。
