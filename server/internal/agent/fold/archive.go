@@ -3,6 +3,7 @@ package fold
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -285,11 +286,89 @@ func (a *ArchiveStore) SweepProtected(now time.Time, live map[string]struct{}) {
 // protection horizon, so the archives they name are sweepable; keeping the logs
 // would only pin dead sessions' file names forever.
 func (a *ArchiveStore) pruneCommitLogs(cutoff time.Time) {
-	for _, path := range a.commitLogFiles() {
+	paths := append(a.commitLogFiles(), a.firstForwardLogFiles()...)
+	for _, path := range paths {
 		info, err := os.Stat(path)
 		if err != nil || info.ModTime().After(cutoff) {
 			continue
 		}
 		_ = os.Remove(path)
 	}
+}
+
+// ValidateArchiveName accepts only the content-addressed base name produced by
+// ArchiveStore. Rejecting separators and any other shape keeps read-back
+// strictly inside the archive directory.
+func ValidateArchiveName(name string) bool {
+	if len(name) != archiveMinHash+len(ArchiveSuffix) || !strings.HasSuffix(name, ArchiveSuffix) {
+		return false
+	}
+	for i := 0; i < archiveMinHash; i++ {
+		c := name[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return true
+}
+
+var (
+	ErrArchiveInvalidName = fmt.Errorf("archive: invalid name")
+	ErrArchiveNotFound    = fmt.Errorf("archive: not found")
+	ErrArchiveNotRegular  = fmt.Errorf("archive: not a regular file")
+	ErrArchiveRange       = fmt.Errorf("archive: invalid range")
+)
+
+// ReadRange reads a byte range from an archived original. offset is a
+// zero-based byte offset; limit <= 0 reads through the end. The path is
+// validated as a canonical archive basename and opened only after an Lstat
+// regular-file check, so a symlink or traversal cannot escape the store.
+func (a *ArchiveStore) ReadRange(name string, offset, limit int64) ([]byte, int64, error) {
+	if a == nil || a.dir == "" || !ValidateArchiveName(name) {
+		return nil, 0, ErrArchiveInvalidName
+	}
+	path := filepath.Join(a.dir, name)
+	info, err := os.Lstat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, 0, ErrArchiveNotFound
+		}
+		return nil, 0, err
+	}
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+		return nil, 0, ErrArchiveNotRegular
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, 0, ErrArchiveNotFound
+		}
+		return nil, 0, err
+	}
+	defer file.Close()
+	stat, err := file.Stat()
+	if err != nil {
+		return nil, 0, err
+	}
+	total := stat.Size()
+	if offset < 0 || limit < 0 || offset > total {
+		return nil, total, ErrArchiveRange
+	}
+	end := total
+	if limit > 0 && limit < total-offset {
+		end = offset + limit
+	}
+	if end < offset {
+		end = offset
+	}
+	size := end - offset
+	if size == 0 {
+		return []byte{}, total, nil
+	}
+	buf := make([]byte, size)
+	n, err := file.ReadAt(buf, offset)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, total, err
+	}
+	return buf[:n], total, nil
 }

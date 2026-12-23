@@ -1,0 +1,367 @@
+package fold
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// FirstForwardLedger is the Phase 3 accounting for one request. It is kept
+// separate from FoldedBytes/FoldedBlocks (historical folding) in the ledger row
+// so first-forward compaction and historical folding never blur together.
+type FirstForwardLedger struct {
+	Preview           bool                  `json:"preview,omitempty"`
+	Blocks            int                   `json:"blocks"`
+	NewBlocks         int                   `json:"new_blocks"`
+	ReusedBlocks      int                   `json:"reused_blocks"`
+	KeptBlocks        int                   `json:"kept_blocks"`
+	OriginalBytes     int                   `json:"original_bytes"`
+	FirstForwardBytes int                   `json:"first_forward_bytes"`
+	CompactedBytes    int                   `json:"compacted_bytes"`
+	ArchiveAttempts   int                   `json:"archive_attempts"`
+	ArchiveOK         int                   `json:"archive_ok"`
+	ArchiveFailures   int                   `json:"archive_failures"`
+	Categories        map[string]int        `json:"categories,omitempty"`
+	FallbackReasons   map[string]int        `json:"fallback_reasons,omitempty"`
+	ReadBacks         FirstForwardReadStats `json:"read_backs"`
+}
+
+type firstForwardPending struct {
+	key      PointerCacheKey
+	entry    FirstForwardEntry
+	restored bool
+}
+
+type firstForwardPassResult struct {
+	replacements []Replacement
+	ledger       *FirstForwardLedger
+	pending      []firstForwardPending
+	state        *FirstForwardState
+	keys         map[PointerCacheKey]struct{}
+}
+
+func (p *firstForwardPassResult) commit() {
+	if p == nil || p.state == nil {
+		return
+	}
+	for _, item := range p.pending {
+		if item.restored {
+			p.state.AdoptRestored(item.key, item.entry)
+			continue
+		}
+		p.state.Commit(item.key, item.entry)
+	}
+	p.state.DropUnrestored()
+}
+
+func newFirstForwardLedger(preview bool) *FirstForwardLedger {
+	return &FirstForwardLedger{Preview: preview}
+}
+
+func (l *FirstForwardLedger) addCategory(category string) {
+	if l.Categories == nil {
+		l.Categories = make(map[string]int)
+	}
+	l.Categories[category]++
+}
+
+func (l *FirstForwardLedger) addFallback(reason string) {
+	if l.FallbackReasons == nil {
+		l.FallbackReasons = make(map[string]int)
+	}
+	l.FallbackReasons[reason]++
+}
+
+func (l *FirstForwardLedger) addApplied(originalBytes, literalBytes int, category string, reused bool) {
+	l.Blocks++
+	if reused {
+		l.ReusedBlocks++
+	} else {
+		l.NewBlocks++
+	}
+	l.OriginalBytes += originalBytes
+	l.FirstForwardBytes += literalBytes
+	if saved := originalBytes - literalBytes; saved > 0 {
+		l.CompactedBytes += saved
+	}
+	if category != "" {
+		l.addCategory(category)
+	}
+}
+
+func (l *FirstForwardLedger) addKept(reason string) {
+	l.KeptBlocks++
+	l.addFallback(reason)
+}
+
+// firstForwardPass compacts deterministic-safe results from the newest closed
+// round on their first forward and reuses previously compacted representations
+// on every later request. It never touches historical folding policy.
+func (e *Engine) firstForwardPass(req Request, conv *Conversation, state *FirstForwardState, preview bool) firstForwardPassResult {
+	result := firstForwardPassResult{ledger: newFirstForwardLedger(preview), keys: make(map[PointerCacheKey]struct{})}
+	if !e.cfg.FirstForwardOn() {
+		return result
+	}
+	if state == nil {
+		if preview {
+			state = NewFirstForwardState(nil)
+		} else {
+			state = NewFirstForwardState(nil)
+			req.Session.FirstForward = state
+		}
+	}
+	result.state = state
+	restoring := state.RestoredCount() > 0
+	newest := -1
+	for index := len(conv.Rounds) - 1; index >= 0; index-- {
+		if len(conv.Rounds[index].Results) > 0 {
+			newest = index
+			break
+		}
+	}
+	for roundIndex, round := range conv.Rounds {
+		for _, resultItem := range round.Results {
+			if resultItem.NonText || len(resultItem.Parts) == 0 {
+				continue
+			}
+			part := resultItem.Parts[0]
+			if len(resultItem.Parts) > 1 {
+				part = largestPart(resultItem.Parts)
+			}
+			variant := ""
+			if resultItem.Failed {
+				variant = PointerVariantFailed
+			}
+			key := NewPointerCacheKeyVariant(resultItem.ToolName, resultItem.InputSummary, variant, req.Body[part.Start:part.End])
+			if entry, ok := state.Lookup(key); ok {
+				applied, entryOut, reason := e.reuseFirstForwardEntry(req, state, key, resultItem, part, entry, preview, result.ledger)
+				if applied {
+					result.replacements = append(result.replacements, Replacement{Span: part, Literal: entryOut.Literal})
+					result.keys[key] = struct{}{}
+					result.ledger.addApplied(entryOut.Record.OriginalBytes, len(entryOut.Literal), entryOut.Record.Category, true)
+					if !preview {
+						result.pending = append(result.pending, firstForwardPending{key: key, entry: entryOut})
+					}
+				} else if reason != "" {
+					result.ledger.addKept(reason)
+				}
+				continue
+			}
+			if reason, kept := state.KeepReason(key); kept {
+				result.ledger.addKept(reason)
+				continue
+			}
+			text, ok := e.firstForwardText(req.Body, resultItem, part)
+			if !ok {
+				if roundIndex == newest && partWidth(part) >= e.cfg.FirstForwardMinBytes {
+					if !preview {
+						state.Keep(key, FirstForwardFallbackDecode)
+					}
+					result.ledger.addKept(FirstForwardFallbackDecode)
+				}
+				continue
+			}
+			if strings.HasPrefix(strings.TrimSpace(text), PointerMarker) {
+				continue
+			}
+			if restoring {
+				name := archiveName(text)
+				if record, found := state.RestoredRecord(name); found {
+					entry, applied, reason := e.restoreFirstForwardEntry(req, state, key, resultItem, part, text, name, record, preview, result.ledger)
+					if applied {
+						result.replacements = append(result.replacements, Replacement{Span: part, Literal: entry.Literal})
+						result.keys[key] = struct{}{}
+						result.ledger.addApplied(len(text), len(entry.Literal), record.Category, true)
+						if !preview {
+							result.pending = append(result.pending, firstForwardPending{key: key, entry: entry, restored: true})
+						}
+					} else if reason != "" {
+						result.ledger.addKept(reason)
+					}
+					continue
+				}
+			}
+			if roundIndex != newest {
+				continue
+			}
+			if len(text) < e.cfg.FirstForwardMinBytes {
+				if !preview {
+					state.Keep(key, FirstForwardFallbackBelowThreshold)
+				}
+				result.ledger.addKept(FirstForwardFallbackBelowThreshold)
+				continue
+			}
+			decision := ClassifyFirstForward(text, conv.LastUserText, resultItem.ToolName, resultItem.InputSummary)
+			if !decision.Safe {
+				reason := decision.Reason
+				if reason == "" {
+					reason = FirstForwardPreserveUnknown
+				}
+				if !preview {
+					state.Keep(key, reason)
+				}
+				result.ledger.addKept(reason)
+				continue
+			}
+			entry, applied, reason := e.newFirstForwardEntry(req, resultItem, part, text, decision, preview, result.ledger)
+			if !applied {
+				if !preview {
+					state.Keep(key, reason)
+				}
+				result.ledger.addKept(reason)
+				continue
+			}
+			result.replacements = append(result.replacements, Replacement{Span: part, Literal: entry.Literal})
+			result.keys[key] = struct{}{}
+			result.ledger.addApplied(len(text), len(entry.Literal), decision.Category, false)
+			if !preview {
+				result.pending = append(result.pending, firstForwardPending{key: key, entry: entry})
+			}
+		}
+	}
+	return result
+}
+
+func partWidth(part Span) int { return part.End - part.Start }
+
+func (e *Engine) firstForwardText(body []byte, item Result, part Span) (string, bool) {
+	single := item
+	single.Parts = []Span{part}
+	return e.adapter.Text(body, single)
+}
+
+func (e *Engine) firstForwardLiteral(req Request, item Result, text, archivePath, category string, lines int) string {
+	return e.adapter.Encode(RenderPointer(PointerInput{
+		ToolName:      item.ToolName,
+		InputSummary:  item.InputSummary,
+		Text:          text,
+		ArchivePath:   archivePath,
+		Failed:        item.Failed,
+		ErrorText:     item.ErrorText || LooksLikeErrorText(text),
+		FirstForward:  true,
+		Category:      category,
+		Lines:         lines,
+		OriginalBytes: len(text),
+		ReadContextID: req.ContextID,
+	}))
+}
+
+func (e *Engine) newFirstForwardEntry(req Request, item Result, part Span, text string, decision FirstForwardDecision, preview bool, ledger *FirstForwardLedger) (FirstForwardEntry, bool, string) {
+	width := partWidth(part)
+	if preview {
+		archivePath := ""
+		if e.archive != nil {
+			archivePath = e.archive.PathFor(text)
+		}
+		if archivePath == "" {
+			return FirstForwardEntry{}, false, FirstForwardFallbackArchive
+		}
+		literal := e.firstForwardLiteral(req, item, text, archivePath, decision.Category, decision.Lines)
+		if len(literal) >= width || width-len(literal) < e.cfg.FirstForwardMinSavings {
+			return FirstForwardEntry{}, false, FirstForwardFallbackNotSmaller
+		}
+		return FirstForwardEntry{
+			Record: FirstForwardRecord{
+				TS:            req.Now.Unix(),
+				Name:          archiveName(text),
+				Category:      decision.Category,
+				OriginalBytes: len(text),
+				CompactBytes:  len(literal),
+				Lines:         decision.Lines,
+			},
+			Path: archivePath, Literal: literal,
+		}, true, ""
+	}
+	ledger.ArchiveAttempts++
+	archivePath, err := e.archive.Write(text)
+	if err != nil {
+		ledger.ArchiveFailures++
+		return FirstForwardEntry{}, false, FirstForwardFallbackArchive
+	}
+	ledger.ArchiveOK++
+	literal := e.firstForwardLiteral(req, item, text, archivePath, decision.Category, decision.Lines)
+	if len(literal) >= width || width-len(literal) < e.cfg.FirstForwardMinSavings {
+		return FirstForwardEntry{}, false, FirstForwardFallbackNotSmaller
+	}
+	entry := FirstForwardEntry{
+		Record: FirstForwardRecord{
+			TS:            req.Now.Unix(),
+			Name:          archiveName(text),
+			Category:      decision.Category,
+			OriginalBytes: len(text),
+			CompactBytes:  len(literal),
+			Lines:         decision.Lines,
+		},
+		Path: archivePath, Literal: literal,
+	}
+	return entry, true, ""
+}
+
+func (e *Engine) reuseFirstForwardEntry(req Request, state *FirstForwardState, key PointerCacheKey, item Result, part Span, entry FirstForwardEntry, preview bool, ledger *FirstForwardLedger) (bool, FirstForwardEntry, string) {
+	if firstForwardArchiveUsable(entry.Path, entry.Record.OriginalBytes) {
+		if len(entry.Literal) >= partWidth(part) {
+			return false, entry, FirstForwardFallbackNotSmaller
+		}
+		return true, entry, ""
+	}
+	if preview {
+		return false, entry, FirstForwardFallbackArchive
+	}
+	text, ok := e.firstForwardText(req.Body, item, part)
+	if !ok {
+		return false, entry, FirstForwardFallbackDecode
+	}
+	ledger.ArchiveAttempts++
+	archivePath, err := e.archive.Write(text)
+	if err != nil {
+		ledger.ArchiveFailures++
+		return false, entry, FirstForwardFallbackArchive
+	}
+	ledger.ArchiveOK++
+	entry.Path = archivePath
+	entry.Literal = e.firstForwardLiteral(req, item, text, archivePath, entry.Record.Category, entry.Record.Lines)
+	entry.Record.CompactBytes = len(entry.Literal)
+	if len(entry.Literal) >= partWidth(part) {
+		return false, entry, FirstForwardFallbackNotSmaller
+	}
+	return true, entry, ""
+}
+
+func (e *Engine) restoreFirstForwardEntry(req Request, state *FirstForwardState, key PointerCacheKey, item Result, part Span, text, name string, record FirstForwardRecord, preview bool, ledger *FirstForwardLedger) (FirstForwardEntry, bool, string) {
+	if e.archive == nil {
+		return FirstForwardEntry{}, false, FirstForwardFallbackArchive
+	}
+	archivePath := filepath.Join(e.archive.Dir(), name)
+	if !firstForwardArchiveUsable(archivePath, record.OriginalBytes) {
+		if preview {
+			return FirstForwardEntry{}, false, FirstForwardFallbackArchive
+		}
+		ledger.ArchiveAttempts++
+		written, err := e.archive.Write(text)
+		if err != nil {
+			ledger.ArchiveFailures++
+			return FirstForwardEntry{}, false, FirstForwardFallbackArchive
+		}
+		ledger.ArchiveOK++
+		archivePath = written
+	}
+	literal := e.firstForwardLiteral(req, item, text, archivePath, record.Category, record.Lines)
+	if len(literal) >= partWidth(part) || partWidth(part)-len(literal) < e.cfg.FirstForwardMinSavings {
+		return FirstForwardEntry{}, false, FirstForwardFallbackNotSmaller
+	}
+	record.Name = name
+	record.OriginalBytes = len(text)
+	record.CompactBytes = len(literal)
+	return FirstForwardEntry{Record: record, Path: archivePath, Literal: literal}, true, ""
+}
+
+func firstForwardArchiveUsable(path string, size int) bool {
+	if path == "" || size <= 0 {
+		return false
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return false
+	}
+	return info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0 && info.Size() == int64(size)
+}

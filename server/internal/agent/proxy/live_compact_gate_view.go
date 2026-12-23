@@ -77,6 +77,7 @@ type liveCompactGate struct {
 	estimatedRebuildSource    string
 	estimatedRebuildEarliest  int
 	estimatedNetBenefitTokens int
+	firstForward              *fold.FirstForwardLedger
 }
 
 // gateFromOutcome is the kernel outcome in the log's shape.
@@ -112,6 +113,7 @@ func gateFromOutcome(out fold.Outcome, growth int) liveCompactGate {
 		estimatedRebuildSource:    out.EstimatedRebuildSource,
 		estimatedRebuildEarliest:  out.EstimatedRebuildEarliest,
 		estimatedNetBenefitTokens: out.EstimatedNetBenefitTokens,
+		firstForward:              out.FirstForward,
 	}
 	return gate
 }
@@ -156,6 +158,7 @@ type foldResult struct {
 	estimatedRebuildSource    string
 	estimatedRebuildEarliest  int
 	estimatedNetBenefitTokens int
+	firstForward              *fold.FirstForwardLedger
 }
 
 func (r foldResult) changed() bool { return len(r.body) > 0 }
@@ -190,6 +193,7 @@ func foldResultFromOutcome(out fold.Outcome) foldResult {
 		estimatedRebuildSource:    out.EstimatedRebuildSource,
 		estimatedRebuildEarliest:  out.EstimatedRebuildEarliest,
 		estimatedNetBenefitTokens: out.EstimatedNetBenefitTokens,
+		firstForward:              out.FirstForward,
 	}
 	if out.EarliestModified == 0 && out.FoldedBlocks == 0 {
 		result.earliestModified = -1

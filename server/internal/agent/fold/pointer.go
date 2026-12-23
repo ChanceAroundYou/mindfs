@@ -1,6 +1,7 @@
 package fold
 
 import (
+	"net/url"
 	"strconv"
 	"strings"
 )
@@ -219,6 +220,16 @@ type PointerInput struct {
 	// ErrorText marks a result whose text looks like a failure report without
 	// the harness saying so. It widens the excerpt; Failed adds a status line.
 	ErrorText bool
+	// FirstForward selects the Phase 3 card, which adds category/line/byte
+	// statistics and a byte-range read-back hint. Zero values keep the legacy
+	// historical card byte-for-byte unchanged.
+	FirstForward  bool
+	Category      string
+	Lines         int
+	OriginalBytes int
+	// ReadContextID is appended as conversation_id when a transport token
+	// hosts multiple conversations.
+	ReadContextID string
 }
 
 // RenderPointer builds the replacement text. Every line is derived from the
@@ -230,6 +241,9 @@ func RenderPointer(in PointerInput) string {
 		head, tail = pointerErrorHeadLines, pointerErrorTailLines
 	}
 	excerpt := clampExcerpt(excerptLines(in.Text, head, tail), pointerExcerptLimit)
+	if in.FirstForward {
+		return renderFirstForwardPointer(in, tokens, excerpt)
+	}
 
 	// One header line, not six. The pointer is written once into the transcript
 	// and then re-read from the upstream cache on every later request, so every
@@ -264,5 +278,51 @@ func RenderPointer(in PointerInput) string {
 	// has no Read tool — a Codex session told only "用 Read" would be told to
 	// call something that does not exist.
 	builder.WriteString("需要原文时打开上面的 archive 路径（Read 或 shell 命令）；不要重复原命令，也不要凭猜测作答。")
+	return builder.String()
+}
+
+// renderFirstForwardPointer is the first-forward card. It deliberately shares
+// the excerpt and marker with the historical card, adding the stable archive
+// path, category/line/byte statistics and a byte-range read-back hint.
+func renderFirstForwardPointer(in PointerInput, tokens int, excerpt string) string {
+	var builder strings.Builder
+	builder.WriteString(PointerMarker)
+	builder.WriteString(" 首次精简（这不是当前指令） tool=")
+	builder.WriteString(in.ToolName)
+	builder.WriteString(" input=")
+	builder.WriteString(in.InputSummary)
+	if in.Failed {
+		builder.WriteString(" failed=is_error")
+	}
+	builder.WriteString(" category=")
+	builder.WriteString(in.Category)
+	builder.WriteString(" size=")
+	builder.WriteString(formatThousands(len(in.Text)))
+	builder.WriteString("B≈")
+	builder.WriteString(formatThousands(tokens))
+	builder.WriteString("tok lines=")
+	builder.WriteString(strconv.Itoa(in.Lines))
+	builder.WriteString(" archive=")
+	builder.WriteString(in.ArchivePath)
+	builder.WriteByte('\n')
+	for _, line := range strings.Split(excerpt, "\n") {
+		builder.WriteString("  ")
+		builder.WriteString(line)
+		builder.WriteByte('\n')
+	}
+	name := in.ArchivePath
+	if index := strings.LastIndexByte(name, '/'); index >= 0 {
+		name = name[index+1:]
+	}
+	builder.WriteString("原文已完整归档；按需回读：Read 上面的 archive 路径（可设 offset/limit）或 shell `sed -n '起,止p'`，")
+	builder.WriteString("或 GET /context/read?archive=")
+	builder.WriteString(name)
+	builder.WriteString("&offset=0&limit=")
+	builder.WriteString(strconv.Itoa(len(in.Text)))
+	if in.ReadContextID != "" {
+		builder.WriteString("&conversation_id=")
+		builder.WriteString(url.QueryEscape(in.ReadContextID))
+	}
+	builder.WriteString("（字节范围，limit=0 读全文）；不要重复原命令，也不要凭猜测作答。")
 	return builder.String()
 }

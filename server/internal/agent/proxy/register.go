@@ -35,3 +35,21 @@ func (s *Server) RegisterSessionWithHarness(token, realBaseURL, sessionKey, harn
 func (s *Server) RegisterSessionObserveOnly(token, realBaseURL, sessionKey string) {
 	s.RegisterSessionWithHarness(token, realBaseURL, sessionKey, harnessClaude, false)
 }
+
+// UnregisterSession removes a session from the proxy state.
+// Called by the Pool when a Claude session is closed.
+func (s *Server) UnregisterSession(token string) {
+	s.mu.Lock()
+	delete(s.sessions, token)
+	s.mu.Unlock()
+}
+
+// SessionFoldAllowed reports whether the given token may be folded. Unknown
+// tokens return false. Used by diagnostics and tests; folding decisions inside
+// the proxy use the same session state.
+func (s *Server) SessionFoldAllowed(token string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, ok := s.sessions[token]
+	return ok && st.foldAllowed
+}

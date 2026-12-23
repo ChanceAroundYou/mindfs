@@ -106,6 +106,9 @@ type Outcome struct {
 	// GuardUnknownModel is set when the adapter could not classify the request's
 	// model. The caller owns the per-session dedupe of the log line.
 	GuardUnknownModel bool
+	// FirstForward is the Phase 3 first-forward accounting, separate from the
+	// historical Folded*/New* counters above.
+	FirstForward *FirstForwardLedger
 }
 
 // Engine folds one harness's requests. It is safe for concurrent use as long as
@@ -193,7 +196,41 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 		return out, nil
 	}
 
+	var ff firstForwardPassResult
+	if e.cfg.FirstForwardOn() {
+		state := req.Session.FirstForward
+		if state == nil {
+			state = NewFirstForwardState(nil)
+			if !req.Preview {
+				req.Session.FirstForward = state
+			}
+		}
+		ff = e.firstForwardPass(req, conv, state, req.Preview)
+		out.FirstForward = ff.ledger
+	}
+
 	candidates, planStats := Plan(req.Body, conv, e.cfg, req.Session.Commits)
+	if ff.state != nil {
+		filtered := candidates[:0]
+		for _, candidate := range candidates {
+			_, pending := ff.keys[candidate.Key]
+			if pending || ff.state.Has(candidate.Key) || ff.state.Preserved(candidate.Key) {
+				continue
+			}
+			// A first-forward attempt that explicitly kept a block verbatim
+			// (archive failure, not-smaller, decode failure) must not be
+			// silently rewritten by historical folding in the same request.
+			// Below-threshold and uncertain blocks keep their historical
+			// eligibility so Phase 1/2 behaviour is unchanged.
+			if keepReason, kept := ff.state.KeepReason(candidate.Key); kept &&
+				keepReason != FirstForwardPreserveUnknown &&
+				keepReason != FirstForwardFallbackBelowThreshold {
+				continue
+			}
+			filtered = append(filtered, candidate)
+		}
+		candidates = filtered
+	}
 	out.Candidates = len(candidates)
 	out.Plan = planStats
 	var skipped int
@@ -421,6 +458,8 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 	decision.WouldFoldTokens = out.FoldedTokens
 	decision.WouldFoldBlocks = out.FoldedBlocks
 
+	hadHistorical := len(replacements) > 0
+	replacements = append(replacements, ff.replacements...)
 	if len(replacements) == 0 {
 		out.Verdict = Verdict{Block: true, Reason: decision.Decision}
 		return out, nil
@@ -445,9 +484,14 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 	if len(newKeys) > 0 {
 		batch.NoteNewCommit(newKeys)
 	}
+	ff.commit()
 	out.EarliestModified = replacements[0].Span.Start
 	out.Body = folded
 	out.Folded = true
-	out.Verdict = Verdict{Reason: decision.Decision}
+	reason := decision.Decision
+	if !hadHistorical {
+		reason = GateFirstForward
+	}
+	out.Verdict = Verdict{Reason: reason}
 	return out, nil
 }
