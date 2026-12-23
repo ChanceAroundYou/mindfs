@@ -27,8 +27,9 @@ import (
 
 // HTTPHandler provides REST endpoints for health, tree, file, and action.
 type HTTPHandler struct {
-	AppContext *AppContext
-	StaticDir  string
+	ApprovalPrimaryURL string // 服务启动配置，不从用户节点列表推导
+	AppContext         *AppContext
+	StaticDir          string
 	// StaticDirProvider 让「当前该用哪一版前端」在运行期可变：边缘把主节点的
 	// 构建产物镜像到本机后切换指针，不需要重启进程。返回空 = 用 StaticDir。
 	// StaticDir 仍是**安装目录**（本机自己那份构建），/api/control-sync/ui/* 只认它。

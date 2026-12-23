@@ -337,7 +337,7 @@ test("ConversationView drives the conversation from transcript + queue + sender"
   assert.match(view, /<TranscriptMessage/);
   assert.match(view, /<QueuedMessageList/);
   assert.match(view, /<TaskMessageInput/);
-  // 提问/审批不在消息流里：统一走 TaskPendingAskCard（pending_asks）。
+  // 提问/审批不再置顶：统一走 TaskPendingAskCard（pending_asks）。
   assert.doesNotMatch(view, /TaskQuestionCard|TaskHumanGateCard|onAnswerQuestion/);
   // 旧 Activity 时间线整体退役：不再订阅、不再读服务。
   assert.doesNotMatch(view, /useTaskActivities|services\/activities/);
@@ -360,7 +360,8 @@ test("TaskDetailPanel integrates ConversationView with the right props", () => {
   // 会话入口只剩执行详情/监管记录一处（task-detail-open-session-closes-panel 钉住）；
   // 对话流内联渲染转录，不再有 onOpenSession。
   assert.equal((panel.match(/onOpenSession=\{onOpenSession\}/g) || []).length, 1);
-  assert.match(panel, /<TaskPendingAskCard/, "pending asks are the only answer surface");
+  assert.doesNotMatch(panel, /<TaskPendingAskCard/);
+  assert.match(panel, /<ConversationView\s+task=\{task\}/);
 });
 
 test("TaskDetailPanel does not import from services directly", () => {
@@ -389,4 +390,18 @@ test("the conversation i18n keys exist for both locales", () => {
   }
   // 旧 Activity 专属键已删干净。
   assert.doesNotMatch(zh, /"task\.activity\.(?!type\.attention)/);
+});
+test("task asks follow their originating message, including equal timestamps", () => {
+  const at = (i) => `2026-12-23T08:50:0${i}Z`;
+  const task = { id: "t", root_id: "r", pending_asks: [
+    { id: "gate", source: "action_gate", kind: "approval", action_summary: "finish_worktree", created_at: at(4) },
+    { id: "ask", source: "router", kind: "question", questions: [{id:"choice", question:"Which?"}], created_at: at(2) },
+  ] };
+  const turns = ["start-msg", "router-msg", "later-msg"].map((text,i) => ({
+    text, kind: i===1 ? "assistant" : "user", seq:i+1, timestamp:at(i+1),
+  }));
+  const html = renderToString(React.createElement(I18nProvider,null,
+    React.createElement(ConversationMessages,{task,turns,locale:"en"})));
+  assert.match(html, /start-msg[\s\S]*router-msg[\s\S]*Which\?[\s\S]*later-msg[\s\S]*finish_worktree/);
+  assert.equal(html.match(/data-testid="ask-user-state"/g)?.length,2);
 });

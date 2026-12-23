@@ -37,9 +37,7 @@ export function SessionPendingApprovals({ sessionKey, rootId, nodeId }: SessionP
             busy={answeringId === ask.id}
             testIdPrefix="session-pending-ask"
             meta={ask._nodeName || ask._nodeId || undefined}
-            onDecide={(action, note) => {
-              void answerAsk(ask, { action, note }).catch(() => undefined);
-            }}
+            onAnswer={(input) => answerAsk(ask, input)}
           />
         </div>
       ))}

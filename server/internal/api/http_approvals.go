@@ -5,6 +5,7 @@ import (
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/kanban"
 	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -92,4 +93,16 @@ func respondPendingAskApprovalError(w http.ResponseWriter, err error) {
 	default:
 		respondApprovalError(w, err)
 	}
+}
+
+func (h *HTTPHandler) approvalBrowserOriginAllowed(r *http.Request) bool {
+	if transferBrowserOriginAllowed(r) {
+		return true
+	}
+	site := r.Header.Get("Sec-Fetch-Site")
+	if site != "same-site" && site != "same-origin" {
+		return false
+	}
+	primary, err := url.Parse(h.ApprovalPrimaryURL)
+	return err == nil && primary.Scheme == "https" && primary.Host != "" && primary.User == nil && strings.EqualFold(r.Header.Get("Origin"), "https://"+primary.Host)
 }

@@ -2,6 +2,8 @@ package kanban
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"strings"
 	"time"
 )
@@ -70,6 +72,55 @@ func (l *PendingAskApprovalLifecycle) UserActionApprovals(ctx context.Context, u
 				continue
 			}
 			out = append(out, UserActionApproval{TaskPendingAsk: TaskPendingAsk{ID: a.ID, TaskID: a.TaskID, Source: a.Source, Kind: a.Kind, ActionSummary: a.ActionSummary, CreatedAt: a.CreatedAt}, RootID: root, SessionKey: a.SessionKey, ActionKind: a.ActionKind, ActionReason: a.ActionReason})
+		}
+	}
+	return out, nil
+}
+
+// UserPendingAsk 只补充可见任务的标签，不暴露执行参数。
+type UserPendingAsk struct {
+	UserActionApproval
+	TaskNumber int    `json:"task_number,omitempty"`
+	TaskName   string `json:"task_name,omitempty"`
+}
+
+func (l *PendingAskApprovalLifecycle) UserPendingAsks(ctx context.Context, userID string) ([]UserPendingAsk, error) {
+	out := []UserPendingAsk{}
+	if userID == "" {
+		return out, nil
+	}
+	for _, root := range l.rootIDs() {
+		store, err := l.storeForRoot(root)
+		if err != nil {
+			return nil, err
+		}
+		rows, err := store.ListPendingAsks(ctx, PendingAskFilter{RootID: root, Status: PendingAskStatusPending})
+		if err != nil {
+			return nil, err
+		}
+		now := store.clock()
+		for _, a := range rows {
+			if a.RootID != root || (a.UserID != "" && a.UserID != userID) || (a.ExpiresAt != nil && !a.ExpiresAt.After(now)) {
+				continue
+			}
+			if a.Source == PendingAskSourceActionGate {
+				if a.UserID != userID || a.Kind != PendingAskKindApproval {
+					continue
+				}
+			} else if a.TaskID == "" || a.Source == PendingAskSourceNode {
+				continue
+			}
+			item := UserPendingAsk{UserActionApproval: UserActionApproval{TaskPendingAsk: TaskPendingAsk{ID: a.ID, TaskID: a.TaskID, Source: a.Source, Kind: a.Kind, Questions: a.Questions, ActionSummary: a.ActionSummary, CreatedAt: a.CreatedAt}, RootID: root, SessionKey: a.SessionKey, ActionKind: a.ActionKind, ActionReason: a.ActionReason}}
+			if a.TaskID != "" {
+				err = store.db.QueryRowContext(ctx, `SELECT task_number, name FROM tasks WHERE root_id=? AND id=?`, root, a.TaskID).Scan(&item.TaskNumber, &item.TaskName)
+				if errors.Is(err, sql.ErrNoRows) {
+					continue
+				}
+				if err != nil {
+					return nil, err
+				}
+			}
+			out = append(out, item)
 		}
 	}
 	return out, nil

@@ -57,6 +57,7 @@ export function AskUserQuestionCard({
   agent,
   active,
   statusNote,
+  decision,
   onAnswer,
 }: {
   toolCall: ToolCall;
@@ -66,6 +67,7 @@ export function AskUserQuestionCard({
   active: boolean;
   /** 卡被收口时的原因（回合结束、被新提问取代等）；只用于「已关闭」的说明行。 */
   statusNote?: string;
+  decision?: { prefix: string; note: string; onNote: (text: string) => void };
   onAnswer?: SessionViewerProps["onAskUserAnswer"];
 }) {
   const { t } = useI18n();
@@ -91,10 +93,8 @@ export function AskUserQuestionCard({
     `${toolCall.title || ""}`.trim() ||
     (typeof toolCall.meta?.title === "string" ? toolCall.meta.title : "") ||
     "ask user";
-  // 任务里的 Router 提问卡没有会话与 tool call：答案要落成一条用户留言，
-  // 由任务面板自己回传（payload 里 sessionKey/toolUseId 为空，调用方据此分流）。
-  // 有会话的卡仍然必须带齐 session 与 tool id —— 少了其中之一说明数据坏了，
-  // 不能当成 Router 卡放行。
+  // PendingAsk 的提交目标由调用方绑定，不能把 ask.id 当成会话工具 ID。
+  const group = React.useId();
   const sessionBound = !!sessionKey;
   const routerCard = !sessionBound && !toolUseId;
   const canSubmit =
@@ -117,7 +117,7 @@ export function AskUserQuestionCard({
   });
   const askPalette = askUserPalette(askState);
   // 已收口的卡不能再改答案：允许编辑却提交不了，比直接锁住更让人困惑。
-  const locked = submitted || !active;
+  const locked = submitting || submitted || !active;
   const answerSummary = askUserAnswerSummary(questions, answers);
 
   useEffect(() => {
@@ -339,7 +339,8 @@ export function AskUserQuestionCard({
                         >
                           <input
                             type={question.multiSelect ? "checkbox" : "radio"}
-                            name={`${toolUseId}-${key}`}
+                            name={`${group}-${key}`}
+                            data-testid={decision && `${decision.prefix}-${option === options[0] ? "approve" : "reject"}`}
                             checked={checked}
                             disabled={locked}
                             onChange={() =>
@@ -361,12 +362,13 @@ export function AskUserQuestionCard({
                       );
                     })}
                     <textarea
-                      value={customAnswer}
+                      data-testid={decision && `${decision.prefix}-note`}
+                      value={decision ? decision.note : customAnswer}
                       disabled={locked}
                       onFocus={() => setFocusedCustomAnswerKey(key)}
                       onBlur={() => setFocusedCustomAnswerKey((current) => (current === key ? "" : current))}
-                      onChange={(event) => setAnswer(index, event.target.value)}
-                      placeholder={t("session.askCustomAnswer")}
+                      onChange={(event) => decision ? decision.onNote(event.target.value) : setAnswer(index, event.target.value)}
+                      placeholder={decision ? t("task.pendingAsk.notePlaceholder") : t("session.askCustomAnswer")}
                       rows={2}
                       style={{
                         width: "100%",
@@ -409,14 +411,13 @@ export function AskUserQuestionCard({
         })}
         <button
           type="button"
+          data-testid="ask-user-submit"
           disabled={!canSubmit}
           onClick={async () => {
             if (!canSubmit || !rootId || !onAnswer) return;
             setSubmitting(true);
             setSubmitError(null);
             try {
-              // Router 卡没有会话目标，两个 id 传空串：调用方按「都为空」分流到
-              // 任务留言端点，而不是往一个不存在的会话里回 tool_result。
               await onAnswer({
                 rootId,
                 sessionKey: sessionKey || "",

@@ -1,7 +1,7 @@
 // T4：统一待办入口不得吞并三类决策的独立语义。
 //
 // S9 起对话流只画 Router 会话转录 + 留言队列；三类决策全部收口到任务详情的
-// 统一 pending_asks 卡（TaskPendingAskCard），不再长在消息流里：
+// 统一 pending_asks 卡（TaskPendingAskCard），按时间嵌入消息流：
 // - Router question / Agent 提问 → 同一张卡里渲染 AskUserQuestionCard，
 //   回答走统一端点的 `answer` 动作（会话时间线的答题路径不变）；
 // - workflow human_gate / 节点审批 → 同一张卡里的 approve/reject 按钮；
@@ -50,9 +50,8 @@ test("question 类 pending ask 渲染答题卡，回答走统一 answer 动作",
   // 专用提问卡已退役：问题只从 pending_asks 来。
   assert.ok(!existsSync(new URL("../src/components/task/TaskQuestionCard.tsx", import.meta.url)));
   const card = read("../src/components/task/TaskPendingAskCard.tsx");
-  assert.match(card, /<AskUserQuestionCard/);
-  assert.match(card, /answerAsk\(ask, \{ action: "answer", answers \}\)/);
-  // 消息流里没有提问卡的位置。
+  assert.match(card, /<AskCard/);
+  assert.match(read("../src/components/ask/AskCard.tsx"), /<AskUserQuestionCard/);
   const view = read("../src/components/task/ConversationView.tsx");
   assert.doesNotMatch(view, /TaskQuestionCard|onAnswerQuestion/);
 });
@@ -80,8 +79,9 @@ test("human_gate 审批渲染 approve/reject，批准问题原文进待办卡", 
   assert.match(card, /AskCard/);
   assert.doesNotMatch(card, /postTaskHumanGate/);
   const askCard = read("../src/components/ask/AskCard.tsx");
-  assert.match(askCard, /onDecide\("approve",/);
-  assert.match(askCard, /onDecide\("reject",/);
+  assert.match(askCard, /await onAnswer/);
+  assert.equal(html.match(/type="radio"/g)?.length, 2);
+  assert.doesNotMatch(html, /type="radio"[^>]*checked/);
 });
 
 test("审批问题原文进 pending ask；会话审批改由统一 AskCard 承接", () => {

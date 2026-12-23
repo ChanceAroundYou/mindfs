@@ -1,3 +1,4 @@
+import { GlobalPendingAskCenter } from "../ask/GlobalPendingAskCenter";
 import React from "react";
 import { WorktreeBranchSelector } from "../task/WorktreeBranchSelector";
 import { NoWorktreeIcon } from "../common/NoWorktreeIcon";
@@ -87,6 +88,7 @@ export function ComposerTopChips({
     >
       <div
         style={{
+          overflowX: "auto",
           display: contentHidden ? "none" : "flex",
           alignItems: "center",
           justifyContent: "flex-start",
@@ -129,6 +131,7 @@ export function ComposerTopChips({
           ) : null}
         </div>
       </div>
+      <GlobalPendingAskCenter />
     </div>
   );
 }

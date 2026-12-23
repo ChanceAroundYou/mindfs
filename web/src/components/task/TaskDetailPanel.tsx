@@ -6,7 +6,6 @@ import { useI18n } from "../../i18n/index";
 import { pencilStyle, tagStyle } from "./taskDetailStyles";
 import { ConversationView } from "./ConversationView";
 import { TaskInspectEntries } from "./TaskInspectEntries";
-import { TaskPendingAskCard } from "./TaskPendingAskCard";
 import { useTaskRouterSession } from "./useTaskRouterSession";
 import type { TaskDetail } from "../../shared/taskTypes";
 import type { AgentStatus } from "../../shared/agentTypes";
@@ -191,12 +190,8 @@ export function TaskDetailPanel({ detail, onClose, onOpenSession, onMoved, onTas
           「输入框 ↔ 执行详情/监管记录胶囊」之间堆出一道死区（用户要求收紧）。
           左右内边距走 .task-detail-content：桌面 14px，移动端再收窄（index.css）。 */}
       <div className="task-detail-content" style={{ display: "flex", flexDirection: "column", gap: "6px", minWidth: 0, flex: "1 0 auto" }}>
-        {/* 详情面板只有一条对话流（ConversationView）：Router 会话转录 + 留言队列，
-            不再读已退役的 /api/tasks/{id}/activities。 */}
-        {/* 审批与提问的唯一回答入口：数据来自 task.pending_asks，不再在时间线里
-            另挂 HumanGate / RouterAsk 卡片（计划 10.5）。 */}
-        <TaskPendingAskCard task={task} rootId={task.root_id} nodeId={nodeId} onAnswered={() => void panel.refreshTask()} />
         <ConversationView
+          task={task}
           taskId={task.id}
           rootId={task.root_id}
           nodeId={nodeId}

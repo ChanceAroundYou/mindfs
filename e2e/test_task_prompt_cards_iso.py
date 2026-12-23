@@ -18,8 +18,8 @@
 
 - HumanGate 停住：节点停成 pending+awaiting_approval；审批真值 = 任务投影里的
   source=workflow_gate 待答（ensureWorkflowGatePendingAsk 已接线，旧 known-gap
-  「Web 侧没有创建者、批准只在飞书」已退役）。Web 侧在任务详情顶部渲染统一审批卡
-  `task-pending-ask[data-source="workflow_gate"]`，点 approve 走统一 answer 端点
+  「Web 侧没有创建者、批准只在飞书」已退役）。Web 侧在任务对话时间线中渲染统一审批卡
+  `task-pending-ask[data-source="workflow_gate"]`，选批准并提交 走统一 answer 端点
   真实放行 gate；composer 不再被审批阻塞（提问/审批统一由 TaskPendingAskCard
   处理，普通留言照发——但留言不代替审批）；任务停 pending；旧审批端点
   POST /api/tasks/{id}/human-gate 已随统一 PendingAsk 端点下线（404）。
@@ -53,6 +53,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import time
 import urllib.error
 import urllib.parse
@@ -79,7 +80,7 @@ TASK_REFRESH = '[data-onboarding="task-refresh"]'
 CONVERSATION = '[data-testid="conversation-view"]'
 MESSAGE_INPUT = '[data-testid="task-message-input"]'
 MESSAGE_SEND = '[data-testid="task-message-send"]'
-# G-WTQ 后提问/审批统一由任务详情顶部的 TaskPendingAskCard 渲染：
+# G-WTQ 后提问/审批统一由任务对话时间线中的 TaskPendingAskCard 渲染：
 # task-question-card / conversation-prompt-pending / activity-input /
 # activity-send / task-human-gate* 都已退役。
 PENDING_ASK_CARD = '[data-testid="task-pending-ask"]'
@@ -393,7 +394,7 @@ def test_human_gate_parks_node_and_web_approval_card(
     page: Page, iso: dict[str, str]
 ) -> None:
     """Gate 停住契约（G-WTQ 终态）：节点 pending+awaiting_approval、审批真值是任务
-    投影里的 workflow_gate 待答；Web 侧统一审批卡渲染在任务详情顶部，点 approve
+    投影里的 workflow_gate 待答；Web 侧统一审批卡渲染在任务对话时间线中，选批准并提交
     走统一 answer 端点真实放行 gate。composer 不再被审批阻塞——普通留言照发，
     但不代替审批；任务停 pending；旧审批端点 404 且不改状态。
     """
@@ -412,7 +413,7 @@ def test_human_gate_parks_node_and_web_approval_card(
 
     _open_task(page, name)
 
-    # 审批卡渲染在任务详情顶部（TaskPendingAskCard）：source=workflow_gate，
+    # 审批卡渲染在任务对话时间线中（TaskPendingAskCard）：source=workflow_gate，
     # 摘要带 gate prompt。
     card = page.locator(f'{PENDING_ASK_CARD}[data-source="workflow_gate"]').first
     card.wait_for(state="visible", timeout=20_000)
@@ -450,9 +451,13 @@ def test_human_gate_parks_node_and_web_approval_card(
         "任务不应被 404 取消"
     )
 
-    # Web 侧可以真实驱动审批（统一审批卡 + 统一 answer 端点）：点 approve →
+    # Web 侧可以真实驱动审批（统一审批卡 + 统一 answer 端点）：选批准并提交 →
     # 待答收口、gate 节点放行（notify 随后续跑，gate 不再 awaiting_approval）。
-    card.locator(PENDING_ASK_APPROVE).first.click()
+    submit = card.locator('[data-testid="ask-user-submit"]')
+    assert submit.is_disabled()
+    card.locator(PENDING_ASK_APPROVE).first.check()
+    assert submit.is_enabled(), "选中批准后应可提交"
+    submit.click()
     _poll(lambda: not _gate_asks(iso, task["id"]), 60, "approve 后 workflow_gate 待答收口", interval=1.0)
 
     def gate_released():
@@ -583,3 +588,58 @@ def test_real_agent_question_surfaces_in_session_not_task_card(
     assert _task_status(iso, task["id"]) == "cancelled", "cancel 后任务应为 cancelled"
 
     _close_panel(page)
+
+def test_task_pending_ask_mobile_submit_and_retry():
+    """离线挂载任务卡，模拟失败和成功回执，不依赖已登录账户或模型。"""
+    web = Path(__file__).resolve().parents[1] / "web"
+    script = subprocess.check_output(
+        ["node_modules/.bin/esbuild", "--loader=tsx", "--bundle", "--jsx=automatic", "--define:import.meta.env={}"],
+        cwd=web, text=True, input="""
+        import {createRoot} from 'react-dom/client';
+        import {I18nProvider} from './src/i18n/index';
+        import {TaskPendingAskCard} from './src/components/task/TaskPendingAskCard';
+        import {bootstrapService} from './src/services/net/bootstrap';
+        bootstrapService.canUseProtectedAPI = () => true;
+        window.calls = [];
+        window.fetch = async (_, init) => {
+          window.calls.push(JSON.parse(init.body));
+          return window.calls.length === 1
+            ? new Response(JSON.stringify({error:'retry'}), {status:400})
+            : new Response('{}');
+        };
+        const task = {id:'task', root_id:'root', pending_asks:[
+          {id:'ask', kind:'question', source:'router',
+           questions:[{id:'choice',question:'Which?',options:[{label:'A'}]}]},
+          {id:'gate', source:'action_gate', kind:'approval', action_summary:'finish_worktree'},
+        ]};
+        createRoot(document.body).render(<I18nProvider>
+          <TaskPendingAskCard task={task} rootId='root'/>
+        </I18nProvider>);
+        """,
+    )
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM_EXECUTABLE"))
+        page = browser.new_page(viewport={"width": 390, "height": 820})
+        page.set_default_timeout(3000)
+        page.set_content("<body></body>")
+        page.add_script_tag(content=script)
+        question = page.locator(PENDING_ASK_CARD).first
+        radio = question.get_by_role("radio")
+        radio.check()
+        submit = question.get_by_test_id("ask-user-submit")
+        assert submit.is_enabled()
+        submit.click()
+        question.get_by_test_id("ask-user-submit-error").wait_for()
+        assert radio.is_checked() and submit.is_enabled()
+        submit.click()
+        page.wait_for_function("calls.length === 2")
+        assert page.evaluate("calls[1].answers") == {"choice": "A"}
+        gate = page.locator(PENDING_ASK_CARD).last
+        gate.locator("textarea").fill("note")
+        assert gate.get_by_test_id("ask-user-submit").is_disabled()
+        gate.get_by_test_id("task-pending-ask-reject").check()
+        gate.get_by_test_id("ask-user-submit").click()
+        page.wait_for_function("calls.length === 3")
+        assert page.evaluate("calls[2].action") == "reject"
+        assert page.evaluate("calls[2].note") == "note"
+        browser.close()

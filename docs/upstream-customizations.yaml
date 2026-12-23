@@ -8039,7 +8039,7 @@ groups:
       - 'server/internal/api/http_routes.go:r.Post("/api/tasks/{id}/pending-asks/{askId}/answer", h.handleTaskPendingAskAnswer)'
       - 'server/internal/api/http_workflow_node_runs_test.go:func TestRunflowNodeRetryRouteRemoved('
       - 'web/src/components/task/RunTimeline.tsx:data-drill-in="comment-run"'
-      - 'web/src/components/ask/AskCard.tsx:data-testid={`${testIdPrefix}-approve`}'
+      - 'web/src/components/ask/AskCard.tsx:<AskUserQuestionCard'
       - 'web/tests/run-timeline-drill-in.test.ts:unknown must never be rendered as success'
       - 'server/internal/kanban/workflow_recovery_test.go:func TestRunflowtimeCompleteAndFailFreezeOpenWork('
 
@@ -8655,9 +8655,9 @@ groups:
       - 'server/internal/api/ws.go:h.AppContext.markTaskQuestionAnswered(ctx, rootID, key, toolUseID, answers)'
       - 'server/internal/kanban/workflow_driver.go:func (s *Service) advanceWorkflowHumanGate('
       - 'server/internal/kanban/pending_ask_workflow_gate.go:func workflowGatePendingAskID(nodeRunID string) string { return "pending-ask:wf-gate:" + nodeRunID }'
-      # G-WTQ：待答提问不再阻塞输入框；提问/审批统一在对话上方由 TaskPendingAskCard 承接。
+      # G-WTQ：待答提问不再阻塞输入框；提问/审批统一按时间插入对话，由 TaskPendingAskCard 承接。
       - 'web/src/components/task/TaskPendingAskCard.tsx:data-testid="task-pending-ask"'
-      - 'web/src/components/task/TaskDetailPanel.tsx:<TaskPendingAskCard'
+      - 'web/src/components/task/ConversationView.tsx:<TaskPendingAskCard'
       - 'web/src/services/task/pendingAsk.ts:export async function answerTaskPendingAsk('
 
   - id: G-LR
@@ -24948,6 +24948,7 @@ groups:
     symptom: "任务留言绕过 Router、节点反复换会话、等待和终态投影错误，审批与问题可能不可见。"
     why: "任务调度权归 Router，执行依据真实资源与完成证据；必须保留统一会话、交互及并发保护。"
     files:
+      - e2e/test_task_prompt_cards_iso.py
       - server/internal/api/http_workflow_node_session.go
       - server/internal/kanban/workflow_runtime_node_session_ops.go
       - web/src/app/AppRootView.tsx
