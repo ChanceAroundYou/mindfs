@@ -18,9 +18,7 @@ import (
 
 // handleTaskPendingAskAnswer 处理 POST /api/tasks/{id}/pending-asks/{askId}/answer：
 // 任务详情里所有「等用户回话」的统一回答入口（docs/plans/2026-12-19-router-led-lifecycle.md
-// 第十章 10.5）。审批用 approve/reject（note 只对批准有意义），提问用 answer +
-// q_i -> 文本。actor 门禁与旧 human-gate 一致：caller token（工具面/agent）一律 403，
-// 浏览器用户与本地 CLI 可以回答；会话内审批仍走原有入口，不受影响。
+// 第十章 10.5）。审批用 approve/reject（note 只对批准有意义），提问用 answer + q_i -> 文本。
 //
 // 关系校验：task 属于 root、ask 属于 task；缺失一律 404，不泄露存在性。
 // 生命周期：提问先 CAS 领取再投递到来源路径（Router 卡 / 会话 tool call），
@@ -32,9 +30,6 @@ func (h *HTTPHandler) handleGlobalPendingAnswer(w http.ResponseWriter, r *http.R
 	h.handlePendingAnswer(w, r, true)
 }
 func (h *HTTPHandler) handleGlobalPendingAsks(w http.ResponseWriter, r *http.Request) {
-	if h.browserToolSurfaceDenied(w, r) {
-		return
-	}
 	lifecycle := h.pendingAskApprovalLifecycle()
 	if lifecycle == nil {
 		respondError(w, 503, errors.New("pending asks unavailable"))
@@ -75,11 +70,6 @@ func (h *HTTPHandler) handlePendingAnswer(w http.ResponseWriter, r *http.Request
 		respondError(w, http.StatusBadRequest, errInvalidRequest("action must be approve, reject or answer"))
 		return
 	}
-	// caller token 是工具面/agent 身份：待办只能由人回答。
-	if strings.TrimSpace(r.Header.Get(callerTokenHeaderName)) != "" {
-		respondError(w, http.StatusForbidden, errInvalidRequest("caller token cannot answer pending asks"))
-		return
-	}
 	userID := h.approvalUserID()
 
 	store, err := svc.PendingAskStoreForRoot(rootID)
@@ -105,15 +95,6 @@ func (h *HTTPHandler) handlePendingAnswer(w http.ResponseWriter, r *http.Request
 	if (global || ask.Source == kanban.PendingAskSourceActionGate) && (!ownedAction(ask, userID) || ask.RootID != rootID) {
 		respondError(w, 404, errors.New("pending ask not found"))
 		return
-	}
-	if ask.Kind == kanban.PendingAskKindApproval {
-		if h.browserToolSurfaceDenied(w, r) {
-			return
-		}
-		if !h.approvalBrowserOriginAllowed(r) {
-			writeApprovalForbidden(w)
-			return
-		}
 	}
 	var task kanban.Task
 	if !global {

@@ -25742,3 +25742,22 @@ groups:
       - 'server/internal/agent/proxy/live_compact_readback.go:func (s *Server) recordFirstForwardToolSignals(stateKey string, ledger *fold.FirstForwardLedger) {'
       - 'server/internal/agent/proxy/phase4_observability_test.go:func TestFirstForwardProxyToolReadbackSignalDedupeAndLedgerFields('
       - 'server/internal/agent/proxy/phase4_candidate_replay_test.go:func TestFirstForwardOfflineCandidateThresholds('
+  - id: G-WUA
+    title: "关闭 PendingAsk 审批的防自批门禁"
+    kind: fix
+    symptom: "Agent/CLI 通过审批接口回答待办时不再因 caller token、本地 CLI 标记或浏览器 Origin/Fetch Metadata 被拒绝；待办归属、root/task 关系、状态与 CAS 并发校验仍生效。"
+    why: "用户明确要求彻底关闭防自批机制。审批写入仍由现有待办所有权与生命周期约束保护，但调用面不再区分浏览器、CLI 与 Agent，避免合法的受管会话答复被 self_approval_forbidden 拦截。合上游时若恢复这些调用面门禁，会重新阻断获授权的审批操作。"
+    files:
+      - server/internal/api/http_approvals.go
+      - server/internal/api/http_task_pending_ask_answer.go
+      - server/internal/api/http_task_pending_ask_answer_test.go
+      - server/internal/api/http_global_pending_test.go
+      - docs/upstream-customizations.yaml
+    tests:
+      - server/internal/api/http_task_pending_ask_answer_test.go:TestTaskPendingAskAnswerAcceptsCallerToken
+      - server/internal/api/http_global_pending_test.go:TestApprovalNoLongerRequiresBrowser
+      - server/internal/api/http_global_pending_test.go:TestPendingApprovalNoLongerChecksBrowserOrigin
+      - server/internal/api/http_global_pending_test.go:TestTaskActionCannotDecideUnboundApproval
+    anchors:
+      - 'server/internal/api/http_task_pending_ask_answer.go:func (h *HTTPHandler) handlePendingAnswer('
+      - 'server/internal/api/http_task_pending_ask_answer.go:func (h *HTTPHandler) handleGlobalPendingAsks('
