@@ -25266,6 +25266,8 @@ groups:
       - server/internal/kanban/pending_ask_workflow_gate_test.go
       - server/internal/kanban/service_recover_runflow_save_test.go
     anchors:
+      - 'web/src/components/task/TaskInspectEntries.tsx:"--accent-color": nodeColor'
+      - 'web/tests/task-supervision-entry.test.mjs:task inspection inherits the owning node'
       - 'web/src/components/task/NodeSessionMenu.tsx:export function NodeSessionMenu('
       - 'web/src/services/task/runView.ts:export function sessionTail('
       - 'server/internal/kanban/task_store_node_session_rebind.go:func (s *TaskStore) TaskBindingSessionKeys('

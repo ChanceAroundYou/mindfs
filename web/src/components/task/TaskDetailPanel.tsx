@@ -23,11 +23,12 @@ export type TaskDetailPanelProps = {
   /** 任务已在服务端删除：交给看板摘卡（内存 + 缓存）。 */
   onTaskGone?: (rootId: string, taskId: string) => void;
   nodeId?: string;
+  nodeColor?: string | null;
   /** Agent 目录，透传给输入栏的 AgentSelector。 */
   agents?: AgentStatus[];
 };
 
-export function TaskDetailPanel({ detail, onClose, onOpenSession, onMoved, onTaskGone, nodeId, agents }: TaskDetailPanelProps) {
+export function TaskDetailPanel({ detail, onClose, onOpenSession, onMoved, onTaskGone, nodeId, nodeColor, agents }: TaskDetailPanelProps) {
   const { t } = useI18n();
   const panel = useTaskDetailPanel({ detail, nodeId, onClose, onMoved, onTaskGone, t: t as (key: any, fallback?: any) => string });
   // Router 会话不挂在 props 上：它由任务这一轮的实际 Router 记录决定，按任务 + 根
@@ -193,6 +194,7 @@ export function TaskDetailPanel({ detail, onClose, onOpenSession, onMoved, onTas
             useComposerBottomPin.ts）。 */}
         <div className="task-detail-execution">
           <TaskInspectEntries
+            nodeColor={nodeColor}
             agents={agents}
             rootId={task.root_id}
             taskId={task.id}

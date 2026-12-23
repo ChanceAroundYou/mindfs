@@ -8,6 +8,7 @@ export interface TaskDetailPanelGateProps {
   applyTaskDetails: (rootId: string, details: TaskDetail[], persist?: boolean) => void;
   currentRootId: string | null;
   currentRootIdRef: RefObject<string | null>;
+  getDisplayNodeColor: (root: string, node?: string) => string | null;
   getNodeIdForRoot: (rootId: string) => string | undefined;
   dropKanbanTask: (rootId: string, taskId: string, nodeId?: string) => void;
   handleTaskSessionDrawerOpen: (sessionKey: string, rootOverride?: string | null | undefined, taskId?: string | undefined) => boolean;
@@ -47,6 +48,10 @@ export function TaskDetailPanelGate(props: TaskDetailPanelGateProps) {
               // 路由必须按**任务自己的**项目+节点走：只按 rootId 反查会把同名项目
               // （fn/pc 都有 `docs`）的编辑打到另一台机器。
               nodeId={taskNodeId(selectedKanbanTask.root_id || currentRootId)}
+              nodeColor={props.getDisplayNodeColor(
+                selectedKanbanTask.root_id || currentRootId || "",
+                taskNodeId(selectedKanbanTask.root_id || currentRootId),
+              )}
               onClose={() => setSelectedKanbanTaskId("")}
               onOpenSession={(sessionKey) => {
                 // 先导航、后关面板：跳转要用的 root/taskId 在这里按当前任务算好并交给

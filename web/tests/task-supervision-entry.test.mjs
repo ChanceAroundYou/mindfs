@@ -274,3 +274,15 @@ test("源码契约：与执行详情同排的胶囊、始终存在、空态说�
   const list = read("../src/components/task/SupervisionEntryList.tsx");
   assert.doesNotMatch(list, /services\//, "view layer must not import services");
 });
+
+test("task inspection inherits the owning node accent and leaves unconfigured tasks alone", async () => {
+  const render = nodeColor => renderToString(React.createElement(I18nProvider, null,
+    React.createElement(TaskInspectEntries, { rootId: "r", taskId: "t", nodeColor, onOpenSession() {} })));
+  assert.match(render("#b34521"), /--accent-color:#b34521/);
+  assert.doesNotMatch(render(null), /--accent-color:/);
+  const { NodeSessionMenu } = await import("../src/components/task/NodeSessionMenu.tsx");
+  const menu = renderToString(React.createElement(I18nProvider, null,
+    React.createElement(NodeSessionMenu, { choosing: false, items: [], busy: false })));
+  assert.doesNotMatch(menu.split(">")[0], /margin-left/);
+  assert.match(menu, /color-mix\(in srgb, var\(--accent-color\)/);
+});

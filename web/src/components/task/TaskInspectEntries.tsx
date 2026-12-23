@@ -22,6 +22,7 @@ export type TaskInspectEntriesProps = {
   rootId: string;
   taskId: string;
   nodeId?: string;
+  nodeColor?: string | null;
   /** 任务头每次更新递增（父层传 task.updated_at）。 */
   refreshKey?: string;
   /** 直连对话任务的执行会话（任务主会话）。 */
@@ -38,6 +39,7 @@ export function TaskInspectEntries({
   rootId,
   taskId,
   nodeId,
+  nodeColor,
   refreshKey,
   fallbackSessionKey,
   agents,
@@ -54,8 +56,9 @@ export function TaskInspectEntries({
 
   const completion = completionState.completion;
 
+  const style = nodeColor ? { ...containerStyle, "--accent-color": nodeColor } : containerStyle;
   return (
-    <div data-testid="task-inspect-entries" style={containerStyle}>
+    <div data-testid="task-inspect-entries" style={style}>
       <div data-testid="task-inspect-row" role="group" style={rowStyle}>
         <InspectCapsule
           testId="run-view-toggle"

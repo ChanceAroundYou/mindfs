@@ -42,7 +42,7 @@ const row: React.CSSProperties = {
   border: 0, background: "transparent", display: "flex", alignItems: "center", gap: 8,
   color: "inherit", padding: "8px 10px", fontSize: 13, cursor: "pointer", textAlign: "left",
 };
-const separator = "1px solid var(--border-color)";
+const separator = "1px solid color-mix(in srgb, var(--accent-color) 14%, transparent)";
 const quiet = { color: "var(--text-secondary)", fontSize: 12 };
 
 export function NodeSessionMenu({ choosing, items, current, busy, onChoose, onNew, onOpen, onBind }: {
@@ -75,15 +75,15 @@ export function NodeSessionMenu({ choosing, items, current, busy, onChoose, onNe
     return () => { active = false; };
   }, [choosing, previews]);
 
-  return <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr)", marginLeft: 8,
-    background: "color-mix(in srgb, var(--accent-color) 4%, transparent)", borderRadius: 8,
+  return <div data-testid="node-session-menu" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr)",
+    background: "color-mix(in srgb, var(--accent-color) 6%, transparent)", borderRadius: 8,
     overflow: "hidden" }}>
     {!choosing ? <>
       <button type="button" disabled={busy} style={row} data-testid="new-node-session" onClick={onNew}>
-        <span aria-hidden="true">＋</span>{t("task.runView.newSession")}
+        <span aria-hidden="true" style={{ color: "var(--accent-color)" }}>＋</span>{t("task.runView.newSession")}
       </button>
       <button type="button" disabled={busy} style={{ ...row, borderTop: separator }} onClick={() => onChoose(true)}>
-        <span aria-hidden="true">☷</span>{t("task.runView.selectSession")}<span style={{ marginLeft: "auto" }}>›</span>
+        <span aria-hidden="true" style={{ color: "var(--accent-color)" }}>☷</span>{t("task.runView.selectSession")}<span style={{ marginLeft: "auto" }}>›</span>
       </button>
     </> : <>
       <button type="button" disabled={busy} style={{ ...row, color: "var(--accent-color)" }} onClick={() => onChoose(false)}>
@@ -98,7 +98,7 @@ export function NodeSessionMenu({ choosing, items, current, busy, onChoose, onNe
             <button type="button" title={t("task.runView.openSession")} aria-label={t("task.runView.openSession") + " " + name}
               style={{ ...row, padding: "11px 7px 11px 10px", color: "var(--accent-color)" }}
               disabled={!onOpen || busy} onClick={() => onOpen?.(key)}>
-              <SessionTypeIcon type="task" agent={sessions[key]?.agent || ""} />
+              <SessionTypeIcon type="task" color="var(--accent-color)" agent={sessions[key]?.agent || ""} />
             </button>
             <button type="button" disabled={busy} style={{ ...row, display: "block", flex: 1, minWidth: 0, paddingLeft: 0 }}
               onClick={() => onBind(key, name)}>

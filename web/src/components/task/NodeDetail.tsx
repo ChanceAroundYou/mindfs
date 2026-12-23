@@ -145,7 +145,7 @@ export function NodeDetail({
             <button type="button" data-testid={`run-graph-session-${current}`} style={sessionButtonStyle}
               title={t("task.runView.openSession")} aria-label={t("task.runView.openSession")}
               disabled={!onOpenSession} onClick={() => onOpenSession?.(current)}>
-              <SessionTypeIcon type="task" agent={latest?.agent || ""} />
+              <SessionTypeIcon type="task" color="var(--accent-color)" agent={latest?.agent || ""} />
             </button>
             <div style={{ minWidth: 0, paddingTop: 3 }}>
               <div style={{ fontSize: 13, fontWeight: 600, lineHeight: "20px", overflowWrap: "anywhere" }}>

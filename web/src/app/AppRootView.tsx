@@ -424,6 +424,7 @@ drawer={<
       />
 <RunSessionsContext.Provider value={view.boardSessionByKey}>
       <TaskDetailPanelGate
+      getDisplayNodeColor={getDisplayNodeColor}
       applyTaskDetails={applyTaskDetails}
       currentRootId={currentRootId}
       currentRootIdRef={currentRootIdRef}
