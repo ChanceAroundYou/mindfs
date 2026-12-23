@@ -216,6 +216,20 @@ func (s *Server) recordContextRead(stateKey, archiveName string, offset, limit i
 	harness := st.harness
 	sessionKey := st.sessionKey
 	foldAllowed := st.foldAllowed
+	s.mu.Unlock()
+	// Make sure the session's first-forward state has finished loading its
+	// persisted read stats before adding to the live counters; otherwise the
+	// load could overwrite this event. sessionFirstForward takes readMu itself.
+	if foldAllowed && sessionKey != "" {
+		s.sessionFirstForward(stateKey)
+	}
+	st.readMu.Lock()
+	defer st.readMu.Unlock()
+	s.mu.Lock()
+	if s.sessions[stateKey] != st {
+		s.mu.Unlock()
+		return
+	}
 	st.firstForwardReads.Add(event)
 	s.mu.Unlock()
 	if !foldAllowed || sessionKey == "" {

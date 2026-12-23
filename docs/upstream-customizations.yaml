@@ -25517,3 +25517,56 @@ groups:
       - 'server/internal/agent/proxy/live_compact_first_forward_proxy_test.go:func TestFirstForwardProxyMessagesReuseReadbackAndLedger('
       - 'server/internal/agent/proxy/live_compact_first_forward_responses_test.go:func TestFirstForwardProxyResponsesAdapterAndThreadOwnership('
       - 'server/internal/agent/proxy/live_compact_first_forward_replay_test.go:func TestFirstForwardOfflineReplayComparison('
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-WTV
+    title: "Live Compact 第四期 A：会话级并发安全与代次保护"
+    kind: fix
+    symptom: "同一会话的并发请求不再触发 BatchState/ReplacePending/NoteNewCommit 数据竞争，并发回读统计快照不再共享失败原因 map，压缩信号或会话重注册后的旧决策不会回写新代次状态。"
+    why: "MindFS 在同一 token/thread/对话下会并发转发请求并共享批次累积、提交集合与首次转发状态；必须按会话串行化决策和状态提交、隔离跨会话锁、在锁内校验代次与注册身份并深拷贝诊断快照，才能避免竞态崩溃、错记批次计数或旧请求污染新会话。"
+    files:
+      - server/internal/agent/fold/adapter.go
+      - server/internal/agent/fold/first_forward_state.go
+      - server/internal/agent/proxy/proxy.go
+      - server/internal/agent/proxy/register.go
+      - server/internal/agent/proxy/thread.go
+      - server/internal/agent/proxy/live_compact_chat_conversation.go
+      - server/internal/agent/proxy/live_compact_fold_request.go
+      - server/internal/agent/proxy/live_compact_readback.go
+      - server/internal/agent/proxy/live_compact_ledger.go
+      - docs/upstream-customizations.yaml
+    tests:
+      - server/internal/agent/proxy/live_compact_concurrency_test.go
+    anchors:
+      - 'server/internal/agent/proxy/proxy.go:foldMu sync.Mutex'
+      - 'server/internal/agent/proxy/proxy.go:func (s *Server) handleCompactSignal('
+      - 'server/internal/agent/proxy/live_compact_fold_request.go:func (s *Server) lockFoldSession('
+      - 'server/internal/agent/proxy/live_compact_fold_request.go:func (s *Server) applyFoldSessionFor('
+      - 'server/internal/agent/fold/adapter.go:Generation uint64'
+      - 'server/internal/agent/fold/first_forward_state.go:func (s FirstForwardReadStats) Clone() FirstForwardReadStats {'
+      - 'server/internal/agent/proxy/live_compact_concurrency_test.go:func TestLiveCompactConcurrentSameSessionRace(
+  - id: G-WTW
+    title: "WIP — 待填写（scope-id claim 占位）"
+    kind: feature
+    symptom: "待填写：用户会看到什么。"
+    why: "待填写：为什么必须保留、合上游时丢了会怎样。"
+    files: []
+    tests: []
+    anchors: []
+  - id: G-WTX
+    title: "WIP — 待填写（scope-id claim 占位）"
+    kind: feature
+    symptom: "待填写：用户会看到什么。"
+    why: "待填写：为什么必须保留、合上游时丢了会怎样。"
+    files: []
+    tests: []
+    anchors: []
+  - id: G-WTY
+    title: "WIP — 待填写（scope-id claim 占位）"
+    kind: feature
+    symptom: "待填写：用户会看到什么。"
+    why: "待填写：为什么必须保留、合上游时丢了会怎样。"
+    files: []
+    tests: []
+    anchors: []

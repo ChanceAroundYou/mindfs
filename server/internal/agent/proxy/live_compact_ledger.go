@@ -208,7 +208,7 @@ func (s *Server) writeFoldLedgerUsage(token string, pending *foldLedgerPending, 
 		ff := *pending.result.firstForward
 		s.mu.Lock()
 		if st, ok := s.sessions[token]; ok {
-			ff.ReadBacks = st.firstForwardReads
+			ff.ReadBacks = st.firstForwardReads.Clone()
 		}
 		s.mu.Unlock()
 		entry.FirstForward = &ff

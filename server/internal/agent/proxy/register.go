@@ -20,10 +20,17 @@ func (s *Server) RegisterSessionWithKey(token, realBaseURL, sessionKey string) {
 // Chat Completions adapter instead of the default Messages one.
 func (s *Server) RegisterSessionWithHarness(token, realBaseURL, sessionKey, harness string, foldAllowed bool) {
 	s.mu.Lock()
-	s.sessions[token] = &sessionState{
-		harness: harness, realBaseURL: realBaseURL, sessionKey: sessionKey, foldAllowed: foldAllowed,
-		live: liveCompactState{cacheUnknown: true},
+	old := s.sessions[token]
+	s.mu.Unlock()
+	if old != nil {
+		// Wait for any in-flight fold decision on the record being replaced so
+		// its write-back cannot land in the new record. Lock order is always
+		// foldMu then s.mu.
+		old.foldMu.Lock()
+		defer old.foldMu.Unlock()
 	}
+	s.mu.Lock()
+	s.sessions[token] = newSessionState(harness, realBaseURL, sessionKey, foldAllowed)
 	s.mu.Unlock()
 }
 
@@ -40,7 +47,16 @@ func (s *Server) RegisterSessionObserveOnly(token, realBaseURL, sessionKey strin
 // Called by the Pool when a Claude session is closed.
 func (s *Server) UnregisterSession(token string) {
 	s.mu.Lock()
-	delete(s.sessions, token)
+	st := s.sessions[token]
+	s.mu.Unlock()
+	if st != nil {
+		st.foldMu.Lock()
+		defer st.foldMu.Unlock()
+	}
+	s.mu.Lock()
+	if s.sessions[token] == st {
+		delete(s.sessions, token)
+	}
 	s.mu.Unlock()
 }
 

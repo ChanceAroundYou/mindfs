@@ -45,13 +45,21 @@ func (s *Server) foldRequestLedgerFor(token, adapter string, body []byte) ([]byt
 	if !cfg.Observes() {
 		return body, foldResult{}, nil, liveCompactGate{}
 	}
+	// Serialise this session's decision, batch-state mutation and commit
+	// bookkeeping. The lock is per session and is released when this function
+	// returns, before the caller sends anything upstream: no cross-session lock
+	// and no waiting on upstream while holding it.
+	owner := s.lockFoldSession(token)
+	if owner != nil {
+		defer owner.foldMu.Unlock()
+	}
 	// Measured before folding: the rail compares like with like across turns,
 	// and a post-fold estimate would shrink right after every event and mask
 	// the next one.
 	est := estimateByteTokens(body)
-	previous := s.previousEstimate(token)
-	growth := s.noteRequestEstimate(token, est)
-	actual, forwardEst := s.sessionCalibration(token)
+	previous := s.previousEstimateFor(token, owner)
+	growth := s.noteRequestEstimateFor(token, owner, est)
+	actual, forwardEst := s.sessionCalibrationFor(token, owner)
 	measured := liveCompactGate{est: est, growth: growth}
 	// Every path that returns `measured` forwards the body untouched (brake,
 	// observe-only, scan failure). Report its real size instead of zeroed plan
@@ -66,7 +74,7 @@ func (s *Server) foldRequestLedgerFor(token, adapter string, body []byte) ([]byt
 		measured.decision = gateDisabled
 		return body, foldResult{}, nil, measured
 	}
-	if !s.sessionFoldAllowed(token) {
+	if !s.sessionFoldAllowedFor(token, owner) {
 		measured.decision = gateObserveOnly
 		return body, foldResult{}, nil, measured
 	}
@@ -75,7 +83,7 @@ func (s *Server) foldRequestLedgerFor(token, adapter string, body []byte) ([]byt
 	// same policy: shadow reports the decision and the savings a fold would
 	// produce without touching a byte (design §12.6 观测).
 	allowed := cfg.Mode == LiveCompactOn && rt.archive != nil
-	session := s.foldSession(token)
+	session := s.foldSessionFor(token, owner)
 	cacheBefore := s.cacheSnapshot(token)
 	contextID := ""
 	if index := strings.IndexByte(token, 0); index >= 0 {
@@ -94,14 +102,14 @@ func (s *Server) foldRequestLedgerFor(token, adapter string, body []byte) ([]byt
 	})
 	// The engine spends the PostCompact signal and may flip the alias warning;
 	// both live on the proxy's session state.
-	s.applyFoldSession(token, session)
+	s.applyFoldSessionFor(token, owner, session)
 	if err != nil {
 		if out.Verdict.Reason == fold.GateScanFailed {
 			logLiveCompactSkip(token, "scan")
 		} else {
 			logLiveCompactSkipDetails(token, "fold", err)
 		}
-		s.noteForwardEstimate(token, est)
+		s.noteForwardEstimateFor(token, owner, est)
 		measured.decision = out.Verdict.Reason
 		return body, foldResult{}, nil, measured
 	}
@@ -111,7 +119,7 @@ func (s *Server) foldRequestLedgerFor(token, adapter string, body []byte) ([]byt
 	gate := gateFromOutcome(out, growth)
 	if !allowed {
 		// Shadow forwards the body untouched: its estimate is the measured one.
-		s.noteForwardEstimate(token, est)
+		s.noteForwardEstimateFor(token, owner, est)
 		return body, foldResult{}, nil, gate
 	}
 	result := foldResultFromOutcome(out)
@@ -136,7 +144,7 @@ func (s *Server) foldRequestLedgerFor(token, adapter string, body []byte) ([]byt
 		if forwarded < 0 {
 			forwarded = 0
 		}
-		s.noteForwardEstimate(token, forwarded)
+		s.noteForwardEstimateFor(token, owner, forwarded)
 		return out.Body, result, pending, gate
 	}
 	// No rewrite happened. Keep the historical "no ledger row unless something
@@ -147,10 +155,10 @@ func (s *Server) foldRequestLedgerFor(token, adapter string, body []byte) ([]byt
 		if pending != nil {
 			pending.cacheBefore = cacheBefore
 		}
-		s.noteForwardEstimate(token, est)
+		s.noteForwardEstimateFor(token, owner, est)
 		return body, result, pending, gate
 	}
-	s.noteForwardEstimate(token, est)
+	s.noteForwardEstimateFor(token, owner, est)
 	return body, result, nil, gate
 }
 
@@ -160,6 +168,51 @@ func (s *Server) foldRequestLedgerFor(token, adapter string, body []byte) ([]byt
 // `/p/{token}/...` (Messages) and Codex's `/c/{provider}/...` (Responses).
 func (s *Server) foldEngineFor(harness string) *fold.Engine {
 	return s.harnessRuntimeFor(harness).engine
+}
+
+// lockFoldSession acquires the fold lock for the current record under token.
+// If the token is re-registered while waiting, it releases and retries the new
+// record so a request never runs against a replaced session. Returns nil for an
+// unregistered token; callers then use the synthetic/session-less path.
+func (s *Server) lockFoldSession(token string) *sessionState {
+	s.mu.Lock()
+	owner := s.sessions[token]
+	s.mu.Unlock()
+	if owner == nil {
+		return nil
+	}
+	for {
+		owner.foldMu.Lock()
+		s.mu.Lock()
+		cur := s.sessions[token]
+		s.mu.Unlock()
+		if cur == owner {
+			return owner
+		}
+		owner.foldMu.Unlock()
+		if cur == nil {
+			return nil
+		}
+		owner = cur
+	}
+}
+
+// currentSessionLocked reports whether the record is still the one registered
+// for token. Caller holds s.mu.
+func (s *Server) currentSessionLocked(token string, owner *sessionState) bool {
+	if owner == nil {
+		return false
+	}
+	return s.sessions[token] == owner
+}
+
+func (s *Server) previousEstimateFor(token string, owner *sessionState) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.currentSessionLocked(token, owner) {
+		return 0
+	}
+	return owner.lastEstimate
 }
 
 // previousEstimate returns the previous request's pre-fold size. It must be
@@ -180,6 +233,13 @@ func (s *Server) previousEstimate(token string) int {
 // signals are copied in and the one the engine may change is written back by
 // applyFoldSession.
 func (s *Server) foldSession(token string) *fold.Session {
+	s.mu.Lock()
+	owner := s.sessions[token]
+	s.mu.Unlock()
+	return s.foldSessionFor(token, owner)
+}
+
+func (s *Server) foldSessionFor(token string, owner *sessionState) *fold.Session {
 	commits := s.sessionFoldCommits(token)
 	if commits == nil {
 		commits = fold.NewCommits()
@@ -187,43 +247,58 @@ func (s *Server) foldSession(token string) *fold.Session {
 	firstForward := s.sessionFirstForward(token)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, ok := s.sessions[token]
-	if !ok {
+	if !s.currentSessionLocked(token, owner) {
 		return &fold.Session{Commits: commits, FirstForward: firstForward, Batch: fold.NewBatchState(0, false)}
 	}
-	if st.live.batch == nil {
-		st.live.batch = fold.NewBatchState(st.live.compactionEpoch, commits.Len() > 0)
+	if owner.generation == 0 {
+		owner.generation = nextSessionGeneration()
+	}
+	if owner.live.batch == nil {
+		owner.live.batch = fold.NewBatchState(owner.live.compactionEpoch, commits.Len() > 0)
 	}
 	return &fold.Session{
 		Commits:           commits,
 		FirstForward:      firstForward,
-		PendingColdFold:   st.live.pendingColdFold,
-		CompactedAt:       st.live.pendingColdFoldAt,
-		LastUsageAt:       st.live.lastUsageAt,
-		NoReadStreak:      st.live.noReadStreak,
-		LastContext:       st.live.lastContext,
-		LastCacheRead:     st.live.lastCacheRead,
-		LastCacheCreation: st.live.lastCacheCreation,
-		CacheUnknown:      st.live.cacheUnknown,
-		ContextEpoch:      st.live.compactionEpoch,
-		Batch:             st.live.batch,
-		PrefixWarned:      st.live.prefixWarned,
+		PendingColdFold:   owner.live.pendingColdFold,
+		CompactedAt:       owner.live.pendingColdFoldAt,
+		LastUsageAt:       owner.live.lastUsageAt,
+		NoReadStreak:      owner.live.noReadStreak,
+		LastContext:       owner.live.lastContext,
+		LastCacheRead:     owner.live.lastCacheRead,
+		LastCacheCreation: owner.live.lastCacheCreation,
+		CacheUnknown:      owner.live.cacheUnknown,
+		ContextEpoch:      owner.live.compactionEpoch,
+		Generation:        owner.generation,
+		Batch:             owner.live.batch,
+		PrefixWarned:      owner.live.prefixWarned,
 	}
 }
 
 // applyFoldSession writes back the state the engine owns decisions for.
 func (s *Server) applyFoldSession(token string, session *fold.Session) {
+	s.mu.Lock()
+	owner := s.sessions[token]
+	s.mu.Unlock()
+	s.applyFoldSessionFor(token, owner, session)
+}
+
+func (s *Server) applyFoldSessionFor(token string, owner *sessionState, session *fold.Session) {
 	if session == nil {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, ok := s.sessions[token]
-	if !ok {
+	if !s.currentSessionLocked(token, owner) {
 		return
 	}
-	st.live.pendingColdFold = session.PendingColdFold
-	st.live.prefixWarned = session.PrefixWarned
+	// A compaction signal, unregister/re-register or another generation bump
+	// happened while this snapshot was being decided: the old request must not
+	// write its decision into the new generation.
+	if session.ContextEpoch != owner.live.compactionEpoch || session.Generation != owner.generation {
+		return
+	}
+	owner.live.pendingColdFold = session.PendingColdFold
+	owner.live.prefixWarned = session.PrefixWarned
 }
 
 // sessionFoldAllowed is the request-path read of the same flag the observation
@@ -235,21 +310,33 @@ func (s *Server) sessionFoldAllowed(token string) bool {
 	return ok && st.foldAllowed
 }
 
+func (s *Server) sessionFoldAllowedFor(token string, owner *sessionState) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.currentSessionLocked(token, owner) && owner.foldAllowed
+}
+
 // noteRequestEstimate records this request's pre-fold size and returns how much
 // it grew since the previous one. The first request of a session returns zero:
 // its whole size would otherwise look like growth.
 func (s *Server) noteRequestEstimate(token string, est int) int {
 	s.mu.Lock()
+	st := s.sessions[token]
+	s.mu.Unlock()
+	return s.noteRequestEstimateFor(token, st, est)
+}
+
+func (s *Server) noteRequestEstimateFor(token string, owner *sessionState, est int) int {
+	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, ok := s.sessions[token]
-	if !ok {
+	if !s.currentSessionLocked(token, owner) {
 		return 0
 	}
 	growth := 0
-	if st.lastEstimate > 0 && est > st.lastEstimate {
-		growth = est - st.lastEstimate
+	if owner.lastEstimate > 0 && est > owner.lastEstimate {
+		growth = est - owner.lastEstimate
 	}
-	st.lastEstimate = est
+	owner.lastEstimate = est
 	return growth
 }
 
@@ -258,12 +345,18 @@ func (s *Server) noteRequestEstimate(token string, est int) int {
 // estimator-only fallback.
 func (s *Server) sessionCalibration(token string) (actual, forwardEst int) {
 	s.mu.Lock()
+	st := s.sessions[token]
+	s.mu.Unlock()
+	return s.sessionCalibrationFor(token, st)
+}
+
+func (s *Server) sessionCalibrationFor(token string, owner *sessionState) (actual, forwardEst int) {
+	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, ok := s.sessions[token]
-	if !ok {
+	if !s.currentSessionLocked(token, owner) {
 		return 0, 0
 	}
-	return st.lastActual, st.lastForwardEst
+	return owner.lastActual, owner.lastForwardEst
 }
 
 // noteForwardEstimate records the estimator size of the body this request
@@ -273,12 +366,18 @@ func (s *Server) sessionCalibration(token string) (actual, forwardEst int) {
 // pair its tiny body with the main conversation's actual.
 func (s *Server) noteForwardEstimate(token string, est int) {
 	s.mu.Lock()
+	st := s.sessions[token]
+	s.mu.Unlock()
+	s.noteForwardEstimateFor(token, st, est)
+}
+
+func (s *Server) noteForwardEstimateFor(token string, owner *sessionState, est int) {
+	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, ok := s.sessions[token]
-	if !ok {
+	if !s.currentSessionLocked(token, owner) {
 		return
 	}
-	st.pendingForwardEst = est
+	owner.pendingForwardEst = est
 }
 
 // auxiliarySample reports whether this sample belongs to a small side request
@@ -410,42 +509,64 @@ func (s *Server) sessionFoldCommits(token string) *foldCommits {
 }
 
 // sessionFirstForward returns the Phase 3 per-session state, restoring its
-// persisted log on first use. Shadow mode never creates one.
+// persisted log on first use. Shadow mode never creates one. readMu serialises
+// initialisation against concurrent read-back events so a disk load cannot
+// overwrite counters that were just recorded in memory.
 func (s *Server) sessionFirstForward(token string) *fold.FirstForwardState {
-	s.mu.Lock()
-	st, ok := s.sessions[token]
-	if !ok {
+	for {
+		s.mu.Lock()
+		st, ok := s.sessions[token]
+		if !ok {
+			s.mu.Unlock()
+			return nil
+		}
+		if st.firstForward != nil {
+			state := st.firstForward
+			s.mu.Unlock()
+			return state
+		}
+		sessionKey := st.sessionKey
+		harness := st.harness
 		s.mu.Unlock()
-		return nil
-	}
-	if st.firstForward != nil {
-		state := st.firstForward
+
+		st.readMu.Lock()
+		s.mu.Lock()
+		if s.sessions[token] != st {
+			s.mu.Unlock()
+			st.readMu.Unlock()
+			continue
+		}
+		if st.firstForward != nil {
+			state := st.firstForward
+			s.mu.Unlock()
+			st.readMu.Unlock()
+			return state
+		}
 		s.mu.Unlock()
-		return state
-	}
-	sessionKey := st.sessionKey
-	harness := st.harness
-	s.mu.Unlock()
 
-	var log *fold.FirstForwardLog
-	var readStats fold.FirstForwardReadStats
-	if rt := s.harnessRuntimeFor(harness); rt.cfg.Mode == LiveCompactOn && rt.archive != nil {
-		log = fold.NewFirstForwardLog(rt.archive.Dir(), sessionKey)
-		readStats = fold.LoadFirstForwardReadStats(rt.archive.Dir(), sessionKey)
-	}
-	state := fold.NewFirstForwardState(log)
+		var log *fold.FirstForwardLog
+		var readStats fold.FirstForwardReadStats
+		if rt := s.harnessRuntimeFor(harness); rt.cfg.Mode == LiveCompactOn && rt.archive != nil {
+			log = fold.NewFirstForwardLog(rt.archive.Dir(), sessionKey)
+			readStats = fold.LoadFirstForwardReadStats(rt.archive.Dir(), sessionKey)
+		}
+		state := fold.NewFirstForwardState(log)
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	st, ok = s.sessions[token]
-	if !ok {
-		return nil
+		s.mu.Lock()
+		if s.sessions[token] != st {
+			s.mu.Unlock()
+			st.readMu.Unlock()
+			continue
+		}
+		if st.firstForward == nil {
+			st.firstForward = state
+			st.firstForwardReads = readStats
+		}
+		result := st.firstForward
+		s.mu.Unlock()
+		st.readMu.Unlock()
+		return result
 	}
-	if st.firstForward == nil {
-		st.firstForward = state
-		st.firstForwardReads = readStats
-	}
-	return st.firstForward
 }
 
 // commitLogFor returns where this session's commitments are persisted, or nil

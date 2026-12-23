@@ -224,6 +224,20 @@ type FirstForwardReadStats struct {
 	FailureReasons map[string]int `json:"failure_reasons,omitempty"`
 }
 
+// Clone returns an independent snapshot, including the failure-reason map, so
+// ledger rows and diagnostics never share mutable map state with a session
+// that may still be recording reads.
+func (s FirstForwardReadStats) Clone() FirstForwardReadStats {
+	out := s
+	if s.FailureReasons != nil {
+		out.FailureReasons = make(map[string]int, len(s.FailureReasons))
+		for k, v := range s.FailureReasons {
+			out.FailureReasons[k] = v
+		}
+	}
+	return out
+}
+
 func (s *FirstForwardReadStats) Add(event FirstForwardReadEvent) {
 	s.Reads++
 	if event.OK {

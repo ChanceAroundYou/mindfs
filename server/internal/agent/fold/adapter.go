@@ -69,6 +69,10 @@ type Session struct {
 	// ContextEpoch identifies the compaction/context generation. Batch state is
 	// reset whenever the epoch changes.
 	ContextEpoch int
+	// Generation identifies the proxy-side session record that produced this
+	// snapshot. A stale snapshot whose session was unregistered and replaced
+	// must not write its decision back into the new record.
+	Generation uint64
 	// Batch holds the hot-cache accumulation state. The caller may share the
 	// pointer across requests; the engine mutates it in place.
 	Batch *BatchState
