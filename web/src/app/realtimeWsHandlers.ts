@@ -1,3 +1,4 @@
+import type { GitHubImportState } from "../shared/projectAddTypes";
 import type { Session } from "../services/session";
 import type { UpdateState } from "../services/update";
 import { unreadCompletedAdd, unreadKey } from "../shared/unreadCompleted";
@@ -447,7 +448,7 @@ export function createRealtimeWsHandlers(
           if (!taskID) {
             return;
           }
-          setGitHubImportState((prev) => {
+          setGitHubImportState((prev: GitHubImportState) => {
             if (prev.taskId && prev.taskId !== taskID) {
               return prev;
             }
