@@ -18,9 +18,9 @@ const transferPoller = read("../server/app/transfer_poller.go");
 
 test("replying-sessions polling uses the long poll when idle, with a single flight", () => {
   assert.match(poll, /\/api\/replying-sessions\/wait\?timeout=25/);
-  // 客户端 deadline 必须长于服务端等待时长，否则正常的长轮询会被 10s 跨节点
-  // deadline 掐断，变成每 10 秒一次的高频重试。
-  assert.match(poll, /apiProtectedJSON<any>\(waitURL, \{\}, 30000\)/);
+  // 客户端不设请求超时（用户 2026-12-23 要求放开）；等待时长由服务端 timeout=25 控制。
+  assert.match(poll, /apiProtectedJSON<any>\(waitURL, \{\}\)/);
+  assert.doesNotMatch(poll, /apiProtectedJSON<any>\(waitURL, \{\}, \d+\)/);
   // 有会话在跑时仍走 5s 轮询：完成/蓝灯要及时。
   assert.match(poll, /const useWait = !anyActive && !waitUnsupportedRef\.current\.has\(nid\);/);
   // 旧节点没有 /wait：一次 404 之后这个节点永久回落，不再反复试。

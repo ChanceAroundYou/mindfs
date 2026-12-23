@@ -21,17 +21,12 @@ function maintenanceURL(path: string, rootId?: string, nodeId?: string): string 
   return appURL(path, params, targetNode);
 }
 
-// 诊断会逐行扫描完整转录，清理还要重写文件；跨节点请求的通用 10s deadline 是
-// 给「节点是否存活」用的，套在这些用户显式触发的长操作上会误报超时。这里统一
-// 放宽到 60s，并让 deadline 仍由 AbortSignal 兜底。
-const MAINTENANCE_REQUEST_TIMEOUT_MS = 60_000;
-
+// 诊断会逐行扫描完整转录，清理还要重写文件；用户显式触发的长操作不设客户端超时。
 function postJSON<T>(path: string, rootId: string | undefined, body: Record<string, unknown>, nodeId?: string): Promise<T> {
   return protectedJSON<T>(maintenanceURL(path, rootId, nodeId), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...body, root_id: rootId ?? "" }),
-    signal: AbortSignal.timeout(MAINTENANCE_REQUEST_TIMEOUT_MS),
   });
 }
 
@@ -46,7 +41,6 @@ export function fetchMaintenanceDiagnose(
   const targetNode = nodeId || (rootId ? getRootNodeId(rootId) : undefined);
   return protectedJSON<MaintenanceReport>(
     appURL("/api/sessions/maintenance/diagnose", params, targetNode),
-    { signal: AbortSignal.timeout(MAINTENANCE_REQUEST_TIMEOUT_MS) },
   );
 }
 

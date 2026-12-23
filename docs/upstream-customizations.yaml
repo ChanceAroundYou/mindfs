@@ -679,7 +679,7 @@ groups:
     title: 多节点聚合与按 nodeId 路由
     kind: arch
     symptom: "切换节点后请求仍打旧节点（切了没反应）；跨节点同名项目串在一起；节点列表里同一台机器有两个不同 id；远端节点的小蓝灯永远不亮；同一台物理机挂两个部署前缀时（PC 上 WSL 走 /mindfs、Windows 走 /mindfs-win）后一个节点在界面里根本不出现，「添加节点」还报 node_url_exists；导入远端节点的外部会话时转圈很久后弹一条会自动消失的「导入失败」，但会话其实已经进了列表。"
-    why: "所有跨节点请求必须显式带 nodeId —— appPath(path) 不传 nodeId 会静默打当前激活节点；节点注册表 PALETTE 是主题色单源；合并旁路状态（如 multiProjectPendingByKey）只能增量重算成功节点的键，整体替换会在切节点/节点失败时误清。去重键必须带路径段而不是只比 origin：一台机器可以挂多个前缀（fork 的 Windows worker 与 WSL worker 共用 pc.xiaokubao.space），只比 origin 会吞掉第二条。NODE_REQUEST_TIMEOUT_MS 是给扇出**读**用的节点存活预算（本机 /api/sessions?multi_root=1 实测 100–400ms），**不能套在导入上**：转录可达上百 MB（pc-win 实测 codex rollout 105MB/160MB），服务端整份解析再逐条写 SQLite，耗时随转录大小走。套上去的后果是客户端在服务端还在干活时先判失败 —— 用户看到报错就再点一次，列表里出现两个同名会话；abort 还有第二重后果：连接一断服务端的请求 context 即被取消，块流从此写不进去（行照写），会话进了列表却只有行没有正文（机制见 G-Q 的「空壳行」）。导入走 withRequestDeadline 的 init.signal 逃生口自带 30 分钟 deadline。"
+    why: "所有跨节点请求必须显式带 nodeId —— appPath(path) 不传 nodeId 会静默打当前激活节点；节点注册表 PALETTE 是主题色单源；合并旁路状态（如 multiProjectPendingByKey）只能增量重算成功节点的键，整体替换会在切节点/节点失败时误清。去重键必须带路径段而不是只比 origin：一台机器可以挂多个前缀（fork 的 Windows worker 与 WSL worker 共用 pc.xiaokubao.space），只比 origin 会吞掉第二条。用户 2026-12-23 明确要求放开客户端请求时限：释放 Agent 会话（/api/agents/release-idle）、fork 会话（/api/sessions/fork）、外部会话导入、会话体检等用户显式触发的长操作可能远超固定秒数，net/api.ts 不再给任何请求注入跨节点 10 秒 deadline 或 RequestTimeoutError，per-endpoint 的 30 分钟/60 秒 signal 也一并移除；abort 断连会取消服务端请求 context、块流写不进去（机制见 G-Q 的「空壳行」），所以这些入口都保持无客户端超时。"
     files:
       - web/src/services/net/nodeRegistry.ts
       - web/src/hooks/useNodeRegistry.ts
@@ -691,6 +691,8 @@ groups:
       - web/src/services/base.ts
       - web/src/services/session/sessionApi.ts
       - web/src/services/session/sessionExternalApi.ts
+      - web/src/services/net/api.ts
+      - web/src/services/agent/agentMemory.ts
       - web/src/main.tsx
     tests:
       - web/tests/node-manager-panel.test.mjs
@@ -699,6 +701,7 @@ groups:
       - web/tests/cross-node-replying-state.test.mjs
       - web/tests/session-list-node-failure.test.mjs
       - web/tests/external-session-import-deadline.test.mjs
+      - web/tests/request-no-client-timeout.test.mjs
 
   - id: G-S
     title: 作用域隔离与列表折叠
@@ -20029,10 +20032,10 @@ groups:
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
   - id: G-UI
-    title: "会话体检：长转录不再 10s 超时，入口与可复制会话信息收进会话标题栏菜单"
+    title: "会话体检：长转录无客户端请求超时，入口与可复制会话信息收进会话标题栏菜单"
     kind: fix
-    symptom: "大转录上点「重新检查 / 一键修复 / 清死锁」报「操作失败：request timed out after 10000ms」。会话体检入口原本在左侧文件树 ⋯ 菜单，点了不知道查的是哪个会话；会话节点/项目/会话名/编号无处可看、无法一键复制。"
-    why: "诊断逐行扫描完整转录，旧实现每行多次把 []byte 转成 string 做 Contains，大历史直接超过跨节点请求的通用 10s deadline（那是给节点存活探测用的）；这段慢路径与诊断入口位置都是 fork 的修复，合上游后若被覆盖，大转录会再次误报超时、会话信息又会散落在文件树菜单。"
+    symptom: "大转录上点「重新检查 / 一键修复 / 清死锁」曾报「操作失败：request timed out after 10000ms」。会话体检入口原本在左侧文件树 ⋯ 菜单，点了不知道查的是哪个会话；会话节点/项目/会话名/编号无处可看、无法一键复制。"
+    why: "诊断逐行扫描完整转录，旧实现每行多次把 []byte 转成 string 做 Contains，大历史耗时远超通用 deadline；客户端请求时限已按 2026-12-23 用户要求整体移除（net/api.ts 不再注入超时，体检 API 也不自带 60s signal）。这段慢路径与诊断入口位置都是 fork 的修复，合上游后若被覆盖，大转录会再次卡顿、会话信息又会散落在文件树菜单。"
     files:
       - server/internal/sessionmaintenance/diagnose.go
       - server/internal/sessionmaintenance/session_maintenance_test.go
@@ -20051,11 +20054,11 @@ groups:
       - web/tests/session-header-menu.test.mjs
     anchors:
       - 'server/internal/sessionmaintenance/diagnose.go:bytes.Contains(line, imageMarkerHint)'
-      - 'web/src/services/session/sessionMaintenanceApi.ts:const MAINTENANCE_REQUEST_TIMEOUT_MS = 60_000;'
+      - 'web/src/services/session/sessionMaintenanceApi.ts:function postJSON'
       - 'web/src/components/session/SessionHeaderMenu.tsx:t("sessionHealth.identity")'
       - 'web/src/components/session/SessionHeaderMenu.tsx:copyText(identityText)'
       - 'web/src/app/useAppSessionView.tsx:headerMenuNodeLabel'
-      - 'web/tests/session-maintenance-timeout.test.mjs:const MAINTENANCE_REQUEST_TIMEOUT_MS = 60_000;'
+      - 'web/tests/session-maintenance-timeout.test.mjs:session maintenance does not impose a client-side request deadline'
       - 'web/tests/session-maintenance-timeout.test.mjs:transcript diagnosis compares bytes'
       - 'web/tests/session-maintenance.test.mjs:会话体检事件已删除'
       - 'web/tests/session-header-menu.test.mjs:menu props must accept'
