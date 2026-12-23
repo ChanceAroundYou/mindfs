@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"mindfs/server/internal/controlsync/projectref"
 )
 
 // Project Router 1a 的项目身份与映射。
@@ -55,13 +57,8 @@ type RootObservation struct {
 }
 
 // ProjectRef 是交给下游核对的稳定项目引用，带根实例与修订号；它不是访问许可。
-type ProjectRef struct {
-	ProjectID    string `json:"project_id"`
-	NodeID       string `json:"node_id"`
-	RootID       string `json:"root_id"`
-	RootInstance string `json:"root_instance"`
-	Revision     int64  `json:"revision"`
-}
+// 定义在 projectref 子包，这里用类型别名保持既有 API 不变，也让 kanban 可复用同一类型。
+type ProjectRef = projectref.ProjectRef
 
 // BindRequest 是显式把某个根实例关联到已有项目的请求。调用方必须先完成权限审批。
 type BindRequest struct {

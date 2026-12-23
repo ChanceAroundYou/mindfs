@@ -25284,6 +25284,16 @@ groups:
       - server/internal/controlsync/project_map.go
       - server/internal/controlsync/project_map_ops.go
       - server/internal/controlsync/project_map_keys.go
+      # G-WTQ：Project Router 1b 执行归属与断线补传（设备库归属存储、迁移、
+      # 复用 ProjectRef 子包与主控负责人索引）。
+      - server/internal/controlsync/projectref/projectref.go
+      - server/internal/controlsync/project_owner_index.go
+      - server/internal/kanban/schema_project_ownership.go
+      - server/internal/kanban/project_ownership.go
+      - server/internal/kanban/project_ownership_store.go
+      - server/internal/kanban/project_ownership_forward.go
+      - server/internal/kanban/project_ownership_decision.go
+      - server/internal/kanban/project_ownership_stop.go
     tests:
       # 隔离后端不能继承托管会话身份、用户目录和上游凭据。
       - e2e/test_lifecycle_isolation.py
@@ -25339,6 +25349,9 @@ groups:
       - server/internal/kanban/service_recover_runflow_save_test.go
       # G-WTQ：Project Router 1a 项目映射反例与同步回归。
       - server/internal/controlsync/lifecycle_project_map_test.go
+      # G-WTQ：Project Router 1b 执行归属、断线补传、决定版本与负责人索引回归。
+      - server/internal/kanban/lifecycle_project_ownership_test.go
+      - server/internal/controlsync/lifecycle_project_owner_index_test.go
     anchors:
       - 'web/src/components/task/TaskInspectEntries.tsx:"--accent-color": nodeColor'
       - 'web/tests/task-supervision-entry.test.mjs:task inspection inherits the owning node'
@@ -25382,6 +25395,18 @@ groups:
       - 'server/internal/controlsync/project_map_ops.go:func (m *ProjectMap) VerifyRef('
       - 'server/internal/controlsync/domain_projects.go:func (d *ProjectsDomain) Apply('
       - 'server/internal/controlsync/lifecycle_project_map_test.go:func TestLCProjectMap('
+      # G-WTQ：Project Router 1b 锚点——执行归属表、稳定转发/收据、决定版本与负责人索引。
+      - 'server/internal/kanban/schema_project_ownership.go:const schemaProjectOwnershipDDL = `'
+      - 'server/internal/kanban/schema.go:schemaStepProjectOwnership'
+      - 'server/internal/kanban/project_ownership.go:func NewProjectOwnership('
+      - 'server/internal/kanban/project_ownership_forward.go:func (o *ProjectOwnership) FlushProjectForwards('
+      - 'server/internal/kanban/project_ownership_forward.go:func (s *TaskStore) ApplyProjectForward('
+      - 'server/internal/kanban/project_ownership_decision.go:func (o *ProjectOwnership) WriteProjectDecision('
+      - 'server/internal/kanban/project_ownership_stop.go:func (o *ProjectOwnership) RequestProjectStop('
+      - 'server/internal/controlsync/projectref/projectref.go:type ProjectRef struct {'
+      - 'server/internal/controlsync/project_owner_index.go:func NewProjectOwnerIndexAt('
+      - 'server/internal/kanban/lifecycle_project_ownership_test.go:func TestLCProjectOwnership('
+      - 'server/internal/controlsync/lifecycle_project_owner_index_test.go:func TestLCProjectOwnerIndex('
 
   - id: G-WTR
     title: 会话执行所有权、完成提交与跨节点对账

@@ -38,6 +38,8 @@ const (
 	schemaStepMessageQueue  = "010-message-queue"
 	schemaStepPendingAsks   = "011-pending-asks"
 	schemaStepRetireOutbox  = "012-retire-outbox"
+	// Project Router 1b 执行归属存储（只增新表）。
+	schemaStepProjectOwnership = "013-project-ownership"
 )
 
 // schemaStepIDs 是执行顺序的单一来源；测试用它校验账本。
@@ -54,6 +56,7 @@ var schemaStepIDs = []string{
 	schemaStepMessageQueue,
 	schemaStepPendingAsks,
 	schemaStepRetireOutbox,
+	schemaStepProjectOwnership,
 }
 
 // ensureSchemaMigrations 建账本表；migrateSchema 的每个步骤成功后调用 recordSchemaMigration。

@@ -404,6 +404,13 @@ func (s *TaskStore) migrateSchema() error {
 	if err := s.retireOutboxTables(); err != nil {
 		return err
 	}
+	// Project Router 1b 执行归属存储：只增新表，不改既有表；幂等可重跑。
+	if _, err := s.db.Exec(schemaProjectOwnershipDDL); err != nil {
+		return fmt.Errorf("create project ownership tables: %w", err)
+	}
+	if err := recordSchemaMigration(s.db, schemaStepProjectOwnership); err != nil {
+		return err
+	}
 	// 状态收敛迁移放最后：runflow_nodes/runflows 表与 pending_reason 列此时
 	// 都已就绪，且每次启动幂等重跑。实现见 task_store_state_migration.go。
 	// drill 模式（keepLegacyOutbox）跳过：演练的职责是分类报告，不是改写存量。
