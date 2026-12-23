@@ -28,3 +28,14 @@ test("earlier task sessions remain available without any alternatives in the act
   expect(taskSessionCandidates([], data, "current", "")).toEqual([{key:"earlier", name:"Review"}]);
   expect(taskSessionCandidates([{key:"earlier", name:"Review"}], data, "current", "")).toHaveLength(1);
 });
+
+test("node times use local calendar days and tail skips tool and reasoning blocks", async () => {
+  const { sessionTime } = await import("../src/components/task/NodeSessionMenu");
+  const { sessionTail } = await import("../src/services/task/runView");
+  const now = new Date(2026, 0, 1, 10);
+  expect(sessionTime(+now, "zh-CN", now)).toBe("10:00");
+  expect(sessionTime(+new Date(2025, 11, 31), "zh-CN", now)).toBe("昨天");
+  expect(sessionTime(+new Date(2025, 11, 30), "zh-CN", now)).toBe("12/30");
+  expect(sessionTail({ exchanges: [{seq:1, role:"agent"}, {seq:2, role:"tool", content:"tool"}],
+    blocks: {"1":[{seq:1,pos:0,type:"reasoning",text:"hidden"},{seq:1,pos:1,type:"text",text:"result"}]} } as any)).toBe("result");
+});

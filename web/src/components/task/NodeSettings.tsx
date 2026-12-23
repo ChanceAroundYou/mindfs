@@ -14,6 +14,7 @@ type Patch = { prompt: string } | { agent: string; model: string };
 type Settings = {
   agents: AgentStatus[];
   graph?: WorkflowGraph;
+  readTail?: (key: string) => Promise<string>;
   previews?: () => Promise<Record<string, { name: string; text: string; updated_at: string }>>;
   save?: (node: string, patch: Patch) => Promise<void>;
 };
@@ -28,6 +29,7 @@ export function NodeSettings({ id, agent, model, heading, children }: React.Prop
   const editable = node?.kind === "agent" && save;
   const params = node?.params;
   const prompt = String(params?.prompt ?? "");
+  const [expanded, setExpanded] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -67,15 +69,12 @@ export function NodeSettings({ id, agent, model, heading, children }: React.Prop
     </div>
     {children}
     {node?.kind === "agent" && (
-      <details style={{ fontSize: 13, borderTop: "1px solid var(--border-color)" }}>
+      <details onToggle={event => setExpanded(event.currentTarget.open)} style={{ fontSize: 13, borderTop: "1px solid var(--border-color)" }}>
         <summary style={{ cursor: "pointer", paddingTop: 5, minHeight: 30, lineHeight: "28px" }}>
           {t("task.prompt")}
-          {editable && <span style={{ float: "right" }} onClick={e => e.preventDefault()}>
+          {expanded && editable && <span style={{ float: "right" }} onClick={e => e.preventDefault()}>
             {draft === null ? <button type="button" style={pencilStyle(busy)} aria-label={t("common.edit")}
-              disabled={busy} onClick={e => {
-                e.currentTarget.closest("details")!.open = true;
-                setDraft(prompt);
-              }}><PencilIcon /></button> :
+              disabled={busy} onClick={() => setDraft(prompt)}><PencilIcon /></button> :
               <EditActions busy={busy} disabled={draft === prompt} onSave={saveDraft} onCancel={cancel} />}
           </span>}
         </summary>

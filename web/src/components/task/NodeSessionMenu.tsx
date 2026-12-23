@@ -25,6 +25,19 @@ export function sessionChoices(items: Candidate[], previews: Record<string, Prev
   }).sort((a, b) => b.time - a.time);
 }
 
+export function sessionTime(time: number, locale: string, today = new Date()) {
+  const date = new Date(time);
+  if (date.toDateString() === today.toDateString()) {
+    return date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  }
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  if (date.toDateString() === yesterday.toDateString()) {
+    return new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(-1, "day");
+  }
+  return [date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2, "0")).join("/");
+}
+
 const row: React.CSSProperties = {
   border: 0, background: "transparent", display: "flex", alignItems: "center", gap: 8,
   color: "inherit", padding: "8px 10px", fontSize: 13, cursor: "pointer", textAlign: "left",
@@ -42,7 +55,7 @@ export function NodeSessionMenu({ choosing, items, current, busy, onChoose, onNe
   onOpen?: (key: string) => void;
   onBind: (key: string, name: string) => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { previews } = useContext(NodeSettingsContext);
   const [data, setData] = useState<Record<string, Preview>>({});
   const [state, setState] = useState<"loading" | "ready" | "failed">("ready");
@@ -64,7 +77,7 @@ export function NodeSessionMenu({ choosing, items, current, busy, onChoose, onNe
 
   return <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr)", marginLeft: 8,
     background: "color-mix(in srgb, var(--accent-color) 4%, transparent)", borderRadius: 8,
-    border: separator, overflow: "hidden" }}>
+    overflow: "hidden" }}>
     {!choosing ? <>
       <button type="button" disabled={busy} style={row} data-testid="new-node-session" onClick={onNew}>
         <span aria-hidden="true">＋</span>{t("task.runView.newSession")}
@@ -92,7 +105,7 @@ export function NodeSessionMenu({ choosing, items, current, busy, onChoose, onNe
               <span style={{ display: "flex", gap: 6, justifyContent: "space-between", alignItems: "baseline" }}>
                 <span style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</span>
                 {!!time && <time style={{ ...quiet, flexShrink: 0 }} title={new Date(time).toLocaleString()}>
-                  {new Date(time).toLocaleString(undefined, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                  {sessionTime(time, locale)}
                 </time>}
               </span>
               <span style={{ ...quiet, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical",

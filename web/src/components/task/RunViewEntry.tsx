@@ -6,7 +6,7 @@ import { RunGroupView } from "./RunGroupView";
 import { RunTimeline } from "./RunTimeline";
 import { isRunGroupExpanded, runHistoryGroups } from "./runTimelineModel";
 import { NodeSettingsContext } from "./NodeSettings";
-import { fetchRunPreviews, updateNodeSettings, applyRunViewNodeSessionOperation, useRunViewEntry } from "./useRunViewEntry";
+import { fetchSessionTail, fetchRunPreviews, updateNodeSettings, applyRunViewNodeSessionOperation, useRunViewEntry } from "./useRunViewEntry";
 import { useWorkflowRunEditorLauncher } from "./WorkflowRunEditorContext";
 import type { WorkflowNodeSessionOperation } from "../../shared/taskComments";
 
@@ -52,6 +52,7 @@ export function RunViewEntry({
   const [nodeOpsNonce, setNodeOpsNonce] = useState(0);
   const entryRefreshKey = `${refreshKey ?? ""}|${nodeOpsNonce}`;
   const { runId, engineReady, runs, loading, error } = useRunViewEntry(rootId, taskId, nodeId, entryRefreshKey, open);
+  const readTail = React.useCallback((key: string) => fetchSessionTail(rootId, key, nodeId), [rootId, nodeId]);
   const previews = React.useCallback(() => fetchRunPreviews(rootId, taskId, runId, nodeId),
     [rootId, taskId, runId, nodeId]);
   const handleNodeSessionOperation = async (
@@ -137,6 +138,7 @@ export function RunViewEntry({
                 <NodeSettingsContext.Provider value={{
                   agents: agents ?? [],
                   graph: group.run.graph,
+                  readTail: group.run.id === runId ? readTail : undefined,
                   previews: group.run.id === runId ? previews : undefined,
                   save: group.run.id === runId ? async (node, patch) => {
                     await updateNodeSettings(rootId, taskId, nodeId, group.run, node, patch);

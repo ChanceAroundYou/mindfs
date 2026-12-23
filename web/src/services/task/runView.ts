@@ -1,5 +1,7 @@
 import { appURL } from "../net/base";
-import { protectedJSON } from "../net/api";
+import { fetchSessionWindow } from "../session/sessionWindowFetch";
+import type { Session } from "../../shared/sessionTypes";
+import { APIError, protectedJSON } from "../net/api";
 import type {
   NodeRunPayload,
   TaskExecutionEngine,
@@ -151,10 +153,29 @@ export async function updateNodeSettings(rootId: string, taskId: string, source:
   });
 }
 
+export function sessionTail(session?: Session) {
+  for (const entry of [...(session?.exchanges ?? [])].reverse()) {
+    if (!["user", "agent", "assistant"].includes(entry.role || "")) continue;
+    const blocks = session?.blocks?.[String(entry.seq)];
+    const text = blocks?.length ? blocks.filter(b => b.type === "text").map(b => b.text).join(" ") : entry.content;
+    if (text?.trim()) return text.trim().replace(/\s+/g, " ").slice(0, 240);
+  }
+  return "";
+}
+
+export async function fetchSessionTail(root: string, key: string, source?: string) {
+  const result = await fetchSessionWindow(root, key, { latest: 2, nodeId: source, reuseWithinMs: 3000 });
+  return sessionTail(result?.session);
+}
+
 export async function fetchRunPreviews(root: string, task: string, run: string, source?: string) {
   const response = await protectedJSON<{ previews: Record<string, { name: string; text: string; updated_at: string }> }>(
     appURL(`/api/tasks/${encodeURIComponent(task)}/runflow/session-previews`,
       new URLSearchParams({ root_id: root, run_id: run }), source),
-  );
-  return response.previews;
+  ).catch(error => {
+    // Controllers predating batch previews still expose the run's local bindings.
+    if (error instanceof APIError && error.status === 404) return { previews: {} };
+    throw error;
+  });
+  return response?.previews ?? {};
 }
