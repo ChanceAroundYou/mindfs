@@ -111,6 +111,15 @@ export function useSessionChildTree({
     const scopeMatches = !selectedScope ||
       (selectedScope.rootId === scope.rootId && selectedScope.nodeId === scope.nodeId);
     const rows: VisibleSessionRow[] = [];
+    const selectedAncestorKeys = new Set<string>();
+    if (selectedKey && scopeMatches) {
+      const byKey = new Map(items.map((item) => [item.key, item]));
+      let parentKey = String(byKey.get(selectedKey)?.parent_session_key || "").trim();
+      while (parentKey && !selectedAncestorKeys.has(parentKey)) {
+        selectedAncestorKeys.add(parentKey);
+        parentKey = String(byKey.get(parentKey)?.parent_session_key || "").trim();
+      }
+    }
     const append = (item: SessionItem, nested = false, stripNamePrefix?: string) => {
       const children = childrenByParent.get(item.key) || [];
       const key = stateKey(item, scope);
@@ -118,16 +127,15 @@ export function useSessionChildTree({
       const visible = visibleChildSessions(children, mode);
       // 按钮仍只挂在被选中的父会话卡上，位置在会话图标左侧。
       const childToggle =
-        !!selectedKey && scopeMatches && item.key === selectedKey && children.length > 0
+        !!selectedKey && scopeMatches && (item.key === selectedKey || selectedAncestorKeys.has(item.key)) && children.length > 0
           ? {
               mode,
-              nested,
               loading: !!loadingChildren[key],
               childCount: children.length,
               hasMore: !!childrenHasMore[key],
             }
           : undefined;
-      rows.push({ type: "session", session: item, nested, stripNamePrefix, childToggle });
+      rows.push({ type: "session", session: item, nested, stripNamePrefix, childToggle, parentHighlighted: selectedAncestorKeys.has(item.key) });
       visible.forEach((child) => append(child, nested));
       // 只有「全展开」档才可能有下一批；这一行只做分页，不参与收展。
       if (mode === 2 && childrenHasMore[key]) {

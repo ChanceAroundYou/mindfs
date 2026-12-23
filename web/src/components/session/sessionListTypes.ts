@@ -87,6 +87,7 @@ export type VisibleSessionRow =
       nested?: boolean;
       stripNamePrefix?: string;
       childToggle?: ChildTreeToggleState & { loading: boolean };
+      parentHighlighted?: boolean;
     }
   // task-group：按 task_id 分组的容器行，成员紧随其后。默认折叠，只由分组头上的
   // 按钮显式切换；成员被选中不再自动展开。

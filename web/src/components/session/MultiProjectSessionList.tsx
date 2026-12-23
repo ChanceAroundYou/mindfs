@@ -237,7 +237,7 @@ export function MultiProjectSessionList({
                           nested={row.nested}
                           stripNamePrefix={row.stripNamePrefix}
                           selected={session.key === selectedKey && sessionRoot === selectedRootId && String((group as any)._nodeId || "") === String(selectedNodeId || "")}
-                          parentHighlighted={false}
+                          parentHighlighted={row.parentHighlighted}
                           highlightQuery=""
                           syncing={isSessionSyncing({ ...session, root_id: sessionRoot }, syncingSessionKeys)}
                           childToggle={childToggle}

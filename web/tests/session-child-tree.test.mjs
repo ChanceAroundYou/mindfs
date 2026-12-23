@@ -35,13 +35,11 @@ test("reveal follows the selected session's full parent chain and task group, on
   assert.match(hook, /\[taskId\]: true/, "只把当前任务组置为展开");
 });
 
-test("only the selected parent gets a card toggle, and it reports the current mode", () => {
-  assert.match(
-    hook,
-    /scopeMatches && item\.key === selectedKey && children\.length > 0[\s\S]{0,100}\? \{\s*mode,\s*nested,\s*loading: !!loadingChildren\[key\],\s*childCount: children\.length,\s*hasMore: !!childrenHasMore\[key\],\s*\}/,
-    "按钮仍只挂在被选中的父会话卡上，并带当前档位",
-  );
-});
+test("selected child keeps its ancestor toggle and highlight", () => {
+  assert.match(hook, /selectedAncestorKeys = new Set/);
+  assert.match(hook, /selectedAncestorKeys\.has\(item\.key\)/);
+  assert.match(hook, /parentHighlighted: selectedAncestorKeys\.has\(item\.key\)/);
+});;
 
 test("the card toggle cycles all three states through one shared action", () => {
   assert.match(hook, /const cycleChild = async \(\s*parent: SessionItem,\s*toggle: ChildTreeToggleState/, "三态循环复用同一动作");

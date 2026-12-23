@@ -339,7 +339,7 @@ export function SessionList({
                   nested={row.nested}
                   stripNamePrefix={row.stripNamePrefix}
                   selected={session.key === selectedKey}
-                  parentHighlighted={!!selectedParentKey && session.key === selectedParentKey}
+                  parentHighlighted={row.parentHighlighted || (!!selectedParentKey && session.key === selectedParentKey)}
                   highlightQuery={searchResultsMode ? searchQuery : ""}
                   syncing={isSessionSyncing(session, syncingSessionKeys)}
                   childToggle={childToggle}
