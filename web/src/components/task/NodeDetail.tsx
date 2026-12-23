@@ -59,7 +59,7 @@ export function NodeDetail({
   const { t } = useI18n();
   const [menu, setMenu] = useState<"actions" | "sessions" | null>(null);
   const sessions = useContext(RunSessionsContext);
-  const { graph } = useContext(NodeSettingsContext);
+  const { graph, readTail } = useContext(NodeSettingsContext);
   const kind = graph?.nodes.find(n => n.id === node.id)?.kind;
   const [sessionBusy, setSessionBusy] = useState(false);
   const [sessionError, setSessionError] = useState("");
@@ -67,6 +67,16 @@ export function NodeDetail({
   const statusHintKey = NODE_STATUS_HINT_KEYS[status];
   const runs = nodeRuns.filter((row) => row.graph_node_id === node.id);
   const { current, history } = nodeSessionSplit(nodeRuns, node.id);
+  const [tail, setTail] = useState<{ key: string; text: string }>();
+  const updated = current ? sessions[current]?.updated_at : undefined;
+  React.useEffect(() => {
+    if (!current || !readTail) return;
+    let active = true;
+    readTail(current).then(text => {
+      if (active) setTail({ key: current, text });
+    });
+    return () => { active = false; };
+  }, [current, updated, readTail]);
   const choices = new Map<string, { key: string; name: string; time?: string }>();
   if (menu === "sessions") {
     for (const id of new Set(nodeRuns.map(row => row.graph_node_id))) {
@@ -137,15 +147,21 @@ export function NodeDetail({
               disabled={!onOpenSession} onClick={() => onOpenSession?.(current)}>
               <SessionTypeIcon type="task" agent={latest?.agent || ""} />
             </button>
-            <span style={{ fontSize: 13, fontWeight: 600, lineHeight: "20px", paddingBlock: 3, overflowWrap: "anywhere" }}>
-              {sessions[current]?.name || t("task.runView.currentSession")}
-            </span>
+            <div style={{ minWidth: 0, paddingTop: 3 }}>
+              <div style={{ fontSize: 13, fontWeight: 600, lineHeight: "20px", overflowWrap: "anywhere" }}>
+                {sessions[current]?.name || t("task.runView.currentSession")}
+              </div>
+              {tail?.key === current && tail.text && (
+                <div style={{ color: "var(--text-secondary)", marginTop: 2, fontSize: 12, lineHeight: 1.5,
+                  overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{tail.text}</div>
+              )}
+            </div>
           </div>
         )}
         <div style={sessionControlRowStyle}>
           {onSessionOperation && (!kind || kind === "agent") && <>
             <button type="button" data-testid="unbind-node-session" disabled={!current || sessionBusy}
-              style={{ ...sessionActionButtonStyle, opacity: current ? 1 : 0.4 }}
+              style={{ ...sessionActionButtonStyle, color: "var(--text-secondary)", opacity: current ? 1 : 0.4 }}
               onClick={() => void runSessionOperation("unbind")}>{t("task.runView.unbindSession")}</button>
             <button type="button" data-testid="bind-node-session" aria-expanded={!!menu}
               disabled={sessionBusy || !latest} style={sessionActionButtonStyle}
@@ -212,15 +228,14 @@ const detailTitleStyle: React.CSSProperties = {
 const sessionControlRowStyle: React.CSSProperties = {
   display: "flex",
   alignItems: "center",
-  gap: 4,
+  gap: 18,
   flexWrap: "wrap",
 };
 
 const sessionActionButtonStyle: React.CSSProperties = {
-  border: "1px solid var(--border-color)",
+  border: 0,
   background: "transparent",
-  borderRadius: 6,
-  padding: "6px 9px",
+  padding: "7px 0",
   fontSize: 12,
   cursor: "pointer",
   color: "var(--accent-color)",
