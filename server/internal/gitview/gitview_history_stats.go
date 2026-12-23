@@ -234,11 +234,11 @@ func (r repoContext) markRemoteHistoryItems(ctx context.Context, items []History
 }
 
 func (r repoContext) remoteHistoryHead(ctx context.Context) string {
-	upstream, err := runGit(ctx, r.repoRoot, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+	upstreamBytes, err := runGitQuiet(ctx, r.repoRoot, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
 	if err != nil {
 		return ""
 	}
-	upstream = strings.TrimSpace(upstream)
+	upstream := strings.TrimSpace(string(upstreamBytes))
 	if upstream == "" {
 		return ""
 	}
