@@ -128,7 +128,7 @@ test("node detail separates the current session from earlier sessions", () => {
   assert.doesNotMatch(html, /当前输出|旧输出|node-detail-output|unbind-node-session/);
   assert.match(html, /node-session-history.*aria-expanded="false"/);
   assert.doesNotMatch(html, /new-node-session/);
-  assert.match(html, /bind-node-session" aria-expanded="false"/);
+  assert.match(html, /bind-node-session" aria-expanded="false"[^>]*color:var\(--text-color\)/);
 });
 
 test("node detail hides empty history", () => {

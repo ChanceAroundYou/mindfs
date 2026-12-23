@@ -60,16 +60,17 @@ export function NodeDetail({
   React.useEffect(() => {
     if (!menu) return;
     const dismiss = (event: Event) => {
-      if (!binding.current?.contains(event.target as Node)) setMenu(null);
+      // The grid fills the card. Only its actual controls keep the menu open.
+      const control = event.target instanceof Element ? event.target.closest("button") : null;
+      if (!control || !binding.current?.contains(control)) setMenu(null);
     };
     const escape = (event: KeyboardEvent) => {
       if (event.key === "Escape") setMenu(null);
     };
-    document.addEventListener("pointerdown", dismiss, true);
+    // Wait for click so collapsing the panel cannot move the intended target before pointerup.
     document.addEventListener("click", dismiss, true);
     document.addEventListener("keydown", escape);
     return () => {
-      document.removeEventListener("pointerdown", dismiss, true);
       document.removeEventListener("click", dismiss, true);
       document.removeEventListener("keydown", escape);
     };
@@ -141,7 +142,7 @@ export function NodeDetail({
             <button type="button" data-testid="bind-node-session" aria-expanded={!!menu}
               disabled={sessionBusy || !latest} style={{
                 ...sessionActionButtonStyle,
-                background: menu ? "color-mix(in srgb, var(--accent-color) 14%, transparent)" : "transparent",
+                background: menu ? "color-mix(in srgb, var(--accent-color) 10%, transparent)" : "transparent",
               }}
               onClick={() => setMenu(menu ? null : "actions")}>
               {t(current ? "task.runView.changeBinding" : "task.runView.bindSession")}
@@ -248,7 +249,8 @@ const sessionActionButtonStyle: React.CSSProperties = {
   padding: "5px 10px",
   fontSize: 12,
   cursor: "pointer",
-  color: "var(--accent-color)",
+  color: "var(--text-color)",
+  fontWeight: 600,
 };
 
 const statusLabelStyle: React.CSSProperties = {
