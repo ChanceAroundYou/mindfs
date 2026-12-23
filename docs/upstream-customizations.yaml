@@ -25279,6 +25279,11 @@ groups:
       - web/tests/task-message-composer.test.mjs
       - server/internal/kanban/test_fixture_sweep_test.go
       - server/internal/testutil/kanbansweep_test.go
+      # G-WTQ：Project Router 1a 项目身份与映射域（controlsync 新增）。
+      - server/internal/controlsync/domain_projects.go
+      - server/internal/controlsync/project_map.go
+      - server/internal/controlsync/project_map_ops.go
+      - server/internal/controlsync/project_map_keys.go
     tests:
       # 隔离后端不能继承托管会话身份、用户目录和上游凭据。
       - e2e/test_lifecycle_isolation.py
@@ -25332,6 +25337,8 @@ groups:
       # 旧库 Activity 遗留卡崩溃恢复）。
       - server/internal/kanban/pending_ask_workflow_gate_test.go
       - server/internal/kanban/service_recover_runflow_save_test.go
+      # G-WTQ：Project Router 1a 项目映射反例与同步回归。
+      - server/internal/controlsync/lifecycle_project_map_test.go
     anchors:
       - 'web/src/components/task/TaskInspectEntries.tsx:"--accent-color": nodeColor'
       - 'web/tests/task-supervision-entry.test.mjs:task inspection inherits the owning node'
@@ -25368,6 +25375,13 @@ groups:
       - 'server/internal/testutil/kanbantemplate.go:func sweepStaleTestFixtureDirs('
       - 'server/internal/kanban/service_test.go:func setupTestDBTemplateAt('
       - 'server/internal/kanban/test_fixture_sweep_test.go:func sweepStaleTestFixtureDirs('
+      # G-WTQ：Project Router 1a 锚点——稳定项目身份、显式关联、根实例/版本核对。
+      - 'server/internal/controlsync/project_map.go:// Project Router 1a 的项目身份与映射。'
+      - 'server/internal/controlsync/project_map_ops.go:func (m *ProjectMap) RegisterRoot('
+      - 'server/internal/controlsync/project_map_ops.go:func (m *ProjectMap) Bind('
+      - 'server/internal/controlsync/project_map_ops.go:func (m *ProjectMap) VerifyRef('
+      - 'server/internal/controlsync/domain_projects.go:func (d *ProjectsDomain) Apply('
+      - 'server/internal/controlsync/lifecycle_project_map_test.go:func TestLCProjectMap('
 
   - id: G-WTR
     title: 会话执行所有权、完成提交与跨节点对账

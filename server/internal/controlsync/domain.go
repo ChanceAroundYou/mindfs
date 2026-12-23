@@ -22,6 +22,7 @@ const (
 	DomainPins              = "pins"
 	DomainWorkflows         = "workflows"
 	DomainControllerBinding = "controller_binding"
+	DomainProjects          = "projects"
 )
 
 // Domain 把一个控制面存储翻译成记录流。
