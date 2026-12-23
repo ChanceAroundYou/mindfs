@@ -1,3 +1,4 @@
+import { TREE_ARROW_WIDTH } from "./sessionListShared";
 import { ChevronIcon } from "../common/ChevronIcon";
 import React from "react";
 import { useI18n } from "../../i18n/index";
@@ -93,8 +94,8 @@ export function TaskSessionGroupHeader({
           minWidth: 0,
           display: "flex",
           alignItems: "center",
-          gap: "6px",
-          padding: "7px 4px 7px 2px",
+          gap: 0,
+          padding: "7px 4px 7px 0",
           border: "none",
           background: "transparent",
           borderRadius: "8px",
@@ -102,12 +103,18 @@ export function TaskSessionGroupHeader({
           textAlign: "left" as const,
         }}
       >
-        <ChevronIcon open={expanded} color="var(--text-secondary)" />
+        {expanded && (
+          <span style={{ display: "inline-flex", justifyContent: "center", flexShrink: 0, width: TREE_ARROW_WIDTH }}>
+            <ChevronIcon open={expanded} color="var(--text-secondary)" />
+          </span>
+        )}
         <span
           style={{
             // 20px 图标位 / 18px 图形：会话行是 18px 位 / 16px 图形（外加 10px 的
             // agent 角标），分组图标略大一号才不会看着「比普通对话的圆小一圈」。
             width: "20px",
+            marginLeft: 2,
+            marginRight: 5,
             height: "20px",
             flexShrink: 0,
             display: "inline-flex",

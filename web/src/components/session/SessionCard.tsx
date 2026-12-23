@@ -17,7 +17,7 @@ import { useSessionCard } from "./useSessionCard";
 import { taskSessionMemberLabel } from "./sessionTaskGroups";
 import { SessionCardIcon } from "./SessionCardIcon";
 import { SessionCardOverflowMenu } from "./SessionCardOverflowMenu";
-import { ChildTreeChevronIcon } from "./sessionListShared";
+import { ChildTreeChevronIcon, TREE_ARROW_WIDTH } from "./sessionListShared";
 import {
   SessionCardTopBadges,
   TOP_BADGE_LIFT_PX,
@@ -121,10 +121,8 @@ function SessionCard({
         // 徽标留白已在内盒常驻占好，不再靠负外边距临时上拓。
         background: rowBackground,
         transition: "background 0.15s ease",
-        // 子代理的折角回到名字前：保留原有 10px 子层级缩进，和普通会话图标位一起布局。
-        // 子代理与任务分组内的会话共用同一级缩进：前者本来就是子层级，后者是
-        // 分组头的从属行（2026-11-20 方案 A）。
-        paddingLeft: isSubagent || nested ? "10px" : 0,
+        // 箭头与子行缩进共用一列，嵌套行自身有箭头时只占一次。
+        paddingLeft: !childToggle && (isSubagent || nested) ? TREE_ARROW_WIDTH : 0,
       }}
     >
       {childToggle && onToggleChildTree ? (
@@ -140,9 +138,8 @@ function SessionCard({
           }}
           style={{
             flexShrink: 0,
-            width: "20px",
+            width: TREE_ARROW_WIDTH,
             height: "24px",
-            marginRight: "2px",
             border: "none",
             borderRadius: "6px",
             padding: 0,
@@ -171,7 +168,7 @@ function SessionCard({
           minWidth: 0,
           display: "flex",
           alignItems: "center",
-          gap: isSubagent || nested ? "3px" : "6px",
+          gap: "6px",
           transition: "all 0.15s ease",
           position: "relative",
         }}

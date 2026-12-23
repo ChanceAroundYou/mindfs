@@ -162,7 +162,7 @@ export function useMultiProjectSessionList({
     return `${scopeKey(nodeId, rootId)}:${session.key}`;
   };
   const childTree = useSessionChildTree({
-    sessions: groups.flatMap((group) => group.sessions),
+    sessions: groups.find((group) => groupScopeKey(group) === scopeKey(selectedNodeId, selectedRootId))?.sessions || [],
     selectedKey,
     selectedScope: { rootId: selectedRootId, nodeId: selectedNodeId },
     stateKey: (session, scope) => childStateKey(session, scope.rootId, scope.nodeId),
@@ -181,12 +181,24 @@ export function useMultiProjectSessionList({
   const cycleChild = (parent: SessionItem, toggle: ChildTreeToggleState, rootId: string, nodeId = "") =>
     childTree.cycleChild(parent, toggle, { rootId, nodeId });
 
-  const groupDefaultExpanded = (_group: ProjectSessionGroup) => !defaultProjectCollapsed;
+  const selectedProject = scopeKey(selectedNodeId, selectedRootId);
+  useEffect(() => {
+    if (!defaultProjectCollapsed && selectedKey && selectedRootId) {
+      setExpandedProjects({ [selectedProject]: true });
+    }
+  }, [defaultProjectCollapsed, selectedKey, selectedProject, selectedRootId]);
+
+  // 旧版可能存了多个展开项。只恢复一个可见项目。
+  const openProject = orderedGroups.find((group) => expandedProjects[groupScopeKey(group)]);
+  const groupDefaultExpanded = (group: ProjectSessionGroup) => !defaultProjectCollapsed &&
+    !Object.keys(expandedProjects).length && group === orderedGroups[0];
+  const isProjectExpanded = (group: ProjectSessionGroup) =>
+    openProject ? group === openProject : groupDefaultExpanded(group);
 
   const handleProjectHeaderToggle = (group: ProjectSessionGroup) => {
     const key = groupScopeKey(group);
-    const expanded = expandedProjects[key] ?? groupDefaultExpanded(group);
-    setExpandedProjects((prev) => ({ ...prev, [key]: !expanded }));
+    childTree.collapseTree();
+    setExpandedProjects({ [key]: !isProjectExpanded(group) });
   };
 
   return {
@@ -197,8 +209,7 @@ export function useMultiProjectSessionList({
     sessionByKey,
     togglePinnedProject,
     handleProjectHeaderToggle,
-    expandedProjects,
-    groupDefaultExpanded,
+    isProjectExpanded,
     groupScopeKey,
     buildRows,
     toggleTaskGroup,

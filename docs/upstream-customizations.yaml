@@ -18092,6 +18092,7 @@ groups:
       G-TJ 改为切换选中时一次性展开所在层级，数据刷新与手动折叠不再被覆盖。
       2026-11-30：切换选中会话后，旧行残留一层淡淡的 hover 底色，要重新 hover 并移开才消失。
     why: |
+      2026-12-23：项目、任务组和子树仅展开一条路径。组收起时隐藏箭头，展开后父子图标同列。
       用户明确要求「默认全收」是无条件的第一档，运行中链、任务组成员身份与列表刷新
       都不改写它；G-TJ 只在选中会话变化时一次性展开当前所在层级，收展仍只保留一个按钮，
       点击按全收 → 最新 3 个 → 全展开循环。
@@ -18113,6 +18114,7 @@ groups:
       - web/src/components/session/MultiProjectSessionList.tsx
       - web/src/components/session/SessionCard.tsx
       - web/src/components/session/SessionList.tsx
+      - web/src/components/session/TaskSessionGroupHeader.tsx
       - web/src/components/session/sessionChildTreeMode.ts
       - web/src/components/session/sessionListShared.tsx
       - web/src/components/session/sessionListTypes.ts

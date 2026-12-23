@@ -46,6 +46,7 @@ export function useSessionChildTree({
   if (selectionRef.current !== selectionId) {
     selectionRef.current = selectionId;
     appliedRevealRef.current = "";
+    setExpandedTaskGroups({});
     if (Object.keys(expandedChildren).length) setExpandedChildren({});
   }
 
@@ -77,7 +78,7 @@ export function useSessionChildTree({
       seen.add(parentKey);
       parentKey = String(parent.parent_session_key || "").trim();
     }
-    const taskId = String(selected.task_id || "").trim();
+    const taskId = String(ancestors[ancestors.length - 1]?.task_id || selected.task_id || "").trim();
     if (!ancestors.length && !taskId) return;
 
     setExpandedChildren((prev) => {
@@ -85,7 +86,7 @@ export function useSessionChildTree({
       for (const parent of ancestors) next[stateKey(parent, scope)] = 2;
       return next;
     });
-    if (taskId) setExpandedTaskGroups((prev) => ({ ...prev, [taskId]: true }));
+    if (taskId) setExpandedTaskGroups({ [taskId]: true });
   }, [sessions, selectedKey, selectionId, selectedScope?.rootId, selectedScope?.nodeId, stateKey]);
 
   const buildRows = (items: SessionItem[], scope: Scope = {}): VisibleSessionRow[] => {
@@ -115,11 +116,12 @@ export function useSessionChildTree({
       const key = stateKey(item, scope);
       const mode = childTreeMode(expandedChildren, key);
       const visible = visibleChildSessions(children, mode);
-      // 按钮仍只挂在被选中的父会话卡上，位置在灯/时间左侧。
+      // 按钮仍只挂在被选中的父会话卡上，位置在会话图标左侧。
       const childToggle =
         !!selectedKey && scopeMatches && item.key === selectedKey && children.length > 0
           ? {
               mode,
+              nested,
               loading: !!loadingChildren[key],
               childCount: children.length,
               hasMore: !!childrenHasMore[key],
@@ -157,8 +159,15 @@ export function useSessionChildTree({
     return rows;
   };
 
+  const collapseTree = () => {
+    appliedRevealRef.current = selectionId;
+    setExpandedChildren({});
+    setExpandedTaskGroups({});
+  };
+
   const toggleTaskGroup = (taskId: string) => {
-    setExpandedTaskGroups((prev) => ({ ...prev, [taskId]: !prev[taskId] }));
+    collapseTree();
+    if (!expandedTaskGroups[taskId]) setExpandedTaskGroups({ [taskId]: true });
   };
 
   const loadChildren = async (parent: SessionItem, scope: Scope = {}, beforeTime?: string) => {
@@ -183,6 +192,8 @@ export function useSessionChildTree({
   ) => {
     const key = stateKey(parent, scope);
     const next = nextChildMode(toggle.mode, toggle.childCount, toggle.hasMore);
+    // 组内父会话保留所在组，独立父会话收起旁边的任务组。
+    if (!toggle.nested) setExpandedTaskGroups({});
     setExpandedChildren((prev) => ({ ...prev, [key]: next }));
     if (toggle.mode === 0 && next === 1) await loadChildren(parent, scope);
   };
@@ -197,5 +208,5 @@ export function useSessionChildTree({
     await loadChildren(row.parent, scope, oldestChild?.updated_at);
   };
 
-  return { buildRows, cycleChild, loadMoreChildren, toggleTaskGroup, expandedChildren, expandedTaskGroups, loadingChildren, childrenHasMore, stateKey, setExpandedChildren };
+  return { collapseTree, buildRows, cycleChild, loadMoreChildren, toggleTaskGroup, expandedChildren, expandedTaskGroups, loadingChildren, childrenHasMore, stateKey, setExpandedChildren };
 }

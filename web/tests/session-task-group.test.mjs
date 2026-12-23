@@ -234,7 +234,10 @@ test("两条侧栏都渲染分组头，并把 nested 交给会话卡", () => {
 test("nested 只借缩进，不改子会话语义", () => {
   const card = read("components/session/SessionCard.tsx");
   const hook = read("components/session/useSessionCard.ts");
-  assert.match(card, /paddingLeft: isSubagent \|\| nested \? "10px" : 0/, "grouped rows share the subagent indent");
+  assert.ok(card.includes("!childToggle && (isSubagent || nested) ? TREE_ARROW_WIDTH : 0"));
+  assert.ok(card.includes("width: TREE_ARROW_WIDTH"));
+  const header = read("components/session/TaskSessionGroupHeader.tsx");
+  assert.match(header, /expanded && \([\s\S]*?<ChevronIcon/);
   assert.match(hook, /const isSubagent = !!session\.parent_session_key/, "isSubagent still derives only from the parent key");
   assert.doesNotMatch(hook, /nested/, "nested must not leak into the subagent flag");
 });

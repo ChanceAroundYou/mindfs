@@ -11,6 +11,7 @@
 export type ChildTreeMode = 0 | 1 | 2;
 export type ChildExpansionMap = Record<string, ChildTreeMode>;
 export type ChildTreeToggleState = {
+  nested?: boolean;
   mode: ChildTreeMode;
   childCount: number;
   hasMore: boolean;

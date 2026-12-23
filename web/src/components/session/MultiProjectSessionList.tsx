@@ -58,8 +58,7 @@ export function MultiProjectSessionList({
     sessionByKey,
     togglePinnedProject,
     handleProjectHeaderToggle,
-    expandedProjects,
-    groupDefaultExpanded,
+    isProjectExpanded,
     groupScopeKey,
     buildRows,
     toggleTaskGroup,
@@ -131,7 +130,7 @@ export function MultiProjectSessionList({
             {orderedGroups.map((group) => {
               const groupNodeId = String((group as any)?._nodeId || "").trim();
               const groupKey = groupScopeKey(group);
-              const expanded = expandedProjects[groupKey] ?? groupDefaultExpanded(group);
+              const expanded = isProjectExpanded(group);
               const pinned = !!pinnedProjects[groupKey];
               const projectNodeColor = String((group as any)._nodeColor || resolveGroupColor(group as any, {}, nodes as any) || PALETTE[0]);
               const sessions = expanded ? group.sessions : [];

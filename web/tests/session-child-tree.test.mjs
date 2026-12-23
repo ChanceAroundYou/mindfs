@@ -38,7 +38,7 @@ test("reveal follows the selected session's full parent chain and task group, on
 test("only the selected parent gets a card toggle, and it reports the current mode", () => {
   assert.match(
     hook,
-    /scopeMatches && item\.key === selectedKey && children\.length > 0[\s\S]{0,100}\? \{\s*mode,\s*loading: !!loadingChildren\[key\],\s*childCount: children\.length,\s*hasMore: !!childrenHasMore\[key\],\s*\}/,
+    /scopeMatches && item\.key === selectedKey && children\.length > 0[\s\S]{0,100}\? \{\s*mode,\s*nested,\s*loading: !!loadingChildren\[key\],\s*childCount: children\.length,\s*hasMore: !!childrenHasMore\[key\],\s*\}/,
     "按钮仍只挂在被选中的父会话卡上，并带当前档位",
   );
 });
@@ -62,4 +62,11 @@ test("both sidebar paths delegate child trees to the shared hook", () => {
   assert.match(single, /useSessionChildTree\(/);
   assert.match(multi, /useSessionChildTree\(/);
   assert.match(multi, /selectedScope: \{ rootId: selectedRootId, nodeId: selectedNodeId \}/, "multi-project selection remains node-scoped");
+});
+
+test("项目和任务组切换清空旧路径，组内展开保留祖先", () => {
+  const projects = read("components/session/useMultiProjectSessionList.ts");
+  assert.match(projects, /childTree\.collapseTree\(\);\s*setExpandedProjects\(\{ \[key\]: !isProjectExpanded\(group\) \}\)/);
+  assert.match(hook, /collapseTree\(\);\s*if \(!expandedTaskGroups\[taskId\]\) setExpandedTaskGroups\(\{ \[taskId\]: true \}\)/);
+  assert.ok(hook.includes("if (!toggle.nested) setExpandedTaskGroups({})"));
 });
