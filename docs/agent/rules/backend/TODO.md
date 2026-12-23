@@ -106,7 +106,7 @@ api / api/usecase 批次（传输守卫、节点接管、会话开关提示、Se
 - [ ] `server/internal/agent/probe_run.go`（333，B2 已拆一轮）— 探测执行：可按 configured / installed 两条线拆。
 - [ ] `server/internal/agent/proxy/live_compact_wire_test.go`（336）— Phase A 的解析/哈希测试；可按「解析与配对」「drift 哈希」两条线拆。
 - [ ] `server/internal/agent/proxy/live_compact_proxy_test.go`（454）— 代理层集成测试；可按「模式与透传」「队列/并发」两条线拆。
-- [ ] `server/internal/agent/proxy/proxy.go`（478）— 会话代理主体；同一批改动里顺带时，可按「路由/handler」与「会话注册」拆。
+- [ ] `server/internal/agent/proxy/proxy.go`（458）— 已拆出会话状态。下次修改时将压缩信号处理与请求转发分开。
 - [x] `server/internal/agent/probe_status_query.go`（232 行，已达标）
 - [x] `server/internal/api/agent_api_provider_files.go` — JSON family (read/writeJSONObject + normalize* + ensureJSONObject) 拆出 `agent_api_provider_json.go`；YAML/env/model/URL/managed-block 留原文件。
 - [ ] `server/internal/api/usecase/git_worktree.go` — worktree 生命周期（建/删/收尾）。
@@ -144,7 +144,7 @@ api / api/usecase 批次（传输守卫、节点接管、会话开关提示、Se
 
 - [ ] `server/internal/api/http_workflows_test.go`（499）
 - [ ] `server/internal/channels/feishu/intake_store.go`（341）— 去重账本与活跃目标共用一个 JSON 文件与同一把锁；下次动它时按「去重」（Seen/Claim/Record/SetStatus）与「活跃目标」（Set/Active/Clear ActiveTarget）两组拆，`saveLocked`/`pruneLocked` 留其中一处由另一文件调用。
-- [ ] `server/internal/agent/fold/engine.go`（496）
+- [ ] `server/internal/agent/fold/engine.go`（473）— 已拆出折叠结果结构。下次修改时将候选提交与归档校验拆分。
 - [ ] `server/internal/kanban/service.go`（496）
 - [ ] `server/internal/kanban/router_coordinate_recovery_test.go`（491）
 - [ ] `server/internal/kanban/workflow_recovery.go`（485）
@@ -227,7 +227,7 @@ api / api/usecase 批次（传输守卫、节点接管、会话开关提示、Se
 - [ ] `server/internal/api/ws_test.go`（341）
 - [ ] `server/internal/agent/claude/importer_transcript_test.go`（339）
 - [ ] `server/internal/kanban/workflow_validate.go`（337）
-- [ ] `server/internal/agent/proxy/live_compact_fold_request.go`（336）
+- [ ] `server/internal/agent/proxy/live_compact_fold_request.go`（317）— 已拆出会话快照与估算校准。下次修改时将归档引用收集独立。
 - [ ] `server/internal/agent/pool_open.go`（334）
 - [ ] `server/internal/api/usecase/candidates_file_skill.go`（334）
 - [ ] `server/internal/api/usecase/session_lifecycle_test.go`（334）

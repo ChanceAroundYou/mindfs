@@ -9823,8 +9823,8 @@ groups:
       - 'server/internal/agent/proxy/live_compact.go:would_fold_tokens=%d'
       - 'server/cmd/mindfs-server/main.go:liveCompactRailTokens := 0'
       - 'server/internal/agent/fold/commits.go:type Commits struct {'
-      - 'server/internal/agent/proxy/live_compact_fold_request.go:func (s *Server) noteActualContext(token string, totals usageTotals)'
-      - 'server/internal/agent/proxy/live_compact_fold_request.go:func (s *Server) sessionCalibration(token string) (actual, forwardEst int)'
+      - 'server/internal/agent/proxy/live_compact_calibration.go:func (s *Server) noteActualContext(token string, totals usageTotals)'
+      - 'server/internal/agent/proxy/live_compact_calibration.go:func (s *Server) sessionCalibration(token string) (actual, forwardEst int)'
       - 'server/internal/agent/fold/config.go:c.MaxFoldBytes = 262144'
       - 'server/internal/agent/fold/commits.go:keys map[PointerCacheKey]struct{}'
       - 'server/internal/agent/fold/config.go:c.RailTokens = 100000'
@@ -13339,13 +13339,13 @@ groups:
       - 'server/internal/agent/fold/types.go:UsageMissingNoUsageBlock = "no_usage_block"'
       - 'server/internal/agent/fold/plan.go:UnaccountedBytes int'
       - 'server/internal/agent/fold/plan.go:stats.UnaccountedBytes = stats.BodyBytes - stats.ResultBytes'
-      - 'server/internal/agent/proxy/proxy.go:pendingForwardEst int'
-      - 'server/internal/agent/proxy/proxy.go:calibrationReset bool'
+      - 'server/internal/agent/proxy/session_state.go:pendingForwardEst int'
+      - 'server/internal/agent/proxy/session_state.go:calibrationReset bool'
       - 'server/internal/agent/proxy/thread.go:st.calibrationReset = true'
-      - 'server/internal/agent/proxy/live_compact_fold_request.go:owner.pendingForwardEst = est'
-      - 'server/internal/agent/proxy/live_compact_fold_request.go:func (st *sessionState) auxiliarySample() bool {'
-      - 'server/internal/agent/proxy/live_compact_fold_request.go:if !st.auxiliarySample() {'
-      - 'server/internal/agent/proxy/live_compact_fold_request.go:st.calibrationReset = false'
+      - 'server/internal/agent/proxy/live_compact_calibration.go:owner.pendingForwardEst = est'
+      - 'server/internal/agent/proxy/live_compact_calibration.go:func (st *sessionState) auxiliarySample() bool {'
+      - 'server/internal/agent/proxy/live_compact_calibration.go:if !st.auxiliarySample() {'
+      - 'server/internal/agent/proxy/live_compact_calibration.go:st.calibrationReset = false'
       - 'server/internal/agent/proxy/provider_route.go:fold.UsageMissingUpstreamUnreachable,'
       - 'server/internal/agent/proxy/provider_route.go:usage.MissingReason = missingReason'
       - 'server/internal/agent/proxy/live_compact_ledger.go:UsageMissingReason:             usage.MissingReason,'
@@ -25471,7 +25471,7 @@ groups:
       - 'server/internal/agent/fold/policy.go:func DecidePolicy(cfg Config, in PolicyInput) (Budget, Decision) {'
       - 'server/internal/agent/fold/policy.go:func (b *BatchState) ReplacePending(active map[PointerCacheKey]int) (net, count int) {'
       - 'server/internal/agent/fold/engine_render.go:func (e *Engine) probeNet(body []byte, candidate Candidate) (int, bool) {'
-      - 'server/internal/agent/proxy/live_compact_fold_request.go:func (s *Server) noteActualContextWithReason(token string, totals usageTotals, missingReason string) {'
+      - 'server/internal/agent/proxy/live_compact_calibration.go:func (s *Server) noteActualContextWithReason(token string, totals usageTotals, missingReason string) {'
       - 'server/internal/agent/proxy/live_compact_usage_tracking.go:func (s *Server) recordProxyResponseUsage('
       - 'server/internal/agent/proxy/live_compact_phase1_test.go:func TestPhase1ProxyMessagesAccumulationIntervalAndLedger(t *testing.T) {'
       - 'server/internal/agent/fold/offline_compare_test.go:func TestOfflinePolicyComparison(t *testing.T) {'
@@ -25591,6 +25591,8 @@ groups:
     symptom: "同一会话的并发请求不再触发 BatchState/ReplacePending/NoteNewCommit 数据竞争，并发回读统计快照不再共享失败原因 map，压缩信号或会话重注册后的旧决策不会回写新代次状态。"
     why: "MindFS 在同一 token/thread/对话下会并发转发请求并共享批次累积、提交集合与首次转发状态；必须按会话串行化决策和状态提交、隔离跨会话锁、在锁内校验代次与注册身份并深拷贝诊断快照，才能避免竞态崩溃、错记批次计数或旧请求污染新会话。"
     files:
+      - server/internal/agent/proxy/live_compact_session_snapshot.go
+      - server/internal/agent/proxy/session_state.go
       - server/internal/agent/fold/adapter.go
       - server/internal/agent/fold/first_forward_state.go
       - server/internal/agent/proxy/proxy.go
@@ -25604,10 +25606,10 @@ groups:
     tests:
       - server/internal/agent/proxy/live_compact_concurrency_test.go
     anchors:
-      - 'server/internal/agent/proxy/proxy.go:foldMu sync.Mutex'
+      - 'server/internal/agent/proxy/session_state.go:foldMu sync.Mutex'
       - 'server/internal/agent/proxy/proxy.go:func (s *Server) handleCompactSignal('
-      - 'server/internal/agent/proxy/live_compact_fold_request.go:func (s *Server) lockFoldSession('
-      - 'server/internal/agent/proxy/live_compact_fold_request.go:func (s *Server) applyFoldSessionFor('
+      - 'server/internal/agent/proxy/live_compact_session_snapshot.go:func (s *Server) lockFoldSession('
+      - 'server/internal/agent/proxy/live_compact_session_snapshot.go:func (s *Server) applyFoldSessionFor('
       - 'server/internal/agent/fold/adapter.go:Generation uint64'
       - 'server/internal/agent/fold/first_forward_state.go:func (s FirstForwardReadStats) Clone() FirstForwardReadStats {'
       - 'server/internal/agent/proxy/live_compact_concurrency_test.go:func TestLiveCompactConcurrentSameSessionRace('
@@ -25646,6 +25648,7 @@ groups:
     symptom: "普通热缓存的最终提交组合必须达到净节省下限，归档或渲染失败降额时整批延后而不提交小额；触发与回落目标采用滞回；客户端或配置窗口优先于适配器默认；含图像等非文本块时不再按原始字节线性放大缓存前缀，而是标明估算缺失；预览与执行使用同一策略和估算。"
     why: "按字节位置线性估算会被 base64 图像或非文本载荷放大，导致误判缓存破坏代价；只按候选初始净节省检查又会在归档失败后提交低于门槛的小额批次。必须按消息块分布与粘性替换估算、不可靠时报告缺失，并把净节省复核放到最终可提交组合上，同时保持冷缓存、超大块与窗口紧急保护。"
     files:
+      - server/internal/agent/fold/outcome.go
       - server/internal/agent/fold/types.go
       - server/internal/agent/fold/adapter.go
       - server/internal/agent/fold/config.go
@@ -25684,6 +25687,7 @@ groups:
     symptom: "配置文件和启动参数可独立开关首次精简并调整窗口/阈值，含逐 harness 覆盖且显式 CLI 优先；账本区分未精简分母、线体净节省、非缓存输入与改写后可归因的缓存增量重建并兼容旧账本；接口与工具回读信号按逻辑归档范围去重并持久化，只记元数据，明确估算与实测，保留原文与敏感值。"
     why: "首次精简策略需要可按节点/配置调节，且诊断必须能区分请求改写前后的真实线体节省、未缓存输入与缓存重建归因；否则容易把估算当实测、把重复回读计成多次、把旧账本误算成新样本，或在日志泄漏原文/命令/路径。合上游时丢失会导致配置入口失效、观测口径失真或回读去重/隐私保护退化。"
     files:
+      - server/internal/agent/proxy/live_compact_calibration.go
       - cli/cmd/mindfs.go
       - cli/cmd/startup.go
       - cli/cmd/startup_apply.go
