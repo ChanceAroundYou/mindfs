@@ -1066,6 +1066,7 @@ groups:
       - scripts/
       - .claude/skills/
     tests:
+      - scripts/test-controller-service.sh
       - web/tests/deploy-prefix.test.mjs
       # 部署脚本本身的约定（shell 里，没有编译器看着）：
       # 不得 rm -rf web 目录、TTL 三处一致、WSL 端只收产物不编译。
@@ -1079,6 +1080,8 @@ groups:
       # 只对某一台成立的常量（用户目录 / 监听端口），否则第二台装不上或探错端口。
       - web/tests/win-helper.test.mjs
     anchors:
+      - scripts/deploy-all.sh:controller-service.sh
+      - scripts/controller-service.sh:systemd-run --user
       - scripts/deploy-all.sh:deploy-win.sh
       - scripts/deploy-all.sh:MINDFS_WIN_NODES
       # 角色报告的 Windows 探测必须走 curl.exe：pc 的 ssh 默认 shell 是 PowerShell，

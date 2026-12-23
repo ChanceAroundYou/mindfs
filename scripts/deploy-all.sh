@@ -7,13 +7,13 @@
 # 用法:
 #   bash scripts/deploy-all.sh                 # 提交已在 main，直接走推送+部署
 #   bash scripts/deploy-all.sh -m "fix: 说明"  # 先把工作区改动提交到 main 再走
-#   bash scripts/deploy-all.sh --no-restart    # 只推产物+安装，不重启 worker
+#   bash scripts/deploy-all.sh --no-restart    # 仅安装 Linux 产物，不重启；Windows 更新需重启，跳过
 #
 # 环境变量:
 #   MINDFS_WIN_NODES   要部署的 Windows 边控端列表（缺省 "pc hasee"）
 #   MINDFS_PCWSL_HOST  覆盖 pc-wsl 的 ssh 别名（缺省 pc-wsl，兼容旧 MINDFS_WSL_HOST）
 #
-# 分工（见 AGENTS.md）：本机 system 单元，sudo restart 只能由用户执行，脚本只装好并提示；
+# 分工（见 AGENTS.md）：本机 system 由用户首次迁移，user 接管后自动重启；
 # pc-wsl 与 fn 都是 user 单元、**没有源码库**，只接收本机构建好的产物，脚本直接重启它们。
 set -euo pipefail
 
@@ -134,6 +134,9 @@ if [[ "$VERSION" == *-dirty ]]; then
 fi
 
 # ── 5. worker 端：调用独立部署脚本（各自可单独运行/测试） ──
+if [[ $DO_RESTART == 0 ]]; then
+  export MINDFS_PCWSL_RESTART=0 MINDFS_FN_RESTART=0
+fi
 step "部署 pc-wsl"
 bash "$ROOT/scripts/deploy-wsl.sh" "$VERSION" || die "pc-wsl 部署失败"
 
@@ -145,6 +148,7 @@ step "部署 Windows 边控端"
 # 想临时只发一台：MINDFS_WIN_NODES=pc bash scripts/deploy-all.sh
 # 装不上的节点一律 die —— 「有一台没更新」和「全部更新完」在报告里必须分得清。
 for win_node in ${MINDFS_WIN_NODES:-pc hasee}; do
+  if [[ $DO_RESTART == 0 ]]; then warn "$win_node 更新必须重启，跳过"; continue; fi
   bash "$ROOT/scripts/deploy-win.sh" "$VERSION" "$win_node" || die "$win_node 部署失败"
 done
 
@@ -213,8 +217,10 @@ for win_node in ${MINDFS_WIN_NODES:-pc hasee}; do
   report_role "$win_node" "$win_host" "7331 7332" edge curl.exe
 done
 
-# ── 7. 本机重启：只能由用户执行 ──
-echo
-printf '    \033[1m本机还需你手动重启：\033[0m sudo systemctl restart mindfs\n'
-echo    '    （纯前端改动刷新页面即生效；重启只为让二进制版本号一致）'
-echo "    部署完成 $VERSION"
+step "本机服务接管检查"
+bash "$ROOT/scripts/controller-service.sh" deploy "$DO_RESTART" || die "本机服务核验失败"
+if [[ $DO_RESTART == 0 ]]; then
+  ok "Linux 安装完成 $VERSION（未重启，未更新 Windows）"
+else
+  ok "分发完成 $VERSION"
+fi

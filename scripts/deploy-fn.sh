@@ -48,14 +48,18 @@ fi
 step "fn 安装并重启"
 backup="$(node_backup "$FN_HOST")"
 [[ -n "$backup" ]] && ok "已备份现有二进制（$backup）" || echo '    节点上没有已安装二进制，跳过备份'
+restart_mode="${MINDFS_FN_RESTART:-1}"
+[[ $restart_mode == 0 || $restart_mode == 1 ]] || node_die "无效的重启参数"
 remote_out="$(ssh -o BatchMode=yes -o ConnectTimeout=10 "$FN_HOST" bash -s 2>&1 <<REMOTE
 set -euo pipefail
 install -m 0755 ~/$STAGE/mindfs             ~/.local/bin/mindfs
 install -m 0644 ~/$STAGE/agents.json        ~/.local/share/mindfs/agents.json
 rm -rf ~/$STAGE
+if [[ "$restart_mode" == 1 ]]; then
 systemctl --user restart mindfs
 sleep 3
 systemctl --user is-active --quiet mindfs || { echo 'fn 服务未 active'; exit 1; }
+fi
 ~/.local/bin/mindfs --version
 REMOTE
 )" || node_die "fn 安装失败：$remote_out（回滚：bash scripts/deploy-fn.sh --rollback）"
@@ -68,7 +72,7 @@ remote_version="$(printf '%s\n' "$remote_out" | sed -nE 's/^mindfs version: (.*)
 [[ "$remote_version" == "$VERSION" ]] || die "版本不一致：fn=$remote_version 本机=$VERSION"
 # fn 的家目录在晚挂载卷上，user 单元 enabled but inactive 时实际由系统级 mindfs-ensure
 # 兜底；is-active 可能探的不是在跑的那个进程，所以 /health 只报不改判。
-if ! node_health "$FN_HOST"; then
+if [[ $restart_mode == 1 ]] && ! node_health "$FN_HOST"; then
   printf '    \033[33m! fn /health 不通（二进制已就位，可能由 mindfs-ensure 兜底）：回滚 bash scripts/deploy-fn.sh --rollback\033[0m\n'
 fi
 ok "fn 已安装 $remote_version"
