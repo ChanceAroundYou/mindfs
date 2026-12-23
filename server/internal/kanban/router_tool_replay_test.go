@@ -106,3 +106,49 @@ func TestReplayCompletedToolStepsContinuesAfterSessionFailure(t *testing.T) {
 		t.Fatalf("retry events=%+v", events)
 	}
 }
+
+func TestReplayCompletedToolStepsSkipsClosedTranscripts(t *testing.T) {
+	for _, tc := range []struct {
+		status   string
+		archived bool
+	}{{StatusSuccess, true}, {StatusSuccess, false}, {StatusCancelled, false}} {
+		f := newRouterEventFixture(t)
+		ctx := context.Background()
+		run := f.addRun(t, "task-1", "run", "user", map[string]string{"agent-1": RunflowNodeSuccess})
+		f.addRunflowNode(t, RunflowNode{ID: "node", RunID: run.ID, NodeID: "agent-1", Status: RunflowNodeSuccess, SessionKey: "session"})
+		must(t, f.store.UpdateTaskStatus(ctx, "task-1", tc.status, true), "close")
+		if tc.archived {
+			_, err := f.store.SetTaskArchived(ctx, "task-1", true)
+			must(t, err, "archive")
+		}
+		f.svc.SetRouterToolCallReplayReader(&replayToolReader{errs: map[string]error{"session": errors.New("closed transcript read")}})
+		if err := f.svc.replayCompletedToolSteps(ctx, f.root.ID, f.store); err != nil {
+			t.Errorf("%+v: %v", tc, err)
+		}
+	}
+}
+
+func TestReplayCompletedToolStepsOnlyInsertsMissingEvidence(t *testing.T) {
+	f := newRouterEventFixture(t)
+	ctx := context.Background()
+	run := f.addRun(t, "task-1", "run", "user", map[string]string{"agent-1": RunflowNodeSuccess})
+	f.addRunflowNode(t, RunflowNode{ID: "node", RunID: run.ID, NodeID: "agent-1", Status: RunflowNodeSuccess, SessionKey: "session"})
+	block := RouterToolCallBlock{TurnID: "first", CallID: "same", Status: "complete", Kind: "edit"}
+	reader := &replayToolReader{blocks: map[string][]RouterToolCallBlock{"session": {block}}}
+	f.svc.SetRouterToolCallReplayReader(reader)
+	must(t, f.svc.replayCompletedToolSteps(ctx, f.root.ID, f.store), "initial replay")
+	_, err := f.store.db.Exec(`CREATE TRIGGER reject_duplicate BEFORE INSERT ON router_events
+ WHEN EXISTS(SELECT 1 FROM router_events WHERE unique_key=NEW.unique_key)
+ BEGIN SELECT RAISE(ABORT,'attempted duplicate insert'); END`)
+	must(t, err, "install trigger")
+	block.Paths = []string{"a.go"}
+	next := block
+	next.TurnID = "second"
+	reader.blocks["session"] = []RouterToolCallBlock{block, next}
+	must(t, f.svc.replayCompletedToolSteps(ctx, f.root.ID, f.store), "incremental replay")
+	events, err := f.events.ListEventsByTask(ctx, "task-1")
+	must(t, err, "events")
+	if len(events) != 4 {
+		t.Fatalf("want tool and file in both turns, got %+v", events)
+	}
+}

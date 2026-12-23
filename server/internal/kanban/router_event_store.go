@@ -115,6 +115,16 @@ func (s *RouterStore) InsertEvent(ctx context.Context, ev RouterEvent) (RouterEv
 	return insertRouterEvent(ctx, s.db, ev)
 }
 
+func routerEventStorageKey(ev RouterEvent) string {
+	uniqueKey := RouterEventUniqueKey(ev.TaskID, ev.RunID, ev.Kind, ev.InstanceKey)
+	if ev.StepID != "" && ev.Kind != RouterEventGateWaiting {
+		// 一个事件实例可产生多个显式 Step；Turn+Step 身份必须进入幂等键，
+		// 否则后写的 Step 会被实例级唯一键静默吞掉。
+		uniqueKey += "\x00" + ev.TurnID + "\x00" + ev.StepID
+	}
+	return uniqueKey
+}
+
 // Same-key rows are returned unchanged to preserve append-only event semantics.
 func insertRouterEvent(ctx context.Context, exec interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
@@ -185,12 +195,7 @@ func insertRouterEvent(ctx context.Context, exec interface {
 	}
 	ev.UpdatedAt = ev.CreatedAt
 
-	uniqueKey := RouterEventUniqueKey(ev.TaskID, ev.RunID, ev.Kind, ev.InstanceKey)
-	if ev.StepID != "" && ev.Kind != RouterEventGateWaiting {
-		// 一个事件实例可产生多个显式 Step；Turn+Step 身份必须进入幂等键，
-		// 否则后写的 Step 会被实例级唯一键静默吞掉。
-		uniqueKey += "\x00" + ev.TurnID + "\x00" + ev.StepID
-	}
+	uniqueKey := routerEventStorageKey(ev)
 	if ev.UniqueKey != "" && ev.UniqueKey != uniqueKey {
 		return RouterEvent{}, false, fmt.Errorf("router event unique key %q does not match computed %q", ev.UniqueKey, uniqueKey)
 	}

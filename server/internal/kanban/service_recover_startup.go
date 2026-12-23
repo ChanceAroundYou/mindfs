@@ -23,6 +23,7 @@ import (
 //     已标的 unknown 是幂等 UPDATE，不产生半写状态。
 //   - 任务不存在/store 打不开：跳过并 log，绝不阻塞服务启动。
 func (s *Service) RecoverOnStartupForRoot(ctx context.Context, rootID string, probe SessionStateProbe) (RecoveryPlan, error) {
+	started := time.Now()
 	plan := RecoveryPlan{}
 	if s == nil {
 		return plan, nil
@@ -77,9 +78,11 @@ func (s *Service) RecoverOnStartupForRoot(ctx context.Context, rootID string, pr
 		}
 	}
 	// Completed Agent ToolCalls survive a process restart in the resolved session blocks.
+	replayStarted := time.Now()
 	if err := s.replayCompletedToolSteps(ctx, rootID, store); err != nil {
 		log.Printf("[kanban/recover] router tool/file Step replay: root=%s err=%v", rootID, err)
 	}
+	replayElapsed := time.Since(replayStarted)
 	// 第四类死角：out-of-band 回合只落内存运行标记（不落 task_activities），
 	// 标记又只在进程内 —— 重启后任务会永远停在 running。
 	// 超过 30 分钟（C2）仍没结束的回合恢复成 waiting_user 并记 turn_interrupted。
@@ -88,5 +91,6 @@ func (s *Service) RecoverOnStartupForRoot(ctx context.Context, rootID string, pr
 	} else if n > 0 {
 		log.Printf("[kanban/recover] out-of-band recovered=%d root=%s", n, rootID)
 	}
+	log.Printf("[kanban/recover] root=%s elapsed=%s tool_replay=%s", rootID, time.Since(started), replayElapsed)
 	return plan, nil
 }
