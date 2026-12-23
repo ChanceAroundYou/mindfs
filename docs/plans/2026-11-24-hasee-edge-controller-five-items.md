@@ -1,8 +1,8 @@
 # hasee 边控端：状态可查 · 安装器快捷方式 · 局域网可达 · 自动切换 · 升级
 
-> 状态：Active（实现已落地，剩余动作见文内「下一步」）。
+> **当前状态：** 本计划的已落地部分以代码和部署记录为准；未完成项仍需独立确认后迁入对应 Active 计划，不作为 Project Router 本轮实施入口。
 
-> 本计划**仍是 Active**（P2–P4 未动工）；`docs/superpowers/` 目录已取消，历史记录统一在 [docs/archive/](../archive/README.md)。
+> 未完成的 P2–P4 尚未迁入新的 Active 实施单元；本文保留历史需求与已落地证据，不能作为 Project Router 本轮的派发入口。`docs/superpowers/` 目录已取消，历史记录统一在 [docs/archive/](../archive/README.md)。
 
 > Scope IDs: G-QV / G-QW（claimed 2026-11-24T11:27Z）
 

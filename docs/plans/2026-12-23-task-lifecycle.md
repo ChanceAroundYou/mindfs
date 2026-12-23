@@ -7,9 +7,8 @@
 **当前实用记录（2026-12-23）：**
 
 - `~/.agents` 设备同步已作为本轮外部前置完成：6 台在线设备已快进到 `633adf9c`，`laptop-wsl` 离线。各在线设备的渲染检查已通过；pc 有一个历史链接因 Windows 装载点限制无法完整遍历，但不影响本次新增 `long-job-communication`、`mindfs-controller-workflow`、`research-controller` 的读取和使用。旧派生目录先保留备份，未覆盖设备未提交文件。
-- 已用现有 MindFS Task #230 实际派发 1a，任务 `task_bb692c064f64c1fa`，Run `run-8012a16bf7fff677`，进入 `running`；实施树为 `feat/project-router-1223`，起点 `017a826f`，旧草稿树保留。当前尚未形成代码交付，监听器达到检查周期上限后已按原 Run 接续，不重复派发。
-- `~/.agents` 同步能力列为本轮完成后的后续产品能力：Git 保持版本真值，MindFS 负责设备对账、冲突提示、同步编排、结果核验和恢复；不扩大本轮 P0–P8 的实施范围。
-
+- **后续产品能力。** `~/.agents` 同步能力列为本轮完成后的独立事项：Git 保持版本真值，MindFS 负责设备对账、冲突提示、同步编排、结果核验和恢复；不扩大本轮 P0–P8 的实施范围。
+- **当前故障统一入口。** 用户提供的 2026-12-17–19 现场问题已按成本、事件空转、投递/Outbox、终态、收尾和重启噪声归并在 [`docs/analysis/2026-12-23-router-lifecycle-current-state.md`](../analysis/2026-12-23-router-lifecycle-current-state.md)。该文档只作证据映射；本计划的 P1–P8 是唯一实施顺序。
 ## 实施顺序：用 MindFS 改造 MindFS
 
 本次改造是第一个真实实践项目。用户把握方向和必要授权，本会话暂任 Router，负责取舍、派发、监督、纠偏、集成和验收。独立开发、测试和深入调查积极交给 Worker，默认 Sonnet 档，复杂工作按需升级。初期借助稳定 MindFS 与现有 Harness 原生协作，不另建临时管理系统。P0–P8 是工程范围，不是整包串行顺序；按下表交付，单元依赖见 8a。

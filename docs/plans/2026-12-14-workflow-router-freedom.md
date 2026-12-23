@@ -1,4 +1,4 @@
-> 状态：Active（从会话 worktree `workflow-router-convergence` 捡回；实现仍在工作区未提交）
+> **当前状态：** 本计划的 Router/Workflow 改造已纳入 `docs/plans/2026-12-23-task-lifecycle.md` 的 P1–P6；本文仅作历史实现线索，未迁接前不得按本文单独派发或收尾。
 
 # Workflow / Router 自由度改造计划
 

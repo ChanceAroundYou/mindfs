@@ -30,6 +30,12 @@
 
 9. **配置读取落在 `./cli/cmd`**，不是 `server/cmd/mindfs-server`。`config.json` 缺省路径 `<config-dir>/config.json`，flag 优先于文件。改错地方等于没修。
 
+## Router 生命周期与成本
+
+10. **终态先封副作用**：Task 或 Run 进入 success/cancelled 后，必须在同一事务封调度入口、推进委托代次并关闭旧消息/事件/等待投递；迟到回调不得再打断、发信、写入、领取或复活旧执行。Task、Node、Run、Session、Outbox 和工作树分别对账，不能用一个投影替代事实。
+11. **事件先判调度性**：观察、心跳和 step 记录不是天然的 Router 触发器。无调度意义的事件不得写成可重试死信或唤醒模型；有效责任不能因预算耗尽被丢弃，必须延后并可恢复。无变化不调用模型。
+12. **Router 回合材料增量化**：用户原文、背景、事件、现场和引用分层保存；技术重开不得重复业务开场，稳定证据复用而非每轮重发累积 brief。动作按请求号/动作号幂等，不能把自然语言答复和工具动作互相吞掉。
+
 ## 数据流
 
 ```
@@ -39,3 +45,5 @@
 ```
 
 节点实例、监听端口、重启权限与「别叫错」清单见 [`docs/node-roles.md`](node-roles.md)。
+
+Router、任务终态、投递、等待与跨节点现场的当前问题分组和修复顺序见 [`docs/analysis/2026-12-23-router-lifecycle-current-state.md`](analysis/2026-12-23-router-lifecycle-current-state.md)。

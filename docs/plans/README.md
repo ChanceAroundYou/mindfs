@@ -4,7 +4,9 @@
 > 完成的计划必须搬走：计划原文进 [docs/archive/plans/](../archive/plans/)，设计稿进 [docs/archive/specs/](../archive/specs/)。
 > 本文件不列计划、不写摘要，只定义这套约定。**Active 没有第二份清单。**
 
-## 目录即真值
+## 当前问题文档入口
+
+Router、Workflow、消息投递、Outbox、终态和成本故障的统一定位见 [`../analysis/2026-12-23-router-lifecycle-current-state.md`](../analysis/2026-12-23-router-lifecycle-current-state.md)。它是分析证据与实施映射，不替代产品基线或 Active 计划。
 
 - **Active 只由位置决定。** 不要从文件名、文内未勾选的清单、或计划自己的 `状态：` 行推断——这三者都会陈旧（TDD 计划的 Step 1 常常永远不勾；`状态：` 行停在认领当天）。看它在哪个目录。
 - **完成即搬走。** 实现提交落地后，把计划 `git mv` 到 `docs/archive/plans/`，同一提交里更新 `docs/upstream-customizations.yaml` 的路径与锚点，并在 [PLAN_HISTORY.md](PLAN_HISTORY.md) 台账加一行。
