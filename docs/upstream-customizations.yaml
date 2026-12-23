@@ -3829,6 +3829,7 @@ groups:
       - web/tests/session-stream-timeline-split.test.mjs
       - web/tests/tool-card-grouping.test.mjs
       - web/tests/session-timeline-seq.test.mjs
+      - web/tests/session-timeline-ask-user.test.mjs
       - web/tests/message-mechanism-merges.test.mjs
     files:
       - web/src/hooks/useSessionStream.ts
