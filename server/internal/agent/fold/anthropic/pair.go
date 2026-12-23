@@ -1,6 +1,10 @@
 package anthropic
 
-import "mindfs/server/internal/agent/fold"
+import (
+	"strings"
+
+	"mindfs/server/internal/agent/fold"
+)
 
 // Pairing: one assistant tool_use message becomes one round. A round is closed
 // only when every call in it has an answer; an open round is represented by
@@ -53,7 +57,19 @@ func conversation(body []byte, req *scanRequest) *fold.Conversation {
 				round.pending++
 			}
 		case "user":
+			var userParts []string
 			for _, block := range msg.blocks {
+				if block.typ == "text" {
+					span := block.textSpan
+					if !span.Valid() && len(block.textParts) > 0 {
+						span = block.textParts[0]
+					}
+					if span.Valid() {
+						if value, err := fold.JSONStringAt(body, span.Start, span.End); err == nil && strings.TrimSpace(value) != "" {
+							userParts = append(userParts, value)
+						}
+					}
+				}
 				if block.typ != "tool_result" {
 					continue
 				}
@@ -75,6 +91,9 @@ func conversation(body []byte, req *scanRequest) *fold.Conversation {
 				}
 				round.filled[ref.result] = true
 				round.pending--
+			}
+			if len(userParts) > 0 {
+				conv.LastUserText = strings.Join(userParts, "\n")
 			}
 		}
 	}

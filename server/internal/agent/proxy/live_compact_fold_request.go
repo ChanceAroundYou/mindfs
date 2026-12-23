@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"strings"
 	"time"
 
 	"mindfs/server/internal/agent/fold"
@@ -76,6 +77,10 @@ func (s *Server) foldRequestLedgerFor(token, adapter string, body []byte) ([]byt
 	allowed := cfg.Mode == LiveCompactOn && rt.archive != nil
 	session := s.foldSession(token)
 	cacheBefore := s.cacheSnapshot(token)
+	contextID := ""
+	if index := strings.IndexByte(token, 0); index >= 0 {
+		contextID = token[index+1:]
+	}
 	out, err := rt.engine.Fold(fold.Request{
 		Body:           body,
 		Session:        session,
@@ -85,6 +90,7 @@ func (s *Server) foldRequestLedgerFor(token, adapter string, body []byte) ([]byt
 		LastEstimate:   previous,
 		LastActual:     actual,
 		LastForwardEst: forwardEst,
+		ContextID:      contextID,
 	})
 	// The engine spends the PostCompact signal and may flip the alias warning;
 	// both live on the proxy's session state.
@@ -124,11 +130,25 @@ func (s *Server) foldRequestLedgerFor(token, adapter string, body []byte) ([]byt
 		// then silently unfold and the whole folded prefix would be resent.
 		rt.archive.SweepProtected(time.Now(), s.referencedArchives())
 		forwarded := est - result.foldedTokens
+		if result.firstForward != nil && result.firstForward.Blocks > 0 {
+			forwarded = estimateByteTokens(out.Body)
+		}
 		if forwarded < 0 {
 			forwarded = 0
 		}
 		s.noteForwardEstimate(token, forwarded)
 		return out.Body, result, pending, gate
+	}
+	// No rewrite happened. Keep the historical "no ledger row unless something
+	// was folded" behaviour, except when an archive attempt failed: the
+	// first-forward ledger is where that rollback reason must be auditable.
+	if result.firstForward != nil && result.firstForward.ArchiveFailures > 0 {
+		pending := s.newFoldLedgerPending(harness, cfg.Mode, len(body), len(body), est, est, result, time.Since(start))
+		if pending != nil {
+			pending.cacheBefore = cacheBefore
+		}
+		s.noteForwardEstimate(token, est)
+		return body, result, pending, gate
 	}
 	s.noteForwardEstimate(token, est)
 	return body, result, nil, gate
@@ -164,17 +184,19 @@ func (s *Server) foldSession(token string) *fold.Session {
 	if commits == nil {
 		commits = fold.NewCommits()
 	}
+	firstForward := s.sessionFirstForward(token)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st, ok := s.sessions[token]
 	if !ok {
-		return &fold.Session{Commits: commits, Batch: fold.NewBatchState(0, false)}
+		return &fold.Session{Commits: commits, FirstForward: firstForward, Batch: fold.NewBatchState(0, false)}
 	}
 	if st.live.batch == nil {
 		st.live.batch = fold.NewBatchState(st.live.compactionEpoch, commits.Len() > 0)
 	}
 	return &fold.Session{
 		Commits:           commits,
+		FirstForward:      firstForward,
 		PendingColdFold:   st.live.pendingColdFold,
 		CompactedAt:       st.live.pendingColdFoldAt,
 		LastUsageAt:       st.live.lastUsageAt,
@@ -387,6 +409,45 @@ func (s *Server) sessionFoldCommits(token string) *foldCommits {
 	return st.commits
 }
 
+// sessionFirstForward returns the Phase 3 per-session state, restoring its
+// persisted log on first use. Shadow mode never creates one.
+func (s *Server) sessionFirstForward(token string) *fold.FirstForwardState {
+	s.mu.Lock()
+	st, ok := s.sessions[token]
+	if !ok {
+		s.mu.Unlock()
+		return nil
+	}
+	if st.firstForward != nil {
+		state := st.firstForward
+		s.mu.Unlock()
+		return state
+	}
+	sessionKey := st.sessionKey
+	harness := st.harness
+	s.mu.Unlock()
+
+	var log *fold.FirstForwardLog
+	var readStats fold.FirstForwardReadStats
+	if rt := s.harnessRuntimeFor(harness); rt.cfg.Mode == LiveCompactOn && rt.archive != nil {
+		log = fold.NewFirstForwardLog(rt.archive.Dir(), sessionKey)
+		readStats = fold.LoadFirstForwardReadStats(rt.archive.Dir(), sessionKey)
+	}
+	state := fold.NewFirstForwardState(log)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, ok = s.sessions[token]
+	if !ok {
+		return nil
+	}
+	if st.firstForward == nil {
+		st.firstForward = state
+		st.firstForwardReads = readStats
+	}
+	return st.firstForward
+}
+
 // commitLogFor returns where this session's commitments are persisted, or nil
 // when they must not be. Shadow rehearses the policy without folding, so it
 // must not write commitments; and without an archive there is nothing for a
@@ -415,6 +476,19 @@ func (s *Server) referencedArchives() map[string]struct{} {
 	out := make(map[string]struct{})
 	for _, commits := range sets {
 		for _, name := range commits.ProtectedNames() {
+			out[name] = struct{}{}
+		}
+	}
+	s.mu.Lock()
+	ffs := make([]*fold.FirstForwardState, 0, len(s.sessions))
+	for _, st := range s.sessions {
+		if st.firstForward != nil {
+			ffs = append(ffs, st.firstForward)
+		}
+	}
+	s.mu.Unlock()
+	for _, state := range ffs {
+		for _, name := range state.ProtectedNames() {
 			out[name] = struct{}{}
 		}
 	}

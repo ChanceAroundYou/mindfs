@@ -123,8 +123,13 @@ type LedgerEntry struct {
 	EstimatedRebuildSource         string `json:"estimated_rebuild_source,omitempty"`
 	EstimatedRebuildEarliestOffset int    `json:"estimated_rebuild_earliest_offset"`
 	EstimatedNetBenefitTokens      int    `json:"estimated_net_benefit_tokens"`
-	ObservedRebuildTokens          int    `json:"observed_rebuild_tokens"`
-	ObservedRebuildSource          string `json:"observed_rebuild_source,omitempty"`
+	// FirstForward is the Phase 3 first-forward accounting for this request.
+	// Historical Folded*/New*/Estimated* fields above stay untouched; this
+	// nested object carries original bytes, first-forward bytes, compacted
+	// bytes, archive results, read-back counters and fallback reasons.
+	FirstForward          *FirstForwardLedger `json:"first_forward,omitempty"`
+	ObservedRebuildTokens int                 `json:"observed_rebuild_tokens"`
+	ObservedRebuildSource string              `json:"observed_rebuild_source,omitempty"`
 	// Cache state before this request's response (from the previous observed
 	// response) and after it. The before snapshot is captured at fold time; the
 	// after snapshot is this turn's usage. Available=false plus a missing reason

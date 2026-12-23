@@ -203,5 +203,8 @@ func (a *ArchiveStore) referencedAfter(cutoff time.Time) map[string]struct{} {
 			out[record.Name] = struct{}{}
 		}
 	}
+	for name := range a.referencedFirstForwardAfter(cutoff) {
+		out[name] = struct{}{}
+	}
 	return out
 }

@@ -139,6 +139,14 @@ type Config struct {
 	// harness runs with the node configuration unchanged. Never read by the
 	// engine itself — callers apply it with ForHarness.
 	Harnesses map[string]HarnessOverride
+	// FirstForward turns on the Phase 3 first-forward compaction pass: the
+	// newest closed round's deterministic-safe tool output is archived and
+	// replaced before it enters the upstream cache. Tri-state: nil means on.
+	FirstForward *bool
+	// FirstForwardMinBytes and FirstForwardMinSavings gate the pass. Zero
+	// values mean 4096 bytes and 1024 bytes saved respectively.
+	FirstForwardMinBytes   int
+	FirstForwardMinSavings int
 	// phase1Selection forces the Phase 1 selection path even when reliable
 	// cache usage is available. It exists only for deterministic offline
 	// Phase 1/Phase 2 comparison and is never set by configuration parsing.
@@ -152,20 +160,23 @@ type HarnessOverride struct {
 	// Enabled=false keeps the harness observing but never rewriting: the chip
 	// and the logs still work, which is what makes it safe to ship one harness
 	// ahead of the other.
-	Enabled          *bool
-	KeepRounds       int
-	KeepTailTokens   int
-	MinBlockTokens   int
-	MinBodyBytes     int
-	RailTokens       int
-	MinFoldBytes     int
-	MaxFoldBytes     int
-	LargeBlockTokens int
-	ColdFold         *bool
-	ColdRailTokens   int
-	CacheTTLSeconds  int
-	NetSavingsTokens int
-	BatchInterval    int
+	Enabled                *bool
+	KeepRounds             int
+	KeepTailTokens         int
+	MinBlockTokens         int
+	MinBodyBytes           int
+	RailTokens             int
+	MinFoldBytes           int
+	MaxFoldBytes           int
+	LargeBlockTokens       int
+	ColdFold               *bool
+	ColdRailTokens         int
+	CacheTTLSeconds        int
+	NetSavingsTokens       int
+	BatchInterval          int
+	FirstForward           *bool
+	FirstForwardMinBytes   int
+	FirstForwardMinSavings int
 }
 
 // Folds reports whether this configuration may rewrite a request.
@@ -209,6 +220,11 @@ func (c Config) ForHarness(name string) Config {
 	if override.ColdFold != nil {
 		out.ColdFold = override.ColdFold
 	}
+	if override.FirstForward != nil {
+		out.FirstForward = override.FirstForward
+	}
+	pick(&out.FirstForwardMinBytes, override.FirstForwardMinBytes)
+	pick(&out.FirstForwardMinSavings, override.FirstForwardMinSavings)
 	if override.Enabled != nil && !*override.Enabled && out.Mode == ModeOn {
 		// Observe-only, not off: a disabled harness still reports what it would
 		// have saved, and the emergency brake stays independent.
@@ -226,6 +242,12 @@ func (c Config) PrefixGuardOn() bool {
 // ColdFoldOn reports whether cold-cache folding is enabled. Zero value is on.
 func (c Config) ColdFoldOn() bool {
 	return c.ColdFold == nil || *c.ColdFold
+}
+
+// FirstForwardOn reports whether the first-forward pass is enabled. Zero value
+// is on.
+func (c Config) FirstForwardOn() bool {
+	return c.FirstForward == nil || *c.FirstForward
 }
 
 func (c Config) Normalized() Config {
@@ -304,6 +326,12 @@ func (c Config) Normalized() Config {
 	}
 	if c.BatchInterval <= 0 {
 		c.BatchInterval = DefaultBatchInterval
+	}
+	if c.FirstForwardMinBytes <= 0 {
+		c.FirstForwardMinBytes = 4096
+	}
+	if c.FirstForwardMinSavings <= 0 {
+		c.FirstForwardMinSavings = 1024
 	}
 	if c.RetentionDays <= 0 {
 		c.RetentionDays = int(DefaultRetention / (24 * time.Hour))

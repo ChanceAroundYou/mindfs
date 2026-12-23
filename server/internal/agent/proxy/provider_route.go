@@ -77,6 +77,10 @@ func (s *Server) handleProvider(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown provider", http.StatusNotFound)
 		return
 	}
+	if tail == "context/read" || strings.HasSuffix(tail, "/context/read") {
+		s.handleProviderContextRead(w, r)
+		return
+	}
 
 	targetURL, err := url.Parse(target.base + "/" + tail)
 	if err != nil {

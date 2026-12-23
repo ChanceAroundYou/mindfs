@@ -1,6 +1,8 @@
 package chat
 
 import (
+	"strings"
+
 	"mindfs/server/internal/agent/fold"
 )
 
@@ -25,6 +27,7 @@ type scanMessage struct {
 	content      fold.Span
 	contentText  bool
 	contentArray bool
+	contentTexts []fold.Span
 	calls        []scanCall
 }
 
@@ -114,6 +117,30 @@ func scanMessagePayload(body []byte, open int) (scanMessage, error) {
 				msg.contentText = true
 			case vs < ve && body[vs] == '[':
 				msg.contentArray = true
+				_ = fold.ScanEachElement(body, vs, func(bs, be int) error {
+					if bs >= be || body[bs] != '{' {
+						return nil
+					}
+					var typ string
+					var text fold.Span
+					err := fold.ScanEachMember(body, bs, func(bkey []byte, bvs, bve int) (bool, error) {
+						switch {
+						case fold.MemberKeyIs(bkey, "type"):
+							if value, err := fold.JSONStringAt(body, bvs, bve); err == nil {
+								typ = value
+							}
+						case fold.MemberKeyIs(bkey, "text"):
+							if bvs < bve && body[bvs] == '"' {
+								text = fold.Span{Start: bvs, End: bve}
+							}
+						}
+						return false, nil
+					})
+					if err == nil && text.Valid() && (typ == "text" || typ == "input_text") {
+						msg.contentTexts = append(msg.contentTexts, text)
+					}
+					return nil
+				})
 			}
 		case fold.MemberKeyIs(key, "tool_calls"):
 			if vs >= ve || body[vs] != '[' {
@@ -224,6 +251,21 @@ func conversation(body []byte, req *scanRequest) *fold.Conversation {
 				if _, exists := byCall[call.id]; !exists {
 					byCall[call.id] = callRef{round: index, result: slot}
 				}
+			}
+		case "user":
+			var parts []string
+			if msg.contentText && msg.content.Valid() {
+				if value, err := fold.JSONStringAt(body, msg.content.Start, msg.content.End); err == nil && strings.TrimSpace(value) != "" {
+					parts = append(parts, value)
+				}
+			}
+			for _, span := range msg.contentTexts {
+				if value, err := fold.JSONStringAt(body, span.Start, span.End); err == nil && strings.TrimSpace(value) != "" {
+					parts = append(parts, value)
+				}
+			}
+			if len(parts) > 0 {
+				conv.LastUserText = strings.Join(parts, "\n")
 			}
 		case roleTool:
 			if msg.toolCallID == "" {

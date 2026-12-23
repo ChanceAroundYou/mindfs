@@ -2,6 +2,7 @@ package responses
 
 import (
 	"bytes"
+	"strings"
 
 	"mindfs/server/internal/agent/fold"
 )
@@ -25,6 +26,7 @@ const (
 	itemCustomToolCallOutput = "custom_tool_call_output"
 	itemFunctionCall         = "function_call"
 	itemFunctionCallOutput   = "function_call_output"
+	itemMessage              = "message"
 )
 
 // RefuseUnsupported is the Conversation.Refuse value for a request whose
@@ -51,6 +53,10 @@ type scanItem struct {
 	// hasOutput marks a `*_output` item that actually carried an `output`
 	// member; an output item without one is treated like a missing result.
 	hasOutput bool
+	// role/messageTexts carry user message prose for full-content request
+	// detection; message items are otherwise skipped by pairing.
+	role         string
+	messageTexts []fold.Span
 }
 
 type scanRequest struct {
@@ -116,6 +122,8 @@ func scanWireRequest(body []byte) (*scanRequest, error) {
 func scanItemPayload(b []byte, open int) (scanItem, error) {
 	item := scanItem{}
 	var outputStart, outputEnd int
+	var contentStart, contentEnd int
+	hasContent := false
 	err := fold.ScanEachMember(b, open, func(key []byte, vs, ve int) (bool, error) {
 		switch {
 		case fold.MemberKeyIs(key, "type"):
@@ -136,6 +144,16 @@ func scanItemPayload(b []byte, open int) (scanItem, error) {
 				return false, err
 			}
 			item.name = name
+		case fold.MemberKeyIs(key, "role"):
+			if vs < ve && b[vs] == '"' {
+				role, err := fold.JSONStringAt(b, vs, ve)
+				if err != nil {
+					return false, err
+				}
+				item.role = role
+			}
+		case fold.MemberKeyIs(key, "content"):
+			contentStart, contentEnd, hasContent = vs, ve, true
 		case fold.MemberKeyIs(key, "input"):
 			item.input = fold.Span{Start: vs, End: ve}
 		case fold.MemberKeyIs(key, "arguments"):
@@ -154,8 +172,35 @@ func scanItemPayload(b []byte, open int) (scanItem, error) {
 	switch item.typ {
 	case itemCustomToolCallOutput, itemFunctionCallOutput:
 		scanOutput(b, outputStart, outputEnd, item.hasOutput, &item)
+	case itemMessage:
+		if item.role == "user" {
+			scanMessageTexts(b, contentStart, contentEnd, hasContent, &item)
+		}
 	}
 	return item, nil
+}
+
+func scanMessageTexts(b []byte, start, end int, ok bool, item *scanItem) {
+	if !ok || start >= end {
+		return
+	}
+	switch b[start] {
+	case '"':
+		if _, err := fold.JSONStringAt(b, start, end); err == nil {
+			item.messageTexts = append(item.messageTexts, fold.Span{Start: start, End: end})
+		}
+	case '[':
+		_ = fold.ScanEachElement(b, start, func(vs, ve int) error {
+			if vs >= ve || b[vs] != '{' {
+				return nil
+			}
+			typ, text, isText := scanTextBlock(b, vs)
+			if isText && (typ == "input_text" || typ == "text" || typ == "output_text") {
+				item.messageTexts = append(item.messageTexts, text)
+			}
+			return nil
+		})
+	}
 }
 
 // scanOutput records the text spans of a tool output and flags anything it does
@@ -254,6 +299,18 @@ func conversation(body []byte, req *scanRequest) *fold.Conversation {
 			})
 			current.filled = append(current.filled, false)
 			current.pending++
+		case itemMessage:
+			if item.role == "user" {
+				var parts []string
+				for _, span := range item.messageTexts {
+					if value, err := fold.JSONStringAt(body, span.Start, span.End); err == nil && strings.TrimSpace(value) != "" {
+						parts = append(parts, value)
+					}
+				}
+				if len(parts) > 0 {
+					conv.LastUserText = strings.Join(parts, "\n")
+				}
+			}
 		case itemCustomToolCallOutput, itemFunctionCallOutput:
 			current = nil
 			if !item.hasOutput || item.callID == "" {

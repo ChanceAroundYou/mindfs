@@ -72,6 +72,10 @@ type Session struct {
 	// Batch holds the hot-cache accumulation state. The caller may share the
 	// pointer across requests; the engine mutates it in place.
 	Batch *BatchState
+	// FirstForward holds the Phase 3 per-session record of blocks compacted on
+	// first forward (and those kept verbatim). It is separate from Commits,
+	// which belongs to historical folding; the engine mutates it in place.
+	FirstForward *FirstForwardState
 	// PrefixWarned is written back by the engine after warning once.
 	PrefixWarned bool
 }
@@ -103,4 +107,8 @@ type Request struct {
 	// Preview implies fold planning even when FoldAllowed is false: the caller
 	// says "tell me what you would do", not "do it".
 	Preview bool
+	// ContextID identifies the transport-level conversation when one token
+	// carries several conversations (Antigravity chat). It is echoed into the
+	// read-back URL so the endpoint can scope ownership to this conversation.
+	ContextID string
 }

@@ -28,7 +28,10 @@ type scanBlock struct {
 	// order. A tool_result in string form has one part; in array form it has one
 	// part per text block. Folding in place requires exactly one part.
 	textParts []fold.Span
-	nonText   bool // tool_result carried an image/document/unknown block
+	// textSpan is the text member of a top-level text block (user/assistant
+	// prose), used to detect an explicit full-content request.
+	textSpan fold.Span
+	nonText  bool // tool_result carried an image/document/unknown block
 }
 
 type scanMessage struct {
@@ -181,6 +184,10 @@ func scanBlockPayload(b []byte, open int) (scanBlock, error) {
 			block.input = fold.Span{Start: vs, End: ve}
 		case fold.MemberKeyIs(key, "content"):
 			contentStart, contentEnd, hasContent = vs, ve, true
+		case fold.MemberKeyIs(key, "text"):
+			if vs < ve && b[vs] == '"' {
+				block.textSpan = fold.Span{Start: vs, End: ve}
+			}
 		}
 		return false, nil
 	})

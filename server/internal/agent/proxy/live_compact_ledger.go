@@ -204,6 +204,15 @@ func (s *Server) writeFoldLedgerUsage(token string, pending *foldLedgerPending, 
 		EstimatedRebuildEarliestOffset: pending.result.estimatedRebuildEarliest,
 		EstimatedNetBenefitTokens:      pending.result.estimatedNetBenefitTokens,
 	}
+	if pending.result.firstForward != nil {
+		ff := *pending.result.firstForward
+		s.mu.Lock()
+		if st, ok := s.sessions[token]; ok {
+			ff.ReadBacks = st.firstForwardReads
+		}
+		s.mu.Unlock()
+		entry.FirstForward = &ff
+	}
 	observedRebuild := -1
 	observedSource := "usage_missing"
 	if source == fold.UsageSourceResponse && rewrite >= 0 {
