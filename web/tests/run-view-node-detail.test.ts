@@ -207,3 +207,15 @@ test("expanding choices preserves new session and rotates only the trailing arro
     assert.ok(html.includes(choosing ? "rotate(90deg)" : "rotate(0deg)"));
   }
 });
+
+test("current session shows activity time and never repeats in history", async () => {
+  const { RunSessionsContext } = await import("../src/components/task/NodeSettings.tsx");
+  const html = renderToString(React.createElement(I18nProvider, null,
+    React.createElement(RunSessionsContext.Provider, { value: { s: { name: "Current", updated_at: "2026-01-01T10:30:00Z" } } },
+      React.createElement(NodeDetail, {
+        node: { id: "a", name: "Review" }, nodeIDs: ["a"], nodeLabel: () => "Review", status: "success",
+        nodeRuns: [{ graph_node_id: "a", session_key: "s", session_history: ["s", "s"] }],
+      }))));
+  assert.match(html, /Current.*<time/);
+  assert.doesNotMatch(html, /node-session-history/);
+});

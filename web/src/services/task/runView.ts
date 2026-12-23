@@ -165,7 +165,8 @@ export function sessionTail(session?: Session) {
 
 export async function fetchSessionTail(root: string, key: string, source?: string) {
   const result = await fetchSessionWindow(root, key, { latest: 2, nodeId: source, reuseWithinMs: 3000 });
-  return sessionTail(result?.session);
+  const session: Session | undefined = result?.session;
+  return { text: sessionTail(session), updated: session?.updated_at, name: session?.name };
 }
 
 export async function fetchRunPreviews(root: string, task: string, run: string, source?: string) {

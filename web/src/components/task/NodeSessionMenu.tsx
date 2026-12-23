@@ -79,8 +79,10 @@ export function NodeSessionMenu({ choosing, items, current, busy, onChoose, onNe
   return <div data-testid="node-session-menu" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr)",
     background: "color-mix(in srgb, var(--accent-color) 6%, transparent)", borderRadius: 8,
     overflow: "hidden" }}>
-    <button type="button" disabled={busy} style={row} data-testid="new-node-session" onClick={onNew}>
+    <button type="button" disabled={busy} style={{ ...row, justifyContent: "space-between" }} data-testid="new-node-session" onClick={onNew}>
       {t("task.runView.newSession")}
+      <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5"
+        strokeLinecap="round" aria-hidden="true"><path d="M6 2v8M2 6h8" /></svg>
     </button>
     <button type="button" disabled={busy} aria-expanded={choosing}
       style={{ ...row, borderTop: separator, justifyContent: "space-between" }} onClick={() => onChoose(!choosing)}>

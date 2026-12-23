@@ -15,7 +15,7 @@ type Patch = { prompt: string } | { agent: string; model: string };
 type Settings = {
   agents: AgentStatus[];
   graph?: WorkflowGraph;
-  readTail?: (key: string) => Promise<string>;
+  readTail?: (key: string) => Promise<{ text: string; updated?: string; name?: string }>;
   previews?: () => Promise<Record<string, { name: string; text: string; updated_at: string }>>;
   save?: (node: string, patch: Patch) => Promise<void>;
 };
@@ -72,17 +72,19 @@ export function NodeSettings({ id, agent, model, heading, children }: React.Prop
     {node?.kind === "agent" && (
       <details onToggle={event => setExpanded(event.currentTarget.open)} style={{ fontSize: 13, borderTop: "1px solid var(--border-color)" }}>
         <summary style={{ display: "flex", alignItems: "center", cursor: "pointer", minHeight: 34, paddingRight: 10, gap: 6 }}>
-          <span style={{ flex: 1 }}>{t("task.prompt")}</span>
+          <span style={{ color: "var(--accent-color)" }}>{t("task.prompt")}</span>
           {expanded && editable && <span onClick={e => e.preventDefault()}>
             {draft === null ? <button type="button" style={pencilStyle(busy)} aria-label={t("common.edit")}
               disabled={busy} onClick={() => setDraft(prompt)}><PencilIcon /></button> :
               <EditActions busy={busy} disabled={draft === prompt} onSave={saveDraft} onCancel={cancel} />}
           </span>}
+          <span style={{ flex: 1 }} />
           <ChevronIcon open={expanded} />
         </summary>
         {draft === null ? <div style={{ ...body, borderColor: "transparent" }}>{prompt}</div> :
           <textarea autoFocus aria-label={t("task.prompt")} rows={6} value={draft} disabled={busy}
-            style={{ ...body, resize: "vertical" }} onChange={e => setDraft(e.target.value)}
+            style={{ ...body, resize: "none", outline: "none",
+              boxShadow: "0 0 0 1px color-mix(in srgb, var(--accent-color) 18%, transparent)" }} onChange={e => setDraft(e.target.value)}
             onKeyDown={e => {
               e.stopPropagation();
               const action = editKeyAction(e.nativeEvent, true);

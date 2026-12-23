@@ -25270,6 +25270,7 @@ groups:
       - 'web/tests/task-supervision-entry.test.mjs:task inspection inherits the owning node'
       - 'web/src/components/task/NodeSessionMenu.tsx:export function NodeSessionMenu('
       - 'web/src/components/task/NodeDetail.tsx:data-testid="node-session-history"'
+      - 'web/src/components/task/NodeDetail.tsx:function SessionSummary('
       - 'web/src/services/task/runView.ts:export function sessionTail('
       - 'server/internal/kanban/task_store_node_session_rebind.go:func (s *TaskStore) TaskBindingSessionKeys('
       - 'server/internal/api/http_run_session_previews.go:func previewMessage('

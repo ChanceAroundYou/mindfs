@@ -9,7 +9,6 @@ import type { NodeRunPayload, WorkflowNodeSessionOperation } from "../../shared/
 import { SessionTypeIcon } from "../common/SessionTypeIcon";
 import {
   latestNodeRun,
-  nodeSessionHistory,
   nodeSessionKeys,
   nodeSessionSplit,
   nodeShowsNotRunYet,
@@ -45,11 +44,11 @@ export function NodeDetail({
   onSessionOperation,
   hideTitle = false,
 }: NodeDetailProps) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [menu, setMenu] = useState<"actions" | "sessions" | null>(null);
   const sessions = useContext(RunSessionsContext);
-  const { graph, readTail } = useContext(NodeSettingsContext);
+  const { graph } = useContext(NodeSettingsContext);
   const kind = graph?.nodes.find(n => n.id === node.id)?.kind;
   const [sessionBusy, setSessionBusy] = useState(false);
   const [sessionError, setSessionError] = useState("");
@@ -57,16 +56,24 @@ export function NodeDetail({
   const statusHintKey = NODE_STATUS_HINT_KEYS[status];
   const runs = nodeRuns.filter((row) => row.graph_node_id === node.id);
   const { current, history } = nodeSessionSplit(nodeRuns, node.id);
-  const [tail, setTail] = useState<{ key: string; text: string }>();
-  const updated = current ? sessions[current]?.updated_at : undefined;
+  const binding = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
-    if (!current || !readTail) return;
-    let active = true;
-    readTail(current).then(text => {
-      if (active) setTail({ key: current, text });
-    });
-    return () => { active = false; };
-  }, [current, updated, readTail]);
+    if (!menu) return;
+    const dismiss = (event: Event) => {
+      if (!binding.current?.contains(event.target as Node)) setMenu(null);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenu(null);
+    };
+    document.addEventListener("pointerdown", dismiss, true);
+    document.addEventListener("click", dismiss, true);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss, true);
+      document.removeEventListener("click", dismiss, true);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [menu]);
   const choices = new Map<string, { key: string; name: string; time?: string }>();
   if (menu === "sessions") {
     for (const id of new Set(nodeRuns.map(row => row.graph_node_id))) {
@@ -127,38 +134,25 @@ export function NodeDetail({
           <div data-testid="node-detail-workspace" style={hintStyle}>{workspaceText}</div>
         ) : null}
 
-        {current && (
-          <div data-testid="node-current-session" style={{ display: "flex", gap: 7, alignItems: "flex-start" }}>
-            <button type="button" data-testid={`run-graph-session-${current}`} style={sessionButtonStyle}
-              title={t("task.runView.openSession")} aria-label={t("task.runView.openSession")}
-              disabled={!onOpenSession} onClick={() => onOpenSession?.(current)}>
-              <SessionTypeIcon type="task" color="var(--accent-color)" agent={latest?.agent || ""} />
-            </button>
-            <div style={{ minWidth: 0, paddingTop: 3 }}>
-              <div style={{ fontSize: 13, fontWeight: 600, lineHeight: "20px", overflowWrap: "anywhere" }}>
-                {sessions[current]?.name || t("task.runView.currentSession")}
-              </div>
-              {tail?.key === current && tail.text && (
-                <div style={{ color: "var(--text-secondary)", marginTop: 2, fontSize: 12, lineHeight: 1.5,
-                  overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{tail.text}</div>
-              )}
-            </div>
-          </div>
-        )}
+        {current && <SessionSummary key={current} sessionKey={current} current
+          agent={latest?.agent} onOpen={onOpenSession} />}
         {onSessionOperation && (!kind || kind === "agent") && (
-          <div style={sessionControlRowStyle}>
+          <div ref={binding} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 7 }}>
             <button type="button" data-testid="bind-node-session" aria-expanded={!!menu}
-              disabled={sessionBusy || !latest} style={sessionActionButtonStyle}
+              disabled={sessionBusy || !latest} style={{
+                ...sessionActionButtonStyle,
+                background: menu ? "color-mix(in srgb, var(--accent-color) 14%, transparent)" : "transparent",
+              }}
               onClick={() => setMenu(menu ? null : "actions")}>
               {t(current ? "task.runView.changeBinding" : "task.runView.bindSession")}
             </button>
+            {menu && (
+              <NodeSessionMenu current={current} choosing={menu === "sessions"} busy={sessionBusy} items={[...choices.values()]}
+                onChoose={value => setMenu(value ? "sessions" : "actions")}
+                onOpen={onOpenSession} onNew={() => void runSessionOperation("new_session")}
+                onBind={(key, title) => void runSessionOperation(history.includes(key) ? "restore_history" : "bind", key, title)} />
+            )}
           </div>
-        )}
-        {menu && onSessionOperation && (
-          <NodeSessionMenu current={current} choosing={menu === "sessions"} busy={sessionBusy} items={[...choices.values()]}
-            onChoose={value => setMenu(value ? "sessions" : "actions")}
-            onOpen={onOpenSession} onNew={() => void runSessionOperation("new_session")}
-            onBind={(key, title) => void runSessionOperation(history.includes(key) ? "restore_history" : "bind", key, title)} />
         )}
 
         {sessionError ? (
@@ -172,28 +166,58 @@ export function NodeDetail({
         <div data-testid="node-session-history" style={{ borderTop: "1px solid var(--border-color)" }}>
           <button type="button" aria-expanded={historyOpen} onClick={() => setHistoryOpen(!historyOpen)}
             style={{ ...historyRow, justifyContent: "space-between" }}>
-            {t("task.runView.sessionHistory")} · {history.length}
+            {t("task.runView.sessionHistory")}
             <ChevronIcon open={historyOpen} />
           </button>
           {historyOpen && <div style={{ maxHeight: 200, overflowY: "auto" }}>
-            {nodeSessionHistory(nodeRuns, node.id).map(({ sessionKey, switchedAt }) => {
-              const item = sessions[sessionKey];
-              const time = Date.parse(switchedAt || item?.updated_at || "");
-              return (
-                <button key={sessionKey} type="button" style={historyRow} disabled={!onOpenSession}
-                  onClick={() => onOpenSession?.(sessionKey)}>
-                  <SessionTypeIcon type="task" color="var(--accent-color)" agent={item?.agent || ""} />
-                  <span style={{ flex: 1, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }}>
-                    {item?.name || t("task.runView.openSession")}
-                  </span>
-                  {Number.isFinite(time) && <time title={new Date(time).toLocaleString(locale)}
-                    style={{ fontSize: 12, color: "var(--text-secondary)" }}>{sessionTime(time, locale)}</time>}
-                </button>
-              );
-            })}
+            {history.map(sessionKey => (
+              <SessionSummary key={sessionKey} sessionKey={sessionKey} onOpen={onOpenSession} />
+            ))}
           </div>}
         </div>
       )}
+    </div>
+  );
+}
+
+function SessionSummary({ sessionKey, current, agent, onOpen }: {
+  sessionKey: string;
+  current?: boolean;
+  agent?: string;
+  onOpen?: (key: string) => void;
+}) {
+  const { t, locale } = useI18n();
+  const item = useContext(RunSessionsContext)[sessionKey];
+  const { readTail } = useContext(NodeSettingsContext);
+  const [tail, setTail] = useState<{ text: string; updated?: string; name?: string }>();
+  React.useEffect(() => {
+    if (!readTail) return;
+    let active = true;
+    readTail(sessionKey).then(result => {
+      if (active) setTail(result);
+    }).catch(() => { if (active) setTail(undefined); });
+    return () => { active = false; };
+  }, [sessionKey, item?.updated_at, readTail]);
+  const time = Math.max(Date.parse(item?.updated_at || "") || 0, Date.parse(tail?.updated || "") || 0);
+  return (
+    <div data-testid={current ? "node-current-session" : "node-history-item"}
+      style={{ display: "flex", gap: 7, alignItems: "flex-start", paddingBlock: 3 }}>
+      <button type="button" data-testid={`run-graph-session-${sessionKey}`} style={sessionButtonStyle}
+        title={t("task.runView.openSession")} aria-label={t("task.runView.openSession")}
+        disabled={!onOpen} onClick={() => onOpen?.(sessionKey)}>
+        <SessionTypeIcon type="task" color="var(--accent-color)" agent={item?.agent || agent || ""} />
+      </button>
+      <div style={{ minWidth: 0, flex: 1, paddingTop: 3 }}>
+        <div style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
+          <span style={{ flex: 1, fontSize: 13, fontWeight: 600, lineHeight: "20px", overflowWrap: "anywhere" }}>
+            {item?.name || tail?.name || t(current ? "task.runView.currentSession" : "task.runView.openSession")}
+          </span>
+          {!!time && <time title={new Date(time).toLocaleString(locale)}
+            style={{ fontSize: 12, color: "var(--text-secondary)" }}>{sessionTime(time, locale)}</time>}
+        </div>
+        {tail?.text && <div style={{ color: "var(--text-secondary)", marginTop: 2, fontSize: 12, lineHeight: 1.5,
+          overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{tail.text}</div>}
+      </div>
     </div>
   );
 }
@@ -210,24 +234,18 @@ const detailStyle: React.CSSProperties = {
 const detailTitleStyle: React.CSSProperties = {
   fontSize: 13,
   fontWeight: 600,
-  color: "var(--text-color)",
+  color: "var(--accent-color)",
   minWidth: 0,
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
 };
 
-const sessionControlRowStyle: React.CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  gap: 18,
-  flexWrap: "wrap",
-};
-
 const sessionActionButtonStyle: React.CSSProperties = {
-  border: 0,
-  background: "transparent",
-  padding: "7px 0",
+  justifySelf: "start",
+  border: "1px solid color-mix(in srgb, var(--accent-color) 55%, transparent)",
+  borderRadius: 6,
+  padding: "5px 10px",
   fontSize: 12,
   cursor: "pointer",
   color: "var(--accent-color)",
@@ -269,6 +287,6 @@ const hintStyle: React.CSSProperties = {
 
 const historyRow: React.CSSProperties = {
   display: "flex", alignItems: "center", gap: 6, width: "100%", padding: "6px 10px 6px 0",
-  border: 0, background: "transparent", minHeight: 34, color: "inherit", textAlign: "left",
+  border: 0, background: "transparent", minHeight: 34, color: "var(--accent-color)", textAlign: "left",
   cursor: "pointer", fontSize: 13,
 };
