@@ -139,6 +139,10 @@ type Config struct {
 	// harness runs with the node configuration unchanged. Never read by the
 	// engine itself — callers apply it with ForHarness.
 	Harnesses map[string]HarnessOverride
+	// phase1Selection forces the Phase 1 selection path even when reliable
+	// cache usage is available. It exists only for deterministic offline
+	// Phase 1/Phase 2 comparison and is never set by configuration parsing.
+	phase1Selection bool
 }
 
 // HarnessOverride replaces individual fields of a Config for one harness. A

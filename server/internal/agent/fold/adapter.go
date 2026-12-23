@@ -54,6 +54,12 @@ type Session struct {
 	LastUsageAt  time.Time
 	NoReadStreak int
 	LastContext  int
+	// LastCacheRead and LastCacheCreation are the cache counters observed on
+	// the previous response. Phase 2 uses them, together with LastContext, to
+	// estimate how much cached prefix a rewrite would rebuild. Zero means no
+	// reliable cache sample and the policy falls back to Phase 1.
+	LastCacheRead     int
+	LastCacheCreation int
 	// PrefixWarned records that the "unknown model, allowing rewrite" warning
 	// was already logged for this session.
 	// CacheUnknown is true when the last response carried no usage sample, so

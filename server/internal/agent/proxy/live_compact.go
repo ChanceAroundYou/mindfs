@@ -91,18 +91,25 @@ type liveCompactObservation struct {
 	// In shadow it is the rehearsal's answer, not a rewrite.
 	wouldFoldTokens int
 	// Phase 1 policy diagnostics for the observation line.
-	policyReason          string
-	delayReason           string
-	newNetTokens          int
-	stickyNetTokens       int
-	pendingNetTokens      int
-	pendingCandidates     int
-	earliestModified      int
-	requestsSinceCommit   int
-	batchInterval         int
-	fallbackTarget        int
-	window                int
-	windowEmergencyTokens int
+	policyReason              string
+	delayReason               string
+	newNetTokens              int
+	stickyNetTokens           int
+	pendingNetTokens          int
+	pendingCandidates         int
+	earliestModified          int
+	requestsSinceCommit       int
+	batchInterval             int
+	fallbackTarget            int
+	window                    int
+	windowEmergencyTokens     int
+	selectionStrategy         string
+	selectionEvaluations      int
+	selectionMicros           int64
+	estimatedRebuildTokens    int
+	estimatedRebuildSource    string
+	estimatedRebuildEarliest  int
+	estimatedNetBenefitTokens int
 	// plan is the kernel planner's composition of this body: how much tool
 	// output it could never fold and how much it was willing to. The cand_*
 	// counters above come from the older reference analyzer and do not model
@@ -221,45 +228,52 @@ func (s *Server) analyzeLiveCompact(token string, turn *liveCompactTurn, body []
 	s.mu.Unlock()
 
 	obs := liveCompactObservation{
-		mode:                  cfg.Mode,
-		foldAllowed:           foldAllowed,
-		messages:              analysis.Messages,
-		rounds:                analysis.Rounds,
-		closedRounds:          analysis.ClosedRounds,
-		keepRounds:            cfg.KeepRounds,
-		epoch:                 epoch,
-		estimatedInput:        estimatedInput,
-		candidates:            len(analysis.Candidates),
-		errorCandidates:       analysis.ErrorCandidates,
-		failedCandidates:      analysis.FailedCandidates,
-		candidateTokens:       analysis.CandidateTokens,
-		candidateBytes:        analysis.CandidateBytes,
-		skippedErrorBytes:     analysis.SkippedErrorBytes,
-		skippedMultiPartBytes: analysis.SkippedMultiPartBytes,
-		skippedNonTextBytes:   analysis.SkippedNonTextBytes,
-		driftAt:               drift,
-		driftFromTail:         driftDistanceFromTail(previousLen, drift),
-		parseMillis:           parseMillis,
-		gateDecision:          turn.gate.decision,
-		gateEst:               turn.gate.est,
-		gateGrowth:            turn.gate.growth,
-		cold:                  turn.gate.cold,
-		coldReason:            turn.gate.coldReason,
-		gateProjected:         turn.gate.projected,
-		wouldFoldTokens:       turn.gate.wouldFoldTokens,
-		policyReason:          turn.gate.policyReason,
-		delayReason:           turn.gate.delayReason,
-		newNetTokens:          turn.gate.newNetTokens,
-		stickyNetTokens:       turn.gate.stickyNetTokens,
-		pendingNetTokens:      turn.gate.pendingNetTokens,
-		pendingCandidates:     turn.gate.pendingCandidates,
-		earliestModified:      turn.gate.earliestModified,
-		requestsSinceCommit:   turn.gate.requestsSinceCommit,
-		batchInterval:         turn.gate.batchInterval,
-		fallbackTarget:        turn.gate.fallbackTarget,
-		window:                turn.gate.window,
-		windowEmergencyTokens: turn.gate.windowEmergencyTokens,
-		plan:                  turn.gate.plan,
+		mode:                      cfg.Mode,
+		foldAllowed:               foldAllowed,
+		messages:                  analysis.Messages,
+		rounds:                    analysis.Rounds,
+		closedRounds:              analysis.ClosedRounds,
+		keepRounds:                cfg.KeepRounds,
+		epoch:                     epoch,
+		estimatedInput:            estimatedInput,
+		candidates:                len(analysis.Candidates),
+		errorCandidates:           analysis.ErrorCandidates,
+		failedCandidates:          analysis.FailedCandidates,
+		candidateTokens:           analysis.CandidateTokens,
+		candidateBytes:            analysis.CandidateBytes,
+		skippedErrorBytes:         analysis.SkippedErrorBytes,
+		skippedMultiPartBytes:     analysis.SkippedMultiPartBytes,
+		skippedNonTextBytes:       analysis.SkippedNonTextBytes,
+		driftAt:                   drift,
+		driftFromTail:             driftDistanceFromTail(previousLen, drift),
+		parseMillis:               parseMillis,
+		gateDecision:              turn.gate.decision,
+		gateEst:                   turn.gate.est,
+		gateGrowth:                turn.gate.growth,
+		cold:                      turn.gate.cold,
+		coldReason:                turn.gate.coldReason,
+		gateProjected:             turn.gate.projected,
+		wouldFoldTokens:           turn.gate.wouldFoldTokens,
+		policyReason:              turn.gate.policyReason,
+		delayReason:               turn.gate.delayReason,
+		newNetTokens:              turn.gate.newNetTokens,
+		stickyNetTokens:           turn.gate.stickyNetTokens,
+		pendingNetTokens:          turn.gate.pendingNetTokens,
+		pendingCandidates:         turn.gate.pendingCandidates,
+		earliestModified:          turn.gate.earliestModified,
+		requestsSinceCommit:       turn.gate.requestsSinceCommit,
+		batchInterval:             turn.gate.batchInterval,
+		fallbackTarget:            turn.gate.fallbackTarget,
+		window:                    turn.gate.window,
+		windowEmergencyTokens:     turn.gate.windowEmergencyTokens,
+		selectionStrategy:         turn.gate.selectionStrategy,
+		selectionEvaluations:      turn.gate.selectionEvaluations,
+		selectionMicros:           turn.gate.selectionMicros,
+		estimatedRebuildTokens:    turn.gate.estimatedRebuildTokens,
+		estimatedRebuildSource:    turn.gate.estimatedRebuildSource,
+		estimatedRebuildEarliest:  turn.gate.estimatedRebuildEarliest,
+		estimatedNetBenefitTokens: turn.gate.estimatedNetBenefitTokens,
+		plan:                      turn.gate.plan,
 	}
 	if final, totals, ready := turn.completeAnalysis(obs); ready {
 		s.logLiveCompact(token, final, totals)
@@ -306,7 +320,7 @@ func liveCompactObservationLine(token string, obs liveCompactObservation, totals
 	if !obs.foldAllowed {
 		scope = "observe-only"
 	}
-	return fmt.Sprintf("[live-compact] %s token=%s scope=%s msgs=%d rounds=%d closed=%d keep=%d epoch=%d est_in=%d actual_in=%d usg_in=%d usg_create=%d usg_read=%d cand_blocks=%d cand_error_blocks=%d cand_failed_blocks=%d cand_tokens=%d cand_bytes=%d skip_bytes_error=%d skip_bytes_multipart=%d skip_bytes_nontext=%d drift=%d drift_age=%d parse_ms=%d gate=%s gate_est=%d gate_growth=%d gate_projected=%d cold=%t cold_reason=%s would_fold_tokens=%d policy=%s delay=%s new_net_tokens=%d sticky_net_tokens=%d pending_net_tokens=%d pending_candidates=%d earliest_modified=%d reqs_since_commit=%d batch_interval=%d fallback_target=%d window=%d window_emergency=%d %s",
+	return fmt.Sprintf("[live-compact] %s token=%s scope=%s msgs=%d rounds=%d closed=%d keep=%d epoch=%d est_in=%d actual_in=%d usg_in=%d usg_create=%d usg_read=%d cand_blocks=%d cand_error_blocks=%d cand_failed_blocks=%d cand_tokens=%d cand_bytes=%d skip_bytes_error=%d skip_bytes_multipart=%d skip_bytes_nontext=%d drift=%d drift_age=%d parse_ms=%d gate=%s gate_est=%d gate_growth=%d gate_projected=%d cold=%t cold_reason=%s would_fold_tokens=%d policy=%s delay=%s new_net_tokens=%d sticky_net_tokens=%d pending_net_tokens=%d pending_candidates=%d earliest_modified=%d reqs_since_commit=%d batch_interval=%d fallback_target=%d window=%d window_emergency=%d %s %s",
 		obs.mode, ShortToken(token), scope, obs.messages, obs.rounds, obs.closedRounds,
 		obs.keepRounds, obs.epoch, obs.estimatedInput, actual,
 		totals.InputTokens, totals.CacheCreationInputTokens, totals.CacheReadInputTokens, obs.candidates, obs.errorCandidates,
@@ -318,7 +332,10 @@ func liveCompactObservationLine(token string, obs liveCompactObservation, totals
 		obs.policyReason, obs.delayReason, obs.newNetTokens, obs.stickyNetTokens,
 		obs.pendingNetTokens, obs.pendingCandidates, obs.earliestModified,
 		obs.requestsSinceCommit, obs.batchInterval, obs.fallbackTarget,
-		obs.window, obs.windowEmergencyTokens, planStatsFields(obs.plan))
+		obs.window, obs.windowEmergencyTokens,
+		selectionFields(obs.selectionStrategy, obs.selectionEvaluations, obs.selectionMicros,
+			obs.estimatedRebuildTokens, obs.estimatedRebuildSource, obs.estimatedRebuildEarliest, obs.estimatedNetBenefitTokens),
+		planStatsFields(obs.plan))
 }
 
 // driftDistanceFromTail reports how far before the previous request's tail the

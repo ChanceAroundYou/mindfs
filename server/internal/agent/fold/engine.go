@@ -63,6 +63,20 @@ type Outcome struct {
 	Window               int
 	WindowEmergencyToken int
 	CacheUnknown         bool
+	// Phase 2 selection diagnostics. Estimated fields are marked missing with
+	// -1 and a source value; they are never presented as observations.
+	SelectionStrategy         string
+	SelectionEvaluations      int
+	SelectionMicros           int64
+	SelectionNanos            int64
+	EstimatedRebuildTokens    int
+	EstimatedRebuildSource    string
+	EstimatedRebuildEarliest  int
+	EstimatedNetBenefitTokens int
+	// NewEarliestModified is the earliest offset among newly folded blocks
+	// (sticky replacements excluded), or -1. It is the offset the Phase 2
+	// rebuild estimate applies to.
+	NewEarliestModified int
 	// Plan is the body composition the planner saw: which bytes could never be
 	// folded, and which it was willing to fold. Diagnostic only.
 	Plan PlanStats
@@ -115,7 +129,14 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 	if req.Now.IsZero() {
 		req.Now = time.Now()
 	}
-	out := Outcome{Body: req.Body, EarliestModified: -1}
+	out := Outcome{
+		Body:                      req.Body,
+		EarliestModified:          -1,
+		EstimatedRebuildTokens:    -1,
+		EstimatedRebuildEarliest:  -1,
+		EstimatedNetBenefitTokens: -1,
+		NewEarliestModified:       -1,
+	}
 	if e.adapter == nil {
 		out.Verdict = Verdict{Block: true, Reason: GateObserveOnly}
 		return out, nil
@@ -247,12 +268,19 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 		current = estimate.Actual
 	}
 	active := make(map[PointerCacheKey]int, len(candidates))
+	probes := make([]candidateProbe, len(candidates))
 	for index, candidate := range candidates {
 		if used[index] || candidate.Committed {
 			continue
 		}
+		if len(candidate.Result.Parts) > 0 {
+			part := candidate.Result.Parts[0]
+			probes[index].width = part.End - part.Start
+		}
 		if net, ok := e.probeNet(req.Body, candidate); ok {
 			active[candidate.Key] = net
+			probes[index].ok = true
+			probes[index].net = net
 		}
 	}
 	pendingNet, pendingCount := batch.ReplacePending(active)
@@ -293,62 +321,100 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 	var newPaths []string
 	var newSizes []int
 	newNet := 0
+	if !budget.CommitNew {
+		phase1SelectionDiagnostics(&out, e.cfg, req.Session, decision.PolicyReason)
+	}
 	if budget.CommitNew {
-		var newReplacements []Replacement
-		newBytes, newTokens := 0, 0
-		// Chunked drain (design §12.7(d)): max_fold_bytes bounds one chunk, and
-		// one event may drain up to MaxChunksPerEvent of them. A single global
-		// cap would end the event after ~2 blocks and leave the context
-		// shallow-folded — the shape §12.7(b) measured as strictly worse than
-		// not folding. The chunk cap still bounds the work and the latency of
-		// one request; the chunk count bounds the whole event.
-		chunkBytes, chunks := 0, 1
-		for index, candidate := range candidates {
-			if used[index] {
-				continue
-			}
-			width := candidate.Result.Parts[0].End - candidate.Result.Parts[0].Start
-			if budget.MaxNewBytes > 0 && chunkBytes > 0 && chunkBytes+width > budget.MaxNewBytes {
-				if chunks >= MaxChunksPerEvent {
-					break
-				}
-				chunks++
-				chunkBytes = 0
-			}
-			rendered, skip := e.render(req.Body, candidate)
-			if skip != renderOK {
-				skipped++
-				if skip == renderSkipArchive {
-					out.ArchiveFailures++
-				}
-				continue
-			}
-			if rendered.savedBytes < FoldMinBlockSavings {
-				continue
-			}
-			newReplacements = append(newReplacements, rendered.replacement)
-			newKeys = append(newKeys, candidate.Key)
-			newPaths = append(newPaths, filepath.Base(rendered.path))
-			newSizes = append(newSizes, rendered.textBytes)
-			chunkBytes += width
-			newBytes += rendered.textBytes
-			newTokens += rendered.tokens
-			newNet += rendered.tokens - EstimateTokens(rendered.replacement.Literal)
-		}
-		// A fold event that is too small does not justify a cache break. Drop
-		// the whole new set; never go back to accumulate more.
-		if budget.MinNewBytes > 0 && newBytes < budget.MinNewBytes {
-			decision.Decision = GateNoBacklog
-			newKeys, newPaths, newSizes = nil, nil, nil
-			newNet = 0
+		selection := selectCandidates(e.cfg, req.Session, decision.PolicyReason, len(req.Body), candidates, used, probes, budget)
+		applySelection(&out, selection)
+		if selection.Rejected {
+			decision.Decision = GateBatchPending
+			decision.PolicyReason = PolicyBatchPending
+			decision.DelayReason = DelayRebuildCost
+			out.PolicyReason = decision.PolicyReason
+			out.DelayReason = decision.DelayReason
 		} else {
-			replacements = append(replacements, newReplacements...)
-			out.NewBlocks += len(newReplacements)
-			out.NewTokens += newTokens
-			out.NewNetTokens = newNet
-			out.FoldedBlocks += len(newReplacements)
-			out.FoldedTokens += newTokens
-			out.FoldedBytes += newBytes
+			var newReplacements []Replacement
+			newBytes, newTokens := 0, 0
+			renderCandidate := func(candidate Candidate) {
+				rendered, skip := e.render(req.Body, candidate)
+				if skip != renderOK {
+					skipped++
+					if skip == renderSkipArchive {
+						out.ArchiveFailures++
+					}
+					return
+				}
+				if rendered.savedBytes < FoldMinBlockSavings {
+					return
+				}
+				newReplacements = append(newReplacements, rendered.replacement)
+				newKeys = append(newKeys, candidate.Key)
+				newPaths = append(newPaths, filepath.Base(rendered.path))
+				newSizes = append(newSizes, rendered.textBytes)
+				newBytes += rendered.textBytes
+				newTokens += rendered.tokens
+				newNet += rendered.tokens - EstimateTokens(rendered.replacement.Literal)
+			}
+			if selection.Strategy == SelectionStrategyPhase1 {
+				// Preserve Phase 1's exact chunked drain, including render-skip
+				// accounting for blocks probeNet refuses.
+				chunkBytes, chunks := 0, 1
+				for index, candidate := range candidates {
+					if used[index] {
+						continue
+					}
+					width := candidate.Result.Parts[0].End - candidate.Result.Parts[0].Start
+					if budget.MaxNewBytes > 0 && chunkBytes > 0 && chunkBytes+width > budget.MaxNewBytes {
+						if chunks >= MaxChunksPerEvent {
+							break
+						}
+						chunks++
+						chunkBytes = 0
+					}
+					before := len(newReplacements)
+					renderCandidate(candidate)
+					if len(newReplacements) > before {
+						chunkBytes += width
+					}
+				}
+			} else {
+				for _, index := range selection.Picked {
+					renderCandidate(candidates[index])
+				}
+			}
+			// A fold event that is too small does not justify a cache break. Drop
+			// the whole new set; never go back to accumulate more.
+			if budget.MinNewBytes > 0 && newBytes < budget.MinNewBytes {
+				decision.Decision = GateNoBacklog
+				newKeys, newPaths, newSizes = nil, nil, nil
+				newNet = 0
+			} else {
+				replacements = append(replacements, newReplacements...)
+				out.NewBlocks += len(newReplacements)
+				out.NewTokens += newTokens
+				out.NewNetTokens = newNet
+				out.FoldedBlocks += len(newReplacements)
+				out.FoldedTokens += newTokens
+				out.FoldedBytes += newBytes
+				if len(newReplacements) > 0 {
+					earliestNew := newReplacements[0].Span.Start
+					for _, replacement := range newReplacements[1:] {
+						if replacement.Span.Start < earliestNew {
+							earliestNew = replacement.Span.Start
+						}
+					}
+					out.NewEarliestModified = earliestNew
+				}
+				if selection.Strategy == SelectionStrategyNetBenefit && len(newReplacements) > 0 {
+					actualEarliest := out.NewEarliestModified
+					if rebuild, _, ok := estimateRebuildTokens(len(req.Body), actualEarliest, req.Session); ok {
+						out.EstimatedRebuildTokens = rebuild
+						out.EstimatedRebuildEarliest = actualEarliest
+						out.EstimatedNetBenefitTokens = newNet - rebuild
+					}
+				}
+			}
 		}
 	}
 	out.Skipped = skipped
@@ -384,91 +450,4 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 	out.Folded = true
 	out.Verdict = Verdict{Reason: decision.Decision}
 	return out, nil
-}
-
-// abandon resets the counters of a fold that will not be forwarded and hands
-// back the original body. Commits already adopted in pass 1 stay adopted; they
-// cost one render next request and never change the body.
-func (e *Engine) abandon(out *Outcome, body []byte, reason string) Outcome {
-	out.Body = body
-	out.Folded = false
-	out.Skipped += out.FoldedBlocks
-	out.FoldedBlocks, out.FoldedTokens, out.FoldedBytes = 0, 0, 0
-	out.StickyBlocks, out.NewBlocks = 0, 0
-	out.StickyNetTokens, out.NewNetTokens = 0, 0
-	out.EarliestModified = -1
-	out.Verdict = Verdict{Block: true, Reason: reason}
-	return *out
-}
-
-// coldDecision assembles the session's cold signals and applies the rule. It
-// drops a PostCompact flag older than the cache TTL in the same call that reads
-// it, so a stale flag cannot make a later request look cold.
-func (e *Engine) coldDecision(req Request) (bool, string) {
-	snapshot := ColdSnapshot{
-		PendingCompact: req.Session.PendingColdFold,
-		CompactedAt:    req.Session.CompactedAt,
-		LastUsageAt:    req.Session.LastUsageAt,
-		NoReadStreak:   req.Session.NoReadStreak,
-		LastContext:    req.Session.LastContext,
-		CacheUnknown:   req.Session.CacheUnknown,
-	}
-	if snapshot.PendingCompact {
-		ttl := time.Duration(e.cfg.CacheTTLSeconds) * time.Second
-		if !snapshot.CompactedAt.IsZero() && req.Now.Sub(snapshot.CompactedAt) >= ttl {
-			req.Session.PendingColdFold = false
-			snapshot.PendingCompact = false
-		}
-	}
-	return ColdDecision(snapshot, e.cfg, req.Now)
-}
-
-// checkSpliceBounds rejects a replacement set that is out of order, out of
-// range, or would more than double the body. A rewrite that grows the request
-// by its own size is a bug, not a fold.
-func checkSpliceBounds(bodyLen int, reps []Replacement) error {
-	delta := 0
-	cursor := 0
-	for _, rep := range reps {
-		if rep.Span.Start < cursor || rep.Span.End > bodyLen || rep.Span.Start >= rep.Span.End {
-			return fmt.Errorf("%w: replacement span out of order or range", ErrVerifyFailed)
-		}
-		delta += len(rep.Literal) - (rep.Span.End - rep.Span.Start)
-		cursor = rep.Span.End
-	}
-	if delta >= 0 && delta > bodyLen {
-		return fmt.Errorf("%w: rewrite more than doubles the body", ErrVerifyFailed)
-	}
-	return nil
-}
-
-// verifyConversation asserts the invariants a fold must never break (I1/I2):
-// the same rounds in the same order, each with the same calls and the same
-// number of results, and no result changing its text shape or failure flag.
-func verifyConversation(before *Conversation, folded []byte, adapter Adapter) error {
-	after, err := adapter.Scan(folded)
-	if err != nil {
-		return fmt.Errorf("%w: rewritten body does not scan", ErrVerifyFailed)
-	}
-	if len(before.Rounds) != len(after.Rounds) {
-		return fmt.Errorf("%w: round count changed", ErrVerifyFailed)
-	}
-	for index := range before.Rounds {
-		oldRound := before.Rounds[index]
-		newRound := after.Rounds[index]
-		if len(oldRound.Results) != len(newRound.Results) {
-			return fmt.Errorf("%w: result count changed in round %d", ErrVerifyFailed, index)
-		}
-		for resultIndex := range oldRound.Results {
-			oldResult := oldRound.Results[resultIndex]
-			newResult := newRound.Results[resultIndex]
-			if oldResult.CallID != newResult.CallID {
-				return fmt.Errorf("%w: call pairing changed", ErrVerifyFailed)
-			}
-			if oldResult.Failed != newResult.Failed || oldResult.NonText != newResult.NonText {
-				return fmt.Errorf("%w: result shape changed", ErrVerifyFailed)
-			}
-		}
-	}
-	return nil
 }

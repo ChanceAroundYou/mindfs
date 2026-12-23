@@ -43,6 +43,7 @@ func (e *Engine) preview(req Request, candidates []Candidate, estimate Estimate,
 		decided.Candidates = 0
 		out.Projected = decided.Projected
 		applyPreviewDecision(&out, decided)
+		phase1SelectionDiagnostics(&out, e.cfg, req.Session, decided.PolicyReason)
 		out.Verdict = Verdict{Block: true, Reason: decided.Decision}
 		return out
 	}
@@ -65,12 +66,19 @@ func (e *Engine) preview(req Request, candidates []Candidate, estimate Estimate,
 	}
 
 	active := make(map[PointerCacheKey]int, len(candidates))
+	probes := make([]candidateProbe, len(candidates))
 	for index, candidate := range candidates {
 		if used[index] || candidate.Committed {
 			continue
 		}
+		if len(candidate.Result.Parts) > 0 {
+			part := candidate.Result.Parts[0]
+			probes[index].width = part.End - part.Start
+		}
 		if net, ok := e.probeNet(req.Body, candidate); ok {
 			active[candidate.Key] = net
+			probes[index].ok = true
+			probes[index].net = net
 		}
 	}
 	pendingNet, pendingCount := batch.ReplacePending(active)
@@ -107,52 +115,46 @@ func (e *Engine) preview(req Request, candidates []Candidate, estimate Estimate,
 	out.Projected = decided.Projected
 	applyPreviewDecision(&out, decided)
 
+	if !budget.CommitNew {
+		phase1SelectionDiagnostics(&out, e.cfg, req.Session, decided.PolicyReason)
+	}
 	if budget.CommitNew {
 		newBytes, newTokens, newNet, newBlocks := 0, 0, 0, 0
 		committed := make([]PointerCacheKey, 0, len(candidates))
 		earliest := -1
-		// Mirror the real path's chunked drain and net-savings filter.
-		chunkBytes, chunks := 0, 1
-		for index, candidate := range candidates {
-			if used[index] {
-				continue
-			}
-			width := candidate.Result.Parts[0].End - candidate.Result.Parts[0].Start
-			if budget.MaxNewBytes > 0 && chunkBytes > 0 && chunkBytes+width > budget.MaxNewBytes {
-				if chunks >= MaxChunksPerEvent {
-					break
-				}
-				chunks++
-				chunkBytes = 0
-			}
-			net, ok := e.probeNet(req.Body, candidate)
-			if !ok || width < FoldMinBlockSavings {
-				continue
-			}
-			if earliest < 0 || candidate.Result.Parts[0].Start < earliest {
-				earliest = candidate.Result.Parts[0].Start
-			}
-			chunkBytes += width
-			newBytes += width
-			newTokens += candidate.Result.Tokens
-			newNet += net
-			newBlocks++
-			committed = append(committed, candidate.Key)
-		}
-		if budget.MinNewBytes > 0 && newBytes < budget.MinNewBytes {
-			decided.Decision = GateNoBacklog
+		selection := selectCandidates(e.cfg, req.Session, decided.PolicyReason, len(req.Body), candidates, used, probes, budget)
+		applySelection(&out, selection)
+		if selection.Rejected {
+			decided.Decision = GateBatchPending
+			decided.PolicyReason = PolicyBatchPending
+			decided.DelayReason = DelayRebuildCost
+			out.PolicyReason = decided.PolicyReason
+			out.DelayReason = decided.DelayReason
 		} else {
-			for _, key := range committed {
-				// Add, not CommitAll: a rehearsal must not persist a commitment,
-				// or a later mode=on turn would skip the blocks it never folded.
-				req.Session.Commits.Add(key)
+			newBytes = selection.Bytes
+			newTokens = selection.Tokens
+			newNet = selection.NetTokens
+			newBlocks = len(selection.Picked)
+			earliest = selection.Earliest
+			for _, index := range selection.Picked {
+				committed = append(committed, candidates[index].Key)
 			}
-			batch.NoteNewCommit(committed)
-			out.FoldedTokens += newTokens
-			out.FoldedBlocks += newBlocks
-			out.NewBlocks = newBlocks
-			out.NewNetTokens = newNet
-			out.EarliestModified = earliest
+			if budget.MinNewBytes > 0 && newBytes < budget.MinNewBytes {
+				decided.Decision = GateNoBacklog
+			} else {
+				for _, key := range committed {
+					// Add, not CommitAll: a rehearsal must not persist a commitment,
+					// or a later mode=on turn would skip the blocks it never folded.
+					req.Session.Commits.Add(key)
+				}
+				batch.NoteNewCommit(committed)
+				out.FoldedTokens += newTokens
+				out.FoldedBlocks += newBlocks
+				out.NewBlocks = newBlocks
+				out.NewNetTokens = newNet
+				out.EarliestModified = earliest
+				out.NewEarliestModified = earliest
+			}
 		}
 	}
 

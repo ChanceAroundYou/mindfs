@@ -113,6 +113,18 @@ type LedgerEntry struct {
 	FallbackTargetTokens    int    `json:"fallback_target_tokens,omitempty"`
 	WindowTokens            int    `json:"window_tokens,omitempty"`
 	WindowEmergencyTokens   int    `json:"window_emergency_tokens,omitempty"`
+	// Phase 2 selection and rebuild cost diagnostics. Estimated and observed
+	// values are separate: missing samples use -1 plus an explicit source, and
+	// old rows have empty sources rather than a misleading zero.
+	SelectionStrategy              string `json:"selection_strategy,omitempty"`
+	SelectionEvaluations           int    `json:"selection_evaluations,omitempty"`
+	SelectionMicros                int64  `json:"selection_micros,omitempty"`
+	EstimatedRebuildTokens         int    `json:"estimated_rebuild_tokens"`
+	EstimatedRebuildSource         string `json:"estimated_rebuild_source,omitempty"`
+	EstimatedRebuildEarliestOffset int    `json:"estimated_rebuild_earliest_offset"`
+	EstimatedNetBenefitTokens      int    `json:"estimated_net_benefit_tokens"`
+	ObservedRebuildTokens          int    `json:"observed_rebuild_tokens"`
+	ObservedRebuildSource          string `json:"observed_rebuild_source,omitempty"`
 	// Cache state before this request's response (from the previous observed
 	// response) and after it. The before snapshot is captured at fold time; the
 	// after snapshot is this turn's usage. Available=false plus a missing reason
@@ -339,6 +351,12 @@ type ContextSaving struct {
 	TotalStickyNetSavingsTokens int `json:"total_sticky_net_savings_tokens"`
 	CacheBeforeMissing          int `json:"cache_before_missing"`
 	CacheAfterMissing           int `json:"cache_after_missing"`
+	// Phase 2 totals keep estimated rebuild cost separate from observed
+	// rebuild cost; rows with a missing sample (-1) are excluded.
+	TotalEstimatedRebuildTokens int `json:"total_estimated_rebuild_tokens"`
+	EstimatedRebuildSamples     int `json:"estimated_rebuild_samples"`
+	TotalObservedRebuildTokens  int `json:"total_observed_rebuild_tokens"`
+	ObservedRebuildSamples      int `json:"observed_rebuild_samples"`
 }
 
 // SummarizeLedger folds the retained history into the chip's numbers.
@@ -366,6 +384,14 @@ func SummarizeLedger(entries []LedgerEntry) ContextSaving {
 		}
 		if !entry.CacheAfterAvailable {
 			summary.CacheAfterMissing++
+		}
+		if entry.EstimatedRebuildSource != "" && entry.EstimatedRebuildTokens >= 0 {
+			summary.TotalEstimatedRebuildTokens += entry.EstimatedRebuildTokens
+			summary.EstimatedRebuildSamples++
+		}
+		if entry.ObservedRebuildSource != "" && entry.ObservedRebuildTokens >= 0 {
+			summary.TotalObservedRebuildTokens += entry.ObservedRebuildTokens
+			summary.ObservedRebuildSamples++
 		}
 		// A row without the token estimates contributes nothing to the token
 		// total rather than an inferred count: bytes/4 is off by ~2x on CJK.

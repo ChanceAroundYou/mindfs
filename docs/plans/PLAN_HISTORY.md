@@ -2,6 +2,10 @@
 
 > 历史执行记录与 Completed 表原文搬移，未改写事实。本文件是历史记录，不维护 Active 清单；Active 只以 [plans 索引](README.md) 为准。
 
+## 2026-12-23 Live Compact 第二期缓存前缀重建估算与组合选择（Scope: G-WTT）
+
+- [Live Compact Phase 2](../archive/plans/2026-12-23-live-compact-phase2.md) — 普通热缓存折叠按最早修改位置、上一轮 usage 与候选位置估算缓存前缀重建量，确定性后缀组合选择对重叠重建成本只计一次；无可靠缓存/非热策略回退一期，账本区分估算与观测并标记缺失；预览与执行共享选择逻辑；补针对性 Go 回归、离线回放对照（模拟非生产观测）、登记与文档。仅本地提交，未 push、未部署、未重启、未修改线上配置。
+
 ## 2026-12-22 会话执行与消息一致性（Scope: G-WTR）
 
 - [执行与验收](../archive/plans/2026-12-22-session-consistency.md) — 终态提交、消息投递身份、逐节点版本对账与重放隔离。
