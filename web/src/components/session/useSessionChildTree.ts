@@ -40,14 +40,10 @@ export function useSessionChildTree({
   // 不持久化，随选中会话切换整表复位。渲染期调整状态，避免切换那一帧
   // 还按旧档位画出一屏子会话。
   const selectionId = `${selectedScope?.nodeId || ""}\u0000${selectedScope?.rootId || ""}\u0000${selectedKey}`;
-  const selectionRef = useRef(selectionId);
-  // G-TJ：同一选中会话只展开一次，用户随后手动折叠不会被数据刷新覆盖。
+  // 选中变化只更新高亮链，不重置展开状态，避免列表闪烁和父级箭头瞬间消失。
   const appliedRevealRef = useRef("");
-  if (selectionRef.current !== selectionId) {
-    selectionRef.current = selectionId;
+  if (appliedRevealRef.current && appliedRevealRef.current !== selectionId) {
     appliedRevealRef.current = "";
-    setExpandedTaskGroups({});
-    if (Object.keys(expandedChildren).length) setExpandedChildren({});
   }
 
   useEffect(() => {
