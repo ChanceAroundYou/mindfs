@@ -18136,6 +18136,7 @@ groups:
       - web/tests/archived-panel.test.mjs
       - web/tests/session-child-tree-mode.test.mjs
       - web/tests/session-child-tree.test.mjs
+      - web/tests/project-tree-tab-and-root-toggle.test.mjs
       - web/tests/session-status-badges.test.mjs
       - web/tests/session-card-hover-residue.test.mjs
       - web/tests/session-task-group.test.mjs

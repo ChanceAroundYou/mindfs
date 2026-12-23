@@ -34,6 +34,7 @@ const { createOpenDirectoryAction } = loadModule(
   ["createOpenDirectoryAction"],
   (id) => {
     if (id.includes("shared/scope")) return scope;
+    if (id.includes("shared/treeExpansion")) return { announceFileTreeExpanded: () => {} };
     if (id.includes("services/net/api")) {
       return {
         protectedJSON: async (url) => {
