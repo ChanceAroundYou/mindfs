@@ -169,6 +169,10 @@ func (s *Server) writeFoldLedgerUsage(token string, pending *foldLedgerPending, 
 		SavedBytes:                     pending.reqBytes - pending.forwardedBytes,
 		ReqTokensEst:                   pending.reqTokens,
 		ForwardTokensEst:               pending.forwardTokens,
+		UncompactedBytes:               pending.reqBytes,
+		UncompactedTokensEst:           pending.reqTokens,
+		WireNetSavedBytes:              pending.reqBytes - pending.forwardedBytes,
+		WireNetSavedTokensEst:          pending.reqTokens - pending.forwardTokens,
 		Blocks:                         pending.result.foldedBlocks,
 		NewBlocks:                      pending.result.newBlocks,
 		NewTokensEst:                   pending.result.newTokens,
@@ -221,6 +225,26 @@ func (s *Server) writeFoldLedgerUsage(token string, pending *foldLedgerPending, 
 	}
 	entry.ObservedRebuildTokens = observedRebuild
 	entry.ObservedRebuildSource = observedSource
+	if source == fold.UsageSourceResponse {
+		entry.NonCachedInputTokens = fresh
+		entry.NonCachedInputSource = "response_usage"
+		if pending.result.changed() {
+			cacheWrite := usage.CacheWrite
+			if cacheWrite < 0 {
+				cacheWrite = 0
+			}
+			entry.AttributedRebuildTokens = cacheWrite
+			entry.AttributedRebuildSource = "cache_creation"
+		} else {
+			entry.AttributedRebuildTokens = 0
+			entry.AttributedRebuildSource = "not_rewritten"
+		}
+	} else {
+		entry.NonCachedInputTokens = -1
+		entry.NonCachedInputSource = "usage_missing"
+		entry.AttributedRebuildTokens = -1
+		entry.AttributedRebuildSource = "usage_missing"
+	}
 	before := pending.cacheBefore
 	after := cacheSnapshotFromUsage(usage, pending.afterMissingReason)
 	entry.CacheBeforeAvailable = before.available

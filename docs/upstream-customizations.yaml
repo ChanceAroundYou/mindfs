@@ -25614,10 +25614,44 @@ groups:
       - 'server/internal/agent/fold/chat/scan.go:conv.Blocks = append(conv.Blocks, msg.blocks...)'
       - 'server/internal/agent/fold/phase4_policy_test.go:func TestSelectNetBenefitHonoursFinalNetFloor('
   - id: G-WTY
-    title: "WIP — 待填写（scope-id claim 占位）"
+    title: "Live Compact 第四期 D：首次精简配置贯通与账本/回读观测"
     kind: feature
-    symptom: "待填写：用户会看到什么。"
-    why: "待填写：为什么必须保留、合上游时丢了会怎样。"
-    files: []
-    tests: []
-    anchors: []
+    symptom: "配置文件和启动参数可独立开关首次精简并调整窗口/阈值，含逐 harness 覆盖且显式 CLI 优先；账本区分未精简分母、线体净节省、非缓存输入与改写后可归因的缓存增量重建并兼容旧账本；接口与工具回读信号按逻辑归档范围去重并持久化，只记元数据，明确估算与实测，保留原文与敏感值。"
+    why: "首次精简策略需要可按节点/配置调节，且诊断必须能区分请求改写前后的真实线体节省、未缓存输入与缓存重建归因；否则容易把估算当实测、把重复回读计成多次、把旧账本误算成新样本，或在日志泄漏原文/命令/路径。合上游时丢失会导致配置入口失效、观测口径失真或回读去重/隐私保护退化。"
+    files:
+      - cli/cmd/mindfs.go
+      - cli/cmd/startup.go
+      - cli/cmd/startup_apply.go
+      - server/cmd/mindfs-server/main.go
+      - server/cmd/mindfs-server/main_config.go
+      - server/app/server.go
+      - server/app/server_options.go
+      - server/internal/agent/pool.go
+      - server/internal/agent/fold/ledger.go
+      - server/internal/agent/fold/first_forward_state.go
+      - server/internal/agent/fold/first_forward_engine.go
+      - server/internal/agent/fold/tool_input.go
+      - server/internal/agent/proxy/live_compact_ledger.go
+      - server/internal/agent/proxy/live_compact_readback.go
+      - server/internal/agent/proxy/live_compact_fold_request.go
+      - docs/archive/plans/2026-12-23-live-compact-phase4.md
+      - docs/plans/PLAN_HISTORY.md
+      - docs/upstream-customizations.yaml
+    tests:
+      - cli/cmd/phase4_live_compact_config_test.go
+      - server/cmd/mindfs-server/phase4_config_test.go
+      - server/internal/agent/fold/phase4_ledger_test.go
+      - server/internal/agent/proxy/phase4_observability_test.go
+      - server/internal/agent/proxy/phase4_candidate_replay_test.go
+    anchors:
+      - 'cli/cmd/startup.go:WindowTokens *int `json:"window_tokens"`'
+      - 'cli/cmd/startup_apply.go:if flags.LiveCompactFirstForward != nil && live.FirstForward != nil && !explicit["live-compact-first-forward"] {'
+      - 'server/internal/agent/pool.go:WindowTokens:           opts.LiveCompactWindowTokens,'
+      - 'server/internal/agent/fold/ledger.go:NonCachedInputTokens    int    `json:"non_cached_input_tokens"`'
+      - 'server/internal/agent/fold/ledger.go:TotalWireNetSavedBytes       int `json:"total_wire_net_saved_bytes"`'
+      - 'server/internal/agent/fold/first_forward_state.go:func readSignalKey(archive string, offset, limit int64) string {'
+      - 'server/internal/agent/fold/first_forward_state.go:func (s *FirstForwardState) NoteToolReadbackSignal(signal FirstForwardReadSignal) bool {'
+      - 'server/internal/agent/fold/first_forward_state.go:func (s *FirstForwardReadStats) Add(event FirstForwardReadEvent) {'
+      - 'server/internal/agent/proxy/live_compact_readback.go:func (s *Server) recordFirstForwardToolSignals(stateKey string, ledger *fold.FirstForwardLedger) {'
+      - 'server/internal/agent/proxy/phase4_observability_test.go:func TestFirstForwardProxyToolReadbackSignalDedupeAndLedgerFields('
+      - 'server/internal/agent/proxy/phase4_candidate_replay_test.go:func TestFirstForwardOfflineCandidateThresholds('

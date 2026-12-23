@@ -1,6 +1,7 @@
 package fold
 
 import (
+	"strconv"
 	"sync"
 	"time"
 )
@@ -29,19 +30,21 @@ type FirstForwardEntry struct {
 // Commits (historical folding) so the two policies never consume each other's
 // candidates, while restoration follows the same archive-name identity rule.
 type FirstForwardState struct {
-	mu       sync.Mutex
-	log      *FirstForwardLog
-	entries  map[PointerCacheKey]FirstForwardEntry
-	kept     map[PointerCacheKey]string
-	restored map[string]FirstForwardRecord
+	mu          sync.Mutex
+	log         *FirstForwardLog
+	entries     map[PointerCacheKey]FirstForwardEntry
+	kept        map[PointerCacheKey]string
+	restored    map[string]FirstForwardRecord
+	readSignals map[string]struct{}
 }
 
 func NewFirstForwardState(log *FirstForwardLog) *FirstForwardState {
 	state := &FirstForwardState{
-		log:      log,
-		entries:  make(map[PointerCacheKey]FirstForwardEntry),
-		kept:     make(map[PointerCacheKey]string),
-		restored: make(map[string]FirstForwardRecord),
+		log:         log,
+		entries:     make(map[PointerCacheKey]FirstForwardEntry),
+		kept:        make(map[PointerCacheKey]string),
+		restored:    make(map[string]FirstForwardRecord),
+		readSignals: make(map[string]struct{}),
 	}
 	if log != nil {
 		for _, record := range log.Load() {
@@ -201,10 +204,74 @@ func (s *FirstForwardState) ProtectedNames() []string {
 	return out
 }
 
+// FirstForwardReadSignal is the content-free identity of a logical read-back:
+// which archive and byte range were read, never the bytes or the command.
+type FirstForwardReadSignal struct {
+	Archive string `json:"archive"`
+	Offset  int64  `json:"offset,omitempty"`
+	Limit   int64  `json:"limit,omitempty"`
+}
+
+const (
+	FirstForwardReadSourceInterface = "interface"
+	FirstForwardReadSourceTool      = "tool"
+)
+
+func readSignalKey(archive string, offset, limit int64) string {
+	return archive + "\x00" + strconv.FormatInt(offset, 10) + "\x00" + strconv.FormatInt(limit, 10)
+}
+
+// RestoreReadSignals seeds the in-memory tool-signal dedupe set from persisted
+// read stats so a restart does not count the same historical tool read again.
+func (s *FirstForwardState) RestoreReadSignals(stats FirstForwardReadStats) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.readSignals == nil {
+		s.readSignals = make(map[string]struct{})
+	}
+	for key := range stats.toolSignals {
+		s.readSignals[key] = struct{}{}
+	}
+}
+
+// HasToolReadbackSignal reports whether this tool read-back was already seen.
+func (s *FirstForwardState) HasToolReadbackSignal(signal FirstForwardReadSignal) bool {
+	if s == nil || signal.Archive == "" {
+		return false
+	}
+	key := readSignalKey(signal.Archive, signal.Offset, signal.Limit)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.readSignals[key]
+	return ok
+}
+
+// NoteToolReadbackSignal records a tool read-back signal once per session.
+func (s *FirstForwardState) NoteToolReadbackSignal(signal FirstForwardReadSignal) bool {
+	if s == nil || signal.Archive == "" {
+		return false
+	}
+	key := readSignalKey(signal.Archive, signal.Offset, signal.Limit)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.readSignals == nil {
+		s.readSignals = make(map[string]struct{})
+	}
+	if _, ok := s.readSignals[key]; ok {
+		return false
+	}
+	s.readSignals[key] = struct{}{}
+	return true
+}
+
 // FirstForwardReadEvent is one read-back attempt against an archived original.
 // It records only the archive file name and byte range — never file content.
 type FirstForwardReadEvent struct {
 	TS            int64  `json:"ts"`
+	Source        string `json:"source,omitempty"`
 	Archive       string `json:"archive"`
 	Offset        int64  `json:"offset"`
 	Limit         int64  `json:"limit"`
@@ -215,13 +282,23 @@ type FirstForwardReadEvent struct {
 }
 
 // FirstForwardReadStats is the cumulative read-back ledger for one session.
+// Reads/InterfaceReads count interface endpoint reads; ToolReads counts unique
+// tool read-back signals; UniqueReads deduplicates the logical archive/range
+// across both sources; DuplicateReads records repeated signals excluded from
+// UniqueReads. The unexported sets are replayed from the read log on restart.
 type FirstForwardReadStats struct {
 	Reads          int            `json:"reads"`
+	InterfaceReads int            `json:"interface_reads,omitempty"`
+	ToolReads      int            `json:"tool_reads,omitempty"`
+	UniqueReads    int            `json:"unique_reads,omitempty"`
+	DuplicateReads int            `json:"duplicate_reads,omitempty"`
 	Bytes          int64          `json:"bytes"`
 	FullReads      int            `json:"full_reads"`
 	RangeReads     int            `json:"range_reads"`
 	Failures       int            `json:"failures"`
 	FailureReasons map[string]int `json:"failure_reasons,omitempty"`
+	seenSignals    map[string]struct{}
+	toolSignals    map[string]struct{}
 }
 
 // Clone returns an independent snapshot, including the failure-reason map, so
@@ -235,26 +312,63 @@ func (s FirstForwardReadStats) Clone() FirstForwardReadStats {
 			out.FailureReasons[k] = v
 		}
 	}
+	if s.seenSignals != nil {
+		out.seenSignals = make(map[string]struct{}, len(s.seenSignals))
+		for key := range s.seenSignals {
+			out.seenSignals[key] = struct{}{}
+		}
+	}
+	if s.toolSignals != nil {
+		out.toolSignals = make(map[string]struct{}, len(s.toolSignals))
+		for key := range s.toolSignals {
+			out.toolSignals[key] = struct{}{}
+		}
+	}
 	return out
 }
 
 func (s *FirstForwardReadStats) Add(event FirstForwardReadEvent) {
-	s.Reads++
-	if event.OK {
-		s.Bytes += int64(event.Returned)
-		if event.Offset == 0 && (event.Limit <= 0 || event.Limit >= event.Total) {
-			s.FullReads++
-		} else {
-			s.RangeReads++
-		}
-		return
+	source := event.Source
+	if source == "" {
+		source = FirstForwardReadSourceInterface
 	}
-	s.Failures++
-	if event.FailureReason != "" {
-		if s.FailureReasons == nil {
-			s.FailureReasons = make(map[string]int)
+	if source == FirstForwardReadSourceTool {
+		s.ToolReads++
+	} else {
+		s.Reads++
+		s.InterfaceReads++
+		if event.OK {
+			s.Bytes += int64(event.Returned)
+			if event.Offset == 0 && (event.Limit <= 0 || event.Limit >= event.Total) {
+				s.FullReads++
+			} else {
+				s.RangeReads++
+			}
+		} else {
+			s.Failures++
+			if event.FailureReason != "" {
+				if s.FailureReasons == nil {
+					s.FailureReasons = make(map[string]int)
+				}
+				s.FailureReasons[event.FailureReason]++
+			}
 		}
-		s.FailureReasons[event.FailureReason]++
+	}
+	key := readSignalKey(event.Archive, event.Offset, event.Limit)
+	if s.seenSignals == nil {
+		s.seenSignals = make(map[string]struct{})
+	}
+	if _, ok := s.seenSignals[key]; ok {
+		s.DuplicateReads++
+	} else {
+		s.seenSignals[key] = struct{}{}
+		s.UniqueReads++
+	}
+	if source == FirstForwardReadSourceTool {
+		if s.toolSignals == nil {
+			s.toolSignals = make(map[string]struct{})
+		}
+		s.toolSignals[key] = struct{}{}
 	}
 }
 

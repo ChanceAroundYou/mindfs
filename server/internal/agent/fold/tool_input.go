@@ -107,8 +107,13 @@ func parseJSONInt(raw []byte, vs, ve int) int64 {
 // archive must be in the owned set, and local absolute paths must live in the
 // archive directory.
 func (e *Engine) archiveReadbackMatch(req Request, owned map[string]struct{}, item Result) (string, bool) {
+	signal, ok := e.archiveReadbackSignal(req, owned, item)
+	return signal.Archive, ok
+}
+
+func (e *Engine) archiveReadbackSignal(req Request, owned map[string]struct{}, item Result) (FirstForwardReadSignal, bool) {
 	if len(owned) == 0 {
-		return "", false
+		return FirstForwardReadSignal{}, false
 	}
 	input := item.ToolInput
 	if input.FilePath == "" && input.Command == "" && input.URL == "" && strings.TrimSpace(item.InputSummary) != "" {
@@ -120,20 +125,20 @@ func (e *Engine) archiveReadbackMatch(req Request, owned map[string]struct{}, it
 	}
 	if input.FilePath != "" && isFileReadTool(item.ToolName) {
 		if name := ownedArchiveFromPath(input.FilePath, owned, archiveDir); name != "" {
-			return name, true
+			return FirstForwardReadSignal{Archive: name, Offset: input.Offset, Limit: input.Limit}, true
 		}
 	}
 	if input.URL != "" && isHTTPReadTool(item.ToolName) {
-		if name, ok := parseReadbackURL(input.URL, owned, req.ContextID); ok {
-			return name, true
+		if signal, ok := parseReadbackURLSignal(input.URL, owned, req.ContextID); ok {
+			return signal, true
 		}
 	}
 	if input.Command != "" && isShellTool(item.ToolName) {
-		if name, ok := shellReadsOwnedArchive(input.Command, owned, archiveDir, req.ContextID); ok {
-			return name, true
+		if signal, ok := shellReadsOwnedArchiveSignal(input.Command, owned, archiveDir, req.ContextID); ok {
+			return signal, true
 		}
 	}
-	return "", false
+	return FirstForwardReadSignal{}, false
 }
 
 func isFileReadTool(name string) bool {
@@ -218,9 +223,14 @@ func ownedArchiveFromPath(path string, owned map[string]struct{}, archiveDir str
 }
 
 func parseReadbackURL(raw string, owned map[string]struct{}, contextID string) (string, bool) {
+	signal, ok := parseReadbackURLSignal(raw, owned, contextID)
+	return signal.Archive, ok
+}
+
+func parseReadbackURLSignal(raw string, owned map[string]struct{}, contextID string) (FirstForwardReadSignal, bool) {
 	trimmed := strings.TrimSpace(strings.Trim(raw, `"'`))
 	if trimmed == "" {
-		return "", false
+		return FirstForwardReadSignal{}, false
 	}
 	// Relative pointer URLs (/context/read?...) do not carry a scheme; url.Parse
 	// parses them fine and lets us validate the path exactly.
@@ -229,14 +239,14 @@ func parseReadbackURL(raw string, owned map[string]struct{}, contextID string) (
 	}
 	parsedURL, err := url.Parse(trimmed)
 	if err != nil || parsedURL.Path == "" {
-		return "", false
+		return FirstForwardReadSignal{}, false
 	}
 	path := parsedURL.Path
 	if path != "/context/read" && !strings.HasSuffix(path, "/context/read") {
-		return "", false
+		return FirstForwardReadSignal{}, false
 	}
 	if parsedURL.RawQuery == "" {
-		return "", false
+		return FirstForwardReadSignal{}, false
 	}
 	values := make(map[string]string)
 	for key, list := range parsedURL.Query() {
@@ -246,26 +256,32 @@ func parseReadbackURL(raw string, owned map[string]struct{}, contextID string) (
 	}
 	archiveName := values["archive"]
 	if !ValidateArchiveName(archiveName) {
-		return "", false
+		return FirstForwardReadSignal{}, false
 	}
 	if _, ok := owned[archiveName]; !ok {
-		return "", false
+		return FirstForwardReadSignal{}, false
 	}
 	if contextID != "" && values["conversation_id"] != "" && values["conversation_id"] != contextID {
-		return "", false
+		return FirstForwardReadSignal{}, false
 	}
 	if contextID != "" && !strings.Contains(trimmed, "conversation_id=") {
-		return "", false
+		return FirstForwardReadSignal{}, false
 	}
+	signal := FirstForwardReadSignal{Archive: archiveName}
 	for _, key := range []string{"offset", "limit"} {
 		if value, present := values[key]; present && strings.TrimSpace(value) != "" {
 			parsed, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
 			if err != nil || parsed < 0 {
-				return "", false
+				return FirstForwardReadSignal{}, false
+			}
+			if key == "offset" {
+				signal.Offset = parsed
+			} else {
+				signal.Limit = parsed
 			}
 		}
 	}
-	return archiveName, true
+	return signal, true
 }
 
 func ensureLeadingSlash(value string) string {
@@ -276,6 +292,11 @@ func ensureLeadingSlash(value string) string {
 }
 
 func shellReadsOwnedArchive(command string, owned map[string]struct{}, archiveDir, contextID string) (string, bool) {
+	signal, ok := shellReadsOwnedArchiveSignal(command, owned, archiveDir, contextID)
+	return signal.Archive, ok
+}
+
+func shellReadsOwnedArchiveSignal(command string, owned map[string]struct{}, archiveDir, contextID string) (FirstForwardReadSignal, bool) {
 	segments := splitShellSegments(command)
 	for _, segment := range segments {
 		tokens := shellTokens(segment)
@@ -308,26 +329,26 @@ func shellReadsOwnedArchive(command string, owned map[string]struct{}, archiveDi
 					continue
 				}
 				if name := ownedArchiveFromPath(arg, owned, archiveDir); name != "" {
-					return name, true
+					return FirstForwardReadSignal{Archive: name}, true
 				}
 			}
 		case "curl", "wget":
 			for _, arg := range args {
 				if arg == "-o" || arg == "-O" || strings.HasPrefix(arg, "--output") {
-					return "", false
+					return FirstForwardReadSignal{}, false
 				}
 			}
 			for _, arg := range args {
 				if strings.HasPrefix(arg, "-") {
 					continue
 				}
-				if name, ok := parseReadbackURL(arg, owned, contextID); ok {
-					return name, true
+				if signal, ok := parseReadbackURLSignal(arg, owned, contextID); ok {
+					return signal, true
 				}
 			}
 		}
 	}
-	return "", false
+	return FirstForwardReadSignal{}, false
 }
 
 func isShellWrapper(token string) bool {

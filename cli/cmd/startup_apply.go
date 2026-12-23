@@ -138,6 +138,18 @@ func applyStartupConfig(cfg startupConfig, explicit map[string]bool, flags start
 		if flags.LiveCompactBatchInterval != nil && live.BatchInterval != nil {
 			*flags.LiveCompactBatchInterval = *live.BatchInterval
 		}
+		if flags.LiveCompactWindowTokens != nil && live.WindowTokens != nil {
+			*flags.LiveCompactWindowTokens = *live.WindowTokens
+		}
+		if flags.LiveCompactFirstForward != nil && live.FirstForward != nil && !explicit["live-compact-first-forward"] {
+			*flags.LiveCompactFirstForward = *live.FirstForward
+		}
+		if flags.LiveCompactFirstForwardMinBytes != nil && live.FirstForwardMinBytes != nil && !explicit["live-compact-first-forward-min-bytes"] {
+			*flags.LiveCompactFirstForwardMinBytes = *live.FirstForwardMinBytes
+		}
+		if flags.LiveCompactFirstForwardMinSavings != nil && live.FirstForwardMinSavings != nil && !explicit["live-compact-first-forward-min-savings"] {
+			*flags.LiveCompactFirstForwardMinSavings = *live.FirstForwardMinSavings
+		}
 	}
 	// Channels 与 router 无关，必须在那条提前 return 之前落地。
 	if err := applyFeishuConfig(cfg, explicit, flags); err != nil {
@@ -267,20 +279,24 @@ func liveCompactHarnessOverrides(cfg startupConfig) map[string]app.LiveCompactHa
 			log.Printf("[live-compact] harness %s target_tokens is deprecated; using %d as keep_tail_tokens", key, keepTail)
 		}
 		out[key] = app.LiveCompactHarnessOverride{
-			Enabled:          h.Enabled,
-			KeepRounds:       intValue(h.KeepRounds),
-			KeepTailTokens:   keepTail,
-			MinBlockTokens:   intValue(h.MinBlockTokens),
-			MinBodyBytes:     intValue(h.MinBodyBytes),
-			RailTokens:       intValue(h.RailTokens),
-			MinFoldBytes:     intValue(h.MinFoldBytes),
-			MaxFoldBytes:     intValue(h.MaxFoldBytes),
-			LargeBlockTokens: intValue(h.LargeBlockTokens),
-			ColdFold:         h.ColdFold,
-			ColdRailTokens:   intValue(h.ColdRailTokens),
-			CacheTTLSeconds:  intValue(h.CacheTTLSeconds),
-			NetSavingsTokens: intValue(h.NetSavingsTokens),
-			BatchInterval:    intValue(h.BatchInterval),
+			Enabled:                h.Enabled,
+			KeepRounds:             intValue(h.KeepRounds),
+			KeepTailTokens:         keepTail,
+			MinBlockTokens:         intValue(h.MinBlockTokens),
+			MinBodyBytes:           intValue(h.MinBodyBytes),
+			RailTokens:             intValue(h.RailTokens),
+			MinFoldBytes:           intValue(h.MinFoldBytes),
+			MaxFoldBytes:           intValue(h.MaxFoldBytes),
+			LargeBlockTokens:       intValue(h.LargeBlockTokens),
+			ColdFold:               h.ColdFold,
+			ColdRailTokens:         intValue(h.ColdRailTokens),
+			CacheTTLSeconds:        intValue(h.CacheTTLSeconds),
+			NetSavingsTokens:       intValue(h.NetSavingsTokens),
+			BatchInterval:          intValue(h.BatchInterval),
+			WindowTokens:           intValue(h.WindowTokens),
+			FirstForward:           h.FirstForward,
+			FirstForwardMinBytes:   intValue(h.FirstForwardMinBytes),
+			FirstForwardMinSavings: intValue(h.FirstForwardMinSavings),
 		}
 	}
 	if len(out) == 0 {

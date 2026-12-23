@@ -123,6 +123,7 @@ func (s *Server) foldRequestLedgerFor(token, adapter string, body []byte) ([]byt
 		return body, foldResult{}, nil, gate
 	}
 	result := foldResultFromOutcome(out)
+	s.recordFirstForwardToolSignals(token, result.firstForward)
 	if out.NewBlocks > 0 {
 		s.noteFoldRewrite(token)
 	}
@@ -551,6 +552,7 @@ func (s *Server) sessionFirstForward(token string) *fold.FirstForwardState {
 			readStats = fold.LoadFirstForwardReadStats(rt.archive.Dir(), sessionKey)
 		}
 		state := fold.NewFirstForwardState(log)
+		state.RestoreReadSignals(readStats)
 
 		s.mu.Lock()
 		if s.sessions[token] != st {

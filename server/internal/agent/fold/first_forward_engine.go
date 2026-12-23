@@ -11,20 +11,21 @@ import (
 // separate from FoldedBytes/FoldedBlocks (historical folding) in the ledger row
 // so first-forward compaction and historical folding never blur together.
 type FirstForwardLedger struct {
-	Preview           bool                  `json:"preview,omitempty"`
-	Blocks            int                   `json:"blocks"`
-	NewBlocks         int                   `json:"new_blocks"`
-	ReusedBlocks      int                   `json:"reused_blocks"`
-	KeptBlocks        int                   `json:"kept_blocks"`
-	OriginalBytes     int                   `json:"original_bytes"`
-	FirstForwardBytes int                   `json:"first_forward_bytes"`
-	CompactedBytes    int                   `json:"compacted_bytes"`
-	ArchiveAttempts   int                   `json:"archive_attempts"`
-	ArchiveOK         int                   `json:"archive_ok"`
-	ArchiveFailures   int                   `json:"archive_failures"`
-	Categories        map[string]int        `json:"categories,omitempty"`
-	FallbackReasons   map[string]int        `json:"fallback_reasons,omitempty"`
-	ReadBacks         FirstForwardReadStats `json:"read_backs"`
+	Preview           bool                     `json:"preview,omitempty"`
+	Blocks            int                      `json:"blocks"`
+	NewBlocks         int                      `json:"new_blocks"`
+	ReusedBlocks      int                      `json:"reused_blocks"`
+	KeptBlocks        int                      `json:"kept_blocks"`
+	OriginalBytes     int                      `json:"original_bytes"`
+	FirstForwardBytes int                      `json:"first_forward_bytes"`
+	CompactedBytes    int                      `json:"compacted_bytes"`
+	ArchiveAttempts   int                      `json:"archive_attempts"`
+	ArchiveOK         int                      `json:"archive_ok"`
+	ArchiveFailures   int                      `json:"archive_failures"`
+	Categories        map[string]int           `json:"categories,omitempty"`
+	FallbackReasons   map[string]int           `json:"fallback_reasons,omitempty"`
+	ReadBacks         FirstForwardReadStats    `json:"read_backs"`
+	ToolReadSignals   []FirstForwardReadSignal `json:"tool_read_signals,omitempty"`
 }
 
 type firstForwardPending struct {
@@ -39,6 +40,7 @@ type firstForwardPassResult struct {
 	pending      []firstForwardPending
 	state        *FirstForwardState
 	keys         map[PointerCacheKey]struct{}
+	toolSignals  map[string]struct{}
 }
 
 func (p *firstForwardPassResult) commit() {
@@ -99,7 +101,11 @@ func (l *FirstForwardLedger) addKept(reason string) {
 // round on their first forward and reuses previously compacted representations
 // on every later request. It never touches historical folding policy.
 func (e *Engine) firstForwardPass(req Request, conv *Conversation, state *FirstForwardState, preview bool) firstForwardPassResult {
-	result := firstForwardPassResult{ledger: newFirstForwardLedger(preview), keys: make(map[PointerCacheKey]struct{})}
+	result := firstForwardPassResult{
+		ledger:      newFirstForwardLedger(preview),
+		keys:        make(map[PointerCacheKey]struct{}),
+		toolSignals: make(map[string]struct{}),
+	}
 	if !e.cfg.FirstForwardOn() {
 		return result
 	}
@@ -152,7 +158,19 @@ func (e *Engine) firstForwardPass(req Request, conv *Conversation, state *FirstF
 			// archive owned by this session is the explicit full/range request;
 			// it takes priority over any old pointer and stays verbatim in the
 			// forwarded request.
-			if _, matched := e.archiveReadbackMatch(req, owned, resultItem); matched {
+			if signal, matched := e.archiveReadbackSignal(req, owned, resultItem); matched {
+				signalKey := readSignalKey(signal.Archive, signal.Offset, signal.Limit)
+				fresh := false
+				if preview {
+					_, localSeen := result.toolSignals[signalKey]
+					fresh = !localSeen && !state.HasToolReadbackSignal(signal)
+				} else {
+					fresh = state.NoteToolReadbackSignal(signal)
+				}
+				if fresh {
+					result.toolSignals[signalKey] = struct{}{}
+					result.ledger.ToolReadSignals = append(result.ledger.ToolReadSignals, signal)
+				}
 				if !preview {
 					state.Keep(key, FirstForwardPreserveReadback)
 				}

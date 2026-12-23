@@ -50,6 +50,14 @@ type LedgerEntry struct {
 	ReqTokensEst     int `json:"req_tokens_est"`
 	ForwardTokensEst int `json:"forward_tokens_est"`
 	SavedBytes       int `json:"saved_bytes"`
+	// Uncompacted* is the denominator before rewriting; WireNetSaved* is the
+	// actual post-rewrite line/body saving (including pointer cards). Both are
+	// explicit for the Phase 4 diagnostic; readers fall back to the legacy
+	// req_bytes/saved_bytes fields for old rows.
+	UncompactedBytes      int `json:"uncompacted_bytes,omitempty"`
+	UncompactedTokensEst  int `json:"uncompacted_tokens_est,omitempty"`
+	WireNetSavedBytes     int `json:"wire_net_saved_bytes,omitempty"`
+	WireNetSavedTokensEst int `json:"wire_net_saved_tokens_est,omitempty"`
 	// Blocks is the total number of folded blocks in this request, including
 	// the sticky ones committed by earlier turns. NewBlocks is how many of
 	// them this request committed, so the UI can tell "folded something now"
@@ -130,6 +138,13 @@ type LedgerEntry struct {
 	FirstForward          *FirstForwardLedger `json:"first_forward,omitempty"`
 	ObservedRebuildTokens int                 `json:"observed_rebuild_tokens"`
 	ObservedRebuildSource string              `json:"observed_rebuild_source,omitempty"`
+	// Phase 4 separates uncached fresh input from the cache-creation rebuild
+	// observed after a rewrite. Missing samples use -1 with an explicit source;
+	// old rows have empty sources and are excluded from these two totals.
+	NonCachedInputTokens    int    `json:"non_cached_input_tokens"`
+	NonCachedInputSource    string `json:"non_cached_input_source,omitempty"`
+	AttributedRebuildTokens int    `json:"attributed_rebuild_tokens"`
+	AttributedRebuildSource string `json:"attributed_rebuild_source,omitempty"`
 	// Cache state before this request's response (from the previous observed
 	// response) and after it. The before snapshot is captured at fold time; the
 	// after snapshot is this turn's usage. Available=false plus a missing reason
@@ -362,6 +377,17 @@ type ContextSaving struct {
 	EstimatedRebuildSamples     int `json:"estimated_rebuild_samples"`
 	TotalObservedRebuildTokens  int `json:"total_observed_rebuild_tokens"`
 	ObservedRebuildSamples      int `json:"observed_rebuild_samples"`
+	// Phase 4 denominators, wire-line net savings, and split observed terms.
+	TotalUncompactedBytes        int `json:"total_uncompacted_bytes"`
+	TotalUncompactedTokens       int `json:"total_uncompacted_tokens"`
+	UncompactedTokenSamples      int `json:"uncompacted_token_samples"`
+	TotalWireNetSavedBytes       int `json:"total_wire_net_saved_bytes"`
+	TotalWireNetSavedTokens      int `json:"total_wire_net_saved_tokens"`
+	WireNetTokenSamples          int `json:"wire_net_token_samples"`
+	TotalNonCachedInputTokens    int `json:"total_non_cached_input_tokens"`
+	NonCachedInputSamples        int `json:"non_cached_input_samples"`
+	TotalAttributedRebuildTokens int `json:"total_attributed_rebuild_tokens"`
+	AttributedRebuildSamples     int `json:"attributed_rebuild_samples"`
 }
 
 // SummarizeLedger folds the retained history into the chip's numbers.
@@ -397,6 +423,42 @@ func SummarizeLedger(entries []LedgerEntry) ContextSaving {
 		if entry.ObservedRebuildSource != "" && entry.ObservedRebuildTokens >= 0 {
 			summary.TotalObservedRebuildTokens += entry.ObservedRebuildTokens
 			summary.ObservedRebuildSamples++
+		}
+		uncompactedBytes := entry.UncompactedBytes
+		if uncompactedBytes == 0 {
+			uncompactedBytes = entry.ReqBytes
+		}
+		uncompactedTokens := entry.UncompactedTokensEst
+		if uncompactedTokens == 0 {
+			uncompactedTokens = entry.ReqTokensEst
+		}
+		if uncompactedBytes != 0 {
+			summary.TotalUncompactedBytes += uncompactedBytes
+		}
+		if uncompactedTokens > 0 {
+			summary.TotalUncompactedTokens += uncompactedTokens
+			summary.UncompactedTokenSamples++
+		}
+		wireBytes := entry.WireNetSavedBytes
+		if wireBytes == 0 && entry.SavedBytes != 0 {
+			wireBytes = entry.SavedBytes
+		}
+		summary.TotalWireNetSavedBytes += wireBytes
+		wireTokens := entry.WireNetSavedTokensEst
+		if wireTokens == 0 && entry.UncompactedTokensEst == 0 && entry.ReqTokensEst > 0 && entry.ForwardTokensEst > 0 {
+			wireTokens = entry.ReqTokensEst - entry.ForwardTokensEst
+		}
+		if entry.UncompactedTokensEst > 0 || (entry.ReqTokensEst > 0 && entry.ForwardTokensEst > 0) {
+			summary.TotalWireNetSavedTokens += wireTokens
+			summary.WireNetTokenSamples++
+		}
+		if entry.NonCachedInputSource != "" && entry.NonCachedInputTokens >= 0 {
+			summary.TotalNonCachedInputTokens += entry.NonCachedInputTokens
+			summary.NonCachedInputSamples++
+		}
+		if entry.AttributedRebuildSource != "" && entry.AttributedRebuildTokens >= 0 {
+			summary.TotalAttributedRebuildTokens += entry.AttributedRebuildTokens
+			summary.AttributedRebuildSamples++
 		}
 		// A row without the token estimates contributes nothing to the token
 		// total rather than an inferred count: bytes/4 is off by ~2x on CJK.
