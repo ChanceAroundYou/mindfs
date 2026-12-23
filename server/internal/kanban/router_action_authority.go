@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+
+	"mindfs/server/internal/actionclass/classify"
 )
 
 // RouterActionAuthority describes who can originate an action and whether the
@@ -70,20 +72,78 @@ func RouterActionRequiresUserMessage(kind RouterActionKind) bool {
 	return !ok || !authority.AllowsWithoutUserMessage
 }
 
-// RouterActionNeedsApproval reports the small set of Router actions whose
-// effect is destructive or irreversible. This is derived from the action and
-// arguments, never from natural-language risk labels.
-func RouterActionNeedsApproval(action RouterAction) bool {
+// routerActionClass maps Router actions onto the shared actionclass actions
+// and target flags. Unknown kinds fail closed via the bool result.
+func routerActionClass(action RouterAction) (classify.Action, classify.ClassifyFlags, bool) {
 	switch action.Kind {
+	case RouterActionSay, RouterActionAskUser, RouterActionSilent, RouterActionNotifyUser,
+		RouterActionEscalate, RouterActionMessageAgent, RouterActionAnswerWaiting:
+		return classify.ActionTaskMessage, classify.ClassifyFlags{}, true
+	case RouterActionCreateApproval:
+		return classify.ActionCreateApproval, classify.ClassifyFlags{}, true
+	case RouterActionSendToNode, RouterActionInterruptNode, RouterActionSetNodeModel,
+		RouterActionSetNodeSession, RouterActionRepointSession, RouterActionWithdrawComment,
+		RouterActionReconcileNodeState, RouterActionRestoreNode, RouterActionPauseTask,
+		RouterActionRecordAcceptance:
+		return classify.ActionTaskMutation, classify.ClassifyFlags{}, true
+	case RouterActionRunWorkflow:
+		return classify.ActionTaskStart, classify.ClassifyFlags{}, true
+	case RouterActionFinishWorktree:
+		if action.FinishMode == "teardown" {
+			return classify.ActionWorktreeTeardown, classify.ClassifyFlags{}, true
+		}
+		return classify.ActionTaskMutation, classify.ClassifyFlags{}, true
 	case RouterActionSessionMaintenance:
 		switch action.MaintenanceAction {
-		case "rescue", "restore", "purge_empty":
-			return true
+		case "purge_empty":
+			return classify.ActionSessionDelete, classify.ClassifyFlags{}, true
+		case "rescue":
+			return classify.ActionSessionMaintenanceRescue, classify.ClassifyFlags{}, true
+		case "restore":
+			return classify.ActionSessionMaintenanceRestore, classify.ClassifyFlags{}, true
+		default:
+			return classify.ActionTaskMutation, classify.ClassifyFlags{}, true
 		}
-	case RouterActionFinishWorktree:
-		return action.FinishMode == "teardown"
+	case RouterActionSkipNode:
+		return classify.ActionTaskSkipNode, classify.ClassifyFlags{}, true
+	case RouterActionPatchRun:
+		return classify.ActionTaskPatchRunGraph, classify.ClassifyFlags{}, true
+	case RouterActionRetryNode:
+		return classify.ActionTaskRetryNode, classify.ClassifyFlags{}, true
+	case RouterActionResumeRun:
+		return classify.ActionTaskStart, classify.ClassifyFlags{}, true
+	case RouterActionCancelNode:
+		return classify.ActionTaskCancelNode, classify.ClassifyFlags{}, true
+	case RouterActionCancelRun:
+		return classify.ActionTaskCancel, classify.ClassifyFlags{}, true
+	case RouterActionSaveWorkflow, RouterActionRequestWorkflowSave:
+		return classify.ActionWorkflowSave, classify.ClassifyFlags{}, true
+	case RouterActionArchiveTask:
+		return classify.ActionTaskArchive, classify.ClassifyFlags{}, true
+	case RouterActionUnarchiveTask:
+		return classify.ActionTaskUnarchive, classify.ClassifyFlags{}, true
+	case RouterActionRenameTask:
+		return classify.ActionTaskRename, classify.ClassifyFlags{}, true
+	case RouterActionComplete:
+		return classify.ActionTaskComplete, classify.ClassifyFlags{}, true
+	default:
+		return "", classify.ClassifyFlags{}, false
 	}
-	return false
+}
+
+// RouterActionNeedsApproval reports the Router actions whose effect is
+// destructive or irreversible. This is derived from the shared actionclass
+// classification and action arguments, never from natural-language risk labels.
+func RouterActionNeedsApproval(action RouterAction) bool {
+	mapped, flags, ok := routerActionClass(action)
+	if !ok {
+		return true // unknown action fails closed
+	}
+	class, ok := classify.Classify(mapped, flags)
+	if !ok {
+		return true
+	}
+	return class.NeedsUserApproval(classify.RoleRouter)
 }
 
 func routerActionApprovalKind(action RouterAction) string {

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"mindfs/server/internal/actionclass"
 	"mindfs/server/internal/agent"
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/api/usecase"
@@ -111,6 +112,14 @@ type HTTPHandler struct {
 	// ApprovalCreator 打开 L3 审批卡；nil 时 L3 请求 fail-closed 501。
 	// M3 测试注入 fake；M4 Task 13 接 SQLite ApprovalStore。
 	ApprovalCreator kanban.ApprovalCreator
+	// LocalAgentAuthority 是 1c 共享授权校验器。生产装配必须注入带
+	// 1a ProjectMap 与 1b 归属解析器的 Authorizer；1b 尚未集成时使用
+	// actionclass.UnavailableOwnership 缺权拒绝。nil 保持既有测试/过渡入口。
+	//
+	// TODO(1b 接入点): 在 server/app/workspace.go 装配
+	// actionclass.NewAuthorizer(projectMap, ownershipResolver)，
+	// 1b 完成前 ownershipResolver 传 actionclass.UnavailableOwnership{}。
+	LocalAgentAuthority *actionclass.Authorizer
 
 	// MaxHopDepth 覆盖跨节点 agent 消息的防环跳数上限（CUSTOM(M2)）。
 	// 0 = 用 agentgw.DefaultMaxHopDepth；超过 MaxConfiguredHopDepth 时夹紧。
