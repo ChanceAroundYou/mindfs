@@ -19,7 +19,7 @@ package fold
 // itself depends on estimated tokens, net savings and eligibility.
 
 // preview applies the policy and reports what a fold would have done.
-func (e *Engine) preview(req Request, candidates []Candidate, estimate Estimate, cold bool, coldReason string, out Outcome) Outcome {
+func (e *Engine) preview(req Request, conv *Conversation, candidates []Candidate, estimate Estimate, cold bool, coldReason string, out Outcome) Outcome {
 	batch := req.Session.Batch
 	if len(candidates) == 0 {
 		batch.ReplacePending(nil)
@@ -27,7 +27,7 @@ func (e *Engine) preview(req Request, candidates []Candidate, estimate Estimate,
 		if estimate.Actual > 0 {
 			current = estimate.Actual
 		}
-		window := e.adapter.Window(out.Model)
+		window := e.effectiveWindow(req, out.Model)
 		_, decided := DecidePolicy(e.cfg, PolicyInput{
 			Estimate:            estimate,
 			Current:             current,
@@ -36,7 +36,11 @@ func (e *Engine) preview(req Request, candidates []Candidate, estimate Estimate,
 			Window:              window,
 			RequestsSinceCommit: batch.RequestsSinceCommit,
 			HasCommitted:        batch.HasCommitted,
+			TriggerLatched:      batch.TriggerLatched,
+			ColdTriggerLatched:  batch.ColdTriggerLatched,
+			PreviousFallback:    batch.FallbackTarget,
 		})
+		batch.NotePolicyHysteresis(decided)
 		if decided.Decision == GateFold {
 			decided.Decision = GateNoBacklog
 		}
@@ -98,7 +102,7 @@ func (e *Engine) preview(req Request, candidates []Candidate, estimate Estimate,
 			break
 		}
 	}
-	window := e.adapter.Window(out.Model)
+	window := e.effectiveWindow(req, out.Model)
 	budget, decided := DecidePolicy(e.cfg, PolicyInput{
 		Estimate:            estimate,
 		Current:             current,
@@ -110,7 +114,11 @@ func (e *Engine) preview(req Request, candidates []Candidate, estimate Estimate,
 		PendingCandidates:   pendingCount,
 		RequestsSinceCommit: batch.RequestsSinceCommit,
 		HasCommitted:        batch.HasCommitted,
+		TriggerLatched:      batch.TriggerLatched,
+		ColdTriggerLatched:  batch.ColdTriggerLatched,
+		PreviousFallback:    batch.FallbackTarget,
 	})
+	batch.NotePolicyHysteresis(decided)
 	decided.Candidates = len(candidates)
 	out.Projected = decided.Projected
 	applyPreviewDecision(&out, decided)
@@ -122,12 +130,16 @@ func (e *Engine) preview(req Request, candidates []Candidate, estimate Estimate,
 		newBytes, newTokens, newNet, newBlocks := 0, 0, 0, 0
 		committed := make([]PointerCacheKey, 0, len(candidates))
 		earliest := -1
-		selection := selectCandidates(e.cfg, req.Session, decided.PolicyReason, len(req.Body), candidates, used, probes, budget)
+		profile := e.rebuildProfile(req.Body, conv, candidates, used)
+		selection := selectCandidates(e.cfg, req.Session, decided.PolicyReason, len(req.Body), candidates, used, probes, budget, profile)
 		applySelection(&out, selection)
 		if selection.Rejected {
 			decided.Decision = GateBatchPending
 			decided.PolicyReason = PolicyBatchPending
-			decided.DelayReason = DelayRebuildCost
+			decided.DelayReason = selection.DelayReason
+			if decided.DelayReason == "" {
+				decided.DelayReason = DelayRebuildCost
+			}
 			out.PolicyReason = decided.PolicyReason
 			out.DelayReason = decided.DelayReason
 		} else {
@@ -173,6 +185,8 @@ func applyPreviewDecision(out *Outcome, decided Decision) {
 	out.BatchInterval = decided.BatchInterval
 	out.NetSavingsThreshold = decided.NetSavingsThreshold
 	out.FallbackTarget = decided.FallbackTarget
+	out.TriggerLatched = decided.TriggerLatched
+	out.ColdTriggerLatched = decided.ColdTriggerLatched
 	out.Window = decided.Window
 	out.WindowEmergencyToken = decided.WindowEmergencyToken
 }

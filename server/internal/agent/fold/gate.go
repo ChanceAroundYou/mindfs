@@ -122,6 +122,8 @@ type Decision struct {
 	BatchInterval        int
 	NetSavingsThreshold  int
 	FallbackTarget       int
+	TriggerLatched       bool
+	ColdTriggerLatched   bool
 	Window               int
 	WindowEmergencyToken int
 }
@@ -137,6 +139,10 @@ type Budget struct {
 	MinNewBytes int
 	// MaxNewBytes caps one chunk of an event. Zero means unlimited.
 	MaxNewBytes int
+	// MinNetTokens requires the final committed combination to save at least
+	// this many net tokens after pointer-card cost. It is set for ordinary
+	// hot-cache folds and checked on both the selection and the rendered set.
+	MinNetTokens int
 }
 
 // DecideBudget applies the rail rule.

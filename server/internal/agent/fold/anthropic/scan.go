@@ -18,6 +18,7 @@ import (
 // so it is the one that moved into the adapter.
 
 type scanBlock struct {
+	span      fold.Span
 	typ       string
 	id        string // tool_use id
 	name      string // tool_use name
@@ -88,7 +89,7 @@ func scanWireRequest(body []byte) (*scanRequest, error) {
 			req.messages = append(req.messages, scanMessage{})
 			return nil
 		}
-		msg, err := scanMessagePayload(body, vs)
+		msg, err := scanMessagePayload(body, vs, ve)
 		if err != nil {
 			return err
 		}
@@ -101,7 +102,7 @@ func scanWireRequest(body []byte) (*scanRequest, error) {
 	return req, nil
 }
 
-func scanMessagePayload(b []byte, open int) (scanMessage, error) {
+func scanMessagePayload(b []byte, open, end int) (scanMessage, error) {
 	msg := scanMessage{}
 	var contentStart, contentEnd int
 	hasContent := false
@@ -127,14 +128,14 @@ func scanMessagePayload(b []byte, open int) (scanMessage, error) {
 	switch b[contentStart] {
 	case '"':
 		// Plain string content: one implicit text block, no tool structures.
-		msg.blocks = []scanBlock{{typ: "text", textParts: []fold.Span{{Start: contentStart, End: contentEnd}}}}
+		msg.blocks = []scanBlock{{span: fold.Span{Start: contentStart, End: contentEnd}, typ: "text", textParts: []fold.Span{{Start: contentStart, End: contentEnd}}}}
 	case '[':
 		err := fold.ScanEachElement(b, contentStart, func(vs, ve int) error {
 			if b[vs] != '{' {
-				msg.blocks = append(msg.blocks, scanBlock{nonText: true})
+				msg.blocks = append(msg.blocks, scanBlock{span: fold.Span{Start: vs, End: ve}, nonText: true})
 				return nil
 			}
-			block, err := scanBlockPayload(b, vs)
+			block, err := scanBlockPayload(b, vs, ve)
 			if err != nil {
 				return err
 			}
@@ -144,12 +145,18 @@ func scanMessagePayload(b []byte, open int) (scanMessage, error) {
 		if err != nil {
 			return scanMessage{}, err
 		}
+	default:
+		// Unknown content shape is not assumed to be text.
+		if contentStart < contentEnd {
+			msg.blocks = append(msg.blocks, scanBlock{span: fold.Span{Start: contentStart, End: contentEnd}, nonText: true})
+		}
 	}
+	_ = end
 	return msg, nil
 }
 
-func scanBlockPayload(b []byte, open int) (scanBlock, error) {
-	block := scanBlock{}
+func scanBlockPayload(b []byte, open, end int) (scanBlock, error) {
+	block := scanBlock{span: fold.Span{Start: open, End: end}}
 	var contentStart, contentEnd int
 	hasContent := false
 	err := fold.ScanEachMember(b, open, func(key []byte, vs, ve int) (bool, error) {

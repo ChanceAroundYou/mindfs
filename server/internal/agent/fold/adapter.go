@@ -111,6 +111,10 @@ type Request struct {
 	// Preview implies fold planning even when FoldAllowed is false: the caller
 	// says "tell me what you would do", not "do it".
 	Preview bool
+	// WindowTokens is the context window reported by the client or transport
+	// for this request. Zero means unknown; explicit configuration and the
+	// adapter's model table remain fallbacks.
+	WindowTokens int
 	// ContextID identifies the transport-level conversation when one token
 	// carries several conversations (Antigravity chat). It is echoed into the
 	// read-back URL so the endpoint can scope ownership to this conversation.

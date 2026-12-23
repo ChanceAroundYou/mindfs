@@ -25576,13 +25576,43 @@ groups:
       - 'server/internal/agent/fold/first_forward_json.go:func failureContextHidden('
       - 'server/internal/agent/proxy/live_compact_first_forward_readback_test.go:func TestFirstForwardReadbackKeepsFullAndRangeContent(
   - id: G-WTX
-    title: "WIP — 待填写（scope-id claim 占位）"
-    kind: feature
-    symptom: "待填写：用户会看到什么。"
-    why: "待填写：为什么必须保留、合上游时丢了会怎样。"
-    files: []
-    tests: []
-    anchors: []
+    title: "Live Compact 第四期 C：策略滞回与分块重建估算"
+    kind: fix
+    symptom: "普通热缓存的最终提交组合必须达到净节省下限，归档或渲染失败降额时整批延后而不提交小额；触发与回落目标采用滞回；客户端或配置窗口优先于适配器默认；含图像等非文本块时不再按原始字节线性放大缓存前缀，而是标明估算缺失；预览与执行使用同一策略和估算。"
+    why: "按字节位置线性估算会被 base64 图像或非文本载荷放大，导致误判缓存破坏代价；只按候选初始净节省检查又会在归档失败后提交低于门槛的小额批次。必须按消息块分布与粘性替换估算、不可靠时报告缺失，并把净节省复核放到最终可提交组合上，同时保持冷缓存、超大块与窗口紧急保护。"
+    files:
+      - server/internal/agent/fold/types.go
+      - server/internal/agent/fold/adapter.go
+      - server/internal/agent/fold/config.go
+      - server/internal/agent/fold/gate.go
+      - server/internal/agent/fold/policy.go
+      - server/internal/agent/fold/engine.go
+      - server/internal/agent/fold/preview.go
+      - server/internal/agent/fold/select.go
+      - server/internal/agent/fold/rebuild_profile.go
+      - server/internal/agent/fold/anthropic/scan.go
+      - server/internal/agent/fold/anthropic/pair.go
+      - server/internal/agent/fold/responses/scan.go
+      - server/internal/agent/fold/chat/scan.go
+      - server/internal/agent/fold/engine_test.go
+      - server/internal/agent/proxy/live_compact_phase2_test.go
+      - docs/upstream-customizations.yaml
+    tests:
+      - server/internal/agent/fold/phase4_policy_test.go
+      - server/internal/agent/fold/anthropic/blocks_test.go
+      - server/internal/agent/fold/responses/blocks_test.go
+      - server/internal/agent/fold/chat/blocks_test.go
+    anchors:
+      - 'server/internal/agent/fold/policy.go:PolicyHysteresisPercent = 10'
+      - 'server/internal/agent/fold/policy.go:func policyFallbackTarget('
+      - 'server/internal/agent/fold/rebuild_profile.go:func estimateRebuildTokensWithProfile('
+      - 'server/internal/agent/fold/engine.go:case budget.MinNetTokens > 0 && newNet < budget.MinNetTokens:'
+      - 'server/internal/agent/fold/engine.go:func (e *Engine) effectiveWindow('
+      - 'server/internal/agent/fold/types.go:Blocks []Block'
+      - 'server/internal/agent/fold/anthropic/pair.go:conv.Blocks = append(conv.Blocks, fold.Block{Span: block.span, NonText: true})'
+      - 'server/internal/agent/fold/responses/scan.go:conv.Blocks = append(conv.Blocks, item.blocks...)'
+      - 'server/internal/agent/fold/chat/scan.go:conv.Blocks = append(conv.Blocks, msg.blocks...)'
+      - 'server/internal/agent/fold/phase4_policy_test.go:func TestSelectNetBenefitHonoursFinalNetFloor('
   - id: G-WTY
     title: "WIP — 待填写（scope-id claim 占位）"
     kind: feature

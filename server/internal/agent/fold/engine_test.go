@@ -22,6 +22,7 @@ type fakeAdapter struct {
 	inputSummary string
 	lastUserText string
 	singleRound  bool
+	blocks       bool
 }
 
 func (f *fakeAdapter) Name() string { return "fake" }
@@ -77,6 +78,9 @@ func (f *fakeAdapter) Scan(body []byte) (*Conversation, error) {
 			Tokens:       EstimateByteTokens(body[vs:ve]),
 			Failed:       strings.Contains(text, "FAIL"),
 			NonText:      strings.Contains(text, "IMAGE"),
+		}
+		if f.blocks {
+			conv.Blocks = append(conv.Blocks, Block{Span: Span{Start: vs, End: ve}, NonText: item.NonText})
 		}
 		if f.singleRound && len(conv.Rounds) > 0 {
 			conv.Rounds[0].Results = append(conv.Rounds[0].Results, item)

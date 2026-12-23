@@ -8,6 +8,11 @@ const (
 	// WindowEmergencyPercent is the fraction of a known adapter window at which
 	// context pressure bypasses the hot batch threshold and interval.
 	WindowEmergencyPercent = 90
+	// PolicyHysteresisPercent keeps a rail trigger latched after projected
+	// context crosses it, and holds a falling fallback target, until the
+	// value moves this far back inside the band. It only adds stickiness; it
+	// never delays a large-block or window-emergency fold.
+	PolicyHysteresisPercent = 10
 )
 
 const (
@@ -25,6 +30,10 @@ const (
 	// DelayRebuildCost means the net-benefit combination search found no
 	// positive-net combo after charging the estimated cache-prefix rebuild.
 	DelayRebuildCost = "rebuild-cost"
+	// DelayRebuildMissing means no combination could be scored because the
+	// block distribution needed for the prefix estimate is missing non-text
+	// token weights or an unreliable boundary.
+	DelayRebuildMissing = "rebuild-estimate-missing"
 )
 
 // BatchState is the per-session, per-context-epoch accumulation state for the
@@ -36,6 +45,12 @@ type BatchState struct {
 	Pending             map[PointerCacheKey]int
 	HasCommitted        bool
 	RequestsSinceCommit int
+	// TriggerLatched and FallbackTarget carry the two policy hysteresis
+	// latches across requests in one context epoch. Both reset with the
+	// batch so a harness compaction starts from a clean release band.
+	TriggerLatched     bool
+	ColdTriggerLatched bool
+	FallbackTarget     int
 }
 
 // NewBatchState returns an empty accumulation state for one context epoch.
@@ -56,6 +71,9 @@ func (b *BatchState) Reset(epoch int, hasCommits bool) {
 	b.Pending = make(map[PointerCacheKey]int)
 	b.HasCommitted = hasCommits
 	b.RequestsSinceCommit = 0
+	b.TriggerLatched = false
+	b.ColdTriggerLatched = false
+	b.FallbackTarget = 0
 }
 
 // ReplacePending installs the current request's active uncommitted candidates.
@@ -70,6 +88,19 @@ func (b *BatchState) ReplacePending(active map[PointerCacheKey]int) (net, count 
 		count++
 	}
 	return net, count
+}
+
+// NotePolicyHysteresis stores the latches DecidePolicy returned so the next
+// request sees the same release bands a rehearsal used.
+func (b *BatchState) NotePolicyHysteresis(d Decision) {
+	if b == nil {
+		return
+	}
+	b.TriggerLatched = d.TriggerLatched
+	b.ColdTriggerLatched = d.ColdTriggerLatched
+	if d.FallbackTarget > 0 {
+		b.FallbackTarget = d.FallbackTarget
+	}
 }
 
 // NoteNewCommit clears the committed candidate entries and starts the interval
@@ -97,6 +128,9 @@ type PolicyInput struct {
 	PendingCandidates   int
 	RequestsSinceCommit int
 	HasCommitted        bool
+	TriggerLatched      bool
+	ColdTriggerLatched  bool
+	PreviousFallback    int
 }
 
 // DecidePolicy applies the Phase 1 policy.
@@ -133,6 +167,8 @@ func DecidePolicy(cfg Config, in PolicyInput) (Budget, Decision) {
 		BatchInterval:        interval,
 		NetSavingsThreshold:  netThreshold,
 		FallbackTarget:       cfg.KeepTailTokens,
+		TriggerLatched:       in.TriggerLatched,
+		ColdTriggerLatched:   in.ColdTriggerLatched,
 		Window:               in.Window,
 		WindowEmergencyToken: windowEmergency,
 	}
@@ -142,6 +178,9 @@ func DecidePolicy(cfg Config, in PolicyInput) (Budget, Decision) {
 		MaxNewBytes: cfg.MaxFoldBytes,
 	}
 	if in.Estimate.Est <= 0 || cfg.RailTokens <= 0 {
+		if in.PreviousFallback > 0 {
+			decision.FallbackTarget = in.PreviousFallback
+		}
 		decision.Decision = GateUnmeasured
 		decision.PolicyReason = PolicyUnmeasured
 		return Budget{CommitNew: true}, decision
@@ -153,6 +192,20 @@ func DecidePolicy(cfg Config, in PolicyInput) (Budget, Decision) {
 	num, den := in.Estimate.Scale()
 	projected := current + in.Estimate.Growth*num/den
 	decision.Projected = projected
+	decision.FallbackTarget = policyFallbackTarget(cfg, in.Window, projected, in.PreviousFallback)
+
+	rail := cfg.RailTokens
+	railActive := projected > rail
+	if in.TriggerLatched && !railActive {
+		railActive = projected > rail*(100-PolicyHysteresisPercent)/100
+	}
+	coldThreshold := cfg.ColdRailTokens
+	coldActive := cfg.ColdFoldOn() && in.Cold && projected >= coldThreshold
+	if in.ColdTriggerLatched && in.Cold && cfg.ColdFoldOn() && !coldActive {
+		coldActive = projected >= coldThreshold*(100-PolicyHysteresisPercent)/100
+	}
+	decision.TriggerLatched = railActive
+	decision.ColdTriggerLatched = coldActive
 
 	if in.LargeBlock {
 		decision.Decision = GateFold
@@ -164,8 +217,8 @@ func DecidePolicy(cfg Config, in PolicyInput) (Budget, Decision) {
 		decision.PolicyReason = PolicyWindowEmergency
 		return foldBudget, decision
 	}
-	coldTriggered := cfg.ColdFoldOn() && in.Cold && projected >= cfg.ColdRailTokens
-	if projected > cfg.RailTokens || coldTriggered {
+	coldTriggered := coldActive
+	if railActive || coldTriggered {
 		if in.PendingCandidates == 0 {
 			decision.Decision = GateNoBacklog
 			decision.PolicyReason = PolicyNoBacklog
@@ -179,6 +232,9 @@ func DecidePolicy(cfg Config, in PolicyInput) (Budget, Decision) {
 				decision.PolicyReason = PolicyCold
 			} else {
 				decision.PolicyReason = PolicyNetSavings
+				budget := foldBudget
+				budget.MinNetTokens = netThreshold
+				return budget, decision
 			}
 			return foldBudget, decision
 		}
@@ -197,4 +253,30 @@ func DecidePolicy(cfg Config, in PolicyInput) (Budget, Decision) {
 	decision.Decision = GateBelowRail
 	decision.PolicyReason = PolicyBelowRail
 	return Budget{}, decision
+}
+
+// policyFallbackTarget resolves the post-fold fallback target with downward
+// hysteresis. A rising target (for example a known window turning unknown)
+// applies at once because it protects more context; lowering it waits until
+// projected context has returned inside the release band, so window/client
+// churn near the current target cannot make the target flap.
+func policyFallbackTarget(cfg Config, window, projected, previous int) int {
+	desired := cfg.KeepTailTokens
+	if window > 0 && desired > window {
+		desired = window / 2
+	}
+	if desired <= 0 {
+		return 0
+	}
+	if previous <= 0 || desired >= previous {
+		return desired
+	}
+	band := previous * PolicyHysteresisPercent / 100
+	if band <= 0 {
+		band = 1
+	}
+	if projected <= desired+band {
+		return desired
+	}
+	return previous
 }

@@ -52,6 +52,7 @@ type selectionResult struct {
 	Duration        time.Duration
 	Rejected        bool
 	BelowMinBytes   bool
+	DelayReason     string
 }
 
 func newSelectionResult(strategy, source string) selectionResult {
@@ -159,7 +160,7 @@ func applySelection(out *Outcome, sel selectionResult) {
 // preview and execution. Only ordinary hot-cache batches with reliable cache
 // data use the net-benefit suffix search; every other policy and missing cache
 // data keep the Phase 1 behavior.
-func selectCandidates(cfg Config, session *Session, policyReason string, bodyLen int, candidates []Candidate, used []bool, probes []candidateProbe, budget Budget) selectionResult {
+func selectCandidates(cfg Config, session *Session, policyReason string, bodyLen int, candidates []Candidate, used []bool, probes []candidateProbe, budget Budget, profile *rebuildProfile) selectionResult {
 	start := time.Now()
 	items := buildSelectionItems(candidates, used, probes)
 	fallbackSource := fallbackSelectionSource(cfg, session, policyReason)
@@ -169,7 +170,10 @@ func selectCandidates(cfg Config, session *Session, policyReason string, bodyLen
 		res.Duration = time.Since(start)
 		return res
 	}
-	res := selectNetBenefit(items, bodyLen, session, budget)
+	res := selectNetBenefit(items, bodyLen, session, budget, profile)
+	if res.Rejected && res.RebuildSource == RebuildSourceNone {
+		res.RebuildSource = fallbackSource
+	}
 	res.Duration = time.Since(start)
 	return res
 }
@@ -240,6 +244,10 @@ func selectPhase1(items []selectionItem, budget Budget) selectionResult {
 	if budget.MinNewBytes > 0 && res.Bytes < budget.MinNewBytes {
 		res.BelowMinBytes = true
 	}
+	if budget.MinNetTokens > 0 && res.NetTokens < budget.MinNetTokens {
+		res.Rejected = true
+		res.DelayReason = DelayBelowNetSavings
+	}
 	return res
 }
 
@@ -249,7 +257,7 @@ func selectPhase1(items []selectionItem, budget Budget) selectionResult {
 // matter how many later blocks are folded. Packing into chunks uses prefix
 // sums + binary search, making the whole scan O(n log n * MaxChunksPerEvent)
 // instead of exponential enumeration.
-func selectNetBenefit(items []selectionItem, bodyLen int, session *Session, budget Budget) selectionResult {
+func selectNetBenefit(items []selectionItem, bodyLen int, session *Session, budget Budget, profile *rebuildProfile) selectionResult {
 	res := newSelectionResult(SelectionStrategyNetBenefit, RebuildSourceNone)
 	n := len(items)
 	if n == 0 {
@@ -284,6 +292,12 @@ func selectNetBenefit(items []selectionItem, bodyLen int, session *Session, budg
 	bestScore, bestNet, bestBytes, bestTokens := 0, 0, 0, 0
 	bestK, bestEnd := 0, 0
 	bestEarliest, bestRebuild := -1, -1
+	missingSource := ""
+	belowNet := false
+	knownSource := RebuildSourcePositionUsage
+	if profile != nil && len(profile.blocks)+len(profile.sticky) > 0 {
+		knownSource = RebuildSourceBlockDistribution
+	}
 	for k := 0; k < n; k++ {
 		res.Evaluations++
 		end := k
@@ -295,10 +309,21 @@ func selectNetBenefit(items []selectionItem, bodyLen int, session *Session, budg
 			continue
 		}
 		sumNet := prefixNet[end] - prefixNet[k]
-		earliest := items[k].start
-		rebuild, _, ok := estimateRebuildTokens(bodyLen, earliest, session)
-		if !ok {
+		if budget.MinNetTokens > 0 && sumNet < budget.MinNetTokens {
+			belowNet = true
 			continue
+		}
+		earliest := items[k].start
+		rebuild, _, source, ok := estimateRebuildTokensWithProfile(bodyLen, earliest, session, profile)
+		if !ok {
+			if missingSource == "" && source != "" {
+				missingSource = source
+			}
+			continue
+		}
+		if source != "" {
+			knownSource = source
+			res.RebuildSource = source
 		}
 		score := sumNet - rebuild
 		if assignCombination(true, !haveBest, score, sumNet, sumBytes, earliest, k, end,
@@ -312,6 +337,16 @@ func selectNetBenefit(items []selectionItem, bodyLen int, session *Session, budg
 	}
 	if !haveBest {
 		res.Rejected = true
+		if missingSource != "" && !belowNet {
+			res.RebuildSource = missingSource
+			res.DelayReason = DelayRebuildMissing
+		} else if belowNet {
+			res.RebuildSource = knownSource
+			res.DelayReason = DelayBelowNetSavings
+		} else if missingSource != "" {
+			res.RebuildSource = missingSource
+			res.DelayReason = DelayRebuildMissing
+		}
 		return res
 	}
 	res.NetTokens = bestNet
@@ -319,7 +354,9 @@ func selectNetBenefit(items []selectionItem, bodyLen int, session *Session, budg
 	res.Tokens = bestTokens
 	res.Earliest = bestEarliest
 	res.RebuildTokens = bestRebuild
-	res.RebuildSource = RebuildSourcePositionUsage
+	if res.RebuildSource == "" || res.RebuildSource == RebuildSourceNone {
+		res.RebuildSource = knownSource
+	}
 	res.RebuildEarliest = bestEarliest
 	res.NetBenefit = bestScore
 	if bestScore <= 0 {

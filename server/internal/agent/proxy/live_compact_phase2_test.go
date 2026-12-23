@@ -32,7 +32,7 @@ func TestPhase2ProxyMessagesLedgerEstimateVsObserved(t *testing.T) {
 	rows := waitPhase1LedgerRows(t, s, sessionKey, 1)
 	row := rows[0]
 	if row.SelectionStrategy != fold.SelectionStrategyNetBenefit ||
-		row.EstimatedRebuildSource != fold.RebuildSourcePositionUsage {
+		row.EstimatedRebuildSource != fold.RebuildSourceBlockDistribution {
 		t.Fatalf("selection diagnostics = %+v", row)
 	}
 	if row.EstimatedRebuildTokens <= 0 || row.EstimatedRebuildTokens > 4000 {
