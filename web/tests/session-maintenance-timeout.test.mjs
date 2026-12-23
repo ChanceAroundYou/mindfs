@@ -4,14 +4,13 @@ import { rawReadFileSync } from "./source-map.mjs";
 
 const read = (path) => rawReadFileSync(new URL(path, import.meta.url), "utf8");
 
-test("session maintenance declares its own long deadline instead of the node liveness one", () => {
+test("session maintenance does not impose a client-side request deadline", () => {
   const api = read("../src/services/session/sessionMaintenanceApi.ts");
 
-  assert.match(api, /const MAINTENANCE_REQUEST_TIMEOUT_MS = 60_000;/, "diagnose/clean need a deadline sized for whole-transcript scans");
-  assert.equal(
-    (api.match(/AbortSignal\.timeout\(MAINTENANCE_REQUEST_TIMEOUT_MS\)/g) ?? []).length,
-    2,
-    "GET diagnose and every POST share the same explicit deadline",
+  assert.doesNotMatch(
+    api,
+    /MAINTENANCE_REQUEST_TIMEOUT_MS|AbortSignal\.timeout|signal:/,
+    "diagnose/clean are user-triggered long operations and must stay unlimited on the client",
   );
 });
 

@@ -186,14 +186,13 @@ export function useReplyingSessionPoll(params: UseReplyingSessionPollParams) {
     const useWait = !anyActive && !waitUnsupportedRef.current.has(nid);
     try {
       if (useWait) {
-        // 客户端 deadline 要比服务端 timeout（25s）长，否则 10s 的跨节点
-        // deadline 会先把一条正常的长轮询掐掉。
+        // 长轮询等待由服务端 timeout=25 控制，客户端不设请求超时。
         const waitURL = appPath(
           `/api/replying-sessions/wait?timeout=25&completed_read_since=${completionReadCursorRef.current[nid]?.seq || 0}${completionQuery(nid)}`,
           nid,
         );
         try {
-          payload = await withNodeRetry(() => apiProtectedJSON<any>(waitURL, {}, 30000));
+          payload = await withNodeRetry(() => apiProtectedJSON<any>(waitURL, {}));
         } catch (error) {
           if (!(error instanceof APIError) || error.status !== 404) throw error;
           // 旧版节点没有 /wait：记住，之后这个节点回落到 5 秒轮询。

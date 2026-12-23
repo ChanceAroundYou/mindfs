@@ -111,101 +111,29 @@ assert.match(
 );
 
 // ---------------------------------------------------------------------------
-// B2：跨机器请求必须有 deadline
+// B2：请求不设客户端超时（用户 2026-12-23 明确要求放开）
 // ---------------------------------------------------------------------------
 
-assert.match(
-  api,
-  /export const NODE_REQUEST_TIMEOUT_MS = \d+;/,
-  "cross-node requests need an explicit deadline constant",
-);
+// 释放 Agent 会话、fork 会话等用户显式触发的长操作不应被客户端 deadline 提前判失败。
 assert.doesNotMatch(
   api,
-  /NODE_REQUEST_TIMEOUT_MS = 0/,
-  "the deadline must be non-zero — zero is what made hangs last ~2 minutes",
+  /NODE_REQUEST_TIMEOUT_MS|RequestTimeoutError|fetchWithDeadline|withRequestDeadline|normalizeAbortError/,
+  "no client-side request deadline/timeout wrapper may come back into the shared fetch layer",
 );
 
-// deadline 只在跨机器时加：本机请求不该有人为上限。
-assert.match(
-  api,
-  /function isCrossMachineRequest\(input: RequestInfo \| URL\): boolean \{[\s\S]*?return !isSameServerAsPage\(raw\);/,
-  "the deadline must be scoped to cross-machine requests, not applied to the local server",
-);
-assert.match(
-  api,
-  /return isCrossMachineRequest\(input\) \? NODE_REQUEST_TIMEOUT_MS : LOCAL_REQUEST_TIMEOUT_MS;/,
-  "requestTimeoutMs must return 0 for same-server requests",
-);
-
-// 保护链路上的每个出口都要过 deadline 包装。
-for (const fn of ["fetchJSON", "fetchMaybeJSON"]) {
-  const body = api.slice(api.indexOf(`export async function ${fn}<`));
-  assert.match(
-    body.slice(0, 400),
-    /await fetchWithDeadline\(input, init\)/,
-    `${fn} must fetch through the deadline wrapper`,
-  );
-}
-for (const fn of ["protectedFetch", "protectedJSON"]) {
-  // protectedJSON 声明里带泛型 <T>，所以从函数名开始切，不带 "<"
+// 所有 protected 出口直接走 fetch，不注入超时 signal。
+for (const fn of ["fetchJSON", "fetchMaybeJSON", "protectedFetch", "protectedJSON"]) {
   const start = api.indexOf(`export async function ${fn}`);
-  assert.ok(start > 0, `${fn} must exist in services/api.ts`);
-  // 变量名可以是 init 或 requestInit —— protectedJSON 会把请求 init 展开一份
-  // 以补上 If-None-Match（条件请求），但**必须仍然经由 deadline 包装**，
-  // 否则跨节点扇出时一个挂死的节点会把整批请求拖住。
-  //
-  // 窗口放宽到 1500：protectedJSON 里加了「取 method / 补 If-None-Match /
-  // 处理 304」这几步之后，deadline 调用已经不在开头了 —— 但仍然必须存在。
-  // 第三个参数是调用方显式给的 deadline（长轮询要比默认的跨节点 10s 长），
-  // 允许存在但不再强制。
-  assert.match(
-    api.slice(start, start + 1500),
-    /fetchWithDeadline\(input, (init|requestInit)(, [A-Za-z0-9_.]+)?\)/,
-    `${fn} must fetch through the deadline wrapper`,
-  );
+  assert.ok(start > 0, `${fn} must exist in services/net/api.ts`);
+  const body = api.slice(start, start + 1800);
+  assert.match(body, /(?:await )?fetch\(input, (init|requestInit)\)/, `${fn} must fetch without a timeout wrapper`);
 }
 
-// 定时器必须清理：AbortController 没有「取消超时」的口子，漏一次就漏一个挂单。
+// 重试仍保留两次延迟补重试，但不再宣称有 deadline 上界。
 assert.match(
   api,
-  /\} finally \{\s*\n\s*if \(deadline\.timer\) clearTimeout\(deadline\.timer\);/,
-  "the deadline timer must be cleared in a finally, or every fan-out leaks a pending timer",
-);
-
-// abort 是否真的发生必须能被问到（错误名字靠不住，见下），所以 expired 是个可问的闭包。
-assert.match(
-  api,
-  /const timer = setTimeout\(\(\) => \{\s*\n\s*expired = true;\s*\n\s*controller\.abort\(\);/,
-  "the abort path must record that it fired, so the error can be classified without trusting its name",
-);
-
-// 调用方自带 signal 时不覆盖（那是它自己的取消语义）。
-assert.match(
-  api,
-  /typeof AbortController === "undefined" \|\| init\.signal\s*\n\s*\? 0/,
-  "an explicit caller signal must win over our deadline",
-);
-
-// 超时要能被识别成「失败」而不是静默的 AbortError。
-// 实测过两种形态：浏览器给 AbortError，Node/undici 给 TypeError: fetch failed 包着
-// ConnectTimeoutError（和我们的 deadline 撞车，谁先到不确定）—— 只认名字会漏掉后者。
-assert.match(api, /export class RequestTimeoutError extends Error/, "timeouts need a recognizable error type");
-assert.match(
-  api,
-  /if \(expired \|\| \(err as any\)\?\.name === "AbortError" \|\| !\(err instanceof APIError\)\) \{/,
-  "a network error under a deadline must be reported as a timeout regardless of its runtime-specific name",
-);
-assert.match(
-  api,
-  /if \(timeoutMs <= 0\) return err;/,
-  "a caller-supplied signal (timeoutMs 0) must be left alone — that is its own cancel semantics",
-);
-
-// 重试的总代价现在有上界（3 次 × 10s 而不是 3 × 2min）。
-assert.match(
-  api,
-  /const NODE_RETRY_DELAYS_MS = \[400, 1200\];[\s\S]*?每次尝试都被 fetchWithDeadline 的 \d+ 秒 deadline 兜住/,
-  "the retry comment must record that the deadline now bounds the total cost",
+  /const NODE_RETRY_DELAYS_MS = \[400, 1200\];/,
+  "node retry keeps its two delayed attempts",
 );
 
 // ---------------------------------------------------------------------------
