@@ -16,67 +16,15 @@ package kanban
 //     扫描把两条都派发给 Router，旧指令照样进模型回合。计划要求「重启前新增
 //     『只交付、禁止重算』，重启后旧派发计数为 0」。
 //
-// 翻转方式：把 lcFlipToTarget 改成 true，同一组用例即变成修复后的回归护栏，
-// 复现步骤与断言文字都不必重写。
+// 两条回放分别维护预期；修复时只修改对应回放的断言。
 
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"sync"
 	"testing"
 )
-
-// 现象名：lcExpectation.pick 按它取值，失败信息也用它。
-const (
-	lcObservationInterrupts      = "interrupt calls after settlement"
-	lcObservationStaleRedispatch = "stale instruction redispatch turns after restart"
-)
-
-// lcExpectation 是本文件唯一需要翻转的数字集合。
-type lcExpectation struct {
-	// interrupts 是「回合已结算之后仍然发出的打断次数」。基线 1 = 凭 running 打断；
-	// 目标 0 = 结算后不再打断，消息直接送达。
-	interrupts int
-	// staleRedispatchTurns 是重启后重投给 Router 的**过期指令**回合数。基线 1 =
-	// 旧指令照样进模型；目标 0 = 被更新的约束取代，不再派发。
-	staleRedispatchTurns int
-}
-
-func (e lcExpectation) pick(what string) int {
-	switch what {
-	case lcObservationInterrupts:
-		return e.interrupts
-	case lcObservationStaleRedispatch:
-		return e.staleRedispatchTurns
-	default:
-		panic("unknown observation " + what)
-	}
-}
-
-var (
-	// lcBaseline 是当前分支实测行为（缺陷现场）。
-	lcBaseline = lcExpectation{interrupts: 1, staleRedispatchTurns: 1}
-	// lcTarget 是计划 T3/T4 要求修好之后的行为。
-	lcTarget = lcExpectation{interrupts: 0, staleRedispatchTurns: 0}
-)
-
-// lcFlipToTarget=false 钉住基线；生产代码修好后改成 true，用例整体翻成回归护栏。
-const lcFlipToTarget = false
-
-func lcWant() lcExpectation {
-	if lcFlipToTarget {
-		return lcTarget
-	}
-	return lcBaseline
-}
-
-// lcMismatch 把「实测 / 基线 / 目标」一起写进失败信息，翻转前后都能自解释。
-func lcMismatch(what string, got int) string {
-	return fmt.Sprintf("%s = %d, want %d (baseline=%d, target=%d, flipped=%v)",
-		what, got, lcWant().pick(what), lcBaseline.pick(what), lcTarget.pick(what), lcFlipToTarget)
-}
 
 // ── 复现 1：结算误中断 ───────────────────────────────────────────
 
@@ -202,8 +150,9 @@ func TestLCBaselineSettlementMisInterrupt(t *testing.T) {
 			if !ok {
 				t.Fatal("canceller port is not the recording fake —— 中断走的不是被测路径")
 			}
-			if got := canceller.count(); got != lcWant().pick(lcObservationInterrupts) {
-				t.Fatal(lcMismatch(lcObservationInterrupts, got))
+			const wantInterrupts = 1 // 3b 修复后应为 0，重放累计也应为 0。
+			if got := canceller.count(); got != wantInterrupts {
+				t.Fatalf("interrupt calls after settlement = %d, want %d", got, wantInterrupts)
 			}
 
 			// 同一决策重放（重启重投的模拟）：打断照发，留言绑定另算。
@@ -315,8 +264,9 @@ func TestLCBaselineStaleInstructionRedispatch(t *testing.T) {
 			}
 		}
 	}
-	if staleTurns != lcWant().pick(lcObservationStaleRedispatch) {
-		t.Fatal(lcMismatch(lcObservationStaleRedispatch, staleTurns))
+	const wantStaleTurns = 1 // 3b 修复后应为 0。
+	if staleTurns != wantStaleTurns {
+		t.Fatalf("stale instruction redispatch turns after restart = %d, want %d", staleTurns, wantStaleTurns)
 	}
 	// 记录（不断言）：禁止条件有没有随旧指令一起进 brief。
 	t.Logf("after restart: router turns=%d stale=%d fence-alongside-stale=%d",
