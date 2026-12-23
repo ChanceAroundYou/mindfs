@@ -16,35 +16,28 @@ test("shouldInstallKeyboardPanLock: only iOS WebKit or Android shell", () => {
 
 test("shouldBlockKeyboardPan: no editable focus → never", () => {
   assert.equal(
-    shouldBlockKeyboardPan({ hasEditableFocus: false, touchCount: 1, targetScrollable: false, targetIsEditable: false }),
+    shouldBlockKeyboardPan({ hasEditableFocus: false, touchCount: 1, targetScrollable: false }),
     false,
   );
 });
 
 test("shouldBlockKeyboardPan: non-single touch → never", () => {
   assert.equal(
-    shouldBlockKeyboardPan({ hasEditableFocus: true, touchCount: 2, targetScrollable: false, targetIsEditable: false }),
+    shouldBlockKeyboardPan({ hasEditableFocus: true, touchCount: 2, targetScrollable: false }),
     false,
   );
 });
 
 test("shouldBlockKeyboardPan: scrollable target → allow scroll", () => {
   assert.equal(
-    shouldBlockKeyboardPan({ hasEditableFocus: true, touchCount: 1, targetScrollable: true, targetIsEditable: false }),
+    shouldBlockKeyboardPan({ hasEditableFocus: true, touchCount: 1, targetScrollable: true }),
     false,
   );
 });
 
-test("shouldBlockKeyboardPan: touch inside editable → allow caret drag", () => {
+test("shouldBlockKeyboardPan: non-scrollable editor gesture cannot pan the viewport", () => {
   assert.equal(
-    shouldBlockKeyboardPan({ hasEditableFocus: true, touchCount: 1, targetScrollable: false, targetIsEditable: true }),
-    false,
-  );
-});
-
-test("shouldBlockKeyboardPan: otherwise block page pan", () => {
-  assert.equal(
-    shouldBlockKeyboardPan({ hasEditableFocus: true, touchCount: 1, targetScrollable: false, targetIsEditable: false }),
+    shouldBlockKeyboardPan({ hasEditableFocus: true, touchCount: 1, targetScrollable: false }),
     true,
   );
 });

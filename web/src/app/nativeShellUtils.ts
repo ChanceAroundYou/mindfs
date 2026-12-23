@@ -283,7 +283,6 @@ export type KeyboardPanDecision = {
   hasEditableFocus: boolean;
   touchCount: number;
   targetScrollable: boolean;
-  targetIsEditable: boolean;
 };
 
 export function shouldBlockKeyboardPan(decision: KeyboardPanDecision): boolean {
@@ -294,9 +293,6 @@ export function shouldBlockKeyboardPan(decision: KeyboardPanDecision): boolean {
     return false;
   }
   if (decision.targetScrollable) {
-    return false;
-  }
-  if (decision.targetIsEditable) {
     return false;
   }
   return true;
@@ -349,12 +345,10 @@ export function installKeyboardPanLock(): () => void {
         return;
       }
       lastTouchY = nextTouchY;
-      const targetIsEditable = event.target instanceof HTMLElement && isTextEditableTarget(event.target);
       const block = shouldBlockKeyboardPan({
         hasEditableFocus: isTextEditableTarget(activeElement),
         touchCount: event.touches.length,
         targetScrollable: canScrollTouchTarget(event.target, deltaY),
-        targetIsEditable,
       });
       if (!block) {
         return;
