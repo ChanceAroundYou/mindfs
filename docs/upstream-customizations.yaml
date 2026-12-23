@@ -10792,7 +10792,7 @@ groups:
       - 'web/src/app/appSession.ts:task_session_count: typeof session?.task_session_count === "number"'
       - 'web/src/components/session/sessionTaskGroups.ts:export function taskSessionMemberLabel(fullName: string, groupLabel: string): string {'
       - 'web/src/components/session/SessionCard.tsx:const shownName = stripNamePrefix ? taskSessionMemberLabel(displayName, stripNamePrefix) : displayName;'
-      - 'web/src/components/session/SessionCard.tsx:paddingLeft: isSubagent || nested ? "10px" : 0,'
+      - 'web/src/components/session/SessionCard.tsx:paddingLeft: !childToggle && (isSubagent || nested) ? TREE_ARROW_WIDTH : 0,'
       - 'web/src/shared/workflowModel.ts:export const WORKFLOW_NODE_NEW_SESSION_STRATEGY = "new_session";'
       - 'web/src/components/task/WorkflowNodeInspector.tsx:testId="workflow-node-new-session"'
       - 'web/src/components/session/sessionTaskGroups.ts:export function taskGroupAggregateState(members: readonly SessionItem[]): TaskGroupAggregate {'
