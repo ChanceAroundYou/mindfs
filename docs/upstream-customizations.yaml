@@ -25151,6 +25151,7 @@ groups:
       - server/internal/kanban/router_task_health_evidence.go
       - docs/plans/2026-12-19-router-led-lifecycle.md
       - docs/plans/2026-12-23-task-lifecycle.md
+      - docs/project-router.md
       - server/internal/api/http_workflow_node_runs.go
       - server/internal/api/http_workflow_node_runs_test.go
       - web/src/components/task/RunGroupView.tsx

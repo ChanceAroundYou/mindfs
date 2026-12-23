@@ -1,8 +1,7 @@
 # 普通任务生命周期执行计划｜2026-12-23
 
 > Scope IDs: G-WTQ（沿用原主计划已登记的同一定制组）
-> 状态：Active
-> **For agentic workers:** 用 executing-plans 或 subagent-driven-development 按依赖执行，逐项记录验证结果。
+> 状态：Active · 暂停执行。下列架构与步骤待按项目级 Router 重新评估，固定 Workflow 去留未定。
 
 **Goal:** 普通会话都能接管授权范围内的任务。执行错误优先在原会话纠正，完成只看约定交付，归档不会触发代码操作。
 
@@ -10,7 +9,7 @@
 
 **Tech Stack:** Go、SQLite、React/TypeScript、Vitest、隔离 E2E。
 
-**Spec:** [原计划](2026-12-19-router-led-lifecycle.md) 第 18、19、23、24 章及 12 月 23 日五批裁决。R01–R19 全部采用，以本文修订为准；R20 定时任务暂缓，不改 schedule。原 S0–S12 中未冲突的要求继续有效。S13 另行授权。
+**Spec:** [Project Router 与普通任务生命周期](../project-router.md)。[原计划](2026-12-19-router-led-lifecycle.md) 第 18、19、23、24 章仅作历史与验收参考。R20 定时任务暂缓，S13 另行授权。
 
 ## Global Constraints
 
