@@ -252,3 +252,12 @@ test("global and session approval surfaces refresh per node and legacy approval 
   ].map(read).join("\n");
   assert.doesNotMatch(allSource, /\/api\/approvals|approval\.created|approval\.updated/);
 });
+
+test("approval panel anchors to trigger and exposes the original task", () => {
+  const panel = read("src/components/ask/GlobalPendingAskCenter.tsx");
+  assert.ok(panel.includes("getBoundingClientRect()"));
+  assert.ok(panel.includes("openTask(ask)"));
+  assert.ok(panel.includes("projectName"));
+  const zh = read("src/i18n/locales/zh-CN-tasks.ts");
+  for (const label of ["待审批 ({count})", "全局审批", "查看任务"]) assert.ok(zh.includes(label));
+});

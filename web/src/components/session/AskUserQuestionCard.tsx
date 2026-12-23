@@ -58,6 +58,7 @@ export function AskUserQuestionCard({
   active,
   statusNote,
   decision,
+  embedded,
   onAnswer,
 }: {
   toolCall: ToolCall;
@@ -67,6 +68,7 @@ export function AskUserQuestionCard({
   active: boolean;
   /** 卡被收口时的原因（回合结束、被新提问取代等）；只用于「已关闭」的说明行。 */
   statusNote?: string;
+  embedded?: boolean;
   decision?: { prefix: string; note: string; onNote: (text: string) => void };
   onAnswer?: SessionViewerProps["onAskUserAnswer"];
 }) {
@@ -164,12 +166,12 @@ export function AskUserQuestionCard({
         width: "100%",
         minWidth: 0,
         borderRadius: "10px",
-        border: `1px solid ${askPalette.border}`,
-        background: askPalette.background,
+        border: embedded ? "none" : `1px solid ${askPalette.border}`,
+        background: embedded ? "transparent" : askPalette.background,
         overflow: "hidden",
       }}
     >
-      <button
+      {(!embedded || submitted) && <button
         type="button"
         onClick={() => setExpanded((value) => !value)}
         style={{
@@ -244,7 +246,7 @@ export function AskUserQuestionCard({
             <polyline points="9 18 15 12 9 6" />
           </svg>
         </span>
-      </button>
+      </button>}
       {!expanded && askState === "answered" && answerSummary ? (
         <div
           data-testid="ask-user-answer-summary"
@@ -276,8 +278,8 @@ export function AskUserQuestionCard({
           {statusNote}
         </div>
       ) : null}
-      {expanded ? (
-        <div style={{ padding: "10px", display: "flex", flexDirection: "column", gap: "12px" }}>
+      {expanded || (embedded && !submitted) ? (
+        <div style={{ padding: embedded ? "12px 0 0" : "10px", display: "flex", flexDirection: "column", gap: "12px" }}>
           {questions.map((question, index) => {
             const key = `q_${index}`;
             const options = Array.isArray(question.options) ? question.options : [];
@@ -303,8 +305,8 @@ export function AskUserQuestionCard({
                 {itemTitle ? (
                   <div
                     style={{
-                      fontSize: "13px",
-                      fontWeight: 700,
+                      fontSize: embedded ? "15px" : "13px",
+                      fontWeight: embedded ? 600 : 700,
                       color: "var(--text-primary)",
                       lineHeight: 1.45,
                       overflowWrap: "anywhere",
