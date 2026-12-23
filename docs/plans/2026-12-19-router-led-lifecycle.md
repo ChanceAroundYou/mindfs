@@ -41,7 +41,7 @@
 
 | 文档 | 本次处理 |
 |---|---|
-| `docs/plans/2026-12-14-workflow-router-freedom.md` | 补入 Router 自主调度、运行副本编辑、上下文输入、工作区并发规则 |
+| `docs/archive/plans/2026-12-14-workflow-router-freedom.md` | 补入 Router 自主调度、运行副本编辑、上下文输入、工作区并发规则 |
 | `docs/archive/plans/2026-12-15-router-deliver-nil-user-activity.md` | 检查无来源留言的事件回合投递 |
 | `docs/archive/plans/2026-12-15-router-output-convergence.md` | 合并 Router 输出及动作收敛要求 |
 | `docs/archive/plans/2026-12-16-workflow-node-status-narrowing.md` | 由本次最终状态模型替代 |

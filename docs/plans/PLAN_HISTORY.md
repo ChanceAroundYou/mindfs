@@ -2,6 +2,10 @@
 
 > 历史执行记录与 Completed 表原文搬移，未改写事实。本文件是历史记录，不维护 Active 清单；Active 只以 [plans 索引](README.md) 为准。
 
+## 2026-12-23 workflow-router 自由度改造计划 Active 副本退役（Scope: G-WTQ）
+
+- [workflow-router-freedom](../archive/plans/2026-12-14-workflow-router-freedom.md) — 该计划的 Router/Workflow 改造已纳入 [2026-12-23 实施计划](2026-12-23-task-lifecycle.md) 的 P1–P6，`docs/plans/` 下只剩与归档原件同文的重复 Active 副本（仅差文首状态横幅与 Scope 行）；按「目录即真值」退役：删除重复副本，正文以归档原件（含 Scope: G-ZA/G-ZB/G-ZC/G-ZD）为准，git 历史可回溯。同步摘除定制清单 G-A 中该副本的 files 条目与已失配的 `状态：Active` 锚点，并把 `docs/analysis/2026-12-23-router-lifecycle-current-state.md` 登记进 G-A。仅本地提交，未 push、未部署。
+
 ## 2026-12-23 Live Compact 第四期并发安全、回读闭环、策略校验与配置观测（Scope: G-WTV / G-WTW / G-WTX / G-WTY）
 
 - [Live Compact Phase 4](../archive/plans/2026-12-23-live-compact-phase4.md) — 同会话并发/代次串行化、归档回读优先于旧指针与内容保守保护、最终组合净节省复核与粘性分块重建估算、配置/启动参数贯通首次精简开关阈值、账本拆分未精简分母/线体净节省/非缓存输入与可归因重建、接口/工具回读去重持久化；离线回放与 4/16/32 KiB 阈值对照、related Go 回归和 `-race` 通过（离线模拟非生产观测）。仅本地提交，未 push、未部署、未重启、未修改线上配置。

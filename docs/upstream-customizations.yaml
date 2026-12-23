@@ -60,7 +60,6 @@ groups:
       - docs/archive/plans/app-tsx-next-split.md
       - docs/archive/plans/app-tsx-under-1000.md
       - docs/archive/plans/delegated-presence-and-flicker.md
-      - docs/plans/2026-12-14-workflow-router-freedom.md   # G-ZA..G-ZD 那份自由度改造计划的 Active 副本；内容与 docs/archive/ 下同名文件一致
       - docs/archive/specs/session-streaming-rework.md
       - docs/archive/specs/workspace-design.md
       - release-notes.md
@@ -68,11 +67,10 @@ groups:
       - web/tests/release-notes-contract.test.mjs
       - docs/analysis/edge-node-offline-investigation-20261215.md
       - docs/analysis/2026-12-19-kanban-router-lifecycle-audit.md
+      - docs/analysis/2026-12-23-router-lifecycle-current-state.md
     tests:
       - web/tests/naming-convention.test.mjs
       - web/tests/release-notes-contract.test.mjs
-    anchors:
-      - 'docs/plans/2026-12-14-workflow-router-freedom.md:状态：Active'
 
   # ── 后端：HTTP / 安全 / 存储 ──────────────────────────────────────
 
