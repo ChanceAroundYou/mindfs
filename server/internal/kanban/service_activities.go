@@ -41,6 +41,7 @@ func (s *Service) ActivityServiceForRoot(rootID string) (*ActivityService, error
 	// 装配 Runflow 执行端口：通过 Service.WakeRunflow 触发实际执行
 	svc.SetWorkflowExecutor(s)
 	svc.SetWorktreeFinisher(s)
+	svc.archiveTask = s.ArchiveTask
 	svc.SetSessionMaintainer(s.sessionMaintainer)
 	svc.SetSessionRepointer(s.sessionRepointer)
 	// 装配合并分支解析器

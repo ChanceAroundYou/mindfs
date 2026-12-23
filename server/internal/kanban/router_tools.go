@@ -230,6 +230,8 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 			if err := validateCreateApprovalAction(brief, action); err != nil {
 				return err
 			}
+		case RouterActionArchiveTask, RouterActionUnarchiveTask:
+		// The store checks terminal status at apply time, including complete + archive in one turn.
 		case RouterActionFinishWorktree:
 			switch action.FinishMode {
 			case "begin", "teardown":

@@ -33,6 +33,7 @@ func TestRouterInvalidToolDiagnosis(t *testing.T) {
 // handler 三者齐备，旧名一律不在其中。2026-12-21 工具面收敛（计划 24 章）后
 // 为 29 个目标工具。
 var canonicalRouterToolNames = []string{
+	"router_archive_task", "router_unarchive_task",
 	"router_stop_runflow", "router_complete_task", "router_update_task", "router_inspect_task",
 	"router_schedule_check", "router_inspect_worktree", "router_manage_worktree", "router_finish_worktree",
 	"router_list_workflows", "router_inspect_workflow", "router_edit_workflow", "router_save_as_workflow",

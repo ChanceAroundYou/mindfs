@@ -10502,7 +10502,7 @@ groups:
       - 'server/internal/api/http_tasks_archive_test.go:func TestTaskSessionArchiverMarksTaskSessionsAndDescendants(t *testing.T) {'
       - 'server/internal/api/http_routes.go:r.Post("/api/tasks/{id}/archive", h.handleKanbanTaskArchive)'
       - 'server/app/workspace_build.go:services.Kanban.SetSessionArchiver(api.NewTaskSessionArchiver(services))'
-      - 'server/internal/api/http_local_agent_tasks.go:task archive requires user action'
+      - 'server/internal/api/http_local_agent_tasks.go:return agentgw.ActionTaskArchive'
       - 'web/src/app/useAppKanbanColumns.ts:key: "archived",'
       - 'web/src/app/useTaskWorkspaceState.ts:new Set(["archived"])'
       - 'web/src/components/task/TaskCardRows.tsx:onMove(task, key);'
@@ -22707,7 +22707,7 @@ groups:
       - web/tests/task-create-panel.test.mjs
     anchors:
       - 'server/internal/kanban/router_task_name.go:func (e *routerToolEnv) renameTaskTool() RouterToolSpec {'
-      - 'server/internal/kanban/router_types.go:RouterActionRenameTask RouterActionKind = "rename_task"'
+      - 'server/internal/kanban/router_types.go:RouterActionRenameTask    RouterActionKind = "rename_task"'
       - 'server/internal/kanban/activity_route_apply.go:func (s *ActivityService) applyRouteRenameTask(ctx context.Context, task Task, action RouterAction) error {'
       - 'server/internal/kanban/router_prompt.md:**给任务起名（`router_update_task`）**'
       - 'web/src/app/useTaskComposer.ts:name: edit.name?.trim(),'
@@ -24978,6 +24978,8 @@ groups:
     symptom: "任务留言绕过 Router、节点反复换会话、等待和终态投影错误，审批与问题可能不可见。"
     why: "任务调度权归 Router，执行依据真实资源与完成证据；必须保留统一会话、交互及并发保护。"
     files:
+      - cli/cmd/agent_cli_mcp_archive.go
+      - server/internal/kanban/router_tool_archive.go
       - server/internal/api/http_run_session_previews.go
       - web/src/components/task/NodeSessionMenu.tsx
       - web/src/shared/sessionPresentationTypes.ts
@@ -25212,6 +25214,7 @@ groups:
       - server/internal/kanban/test_fixture_sweep_test.go
       - server/internal/testutil/kanbansweep_test.go
     tests:
+      - server/internal/kanban/router_tool_archive_test.go
       - server/internal/api/http_run_session_previews_test.go
       - server/internal/api/http_workflow_node_session_test.go
       - web/tests/run-view-node-detail.test.ts
@@ -25340,8 +25343,8 @@ groups:
     anchors:
       - 'server/internal/api/stream_hub_execution.go:func (h *StreamHub) commitExecution('
       - 'web/src/app/applyTurnCompletion.ts:if (!acceptSessionRevision('
-      # 任务归档端到端：受管 caller fail-closed（403 + exit_code 13）、操作员生命周期、路由/列表过滤。
-      - 'server/internal/api/http_local_agent_tasks.go:user_action_required'
+      # 任务归档端到端：受管 Agent 直接归档和取消归档、操作员生命周期、路由/列表过滤。
+      - 'server/internal/api/http_local_agent_task_archive_test.go:func TestGatewayManagedArchive'
       - 'server/internal/api/http_local_agent_tasks.go:func (h *HTTPHandler) localAgentTaskDetail('
       - 'server/internal/api/http_local_agent_task_archive_test.go:func TestGatewayOperatorArchiveLifecycleAndVisibility(t *testing.T) {'
       - 'server/internal/api/http_local_agent_task_archive_test.go:func TestGatewayOperatorArchiveRoutesRemoteNode(t *testing.T) {'

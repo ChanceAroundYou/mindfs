@@ -45,6 +45,8 @@ var routerActionAuthorities = map[RouterActionKind]RouterActionAuthority{
 	RouterActionCancelNode:          {AllowsWithoutUserMessage: true},
 	RouterActionCancelRun:           {AllowsWithoutUserMessage: true},
 	RouterActionRecordAcceptance:    {AllowsWithoutUserMessage: true},
+	RouterActionArchiveTask:         {AllowsWithoutUserMessage: true},
+	RouterActionUnarchiveTask:       {AllowsWithoutUserMessage: true},
 	RouterActionRenameTask:          {AllowsWithoutUserMessage: true},
 	RouterActionComplete:            {AllowsWithoutUserMessage: true},
 	RouterActionMessageAgent:        {AllowsWithoutUserMessage: true},

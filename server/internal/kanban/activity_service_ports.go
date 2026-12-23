@@ -83,9 +83,10 @@ type ActivityNodeSessionAnswerer interface {
 }
 
 type ActivityService struct {
-	tasks      *TaskStore
-	activities *ActivityStore
-	workflows  *WorkflowStore
+	archiveTask func(context.Context, ArchiveTaskInput) (TaskDetail, error)
+	tasks       *TaskStore
+	activities  *ActivityStore
+	workflows   *WorkflowStore
 	// localWorkflows / mirrorWorkflows are the worker data-plane stores used by
 	// version resolution after the control-plane store misses. Nil on
 	// controller/edge and in legacy tests.
@@ -93,9 +94,9 @@ type ActivityService struct {
 	mirrorWorkflows *WorkflowStore
 	// workflowRemote 在本地解析 miss 时拉取主控目录（TTL 内有缓存）。
 	// 仅 worker 装配；nil 时解析行为与改造前一致。
-	workflowRemote    WorkflowCatalogPuller
-	recommender       *WorkflowRecommender
-	broadcaster       ActivityBroadcaster
+	workflowRemote WorkflowCatalogPuller
+	recommender    *WorkflowRecommender
+	broadcaster    ActivityBroadcaster
 	// taskMessageBroadcaster 广播任务消息的入队/取消；nil 静默。
 	taskMessageBroadcaster TaskMessageBroadcaster
 	executor               ActivityWorkflowExecutor

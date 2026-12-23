@@ -25,23 +25,6 @@ func (h *HTTPHandler) handleLocalAgentTasks(w http.ResponseWriter, r *http.Reque
 		http.NotFound(w, r)
 		return
 	}
-	isOperator := identity.Role == agentgw.RoleOperator && strings.TrimSpace(identity.UserID) != ""
-	// Check before forwarding: a managed caller must never change task visibility.
-	if r.Method == http.MethodPost && strings.HasSuffix(strings.TrimRight(suffix, "/"), "/archive") && !isOperator && !h.directLocalCLI(r, identity, r.URL.Query().Get("node")) {
-		decision := agentgw.PolicyDecision{
-			Decision:     agentgw.DecisionFailClosed,
-			ActionStatus: "fail_closed",
-			ExitCode:     13,
-			Code:         "user_action_required",
-			Message:      "task archive requires user action",
-		}
-		writeGovernanceResponse(w, http.StatusForbidden, decision, map[string]any{
-			"error":   "task archive requires user action",
-			"message": "task archive requires user action: sign in as the primary account with --operator-stdin or use the web UI",
-			"code":    "user_action_required",
-		})
-		return
-	}
 	targetNode := strings.TrimSpace(r.URL.Query().Get("node"))
 	isLocal := localAgentIsLocalTarget(h, targetNode)
 	taskID := taskIDFromTaskSuffix(suffix)
@@ -65,6 +48,11 @@ func (h *HTTPHandler) handleLocalAgentTasks(w http.ResponseWriter, r *http.Reque
 	}
 
 	action := taskActionFor(r.Method, suffix)
+	// A tokenless CLI has local authority only; never forward it as an agent.
+	if action == agentgw.ActionTaskArchive && !isLocal && identity.Role == agentgw.RoleLocalCLI && len(r.Header.Values(callerTokenHeaderName)) == 0 {
+		respondError(w, http.StatusForbidden, errors.New("authenticated caller required for remote archive"))
+		return
+	}
 	pin := agentgw.PolicyInput{
 		Caller:           identity,
 		Action:           action,

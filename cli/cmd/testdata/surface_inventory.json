@@ -8,11 +8,13 @@
     "session_get",
     "session_list",
     "session_send",
+    "task_archive",
     "task_cancel",
     "task_create",
     "task_get",
     "task_list",
     "task_message",
+    "task_unarchive",
     "workflow_available",
     "workflow_get",
     "workflow_list"

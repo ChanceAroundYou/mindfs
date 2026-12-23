@@ -182,7 +182,9 @@ const (
 	RouterActionWithdrawComment RouterActionKind = "withdraw_comment"
 	// rename_task 是任务元数据动作：把首条留言概括成任务名。只在任务还没有
 	// 名字时生效（用户起过的名字永远不覆盖），失败不影响同轮的执行动作。
-	RouterActionRenameTask RouterActionKind = "rename_task"
+	RouterActionArchiveTask   RouterActionKind = "archive_task"
+	RouterActionUnarchiveTask RouterActionKind = "unarchive_task"
+	RouterActionRenameTask    RouterActionKind = "rename_task"
 )
 
 // run_workflow 的会话模式（2026-11-20 用户决策）：默认新开一段会话；

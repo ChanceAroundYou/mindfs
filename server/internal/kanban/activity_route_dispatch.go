@@ -22,6 +22,8 @@ func (s *ActivityService) applyRouteActionKind(
 	switch action.Kind {
 	case RouterActionSay:
 		return s.applyRouteSay(ctx, decision, task, userAct, state, action)
+	case RouterActionArchiveTask, RouterActionUnarchiveTask:
+		return s.applyTaskArchive(ctx, task, action.Kind)
 	case RouterActionRenameTask:
 		return s.applyRouteRenameTask(ctx, task, action)
 	case RouterActionAskUser:

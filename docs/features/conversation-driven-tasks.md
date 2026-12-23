@@ -78,9 +78,8 @@ Workflow 执行，并把结果作为一条回复返回。任务详情面板不�
 
 「已暂停」已退役：任务只有 `pending / running / success / cancelled` 四态，旧 `paused` 合并回 `pending`。
 归档只允许终态（完成 / 取消）任务，非终态会收到 409；取消归档不恢复执行、不改终态、不解除相关会话归档。
-CLI 用 `mindfs task archive|unarchive <task_id>`（支持 `--root` / `--node`；本机普通 CLI 操作本节点免登录，跨节点归档需 `--operator-stdin <主账户名>`，
-受管 caller token 会被 fail-closed 拒绝并退出 13）。列表默认含已归档任务：`mindfs task list --archived only|exclude`
-与 MCP `task_list` 的 `archived=all|only|exclude` 控制可见性，工作台 overview 始终隐藏已归档；MCP 不暴露归档工具。
+受管 Agent 用 `mindfs task archive|unarchive <task_id>`（支持 `--root` / `--node`）或 MCP `task_archive` / `task_unarchive` 直接操作，无需审批。普通 CLI 跨节点仍需操作员身份。Router 用 `router_archive_task` / `router_unarchive_task` 管理当前任务。列表默认含已归档任务：`mindfs task list --archived only|exclude`
+与 MCP `task_list` 的 `archived=all|only|exclude` 控制可见性，工作台 overview 始终隐藏已归档。
 
 「返回」走 `reopen`（已归档的任务会同时清掉归档标记）；「开始」走 `RunNow`，派发建卡时
 排队的那条留言。卡片上的「收尾 worktree」不在详情里，worktree 清场仍从卡片发起。

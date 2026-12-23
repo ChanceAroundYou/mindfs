@@ -56,6 +56,8 @@ func (e *routerToolEnv) tools() []RouterToolSpec {
 		e.inspectTaskTool(),
 		e.renameTaskTool(),
 		e.completeTaskTool(),
+		e.archiveTaskTool(RouterActionArchiveTask, "归档当前已完成或取消的任务，并标记相关会话。"),
+		e.archiveTaskTool(RouterActionUnarchiveTask, "取消当前任务归档，不恢复任务执行或会话。"),
 		e.scheduleCheckTool(),
 		// 资源（任务工作区）
 		e.inspectWorktreeTool(),

@@ -46,11 +46,8 @@ MindFS 把你所在的每个 AI 会话（Claude Code / Codex / ACP）当成**受
 - **chat 会话**：日常自管；高危 / 全局动作（删除、取消成终态、全局发布等 L3）走聊天里的用户确认卡（退出码 12）。
 - **任务只有 4 个状态**：pending / running / success / cancelled，没有 paused；`cancel` 是唯一收成终态
   `cancelled` 的取消（不可继续），终态恢复由用户在 UI/CLI 执行；Router 不能自行取消、只能建议。
-- **任务归档**：归档是独立用户操作，不是新增状态；只有终态 `success` / `cancelled` 可归档，非终态回 409。
-  用户用 `mindfs task archive <task_id>` / `mindfs task unarchive <task_id>`，支持 `--root` / `--node`；
-  本机普通 CLI 操作本节点无需人工登录，跨节点归档用 `--operator-stdin <主账户名>`（从 stdin 读单行密码）。受管 agent 的 caller token
-  调归档会被 fail-closed 拒绝（退出码 13）。取消归档不恢复执行、不改终态、不解除相关会话归档；
-  归档/取消归档不暴露成 MCP 工具。
+- **任务归档**：受管 Agent 可直接用 `mindfs task archive <task_id>` / `mindfs task unarchive <task_id>`（支持 `--root` / `--node`）或 MCP `task_archive` / `task_unarchive`，无需审批。普通 CLI 跨节点需操作员身份 `--operator-stdin <主账户名>`。
+  Router 用 `router_archive_task` / `router_unarchive_task` 管理当前任务。只有终态 `success` / `cancelled` 可归档，非终态回 409。归档同时标记相关会话；取消归档不恢复执行、不改终态、不解除相关会话归档。
 - **任务列表可见性**：`mindfs task list`、MCP `task_list` 与 Web 任务列表接口默认返回含已归档的全集；
   `--archived only`（MCP/HTTP 为 `archived=only`）只列已归档，`exclude` 排除已归档；
   工作台 overview 始终隐藏已归档。

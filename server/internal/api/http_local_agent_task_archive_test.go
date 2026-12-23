@@ -14,21 +14,23 @@ import (
 	"mindfs/server/internal/kanban"
 )
 
-func TestGatewayArchiveRejectsManagedCallers(t *testing.T) {
+func TestGatewayManagedArchive(t *testing.T) {
 	f := newGovernanceFixture(t)
-	for _, token := range []string{f.workerTok, f.chatTok, f.headless} {
-		for _, suffix := range []string{"/archive", "/archive/?node=remote"} {
-			rec := f.do(t, http.MethodPost, "/local/api/agent/tasks/"+f.taskID+suffix, token, `{"archived":false}`)
-			if rec.Code != http.StatusForbidden {
-				t.Errorf("archive%s: got %d", suffix, rec.Code)
-			}
-			body := decodeGovernanceBody(t, rec)
-			if body["action_status"] != "fail_closed" || body["exit_code"] != float64(13) || body["code"] != "user_action_required" {
-				t.Errorf("archive%s governance body = %#v", suffix, body)
-			}
-			message, _ := body["message"].(string)
-			if !strings.Contains(message, "task archive requires user action") || !strings.Contains(message, "--operator-stdin") {
-				t.Errorf("archive%s message = %q", suffix, message)
+	ctx := context.Background()
+	db, err := kanban.NewTaskStore(f.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err = db.UpdateTaskStatus(ctx, f.taskID, kanban.StatusSuccess, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, token := range []string{f.chatTok, f.workerTok} {
+		for _, v := range []string{"true", "false"} {
+			rec := f.do(t, http.MethodPost, "/local/api/agent/tasks/"+f.taskID+"/archive", token, `{"root_id":"`+f.root.ID+`","archived":`+v+`}`)
+			task, err := db.GetTask(ctx, f.taskID)
+			if rec.Code != 200 || err != nil || (task.ArchivedAt != "") != (v == "true") {
+				t.Fatalf("status=%d err=%v", rec.Code, err)
 			}
 		}
 	}
@@ -197,6 +199,12 @@ func TestGatewayOperatorArchiveRoutesRemoteNode(t *testing.T) {
 	}
 	if call.auth != "" || !strings.Contains(call.body, `"archived":true`) {
 		t.Fatalf("remote archive leaked credentials or lost body: %+v", call)
+	}
+
+	calls = nil
+	rec = f.do(t, http.MethodPost, "/local/api/agent/tasks/"+f.taskID+"/archive?node=remote", f.chatTok, `{"root_id":"`+f.root.ID+`","archived":false}`)
+	if rec.Code != 200 || len(calls) != 1 || calls[0].path != "/api/tasks/"+f.taskID+"/archive" || !strings.Contains(calls[0].body, `"archived":false`) {
+		t.Fatalf("remote managed unarchive: status=%d calls=%d", rec.Code, len(calls))
 	}
 
 	calls = nil

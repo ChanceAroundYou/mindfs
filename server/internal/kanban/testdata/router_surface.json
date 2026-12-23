@@ -1,5 +1,6 @@
 [
   "router_answer_ask",
+  "router_archive_task",
   "router_ask_user",
   "router_cancel_node",
   "router_complete_task",
@@ -26,6 +27,7 @@
   "router_start_runflow",
   "router_stay_silent",
   "router_stop_runflow",
+  "router_unarchive_task",
   "router_update_node",
   "router_update_task"
 ]

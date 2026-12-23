@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strings"
@@ -111,7 +112,7 @@ func TestCLITaskArchiveFailClosedExitCode(t *testing.T) {
 	}
 }
 
-func TestMCPTaskListArchivedFilterAndNoArchiveTools(t *testing.T) {
+func TestMCPTaskListArchivedFilterAndArchiveTools(t *testing.T) {
 	var calls []string
 	h := func(w http.ResponseWriter, r *http.Request) {
 		calls = append(calls, r.Method+" "+r.URL.Path+"?"+r.URL.RawQuery)
@@ -134,9 +135,6 @@ func TestMCPTaskListArchivedFilterAndNoArchiveTools(t *testing.T) {
 	tools := newMCPToolset(nil, "", "").tools()
 	foundList := false
 	for _, tool := range tools {
-		if tool.Name == "task_archive" || tool.Name == "task_unarchive" {
-			t.Fatalf("MCP must not expose archive tools: %s", tool.Name)
-		}
 		if tool.Name != "task_list" {
 			continue
 		}
@@ -153,5 +151,25 @@ func TestMCPTaskListArchivedFilterAndNoArchiveTools(t *testing.T) {
 	}
 	if !foundList {
 		t.Fatal("task_list tool missing")
+	}
+}
+
+func TestMCPTaskArchiveRoundTrip(t *testing.T) {
+	var states []bool
+	client := newSessionTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Archived *bool `json:"archived"`
+		}
+		if json.NewDecoder(r.Body).Decode(&body) != nil || body.Archived == nil || r.URL.Path != "/local/api/agent/tasks/t1/archive" || r.URL.Query().Get("node") != "remote" {
+			t.Error("bad archive request")
+			return
+		}
+		states = append(states, *body.Archived)
+		w.Write([]byte(`{}`))
+	}, "")
+	args := map[string]any{"task_id": "t1", "node": "remote"}
+	_, err := runMCPToolset(t, client, mcpCall(1, "task_archive", args)+mcpCall(2, "task_unarchive", args))
+	if err != nil || len(states) != 2 || !states[0] || states[1] {
+		t.Fatalf("archive states=%v err=%v", states, err)
 	}
 }

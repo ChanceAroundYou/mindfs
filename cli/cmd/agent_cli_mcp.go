@@ -15,7 +15,7 @@ import (
 
 // mcpToolset 把 CLI 已有的 task / workflow 网关调用暴露成 MCP 工具。
 // 只覆盖 worker 侧「看板任务 + workflow 触发/查看」的最小集合；治理/用户专属动作
-// （publish / delete / archive / unarchive；pause/resume 已退役）留给 CLI/UI，不从 MCP 暴露，避免绕过治理语义。
+// （publish / delete；pause/resume 已退役）留给 CLI/UI，不从 MCP 暴露，避免绕过治理语义。
 type mcpToolset struct {
 	client *agentCLIClient
 	root   string
@@ -28,6 +28,8 @@ func newMCPToolset(client *agentCLIClient, root, node string) *mcpToolset {
 
 func (m *mcpToolset) tools() []mcpserver.Tool {
 	return []mcpserver.Tool{
+		m.archiveTool("task_archive", "归档已完成或已取消的任务，同时标记相关会话，不删除记录。", true),
+		m.archiveTool("task_unarchive", "取消任务归档，不恢复执行或解除会话归档。", false),
 		{
 			Name:        "task_create",
 			Description: "在看板上创建一个任务；默认在当前节点的默认项目里执行。input 是用户留言正文。worker 上可直接用本地草稿 workflow 启动：workflow=\"specified\" + workflow_version_id=\"<id>:draft-rN\"（草稿存于 worker 的 workflows.local.json，无需先发布）；发布仍走 CLI，MCP 不提供 publish。",
@@ -44,7 +46,7 @@ func (m *mcpToolset) tools() []mcpserver.Tool {
 		},
 		{
 			Name:        "task_list",
-			Description: "列出看板任务，可按状态、归档状态与数量过滤。默认含已归档（archived=all）；archived=only 只列已归档，exclude 排除已归档；归档/取消归档是用户操作，请用 CLI 并带操作员身份。",
+			Description: "列出看板任务，可按状态、归档状态与数量过滤。默认含已归档（archived=all）；archived=only 只列已归档，exclude 排除已归档；用 task_archive / task_unarchive 管理归档。",
 			InputSchema: mcpSchema(nil, map[string]any{
 				"status":      mcpString("状态过滤，如 pending / running / success / cancelled"),
 				"archived":    mcpString("归档过滤：all（默认，含已归档）/ only（仅已归档）/ exclude（排除已归档）"),
