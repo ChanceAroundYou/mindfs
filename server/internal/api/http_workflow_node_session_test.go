@@ -97,6 +97,41 @@ func TestRunflowNodeSessionSettingsPreserveBinding(t *testing.T) {
 	}
 	run := &kanban.Runflow{ID: "r-settings", TaskID: detail.Task.ID, Revision: 1, Graph: kanban.WorkflowDefinition{
 		Nodes: []kanban.WorkflowNode{{ID: "a", Name: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{"agent": "claude", "prompt": "before"}}}}}
+	prior := *run
+	prior.ID = "earlier"
+	if err := store.CreateRunflowAndSetEngine(ctx, &prior); err != nil {
+		t.Fatal(err)
+	}
+	old, ok, err := store.ClaimRunflowNode(ctx, kanban.RunflowNode{ID: "prior-node", RunID: prior.ID, NodeID: "a", SessionKey: "prior-key", Status: kanban.RunflowNodePending})
+	if err != nil || !ok {
+		t.Fatal(err)
+	}
+	if err := store.RebindWorkflowNodeSessionForRouter(ctx, old, "earlier-key", "", true); err != nil {
+		t.Fatal(err)
+	}
+	old, err = store.RunflowNodeByID(ctx, old.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.BeginRunflowNode(ctx, old, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FinishRunflowNode(ctx, old, kanban.RunflowNodeSuccess, nil, time.Now(), kanban.WorkflowEventNodeSucceeded, nil); err != nil {
+		t.Fatal(err)
+	}
+	other, err := svc.CreateTask(ctx, kanban.CreateTaskInput{RootID: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside := *run
+	outside.ID = "another-task"
+	outside.TaskID = other.Task.ID
+	if err := store.CreateRunflowAndSetEngine(ctx, &outside); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SetRunflowSessionKey(ctx, outside.ID, "outside"); err != nil {
+		t.Fatal(err)
+	}
 	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatal(err)
 	}
@@ -137,4 +172,10 @@ func TestRunflowNodeSessionSettingsPreserveBinding(t *testing.T) {
 	}
 	check("POST", "session", `{"run_id":"r-settings","operation":"unbind"}`, 200)
 	check("POST", "session", `{"run_id":"r-settings","operation":"restore_history","session_key":"keep"}`, 200)
+	check("POST", "session", `{"run_id":"r-settings","operation":"bind","session_key":"earlier-key"}`, 200)
+	check("POST", "session", `{"run_id":"r-settings","operation":"bind","session_key":"prior-key"}`, 200)
+	current, err = store.RunflowNodeByID(ctx, row.ID)
+	if err != nil || current.SessionKey != "prior-key" {
+		t.Fatalf("%+v %v", current, err)
+	}
 }

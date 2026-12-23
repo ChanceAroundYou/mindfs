@@ -20,3 +20,11 @@ test("preview sorting uses session activity without adding unrelated cached sess
   expect(result.map(item => item.name)).toEqual(["Review","A"]);
   expect(result[0].text).toBe("answer");
 });
+
+test("earlier task sessions remain available without any alternatives in the active round", async () => {
+  const { taskSessionCandidates } = await import("../src/components/task/NodeSessionMenu");
+  const earlier = { name: "Review", text: "ok", updated_at: "2026-12-01" };
+  const data = { earlier, current: earlier };
+  expect(taskSessionCandidates([], data, "current", "")).toEqual([{key:"earlier", name:"Review"}]);
+  expect(taskSessionCandidates([{key:"earlier", name:"Review"}], data, "current", "")).toHaveLength(1);
+});

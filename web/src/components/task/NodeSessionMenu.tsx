@@ -1,9 +1,21 @@
 import React, { useContext, useEffect, useState } from "react";
 import { useI18n } from "../../i18n";
-import { NodeSettingsContext } from "./NodeSettings";
+import { SessionTypeIcon } from "../common/SessionTypeIcon";
+import { RunSessionsContext, NodeSettingsContext } from "./NodeSettings";
 
 type Preview = { name: string; text: string; updated_at: string };
 type Candidate = { key: string; name: string; time?: string };
+
+// Local rows are a fallback when the preview service is unavailable.
+// Only the task-scoped response may add sessions beyond this run.
+export function taskSessionCandidates(items: Candidate[], data: Record<string, Preview>, current: string | null | undefined, fallback: string) {
+  const byKey = new Map(items.map(item => [item.key, item]));
+  for (const [key, preview] of Object.entries(data)) {
+    if (!byKey.has(key)) byKey.set(key, { key, name: preview.name || fallback });
+  }
+  if (current) byKey.delete(current);
+  return [...byKey.values()];
+}
 
 export function sessionChoices(items: Candidate[], previews: Record<string, Preview>) {
   return items.map(item => {
@@ -20,9 +32,10 @@ const row: React.CSSProperties = {
 const separator = "1px solid var(--border-color)";
 const quiet = { color: "var(--text-secondary)", fontSize: 12 };
 
-export function NodeSessionMenu({ choosing, items, busy, onChoose, onNew, onOpen, onBind }: {
+export function NodeSessionMenu({ choosing, items, current, busy, onChoose, onNew, onOpen, onBind }: {
   choosing: boolean;
   items: Candidate[];
+  current?: string | null;
   busy: boolean;
   onChoose: (value: boolean) => void;
   onNew: () => void;
@@ -33,9 +46,11 @@ export function NodeSessionMenu({ choosing, items, busy, onChoose, onNew, onOpen
   const { previews } = useContext(NodeSettingsContext);
   const [data, setData] = useState<Record<string, Preview>>({});
   const [state, setState] = useState<"loading" | "ready" | "failed">("ready");
-  const hasItems = items.length > 0;
+  const sessions = useContext(RunSessionsContext);
+  const candidates = taskSessionCandidates(items, data, current, t("task.runView.openSession"));
+  const hasItems = candidates.length > 0;
   useEffect(() => {
-    if (!choosing || !previews || !hasItems) return;
+    if (!choosing || !previews) return;
     let active = true;
     setData({});
     setState("loading");
@@ -45,7 +60,7 @@ export function NodeSessionMenu({ choosing, items, busy, onChoose, onNew, onOpen
       setState("ready");
     }, () => { if (active) setState("failed"); });
     return () => { active = false; };
-  }, [choosing, previews, hasItems]);
+  }, [choosing, previews]);
 
   return <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr)", marginLeft: 8,
     background: "color-mix(in srgb, var(--accent-color) 4%, transparent)", borderRadius: 8,
@@ -63,16 +78,14 @@ export function NodeSessionMenu({ choosing, items, busy, onChoose, onNew, onOpen
       </button>
       <div style={{ maxHeight: 250, overflowY: "auto" }}>
         {(!hasItems || state !== "ready") && <div style={{ ...quiet, padding: 10 }}>
-          {t(!hasItems ? "task.runView.noOtherSessions" : state === "loading" ? "common.loading" : "common.loadingFailed")}
+          {t(state === "ready" ? "task.runView.noOtherSessions" : state === "loading" ? "common.loading" : "common.loadingFailed")}
         </div>}
-        {state !== "loading" && sessionChoices(items, data).map(({ key, name, time, text }) =>
+        {state !== "loading" && sessionChoices(candidates, data).map(({ key, name, time, text }) =>
           <div key={key} style={{ display: "flex", alignItems: "flex-start", borderTop: separator }}>
             <button type="button" title={t("task.runView.openSession")} aria-label={t("task.runView.openSession") + " " + name}
               style={{ ...row, padding: "11px 7px 11px 10px", color: "var(--accent-color)" }}
               disabled={!onOpen || busy} onClick={() => onOpen?.(key)}>
-              <svg width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.6" viewBox="0 0 20 20">
-                <path d="M8 4H3v13h13v-5M10 3h7v7M17 3l-9 9"/>
-              </svg>
+              <SessionTypeIcon type="task" agent={sessions[key]?.agent || ""} />
             </button>
             <button type="button" disabled={busy} style={{ ...row, display: "block", flex: 1, minWidth: 0, paddingLeft: 0 }}
               onClick={() => onBind(key, name)}>

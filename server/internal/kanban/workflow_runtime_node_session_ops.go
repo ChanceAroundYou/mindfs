@@ -112,14 +112,11 @@ func (s *Service) ApplyRunNodeSession(ctx context.Context, rootID, taskID, runID
 			return errors.New("node id and session key required")
 		}
 		if runID != "" {
-			found := false
-			for _, row := range rows {
-				if row.SessionKey == sessionKey || slices.Contains(row.SessionHistory, sessionKey) {
-					found = true
-					break
-				}
+			keys, err := store.TaskBindingSessionKeys(ctx, task.ID)
+			if err != nil {
+				return err
 			}
-			if !found {
+			if !slices.Contains(keys, sessionKey) {
 				return ErrRunflowNodeNotActionable
 			}
 		} else if err := s.requireTaskSession(ctx, store, task.ID, sessionKey); err != nil {

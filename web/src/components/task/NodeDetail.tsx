@@ -151,12 +151,11 @@ export function NodeDetail({
               disabled={sessionBusy || !latest} style={sessionActionButtonStyle}
               onClick={() => setMenu(menu ? null : "actions")}>
               {t(current ? "task.runView.changeBinding" : "task.runView.bindSession")}
-              <span aria-hidden="true">{menu ? " ⌃" : " ⌄"}</span>
             </button>
           </>}
         </div>
         {menu && onSessionOperation && (
-          <NodeSessionMenu choosing={menu === "sessions"} busy={sessionBusy} items={[...choices.values()]}
+          <NodeSessionMenu current={current} choosing={menu === "sessions"} busy={sessionBusy} items={[...choices.values()]}
             onChoose={value => setMenu(value ? "sessions" : "actions")}
             onOpen={onOpenSession} onNew={() => void runSessionOperation("new_session")}
             onBind={(key, title) => void runSessionOperation(history.includes(key) ? "restore_history" : "bind", key, title)} />

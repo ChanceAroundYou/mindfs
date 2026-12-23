@@ -18,7 +18,7 @@ type runPreview struct {
 	Text    string    `json:"text"`
 }
 
-// Only the run's own bindings can supply keys. A missing session must not
+// The run identifies the editing target; all task sessions are candidates. A missing session must not
 // prevent other choices from loading.
 func (h *HTTPHandler) handleRunSessionPreviews(w http.ResponseWriter, r *http.Request) {
 	_, store, root, ok := h.taskWorkflowStore(w, r)
@@ -31,25 +31,18 @@ func (h *HTTPHandler) handleRunSessionPreviews(w http.ResponseWriter, r *http.Re
 		http.NotFound(w, r)
 		return
 	}
-	rows, err := store.WorkflowNodesWithHistory(ctx, run.ID)
+	keys, err := store.TaskBindingSessionKeys(ctx, run.TaskID)
 	if err != nil {
 		respondError(w, 500, err)
 		return
 	}
 	previews := map[string]runPreview{}
-	seen := map[string]bool{}
-	for _, row := range rows {
-		for _, key := range append(row.SessionHistory, row.SessionKey) {
-			if ctx.Err() != nil {
-				return
-			}
-			if key == "" || seen[key] {
-				continue
-			}
-			seen[key] = true
-			if preview, ok := h.runSessionPreview(ctx, root, key); ok {
-				previews[key] = preview
-			}
+	for _, key := range keys {
+		if ctx.Err() != nil {
+			return
+		}
+		if preview, ok := h.runSessionPreview(ctx, root, key); ok {
+			previews[key] = preview
 		}
 	}
 	w.Header().Set("Cache-Control", "no-store")

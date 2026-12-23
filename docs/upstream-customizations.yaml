@@ -25260,6 +25260,7 @@ groups:
       - server/internal/kanban/service_recover_runflow_save_test.go
     anchors:
       - 'web/src/components/task/NodeSessionMenu.tsx:export function NodeSessionMenu('
+      - 'server/internal/kanban/task_store_node_session_rebind.go:func (s *TaskStore) TaskBindingSessionKeys('
       - 'server/internal/api/http_run_session_previews.go:func previewMessage('
       - 'web/src/components/task/NodeSettings.tsx:<AgentSelector showModelLabel compact'
       - 'web/src/components/task/NodeSettings.tsx:export function NodeSettings('

@@ -159,3 +159,34 @@ func (s *TaskStore) WorkflowNodesWithHistory(ctx context.Context, runID string) 
 	}
 	return nodes, rows.Err()
 }
+
+// TaskBindingSessionKeys includes prior bindings even after their node was
+// unbound. Preview and bind must use the same task boundary.
+func (s *TaskStore) TaskBindingSessionKeys(ctx context.Context, taskID string) ([]string, error) {
+	keys, err := s.TaskRelatedSessionKeys(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT json_extract(e.payload_json,'$.previous_session_key') AS previous
+ FROM runflow_events e JOIN runflows r ON r.id=e.run_id
+ WHERE r.task_id=? AND e.type IN (?,?) AND previous<>''`, taskID, WorkflowEventNodeSessionBound, WorkflowEventNodeQueued)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	seen := make(map[string]bool, len(keys))
+	for _, k := range keys {
+		seen[k] = true
+	}
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			return nil, err
+		}
+		if !seen[k] {
+			keys = append(keys, k)
+			seen[k] = true
+		}
+	}
+	return keys, rows.Err()
+}
