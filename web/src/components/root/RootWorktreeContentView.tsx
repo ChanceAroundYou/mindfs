@@ -1,3 +1,4 @@
+import { ChevronIcon } from "../common/ChevronIcon";
 import React from "react";
 import { GitStatusPanel } from "../git/GitStatusPanel";
 import { AsyncStateMessage } from "../common/AsyncStateMessage";
@@ -121,6 +122,7 @@ export function RootWorktreeContentView({
             <div key={item.path} style={{ minWidth: 0 }}>
               <button
                 type="button"
+                aria-expanded={selected}
                 onClick={async () => {
                   await toggleProjectTreeWorktree(root, item.path);
                 }}
@@ -166,23 +168,7 @@ export function RootWorktreeContentView({
                 </span>
                 <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "11px", color: selected ? "var(--accent-color)" : "var(--text-secondary)", flexShrink: 0 }}>
                   <span>{statusCountLabel}</span>
-                  <svg
-                    width="12"
-                    height="12"
-                    viewBox="0 0 20 20"
-                    fill="currentColor"
-                    aria-hidden="true"
-                    style={{
-                      transform: selected ? "rotate(180deg)" : "rotate(0deg)",
-                      transition: "transform 0.15s",
-                    }}
-                  >
-                    <path
-                      fillRule="evenodd"
-                      d="M5.23 7.21a.75.75 0 0 1 1.06.02L10 11.17l3.71-3.94a.75.75 0 1 1 1.08 1.04l-4.25 4.5a.75.75 0 0 1-1.08 0l-4.25-4.5a.75.75 0 0 1 .02-1.06"
-                      clipRule="evenodd"
-                    />
-                  </svg>
+                  <ChevronIcon open={selected} />
                 </span>
               </button>
               {selected ? (

@@ -1,13 +1,7 @@
 import React from "react";
 
-/**
- * 展开/收起记号：同一枚人字箭头，展开时旋转 90°。
- *
- * 任务详情的两个胶囊原来用 `▸ / ▾` 字符，字号和基线都跟着字体走，看起来像正文标点
- * 而不是控件。用 SVG 后两种状态由同一个形状旋转表达，点击时有过场，读屏仍靠
- * 按钮自己的 aria-expanded（这里只画图形，不承载语义）。
- */
-export function ChevronIcon({ open, size = 12 }: { open: boolean; size?: number }) {
+/** 树节点放在名称前，独立展开项与选择器放在文字后。方向由控件自身的展开状态决定。 */
+export function ChevronIcon({ open, size = 12, color }: { open: boolean; size?: number; color?: string }) {
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
@@ -21,12 +15,28 @@ export function ChevronIcon({ open, size = 12 }: { open: boolean; size?: number 
       strokeLinejoin="round"
       aria-hidden="true"
       style={{
+        color,
         flexShrink: 0,
         transform: open ? "rotate(90deg)" : "rotate(0deg)",
-        transition: "transform 0.15s ease",
+        transition: "transform 150ms ease",
       }}
     >
       <path d="m9 6 6 6-6 6" />
     </svg>
+  );
+}
+
+/** Native details owns its state, including keyboard and find-in-page expansion. */
+export function DisclosureSummary({ children, style, tree = false }: React.PropsWithChildren<{
+  tree?: boolean;
+  style?: React.CSSProperties;
+}>) {
+  const icon = <span className="mindfs-details-arrow"><ChevronIcon open={false} /></span>;
+  return (
+    <summary className="mindfs-disclosure" style={{ display: "flex", alignItems: "center", gap: 6, ...style }}>
+      {tree && icon}
+      {children}
+      {!tree && icon}
+    </summary>
   );
 }

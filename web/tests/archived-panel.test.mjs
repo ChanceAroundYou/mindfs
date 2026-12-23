@@ -325,8 +325,8 @@ test("子会话收展图标在灯/时间左侧，按三态循环，选中底覆�
   assert.match(card, /<ChildTreeChevronIcon mode=\{childToggle\.mode\} \/>/, "图标直接接收三态");
   assert.match(card, /childTreeModeLabel\(childToggle, t\)/, "三态各有独立文案");
   const icons = read("src/components/session/sessionListShared.tsx");
-  assert.match(icons, /mode === 0[\s\S]{0,120}m6 4 4 4-4 4/, "收起态是单右箭头");
-  assert.match(icons, /mode === 1[\s\S]{0,120}m4 6 4 4 4-4/, "最新 3 个是单下箭头");
+  assert.ok(toggleAt < card.indexOf("<SessionCardIcon"), "子会话树开关放在会话名称和图标左侧");
+  assert.match(icons, /mode !== 2.*<ChevronIcon open=\{mode === 1\}/, "前两态使用标准方向");
   assert.match(icons, /m4 4 4 4 4-4[\s\S]{0,80}m4 9 4 4 4-4/, "全展开是双下箭头");
 
   const outer = card.slice(card.indexOf("return ("), card.indexOf("data-session-top-space"));

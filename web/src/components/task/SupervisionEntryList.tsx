@@ -1,3 +1,4 @@
+import { DisclosureSummary } from "../common/ChevronIcon";
 import React from "react";
 import { useI18n } from "../../i18n/index";
 import { TaskCompletionChecklist } from "./TaskCompletionChecklist";
@@ -66,9 +67,9 @@ export function SupervisionEntryList({ rows }: { rows: SupervisionRow[] }) {
                 </span>
               </div>
               <details style={{ marginTop: "2px" }}>
-                <summary style={{ cursor: "pointer", fontSize: "11px", color: "var(--text-secondary)" }}>
+                <DisclosureSummary style={{ justifyContent: "space-between", cursor: "pointer", fontSize: "11px", color: "var(--text-secondary)" }}>
                   {t("task.supervision.completionDetails")}
-                </summary>
+                </DisclosureSummary>
                 <div style={{ marginTop: "4px" }}>
                   <TaskCompletionChecklist completion={completion} />
                 </div>

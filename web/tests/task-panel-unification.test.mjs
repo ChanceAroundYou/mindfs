@@ -22,7 +22,7 @@ assert.doesNotMatch(panel, /import \{ StageEditor \} from "\.\/StageEditor"/, "t
 assert.doesNotMatch(panel, /LegacyTaskView/, "the legacy read-only view was deleted with the stage model");
 assert.match(panel, /<ConversationView/, "every task renders through ConversationView");
 assert.match(conversation, /CommentThread|comments|活动|activities/i, "ConversationView is the single conversation stream");
-assert.match(panel, /import \{ PanelShell,/, "task detail must use PanelShell");
+assert.match(panel, /import \{ PanelShell(?:,| \})/, "task detail must use PanelShell");
 assert.match(inlinePanel, /import \{ PanelShell \} from "\.\.\/shell\/PanelShell"/, "create-task panel must use PanelShell");
 
 // 2) 弹窗外壳不再各手搓遮罩 / 阴影 / buttonStyle

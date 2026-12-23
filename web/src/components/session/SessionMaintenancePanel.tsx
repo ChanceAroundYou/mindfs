@@ -1,3 +1,4 @@
+import { DisclosureSummary } from "../common/ChevronIcon";
 // 会话标题栏 ⋯「会话维护」对应的面板。
 //
 // 只处理当前会话，只做无损维护：诊断、救援（图片/超长附件正文换占位，写入前留 .bak）、
@@ -299,9 +300,9 @@ export function SessionMaintenancePanel() {
 
         {entry ? (
           <details style={CARD_STYLE}>
-            <summary style={{ cursor: "pointer", fontSize: 13, fontWeight: 600 }}>
+            <DisclosureSummary style={{ justifyContent: "space-between", cursor: "pointer", fontSize: 13, fontWeight: 600 }}>
               {t("sessionMaintenance.actions.title")}
-            </summary>
+            </DisclosureSummary>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }}>
               {capabilities?.cleanImages ? (
                 !confirmImages ? (

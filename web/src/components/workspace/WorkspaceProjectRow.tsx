@@ -61,6 +61,7 @@ export function WorkspaceProjectRow({
       <div style={workspaceProjectHeaderStyle}>
         <button
           type="button"
+          aria-expanded={!collapsed}
           aria-label={collapsed ? t("task.workspaceExpand") : t("task.workspaceCollapse")}
           title={collapsed ? t("task.workspaceExpand") : t("task.workspaceCollapse")}
           onClick={() => onToggle(group.key)}

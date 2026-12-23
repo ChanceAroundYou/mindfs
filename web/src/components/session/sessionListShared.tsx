@@ -1,3 +1,4 @@
+import { ChevronIcon } from "../common/ChevronIcon";
 import React from "react";
 import { useI18n } from "../../i18n/index";
 import type { ChildTreeMode } from "./sessionChildTreeMode";
@@ -40,12 +41,8 @@ export function ChildTreeChevronIcon({
       </svg>
     );
   }
-  const paths =
-    mode === 0
-      ? ["m6 4 4 4-4 4"]
-      : mode === 1
-        ? ["m4 6 4 4 4-4"]
-        : ["m4 4 4 4 4-4", "m4 9 4 4 4-4"];
+  if (mode !== 2) return <ChevronIcon open={mode === 1} />;
+  const paths = ["m4 4 4 4 4-4", "m4 9 4 4 4-4"];
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
@@ -68,7 +65,7 @@ export function ChildTreeChevronIcon({
 }
 
 /**
- * 「加载更多」文本行。子会话的收起/展开已改为卡片三点菜单左侧的图标按钮
+ * 「加载更多」文本行。子会话的收起/展开已改为会话行左端的图标按钮
  * （2026-11-28 用户决策），这一行只在展开后还有下一批时出现，是纯加载入口。
  * 行内不再套可点子元素：嵌套 button 是非法 HTML，浏览器会把子 button 拆到父
  * button 外，事件到不了父级。

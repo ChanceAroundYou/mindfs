@@ -848,12 +848,50 @@ groups:
     symptom: "原生 window.prompt/alert/confirm 弹出来：样式与主题不符、移动端不可用、阻塞主线程、无法取消。"
     why: "本地用 DialogHost + services/dialog 的 promptDialog/alertDialog/confirmDialog 替代所有系统弹窗，禁止在组件里直接用 window.*。"
     anchors:
+      - 'web/src/components/common/ChevronIcon.tsx:export function DisclosureSummary('
+      - 'web/src/components/agent/AgentSelectorTrigger.tsx:<ChevronIcon open={open}'
+      - 'web/tests/disclosure-arrows.test.ts:task capsules put the arrow after the label'
       - 'web/src/components/common/InlineEditor.tsx:export function InlineEditor('
       - 'web/src/components/session/SessionViewerHeader.tsx:menu.saveName(name)'
       - 'web/src/components/shell/ToastContainer.tsx:CUSTOM(G-AE)'
       - 'web/src/components/shell/ErrorBoundary.tsx:CUSTOM(G-AE)'
       - 'web/src/components/file/FileNameEditor.tsx:<InlineEditor'
     files:
+      - web/src/app/useSessionSidebarView.tsx
+      - web/src/components/account/NodeBadgeHeader.tsx
+      - web/src/components/agent/AgentSelector.tsx
+      - web/src/components/agent/AgentSelectorMenuHeader.tsx
+      - web/src/components/agent/AgentSelectorParts.tsx
+      - web/src/components/agent/AgentSelectorTrigger.tsx
+      - web/src/components/agent/ProviderModelSelect.tsx
+      - web/src/components/common/ChevronIcon.tsx
+      - web/src/components/file/AgentLifecyclePopover.tsx
+      - web/src/components/file/ControlModeMenuSection.tsx
+      - web/src/components/file/DirectorySortMenu.tsx
+      - web/src/components/file/FileTreeFooter.tsx
+      - web/src/components/file/PathBreadcrumb.tsx
+      - web/src/components/file/icons.tsx
+      - web/src/components/git/GitBranchSelector.tsx
+      - web/src/components/git/GitStatusPanel.tsx
+      - web/src/components/root/RootWorktreeContentView.tsx
+      - web/src/components/session/AskUserQuestionCard.tsx
+      - web/src/components/session/SessionMaintenancePanel.tsx
+      - web/src/components/session/TaskSessionGroupHeader.tsx
+      - web/src/components/session/sessionListShared.tsx
+      - web/src/components/stream/ThinkingBlock.tsx
+      - web/src/components/stream/ToolCallCard.tsx
+      - web/src/components/stream/ToolCallGroupCard.tsx
+      - web/src/components/task/NodeSettings.tsx
+      - web/src/components/task/RunGroupView.tsx
+      - web/src/components/task/RunTimeline.tsx
+      - web/src/components/task/SupervisionEntryList.tsx
+      - web/src/components/task/TaskBoardView.tsx
+      - web/src/components/task/TaskInspectEntries.tsx
+      - web/src/components/task/WorkflowAuthoringPanel.tsx
+      - web/src/components/task/WorkflowSelector.tsx
+      - web/src/components/task/WorktreeBranchSelector.tsx
+      - web/src/components/task/taskIcons.tsx
+      - web/src/components/workspace/WorkspaceProjectRow.tsx
       - web/src/components/common/InlineEditor.tsx
       - web/src/components/file/FileNameEditor.tsx
       - web/src/styles/editorControls.css
@@ -881,6 +919,11 @@ groups:
       - web/src/components/shell/ErrorBoundary.tsx
       - web/src/components/file/FileOperations.tsx
     tests:
+      - web/tests/disclosure-arrows.test.ts
+      - web/tests/archived-panel.test.mjs
+      - web/tests/router-run-step-rendering.test.mjs
+      - web/tests/task-panel-unification.test.mjs
+      - web/tests/task-pending-ask.test.mjs
       - web/tests/inline-editor.test.ts
       - web/tests/file-entry-row-menu.test.mjs
       - web/tests/file-operation-hooks.test.mjs

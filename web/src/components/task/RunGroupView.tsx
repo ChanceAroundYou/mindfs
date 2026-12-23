@@ -1,3 +1,4 @@
+import { ChevronIcon } from "../common/ChevronIcon";
 import React, { useMemo } from "react";
 import { useI18n } from "../../i18n/index";
 import type { I18nContextValue, MessageKey } from "../../i18n";
@@ -13,7 +14,6 @@ import {
 } from "./runGraphModel";
 import type { RunHistoryGroup } from "./runTimelineModel";
 import type { WorkflowNodeSessionOperation } from "../../shared/taskComments";
-import { ChevronDownSmallIcon } from "./taskIcons";
 
 // 运行视图里的一轮：表头先回答「用了哪个工作流、这一轮走到哪」，下面给执行图。
 //
@@ -111,12 +111,7 @@ export function RunGroupView({
         onClick={onToggleExpanded}
         style={{ ...headerStyle, ...headerButtonStyle }}
       >
-        <span
-          style={{ ...chevronStyle, transform: expanded ? "rotate(0deg)" : "rotate(-90deg)" }}
-          aria-hidden
-        >
-          <ChevronDownSmallIcon />
-        </span>
+        <ChevronIcon open={expanded} color="var(--text-secondary)" />
         <span style={{ ...dotStyle, background: statusColor }} aria-hidden />
         {builtin ? null : (
           <>
@@ -214,14 +209,6 @@ const headerButtonStyle: React.CSSProperties = {
   color: "inherit",
   textAlign: "left",
   cursor: "pointer",
-};
-
-const chevronStyle: React.CSSProperties = {
-  display: "inline-flex",
-  alignItems: "center",
-  color: "var(--text-secondary)",
-  flexShrink: 0,
-  transition: "transform 120ms ease",
 };
 
 const dotStyle: React.CSSProperties = {

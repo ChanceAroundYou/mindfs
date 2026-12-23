@@ -1,3 +1,4 @@
+import { ChevronIcon } from "../common/ChevronIcon";
 import type { RefObject } from "react";
 import { useI18n } from "../../i18n/index";
 import type { GitBranchItem } from "../../shared/gitTypes";
@@ -39,6 +40,7 @@ export function GitBranchSelector({
         type="button"
         className="mindfs-git-branch-button"
         aria-label={`当前分支：${branch}`}
+        aria-expanded={isOpen}
         onClick={onToggle}
         disabled={!enabled}
         style={{
@@ -58,25 +60,7 @@ export function GitBranchSelector({
           {branch}
         </span>
         {enabled ? (
-          <svg
-            width="12"
-            height="12"
-            viewBox="0 0 20 20"
-            fill="currentColor"
-            aria-hidden="true"
-            style={{
-              color: "var(--text-secondary)",
-              flexShrink: 0,
-              transform: isOpen ? "rotate(180deg)" : "rotate(0deg)",
-              transition: "transform 0.15s",
-            }}
-          >
-            <path
-              fillRule="evenodd"
-              d="M5.23 7.21a.75.75 0 0 1 1.06.02L10 11.17l3.71-3.94a.75.75 0 1 1 1.08 1.04l-4.25 4.5a.75.75 0 0 1-1.08 0l-4.25-4.5a.75.75 0 0 1 .02-1.06"
-              clipRule="evenodd"
-            />
-          </svg>
+          <ChevronIcon open={isOpen} />
         ) : null}
       </button>
       {enabled && isOpen ? (

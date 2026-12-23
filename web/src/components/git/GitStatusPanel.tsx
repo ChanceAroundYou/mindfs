@@ -1,3 +1,4 @@
+import { ChevronIcon } from "../common/ChevronIcon";
 import React from "react";
 import type { GitStatusItem, GitStatusPayload } from "../../shared/gitTypes";
 import { useI18n } from "../../i18n/index";
@@ -196,6 +197,7 @@ export function GitStatusPanel({
             {showExpandedToggle ? (
               <button
                 type="button"
+                aria-expanded={expanded}
                 aria-label={expanded ? t("git.collapseChanges") : t("git.expandChanges")}
                 title={expanded ? t("git.collapse") : t("git.expand")}
                 onClick={() => onExpandedChange?.(!expanded)}
@@ -213,23 +215,7 @@ export function GitStatusPanel({
                   padding: 0,
                 }}
               >
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 20 20"
-                  fill="currentColor"
-                  aria-hidden="true"
-                  style={{
-                    transform: expanded ? "rotate(180deg)" : "rotate(0deg)",
-                    transition: "transform 0.15s",
-                  }}
-                >
-                  <path
-                    fillRule="evenodd"
-                    d="M5.23 7.21a.75.75 0 0 1 1.06.02L10 11.17l3.71-3.94a.75.75 0 1 1 1.08 1.04l-4.25 4.5a.75.75 0 0 1-1.08 0l-4.25-4.5a.75.75 0 0 1 .02-1.06"
-                    clipRule="evenodd"
-                  />
-                </svg>
+                <ChevronIcon open={expanded} />
               </button>
             ) : null}
           </div>

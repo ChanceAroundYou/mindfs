@@ -1,3 +1,4 @@
+import { ChevronIcon } from "../common/ChevronIcon";
 /**
  * Task-domain icons and styles used by task cards and their workspace projection.
  *
@@ -8,7 +9,7 @@
  * TaskSessionErrorIcon, TaskCancelIcon, TaskReopenIcon, DeleteIcon, TaskPlanAuxIcon,
  * TaskStartIcon, TaskTerminateIcon,
  * TaskExpandIcon, TaskGroupChevronIcon, RunNowIcon, SyncIcon,
- * ChevronDownSmallIcon, WorkflowIcon, TaskRouterAlertIcon, TaskRouterAskIcon.
+ * WorkflowIcon, TaskRouterAlertIcon, TaskRouterAskIcon.
  * Task styles: taskCardSurfaceStyle,
  * taskCardIconButtonStyle, taskActionIconStyle, taskAuxBadgeStyle, taskAuxIconScaleStyle,
  * WorktreeTagState, taskWorktreeTagStyle, taskReplyPulseStyle.
@@ -339,51 +340,11 @@ export function TaskRouterAskIcon({ color }: { color?: string } = {}) {
 }
 
 export function TaskExpandIcon({ collapsed }: { collapsed: boolean }) {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      width="13"
-      height="13"
-      viewBox="0 0 16 16"
-      aria-hidden="true"
-      style={{
-        display: "block",
-        transform: collapsed ? "none" : "rotate(180deg)",
-      }}
-    >
-      <path d="M0 0h16v16H0z" fill="none" />
-      <path fill="currentColor" d="M12.146 7.146a.5.5 0 0 1 .708.708l-4.5 4.5a.5.5 0 0 1-.708 0l-4.5-4.5a.5.5 0 1 1 .708-.708L8 11.293zm0-4a.5.5 0 0 1 .708.708l-4.5 4.5a.5.5 0 0 1-.708 0l-4.5-4.5a.5.5 0 1 1 .708-.708L8 7.293z" />
-    </svg>
-  );
+  return <ChevronIcon open={!collapsed} />;
 }
 
 export function TaskGroupChevronIcon({ collapsed }: { collapsed: boolean }) {
-  return (
-    <span
-      aria-hidden="true"
-      style={{
-        flexShrink: 0,
-        transform: collapsed ? "rotate(0deg)" : "rotate(90deg)",
-        transition: "transform 0.2s",
-        color: "currentColor",
-        display: "inline-flex",
-        alignItems: "center",
-      }}
-    >
-      <svg
-        width="12"
-        height="12"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2.25"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <polyline points="9 18 15 12 9 6" />
-      </svg>
-    </span>
-  );
+  return <ChevronIcon open={!collapsed} />;
 }
 
 export function RunNowIcon() {
@@ -420,24 +381,6 @@ export function SyncIcon({ style }: { style?: React.CSSProperties }) {
         fill="currentColor"
         d="M19.91 15.51h-4.53a1 1 0 0 0 0 2h2.4A8 8 0 0 1 4 12a1 1 0 0 0-2 0a10 10 0 0 0 16.88 7.23V21a1 1 0 0 0 2 0v-4.5a1 1 0 0 0-.97-.99M12 2a10 10 0 0 0-6.88 2.77V3a1 1 0 0 0-2 0v4.5a1 1 0 0 0 1 1h4.5a1 1 0 0 0 0-2h-2.4A8 8 0 0 1 20 12a1 1 0 0 0 2 0A10 10 0 0 0 12 2"
       />
-    </svg>
-  );
-}
-
-export function ChevronDownSmallIcon() {
-  return (
-    <svg
-      width="12"
-      height="12"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="m6 9 6 6 6-6" />
     </svg>
   );
 }

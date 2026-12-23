@@ -2,3 +2,18 @@
 :where(input, textarea, select, button) {
   font-family: inherit;
 }
+
+/* Hide browser-specific summary markers, including Safari's disclosure triangle. */
+summary.mindfs-disclosure::-webkit-details-marker {
+  display: none;
+}
+
+.mindfs-details-arrow {
+  display: inline-flex;
+  flex: none;
+  transition: transform 150ms ease;
+}
+
+details[open] > summary.mindfs-disclosure > .mindfs-details-arrow {
+  transform: rotate(90deg);
+}

@@ -125,8 +125,8 @@ function InspectCapsule({ testId, controls, label, open, onClick }: InspectCapsu
       data-open={open ? "true" : "false"}
       style={{ ...capsuleStyle, ...(open ? capsuleOpenStyle : null) }}
     >
-      <ChevronIcon open={open} />
       <span>{label}</span>
+      <ChevronIcon open={open} />
     </button>
   );
 }

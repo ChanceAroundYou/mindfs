@@ -169,7 +169,7 @@ export function AgentSelectorMenuHeader({
                       />
                     )}
                     {hasModelOptions ? (
-                      <button
+                      <button aria-expanded={isExpanded}
                         type="button"
                         aria-label={
                           isExpanded

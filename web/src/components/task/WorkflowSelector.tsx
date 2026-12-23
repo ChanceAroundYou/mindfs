@@ -1,9 +1,10 @@
+import { ChevronIcon } from "../common/ChevronIcon";
 import React, { useState } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "../../i18n/index";
 import type { WorkflowChoice } from "../../shared/taskComments";
 import { composerIconButtonStyle } from "../action/composerStyles";
-import { ChevronDownSmallIcon, WorkflowIcon } from "./taskIcons";
+import { WorkflowIcon } from "./taskIcons";
 import { WorkflowManualPanel } from "./WorkflowOptionList";
 import { useWorkflowSelectorMenu } from "./useWorkflowSelectorMenu";
 
@@ -171,17 +172,7 @@ export function WorkflowMenu({
           <span style={modeTitleStyle}>{t("task.workflowChoice.manual")}</span>
           <span style={manualHintRowStyle}>
             <span style={modeHintStyle}>{manualHint}</span>
-            <span
-              aria-hidden="true"
-              style={{
-                display: "inline-flex",
-                flexShrink: 0,
-                transform: manualOpen ? "rotate(90deg)" : "rotate(0deg)",
-                transition: "transform 0.15s ease",
-              }}
-            >
-              <ChevronDownSmallIcon />
-            </span>
+            <ChevronIcon open={manualOpen} />
           </span>
         </button>
       </div>

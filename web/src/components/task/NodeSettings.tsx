@@ -71,7 +71,7 @@ export function NodeSettings({ id, agent, model, heading, children }: React.Prop
     {children}
     {node?.kind === "agent" && (
       <details onToggle={event => setExpanded(event.currentTarget.open)} style={{ fontSize: 13, borderTop: "1px solid var(--border-color)" }}>
-        <summary style={{ display: "flex", alignItems: "center", cursor: "pointer", minHeight: 34, paddingRight: 10, gap: 6 }}>
+        <summary className="mindfs-disclosure" style={{ display: "flex", alignItems: "center", cursor: "pointer", minHeight: 34, paddingRight: 10, gap: 6 }}>
           <span style={{ color: "var(--accent-color)" }}>{t("task.prompt")}</span>
           {expanded && editable && <span onClick={e => e.preventDefault()}>
             {draft === null ? <button type="button" style={pencilStyle(busy)} aria-label={t("common.edit")}

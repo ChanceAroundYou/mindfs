@@ -127,6 +127,37 @@ function SessionCard({
         paddingLeft: isSubagent || nested ? "10px" : 0,
       }}
     >
+      {childToggle && onToggleChildTree ? (
+        <button
+          type="button"
+          aria-expanded={childToggle.mode !== 0}
+          aria-label={childTreeModeLabel(childToggle, t)}
+          title={childTreeModeLabel(childToggle, t)}
+          disabled={childToggle.loading}
+          onClick={(event) => {
+            event.stopPropagation();
+            onToggleChildTree();
+          }}
+          style={{
+            flexShrink: 0,
+            width: "20px",
+            height: "24px",
+            marginRight: "2px",
+            border: "none",
+            borderRadius: "6px",
+            padding: 0,
+            background: "transparent",
+            color: "var(--text-secondary)",
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            cursor: childToggle.loading ? "default" : "pointer",
+            opacity: childToggle.loading ? 0.45 : 0.85,
+          }}
+        >
+          <ChildTreeChevronIcon mode={childToggle.mode} />
+        </button>
+      ) : null}
       <div
         data-session-top-space={badgeTopSpace ? "" : undefined}
         style={{
@@ -224,37 +255,6 @@ function SessionCard({
         )}
 
       </div>
-
-      {childToggle && onToggleChildTree ? (
-        <button
-          type="button"
-          aria-label={childTreeModeLabel(childToggle, t)}
-          title={childTreeModeLabel(childToggle, t)}
-          disabled={childToggle.loading}
-          onClick={(event) => {
-            event.stopPropagation();
-            onToggleChildTree();
-          }}
-          style={{
-            flexShrink: 0,
-            width: "20px",
-            height: "24px",
-            marginLeft: "2px",
-            border: "none",
-            borderRadius: "6px",
-            padding: 0,
-            background: "transparent",
-            color: "var(--text-secondary)",
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            cursor: childToggle.loading ? "default" : "pointer",
-            opacity: childToggle.loading ? 0.45 : 0.85,
-          }}
-        >
-          <ChildTreeChevronIcon mode={childToggle.mode} />
-        </button>
-      ) : null}
 
       {!editing ? (
         <div

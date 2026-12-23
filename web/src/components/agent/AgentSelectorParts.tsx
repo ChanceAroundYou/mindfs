@@ -1,3 +1,4 @@
+import { ChevronIcon } from "../common/ChevronIcon";
 import React from "react";
 import { createPortal } from "react-dom";
 import type { AgentStatus } from "../../shared/agentTypes";
@@ -33,6 +34,7 @@ export function SectionHeader({
   return (
     <button
       type="button"
+      aria-expanded={expanded}
       onClick={onToggle}
       style={{
         display: "flex",
@@ -98,29 +100,7 @@ export function SectionHeader({
 }
 
 export function SelectorChevron({ expanded }: { expanded: boolean }) {
-  return (
-    <svg
-      width="12"
-      height="12"
-      viewBox="0 0 12 12"
-      fill="none"
-      aria-hidden="true"
-      style={{
-        flexShrink: 0,
-        color: expanded ? "var(--accent-color)" : "var(--text-secondary)",
-        transform: expanded ? "rotate(90deg)" : "rotate(0deg)",
-        transition: "transform 0.16s ease",
-      }}
-    >
-      <path
-        d="M4 2.5 8 6 4 9.5"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
+  return <ChevronIcon open={expanded} color={expanded ? "var(--accent-color)" : "var(--text-secondary)"} />;
 }
 
 export function sectionItemStyle(

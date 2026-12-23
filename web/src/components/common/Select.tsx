@@ -1,3 +1,4 @@
+import { ChevronIcon } from "./ChevronIcon";
 import React from "react";
 import { createPortal } from "react-dom";
 import { hexToRgba } from "../action/composerStyles";
@@ -203,19 +204,11 @@ export function Select<T extends string = string>({
         <span style={{ flex: 1, minWidth: 0, textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
           {triggerText}
         </span>
-        <ChevronDown />
+        <ChevronIcon open={isOpen} />
       </button>
       {isOpen && !disabled && typeof document !== "undefined"
         ? createPortal(renderMenu(), document.body)
         : null}
     </div>
-  );
-}
-
-function ChevronDown() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, opacity: 0.5 }}>
-      <polyline points="6 9 12 15 18 9" />
-    </svg>
   );
 }

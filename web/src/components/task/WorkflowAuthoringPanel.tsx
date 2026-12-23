@@ -1,3 +1,4 @@
+import { ChevronIcon } from "../common/ChevronIcon";
 import React from "react";
 import { useI18n } from "../../i18n/index";
 import { panelButtonStyle, panelSurfaceStyle } from "../shell/PanelShell";
@@ -66,7 +67,7 @@ export function WorkflowAuthoringPanel({
           style={{ ...panelButtonStyle("secondary"), width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center" }}
         >
           <span>{t("task.workflowEditor.aiAssist")}</span>
-          <span aria-hidden>{expanded ? "▾" : "▸"}</span>
+          <ChevronIcon open={expanded} />
         </button>
       ) : (
         // 桌面端一直展开，标题行放在输入框上面（用户 2026-11-20 要求把

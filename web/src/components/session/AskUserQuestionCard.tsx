@@ -1,3 +1,4 @@
+import { ChevronIcon } from "../common/ChevronIcon";
 import React, { useEffect, useState } from "react";
 import { useI18n } from "../../i18n/index";
 import type { ToolCall } from "../../shared/sessionTypes";
@@ -170,6 +171,7 @@ export function AskUserQuestionCard({
       }}
     >
       <button
+        aria-expanded={expanded}
         type="button"
         onClick={() => setExpanded((value) => !value)}
         style={{
@@ -221,29 +223,7 @@ export function AskUserQuestionCard({
         >
           {t(`task.askState.${askState}`)}
         </span>
-        <span
-          style={{
-            flexShrink: 0,
-            transform: expanded ? "rotate(90deg)" : "rotate(0deg)",
-            transition: "transform 0.2s",
-            color: "var(--text-secondary)",
-            display: "inline-flex",
-            alignItems: "center",
-          }}
-        >
-          <svg
-            width="12"
-            height="12"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.25"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <polyline points="9 18 15 12 9 6" />
-          </svg>
-        </span>
+        <ChevronIcon open={expanded} color="var(--text-secondary)" />
       </button>
       {!expanded && askState === "answered" && answerSummary ? (
         <div

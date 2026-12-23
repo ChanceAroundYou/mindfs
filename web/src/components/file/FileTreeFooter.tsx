@@ -1,3 +1,4 @@
+import { ChevronIcon } from "../common/ChevronIcon";
 import React from "react";
 
 export function FileTreeFooter(props: any) {
@@ -106,22 +107,7 @@ style={{
             flexShrink: 0,
           }}
         >
-          <svg
-            width="12"
-            height="12"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            style={{
-              transform: isUpdateNotesOpen ? "rotate(180deg)" : "rotate(0deg)",
-              transition: "transform 0.15s ease",
-            }}
-          >
-            <polyline points="6 15 12 9 18 15" />
-          </svg>
+          <ChevronIcon open={isUpdateNotesOpen} />
         </button>
       ) : null}
     </div>

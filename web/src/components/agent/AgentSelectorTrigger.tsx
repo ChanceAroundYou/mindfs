@@ -1,7 +1,9 @@
+import { ChevronIcon } from "../common/ChevronIcon";
 import { AgentIcon } from "./AgentIcon";
 
 export type AgentSelectorTriggerProps = {
   agent: string;
+  open: boolean;
   modelLabel?: string;
   compact: boolean;
   showChevron: boolean;
@@ -12,6 +14,7 @@ export type AgentSelectorTriggerProps = {
 
 export function AgentSelectorTrigger({
   agent,
+  open,
   modelLabel,
   compact,
   showChevron,
@@ -22,6 +25,7 @@ export function AgentSelectorTrigger({
   return (
     <button
       type="button"
+      aria-expanded={open}
       onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
       title={buttonTitle}
@@ -53,22 +57,7 @@ export function AgentSelectorTrigger({
           {modelLabel}
         </span>
       )}
-      {showChevron ? (
-        <svg
-          width="12"
-          height="12"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-          style={{ color: "var(--text-secondary)" }}
-        >
-          <path d="m6 9 6 6 6-6" />
-        </svg>
-      ) : null}
+      {showChevron ? <ChevronIcon open={open} /> : null}
       {warnUnavailable ? (
         <span
           style={{

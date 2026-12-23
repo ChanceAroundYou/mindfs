@@ -1,3 +1,4 @@
+import { ChevronIcon } from "../common/ChevronIcon";
 import { useState } from "react";
 import { AgentIcon } from "../agent/AgentIcon";
 import { useI18n } from "../../i18n/index";
@@ -119,6 +120,7 @@ export function AgentLifecyclePopover({
                   </div>
                   <button
                     type="button"
+                    aria-expanded={descriptionExpanded}
                     aria-label={descriptionExpanded ? t("agentConfig.collapseDescription") : t("agentConfig.expandDescription")}
                     title={descriptionExpanded ? t("common.collapse") : t("common.expand")}
                     onClick={() => {
@@ -147,20 +149,7 @@ export function AgentLifecyclePopover({
                       marginTop: descriptionExpanded ? "0" : undefined,
                     }}
                   >
-                    <svg
-                      width="12"
-                      height="12"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.4"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                      style={{ transform: descriptionExpanded ? "rotate(180deg)" : "rotate(0deg)", transition: "transform 0.15s ease" }}
-                    >
-                      <path d="m6 9 6 6 6-6" />
-                    </svg>
+                    <ChevronIcon open={descriptionExpanded} />
                   </button>
                 </div>
               </div>

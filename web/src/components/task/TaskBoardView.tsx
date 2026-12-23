@@ -193,8 +193,12 @@ export function TaskBoardView({
                   height: columnCollapsed ? "auto" : "100%",
                 }}
               >
-              <div
+              <button
+                type="button"
+                aria-expanded={!columnCollapsed}
                 style={{
+                  border: 0,
+                  textAlign: "left",
                   minHeight: "34px",
                   background: "rgba(148, 163, 184, 0.08)",
                   borderRadius: "6px",
@@ -217,14 +221,14 @@ export function TaskBoardView({
                   });
                 }}
               >
-                <div style={{ minWidth: 0, display: "flex", alignItems: "center", gap: "6px" }}>
+                <span style={{ minWidth: 0, display: "flex", alignItems: "center", gap: "6px" }}>
                   <TaskGroupChevronIcon collapsed={columnCollapsed} />
                   <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: "12px", fontWeight: 800, color: "var(--text-color)" }}>
                     {column.name}
                   </span>
-                </div>
+                </span>
                 <span style={{ fontSize: "11px", fontWeight: 800, color: "var(--text-secondary)" }}>{column.tasks.length}</span>
-              </div>
+              </button>
                 {columnCollapsed ? null : (
                 <FloatingScroll style={{ padding: "0", display: "flex", flexDirection: "column", gap: "6px" }}>
                   {column.tasks.length === 0 ? (
@@ -235,7 +239,7 @@ export function TaskBoardView({
                     return (
                     <React.Fragment key={section.key}>
                       {section.name ? (
-                        <button
+                        <button aria-expanded={!sectionCollapsed}
                           type="button"
                           onClick={() => {
                             setCollapsedTaskCompletionGroups((prev) => {
@@ -335,9 +339,10 @@ export function TaskBoardView({
                         {/* 展开/收起只管正文这一段，所以按钮跟着正文住在看板这一侧的 children 里
                             （共享的 TaskCardRows 不碰正文，也就不该有它的开关）。 */}
                         {inputNeedsToggle ? (
-                          <div style={{ display: "flex", justifyContent: "flex-start", marginTop: "3px" }}>
+                          <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "3px" }}>
                             <button
                               type="button"
+                              aria-expanded={inputExpanded}
                               title={inputExpanded ? t("common.collapse") : t("common.expand")}
                               aria-label={inputExpanded ? t("task.collapseContent") : t("task.expandContent")}
                               onClick={(event) => {

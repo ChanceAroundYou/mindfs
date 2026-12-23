@@ -1,3 +1,4 @@
+import { ChevronIcon } from "../common/ChevronIcon";
 // 左侧三点菜单里的常驻控制面状态。
 //
 // 页面顶部不再有固定横幅；状态收在这里，折叠时只显示色点 + 模式名，展开后才显示
@@ -105,7 +106,7 @@ export function ControlModeMenuSection({ embedded = false }: { embedded?: boolea
         <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
           {t(banner.title)}
         </span>
-        <span style={{ color: "var(--text-secondary)", fontSize: 10 }}>{expanded ? "▴" : "▾"}</span>
+        <ChevronIcon open={expanded} color="var(--text-secondary)" />
       </button>
       {expanded ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: embedded ? 0 : "2px 10px 6px" }}>

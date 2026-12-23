@@ -1,3 +1,4 @@
+import { ChevronIcon } from "../common/ChevronIcon";
 import React from "react";
 import { rootBadgeButtonStyle, rootBadgeStyle } from "../../shared/rootBadgeStyle";
 
@@ -62,6 +63,7 @@ export function NodeBadgeHeader({
       {onClick ? (
         <button
           type="button"
+          aria-expanded={!collapsed}
           onClick={onClick}
           style={{
             ...rootBadgeButtonStyle,
@@ -77,25 +79,7 @@ export function NodeBadgeHeader({
             gap: "5px",
           }}
         >
-          <svg
-            width="12"
-            height="12"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-            style={{
-              flexShrink: 0,
-              transform: collapsed ? "rotate(0deg)" : "rotate(90deg)",
-              transition: "transform 0.15s cubic-bezier(0.4, 0, 0.2, 1)",
-              color: c,
-            }}
-          >
-            <polyline points="9 18 15 12 9 6" />
-          </svg>
+          <ChevronIcon open={!collapsed} color={c} />
           <span style={{ color: c, fontWeight: 600 }}>{label}</span>
         </button>
       ) : (

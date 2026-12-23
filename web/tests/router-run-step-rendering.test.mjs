@@ -90,7 +90,7 @@ test("RunTimeline nests labeled Step rows under each Agent Turn and collapses ra
   assert.match(timeline, /agent-step-events-\$\{(?:turnId|turn\.id)\}-\$\{step\.step_id\}/);
 
   const stepRow = timeline.slice(timeline.indexOf("function AgentStepRow"));
-  const summary = stepRow.slice(stepRow.indexOf("<summary"), stepRow.indexOf("</summary>"));
+  const summary = stepRow.slice(stepRow.indexOf("<DisclosureSummary"), stepRow.indexOf("</DisclosureSummary>"));
   assert.match(summary, /Events \(/);
   assert.doesNotMatch(summary, /event_ids/, "raw event IDs must stay inside the collapsed diagnostic list");
   assert.match(stepRow, /(?:step\.event_ids|eventIDs)\.map\(/);

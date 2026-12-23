@@ -1,3 +1,4 @@
+import { DisclosureSummary } from "../common/ChevronIcon";
 import React from "react";
 import { useI18n } from "../../i18n/index";
 import type { I18nContextValue } from "../../i18n/types";
@@ -53,12 +54,12 @@ export function RunTimeline({ nodeRuns, nodeNames, nodeKinds, onOpenSession, tra
             const segmentTurns = turns.filter((turn) => turn.execution_segment === segment.id);
             return (
               <details key={segment.id} open data-testid={`execution-segment-${segment.id}`} style={segmentStyle}>
-                <summary style={segmentSummaryStyle}>
+                <DisclosureSummary tree style={segmentSummaryStyle}>
                   <span style={segmentTitleStyle}>{nodeNames?.[segment.graph_node_id] ?? segment.graph_node_id}</span>
                   <span style={segmentMetaStyle}>{segment.status || trajectory?.status || "running"}</span>
                   {segment.agent ? <span style={segmentMetaStyle}>{segment.agent}</span> : null}
                   {segment.model ? <span style={segmentMetaStyle}>{segment.model}</span> : null}
-                </summary>
+                </DisclosureSummary>
                 {segmentTurns.length > 0 ? (
                   <ol style={turnListStyle}>
                     {segmentTurns.map((turn) => <AgentTurnRow key={turn.id} turn={turn} steps={routerStepsForTurn(trajectory?.steps, turn.id)} t={t} />)}
@@ -89,19 +90,19 @@ function AgentTurnRow({ turn, steps, t }: { turn: RouterRunProjectionPayload["tu
   return (
     <li>
       <details open data-testid={`agent-turn-${turn.id}`} style={turnStyle}>
-        <summary style={turnSummaryStyle}>
+        <DisclosureSummary tree style={turnSummaryStyle}>
           <span style={turnTitleStyle}>Agent Turn</span>
           <span style={segmentMetaStyle}>{turn.status || "running"}</span>
           {turn.agent ? <span style={segmentMetaStyle}>{turn.agent}</span> : null}
           {turn.model ? <span style={segmentMetaStyle}>{turn.model}</span> : null}
-        </summary>
+        </DisclosureSummary>
         {steps.length > 0 ? (
           <ol style={stepListStyle} data-testid={`agent-turn-steps-${turn.id}`}>
             {steps.map((step) => <AgentStepRow key={step.step_id} step={step} turnId={turn.id} t={t} />)}
           </ol>
         ) : null}
         <details data-testid={`agent-turn-events-${turn.id}`} style={eventsStyle}>
-          <summary style={eventSummaryStyle}>Events ({turn.event_ids?.length ?? 0})</summary>
+          <DisclosureSummary style={{ ...eventSummaryStyle, justifyContent: "space-between" }}>Events ({turn.event_ids?.length ?? 0})</DisclosureSummary>
           {turn.event_ids?.length ? (
             <ul style={eventListStyle}>
               {turn.event_ids.map((eventID) => <li key={eventID}>{eventID}</li>)}
@@ -119,11 +120,11 @@ function AgentStepRow({ step, turnId, t }: { step: RouterStepPayload; turnId: st
   return (
     <li data-testid={`agent-step-${turnId}-${step.step_id}`} style={stepStyle}>
       <details data-testid={`agent-step-events-${turnId}-${step.step_id}`} style={eventsStyle}>
-        <summary style={stepSummaryStyle}>
+        <DisclosureSummary tree style={stepSummaryStyle}>
           <span style={stepLabelStyle}>{routerStepLabel(step.kind, t)}</span>
           {Number.isFinite(step.seq) && step.seq > 0 ? <span style={segmentMetaStyle}>#{step.seq}</span> : null}
           <span style={segmentMetaStyle}>Events ({eventIDs.length})</span>
-        </summary>
+        </DisclosureSummary>
         {eventIDs.length > 0 ? (
           <ul style={eventListStyle}>
             {eventIDs.map((eventID) => <li key={eventID}>{eventID}</li>)}

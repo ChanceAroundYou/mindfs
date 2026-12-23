@@ -77,6 +77,7 @@ export function AgentSelector(props: AgentSelectorProps & { showModelLabel?: boo
   return (
     <div ref={dropdownRef} style={{ position: "relative" }}>
       <AgentSelectorTrigger
+        open={isOpen}
         agent={agent}
         compact={compact}
         showChevron={showChevron}

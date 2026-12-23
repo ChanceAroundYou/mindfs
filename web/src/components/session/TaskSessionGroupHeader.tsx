@@ -1,3 +1,4 @@
+import { ChevronIcon } from "../common/ChevronIcon";
 import React from "react";
 import { useI18n } from "../../i18n/index";
 import { renderToolIcon } from "../stream/toolCallIcons";
@@ -101,6 +102,7 @@ export function TaskSessionGroupHeader({
           textAlign: "left" as const,
         }}
       >
+        <ChevronIcon open={expanded} color="var(--text-secondary)" />
         <span
           style={{
             // 20px 图标位 / 18px 图形：会话行是 18px 位 / 16px 图形（外加 10px 的

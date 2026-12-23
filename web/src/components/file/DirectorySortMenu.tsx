@@ -1,3 +1,4 @@
+import { ChevronIcon } from "../common/ChevronIcon";
 import type { Dispatch, SetStateAction } from "react";
 import { useI18n } from "../../i18n/index";
 import { DIRECTORY_SORT_OPTIONS, type DirectorySortMode } from "../../shared/directorySort";
@@ -47,23 +48,7 @@ export function DirectorySortMenu({
         <span style={{ color: "var(--text-secondary)", fontSize: "11px" }}>
           {sortLabel(sortControlValue)}
         </span>
-        <svg
-          width="14"
-          height="14"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          style={{
-            transform: isOpen ? "rotate(90deg)" : "rotate(0deg)",
-            transition: "transform 0.15s cubic-bezier(0.4, 0, 0.2, 1)",
-            color: isOpen ? "var(--text-primary)" : "#9ca3af",
-          }}
-        >
-          <polyline points="9 18 15 12 9 6" />
-        </svg>
+        <ChevronIcon open={isOpen} />
       </button>
       {isOpen ? (
         <>

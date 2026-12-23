@@ -1,3 +1,4 @@
+import { ChevronIcon } from "../common/ChevronIcon";
 import React from "react";
 import { useI18n } from "../../i18n/index";
 import type { LocalDirItem } from "./ProjectAddPopover";
@@ -80,6 +81,7 @@ export function PathBreadcrumb({
       </button>
       <button
         type="button"
+        aria-expanded={volumeMenuOpen}
         onClick={() => setVolumeMenuOpen((open) => !open)}
         style={{
           border: "none",
@@ -92,22 +94,7 @@ export function PathBreadcrumb({
         }}
         aria-label={t("projectAdd.selectVolume")}
       >
-        <svg
-          width="11"
-          height="11"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          style={{
-            transform: volumeMenuOpen ? "rotate(180deg)" : "rotate(0deg)",
-            transition: "transform 120ms ease",
-          }}
-        >
-          <polyline points="6 9 12 15 18 9" />
-        </svg>
+        <ChevronIcon open={volumeMenuOpen} />
       </button>
       {volumeMenuOpen ? (
         <div

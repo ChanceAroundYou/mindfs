@@ -113,5 +113,5 @@ test("运行视图不再暴露审批按钮，节点详情只指向会话", () =>
     assert.doesNotMatch(source, /onDecideGate|human-gate-approve|human-gate-reject/, `${file} 无审批入口`);
   }
   const detail = read("../src/components/task/NodeDetail.tsx");
-  assert.match(detail, /data-testid="node-current-session"/, "节点详情指向会话转录");
+  assert.match(detail, /data-testid=\{current \? "node-current-session" : "node-history-item"\}/, "节点详情指向会话转录");
 });

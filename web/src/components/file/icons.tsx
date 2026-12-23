@@ -1,3 +1,4 @@
+import { ChevronIcon } from "../common/ChevronIcon";
 import React from "react";
 import { useI18n } from "../../i18n/index";
 import { useWebPushMenu } from "./useWebPushMenu";
@@ -140,23 +141,7 @@ export function WebPushMenuItem() {
 }
 
 export const ChevronRight = ({ isOpen }: { isOpen: boolean }) => (
-  <svg
-    width="14"
-    height="14"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2.5"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    style={{
-      transform: isOpen ? "rotate(90deg)" : "rotate(0deg)",
-      transition: "transform 0.15s cubic-bezier(0.4, 0, 0.2, 1)",
-      color: isOpen ? "var(--text-primary)" : "#9ca3af",
-    }}
-  >
-    <polyline points="9 18 15 12 9 6" />
-  </svg>
+  <ChevronIcon open={isOpen} color={isOpen ? "var(--text-primary)" : "var(--text-secondary)"} />
 );
 
 /** 刷新图标（项目树顶栏与文件视图顶栏共用）。`spinning` 时转圈，表示正在刷新。 */
