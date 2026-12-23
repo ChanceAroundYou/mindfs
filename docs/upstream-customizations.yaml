@@ -25545,7 +25545,7 @@ groups:
       - 'server/internal/agent/proxy/live_compact_fold_request.go:func (s *Server) applyFoldSessionFor('
       - 'server/internal/agent/fold/adapter.go:Generation uint64'
       - 'server/internal/agent/fold/first_forward_state.go:func (s FirstForwardReadStats) Clone() FirstForwardReadStats {'
-      - 'server/internal/agent/proxy/live_compact_concurrency_test.go:func TestLiveCompactConcurrentSameSessionRace(
+      - 'server/internal/agent/proxy/live_compact_concurrency_test.go:func TestLiveCompactConcurrentSameSessionRace('
   - id: G-WTW
     title: "Live Compact 第四期 B：归档回读闭环与内容保护"
     kind: fix
@@ -25574,7 +25574,7 @@ groups:
       - 'server/internal/agent/fold/first_forward.go:FirstForwardPreserveReadback = "archive_readback"'
       - 'server/internal/agent/fold/first_forward_json.go:func classifyStructuredJSON('
       - 'server/internal/agent/fold/first_forward_json.go:func failureContextHidden('
-      - 'server/internal/agent/proxy/live_compact_first_forward_readback_test.go:func TestFirstForwardReadbackKeepsFullAndRangeContent(
+      - 'server/internal/agent/proxy/live_compact_first_forward_readback_test.go:func TestFirstForwardReadbackKeepsFullAndRangeContent('
   - id: G-WTX
     title: "Live Compact 第四期 C：策略滞回与分块重建估算"
     kind: fix
