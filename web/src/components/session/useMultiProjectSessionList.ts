@@ -184,21 +184,18 @@ export function useMultiProjectSessionList({
   const selectedProject = scopeKey(selectedNodeId, selectedRootId);
   useEffect(() => {
     if (!defaultProjectCollapsed && selectedKey && selectedRootId) {
-      setExpandedProjects({ [selectedProject]: true });
+      setExpandedProjects((prev) => prev[selectedProject] ? prev : { ...prev, [selectedProject]: true });
     }
   }, [defaultProjectCollapsed, selectedKey, selectedProject, selectedRootId]);
 
-  // 旧版可能存了多个展开项。只恢复一个可见项目。
-  const openProject = orderedGroups.find((group) => expandedProjects[groupScopeKey(group)]);
-  const groupDefaultExpanded = (group: ProjectSessionGroup) => !defaultProjectCollapsed &&
-    !Object.keys(expandedProjects).length && group === orderedGroups[0];
+  const groupDefaultExpanded = (group: ProjectSessionGroup) =>
+    !defaultProjectCollapsed && group === orderedGroups[0];
   const isProjectExpanded = (group: ProjectSessionGroup) =>
-    openProject ? group === openProject : groupDefaultExpanded(group);
+    expandedProjects[groupScopeKey(group)] ?? groupDefaultExpanded(group);
 
   const handleProjectHeaderToggle = (group: ProjectSessionGroup) => {
     const key = groupScopeKey(group);
-    childTree.collapseTree();
-    setExpandedProjects({ [key]: !isProjectExpanded(group) });
+    setExpandedProjects((prev) => ({ ...prev, [key]: !isProjectExpanded(group) }));
   };
 
   return {

@@ -907,6 +907,9 @@ groups:
       - web/src/components/session/SessionCard.tsx
       - web/src/components/session/SessionViewerHeader.tsx
       - web/src/components/session/useSessionCard.ts
+      - web/src/shared/treeExpansion.ts
+      - web/src/app/openDirectoryAction.ts
+      - web/src/app/useAppFileWorkspaceState.ts
       - web/src/components/task/TaskDetailPanel.tsx
       - web/src/components/task/useTaskDetailPanel.ts
       - web/src/hooks/useFileOperationActions.ts
@@ -6424,7 +6427,7 @@ groups:
     title: Shared child-session tree state machine（默认收起 + 选中卡图标收展）
     kind: arch
     symptom: "Single-project and multi-project sidebars could diverge: one child-session expansion, pagination, or collapse fix had to be duplicated and could be missed on the other path. 选中一个带子会话的父会话时，侧栏默认铺开前 3 条子会话，列表被大量展开；用户要的是不点不开。"
-    why: "Both views must apply the same default-collapsed visibility, pagination cursor, and scoped state semantics. 2026-11-28 用户决策：① 子会话默认全部收起（不再默认铺前 3 条）；② 收起/展开只由被选中父会话卡片上的图标切换；③ 展开态不持久化，切换选中会话即复位；④ 父级会话未选中时按钮整个隐藏。2026-11-29 用户决策：选中链、运行中链与任务组成员身份都不再**持续**自动展开，收展唯一入口由 G-SP 接管；2026-11-30 G-TJ 只在选中会话变化时一次性展开当前会话所在层级，列表刷新与手动折叠不受影响；两侧必须共享同一份三态表与行派生，否则又会出现一边展开一边收起。"
+    why: "Both views must apply the same default-collapsed visibility, pagination cursor, and scoped state semantics. 2026-11-28 用户决策：① 子会话默认全部收起（不再默认铺前 3 条）；② 收起/展开只由被选中父会话卡片上的图标切换；③ 展开态不持久化；④ 当前会话的祖先链可见，父级保持高亮及箭头。2026-11-29 用户决策：选中链、运行中链与任务组成员身份都不再**持续**自动展开，收展唯一入口由 G-SP 接管；2026-11-30 G-TJ 只在选中会话变化时一次性展开当前会话所在层级，列表刷新与手动折叠不受影响；两侧必须共享同一份三态表与行派生，否则又会出现一边展开一边收起。"
     boundary: "useSessionChildTree owns child-tree state and row derivation (three-state expansion, pagination cursor, childToggle payload); SessionCard renders the icon-only toggle left of the status light/time; the text ToggleRowButton remains only as the load-more row. Running-chain forcing was removed (G-SP); selected-session reveal happens once per selection change (G-TJ)."
     files:
       - web/src/components/session/useSessionChildTree.ts
@@ -6444,7 +6447,7 @@ groups:
     anchors:
       - 'web/src/components/session/useSessionChildTree.ts:export function useSessionChildTree'
       - 'web/src/components/session/useSessionChildTree.ts:toggle: ChildTreeToggleState'
-      - 'web/src/components/session/useSessionChildTree.ts:selectionRef.current !== selectionId'
+      - 'web/src/components/session/useSessionChildTree.ts:const appliedRevealRef = useRef("")'
       - 'web/src/components/session/SessionList.tsx:const childTree = useSessionChildTree'
       - 'web/src/components/session/useMultiProjectSessionList.ts:const childTree = useSessionChildTree'
       - 'web/src/components/session/SessionCard.tsx:{childToggle && onToggleChildTree ?'
@@ -18108,6 +18111,8 @@ groups:
       hover 状态只表达「指针是否在这行上」，不能被 selected/parentHighlighted 门控：
       旧行 mouseleave 时闭包还带着 selected=true，跳过清位后新一行取消选中就把残留
       hover 底色画出来；选中/父级高亮的优先级只在 rowBackground 里判断。
+      2026-12-23：项目分组可以同时展开；只有文件树与会话子树互斥。切换选中会话保留
+      展开路径，已展开祖先不重复写状态，避免侧栏二次重渲染。
     files:
       - docs/plans/README.md
       - docs/archive/plans/2026-11-29-session-child-tree-toggle-and-row-highlight.md
@@ -18122,6 +18127,9 @@ groups:
       - web/src/components/session/useMultiProjectSessionList.ts
       - web/src/components/session/useSessionChildTree.ts
       - web/src/components/session/useSessionCard.ts
+      - web/src/shared/treeExpansion.ts
+      - web/src/app/openDirectoryAction.ts
+      - web/src/app/useAppFileWorkspaceState.ts
       - web/src/i18n/locales/en-US-sessions.ts
       - web/src/i18n/locales/zh-CN-sessions.ts
     tests:
@@ -18136,7 +18144,7 @@ groups:
       - 'web/src/components/session/sessionChildTreeMode.ts:0 = 全收（默认；运行中的父会话不自动展开，选中会话由 G-TJ 在切换时一次性展开）'
       - 'web/src/components/session/sessionChildTreeMode.ts:return newestFirst.slice(0, RECENT_CHILD_LIMIT);'
       - 'web/src/components/session/useSessionChildTree.ts:setExpandedChildren({})'
-      - 'web/src/components/session/useSessionChildTree.ts:!!selectedKey && scopeMatches && item.key === selectedKey && children.length > 0'
+      - 'web/src/components/session/useSessionChildTree.ts:selectedAncestorKeys.has(item.key)'
       - 'web/src/components/session/useSessionChildTree.ts:if (toggle.mode === 0 && next === 1) await loadChildren(parent, scope);'
       - 'web/src/components/session/useSessionChildTree.ts:if (mode === 2 && childrenHasMore[key]) {'
       - 'web/src/components/session/useSessionChildTree.ts:const expanded = !!expandedTaskGroups[entry.taskId];'
@@ -18620,9 +18628,9 @@ groups:
       - 'web/src/components/session/useSessionChildTree.ts:if (!selected) return'
       - 'web/src/components/session/useSessionChildTree.ts:selected.parent_session_key'
       - 'web/src/components/session/useSessionChildTree.ts:while (parentKey && !seen.has(parentKey))'
-      - 'web/src/components/session/useSessionChildTree.ts:next[stateKey(parent, scope)] = 2'
+      - 'web/src/components/session/useSessionChildTree.ts:next[key] = 2'
       - 'web/src/components/session/useSessionChildTree.ts:selected.task_id'
-      - 'web/src/components/session/useSessionChildTree.ts:[taskId]: true'
+      - 'web/src/components/session/useSessionChildTree.ts:setExpandedTaskGroups((prev) => prev[taskId] ? prev : { [taskId]: true })'
       - 'web/tests/session-child-tree.test.mjs:reveal follows the selected session'
       - 'web/tests/session-task-group.test.mjs:任务分组默认收起，点分组头才展开，当前成员所在组随选中展开一次'
       - 'web/tests/session-child-tree-mode.test.mjs:运行链不参与；选中会话只在切换时一次性展开到可见'

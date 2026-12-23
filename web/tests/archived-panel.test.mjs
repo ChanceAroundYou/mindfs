@@ -47,7 +47,7 @@ test("归档视图所有项目无条件默认折叠，每次打开复位", () =>
   );
   assert.ok(listHook.includes("setExpandedProjects({});"), "复位键变化时清空展开态");
   assert.ok(
-    listHook.includes("=> !defaultProjectCollapsed"),
+    listHook.includes("!defaultProjectCollapsed && group === orderedGroups[0]"),
     "归档视图的缺省展开态是折叠",
   );
   const mainList = read("src/components/session/SessionList.tsx");

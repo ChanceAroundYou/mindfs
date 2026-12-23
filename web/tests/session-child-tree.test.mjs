@@ -30,15 +30,16 @@ test("reveal follows the selected session's full parent chain and task group, on
   assert.match(hook, /selected\.parent_session_key/, "父链从当前会话自身出发");
   assert.match(hook, /while \(parentKey && !seen\.has\(parentKey\)\)/, "沿父链逐级向上，不重复");
   assert.match(hook, /ancestors\.push\(parent\)/, "整条祖先链都收进展开集");
-  assert.match(hook, /next\[stateKey\(parent, scope\)\] = 2/, "祖先展开到全展开档，保证当前会话可见");
+  assert.match(hook, /next\[key\] = 2/, "祖先展开到全展开档，保证当前会话可见");
   assert.match(hook, /selected\.task_id/, "任务组从当前成员自身出发");
-  assert.match(hook, /\[taskId\]: true/, "只把当前任务组置为展开");
+  assert.match(hook, /setExpandedTaskGroups\(\(prev\) => prev\[taskId\] \? prev : \{ \[taskId\]: true \}\)/, "只在目标任务组尚未展开时更新状态");
 });
 
 test("selected child keeps its ancestor toggle and highlight", () => {
   assert.match(hook, /selectedAncestorKeys = new Set/);
   assert.match(hook, /selectedAncestorKeys\.has\(item\.key\)/);
   assert.match(hook, /parentHighlighted: selectedAncestorKeys\.has\(item\.key\)/);
+  assert.match(hook, /return changed \? next : prev/, "选中已展开的子会话不重复写展开状态");
 });;
 
 test("the card toggle cycles all three states through one shared action", () => {
@@ -62,9 +63,14 @@ test("both sidebar paths delegate child trees to the shared hook", () => {
   assert.match(multi, /selectedScope: \{ rootId: selectedRootId, nodeId: selectedNodeId \}/, "multi-project selection remains node-scoped");
 });
 
-test("项目和任务组切换清空旧路径，组内展开保留祖先", () => {
+test("项目分组可多开，文件树展开与会话树展开互斥", () => {
   const projects = read("components/session/useMultiProjectSessionList.ts");
-  assert.match(projects, /childTree\.collapseTree\(\);\s*setExpandedProjects\(\{ \[key\]: !isProjectExpanded\(group\) \}\)/);
-  assert.match(hook, /collapseTree\(\);\s*if \(!expandedTaskGroups\[taskId\]\) setExpandedTaskGroups\(\{ \[taskId\]: true \}\)/);
-  assert.ok(hook.includes("if (!toggle.nested) setExpandedTaskGroups({})"));
-});
+  assert.match(projects, /setExpandedProjects\(\(prev\) => \(\{ \.\.\.prev, \[key\]: !isProjectExpanded\(group\) \}\)\)/);
+  assert.doesNotMatch(projects, /childTree\.collapseTree\(\)/);
+  assert.match(hook, /announceSessionTreeExpanded\(\)/);
+  assert.match(hook, /onFileTreeExpanded\(\(\) =>/);
+  const fileWorkspace = fs.readFileSync(path.resolve(import.meta.dirname, "../src/app/useAppFileWorkspaceState.ts"), "utf8");
+  assert.match(fileWorkspace, /onSessionTreeExpanded\(\(\) => setExpanded\(\[\]\)\)/);
+  const directoryAction = fs.readFileSync(path.resolve(import.meta.dirname, "../src/app/openDirectoryAction.ts"), "utf8");
+  assert.match(directoryAction, /if \(isToggle && !isExpanded\) announceFileTreeExpanded\(\)/);
+});;

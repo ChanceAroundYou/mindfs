@@ -8,6 +8,7 @@ import {
   type ChildTreeToggleState,
 } from "./sessionChildTreeMode";
 import { parseForkSessionSource } from "./sessionListShared";
+import { announceSessionTreeExpanded, onFileTreeExpanded } from "../../shared/treeExpansion";
 import { orderTaskGroupedRows, rememberTaskSessions, taskSessionSeenCount } from "./sessionTaskGroups";
 import type { SessionItem, VisibleSessionRow } from "./sessionListTypes";
 
@@ -37,11 +38,15 @@ export function useSessionChildTree({
   const [loadingChildren, setLoadingChildren] = useState<Record<string, boolean>>({});
   const [childrenHasMore, setChildrenHasMore] = useState<Record<string, boolean>>({});
 
-  // 不持久化，随选中会话切换整表复位。渲染期调整状态，避免切换那一帧
-  // 还按旧档位画出一屏子会话。
+  // 不持久化展开状态。选中会话变化时保留当前展开路径，避免列表重置闪烁。
   const selectionId = `${selectedScope?.nodeId || ""}\u0000${selectedScope?.rootId || ""}\u0000${selectedKey}`;
   // 选中变化只更新高亮链，不重置展开状态，避免列表闪烁和父级箭头瞬间消失。
   const appliedRevealRef = useRef("");
+  useEffect(() => onFileTreeExpanded(() => {
+    appliedRevealRef.current = selectionId;
+    setExpandedChildren({});
+    setExpandedTaskGroups({});
+  }), [selectionId]);
   if (appliedRevealRef.current && appliedRevealRef.current !== selectionId) {
     appliedRevealRef.current = "";
   }
@@ -78,11 +83,20 @@ export function useSessionChildTree({
     if (!ancestors.length && !taskId) return;
 
     setExpandedChildren((prev) => {
+      let changed = false;
       const next = { ...prev };
-      for (const parent of ancestors) next[stateKey(parent, scope)] = 2;
-      return next;
+      for (const parent of ancestors) {
+        const key = stateKey(parent, scope);
+        if (next[key] !== 2) {
+          next[key] = 2;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
     });
-    if (taskId) setExpandedTaskGroups({ [taskId]: true });
+    if (taskId) {
+      setExpandedTaskGroups((prev) => prev[taskId] ? prev : { [taskId]: true });
+    }
   }, [sessions, selectedKey, selectionId, selectedScope?.rootId, selectedScope?.nodeId, stateKey]);
 
   const buildRows = (items: SessionItem[], scope: Scope = {}): VisibleSessionRow[] => {
@@ -171,7 +185,10 @@ export function useSessionChildTree({
 
   const toggleTaskGroup = (taskId: string) => {
     collapseTree();
-    if (!expandedTaskGroups[taskId]) setExpandedTaskGroups({ [taskId]: true });
+    if (!expandedTaskGroups[taskId]) {
+      announceSessionTreeExpanded();
+      setExpandedTaskGroups({ [taskId]: true });
+    }
   };
 
   const loadChildren = async (parent: SessionItem, scope: Scope = {}, beforeTime?: string) => {
@@ -198,6 +215,7 @@ export function useSessionChildTree({
     const next = nextChildMode(toggle.mode, toggle.childCount, toggle.hasMore);
     // 组内父会话保留所在组，独立父会话收起旁边的任务组。
     if (!toggle.nested) setExpandedTaskGroups({});
+    if (next > toggle.mode) announceSessionTreeExpanded();
     setExpandedChildren((prev) => ({ ...prev, [key]: next }));
     if (toggle.mode === 0 && next === 1) await loadChildren(parent, scope);
   };

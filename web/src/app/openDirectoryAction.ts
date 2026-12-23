@@ -9,6 +9,7 @@ import { ProtectedAPIError, protectedJSON as apiProtectedJSON } from "../service
 import { appURL } from "../services/net/base";
 import { reportError } from "../services/net/error";
 import { dirSelKey, expandKey, treeKey } from "../shared/scope";
+import { announceFileTreeExpanded } from "../shared/treeExpansion";
 
 export function createOpenDirectoryAction(
   params: ActionHandlersParams,
@@ -75,6 +76,7 @@ export function createOpenDirectoryAction(
         };
         const expandedKey = expandKey(resolvedNodeId, root, path, isActuallyRoot);
         const isExpanded = expandedRef.current.includes(expandedKey);
+        if (isToggle && !isExpanded) announceFileTreeExpanded();
         // 根行的箭头 = **纯展开/收起**：不切当前项目、不换选中节点、不进主面板、
         // 不恢复绑定会话。点项目名才是「进入项目」（onSelectRoot 那条路）。
         //

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { FileEditStore } from "../services/fileEditing";
+import { onSessionTreeExpanded } from "../shared/treeExpansion";
 import { DEFAULT_DIRECTORY_SORT_MODE } from "../services/prefs/directorySort";
 import { normalizeUpdateState, type ManagedRootPayload } from "./appMisc";
 import { MainViewMode, isDirectorySortMode, readURLState } from "./appPath";
@@ -53,6 +54,7 @@ export function useAppFileWorkspaceState({
   >({});
   const entriesByPathRef = useRef<Record<string, FileEntry[]>>({});
   const [expanded, setExpanded] = useState<string[]>([]);
+  useEffect(() => onSessionTreeExpanded(() => setExpanded([])), []);
   const [selectedDir, setSelectedDir] = useState<string | null>(null);
   const [selectedDirKey, setSelectedDirKey] = useState<string | null>(null);
   const [mainEntries, setMainEntries] = useState<FileEntry[]>([]);
