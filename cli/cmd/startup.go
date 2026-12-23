@@ -224,6 +224,14 @@ type startupLiveCompactConfig struct {
 	CacheTTLSeconds    *int     `json:"cache_ttl_seconds"`
 	NetSavingsTokens   *int     `json:"net_savings_tokens"`
 	BatchInterval      *int     `json:"batch_interval"`
+	// WindowTokens is an explicit request window override for policy and
+	// rebuilding estimates; absent lets the adapter/model table decide.
+	WindowTokens *int `json:"window_tokens"`
+	// FirstForward is tri-state: absent (nil) keeps the default on; false
+	// disables the first-forward pass without turning off phase-2 folding.
+	FirstForward           *bool `json:"first_forward"`
+	FirstForwardMinBytes   *int  `json:"first_forward_min_bytes"`
+	FirstForwardMinSavings *int  `json:"first_forward_min_savings"`
 	// Harness 按 harness 覆盖上面的策略（`live_compact.harness.codex.*`）。
 	Harness map[string]startupLiveCompactHarnessConfig `json:"harness"`
 }
@@ -237,15 +245,19 @@ type startupLiveCompactHarnessConfig struct {
 	MinBodyBytes   *int  `json:"min_body_bytes"`
 	RailTokens     *int  `json:"rail_tokens"`
 	// Deprecated: see startupLiveCompactConfig.TargetTokens.
-	TargetTokens     *int  `json:"target_tokens"`
-	MinFoldBytes     *int  `json:"min_fold_bytes"`
-	MaxFoldBytes     *int  `json:"max_fold_bytes"`
-	LargeBlockTokens *int  `json:"large_block_tokens"`
-	ColdFold         *bool `json:"cold_fold"`
-	ColdRailTokens   *int  `json:"cold_rail_tokens"`
-	CacheTTLSeconds  *int  `json:"cache_ttl_seconds"`
-	NetSavingsTokens *int  `json:"net_savings_tokens"`
-	BatchInterval    *int  `json:"batch_interval"`
+	TargetTokens           *int  `json:"target_tokens"`
+	MinFoldBytes           *int  `json:"min_fold_bytes"`
+	MaxFoldBytes           *int  `json:"max_fold_bytes"`
+	LargeBlockTokens       *int  `json:"large_block_tokens"`
+	ColdFold               *bool `json:"cold_fold"`
+	ColdRailTokens         *int  `json:"cold_rail_tokens"`
+	CacheTTLSeconds        *int  `json:"cache_ttl_seconds"`
+	NetSavingsTokens       *int  `json:"net_savings_tokens"`
+	BatchInterval          *int  `json:"batch_interval"`
+	WindowTokens           *int  `json:"window_tokens"`
+	FirstForward           *bool `json:"first_forward"`
+	FirstForwardMinBytes   *int  `json:"first_forward_min_bytes"`
+	FirstForwardMinSavings *int  `json:"first_forward_min_savings"`
 }
 
 // startupWorkflowConfig 是工作流执行的节点本地开关。不配置 = 默认值（并行开启）。
@@ -320,23 +332,27 @@ type startupFlags struct {
 	WorkflowParallelBranches    *bool
 	WorkflowParallelBranchLimit *int
 
-	LiveCompactMode               *string
-	LiveCompactKeepRounds         *int
-	LiveCompactKeepTailTokens     *int
-	LiveCompactMinBlockTokens     *int
-	LiveCompactMinBodyBytes       *int
-	LiveCompactMaxDriftMessages   *int
-	LiveCompactRailTokens         *int
-	LiveCompactMinFoldBytes       *int
-	LiveCompactMaxFoldBytes       *int
-	LiveCompactLargeBlockTokens   *int
-	LiveCompactPrefixGuard        *bool
-	LiveCompactPrefixUnsafeModels *[]string
-	LiveCompactColdFold           *bool
-	LiveCompactColdRailTokens     *int
-	LiveCompactCacheTTLSeconds    *int
-	LiveCompactNetSavingsTokens   *int
-	LiveCompactBatchInterval      *int
+	LiveCompactMode                   *string
+	LiveCompactKeepRounds             *int
+	LiveCompactKeepTailTokens         *int
+	LiveCompactMinBlockTokens         *int
+	LiveCompactMinBodyBytes           *int
+	LiveCompactMaxDriftMessages       *int
+	LiveCompactRailTokens             *int
+	LiveCompactMinFoldBytes           *int
+	LiveCompactMaxFoldBytes           *int
+	LiveCompactLargeBlockTokens       *int
+	LiveCompactPrefixGuard            *bool
+	LiveCompactPrefixUnsafeModels     *[]string
+	LiveCompactColdFold               *bool
+	LiveCompactColdRailTokens         *int
+	LiveCompactCacheTTLSeconds        *int
+	LiveCompactNetSavingsTokens       *int
+	LiveCompactBatchInterval          *int
+	LiveCompactWindowTokens           *int
+	LiveCompactFirstForward           *bool
+	LiveCompactFirstForwardMinBytes   *int
+	LiveCompactFirstForwardMinSavings *int
 
 	// 飞书通道没有 CLI flag：只由 config.json 的 channels.feishu 段填充。
 	FeishuEnabled          *bool

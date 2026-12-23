@@ -37,6 +37,7 @@ const RefuseUnsupported = "unsupported"
 
 // scanItem is one `input` element reduced to what folding needs.
 type scanItem struct {
+	span   fold.Span
 	typ    string
 	callID string
 	name   string
@@ -57,6 +58,7 @@ type scanItem struct {
 	// detection; message items are otherwise skipped by pairing.
 	role         string
 	messageTexts []fold.Span
+	blocks       []fold.Block
 }
 
 type scanRequest struct {
@@ -103,10 +105,13 @@ func scanWireRequest(body []byte) (*scanRequest, error) {
 	}
 	err = fold.ScanEachElement(body, inputStart, func(vs, ve int) error {
 		if body[vs] != '{' {
-			req.items = append(req.items, scanItem{})
+			req.items = append(req.items, scanItem{
+				span:   fold.Span{Start: vs, End: ve},
+				blocks: []fold.Block{{Span: fold.Span{Start: vs, End: ve}, NonText: true}},
+			})
 			return nil
 		}
-		item, err := scanItemPayload(body, vs)
+		item, err := scanItemPayload(body, vs, ve)
 		if err != nil {
 			return err
 		}
@@ -119,8 +124,8 @@ func scanWireRequest(body []byte) (*scanRequest, error) {
 	return req, nil
 }
 
-func scanItemPayload(b []byte, open int) (scanItem, error) {
-	item := scanItem{}
+func scanItemPayload(b []byte, open, end int) (scanItem, error) {
+	item := scanItem{span: fold.Span{Start: open, End: end}}
 	var outputStart, outputEnd int
 	var contentStart, contentEnd int
 	hasContent := false
@@ -172,34 +177,74 @@ func scanItemPayload(b []byte, open int) (scanItem, error) {
 	switch item.typ {
 	case itemCustomToolCallOutput, itemFunctionCallOutput:
 		scanOutput(b, outputStart, outputEnd, item.hasOutput, &item)
+		if !item.hasOutput {
+			break
+		}
+		if item.nonText {
+			item.blocks = append(item.blocks, fold.Block{Span: fold.Span{Start: outputStart, End: outputEnd}, NonText: true})
+			break
+		}
+		for _, part := range item.textParts {
+			item.blocks = append(item.blocks, fold.Block{Span: part})
+		}
 	case itemMessage:
-		if item.role == "user" {
-			scanMessageTexts(b, contentStart, contentEnd, hasContent, &item)
+		scanMessageContent(b, contentStart, contentEnd, hasContent, &item)
+	case itemCustomToolCall, itemFunctionCall:
+		if item.input.Valid() && item.input.Start < len(b) && b[item.input.Start] == '"' {
+			if _, err := fold.JSONStringAt(b, item.input.Start, item.input.End); err == nil {
+				item.blocks = append(item.blocks, fold.Block{Span: item.input})
+				break
+			}
+		}
+		if item.span.Valid() {
+			item.blocks = append(item.blocks, fold.Block{Span: item.span, NonText: true})
+		}
+	default:
+		// Reasoning, provider state and unknown item shapes are not assumed text.
+		if item.span.Valid() {
+			item.blocks = append(item.blocks, fold.Block{Span: item.span, NonText: true})
 		}
 	}
 	return item, nil
 }
 
-func scanMessageTexts(b []byte, start, end int, ok bool, item *scanItem) {
+func scanMessageContent(b []byte, start, end int, ok bool, item *scanItem) {
 	if !ok || start >= end {
 		return
+	}
+	textBlock := func(span fold.Span) {
+		item.blocks = append(item.blocks, fold.Block{Span: span})
+		if item.role == "user" {
+			item.messageTexts = append(item.messageTexts, span)
+		}
 	}
 	switch b[start] {
 	case '"':
 		if _, err := fold.JSONStringAt(b, start, end); err == nil {
-			item.messageTexts = append(item.messageTexts, fold.Span{Start: start, End: end})
+			textBlock(fold.Span{Start: start, End: end})
+		} else {
+			item.blocks = append(item.blocks, fold.Block{Span: fold.Span{Start: start, End: end}, NonText: true})
 		}
 	case '[':
 		_ = fold.ScanEachElement(b, start, func(vs, ve int) error {
 			if vs >= ve || b[vs] != '{' {
+				if vs < ve {
+					item.blocks = append(item.blocks, fold.Block{Span: fold.Span{Start: vs, End: ve}, NonText: true})
+				}
 				return nil
 			}
 			typ, text, isText := scanTextBlock(b, vs)
 			if isText && (typ == "input_text" || typ == "text" || typ == "output_text") {
-				item.messageTexts = append(item.messageTexts, text)
+				textBlock(text)
+				return nil
 			}
+			// Unknown block types (images, files, provider extensions) keep
+			// their whole span as non-text so byte length cannot inflate text.
+			item.blocks = append(item.blocks, fold.Block{Span: fold.Span{Start: vs, End: ve}, NonText: true})
 			return nil
 		})
+	default:
+		item.blocks = append(item.blocks, fold.Block{Span: fold.Span{Start: start, End: end}, NonText: true})
 	}
 }
 
@@ -282,6 +327,7 @@ func conversation(body []byte, req *scanRequest) *fold.Conversation {
 	// a later call in the same request belongs to the next assistant turn.
 	var current *pendingRound
 	for _, item := range req.items {
+		conv.Blocks = append(conv.Blocks, item.blocks...)
 		switch item.typ {
 		case itemCustomToolCall, itemFunctionCall:
 			if item.callID == "" {
@@ -296,6 +342,7 @@ func conversation(body []byte, req *scanRequest) *fold.Conversation {
 				CallID:       item.callID,
 				ToolName:     item.name,
 				InputSummary: summarizeInput(body, item),
+				ToolInput:    toolInputMeta(body, item),
 			})
 			current.filled = append(current.filled, false)
 			current.pending++

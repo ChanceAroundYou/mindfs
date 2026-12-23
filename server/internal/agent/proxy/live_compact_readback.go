@@ -199,6 +199,7 @@ func (s *Server) recordContextRead(stateKey, archiveName string, offset, limit i
 	}
 	event := fold.FirstForwardReadEvent{
 		TS:            time.Now().Unix(),
+		Source:        fold.FirstForwardReadSourceInterface,
 		Archive:       label,
 		Offset:        offset,
 		Limit:         limit,
@@ -216,6 +217,20 @@ func (s *Server) recordContextRead(stateKey, archiveName string, offset, limit i
 	harness := st.harness
 	sessionKey := st.sessionKey
 	foldAllowed := st.foldAllowed
+	s.mu.Unlock()
+	// Make sure the session's first-forward state has finished loading its
+	// persisted read stats before adding to the live counters; otherwise the
+	// load could overwrite this event. sessionFirstForward takes readMu itself.
+	if foldAllowed && sessionKey != "" {
+		s.sessionFirstForward(stateKey)
+	}
+	st.readMu.Lock()
+	defer st.readMu.Unlock()
+	s.mu.Lock()
+	if s.sessions[stateKey] != st {
+		s.mu.Unlock()
+		return
+	}
 	st.firstForwardReads.Add(event)
 	s.mu.Unlock()
 	if !foldAllowed || sessionKey == "" {
@@ -223,5 +238,58 @@ func (s *Server) recordContextRead(stateKey, archiveName string, offset, limit i
 	}
 	if rt := s.harnessRuntimeFor(harness); rt.archive != nil {
 		fold.AppendFirstForwardRead(rt.archive.Dir(), sessionKey, event)
+	}
+}
+
+// recordFirstForwardToolSignals persists read-back signals detected through
+// tool calls. The engine already deduplicated them per session; the read log
+// also deduplicates their logical archive/range against interface reads.
+func (s *Server) recordFirstForwardToolSignals(stateKey string, ledger *fold.FirstForwardLedger) {
+	if ledger == nil || ledger.Preview || len(ledger.ToolReadSignals) == 0 {
+		return
+	}
+	s.mu.Lock()
+	st, ok := s.sessions[stateKey]
+	if !ok {
+		s.mu.Unlock()
+		return
+	}
+	harness := st.harness
+	sessionKey := st.sessionKey
+	foldAllowed := st.foldAllowed
+	s.mu.Unlock()
+	if !foldAllowed || sessionKey == "" {
+		return
+	}
+	s.sessionFirstForward(stateKey)
+	events := make([]fold.FirstForwardReadEvent, 0, len(ledger.ToolReadSignals))
+	st.readMu.Lock()
+	defer st.readMu.Unlock()
+	s.mu.Lock()
+	if s.sessions[stateKey] != st {
+		s.mu.Unlock()
+		return
+	}
+	now := time.Now().Unix()
+	for _, signal := range ledger.ToolReadSignals {
+		if !fold.ValidateArchiveName(signal.Archive) {
+			continue
+		}
+		event := fold.FirstForwardReadEvent{
+			TS:      now,
+			Source:  fold.FirstForwardReadSourceTool,
+			Archive: signal.Archive,
+			Offset:  signal.Offset,
+			Limit:   signal.Limit,
+			OK:      true,
+		}
+		st.firstForwardReads.Add(event)
+		events = append(events, event)
+	}
+	s.mu.Unlock()
+	if rt := s.harnessRuntimeFor(harness); rt.archive != nil {
+		for _, event := range events {
+			fold.AppendFirstForwardRead(rt.archive.Dir(), sessionKey, event)
+		}
 	}
 }

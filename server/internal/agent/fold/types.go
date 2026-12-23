@@ -21,7 +21,11 @@ type Result struct {
 	// cache key, which must distinguish two calls with identical output.
 	ToolName     string
 	InputSummary string
-	Parts        []Span
+	// ToolInput carries the few read-relevant fields of the paired tool call
+	// (file path, shell command, URL, byte range). It is neutral metadata for
+	// archive read-back association and is not part of the pointer cache key.
+	ToolInput ToolInput
+	Parts     []Span
 	// Bytes is the wire width of Parts and Tokens its byte-based estimate.
 	// The adapter fills both during the scan so the planner does not have to
 	// decode anything it is not about to fold.
@@ -36,6 +40,26 @@ type Result struct {
 	NonText bool
 }
 
+// ToolInput is the read-relevant projection of a tool call's input. Adapters
+// fill it from whatever wire shape they parse; policy never relies on the full
+// tool input body.
+type ToolInput struct {
+	FilePath string
+	Command  string
+	URL      string
+	Offset   int64
+	Limit    int64
+}
+
+// Block describes one content-bearing message block in wire order. Adapters
+// fill it so the cache-prefix rebuild estimate can weight blocks instead of
+// scaling linearly over image and other non-text bytes. NonText marks a block
+// whose token cost cannot be derived reliably from its wire bytes.
+type Block struct {
+	Span    Span
+	NonText bool
+}
+
 // Round is one tool call and every result that answered it.
 //
 // An open round — a call whose result has not arrived yet — is represented by
@@ -46,6 +70,11 @@ type Round struct{ Results []Result }
 type Conversation struct {
 	Model  string
 	Rounds []Round
+	// Blocks is the optional per-message content-block distribution. Empty
+	// means the adapter did not provide one; the engine then keeps the legacy
+	// byte-position estimate. Non-text blocks make the distribution unreliable
+	// for prefix weighting rather than inflating it with raw bytes.
+	Blocks []Block
 	// LastUserText is the most recent user-authored text outside tool results.
 	// First-forward compaction checks it for an explicit request to preserve
 	// full content; adapters fill it during scan.

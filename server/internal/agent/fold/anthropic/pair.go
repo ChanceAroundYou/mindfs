@@ -32,6 +32,40 @@ func conversation(body []byte, req *scanRequest) *fold.Conversation {
 	rounds := make([]*pendingRound, 0, 8)
 	byCall := make(map[string]callRef)
 	for _, msg := range req.messages {
+		for _, block := range msg.blocks {
+			switch block.typ {
+			case "tool_result":
+				if block.nonText || len(block.textParts) == 0 {
+					if block.span.Valid() {
+						conv.Blocks = append(conv.Blocks, fold.Block{Span: block.span, NonText: true})
+					}
+					continue
+				}
+				for _, part := range block.textParts {
+					conv.Blocks = append(conv.Blocks, fold.Block{Span: part})
+				}
+			case "text":
+				span := block.textSpan
+				if !span.Valid() && len(block.textParts) > 0 {
+					span = block.textParts[0]
+				}
+				if span.Valid() {
+					conv.Blocks = append(conv.Blocks, fold.Block{Span: span})
+				} else if block.span.Valid() {
+					conv.Blocks = append(conv.Blocks, fold.Block{Span: block.span, NonText: true})
+				}
+			case "tool_use":
+				if block.input.Valid() {
+					conv.Blocks = append(conv.Blocks, fold.Block{Span: block.input})
+				} else if block.span.Valid() {
+					conv.Blocks = append(conv.Blocks, fold.Block{Span: block.span, NonText: true})
+				}
+			default:
+				if block.span.Valid() {
+					conv.Blocks = append(conv.Blocks, fold.Block{Span: block.span, NonText: true})
+				}
+			}
+		}
 		switch msg.role {
 		case "assistant":
 			var round *pendingRound
@@ -48,10 +82,15 @@ func conversation(body []byte, req *scanRequest) *fold.Conversation {
 					summary = fold.SummarizeToolInput(body, block.input)
 				}
 				byCall[block.id] = callRef{round: len(rounds) - 1, result: len(round.results)}
+				var toolInput fold.ToolInput
+				if block.input.Valid() {
+					toolInput = fold.ParseToolInputJSON(body, block.input)
+				}
 				round.results = append(round.results, fold.Result{
 					CallID:       block.id,
 					ToolName:     block.name,
 					InputSummary: summary,
+					ToolInput:    toolInput,
 				})
 				round.filled = append(round.filled, false)
 				round.pending++

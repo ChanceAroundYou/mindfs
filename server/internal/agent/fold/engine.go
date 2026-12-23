@@ -60,6 +60,8 @@ type Outcome struct {
 	BatchInterval        int
 	NetSavingsThreshold  int
 	FallbackTarget       int
+	TriggerLatched       bool
+	ColdTriggerLatched   bool
 	Window               int
 	WindowEmergencyToken int
 	CacheUnknown         bool
@@ -250,7 +252,7 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 	estimate := Estimate{Est: out.Estimated, Growth: growth, Actual: req.LastActual, ForwardEst: req.LastForwardEst}
 
 	if req.Preview {
-		return e.preview(req, candidates, estimate, cold, coldReason, out), nil
+		return e.preview(req, conv, candidates, estimate, cold, coldReason, out), nil
 	}
 
 	// Pass 1: committed blocks are folded unconditionally. This is what makes
@@ -328,7 +330,8 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 			break
 		}
 	}
-	window := e.adapter.Window(conv.Model)
+	profile := e.rebuildProfile(req.Body, conv, candidates, used)
+	window := e.effectiveWindow(req, conv.Model)
 	budget, decision := DecidePolicy(e.cfg, PolicyInput{
 		Estimate:            estimate,
 		Current:             current,
@@ -340,7 +343,11 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 		PendingCandidates:   pendingCount,
 		RequestsSinceCommit: batch.RequestsSinceCommit,
 		HasCommitted:        batch.HasCommitted,
+		TriggerLatched:      batch.TriggerLatched,
+		ColdTriggerLatched:  batch.ColdTriggerLatched,
+		PreviousFallback:    batch.FallbackTarget,
 	})
+	batch.NotePolicyHysteresis(decision)
 	decision.Candidates = len(candidates)
 	out.Projected = decision.Projected
 	out.PolicyReason = decision.PolicyReason
@@ -351,6 +358,8 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 	out.BatchInterval = decision.BatchInterval
 	out.NetSavingsThreshold = decision.NetSavingsThreshold
 	out.FallbackTarget = decision.FallbackTarget
+	out.TriggerLatched = decision.TriggerLatched
+	out.ColdTriggerLatched = decision.ColdTriggerLatched
 	out.Window = decision.Window
 	out.WindowEmergencyToken = decision.WindowEmergencyToken
 
@@ -362,12 +371,15 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 		phase1SelectionDiagnostics(&out, e.cfg, req.Session, decision.PolicyReason)
 	}
 	if budget.CommitNew {
-		selection := selectCandidates(e.cfg, req.Session, decision.PolicyReason, len(req.Body), candidates, used, probes, budget)
+		selection := selectCandidates(e.cfg, req.Session, decision.PolicyReason, len(req.Body), candidates, used, probes, budget, profile)
 		applySelection(&out, selection)
 		if selection.Rejected {
 			decision.Decision = GateBatchPending
 			decision.PolicyReason = PolicyBatchPending
-			decision.DelayReason = DelayRebuildCost
+			decision.DelayReason = selection.DelayReason
+			if decision.DelayReason == "" {
+				decision.DelayReason = DelayRebuildCost
+			}
 			out.PolicyReason = decision.PolicyReason
 			out.DelayReason = decision.DelayReason
 		} else {
@@ -420,13 +432,24 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 					renderCandidate(candidates[index])
 				}
 			}
-			// A fold event that is too small does not justify a cache break. Drop
-			// the whole new set; never go back to accumulate more.
-			if budget.MinNewBytes > 0 && newBytes < budget.MinNewBytes {
+			// A fold event that is too small, or whose rendered set no longer
+			// meets the ordinary hot-cache net floor after archive/render
+			// failures, does not justify a cache break. Drop the whole new set;
+			// never go back to accumulate more.
+			switch {
+			case budget.MinNetTokens > 0 && newNet < budget.MinNetTokens:
+				decision.Decision = GateBatchPending
+				decision.PolicyReason = PolicyBatchPending
+				decision.DelayReason = DelayBelowNetSavings
+				out.PolicyReason = decision.PolicyReason
+				out.DelayReason = decision.DelayReason
+				newKeys, newPaths, newSizes = nil, nil, nil
+				newNet = 0
+			case budget.MinNewBytes > 0 && newBytes < budget.MinNewBytes:
 				decision.Decision = GateNoBacklog
 				newKeys, newPaths, newSizes = nil, nil, nil
 				newNet = 0
-			} else {
+			default:
 				replacements = append(replacements, newReplacements...)
 				out.NewBlocks += len(newReplacements)
 				out.NewTokens += newTokens
@@ -445,8 +468,9 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 				}
 				if selection.Strategy == SelectionStrategyNetBenefit && len(newReplacements) > 0 {
 					actualEarliest := out.NewEarliestModified
-					if rebuild, _, ok := estimateRebuildTokens(len(req.Body), actualEarliest, req.Session); ok {
+					if rebuild, _, source, ok := estimateRebuildTokensWithProfile(len(req.Body), actualEarliest, req.Session, profile); ok {
 						out.EstimatedRebuildTokens = rebuild
+						out.EstimatedRebuildSource = source
 						out.EstimatedRebuildEarliest = actualEarliest
 						out.EstimatedNetBenefitTokens = newNet - rebuild
 					}
@@ -494,4 +518,47 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 	}
 	out.Verdict = Verdict{Reason: reason}
 	return out, nil
+}
+
+// effectiveWindow resolves the window for this request: an explicit
+// client/transport value wins, then configured WindowTokens, then the
+// adapter's model table. Zero stays unknown and never triggers an emergency.
+func (e *Engine) effectiveWindow(req Request, model string) int {
+	if req.WindowTokens > 0 {
+		return req.WindowTokens
+	}
+	if e.cfg.WindowTokens > 0 {
+		return e.cfg.WindowTokens
+	}
+	return e.adapter.Window(model)
+}
+
+// rebuildProfile builds the per-request block distribution used by the
+// rebuild estimator. Adapters without block metadata keep the legacy linear
+// estimate. Committed sticky blocks contribute their pointer weight instead of
+// their original bytes, matching what the previous response was billed on.
+func (e *Engine) rebuildProfile(body []byte, conv *Conversation, candidates []Candidate, used []bool) *rebuildProfile {
+	if conv == nil || len(conv.Blocks) == 0 {
+		return nil
+	}
+	profile := &rebuildProfile{body: body, blocks: conv.Blocks}
+	for index, candidate := range candidates {
+		if index >= len(used) || !used[index] || len(candidate.Result.Parts) == 0 {
+			continue
+		}
+		net, ok := e.probeNet(body, candidate)
+		if !ok {
+			profile.unreliable = RebuildSourceDistributionUnknown
+			return profile
+		}
+		tokens := candidate.Result.Tokens - net
+		if tokens < 0 {
+			tokens = 0
+		}
+		profile.sticky = append(profile.sticky, rebuildSticky{
+			span:   candidate.Result.Parts[0],
+			tokens: tokens,
+		})
+	}
+	return profile
 }

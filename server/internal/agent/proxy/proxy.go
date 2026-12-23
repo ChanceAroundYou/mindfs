@@ -38,6 +38,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"mindfs/server/internal/agent/fold"
@@ -108,7 +109,31 @@ type Server struct {
 	workerWG     sync.WaitGroup
 }
 
+var sessionGeneration atomic.Uint64
+
+func nextSessionGeneration() uint64 { return sessionGeneration.Add(1) }
+
+func newSessionState(harness, realBaseURL, sessionKey string, foldAllowed bool) *sessionState {
+	return &sessionState{
+		generation:  nextSessionGeneration(),
+		harness:     harness,
+		realBaseURL: realBaseURL,
+		sessionKey:  sessionKey,
+		foldAllowed: foldAllowed,
+		live:        liveCompactState{cacheUnknown: true},
+	}
+}
+
 type sessionState struct {
+	// foldMu serialises folding decisions, batch-state mutation and commit
+	// bookkeeping for this session only. It is never held across an upstream
+	// request and never shared with another session.
+	foldMu sync.Mutex
+	// readMu serialises read-back progress against firstForward initialisation.
+	readMu sync.Mutex
+	// generation is unique per registered sessionState; a fold snapshot from
+	// an older generation must not write back into a replacement record.
+	generation uint64
 	// harness is the agent runtime this session belongs to. It selects the
 	// config override, the archive and the ledger. Empty means the default
 	// harness (Claude Code).
@@ -249,29 +274,40 @@ func (s *Server) handleCompactSignal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.Lock()
-	if st, ok := s.sessions[body.Token]; ok {
-		st.compactions++
-		st.live.compactionEpoch++
-		// The request that follows a compaction carries the whole transcript
-		// again, so the upstream prefix cache is cold for it: the one moment a
-		// fold is free (design 2026-11-20 §5). Consumed by the next decision
-		// that has something to fold.
-		st.live.pendingColdFold = true
-		st.live.pendingColdFoldAt = time.Now()
-		// A compaction starts a new context generation: pending candidate
-		// accumulation and the interval clock must not leak across it, and the
-		// old cache/miss observations describe the previous transcript.
-		st.live.batch = fold.NewBatchState(st.live.compactionEpoch, false)
-		st.live.cacheUnknown = false
-		st.live.cacheMissingReason = ""
-		st.live.noReadStreak = 0
-		st.live.expectCacheRebuild = false
-		// The request after a compaction carries a fraction of the previous
-		// context; the calibration guard must not read that drop as a small
-		// auxiliary request and keep the old scale.
-		st.calibrationReset = true
-	}
+	st, ok := s.sessions[body.Token]
 	s.mu.Unlock()
+	if ok {
+		// Same lock order as the request fold path: never hold s.mu while
+		// waiting on a session's fold lock, then revalidate the mapping under
+		// s.mu once the fold lock is held.
+		st.foldMu.Lock()
+		s.mu.Lock()
+		if s.sessions[body.Token] == st {
+			st.generation = nextSessionGeneration()
+			st.compactions++
+			st.live.compactionEpoch++
+			// The request that follows a compaction carries the whole transcript
+			// again, so the upstream prefix cache is cold for it: the one moment a
+			// fold is free (design 2026-11-20 §5). Consumed by the next decision
+			// that has something to fold.
+			st.live.pendingColdFold = true
+			st.live.pendingColdFoldAt = time.Now()
+			// A compaction starts a new context generation: pending candidate
+			// accumulation and the interval clock must not leak across it, and the
+			// old cache/miss observations describe the previous transcript.
+			st.live.batch = fold.NewBatchState(st.live.compactionEpoch, false)
+			st.live.cacheUnknown = false
+			st.live.cacheMissingReason = ""
+			st.live.noReadStreak = 0
+			st.live.expectCacheRebuild = false
+			// The request after a compaction carries a fraction of the previous
+			// context; the calibration guard must not read that drop as a small
+			// auxiliary request and keep the old scale.
+			st.calibrationReset = true
+		}
+		s.mu.Unlock()
+		st.foldMu.Unlock()
+	}
 	log.Printf("[proxy] post-compact signal token=%s", ShortToken(body.Token))
 	w.WriteHeader(http.StatusNoContent)
 }

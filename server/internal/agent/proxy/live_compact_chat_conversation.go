@@ -69,19 +69,27 @@ func (s *Server) RegisterConversation(token, conversationID, sessionKey string, 
 		return false
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	owner, ok := s.sessions[token]
+	key := antigravityConversationStateKey(token, conversationID)
+	var old *sessionState
+	if ok {
+		old = s.sessions[key]
+	}
+	s.mu.Unlock()
 	if !ok {
 		return false
 	}
-	key := antigravityConversationStateKey(token, conversationID)
-	s.sessions[key] = &sessionState{
-		harness:     owner.harness,
-		realBaseURL: owner.realBaseURL,
-		sessionKey:  sessionKey,
-		foldAllowed: foldAllowed,
-		live:        liveCompactState{cacheUnknown: true},
+	if old != nil {
+		old.foldMu.Lock()
+		defer old.foldMu.Unlock()
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// The token may have been unregistered while we waited for the old record.
+	if s.sessions[token] != owner {
+		return false
+	}
+	s.sessions[key] = newSessionState(owner.harness, owner.realBaseURL, sessionKey, foldAllowed)
 	delete(s.unknownConversations, key)
 	return true
 }
@@ -97,7 +105,16 @@ func (s *Server) UnregisterConversation(token, conversationID string) {
 	}
 	key := antigravityConversationStateKey(token, conversationID)
 	s.mu.Lock()
-	delete(s.sessions, key)
+	st := s.sessions[key]
+	s.mu.Unlock()
+	if st != nil {
+		st.foldMu.Lock()
+		defer st.foldMu.Unlock()
+	}
+	s.mu.Lock()
+	if s.sessions[key] == st {
+		delete(s.sessions, key)
+	}
 	delete(s.unknownConversations, key)
 	s.mu.Unlock()
 }

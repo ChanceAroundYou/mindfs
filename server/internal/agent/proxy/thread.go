@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"mindfs/server/internal/agent/fold"
 )
 
 // Codex identifies its conversation by a thread id, sent on every request as
@@ -32,13 +34,16 @@ func (s *Server) RegisterThread(threadID, sessionKey string) {
 	if threadID == "" {
 		return
 	}
+	key := threadStateKey(threadID)
 	s.mu.Lock()
-	s.sessions[threadStateKey(threadID)] = &sessionState{
-		harness:     harnessCodex,
-		sessionKey:  sessionKey,
-		foldAllowed: true,
-		live:        liveCompactState{cacheUnknown: true},
+	old := s.sessions[key]
+	s.mu.Unlock()
+	if old != nil {
+		old.foldMu.Lock()
+		defer old.foldMu.Unlock()
 	}
+	s.mu.Lock()
+	s.sessions[key] = newSessionState(harnessCodex, "", sessionKey, true)
 	s.mu.Unlock()
 }
 
@@ -55,10 +60,24 @@ func (s *Server) SignalCompact(threadID string) {
 	if threadID == "" {
 		return
 	}
+	key := threadStateKey(threadID)
 	s.mu.Lock()
-	if st, ok := s.sessions[threadStateKey(threadID)]; ok {
+	st, ok := s.sessions[key]
+	s.mu.Unlock()
+	if !ok {
+		return
+	}
+	st.foldMu.Lock()
+	defer st.foldMu.Unlock()
+	s.mu.Lock()
+	if s.sessions[key] == st {
+		st.generation = nextSessionGeneration()
+		st.live.compactionEpoch++
 		st.live.pendingColdFold = true
 		st.live.pendingColdFoldAt = time.Now()
+		// A compaction starts a new context generation: pending candidates and
+		// the interval clock from the old transcript must not leak across it.
+		st.live.batch = fold.NewBatchState(st.live.compactionEpoch, false)
 		// Same as the PostCompact hook: the first sample after a compaction is
 		// legitimately much smaller than the calibrated one.
 		st.calibrationReset = true
@@ -73,8 +92,18 @@ func (s *Server) UnregisterThread(threadID string) {
 	if threadID == "" {
 		return
 	}
+	key := threadStateKey(threadID)
 	s.mu.Lock()
-	delete(s.sessions, threadStateKey(threadID))
+	st := s.sessions[key]
+	s.mu.Unlock()
+	if st != nil {
+		st.foldMu.Lock()
+		defer st.foldMu.Unlock()
+	}
+	s.mu.Lock()
+	if s.sessions[key] == st {
+		delete(s.sessions, key)
+	}
 	s.mu.Unlock()
 }
 

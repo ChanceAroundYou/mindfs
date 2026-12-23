@@ -13339,7 +13339,7 @@ groups:
       - 'server/internal/agent/proxy/proxy.go:pendingForwardEst int'
       - 'server/internal/agent/proxy/proxy.go:calibrationReset bool'
       - 'server/internal/agent/proxy/thread.go:st.calibrationReset = true'
-      - 'server/internal/agent/proxy/live_compact_fold_request.go:st.pendingForwardEst = est'
+      - 'server/internal/agent/proxy/live_compact_fold_request.go:owner.pendingForwardEst = est'
       - 'server/internal/agent/proxy/live_compact_fold_request.go:func (st *sessionState) auxiliarySample() bool {'
       - 'server/internal/agent/proxy/live_compact_fold_request.go:if !st.auxiliarySample() {'
       - 'server/internal/agent/proxy/live_compact_fold_request.go:st.calibrationReset = false'
@@ -25573,3 +25573,141 @@ groups:
       - 'server/internal/agent/proxy/live_compact_first_forward_proxy_test.go:func TestFirstForwardProxyMessagesReuseReadbackAndLedger('
       - 'server/internal/agent/proxy/live_compact_first_forward_responses_test.go:func TestFirstForwardProxyResponsesAdapterAndThreadOwnership('
       - 'server/internal/agent/proxy/live_compact_first_forward_replay_test.go:func TestFirstForwardOfflineReplayComparison('
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-WTV
+    title: "Live Compact 第四期 A：会话级并发安全与代次保护"
+    kind: fix
+    symptom: "同一会话的并发请求不再触发 BatchState/ReplacePending/NoteNewCommit 数据竞争，并发回读统计快照不再共享失败原因 map，压缩信号或会话重注册后的旧决策不会回写新代次状态。"
+    why: "MindFS 在同一 token/thread/对话下会并发转发请求并共享批次累积、提交集合与首次转发状态；必须按会话串行化决策和状态提交、隔离跨会话锁、在锁内校验代次与注册身份并深拷贝诊断快照，才能避免竞态崩溃、错记批次计数或旧请求污染新会话。"
+    files:
+      - server/internal/agent/fold/adapter.go
+      - server/internal/agent/fold/first_forward_state.go
+      - server/internal/agent/proxy/proxy.go
+      - server/internal/agent/proxy/register.go
+      - server/internal/agent/proxy/thread.go
+      - server/internal/agent/proxy/live_compact_chat_conversation.go
+      - server/internal/agent/proxy/live_compact_fold_request.go
+      - server/internal/agent/proxy/live_compact_readback.go
+      - server/internal/agent/proxy/live_compact_ledger.go
+      - docs/upstream-customizations.yaml
+    tests:
+      - server/internal/agent/proxy/live_compact_concurrency_test.go
+    anchors:
+      - 'server/internal/agent/proxy/proxy.go:foldMu sync.Mutex'
+      - 'server/internal/agent/proxy/proxy.go:func (s *Server) handleCompactSignal('
+      - 'server/internal/agent/proxy/live_compact_fold_request.go:func (s *Server) lockFoldSession('
+      - 'server/internal/agent/proxy/live_compact_fold_request.go:func (s *Server) applyFoldSessionFor('
+      - 'server/internal/agent/fold/adapter.go:Generation uint64'
+      - 'server/internal/agent/fold/first_forward_state.go:func (s FirstForwardReadStats) Clone() FirstForwardReadStats {'
+      - 'server/internal/agent/proxy/live_compact_concurrency_test.go:func TestLiveCompactConcurrentSameSessionRace('
+  - id: G-WTW
+    title: "Live Compact 第四期 B：归档回读闭环与内容保护"
+    kind: fix
+    symptom: "Read、shell 或既有回读接口读取本会话归档后，下一轮转发不再把回读结果再次精简；全文或范围原文完整进入模拟上游，旧指针保持稳定。用户明确要求保留全文、实验测量 JSON、未知语义 JSON 及隐藏失败上下文时首发保留原文。"
+    why: "三期首次精简把最新闭合工具结果压缩为指针卡，但模型按指针回读归档后，下一轮又会把回读结果重新压成指针，形成回读失效循环。必须在 fold 内核按受信会话、本会话拥有的归档与成对工具调用输入（Read/shell/HTTP 回读）识别回读并优先于旧指针保留结果，同时保持错误与科研/未知/源码/证明内容的保守保护，不能误豁免未拥有归档或跨会话路径。"
+    files:
+      - server/internal/agent/fold/types.go
+      - server/internal/agent/fold/tool_input.go
+      - server/internal/agent/fold/first_forward.go
+      - server/internal/agent/fold/first_forward_json.go
+      - server/internal/agent/fold/first_forward_engine.go
+      - server/internal/agent/fold/first_forward_state.go
+      - server/internal/agent/fold/anthropic/pair.go
+      - server/internal/agent/fold/responses/scan.go
+      - server/internal/agent/fold/responses/pair.go
+      - server/internal/agent/fold/chat/scan.go
+      - server/internal/agent/fold/engine_test.go
+      - docs/upstream-customizations.yaml
+    tests:
+      - server/internal/agent/fold/tool_input_test.go
+      - server/internal/agent/proxy/live_compact_first_forward_readback_test.go
+    anchors:
+      - 'server/internal/agent/fold/types.go:ToolInput ToolInput'
+      - 'server/internal/agent/fold/tool_input.go:func (e *Engine) archiveReadbackMatch('
+      - 'server/internal/agent/fold/first_forward_engine.go:if signal, matched := e.archiveReadbackSignal(req, owned, resultItem); matched {'
+      - 'server/internal/agent/fold/first_forward.go:FirstForwardPreserveReadback = "archive_readback"'
+      - 'server/internal/agent/fold/first_forward_json.go:func classifyStructuredJSON('
+      - 'server/internal/agent/fold/first_forward_json.go:func failureContextHidden('
+      - 'server/internal/agent/proxy/live_compact_first_forward_readback_test.go:func TestFirstForwardReadbackKeepsFullAndRangeContent('
+  - id: G-WTX
+    title: "Live Compact 第四期 C：策略滞回与分块重建估算"
+    kind: fix
+    symptom: "普通热缓存的最终提交组合必须达到净节省下限，归档或渲染失败降额时整批延后而不提交小额；触发与回落目标采用滞回；客户端或配置窗口优先于适配器默认；含图像等非文本块时不再按原始字节线性放大缓存前缀，而是标明估算缺失；预览与执行使用同一策略和估算。"
+    why: "按字节位置线性估算会被 base64 图像或非文本载荷放大，导致误判缓存破坏代价；只按候选初始净节省检查又会在归档失败后提交低于门槛的小额批次。必须按消息块分布与粘性替换估算、不可靠时报告缺失，并把净节省复核放到最终可提交组合上，同时保持冷缓存、超大块与窗口紧急保护。"
+    files:
+      - server/internal/agent/fold/types.go
+      - server/internal/agent/fold/adapter.go
+      - server/internal/agent/fold/config.go
+      - server/internal/agent/fold/gate.go
+      - server/internal/agent/fold/policy.go
+      - server/internal/agent/fold/engine.go
+      - server/internal/agent/fold/preview.go
+      - server/internal/agent/fold/select.go
+      - server/internal/agent/fold/rebuild_profile.go
+      - server/internal/agent/fold/anthropic/scan.go
+      - server/internal/agent/fold/anthropic/pair.go
+      - server/internal/agent/fold/responses/scan.go
+      - server/internal/agent/fold/chat/scan.go
+      - server/internal/agent/fold/engine_test.go
+      - server/internal/agent/proxy/live_compact_phase2_test.go
+      - docs/upstream-customizations.yaml
+    tests:
+      - server/internal/agent/fold/phase4_policy_test.go
+      - server/internal/agent/fold/anthropic/blocks_test.go
+      - server/internal/agent/fold/responses/blocks_test.go
+      - server/internal/agent/fold/chat/blocks_test.go
+    anchors:
+      - 'server/internal/agent/fold/policy.go:PolicyHysteresisPercent = 10'
+      - 'server/internal/agent/fold/policy.go:func policyFallbackTarget('
+      - 'server/internal/agent/fold/rebuild_profile.go:func estimateRebuildTokensWithProfile('
+      - 'server/internal/agent/fold/engine.go:case budget.MinNetTokens > 0 && newNet < budget.MinNetTokens:'
+      - 'server/internal/agent/fold/engine.go:func (e *Engine) effectiveWindow('
+      - 'server/internal/agent/fold/types.go:Blocks []Block'
+      - 'server/internal/agent/fold/anthropic/pair.go:conv.Blocks = append(conv.Blocks, fold.Block{Span: block.span, NonText: true})'
+      - 'server/internal/agent/fold/responses/scan.go:conv.Blocks = append(conv.Blocks, item.blocks...)'
+      - 'server/internal/agent/fold/chat/scan.go:conv.Blocks = append(conv.Blocks, msg.blocks...)'
+      - 'server/internal/agent/fold/phase4_policy_test.go:func TestSelectNetBenefitHonoursFinalNetFloor('
+  - id: G-WTY
+    title: "Live Compact 第四期 D：首次精简配置贯通与账本/回读观测"
+    kind: feature
+    symptom: "配置文件和启动参数可独立开关首次精简并调整窗口/阈值，含逐 harness 覆盖且显式 CLI 优先；账本区分未精简分母、线体净节省、非缓存输入与改写后可归因的缓存增量重建并兼容旧账本；接口与工具回读信号按逻辑归档范围去重并持久化，只记元数据，明确估算与实测，保留原文与敏感值。"
+    why: "首次精简策略需要可按节点/配置调节，且诊断必须能区分请求改写前后的真实线体节省、未缓存输入与缓存重建归因；否则容易把估算当实测、把重复回读计成多次、把旧账本误算成新样本，或在日志泄漏原文/命令/路径。合上游时丢失会导致配置入口失效、观测口径失真或回读去重/隐私保护退化。"
+    files:
+      - cli/cmd/mindfs.go
+      - cli/cmd/startup.go
+      - cli/cmd/startup_apply.go
+      - server/cmd/mindfs-server/main.go
+      - server/cmd/mindfs-server/main_config.go
+      - server/app/server.go
+      - server/app/server_options.go
+      - server/internal/agent/pool.go
+      - server/internal/agent/fold/ledger.go
+      - server/internal/agent/fold/first_forward_state.go
+      - server/internal/agent/fold/first_forward_engine.go
+      - server/internal/agent/fold/tool_input.go
+      - server/internal/agent/proxy/live_compact_ledger.go
+      - server/internal/agent/proxy/live_compact_readback.go
+      - server/internal/agent/proxy/live_compact_fold_request.go
+      - docs/archive/plans/2026-12-23-live-compact-phase4.md
+      - docs/plans/PLAN_HISTORY.md
+      - docs/upstream-customizations.yaml
+    tests:
+      - cli/cmd/phase4_live_compact_config_test.go
+      - server/cmd/mindfs-server/phase4_config_test.go
+      - server/internal/agent/fold/phase4_ledger_test.go
+      - server/internal/agent/proxy/phase4_observability_test.go
+      - server/internal/agent/proxy/phase4_candidate_replay_test.go
+    anchors:
+      - 'cli/cmd/startup.go:WindowTokens *int `json:"window_tokens"`'
+      - 'cli/cmd/startup_apply.go:if flags.LiveCompactFirstForward != nil && live.FirstForward != nil && !explicit["live-compact-first-forward"] {'
+      - 'server/internal/agent/pool.go:WindowTokens:           opts.LiveCompactWindowTokens,'
+      - 'server/internal/agent/fold/ledger.go:NonCachedInputTokens    int    `json:"non_cached_input_tokens"`'
+      - 'server/internal/agent/fold/ledger.go:TotalWireNetSavedBytes       int `json:"total_wire_net_saved_bytes"`'
+      - 'server/internal/agent/fold/first_forward_state.go:func readSignalKey(archive string, offset, limit int64) string {'
+      - 'server/internal/agent/fold/first_forward_state.go:func (s *FirstForwardState) NoteToolReadbackSignal(signal FirstForwardReadSignal) bool {'
+      - 'server/internal/agent/fold/first_forward_state.go:func (s *FirstForwardReadStats) Add(event FirstForwardReadEvent) {'
+      - 'server/internal/agent/proxy/live_compact_readback.go:func (s *Server) recordFirstForwardToolSignals(stateKey string, ledger *fold.FirstForwardLedger) {'
+      - 'server/internal/agent/proxy/phase4_observability_test.go:func TestFirstForwardProxyToolReadbackSignalDedupeAndLedgerFields('
+      - 'server/internal/agent/proxy/phase4_candidate_replay_test.go:func TestFirstForwardOfflineCandidateThresholds('

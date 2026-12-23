@@ -95,11 +95,15 @@ type PoolOptions struct {
 	LiveCompactPrefixGuard        *bool
 	LiveCompactPrefixUnsafeModels []string
 	// ColdFold is tri-state (nil = on), see proxy.LiveCompactConfig.
-	LiveCompactColdFold         *bool
-	LiveCompactColdRailTokens   int
-	LiveCompactCacheTTLSeconds  int
-	LiveCompactNetSavingsTokens int
-	LiveCompactBatchInterval    int
+	LiveCompactColdFold               *bool
+	LiveCompactColdRailTokens         int
+	LiveCompactCacheTTLSeconds        int
+	LiveCompactNetSavingsTokens       int
+	LiveCompactBatchInterval          int
+	LiveCompactWindowTokens           int
+	LiveCompactFirstForward           *bool
+	LiveCompactFirstForwardMinBytes   int
+	LiveCompactFirstForwardMinSavings int
 	// LiveCompactHarnesses 按 harness 覆盖节点策略（`live_compact.harness.*`）。
 	LiveCompactHarnesses map[string]fold.HarnessOverride
 }
@@ -141,14 +145,18 @@ func NewPoolWithOptions(cfg Config, opts PoolOptions) *Pool {
 		ArchiveDir:       opts.LiveCompactArchiveDir,
 		ArchiveEnabled:   opts.LiveCompactArchiveDir != "",
 
-		PrefixGuard:        opts.LiveCompactPrefixGuard,
-		PrefixUnsafeModels: opts.LiveCompactPrefixUnsafeModels,
-		ColdFold:           opts.LiveCompactColdFold,
-		ColdRailTokens:     opts.LiveCompactColdRailTokens,
-		CacheTTLSeconds:    opts.LiveCompactCacheTTLSeconds,
-		NetSavingsTokens:   opts.LiveCompactNetSavingsTokens,
-		BatchInterval:      opts.LiveCompactBatchInterval,
-		Harnesses:          opts.LiveCompactHarnesses,
+		PrefixGuard:            opts.LiveCompactPrefixGuard,
+		PrefixUnsafeModels:     opts.LiveCompactPrefixUnsafeModels,
+		ColdFold:               opts.LiveCompactColdFold,
+		ColdRailTokens:         opts.LiveCompactColdRailTokens,
+		CacheTTLSeconds:        opts.LiveCompactCacheTTLSeconds,
+		NetSavingsTokens:       opts.LiveCompactNetSavingsTokens,
+		BatchInterval:          opts.LiveCompactBatchInterval,
+		WindowTokens:           opts.LiveCompactWindowTokens,
+		FirstForward:           opts.LiveCompactFirstForward,
+		FirstForwardMinBytes:   opts.LiveCompactFirstForwardMinBytes,
+		FirstForwardMinSavings: opts.LiveCompactFirstForwardMinSavings,
+		Harnesses:              opts.LiveCompactHarnesses,
 	}); err == nil {
 		p.compactProxy = ps
 		log.Printf("[agent/pool] compact-strip proxy listening on 127.0.0.1:%d live_compact=%s", ps.Port(), ps.LiveCompactMode())

@@ -96,6 +96,18 @@ func applyStartupConfig(cfg startupConfig, explicit map[string]bool, flags start
 		if flags.LiveCompactBatchInterval != nil && live.BatchInterval != nil {
 			*flags.LiveCompactBatchInterval = *live.BatchInterval
 		}
+		if flags.LiveCompactWindowTokens != nil && live.WindowTokens != nil {
+			*flags.LiveCompactWindowTokens = *live.WindowTokens
+		}
+		if flags.LiveCompactFirstForward != nil && live.FirstForward != nil && !explicit["live-compact-first-forward"] {
+			*flags.LiveCompactFirstForward = *live.FirstForward
+		}
+		if flags.LiveCompactFirstForwardMinBytes != nil && live.FirstForwardMinBytes != nil && !explicit["live-compact-first-forward-min-bytes"] {
+			*flags.LiveCompactFirstForwardMinBytes = *live.FirstForwardMinBytes
+		}
+		if flags.LiveCompactFirstForwardMinSavings != nil && live.FirstForwardMinSavings != nil && !explicit["live-compact-first-forward-min-savings"] {
+			*flags.LiveCompactFirstForwardMinSavings = *live.FirstForwardMinSavings
+		}
 	}
 	if task := cfg.Task; task != nil {
 		if flags.TaskAgent != nil && task.Agent != nil {
@@ -209,20 +221,24 @@ func liveCompactHarnessOverrides(cfg *startupConfig) map[string]fold.HarnessOver
 			continue
 		}
 		out[key] = fold.HarnessOverride{
-			Enabled:          h.Enabled,
-			KeepRounds:       intValue(h.KeepRounds),
-			KeepTailTokens:   intValue(h.KeepTailTokens),
-			MinBlockTokens:   intValue(h.MinBlockTokens),
-			MinBodyBytes:     intValue(h.MinBodyBytes),
-			RailTokens:       intValue(h.RailTokens),
-			MinFoldBytes:     intValue(h.MinFoldBytes),
-			MaxFoldBytes:     intValue(h.MaxFoldBytes),
-			LargeBlockTokens: intValue(h.LargeBlockTokens),
-			ColdFold:         h.ColdFold,
-			ColdRailTokens:   intValue(h.ColdRailTokens),
-			CacheTTLSeconds:  intValue(h.CacheTTLSeconds),
-			NetSavingsTokens: intValue(h.NetSavingsTokens),
-			BatchInterval:    intValue(h.BatchInterval),
+			Enabled:                h.Enabled,
+			KeepRounds:             intValue(h.KeepRounds),
+			KeepTailTokens:         intValue(h.KeepTailTokens),
+			MinBlockTokens:         intValue(h.MinBlockTokens),
+			MinBodyBytes:           intValue(h.MinBodyBytes),
+			RailTokens:             intValue(h.RailTokens),
+			MinFoldBytes:           intValue(h.MinFoldBytes),
+			MaxFoldBytes:           intValue(h.MaxFoldBytes),
+			LargeBlockTokens:       intValue(h.LargeBlockTokens),
+			ColdFold:               h.ColdFold,
+			ColdRailTokens:         intValue(h.ColdRailTokens),
+			CacheTTLSeconds:        intValue(h.CacheTTLSeconds),
+			NetSavingsTokens:       intValue(h.NetSavingsTokens),
+			BatchInterval:          intValue(h.BatchInterval),
+			WindowTokens:           intValue(h.WindowTokens),
+			FirstForward:           h.FirstForward,
+			FirstForwardMinBytes:   intValue(h.FirstForwardMinBytes),
+			FirstForwardMinSavings: intValue(h.FirstForwardMinSavings),
 		}
 	}
 	if len(out) == 0 {

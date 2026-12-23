@@ -56,6 +56,10 @@ func main() {
 	liveCompactCacheTTLSeconds := 0
 	liveCompactNetSavingsTokens := 0
 	liveCompactBatchInterval := 0
+	liveCompactWindowTokens := 0
+	liveCompactFirstForwardFlag := flag.Bool("live-compact-first-forward", true, "enable the first-forward compaction pass (default true)")
+	liveCompactFirstForwardMinBytesFlag := flag.Int("live-compact-first-forward-min-bytes", 0, "minimum tool output bytes eligible for first-forward compaction (default 4096)")
+	liveCompactFirstForwardMinSavingsFlag := flag.Int("live-compact-first-forward-min-savings", 0, "minimum bytes saved by a first-forward compaction (default 1024)")
 	// 任务派发默认 Agent/模型，只走 config.json（task 段），没有 CLI flag。
 	taskAgent, taskModel := "", ""
 	routerSupervisionMode, routerSupervisionRetries, routerSupervisionRunActions, routerSupervisionActions, routerSupervisionQuotaHold := "", 0, 0, 0, 0
@@ -67,37 +71,41 @@ func main() {
 		os.Exit(1)
 	}
 	if err := applyStartupConfig(startupCfg, explicitFlags, startupFlags{
-		Addr:                          addr,
-		WebPush:                       webPushFlag,
-		AgentConfig:                   agentConfigFlag,
-		NotifyScript:                  notifyScriptFlag,
-		Role:                          roleFlag,
-		RouterMode:                    routerModeFlag,
-		RouterAgent:                   routerAgentFlag,
-		RouterModel:                   routerModelFlag,
-		RouterEffort:                  routerEffortFlag,
-		RouterTurnTimeout:             routerTurnTimeoutFlag,
-		RouterIdleClose:               routerIdleCloseFlag,
-		WorkflowParallelMainTree:      workflowParallelMainTreeFlag,
-		LiveCompactMode:               liveCompactModeFlag,
-		LiveCompactKeepRounds:         liveCompactKeepRoundsFlag,
-		LiveCompactKeepTailTokens:     &liveCompactKeepTailTokens,
-		LiveCompactMinBlockTokens:     liveCompactMinBlockTokensFlag,
-		LiveCompactMinBodyBytes:       &liveCompactMinBodyBytes,
-		LiveCompactMaxDriftMessages:   &liveCompactMaxDriftMessages,
-		LiveCompactRailTokens:         &liveCompactRailTokens,
-		LiveCompactMinFoldBytes:       &liveCompactMinFoldBytes,
-		LiveCompactMaxFoldBytes:       &liveCompactMaxFoldBytes,
-		LiveCompactLargeBlockTokens:   &liveCompactLargeBlockTokens,
-		LiveCompactPrefixGuard:        &liveCompactPrefixGuard,
-		LiveCompactPrefixUnsafeModels: &liveCompactPrefixUnsafeModels,
-		LiveCompactColdFold:           &liveCompactColdFold,
-		LiveCompactColdRailTokens:     &liveCompactColdRailTokens,
-		LiveCompactCacheTTLSeconds:    &liveCompactCacheTTLSeconds,
-		LiveCompactNetSavingsTokens:   &liveCompactNetSavingsTokens,
-		LiveCompactBatchInterval:      &liveCompactBatchInterval,
-		TaskAgent:                     &taskAgent,
-		TaskModel:                     &taskModel,
+		Addr:                              addr,
+		WebPush:                           webPushFlag,
+		AgentConfig:                       agentConfigFlag,
+		NotifyScript:                      notifyScriptFlag,
+		Role:                              roleFlag,
+		RouterMode:                        routerModeFlag,
+		RouterAgent:                       routerAgentFlag,
+		RouterModel:                       routerModelFlag,
+		RouterEffort:                      routerEffortFlag,
+		RouterTurnTimeout:                 routerTurnTimeoutFlag,
+		RouterIdleClose:                   routerIdleCloseFlag,
+		WorkflowParallelMainTree:          workflowParallelMainTreeFlag,
+		LiveCompactMode:                   liveCompactModeFlag,
+		LiveCompactKeepRounds:             liveCompactKeepRoundsFlag,
+		LiveCompactKeepTailTokens:         &liveCompactKeepTailTokens,
+		LiveCompactMinBlockTokens:         liveCompactMinBlockTokensFlag,
+		LiveCompactMinBodyBytes:           &liveCompactMinBodyBytes,
+		LiveCompactMaxDriftMessages:       &liveCompactMaxDriftMessages,
+		LiveCompactRailTokens:             &liveCompactRailTokens,
+		LiveCompactMinFoldBytes:           &liveCompactMinFoldBytes,
+		LiveCompactMaxFoldBytes:           &liveCompactMaxFoldBytes,
+		LiveCompactLargeBlockTokens:       &liveCompactLargeBlockTokens,
+		LiveCompactPrefixGuard:            &liveCompactPrefixGuard,
+		LiveCompactPrefixUnsafeModels:     &liveCompactPrefixUnsafeModels,
+		LiveCompactColdFold:               &liveCompactColdFold,
+		LiveCompactColdRailTokens:         &liveCompactColdRailTokens,
+		LiveCompactCacheTTLSeconds:        &liveCompactCacheTTLSeconds,
+		LiveCompactNetSavingsTokens:       &liveCompactNetSavingsTokens,
+		LiveCompactBatchInterval:          &liveCompactBatchInterval,
+		LiveCompactWindowTokens:           &liveCompactWindowTokens,
+		LiveCompactFirstForward:           liveCompactFirstForwardFlag,
+		LiveCompactFirstForwardMinBytes:   liveCompactFirstForwardMinBytesFlag,
+		LiveCompactFirstForwardMinSavings: liveCompactFirstForwardMinSavingsFlag,
+		TaskAgent:                         &taskAgent,
+		TaskModel:                         &taskModel,
 	}); err != nil {
 		fmt.Fprintln(os.Stderr, err.Error())
 		os.Exit(1)
@@ -163,6 +171,10 @@ func main() {
 		LiveCompactCacheTTLSeconds:         liveCompactCacheTTLSeconds,
 		LiveCompactNetSavingsTokens:        liveCompactNetSavingsTokens,
 		LiveCompactBatchInterval:           liveCompactBatchInterval,
+		LiveCompactWindowTokens:            liveCompactWindowTokens,
+		LiveCompactFirstForward:            liveCompactFirstForwardFlag,
+		LiveCompactFirstForwardMinBytes:    *liveCompactFirstForwardMinBytesFlag,
+		LiveCompactFirstForwardMinSavings:  *liveCompactFirstForwardMinSavingsFlag,
 		LiveCompactHarnesses:               liveCompactHarnessOverrides(&startupCfg),
 	})
 	if err != nil {
@@ -240,13 +252,17 @@ type startupLiveCompactConfig struct {
 	LargeBlockTokens *int `json:"large_block_tokens"`
 	// Prefix guard and cold-cache timing (design 2026-11-20 §4/§5). Pointers so
 	// "absent" keeps the default (both on) instead of reading as false.
-	PrefixGuard        *bool    `json:"prefix_guard"`
-	PrefixUnsafeModels []string `json:"prefix_unsafe_models"`
-	ColdFold           *bool    `json:"cold_fold"`
-	ColdRailTokens     *int     `json:"cold_rail_tokens"`
-	CacheTTLSeconds    *int     `json:"cache_ttl_seconds"`
-	NetSavingsTokens   *int     `json:"net_savings_tokens"`
-	BatchInterval      *int     `json:"batch_interval"`
+	PrefixGuard            *bool    `json:"prefix_guard"`
+	PrefixUnsafeModels     []string `json:"prefix_unsafe_models"`
+	ColdFold               *bool    `json:"cold_fold"`
+	ColdRailTokens         *int     `json:"cold_rail_tokens"`
+	CacheTTLSeconds        *int     `json:"cache_ttl_seconds"`
+	NetSavingsTokens       *int     `json:"net_savings_tokens"`
+	BatchInterval          *int     `json:"batch_interval"`
+	WindowTokens           *int     `json:"window_tokens"`
+	FirstForward           *bool    `json:"first_forward"`
+	FirstForwardMinBytes   *int     `json:"first_forward_min_bytes"`
+	FirstForwardMinSavings *int     `json:"first_forward_min_savings"`
 	// Harness 按 harness 覆盖上面的策略（`live_compact.harness.codex.*`）。
 	// 只走 config.json：这是节点调参，不是每条命令都要带的东西。
 	Harness map[string]startupLiveCompactHarnessConfig `json:"harness"`
@@ -261,15 +277,19 @@ type startupLiveCompactHarnessConfig struct {
 	MinBodyBytes   *int  `json:"min_body_bytes"`
 	RailTokens     *int  `json:"rail_tokens"`
 	// Deprecated: see startupLiveCompactConfig.TargetTokens.
-	TargetTokens     *int  `json:"target_tokens"`
-	MinFoldBytes     *int  `json:"min_fold_bytes"`
-	MaxFoldBytes     *int  `json:"max_fold_bytes"`
-	LargeBlockTokens *int  `json:"large_block_tokens"`
-	ColdFold         *bool `json:"cold_fold"`
-	ColdRailTokens   *int  `json:"cold_rail_tokens"`
-	CacheTTLSeconds  *int  `json:"cache_ttl_seconds"`
-	NetSavingsTokens *int  `json:"net_savings_tokens"`
-	BatchInterval    *int  `json:"batch_interval"`
+	TargetTokens           *int  `json:"target_tokens"`
+	MinFoldBytes           *int  `json:"min_fold_bytes"`
+	MaxFoldBytes           *int  `json:"max_fold_bytes"`
+	LargeBlockTokens       *int  `json:"large_block_tokens"`
+	ColdFold               *bool `json:"cold_fold"`
+	ColdRailTokens         *int  `json:"cold_rail_tokens"`
+	CacheTTLSeconds        *int  `json:"cache_ttl_seconds"`
+	NetSavingsTokens       *int  `json:"net_savings_tokens"`
+	BatchInterval          *int  `json:"batch_interval"`
+	WindowTokens           *int  `json:"window_tokens"`
+	FirstForward           *bool `json:"first_forward"`
+	FirstForwardMinBytes   *int  `json:"first_forward_min_bytes"`
+	FirstForwardMinSavings *int  `json:"first_forward_min_savings"`
 }
 
 type startupTaskConfig struct {
@@ -317,23 +337,27 @@ type startupFlags struct {
 
 	WorkflowParallelMainTree *bool
 
-	LiveCompactMode               *string
-	LiveCompactKeepRounds         *int
-	LiveCompactKeepTailTokens     *int
-	LiveCompactMinBlockTokens     *int
-	LiveCompactMinBodyBytes       *int
-	LiveCompactMaxDriftMessages   *int
-	LiveCompactRailTokens         *int
-	LiveCompactMinFoldBytes       *int
-	LiveCompactMaxFoldBytes       *int
-	LiveCompactLargeBlockTokens   *int
-	LiveCompactPrefixGuard        *bool
-	LiveCompactPrefixUnsafeModels *[]string
-	LiveCompactColdFold           *bool
-	LiveCompactColdRailTokens     *int
-	LiveCompactCacheTTLSeconds    *int
-	LiveCompactNetSavingsTokens   *int
-	LiveCompactBatchInterval      *int
+	LiveCompactMode                   *string
+	LiveCompactKeepRounds             *int
+	LiveCompactKeepTailTokens         *int
+	LiveCompactMinBlockTokens         *int
+	LiveCompactMinBodyBytes           *int
+	LiveCompactMaxDriftMessages       *int
+	LiveCompactRailTokens             *int
+	LiveCompactMinFoldBytes           *int
+	LiveCompactMaxFoldBytes           *int
+	LiveCompactLargeBlockTokens       *int
+	LiveCompactPrefixGuard            *bool
+	LiveCompactPrefixUnsafeModels     *[]string
+	LiveCompactColdFold               *bool
+	LiveCompactColdRailTokens         *int
+	LiveCompactCacheTTLSeconds        *int
+	LiveCompactNetSavingsTokens       *int
+	LiveCompactBatchInterval          *int
+	LiveCompactWindowTokens           *int
+	LiveCompactFirstForward           *bool
+	LiveCompactFirstForwardMinBytes   *int
+	LiveCompactFirstForwardMinSavings *int
 }
 
 func loadStartupConfig(path string) (startupConfig, profile.Selection, *profile.Store, error) {

@@ -131,6 +131,10 @@ type Config struct {
 	// default (10). Large blocks and known-window emergency pressure bypass
 	// this interval; a cold cache lowers the trigger rail but stays on it.
 	BatchInterval int
+	// WindowTokens is an explicit context window for this configuration. Zero
+	// means unknown and lets the adapter's model table decide; a client-provided
+	// Request.WindowTokens takes precedence because it is scoped to one request.
+	WindowTokens int
 	// Harnesses adjusts the policy for one agent harness without changing the
 	// node-wide values. It exists because the harnesses differ in window size
 	// and in how eagerly they compact their own context; a Codex session can
@@ -174,6 +178,7 @@ type HarnessOverride struct {
 	CacheTTLSeconds        int
 	NetSavingsTokens       int
 	BatchInterval          int
+	WindowTokens           int
 	FirstForward           *bool
 	FirstForwardMinBytes   int
 	FirstForwardMinSavings int
@@ -217,6 +222,7 @@ func (c Config) ForHarness(name string) Config {
 	pick(&out.CacheTTLSeconds, override.CacheTTLSeconds)
 	pick(&out.NetSavingsTokens, override.NetSavingsTokens)
 	pick(&out.BatchInterval, override.BatchInterval)
+	pick(&out.WindowTokens, override.WindowTokens)
 	if override.ColdFold != nil {
 		out.ColdFold = override.ColdFold
 	}

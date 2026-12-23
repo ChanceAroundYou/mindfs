@@ -29,9 +29,11 @@ type scanMessage struct {
 	contentArray bool
 	contentTexts []fold.Span
 	calls        []scanCall
+	blocks       []fold.Block
 }
 
 type scanCall struct {
+	span      fold.Span
 	id        string
 	name      string
 	arguments fold.Span
@@ -66,10 +68,12 @@ func scanWireRequest(body []byte) (*scanRequest, error) {
 				if ms >= me || body[ms] != '{' {
 					// Unknown element shape: keep it in wire order as a skipped
 					// message, so tool results inside it cannot close a round.
-					req.messages = append(req.messages, scanMessage{})
+					req.messages = append(req.messages, scanMessage{
+						blocks: []fold.Block{{Span: fold.Span{Start: ms, End: me}, NonText: true}},
+					})
 					return nil
 				}
-				msg, err := scanMessagePayload(body, ms)
+				msg, err := scanMessagePayload(body, ms, me)
 				if err != nil {
 					return err
 				}
@@ -90,7 +94,8 @@ func scanWireRequest(body []byte) (*scanRequest, error) {
 	return req, nil
 }
 
-func scanMessagePayload(body []byte, open int) (scanMessage, error) {
+func scanMessagePayload(body []byte, open, end int) (scanMessage, error) {
+	_ = end
 	var msg scanMessage
 	err := fold.ScanEachMember(body, open, func(key []byte, vs, ve int) (bool, error) {
 		switch {
@@ -115,10 +120,14 @@ func scanMessagePayload(body []byte, open int) (scanMessage, error) {
 			case vs < ve && body[vs] == '"':
 				msg.content = fold.Span{Start: vs, End: ve}
 				msg.contentText = true
+				msg.blocks = append(msg.blocks, fold.Block{Span: msg.content})
 			case vs < ve && body[vs] == '[':
 				msg.contentArray = true
 				_ = fold.ScanEachElement(body, vs, func(bs, be int) error {
 					if bs >= be || body[bs] != '{' {
+						if bs < be {
+							msg.blocks = append(msg.blocks, fold.Block{Span: fold.Span{Start: bs, End: be}, NonText: true})
+						}
 						return nil
 					}
 					var typ string
@@ -136,11 +145,18 @@ func scanMessagePayload(body []byte, open int) (scanMessage, error) {
 						}
 						return false, nil
 					})
-					if err == nil && text.Valid() && (typ == "text" || typ == "input_text") {
+					if err == nil && text.Valid() && (typ == "text" || typ == "input_text" || typ == "output_text") {
 						msg.contentTexts = append(msg.contentTexts, text)
+						msg.blocks = append(msg.blocks, fold.Block{Span: text})
+					} else {
+						msg.blocks = append(msg.blocks, fold.Block{Span: fold.Span{Start: bs, End: be}, NonText: true})
 					}
 					return nil
 				})
+			case vs < ve && string(body[vs:ve]) == "null":
+				// No message content: assistant tool-call messages carry null.
+			case vs < ve:
+				msg.blocks = append(msg.blocks, fold.Block{Span: fold.Span{Start: vs, End: ve}, NonText: true})
 			}
 		case fold.MemberKeyIs(key, "tool_calls"):
 			if vs >= ve || body[vs] != '[' {
@@ -150,12 +166,21 @@ func scanMessagePayload(body []byte, open int) (scanMessage, error) {
 				if cs >= ce || body[cs] != '{' {
 					return nil
 				}
-				call, err := scanCallPayload(body, cs)
+				call, err := scanCallPayload(body, cs, ce)
 				if err != nil {
 					return err
 				}
 				if call.id != "" {
 					msg.calls = append(msg.calls, call)
+				}
+				if call.arguments.Valid() && body[call.arguments.Start] == '"' {
+					if _, err := fold.JSONStringAt(body, call.arguments.Start, call.arguments.End); err == nil {
+						msg.blocks = append(msg.blocks, fold.Block{Span: call.arguments})
+					} else if call.span.Valid() {
+						msg.blocks = append(msg.blocks, fold.Block{Span: call.span, NonText: true})
+					}
+				} else if call.span.Valid() {
+					msg.blocks = append(msg.blocks, fold.Block{Span: call.span, NonText: true})
 				}
 				return nil
 			}); err != nil {
@@ -167,8 +192,8 @@ func scanMessagePayload(body []byte, open int) (scanMessage, error) {
 	return msg, err
 }
 
-func scanCallPayload(body []byte, open int) (scanCall, error) {
-	var call scanCall
+func scanCallPayload(body []byte, open, end int) (scanCall, error) {
+	call := scanCall{span: fold.Span{Start: open, End: end}}
 	err := fold.ScanEachMember(body, open, func(key []byte, vs, ve int) (bool, error) {
 		switch {
 		case fold.MemberKeyIs(key, "id"):
@@ -230,6 +255,7 @@ func conversation(body []byte, req *scanRequest) *fold.Conversation {
 	byCall := make(map[string]callRef)
 
 	for _, msg := range req.messages {
+		conv.Blocks = append(conv.Blocks, msg.blocks...)
 		switch msg.role {
 		case roleAssistant:
 			if len(msg.calls) == 0 {
@@ -241,6 +267,7 @@ func conversation(body []byte, req *scanRequest) *fold.Conversation {
 					CallID:       call.id,
 					ToolName:     call.name,
 					InputSummary: summarizeArguments(body, call.arguments),
+					ToolInput:    fold.ParseToolInputArguments(body, call.arguments),
 				})
 				round.filled = append(round.filled, false)
 				round.pending++

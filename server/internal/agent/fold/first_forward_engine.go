@@ -1,6 +1,7 @@
 package fold
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,20 +11,21 @@ import (
 // separate from FoldedBytes/FoldedBlocks (historical folding) in the ledger row
 // so first-forward compaction and historical folding never blur together.
 type FirstForwardLedger struct {
-	Preview           bool                  `json:"preview,omitempty"`
-	Blocks            int                   `json:"blocks"`
-	NewBlocks         int                   `json:"new_blocks"`
-	ReusedBlocks      int                   `json:"reused_blocks"`
-	KeptBlocks        int                   `json:"kept_blocks"`
-	OriginalBytes     int                   `json:"original_bytes"`
-	FirstForwardBytes int                   `json:"first_forward_bytes"`
-	CompactedBytes    int                   `json:"compacted_bytes"`
-	ArchiveAttempts   int                   `json:"archive_attempts"`
-	ArchiveOK         int                   `json:"archive_ok"`
-	ArchiveFailures   int                   `json:"archive_failures"`
-	Categories        map[string]int        `json:"categories,omitempty"`
-	FallbackReasons   map[string]int        `json:"fallback_reasons,omitempty"`
-	ReadBacks         FirstForwardReadStats `json:"read_backs"`
+	Preview           bool                     `json:"preview,omitempty"`
+	Blocks            int                      `json:"blocks"`
+	NewBlocks         int                      `json:"new_blocks"`
+	ReusedBlocks      int                      `json:"reused_blocks"`
+	KeptBlocks        int                      `json:"kept_blocks"`
+	OriginalBytes     int                      `json:"original_bytes"`
+	FirstForwardBytes int                      `json:"first_forward_bytes"`
+	CompactedBytes    int                      `json:"compacted_bytes"`
+	ArchiveAttempts   int                      `json:"archive_attempts"`
+	ArchiveOK         int                      `json:"archive_ok"`
+	ArchiveFailures   int                      `json:"archive_failures"`
+	Categories        map[string]int           `json:"categories,omitempty"`
+	FallbackReasons   map[string]int           `json:"fallback_reasons,omitempty"`
+	ReadBacks         FirstForwardReadStats    `json:"read_backs"`
+	ToolReadSignals   []FirstForwardReadSignal `json:"tool_read_signals,omitempty"`
 }
 
 type firstForwardPending struct {
@@ -38,6 +40,7 @@ type firstForwardPassResult struct {
 	pending      []firstForwardPending
 	state        *FirstForwardState
 	keys         map[PointerCacheKey]struct{}
+	toolSignals  map[string]struct{}
 }
 
 func (p *firstForwardPassResult) commit() {
@@ -98,7 +101,11 @@ func (l *FirstForwardLedger) addKept(reason string) {
 // round on their first forward and reuses previously compacted representations
 // on every later request. It never touches historical folding policy.
 func (e *Engine) firstForwardPass(req Request, conv *Conversation, state *FirstForwardState, preview bool) firstForwardPassResult {
-	result := firstForwardPassResult{ledger: newFirstForwardLedger(preview), keys: make(map[PointerCacheKey]struct{})}
+	result := firstForwardPassResult{
+		ledger:      newFirstForwardLedger(preview),
+		keys:        make(map[PointerCacheKey]struct{}),
+		toolSignals: make(map[string]struct{}),
+	}
 	if !e.cfg.FirstForwardOn() {
 		return result
 	}
@@ -111,6 +118,15 @@ func (e *Engine) firstForwardPass(req Request, conv *Conversation, state *FirstF
 		}
 	}
 	result.state = state
+	owned := map[string]struct{}{}
+	for _, name := range state.ProtectedNames() {
+		owned[name] = struct{}{}
+	}
+	if req.Session != nil && req.Session.Commits != nil {
+		for _, name := range req.Session.Commits.ProtectedNames() {
+			owned[name] = struct{}{}
+		}
+	}
 	restoring := state.RestoredCount() > 0
 	newest := -1
 	for index := len(conv.Rounds) - 1; index >= 0; index-- {
@@ -133,6 +149,46 @@ func (e *Engine) firstForwardPass(req Request, conv *Conversation, state *FirstF
 				variant = PointerVariantFailed
 			}
 			key := NewPointerCacheKeyVariant(resultItem.ToolName, resultItem.InputSummary, variant, req.Body[part.Start:part.End])
+			// A pointer already rendered into an older round is stable: never
+			// re-classify it as a fresh read-back or full request.
+			if partLooksFolded(req.Body, part) {
+				continue
+			}
+			// A new read-back tool result (Read/shell/HTTP endpoint) against an
+			// archive owned by this session is the explicit full/range request;
+			// it takes priority over any old pointer and stays verbatim in the
+			// forwarded request.
+			if signal, matched := e.archiveReadbackSignal(req, owned, resultItem); matched {
+				signalKey := readSignalKey(signal.Archive, signal.Offset, signal.Limit)
+				fresh := false
+				if preview {
+					_, localSeen := result.toolSignals[signalKey]
+					fresh = !localSeen && !state.HasToolReadbackSignal(signal)
+				} else {
+					fresh = state.NoteToolReadbackSignal(signal)
+				}
+				if fresh {
+					result.toolSignals[signalKey] = struct{}{}
+					result.ledger.ToolReadSignals = append(result.ledger.ToolReadSignals, signal)
+				}
+				if !preview {
+					state.Keep(key, FirstForwardPreserveReadback)
+				}
+				result.ledger.addKept(FirstForwardPreserveReadback)
+				result.keys[key] = struct{}{}
+				continue
+			}
+			// An explicit user full-content request in the newest round must
+			// send the fresh result verbatim instead of reusing an old pointer;
+			// older rounds keep their existing pointers unchanged.
+			if roundIndex == newest && UserRequestsFullContent(conv.LastUserText) {
+				if !preview {
+					state.Keep(key, FirstForwardPreserveUser)
+				}
+				result.ledger.addKept(FirstForwardPreserveUser)
+				result.keys[key] = struct{}{}
+				continue
+			}
 			if entry, ok := state.Lookup(key); ok {
 				applied, entryOut, reason := e.reuseFirstForwardEntry(req, state, key, resultItem, part, entry, preview, result.ledger)
 				if applied {
@@ -192,6 +248,12 @@ func (e *Engine) firstForwardPass(req Request, conv *Conversation, state *FirstF
 				continue
 			}
 			decision := ClassifyFirstForward(text, conv.LastUserText, resultItem.ToolName, resultItem.InputSummary)
+			if decision.Safe && failureOutputNeedsFull(text, resultItem.Failed || resultItem.ErrorText) {
+				decision.Safe = false
+				decision.Preserve = FirstForwardPreserveError
+				decision.Reason = FirstForwardPreserveError
+				decision.Category = ""
+			}
 			if !decision.Safe {
 				reason := decision.Reason
 				if reason == "" {
@@ -223,6 +285,14 @@ func (e *Engine) firstForwardPass(req Request, conv *Conversation, state *FirstF
 }
 
 func partWidth(part Span) int { return part.End - part.Start }
+
+func partLooksFolded(body []byte, part Span) bool {
+	if !part.Valid() || part.Start < 0 || part.End > len(body) {
+		return false
+	}
+	trimmed := bytes.TrimLeft(body[part.Start:part.End], " \t\r\n\"")
+	return bytes.HasPrefix(trimmed, []byte(PointerMarker))
+}
 
 func (e *Engine) firstForwardText(body []byte, item Result, part Span) (string, bool) {
 	single := item
