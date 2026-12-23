@@ -358,7 +358,7 @@ func TestTaskPendingAskAnswerApprovalNative(t *testing.T) {
 		want  kanban.PendingAskStatus
 		calls int
 	}{
-		{"success", kanban.PendingAskStatusExecuted, 1}, {"lost", kanban.PendingAskStatusExecutionUnknown, 1}, {"stale", kanban.PendingAskStatusFailed, 0},
+		{"proxied", kanban.PendingAskStatusExecuted, 1}, {"success", kanban.PendingAskStatusExecuted, 1}, {"lost", kanban.PendingAskStatusExecutionUnknown, 1}, {"stale", kanban.PendingAskStatusFailed, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newPendingAskAnswerFixture(t)
@@ -386,8 +386,13 @@ func TestTaskPendingAskAnswerApprovalNative(t *testing.T) {
 			if _, err := f.lifecycle.CreateTaskApprovalWithID(ctx, in, "native", &expires); err != nil {
 				t.Fatal(err)
 			}
+			var headers map[string]string
+			if tc.name == "proxied" {
+				f.httpHandler.ApprovalPrimaryURL = "https://home.example.org/mindfs"
+				headers = map[string]string{"Origin": "https://home.example.org", "Sec-Fetch-Site": ""}
+			}
 			for _, want := range []int{200, 409} {
-				code, body := postPendingAskAnswer(t, f.handler, f.taskID, "native", `{"root_id":"root-1","action":"approve"}`, nil)
+				code, body := postPendingAskAnswer(t, f.handler, f.taskID, "native", `{"root_id":"root-1","action":"approve"}`, headers)
 				if code != want {
 					t.Fatalf("status %d: %v", code, body)
 				}

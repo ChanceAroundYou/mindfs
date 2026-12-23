@@ -100,7 +100,8 @@ func (h *HTTPHandler) approvalBrowserOriginAllowed(r *http.Request) bool {
 		return true
 	}
 	site := r.Header.Get("Sec-Fetch-Site")
-	if site != "same-site" && site != "same-origin" {
+	// Some proxies omit Fetch Metadata. Still require the exact configured HTTPS origin.
+	if site != "" && site != "same-site" && site != "same-origin" {
 		return false
 	}
 	primary, err := url.Parse(h.ApprovalPrimaryURL)
