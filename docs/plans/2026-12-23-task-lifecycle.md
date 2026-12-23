@@ -1,7 +1,32 @@
-# 普通任务生命周期执行计划｜2026-12-23
+# Project Router 与 Meta-Harness 实施计划｜2026-12-23
 
-> Scope IDs: G-WTQ（沿用原主计划已登记的同一定制组）
-> 状态：Active · 暂停执行。下列架构与步骤待按项目级 Router 和统一执行模型重新评估。
+> Scope IDs: G-WTQ。Active · 设计收敛，待实施授权。唯一产品依据：[设计基线](../project-router.md)。以下 P0–P8 替代旧派发顺序。R20、全局智能协调、生产迁移与部署不在本轮。
+
+**目标：** 先跑通一个项目跨节点对话、委派、纠偏、等待和交付，再扩展到长期项目管理。复用 Go、SQLite、现有 Runflow 和 React 工作台，不引入第二套执行引擎。
+
+## 实施顺序与通过条件
+
+路径简写：K = `server/internal/kanban`，A = `server/internal/api`。每步先用隔离夹具复现，再改实现，重跑原输入及改动包全套。下列是目标断言，不是已通过的结果。每步独立提交，迁移由一条线串行接入，未通过不得切换实际调度入口。
+
+- [ ] **P0 隔离与基线（旧 T0）。** 对比实施时的 main 与本分支，逐项核对暂停的权限、消息、迁移改动，不直接整批合入。用独立 HOME、XDG、临时库、回环端口、假时钟与假 Harness，禁止生产凭据、线上探针和付费调用。先复核 `e2e/test_lifecycle_isolation.py`、`TestLCIsolation`，再复跑四项 `TestLCBaseline`。拆分 `lcFlipToTarget`，只在对应修复时翻转各自断言。恢复跨包编译、权限映射、迁移计数和定制锚点检查。
+- [ ] **P1 项目身份与管理权（T1、T10；R01、R02、R06、R08）。** 从 K/workflow_store.go 的 scope、现有根映射和迁移演练出发，先在副本建立稳定项目关联，再让 Router 和模板共用。保留原 Task、会话、运行快照和来源。统一 agentgw、A、CLI、MCP、远端转发验权。验收同名异项目隔离、跨节点同项目唯一负责人、重复迁移零增量、归属不明不扩权、普通会话接管不产生第二负责人；保留旧绑定供回退核对。
+- [ ] **P2 项目对话最小闭环（P1 后；A）。** K/router_types.go 已声明项目范围，但 router_service.go、router_turn_message.go 仍按 Task 查会话。改为按项目定位负责人、按讨论范围取上下文；旧 Task 线程只作历史来源，切换前核实积压消息与在途写者，不允许新旧调度并跑。改 K/router_prompt.md、A/router_runtime.go 和 K/router_tools.go：分开当轮原文、引用与事件，技术重开不重复业务开场，动作与自然语言答复可共存，显式回复不重复展示。补受控只读入口，生产工作交给现有内置单节点。用 #228 合成回放：用户纠偏夹在两次超时和重投之间，原文可见、未处理指示保留、已合并不再派合并，删除仍需审批。
+- [ ] **P3 投递与控制（P2 后；T2–T4；R03、R04、R11、R12）。** 复用 K/message_queue.go、router_instruction_recovery.go 和 activity_route_send_interrupt.go。保存请求后核实最新约束、目标代次和回合，再限时中断、确认、投递。改 A/http_session_message.go、http_local_agent_escalate.go：按逻辑身份路由而非解除任务隔离，普通消息不强制 yield。验证同文新请求保留、重放不重复打断、结算后零误中断、重启零过期派发、跨任务 Worker 和反向打断被拒、取消后迟到回调不复活，终态管理不开工。
+- [ ] **P4 持久等待与交接（P3 后；T5、T6；C、R13–R15）。** 扩展 K/router_event_lifecycle.go 预约和事件恢复，技术等待不走 NodePark 用户问题。修正 K/service_turn_settled.go 等预算跳过路径：无效事件可丢弃，有效责任延后可找回。登记时核对已发生变化，处理后核对接续证据；无变化不调用模型。将 A/usecase/session_switch_hint.go 的可选提示改为自动增量交接，session_runtime_ctx.go、CLI、MCP、内置 Skill 同步能力。模拟三作业任一完成、断网、换 Run、用户插话、通知入队后崩溃；其余观察仍有效。长对话往返切换只说「继续」，旧禁令、附件缺失、未提交文件、待回复消息均正确处理，旧写者不可继续，无重复计算。
+- [ ] **P5 验收与归档（P3、P4 后；T7–T9；R16–R19）。** 修改 K/service_completion.go 与 workflow_completion_guards.go，复用证据而非固定补做。核对 service_archive.go、service_state_moves.go、workflow_executor.go 三处 maybeAutoFinishWorktree 调用，消除仅凭终态或归档触发的代码操作。翻转假待办和未合并重复阻塞基线；必要训练未结束仍不能完成。验收批量部分失败独立恢复、专属会话来源可追踪、共享会话和手动归档不受影响。
+- [ ] **P6 模板与动态执行（P1 后可准备，接入依赖 P3；T10–T13；R05–R10）。** 保留 K/activity_service_dispatch.go 单节点路径，改 workflow_publish.go、workflow_store_sync.go 和 controlsync/domain_workflows.go。验收自动优先续接、禁用不扩图、指定不偷换；同一运行调整不改模板，复用不携带现场隐私；项目保存免全局审批、全局审批绑定内容、离线冲突保留双方、旧删除不复活。
+- [ ] **P7 工作台与资源（P2 后可做界面，接入依赖 P4–P6；B、E、T14）。** 基于 web/src/app/useWorkspaceBoard.ts、useTaskBoard.ts、useTaskComposer.ts 共享项目消息、Task 和成果，仅增 Goal、Stage。验证首次加载、浏览不调用模型、聚焦与退出、分屏和移动端草稿。用冰晶研究合成数据验证任务全部成功但阶段目标未达、负面结果有效、改道保留基线和证据。调度端模拟两项目争同一 GPU、同一工作区和独占计时：不能重复授予，释放后再派，保留交互；不设 Worker 数量上限。额度耗尽不自动换 Harness、降级或付费；用户切 Router、Router 切 Worker。
+- [ ] **P8 贯通验收（全部完成后；D、T15）。** 虚拟时钟从睡前到次晨：阶段切换、局部缺授权、独立工作继续、训练失联后恢复、额度恢复、资源释放补派、途中改向。分别验证八点汇报仍继续与八点截止不再推进，已有外部作业不被误杀。查总览能追到原始证据，每项有效委托均可定位负责人和下一步；无重复开工、越权、无变化模型巡视或失管。真实 Harness 主动调用能力需另获授权验证，模拟通过不等于真实通过。
+
+## 验证与交付
+
+逐步运行 `go test -count=1 ./server/internal/kanban -run '^TestLC' -v` 和对应包测试；集成运行 `go test -count=1 ./server/internal/{agentgw,api,controlsync,kanban} ./cli/cmd`、`npm --prefix web test`、隔离实例的 `.venv/bin/python -m pytest -q e2e/test_lifecycle_isolation.py e2e/test_kanban_archive.py` 及新增场景。核对实际用例数、事件与副作用次数。变更工具面同步两份 surface golden、文档与定制清单，提交后跑 `make check-upstream`。逐项核销旧 §18–19、§23–24 和下方 T0–T15 的验收覆盖，更新源码引用后再归档旧计划。回退先封调度并核对在途副作用，不重放旧指令，不回滚用户成果。
+
+---
+
+## 历史附录：原 T0–T15 复现与测试线索
+
+以下全文保留旧编号、命令和当时的执行记录，供代码引用。旧分工、步骤、接口设想及审批口径不再作为实施指令。
 
 **Goal:** 普通会话都能接管授权范围内的任务。执行错误优先在原会话纠正，完成只看约定交付，归档不会触发代码操作。
 
