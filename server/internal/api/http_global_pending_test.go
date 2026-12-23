@@ -9,13 +9,18 @@ import (
 	"testing"
 )
 
-func TestApprovalRequiresBrowser(t *testing.T) {
+func TestApprovalNoLongerRequiresBrowser(t *testing.T) {
 	f := newPendingAskAnswerFixture(t)
-	for _, headers := range []map[string]string{{localHeaderName: localHeaderValue}, {"Origin": "https://other.invalid"}, {"Sec-Fetch-Site": "cross-site"}} {
+	for _, headers := range []map[string]string{
+		{localHeaderName: localHeaderValue},
+		{callerTokenHeaderName: "agent-token"},
+		{"Origin": "https://other.invalid"},
+		{"Sec-Fetch-Site": "cross-site"},
+	} {
 		ask := f.createApprovalAsk(t, "acct-1")
 		code, _ := postPendingAskAnswer(t, f.handler, f.taskID, ask.ID, `{"root_id":"root-1","action":"reject"}`, headers)
-		if code != 403 {
-			t.Errorf("got %d, want 403", code)
+		if code != 200 {
+			t.Errorf("headers=%v got %d, want 200", headers, code)
 		}
 	}
 }
@@ -89,17 +94,18 @@ func TestGlobalPendingTaskQuestion(t *testing.T) {
 		t.Fatalf("%d %s", rec.Code, body)
 	}
 }
-func TestPendingApprovalControllerOrigin(t *testing.T) {
+func TestPendingApprovalNoLongerChecksBrowserOrigin(t *testing.T) {
 	f := newPendingAskAnswerFixture(t)
 	f.httpHandler.ApprovalPrimaryURL = "https://home.example.org/mindfs"
-	for _, tt := range []struct {
-		origin string
-		want   int
-	}{{"https://other.example.org", 403}, {"https://home.example.org:8888", 403}, {"https://home.example.org", 200}} {
+	for _, origin := range []string{"", "https://other.example.org", "https://home.example.org:8888"} {
 		a := f.createApprovalAsk(t, "acct-1")
-		code, body := postPendingAskAnswer(t, f.handler, f.taskID, a.ID, `{"root_id":"root-1","action":"reject"}`, map[string]string{"Origin": tt.origin, "Sec-Fetch-Site": "same-site"})
-		if code != tt.want {
-			t.Errorf("%s: %d %v", tt.origin, code, body)
+		headers := map[string]string{"Sec-Fetch-Site": "cross-site"}
+		if origin != "" {
+			headers["Origin"] = origin
+		}
+		code, body := postPendingAskAnswer(t, f.handler, f.taskID, a.ID, `{"root_id":"root-1","action":"reject"}`, headers)
+		if code != 200 {
+			t.Errorf("%s: %d %v", origin, code, body)
 		}
 	}
 }

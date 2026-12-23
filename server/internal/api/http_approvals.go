@@ -2,31 +2,12 @@ package api
 
 import (
 	"errors"
+	"net/http"
+	"strings"
+
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/kanban"
-	"net/http"
-	"net/url"
-	"strings"
 )
-
-// browserToolSurfaceDenied 是 decide 的工具面门禁（§3.2）：带 caller token 或
-// 本地 CLI 写头视为工具面调用，拒绝并写 403（防 agent 自批）。返回 true 表示已写响应。
-// G-ZK 批次 6 删除 local CLI token 后，X-MindFS-Local 写头成为 CLI 工具面判据。
-func (h *HTTPHandler) browserToolSurfaceDenied(w http.ResponseWriter, r *http.Request) bool {
-	if strings.TrimSpace(r.Header.Get(callerTokenHeaderName)) != "" ||
-		strings.TrimSpace(r.Header.Get(localHeaderName)) == localHeaderValue {
-		writeApprovalForbidden(w)
-		return true
-	}
-	return false
-}
-
-func writeApprovalForbidden(w http.ResponseWriter) {
-	respondJSON(w, http.StatusForbidden, map[string]any{
-		"error": "self_approval_forbidden",
-		"code":  "self_approval_forbidden",
-	})
-}
 
 // approvalUserID 返回当前运行期账户。
 func (h *HTTPHandler) approvalUserID() string {
@@ -93,17 +74,4 @@ func respondPendingAskApprovalError(w http.ResponseWriter, err error) {
 	default:
 		respondApprovalError(w, err)
 	}
-}
-
-func (h *HTTPHandler) approvalBrowserOriginAllowed(r *http.Request) bool {
-	if transferBrowserOriginAllowed(r) {
-		return true
-	}
-	site := r.Header.Get("Sec-Fetch-Site")
-	// Some proxies omit Fetch Metadata. Still require the exact configured HTTPS origin.
-	if site != "" && site != "same-site" && site != "same-origin" {
-		return false
-	}
-	primary, err := url.Parse(h.ApprovalPrimaryURL)
-	return err == nil && primary.Scheme == "https" && primary.Host != "" && primary.User == nil && strings.EqualFold(r.Header.Get("Origin"), "https://"+primary.Host)
 }

@@ -121,17 +121,14 @@ func postPendingAskAnswer(t *testing.T, h http.Handler, taskID, askID, body stri
 	return rec.Code, payload
 }
 
-func TestTaskPendingAskAnswerRejectsCallerToken(t *testing.T) {
+func TestTaskPendingAskAnswerAcceptsCallerToken(t *testing.T) {
 	f := newPendingAskAnswerFixture(t)
-	question := f.createQuestionAsk(t, kanban.PendingAskSourceSession, "sess-1", "tool-1")
 	approval := f.createApprovalAsk(t, "acct-1")
-	for _, ask := range []kanban.PendingAsk{question, approval} {
-		code, _ := postPendingAskAnswer(t, f.handler, f.taskID, ask.ID,
-			`{"root_id":"`+f.root.ID+`","action":"answer","answers":{"q_0":"yes"}}`,
-			map[string]string{callerTokenHeaderName: "agent-token"})
-		if code != http.StatusForbidden {
-			t.Fatalf("caller token status=%d want 403 (ask %s)", code, ask.ID)
-		}
+	code, body := postPendingAskAnswer(t, f.handler, f.taskID, approval.ID,
+		`{"root_id":"`+f.root.ID+`","action":"reject"}`,
+		map[string]string{callerTokenHeaderName: "agent-token"})
+	if code != http.StatusOK {
+		t.Fatalf("caller token status=%d body=%v want 200", code, body)
 	}
 }
 
