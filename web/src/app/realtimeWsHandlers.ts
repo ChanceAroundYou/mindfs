@@ -1,21 +1,11 @@
-import type { Dispatch, RefObject, SetStateAction } from "react";
-import type { I18nContextValue } from "../i18n";
-import type { GitHubImportState, ProjectAddMode } from "../shared/projectAddTypes";
-import type { FileEntry } from "../services/prefs/directorySort";
-import type { FilePayload } from "../services/file";
-import type { GitDiffPayload, GitStatusPayload } from "../services/git";
-import type { QueuedUserMessage, RelatedFile, RelatedWorktree, Session, TokenUsage } from "../services/session";
+import type { Session } from "../services/session";
 import type { UpdateState } from "../services/update";
 import { unreadCompletedAdd, unreadKey } from "../shared/unreadCompleted";
-import type { ManagedRootPayload } from "./appMisc";
-import type { Exchange, MultiProjectSessionGroup, PendingSend, SessionItem, SessionQueueItem, SlashCommandResult, WSStatus } from "./appSession";
+import type { Exchange, SessionQueueItem } from "./appSession";
 import { dropTransientExchanges, isSamePendingEcho, sessionService } from "../services/session";
 import { reportError } from "../services/net/error";
 import { applyNodesFromServer, syncNodesFromServer } from "../services/net/nodeRegistry";
-import { mapManagedRootsToEntries, normalizeUpdateState } from "./appMisc";
-import { rootNodeKey } from "./appPath";
-import { normalizeMode } from "./appSession";
-import { normalizeFastService } from "./appTask";
+import { normalizeUpdateState } from "./appMisc";
 import type { RealtimeEventsContext } from "./useRealtimeEventsContext";
 import { createSessionMetaHandlers } from "./realtimeWsSessionMeta";
 import { handleSessionUserMessage } from "./realtimeWsUserMessage";
@@ -26,13 +16,7 @@ import { recoverOrphanedDrafts } from "./pendingDraftRecovery";
 import { applyTurnCompletion } from "./applyTurnCompletion";
 import { learnNodeIdentitiesOnce } from "./nodeIdentitySync";
 
-/**
- * `useRealtimeEvents` 内部、wsHandlers 闭包要用的 9 个局部函数。
- *
- * 它们都关闭在 hook 的 state / ref / ctx 上，没法独立成模块；但 wsHandlers 那张
- * 957 行的表本身可以整体搬走 —— 只要把这 9 个名字当参数传进来。类型全部由 tsc
- * 从 hook 里的声明反推（见 app-tsx-split-lessons-and-next-plan.md 的工具链）。
- */
+/** useRealtimeEvents 提供的回放、流式消息与文件变更处理函数。 */
 export type RealtimeWsHandlersLocal = {
   reloadSessionForReplay: (rootID: string, sessionKey: string) => Promise<void>;
   getReplayTargetsForRoot: (rootID: string) => string[];

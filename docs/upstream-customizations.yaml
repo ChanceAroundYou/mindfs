@@ -3716,6 +3716,7 @@ groups:
       - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/app/realtimeWsTaskHandlers.ts:export function createRealtimeWsTaskHandlers
+      - web/src/app/realtimeWsHandlers.ts:...createRealtimeWsTaskHandlers(ctx),
       - web/tests/realtime-ws-task-handlers-split.test.mjs:websocket handler factory stays below the frontend hard line
 
   - id: G-DR
