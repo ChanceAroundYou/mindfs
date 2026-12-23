@@ -113,8 +113,8 @@ unlink ../mindfs-merge-X/web/node_modules  # 先摘软链，避免 remove 时误
 git worktree remove ../mindfs-merge-X
 git branch -D local-main merge-X           # 清理临时分支（回滚锚点是 backup/main-pre-X）
 make install  # 覆盖 ~/.local/bin/mindfs + ~/.local/share/mindfs/web
-# 本机由用户执行；本机是 system 单元，Agent 不得代为重启（见 AGENTS.md）
-sudo systemctl restart mindfs
+# 用户在独立终端确认用户级已接管后执行。若仍由系统级运行，先按 docs/node-roles.md 迁移并跳过本次重启。
+systemctl --user restart mindfs
 # 手测 5 项：⋮→空闲释放 72h / 星徽幻影冷抽屉 3 灰条 / 新项目 ~/.mindfs 切换 / 关联文件 +lines / 重连不丢 seq
 git push origin main  # 普通 push，双 parent 可 revert -m 1 <M>
 ```

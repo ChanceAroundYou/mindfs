@@ -19,7 +19,7 @@
 
 | 代号 | 实际是 | 主机名 / 节点名 | 角色 | 单元 | 监听 | 重启 |
 |---|---|---|---|---|---|---|
-| **本机** | Proxmox VM Ubuntu 26.04 | `home.xiaokubao.space` (192.168.1.6) / `home` | `controller` | system `/etc/systemd/system/mindfs.service` | `127.0.0.1:7331` | `sudo systemctl restart mindfs`，**仅用户执行** |
+| **本机** | Proxmox VM Ubuntu 26.04 | `home.xiaokubao.space` (192.168.1.6) / `home` | `controller` | 迁移后为 user `~/.config/systemd/user/mindfs.service` | `127.0.0.1:7331` | 迁移后用 `systemctl --user restart mindfs` |
 | **pc-wsl** | WSL Ubuntu 24.04 | `pc.xiaokubao.space` / `pc-wsl` | `worker` | user `~/.config/systemd/user/mindfs.service` | `127.0.0.1:7331` | `ssh pc-wsl 'systemctl --user restart mindfs'`，Agent 可执行 |
 | **fn** | fnOS | `fn.xiaokubao.space` / `fn` | `worker` | user `~/.config/systemd/user/mindfs.service` | `0.0.0.0:7331` | `ssh fn 'systemctl --user restart mindfs'`，Agent 可执行 |
 | **pc** | 同台物理 PC 的 Windows 边控端 | `ssh pc` → 宿主 `小哭包` / `pc`（旧直连前缀 `/mindfs-win`） | `edge` | 计划任务 `\mindfs`（S4U + Boot/Logon 触发，Session 0） | `config.addr`（`0.0.0.0:7332`） | `schtasks /end` → 停 Session 1 同名 `mindfs.exe` → `schtasks /run`；完整序列见 `scripts/deploy-win.sh` |
@@ -75,7 +75,9 @@ pc 与 hasee 是边控端，不是 worker：控制面请求经配对通道到主
 ## 运维要点（未改硬边界）
 
 - 回环身份控制台在 `http://127.0.0.1:<port>/local/`；带部署前缀的构建（生产四端都是 `/mindfs`）是 `http://127.0.0.1:<port>/<prefix>/local/`。worker 也提供，与静态 UI 无关。
-- 本机重启仍**只由用户执行**：`sudo systemctl restart mindfs`。WSL / fn 的 user 单元与 pc / hasee 的计划任务可由 Agent 重启。
+- 主控先分别运行 `systemctl show mindfs -p ActiveState,UnitFileState,MainPID` 和 `systemctl --user show mindfs -p ActiveState,UnitFileState,MainPID`。用户级应为 active/enabled，系统级应为 inactive/disabled。用 `ss -lntp 'sport = :7331'` 核对监听 PID 与用户级 MainPID 一致。仅 linked 表示还没有完成迁移。
+- 若仍由系统级 `/etc/systemd/system/mindfs.service` 运行，首次迁移由用户在仓库根目录的独立终端运行 `bash scripts/controller-service.sh migrate`。迁移会中断托管会话，等待端口接管最多 240 秒，失败时尝试恢复系统服务。不要同时启动两个单元。
+- 迁移后从独立终端重启用 `systemctl --user restart mindfs`。正常部署会在末尾独立重启并核验，查看 `journalctl --user -u mindfs-deploy-restart.service`。如需保留当前会话，使用 `--no-restart`。
 - WSL 与 fn 没有源码库，永远别在 worker 上编译；唯一分发路径是 `bash scripts/deploy-all.sh`，不推 `web/dist`。
 - 本机是否真的跑着新二进制：`/proc/$(pgrep -x mindfs)/exe` 与 `~/.local/bin/mindfs` 同 inode，且 `/mindfs/api/app/update` 的 `current_version` 一致。
 - 更新源有两条上游：GitHub release（缺省）与内网镜像（`make mirror TAG=<版本>`，home 的 nginx 经 `/mindfs/mirror/` 只读暴露）。节点侧靠 `update.release_base` / `update.raw_base` 选上游，`release_base` 必须带 `/rel`；同一条 Ed25519 签名链路，换源不降安全性。当前指针与「哪些节点已切过去」见 [`mirror-update-source.md`](mirror-update-source.md)。

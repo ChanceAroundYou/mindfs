@@ -2197,7 +2197,7 @@ groups:
       - AGENTS.md:## 入口约定
       - docs/agent/rules/README.md:执行方式
       - docs/plans/README.md:目录即真值
-      - .claude/skills/upstream-merge/SKILL.md:sudo systemctl restart mindfs
+      - .claude/skills/upstream-merge/SKILL.md:systemctl --user restart mindfs
 
   - id: G-BN
     title: 多 agent 会话按指定 Claude binding repoint

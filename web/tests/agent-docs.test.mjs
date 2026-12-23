@@ -68,8 +68,11 @@ test("AGENTS.md is the sole agent entrypoint and keeps only the small shared rul
   // AGENTS.md 自动发现时再加，并连同它的点名文件一起钉。
   assert.ok(read(".claude/rules/README.md").includes("docs/agent/rules/"));
   const claudeSkill = read(".claude/skills/upstream-merge/SKILL.md");
-  assert.ok(claudeSkill.includes("sudo systemctl restart mindfs"));
-  assert.ok(!claudeSkill.includes("systemctl --user restart mindfs.service"));
+  for (const doc of [instructions, read("docs/node-roles.md"), read(".claude/skills/ship/SKILL.md"), claudeSkill]) {
+    assert.ok(doc.includes("systemctl --user restart mindfs"));
+    assert.ok(!doc.includes("sudo systemctl restart mindfs"));
+  }
+  assert.ok(read("docs/node-roles.md").includes("controller-service.sh migrate"));
   assert.ok(!claudeSkill.includes("export PATH="));
 });
 

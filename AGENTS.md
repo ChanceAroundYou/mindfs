@@ -16,7 +16,7 @@ Go 后端 + React/TS 前端，Web 静态资源由后端 HTTP 服务。本文件�
 - **本机不叫 PC**。「PC」= WSL 所在的物理机：`ssh pc` 进宿主，`ssh pc-wsl` 进 WSL。
 - **pc / hasee 是边控端（`role=edge`），不是 worker**；Windows 上没有源码库。
 - **WSL 与 fn 没有源码库**，永远别在 worker 上编译；唯一分发路径 `bash scripts/deploy-all.sh`，不推 `web/dist`。
-- **本机 `sudo systemctl restart mindfs` 仅用户执行**（会杀所有 claude 子进程）；WSL / fn 的 user 单元 Agent 可直接重启。编译与安装由 Agent 执行。
+- 主控先核对服务归属。系统级重启仅用户执行，迁移后用 `systemctl --user restart mindfs`。重启会中断托管会话，授权后按节点文档操作。WSL / fn 为用户服务。
 - 「装上了」≠「在跑」：`deploy-win.sh` 取不到 PID 就明写未确认；Linux 侧核对 `/proc/$(pgrep -x mindfs)/exe`，pc 用 `ssh pc "netstat -ano | findstr :7332"`。
 
 ## 构建

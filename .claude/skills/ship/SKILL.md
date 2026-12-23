@@ -19,7 +19,7 @@ bash scripts/deploy-all.sh --no-restart     # 只推产物+安装，不重启 wo
 
 1. **门禁不过不推**：`go test` / `tsc --noEmit` / `web npm test` 三项全绿才允许 push。脚本已内置，不要 `--skip`。
    前端测试统一由 Vitest 执行；`npm test` 覆盖 `.test.ts` 与 `.test.mjs`，源码契约用共享逻辑路径读取器。
-2. **本机 restart 只能用户做**。本机是 **system** 单元（`/etc/systemd/system/mindfs.service`），`sudo systemctl restart mindfs` 会杀掉所有托管的 claude 子进程 —— **Agent 不得代劳**。脚本只装好二进制，最后把命令打出来给用户。
+2. **主控按实际服务归属处理**。系统级仍在运行时只安装，由用户在独立终端执行 `bash scripts/controller-service.sh migrate`。用户级接管后，默认部署会中断托管会话，先确认已获停服授权。要保留会话用 `--no-restart`。
 3. **worker 侧可以直接重启**。`ssh pc-wsl 'systemctl --user restart mindfs'` 与 `ssh fn 'systemctl --user restart mindfs'` 都是 user 单元，Agent 可直接执行。
 4. **WSL 与 fn 都没有源码库，永远别在 worker 上编译**。WSL 的 `~/projects/mindfs` 只剩 `.mindfs/` 数据目录；两个 worker 都只接收本机构建好的产物。去 worker 上 `make build` / `git pull` = 走错路了。
 5. **不在 main 上不部署**。脚本会直接拒绝 —— 先走 `/worktree-finish` 合回 main。
@@ -38,6 +38,7 @@ bash scripts/deploy-all.sh --no-restart     # 只推产物+安装，不重启 wo
 | 4 | 本机 `make build && make install` | ✓ |
 | 5 | `tar` 打包产物 → `ssh pc-wsl`、`ssh fn` 解包 → `install` → （默认）重启 → 回报版本号；交叉编译 Windows 二进制 → `scripts/deploy-win.sh` 装到 pc 与 hasee（`schtasks /end` → 换二进制 → `schtasks /run`） | ✓ 版本号不一致直接停（任一台 Windows 失败也 `die`） |
 | 6 | 核对本机 `/` 引用的 bundle 就是刚装进去的那版 | 只警告不中断 |
+| 7 | `scripts/controller-service.sh` 检查服务归属，迁移后通过独立用户单元重启并核验 | 查 `journalctl --user -u mindfs-deploy-restart.service` |
 
 **第 5 步推的是什么**：`mindfs` 二进制 + `agents.json` —— `make install` 装的东西里**去掉 `web/dist`**（worker 不服务静态资源）。打一条 tar 流走 ssh，分别落在 worker 的 `~/.mindfs-deploy/` 暂存目录，装完即删。
 
@@ -47,7 +48,7 @@ bash scripts/deploy-all.sh --no-restart     # 只推产物+安装，不重启 wo
 
 | 代号 | 实际是 | 单元 | 监听 | 源码库 | 脚本怎么处理 |
 |---|---|---|---|---|---|
-| **本机** | Proxmox VM，Ubuntu 26.04 | **system** | `127.0.0.1:7331` | 有（`~/projects/mindfs`） | 编译安装，**不重启**（留给用户） |
+| **本机** | Proxmox VM，Ubuntu 26.04 | 迁移后 user | `127.0.0.1:7331` | 有（`~/projects/mindfs`） | 先按 docs/node-roles.md 核对服务归属 |
 | **pc-wsl** | PC 上的 WSL，Ubuntu 24.04 | **user** | `127.0.0.1:7331` | **无** | 收产物 + 安装 + 直接重启 |
 | **fn** | fnOS，`fn.xiaokubao.space` | **user** | `0.0.0.0:7331` | **无** | 收产物 + 安装 + 直接重启 |
 | **pc** | 同台物理 PC 上的 Windows 边控端（`ssh pc` → 宿主 `小哭包`；旧配置写 `role=control` + `control_sync.role=edge`，启动时归一） | **无 systemd**（计划任务 `\mindfs`，登录类型 S4U → Session 0） | `config.addr`（`0.0.0.0:7332`；2026-12-13 前任务里还硬编码 `--addr 0.0.0.0:7332`，已提权重注册清掉） | **无** | `scripts/deploy-win.sh <V> pc`：换二进制 + web + 辅助脚本 + `schtasks /run`；轮询 **PID + health** 并回报，取不到写「未确认在跑」（见铁律 7） |
@@ -62,7 +63,7 @@ ssh 别名是 `pc-wsl`（→ `pc.xiaokubao.space`，user `nnb`）、`fn`（→ `
 - 本机、两个 worker（pc-wsl / fn）与两台边控端（pc / hasee）的版本号（**必须逐字相同**；脚本已经把不一致当失败处理）
 - **pc 与 hasee 要各自说清**：逐台引用脚本回报的 **PID 与 health**（那是唯一有效证据）。脚本打「未确认在跑」时照原样转述，别美化成「已重启」；要自己确认就 `ssh pc "netstat -ano | findstr :7332"`。脚本还会在计划任务仍带 `--addr` 时告警 —— 那说明端口迁移没做，别当成已完成
 - 门禁三项的实际结果（web 报告 Vitest 测试通过与跳过数）
-- 本机那条待用户执行的 `sudo systemctl restart mindfs`
+- 主控实际服务归属、监听 PID 和运行版本。用户级接管后手动重启用 `systemctl --user restart mindfs`。
 
 ## 常见后续
 
