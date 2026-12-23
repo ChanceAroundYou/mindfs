@@ -15,11 +15,8 @@
 ``e2e_test`` 账户），任务用 REST API 建、用 ``/complete`` 收尾 —— 不写库、
 不依赖真实 Agent，也不碰本机 7331。
 
-**登录后先 reload 一次**：隔离实例的首屏有个与本功能无关的启动竞态 ——
-``protectedAPIReady()`` 在登录后的首轮渲染里还是 false，看板/工作台的加载
-effect 被静默挡掉且不再重试（实测首屏看板四列全 0、工作台「0 projects」，
-``/api/tasks?root=`` 一次都没发；刷新页面后一切正常）。这里显式 reload 绕开它，
-让用例只对归档行为负责；竞态本身另行上报，不在本用例里「顺手修」。
+锚点全部走界面自己的可达性属性（role / aria-label / aria-selected）：首开向导
+连带 ``data-onboarding`` 锚点已在 G-RO 删除，本文件不再依赖那些字面量。
 """
 
 from __future__ import annotations
@@ -30,16 +27,21 @@ import time
 import urllib.request
 
 import pytest
-from playwright.sync_api import Page, TimeoutError as PWTimeout
+from playwright.sync_api import Page
 
 BOARD_TAB = "Board"
 WORKSPACE_TAB = "Workspace"
+# 首开向导连同 data-onboarding 锚点已在 G-RO 删除，改用切换器自身的 role + aria-label：
+# 它是左栏底部四态视图的唯一入口，aria-label 是 i18n 的 view.switcherLabel。
+VIEW_SWITCHER = 'div[role="tablist"][aria-label="Switch main view"]'
 ARCHIVE_BUTTON = 'button[aria-label^="Archive task"]'
 UNARCHIVE_BUTTON = 'button[aria-label^="Unarchive task"]'
 DELETE_BUTTON = 'button[aria-label^="Delete task"]'
-BOARD_REFRESH = '[data-onboarding="task-refresh"]'
-VIEW_SWITCHER = '[data-onboarding="main-view-switcher"]'
-WORKSPACE = '[data-onboarding="workspace"]'
+# task.refresh；工作台的刷新键是 common.refresh（"Refresh"），两者不同名，不会互相误命中。
+BOARD_REFRESH = 'button[aria-label="Refresh tasks"]'
+# 工作台工具栏的第三个筛选键（task.workspaceFilterBlocked）：只在工作台里渲染，
+# 用来当「工作台真的起来了」的正向对照，免得「看不到卡片」其实是视图没渲染。
+WORKSPACE_READY_BUTTON = "Awaiting action"
 
 TASK_NAME = "归档验收任务 E2E"
 
@@ -79,23 +81,13 @@ def _create_finished_task(api_url: str, user_query: str, root_id: str) -> dict:
 # ── 浏览器导航辅助 ─────────────────────────────────────────────────────────
 
 
-def _reload_for_loaded_board(page: Page) -> None:
-    """首屏竞态兜底：reload 一次，让看板/工作台的加载真的发出去（见模块 docstring）。"""
-    page.reload(wait_until="domcontentloaded")
-    page.wait_for_selector(WORKSPACE, timeout=60_000)
-    try:
-        page.click('button:has-text("Skip tour")', timeout=3_000)
-    except PWTimeout:
-        pass
-
-
 def _switch_view(page: Page, tab_name: str) -> None:
-    (
-        page.locator(VIEW_SWITCHER)
-        .first.get_by_role("tab", name=tab_name, exact=True)
-        .click()
+    page.locator(VIEW_SWITCHER).get_by_role("tab", name=tab_name, exact=True).click()
+    # 切换生效的判据是选中态跟着走（aria-selected 是唯一真值）；视图内容就绪由用例
+    # 自己的显式等待负责，不在这里猜某个视图的内部锚点。
+    page.locator(VIEW_SWITCHER + ' [role="tab"][aria-selected="true"]', has_text=tab_name).first.wait_for(
+        state="visible", timeout=20_000
     )
-    page.wait_for_selector(WORKSPACE, timeout=20_000)
 
 
 def _show_board(page: Page) -> None:
@@ -123,6 +115,18 @@ def _expand_group(page: Page, group_name: str) -> None:
     page.get_by_role("button", name=re.compile(rf"^{group_name} \d+$")).first.click()
 
 
+def _wait_absent(page: Page, locator, timeout_s: float = 15.0) -> None:
+    """轮询到 locator 一个都不匹配为止；超过 deadline 就停下，交给调用方断言报错。
+
+    工作台重拉是异步的（``useWorkspaceBoard`` 的 effect 依赖 ``enabled``，切回工作台
+    才发 Overview 请求），固定 ``sleep`` 只是猜时间：猜短了假红，猜长了放水。
+    有上限的等待两头都不放过 —— 真漏了就红，只是慢了就等。
+    """
+    deadline = time.time() + timeout_s
+    while locator.count() > 0 and time.time() < deadline:
+        time.sleep(0.25)
+
+
 # ── 夹具 ───────────────────────────────────────────────────────────────────
 
 
@@ -140,7 +144,6 @@ def test_archive_button_moves_task_and_hides_it_from_workspace(
     authed_page: Page, finished_task: dict
 ) -> None:
     page = authed_page
-    _reload_for_loaded_board(page)
 
     # 1. 归档前：工作台看得到这张已结束的卡（否则「归档后看不到」没有意义）。
     _switch_view(page, WORKSPACE_TAB)
@@ -167,7 +170,11 @@ def test_archive_button_moves_task_and_hides_it_from_workspace(
 
     # 4. 工作台不再显示 —— 服务端 Overview 过滤，卡片不靠前端藏。
     _switch_view(page, WORKSPACE_TAB)
-    time.sleep(1.5)  # 等工作台重拉一轮（refreshWorkspaceBoard 是异步的）
+    # 正向对照：工作台真的渲染出来了，否则下面的「看不到」可能只是视图根本没起来。
+    page.get_by_role("button", name=WORKSPACE_READY_BUTTON, exact=True).wait_for(
+        state="visible", timeout=20_000
+    )
+    _wait_absent(page, page.get_by_text(TASK_NAME, exact=True))
     assert page.get_by_text(TASK_NAME, exact=True).count() == 0, "归档任务仍出现在工作台"
 
     # 5. 取消归档：回到「完成」子组，归档组清零。

@@ -1,8 +1,7 @@
 # 普通任务生命周期执行计划｜2026-12-23
 
 > Scope IDs: G-WTQ（沿用原主计划已登记的同一定制组）
-> 状态：Active
-> **For agentic workers:** 用 executing-plans 或 subagent-driven-development 按依赖执行，逐项记录验证结果。
+> 状态：Active · 暂停执行。下列架构与步骤待按项目级 Router 和统一执行模型重新评估。
 
 **Goal:** 普通会话都能接管授权范围内的任务。执行错误优先在原会话纠正，完成只看约定交付，归档不会触发代码操作。
 
@@ -10,7 +9,7 @@
 
 **Tech Stack:** Go、SQLite、React/TypeScript、Vitest、隔离 E2E。
 
-**Spec:** [原计划](2026-12-19-router-led-lifecycle.md) 第 18、19、23、24 章及 12 月 23 日五批裁决。R01–R19 全部采用，以本文修订为准；R20 定时任务暂缓，不改 schedule。原 S0–S12 中未冲突的要求继续有效。S13 另行授权。
+**Spec:** [Project Router 与普通任务生命周期](../project-router.md)。[原计划](2026-12-19-router-led-lifecycle.md) 第 18、19、23、24 章仅作历史与验收参考。R20 定时任务暂缓，S13 另行授权。
 
 ## Global Constraints
 
@@ -52,6 +51,19 @@
 - [ ] 跑 `go test -count=1 ./server/internal/kanban -run 'Test(TaskHealthSweep|RecordRouterStep|RouterArchiveCurrentTask|LegacyMigrationDrill|RunflowPatchCondition)' -v`。按旧矩阵 A–E、G 标出已覆盖、失败、缺测；检查当前分支与 main 差异，不重复开发已有修复。
 - [ ] `K/legacy_migration_drill_test.go`、`K/router_s1_lifecycle_test.go`：补 `TestLCIsolation`，断言源库只读、禁止生产路径、重复执行无新增残留。隔离 HOME/XDG、端口、临时根和凭据，关闭 DB、监听和后台协程后再释放夹具。
 - [ ] 用合成事件复现：结算误中断、重启重算、pending 假阻塞、未合并反复阻塞。保留模拟时钟、虚拟作业和调用计数，后续用同一输入复测。基线失败与新回归分列。
+
+#### T0 核查记录（2026-12-23）
+
+从 `bae32d65` 开工，工作树 `/home/xiaokubao/projects/mindfs/.worktree/lifecycle-1223`，分支 `feat/lifecycle-1223`，初始可用 18 GiB。与 main 分叉后 main 另有节点绑定面板和 Live Compact 改动，T14 集成时保留。以上基线命令通过；另跑 S12、MessageQueue、PendingAsk 合计 55 个顶层测试通过。以下仅列实测覆盖，其余编号待 T15 逐条核销。
+
+| 原矩阵 | 已验证的基线 | 缺口与后续 |
+|---|---|---|
+| A | 未启动、迟到成功、条件修复、孤儿收敛 | 外部等待仍进行中，取消竞态 → T2/T6 |
+| B | FIFO、同会话串行、绑定版本、队列重启 | 过期指令与中断窗口 → T3/T4 |
+| C | 多节点合并提问、断线恢复、执行未知防重放 | 已失效待办与跨轮接管 → T1/T6 |
+| D | 无变化心跳、终态 Step、关闭会话 | 预算保留与纠偏优先 → T4/T5 |
+| E | 注册表路径恢复 | 未合并仍阻塞交付 → T7/T8 |
+| G | 只读副本迁移、断点续迁、拒绝链接覆盖 | E2E 进程继承凭据已由 `7502a012` 修复；两级定义迁移与资源复测 → T10/T15 |
 
 ### T1 权限与跨会话接管｜R01、R02 · S6、S10
 

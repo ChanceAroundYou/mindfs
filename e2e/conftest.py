@@ -129,11 +129,14 @@ def backend(
     config_dir: Path, web_dist: Path, backend_port: int
 ) -> Iterator[subprocess.Popen]:
     """编译并启动后端（隔离配置目录 + 直接服务 dist）。"""
-    env = {
-        **os.environ,
+    # 构建沿用 Go 工具链环境；运行实例不继承调用者令牌、代理或用户目录。
+    env = {key: os.environ[key] for key in ("PATH", "LANG", "LC_ALL", "TZ", "SystemRoot") if key in os.environ}
+    env.update({
+        "HOME": str(config_dir),
+        "XDG_DATA_HOME": str(config_dir / "data"),
         "XDG_CONFIG_HOME": str(config_dir),
         "MINDFS_STATIC_DIR": str(web_dist),
-    }
+    })
     binary = config_dir / "mindfs-server"
     # 部署前缀是编译期注入的（见 Makefile 第 62 行），必须与 dist 的 VITE_MIND_FS_BASE 一致，
     # 否则 index.html 引用的 /mindfs/assets/... 在根部署后端上全部 404。
@@ -148,7 +151,6 @@ def backend(
             "./server/cmd/mindfs-server",
         ],
         cwd=REPO,
-        env=env,
         check=True,
     )
     # 随二进制分发的 agents.json：隔离实例也要能读到 installCommands/updateCommands，
