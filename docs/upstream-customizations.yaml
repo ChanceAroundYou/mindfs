@@ -18140,7 +18140,7 @@ groups:
       - 'web/src/components/session/useSessionChildTree.ts:const expanded = !!expandedTaskGroups[entry.taskId];'
       - 'web/src/components/session/sessionListTypes.ts:childToggle?: ChildTreeToggleState & { loading: boolean };'
       - 'web/src/components/session/sessionChildTreeMode.ts:childCount > RECENT_CHILD_LIMIT || hasMore ? 2 : 0'
-      - 'web/src/components/session/sessionListShared.tsx:mode === 0'
+      - 'web/src/components/session/sessionListShared.tsx:mode !== 2) return <ChevronIcon open={mode === 1}'
       - 'web/src/components/session/SessionCard.tsx:底色铺满整行（含时间列与三点菜单）'
       - 'web/src/components/session/SessionCard.tsx:padding: "2px 0"'
       - 'web/src/components/session/SessionCard.tsx:childTreeModeLabel(childToggle, t)'
