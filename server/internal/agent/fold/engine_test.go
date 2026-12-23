@@ -18,12 +18,16 @@ type fakeAdapter struct {
 	breakPairing bool
 	openRounds   bool
 	guardModel   string
+	toolName     string
+	inputSummary string
+	lastUserText string
+	singleRound  bool
 }
 
 func (f *fakeAdapter) Name() string { return "fake" }
 
 func (f *fakeAdapter) Scan(body []byte) (*Conversation, error) {
-	conv := &Conversation{Estimated: EstimateByteTokens(body), Refuse: f.refuse}
+	conv := &Conversation{Estimated: EstimateByteTokens(body), Refuse: f.refuse, LastUserText: f.lastUserText}
 	open := ScanSkipSpace(body, 0)
 	if open >= len(body) || body[open] != '{' {
 		return nil, errors.New("fake: body is not an object")
@@ -55,16 +59,29 @@ func (f *fakeAdapter) Scan(body []byte) (*Conversation, error) {
 			conv.Rounds = append(conv.Rounds, Round{})
 			return nil
 		}
-		conv.Rounds = append(conv.Rounds, Round{Results: []Result{{
+		toolName := f.toolName
+		if toolName == "" {
+			toolName = "Read"
+		}
+		inputSummary := f.inputSummary
+		if inputSummary == "" {
+			inputSummary = fmt.Sprintf(`{"file_path":"/tmp/f%d"}`, index)
+		}
+		item := Result{
 			CallID:       fmt.Sprintf("call-%d", index),
-			ToolName:     "Read",
-			InputSummary: fmt.Sprintf(`{"file_path":"/tmp/f%d"}`, index),
+			ToolName:     toolName,
+			InputSummary: inputSummary,
 			Parts:        []Span{{Start: vs, End: ve}},
 			Bytes:        ve - vs,
 			Tokens:       EstimateByteTokens(body[vs:ve]),
 			Failed:       strings.Contains(text, "FAIL"),
 			NonText:      strings.Contains(text, "IMAGE"),
-		}}})
+		}
+		if f.singleRound && len(conv.Rounds) > 0 {
+			conv.Rounds[0].Results = append(conv.Rounds[0].Results, item)
+		} else {
+			conv.Rounds = append(conv.Rounds, Round{Results: []Result{item}})
+		}
 		return nil
 	}); err != nil {
 		return nil, err

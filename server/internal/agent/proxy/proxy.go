@@ -144,6 +144,10 @@ type sessionState struct {
 	// commits is the set of blocks this session has committed to folding. It is
 	// never evicted: losing it would unfold the whole prefix.
 	commits *foldCommits
+	// firstForward is the Phase 3 per-session compaction record (separate from
+	// historical commits) and firstForwardReads its persisted read-back stats.
+	firstForward      *fold.FirstForwardState
+	firstForwardReads fold.FirstForwardReadStats
 }
 
 // NewServer creates and starts the proxy server on a random loopback port.
@@ -218,24 +222,6 @@ func (s *Server) Port() int {
 // RegisterSession and its variants live in register.go: session registration
 // is also where the harness (and therefore the wire adapter) is chosen.
 
-// UnregisterSession removes a session from the proxy state.
-// Called by the Pool when a Claude session is closed.
-func (s *Server) UnregisterSession(token string) {
-	s.mu.Lock()
-	delete(s.sessions, token)
-	s.mu.Unlock()
-}
-
-// SessionFoldAllowed reports whether the given token may be folded. Unknown
-// tokens return false. Used by diagnostics and tests; folding decisions inside
-// the proxy use the same session state.
-func (s *Server) SessionFoldAllowed(token string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	st, ok := s.sessions[token]
-	return ok && st.foldAllowed
-}
-
 // Close shuts down the proxy server.
 func (s *Server) Close() error {
 	err := s.srv.Close()
@@ -301,6 +287,11 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 	}
 	token := parts[0]
 	remainder := "/" + parts[1]
+
+	if s.isContextReadPath(remainder) {
+		s.handleProxiedContextRead(w, r, token)
+		return
+	}
 
 	s.mu.Lock()
 	st, ok := s.sessions[token]

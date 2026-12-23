@@ -43,6 +43,9 @@ const (
 	// GateBatchPending: ordinary rail crossed, but the accumulated net savings
 	// or the batch interval have not reached their thresholds yet.
 	GateBatchPending = "batch-pending"
+	// GateFirstForward: the only rewrite applied this request was first-forward
+	// compaction of the newest closed round; the historical rail did not fold.
+	GateFirstForward = "first-forward"
 )
 
 // Estimate is what the request path measured before folding.

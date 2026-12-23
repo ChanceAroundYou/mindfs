@@ -9604,6 +9604,7 @@ groups:
       - server/internal/agent/fold/
       - server/internal/agent/proxy/fold_alias.go
       - server/internal/agent/proxy/provider_route.go
+      - server/internal/agent/proxy/register.go
       - server/internal/agent/proxy/body_limit.go
       - server/internal/agent/proxy/harness.go
       - server/internal/agent/proxy/thread.go
@@ -12936,6 +12937,7 @@ groups:
       - server/internal/agent/proxy/provider_switch_ids_test.go
       - server/internal/agent/proxy/provider_switch_codex_live_test.go
       - server/internal/agent/proxy/provider_route.go
+      - server/internal/agent/proxy/register.go
       - server/internal/agent/proxy/proxy.go
       - server/internal/agent/pool.go
       - server/internal/agent/pool_provider_switch_test.go
@@ -13260,6 +13262,7 @@ groups:
       - server/internal/agent/proxy/thread.go
       - server/internal/agent/proxy/live_compact_fold_request.go
       - server/internal/agent/proxy/provider_route.go
+      - server/internal/agent/proxy/register.go
       - server/internal/agent/proxy/live_compact_ledger.go
       - server/internal/agent/proxy/live_compact_log.go
       - server/internal/agent/proxy/live_compact.go
@@ -25391,6 +25394,7 @@ groups:
       - server/internal/agent/proxy/live_compact_log.go
       - server/internal/agent/proxy/live_compact_usage_tracking.go
       - server/internal/agent/proxy/provider_route.go
+      - server/internal/agent/proxy/register.go
       - server/internal/agent/proxy/proxy.go
       - server/internal/agent/proxy/register.go
       - server/internal/agent/proxy/thread.go
@@ -25450,3 +25454,71 @@ groups:
       - 'server/internal/agent/fold/phase2_engine_test.go:func TestPhase2SelectsNetBenefitSuffixAndCountsRebuildOnce('
       - 'server/internal/agent/fold/offline_phase2_test.go:func TestOfflinePhase2Comparison('
       - 'server/internal/agent/proxy/live_compact_phase2_test.go:func TestPhase2ProxyMessagesLedgerEstimateVsObserved('
+
+  # ── Live Compact Phase 3：首次转发归档精简与回读（G-WTU）────────────
+  - id: G-WTU
+    title: "Live Compact 第三期：首次转发归档精简、稳定回读与账本"
+    kind: feature
+    symptom: "最新闭合轮次的超大重复日志、测试/编译输出、结构化 JSON 与重复列表在第一次转发时先完整归档再替换为可回读指针，避免冗余内容进入上游缓存；同一会话后续请求复用同一表示，源码、数学证明、科研数据、用户明确要求完整内容与不确定内容保持原文。"
+    why: "MindFS 的 live compact 首次精简与回读端点属于 fork 定制：必须保留先归档后替换、归档失败逐块回退原文、稳定指针与重启恢复、按会话/线程/对话归属校验的回读、独立 first_forward 账本及三适配器用户完整请求识别；合上游时丢失会让模型收到不可回读的指针、跨会话越权读取或重新退化为重复精简，且不改变第二期历史折叠与热/冷/sticky 规则。"
+    files:
+      - server/internal/agent/fold/first_forward.go
+      - server/internal/agent/fold/first_forward_normalize.go
+      - server/internal/agent/fold/first_forward_engine.go
+      - server/internal/agent/fold/first_forward_log.go
+      - server/internal/agent/fold/first_forward_state.go
+      - server/internal/agent/fold/adapter.go
+      - server/internal/agent/fold/anthropic/pair.go
+      - server/internal/agent/fold/anthropic/scan.go
+      - server/internal/agent/fold/chat/scan.go
+      - server/internal/agent/fold/responses/scan.go
+      - server/internal/agent/fold/archive.go
+      - server/internal/agent/fold/commit_log.go
+      - server/internal/agent/fold/config.go
+      - server/internal/agent/fold/engine.go
+      - server/internal/agent/fold/engine_helpers.go
+      - server/internal/agent/fold/gate.go
+      - server/internal/agent/fold/ledger.go
+      - server/internal/agent/fold/pointer.go
+      - server/internal/agent/fold/types.go
+      - server/internal/agent/proxy/live_compact_fold_request.go
+      - server/internal/agent/proxy/live_compact_gate_view.go
+      - server/internal/agent/proxy/live_compact_ledger.go
+      - server/internal/agent/proxy/live_compact_readback.go
+      - server/internal/agent/proxy/provider_route.go
+      - server/internal/agent/proxy/register.go
+      - server/internal/agent/proxy/proxy.go
+      - docs/archive/plans/2026-12-23-live-compact-phase3.md
+      - docs/plans/PLAN_HISTORY.md
+      - docs/upstream-customizations.yaml
+    tests:
+      - server/internal/agent/fold/engine_test.go
+      - server/internal/agent/fold/first_forward_classify_test.go
+      - server/internal/agent/fold/first_forward_engine_test.go
+      - server/internal/agent/fold/first_forward_state_test.go
+      - server/internal/agent/fold/anthropic/first_forward_scan_test.go
+      - server/internal/agent/fold/chat/first_forward_scan_test.go
+      - server/internal/agent/fold/responses/first_forward_scan_test.go
+      - server/internal/agent/proxy/live_compact_first_forward_proxy_test.go
+      - server/internal/agent/proxy/live_compact_first_forward_responses_test.go
+      - server/internal/agent/proxy/live_compact_first_forward_replay_test.go
+    anchors:
+      - 'server/internal/agent/fold/first_forward.go:func ClassifyFirstForward(text, userText, toolName, inputSummary string) FirstForwardDecision {'
+      - 'server/internal/agent/fold/first_forward_engine.go:func (e *Engine) firstForwardPass('
+      - 'server/internal/agent/fold/first_forward_engine.go:func (e *Engine) newFirstForwardEntry('
+      - 'server/internal/agent/fold/first_forward_state.go:func NewFirstForwardState('
+      - 'server/internal/agent/fold/first_forward_log.go:func NewFirstForwardLog('
+      - 'server/internal/agent/fold/archive.go:func (a *ArchiveStore) ReadRange(name string, offset, limit int64) ([]byte, int64, error) {'
+      - 'server/internal/agent/fold/pointer.go:func renderFirstForwardPointer('
+      - 'server/internal/agent/fold/config.go:FirstForwardMinSavings'
+      - 'server/internal/agent/fold/ledger.go:FirstForward          *FirstForwardLedger'
+      - 'server/internal/agent/proxy/live_compact_readback.go:func (s *Server) handleContextRead('
+      - 'server/internal/agent/proxy/live_compact_readback.go:func (s *Server) recordContextRead('
+      - 'server/internal/agent/proxy/live_compact_fold_request.go:func (s *Server) sessionFirstForward('
+      - 'server/internal/agent/fold/first_forward_classify_test.go:func TestClassifyFirstForwardSafeCategories('
+      - 'server/internal/agent/fold/first_forward_engine_test.go:func TestFirstForwardArchiveFailureKeepsEachBlockAndReportsFallback('
+      - 'server/internal/agent/fold/first_forward_engine_test.go:func TestFirstForwardPreviewDoesNotWriteArchiveLogOrState('
+      - 'server/internal/agent/fold/first_forward_state_test.go:func TestArchiveReadRangeValidatesAndSlices('
+      - 'server/internal/agent/proxy/live_compact_first_forward_proxy_test.go:func TestFirstForwardProxyMessagesReuseReadbackAndLedger('
+      - 'server/internal/agent/proxy/live_compact_first_forward_responses_test.go:func TestFirstForwardProxyResponsesAdapterAndThreadOwnership('
+      - 'server/internal/agent/proxy/live_compact_first_forward_replay_test.go:func TestFirstForwardOfflineReplayComparison('

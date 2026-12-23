@@ -46,6 +46,10 @@ type Round struct{ Results []Result }
 type Conversation struct {
 	Model  string
 	Rounds []Round
+	// LastUserText is the most recent user-authored text outside tool results.
+	// First-forward compaction checks it for an explicit request to preserve
+	// full content; adapters fill it during scan.
+	LastUserText string
 	// Estimated is the adapter's pre-fold size estimate for the whole body.
 	Estimated int
 	// Refuse, when non-empty, is the adapter's judgement that this body must

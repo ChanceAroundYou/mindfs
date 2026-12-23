@@ -11,6 +11,7 @@ import (
 func (e *Engine) abandon(out *Outcome, body []byte, reason string) Outcome {
 	out.Body = body
 	out.Folded = false
+	out.FirstForward = nil
 	out.Skipped += out.FoldedBlocks
 	out.FoldedBlocks, out.FoldedTokens, out.FoldedBytes = 0, 0, 0
 	out.StickyBlocks, out.NewBlocks = 0, 0
