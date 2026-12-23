@@ -1,13 +1,13 @@
-import { acceptSessionRevision } from "../shared/sessionRevision";
+import { acceptCompletion } from "../shared/sessionRevision";
 import type { SessionItem } from "./appSession";
 import type { RealtimeEventsContext } from "./useRealtimeEventsContext";
 
 // 先仲裁，旧帧不得触发缓存清理、熄灯或完成提示。
 export function applyTurnCompletion(
   ctx: RealtimeEventsContext, node: string, root: string, key: string,
-  payload: { epoch?: string; revision?: number; updated_at?: string },
+  payload: { epoch?: string; revision?: number; completion_seq?: number; updated_at?: string },
 ): boolean {
-  if (!acceptSessionRevision(node, root, key, payload)) return false;
+  if (!acceptCompletion(node, root, key, payload)) return false;
   const at = payload?.updated_at;
   if (!at || !Number.isFinite(Date.parse(at))) return true;
   const matches = (item: SessionItem) => (item.key || item.session_key) === key &&

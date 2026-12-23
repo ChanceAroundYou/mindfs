@@ -1,3 +1,4 @@
+import * as revisions from "../src/shared/sessionRevision";
 import assert from "node:assert/strict";
 import { readFileSync } from "./source-map-fs.mjs";
 import ts from "typescript";
@@ -50,6 +51,7 @@ function loadStreamHandler(activity) {
         return { streamEventTimestamp: (event, fallback) => event.timestamp || fallback };
       }
       if (id.includes("net/error")) return { reportError: () => {} };
+      if (id.includes("sessionRevision")) return revisions;
       if (id.includes("streamActivity")) return activity;
       return {};
     },

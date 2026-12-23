@@ -6980,7 +6980,7 @@ groups:
       - 'web/src/shared/unreadCompleted.ts:export function unreadKey(nodeId: string, rootId: string, sessionKey: string): string {'
       - 'web/src/shared/pendingCompletion.ts:export function newlyCompletedPendingKeys('
       - 'web/src/shared/scope.ts:export function parseSessionScopeKey('
-      - 'web/src/app/useReplyingSessionPoll.ts:    const completed = newlyCompletedPendingKeys('
+      - 'web/src/app/useReplyingSessionPoll.ts:    const edges = newlyCompletedPendingKeys('
       - 'web/src/app/realtimeWsHandlers.ts:            if (!viewing) unreadCompletedAdd(unreadKey(nodeId, rootID, sessionKey));'
       - 'web/src/app/realtimeWsSessionMeta.ts:            if (!wasWaiting && auxFlags?.ask_user_waiting) {'
       - 'web/src/app/realtimeWsSessionStream.ts:        playNotificationSound("error");'
@@ -10247,7 +10247,7 @@ groups:
       - web/tests/apk-self-update.test.mjs
       - web/tests/conditional-request.test.mjs
     anchors:
-      - 'server/internal/api/stream_hub_completions.go:func (h *StreamHub) RecordCompletion(snapshot PendingSessionSnapshot, sessionKey string) {'
+      - 'server/internal/api/stream_hub_completions.go:func (h *StreamHub) RecordCompletion(snapshot PendingSessionSnapshot, sessionKey string) uint64 {'
       - 'server/internal/api/stream_hub_completions.go:if strings.TrimSpace(snapshot.RootID) == "" {'
       - 'server/internal/api/stream_hub_completions.go:func (h *StreamHub) HasCompletionsSince(cursor uint64) bool {'
       - 'server/internal/api/stream_hub_pending.go:state.SubSession = true'
@@ -10258,7 +10258,7 @@ groups:
       - 'server/internal/api/http_sessions_replying_wait.go:hub.HasCompletionsSince(since)'
       - 'web/src/shared/pendingCompletion.ts:export function alertableCompletedKeys('
       - 'web/src/shared/pendingCompletion.ts:export function carrySubSessionKeys('
-      - 'web/src/app/useReplyingSessionPoll.ts:const alertable = alertableCompletedKeys(completed, subSessions);'
+      - 'web/src/app/useReplyingSessionPoll.ts:const alertable = [...alertableCompletedKeys(edges, subSessions), ...alerts];'
       - 'web/src/app/useReplyingSessionPoll.ts:if (item?.subSession === true || item?.silent === true) {'
       - 'web/android/app/src/main/java/com/mindfs/app/ReplyCompletionFeed.java:static Decision decide(Cursor current, String headEpoch, long headSeq, List<Completion> backlog) {'
       - 'web/android/app/src/main/java/com/mindfs/app/ReplyCompletionFeed.java:if (completion.subSession || completion.silent || completion.read) {'
@@ -12800,7 +12800,7 @@ groups:
     anchors:
       - 'web/src/shared/pendingCompletion.ts:export function completedPendingKeys('
       - 'web/src/app/useReplyingSessionPoll.ts:  const reloadListRef = useRef(scheduleMultiProjectSessionReload);'
-      - 'web/src/app/useReplyingSessionPoll.ts:    const completedAnyNode = completedPendingKeys(previousPending, nextPending, okNodeIds);'
+      - 'web/src/app/useReplyingSessionPoll.ts:completedPendingKeys(previousPending, nextPending, okNodeIds), ...ledger.keys(),'
       - 'web/src/app/useReplyingSessionPoll.ts:      reloadListRef.current?.();'
       - 'web/src/app/useAppMultiProjectReload.ts:    scheduleMultiProjectSessionReload,'
   - id: G-PK
@@ -25334,6 +25334,7 @@ groups:
       - server/internal/api/ws_ui_delivery_test.go
       - web/src/app/applyTurnCompletion.ts
       - web/src/shared/sessionRevision.ts
+      - server/internal/api/stream_hub_completions.go
     tests:
       - server/internal/api/turn_commit_test.go
       - server/internal/api/ws_ui_delivery_test.go
@@ -25343,7 +25344,8 @@ groups:
       - web/tests/session-request-identity.test.ts
     anchors:
       - 'server/internal/api/stream_hub_execution.go:func (h *StreamHub) commitExecution('
-      - 'web/src/app/applyTurnCompletion.ts:if (!acceptSessionRevision('
+      - 'web/src/app/applyTurnCompletion.ts:if (!acceptCompletion('
+      - 'web/src/app/useReplyingSessionPoll.ts:consumeLedger(nid, payload, nextPending)'
       # 任务归档端到端：受管 Agent 直接归档和取消归档、操作员生命周期、路由/列表过滤。
       - 'server/internal/api/http_local_agent_task_archive_test.go:func TestGatewayManagedArchive'
       - 'server/internal/api/http_local_agent_tasks.go:func (h *HTTPHandler) localAgentTaskDetail('

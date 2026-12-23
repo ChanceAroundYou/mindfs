@@ -404,7 +404,7 @@ export function createRealtimeWsHandlers(
               (String(selectedSessionRef.current?.key || selectedSessionRef.current?.session_key || "") === sessionKey
                 ? selectedSessionRef.current
                 : null);
-            const isChildSession = !!String((foundSession as any)?.parent_session_key || "").trim();
+            const isChildSession = payload.subSession === true || !!String((foundSession as any)?.parent_session_key || "").trim();
             const isSilentTurn = (payload as any)?.silent === true;
             if (!isChildSession && !isSilentTurn) playNotificationSound("complete");
             // 未读只标「没在看的那条」：正开着的会话用户已经看到了，标了还得再点一次才灭。

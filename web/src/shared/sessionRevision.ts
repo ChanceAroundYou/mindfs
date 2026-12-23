@@ -1,19 +1,22 @@
 import { scopeSessionKey } from './scope';
 
-type Revision = { epoch?: string; revision?: number };
+type Revision = { epoch?: string; revision?: number; completion_seq?: number };
 type NodeClock = {
   epoch: string;
   retired: Set<string>;
   snapshot: number;
   events: Map<string, number>;
   generation: number;
+  ledgerHead: number;
+  consumed: Map<string, number>;
+  active: Set<string>;
 };
 const clocks = new Map<string, NodeClock>();
 
 function clock(nodeId: string): NodeClock {
   let value = clocks.get(nodeId);
   if (!value) {
-    value = { epoch: '', retired: new Set(), snapshot: -1, events: new Map(), generation: 0 };
+    value = { epoch: '', retired: new Set(), snapshot: -1, events: new Map(), generation: 0, ledgerHead: -1, consumed: new Map(), active: new Set() };
     clocks.set(nodeId, value);
   }
   return value;
@@ -30,6 +33,9 @@ function enterEpoch(state: NodeClock, epoch: string): boolean {
   state.epoch = epoch;
   state.snapshot = -1;
   state.events.clear();
+  state.ledgerHead = -1;
+  state.consumed.clear();
+  state.active.clear();
   return true;
 }
 
@@ -47,8 +53,61 @@ export function acceptSessionRevision(nodeId: string, root: string, key: string,
   return true;
 }
 
+/** 快照裁决运行状态，不代表已经消费了同节点每个会话的完成。 */
+export function acceptCompletion(node: string, root: string, key: string, payload: Revision): boolean {
+  if (!versioned(payload)) return acceptSessionRevision(node, root, key, payload);
+  const state = clock(node);
+  if (!enterEpoch(state, payload.epoch!)) return false;
+  const scope = scopeSessionKey(node, root, key);
+  const rev = payload.revision!;
+  if (rev <= (state.events.get(scope) ?? -1) ||
+      (rev <= state.snapshot && state.active.has(scope))) return false;
+  state.events.set(scope, rev);
+  state.generation++;
+  const seq = payload.completion_seq;
+  if (seq && Number.isSafeInteger(seq)) {
+    if (seq <= (state.consumed.get(scope) ?? 0)) return false;
+    state.consumed.set(scope, seq);
+  }
+  return true;
+}
+
+export function completionQuery(node: string): string {
+  const head = clock(node).ledgerHead;
+  return head < 0 ? '' : `&completed_since=${head}`;
+}
+
+type CompletionRow = { seq: number; rootId: string; sessionKey: string; kind?: string;
+  silent?: boolean; subSession?: boolean; read?: boolean };
+type Ledger = { completedEpoch?: string; completedSeq?: number; completed?: CompletionRow[] };
+
+/** 只在快照通过仲裁后调用。WS 不能跳推连续游标，前面可能还有别的会话。 */
+export function consumeLedger(node: string, payload: Ledger, pending: Record<string, boolean>) {
+  const state = clock(node);
+  const head = payload.completedSeq;
+  const rows = new Map<string, CompletionRow>();
+  if (!payload.completedEpoch || state.epoch !== payload.completedEpoch || head == null ||
+      !Number.isSafeInteger(head) || head < 0 || head < state.ledgerHead) return rows;
+  if (state.ledgerHead >= 0 && Array.isArray(payload.completed)) {
+    for (const row of payload.completed) {
+      if (!row?.rootId || !row.sessionKey || row.kind || !Number.isSafeInteger(row.seq) ||
+          row.seq <= state.ledgerHead || row.seq > head) continue;
+      const scope = scopeSessionKey(node, row.rootId, row.sessionKey);
+      // 同一会话只对最后一轮做一次 UI 收尾，不能用上一轮覆盖已启动的下一轮。
+      if (!pending[scope]) rows.set(scope, row);
+    }
+  }
+  state.ledgerHead = head;
+  // 播种头和被过滤的账本行不代表已消费；仅按实际处理的会话去重。
+  for (const [key, row] of rows) {
+    if (row.seq <= (state.consumed.get(key) ?? 0)) rows.delete(key);
+    else state.consumed.set(key, row.seq);
+  }
+  return rows;
+}
+
 /** 拉取前捕获本地代次。老节点不带协议版本时，WS 之后才返回的在途旧请求不提交。 */
-export function beginReplySnapshot(nodeId: string): (payload: Revision) => boolean {
+export function beginReplySnapshot(nodeId: string): (payload: Revision & { sessions?: Array<{rootId: string; sessionKey: string; active?: boolean; status?: string; background?: boolean}> }) => boolean {
   const state = clock(nodeId);
   const { generation } = state;
   return payload => {
@@ -59,9 +118,12 @@ export function beginReplySnapshot(nodeId: string): (payload: Revision) => boole
     if (revision < state.snapshot) return false;
     for (const seen of state.events.values()) if (seen > revision) return false;
     state.snapshot = revision;
-    // 304 与 200 共用同一条路径。已收过的同版本事件仍需防重；
-    // 低于快照的事件由节点水位拦截，才可以回收。
-    for (const [scope, seen] of state.events) if (seen < revision) state.events.delete(scope);
+    state.active.clear();
+    for (const row of payload.sessions ?? []) {
+      if (!row.background && (row.active || row.status === 'replying')) {
+        state.active.add(scopeSessionKey(nodeId, row.rootId, row.sessionKey));
+      }
+    }
     return true;
   };
 }

@@ -1,3 +1,4 @@
+import * as revisions from "../src/shared/sessionRevision";
 import assert from "node:assert/strict";
 import { readFileSync } from "./source-map-fs.mjs";
 import { MODULES } from "./source-map.mjs";
@@ -23,6 +24,7 @@ function loadStreamHandler() {
       if (id.includes("sessionListMerge")) return { mergeSessionItems: (items) => items };
       if (id.includes("sessionDuration")) return { streamEventTimestamp: (event, fallback) => event.timestamp || fallback };
       if (id.includes("net/error")) return { reportError: () => {} };
+      if (id.includes("sessionRevision")) return revisions;
       if (id.includes("streamActivity")) return { noteStreamActivity: () => {} };
       return {};
     },

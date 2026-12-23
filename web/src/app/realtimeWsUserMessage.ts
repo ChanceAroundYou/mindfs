@@ -1,3 +1,4 @@
+import { acceptSessionRevision } from "../shared/sessionRevision";
 /**
  * session.user_message WS 事件处理器。
  *
@@ -51,7 +52,10 @@ export function handleSessionUserMessage(
   ) {
     const rootID = payload.root_id;
     const sessionKey = payload.session_key;
-    setMultiProjectSessionPending(rootID, sessionKey, true);
+    if (!payload.background && !payload._replay &&
+        acceptSessionRevision(wsPayloadNid2 || wsCurNid2, rootID, sessionKey, payload)) {
+      setMultiProjectSessionPending(rootID, sessionKey, true);
+    }
     const exchange = payload.exchange;
     const sessionMeta = payload.session;
     const cacheKey = rootSessionKey(rootID, sessionKey);

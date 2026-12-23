@@ -1,3 +1,4 @@
+import { acceptSessionRevision } from "../shared/sessionRevision";
 import { mergeSessionItems } from "../services/session/sessionListMerge";
 import { streamEventTimestamp } from "../services/session/sessionDuration";
 import { reportError } from "../services/net/error";
@@ -216,6 +217,7 @@ export function createRealtimeWsSessionStreamHandler(
       // 形成 5 秒一跳。活事件（订阅后新到达的增量）不带这个标，照旧点亮。
       if ((payload as { _replay?: boolean })?._replay) return;
       if (payload.background) return;
+      if (!acceptSessionRevision(wsNid || getNodeIdForRoot(activeRoot) || curNid, activeRoot, streamKey, payload)) return;
       noteStreamActivity(ck);
       markSessionPending(activeRoot, streamKey);
     };

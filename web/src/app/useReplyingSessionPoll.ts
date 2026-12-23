@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, type MutableRefObject, type Dispatch, t
 import { ManagedRootPayload } from "./appMisc";
 import { mergeReplyingStateByNode, MultiProjectSessionGroup } from "./appSession";
 import { APIError, protectedJSON as apiProtectedJSON, withNodeRetry } from "../services/net/api";
-import { beginReplySnapshot, versioned } from "../shared/sessionRevision";
+import { beginReplySnapshot, completionQuery, consumeLedger, versioned } from "../shared/sessionRevision";
 import { appPath } from "../services/net/base";
 import { getActiveNodeId, getNodes } from "../services/net/nodeRegistry";
 import { parseSessionScopeKey, sessionKeyNodeId, scopeSessionKey } from "../shared/scope";
@@ -180,7 +180,7 @@ export function useReplyingSessionPoll(params: UseReplyingSessionPollParams) {
     const freshSubSessions = new Set<string>();
     let payload: any;
     const plainURL = appPath(
-      `/api/replying-sessions?completed_read_since=${completionReadCursorRef.current[nid]?.seq || 0}`,
+      `/api/replying-sessions?completed_read_since=${completionReadCursorRef.current[nid]?.seq || 0}${completionQuery(nid)}`,
       nid,
     );
     const useWait = !anyActive && !waitUnsupportedRef.current.has(nid);
@@ -189,7 +189,7 @@ export function useReplyingSessionPoll(params: UseReplyingSessionPollParams) {
         // 客户端 deadline 要比服务端 timeout（25s）长，否则 10s 的跨节点
         // deadline 会先把一条正常的长轮询掐掉。
         const waitURL = appPath(
-          `/api/replying-sessions/wait?timeout=25&completed_read_since=${completionReadCursorRef.current[nid]?.seq || 0}`,
+          `/api/replying-sessions/wait?timeout=25&completed_read_since=${completionReadCursorRef.current[nid]?.seq || 0}${completionQuery(nid)}`,
           nid,
         );
         try {
@@ -276,25 +276,18 @@ export function useReplyingSessionPoll(params: UseReplyingSessionPollParams) {
           (key) => streamActiveRecently(key, now),
         );
     const nextAwaiting = mergeReplyingStateByNode(multiProjectAwaitingRef.current, freshAwaiting, okNodeIds);
-    // 跨节点「刚完成」：远端节点的 session.done 浏览器收不到，完全靠这张 pending 表
-    // 的 true→false 差分补完成音与未读徽标。**不新增通道**——轮询本来就在跑，
-    // 这里只是读它前后两帧。
-    const completed = newlyCompletedPendingKeys(
-      previousPending,
-      nextPending,
-      okNodeIds,
-      String(currentRootNodeIdRef.current || "").trim(),
-    );
-    // 子会话（Claude Code Task 子代理 / 看板节点 attach）跑完不响：父会话那一轮还在跑，
-    // 用户要的是「活干完了」，不是「其中一个子任务回来了」。与 WS 路径
-    // （realtimeWsHandlers 的 parent_session_key 判断）保持同一语义。
+    // 账本覆盖空闲→空闲的短回合；差分兼容旧节点和账本保留窗口之外的结束。
+    const ledger = consumeLedger(nid, payload, nextPending);
     const subSessions = subSessionKeysRef.current;
-    const alertable = alertableCompletedKeys(completed, subSessions);
-    // **列表时间**用的是不排除激活节点的差分：`session.done` 只推给挂载了该会话的
-    // 客户端，后台会话（别的项目、看板任务）跑完收不到，只有这里能看到；不重拉，
-    // 卡片就一直停在开跑前那条 updated_at 上（2026-11-22 用户报的就是这个：完成后
-    // 仍显示 49m）。重拉走调用方的 300ms 合并窗口，与 WS 路径撞上也不会多拉一次。
-    const completedAnyNode = completedPendingKeys(previousPending, nextPending, okNodeIds);
+    const edges = newlyCompletedPendingKeys(
+      previousPending, nextPending, okNodeIds, String(currentRootNodeIdRef.current || "").trim(),
+    ).filter(key => !ledger.has(key));
+    const alerts = [...ledger].filter(([, row]) => !row.read && !row.silent && !row.subSession).map(([key]) => key);
+    const completed = [...edges, ...alerts];
+    const alertable = [...alertableCompletedKeys(edges, subSessions), ...alerts];
+    const completedAnyNode = [...new Set([
+      ...completedPendingKeys(previousPending, nextPending, okNodeIds), ...ledger.keys(),
+    ])];
     multiProjectPendingRef.current = nextPending;
     multiProjectAwaitingRef.current = nextAwaiting;
     setMultiProjectPendingByKey(nextPending);
@@ -325,7 +318,7 @@ export function useReplyingSessionPoll(params: UseReplyingSessionPollParams) {
       const visible = typeof document === "undefined" || document.visibilityState === "visible";
       for (const key of completed) {
         const { nodeId, rootId, sessionKey } = parseSessionScopeKey(key);
-        if (visible && selectedKey && selectedKey === sessionKey) {
+        if (visible && selectedKey === sessionKey && selectedCompleted?.nodeId === nodeId && selectedCompleted.rootId === rootId) {
           // 正在看的会话不需要徽标，但用户确实看到了完成；补一条已读回执给其他设备。
           void sessionService.markCompletionRead(rootId, sessionKey, nodeId);
           continue;

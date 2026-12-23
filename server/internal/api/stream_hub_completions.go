@@ -276,21 +276,21 @@ func (r *completionRing) pruneSuppressedLocked(now time.Time) {
 
 // RecordCompletion 把一轮结束记进补发账本。调用点在 EndSessionTurn —— 与通知、广播
 // 同一处，保证「会话从 pending 表消失」和「完成入账」是同一个时刻。
-func (h *StreamHub) RecordCompletion(snapshot PendingSessionSnapshot, sessionKey string) {
+func (h *StreamHub) RecordCompletion(snapshot PendingSessionSnapshot, sessionKey string) uint64 {
 	if h == nil || h.completions == nil {
-		return
+		return 0
 	}
 	key := strings.TrimSpace(sessionKey)
 	if key == "" {
-		return
+		return 0
 	}
 	// RootID 为空的条目是「没有置过 pending 的回合」（例如内部续轮直接在别处收尾）。
 	// 它不曾在 ListReplyingSessions 里出现过，也就从来不会有边沿检测提醒 —— 记进账本
 	// 只会让客户端醒来时弹一条没有项目名、没有标题的空提醒。
 	if strings.TrimSpace(snapshot.RootID) == "" {
-		return
+		return 0
 	}
-	h.completions.Append(SessionCompletion{
+	return h.completions.Append(SessionCompletion{
 		RootID:       snapshot.RootID,
 		SessionKey:   key,
 		SessionTitle: snapshot.SessionTitle,

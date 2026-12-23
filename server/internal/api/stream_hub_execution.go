@@ -71,9 +71,11 @@ func (h *StreamHub) commitExecution(key, request, id string, p PendingSessionSna
 		return WSResponse{}, false
 	}
 	h.clearPendingLocked(key, s)
-	h.RecordCompletion(p, key)
+	seq := h.RecordCompletion(p, key)
 	resp := buildSessionDoneResponse(p.RootID, key, request, p.SilentCompletion)
 	_, resp.Payload["epoch"] = h.CompletionHead()
+	resp.Payload["completion_seq"] = seq
+	resp.Payload["subSession"] = p.SubSession
 	resp.Payload["revision"] = h.revision
 	resp.Payload["execution_id"] = id
 	resp.Payload["turn_id"] = p.MindFSID

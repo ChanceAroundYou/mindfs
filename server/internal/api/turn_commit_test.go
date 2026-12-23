@@ -35,6 +35,10 @@ func TestTurnCommitBeforeBroadcast(t *testing.T) {
 		t.Error("done published before state commit")
 	}
 	payload := resp.Payload
+	rows, _, _ := h.CompletionsSince(0)
+	if len(rows) != 1 || payload["completion_seq"] != float64(rows[0].Seq) {
+		t.Errorf("done and ledger must share seq: %v", payload["completion_seq"])
+	}
 	for _, field := range []string{"epoch", "revision", "execution_id", "updated_at", "turn_id"} {
 		if payload[field] == nil {
 			t.Error("missing", field)

@@ -8,21 +8,21 @@ import { noteStreamActivity } from '../src/shared/streamActivity';
 const net = vi.hoisted(() => ({ ids: [], replying: vi.fn(), list: vi.fn() }));
 vi.mock('react', () => ({ useRef: current => ({current}), useCallback: fn => fn, useEffect: fn => fn() }));
 vi.mock('../src/services/net/api', () => ({ protectedAPIReady: () => true, protectedJSON: net.replying, withNodeRetry: fn => fn() }));
-vi.mock('../src/services/net/base', () => ({appPath: (_, nid) => nid}));
+vi.mock('../src/services/net/base', () => ({appPath: (url, nid) => { net.url = url; return nid; }}));
 vi.mock('../src/services/net/nodeRegistry', () => ({getNodes: () => net.ids.map(id => ({id}))}));
 vi.mock('../src/services/net/replyPoller', () => ({dismissNativeReplyNotification: vi.fn()}));
-vi.mock('../src/services/session', () => ({sessionService: { fetchMultiRootSessions: net.list }}));
+vi.mock('../src/services/session', () => ({sessionService: { markCompletionRead:vi.fn(), fetchMultiRootSessions: net.list }}));
 vi.mock('../src/app/appPath', () => ({rootNodeKey: (nid, root) => `${nid}::${root}`}));
 vi.mock('../src/i18n', () => ({useI18n: () => ({})}));
 
-function poll(ids) {
+function poll(ids, options = {}) {
   net.ids = ids;
   const pending = {current: {}};
   const {refreshMultiProjectReplyingSessions: refresh} = useReplyingSessionPoll({
     multiProjectPendingRef: pending, multiProjectAwaitingRef: {current: {}},
     managedRootByKeyRef: {current: {}}, currentRootNodeIdRef: {current: ids[0]},
     multiProjectSessionsEnabled: false, setMultiProjectPendingByKey: vi.fn(),
-    setMultiProjectAwaitingByKey: vi.fn(), setMultiProjectSessionGroups: vi.fn(),
+    setMultiProjectAwaitingByKey: vi.fn(), setMultiProjectSessionGroups: vi.fn(), ...options,
   });
   return {refresh, pending};
 }
@@ -143,4 +143,53 @@ test('physical direct/relay duplicates stay unique after independent list commit
   });
   await list.loadMultiProjectSessionGroups();
   expect(groups.length).toEqual(1);
+});
+
+import { applyTurnCompletion } from '../src/app/applyTurnCompletion';
+import { beginReplySnapshot } from '../src/shared/sessionRevision';
+
+test('unrelated snapshot does not consume another session’s completion', () => {
+  beginReplySnapshot('late')({epoch:'e',revision:16});
+  const done = () => applyTurnCompletion({},'late','r','s',{epoch:'e',revision:15});
+  expect(done()).toBe(true);
+  expect(done()).toBe(false);
+});
+
+test('missed idle-to-idle turn, WS races, silent/read rows and next execution', async () => {
+  const sound = vi.fn(), anchor = vi.fn(), reload = vi.fn();
+  const {refresh} = poll(['ledger'], {playCompletionSound:sound, onSelectedSessionCompleted:anchor,
+    scheduleMultiProjectSessionReload:reload,selectedSessionRef:{current:{key:'s',_nodeId:'ledger'}}});
+  const step = async (seq, rows, sessions=[]) => {
+    net.replying.mockResolvedValue({epoch:'e',revision:seq*2,completedEpoch:'e',completedSeq:seq,sessions,
+      completed:rows?.map(row=>({rootId:'r',sessionKey:'s',...row}))});
+    await refresh();
+  };
+  await step(5);
+  expect(net.url).not.toContain('completed_since=');
+  await step(6,[{seq:6}]);
+  expect(net.url).toContain('completed_since=5');
+  expect(anchor).toHaveBeenCalledTimes(1);
+  expect(sound).toHaveBeenCalledTimes(1);
+  const done = seq => applyTurnCompletion({},'ledger','r','s',{epoch:'e',revision:2*seq,completion_seq:seq});
+  expect(done(6)).toBe(false);
+  expect(done(7)).toBe(true);
+  await step(7,[{seq:7}]);
+  expect(anchor).toHaveBeenCalledTimes(1);
+  await step(8,[{seq:8}],running);
+  expect(anchor).toHaveBeenCalledTimes(1);
+  await step(9,[{seq:9,read:true}]);
+  expect(net.url).toContain('completed_since=8');
+  await step(10,[{seq:10,silent:true}]);
+  await step(11,[{seq:11,subSession:true}]);
+  expect(sound).toHaveBeenCalledTimes(1);
+  expect(reload).toHaveBeenCalled();
+});
+
+test('seeding the cursor is not consumption of a live done in flight', async () => {
+  const {refresh} = poll(['seed']);
+  net.replying.mockResolvedValue({epoch:'e',revision:16,sessions:[],completedEpoch:'e',completedSeq:9});
+  await refresh();
+  const done = () => applyTurnCompletion({},'seed','r','s',{epoch:'e',revision:15,completion_seq:9});
+  expect(done()).toBe(true);
+  expect(done()).toBe(false);
 });
