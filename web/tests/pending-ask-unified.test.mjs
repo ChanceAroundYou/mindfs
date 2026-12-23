@@ -255,6 +255,8 @@ test("global and session approval surfaces refresh per node and legacy approval 
 
 test("approval panel anchors to trigger and exposes the original task", () => {
   const panel = read("src/components/ask/GlobalPendingAskCenter.tsx");
+  assert.match(panel, /<Source [^>]+\/>\s*<AskCard ask=/);
+  assert.doesNotMatch(panel, /embedded/);
   assert.ok(panel.includes("getBoundingClientRect()"));
   assert.ok(panel.includes("openTask(ask)"));
   assert.ok(panel.includes("projectName"));

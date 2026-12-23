@@ -50,15 +50,14 @@ function Source({ ask, close }: { ask: PendingAskNodeItem; close: () => void }) 
       setLoading(false);
     }
   };
-  return <div style={{ borderBottom: "1px solid var(--border-color)", paddingBottom: 10 }}>
-    <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 16px", fontSize: 12, color: "var(--text-secondary)" }}>
-      <span>{t("task.pendingAsk.device")} · {ask._nodeName || ask._nodeId || t("task.pendingAsk.local")}</span>
-      {root && <span>{t("task.pendingAsk.project")} · {projectName(root, ask._nodeId) || root}</span>}
-    </div>
-    <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 8 }}>
-      <strong style={{ flex: 1, fontSize: 14 }}>{ask.task_id
-        ? [t("task.pendingAsk.task"), ask.task_number ? `#${ask.task_number}` : ask.task_id, ask.task_name].join(" ")
-        : t("task.pendingAsk.noTask")}</strong>
+  const source = [
+    ask._nodeName || ask._nodeId || t("task.pendingAsk.local"),
+    root && (projectName(root, ask._nodeId) || root),
+    ask.task_id ? `${ask.task_number ? `#${ask.task_number}` : ask.task_id} ${ask.task_name || ""}` : t("task.pendingAsk.noTask"),
+  ].filter(Boolean).join(" · ");
+  return <div style={{ marginBottom: 6 }}>
+    <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--text-secondary)" }}>
+      <span title={source} style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{source}</span>
       {ask.task_id && <Button type="button" disabled={loading} onClick={view} data-testid="approval-open-task">
         {t("task.pendingAsk.viewTask")}
       </Button>}
@@ -91,7 +90,7 @@ export function GlobalPendingAskCenter() {
         {asks.map(ask => <article key={`${ask._nodeId}:${ask.root_id}:${ask.id}`} data-ask-id={ask.id}
           data-testid="global-pending-ask" style={itemStyle}>
           <Source ask={ask} close={close} />
-          <AskCard embedded ask={ask} busy={!!answeringId} testIdPrefix="global-pending-ask"
+          <AskCard ask={ask} busy={!!answeringId} testIdPrefix="global-pending-ask"
             onAnswer={input => answerAsk(ask, input)} />
         </article>)}
       </div>
@@ -124,6 +123,5 @@ const headerStyle: React.CSSProperties = {
   background: "var(--bg-primary, Canvas)", borderBottom: "1px solid var(--border-color)", fontSize: 16,
 };
 const itemStyle: React.CSSProperties = {
-  background: "var(--bg-primary, Canvas)", border: "1px solid var(--border-color)", borderRadius: 12,
-  padding: 14, marginBottom: 10, overflowWrap: "anywhere", lineHeight: 1.55,
+  marginBottom: 14, overflowWrap: "anywhere",
 };
