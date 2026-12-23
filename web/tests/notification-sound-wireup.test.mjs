@@ -1,3 +1,4 @@
+import { beginReplySnapshot, consumeLedger } from "../src/shared/sessionRevision";
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import { createSessionWrites } from "./sessionWritesHarness.mjs";
@@ -120,7 +121,8 @@ sessionWrites: createSessionWrites({ read: () => [], write: () => {} }),
     },
   };
   document.visibilityState = "visible";
-  const handlers = factory(ctx, NOOP_LOCAL);
+  let finishes = 0;
+  const handlers = factory(ctx, {...NOOP_LOCAL, handleSessionStreamDone: () => { finishes++; }});
 
   let groups = [{rootId:'proj', _nodeId:'pc', sessions:[{key:'s1'}]}];
   ctx.setters.setMultiProjectSessionGroups = f => {groups=f(groups)};
@@ -137,6 +139,16 @@ sessionWrites: createSessionWrites({ read: () => [], write: () => {} }),
 
   // 正在看的会话：音照响（用户可能正看着别处），但**不能**标未读 ——
   // 标了还得再点一次才灭，等于凭空多一个红点。
+  const snapshot = {epoch:'service', revision:14, completedEpoch:'service', completedSeq:1};
+  beginReplySnapshot('pc')(snapshot);
+  consumeLedger('pc', snapshot, {});
+  consumeLedger('pc', {...snapshot, completedSeq:2, completed:[{seq:2,rootId:'proj',sessionKey:'s1'}]}, {});
+  const late = {...done, revision:14, completion_seq:2, updated_at:'2026-12-22T11:00:00Z'};
+  handlers['session.done']({}, late);
+  handlers['session.done']({}, late);
+  assert.equal(finishes, 2, 'ledger-first must still settle the WS cache exactly once');
+  assert.equal(groups[0].sessions[0].updated_at, late.updated_at);
+  assert.deepEqual(sound, ['complete']);
   sound.length = 0;
   ctx.refs.selectedSessionRef.current = { key: "s2" };
   handlers["session.done"]({}, { root_id: "proj", session_key: "s2" });

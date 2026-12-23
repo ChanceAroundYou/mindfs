@@ -171,6 +171,7 @@ test('missed idle-to-idle turn, WS races, silent/read rows and next execution', 
   expect(anchor).toHaveBeenCalledTimes(1);
   expect(sound).toHaveBeenCalledTimes(1);
   const done = seq => applyTurnCompletion({},'ledger','r','s',{epoch:'e',revision:2*seq,completion_seq:seq});
+  expect(done(6)).toBe('settle');
   expect(done(6)).toBe(false);
   expect(done(7)).toBe(true);
   await step(7,[{seq:7}]);
@@ -192,4 +193,26 @@ test('seeding the cursor is not consumption of a live done in flight', async () 
   const done = () => applyTurnCompletion({},'seed','r','s',{epoch:'e',revision:15,completion_seq:9});
   expect(done()).toBe(true);
   expect(done()).toBe(false);
+});
+
+test('truncated ledger and restart reconcile only idle selection without inferred alerts', async () => {
+  const reload = vi.fn(), anchor = vi.fn(), sound = vi.fn();
+  const {refresh} = poll(['gap'], {playCompletionSound:sound, onSelectedSessionCompleted:anchor,
+    scheduleMultiProjectSessionReload:reload, selectedSessionRef:{current:{key:'s',root_id:'r',_nodeId:'gap'}}});
+  const step = async (epoch, seq, completed, sessions=[]) => {
+    net.replying.mockResolvedValue({epoch,revision:seq+1,completedEpoch:epoch,completedSeq:seq,completed,sessions});
+    await refresh();
+  };
+  await step('a', 2);
+  expect(reload).not.toHaveBeenCalled();
+  await step('a', 6, [{seq:6,kind:'task:done'}]);
+  expect(anchor).toHaveBeenCalledWith({nodeId:'gap',rootId:'r',sessionKey:'s'});
+  await step('a', 6, [{seq:6,kind:'task:done'}]);
+  expect(reload).toHaveBeenCalledTimes(1);
+  await step('b', 0, []);
+  expect(anchor).toHaveBeenCalledTimes(2);
+  await step('b', 3, [], running);
+  expect(anchor).toHaveBeenCalledTimes(2);
+  expect(reload).toHaveBeenCalledTimes(3);
+  expect(sound).not.toHaveBeenCalled();
 });

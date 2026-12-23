@@ -25347,7 +25347,7 @@ groups:
       - web/tests/session-request-identity.test.ts
     anchors:
       - 'server/internal/api/stream_hub_execution.go:func (h *StreamHub) commitExecution('
-      - 'web/src/app/applyTurnCompletion.ts:if (!acceptCompletion('
+      - 'web/src/app/applyTurnCompletion.ts:const decision = acceptCompletion('
       - 'web/src/app/useReplyingSessionPoll.ts:consumeLedger(nid, payload, nextPending)'
       # 任务归档端到端：受管 Agent 直接归档和取消归档、操作员生命周期、路由/列表过滤。
       - 'server/internal/api/http_local_agent_task_archive_test.go:func TestGatewayManagedArchive'

@@ -397,24 +397,27 @@ export function createRealtimeWsHandlers(
                 "";
           if (rootID && sessionKey) {
             const nodeId = wsPayloadNid || getNodeIdForRoot(rootID) || wsCurNid;
-            if (!applyTurnCompletion(ctx, nodeId, rootID, sessionKey, payload)) return;
-            // 子会话（fork）与任务内部步骤（silent 工作流节点）完成不响提示音，只主会话响。
-            const foundSession =
-              (sessionsRef.current || []).find((s: any) => String(s?.key || s?.session_key || "") === sessionKey) ||
-              (String(selectedSessionRef.current?.key || selectedSessionRef.current?.session_key || "") === sessionKey
-                ? selectedSessionRef.current
-                : null);
-            const isChildSession = payload.subSession === true || !!String((foundSession as any)?.parent_session_key || "").trim();
-            const isSilentTurn = (payload as any)?.silent === true;
-            if (!isChildSession && !isSilentTurn) playNotificationSound("complete");
-            // 未读只标「没在看的那条」：正开着的会话用户已经看到了，标了还得再点一次才灭。
-            const viewing =
-              document.visibilityState === "visible" &&
-              String(selectedSessionRef.current?.key || selectedSessionRef.current?.session_key || "") === sessionKey;
-            if (!viewing) unreadCompletedAdd(unreadKey(nodeId, rootID, sessionKey));
-            if (viewing && !isChildSession && !isSilentTurn) {
-              // 正看着这条完成 = 已读；其他设备靠既有轮询收到回执后撤掉提示。
-              void sessionService.markCompletionRead(rootID, sessionKey, nodeId);
+            const completion = applyTurnCompletion(ctx, nodeId, rootID, sessionKey, payload);
+            if (!completion) return;
+            if (completion === true) {
+              // 子会话（fork）与任务内部步骤（silent 工作流节点）完成不响提示音，只主会话响。
+              const foundSession =
+                (sessionsRef.current || []).find((s: any) => String(s?.key || s?.session_key || "") === sessionKey) ||
+                (String(selectedSessionRef.current?.key || selectedSessionRef.current?.session_key || "") === sessionKey
+                  ? selectedSessionRef.current
+                  : null);
+              const isChildSession = payload.subSession === true || !!String((foundSession as any)?.parent_session_key || "").trim();
+              const isSilentTurn = (payload as any)?.silent === true;
+              if (!isChildSession && !isSilentTurn) playNotificationSound("complete");
+              // 未读只标「没在看的那条」：正开着的会话用户已经看到了，标了还得再点一次才灭。
+              const viewing =
+                document.visibilityState === "visible" &&
+                String(selectedSessionRef.current?.key || selectedSessionRef.current?.session_key || "") === sessionKey;
+              if (!viewing) unreadCompletedAdd(unreadKey(nodeId, rootID, sessionKey));
+              if (viewing && !isChildSession && !isSilentTurn) {
+                // 正看着这条完成 = 已读；其他设备靠既有轮询收到回执后撤掉提示。
+                void sessionService.markCompletionRead(rootID, sessionKey, nodeId);
+              }
             }
             setMultiProjectSessionPending(rootID, sessionKey, false);
             // 重锚定已并入这次收尾（handleSessionStreamDone 内部按 replay 目标判断），

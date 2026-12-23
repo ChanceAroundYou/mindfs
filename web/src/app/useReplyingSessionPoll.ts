@@ -50,7 +50,7 @@ export interface UseReplyingSessionPollParams {
   /** 远端会话刚跑完时放完成音（由调用方注入，保持本 hook 不依赖声音实现）。 */
   playCompletionSound?: () => void;
   /** 「正在看的会话」—— 与 WS 侧同一判据，正在看的完成后不标未读。 */
-  selectedSessionRef?: MutableRefObject<{ key?: string; session_key?: string; _nodeId?: string } | null>;
+  selectedSessionRef?: MutableRefObject<{ key?: string; session_key?: string; root_id?: string; _nodeId?: string } | null>;
   /**
    * 「正在看的会话」刚跑完时，用持久化窗口重锚当前视图。
    *
@@ -277,17 +277,25 @@ export function useReplyingSessionPoll(params: UseReplyingSessionPollParams) {
         );
     const nextAwaiting = mergeReplyingStateByNode(multiProjectAwaitingRef.current, freshAwaiting, okNodeIds);
     // 账本覆盖空闲→空闲的短回合；差分兼容旧节点和账本保留窗口之外的结束。
-    const ledger = consumeLedger(nid, payload, nextPending);
+    const { rows: ledger, gap } = consumeLedger(nid, payload, nextPending);
     const subSessions = subSessionKeysRef.current;
     const edges = newlyCompletedPendingKeys(
       previousPending, nextPending, okNodeIds, String(currentRootNodeIdRef.current || "").trim(),
-    ).filter(key => !ledger.has(key));
+    ).filter(key => !gap && !ledger.has(key));
     const alerts = [...ledger].filter(([, row]) => !row.read && !row.silent && !row.subSession).map(([key]) => key);
     const completed = [...edges, ...alerts];
     const alertable = [...alertableCompletedKeys(edges, subSessions), ...alerts];
     const completedAnyNode = [...new Set([
       ...completedPendingKeys(previousPending, nextPending, okNodeIds), ...ledger.keys(),
     ])];
+    // 无法补齐历史时仅校准本节点的空闲窗口，不为未知完成制造通知。
+    const selected = selectedSessionRef?.current;
+    const selectedNode = selected?._nodeId || currentRootNodeIdRef.current;
+    const key = selected?.key || selected?.session_key;
+    if (gap && selectedNode === nid && selected?.root_id && key) {
+      const scope = scopeSessionKey(nid, selected.root_id, key);
+      if (!nextPending[scope]) completedAnyNode.unshift(scope);
+    }
     multiProjectPendingRef.current = nextPending;
     multiProjectAwaitingRef.current = nextAwaiting;
     setMultiProjectPendingByKey(nextPending);
@@ -303,7 +311,7 @@ export function useReplyingSessionPoll(params: UseReplyingSessionPollParams) {
     if (selectedCompleted) {
       reanchorSelectedRef.current?.(selectedCompleted);
     }
-    if (completedAnyNode.length > 0) {
+    if (gap || completedAnyNode.length > 0) {
       reloadListRef.current?.();
     }
     if (alertable.length > 0) {

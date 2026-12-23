@@ -8,6 +8,7 @@ type NodeClock = {
   events: Map<string, number>;
   generation: number;
   ledgerHead: number;
+  reconcile: boolean;
   consumed: Map<string, number>;
   active: Set<string>;
 };
@@ -16,7 +17,7 @@ const clocks = new Map<string, NodeClock>();
 function clock(nodeId: string): NodeClock {
   let value = clocks.get(nodeId);
   if (!value) {
-    value = { epoch: '', retired: new Set(), snapshot: -1, events: new Map(), generation: 0, ledgerHead: -1, consumed: new Map(), active: new Set() };
+    value = { epoch: '', retired: new Set(), snapshot: -1, events: new Map(), generation: 0, ledgerHead: -1, reconcile: false, consumed: new Map(), active: new Set() };
     clocks.set(nodeId, value);
   }
   return value;
@@ -33,6 +34,7 @@ function enterEpoch(state: NodeClock, epoch: string): boolean {
   state.epoch = epoch;
   state.snapshot = -1;
   state.events.clear();
+  state.reconcile ||= state.ledgerHead >= 0;
   state.ledgerHead = -1;
   state.consumed.clear();
   state.active.clear();
@@ -54,7 +56,7 @@ export function acceptSessionRevision(nodeId: string, root: string, key: string,
 }
 
 /** 快照裁决运行状态，不代表已经消费了同节点每个会话的完成。 */
-export function acceptCompletion(node: string, root: string, key: string, payload: Revision): boolean {
+export function acceptCompletion(node: string, root: string, key: string, payload: Revision): boolean | "settle" {
   if (!versioned(payload)) return acceptSessionRevision(node, root, key, payload);
   const state = clock(node);
   if (!enterEpoch(state, payload.epoch!)) return false;
@@ -62,11 +64,14 @@ export function acceptCompletion(node: string, root: string, key: string, payloa
   const rev = payload.revision!;
   if (rev <= (state.events.get(scope) ?? -1) ||
       (rev <= state.snapshot && state.active.has(scope))) return false;
+  const seq = payload.completion_seq;
+  const seen = state.consumed.get(scope) ?? 0;
+  if (seq && seq < seen) return false;
   state.events.set(scope, rev);
   state.generation++;
-  const seq = payload.completion_seq;
   if (seq && Number.isSafeInteger(seq)) {
-    if (seq <= (state.consumed.get(scope) ?? 0)) return false;
+    // HTTP 已提醒，但没有处理 WS 的 pending、取消状态和权威时间。
+    if (seq === seen) return "settle";
     state.consumed.set(scope, seq);
   }
   return true;
@@ -86,8 +91,16 @@ export function consumeLedger(node: string, payload: Ledger, pending: Record<str
   const state = clock(node);
   const head = payload.completedSeq;
   const rows = new Map<string, CompletionRow>();
+  const unchanged = { rows, gap: false };
   if (!payload.completedEpoch || state.epoch !== payload.completedEpoch || head == null ||
-      !Number.isSafeInteger(head) || head < 0 || head < state.ledgerHead) return rows;
+      !Number.isSafeInteger(head) || head < 0 || head < state.ledgerHead) return unchanged;
+  // 原始序号包含看板任务。过滤前检查连续性，空环也可能已经丢失整个区间。
+  let gap = state.reconcile;
+  state.reconcile = false;
+  if (state.ledgerHead >= 0 && head > state.ledgerHead) {
+    gap ||= !Array.isArray(payload.completed) || payload.completed.length !== head - state.ledgerHead ||
+      payload.completed.some((row, i) => row?.seq !== state.ledgerHead + i + 1);
+  }
   if (state.ledgerHead >= 0 && Array.isArray(payload.completed)) {
     for (const row of payload.completed) {
       if (!row?.rootId || !row.sessionKey || row.kind || !Number.isSafeInteger(row.seq) ||
@@ -103,7 +116,7 @@ export function consumeLedger(node: string, payload: Ledger, pending: Record<str
     if (row.seq <= (state.consumed.get(key) ?? 0)) rows.delete(key);
     else state.consumed.set(key, row.seq);
   }
-  return rows;
+  return { rows, gap };
 }
 
 /** 拉取前捕获本地代次。老节点不带协议版本时，WS 之后才返回的在途旧请求不提交。 */
