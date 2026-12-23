@@ -53,7 +53,7 @@ test("byte reconciliation replaces the version-string-only check", () => {
 
 test("health is probed over HTTP, not only systemctl is-active", () => {
   const lib = read(LIB);
-  assert.ok(lib.includes("/mindfs/"), "health probe must hit the HTTP endpoint");
+  assert.ok(lib.includes("/mindfs/health"), "health probe must hit the prefixed HTTP health endpoint");
   // fn 的家目录在晚挂载卷上，user 单元 enabled but inactive 时由系统级 mindfs-ensure
   // 兜底；is-active 探的不是在跑的那个进程，所以 /health 失败只报警不改判。
   for (const file of [WSL, FN]) {
