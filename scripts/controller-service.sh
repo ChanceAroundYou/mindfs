@@ -23,7 +23,8 @@ listening() {
 
 verify_user() {
   local pid i
-  for i in {1..30}; do
+  for i in {1..240}; do
+    if (( i % 30 == 0 )); then printf "等待用户服务接管 7331 (%ss/240s)\n" "$i"; fi
     pid=$(prop MainPID --user) || return 1
     if listening "$pid" && cmp -s "$bin" "/proc/$pid/exe" && [[ $(prop ActiveState --user) == active ]]; then
       printf '用户服务已接管 7331，PID=%s，运行文件与安装文件一致\n' "$pid"
@@ -48,9 +49,19 @@ deploy_local() {
   systemd-run --user --wait --collect --unit=mindfs-deploy-restart /bin/bash "$self" restart-user
 }
 
+# systemctl disable also removes links to units managed outside the unit path.
+restore_link() {
+  local unit=$HOME/.dotfiles/systemd/mindfs.service
+  local link=$HOME/.config/systemd/user/mindfs.service
+  if [[ ! -e $link && ! -L $link && -f $unit ]]; then
+    systemctl --user link "$unit" || return 1
+    systemctl --user daemon-reload || return 1
+  fi
+}
+
 preflight() {
   local cfg=$HOME/.local/share/mindfs/agents.json
-  [[ $(owner) == system && $(prop UnitFileState) == enabled && $(prop UnitFileState --user) == enabled ]]
+  [[ $(owner) == system && $(prop UnitFileState) == enabled && $(prop UnitFileState --user) =~ ^(enabled|linked|disabled)$ ]]
   [[ $(prop User) == "$(id -un)" && $(prop Group) == "$(id -gn)" ]]
   [[ $(loginctl show-user "$(id -un)" -p Linger --value) == yes ]]
   [[ -x $bin && -r $cfg && $(prop LoadState --user) == loaded ]]
@@ -66,15 +77,19 @@ preflight() {
 
 rollback() {
   printf '切换失败，尝试恢复系统服务\n' >&2
-  systemctl --user stop mindfs && systemctl --user disable mindfs &&
-    sudo systemctl enable mindfs && sudo systemctl start mindfs || printf '自动恢复失败，请检查两个单元状态\n' >&2
+  systemctl --user stop mindfs || return 1
+  if [[ $(prop UnitFileState --user) == enabled ]]; then
+    systemctl --user disable mindfs || printf '请检查用户服务开机启动状态\n' >&2
+  fi
+  restore_link || printf '请在下次迁移时重新链接用户单元\n' >&2
+  sudo systemctl enable mindfs && sudo systemctl start mindfs || printf '自动恢复失败，请检查两个单元状态\n' >&2
 }
 
 switch_owner() {
   trap 'exit 1' INT TERM HUP
   trap rollback EXIT
   if sudo systemctl stop mindfs && sudo systemctl disable mindfs &&
-     systemctl --user start mindfs && verify_user; then
+     systemctl --user start mindfs && verify_user && systemctl --user enable "$(realpath "$HOME/.config/systemd/user/mindfs.service")"; then
     trap - EXIT INT TERM HUP
     return 0
   fi
@@ -87,6 +102,8 @@ migrate() {
   [[ -t 0 && $EUID != 0 ]] && ! grep -q '/mindfs.service' /proc/self/cgroup || {
     printf '请在独立终端以普通用户执行\n' >&2; return 1;
   }
+  [[ $(prop ActiveState) == active ]]
+  restore_link
   preflight
   sudo -v
   local dir=$HOME/.config/systemd/user/mindfs.service.d text
