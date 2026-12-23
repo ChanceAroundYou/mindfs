@@ -1,4 +1,5 @@
-import { NodeSessionMenu } from "./NodeSessionMenu";
+import { ChevronIcon } from "../common/ChevronIcon";
+import { NodeSessionMenu, sessionTime } from "./NodeSessionMenu";
 import { confirmSessionChange } from "./useRunViewEntry";
 import { NodeSettings, NodeSettingsContext, RunSessionsContext } from "./NodeSettings";
 import React, { useContext, useState } from "react";
@@ -8,11 +9,11 @@ import type { NodeRunPayload, WorkflowNodeSessionOperation } from "../../shared/
 import { SessionTypeIcon } from "../common/SessionTypeIcon";
 import {
   latestNodeRun,
+  nodeSessionHistory,
   nodeSessionKeys,
   nodeSessionSplit,
   nodeShowsNotRunYet,
 } from "./runGraphModel";
-import { readablePayload } from "./runTimelinePayload";
 import { nodeRunStatusColor, nodeRunStatusLabel } from "./runTimelineModel";
 
 const NODE_STATUS_HINT_KEYS: Record<string, MessageKey> = {
@@ -35,18 +36,6 @@ export type NodeDetailProps = {
   hideTitle?: boolean;
 };
 
-function nodeOutputView(output: NodeRunPayload["output"]): {
-  text: string;
-  items: string[];
-  fields: Array<{ key: string; value: string }>;
-} {
-  if (typeof output === "string") {
-    const text = output.trim();
-    return { text, items: [], fields: [] };
-  }
-  return readablePayload(output);
-}
-
 export function NodeDetail({
   node,
   nodeLabel,
@@ -56,7 +45,8 @@ export function NodeDetail({
   onSessionOperation,
   hideTitle = false,
 }: NodeDetailProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [menu, setMenu] = useState<"actions" | "sessions" | null>(null);
   const sessions = useContext(RunSessionsContext);
   const { graph, readTail } = useContext(NodeSettingsContext);
@@ -88,8 +78,6 @@ export function NodeDetail({
   }
   const latest = latestNodeRun(nodeRuns, node.id);
   const name = node.name || nodeLabel(node.id);
-  const output = nodeOutputView(latest?.output);
-  const hasOutput = Boolean(output.text || output.items.length > 0 || output.fields.length > 0);
   const workspacePath = (latest?.worktree_path ?? "").trim();
   const workspaceBranch = (latest?.worktree_branch ?? "").trim();
   const workspaceText = workspacePath
@@ -97,7 +85,7 @@ export function NodeDetail({
     : "";
 
   const runSessionOperation = async (
-    operation: WorkflowNodeSessionOperation,
+    operation: Exclude<WorkflowNodeSessionOperation, "unbind">,
     sessionKey?: string,
     target?: string,
   ) => {
@@ -106,8 +94,7 @@ export function NodeDetail({
     setSessionError("");
     try {
       const previous = current && (sessions[current]?.name || t("task.runView.currentSession"));
-      const label = t(operation === "unbind" ? "task.runView.unbindSession" :
-        operation === "new_session" ? "task.runView.createBind" :
+      const label = t(operation === "new_session" ? "task.runView.createBind" :
         current ? "task.runView.switchBind" : "task.runView.bindSession");
       const message = [
         t("task.runView.confirmChange", { action: label, node: name }),
@@ -158,42 +145,21 @@ export function NodeDetail({
             </div>
           </div>
         )}
-        <div style={sessionControlRowStyle}>
-          {onSessionOperation && (!kind || kind === "agent") && <>
-            <button type="button" data-testid="unbind-node-session" disabled={!current || sessionBusy}
-              style={{ ...sessionActionButtonStyle, color: "var(--text-secondary)", opacity: current ? 1 : 0.4 }}
-              onClick={() => void runSessionOperation("unbind")}>{t("task.runView.unbindSession")}</button>
+        {onSessionOperation && (!kind || kind === "agent") && (
+          <div style={sessionControlRowStyle}>
             <button type="button" data-testid="bind-node-session" aria-expanded={!!menu}
               disabled={sessionBusy || !latest} style={sessionActionButtonStyle}
               onClick={() => setMenu(menu ? null : "actions")}>
               {t(current ? "task.runView.changeBinding" : "task.runView.bindSession")}
             </button>
-          </>}
-        </div>
+          </div>
+        )}
         {menu && onSessionOperation && (
           <NodeSessionMenu current={current} choosing={menu === "sessions"} busy={sessionBusy} items={[...choices.values()]}
             onChoose={value => setMenu(value ? "sessions" : "actions")}
             onOpen={onOpenSession} onNew={() => void runSessionOperation("new_session")}
             onBind={(key, title) => void runSessionOperation(history.includes(key) ? "restore_history" : "bind", key, title)} />
         )}
-
-        {hasOutput ? (
-          <div data-testid="node-detail-output" style={outputStyle}>
-            <div style={sessionSectionLabelStyle}>{t("task.runView.nodeOutput")}</div>
-            {output.text ? <div style={outputTextStyle}>{output.text}</div> : null}
-            {output.items.length > 0 ? (
-              <ul style={outputListStyle}>
-                {output.items.map((item, index) => <li key={index}>{item}</li>)}
-              </ul>
-            ) : null}
-            {output.fields.map((field) => (
-              <div key={field.key} style={outputFieldStyle}>
-                <span style={outputFieldKeyStyle}>{field.key}</span>
-                <span>{field.value}</span>
-              </div>
-            ))}
-          </div>
-        ) : null}
 
         {sessionError ? (
           <div data-testid="node-session-op-error" role="alert" style={errorStyle}>{sessionError}</div>
@@ -202,6 +168,32 @@ export function NodeDetail({
           <div role="alert" style={errorStyle}>{latest.error}</div>
         ) : null}
       </NodeSettings>
+      {history.length > 0 && (
+        <div data-testid="node-session-history" style={{ borderTop: "1px solid var(--border-color)" }}>
+          <button type="button" aria-expanded={historyOpen} onClick={() => setHistoryOpen(!historyOpen)}
+            style={{ ...historyRow, justifyContent: "space-between" }}>
+            {t("task.runView.sessionHistory")} · {history.length}
+            <ChevronIcon open={historyOpen} />
+          </button>
+          {historyOpen && <div style={{ maxHeight: 200, overflowY: "auto" }}>
+            {nodeSessionHistory(nodeRuns, node.id).map(({ sessionKey, switchedAt }) => {
+              const item = sessions[sessionKey];
+              const time = Date.parse(switchedAt || item?.updated_at || "");
+              return (
+                <button key={sessionKey} type="button" style={historyRow} disabled={!onOpenSession}
+                  onClick={() => onOpenSession?.(sessionKey)}>
+                  <SessionTypeIcon type="task" color="var(--accent-color)" agent={item?.agent || ""} />
+                  <span style={{ flex: 1, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }}>
+                    {item?.name || t("task.runView.openSession")}
+                  </span>
+                  {Number.isFinite(time) && <time title={new Date(time).toLocaleString(locale)}
+                    style={{ fontSize: 12, color: "var(--text-secondary)" }}>{sessionTime(time, locale)}</time>}
+                </button>
+              );
+            })}
+          </div>}
+        </div>
+      )}
     </div>
   );
 }
@@ -247,41 +239,6 @@ const statusLabelStyle: React.CSSProperties = {
   flexShrink: 0,
 };
 
-const sessionSectionLabelStyle: React.CSSProperties = {
-  fontSize: 12,
-  fontWeight: 500,
-  color: "var(--text-secondary)",
-  marginBottom: 2,
-};
-
-const outputStyle: React.CSSProperties = {
-  display: "flex",
-  flexDirection: "column",
-  gap: 2,
-  fontSize: 12,
-};
-
-const outputTextStyle: React.CSSProperties = {
-  whiteSpace: "pre-wrap",
-  color: "var(--text-color)",
-};
-
-const outputListStyle: React.CSSProperties = {
-  margin: 0,
-  paddingLeft: 16,
-};
-
-const outputFieldStyle: React.CSSProperties = {
-  display: "flex",
-  gap: 6,
-  flexWrap: "wrap",
-};
-
-const outputFieldKeyStyle: React.CSSProperties = {
-  fontWeight: 600,
-  color: "var(--text-secondary)",
-};
-
 const sessionButtonStyle: React.CSSProperties = {
   display: "inline-flex",
   alignItems: "center",
@@ -308,4 +265,10 @@ const errorStyle: React.CSSProperties = {
 const hintStyle: React.CSSProperties = {
   fontSize: 12,
   color: "var(--text-secondary)",
+};
+
+const historyRow: React.CSSProperties = {
+  display: "flex", alignItems: "center", gap: 6, width: "100%", padding: "6px 10px 6px 0",
+  border: 0, background: "transparent", minHeight: 34, color: "inherit", textAlign: "left",
+  cursor: "pointer", fontSize: 13,
 };

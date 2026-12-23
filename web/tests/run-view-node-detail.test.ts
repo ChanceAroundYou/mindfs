@@ -14,7 +14,7 @@ function renderGroup(group, extra = {}) {
 }
 
 // S9：内置单节点执行流程只是实现细节，普通任务不展示内置 Workflow 名称、
-// 自动生成的版本号、单节点流程层级；状态与真实会话/输出仍然可见。
+// 自动生成的版本号、单节点流程层级；保留状态与会话入口。
 test("builtin single-agent run hides workflow identity and the one-node graph layer", () => {
   assert.equal(isBuiltinWorkflowRun({ workflow_id: "wf-builtin-single-agent" }), true);
   assert.equal(isBuiltinWorkflowRun({ version: "wf-builtin-single-agent:auto-7" }), true);
@@ -66,7 +66,7 @@ test("builtin single-agent run hides workflow identity and the one-node graph la
   assert.match(html, /data-testid="run-graph"[^>]*data-flat="true"/, "single node flattens the graph layer");
   assert.match(html, /data-testid="node-current-session"/);
   assert.match(html, /data-testid="run-graph-session-sess-builtin"/);
-  assert.match(html, /完成普通任务/, "real node output remains available");
+  assert.doesNotMatch(html, /完成普通任务|node-detail-output/);
 });
 
 // B12：节点详情把当前会话与历史会话分区展示，当前会话不会重复出现在历史里。
@@ -121,13 +121,12 @@ test("node detail separates the current session from earlier sessions", () => {
   const currentAt = html.indexOf('data-testid="node-current-session"');
   assert.ok(currentAt >= 0);
   assert.match(html, /run-graph-session-sess-current/);
-  assert.doesNotMatch(html, /node-session-history|node-session-reason|sess-old|<input|<textarea/);
+  assert.doesNotMatch(html, /node-session-reason|sess-old|<input|<textarea/);
   assert.match(html, /codex/);
   assert.match(html, /gpt-5/);
   assert.match(html, /\/tmp\/worktree\/a/, "real worktree path is shown when present");
-  assert.match(html, /当前输出/, "node output shows the latest real output");
-  assert.doesNotMatch(html, /旧输出/, "node output does not mix in historic output");
-  assert.match(html, /data-testid="unbind-node-session"/, "current session can be unbound");
+  assert.doesNotMatch(html, /当前输出|旧输出|node-detail-output|unbind-node-session/);
+  assert.match(html, /node-session-history.*aria-expanded="false"/);
   assert.doesNotMatch(html, /new-node-session/);
   assert.match(html, /bind-node-session" aria-expanded="false"/);
 });
@@ -160,7 +159,7 @@ test("node detail hides empty history", () => {
   assert.doesNotMatch(html, /node-session-history/);
 });
 
-test("unbound node exposes a collapsed prompt and disables only unbind", async () => {
+test("unbound node exposes a collapsed prompt and has no unbind action", async () => {
   const { NodeSettingsContext } = await import("../src/components/task/NodeSettings.tsx");
   const node = { id: "a", kind: "agent", name: "分析", params: { prompt: "检查结果" } };
   const html = renderToString(React.createElement(I18nProvider, null,
@@ -173,7 +172,8 @@ test("unbound node exposes a collapsed prompt and disables only unbind", async (
     }))));
   assert.match(html, /<details[^>]*>.*检查结果/);
   assert.doesNotMatch(html, /<details[^>]*open|<textarea|<input|prior|new-node-session/);
-  assert.match(html, /unbind-node-session" disabled/);
+  assert.doesNotMatch(html, /unbind-node-session/);
+  assert.ok(html.indexOf("node-session-history") > html.indexOf("</details>"));
   assert.doesNotMatch(html, /bind-node-session" aria-expanded="false" disabled/);
   assert.ok(html.includes(translateNow("task.runView.bindSession")));
 });
@@ -195,4 +195,15 @@ test("node card keeps model inside selector, session name outside buttons and pr
   assert.ok(html.includes("Review notes"));
   assert.ok(buttons.every(button => !button.includes("Review notes")));
   assert.ok(html.indexOf("<details") > html.indexOf('data-testid="bind-node-session"'));
+});
+
+test("expanding choices preserves new session and rotates only the trailing arrow", async () => {
+  const { NodeSessionMenu } = await import("../src/components/task/NodeSessionMenu.tsx");
+  for (const choosing of [false, true]) {
+    const html = renderToString(React.createElement(I18nProvider, null,
+      React.createElement(NodeSessionMenu, { choosing, items: [], busy: false })));
+    assert.match(html, /new-node-session/);
+    assert.doesNotMatch(html, /☷|＋|‹/);
+    assert.ok(html.includes(choosing ? "rotate(90deg)" : "rotate(0deg)"));
+  }
 });

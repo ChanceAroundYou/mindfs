@@ -1,3 +1,4 @@
+import { ChevronIcon } from "../common/ChevronIcon";
 import React, { createContext, useContext, useState } from "react";
 import type { AgentStatus } from "../../shared/agentTypes";
 import type { WorkflowGraph } from "../../shared/workflowModel";
@@ -70,13 +71,14 @@ export function NodeSettings({ id, agent, model, heading, children }: React.Prop
     {children}
     {node?.kind === "agent" && (
       <details onToggle={event => setExpanded(event.currentTarget.open)} style={{ fontSize: 13, borderTop: "1px solid var(--border-color)" }}>
-        <summary style={{ cursor: "pointer", paddingTop: 5, minHeight: 30, lineHeight: "28px" }}>
-          {t("task.prompt")}
-          {expanded && editable && <span style={{ float: "right" }} onClick={e => e.preventDefault()}>
+        <summary style={{ display: "flex", alignItems: "center", cursor: "pointer", minHeight: 34, paddingRight: 10, gap: 6 }}>
+          <span style={{ flex: 1 }}>{t("task.prompt")}</span>
+          {expanded && editable && <span onClick={e => e.preventDefault()}>
             {draft === null ? <button type="button" style={pencilStyle(busy)} aria-label={t("common.edit")}
               disabled={busy} onClick={() => setDraft(prompt)}><PencilIcon /></button> :
               <EditActions busy={busy} disabled={draft === prompt} onSave={saveDraft} onCancel={cancel} />}
           </span>}
+          <ChevronIcon open={expanded} />
         </summary>
         {draft === null ? <div style={{ ...body, borderColor: "transparent" }}>{prompt}</div> :
           <textarea autoFocus aria-label={t("task.prompt")} rows={6} value={draft} disabled={busy}

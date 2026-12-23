@@ -1,3 +1,4 @@
+import { ChevronIcon } from "../common/ChevronIcon";
 import React, { useContext, useEffect, useState } from "react";
 import { useI18n } from "../../i18n";
 import { SessionTypeIcon } from "../common/SessionTypeIcon";
@@ -78,17 +79,15 @@ export function NodeSessionMenu({ choosing, items, current, busy, onChoose, onNe
   return <div data-testid="node-session-menu" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr)",
     background: "color-mix(in srgb, var(--accent-color) 6%, transparent)", borderRadius: 8,
     overflow: "hidden" }}>
-    {!choosing ? <>
-      <button type="button" disabled={busy} style={row} data-testid="new-node-session" onClick={onNew}>
-        <span aria-hidden="true" style={{ color: "var(--accent-color)" }}>＋</span>{t("task.runView.newSession")}
-      </button>
-      <button type="button" disabled={busy} style={{ ...row, borderTop: separator }} onClick={() => onChoose(true)}>
-        <span aria-hidden="true" style={{ color: "var(--accent-color)" }}>☷</span>{t("task.runView.selectSession")}<span style={{ marginLeft: "auto" }}>›</span>
-      </button>
-    </> : <>
-      <button type="button" disabled={busy} style={{ ...row, color: "var(--accent-color)" }} onClick={() => onChoose(false)}>
-        ‹ {t("task.runView.selectSession")}
-      </button>
+    <button type="button" disabled={busy} style={row} data-testid="new-node-session" onClick={onNew}>
+      {t("task.runView.newSession")}
+    </button>
+    <button type="button" disabled={busy} aria-expanded={choosing}
+      style={{ ...row, borderTop: separator, justifyContent: "space-between" }} onClick={() => onChoose(!choosing)}>
+      {t("task.runView.selectSession")}
+      <ChevronIcon open={choosing} />
+    </button>
+    {choosing && (
       <div style={{ maxHeight: 250, overflowY: "auto" }}>
         {(!hasItems || state !== "ready") && <div style={{ ...quiet, padding: 10 }}>
           {t(state === "ready" ? "task.runView.noOtherSessions" : state === "loading" ? "common.loading" : "common.loadingFailed")}
@@ -115,6 +114,6 @@ export function NodeSessionMenu({ choosing, items, current, busy, onChoose, onNe
             </button>
           </div>)}
       </div>
-    </>}
+    )}
   </div>;
 }
