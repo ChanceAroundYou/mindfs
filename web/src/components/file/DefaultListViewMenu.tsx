@@ -35,6 +35,7 @@ export type DefaultListViewMenuProps = {
   onSwitchWorktree?: () => void;
   onRemoveWorktree?: () => void;
   onOpenScheduledAgentTasks?: () => void;
+  onRename: () => void;
   setRootDraft: (draft: string) => void;
   setEditingRoot: (editing: boolean) => void;
   onRemoveRoot?: () => void;
@@ -104,7 +105,7 @@ export function DefaultListViewMenu(props: DefaultListViewMenuProps) {
             margin: "6px 4px",
           }}
         />
-        {!isRootView && root && path && <FileOperationItems key={`${root}:${path}`} root={root} path={path} onMove={() => { setIsMenuOpen(false); setMoveOpen(true); }} onComplete={async () => { await onFileOperationComplete?.(); setIsMenuOpen(false); }} />}
+        {!isRootView && root && path && <FileOperationItems key={`${root}:${path}`} root={root} path={path} onRename={() => { setIsMenuOpen(false); props.onRename(); }} onMove={() => { setIsMenuOpen(false); setMoveOpen(true); }} onComplete={async () => { await onFileOperationComplete?.(); setIsMenuOpen(false); }} />}
         {isRootView ? (
           <>
             {isGitRepo && enableGitHistoryToggle ? (

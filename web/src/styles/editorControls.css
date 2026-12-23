@@ -1,0 +1,4 @@
+/* Native controls inherit the surrounding UI family. Explicit code fonts win. */
+:where(input, textarea, select, button) {
+  font-family: inherit;
+}

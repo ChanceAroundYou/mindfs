@@ -9,7 +9,8 @@ const move = fs.readFileSync(path.resolve(import.meta.dirname, "../src/hooks/use
 const component = fs.readFileSync(path.resolve(import.meta.dirname, "../src/components/file/FileOperations.tsx"), "utf8");
 
 assert.match(actions, /confirmDialog/);
-assert.match(actions, /promptDialog/);
+assert.doesNotMatch(actions, /promptDialog/);
+assert.match(component, /onRename\(\)/);
 assert.match(actions, /ProtectedAPIError/);
 assert.match(actions, /body: JSON\.stringify\(\{ root, path, action, name \}\)/);
 assert.match(move, /request\.current/);

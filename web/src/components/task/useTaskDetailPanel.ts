@@ -54,19 +54,6 @@ export function useTaskDetailPanel({
     if (!editingName) setNameDraft(task?.name || "");
   }, [task?.name, editingName]);
 
-  useEffect(() => {
-    if (!editingName) return;
-    const onEsc = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        setEditingName(false);
-        setNameDraft(task?.name || "");
-      }
-    };
-    window.addEventListener("keydown", onEsc);
-    return () => window.removeEventListener("keydown", onEsc);
-  }, [editingName, task?.name]);
-
   // 打开面板时先拉一次最新详情：看板快照可能是完成前缓存的，用户会看到
   // 「任务已完成、头部还写待开始」。只按 task_number 点查，不扇出整个看板。
   useEffect(() => {

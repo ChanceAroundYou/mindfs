@@ -13,13 +13,14 @@ import { useAnchoredMenuPosition } from "../../hooks/useAnchoredMenuPosition";
  * 文件浏览器列表里「每一条」的操作菜单（删除 / 重命名 / 移动）。
  *
  * 复用既有的控件与面板：三点按钮是 MoreMenuButton，菜单条目是 FileOperationItems
- * （删除走应用内 confirmDialog、重命名走 promptDialog），移动面板是 MoveFilePopover。
+ * （删除走应用内 confirmDialog、重命名交给父行），移动面板是 MoveFilePopover。
  *
  * 弹层一律 portal 到 body + position: fixed：列表容器是 overflow:auto，行上还有
  * translateZ(0)（会给 fixed 造包含块），内联定位的菜单必被裁掉。
  */
 export type FileEntryMenuProps = {
   /** 项目 id（后端的 root）。 */
+  onRename: () => void;
   root: string;
   /** 项目绝对路径：移动面板浏览目标目录时要用。 */
   rootPath?: string;
@@ -29,7 +30,7 @@ export type FileEntryMenuProps = {
   onComplete: () => void | Promise<void>;
 };
 
-export function FileEntryMenu({ root, rootPath, path, onComplete }: FileEntryMenuProps) {
+export function FileEntryMenu({ root, rootPath, path, onComplete, onRename }: FileEntryMenuProps) {
   const { t } = useI18n();
   const [panel, setPanel] = React.useState<"menu" | "move" | null>(null);
   const anchorRef = React.useRef<HTMLSpanElement | null>(null);
@@ -99,6 +100,7 @@ export function FileEntryMenu({ root, rootPath, path, onComplete }: FileEntryMen
               <FileOperationItems
                 root={root}
                 path={path}
+                onRename={() => { setPanel(null); onRename(); }}
                 onMove={() => setPanel("move")}
                 onComplete={async () => {
                   await onComplete();

@@ -1,0 +1,22 @@
+import { expect, test } from "vitest";
+import { editKeyAction } from "../src/components/common/InlineEditor";
+
+test("editor separates IME, line breaks, explicit save and cancellation", () => {
+  expect(editKeyAction({key:"Enter"})).toBe("save");
+  expect(editKeyAction({key:"Escape"})).toBe("cancel");
+  expect(editKeyAction({key:"Enter",isComposing:true})).toBeUndefined();
+  expect(editKeyAction({key:"Escape",keyCode:229})).toBeUndefined();
+  expect(editKeyAction({key:"Enter"}, true)).toBeUndefined();
+  expect(editKeyAction({key:"Enter",metaKey:true}, true)).toBe("save");
+  expect(editKeyAction({key:"Enter",ctrlKey:true}, true)).toBe("save");
+});
+
+test("preview sorting uses session activity without adding unrelated cached sessions", async () => {
+  const { sessionChoices } = await import("../src/components/task/NodeSessionMenu");
+  const result = sessionChoices([{key:"a",name:"A",time:"2026-01-01"}, {key:"b", name:"B"}], {
+    b:{name:"Review",text:"answer",updated_at:"2026-01-02"},
+    unrelated:{name:"Other",text:"private",updated_at:"2026-01-03"},
+  });
+  expect(result.map(item => item.name)).toEqual(["Review","A"]);
+  expect(result[0].text).toBe("answer");
+});

@@ -1,3 +1,4 @@
+import { InlineEditor } from "../common/InlineEditor";
 import React, { memo } from "react";
 import {
   formatTime,
@@ -93,7 +94,6 @@ function SessionCard({
     setHovered,
     menuRef,
     inputRef,
-    composingRef,
     cancelEditing,
     submitRename,
     hexToRgbaApp,
@@ -153,57 +153,8 @@ function SessionCard({
         />
 
         {editing ? (
-          <input
-            ref={inputRef}
-            value={draftName}
-            disabled={saving}
-            onChange={(e) => {
-              setDraftName(e.target.value);
-              e.currentTarget.scrollLeft = e.currentTarget.scrollWidth;
-            }}
-            onClick={(e) => e.stopPropagation()}
-            onCompositionStart={() => {
-              composingRef.current = true;
-            }}
-            onCompositionEnd={() => {
-              composingRef.current = false;
-            }}
-            onKeyDown={(e) => {
-              e.stopPropagation();
-              if (e.key === "Escape") {
-                e.preventDefault();
-                cancelEditing();
-                return;
-              }
-              if (e.key !== "Enter") {
-                return;
-              }
-              const nativeEvent = e.nativeEvent as KeyboardEvent;
-              const isComposing =
-                composingRef.current ||
-                nativeEvent.isComposing ||
-                nativeEvent.keyCode === 229;
-              if (isComposing) {
-                return;
-              }
-              e.preventDefault();
-              void submitRename();
-            }}
-            style={{
-              minWidth: 0,
-              flex: 1,
-              height: "28px",
-              borderRadius: "6px",
-              border: "1px solid var(--accent-color)",
-              background: "var(--content-bg, #fff)",
-              color: "var(--text-primary)",
-              fontSize: "13px",
-              fontWeight: 600,
-              padding: "0 10px 0 8px",
-              outline: "none",
-              boxSizing: "border-box",
-            }}
-          />
+          <InlineEditor value={draftName} label={t("sessionList.rename")} inputRef={inputRef}
+            onChange={setDraftName} busy={saving} onSave={submitRename} onCancel={cancelEditing} />
         ) : (
           <button
             type="button"
@@ -271,80 +222,6 @@ function SessionCard({
             ) : null}
           </button>
         )}
-
-        {editing ? (
-          <div
-            style={{
-              flexShrink: 0,
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 0,
-            }}
-          >
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={(e) => {
-                e.stopPropagation();
-                void submitRename();
-              }}
-              disabled={saving}
-              aria-label={t("sessionList.confirmRename")}
-              style={{
-                ...inlineActionStyle,
-                width: "18px",
-                color: "var(--accent-color)",
-                opacity: saving ? 0.6 : 1,
-                cursor: saving ? "default" : "pointer",
-              }}
-            >
-              <svg
-                width="13"
-                height="13"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <polyline points="20 6 9 17 4 12" />
-              </svg>
-            </button>
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={(e) => {
-                e.stopPropagation();
-                cancelEditing();
-              }}
-              disabled={saving}
-              aria-label={t("sessionList.cancelRename")}
-              style={{
-                ...inlineActionStyle,
-                width: "18px",
-                opacity: saving ? 0.6 : 1,
-                cursor: saving ? "default" : "pointer",
-              }}
-            >
-              <svg
-                width="12"
-                height="12"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <line x1="18" y1="6" x2="6" y2="18" />
-                <line x1="6" y1="6" x2="18" y2="18" />
-              </svg>
-            </button>
-          </div>
-        ) : null}
 
       </div>
 

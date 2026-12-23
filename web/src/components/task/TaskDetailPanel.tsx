@@ -1,7 +1,7 @@
+import { InlineEditor } from "../common/InlineEditor";
 import React from "react";
-import { PanelShell, panelButtonStyle } from "../shell/PanelShell";
+import { PanelShell } from "../shell/PanelShell";
 import { PencilIcon } from "../action/composerIcons";
-import { composerInputStyle } from "../action/composerStyles";
 import { useI18n } from "../../i18n/index";
 import { pencilStyle, tagStyle } from "./taskDetailStyles";
 import { ConversationView } from "./ConversationView";
@@ -91,17 +91,8 @@ export function TaskDetailPanel({ detail, onClose, onOpenSession, onMoved, onTas
       headerRightGap={TASK_CONTROL_GAP}
       hasUnsavedChanges={() => editingName && nameDraft.trim() !== (task.name || "").trim()}
       title={editingName ? (
-        <input
-          autoFocus
-          value={nameDraft}
-          placeholder={t("task.namePlaceholder")}
-          onChange={(event) => setNameDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") void saveName();
-            if (event.key === "Escape") { setEditingName(false); setNameDraft(task.name || ""); }
-          }}
-          style={{ ...composerInputStyle, flex: "1 1 auto", minWidth: 0, height: "30px", border: "1px solid var(--accent-color)", fontWeight: 700 }}
-        />
+        <InlineEditor value={nameDraft} onChange={setNameDraft} label={t("task.renameTask")}
+          busy={saving} onSave={saveName} onCancel={() => { setEditingName(false); setNameDraft(task.name || ""); }} />
       ) : (
         <>
           {/* 任务名 + 编辑键是一个整体，标题槽允许换行（PanelShell 的 flexWrap），
@@ -132,12 +123,7 @@ export function TaskDetailPanel({ detail, onClose, onOpenSession, onMoved, onTas
           ) : null}
         </>
       )}
-      headerRight={editingName ? (
-        <>
-          <button type="button" disabled={saving} onClick={() => void saveName()} style={panelButtonStyle("primary")}>{t("common.confirm")}</button>
-          <button type="button" onClick={() => { setEditingName(false); setNameDraft(task.name || ""); }} style={panelButtonStyle("secondary")}>{t("common.cancel")}</button>
-        </>
-      ) : (
+      headerRight={editingName ? null : (
         // 动作全部平铺：有几项画几项，删除也在同一排里（不再做独立特例，也不再收进菜单）。
         // 与看板卡片的图标键完全同形同色：同一份键序（taskActionButtons）、同一套图形
         // （taskActionIcons）、同一档配色（taskActionIconStyle）→ 22×22 / 圆角 6；

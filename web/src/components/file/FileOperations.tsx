@@ -35,7 +35,8 @@ export const fileMenuItemStyle: React.CSSProperties = {
   display: "flex", alignItems: "center", gap: 8,
 };
 
-export function FileOperationItems({ root, path, onComplete, onMove }: {
+export function FileOperationItems({ root, path, onComplete, onMove, onRename }: {
+  onRename: () => void;
   root: string; path: string; onComplete: () => void | Promise<void>; onMove: () => void;
 }) {
   const { t } = useI18n();
@@ -43,6 +44,7 @@ export function FileOperationItems({ root, path, onComplete, onMove }: {
   return <>
     {(["delete", "rename", "move"] as const).map(value => <button key={value} type="button" role="menuitem" disabled={busy} style={{ ...fileMenuItemStyle, color: value === "delete" ? "#dc2626" : undefined }} onClick={() => {
       if (value === "move") onMove();
+      else if (value === "rename") onRename();
       else void submit(value);
     }}><FileMenuIcon action={value} /><span>{t(`fileOperation.${value}`)}</span></button>)}
   </>;

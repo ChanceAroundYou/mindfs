@@ -1,3 +1,4 @@
+import { InlineEditor } from "../common/InlineEditor";
 import React from "react";
 import { ViewHeader } from "../../layout/ViewHeader";
 import { rootBadgeButtonStyle } from "../../shared/rootBadgeStyle";
@@ -8,6 +9,9 @@ import { SessionWorktreeButton } from "./SessionWorktreeButton";
 
 export function SessionViewerHeader({ interactionMode, rootId, rootColor, rootDisplayName, displayName, isDelegating, isAwaitingAnswer, onRootClick, menu, history, worktree }: any) {
   const { t } = useI18n();
+  const [edit, setEdit] = React.useState<{ key: string; name: string } | null>(null);
+  const editing = edit && edit.key === menu?.renameKey;
+  React.useEffect(() => setEdit(null), [menu?.renameKey]);
   const accent = String(rootColor || "").trim() || "var(--accent-color)";
   // 两档空心共用同一个灯形态，只有文案不同（等回答 = 轮到你说话；委托 = 等子代理）。
   const hollowLabel = isAwaitingAnswer
@@ -34,7 +38,7 @@ export function SessionViewerHeader({ interactionMode, rootId, rootColor, rootDi
       flex: 1,
     }}
   >
-    {rootId ? (
+    {!editing && rootId ? (
       <button
         type="button"
         onClick={() => onRootClick?.(rootId)}
@@ -49,7 +53,16 @@ export function SessionViewerHeader({ interactionMode, rootId, rootColor, rootDi
         {rootDisplayName || rootId}
       </button>
     ) : null}
-    <span
+    {editing ? (
+      <InlineEditor value={edit.name} label={t("sessionList.rename")}
+        onChange={name => setEdit({ ...edit, name })} onCancel={() => setEdit(null)}
+        onSave={async () => {
+          const name = edit.name.trim();
+          if (name === menu.sessionName || await menu.saveName(name) !== false) {
+            setEdit(current => current?.key === edit.key ? null : current);
+          }
+        }} />
+    ) : <span
       style={{
         minWidth: 0,
         overflow: "hidden",
@@ -58,7 +71,7 @@ export function SessionViewerHeader({ interactionMode, rootId, rootColor, rootDi
       }}
     >
       {displayName}
-    </span>
+    </span>}
     {/* 委托中/等回答：与列表点、底部文案同一形态（空心、不闪），切会话不抖。 */}
     {hollowLabel ? (
       <span
@@ -81,9 +94,12 @@ export function SessionViewerHeader({ interactionMode, rootId, rootColor, rootDi
       「⋯ 再外侧才是侧栏三横」，与文件面板逐字一致。 */}
   {/* clock 按钮（用户消息摘要）在 ⋯ 菜单左侧，紧贴。 */}
   {/* 工作区按钮在 clock 左侧：先于 history，再是 ⋯。 */}
-  {worktree ? <SessionWorktreeButton control={worktree} /> : null}
-  {history ? <SessionHistoryMenu {...history} /> : null}
-  {menu ? <SessionHeaderMenu {...menu} /> : null}
+  {!editing && worktree ? <SessionWorktreeButton control={worktree} /> : null}
+  {!editing && history ? <SessionHistoryMenu {...history} /> : null}
+  {!editing && menu ? <SessionHeaderMenu {...menu} onRename={() => {
+    if (menu.saveName) setEdit({ key: menu.renameKey, name: menu.sessionName || "" });
+    else menu.onRename?.();
+  }} /> : null}
 </ViewHeader>
   );
 }

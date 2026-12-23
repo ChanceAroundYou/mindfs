@@ -17,7 +17,7 @@ test("session-header-menu", async () => {
 
   // ⋯ 在 h1 之后、ViewHeader 之内；h1 flex:1
   assert.match(header, /minWidth: 0,\s*\n\s*flex: 1,\s*\n\s*\}/);
-  assert.match(header, /\{menu \? <SessionHeaderMenu \{\.\.\.menu\} \/> : null\}\s*\n<\/ViewHeader>/);
+  assert.match(header, /!editing && menu \? <SessionHeaderMenu .*onRename=[\s\S]*?<\/ViewHeader>/);
 
   // 只在正式 chat 面板渲染（drawer 不渲染 header）
   assert.match(viewer, /interactionMode === "drawer" \? null : \(\s*\n\s*<SessionViewerHeader[\s\S]{0,400}menu=\{headerMenu\}/);
@@ -26,7 +26,8 @@ test("session-header-menu", async () => {
   for (const handler of ["handleRenameSession", "handleArchiveSession", "handleDeleteSession"]) {
     assert.ok(sessionView.includes(handler + "("));
   }
-  assert.ok(sessionView.includes("await promptDialog({"));
+  assert.ok(!sessionView.includes("promptDialog"));
+  assert.match(header, /<InlineEditor[\s\S]*menu.saveName\(name\)/);
 
   // 修改目录已迁走：菜单不许再出现 repoint / 目录选择器
   assert.ok(!menu.includes("repoint"), "⋯ 菜单不该再有 repoint");

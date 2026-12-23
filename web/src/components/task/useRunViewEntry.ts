@@ -1,4 +1,5 @@
-export { updateNodeSettings } from "../../services/task/runView";
+export { confirmDialog as confirmSessionChange } from "../../services/dialog";
+export { fetchRunPreviews, updateNodeSettings } from "../../services/task/runView";
 import { useEffect, useRef, useState } from "react";
 import { applyWorkflowNodeSessionOperation, fetchTaskEngine, fetchWorkflowNodeRuns } from "../../services/task/runView";
 import type { WorkflowNodeSessionOperation, WorkflowRunNodeRuns } from "../../shared/taskComments";

@@ -1,3 +1,4 @@
+import { InlineEditor } from "../common/InlineEditor";
 import React, { type ReactElement } from "react";
 import { useI18n } from "../../i18n/index";
 import { useLogin } from "./useLogin";
@@ -125,37 +126,9 @@ export function Login({ onOpenNode }: LoginProps): ReactElement {
                   }}
                 >
                   {editingNodeID === node.id ? (
-                    <input
-                      type="text"
-                      value={editingNodeName}
-                      autoFocus
-                      onClick={(event) => event.stopPropagation()}
-                      onChange={(event) => setEditingNodeName(event.target.value)}
-                      onBlur={() => handleCommitRename(node)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") {
-                          event.preventDefault();
-                          handleCommitRename(node);
-                        }
-                        if (event.key === "Escape") {
-                          event.preventDefault();
-                          handleCancelRename();
-                        }
-                      }}
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        borderRadius: "10px",
-                        border: `1px solid ${BORDER_STRONG}`,
-                        background: "var(--mindfs-launcher-input-bg)",
-                        padding: "6px 10px",
-                        fontSize: "17px",
-                        fontWeight: 500,
-                        color: TEXT,
-                        lineHeight: 1.2,
-                        outline: "none",
-                      }}
-                    />
+                    <InlineEditor value={editingNodeName} onChange={setEditingNodeName}
+                      label={t("login.renameNode", { name: node.name })}
+                      onSave={() => handleCommitRename(node)} onCancel={handleCancelRename} />
                   ) : (
                     <>
                       <div

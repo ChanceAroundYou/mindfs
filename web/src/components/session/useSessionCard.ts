@@ -60,7 +60,6 @@ export function useSessionCard({
         : "transparent";
   const menuRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const composingRef = useRef(false);
   const submittingRef = useRef(false);
 
   useEffect(() => {
@@ -158,7 +157,6 @@ export function useSessionCard({
     setHovered,
     menuRef,
     inputRef,
-    composingRef,
     cancelEditing,
     submitRename,
     syncing,

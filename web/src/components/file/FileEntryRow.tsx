@@ -1,3 +1,4 @@
+import { FileNameEditor } from "./FileNameEditor";
 import React from "react";
 import type { DirectorySortMode, FileEntry } from "../../shared/directorySort";
 import { FileEntryIcon, formatCompactSize, formatCompactTime } from "./listViewIcons";
@@ -6,7 +7,7 @@ import { FileEntryMenu } from "./FileEntryMenu";
 /**
  * 文件浏览器列表的一行：图标 + 名称 + 紧凑元信息 + 右侧三点操作菜单。
  *
- * 从 DefaultListView 抽出：行本身是纯展示，三点菜单是唯一的交互入口。
+ * 三点菜单启动编辑，草稿随行保留，不依赖菜单挂载。
  */
 export type FileEntryRowProps = {
   entry: FileEntry;
@@ -31,9 +32,10 @@ export function FileEntryRow({
   rootPath,
   onFileOperationComplete,
 }: FileEntryRowProps) {
+  const [editing, setEditing] = React.useState(false);
   return (
     <div
-      onClick={() => onItemClick?.(entry)}
+      onClick={() => !editing && onItemClick?.(entry)}
       style={{
         background: "transparent",
         border: "1px solid transparent",
@@ -55,7 +57,8 @@ export function FileEntryRow({
       }}
     >
       <FileEntryIcon entry={entry} />
-      <div
+      {editing && root ? <FileNameEditor root={root} path={entry.path} close={() => setEditing(false)}
+        refresh={onFileOperationComplete} /> : <div
         style={{
           minWidth: 0,
           flex: 1,
@@ -68,8 +71,8 @@ export function FileEntryRow({
         }}
       >
         {entry.name}
-      </div>
-      {showCompactMeta ? (
+      </div>}
+      {!editing && showCompactMeta ? (
         <div
           style={{
             flexShrink: 0,
@@ -88,8 +91,8 @@ export function FileEntryRow({
               : ""}
         </div>
       ) : null}
-      {root ? (
-        <FileEntryMenu
+      {!editing && root ? (
+        <FileEntryMenu onRename={() => setEditing(true)}
           root={root}
           rootPath={rootPath}
           path={entry.path}

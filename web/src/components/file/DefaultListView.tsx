@@ -1,3 +1,4 @@
+import { FileNameEditor } from "./FileNameEditor";
 import React from "react";
 import { ViewHeader } from "../../layout/ViewHeader";
 import { FileOperationItems, MoreMenuButton, moreMenuPopoverStyle, menuOverlayStyle, MoveFilePopover } from "./FileOperations";
@@ -114,6 +115,8 @@ export function DefaultListView({
   const [moveOpen, setMoveOpen] = React.useState(false);
   React.useEffect(() => { setMoveOpen(false); }, [root, path]);
   const [isSortMenuOpen, setIsSortMenuOpen] = React.useState(false);
+  const [renamePath, setRenamePath] = React.useState<string>();
+  React.useEffect(() => setRenamePath(undefined), [root, path]);
   const [editingRoot, setEditingRoot] = React.useState(false);
   const [rootDraft, setRootDraft] = React.useState(rootDisplayName || root || "");
   const [rootRenaming, setRootRenaming] = React.useState(false);
@@ -232,6 +235,8 @@ export function DefaultListView({
                 {t("task.workspaceProjectCount", { count: workspaceProjectCount })}
               </span>
             </div>
+          ) : root && path && renamePath === path ? (
+            <FileNameEditor root={root} path={path} close={() => setRenamePath(undefined)} refresh={onFileOperationComplete} />
           ) : (
           <Breadcrumbs
             root={root}
@@ -244,9 +249,7 @@ export function DefaultListView({
             rootRenaming={rootRenaming}
             inputRef={rootNameInputRef}
             onRootDraftChange={setRootDraft}
-            onRootRenameSubmit={() => {
-              void submitRootRename();
-            }}
+            onRootRenameSubmit={submitRootRename}
             onRootRenameCancel={cancelRootRename}
           />
           )}
@@ -264,7 +267,7 @@ export function DefaultListView({
         </div>
         <div
           style={{
-            display: "flex",
+            display: editingRoot || renamePath ? "none" : "flex",
             alignItems: "center",
             gap: "10px",
             flexShrink: 0,
@@ -297,6 +300,7 @@ export function DefaultListView({
               }}
             />
             <DefaultListViewMenu
+              onRename={() => setRenamePath(path)}
               isMenuOpen={isMenuOpen}
               setIsMenuOpen={setIsMenuOpen}
               moveOpen={moveOpen}

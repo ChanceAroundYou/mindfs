@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { protectedJSON, ProtectedAPIError } from "../services/net/api";
 import { appURL } from "../services/net/base";
 import { reportError } from "../services/net/error";
-import { alertDialog, confirmDialog, promptDialog } from "../services/dialog";
+import { alertDialog, confirmDialog } from "../services/dialog";
 import type { MessageKey } from "../i18n/index";
 
 export function useFileOperationActions({
@@ -19,19 +19,17 @@ export function useFileOperationActions({
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
 
-  const submit = async (action: "delete" | "rename") => {
+  const submit = async (action: "delete" | "rename", input = "") => {
     if (busyRef.current) return;
     let name: string | undefined;
     if (action === "rename") {
       const currentName = path.replace(/\\/g, "/").split("/").pop() || "";
-      const input = await promptDialog({ message: t("fileOperation.namePrompt"), defaultValue: currentName });
-      if (input === null) return;
       name = input.trim();
       if (!name || name === "." || name === ".." || /[/\\\x00]/.test(name)) {
         alertDialog(t("directory.invalidFileName"));
         return;
       }
-      if (name === currentName) return;
+      if (name === currentName) return onComplete();
     } else if (!await confirmDialog({ message: t("fileOperation.confirmDelete", { name: path }), danger: true })) {
       return;
     }

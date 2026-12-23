@@ -848,10 +848,31 @@ groups:
     symptom: "原生 window.prompt/alert/confirm 弹出来：样式与主题不符、移动端不可用、阻塞主线程、无法取消。"
     why: "本地用 DialogHost + services/dialog 的 promptDialog/alertDialog/confirmDialog 替代所有系统弹窗，禁止在组件里直接用 window.*。"
     anchors:
+      - 'web/src/components/common/InlineEditor.tsx:export function InlineEditor('
+      - 'web/src/components/session/SessionViewerHeader.tsx:menu.saveName(name)'
       - 'web/src/components/shell/ToastContainer.tsx:CUSTOM(G-AE)'
       - 'web/src/components/shell/ErrorBoundary.tsx:CUSTOM(G-AE)'
-      - 'web/src/hooks/useFileOperationActions.ts:promptDialog'
+      - 'web/src/components/file/FileNameEditor.tsx:<InlineEditor'
     files:
+      - web/src/components/common/InlineEditor.tsx
+      - web/src/components/file/FileNameEditor.tsx
+      - web/src/styles/editorControls.css
+      - web/src/app/useAppSessionView.tsx
+      - web/src/components/account/Login.tsx
+      - web/src/components/account/NodeManagerRow.tsx
+      - web/src/components/file/Breadcrumbs.tsx
+      - web/src/components/file/DefaultListView.tsx
+      - web/src/components/file/DefaultListViewMenu.tsx
+      - web/src/components/file/FileEntryMenu.tsx
+      - web/src/components/file/FileEntryRow.tsx
+      - web/src/components/file/FileViewer.tsx
+      - web/src/components/session/SessionCard.tsx
+      - web/src/components/session/SessionViewerHeader.tsx
+      - web/src/components/session/useSessionCard.ts
+      - web/src/components/task/TaskDetailPanel.tsx
+      - web/src/components/task/useTaskDetailPanel.ts
+      - web/src/hooks/useFileOperationActions.ts
+      - web/src/main.tsx
       - web/src/services/dialog.ts
       - web/src/components/shell/DialogHost.tsx
       - web/src/components/shell/ToastContainer.tsx
@@ -860,6 +881,12 @@ groups:
       - web/src/components/shell/ErrorBoundary.tsx
       - web/src/components/file/FileOperations.tsx
     tests:
+      - web/tests/inline-editor.test.ts
+      - web/tests/file-entry-row-menu.test.mjs
+      - web/tests/file-operation-hooks.test.mjs
+      - web/tests/session-header-menu.test.mjs
+      - web/tests/session-history-menu.test.mjs
+      - web/tests/task-panel-options.test.mjs
       - web/tests/dialog-lifecycle.test.mjs
       - web/tests/no-system-dialogs.test.mjs
 
@@ -6542,7 +6569,7 @@ groups:
     title: 文件浏览器列表的逐条三点操作菜单（删除 / 重命名 / 移动）
     kind: feature
     symptom: "主区「文件」页里，删除/重命名/移动只能对**当前目录**做（在顶栏的「⋯」里），想动某个具体文件或子目录没有入口——只能进那个目录、对目录本身操作，或者干脆去终端。上游的文件列表行没有任何操作入口。"
-    why: "文件操作能力其实早就齐了：后端 POST /api/file/operation 对**任意相对项目根的路径**都支持 delete / rename / move（server/internal/api/usecase/text_edit.go:24），前端也早有 FileOperationItems（菜单条目）、useFileOperationActions（删除走应用内 confirmDialog、重命名走 promptDialog）、MoveFilePopover（目录浏览面板）、MoreMenuButton（系统内既有的三点按钮）。缺的只是**入口**，而且路径语义天然对齐：FileEntry.path 由后端 fs.ListEntries 生成，就是相对项目根的路径（server/internal/fs/fs.go:43），与接口的 path 一致 → 逐条复用零改造、零后端改动。本组把行渲染从 DefaultListView 抽出成 FileEntryRow，行尾接 FileEntryMenu（复用上述控件，不另造、不用原生菜单）。两个必须处理的技术点：① 列表容器是 overflow:auto、行上还有 translateZ(0)（会给 position:fixed 造包含块），弹层必须 portal 到 body + 视口坐标定位，否则必被裁掉；② 行点击 = 打开文件/进目录，三点按钮必须 stopPropagation。定位算法（放下方/放不下翻上方/夹进视口/右边缘对齐）从 Select 的 useSelect 里抽成共享的 shared/anchoredMenuPosition + hooks/useAnchoredMenuPosition，Select 改为调用它——去重，不是新行为。"
+    why: "文件操作能力其实早就齐了：后端 POST /api/file/operation 对**任意相对项目根的路径**都支持 delete / rename / move（server/internal/api/usecase/text_edit.go:24），前端也早有 FileOperationItems（菜单条目）、useFileOperationActions（删除走应用内 confirmDialog、重命名由菜单启动原地编辑）、MoveFilePopover（目录浏览面板）、MoreMenuButton（系统内既有的三点按钮）。缺的只是**入口**，而且路径语义天然对齐：FileEntry.path 由后端 fs.ListEntries 生成，就是相对项目根的路径（server/internal/fs/fs.go:43），与接口的 path 一致 → 逐条复用零改造、零后端改动。本组把行渲染从 DefaultListView 抽出成 FileEntryRow，行尾接 FileEntryMenu（复用上述控件，不另造、不用原生菜单）。两个必须处理的技术点：① 列表容器是 overflow:auto、行上还有 translateZ(0)（会给 position:fixed 造包含块），弹层必须 portal 到 body + 视口坐标定位，否则必被裁掉；② 行点击 = 打开文件/进目录，三点按钮必须 stopPropagation。定位算法（放下方/放不下翻上方/夹进视口/右边缘对齐）从 Select 的 useSelect 里抽成共享的 shared/anchoredMenuPosition + hooks/useAnchoredMenuPosition，Select 改为调用它——去重，不是新行为。"
     boundary: "只做主区文件浏览器列表（DefaultListView）的逐条操作入口与其定位基建；不动后端接口语义、不动左栏项目树（跨节点需 node 路由）、不动文件预览页（那里已有三点菜单）、不做下载/复制路径/新建文件夹；Select 侧只是把同一段定位算法换成共享实现，行为不变。"
     files:
       - web/src/components/file/FileEntryMenu.tsx
@@ -24951,6 +24978,9 @@ groups:
     symptom: "任务留言绕过 Router、节点反复换会话、等待和终态投影错误，审批与问题可能不可见。"
     why: "任务调度权归 Router，执行依据真实资源与完成证据；必须保留统一会话、交互及并发保护。"
     files:
+      - server/internal/api/http_run_session_previews.go
+      - web/src/components/task/NodeSessionMenu.tsx
+      - web/src/shared/sessionPresentationTypes.ts
       - e2e/test_task_prompt_cards_iso.py
       - server/internal/api/http_workflow_node_session.go
       - server/internal/kanban/workflow_runtime_node_session_ops.go
@@ -25182,6 +25212,7 @@ groups:
       - server/internal/kanban/test_fixture_sweep_test.go
       - server/internal/testutil/kanbansweep_test.go
     tests:
+      - server/internal/api/http_run_session_previews_test.go
       - server/internal/api/http_workflow_node_session_test.go
       - web/tests/run-view-node-detail.test.ts
       - server/internal/kanban/workflow_session_strategy_test.go
@@ -25228,6 +25259,8 @@ groups:
       - server/internal/kanban/pending_ask_workflow_gate_test.go
       - server/internal/kanban/service_recover_runflow_save_test.go
     anchors:
+      - 'web/src/components/task/NodeSessionMenu.tsx:export function NodeSessionMenu('
+      - 'server/internal/api/http_run_session_previews.go:func previewMessage('
       - 'web/src/components/task/NodeSettings.tsx:<AgentSelector showModelLabel compact'
       - 'web/src/components/task/NodeSettings.tsx:export function NodeSettings('
       - 'server/internal/kanban/run_node_settings.go:func (s *Service) UpdateRunNodeSettings('

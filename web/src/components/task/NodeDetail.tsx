@@ -1,3 +1,5 @@
+import { NodeSessionMenu } from "./NodeSessionMenu";
+import { confirmSessionChange } from "./useRunViewEntry";
 import { NodeSettings, NodeSettingsContext, RunSessionsContext } from "./NodeSettings";
 import React, { useContext, useState } from "react";
 import { useI18n } from "../../i18n/index";
@@ -65,15 +67,12 @@ export function NodeDetail({
   const statusHintKey = NODE_STATUS_HINT_KEYS[status];
   const runs = nodeRuns.filter((row) => row.graph_node_id === node.id);
   const { current, history } = nodeSessionSplit(nodeRuns, node.id);
-  const choices = new Map<string, string>();
+  const choices = new Map<string, { key: string; name: string; time?: string }>();
   if (menu === "sessions") {
     for (const id of new Set(nodeRuns.map(row => row.graph_node_id))) {
       for (const key of nodeSessionKeys(nodeRuns, id)) {
         if (key === current || choices.has(key)) continue;
-        const row = nodeRuns.find(r => r.session_key === key);
-        const switched = nodeRuns.flatMap(r => r.session_switch_history ?? []).find(h => h.session_key === key);
-        const time = row?.started_at || switched?.switched_at;
-        choices.set(key, [sessions[key]?.name, nodeLabel(id), row?.agent, time && new Date(time).toLocaleString()].filter(Boolean).join(" · "));
+        choices.set(key, { key, name: sessions[key]?.name || nodeLabel(id), time: sessions[key]?.updated_at });
       }
     }
   }
@@ -90,11 +89,24 @@ export function NodeDetail({
   const runSessionOperation = async (
     operation: WorkflowNodeSessionOperation,
     sessionKey?: string,
+    target?: string,
   ) => {
     if (!onSessionOperation || sessionBusy) return;
     setSessionBusy(true);
     setSessionError("");
     try {
+      const previous = current && (sessions[current]?.name || t("task.runView.currentSession"));
+      const label = t(operation === "unbind" ? "task.runView.unbindSession" :
+        operation === "new_session" ? "task.runView.createBind" :
+        current ? "task.runView.switchBind" : "task.runView.bindSession");
+      const message = [
+        t("task.runView.confirmChange", { action: label, node: name }),
+        previous && (target ? previous + " → " + target : previous),
+        !previous && target,
+        previous && t("task.runView.keepSession"),
+        status === "running" && t("task.runView.interruptSession"),
+      ].filter(Boolean).join("\n");
+      if (!await confirmSessionChange({ message, confirmLabel: label })) return;
       await onSessionOperation(operation, sessionKey);
       setMenu(null);
     } catch (err) {
@@ -125,7 +137,7 @@ export function NodeDetail({
               disabled={!onOpenSession} onClick={() => onOpenSession?.(current)}>
               <SessionTypeIcon type="task" agent={latest?.agent || ""} />
             </button>
-            <span style={{ fontSize: 13, lineHeight: "20px", paddingBlock: 3, overflowWrap: "anywhere" }}>
+            <span style={{ fontSize: 13, fontWeight: 600, lineHeight: "20px", paddingBlock: 3, overflowWrap: "anywhere" }}>
               {sessions[current]?.name || t("task.runView.currentSession")}
             </span>
           </div>
@@ -139,26 +151,16 @@ export function NodeDetail({
               disabled={sessionBusy || !latest} style={sessionActionButtonStyle}
               onClick={() => setMenu(menu ? null : "actions")}>
               {t(current ? "task.runView.changeBinding" : "task.runView.bindSession")}
+              <span aria-hidden="true">{menu ? " ⌃" : " ⌄"}</span>
             </button>
           </>}
         </div>
-        {menu && onSessionOperation && <div style={sessionControlRowStyle}>
-          <button type="button" data-testid="new-node-session" disabled={sessionBusy} style={sessionActionButtonStyle}
-            onClick={() => void runSessionOperation("new_session")}>{t("task.runView.newSession")}</button>
-          <button type="button" disabled={sessionBusy} style={sessionActionButtonStyle}
-            aria-expanded={menu === "sessions"} onClick={() => setMenu(menu === "sessions" ? "actions" : "sessions")}>
-            {t("task.runView.selectSession")}
-          </button>
-        </div>}
-        {menu === "sessions" && onSessionOperation && <div style={sessionListStyle}>
-          {!choices.size && <span style={hintStyle}>{t("task.runView.noOtherSessions")}</span>}
-          {[...choices].map(([key, label], i) => (
-            <button type="button" key={key} style={sessionActionButtonStyle} disabled={sessionBusy}
-              onClick={() => void runSessionOperation(history.includes(key) ? "restore_history" : "bind", key)}>
-              {i + 1}. {label}
-            </button>
-          ))}
-        </div>}
+        {menu && onSessionOperation && (
+          <NodeSessionMenu choosing={menu === "sessions"} busy={sessionBusy} items={[...choices.values()]}
+            onChoose={value => setMenu(value ? "sessions" : "actions")}
+            onOpen={onOpenSession} onNew={() => void runSessionOperation("new_session")}
+            onBind={(key, title) => void runSessionOperation(history.includes(key) ? "restore_history" : "bind", key, title)} />
+        )}
 
         {hasOutput ? (
           <div data-testid="node-detail-output" style={outputStyle}>
@@ -199,8 +201,8 @@ const detailStyle: React.CSSProperties = {
 };
 
 const detailTitleStyle: React.CSSProperties = {
-  fontSize: 12,
-  fontWeight: 700,
+  fontSize: 13,
+  fontWeight: 600,
   color: "var(--text-color)",
   minWidth: 0,
   overflow: "hidden",
@@ -226,22 +228,14 @@ const sessionActionButtonStyle: React.CSSProperties = {
 };
 
 const statusLabelStyle: React.CSSProperties = {
-  fontSize: 10,
-  fontWeight: 700,
+  fontSize: 12,
+  fontWeight: 500,
   flexShrink: 0,
 };
 
-const sessionListStyle: React.CSSProperties = {
-  display: "flex",
-  flexDirection: "column",
-  gap: 5,
-  maxHeight: 220,
-  overflowY: "auto",
-};
-
 const sessionSectionLabelStyle: React.CSSProperties = {
-  fontSize: 10,
-  fontWeight: 700,
+  fontSize: 12,
+  fontWeight: 500,
   color: "var(--text-secondary)",
   marginBottom: 2,
 };
@@ -250,7 +244,7 @@ const outputStyle: React.CSSProperties = {
   display: "flex",
   flexDirection: "column",
   gap: 2,
-  fontSize: 10,
+  fontSize: 12,
 };
 
 const outputTextStyle: React.CSSProperties = {
@@ -292,12 +286,12 @@ const sessionButtonStyle: React.CSSProperties = {
 };
 
 const errorStyle: React.CSSProperties = {
-  fontSize: 10,
+  fontSize: 12,
   color: "var(--status-bad)",
   whiteSpace: "pre-wrap",
 };
 
 const hintStyle: React.CSSProperties = {
-  fontSize: 10,
+  fontSize: 12,
   color: "var(--text-secondary)",
 };

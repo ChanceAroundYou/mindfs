@@ -1,3 +1,4 @@
+import { InlineEditor } from "../common/InlineEditor";
 import React from "react";
 import { useI18n } from "../../i18n/index";
 import { PALETTE } from "../../shared/nodePalette";
@@ -98,13 +99,9 @@ export function NodeManagerRow(props: NodeManagerRowProps): React.ReactElement {
               }}
             />
             {editing ? (
-              <input
-                value={draftName}
-                onChange={(e) => setDraftName(e.target.value)}
-                placeholder={t("login.nodeNamePlaceholder")}
-                autoFocus
-                style={{ ...INPUT_STYLE, flex: 1, minWidth: 0, padding: "4px 8px" }}
-              />
+              <InlineEditor value={draftName} onChange={setDraftName} label={t("login.nodeNamePlaceholder")}
+                busy={editBusy} onSave={() => commitEdit(node)}
+                onCancel={() => { setEditingId(null); setDraftName(""); setDraftUrl(""); }} />
             ) : (
               <span style={NODE_NAME_STYLE}>{node.name}</span>
             )}
@@ -255,27 +252,7 @@ export function NodeManagerRow(props: NodeManagerRowProps): React.ReactElement {
                   />
                 ))}
               </div>
-              <div style={{ display: "flex", gap: 8 }}>
-                <Button
-                  variant="secondary"
-                  icon={<CloseIcon size={12} />}
-                  onClick={() => {
-                    setEditingId(null);
-                    setDraftName("");
-                    setDraftUrl("");
-                  }}
-                >
-                  {t("common.cancel")}
-                </Button>
-                <Button
-                  variant="primary"
-                  disabled={editBusy}
-                  icon={<CheckIconSmall />}
-                  onClick={() => void commitEdit(node)}
-                >
-                  {editBusy ? t("nodeManager.checking") : t("common.save")}
-                </Button>
-              </div>
+              {editBusy && <span role="status">{t("nodeManager.checking")}</span>}
             </div>
           ) : (
             <div

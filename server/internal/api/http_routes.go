@@ -160,6 +160,7 @@ func (h *HTTPHandler) Routes() http.Handler {
 	r.Get("/api/tasks/{id}/runflow", h.handleTaskRunflowGet)
 	r.Put("/api/tasks/{id}/runflow", h.handleTaskRunflowEdit)
 	r.Get("/api/tasks/{id}/runflow/nodes", h.handleTaskRunflowNodesGet)
+	r.Get("/api/tasks/{id}/runflow/session-previews", h.handleRunSessionPreviews)
 	r.Patch("/api/tasks/{id}/runflow/nodes/{nodeId}/settings", h.handleNodeSettings)
 	r.Post("/api/tasks/{id}/runflow/nodes/{nodeId}/session", h.handleTaskRunflowNodeSession)
 	// Runflow 编辑只有上面这一条 PUT（校验 revision/结构/冻结/资源锁定后原子保存）：

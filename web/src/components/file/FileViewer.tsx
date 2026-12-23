@@ -1,3 +1,4 @@
+import { FileNameEditor } from "./FileNameEditor";
 import React, { useEffect, useRef, useState } from "react";
 import { MarkdownViewer } from "../common/MarkdownViewer";
 import { CodeViewer } from "./CodeViewer";
@@ -17,7 +18,8 @@ import { RefreshIcon } from "./icons";
 import { useFileViewer, type FileViewerProps } from "./useFileViewer";
 import { useSelectionContainment } from "../../hooks/useSelectionContainment";
 
-function FileViewerMenu({ root, rootPath, path, downloading, onDownload, onEdit, onComplete }: {
+function FileViewerMenu({ root, rootPath, path, downloading, onDownload, onEdit, onComplete, onRename }: {
+  onRename: () => void;
   root: string; rootPath?: string; path: string; downloading: boolean; onDownload: () => void;
   onEdit?: () => void; onComplete?: () => void | Promise<void>;
 }) {
@@ -36,7 +38,7 @@ function FileViewerMenu({ root, rootPath, path, downloading, onDownload, onEdit,
     {open && <div role="menu" style={moreMenuPopoverStyle}>
       <button type="button" role="menuitem" style={fileMenuItemStyle} disabled={!root || downloading} onClick={() => { setOpen(false); onDownload(); }}><FileMenuIcon action="download" /><span>{t("fileOperation.download")}</span></button>
       {onEdit && <button type="button" role="menuitem" style={fileMenuItemStyle} onClick={() => { setOpen(false); onEdit(); }}><FileMenuIcon action="edit" /><span>{t("fileEditor.edit")}</span></button>}
-      {root && !/^(?:\/|[A-Za-z]:)/.test(path) && <FileOperationItems root={root} path={path} onMove={() => { setOpen(false); setMoveOpen(true); }} onComplete={async () => { await onComplete?.(); setOpen(false); }} />}
+      {root && !/^(?:\/|[A-Za-z]:)/.test(path) && <FileOperationItems root={root} path={path} onRename={() => { setOpen(false); onRename(); }} onMove={() => { setOpen(false); setMoveOpen(true); }} onComplete={async () => { await onComplete?.(); setOpen(false); }} />}
     </div>}
     {moveOpen && <div style={menuOverlayStyle}><MoveFilePopover root={root} rootPath={rootPath} path={path} onComplete={async () => { setMoveOpen(false); await onComplete?.(); }} /></div>}
   </div>;
@@ -117,6 +119,8 @@ export function FileViewer(props: FileViewerProps) {
   const selectionRootRef = usesMarkdownViewer ? contentRootRef : codeContentRef;
   useSelectionContainment(selectionRootRef);
 
+  const [renaming, setRenaming] = useState(false);
+  React.useEffect(() => setRenaming(false), [props.file?.root, props.file?.path]);
   const { file, rootPath, rootDisplayName, rootColor, onSessionClick, onPathClick, onFileClick, onFileOperationComplete, onFileUpdated, onFileSaved, editStore, isVisible = true, onReloadFile, reloadingFile = false } = props;
 
   // 资源版本：同名文件被改写后 mtime 变，预览（图片/文档/视频/网页）据此换缓存键与 URL。
@@ -169,9 +173,10 @@ export function FileViewer(props: FileViewerProps) {
       )}
       <ViewHeader padding="0 3px 0 16px" style={{ gap: "10px", zIndex: 10 }} innerStyle={{ gap: "10px" }}>
         <div style={{ display: "flex", alignItems: "center", overflow: "hidden", flex: 1, minWidth: 0 }}>
-          <Breadcrumbs root={file.root} rootDisplayName={rootDisplayName} path={file.path} rootColor={rootColor} onPathClick={onPathClick} />
+          {renaming && file.root ? <FileNameEditor root={file.root} path={file.path}
+            close={() => setRenaming(false)} refresh={onFileOperationComplete} /> : <Breadcrumbs root={file.root} rootDisplayName={rootDisplayName} path={file.path} rootColor={rootColor} onPathClick={onPathClick} />}
 
-          {relatedSessions.length > 0 && (
+          {!renaming && relatedSessions.length > 0 && (
             <div style={{
               marginLeft: "16px",
               display: "flex",
@@ -287,7 +292,7 @@ export function FileViewer(props: FileViewerProps) {
             </button>
           )}
           <span className="file-editor-actions" ref={setEditorActions} />
-          {!editSession && <FileViewerMenu key={editKey} root={file.root || ""} rootPath={rootPath} path={file.path} downloading={isDownloading} onDownload={() => { void handleDownload(); }} onEdit={canEdit ? () => { void editStore.open(file.root!, file.path); } : undefined} onComplete={onFileOperationComplete} />}
+          {!renaming && !editSession && <FileViewerMenu onRename={() => setRenaming(true)} key={editKey} root={file.root || ""} rootPath={rootPath} path={file.path} downloading={isDownloading} onDownload={() => { void handleDownload(); }} onEdit={canEdit ? () => { void editStore.open(file.root!, file.path); } : undefined} onComplete={onFileOperationComplete} />}
         </div>
       </ViewHeader>
 

@@ -150,3 +150,11 @@ export async function updateNodeSettings(rootId: string, taskId: string, source:
     body: JSON.stringify({run_id: run.id, revision: run.revision, ...patch}),
   });
 }
+
+export async function fetchRunPreviews(root: string, task: string, run: string, source?: string) {
+  const response = await protectedJSON<{ previews: Record<string, { name: string; text: string; updated_at: string }> }>(
+    appURL(`/api/tasks/${encodeURIComponent(task)}/runflow/session-previews`,
+      new URLSearchParams({ root_id: root, run_id: run }), source),
+  );
+  return response.previews;
+}

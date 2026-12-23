@@ -4,8 +4,7 @@ import type { ManagedRootPayload } from "./appMisc";
 import type { AgentStatus } from "../services/agents";
 import type { ActionHandlers } from "./useActionHandlers";
 import type { useSessionPending } from "./useSessionPending";
-import { promptDialog } from "../services/dialog";
-import { useI18n } from "../i18n/index";
+
 
 /**
  * 主对话区那一个 <SessionViewer>，连同它的 key 与全部回传回调。
@@ -50,7 +49,7 @@ export type UseAppSessionViewParams = {
  */
 export function useAppSessionView(params: UseAppSessionViewParams) {
   const { selectedSessionSnapshot, selectedSessionPresence = "idle", availableAgents, slashCommandResultForSession, selectedSession, currentRootId, sessionViewerComposerOverlayInset, selectedSessionLoading, getRootDisplayName, getDisplayNodeColor, managedRootByIdRef, gitFileStatsByPath, handleSelectedSessionFileClick, actionHandlers, handleRemoveSessionRelatedFile, handleAskUserAnswer, handleEditUserMessage, handleForkAgentMessage, handleRenameSession, handleArchiveSession, handleDeleteSession, getNodeIdForRoot } = params;
-  const { t } = useI18n();
+
 
   // 标题栏 ⋯ 菜单：会话对象取快照（它有 work_dir / agent），root 取会话自己的 root
   // 再退回当前项目 —— 与下面 rootId 的算法同口径，别用两套。
@@ -79,23 +78,8 @@ export function useAppSessionView(params: UseAppSessionViewParams) {
         sessionKey: selectedSessionSnapshot.key || selectedSessionSnapshot.session_key || "",
         archived: !!selectedSession?.archived_at,
         running: selectedSessionPresence !== "idle",
-        // 重命名走应用内输入弹窗（视图层不许直接调 dialog 服务，所以这里做）。
-        onRename: () => {
-          void (async () => {
-            const next = await promptDialog({
-              message: t("sessionList.rename"),
-              defaultValue:
-                selectedSessionSnapshot.name ||
-                selectedSessionSnapshot.key ||
-                selectedSessionSnapshot.session_key ||
-                "",
-              confirmLabel: t("sessionList.confirmRename"),
-              cancelLabel: t("sessionList.cancelRename"),
-            });
-            if (next === null) return;
-            void handleRenameSession(selectedSessionSnapshot, next);
-          })();
-        },
+        renameKey: selectedSessionSnapshot.key || selectedSessionSnapshot.session_key,
+        saveName: (next: string) => handleRenameSession(selectedSessionSnapshot, next),
         onArchive: (archived: boolean) => {
           void handleArchiveSession(selectedSessionSnapshot, archived);
         },

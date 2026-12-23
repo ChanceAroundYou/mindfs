@@ -57,7 +57,8 @@ test("file entry menu uses the shared file operation endpoint", async () => {
   assert.match(hooks, /body: JSON\.stringify\(\{ root, path, action, name \}\)/);
   assert.match(move, /action: "move", destination: dirs\.path/);
   assert.match(hooks, /confirmDialog/);
-  assert.match(hooks, /promptDialog/);
+  assert.doesNotMatch(hooks, /promptDialog/);
+  assert.match(read("src/components/file/FileEntryMenu.tsx"), /onRename\(\)/);
 });
 
 test("file operation menu label exists in both locales", async () => {

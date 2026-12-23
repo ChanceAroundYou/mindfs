@@ -12,7 +12,7 @@ test("session-history-menu", async () => {
   const floating = readFileSync(new URL("../src/components/session/SessionViewerFloatingControls.tsx", import.meta.url), "utf8");
 
   // 钟表按钮在 h1 之后、⋯ 菜单之前（紧贴 ⋯ 左侧）。
-  assert.match(header, /\{history \? <SessionHistoryMenu \{\.\.\.history\} \/> : null\}\s*\n\s*\{menu \? <SessionHeaderMenu \{\.\.\.menu\} \/> : null\}/);
+  assert.match(header, /!editing && history \? <SessionHistoryMenu .*\n\s*\{!editing && menu \? <SessionHeaderMenu /);
 
   // 只在正式 chat 面板渲染（drawer 不渲染 header，浮球也不再带摘要按钮）。
   assert.match(viewer, /interactionMode === "drawer" \? null : \(/);
