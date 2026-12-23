@@ -255,3 +255,23 @@ func TestMigrateTaskToRunflowFallsBackWorktreePathToProjectRoot(t *testing.T) {
 		t.Fatalf("prompt %q leaked saved worktree default", prompt)
 	}
 }
+
+func TestCanonicalWorkflowBinding(t *testing.T) {
+	svc, root, task := newMigratableService(t)
+	ctx := context.Background()
+	store, err := svc.TaskStoreForRoot(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, old := range []bool{false, true} {
+		if old {
+			if _, err := store.db.Exec(`INSERT INTO task_execution_engines(task_id,engine,runflow_id,updated_at) VALUES(?, 'legacy','','')`, task.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := store.TaskEngine(ctx, task.ID)
+		if err != nil || got.Engine != "conversation" {
+			t.Errorf("old=%v: %+v %v", old, got, err)
+		}
+	}
+}

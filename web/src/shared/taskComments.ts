@@ -14,7 +14,7 @@ export type WorkflowChoice = "specified" | "disabled" | "empty";
 
 export type TaskExecutionEngine = {
   task_id: string;
-  engine: "legacy" | "workflow" | string;
+  engine: "conversation" | "workflow" | string;
   runflow_id?: string;
 };
 

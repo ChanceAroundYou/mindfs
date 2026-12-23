@@ -415,11 +415,11 @@ CREATE INDEX IF NOT EXISTS idx_task_worktrees_path ON task_worktrees(path);
 CREATE INDEX IF NOT EXISTS idx_task_worktrees_node_run ON task_worktrees(node_run_id);
 `
 
-// 任务执行引擎绑定（legacy / workflow）。
+// 任务执行引擎绑定（conversation / workflow）。
 const schemaTaskEnginesDDL = `
 CREATE TABLE IF NOT EXISTS task_execution_engines (
 	task_id TEXT PRIMARY KEY,
-	engine TEXT NOT NULL DEFAULT 'legacy',
+	engine TEXT NOT NULL DEFAULT 'conversation',
 	runflow_id TEXT NOT NULL DEFAULT '',
 	updated_at TEXT NOT NULL
 );
