@@ -48,10 +48,15 @@ func conversation(body []byte, req *scanRequest) *fold.Conversation {
 					summary = fold.SummarizeToolInput(body, block.input)
 				}
 				byCall[block.id] = callRef{round: len(rounds) - 1, result: len(round.results)}
+				var toolInput fold.ToolInput
+				if block.input.Valid() {
+					toolInput = fold.ParseToolInputJSON(body, block.input)
+				}
 				round.results = append(round.results, fold.Result{
 					CallID:       block.id,
 					ToolName:     block.name,
 					InputSummary: summary,
+					ToolInput:    toolInput,
 				})
 				round.filled = append(round.filled, false)
 				round.pending++

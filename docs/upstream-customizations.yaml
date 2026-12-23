@@ -25547,13 +25547,34 @@ groups:
       - 'server/internal/agent/fold/first_forward_state.go:func (s FirstForwardReadStats) Clone() FirstForwardReadStats {'
       - 'server/internal/agent/proxy/live_compact_concurrency_test.go:func TestLiveCompactConcurrentSameSessionRace(
   - id: G-WTW
-    title: "WIP — 待填写（scope-id claim 占位）"
-    kind: feature
-    symptom: "待填写：用户会看到什么。"
-    why: "待填写：为什么必须保留、合上游时丢了会怎样。"
-    files: []
-    tests: []
-    anchors: []
+    title: "Live Compact 第四期 B：归档回读闭环与内容保护"
+    kind: fix
+    symptom: "Read、shell 或既有回读接口读取本会话归档后，下一轮转发不再把回读结果再次精简；全文或范围原文完整进入模拟上游，旧指针保持稳定。用户明确要求保留全文、实验测量 JSON、未知语义 JSON 及隐藏失败上下文时首发保留原文。"
+    why: "三期首次精简把最新闭合工具结果压缩为指针卡，但模型按指针回读归档后，下一轮又会把回读结果重新压成指针，形成回读失效循环。必须在 fold 内核按受信会话、本会话拥有的归档与成对工具调用输入（Read/shell/HTTP 回读）识别回读并优先于旧指针保留结果，同时保持错误与科研/未知/源码/证明内容的保守保护，不能误豁免未拥有归档或跨会话路径。"
+    files:
+      - server/internal/agent/fold/types.go
+      - server/internal/agent/fold/tool_input.go
+      - server/internal/agent/fold/first_forward.go
+      - server/internal/agent/fold/first_forward_json.go
+      - server/internal/agent/fold/first_forward_engine.go
+      - server/internal/agent/fold/first_forward_state.go
+      - server/internal/agent/fold/anthropic/pair.go
+      - server/internal/agent/fold/responses/scan.go
+      - server/internal/agent/fold/responses/pair.go
+      - server/internal/agent/fold/chat/scan.go
+      - server/internal/agent/fold/engine_test.go
+      - docs/upstream-customizations.yaml
+    tests:
+      - server/internal/agent/fold/tool_input_test.go
+      - server/internal/agent/proxy/live_compact_first_forward_readback_test.go
+    anchors:
+      - 'server/internal/agent/fold/types.go:ToolInput ToolInput'
+      - 'server/internal/agent/fold/tool_input.go:func (e *Engine) archiveReadbackMatch('
+      - 'server/internal/agent/fold/first_forward_engine.go:if _, matched := e.archiveReadbackMatch(req, owned, resultItem); matched {'
+      - 'server/internal/agent/fold/first_forward.go:FirstForwardPreserveReadback = "archive_readback"'
+      - 'server/internal/agent/fold/first_forward_json.go:func classifyStructuredJSON('
+      - 'server/internal/agent/fold/first_forward_json.go:func failureContextHidden('
+      - 'server/internal/agent/proxy/live_compact_first_forward_readback_test.go:func TestFirstForwardReadbackKeepsFullAndRangeContent(
   - id: G-WTX
     title: "WIP — 待填写（scope-id claim 占位）"
     kind: feature

@@ -241,6 +241,7 @@ func conversation(body []byte, req *scanRequest) *fold.Conversation {
 					CallID:       call.id,
 					ToolName:     call.name,
 					InputSummary: summarizeArguments(body, call.arguments),
+					ToolInput:    fold.ParseToolInputArguments(body, call.arguments),
 				})
 				round.filled = append(round.filled, false)
 				round.pending++

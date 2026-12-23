@@ -22,6 +22,8 @@ const (
 	FirstForwardPreserveProof    = "math_proof"
 	FirstForwardPreserveResearch = "research_data"
 	FirstForwardPreserveUnknown  = "uncertain_content"
+	FirstForwardPreserveError    = "error_context"
+	FirstForwardPreserveReadback = "archive_readback"
 )
 
 // Fallback reasons recorded in the ledger when a block is kept verbatim.
@@ -78,9 +80,29 @@ func ClassifyFirstForward(text, userText, toolName, inputSummary string) FirstFo
 		decision.Reason = FirstForwardPreserveResearch
 		return decision
 	}
-	if isLargeStructuredJSON(text) {
-		decision.Safe = true
-		decision.Category = FirstForwardLargeJSON
+	if safeJSON, researchJSON, isJSON := classifyStructuredJSON(text); isJSON {
+		if researchJSON {
+			decision.Preserve = FirstForwardPreserveResearch
+			decision.Reason = FirstForwardPreserveResearch
+			return decision
+		}
+		if failureContextHidden(text) {
+			decision.Preserve = FirstForwardPreserveError
+			decision.Reason = FirstForwardPreserveError
+			return decision
+		}
+		if safeJSON {
+			decision.Safe = true
+			decision.Category = FirstForwardLargeJSON
+			return decision
+		}
+		decision.Preserve = FirstForwardPreserveUnknown
+		decision.Reason = FirstForwardPreserveUnknown
+		return decision
+	}
+	if failureContextHidden(text) {
+		decision.Preserve = FirstForwardPreserveError
+		decision.Reason = FirstForwardPreserveError
 		return decision
 	}
 	if looksLikeTestBuildOutput(text, inputSummary) {
@@ -120,6 +142,8 @@ func UserRequestsFullContent(text string) bool {
 		"no summary", "without summarizing", "without truncating",
 		"all lines", "entire file", "full file", "full text", "raw output",
 		"keep it intact", "keep everything intact", "show the full",
+		"from start to finish", "word for word", "without omitting",
+		"do not omit", "don't omit", "keep the whole", "complete log",
 	}
 	for _, phrase := range english {
 		if strings.Contains(lower, phrase) {
@@ -131,6 +155,10 @@ func UserRequestsFullContent(text string) bool {
 		"全部内容", "全部输出", "不要省略", "不要精简", "不要截断", "不要压缩",
 		"不要摘要", "别精简", "别截断", "别省略", "逐字", "原样输出", "原样保留",
 		"原文输出", "给我完整的", "展示全部", "完整保留",
+		"一字不漏", "一字不差", "从头到尾", "完整日志", "原始日志",
+		"原始内容", "全部发给我", "全部发我", "不要删减", "别删减",
+		"不要删", "无需省略", "无须省略", "全文输出", "全文保留",
+		"请给出全文", "完整地发", "全部原始",
 	}
 	for _, phrase := range chinese {
 		if strings.Contains(text, phrase) {

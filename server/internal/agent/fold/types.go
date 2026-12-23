@@ -21,7 +21,11 @@ type Result struct {
 	// cache key, which must distinguish two calls with identical output.
 	ToolName     string
 	InputSummary string
-	Parts        []Span
+	// ToolInput carries the few read-relevant fields of the paired tool call
+	// (file path, shell command, URL, byte range). It is neutral metadata for
+	// archive read-back association and is not part of the pointer cache key.
+	ToolInput ToolInput
+	Parts     []Span
 	// Bytes is the wire width of Parts and Tokens its byte-based estimate.
 	// The adapter fills both during the scan so the planner does not have to
 	// decode anything it is not about to fold.
@@ -34,6 +38,17 @@ type Result struct {
 	// NonText marks a result carrying an image, document, or block type the
 	// adapter does not understand. Such a result keeps its bytes verbatim.
 	NonText bool
+}
+
+// ToolInput is the read-relevant projection of a tool call's input. Adapters
+// fill it from whatever wire shape they parse; policy never relies on the full
+// tool input body.
+type ToolInput struct {
+	FilePath string
+	Command  string
+	URL      string
+	Offset   int64
+	Limit    int64
 }
 
 // Round is one tool call and every result that answered it.

@@ -296,6 +296,7 @@ func conversation(body []byte, req *scanRequest) *fold.Conversation {
 				CallID:       item.callID,
 				ToolName:     item.name,
 				InputSummary: summarizeInput(body, item),
+				ToolInput:    toolInputMeta(body, item),
 			})
 			current.filled = append(current.filled, false)
 			current.pending++

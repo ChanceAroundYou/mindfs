@@ -1,6 +1,7 @@
 package fold
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -111,6 +112,15 @@ func (e *Engine) firstForwardPass(req Request, conv *Conversation, state *FirstF
 		}
 	}
 	result.state = state
+	owned := map[string]struct{}{}
+	for _, name := range state.ProtectedNames() {
+		owned[name] = struct{}{}
+	}
+	if req.Session != nil && req.Session.Commits != nil {
+		for _, name := range req.Session.Commits.ProtectedNames() {
+			owned[name] = struct{}{}
+		}
+	}
 	restoring := state.RestoredCount() > 0
 	newest := -1
 	for index := len(conv.Rounds) - 1; index >= 0; index-- {
@@ -133,6 +143,34 @@ func (e *Engine) firstForwardPass(req Request, conv *Conversation, state *FirstF
 				variant = PointerVariantFailed
 			}
 			key := NewPointerCacheKeyVariant(resultItem.ToolName, resultItem.InputSummary, variant, req.Body[part.Start:part.End])
+			// A pointer already rendered into an older round is stable: never
+			// re-classify it as a fresh read-back or full request.
+			if partLooksFolded(req.Body, part) {
+				continue
+			}
+			// A new read-back tool result (Read/shell/HTTP endpoint) against an
+			// archive owned by this session is the explicit full/range request;
+			// it takes priority over any old pointer and stays verbatim in the
+			// forwarded request.
+			if _, matched := e.archiveReadbackMatch(req, owned, resultItem); matched {
+				if !preview {
+					state.Keep(key, FirstForwardPreserveReadback)
+				}
+				result.ledger.addKept(FirstForwardPreserveReadback)
+				result.keys[key] = struct{}{}
+				continue
+			}
+			// An explicit user full-content request in the newest round must
+			// send the fresh result verbatim instead of reusing an old pointer;
+			// older rounds keep their existing pointers unchanged.
+			if roundIndex == newest && UserRequestsFullContent(conv.LastUserText) {
+				if !preview {
+					state.Keep(key, FirstForwardPreserveUser)
+				}
+				result.ledger.addKept(FirstForwardPreserveUser)
+				result.keys[key] = struct{}{}
+				continue
+			}
 			if entry, ok := state.Lookup(key); ok {
 				applied, entryOut, reason := e.reuseFirstForwardEntry(req, state, key, resultItem, part, entry, preview, result.ledger)
 				if applied {
@@ -192,6 +230,12 @@ func (e *Engine) firstForwardPass(req Request, conv *Conversation, state *FirstF
 				continue
 			}
 			decision := ClassifyFirstForward(text, conv.LastUserText, resultItem.ToolName, resultItem.InputSummary)
+			if decision.Safe && failureOutputNeedsFull(text, resultItem.Failed || resultItem.ErrorText) {
+				decision.Safe = false
+				decision.Preserve = FirstForwardPreserveError
+				decision.Reason = FirstForwardPreserveError
+				decision.Category = ""
+			}
 			if !decision.Safe {
 				reason := decision.Reason
 				if reason == "" {
@@ -223,6 +267,14 @@ func (e *Engine) firstForwardPass(req Request, conv *Conversation, state *FirstF
 }
 
 func partWidth(part Span) int { return part.End - part.Start }
+
+func partLooksFolded(body []byte, part Span) bool {
+	if !part.Valid() || part.Start < 0 || part.End > len(body) {
+		return false
+	}
+	trimmed := bytes.TrimLeft(body[part.Start:part.End], " \t\r\n\"")
+	return bytes.HasPrefix(trimmed, []byte(PointerMarker))
+}
 
 func (e *Engine) firstForwardText(body []byte, item Result, part Span) (string, bool) {
 	single := item

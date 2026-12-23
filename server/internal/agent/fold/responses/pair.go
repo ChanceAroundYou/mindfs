@@ -26,6 +26,13 @@ const inputSummaryLimit = 300
 // A function call's arguments are an encoded object, so the shared key
 // preference table applies; a custom tool's input is free-form text and is
 // truncated instead.
+func toolInputMeta(body []byte, item scanItem) fold.ToolInput {
+	if !item.input.Valid() {
+		return fold.ToolInput{}
+	}
+	return fold.ParseToolInputArguments(body, item.input)
+}
+
 func summarizeInput(body []byte, item scanItem) string {
 	if !item.input.Valid() || body[item.input.Start] != '"' {
 		return ""

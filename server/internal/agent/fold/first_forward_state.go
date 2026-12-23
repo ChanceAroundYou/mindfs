@@ -101,7 +101,7 @@ func (s *FirstForwardState) Preserved(key PointerCacheKey) bool {
 	}
 	switch reason {
 	case FirstForwardPreserveUser, FirstForwardPreserveSource, FirstForwardPreserveProof,
-		FirstForwardPreserveResearch:
+		FirstForwardPreserveResearch, FirstForwardPreserveError, FirstForwardPreserveReadback:
 		return true
 	}
 	return false

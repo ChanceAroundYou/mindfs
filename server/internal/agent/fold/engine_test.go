@@ -71,6 +71,7 @@ func (f *fakeAdapter) Scan(body []byte) (*Conversation, error) {
 			CallID:       fmt.Sprintf("call-%d", index),
 			ToolName:     toolName,
 			InputSummary: inputSummary,
+			ToolInput:    ParseToolInputText(inputSummary),
 			Parts:        []Span{{Start: vs, End: ve}},
 			Bytes:        ve - vs,
 			Tokens:       EstimateByteTokens(body[vs:ve]),
