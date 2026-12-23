@@ -23,6 +23,7 @@ import {
 import { copyText } from "../platform/clipboard";
 import { AppShell } from "../layout/AppShell";
 import { ControlSyncProvider } from "./ControlSyncProvider";
+import { fetchTaskDetails } from "../services/tasks";
 import { PendingAsksProvider } from "./PendingAsksContext";
 import { ApkUpdatePrompt } from "../components/app/ApkUpdatePrompt";
 import { SyncConflictPanel } from "../components/app/SyncConflictPanel";
@@ -143,7 +144,16 @@ export function AppRootView(props: AppRootViewProps) {
   } = view;
 
   return (
-    <PendingAsksProvider>
+    <PendingAsksProvider projectName={getRootDisplayName} openTask={async (ask) => {
+      const { root_id: root, task_id: id, _nodeId: node, task_number: taskNumber } = ask;
+      if (!root || !id || !node) return false;
+      const details = await fetchTaskDetails(root, { taskNumber }, node);
+      const detail = details.find(d => d.task?.id === id && d.task.root_id === root);
+      if (!detail) return false;
+      applyTaskDetails(root, [{ ...detail, task: { ...detail.task, _nodeId: node } }], false);
+      setSelectedKanbanTaskId(id);
+      return true;
+    }}>
     <ControlSyncProvider>
     <>
       <AppShell
