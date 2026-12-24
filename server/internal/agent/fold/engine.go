@@ -125,17 +125,7 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 		filtered := candidates[:0]
 		for _, candidate := range candidates {
 			_, pending := ff.keys[candidate.Key]
-			if pending || ff.state.Has(candidate.Key) || ff.state.Preserved(candidate.Key) {
-				continue
-			}
-			// A first-forward attempt that explicitly kept a block verbatim
-			// (archive failure, not-smaller, decode failure) must not be
-			// silently rewritten by historical folding in the same request.
-			// Below-threshold and uncertain blocks keep their historical
-			// eligibility so Phase 1/2 behaviour is unchanged.
-			if keepReason, kept := ff.state.KeepReason(candidate.Key); kept &&
-				keepReason != FirstForwardPreserveUnknown &&
-				keepReason != FirstForwardFallbackBelowThreshold {
+			if pending || ff.state.blocksHistory(candidate) {
 				continue
 			}
 			filtered = append(filtered, candidate)
@@ -354,6 +344,12 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 				out.DelayReason = decision.DelayReason
 				newKeys, newPaths, newSizes = nil, nil, nil
 				newNet = 0
+			case !renderedBatchProfitable(&out, newReplacements, newNet, len(req.Body), req.Session, profile):
+				decision.Decision = GateBatchPending
+				decision.PolicyReason, decision.DelayReason = PolicyBatchPending, DelayRebuildCost
+				out.PolicyReason, out.DelayReason = decision.PolicyReason, decision.DelayReason
+				newKeys, newPaths, newSizes = nil, nil, nil
+				newNet = 0
 			case budget.MinNewBytes > 0 && newBytes < budget.MinNewBytes:
 				decision.Decision = GateNoBacklog
 				newKeys, newPaths, newSizes = nil, nil, nil
@@ -374,15 +370,6 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 						}
 					}
 					out.NewEarliestModified = earliestNew
-				}
-				if selection.Strategy == SelectionStrategyNetBenefit && len(newReplacements) > 0 {
-					actualEarliest := out.NewEarliestModified
-					if rebuild, _, source, ok := estimateRebuildTokensWithProfile(len(req.Body), actualEarliest, req.Session, profile); ok {
-						out.EstimatedRebuildTokens = rebuild
-						out.EstimatedRebuildSource = source
-						out.EstimatedRebuildEarliest = actualEarliest
-						out.EstimatedNetBenefitTokens = newNet - rebuild
-					}
 				}
 			}
 		}

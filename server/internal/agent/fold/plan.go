@@ -30,6 +30,9 @@ type Candidate struct {
 	// Committed means the session already folded this block in an earlier
 	// request. It is folded again unconditionally (I8).
 	Committed bool
+	// Recent stays true for the newest closed rounds even when a large
+	// block or the tail token budget makes them otherwise eligible.
+	Recent bool
 }
 
 // PlanCandidates returns the eligible results in wire order.
@@ -134,20 +137,13 @@ func Plan(body []byte, conv *Conversation, cfg Config, commits *Commits) ([]Cand
 			}
 		}
 	}
-	eligible := make([]Round, 0, len(closed))
+	var candidates []Candidate
 	for index, round := range closed {
-		if index < protectedFrom || roundOversized(round, cfg) {
-			eligible = append(eligible, round)
+		if index >= protectedFrom && !roundOversized(round, cfg) {
+			stats.ProtectedBytes += roundBytes(round)
 			continue
 		}
-		stats.ProtectedBytes += roundBytes(round)
-	}
-	if len(eligible) == 0 {
-		return nil, stats
-	}
-
-	var candidates []Candidate
-	for _, round := range eligible {
+		recent := len(closed)-index <= max(1, cfg.KeepRounds)
 		for _, result := range round.Results {
 			// A result that carries an image/document/unknown block keeps its
 			// bytes (I3), even if it also has text.
@@ -179,6 +175,7 @@ func Plan(body []byte, conv *Conversation, cfg Config, commits *Commits) ([]Cand
 				Result:    result,
 				Key:       key,
 				Committed: commits.Has(key),
+				Recent:    recent,
 			})
 		}
 	}

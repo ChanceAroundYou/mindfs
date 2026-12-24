@@ -116,12 +116,12 @@ func TestFirstForwardStateRestoresFromLogAndTracksPreservation(t *testing.T) {
 	for _, reason := range []string{FirstForwardPreserveUser, FirstForwardPreserveSource, FirstForwardPreserveProof, FirstForwardPreserveResearch} {
 		other := PointerCacheKey{uint64(len(reason)), 9}
 		state.Keep(other, reason)
-		if !state.Preserved(other) {
+		if !state.blocksHistory(Candidate{Key: other, Recent: true}) {
 			t.Fatalf("reason %q should be preserved", reason)
 		}
 	}
 	state.Keep(key, FirstForwardPreserveUnknown)
-	if state.Preserved(key) {
+	if state.blocksHistory(Candidate{Key: key}) {
 		t.Fatalf("uncertain content must not be permanently excluded from historical folding")
 	}
 	entry := FirstForwardEntry{Record: record, Path: filepath.Join(dir, record.Name), Literal: PointerMarker + " x"}

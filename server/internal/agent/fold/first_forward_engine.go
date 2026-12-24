@@ -248,6 +248,9 @@ func (e *Engine) firstForwardPass(req Request, conv *Conversation, state *FirstF
 				continue
 			}
 			decision := ClassifyFirstForward(text, conv.LastUserText, resultItem.ToolName, resultItem.InputSummary)
+			if decision.Preserve == FirstForwardPreserveSource && (resultItem.Failed || resultItem.ErrorText) {
+				decision.Preserve, decision.Reason = FirstForwardPreserveError, FirstForwardPreserveError
+			}
 			if decision.Safe && failureOutputNeedsFull(text, resultItem.Failed || resultItem.ErrorText) {
 				decision.Safe = false
 				decision.Preserve = FirstForwardPreserveError
@@ -261,6 +264,9 @@ func (e *Engine) firstForwardPass(req Request, conv *Conversation, state *FirstF
 				}
 				if !preview {
 					state.Keep(key, reason)
+				} else if reason != FirstForwardPreserveUnknown {
+					// Preview has no state write to block a same-request large fold.
+					result.keys[key] = struct{}{}
 				}
 				result.ledger.addKept(reason)
 				continue

@@ -314,7 +314,7 @@ func selectNetBenefit(items []selectionItem, bodyLen int, session *Session, budg
 			continue
 		}
 		earliest := items[k].start
-		rebuild, _, source, ok := estimateRebuildTokensWithProfile(bodyLen, earliest, session, profile)
+		rebuild, _, source, ok := estimateRebuildTokensWithProfile(bodyLen, earliest, sumNet, session, profile)
 		if !ok {
 			if missingSource == "" && source != "" {
 				missingSource = source

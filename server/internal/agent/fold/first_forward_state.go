@@ -88,26 +88,24 @@ func (s *FirstForwardState) KeepReason(key PointerCacheKey) (string, bool) {
 	return reason, ok
 }
 
-// Preserved reports whether key was deliberately kept verbatim because the
-// content class must stay original (source/proof/research/uncertain/user
-// request). Operational fallbacks (below threshold, archive failure) are not
-// preserved and remain eligible for later historical folding.
-func (s *FirstForwardState) Preserved(key PointerCacheKey) bool {
-	if s == nil {
-		return false
-	}
+// blocksHistory distinguishes a first-read source exemption from a
+// permanent request for the original. Archive and decode failures remain
+// verbatim. Entries with an existing first-forward pointer are handled by
+// firstForwardPass and must never get a second replacement.
+func (s *FirstForwardState) blocksHistory(candidate Candidate) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	reason, ok := s.kept[key]
-	if !ok {
-		return false
-	}
-	switch reason {
-	case FirstForwardPreserveUser, FirstForwardPreserveSource, FirstForwardPreserveProof,
-		FirstForwardPreserveResearch, FirstForwardPreserveError, FirstForwardPreserveReadback:
+	if _, ok := s.entries[candidate.Key]; ok {
 		return true
 	}
-	return false
+	switch s.kept[candidate.Key] {
+	case "", FirstForwardPreserveUnknown, FirstForwardFallbackBelowThreshold:
+		return false
+	case FirstForwardPreserveSource:
+		return candidate.Recent
+	default:
+		return true
+	}
 }
 
 func (s *FirstForwardState) Keep(key PointerCacheKey, reason string) {

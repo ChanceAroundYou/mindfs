@@ -16,7 +16,7 @@ const (
 	FirstForwardRepeatedListing = "repeated_grep_listing"
 
 	// Preserved categories describe content the pass deliberately leaves
-	// verbatim. They are recorded as fallback reasons, never compacted.
+	// verbatim on first forward. Historical eligibility is separate.
 	FirstForwardPreserveUser     = "user_requested_full"
 	FirstForwardPreserveSource   = "source_code"
 	FirstForwardPreserveProof    = "math_proof"
@@ -65,11 +65,6 @@ func ClassifyFirstForward(text, userText, toolName, inputSummary string) FirstFo
 		decision.Reason = FirstForwardPreserveUser
 		return decision
 	}
-	if looksLikeSourceCode(text, inputSummary) {
-		decision.Preserve = FirstForwardPreserveSource
-		decision.Reason = FirstForwardPreserveSource
-		return decision
-	}
 	if looksLikeMathProof(text) {
 		decision.Preserve = FirstForwardPreserveProof
 		decision.Reason = FirstForwardPreserveProof
@@ -78,6 +73,18 @@ func ClassifyFirstForward(text, userText, toolName, inputSummary string) FirstFo
 	if looksLikeResearchData(text, inputSummary) {
 		decision.Preserve = FirstForwardPreserveResearch
 		decision.Reason = FirstForwardPreserveResearch
+		return decision
+	}
+	// A file extension can also occur in a build log or data export.
+	// Stronger protection must win over the temporary source exemption.
+	if looksLikeSourceCode(text, inputSummary) {
+		reason := FirstForwardPreserveSource
+		if _, _, isJSON := classifyStructuredJSON(text); isJSON {
+			reason = FirstForwardPreserveResearch
+		} else if failureContextHidden(text) {
+			reason = FirstForwardPreserveError
+		}
+		decision.Preserve, decision.Reason = reason, reason
 		return decision
 	}
 	if safeJSON, researchJSON, isJSON := classifyStructuredJSON(text); isJSON {
