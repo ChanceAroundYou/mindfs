@@ -46,3 +46,11 @@
 ## 派发回执
 
 主控按任务键记录任务、Run、执行节点与验收证据。仅有排队回执不代表已启动。
+
+第一批基于 ca53440d，三树均已通过 fold/proxy 的 Window 冒烟。各图已 dry-run，草稿与任务首条输入逐一比对一致。图在主控目录 `.worktree/lc5-dispatch-1224/<工作流 ID>.json`，可从对应任务首条输入复核。2026-12-24 16:41 CST 三项路由各应用一次 run_workflow，任务均为 running。表中记录请求版本与实际工作流运行，节点会话和交付另验。
+
+| 项 | 任务 | 工作流版本 | Run | 提交图 SHA-256 |
+|---|---|---|---|---|
+| 5A | #245 `task_a0ed32f002d23aab` | `mindfs-lc5a-1224:draft-r1` | `run-4ea30abc45121186` | `9a4c3156b18cd8a2041e28651ed19b3bc8a1144c9ced50ae0f702219b256b577` |
+| 5B | #246 `task_1cda9269eb721ff1` | `mindfs-lc5b-1224:draft-r1` | `run-d3046bc893aead06` | `3370bdb19c22e96efd716756a7df265f17dfd5fe1673675cc4ce4108afce5071` |
+| 5D | #247 `task_bac14a4d106dc2cb` | `mindfs-lc5d-1224:draft-r1` | `run-11e93bdbae8ab897` | `3caa15bdd361c100c80e056079695dddb93a3a02fe09ed309f64df54ca5095ee` |
