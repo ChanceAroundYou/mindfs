@@ -21465,18 +21465,23 @@ groups:
       - 'server/internal/agent/acp/process_lifecycle.go:if isCompactSlashCommand(content) && sess.advertisesCommand("compact")'
       - 'server/internal/api/usecase/session_hygiene_wire.go:func compactSupported(harness string, status agent.Status, statusKnown bool) bool'
   - id: G-VY
-    title: Markdown display math 定界符规范化（`$$内容` 开、`内容$$` 闭）
+    title: Markdown 数学定界符规范化与 KaTeX 失败原文降级（不再整段染红）
     kind: fix
-    symptom: "Antigravity/Gemini 回复里，一条带 cases 公式的消息整段（包括标题与正文）显示成红色的 KaTeX 错误原文，消息后面所有 markdown 都不再渲染。"
-    why: "必须保留：remark-math 的 flow math 只在 `$$` 独占整行时才闭合。模型常把 display math 写成 `$$M=…` 开、`…,$$` 闭（定界符与公式同行）——行首 `$$` 后面的内容被当作 meta 丢掉，闭定界符又闭不上，于是从第一个公式一路吞到下一个独占行的 `$$` 或 EOF，整条消息变成一个 KaTeX 错误节点。`normalizeMarkdownMathDelimiters` 在交给 remark-math 之前把「行首 `$$` 且跨行的配对」规范成独占行 fence，同行 `$$x$$` 与行中的 `$$` 保持原样。"
-    boundary: "只改渲染前的文本预处理：fenced code、行内代码与转义 `\\$$` 不参与；不改 remark/rehype 插件链，不改消息存储与流式拼装。"
+    symptom: "Antigravity/Gemini 回复里，一条带 cases 公式的消息整段（包括标题与正文）显示成红色的 KaTeX 错误原文，消息后面所有 markdown 都不再渲染；定界符错位把中文正文吞进公式节点时，整片正文都变成红色，只剩零散公式可读。"
+    why: "必须保留：① remark-math 的 flow math 只在 `$$` 独占整行时才闭合。模型常把 display math 写成 `$$M=…` 开、`…,$$` 闭（定界符与公式同行）——行首 `$$` 后面的内容被当作 meta 丢掉，闭定界符又闭不上，于是从第一个公式一路吞到下一个独占行的 `$$` 或 EOF，整条消息变成一个 KaTeX 错误节点；`normalizeMarkdownMathDelimiters` 在交给 remark-math 之前把「行首 `$$` 且跨行的配对」规范成独占行 fence，同行 `$$x$$` 与行中的 `$$` 保持原样。② 只要上游有一条错位/不成对的 `$$`，后续配对仍可能整体相位漂移，把整段中文正文和 markdown 表格吞进公式节点；rehype-katex 失败时会把原文整段包进 `.katex-error` 并内联 `color:#cc0000`，导致整片文字不可读。`rehypeKatexErrorsReadable` 在 rehype-katex 之后把失败节点降级成小号红色「公式错误」标记 + 正常正文色原文，真正出错的位置仍有红色提示，其余文本保持可读。"
+    boundary: "只改渲染前的文本预处理与 rehype-katex 失败节点的展示：fenced code、行内代码与转义 `\\$$` 不参与规范化；不改 remark/rehype 主插件链（仅在 rehype-katex 后追加错误节点降级插件），不改 KaTeX 成功渲染结果，不改消息存储与流式拼装。"
     files:
       - web/src/components/common/markdownUtils.ts
+      - web/src/hooks/useMarkdownViewer.tsx
+      - web/src/styles/markdown.css
     tests:
       - web/tests/markdown-math-delimiters.test.mjs
     anchors:
       - 'web/src/components/common/markdownUtils.ts:function normalizeDisplayMathDelimiters'
       - 'web/src/components/common/markdownUtils.ts:return normalizeDisplayMathDelimiters(rewritten)'
+      - 'web/src/components/common/markdownUtils.ts:export function rehypeKatexErrorsReadable'
+      - 'web/src/hooks/useMarkdownViewer.tsx:rehypePlugins={[rehypeRaw, [rehypeSanitize, markdownSanitizeSchema], rehypeKatex, rehypeKatexErrorsReadable]}'
+      - 'web/src/styles/markdown.css:.markdown-viewer .katex-error-badge'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。

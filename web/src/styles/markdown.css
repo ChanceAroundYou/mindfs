@@ -42,6 +42,26 @@
   font-size: 1.04em;
 }
 
+.markdown-viewer .katex-error-readable {
+  color: inherit;
+}
+
+.markdown-viewer .katex-error-badge {
+  display: inline-block;
+  margin-right: 0.45em;
+  color: var(--status-bad);
+  font-size: 0.78em;
+  font-weight: 600;
+  line-height: 1.4;
+  vertical-align: 0.08em;
+  white-space: nowrap;
+}
+
+.markdown-viewer .katex-error-source {
+  color: inherit;
+  white-space: pre-wrap;
+}
+
 .markdown-document-shell {
   container-type: inline-size;
 }
