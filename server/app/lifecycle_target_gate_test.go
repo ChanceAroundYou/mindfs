@@ -173,6 +173,33 @@ func TestLCTargetGateCancelFirstAndGrantFirst(t *testing.T) {
 }
 
 // 目标端复核：缺动作授权、版本推进、委托撤销/代次/作用域、确认停止、断线都拒绝启动。
+func TestLCTargetGateRequiresRecordedScope(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		recorded string
+		scopes   []string
+	}{
+		{"recorded_read_only", "read", []string{"manage"}},
+		{"missing_scope", "manage", nil},
+		{"empty_scope", "manage", []string{""}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newLifecycleGateFixture(t)
+			req := f.request("act-scope")
+			req.Scopes = tc.scopes
+			if err := f.ownB.RecordAuthorizedAction(f.ctx, f.refB, kanban.ProjectAuthorizedAction{
+				ActionID: req.ActionID, Scope: tc.recorded,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			permit := f.grant(req)
+			if _, err := f.gate.Start(f.ctx, f.conn, permit); err == nil || f.launcher.LaunchCount() != 0 {
+				t.Fatalf("expected refusal before launch, err=%v launches=%d", err, f.launcher.LaunchCount())
+			}
+		})
+	}
+}
+
 func TestLCTargetGateRecheckRefusesInvalidState(t *testing.T) {
 	t.Run("missing_authorized_action_then_record_allows", func(t *testing.T) {
 		f := newLifecycleGateFixture(t)

@@ -143,6 +143,18 @@ ON CONFLICT(project_id, node_id, root_id, action_id) DO UPDATE SET
 // CheckProjectAction 核对动作是否在既有授权内、且没有被确认停止。
 // 断网时这里只读本地事实，不假装能从主控取得新授权。
 func (o *ProjectOwnership) CheckProjectAction(ctx context.Context, ref projectref.ProjectRef, actionID string) error {
+	return o.checkProjectAction(ctx, ref, actionID, nil)
+}
+
+// CheckProjectActionScopes 要求启动所需权限全部落在该动作已登记的范围内。
+func (o *ProjectOwnership) CheckProjectActionScopes(ctx context.Context, ref projectref.ProjectRef, actionID string, scopes []string) error {
+	if len(scopes) == 0 {
+		return ErrProjectActionNotAuthorized
+	}
+	return o.checkProjectAction(ctx, ref, actionID, scopes)
+}
+
+func (o *ProjectOwnership) checkProjectAction(ctx context.Context, ref projectref.ProjectRef, actionID string, scopes []string) error {
 	if err := o.requireLocalRef(ref); err != nil {
 		return err
 	}
@@ -150,17 +162,23 @@ func (o *ProjectOwnership) CheckProjectAction(ctx context.Context, ref projectre
 	if actionID == "" {
 		return fmt.Errorf("%w: action id required", ErrProjectInvalidRequest)
 	}
-	var one int
+	var recorded string
 	err := o.store.db.QueryRowContext(ctx, `
-SELECT 1 FROM project_authorized_actions
+SELECT scope FROM project_authorized_actions
 WHERE project_id=? AND node_id=? AND root_id=? AND root_instance=? AND revision=? AND action_id=?`,
-		ref.ProjectID, ref.NodeID, ref.RootID, ref.RootInstance, ref.Revision, actionID).Scan(&one)
+		ref.ProjectID, ref.NodeID, ref.RootID, ref.RootInstance, ref.Revision, actionID).Scan(&recorded)
 	if errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("%w: %s", ErrProjectActionNotAuthorized, actionID)
 	}
 	if err != nil {
 		return fmt.Errorf("project ownership: check authorization: %w", err)
 	}
+	for _, scope := range scopes {
+		if strings.TrimSpace(scope) == "" || scope != recorded {
+			return ErrProjectActionNotAuthorized
+		}
+	}
+	var one int
 	err = o.store.db.QueryRowContext(ctx, `
 SELECT 1 FROM project_stops
 WHERE project_id=? AND node_id=? AND root_id=? AND action_id=? AND state='confirmed' LIMIT 1`,

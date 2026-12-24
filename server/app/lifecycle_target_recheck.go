@@ -91,7 +91,7 @@ func (r *lifecycleTargetRecheck) Recheck(ctx context.Context, rec actionclass.Gr
 			return fmt.Errorf("%w: mandate lacks scope %q", actionclass.ErrGrantMandate, scope)
 		}
 	}
-	if err := own.CheckProjectAction(ctx, ref, rec.ActionID); err != nil {
+	if err := own.CheckProjectActionScopes(ctx, ref, rec.ActionID, rec.Scopes); err != nil {
 		if errors.Is(err, kanban.ErrProjectActionStopped) {
 			return fmt.Errorf("%w: %v", actionclass.ErrGrantProhibited, err)
 		}
