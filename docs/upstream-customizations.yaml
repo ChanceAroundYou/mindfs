@@ -25504,7 +25504,7 @@ groups:
       # 回合授权版本 CAS、工具句柄动态解析和闲置按上下文回收。
       - 'server/internal/kanban/project_context.go:const ProjectMainContextKey = "project-main"'
       - 'server/internal/kanban/project_context.go:func (s *Service) EnsureProjectContext('
-      - 'server/internal/kanban/project_context_sessions.go:func (s *TaskStore) UpsertProjectContextSession('
+      - 'server/internal/kanban/project_context_sessions.go:func (s *RouterStore) UpsertProjectContextSession('
       - 'server/internal/kanban/project_context_turns.go:func (rs *RouterService) RunProjectContextTurn('
       - 'server/internal/kanban/project_context_turns.go:func (t *ProjectContextTurn) ValidateToolCall('
       - 'server/internal/kanban/project_context_turns.go:func (rs *RouterService) CommitProjectContextAction('
