@@ -25345,6 +25345,11 @@ groups:
       - server/internal/kanban/project_wait_store.go
       - server/internal/kanban/project_wait_observe.go
       - server/internal/kanban/wait_set.go
+      # G-WTQ：Project Router 4b 观察核实、崩溃恢复与责任缺口路由。
+      - server/internal/kanban/project_observe.go
+      - server/internal/kanban/project_observe_store.go
+      - server/internal/kanban/project_recovery.go
+      - server/internal/kanban/responsibility_gap.go
       # G-WTQ：Project Router 2a 项目唯一负责人、多对话上下文隔离与回合授权绑定。
       - server/internal/kanban/project_context.go
       - server/internal/kanban/project_context_schema.go
@@ -25469,6 +25474,10 @@ groups:
       - server/internal/kanban/wait_set_control_test.go
       - server/internal/kanban/wait_set_restart_test.go
       - server/internal/kanban/wait_set_lifecycle_test.go
+      # G-WTQ：Project Router 4b 观察分类/退避、四阶段崩溃恢复、配额挂起补通知、补偿/预算保留动作号与缺口扫描路由回归。
+      - server/internal/kanban/responsibility_gap_test.go
+      - server/internal/kanban/project_observe_test.go
+      - server/internal/kanban/project_recovery_test.go
       # G-WTQ：Project Router 2a 项目负责人、多上下文隔离、授权版本、同号重绑后旧回调和迟到清理回归。
       - server/internal/kanban/project_context_isolation_test.go
       - server/internal/kanban/project_context_isolation_fixture_test.go
@@ -25650,6 +25659,15 @@ groups:
       - 'server/internal/kanban/project_wait_observe.go:func (p *ProjectWaitStore) ApplyObservation('
       - 'server/internal/kanban/router_event_lifecycle.go:func (p *ProjectWaitStore) ClaimWakeup('
       - 'server/internal/kanban/wait_set_test.go:func TestLCWaitSet('
+      # G-WTQ：Project Router 4b 观察分类、授权只读退避、四阶段崩溃恢复、配额挂起补通知与责任缺口路由锚点。
+      - 'server/internal/kanban/project_observe.go:func ClassifyProjectObservation('
+      - 'server/internal/kanban/project_observe_store.go:func (o *ProjectObserveStore) ObserveExternal('
+      - 'server/internal/kanban/project_recovery.go:func (r *ProjectRecoveryStore) RunResponsibility('
+      - 'server/internal/kanban/responsibility_gap.go:func (s *TaskStore) DispatchResponsibilityGaps('
+      - 'server/internal/kanban/workflow_node_quota_hold.go:func (s *TaskStore) RecordRunflowQuotaHold('
+      - 'server/internal/kanban/workflow_node_quota_hold.go:func (s *TaskStore) RecoverRunflowQuotaHoldNotice('
+      - 'server/internal/kanban/router_event_store.go:func (s *RouterStore) RecoverFailedSettleEvent('
+      - 'server/internal/kanban/responsibility_gap_test.go:func TestLCResponsibilityGap('
       # G-WTQ：Project Router 1d 锚点——Worker 执行边界、只读准入、子进程继承与会话撤权。
       - 'server/internal/agent/types/worker_boundary.go:func (g *WorkerGate) Admit('
       - 'server/internal/agent/types/worker_boundary.go:func (g *WorkerGate) DeriveChildLease('

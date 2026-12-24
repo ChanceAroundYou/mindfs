@@ -320,6 +320,11 @@ func (s *RouterStore) eventByUniqueKey(ctx context.Context, uniqueKey string) (R
 	return routerEventByUniqueKey(ctx, s.db, uniqueKey)
 }
 
+func (s *RouterStore) eventByID(ctx context.Context, eventID string) (RouterEvent, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT `+routerEventColumns+` FROM router_events WHERE id = ? LIMIT 1`, eventID)
+	return scanRouterEvent(row)
+}
+
 func (s *RouterStore) eventStatus(ctx context.Context, eventID string) (string, error) {
 	var status string
 	err := s.db.QueryRowContext(ctx, `SELECT status FROM router_events WHERE id = ? LIMIT 1`, eventID).Scan(&status)
@@ -441,4 +446,33 @@ WHERE id = ? AND status = ? AND turn_id <> '' AND substr(turn_id, 1, 2) <> ?`,
 		return false, err
 	}
 	return n > 0, nil
+}
+
+// RecoverFailedSettleEvent 把失败的 run_settled 事件重新放回队列，并在重开后
+// 仍沿用原事件号（动作号）。turn_id 的补偿专用前缀只用于绕过旧回合幂等键；
+// 已经补偿过的事件返回 requeued=false，调用方不得再烧一次模型调用。
+func (s *RouterStore) RecoverFailedSettleEvent(ctx context.Context, eventID, reason string) (RouterEvent, bool, error) {
+	if err := s.ensureRouterEventTable(); err != nil {
+		return RouterEvent{}, false, err
+	}
+	eventID = strings.TrimSpace(eventID)
+	if eventID == "" {
+		return RouterEvent{}, false, errors.New("router event id required")
+	}
+	before, err := s.eventByID(ctx, eventID)
+	if err != nil {
+		return RouterEvent{}, false, err
+	}
+	if before.Kind != RouterEventRunSettled {
+		return before, false, fmt.Errorf("router event %s kind %s is not run_settled", eventID, before.Kind)
+	}
+	requeued, err := s.RequeueFailedEventForCompensation(ctx, eventID, reason)
+	if err != nil {
+		return before, false, err
+	}
+	after, err := s.eventByID(ctx, eventID)
+	if err != nil {
+		return before, requeued, err
+	}
+	return after, requeued, nil
 }
