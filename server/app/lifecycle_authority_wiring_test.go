@@ -229,6 +229,30 @@ func (f *lifecycleAuthorityFixture) messageBWithQuery(query, token string) *http
 	return f.do(http.MethodPost, target, token, `{"root_id":"`+f.rootB.ID+`","body":"hello"}`)
 }
 
+func TestLCAuthorityMissingPrimaryLink(t *testing.T) {
+	for _, role := range []nodeinfo.Role{nodeinfo.RoleWorker, nodeinfo.RoleEdge, nodeinfo.RoleController} {
+		t.Run(string(role), func(t *testing.T) {
+			f := newLifecycleAuthorityFixture(t)
+			f.grantMandate(1, 1, []string{actionclass.ScopeManage}, time.Now().Add(time.Hour))
+			wm := newWorkspaceManager(f.ctx, sharedServices{
+				callerRegistry: f.reg, projectMap: f.projects, projectOwnerIndex: f.owners,
+			})
+			wm.SetRole(role)
+			wm.SetNodeIdentity("home", "home")
+			appCtx := &api.AppContext{AccountDir: t.TempDir(), Kanban: f.svc}
+			appCtx.SetRuntimeContext(usecase.RuntimeContextConfig{NodeName: "home"}, "acct-1")
+			f.handler = wm.NewHTTPHandler(appCtx, "v-test")
+			want := http.StatusForbidden
+			if role.IsController() {
+				want = http.StatusOK
+			}
+			if rec := f.messageB("", f.chatToken); rec.Code != want {
+				t.Fatalf("without primary link: status=%d want %d", rec.Code, want)
+			}
+		})
+	}
+}
+
 func TestLCAuthorityValidMandateAndDecisionVersion(t *testing.T) {
 	f := newLifecycleAuthorityFixture(t)
 	f.grantMandate(1, 1, []string{actionclass.ScopeManage}, time.Now().Add(time.Hour))

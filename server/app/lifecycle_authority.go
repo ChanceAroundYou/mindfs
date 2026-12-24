@@ -205,8 +205,21 @@ func (r *lifecycleAuthorityResolver) RecheckTarget(ctx context.Context, req acti
 	return nil
 }
 
+type unavailableProjectPrimary struct{}
+
+func (unavailableProjectPrimary) ProjectLinkAvailable() bool { return false }
+
+func (unavailableProjectPrimary) DeliverProjectForward(context.Context, kanban.ProjectForwardEnvelope) (kanban.ProjectReceipt, error) {
+	return kanban.ProjectReceipt{}, kanban.ErrProjectPrimaryUnavailable
+}
+
 func wireLifecycleAuthority(handler *api.HTTPHandler, shared sharedServices, svc *kanban.Service) {
-	resolver := newLifecycleAuthorityResolver(shared.projectMap, shared.projectOwnerIndex, svc, shared.projectPrimaryLink)
+	link := shared.projectPrimaryLink
+	// 只有主控能在没有远程链路时直接使用本地授权事实。
+	if link == nil && !handler.NodeRole.IsController() {
+		link = unavailableProjectPrimary{}
+	}
+	resolver := newLifecycleAuthorityResolver(shared.projectMap, shared.projectOwnerIndex, svc, link)
 	var verifier actionclass.ProjectVerifier
 	if shared.projectMap != nil {
 		verifier = shared.projectMap
