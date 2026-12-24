@@ -9765,7 +9765,7 @@ groups:
       - 'server/internal/agent/proxy/provider_route.go:scanned := key != "" && r.Method == http.MethodPost'
       - 'server/internal/agent/proxy/provider_route.go:observed := scanned && s.harnessRuntimeFor(harnessForAdapter(adapterResponses)).cfg.Observes()'
       - 'server/internal/agent/proxy/provider_route.go:if observed && resp.Header.Get("Content-Encoding") == "" {'
-      - 'server/internal/agent/proxy/provider_route.go:s.noteActualContextWithReason(key, foldUsageTotals(usage), usage.MissingReason)'
+      - 'server/internal/agent/proxy/provider_route.go:_ = s.commitCacheSample(requestSample, totals)'
       - 'server/internal/agent/proxy/usage.go:func foldUsageTotals(usage fold.Usage) usageTotals {'
       - 'server/internal/agent/fold/ledger.go:UsageProvenance string `json:"usage_provenance"`'
       - 'server/internal/agent/fold/ledger.go:UsageProvenanceRelay = "relay"'
