@@ -18,6 +18,19 @@ MindFS 把你所在的每个 AI 会话（Claude Code / Codex / ACP）当成**受
 身份由服务端令牌注册表解析，**客户端自报的 role 一律不算数**。令牌过期（`caller_token_expired`）
 时使用当前会话最新的 MINDFS_RUNTIME，恢复会话后的首轮会补发身份。不要沿用旧令牌或手搓 HTTP。
 
+## Worker 如何找到负责人和通信入口
+
+- Worker 只属于当前 Task。负责人是**逻辑身份**，不是会话编号：MINDFS_RUNTIME 会按当前身份给出
+  `owner_id` 或明确的 `no_valid_mandate` / `owner_unknown`。解析不到时绝不猜测，也不要自行拼
+  `router-<task_id>` 或猜负责人会话 key。
+- 真实可用的入口只有：`mindfs task message <当前 task_id> <正文...>` / MCP `task_message`
+  （异步：受理后立即返回，可继续当前工作；等待回复不可用），以及
+  `mindfs task escalate <task_id> --action <A> --reason <W>`（fire-and-yield，退出码 11）。
+- 任务绑定会话拒收 `mindfs session send`（409 `target_is_task_session`）；带 `--wait` 发送到
+  任务/负责人通道会返回 `wait_unavailable`（退 13）——4a 持久等待尚未实现。没有有效委托
+  （`no_valid_mandate`）时 fail-closed 退 13；不要声称可靠送达回执（3a 未实现，`receipt_unavailable`）。
+- 不同 Task 的 Worker 不能直联；跨任务协调由项目 Router 负责。
+
 ## 唯一支持面：CLI
 
 - 所有 MindFS 管理都走 `mindfs` CLI；**不要**直连内部 HTTP 端点，也不要 curl `/api/*`。
@@ -60,7 +73,8 @@ MindFS 把你所在的每个 AI 会话（Claude Code / Codex / ACP）当成**受
 会话内能力面 = **`mindfs mcp` 工具** + **`mindfs <cmd> --help`**，不再有分域 Skill：
 
 - 任务 / 工作流：`task_create` / `task_list` / `task_get` / `task_message` / `task_cancel`、`workflow_list` / `workflow_get` / `workflow_available`
-- 会话：`session_list` / `session_get` / `session_send`
+  （`task_message` 默认异步发送后继续工作；`wait`/`timeout` 返回 `wait_unavailable`，无送达回执）
+- 会话：`session_list` / `session_get` / `session_send`（默认 async；`wait`/`timeout` 对齐 CLI `--wait`/`--timeout`，仅普通 chat 会话可用，任务/负责人通道返回 `wait_unavailable`）
 - 定时任务：`schedule_list` / `schedule_run`
 - 拓扑与根：`node_list` / `root_list`
 - 直跑 agent：`dispatch`

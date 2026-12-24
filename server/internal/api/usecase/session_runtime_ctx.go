@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"mindfs/internal/runtimecap"
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/session"
 )
@@ -13,12 +14,13 @@ import (
 // its own MindFS daemon: where the node is, how the CLI is invoked, where
 // skills live, and the registry that issues per-session caller tokens.
 type RuntimeContextConfig struct {
-	NodeName     string
-	NodeRole     string
-	LoopbackAddr string
-	CLIPath      string
-	SkillsDir    string
-	Registry     *agentgw.CallerRegistry
+	NodeName      string
+	NodeRole      string
+	LoopbackAddr  string
+	CLIPath       string
+	SkillsDir     string
+	Registry      *agentgw.CallerRegistry
+	RuntimeOwners RuntimeOwnerResolver
 }
 
 // runtimeContextProvider is implemented by the Registry (AppContext) so every
@@ -57,8 +59,15 @@ func (s *Service) runtimeUserID() string {
 // BuildRuntimePreamble renders the thin runtime contract handed to a harness.
 // It stays deliberately short: transport facts and the one rule that matters
 // for this caller's role. HTTP routes are never embedded — the CLI is the only
-// supported surface.
+// supported surface. Callers without an owner resolver get owner_unknown rather
+// than a guessed session key; RuntimePreambleForSession supplies the wired
+// resolver from RuntimeContextConfig.
 func BuildRuntimePreamble(id agentgw.CallerIdentity, callerToken, skillsDir, nodeRole string) string {
+	return buildRuntimePreamble(id, callerToken, skillsDir, nodeRole,
+		ResolveRuntimeContact(context.Background(), id, nil))
+}
+
+func buildRuntimePreamble(id agentgw.CallerIdentity, callerToken, skillsDir, nodeRole string, contact runtimecap.ContactReport) string {
 	role := id.Role
 	if role == "" {
 		role = agentgw.RoleChat
@@ -94,6 +103,7 @@ func BuildRuntimePreamble(id agentgw.CallerIdentity, callerToken, skillsDir, nod
 	} else {
 		lines = append(lines, "Chat rule: work inside this session's root, keep the conversation as the record, and do not modify unrelated roots.")
 	}
+	lines = append(lines, runtimeCapabilityLines(contact)...)
 	if nodeRole == "worker" || nodeRole == "edge" {
 		lines = append(lines, "Node rule: this is a "+nodeRole+" node; the control plane lives on the controller. Author workflows as local drafts (`mindfs workflow create <id> --file <graph.json>`) and run them with `--workflow-choice specified --workflow-version-id <id>:draft-rN`.")
 	}
@@ -203,7 +213,8 @@ func (s *Service) RuntimePreambleForSession(sessionKey, rootID, taskID string, a
 	if token == "" {
 		return ""
 	}
-	return BuildRuntimePreamble(id, token, cfg.SkillsDir, cfg.NodeRole)
+	contact := ResolveRuntimeContact(context.Background(), id, cfg.RuntimeOwners)
+	return buildRuntimePreamble(id, token, cfg.SkillsDir, cfg.NodeRole, contact)
 }
 
 // UserAgentDeveloperInstructions is the developer-instruction body for Claude

@@ -25326,6 +25326,16 @@ groups:
       - server/internal/kanban/message_queue_deferred.go
       - server/internal/kanban/task_message.go
       - server/internal/kanban/workflow_runtime.go
+      # 4d：Worker 能力发现与通信入口契约，隔离 fake 证明未知负责人不猜测、wait/回执不虚报。
+      - internal/runtimecap/runtimecap.go
+      - server/internal/api/usecase/session_runtime_capabilities.go
+      - server/internal/api/usecase/session_runtime_capability_use_test.go
+      - server/internal/api/usecase/session_runtime_ctx.go
+      - cli/cmd/agent_cli_runtime_capabilities.go
+      - cli/cmd/agent_cli_session.go
+      - cli/cmd/agent_cli_mcp.go
+      - cli/cmd/agent_cli_capability_use_test.go
+      - internal/agentskills/skills/mindfs-core.md
     tests:
       # 隔离后端不能继承托管会话身份、用户目录和上游凭据。
       - e2e/test_lifecycle_isolation.py
@@ -25400,6 +25410,9 @@ groups:
       - server/app/lifecycle_revoked_mandate_test.go
       - server/app/lifecycle_cross_node_fixture_test.go
       - server/internal/kanban/lifecycle_start_test.go
+      # G-WTQ：Project Router 4d Worker 负责人发现、通信入口与能力语义回归。
+      - server/internal/api/usecase/session_runtime_capability_use_test.go
+      - cli/cmd/agent_cli_capability_use_test.go
     anchors:
       - 'server/app/server.go:api.TrackLifecycleConnections(server)'
       - 'server/internal/api/lifecycle_primary.go:func (h *HTTPHandler) handleLifecycleRecheck('
@@ -25482,6 +25495,21 @@ groups:
       - 'server/internal/kanban/project_ownership_stop.go:func (o *ProjectOwnership) RequestProjectStop('
       - 'server/internal/controlsync/projectref/projectref.go:type ProjectRef struct {'
       - 'server/internal/controlsync/project_owner_index.go:func NewProjectOwnerIndexAt('
+      # G-WTQ：Project Router 4d 锚点——负责人解析接缝、真实通信入口与未实现能力的 fail-closed。
+      - 'internal/runtimecap/runtimecap.go:CodeWaitUnavailable'
+      - 'internal/runtimecap/runtimecap.go:func WorkerCapabilities('
+      - 'server/internal/api/usecase/session_runtime_ctx.go:RuntimeOwners RuntimeOwnerResolver'
+      - 'server/internal/api/usecase/session_runtime_capabilities.go:type RuntimeOwnerResolver interface {'
+      - 'server/internal/api/usecase/session_runtime_capabilities.go:func ResolveRuntimeContact('
+      - 'server/internal/api/usecase/session_runtime_capabilities.go:func workerContactEntries('
+      - 'cli/cmd/agent_cli_runtime_capabilities.go:func mapCapabilityError('
+      - 'cli/cmd/agent_cli_runtime_capabilities.go:func (m *mcpToolset) taskMessage('
+      - 'cli/cmd/agent_cli_runtime_capabilities.go:func (m *mcpToolset) sessionSendManaged('
+      - 'cli/cmd/agent_cli_session.go:replyMode := sessionReplyMode(f.wait)'
+      - 'cli/cmd/agent_cli_mcp.go:m.sessionSendTool()'
+      - 'internal/agentskills/skills/mindfs-core.md:## Worker 如何找到负责人和通信入口'
+      - 'server/internal/api/usecase/session_runtime_capability_use_test.go:func TestLCCapabilityUse('
+      - 'cli/cmd/agent_cli_capability_use_test.go:func TestLCCapabilityUse('
       - 'server/internal/kanban/lifecycle_project_ownership_test.go:func TestLCProjectOwnership('
       - 'server/internal/controlsync/lifecycle_project_owner_index_test.go:func TestLCProjectOwnerIndex('
 

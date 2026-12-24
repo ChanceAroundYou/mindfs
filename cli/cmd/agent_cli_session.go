@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -251,10 +252,9 @@ func sessionSend(positional []string, f sessionCLIFlags, client *agentCLIClient,
 		return sessionUsage(stderr, "mindfs session send requires --root")
 	}
 	root := firstNonEmpty(f.root, client.root)
-	replyMode := "async"
+	replyMode := sessionReplyMode(f.wait)
 	total := sessionWaitDefaultTimeout
 	if f.wait {
-		replyMode = "wait"
 		var err error
 		if total, err = parseSessionWaitTimeout(f.timeout); err != nil {
 			return agentCLIExitWithError(stderr, err)
@@ -271,7 +271,7 @@ func sessionSend(positional []string, f sessionCLIFlags, client *agentCLIClient,
 		withQuery(sessionGatewayPath("sessions", positional[0]+"/messages", node), rootQuery(root)),
 		body, &resp)
 	if err != nil {
-		return agentCLIExitWithError(stderr, wrapCallerTokenHint(err))
+		return agentCLIExitWithError(stderr, wrapCallerTokenHint(mapCapabilityError(err, f.wait)))
 	}
 	requestID := strOf(resp["request_id"])
 	if f.json {
@@ -306,56 +306,37 @@ func parseSessionWaitTimeout(raw string) (time.Duration, error) {
 // 适配 relay 30s 响应超时。终态映射：completed→0；failed/cancelled→1；
 // awaiting_user/timeout/预算耗尽→13；ctx 打断→130。
 func waitSessionTurn(ctx context.Context, client *agentCLIClient, key, requestID, root, node string, total time.Duration, jsonOut bool, stdout, stderr io.Writer) int {
-	start := time.Now()
-	targetNode := firstNonEmpty(node, client.node)
-	for {
-		if err := ctx.Err(); err != nil {
+	result, err := pollSessionTurn(ctx, client, key, requestID, root, node, total)
+	if err != nil {
+		switch {
+		case errors.Is(err, errSessionWaitInterrupted):
 			fmt.Fprintln(stderr, "已中断等待（turn 仍在运行；稍后 mindfs session read 查看）")
 			return 130
-		}
-		remaining := total - time.Since(start)
-		if remaining <= 0 {
+		case errors.Is(err, errSessionWaitBudget):
 			fmt.Fprintln(stderr, "等待超时：turn 仍在运行；稍后 mindfs session read 查看")
 			return exitDenied
-		}
-		slice := remaining
-		if slice > sessionWaitSliceDuration {
-			slice = sessionWaitSliceDuration
-		}
-		q := rootQuery(root)
-		setQuery(q, "timeout", strconv.Itoa(max(1, int((slice+500*time.Millisecond).Seconds())))+"s")
-		path := withQuery(sessionGatewayPath("sessions", key+"/turns/"+url.PathEscape(requestID)+"/wait", targetNode), q)
-		var result map[string]any
-		if _, err := client.Do(ctx, http.MethodGet, path, nil, &result); err != nil {
-			if ctx.Err() != nil {
-				fmt.Fprintln(stderr, "已中断等待（turn 仍在运行；稍后 mindfs session read 查看）")
-				return 130
-			}
-			return agentCLIExitWithError(stderr, wrapCallerTokenHint(err))
-		}
-		status := strOf(result["status"])
-		switch status {
-		case "completed":
-			if jsonOut {
-				printCLIOutput(stdout, false, result, nil)
-			} else if reply := strOf(result["reply_text"]); reply != "" {
-				fmt.Fprintln(stdout, reply)
-			} else {
-				fmt.Fprintln(stdout, "(回合完成，无回复文本)")
-			}
-			return exitOK
-		case "failed", "cancelled":
-			fmt.Fprintf(stderr, "%s: %s\n", status, firstNonEmpty(strOf(result["error"]), strOf(result["error_message"]), "no error message"))
-			return exitRuntime
-		case "awaiting_user":
-			fmt.Fprintf(stderr, "awaiting_user: %s\n", firstNonEmpty(strOf(result["question_summary"]), "agent is waiting for user input"))
-			return exitDenied
-		case "timeout":
-			// 服务端单片超时但 turn 未终态：预算内继续下一片。
-			continue
 		default:
-			// queued / running / 未知状态一律继续轮询。
+			return agentCLIExitWithError(stderr, wrapCallerTokenHint(mapCapabilityError(err, true)))
 		}
+	}
+	switch status := strOf(result["status"]); status {
+	case "completed":
+		if jsonOut {
+			printCLIOutput(stdout, false, result, nil)
+		} else if reply := strOf(result["reply_text"]); reply != "" {
+			fmt.Fprintln(stdout, reply)
+		} else {
+			fmt.Fprintln(stdout, "(回合完成，无回复文本)")
+		}
+		return exitOK
+	case "failed", "cancelled":
+		fmt.Fprintf(stderr, "%s: %s\n", status, firstNonEmpty(strOf(result["error"]), strOf(result["error_message"]), "no error message"))
+		return exitRuntime
+	case "awaiting_user":
+		fmt.Fprintf(stderr, "awaiting_user: %s\n", firstNonEmpty(strOf(result["question_summary"]), "agent is waiting for user input"))
+		return exitDenied
+	default:
+		return exitRuntime
 	}
 }
 
