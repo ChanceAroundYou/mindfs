@@ -237,10 +237,12 @@ type Decision struct {
 	AuditRequired     bool
 	MandateGeneration int64
 	DecisionVersion   int64
-	Blockers          []string
-	Next              string
-	Message           string
-	Consequence       []R02Boundary
+	// Scopes 是本次授权依赖的有效委托作用域；目标端许可复核逐项核对。
+	Scopes      []string
+	Blockers    []string
+	Next        string
+	Message     string
+	Consequence []R02Boundary
 }
 
 // Request 是一次授权请求。Actor 必须是服务端解析出的身份。

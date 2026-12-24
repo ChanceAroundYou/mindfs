@@ -64,7 +64,8 @@ func (h *HTTPHandler) handleLocalAgentTasks(w http.ResponseWriter, r *http.Reque
 		Reason:           meta.Reason,
 	}
 	summary := "task " + string(action) + " " + taskID
-	if _, allowed := h.enforceLocalAgentPolicy(w, r, pin, summary, map[string]any{"task_id": taskID}); !allowed {
+	decision, allowed := h.enforceLocalAgentPolicy(w, r, pin, summary, map[string]any{"task_id": taskID})
+	if !allowed {
 		return
 	}
 
@@ -92,6 +93,10 @@ func (h *HTTPHandler) handleLocalAgentTasks(w http.ResponseWriter, r *http.Reque
 	}
 	if h.AgentRouter == nil {
 		respondError(w, http.StatusServiceUnavailable, errInvalidRequest("agent gateway router not available"))
+		return
+	}
+	if action == agentgw.ActionTaskStart {
+		h.forwardLifecycleTaskStart(w, r, identity, targetNode, suffix, body, pin, decision)
 		return
 	}
 	query, qerr := prepareLocalAgentForwardQuery(r.URL.RawQuery, false, identity.RootID, false)
@@ -242,7 +247,7 @@ func taskActionFor(method, suffix string) agentgw.ActionKind {
 	switch {
 	case suffix == "":
 		return agentgw.ActionTaskCreate
-	case strings.HasSuffix(suffix, "/start"):
+	case strings.HasSuffix(suffix, "/start"), strings.HasSuffix(strings.TrimRight(suffix, "/"), "/run-now"):
 		return agentgw.ActionTaskStart
 	case strings.HasSuffix(strings.TrimRight(suffix, "/"), "/archive"):
 		return agentgw.ActionTaskArchive

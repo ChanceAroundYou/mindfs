@@ -80,6 +80,7 @@ func (h *HTTPHandler) enforceLocalAgentPolicyWithPrecondition(
 	// 1c：所有入口先走服务端共用授权校验（受管身份、动作分类、项目关联、
 	// 1b 委托/禁令、R02 审批绑定）。审批与操作员身份分支交给下方 policy
 	// 生成既有结构化响应；其余拒绝在此 fail-closed。
+	var authorityBinding actionclass.Decision
 	if h.LocalAgentAuthority != nil {
 		authDecision, denied, ok := h.authorizeLocalAgent(r, in, approvalPayload)
 		if !ok {
@@ -92,6 +93,7 @@ func (h *HTTPHandler) enforceLocalAgentPolicyWithPrecondition(
 			})
 			return denied, false
 		}
+		authorityBinding = authDecision
 		if authDecision.Code == actionclass.CodeApprovalRequired || authDecision.Code == actionclass.CodeOperatorRequired {
 			approvalPrecondition = withAuthorityPrecondition(approvalPrecondition, authDecision)
 		}
@@ -113,6 +115,11 @@ func (h *HTTPHandler) enforceLocalAgentPolicyWithPrecondition(
 				})
 				return denied, false
 			}
+		}
+		if authorityBinding.Code == actionclass.CodeAllow {
+			decision.MandateGeneration = authorityBinding.MandateGeneration
+			decision.DecisionVersion = authorityBinding.DecisionVersion
+			decision.Scopes = append([]string(nil), authorityBinding.Scopes...)
 		}
 		h.writeWorkerAuditIfNeeded(r.Context(), in, decision)
 		return decision, true

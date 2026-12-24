@@ -139,3 +139,39 @@ func (g *TargetGate) Stop(ctx context.Context, actionID, reason string) (StopRec
 		return StopReceipt{}, ErrGrantStopUnconfirmed
 	}
 }
+
+// Prepare 在目标闸门内登记准备记录并锁住资源；与 Start/Stop/Cancel 共用
+// 同一把锁，保证本地停止与启动按序生效。
+func (g *TargetGate) Prepare(ctx context.Context, req GrantRequest) (GrantRecord, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.engine.Prepare(ctx, req)
+}
+
+// Commit 在目标闸门内按控制端决定签发一次性许可。
+func (g *TargetGate) Commit(ctx context.Context, actionID string, decision GrantDecision) (ExecutionPermit, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.engine.CommitGrant(ctx, actionID, decision)
+}
+
+// Cancel 在目标闸门内按序取消同一 task 上尚未启动的许可。
+func (g *TargetGate) Cancel(ctx context.Context, taskID, actionID, reason string) (GrantRecord, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.engine.Cancel(ctx, taskID, actionID, reason)
+}
+
+// Disconnect 在目标闸门内让绑定到该连接的许可失效。
+func (g *TargetGate) Disconnect(ctx context.Context, connectionID string) ([]GrantRecord, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.engine.Disconnect(ctx, connectionID)
+}
+
+// Record 读取生产许可台账中的记录，供启动前绑定核对与观测。
+func (g *TargetGate) Record(actionID string) (GrantRecord, bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.engine.Record(actionID)
+}

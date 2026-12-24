@@ -68,6 +68,9 @@ func (h *HTTPHandler) Routes() http.Handler {
 	r.Post("/api/dispatch/jobs", h.handleDispatchJobSubmit)
 	r.Get("/api/dispatch/jobs/{job}", h.handleDispatchJobGet)
 	r.Post("/api/dispatch/jobs/{job}/cancel", h.handleDispatchJobCancel)
+	// Project Router 1c 跨节点许可准备/提交（节点令牌鉴权；目标端本地台账）。
+	r.Post("/api/lifecycle/grants/prepare", h.handleLifecycleGrantPrepare)
+	r.Post("/api/lifecycle/grants/commit", h.handleLifecycleGrantCommit)
 
 	r.Get("/api/preferences/session-naming", h.handleSessionNamingPreferenceGet)
 	r.Put("/api/preferences/session-naming", h.handleSessionNamingPreferencePut)

@@ -25313,6 +25313,8 @@ groups:
       - server/internal/api/http_local_agent_authority.go
       - server/app/lifecycle_authority.go
       - server/app/lifecycle_target_recheck.go
+      - server/app/lifecycle_task_launcher.go
+      - server/internal/api/http_local_agent_lifecycle.go
       - server/app/workspace.go
       - server/app/server.go
     tests:
@@ -25383,12 +25385,29 @@ groups:
       # G-WTQ：Project Router 1bc 生产授权装配与目标执行前复核回归。
       - server/app/lifecycle_authority_wiring_test.go
       - server/app/lifecycle_target_gate_test.go
+      # G-WTQ：Project Router 1bc 跨节点许可转发、目标前复核与真实启动次数回归。
+      - server/app/lifecycle_cross_node_forward_test.go
     anchors:
       - 'server/internal/controlsync/project_mandate.go:func (idx *ProjectOwnerIndex) GrantWorkMandate('
       - 'server/app/lifecycle_authority.go:func (r *lifecycleAuthorityResolver) ResolveMandate('
       - 'server/app/lifecycle_authority.go:func (r *lifecycleAuthorityResolver) RecheckTarget('
       - 'server/app/lifecycle_target_recheck.go:func (r *lifecycleTargetRecheck) Recheck('
       - 'server/app/lifecycle_authority.go:handler.TargetExecutionRecheck = resolver.RecheckTarget'
+      - 'server/app/lifecycle_authority.go:wireLifecycleTargetGate(handler, shared, svc, link)'
+      - 'server/app/lifecycle_task_launcher.go:func wireLifecycleTargetGate('
+      - 'server/app/lifecycle_task_launcher.go:func (l *lifecycleTaskLauncher) Launch('
+      - 'server/internal/api/http.go:LifecycleTargetGate *actionclass.TargetGate'
+      - 'server/internal/api/http_routes.go:r.Post("/api/lifecycle/grants/prepare", h.handleLifecycleGrantPrepare)'
+      - 'server/internal/api/http_local_agent_lifecycle.go:func (h *HTTPHandler) forwardLifecycleTaskStart('
+      - 'server/internal/api/http_local_agent_lifecycle.go:func (h *HTTPHandler) handleLifecycleGrantPrepare('
+      - 'server/internal/api/http_local_agent_lifecycle.go:func (h *HTTPHandler) handleLifecycleGrantCommit('
+      - 'server/internal/api/http_local_agent_lifecycle.go:func (h *HTTPHandler) handleLifecyclePermitTaskStart('
+      - 'server/internal/api/http_local_agent_tasks.go:if action == agentgw.ActionTaskStart {'
+      - 'server/internal/api/http_tasks.go:handleLifecyclePermitTaskStart(w, r, "start")'
+      - 'server/internal/api/http_tasks.go:handleLifecyclePermitTaskStart(w, r, "run-now")'
+      - 'server/internal/actionclass/grant_gate.go:func (g *TargetGate) Prepare('
+      - 'server/internal/actionclass/grant_gate.go:func (g *TargetGate) Commit('
+      - 'server/app/lifecycle_cross_node_forward_test.go:func TestLCCrossNodeForwardStartsOnceAndRefusesReplay('
       - 'server/app/workspace.go:wireLifecycleAuthority(handler, m.shared, ctx.Kanban)'
       - 'web/src/components/task/TaskInspectEntries.tsx:"--accent-color": nodeColor'
       - 'web/tests/task-supervision-entry.test.mjs:task inspection inherits the owning node'

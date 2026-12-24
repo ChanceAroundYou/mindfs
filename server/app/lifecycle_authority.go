@@ -234,4 +234,5 @@ func wireLifecycleAuthority(handler *api.HTTPHandler, shared sharedServices, svc
 	if handler.TargetExecutionRecheck == nil {
 		handler.TargetExecutionRecheck = resolver.RecheckTarget
 	}
+	wireLifecycleTargetGate(handler, shared, svc, link)
 }

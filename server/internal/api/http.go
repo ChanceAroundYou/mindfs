@@ -120,6 +120,9 @@ type HTTPHandler struct {
 	ProjectRefs ProjectRefResolver
 	// TargetExecutionRecheck 是目标端实际执行前的复核钩子。
 	TargetExecutionRecheck func(ctx context.Context, req actionclass.Request) error
+	// LifecycleTargetGate 是 Project Router 1c 目标端生产执行闸门：准备/提交
+	// 许可、启动前复核、消费一次性许可并统计真实启动次数。nil = fail-closed。
+	LifecycleTargetGate *actionclass.TargetGate
 
 	// MaxHopDepth 覆盖跨节点 agent 消息的防环跳数上限（CUSTOM(M2)）。
 	// 0 = 用 agentgw.DefaultMaxHopDepth；超过 MaxConfiguredHopDepth 时夹紧。

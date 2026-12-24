@@ -172,6 +172,10 @@ func (h *HTTPHandler) handleKanbanTaskCreate(w http.ResponseWriter, r *http.Requ
 }
 
 func (h *HTTPHandler) handleKanbanTaskRunNow(w http.ResponseWriter, r *http.Request) {
+	if strings.TrimSpace(r.Header.Get(lifecycleExecutionPermitHeaderName)) != "" {
+		h.handleLifecyclePermitTaskStart(w, r, "run-now")
+		return
+	}
 	h.handleKanbanTaskMove(w, r, "run-now")
 }
 
@@ -196,6 +200,10 @@ func (h *HTTPHandler) handleKanbanTaskReopen(w http.ResponseWriter, r *http.Requ
 // handleKanbanTaskStart 对应「未开始」卡片/详情上的「开始」：发出排队留言，任务
 // 随之进入运行中。
 func (h *HTTPHandler) handleKanbanTaskStart(w http.ResponseWriter, r *http.Request) {
+	if strings.TrimSpace(r.Header.Get(lifecycleExecutionPermitHeaderName)) != "" {
+		h.handleLifecyclePermitTaskStart(w, r, "start")
+		return
+	}
 	h.handleKanbanTaskMove(w, r, "start")
 }
 

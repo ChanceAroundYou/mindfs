@@ -109,6 +109,11 @@ type PolicyDecision struct {
 	AuditRequired bool         `json:"audit_required,omitempty"`
 	Code          string       `json:"code,omitempty"`
 	Message       string       `json:"message,omitempty"`
+	// 1c 委托绑定：放行时携带服务端授权决定的代次、版本与作用域，
+	// 供跨节点许可签发绑定；客户端输入不参与填充。
+	MandateGeneration int64    `json:"mandate_generation,omitempty"`
+	DecisionVersion   int64    `json:"decision_version,omitempty"`
+	Scopes            []string `json:"scopes,omitempty"`
 }
 
 type policyLayer int

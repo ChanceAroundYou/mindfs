@@ -96,8 +96,10 @@ func (a *Authorizer) Authorize(ctx context.Context, req Request) Decision {
 	}
 
 	var mandate Mandate
+	var requiredScopes []string
 	if !operator {
 		need, scopes := needsMandate(req, class)
+		requiredScopes = scopes
 		if need {
 			code, msg, resolved := a.resolveMandate(ctx, req, scopes)
 			if code != "" {
@@ -118,6 +120,7 @@ func (a *Authorizer) Authorize(ctx context.Context, req Request) Decision {
 	decision := Decision{
 		Allowed: true, Code: CodeAllow, Layer: class.Layer,
 		MandateGeneration: mandate.Generation, DecisionVersion: decisionVersion,
+		Scopes:      append([]string(nil), requiredScopes...),
 		Consequence: append([]R02Boundary(nil), class.R02...),
 	}
 	if req.Actor.Role == RoleWorker && !class.ReadOnly {
