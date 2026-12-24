@@ -40,6 +40,7 @@ const (
 )
 
 type SituationBrief struct {
+	RecoveredContext string                `json:"recovered_context,omitempty"`
 	Version          int                   `json:"version"`
 	Task             RouterBriefTask       `json:"task"`
 	Trigger          RouterBriefTrigger    `json:"trigger"`

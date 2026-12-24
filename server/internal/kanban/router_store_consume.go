@@ -22,8 +22,17 @@ func consumeInstructionMessageTx(ctx context.Context, tx *sql.Tx, decision *Rout
 			return fmt.Errorf("confirm router instruction: %w", err)
 		}
 	case decision.UserMessage != nil && decision.TurnID == "msg:"+decision.UserMessage.ID:
-		if _, err := tx.ExecContext(ctx, `DELETE FROM message_queue WHERE task_id=? AND root_id=? AND target_kind=? AND id=? AND binding_version=0 AND target_session_key=''`, decision.TaskID, decision.RootID, MessageTargetRouter, decision.UserMessage.ID); err != nil {
-			return fmt.Errorf("confirm router instruction: %w", err)
+		for _, id := range append(decision.UserMessage.recoveredIDs, decision.UserMessage.ID) {
+			res, err := tx.ExecContext(ctx, `DELETE FROM message_queue WHERE task_id=? AND root_id=? AND target_kind=? AND id=? AND binding_version=0 AND target_session_key=''`, decision.TaskID, decision.RootID, MessageTargetRouter, id)
+			if err != nil {
+				return fmt.Errorf("confirm router instruction: %w", err)
+			}
+			// 快照后任一留言被撤回时，整批回滚，等待下次扫描重新判读。
+			if len(decision.UserMessage.recoveredIDs) > 0 {
+				if n, err := res.RowsAffected(); err != nil || n != 1 {
+					return ErrCommentConflict
+				}
+			}
 		}
 	}
 	return nil

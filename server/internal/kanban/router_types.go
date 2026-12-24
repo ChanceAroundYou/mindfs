@@ -96,6 +96,8 @@ type RouterLegacyAction struct {
 // RouterUserMessage 是用户留言的稳定载荷：ID 即 message_queue 消息 ID，
 // 同时充当对话里的稳定关联/幂等 ID。
 type RouterUserMessage struct {
+	// 仅供恢复回合传递原队列引用，不拼接或持久化为新用户指令。
+	recoveredIDs      []string
 	ID                string    `json:"id"`
 	Body              string    `json:"body"`
 	WorkflowChoice    string    `json:"workflow_choice,omitempty"`

@@ -190,6 +190,14 @@ const (
 // TestLCBaselineStaleInstructionRedispatch 复现「重启后过期指令重投」：重启前队列里
 // 同时有旧指令与更新的禁止条件，重启后的恢复扫描把旧指令也派发给 Router。
 func TestLCBaselineStaleInstructionRedispatch(t *testing.T) {
+	testRecoveryBatch(t, "上一版产物在哪里？", false)
+}
+
+func TestLCBaselineStaleInstructionRedispatchOverBudget(t *testing.T) {
+	testRecoveryBatch(t, strings.Repeat("a", routerTurnMessageMaxBytes), true)
+}
+
+func testRecoveryBatch(t *testing.T, question string, overBudget bool) {
 	ctx := context.Background()
 	svc, root := newTestService(t, &fakeRunner{})
 	// Input 留空：带输入的建卡会先把首条留言派发给 Router，夹具要自己控制入队顺序。
@@ -205,7 +213,12 @@ func TestLCBaselineStaleInstructionRedispatch(t *testing.T) {
 	act, err := svc.ActivityServiceForRoot(root.ID)
 	must(t, err, "ActivityServiceForRoot")
 
-	// 重启前：先旧指令，后更新的禁止条件。两条都必须落库。
+	// 未处理的独立问题也要交给 Router 判断，不能被最后一条消息抹掉。
+	_, _, err = act.PostTaskMessage(ctx, TaskMessageInput{
+		RootID: root.ID, TaskID: taskID, Body: question, ClientMessageID: "lc-question",
+	})
+	must(t, err, "PostTaskMessage question")
+	// 旧指令与更新的禁止条件都必须落库。
 	stale, queued, err := act.PostTaskMessage(ctx, TaskMessageInput{
 		RootID: root.ID, TaskID: taskID, Body: lcStaleBody, ClientMessageID: "lc-stale",
 	})
@@ -222,8 +235,8 @@ func TestLCBaselineStaleInstructionRedispatch(t *testing.T) {
 	}
 	before, err := store.MessageQueue().ListPending(ctx, taskID)
 	must(t, err, "ListPending before restart")
-	if len(before) != 2 {
-		t.Fatalf("queued before restart = %d, want 2", len(before))
+	if len(before) != 3 {
+		t.Fatalf("queued before restart = %d, want 3", len(before))
 	}
 	if stale.ID == "" || fence.ID == "" || stale.ID == fence.ID {
 		t.Fatalf("message ids stale=%q fence=%q, want two distinct non-empty ids", stale.ID, fence.ID)
@@ -253,26 +266,32 @@ func TestLCBaselineStaleInstructionRedispatch(t *testing.T) {
 	prompts := append([]string(nil), agent.prompts...)
 	agent.mu.Unlock()
 
-	// 过期指令是否真的进了模型回合：按正文认领。
-	staleTurns := 0
-	fenceAlongside := 0
-	for _, p := range prompts {
-		if strings.Contains(p, lcStaleBody) {
-			staleTurns++
-			if strings.Contains(p, lcFenceBody) {
-				fenceAlongside++
-			}
+	if overBudget {
+		left, err := reopened.MessageQueue().ListPending(ctx, taskID)
+		must(t, err, "ListPending over budget")
+		if len(prompts) != 0 || len(left) != len(before) {
+			t.Fatalf("over budget: turns=%d pending=%d", len(prompts), len(left))
 		}
+		return
 	}
-	const wantStaleTurns = 0 // 3b：旧指令已被新要求取代，不再派发给 Router。
-	if staleTurns != wantStaleTurns {
-		t.Fatalf("stale instruction redispatch turns after restart = %d, want %d", staleTurns, wantStaleTurns)
+	decision, err := rs.store.DecisionByTurn(ctx, taskID, "msg:"+fence.ID)
+	must(t, err, "load recovered decision")
+	if !strings.Contains(decision.BriefJSON, question) || !strings.Contains(decision.BriefJSON, lcStaleBody) {
+		t.Fatal("recovered messages missing from durable decision")
 	}
-	// 记录（不断言）：禁止条件有没有随旧指令一起进 brief。
-	t.Logf("after restart: router turns=%d stale=%d fence-alongside-stale=%d",
-		len(prompts), staleTurns, fenceAlongside)
 
-	// 记录（不断言）：再扫一次会不会重复派发。
+	// 禁止条件作为当前输入，旧原文仅供合并判读，不再独立触发执行。
+	if len(prompts) != 1 || !strings.Contains(prompts[0], lcFenceBody) ||
+		!strings.Contains(prompts[0], question) || !strings.Contains(prompts[0], lcStaleBody) ||
+		!strings.Contains(prompts[0], "此前未处理的留言") {
+		t.Fatalf("expected one recovery turn with the new constraint and prior context: %q", prompts)
+	}
+
+	earlier, current, found := strings.Cut(prompts[0], "【最新留言】")
+	if !found || !strings.Contains(earlier, question) || !strings.Contains(earlier, lcStaleBody) ||
+		strings.Contains(current, lcStaleBody) || !strings.Contains(current, lcFenceBody) {
+		t.Fatalf("old instructions must only appear in the prior context: %q", prompts[0])
+	}
 	must(t, rs.recoverQueuedMessages(ctx), "recoverQueuedMessages second pass")
 	waitRouterLaneIdle(t, rs, taskID, false)
 	agent.mu.Lock()
@@ -280,5 +299,33 @@ func TestLCBaselineStaleInstructionRedispatch(t *testing.T) {
 	agent.mu.Unlock()
 	left, err := reopened.MessageQueue().ListPending(ctx, taskID)
 	must(t, err, "ListPending after recovery")
-	t.Logf("second recovery pass: router turns=%d (was %d), queue left=%d", second, len(prompts), len(left))
+	if second != 1 || len(left) != 0 {
+		t.Fatalf("second recovery pass: router turns=%d, queue left=%d", second, len(left))
+	}
+}
+
+func TestLCBaselineStaleInstructionRedispatchWithdrawn(t *testing.T) {
+	ctx := context.Background()
+	svc, root := newTestService(t, &fakeRunner{})
+	task, err := svc.CreateTask(ctx, CreateTaskInput{RootID: root.ID, Name: "lc-withdrawn"})
+	must(t, err, "create")
+	svc.SetRouterConfig(RouterConfig{Mode: RouterModeRoute})
+	svc.SetRouterAgent(nil)
+	act, err := svc.ActivityServiceForRoot(root.ID)
+	must(t, err, "activity")
+	msg, _, err := act.PostTaskMessage(ctx, TaskMessageInput{
+		RootID: root.ID, TaskID: task.Task.ID, Body: "保留这个问题", ClientMessageID: "pending",
+	})
+	must(t, err, "queue")
+	rs := svc.RouterServiceForRoot(root.ID)
+	defer rs.Close()
+	decision := &RouterDecision{
+		ID: "withdrawn", RootID: root.ID, TaskID: task.Task.ID, TurnID: "msg:withdrawn",
+		TriggerKind: RouterTriggerUserMessage, UserMessage: &RouterUserMessage{ID: "withdrawn", recoveredIDs: []string{msg.ID}},
+	}
+	if err := rs.store.InsertDecision(ctx, decision); !errors.Is(err, ErrCommentConflict) {
+		t.Fatalf("batch with withdrawn message: %v", err)
+	}
+	_, err = rs.taskStore().MessageQueue().GetMessage(ctx, msg.ID)
+	must(t, err, "prior message must survive rollback")
 }

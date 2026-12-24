@@ -90,32 +90,11 @@ func (s *ActivityService) executeProjectInterrupt(
 			return projectInterruptOutcome{}, fmt.Errorf("%w: action identity mismatch for %s/%d",
 				ErrProjectInterruptConflict, decisionID, plan.Action.Seq)
 		}
-		switch rec.State {
-		case ProjectInterruptStateDelivered:
-			return projectInterruptOutcome{
-				Interrupted: rec.ResultMessage == "interrupted",
-				Delivered:   rec.ResultMessage == "queued",
-			}, nil
-		case ProjectInterruptStateSettledNoop:
-			return projectInterruptOutcome{}, nil
-		case ProjectInterruptStateStale, ProjectInterruptStateUnknown, ProjectInterruptStateFailed:
-			if rec.State == ProjectInterruptStateUnknown {
-				if outcome, ok, err := s.reconcileUnknownInterrupt(ctx, pi, &rec); err != nil || ok {
-					return outcome, err
-				}
-				settled, ok, err := s.unknownInterruptSettlement(ctx, &rec)
-				if err != nil {
-					return projectInterruptOutcome{}, err
-				}
-				if !ok {
-					return projectInterruptOutcome{}, projectInterruptErrorForRecord(rec)
-				}
-				rec.DurableTurnID = settled.turnID
-				alreadyInterrupted = true
-			} else {
-				return projectInterruptOutcome{}, projectInterruptErrorForRecord(rec)
-			}
+		outcome, done, err := s.resumeInterrupt(ctx, pi, &rec)
+		if done || err != nil {
+			return outcome, err
 		}
+		alreadyInterrupted = rec.DurableTurnID != ""
 	}
 
 	if err := ins.CheckConflictingAction(ctx, rootID, taskID, decisionID); err != nil {
@@ -125,12 +104,16 @@ func (s *ActivityService) executeProjectInterrupt(
 		return projectInterruptOutcome{}, err
 	}
 	row := plan.Row
-	if plan.Retry != nil {
+	if err := pi.claim(ctx, rec); err != nil {
+		return projectInterruptOutcome{}, err
+	}
+	if plan.Retry != nil && !alreadyInterrupted {
 		retried, err := plan.Retry(ctx)
 		if err != nil {
 			return projectInterruptOutcome{}, err
 		}
 		row = retried
+		rec.State = ProjectInterruptStateExecuting
 		rec.RunflowNodeID, rec.NodeID = row.ID, row.NodeID
 		rec.SessionKey, rec.BindingVersion, rec.ExecutionGen = row.SessionKey, row.BindingVersion, row.ExecutionGen
 		rec.UpdatedAt = time.Now().UTC()

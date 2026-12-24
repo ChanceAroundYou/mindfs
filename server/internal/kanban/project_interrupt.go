@@ -21,6 +21,7 @@ import (
 
 const (
 	ProjectInterruptStatePrepared           = "prepared"
+	ProjectInterruptStateExecuting          = "executing"
 	ProjectInterruptStateInterrupting       = "interrupting"
 	ProjectInterruptStateAwaitingSettlement = "awaiting_settlement"
 	ProjectInterruptStateDelivering         = "delivering"
@@ -253,4 +254,54 @@ func projectInterruptErrorForRecord(a ProjectInterruptAction) error {
 		return fmt.Errorf("project interrupt: action %s/%d ended in %s: %s",
 			a.DecisionID, a.ActionSeq, a.State, a.ErrorText)
 	}
+}
+
+// 已开始的副作用只查证，不能因进程退出或超时而再次打断、唤醒或重试节点。
+func (s *ActivityService) resumeInterrupt(ctx context.Context, pi *ProjectInterruptStore, rec *ProjectInterruptAction) (projectInterruptOutcome, bool, error) {
+	switch rec.State {
+	case ProjectInterruptStatePrepared:
+		return projectInterruptOutcome{}, false, nil
+	case ProjectInterruptStateDelivered:
+		return projectInterruptOutcome{Interrupted: rec.ResultMessage == "interrupted", Delivered: rec.ResultMessage == "queued"}, true, nil
+	case ProjectInterruptStateSettledNoop:
+		return projectInterruptOutcome{}, true, nil
+	case ProjectInterruptStateInterrupting, ProjectInterruptStateAwaitingSettlement, ProjectInterruptStateUnknown, ProjectInterruptStateDelivering:
+		if out, ok, err := s.reconcileUnknownInterrupt(ctx, pi, rec); err != nil || ok {
+			return out, true, err
+		}
+		if rec.State != ProjectInterruptStateDelivering {
+			settled, ok, err := s.unknownInterruptSettlement(ctx, rec)
+			if err != nil {
+				return projectInterruptOutcome{}, true, err
+			}
+			if ok {
+				rec.DurableTurnID = settled.turnID
+				return projectInterruptOutcome{}, false, nil
+			}
+		}
+		return projectInterruptOutcome{}, true, ErrProjectInterruptUnknown
+	case ProjectInterruptStateFailed, ProjectInterruptStateStale:
+		return projectInterruptOutcome{}, true, projectInterruptErrorForRecord(*rec)
+	default:
+		return projectInterruptOutcome{}, true, ErrProjectInterruptUnknown
+	}
+}
+
+// 只有一个调用方能从读到的状态进入执行。崩溃遗留的执行记录须先核对外部效果。
+func (s *ProjectInterruptStore) claim(ctx context.Context, a ProjectInterruptAction) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE project_interrupt_actions SET state=?
+WHERE root_id=? AND task_id=? AND decision_id=? AND action_seq=? AND state=? AND process_generation=?
+AND action_kind=? AND body_hash=? AND runflow_node_id=?`,
+		ProjectInterruptStateExecuting, a.RootID, a.TaskID, a.DecisionID, a.ActionSeq, a.State, a.ProcessGeneration, a.ActionKind, a.BodyHash, a.RunflowNodeID)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return ErrProjectInterruptUnknown
+	}
+	return nil
 }

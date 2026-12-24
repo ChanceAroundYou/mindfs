@@ -93,20 +93,29 @@ func (s *ActivityService) scheduleInstructions(ctx context.Context, task Task, w
 	if err != nil {
 		return nil, err
 	}
-	// 3b：先按入队顺序登记所有任务留言的用户要求序号，新要求让旧未解释要求
-	// 失效；调度循环只把最新且仍 pending 的要求交给 Router，旧指令留在账本
-	// 但不重派。legacy comment: 路径保持原 FIFO 行为。
+	// 停机积压的消息合并判读。已进入 lane 的回合由原路径消费，避免扫描时
+	// 把正在处理的留言再次附到下一轮。暂缓执行的消息继续等 RunNow。
+	lane.mu.Lock()
+	busy := lane.running
+	lane.mu.Unlock()
 	instructions := s.tasks.ProjectInstructions()
 	if _, err := instructions.ReconcileJudged(ctx, task.RootID, task.ID); err != nil {
 		return nil, err
 	}
-	changes := map[string]ProjectInstructionChange{}
+	var batch []string
 	for _, msg := range messages {
-		if !isTaskMessageKey(msg.IdempotencyKey) {
+		if busy || !isTaskMessageKey(msg.IdempotencyKey) {
 			continue
 		}
 		if msg.RootID != task.RootID {
 			return nil, ErrCommentConflict
+		}
+		payload, err := decodeTaskMessagePayload(msg.PayloadJSON)
+		if err != nil {
+			return nil, err
+		}
+		if payload.Deferred {
+			continue
 		}
 		change, err := instructions.RecordChange(ctx, ProjectInstructionInput{
 			RootID: task.RootID, TaskID: task.ID, MessageID: msg.ID,
@@ -116,11 +125,9 @@ func (s *ActivityService) scheduleInstructions(ctx context.Context, task Task, w
 		if err != nil {
 			return nil, err
 		}
-		changes[msg.ID] = change
-	}
-	latest, hasLatest, err := instructions.LatestPendingRequirement(ctx, task.RootID, task.ID)
-	if err != nil {
-		return nil, err
+		if change.State != ProjectInstructionStateExplained {
+			batch = append(batch, msg.ID)
+		}
 	}
 	var result *TaskActivity
 	legacyPending := false
@@ -129,16 +136,10 @@ func (s *ActivityService) scheduleInstructions(ctx context.Context, task Task, w
 			return nil, ErrCommentConflict
 		}
 		if isTaskMessageKey(msg.IdempotencyKey) {
-			change := changes[msg.ID]
-			if !hasLatest || change.State != ProjectInstructionStatePending || change.Seq != latest.Seq {
-				if _, err := s.tasks.MessageQueue().DiscardMessage(ctx, msg.ID); err != nil {
-					return nil, err
-				}
+			if len(batch) == 0 || msg.ID != batch[len(batch)-1] {
 				continue
 			}
-			// 新运行时：message_queue 行即真值。不建占位行、不回读
-			// task_activities，载荷随 trigger 走；调用方已持 submit 锁。
-			if err := s.scheduleTaskMessageLocked(ctx, task, msg); err != nil {
+			if err := s.scheduleTaskMessageLocked(ctx, task, msg, batch[:len(batch)-1]...); err != nil {
 				return nil, err
 			}
 			if want != "" && msg.ID == want {
@@ -228,4 +229,37 @@ func (rs *RouterService) flushStartupNotices() {
 		rs.finalizeRecoveredFailures(ctx, reason)
 	}
 	rs.startupNotices = nil
+}
+
+// 在真正开始回合时回读，已经被取消或认领的早期留言不再进入上下文。
+// 仅当决策提交时才与最新留言一起消费。
+func (rs *RouterService) recoveryContext(ctx context.Context, trigger RouterTrigger) (string, error) {
+	um := trigger.UserMessage
+	if um == nil || len(um.recoveredIDs) == 0 {
+		return "", nil
+	}
+	var text strings.Builder
+	var included []string
+	for _, id := range um.recoveredIDs {
+		m, err := rs.taskStore().MessageQueue().GetMessage(ctx, id)
+		if errors.Is(err, ErrMessageNotFound) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		if m.TaskID != trigger.TaskID || m.RootID != trigger.RootID || m.TargetKind != MessageTargetRouter {
+			return "", ErrCommentConflict
+		}
+		if len(included) == 0 {
+			text.WriteString("【此前未处理的留言，按时间顺序】请与最新留言一并判读，保留独立问题，冲突时遵守最新要求，不单独执行旧指令。")
+		}
+		text.WriteString("\n[" + id + "] " + m.Body)
+		included = append(included, id)
+	}
+	um.recoveredIDs = included
+	if len(included) == 0 {
+		return "", nil
+	}
+	return text.String() + "\n\n【最新留言】\n", nil
 }

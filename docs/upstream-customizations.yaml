@@ -25382,7 +25382,10 @@ groups:
       - server/internal/agent/acp/session_runtime.go
       - server/internal/agent/acp/process_session_state.go
       - server/internal/agent/acp/process_client.go
-      # 3b：指令顺序账本、旧指令去重与打断后复核投递。
+      # 3b：按序合并恢复上下文，决策落库时同事务消费，防止丢失独立问题和重放在途打断。
+      - server/internal/kanban/router_brief.go
+      - server/internal/kanban/router_store_consume.go
+      - server/internal/kanban/router_types.go
       - server/internal/kanban/activity_route_send_interrupt.go
       - server/internal/kanban/router_instruction_recovery.go
       - server/internal/kanban/project_interrupt.go
@@ -25695,11 +25698,12 @@ groups:
       - 'server/internal/kanban/project_interrupt_apply.go:func (s *ActivityService) executeProjectInterrupt('
       - 'server/internal/kanban/project_instruction.go:func (s *ProjectInstructionStore) RecordChange('
       - 'server/internal/kanban/project_instruction.go:func (s *ProjectInstructionStore) CheckConflictingAction('
-      - 'server/internal/kanban/router_instruction_recovery.go:latest, hasLatest, err := instructions.LatestPendingRequirement('
+      - 'server/internal/kanban/router_instruction_recovery.go:func (rs *RouterService) recoveryContext('
       - 'server/internal/kanban/activity_route_send_interrupt.go:s.executeProjectInterrupt(ctx, plan, cbs)'
       - 'server/internal/kanban/project_interrupt_test.go:func TestLCInterruptRace(t *testing.T) {'
       - 'server/internal/kanban/lifecycle_delivery_baseline_test.go:const wantInterrupts = 0'
-      - 'server/internal/kanban/lifecycle_delivery_baseline_test.go:const wantStaleTurns = 0'
+      - 'server/internal/kanban/lifecycle_delivery_baseline_test.go:expected one recovery turn with the new constraint and prior context'
+      - 'server/internal/kanban/project_interrupt_test.go:func TestLCInterruptRaceReplayInFlight('
   - id: G-WTR
     title: 会话执行所有权、完成提交与跨节点对账
     kind: feature

@@ -435,3 +435,25 @@ func TestLCInterruptRace(t *testing.T) {
 		}
 	})
 }
+
+func TestLCInterruptRaceReplayInFlight(t *testing.T) {
+	ctx := context.Background()
+	for _, state := range []string{ProjectInterruptStateExecuting, ProjectInterruptStateInterrupting, ProjectInterruptStateAwaitingSettlement, ProjectInterruptStateDelivering} {
+		t.Run(state, func(t *testing.T) {
+			cancel := &lcRaceCanceller{}
+			_, store, act, task, nrID := lcRaceSetup(t, state, cancel)
+			row, err := store.RunflowNodeByID(ctx, nrID)
+			must(t, err, "load node")
+			action := RouterAction{Seq: 1, Kind: RouterActionInterruptNode, RunflowNodeID: nrID, Reason: "停止"}
+			dec := lcRaceDecision(task, "dec-flight", action)
+			must(t, store.ProjectInterrupts().RecordPrepared(ctx, ProjectInterruptAction{
+				RootID: task.RootID, TaskID: task.ID, DecisionID: dec.ID, ActionSeq: 1, ActionKind: string(action.Kind),
+				BodyHash: projectInterruptBodyHash(""), NodeID: row.NodeID, RunflowNodeID: nrID, SessionKey: row.SessionKey,
+				BindingVersion: row.BindingVersion, ExecutionGen: row.ExecutionGen, State: state,
+			}), "restore ledger")
+			if err := act.ApplyRouteActions(ctx, dec); !errors.Is(err, ErrProjectInterruptUnknown) || cancel.count() != 0 {
+				t.Fatalf("replayed %s: interrupts=%d err=%v", state, cancel.count(), err)
+			}
+		})
+	}
+}

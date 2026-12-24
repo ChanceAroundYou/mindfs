@@ -231,7 +231,7 @@ func (s *ActivityService) scheduleTaskMessage(ctx context.Context, task Task, ms
 
 // scheduleTaskMessageLocked 要求调用方已持 lane.submit 锁；scheduleInstructions
 // 的整段循环也持这把锁，任务消息分支在内联调用它。
-func (s *ActivityService) scheduleTaskMessageLocked(ctx context.Context, task Task, msg QueuedMessage) error {
+func (s *ActivityService) scheduleTaskMessageLocked(ctx context.Context, task Task, msg QueuedMessage, recoveredIDs ...string) error {
 	rs := s.router
 	if rs == nil || rs.agent() == nil {
 		return ErrRouterUnavailable
@@ -250,6 +250,7 @@ func (s *ActivityService) scheduleTaskMessageLocked(ctx context.Context, task Ta
 		return nil
 	}
 	um := RouterUserMessage{
+		recoveredIDs:      recoveredIDs,
 		ID:                msg.ID,
 		Body:              msg.Body,
 		WorkflowChoice:    payload.WorkflowChoice,

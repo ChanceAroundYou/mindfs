@@ -311,6 +311,29 @@ func (rs *RouterService) runRouterTurnLocked(taskID string, trigger RouterTrigge
 		decision.Status = RouterDecisionRejected
 		decision.Error = err.Error()
 	}
+	promptHash := RouterPromptHash()
+	firstRouteTurn, lastRouteTurnAt := rs.routerTurnState(ctx, taskID, promptHash)
+	prior, err := rs.recoveryContext(ctx, trigger)
+	if err != nil {
+		log.Printf("[router] recover context task=%s: %v", taskID, err)
+		return
+	}
+	if prior != "" {
+		brief.RecoveredContext = prior
+		capSituationBrief(brief)
+		if briefSize(brief) > routerBriefMaxBytes || brief.Trigger.UserMessage == nil ||
+			brief.Trigger.UserMessage.Body != strings.TrimSpace(trigger.UserMessage.Body) {
+			log.Printf("[router] recovery would truncate user input task=%s; messages retained", taskID)
+			return
+		}
+	}
+	prompt := prior + routerTurnMessageAt(brief, firstRouteTurn, lastRouteTurnAt)
+	if len(prompt) > routerTurnMessageMaxBytes {
+		// 不能把未送入模型的消息记为已处理。保留原队列供分段接续。
+		log.Printf("[router] recover context exceeds budget task=%s bytes=%d; messages retained", taskID, len(prompt))
+		return
+	}
+
 	decision.BriefHash = brief.Hash()
 	if raw, err := json.Marshal(brief); err == nil {
 		decision.BriefJSON = string(raw)
@@ -340,12 +363,8 @@ func (rs *RouterService) runRouterTurnLocked(taskID string, trigger RouterTrigge
 		rs.finishModelFailure(ctx, config, decision, started, errors.New("router agent unavailable"), applyMode)
 		return
 	}
-	promptHash := RouterPromptHash()
 	setup := rs.prepareRouterModelTurn(ctx, agent, decision.RootID, taskID, config, promptHash, "", brief)
 	sessionKey := setup.sessionKey
-	firstRouteTurn, lastRouteTurnAt := rs.routerTurnState(ctx, taskID, promptHash)
-	prompt := routerTurnMessageAt(brief, firstRouteTurn, lastRouteTurnAt)
-
 	collector := setup.collector
 	env := setup.env
 	timeout := setup.timeout
