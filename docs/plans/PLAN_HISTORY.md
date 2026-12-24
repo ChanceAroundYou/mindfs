@@ -2,6 +2,10 @@
 
 > 历史执行记录与 Completed 表原文搬移，未改写事实。本文件是历史记录，不维护 Active 清单；Active 只以 [plans 索引](README.md) 为准。
 
+## 2026-12-24 会话尾行显示最近活动时间（Scope: G-WUB）
+
+- [会话尾行显示最近活动时间](../archive/plans/2026-12-24-session-tail-activity-time.md) — 会话活动时间晚于最后一条可见回复时，尾行改显示 session.updated_at 并隐藏旧回复耗时；定向测试（3 项）、TypeScript 检查与生产构建通过。已本机安装静态资源，未重启服务、未 push、未部署其他节点。
+
 ## 2026-12-23 Live Compact 第四期并发安全、回读闭环、策略校验与配置观测（Scope: G-WTV / G-WTW / G-WTX / G-WTY）
 
 - [Live Compact Phase 4](../archive/plans/2026-12-23-live-compact-phase4.md) — 同会话并发/代次串行化、归档回读优先于旧指针与内容保守保护、最终组合净节省复核与粘性分块重建估算、配置/启动参数贯通首次精简开关阈值、账本拆分未精简分母/线体净节省/非缓存输入与可归因重建、接口/工具回读去重持久化；离线回放与 4/16/32 KiB 阈值对照、related Go 回归和 `-race` 通过（离线模拟非生产观测）。仅本地提交，未 push、未部署、未重启、未修改线上配置。

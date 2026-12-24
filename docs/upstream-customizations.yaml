@@ -25709,3 +25709,24 @@ groups:
     anchors:
       - 'server/internal/api/http_task_pending_ask_answer.go:func (h *HTTPHandler) handlePendingAnswer('
       - 'server/internal/api/http_task_pending_ask_answer.go:func (h *HTTPHandler) handleGlobalPendingAsks('
+
+  - id: G-WUB
+    title: "会话尾行跟随最近活动时间"
+    kind: fix
+    symptom: "工作流唤醒后完成没有新可见回复的工具轮次时，会话 updated_at 已推进，但底部仍显示旧回复时间与旧耗时。"
+    why: "会话回合结算可能只推进会话元数据，不产生新的可见 assistant exchange。尾行需要使用较新的 session.updated_at 表示最近活动，并隐藏属于旧回复的耗时，避免把后台工具轮次呈现成旧回复仍是最新活动。"
+    files:
+      - web/src/components/session/SessionViewer.tsx
+      - web/src/components/session/SessionViewerTurnActionsSlot.tsx
+      - web/src/components/session/sessionViewerFormat.ts
+      - web/src/components/session/sessionViewerTypes.ts
+      - web/tests/session-viewer-tail-activity.test.ts
+      - docs/archive/plans/2026-12-24-session-tail-activity-time.md
+      - docs/plans/PLAN_HISTORY.md
+      - docs/upstream-customizations.yaml
+    tests:
+      - web/tests/session-viewer-tail-activity.test.ts:late session activity replaces the visible reply timestamp and does not retain its duration
+    anchors:
+      - web/src/components/session/SessionViewerTurnActionsSlot.tsx:const tailDisplay = resolveSessionTailDisplay(sessionUpdatedAt, meta.timestamp)
+      - web/src/components/session/sessionViewerFormat.ts:export function resolveSessionTailDisplay(
+      - web/tests/session-viewer-tail-activity.test.ts:describe("session tail activity timestamp"

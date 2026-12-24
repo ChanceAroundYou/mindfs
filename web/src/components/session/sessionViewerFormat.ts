@@ -158,6 +158,20 @@ export const formatTime = (isoString: string | undefined, locale: Locale) => {
   }
 };
 
+export function resolveSessionTailDisplay(
+  sessionUpdatedAt: string | undefined,
+  turnTimestamp: string | undefined,
+): { timestamp: string | undefined; hasNewerSessionActivity: boolean } {
+  const sessionTime = Date.parse(sessionUpdatedAt || "");
+  const turnTime = Date.parse(turnTimestamp || "");
+  const hasNewerSessionActivity =
+    Number.isFinite(sessionTime) && (!Number.isFinite(turnTime) || sessionTime > turnTime);
+  return {
+    timestamp: hasNewerSessionActivity ? sessionUpdatedAt : turnTimestamp,
+    hasNewerSessionActivity,
+  };
+}
+
 export const formatToolCallFallbackResult = (toolCall: Partial<ToolCall>): string => {
   const kind = (toolCall.kind || "").toLowerCase();
   if (kind === "read") return "";
