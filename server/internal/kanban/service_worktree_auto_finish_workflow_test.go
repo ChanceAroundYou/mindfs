@@ -58,12 +58,12 @@ func countFinishAutoEvents(t *testing.T, store *TaskStore, taskID, eventType str
 	return count
 }
 
-// finishWorktreeGone 轮询到 worktree 目录被拆掉为止。
-func finishWorktreeGone(t *testing.T, path string) {
+// 目录消失时 Git 可能仍在更新主仓库，等收尾事件落库再释放测试目录。
+func finishWorktreeGone(t *testing.T, store *TaskStore, taskID, path string) {
 	t.Helper()
 	waitForCondition(t, func() bool {
 		_, err := os.Stat(path)
-		return err != nil
+		return os.IsNotExist(err) && countFinishAutoEvents(t, store, taskID, "finish_finished") == 1
 	})
 }
 
@@ -127,7 +127,7 @@ func TestAutoFinishWorktreeWaitsForTerminalWorkflowNode(t *testing.T) {
 	waitForCondition(t, func() bool {
 		return countFinishAutoEvents(t, store, taskID, "finish_auto_queued") == 1
 	})
-	finishWorktreeGone(t, worktreePath)
+	finishWorktreeGone(t, store, taskID, worktreePath)
 }
 
 // 回归的另一半：上游已落定、下游还没有行（"两边都没有"）也算 open。这正是
@@ -176,7 +176,7 @@ func TestAutoFinishWorktreeIgnoresConversationTask(t *testing.T) {
 	waitForCondition(t, func() bool {
 		return countFinishAutoEvents(t, store, taskID, "finish_auto_queued") == 1
 	})
-	finishWorktreeGone(t, worktreePath)
+	finishWorktreeGone(t, store, taskID, worktreePath)
 }
 
 // legacy_import 的 Run 是迁移时的审计快照，引擎永远不会再驱动它；
@@ -207,7 +207,7 @@ func TestAutoFinishWorktreeIgnoresLegacyImportRun(t *testing.T) {
 	waitForCondition(t, func() bool {
 		return countFinishAutoEvents(t, store, taskID, "finish_auto_queued") == 1
 	})
-	finishWorktreeGone(t, worktreePath)
+	finishWorktreeGone(t, store, taskID, worktreePath)
 }
 
 // 收敛点的重试只在任务已终态/已归档时补排：还在跑的 Run 由既有终态路径负责。
