@@ -171,7 +171,6 @@ type SessionHygieneOptions struct {
 	Enabled        *bool
 	ActiveSeconds  int
 	ContextPercent int
-	OverLineTurns  int
 	IdleGapSeconds int
 	Harnesses      map[string]SessionHygieneHarnessOverride
 }
@@ -194,7 +193,6 @@ type SessionMaintenanceOptions struct {
 type SessionHygieneHarnessOverride struct {
 	ActiveSeconds  int
 	ContextPercent int
-	OverLineTurns  int
 	IdleGapSeconds int
 }
 

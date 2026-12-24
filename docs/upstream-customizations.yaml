@@ -12644,54 +12644,14 @@ groups:
       - 'server/internal/kanban/workflow_executor.go:	profile := run.Graph.AgentProfileFor(node)'
       - 'server/internal/api/appcontext_workflow.go:func workflowNodeProfile(exec kanban.WorkflowNodeExecution) kanban.WorkflowNodeAgentProfile {'
   - id: G-PG
-    title: 超长会话提示：久 × 大 三档、N 轮后自动触发 harness 原生压缩（Claude + Codex）
+    title: 超长会话提示与手动压缩
     kind: feature
-    symptom: |
-      会话跑到两三小时、上下文十几万 token 之后，harness 会自己撞上硬上限并压一次 —— 时机由 CLI
-      决定，用户全程看不见；而在撞上限之前，界面没有任何「这个会话该收一收了」的信号。反过来，
-      内容不多的短会话、以及只久不大的低负载长对话都不该被打扰，一条规则要同时说清这三种情况。
+    symptom: 长时间高水位曾由 MindFS 主动派发摘要，提前打断工作并使缓存失效。
     why: |
-      ① **三档是纯函数**：`EvaluateHygiene(cfg, snap)` 只读活跃时长与上下文 token 两个数，
-      `long && big → hint`、`big → notice`、否则 `normal`、关掉 → `disabled`。阈值判定与「该不该
-      触发」只算这一次，测试直接打这张表；UI、自动触发、读口看到的结论天然一致。
-      ② **「久」是距上次压缩的累计活跃时长，不是创建时间也不是进程寿命**：`ObserveAt` 只把
-      `0 < gap <= idle_gap` 的间隔计入，挂机一夜再回来不会一夜之间变成「又久又大」；活跃时长与
-      观测锚点按会话落盘，重启不清零，harness 压缩时一起重置（见 ⑭）。
-      ③ **提示当轮不计数，且只有回合结束能推进**：`hinted` 从 false 翻 true 的那一轮
-      `turnsSinceHint` 仍是 0 —— 用户看到「还有 3 轮」时确实还剩 3 轮。读口 `Snapshot` 因此必须
-      完全无副作用（不置 `hinted`、不置 `autoAttempted`、不建记录）：它在回合中途随时会被胶囊
-      刷新触发，一旦改状态，提示窗口就整体少一轮（2026-11-21 实测「提示与自动压缩同一刻发生」）。
-      ④ **只有正常结束的用户回合推进计数**：`session_send.go` 只在 `sendErr == nil` 时调
-      `finishHygieneTurn`；取消/失败的回合、以 `/` 开头的命令回合、自动压缩自己那一轮都不算。
-      ⑤ **自动触发不打断在途回合**：`runHygieneAutoCompact` 先按 2s 轮询 `SessionTurnActive` 等会话
-      空闲（总预算 30 分钟），再以普通 `SendMessage` 发 `/compact`；失败（没有压缩事件或发送出错）
-      只置 `auto_failed` 并停手，不做退避重试 —— 通道坏了的话每轮重试只是把失败变成噪声。
-      ⑥ **成功以 harness 的压缩事件为准**：只有 `onCompactSeen` 被置位才算成功；`EventTypeCompact`
-      的处理里调 `MarkCompacted` 清提示与计数、把活跃时长归零并重设观测锚点（「久」从这次压缩重新
-      起算），手动与自动一致。
-      ⑦ **只认能本地压缩的 harness**：原生通道 `claude` / `codex`，以及探测结果里自报内置 `compact` 的 agent（如 `antigravity`，G-VX）；
-      `codex-acp` / `gemini` / `shell` 与非 chat 会话（命令、router、文件查看）一律跳过，手动入口直接 400 说明原因。
-      ⑧ **零值是默认而不是关闭**：`session_hygiene.enabled` 用 `*bool` 区分「没写」与「显式 false」，
-      数值 0 一律沿用默认；`harness.<name>` 只覆盖写出来的字段。配置只走 `config.json`，不进控制面。
-      ⑨ **读口与手动入口共用一套字段**：`HygieneView` 的字段既是胶囊入参也是档位结论来源，
-      前端不重算；`POST .../compact` 只把回合排出去（202），结果走正常会话事件流。
-      ⑩ **按钮禁用到真压缩结束**：线上 Claude 一次 `/compact` 要 3–9 分钟，固定 8 秒前端计时会让
-      用户以为「点了没反应」；`compact_pending` 由服务端在排程时置位、在收尾时清除，`compact_error`
-      把 Codex token 过期等具体原因写进胶囊。`compacting` 仍用于 POST 在途，二者合并成 `compactBusy`。
-      ⑪ **压缩后大小不靠猜**：Claude 的 compact boundary 原始 JSONL 带 `postTokens`，但 SDK typed message 不带；适配器按 UUID 从转录补读，除了塞进 `CompactNotice.PostTokens`，还写回自己的内存上下文 `s.context.TotalTokens` —— `message_done` 与 `GET /api/sessions/{key}` 读的都是这份内存态，而 `/compact` 回合没有 `message_delta`，不写回的话界面会一直显示压缩前的旧值（2026-11-22 现场：手动压缩 153572→17672，界面仍是 152K/200K）。API 侧的 `contextWindowAfterCompact` 仍是第二道防线，用它覆盖 `lastContextWindow` 并落库。Codex 没有这个数，保留后续 `token_count`。
-      ⑫ **stale 窗口不重复压缩**：压缩事件先到、`token_count` 未到时 `contextStale` 闸住 `Observe`，既不推进轮数也不发 `AutoCompactDue`；新 token 到来后清掉。胶囊累计行只显示总量（当前会话 + agent 的账本，不是全局，也不写「最近 200 次折叠」），所有 token 数字 <10k 原值、>=10k 用 k；不新增「压缩后上下文」展示行，也不改本轮请求 / 本轮节省两行。
-      ⑬ **压缩事件优先于流尾部异常**：Codex 的 `/compact` 回合可能在 `compacted` 落盘之后才因流关闭返回 `codex response stream ended unexpectedly`。`runHygieneAutoCompact` 先检查 `onCompactSeen`：已经报告过压缩就按成功收尾，只把流异常写进诊断日志，绝不写 `compact_error` / `auto_failed`；没有压缩事件时才保留原来的失败提示。
-      ⑭ **活跃时长跨重启、压缩即归零**：原先 `activeSeconds` 只在内存里，重启就归零，频繁重启的机器上「久」永远不成立。现在按 `root + session` 把 `active_seconds` 与 `last_seen` 写到 `<configDir>/session-hygiene/hy-<sha256[:12]>.json`（临时文件 + rename，0600/0700），启动时回填；收到 harness 压缩事件时两者一起重置并立即写盘，于是「久」始终表示距上次压缩的累计活跃时长。`ObserveAt` 更新后也写盘，因此跨重启仍按 idle gap 丢弃挂机空档。写盘失败只记日志，不阻断会话。只持久化这两项；`hinted` / 轮数 / pending / error / stale 仍只在进程内，重启后重新积累。
-    boundary: |
-      持久化的只有活跃时长与观测锚点，按账户各自一份（主账户 `<config-dir>/session-hygiene/`，其他账户 `<config-dir>/users/<id>/session-hygiene/`）。提示轮数、`hint`、`auto_failed`、`compact_pending/error`、`context_stale` 仍是进程内状态；服务停机期间发生的 harness 压缩收不到事件，锚点无法自动重置。会话删除暂不联动清理这些小文件：文件名是 scope 哈希，留待专门的清理策略，不扩大本次范围。
-      不自动新建会话、不归档、不删转录；不改 live-compact 的任何阈值；「只久」永不自动压缩；
-      不做跨会话面板。自动压缩失败后只能手动，用户需自己判断是否要新开会话。
-      端到端只在隔离实例验证过（`e2e/test_session_hygiene.py`，真实 Claude + 真实 `/compact`，
-      CLI 回 `compact_result=success`）：主体已随 `v0.5.5-1201-57/67` 四端发布，本轮活跃时长持久化尚未部署；提示状态不持久化，重启后「已提示 / 已失败」都会重来。Codex 的 access token 过期由
-      设备本地重新登录解决，本项目不复制或自动刷新设备凭据；胶囊只负责把错误显示出来。
-      手动压缩按钮按服务端 pending 状态禁用；旧节点不回该字段时只用 80 秒兜底，不声称能感知结果。
-      Claude postTokens 只在转录可读时补到；读不到就退回原值，不拿估算冒充真实值。Codex 压缩事件后若迟迟没有新 token_count，stale 闸会一直挡住自动压缩，直到下一次 token_count 或重启（stale 状态不持久化）。胶囊累计数来自当前会话 + agent 的 retained ledger，不是全局；账本仍保留最近 200 行供计算，但 UI 不再显示这个窗口数。
-      ⑬ 只修「压缩已发生但流尾部报错」的状态归类：不尝试从 Codex rollout 回填 token；如果 post-compact `token_count` 没进入事件流，`context_tokens` 仍可能是压缩前的值，stale 闸只保证不重复自动压缩。
+      按活跃时间和窗口比例展示提示。正常回合结束不调度 /compact。
+      保留手动压缩和已溢出后的有界恢复，等待空闲并以 harness 压缩事件判定成功。
+      手动入口按真实 pending 禁用，错误展示在胶囊，压缩事件重置持久活跃时长。
+      旧客户端的倒计时固定为 -1。Live Compact 的工具结果折叠不重置活跃时长。
     files:
       - server/internal/api/usecase/session_hygiene.go
       - server/internal/api/usecase/session_hygiene_store.go
@@ -12740,7 +12700,6 @@ groups:
     anchors:
       - 'server/internal/api/usecase/session_hygiene.go:HygieneStateHint = "hint"'
       - 'server/internal/api/usecase/session_hygiene.go:func EvaluateHygiene(cfg HygieneConfig, snap HygieneSnapshot) HygieneView {'
-      - 'server/internal/api/usecase/session_hygiene.go:func (t *HygieneTracker) Observe(rootID, sessionKey, harness string, contextTokens, contextWindow int, turnEnded bool) HygieneView {'
       - 'server/internal/api/usecase/session_hygiene.go:func (t *HygieneTracker) Snapshot(rootID, sessionKey, harness string, contextTokens, contextWindow int) HygieneView {'
       - 'server/internal/api/usecase/session_hygiene.go:func (t *HygieneTracker) MarkCompacted(rootID, sessionKey string) {'
       - 'server/internal/api/usecase/session_hygiene.go:func (t *HygieneTracker) markCompactedAt(rootID, sessionKey string, at time.Time) {'
@@ -12757,7 +12716,7 @@ groups:
       - 'server/internal/api/usecase/session_hygiene_wire.go:const hygieneCompactCommand = "/compact"'
       - 'server/internal/api/usecase/session_hygiene_wire.go:func (s *Service) hygieneAutoCompactSupported(harness string) bool {'
       - 'server/internal/api/usecase/session_hygiene_wire.go:func compactSupported(harness string, status agent.Status, statusKnown bool) bool {'
-      - 'server/internal/api/usecase/session_hygiene_wire.go:func (s *Service) scheduleHygieneAutoCompact(in SendMessageInput, harness string) {'
+      - 'server/internal/api/usecase/session_hygiene_wire.go:func (s *Service) scheduleManualCompact(in SendMessageInput, harness string) {'
       - 'server/internal/api/usecase/session_hygiene_wire.go:func (s *Service) runHygieneAutoCompact(in SendMessageInput) {'
       - 'server/internal/api/usecase/session_hygiene_wire.go:func (s *Service) finishHygieneCompact(in SendMessageInput, errText string) {'
       - 'server/internal/api/usecase/session_hygiene_test.go:func TestCompactPendingAndErrorAreVisibleInSnapshot(t *testing.T) {'
@@ -12766,7 +12725,7 @@ groups:
       - 'server/internal/api/usecase/session_hygiene_wire.go:reason=stream_error_after_compact'
       - 'server/internal/api/usecase/session_hygiene_wire.go:func (s *Service) CompactSession(ctx context.Context, in GetSessionContextSavingInput) error {'
       - 'server/internal/api/usecase/root.go:hygieneSend func(context.Context, SendMessageInput) error'
-      - 'server/internal/api/usecase/session_send_finish.go:s.scheduleHygieneAutoCompact(in, hygieneHarnessForSession(current))'
+      - 'server/internal/api/usecase/session_send_finish.go:s.hygieneTracker().clearRecoveredFailure('
       - 'server/internal/api/usecase/session_context_saving.go:return s.hygieneTracker().Snapshot(rootID, current.Key, harness, tokens, window)'
       - 'server/internal/api/http_session_context_saving.go:func (h *HTTPHandler) handleSessionCompact(w http.ResponseWriter, r *http.Request) {'
       - 'server/internal/api/http_routes.go:r.Post("/api/sessions/{key}/compact", h.handleSessionCompact)'
@@ -15804,34 +15763,12 @@ groups:
 
   # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-QS
-    title: "会话卫生：按窗口百分比判「大」、连续过线回合自动压缩、胶囊恢复距上次压缩的活跃时长"
+    title: "会话卫生按窗口百分比提示，保留距上次压缩的活跃时长"
     kind: feature
-    symptom: |
-      用户重定的三条阈值：①「大」从绝对 140k 改成上下文窗口的 70%（窗口未知按 200k
-      基准）；②「久」改成距上次压缩的累计活跃 1 小时（空闲超 30 分钟的那段不计）；
-      ③自动压缩要「过线连续运行 3 轮」才触发，且只大的会话只提示、永不自动压缩。
-      另：胶囊详情里「距上次压缩的累计活跃时间」原先只在 notice/hint 两档渲染，
-      没到阈值的会话整行消失，用户观察到「从胶囊详情里消失了」。
+    symptom: 绝对 token 阈值无法适应不同窗口，原有连续过线计数会过早强制摘要。
     why: |
-      上游没有会话卫生特性，整条链路是本 fork 的定制。必须保留的四条判据：
-      ① 阈值按百分比，绝对 token 数在 200k 与 272k 窗口上差出一整个会话；窗口由
-      harness 上报（Claude / Codex / ACP 各自填 ModelContextWindow），缺失时回落
-      200k 而不是「不知道就不判」。
-      ② 过线计数是**连续**的，且刚过线的那一轮算第 1 轮（第 3 个连续过线回合结束
-      时压缩）；某一轮不再过线就清零 —— 否则几个月里断断续续过线会攒够总数突然
-      触发。
-      ③ 自动压缩只发生在 hint 档；notice（只大）与 normal 永不自动压缩。大会话的
-      自动压缩是 harness 自带职责，MindFS 不建自己的尺寸策略（用户明确否决了
-      「≥90% 紧急档」）。
-      ④ 读路径 `Snapshot` 必须零副作用、也不建记录：前端每次刷新胶囊都会调它，它
-      一旦顺手记一轮，倒计时会比真实行为快，实测会出现「提示与自动压缩同一刻发生」。
-      压缩事件（harness 自己的 /compact 或本特性的自动压缩）要把活跃时长、连续计数、
-      失败标记一起清零；live compact 的折叠不清零 —— 「久」指的是距上次压缩。
-      ⑤ 胶囊面板行只按 `hygiene.enabled` 渲染，只有倒计时仍只给 hint 档。
-    # 针对性测试：session_hygiene_test 钉三档、百分比换算与 200k 回落、到达轮计入、
-    # 连续计数重置、读路径不推进、压缩清零、harness 覆盖；startup_hygiene 钉新旧键
-    # 解析与别名优先级；session_hygiene(app) 钉默认值与 Harness 合并；chip 用例钉
-    # 面板行不再按档位隐藏。
+      默认活跃 1 小时、上下文达到窗口 70% 显示加强提示。窗口未知时按 200k 算。
+      正常回合和只读刷新均不触发压缩，旧 over_line_turns 与 hint_turns 配置无效。
     files:
       - server/internal/api/usecase/session_hygiene.go
       - server/internal/api/usecase/session_hygiene_wire.go
@@ -15862,20 +15799,15 @@ groups:
       - web/tests/context-saving-chip.test.mjs
     anchors:
       - 'server/internal/api/usecase/session_hygiene_test.go:func TestHygieneContextThresholdIsAPercentageOfTheWindow('
-      - 'server/internal/api/usecase/session_hygiene_test.go:func TestHygieneOverLineCountsTheArrivalTurn('
-      - 'server/internal/api/usecase/session_hygiene_test.go:func TestHygieneReadPathDoesNotAdvanceTheCounter('
-      - 'server/internal/api/usecase/session_hygiene_test.go:func TestHygieneUnderLineTurnResetsTheStreak('
-      - 'server/internal/api/usecase/session_hygiene_test.go:func TestHygieneAutoCompactBecomesDueOnTheThirdOverLineTurn('
+      - 'server/internal/api/usecase/session_hygiene_wire_test.go:func TestHygieneHighWaterOnlyHints('
       - 'server/app/session_hygiene_test.go:func TestSessionHygieneDefaults('
       - 'cli/cmd/startup_hygiene_test.go:func TestSessionHygieneDeprecatedKeys('
       - 'web/tests/context-saving-chip.test.mjs:距上次压缩的活跃时长不再按档位隐藏'
       - 'server/internal/api/usecase/session_hygiene.go:const hygieneDefaultContextWindow = 200000'
       - 'server/internal/api/usecase/session_hygiene.go:// ContextPercent 是「大」的阈值，按上下文窗口的百分比算'
-      - 'server/internal/api/usecase/session_hygiene.go:// OverLineTurns 是自动压缩前需要的**连续**过线用户回合数'
       - 'server/internal/api/usecase/session_hygiene.go:func hygieneContextLimit(cfg HygieneConfig, window int) int {'
       - 'server/internal/api/usecase/session_hygiene.go:rec.activeSeconds = 0'
       - 'server/app/session_hygiene.go:defaultHygieneContextPercent = 70'
-      - 'cli/cmd/startup_options.go:func hygieneOverLineTurns(scope string, turns, legacy *int) int {'
       - 'web/src/components/agent/ContextSavingIndicator.tsx:if (hygiene?.enabled) {'
       - 'web/src/i18n/locales/zh-CN-agents.ts:contextSaving.hygieneActive": "距上次压缩"'
       - 'docs/archive/plans/2026-11-21-session-hygiene-long-session-hint.md:# 超长会话提示：久 × 大 三档 + N 轮后自动触发 harness 压缩'

@@ -14,16 +14,10 @@ import (
 
 // 会话卫生接线：把纯状态机（session_hygiene.go）挂到真实的发送路径上。
 //
-// 三个接入点，缺一不可：
-//   - 回合开始 ObserveAt：活跃时长按「相邻观测的间隔」累计，只有起止都观测，
-//     两个回合之间的空档才不会丢。
-//   - 压缩事件 MarkCompacted：harness 自己的 /compact（自动或手动）都要把提示
-//     与计数清掉，否则压缩完还挂着「即将自动压缩」。
-//   - 回合结束 Observe(turnEnded=true)：推进提示轮数，并在到期时派发一次自动
-//     压缩。
+// 回合开始累计活跃时间，harness 压缩事件重置提示。高水位只影响读口。
 const hygieneCompactCommand = "/compact"
 
-// hygieneCompactTimeout 是自动压缩回合自己的上限：它包含排队等待用户回合
+// hygieneCompactTimeout 是压缩回合自己的上限：它包含排队等待用户回合
 // 结束的时间，所以要给得比普通回合宽。
 const hygieneCompactTimeout = 30 * time.Minute
 
@@ -133,43 +127,13 @@ func (s *Service) observeHygieneTurnStart(in SendMessageInput, current *session.
 	s.hygieneTracker().ObserveAt(in.RootID, in.Key, harness, time.Now())
 }
 
-// finishHygieneTurn 在成功回合结束时推进状态，并返回是否要派发自动压缩。
-func (s *Service) finishHygieneTurn(in SendMessageInput, current *session.Session, contextTokens, contextWindow int) bool {
-	if in.hygieneCompact || !hygieneAppliesToSession(current) {
-		return false
-	}
-	// 斜杠命令不是一次对话回合：/compact 自己会清状态，/clear、/model 之类的
-	// 也不该推进「还差几轮自动压缩」。
-	if strings.HasPrefix(strings.TrimSpace(in.Content), "/") {
-		return false
-	}
-	harness := hygieneHarnessForSession(current)
-	if !s.hygieneAutoCompactSupported(harness) {
-		return false
-	}
-	tracker := s.hygieneTracker()
-	if tracker == nil {
-		return false
-	}
-	view := tracker.Observe(in.RootID, in.Key, harness, contextTokens, contextWindow, true)
-	if !view.AutoCompactDue {
-		return false
-	}
-	log.Printf("[session-hygiene] auto_compact.due root=%s session=%s agent=%s active_seconds=%d context_tokens=%d context_limit=%d turns_over_line=%d",
-		in.RootID, in.Key, harness, view.ActiveSeconds, view.ContextTokens, view.ContextLimit, view.TurnsOverLine)
-	return true
-}
-
 // markHygieneCompacted 在任意一次 harness 压缩之后调用。
-//
-// 自动触发的那一轮同样要清：它本身就是 / 开头的命令、不参与观测，若这里再跳过，
-// 压缩完成后状态会永远停在 hint，胶囊一直提示、计数也不再前进。
 func (s *Service) markHygieneCompacted(in SendMessageInput) {
 	s.hygieneTracker().MarkCompacted(in.RootID, in.Key)
 }
 
 // markHygieneContextStale / clearHygieneContextStale 把「压缩事件已到但新 token
-// 数未到」这段窗口告诉状态机，避免用旧 context_tokens 再触发一次压缩。
+// 数未到」这段窗口告诉状态机，避免用旧 context_tokens 判断溢出是否恢复。
 func (s *Service) markHygieneContextStale(in SendMessageInput) {
 	s.hygieneTracker().MarkContextStale(in.RootID, in.Key)
 }
@@ -178,13 +142,13 @@ func (s *Service) clearHygieneContextStale(in SendMessageInput) {
 	s.hygieneTracker().ClearContextStale(in.RootID, in.Key)
 }
 
-// scheduleHygieneAutoCompact 异步补一个 /compact 回合。
+// scheduleManualCompact 异步补一个 /compact 回合。
 //
 // 为什么不在当前回合里同步发：本回合的 defer 还握着发送锁，同步重入会自锁；
 // 而放到请求返回之后，用户下一条消息又可能先到。这里先等会话空闲（避免把压缩
 // 排在一个长回合后面白等），再走同一条 SendMessage 路径 —— 这样压缩事件、助手
 // 行、上下文窗口与胶囊读口都与手动回合完全一致。
-func (s *Service) scheduleHygieneAutoCompact(in SendMessageInput, harness string) {
+func (s *Service) scheduleManualCompact(in SendMessageInput, harness string) {
 	compactIn := SendMessageInput{
 		RootID:          in.RootID,
 		RuntimeRootPath: in.RuntimeRootPath,
@@ -197,7 +161,7 @@ func (s *Service) scheduleHygieneAutoCompact(in SendMessageInput, harness string
 	go s.runHygieneAutoCompact(compactIn)
 }
 
-// sendHygieneCompact 是自动压缩回合的发送入口。生产恒为 SendMessage；测试注入
+// sendHygieneCompact 是压缩回合的发送入口。生产恒为 SendMessage；测试注入
 // 假实现，避免为了验证「失败分支」而起一个真 agent。
 func (s *Service) sendHygieneCompact(ctx context.Context, in SendMessageInput) error {
 	if s.hygieneSend != nil {
@@ -206,9 +170,9 @@ func (s *Service) sendHygieneCompact(ctx context.Context, in SendMessageInput) e
 	return s.SendMessage(ctx, in)
 }
 
-// runHygieneAutoCompact 是自动压缩回合的执行体。
+// runHygieneAutoCompact 是压缩回合的执行体。
 func (s *Service) runHygieneAutoCompact(in SendMessageInput) {
-	// 不管从哪条路径进来，这一轮都必须被识别成自动压缩回合：内容固定是
+	// 不管从哪条路径进来，这一轮都必须被识别成压缩命令回合：内容固定是
 	// 压缩命令，且不参与观测、不再触发下一次压缩。
 	in.Content = hygieneCompactCommand
 	in.hygieneCompact = true
@@ -319,6 +283,6 @@ func (s *Service) CompactSession(ctx context.Context, in GetSessionContextSaving
 	if !s.hygieneAutoCompactSupported(harness) || !hygieneAppliesToSession(current) {
 		return errors.New("this session's agent has no local compaction command")
 	}
-	s.scheduleHygieneAutoCompact(SendMessageInput{RootID: in.RootID, Key: key}, harness)
+	s.scheduleManualCompact(SendMessageInput{RootID: in.RootID, Key: key}, harness)
 	return nil
 }

@@ -106,76 +106,19 @@ func TestHygieneAppliesOnlyToChatSessions(t *testing.T) {
 	}
 }
 
-// 斜杠命令不是一次对话回合：它既不推进轮数，也不该自己触发自动压缩。
-func TestFinishHygieneTurnIgnoresSlashCommands(t *testing.T) {
+func TestHygieneEventResetsLongSession(t *testing.T) {
 	tracker := NewHygieneTracker(hygieneConfig())
-	service := newHygieneTestService(tracker)
-	current := &session.Session{Type: session.TypeChat, AgentCtxSeq: map[string]int{"claude": 0}}
 	seedActive(tracker, "root", "s1", 3)
-	// 先把提示臂好：提示只在回合结束的那一刻成立，只读快照不改状态。
-	if view := tracker.Observe("root", "s1", "claude", 200000, 200000, true); view.State != HygieneStateHint || view.TurnsOverLine != 1 {
-		t.Fatalf("precondition: %+v", view)
-	}
-
-	if due := service.finishHygieneTurn(SendMessageInput{RootID: "root", Key: "s1", Content: "/compact"}, current, 200000, 200000); due {
-		t.Fatal("slash command must not trigger auto compact")
-	}
-	if view := tracker.Snapshot("root", "s1", "claude", 200000, 200000); view.TurnsOverLine != 1 {
-		t.Fatalf("slash command advanced turn count: %+v", view)
-	}
-	// 对照：同一条会话上的普通留言才开始计数。
-	service.finishHygieneTurn(SendMessageInput{RootID: "root", Key: "s1", Content: "继续"}, current, 200000, 200000)
-	if view := tracker.Snapshot("root", "s1", "claude", 200000, 200000); view.TurnsOverLine != 2 {
-		t.Fatalf("plain turn did not advance count: %+v", view)
+	newHygieneTestService(tracker).markHygieneCompacted(SendMessageInput{RootID: "root", Key: "s1", hygieneCompact: true})
+	if v := tracker.Snapshot("root", "s1", "claude", 200000, 200000); v.ActiveSeconds != 0 || v.State != HygieneStateNotice {
+		t.Fatalf("harness compaction must reset active time: %+v", v)
 	}
 }
 
-// 自动压缩回合自己不能被当成「用户又聊了一轮」，否则压缩完立刻又到期。
-func TestHygieneAutoCompactTurnIsNotObserved(t *testing.T) {
-	tracker := NewHygieneTracker(hygieneConfig())
-	service := newHygieneTestService(tracker)
-	current := &session.Session{Type: session.TypeChat, AgentCtxSeq: map[string]int{"claude": 0}}
-	seedActive(tracker, "root", "s1", 3)
-	tracker.Observe("root", "s1", "claude", 200000, 200000, true) // 提示在这一轮出现
-
-	service.observeHygieneTurnStart(SendMessageInput{RootID: "root", Key: "s1", hygieneCompact: true}, current)
-	if due := service.finishHygieneTurn(SendMessageInput{RootID: "root", Key: "s1", hygieneCompact: true, Content: "/compact"}, current, 200000, 200000); due {
-		t.Fatal("auto compact turn scheduled another auto compact")
-	}
-	if view := tracker.Snapshot("root", "s1", "claude", 200000, 200000); view.TurnsOverLine != 1 {
-		t.Fatalf("auto compact turn counted as a user turn: %+v", view)
-	}
-}
-
-// 压缩事件到了就清计数 —— 包括我们自己触发的这一轮。否则用户看到的提示永远
-// 停在「还差 0 轮」，下一次到期也不会再派发。
-func TestMarkHygieneCompactedClearsAutoCompactTurn(t *testing.T) {
-	tracker := NewHygieneTracker(hygieneConfig())
-	service := newHygieneTestService(tracker)
-	seedActive(tracker, "root", "s1", 3)
-	tracker.Observe("root", "s1", "claude", 200000, 200000, true) // 提示出现
-	var due bool
-	for i := 0; i < hygieneConfig().OverLineTurns-1; i++ {
-		due = tracker.Observe("root", "s1", "claude", 200000, 200000, true).AutoCompactDue
-	}
-	if !due {
-		t.Fatal("precondition: auto compact should be due")
-	}
-
-	service.markHygieneCompacted(SendMessageInput{RootID: "root", Key: "s1", hygieneCompact: true})
-	view := tracker.Snapshot("root", "s1", "claude", 200000, 200000)
-	if view.TurnsOverLine != 0 || view.AutoCompactDue {
-		t.Fatalf("auto compact turn did not clear counters: %+v", view)
-	}
-}
-
-// 命令发出去了但 harness 没压缩（把 /compact 当普通文本）：必须记失败并停手，
-// 否则每一轮都会重发一次。
 func TestHygieneAutoCompactMarksFailureWithoutCompactEvent(t *testing.T) {
 	tracker := NewHygieneTracker(hygieneConfig())
 	service := newHygieneTestService(tracker)
 	seedActive(tracker, "root", "s1", 3)
-	tracker.Observe("root", "s1", "claude", 200000, 200000, true)
 	sent := 0
 	service.hygieneSend = func(_ context.Context, in SendMessageInput) error {
 		sent++
@@ -198,7 +141,6 @@ func TestHygieneAutoCompactMarksFailureOnSendError(t *testing.T) {
 	tracker := NewHygieneTracker(hygieneConfig())
 	service := newHygieneTestService(tracker)
 	seedActive(tracker, "root", "s1", 3)
-	tracker.Observe("root", "s1", "claude", 200000, 200000, true)
 	service.hygieneSend = func(context.Context, SendMessageInput) error {
 		return errors.New("agent unavailable")
 	}
@@ -213,7 +155,6 @@ func TestHygieneAutoCompactTreatsStreamErrorAfterCompactEventAsSuccess(t *testin
 	tracker := NewHygieneTracker(hygieneConfig())
 	service := newHygieneTestService(tracker)
 	seedActive(tracker, "root", "s1", 3)
-	tracker.Observe("root", "s1", "claude", 200000, 200000, true)
 	service.hygieneSend = func(_ context.Context, in SendMessageInput) error {
 		if in.onCompactSeen == nil {
 			t.Fatal("auto compact turn must install onCompactSeen")
@@ -233,7 +174,6 @@ func TestHygieneAutoCompactSucceedsWhenCompactEventArrives(t *testing.T) {
 	tracker := NewHygieneTracker(hygieneConfig())
 	service := newHygieneTestService(tracker)
 	seedActive(tracker, "root", "s1", 3)
-	tracker.Observe("root", "s1", "claude", 200000, 200000, true)
 	service.hygieneSend = func(_ context.Context, in SendMessageInput) error {
 		if in.onCompactSeen == nil {
 			t.Fatal("auto compact turn must install onCompactSeen")
@@ -415,5 +355,43 @@ func TestCompactEventArrivingAfterStreamErrorIsSuccess(t *testing.T) {
 	}
 	if view.CompactError != "" || view.AutoFailed {
 		t.Fatalf("late compact event was reported as failure: %+v", view)
+	}
+}
+
+func TestHygieneHighWaterOnlyHints(t *testing.T) {
+	tracker := NewHygieneTracker(hygieneConfig())
+	service := newHygieneTestService(tracker)
+	seedActive(tracker, "root", "s1", 3)
+	for i := 0; i < 12; i++ {
+		in := SendMessageInput{RootID: "root", Key: "s1", Agent: "claude", Content: "继续"}
+		current := &session.Session{Type: session.TypeChat, AgentCtxSeq: map[string]int{"claude": 0}}
+		if err := service.finishSendTurn(in, current, nil, agenttypes.ContextWindow{TotalTokens: 190000, ModelContextWindow: 200000}); err != nil {
+			t.Fatal(err)
+		}
+		view := tracker.Snapshot("root", "s1", "claude", 190000, 200000)
+		if view.State != HygieneStateHint || view.TurnsUntilAutoCompact != -1 || view.AutoCompactDue || view.CompactPending {
+			t.Fatalf("turn %d: high water must only hint: %+v", i+1, view)
+		}
+	}
+}
+
+func TestHygieneRecoveryFailureClearsOnlyAfterFreshLowUsage(t *testing.T) {
+	tracker := NewHygieneTracker(hygieneConfig())
+	seedActive(tracker, "root", "s1", 3)
+	tracker.MarkAutoFailed("root", "s1")
+	tracker.MarkContextStale("root", "s1")
+	s := newHygieneTestService(tracker)
+	in := SendMessageInput{RootID: "root", Key: "s1", Agent: "claude", Content: "继续"}
+	current := &session.Session{Type: session.TypeChat, AgentCtxSeq: map[string]int{"claude": 0}}
+	for i, tokens := range []int{1000, 190000, 1000} {
+		if i == 1 {
+			tracker.ClearContextStale("root", "s1")
+		}
+		if err := s.finishSendTurn(in, current, nil, agenttypes.ContextWindow{TotalTokens: tokens, ModelContextWindow: 200000}); err != nil {
+			t.Fatal(err)
+		}
+		if v := tracker.Snapshot("root", "s1", "claude", tokens, 200000); v.AutoFailed != (i < 2) || v.CompactPending {
+			t.Fatalf("step %d: %+v", i, v)
+		}
 	}
 }

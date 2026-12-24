@@ -57,10 +57,7 @@ export type ContextSavingEntry = {
 /** 「超长会话」三档结论，由服务端的 EvaluateHygiene 纯函数给出。 */
 export type SessionHygieneState = "normal" | "notice" | "hint" | "disabled";
 
-/**
- * 会话卫生（session hygiene）：又久又大的会话提示一次，并在若干轮之后由
- * 服务端自动补一个 harness 自己的压缩命令。`disabled` = 节点关掉了这个特性。
- */
+/** 长会话提示只影响展示，压缩由用户或 harness 决定。 */
 export type SessionHygiene = {
   state: SessionHygieneState;
   enabled: boolean;
@@ -73,13 +70,6 @@ export type SessionHygiene = {
   context_percent: number;
   /** 阈值换算出来的 token 数 = context_window * context_percent / 100。 */
   context_limit: number;
-  /** 自动压缩前需要的连续过线回合数。 */
-  over_line_turns: number;
-  /** 已连续过线的回合数（含刚过线的那一轮）。 */
-  turns_over_line: number;
-  /** < 0 表示没有倒计时（notice / normal 档）。 */
-  turns_until_auto_compact: number;
-  auto_compact_due: boolean;
   /** 上一次压缩没生效，已停止自动重试；只能手动压缩。 */
   auto_failed: boolean;
   /** /compact 回合已排上但还没收到 harness 的压缩事件。 */

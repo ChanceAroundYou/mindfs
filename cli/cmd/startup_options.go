@@ -20,7 +20,6 @@ func sessionHygieneOptions(cfg startupConfig) app.SessionHygieneOptions {
 		Enabled:        hygiene.Enabled,
 		ActiveSeconds:  hoursToSeconds(hygiene.ActiveHours),
 		ContextPercent: intValue(hygiene.ContextPercent),
-		OverLineTurns:  hygieneOverLineTurns("", hygiene.OverLineTurns, hygiene.HintTurns),
 		IdleGapSeconds: minutesToSeconds(hygiene.IdleGapMinutes),
 	}
 	if hygiene.ContextTokens != nil {
@@ -39,7 +38,6 @@ func sessionHygieneOptions(cfg startupConfig) app.SessionHygieneOptions {
 			opts.Harnesses[key] = app.SessionHygieneHarnessOverride{
 				ActiveSeconds:  hoursToSeconds(h.ActiveHours),
 				ContextPercent: intValue(h.ContextPercent),
-				OverLineTurns:  hygieneOverLineTurns(key, h.OverLineTurns, h.HintTurns),
 				IdleGapSeconds: minutesToSeconds(h.IdleGapMinutes),
 			}
 		}
@@ -132,24 +130,4 @@ func startBackgroundProcess(logPath string) error {
 		return err
 	}
 	return logFile.Close()
-}
-
-// hygieneOverLineTurns 读新键，旧键 hint_turns 只在新键缺席时按别名生效并留日志。
-// scope 为空表示全局段，非空表示某个 harness 覆盖段 —— 日志里要能分清是哪一行。
-func hygieneOverLineTurns(scope string, turns, legacy *int) int {
-	value := intValue(turns)
-	if legacy == nil || (turns != nil && *turns != *legacy) {
-		return value
-	}
-	if turns == nil {
-		log.Printf("[session-hygiene] %shint_turns is deprecated; using %d as over_line_turns", hygieneScopeLabel(scope), *legacy)
-	}
-	return *legacy
-}
-
-func hygieneScopeLabel(scope string) string {
-	if scope == "" {
-		return ""
-	}
-	return "harness " + scope + " "
 }

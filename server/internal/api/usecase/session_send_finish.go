@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	agenttypes "mindfs/server/internal/agent/types"
@@ -19,9 +20,9 @@ func (s *Service) finishSendTurn(in SendMessageInput, current *session.Session, 
 	} else if prober != nil {
 		prober.ReportSuccess(in.Agent)
 	}
-	// 回合正常结束才推进会话卫生：取消的回合不算「用户又聊了一轮」。
-	if sendErr == nil && s.finishHygieneTurn(in, current, lastContextWindow.TotalTokens, lastContextWindow.ModelContextWindow) {
-		s.scheduleHygieneAutoCompact(in, hygieneHarnessForSession(current))
+	// 只解除已溢出恢复的失败标记。正常回合结束不调度压缩。
+	if sendErr == nil && !in.hygieneCompact && hygieneAppliesToSession(current) && !strings.HasPrefix(strings.TrimSpace(in.Content), "/") {
+		s.hygieneTracker().clearRecoveredFailure(in.RootID, in.Key, hygieneHarnessForSession(current), lastContextWindow.TotalTokens, lastContextWindow.ModelContextWindow)
 	}
 	return nil
 }
