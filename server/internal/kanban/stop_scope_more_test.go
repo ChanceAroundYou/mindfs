@@ -373,3 +373,31 @@ func TestLCStopScopeExternalJobControl(t *testing.T) {
 		t.Fatalf("cancel unconfirmed resources = %v, want tpu:0", cancelRes.UnconfirmedResources)
 	}
 }
+
+func TestLCStopScopeReplayAndOwnership(t *testing.T) {
+	ctx := context.Background()
+	store, svc, task, run, node, _, _ := lcStopScopeSetup(t, "replay-owner")
+	cancel := &runtimeCanceller{}
+	svc.SetWorkflowNodeCanceller(cancel)
+	req := StopScopeRequest{ScopeID: "scope-replay", Kind: StopScopeInterrupt, RootID: task.RootID,
+		TaskID: task.ID, RunID: run.ID, RunflowNodeID: node.ID}
+	_, err := svc.ApplyStopScope(ctx, req)
+	must(t, err, "interrupt")
+	other := req
+	other.Kind = StopScopeCancelNode
+	if _, err := svc.ApplyStopScope(ctx, other); !errors.Is(err, ErrStopScopeInvalid) {
+		t.Errorf("changed scope accepted: %v", err)
+	}
+	if _, err := svc.stopScopeRunForTask(ctx, store, "another-task", run.ID); !errors.Is(err, ErrStopScopeInvalid) {
+		t.Errorf("run ownership missing: %v", err)
+	}
+	other = req
+	other.ScopeID = "stale"
+	other.ExecutionGen = node.ExecutionGen + 1
+	if _, err := svc.ApplyStopScope(ctx, other); !errors.Is(err, ErrStopScopeInvalid) {
+		t.Errorf("stale generation accepted: %v", err)
+	}
+	if got := len(cancel.snapshot()); got != 1 {
+		t.Errorf("interrupts=%d, want 1", got)
+	}
+}

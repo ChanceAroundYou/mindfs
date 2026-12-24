@@ -10,7 +10,14 @@ import (
 
 func (s *Service) stopScopeRunForTask(ctx context.Context, store *TaskStore, taskID, runID string) (*Runflow, error) {
 	if strings.TrimSpace(runID) != "" {
-		return store.RunflowByID(ctx, strings.TrimSpace(runID))
+		run, err := store.RunflowByID(ctx, strings.TrimSpace(runID))
+		if err != nil {
+			return nil, err
+		}
+		if run.TaskID != taskID {
+			return nil, fmt.Errorf("%w: run does not belong to task", ErrStopScopeInvalid)
+		}
+		return run, nil
 	}
 	run, found, err := s.runflowForTask(ctx, store, taskID)
 	if err != nil {
@@ -34,7 +41,7 @@ func (s *Service) resolveStopScopeNode(ctx context.Context, store *TaskStore, ta
 	if nr, err := store.RunflowNodeByID(ctx, nodeRef); err == nil {
 		if run == nil || nr.RunID == run.ID {
 			if run == nil {
-				run, err = store.RunflowByID(ctx, nr.RunID)
+				run, err = s.stopScopeRunForTask(ctx, store, taskID, nr.RunID)
 				if err != nil {
 					return nil, RunflowNode{}, err
 				}

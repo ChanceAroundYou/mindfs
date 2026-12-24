@@ -312,7 +312,32 @@ func (s *Service) ApplyStopScope(ctx context.Context, req StopScopeRequest) (Sto
 	if err := ensureStopScopeSchema(ctx, store.db); err != nil {
 		return StopScopeResult{}, err
 	}
+	// 先核实任务与运行归属，旧代次不能封住新节点或中断新回合。
+	if req.RunflowNodeID != "" && (req.Kind == StopScopeInterrupt || req.Kind == StopScopeCancelNode) {
+		run, node, err := s.resolveStopScopeNode(ctx, store, task.ID, req.RunID, req.RunflowNodeID)
+		if err != nil {
+			return StopScopeResult{}, err
+		}
+		if (req.ExecutionGen != 0 && req.ExecutionGen != node.ExecutionGen) ||
+			(req.SessionKey != "" && req.SessionKey != node.SessionKey) {
+			return StopScopeResult{}, fmt.Errorf("%w: node binding changed", ErrStopScopeInvalid)
+		}
+		req.RunID, req.RunflowNodeID = run.ID, node.ID
+		req.ExecutionGen, req.SessionKey = node.ExecutionGen, node.SessionKey
+	} else if req.RunID != "" && req.Kind != StopScopeExternalJob {
+		if _, err := s.stopScopeRunForTask(ctx, store, task.ID, req.RunID); err != nil {
+			return StopScopeResult{}, err
+		}
+	}
 	if existing, loadErr := loadStopScope(ctx, store.db, req.ScopeID); loadErr == nil {
+		if existing.RootID != req.RootID || existing.TaskID != req.TaskID || existing.Kind != string(req.Kind) ||
+			existing.Actor != req.Actor || existing.ExternalJobID != req.ExternalJobID ||
+			(req.RunID != "" && existing.RunID != req.RunID) ||
+			(req.RunflowNodeID != "" && existing.RunflowNodeID != req.RunflowNodeID) ||
+			(req.SessionKey != "" && existing.SessionKey != req.SessionKey) ||
+			(req.ExecutionGen != 0 && existing.ExecutionGen != req.ExecutionGen) {
+			return StopScopeResult{}, fmt.Errorf("%w: scope %s conflicts with existing request", ErrStopScopeInvalid, req.ScopeID)
+		}
 		if existing.State == StopScopeStateConfirmed || existing.State == StopScopeStateReauthorized {
 			var out StopScopeResult
 			if err := json.Unmarshal([]byte(existing.ResultJSON), &out); err != nil {
@@ -321,9 +346,8 @@ func (s *Service) ApplyStopScope(ctx context.Context, req StopScopeRequest) (Sto
 			out.Scope = existing
 			return out, nil
 		}
-		if existing.RootID != req.RootID || existing.TaskID != req.TaskID || existing.Kind != string(req.Kind) {
-			return StopScopeResult{}, fmt.Errorf("%w: scope %s conflicts with existing request", ErrStopScopeInvalid, req.ScopeID)
-		}
+	} else if !errors.Is(loadErr, ErrStopScopeNotFound) {
+		return StopScopeResult{}, loadErr
 	}
 	now := time.Now().UTC()
 	scope := StopScope{
