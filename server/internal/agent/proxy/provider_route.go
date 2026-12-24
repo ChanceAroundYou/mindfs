@@ -165,9 +165,11 @@ func (s *Server) handleProvider(w http.ResponseWriter, r *http.Request) {
 	var pending *foldLedgerPending
 	var gate liveCompactGate
 	var result foldResult
+	var metadataCtx metadataRequestContext
 	if scanned {
-		body, result, pending, gate = s.foldRequestLedgerFor(key, "responses", body)
+		body, result, pending, gate, metadataCtx = s.foldRequestLedgerForMetadata(key, "responses", body)
 	}
+	metadata := s.startMetadataRequest(key, liveCompactRouteResponses, harnessCodex, metadataCtx, gate, result)
 
 	req, err := http.NewRequestWithContext(r.Context(), r.Method, targetURL.String(), bytes.NewReader(body))
 	if err != nil {
@@ -187,6 +189,10 @@ func (s *Server) handleProvider(w http.ResponseWriter, r *http.Request) {
 				RewriteTokens: -1,
 				MissingReason: fold.UsageMissingUpstreamUnreachable,
 			})
+		}
+		if metadata != nil && gate.decision != "" {
+			metadata.complete(0, fold.Usage{Source: fold.UsageSourceMissing, RewriteTokens: -1, MissingReason: fold.UsageMissingUpstreamUnreachable}, s.cacheState(key))
+			metadata.emit(s, key)
 		}
 		http.Error(w, "upstream error: "+err.Error(), http.StatusBadGateway)
 		return
@@ -256,5 +262,9 @@ func (s *Server) handleProvider(w http.ResponseWriter, r *http.Request) {
 	s.noteActualContextWithReason(key, foldUsageTotals(usage), usage.MissingReason)
 	if scanned && gate.decision != "" {
 		logLiveCompactProvider(key, gate, result, usage)
+	}
+	if metadata != nil && gate.decision != "" {
+		metadata.complete(resp.StatusCode, usage, s.cacheState(key))
+		metadata.emit(s, key)
 	}
 }
