@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"time"
@@ -318,7 +319,7 @@ func (t usageTotals) cacheFields() int {
 }
 
 func requestCacheTTL(body []byte, adapter string) string {
-	if adapter != adapterResponses {
+	if adapter != adapterResponses || !bytes.Contains(body, []byte(`"prompt_cache_options"`)) {
 		return ""
 	}
 	var request struct {

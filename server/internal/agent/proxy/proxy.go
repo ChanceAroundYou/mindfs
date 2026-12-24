@@ -62,6 +62,9 @@ type Server struct {
 	// ledger is the per-session fold ledger behind the context chip. Nil when
 	// no directory is configured.
 	ledger *fold.LedgerStore
+	// metadata is an independent bounded observation stream for every
+	// observable main request, including requests that are never folded.
+	metadata *liveCompactMetadataObserver
 	// harnessRuntimes holds one runtime per agent harness: its config (node
 	// values with the harness override applied), its archive and ledger, and
 	// its engine. Guarded by harnessMu; built on first use.
@@ -138,6 +141,9 @@ func NewServerWithLiveCompact(liveCompact LiveCompactConfig) (*Server, error) {
 		s.pointerCache = newPointerCache()
 		s.ledger = fold.NewLedgerStore(filepath.Join(cfg.ArchiveDir, fold.LedgerDirName))
 	}
+	if cfg.Observes() && cfg.ArchiveDir != "" {
+		s.metadata = newLiveCompactMetadataObserver(cfg.ArchiveDir, liveCompactMetadataQueueDepth, liveCompactMetadataMaxRows)
+	}
 	// The default harness runs on the node configuration and the server's own
 	// stores; registering it here means no later request opens them twice.
 	s.harnessMu.Lock()
@@ -185,6 +191,7 @@ func (s *Server) Close() error {
 	err := s.srv.Close()
 	s.lifecycle.wait()
 	s.closeLiveCompactWorkers()
+	s.metadata.close()
 	return err
 }
 
@@ -342,6 +349,7 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 	// gate in the design is measured in shadow, where the body is untouched.
 	var turn *liveCompactTurn
 	var requestSample *cacheSampleRequest
+	var metadata *liveCompactMetadataRequest
 	var messagesLedger *foldLedgerPending
 	var chatLedger *foldLedgerPending
 	// chatStateKey is token except for an Antigravity chat request whose
@@ -358,7 +366,11 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 			// Assign, never declare: `body, _, gate := ...` here would shadow the
 			// outer body inside the if-block and forward the unfolded bytes.
 			var gate liveCompactGate
-			body, _, messagesLedger, gate = s.foldRequestLedger(token, body)
+			var metadataCtx metadataRequestContext
+			var result foldResult
+			body, result, messagesLedger, gate, metadataCtx = s.foldRequestLedgerForMetadata(token, adapterAnthropic, body)
+			requestSample = metadataCtx.sample
+			metadata = s.startMetadataRequest(token, liveCompactRouteMessages, harness, metadataCtx, gate, result)
 			turn = s.observeLiveCompact(token, body, gate)
 			if turn != nil {
 				turn.ledger = messagesLedger
@@ -381,7 +393,12 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 			}
 			chatStateKey = stateKey
 			chatConversation = true
-			body, _, chatLedger, _ = s.foldRequestLedgerFor(chatStateKey, adapterChat, body)
+			var gate liveCompactGate
+			var metadataCtx metadataRequestContext
+			var result foldResult
+			body, result, chatLedger, gate, metadataCtx = s.foldRequestLedgerForMetadata(chatStateKey, adapterChat, body)
+			requestSample = metadataCtx.sample
+			metadata = s.startMetadataRequest(chatStateKey, liveCompactRouteChat, harness, metadataCtx, gate, result)
 		}
 	}
 
@@ -393,7 +410,7 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 		activeStateKey = chatStateKey
 	}
 	if r.Method == http.MethodPost && (isMessagesPath(remainder) || chatConversation) {
-		requestSample = s.bindBoundRequest(activeStateKey, body)
+
 		if turn != nil {
 			turn.request = requestSample
 		}
@@ -403,6 +420,7 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 	req, err := http.NewRequestWithContext(r.Context(), r.Method, target.String(), bytes.NewReader(body))
 	if err != nil {
 		s.finishBoundUsageOnError(activeStateKey, requestSample, usageTotals{MissingReason: fold.UsageMissingUpstreamUnreachable}, token, chatStateKey, turn, messagesLedger, chatLedger, trackMessages)
+		metadata.finish(s, activeStateKey, 0, usageTotals{MissingReason: fold.UsageMissingUpstreamUnreachable}.foldUsage())
 		http.Error(w, "build request", http.StatusInternalServerError)
 		return
 	}
@@ -412,6 +430,7 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 	resp, err := http.DefaultTransport.RoundTrip(req)
 	if err != nil {
 		s.finishBoundUsageOnError(activeStateKey, requestSample, usageTotals{MissingReason: fold.UsageMissingUpstreamUnreachable}, token, chatStateKey, turn, messagesLedger, chatLedger, trackMessages)
+		metadata.finish(s, activeStateKey, 0, usageTotals{MissingReason: fold.UsageMissingUpstreamUnreachable}.foldUsage())
 		http.Error(w, "upstream error: "+err.Error(), http.StatusBadGateway)
 		return
 	}
@@ -437,6 +456,10 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 	}
 	_, _ = io.Copy(&flushWriter{w: w}, reader)
 	s.recordBoundProxyResponseUsage(resp, scanner, token, chatStateKey, turn, requestSample, messagesLedger, chatLedger, chatConversation, trackMessages)
+	if metadata != nil {
+		totals, _ := responseUsageSample(resp, scanner)
+		metadata.finish(s, activeStateKey, resp.StatusCode, totals.foldUsage())
+	}
 }
 
 // flushWriter 在每次 Write 之后 flush，保持上游 SSE 的实时性。

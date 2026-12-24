@@ -9801,7 +9801,7 @@ groups:
       - 'server/internal/agent/pool_codex_proxy.go:func proxyListening(proxyURL string) bool {'
       - 'server/internal/agent/proxy/thread.go:const threadKeyPrefix = "thread:"'
       - 'server/internal/agent/proxy/thread.go:func (s *Server) RegisterThread(threadID, sessionKey string) {'
-      - 'server/internal/agent/proxy/provider_route.go:body, result, pending, gate = s.foldRequestLedgerFor(key, "responses", body)'
+      - 'server/internal/agent/proxy/provider_route.go:body, result, pending, gate, metadataCtx = s.foldRequestLedgerForMetadata(key, "responses", body)'
       - 'server/internal/agent/proxy/provider_route.go:logLiveCompactProvider(key, gate, result, usage)'
       - 'server/internal/agent/proxy/proxy.go:return token[:index+1] + token[len(token)-keep:]'
       - 'server/internal/agent/proxy/live_compact_fold_request.go:func (s *Server) foldEngineFor(harness string) *fold.Engine {'
@@ -9822,7 +9822,7 @@ groups:
       - 'cli/cmd/startup.go:live_compact'
       - 'server/internal/agent/proxy/live_compact_proxy_test.go:func TestLiveCompactSharesBodyWithoutRacingTheRewrite('
       - 'server/internal/agent/proxy/live_compact_turn_test.go:func TestLiveCompactTurnPairsOneRequestEstimateWithItsOwnUsage('
-      - 'server/internal/agent/proxy/proxy.go:body, _, messagesLedger, gate = s.foldRequestLedger(token, body)'
+      - 'server/internal/agent/proxy/proxy.go:body, result, messagesLedger, gate, metadataCtx = s.foldRequestLedgerForMetadata(token, adapterAnthropic, body)'
       - 'server/internal/agent/proxy/live_compact_coverage_test.go:func TestFoldCoversBlocksBelowLegacyTokenFloor('
       - 'server/internal/agent/proxy/live_compact_log.go:gate=%s fold_ms=%d'
       - 'server/internal/agent/proxy/live_compact.go:would_fold_tokens=%d'
@@ -13265,6 +13265,7 @@ groups:
     #     带 no_usage_block。
     #   web/tests/context-saving-chip.test.mjs —— 有样本时按计费口径算节省率与累计。
     files:
+      - server/internal/agent/proxy/cache_sample.go
       - server/internal/api/usecase/session_hygiene_wire.go
       - server/internal/agent/fold/ledger.go
       - server/internal/agent/fold/types.go
@@ -13309,8 +13310,8 @@ groups:
       - 'server/internal/agent/proxy/thread.go:st.calibrationReset = true'
       - 'server/internal/agent/proxy/live_compact_calibration.go:owner.pendingForwardEst = est'
       - 'server/internal/agent/proxy/live_compact_calibration.go:func (st *sessionState) auxiliarySample() bool {'
-      - 'server/internal/agent/proxy/live_compact_calibration.go:if !st.auxiliarySample() {'
-      - 'server/internal/agent/proxy/live_compact_calibration.go:st.calibrationReset = false'
+      - 'server/internal/agent/proxy/cache_sample.go:if req.auxiliary {'
+      - 'server/internal/agent/proxy/cache_sample.go:owner.calibrationReset = false'
       - 'server/internal/agent/proxy/provider_route.go:fold.UsageMissingUpstreamUnreachable,'
       - 'server/internal/agent/proxy/provider_route.go:usage.MissingReason = missingReason'
       - 'server/internal/agent/proxy/live_compact_ledger.go:UsageMissingReason:             usage.MissingReason,'
@@ -21426,7 +21427,7 @@ groups:
       - 'server/internal/agent/proxy/harness.go:harnessAntigravity = "antigravity"'
       - 'server/internal/agent/proxy/proxy.go:harness == harnessAntigravity && isChatCompletionsPath(remainder)'
       - 'server/internal/agent/proxy/live_compact.go:func isChatCompletionsPath(path string) bool'
-      - 'server/internal/agent/proxy/usage.go:PromptTokens        int `json:"prompt_tokens"`'
+      - 'server/internal/agent/proxy/usage.go:PromptTokens        *int `json:"prompt_tokens"`'
       - 'server/internal/agent/pool_open.go:func (p *Pool) antigravityCompactProxyEnv('
       - 'server/internal/agent/pool_open.go:out["AGY_LLM_GATEWAY_WIRE_PROTOCOL"] = "openai"'
       - 'server/internal/agent/pool_open.go:p.pendingProxyTokens[sessionKey] = binding'
@@ -25675,8 +25676,14 @@ groups:
     title: "Live Compact 第四期 D：首次精简配置贯通与账本/回读观测"
     kind: feature
     symptom: "配置文件和启动参数可独立开关首次精简并调整窗口/阈值，含逐 harness 覆盖且显式 CLI 优先；账本区分未精简分母、线体净节省、非缓存输入与改写后可归因的缓存增量重建并兼容旧账本；接口与工具回读信号按逻辑归档范围去重并持久化，只记元数据，明确估算与实测，保留原文与敏感值。"
-    why: "首次精简策略需要可按节点/配置调节，且诊断必须能区分请求改写前后的真实线体节省、未缓存输入与缓存重建归因；否则容易把估算当实测、把重复回读计成多次、把旧账本误算成新样本，或在日志泄漏原文/命令/路径。合上游时丢失会导致配置入口失效、观测口径失真或回读去重/隐私保护退化。"
+    why: "首次精简策略需要可按节点/配置调节，且诊断必须能区分请求改写前后的真实线体节省、未缓存输入与缓存重建归因；否则容易把估算当实测、把重复回读计成多次、把旧账本误算成新样本，或在日志泄漏原文/命令/路径。合上游时丢失会导致配置入口失效、观测口径失真或回读去重/隐私保护退化。五期为主请求单列有界异步元数据，保留未改写分母、会话分组与证据来源，禁止将元数据模拟当成账单或端到端实测。"
     files:
+      - server/internal/agent/proxy/live_compact_metadata.go
+      - server/internal/agent/proxy/live_compact_metadata_hooks.go
+      - server/internal/agent/proxy/live_compact_metadata_store.go
+      - server/internal/agent/proxy/live_compact_metadata_replay.go
+      - server/internal/agent/proxy/live_compact_metadata_matrix.go
+      - server/internal/agent/proxy/testdata/live_compact_metadata_matrix.json
       - server/internal/agent/proxy/live_compact_calibration.go
       - cli/cmd/mindfs.go
       - cli/cmd/startup.go
@@ -25697,12 +25704,17 @@ groups:
       - docs/plans/PLAN_HISTORY.md
       - docs/upstream-customizations.yaml
     tests:
+      - server/internal/agent/proxy/live_compact_metadata_test.go
+      - server/internal/agent/proxy/live_compact_metadata_offline_test.go
       - cli/cmd/phase4_live_compact_config_test.go
       - server/cmd/mindfs-server/phase4_config_test.go
       - server/internal/agent/fold/phase4_ledger_test.go
       - server/internal/agent/proxy/phase4_observability_test.go
       - server/internal/agent/proxy/phase4_candidate_replay_test.go
     anchors:
+      - 'server/internal/agent/proxy/live_compact_metadata_offline_test.go:func TestLiveCompactMetadataOfflineMatrixAndSessionHoldout('
+      - 'server/internal/agent/proxy/live_compact_metadata_test.go:func TestMetadataCapsBytesOnRestart('
+      - 'server/internal/agent/proxy/live_compact_metadata_test.go:func TestLiveCompactMetadataCoversUnfoldedMainRequestWithoutPrivateContent('
       - 'cli/cmd/startup.go:WindowTokens *int `json:"window_tokens"`'
       - 'cli/cmd/startup_apply.go:if flags.LiveCompactFirstForward != nil && live.FirstForward != nil && !explicit["live-compact-first-forward"] {'
       - 'server/internal/agent/pool.go:WindowTokens:           opts.LiveCompactWindowTokens,'

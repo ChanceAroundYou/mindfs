@@ -165,27 +165,22 @@ func (s *Server) handleProvider(w http.ResponseWriter, r *http.Request) {
 	var pending *foldLedgerPending
 	var gate liveCompactGate
 	var result foldResult
+	var metadataCtx metadataRequestContext
 	if scanned {
-		body, result, pending, gate = s.foldRequestLedgerFor(key, "responses", body)
+		body, result, pending, gate, metadataCtx = s.foldRequestLedgerForMetadata(key, "responses", body)
 	}
 	if pending != nil {
-		pending.completeCacheCounters = false
 		pending.strictCacheCounters = true
 	}
-	var requestSample *cacheSampleRequest
-	if scanned && observed {
-		owner := s.cacheSampleOwner(key)
-		if owner != nil {
-			est := estimateByteTokens(body)
-			requestSample = s.bindCacheSampleRequestForOwner(key, owner, est, result.newBlocks > 0, requestCacheTTL(body, adapterResponses))
-		}
-	}
+	requestSample := metadataCtx.sample
+	metadata := s.startMetadataRequest(key, liveCompactRouteResponses, harnessCodex, metadataCtx, gate, result)
 
 	req, err := http.NewRequestWithContext(r.Context(), r.Method, targetURL.String(), bytes.NewReader(body))
 	if err != nil {
 		if requestSample != nil && !requestSample.auxiliary {
 			_ = s.commitCacheSample(requestSample, usageTotals{MissingReason: fold.UsageMissingUpstreamUnreachable})
 		}
+		metadata.finish(s, key, 0, usageTotals{MissingReason: fold.UsageMissingUpstreamUnreachable}.foldUsage())
 		http.Error(w, "build request", http.StatusInternalServerError)
 		return
 	}
@@ -206,6 +201,7 @@ func (s *Server) handleProvider(w http.ResponseWriter, r *http.Request) {
 		if requestSample != nil && !requestSample.auxiliary {
 			_ = s.commitCacheSample(requestSample, usageTotals{MissingReason: fold.UsageMissingUpstreamUnreachable})
 		}
+		metadata.finish(s, key, 0, usageTotals{MissingReason: fold.UsageMissingUpstreamUnreachable}.foldUsage())
 		http.Error(w, "upstream error: "+err.Error(), http.StatusBadGateway)
 		return
 	}
@@ -291,10 +287,8 @@ func (s *Server) handleProvider(w http.ResponseWriter, r *http.Request) {
 	if pending != nil {
 		s.writeFoldLedgerUsage(key, pending, usage, target.base)
 	}
-	if requestSample == nil {
-		s.noteActualContextWithReason(key, foldUsageTotals(usage), usage.MissingReason)
-	}
 	if scanned && gate.decision != "" {
 		logLiveCompactProvider(key, gate, result, usage)
 	}
+	metadata.finish(s, key, resp.StatusCode, usage)
 }
