@@ -120,6 +120,14 @@ func lcResponsibilityScanAndRoute(t *testing.T) {
 		t.Fatalf("backdate deferred event: %v", err)
 	}
 
+	must(t, ensureProjectContextSchema(ctx, store.db), "context schema")
+	_, err = store.db.ExecContext(ctx, `INSERT INTO project_contexts(project_id,context_key,owner_id,node_id,root_id,root_instance,revision,task_id,session_key,created_at,updated_at) VALUES('proj-gap','task:task-gap','owner','node','root-gap','instance',1,'task-gap','session','','')`)
+	must(t, err, "bind task")
+	other, err := store.ScanResponsibilityGaps(ctx, now, ProjectGapFilter{RootID: "root-gap", ProjectID: "proj-other"})
+	must(t, err, "other project")
+	if _, ok := lcGapRouteByAction(other, deferred.ID); ok {
+		t.Error("deferred settlement crossed project boundary")
+	}
 	dispatch := &lcGapDispatcher{}
 	filter := ProjectGapFilter{RootID: "root-gap", ProjectID: "proj-gap"}
 	routes, err := store.DispatchResponsibilityGaps(ctx, now, filter, dispatch)

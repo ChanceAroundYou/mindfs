@@ -138,7 +138,7 @@ func (h *WSHandler) applyWSDirectIntervention(ctx context.Context, conn *websock
 		h.sendWSError(conn, clientID, req.ID, apiErr.Code, apiErr.Message)
 		return "", true
 	}
-	if outcome.Managed && outcome.StopHandled {
+	if outcome.Managed && (outcome.StopHandled || !outcome.RecordCreated) {
 		if requestID != "" {
 			h.recordClientRequestSession(requestID, key)
 		}

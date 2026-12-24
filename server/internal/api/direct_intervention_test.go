@@ -198,6 +198,12 @@ func TestLCDirectIntervention(t *testing.T) {
 			t.Fatalf("WS replay = %+v", again)
 		}
 
+		fresh := &WSHandler{AppContext: f.app}
+		_, halt := fresh.applyWSDirectIntervention(ctx, nil, "", WSRequest{ID: "req-ws-1"}, f.root.ID, f.sess.Key, "WS 优先做登录页", "req-ws-1", kanban.DirectInterventionKindInstruction, got.CreatedAt)
+		if !halt {
+			t.Error("replay after reconnect would resubmit the worker turn")
+		}
+
 		// 匿名 WS 同样被受管会话检查拒绝，不落账本。
 		anonFixture := newLCDirectAPIFixture(t, kanban.StatusRunning, true)
 		anonFixture.app.SetRuntimeContext(usecase.RuntimeContextConfig{NodeName: "home"}, "")

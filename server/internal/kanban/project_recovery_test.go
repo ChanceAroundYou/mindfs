@@ -351,3 +351,27 @@ func lcHasEvent(events []RouterEvent, id string) bool {
 	}
 	return false
 }
+
+func TestLCResponsibilityGapReplayIdentity(t *testing.T) {
+	ctx := context.Background()
+	store := lcOpenGapStore(t, t.TempDir())
+	recovery := store.ProjectRecovery()
+	rec := ProjectResponsibilityRecord{RootID: "root-gap", ActionID: "one", ProjectID: "p1", ActionNo: 1, TaskID: "task", SessionKey: "s", Body: "original", State: ProjectResponsibilityCompleted}
+	_, err := recovery.RecordResponsibility(ctx, rec)
+	must(t, err, "record")
+	for _, mutate := range []func(*ProjectResponsibilityRecord){
+		func(r *ProjectResponsibilityRecord) { r.ProjectID = "p2" },
+		func(r *ProjectResponsibilityRecord) { r.Body = "different" },
+		func(r *ProjectResponsibilityRecord) { r.SessionKey = "other" },
+		func(r *ProjectResponsibilityRecord) { r.ActionNo = 0 },
+	} {
+		changed := rec
+		mutate(&changed)
+		if _, err := recovery.RecordResponsibility(ctx, changed); !errors.Is(err, ErrProjectRecoveryConflict) {
+			t.Errorf("accepted changed registration: %v", err)
+		}
+		if _, err := recovery.RunResponsibility(ctx, changed, &lcRecoveryRuntime{}, ProjectRecoveryOptions{}); !errors.Is(err, ErrProjectRecoveryConflict) {
+			t.Errorf("accepted changed recovery: %v", err)
+		}
+	}
+}

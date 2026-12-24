@@ -152,21 +152,37 @@ ORDER BY updated_at ASC, id ASC`,
 	if err != nil {
 		return nil, err
 	}
+	if len(events) > 0 {
+		if err := ensureProjectContextSchema(ctx, s.db); err != nil {
+			return nil, err
+		}
+	}
 	for _, ev := range events {
 		if ev.UpdatedAt.IsZero() || ev.UpdatedAt.Add(time.Minute).After(now) {
 			continue
 		}
-		destKind, destRef := projectGapDestination("", projectID, rootID)
-		if strings.TrimSpace(destRef) == strings.TrimSpace(rootID) && strings.TrimSpace(ev.TaskID) != "" {
-			destRef = strings.TrimSpace(ev.TaskID)
+		// 过滤条件不能作为归属证据。仅按任务已有的唯一项目绑定投递。
+		var owner string
+		err := s.db.QueryRowContext(ctx, `SELECT MIN(project_id) FROM project_contexts
+WHERE root_id=? AND task_id=? AND task_id<>'' AND project_id<>''
+HAVING COUNT(DISTINCT project_id)=1`, rootID, ev.TaskID).Scan(&owner)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
 		}
+		if err != nil {
+			return nil, fmt.Errorf("responsibility gap: resolve task project: %w", err)
+		}
+		if projectID != "" && owner != projectID {
+			continue
+		}
+		destKind, destRef := projectGapDestination("", owner, rootID)
 		version := fmt.Sprintf("deferred:%s:%s:%d",
 			ev.UpdatedAt.UTC().Format(time.RFC3339Nano), ev.TurnID, ev.Attempt)
 		routes = append(routes, ProjectGapRoute{
 			GapID: "router_event:" + ev.ID, ActionID: ev.ID,
 			Kind:            "deferred_settlement",
 			DestinationKind: destKind, DestinationRef: destRef,
-			RootID: ev.RootID, ProjectID: projectID, Version: version,
+			RootID: ev.RootID, ProjectID: owner, Version: version,
 		})
 	}
 	return routes, nil

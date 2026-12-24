@@ -215,9 +215,10 @@ ON CONFLICT(action_id) DO NOTHING`,
 	if err != nil {
 		return ProjectResponsibilityRecord{}, err
 	}
-	if rec.ActionNo != 0 && existing.ActionNo != 0 && rec.ActionNo != existing.ActionNo {
-		return ProjectResponsibilityRecord{}, fmt.Errorf("%w: %s action_no %d != %d",
-			ErrProjectRecoveryConflict, rec.ActionID, rec.ActionNo, existing.ActionNo)
+	if rec.ActionNo != existing.ActionNo || rec.RootID != existing.RootID || rec.ProjectID != existing.ProjectID ||
+		rec.SessionKey != existing.SessionKey || rec.TaskID != existing.TaskID || rec.RunID != existing.RunID ||
+		rec.Body != existing.Body || rec.PayloadJSON != existing.PayloadJSON || formatProjectWaitTime(rec.DueAt) != formatProjectWaitTime(existing.DueAt) {
+		return ProjectResponsibilityRecord{}, fmt.Errorf("%w: %s", ErrProjectRecoveryConflict, rec.ActionID)
 	}
 	return existing, nil
 }
@@ -346,16 +347,10 @@ func (r *ProjectRecoveryStore) RunResponsibility(
 	if runtime == nil {
 		return ProjectResponsibilityRecord{}, fmt.Errorf("%w: runtime required", ErrProjectRecoveryInvalid)
 	}
-	stored, err := r.loadResponsibility(ctx, rec.ActionID)
-	if errors.Is(err, ErrProjectRecoveryNotFound) {
-		stored, err = r.RecordResponsibility(ctx, rec)
-	}
+	// 登记和恢复共用身份核对；完成的记录也不能被不同请求复用。
+	stored, err := r.RecordResponsibility(ctx, rec)
 	if err != nil {
 		return ProjectResponsibilityRecord{}, err
-	}
-	if rec.ActionNo != 0 && stored.ActionNo != 0 && rec.ActionNo != stored.ActionNo {
-		return ProjectResponsibilityRecord{}, fmt.Errorf("%w: %s action_no %d != %d",
-			ErrProjectRecoveryConflict, rec.ActionID, rec.ActionNo, stored.ActionNo)
 	}
 	if stored.State == ProjectResponsibilityCompleted {
 		return stored, nil
