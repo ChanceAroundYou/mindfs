@@ -1,0 +1,201 @@
+package api
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	agenttypes "mindfs/server/internal/agent/types"
+	"mindfs/server/internal/api/usecase"
+	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/session"
+)
+
+// Project Router 2a 项目上下文在 API 层的运行时（G-WTQ 2a）。
+//
+// 每个 (project_id, context_key) 使用独立、路径安全的 Router 会话 key 与工作
+// 目录；工具绑定按会话键隔离，并在调用前校验 turn 与授权版本。项目主对话没有
+// TaskID 也能运行，任务上下文仍可携带 TaskID 关联转录/归档。
+
+func (s *AppContext) projectRouterToolBindings(rootID, sessionKey string) *routerToolBindings {
+	key := projectContextBindingsKey(rootID, sessionKey)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.routerTools == nil {
+		s.routerTools = make(map[string]*routerToolBindings)
+	}
+	bindings := s.routerTools[key]
+	if bindings == nil {
+		bindings = newRouterToolBindings()
+		s.routerTools[key] = bindings
+	}
+	return bindings
+}
+
+func (s *AppContext) projectRouterToolHandles(rootID, sessionKey string) []kanban.RouterToolSpec {
+	specs := s.projectRouterToolBindings(rootID, sessionKey).Specs()
+	out := make([]kanban.RouterToolSpec, 0, len(specs))
+	for _, spec := range specs {
+		name := spec.Name
+		spec.Handler = func(ctx context.Context, args json.RawMessage) (string, error) {
+			return s.projectRouterToolBindings(rootID, sessionKey).call(name, ctx, args)
+		}
+		out = append(out, spec)
+	}
+	return out
+}
+
+func projectContextBindingsKey(rootID, sessionKey string) string {
+	return strings.TrimSpace(rootID) + "::" + strings.TrimSpace(sessionKey)
+}
+
+func (s *AppContext) runProjectContextRouterTurn(ctx context.Context, req kanban.RouterAgentRequest,
+	turn *kanban.ProjectContextTurn) (kanban.RouterAgentResult, error) {
+	rootID := strings.TrimSpace(req.RootID)
+	if rootID == "" && turn != nil {
+		rootID = strings.TrimSpace(turn.RootID)
+	}
+	if rootID == "" || turn == nil || strings.TrimSpace(turn.SessionKey) == "" {
+		return kanban.RouterAgentResult{}, errors.New("project context router turn requires root, turn and session key")
+	}
+	agentName := strings.TrimSpace(req.Agent)
+	if agentName == "" {
+		agentName = "claude"
+	}
+	key, err := s.ensureProjectContextSession(ctx, rootID, turn, agentName, req.Model)
+	if err != nil {
+		return kanban.RouterAgentResult{}, err
+	}
+	configDir, workDir, err := s.projectContextDirs(turn.ProjectID, turn.ContextKey)
+	if err != nil {
+		return kanban.RouterAgentResult{}, err
+	}
+	bindings := s.projectRouterToolBindings(rootID, key)
+	bindings.BeginTurn(turn.TurnID, turn.AuthorizationVersion(), req.Tools,
+		func(callCtx context.Context, toolName string) error {
+			return turn.ValidateToolCall(callCtx, toolName)
+		})
+	defer bindings.EndTurn(turn.TurnID)
+	tools := routerAgentToolSpecs(s.projectRouterToolHandles(rootID, key))
+	policy := routerAgentToolPolicy(req.ToolPolicy)
+
+	var text strings.Builder
+	var usage *agenttypes.TokenUsage
+	uc := &usecase.Service{Registry: s}
+	planMode := false
+	watchdog := newIdleWatchdog(ctx, req.Timeout)
+	defer watchdog.Close()
+	err = uc.SendMessage(watchdog.CtxOr(ctx), usecase.SendMessageInput{
+		RootID:                rootID,
+		RuntimeRootPath:       workDir,
+		Key:                   key,
+		Agent:                 agentName,
+		Model:                 req.Model,
+		Effort:                req.Effort,
+		PlanMode:              &planMode,
+		Content:               req.Prompt,
+		UserTimestamp:         time.Now().UTC(),
+		DeveloperInstructions: req.DeveloperInstructions,
+		ConfigDir:             configDir,
+		Tools:                 tools,
+		ToolPolicy:            policy,
+		OnUpdate: func(update agenttypes.Event) {
+			watchdog.Touch()
+			switch update.Type {
+			case agenttypes.EventTypeMessageChunk:
+				if chunk, ok := update.Data.(agenttypes.MessageChunk); ok &&
+					strings.TrimSpace(chunk.ParentToolUseID) == "" && strings.TrimSpace(chunk.TaskID) == "" {
+					text.WriteString(chunk.Content)
+				}
+			case agenttypes.EventTypeMessageDone:
+				if done, ok := update.Data.(agenttypes.MessageDone); ok && done.TokenUsage != nil {
+					usage = done.TokenUsage
+				}
+			}
+		},
+	})
+	if err != nil {
+		return kanban.RouterAgentResult{}, idleTurnError(watchdog, req.Timeout, err)
+	}
+	result := kanban.RouterAgentResult{
+		SessionKey: key,
+		FinalText:  text.String(),
+		ConfigDir:  configDir,
+		Cwd:        workDir,
+		Meta: kanban.RouterTurnMeta{
+			Model:      req.Model,
+			PromptHash: req.PromptHash,
+			FinalText:  text.String(),
+		},
+	}
+	if usage != nil {
+		result.Meta.PromptTokens = usage.InputTokens
+		result.Meta.CompletionTokens = usage.OutputTokens
+	}
+	return result, nil
+}
+
+func (s *AppContext) ensureProjectContextSession(ctx context.Context, rootID string,
+	turn *kanban.ProjectContextTurn, agentName, model string) (string, error) {
+	key := strings.TrimSpace(turn.SessionKey)
+	if key == "" {
+		return "", errors.New("project context turn requires a session key")
+	}
+	uc := &usecase.Service{Registry: s}
+	if existing, _, err := uc.GetSession(ctx, usecase.GetSessionInput{RootID: rootID, Key: key}); err == nil && existing != nil {
+		return key, nil
+	}
+	_, err := uc.CreateSession(ctx, usecase.CreateSessionInput{
+		RootID: rootID,
+		Input: session.CreateInput{
+			Key:    key,
+			Type:   session.TypeRouter,
+			TaskID: strings.TrimSpace(turn.TaskID),
+			Agent:  agentName,
+			Model:  model,
+			Name:   "项目调度",
+		},
+	})
+	if err != nil {
+		if existing, _, getErr := uc.GetSession(ctx, usecase.GetSessionInput{RootID: rootID, Key: key}); getErr == nil && existing != nil {
+			return key, nil
+		}
+		return "", err
+	}
+	return key, nil
+}
+
+// projectContextDirs 给每个项目上下文独立 config/work 目录。目录名用 sha256
+// 摘要，避免项目/上下文任意字符造成路径穿越或跨上下文共用工作目录。
+func (s *AppContext) projectContextDirs(projectID, contextKey string) (configDir, workDir string, err error) {
+	base := strings.TrimSpace(s.AccountDir)
+	if base == "" {
+		base = strings.TrimSpace(s.MetaRoot())
+	}
+	if base == "" {
+		return "", "", errors.New("project context requires an account config directory")
+	}
+	projectToken := projectContextDirToken(projectID)
+	contextToken := projectContextDirToken(contextKey)
+	dir := filepath.Join(base, "router", "projects", projectToken, "contexts", contextToken)
+	configDir = filepath.Join(dir, "claude")
+	workDir = filepath.Join(dir, "work")
+	if err := os.MkdirAll(configDir, 0o700); err != nil {
+		return "", "", err
+	}
+	if err := os.MkdirAll(workDir, 0o700); err != nil {
+		return "", "", err
+	}
+	return configDir, workDir, nil
+}
+
+func projectContextDirToken(value string) string {
+	sum := sha256.Sum256([]byte(strings.TrimSpace(value)))
+	return hex.EncodeToString(sum[:8])
+}

@@ -148,6 +148,7 @@ func (rs *RouterService) sweepIdleOnce(idleClose time.Duration) {
 		rs.closeSession(ctx, record.OwnerID, "idle timeout")
 		gate.Unlock()
 	}
+	rs.sweepIdleProjectContexts(ctx, idleClose, now)
 }
 
 type routerModelTurnSetup struct {

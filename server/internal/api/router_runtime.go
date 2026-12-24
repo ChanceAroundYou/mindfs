@@ -41,6 +41,10 @@ type routerToolBindings struct {
 	mu       sync.RWMutex
 	handlers map[string]func(ctx context.Context, args json.RawMessage) (string, error)
 	specs    []kanban.RouterToolSpec
+	// 项目上下文 turn 绑定（G-WTQ 2a）：旧 turn/版本回调在调用前校验拒绝。
+	activeTurnID      string
+	activeAuthVersion int64
+	turnValidate      func(ctx context.Context, toolName string) error
 }
 
 func newRouterToolBindings() *routerToolBindings {
@@ -64,6 +68,9 @@ func (b *routerToolBindings) Set(specs []kanban.RouterToolSpec) {
 	b.mu.Lock()
 	b.handlers = handlers
 	b.specs = current
+	b.activeTurnID = ""
+	b.activeAuthVersion = 0
+	b.turnValidate = nil
 	b.mu.Unlock()
 }
 
@@ -224,6 +231,9 @@ func (s *AppContext) dropRouterToolBindings(rootID, sessionKey string) {
 // RunRouterTurn 在一个隔离的 Router 会话里跑一轮。rompt 是 Situation Brief
 // 的 JSON；工具是进程内 MCP，权限由 deny-by-default policy 兜底。
 func (s *AppContext) RunRouterTurn(ctx context.Context, req kanban.RouterAgentRequest) (kanban.RouterAgentResult, error) {
+	if turn, ok := kanban.ProjectContextTurnFromContext(ctx); ok {
+		return s.runProjectContextRouterTurn(ctx, req, turn)
+	}
 	rootID := strings.TrimSpace(req.RootID)
 	taskID := strings.TrimSpace(req.TaskID)
 	if rootID == "" || taskID == "" {
