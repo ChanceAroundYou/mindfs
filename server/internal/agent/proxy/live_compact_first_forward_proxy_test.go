@@ -2,7 +2,9 @@ package proxy
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net/http"
@@ -330,5 +332,155 @@ func TestFirstForwardProxyChatConversationReadbackIsolation(t *testing.T) {
 		// Harness runtimes may keep their own archive dir; the archive that was
 		// served through the endpoint is the authoritative check above.
 		_ = err
+	}
+}
+
+func firstForwardRepeatedContentText() string {
+	var section strings.Builder
+	for i := 0; i < 180; i++ {
+		section.WriteString("deterministic repeated report paragraph ")
+		section.WriteString(string(rune('a' + i%26)))
+		section.WriteString(" with stable explanatory text and no volatile fields\n")
+	}
+	block := strings.TrimSuffix(section.String(), "\n")
+	return strings.Join([]string{block, block, block, block}, "\n\n")
+}
+
+func TestFirstForwardProxyRepeatedContentArchiveIsolationAndStablePointer(t *testing.T) {
+	archiveDir := filepath.Join(t.TempDir(), "context")
+	s, err := NewServerWithLiveCompact(LiveCompactConfig{
+		Mode: LiveCompactOn, KeepRounds: 1, MinBlockTokens: 100, RailTokens: -1,
+		MinBodyBytes: 1, ArchiveDir: archiveDir, ArchiveEnabled: true,
+		FirstForwardMinBytes: 4096, FirstForwardMinSavings: 1024,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	upstream, forwarded := startCaptureUpstream(t)
+	s.RegisterSessionWithKey("ffcontent", upstream.URL, "session-ff-content")
+	s.RegisterSessionWithKey("ffcontent-other", upstream.URL, "session-ff-content-other")
+
+	text := firstForwardRepeatedContentText()
+	body := firstForwardMessagesBody(t, text)
+	if status := proxyPOST(t, s, "/p/ffcontent/v1/messages", body); status != http.StatusOK {
+		t.Fatalf("first status = %d", status)
+	}
+	first := forwarded()
+	if bytes.Equal(first, body) || len(first) >= len(body)/2 {
+		t.Fatalf("repeated content was not compacted: before=%d after=%d", len(body), len(first))
+	}
+	t.Logf("repeated content bytes: before=%d after=%d archived=%d", len(body), len(first), len(text))
+	if bytes.Count(first, []byte(fold.PointerMarker)) != 1 || !bytes.Contains(first, []byte("category=repeated_content")) {
+		t.Fatalf("pointer is missing or nested: %s", first)
+	}
+	sum := sha256.Sum256([]byte(text))
+	archivePath := filepath.Join(archiveDir, hex.EncodeToString(sum[:12])+fold.ArchiveSuffix)
+	stored, err := os.ReadFile(archivePath)
+	if err != nil || string(stored) != text {
+		t.Fatalf("archive restore mismatch: err=%v bytes=%d want=%d", err, len(stored), len(text))
+	}
+	if status := proxyPOST(t, s, "/p/ffcontent/v1/messages", body); status != http.StatusOK {
+		t.Fatalf("second status = %d", status)
+	}
+	if second := forwarded(); !bytes.Equal(second, first) {
+		t.Fatalf("stable pointer changed between requests")
+	}
+	name := filepath.Base(archivePath)
+	status, restored, _ := proxyRead(t, s, "/p/ffcontent/context/read?archive="+url.QueryEscape(name), nil)
+	if status != http.StatusOK || string(restored) != text {
+		t.Fatalf("full readback status=%d bytes=%d", status, len(restored))
+	}
+	rangeStatus, ranged, _ := proxyRead(t, s, "/p/ffcontent/context/read?archive="+url.QueryEscape(name)+"&offset=17&limit=41", nil)
+	if rangeStatus != http.StatusOK || string(ranged) != text[17:58] {
+		t.Fatalf("range readback status=%d body=%q", rangeStatus, ranged)
+	}
+	if status, _, _ := proxyRead(t, s, "/p/ffcontent-other/context/read?archive="+url.QueryEscape(name), nil); status != http.StatusForbidden {
+		t.Fatalf("cross-session readback status = %d", status)
+	}
+}
+
+func TestFirstForwardProxyPreviewWritesNothing(t *testing.T) {
+	archiveDir := filepath.Join(t.TempDir(), "context")
+	s, err := NewServerWithLiveCompact(LiveCompactConfig{
+		Mode: LiveCompactOn, KeepRounds: 1, MinBlockTokens: 100, RailTokens: -1,
+		MinBodyBytes: 1, ArchiveDir: archiveDir, ArchiveEnabled: true,
+		FirstForwardMinBytes: 4096, FirstForwardMinSavings: 1024,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	upstream, forwarded := startCaptureUpstream(t)
+	s.RegisterSessionObserveOnly("ffpreview", upstream.URL, "session-ff-preview")
+	body := firstForwardMessagesBody(t, firstForwardRepeatedContentText())
+	if status := proxyPOST(t, s, "/p/ffpreview/v1/messages", body); status != http.StatusOK {
+		t.Fatalf("status = %d", status)
+	}
+	if !bytes.Equal(forwarded(), body) {
+		t.Fatalf("preview changed the forwarded body")
+	}
+	if entries, err := os.ReadDir(archiveDir); err == nil && len(entries) > 0 {
+		t.Fatalf("preview wrote archive files: %v", entries)
+	}
+}
+
+func TestFirstForwardProxyArchiveFailureKeepsOriginal(t *testing.T) {
+	archiveDir := filepath.Join(t.TempDir(), "context")
+	s, err := NewServerWithLiveCompact(LiveCompactConfig{
+		Mode: LiveCompactOn, KeepRounds: 1, MinBlockTokens: 100, RailTokens: -1,
+		MinBodyBytes: 1, ArchiveDir: archiveDir, ArchiveEnabled: true,
+		FirstForwardMinBytes: 4096, FirstForwardMinSavings: 1024,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	upstream, forwarded := startCaptureUpstream(t)
+	s.RegisterSessionWithKey("fffail", upstream.URL, "session-ff-fail")
+	text := firstForwardRepeatedContentText()
+	sum := sha256.Sum256([]byte(text))
+	blocked := filepath.Join(archiveDir, hex.EncodeToString(sum[:12])+fold.ArchiveSuffix)
+	if err := os.MkdirAll(blocked, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	body := firstForwardMessagesBody(t, text)
+	if status := proxyPOST(t, s, "/p/fffail/v1/messages", body); status != http.StatusOK {
+		t.Fatalf("status = %d", status)
+	}
+	if !bytes.Equal(forwarded(), body) {
+		t.Fatalf("archive failure changed the forwarded body")
+	}
+	waitForLedgerRequests(t, s, "session-ff-fail", 1)
+	rows := s.SessionFoldUsage("session-ff-fail")
+	if len(rows) != 1 || rows[0].FirstForward == nil || rows[0].FirstForward.ArchiveFailures != 1 {
+		t.Fatalf("archive failure ledger = %+v", rows)
+	}
+}
+
+func TestFirstForwardProxyMiddleErrorStaysVerbatim(t *testing.T) {
+	archiveDir := filepath.Join(t.TempDir(), "context")
+	s, err := NewServerWithLiveCompact(LiveCompactConfig{
+		Mode: LiveCompactOn, KeepRounds: 1, MinBlockTokens: 100, RailTokens: -1,
+		MinBodyBytes: 1, ArchiveDir: archiveDir, ArchiveEnabled: true,
+		FirstForwardMinBytes: 4096, FirstForwardMinSavings: 1024,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	upstream, forwarded := startCaptureUpstream(t)
+	s.RegisterSessionWithKey("fferr", upstream.URL, "session-ff-error")
+	base := firstForwardProxyText()
+	text := base[:len(base)/2] + "\nerror: unique middle failure\n" + base[len(base)/2:]
+	body := firstForwardMessagesBody(t, text)
+	if status := proxyPOST(t, s, "/p/fferr/v1/messages", body); status != http.StatusOK {
+		t.Fatalf("status = %d", status)
+	}
+	if !bytes.Equal(forwarded(), body) {
+		t.Fatalf("middle error was rewritten")
+	}
+	if entries, err := os.ReadDir(archiveDir); err == nil && len(entries) > 0 {
+		t.Fatalf("middle error wrote archives: %v", entries)
 	}
 }

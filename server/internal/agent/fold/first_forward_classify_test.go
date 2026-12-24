@@ -24,6 +24,12 @@ func TestClassifyFirstForwardSafeCategories(t *testing.T) {
 		"--- PASS: TestAlpha (0.01s)", "--- PASS: TestBeta (0.02s)",
 		"--- FAIL: TestGamma (0.03s)", "FAIL", "exit status 1",
 	}, "\n")
+	repeatedContent := strings.Join([]string{
+		firstForwardContentSection("schema validation notes", 80),
+		firstForwardContentSection("schema validation notes", 80),
+		firstForwardContentSection("schema validation notes", 80),
+		firstForwardContentSection("schema validation notes", 80),
+	}, "\n\n")
 	cases := []struct {
 		name         string
 		text         string
@@ -38,6 +44,8 @@ func TestClassifyFirstForwardSafeCategories(t *testing.T) {
 		{name: "repeated log", text: repeatLog, tool: "Bash", input: `{"command":"tail app.log"}`, wantSafe: true, wantCat: FirstForwardRepeatedLog},
 		{name: "repeated grep", text: repeatListing, tool: "Grep", input: `{"pattern":"alpha","path":"src"}`, wantSafe: true, wantCat: FirstForwardRepeatedListing},
 		{name: "build output", text: buildOutput, tool: "Bash", input: `{"command":"go test ./..."}`, wantSafe: true, wantCat: FirstForwardTestBuildOutput},
+		{name: "repeated content", text: repeatedContent, tool: "Bash", input: `{"command":"cat notes.txt"}`, wantSafe: true, wantCat: "repeated_content"},
+		{name: "middle error kept", text: repeatLog + "\n" + repeatLog + "\n" + repeatLog + "\n" + repeatLog + "\nerror: unique failure in middle\n" + repeatLog + "\n" + repeatLog + "\n" + repeatLog + "\n" + repeatLog, tool: "Bash", input: `{"command":"tail app.log"}`, wantPreserve: FirstForwardPreserveError},
 		{name: "source kept", text: "package main\nfunc main() {\n\tprintln(\"hi\")\n}\n", tool: "Read", input: `{"file_path":"/repo/main.go"}`, wantPreserve: FirstForwardPreserveSource},
 		{name: "source kept by shape", text: "func A() {}\nfunc B() {}\nfunc C() {}\n", tool: "Bash", input: `{"command":"cat snippet"}`, wantPreserve: FirstForwardPreserveSource},
 		{name: "proof kept", text: "Theorem: every group has an identity.\nProof: by induction.\n∎", tool: "Bash", input: `{"command":"cat proof.txt"}`, wantPreserve: FirstForwardPreserveProof},
@@ -65,6 +73,17 @@ func TestClassifyFirstForwardSafeCategories(t *testing.T) {
 			}
 		})
 	}
+}
+
+func firstForwardContentSection(label string, lines int) string {
+	var builder strings.Builder
+	for i := 0; i < lines; i++ {
+		builder.WriteString(label)
+		builder.WriteString(": deterministic paragraph number ")
+		builder.WriteString(string(rune('a' + i%26)))
+		builder.WriteString(" with stable explanatory text and no volatile fields\n")
+	}
+	return strings.TrimSuffix(builder.String(), "\n")
 }
 
 func TestClassifyFirstForwardToolResultUserTextDoesNotTriggerFullRequest(t *testing.T) {

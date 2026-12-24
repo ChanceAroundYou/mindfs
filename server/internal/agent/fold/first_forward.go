@@ -14,6 +14,7 @@ const (
 	FirstForwardTestBuildOutput = "test_build_output"
 	FirstForwardRepeatedLog     = "repeated_log"
 	FirstForwardRepeatedListing = "repeated_grep_listing"
+	FirstForwardRepeatedContent = "repeated_content"
 
 	// Preserved categories describe content the pass deliberately leaves
 	// verbatim on first forward. Historical eligibility is separate.
@@ -124,9 +125,14 @@ func ClassifyFirstForward(text, userText, toolName, inputSummary string) FirstFo
 		decision.Category = FirstForwardRepeatedListing
 		return decision
 	}
-	if lines >= 6 && logRepeated(text, unique) {
+	if lines >= 6 && logRepeated(text) {
 		decision.Safe = true
 		decision.Category = FirstForwardRepeatedLog
+		return decision
+	}
+	if lines >= 6 && repeatedContentSections(text) >= 2 {
+		decision.Safe = true
+		decision.Category = FirstForwardRepeatedContent
 		return decision
 	}
 	decision.Preserve = FirstForwardPreserveUnknown
