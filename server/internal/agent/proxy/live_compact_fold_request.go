@@ -81,6 +81,7 @@ func (s *Server) foldBoundRequest(token, adapter string, body []byte, owner *ses
 	previous := s.previousEstimateFor(token, owner)
 	growth := s.noteRequestEstimateFor(token, owner, est)
 	actual, forwardEst := s.sessionCalibrationFor(token, owner)
+	sessionWindow, _ := s.sessionWindowFor(token, owner)
 	measured := liveCompactGate{est: est, growth: growth}
 	// Every path that returns `measured` forwards the body untouched (brake,
 	// observe-only, scan failure). Report its real size instead of zeroed plan
@@ -111,15 +112,16 @@ func (s *Server) foldBoundRequest(token, adapter string, body []byte, owner *ses
 		contextID = token[index+1:]
 	}
 	out, err := rt.engine.Fold(fold.Request{
-		Body:           body,
-		Session:        session,
-		Now:            start,
-		FoldAllowed:    allowed,
-		Preview:        !allowed,
-		LastEstimate:   previous,
-		LastActual:     actual,
-		LastForwardEst: forwardEst,
-		ContextID:      contextID,
+		Body:                body,
+		Session:             session,
+		Now:                 start,
+		FoldAllowed:         allowed,
+		Preview:             !allowed,
+		LastEstimate:        previous,
+		LastActual:          actual,
+		LastForwardEst:      forwardEst,
+		ContextWindowTokens: sessionWindow,
+		ContextID:           contextID,
 	})
 	// The engine spends the PostCompact signal and may flip the alias warning;
 	// both live on the proxy's session state.

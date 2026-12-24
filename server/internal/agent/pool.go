@@ -322,6 +322,7 @@ retryExisting:
 			p.compactProxy.MarkProviderSwitch(threadID)
 		}
 	}
+	p.attachWindowObserver(p.sessions[in.SessionKey])
 	return sess, nil
 }
 

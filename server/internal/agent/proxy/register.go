@@ -1,5 +1,7 @@
 package proxy
 
+import "mindfs/server/internal/agent/fold"
+
 // Session registration. A session's harness decides which wire adapter parses
 // and folds its requests; the adapter is chosen once, at registration.
 
@@ -30,7 +32,11 @@ func (s *Server) RegisterSessionWithHarness(token, realBaseURL, sessionKey, harn
 		defer old.foldMu.Unlock()
 	}
 	s.mu.Lock()
-	s.sessions[token] = newSessionState(harness, realBaseURL, sessionKey, foldAllowed)
+	next := newSessionState(harness, realBaseURL, sessionKey, foldAllowed)
+	if old != nil {
+		next.window.Generation = max(old.window.Generation, fold.CurrentWindowGeneration())
+	}
+	s.sessions[token] = next
 	s.mu.Unlock()
 }
 

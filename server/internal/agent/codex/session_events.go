@@ -155,6 +155,7 @@ func isContextCompactionItem(item codexsdk.ThreadItem) bool {
 // The three event shapes that carry one all go through here so none of them can
 // forget the hook; a session opened without it still emits its normal event.
 func (s *session) emitCompact(notice types.CompactNotice) {
+	s.resetWindowObservation()
 	s.emit(types.Event{Type: types.EventTypeCompact, SessionID: s.SessionID(), Data: notice})
 	if s.onCompact != nil {
 		s.onCompact(s.SessionID())

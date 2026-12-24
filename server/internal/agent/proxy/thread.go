@@ -43,7 +43,11 @@ func (s *Server) RegisterThread(threadID, sessionKey string) {
 		defer old.foldMu.Unlock()
 	}
 	s.mu.Lock()
-	s.sessions[key] = newSessionState(harnessCodex, "", sessionKey, true)
+	next := newSessionState(harnessCodex, "", sessionKey, true)
+	if old != nil {
+		next.window.Generation = max(old.window.Generation, fold.CurrentWindowGeneration())
+	}
+	s.sessions[key] = next
 	s.mu.Unlock()
 }
 

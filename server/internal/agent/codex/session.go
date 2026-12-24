@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"mindfs/server/internal/agent/fold"
 	"mindfs/server/internal/agent/logs"
 	types "mindfs/server/internal/agent/types"
 
@@ -36,6 +37,10 @@ type session struct {
 	onThreadRethreaded func(threadID string)
 	turn               types.TurnCanceler
 	contextWindow      types.ContextWindow
+	windowReport       fold.WindowObservation
+	windowGen          uint64
+	windowEpoch        uint64
+	windowObserver     ContextWindowObserver
 	planTextByID       map[string]string
 	// emitted 是本会话累计发出的事件数。writer 冲突重试只在**一个事件都没发出去**
 	// 时进行：那说明 thread/resume 就失败了，重发不会重复内容；一旦有 delta 落地，
@@ -332,6 +337,8 @@ func (s *session) ensureThreadProvider(ctx context.Context) error {
 	s.thread = thread
 	s.threadOpts = opts
 	s.threadID = forked
+	s.windowGen = fold.NextWindowGeneration()
+	s.windowReport = fold.WindowObservation{Source: fold.WindowSourceUnknown, ThreadID: forked}
 	s.mu.Unlock()
 	log.Printf("[agent/codex] provider.rethreaded session=%s path=settings source=%s forked=%s", s.sessionKey, threadID, forked)
 	if notify := s.onThreadRethreaded; notify != nil {
@@ -417,6 +424,10 @@ func (s *session) setThreadID(id string) {
 	s.mu.Lock()
 	changed := s.threadID != id
 	s.threadID = id
+	if changed {
+		s.windowGen = fold.NextWindowGeneration()
+		s.windowReport = fold.WindowObservation{Source: fold.WindowSourceUnknown, ThreadID: id}
+	}
 	notify := s.onThreadStart
 	s.mu.Unlock()
 	if changed && notify != nil {

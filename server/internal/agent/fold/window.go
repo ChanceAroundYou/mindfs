@@ -23,22 +23,20 @@ type WindowResolution struct {
 // ResolveWindow takes only a validated same-generation context sample.
 // The two primary harnesses have fixed defaults, independent of model names.
 func (e *Engine) ResolveWindow(req Request, model string) WindowResolution {
-	if req.WindowTokens > 0 {
-		return WindowResolution{Tokens: req.WindowTokens, Source: WindowSourceObserved}
-	}
-	if req.ContextWindowTokens > 0 {
-		return WindowResolution{Tokens: req.ContextWindowTokens, Source: WindowSourceContext}
-	}
-	if e.cfg.WindowTokens > 0 {
-		return WindowResolution{Tokens: e.cfg.WindowTokens, Source: WindowSourceConfig}
-	}
+	fallback := 0
 	if e.adapter != nil {
 		switch e.adapter.Name() {
 		case "responses":
-			return WindowResolution{Tokens: 258400, Source: WindowSourceFallback}
+			fallback = CodexFallbackWindow
 		case "anthropic":
-			return WindowResolution{Tokens: 200000, Source: WindowSourceFallback}
+			fallback = ClaudeCodeFallbackWindow
 		}
+	}
+	got := ResolveRequestWindow(req.WindowTokens, req.ContextWindowTokens, e.cfg.WindowTokens, fallback)
+	if got.Tokens > 0 {
+		return got
+	}
+	if e.adapter != nil {
 		if window := e.adapter.Window(model); window > 0 {
 			return WindowResolution{Tokens: window, Source: WindowSourceAdapter}
 		}

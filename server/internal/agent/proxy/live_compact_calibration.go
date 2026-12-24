@@ -37,7 +37,7 @@ func (s *Server) sessionCalibration(token string) (actual, forwardEst int) {
 func (s *Server) sessionCalibrationFor(token string, owner *sessionState) (actual, forwardEst int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.currentSessionLocked(token, owner) {
+	if !s.currentSessionLocked(token, owner) || owner.calibrationReset {
 		return 0, 0
 	}
 	return owner.lastActual, owner.lastForwardEst

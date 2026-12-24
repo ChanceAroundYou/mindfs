@@ -6,9 +6,8 @@ import (
 	"log"
 	"strings"
 
-	types "mindfs/server/internal/agent/types"
-
 	codexsdk "github.com/fanwenlin/codex-go-sdk/codex"
+	types "mindfs/server/internal/agent/types"
 )
 
 func (s *session) CurrentModel() string {
@@ -54,6 +53,7 @@ func (s *session) SetModel(ctx context.Context, model string) error {
 	s.threadOpts = opts
 	s.threadID = threadID
 	s.mu.Unlock()
+	s.invalidateWindow()
 	return nil
 }
 

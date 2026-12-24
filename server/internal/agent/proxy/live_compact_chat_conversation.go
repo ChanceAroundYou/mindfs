@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"log"
 	"strings"
+
+	"mindfs/server/internal/agent/fold"
 )
 
 // One `agy acp` process serves every conversation of an agent (the CLI reads
@@ -89,7 +91,11 @@ func (s *Server) RegisterConversation(token, conversationID, sessionKey string, 
 	if s.sessions[token] != owner {
 		return false
 	}
-	s.sessions[key] = newSessionState(owner.harness, owner.realBaseURL, sessionKey, foldAllowed)
+	next := newSessionState(owner.harness, owner.realBaseURL, sessionKey, foldAllowed)
+	if old != nil {
+		next.window.Generation = max(old.window.Generation, fold.CurrentWindowGeneration())
+	}
+	s.sessions[key] = next
 	delete(s.unknownConversations, key)
 	return true
 }
