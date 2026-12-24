@@ -88,6 +88,25 @@ func (s *Server) foldSessionFor(token string, owner *sessionState) *fold.Session
 	if owner.live.batch == nil {
 		owner.live.batch = fold.NewBatchState(owner.live.compactionEpoch, commits.Len() > 0)
 	}
+	if owner.live.cacheSampleEpoch != owner.live.compactionEpoch {
+		owner.live.cacheSampleEpoch = owner.live.compactionEpoch
+		owner.live.cacheUnknown = true
+		owner.live.cacheMissingReason = "compaction_boundary"
+		owner.live.lastCacheState = cacheStateUnobserved
+		owner.live.noReadStreak = 0
+		owner.live.lastCacheContext = 0
+		owner.live.lastCacheRead = 0
+		owner.live.lastCacheCreation = 0
+		owner.live.lastCacheFields = cacheFieldsNone
+		owner.live.lastCacheTTL = ""
+		owner.live.lastCacheTTLSource = ""
+		owner.live.expectCacheRebuild = false
+	}
+	snapshotContext := owner.live.lastContext
+	snapshotCacheUnknown := owner.live.cacheUnknown
+	if owner.live.lastCacheContext > 0 && !snapshotCacheUnknown {
+		snapshotContext = owner.live.lastCacheContext
+	}
 	return &fold.Session{
 		Commits:           commits,
 		FirstForward:      firstForward,
@@ -95,10 +114,10 @@ func (s *Server) foldSessionFor(token string, owner *sessionState) *fold.Session
 		CompactedAt:       owner.live.pendingColdFoldAt,
 		LastUsageAt:       owner.live.lastUsageAt,
 		NoReadStreak:      owner.live.noReadStreak,
-		LastContext:       owner.live.lastContext,
+		LastContext:       snapshotContext,
 		LastCacheRead:     owner.live.lastCacheRead,
 		LastCacheCreation: owner.live.lastCacheCreation,
-		CacheUnknown:      owner.live.cacheUnknown,
+		CacheUnknown:      snapshotCacheUnknown,
 		CacheState:        owner.live.cacheEvidence(),
 		ContextEpoch:      owner.live.compactionEpoch,
 		Generation:        owner.generation,

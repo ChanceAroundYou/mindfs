@@ -25549,8 +25549,13 @@ groups:
     title: "Live Compact 第四期 A：会话级并发安全与代次保护"
     kind: fix
     symptom: "同一会话的并发请求不再触发 BatchState/ReplacePending/NoteNewCommit 数据竞争，并发回读统计快照不再共享失败原因 map，压缩信号或会话重注册后的旧决策不会回写新代次状态。"
-    why: "MindFS 在同一 token/thread/对话下会并发转发请求并共享批次累积、提交集合与首次转发状态；必须按会话串行化决策和状态提交、隔离跨会话锁、在锁内校验代次与注册身份并深拷贝诊断快照，才能避免竞态崩溃、错记批次计数或旧请求污染新会话。五期在折叠快照中独立传递缓存证据，重写后预期未命中必须中断连续零读，防止触发额外冷折叠。"
+    why: "MindFS 在同一 token/thread/对话下会并发转发请求并共享批次累积、提交集合与首次转发状态；必须按会话串行化决策和状态提交、隔离跨会话锁、在锁内校验代次与注册身份并深拷贝诊断快照，才能避免竞态崩溃、错记批次计数或旧请求污染新会话。五期在折叠快照中独立传递缓存证据，重写后预期未命中必须中断连续零读，防止触发额外冷折叠。请求与用量按代次、序号绑定。缺失的写计数不能沿用上一轮或按普通输入量计算。"
     files:
+      - server/internal/agent/proxy/cache_sample.go
+      - server/internal/agent/proxy/live_compact_turn.go
+      - server/internal/agent/proxy/live_compact_usage_tracking.go
+      - server/internal/agent/proxy/usage.go
+      - server/internal/agent/proxy/provider_route.go
       - server/internal/agent/fold/cache_evidence.go
       - server/internal/agent/proxy/cache_evidence.go
       - server/internal/agent/proxy/live_compact_calibration.go
@@ -25568,9 +25573,14 @@ groups:
       - server/internal/agent/proxy/live_compact_ledger.go
       - docs/upstream-customizations.yaml
     tests:
+      - server/internal/agent/proxy/live_compact_cache_sample_test.go
+      - server/internal/agent/proxy/phase4_observability_test.go
       - server/internal/agent/proxy/cache_evidence_test.go
       - server/internal/agent/proxy/live_compact_concurrency_test.go
     anchors:
+      - 'server/internal/agent/proxy/cache_sample.go:func (s *Server) commitCacheSample('
+      - 'server/internal/agent/proxy/live_compact_cache_sample_test.go:func TestCacheSampleMissingWriteDoesNotReusePreviousValue('
+      - 'server/internal/agent/proxy/live_compact_cache_sample_test.go:func TestCacheSampleRequestBindingRejectsStaleResponse('
       - 'server/internal/agent/proxy/cache_evidence.go:func (st *liveCompactState) cacheEvidence('
       - 'server/internal/agent/proxy/cache_evidence_test.go:func TestCacheEvidenceContract('
       - 'server/internal/agent/proxy/session_state.go:foldMu sync.Mutex'

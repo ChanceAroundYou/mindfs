@@ -17,15 +17,18 @@ type foldCacheSnapshot struct {
 }
 
 type foldLedgerPending struct {
-	harness        string
-	mode           string
-	reqBytes       int
-	forwardedBytes int
-	reqTokens      int
-	forwardTokens  int
-	result         foldResult
-	elapsed        time.Duration
-	cacheBefore    foldCacheSnapshot
+	harness               string
+	mode                  string
+	reqBytes              int
+	forwardedBytes        int
+	reqTokens             int
+	forwardTokens         int
+	result                foldResult
+	elapsed               time.Duration
+	cacheBefore           foldCacheSnapshot
+	completeCacheCounters bool
+	strictCacheCounters   bool
+	legacyUsageMask       bool
 	// afterMissingReason is supplied by the route when the response was not
 	// scanned (for example Content-Encoding), so the ledger records why the
 	// after snapshot is unknown instead of a generic missing label.
@@ -103,6 +106,9 @@ func (s *Server) writeFoldLedger(token string, pending *foldLedgerPending, total
 	if pending == nil {
 		return
 	}
+	pending.legacyUsageMask = !totals.fieldsObserved
+	pending.strictCacheCounters = totals.fieldsObserved
+	pending.completeCacheCounters = totals.HasUsageFields()
 	usage := fold.Usage{
 		Source:        fold.UsageSourceMissing,
 		RewriteTokens: -1,
@@ -155,6 +161,7 @@ func (s *Server) writeFoldLedgerUsage(token string, pending *foldLedgerPending, 
 	if usage.MissingReason == "" && pending.afterMissingReason != "" {
 		usage.MissingReason = pending.afterMissingReason
 	}
+	usageComplete := !pending.strictCacheCounters || pending.completeCacheCounters || pending.legacyUsageMask || usage.CacheWrite > 0
 	// The three stored counters are disjoint (fresh input, cache write, cache
 	// read), so the fresh part is what is left after both cache paths.
 	fresh := usage.ContextTokens - usage.CacheRead - usage.CacheWrite
@@ -219,7 +226,7 @@ func (s *Server) writeFoldLedgerUsage(token string, pending *foldLedgerPending, 
 	}
 	observedRebuild := -1
 	observedSource := "usage_missing"
-	if source == fold.UsageSourceResponse && rewrite >= 0 {
+	if source == fold.UsageSourceResponse && rewrite >= 0 && (usageComplete || usage.ContextTokens > 0) {
 		observedRebuild = rewrite
 		observedSource = "response_usage"
 	}
@@ -233,8 +240,13 @@ func (s *Server) writeFoldLedgerUsage(token string, pending *foldLedgerPending, 
 			if cacheWrite < 0 {
 				cacheWrite = 0
 			}
-			entry.AttributedRebuildTokens = cacheWrite
-			entry.AttributedRebuildSource = "cache_creation"
+			if cacheWrite > 0 || usageComplete {
+				entry.AttributedRebuildTokens = cacheWrite
+				entry.AttributedRebuildSource = "cache_creation"
+			} else {
+				entry.AttributedRebuildTokens = -1
+				entry.AttributedRebuildSource = "missing_fields"
+			}
 		} else {
 			entry.AttributedRebuildTokens = 0
 			entry.AttributedRebuildSource = "not_rewritten"

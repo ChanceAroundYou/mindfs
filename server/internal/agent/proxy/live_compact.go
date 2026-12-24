@@ -40,13 +40,20 @@ type liveCompactState struct {
 	// conservative. expectCacheRebuild suppresses the expected cache miss on
 	// the first response after a new fold commit, so our own rewrite cannot
 	// feed the no-read cold detector.
-	cacheUnknown       bool
-	cacheMissingReason string
-	lastCacheContext   int
-	lastCacheCreation  int
-	lastCacheRead      int
-	expectCacheRebuild bool
-	lastCacheState     string
+	cacheUnknown          bool
+	cacheMissingReason    string
+	lastCacheContext      int
+	lastCacheCreation     int
+	lastCacheRead         int
+	lastCacheFields       int
+	lastCacheState        string
+	lastCacheSampleSeq    uint64
+	cacheSampleAppliedSeq uint64
+	nextCacheSampleSeq    uint64
+	cacheSampleEpoch      int
+	lastCacheTTL          string
+	lastCacheTTLSource    string
+	expectCacheRebuild    bool
 	// batch is the per-session hot-cache accumulation state; it is shared by
 	// pointer with fold.Session and reset when compactionEpoch changes.
 	batch *fold.BatchState
@@ -293,7 +300,6 @@ func (s *Server) recordLiveCompactUsageWithReason(token string, turn *liveCompac
 	if turn == nil {
 		return
 	}
-	s.noteActualContextWithReason(token, totals, missingReason)
 	if turn.ledger != nil {
 		turn.ledger.afterMissingReason = missingReason
 		s.writeFoldLedger(token, turn.ledger, totals)

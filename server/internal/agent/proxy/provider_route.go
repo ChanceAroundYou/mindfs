@@ -168,9 +168,24 @@ func (s *Server) handleProvider(w http.ResponseWriter, r *http.Request) {
 	if scanned {
 		body, result, pending, gate = s.foldRequestLedgerFor(key, "responses", body)
 	}
+	if pending != nil {
+		pending.completeCacheCounters = false
+		pending.strictCacheCounters = true
+	}
+	var requestSample *cacheSampleRequest
+	if scanned && observed {
+		owner := s.cacheSampleOwner(key)
+		if owner != nil {
+			est := estimateByteTokens(body)
+			requestSample = s.bindCacheSampleRequestForOwner(key, owner, est, result.newBlocks > 0, requestCacheTTL(body, adapterResponses))
+		}
+	}
 
 	req, err := http.NewRequestWithContext(r.Context(), r.Method, targetURL.String(), bytes.NewReader(body))
 	if err != nil {
+		if requestSample != nil && !requestSample.auxiliary {
+			_ = s.commitCacheSample(requestSample, usageTotals{MissingReason: fold.UsageMissingUpstreamUnreachable})
+		}
 		http.Error(w, "build request", http.StatusInternalServerError)
 		return
 	}
@@ -187,6 +202,9 @@ func (s *Server) handleProvider(w http.ResponseWriter, r *http.Request) {
 				RewriteTokens: -1,
 				MissingReason: fold.UsageMissingUpstreamUnreachable,
 			})
+		}
+		if requestSample != nil && !requestSample.auxiliary {
+			_ = s.commitCacheSample(requestSample, usageTotals{MissingReason: fold.UsageMissingUpstreamUnreachable})
 		}
 		http.Error(w, "upstream error: "+err.Error(), http.StatusBadGateway)
 		return
@@ -222,10 +240,12 @@ func (s *Server) handleProvider(w http.ResponseWriter, r *http.Request) {
 	// compressed body is not scanned (the bytes are not readable text) and the
 	// sample stays missing rather than becoming a fabricated zero.
 	var scanner *responses.UsageScanner
+	var evidenceScanner *usageScanner
 	reader := io.Reader(resp.Body)
 	if observed && resp.Header.Get("Content-Encoding") == "" {
 		scanner = responses.NewUsageScanner()
-		reader = io.TeeReader(resp.Body, scanner)
+		evidenceScanner = newUsageScanner()
+		reader = io.TeeReader(resp.Body, io.MultiWriter(scanner, evidenceScanner))
 	}
 	_, _ = io.Copy(&flushWriter{w: w}, reader)
 	// A missing sample keeps a reason: "no usage" is not the same failure as a
@@ -247,13 +267,33 @@ func (s *Server) handleProvider(w http.ResponseWriter, r *http.Request) {
 			usage.MissingReason = missingReason
 		}
 	}
+	if requestSample != nil && !requestSample.auxiliary {
+		totals := foldUsageTotals(usage).withPresence(false, false, false)
+		if evidenceScanner != nil {
+			raw := evidenceScanner.Totals()
+			if raw.Seen {
+				totals = foldUsageTotals(usage).withPresence(raw.seenRead, raw.seenWrite, raw.seenContext)
+				totals.MissingReason = usage.MissingReason
+				if raw.CacheTTL != "" {
+					totals.CacheTTL = raw.CacheTTL
+				}
+			}
+		}
+		totals.MissingReason = usage.MissingReason
+		_ = s.commitCacheSample(requestSample, totals)
+		if pending != nil && evidenceScanner != nil {
+			pending.completeCacheCounters = evidenceScanner.Totals().HasUsageFields()
+		}
+	}
 	// The ledger line belongs to a folded turn only: its bytes describe a
 	// rewrite. The calibration pair belongs to the session and is updated by
 	// every response that carried a usage block.
 	if pending != nil {
 		s.writeFoldLedgerUsage(key, pending, usage, target.base)
 	}
-	s.noteActualContextWithReason(key, foldUsageTotals(usage), usage.MissingReason)
+	if requestSample == nil {
+		s.noteActualContextWithReason(key, foldUsageTotals(usage), usage.MissingReason)
+	}
 	if scanned && gate.decision != "" {
 		logLiveCompactProvider(key, gate, result, usage)
 	}

@@ -6,59 +6,138 @@ import (
 	"mindfs/server/internal/agent/fold"
 )
 
-// recordProxyResponseUsage turns the scanner sample (or its absence) into the
-// session cache state and, when a rewrite happened, the pending ledger row.
+// recordProxyResponseUsage is the compatibility entry point used by callers
+// that do not carry a request binding. Production handlers use
+// recordBoundProxyResponseUsage.
 func (s *Server) recordProxyResponseUsage(resp *http.Response, scanner *usageScanner, token, chatStateKey string, turn *liveCompactTurn, messagesLedger, chatLedger *foldLedgerPending, chatConversation, trackMessages bool) {
-	var totals usageTotals
+	totals, missingReason := responseUsageSample(resp, scanner)
+	if turn != nil && turn.ledger != nil {
+		turn.ledger.completeCacheCounters = totals.HasUsageFields()
+	}
+	if chatLedger != nil {
+		chatLedger.completeCacheCounters = totals.HasUsageFields()
+	}
+	if messagesLedger != nil {
+		messagesLedger.completeCacheCounters = totals.HasUsageFields()
+	}
+	if turn != nil && turn.request != nil {
+		_ = s.commitCacheSample(turn.request, totals)
+		if !turn.request.auxiliary {
+			return
+		}
+	} else if turn == nil {
+		s.noteCacheMissing(token, missingReason)
+	}
+	if turn != nil {
+		s.recordLiveCompactUsageWithReason(token, turn, totals, missingReason)
+		return
+	}
+	if chatLedger != nil {
+		chatLedger.afterMissingReason = missingReason
+		s.writeFoldLedgerUsage(chatStateKey, chatLedger, totals.foldUsage(), s.sessionUpstreamBase(chatStateKey))
+	}
+	if messagesLedger != nil && (chatConversation || trackMessages) {
+		messagesLedger.afterMissingReason = missingReason
+		s.writeFoldLedgerUsage(token, messagesLedger, totals.foldUsage(), s.sessionUpstreamBase(token))
+	}
+}
+
+func (s *Server) recordBoundProxyResponseUsage(resp *http.Response, scanner *usageScanner, token, chatStateKey string, turn *liveCompactTurn, request *cacheSampleRequest, messagesLedger, chatLedger *foldLedgerPending, chatConversation, trackMessages bool) {
+	totals, missingReason := responseUsageSample(resp, scanner)
+	if turn != nil && turn.ledger != nil {
+		turn.ledger.completeCacheCounters = totals.HasUsageFields()
+	}
+	if chatLedger != nil {
+		chatLedger.completeCacheCounters = totals.HasUsageFields()
+	}
+	if messagesLedger != nil {
+		messagesLedger.completeCacheCounters = totals.HasUsageFields()
+	}
+	if request != nil {
+		if !request.auxiliary {
+			_ = s.commitCacheSample(request, totals)
+		}
+	}
+	if turn != nil {
+		s.recordLiveCompactUsageWithReason(token, turn, totals, missingReason)
+		return
+	}
+	if request != nil && request.auxiliary {
+		return
+	}
+	if chatConversation || chatLedger != nil {
+		if chatLedger != nil {
+			chatLedger.afterMissingReason = missingReason
+			s.writeFoldLedgerUsage(chatStateKey, chatLedger, totals.foldUsage(), s.sessionUpstreamBase(chatStateKey))
+		}
+		return
+	}
+	if trackMessages && messagesLedger != nil {
+		messagesLedger.afterMissingReason = missingReason
+		s.writeFoldLedgerUsage(token, messagesLedger, totals.foldUsage(), s.sessionUpstreamBase(token))
+	}
+}
+
+func responseUsageSample(resp *http.Response, scanner *usageScanner) (usageTotals, string) {
 	missingReason := fold.UsageMissingNotObserved
 	if scanner != nil {
-		// This turn's own totals: the log line pairs them with this request's
-		// estimate. A stream with no usage block leaves Seen false, and the
-		// turn still closes with actual_in=-1.
-		totals = scanner.Totals()
 		missingReason = fold.UsageMissingNoUsageBlock
-	} else if resp.Header.Get("Content-Encoding") != "" {
+	} else if resp != nil && resp.Header.Get("Content-Encoding") != "" {
 		missingReason = fold.UsageMissingContentEncoding
-	} else if resp.StatusCode >= 400 {
+	} else if resp != nil && resp.StatusCode >= 400 {
 		missingReason = fold.UsageMissingNotObserved
+	}
+	var totals usageTotals
+	if scanner != nil {
+		totals = scanner.Totals()
+		if !totals.Seen && scanner.ParseFailed() {
+			missingReason = cacheMissingParseFailed
+		}
 	}
 	if totals.Seen {
 		missingReason = ""
 	}
-	switch {
-	case turn != nil:
-		s.recordLiveCompactUsageWithReason(token, turn, totals, missingReason)
-	case chatConversation || chatLedger != nil:
-		s.noteActualContextWithReason(chatStateKey, totals, missingReason)
-		if chatLedger != nil {
-			chatLedger.afterMissingReason = missingReason
-			s.writeFoldLedger(chatStateKey, chatLedger, totals)
-		}
-	case trackMessages:
-		s.noteActualContextWithReason(token, totals, missingReason)
-		if messagesLedger != nil {
-			messagesLedger.afterMissingReason = missingReason
-			s.writeFoldLedger(token, messagesLedger, totals)
-		}
+	totals.MissingReason = missingReason
+	return totals, missingReason
+}
+
+// finishUsageOnError closes a turn whose request never reached a response
+// body. A bound request is handled by finishBoundUsageOnError before this
+// compatibility path.
+func (s *Server) finishUsageOnError(token, chatStateKey string, turn *liveCompactTurn, messagesLedger, chatLedger *foldLedgerPending, trackMessages bool) {
+	totals := usageTotals{MissingReason: fold.UsageMissingUpstreamUnreachable}
+	if turn != nil {
+		s.recordLiveCompactUsageWithReason(token, turn, totals, totals.MissingReason)
+		return
+	}
+	s.noteCacheMissing(token, totals.MissingReason)
+	if chatLedger != nil {
+		chatLedger.afterMissingReason = totals.MissingReason
+		s.writeFoldLedgerUsage(chatStateKey, chatLedger, totals.foldUsage(), s.sessionUpstreamBase(chatStateKey))
+	}
+	if trackMessages && messagesLedger != nil {
+		messagesLedger.afterMissingReason = totals.MissingReason
+		s.writeFoldLedgerUsage(token, messagesLedger, totals.foldUsage(), s.sessionUpstreamBase(token))
 	}
 }
 
-// finishUsageOnError keeps cache/missing diagnostics honest when a request
-// never reached a response body.
-func (s *Server) finishUsageOnError(token, chatStateKey string, turn *liveCompactTurn, messagesLedger, chatLedger *foldLedgerPending, trackMessages bool) {
-	reason := fold.UsageMissingNotObserved
-	switch {
-	case turn != nil:
-		s.recordLiveCompactUsageWithReason(token, turn, usageTotals{}, reason)
-	case chatLedger != nil:
-		s.noteActualContextWithReason(chatStateKey, usageTotals{}, reason)
-		chatLedger.afterMissingReason = reason
-		s.writeFoldLedger(chatStateKey, chatLedger, usageTotals{})
-	case trackMessages:
-		s.noteActualContextWithReason(token, usageTotals{}, reason)
-		if messagesLedger != nil {
-			messagesLedger.afterMissingReason = reason
-			s.writeFoldLedger(token, messagesLedger, usageTotals{})
-		}
+func (s *Server) finishBoundUsageOnError(stateKey string, request *cacheSampleRequest, totals usageTotals, token, chatStateKey string, turn *liveCompactTurn, messagesLedger, chatLedger *foldLedgerPending, trackMessages bool) {
+	if request != nil && !request.auxiliary {
+		_ = s.commitCacheSample(request, totals)
+	}
+	if turn != nil {
+		s.recordLiveCompactUsageWithReason(token, turn, totals, totals.MissingReason)
+		return
+	}
+	if request != nil && request.auxiliary {
+		return
+	}
+	if chatLedger != nil {
+		chatLedger.afterMissingReason = totals.MissingReason
+		s.writeFoldLedgerUsage(chatStateKey, chatLedger, totals.foldUsage(), s.sessionUpstreamBase(chatStateKey))
+	}
+	if trackMessages && messagesLedger != nil {
+		messagesLedger.afterMissingReason = totals.MissingReason
+		s.writeFoldLedgerUsage(token, messagesLedger, totals.foldUsage(), s.sessionUpstreamBase(token))
 	}
 }

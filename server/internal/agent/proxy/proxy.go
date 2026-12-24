@@ -341,6 +341,7 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 	// session). It is not a bug and nothing reads drift but the log; the drift
 	// gate in the design is measured in shadow, where the body is untouched.
 	var turn *liveCompactTurn
+	var requestSample *cacheSampleRequest
 	var messagesLedger *foldLedgerPending
 	var chatLedger *foldLedgerPending
 	// chatStateKey is token except for an Antigravity chat request whose
@@ -387,11 +388,21 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 	trackMessages := isMessagesPath(remainder) && (turn != nil || messagesLedger != nil ||
 		(s.harnessRuntimeFor(harnessClaude).cfg.Observes() &&
 			!s.liveCompactDisabled() && s.sessionFoldAllowed(token)))
+	activeStateKey := token
+	if chatConversation {
+		activeStateKey = chatStateKey
+	}
+	if r.Method == http.MethodPost && (isMessagesPath(remainder) || chatConversation) {
+		requestSample = s.bindBoundRequest(activeStateKey, body)
+		if turn != nil {
+			turn.request = requestSample
+		}
+	}
 
 	// Forward request.
 	req, err := http.NewRequestWithContext(r.Context(), r.Method, target.String(), bytes.NewReader(body))
 	if err != nil {
-		s.finishUsageOnError(token, chatStateKey, turn, messagesLedger, chatLedger, trackMessages)
+		s.finishBoundUsageOnError(activeStateKey, requestSample, usageTotals{MissingReason: fold.UsageMissingUpstreamUnreachable}, token, chatStateKey, turn, messagesLedger, chatLedger, trackMessages)
 		http.Error(w, "build request", http.StatusInternalServerError)
 		return
 	}
@@ -400,7 +411,7 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := http.DefaultTransport.RoundTrip(req)
 	if err != nil {
-		s.finishUsageOnError(token, chatStateKey, turn, messagesLedger, chatLedger, trackMessages)
+		s.finishBoundUsageOnError(activeStateKey, requestSample, usageTotals{MissingReason: fold.UsageMissingUpstreamUnreachable}, token, chatStateKey, turn, messagesLedger, chatLedger, trackMessages)
 		http.Error(w, "upstream error: "+err.Error(), http.StatusBadGateway)
 		return
 	}
@@ -425,7 +436,7 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 		reader = io.TeeReader(resp.Body, scanner)
 	}
 	_, _ = io.Copy(&flushWriter{w: w}, reader)
-	s.recordProxyResponseUsage(resp, scanner, token, chatStateKey, turn, messagesLedger, chatLedger, chatConversation, trackMessages)
+	s.recordBoundProxyResponseUsage(resp, scanner, token, chatStateKey, turn, requestSample, messagesLedger, chatLedger, chatConversation, trackMessages)
 }
 
 // flushWriter 在每次 Write 之后 flush，保持上游 SSE 的实时性。
