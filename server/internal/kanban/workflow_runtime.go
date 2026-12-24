@@ -65,6 +65,15 @@ func workflowDriveKey(rootID, taskID string) string {
 	return strings.TrimSpace(rootID) + "\x00" + strings.TrimSpace(taskID)
 }
 
+// WakeRunflow is the Router's write-side entry: every approved trigger
+// (comment, migration, RunNow, resume, startup reconciliation, agent report)
+// funnels here. Exactly one driver runs per task; a duplicate wake marks the
+// current driver to re-read state once more instead of racing a second turn.
+func (s *Service) WakeRunflow(ctx context.Context, rootID, taskID, cause string) error {
+	_, err := s.wakeRunflow(ctx, rootID, taskID, cause, false)
+	return err
+}
+
 // WaitRunflowIdle waits until no driver is running for the task. It exists
 // for deterministic tests and operator flows that need to observe a quiescent
 // run; it never starts work itself.

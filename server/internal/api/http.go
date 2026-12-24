@@ -122,7 +122,8 @@ type HTTPHandler struct {
 	TargetExecutionRecheck func(ctx context.Context, req actionclass.Request) error
 	// LifecycleTargetGate 是 Project Router 1c 目标端生产执行闸门：准备/提交
 	// 许可、启动前复核、消费一次性许可并统计真实启动次数。nil = fail-closed。
-	LifecycleTargetGate   *actionclass.TargetGate
+	LifecycleTargetGate *actionclass.TargetGate
+
 	pendingGrants         sync.Map
 	LifecyclePrimaryCheck func(context.Context, actionclass.Request, actionclass.GrantRequest, string) error
 

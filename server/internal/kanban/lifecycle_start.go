@@ -77,15 +77,6 @@ func (s *Service) RunNowWithReceipt(ctx context.Context, in MoveInput) (string, 
 	}
 }
 
-// WakeRunflow is the Router's write-side entry: every approved trigger
-// (comment, migration, RunNow, resume, startup reconciliation, agent report)
-// funnels here. Exactly one driver runs per task; a duplicate wake marks the
-// current driver to re-read state once more instead of racing a second turn.
-func (s *Service) WakeRunflow(ctx context.Context, rootID, taskID, cause string) error {
-	_, err := s.wakeRunflow(ctx, rootID, taskID, cause, false)
-	return err
-}
-
 func (s *Service) wakeRunflow(ctx context.Context, rootID, taskID, cause string, requireNew bool) (<-chan struct{}, error) {
 	if s == nil {
 		return nil, errors.New("kanban service not configured")
