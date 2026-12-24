@@ -1,11 +1,5 @@
 package proxy
 
-import (
-	"time"
-
-	"mindfs/server/internal/agent/fold"
-)
-
 // noteRequestEstimate records this request's pre-fold size and returns how much
 // it grew since the previous one. The first request of a session returns zero:
 // its whole size would otherwise look like growth.
@@ -92,64 +86,36 @@ func (s *Server) noteActualContext(token string, totals usageTotals) {
 }
 
 func (s *Server) noteActualContextWithReason(token string, totals usageTotals, missingReason string) {
-	if !totals.Seen {
-		// Missing usage is unknown, not zero and not a preserved miss streak.
-		// Mark the cache state unknown and clear the streak so the conservative
-		// cold policy cannot mistake stale observations for this request.
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		st, ok := s.sessions[token]
-		if !ok {
-			return
-		}
-		st.live.cacheUnknown = true
-		st.live.noReadStreak = 0
-		// Keep expectCacheRebuild: a missing sample neither proves the cache
-		// was warm nor consumes the one expected miss after our own rewrite.
-		if missingReason == "" {
-			missingReason = fold.UsageMissingNoUsageBlock
-		}
-		st.live.cacheMissingReason = missingReason
-		return
-	}
-	actual := totals.ContextTokens()
+	// Compatibility wrapper for callers and older tests. Bind against the
+	// current pending estimate, then use the same atomic, stale-safe path as
+	// the live proxy handlers.
+	totals.MissingReason = missingReason
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	st, ok := s.sessions[token]
+	est := 0
+	if ok {
+		est = st.pendingForwardEst
+	}
+	s.mu.Unlock()
 	if !ok {
 		return
 	}
-	st.live.lastUsageAt = time.Now()
-	st.live.cacheUnknown = false
-	st.live.cacheMissingReason = ""
-	st.live.lastCacheContext = actual
-	st.live.lastCacheCreation = totals.CacheCreationInputTokens
-	st.live.lastCacheRead = totals.CacheReadInputTokens
-	if actual > 0 {
-		st.live.lastContext = actual
-		if !st.auxiliarySample() {
-			st.lastActual = actual
-			// Commit the pair atomically: whenever the estimate is known, the
-			// other half of the pair is this request's, never an older one's.
-			if st.pendingForwardEst > 0 {
-				st.lastForwardEst = st.pendingForwardEst
-			}
-			st.calibrationReset = false
+	// The legacy helper represents the response to the request that most
+	// recently called noteForwardEstimate. It still has to reject a replacement
+	// record or compaction between those two calls.
+	req := s.bindCacheSampleRequestForOwner(token, st, est, false, "")
+	if req != nil && req.auxiliary && totals.Seen {
+		// Legacy direct callers historically updated the cache observation but
+		// protected only the calibration pair. Bound proxy responses use the
+		// stricter commitCacheSample path and never touch shared cache state.
+		s.mu.Lock()
+		if s.currentSessionLocked(token, st) {
+			st.live.lastContext = totals.ContextTokens()
+			st.live.lastCacheContext = totals.ContextTokens()
 		}
+		s.mu.Unlock()
 	}
-	// Neither read nor write means this response was served without touching
-	// the cache at all. The first miss after our own new fold is expected (the
-	// rewrite broke the prefix), so it must not count toward the no-read streak.
-	if totals.CacheReadInputTokens == 0 && totals.CacheCreationInputTokens == 0 {
-		if st.live.expectCacheRebuild {
-			st.live.expectCacheRebuild = false
-		} else {
-			st.live.noReadStreak++
-		}
-	} else {
-		st.live.noReadStreak = 0
-		st.live.expectCacheRebuild = false
-	}
+	_ = s.commitCacheSample(req, totals)
 }
 
 // noteFoldRewrite marks the next response as an expected cache rebuild after

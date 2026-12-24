@@ -61,9 +61,21 @@ func (s *Server) sessionUpstreamBase(token string) string {
 // final output count in `message_delta` (usage). Both shapes are accepted.
 // Non-streaming JSON responses are not scanned; Claude Code always streams.
 type usageScanner struct {
-	pending []byte
-	maxLine int
-	totals  usageTotals
+	pending     []byte
+	maxLine     int
+	totals      usageTotals
+	parseFailed bool
+}
+
+// UsageEvidence preserves field presence from the wire. A cache counter of
+// zero is evidence only when its JSON field was present; absent fields remain
+// unobserved and cannot confirm a cold cache.
+func (t usageTotals) withPresence(read, write, context bool) usageTotals {
+	t.fieldsObserved = true
+	t.seenRead = read
+	t.seenWrite = write
+	t.seenContext = context
+	return t
 }
 
 type usageTotals struct {
@@ -72,22 +84,39 @@ type usageTotals struct {
 	CacheReadInputTokens     int
 	OutputTokens             int
 	Seen                     bool
+	MissingReason            string
+	CacheTTL                 string
+	fieldsObserved           bool
+	seenRead                 bool
+	seenWrite                bool
+	seenContext              bool
 }
 
 type usagePayload struct {
-	InputTokens              int `json:"input_tokens"`
-	CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
-	CacheReadInputTokens     int `json:"cache_read_input_tokens"`
-	OutputTokens             int `json:"output_tokens"`
+	InputTokens              *int `json:"input_tokens"`
+	CacheCreationInputTokens *int `json:"cache_creation_input_tokens"`
+	CacheReadInputTokens     *int `json:"cache_read_input_tokens"`
+	OutputTokens             *int `json:"output_tokens"`
+	InputTokensDetails       *struct {
+		CachedTokens     *int `json:"cached_tokens"`
+		CacheWriteTokens *int `json:"cache_write_tokens"`
+	} `json:"input_tokens_details"`
 
 	// Chat Completions (Antigravity gateway mode). `prompt_tokens` already
 	// includes the cached prefix, so merge() splits it into the disjoint
 	// counters the rest of the ledger expects.
-	PromptTokens        int `json:"prompt_tokens"`
-	CompletionTokens    int `json:"completion_tokens"`
+	PromptTokens        *int `json:"prompt_tokens"`
+	CompletionTokens    *int `json:"completion_tokens"`
 	PromptTokensDetails *struct {
-		CachedTokens int `json:"cached_tokens"`
+		CachedTokens *int `json:"cached_tokens"`
 	} `json:"prompt_tokens_details"`
+	PromptCacheOptions *struct {
+		TTL string `json:"ttl"`
+	} `json:"prompt_cache_options"`
+
+	// Responses reports one input total and a details object. On the raw
+	// Messages-shaped scanner these are read from Responses payloads even
+	// though Responses normally goes through its dedicated fold scanner.
 }
 
 const defaultUsageLineLimit = 1 << 20 // 1 MiB
@@ -120,6 +149,26 @@ func (s *usageScanner) consumeLine(line []byte) {
 		return
 	}
 	data := bytes.TrimSpace(line[len("data:"):])
+	// Responses and Messages keep prompt-cache options beside usage, not
+	// inside the usage object. Observe the explicit TTL on the same event.
+	var options struct {
+		PromptCacheOptions *struct {
+			TTL string `json:"ttl"`
+		} `json:"prompt_cache_options"`
+		Response *struct {
+			PromptCacheOptions *struct {
+				TTL string `json:"ttl"`
+			} `json:"prompt_cache_options"`
+		} `json:"response"`
+	}
+	if json.Unmarshal(data, &options) == nil {
+		if options.PromptCacheOptions != nil {
+			s.totals.CacheTTL = options.PromptCacheOptions.TTL
+		}
+		if options.Response != nil && options.Response.PromptCacheOptions != nil {
+			s.totals.CacheTTL = options.Response.PromptCacheOptions.TTL
+		}
+	}
 	if len(data) == 0 || !bytes.Contains(data, []byte(`"usage"`)) {
 		return
 	}
@@ -128,8 +177,19 @@ func (s *usageScanner) consumeLine(line []byte) {
 		Message *struct {
 			Usage *usagePayload `json:"usage"`
 		} `json:"message"`
+		Response *struct {
+			Usage              *usagePayload `json:"usage"`
+			PromptCacheOptions *struct {
+				TTL string `json:"ttl"`
+			} `json:"prompt_cache_options"`
+		} `json:"response"`
+		PromptCacheOptions *struct {
+			TTL string `json:"ttl"`
+		} `json:"prompt_cache_options"`
 	}
 	if err := json.Unmarshal(data, &event); err != nil {
+		s.parseFailed = true
+		s.totals = usageTotals{}
 		return
 	}
 	if event.Message != nil && event.Message.Usage != nil {
@@ -138,6 +198,24 @@ func (s *usageScanner) consumeLine(line []byte) {
 	if event.Usage != nil {
 		s.merge(*event.Usage)
 	}
+	if event.Response != nil && event.Response.Usage != nil {
+		s.merge(*event.Response.Usage)
+	}
+	if event.PromptCacheOptions != nil && event.PromptCacheOptions.TTL != "" {
+		s.totals.CacheTTL = event.PromptCacheOptions.TTL
+	}
+	if event.Response != nil && event.Response.PromptCacheOptions != nil && event.Response.PromptCacheOptions.TTL != "" {
+		s.totals.CacheTTL = event.Response.PromptCacheOptions.TTL
+	}
+}
+
+func (s *usageScanner) ParseFailed() bool { return s.parseFailed }
+
+// UsageEvidence preserves field presence from the wire. A cache counter of
+// zero is evidence only when its JSON field was present; absent fields remain
+// unobserved and cannot confirm a cold cache.
+func (s *usageScanner) UsageEvidence() usageTotals {
+	return s.totals
 }
 
 // merge keeps any non-zero field. message_delta carries only output_tokens, so
@@ -145,39 +223,78 @@ func (s *usageScanner) consumeLine(line []byte) {
 // message_start.
 func (s *usageScanner) merge(payload usagePayload) {
 	s.totals.Seen = true
-	if payload.InputTokens > 0 {
-		s.totals.InputTokens = payload.InputTokens
+	s.totals.fieldsObserved = true
+	if payload.InputTokensDetails != nil && payload.InputTokens != nil {
+		// Responses reports input_tokens as the complete context. Normalize it
+		// into the same disjoint counters as Messages without inventing a
+		// missing detail field.
+		s.totals.seenContext = true
+		s.totals.InputTokens = *payload.InputTokens
+		cached, written := 0, 0
+		if payload.InputTokensDetails.CachedTokens != nil {
+			cached = *payload.InputTokensDetails.CachedTokens
+			s.totals.CacheReadInputTokens = cached
+			s.totals.seenRead = true
+		}
+		if payload.InputTokensDetails.CacheWriteTokens != nil {
+			written = *payload.InputTokensDetails.CacheWriteTokens
+			s.totals.CacheCreationInputTokens = written
+			s.totals.seenWrite = true
+		}
+		fresh := *payload.InputTokens - cached - written
+		if fresh < 0 {
+			fresh = 0
+		}
+		s.totals.InputTokens = fresh
+		if payload.OutputTokens != nil {
+			s.totals.OutputTokens = *payload.OutputTokens
+		}
+		if payload.PromptCacheOptions != nil {
+			s.totals.CacheTTL = payload.PromptCacheOptions.TTL
+		}
+		return
 	}
-	if payload.CacheCreationInputTokens > 0 {
-		s.totals.CacheCreationInputTokens = payload.CacheCreationInputTokens
+	if payload.InputTokens != nil {
+		s.totals.InputTokens = *payload.InputTokens
+		s.totals.seenContext = true
 	}
-	if payload.CacheReadInputTokens > 0 {
-		s.totals.CacheReadInputTokens = payload.CacheReadInputTokens
+	if payload.CacheCreationInputTokens != nil {
+		s.totals.CacheCreationInputTokens = *payload.CacheCreationInputTokens
+		s.totals.seenWrite = true
 	}
-	if payload.OutputTokens > 0 {
-		s.totals.OutputTokens = payload.OutputTokens
+	if payload.CacheReadInputTokens != nil {
+		s.totals.CacheReadInputTokens = *payload.CacheReadInputTokens
+		s.totals.seenRead = true
+	}
+	if payload.OutputTokens != nil {
+		s.totals.OutputTokens = *payload.OutputTokens
 	}
 	// Chat Completions reports one input total that already includes the cached
 	// prefix. Normalize it to the same disjoint counters Anthropic uses so the
 	// rail and ledger read the same number from either wire format.
-	if payload.PromptTokens > 0 {
+	if payload.PromptTokens != nil {
 		cached := 0
-		if payload.PromptTokensDetails != nil {
-			cached = payload.PromptTokensDetails.CachedTokens
+		if payload.PromptTokensDetails != nil && payload.PromptTokensDetails.CachedTokens != nil {
+			cached = *payload.PromptTokensDetails.CachedTokens
+			s.totals.seenRead = true
 		}
 		if cached < 0 {
 			cached = 0
 		}
-		fresh := payload.PromptTokens - cached
+		fresh := *payload.PromptTokens - cached
 		if fresh < 0 {
 			fresh = 0
 		}
 		s.totals.InputTokens = fresh
 		s.totals.CacheCreationInputTokens = 0
 		s.totals.CacheReadInputTokens = cached
+		s.totals.seenContext = true
 	}
-	if payload.CompletionTokens > 0 {
-		s.totals.OutputTokens = payload.CompletionTokens
+	if payload.CompletionTokens != nil {
+		s.totals.OutputTokens = *payload.CompletionTokens
+	}
+	if payload.PromptCacheOptions != nil {
+		s.totals.CacheTTL = payload.PromptCacheOptions.TTL
 	}
 }
 
@@ -191,6 +308,20 @@ func (t usageTotals) ContextTokens() int {
 	return t.InputTokens + t.CacheCreationInputTokens + t.CacheReadInputTokens
 }
 
+func (t usageTotals) foldUsage() fold.Usage {
+	if !t.Seen {
+		return fold.Usage{Source: fold.UsageSourceMissing, RewriteTokens: -1, MissingReason: t.MissingReason}
+	}
+	return fold.Usage{
+		ContextTokens: t.ContextTokens(),
+		CacheRead:     t.CacheReadInputTokens,
+		CacheWrite:    t.CacheCreationInputTokens,
+		Output:        t.OutputTokens,
+		RewriteTokens: t.InputTokens + t.CacheCreationInputTokens,
+		Source:        fold.UsageSourceResponse,
+	}
+}
+
 // foldUsageTotals maps the kernel's neutral accounting onto the
 // Messages-shaped counters the calibration pair stores.
 //
@@ -201,7 +332,8 @@ func (t usageTotals) ContextTokens() int {
 // sample stays missing instead of arriving as a real zero.
 func foldUsageTotals(usage fold.Usage) usageTotals {
 	if usage.Source != fold.UsageSourceResponse {
-		return usageTotals{}
+		result := usageTotals{MissingReason: usage.MissingReason}
+		return result
 	}
 	cached, written := usage.CacheRead, usage.CacheWrite
 	if cached < 0 {

@@ -341,6 +341,7 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 	// session). It is not a bug and nothing reads drift but the log; the drift
 	// gate in the design is measured in shadow, where the body is untouched.
 	var turn *liveCompactTurn
+	var requestSample *cacheSampleRequest
 	var messagesLedger *foldLedgerPending
 	var chatLedger *foldLedgerPending
 	// chatStateKey is token except for an Antigravity chat request whose
@@ -358,6 +359,9 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 			// outer body inside the if-block and forward the unfolded bytes.
 			var gate liveCompactGate
 			body, _, messagesLedger, gate = s.foldRequestLedger(token, body)
+			if messagesLedger != nil {
+				messagesLedger.rewriteExpectedRebuild = messagesLedger.result.changed() && messagesLedger.result.newBlocks > 0
+			}
 			turn = s.observeLiveCompact(token, body, gate)
 			if turn != nil {
 				turn.ledger = messagesLedger
@@ -381,17 +385,42 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 			chatStateKey = stateKey
 			chatConversation = true
 			body, _, chatLedger, _ = s.foldRequestLedgerFor(chatStateKey, adapterChat, body)
+			if chatLedger != nil {
+				chatLedger.rewriteExpectedRebuild = chatLedger.result.changed() && chatLedger.result.newBlocks > 0
+			}
 		}
 	}
 
 	trackMessages := isMessagesPath(remainder) && (turn != nil || messagesLedger != nil ||
 		(s.harnessRuntimeFor(harnessClaude).cfg.Observes() &&
 			!s.liveCompactDisabled() && s.sessionFoldAllowed(token)))
+	activeStateKey := token
+	if chatConversation {
+		activeStateKey = chatStateKey
+	}
+	if r.Method == http.MethodPost && (isMessagesPath(remainder) || chatConversation) {
+		requestSample = s.bindBoundRequest(activeStateKey, body)
+		if turn != nil {
+			turn.request = requestSample
+		}
+		if messagesLedger != nil && requestSample != nil {
+			messagesLedger.rewriteExpectedRebuild = requestSample.expectedRebuild
+		}
+		if chatLedger != nil && requestSample != nil {
+			chatLedger.rewriteExpectedRebuild = requestSample.expectedRebuild
+		}
+	}
+	if requestSample == nil && r.Method == http.MethodPost && isMessagesPath(remainder) && trackMessages {
+		requestSample = s.bindBoundRequest(activeStateKey, body)
+		if messagesLedger != nil && requestSample != nil {
+			messagesLedger.rewriteExpectedRebuild = requestSample.expectedRebuild
+		}
+	}
 
 	// Forward request.
 	req, err := http.NewRequestWithContext(r.Context(), r.Method, target.String(), bytes.NewReader(body))
 	if err != nil {
-		s.finishUsageOnError(token, chatStateKey, turn, messagesLedger, chatLedger, trackMessages)
+		s.finishBoundUsageOnError(activeStateKey, requestSample, usageTotals{MissingReason: fold.UsageMissingUpstreamUnreachable}, token, chatStateKey, turn, messagesLedger, chatLedger, trackMessages)
 		http.Error(w, "build request", http.StatusInternalServerError)
 		return
 	}
@@ -400,7 +429,7 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := http.DefaultTransport.RoundTrip(req)
 	if err != nil {
-		s.finishUsageOnError(token, chatStateKey, turn, messagesLedger, chatLedger, trackMessages)
+		s.finishBoundUsageOnError(activeStateKey, requestSample, usageTotals{MissingReason: fold.UsageMissingUpstreamUnreachable}, token, chatStateKey, turn, messagesLedger, chatLedger, trackMessages)
 		http.Error(w, "upstream error: "+err.Error(), http.StatusBadGateway)
 		return
 	}
@@ -425,7 +454,7 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 		reader = io.TeeReader(resp.Body, scanner)
 	}
 	_, _ = io.Copy(&flushWriter{w: w}, reader)
-	s.recordProxyResponseUsage(resp, scanner, token, chatStateKey, turn, messagesLedger, chatLedger, chatConversation, trackMessages)
+	s.recordBoundProxyResponseUsage(resp, scanner, token, chatStateKey, turn, requestSample, messagesLedger, chatLedger, chatConversation, trackMessages)
 }
 
 // flushWriter 在每次 Write 之后 flush，保持上游 SSE 的实时性。
