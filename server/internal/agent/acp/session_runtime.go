@@ -3,6 +3,7 @@ package acp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"strings"
 	"sync"
@@ -28,6 +29,8 @@ type OpenOptions struct {
 	// 探测会话（probe-<agent>）专用：agent 不声明 session/close 时 CloseSession
 	// 不会清掉旧会话，复探就会读到上一次探活的模型快照。
 	RefreshSession bool
+	// WorkerLease 非空时把受管 Worker 只读边界挂到该会话的进程内状态。
+	WorkerLease *types.WorkerLease
 }
 
 type Runtime struct {
@@ -49,6 +52,14 @@ func NewRuntime(processCtx context.Context) *Runtime {
 func (r *Runtime) OpenSession(ctx context.Context, opts OpenOptions) (types.Session, error) {
 	if opts.SessionKey == "" {
 		return nil, errors.New("session key required")
+	}
+	if opts.WorkerLease != nil {
+		if opts.WorkerLease.Duty() != types.WorkerDutyReadOnly {
+			return nil, fmt.Errorf("%w: ACP worker lease duty %q is not read-only", types.ErrWorkerBoundaryUnsupported, opts.WorkerLease.Duty())
+		}
+		if err := opts.WorkerLease.CheckActive(); err != nil {
+			return nil, err
+		}
 	}
 	proc, err := r.getOrCreateProcess(opts)
 	if err != nil {
@@ -109,6 +120,11 @@ func openOnProcess(ctx context.Context, proc *Process, opts OpenOptions, onLogin
 		}
 	} else if err := proc.NewSession(ctx, opts.SessionKey, opts.RootPath); err != nil {
 		return nil, err
+	}
+	if opts.WorkerLease != nil {
+		if state := proc.getSessionByKey(opts.SessionKey); state != nil {
+			state.setWorkerLease(opts.WorkerLease)
+		}
 	}
 	if strings.TrimSpace(opts.Model) != "" {
 		if err := proc.SetModel(ctx, opts.SessionKey, opts.Model); err != nil {

@@ -176,10 +176,12 @@ func (p *Pool) RegisterThread(sessionKey, threadID string) {
 
 func (p *Pool) closeSessions(entries []*sessionEntry) {
 	for _, entry := range entries {
-		if entry == nil || entry.session == nil {
+		if entry == nil {
 			continue
 		}
-		_ = entry.session.Close()
+		if entry.session != nil {
+			_ = entry.session.Close()
+		}
 		if entry.conversationID != "" && p.compactProxy != nil {
 			// The conversation goes away; the shared process token may stay.
 			p.compactProxy.UnregisterConversation(entry.proxyToken, entry.conversationID)
@@ -192,6 +194,7 @@ func (p *Pool) closeSessions(entries []*sessionEntry) {
 		if entry.threadID != "" && p.compactProxy != nil {
 			p.compactProxy.UnregisterThread(entry.threadID)
 		}
+		releaseWorkerLease(entry.workerLease)
 	}
 }
 
@@ -284,6 +287,11 @@ func (p *Pool) CloseAll() {
 	}
 	if codexRuntime != nil {
 		codexRuntime.CloseAll()
+	}
+	for _, entry := range sessions {
+		if entry != nil {
+			releaseWorkerLease(entry.workerLease)
+		}
 	}
 	guard := p.processGuard
 	p.processGuard = nil

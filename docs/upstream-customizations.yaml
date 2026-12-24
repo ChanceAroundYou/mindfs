@@ -25367,6 +25367,21 @@ groups:
       - cli/cmd/agent_cli_mcp.go
       - cli/cmd/agent_cli_capability_use_test.go
       - internal/agentskills/skills/mindfs-core.md
+      # G-WTQ：Project Router 1d Worker 执行边界与只读准入。
+      - server/internal/agent/types/worker_boundary.go
+      - server/internal/agent/worker_boundary.go
+      - server/internal/agent/types/session_type.go
+      - server/internal/agent/pool.go
+      - server/internal/agent/pool_open.go
+      - server/internal/agent/pool_sessions.go
+      - server/internal/agent/pool_idle.go
+      - server/internal/agent/claude/session.go
+      - server/internal/agent/claude/session_open.go
+      - server/internal/agent/claude/session_ask_user.go
+      - server/internal/agent/codex/session_open.go
+      - server/internal/agent/acp/session_runtime.go
+      - server/internal/agent/acp/process_session_state.go
+      - server/internal/agent/acp/process_client.go
     tests:
       # 隔离后端不能继承托管会话身份、用户目录和上游凭据。
       - e2e/test_lifecycle_isolation.py
@@ -25464,6 +25479,13 @@ groups:
       # G-WTQ：Project Router 4d Worker 负责人发现、通信入口与能力语义回归。
       - server/internal/api/usecase/session_runtime_capability_use_test.go
       - cli/cmd/agent_cli_capability_use_test.go
+      # G-WTQ：Project Router 1d Worker 执行边界、子进程继承与撤权回归。
+      - server/internal/agent/worker_boundary_gate_test.go
+      - server/internal/agent/worker_boundary_child_test.go
+      - server/internal/agent/worker_boundary_admission_test.go
+      - server/internal/agent/claude/session_worker_boundary_test.go
+      - server/internal/agent/codex/worker_boundary_test.go
+      - server/internal/agent/acp/worker_boundary_test.go
     anchors:
       - 'server/app/server.go:api.TrackLifecycleConnections(server)'
       - 'server/internal/api/lifecycle_primary.go:func (h *HTTPHandler) handleLifecycleRecheck('
@@ -25628,6 +25650,36 @@ groups:
       - 'server/internal/kanban/project_wait_observe.go:func (p *ProjectWaitStore) ApplyObservation('
       - 'server/internal/kanban/router_event_lifecycle.go:func (p *ProjectWaitStore) ClaimWakeup('
       - 'server/internal/kanban/wait_set_test.go:func TestLCWaitSet('
+      # G-WTQ：Project Router 1d 锚点——Worker 执行边界、只读准入、子进程继承与会话撤权。
+      - 'server/internal/agent/types/worker_boundary.go:func (g *WorkerGate) Admit('
+      - 'server/internal/agent/types/worker_boundary.go:func (g *WorkerGate) DeriveChildLease('
+      - 'server/internal/agent/types/worker_boundary.go:func (g *WorkerGate) Revoke('
+      - 'server/internal/agent/types/worker_boundary.go:func (l *WorkerLease) AuthorizeTool('
+      - 'server/internal/agent/types/worker_boundary.go:func (l *WorkerLease) AuthorizeWrite('
+      - 'server/internal/agent/types/worker_boundary.go:func WorkerReadOnlyToolPolicy() *ToolPolicy {'
+      - 'server/internal/agent/types/session_type.go:WorkerBoundary *WorkerBoundary'
+      - 'server/internal/agent/worker_boundary.go:func workerBoundarySupport('
+      - 'server/internal/agent/worker_boundary.go:func (p *Pool) admitWorkerSessionLease('
+      - 'server/internal/agent/worker_boundary.go:func (p *Pool) RevokeWorker('
+      - 'server/internal/agent/pool.go:checkWorkerSessionReuse(entry, in.WorkerBoundary)'
+      - 'server/internal/agent/pool_open.go:WorkerLease:           lease,'
+      - 'server/internal/agent/pool_sessions.go:releaseWorkerLease(entry.workerLease)'
+      - 'server/internal/agent/pool_idle.go:releaseWorkerLease(entry.workerLease)'
+      - 'server/internal/agent/claude/session.go:workerLease *types.WorkerLease'
+      - 'server/internal/agent/claude/session_open.go:workerLease:     opts.WorkerLease,'
+      - 'server/internal/agent/claude/session_ask_user.go:if s.workerLease != nil {'
+      - 'server/internal/agent/codex/session_open.go:func codexThreadOptions('
+      - 'server/internal/agent/codex/session_open.go:threadOptions.SandboxMode = codexsdk.SandboxModeReadOnly'
+      - 'server/internal/agent/acp/session_runtime.go:state.setWorkerLease(opts.WorkerLease)'
+      - 'server/internal/agent/acp/process_session_state.go:func (s *sessionState) setWorkerLease('
+      - 'server/internal/agent/acp/process_client.go:func workerACPDenyPermissionResponse('
+      - 'server/internal/agent/acp/process_client.go:if lease := c.workerLeaseForSession(params.SessionId); lease != nil {'
+      - 'server/internal/agent/worker_boundary_gate_test.go:func TestLCWorkerBoundaryReadOnlyRejectsTempWorkspaceWrite('
+      - 'server/internal/agent/worker_boundary_child_test.go:func TestLCWorkerBoundaryChildProcessInheritsReadOnly('
+      - 'server/internal/agent/worker_boundary_admission_test.go:func TestLCWorkerBoundaryAdmissionMatrixAndUnmanaged('
+      - 'server/internal/agent/claude/session_worker_boundary_test.go:func TestLCWorkerBoundaryClaudeReadOnlyToolGate('
+      - 'server/internal/agent/codex/worker_boundary_test.go:func TestLCWorkerBoundaryCodexReadOnlyThreadOptions('
+      - 'server/internal/agent/acp/worker_boundary_test.go:func TestLCWorkerBoundaryACPReadOnlyPermissionAndFileGate('
   - id: G-WTR
     title: 会话执行所有权、完成提交与跨节点对账
     kind: feature

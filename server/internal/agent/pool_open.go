@@ -292,7 +292,7 @@ func (p *Pool) runtimeChildEnv(protocol Protocol, env map[string]string, callerT
 	return out
 }
 
-func (p *Pool) openSession(ctx context.Context, protocol Protocol, def Definition, in agenttypes.OpenSessionInput) (agenttypes.Session, error) {
+func (p *Pool) openSession(ctx context.Context, protocol Protocol, def Definition, in agenttypes.OpenSessionInput, lease *agenttypes.WorkerLease) (agenttypes.Session, error) {
 	// Router 工具只存在于 claude 适配器；codex/acp 拿到工具说明装配错了，
 	// 必须显式失败而不是静默丢掉工具（那会让 Router 以为工具可用）。
 	if protocol != ProtocolClaudeSDK && (len(in.Tools) > 0 || in.ToolPolicy != nil) {
@@ -302,7 +302,11 @@ func (p *Pool) openSession(ctx context.Context, protocol Protocol, def Definitio
 	case ProtocolClaudeSDK:
 		env, settingsJSON := p.claudeSessionEnv(def, in)
 		env = p.runtimeChildEnv(ProtocolClaudeSDK, env, in.CallerToken)
-		return p.claude.OpenSession(ctx, claude.OpenOptions{
+		toolPolicy := in.ToolPolicy
+		if lease != nil {
+			toolPolicy = agenttypes.WorkerReadOnlyToolPolicy()
+		}
+		return p.openClaudeAdapter(ctx, claude.OpenOptions{
 			AgentName:             in.AgentName,
 			SessionKey:            in.SessionKey,
 			Model:                 in.Model,
@@ -318,8 +322,9 @@ func (p *Pool) openSession(ctx context.Context, protocol Protocol, def Definitio
 			ResumeMessageID:       in.ForkPoint.ClaudeMessageUUID,
 			ConfigDir:             in.ConfigDir,
 			Tools:                 in.Tools,
-			ToolPolicy:            in.ToolPolicy,
+			ToolPolicy:            toolPolicy,
 			SettingsJSON:          settingsJSON,
+			WorkerLease:           lease,
 		})
 	case ProtocolCodexSDK:
 		var codexUserOrdinal *int
@@ -377,7 +382,7 @@ func (p *Pool) openSession(ctx context.Context, protocol Protocol, def Definitio
 				}
 			}
 		}
-		return p.codex.OpenSession(ctx, codex.OpenOptions{
+		return p.openCodexAdapter(ctx, codex.OpenOptions{
 			AgentName:             in.AgentName,
 			SessionKey:            in.SessionKey,
 			Model:                 in.Model,
@@ -396,6 +401,7 @@ func (p *Pool) openSession(ctx context.Context, protocol Protocol, def Definitio
 			OnCompact:             onCompact,
 			OnThreadStarted:       onThreadStarted,
 			OnThreadRethreaded:    onThreadRethreaded,
+			WorkerLease:           lease,
 		})
 	case ProtocolACP:
 		fallthrough
@@ -406,7 +412,7 @@ func (p *Pool) openSession(ctx context.Context, protocol Protocol, def Definitio
 			// are measured but never folded — the same rule as Claude.
 			env = p.antigravityCompactProxyEnv(in.AgentName, in.SessionKey, env, strings.TrimSpace(in.ConfigDir) != "")
 		}
-		return p.acp.OpenSession(ctx, acp.OpenOptions{
+		return p.openACPAdapter(ctx, acp.OpenOptions{
 			AgentName:       in.AgentName,
 			SessionKey:      in.SessionKey,
 			Model:           in.Model,
@@ -419,6 +425,7 @@ func (p *Pool) openSession(ctx context.Context, protocol Protocol, def Definitio
 			Cwd:             def.ResolveCwd(in.RootPath),
 			ResumeSessionID: in.AgentSessionID,
 			RefreshSession:  in.Probe,
+			WorkerLease:     lease,
 		})
 	}
 }
