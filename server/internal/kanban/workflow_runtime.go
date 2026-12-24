@@ -65,39 +65,6 @@ func workflowDriveKey(rootID, taskID string) string {
 	return strings.TrimSpace(rootID) + "\x00" + strings.TrimSpace(taskID)
 }
 
-// WakeRunflow is the Router's write-side entry: every approved trigger
-// (comment, migration, RunNow, resume, startup reconciliation, agent report)
-// funnels here. Exactly one driver runs per task; a duplicate wake marks the
-// current driver to re-read state once more instead of racing a second turn.
-func (s *Service) WakeRunflow(ctx context.Context, rootID, taskID, cause string) error {
-	if s == nil {
-		return errors.New("kanban service not configured")
-	}
-	rootID = strings.TrimSpace(rootID)
-	taskID = strings.TrimSpace(taskID)
-	if rootID == "" || taskID == "" {
-		return errors.New("root id and task id required")
-	}
-	key := workflowDriveKey(rootID, taskID)
-	s.mu.Lock()
-	if s.workflowDrives == nil {
-		s.workflowDrives = map[string]*workflowDrive{}
-	}
-	if d := s.workflowDrives[key]; d != nil {
-		d.pending = true
-		s.mu.Unlock()
-		return nil
-	}
-	// The driver outlives the inbound request: an HTTP handler returning or a
-	// websocket read loop moving on must not cancel an in-flight workflow step.
-	driveCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	d := &workflowDrive{cancel: cancel, done: make(chan struct{})}
-	s.workflowDrives[key] = d
-	s.mu.Unlock()
-	go s.driveRunflow(driveCtx, key, rootID, taskID, cause)
-	return nil
-}
-
 // WaitRunflowIdle waits until no driver is running for the task. It exists
 // for deterministic tests and operator flows that need to observe a quiescent
 // run; it never starts work itself.

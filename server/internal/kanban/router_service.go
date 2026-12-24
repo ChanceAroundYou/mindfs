@@ -108,14 +108,22 @@ func newRouterService(service *Service, rootID string, config RouterConfig, stor
 
 // Enqueue 把一个触发放进任务 lane。shadow 只记录决策；route 在回合结束后
 // 按 seq 应用动作。模型、校验或恢复失败都落可见终态，不自动回落 Worker。
-func (rs *RouterService) Enqueue(trigger RouterTrigger) {
+func (rs *RouterService) Enqueue(trigger RouterTrigger) { rs.enqueue(trigger) }
+
+func (rs *RouterService) enqueueInstruction(ctx context.Context, trigger RouterTrigger) {
+	if rs.enqueue(trigger) {
+		reportGrantDispatch(ctx, trigger.TurnID)
+	}
+}
+
+func (rs *RouterService) enqueue(trigger RouterTrigger) bool {
 	if rs == nil || rs.service == nil {
-		return
+		return false
 	}
 	taskID := strings.TrimSpace(trigger.TaskID)
 	rootID := strings.TrimSpace(trigger.RootID)
 	if taskID == "" {
-		return
+		return false
 	}
 	if rootID == "" {
 		rootID = rs.rootID
@@ -126,11 +134,11 @@ func (rs *RouterService) Enqueue(trigger RouterTrigger) {
 	// 只允许汇报类动作。事件令在非 coordinate 模式下保持 pending，绝不调模型。
 	if trigger.Event != nil {
 		if mode != RouterModeCoordinate {
-			return
+			return false
 		}
 		trigger.Mode = RouterModeCoordinate
 	} else if mode != RouterModeShadow && mode != RouterModeRoute && mode != RouterModeCoordinate {
-		return
+		return false
 	}
 	if trigger.Mode == "" {
 		trigger.Mode = mode
@@ -142,17 +150,18 @@ func (rs *RouterService) Enqueue(trigger RouterTrigger) {
 	lane.mu.Lock()
 	if lane.hasInstruction(trigger) {
 		lane.mu.Unlock()
-		return
+		return false
 	}
 	lane.queue = append(lane.queue, trigger)
 	if lane.running {
 		lane.mu.Unlock()
-		return
+		return true
 	}
 	lane.running = true
 	lane.mu.Unlock()
 
 	go rs.drain(taskID, lane)
+	return true
 }
 
 func (rs *RouterService) lane(taskID string) *routerLane {

@@ -489,7 +489,9 @@ func (m *workspaceManager) NewHTTPHandler(ctx *api.AppContext, version string) *
 	} else {
 		handler.AgentRouter = router
 	}
-	wireLifecycleAuthority(handler, m.shared, ctx.Kanban)
+	if ctx != nil {
+		wireLifecycleAuthority(handler, m.shared, ctx.Kanban)
+	}
 	m.controlSyncWiringOf().applyTo(handler)
 	if strings.TrimSpace(handler.InstanceID) == "" {
 		handler.InstanceID = m.shared.relayInstanceID

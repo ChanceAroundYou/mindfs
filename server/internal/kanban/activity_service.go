@@ -98,7 +98,6 @@ func workflowVersionOf(choice string, versionID *string) string {
 	return strings.TrimSpace(*versionID)
 }
 
-
 // QueueUserActivity 落一条「先不执行」的用户留言（新建任务勾掉「立即执行」）。
 //
 // 与 CreateUserActivity 的区别只在**不派发**：留言以 queued 状态进入对话流，
@@ -181,14 +180,15 @@ func (s *ActivityService) dispatchDeferredTaskMessage(ctx context.Context, task 
 		if err != nil || !payload.Deferred {
 			continue
 		}
-		cleared, err := s.tasks.MessageQueue().ClearMessageDeferred(ctx, msg.ID)
+		updated, err := s.tasks.MessageQueue().claimDeferredMessage(ctx, msg.ID)
 		if err != nil {
 			return false, err
 		}
-		if !cleared {
+		if updated == "" {
 			// 已被并发 RunNow 清标或已消费：换下一条。
 			continue
 		}
+		msg.PayloadJSON = updated
 		if err := s.scheduleTaskMessage(ctx, task, msg); err != nil && !errors.Is(err, ErrRouterUnavailable) {
 			return false, err
 		}

@@ -92,3 +92,50 @@ func TestLCTargetStartValidMandateLaunchesOnce(t *testing.T) {
 		t.Fatalf("target launches after replay = %d, want 1", after)
 	}
 }
+
+func TestLCCrossNodeReconnect(t *testing.T) {
+	for _, phase := range []string{"prepare", "commit"} {
+		t.Run(phase, func(t *testing.T) {
+			f := newLifecycleCrossNodeFixture(t)
+			f.closeOn = "/api/lifecycle/grants/" + phase
+			r := f.start("old")
+			old, ok := f.findRecord("old")
+			if !ok || (old.Permit != nil) != (phase == "commit") || r.Code < 400 || old.LaunchAttempted || f.targetLaunchCount() != 0 {
+				t.Fatalf("old permit after reconnect: status=%d record=%+v %s", r.Code, old, r.Body.String())
+			}
+			f.closeOn = ""
+			if r = f.start("fresh"); r.Code != 200 || f.targetLaunchCount() != 1 {
+				t.Fatalf("fresh request: %d %s", r.Code, r.Body.String())
+			}
+			fresh, ok := f.findRecord("fresh")
+			if !ok || fresh.ConnectionID == old.ConnectionID || fresh.ProcessID == "" {
+				t.Fatal("connection identity reused")
+			}
+		})
+	}
+}
+
+func TestLCCrossNodePrimaryUnavailable(t *testing.T) {
+	f := newLifecycleCrossNodeFixture(t)
+	f.setBeforeStart(func(string) error { f.primary.Close(); return nil })
+	r := f.start("offline")
+	if rec, ok := f.findRecord("offline"); !ok || rec.Permit == nil || rec.LaunchAttempted || r.Code < 400 || f.targetLaunchCount() != 0 {
+		t.Fatalf("offline: %d %+v", r.Code, rec)
+	}
+}
+
+func TestLCCrossNodeNoWork(t *testing.T) {
+	f := newLifecycleFixture(t, false)
+	r := f.start("empty")
+	if rec, ok := f.findRecord("empty"); !ok || rec.Permit == nil || rec.LaunchCount != 0 || r.Code < 400 || f.targetLaunchCount() != 0 {
+		t.Fatalf("empty: %d %+v", r.Code, rec)
+	}
+}
+
+func TestLCCrossNodeMissingPermit(t *testing.T) {
+	f := newLifecycleCrossNodeFixture(t)
+	r := f.targetRequest("POST", "/api/tasks/"+f.taskB+"/start?root="+f.rootB.ID, `{"root_id":"`+f.rootB.ID+`"}`, map[string]string{"X-MindFS-Node-Token": f.nodeToken, "X-MindFS-Origin-Node": "home"})
+	if r.Code != 403 {
+		t.Fatalf("missing permit: %d", r.Code)
+	}
+}

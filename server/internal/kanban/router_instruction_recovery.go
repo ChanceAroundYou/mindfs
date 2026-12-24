@@ -162,7 +162,7 @@ func (s *ActivityService) scheduleInstruction(ctx context.Context, task Task, us
 		return placeholder, err
 	}
 	selection := activityTurnSelection(user)
-	s.router.Enqueue(RouterTrigger{Kind: RouterTriggerUserMessage, TaskID: task.ID, RootID: task.RootID, UserActivityID: user.ID, PlaceholderID: placeholder.ID, TurnID: "msg:" + user.ID, Mode: mode, Agent: selection.Agent, Model: selection.Model, Effort: selection.Effort})
+	s.router.enqueueInstruction(ctx, RouterTrigger{Kind: RouterTriggerUserMessage, TaskID: task.ID, RootID: task.RootID, UserActivityID: user.ID, PlaceholderID: placeholder.ID, TurnID: "msg:" + user.ID, Mode: mode, Agent: selection.Agent, Model: selection.Model, Effort: selection.Effort})
 	return placeholder, nil
 }
 

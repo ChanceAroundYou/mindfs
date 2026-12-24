@@ -95,14 +95,16 @@ func routerConfigFromOptions(opts StartOptions) kanban.RouterConfig {
 // 之前调用即可让在途请求立刻返回。
 func newWaitAwareServer(addr string, handler http.Handler) (*http.Server, context.CancelFunc) {
 	waitCtx, cancelWait := context.WithCancel(context.Background())
-	return &http.Server{
+	server := &http.Server{
 		Addr:              addr,
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		BaseContext: func(net.Listener) context.Context {
 			return waitCtx
 		},
-	}, cancelWait
+	}
+	api.TrackLifecycleConnections(server)
+	return server, cancelWait
 }
 
 // Start boots the HTTP/WS server.

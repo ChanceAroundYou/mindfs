@@ -121,12 +121,12 @@ func (s *ActivityService) PostTaskMessage(ctx context.Context, in TaskMessageInp
 		return TaskMessage{}, false, fmt.Errorf("marshal task message payload: %w", err)
 	}
 	msg := QueuedMessage{
-		ID:         newID("msg"),
-		RootID:     in.RootID,
-		TaskID:     in.TaskID,
-		TargetKind: MessageTargetRouter,
-		State:      MessageStateQueued,
-		Body:       in.Body,
+		ID:          newID("msg"),
+		RootID:      in.RootID,
+		TaskID:      in.TaskID,
+		TargetKind:  MessageTargetRouter,
+		State:       MessageStateQueued,
+		Body:        in.Body,
 		PayloadJSON: string(payload),
 	}
 	if in.ClientMessageID != "" {
@@ -257,22 +257,22 @@ func (s *ActivityService) scheduleTaskMessageLocked(ctx context.Context, task Ta
 		At:                msg.CreatedAt,
 	}
 	trigger := RouterTrigger{
-		Kind:       RouterTriggerUserMessage,
-		TaskID:     task.ID,
-		RootID:     task.RootID,
+		Kind:        RouterTriggerUserMessage,
+		TaskID:      task.ID,
+		RootID:      task.RootID,
 		UserMessage: &um,
-		TriggerRef: msg.ID,
-		TurnID:     "msg:" + msg.ID,
-		Mode:       mode,
-		Agent:      payload.Agent,
-		Model:      payload.Model,
-		Effort:     payload.Effort,
+		TriggerRef:  msg.ID,
+		TurnID:      "msg:" + msg.ID,
+		Mode:        mode,
+		Agent:       payload.Agent,
+		Model:       payload.Model,
+		Effort:      payload.Effort,
 	}
 	if err := s.prepareTaskMessageTurn(ctx, task); err != nil {
 		return err
 	}
 	// Enqueue 内部按 TurnID 去重（active/queued 都不重复排入）。
-	rs.Enqueue(trigger)
+	rs.enqueueInstruction(ctx, trigger)
 	return nil
 }
 

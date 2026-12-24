@@ -16,10 +16,11 @@ import (
 // 归属存储与负责人索引上的有效委托/停止记录。任何依赖缺失都返回拒绝错误，
 // 绝不放行。
 type lifecycleAuthorityResolver struct {
-	projects *controlsync.ProjectMap
-	owners   *controlsync.ProjectOwnerIndex
-	kanban   *kanban.Service
-	link     kanban.ProjectPrimaryLink
+	projects     *controlsync.ProjectMap
+	owners       *controlsync.ProjectOwnerIndex
+	kanban       *kanban.Service
+	link         kanban.ProjectPrimaryLink
+	controllerID string
 }
 
 func newLifecycleAuthorityResolver(
@@ -46,14 +47,20 @@ func (r *lifecycleAuthorityResolver) ResolveProjectRef(nodeID, rootID string) (c
 	return ref, nil
 }
 
-func (r *lifecycleAuthorityResolver) localOwnership(ref controlsync.ProjectRef) (*kanban.ProjectOwnership, error) {
+func (r *lifecycleAuthorityResolver) localOwnership(ref controlsync.ProjectRef, actor actionclass.ManagedActor) (*kanban.ProjectOwnership, error) {
 	if r == nil || r.owners == nil || r.kanban == nil {
 		return nil, actionclass.ErrOwnershipUnavailable
 	}
 	if strings.TrimSpace(ref.ProjectID) == "" || strings.TrimSpace(ref.RootID) == "" {
 		return nil, actionclass.ErrMandateMissing
 	}
-	store, err := r.kanban.TaskStoreForRoot(ref.RootID)
+	// 远端根不必在主控注册为本地目录。由已解析的本地身份进入主控设备库，
+	// 再按目标的完整项目引用查询决定和停止记录。
+	root := ref.RootID
+	if r.controllerID != "" && ref.NodeID != r.controllerID {
+		root = actor.RootID
+	}
+	store, err := r.kanban.TaskStoreForRoot(root)
 	if err != nil {
 		return nil, fmt.Errorf("%w: task store unavailable", actionclass.ErrOwnershipUnavailable)
 	}
@@ -63,7 +70,7 @@ func (r *lifecycleAuthorityResolver) localOwnership(ref controlsync.ProjectRef) 
 // ResolveMandate 返回控制端委托与 1b 本地归属核对后的有效委托。
 func (r *lifecycleAuthorityResolver) ResolveMandate(ctx context.Context, q actionclass.MandateQuery) (actionclass.Mandate, error) {
 	ref := q.Target.ProjectRef
-	own, err := r.localOwnership(ref)
+	own, err := r.localOwnership(ref, q.Actor)
 	if err != nil {
 		return actionclass.Mandate{}, err
 	}
@@ -114,7 +121,7 @@ func (r *lifecycleAuthorityResolver) ResolveMandate(ctx context.Context, q actio
 // ActiveProhibitions 把 1b 已确认停止映射为项目禁令；未确认停止不误停。
 func (r *lifecycleAuthorityResolver) ActiveProhibitions(ctx context.Context, q actionclass.MandateQuery) ([]actionclass.Prohibition, error) {
 	ref := q.Target.ProjectRef
-	own, err := r.localOwnership(ref)
+	own, err := r.localOwnership(ref, q.Actor)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +155,7 @@ func (r *lifecycleAuthorityResolver) RecheckTarget(ctx context.Context, req acti
 	if err := r.projects.VerifyRef(ref); err != nil {
 		return fmt.Errorf("%w: %v", actionclass.ErrMandateStale, err)
 	}
-	own, err := r.localOwnership(ref)
+	own, err := r.localOwnership(ref, req.Actor)
 	if err != nil {
 		return err
 	}
@@ -220,6 +227,10 @@ func wireLifecycleAuthority(handler *api.HTTPHandler, shared sharedServices, svc
 		link = unavailableProjectPrimary{}
 	}
 	resolver := newLifecycleAuthorityResolver(shared.projectMap, shared.projectOwnerIndex, svc, link)
+	if handler.NodeRole.IsController() {
+		resolver.controllerID = handler.NodeID
+		handler.LifecyclePrimaryCheck = resolver.checkPrimaryGrant
+	}
 	var verifier actionclass.ProjectVerifier
 	if shared.projectMap != nil {
 		verifier = shared.projectMap
@@ -235,4 +246,25 @@ func wireLifecycleAuthority(handler *api.HTTPHandler, shared sharedServices, svc
 		handler.TargetExecutionRecheck = resolver.RecheckTarget
 	}
 	wireLifecycleTargetGate(handler, shared, svc, link)
+}
+
+// checkPrimaryGrant 在目标实际消费前重新读取主控事实，原请求由主控保留。
+func (r *lifecycleAuthorityResolver) checkPrimaryGrant(ctx context.Context, req actionclass.Request, want actionclass.GrantRequest, owner string) error {
+	if err := r.RecheckTarget(ctx, req); err != nil {
+		return err
+	}
+	binding, ok, err := r.owners.Owner(want.ProjectID)
+	if err != nil || !ok || owner == "" || binding.OwnerID != owner {
+		return actionclass.ErrGrantRecheck
+	}
+	m, err := r.ResolveMandate(ctx, actionclass.MandateQuery{Actor: req.Actor, Target: req.Target, Action: req.Action})
+	if err != nil || m.Revoked || m.Generation != want.MandateGeneration || m.DecisionVersion != want.DecisionVersion || (!m.ExpiresAt.IsZero() && !time.Now().Before(m.ExpiresAt)) {
+		return actionclass.ErrGrantMandate
+	}
+	for _, scope := range want.Scopes {
+		if !mandateHasScope(m.Scopes, scope) {
+			return actionclass.ErrGrantMandate
+		}
+	}
+	return nil
 }

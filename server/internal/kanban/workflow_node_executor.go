@@ -433,6 +433,7 @@ func (s *Service) RunPreparedWorkflowNode(ctx context.Context, exec WorkflowNode
 	if runner == nil {
 		return WorkflowNodeResult{}, errors.New("workflow node runner not configured")
 	}
+	reportGrantDispatch(ctx, exec.RunflowNode.ID)
 	result, err := runner.RunWorkflowNode(ctx, exec)
 	if err != nil {
 		return WorkflowNodeResult{}, err

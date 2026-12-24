@@ -16,45 +16,54 @@ import (
 // 「先不执行」是新建任务勾掉「立即执行」的语义：首条留言带 deferred 标记
 // 入队但不进 Router lane（见 TaskMessageInput.Defer 与 scheduleTaskMessageLocked）。
 func (q *MessageQueueStore) ClearMessageDeferred(ctx context.Context, id string) (bool, error) {
+	updated, err := q.claimDeferredMessage(ctx, id)
+	return updated != "", err
+}
+
+// claimDeferredMessage 返回本次成功写入的载荷，只有一个并发领取者能拿到它。
+func (q *MessageQueueStore) claimDeferredMessage(ctx context.Context, id string) (string, error) {
 	exec, err := q.execer()
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	id = strings.TrimSpace(id)
 	if id == "" {
-		return false, messageQueueInvalid("message id required")
+		return "", messageQueueInvalid("message id required")
 	}
 	var raw string
 	err = exec.QueryRowContext(ctx,
 		`SELECT payload_json FROM message_queue WHERE id=? AND state=?`,
 		id, string(MessageStateQueued)).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		return "", nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("message queue: clear deferred: %w", err)
+		return "", fmt.Errorf("message queue: clear deferred: %w", err)
 	}
 	payload, err := decodeTaskMessagePayload(raw)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	if !payload.Deferred {
-		return false, nil
+		return "", nil
 	}
 	payload.Deferred = false
 	encoded, err := json.Marshal(payload)
 	if err != nil {
-		return false, fmt.Errorf("message queue: clear deferred marshal: %w", err)
+		return "", fmt.Errorf("message queue: clear deferred marshal: %w", err)
 	}
 	res, err := exec.ExecContext(ctx,
-		`UPDATE message_queue SET payload_json=? WHERE id=? AND state=?`,
-		string(encoded), id, string(MessageStateQueued))
+		`UPDATE message_queue SET payload_json=? WHERE id=? AND state=? AND payload_json=?`,
+		string(encoded), id, string(MessageStateQueued), raw)
 	if err != nil {
-		return false, fmt.Errorf("message queue: clear deferred: %w", err)
+		return "", fmt.Errorf("message queue: clear deferred: %w", err)
 	}
 	affected, err := res.RowsAffected()
 	if err != nil {
-		return false, fmt.Errorf("message queue: clear deferred affected: %w", err)
+		return "", fmt.Errorf("message queue: clear deferred affected: %w", err)
 	}
-	return affected == 1, nil
+	if affected != 1 {
+		return "", nil
+	}
+	return string(encoded), nil
 }

@@ -14,7 +14,7 @@ import (
 )
 
 // lifecycleTaskLauncher 是目标端生产启动器：许可被消费后调用真实的任务启动
-// 入口 kanban.Service.RunNow，而不是用独立 dispatch 冒充任务启动。
+// 入口 kanban.Service.RunNowWithReceipt，而不是用独立 dispatch 冒充任务启动。
 type lifecycleTaskLauncher struct {
 	svc     *kanban.Service
 	mu      sync.Mutex
@@ -26,7 +26,8 @@ func (l *lifecycleTaskLauncher) Launch(ctx context.Context, actionID string, req
 		return actionclass.LaunchResult{}, errors.New("lifecycle launcher: kanban service unavailable")
 	}
 	in := kanban.MoveInput{RootID: req.RootID, TaskID: req.TaskID}
-	if _, err := l.svc.RunNow(ctx, in); err != nil {
+	receipt, err := l.svc.RunNowWithReceipt(ctx, in)
+	if err != nil {
 		return actionclass.LaunchResult{}, err
 	}
 	l.mu.Lock()
@@ -35,7 +36,7 @@ func (l *lifecycleTaskLauncher) Launch(ctx context.Context, actionID string, req
 	}
 	l.started[actionID] = in
 	l.mu.Unlock()
-	return actionclass.LaunchResult{ProcessID: "task-start:" + req.TaskID + ":" + actionID, Started: true}, nil
+	return actionclass.LaunchResult{ProcessID: receipt, Started: true}, nil
 }
 
 func (l *lifecycleTaskLauncher) Stop(ctx context.Context, actionID string) (bool, error) {
@@ -77,6 +78,9 @@ func wireLifecycleTargetGate(handler *api.HTTPHandler, shared sharedServices, sv
 	launcher := &lifecycleTaskLauncher{svc: svc, started: map[string]kanban.MoveInput{}}
 	gate := actionclass.NewTargetGate(engine, launcher)
 	rechecker := newLifecycleTargetRecheck(shared.projectMap, shared.projectOwnerIndex, svc, link)
+	if !handler.NodeRole.IsController() {
+		rechecker.primaryCheck = handler.RecheckPrimaryGrant
+	}
 	gate.SetRecheck(rechecker.Recheck)
 	handler.LifecycleTargetGate = gate
 }

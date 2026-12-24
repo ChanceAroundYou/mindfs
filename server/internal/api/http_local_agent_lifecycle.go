@@ -38,10 +38,6 @@ func lifecycleTaskParamsDigest(method, suffix string, body []byte) string {
 	return "sha256:" + hex.EncodeToString(h.Sum(nil))
 }
 
-func lifecycleConnectionID(originNode, targetNode, instance string) string {
-	return "conn:" + strings.TrimSpace(originNode) + "->" + strings.TrimSpace(targetNode) + "@" + strings.TrimSpace(instance)
-}
-
 func lifecycleNodeID(h *HTTPHandler) string {
 	return firstNonEmpty(h.NodeID, h.NodeName)
 }
@@ -52,7 +48,7 @@ func lifecycleExecutionInstance(h *HTTPHandler) string {
 
 func (h *HTTPHandler) lifecycleNodeTokenOK(r *http.Request) bool {
 	token := strings.TrimSpace(h.DispatchNodeToken)
-	if token == "" {
+	if !h.DispatchRemoteEnabled || token == "" {
 		return false
 	}
 	got := strings.TrimSpace(r.Header.Get(dispatchNodeTokenHeader))
@@ -120,7 +116,7 @@ func (h *HTTPHandler) forwardLifecycleTaskStart(
 	pin agentgw.PolicyInput,
 	decision agentgw.PolicyDecision,
 ) {
-	if h.AgentRouter == nil || strings.TrimSpace(h.DispatchNodeToken) == "" {
+	if !h.NodeRole.IsController() || !h.DispatchRemoteEnabled || h.AgentRouter == nil || strings.TrimSpace(h.DispatchNodeToken) == "" {
 		writeLifecycleFailure(w, http.StatusServiceUnavailable, "grant_router_unavailable", "cross-node lifecycle routing or node token unavailable")
 		return
 	}
@@ -159,8 +155,14 @@ func (h *HTTPHandler) forwardLifecycleTaskStart(
 		dispatchNodeTokenHeader:       h.DispatchNodeToken,
 		lifecycleOriginNodeHeaderName: originNode,
 	}
+	route, closeRoute, err := h.AgentRouter.NewGrantRoute()
+	if err != nil {
+		writeLifecycleFailure(w, http.StatusServiceUnavailable, "grant_router_unavailable", err.Error())
+		return
+	}
+	defer closeRoute()
 	prepBody, _ := json.Marshal(want)
-	resp, err := h.AgentRouter.DoNodeHeaders(r.Context(), identity.UserID, targetNode, http.MethodPost, lifecycleGrantPreparePath, prepBody, headers)
+	resp, err := route.DoNodeHeaders(r.Context(), identity.UserID, targetNode, http.MethodPost, lifecycleGrantPreparePath, prepBody, headers)
 	if err != nil {
 		writeLifecycleFailure(w, http.StatusBadGateway, "grant_forward_failed", err.Error())
 		return
@@ -190,7 +192,7 @@ func (h *HTTPHandler) forwardLifecycleTaskStart(
 			ConnectionID: prepared.ConnectionID,
 		},
 	})
-	resp, err = h.AgentRouter.DoNodeHeaders(r.Context(), identity.UserID, targetNode, http.MethodPost, lifecycleGrantCommitPath, commitBody, headers)
+	resp, err = route.DoNodeHeaders(r.Context(), identity.UserID, targetNode, http.MethodPost, lifecycleGrantCommitPath, commitBody, headers)
 	if err != nil {
 		writeLifecycleFailure(w, http.StatusBadGateway, "grant_forward_failed", err.Error())
 		return
@@ -208,6 +210,12 @@ func (h *HTTPHandler) forwardLifecycleTaskStart(
 		writeLifecycleFailure(w, http.StatusForbidden, "grant_binding_mismatch", err.Error())
 		return
 	}
+	req.Target.ActionID = actionID
+	if _, busy := h.pendingGrants.LoadOrStore(actionID, pendingGrant{req, want, permit, r.Context()}); busy {
+		writeLifecycleGateError(w, actionclass.ErrGrantReplay)
+		return
+	}
+	defer h.pendingGrants.Delete(actionID)
 	permitJSON, _ := json.Marshal(permit)
 	headers[lifecycleExecutionPermitHeaderName] = string(permitJSON)
 	query, qerr := prepareLocalAgentForwardQuery(r.URL.RawQuery, false, identity.RootID, false)
@@ -219,55 +227,12 @@ func (h *HTTPHandler) forwardLifecycleTaskStart(
 	if query != "" {
 		path += "?" + query
 	}
-	resp, err = h.AgentRouter.DoNodeHeaders(r.Context(), identity.UserID, targetNode, r.Method, path, body, headers)
+	resp, err = route.DoNodeHeaders(r.Context(), identity.UserID, targetNode, r.Method, path, body, headers)
 	if err != nil {
 		writeLifecycleFailure(w, http.StatusBadGateway, "grant_forward_failed", err.Error())
 		return
 	}
 	h.writeAgentResponse(w, resp, nil)
-}
-
-func validateLifecyclePrepared(want actionclass.GrantRequest, got actionclass.GrantRecord) error {
-	if got.ActionID != want.ActionID || got.TaskID != want.TaskID || got.ProjectID != want.ProjectID ||
-		got.TargetNode != want.TargetNode || got.RootID != want.RootID || got.RootInstance != want.RootInstance ||
-		got.Revision != want.Revision || got.Action != want.Action || got.Resource != want.Resource ||
-		got.ParamsDigest != want.ParamsDigest || got.ActorID != want.ActorID || got.ActorRole != want.ActorRole ||
-		got.SessionKey != want.SessionKey || got.MandateTaskID != want.MandateTaskID ||
-		got.MandateGeneration != want.MandateGeneration || got.DecisionVersion != want.DecisionVersion ||
-		!sameStringSlice(got.Scopes, want.Scopes) {
-		return errors.New("prepared grant binding does not match authorized request")
-	}
-	if got.State != actionclass.GrantPrepared {
-		return errors.New("prepared grant is not in prepared state")
-	}
-	if strings.TrimSpace(got.ConnectionID) == "" || strings.TrimSpace(got.ExecutionInstance) == "" {
-		return errors.New("prepared grant has no bound connection or execution instance")
-	}
-	return nil
-}
-
-func validateLifecyclePermit(rec actionclass.GrantRecord, permit actionclass.ExecutionPermit) error {
-	if !permit.Granted || permit.Revoked || strings.TrimSpace(permit.PermitID) == "" {
-		return errors.New("execution permit is not valid")
-	}
-	if permit.ActionID != rec.ActionID || permit.TargetNode != rec.TargetNode ||
-		permit.ExecutionInstance != rec.ExecutionInstance || permit.ConnectionID != rec.ConnectionID ||
-		permit.MandateGeneration != rec.MandateGeneration || permit.DecisionVersion != rec.DecisionVersion {
-		return errors.New("execution permit binding does not match prepared grant")
-	}
-	return nil
-}
-
-func sameStringSlice(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }
 
 // handleLifecycleGrantPrepare 是目标端准备端点：节点令牌鉴权后登记准备记录、
@@ -354,7 +319,10 @@ func (h *HTTPHandler) prepareLifecycleGrantRequest(ctx context.Context, originNo
 	req.TargetNode = ref.NodeID
 	req.Resource = "task:" + req.TaskID
 	req.ExecutionInstance = instance
-	req.ConnectionID = lifecycleConnectionID(originNode, ref.NodeID, instance)
+	req.ConnectionID = lifecycleConnectionID(ctx, originNode)
+	if !trackLifecycleGrant(ctx, req.ConnectionID, h.LifecycleTargetGate) {
+		return actionclass.ErrGrantConnection
+	}
 	return nil
 }
 
@@ -401,7 +369,7 @@ func (h *HTTPHandler) handleLifecycleGrantCommit(w http.ResponseWriter, r *http.
 	nodeID, instance := lifecycleNodeID(h), lifecycleExecutionInstance(h)
 	if strings.TrimSpace(payload.ActionID) == "" ||
 		payload.Decision.TargetNode != nodeID || payload.Decision.ExecutionInstance != instance ||
-		payload.Decision.ConnectionID != lifecycleConnectionID(originNode, nodeID, instance) {
+		payload.Decision.ConnectionID == "" || payload.Decision.ConnectionID != lifecycleConnectionID(r.Context(), originNode) {
 		writeLifecycleFailure(w, http.StatusForbidden, "grant_connection", "commit decision is not bound to this target connection")
 		return
 	}
@@ -455,7 +423,7 @@ func (h *HTTPHandler) handleLifecyclePermitTaskStart(w http.ResponseWriter, r *h
 		writeLifecycleFailure(w, http.StatusForbidden, "grant_binding_mismatch", "request parameters or task do not match granted action")
 		return
 	}
-	wantConn := lifecycleConnectionID(originNode, nodeID, instance)
+	wantConn := lifecycleConnectionID(r.Context(), originNode)
 	if rec.TargetNode != nodeID || permit.TargetNode != nodeID ||
 		rec.ExecutionInstance != instance || permit.ExecutionInstance != instance ||
 		rec.ConnectionID != wantConn || permit.ConnectionID != wantConn ||
@@ -463,12 +431,13 @@ func (h *HTTPHandler) handleLifecyclePermitTaskStart(w http.ResponseWriter, r *h
 		writeLifecycleFailure(w, http.StatusForbidden, "grant_connection", "permit does not bind to this target connection and execution instance")
 		return
 	}
-	conn := actionclass.TargetConnection{ID: wantConn, Instance: instance, TargetNode: nodeID, Connected: true}
+	conn := actionclass.TargetConnection{ID: wantConn, Instance: instance, TargetNode: nodeID, Connected: wantConn != "" && r.Context().Err() == nil}
 	result, err := h.LifecycleTargetGate.Start(r.Context(), conn, permit)
 	if err != nil {
 		writeLifecycleGateError(w, err)
 		return
 	}
+	trackLifecycleGrant(r.Context(), wantConn, nil)
 	if h.AppContext != nil && h.AppContext.Kanban != nil {
 		if detail, derr := h.AppContext.Kanban.GetTask(r.Context(), rec.RootID, rec.TaskID); derr == nil {
 			respondJSON(w, http.StatusOK, detail)

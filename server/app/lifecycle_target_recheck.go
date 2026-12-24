@@ -16,11 +16,12 @@ import (
 // 决定版本、委托代次/作用域、既有动作授权与已确认停止都在这里再核对一次。
 // 它不签发许可，只拒绝不再满足条件的执行。
 type lifecycleTargetRecheck struct {
-	projects *controlsync.ProjectMap
-	owners   *controlsync.ProjectOwnerIndex
-	kanban   *kanban.Service
-	link     kanban.ProjectPrimaryLink
-	now      func() time.Time
+	projects     *controlsync.ProjectMap
+	owners       *controlsync.ProjectOwnerIndex
+	kanban       *kanban.Service
+	link         kanban.ProjectPrimaryLink
+	now          func() time.Time
+	primaryCheck func(context.Context, actionclass.GrantRecord, string) error
 }
 
 func newLifecycleTargetRecheck(
@@ -52,7 +53,7 @@ func (r *lifecycleTargetRecheck) Recheck(ctx context.Context, rec actionclass.Gr
 		return fmt.Errorf("%w: task store unavailable", actionclass.ErrGrantRecheck)
 	}
 	own := kanban.NewProjectOwnership(store, ref.NodeID, r.link)
-	if !own.PrimaryAvailable() {
+	if r.primaryCheck == nil && !own.PrimaryAvailable() {
 		return fmt.Errorf("%w: primary link unavailable", actionclass.ErrGrantRecheck)
 	}
 	binding, ok, err := r.owners.Owner(ref.ProjectID)
@@ -72,6 +73,26 @@ func (r *lifecycleTargetRecheck) Recheck(ctx context.Context, rec actionclass.Gr
 	if owner.DecisionVersion != currentVersion || rec.DecisionVersion != currentVersion {
 		return fmt.Errorf("%w: decision version advanced", actionclass.ErrGrantStaleVersion)
 	}
+	if r.primaryCheck == nil {
+		if err := r.checkLocalMandate(rec, currentVersion); err != nil {
+			return err
+		}
+	}
+	if err := own.CheckProjectActionScopes(ctx, ref, rec.ActionID, rec.Scopes); err != nil {
+		if errors.Is(err, kanban.ErrProjectActionStopped) {
+			return fmt.Errorf("%w: %v", actionclass.ErrGrantProhibited, err)
+		}
+		return fmt.Errorf("%w: %v", actionclass.ErrGrantRecheck, err)
+	}
+	if r.primaryCheck != nil {
+		if rec.State == actionclass.GrantCancelled || rec.StopRequested {
+			return actionclass.ErrGrantCancelled
+		}
+		return r.primaryCheck(ctx, rec, owner.OwnerID)
+	}
+	return nil
+}
+func (r *lifecycleTargetRecheck) checkLocalMandate(rec actionclass.GrantRecord, currentVersion int64) error {
 	mandate, found, err := r.owners.WorkMandate(rec.ProjectID, rec.ActorID, rec.ActorRole, rec.MandateTaskID, rec.SessionKey)
 	if err != nil {
 		return fmt.Errorf("%w: mandate lookup: %v", actionclass.ErrGrantMandate, err)
@@ -90,12 +111,6 @@ func (r *lifecycleTargetRecheck) Recheck(ctx context.Context, rec actionclass.Gr
 		if !mandateHasScope(mandate.Scopes, scope) {
 			return fmt.Errorf("%w: mandate lacks scope %q", actionclass.ErrGrantMandate, scope)
 		}
-	}
-	if err := own.CheckProjectActionScopes(ctx, ref, rec.ActionID, rec.Scopes); err != nil {
-		if errors.Is(err, kanban.ErrProjectActionStopped) {
-			return fmt.Errorf("%w: %v", actionclass.ErrGrantProhibited, err)
-		}
-		return fmt.Errorf("%w: %v", actionclass.ErrGrantRecheck, err)
 	}
 	return nil
 }
