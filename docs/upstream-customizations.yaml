@@ -25748,6 +25748,7 @@ groups:
       - docs/plans/PLAN_HISTORY.md
       - docs/upstream-customizations.yaml
     tests:
+      - server/internal/agent/proxy/live_compact_metadata_bench_test.go
       - server/internal/agent/proxy/live_compact_metadata_test.go
       - server/internal/agent/proxy/live_compact_metadata_offline_test.go
       - cli/cmd/phase4_live_compact_config_test.go
@@ -25756,6 +25757,7 @@ groups:
       - server/internal/agent/proxy/phase4_observability_test.go
       - server/internal/agent/proxy/phase4_candidate_replay_test.go
     anchors:
+      - 'server/internal/agent/proxy/live_compact_metadata_bench_test.go:func BenchmarkMetadataRequestPath('
       - 'server/internal/agent/proxy/live_compact_metadata_offline_test.go:func TestLiveCompactMetadataOfflineMatrixAndSessionHoldout('
       - 'server/internal/agent/proxy/live_compact_metadata_test.go:func TestMetadataCapsBytesOnRestart('
       - 'server/internal/agent/proxy/live_compact_metadata_test.go:func TestLiveCompactMetadataCoversUnfoldedMainRequestWithoutPrivateContent('
