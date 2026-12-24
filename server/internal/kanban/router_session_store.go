@@ -33,6 +33,15 @@ type RouterSessionRecord struct {
 	LastTurnAt time.Time
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
+
+	// 项目范围会话（G-WTQ 2a）：身份是 (ProjectID, ContextKey)，OwnerID 保持
+	// 稳定上下文键；ProjectOwnerID 是项目唯一负责人逻辑身份。任务范围行为不变。
+	ProjectID            string
+	ContextKey           string
+	TaskID               string
+	ProjectOwnerID       string
+	AuthorizationVersion int64
+	TurnID               string
 }
 
 func (s *RouterStore) UpsertSession(ctx context.Context, record *RouterSessionRecord) error {
@@ -48,6 +57,10 @@ func (s *RouterStore) UpsertSession(ctx context.Context, record *RouterSessionRe
 	scope := record.Scope
 	if scope == "" {
 		scope = RouterScopeTask
+	}
+	if scope == RouterScopeProject && strings.TrimSpace(record.ProjectID) != "" &&
+		strings.TrimSpace(record.ContextKey) != "" {
+		return s.UpsertProjectContextSession(ctx, record)
 	}
 	now := time.Now().UTC()
 	if record.CreatedAt.IsZero() {
@@ -120,6 +133,9 @@ func (s *RouterStore) DeleteSession(ctx context.Context, scope RouterScope, owne
 func (s *RouterStore) ListSessions(ctx context.Context, scope RouterScope, rootID string) ([]*RouterSessionRecord, error) {
 	if scope == "" {
 		scope = RouterScopeTask
+	}
+	if scope == RouterScopeProject {
+		return s.ListProjectContextSessions(ctx, rootID)
 	}
 	rows, err := s.db.QueryContext(ctx, `
 SELECT scope, owner_id, root_id, session_key, agent, model, effort, config_dir, cwd,

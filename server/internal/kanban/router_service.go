@@ -32,6 +32,9 @@ type RouterService struct {
 	// 会把正在 OpenSession 的会话关掉并摘掉工具绑定表（#152，2026-12-06
 	// 19:18:45）。回合持锁，清扫 TryLock 失败就跳过；任务删除则等回合结束。
 	turnGates map[string]*sync.Mutex
+	// projectTurns 记录项目上下文当前活动 turn，用于工具回调校验 turn 身份与
+	// 授权版本；键为 ProjectContextLaneKey，不同上下文互不影响。
+	projectTurns map[string]*ProjectContextTurn
 	// closed 用于进程退出/测试时让空闲清扫与 coordinate 循环停止。
 	closed         chan struct{}
 	startupNotices []string

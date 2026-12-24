@@ -1,0 +1,463 @@
+package kanban
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"strings"
+	"sync"
+	"time"
+
+	projectref "mindfs/server/internal/controlsync/projectref"
+)
+
+// Project Router 2a 项目上下文的 turn 生命周期与授权版本绑定（G-WTQ）。
+//
+// 同一上下文持有同一把 turnGate 串行；跨上下文各持不同 gate 并行。每个 turn
+// 捕获开始时的项目决定版本与活动身份，工具调用必须同时匹配活动 turn 与当前
+// 版本，旧 turn / 旧版本回调拒绝；写动作走 WriteProjectDecision CAS。
+
+var (
+	ErrProjectContextTurnInactive     = errors.New("project context: turn is no longer active")
+	ErrProjectContextTurnActive       = errors.New("project context: context already has an active turn")
+	ErrProjectContextAuthVersionStale = errors.New("project context: authorization version stale")
+)
+
+type ProjectContextRunInput struct {
+	RootID     string
+	Ref        projectref.ProjectRef
+	ContextKey string
+	OwnerID    string
+	TaskID     string
+	TurnID     string
+	Prompt     string
+	PromptHash string
+	Tools      []RouterToolSpec
+	ToolPolicy RouterToolPolicy
+	Timeout    time.Duration
+	Agent      string
+	Model      string
+	Effort     string
+}
+
+type ProjectContextRunResult struct {
+	Context ProjectContext
+	Turn    *ProjectContextTurn
+	Result  RouterAgentResult
+	Session *RouterSessionRecord
+}
+
+type ProjectContextAction struct {
+	DecisionID  string
+	RequestID   string
+	Kind        string
+	PayloadJSON string
+}
+
+type ProjectContextTurn struct {
+	ProjectID   string
+	ContextKey  string
+	OwnerID     string
+	SessionKey  string
+	RootID      string
+	TaskID      string
+	TurnID      string
+	Ref         projectref.ProjectRef
+	mu          sync.RWMutex
+	authVersion int64
+	gateHeld    bool
+	holder      *RouterService
+	laneKey     string
+}
+
+// AuthorizationVersion 返回本 turn 当前最新授权版本（成功提交后推进）。
+func (t *ProjectContextTurn) AuthorizationVersion() int64 {
+	if t == nil {
+		return 0
+	}
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	return t.authVersion
+}
+
+type projectContextTurnCtxKey struct{}
+
+// WithProjectContextTurn 把活动 turn 放进 agent/工具调用上下文；API 适配层据此
+// 识别项目上下文回合并绑定工具守卫。
+func WithProjectContextTurn(ctx context.Context, turn *ProjectContextTurn) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, projectContextTurnCtxKey{}, turn)
+}
+
+func ProjectContextTurnFromContext(ctx context.Context) (*ProjectContextTurn, bool) {
+	if ctx == nil {
+		return nil, false
+	}
+	turn, ok := ctx.Value(projectContextTurnCtxKey{}).(*ProjectContextTurn)
+	return turn, ok && turn != nil
+}
+
+func (rs *RouterService) EnsureProjectContext(ctx context.Context, in EnsureProjectContextInput) (ProjectContext, error) {
+	if rs == nil || rs.service == nil {
+		return ProjectContext{}, errors.New("router service not initialized")
+	}
+	if strings.TrimSpace(in.RootID) == "" {
+		in.RootID = rs.rootID
+	}
+	return rs.service.EnsureProjectContext(ctx, in)
+}
+
+func (rs *RouterService) ResolveProjectContext(ctx context.Context, projectID, contextKey string) (ProjectContext, bool, error) {
+	if rs == nil || rs.service == nil {
+		return ProjectContext{}, false, errors.New("router service not initialized")
+	}
+	return rs.service.ResolveProjectContext(ctx, rs.rootID, projectID, contextKey)
+}
+
+func (rs *RouterService) ListProjectContexts(ctx context.Context, projectID string) ([]ProjectContext, error) {
+	if rs == nil || rs.service == nil {
+		return nil, errors.New("router service not initialized")
+	}
+	return rs.service.ListProjectContexts(ctx, rs.rootID, projectID)
+}
+
+// RunProjectContextTurn 在指定项目上下文里执行一轮：上下文 gate 串行、跨上下文
+// 并行；turn/版本绑定贯穿 agent 调用；回合结束无论成败都撤销活动 turn。
+func (rs *RouterService) RunProjectContextTurn(ctx context.Context, in ProjectContextRunInput) (ProjectContextRunResult, error) {
+	if rs == nil || rs.service == nil || rs.store == nil {
+		return ProjectContextRunResult{}, errors.New("router service not initialized")
+	}
+	rootID := strings.TrimSpace(in.RootID)
+	if rootID == "" {
+		rootID = rs.rootID
+	}
+	if err := validateProjectRef(in.Ref); err != nil {
+		return ProjectContextRunResult{}, err
+	}
+	if strings.TrimSpace(in.Ref.RootID) != rootID {
+		return ProjectContextRunResult{}, fmt.Errorf("%w: ref root %q does not match %q",
+			ErrProjectInvalidRef, in.Ref.RootID, rootID)
+	}
+	if _, err := normalizeProjectContextKey(in.ContextKey); err != nil {
+		return ProjectContextRunResult{}, err
+	}
+	gate := rs.turnGate(ProjectContextLaneKey(in.Ref.ProjectID, in.ContextKey))
+	gate.Lock()
+	defer gate.Unlock()
+	in.RootID = rootID
+	c, err := rs.service.EnsureProjectContext(ctx, EnsureProjectContextInput{
+		RootID: rootID, Ref: in.Ref, ContextKey: in.ContextKey,
+		OwnerID: in.OwnerID, TaskID: in.TaskID,
+	})
+	if err != nil {
+		return ProjectContextRunResult{}, err
+	}
+	turn, err := rs.beginProjectContextTurnInternal(ctx, c, in.TurnID, false)
+	if err != nil {
+		return ProjectContextRunResult{}, err
+	}
+	finished := false
+	defer func() {
+		if !finished {
+			rs.finishProjectContextTurnInternal(turn)
+		}
+	}()
+
+	config := rs.service.RouterConfig().Normalized().WithSelection(in.Agent, in.Model, in.Effort)
+	promptHash := strings.TrimSpace(in.PromptHash)
+	if promptHash == "" {
+		promptHash = RouterPromptHash()
+	}
+	key := c.SessionKey
+	if rec, recErr := rs.store.ProjectContextSession(ctx, c.ProjectID, c.ContextKey); recErr == nil && rec != nil {
+		if rec.PromptHash != "" && rec.PromptHash != promptHash && rec.SessionKey != "" {
+			if agent := rs.agent(); agent != nil {
+				if closeErr := agent.CloseRouterSession(ctx, rootID, rec.SessionKey); closeErr != nil {
+					log.Printf("[router] project_context.close_on_prompt_change.error project=%s context=%s err=%v",
+						c.ProjectID, c.ContextKey, closeErr)
+				}
+			}
+		} else if rec.SessionKey != "" && rec.Status != RouterSessionClosed && rec.Status != RouterSessionFailed {
+			key = rec.SessionKey
+		}
+	}
+	timeout := in.Timeout
+	if timeout <= 0 {
+		timeout = config.TurnTimeout
+	}
+	if timeout <= 0 {
+		timeout = defaultRouterTurnTimeout
+	}
+	agent := rs.agent()
+	if agent == nil {
+		rs.recordProjectContextSession(ctx, turn, c, config, promptHash, key, RouterAgentResult{},
+			RouterSessionFailed, "router agent unavailable")
+		rs.finishProjectContextTurnInternal(turn)
+		finished = true
+		return ProjectContextRunResult{Context: c, Turn: turn}, errors.New("router agent unavailable")
+	}
+	policy := in.ToolPolicy
+	if len(policy.AllowedTools) == 0 && len(policy.DisallowedTools) == 0 && !policy.DenyByDefault {
+		policy = DefaultRouterToolPolicy()
+	}
+	taskID := strings.TrimSpace(in.TaskID)
+	if taskID == "" {
+		taskID = c.TaskID
+	}
+	turnCtx, cancel := context.WithTimeout(WithProjectContextTurn(ctx, turn), timeout)
+	result, runErr := agent.RunRouterTurn(turnCtx, RouterAgentRequest{
+		RootID:                rootID,
+		TaskID:                taskID,
+		SessionKey:            key,
+		Agent:                 config.Agent,
+		Model:                 config.Model,
+		Effort:                config.Effort,
+		Prompt:                in.Prompt,
+		DeveloperInstructions: RouterDeveloperInstructions(),
+		PromptHash:            promptHash,
+		Tools:                 in.Tools,
+		ToolPolicy:            policy,
+		Timeout:               timeout,
+	})
+	cancel()
+	status, errText := RouterSessionActive, ""
+	if runErr != nil {
+		status, errText = RouterSessionFailed, runErr.Error()
+	}
+	rec := rs.recordProjectContextSession(ctx, turn, c, config, promptHash, key, result, status, errText)
+	rs.finishProjectContextTurnInternal(turn)
+	finished = true
+	out := ProjectContextRunResult{Context: c, Turn: turn, Result: result, Session: rec}
+	if runErr != nil {
+		return out, runErr
+	}
+	return out, nil
+}
+
+func (rs *RouterService) recordProjectContextSession(ctx context.Context, turn *ProjectContextTurn,
+	c ProjectContext, config RouterConfig, promptHash, key string,
+	result RouterAgentResult, status, errText string) *RouterSessionRecord {
+	sessionKey := strings.TrimSpace(result.SessionKey)
+	if sessionKey == "" {
+		sessionKey = strings.TrimSpace(key)
+	}
+	if sessionKey == "" || rs == nil || rs.store == nil {
+		return nil
+	}
+	record := &RouterSessionRecord{
+		Scope: RouterScopeProject, ProjectID: c.ProjectID, ContextKey: c.ContextKey,
+		OwnerID: c.ContextKey, ProjectOwnerID: c.OwnerID, TaskID: c.TaskID,
+		RootID: turn.RootID, SessionKey: sessionKey, Agent: config.Agent, Model: config.Model,
+		Effort: config.Effort, ConfigDir: result.ConfigDir, Cwd: result.Cwd,
+		PromptHash: promptHash, Status: status, LastError: errText,
+		LastTurnAt: time.Now().UTC(), AuthorizationVersion: turn.AuthorizationVersion(),
+		TurnID: turn.TurnID,
+	}
+	if err := rs.store.UpsertProjectContextSession(ctx, record); err != nil {
+		log.Printf("[router] project_context.session.upsert.error project=%s context=%s err=%v",
+			c.ProjectID, c.ContextKey, err)
+		return nil
+	}
+	return record
+}
+
+// BeginProjectContextTurn 为手动/上层编排开始一个项目上下文回合并取得上下文
+// gate；必须由 FinishProjectContextTurn 结束（无论成功失败）。
+func (rs *RouterService) BeginProjectContextTurn(ctx context.Context, c ProjectContext, turnID string) (*ProjectContextTurn, error) {
+	if rs == nil || rs.service == nil {
+		return nil, errors.New("router service not initialized")
+	}
+	gate := rs.turnGate(ProjectContextLaneKey(c.ProjectID, c.ContextKey))
+	gate.Lock()
+	turn, err := rs.beginProjectContextTurnInternal(ctx, c, turnID, true)
+	if err != nil {
+		gate.Unlock()
+		return nil, err
+	}
+	return turn, nil
+}
+
+func (rs *RouterService) beginProjectContextTurnInternal(ctx context.Context, c ProjectContext, turnID string, gateHeld bool) (*ProjectContextTurn, error) {
+	if err := validateProjectRef(c.Ref); err != nil {
+		return nil, err
+	}
+	store := rs.taskStore()
+	if store == nil {
+		return nil, errors.New("project context: task store unavailable")
+	}
+	version, err := NewProjectOwnership(store, c.Ref.NodeID, nil).ProjectDecisionVersion(ctx, c.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	turnID = strings.TrimSpace(turnID)
+	if turnID == "" {
+		turnID = newID("pturn")
+	}
+	laneKey := ProjectContextLaneKey(c.ProjectID, c.ContextKey)
+	turn := &ProjectContextTurn{
+		ProjectID: c.ProjectID, ContextKey: c.ContextKey, OwnerID: c.OwnerID,
+		SessionKey: c.SessionKey, RootID: c.RootID, TaskID: c.TaskID, TurnID: turnID,
+		Ref: c.Ref, authVersion: version, gateHeld: gateHeld, holder: rs, laneKey: laneKey,
+	}
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if rs.projectTurns == nil {
+		rs.projectTurns = map[string]*ProjectContextTurn{}
+	}
+	if active := rs.projectTurns[laneKey]; active != nil {
+		return nil, fmt.Errorf("%w: %s", ErrProjectContextTurnActive, laneKey)
+	}
+	rs.projectTurns[laneKey] = turn
+	return turn, nil
+}
+
+// FinishProjectContextTurn 撤销活动 turn 并释放 BeginProjectContextTurn 持有的
+// 上下文 gate。重复调用/旧 turn 结束不会影响新 turn。
+func (rs *RouterService) FinishProjectContextTurn(ctx context.Context, turn *ProjectContextTurn) error {
+	if turn == nil {
+		return nil
+	}
+	holder := turn.holder
+	if holder == nil {
+		holder = rs
+	}
+	if holder == nil {
+		return nil
+	}
+	if holder.finishProjectContextTurnInternal(turn) {
+		turn.mu.RLock()
+		held := turn.gateHeld
+		laneKey := turn.laneKey
+		turn.mu.RUnlock()
+		if held {
+			gate := holder.turnGate(laneKey)
+			gate.Unlock()
+		}
+	}
+	return nil
+}
+
+func (rs *RouterService) finishProjectContextTurnInternal(turn *ProjectContextTurn) bool {
+	if rs == nil || turn == nil {
+		return false
+	}
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if rs.projectTurns == nil || rs.projectTurns[turn.laneKey] != turn {
+		return false
+	}
+	delete(rs.projectTurns, turn.laneKey)
+	return true
+}
+
+// ValidateToolCall 校验工具调用所属 turn 仍是当前活动 turn，且捕获的授权版本
+// 仍等于项目最新决定版本；旧回调/过期动作在这里被拒。
+func (t *ProjectContextTurn) ValidateToolCall(ctx context.Context, toolName string) error {
+	if t == nil || t.holder == nil {
+		return fmt.Errorf("%w: %s", ErrProjectContextTurnInactive, toolName)
+	}
+	holder := t.holder
+	holder.mu.Lock()
+	active := holder.projectTurns[t.laneKey]
+	holder.mu.Unlock()
+	if active != t {
+		return fmt.Errorf("%w: tool %s belongs to turn %s", ErrProjectContextTurnInactive, toolName, t.TurnID)
+	}
+	store := holder.taskStore()
+	if store == nil {
+		return errors.New("project context: task store unavailable")
+	}
+	current, err := NewProjectOwnership(store, t.Ref.NodeID, nil).ProjectDecisionVersion(ctx, t.ProjectID)
+	if err != nil {
+		return err
+	}
+	captured := t.AuthorizationVersion()
+	if current != captured {
+		return fmt.Errorf("%w: tool %s captured version %d, current %d",
+			ErrProjectContextAuthVersionStale, toolName, captured, current)
+	}
+	return nil
+}
+
+// CommitProjectContextAction 把本 turn 的动作按捕获版本 CAS 落为项目决定：
+// 两个上下文都以旧版本改同一项目时只有一个成功，另一个得到版本冲突/过期拒绝。
+func (rs *RouterService) CommitProjectContextAction(ctx context.Context, turn *ProjectContextTurn,
+	action ProjectContextAction) (ProjectDecision, error) {
+	if rs == nil || turn == nil {
+		return ProjectDecision{}, ErrProjectContextTurnInactive
+	}
+	if err := turn.ValidateToolCall(ctx, "commit_project_action"); err != nil {
+		return ProjectDecision{}, err
+	}
+	expected := turn.AuthorizationVersion()
+	req := ProjectDecisionWrite{
+		RequestID: strings.TrimSpace(action.RequestID), DecisionID: strings.TrimSpace(action.DecisionID),
+		ExpectedVersion: expected, Kind: strings.TrimSpace(action.Kind),
+		PayloadJSON: strings.TrimSpace(action.PayloadJSON),
+	}
+	if req.RequestID == "" && req.DecisionID != "" {
+		req.RequestID = turn.TurnID + ":" + req.DecisionID
+	}
+	if req.PayloadJSON == "" {
+		req.PayloadJSON = "{}"
+	}
+	store := rs.taskStore()
+	if store == nil {
+		return ProjectDecision{}, errors.New("project context: task store unavailable")
+	}
+	decision, err := NewProjectOwnership(store, turn.Ref.NodeID, nil).WriteProjectDecision(ctx, turn.Ref, req)
+	if err != nil {
+		return decision, err
+	}
+	turn.mu.Lock()
+	turn.authVersion = decision.Version
+	turn.mu.Unlock()
+	return decision, nil
+}
+
+func (rs *RouterService) sweepIdleProjectContexts(ctx context.Context, idleClose time.Duration, now time.Time) {
+	if rs == nil || rs.store == nil {
+		return
+	}
+	records, err := rs.store.ListProjectContextSessions(ctx, rs.rootID)
+	if err != nil {
+		return
+	}
+	for _, record := range records {
+		if record == nil || record.Status != RouterSessionActive || record.LastTurnAt.IsZero() {
+			continue
+		}
+		if now.Sub(record.LastTurnAt) < idleClose {
+			continue
+		}
+		gate := rs.turnGate(ProjectContextLaneKey(record.ProjectID, record.ContextKey))
+		if !gate.TryLock() {
+			continue
+		}
+		rs.closeProjectContextSession(ctx, record.ProjectID, record.ContextKey, "idle timeout")
+		gate.Unlock()
+	}
+}
+
+func (rs *RouterService) closeProjectContextSession(ctx context.Context, projectID, contextKey, reason string) {
+	if rs == nil || rs.store == nil {
+		return
+	}
+	record, err := rs.store.ProjectContextSession(ctx, projectID, contextKey)
+	if err != nil || record == nil {
+		return
+	}
+	if agent := rs.agent(); agent != nil && record.SessionKey != "" {
+		if err := agent.CloseRouterSession(ctx, record.RootID, record.SessionKey); err != nil {
+			log.Printf("[router] project_context.close.error project=%s context=%s err=%v", projectID, contextKey, err)
+		}
+	}
+	if err := rs.store.UpdateProjectContextSessionStatus(ctx, projectID, contextKey, RouterSessionClosed, ""); err != nil {
+		log.Printf("[router] project_context.status.error project=%s context=%s err=%v", projectID, contextKey, err)
+		return
+	}
+	log.Printf("[router] project_context.closed project=%s context=%s reason=%s", projectID, contextKey, reason)
+}
