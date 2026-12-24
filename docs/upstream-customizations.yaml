@@ -25382,6 +25382,14 @@ groups:
       - server/internal/agent/acp/session_runtime.go
       - server/internal/agent/acp/process_session_state.go
       - server/internal/agent/acp/process_client.go
+      # 3b：指令顺序账本、旧指令去重与打断后复核投递。
+      - server/internal/kanban/activity_route_send_interrupt.go
+      - server/internal/kanban/router_instruction_recovery.go
+      - server/internal/kanban/project_interrupt.go
+      - server/internal/kanban/project_interrupt_apply.go
+      - server/internal/kanban/project_interrupt_schema.go
+      - server/internal/kanban/project_instruction.go
+      - server/internal/kanban/project_instruction_schema.go
     tests:
       # 隔离后端不能继承托管会话身份、用户目录和上游凭据。
       - e2e/test_lifecycle_isolation.py
@@ -25486,6 +25494,8 @@ groups:
       - server/internal/agent/claude/session_worker_boundary_test.go
       - server/internal/agent/codex/worker_boundary_test.go
       - server/internal/agent/acp/worker_boundary_test.go
+      # G-WTQ：Project Router 3b 指令顺序、旧指令去重与打断竞争回归。
+      - server/internal/kanban/project_interrupt_test.go
     anchors:
       - 'server/app/server.go:api.TrackLifecycleConnections(server)'
       - 'server/internal/api/lifecycle_primary.go:func (h *HTTPHandler) handleLifecycleRecheck('
@@ -25680,6 +25690,16 @@ groups:
       - 'server/internal/agent/claude/session_worker_boundary_test.go:func TestLCWorkerBoundaryClaudeReadOnlyToolGate('
       - 'server/internal/agent/codex/worker_boundary_test.go:func TestLCWorkerBoundaryCodexReadOnlyThreadOptions('
       - 'server/internal/agent/acp/worker_boundary_test.go:func TestLCWorkerBoundaryACPReadOnlyPermissionAndFileGate('
+      # G-WTQ：Project Router 3b 指令顺序、持久动作账本与打断竞争锚点。
+      - 'server/internal/kanban/project_interrupt.go:type ProjectInterruptAction struct {'
+      - 'server/internal/kanban/project_interrupt_apply.go:func (s *ActivityService) executeProjectInterrupt('
+      - 'server/internal/kanban/project_instruction.go:func (s *ProjectInstructionStore) RecordChange('
+      - 'server/internal/kanban/project_instruction.go:func (s *ProjectInstructionStore) CheckConflictingAction('
+      - 'server/internal/kanban/router_instruction_recovery.go:latest, hasLatest, err := instructions.LatestPendingRequirement('
+      - 'server/internal/kanban/activity_route_send_interrupt.go:s.executeProjectInterrupt(ctx, plan, cbs)'
+      - 'server/internal/kanban/project_interrupt_test.go:func TestLCInterruptRace(t *testing.T) {'
+      - 'server/internal/kanban/lifecycle_delivery_baseline_test.go:const wantInterrupts = 0'
+      - 'server/internal/kanban/lifecycle_delivery_baseline_test.go:const wantStaleTurns = 0'
   - id: G-WTR
     title: 会话执行所有权、完成提交与跨节点对账
     kind: feature

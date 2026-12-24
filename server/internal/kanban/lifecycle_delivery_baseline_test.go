@@ -100,14 +100,14 @@ func TestLCBaselineSettlementMisInterrupt(t *testing.T) {
 		name string
 		kind RouterActionKind
 		mode string
-		// replayInterrupts 是同一决策重放之后**累计**的打断次数。基线两个动作都是 2：
-		// 重放没有去重，第二次照样打断。
+		// replayInterrupts 是同一决策重放之后**累计**的打断次数。3b 修复后按
+		// 决定号/动作序号幂等，重放不增加打断。
 		replayInterrupts int
 		// replayConflict 表示重放被留言绑定冲突挡下（send_to_node 才有）。
 		replayConflict bool
 	}{
-		{"send_to_node_mode_interrupt", RouterActionSendToNode, "interrupt", 2, true},
-		{"interrupt_node", RouterActionInterruptNode, "", 2, false},
+		{"send_to_node_mode_interrupt", RouterActionSendToNode, "interrupt", 0, false},
+		{"interrupt_node", RouterActionInterruptNode, "", 0, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -150,12 +150,12 @@ func TestLCBaselineSettlementMisInterrupt(t *testing.T) {
 			if !ok {
 				t.Fatal("canceller port is not the recording fake —— 中断走的不是被测路径")
 			}
-			const wantInterrupts = 1 // 3b 修复后应为 0，重放累计也应为 0。
+			const wantInterrupts = 0 // 3b：回合已结算，不凭行仍 running 打断；重放累计也为 0。
 			if got := canceller.count(); got != wantInterrupts {
 				t.Fatalf("interrupt calls after settlement = %d, want %d", got, wantInterrupts)
 			}
 
-			// 同一决策重放（重启重投的模拟）：打断照发，留言绑定另算。
+			// 同一决策重放：按决定号/动作序号幂等，不重复打断、也不因旧绑定列报冲突。
 			replayErr := act.ApplyRouteActions(ctx, decision)
 			if got := canceller.count(); got != tc.replayInterrupts {
 				t.Fatalf("interrupt calls after replay = %d, want %d", got, tc.replayInterrupts)
@@ -264,7 +264,7 @@ func TestLCBaselineStaleInstructionRedispatch(t *testing.T) {
 			}
 		}
 	}
-	const wantStaleTurns = 1 // 3b 修复后应为 0。
+	const wantStaleTurns = 0 // 3b：旧指令已被新要求取代，不再派发给 Router。
 	if staleTurns != wantStaleTurns {
 		t.Fatalf("stale instruction redispatch turns after restart = %d, want %d", staleTurns, wantStaleTurns)
 	}
