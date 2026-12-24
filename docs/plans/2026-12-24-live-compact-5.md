@@ -61,3 +61,14 @@
 - 5A、5B 原树尚未编译通过，沿原任务提交纠偏。主控从 5A 窗口草案和 5B 样本状态定义提取共享接口，单独集成和测试。5C、5E 以集成分支的 Request.WindowTokens / ContextWindowTokens、Engine.ResolveWindow、Session.CacheState、Outcome.Window / WindowSource / CacheState 为准。接入层保留原任务，5A 可补会话事件、类型和必要的更新钩子，5B 可补适配器 usage 解析。主控合入时统一复用共享接口。
 - 接口验收覆盖 475000 实测优先、同代历史、配置、两种默认窗口及缓存状态转换。全套 fold/...、proxy 和窗口、缓存、并发、代次、冷折叠针对性竞态通过。第二批可以基于这些接口开发。最终合入仍要求真实会话事件贯通、缺字段识别和并发响应归因通过，禁止将中间版本部署或把它当成生产数据。
 - 本轮起点 924409e7 的 check-upstream 有 8 项既有缺口，含会话尾行时间测试登记。验收比较增量。
+
+### 2026-12-24 第二批派发
+
+共享接口基线 65b38116。两棵独立树均已通过窗口和缓存接口测试。19:27 CST 回读两项任务均为 workflow/running，均有一次已应用的 run_workflow，首条任务消息所含图与已核验的草稿一致。此处记录运行回执，实际交付与节点身份另验。
+
+| 项 | 任务 | 工作流版本 | Run | 提交图 SHA-256 |
+|---|---|---|---|---|
+| 5C | #252 `task_7d9b7c4c260d6cf4` | `mindfs-lc5c-1224:draft-r1` | `run-84a098c0165121b5` | `0913e00e61a0d024ccf8a8fc6972ffc076603c7f0ffb46b374e72f8bd14cbc0a` |
+| 5E | #253 `task_d65b6ab16f0f2ea4` | `mindfs-lc5e-1224:draft-r1` | `run-815dfaac438eabb9` | `0dd308800e27d43665481fc9989f0038416e785061be6137abe920d3774c5190` |
+
+主控在该基线复跑 fold/...、proxy、api/usecase、server/app、cli/cmd 均通过。19:24 Router 探针报告 #245 和 #246 的会话均存活并正在回复，尚待原树提交。5C 可改 proxy/live_compact_phase1_test.go 的阈值断言，5E 避开该文件。合入 5A、5B 时复核共享接口仅保留一份，尤其核验缺字段不能误报 confirmed_cold，旧代响应不能改变窗口或缓存快照。
