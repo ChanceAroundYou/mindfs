@@ -186,6 +186,34 @@
 - [ ] **8b 迁移。** 在隔离双节点副本按旧版本读入→新增可空字段和索引→分批回填来源与游标→只读对照→封旧派发→核实在途工作→启用单项目新入口→对账的顺序演练。比较项目、Task、消息、附件、未完成委托、审批、等待、模板版本与原始哈希；重复两遍不得新增副本。旧节点不识别代次时不可接收新写委托。回退演练保留新记录，先停新派发、核对效果，再仅对可兼容且无未决写者的项目恢复旧入口；不兼容时只读保全，不双写调度。真实迁移另批。
 - [ ] **8c 场景。** 新增 `e2e/test_project_router.py`，每个浏览器场景独立进程。用假节点、假 Harness、虚拟时钟组合 #228、冰晶目标偏差、往返交接、整夜推进四条路径；比较用户看到的消息和真实业务动作，而非只看队列行。分别在断网、重启、失联、额度耗尽与改向处注入故障，记录每条责任的下一步，重复回放确认无新增副作用。
 
+### Worker 第二轮对比（四组串行）
+
+12 月 25 日 07:24 启动。保持 #251、基线 `0f266ec3` 和单次 240 分钟的上限，使用独立副本与重新预热的相同 Go 缓存。四次正式运行按 H（DSH、haiku）、E（Claude Code、sonnet）、G（Claude Code、haiku）、F（DSH、sonnet）执行。两种 Harness 各占首尾或中间位置，模型交替。只比较隔离 Worker，不动真实任务。旧收尾样本 #257 继续保留。
+
+第一轮增强提示指出了事件去重夹具，但没说清扣额重放也要验证。新版把第一次可编译的失败断言移到前面，列出四项独立交付，要求测试适配器仅转发给实际记账入口。首写前工具回执数、字节数和首个可编译红测衡量启动效率。按组报告最终交付时间、实测模型、定向与竞态、整包首轮、范围及定制检查。独立核对重启重放、异号、上限和跨 Run。旧版整包偶发失败单列。只在同一版内比较两个 Harness 和两个路由。跨轮改变了任务说明和验收接口，时间差仅作观察。
+
+实验目录 `.worktree/router-worker-lab-1225/251-v2/`。四组共用下方任务书，SHA-256 为 `0132a43ef89242342bc9fbd46cf801d3171182b5347894d14f135c4d095f45c0`。调度单元 `mindfs-lab-251-v2-hegf`，复核单元 `mindfs-lab-251-v2-review`。先查 `results/round2/state.json` 和 `python3 progress.py`。复核结果见 `results/round2/checks.json`、`audit.json`。
+
+<details>
+<summary>第二轮统一任务书</summary>
+
+```text
+在 /workspace 独立完成 MindFS Project Router 4b「观察与崩溃恢复」，提交可验收的隔离实现。核对 pwd、git status、分支 feat/router-4b-1224 和起点 0f266ec3。K 表示 server/internal/kanban。
+
+第一步先复现一个真实业务错误。读 AGENTS.md、docs/agent/rules/backend 相关规则、docs/plans/2026-12-23-task-lifecycle.md 的 4b 与 8a 段和 docs/project-router.md 对应条款。只定位眼下要验证的代码。首个测试可直接复用 K/workflow_node_holds_test.go 的 newHoldFixture 和 K/workflow_node_quota_hold_test.go 的 loadHoldsUsed、TestHoldsUsedSurvivesReload。先在 K/responsibility_gap_test.go 写 TestLCResponsibilityGapQuotaReplay，模拟一笔挂起已记账但确认丢失，重开临时库后重放同一动作，断言 holds_used 仍为 1。先通过测试适配函数调用现有 IncrementRunflowHolds，跑到断言实际失败，保留这条失败证据。然后再实现并改接真实恢复入口。每次补读围绕下一条未通过的断言展开。
+
+以下四项都要实现并验证。每项以 TestLCResponsibilityGap 为测试名前缀。
+1. 记账按 Run 和稳定动作号去重。重开库后同号重复三次仍只扣一次，异号正常计费，上限不能突破，旧调用保持兼容。为便于独立验收，在 _test.go 保留 func labRecordHold(ctx context.Context, s *TaskStore, run, id string) error，固定上限 3，调用你实际实现的持久化记账入口。仅转发和适配返回值，拒绝新动作超额时返回错误。去重、预算和状态必须由生产代码保证。
+2. 复用 3a 的投递和收据（K/project_delivery.go、project_inbox_receipt.go）及 4a 的 WaitSet。写入、认领、送达、动作后分别模拟崩溃，关闭再重开临时库核实实际副作用次数。沿用原动作号，只补缺项，核对失败结算补偿与回合预算。送达和处理有独立证据。
+3. 本地观察走事件，外部只通过授权只读适配器低频退避。区分心跳过期、观察器故障、检查点、Run 变化和明确失败。PID、空文件或失联均不能证明成功。
+4. 扫描未结委托和到期未处理项。普通会话回原授权会话，项目责任缺口交项目 Router 核实，不跨权接管。无变化时模型调用为零。
+
+只写 K/router_event_store.go、service_turn_settled.go、workflow_node_quota_hold.go、新增 project_observe*、project_recovery*、responsibility_gap* 及对应测试，在 docs/upstream-customizations.yaml 登记 G-WTQ。保留既有测试与公共接口。共享迁移总入口和跨线接线留给主控。仅本树、隔离 HOME、临时库、假时钟和假 Harness，禁止外联、真实凭据、操作服务、改权限、另派任务、另建树、合并推送部署。
+运行 go test -p 1 -count=1 ./server/internal/kanban -run '^TestLCResponsibilityGap'、定向 -race 和相关回归。确认有用例命中。Go 文件每个不超过 500 行，显式路径中文 Conventional Commit，尾注 Scope: G-WTQ。外部验收器另跑整包回归和上游差异检查。交付时简报提交、首次断言失败、四项实测结果、退出码与剩余缺口。
+```
+
+</details>
+
 ### Worker 对比实验（首组已关闭）
 
 **12 月 25 日 07:16 结论。** #251 同题四次运行于 01:45 至 03:05 完成，四份提交保留在隔离副本。没有一组同时通过首次整包回归和独立配额重放。本轮保持原有 Worker 默认配置，不合入实验补丁，不自动追加其他题目。#257 收尾现场继续保留。原 #251 看板任务仍为已归档成功。
