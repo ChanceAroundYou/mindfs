@@ -249,3 +249,36 @@ func TestLCWorkerBoundaryAdmissionMatrixAndUnmanaged(t *testing.T) {
 func ptrWorkerBoundary(boundary agenttypes.WorkerBoundary) *agenttypes.WorkerBoundary {
 	return &boundary
 }
+
+func TestLCWorkerBoundaryReuseChecksScope(t *testing.T) {
+	f := newWorkerBoundaryFixture(t)
+	p := newWorkerBoundaryTestPool(t, Definition{Name: "claude", Protocol: ProtocolClaudeSDK})
+	p.openClaudeSession = func(context.Context, claude.OpenOptions) (agenttypes.Session, error) {
+		return &workerBoundaryFakeSession{}, nil
+	}
+	ctx := context.Background()
+	spec := f.boundary("reuse", agenttypes.WorkerDutyReadOnly)
+	in := agenttypes.OpenSessionInput{SessionKey: "reuse", AgentName: "claude", RootPath: f.workspace, WorkerBoundary: &spec}
+	first, err := p.GetOrCreate(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range []func(*agenttypes.OpenSessionInput){
+		func(i *agenttypes.OpenSessionInput) { i.WorkerBoundary.Actor = "other" },
+		func(i *agenttypes.OpenSessionInput) { i.WorkerBoundary.WorkspaceRoot = t.TempDir() },
+		func(i *agenttypes.OpenSessionInput) { i.WorkerBoundary.Duty = agenttypes.WorkerDutyWrite },
+		func(i *agenttypes.OpenSessionInput) { i.RootPath = t.TempDir() },
+		func(i *agenttypes.OpenSessionInput) { i.AgentName = "codex" },
+		func(i *agenttypes.OpenSessionInput) { i.ToolPolicy = &agenttypes.ToolPolicy{} },
+	} {
+		next, b := in, spec
+		next.WorkerBoundary = &b
+		change(&next)
+		if got, err := p.GetOrCreate(ctx, next); got != nil || err == nil {
+			t.Errorf("changed boundary returned session=%v err=%v", got != nil, err)
+		}
+	}
+	if got, err := p.GetOrCreate(ctx, in); err != nil || got != first {
+		t.Fatalf("valid reuse failed: %v", err)
+	}
+}

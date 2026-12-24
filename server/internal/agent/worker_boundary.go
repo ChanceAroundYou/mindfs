@@ -33,18 +33,26 @@ func workerBoundarySupport(protocol Protocol, agentName string, spec agenttypes.
 	}
 }
 
-func sameWorkerWorkspace(root, workspace string) error {
-	resolvedRoot, err := filepath.EvalSymlinks(filepath.Clean(strings.TrimSpace(root)))
+// Resolve paths outside the pool lock for both new sessions and cache hits.
+func prepareWorkerBoundary(in *agenttypes.OpenSessionInput) error {
+	if in.WorkerBoundary == nil {
+		return nil
+	}
+	if len(in.Tools) > 0 || in.ToolPolicy != nil {
+		return fmt.Errorf("%w: managed worker boundary cannot be combined with explicit tools or tool policy", agenttypes.ErrWorkerBoundaryUnsupported)
+	}
+	spec, err := in.WorkerBoundary.Canonical()
 	if err != nil {
-		return fmt.Errorf("%w: resolve session root: %v", agenttypes.ErrWorkerBoundaryInvalid, err)
+		return err
 	}
-	resolvedWorkspace, err := filepath.EvalSymlinks(filepath.Clean(strings.TrimSpace(workspace)))
-	if err != nil {
-		return fmt.Errorf("%w: resolve boundary workspace: %v", agenttypes.ErrWorkerBoundaryInvalid, err)
+	if root := strings.TrimSpace(in.RootPath); root != "" {
+		resolved, err := filepath.EvalSymlinks(filepath.Clean(root))
+		if err != nil || resolved != spec.WorkspaceRoot {
+			return fmt.Errorf("%w: session root does not match worker workspace", agenttypes.ErrWorkerBoundaryInvalid)
+		}
 	}
-	if resolvedRoot != resolvedWorkspace {
-		return fmt.Errorf("%w: session root %s is not boundary workspace %s", agenttypes.ErrWorkerBoundaryInvalid, resolvedRoot, resolvedWorkspace)
-	}
+	in.RootPath = spec.WorkspaceRoot
+	in.WorkerBoundary = &spec
 	return nil
 }
 
@@ -52,17 +60,9 @@ func (p *Pool) admitWorkerSessionLease(protocol Protocol, in agenttypes.OpenSess
 	if in.WorkerBoundary == nil {
 		return nil, nil
 	}
-	if len(in.Tools) > 0 || in.ToolPolicy != nil {
-		return nil, fmt.Errorf("%w: managed worker boundary cannot be combined with explicit tools or tool policy", agenttypes.ErrWorkerBoundaryUnsupported)
-	}
 	spec := *in.WorkerBoundary
 	if err := workerBoundarySupport(protocol, in.AgentName, spec); err != nil {
 		return nil, err
-	}
-	if root := strings.TrimSpace(in.RootPath); root != "" {
-		if err := sameWorkerWorkspace(root, spec.WorkspaceRoot); err != nil {
-			return nil, err
-		}
 	}
 	p.mu.Lock()
 	if p.workerGate == nil {
@@ -73,7 +73,8 @@ func (p *Pool) admitWorkerSessionLease(protocol Protocol, in agenttypes.OpenSess
 	return gate.Admit(spec, "pool:"+strings.TrimSpace(in.AgentName))
 }
 
-func checkWorkerSessionReuse(entry *sessionEntry, boundary *agenttypes.WorkerBoundary) error {
+func checkWorkerSessionReuse(entry *sessionEntry, in agenttypes.OpenSessionInput) error {
+	boundary := in.WorkerBoundary
 	if entry == nil {
 		return fmt.Errorf("%w: missing session entry", agenttypes.ErrWorkerBoundaryInvalid)
 	}
@@ -83,8 +84,7 @@ func checkWorkerSessionReuse(entry *sessionEntry, boundary *agenttypes.WorkerBou
 		}
 		return nil
 	}
-	id := strings.TrimSpace(boundary.DelegationID)
-	if entry.workerLease == nil || entry.workerLease.DelegationID() != id {
+	if entry.agentName != in.AgentName || !entry.workerLease.MatchesBoundary(*boundary) {
 		return fmt.Errorf("%w: session %s belongs to a different worker boundary", agenttypes.ErrWorkerBoundaryInvalid, entry.sessionKey)
 	}
 	return entry.workerLease.CheckActive()

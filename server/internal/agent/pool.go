@@ -196,6 +196,9 @@ func (p *Pool) GetOrCreate(ctx context.Context, in agenttypes.OpenSessionInput) 
 		return nil, errors.New("session key required")
 	}
 
+	if err := prepareWorkerBoundary(&in); err != nil {
+		return nil, err
+	}
 	p.mu.Lock()
 retryExisting:
 	if p.closed {
@@ -214,7 +217,7 @@ retryExisting:
 			p.mu.Lock()
 			goto retryExisting
 		}
-		if err := checkWorkerSessionReuse(entry, in.WorkerBoundary); err != nil {
+		if err := checkWorkerSessionReuse(entry, in); err != nil {
 			p.mu.Unlock()
 			return nil, err
 		}
@@ -246,7 +249,7 @@ retryExisting:
 		return nil, errors.New("agent pool closed")
 	}
 	if entry, ok := p.sessions[in.SessionKey]; ok && entry != nil && entry.session != nil {
-		if err := checkWorkerSessionReuse(entry, in.WorkerBoundary); err != nil {
+		if err := checkWorkerSessionReuse(entry, in); err != nil {
 			p.mu.Unlock()
 			return nil, err
 		}
@@ -295,7 +298,7 @@ retryExisting:
 	// Another goroutine may have created the same session while the lock was released.
 	if entry, ok := p.sessions[in.SessionKey]; ok {
 		existing := entry.session
-		reuseErr := checkWorkerSessionReuse(entry, in.WorkerBoundary)
+		reuseErr := checkWorkerSessionReuse(entry, in)
 		entry.lastUsedAt = time.Now()
 		p.mu.Unlock()
 		if reuseErr != nil || protocol == ProtocolClaudeSDK || lease != nil {

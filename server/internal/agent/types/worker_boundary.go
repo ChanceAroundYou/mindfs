@@ -180,6 +180,18 @@ func validateWorkerBoundary(spec *WorkerBoundary) (WorkerBoundary, error) {
 	return out, nil
 }
 
+// Canonical resolves the workspace before pool lookup without mutating caller state.
+func (b WorkerBoundary) Canonical() (WorkerBoundary, error) {
+	return validateWorkerBoundary(&b)
+}
+
+// MatchesBoundary compares a canonical request with this lease's immutable scope.
+func (l *WorkerLease) MatchesBoundary(b WorkerBoundary) bool {
+	return l != nil && l.delegation != nil && l.delegationID == b.DelegationID &&
+		l.actor == b.Actor && l.duty == b.Duty && l.workspaceRoot == b.WorkspaceRoot &&
+		l.delegation.boundary.HomeDir == b.HomeDir
+}
+
 // Admit creates the single lease for a new delegation. A revoked delegation id
 // is permanently closed to re-admission.
 func (g *WorkerGate) Admit(spec WorkerBoundary, origin string) (*WorkerLease, error) {

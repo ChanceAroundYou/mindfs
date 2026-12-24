@@ -25479,7 +25479,7 @@ groups:
       # G-WTQ：Project Router 4d Worker 负责人发现、通信入口与能力语义回归。
       - server/internal/api/usecase/session_runtime_capability_use_test.go
       - cli/cmd/agent_cli_capability_use_test.go
-      # G-WTQ：Project Router 1d Worker 执行边界、子进程继承与撤权回归。
+      # G-WTQ：Project Router 1d Worker 执行边界、复用会话时重验委托范围、子进程继承与撤权回归。
       - server/internal/agent/worker_boundary_gate_test.go
       - server/internal/agent/worker_boundary_child_test.go
       - server/internal/agent/worker_boundary_admission_test.go
@@ -25661,7 +25661,7 @@ groups:
       - 'server/internal/agent/worker_boundary.go:func workerBoundarySupport('
       - 'server/internal/agent/worker_boundary.go:func (p *Pool) admitWorkerSessionLease('
       - 'server/internal/agent/worker_boundary.go:func (p *Pool) RevokeWorker('
-      - 'server/internal/agent/pool.go:checkWorkerSessionReuse(entry, in.WorkerBoundary)'
+      - 'server/internal/agent/pool.go:checkWorkerSessionReuse(entry, in)'
       - 'server/internal/agent/pool_open.go:WorkerLease:           lease,'
       - 'server/internal/agent/pool_sessions.go:releaseWorkerLease(entry.workerLease)'
       - 'server/internal/agent/pool_idle.go:releaseWorkerLease(entry.workerLease)'
