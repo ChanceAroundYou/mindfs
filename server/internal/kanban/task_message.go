@@ -63,7 +63,8 @@ type taskMessagePayload struct {
 	Source            string `json:"source,omitempty"`
 	// Deferred 标记「先不执行」：新建任务勾掉立即执行时首条留言带它入队，
 	// 调度与恢复扫描都跳过，等 RunNow 清标后再派发（见 DispatchQueuedUserActivity）。
-	Deferred bool `json:"deferred,omitempty"`
+	Deferred       bool   `json:"deferred,omitempty"`
+	RouterAnswerID string `json:"router_answer_id,omitempty"`
 }
 
 // TaskMessageInput 是任务消息入口的输入。Body 必填；ClientMessageID 提供
@@ -83,6 +84,8 @@ type TaskMessageInput struct {
 	Source            string
 	// Defer 置位时留言入队但不调度：任务停在「待开始」，等 RunNow 派发。
 	Defer bool
+	// 仅由已领取的 Router 提问卡填写，不信任外部 Source。
+	routerAnswerID string
 }
 
 // PostTaskMessage 把一条用户留言持久进 message_queue 并交给 Router 调度。
@@ -116,6 +119,7 @@ func (s *ActivityService) PostTaskMessage(ctx context.Context, in TaskMessageInp
 		AgentMode:         in.AgentMode,
 		Source:            in.Source,
 		Deferred:          in.Defer,
+		RouterAnswerID:    in.routerAnswerID,
 	})
 	if err != nil {
 		return TaskMessage{}, false, fmt.Errorf("marshal task message payload: %w", err)
@@ -270,7 +274,13 @@ func (s *ActivityService) scheduleTaskMessageLocked(ctx context.Context, task Ta
 		Effort:      payload.Effort,
 	}
 	if err := s.prepareTaskMessageTurn(ctx, task); err != nil {
-		return err
+		// 协调模式下，提问卡答复属于当前 Run。并行节点仍在执行时也应
+		// 交给原 Router 判断，不取代 Run，普通留言仍走原来的排队规则。
+		if !errors.Is(err, ErrWorkflowTurnActive) || mode != RouterModeCoordinate ||
+			payload.RouterAnswerID == "" || payload.ClientMessageID != "answer:"+payload.RouterAnswerID ||
+			len(recoveredIDs) != 0 {
+			return err
+		}
 	}
 	// Enqueue 内部按 TurnID 去重（active/queued 都不重复排入）。
 	rs.enqueueInstruction(ctx, trigger)

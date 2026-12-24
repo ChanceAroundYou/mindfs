@@ -161,6 +161,7 @@ func (s *ActivityService) AnswerRouterQuestionAsk(
 		TaskID:          task.ID,
 		Body:            text,
 		ClientMessageID: "answer:" + ask.ID,
+		routerAnswerID:  claimed.ID,
 		Source:          "router-question:" + ask.ID,
 	}); postErr != nil {
 		if _, releaseErr := store.ReleaseQuestionAnswerClaim(ctx, claimed.ID, token); releaseErr != nil {

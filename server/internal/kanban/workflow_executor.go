@@ -416,7 +416,7 @@ func (s *Service) finishWorkflowNodeAttempt(ctx context.Context, store *TaskStor
 		return runflowNode, err
 	}
 	if out, err := s.enforceStopScopeForAttempt(ctx, store, run, runflowNode, true); err != nil {
-		return out, err
+		return settledStopScopeResult(ctx, store, run, out, err)
 	}
 	finished, err := s.persistWorkflowNodeTerminal(ctx, store, runflowNode, status, eventType, output, reason)
 	if err != nil {

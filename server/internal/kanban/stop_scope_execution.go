@@ -3,6 +3,7 @@ package kanban
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -413,6 +414,15 @@ func (s *Service) abortWorkflowAttemptForStopScope(ctx context.Context, store *T
 	if rerr != nil {
 		return nr, fmt.Errorf("%w: %s", ErrStopScopeSealed, reason)
 	}
+	// 旧尝试只结清占用，不能投递留言或写回迟到结果。最后一行落定后
+	// 重新检查工作树收尾条件，仍有在途或未认领的下游时由既有守卫保留。
+	if changed && current.Status == RunflowNodeCancelled && current.LoopPath == "" {
+		if run, err := store.RunflowByID(actx, current.RunID); err == nil {
+			if task, err := store.GetTask(actx, run.TaskID); err == nil && isTerminalStatus(task.Status) {
+				s.maybeAutoFinishWorktree(actx, task.RootID, task.ID)
+			}
+		}
+	}
 	return current, fmt.Errorf("%w: %s", ErrStopScopeSealed, reason)
 }
 
@@ -430,4 +440,14 @@ func (s *Service) enforceStopScopeForAttempt(ctx context.Context, store *TaskSto
 		return nr, fmt.Errorf("%w: %s", ErrStopScopeSealed, why)
 	}
 	return s.abortWorkflowAttemptForStopScope(ctx, store, nr, why)
+}
+
+// 已成功的任务只确认在途节点退出，不提交迟到的输出，也不重启工作流。
+func settledStopScopeResult(ctx context.Context, store *TaskStore, run *Runflow, out RunflowNode, err error) (RunflowNode, error) {
+	if errors.Is(err, ErrStopScopeSealed) && out.Status == RunflowNodeCancelled && run != nil {
+		if task, e := store.GetTask(ctx, run.TaskID); e == nil && task.Status == StatusSuccess {
+			return out, nil
+		}
+	}
+	return out, err
 }
