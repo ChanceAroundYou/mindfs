@@ -85,6 +85,23 @@
 - **#239 · 1d 首项**（`run-56db3037317f537c`）。原节点结算后因一条待投递消息触发监管重开。主控核实已交付的 `ec278e78` 后完成该委托。`02182b59` 修复同委托号复用会话时未核对身份、职责、工作区和适配器的问题。WorkerBoundary 定向竞态通过。联合回归中 Claude 包曾超时，单包及 agent 全目录复跑均通过，API 与 usecase 整包通过。隔离测试覆盖 Claude 工具限制、Codex 只读配置、ACP 与 Antigravity 拒绝准入、受管写职责拒绝、子进程继承与撤权。真实 Harness 的读写与撤权边界仍待另验。
 - **在途。** #244 6a 工作树的模板同步、存储、发布和迁移定向测试通过，尚未提交。#249 2b 和 #250 3b 尚无独立交付。#244、#249 有停滞事件，#250 曾两次响应流中断。保留原任务与工作树。
 
+**12 月 24 日第三批验收。** #250 3b 原 Run 已成功归档。主控将 `7c844b19` 合入 `a40b31cf`，在 `ef025d73` 修复恢复时丢失独立问题和重复执行在途打断的问题。隔离重放核对结算误打断和旧指令单独重派均为 0，独立问题与旧要求按序保留为背景，最新禁止条件作为当前输入。决策与整批消费同事务提交，撤回冲突则回滚。已开始但效果未明的打断先查证。kanban 整包、InterruptRace、两组投递基线、MessageReplay、WaitSet 定向竞态及定制检查均通过，退出码 0。
+
+- **接入边界。** 3b 仍需接入共享迁移、实时留言入口的 `RecordChange`、活动回合检查器及 3a 投递链路。恢复批次超出 24 KiB 或最新正文会被截断时保留队列，分段接续待 2b 集成。合并 2b 时保留 K/task_message.go 的恢复批次参数。
+- **仍待接续。** 19:22 向 #244 6a 和 #249 2b 原任务分别提交一次接续裁决，均回执 queued。保留原 Run、会话与工作树，先核实原执行停写再补缺。尚无消费或新交付证据。
+
+**12 月 24 日第三批派发。** 恢复新任务派发。4a 通过后启动 4b，3b 通过后启动 3c、3d。继续用隔离工作树 `.worktree/router-<单元>-1224`、对应 `feat/router-<单元>-1224` 分支和 `mindfs-router-<单元>-1224:draft-r1` 单节点 Claude Sonnet。按 8a 分工，互不写同一实现文件，主控串行整合迁移与接口。各单元先复现，定向普通与竞态回归，提交后查定制清单，真实接入另验。下列摘要均为图的 SHA-256。
+
+- **4b · #251** 从 `0f266ec3` 开发，独占 K/router_event_store.go、service_turn_settled.go、workflow_node_quota_hold.go 及独立 `project_observe*`、`project_recovery*`、`responsibility_gap*` 文件和对应测试。验收 `TestLCResponsibilityGap`。图摘要 `d1c76590af565c07a75f96c0824851b8d4b0dd6d141ddc019cf1daf5195cd081`。
+- **3c · #254** 从 `ef025d73` 开发，独占 K/service_state_moves.go、workflow_executor.go、独立 `project_stop*`、`stop_scope*` 和对应测试。验收 `TestLCStopScope`。图摘要 `7c6ff5db50b2894dc14ff68966fef7297149d27f44c7e9246b011434c3785bf2`。
+- **3d · #255** 从 `ef025d73` 开发，独占 A/http_session_message.go、WebSocket 人类消息处理文件、独立 A 或 K 的 `direct_intervention*`、`project_intervention*` 和对应测试。验收 `TestLCDirectIntervention`。图摘要 `af7f4cf992ecc8a79c8787502c79e4fbd588174c9d9be6212799a73d0cff5074`。
+
+19:36 回读三个任务，均已绑定各自 Workflow Run 和 Claude Sonnet 会话。#254 的启动通知早于 Run 创建，重复启动请求已被去重。任务输入、指定草稿和图摘要已核对，临时图的实际版本号未回显。执行目录由各节点核对，交付时再按分支验证。
+
+- #251 4b · `task_78648c9f21a48a74` · `run-d22434b90b62d27b` · `1798111255-f33be6969eea`
+- #254 3c · `task_890e2517cb1ff7b2` · `run-57876b7c4c6fcd95` · `1798112159-a500dd099115`
+- #255 3d · `task_2958e23e931d020d` · `run-74384ca7d662ed4e` · `1798112140-8786738602a4`
+
 - **首次接入。** 主线验收 3c/5c：成功和取消后旧身份领取、发信、写入均为零。隔离通过并取得真实接入授权后，先派一次只读核对迁移差异的委托；Worker 主动回报、负责人查原会话并采纳或纠正，重放不再派工。失败只暂停新入口，核对在途工作再回退。随后按 8a 接入多项等待。
 
 ## 工程拆分与接口
