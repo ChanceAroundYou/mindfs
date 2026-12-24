@@ -25351,6 +25351,17 @@ groups:
       - server/internal/api/project_context_bindings.go
       - server/internal/api/project_context_runtime.go
       - server/internal/api/router_runtime.go
+      # G-WTQ：Project Router 2b 项目消息与答复——原文/附件/来源保真、项目主对话
+      # 不造空 Task、结构化提示词拆分、业务开场与技术重建分离、回复标识账本。
+      - server/internal/api/http_task_messages.go
+      - server/internal/kanban/router_turn_message.go
+      - server/internal/kanban/router_tools.go
+      - server/internal/kanban/project_dialog.go
+      - server/internal/kanban/project_dialog_prompt.go
+      - server/internal/kanban/router_reply_ledger.go
+      - server/internal/kanban/router_reply_prompt.go
+      - server/internal/kanban/router_reply_prompt_parse.go
+      - server/internal/kanban/router_reply_turn_scope.go
       # 4d：Worker 能力发现与通信入口契约，隔离 fake 证明未知负责人不猜测、wait/回执不虚报。
       - internal/runtimecap/runtimecap.go
       - server/internal/api/usecase/session_runtime_capabilities.go
@@ -25445,6 +25456,13 @@ groups:
       - server/internal/kanban/project_context_isolation_test.go
       - server/internal/kanban/project_context_isolation_fixture_test.go
       - server/internal/api/project_context_isolation_test.go
+      # G-WTQ：Project Router 2b 消息原文/分段封套/项目主对话/回复账本与 #228 回放回归。
+      - server/internal/kanban/router_2b_1224_test.go
+      - server/internal/kanban/router_2b_project_dialog_test.go
+      - server/internal/kanban/router_2b_prompt_test.go
+      - server/internal/kanban/router_2b_reply_test.go
+      - server/internal/kanban/router_2b_schedule_test.go
+      - server/internal/api/http_task_messages_2b_1224_test.go
       # G-WTQ：Project Router 2c 授权只读边界回归（文件片段/差异/日志/会话/资源与越界拒绝）。
       - server/internal/kanban/lifecycle_router_read_boundary_test.go
       - server/internal/kanban/lifecycle_router_read_boundary_fixture_test.go
@@ -25578,6 +25596,34 @@ groups:
       - 'server/internal/api/project_context_adapter.go:type ProjectOwnerIndexAdapter struct {'
       - 'server/internal/kanban/project_context_isolation_test.go:func TestLCContextIsolation('
       - 'server/internal/api/project_context_isolation_test.go:func TestLCContextIsolation('
+      # G-WTQ：Project Router 2b 锚点——项目主对话存储/回合、原文封套与分段校验、
+      # 回复账本与回合身份、HTTP 复用入口与 API 提示词拆分。
+      - 'server/internal/kanban/project_dialog.go:func (s *Service) PostProjectDialogMessage('
+      - 'server/internal/kanban/project_dialog.go:func (s *Service) ProjectDialogMessages('
+      - 'server/internal/kanban/project_dialog_prompt.go:func (s *Service) ProjectDialogTurnPrompt('
+      - 'server/internal/kanban/project_dialog_prompt.go:func (s *Service) RunProjectDialogTurn('
+      - 'server/internal/kanban/router_reply_ledger.go:func (l *RouterReplyLedger) RecordReply('
+      - 'server/internal/kanban/router_reply_ledger.go:func (l *RouterReplyLedger) ProjectReply('
+      - 'server/internal/kanban/router_reply_ledger.go:func (l *RouterReplyLedger) MarkReplyApplied('
+      - 'server/internal/kanban/router_reply_ledger.go:func RouterReplyIDForAction('
+      - 'server/internal/kanban/router_reply_ledger.go:func SupplementTimeoutReply('
+      - 'server/internal/kanban/router_reply_prompt.go:routerPromptEnvelopeMagic = "【Project Router Prompt v2】"'
+      - 'server/internal/kanban/router_reply_prompt.go:func RenderRouterPromptEnvelope('
+      - 'server/internal/kanban/router_reply_prompt.go:func SplitRouterPromptForRuntime('
+      - 'server/internal/kanban/router_reply_prompt_parse.go:func ParseRouterPromptEnvelope('
+      - 'server/internal/kanban/router_reply_turn_scope.go:func configureRouterTurnScopeFromBrief('
+      - 'server/internal/kanban/router_reply_turn_scope.go:func ensureCollectorReplyScope('
+      - 'server/internal/kanban/router_turn_message.go:LookupRouterTurnMessageMeta('
+      - 'server/internal/kanban/router_tools.go:if currentRouterTurnKind() == RouterReplyTurnEvent {'
+      - 'server/internal/kanban/task_message.go:RegisterRouterTurnMessageMeta(RouterTurnMessageMeta{'
+      - 'server/internal/api/http_task_messages.go:func projectDialogRequestScope('
+      - 'server/internal/api/router_runtime.go:kanban.SplitRouterPromptForRuntime(req.Prompt, req.DeveloperInstructions)'
+      - 'server/internal/api/project_context_runtime.go:kanban.SplitRouterPromptForRuntime(req.Prompt, req.DeveloperInstructions)'
+      - 'server/internal/kanban/router_2b_1224_test.go:func TestLCRouter228(t *testing.T) {'
+      - 'server/internal/kanban/router_2b_project_dialog_test.go:func TestLCRouter228ProjectDialog('
+      - 'server/internal/kanban/router_2b_prompt_test.go:func TestLCRouter228PromptEnvelope('
+      - 'server/internal/kanban/router_2b_reply_test.go:func TestLCRouter228Replay('
+      - 'server/internal/api/http_task_messages_2b_1224_test.go:func TestLCRouter228HTTPMessages('
 
       # G-WTQ：Project Router 1c 锚点——共享分类、授权矩阵、R02 审批与许可事务。
       - 'server/internal/actionclass/classify/classify.go:ActionTaskTakeover     Action = "task.takeover"'

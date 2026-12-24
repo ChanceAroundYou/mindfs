@@ -19,6 +19,26 @@ func routerTurnMessageAt(brief *SituationBrief, firstTurn bool, lastTurnAt time.
 	if brief == nil {
 		return ""
 	}
+	if brief.Event == nil && brief.Trigger.Kind == RouterTriggerUserMessage {
+		messageID := strings.TrimSpace(brief.Trigger.Ref)
+		if brief.Trigger.UserMessage != nil && strings.TrimSpace(brief.Trigger.UserMessage.ID) != "" {
+			messageID = strings.TrimSpace(brief.Trigger.UserMessage.ID)
+		}
+		if meta, ok := LookupRouterTurnMessageMeta(messageID); ok {
+			configureRouterTurnScopeFromBrief(brief, &meta, RouterReplyTurnUser)
+			includeOpening, reopened := TakeRouterBusinessOpening(brief.Task.RootID, brief.Task.ID, firstTurn)
+			env := BuildTaskTurnPromptEnvelope(brief, meta, RouterTurnRenderOptions{
+				FirstTurn: firstTurn, LastTurnAt: lastTurnAt,
+				IncludeOpening:  includeOpening && firstTurn,
+				Reopened:        reopened,
+				IncludeTechInfo: firstTurn,
+			})
+			return RenderRouterPromptEnvelope(env)
+		}
+		configureRouterTurnScopeFromBrief(brief, nil, RouterReplyTurnUser)
+	} else {
+		configureRouterTurnScopeFromBrief(brief, nil, RouterReplyTurnEvent)
+	}
 	var parts []string
 	if firstTurn {
 		if opening := routerOpeningMessage(brief); opening != "" {

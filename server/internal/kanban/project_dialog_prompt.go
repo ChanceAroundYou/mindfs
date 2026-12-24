@@ -1,0 +1,192 @@
+package kanban
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// Project Router 2b：项目主对话的回合提示词构造与执行。
+//
+// 项目主对话直接复用 2a 的 ProjectContext (project-main) 和授权回合
+// RunProjectContextTurn；不创建空 Task。业务开场只在首次出现，运行时重开后
+// 只重建技术说明；其他时间线/来源的消息作为带来源背景，不复制成新指令。
+
+type ProjectDialogPromptOptions struct {
+	FirstTurn       bool
+	LastTurnAt      time.Time
+	IncludeOpening  bool
+	Reopened        bool
+	IncludeTechInfo bool
+}
+
+func projectDialogScopeKey(projectID, contextKey string) string {
+	projectID = strings.TrimSpace(projectID)
+	contextKey = strings.TrimSpace(contextKey)
+	if contextKey == "" {
+		contextKey = ProjectMainContextKey
+	}
+	return "project:" + projectID + ":" + contextKey
+}
+
+// BuildProjectDialogPromptEnvelope 把当前项目主对话消息构造成结构化回合封套。
+// 当前消息的原文作为当前用户输入；其他来源/时间线的既有消息作为来源背景，
+// 保留各自来源与顺序。当前消息若不是用户输入（例如来源背景），同样只作背景，
+// 不冒充当前用户指令。
+func BuildProjectDialogPromptEnvelope(msg ProjectDialogMessage, context ProjectContext, prior []ProjectDialogMessage, opts ProjectDialogPromptOptions) RouterPromptEnvelope {
+	kind := RouterPromptKindUser
+	if msg.Origin == ProjectDialogOriginEvent {
+		kind = RouterPromptKindEvent
+	}
+	env := RouterPromptEnvelope{
+		Version:      2,
+		Kind:         kind,
+		MessageID:    msg.ID,
+		TurnID:       "dialog:" + msg.ID,
+		ReplyID:      msg.ReplyID,
+		ReplyToID:    msg.ReplyToID,
+		Source:       msg.Source,
+		Origin:       msg.Origin,
+		Timeline:     msg.Timeline,
+		Order:        msg.Sequence,
+		CurrentScene: projectDialogScene(context),
+	}
+	if msg.Origin == ProjectDialogOriginUser || msg.Origin == "" {
+		env.RawInput = msg.Body
+		env.Attachments = msg.Attachments
+	} else {
+		env.Backgrounds = append(env.Backgrounds, RouterPromptBackground{
+			Source: msg.Source, Origin: msg.Origin, Timeline: msg.Timeline,
+			Ref: msg.ID, Order: msg.Sequence, Body: msg.Body,
+		})
+	}
+	for _, prev := range prior {
+		if prev.ID == msg.ID || (msg.Sequence > 0 && prev.Sequence > msg.Sequence) {
+			continue
+		}
+		// 当前时间线的普通用户消息留在会话记忆里，不再复制进背景；跨时间线
+		// 或非用户来源（系统、事件、来源背景）按来源和顺序显式关联。
+		if prev.Origin == "" || prev.Origin == ProjectDialogOriginUser {
+			if prev.Timeline == msg.Timeline {
+				continue
+			}
+		}
+		env.Backgrounds = append(env.Backgrounds, RouterPromptBackground{
+			Source: prev.Source, Origin: prev.Origin, Timeline: prev.Timeline,
+			Ref: prev.ID, Order: prev.Sequence, Body: prev.Body,
+		})
+	}
+	if opts.IncludeOpening {
+		env.BusinessOpening = fmt.Sprintf("【业务开场】这是项目 %s 的主对话业务开场（负责人 %s，上下文 %s）。\n业务开场只出现一次；技术重建单独给出。",
+			context.ProjectID, context.OwnerID, context.ContextKey)
+	}
+	if opts.IncludeTechInfo {
+		state := "首次建立"
+		if opts.Reopened {
+			state = "运行时重开：业务开场此前已提供，本轮只重建技术上下文"
+		}
+		env.TechnicalRebuild = fmt.Sprintf("【技术重建】上下文键 %s，会话键 %s，环境状态：%s。当前消息是唯一当前用户指令；其余块只是带来源背景。",
+			context.ContextKey, context.SessionKey, state)
+	}
+	return env
+}
+
+func projectDialogScene(context ProjectContext) string {
+	if strings.TrimSpace(context.ProjectID) == "" {
+		return ""
+	}
+	return fmt.Sprintf("项目主对话上下文：project_id=%s context_key=%s owner=%s",
+		context.ProjectID, context.ContextKey, context.OwnerID)
+}
+
+// ProjectDialogTurnPrompt 读取项目主对话状态并渲染下一次提示词。业务开场在
+// 首次渲染时消费；之后（包括运行时重开）只带技术重建。
+func (s *Service) ProjectDialogTurnPrompt(ctx context.Context, msg ProjectDialogMessage) (RouterPromptEnvelope, string, error) {
+	if s == nil {
+		return RouterPromptEnvelope{}, "", errors.New("kanban service not initialized")
+	}
+	if strings.TrimSpace(msg.ProjectID) == "" || strings.TrimSpace(msg.RootID) == "" {
+		return RouterPromptEnvelope{}, "", errors.New("project dialog: message identity incomplete")
+	}
+	contextKey := strings.TrimSpace(msg.ContextKey)
+	if contextKey == "" {
+		contextKey = ProjectMainContextKey
+	}
+	context, found, err := s.ResolveProjectContext(ctx, msg.RootID, msg.ProjectID, contextKey)
+	if err != nil {
+		return RouterPromptEnvelope{}, "", err
+	}
+	if !found {
+		return RouterPromptEnvelope{}, "", errors.New("project dialog: project context not found")
+	}
+	store, err := s.taskStore(msg.RootID)
+	if err != nil {
+		return RouterPromptEnvelope{}, "", err
+	}
+	messages, err := s.ProjectDialogMessages(ctx, msg.RootID, msg.ProjectID, contextKey)
+	if err != nil {
+		return RouterPromptEnvelope{}, "", err
+	}
+	opened, generation, err := projectDialogBusinessOpened(ctx, store, msg.RootID, msg.ProjectID, contextKey)
+	if err != nil {
+		return RouterPromptEnvelope{}, "", err
+	}
+	opts := ProjectDialogPromptOptions{
+		FirstTurn:       !opened,
+		IncludeOpening:  !opened,
+		Reopened:        opened,
+		IncludeTechInfo: true,
+	}
+	if generation > 0 {
+		opts.LastTurnAt = msg.CreatedAt
+	}
+	env := BuildProjectDialogPromptEnvelope(msg, context, messages, opts)
+	if !opened {
+		if err := markProjectDialogBusinessOpened(ctx, store, msg.RootID, msg.ProjectID, contextKey); err != nil {
+			return RouterPromptEnvelope{}, "", err
+		}
+	}
+	return env, RenderRouterPromptEnvelope(env), nil
+}
+
+// RunProjectDialogTurn 通过 2a 的项目上下文授权回合执行一条项目主对话消息。
+// 项目主对话不创建空 Task；回合在项目主对话上下文内串行，跨上下文并行。
+func (s *Service) RunProjectDialogTurn(ctx context.Context, msg ProjectDialogMessage, timeout time.Duration) (ProjectContextRunResult, error) {
+	if s == nil {
+		return ProjectContextRunResult{}, errors.New("kanban service not initialized")
+	}
+	_, prompt, err := s.ProjectDialogTurnPrompt(ctx, msg)
+	if err != nil {
+		return ProjectContextRunResult{}, err
+	}
+	contextKey := strings.TrimSpace(msg.ContextKey)
+	if contextKey == "" {
+		contextKey = ProjectMainContextKey
+	}
+	contextInfo, found, err := s.ResolveProjectContext(ctx, msg.RootID, msg.ProjectID, contextKey)
+	if err != nil {
+		return ProjectContextRunResult{}, err
+	}
+	if !found {
+		return ProjectContextRunResult{}, errors.New("project dialog: project context not found")
+	}
+	rs := s.RouterServiceForRoot(msg.RootID)
+	if rs == nil {
+		return ProjectContextRunResult{}, ErrRouterUnavailable
+	}
+	if timeout <= 0 {
+		timeout = 60 * time.Second
+	}
+	return rs.RunProjectContextTurn(ctx, ProjectContextRunInput{
+		RootID:     msg.RootID,
+		Ref:        contextInfo.Ref,
+		ContextKey: contextKey,
+		OwnerID:    contextInfo.OwnerID,
+		TurnID:     "dialog:" + msg.ID,
+		Prompt:     prompt,
+		PromptHash: RouterPromptHash(),
+		Timeout:    timeout,
+	})
+}

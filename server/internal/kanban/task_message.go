@@ -31,36 +31,46 @@ const (
 // id/task_id/root_id/body/state/target_kind/created_at 必有，其余按现有
 // 模型可选。
 type TaskMessage struct {
-	ID                string    `json:"id"`
-	TaskID            string    `json:"task_id"`
-	RootID            string    `json:"root_id"`
-	Body              string    `json:"body"`
-	State             string    `json:"state"`
-	TargetKind        string    `json:"target_kind"`
-	CreatedAt         time.Time `json:"created_at"`
-	ClientMessageID   string    `json:"client_message_id,omitempty"`
-	WorkflowChoice    string    `json:"workflow_choice,omitempty"`
-	WorkflowVersionID string    `json:"workflow_version_id,omitempty"`
-	Agent             string    `json:"agent,omitempty"`
-	Model             string    `json:"model,omitempty"`
-	Effort            string    `json:"effort,omitempty"`
-	FastService       string    `json:"fast_service,omitempty"`
-	AgentMode         string    `json:"agent_mode,omitempty"`
-	Source            string    `json:"source,omitempty"`
+	ID                string                    `json:"id"`
+	TaskID            string                    `json:"task_id"`
+	RootID            string                    `json:"root_id"`
+	Body              string                    `json:"body"`
+	State             string                    `json:"state"`
+	TargetKind        string                    `json:"target_kind"`
+	CreatedAt         time.Time                 `json:"created_at"`
+	ClientMessageID   string                    `json:"client_message_id,omitempty"`
+	WorkflowChoice    string                    `json:"workflow_choice,omitempty"`
+	WorkflowVersionID string                    `json:"workflow_version_id,omitempty"`
+	Agent             string                    `json:"agent,omitempty"`
+	Model             string                    `json:"model,omitempty"`
+	Effort            string                    `json:"effort,omitempty"`
+	FastService       string                    `json:"fast_service,omitempty"`
+	AgentMode         string                    `json:"agent_mode,omitempty"`
+	Source            string                    `json:"source,omitempty"`
+	Origin            string                    `json:"origin,omitempty"`
+	Timeline          string                    `json:"timeline,omitempty"`
+	ReplyID           string                    `json:"reply_id,omitempty"`
+	ReplyToID         string                    `json:"reply_to_id,omitempty"`
+	Attachments       []ProjectDialogAttachment `json:"attachments,omitempty"`
 }
 
 // taskMessagePayload 是随消息落库的选择元数据。它参与幂等载荷比较：
 // 同一 client_message_id 重复投递时，元数据不同即冲突。
 type taskMessagePayload struct {
-	ClientMessageID   string `json:"client_message_id,omitempty"`
-	WorkflowChoice    string `json:"workflow_choice,omitempty"`
-	WorkflowVersionID string `json:"workflow_version_id,omitempty"`
-	Agent             string `json:"agent,omitempty"`
-	Model             string `json:"model,omitempty"`
-	Effort            string `json:"effort,omitempty"`
-	FastService       string `json:"fast_service,omitempty"`
-	AgentMode         string `json:"agent_mode,omitempty"`
-	Source            string `json:"source,omitempty"`
+	ClientMessageID   string                    `json:"client_message_id,omitempty"`
+	WorkflowChoice    string                    `json:"workflow_choice,omitempty"`
+	WorkflowVersionID string                    `json:"workflow_version_id,omitempty"`
+	Agent             string                    `json:"agent,omitempty"`
+	Model             string                    `json:"model,omitempty"`
+	Effort            string                    `json:"effort,omitempty"`
+	FastService       string                    `json:"fast_service,omitempty"`
+	AgentMode         string                    `json:"agent_mode,omitempty"`
+	Source            string                    `json:"source,omitempty"`
+	Origin            string                    `json:"origin,omitempty"`
+	Timeline          string                    `json:"timeline,omitempty"`
+	ReplyID           string                    `json:"reply_id,omitempty"`
+	ReplyToID         string                    `json:"reply_to_id,omitempty"`
+	Attachments       []ProjectDialogAttachment `json:"attachments,omitempty"`
 	// Deferred 标记「先不执行」：新建任务勾掉立即执行时首条留言带它入队，
 	// 调度与恢复扫描都跳过，等 RunNow 清标后再派发（见 DispatchQueuedUserActivity）。
 	Deferred bool `json:"deferred,omitempty"`
@@ -81,6 +91,11 @@ type TaskMessageInput struct {
 	FastService       string
 	AgentMode         string
 	Source            string
+	Origin            string
+	Timeline          string
+	ReplyID           string
+	ReplyToID         string
+	Attachments       []ProjectDialogAttachment
 	// Defer 置位时留言入队但不调度：任务停在「待开始」，等 RunNow 派发。
 	Defer bool
 }
@@ -115,6 +130,11 @@ func (s *ActivityService) PostTaskMessage(ctx context.Context, in TaskMessageInp
 		FastService:       in.FastService,
 		AgentMode:         in.AgentMode,
 		Source:            in.Source,
+		Origin:            in.Origin,
+		Timeline:          in.Timeline,
+		ReplyID:           in.ReplyID,
+		ReplyToID:         in.ReplyToID,
+		Attachments:       in.Attachments,
 		Deferred:          in.Defer,
 	})
 	if err != nil {
@@ -249,6 +269,16 @@ func (s *ActivityService) scheduleTaskMessageLocked(ctx context.Context, task Ta
 		// 恢复扫描走到这里一律跳过，不然待开始任务会被 15s 扫描自动派发。
 		return nil
 	}
+	RegisterRouterTurnMessageMeta(RouterTurnMessageMeta{
+		MessageID: msg.ID, RootID: task.RootID, TaskID: task.ID,
+		ContextKey: ProjectTaskContextKey(task.ID), TurnID: "msg:" + msg.ID,
+		ReplyID: payload.ReplyID, ReplyToID: payload.ReplyToID,
+		Source: payload.Source, Origin: payload.Origin, Timeline: payload.Timeline,
+		RawBody: msg.Body, Attachments: payload.Attachments,
+	})
+	if s.tasks != nil {
+		RecordRouterPendingInputForTask(ctx, s.tasks.db, task.RootID, task.ID, msg.ID, payload.Source, msg.Body)
+	}
 	um := RouterUserMessage{
 		ID:                msg.ID,
 		Body:              msg.Body,
@@ -309,8 +339,8 @@ func messageAnchorActivity(um *RouterUserMessage, task Task) *TaskActivity {
 }
 
 func normalizeTaskMessageInput(in TaskMessageInput) (TaskMessageInput, error) {
-	in.Body = strings.TrimSpace(in.Body)
-	if in.Body == "" {
+	// 原文必须按用户发送的样子保存（包括首尾空白/换行）；去空白只用于校验非空。
+	if strings.TrimSpace(in.Body) == "" {
 		return in, ErrEmptyActivityBody
 	}
 	in.TaskID = strings.TrimSpace(in.TaskID)
@@ -336,6 +366,11 @@ func normalizeTaskMessageInput(in TaskMessageInput) (TaskMessageInput, error) {
 	in.FastService = strings.TrimSpace(in.FastService)
 	in.AgentMode = strings.TrimSpace(in.AgentMode)
 	in.Source = strings.TrimSpace(in.Source)
+	in.Origin = strings.TrimSpace(in.Origin)
+	in.Timeline = strings.TrimSpace(in.Timeline)
+	in.ReplyID = strings.TrimSpace(in.ReplyID)
+	in.ReplyToID = strings.TrimSpace(in.ReplyToID)
+	in.Attachments = normalizeProjectDialogAttachments(in.Attachments)
 	return in, nil
 }
 
@@ -365,6 +400,11 @@ func taskMessageOf(msg QueuedMessage) TaskMessage {
 		FastService:       payload.FastService,
 		AgentMode:         payload.AgentMode,
 		Source:            payload.Source,
+		Origin:            payload.Origin,
+		Timeline:          payload.Timeline,
+		ReplyID:           payload.ReplyID,
+		ReplyToID:         payload.ReplyToID,
+		Attachments:       payload.Attachments,
 	}
 }
 

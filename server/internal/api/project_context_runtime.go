@@ -64,6 +64,10 @@ func (s *AppContext) runProjectContextRouterTurn(ctx context.Context, req kanban
 	if rootID == "" || turn == nil || strings.TrimSpace(turn.SessionKey) == "" {
 		return kanban.RouterAgentResult{}, errors.New("project context router turn requires root, turn and session key")
 	}
+	content, developerInstructions, _, splitErr := kanban.SplitRouterPromptForRuntime(req.Prompt, req.DeveloperInstructions)
+	if splitErr != nil {
+		return kanban.RouterAgentResult{}, splitErr
+	}
 	agentName := strings.TrimSpace(req.Agent)
 	if agentName == "" {
 		agentName = "claude"
@@ -99,9 +103,9 @@ func (s *AppContext) runProjectContextRouterTurn(ctx context.Context, req kanban
 		Model:                 req.Model,
 		Effort:                req.Effort,
 		PlanMode:              &planMode,
-		Content:               req.Prompt,
+		Content:               content,
 		UserTimestamp:         time.Now().UTC(),
-		DeveloperInstructions: req.DeveloperInstructions,
+		DeveloperInstructions: developerInstructions,
 		ConfigDir:             configDir,
 		Tools:                 tools,
 		ToolPolicy:            policy,
