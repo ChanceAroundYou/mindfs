@@ -26,6 +26,10 @@ func newMCPToolset(client *agentCLIClient, root, node string) *mcpToolset {
 	return &mcpToolset{client: client, root: strings.TrimSpace(root), node: strings.TrimSpace(node)}
 }
 
+func (m *mcpToolset) sessionSend(ctx context.Context, args map[string]any) (any, error) {
+	return m.sessionSendManaged(ctx, args)
+}
+
 func (m *mcpToolset) tools() []mcpserver.Tool {
 	return []mcpserver.Tool{
 		m.archiveTool("task_archive", "归档已完成或已取消的任务，同时标记相关会话，不删除记录。", true),
@@ -69,13 +73,15 @@ func (m *mcpToolset) tools() []mcpserver.Tool {
 		},
 		{
 			Name:        "task_message",
-			Description: "向任务追加一条用户留言，触发下一轮 Router 决策。",
+			Description: "向任务追加一条用户留言，触发下一轮 Router 决策。异步：受理后立即返回，可继续当前工作；不代表送达回执。wait/timeout 暂不可用（缺少 4a 等待能力，带 wait=true 返回 wait_unavailable）。",
 			InputSchema: mcpSchema([]string{"task_id", "body"}, map[string]any{
 				"task_id":             mcpString("任务 ID"),
 				"body":                mcpString("留言正文"),
 				"agent":               mcpString("指定 agent，可选"),
 				"workflow":            mcpString("workflow 选择：empty|specified|disabled，或版本引用 <id>:draft-rN / <id>:vN（自动补 specified）"),
 				"workflow_version_id": mcpString("workflow 版本引用 <id>:draft-rN / <id>:vN；workflow=specified 时指定"),
+				"wait":                map[string]any{"type": "boolean", "description": "不可用：任务留言没有等待能力，true 会返回 wait_unavailable"},
+				"timeout":             mcpString("仅与 wait 配对；等待能力未实现，请求即返回 wait_unavailable"),
 				"root_id":             mcpString("项目根路径，可选"),
 				"node":                mcpString("目标节点，可选"),
 			}),
@@ -150,16 +156,7 @@ func (m *mcpToolset) tools() []mcpserver.Tool {
 			}),
 			Call: m.sessionGet,
 		},
-		{
-			Name:        "session_send",
-			Description: "向一个会话留言（异步投递，不等待回复）。",
-			InputSchema: mcpSchema([]string{"session_id", "message"}, map[string]any{
-				"session_id": mcpString("会话 key"),
-				"message":    mcpString("留言内容"),
-				"node":       mcpString("目标节点，可选；不填或 local 表示本节点"),
-			}),
-			Call: m.sessionSend,
-		},
+		m.sessionSendTool(),
 		{
 			Name:        "schedule_list",
 			Description: "列出定时任务。",
@@ -232,28 +229,6 @@ func (m *mcpToolset) taskGet(ctx context.Context, args map[string]any) (any, err
 	}
 	root, node := m.scope(args)
 	return m.call(ctx, http.MethodGet, withQuery(sessionGatewayPath("tasks", url.PathEscape(id), node), rootQuery(root)), nil)
-}
-
-func (m *mcpToolset) taskMessage(ctx context.Context, args map[string]any) (any, error) {
-	id, err := mcpRequired(args, "task_id")
-	if err != nil {
-		return nil, err
-	}
-	text, err := mcpRequired(args, "body")
-	if err != nil {
-		return nil, err
-	}
-	choice, versionID, err := normalizeWorkflowSelection(argString(args, "workflow"), argString(args, "workflow_version_id"))
-	if err != nil {
-		return nil, err
-	}
-	root, node := m.scope(args)
-	body := map[string]any{"body": text}
-	setQueryBody(body, "root_id", root)
-	setQueryBody(body, "agent", argString(args, "agent"))
-	setQueryBody(body, "workflow_choice", choice)
-	setQueryBody(body, "workflow_version_id", versionID)
-	return m.call(ctx, http.MethodPost, sessionGatewayPath("tasks", url.PathEscape(id)+"/messages", node), body)
 }
 
 func (m *mcpToolset) taskCancel(ctx context.Context, args map[string]any) (any, error) {
@@ -449,24 +424,6 @@ func (m *mcpToolset) sessionGet(ctx context.Context, args map[string]any) (any, 
 	}
 	root, node := m.scope(args)
 	return m.call(ctx, http.MethodGet, withQuery(sessionGatewayPath("sessions", sessionID, node), rootQuery(root)), nil)
-}
-
-func (m *mcpToolset) sessionSend(ctx context.Context, args map[string]any) (any, error) {
-	sessionID, err := mcpRequired(args, "session_id")
-	if err != nil {
-		return nil, err
-	}
-	message, err := mcpRequired(args, "message")
-	if err != nil {
-		return nil, err
-	}
-	root, node := m.scope(args)
-	body := map[string]any{
-		"root_id": root,
-		"message": message,
-		"sender":  map[string]any{"reply_mode": "async"},
-	}
-	return m.call(ctx, http.MethodPost, withQuery(sessionGatewayPath("sessions", sessionID+"/messages", node), rootQuery(root)), body)
 }
 
 func (m *mcpToolset) scheduleList(ctx context.Context, args map[string]any) (any, error) {
