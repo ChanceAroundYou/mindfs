@@ -36,6 +36,7 @@ var canonicalRouterToolNames = []string{
 	"router_archive_task", "router_unarchive_task",
 	"router_stop_runflow", "router_complete_task", "router_update_task", "router_inspect_task",
 	"router_schedule_check", "router_inspect_worktree", "router_manage_worktree", "router_finish_worktree",
+	"router_read_file", "router_read_git_diff", "router_read_log", "router_read_resource",
 	"router_list_workflows", "router_inspect_workflow", "router_edit_workflow", "router_save_as_workflow",
 	"router_start_runflow", "router_inspect_runflow", "router_edit_runflow",
 	"router_inspect_node", "router_resume_node", "router_cancel_node", "router_interrupt_node",

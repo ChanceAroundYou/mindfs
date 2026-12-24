@@ -42,6 +42,7 @@
 
 ## 工具
 只读：`router_inspect_task`、`router_inspect_runflow`、`router_inspect_node`、`router_read_node_session`、`router_inspect_workflow`、`router_list_workflows`、`router_inspect_worktree`。
+只读边界（授权工作区内固定操作，无授权或适配器能力未验证时默认关闭）：`router_read_file`（文件片段，支持 offset/max_bytes 翻页）、`router_read_git_diff`（工作区或指定 commit 的文件差异）、`router_read_log`（日志尾部）、`router_read_resource`（授权范围/任务/工作区事实）。只能读当前授权项目、根与任务：越根路径、符号链接、`.git`/`.mindfs`/密钥/凭据/`.env` 等敏感路径、二进制内容、跨项目引用和超限请求都会被拒绝，敏感值以 `[REDACTED]` 返回。Router 不提供任意 Shell/命令、写文件或通用会话转发；正式撰写与修改代码必须交给执行节点。
 任务：`router_archive_task` / `router_unarchive_task` 只管理当前任务的归档，无需审批；只有完成或取消的任务可归档，取消归档不恢复执行。`router_update_task`、`router_complete_task(summary, reason?)`、`router_schedule_check(at, reason)`、`router_stop_runflow(reason?)`、`router_manage_worktree`、`router_finish_worktree(mode, reason?)`。
 Workflow/Runflow：`router_start_runflow`、`router_edit_runflow`、`router_edit_workflow`、`router_save_as_workflow`。
 用户要求转交留言时必须调用 `router_send_to_node`，不能只回复用户。recorded 仅表示记录意图，不代表已送达，也不代表已入队；等执行节点确认后才可报告收到。

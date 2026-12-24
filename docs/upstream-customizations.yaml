@@ -25262,6 +25262,11 @@ groups:
       - server/internal/kanban/router_tools_facts.go
       - server/internal/kanban/router_tools_worktree_manage.go
       - server/internal/kanban/testdata/router_surface.json
+      # G-WTQ：Project Router 2c 固定只读边界与只读工具。
+      - server/internal/kanban/router_read_boundary.go
+      - server/internal/kanban/router_read_boundary_fs.go
+      - server/internal/kanban/router_read_git.go
+      - server/internal/kanban/router_read_tools.go
       # tlsutil/cert.go 是 649270e6 改名提交顺带的 gofmt 对齐（无行为变化），
       # 登记以免覆盖门禁误报未覆盖 delta。
       - server/internal/tlsutil/cert.go
@@ -25430,6 +25435,9 @@ groups:
       - server/internal/kanban/project_context_isolation_test.go
       - server/internal/kanban/project_context_isolation_fixture_test.go
       - server/internal/api/project_context_isolation_test.go
+      # G-WTQ：Project Router 2c 授权只读边界回归（文件片段/差异/日志/会话/资源与越界拒绝）。
+      - server/internal/kanban/lifecycle_router_read_boundary_test.go
+      - server/internal/kanban/lifecycle_router_read_boundary_fixture_test.go
     anchors:
       - 'server/app/server.go:api.TrackLifecycleConnections(server)'
       - 'server/internal/api/lifecycle_primary.go:func (h *HTTPHandler) handleLifecycleRecheck('
@@ -25564,6 +25572,16 @@ groups:
       - 'server/internal/api/http_local_agent_authority.go:func (h *HTTPHandler) authorizeLocalAgent('
       - 'server/internal/kanban/router_action_authority.go:func routerActionClass('
       - 'server/internal/kanban/activity_route_apply.go:先拒无留言动作再开审批'
+      - 'server/internal/kanban/router_read_boundary.go:type RouterReadBoundary struct {'
+      - 'server/internal/kanban/router_read_boundary.go:func (b *RouterReadBoundary) authorize('
+      - 'server/internal/kanban/router_read_boundary_fs.go:func (t *routerReadTarget) resolvePath('
+      - 'server/internal/kanban/router_read_git.go:func (e *routerToolEnv) readGitDiffTool() RouterToolSpec {'
+      - 'server/internal/kanban/router_read_tools.go:func (e *routerToolEnv) readFileTool() RouterToolSpec {'
+      - 'server/internal/kanban/router_read_tools.go:func (e *routerToolEnv) readResourceTool() RouterToolSpec {'
+      - 'server/internal/kanban/router_read_session.go:if _, err := e.readBoundary.authorize(e.brief); err != nil {'
+      - 'server/internal/kanban/lifecycle_router_read_boundary_test.go:func TestLCRouterReadBoundary(t *testing.T) {'
+      - 'server/internal/kanban/testdata/router_surface.json:router_read_file'
+      - 'server/internal/kanban/router_prompt.md:只读边界（授权工作区内固定操作'
   - id: G-WTR
     title: 会话执行所有权、完成提交与跨节点对账
     kind: feature

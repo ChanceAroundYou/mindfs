@@ -145,6 +145,13 @@ func (e *routerToolEnv) readSessionTool() RouterToolSpec {
 // readSession 读会话最近的文本块。offset 从最新一段往前数，返回按从新到旧排列，
 // 每块带上自己的 offset —— 模型据此继续往前翻。
 func (e *routerToolEnv) readSession(ctx context.Context, sessionKey, nodeID string, offset, limit, charOffset int) (string, error) {
+	if e.readBoundary != nil {
+		// 配置了只读边界时，会话读取同样要求授权与适配器能力已验证；未配置边界的旧
+		// 任务白名单路径保持原语义（读取仍限定在本任务关联会话内）。
+		if _, err := e.readBoundary.authorize(e.brief); err != nil {
+			return "", err
+		}
+	}
 	if e.transcripts == nil {
 		return "", errors.New("session reader not configured")
 	}

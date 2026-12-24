@@ -27,6 +27,8 @@ type routerToolEnv struct {
 	sessionRepointer ActivitySessionRepointer
 	// workflows 是控制面 Workflow 目录；nil 时 inspect_workflow / edit_workflow 显式报错。
 	workflows *WorkflowStore
+	// readBoundary 是 Router 只读工具的授权与能力边界；nil 或未验证时固定只读工具默认关闭。
+	readBoundary *RouterReadBoundary
 }
 
 // RouterToolSurface 返回 canonical registry 的完整工具面（含 schema 与 handler）。
@@ -63,6 +65,11 @@ func (e *routerToolEnv) tools() []RouterToolSpec {
 		e.inspectWorktreeTool(),
 		e.manageWorktreeTool(),
 		e.finishWorktreeTool(),
+		// 只读边界（2c）：授权根内的固定只读操作，禁止任意命令与写入
+		e.readFileTool(),
+		e.readGitDiffTool(),
+		e.readLogTool(),
+		e.readResourceTool(),
 		// node
 		e.inspectNodeTool(),
 		e.readSessionTool(),
