@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -101,4 +102,225 @@ func (s *Service) noteQuotaHold(ctx context.Context, store *TaskStore, task Task
 		return
 	}
 	s.NotifyTaskCardChanged(ctx, task.RootID, task.ID)
+}
+
+// RunflowQuotaHold 是一次配额挂起的持久化结果。Already 表示同一节点行的
+// 挂起已经记账，本次是重放而不是新的额度占用。
+type RunflowQuotaHold struct {
+	RunID     string `json:"run_id"`
+	NodeRunID string `json:"node_run_id"`
+	NodeID    string `json:"node_id"`
+	TaskID    string `json:"task_id,omitempty"`
+	Until     string `json:"until,omitempty"`
+	Used      int    `json:"used"`
+	Cap       int    `json:"cap"`
+	Granted   bool   `json:"granted"`
+	Already   bool   `json:"already"`
+	NoticeID  string `json:"notice_id,omitempty"`
+}
+
+// ErrQuotaHoldClaimNotFound 表示还没有为该节点行记录过配额挂起。
+var ErrQuotaHoldClaimNotFound = errors.New("workflow quota hold claim not found")
+
+const schemaWorkflowQuotaHoldClaims = `
+CREATE TABLE IF NOT EXISTS workflow_quota_hold_claims (
+  runflow_node_id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL,
+  node_id TEXT NOT NULL,
+  task_id TEXT NOT NULL DEFAULT '',
+  until TEXT NOT NULL DEFAULT '',
+  used INTEGER NOT NULL DEFAULT 0,
+  cap INTEGER NOT NULL DEFAULT 0,
+  granted INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+`
+
+var (
+	quotaHoldMigrateMu sync.Mutex
+	quotaHoldMigrated  = map[*sql.DB]struct{}{}
+)
+
+func ensureQuotaHoldSchema(db *sql.DB) error {
+	if db == nil {
+		return errors.New("workflow quota hold: store not initialized")
+	}
+	quotaHoldMigrateMu.Lock()
+	_, done := quotaHoldMigrated[db]
+	quotaHoldMigrateMu.Unlock()
+	if done {
+		return nil
+	}
+	if _, err := db.Exec(schemaWorkflowQuotaHoldClaims); err != nil {
+		return fmt.Errorf("workflow quota hold: ensure schema: %w", err)
+	}
+	quotaHoldMigrateMu.Lock()
+	quotaHoldMigrated[db] = struct{}{}
+	quotaHoldMigrateMu.Unlock()
+	return nil
+}
+
+func (s *TaskStore) quotaHoldNow() time.Time {
+	if s != nil && s.now != nil {
+		return s.now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+func scanQuotaHoldClaim(row scanner) (RunflowQuotaHold, error) {
+	var hold RunflowQuotaHold
+	var granted, used, capVal int
+	var createdAt string
+	if err := row.Scan(&hold.NodeRunID, &hold.RunID, &hold.NodeID, &hold.TaskID,
+		&hold.Until, &used, &capVal, &granted, &createdAt); err != nil {
+		return RunflowQuotaHold{}, err
+	}
+	hold.Used = used
+	hold.Cap = capVal
+	hold.Granted = granted != 0
+	if hold.Granted {
+		hold.NoticeID = quotaHoldNoticeID(hold.NodeRunID)
+	}
+	return hold, nil
+}
+
+func loadQuotaHoldClaim(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, nodeRunID string) (RunflowQuotaHold, error) {
+	row := q.QueryRowContext(ctx, `
+SELECT runflow_node_id, run_id, node_id, task_id, until, used, cap, granted, created_at
+FROM workflow_quota_hold_claims WHERE runflow_node_id=?`, nodeRunID)
+	hold, err := scanQuotaHoldClaim(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return RunflowQuotaHold{}, ErrQuotaHoldClaimNotFound
+	}
+	return hold, err
+}
+
+// RecordRunflowQuotaHold 在同一事务里记账请求节点行的额度占用并返回已占用的
+// 次数。同一节点行重放返回原记账（Already=true），绝不重复推高 holds_used；
+// 崩溃可能发生在记账之后、提示行落库之前，调用方可用
+// RecoverRunflowQuotaHoldNotice 只补缺失通知，不再次占额度。
+func (s *TaskStore) RecordRunflowQuotaHold(ctx context.Context, runID, nodeRunID, nodeID, until string, cap int) (RunflowQuotaHold, error) {
+	runID = strings.TrimSpace(runID)
+	nodeRunID = strings.TrimSpace(nodeRunID)
+	nodeID = strings.TrimSpace(nodeID)
+	until = strings.TrimSpace(until)
+	if runID == "" || nodeRunID == "" {
+		return RunflowQuotaHold{}, errors.New("workflow quota hold: run id and node row id required")
+	}
+	if cap < 0 {
+		cap = 0
+	}
+	if err := ensureQuotaHoldSchema(s.db); err != nil {
+		return RunflowQuotaHold{}, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return RunflowQuotaHold{}, err
+	}
+	defer tx.Rollback()
+	existing, err := loadQuotaHoldClaim(ctx, tx, nodeRunID)
+	if err == nil {
+		existing.Already = true
+		return existing, nil
+	}
+	if !errors.Is(err, ErrQuotaHoldClaimNotFound) {
+		return RunflowQuotaHold{}, err
+	}
+	var taskID string
+	var used int
+	if err := tx.QueryRowContext(ctx, `SELECT task_id, holds_used FROM runflows WHERE id=?`, runID).Scan(&taskID, &used); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return RunflowQuotaHold{}, ErrRunflowNotFound
+		}
+		return RunflowQuotaHold{}, err
+	}
+	now := s.quotaHoldNow()
+	hold := RunflowQuotaHold{
+		RunID: runID, NodeRunID: nodeRunID, NodeID: nodeID, TaskID: taskID,
+		Until: until, Used: used, Cap: cap,
+	}
+	if used < cap {
+		res, err := tx.ExecContext(ctx, `UPDATE runflows SET holds_used = holds_used + 1 WHERE id=? AND holds_used < ?`, runID, cap)
+		if err != nil {
+			return RunflowQuotaHold{}, err
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return RunflowQuotaHold{}, err
+		} else if n > 0 {
+			used++
+			hold.Granted = true
+			hold.Used = used
+		}
+	}
+	if !hold.Granted {
+		hold.Used = cap
+	}
+	_, err = tx.ExecContext(ctx, `
+INSERT INTO workflow_quota_hold_claims
+(runflow_node_id, run_id, node_id, task_id, until, used, cap, granted, created_at)
+VALUES (?,?,?,?,?,?,?,?,?)
+ON CONFLICT(runflow_node_id) DO NOTHING`,
+		nodeRunID, runID, nodeID, taskID, until, hold.Used, cap, boolInt(hold.Granted), formatProjectWaitTime(now))
+	if err != nil {
+		return RunflowQuotaHold{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return RunflowQuotaHold{}, err
+	}
+	if hold.Granted {
+		hold.NoticeID = quotaHoldNoticeID(nodeRunID)
+	}
+	return hold, nil
+}
+
+// RecoverRunflowQuotaHoldNotice 只补落缺失的配额挂起通知；通知事件号与
+// noteQuotaHold 相同（按节点行号幂等），不改 holds_used。
+func (s *TaskStore) RecoverRunflowQuotaHoldNotice(ctx context.Context, taskID, runflowNodeID string) (TaskEvent, bool, error) {
+	taskID = strings.TrimSpace(taskID)
+	runflowNodeID = strings.TrimSpace(runflowNodeID)
+	if taskID == "" || runflowNodeID == "" {
+		return TaskEvent{}, false, errors.New("workflow quota hold: task id and node row id required")
+	}
+	if err := ensureQuotaHoldSchema(s.db); err != nil {
+		return TaskEvent{}, false, err
+	}
+	hold, err := loadQuotaHoldClaim(ctx, s.db, runflowNodeID)
+	if err != nil {
+		return TaskEvent{}, false, err
+	}
+	if !hold.Granted {
+		return TaskEvent{}, false, ErrQuotaHoldsExhausted
+	}
+	if hold.TaskID != "" && hold.TaskID != taskID {
+		return TaskEvent{}, false, fmt.Errorf("workflow quota hold: task %s does not own node row %s", taskID, runflowNodeID)
+	}
+	noticeID := quotaHoldNoticeID(runflowNodeID)
+	body := quotaHoldNoticeBody(hold.NodeID, hold.Until, hold.Used, hold.Cap)
+	created, err := s.AddEventOnce(ctx, TaskEvent{
+		ID:        noticeID,
+		TaskID:    taskID,
+		Type:      TaskEventQuotaHold,
+		Payload:   quotaHoldNoticePayload(noticeID, body, "", ActivitySeverityInfo, ActivityClassDiagnostic),
+		CreatedAt: s.quotaHoldNow(),
+	})
+	if err != nil {
+		return TaskEvent{}, false, err
+	}
+	row := s.db.QueryRowContext(ctx, `
+SELECT id, task_id, stage_run_id, type, payload_json, created_at
+FROM task_events WHERE id=?`, noticeID)
+	ev, err := scanTaskEvent(row)
+	if err != nil {
+		return TaskEvent{}, false, err
+	}
+	return ev, created, nil
+}
+
+func quotaHoldNoticePayload(id, body, decisionID, severity, class string) string {
+	return eventPayload(map[string]any{
+		"notice_id": id, "body": body, "decision_id": decisionID,
+		"severity": severity, "class": class,
+	})
 }
