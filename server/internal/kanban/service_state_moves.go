@@ -63,12 +63,20 @@ func (s *Service) NotifyTaskCardChanged(ctx context.Context, rootID, taskID stri
 // setTaskStatus 改任务状态（Pause/Resume/Cancel/Fail 共用）。
 // 终态任务不再接受任何状态改写：已归档的任务不能被 Resume/Pause 复活。
 func (s *Service) setTaskStatus(ctx context.Context, rootID, taskID, status, eventType, reason string, terminal bool) (TaskDetail, error) {
+	return s.setTaskStatusWithSeal(ctx, rootID, taskID, status, eventType, reason, terminal, nil)
+}
+
+// setTaskStatusWithSeal 允许调用方复用已经完成的终态封板与撤权结果，避免
+// 同一次取消在写终态时重复调用 Worker/外部作业撤权端口。
+func (s *Service) setTaskStatusWithSeal(ctx context.Context, rootID, taskID, status, eventType, reason string, terminal bool, preSealed *StopScopeResult) (TaskDetail, error) {
 	store, err := s.taskStore(rootID)
 	if err != nil {
 		return TaskDetail{}, err
 	}
 	existingSummary := ""
+	var currentTask Task
 	if current, getErr := store.GetTask(ctx, taskID); getErr == nil {
+		currentTask = current
 		existingSummary = strings.TrimSpace(current.ResultSummary)
 		if isTerminalStatus(current.Status) {
 			// 状态没变（已经是终态了），刻意不播：推一条与现状相同的 task.updated
@@ -78,6 +86,7 @@ func (s *Service) setTaskStatus(ctx context.Context, rootID, taskID, status, eve
 	}
 	// 先写摘要、再落终态：终态一旦提交，重试会在上面的守卫处直接返回，
 	// 摘要或事件永远补不上。摘要失败时任务必须仍是可重试的非终态。
+	var sealRes *StopScopeResult
 	if terminal {
 		// 终态必须覆盖上一轮留下的「等你决定」摘要：卡片最显眼的位置不能
 		// 继续描述一个已经不存在的下一步。
@@ -86,9 +95,30 @@ func (s *Service) setTaskStatus(ctx context.Context, rootID, taskID, status, eve
 				return TaskDetail{}, err
 			}
 		}
+		// 先封终态调度闸并撤权，再写任务终态，避免窗口内旧身份继续领取/投递/写入。
+		if preSealed != nil {
+			copyRes := *preSealed
+			sealRes = &copyRes
+		} else {
+			_, res, err := s.sealAndRevokeTerminal(ctx, store, currentTask, status, strings.TrimSpace(reason))
+			if err != nil {
+				return TaskDetail{}, err
+			}
+			sealRes = &res
+		}
+	} else if status == StatusRunning {
+		if err := s.reauthorizeNonTerminalStopScopes(ctx, store, taskID); err != nil {
+			return TaskDetail{}, err
+		}
+	} else if err := s.sealStopRunIfNeeded(ctx, store, currentTask, reason, eventType); err != nil {
+		return TaskDetail{}, err
 	}
 	if err := store.UpdateTaskStatus(ctx, taskID, status, terminal); err != nil {
 		return TaskDetail{}, err
+	}
+	var confirmErr error
+	if sealRes != nil {
+		confirmErr = s.confirmStopScopeResult(ctx, store, *sealRes)
 	}
 	_ = store.AddEvent(ctx, TaskEvent{
 		ID:        newID("event"),
@@ -116,6 +146,9 @@ func (s *Service) setTaskStatus(ctx context.Context, rootID, taskID, status, eve
 			Status: status, Summary: strings.TrimSpace(reason),
 		})
 		s.maybeAutoFinishWorktree(ctx, rootID, taskID)
+	}
+	if err == nil {
+		err = confirmErr
 	}
 	return detail, err
 }

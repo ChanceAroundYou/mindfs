@@ -18,6 +18,9 @@ func (s *Service) RunWorkflowNodeAttempt(ctx context.Context, store *TaskStore, 
 	if s == nil || store == nil || run == nil {
 		return RunflowNode{}, errors.New("workflow service, store and run required")
 	}
+	if out, err := s.enforceStopScopeForAttempt(ctx, store, run, runflowNode, true); err != nil {
+		return out, err
+	}
 	// Task 10：节点执行由节点在 DAG 中的角色授权。放在 claim 与 workspace
 	// 之前，越权的 Leader/引擎节点拿不到任何运行期副作用；拒绝理由是带
 	// role/capability/actor 的 TeamPermissionDeniedError。
@@ -52,7 +55,6 @@ func (s *Service) RunWorkflowNodeAttempt(ctx context.Context, store *TaskStore, 
 	if runflowNode.Input == nil {
 		runflowNode.Input = map[string]any{"prompt": node.Params["prompt"]}
 	}
-
 	claimed, won, err := store.ClaimRunflowNode(ctx, runflowNode)
 	if err != nil {
 		return RunflowNode{}, err
@@ -80,11 +82,13 @@ func (s *Service) RunWorkflowNodeAttempt(ctx context.Context, store *TaskStore, 
 	}
 	runflowNode.Status = RunflowNodeRunning
 	runflowNode.StartedAt = started
+	if out, err := s.enforceStopScopeForAttempt(ctx, store, run, runflowNode, true); err != nil {
+		return out, err
+	}
 	// 节点真的开始跑了：任务头必须抬到 running。上一轮的投影可能把任务留在
 	// waiting_user（审核态），节点却已在会话里干活 —— 不在这里抬，界面就一直
 	// 显示待处理直到下一个终态投影。
 	s.markTaskRuntimeRunning(ctx, store, run.TaskID)
-
 	// Dispatch-aligned explicit-model gate: fail here — before any workspace is
 	// prepared — instead of silently running on a harness default. Validate the
 	// effective profile (graph params plus frozen connector), not just the row.
@@ -92,7 +96,6 @@ func (s *Service) RunWorkflowNodeAttempt(ctx context.Context, store *TaskStore, 
 	if err := validateWorkflowNodeModel(effectiveProfile, runflowNode.CapabilityBasis, runflowNode.NodeID); err != nil {
 		return s.failWorkflowNodeAttempt(ctx, store, run, node, runflowNode, err, map[string]any{"error": err.Error()})
 	}
-
 	// 先确定物理 workspace 再起外部回合：没有可得目录/写权限时绝不调用 Agent。
 	// 独立树在这一步创建并由 RunflowNode 持久认领；Task 2 阶段所有终态都保留树，
 	// merge/close 由 Task 3 接管。
@@ -119,7 +122,9 @@ func (s *Service) RunWorkflowNodeAttempt(ctx context.Context, store *TaskStore, 
 	// panic/early-return backstop.
 	defer lease.Release()
 	runflowNode = lease.RunflowNode
-
+	if out, err := s.enforceStopScopeForAttempt(ctx, store, run, runflowNode, true); err != nil {
+		return out, err
+	}
 	exec, err := s.prepareWorkflowNodeAt(ctx, store, run, node, runflowNode, lease.RootPath)
 	if err != nil {
 		lease.Release()
@@ -138,12 +143,18 @@ func (s *Service) RunWorkflowNodeAttempt(ctx context.Context, store *TaskStore, 
 			return s.failWorkflowNodeAttempt(ctx, store, run, node, runflowNode, err, map[string]any{"error": err.Error()})
 		}
 	}
-
+	if out, err := s.enforceStopScopeForAttempt(ctx, store, run, runflowNode, true); err != nil {
+		lease.Release()
+		return out, err
+	}
 	result, err := s.RunPreparedWorkflowNode(ctx, exec)
 	// The external turn is over: the workspace is no longer being written by
 	// this node. Everything below is persistence/projection/merge, and comment
 	// delivery must be able to take the gate itself.
 	lease.Release()
+	if out, serr := s.enforceStopScopeForAttempt(ctx, store, run, runflowNode, true); serr != nil {
+		return out, serr
+	}
 	if err != nil {
 		// Transport/send failure: no proof the agent did or did not act. Fail the
 		// attempt (explicit, visible) and leave retry to a new attempt.
@@ -191,21 +202,14 @@ func workflowDriverStopped(err error) bool {
 // workflowNeedsUserMergeError 区分「需要人处理」和「执行失败」：冲突与脏主树
 // 都要求保留两边现场并等用户，不能笼统标成 fail。
 func workflowNeedsUserMergeError(err error) bool {
-	var conflict *MergeConflictError
-	if errors.As(err, &conflict) {
-		return true
-	}
-	var dirty *FinishWorktreeDirty
-	if errors.As(err, &dirty) {
-		return true
-	}
-	// 冲突已经解完、只差一次 commit 也是人要做的事；把它当执行失败会让任务
-	// 直接进 fail 终态，而树里其实已经是可提交的成果。
-	var userChanges *FinishWorktreeUserChanges
-	if errors.As(err, &userChanges) {
-		return true
-	}
-	return errors.Is(err, ErrWorktreeNeedsUser)
+	// 冲突解完只差一次 commit 也是人要做的事；当执行失败会丢掉可提交成果。
+	return workflowErrAs[*MergeConflictError](err) || workflowErrAs[*FinishWorktreeDirty](err) ||
+		workflowErrAs[*FinishWorktreeUserChanges](err) || errors.Is(err, ErrWorktreeNeedsUser)
+}
+
+func workflowErrAs[T error](err error) bool {
+	var target T
+	return errors.As(err, &target)
 }
 
 // finalizeWorkflowNodeWithWorktree 收尾一个已报告 done 的独立树节点。
@@ -224,13 +228,16 @@ func (s *Service) finalizeWorkflowNodeWithWorktree(ctx context.Context, store *T
 		unlock()
 		return runflowNode, err
 	}
+	if fenced, ferr := s.enforceStopScopeForAttemptLocked(ctx, store, run, fresh); ferr != nil {
+		unlock()
+		return fenced, ferr
+	}
 	if fresh.Status != RunflowNodeRunning || fresh.ExecutionGen != runflowNode.ExecutionGen || fresh.BindingVersion != runflowNode.BindingVersion || fresh.SessionKey != runflowNode.SessionKey {
 		// 操作员取消/另一个收尾已经赢了：绝不在这里补 merge。
 		unlock()
 		return fresh, nil
 	}
 	runflowNode = fresh
-
 	// 独立树节点在 merge 之前先把「agent 已返回」写成持久证据：进程可能
 	// 正好死在 merge 前后，重启时靠它幂等续 merge 而不是把 agent 重跑一遍。
 	// 重入的收尾不得重复写同一条证据（恢复正常路径也不依赖重复事件）。
@@ -252,7 +259,6 @@ func (s *Service) finalizeWorkflowNodeWithWorktree(ctx context.Context, store *T
 		}
 	}
 	unlock()
-
 	// 解析与等待 gate 都在收尾锁之外。独立的 RunflowNode 工作树只有在节点真的
 	// done 后才合并；失败/阻塞/unknown 保留现场（D7–D9）。合并目标是 Run
 	// 创建时的快照，绝不由这里补默认值。
@@ -295,7 +301,6 @@ func (s *Service) finalizeWorkflowNodeWithWorktree(ctx context.Context, store *T
 		}
 		return s.failWorkflowNodeAttempt(ctx, store, run, node, runflowNode, prepErr, output)
 	}
-
 	unlock = s.lockWorkflowNodeFinish(runflowNode.ID)
 	// Gate acquisition and driver cancellation can become ready together. A
 	// cancelled context must not turn the post-gate read into a stale running
@@ -306,6 +311,11 @@ func (s *Service) finalizeWorkflowNodeWithWorktree(ctx context.Context, store *T
 		releaseGate()
 		return runflowNode, fmt.Errorf("reload node run after gate acquisition: %w", err)
 	}
+	if fenced, ferr := s.enforceStopScopeForAttemptLocked(ctx, store, run, fresh); ferr != nil {
+		unlock()
+		releaseGate()
+		return fenced, ferr
+	}
 	if fresh.Status != RunflowNodeRunning || ctx.Err() != nil {
 		// Gate 等待期间取消赢了：释放 gate，绝不补 merge。
 		unlock()
@@ -313,7 +323,6 @@ func (s *Service) finalizeWorkflowNodeWithWorktree(ctx context.Context, store *T
 		return fresh, ctx.Err()
 	}
 	runflowNode = fresh
-
 	var merged WorkflowNodeWorktreeResult
 	var mergeErr error
 	if hasMerge {
@@ -345,6 +354,11 @@ func (s *Service) finalizeWorkflowNodeWithWorktree(ctx context.Context, store *T
 				WorkflowEventNodeBlocked, parkRunflowOutput(output, "awaiting_merge"), reason)
 		}
 		return s.failWorkflowNodeAttempt(ctx, store, run, node, runflowNode, mergeErr, output)
+	}
+	if fenced, ferr := s.enforceStopScopeForAttemptLocked(ctx, store, run, runflowNode); ferr != nil {
+		unlock()
+		releaseGate()
+		return fenced, ferr
 	}
 	finished, err := s.persistWorkflowNodeTerminal(ctx, store, runflowNode, RunflowNodeSuccess,
 		WorkflowEventNodeSucceeded, output, reason)
@@ -400,6 +414,9 @@ func (s *Service) finalizeWorkflowNodeResult(ctx context.Context, store *TaskSto
 func (s *Service) finishWorkflowNodeAttempt(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, runflowNode RunflowNode, status, eventType string, output map[string]any, reason string) (RunflowNode, error) {
 	if err := authorizeWorkflowNodeResultReport(node, runflowNode); err != nil {
 		return runflowNode, err
+	}
+	if out, err := s.enforceStopScopeForAttempt(ctx, store, run, runflowNode, true); err != nil {
+		return out, err
 	}
 	finished, err := s.persistWorkflowNodeTerminal(ctx, store, runflowNode, status, eventType, output, reason)
 	if err != nil {
@@ -462,6 +479,7 @@ func (s *Service) finalizeWorkflowNodeTerminal(ctx context.Context, store *TaskS
 		// finishing callback must obey the same rule as the driver.
 		record(s.projectWorkflowTaskStatus(ctx, store, run))
 	}
+	record(s.confirmTerminalStopScopeAfterProjection(ctx, store, run.TaskID, reason))
 	// 运行态变更必须同时到达看板（投影 + 广播），不能只落库。
 	if detail, err := store.GetDetail(ctx, run.TaskID); err == nil && s.Runner != nil {
 		s.Runner.TaskUpdated(detail.Task.RootID, detail)

@@ -25393,6 +25393,13 @@ groups:
       - server/internal/kanban/project_interrupt_schema.go
       - server/internal/kanban/project_instruction.go
       - server/internal/kanban/project_instruction_schema.go
+      # G-WTQ：Project Router 3c 取消范围、调度闸与撤权（独占改
+      # service_state_moves.go / workflow_executor.go 的封板与调度入口）。
+      - server/internal/kanban/stop_scope.go
+      - server/internal/kanban/stop_scope_schema.go
+      - server/internal/kanban/stop_scope_external.go
+      - server/internal/kanban/stop_scope_execution.go
+      - server/internal/kanban/stop_scope_actions.go
     tests:
       # 隔离后端不能继承托管会话身份、用户目录和上游凭据。
       - e2e/test_lifecycle_isolation.py
@@ -25499,6 +25506,11 @@ groups:
       - server/internal/agent/acp/worker_boundary_test.go
       # G-WTQ：Project Router 3b 指令顺序、旧指令去重与打断竞争回归。
       - server/internal/kanban/project_interrupt_test.go
+      # G-WTQ：Project Router 3c 五类停止范围、外部作业未确认资源、
+      # Worker 隔离与 #235 终态重放回归。
+      - server/internal/kanban/stop_scope_test.go
+      - server/internal/kanban/stop_scope_more_test.go
+      - server/internal/kanban/stop_scope_worker_test.go
     anchors:
       - 'server/app/server.go:api.TrackLifecycleConnections(server)'
       - 'server/internal/api/lifecycle_primary.go:func (h *HTTPHandler) handleLifecycleRecheck('
@@ -25704,6 +25716,18 @@ groups:
       - 'server/internal/kanban/lifecycle_delivery_baseline_test.go:const wantInterrupts = 0'
       - 'server/internal/kanban/lifecycle_delivery_baseline_test.go:expected one recovery turn with the new constraint and prior context'
       - 'server/internal/kanban/project_interrupt_test.go:func TestLCInterruptRaceReplayInFlight('
+      # G-WTQ：Project Router 3c 停止范围、撤权与终态/迟到回复隔离锚点。
+      - 'server/internal/kanban/stop_scope.go:type StopScopeControl interface {'
+      - 'server/internal/kanban/stop_scope.go:func (s *Service) ApplyStopScope('
+      - 'server/internal/kanban/stop_scope_schema.go:func MigrateStopScopeSchema('
+      - 'server/internal/kanban/stop_scope_external.go:func (s *Service) RegisterStopScopeExternalJob('
+      - 'server/internal/kanban/stop_scope_execution.go:func revokeStopScopeDeliveries('
+      - 'server/internal/kanban/stop_scope_execution.go:func (s *Service) stopScopeBlocksAttempt('
+      - 'server/internal/kanban/stop_scope_actions.go:func (s *Service) applyCancelTaskScope('
+      - 'server/internal/kanban/workflow_executor.go:s.enforceStopScopeForAttempt(ctx, store, run, runflowNode, true)'
+      - 'server/internal/kanban/service_state_moves.go:s.sealAndRevokeTerminal(ctx, store, currentTask, status, strings.TrimSpace(reason))'
+      - 'server/internal/kanban/stop_scope_test.go:func TestLCStopScope('
+      - 'server/internal/kanban/stop_scope_worker_test.go:func TestLCStopScope235BacklogAndSupervisorReopen('
   - id: G-WTR
     title: 会话执行所有权、完成提交与跨节点对账
     kind: feature
