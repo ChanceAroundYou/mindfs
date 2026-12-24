@@ -54,3 +54,10 @@
 | 5A | #245 `task_a0ed32f002d23aab` | `mindfs-lc5a-1224:draft-r1` | `run-4ea30abc45121186` | `9a4c3156b18cd8a2041e28651ed19b3bc8a1144c9ced50ae0f702219b256b577` |
 | 5B | #246 `task_1cda9269eb721ff1` | `mindfs-lc5b-1224:draft-r1` | `run-d3046bc893aead06` | `3370bdb19c22e96efd716756a7df265f17dfd5fe1673675cc4ce4108afce5071` |
 | 5D | #247 `task_bac14a4d106dc2cb` | `mindfs-lc5d-1224:draft-r1` | `run-11e93bdbae8ab897` | `3caa15bdd361c100c80e056079695dddb93a3a02fe09ed309f64df54ca5095ee` |
+
+### 2026-12-24 首批验收与共享接口
+
+- 5D 交付 098942ff。主控增加局部重复夹唯一结论的失败回归，改用全文周期校验，25c521eb 已合入。重复报告请求体 68754 → 2509 字节，归档原文 67682 字节。fold/... 与 proxy、首次转发竞态通过，#247 已回读 success。
+- 5A、5B 原树尚未编译通过，沿原任务提交纠偏。主控从 5A 窗口草案和 5B 样本状态定义提取共享接口，单独集成和测试。5C、5E 以集成分支的 Request.WindowTokens / ContextWindowTokens、Engine.ResolveWindow、Session.CacheState、Outcome.Window / WindowSource / CacheState 为准。接入层保留原任务，5A 可补会话事件、类型和必要的更新钩子，5B 可补适配器 usage 解析。主控合入时统一复用共享接口。
+- 接口验收覆盖 475000 实测优先、同代历史、配置、两种默认窗口及缓存状态转换。全套 fold/...、proxy 和窗口、缓存、并发、代次、冷折叠针对性竞态通过。第二批可以基于这些接口开发。最终合入仍要求真实会话事件贯通、缺字段识别和并发响应归因通过，禁止将中间版本部署或把它当成生产数据。
+- 本轮起点 924409e7 的 check-upstream 有 8 项既有缺口，含会话尾行时间测试登记。验收比较增量。

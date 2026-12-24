@@ -99,6 +99,7 @@ func (s *Server) foldSessionFor(token string, owner *sessionState) *fold.Session
 		LastCacheRead:     owner.live.lastCacheRead,
 		LastCacheCreation: owner.live.lastCacheCreation,
 		CacheUnknown:      owner.live.cacheUnknown,
+		CacheState:        owner.live.cacheEvidence(),
 		ContextEpoch:      owner.live.compactionEpoch,
 		Generation:        owner.generation,
 		Batch:             owner.live.batch,

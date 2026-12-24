@@ -110,6 +110,7 @@ func (s *Server) noteActualContextWithReason(token string, totals usageTotals, m
 			missingReason = fold.UsageMissingNoUsageBlock
 		}
 		st.live.cacheMissingReason = missingReason
+		st.live.lastCacheState = ""
 		return
 	}
 	actual := totals.ContextTokens()
@@ -142,11 +143,18 @@ func (s *Server) noteActualContextWithReason(token string, totals usageTotals, m
 	// rewrite broke the prefix), so it must not count toward the no-read streak.
 	if totals.CacheReadInputTokens == 0 && totals.CacheCreationInputTokens == 0 {
 		if st.live.expectCacheRebuild {
+			st.live.lastCacheState = fold.CacheExpectedMiss
+			st.live.noReadStreak = 0
 			st.live.expectCacheRebuild = false
 		} else {
 			st.live.noReadStreak++
+			st.live.lastCacheState = fold.CacheUnconfirmedMiss
+			if st.live.noReadStreak >= fold.ColdNoReadStreak && actual > 0 {
+				st.live.lastCacheState = fold.CacheCold
+			}
 		}
 	} else {
+		st.live.lastCacheState = fold.CacheHot
 		st.live.noReadStreak = 0
 		st.live.expectCacheRebuild = false
 	}

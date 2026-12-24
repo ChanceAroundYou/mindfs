@@ -166,7 +166,7 @@ func TestPhase1ProxyMessagesAccumulationIntervalAndLedger(t *testing.T) {
 	if !row.CacheAfterAvailable || row.CacheAfterContextTokens != 9100 || row.CacheAfterCacheRead != 9000 {
 		t.Fatalf("cache after = %+v", row)
 	}
-	if row.WindowTokens != 0 || row.WindowEmergencyTokens != 160000 {
+	if row.WindowTokens != 200000 || row.WindowEmergencyTokens != 160000 {
 		t.Fatalf("anthropic window diagnostics = %d/%d", row.WindowTokens, row.WindowEmergencyTokens)
 	}
 
@@ -309,7 +309,7 @@ func TestPhase1ProxyResponsesWindowEmergencyDiagnostics(t *testing.T) {
 	if row.NewBlocks == 0 || row.PolicyReason != fold.PolicyWindowEmergency {
 		t.Fatalf("window emergency row = %+v", row)
 	}
-	if row.WindowTokens != 272000 || row.WindowEmergencyTokens != 244800 {
+	if row.WindowTokens != 258400 || row.WindowEmergencyTokens != 232560 {
 		t.Fatalf("window diagnostics = %d/%d", row.WindowTokens, row.WindowEmergencyTokens)
 	}
 	if !row.CacheBeforeAvailable || row.CacheBeforeContextTokens != 250000 || row.CacheBeforeCacheRead != 100000 {
@@ -404,7 +404,7 @@ func TestProxy200kPressureWithoutReportedWindow(t *testing.T) {
 		t.Fatal("sub-8192 backlog remained at 161k")
 	}
 	row := waitPhase1LedgerRows(t, s, key, 1)[0]
-	if row.WindowTokens != 0 || row.WindowEmergencyTokens != 160000 || row.PolicyReason != fold.PolicyWindowEmergency ||
+	if row.WindowTokens != 200000 || row.WindowEmergencyTokens != 160000 || row.PolicyReason != fold.PolicyWindowEmergency ||
 		row.NewBlocks != 1 || row.NewNetSavingsTokens <= 0 || row.NewNetSavingsTokens >= cfg.NetSavingsTokens {
 		t.Fatalf("window=%d threshold=%d policy=%s new=%d saved=%d", row.WindowTokens, row.WindowEmergencyTokens, row.PolicyReason, row.NewBlocks, row.NewNetSavingsTokens)
 	}

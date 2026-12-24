@@ -63,6 +63,8 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 	}
 	out.Estimated = conv.Estimated
 	out.Model = conv.Model
+	resolved := e.ResolveWindow(req, conv.Model)
+	out.Window, out.WindowSource = resolved.Tokens, resolved.Source
 	if out.Estimated <= 0 {
 		out.Estimated = EstimateByteTokens(req.Body)
 	}
@@ -77,6 +79,7 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 		return out, nil
 	}
 	out.CacheUnknown = req.Session.CacheUnknown
+	out.CacheState = req.Session.CacheState
 	hasCommits := req.Session.Commits != nil && req.Session.Commits.Len() > 0
 	batch := req.Session.Batch
 	if batch == nil {
@@ -230,7 +233,7 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 		}
 	}
 	profile := e.rebuildProfile(req.Body, conv, candidates, used)
-	window := e.effectiveWindow(req, conv.Model)
+	window := resolved.Tokens
 	budget, decision := DecidePolicy(e.cfg, PolicyInput{
 		Estimate:            estimate,
 		Current:             current,
@@ -416,17 +419,8 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 	return out, nil
 }
 
-// effectiveWindow resolves the window for this request: an explicit
-// client/transport value wins, then configured WindowTokens, then the
-// adapter's model table. Zero stays unknown even when policy uses a fallback.
 func (e *Engine) effectiveWindow(req Request, model string) int {
-	if req.WindowTokens > 0 {
-		return req.WindowTokens
-	}
-	if e.cfg.WindowTokens > 0 {
-		return e.cfg.WindowTokens
-	}
-	return e.adapter.Window(model)
+	return e.ResolveWindow(req, model).Tokens
 }
 
 // rebuildProfile builds the per-request block distribution used by the

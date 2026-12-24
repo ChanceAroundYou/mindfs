@@ -66,6 +66,8 @@ type Session struct {
 	// the conservative policy must not use idle/no-read rules. Explicit
 	// PostCompact cold opportunities still apply.
 	CacheUnknown bool
+	// CacheState carries the observed evidence separately from the legacy guard.
+	CacheState string
 	// ContextEpoch identifies the compaction/context generation. Batch state is
 	// reset whenever the epoch changes.
 	ContextEpoch int
@@ -112,9 +114,10 @@ type Request struct {
 	// says "tell me what you would do", not "do it".
 	Preview bool
 	// WindowTokens is the context window reported by the client or transport
-	// for this request. Zero means unknown; explicit configuration and the
-	// adapter's model table remain fallbacks.
+	// for this request. Zero means unknown.
 	WindowTokens int
+	// ContextWindowTokens is the last valid window in this session generation.
+	ContextWindowTokens int
 	// ContextID identifies the transport-level conversation when one token
 	// carries several conversations (Antigravity chat). It is echoed into the
 	// read-back URL so the endpoint can scope ownership to this conversation.

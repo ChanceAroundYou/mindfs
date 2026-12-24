@@ -46,6 +46,7 @@ type liveCompactState struct {
 	lastCacheCreation  int
 	lastCacheRead      int
 	expectCacheRebuild bool
+	lastCacheState     string
 	// batch is the per-session hot-cache accumulation state; it is shared by
 	// pointer with fold.Session and reset when compactionEpoch changes.
 	batch *fold.BatchState
