@@ -1,19 +1,125 @@
 package fold
 
 import (
+	"crypto/sha256"
 	"strings"
 	"unicode"
 )
 
-func logRepeated(text string, unique int) bool {
+func logRepeated(text string) bool {
+	rawLines := nonEmptyRawLines(text)
 	lines := nonEmptyNormalizedLines(text)
 	if len(lines) < 6 {
 		return false
 	}
-	if unique <= 2 {
+	seen := make(map[string]int)
+	structured := 0
+	repeats := 0
+	for index, line := range lines {
+		if logLineStructured(rawLines[index]) {
+			structured++
+		}
+		seen[line]++
+		if seen[line] >= 2 {
+			repeats++
+		}
+	}
+	if len(seen) <= 2 {
 		return true
 	}
-	return unique*100 <= len(lines)*25
+	return structured*2 >= len(lines) && repeats*2 >= len(lines) && len(seen)*100 <= len(lines)*40
+}
+
+func nonEmptyRawLines(text string) []string {
+	raw := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	out := make([]string, 0, len(raw))
+	for _, line := range raw {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}
+
+func logLineStructured(line string) bool {
+	if line == "" {
+		return false
+	}
+	if stripLeadingTimestamp(line) != line {
+		return true
+	}
+	lower := strings.ToLower(line)
+	for _, marker := range []string{"level=", "error:", "warn:", "info:", "debug:", "trace:", "status=", "path="} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return strings.Count(line, "=") >= 2 || strings.Count(line, ":") >= 2
+}
+
+// repeatedContentSections counts consecutive equal multi-line blocks in
+// otherwise unstructured text. A duplicate four-line window supplies a
+// candidate period; the candidate is then verified line by line. The repeated
+// run must cover at least half of the non-empty lines so a few coincidental
+// duplicates never make an unfamiliar document eligible.
+func repeatedContentSections(text string) int {
+	lines := nonEmptyRawLines(text)
+	if len(lines) < 8 {
+		return 0
+	}
+	type candidate struct {
+		start  int
+		period int
+	}
+	const window = 4
+	first := make(map[[32]byte]int)
+	seen := make(map[candidate]struct{})
+	for index := 0; index+window <= len(lines); index++ {
+		digest := firstForwardWindowDigest(lines[index : index+window])
+		start, ok := first[digest]
+		if !ok {
+			first[digest] = index
+			continue
+		}
+		period := index - start
+		if period < window || start+2*period > len(lines) {
+			continue
+		}
+		key := candidate{start: start, period: period}
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		runs := 1
+		for start+(runs+1)*period <= len(lines) &&
+			firstForwardLineRangeEqual(lines, start, start+runs*period, period) {
+			runs++
+		}
+		if runs >= 2 && runs*period*2 >= len(lines) {
+			return runs
+		}
+	}
+	return 0
+}
+
+func firstForwardWindowDigest(lines []string) [32]byte {
+	hasher := sha256.New()
+	for _, line := range lines {
+		_, _ = hasher.Write([]byte(line))
+		_, _ = hasher.Write([]byte{'\n'})
+	}
+	var out [32]byte
+	copy(out[:], hasher.Sum(nil))
+	return out
+}
+
+func firstForwardLineRangeEqual(lines []string, first, second, width int) bool {
+	for offset := 0; offset < width; offset++ {
+		if lines[first+offset] != lines[second+offset] {
+			return false
+		}
+	}
+	return true
 }
 
 func nonEmptyNormalizedLines(text string) []string {

@@ -1,6 +1,7 @@
 package fold
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -289,5 +290,138 @@ func TestFirstForwardAlreadyCompactedBodyIsNotFoldedAgain(t *testing.T) {
 	}
 	if second.FirstForward.Blocks != 0 || second.FirstForward.ArchiveAttempts != 0 {
 		t.Fatalf("second pass ledger = %+v", second.FirstForward)
+	}
+}
+
+func TestFirstForwardRepeatedContentArchivesAndRestores(t *testing.T) {
+	dir := t.TempDir()
+	section := firstForwardContentSection("repeated report", 220)
+	text := strings.Join([]string{section, section, section, section}, "\n\n")
+	adapter := &fakeAdapter{toolName: "Bash", inputSummary: `{"command":"cat report.txt"}`}
+	engine := newFirstForwardEngine(t, firstForwardTestConfig(), adapter, dir)
+	body := firstForwardBody(t, text)
+	session := newTestSession()
+	out, err := engine.Fold(Request{Body: body, Session: session, Now: time.Unix(900, 0), FoldAllowed: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.Folded || out.FirstForward == nil || out.FirstForward.Categories["repeated_content"] != 1 {
+		t.Fatalf("repeated content ledger=%+v verdict=%+v", out.FirstForward, out.Verdict)
+	}
+	if len(out.Body) >= len(body)/2 {
+		t.Fatalf("repeated content body %d bytes is not meaningfully smaller than %d", len(out.Body), len(body))
+	}
+	archivePath := filepath.Join(dir, archiveName(text))
+	stored, err := os.ReadFile(archivePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(stored) != text {
+		t.Fatalf("archive does not restore original repeated content")
+	}
+}
+
+func TestFirstForwardMidErrorAndProtectedInputsStayVerbatim(t *testing.T) {
+	repeat := firstForwardLogText(t, 220)
+	midError := repeat[:len(repeat)/2] + "\nerror: unique middle failure\n" + repeat[len(repeat)/2:]
+	cases := []struct {
+		name       string
+		text       string
+		tool       string
+		input      string
+		user       string
+		wantReason string
+	}{
+		{name: "middle error", text: midError, tool: "Bash", input: `{"command":"tail app.log"}`, wantReason: FirstForwardPreserveError},
+		{name: "unknown structure", text: firstForwardUnknownText(), tool: "Bash", input: `{"command":"cat report.txt"}`, wantReason: FirstForwardPreserveUnknown},
+		{name: "first read source", text: firstForwardLargeSource(), tool: "Read", input: `{"file_path":"/repo/sample.go"}`, wantReason: FirstForwardPreserveSource},
+		{name: "research", text: firstForwardLargeResearch(), tool: "Bash", input: `{"command":"cat run.csv"}`, wantReason: FirstForwardPreserveResearch},
+		{name: "proof", text: firstForwardLargeProof(), tool: "Bash", input: `{"command":"cat proof.tex"}`, wantReason: FirstForwardPreserveProof},
+		{name: "full request", text: firstForwardLogText(t, 220), tool: "Bash", input: `{"command":"tail app.log"}`, user: "请保留原文，不要精简。", wantReason: FirstForwardPreserveUser},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			adapter := &fakeAdapter{toolName: tc.tool, inputSummary: tc.input, lastUserText: tc.user}
+			engine := newFirstForwardEngine(t, firstForwardTestConfig(), adapter, dir)
+			body := firstForwardBody(t, tc.text)
+			out, err := engine.Fold(Request{Body: body, Session: newTestSession(), Now: time.Unix(901, 0), FoldAllowed: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			firstForwardKept := out.FirstForward == nil || out.FirstForward.Blocks == 0
+			if tc.wantReason == FirstForwardPreserveUnknown {
+				if !firstForwardKept || out.FirstForward.FallbackReasons[tc.wantReason] == 0 {
+					t.Fatalf("uncertain first-forward input changed: ledger=%+v", out.FirstForward)
+				}
+				return
+			}
+			if out.Folded || !firstForwardKept || out.FirstForward.FallbackReasons[tc.wantReason] == 0 {
+				t.Fatalf("input was not preserved for %s: verdict=%+v ledger=%+v", tc.wantReason, out.Verdict, out.FirstForward)
+			}
+			if string(out.Body) != string(body) {
+				t.Fatalf("preserved input changed")
+			}
+		})
+	}
+}
+
+func firstForwardLargeSource() string {
+	var builder strings.Builder
+	for i := 0; i < 100; i++ {
+		builder.WriteString("func sampleHandler() error { return nil }\n")
+	}
+	return builder.String()
+}
+
+func firstForwardUnknownText() string {
+	var builder strings.Builder
+	for i := 0; i < 160; i++ {
+		builder.WriteString("field description remains entirely free form prose item ")
+		builder.WriteString(strings.Repeat("z", i+1))
+		builder.WriteByte('\n')
+	}
+	return builder.String()
+}
+
+func firstForwardLargeResearch() string {
+	var builder strings.Builder
+	for i := 0; i < 300; i++ {
+		builder.WriteString("1,2.5000,3.1000,observation\n")
+	}
+	return builder.String()
+}
+
+func firstForwardLargeProof() string {
+	var builder strings.Builder
+	for i := 0; i < 220; i++ {
+		builder.WriteString("Theorem: sample result.\nProof: by induction.\n∎\n")
+	}
+	return builder.String()
+}
+
+func TestFirstForwardPrefixIsStableAndNotNested(t *testing.T) {
+	dir := t.TempDir()
+	adapter := &fakeAdapter{toolName: "Bash", inputSummary: `{"command":"tail app.log"}`}
+	engine := newFirstForwardEngine(t, firstForwardTestConfig(), adapter, dir)
+	body := firstForwardBody(t, firstForwardLogText(t, 180))
+	session := newTestSession()
+	first, err := engine.Fold(Request{Body: body, Session: session, Now: time.Unix(902, 0), FoldAllowed: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := engine.Fold(Request{Body: body, Session: session, Now: time.Unix(903, 0), FoldAllowed: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(first.Body, second.Body) || bytes.Count(second.Body, []byte(PointerMarker)) != 1 {
+		t.Fatalf("pointer changed or nested: first=%s second=%s", first.Body, second.Body)
+	}
+	already, err := engine.Fold(Request{Body: first.Body, Session: session, Now: time.Unix(904, 0), FoldAllowed: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if already.Folded || already.FirstForward.Blocks != 0 || !bytes.Equal(already.Body, first.Body) {
+		t.Fatalf("already folded pointer changed: %+v", already.FirstForward)
 	}
 }
