@@ -74,6 +74,13 @@ ON CONFLICT(wait_id) DO NOTHING`,
 		return false, fmt.Errorf("project wait: insert wait rows: %w", err)
 	}
 	if n == 0 {
+		existing, err := p.loadWait(ctx, tx, reg.WaitID)
+		if err != nil {
+			return false, err
+		}
+		if !existing.matchesRegistration(reg) {
+			return false, fmt.Errorf("%w: %s", ErrProjectWaitConflict, reg.WaitID)
+		}
 		return false, nil
 	}
 	for i, c := range reg.Conditions {
@@ -86,6 +93,24 @@ ON CONFLICT(wait_id) DO NOTHING`,
 		}
 	}
 	return true, nil
+}
+
+// 同号重登只能恢复同一份委托。暂停、游标和条件的已见版本随执行变化，
+// 重试不能把它们重置到初次登记时的值。
+func (w ProjectWait) matchesRegistration(r ProjectWaitRegistration) bool {
+	if w.RootID != r.RootID || w.ProjectID != r.ProjectID || w.SessionKey != r.SessionKey ||
+		w.TaskID != r.TaskID || w.OwnerRef != r.OwnerRef || w.RunID != r.RunID ||
+		w.Mode != r.Mode || string(w.Target) != string(r.Target) || len(w.Conditions) != len(r.Conditions) {
+		return false
+	}
+	for i, want := range r.Conditions {
+		c := w.Conditions[i]
+		if c.ConditionID != want.ConditionID || c.SourceKind != want.SourceKind ||
+			c.SourceID != want.SourceID || c.RunID != want.RunID || c.Expect != want.Expect {
+			return false
+		}
+	}
+	return true
 }
 
 func (p *ProjectWaitStore) GetWait(ctx context.Context, waitID string) (ProjectWait, error) {

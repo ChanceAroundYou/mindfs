@@ -3,6 +3,7 @@ package kanban
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -142,5 +143,33 @@ func lcWaitSetReplyBeforeRegister(t *testing.T) {
 	if len(wakeups) != 1 || wakeups[0].Status != ProjectWaitWakeupPending ||
 		wakeups[0].Outcome != ProjectWaitStatusSatisfied || wakeups[0].WaitID != wait.WaitID {
 		t.Fatalf("wakeups = %+v, want one pending satisfied reference", wakeups)
+	}
+}
+
+func TestLCWaitSetConflictingRegistration(t *testing.T) {
+	ctx := context.Background()
+	_, receiver := lcOpenMessagePair(t)
+	ws := receiver.WaitSet()
+	reg := lcWaitSetRegistration("same-id", "original")
+	lcWaitSetReplyProcessed(t, ctx, receiver, "original", "task-1")
+	if w, created, err := ws.RegisterWait(ctx, reg); err != nil || !created || w.Status != ProjectWaitStatusSatisfied {
+		t.Fatalf("initial wait: created=%v status=%s err=%v", created, w.Status, err)
+	}
+	if w, created, err := ws.RegisterWait(ctx, reg); err != nil || created || w.Status != ProjectWaitStatusSatisfied {
+		t.Fatalf("repeat after progress: created=%v status=%s err=%v", created, w.Status, err)
+	}
+	for _, change := range []func(*ProjectWaitRegistration){
+		func(r *ProjectWaitRegistration) { r.ProjectID = "other" },
+		func(r *ProjectWaitRegistration) { r.OwnerRef = "other" },
+		func(r *ProjectWaitRegistration) { r.RunID = "other" },
+		func(r *ProjectWaitRegistration) { r.Target = lcWaitSetTarget("other") },
+		func(r *ProjectWaitRegistration) { r.Conditions[0].SourceID = "other" },
+	} {
+		other := lcWaitSetRegistration("same-id", "original")
+		change(&other)
+		w, created, err := ws.RegisterWait(ctx, other)
+		if !errors.Is(err, ErrProjectWaitConflict) || created || w.WaitID != "" {
+			t.Fatalf("conflicting request returned wait=%q created=%v err=%v", w.WaitID, created, err)
+		}
 	}
 }

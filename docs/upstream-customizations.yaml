@@ -25462,7 +25462,7 @@ groups:
       - server/internal/kanban/project_inbox_queue_test.go
       - server/internal/kanban/project_inbox_terminal_test.go
       - server/internal/kanban/project_delivery_test.go
-      # G-WTQ：Project Router 4a 持久等待、回执恢复、跨重启累计、暂停/短等/取消与唤醒生命周期回归。
+      # G-WTQ：Project Router 4a 持久等待、同号登记冲突、回执恢复、跨重启累计、暂停/短等/取消与唤醒生命周期回归。
       - server/internal/kanban/wait_set_test.go
       - server/internal/kanban/wait_set_sources_test.go
       - server/internal/kanban/wait_set_modes_test.go
