@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/api/usecase"
+	"mindfs/server/internal/kanban"
 	"mindfs/server/internal/session"
 )
 
@@ -28,9 +29,11 @@ func (h *HTTPHandler) maxSessionMessageHopDepth() int {
 
 func (h *HTTPHandler) handleSessionUserMessage(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		RootID  string                  `json:"root_id"`
-		Message string                  `json:"message"`
-		Sender  *session.ExchangeSender `json:"sender"`
+		RootID           string                  `json:"root_id"`
+		Message          string                  `json:"message"`
+		RequestID        string                  `json:"request_id"`
+		InterventionKind string                  `json:"intervention_kind"`
+		Sender           *session.ExchangeSender `json:"sender"`
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20))
 	decoder.DisallowUnknownFields()
@@ -88,6 +91,41 @@ func (h *HTTPHandler) handleSessionUserMessage(w http.ResponseWriter, r *http.Re
 		respondError(w, http.StatusBadRequest, errInvalidRequest("message required"))
 		return
 	}
+	requestID := strings.TrimSpace(input.RequestID)
+	if requestID == "" {
+		requestID = "cli-" + time.Now().UTC().Format("20060102150405.000000000")
+	}
+	var outcome directInterventionOutcome
+	if input.Sender == nil {
+		var apiErr *directInterventionAPIError
+		outcome, apiErr = applySessionDirectIntervention(r.Context(), h.AppContext, directInterventionAPIInput{
+			RootID: input.RootID, SessionKey: key, Content: content,
+			Source: kanban.DirectInterventionSourceHTTP, Kind: input.InterventionKind,
+			RequestID: requestID, At: time.Now().UTC(),
+		})
+		if apiErr != nil {
+			respondJSON(w, apiErr.Status, map[string]any{"error": apiErr.Message, "code": apiErr.Code})
+			return
+		}
+		if outcome.Managed && outcome.StopHandled {
+			payload := map[string]any{
+				"root_id": input.RootID, "session_key": key, "request_id": requestID,
+				"turn_seq": 0, "queued": false, "stopped": true, "hop_depth": 0,
+			}
+			addDirectInterventionFields(payload, outcome)
+			respondJSON(w, http.StatusAccepted, payload)
+			return
+		}
+		if outcome.Managed && !outcome.RecordCreated {
+			payload := map[string]any{
+				"root_id": input.RootID, "session_key": key, "request_id": requestID,
+				"turn_seq": 0, "queued": false, "stopped": false, "hop_depth": 0,
+			}
+			addDirectInterventionFields(payload, outcome)
+			respondJSON(w, http.StatusAccepted, payload)
+			return
+		}
+	}
 	if planRequested && !current.PlanMode {
 		manager, err := h.AppContext.GetSessionManager(input.RootID)
 		if err == nil {
@@ -102,8 +140,7 @@ func (h *HTTPHandler) handleSessionUserMessage(w http.ResponseWriter, r *http.Re
 		ws.broadcastSessionMetaUpdated(input.RootID, current)
 	}
 	now := time.Now().UTC()
-	requestID := "cli-" + now.Format("20060102150405.000000000")
-	queued := ws.submitSessionMessage(sessionMessageJob{
+	job := sessionMessageJob{
 		RootID: input.RootID, Key: key, RequestID: requestID,
 		RuntimeRootPath: sessionRuntimeRootPath(current),
 		SessionType:     current.Type, SessionName: current.Name,
@@ -115,24 +152,35 @@ func (h *HTTPHandler) handleSessionUserMessage(w http.ResponseWriter, r *http.Re
 			FastService: session.InferFastServiceFromSession(current), PlanMode: current.PlanMode,
 			Content: content, Timestamp: now, Sender: input.Sender,
 		},
-	})
+	}
+	if outcome.Managed && outcome.Record != nil {
+		job.DirectInterventionKind = outcome.Record.Kind
+	}
+	// The turn is dispatched asynchronously, so this is the next exchange seq
+	// it will most likely land on (max existing + 1), not a confirmed value.
+	// Compute it before submit: the worker mutates the manager's session pointer.
+	nextTurnSeq := 1
+	for _, exchange := range current.Exchanges {
+		if exchange.Seq >= nextTurnSeq {
+			nextTurnSeq = exchange.Seq + 1
+		}
+	}
+	queued := ws.submitSessionMessage(job)
 	hopDepth := 0
 	if input.Sender != nil {
 		hopDepth = input.Sender.HopDepth
 	}
 	turnSeq := 0
 	if !queued {
-		// The turn is dispatched asynchronously, so this is the next exchange seq
-		// it will most likely land on (max existing + 1), not a confirmed value.
-		for _, exchange := range current.Exchanges {
-			if exchange.Seq > turnSeq {
-				turnSeq = exchange.Seq
-			}
-		}
-		turnSeq++
+		turnSeq = nextTurnSeq
 	}
-	respondJSON(w, http.StatusAccepted, map[string]any{
+	payload := map[string]any{
 		"root_id": input.RootID, "session_key": key, "request_id": requestID,
 		"turn_seq": turnSeq, "queued": queued, "hop_depth": hopDepth,
-	})
+	}
+	if outcome.Managed {
+		payload["stopped"] = false
+		addDirectInterventionFields(payload, outcome)
+	}
+	respondJSON(w, http.StatusAccepted, payload)
 }

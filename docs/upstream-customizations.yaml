@@ -25398,6 +25398,14 @@ groups:
       - server/internal/kanban/project_interrupt_schema.go
       - server/internal/kanban/project_instruction.go
       - server/internal/kanban/project_instruction_schema.go
+      # G-WTQ：Project Router 3d 用户直接干预、本地 fence、断线补送与控制路径停止。
+      - server/internal/kanban/project_intervention.go
+      - server/internal/kanban/project_intervention_notify.go
+      - server/internal/kanban/project_intervention_control.go
+      - server/internal/kanban/project_intervention_schema.go
+      - server/internal/api/direct_intervention.go
+      - server/internal/api/http_session_message.go
+      - server/internal/api/ws_session_message.go
     tests:
       # 隔离后端不能继承托管会话身份、用户目录和上游凭据。
       - e2e/test_lifecycle_isolation.py
@@ -25508,6 +25516,11 @@ groups:
       - server/internal/agent/acp/worker_boundary_test.go
       # G-WTQ：Project Router 3b 指令顺序、旧指令去重与打断竞争回归。
       - server/internal/kanban/project_interrupt_test.go
+      # G-WTQ：Project Router 3d 直接干预、断线补送、纯咨询与停止控制路径回归。
+      - server/internal/kanban/project_intervention_test.go
+      - server/internal/kanban/project_intervention_stop_test.go
+      - server/internal/api/direct_intervention_test.go
+      - server/internal/api/direct_intervention_test_helpers_test.go
     anchors:
       - 'server/app/server.go:api.TrackLifecycleConnections(server)'
       - 'server/internal/api/lifecycle_primary.go:func (h *HTTPHandler) handleLifecycleRecheck('
@@ -25722,6 +25735,20 @@ groups:
       - 'server/internal/kanban/lifecycle_delivery_baseline_test.go:const wantInterrupts = 0'
       - 'server/internal/kanban/lifecycle_delivery_baseline_test.go:expected one recovery turn with the new constraint and prior context'
       - 'server/internal/kanban/project_interrupt_test.go:func TestLCInterruptRaceReplayInFlight('
+      # G-WTQ：Project Router 3d 直接干预账本、本地 fence、Router 通知补送与停止控制锚点。
+      - 'server/internal/kanban/project_intervention.go:func (s *ProjectInterventionStore) Record('
+      - 'server/internal/kanban/project_intervention.go:func (s *ProjectInterventionStore) CheckAction('
+      - 'server/internal/kanban/project_intervention_notify.go:func (s *ProjectInterventionStore) FlushRouterNotifications('
+      - 'server/internal/kanban/project_intervention_control.go:func (s *Service) StopDirectIntervention('
+      - 'server/internal/kanban/project_intervention_control.go:func (s *Service) ResolveDirectInterventionTarget('
+      - 'server/internal/api/direct_intervention.go:func applySessionDirectIntervention('
+      - 'server/internal/api/direct_intervention.go:func (h *WSHandler) applyWSDirectIntervention('
+      - 'server/internal/api/http_session_message.go:applySessionDirectIntervention(r.Context(), h.AppContext, directInterventionAPIInput{'
+      - 'server/internal/api/ws_session_message.go:h.applyWSDirectIntervention(ctx, conn, clientID, req, rootID, key, content, requestID, interventionKind, userTimestamp)'
+      - 'server/internal/api/ws_session_message.go:if !isConsultationInterventionJob(job) && h.AppContext != nil && h.AppContext.Kanban != nil {'
+      - 'server/internal/kanban/project_intervention_test.go:func TestLCDirectIntervention(t *testing.T) {'
+      - 'server/internal/kanban/project_intervention_stop_test.go:func TestLCDirectInterventionStopControlPath(t *testing.T) {'
+      - 'server/internal/api/direct_intervention_test.go:func TestLCDirectIntervention(t *testing.T) {'
   - id: G-WTR
     title: 会话执行所有权、完成提交与跨节点对账
     kind: feature

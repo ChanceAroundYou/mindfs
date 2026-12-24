@@ -35,6 +35,8 @@ type sessionMessageJob struct {
 	ReuseUserTurn *usecase.UserTurnIdentity
 	// Sender 是跨节点 agent 互聊的来源信封（CUSTOM(M2)）；人类 UI 为 nil。
 	Sender *session.ExchangeSender
+	// DirectInterventionKind 非空表示受管会话的人类直接干预；consultation 不改委托。
+	DirectInterventionKind string
 }
 
 func (h *WSHandler) handleSessionMessage(ctx context.Context, conn *websocket.Conn, clientID string, req WSRequest) {
@@ -54,6 +56,8 @@ func (h *WSHandler) handleSessionMessage(ctx context.Context, conn *websocket.Co
 	effort := getString(req.Payload, "effort")
 	fastService := normalizeFastServiceValue(getString(req.Payload, "fast_service"))
 	shell := getString(req.Payload, "shell")
+	interventionKind := getString(req.Payload, "intervention_kind")
+	jobInterventionKind := ""
 	terminalCols := getInt(req.Payload, "terminal_cols")
 	createWorktree := getBool(req.Payload, "create_worktree")
 	worktreeBranchMode := getString(req.Payload, "worktree_branch_mode")
@@ -162,6 +166,11 @@ func (h *WSHandler) handleSessionMessage(ctx context.Context, conn *websocket.Co
 		sessionName = current.Name
 		planMode = current.PlanMode
 		runtimeRootPath = sessionRuntimeRootPath(current)
+		kind, halt := h.applyWSDirectIntervention(ctx, conn, clientID, req, rootID, key, content, requestID, interventionKind, userTimestamp)
+		if halt {
+			return
+		}
+		jobInterventionKind = kind
 		if planRequested && !current.PlanMode {
 			if manager, managerErr := h.AppContext.GetSessionManager(rootID); managerErr == nil {
 				if updateErr := manager.UpdatePlanMode(ctx, current, true); updateErr != nil {
@@ -219,7 +228,8 @@ func (h *WSHandler) handleSessionMessage(ctx context.Context, conn *websocket.Co
 		// 发送方需要它把本地乐观条目（无 seq）收敛为已持久化条目，否则该条目会
 		// 以「瞬时项」身份与窗口取回的同一条消息重复渲染。客户端按 role+content
 		// 合并，收到自己的回显是幂等的。
-		ExcludeClientID: "",
+		ExcludeClientID:        "",
+		DirectInterventionKind: jobInterventionKind,
 	}
 	h.submitSessionMessage(job)
 }
@@ -391,7 +401,7 @@ func (h *WSHandler) runSessionMessage(job sessionMessageJob) {
 			}
 			// W4-2：这一轮是用户在任务绑定的会话里自己推的。任务头 waiting_user →
 			// running，回合结算时再放回 waiting_user 并带 out_of_band=true。
-			if h.AppContext != nil && h.AppContext.Kanban != nil {
+			if !isConsultationInterventionJob(job) && h.AppContext != nil && h.AppContext.Kanban != nil {
 				h.AppContext.Kanban.BeginOutOfBandSessionTurn(msgCtx, rootID, key)
 			}
 			if job.OverflowResume {
