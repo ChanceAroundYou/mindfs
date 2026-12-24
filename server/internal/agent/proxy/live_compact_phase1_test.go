@@ -166,7 +166,7 @@ func TestPhase1ProxyMessagesAccumulationIntervalAndLedger(t *testing.T) {
 	if !row.CacheAfterAvailable || row.CacheAfterContextTokens != 9100 || row.CacheAfterCacheRead != 9000 {
 		t.Fatalf("cache after = %+v", row)
 	}
-	if row.WindowTokens != 0 || row.WindowEmergencyTokens != 0 {
+	if row.WindowTokens != 0 || row.WindowEmergencyTokens != 160000 {
 		t.Fatalf("anthropic window diagnostics = %d/%d", row.WindowTokens, row.WindowEmergencyTokens)
 	}
 
@@ -380,5 +380,32 @@ func TestPhase1ProxySessionAndEpochIsolation(t *testing.T) {
 	}
 	if rows := s.SessionFoldUsage(otherSession); len(rows) != 0 {
 		t.Fatalf("deferred other session wrote %d rows", len(rows))
+	}
+}
+
+// The first response calibrates the request without advertising a window.
+// A small backlog must drain before a typical 200k harness compacts.
+func TestProxy200kPressureWithoutReportedWindow(t *testing.T) {
+	cfg := foldTestConfig(t.TempDir())
+	cfg.RailTokens = 100000
+	cfg.NetSavingsTokens = 8192
+	cfg.KeepRounds = 3
+	cfg.LargeBlockTokens = 32000
+	cfg.MinBodyBytes = 1
+	s, token, key, upstream := startPhase1Messages(t, cfg, func(int) string { return phase1MessagesStream(4000, 0, 157000) })
+	body := distinctFoldBody(t, 4, 16000)
+	postPhase1Messages(t, s, token, body)
+	waitPhase1CacheKnown(t, s, token)
+	if !bytes.Equal(upstream.last(), body) {
+		t.Fatal("uncalibrated request was modified")
+	}
+	postPhase1Messages(t, s, token, body)
+	if len(upstream.last()) >= len(body) {
+		t.Fatal("sub-8192 backlog remained at 161k")
+	}
+	row := waitPhase1LedgerRows(t, s, key, 1)[0]
+	if row.WindowTokens != 0 || row.WindowEmergencyTokens != 160000 || row.PolicyReason != fold.PolicyWindowEmergency ||
+		row.NewBlocks != 1 || row.NewNetSavingsTokens <= 0 || row.NewNetSavingsTokens >= cfg.NetSavingsTokens {
+		t.Fatalf("window=%d threshold=%d policy=%s new=%d saved=%d", row.WindowTokens, row.WindowEmergencyTokens, row.PolicyReason, row.NewBlocks, row.NewNetSavingsTokens)
 	}
 }

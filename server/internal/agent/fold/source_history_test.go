@@ -70,9 +70,9 @@ func TestSourceAgesIntoHistoricalBatch(t *testing.T) {
 // eligible after the last three closed rounds. The prefix is static. The
 // simulated cache hit rate and request sizes are inputs, not measurements.
 func TestSourceHistoryReplay(t *testing.T) {
-	type metrics struct{ peak, final, first150, commits, rebuilt, saved int }
+	type metrics struct{ peak, final, first160, commits, rebuilt, saved int }
 	run := func(pin bool, hit int) metrics {
-		cfg := Config{Mode: ModeOn, RailTokens: 100000, KeepRounds: 3, KeepTailTokens: 20000, LargeBlockTokens: 32000}.Normalized()
+		cfg := Config{Mode: ModeOn, WindowTokens: 200000, RailTokens: 100000, KeepRounds: 3, KeepTailTokens: 20000, LargeBlockTokens: 32000}.Normalized()
 		adapter := &fakeAdapter{blocks: true}
 		engine := newFirstForwardEngine(t, cfg, adapter, t.TempDir())
 		session := phase1Session()
@@ -109,8 +109,8 @@ func TestSourceHistoryReplay(t *testing.T) {
 			session.LastCacheRead = session.LastContext * hit / 100
 			m.final = session.LastContext
 			m.peak = max(m.peak, m.final)
-			if m.final >= 150000 && m.first150 == 0 {
-				m.first150 = i + 1
+			if m.final >= 160000 && m.first160 == 0 {
+				m.first160 = i + 1
 			}
 			if out.NewBlocks > 0 {
 				m.commits++
@@ -126,8 +126,57 @@ func TestSourceHistoryReplay(t *testing.T) {
 	for _, hit := range []int{95, 98} {
 		before, after := run(true, hit), run(false, hit)
 		t.Logf("hit=%d pinned=%+v aged=%+v", hit, before, after)
-		if before.first150 == 0 || after.first150 != 0 || after.peak >= before.peak || after.final >= before.final || after.commits == 0 || after.saved <= after.rebuilt {
+		if before.first160 == 0 || after.first160 != 0 || after.peak >= before.peak || after.final >= before.final || after.commits == 0 || after.saved <= after.rebuilt {
 			t.Fatal("source aging did not reduce pressure")
 		}
+	}
+}
+
+// Exercise the pressure branch itself. The large pinned prefix and all
+// small replies are identical on the wire in both cases. Only one source
+// read is eligible, too small to reach the ordinary 8192-token minimum.
+func Test200kPressureReplay(t *testing.T) {
+	cfg := Config{Mode: ModeOn, WindowTokens: 200000}.Normalized()
+	a := &fakeAdapter{blocks: true, lastUserText: "保留全文"}
+	engine := newFirstForwardEngine(t, cfg, a, t.TempDir())
+	session := phase1Session()
+	items := []string{strings.Repeat("p", 620000)}
+	now := time.Unix(1700000000, 0)
+	var lastRaw, commits, firstRaw167, firstFolded167, final, drained int
+	for i := 0; i <= 50; i++ {
+		if i == 1 {
+			a.lastUserText = ""
+			items = append(items, strings.Repeat("func handleRequest() { return }\n", 480))
+		} else if i > 1 {
+			items = append(items, strings.Repeat("x", 800))
+		}
+		body := phase1Body(items...)
+		now = now.Add(time.Second)
+		out, err := engine.Fold(Request{Body: body, Session: session, Now: now, FoldAllowed: true, LastEstimate: lastRaw, LastActual: session.LastContext, LastForwardEst: session.LastContext})
+		if err != nil {
+			t.Fatal(err)
+		}
+		lastRaw = EstimateByteTokens(body)
+		final = EstimateByteTokens(out.Body)
+		session.LastUsageAt = now
+		session.LastContext = final
+		session.LastCacheRead = final * 98 / 100
+		if lastRaw >= 167000 && firstRaw167 == 0 {
+			firstRaw167 = i
+		}
+		if final >= 167000 && firstFolded167 == 0 {
+			firstFolded167 = i
+		}
+		if out.NewBlocks > 0 {
+			commits++
+			drained = out.NewNetTokens
+			if out.PolicyReason != PolicyWindowEmergency || out.Projected < 160000 || final >= 160000 || drained <= 0 || drained >= 8192 {
+				t.Fatalf("step=%d policy=%s projected=%d final=%d drained=%d", i, out.PolicyReason, out.Projected, final, drained)
+			}
+		}
+	}
+	t.Logf("raw=%d forwarded=%d first raw >=167k at step=%d commits=%d saved=%d", lastRaw, final, firstRaw167, commits, drained)
+	if firstRaw167 == 0 || firstFolded167 != 0 || commits != 1 {
+		t.Fatalf("first raw=%d first forwarded=%d commits=%d", firstRaw167, firstFolded167, commits)
 	}
 }

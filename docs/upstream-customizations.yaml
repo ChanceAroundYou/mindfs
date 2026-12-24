@@ -25376,8 +25376,8 @@ groups:
   - id: G-WTS
     title: Live Compact 第一期：热缓存按净节省累积与批量提交、冷/未知保守择时与账本诊断
     kind: feature
-    symptom: "热缓存会话过去在普通 rail 内遇到任意小折叠就立即改写前缀，容易伴随缓存重建；本期把待提交候选按扣除指针卡成本后的净节省累积，并要求与上次提交保持间隔，超大小块与已知窗口紧急压力仍可立即折叠。账本/日志可观察新折与粘性净节省、候选积压、延迟原因、最早修改位置及改写前后缓存状态。"
-    why: "这是 MindFS Live Compact 的第二期演进基础，必须保留：① 热缓存小重写会破坏既有前缀缓存，扣净节省与请求间隔可降低新折叠频率与小事件占比；② 已提交 sticky 指针必须继续复用，冷缓存仍保守但不能把一次折叠后的预期未命中误判为新的冷缓存；③ 未知缓存/缺失 usage 保守处理，超大小块与已知窗口 90% 紧急压力保留绕行以免饥饿；④ 账本与日志只增字段，既有诊断与禁用/观察模式语义不变。合上游若丢失，热缓存又会退化为逐请求小折叠且失去第一期可观测口径。"
+    symptom: "热缓存会话过去在普通 rail 内遇到任意小折叠就立即改写前缀，容易伴随缓存重建；本期把待提交候选按扣除指针卡成本后的净节省累积，并要求与上次提交保持间隔，超大块和窗口压力下仍可立即折叠。账本/日志可观察新折与粘性净节省、候选积压、延迟原因、最早修改位置及改写前后缓存状态。"
+    why: "这是 MindFS Live Compact 的第二期演进基础，必须保留：① 热缓存小重写会破坏既有前缀缓存，扣净节省与请求间隔可降低新折叠频率与小事件占比；② 已提交 sticky 指针必须继续复用，冷缓存仍保守但不能把一次折叠后的预期未命中误判为新的冷缓存；③ 未知缓存/缺失 usage 保守处理，超大块和窗口压力可绕过普通批量限制。200k 窗口在预计 160k 时提前折叠历史工具结果，为响应和 harness 原生压缩留出余量。窗口缺失时仅在具备用量校准对的情况下采用这一目标，账本仍保留窗口未知。其他已知窗口沿用 90% 保护线。该机制不发送 /compact；④ 账本与日志只增字段，既有诊断与禁用/观察模式语义不变。合上游若丢失，热缓存又会退化为逐请求小折叠且失去第一期可观测口径。"
     files:
       - cli/cmd/mindfs.go
       - cli/cmd/startup.go
@@ -25414,11 +25414,16 @@ groups:
       - docs/upstream-customizations.yaml
     tests:
       - server/internal/agent/fold/policy_test.go
+      - server/internal/agent/fold/source_history_test.go
       - server/internal/agent/fold/phase1_engine_test.go
       - server/internal/agent/fold/offline_compare_test.go
       - server/internal/agent/proxy/live_compact_phase1_test.go
       - server/internal/agent/proxy/live_compact_testhelpers_test.go
     anchors:
+      - 'server/internal/agent/fold/policy.go:func pressureThreshold(in PolicyInput) int {'
+      - 'server/internal/agent/fold/policy_test.go:func TestPolicy200kPressure('
+      - 'server/internal/agent/fold/source_history_test.go:func Test200kPressureReplay('
+      - 'server/internal/agent/proxy/live_compact_phase1_test.go:func TestProxy200kPressureWithoutReportedWindow('
       - 'server/internal/agent/fold/policy.go:func DecidePolicy(cfg Config, in PolicyInput) (Budget, Decision) {'
       - 'server/internal/agent/fold/policy.go:func (b *BatchState) ReplacePending(active map[PointerCacheKey]int) (net, count int) {'
       - 'server/internal/agent/fold/engine_render.go:func (e *Engine) probeNet(body []byte, candidate Candidate) (int, bool) {'

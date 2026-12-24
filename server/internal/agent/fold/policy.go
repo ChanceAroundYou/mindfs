@@ -5,8 +5,11 @@ package fold
 const (
 	DefaultNetSavingsTokens = 8192
 	DefaultBatchInterval    = 10
-	// WindowEmergencyPercent is the fraction of a known adapter window at which
-	// context pressure bypasses the hot batch threshold and interval.
+	// On a 200k window the harness may already summarize around 167k.
+	// Leave 40k for its reserve and the next response or large tool call.
+	primaryWindowTokens  = 200000
+	primaryWindowReserve = 40000
+	// Other reported window sizes keep their existing emergency ratio.
 	WindowEmergencyPercent = 90
 	// PolicyHysteresisPercent keeps a rail trigger latched after projected
 	// context crosses it, and holds a falling fallback target, until the
@@ -133,6 +136,20 @@ type PolicyInput struct {
 	PreviousFallback    int
 }
 
+// pressureThreshold only changes when historical tool outputs can be
+// folded. It never schedules a session summary. A missing window can use
+// the 200k working budget with calibrated usage, but the ledger must still
+// report that the real window was unknown.
+func pressureThreshold(in PolicyInput) int {
+	if in.Window == primaryWindowTokens || (in.Window == 0 && in.Estimate.Actual > 0 && in.Estimate.ForwardEst > 0) {
+		return primaryWindowTokens - primaryWindowReserve
+	}
+	if in.Window > 0 {
+		return in.Window * WindowEmergencyPercent / 100
+	}
+	return 0
+}
+
 // DecidePolicy applies the Phase 1 policy.
 //
 // The ordinary rail stays at RailTokens. Above it, hot-cache new folds wait
@@ -140,7 +157,7 @@ type PolicyInput struct {
 // NetSavingsTokens and at least BatchInterval requests have elapsed since the
 // previous new commit (the first commit in an epoch does not wait). A cold
 // cache lowers the trigger to ColdRailTokens but stays on the same net and
-// interval rail; only a large block or a known-window emergency bypasses the
+// interval rail; only a large block or window pressure bypasses the
 // batch limits. The fallback target recorded for hysteresis is the existing
 // protected tail (KeepTailTokens), which bounds how far a fold event drains.
 func DecidePolicy(cfg Config, in PolicyInput) (Budget, Decision) {
@@ -152,10 +169,7 @@ func DecidePolicy(cfg Config, in PolicyInput) (Budget, Decision) {
 	if interval <= 0 {
 		interval = DefaultBatchInterval
 	}
-	windowEmergency := 0
-	if in.Window > 0 {
-		windowEmergency = in.Window * WindowEmergencyPercent / 100
-	}
+	windowEmergency := pressureThreshold(in)
 	decision := Decision{
 		Est:                  in.Estimate.Est,
 		Growth:               in.Estimate.Growth,

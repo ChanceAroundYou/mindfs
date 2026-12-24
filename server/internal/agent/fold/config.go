@@ -128,7 +128,7 @@ type Config struct {
 	NetSavingsTokens int
 	// BatchInterval is the minimum number of requests since the last new fold
 	// commit before another ordinary hot-cache batch may commit. Zero means the
-	// default (10). Large blocks and known-window emergency pressure bypass
+	// default (10). Large blocks and window pressure bypass
 	// this interval; a cold cache lowers the trigger rail but stays on it.
 	BatchInterval int
 	// WindowTokens is an explicit context window for this configuration. Zero

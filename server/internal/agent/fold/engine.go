@@ -418,7 +418,7 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 
 // effectiveWindow resolves the window for this request: an explicit
 // client/transport value wins, then configured WindowTokens, then the
-// adapter's model table. Zero stays unknown and never triggers an emergency.
+// adapter's model table. Zero stays unknown even when policy uses a fallback.
 func (e *Engine) effectiveWindow(req Request, model string) int {
 	if req.WindowTokens > 0 {
 		return req.WindowTokens
