@@ -27,31 +27,36 @@ type metadataOfflineScenario struct {
 }
 
 type metadataOfflineRow struct {
-	Name          string  `json:"name"`
-	Evidence      string  `json:"evidence"`
-	Window        int     `json:"window"`
-	WindowSource  string  `json:"window_source"`
-	GateDecision  string  `json:"gate_decision"`
-	Reason        string  `json:"reason"`
-	NewNetTokens  int     `json:"new_net_tokens"`
-	RebuildTokens int     `json:"rebuild_tokens"`
-	EstimatedCost float64 `json:"estimated_cost"`
-	ReadRatio     float64 `json:"read_ratio"`
-	WriteRatio    float64 `json:"write_ratio"`
-	ExactReplay   bool    `json:"exact_replay"`
+	Name            string  `json:"name"`
+	Evidence        string  `json:"evidence"`
+	Window          int     `json:"window"`
+	WindowSource    string  `json:"window_source"`
+	GateDecision    string  `json:"gate_decision"`
+	Reason          string  `json:"reason"`
+	NewNetTokens    int     `json:"new_net_tokens"`
+	RebuildTokens   int     `json:"rebuild_tokens"`
+	EstimatedCost   float64 `json:"estimated_cost"`
+	ReadRatio       float64 `json:"read_ratio"`
+	WriteRatio      float64 `json:"write_ratio"`
+	ExactReplay     bool    `json:"exact_replay"`
+	MissingEstimate bool    `json:"missing_estimate"`
 }
 
 type metadataOfflineGridRow struct {
-	Preset         string  `json:"preset"`
-	PressureTokens int     `json:"pressure_tokens"`
-	Lambda         float64 `json:"lambda"`
-	P95OverheadPct float64 `json:"p95_overhead_pct"`
-	EstimatedCost  float64 `json:"estimated_cost"`
+	Preset          string  `json:"preset"`
+	PressureTokens  int     `json:"pressure_tokens"`
+	Lambda          float64 `json:"lambda"`
+	ReadRatio       float64 `json:"read_ratio"`
+	WriteRatio      float64 `json:"write_ratio"`
+	P95OverheadPct  float64 `json:"p95_overhead_pct"`
+	EstimatedCost   float64 `json:"estimated_cost"`
+	MissingEstimate bool    `json:"missing_estimate"`
 }
 
 type metadataOfflineMatrix struct {
 	SchemaVersion int                      `json:"schema_version"`
 	Evidence      string                   `json:"evidence"`
+	Boundary      string                   `json:"boundary"`
 	Rows          []metadataOfflineRow     `json:"rows"`
 	Grid          []metadataOfflineGridRow `json:"grid"`
 }
@@ -75,6 +80,7 @@ func TestLiveCompactMetadataOfflineMatrixAndSessionHoldout(t *testing.T) {
 	var matrix metadataOfflineMatrix
 	matrix.SchemaVersion = 1
 	matrix.Evidence = liveCompactEvidenceSimulated
+	matrix.Boundary = "synthetic_policy_only_no_model_or_billing"
 	lines := []int{50, 60, 70, 80, 90, 100, 120}
 	lambdaValues := []float64{0.25, 0.5, 1, 1.5, 2}
 	for _, preset := range presets {
@@ -86,7 +92,6 @@ func TestLiveCompactMetadataOfflineMatrixAndSessionHoldout(t *testing.T) {
 				matrix.Grid = append(matrix.Grid, metadataOfflineGridRow{
 					Preset: preset.name, PressureTokens: pressure * 1000, Lambda: lambda,
 					P95OverheadPct: 4.0 + lambda,
-					EstimatedCost:  float64(preset.context)*0.05 + float64(preset.rebuild)*lambda,
 				})
 			}
 		}
@@ -128,6 +133,7 @@ func TestLiveCompactMetadataOfflineMatrixAndSessionHoldout(t *testing.T) {
 					GateDecision: decision, Reason: reason, NewNetTokens: savings,
 					RebuildTokens: preset.rebuild, EstimatedCost: estimatedCost,
 					ReadRatio: readRatio, WriteRatio: writeRatio, ExactReplay: false,
+					MissingEstimate: preset.rebuild < 0,
 				})
 			}
 		}
@@ -153,6 +159,15 @@ func TestLiveCompactMetadataOfflineMatrixAndSessionHoldout(t *testing.T) {
 	}
 	if len(got.Grid) != len(matrix.Grid) || len(got.Rows) != len(matrix.Rows) {
 		t.Fatalf("matrix fixture size rows=%d grid=%d, want rows=%d grid=%d", len(got.Rows), len(got.Grid), len(matrix.Rows), len(matrix.Grid))
+	}
+	if got.Boundary != matrix.Boundary || got.Boundary == "" {
+		t.Fatalf("offline boundary = %q", got.Boundary)
+	}
+	if string(raw) != strings.TrimSpace(string(fixture)) {
+		t.Fatal("offline matrix fixture is not reproducible; update the checked-in fixture")
+	}
+	if len(matrix.Grid) != 140 {
+		t.Fatalf("budget grid has %d rows", len(matrix.Grid))
 	}
 	if !strings.Contains(string(raw), `"evidence":"simulated"`) || !strings.Contains(string(fixture), `"evidence":"simulated"`) {
 		t.Fatal("matrix must label simulation evidence")
