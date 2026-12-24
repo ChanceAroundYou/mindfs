@@ -4741,19 +4741,26 @@ groups:
   - id: G-GM
     title: Git view diff and history read model split
     kind: arch
-    symptom: "Diff, commit history, related-file diff/stats and their parsers share a large gitview file with the status/branch/worktree/action handlers, coupling read-model changes to repository mutation paths."
-    why: "The read-only diff/history implementation belongs together so history and related-file behavior can be reviewed independently from status and worktree actions."
-    boundary: "ReadDiff through ReadRelatedFileStats and repoContext.commitExists through parseHistoryItems move unchanged to gitview_history.go (653 lines); path mapping, history ordering, commit/diff selection and result shapes are unchanged. Parent gitview.go is 933 lines."
+    symptom: "历史与差异读取曾和仓库写操作耦合。未设置上游的本地分支每次读取历史还会产生一条 Git 命令错误日志。"
+    why: "历史、差异和关联文件统计独立于仓库写操作。上游分支是可选元数据，缺失时静默返回空值，已配置时仍按合并基点标记远端历史。"
+    boundary: "保留历史读取与解析的拆分、路径映射、排序、提交与差异选择及结果结构。仅对可选的上游引用探测使用 runGitQuiet，其他命令仍按原路径报告失败。"
     tests:
       - server/internal/gitview/gitview_stats_test.go
+      - server/internal/gitview/gitview_history_test.go
     files:
       - server/internal/gitview/gitview.go
+      - server/internal/gitview/git_command.go
       - server/internal/gitview/gitview_history.go
+      - server/internal/gitview/gitview_history_read.go
+      - server/internal/gitview/gitview_history_parse.go
+      - server/internal/gitview/gitview_history_stats.go
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
       - docs/archive/plans/rule-completion-rollout.md
     anchors:
+      - 'server/internal/gitview/gitview_history_stats.go:runGitQuiet(ctx, r.repoRoot, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")'
+      - 'server/internal/gitview/gitview_history_test.go:func TestRemoteHistoryHeadQuietWithoutUpstream('
       - server/internal/gitview/gitview_history_read.go:func ReadDiff
       - server/internal/gitview/gitview_history_read.go:func ListHistory
       - server/internal/gitview/gitview_history_stats.go:func ReadRelatedFileStats
@@ -24258,23 +24265,27 @@ groups:
       - 'server/internal/api/http_local_agent_escalate_test.go:TestEscalateSupervisionOffStillRoutesToRouter'
       - 'server/internal/kanban/router_prompt.md:执行层实测（`execution`）'
   - id: G-ZR
-    title: "人工门审批外部 CLI 入口：主控用户可批，caller-token agent 面自批 403"
+    title: "工作流人工门审批与决议人记录"
     kind: feature
-    symptom: "工作流停在 human_gate 时，只能回浏览器点批准；agent 会话里调审批又没有防自批边界（网关重放会剥掉 caller token）。"
-    why: "ResolveWorkflowHumanGateAs 把审批身份落进节点 output 的 decided_by（CLI 为 cli:<user>）；HTTP 层与 /local/api/agent/tasks 网关都拒绝带 X-MindFS-Caller-Token 的审批请求，防止 agent 自批自己卡住的门。合上游时若丢掉网关层检查，令牌会在重放时被剥掉，agent 面能绕过 403。"
+    symptom: "从不同入口处理同一个人工门时，待办应随节点决议收口，重复回答应保留首次生效的决定与决议人。"
+    why: "统一待办交由工作流服务裁决。ResolveWorkflowHumanGateAs 传入的非空身份写入节点 output 的 decided_by，同一决定可重放，相反决定不能覆盖已生效的节点终态。待办入口的调用规则见 G-WUA。"
     files:
       - server/internal/api/http_local_agent_tasks.go
+      - server/internal/api/http_task_pending_ask_answer.go
+      - server/internal/kanban/pending_ask_workflow_gate.go
       - server/internal/kanban/workflow_human_gate.go
       - server/internal/kanban/task_store_workflow_human_gate.go
       - cli/cmd/agent_cli_task.go
     tests:
       - server/internal/api/http_task_pending_ask_answer_test.go
+      - server/internal/kanban/pending_ask_workflow_gate_test.go
     anchors:
-      - 'server/internal/api/http_task_pending_ask_answer.go:if strings.TrimSpace(r.Header.Get(callerTokenHeaderName)) != "" {'
+      - 'server/internal/api/http_task_pending_ask_answer.go:svc.AnswerWorkflowHumanGateApproval('
       - 'server/internal/api/http_local_agent_tasks.go:func (h *HTTPHandler) handleLocalAgentTasks'
       - 'server/internal/kanban/workflow_human_gate.go:func (s *Service) ResolveWorkflowHumanGateAs'
       - 'server/internal/kanban/task_store_workflow_human_gate.go:func (s *TaskStore) DecideWorkflowHumanGate'
-      - 'server/internal/api/http_task_pending_ask_answer_test.go:func TestTaskPendingAskAnswerRejectsCallerToken(t *testing.T) {'
+      - 'server/internal/kanban/task_store_workflow_human_gate.go:output["decided_by"] = actor'
+      - 'server/internal/kanban/pending_ask_workflow_gate_test.go:func TestGateResolvedElsewhereSettlesUnifiedAsk('
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
@@ -25789,11 +25800,13 @@ groups:
       - server/internal/api/http_global_pending_test.go
       - docs/upstream-customizations.yaml
     tests:
-      - server/internal/api/http_task_pending_ask_answer_test.go:TestTaskPendingAskAnswerAcceptsCallerToken
-      - server/internal/api/http_global_pending_test.go:TestApprovalNoLongerRequiresBrowser
-      - server/internal/api/http_global_pending_test.go:TestPendingApprovalNoLongerChecksBrowserOrigin
-      - server/internal/api/http_global_pending_test.go:TestTaskActionCannotDecideUnboundApproval
+      - server/internal/api/http_task_pending_ask_answer_test.go
+      - server/internal/api/http_global_pending_test.go
     anchors:
+      - 'server/internal/api/http_task_pending_ask_answer_test.go:func TestTaskPendingAskAnswerAcceptsCallerToken('
+      - 'server/internal/api/http_global_pending_test.go:func TestApprovalNoLongerRequiresBrowser('
+      - 'server/internal/api/http_global_pending_test.go:func TestPendingApprovalNoLongerChecksBrowserOrigin('
+      - 'server/internal/api/http_global_pending_test.go:func TestTaskActionCannotDecideUnboundApproval('
       - 'server/internal/api/http_task_pending_ask_answer.go:func (h *HTTPHandler) handlePendingAnswer('
       - 'server/internal/api/http_task_pending_ask_answer.go:func (h *HTTPHandler) handleGlobalPendingAsks('
 
@@ -25812,8 +25825,10 @@ groups:
       - docs/plans/PLAN_HISTORY.md
       - docs/upstream-customizations.yaml
     tests:
-      - web/tests/session-viewer-tail-activity.test.ts:late session activity replaces the visible reply timestamp and does not retain its duration
+      - web/tests/session-viewer-tail-activity.test.ts
     anchors:
+      - 'web/tests/session-viewer-tail-activity.test.ts:it("uses the session activity time when a resumed turn has no newer visible exchange"'
+      - 'web/src/components/session/SessionViewerTurnActionsSlot.tsx:tailDisplay.hasNewerSessionActivity'
       - web/src/components/session/SessionViewerTurnActionsSlot.tsx:const tailDisplay = resolveSessionTailDisplay(sessionUpdatedAt, meta.timestamp)
       - web/src/components/session/sessionViewerFormat.ts:export function resolveSessionTailDisplay(
       - web/tests/session-viewer-tail-activity.test.ts:describe("session tail activity timestamp"
