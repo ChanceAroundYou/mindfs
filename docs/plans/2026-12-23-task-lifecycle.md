@@ -63,6 +63,22 @@
 
 每条线只维护本分支对应定制登记和测试。主线串行整合共享迁移入口、跨包接口、工具清单与登记。3a 的投递和收据接口通过复验后立即派 4a，2a 的上下文接口通过复验后立即派 2b。各自继续完成集成，其他任务无需等待。原生项目切换仍依赖 8a、8b。
 
+**12 月 24 日第二批。** 主控在 `feat/router-1bc-owner-1224` 集成 #240 3a（`c7eee647`）、#241 2a（`41a8d66b`）、#243 2c（`5aed0f43`）和 #242 4d（`a96482f3`）。同回合号重新绑定时旧工具回调曾执行一次，`3f5dd687` 按每次绑定区分回调与清理。四项独立交付均已复验、完成并归档。覆盖收据丢失重投、上下文隔离和同号重绑、授权只读、负责人解析与 CLI/MCP 协议。四包定向竞态、相关整包回归及定制检查通过。真实负责人解析装配、跨节点传输接线、适配器准入和撤权仍按 8a 验证。#239 在原任务换至 `run-56db3037317f537c`，#244 沿原 Run 继续。
+
+下列单元从 `3f5dd687` 各建 `.worktree/router-<单元>-1224`，分支沿用同名的 `feat/` 前缀。每项用 `mindfs-router-<单元>-1224:draft-r1` 单节点 Claude Sonnet，图可按版本从 MindFS 项目草稿回读。只在隔离环境实施，先写失败用例，交付定向测试与竞态复验、相关回归及 G-WTQ 登记。共用迁移入口与跨线接口由主控集成。先验等待，再验纠偏。
+
+| 单元 | 独占写区及验证重点 | 提交图 SHA-256 |
+|---|---|---|
+| 4a · #248 | K/router_event_lifecycle、project_wait、wait_set。复用 3a 收据，验证先回复后登记、任一与全部条件、重启和取消迟到 | `1990faec0597d3679ff76fbdb7ba42e3aff2760e9eedd96bf52cbe0e81752cd8` |
+| 2b · #249 | A/http_task_messages、router_runtime、project_context_runtime 及 K/task_message、router_turn_message、router_tools。复用 2a，回放 #228 超时与纠偏 | `2d05e9aed4a15fcc5c774963b3907b1cf461582e36ed43b07340b8721d8e1183` |
+| 3b · #250 | K/activity_route_send_interrupt、router_instruction_recovery、lifecycle_delivery_baseline 及本单元新文件。验证结算误打断和旧指令重派均降至零 | `f797c31c7870896ccfa82a86a81bcb5ec78f78982b05a699e8e3fe720a52b51b` |
+
+12 月 24 日 17:00，三项已按任务 ID 回读到独立 Workflow Run 和 Claude Sonnet 执行会话。#249、#250 的启动通知早于 Run 创建，以后续回执为准。
+
+- #248 4a · `task_62e1d7de4997ec03` · `run-943b85f5004bfc17` · `1798102765-d722fa69761b`
+- #249 2b · `task_d4e45cde4fab39f8` · `run-b6b16e80b844e67a` · `1798102783-681d5ed7092d`
+- #250 3b · `task_eadb1120c2935cf8` · `run-8bf1a1c932809dda` · `1798102776-9dfad6b04601`
+
 - **首次接入。** 主线验收 3c/5c：成功和取消后旧身份领取、发信、写入均为零。隔离通过并取得真实接入授权后，先派一次只读核对迁移差异的委托；Worker 主动回报、负责人查原会话并采纳或纠正，重放不再派工。失败只暂停新入口，核对在途工作再回退。随后按 8a 接入多项等待。
 
 ## 工程拆分与接口
