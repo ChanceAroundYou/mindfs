@@ -15,6 +15,29 @@ import (
 // TestLCContextIsolation 钉住 API 侧 2a：长期存活的 Router 工具句柄按上下文
 // 会话键隔离；工具调用捕获本次 turn 与授权版本，旧 turn/旧版本回调被拒。
 func TestLCContextIsolation(t *testing.T) {
+	t.Run("same_turn_id_rebind_rejects_old_callback", func(t *testing.T) {
+		ctx := context.Background()
+		b := newRouterToolBindings()
+		calls := 0
+		specs := []kanban.RouterToolSpec{{
+			Name: "router_lc_probe", Class: kanban.RouterToolWrite,
+			Handler: func(context.Context, json.RawMessage) (string, error) {
+				calls++
+				return "ok", nil
+			},
+		}}
+		validate := func(context.Context, string) error { return nil }
+		old, endOld := b.BeginTurn("recovered", specs, validate)
+		current, endCurrent := b.BeginTurn("recovered", specs, validate)
+		defer endCurrent()
+		endOld()
+		if _, err := old[0].Handler(ctx, nil); err == nil || calls != 0 {
+			t.Fatalf("old callback after rebind: calls=%d err=%v", calls, err)
+		}
+		if _, err := current[0].Handler(ctx, nil); err != nil || calls != 1 {
+			t.Fatalf("current callback after rebind: calls=%d err=%v", calls, err)
+		}
+	})
 	t.Run("tool_bindings_bind_turn_and_authorization", func(t *testing.T) {
 		ctx := context.Background()
 		var stateMu sync.Mutex
@@ -41,7 +64,8 @@ func TestLCContextIsolation(t *testing.T) {
 				return "turn-1", nil
 			},
 		}}
-		direct1 := bindings.BeginTurn("turn-1", 0, specs1, validate("turn-1", 0))
+		direct1, end1 := bindings.BeginTurn("turn-1", specs1, validate("turn-1", 0))
+		defer end1()
 		registered := bindings.Specs()
 		if len(registered) != 1 || len(direct1) != 1 {
 			t.Fatalf("specs registered=%d direct=%d, want 1", len(registered), len(direct1))
@@ -74,7 +98,7 @@ func TestLCContextIsolation(t *testing.T) {
 				return "turn-2", nil
 			},
 		}}
-		direct2 := bindings.BeginTurn("turn-2", 1, specs2, validate("turn-2", 1))
+		direct2, end2 := bindings.BeginTurn("turn-2", specs2, validate("turn-2", 1))
 		if got, err := registered[0].Handler(ctx, json.RawMessage(`{}`)); err != nil || got != "turn-2" || calls2 != 1 {
 			t.Fatalf("turn-2 call = %q calls2=%d err=%v", got, calls2, err)
 		}
@@ -82,7 +106,7 @@ func TestLCContextIsolation(t *testing.T) {
 			t.Fatal("stale callback from turn-1 ran during turn-2")
 		}
 		// 结束 turn 后注册句柄与直接回调都拒绝。
-		bindings.EndTurn("turn-2")
+		end2()
 		if _, err := registered[0].Handler(ctx, json.RawMessage(`{}`)); err == nil {
 			t.Fatal("registered handle ran after turn end")
 		}
@@ -101,12 +125,12 @@ func TestLCContextIsolation(t *testing.T) {
 				return "turn-3", nil
 			},
 		}}
-		_ = bindings.BeginTurn("turn-3", 1, specs3, validate("turn-3", 1))
-		bindings.EndTurn("turn-2")
+		_, end3 := bindings.BeginTurn("turn-3", specs3, validate("turn-3", 1))
+		end2()
 		if got, err := registered[0].Handler(ctx, json.RawMessage(`{}`)); err != nil || got != "turn-3" || calls3 != 1 {
 			t.Fatalf("old EndTurn cleared new turn: got=%q calls3=%d err=%v", got, calls3, err)
 		}
-		bindings.EndTurn("turn-3")
+		end3()
 		if _, err := registered[0].Handler(ctx, json.RawMessage(`{}`)); err == nil {
 			t.Fatal("turn-3 handle ran after EndTurn")
 		}

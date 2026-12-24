@@ -77,11 +77,11 @@ func (s *AppContext) runProjectContextRouterTurn(ctx context.Context, req kanban
 		return kanban.RouterAgentResult{}, err
 	}
 	bindings := s.projectRouterToolBindings(rootID, key)
-	bindings.BeginTurn(turn.TurnID, turn.AuthorizationVersion(), req.Tools,
+	_, endTurn := bindings.BeginTurn(turn.TurnID, req.Tools,
 		func(callCtx context.Context, toolName string) error {
 			return turn.ValidateToolCall(callCtx, toolName)
 		})
-	defer bindings.EndTurn(turn.TurnID)
+	defer endTurn()
 	tools := routerAgentToolSpecs(s.projectRouterToolHandles(rootID, key))
 	policy := routerAgentToolPolicy(req.ToolPolicy)
 

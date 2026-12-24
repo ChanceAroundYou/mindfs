@@ -42,9 +42,7 @@ type routerToolBindings struct {
 	handlers map[string]func(ctx context.Context, args json.RawMessage) (string, error)
 	specs    []kanban.RouterToolSpec
 	// 项目上下文 turn 绑定（G-WTQ 2a）：旧 turn/版本回调在调用前校验拒绝。
-	activeTurnID      string
-	activeAuthVersion int64
-	turnValidate      func(ctx context.Context, toolName string) error
+	activeTurn *projectToolTurn
 }
 
 func newRouterToolBindings() *routerToolBindings {
@@ -68,9 +66,7 @@ func (b *routerToolBindings) Set(specs []kanban.RouterToolSpec) {
 	b.mu.Lock()
 	b.handlers = handlers
 	b.specs = current
-	b.activeTurnID = ""
-	b.activeAuthVersion = 0
-	b.turnValidate = nil
+	b.activeTurn = nil
 	b.mu.Unlock()
 }
 
