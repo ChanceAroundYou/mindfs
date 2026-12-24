@@ -21008,8 +21008,8 @@ groups:
       web/src/styles/ 与 SettingsPage* partial。source-map.mjs 把两个逻辑路径映射为
       「入口 + 全部 partial」并按空串拼接（保留原字节序），Vitest 源码守卫与现有读 CSS
       文本的测试继续按逻辑路径工作。css-size-baseline 清空，使 reviewer-architecture-rules
-      的 CSS 棘轮对这两个入口生效；css-entry-hub.test.mjs 钉住 HEAD 字节等价、hub 只含
-      指令、partial 单归属。
+      的 CSS 棘轮对这两个入口生效。css-entry-hub.test.mjs 逐字节校验拆分前基线，
+      index.css 另计 G-VY 的 KaTeX 降级规则及插入位置，同时校验入口只含指令和 partial 单归属。
     files:
       - web/src/index.css
       - web/src/styles/buttons.css
@@ -21054,7 +21054,7 @@ groups:
       - 'web/tests/source-map-modules-css.mjs:export const CSS_MODULES = {'
       - 'web/tests/source-map.mjs:...CSS_MODULES,'
       - 'web/tests/source-map.mjs:const sep = logical.endsWith(".css") ? "" : "\n";'
-      - 'web/tests/css-entry-hub.test.mjs:index.css 拆分后选择器集合与 HEAD 逐字节一致'
+      - 'web/tests/css-entry-hub.test.mjs:index.css 拼接结果与拆分前基线加 KaTeX 降级样式逐字节一致'
       - 'web/tests/css-entry-hub.test.mjs:SettingsPage.css 拆分后选择器集合与 HEAD 逐字节一致'
       - 'web/tests/css-size-baseline.txt:# 规则：基线内文件行数只能 <= 记录值；基线外文件必须 <= 500；'
 

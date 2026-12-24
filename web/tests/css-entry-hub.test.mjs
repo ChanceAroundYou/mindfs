@@ -48,10 +48,36 @@ function stripHubWrapper(_logical, text) {
   return out;
 }
 
-test("index.css 拆分后选择器集合与 HEAD 逐字节一致", () => {
-  const head = gitShow("web/src/index.css");
+// G-VY 在拆分后加入公式降级样式。固定新增规则和插入位置，保留对其它字节的检查。
+const readableMathErrors = `.markdown-viewer .katex-error-readable {
+  color: inherit;
+}
+
+.markdown-viewer .katex-error-badge {
+  display: inline-block;
+  margin-right: 0.45em;
+  color: var(--status-bad);
+  font-size: 0.78em;
+  font-weight: 600;
+  line-height: 1.4;
+  vertical-align: 0.08em;
+  white-space: nowrap;
+}
+
+.markdown-viewer .katex-error-source {
+  color: inherit;
+  white-space: pre-wrap;
+}
+
+`;
+
+test("index.css 拼接结果与拆分前基线加 KaTeX 降级样式逐字节一致", () => {
+  const original = gitShow("web/src/index.css");
+  const marker = ".markdown-document-shell {";
+  assert.equal(original.split(marker).length, 2, "拆分前基线应有唯一的样式插入点");
+  const expected = original.replace(marker, readableMathErrors + marker);
   const actual = stripHubWrapper("src/index.css", flatten("src/index.css"));
-  assert.equal(actual, head, "src/index.css 的 hub+partials 拼接结果必须与 HEAD 完全一致");
+  assert.equal(actual, expected, "src/index.css 的拼接结果与已确认的样式基线不符");
 });
 
 test("SettingsPage.css 拆分后选择器集合与 HEAD 逐字节一致", () => {
