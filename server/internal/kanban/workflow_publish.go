@@ -52,6 +52,8 @@ type WorkflowPublishRequest struct {
 	Parameters         []WorkflowParameter `json:"parameters,omitempty"`
 	SourceArtifactRefs []string            `json:"source_artifact_refs,omitempty"`
 	SourcePermissions  []string            `json:"source_permissions,omitempty"`
+	// Binding 是全局审批卡的稳定身份：绑定规范化内容摘要与审批时目录基线。
+	Binding *WorkflowPublishBinding `json:"binding,omitempty"`
 }
 
 type WorkflowPublishSourceNode struct {
@@ -145,32 +147,39 @@ func (s *WorkflowStore) HasPublishedVersions(ctx context.Context, workflowID str
 // commitWorkflowPublish 真正写控制面：CAS 住请求时看到的草稿 revision，写图，
 // 再发布成一个新版本。目录里没有这个 workflow 时先建 r1。
 //
-// 唯一调用方是 ResolveWorkflowPublish 的批准分支 —— Router 回合只落待批准卡，
-// 批准前不写目录（2026-12-19 执行口径）。
+// 项目作用域必须有任务根；带 Binding 的请求在写任何东西前核对内容摘要与目录基线，
+// 审批后基线或内容变化均拒绝，保证「批的就是写的那一版」。
 func commitWorkflowPublish(ctx context.Context, store *WorkflowStore, req WorkflowPublishRequest, taskRootID, publishedBy string) (WorkflowVersion, error) {
 	if store == nil {
 		return WorkflowVersion{}, errors.New("workflow control-plane store unavailable")
 	}
-	// 最后一道门：无论图来自哪条路径（新起草、派生、旧待批准卡），写进目录的
-	// 版本都必须是能直接跑的 —— 缺 agent 的节点执行时会以 "agent required" 失败。
-	graph := cloneWorkflowDefinition(req.Graph)
-	graph.RootID = RootIDForScope(taskRootID, req.Scope)
-	fillDefaultNodeAgent(graph.Nodes)
+	norm, graph, params, err := prepareWorkflowPublishContent(req, taskRootID)
+	if err != nil {
+		return WorkflowVersion{}, err
+	}
+	if norm.Binding != nil {
+		if err := verifyWorkflowPublishBinding(ctx, store, norm, graph, params); err != nil {
+			return WorkflowVersion{}, err
+		}
+	}
+	if norm.Scope == WorkflowScopeProject && strings.TrimSpace(taskRootID) == "" {
+		return WorkflowVersion{}, ErrWorkflowProjectRootRequired
+	}
 
 	revision := ""
-	draft, err := store.GetDraft(ctx, req.WorkflowID)
+	draft, err := store.GetDraft(ctx, norm.WorkflowID)
 	switch {
 	case err == nil:
 		// BaseDraftRevision 为空 = 提出请求时目录里没有这个 id（新条目）。现在有了，
 		// 说明等待批准期间别人刚建过，人眼看过的那一版已不存在：按 stale 处理，
 		// 绝不静默覆盖别人的草稿。
-		if req.BaseDraftRevision == "" {
+		if norm.BaseDraftRevision == "" {
 			return WorkflowVersion{}, ErrWorkflowPublishStale
 		}
-		if draft.Revision != req.BaseDraftRevision {
+		if draft.Revision != norm.BaseDraftRevision {
 			return WorkflowVersion{}, ErrWorkflowPublishStale
 		}
-		updated, err := store.UpdateDraft(ctx, req.WorkflowID, draft.Revision, publishedBy, graph)
+		updated, err := store.UpdateDraft(ctx, norm.WorkflowID, draft.Revision, publishedBy, graph)
 		if err != nil {
 			if errors.Is(err, ErrDraftConflict) {
 				return WorkflowVersion{}, ErrWorkflowPublishStale
@@ -179,10 +188,10 @@ func commitWorkflowPublish(ctx context.Context, store *WorkflowStore, req Workfl
 		}
 		revision = updated.Revision
 	case errors.Is(err, ErrDraftNotFound):
-		if req.BaseDraftRevision != "" {
+		if norm.BaseDraftRevision != "" {
 			return WorkflowVersion{}, ErrWorkflowPublishStale
 		}
-		created, err := store.CreateDraft(ctx, req.WorkflowID, graph.RootID, publishedBy, graph)
+		created, err := store.CreateDraft(ctx, norm.WorkflowID, graph.RootID, publishedBy, graph)
 		if err != nil {
 			if strings.Contains(err.Error(), "draft already exists") {
 				return WorkflowVersion{}, ErrWorkflowPublishStale
@@ -196,48 +205,44 @@ func commitWorkflowPublish(ctx context.Context, store *WorkflowStore, req Workfl
 
 	// 动态 Workflow 即使没提取到参数，也要显式覆盖草稿里的旧参数；普通编辑
 	// 发布（params == nil）则沿用草稿参数，保持现有编辑/发布语义。
-	publishParams := req.Parameters
-	if publishParams == nil && req.SourceRunID != "" {
+	publishParams := norm.Parameters
+	if publishParams == nil && norm.SourceRunID != "" {
 		publishParams = []WorkflowParameter{}
 	}
-	version, err := store.PublishDraftWithParameters(ctx, req.WorkflowID, revision, publishedBy, publishParams)
+	version, err := store.PublishDraftWithParameters(ctx, norm.WorkflowID, revision, publishedBy, publishParams)
 	if err != nil {
 		if errors.Is(err, ErrPublishStale) || errors.Is(err, ErrDraftConflict) {
 			return WorkflowVersion{}, ErrWorkflowPublishStale
 		}
 		return WorkflowVersion{}, err
 	}
-	if req.Name != "" {
-		meta, err := store.GetMeta(ctx, req.WorkflowID)
-		if err != nil && !errors.Is(err, ErrWorkflowMetaNotFound) {
-			return WorkflowVersion{}, err
-		}
-		if meta == nil {
-			meta = defaultWorkflowMeta(req.WorkflowID)
-		}
-		meta.Name = req.Name
-		meta.SourceRunID = req.SourceRunID
-		meta.SourceNodes = append([]WorkflowPublishSourceNode(nil), req.SourceNodes...)
-		meta.Parameters = append([]WorkflowParameter(nil), version.Parameters...)
-		meta.SourceArtifactRefs = append([]string(nil), req.SourceArtifactRefs...)
-		meta.SourcePermissions = append([]string(nil), req.SourcePermissions...)
-		if req.DerivedFrom != "" && len(meta.Tags) == 0 {
-			meta.Tags = []string{"derived:" + req.DerivedFrom}
-		}
-		if err := store.UpdateMeta(ctx, req.WorkflowID, meta); err != nil {
-			return WorkflowVersion{}, err
-		}
+	meta, err := store.GetMeta(ctx, norm.WorkflowID)
+	if err != nil && !errors.Is(err, ErrWorkflowMetaNotFound) {
+		return WorkflowVersion{}, err
 	}
-	name := strings.TrimSpace(req.Name)
-	if name == "" {
-		name = req.WorkflowID
+	if meta == nil {
+		meta = defaultWorkflowMeta(norm.WorkflowID)
 	}
-	finalMeta, metaErr := store.GetMeta(ctx, req.WorkflowID)
+	meta.Name = norm.Name
+	meta.Scope = norm.Scope
+	meta.SourceRunID = norm.SourceRunID
+	meta.SourceNodes = append([]WorkflowPublishSourceNode(nil), norm.SourceNodes...)
+	meta.Parameters = append([]WorkflowParameter(nil), version.Parameters...)
+	meta.SourceArtifactRefs = append([]string(nil), norm.SourceArtifactRefs...)
+	meta.SourcePermissions = append([]string(nil), norm.SourcePermissions...)
+	if norm.DerivedFrom != "" && len(meta.Tags) == 0 {
+		meta.Tags = []string{"derived:" + norm.DerivedFrom}
+	}
+	if err := store.UpdateMeta(ctx, norm.WorkflowID, meta); err != nil {
+		return WorkflowVersion{}, err
+	}
+	finalMeta, metaErr := store.GetMeta(ctx, norm.WorkflowID)
 	if metaErr != nil {
-		finalMeta = defaultWorkflowMeta(req.WorkflowID)
+		finalMeta = defaultWorkflowMeta(norm.WorkflowID)
+		finalMeta.Scope = norm.Scope
 	}
-	finalMeta.Name = name
-	if _, err := syncCanonicalWorkflow(ctx, store, req.WorkflowID, name, publishedBy, version.Graph, version.Parameters, finalMeta); err != nil {
+	finalMeta.Name = norm.Name
+	if _, err := syncCanonicalWorkflow(ctx, store, norm.WorkflowID, norm.Name, publishedBy, version.Graph, version.Parameters, finalMeta); err != nil {
 		return WorkflowVersion{}, err
 	}
 	return version, nil

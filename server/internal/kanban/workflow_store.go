@@ -42,8 +42,10 @@ var (
 // 它随控制面 workflows.json 一起持久化，与草稿/版本的正文分离：改元数据不推进
 // 草稿 revision、也不产生新版本。
 type WorkflowMeta struct {
-	ID                string   `json:"id"`
-	Name              string   `json:"name"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Scope 是稳定作用域声明：project 仅所属项目可见，global 处处可见；空按图 root 推导。
+	Scope             string   `json:"scope,omitempty"`
 	Description       string   `json:"description"`
 	UseCases          []string `json:"use_cases"`
 	Tags              []string `json:"tags"`

@@ -36,7 +36,13 @@ ON CONFLICT(entity_kind, legacy_id) DO UPDATE SET
 	new_state = excluded.new_state,
 	outcome = excluded.outcome,
 	detail_json = excluded.detail_json,
-	migrated_at = excluded.migrated_at`,
+	migrated_at = excluded.migrated_at
+WHERE target_table IS NOT excluded.target_table
+	OR target_id IS NOT excluded.target_id
+	OR legacy_state IS NOT excluded.legacy_state
+	OR new_state IS NOT excluded.new_state
+	OR outcome IS NOT excluded.outcome
+	OR detail_json IS NOT excluded.detail_json`,
 		a.EntityKind, a.LegacyID, a.TargetTable, a.TargetID, a.LegacyState,
 		a.NewState, a.Outcome, string(rawDetail), now.UTC().Format(time.RFC3339Nano))
 	return err
@@ -81,6 +87,15 @@ func legacyMigrationGaps(ctx context.Context, db *sql.DB, report LegacyMigration
 	}
 	if report.ApprovalCounts.Unsupported > 0 {
 		gaps = append(gaps, fmt.Sprintf("G06 明确不可执行：%d 条未决旧审批的 action_kind 无现代执行器，落在 invalidated pending_asks。", report.ApprovalCounts.Unsupported))
+	}
+	if report.WorkflowCounts.Unmapped > 0 {
+		gaps = append(gaps, fmt.Sprintf("工作流迁移缺根映射：%d 条项目定义引用本地未登记根，已按 source_only 保留供人工核对。", report.WorkflowCounts.Unmapped))
+	}
+	if report.WorkflowCounts.Ambiguous > 0 {
+		gaps = append(gaps, fmt.Sprintf("工作流迁移歧义：%d 条定义在多个根/草稿版本间无法唯一归属，未迁移。", report.WorkflowCounts.Ambiguous))
+	}
+	if report.WorkflowCounts.ProjectCopies > 0 {
+		gaps = append(gaps, fmt.Sprintf("工作流迁移同名冲突：%d 条内容不同的同项目定义已生成稳定副本身份。", report.WorkflowCounts.ProjectCopies))
 	}
 	gaps = append(gaps,
 		"旧 workflow_runs/workflow_node_runs/continue_requests/outbox_items/task_activities 等表保留未删，破坏性切换不在授权内。",
@@ -131,6 +146,8 @@ type legacyDrillSourceMarker struct {
 	TaskSourceSHA256     string `json:"task_source_sha256"`
 	ApprovalSourcePath   string `json:"approval_source_path,omitempty"`
 	ApprovalSourceSHA256 string `json:"approval_source_sha256,omitempty"`
+	WorkflowSourcePath   string `json:"workflow_source_path,omitempty"`
+	WorkflowSourceSHA256 string `json:"workflow_source_sha256,omitempty"`
 }
 
 func legacyDrillPathVariants(path string) []string {
@@ -248,6 +265,7 @@ func legacyPrepareDrillWorkDir(workDir string, want legacyDrillSourceMarker) err
 	for _, artifact := range []string{
 		"task-kanban.backup.db", "task-kanban.migrated.db",
 		"action-approvals.backup.db", "action-approvals.migrated.db",
+		legacyWorkflowLibraryBackupName, legacyWorkflowLibraryWorkName, legacyWorkflowManifestName,
 	} {
 		for _, candidate := range legacyDrillPathVariants(filepath.Join(workDir, artifact)) {
 			if _, statErr := os.Lstat(candidate); statErr == nil {

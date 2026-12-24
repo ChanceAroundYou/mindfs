@@ -139,6 +139,16 @@ func (s *WorkflowStore) SaveWorkflowTemplate(ctx context.Context, id, baseRevisi
 	if err != nil {
 		return Workflow{}, err
 	}
+	if meta != nil {
+		if err := ValidateWorkflowScope(meta.Scope); err != nil {
+			return Workflow{}, err
+		}
+		if strings.TrimSpace(id) != "" {
+			if err := rejectWorkflowScopePromotionLocked(f, strings.TrimSpace(id), meta.Scope); err != nil {
+				return Workflow{}, err
+			}
+		}
+	}
 	now := s.nowT()
 	if strings.TrimSpace(id) == "" {
 		w := &Workflow{ID: newWorkflowID(), Name: name, Revision: "r1", Graph: cloneGraph(graph), Parameters: normalizedParams, Author: author, UpdatedAt: now}
@@ -185,67 +195,6 @@ func (s *WorkflowStore) SaveWorkflowTemplate(ctx context.Context, id, baseRevisi
 		f.Meta[id] = updated
 	}
 	if err := s.saveLocked(f); err != nil {
-		return Workflow{}, err
-	}
-	return *w, nil
-}
-
-// syncCanonicalWorkflow 把一次遗留发布镜像到 canonical Workflow 存储（保留历史
-// Draft/Version 合约，同时让 ListAvailable/GetWorkflow/新运行入口都能发现它）。
-func syncCanonicalWorkflow(ctx context.Context, store *WorkflowStore, id, name, author string, graph WorkflowDefinition, params []WorkflowParameter, meta *WorkflowMeta) (Workflow, error) {
-	if store == nil {
-		return Workflow{}, errors.New("workflow control-plane store unavailable")
-	}
-	id = strings.TrimSpace(id)
-	if id == "" {
-		return Workflow{}, errors.New("workflow id required")
-	}
-	if err := ValidateWorkflowDefinitionForAuthoring(graph); err != nil {
-		return Workflow{}, err
-	}
-	name = strings.TrimSpace(name)
-	if name == "" {
-		name = id
-	}
-	params = filterWorkflowParametersReferencedByGraph(cloneWorkflowParameters(params), graph)
-	if err := validateWorkflowParameterBindings(graph, params, "workflow sync"); err != nil {
-		return Workflow{}, err
-	}
-	store.mu.Lock()
-	defer store.mu.Unlock()
-	f, err := store.loadLocked()
-	if err != nil {
-		return Workflow{}, err
-	}
-	now := store.nowT()
-	w, ok := f.Workflows[id]
-	seq := f.NextSeq[id]
-	if !ok {
-		w = &Workflow{ID: id}
-		seq = 1
-	} else {
-		seq++
-	}
-	if seq < 1 {
-		seq = 1
-	}
-	w.Name = name
-	w.Revision = fmt.Sprintf("r%d", seq)
-	w.Graph = cloneGraph(graph)
-	w.Parameters = params
-	w.Author = author
-	w.UpdatedAt = now
-	f.Workflows[id] = w
-	f.NextSeq[id] = seq
-	if meta != nil {
-		f.Meta[id] = normalizeWorkflowMeta(meta, id, name, w.Parameters)
-	} else if old := f.Meta[id]; old != nil {
-		updated := copyWorkflowMeta(old)
-		updated.Name = name
-		updated.Parameters = cloneWorkflowParameters(w.Parameters)
-		f.Meta[id] = updated
-	}
-	if err := store.saveLocked(f); err != nil {
 		return Workflow{}, err
 	}
 	return *w, nil

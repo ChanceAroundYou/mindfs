@@ -226,6 +226,10 @@ type WorkflowTombstone struct {
 	DeletedBy     string    `json:"deleted_by"`
 	Instance      string    `json:"instance,omitempty"`
 	LatestVersion string    `json:"latest_version,omitempty"`
+	// LatestDraftRevision / LatestCanonicalRevision 是删除时可见的最高草稿与目录修订序号，
+	// 用于拒绝迟到重放复活已删除的定义。
+	LatestDraftRevision     int `json:"latest_draft_revision,omitempty"`
+	LatestCanonicalRevision int `json:"latest_canonical_revision,omitempty"`
 }
 
 type WorkflowDraft struct {

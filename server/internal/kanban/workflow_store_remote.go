@@ -157,7 +157,21 @@ func (s *WorkflowStore) tombstoneLocked(f *workflowFile, workflowID, latestVersi
 	if seq, err := parseWorkflowVersionSeq(workflowID, latestVersion); err == nil && f.NextSeq[workflowID] <= seq {
 		f.NextSeq[workflowID] = seq + 1
 	}
+	draftSeq := 0
+	if d := f.Drafts[workflowID]; d != nil {
+		if seq, err := workflowRevisionSeq(d.Revision); err == nil {
+			draftSeq = seq
+		}
+	}
+	canonicalSeq := 0
+	if w := f.Workflows[workflowID]; w != nil {
+		canonicalSeq = workflowCanonicalRevisionSeq(w.Revision)
+	}
 	found := false
+	if _, ok := f.Workflows[workflowID]; ok {
+		delete(f.Workflows, workflowID)
+		found = true
+	}
 	if _, ok := f.Drafts[workflowID]; ok {
 		delete(f.Drafts, workflowID)
 		found = true
@@ -181,13 +195,19 @@ func (s *WorkflowStore) tombstoneLocked(f *workflowFile, workflowID, latestVersi
 	if !found {
 		return ErrDraftNotFound
 	}
-	f.Deleted[workflowID] = &WorkflowTombstone{
-		ID:            workflowID,
-		DeletedAt:     s.nowT(),
-		DeletedBy:     deletedBy,
-		Instance:      instance,
-		LatestVersion: latestVersion,
+	if old := f.Deleted[workflowID]; old != nil {
+		if old.LatestVersion != "" && workflowTombstoneVersionSeq(old) > workflowTombstoneVersionSeq(&WorkflowTombstone{LatestVersion: latestVersion}) {
+			latestVersion = old.LatestVersion
+		}
+		if old.LatestDraftRevision > draftSeq {
+			draftSeq = old.LatestDraftRevision
+		}
+		if old.LatestCanonicalRevision > canonicalSeq {
+			canonicalSeq = old.LatestCanonicalRevision
+		}
 	}
+	f.Deleted[workflowID] = nil
+	updateWorkflowTombstoneLocked(f, workflowID, latestVersion, draftSeq, canonicalSeq, deletedBy, instance, s.nowT())
 	return nil
 }
 

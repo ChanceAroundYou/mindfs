@@ -16,15 +16,17 @@ import (
 //	wf:<id>:meta        元数据，同时承担「这个工作流存在」的根记录
 //	wf:<id>:draft       草稿（含 revision）
 //	wf:<id>:version:<n> 已发布版本，只追加
+//	wf:<id>:canonical  静态 Workflow 模板定义（含修订与参数）
 //
 // 删除一个工作流只在 meta 上发墓碑（Apply 走 RemoveForSync 连正文一起删）；
 // 版本自己的墓碑一律拒绝 —— 版本不可变是 D6 的硬约束，唯一能表达删除的
 // 是「整个工作流不存在了」。
 const (
-	workflowKeyPrefix     = "wf:"
-	workflowMetaSuffix    = ":meta"
-	workflowDraftSuffix   = ":draft"
-	workflowVersionMarker = ":version:"
+	workflowKeyPrefix       = "wf:"
+	workflowMetaSuffix      = ":meta"
+	workflowDraftSuffix     = ":draft"
+	workflowVersionMarker   = ":version:"
+	workflowCanonicalSuffix = ":canonical"
 )
 
 var errWorkflowKeyMismatch = errors.New("controlsync: workflow record key does not match payload")
@@ -35,6 +37,7 @@ type workflowStore interface {
 	ApplyMetaForSync(meta kanban.WorkflowMeta) error
 	ApplyDraftForSync(d kanban.WorkflowDraft) error
 	ApplyVersionForSync(v kanban.WorkflowVersion) error
+	ApplyCanonicalForSync(w kanban.Workflow) error
 	RemoveForSync(id string) error
 }
 
@@ -60,7 +63,7 @@ func (d *WorkflowsDomain) Snapshot(ctx context.Context) ([]Record, error) {
 	if err != nil {
 		return nil, fmt.Errorf("controlsync: export workflows: %w", err)
 	}
-	out := make([]Record, 0, len(state.Metas)+len(state.Drafts)+len(state.Versions))
+	out := make([]Record, 0, len(state.Metas)+len(state.Drafts)+len(state.Versions)+len(state.Canonical))
 	for _, meta := range state.Metas {
 		rec, err := workflowRecord(workflowKeyPrefix+meta.ID+workflowMetaSuffix, meta)
 		if err != nil {
@@ -70,6 +73,15 @@ func (d *WorkflowsDomain) Snapshot(ctx context.Context) ([]Record, error) {
 	}
 	for _, draft := range state.Drafts {
 		rec, err := workflowRecord(workflowKeyPrefix+draft.WorkflowID+workflowDraftSuffix, draft)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rec)
+	}
+	for i := range state.Canonical {
+		w := state.Canonical[i]
+		key := workflowKeyPrefix + w.ID + workflowCanonicalSuffix
+		rec, err := workflowRecord(key, w)
 		if err != nil {
 			return nil, err
 		}
@@ -109,7 +121,10 @@ func parseWorkflowKey(key string) (string, string, error) {
 	}
 	rest := key[len(workflowKeyPrefix):]
 	metaSuffix, draftSuffix, versionMarker := workflowMetaSuffix[1:], workflowDraftSuffix[1:], workflowVersionMarker[1:]
+	canonicalSuffix := workflowCanonicalSuffix[1:]
 	switch {
+	case strings.HasSuffix(rest, ":"+canonicalSuffix):
+		return strings.TrimSuffix(rest, ":"+canonicalSuffix), "canonical", nil
 	case strings.HasSuffix(rest, ":"+metaSuffix):
 		return strings.TrimSuffix(rest, ":"+metaSuffix), "meta", nil
 	case strings.HasSuffix(rest, ":"+draftSuffix):
@@ -154,6 +169,15 @@ func (d *WorkflowsDomain) Apply(ctx context.Context, rec Record) error {
 			return fmt.Errorf("%w: key %q, payload %q", errWorkflowKeyMismatch, id, meta.ID)
 		}
 		return d.store.ApplyMetaForSync(meta)
+	case kind == "canonical":
+		workflow, err := decodePayload[kanban.Workflow](rec)
+		if err != nil {
+			return err
+		}
+		if workflow.ID != id {
+			return fmt.Errorf("%w: key %q, payload %q", errWorkflowKeyMismatch, id, workflow.ID)
+		}
+		return d.store.ApplyCanonicalForSync(workflow)
 	case kind == "draft":
 		draft, err := decodePayload[kanban.WorkflowDraft](rec)
 		if err != nil {

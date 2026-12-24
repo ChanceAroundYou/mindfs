@@ -25406,6 +25406,20 @@ groups:
       - server/internal/api/direct_intervention.go
       - server/internal/api/http_session_message.go
       - server/internal/api/ws_session_message.go
+      # G-WTQ：6a 项目模板、全局审批绑定、离线同步和迁移副本重放。
+      - server/internal/controlsync/domain_workflows.go
+      - server/internal/kanban/legacy_migration_drill_workflows.go
+      - server/internal/kanban/legacy_migration_drill_workflows_model.go
+      - server/internal/kanban/workflow_meta_store.go
+      - server/internal/kanban/workflow_publish.go
+      - server/internal/kanban/workflow_publish_binding.go
+      - server/internal/kanban/workflow_scope.go
+      - server/internal/kanban/workflow_store.go
+      - server/internal/kanban/workflow_store_remote.go
+      - server/internal/kanban/workflow_store_sync.go
+      - server/internal/kanban/workflow_store_sync_guards.go
+      - server/internal/kanban/workflow_template_sync.go
+      - server/internal/kanban/workflow_types.go
     tests:
       # 隔离后端不能继承托管会话身份、用户目录和上游凭据。
       - e2e/test_lifecycle_isolation.py
@@ -25521,7 +25535,17 @@ groups:
       - server/internal/kanban/project_intervention_stop_test.go
       - server/internal/api/direct_intervention_test.go
       - server/internal/api/direct_intervention_test_helpers_test.go
+      # G-WTQ：6a 项目模板、全局审批绑定、离线同步和迁移副本重放。
+      - server/internal/controlsync/lifecycle_template_sync_test.go
+      - server/internal/kanban/lifecycle_template_sync_history_test.go
+      - server/internal/kanban/lifecycle_template_sync_migration_test.go
+      - server/internal/kanban/lifecycle_template_sync_repro_test.go
+      - server/internal/kanban/lifecycle_template_sync_test.go
     anchors:
+      - 'server/internal/kanban/lifecycle_template_sync_migration_test.go:func TestLCTemplateSyncMigrationDrill('
+      - 'server/internal/kanban/lifecycle_template_sync_repro_test.go:func TestLCTemplateSyncRerunByteGrowthRepro('
+      - 'server/internal/controlsync/lifecycle_template_sync_test.go:func TestLCTemplateSyncOfflineConflictAndDeleteReconnect('
+      - 'server/internal/kanban/workflow_publish_binding.go:func workflowPublishContentDigest('
       - 'server/app/server.go:api.TrackLifecycleConnections(server)'
       - 'server/internal/api/lifecycle_primary.go:func (h *HTTPHandler) handleLifecycleRecheck('
       - 'server/app/lifecycle_revoked_mandate_test.go:func TestLCCrossNodeReconnect('

@@ -61,6 +61,9 @@ func (s *WorkflowStore) GetMeta(ctx context.Context, id string) (*WorkflowMeta, 
 	if err != nil {
 		return nil, err
 	}
+	if tomb := f.Deleted[id]; tomb != nil && !workflowHasBodyLocked(f, id) {
+		return nil, ErrWorkflowMetaNotFound
+	}
 	if meta, ok := f.Meta[id]; ok && meta != nil {
 		return copyWorkflowMeta(meta), nil
 	}
@@ -126,6 +129,9 @@ func (s *WorkflowStore) UpdateMeta(ctx context.Context, id string, meta *Workflo
 	}
 	stored := *meta
 	stored.ID = id
+	if err := ValidateWorkflowScope(stored.Scope); err != nil {
+		return err
+	}
 	if stored.UseCases == nil {
 		stored.UseCases = []string{}
 	}
@@ -136,6 +142,9 @@ func (s *WorkflowStore) UpdateMeta(ctx context.Context, id string, meta *Workflo
 	defer s.mu.Unlock()
 	f, err := s.loadLocked()
 	if err != nil {
+		return err
+	}
+	if err := rejectWorkflowScopePromotionLocked(f, id, stored.Scope); err != nil {
 		return err
 	}
 	f.Meta[id] = &stored

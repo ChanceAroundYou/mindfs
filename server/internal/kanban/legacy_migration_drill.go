@@ -15,15 +15,16 @@ import (
 // 不读取配置目录、不接入生产启动流程，也不修改共享的审批/消息投递路径。
 
 const (
-	legacyMigrationPhaseCopy      = "copy"
-	legacyMigrationPhaseSchema    = "schema"
-	legacyMigrationPhaseMap       = "legacy_map"
-	legacyMigrationPhaseTask      = "task_status"
-	legacyMigrationPhaseNodes     = "nodes"
-	legacyMigrationPhaseMessages  = "messages"
-	legacyMigrationPhaseQuestions = "questions"
-	legacyMigrationPhaseApprovals = "approvals"
-	legacyMigrationPhaseVerify    = "verify"
+	legacyMigrationPhaseCopy                = "copy"
+	legacyMigrationPhaseSchema              = "schema"
+	legacyMigrationPhaseMap                 = "legacy_map"
+	legacyMigrationPhaseTask                = "task_status"
+	legacyMigrationPhaseNodes               = "nodes"
+	legacyMigrationPhaseMessages            = "messages"
+	legacyMigrationPhaseQuestions           = "questions"
+	legacyMigrationPhaseApprovals           = "approvals"
+	legacyMigrationPhaseWorkflowDefinitions = "workflow_definitions"
+	legacyMigrationPhaseVerify              = "verify"
 )
 
 const legacyMigrationMapDDL = `
@@ -44,10 +45,11 @@ CREATE INDEX IF NOT EXISTS idx_legacy_migration_map_target
 `
 
 type LegacyMigrationDrillOptions struct {
-	HistoricalTaskDBPath     string
-	HistoricalApprovalDBPath string
-	WorkDir                  string
-	Now                      time.Time
+	HistoricalTaskDBPath          string
+	HistoricalApprovalDBPath      string
+	HistoricalWorkflowLibraryPath string
+	WorkDir                       string
+	Now                           time.Time
 	// AfterPhase 供故障回放测试在阶段边界模拟中断；迁移自身不依赖它。
 	AfterPhase func(phase string) error
 }
@@ -83,6 +85,11 @@ type LegacyMigrationDrillReport struct {
 	ApprovalBackupPath         string                        `json:"approval_backup_path,omitempty"`
 	ApprovalSourceSHA256Before string                        `json:"approval_source_sha256_before,omitempty"`
 	ApprovalSourceSHA256After  string                        `json:"approval_source_sha256_after,omitempty"`
+	WorkflowLibrarySourcePath  string                        `json:"workflow_library_source_path,omitempty"`
+	WorkflowLibraryWorkPath    string                        `json:"workflow_library_work_path,omitempty"`
+	WorkflowLibraryBackupPath  string                        `json:"workflow_library_backup_path,omitempty"`
+	WorkflowSourceSHA256Before string                        `json:"workflow_source_sha256_before,omitempty"`
+	WorkflowSourceSHA256After  string                        `json:"workflow_source_sha256_after,omitempty"`
 	SourceUnchanged            bool                          `json:"source_unchanged"`
 	SchemaSteps                []string                      `json:"schema_steps"`
 	Phases                     []LegacyMigrationPhaseReport  `json:"phases"`
@@ -95,6 +102,9 @@ type LegacyMigrationDrillReport struct {
 	NodeDiagnostics            []string                      `json:"node_diagnostics,omitempty"`
 	QuestionCounts             LegacyQuestionMigrationCounts `json:"question_counts"`
 	ApprovalCounts             LegacyApprovalMigrationCounts `json:"approval_counts"`
+	WorkflowCounts             LegacyWorkflowMigrationCounts `json:"workflow_counts"`
+	WorkflowManifestPath       string                        `json:"workflow_manifest_path,omitempty"`
+	WorkflowManifest           []LegacyWorkflowManifestEntry `json:"workflow_manifest,omitempty"`
 	Gaps                       []string                      `json:"gaps,omitempty"`
 }
 
@@ -172,12 +182,39 @@ func RunLegacyMigrationDrill(ctx context.Context, opts LegacyMigrationDrillOptio
 		report.ApprovalBackupPath = filepath.Join(workDir, "action-approvals.backup.db")
 	}
 
+	var workflowSource string
+	if strings.TrimSpace(opts.HistoricalWorkflowLibraryPath) != "" {
+		workflowSource, err = filepath.Abs(opts.HistoricalWorkflowLibraryPath)
+		if err != nil {
+			return report, err
+		}
+		if err := legacyDrillRejectQueryPath("historical workflow library", workflowSource); err != nil {
+			return report, err
+		}
+		if err := legacyDrillRequireSourceOutsideWorkDir(workflowSource, workDir); err != nil {
+			return report, err
+		}
+		if err := legacyDrillRequireRegularFile(workflowSource); err != nil {
+			return report, err
+		}
+		report.WorkflowLibrarySourcePath = workflowSource
+		report.WorkflowLibraryWorkPath = filepath.Join(workDir, legacyWorkflowLibraryWorkName)
+		report.WorkflowLibraryBackupPath = filepath.Join(workDir, legacyWorkflowLibraryBackupName)
+		report.WorkflowManifestPath = filepath.Join(workDir, legacyWorkflowManifestName)
+	}
+
 	report.TaskSourceSHA256Before, err = legacyFileSHA256(taskSource)
 	if err != nil {
 		return report, err
 	}
 	if approvalSource != "" {
 		report.ApprovalSourceSHA256Before, err = legacyFileSHA256(approvalSource)
+		if err != nil {
+			return report, err
+		}
+	}
+	if workflowSource != "" {
+		report.WorkflowSourceSHA256Before, err = legacyFileSHA256(workflowSource)
 		if err != nil {
 			return report, err
 		}
@@ -202,6 +239,11 @@ func RunLegacyMigrationDrill(ctx context.Context, opts LegacyMigrationDrillOptio
 			return report, err
 		}
 	}
+	if workflowSource != "" {
+		if err := legacyRejectLinkedDrillCopies(workflowSource, report.WorkflowLibraryBackupPath, report.WorkflowLibraryWorkPath); err != nil {
+			return report, err
+		}
+	}
 	if err := os.MkdirAll(workDir, 0o755); err != nil {
 		return report, err
 	}
@@ -210,6 +252,8 @@ func RunLegacyMigrationDrill(ctx context.Context, opts LegacyMigrationDrillOptio
 		TaskSourceSHA256:     report.TaskSourceSHA256Before,
 		ApprovalSourcePath:   approvalSource,
 		ApprovalSourceSHA256: report.ApprovalSourceSHA256Before,
+		WorkflowSourcePath:   workflowSource,
+		WorkflowSourceSHA256: report.WorkflowSourceSHA256Before,
 	}
 	if err := legacyPrepareDrillWorkDir(workDir, marker); err != nil {
 		return report, err
@@ -313,6 +357,29 @@ func RunLegacyMigrationDrill(ctx context.Context, opts LegacyMigrationDrillOptio
 		return report, err
 	}
 
+	if workflowSource != "" {
+		workflowCounts, manifest, migrateErr := legacyMigrateWorkflowLibrary(
+			ctx, db, workflowSource, report.WorkflowLibraryWorkPath, report.WorkflowLibraryBackupPath,
+			report.WorkflowManifestPath, now)
+		if migrateErr != nil {
+			return report, migrateErr
+		}
+		report.WorkflowCounts = workflowCounts
+		report.WorkflowManifest = manifest
+		if err := recordPhase(LegacyMigrationPhaseReport{
+			Name:         legacyMigrationPhaseWorkflowDefinitions,
+			Migrated:     workflowCounts.Migrated,
+			Skipped:      workflowCounts.Merged,
+			Rejected:     workflowCounts.Rejected + workflowCounts.Ambiguous,
+			ManualReview: workflowCounts.Unmapped,
+			Note: fmt.Sprintf("workflows=%d merged=%d copies=%d versions=%d unmapped=%d ambiguous=%d rejected=%d",
+				workflowCounts.Total, workflowCounts.Merged, workflowCounts.ProjectCopies,
+				workflowCounts.VersionsKept, workflowCounts.Unmapped, workflowCounts.Ambiguous, workflowCounts.Rejected),
+		}); err != nil {
+			return report, err
+		}
+	}
+
 	report.AfterCounts, err = legacyMigrationTableCounts(ctx, db)
 	if err != nil {
 		return report, err
@@ -346,6 +413,14 @@ func RunLegacyMigrationDrill(ctx context.Context, opts LegacyMigrationDrillOptio
 		}
 		report.SourceUnchanged = report.SourceUnchanged &&
 			report.ApprovalSourceSHA256Before == report.ApprovalSourceSHA256After
+	}
+	if workflowSource != "" {
+		report.WorkflowSourceSHA256After, err = legacyFileSHA256(workflowSource)
+		if err != nil {
+			return report, err
+		}
+		report.SourceUnchanged = report.SourceUnchanged &&
+			report.WorkflowSourceSHA256Before == report.WorkflowSourceSHA256After
 	}
 	return report, nil
 }
