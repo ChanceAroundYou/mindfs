@@ -25339,6 +25339,12 @@ groups:
       - server/internal/kanban/project_delivery.go
       - server/internal/kanban/project_delivery_store.go
       - server/internal/kanban/task_store_migrate_outbox.go
+      # G-WTQ：Project Router 4a 持久等待、回执恢复与唤醒账本（先落库再快照/补读窗口）。
+      - server/internal/kanban/project_wait.go
+      - server/internal/kanban/project_wait_schema.go
+      - server/internal/kanban/project_wait_store.go
+      - server/internal/kanban/project_wait_observe.go
+      - server/internal/kanban/wait_set.go
       # G-WTQ：Project Router 2a 项目唯一负责人、多对话上下文隔离与回合授权绑定。
       - server/internal/kanban/project_context.go
       - server/internal/kanban/project_context_schema.go
@@ -25441,6 +25447,13 @@ groups:
       - server/internal/kanban/project_inbox_queue_test.go
       - server/internal/kanban/project_inbox_terminal_test.go
       - server/internal/kanban/project_delivery_test.go
+      # G-WTQ：Project Router 4a 持久等待、回执恢复、跨重启累计、暂停/短等/取消与唤醒生命周期回归。
+      - server/internal/kanban/wait_set_test.go
+      - server/internal/kanban/wait_set_sources_test.go
+      - server/internal/kanban/wait_set_modes_test.go
+      - server/internal/kanban/wait_set_control_test.go
+      - server/internal/kanban/wait_set_restart_test.go
+      - server/internal/kanban/wait_set_lifecycle_test.go
       # G-WTQ：Project Router 2a 项目负责人、多上下文隔离、授权版本、同号重绑后旧回调和迟到清理回归。
       - server/internal/kanban/project_context_isolation_test.go
       - server/internal/kanban/project_context_isolation_fixture_test.go
@@ -25610,6 +25623,11 @@ groups:
       - 'server/internal/kanban/lifecycle_router_read_boundary_test.go:func TestLCRouterReadBoundary(t *testing.T) {'
       - 'server/internal/kanban/testdata/router_surface.json:router_read_file'
       - 'server/internal/kanban/router_prompt.md:只读边界（授权工作区内固定操作'
+      # G-WTQ：Project Router 4a 持久等待与唤醒生命周期锚点。
+      - 'server/internal/kanban/wait_set.go:func (ws *WaitSet) RegisterWait('
+      - 'server/internal/kanban/project_wait_observe.go:func (p *ProjectWaitStore) ApplyObservation('
+      - 'server/internal/kanban/router_event_lifecycle.go:func (p *ProjectWaitStore) ClaimWakeup('
+      - 'server/internal/kanban/wait_set_test.go:func TestLCWaitSet('
   - id: G-WTR
     title: 会话执行所有权、完成提交与跨节点对账
     kind: feature
