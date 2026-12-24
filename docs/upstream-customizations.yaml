@@ -25387,6 +25387,8 @@ groups:
       - server/app/lifecycle_target_gate_test.go
       # G-WTQ：Project Router 1bc 跨节点许可转发、目标前复核与真实启动次数回归。
       - server/app/lifecycle_cross_node_forward_test.go
+      # G-WTQ：Project Router 1bc 撤销委托下目标启动零新增与有效授权对照回归。
+      - server/app/lifecycle_revoked_mandate_test.go
     anchors:
       - 'server/internal/controlsync/project_mandate.go:func (idx *ProjectOwnerIndex) GrantWorkMandate('
       - 'server/app/lifecycle_authority.go:func (r *lifecycleAuthorityResolver) ResolveMandate('
@@ -25408,6 +25410,8 @@ groups:
       - 'server/internal/actionclass/grant_gate.go:func (g *TargetGate) Prepare('
       - 'server/internal/actionclass/grant_gate.go:func (g *TargetGate) Commit('
       - 'server/app/lifecycle_cross_node_forward_test.go:func TestLCCrossNodeForwardStartsOnceAndRefusesReplay('
+      - 'server/app/lifecycle_revoked_mandate_test.go:func TestLCTargetStartRevokedMandateLaunchesZero('
+      - 'server/app/lifecycle_revoked_mandate_test.go:func TestLCTargetStartValidMandateLaunchesOnce('
       - 'server/app/workspace.go:wireLifecycleAuthority(handler, m.shared, ctx.Kanban)'
       - 'web/src/components/task/TaskInspectEntries.tsx:"--accent-color": nodeColor'
       - 'web/tests/task-supervision-entry.test.mjs:task inspection inherits the owning node'

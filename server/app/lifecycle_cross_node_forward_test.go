@@ -42,6 +42,8 @@ type lifecycleCrossNodeFixture struct {
 	hookMu        sync.Mutex
 	beforeStart   func(actionID string) error
 	hookErr       error
+	// targetLaunchOK 统计目标端真实启动入口返回 2xx 的请求数，独立于许可台账。
+	targetLaunchOK int
 }
 
 func newLifecycleCrossNodeFixture(t *testing.T) *lifecycleCrossNodeFixture {
@@ -156,11 +158,16 @@ func newLifecycleCrossNodeFixture(t *testing.T) *lifecycleCrossNodeFixture {
 		callerToken: callerToken, nodeToken: nodeToken, targetHandler: targetHandler,
 	}
 	targetSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/api/tasks/") &&
-			(strings.HasSuffix(r.URL.Path, "/start") || strings.HasSuffix(r.URL.Path, "/run-now")) {
+		isStart := strings.HasPrefix(r.URL.Path, "/api/tasks/") &&
+			(strings.HasSuffix(r.URL.Path, "/start") || strings.HasSuffix(r.URL.Path, "/run-now"))
+		if isStart {
 			f.runBeforeStart(r.URL.Query().Get("action_id"))
 		}
-		targetHandler.Routes().ServeHTTP(w, r)
+		tracked := &lifecycleStatusRecorder{ResponseWriter: w}
+		targetHandler.Routes().ServeHTTP(tracked, r)
+		if isStart && tracked.status >= http.StatusOK && tracked.status < http.StatusMultipleChoices {
+			f.noteTargetLaunch()
+		}
 	}))
 	t.Cleanup(targetSrv.Close)
 
@@ -215,6 +222,18 @@ func (f *lifecycleCrossNodeFixture) takeHookErr() error {
 	err := f.hookErr
 	f.hookErr = nil
 	return err
+}
+
+func (f *lifecycleCrossNodeFixture) noteTargetLaunch() {
+	f.hookMu.Lock()
+	f.targetLaunchOK++
+	f.hookMu.Unlock()
+}
+
+func (f *lifecycleCrossNodeFixture) targetLaunchCount() int {
+	f.hookMu.Lock()
+	defer f.hookMu.Unlock()
+	return f.targetLaunchOK
 }
 
 func (f *lifecycleCrossNodeFixture) start(actionID string) *httptest.ResponseRecorder {
@@ -447,4 +466,21 @@ func TestLCCrossNodeForwardKeepsLocalTaskStartUsable(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("local task start status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
+}
+
+type lifecycleStatusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *lifecycleStatusRecorder) WriteHeader(code int) {
+	r.status = code
+	r.ResponseWriter.WriteHeader(code)
+}
+
+func (r *lifecycleStatusRecorder) Write(data []byte) (int, error) {
+	if r.status == 0 {
+		r.status = http.StatusOK
+	}
+	return r.ResponseWriter.Write(data)
 }
