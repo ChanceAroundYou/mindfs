@@ -259,3 +259,198 @@ WHERE id IN (
 	}
 	return int(n), nil
 }
+
+// ---- 4a persistent wait wakeup lifecycle ----
+// The wakeup ledger follows the same rules as router_events: CAS claim from
+// pending, completion only from claimed, due filtering before LIMIT, lease
+// recovery/reclaim, retry returning to pending, and terminal-only pruning.
+// Unlike router events it uses ProjectWaitStore's injectable clock so tests can
+// exercise due, lease and retention boundaries deterministically.
+
+func (p *ProjectWaitStore) ListPendingWakeups(ctx context.Context, now time.Time, limit int) ([]ProjectWaitWakeup, error) {
+	if err := p.ensure(); err != nil {
+		return nil, err
+	}
+	if limit <= 0 {
+		limit = 50
+	}
+	if now.IsZero() {
+		now = p.clockNow()
+	}
+	rows, err := p.db.QueryContext(ctx, `SELECT `+projectWaitWakeupColumns+`
+FROM project_wait_wakeups WHERE status = ? AND due_at <= ?
+ORDER BY created_at ASC, wakeup_id ASC LIMIT ?`,
+		string(ProjectWaitWakeupPending), formatProjectWaitTime(now), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanProjectWaitWakeupRows(rows)
+}
+
+func (p *ProjectWaitStore) ClaimWakeup(ctx context.Context, wakeupID, claimerID string) (bool, error) {
+	if err := p.ensure(); err != nil {
+		return false, err
+	}
+	wakeupID = strings.TrimSpace(wakeupID)
+	if wakeupID == "" {
+		return false, projectWaitInvalid("wakeup id required")
+	}
+	now := formatProjectWaitTime(p.clockNow())
+	res, err := p.db.ExecContext(ctx, `UPDATE project_wait_wakeups
+SET status = ?, claimed_by = ?, claimed_at = ?, updated_at = ?
+WHERE wakeup_id = ? AND status = ? AND due_at <= ?`,
+		string(ProjectWaitWakeupClaimed), strings.TrimSpace(claimerID), now, now,
+		wakeupID, string(ProjectWaitWakeupPending), now)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	if n > 0 {
+		return true, nil
+	}
+	if _, err := p.GetWakeup(ctx, wakeupID); err != nil {
+		return false, err
+	}
+	return false, nil
+}
+
+func (p *ProjectWaitStore) CompleteWakeup(ctx context.Context, wakeupID string, status ProjectWaitWakeupStatus, errText string) error {
+	if err := p.ensure(); err != nil {
+		return err
+	}
+	wakeupID = strings.TrimSpace(wakeupID)
+	if wakeupID == "" {
+		return projectWaitInvalid("wakeup id required")
+	}
+	status = ProjectWaitWakeupStatus(strings.TrimSpace(string(status)))
+	switch status {
+	case ProjectWaitWakeupDone, ProjectWaitWakeupFailed, ProjectWaitWakeupCancelled:
+	default:
+		return fmt.Errorf("project wait: wakeup cannot complete to status %q (want done|failed|cancelled)", status)
+	}
+	now := formatProjectWaitTime(p.clockNow())
+	res, err := p.db.ExecContext(ctx, `UPDATE project_wait_wakeups
+SET status = ?, last_error = ?, completed_at = ?, updated_at = ?
+WHERE wakeup_id = ? AND status = ?`,
+		string(status), errText, now, now, wakeupID, string(ProjectWaitWakeupClaimed))
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return nil
+	}
+	wakeup, err := p.GetWakeup(ctx, wakeupID)
+	if err != nil {
+		return err
+	}
+	if wakeup.Status == ProjectWaitWakeupPending {
+		return fmt.Errorf("project wait: wakeup %s must be claimed before completing (status %q)", wakeupID, wakeup.Status)
+	}
+	return fmt.Errorf("project wait: wakeup %s already %s", wakeupID, wakeup.Status)
+}
+
+func (p *ProjectWaitStore) RetryWakeup(ctx context.Context, wakeupID, reason string) (bool, error) {
+	if err := p.ensure(); err != nil {
+		return false, err
+	}
+	wakeupID = strings.TrimSpace(wakeupID)
+	if wakeupID == "" {
+		return false, projectWaitInvalid("wakeup id required")
+	}
+	now := formatProjectWaitTime(p.clockNow())
+	res, err := p.db.ExecContext(ctx, `UPDATE project_wait_wakeups
+SET status = ?, attempts = attempts + 1, claimed_by = '', claimed_at = '', last_error = ?, updated_at = ?
+WHERE wakeup_id = ? AND status = ?`,
+		string(ProjectWaitWakeupPending), reason, now, wakeupID, string(ProjectWaitWakeupClaimed))
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
+func (p *ProjectWaitStore) RecoverClaimedWakeups(ctx context.Context, reason string) (int, error) {
+	if err := p.ensure(); err != nil {
+		return 0, err
+	}
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		reason = "project wait wakeup claim interrupted"
+	}
+	now := formatProjectWaitTime(p.clockNow())
+	res, err := p.db.ExecContext(ctx, `UPDATE project_wait_wakeups
+SET status = ?,
+    last_error = CASE WHEN claimed_by <> '' THEN ? || ' (claimed by ' || claimed_by || ')' ELSE ? END,
+    claimed_by = '', claimed_at = '', updated_at = ?
+WHERE status = ?`,
+		string(ProjectWaitWakeupPending), reason, reason, now, string(ProjectWaitWakeupClaimed))
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	return int(n), nil
+}
+
+func (p *ProjectWaitStore) ReclaimStaleWakeups(ctx context.Context, before time.Time, reason string) (int, error) {
+	if err := p.ensure(); err != nil {
+		return 0, err
+	}
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		reason = "project wait wakeup lease expired"
+	}
+	now := formatProjectWaitTime(p.clockNow())
+	res, err := p.db.ExecContext(ctx, `UPDATE project_wait_wakeups
+SET status = ?,
+    last_error = CASE WHEN claimed_by <> '' THEN ? || ' (claimed by ' || claimed_by || ')' ELSE ? END,
+    claimed_by = '', claimed_at = '', updated_at = ?
+WHERE status = ? AND claimed_at <> '' AND claimed_at < ?`,
+		string(ProjectWaitWakeupPending), reason, reason, now,
+		string(ProjectWaitWakeupClaimed), formatProjectWaitTime(before))
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	return int(n), nil
+}
+
+func (p *ProjectWaitStore) PruneWakeups(ctx context.Context, cutoff time.Time, limit int) (int, error) {
+	if err := p.ensure(); err != nil {
+		return 0, err
+	}
+	if limit <= 0 {
+		limit = 200
+	}
+	res, err := p.db.ExecContext(ctx, `DELETE FROM project_wait_wakeups
+WHERE wakeup_id IN (
+  SELECT wakeup_id FROM project_wait_wakeups
+  WHERE status IN (?, ?, ?) AND created_at < ?
+  ORDER BY created_at ASC, wakeup_id ASC LIMIT ?
+)`, string(ProjectWaitWakeupDone), string(ProjectWaitWakeupFailed),
+		string(ProjectWaitWakeupCancelled), formatProjectWaitTime(cutoff), limit)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	return int(n), nil
+}
