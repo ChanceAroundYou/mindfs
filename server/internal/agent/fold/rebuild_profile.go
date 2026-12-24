@@ -218,7 +218,7 @@ func sortIntervals(intervals []rebuildInterval) {
 
 // Recheck the actual batch. A failed archive can leave a much longer
 // surviving suffix than the selection predicted, even above the net floor.
-func renderedBatchProfitable(out *Outcome, replacements []Replacement, net, bodyLen int, session *Session, profile *rebuildProfile) bool {
+func renderedBatchProfitable(budget Budget, out *Outcome, replacements []Replacement, net, bodyLen int, session *Session, profile *rebuildProfile) bool {
 	if out.SelectionStrategy != SelectionStrategyNetBenefit || len(replacements) == 0 {
 		return true
 	}
@@ -233,6 +233,7 @@ func renderedBatchProfitable(out *Outcome, replacements []Replacement, net, body
 	out.EstimatedRebuildTokens = rebuild
 	out.EstimatedRebuildSource = source
 	out.EstimatedRebuildEarliest = earliest
-	out.EstimatedNetBenefitTokens = net - rebuild
-	return net > rebuild
+	score := budget.score(net, rebuild)
+	out.EstimatedNetBenefitTokens = wholeBenefit(score)
+	return score > 0
 }

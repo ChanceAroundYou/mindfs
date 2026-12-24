@@ -65,6 +65,7 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 	out.Model = conv.Model
 	resolved := e.ResolveWindow(req, conv.Model)
 	out.Window, out.WindowSource = resolved.Tokens, resolved.Source
+	e = e.withWindow(resolved.Tokens)
 	if out.Estimated <= 0 {
 		out.Estimated = EstimateByteTokens(req.Body)
 	}
@@ -247,6 +248,7 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 		HasCommitted:        batch.HasCommitted,
 		TriggerLatched:      batch.TriggerLatched,
 		ColdTriggerLatched:  batch.ColdTriggerLatched,
+		PressureLatched:     batch.PressureLatched,
 		PreviousFallback:    batch.FallbackTarget,
 	})
 	batch.NotePolicyHysteresis(decision)
@@ -307,7 +309,7 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 				newTokens += rendered.tokens
 				newNet += rendered.tokens - EstimateTokens(rendered.replacement.Literal)
 			}
-			if selection.Strategy == SelectionStrategyPhase1 {
+			if selection.Strategy == SelectionStrategyPhase1 && budget.eventLimit == 0 {
 				// Preserve Phase 1's exact chunked drain, including render-skip
 				// accounting for blocks probeNet refuses.
 				chunkBytes, chunks := 0, 1
@@ -347,7 +349,7 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 				out.DelayReason = decision.DelayReason
 				newKeys, newPaths, newSizes = nil, nil, nil
 				newNet = 0
-			case !renderedBatchProfitable(&out, newReplacements, newNet, len(req.Body), req.Session, profile):
+			case !renderedBatchProfitable(budget, &out, newReplacements, newNet, len(req.Body), req.Session, profile):
 				decision.Decision = GateBatchPending
 				decision.PolicyReason, decision.DelayReason = PolicyBatchPending, DelayRebuildCost
 				out.PolicyReason, out.DelayReason = decision.PolicyReason, decision.DelayReason

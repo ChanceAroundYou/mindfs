@@ -53,6 +53,7 @@ type BatchState struct {
 	// batch so a harness compaction starts from a clean release band.
 	TriggerLatched     bool
 	ColdTriggerLatched bool
+	PressureLatched    bool
 	FallbackTarget     int
 }
 
@@ -76,6 +77,7 @@ func (b *BatchState) Reset(epoch int, hasCommits bool) {
 	b.RequestsSinceCommit = 0
 	b.TriggerLatched = false
 	b.ColdTriggerLatched = false
+	b.PressureLatched = false
 	b.FallbackTarget = 0
 }
 
@@ -101,6 +103,7 @@ func (b *BatchState) NotePolicyHysteresis(d Decision) {
 	}
 	b.TriggerLatched = d.TriggerLatched
 	b.ColdTriggerLatched = d.ColdTriggerLatched
+	b.PressureLatched = d.PressureLatched
 	if d.FallbackTarget > 0 {
 		b.FallbackTarget = d.FallbackTarget
 	}
@@ -134,14 +137,13 @@ type PolicyInput struct {
 	TriggerLatched      bool
 	ColdTriggerLatched  bool
 	PreviousFallback    int
+	PressureLatched     bool
 }
 
 // pressureThreshold only changes when historical tool outputs can be
-// folded. It never schedules a session summary. A missing window can use
-// the 200k working budget with calibrated usage, but the ledger must still
-// report that the real window was unknown.
+// folded for other adapters. Calibrated usage alone is not a window.
 func pressureThreshold(in PolicyInput) int {
-	if in.Window == primaryWindowTokens || (in.Window == 0 && in.Estimate.Actual > 0 && in.Estimate.ForwardEst > 0) {
+	if in.Window == primaryWindowTokens {
 		return primaryWindowTokens - primaryWindowReserve
 	}
 	if in.Window > 0 {
@@ -169,7 +171,10 @@ func DecidePolicy(cfg Config, in PolicyInput) (Budget, Decision) {
 	if interval <= 0 {
 		interval = DefaultBatchInterval
 	}
-	windowEmergency := pressureThreshold(in)
+	windowEmergency := cfg.windowPolicy.pressure
+	if windowEmergency == 0 {
+		windowEmergency = pressureThreshold(in)
+	}
 	decision := Decision{
 		Est:                  in.Estimate.Est,
 		Growth:               in.Estimate.Growth,
@@ -209,7 +214,7 @@ func DecidePolicy(cfg Config, in PolicyInput) (Budget, Decision) {
 	decision.FallbackTarget = policyFallbackTarget(cfg, in.Window, projected, in.PreviousFallback)
 
 	rail := cfg.RailTokens
-	railActive := projected > rail
+	railActive := projected > rail || cfg.windowPolicy.weight != 0 && projected == rail
 	if in.TriggerLatched && !railActive {
 		railActive = projected > rail*(100-PolicyHysteresisPercent)/100
 	}
@@ -221,12 +226,30 @@ func DecidePolicy(cfg Config, in PolicyInput) (Budget, Decision) {
 	decision.TriggerLatched = railActive
 	decision.ColdTriggerLatched = coldActive
 
+	decision.PressureLatched = windowEmergency > 0 && (projected >= windowEmergency ||
+		cfg.windowPolicy.weight != 0 && in.PressureLatched && projected > windowEmergency*(100-PolicyHysteresisPercent)/100)
 	if in.LargeBlock {
 		decision.Decision = GateFold
 		decision.PolicyReason = PolicyLargeBlock
 		return foldBudget, decision
 	}
-	if windowEmergency > 0 && projected >= windowEmergency {
+	if decision.PressureLatched {
+		if cfg.windowPolicy.weight != 0 {
+			// Allow one small rescue at entry. While pressure persists, require
+			// a full batch for another rewrite inside the normal interval.
+			if in.PressureLatched && in.HasCommitted && in.RequestsSinceCommit < interval {
+				if in.PendingNet < netThreshold {
+					decision.Decision, decision.PolicyReason, decision.DelayReason = GateBatchPending, PolicyBatchPending, DelayBatchInterval
+					return Budget{}, decision
+				}
+				foldBudget.MinNetTokens = netThreshold
+			}
+			// One bounded event, even when normal draining allows multiple chunks.
+			foldBudget.eventLimit = 262144
+			if cfg.MaxFoldBytes > 0 {
+				foldBudget.eventLimit = min(cfg.MaxFoldBytes, foldBudget.eventLimit)
+			}
+		}
 		decision.Decision = GateFold
 		decision.PolicyReason = PolicyWindowEmergency
 		return foldBudget, decision
@@ -248,6 +271,7 @@ func DecidePolicy(cfg Config, in PolicyInput) (Budget, Decision) {
 				decision.PolicyReason = PolicyNetSavings
 				budget := foldBudget
 				budget.MinNetTokens = netThreshold
+				budget.rebuildWeight = cfg.windowPolicy.weight
 				return budget, decision
 			}
 			return foldBudget, decision

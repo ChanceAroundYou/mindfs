@@ -164,6 +164,11 @@ func selectCandidates(cfg Config, session *Session, policyReason string, bodyLen
 	start := time.Now()
 	items := buildSelectionItems(candidates, used, probes)
 	fallbackSource := fallbackSelectionSource(cfg, session, policyReason)
+	if budget.rebuildWeight != 0 && (!cacheDataReliable(session) || session.CacheState != CacheHot || session.LastCacheRead <= 0) {
+		res := newSelectionResult(SelectionStrategyNetBenefit, RebuildSourceNoCacheData)
+		res.Rejected, res.DelayReason, res.Duration = true, DelayRebuildMissing, time.Since(start)
+		return res
+	}
 	if policyReason != PolicyNetSavings || !cacheDataReliable(session) || cfg.phase1Selection {
 		res := selectPhase1(items, budget)
 		res.RebuildSource = fallbackSource
@@ -222,6 +227,9 @@ func selectPhase1(items []selectionItem, budget Budget) selectionResult {
 	chunks := 0
 	for _, item := range items {
 		res.Evaluations++
+		if budget.eventLimit > 0 && item.width > budget.eventLimit-res.Bytes {
+			continue
+		}
 		if budget.MaxNewBytes > 0 && chunkBytes > 0 && chunkBytes+item.width > budget.MaxNewBytes {
 			if chunks >= MaxChunksPerEvent {
 				break
@@ -325,7 +333,7 @@ func selectNetBenefit(items []selectionItem, bodyLen int, session *Session, budg
 			knownSource = source
 			res.RebuildSource = source
 		}
-		score := sumNet - rebuild
+		score := budget.score(sumNet, rebuild)
 		if assignCombination(true, !haveBest, score, sumNet, sumBytes, earliest, k, end,
 			bestScore, bestNet, bestBytes, bestEarliest, bestK, bestEnd) {
 			haveBest = true
@@ -358,7 +366,7 @@ func selectNetBenefit(items []selectionItem, bodyLen int, session *Session, budg
 		res.RebuildSource = knownSource
 	}
 	res.RebuildEarliest = bestEarliest
-	res.NetBenefit = bestScore
+	res.NetBenefit = wholeBenefit(bestScore)
 	if bestScore <= 0 {
 		res.Rejected = true
 		return res

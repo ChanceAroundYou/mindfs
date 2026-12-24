@@ -144,15 +144,16 @@ func NewServerWithLiveCompact(liveCompact LiveCompactConfig) (*Server, error) {
 	if cfg.Observes() && cfg.ArchiveDir != "" {
 		s.metadata = newLiveCompactMetadataObserver(cfg.ArchiveDir, liveCompactMetadataQueueDepth, liveCompactMetadataMaxRows)
 	}
-	// The default harness runs on the node configuration and the server's own
+	// The default harness also honors its policy overrides and uses the server's own
 	// stores; registering it here means no later request opens them twice.
 	s.harnessMu.Lock()
+	claudeCfg := cfg.ForHarness(harnessClaude)
 	s.harnessRuntimes[harnessClaude] = &harnessRuntime{
-		cfg:          cfg,
+		cfg:          claudeCfg,
 		archive:      s.archive,
 		pointerCache: s.pointerCache,
 		ledger:       s.ledger,
-		engine:       fold.NewEngine(cfg, adapterForHarness(harnessClaude), s.archive, s.pointerCache),
+		engine:       fold.NewEngine(claudeCfg, adapterForHarness(harnessClaude), s.archive, s.pointerCache),
 	}
 	s.harnessMu.Unlock()
 	s.initLiveCompactWorkers()

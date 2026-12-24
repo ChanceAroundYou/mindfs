@@ -38,6 +38,7 @@ func TestCodexHarnessOverrideSelectsItsOwnRail(t *testing.T) {
 	defer s.Close()
 	s.RegisterProvider("llmux", upstream.URL+"/v1")
 	s.RegisterThread("thread-1", "codex-key-1")
+	seedHotPrefix(s, threadStateKey("thread-1"))
 
 	body := codexTestBody()
 	postCodexThread(t, s, "session-id", "thread-1", body)
@@ -74,6 +75,7 @@ func TestCodexHarnessKeepsItsOwnArchiveAndLedger(t *testing.T) {
 	defer s.Close()
 	s.RegisterProvider("llmux", upstream.URL+"/v1")
 	s.RegisterThread("thread-9", "codex-key-9")
+	seedHotPrefix(s, threadStateKey("thread-9"))
 	postCodexThread(t, s, "session-id", "thread-9", codexTestBody())
 	if len(forwarded) == 0 {
 		t.Fatal("request was not forwarded")

@@ -98,6 +98,8 @@ func foldGoldenCases() []foldGoldenCase {
 func newGoldenServer(t *testing.T, dir string) *Server {
 	t.Helper()
 	cfg := foldTestConfig(dir)
+	// Pin the renderer even when non-text blocks prevent a rebuild estimate.
+	cfg.LargeBlockTokens = 1
 	cfg.RailTokens = 1
 	cfg.MinFoldBytes = 1
 	cfg.MaxFoldBytes = 0
@@ -126,6 +128,7 @@ func TestFoldGolden(t *testing.T) {
 			t.Fatal(err)
 		}
 		server := newGoldenServer(t, foldGoldenDir)
+
 		body, result, pending, gate := server.foldRequestLedger("tok", tc.body(t))
 		sum := sha256.Sum256(body)
 		lines = append(lines, fmt.Sprintf(

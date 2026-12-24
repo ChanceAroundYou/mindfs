@@ -261,8 +261,8 @@ func TestPolicy200kPressure(t *testing.T) {
 	}{
 		{"explicit boundary", 200000, 159000, 159000, 1000, 160000, true},
 		{"explicit below", 200000, 159000, 159000, 999, 160000, false},
-		{"unknown with calibration", 0, 158000, 79000, 1000, 160000, true},
-		{"unknown below", 0, 158000, 79000, 999, 160000, false},
+		{"unknown with calibration", 0, 158000, 79000, 1000, 0, false},
+		{"unknown below", 0, 158000, 79000, 999, 0, false},
 		{"unknown without calibration", 0, 161000, 0, 0, 0, false},
 		{"explicit larger window", 272000, 161000, 161000, 0, 244800, false},
 		{"explicit smaller window", 100000, 90000, 90000, 0, 90000, true},
