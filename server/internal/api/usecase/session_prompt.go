@@ -28,7 +28,9 @@ func (s *Service) BuildPrompt(in BuildPromptInput) string {
 			prompt += "\n\n" + preamble + "\n"
 		}
 	}
-	return prependAgentSenderPrefix(prependSwitchHint(in, prompt), in.Sender)
+	prompt = prependSwitchHint(in, prompt)
+	prompt = s.appendHandoffPrompt(in, prompt)
+	return prependAgentSenderPrefix(prompt, in.Sender)
 }
 
 // switchReadLines counts the session lines the current agent has not read yet.

@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"time"
@@ -172,4 +173,90 @@ func activeOwner(active *activeTurnState) string {
 		return ""
 	}
 	return active.owner
+}
+
+// ErrHandoffBindingStale 表示旧绑定的迟到动作：绑定已被换绑栅栏挡住，或代次已推进。
+var ErrHandoffBindingStale = errors.New("handoff binding is fenced or stale")
+
+type handoffBindingState struct {
+	generation int64
+	fenced     bool
+}
+
+var (
+	handoffBindingsMu sync.Mutex
+	handoffBindings   = make(map[string]*handoffBindingState)
+)
+
+func handoffBindingLocked(rootID, sessionKey string) *handoffBindingState {
+	key := activeTurnKey(strings.TrimSpace(rootID), strings.TrimSpace(sessionKey))
+	state := handoffBindings[key]
+	if state == nil {
+		state = &handoffBindingState{generation: 1}
+		handoffBindings[key] = state
+	}
+	return state
+}
+
+// HandoffBindingGeneration 返回当前换绑代次。首次接触的绑定从 1 代开始。
+func HandoffBindingGeneration(rootID, sessionKey string) int64 {
+	if strings.TrimSpace(rootID) == "" || strings.TrimSpace(sessionKey) == "" {
+		return 0
+	}
+	handoffBindingsMu.Lock()
+	defer handoffBindingsMu.Unlock()
+	return handoffBindingLocked(rootID, sessionKey).generation
+}
+
+// HandoffBindingFenced 报告绑定是否已被挡住。
+func HandoffBindingFenced(rootID, sessionKey string) bool {
+	if strings.TrimSpace(rootID) == "" || strings.TrimSpace(sessionKey) == "" {
+		return false
+	}
+	handoffBindingsMu.Lock()
+	defer handoffBindingsMu.Unlock()
+	return handoffBindingLocked(rootID, sessionKey).fenced
+}
+
+// HandoffFenceBinding 先挡住旧绑定，返回被挡住的代次。挡住期间旧代次的任何动作
+// 都会被 HandoffCheckBindingAction 拒绝；只有确认旧写者停写后才能推进代次。
+func HandoffFenceBinding(rootID, sessionKey string) int64 {
+	if strings.TrimSpace(rootID) == "" || strings.TrimSpace(sessionKey) == "" {
+		return 0
+	}
+	handoffBindingsMu.Lock()
+	defer handoffBindingsMu.Unlock()
+	state := handoffBindingLocked(rootID, sessionKey)
+	state.fenced = true
+	return state.generation
+}
+
+// HandoffAdvanceBinding 在确认安全后推进代次并解除栅栏；未先挡住时拒绝推进。
+func HandoffAdvanceBinding(rootID, sessionKey string) (int64, error) {
+	if strings.TrimSpace(rootID) == "" || strings.TrimSpace(sessionKey) == "" {
+		return 0, errors.New("root id and session key required")
+	}
+	handoffBindingsMu.Lock()
+	defer handoffBindingsMu.Unlock()
+	state := handoffBindingLocked(rootID, sessionKey)
+	if !state.fenced {
+		return state.generation, errors.New("handoff binding must be fenced before advancing generation")
+	}
+	state.generation++
+	state.fenced = false
+	return state.generation, nil
+}
+
+// HandoffCheckBindingAction 校验动作携带的代次是否仍是当前活跃绑定。
+func HandoffCheckBindingAction(rootID, sessionKey string, generation int64) error {
+	if strings.TrimSpace(rootID) == "" || strings.TrimSpace(sessionKey) == "" {
+		return ErrHandoffBindingStale
+	}
+	handoffBindingsMu.Lock()
+	defer handoffBindingsMu.Unlock()
+	state := handoffBindingLocked(rootID, sessionKey)
+	if state.fenced || generation != state.generation {
+		return ErrHandoffBindingStale
+	}
+	return nil
 }
