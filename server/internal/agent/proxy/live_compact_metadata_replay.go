@@ -14,25 +14,25 @@ import (
 // metadata has no prompt text, tool input, or full engine inputs. Records that
 // came from a real engine can be grouped by session and re-emitted in their
 // stable request order; every summary explicitly carries the evidence class.
-func ReplayMetadataFile(r io.Reader) (metadataReplaySummary, error) {
+func ReplayMetadataFile(r io.Reader) (MetadataReplaySummary, error) {
 	var records []liveCompactMetadataRecord
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for scanner.Scan() {
 		var record liveCompactMetadataRecord
 		if err := json.Unmarshal(scanner.Bytes(), &record); err != nil {
-			return metadataReplaySummary{}, fmt.Errorf("decode metadata record: %w", err)
+			return MetadataReplaySummary{}, fmt.Errorf("decode metadata record: %w", err)
 		}
 		if record.SchemaVersion != 1 || record.SessionBucket == "" || !record.MainRequest {
-			return metadataReplaySummary{}, fmt.Errorf("metadata record missing identity or main marker")
+			return MetadataReplaySummary{}, fmt.Errorf("metadata record missing identity or main marker")
 		}
 		if record.Evidence != liveCompactEvidenceObserved {
-			return metadataReplaySummary{}, fmt.Errorf("unexpected evidence %q", record.Evidence)
+			return MetadataReplaySummary{}, fmt.Errorf("unexpected evidence %q", record.Evidence)
 		}
 		records = append(records, record)
 	}
 	if err := scanner.Err(); err != nil {
-		return metadataReplaySummary{}, err
+		return MetadataReplaySummary{}, err
 	}
 	bySession := make(map[string][]liveCompactMetadataRecord)
 	for _, record := range records {
@@ -43,7 +43,7 @@ func ReplayMetadataFile(r io.Reader) (metadataReplaySummary, error) {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
-	summary := metadataReplaySummary{SchemaVersion: 1, Evidence: liveCompactEvidenceReplay, Records: len(records), Sessions: len(keys), GateDecisions: map[string]int{}}
+	summary := MetadataReplaySummary{SchemaVersion: 1, Evidence: liveCompactEvidenceReplay, Records: len(records), Sessions: len(keys), GateDecisions: map[string]int{}}
 	for _, key := range keys {
 		session := bySession[key]
 		sort.SliceStable(session, func(i, j int) bool {
@@ -66,16 +66,16 @@ func ReplayMetadataFile(r io.Reader) (metadataReplaySummary, error) {
 // ReplayMetadataPath reads a metadata JSONL file without writing production
 // data. It is kept behind an exported function rather than a CLI verb so the
 // surface inventory remains unchanged.
-func ReplayMetadataPath(path string) (metadataReplaySummary, error) {
+func ReplayMetadataPath(path string) (MetadataReplaySummary, error) {
 	file, err := os.Open(path)
 	if err != nil {
-		return metadataReplaySummary{}, err
+		return MetadataReplaySummary{}, err
 	}
 	defer file.Close()
 	return ReplayMetadataFile(file)
 }
 
-type metadataReplaySummary struct {
+type MetadataReplaySummary struct {
 	SchemaVersion   int            `json:"schema_version"`
 	Evidence        string         `json:"evidence"`
 	Records         int            `json:"records"`
