@@ -414,13 +414,11 @@
       "brief": "DeepSeek 官方的插件化 agent harness；通过完整 ACP 适配器接入 MindFS，共用 DSH Web 的 provider、凭据和模型目录，支持会话内选择模型。",
       "installCommands": [
         { "os": ["darwin", "linux", "windows"], "command": "npm install -g @deepseek-ai/dsh@next" },
-        { "os": ["darwin", "linux", "windows"], "command": "dsh plugin --profile mindfs-acp add -w @openma/deepseek-harness-acp@0.4.36" },
-        { "os": ["darwin", "linux", "windows"], "command": "node -e \"const fs=require('node:fs'),os=require('node:os'),path=require('node:path');const root=process.env.DSH_HOME||path.join(os.homedir(),'.dsh');const file=path.join(root,'profiles','mindfs-acp','cordis.patch.yml');fs.writeFileSync(file,'# Managed by MindFS for the dedicated ACP profile.\\n\\n# Do not patch provider here. A !!js ctx.agentDefaultModel expression is evaluated\\n# outside the plugin inject scope and throws, so the acp-bridge entry fails to\\n# activate and the profile ends up with no ACP transport. The bridge inherits the\\n# composition default model instead; override per launch with DSH_MODEL.\\n[]\\n')\"" }
+        { "os": ["darwin", "linux", "windows"], "command": "dsh plugin --profile mindfs-acp add -w @openma/deepseek-harness-acp@0.4.45 --save-exact" }
       ],
       "updateCommands": [
         { "os": ["darwin", "linux", "windows"], "command": "npm install -g @deepseek-ai/dsh@next" },
-        { "os": ["darwin", "linux", "windows"], "command": "dsh plugin --profile mindfs-acp add -w @openma/deepseek-harness-acp@0.4.36" },
-        { "os": ["darwin", "linux", "windows"], "command": "node -e \"const fs=require('node:fs'),os=require('node:os'),path=require('node:path');const root=process.env.DSH_HOME||path.join(os.homedir(),'.dsh');const file=path.join(root,'profiles','mindfs-acp','cordis.patch.yml');fs.writeFileSync(file,'# Managed by MindFS for the dedicated ACP profile.\\n\\n# Do not patch provider here. A !!js ctx.agentDefaultModel expression is evaluated\\n# outside the plugin inject scope and throws, so the acp-bridge entry fails to\\n# activate and the profile ends up with no ACP transport. The bridge inherits the\\n# composition default model instead; override per launch with DSH_MODEL.\\n[]\\n')\"" }
+        { "os": ["darwin", "linux", "windows"], "command": "dsh plugin --profile mindfs-acp add -w @openma/deepseek-harness-acp@0.4.45 --save-exact" }
       ],
       "command": "dsh",
       "protocol": "acp",

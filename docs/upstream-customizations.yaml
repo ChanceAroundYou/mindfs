@@ -515,17 +515,19 @@ groups:
   - id: G-AC
     title: ACP 运行时与 agents.json 用户层合并
     kind: fix
-    symptom: "dsh/ACP agent 起不来；写用户层 agents.json 时把上游 agent 定义一起冻住，上游新增的 agent 再也不出现。"
-    why: "ACP 进程需要显式回收（runtime_reap），否则僵尸进程累积；写用户层配置时必须只读用户层再合并，不能把合并后的全量写回用户层。"
+    symptom: "DSH 升级后 ACP 握手超时、用户模型配置被清空；写用户层 agents.json 时把上游 agent 定义一起冻住，上游新增的 agent 再也不出现。"
+    why: "DSH 0.3.0-rc.5 配合 ACP 0.4.45 已验证建会话和切换模型，安装和更新都由 DSH 初始化 profile，禁止覆盖用户补丁。ACP 进程需要显式回收（runtime_reap），否则僵尸进程累积；写用户层配置时必须只读用户层再合并，不能把合并后的全量写回用户层。"
     anchors:
       - 'server/internal/agent/acp/process.go:CUSTOM(G-AC)'
       - 'agents.json:DSH_MODEL'
+      - 'agents.json:@openma/deepseek-harness-acp@0.4.45'
     files:
       - server/internal/agent/acp/process.go
       - server/internal/agent/acp/session.go
       - server/internal/agent/acp/runtime_reap_test.go
       - server/internal/agent/config.go
       - server/internal/agent/config_env_merge_test.go
+      - server/internal/agent/config_dsh_test.go
       - server/internal/api/agent_config.go
       - server/internal/api/agent_config_user_layer_test.go
       - server/internal/api/agent_api_provider.go
@@ -537,6 +539,7 @@ groups:
     tests:
       - server/internal/agent/acp/runtime_reap_test.go
       - server/internal/agent/config_env_merge_test.go
+      - server/internal/agent/config_dsh_test.go
       - server/internal/api/agent_config_user_layer_test.go
 
   # ── 后端：看板 / 任务 ───────────────────────────────────────────
