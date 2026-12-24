@@ -99,3 +99,12 @@ func TestClassifyFirstForwardToolResultUserTextDoesNotTriggerFullRequest(t *test
 		t.Fatalf("ordinary repeated log should be safe: %+v", got)
 	}
 }
+
+func TestFirstForwardPartialRepetitionPreservesUniqueContent(t *testing.T) {
+	section := firstForwardContentSection("report", 80)
+	text := strings.Join([]string{section, section, section, "本次唯一结论：样本已排除。", section}, "\n")
+	got := ClassifyFirstForward(text, "", "Bash", `{"command":"cat report.txt"}`)
+	if got.Safe {
+		t.Fatalf("partial repetition cannot justify eliding a unique conclusion: %+v", got)
+	}
+}

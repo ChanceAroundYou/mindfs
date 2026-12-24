@@ -1,7 +1,6 @@
 package fold
 
 import (
-	"crypto/sha256"
 	"strings"
 	"unicode"
 )
@@ -57,69 +56,31 @@ func logLineStructured(line string) bool {
 	return strings.Count(line, "=") >= 2 || strings.Count(line, ":") >= 2
 }
 
-// repeatedContentSections counts consecutive equal multi-line blocks in
-// otherwise unstructured text. A duplicate four-line window supplies a
-// candidate period; the candidate is then verified line by line. The repeated
-// run must cover at least half of the non-empty lines so a few coincidental
-// duplicates never make an unfamiliar document eligible.
+// Only a complete repetition can justify folding otherwise unknown text.
+// A repeated prefix may be followed by a unique finding. Use the prefix
+// function to find the shortest period in linear time, without hashing each
+// sliding window or comparing a long prefix for every possible period.
 func repeatedContentSections(text string) int {
 	lines := nonEmptyRawLines(text)
 	if len(lines) < 8 {
 		return 0
 	}
-	type candidate struct {
-		start  int
-		period int
+	prefix := make([]int, len(lines))
+	for i := 1; i < len(lines); i++ {
+		j := prefix[i-1]
+		for j > 0 && lines[i] != lines[j] {
+			j = prefix[j-1]
+		}
+		if lines[i] == lines[j] {
+			j++
+		}
+		prefix[i] = j
 	}
-	const window = 4
-	first := make(map[[32]byte]int)
-	seen := make(map[candidate]struct{})
-	for index := 0; index+window <= len(lines); index++ {
-		digest := firstForwardWindowDigest(lines[index : index+window])
-		start, ok := first[digest]
-		if !ok {
-			first[digest] = index
-			continue
-		}
-		period := index - start
-		if period < window || start+2*period > len(lines) {
-			continue
-		}
-		key := candidate{start: start, period: period}
-		if _, ok := seen[key]; ok {
-			continue
-		}
-		seen[key] = struct{}{}
-		runs := 1
-		for start+(runs+1)*period <= len(lines) &&
-			firstForwardLineRangeEqual(lines, start, start+runs*period, period) {
-			runs++
-		}
-		if runs >= 2 && runs*period*2 >= len(lines) {
-			return runs
-		}
+	period := len(lines) - prefix[len(lines)-1]
+	if len(lines)%period != 0 {
+		return 0
 	}
-	return 0
-}
-
-func firstForwardWindowDigest(lines []string) [32]byte {
-	hasher := sha256.New()
-	for _, line := range lines {
-		_, _ = hasher.Write([]byte(line))
-		_, _ = hasher.Write([]byte{'\n'})
-	}
-	var out [32]byte
-	copy(out[:], hasher.Sum(nil))
-	return out
-}
-
-func firstForwardLineRangeEqual(lines []string, first, second, width int) bool {
-	for offset := 0; offset < width; offset++ {
-		if lines[first+offset] != lines[second+offset] {
-			return false
-		}
-	}
-	return true
+	return len(lines) / period
 }
 
 func nonEmptyNormalizedLines(text string) []string {

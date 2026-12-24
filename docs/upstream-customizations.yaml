@@ -25520,6 +25520,9 @@ groups:
       - server/internal/agent/proxy/live_compact_first_forward_responses_test.go
       - server/internal/agent/proxy/live_compact_first_forward_replay_test.go
     anchors:
+      - 'server/internal/agent/fold/first_forward_normalize.go:func repeatedContentSections(text string) int {'
+      - 'server/internal/agent/fold/first_forward_classify_test.go:func TestFirstForwardPartialRepetitionPreservesUniqueContent('
+      - 'server/internal/agent/proxy/live_compact_first_forward_proxy_test.go:func TestFirstForwardProxyRepeatedContentArchiveIsolationAndStablePointer('
       - 'server/internal/agent/fold/first_forward.go:func ClassifyFirstForward(text, userText, toolName, inputSummary string) FirstForwardDecision {'
       - 'server/internal/agent/fold/first_forward_engine.go:func (e *Engine) firstForwardPass('
       - 'server/internal/agent/fold/first_forward_engine.go:func (e *Engine) newFirstForwardEntry('
