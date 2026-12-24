@@ -93,6 +93,35 @@ func (s *ActivityService) scheduleInstructions(ctx context.Context, task Task, w
 	if err != nil {
 		return nil, err
 	}
+	// 3b：先按入队顺序登记所有任务留言的用户要求序号，新要求让旧未解释要求
+	// 失效；调度循环只把最新且仍 pending 的要求交给 Router，旧指令留在账本
+	// 但不重派。legacy comment: 路径保持原 FIFO 行为。
+	instructions := s.tasks.ProjectInstructions()
+	if _, err := instructions.ReconcileJudged(ctx, task.RootID, task.ID); err != nil {
+		return nil, err
+	}
+	changes := map[string]ProjectInstructionChange{}
+	for _, msg := range messages {
+		if !isTaskMessageKey(msg.IdempotencyKey) {
+			continue
+		}
+		if msg.RootID != task.RootID {
+			return nil, ErrCommentConflict
+		}
+		change, err := instructions.RecordChange(ctx, ProjectInstructionInput{
+			RootID: task.RootID, TaskID: task.ID, MessageID: msg.ID,
+			IdempotencyKey: msg.IdempotencyKey, Source: ProjectInstructionSourceUserMessage,
+			Body: msg.Body, At: msg.CreatedAt,
+		})
+		if err != nil {
+			return nil, err
+		}
+		changes[msg.ID] = change
+	}
+	latest, hasLatest, err := instructions.LatestPendingRequirement(ctx, task.RootID, task.ID)
+	if err != nil {
+		return nil, err
+	}
 	var result *TaskActivity
 	legacyPending := false
 	for _, msg := range messages {
@@ -100,6 +129,13 @@ func (s *ActivityService) scheduleInstructions(ctx context.Context, task Task, w
 			return nil, ErrCommentConflict
 		}
 		if isTaskMessageKey(msg.IdempotencyKey) {
+			change := changes[msg.ID]
+			if !hasLatest || change.State != ProjectInstructionStatePending || change.Seq != latest.Seq {
+				if _, err := s.tasks.MessageQueue().DiscardMessage(ctx, msg.ID); err != nil {
+					return nil, err
+				}
+				continue
+			}
 			// 新运行时：message_queue 行即真值。不建占位行、不回读
 			// task_activities，载荷随 trigger 走；调用方已持 submit 锁。
 			if err := s.scheduleTaskMessageLocked(ctx, task, msg); err != nil {

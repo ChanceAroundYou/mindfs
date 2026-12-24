@@ -52,31 +52,18 @@ func (s *ActivityService) applyRouteSendToNode(
 	if !rowFound {
 		return fmt.Errorf("send_to_node: node %s has no attempt yet; start or resume the node first", nodeID)
 	}
-	if action.Mode == "interrupt" && row.Status == RunflowNodeRunning {
-		if s.nodeInterrupter == nil {
-			return errors.New("send_to_node mode=interrupt is unavailable: node interrupter not configured")
-		}
-		if err := s.nodeInterrupter.InterruptWorkflowNodeForRouter(ctx, decision.RootID, decision.TaskID, row.ID, cancelReasonOf(action)); err != nil {
-			return fmt.Errorf("send_to_node interrupt node %s: %w", nodeID, err)
-		}
-	}
 	recovery := row.Status == RunflowNodePending && row.PendingReason == RunflowNodePendingReasonRecoveryRequired
+	var sendRetrier ActivityNodeSessionRetrier
 	switch {
 	case row.Status == RunflowNodePending && workflowNodeAwaitingUser(row.PendingReason):
 		return fmt.Errorf("send_to_node: node %s is waiting for the user; answer its pending Ask with the answer tool instead of sending a message", nodeID)
 	case row.Status == RunflowNodeRunning || (row.Status == RunflowNodePending && !recovery):
-		// 这些状态可直接绑定：running 立即进会话队列；pending 先排队，
-		// 等节点启动拿到会话后由正常投递路径消费。
 	case row.Status == RunflowNodeFail || recovery:
-		retrier, ok := s.nodeRetrier.(ActivityNodeSessionRetrier)
-		if !ok || retrier == nil {
+		var ok bool
+		sendRetrier, ok = s.nodeRetrier.(ActivityNodeSessionRetrier)
+		if !ok || sendRetrier == nil {
 			return fmt.Errorf("send_to_node: node %s is %s; retry requires node retrier, which is not configured", nodeID, row.Status)
 		}
-		newRow, err := retrier.RetryFailedWorkflowNodeWithSession(ctx, decision.RootID, task.ID, row.ID, "router_send_to_node", RouterSessionModeContinue, action.BoundSessionKey)
-		if err != nil {
-			return fmt.Errorf("send_to_node retry node %s: %w", nodeID, err)
-		}
-		row = newRow
 	case row.Status == RunflowNodeSuccess:
 		return fmt.Errorf("send_to_node: node %s already succeeded; call router_resume_node with reopen=true before sending a new instruction", nodeID)
 	case row.Status == RunflowNodeCancelled:
@@ -86,24 +73,50 @@ func (s *ActivityService) applyRouteSendToNode(
 	default:
 		return fmt.Errorf("send_to_node: node %s is %s and cannot receive a message", nodeID, row.Status)
 	}
-	// ID 由决策 + seq 定死：动作被重放时落回同一队列行，不会给节点连发两遍
-	// 同样的话。G-WTQ 退役：不再落 task_activities 占位行、也不再发活动广播 ——
-	// 指令正文活在决策动作与 Router 转录里，投递真值是 message_queue 的一行。
-	_, err = s.tasks.DeliverRouterMessageToNodeSession(ctx, task.ID,
-		"route-send:"+decision.ID+":"+strconv.Itoa(action.Seq), body, row.ID, action.BoundSessionKey)
-	if err != nil {
-		return fmt.Errorf("send to node: %w", err)
+	interrupt := action.Mode == "interrupt" && row.Status == RunflowNodeRunning
+	if interrupt && s.nodeInterrupter == nil {
+		return errors.New("send_to_node mode=interrupt is unavailable: node interrupter not configured")
 	}
-	if row.Status == RunflowNodePending {
-		if s.runResumer == nil {
-			return errors.New("send_to_node: node pending but run resumer is not configured")
-		}
-		if err := s.runResumer.WakeRunflow(ctx, decision.RootID, task.ID, "send_to_node"); err != nil {
-			return fmt.Errorf("send_to_node wake run: %w", err)
+	plan := projectInterruptPlan{
+		Decision: decision, Task: task, Action: action, Kind: string(RouterActionSendToNode),
+		Body: body, Row: row, Interrupt: interrupt,
+		Deliver: func(ctx context.Context, current RunflowNode) error {
+			// ID 由决策 + seq 定死；外层账本已按同键去重，重放不会再次投递。
+			_, err := s.tasks.DeliverRouterMessageToNodeSession(ctx, task.ID,
+				"route-send:"+decision.ID+":"+strconv.Itoa(action.Seq), body, current.ID, action.BoundSessionKey)
+			if err != nil {
+				return fmt.Errorf("send to node: %w", err)
+			}
+			if current.Status == RunflowNodePending {
+				if s.runResumer == nil {
+					return errors.New("send_to_node: node pending but run resumer is not configured")
+				}
+				if err := s.runResumer.WakeRunflow(ctx, decision.RootID, task.ID, "send_to_node"); err != nil {
+					return fmt.Errorf("send_to_node wake run: %w", err)
+				}
+			}
+			return nil
+		},
+	}
+	if sendRetrier != nil {
+		plan.Retry = func(ctx context.Context) (RunflowNode, error) {
+			newRow, err := sendRetrier.RetryFailedWorkflowNodeWithSession(ctx, decision.RootID, task.ID, row.ID, "router_send_to_node", RouterSessionModeContinue, action.BoundSessionKey)
+			if err != nil {
+				return RunflowNode{}, fmt.Errorf("send_to_node retry node %s: %w", nodeID, err)
+			}
+			return newRow, nil
 		}
 	}
-	// 节点忙时保留队列；steer 没有稳定接收回执，不能再旁路发送。
-	return nil
+	cbs := projectInterruptCallbacks{
+		Interrupt: func(ictx context.Context) error {
+			if err := s.nodeInterrupter.InterruptWorkflowNodeForRouter(ictx, decision.RootID, decision.TaskID, row.ID, cancelReasonOf(action)); err != nil {
+				return fmt.Errorf("send_to_node interrupt node %s: %w", nodeID, err)
+			}
+			return nil
+		},
+	}
+	_, err = s.executeProjectInterrupt(ctx, plan, cbs)
+	return err
 }
 
 func resolveSendToRunflowNode(ctx context.Context, store *TaskStore, runID, runflowNodeID, nodeID string) (RunflowNode, bool, error) {
@@ -150,11 +163,30 @@ func (s *ActivityService) applyRouteInterruptNode(
 	if runflowNodeID == "" {
 		return errors.New("interrupt_node: node_run_id required")
 	}
-	nodeID := strings.TrimSpace(action.Reason)
-	if err := s.nodeInterrupter.InterruptWorkflowNodeForRouter(ctx, decision.RootID, decision.TaskID, runflowNodeID, cancelReasonOf(action)); err != nil {
+	row, err := s.tasks.RunflowNodeByID(ctx, runflowNodeID)
+	if err != nil {
 		return fmt.Errorf("interrupt node %s: %w", runflowNodeID, err)
 	}
-	return s.noteInterrupt(ctx, decision, task, action, "节点 "+nodeID)
+	plan := projectInterruptPlan{
+		Decision: decision, Task: task, Action: action, Kind: string(RouterActionInterruptNode),
+		Body: "", Row: row, Interrupt: true,
+	}
+	cbs := projectInterruptCallbacks{
+		Interrupt: func(ictx context.Context) error {
+			if err := s.nodeInterrupter.InterruptWorkflowNodeForRouter(ictx, decision.RootID, decision.TaskID, runflowNodeID, cancelReasonOf(action)); err != nil {
+				return fmt.Errorf("interrupt node %s: %w", runflowNodeID, err)
+			}
+			return nil
+		},
+	}
+	outcome, err := s.executeProjectInterrupt(ctx, plan, cbs)
+	if err != nil {
+		return err
+	}
+	if !outcome.Interrupted {
+		return nil
+	}
+	return s.noteInterrupt(ctx, decision, task, action, "节点 "+row.NodeID)
 }
 
 // noteInterrupt 落一条用户可见的打断说明。必须说话：打断不改节点状态，
@@ -165,10 +197,10 @@ func (s *ActivityService) noteInterrupt(ctx context.Context, decision *RouterDec
 		body += "：" + reason
 	}
 	_, err := s.applyVisibleSystemNote(ctx, routerNote{
-		ID:       "route-interrupt:" + decision.ID + ":" + strconv.Itoa(action.Seq),
-		TaskID:   decision.TaskID,
-		Body:     body,
-		Class:    ActivityClassDiagnostic,
+		ID:     "route-interrupt:" + decision.ID + ":" + strconv.Itoa(action.Seq),
+		TaskID: decision.TaskID,
+		Body:   body,
+		Class:  ActivityClassDiagnostic,
 	})
 	return err
 }
