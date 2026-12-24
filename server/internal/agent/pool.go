@@ -31,6 +31,10 @@ type Pool struct {
 	acp                *acp.Runtime
 	claude             *claude.Runtime
 	codex              *codex.Runtime
+	workerGate         *agenttypes.WorkerGate
+	openClaudeSession  func(context.Context, claude.OpenOptions) (agenttypes.Session, error)
+	openCodexSession   func(context.Context, codex.OpenOptions) (agenttypes.Session, error)
+	openACPSession     func(context.Context, acp.OpenOptions) (agenttypes.Session, error)
 	runtimeLocksMu     sync.Mutex
 	runtimeLocks       map[runtimeGroup]*runtimeLock
 	memoryMu           sync.RWMutex
@@ -71,6 +75,7 @@ type sessionEntry struct {
 	// gateway repeats it in every request body, which is how a shared `agy acp`
 	// process's traffic is attributed to the right conversation.
 	conversationID string
+	workerLease    *agenttypes.WorkerLease
 }
 
 // PoolOptions carries node-local feature configuration that is not part of the
@@ -209,6 +214,10 @@ retryExisting:
 			p.mu.Lock()
 			goto retryExisting
 		}
+		if err := checkWorkerSessionReuse(entry, in.WorkerBoundary); err != nil {
+			p.mu.Unlock()
+			return nil, err
+		}
 		entry.lastUsedAt = time.Now()
 		p.mu.Unlock()
 		return entry.session, nil
@@ -237,6 +246,10 @@ retryExisting:
 		return nil, errors.New("agent pool closed")
 	}
 	if entry, ok := p.sessions[in.SessionKey]; ok && entry != nil && entry.session != nil {
+		if err := checkWorkerSessionReuse(entry, in.WorkerBoundary); err != nil {
+			p.mu.Unlock()
+			return nil, err
+		}
 		entry.lastUsedAt = time.Now()
 		existing := entry.session
 		p.mu.Unlock()
@@ -244,10 +257,22 @@ retryExisting:
 	}
 	p.mu.Unlock()
 
-	// openSession starts subprocesses and can be slow, so keep it outside the pool lock.
-	sess, err := p.openSession(ctx, protocol, def, in)
+	lease, err := p.admitWorkerSessionLease(protocol, in)
 	if err != nil {
 		return nil, err
+	}
+	// openSession starts subprocesses and can be slow, so keep it outside the pool lock.
+	sess, err := p.openSession(ctx, protocol, def, in, lease)
+	if err != nil {
+		releaseWorkerLease(lease)
+		return nil, err
+	}
+	if lease != nil {
+		if err := lease.CheckActive(); err != nil {
+			_ = sess.Close()
+			releaseWorkerLease(lease)
+			return nil, err
+		}
 	}
 	// Claude and Codex children inherit a process-local proxy URL. If MindFS
 	// is hard-killed, they must not survive pointing at that dead port.
@@ -255,6 +280,7 @@ retryExisting:
 	if protocol == ProtocolClaudeSDK || protocol == ProtocolCodexSDK {
 		if err := attachSessionProcessID(p.processGuard, sess); err != nil {
 			_ = sess.Close()
+			releaseWorkerLease(lease)
 			return nil, fmt.Errorf("bind agent process to lifetime guard: %w", err)
 		}
 	}
@@ -263,17 +289,31 @@ retryExisting:
 	if p.closed {
 		p.mu.Unlock()
 		_ = sess.Close()
+		releaseWorkerLease(lease)
 		return nil, errors.New("agent pool closed")
 	}
 	// Another goroutine may have created the same session while the lock was released.
 	if entry, ok := p.sessions[in.SessionKey]; ok {
 		existing := entry.session
+		reuseErr := checkWorkerSessionReuse(entry, in.WorkerBoundary)
 		entry.lastUsedAt = time.Now()
 		p.mu.Unlock()
-		if protocol == ProtocolClaudeSDK {
+		if reuseErr != nil || protocol == ProtocolClaudeSDK || lease != nil {
 			_ = sess.Close()
 		}
+		releaseWorkerLease(lease)
+		if reuseErr != nil {
+			return nil, reuseErr
+		}
 		return existing, nil
+	}
+	if lease != nil {
+		if err := lease.CheckActive(); err != nil {
+			p.mu.Unlock()
+			_ = sess.Close()
+			releaseWorkerLease(lease)
+			return nil, err
+		}
 	}
 	// Codex names its conversation by a thread id; registering it is what lets
 	// the proxy attribute (and fold) requests that arrive on /c/{provider}/.
@@ -301,6 +341,7 @@ retryExisting:
 		proxyToken:     proxyToken,
 		threadID:       threadID,
 		conversationID: conversationID,
+		workerLease:    lease,
 	}
 	delete(p.pendingProxyTokens, in.SessionKey)
 	// Register under the pool lock: a close that took the entry just before

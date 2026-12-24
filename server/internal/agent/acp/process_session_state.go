@@ -38,6 +38,7 @@ type sessionState struct {
 	contextUsageUpdateSeen bool
 	lastUsage              cumulativeTokenUsage
 	onUpdate               func(SessionUpdate)
+	workerLease            *types.WorkerLease
 	mu                     sync.RWMutex
 }
 
@@ -65,6 +66,21 @@ func (s *sessionState) getOnUpdate() func(SessionUpdate) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.onUpdate
+}
+
+func (s *sessionState) setWorkerLease(lease *types.WorkerLease) {
+	s.mu.Lock()
+	s.workerLease = lease
+	s.mu.Unlock()
+}
+
+func (s *sessionState) getWorkerLease() *types.WorkerLease {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.workerLease
 }
 
 func (s *sessionState) setModels(models *acp.SessionModelState) {

@@ -73,6 +73,19 @@ func (c *mindfsClient) RequestPermission(ctx context.Context, params acp.Request
 	// CUSTOM(G-ZJ): antigravity 的 ask_question 用 request_permission 挂起等答案，
 	// 不是普通工具的 allow/reject。先把这类提问绑回 pending 表挂起等用户在卡片上作答，
 	// 未绑定的（比如 unknown call）直接取消，让 agy 收尾而不是自动选第一个选项。
+	if c != nil && c.proc != nil {
+		if state := c.proc.getSessionByID(string(params.SessionId)); state != nil {
+			if lease := state.getWorkerLease(); lease != nil {
+				kind := acp.ToolKindOther
+				if params.ToolCall.Kind != nil {
+					kind = *params.ToolCall.Kind
+				}
+				if err := lease.AuthorizeTool(workerACPToolForKind(kind)); err != nil {
+					return workerACPDenyPermissionResponse(params.Options), nil
+				}
+			}
+		}
+	}
 	if c.proc != nil && c.proc.agentName == "antigravity" {
 		if questions := acpAskUserQuestions(params.ToolCall.RawInput); len(questions) > 0 {
 			return c.proc.waitPermissionAskUser(ctx, string(params.ToolCall.ToolCallId), params.Options), nil
@@ -151,16 +164,72 @@ func (c *mindfsClient) UnstableCreateElicitation(ctx context.Context, req acp.Un
 }
 
 func (c *mindfsClient) ReadTextFile(ctx context.Context, params acp.ReadTextFileRequest) (acp.ReadTextFileResponse, error) {
+	if lease := c.workerLeaseForSession(params.SessionId); lease != nil {
+		if err := lease.AuthorizeTool("Read"); err != nil {
+			return acp.ReadTextFileResponse{}, err
+		}
+	}
 	// Agent handles file operations itself
 	return acp.ReadTextFileResponse{Content: ""}, nil
 }
 
 func (c *mindfsClient) WriteTextFile(ctx context.Context, params acp.WriteTextFileRequest) (acp.WriteTextFileResponse, error) {
+	if lease := c.workerLeaseForSession(params.SessionId); lease != nil {
+		if err := lease.AuthorizeWrite(ctx, params.Path, "WriteTextFile"); err != nil {
+			return acp.WriteTextFileResponse{}, err
+		}
+	}
 	return acp.WriteTextFileResponse{}, nil
 }
 
 func (c *mindfsClient) CreateTerminal(ctx context.Context, params acp.CreateTerminalRequest) (acp.CreateTerminalResponse, error) {
+	if lease := c.workerLeaseForSession(params.SessionId); lease != nil {
+		if err := lease.AuthorizeTool("CreateTerminal"); err != nil {
+			return acp.CreateTerminalResponse{}, err
+		}
+	}
 	return acp.CreateTerminalResponse{}, nil
+}
+
+func (c *mindfsClient) workerLeaseForSession(sessionID acp.SessionId) *types.WorkerLease {
+	if c == nil || c.proc == nil {
+		return nil
+	}
+	state := c.proc.getSessionByID(string(sessionID))
+	if state == nil {
+		return nil
+	}
+	return state.getWorkerLease()
+}
+
+func workerACPToolForKind(kind acp.ToolKind) string {
+	switch kind {
+	case acp.ToolKindRead:
+		return "Read"
+	case acp.ToolKindSearch:
+		return "Search"
+	case acp.ToolKindThink:
+		return "Think"
+	default:
+		return string(kind)
+	}
+}
+
+func workerACPDenyPermissionResponse(options []acp.PermissionOption) acp.RequestPermissionResponse {
+	for _, opt := range options {
+		if opt.Kind == acp.PermissionOptionKindRejectOnce || opt.Kind == acp.PermissionOptionKindRejectAlways {
+			return acp.RequestPermissionResponse{
+				Outcome: acp.RequestPermissionOutcome{
+					Selected: &acp.RequestPermissionOutcomeSelected{OptionId: opt.OptionId},
+				},
+			}
+		}
+	}
+	return acp.RequestPermissionResponse{
+		Outcome: acp.RequestPermissionOutcome{
+			Cancelled: &acp.RequestPermissionOutcomeCancelled{},
+		},
+	}
 }
 
 func (c *mindfsClient) TerminalOutput(ctx context.Context, params acp.TerminalOutputRequest) (acp.TerminalOutputResponse, error) {

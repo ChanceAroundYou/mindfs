@@ -89,6 +89,8 @@ type session struct {
 	// toolPolicy 非空时启用 deny-by-default 工具闸门（Task Router 会话）。
 	// 普通会话为 nil，handleCanUseTool 行为完全不变。
 	toolPolicy *types.ToolPolicy
+	// workerLease 非空时把受管 Worker 执行边界接到权限回调；普通会话为 nil。
+	workerLease *types.WorkerLease
 
 	sawDelta        bool
 	sawMessageText  bool

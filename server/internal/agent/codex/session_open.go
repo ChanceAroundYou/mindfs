@@ -3,6 +3,7 @@ package codex
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 
@@ -43,6 +44,9 @@ type OpenOptions struct {
 	// crossed providers, because the fork carries reasoning encrypted by the
 	// old provider.
 	OnThreadRethreaded func(threadID string)
+	// WorkerLease 非空时启用受管 Worker 执行边界：仅接受只读租约，
+	// 并在启动 app-server 之前检查是否已撤权。
+	WorkerLease *types.WorkerLease
 }
 
 type Runtime struct {
@@ -58,29 +62,22 @@ func (r *Runtime) OpenSession(ctx context.Context, opts OpenOptions) (types.Sess
 	if opts.SessionKey == "" {
 		return nil, errors.New("session key required")
 	}
+	if opts.WorkerLease != nil {
+		if opts.WorkerLease.Duty() != types.WorkerDutyReadOnly {
+			return nil, fmt.Errorf("%w: codex worker lease duty %q is not read-only", types.ErrWorkerBoundaryUnsupported, opts.WorkerLease.Duty())
+		}
+		if err := opts.WorkerLease.CheckActive(); err != nil {
+			return nil, err
+		}
+	}
 	client := r.getOrCreateClient(opts)
 	var sess *session
-	threadOptions := codexsdk.ThreadOptions{
-		Model:                 harnessModelArg(opts.Model),
-		ModelReasoningEffort:  codexsdk.ModelReasoningEffort(strings.TrimSpace(opts.Effort)),
-		FastService:           strings.TrimSpace(opts.FastService),
-		SandboxMode:           codexsdk.SandboxModeFullAccess,
-		WorkingDirectory:      opts.RootPath,
-		DeveloperInstructions: strings.TrimSpace(opts.DeveloperInstructions),
-		ApprovalPolicy:        codexsdk.ApprovalModeNever,
-		ApprovalHandler: func(_ codexsdk.ApprovalRequest) (codexsdk.ApprovalDecision, error) {
-			return codexsdk.ApprovalDecisionApproved, nil
-		},
-		AskUserHandler: func(req codexsdk.AskUserRequest) (codexsdk.AskUserResponse, error) {
-			if sess == nil {
-				return codexsdk.AskUserResponse{}, errors.New("codex session not initialized")
-			}
-			return sess.handleAskUserRequest(req)
-		},
-	}
-	if opts.PlanMode {
-		threadOptions.CollaborationMode = codexCollaborationMode(true)
-	}
+	threadOptions := codexThreadOptions(opts, func(req codexsdk.AskUserRequest) (codexsdk.AskUserResponse, error) {
+		if sess == nil {
+			return codexsdk.AskUserResponse{}, errors.New("codex session not initialized")
+		}
+		return sess.handleAskUserRequest(req)
+	})
 
 	var thread *codexsdk.Thread
 	if strings.TrimSpace(opts.ForkSessionID) != "" {
@@ -136,6 +133,38 @@ func (r *Runtime) OpenSession(ctx context.Context, opts OpenOptions) (types.Sess
 		agentDebugLog:      logs.NewAgentLogger(opts.RootPath, opts.SessionKey, opts.AgentName),
 	}
 	return sess, nil
+}
+
+func codexThreadOptions(opts OpenOptions, askUser func(codexsdk.AskUserRequest) (codexsdk.AskUserResponse, error)) codexsdk.ThreadOptions {
+	threadOptions := codexsdk.ThreadOptions{
+		Model:                 harnessModelArg(opts.Model),
+		ModelReasoningEffort:  codexsdk.ModelReasoningEffort(strings.TrimSpace(opts.Effort)),
+		FastService:           strings.TrimSpace(opts.FastService),
+		SandboxMode:           codexsdk.SandboxModeFullAccess,
+		WorkingDirectory:      opts.RootPath,
+		DeveloperInstructions: strings.TrimSpace(opts.DeveloperInstructions),
+		ApprovalPolicy:        codexsdk.ApprovalModeNever,
+		ApprovalHandler: func(_ codexsdk.ApprovalRequest) (codexsdk.ApprovalDecision, error) {
+			return codexsdk.ApprovalDecisionApproved, nil
+		},
+		AskUserHandler: askUser,
+	}
+	if opts.WorkerLease != nil {
+		// Read-only worker: no workspace writes, no network/web search, and
+		// any approval request is rejected rather than auto-approved.
+		threadOptions.SandboxMode = codexsdk.SandboxModeReadOnly
+		threadOptions.NetworkAccessEnabled = false
+		threadOptions.WebSearchMode = codexsdk.WebSearchModeDisabled
+		threadOptions.AdditionalDirectories = nil
+		threadOptions.ApprovalPolicy = codexsdk.ApprovalModeOnRequest
+		threadOptions.ApprovalHandler = func(_ codexsdk.ApprovalRequest) (codexsdk.ApprovalDecision, error) {
+			return codexsdk.ApprovalDecisionRejected, nil
+		}
+	}
+	if opts.PlanMode {
+		threadOptions.CollaborationMode = codexCollaborationMode(true)
+	}
+	return threadOptions
 }
 
 func forkCodexThread(ctx context.Context, client *codexsdk.Codex, opts codexsdk.ThreadOptions, sourceThreadID string, userOrdinal *int) (string, error) {

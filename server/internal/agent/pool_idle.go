@@ -78,6 +78,9 @@ func (p *Pool) releaseSessionsDetailed(now time.Time, reason string, eligible fu
 			// The conversation is gone even when its shared process survives.
 			p.compactProxy.UnregisterConversation(entry.proxyToken, entry.conversationID)
 		}
+		if err == nil {
+			releaseWorkerLease(entry.workerLease)
+		}
 		p.mu.Lock()
 		current := p.sessions[entry.sessionKey]
 		if current == entry {

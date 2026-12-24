@@ -139,6 +139,9 @@ type OpenSessionInput struct {
 	Tools []ToolSpec
 	// ToolPolicy 是 deny-by-default 的工具闸门；nil 时沿用旧行为。
 	ToolPolicy *ToolPolicy
+	// WorkerBoundary 非空时把本次委托交给 Worker 执行边界准入（只读/写职责、
+	// 工作区与撤权）；nil 时保留普通非受管会话行为。
+	WorkerBoundary *WorkerBoundary
 	// CallerToken 是本会话的 Agent gateway 令牌。pool 只把它注入 Claude 这类
 	// 一会话一进程的 harness；codex/ACP 的常驻共享进程绝不能带上它。
 	CallerToken string

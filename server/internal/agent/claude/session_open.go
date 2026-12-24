@@ -36,6 +36,8 @@ type OpenOptions struct {
 	// Tools/ToolPolicy 只在 Router 会话里非空；普通会话保持 nil。
 	Tools      []types.ToolSpec
 	ToolPolicy *types.ToolPolicy
+	// WorkerLease 非空时为受管只读 Worker 会话，权限回调先过边界闸门。
+	WorkerLease *types.WorkerLease
 	// SettingsJSON 作为 `--settings` 传给 CLI（最高优先级的 settings 来源）。
 	// 目前只用于把 ANTHROPIC_BASE_URL 指到 per-session 代理：用户 settings 的
 	// env 会覆盖进程环境，不这样改道 CLI 根本不会经过代理。
@@ -63,6 +65,7 @@ func (r *Runtime) OpenSession(ctx context.Context, opts OpenOptions) (types.Sess
 		rootPath:        opts.RootPath,
 		baseEnv:         cloneEnv(opts.Env),
 		toolPolicy:      opts.ToolPolicy,
+		workerLease:     opts.WorkerLease,
 	}
 
 	optionList := []claudeagent.Option{
