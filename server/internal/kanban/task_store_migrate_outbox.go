@@ -43,6 +43,11 @@ func (s *TaskStore) retireOutboxTables() error {
 			}
 		}
 	}
+	// Project Router 3a 独立 outbox 迁移：建收件索引/回执与发送端 outbox 表。
+	// 只增新表、幂等可重跑，与旧 outbox 退役在同一迁移步骤完成。
+	if err := MigrateProjectMessagingSchema(s.db); err != nil {
+		return err
+	}
 	return recordSchemaMigration(s.db, schemaStepRetireOutbox)
 }
 
