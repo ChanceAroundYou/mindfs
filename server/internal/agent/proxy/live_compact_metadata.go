@@ -102,16 +102,15 @@ type metadataFolds struct {
 }
 
 type liveCompactMetadataObserver struct {
-	queue          chan liveCompactMetadataRecord
-	dir            string
-	maxRows        int
-	rows           int
-	initialRecords int
-	total          atomic.Uint64
-	dropped        atomic.Uint64
-	stop           chan struct{}
-	done           chan struct{}
-	closeOnce      sync.Once
+	queue     chan liveCompactMetadataRecord
+	dir       string
+	maxRows   int
+	rows      int
+	total     atomic.Uint64
+	dropped   atomic.Uint64
+	stop      chan struct{}
+	done      chan struct{}
+	closeOnce sync.Once
 }
 
 func newLiveCompactMetadataObserver(dir string, queueDepth, maxRows int) *liveCompactMetadataObserver {
@@ -125,7 +124,6 @@ func newLiveCompactMetadataObserver(dir string, queueDepth, maxRows int) *liveCo
 		queue: make(chan liveCompactMetadataRecord, queueDepth),
 		dir:   dir, maxRows: maxRows, stop: make(chan struct{}), done: make(chan struct{}),
 	}
-	observer.initialRecords = 1
 	go observer.run()
 	return observer
 }
@@ -296,7 +294,7 @@ func (s *Server) startMetadataRequest(token, route, harness string, ctx metadata
 	}
 	record := liveCompactMetadataRecord{
 		SchemaVersion: 1, Evidence: liveCompactEvidenceObserved, TS: time.Now().Unix(),
-		SessionBucket: metadataSessionBucket(ctx.sessionBucket), RequestSequence: s.metadata.issueSequence(),
+	SessionBucket: metadataSessionBucket(ctx.sessionBucket), RequestSequence: s.metadata.issueSequence(),
 		MainRequest: true, Route: route, Harness: harness,
 		WindowTokens: window, WindowSource: source,
 		Generation: ctx.generation, CompactionEpoch: ctx.epoch, CompactionCount: ctx.compactions,
@@ -355,7 +353,7 @@ func (s *Server) metadataRequestContext(token string) (metadataRequestContext, b
 		return metadataRequestContext{}, false
 	}
 	boundary := "steady"
-	if st.live.pendingColdFold {
+	if st.live.compactionEpoch > 0 && st.live.pendingColdFold {
 		boundary = "post_compact"
 	} else if st.live.compactionEpoch > 0 {
 		boundary = "after_compaction"
@@ -380,13 +378,6 @@ func (s *Server) harnessRuntimeForMetadata(harness string) *harnessRuntime {
 func metadataContextFor(s *Server, token string) metadataRequestContext {
 	ctx, _ := s.metadataRequestContext(token)
 	return ctx
-}
-
-func (s *Server) cacheStateFromSnapshot(token string, fallback string) string {
-	if s == nil {
-		return fallback
-	}
-	return s.cacheState(token)
 }
 
 func (s *Server) cacheState(token string) string {

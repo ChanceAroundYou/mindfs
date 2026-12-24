@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -157,7 +158,17 @@ func TestLiveCompactMetadataRecordsFoldedFirstForwardAndCompactionBoundary(t *te
 	if status := proxyPOST(t, s, "/p/tok-ff/v1/messages", body); status != http.StatusOK {
 		t.Fatalf("status = %d", status)
 	}
-	record := waitLiveCompactMetadata(t, dir, 1)[0]
+	if status, _, _ := proxyRead(t, s, "/p/tok-ff/context/read?archive=invalid.txt", nil); status == http.StatusOK {
+		t.Fatal("invalid read-back succeeded")
+	}
+	s.mu.Lock()
+	s.sessions["tok-ff"].live.cacheUnknown = false
+	s.sessions["tok-ff"].live.lastCacheState = fold.CacheHot
+	s.mu.Unlock()
+	if status := proxyPOST(t, s, "/p/tok-ff/v1/messages", body); status != http.StatusOK {
+		t.Fatalf("second status = %d", status)
+	}
+	record := waitLiveCompactMetadata(t, dir, 2)[0]
 	if record.CompactionEpoch != 3 || record.CompactionCount != 2 || record.CompactionBoundary != "post_compact" {
 		t.Fatalf("compaction boundary = %+v", record)
 	}
@@ -166,6 +177,39 @@ func TestLiveCompactMetadataRecordsFoldedFirstForwardAndCompactionBoundary(t *te
 	}
 	if record.EstimateSource == "" || record.Cost.EstimatedRebuildSource == "" {
 		t.Fatalf("cost/reason sources = %+v", record)
+	}
+	second := waitLiveCompactMetadata(t, dir, 2)[1]
+	if second.CompactionEpoch != 3 || second.CacheStateBefore != fold.CacheHot {
+		t.Fatalf("second compaction boundary = %+v", second)
+	}
+}
+
+func TestLiveCompactMetadataDistinctSessionsStayIsolated(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "context")
+	s, err := NewServerWithLiveCompact(LiveCompactConfig{Mode: LiveCompactShadow, ArchiveDir: dir, MinBodyBytes: 1 << 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprint(w, phase1MessagesStream(500, 0, 30000))
+	}))
+	defer upstream.Close()
+	s.RegisterSessionWithKey("meta-a", upstream.URL, "session-a")
+	s.RegisterSessionWithKey("meta-b", upstream.URL, "session-b")
+	for _, token := range []string{"meta-a", "meta-b"} {
+		if status := proxyPOST(t, s, "/p/"+token+"/v1/messages", []byte(`{"messages":[]}`)); status != http.StatusOK {
+			t.Fatalf("%s status = %d", token, status)
+		}
+	}
+	records := waitLiveCompactMetadata(t, dir, 2)
+	if records[0].SessionBucket == records[1].SessionBucket {
+		t.Fatalf("sessions shared metadata bucket: %+v", records)
+	}
+	if records[0].RequestSequence == records[1].RequestSequence {
+		t.Fatalf("concurrent session sequence reused: %+v", records)
 	}
 }
 
@@ -194,6 +238,49 @@ func TestLiveCompactMetadataFileIsBoundedByRows(t *testing.T) {
 	records := waitLiveCompactMetadata(t, dir, 3)
 	if len(records) != 3 || records[0].RequestSequence != 4 || records[2].RequestSequence != 6 {
 		t.Fatalf("retained records = %+v", records)
+	}
+}
+
+func TestLiveCompactMetadataConcurrentRequestsKeepDistinctEventIDs(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "context")
+	s, err := NewServerWithLiveCompact(LiveCompactConfig{
+		Mode: LiveCompactShadow, ArchiveDir: dir, MinBodyBytes: 1 << 30,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprint(w, phase1MessagesStream(1000, 0, 60000))
+	}))
+	defer upstream.Close()
+	s.RegisterSessionWithKey("concurrent-meta", upstream.URL, "concurrent-session")
+	const workers = 4
+	var wg sync.WaitGroup
+	errs := make(chan error, workers)
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs <- postMessagesConcurrent(s, "concurrent-meta", []byte(`{"messages":[]}`))
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	records := waitLiveCompactMetadata(t, dir, workers)
+	seen := make(map[uint64]bool, workers)
+	for _, record := range records {
+		if seen[record.RequestSequence] {
+			t.Fatalf("duplicate request sequence %d", record.RequestSequence)
+		}
+		seen[record.RequestSequence] = true
 	}
 }
 
@@ -226,5 +313,26 @@ func TestLiveCompactMetadataResponsesRouteRecordsMainRequest(t *testing.T) {
 	}
 	if record.SessionBucket == "thread-meta" || strings.Contains(record.SessionBucket, "session-meta") {
 		t.Fatalf("identity leaked in bucket %q", record.SessionBucket)
+	}
+}
+
+func TestReplayMetadataFileKeepsSessionsOrderedAndDistinguishesEvidence(t *testing.T) {
+	input := strings.Join([]string{
+		`{"schema_version":1,"evidence":"observed","session_bucket":"a","request_sequence":2,"main_request":true,"gate_decision":"fold","actual_context_tokens":200}`,
+		`{"schema_version":1,"evidence":"observed","session_bucket":"b","request_sequence":1,"main_request":true,"gate_decision":"below-rail","actual_context_tokens":100}`,
+		`{"schema_version":1,"evidence":"observed","session_bucket":"a","request_sequence":1,"main_request":true,"gate_decision":"fold","actual_context_tokens":-1}`,
+	}, "\n")
+	summary, err := ReplayMetadataFile(strings.NewReader(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.Evidence != liveCompactEvidenceReplay || summary.Records != 3 || summary.Sessions != 2 {
+		t.Fatalf("summary identity = %+v", summary)
+	}
+	if summary.GateDecisions["fold"] != 2 || summary.GateDecisions["below-rail"] != 1 || summary.ObservedUsage != 2 {
+		t.Fatalf("summary counters = %+v", summary)
+	}
+	if _, err := ReplayMetadataFile(strings.NewReader(`{"schema_version":1,"evidence":"simulated"}`)); err == nil {
+		t.Fatal("simulated metadata must not be accepted as exact replay")
 	}
 }
