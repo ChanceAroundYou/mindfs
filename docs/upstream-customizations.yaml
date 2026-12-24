@@ -9748,7 +9748,7 @@ groups:
       - 'server/internal/agent/fold/adapter.go:type Adapter interface {'
       - 'server/internal/agent/fold/adapter.go:Preview bool'
       - 'server/internal/agent/fold/preview.go:func (e *Engine) preview('
-      - 'server/internal/agent/proxy/live_compact_fold_request.go:Preview:        !allowed,'
+      - 'server/internal/agent/proxy/live_compact_fold_request.go:Preview:             !allowed,'
       - 'server/internal/agent/proxy/live_compact_gate_view.go:func gateFromOutcome(out fold.Outcome, growth int) liveCompactGate {'
       - 'server/internal/agent/proxy/fold_golden_test.go:const foldGoldenDir = "/tmp/mindfs-fold-golden"'
       - 'server/internal/agent/fold/engine.go:var ErrVerifyFailed = errors.New("live-compact: fold verification failed")'
