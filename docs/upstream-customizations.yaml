@@ -25406,6 +25406,16 @@ groups:
       - server/internal/api/direct_intervention.go
       - server/internal/api/http_session_message.go
       - server/internal/api/ws_session_message.go
+      # G-WTQ：Project Router 4c 上下文交接与安全换绑——启动/压缩/切换七段交接包、
+      # 旧绑定栅栏与代次推进、同 Harness 重建、等待按逻辑责任归属及窄接口。
+      - server/internal/api/usecase/session_handoff.go
+      - server/internal/api/usecase/session_handoff_types.go
+      - server/internal/api/usecase/session_handoff_util.go
+      - server/internal/api/usecase/session_handoff_render.go
+      - server/internal/api/usecase/session_handoff_rebind.go
+      - server/internal/api/usecase/session_handoff_waits.go
+      - server/internal/api/usecase/session_prompt.go
+      - server/internal/api/usecase/session_turn_registry.go
     tests:
       # 隔离后端不能继承托管会话身份、用户目录和上游凭据。
       - e2e/test_lifecycle_isolation.py
@@ -25521,6 +25531,10 @@ groups:
       - server/internal/kanban/project_intervention_stop_test.go
       - server/internal/api/direct_intervention_test.go
       - server/internal/api/direct_intervention_test_helpers_test.go
+      # G-WTQ：Project Router 4c 普通/Router/Worker 200 块往返、旧线程不可达、附件缺失、
+      # 切换间新结果、禁止重跑、额度耗尽、旧绑定拦截与逻辑等待归属回归。
+      - server/internal/api/usecase/handoff_round_trip_test.go
+      - server/internal/api/usecase/handoff_round_trip_fixture_test.go
     anchors:
       - 'server/app/server.go:api.TrackLifecycleConnections(server)'
       - 'server/internal/api/lifecycle_primary.go:func (h *HTTPHandler) handleLifecycleRecheck('
@@ -25751,6 +25765,17 @@ groups:
       - 'server/internal/kanban/project_intervention_test.go:func TestLCDirectIntervention(t *testing.T) {'
       - 'server/internal/kanban/project_intervention_stop_test.go:func TestLCDirectInterventionStopControlPath(t *testing.T) {'
       - 'server/internal/api/direct_intervention_test.go:func TestLCDirectIntervention(t *testing.T) {'
+      # G-WTQ：Project Router 4c 七段交接包、旧绑定栅栏与安全换绑锚点。
+      - 'server/internal/api/usecase/session_handoff.go:func (s *Service) appendHandoffPrompt('
+      - 'server/internal/api/usecase/session_handoff.go:func (s *Service) buildHandoffPacket('
+      - 'server/internal/api/usecase/session_handoff_render.go:func renderHandoffPacket('
+      - 'server/internal/api/usecase/session_handoff_rebind.go:func (s *Service) RebindHandoff('
+      - 'server/internal/api/usecase/session_handoff_waits.go:type KanbanHandoffWaitSource struct {'
+      - 'server/internal/api/usecase/session_prompt.go:prompt = s.appendHandoffPrompt(in, prompt)'
+      - 'server/internal/api/usecase/session_turn_registry.go:func HandoffFenceBinding('
+      - 'server/internal/api/usecase/session_turn_registry.go:func HandoffAdvanceBinding('
+      - 'server/internal/api/usecase/session_turn_registry.go:func HandoffCheckBindingAction('
+      - 'server/internal/api/usecase/handoff_round_trip_test.go:func TestLCHandoffRoundTrip('
   - id: G-WTR
     title: 会话执行所有权、完成提交与跨节点对账
     kind: feature
