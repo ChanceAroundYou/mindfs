@@ -159,3 +159,19 @@ func releaseWorkerLease(lease *agenttypes.WorkerLease) {
 		lease.Release()
 	}
 }
+
+// SetClaudeOpenerForTest overrides the Claude session opener for tests.
+func (p *Pool) SetClaudeOpenerForTest(fn func(context.Context, claude.OpenOptions) (agenttypes.Session, error)) {
+	p.openClaudeSession = fn
+}
+
+// WorkerLeaseForTest exposes the worker lease for a live session key.
+func (p *Pool) WorkerLeaseForTest(sessionKey string) (*agenttypes.WorkerLease, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	entry := p.sessions[sessionKey]
+	if entry == nil || entry.workerLease == nil {
+		return nil, false
+	}
+	return entry.workerLease, true
+}

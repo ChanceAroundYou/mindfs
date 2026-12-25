@@ -233,6 +233,9 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 		// 取消只打断回合、不收进程；这条端口负责把节点专开的会话关掉（agent 池随之
 		// 杀整棵进程树）。缺了它，被取消的节点 CLI 会一直挂着，下一轮再拉新 attempt。
 		services.Kanban.SetWorkflowNodeTerminatorForRoot(root.ID, workflowNodeTerminator{rootID: root.ID, svc: services})
+		// 终态/停止封板要撤销旧 Worker 身份；不绑真实 Pool 时 Complete/Cancel 只会
+		// 写库封板，旧委托仍能继续发消息/写入。
+		services.Kanban.SetStopScopeWorkerRevoker(root.ID, services.GetAgentPool())
 		// WP-03 启动恢复：必须在 KickPending（异步起 RunTask）之前同步执行，
 		// 否则 pending 的 ContinueRequest 会被执行体先消费掉。探针按 root 传入（每个 root
 		// 有自己的 session manager）；不可确定时 RecoverOnStartup 标 unknown 并把任务置

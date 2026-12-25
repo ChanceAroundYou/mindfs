@@ -25028,6 +25028,9 @@ groups:
       - server/internal/kanban/router_prompt_guidance_test.go
       - server/internal/kanban/router_user_turn_supervision_test.go
       - server/internal/kanban/intake_policy_test.go
+      - server/internal/kanban/terminal_worker_pool_test.go
+      - server/internal/kanban/stop_scope_worker_test.go
+      - server/internal/agent/worker_boundary_admission_test.go
     anchors:
       - 'server/internal/kanban/router_turn_message.go:func routerTurnMessageAt('
       - 'server/internal/kanban/router_turn_message.go:func (rs *RouterService) routerTurnState('
@@ -25065,6 +25068,10 @@ groups:
       - web/src/components/task/TaskInspectEntries.tsx
       - server/internal/kanban/run_node_settings.go
       - web/src/components/task/NodeSettings.tsx
+      - server/app/workspace_build.go
+      - server/internal/agent/worker_boundary.go
+      - server/internal/kanban/stop_scope.go
+      - server/internal/kanban/stop_scope_execution.go
       - server/internal/api/http_global_pending_test.go
       - server/internal/api/http_task_retired_actions_test.go
       - server/internal/kanban/runflow_canonical.go
