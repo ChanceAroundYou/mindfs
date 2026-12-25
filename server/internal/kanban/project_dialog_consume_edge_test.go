@@ -27,7 +27,7 @@ func TestLCProjectDialogConsumeEdgeCases(t *testing.T) {
 		for _, msg := range []ProjectDialogMessage{first, second} {
 			requestID := projectDialogInboxRequestID(msg.ID)
 			receipt, err := store.ProjectInbox().GetReceipt(ctx, requestID)
-			if err != nil || receipt.State != ProjectInboxConsumed ||
+			if err != nil || receipt.State != ProjectInboxProcessed ||
 				receipt.TurnID != requestID || receipt.SessionKey == "" {
 				t.Fatalf("receipt for %s = %+v err=%v", msg.ID, receipt, err)
 			}
@@ -181,7 +181,7 @@ WHERE root_id = ? AND project_id = ? AND context_key = ?`,
 		if inspected != 1 {
 			t.Fatalf("inspected model calls = %d, want 1", inspected)
 		}
-		if receipt := f.getReceipt(t, ctx, msg.ID); receipt.State != ProjectInboxConsumed ||
+		if receipt := f.getReceipt(t, ctx, msg.ID); receipt.State != ProjectInboxProcessed ||
 			receipt.TurnID != requestID {
 			t.Fatalf("receipt after concurrent calls = %+v", receipt)
 		}

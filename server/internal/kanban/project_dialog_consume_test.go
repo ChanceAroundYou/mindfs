@@ -141,17 +141,16 @@ func TestLCProjectDialogConsume(t *testing.T) {
 			t.Error("receipt was not consumed before model invocation")
 		}
 		receipt := f.getReceipt(t, ctx, msg.ID)
-		if receipt.State != ProjectInboxConsumed || receipt.TurnID != requestID ||
+		if receipt.State != ProjectInboxProcessed || receipt.TurnID != requestID ||
 			receipt.RootID != f.root || receipt.ProjectID != f.ref.ProjectID ||
 			receipt.SessionKey != wantSessionKey || receipt.TaskID != "" ||
 			receipt.BindingVersion != f.ref.Revision || receipt.ConsumedAt.IsZero() {
-			t.Fatalf("receipt after run = %+v, want consumed with turn %s", receipt, requestID)
+			t.Fatalf("receipt after run = %+v, want processed with turn %s", receipt, requestID)
 		}
-		if pending := lcConsumePending(t, f, ctx); len(pending) != 1 ||
-			pending[0].MessageID != msg.ID || pending[0].State != "pending" {
-			t.Fatalf("pending inputs changed by consume: %+v", pending)
+		if pending := lcConsumePending(t, f, ctx); len(pending) != 0 {
+			t.Fatalf("pending inputs after answer: %+v", pending)
 		}
-		// Same-id retransmit keeps the original message and consumed receipt.
+		// Same-id retransmit keeps the original message and processed receipt.
 		replay, queued := f.postInput(t, in)
 		if queued || replay.ID != msg.ID {
 			t.Fatalf("replay = %+v queued=%v, want existing %s", replay, queued, msg.ID)
@@ -162,23 +161,12 @@ func TestLCProjectDialogConsume(t *testing.T) {
 		if got := f.agent.calls.Load(); got != 1 {
 			t.Fatalf("model calls after repeated run = %d, want 1", got)
 		}
-		if after := f.getReceipt(t, ctx, msg.ID); after.State != ProjectInboxConsumed ||
+		if after := f.getReceipt(t, ctx, msg.ID); after.State != ProjectInboxProcessed ||
 			after.TurnID != requestID {
 			t.Fatalf("repeated run changed receipt = %+v", after)
 		}
-		// Processed receipts are also consumed results that must not re-call.
-		if _, changed, err := store.ProjectInbox().ConfirmProcessed(ctx,
-			ProjectInboxProcessRequest{RequestID: requestID, Evidence: "test-processed"}); err != nil || !changed {
-			t.Fatalf("ConfirmProcessed changed=%v err=%v", changed, err)
-		}
-		if _, err := f.svc.RunProjectDialogTurn(ctx, msg, 0); !errors.Is(err, ErrProjectDialogAlreadyConsumed) {
-			t.Fatalf("processed repeat err = %v, want ErrProjectDialogAlreadyConsumed", err)
-		}
-		if got := f.agent.calls.Load(); got != 1 {
-			t.Fatalf("model calls after processed repeat = %d, want 1", got)
-		}
-		if pending := lcConsumePending(t, f, ctx); len(pending) != 1 {
-			t.Fatalf("pending inputs after repeats = %+v, want 1 pending", pending)
+		if pending := lcConsumePending(t, f, ctx); len(pending) != 0 {
+			t.Fatalf("pending inputs reopened after repeats: %+v", pending)
 		}
 	})
 
@@ -224,8 +212,8 @@ func TestLCProjectDialogConsume(t *testing.T) {
 		if f.agent.calls.Load() != 1 {
 			t.Fatalf("model calls after valid retry = %d, want 1", f.agent.calls.Load())
 		}
-		if receipt := f.getReceipt(t, ctx, msg.ID); receipt.State != ProjectInboxConsumed {
-			t.Fatalf("receipt after valid retry = %+v, want consumed", receipt)
+		if receipt := f.getReceipt(t, ctx, msg.ID); receipt.State != ProjectInboxProcessed {
+			t.Fatalf("receipt after valid retry = %+v, want processed", receipt)
 		}
 	})
 
@@ -318,8 +306,8 @@ func TestLCProjectDialogConsume(t *testing.T) {
 		if f.agent.calls.Load() != 1 {
 			t.Fatalf("canonical retry model calls = %d, want 1", f.agent.calls.Load())
 		}
-		if receipt := f.getReceipt(t, ctx, msg.ID); receipt.State != ProjectInboxConsumed {
-			t.Fatalf("canonical retry receipt = %+v, want consumed", receipt)
+		if receipt := f.getReceipt(t, ctx, msg.ID); receipt.State != ProjectInboxProcessed {
+			t.Fatalf("canonical retry receipt = %+v, want processed", receipt)
 		}
 	})
 }

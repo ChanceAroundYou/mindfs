@@ -148,7 +148,7 @@ CREATE TABLE IF NOT EXISTS project_dialog_context_state (
 
 // PostProjectDialogMessage 保存一条项目主对话原文（项目主对话不创建 Task）。
 // 返回第二项 queued 表示本次新建；同一 client_message_id/ReplyID 重复投递返回
-// 既有行。调用方需要执行回合时显式调用 RunProjectDialogTurn。
+// 既有行。仅在该上下文显式启动了服务端消费时通知它。
 func (s *Service) PostProjectDialogMessage(ctx context.Context, in ProjectDialogMessageInput) (ProjectDialogMessage, bool, error) {
 	if s == nil {
 		return ProjectDialogMessage{}, false, errors.New("kanban service not initialized")
@@ -286,6 +286,9 @@ ON CONFLICT(root_id, project_id, context_key) DO NOTHING`,
 		bindingVersion: context.Revision,
 	}); err != nil {
 		return ProjectDialogMessage{}, false, err
+	}
+	if msg.Origin == ProjectDialogOriginUser {
+		s.notifyProjectDialog(msg.RootID, msg.ProjectID, msg.ContextKey)
 	}
 	return msg, true, nil
 }
