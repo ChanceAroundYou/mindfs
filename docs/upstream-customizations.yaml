@@ -25508,6 +25508,8 @@ groups:
     tests:
       - server/internal/kanban/project_turn_lifecycle_test.go
       - server/internal/api/project_turn_delivery_test.go
+      # SDK 只在进程启动时登记 MCP。复用旧句柄会漏掉新授权，或让迟到调用使用新授权。
+      - server/internal/api/project_dialog_sdk_test.go
       # 运行提示词、常规派发档、执行行、显式覆盖和旧任务重试。
       - server/internal/kanban/worker_dispatch_policy_test.go
       - server/internal/kanban/workflow_default_model_test.go
@@ -25664,6 +25666,10 @@ groups:
       - 'server/internal/kanban/project_turn_lifecycle_test.go:func TestLCProjectTurnLifetime('
       - 'server/internal/kanban/project_turn_lifecycle_test.go:func TestLCProjectTurnDisableInvalidatesCallbacks('
       - 'server/internal/api/project_turn_delivery_test.go:func TestLCProjectTurnDelivery('
+      - 'server/internal/api/project_dialog_sdk_test.go:func TestLCProjectSDKDialog('
+      - 'server/internal/api/project_dialog_sdk_test.go:func TestLCProjectSDKLateHandle('
+      - 'server/internal/api/project_context_runtime.go:input.TurnScopedTools = true'
+      - 'server/internal/api/usecase/session_send.go:if in.TurnScopedTools && len(in.Tools) > 0 {'
       - 'server/internal/api/usecase/session_prompt.go:prompt = in.RouterTurnEnvelope'
       - 'server/internal/kanban/workflow_types.go:const RoutineWorkerModel = "haiku"'
       - 'server/internal/kanban/router_prompt.md:常规工作优先 Claude Code + `haiku`'

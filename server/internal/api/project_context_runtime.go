@@ -39,14 +39,26 @@ func (s *AppContext) projectRouterToolBindings(rootID, sessionKey string) *route
 }
 
 func (s *AppContext) projectRouterToolHandles(rootID, sessionKey string) []kanban.RouterToolSpec {
-	specs := s.projectRouterToolBindings(rootID, sessionKey).Specs()
-	out := make([]kanban.RouterToolSpec, 0, len(specs))
-	for _, spec := range specs {
-		name := spec.Name
-		spec.Handler = func(ctx context.Context, args json.RawMessage) (string, error) {
-			return s.projectRouterToolBindings(rootID, sessionKey).call(name, ctx, args)
+	// SDK 的回调可能迟到。只保留 BeginTurn 包装过的当轮实现，不能按名称
+	// 重新查找下一轮的同名工具，即使两轮业务 ID 相同。
+	b := s.projectRouterToolBindings(rootID, sessionKey)
+	b.mu.RLock()
+	specs := b.specs
+	b.mu.RUnlock()
+	out := append([]kanban.RouterToolSpec(nil), specs...)
+	for i, spec := range specs {
+		out[i].Handler = func(ctx context.Context, args json.RawMessage) (string, error) {
+			s.mu.RLock()
+			active := s.routerTools[projectContextBindingsKey(rootID, sessionKey)] == b
+			s.mu.RUnlock()
+			if !active {
+				return "", kanban.ErrProjectContextTurnInactive
+			}
+			if problem := routerToolArgsProblem(args, spec); problem != "" {
+				return "", routerInvalidCallError(spec.Name, specs, problem)
+			}
+			return spec.Handler(ctx, args)
 		}
-		out = append(out, spec)
 	}
 	return out
 }
@@ -117,6 +129,7 @@ func (s *AppContext) runProjectContextRouterTurn(ctx context.Context, req kanban
 	input.UserTimestamp = time.Now().UTC()
 	input.ConfigDir = configDir
 	input.Tools = tools
+	input.TurnScopedTools = true
 	input.ToolPolicy = policy
 	input.OnUpdate = func(update agenttypes.Event) {
 		turn.ObserveActivity()

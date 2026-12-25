@@ -171,9 +171,11 @@ type SendMessageInput struct {
 	DeveloperInstructions string
 	// RouterTurnEnvelope 只传给项目回合的模型，用户历史仍使用 Content。
 	RouterTurnEnvelope string
-	ConfigDir          string
-	Tools              []agenttypes.ToolSpec
-	ToolPolicy         *agenttypes.ToolPolicy
+	// TurnScopedTools 表示 MCP 回调只能用于本轮，禁止把它缓存到下一轮。
+	TurnScopedTools bool
+	ConfigDir       string
+	Tools           []agenttypes.ToolSpec
+	ToolPolicy      *agenttypes.ToolPolicy
 	// hygieneCompact 标记手动或已溢出后的压缩回合，避免递归恢复。
 	hygieneCompact bool
 	// OverflowResume 标记这是「上下文溢出、压缩成功后自动重发」的回合（G-QT）。

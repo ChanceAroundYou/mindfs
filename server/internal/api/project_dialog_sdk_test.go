@@ -1,0 +1,160 @@
+//go:build !windows
+
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"mindfs/server/internal/agent"
+	"mindfs/server/internal/controlsync/projectref"
+	"mindfs/server/internal/fs"
+	"mindfs/server/internal/kanban"
+)
+
+func TestLCProjectSDKLateHandle(t *testing.T) {
+	app := &AppContext{}
+	b := app.projectRouterToolBindings("root", "router-p-test")
+	calls := 0
+	spec := kanban.RouterToolSpec{Name: "router_read_file", Handler: func(context.Context, json.RawMessage) (string, error) { calls++; return "ok", nil }}
+	bind := func() func() {
+		_, end := b.BeginTurn("same-id", []kanban.RouterToolSpec{spec}, func(context.Context, string) error { return nil })
+		return end
+	}
+	end := bind()
+	old := routerAgentToolSpecs(app.projectRouterToolHandles("root", "router-p-test"))[0]
+	end()
+	endCurrent := bind()
+	defer endCurrent()
+	current := routerAgentToolSpecs(app.projectRouterToolHandles("root", "router-p-test"))[0]
+	if _, err := old.Handler(t.Context(), json.RawMessage(`{}`)); err == nil || calls != 0 {
+		t.Fatalf("late SDK callback used new grant: calls=%d err=%v", calls, err)
+	}
+	if _, err := current.Handler(t.Context(), json.RawMessage(`{}`)); err != nil || calls != 1 {
+		t.Fatalf("current SDK callback: calls=%d err=%v", calls, err)
+	}
+}
+
+// Only the CLI is simulated. Exercise the SDK stream, MCP, pool, session store and project service.
+func TestLCProjectSDKDialog(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("XDG_DATA_HOME", dir)
+	cli := filepath.Join(dir, "claude-test")
+	if err := os.WriteFile(cli, []byte(projectSDKCLI), 0700); err != nil {
+		t.Fatal(err)
+	}
+	dirs := fs.NewRegistry(filepath.Join(dir, "registry.json"))
+	root, err := dirs.Upsert(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := agent.NewPool(agent.Config{Agents: []agent.Definition{{Name: "claude-test", Protocol: agent.ProtocolClaudeSDK, Command: cli}}})
+	app := &AppContext{Dirs: dirs, Agents: pool, AccountDir: dir}
+	defer app.ReleaseRootResources(root.ID)
+	defer pool.CloseAll()
+	svc := kanban.NewService(singleRootProviderT{root: root})
+	svc.SetRouterAgent(app)
+	svc.SetRouterConfig(kanban.RouterConfig{Agent: "claude-test", Mode: kanban.RouterModeRoute})
+	defer svc.RouterServiceForRoot(root.ID).Close()
+	ref := projectref.ProjectRef{ProjectID: "proj_sdk", RootID: root.ID, NodeID: "local", RootInstance: "instance", Revision: 1}
+	post := func(body, origin string) kanban.ProjectDialogMessage {
+		msg, queued, err := svc.PostProjectDialogMessage(t.Context(), kanban.ProjectDialogMessageInput{RootID: root.ID, Ref: ref, Body: body, Origin: origin, Source: "test", ClientMessageID: body})
+		if err != nil || !queued {
+			t.Fatalf("post: %v queued=%v", err, queued)
+		}
+		return msg
+	}
+	grant := &kanban.ProjectDialogReadGrant{
+		ActorID: "owner", ProjectID: ref.ProjectID, RootInstance: ref.RootInstance, RootPath: root.RootPath,
+		Capability: kanban.RouterReadCapability{
+			Adapter: "claude-test", Verified: true, VerifiedAt: time.Now(),
+			ToolPolicyEnforced: true, WorkingDirectoryIsolated: true,
+			BuiltinToolsDisabled: true, ExternalToolsDisabled: true,
+		},
+	}
+	var key, hash string
+	for i, body := range []string{"先核对", "  只读，暂停派发。\n", "刷新证据", "停止读取"} {
+		if i == 1 {
+			post("新回执", kanban.ProjectDialogOriginEvent)
+		}
+		wantTools := i == 1 || i == 2
+		if wantTools {
+			svc.SetProjectDialogReadGrant(grant)
+		} else {
+			svc.SetProjectDialogReadGrant(nil)
+		}
+		if err := os.WriteFile(filepath.Join(root.RootPath, "note.txt"), []byte("evidence-"+strings.TrimSpace(body)), 0600); err != nil {
+			t.Fatal(err)
+		}
+		msg := post(body, kanban.ProjectDialogOriginUser)
+		result, err := svc.RunProjectDialogTurn(t.Context(), msg, 15*time.Second)
+		if err != nil {
+			t.Fatalf("turn %d: %v", i, err)
+		}
+		rec, meta := result.Session, result.Result.Meta
+		if rec == nil || rec.LastError != "" || rec.TurnID != "dialog:"+msg.ID || rec.PromptHash == "" || meta.PromptHash != rec.PromptHash || rec.TaskID != "" {
+			t.Fatalf("turn %d: %+v meta=%+v", i, rec, meta)
+		}
+		if i == 0 {
+			key, hash = rec.SessionKey, rec.PromptHash
+		}
+		if rec.SessionKey != key || rec.PromptHash != hash || meta.PromptTokens != 17 || meta.CompletionTokens != 3 || result.Result.FinalText != "received" {
+			t.Errorf("turn %d: session=%+v meta=%+v", i, rec, meta)
+		}
+		data, err := os.ReadFile(filepath.Join(result.Result.Cwd, "turn.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wire struct {
+			Prompt, Tool string
+			Resume       bool
+		}
+		if err := json.Unmarshal(data, &wire); err != nil {
+			t.Fatal(err)
+		}
+		if wire.Resume != (i > 0) {
+			t.Errorf("turn %d: resume=%v", i, wire.Resume)
+		}
+		env, err := kanban.ParseRouterPromptEnvelope(wire.Prompt)
+		if err != nil || env.RawInput != body || (env.BusinessOpening != "") != (i == 0) || (i == 1 && (len(env.Backgrounds) != 1 || env.Backgrounds[0].Body != "新回执")) {
+			t.Fatalf("turn %d: envelope=%+v err=%v", i, env, err)
+		}
+		if wantTools && !strings.Contains(wire.Tool, "evidence-"+strings.TrimSpace(body)) || !wantTools && wire.Tool != "" {
+			t.Errorf("turn %d tool=%q want authorized=%t", i, wire.Tool, wantTools)
+		}
+	}
+}
+
+const projectSDKCLI = `#!/usr/bin/env python3
+import sys,json,pathlib
+servers = []
+def send(**msg):
+    print(json.dumps(msg),flush=True)
+for line in sys.stdin:
+    event=json.loads(line)
+    if event['type']=='control_request':
+        if event['request']['subtype']=='initialize':
+            servers=event['request'].get('sdkMcpServers',[])
+        send(type='control_response',response=dict(subtype='success',request_id=event['request_id'],response={}))
+    elif event['type']=='user':
+        prompt=event['message']['content']
+        if isinstance(prompt,list): prompt=prompt[0]['text']
+        tool=''
+        if 'mindfs_router' in servers:
+            send(type='control_request',request_id='read',request=dict(subtype='mcp_message',server_name='mindfs_router',message=dict(jsonrpc='2.0',id=1,method='tools/call',params=dict(name='router_read_file',arguments=dict(path='note.txt')))))
+            tool=json.loads(next(sys.stdin))['response']
+            tool=json.dumps(tool,ensure_ascii=False)
+        pathlib.Path('turn.json').write_text(json.dumps(dict(prompt=prompt,tool=tool,resume='--resume' in sys.argv)))
+        folder=pathlib.Path('../claude/projects/test')
+        folder.mkdir(parents=True,exist_ok=True)
+        (folder/'project-sdk.jsonl').touch()
+        send(type='assistant',message=dict(id='msg-test',model='claude-test',content=[dict(type='text',text='received')]))
+        send(type='result',subtype='success',is_error=False,result='received',session_id='project-sdk',usage=dict(input_tokens=17,output_tokens=3))
+`

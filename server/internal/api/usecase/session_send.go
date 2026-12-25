@@ -62,10 +62,7 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 			log.Printf("[session/model] validate.error root=%s session=%s agent=%s model=%q err=%v", in.RootID, in.Key, strings.TrimSpace(in.Agent), strings.TrimSpace(in.Model), err)
 			return err
 		}
-		// The selected model is session metadata, not a completion result. Persist it
-		// before the user exchange and OnStart so list/window refreshes during the
-		// streaming turn cannot restore the previous model. The final runtime model
-		// is reconciled below in case the agent canonicalizes the requested value.
+		// 先持久化所选模型，避免流式回合中刷新还原旧模型。结束时再核对实际模型。
 		if requestedModel := strings.TrimSpace(in.Model); requestedModel != "" {
 			if err := manager.UpdateModel(ctx, current, requestedModel); err != nil {
 				return err
@@ -138,6 +135,12 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 		includeReplyTipsInUserMessage = false
 		if strings.TrimSpace(developerInstructions) == "" || in.ToolPolicy == nil {
 			return errors.New("router session requires developer instructions and tool policy")
+		}
+		// SDK 只在启动时注册工具。持有当轮回调的进程独用，仍按原转录续谈。
+		if in.TurnScopedTools && len(in.Tools) > 0 {
+			key := agentPoolSessionKey(current.Key, in.Agent)
+			agentPool.Close(key)
+			defer agentPool.Close(key)
 		}
 	} else if supportsDevInstr {
 		developerInstructions = s.UserAgentDeveloperInstructions(current.Key, manager.Root().ID, current.TaskID, in.Agent)
