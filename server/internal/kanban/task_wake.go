@@ -21,6 +21,8 @@ func (t TaskWakeTarget) valid() bool {
 type TaskWakeEvent struct {
 	TaskID, RunID, Reason string
 	Number                int
+	RootID, Phase         string
+	Attempt, At, Version  string
 }
 
 type TaskWakeBatch struct {
@@ -93,14 +95,21 @@ func (store *TaskStore) taskWakeRows(ctx context.Context, user string) ([]taskWa
 // taskWakeFact 不读取对话或模型输出。变化键只取与判断有关的事实，不用
 // 卡片 updated_at 或巡检时间桶，否则同一故障会反复启动模型。
 func (s *Service) taskWakeFact(ctx context.Context, store *TaskStore, r *taskWakeRow, now time.Time) (version string, closed bool, err error) {
-	var status, lastError, archived, control, ask, updated, mainSession string
-	err = store.db.QueryRowContext(ctx, `SELECT t.task_number,t.status,t.last_error,t.archived_at,t.updated_at,t.main_session_key,
+	var status, lastError, archived, control, ask, updated, mainSession, started string
+	keepPending := false
+	defer func() {
+		if err != nil || keepPending {
+			return
+		}
+		err = store.taskWakeStallClearAllPending(ctx, r.TaskID, now)
+	}()
+	err = store.db.QueryRowContext(ctx, `SELECT t.task_number,t.status,t.last_error,t.archived_at,t.updated_at,t.main_session_key,t.started_at,
  COALESCE(e.runflow_id,''),
  COALESCE((SELECT type FROM task_events WHERE task_id=t.id AND type IN ('task_paused','resumed','task_failed','cancelled','completed','reopened') ORDER BY rowid DESC LIMIT 1),''),
  COALESCE((SELECT id FROM pending_asks WHERE task_id=t.id AND status='pending'
  AND (runflow_id='' OR runflow_id=e.runflow_id) ORDER BY rowid DESC LIMIT 1),'')
  FROM tasks t LEFT JOIN task_execution_engines e ON e.task_id=t.id WHERE t.root_id=? AND t.id=?`, store.root.ID, r.TaskID).
-		Scan(&r.Number, &status, &lastError, &archived, &updated, &mainSession, &r.RunID, &control, &ask)
+		Scan(&r.Number, &status, &lastError, &archived, &updated, &mainSession, &started, &r.RunID, &control, &ask)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", true, nil
 	}
@@ -111,6 +120,7 @@ func (s *Service) taskWakeFact(ctx context.Context, store *TaskStore, r *taskWak
 		return "", true, nil
 	}
 	var evidence string
+	var runNodes []RunflowNode
 	switch {
 	case status == StatusCancelled:
 		// Fail 与 Cancel 共用终态。状态先于事件入库，窗口内先保留等待。
@@ -138,6 +148,7 @@ func (s *Service) taskWakeFact(ctx context.Context, store *TaskStore, r *taskWak
 		if err != nil {
 			return "", false, err
 		}
+		runNodes = nodes
 		switch run.RunflowStatus(nodes, false) {
 		case NodeFail:
 			r.Reason = "run_failed"
@@ -156,6 +167,20 @@ func (s *Service) taskWakeFact(ctx context.Context, store *TaskStore, r *taskWak
 				r.Reason = "recovery_required"
 				evidence += row.ID + ";"
 			}
+		}
+	}
+	if r.Reason == "" && status == StatusRunning {
+		owned, stallVersion, keep, stallErr := s.taskWakeStallFact(ctx, store, r, started, mainSession, runNodes, status, now)
+		if stallErr != nil {
+			return "", false, stallErr
+		}
+		if owned {
+			if stallVersion == "" {
+				keepPending = keep
+				return "", false, nil
+			}
+			keepPending = true
+			return stallVersion, false, nil
 		}
 	}
 	if r.Reason == "" && status == StatusRunning && r.RunID == "" && mainSession != "" {
@@ -185,6 +210,7 @@ func (s *Service) taskWakeFact(ctx context.Context, store *TaskStore, r *taskWak
 	if r.Reason == "" {
 		return "", false, nil
 	}
+	keepPending = r.Reason == "stalled_turn" || r.Reason == "stalled_no_progress"
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(r.RunID+"\x00"+r.Reason+"\x00"+evidence))), false, nil
 }
 

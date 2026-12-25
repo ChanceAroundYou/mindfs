@@ -33,14 +33,13 @@ func (s *TaskStore) attachRouterAlerts(ctx context.Context, tasks []Task) {
 	}
 	index := make(map[string]int, len(tasks))
 	placeholders := make([]string, 0, len(tasks))
-	args := make([]any, 0, len(tasks)+4)
+	taskArgs := make([]any, 0, len(tasks))
 	for i := range tasks {
 		index[tasks[i].ID] = i
 		placeholders = append(placeholders, "?")
-		args = append(args, tasks[i].ID)
+		taskArgs = append(taskArgs, tasks[i].ID)
 	}
-	args = append(args, string(RouterEventTurnInterrupted), string(RouterEventTurnStalled))
-	args = append(args, RouterEventPending, RouterEventClaimed)
+	args := append(append([]any{}, taskArgs...), string(RouterEventTurnInterrupted), string(RouterEventTurnStalled), RouterEventPending, RouterEventClaimed)
 	rows, err := s.db.QueryContext(ctx, `
 SELECT task_id, kind, COUNT(*), MIN(created_at)
 FROM router_events
@@ -76,6 +75,31 @@ GROUP BY task_id, kind`, args...)
 	if err := rows.Err(); err != nil {
 		log.Printf("[kanban/tasks] router alert rows failed err=%v", err)
 		return
+	}
+	_ = rows.Close()
+	// 4b 停滞升级送达后留下的待介入提示。它必须与旧 Router 事件角标同形，
+	// 浏览器沿用同一张任务卡展示，不另开一套提示协议。
+	if err := ensureTaskWakeStallSchema(s.db); err == nil {
+		pendingSQL := `SELECT task_id, COUNT(*), MIN(CASE WHEN first_seen_at<>'' THEN first_seen_at ELSE delivered_at END)
+FROM task_wake_stall_events
+WHERE task_id IN (` + strings.Join(placeholders, ",") + `)
+  AND pending_intervention=1 AND resolved_at=''
+GROUP BY task_id`
+		pendingRows, qerr := s.db.QueryContext(ctx, pendingSQL, taskArgs...)
+		if qerr == nil {
+			for pendingRows.Next() {
+				var taskID, since string
+				var count int
+				if err := pendingRows.Scan(&taskID, &count, &since); err != nil {
+					log.Printf("[kanban/tasks] stall alert scan failed err=%v", err)
+					break
+				}
+				if current := alerts[taskID]; current == nil || current.Kind != string(RouterEventTurnInterrupted) {
+					alerts[taskID] = &TaskRouterAlert{Kind: string(RouterEventTurnStalled), Count: count, Since: since}
+				}
+			}
+			_ = pendingRows.Close()
+		}
 	}
 	for taskID, alert := range alerts {
 		if i, ok := index[taskID]; ok {

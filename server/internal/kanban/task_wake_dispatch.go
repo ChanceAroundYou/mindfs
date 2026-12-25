@@ -139,8 +139,12 @@ func (store *TaskStore) dispatchTaskWake(ctx context.Context, rows []taskWakeRow
 			return err
 		}
 	}
-	for _, r := range rows {
-		b.Events = append(b.Events, r.TaskWakeEvent)
+	for i := range rows {
+		rows[i].RootID = store.root.ID
+		if rows[i].Version == "" && rows[i].Phase != "" {
+			rows[i].Version = rows[i].cursor
+		}
+		b.Events = append(b.Events, rows[i].TaskWakeEvent)
 	}
 	result, err := deliver(ctx, b)
 	if err != nil {
@@ -190,6 +194,9 @@ func (store *TaskStore) settleTaskWakes(ctx context.Context, rows []taskWakeRow,
 			}
 			err = updateTaskWake(ctx, tx, `UPDATE project_wait_wakeups SET status=?,completed_at=?,updated_at=?,last_error=''
  WHERE wakeup_id=? AND status IN ('pending','claimed') AND claimed_by=?`, state, stamp, stamp, r.wakeID, request)
+			if err == nil && result == TaskWakeDelivered && r.Phase != "" {
+				err = store.taskWakeStallDeliver(ctx, tx, r.TaskWakeEvent, now)
+			}
 			if err == nil && (rearm || result == TaskWakeDelivered && r.Reason != "success" && r.Reason != "task_failed") {
 				err = store.ProjectWait().registerTaskWake(ctx, tx, store.root.ID, r.TaskID, r.target, cursor, now)
 			}

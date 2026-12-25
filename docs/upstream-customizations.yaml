@@ -25413,6 +25413,11 @@ groups:
       - server/internal/kanban/project_recovery.go
       - server/internal/kanban/project_recovery_claim.go
       - server/internal/kanban/responsibility_gap.go
+      # G-WTQ：Project Router 4b 任务停滞检测、升级提醒与待介入提示。
+      - server/internal/kanban/task_wake_stall.go
+      - server/internal/kanban/task_wake_stall_store.go
+      - server/internal/kanban/task_wake_stall_handling.go
+      - server/internal/kanban/task_router_alert.go
       # G-WTQ：Project Router 3b/4b 独立单动作提交——长回合内立即取得执行回执，
       # 复用责任账本与按动作认领，必填检查回调在副作用前复核，recorded 不等于启动。
       - server/internal/kanban/project_action_submit.go
@@ -25554,6 +25559,8 @@ groups:
     tests:
       # TestLCTaskWake 覆盖终态撤权、忙时合并、卡死、去重与重启。模拟 ACP 实测只唤醒一次。
       - server/internal/kanban/task_wake_test.go
+      - server/internal/kanban/task_wake_stall_test.go
+      - server/internal/kanban/task_wake_stall_escalation_test.go
       - server/internal/api/task_wake_test.go
       - server/internal/kanban/project_turn_lifecycle_test.go
       # 项目主对话续谈只带游标之后的增量与仍未答复的跨时间线原文；旧事件不重复，
