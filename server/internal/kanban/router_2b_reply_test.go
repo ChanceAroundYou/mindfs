@@ -102,6 +102,17 @@ func TestLCRouter228ReplyLedger(t *testing.T) {
 		}
 		ledger := routerReplyLedgerForDB(store.db)
 		const scopeKey = "task-2b-kind"
+		if _, err := store.CreateTask(ctx, Task{ID: scopeKey, RootID: root.ID, Status: StatusPending}, TaskEvent{ID: "ev-2b-kind", TaskID: scopeKey, Type: "created"}); err != nil {
+			t.Fatalf("CreateTask kind fixture: %v", err)
+		}
+		activitySvc, err := svc.ActivityServiceForRoot(root.ID)
+		if err != nil {
+			t.Fatalf("ActivityServiceForRoot: %v", err)
+		}
+		applyKindDebug := func(decisionID, turnID string, brief *SituationBrief, msg *RouterUserMessage, trigger RouterTriggerKind, actions []RouterAction) {
+			t.Helper()
+			applyReplyTestDecision(t, ctx, store, activitySvc, root.ID, scopeKey, decisionID, brief, msg, trigger, turnID, actions)
+		}
 		if err := ledger.RecordPendingUserInput(ctx, root.ID, scopeKey, "msg-u1", "desktop", "用户问题原文"); err != nil {
 			t.Fatalf("RecordPendingUserInput: %v", err)
 		}
@@ -140,6 +151,9 @@ func TestLCRouter228ReplyLedger(t *testing.T) {
 		if err != nil || len(eventReplies) != 1 || eventReplies[0].TurnKind != RouterReplyTurnEvent {
 			t.Fatalf("event replies = %+v err=%v", eventReplies, err)
 		}
+		if eventReplies[0].State != RouterReplyStateRecorded {
+			t.Fatalf("event reply state after record = %q, want recorded until applied", eventReplies[0].State)
+		}
 		pending, err := ledger.PendingUserInputs(ctx, root.ID, scopeKey)
 		if err != nil || len(pending) != 1 || pending[0].State != "pending" || pending[0].Body != "用户问题原文" {
 			t.Fatalf("pending after event = %+v err=%v, want untouched user question", pending, err)
@@ -165,9 +179,9 @@ func TestLCRouter228ReplyLedger(t *testing.T) {
 		}
 		replies, err := ledger.Replies(ctx, root.ID, scopeKey)
 		if err != nil || len(replies) != 2 {
-			t.Fatalf("replies after user = %+v err=%v, want event+user", replies, err)
+			t.Fatalf("replies after user record = %+v err=%v, want event+user", replies, err)
 		}
-		var gotEvent, gotUser bool
+		var gotEvent, gotUserRecorded bool
 		for _, rec := range replies {
 			if rec.Body != "同一句答复" {
 				t.Fatalf("reply body = %q", rec.Body)
@@ -176,15 +190,33 @@ func TestLCRouter228ReplyLedger(t *testing.T) {
 				gotEvent = true
 			}
 			if rec.TurnKind == RouterReplyTurnUser {
-				gotUser = rec.State == RouterReplyStateProjected && rec.MessageID == "msg-u1"
+				gotUserRecorded = rec.State == RouterReplyStateRecorded && rec.MessageID == "msg-u1"
 			}
 		}
-		if !gotEvent || !gotUser {
-			t.Fatalf("turn kinds = %+v, want event and projected user same-body replies", replies)
+		if !gotEvent || !gotUserRecorded {
+			t.Fatalf("turn kinds after record = %+v, want event and recorded user same-body replies", replies)
+		}
+		pending, err = ledger.PendingUserInputs(ctx, root.ID, scopeKey)
+		if err != nil || len(pending) != 1 || pending[0].State != "pending" {
+			t.Fatalf("pending after user record = %+v err=%v, want still pending until applied", pending, err)
+		}
+		applyKindDebug("rdec-2b-kind-user", "", brief, &RouterUserMessage{ID: "msg-u1", Body: "用户问题原文"}, RouterTriggerUserMessage, userCollector.snapshot())
+		replies, err = ledger.Replies(ctx, root.ID, scopeKey)
+		if err != nil || len(replies) != 2 {
+			t.Fatalf("replies after user apply = %+v err=%v", replies, err)
+		}
+		var gotUserProjected bool
+		for _, rec := range replies {
+			if rec.TurnKind == RouterReplyTurnUser && rec.State == RouterReplyStateProjected && rec.MessageID == "msg-u1" {
+				gotUserProjected = true
+			}
+		}
+		if !gotUserProjected {
+			t.Fatalf("replies after user apply = %+v, want projected user reply", replies)
 		}
 		pending, err = ledger.PendingUserInputs(ctx, root.ID, scopeKey)
 		if err != nil || len(pending) != 0 {
-			t.Fatalf("pending after user reply = %+v err=%v, want answered", pending, err)
+			t.Fatalf("pending after user apply = %+v err=%v, want answered", pending, err)
 		}
 
 		// 修复回合：修复入口显式绑定原始 brief 并标 repair；
@@ -204,7 +236,21 @@ func TestLCRouter228ReplyLedger(t *testing.T) {
 		}
 		replies, err = ledger.Replies(ctx, root.ID, scopeKey)
 		if err != nil || len(replies) != 3 {
-			t.Fatalf("replies after repair = %+v err=%v, want 3", replies, err)
+			t.Fatalf("replies after repair record = %+v err=%v, want 3", replies, err)
+		}
+		var gotRepairRecorded bool
+		for _, rec := range replies {
+			if rec.TurnKind == RouterReplyTurnRepair && rec.Body == "修复补答" && rec.State == RouterReplyStateRecorded {
+				gotRepairRecorded = true
+			}
+		}
+		if !gotRepairRecorded {
+			t.Fatalf("ledger missing recorded repair reply before apply: %+v", replies)
+		}
+		applyKindDebug("rdec-2b-kind-repair", "msg:msg-u1:repair", brief, &RouterUserMessage{ID: "msg-u1", Body: "用户问题原文"}, RouterTriggerUserMessage, repairCollector.snapshot())
+		replies, err = ledger.Replies(ctx, root.ID, scopeKey)
+		if err != nil || len(replies) != 3 {
+			t.Fatalf("replies after repair apply = %+v err=%v, want 3", replies, err)
 		}
 		var gotRepair bool
 		for _, rec := range replies {
@@ -213,7 +259,7 @@ func TestLCRouter228ReplyLedger(t *testing.T) {
 			}
 		}
 		if !gotRepair {
-			t.Fatalf("ledger missing projected repair reply: %+v", replies)
+			t.Fatalf("ledger missing projected repair reply after apply: %+v", replies)
 		}
 	})
 }
@@ -271,6 +317,10 @@ func TestLCRouter228Replay(t *testing.T) {
 		}
 		return b
 	}
+	applyDirect := func(decisionID string, brief *SituationBrief, msg *RouterUserMessage, trigger RouterTriggerKind, turnID string, actions []RouterAction) {
+		t.Helper()
+		applyReplyTestDecision(t, ctx, store, activity, root.ID, taskID, decisionID, brief, msg, trigger, turnID, actions)
+	}
 	brief1 := makeBrief(msg1.ID, nil)
 	c1 := newRouterTurnCollector(RouterConfig{})
 	prompt1 := routerTurnMessageAt(brief1, true, time.Now())
@@ -294,8 +344,9 @@ func TestLCRouter228Replay(t *testing.T) {
 		t.Fatalf("ledger after tool = %+v err=%v", replies, err)
 	}
 	mergeReplyID := replies[0].ReplyID
-	if applied, err := ledger.MarkReplyApplied(ctx, root.ID, taskID, mergeReplyID); err != nil || !applied {
-		t.Fatalf("MarkReplyApplied merge = %v err=%v", applied, err)
+	applyDirect("rdec-228-merge", brief1, &RouterUserMessage{ID: msg1.ID, Body: rawFirst}, RouterTriggerUserMessage, "", actionsAfterTool)
+	if applied, err := ledger.ReplyApplied(ctx, root.ID, taskID, mergeReplyID); err != nil || !applied {
+		t.Fatalf("ReplyApplied merge after real apply = %v err=%v, want true", applied, err)
 	}
 	firstTimeout := SupplementTimeoutReply(actionsAfterTool, "已发起合并；若已合并，不重复合并")
 	if len(firstTimeout) != 2 || firstTimeout[0].Kind != RouterActionMessageAgent || firstTimeout[1].Kind != RouterActionSay || !firstTimeout[1].Synthetic {
@@ -370,6 +421,11 @@ func TestLCRouter228Replay(t *testing.T) {
 		t.Fatalf("repair answer correction: %v", err)
 	}
 	pending, err = ledger.PendingUserInputs(ctx, root.ID, taskID)
+	if err != nil || len(pending) != 2 {
+		t.Fatalf("pending after repair record = %+v err=%v, want both inputs untouched until apply", pending, err)
+	}
+	applyDirect("rdec-228-repair", brief2, &RouterUserMessage{ID: msg2.ID, Body: rawCorrection}, RouterTriggerUserMessage, "msg:"+msg2.ID+":repair", repairCollector.snapshot())
+	pending, err = ledger.PendingUserInputs(ctx, root.ID, taskID)
 	if err != nil || len(pending) != 1 || pending[0].MessageID != msg1.ID || pending[0].Body != rawFirst {
 		t.Fatalf("pending after correction answer = %+v err=%v, want first instruction retained", pending, err)
 	}
@@ -382,12 +438,13 @@ func TestLCRouter228Replay(t *testing.T) {
 		t.Fatalf("event silent = %+v synthetic=%v err=%v", silent, synthetic, err)
 	}
 	eventEnv := &routerToolEnv{store: store, brief: eventBrief, collector: eventCollector}
-	if _, err := eventEnv.record(RouterAction{Kind: RouterActionSay, Body: "后台事件：构建完成", Purpose: "chat"}); err != nil {
+	if _, err := eventEnv.record(RouterAction{Kind: RouterActionSilent, Reason: "事件静默", Synthetic: true}); err != nil {
 		t.Fatalf("event record: %v", err)
 	}
+	applyDirect("rdec-228-event", eventBrief, nil, RouterTriggerRunSettled, "event:evt-228", eventCollector.snapshot())
 	pending, err = ledger.PendingUserInputs(ctx, root.ID, taskID)
 	if err != nil || len(pending) != 1 || pending[0].MessageID != msg1.ID {
-		t.Fatalf("event covered pending user input: %+v err=%v", pending, err)
+		t.Fatalf("event silent covered pending user input: %+v err=%v", pending, err)
 	}
 
 	// 用户回合最终答复第一条指示：待答清空；事件与用户答复分属两条不同 turn_kind。
@@ -397,8 +454,12 @@ func TestLCRouter228Replay(t *testing.T) {
 	if _, err := answerEnv.record(RouterAction{Kind: RouterActionSay, Body: "合并完成，worktree 已按纠偏保留", Purpose: "chat"}); err != nil {
 		t.Fatalf("answer first instruction: %v", err)
 	}
+	if pending, err = ledger.PendingUserInputs(ctx, root.ID, taskID); err != nil || len(pending) != 1 {
+		t.Fatalf("pending after final answer record = %+v err=%v, want still pending until apply", pending, err)
+	}
+	applyDirect("rdec-228-answer", brief1, &RouterUserMessage{ID: msg1.ID, Body: rawFirst}, RouterTriggerUserMessage, "msg:"+msg1.ID+":final", answerCollector.snapshot())
 	if pending, err = ledger.PendingUserInputs(ctx, root.ID, taskID); err != nil || len(pending) != 0 {
-		t.Fatalf("pending after final answer = %+v err=%v, want empty", pending, err)
+		t.Fatalf("pending after final answer apply = %+v err=%v, want empty", pending, err)
 	}
 	replies, err = ledger.Replies(ctx, root.ID, taskID)
 	if err != nil {
@@ -424,33 +485,4 @@ func TestLCRouter228Replay(t *testing.T) {
 	}
 	_ = c2
 	_ = time.Now
-}
-
-func must2BScope(t *testing.T, c *routerTurnCollector) routerReplyScope {
-	t.Helper()
-	scope, ok := c.replyScopeValue()
-	if !ok {
-		t.Fatalf("collector has no reply scope")
-	}
-	return scope
-}
-
-func countActions(actions []RouterAction, kind RouterActionKind) int {
-	n := 0
-	for _, a := range actions {
-		if a.Kind == kind {
-			n++
-		}
-	}
-	return n
-}
-
-func countRepliesByKind(replies []RouterReplyRecord, kind RouterReplyTurnKind) int {
-	n := 0
-	for _, r := range replies {
-		if r.TurnKind == kind {
-			n++
-		}
-	}
-	return n
 }

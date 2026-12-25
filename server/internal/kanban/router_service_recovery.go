@@ -61,15 +61,29 @@ func (rs *RouterService) salvageRouteActions(
 	cause error,
 	started time.Time,
 ) (bool, error) {
-	if validationErr := validateRouterActions(brief, actions, config); validationErr != nil {
-		log.Printf("[router] salvage.rejected task=%s decision=%s actions=%d err=%v",
-			decision.TaskID, decision.ID, len(actions), validationErr)
-		return false, fmt.Errorf("salvaged actions rejected: %w", validationErr)
+	validate := func(actions []RouterAction) error {
+		if validationErr := validateRouterActions(brief, actions, config); validationErr != nil {
+			log.Printf("[router] salvage.rejected task=%s decision=%s actions=%d err=%v",
+				decision.TaskID, decision.ID, len(actions), validationErr)
+			return fmt.Errorf("salvaged actions rejected: %w", validationErr)
+		}
+		return nil
+	}
+	// 先校验已记录动作，再由补答记账；非法动作被拒时不留下未应用的补答记录。
+	if err := validate(actions); err != nil {
+		return false, err
+	}
+	recordedCount := len(actions)
+	if isRouterTurnTimeout(cause) {
+		actions = rs.supplementTimeoutReplyActions(context.Background(), decision, brief, actions)
+		if err := validate(actions); err != nil {
+			return false, err
+		}
 	}
 	ctx := context.Background()
 	latency := int(time.Since(started).Milliseconds())
 	note := "router turn did not finish (" + cause.Error() + "); applied " +
-		strconv.Itoa(len(actions)) + " actions recorded before the failure"
+		strconv.Itoa(recordedCount) + " actions recorded before the failure"
 	if err := rs.store.UpdateDecisionResult(ctx, decision.ID, RouterDecisionApplying, actions,
 		decision.RouterSessionKey, RouterAgreementNoRouter, "", latency, 0, 0); err != nil {
 		log.Printf("[router] salvage.decision.update.error id=%s err=%v", decision.ID, err)
@@ -85,11 +99,8 @@ func (rs *RouterService) salvageRouteActions(
 		decision.Error = err.Error()
 		decision.Status = RouterDecisionFailed
 		rs.failRoutePlaceholder(ctx, decision, "Router 已记录的动作应用失败，这一轮未完成："+err.Error())
-		if isRouterTurnTimeout(cause) {
-			rs.notifyRouterTurnTimeout(config, decision, len(actions))
-		} else {
-			rs.notifyRouterTurnFailure(decision, "已记录的动作应用失败："+err.Error())
-		}
+		// 可能已有部分副作用，不能将全组报告为已执行。
+		rs.notifyRouterTurnFailure(decision, "已记录的动作未能全部应用，请先核对执行回执。"+err.Error())
 		if markErr := rs.store.MarkDecisionStatus(ctx, decision.ID, RouterDecisionFailed, err.Error()); markErr != nil {
 			log.Printf("[router] salvage.status.error id=%s err=%v", decision.ID, markErr)
 		}
@@ -107,7 +118,7 @@ func (rs *RouterService) salvageRouteActions(
 	// 告知行只说「超时」：救回本身与失败原因无关，CLI 崩溃也会救回动作，
 	// 但写成「超过 90 秒」就是假消息。
 	if isRouterTurnTimeout(cause) {
-		rs.notifyRouterTurnTimeout(config, decision, len(actions))
+		rs.notifyRouterTurnTimeout(config, decision, recordedCount)
 	}
 	return true, nil
 }
