@@ -1,0 +1,354 @@
+package kanban
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+type projectActionToolArgs struct {
+	ActionSeq   *int                `json:"action_seq"`
+	TaskID      string              `json:"task_id"`
+	WorkflowID  string              `json:"workflow_id"`
+	VersionID   string              `json:"version_id"`
+	Graph       *WorkflowDefinition `json:"graph"`
+	SessionMode string              `json:"session_mode"`
+	DependsOn   []string            `json:"depends_on"`
+}
+
+type preparedProjectAction struct {
+	request ProjectActionSubmitRequest
+	gate    ProjectActionSubmitGate
+}
+
+func attachProjectActionTool(in *ProjectContextRunInput, turn *ProjectContextTurn) error {
+	if in == nil || turn == nil || turn.holder == nil || turn.holder.service == nil {
+		return errors.New("project action: turn service unavailable")
+	}
+	store := turn.holder.taskStore()
+	if store == nil {
+		return errors.New("project action: task store unavailable")
+	}
+	executor := in.ProjectAction.Executor
+	if executor == nil {
+		production, err := newProjectRunflowActionExecutor(turn.holder.service, store, turn.RootID)
+		if err != nil {
+			return err
+		}
+		executor = production
+	}
+	for _, tool := range in.Tools {
+		if tool.Name == projectActionToolName {
+			return fmt.Errorf("project action: tool %q already exposed", projectActionToolName)
+		}
+	}
+	spec := RouterToolSpec{
+		Name:        projectActionToolName,
+		Description: "启动一项已冻结图的工作流 Run。动作按 action_seq 幂等；回报 recorded 只表示已登记，started 才带真实 run_id。同号重传只查原 Run，异图同号被拒。",
+		Object:      RouterToolRunflow,
+		Action:      string(RouterActionRunWorkflow),
+		Class:       RouterToolWrite,
+		Mutability:  RouterToolMutable,
+		InputSchema: objectSchema(map[string]any{
+			"action_seq": map[string]any{"type": "integer", "minimum": 0, "description": "本回合内稳定动作序号"},
+			"task_id":    map[string]any{"type": "string", "description": "目标任务；任务上下文可省略"},
+			"depends_on": map[string]any{
+				"type": "array", "items": map[string]any{"type": "string"},
+				"description": "必须先 started/processed 的既有 action_id",
+			},
+			"workflow_id": map[string]any{"type": "string", "description": "目录 workflow id"},
+			"version_id":  map[string]any{"type": "string", "description": "精确 workflow version id"},
+			"graph":       map[string]any{"type": "object", "description": "内联 workflow 图快照"},
+			"session_mode": map[string]any{
+				"type": "string", "enum": []string{RouterSessionModeNew, RouterSessionModeContinue},
+			},
+		}, []string{"action_seq"}),
+		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
+			return executeProjectActionTool(ctx, turn, store, executor, raw)
+		},
+	}
+	in.Tools = append(in.Tools, spec)
+	return nil
+}
+
+func executeProjectActionTool(ctx context.Context, turn *ProjectContextTurn, store *TaskStore,
+	executor ProjectActionExecutor, raw json.RawMessage) (string, error) {
+	ctxTurn, ok := ProjectContextTurnFromContext(ctx)
+	if !ok || ctxTurn != turn || turn == nil {
+		return "", errors.New("project action: tool invoked outside bound turn")
+	}
+	var args projectActionToolArgs
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return "", fmt.Errorf("project action: invalid arguments: %w", err)
+	}
+	if args.ActionSeq == nil {
+		return "", fmt.Errorf("%w: action_seq required", ErrProjectActionSubmitInvalid)
+	}
+	seq := *args.ActionSeq
+	if seq < 0 {
+		return "", fmt.Errorf("%w: action_seq must be non-negative", ErrProjectActionSubmitInvalid)
+	}
+	sessionMode := strings.TrimSpace(args.SessionMode)
+	switch sessionMode {
+	case "":
+		sessionMode = RouterSessionModeNew
+	case RouterSessionModeNew, RouterSessionModeContinue:
+	default:
+		return "", fmt.Errorf("%w: session_mode must be %q or %q",
+			ErrProjectActionSubmitInvalid, RouterSessionModeNew, RouterSessionModeContinue)
+	}
+	deps, err := normalizeProjectActionDependencies(args.DependsOn)
+	if err != nil {
+		return "", err
+	}
+	var prepared preparedProjectAction
+	func() {
+		turn.actionMu.Lock()
+		defer turn.actionMu.Unlock()
+		prepared, err = prepareProjectActionLocked(ctx, turn, store, executor, args, seq, sessionMode, deps)
+	}()
+	if err != nil {
+		return "", err
+	}
+	result, err := NewProjectActionSubmitter(store, executor).Submit(ctx, prepared.request, ProjectActionSubmitOptions{
+		Gate: prepared.gate, Claimer: "router-turn:" + turn.TurnID,
+	})
+	if err != nil {
+		return "", err
+	}
+	reply := struct {
+		ProjectActionSubmitResult
+		DecisionID      string `json:"decision_id"`
+		DecisionVersion int64  `json:"decision_version"`
+		TaskID          string `json:"task_id"`
+		GraphDigest     string `json:"graph_digest"`
+	}{
+		ProjectActionSubmitResult: result,
+		DecisionID:                prepared.request.DecisionID,
+		DecisionVersion:           prepared.request.ExpectedVersion,
+		TaskID:                    prepared.request.TaskID,
+		GraphDigest:               prepared.request.GraphDigest,
+	}
+	out, err := json.Marshal(reply)
+	if err != nil {
+		return "", fmt.Errorf("project action: encode tool reply: %w", err)
+	}
+	return string(out), nil
+}
+
+func normalizeProjectActionDependencies(in []string) ([]string, error) {
+	if len(in) == 0 {
+		return nil, nil
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(in))
+	for _, raw := range in {
+		dep := strings.TrimSpace(raw)
+		if dep == "" {
+			return nil, fmt.Errorf("%w: depends_on contains empty action id", ErrProjectActionSubmitInvalid)
+		}
+		if !seen[dep] {
+			seen[dep] = true
+			out = append(out, dep)
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+func prepareProjectActionLocked(ctx context.Context, turn *ProjectContextTurn, store *TaskStore,
+	executor ProjectActionExecutor, args projectActionToolArgs, seq int, sessionMode string, deps []string) (preparedProjectAction, error) {
+	if err := turn.ValidateToolCall(ctx, projectActionToolName); err != nil {
+		return preparedProjectAction{}, err
+	}
+	if err := verifyProjectTurnBinding(ctx, store, turn); err != nil {
+		return preparedProjectAction{}, err
+	}
+	taskID := strings.TrimSpace(args.TaskID)
+	if turn.TaskID != "" {
+		if taskID != "" && taskID != turn.TaskID {
+			return preparedProjectAction{}, fmt.Errorf("%w: task_id %q does not match bound task %q",
+				ErrProjectActionSubmitInvalid, taskID, turn.TaskID)
+		}
+		taskID = turn.TaskID
+	}
+	if taskID == "" {
+		return preparedProjectAction{}, fmt.Errorf("%w: task_id required in project main context", ErrProjectActionSubmitInvalid)
+	}
+	if err := verifyStoredProjectBinding(ctx, store, turn.Ref, turn.OwnerID, taskID); err != nil {
+		return preparedProjectAction{}, err
+	}
+	task, err := store.GetTask(ctx, taskID)
+	if err != nil {
+		return preparedProjectAction{}, fmt.Errorf("project action: load target task: %w", err)
+	}
+	if task.RootID != turn.RootID {
+		return preparedProjectAction{}, fmt.Errorf("%w: target task belongs to another root", ErrProjectActionSubmitInvalid)
+	}
+	workflowID, versionID := strings.TrimSpace(args.WorkflowID), strings.TrimSpace(args.VersionID)
+	if args.Graph != nil && (workflowID != "" || versionID != "") {
+		return preparedProjectAction{}, fmt.Errorf("%w: give either graph or workflow_id/version_id, not both",
+			ErrProjectActionSubmitInvalid)
+	}
+	if args.Graph == nil && workflowID == "" && versionID == "" {
+		return preparedProjectAction{}, fmt.Errorf("%w: graph or workflow_id/version_id required",
+			ErrProjectActionSubmitInvalid)
+	}
+	routeAction := RouterAction{Kind: RouterActionRunWorkflow, SessionMode: sessionMode}
+	if args.Graph != nil {
+		graph, err := sanitizeRouterGraph(args.Graph)
+		if err != nil {
+			return preparedProjectAction{}, fmt.Errorf("%w: %v", ErrProjectActionSubmitInvalid, err)
+		}
+		routeAction.Graph = graph
+	} else {
+		routeAction.WorkflowID, routeAction.VersionID = workflowID, versionID
+	}
+	activity, err := turn.holder.service.ActivityServiceForRoot(turn.RootID)
+	if err != nil {
+		return preparedProjectAction{}, fmt.Errorf("project action: activity service: %w", err)
+	}
+	version, err := activity.resolveRouteWorkflowVersion(ctx, task, routeAction)
+	if err != nil {
+		return preparedProjectAction{}, fmt.Errorf("%w: resolve workflow: %v", ErrProjectActionSubmitInvalid, err)
+	}
+	digest := WorkflowGraphHash(version.Graph)
+	if digest == "" || len(version.Graph.Nodes) == 0 {
+		return preparedProjectAction{}, fmt.Errorf("%w: frozen workflow graph unavailable", ErrProjectActionSubmitInvalid)
+	}
+	payload := projectActionDecisionPayload{
+		Version: projectActionPayloadVersion, Ref: turn.Ref,
+		RootID: turn.RootID, ProjectID: turn.ProjectID, ContextKey: turn.ContextKey, OwnerID: turn.OwnerID,
+		BindingGeneration: turn.Ref.Revision, ActionSeq: seq, TaskID: taskID, GraphDigest: digest,
+		SessionMode: sessionMode, DependsOn: deps, WorkflowVersion: version,
+	}
+	payloadJSON, err := json.Marshal(payload)
+	if err != nil {
+		return preparedProjectAction{}, fmt.Errorf("project action: encode decision payload: %w", err)
+	}
+	if strings.TrimSpace(turn.TurnID) == "" {
+		return preparedProjectAction{}, errors.New("project action: turn id required")
+	}
+	decisionID := turn.TurnID + ":action:" + strconv.Itoa(seq)
+	requestID := decisionID + ":decision"
+	decision, found, err := loadProjectDecisionByRequest(ctx, store.db, requestID)
+	if err != nil {
+		return preparedProjectAction{}, err
+	}
+	if found {
+		if decision.ProjectID != turn.ProjectID || decision.DecisionID != decisionID ||
+			decision.Kind != projectActionDecisionKind || decision.PayloadJSON != string(payloadJSON) {
+			return preparedProjectAction{}, fmt.Errorf("%w: action number %d already froze a different request",
+				ErrProjectActionSubmitConflict, seq)
+		}
+	} else {
+		decision, err = turn.holder.CommitProjectContextAction(ctx, turn, ProjectContextAction{
+			DecisionID: decisionID, RequestID: requestID,
+			Kind: projectActionDecisionKind, PayloadJSON: string(payloadJSON),
+		})
+		if err != nil {
+			if errors.Is(err, ErrProjectRequestConflict) {
+				return preparedProjectAction{}, fmt.Errorf("%w: %w", ErrProjectActionSubmitConflict, err)
+			}
+			return preparedProjectAction{}, err
+		}
+	}
+	req := ProjectActionSubmitRequest{
+		RootID: turn.RootID, ProjectID: turn.ProjectID, ContextKey: turn.ContextKey,
+		DecisionID: decision.DecisionID, ActionSeq: seq, TaskID: taskID,
+		GraphDigest: digest, ExpectedVersion: decision.Version, BindingGeneration: turn.Ref.Revision,
+	}
+	actionID := DeriveProjectActionSubmitID(req)
+	if err := NewProjectOwnership(store, turn.Ref.NodeID, nil).RecordAuthorizedAction(ctx, turn.Ref, ProjectAuthorizedAction{
+		ActionID: actionID, Scope: projectActionScopeStartWorkflow,
+	}); err != nil {
+		return preparedProjectAction{}, fmt.Errorf("project action: record authorized action: %w", err)
+	}
+	return preparedProjectAction{
+		request: req,
+		gate:    newProjectActionSubmitGateWithExecutor(turn, store, executor),
+	}, nil
+}
+
+func newProjectActionSubmitGateWithExecutor(turn *ProjectContextTurn, store *TaskStore,
+	executor ProjectActionExecutor) ProjectActionSubmitGate {
+	return ProjectActionSubmitGate{
+		Authorize: func(ctx context.Context, action ProjectAction) error {
+			if turn == nil {
+				return errors.New("project action: turn unavailable")
+			}
+			turn.actionMu.Lock()
+			defer turn.actionMu.Unlock()
+			if err := turn.ValidateToolCall(ctx, projectActionToolName); err != nil {
+				return err
+			}
+			if err := verifyProjectTurnBinding(ctx, store, turn); err != nil {
+				return err
+			}
+			if action.ProjectID != turn.ProjectID || action.RootID != turn.RootID ||
+				action.ContextKey != turn.ContextKey || action.BindingGeneration != turn.Ref.Revision {
+				return errors.New("project action: submitted identity does not match bound turn")
+			}
+			if err := verifyStoredProjectBinding(ctx, store, turn.Ref, turn.OwnerID, action.TaskID); err != nil {
+				return err
+			}
+			_, payload, err := loadProjectActionDecision(ctx, store, action)
+			if err != nil {
+				return err
+			}
+			if payload.Ref != turn.Ref || payload.OwnerID != turn.OwnerID ||
+				payload.BindingGeneration != turn.Ref.Revision {
+				return errors.New("project action: decision binding does not match turn")
+			}
+			authorized, err := projectActionAuthorized(ctx, store, turn.Ref, action.ActionID, projectActionScopeStartWorkflow)
+			if err != nil {
+				return err
+			}
+			if !authorized {
+				return ErrProjectActionNotAuthorized
+			}
+			return nil
+		},
+		Dependencies: func(ctx context.Context, action ProjectAction) error {
+			return checkProjectActionDependencies(ctx, store, executor, action)
+		},
+		Revoked: func(ctx context.Context, action ProjectAction) (bool, error) {
+			return projectActionRevoked(ctx, store, turn.Ref, action.ActionID)
+		},
+	}
+}
+
+func checkProjectActionDependencies(ctx context.Context, store *TaskStore, executor ProjectActionExecutor, action ProjectAction) error {
+	if executor == nil {
+		return errors.New("project action: dependency evidence executor unavailable")
+	}
+	_, payload, err := loadProjectActionDecision(ctx, store, action)
+	if err != nil {
+		return err
+	}
+	for _, raw := range payload.DependsOn {
+		dep := strings.TrimSpace(raw)
+		if dep == "" || dep == action.ActionID {
+			return fmt.Errorf("dependency %q is not a distinct earlier action", raw)
+		}
+		rec, err := store.ProjectRecovery().GetResponsibility(ctx, dep)
+		if err != nil {
+			return fmt.Errorf("dependency %s has no responsibility record: %w", dep, err)
+		}
+		if rec.RootID != action.RootID || rec.ProjectID != action.ProjectID {
+			return fmt.Errorf("dependency %s belongs to another project/root", dep)
+		}
+		ev, err := lookupProjectActionEvidence(ctx, executor, dep)
+		if err != nil {
+			return fmt.Errorf("dependency %s evidence: %w", dep, err)
+		}
+		if ev.State != ProjectActionExecutionStarted && ev.State != ProjectActionExecutionProcessed {
+			return fmt.Errorf("dependency %s state %q is not started", dep, ev.State)
+		}
+	}
+	return nil
+}
