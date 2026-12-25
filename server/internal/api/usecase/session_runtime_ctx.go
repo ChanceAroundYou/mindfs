@@ -20,6 +20,7 @@ type RuntimeContextConfig struct {
 	CLIPath       string
 	SkillsDir     string
 	Registry      *agentgw.CallerRegistry
+	Channels      *agentgw.SessionChannels
 	RuntimeOwners RuntimeOwnerResolver
 }
 
@@ -175,6 +176,9 @@ func (s *Service) openSessionCallerToken(current *session.Session, manager *sess
 	if !supportsDevInstr || current == nil || current.Type == session.TypeRouter || manager == nil {
 		return ""
 	}
+	if s.sessionChannel(current.TaskID, agentName) != "" {
+		return ""
+	}
 	return s.callerTokenFor(s.runtimeCallerIdentity(current.Key, manager.Root().ID, current.TaskID, agentName))
 }
 
@@ -197,6 +201,9 @@ func (s *Service) needsRuntimeTokenRefresh(current *session.Session, manager *se
 	if (supportsDevInstr && initial) || current == nil || manager == nil || current.Type == session.TypeRouter {
 		return false
 	}
+	if s.sessionChannel(current.TaskID, firstAgentName(agentName)) != "" {
+		return false
+	}
 	registry := s.runtimeContextConfig().Registry
 	if registry == nil {
 		return false
@@ -215,6 +222,11 @@ func (s *Service) RuntimePreambleForSession(sessionKey, rootID, taskID string, a
 		return ""
 	}
 	id := s.runtimeCallerIdentity(sessionKey, rootID, taskID, firstAgentName(agentName))
+	if s.sessionChannel(taskID, id.Agent) != "" {
+		cfg.Registry.RetireTokens(sessionKey)
+		contact := ResolveRuntimeContact(context.Background(), id, cfg.RuntimeOwners)
+		return buildRuntimePreamble(id, "", cfg.SkillsDir, cfg.NodeRole, contact) + "\nUse mindfs directly. Ignore legacy caller credentials from history."
+	}
 	token := s.callerTokenFor(id)
 	if token == "" {
 		return ""

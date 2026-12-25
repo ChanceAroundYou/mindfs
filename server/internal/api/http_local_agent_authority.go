@@ -57,6 +57,9 @@ func parseApprovalID(r *http.Request) string {
 
 func (h *HTTPHandler) localAgentActionRequest(r *http.Request, in agentgw.PolicyInput) (actionclass.Request, int64) {
 	source := actionclass.SourceManagedToken
+	if _, ok := sessionCaller(r); ok {
+		source = actionclass.SourceSessionChannel
+	}
 	switch in.Caller.Role {
 	case agentgw.RoleOperator:
 		source = actionclass.SourceOperatorAuth

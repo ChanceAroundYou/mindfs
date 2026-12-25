@@ -31,6 +31,9 @@ func (m *workspaceManager) applyRuntimeContext(ctx *api.AppContext, userID, node
 		SkillsDir:    strings.TrimSpace(skillsDir),
 		Registry:     m.shared.callerRegistry,
 	}
+	if cfg.Registry != nil {
+		cfg.Channels = cfg.Registry.Channels
+	}
 	ctx.SetRuntimeContext(cfg, userID)
 	if ctx.Agents != nil {
 		ctx.Agents.SetManagedEnv(managedAgentEnv(cfg))

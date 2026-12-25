@@ -74,7 +74,9 @@ func (p *Pool) releaseSessionsDetailed(now time.Time, reason string, eligible fu
 
 	for _, entry := range entries {
 		err := entry.session.Close()
-		if err == nil && entry.conversationID != "" && p.compactProxy != nil {
+		// A dedicated Codex client is permanently closed even if its thread failed to unsubscribe.
+		discarded := err == nil || (entry.channel != "" && entry.protocol == ProtocolCodexSDK)
+		if discarded && entry.conversationID != "" && p.compactProxy != nil {
 			// The conversation is gone even when its shared process survives.
 			p.compactProxy.UnregisterConversation(entry.proxyToken, entry.conversationID)
 		}
@@ -84,8 +86,10 @@ func (p *Pool) releaseSessionsDetailed(now time.Time, reason string, eligible fu
 		p.mu.Lock()
 		current := p.sessions[entry.sessionKey]
 		if current == entry {
-			if err == nil {
+			if discarded {
 				delete(p.sessions, entry.sessionKey)
+			}
+			if err == nil {
 				result.ReleasedSessions++
 			} else {
 				entry.closing = false

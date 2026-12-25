@@ -160,6 +160,9 @@ func (h *HTTPHandler) localAgentCaller(w http.ResponseWriter, r *http.Request) (
 		return agentgw.CallerIdentity{}, false
 	}
 
+	if id, ok := sessionCaller(r); ok {
+		return id, true
+	}
 	if values := r.Header.Values("Authorization"); len(values) > 0 {
 		name, password, valid := r.BasicAuth()
 		r.Header.Del("Authorization") // Never replay local credentials downstream.

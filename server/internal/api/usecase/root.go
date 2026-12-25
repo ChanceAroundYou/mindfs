@@ -29,7 +29,8 @@ type Registry interface {
 }
 
 type Service struct {
-	Registry Registry
+	legacyRuntime bool
+	Registry      Registry
 	// hygieneSend 是自动压缩回合的执行入口；生产永远走 SendMessage，测试注入
 	// 假实现以免起真 agent。它是本包内唯一的测试缝。
 	hygieneSend func(context.Context, SendMessageInput) error

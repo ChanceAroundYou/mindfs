@@ -261,23 +261,23 @@ func (p *Pool) CloseAll() {
 	codexRuntime := p.codex
 	p.mu.Unlock()
 
-	// Claude SDK sessions own independent CLI processes rather than a shared
+	// Claude and channel-backed Codex sessions own independent processes rather than a shared
 	// runtime, so each resident session must be closed explicitly. Close them
 	// concurrently so shutdown is bounded by one SDK grace period.
-	var claudeCloseWG sync.WaitGroup
+	var dedicatedCloseWG sync.WaitGroup
 	for _, entry := range sessions {
-		if entry == nil || entry.protocol != ProtocolClaudeSDK || entry.session == nil {
+		if entry == nil || (entry.protocol != ProtocolClaudeSDK && entry.channel == "") || entry.session == nil {
 			continue
 		}
-		claudeCloseWG.Add(1)
+		dedicatedCloseWG.Add(1)
 		go func(entry *sessionEntry) {
-			defer claudeCloseWG.Done()
+			defer dedicatedCloseWG.Done()
 			if err := entry.session.Close(); err != nil {
-				log.Printf("[agent/pool] close_all.claude_error session=%s agent=%s err=%v", entry.sessionKey, entry.agentName, err)
+				log.Printf("[agent/pool] close_all.dedicated_error session=%s agent=%s err=%v", entry.sessionKey, entry.agentName, err)
 			}
 		}(entry)
 	}
-	claudeCloseWG.Wait()
+	dedicatedCloseWG.Wait()
 
 	if acpRuntime != nil {
 		acpRuntime.CloseAll()

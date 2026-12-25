@@ -36,6 +36,7 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 	if err != nil {
 		return err
 	}
+	s = s.forRuntimeSession(current)
 	if replay, err := completion.claimDelivery(ctx, manager, current.Key, in.DeliveryID); err != nil || replay {
 		return err
 	}
@@ -380,6 +381,7 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 		attachSessionUpdates(runtime)
 		finishUse := agentPool.BeginSessionUse(agentPoolSessionKey(current.Key, in.Agent))
 		defer finishUse()
+		defer s.bindSessionChannel(turnCtx, agentPool, manager, current, in.Agent, runtime)()
 		return runtime.SendMessage(turnCtx, content)
 	}
 	sendErr := sendWithAttachedUpdates(sess, prompt)

@@ -307,7 +307,7 @@ func (h *HTTPHandler) localGuard(w http.ResponseWriter, r *http.Request, write b
 	} {
 		w.Header().Del(key)
 	}
-	if !isDirectLoopbackRequest(r) {
+	if _, bound := sessionCaller(r); !isDirectLoopbackRequest(r) && (!bound || hasForwardedHeaders(r)) {
 		respondError(w, http.StatusForbidden, errors.New("local admin is only available from loopback"))
 		return false
 	}

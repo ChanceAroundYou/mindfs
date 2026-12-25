@@ -14,6 +14,7 @@ import (
 )
 
 type OpenOptions struct {
+	Dedicated             bool // never place a managed chat in a shared app-server
 	AgentName             string
 	SessionKey            string
 	Model                 string
@@ -71,6 +72,12 @@ func (r *Runtime) OpenSession(ctx context.Context, opts OpenOptions) (types.Sess
 		}
 	}
 	client := r.getOrCreateClient(opts)
+	opened := false
+	defer func() {
+		if opts.Dedicated && !opened {
+			_ = client.Close()
+		}
+	}()
 	var sess *session
 	threadOptions := codexThreadOptions(opts, func(req codexsdk.AskUserRequest) (codexsdk.AskUserResponse, error) {
 		if sess == nil {
@@ -120,6 +127,7 @@ func (r *Runtime) OpenSession(ctx context.Context, opts OpenOptions) (types.Sess
 	}
 	sess = &session{
 		client:        client,
+		dedicated:     opts.Dedicated,
 		thread:        thread,
 		threadOpts:    threadOptions,
 		threadID:      threadID,
@@ -132,6 +140,7 @@ func (r *Runtime) OpenSession(ctx context.Context, opts OpenOptions) (types.Sess
 		questionWaits:      make(map[string]chan codexAskUserAnswerResult),
 		agentDebugLog:      logs.NewAgentLogger(opts.RootPath, opts.SessionKey, opts.AgentName),
 	}
+	opened = true
 	return sess, nil
 }
 
@@ -221,6 +230,9 @@ func (r *Runtime) Close(agentName string) error {
 }
 
 func (r *Runtime) getOrCreateClient(opts OpenOptions) *codexsdk.Codex {
+	if opts.Dedicated {
+		return newClient(opts)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if client, ok := r.clients[opts.AgentName]; ok {

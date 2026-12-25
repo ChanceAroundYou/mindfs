@@ -391,7 +391,7 @@ func mapMandateErr(err error) (Code, string) {
 
 func trustedSource(source SourceKind) bool {
 	switch source {
-	case SourceManagedToken, SourceOperatorAuth, SourceLoopbackCLI:
+	case SourceSessionChannel, SourceManagedToken, SourceOperatorAuth, SourceLoopbackCLI:
 		return true
 	default:
 		return false

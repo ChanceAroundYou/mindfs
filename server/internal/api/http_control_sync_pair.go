@@ -133,10 +133,14 @@ func isDirectLoopbackRequest(r *http.Request) bool {
 	if !isLoopbackRequest(r) {
 		return false
 	}
+	return !hasForwardedHeaders(r)
+}
+
+func hasForwardedHeaders(r *http.Request) bool {
 	for _, header := range []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Real-Ip"} {
 		if strings.TrimSpace(r.Header.Get(header)) != "" {
-			return false
+			return true
 		}
 	}
-	return true
+	return false
 }

@@ -58,6 +58,9 @@ func cancelRuntimeAfterNonRecoverableError(sess agenttypes.Session, pool *agent.
 		}
 	}
 	if pool != nil && agentName != "" {
+		if pool.CloseFailedChannel(sess) {
+			return
+		}
 		if _, ok := pool.KillAgentProcess(agentName, 0); ok {
 			log.Printf("[session] runtime.kill_after_non_recoverable.done agent=%s cause=%v", agentName, cause)
 			return
@@ -194,6 +197,11 @@ func (s *Service) ensureAgentSession(
 		currentFastService = inferFastServiceFromSession(current)
 		currentPlanMode = current.PlanMode
 	}
+	s = s.forRuntimeSession(current)
+	channel := s.sessionChannel(current.TaskID, agentName)
+	if pool.SessionChannelChanged(poolSessionKey, channel) {
+		pool.Close(poolSessionKey)
+	}
 	if existing, ok := pool.Get(poolSessionKey); ok {
 		currentModel := currentModelForRuntime(current, existing)
 		reopen := decideSessionReopen(
@@ -300,6 +308,7 @@ func (s *Service) ensureAgentSession(
 			return binding.AgentCtxSeq
 		}(),
 	}
+	openInput.SessionChannel = channel
 	if openInput.AgentSessionID != "" {
 		log.Printf("[session/model] open session=%s agent=%s model=%q mode=%q effort=%q fast_service=%q pool_session=%s action=resume_runtime_session agent_session_id=%s agent_ctx_seq=%d", current.Key, agentName, nextModel, nextMode, nextEffort, nextFastService, poolSessionKey, openInput.AgentSessionID, openInput.AgentCtxSeq)
 	} else {

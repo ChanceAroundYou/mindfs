@@ -270,6 +270,11 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 	// 否则启动期建好的主账户永远发不出卡片。
 	feishuChannel := newFeishuChannel(opts.Feishu, configDir)
 
+	callers := agentgw.NewCallerRegistry()
+	sessionListener := newSessionListener(callers)
+	if sessionListener != nil {
+		defer sessionListener.Close()
+	}
 	workspaces := newWorkspaceManager(ctx, sharedServices{
 		workflowRelay:       relayClients.relay,
 		workflowRemote:      workflowRemote,
@@ -297,7 +302,7 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 		feishu:              feishuChannel,
 		feishuRelay:         feishuRelayConfigFromOptions(opts),
 		relayInstanceID:     relayInstanceID(opts.Relay),
-		callerRegistry:      agentgw.NewCallerRegistry(),
+		callerRegistry:      callers,
 		agentPrimaryURL:     controlPlanePrimaryURL(opts, addr),
 		agentCAFile:         controlPlaneCAFile(opts),
 		projectMap:          projectMap,
@@ -370,6 +375,7 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 		wireApprovalLedger(appCtx, handler)
 		return handler.Routes()
 	})
+	defer serveSessionListener(sessionListener, callers, httpRoutes)()
 	wsRoutes := api.NewScopedRouter(workspaces, func(appCtx *api.AppContext) http.Handler {
 		return &api.WSHandler{AppContext: appCtx}
 	})

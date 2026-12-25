@@ -78,6 +78,9 @@ func checkWorkerSessionReuse(entry *sessionEntry, in agenttypes.OpenSessionInput
 	if entry == nil {
 		return fmt.Errorf("%w: missing session entry", agenttypes.ErrWorkerBoundaryInvalid)
 	}
+	if entry.channel != in.SessionChannel {
+		return fmt.Errorf("%w: session channel changed", agenttypes.ErrWorkerBoundaryInvalid)
+	}
 	if boundary == nil {
 		if entry.workerLease != nil {
 			return fmt.Errorf("%w: managed session %s requires its worker boundary", agenttypes.ErrWorkerBoundaryInvalid, entry.sessionKey)

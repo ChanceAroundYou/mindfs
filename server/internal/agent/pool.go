@@ -76,6 +76,7 @@ type sessionEntry struct {
 	// process's traffic is attributed to the right conversation.
 	conversationID string
 	workerLease    *agenttypes.WorkerLease
+	channel        string
 }
 
 // PoolOptions carries node-local feature configuration that is not part of the
@@ -301,7 +302,7 @@ retryExisting:
 		reuseErr := checkWorkerSessionReuse(entry, in)
 		entry.lastUsedAt = time.Now()
 		p.mu.Unlock()
-		if reuseErr != nil || protocol == ProtocolClaudeSDK || lease != nil {
+		if reuseErr != nil || protocol == ProtocolClaudeSDK || lease != nil || in.SessionChannel != "" {
 			_ = sess.Close()
 		}
 		releaseWorkerLease(lease)
@@ -345,6 +346,7 @@ retryExisting:
 		threadID:       threadID,
 		conversationID: conversationID,
 		workerLease:    lease,
+		channel:        in.SessionChannel,
 	}
 	delete(p.pendingProxyTokens, in.SessionKey)
 	// Register under the pool lock: a close that took the entry just before

@@ -266,9 +266,8 @@ func (p *Pool) SetManagedEnv(env map[string]string) {
 }
 
 // runtimeChildEnv overlays the managed node env and, for Claude only, the
-// session's caller token. Claude opens one child process per session; Codex
-// app-server and ACP agents are long-lived processes shared across
-// conversations, so their env must never carry a caller token.
+// legacy caller token. Codex and ACP may share processes. They must never
+// receive caller credentials, including when running a dedicated SDK chat.
 func (p *Pool) runtimeChildEnv(protocol Protocol, env map[string]string, callerToken string) map[string]string {
 	p.mu.Lock()
 	managed := cloneEnv(p.managedEnv)
@@ -295,13 +294,16 @@ func (p *Pool) runtimeChildEnv(protocol Protocol, env map[string]string, callerT
 func (p *Pool) openSession(ctx context.Context, protocol Protocol, def Definition, in agenttypes.OpenSessionInput, lease *agenttypes.WorkerLease) (agenttypes.Session, error) {
 	// Router 工具只存在于 claude 适配器；codex/acp 拿到工具说明装配错了，
 	// 必须显式失败而不是静默丢掉工具（那会让 Router 以为工具可用）。
+	if in.SessionChannel != "" && (lease != nil || in.CallerToken != "" || len(in.Tools) > 0 || in.ToolPolicy != nil || (protocol != ProtocolCodexSDK && protocol != ProtocolClaudeSDK)) {
+		return nil, errors.New("session channel requires a dedicated ordinary SDK chat")
+	}
 	if protocol != ProtocolClaudeSDK && (len(in.Tools) > 0 || in.ToolPolicy != nil) {
 		return nil, errors.New("router tools require claude protocol")
 	}
 	switch protocol {
 	case ProtocolClaudeSDK:
 		env, settingsJSON := p.claudeSessionEnv(def, in)
-		env = p.runtimeChildEnv(ProtocolClaudeSDK, env, in.CallerToken)
+		env = channelEnv(p.runtimeChildEnv(ProtocolClaudeSDK, env, in.CallerToken), in.SessionChannel)
 		toolPolicy := in.ToolPolicy
 		if lease != nil {
 			toolPolicy = agenttypes.WorkerReadOnlyToolPolicy()
@@ -393,7 +395,8 @@ func (p *Pool) openSession(ctx context.Context, protocol Protocol, def Definitio
 			RootPath:              in.RootPath,
 			Command:               def.Command,
 			Args:                  args,
-			Env:                   p.runtimeChildEnv(ProtocolCodexSDK, codexChildEnv(def), ""),
+			Env:                   channelEnv(p.runtimeChildEnv(ProtocolCodexSDK, codexChildEnv(def), ""), in.SessionChannel),
+			Dedicated:             in.SessionChannel != "",
 			DeveloperInstructions: in.DeveloperInstructions,
 			ResumeSessionID:       in.AgentSessionID,
 			ForkSessionID:         in.ForkPoint.AgentSessionID,

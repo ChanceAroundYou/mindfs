@@ -19,6 +19,7 @@ import (
 )
 
 type session struct {
+	dedicated  bool
 	client     *codexsdk.Codex
 	thread     *codexsdk.Thread
 	threadOpts codexsdk.ThreadOptions
@@ -297,7 +298,11 @@ func (s *session) Close() error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	return s.thread.Close(ctx)
+	err := s.thread.Close(ctx)
+	if s.dedicated {
+		return errors.Join(err, s.client.Close())
+	}
+	return err
 }
 
 // ensureThreadProvider 检查线程记录的供应商是否仍是当前配置，不一致就当场换绑。

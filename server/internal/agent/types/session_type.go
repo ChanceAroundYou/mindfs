@@ -145,6 +145,8 @@ type OpenSessionInput struct {
 	// CallerToken 是本会话的 Agent gateway 令牌。pool 只把它注入 Claude 这类
 	// 一会话一进程的 harness；codex/ACP 的常驻共享进程绝不能带上它。
 	CallerToken string
+
+	SessionChannel string // public daemon IPC address for a dedicated SDK process
 }
 
 type RuntimeDefaults struct {

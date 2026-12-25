@@ -14,13 +14,14 @@ import (
 	"strings"
 	"time"
 
+	"mindfs/internal/sessionipc"
 	"mindfs/server/app"
 )
 
 // Meta-Harness CLI 的共享回环客户端与全局契约（设计 §5.1 / §5.4）：
 //   - 基址解析顺序：--addr（仅只读排障）→ MINDFS_ADDR → local-cli-tokens.json 端点 → 127.0.0.1:7331（令牌不发网络头）；
 //   - 已移除 X-MindFS-Local-CLI-Token 鉴权：localToken 只为旧构造/兼容保留，不发网络头；
-//   - 调用者身份只来自 X-MindFS-Caller-Token（非 --addr）或 --operator-stdin 的 BasicAuth；
+//   - 受管会话优先使用宿主通道；其余调用保留兼容身份路径。
 //   - 退出码是稳定契约：0 成功 / 1 运行时 / 2 用法 / 10 worker 软闸 /
 //     11 已升级 Router / 12 已建审批卡 / 13 拒绝·fail-closed·CAS 过期·超时。
 
@@ -134,6 +135,17 @@ func ExitCodeOf(err error) int {
 }
 
 func newAgentCLIClient(addrOverride, localToken, callerToken string, tty bool, globals agentCLIGlobals) (*agentCLIClient, error) {
+	if addr, managed := os.LookupEnv(sessionipc.Env); managed {
+		if globals.addr != "" || globals.operator != "" || globals.callerToken != "" || callerToken != "" {
+			return nil, &agentUsageError{err: errors.New("managed session uses its own channel; omit --addr, --caller-token and --operator-stdin")}
+		}
+		client, err := sessionipc.Client(addr)
+		if err != nil {
+			return nil, err
+		}
+		return &agentCLIClient{baseURL: "http://localhost", node: strings.TrimSpace(globals.node), root: strings.TrimSpace(globals.root), user: strings.TrimSpace(globals.user),
+			wantsJSON: globals.jsonVal || (!globals.jsonSet && !tty), confirm: globals.confirm, reason: strings.TrimSpace(globals.reason), http: client}, nil
+	}
 	directAddr := strings.TrimSpace(globals.addr) != ""
 	explicitAddr := strings.TrimSpace(globals.addr)
 	if explicitAddr == "" {
@@ -143,8 +155,7 @@ func newAgentCLIClient(addrOverride, localToken, callerToken string, tty bool, g
 	if err != nil {
 		return nil, err
 	}
-	// 即使 MINDFS_ADDR 已设置（受管 harness 恒如此），只要未显式传只读 --addr，
-	// 就必须按解析出的回环地址从 local-cli-tokens.json 读取端点（token 仅保留构造兼容，不发送）。
+	// 旧客户端只读取回环端点，兼容字段 localToken 不发送。
 	if !directAddr {
 		if base == "" {
 			if ep, epErr := app.ReadLocalCLIEndpoint(""); epErr == nil {

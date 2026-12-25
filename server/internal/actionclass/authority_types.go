@@ -30,9 +30,10 @@ const (
 type SourceKind string
 
 const (
-	SourceManagedToken SourceKind = "managed_token"
-	SourceOperatorAuth SourceKind = "operator_auth"
-	SourceLoopbackCLI  SourceKind = "loopback_cli"
+	SourceSessionChannel SourceKind = "session_channel"
+	SourceManagedToken   SourceKind = "managed_token"
+	SourceOperatorAuth   SourceKind = "operator_auth"
+	SourceLoopbackCLI    SourceKind = "loopback_cli"
 )
 
 // ManagedActor 是服务端解析出的调用者身份。

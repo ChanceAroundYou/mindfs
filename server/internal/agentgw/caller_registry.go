@@ -19,6 +19,7 @@ const callerTokenBytes = 24
 // token, and RevokeSession is indexed by session key for O(1) cleanup when a
 // session closes.
 type CallerRegistry struct {
+	Channels    *SessionChannels // assigned once before workspace startup
 	mu          sync.RWMutex
 	byToken     map[string]CallerIdentity
 	bySession   map[string]map[string]struct{}
@@ -111,7 +112,19 @@ func (r *CallerRegistry) RevokeSession(sessionKey string) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.Channels.revoke(sessionKey)
 	delete(r.inboundHop, sessionKey)
+	r.dropTokensLocked(sessionKey)
+}
+
+// RetireTokens preserves inbound message hop accounting during migration.
+func (r *CallerRegistry) RetireTokens(sessionKey string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.dropTokensLocked(sessionKey)
+}
+
+func (r *CallerRegistry) dropTokensLocked(sessionKey string) {
 	tokens, ok := r.bySession[sessionKey]
 	if !ok {
 		return

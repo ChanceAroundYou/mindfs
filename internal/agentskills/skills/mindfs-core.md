@@ -15,8 +15,8 @@ MindFS 把你所在的每个 AI 会话（Claude Code / Codex / ACP）当成**受
 - `mindfs status`：本机守护进程健康与版本。
 - `mindfs nodes`：四端节点在线态与角色（controller / worker / edge）。
 
-身份由服务端令牌注册表解析，**客户端自报的 role 一律不算数**。令牌过期（`caller_token_expired`）
-时使用当前会话最新的 MINDFS_RUNTIME。恢复、压缩或切换模型后，下一条普通消息会补发身份。压缩命令本身不消费补发。禁止从旧消息复用失效令牌，禁止将令牌写入脚本或报告。
+普通受管会话收到直接使用 CLI 的运行时说明后，直接执行 `mindfs`，服务端自动识别当前会话。忽略历史消息中的令牌，不传 `--caller-token`、`--addr` 或 `--operator-stdin`。通道不可用时如实报告，保留当前环境。
+兼容路径仅按当前会话最新的 MINDFS_RUNTIME 操作。遇到 `caller_token_expired` 时，恢复、压缩或切换模型后的普通消息可补发身份。禁止复用旧令牌或将令牌写入脚本、报告。
 
 ## Worker 如何找到负责人和通信入口
 
@@ -36,7 +36,7 @@ MindFS 把你所在的每个 AI 会话（Claude Code / Codex / ACP）当成**受
 - 所有 MindFS 管理都走 `mindfs` CLI；**不要**直连内部 HTTP 端点，也不要 curl `/api/*`。
 - 跨节点操作加 `--node <name>`；默认打本机。
 - 机器消费用 `--json`；人类阅读用默认表格。
-- 通用标志：`--node`、`--root`、`--user`、`--json`、`--caller-token`、`--reason`；
+- 通用标志：`--node`、`--root`、`--user`、`--json`、`--reason`；
   `--wait`、`--timeout` 只属于 `mindfs session send`。
 
 ## 退出码速查
@@ -65,7 +65,7 @@ MindFS 把你所在的每个 AI 会话（Claude Code / Codex / ACP）当成**受
   `--archived only`（MCP/HTTP 为 `archived=only`）只列已归档，`exclude` 排除已归档；
   工作台 overview 始终隐藏已归档。
 - **提问与审批**：统一表现为 PendingAsk，由用户在 UI 回答；CLI 没有 gate 命令，
-  带 `MINDFS_CALLER_TOKEN` 的 agent 会话也不能代答。
+  受管 Agent 会话也不能代答。
 - **schedule / 受管 Agent 身份**：按调用者身份策略执行，L3 高危动作 fail-closed（退出码 13）。CLI 是否连接交互式终端不参与权限判定。本机 CLI 免登录只适用于经本机网关验证且未携带受管令牌的本节点请求，不得丢弃受管身份。
 
 ## 能力面在哪
