@@ -198,6 +198,7 @@ ON CONFLICT(project_id, context_key) DO UPDATE SET
 		return ProjectContext{}, fmt.Errorf("project context: upsert context: %w", err)
 	}
 	s.notifyProjectDialog(rootID, ref.ProjectID, contextKey)
+	s.notifyProjectDialogSupervisor()
 	return ProjectContext{
 		ProjectID: ref.ProjectID, ContextKey: contextKey, OwnerID: ownerID,
 		NodeID: ref.NodeID, RootID: ref.RootID, RootInstance: ref.RootInstance,

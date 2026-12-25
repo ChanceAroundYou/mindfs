@@ -1,0 +1,90 @@
+package kanban
+
+import (
+	"context"
+	"testing"
+	"time"
+)
+
+func lcSupervisorRouteConfig() RouterConfig {
+	return RouterConfig{
+		Mode: RouterModeRoute, Agent: "claude", Effort: "low",
+		TurnTimeout: 5 * time.Second, IdleClose: time.Hour,
+	}.Normalized()
+}
+
+func TestLCProjectDialogSupervisorStartupAuthority(t *testing.T) {
+	t.Run("authoritative_main_context_dispatched", func(t *testing.T) {
+		f := newLCConsumeFixture(t, "proj_supervisor_main", false)
+		ctx, stop := context.WithCancel(context.Background())
+		defer stop()
+		t.Cleanup(f.rs.Close)
+		if _, err := f.svc.EnsureProjectContext(ctx, EnsureProjectContextInput{
+			RootID: f.root, Ref: f.ref, ContextKey: ProjectMainContextKey,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		msg := f.post(t, lcDeltaUser("启动恢复主上下文", "a", "ra", "main"))
+		rootInfo, err := f.svc.Roots.GetRoot(f.root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.svc.SetRouterConfig(lcSupervisorRouteConfig())
+		f.svc.SetProjectDialogReadGrant(&ProjectDialogReadGrant{
+			ActorID: "owner", ProjectID: f.ref.ProjectID, RootInstance: f.ref.RootInstance,
+			RootPath: rootInfo.RootPath, Capability: lcVerifiedReadCap(),
+			ExpiresAt: time.Now().Add(time.Hour),
+		})
+		f.svc.StartProjectDialogSupervisor(ctx)
+		t.Cleanup(f.svc.StopProjectDialogSupervisor)
+		waitForCondition(t, func() bool {
+			return f.getReceipt(t, ctx, msg.ID).State == ProjectInboxProcessed
+		})
+		if got := f.agent.calls.Load(); got != 1 {
+			t.Fatalf("agent calls=%d, want 1", got)
+		}
+		status := f.svc.ProjectDialogSupervisorStatus()
+		if len(status) != 1 || !status[0].Active || status[0].Revision != f.ref.Revision {
+			t.Fatalf("supervisor status=%+v", status)
+		}
+	})
+
+	t.Run("owner_mismatch_not_authoritative", func(t *testing.T) {
+		f := newLCConsumeFixture(t, "proj_supervisor_tampered", false)
+		ctx, stop := context.WithCancel(context.Background())
+		defer stop()
+		t.Cleanup(f.rs.Close)
+		if _, err := f.svc.EnsureProjectContext(ctx, EnsureProjectContextInput{
+			RootID: f.root, Ref: f.ref, ContextKey: ProjectMainContextKey,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		msg := f.post(t, lcDeltaUser("所有者不一致不得恢复", "b", "rb", "main"))
+		if _, err := f.store(t).db.ExecContext(ctx,
+			`UPDATE project_owners SET revision = revision + 1 WHERE project_id = ?`, f.ref.ProjectID); err != nil {
+			t.Fatal(err)
+		}
+		rootInfo, err := f.svc.Roots.GetRoot(f.root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.svc.SetRouterConfig(lcSupervisorRouteConfig())
+		f.svc.SetProjectDialogReadGrant(&ProjectDialogReadGrant{
+			ActorID: "owner", ProjectID: f.ref.ProjectID, RootInstance: f.ref.RootInstance,
+			RootPath: rootInfo.RootPath, Capability: lcVerifiedReadCap(),
+			ExpiresAt: time.Now().Add(time.Hour),
+		})
+		f.svc.StartProjectDialogSupervisor(ctx)
+		t.Cleanup(f.svc.StopProjectDialogSupervisor)
+		time.Sleep(120 * time.Millisecond)
+		if got := f.agent.calls.Load(); got != 0 {
+			t.Fatalf("tampered owner dispatched calls=%d, want 0", got)
+		}
+		if status := f.svc.ProjectDialogSupervisorStatus(); len(status) != 0 {
+			t.Fatalf("tampered owner status=%+v, want none", status)
+		}
+		if got := f.getReceipt(t, ctx, msg.ID).State; got != ProjectInboxReceived {
+			t.Fatalf("tampered owner receipt=%s, want received", got)
+		}
+	})
+}
