@@ -25583,6 +25583,10 @@ groups:
       - server/internal/kanban/project_cutover_schema.go
       - server/internal/kanban/project_cutover_claims.go
       - server/internal/kanban/project_cutover_transitions.go
+      # G-WTQ：任务唤醒按 ProjectCutover 真实归属分组投递；冻结/失配保留待投，
+      # 认领后走旧会话或项目主对话，以原始收据证据结清。
+      - server/internal/kanban/project_wake_route.go
+      - server/internal/kanban/project_wake_route_delivery.go
     tests:
       # TestLCProjectCutoverRoute 验证冻结、重启、失去绑定及负责人变化后不回落旧方。
       - server/internal/kanban/project_cutover_route_test.go
@@ -25791,6 +25795,10 @@ groups:
       - server/internal/kanban/project_cutover_test.go
       - server/internal/kanban/project_cutover_quiescence_test.go
       - server/internal/kanban/project_cutover_barrier_test.go
+      # G-WTQ：TestLCProjectWakeRoute 覆盖同一 Task 外置→冻结→项目→回退、重启、
+      # 混合批次隔离、未决处理及两个接收方次数。
+      - server/internal/kanban/project_wake_route_test.go
+      - server/internal/kanban/project_wake_route_fixture_test.go
     anchors:
       - 'server/internal/kanban/project_router_prompt.md:Project Router'
       - 'server/internal/kanban/project_turn_lifecycle.go:func (rs *RouterService) checkQuietProjectTurns('
