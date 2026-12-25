@@ -20,9 +20,11 @@ const (
 
 // ProjectActionTurnOptions 显式启用项目回合的单动作启动工具。Executor 为空时使用
 // 生产 Runflow 启动适配器；测试注入假执行器，但授权/依赖/撤销 gate 始终由服务端
-// 项目绑定与持久决定构造。
+// 项目绑定与持久决定构造。Pilot 非空时表示服务端显式登记的单任务试点回合：
+// 目标须经 ProjectCutover.ResolveTask/ResolveMain 核验，且不会预造 action_id 授权。
 type ProjectActionTurnOptions struct {
 	Executor ProjectActionExecutor
+	Pilot    *ProjectDialogActionPilot
 }
 
 type projectActionDecisionPayload struct {

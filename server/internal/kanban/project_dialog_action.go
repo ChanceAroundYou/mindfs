@@ -1,0 +1,244 @@
+package kanban
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Project Router 第十二批（G-WTQ）：项目主对话单任务试点的显式试点范围与
+// 目标校验。它只决定哪些项目回合可以拿到实际单动作工具，绝不授予动作权限：
+// 动作仍须经过原始 ProjectActionSubmitter 对 project_authorized_actions 的
+// 真实授权、撤销与依赖检查，且本回合不会自行写入授权记录。
+var (
+	ErrProjectDialogActionPilotInvalid = errors.New("project dialog action: explicit pilot invalid")
+	ErrProjectDialogActionPilotStale   = errors.New("project dialog action: explicit pilot revoked or stale")
+	ErrProjectDialogActionNotPiloted   = errors.New("project dialog action: target task is not the piloted task")
+)
+
+// ProjectDialogActionPilot 是服务端显式登记的单任务试点。它绑定一个已切到
+// 项目方、当前代次唯一绑定的任务，并带明确操作者；过期、撤销、切换方变化、
+// 冻结、代次变化或绑定失配都会拒绝。当前批次只提供隔离测试入口，生产登记与
+// start_workflow 授权来源尚未接线。
+type ProjectDialogActionPilot struct {
+	ActorID           string
+	RootID            string
+	ProjectID         string
+	RootInstance      string
+	TaskID            string
+	BindingRevision   int64
+	CutoverGeneration int64
+	ExpiresAt         time.Time
+}
+
+var projectDialogActionPilots sync.Map // map[*Service]*ProjectDialogActionPilot
+
+// SetProjectDialogActionPilot 显式登记或撤销（传 nil）单任务试点。
+func (s *Service) SetProjectDialogActionPilot(pilot *ProjectDialogActionPilot) error {
+	if s == nil {
+		return errors.New("project dialog action: service unavailable")
+	}
+	if pilot == nil {
+		projectDialogActionPilots.Delete(s)
+		return nil
+	}
+	snapshot := *pilot
+	if strings.TrimSpace(snapshot.ActorID) == "" || strings.TrimSpace(snapshot.RootID) == "" ||
+		strings.TrimSpace(snapshot.ProjectID) == "" || strings.TrimSpace(snapshot.RootInstance) == "" ||
+		strings.TrimSpace(snapshot.TaskID) == "" || snapshot.BindingRevision < 1 ||
+		snapshot.CutoverGeneration < 1 {
+		return fmt.Errorf("%w: actor, root, project, instance, task, binding revision and cutover generation required",
+			ErrProjectDialogActionPilotInvalid)
+	}
+	projectDialogActionPilots.Store(s, &snapshot)
+	return nil
+}
+
+func (s *Service) projectDialogActionPilot() *ProjectDialogActionPilot {
+	if s == nil {
+		return nil
+	}
+	if raw, ok := projectDialogActionPilots.Load(s); ok {
+		return raw.(*ProjectDialogActionPilot)
+	}
+	return nil
+}
+
+func projectDialogMainBinding(turn *ProjectContextTurn) ProjectContext {
+	return ProjectContext{
+		ProjectID:    turn.ProjectID,
+		ContextKey:   turn.ContextKey,
+		OwnerID:      turn.OwnerID,
+		NodeID:       turn.Ref.NodeID,
+		RootID:       turn.RootID,
+		RootInstance: turn.Ref.RootInstance,
+		Revision:     turn.Ref.Revision,
+		TaskID:       turn.TaskID,
+		SessionKey:   RouterSessionKeyForProjectContext(turn.ProjectID, turn.ContextKey),
+		Ref:          turn.Ref,
+	}
+}
+
+// ProjectDialogActionPilotStatus 是只读判定结果：不写切换、授权或动作账本。
+type ProjectDialogActionPilotStatus struct {
+	Piloted           bool
+	Eligible          bool
+	TaskID            string
+	CutoverGeneration int64
+	Reason            string
+}
+
+// ProjectDialogActionPilotStatus 只读评估当前主对话绑定的试点资格与可查原因。
+func (s *Service) ProjectDialogActionPilotStatus(ctx context.Context, main ProjectContext) ProjectDialogActionPilotStatus {
+	pilot := s.projectDialogActionPilot()
+	if pilot == nil {
+		return ProjectDialogActionPilotStatus{Reason: "no explicit pilot"}
+	}
+	status := ProjectDialogActionPilotStatus{Piloted: true, TaskID: pilot.TaskID}
+	store, err := s.taskStore(main.RootID)
+	if err != nil {
+		status.Reason = err.Error()
+		return status
+	}
+	state, err := validateProjectDialogActionTarget(ctx, store, s, pilot, main, pilot.TaskID)
+	if err != nil {
+		status.Reason = err.Error()
+		return status
+	}
+	if err := verifyStoredProjectBinding(ctx, store, main.Ref, main.OwnerID, pilot.TaskID); err != nil {
+		status.Reason = err.Error()
+		return status
+	}
+	status.Eligible = true
+	status.CutoverGeneration = state.Generation
+	return status
+}
+
+// validateProjectDialogActionTarget 复用 ProjectCutover.ResolveTask / ResolveMain
+// 校验目标已切项目方、处于当前代次且任务与主对话唯一绑定。任何失败都给出
+// 可查原因，不修改切换或授权状态。
+func validateProjectDialogActionTarget(ctx context.Context, store *TaskStore, svc *Service,
+	pilot *ProjectDialogActionPilot, main ProjectContext, taskID string) (ProjectCutoverState, error) {
+	if pilot == nil || svc == nil || store == nil || store.db == nil {
+		return ProjectCutoverState{}, fmt.Errorf("%w: explicit pilot unavailable", ErrProjectDialogActionPilotInvalid)
+	}
+	if svc.projectDialogActionPilot() != pilot {
+		return ProjectCutoverState{}, fmt.Errorf("%w: pilot grant was revoked or replaced", ErrProjectDialogActionPilotStale)
+	}
+	if strings.TrimSpace(pilot.ActorID) == "" || strings.TrimSpace(pilot.RootID) == "" ||
+		strings.TrimSpace(pilot.ProjectID) == "" || strings.TrimSpace(pilot.RootInstance) == "" ||
+		strings.TrimSpace(pilot.TaskID) == "" || pilot.BindingRevision < 1 || pilot.CutoverGeneration < 1 {
+		return ProjectCutoverState{}, fmt.Errorf("%w: incomplete explicit pilot", ErrProjectDialogActionPilotInvalid)
+	}
+	if !pilot.ExpiresAt.IsZero() && !time.Now().UTC().Before(pilot.ExpiresAt.UTC()) {
+		return ProjectCutoverState{}, fmt.Errorf("%w: pilot expired", ErrProjectDialogActionPilotStale)
+	}
+	if !authoritativeMainContext(main, pilot.RootID) {
+		return ProjectCutoverState{}, fmt.Errorf("%w: turn is not an authoritative project main context",
+			ErrProjectCutoverTargetMismatch)
+	}
+	if main.ProjectID != pilot.ProjectID || main.RootID != pilot.RootID ||
+		main.Ref.RootInstance != pilot.RootInstance || main.Ref.Revision != pilot.BindingRevision {
+		return ProjectCutoverState{}, fmt.Errorf("%w: main binding does not match explicit pilot",
+			ErrProjectCutoverTargetMismatch)
+	}
+	if strings.TrimSpace(taskID) != pilot.TaskID {
+		return ProjectCutoverState{}, fmt.Errorf("%w: task %q is not the piloted task %q",
+			ErrProjectDialogActionNotPiloted, taskID, pilot.TaskID)
+	}
+	state, err := store.ProjectCutover().ResolveTask(ctx, main.RootID, taskID)
+	if err != nil {
+		return ProjectCutoverState{}, fmt.Errorf("project dialog action: resolve task cutover: %w", err)
+	}
+	if !state.Recorded || state.Owner != ProjectCutoverSideProject {
+		return state, fmt.Errorf("%w: task %s owner=%s recorded=%t generation=%d",
+			ErrProjectCutoverWrongOwner, taskID, state.Owner, state.Recorded, state.Generation)
+	}
+	if state.Phase != ProjectCutoverPhaseActive {
+		return state, fmt.Errorf("%w: task %s phase=%s generation=%d",
+			ErrProjectCutoverFrozen, taskID, state.Phase, state.Generation)
+	}
+	if state.Generation != pilot.CutoverGeneration {
+		return state, fmt.Errorf("%w: task %s generation=%d want piloted generation %d",
+			ErrProjectCutoverGenerationConflict, taskID, state.Generation, pilot.CutoverGeneration)
+	}
+	b := state.Binding
+	if b.TaskID != taskID || b.ProjectID != main.ProjectID || b.RootID != main.RootID ||
+		b.RootInstance != main.Ref.RootInstance || b.Revision != main.Ref.Revision ||
+		b.OwnerID != main.OwnerID || b.ContextKey != ProjectTaskContextKey(taskID) ||
+		b.SessionKey != RouterSessionKeyForProjectContext(b.ProjectID, b.ContextKey) ||
+		b.NodeID != main.Ref.NodeID || b.Ref != main.Ref {
+		return state, fmt.Errorf("%w: task %s binding does not match piloted main generation",
+			ErrProjectCutoverGenerationConflict, taskID)
+	}
+	resolvedMain, err := store.ProjectCutover().ResolveMain(ctx, state.Binding)
+	if err != nil {
+		return state, fmt.Errorf("project dialog action: resolve main binding: %w", err)
+	}
+	if resolvedMain != main {
+		return state, fmt.Errorf("%w: main context differs from piloted task binding",
+			ErrProjectCutoverTargetMismatch)
+	}
+	return state, nil
+}
+
+// projectDialogActionOptions 只对显式试点且当前校验通过的项目主对话回合
+// 暴露实际工具；其余回合保持无动作工具，并在日志留下不可用原因。
+func (rs *RouterService) projectDialogActionOptions(ctx context.Context, main ProjectContext) *ProjectActionTurnOptions {
+	if rs == nil || rs.service == nil {
+		return nil
+	}
+	pilot := rs.service.projectDialogActionPilot()
+	if pilot == nil {
+		return nil
+	}
+	store := rs.taskStore()
+	if store == nil {
+		log.Printf("[router] project_dialog.action.unavailable project=%s reasons=task store unavailable", main.ProjectID)
+		return nil
+	}
+	if _, err := validateProjectDialogActionTarget(ctx, store, rs.service, pilot, main, pilot.TaskID); err != nil {
+		log.Printf("[router] project_dialog.action.unavailable project=%s task=%s reason=%v",
+			main.ProjectID, pilot.TaskID, err)
+		return nil
+	}
+	if err := verifyStoredProjectBinding(ctx, store, main.Ref, main.OwnerID, pilot.TaskID); err != nil {
+		log.Printf("[router] project_dialog.action.unavailable project=%s task=%s reason=%v",
+			main.ProjectID, pilot.TaskID, err)
+		return nil
+	}
+	return &ProjectActionTurnOptions{Pilot: pilot}
+}
+
+// requireProjectDialogActionAuthorization 在冻结决定前按真实授权账本预检，
+// 不写授权记录；无合法许可时返回含动作号与范围的查明原因。
+func requireProjectDialogActionAuthorization(ctx context.Context, turn *ProjectContextTurn,
+	store *TaskStore, actionID string) error {
+	authorized, err := projectActionAuthorized(ctx, store, turn.Ref, actionID, projectActionScopeStartWorkflow)
+	if err != nil {
+		return fmt.Errorf("project action: authorization check: %w", err)
+	}
+	if authorized {
+		return nil
+	}
+	revoked, err := projectActionRevoked(ctx, store, turn.Ref, actionID)
+	if err != nil {
+		return fmt.Errorf("project action: check revocation: %w", err)
+	}
+	if revoked {
+		denied := fmt.Errorf("%w: action_id=%s scope=%s reason=confirmed_stop",
+			ErrProjectActionStopped, actionID, projectActionScopeStartWorkflow)
+		log.Printf("[router] project_dialog.action.denied project=%s action=%s scope=%s reason=%v",
+			turn.ProjectID, actionID, projectActionScopeStartWorkflow, denied)
+		return denied
+	}
+	denied := fmt.Errorf("%w: action_id=%s scope=%s reason=no_matching_authorization",
+		ErrProjectActionNotAuthorized, actionID, projectActionScopeStartWorkflow)
+	log.Printf("[router] project_dialog.action.denied project=%s action=%s scope=%s reason=%v",
+		turn.ProjectID, actionID, projectActionScopeStartWorkflow, denied)
+	return denied
+}
