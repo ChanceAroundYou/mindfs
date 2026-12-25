@@ -181,7 +181,10 @@ func (s *Service) taskWakeStallFact(ctx context.Context, store *TaskStore, r *ta
 			}
 		}
 	}
-	exempt := obs.PIDComputation || runningTool
+	// 活探针：仅当前活回合明确仍在运行的长工具可豁免；结束/换绑/重启失联由适配器失败
+	// 关闭。不实现端口的 reader（旧测试假注入路径）回退到 runningTool，行为不变。
+	liveRunning := s.taskWakeLiveRunning(ctx, rootID, cand.session, now)
+	exempt := obs.PIDComputation || runningTool || liveRunning
 	if !exempt {
 		exempt, err = store.taskWakeStallExempt(ctx, rootID, r.TaskID, r.RunID, cand.node)
 		if err != nil {
