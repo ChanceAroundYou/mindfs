@@ -196,4 +196,7 @@ func TestLCRouter228HTTPMessages(t *testing.T) {
 			t.Fatalf("legacy prompt split = structured:%v err=%v", structured, err)
 		}
 	})
+
+	// message_id 只读答复：绑定核对、项目隔离、撤权、未完成收据与坏证据。
+	lcRouter228MessageResultCases(t)
 }

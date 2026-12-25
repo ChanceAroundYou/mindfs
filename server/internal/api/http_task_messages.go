@@ -160,6 +160,10 @@ func (h *HTTPHandler) handleTaskMessageCreate(w http.ResponseWriter, r *http.Req
 // handleTaskMessagesList handles GET /api/tasks/{id}/messages?root_id=&state=.
 // 返回未消费的任务留言：{"messages": [...]}。state 为空时返回全部未消费行
 // （queued / pending_phase / needs_user / blocked / unknown）。
+//
+// 项目分支另认可选的 message_id：给出时只读回那一条消息的答复结果
+// （{"result": ...}），不给时保持上面的列表响应。普通 task 路由不认该参数，
+// 行为与旧版一致。
 func (h *HTTPHandler) handleTaskMessagesList(w http.ResponseWriter, r *http.Request) {
 	svc, ok := h.kanbanService(w)
 	if !ok {
@@ -176,6 +180,10 @@ func (h *HTTPHandler) handleTaskMessagesList(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if projectID, contextKey, ok := projectDialogRequestScope(taskID, r.URL.Query().Get("scope"), r.URL.Query().Get("project_id"), r.URL.Query().Get("context_key")); ok {
+		if messageID := strings.TrimSpace(r.URL.Query().Get("message_id")); messageID != "" {
+			respondProjectDialogMessageResult(w, r, svc, rootID, projectID, contextKey, messageID)
+			return
+		}
 		messages, err := svc.ProjectDialogMessages(r.Context(), rootID, projectID, contextKey)
 		if err != nil {
 			respondTaskMessageError(w, err)
@@ -247,6 +255,37 @@ func projectDialogRequestScope(taskID, scope, projectID, contextKey string) (str
 	return "", "", false
 }
 
+// respondProjectDialogMessageResult 按精确 message_id 只读回一条项目对话消息的
+// 答复（#269 的 ProjectDialogResult）。binding 严格由 URL 的 root/project/context
+// 与服务端权威 ProjectContext 构造：调用方给的 owner / session / version / node
+// 一律不采信，也不能把读取拉回旧绑定。received / consumed 只回阶段不回正文；
+// 撤权、坏证据、缺失与跨目标一律报错且不泄漏正文。本入口只读，不改收据与投影。
+func respondProjectDialogMessageResult(w http.ResponseWriter, r *http.Request, svc *kanban.Service,
+	rootID, projectID, contextKey, messageID string) {
+	if projectID == "" {
+		respondError(w, http.StatusBadRequest, errInvalidRequest("project_id required"))
+		return
+	}
+	if strings.TrimSpace(contextKey) == "" {
+		contextKey = kanban.ProjectMainContextKey
+	}
+	binding, found, err := svc.ResolveProjectContext(r.Context(), rootID, projectID, contextKey)
+	if err != nil {
+		respondTaskMessageError(w, err)
+		return
+	}
+	if !found {
+		respondError(w, http.StatusNotFound, errInvalidRequest("project context not found"))
+		return
+	}
+	result, err := svc.ProjectDialogResult(r.Context(), binding, messageID)
+	if err != nil {
+		respondTaskMessageError(w, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, map[string]any{"result": result})
+}
+
 // respondTaskMessageError 把任务消息入口的错误映射成状态码：终态任务拒收
 // 与幂等冲突是 409，消息/任务不存在是 404，正文与 workflow choice 校验
 // 失败是 400。
@@ -255,14 +294,18 @@ func respondTaskMessageError(w http.ResponseWriter, err error) {
 	case errors.Is(err, kanban.ErrEmptyActivityBody):
 		respondError(w, http.StatusBadRequest, err)
 	case errors.Is(err, kanban.ErrProjectInvalidRef),
-		errors.Is(err, kanban.ErrProjectContextInvalidKey):
+		errors.Is(err, kanban.ErrProjectContextInvalidKey),
+		errors.Is(err, kanban.ErrProjectDialogResultInvalid):
 		respondError(w, http.StatusBadRequest, err)
-	case errors.Is(err, kanban.ErrTaskClosed), errors.Is(err, kanban.ErrProjectInboxTargetMismatch):
+	case errors.Is(err, kanban.ErrTaskClosed), errors.Is(err, kanban.ErrProjectInboxTargetMismatch),
+		errors.Is(err, kanban.ErrProjectDialogResultTargetMismatch),
+		errors.Is(err, kanban.ErrProjectDialogResultEvidenceMissing),
+		errors.Is(err, kanban.ErrProjectInboxRevoked):
 		respondError(w, http.StatusConflict, err)
 	case errors.Is(err, kanban.ErrCommentConflict), errors.Is(err, kanban.ErrQueuedMessageConflict):
 		respondError(w, http.StatusConflict, err)
 	case errors.Is(err, kanban.ErrMessageNotFound), errors.Is(err, kanban.ErrActivityNotFound),
-		errors.Is(err, sql.ErrNoRows):
+		errors.Is(err, kanban.ErrProjectDialogResultNotFound), errors.Is(err, sql.ErrNoRows):
 		respondError(w, http.StatusNotFound, err)
 	case strings.Contains(err.Error(), "belongs to task"),
 		strings.Contains(err.Error(), "belongs to root"):

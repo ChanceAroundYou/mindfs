@@ -25465,6 +25465,11 @@ groups:
       - server/internal/kanban/project_dialog_result.go
       - server/internal/kanban/project_dialog_result_test.go
       - server/internal/kanban/project_dialog_result_binding_test.go
+      # G-WTQ：Project Router 2b 只读答复 API（p2api）——既有 GET /api/tasks/{id}/messages
+      # 入口按 message_id 只回一条结果，绑定只认 URL 的 root/project/context 与服务端
+      # 权威 ProjectContext，调用方的 owner/session/version 不采信；未给 message_id 时
+      # 列表响应逐字不变，普通 task 路由不变，错误映射与既有 handler 一致。
+      - server/internal/api/http_task_messages_result_test.go
       - server/internal/kanban/router_reply_ledger.go
       - server/internal/kanban/router_reply_apply.go
       - server/internal/kanban/router_reply_prompt.go
@@ -25959,6 +25964,9 @@ groups:
       - 'server/internal/kanban/router_2b_reply_test.go:func TestLCRouter228Replay('
       - 'server/internal/kanban/router_reply_apply_228_test.go:func TestLCReplyApply228(t *testing.T) {'
       - 'server/internal/api/http_task_messages_2b_1224_test.go:func TestLCRouter228HTTPMessages('
+      # p2api 接线：入口只认权威 binding，正文只从 processed 证据来。
+      - 'server/internal/api/http_task_messages.go:func respondProjectDialogMessageResult('
+      - 'server/internal/api/http_task_messages_result_test.go:func lcRouter228MessageResultCases('
 
       # G-WTQ：Project Router 1c 锚点——共享分类、授权矩阵、R02 审批与许可事务。
       - 'server/internal/actionclass/classify/classify.go:ActionTaskTakeover     Action = "task.takeover"'
