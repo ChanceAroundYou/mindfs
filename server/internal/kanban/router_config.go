@@ -28,9 +28,16 @@ const (
 	defaultRouterMaxBytes    = 8192
 )
 
+// RouterTuning 只包含在回合之间可替换的参数。模式、授权和监管开关不在此处。
+type RouterTuning struct {
+	Agent, Model, Effort   string
+	TurnTimeout, IdleClose time.Duration
+}
+
 // RouterConfig 是运行节点本地配置（config.json 的 router 段 + flags）。
 // 它不是控制面偏好：同一账户在不同节点可以有不同的 Router 开关。
 type RouterConfig struct {
+	LiveTuning                 func() (RouterTuning, bool) `json:"-"`
 	Mode                       RouterMode
 	Agent                      string
 	Model                      string

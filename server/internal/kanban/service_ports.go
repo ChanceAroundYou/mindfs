@@ -141,8 +141,17 @@ func (s *Service) RouterConfig() RouterConfig {
 		return RouterConfig{}.Normalized()
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.routerConfig
+	cfg := s.routerConfig
+	s.mu.Unlock()
+	if read := cfg.LiveTuning; read != nil {
+		cfg.LiveTuning = nil
+		if v, ok := read(); ok {
+			cfg.Agent, cfg.Model, cfg.Effort = v.Agent, v.Model, v.Effort
+			cfg.TurnTimeout, cfg.IdleClose = v.TurnTimeout, v.IdleClose
+			return cfg.Normalized()
+		}
+	}
+	return cfg
 }
 
 // SetRouterAgent 挂上 Router 的 agent 适配器（api.AppContext 实现）。nil 时

@@ -388,6 +388,10 @@ func main() {
 	startupReady := make(chan struct{})
 	var readyOnce sync.Once
 	onReady := readyNotifier(startupBoot, startupSel.Name, startupReady, &readyOnce)
+	routerLive := watchRouterTuning(ctx, startupSel.ConfigPath, explicitFlags, app.RouterTuning{
+		Agent: *routerAgentFlag, Model: *routerModelFlag, Effort: *routerEffortFlag,
+		TurnTimeout: *routerTurnTimeoutFlag, IdleClose: *routerIdleCloseFlag,
+	}, time.Second)
 	go func() {
 		errCh <- app.Start(ctx, *addr, app.StartOptions{
 			Version:                            version,
@@ -413,6 +417,7 @@ func main() {
 			RouterEffort:                       *routerEffortFlag,
 			RouterTurnTimeout:                  *routerTurnTimeoutFlag,
 			RouterIdleClose:                    *routerIdleCloseFlag,
+			RouterLiveTuning:                   routerLive,
 			RouterRoots:                        routerRoots(startupCfg),
 			RouterSupervisionMode:              routerSupervisionMode,
 			RouterSupervisionMaxRetriesPerNode: routerSupervisionRetries,

@@ -101,6 +101,23 @@ func (rs *RouterService) runRouterTurn(taskID string, trigger RouterTrigger) {
 }
 
 func (rs *RouterService) sweepIdleSessions(idleClose time.Duration) {
+	ticker := time.NewTicker(routerSweepInterval(idleClose))
+	defer ticker.Stop()
+	for {
+		select {
+		case <-rs.closed:
+			return
+		case <-ticker.C:
+			if next := rs.service.RouterConfig().IdleClose; next > 0 && next != idleClose {
+				idleClose = next
+				ticker.Reset(routerSweepInterval(next))
+			}
+			rs.sweepIdleOnce(idleClose)
+		}
+	}
+}
+
+func routerSweepInterval(idleClose time.Duration) time.Duration {
 	interval := idleClose / 4
 	if interval < 50*time.Millisecond {
 		interval = 50 * time.Millisecond
@@ -108,16 +125,7 @@ func (rs *RouterService) sweepIdleSessions(idleClose time.Duration) {
 	if interval > time.Minute {
 		interval = time.Minute
 	}
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-rs.closed:
-			return
-		case <-ticker.C:
-			rs.sweepIdleOnce(idleClose)
-		}
-	}
+	return interval
 }
 
 func (rs *RouterService) sweepIdleOnce(idleClose time.Duration) {

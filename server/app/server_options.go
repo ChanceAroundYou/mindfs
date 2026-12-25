@@ -76,6 +76,7 @@ type StartOptions struct {
 	RouterEffort      string
 	RouterTurnTimeout time.Duration
 	RouterIdleClose   time.Duration
+	RouterLiveTuning  func() (RouterTuning, bool)
 	RouterRoots       map[string]string
 	// RouterSupervision* 是主动监管的开关与预算（config.json 的 router.supervision）。
 	// 空模式 = off；预算 <=0 由 kanban 归一化成默认值。

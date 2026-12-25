@@ -57,6 +57,8 @@ func canonicalModelForAgent(agent, model string) string {
 	return claude.CanonicalModel(model)
 }
 
+type RouterTuning = kanban.RouterTuning
+
 // routerConfigFromOptions 是 string -> kanban.RouterConfig 的唯一转换点。
 // 空 mode 等于 off：未配置 Router 的机器不会创建任何 Router 会话/后台任务。
 func routerConfigFromOptions(opts StartOptions) kanban.RouterConfig {
@@ -69,7 +71,19 @@ func routerConfigFromOptions(opts StartOptions) kanban.RouterConfig {
 		routerAgent = "claude"
 	}
 	nodeID, nodeName := resolveNodeIdentity(opts)
+	live := opts.RouterLiveTuning
+	if read := live; read != nil {
+		live = func() (RouterTuning, bool) {
+			v, ok := read()
+			if v.Agent == "" {
+				v.Agent = "claude"
+			}
+			v.Model = canonicalModelForAgent(v.Agent, v.Model)
+			return v, ok
+		}
+	}
 	return kanban.RouterConfig{
+		LiveTuning:    live,
 		Mode:          kanban.RouterMode(opts.RouterMode),
 		Agent:         routerAgent,
 		Model:         canonicalModelForAgent(routerAgent, opts.RouterModel),

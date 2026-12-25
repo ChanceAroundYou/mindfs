@@ -25406,6 +25406,11 @@ groups:
       - server/internal/kanban/project_recovery_claim.go
       - server/internal/kanban/responsibility_gap.go
       # G-WTQ：Project Router 2a 项目唯一负责人、多对话上下文隔离与回合授权绑定。
+      # Router 回合配置按当前 profile 原子更新，已开始回合保留快照。
+      - cli/cmd/router_live.go
+      - cli/cmd/mindfs.go
+      - server/app/server_options.go
+      - server/internal/kanban/router_config.go
       - server/internal/kanban/project_context.go
       - server/internal/kanban/project_context_schema.go
       - server/internal/kanban/project_context_sessions.go
@@ -25629,6 +25634,9 @@ groups:
       - server/internal/kanban/project_recovery_test.go
       - server/internal/kanban/project_recovery_claim_test.go
       # G-WTQ：Project Router 2a 项目负责人、多上下文隔离、授权版本、同号重绑后旧回调和迟到清理回归。
+      - cli/cmd/router_live_test.go
+      - server/app/router_live_test.go
+      - server/internal/kanban/router_live_test.go
       - server/internal/kanban/project_context_isolation_test.go
       - server/internal/kanban/project_context_isolation_fixture_test.go
       - server/internal/api/project_context_isolation_test.go
@@ -25834,6 +25842,12 @@ groups:
       - 'server/internal/api/project_context_adapter.go:type ProjectOwnerIndexAdapter struct {'
       - 'server/internal/kanban/project_context_isolation_test.go:func TestLCContextIsolation('
       - 'server/internal/api/project_context_isolation_test.go:func TestLCContextIsolation('
+      - 'cli/cmd/mindfs.go:routerLive := watchRouterTuning('
+      - 'cli/cmd/router_live.go:func decodeRouterTuning('
+      - 'cli/cmd/router_live_test.go:func TestRouterTuningReload('
+      - 'server/app/router_live_test.go:func TestRouterTuningSharedAcrossWorkspaces('
+      - 'server/internal/kanban/router_live_test.go:func TestRouterLiveTuning('
+      - 'server/internal/kanban/service_ports.go:if read := cfg.LiveTuning; read != nil {'
       # G-WTQ：Project Router 2b 锚点——项目主对话存储/回合、原文封套与分段校验、
       # 回复账本与回合身份、HTTP 复用入口与 API 提示词拆分。
       - 'server/internal/kanban/project_dialog.go:func (s *Service) PostProjectDialogMessage('
