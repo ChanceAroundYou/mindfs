@@ -111,7 +111,17 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 	if err := manager.EnsureAgentBinding(ctx, current.Key, in.Agent); err != nil {
 		log.Printf("[session] ensure.binding.error root=%s session=%s agent=%s err=%v", in.RootID, in.Key, in.Agent, err)
 	}
-	s.notifyTurnStart(in, rootAbs, resolvedMode, resolvedFastService, turnID, userExchangeSeq)
+	if in.OnStart != nil {
+		in.OnStart(MessageStart{
+			Model:            in.Model,
+			ModelDisplayName: s.resolveExchangeModelDisplayName(in.Agent, in.Model, rootAbs),
+			Mode:             resolvedMode,
+			Effort:           in.Effort,
+			FastService:      resolvedFastService,
+			MindFSID:         turnID,
+			UserExchangeSeq:  userExchangeSeq,
+		})
+	}
 	if current.Type == session.TypeCommand {
 		return s.sendCommandMessage(turnCtx, in, manager, current, turnID, userExchangeSeq)
 	}
