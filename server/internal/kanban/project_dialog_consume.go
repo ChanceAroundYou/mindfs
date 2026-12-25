@@ -1,0 +1,140 @@
+package kanban
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// Project Router 3a 消费接线（G-WTQ）：项目主对话用户消息进入 2a 上下文锁后，
+// 先按消息 ID 从库核实原文/附件/来源与权威上下文，授权、提示词和入参全部通过
+// 后才把 3a received 收据按原请求号标为 consumed，并发起模型调用。同一消息
+// 重复或并发进入只允许一次模型调用；已消费后结果未知不自动重调。
+var (
+	ErrProjectDialogMessageNotFound = errors.New("project dialog: stored message not found")
+	ErrProjectDialogMessageMismatch = errors.New("project dialog: message does not match stored record")
+	ErrProjectDialogAlreadyConsumed = errors.New("project dialog: message already consumed")
+)
+
+// prepareProjectDialogTurn 在上下文回合锁内准备项目对话：校验库中原文与权威
+// 上下文一致，执行只读授权与提示词构造，最后为用户消息消费收据。任何前置
+// 校验失败都不消费，可在修复后重试；消费后的回合结果未知，不得自动重调。
+func (rs *RouterService) prepareProjectDialogTurn(ctx context.Context, turn *ProjectContextTurn,
+	c ProjectContext, in *ProjectContextRunInput) (bool, error) {
+	if rs == nil || rs.service == nil || in == nil || in.dialog == nil {
+		return false, errors.New("project dialog: message required")
+	}
+	msg, err := rs.service.loadCanonicalProjectDialogMessage(ctx, c, *in.dialog)
+	if err != nil {
+		return false, err
+	}
+	in.Tools, err = rs.service.projectDialogReadToolSpecs(turn)
+	if err != nil {
+		return false, err
+	}
+	env, prompt, err := rs.service.ProjectDialogTurnPrompt(ctx, msg)
+	if err != nil {
+		return false, err
+	}
+	if msg.Origin == ProjectDialogOriginUser {
+		if err := rs.service.consumeProjectDialogReceipt(ctx, c, msg); err != nil {
+			return false, err
+		}
+	}
+	*in.dialog = msg
+	in.Prompt = prompt
+	return env.BusinessOpening != "", nil
+}
+
+// loadCanonicalProjectDialogMessage 以数据库原文为准：调用方传参与库中原文、
+// 附件、来源或上下文不一致时拒绝，不用调用方字段替代已保存内容。
+func (s *Service) loadCanonicalProjectDialogMessage(ctx context.Context,
+	c ProjectContext, caller ProjectDialogMessage) (ProjectDialogMessage, error) {
+	id := strings.TrimSpace(caller.ID)
+	if id == "" {
+		return ProjectDialogMessage{}, fmt.Errorf("%w: message id required", ErrProjectDialogMessageMismatch)
+	}
+	store, err := s.taskStore(c.RootID)
+	if err != nil {
+		return ProjectDialogMessage{}, err
+	}
+	if err := ensureProjectDialogSchema(ctx, store.db); err != nil {
+		return ProjectDialogMessage{}, err
+	}
+	stored, err := scanProjectDialogMessage(store.db.QueryRowContext(ctx,
+		projectDialogSelect+` WHERE id = ?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return ProjectDialogMessage{}, fmt.Errorf("%w: %s", ErrProjectDialogMessageNotFound, id)
+	}
+	if err != nil {
+		return ProjectDialogMessage{}, fmt.Errorf("project dialog: load stored message: %w", err)
+	}
+	if stored.RootID != c.RootID || stored.ProjectID != c.ProjectID || stored.ContextKey != c.ContextKey {
+		return ProjectDialogMessage{}, fmt.Errorf("%w: %s context differs from authoritative project context",
+			ErrProjectDialogMessageMismatch, id)
+	}
+	if !projectDialogCallerMatchesStored(stored, caller) {
+		return ProjectDialogMessage{}, fmt.Errorf("%w: %s", ErrProjectDialogMessageMismatch, id)
+	}
+	return stored, nil
+}
+
+func projectDialogCallerMatchesStored(stored, caller ProjectDialogMessage) bool {
+	contextKey := strings.TrimSpace(caller.ContextKey)
+	if contextKey == "" {
+		contextKey = ProjectMainContextKey
+	}
+	origin := strings.TrimSpace(caller.Origin)
+	if origin == "" {
+		origin = ProjectDialogOriginUser
+	}
+	ownerID := strings.TrimSpace(caller.OwnerID)
+	return strings.TrimSpace(caller.ID) == stored.ID &&
+		strings.TrimSpace(caller.RootID) == stored.RootID &&
+		strings.TrimSpace(caller.ProjectID) == stored.ProjectID &&
+		contextKey == stored.ContextKey &&
+		(ownerID == "" || ownerID == stored.OwnerID) &&
+		caller.Sequence == stored.Sequence &&
+		strings.TrimSpace(caller.ReplyID) == stored.ReplyID &&
+		strings.TrimSpace(caller.ReplyToID) == stored.ReplyToID &&
+		strings.TrimSpace(caller.ClientMessageID) == stored.ClientMessageID &&
+		caller.Body == stored.Body &&
+		origin == stored.Origin &&
+		strings.TrimSpace(caller.Source) == stored.Source &&
+		strings.TrimSpace(caller.Timeline) == stored.Timeline &&
+		slices.Equal(normalizeProjectDialogAttachments(caller.Attachments), stored.Attachments)
+}
+
+// consumeProjectDialogReceipt 复用 3a 收件层把原请求号标 consumed：目标组织
+// 字段来自权威上下文，TaskID 恒空；已消费/已处理明确返回可识别错误且不重调。
+func (s *Service) consumeProjectDialogReceipt(ctx context.Context, c ProjectContext, msg ProjectDialogMessage) error {
+	store, err := s.taskStore(c.RootID)
+	if err != nil {
+		return err
+	}
+	requestID := projectDialogInboxRequestID(msg.ID)
+	receipt, changed, err := store.ProjectInbox().Consume(ctx, ProjectInboxConsume{
+		RequestID: requestID,
+		TurnID:    requestID,
+		Target: ProjectInboxTarget{
+			RootID:         c.RootID,
+			ProjectID:      c.ProjectID,
+			SessionKey:     c.SessionKey,
+			BindingVersion: c.Revision,
+		},
+	})
+	if err != nil {
+		return fmt.Errorf("project dialog: consume receipt: %w", err)
+	}
+	if !changed {
+		return fmt.Errorf("%w: %s state=%s", ErrProjectDialogAlreadyConsumed, requestID, receipt.State)
+	}
+	if receipt.State != ProjectInboxConsumed || receipt.TurnID != requestID {
+		return fmt.Errorf("project dialog: unexpected receipt after consume: turn=%q state=%s",
+			receipt.TurnID, receipt.State)
+	}
+	return nil
+}

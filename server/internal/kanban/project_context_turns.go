@@ -205,16 +205,10 @@ func (rs *RouterService) RunProjectContextTurn(ctx context.Context, in ProjectCo
 	}
 	var opening bool
 	if in.dialog != nil {
-		in.Tools, err = rs.service.projectDialogReadToolSpecs(turn)
+		opening, err = rs.prepareProjectDialogTurn(ctx, turn, c, &in)
 		if err != nil {
 			return ProjectContextRunResult{}, err
 		}
-		env, prompt, err := rs.service.ProjectDialogTurnPrompt(ctx, *in.dialog)
-		if err != nil {
-			return ProjectContextRunResult{}, err
-		}
-		opening = env.BusinessOpening != ""
-		in.Prompt = prompt
 	}
 	turnCtx, cancel := rs.projectRunContext(WithProjectContextTurn(ctx, turn), in.Timeout)
 	defer cancel()
