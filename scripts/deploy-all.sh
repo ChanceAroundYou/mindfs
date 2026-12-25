@@ -7,7 +7,8 @@
 # 用法:
 #   bash scripts/deploy-all.sh                 # 提交已在 main，直接走推送+部署
 #   bash scripts/deploy-all.sh -m "fix: 说明"  # 先把工作区改动提交到 main 再走
-#   bash scripts/deploy-all.sh --no-restart    # 仅安装 Linux 产物，不重启；Windows 更新需重启，跳过
+#   bash scripts/deploy-all.sh --no-restart    # 所有设备仅安装，不重启
+#   bash scripts/deploy-all.sh --no-local-restart # 本机仅安装，远端设备正常重启
 #
 # 环境变量:
 #   MINDFS_WIN_NODES   要部署的 Windows 边控端列表（缺省 "pc hasee"）
@@ -22,6 +23,7 @@ cd "$ROOT"
 
 MESSAGE=""
 DO_RESTART=1
+LOCAL_RESTART=1
 WSL_HOST="${MINDFS_PCWSL_HOST:-${MINDFS_WSL_HOST:-pc-wsl}}"
 FN_HOST="${MINDFS_FN_HOST:-fn}"
 PC_HOST="${MINDFS_PC_HOST:-pc}"
@@ -36,6 +38,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     -m|--message) MESSAGE="${2:-}"; shift 2 ;;
     --no-restart) DO_RESTART=0; shift ;;
+    --no-local-restart) LOCAL_RESTART=0; shift ;;
     -h|--help) usage 0 ;;
     *) echo "未知参数: $1" >&2; usage 2 ;;
   esac
@@ -218,7 +221,7 @@ for win_node in ${MINDFS_WIN_NODES:-pc hasee}; do
 done
 
 step "本机服务接管检查"
-bash "$ROOT/scripts/controller-service.sh" deploy "$DO_RESTART" || die "本机服务核验失败"
+bash "$ROOT/scripts/controller-service.sh" deploy "$LOCAL_RESTART" || die "本机服务核验失败"
 if [[ $DO_RESTART == 0 ]]; then
   ok "Linux 安装完成 $VERSION（未重启，未更新 Windows）"
 else

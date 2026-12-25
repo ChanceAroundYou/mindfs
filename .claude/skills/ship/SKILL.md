@@ -13,6 +13,7 @@ description: 代码变更后的收尾闭环：门禁测试 → 提交推送 → 
 bash scripts/deploy-all.sh                  # 提交已在 main：走推送 + pc-wsl/fn/pc/hasee 部署
 bash scripts/deploy-all.sh -m "fix: 说明"   # 顺便把工作区改动提交了
 bash scripts/deploy-all.sh --no-restart     # 只推产物+安装，不重启 worker
+bash scripts/deploy-all.sh --no-local-restart # 本机安装但不重启，远端设备照常重启
 ```
 
 ## 铁律（违反=部署了坏代码）
