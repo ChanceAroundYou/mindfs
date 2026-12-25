@@ -28,6 +28,7 @@ type QueuedUserMessage struct {
 }
 
 type SessionPendingState struct {
+	runningCommands     map[string]struct{}
 	ExecutionID         string
 	Starting, Finishing bool
 	RootID              string

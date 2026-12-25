@@ -16,7 +16,7 @@ import (
 // 管理器验证长工具活探针（G-WTQ 第十二批隔离试点）。
 //
 // 与旧长工具豁免用例的区别：这里不向假 replay reader 注入 running。running 来自真实
-// 落盘的已解析工具块与 StreamHub 当前活回合；时钟用可控的 at 推进，不 sleep。证明：
+// 当前回合 StreamHub 事件，另留落盘孤儿作反例；时钟用可控的 at 推进，不 sleep。证明：
 //   - 开始：当前活回合里明确 running 的长工具被探针找到（可豁免）；
 //   - 完成：同 (seq,pos) 更高 revision 的 complete 取代 running 后不再报在飞；
 //   - 旧回合/换绑：上一回合遗留的 running 块 MindFSID 不等于当前 hub 回合，不续期；
@@ -66,6 +66,13 @@ func TestLCTaskWakeProbe(t *testing.T) {
 		if err := manager.AppendBlocks(ctx, key, []session.Block{b}); err != nil {
 			t.Fatalf("append block seq=%d rev=%d: %v", b.Seq, b.Revision, err)
 		}
+		typ := agenttypes.EventTypeToolCall
+		if b.Revision != 0 {
+			typ = agenttypes.EventTypeToolUpdate
+		}
+		event := updateToEvent(agenttypes.Event{Type: typ, Data: *b.ToolCall})
+		event.MindFSID = b.MindFSID
+		hub.BroadcastSessionStream(root.ID, key, event)
 		return b
 	}
 	running := func(callID, turnID, kind string) session.Block {
@@ -94,6 +101,11 @@ func TestLCTaskWakeProbe(t *testing.T) {
 	if t1 != "turn-1" {
 		t.Fatalf("SetPendingReply turn = %q, want turn-1", t1)
 	}
+	add(running("reading", t1, string(agenttypes.ToolKindRead)))
+	if _, _, found := probe(at); found {
+		t.Fatal("read in flight is not long computation")
+	}
+	add(completed("reading", t1, string(agenttypes.ToolKindRead), 1))
 	longRun := add(running("call-long", t1, string(agenttypes.ToolKindExecute)))
 	if turn, call, found := probe(at); !found || turn != t1 || call != "call-long" {
 		t.Fatalf("start: found=%v turn=%q call=%q, want found turn-1/call-long", found, turn, call)
@@ -158,5 +170,11 @@ func TestLCTaskWakeProbe(t *testing.T) {
 		t.Fatalf("recovery: 新回合当前 running 工具应被找到, got found=%v turn=%q call=%q", found, turn, call)
 	}
 
+	// 同一用户消息续跑可以复用 turnID，旧执行的 running 不能延续。
+	hub.ClearSessionPending(key, t3)
+	hub.SetPendingReply(root.ID, key, "Probe", t3)
+	if _, _, found := probe(at); found {
+		t.Fatal("old execution survived resume")
+	}
 	var _ kanban.TaskWakeLiveToolReader = routerTranscriptReader{}
 }

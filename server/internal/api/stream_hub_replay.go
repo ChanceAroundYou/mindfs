@@ -80,7 +80,11 @@ func (h *StreamHub) appendStreamLocked(rootID, sessionKey string, event StreamEv
 			state.StreamActive = false
 		}
 	}
-	return h.appendReplyEventLocked(sessionKey, event)
+	stored := h.appendReplyEventLocked(sessionKey, event)
+	if s := h.pendingSessions[sessionKey]; s != nil && s.RootID == rootID {
+		s.trackWakeTool(stored)
+	}
+	return stored
 }
 
 func (h *StreamHub) AppendReplyEvent(sessionKey string, event StreamEvent) StreamEvent {

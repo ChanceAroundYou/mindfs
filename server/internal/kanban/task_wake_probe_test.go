@@ -37,7 +37,7 @@ func (legacyReplayOnly) ReadCompletedToolCalls(ctx context.Context, rootID, sess
 }
 
 func TestTaskWakeLiveToolCurrent(t *testing.T) {
-	full := TaskWakeLiveTool{RootID: "root", SessionKey: "s", TurnID: "turn-1", CallID: "call-1"}
+	full := TaskWakeLiveTool{RootID: "root", SessionKey: "s", TurnID: "turn-1", CallID: "call-1", Kind: "execute"}
 	cases := []struct {
 		name  string
 		tool  TaskWakeLiveTool
@@ -46,7 +46,7 @@ func TestTaskWakeLiveToolCurrent(t *testing.T) {
 	}{
 		{"not found", TaskWakeLiveTool{}, false, false},
 		{"found but empty identity", TaskWakeLiveTool{}, true, false},
-		{"empty turn", TaskWakeLiveTool{CallID: "call-1"}, true, false},
+		{"empty turn", TaskWakeLiveTool{CallID: "call-1", Kind: "execute"}, true, false},
 		{"empty call", TaskWakeLiveTool{TurnID: "turn-1"}, true, false},
 		{"valid", full, true, true},
 	}
@@ -62,7 +62,7 @@ func TestTaskWakeLiveToolCurrent(t *testing.T) {
 func TestServiceTaskWakeLiveRunning(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 12, 26, 9, 0, 0, 0, time.UTC)
-	valid := TaskWakeLiveTool{RootID: "root", SessionKey: "s", TurnID: "turn-1", CallID: "call-1"}
+	valid := TaskWakeLiveTool{RootID: "root", SessionKey: "s", TurnID: "turn-1", CallID: "call-1", Kind: "execute"}
 
 	withReader := func(reader RouterToolCallReplayReader) *Service {
 		svc := &Service{}

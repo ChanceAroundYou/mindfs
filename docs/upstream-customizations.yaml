@@ -25592,8 +25592,11 @@ groups:
       - server/internal/kanban/project_wake_route.go
       - server/internal/kanban/project_wake_route_delivery.go
       # G-WTQ：Project Router 4b 停滞检测——长工具活探针（独立窄只读端口，不改
-      # ReadCompletedToolCalls 契约；真实 StreamHub + 可信工具块，失败关闭）。
+      # ReadCompletedToolCalls 契约；真实 StreamHub 当前执行命令，失败关闭）。
       - server/internal/api/task_wake_probe.go
+      - server/internal/api/stream_hub_types.go
+      - server/internal/api/stream_hub_execution.go
+      - server/internal/api/stream_hub_replay.go
       - server/internal/kanban/task_wake_probe.go
     tests:
       # TestLCProjectCutoverRoute 验证冻结、重启、失去绑定及负责人变化后不回落旧方。

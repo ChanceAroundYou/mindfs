@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -35,15 +34,13 @@ type ProjectDialogActionPilot struct {
 	ExpiresAt         time.Time
 }
 
-var projectDialogActionPilots sync.Map // map[*Service]*ProjectDialogActionPilot
-
 // SetProjectDialogActionPilot 显式登记或撤销（传 nil）单任务试点。
 func (s *Service) SetProjectDialogActionPilot(pilot *ProjectDialogActionPilot) error {
 	if s == nil {
 		return errors.New("project dialog action: service unavailable")
 	}
 	if pilot == nil {
-		projectDialogActionPilots.Delete(s)
+		s.dialogPilot.Store(nil)
 		return nil
 	}
 	snapshot := *pilot
@@ -54,7 +51,7 @@ func (s *Service) SetProjectDialogActionPilot(pilot *ProjectDialogActionPilot) e
 		return fmt.Errorf("%w: actor, root, project, instance, task, binding revision and cutover generation required",
 			ErrProjectDialogActionPilotInvalid)
 	}
-	projectDialogActionPilots.Store(s, &snapshot)
+	s.dialogPilot.Store(&snapshot)
 	return nil
 }
 
@@ -62,10 +59,7 @@ func (s *Service) projectDialogActionPilot() *ProjectDialogActionPilot {
 	if s == nil {
 		return nil
 	}
-	if raw, ok := projectDialogActionPilots.Load(s); ok {
-		return raw.(*ProjectDialogActionPilot)
-	}
-	return nil
+	return s.dialogPilot.Load()
 }
 
 func projectDialogMainBinding(turn *ProjectContextTurn) ProjectContext {

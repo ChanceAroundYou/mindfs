@@ -116,47 +116,6 @@ func (s *Service) observeTaskWake(ctx context.Context, store *TaskStore, r *task
 	return true, nil
 }
 
-// 每批只对应一个账号、根和会话。claimed_by 保留原请求号，重启后先找原
-// 回合回执；只有明确未提交的忙碌回执才允许拆批重新合并。
-func (store *TaskStore) dispatchTaskWake(ctx context.Context, rows []taskWakeRow, now time.Time, deliver TaskWakeDelivery) error {
-	first := rows[0]
-	b := TaskWakeBatch{TaskWakeTarget: first.target, RootID: store.root.ID, RequestID: first.request}
-	if b.RequestID == "" {
-		b.RequestID = newID("taskwake")
-		tx, err := store.db.BeginTx(ctx, nil)
-		if err != nil {
-			return err
-		}
-		defer tx.Rollback()
-		for _, r := range rows {
-			stamp := formatProjectWaitTime(now)
-			if err := updateTaskWake(ctx, tx, `UPDATE project_wait_wakeups SET status='claimed',claimed_by=?,claimed_at=?,updated_at=?
- WHERE wakeup_id=? AND status='pending' AND claimed_by=''`, b.RequestID, stamp, stamp, r.wakeID); err != nil {
-				return err
-			}
-		}
-		if err := tx.Commit(); err != nil {
-			return err
-		}
-	}
-	for i := range rows {
-		rows[i].RootID = store.root.ID
-		if rows[i].Version == "" && rows[i].Phase != "" {
-			rows[i].Version = rows[i].cursor
-		}
-		b.Events = append(b.Events, rows[i].TaskWakeEvent)
-	}
-	result, err := deliver(ctx, b)
-	if err != nil {
-		// 错误正文可能含有会话内容。账本只保留错误类别。
-		return errors.Join(err, store.settleTaskWakes(ctx, rows, b.RequestID, now, TaskWakeSubmitted, false, "delivery unavailable"))
-	}
-	if result == TaskWakeSubmitted {
-		return nil
-	}
-	return store.settleTaskWakes(ctx, rows, b.RequestID, now, result, false, "")
-}
-
 func updateTaskWake(ctx context.Context, tx *sql.Tx, query string, args ...any) error {
 	res, err := tx.ExecContext(ctx, query, args...)
 	if err != nil {

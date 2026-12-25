@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"mindfs/server/internal/fs"
@@ -27,6 +28,8 @@ type workflowFinishLock struct {
 }
 
 type Service struct {
+	dialogPilot atomic.Pointer[ProjectDialogActionPilot]
+
 	Roots  RootProvider
 	Runner Runner
 	// WorkflowNodeRunnerPort 是 Workflow Agent 节点的执行端口（Task 2）。与

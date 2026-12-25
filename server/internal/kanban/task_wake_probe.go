@@ -21,7 +21,7 @@ type TaskWakeLiveTool struct {
 //
 // 背景：生产 ReadCompletedToolCalls 只回 status=complete 的块，taskWakeToolSignature
 // 里的 running 分支在真实适配器上永远拿不到信号（只有测试假 reader 注入 running）。
-// 本端口从 StreamHub 当前活回合 + 可信已解析工具块恢复「明确仍在运行」这一信号。
+// 本端口从 StreamHub 当前活回合 + 当前执行中的命令 ID 恢复「明确仍在运行」这一信号。
 //
 // 失败关闭：found=false 表示当前没有可信的在飞长工具，包括回合已结束、会话换绑、或
 // StreamHub 重启后内存活态丢失；调用方不得据此豁免，也不回退磁盘上可能 stale 的
@@ -64,7 +64,7 @@ func (s *Service) taskWakeLiveRunning(ctx context.Context, rootID, sessionKey st
 	if err != nil {
 		return false
 	}
-	return taskWakeLiveToolCurrent(tool, found)
+	return tool.RootID == rootID && tool.SessionKey == sessionKey && tool.Kind == "execute" && taskWakeLiveToolCurrent(tool, found)
 }
 
 // taskWakeLiveToolCurrent 是探针结果进入豁免前的纯收口：必须确实找到在飞工具，且
