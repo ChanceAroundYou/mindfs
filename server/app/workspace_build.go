@@ -76,6 +76,15 @@ func (a kanbanSessionRepointer) RepointSessionForRouter(ctx context.Context, in 
 	return err
 }
 
+// workspaceBuildTestSeam 是真实工作区装配的单测注入点；生产保持零值。
+// 只有同包测试用它注入假 Router Agent 与项目主对话只读授权。
+type workspaceBuildSeam struct {
+	routerAgent func(*api.AppContext) kanban.RouterAgent
+	readGrant   func(*api.AppContext) *kanban.ProjectDialogReadGrant
+}
+
+var workspaceBuildTestSeam workspaceBuildSeam
+
 func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 	primary := userID == m.PrimaryUserID()
 
@@ -216,6 +225,14 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 	services.Kanban.SetSummaryCompressor(api.NewWorkflowSummaryCompressor(services, m.shared.routerConfig.Agent, m.shared.routerConfig.Model))
 	// Router 的 agent 适配器就是本账户的 AppContext（跑隐藏 TypeRouter 会话）。
 	services.Kanban.SetRouterAgent(services)
+	if seam := workspaceBuildTestSeam; seam.routerAgent != nil || seam.readGrant != nil {
+		if seam.routerAgent != nil {
+			services.Kanban.SetRouterAgent(seam.routerAgent(services))
+		}
+		if seam.readGrant != nil {
+			services.Kanban.SetProjectDialogReadGrant(seam.readGrant(services))
+		}
+	}
 	services.Kanban.SetRouterBroadcaster(api.NewTaskRouterDecisionBroadcaster(services))
 	services.WireFinishTeardown(services.Kanban)
 	services.WireSessionRunningProbe(services.Kanban)
@@ -279,6 +296,8 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 	// Service 都靠它拿到 node/session 身份与 agent pool 的托管 env。
 	_, nodeName := m.NodeIdentity()
 	m.applyRuntimeContext(services, userID, nodeName, m.localLoopbackBase())
+	// 只恢复已授权的权威项目主上下文；没有有效授权或 Router 未启用时不启动消费者。
+	services.Kanban.StartProjectDialogSupervisor(m.ctx)
 	services.StartTaskWakes(m.ctx)
 
 	log.Printf("[workspace] 已就绪 user=%s primary=%v projects=%s meta=%s",

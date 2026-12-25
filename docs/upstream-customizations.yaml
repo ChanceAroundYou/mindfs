@@ -25465,6 +25465,10 @@ groups:
       - server/internal/kanban/project_dialog_result.go
       - server/internal/kanban/project_dialog_result_test.go
       - server/internal/kanban/project_dialog_result_binding_test.go
+      # G-WTQ：Project Router 2b 派发监督——启动恢复权威主上下文、运行期新增/换绑、
+      # 单消费者、错误有限退避可观察、已 consumed 不重调、未授权不启用。
+      - server/internal/kanban/project_dialog_supervisor.go
+      - server/internal/kanban/project_dialog_supervisor_discover.go
       # G-WTQ：Project Router 2b 只读答复 API（p2api）——既有 GET /api/tasks/{id}/messages
       # 入口按 message_id 只回一条结果，绑定只认 URL 的 root/project/context 与服务端
       # 权威 ProjectContext，调用方的 owner/session/version 不采信；未给 message_id 时
@@ -25565,6 +25569,9 @@ groups:
       - server/internal/kanban/project_dialog_consume_edge_test.go
       - server/internal/kanban/project_dialog_completion_test.go
       - server/internal/kanban/project_dialog_dispatch_test.go
+      # 项目主对话派发监督：权威主上下文、退避可观察、换绑与真实 app 装配生命周期。
+      - server/internal/kanban/project_dialog_supervisor_test.go
+      - server/app/project_dialog_supervisor_test.go
       - server/internal/api/project_turn_delivery_test.go
       # SDK 只在进程启动时登记 MCP。复用旧句柄会漏掉新授权，或让迟到调用使用新授权。
       - server/internal/api/project_dialog_sdk_test.go
@@ -26101,6 +26108,15 @@ groups:
       - 'server/internal/api/usecase/session_turn_registry.go:func HandoffAdvanceBinding('
       - 'server/internal/api/usecase/session_turn_registry.go:func HandoffCheckBindingAction('
       - 'server/internal/api/usecase/handoff_round_trip_test.go:func TestLCHandoffRoundTrip('
+      # G-WTQ：Project Router 2b 项目主对话派发监督锚点。
+      - 'server/app/workspace_build.go:services.Kanban.StartProjectDialogSupervisor(m.ctx)'
+      - 'server/app/workspace_build.go:var workspaceBuildTestSeam workspaceBuildSeam'
+      - 'server/internal/kanban/project_context.go:s.notifyProjectDialogSupervisor()'
+      - 'server/internal/kanban/project_dialog_supervisor.go:func (s *Service) StartProjectDialogSupervisor(ctx context.Context)'
+      - 'server/internal/kanban/project_dialog_supervisor.go:func (s *Service) ProjectDialogSupervisorStatus() []ProjectDialogDispatcherStatus'
+      - 'server/internal/kanban/project_dialog_supervisor_discover.go:func (sup *projectDialogSupervisor) discover('
+      - 'server/internal/kanban/project_dialog_supervisor_test.go:func TestLCProjectDialogSupervisorStartupAuthority('
+      - 'server/app/project_dialog_supervisor_test.go:func TestLCProjectDialogDispatcherLifecycle('
   - id: G-WTR
     title: 会话执行所有权、完成提交与跨节点对账
     kind: feature
