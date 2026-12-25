@@ -47,9 +47,7 @@ func (s *Service) sweepTaskWake(ctx context.Context, store *TaskStore, user stri
 	if err != nil {
 		return err
 	}
-	type key struct{ session, request string }
-	groups := map[key][]taskWakeRow{}
-	var order []key
+	var routed []routedTaskWakeRow
 	var errs []error
 	for _, r := range rows {
 		ready, err := s.observeTaskWake(ctx, store, &r, now)
@@ -60,16 +58,18 @@ func (s *Service) sweepTaskWake(ctx context.Context, store *TaskStore, user stri
 		if !ready {
 			continue
 		}
-		k := key{r.target.SessionKey, r.request}
-		if len(groups[k]) == 0 {
-			order = append(order, k)
+		route, ok, err := s.routeTaskWake(ctx, store, r.TaskID)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("task %s: %w", r.TaskID, err))
+			continue
 		}
-		groups[k] = append(groups[k], r)
+		if !ok {
+			continue
+		}
+		routed = append(routed, routedTaskWakeRow{row: r, route: route})
 	}
-	for _, k := range order {
-		if err := store.dispatchTaskWake(ctx, groups[k], now, deliver); err != nil {
-			errs = append(errs, err)
-		}
+	if err := s.dispatchRoutedTaskWakes(ctx, store, routed, now, deliver); err != nil {
+		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }
