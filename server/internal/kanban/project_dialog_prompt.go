@@ -171,7 +171,7 @@ func (s *Service) RunProjectDialogTurn(ctx context.Context, msg ProjectDialogMes
 }
 
 func (rs *RouterService) runBoundDialogTurn(ctx context.Context, contextInfo ProjectContext, msg ProjectDialogMessage, timeout time.Duration) (ProjectContextRunResult, error) {
-	return rs.RunProjectContextTurn(ctx, ProjectContextRunInput{
+	in := ProjectContextRunInput{
 		RootID:     msg.RootID,
 		Ref:        contextInfo.Ref,
 		ContextKey: contextInfo.ContextKey,
@@ -179,5 +179,9 @@ func (rs *RouterService) runBoundDialogTurn(ctx context.Context, contextInfo Pro
 		TurnID:     "dialog:" + msg.ID,
 		dialog:     &msg,
 		Timeout:    timeout,
-	})
+	}
+	if opts := rs.projectDialogActionOptions(ctx, contextInfo); opts != nil {
+		in.ProjectAction = opts
+	}
+	return rs.RunProjectContextTurn(ctx, in)
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"sort"
 	"strconv"
 	"strings"
@@ -68,7 +69,7 @@ func attachProjectActionTool(in *ProjectContextRunInput, turn *ProjectContextTur
 			},
 		}, []string{"action_seq"}),
 		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
-			return executeProjectActionTool(ctx, turn, store, executor, raw)
+			return executeProjectActionTool(ctx, turn, store, executor, in.ProjectAction.Pilot, raw)
 		},
 	}
 	in.Tools = append(in.Tools, spec)
@@ -76,7 +77,7 @@ func attachProjectActionTool(in *ProjectContextRunInput, turn *ProjectContextTur
 }
 
 func executeProjectActionTool(ctx context.Context, turn *ProjectContextTurn, store *TaskStore,
-	executor ProjectActionExecutor, raw json.RawMessage) (string, error) {
+	executor ProjectActionExecutor, pilot *ProjectDialogActionPilot, raw json.RawMessage) (string, error) {
 	ctxTurn, ok := ProjectContextTurnFromContext(ctx)
 	if !ok || ctxTurn != turn || turn == nil {
 		return "", errors.New("project action: tool invoked outside bound turn")
@@ -109,7 +110,7 @@ func executeProjectActionTool(ctx context.Context, turn *ProjectContextTurn, sto
 	func() {
 		turn.actionMu.Lock()
 		defer turn.actionMu.Unlock()
-		prepared, err = prepareProjectActionLocked(ctx, turn, store, executor, args, seq, sessionMode, deps)
+		prepared, err = prepareProjectActionLocked(ctx, turn, store, executor, pilot, args, seq, sessionMode, deps)
 	}()
 	if err != nil {
 		return "", err
@@ -161,7 +162,7 @@ func normalizeProjectActionDependencies(in []string) ([]string, error) {
 }
 
 func prepareProjectActionLocked(ctx context.Context, turn *ProjectContextTurn, store *TaskStore,
-	executor ProjectActionExecutor, args projectActionToolArgs, seq int, sessionMode string, deps []string) (preparedProjectAction, error) {
+	executor ProjectActionExecutor, pilot *ProjectDialogActionPilot, args projectActionToolArgs, seq int, sessionMode string, deps []string) (preparedProjectAction, error) {
 	if err := turn.ValidateToolCall(ctx, projectActionToolName); err != nil {
 		return preparedProjectAction{}, err
 	}
@@ -178,6 +179,12 @@ func prepareProjectActionLocked(ctx context.Context, turn *ProjectContextTurn, s
 	}
 	if taskID == "" {
 		return preparedProjectAction{}, fmt.Errorf("%w: task_id required in project main context", ErrProjectActionSubmitInvalid)
+	}
+	if pilot != nil {
+		if _, err := validateProjectDialogActionTarget(ctx, store, turn.holder.service, pilot,
+			projectDialogMainBinding(turn), taskID); err != nil {
+			return preparedProjectAction{}, err
+		}
 	}
 	if err := verifyStoredProjectBinding(ctx, store, turn.Ref, turn.OwnerID, taskID); err != nil {
 		return preparedProjectAction{}, err
@@ -246,6 +253,15 @@ func prepareProjectActionLocked(ctx context.Context, turn *ProjectContextTurn, s
 				ErrProjectActionSubmitConflict, seq)
 		}
 	} else {
+		if pilot != nil {
+			probe := DeriveProjectActionSubmitID(ProjectActionSubmitRequest{
+				RootID: turn.RootID, ProjectID: turn.ProjectID, ContextKey: turn.ContextKey,
+				DecisionID: decisionID, ActionSeq: seq,
+			})
+			if err := requireProjectDialogActionAuthorization(ctx, turn, store, probe); err != nil {
+				return preparedProjectAction{}, err
+			}
+		}
 		decision, err = turn.holder.CommitProjectContextAction(ctx, turn, ProjectContextAction{
 			DecisionID: decisionID, RequestID: requestID,
 			Kind: projectActionDecisionKind, PayloadJSON: string(payloadJSON),
@@ -263,19 +279,22 @@ func prepareProjectActionLocked(ctx context.Context, turn *ProjectContextTurn, s
 		GraphDigest: digest, ExpectedVersion: decision.Version, BindingGeneration: turn.Ref.Revision,
 	}
 	actionID := DeriveProjectActionSubmitID(req)
-	if err := NewProjectOwnership(store, turn.Ref.NodeID, nil).RecordAuthorizedAction(ctx, turn.Ref, ProjectAuthorizedAction{
-		ActionID: actionID, Scope: projectActionScopeStartWorkflow,
-	}); err != nil {
-		return preparedProjectAction{}, fmt.Errorf("project action: record authorized action: %w", err)
+	if pilot == nil {
+		// 旧直接提交路径保持原行为；显式试点绝不代写 action_id 授权。
+		if err := NewProjectOwnership(store, turn.Ref.NodeID, nil).RecordAuthorizedAction(ctx, turn.Ref, ProjectAuthorizedAction{
+			ActionID: actionID, Scope: projectActionScopeStartWorkflow,
+		}); err != nil {
+			return preparedProjectAction{}, fmt.Errorf("project action: record authorized action: %w", err)
+		}
 	}
 	return preparedProjectAction{
 		request: req,
-		gate:    newProjectActionSubmitGateWithExecutor(turn, store, executor),
+		gate:    newProjectActionSubmitGateWithExecutor(turn, store, executor, pilot),
 	}, nil
 }
 
 func newProjectActionSubmitGateWithExecutor(turn *ProjectContextTurn, store *TaskStore,
-	executor ProjectActionExecutor) ProjectActionSubmitGate {
+	executor ProjectActionExecutor, pilot *ProjectDialogActionPilot) ProjectActionSubmitGate {
 	return ProjectActionSubmitGate{
 		Authorize: func(ctx context.Context, action ProjectAction) error {
 			if turn == nil {
@@ -296,6 +315,12 @@ func newProjectActionSubmitGateWithExecutor(turn *ProjectContextTurn, store *Tas
 			if err := verifyStoredProjectBinding(ctx, store, turn.Ref, turn.OwnerID, action.TaskID); err != nil {
 				return err
 			}
+			if pilot != nil {
+				if _, err := validateProjectDialogActionTarget(ctx, store, turn.holder.service, pilot,
+					projectDialogMainBinding(turn), action.TaskID); err != nil {
+					return err
+				}
+			}
 			_, payload, err := loadProjectActionDecision(ctx, store, action)
 			if err != nil {
 				return err
@@ -309,6 +334,13 @@ func newProjectActionSubmitGateWithExecutor(turn *ProjectContextTurn, store *Tas
 				return err
 			}
 			if !authorized {
+				if pilot != nil {
+					denied := fmt.Errorf("%w: action_id=%s scope=%s reason=no_matching_authorization",
+						ErrProjectActionNotAuthorized, action.ActionID, projectActionScopeStartWorkflow)
+					log.Printf("[router] project_dialog.action.denied project=%s action=%s scope=%s reason=%v",
+						turn.ProjectID, action.ActionID, projectActionScopeStartWorkflow, denied)
+					return denied
+				}
 				return ErrProjectActionNotAuthorized
 			}
 			return nil

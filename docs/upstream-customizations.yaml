@@ -25433,6 +25433,10 @@ groups:
       - server/internal/kanban/project_action_decision.go
       - server/internal/kanban/project_action_turn.go
       - server/internal/kanban/project_action_executor.go
+      # G-WTQ：Project Router 12 项目主对话显式单任务试点动作工具——仅对显式试点、
+      # 有效授权与唯一绑定（ResolveTask/ResolveMain 复核代次与任务）提供真实工具，
+      # 不预造 action_id 授权，拒绝原因可查；本机隔离验证不切换生产入口。
+      - server/internal/kanban/project_dialog_action.go
       # 工作树收尾不把登记消失当作产物已归档。未知文件保留原件，交主控核验。
       - server/internal/gitview/worktree_cleanup.go
       # G-WTQ：Project Router 2a 项目唯一负责人、多对话上下文隔离与回合授权绑定。
@@ -25730,6 +25734,10 @@ groups:
       # Run ID、重放只查回原 Run、同号异图拒绝、撤销/依赖/旧绑定/未知回执及并发独立动作。
       - server/internal/kanban/project_action_turn_fixture_test.go
       - server/internal/kanban/project_action_turn_test.go
+      # G-WTQ：Project Router 12 主对话试点动作工具隔离回归——真实 ServeProjectDialog
+      # 与生产适配器回执，覆盖只读、冻结、未授权、重放、同号异图、回退与撤权/依赖。
+      - server/internal/kanban/project_dialog_action_fixture_test.go
+      - server/internal/kanban/project_dialog_action_test.go
       - server/internal/gitview/worktree_remove_test.go
       - web/tests/worktree-finish.test.mjs
       # G-WTQ：Project Router 2a 项目负责人、多上下文隔离、授权版本、同号重绑后旧回调和迟到清理回归。
@@ -26193,6 +26201,13 @@ groups:
       - 'server/internal/kanban/project_action_executor.go:func (e *projectRunflowActionExecutor) Execute('
       - 'server/internal/kanban/project_action_executor.go:func (e *projectRunflowActionExecutor) Lookup('
       - 'server/internal/kanban/project_action_turn_test.go:func TestLCProjectActionSubmitIntegration('
+      # G-WTQ：Project Router 12 项目主对话单任务试点动作工具锚点。
+      - 'server/internal/kanban/project_dialog_action.go:func (s *Service) SetProjectDialogActionPilot('
+      - 'server/internal/kanban/project_dialog_action.go:func (s *Service) ProjectDialogActionPilotStatus('
+      - 'server/internal/kanban/project_dialog_action.go:func validateProjectDialogActionTarget('
+      - 'server/internal/kanban/project_dialog_action.go:func (rs *RouterService) projectDialogActionOptions('
+      - 'server/internal/kanban/project_dialog_action.go:func requireProjectDialogActionAuthorization('
+      - 'server/internal/kanban/project_dialog_action_test.go:func TestLCProjectDialogAction('
       # G-WTQ：Project Router 2b 项目主对话派发监督锚点。
       - 'server/app/workspace_build.go:services.Kanban.StartProjectDialogSupervisor(m.ctx)'
       - 'server/app/workspace_build.go:var workspaceBuildTestSeam workspaceBuildSeam'
