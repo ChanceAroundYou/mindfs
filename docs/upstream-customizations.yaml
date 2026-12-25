@@ -25406,6 +25406,9 @@ groups:
       - server/internal/kanban/project_recovery.go
       - server/internal/kanban/project_recovery_claim.go
       - server/internal/kanban/responsibility_gap.go
+      # G-WTQ：Project Router 3b/4b 独立单动作提交——长回合内立即取得执行回执，
+      # 复用责任账本与按动作认领，必填检查回调在副作用前复核，recorded 不等于启动。
+      - server/internal/kanban/project_action_submit.go
       # 工作树收尾不把登记消失当作产物已归档。未知文件保留原件，交主控核验。
       - server/internal/gitview/worktree_cleanup.go
       # G-WTQ：Project Router 2a 项目唯一负责人、多对话上下文隔离与回合授权绑定。
@@ -25639,6 +25642,10 @@ groups:
       - server/internal/kanban/project_observe_test.go
       - server/internal/kanban/project_recovery_test.go
       - server/internal/kanban/project_recovery_claim_test.go
+      # G-WTQ：Project Router 3b/4b 单动作提交回执、待批隔离、取消/撤销、
+      # recorded 与未知证据、#265 丢回执回放及同号异图拒绝回归。
+      - server/internal/kanban/project_action_submit_test.go
+      - server/internal/kanban/project_action_submit_fixture_test.go
       - server/internal/gitview/worktree_remove_test.go
       - web/tests/worktree-finish.test.mjs
       # G-WTQ：Project Router 2a 项目负责人、多上下文隔离、授权版本、同号重绑后旧回调和迟到清理回归。
