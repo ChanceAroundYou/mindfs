@@ -90,24 +90,48 @@ func (rs *RouterService) ServeProjectDialog(ctx context.Context, binding Project
 		if err != nil {
 			return fmt.Errorf("project dialog: scan inbox: %w", err)
 		}
-		_, err = rs.runBoundDialogTurn(ctx, binding, msg, 0)
-		if err != nil && !errors.Is(err, ErrProjectDialogAlreadyConsumed) {
-			return fmt.Errorf("project dialog: dispatch %s: %w", msg.ID, err)
+		out, runErr := rs.runBoundDialogTurn(ctx, binding, msg, 0)
+		if runErr != nil {
+			if !errors.Is(runErr, ErrProjectDialogAlreadyConsumed) {
+				return fmt.Errorf("project dialog: dispatch %s: %w", msg.ID, runErr)
+			}
+			continue
+		}
+		if _, isEvent := projectTaskEventRequestID(msg); isEvent {
+			if err := confirmProjectTaskEventProcessed(ctx, store, binding, msg, out); err != nil {
+				return fmt.Errorf("project dialog: confirm task event %s: %w", msg.ID, err)
+			}
 		}
 	}
 }
 
 func nextProjectDialogMessage(ctx context.Context, store *TaskStore, b ProjectContext) (ProjectDialogMessage, error) {
-	// 从收件索引筛出未消费的请求，避免每次空闲检查遍历整个对话。
+	// 从收件索引筛出未消费的请求，避免每次空闲检查遍历整个对话。用户原文始终
+	// 优先；任务事件只认与内部收据载荷、原请求号和消息正文都对得上的显式来源。
 	return scanProjectDialogMessage(store.db.QueryRowContext(ctx, projectDialogSelect+`
  WHERE id = (
   SELECT m.id FROM project_inbox_messages i
-  JOIN project_dialog_messages m ON m.id=substr(i.request_id,length('dialog:')+1)
+  JOIN project_dialog_messages m ON m.root_id=i.root_id AND m.project_id=i.project_id
   WHERE i.root_id=? AND i.project_id=? AND i.session_key=? AND i.task_id=''
-    AND i.state='received' AND i.binding_version=? AND i.request_id='dialog:' || m.id
-    AND m.root_id=i.root_id AND m.project_id=i.project_id AND m.context_key=? AND m.owner_id=? AND m.origin=?
-  ORDER BY m.seq LIMIT 1
- )`, b.RootID, b.ProjectID, b.SessionKey, b.Revision, b.ContextKey, b.OwnerID, ProjectDialogOriginUser))
+    AND i.state='received' AND i.binding_version=? AND i.request_id<>''
+    AND m.root_id=? AND m.project_id=? AND m.context_key=? AND m.owner_id=?
+    AND (
+      (m.origin=? AND i.request_id='dialog:' || m.id)
+      OR (
+        m.origin=? AND m.source=? AND m.timeline=? AND i.body=m.body
+        AND substr(m.client_message_id,1,?)=?
+        AND i.request_id=substr(m.client_message_id,length(?)+1)
+        AND substr(i.payload_json,1,?)=?
+      )
+    )
+  ORDER BY CASE WHEN m.origin=? THEN 0 ELSE 1 END, m.seq LIMIT 1
+ )`, b.RootID, b.ProjectID, b.SessionKey, b.Revision,
+		b.RootID, b.ProjectID, b.ContextKey, b.OwnerID,
+		ProjectDialogOriginUser,
+		ProjectDialogOriginEvent, projectTaskEventSource, projectTaskEventTimeline,
+		len(projectTaskEventClientPrefix), projectTaskEventClientPrefix, projectTaskEventClientPrefix,
+		len(projectTaskEventPayloadPrefix), projectTaskEventPayloadPrefix,
+		ProjectDialogOriginUser))
 }
 
 // 进入串行区后再读当前绑定。排队中的旧回合无权用旧快照覆盖新绑定。

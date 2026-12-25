@@ -25461,6 +25461,11 @@ groups:
       # 授权/提示词通过后按原请求号标 consumed，重复/并发调用不再调模型。
       - server/internal/kanban/project_dialog_consume.go
       - server/internal/kanban/project_dialog_dispatch.go
+      # G-WTQ：Project Router 2b/3a 任务事件投递（仅服务内部）——校验主上下文全部
+      # 绑定与同根，按 batch.RequestID 幂等且同号异载拒绝；事件消息与 received 收据
+      # 同事务，显式内部来源才可被消费者认领；用户原文优先、事件不产生待答，模型
+      # 真实返回后核实目标与回合再记 processed 证据，错误/未知/撤权/换绑不重调。
+      - server/internal/kanban/project_dialog_event.go
       # 答复、待答状态与处理证据须同时落库。
       - server/internal/kanban/project_dialog_answer.go
       - server/internal/kanban/project_dialog_answer_test.go
@@ -25577,6 +25582,10 @@ groups:
       # 项目主对话派发监督：权威主上下文、退避可观察、换绑与真实 app 装配生命周期。
       - server/internal/kanban/project_dialog_supervisor_test.go
       - server/app/project_dialog_supervisor_test.go
+      # 任务事件投递走真实 ServeProjectDialog + 假 Agent：重复并发/同号异载、重启、
+      # 失败/未知不重调、撤权与回合内换绑、用户原文优先与普通 POST 事件隔离、空回复静默。
+      - server/internal/kanban/project_dialog_event_test.go
+      - server/internal/kanban/project_dialog_event_fixture_test.go
       - server/internal/api/project_turn_delivery_test.go
       # SDK 只在进程启动时登记 MCP。复用旧句柄会漏掉新授权，或让迟到调用使用新授权。
       - server/internal/api/project_dialog_sdk_test.go
@@ -25966,6 +25975,11 @@ groups:
       - 'server/internal/kanban/project_dialog_dispatch.go:func (rs *RouterService) ServeProjectDialog('
       - 'server/internal/kanban/project_dialog_dispatch_test.go:func TestLCProjectDialogDispatch('
       - 'server/internal/kanban/project_dialog_dispatch_test.go:func TestLCProjectDialogStaleDispatch('
+      # 任务事件投递：显式内部来源、原号幂等/同事务收据、dispatcher 优先用户并在返回后核实目标/回合。
+      - 'server/internal/kanban/project_dialog_event.go:func (s *Service) PostProjectTaskEvent('
+      - 'server/internal/kanban/project_dialog_event.go:func confirmProjectTaskEventProcessed('
+      - 'server/internal/kanban/project_dialog_dispatch.go:func nextProjectDialogMessage('
+      - 'server/internal/kanban/project_dialog_event_test.go:func TestLCProjectTaskEvent('
       - 'server/internal/kanban/project_dialog_completion_test.go:func TestLCProjectDialogCompletion('
       - 'server/internal/kanban/project_dialog_answer.go:func commitProjectDialogAnswer('
       - 'server/internal/kanban/project_dialog_answer_test.go:func TestLCProjectDialogAnswer('
