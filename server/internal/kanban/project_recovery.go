@@ -331,14 +331,17 @@ SET state=?, completed_at=?, updated_at=? WHERE action_id=?`,
 
 // RunResponsibility 按真实副作用只补缺失环节；CrashAfter 只在测试中注入崩溃，
 // 表示「副作用刚发生但本地进度尚未确认」。完成后的重跑不再调用任何环节。
+// 同一进程内同一数据库的同一 ActionID 按动作串行，避免并发的检查/执行重复调用
+// 外部副作用；不同动作可并行，等待随 ctx 取消。该约束不跨进程，也不代表外部
+// 系统天然恰好一次。
 func (r *ProjectRecoveryStore) RunResponsibility(
 	ctx context.Context,
 	rec ProjectResponsibilityRecord,
 	runtime ProjectResponsibilityRuntime,
 	opts ProjectRecoveryOptions,
 ) (ProjectResponsibilityRecord, error) {
-	if err := r.ensure(); err != nil {
-		return ProjectResponsibilityRecord{}, err
+	if r == nil || r.db == nil {
+		return ProjectResponsibilityRecord{}, errors.New("project recovery: store not initialized")
 	}
 	rec = normalizeResponsibilityRecord(rec)
 	if rec.ActionID == "" || rec.RootID == "" {
@@ -346,6 +349,14 @@ func (r *ProjectRecoveryStore) RunResponsibility(
 	}
 	if runtime == nil {
 		return ProjectResponsibilityRecord{}, fmt.Errorf("%w: runtime required", ErrProjectRecoveryInvalid)
+	}
+	release, err := acquireProjectRecoveryClaim(ctx, r.db, rec.ActionID)
+	if err != nil {
+		return ProjectResponsibilityRecord{}, err
+	}
+	defer release()
+	if err := r.ensure(); err != nil {
+		return ProjectResponsibilityRecord{}, err
 	}
 	// 登记和恢复共用身份核对；完成的记录也不能被不同请求复用。
 	stored, err := r.RecordResponsibility(ctx, rec)
