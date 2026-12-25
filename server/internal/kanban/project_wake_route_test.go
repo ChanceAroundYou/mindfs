@@ -262,4 +262,121 @@ func TestLCProjectWakeRoute(t *testing.T) {
 			t.Fatalf("lost binding wake = %+v", wakes)
 		}
 	})
+	t.Run("same_batch_partial_receipt_settles_frozen_task", func(t *testing.T) {
+		f := lcNewWakeRouteFixture(t)
+		const projectTask = "task-p"
+		f.createTask(projectTask)
+		f.bindTask(projectTask, 1)
+		st := f.freeze(lcCutoverTaskID, 0)
+		st = f.switchProject(lcCutoverTaskID, st.Generation)
+		if st.Owner != ProjectCutoverSideProject || st.Generation != 2 {
+			t.Fatalf("switch first task = %+v", st)
+		}
+		st = f.freeze(projectTask, 0)
+		st = f.switchProject(projectTask, st.Generation)
+		if st.Owner != ProjectCutoverSideProject || st.Generation != 2 {
+			t.Fatalf("switch second task = %+v", st)
+		}
+		f.setTaskError(lcCutoverTaskID, "same-batch-a")
+		f.setTaskError(projectTask, "same-batch-b")
+		f.sweepOK()
+
+		req := f.requestFor(lcCutoverTaskID)
+		if req == "" || f.requestFor(projectTask) != req {
+			t.Fatalf("same batch requests = %q / %q", req, f.requestFor(projectTask))
+		}
+		msgs := f.messages()
+		if len(msgs) != 1 || !strings.Contains(msgs[0].Body, "task_id="+lcCutoverTaskID) ||
+			!strings.Contains(msgs[0].Body, "task_id="+projectTask) {
+			t.Fatalf("same batch messages = %+v", msgs)
+		}
+		for _, id := range []string{lcCutoverTaskID, projectTask} {
+			claim, ok := f.claimFor(id, req)
+			if !ok || claim.side != ProjectCutoverSideProject ||
+				claim.state != ProjectCutoverClaimClaimed || claim.gen != 2 {
+				t.Fatalf("same batch claim %s = %+v ok=%t", id, claim, ok)
+			}
+		}
+		if len(f.extern) != 0 || f.agent.calls.Load() != 0 {
+			t.Fatalf("same batch before process extern=%d calls=%d",
+				len(f.extern), f.agent.calls.Load())
+		}
+
+		// 同一批请求里只冻结第一个任务；原请求处理后，两个任务都要结清且不重投。
+		frozen := f.freeze(lcCutoverTaskID, 2)
+		if frozen.Phase != ProjectCutoverPhaseFrozen || frozen.Generation != 3 ||
+			frozen.UnresolvedClaims != 1 {
+			t.Fatalf("partial freeze = %+v", frozen)
+		}
+		f.process(req)
+		f.restart()
+		f.advance(time.Minute)
+		f.sweepOK()
+		for _, id := range []string{lcCutoverTaskID, projectTask} {
+			claim, ok := f.claimFor(id, req)
+			if !ok || claim.side != ProjectCutoverSideProject ||
+				claim.state != ProjectCutoverClaimResolved || claim.gen != 2 {
+				t.Fatalf("same batch resolved claim %s = %+v ok=%t", id, claim, ok)
+			}
+		}
+		if st := lcWakeDrainState(t, f, lcCutoverTaskID); st.UnresolvedClaims != 0 {
+			t.Fatalf("same batch unresolved claims = %d", st.UnresolvedClaims)
+		}
+		for _, id := range []string{lcCutoverTaskID, projectTask} {
+			wakes := f.wakes(id)
+			if len(wakes) != 1 || wakes[0].status != "done" || wakes[0].request != req {
+				t.Fatalf("same batch wakes %s = %+v", id, wakes)
+			}
+		}
+		if len(f.extern) != 0 || len(f.messages()) != 1 || f.agent.calls.Load() != 1 {
+			t.Fatalf("same batch replay extern=%d msgs=%d calls=%d",
+				len(f.extern), len(f.messages()), f.agent.calls.Load())
+		}
+		if st := f.rollbackLegacy(lcCutoverTaskID, frozen.Generation); st.Owner != ProjectCutoverSideLegacy {
+			t.Fatalf("same batch rollback = %+v", st)
+		}
+		f.advance(time.Minute)
+		f.sweepOK()
+		if len(f.extern) != 0 || len(f.messages()) != 1 || f.agent.calls.Load() != 1 {
+			t.Fatalf("same batch rollback delivery extern=%d msgs=%d calls=%d",
+				len(f.extern), len(f.messages()), f.agent.calls.Load())
+		}
+	})
+
+	t.Run("unbound_tasks_keep_legacy_merging", func(t *testing.T) {
+		f := lcNewWakeRouteFixture(t)
+		const first, second = "task-unbound-a", "task-unbound-b"
+		f.createTask(first)
+		f.createTask(second)
+		f.setTaskError(lcCutoverTaskID, "merge-legacy-bound")
+		f.setTaskError(first, "merge-unbound-a")
+		f.setTaskError(second, "merge-unbound-b")
+		f.sweepOK()
+
+		if len(f.extern) != 1 || len(f.extern[0].Events) != 3 ||
+			f.extern[0].SessionKey != "chat" {
+			t.Fatalf("unbound merged batch = %+v", f.extern)
+		}
+		seen := map[string]bool{}
+		for _, ev := range f.extern[0].Events {
+			seen[ev.TaskID] = true
+		}
+		for _, id := range []string{lcCutoverTaskID, first, second} {
+			if !seen[id] {
+				t.Fatalf("unbound merged batch missing %s: %+v", id, f.extern[0].Events)
+			}
+		}
+		if len(f.messages()) != 0 || f.agent.calls.Load() != 0 {
+			t.Fatalf("unbound merged batch reached project: msgs=%d calls=%d",
+				len(f.messages()), f.agent.calls.Load())
+		}
+		f.restart()
+		f.advance(time.Minute)
+		f.sweepOK()
+		if len(f.extern) != 1 || len(f.messages()) != 0 || f.agent.calls.Load() != 0 {
+			t.Fatalf("unbound merged replay extern=%d msgs=%d calls=%d",
+				len(f.extern), len(f.messages()), f.agent.calls.Load())
+		}
+	})
+
 }
