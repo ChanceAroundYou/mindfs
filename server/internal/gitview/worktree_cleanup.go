@@ -106,21 +106,42 @@ func copyFilePreservingMode(src, dst string, mode os.FileMode) error {
 // 更是只剩一个没有 git 记录的孤儿。留着它只会让 `.worktree/` 越积越多 —— 收尾的
 // 语义是「这个目录不再需要」。
 //
-// 唯一必须拒绝的情形：目录里还有 `.git`（仍是活 worktree）。那说明 git 的拆除没
-// 成功，这时删目录等于绕过 git 的保护 —— 未提交的活会被无声丢掉。
+// 失去 Git 登记只能证明登记已拆。残留目录里出现未知文件时保留整棵目录。
 func RemoveWorktreeDir(worktreePath string) (bool, error) {
 	target := strings.TrimSpace(worktreePath)
 	if target == "" {
 		return false, nil
 	}
-	if _, err := os.Lstat(target); err != nil {
+	info, err := os.Lstat(target)
+	if os.IsNotExist(err) {
 		// 已经不在了 = 已经拆过（幂等），不是错误。
 		return false, nil
 	}
+	if err != nil {
+		return false, err
+	}
+	if !info.IsDir() {
+		return false, fmt.Errorf("%s 不是普通工作树目录，已保留", target)
+	}
 	if _, err := os.Lstat(filepath.Join(target, ".git")); err == nil {
 		return false, fmt.Errorf("%s 仍是 git 登记的 worktree，先让它拆掉再删目录", target)
+	} else if !os.IsNotExist(err) {
+		return false, err
 	}
-	if err := os.RemoveAll(target); err != nil {
+	entries, err := os.ReadDir(target)
+	if err != nil {
+		return false, err
+	}
+	if !isToolStateOnlyDir(entries) {
+		return false, fmt.Errorf("%s 含未核实的工作树产物，已保留", target)
+	}
+	// 只移除检查过的状态目录。检查后若又出现结果文件，Remove 会拒绝删除非空目录。
+	for _, entry := range entries {
+		if err := os.RemoveAll(filepath.Join(target, entry.Name())); err != nil {
+			return false, err
+		}
+	}
+	if err := os.Remove(target); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -143,11 +164,8 @@ func RemoveToolStateOnlyOrphanDirs(ctx context.Context, mainDir string) ([]strin
 	}
 	removed := []string{}
 	for _, orphan := range orphans {
-		if !isToolStateOnlyDir(orphan.Path) {
-			continue
-		}
 		// 删不掉不报错：这只是「顺手清场」，为它把整个收尾判失败不值得。
-		if err := RemoveOrphanDir(orphan, true); err != nil {
+		if ok, err := RemoveWorktreeDir(orphan.Path); err != nil || !ok {
 			continue
 		}
 		removed = append(removed, orphan.Path)
@@ -159,11 +177,7 @@ func RemoveToolStateOnlyOrphanDirs(ctx context.Context, mainDir string) ([]strin
 //
 // 空目录也算（里面什么都没有，当然「只有」工具状态目录）—— 那种空壳正是
 // `git worktree remove` 之后最常见的残留。
-func isToolStateOnlyDir(dir string) bool {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return false
-	}
+func isToolStateOnlyDir(entries []os.DirEntry) bool {
 	allowed := toolStateDirNameSet()
 	for _, entry := range entries {
 		if !entry.IsDir() {

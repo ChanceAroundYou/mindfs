@@ -98,6 +98,24 @@ func TestRemoveWorktreeDirRefusesALiveWorktree(t *testing.T) {
 	}
 }
 
+func TestRetireWorktreeKeepsUnknownPayload(t *testing.T) {
+	for _, item := range []string{"result.txt", "checkpoints/final.bin", "archive/manifest.json"} {
+		t.Run(item, func(t *testing.T) {
+			dir := t.TempDir()
+			writeTestFile(t, dir, ".mindfs/state", "state")
+			writeTestFile(t, dir, item, "retained")
+			if removed, err := RemoveWorktreeDir(dir); err == nil || removed {
+				t.Errorf("unknown payload should prevent retirement: removed=%v err=%v", removed, err)
+			}
+			for _, name := range []string{item, ".mindfs/state"} {
+				if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+					t.Errorf("lost %s: %v", name, err)
+				}
+			}
+		})
+	}
+}
+
 // 目录已经不在了 = 已经拆过（幂等），不是错误。
 func TestRemoveWorktreeDirIsIdempotent(t *testing.T) {
 	removed, err := RemoveWorktreeDir(filepath.Join(t.TempDir(), "never-existed"))
