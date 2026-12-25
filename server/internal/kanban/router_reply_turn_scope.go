@@ -154,18 +154,9 @@ func (e *routerToolEnv) recordReply(action RouterAction, recorded RouterAction, 
 			scope.RootID, scope.ScopeKey, replyID, err)
 		return
 	}
-	if recorded.Kind == RouterActionSay || recorded.Kind == RouterActionAskUser {
-		if _, err := ledger.ProjectReply(ctx, scope.RootID, scope.ScopeKey, replyID); err != nil {
-			log.Printf("[router/reply] project.error root=%s reply=%s err=%v", scope.RootID, replyID, err)
-		}
-		// 用户回合与接续该用户回合的修复回合都算回答用户问题；事件回合即使
-		// 同文/同 scope 也不能把待答用户输入盖掉。
-		if scope.TurnKind != RouterReplyTurnEvent && scope.MessageID != "" {
-			if _, err := ledger.MarkPendingUserInputAnswered(ctx, scope.RootID, scope.ScopeKey, scope.MessageID, replyID); err != nil {
-				log.Printf("[router/reply] answer.error root=%s message=%s err=%v", scope.RootID, scope.MessageID, err)
-			}
-		}
-	}
+	// 记录阶段只落 recorded：回复是否已投影、用户问题是否已回答，都由
+	// ApplyRouteActions 在真实应用成功后决定。这里提前标记会把被拒的应用
+	// 伪装成已回答用户。
 }
 
 var routerReplyLedgerByDB sync.Map

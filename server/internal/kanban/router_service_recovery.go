@@ -61,10 +61,23 @@ func (rs *RouterService) salvageRouteActions(
 	cause error,
 	started time.Time,
 ) (bool, error) {
-	if validationErr := validateRouterActions(brief, actions, config); validationErr != nil {
-		log.Printf("[router] salvage.rejected task=%s decision=%s actions=%d err=%v",
-			decision.TaskID, decision.ID, len(actions), validationErr)
-		return false, fmt.Errorf("salvaged actions rejected: %w", validationErr)
+	validate := func(actions []RouterAction) error {
+		if validationErr := validateRouterActions(brief, actions, config); validationErr != nil {
+			log.Printf("[router] salvage.rejected task=%s decision=%s actions=%d err=%v",
+				decision.TaskID, decision.ID, len(actions), validationErr)
+			return fmt.Errorf("salvaged actions rejected: %w", validationErr)
+		}
+		return nil
+	}
+	// 先校验已记录动作，再由补答记账；非法动作被拒时不留下未应用的补答记录。
+	if err := validate(actions); err != nil {
+		return false, err
+	}
+	if isRouterTurnTimeout(cause) {
+		actions = rs.supplementTimeoutReplyActions(context.Background(), decision, brief, actions)
+		if err := validate(actions); err != nil {
+			return false, err
+		}
 	}
 	ctx := context.Background()
 	latency := int(time.Since(started).Milliseconds())

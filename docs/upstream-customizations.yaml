@@ -25378,6 +25378,7 @@ groups:
       - server/internal/kanban/project_dialog.go
       - server/internal/kanban/project_dialog_prompt.go
       - server/internal/kanban/router_reply_ledger.go
+      - server/internal/kanban/router_reply_apply.go
       - server/internal/kanban/router_reply_prompt.go
       - server/internal/kanban/router_reply_prompt_parse.go
       - server/internal/kanban/router_reply_turn_scope.go
@@ -25563,6 +25564,8 @@ groups:
       - server/internal/kanban/router_2b_project_dialog_test.go
       - server/internal/kanban/router_2b_prompt_test.go
       - server/internal/kanban/router_2b_reply_test.go
+      - server/internal/kanban/router_reply_apply_228_test.go
+      - server/internal/kanban/router_reply_apply_fixture_test.go
       - server/internal/kanban/router_2b_schedule_test.go
       - server/internal/api/http_task_messages_2b_1224_test.go
       # G-WTQ：Project Router 2c 授权只读边界回归（文件片段/差异/日志/会话/资源与越界拒绝）。
@@ -25749,6 +25752,10 @@ groups:
       - 'server/internal/kanban/router_reply_ledger.go:func (l *RouterReplyLedger) MarkReplyApplied('
       - 'server/internal/kanban/router_reply_ledger.go:func RouterReplyIDForAction('
       - 'server/internal/kanban/router_reply_ledger.go:func SupplementTimeoutReply('
+      - 'server/internal/kanban/router_reply_apply.go:func (s *ActivityService) reconcileRouteReplyBeforeApply('
+      - 'server/internal/kanban/router_reply_apply.go:func (rs *RouterService) supplementTimeoutReplyActions('
+      - 'server/internal/kanban/activity_route_apply.go:skipApply, tracked, err := s.reconcileRouteReplyBeforeApply(ctx, decision, action)'
+      - 'server/internal/kanban/router_service_recovery.go:actions = rs.supplementTimeoutReplyActions(context.Background(), decision, brief, actions)'
       - 'server/internal/kanban/router_reply_prompt.go:routerPromptEnvelopeMagic = "【Project Router Prompt v2】"'
       - 'server/internal/kanban/router_reply_prompt.go:func RenderRouterPromptEnvelope('
       - 'server/internal/kanban/router_reply_prompt.go:func SplitRouterPromptForRuntime('
@@ -25765,6 +25772,7 @@ groups:
       - 'server/internal/kanban/router_2b_project_dialog_test.go:func TestLCRouter228ProjectDialog('
       - 'server/internal/kanban/router_2b_prompt_test.go:func TestLCRouter228PromptEnvelope('
       - 'server/internal/kanban/router_2b_reply_test.go:func TestLCRouter228Replay('
+      - 'server/internal/kanban/router_reply_apply_228_test.go:func TestLCReplyApply228(t *testing.T) {'
       - 'server/internal/api/http_task_messages_2b_1224_test.go:func TestLCRouter228HTTPMessages('
 
       # G-WTQ：Project Router 1c 锚点——共享分类、授权矩阵、R02 审批与许可事务。

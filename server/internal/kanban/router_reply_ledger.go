@@ -389,7 +389,13 @@ func SupplementTimeoutReply(actions []RouterAction, text string) []RouterAction 
 	if text == "" {
 		text = "已按上一步动作继续处理；本次生成回复超时，先补上必要说明。"
 	}
-	return append(out, RouterAction{Kind: RouterActionSay, Body: text, Purpose: "chat", Synthetic: true})
+	nextSeq := 0
+	for _, action := range out {
+		if action.Seq >= nextSeq {
+			nextSeq = action.Seq + 1
+		}
+	}
+	return append(out, RouterAction{Seq: nextSeq, Kind: RouterActionSay, Body: text, Purpose: "chat", Synthetic: true})
 }
 
 func formatRouterReplyTime(t time.Time) string {

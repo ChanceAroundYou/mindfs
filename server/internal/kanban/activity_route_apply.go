@@ -86,8 +86,19 @@ func (s *ActivityService) ApplyRouteActions(ctx context.Context, decision *Route
 				continue
 			}
 		}
-		if err := s.applyCheckedRouteAction(ctx, decision, userAct, state, action); err != nil {
-			return err
+		skipApply, tracked, err := s.reconcileRouteReplyBeforeApply(ctx, decision, action)
+		if err != nil {
+			return fmt.Errorf("reconcile reply for %s(seq=%d): %w", action.Kind, action.Seq, err)
+		}
+		if !skipApply {
+			if err := s.applyCheckedRouteAction(ctx, decision, userAct, state, action); err != nil {
+				return err
+			}
+			if tracked {
+				if err := s.finishRouteReplyApplied(ctx, decision, action); err != nil {
+					return fmt.Errorf("mark reply applied for %s(seq=%d): %w", action.Kind, action.Seq, err)
+				}
+			}
 		}
 		if runtimeEvent {
 			if err := store.AdvanceAppliedSeq(ctx, decision.ID, action.Seq); err != nil {
