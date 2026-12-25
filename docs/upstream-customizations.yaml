@@ -25449,6 +25449,12 @@ groups:
       # 答复、待答状态与处理证据须同时落库。
       - server/internal/kanban/project_dialog_answer.go
       - server/internal/kanban/project_dialog_answer_test.go
+      # G-WTQ：Project Router 2b 只读结果回读——按消息 ID 在同一数据库快照内核实权威
+      # 项目/根/owner/上下文/会话/revision、原文、收据与答复证据，全部对上才给正文；
+      # received/consumed 只给阶段，撤权/跨项目/旧绑定/伪证据/缺失明确报错且不出正文。
+      - server/internal/kanban/project_dialog_result.go
+      - server/internal/kanban/project_dialog_result_test.go
+      - server/internal/kanban/project_dialog_result_binding_test.go
       - server/internal/kanban/router_reply_ledger.go
       - server/internal/kanban/router_reply_apply.go
       - server/internal/kanban/router_reply_prompt.go
@@ -25926,6 +25932,9 @@ groups:
       - 'server/internal/kanban/project_dialog_answer.go:func commitProjectDialogAnswer('
       - 'server/internal/kanban/project_dialog_answer_test.go:func TestLCProjectDialogAnswer('
       - 'server/internal/kanban/project_dialog_answer_test.go:func TestLCProjectDialogAnswerReplay('
+      - 'server/internal/kanban/project_dialog_result.go:func (s *Service) ProjectDialogResult('
+      - 'server/internal/kanban/project_dialog_result_test.go:func TestLCProjectDialogResult('
+      - 'server/internal/kanban/project_dialog_result_binding_test.go:func TestLCProjectDialogResultBinding('
       - 'server/internal/kanban/router_reply_ledger.go:func insertRouterPendingInput('
       - 'server/internal/kanban/router_2b_prompt_test.go:func TestLCRouter228PromptEnvelope('
       - 'server/internal/kanban/router_2b_reply_test.go:func TestLCRouter228Replay('
