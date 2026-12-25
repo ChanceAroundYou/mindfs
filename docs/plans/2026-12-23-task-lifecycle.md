@@ -196,6 +196,26 @@
 
 - **首次接入。** 主线验收 3c/5c：成功和取消后旧身份领取、发信、写入均为零。隔离通过并取得真实接入授权后，先派一次只读核对迁移差异的委托；Worker 主动回报、负责人查原会话并采纳或纠正，重放不再派工。失败只暂停新入口，核对在途工作再回退。随后按 8a 接入多项等待。
 
+### 第六批 · 项目消息与恢复（12 月 25 日）
+
+主控从 `main@85ffad45` 并行派三项，工作树为 `/home/xiaokubao/projects/mindfs/.worktree/router-<键>-1225`，分支 `feat/router-<键>-1225`。主控本机 Claude Code 2.1.347，沿用 llmux、独立上下文和默认推理配置。已逐树跑过相关基线，预检及回读的 `mindfs-router-<键>-1225:draft-r1` 与同名 `.worktree/*.json` 一致。每项只在本树改下列文件及对应测试，分别登记 G-WTQ。临时库、假执行端，禁止上线、自动合入或另派。首败、定向测试与竞态、提交及清单核验随任务回执提交；越界停下报告。主控串行整合清单、复验并负责跨线接入。
+
+| 键与执行档 | 独占写区与首项交付 | 图 SHA-256 |
+|---|---|---|
+| p3inbox · Haiku | K/project_dialog.go、project_dialog_inbox*。TestLCProjectDialogInbox 验证新增用户原文、待答与 received 同事务，重投不重开，历史消息不补派。 | `4d6806c3c80b4c8e87070a6dab0da2a47dfb18ff59716df12428dc0f4f0e511d` |
+| p2delta · Haiku | K/project_dialog_prompt.go、project_dialog_delta*。TestLCProjectDialogDelta 验证正常续谈只读取增量及跨线待答，重开或失去游标时保留背景。 | `bbb6cca34946c37d4f2f8afb2a040d152f75a2ad13cd5aaf40b7e43fc8aef151` |
+| p4claim · Sonnet | K/project_recovery.go、project_recovery_claim*。TestLCResponsibilityConcurrent 在同进程同库多句柄竞争下核对实际副作用计数，保留异号并行、等待取消和原四处崩溃恢复。 | `5781ce64f7c4a92f0393e3d15ea740c07f5b4f4ae09a4d22fa25d3324a6551e6` |
+
+主控接续时先验收收件和增量，再接通受理后的服务端唤醒、消费与处理证据。并发认领结果用于独立动作恢复。生产切换仍受 8b 约束。
+
+12 月 25 日 16:05:35（北京时间）三项均已启动。任务创建事件的完整图摘要与上表一致，按任务 ID 回读到下列 Run 和会话登记，未重复派发。#262 在旧调度回合 300 秒后才应用动作。工作树内的实际产物与执行版本在验收时另核。
+
+| 任务 | MindFS ID | Run | 绑定会话 | 记录模型 |
+|---|---|---|---|---|
+| #262 | `task_97eb1b754052ef0e` | `run-456b92aee9751eac` | `1798185935-e9c5aaec422c` | claude / haiku |
+| #263 | `task_ac7790cbfe2d6f06` | `run-734f71604e91c2c1` | `1798185732-674b1e161e3a` | claude / haiku |
+| #264 | `task_5fe3b5c8def493bf` | `run-9783565d5733fe77` | `1798185730-1cec6f2faca5` | claude / sonnet |
+
 ## 工程拆分与接口
 
 每个编号是可独立派发的交付单元。先写下列同名 `TestLC` 前缀用例（Web 用 Vitest），复现失败路径后接入最小实现，再跑相关包与同一故障输入。后一个单元消费前一个已通过的契约，不凭模拟接口宣布集成完成。新表、方法名均为建议；同义能力优先扩展，禁止另建任务状态机。旧附录仅供回放，不继承其授权、并发限制或执行顺序。
