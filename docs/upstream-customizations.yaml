@@ -25591,6 +25591,10 @@ groups:
       # 认领后走旧会话或项目主对话，以原始收据证据结清。
       - server/internal/kanban/project_wake_route.go
       - server/internal/kanban/project_wake_route_delivery.go
+      # G-WTQ：Project Router 4b 停滞检测——长工具活探针（独立窄只读端口，不改
+      # ReadCompletedToolCalls 契约；真实 StreamHub + 可信工具块，失败关闭）。
+      - server/internal/api/task_wake_probe.go
+      - server/internal/kanban/task_wake_probe.go
     tests:
       # TestLCProjectCutoverRoute 验证冻结、重启、失去绑定及负责人变化后不回落旧方。
       - server/internal/kanban/project_cutover_route_test.go
@@ -25807,6 +25811,10 @@ groups:
       # 混合批次隔离、未决处理及两个接收方次数。
       - server/internal/kanban/project_wake_route_test.go
       - server/internal/kanban/project_wake_route_fixture_test.go
+      # G-WTQ：长工具活探针回归——真实适配器 + 真实 StreamHub + 临时会话管理器 + 假时钟，
+      # 证明开始/完成/旧回合/连续读取/重启失联行为，不在假 reader 里注入 running。
+      - server/internal/api/task_wake_probe_test.go
+      - server/internal/kanban/task_wake_probe_test.go
     anchors:
       - 'server/internal/kanban/project_router_prompt.md:Project Router'
       - 'server/internal/kanban/project_turn_lifecycle.go:func (rs *RouterService) checkQuietProjectTurns('
