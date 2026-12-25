@@ -40,7 +40,19 @@ func (rs *RouterService) prepareProjectDialogTurn(ctx context.Context, turn *Pro
 		return false, err
 	}
 	if msg.Origin == ProjectDialogOriginUser {
-		if err := rs.service.consumeProjectDialogReceipt(ctx, c, msg); err != nil {
+		requestID := projectDialogInboxRequestID(msg.ID)
+		if err := rs.service.consumeProjectDialogReceipt(ctx, c, msg, requestID, requestID); err != nil {
+			return false, err
+		}
+	} else if requestID, ok := projectTaskEventRequestID(msg); ok {
+		if err := rs.service.verifyProjectTaskEventReceipt(ctx, msg, requestID); err != nil {
+			return false, err
+		}
+		turnID := "dialog:" + msg.ID
+		if turn != nil && strings.TrimSpace(turn.TurnID) != "" {
+			turnID = turn.TurnID
+		}
+		if err := rs.service.consumeProjectDialogReceipt(ctx, c, msg, requestID, turnID); err != nil {
 			return false, err
 		}
 	}
@@ -109,16 +121,17 @@ func projectDialogCallerMatchesStored(stored, caller ProjectDialogMessage) bool 
 }
 
 // consumeProjectDialogReceipt 复用 3a 收件层把原请求号标 consumed：目标组织
-// 字段来自权威上下文，TaskID 恒空；已消费/已处理明确返回可识别错误且不重调。
-func (s *Service) consumeProjectDialogReceipt(ctx context.Context, c ProjectContext, msg ProjectDialogMessage) error {
+// 字段来自权威上下文，TaskID 恒空；用户消息的 turn 沿用请求号，内部事件使用
+// 实际回合 ID。已消费/已处理明确返回可识别错误且不重调。
+func (s *Service) consumeProjectDialogReceipt(ctx context.Context, c ProjectContext,
+	msg ProjectDialogMessage, requestID, turnID string) error {
 	store, err := s.taskStore(c.RootID)
 	if err != nil {
 		return err
 	}
-	requestID := projectDialogInboxRequestID(msg.ID)
 	receipt, changed, err := store.ProjectInbox().Consume(ctx, ProjectInboxConsume{
 		RequestID: requestID,
-		TurnID:    requestID,
+		TurnID:    turnID,
 		Target: ProjectInboxTarget{
 			RootID:         c.RootID,
 			ProjectID:      c.ProjectID,
@@ -132,7 +145,7 @@ func (s *Service) consumeProjectDialogReceipt(ctx context.Context, c ProjectCont
 	if !changed {
 		return fmt.Errorf("%w: %s state=%s", ErrProjectDialogAlreadyConsumed, requestID, receipt.State)
 	}
-	if receipt.State != ProjectInboxConsumed || receipt.TurnID != requestID {
+	if receipt.State != ProjectInboxConsumed || receipt.TurnID != turnID || receipt.RequestID != requestID {
 		return fmt.Errorf("project dialog: unexpected receipt after consume: turn=%q state=%s",
 			receipt.TurnID, receipt.State)
 	}
