@@ -417,6 +417,7 @@ func main() {
 			RouterEffort:                       *routerEffortFlag,
 			RouterTurnTimeout:                  *routerTurnTimeoutFlag,
 			RouterIdleClose:                    *routerIdleCloseFlag,
+			SessionLinks:                       startupCfg.SessionLinks,
 			RouterLiveTuning:                   routerLive,
 			RouterRoots:                        routerRoots(startupCfg),
 			RouterSupervisionMode:              routerSupervisionMode,

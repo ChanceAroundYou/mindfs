@@ -17,10 +17,12 @@ import (
 //  4. 经 1b 窄接口取有效委托与禁令（缺权即拒绝）
 //  5. 绑定并核对用户审批（主体/目标/动作/参数/版本，重放拒绝）
 type Authorizer struct {
-	Projects  ProjectVerifier
-	Ownership OwnershipResolver
-	Approvals ApprovalVerifier
-	Now       func() time.Time
+	// LocalSessionGrant 核实未接入项目映射的同节点普通会话之间的定向发送许可。
+	LocalSessionGrant func(context.Context, Request) bool
+	Projects          ProjectVerifier
+	Ownership         OwnershipResolver
+	Approvals         ApprovalVerifier
+	Now               func() time.Time
 }
 
 func NewAuthorizer(projects ProjectVerifier, ownership OwnershipResolver) *Authorizer {
@@ -100,7 +102,12 @@ func (a *Authorizer) Authorize(ctx context.Context, req Request) Decision {
 	if !operator {
 		need, scopes := needsMandate(req, class)
 		requiredScopes = scopes
-		if need {
+		if need && req.Action == ActionSessionSend && req.Actor.Role == RoleChat &&
+			req.Actor.Source == SourceSessionChannel && !crossNode(req.Actor, req.Target) &&
+			req.Target.ProjectRef == (controlsync.ProjectRef{}) && len(scopes) == 1 && scopes[0] == ScopeManage &&
+			a.LocalSessionGrant != nil && a.LocalSessionGrant(ctx, req) {
+			requiredScopes = []string{"session.send:" + req.Target.SessionKey}
+		} else if need {
 			code, msg, resolved := a.resolveMandate(ctx, req, scopes)
 			if code != "" {
 				return deny(code, class, msg)

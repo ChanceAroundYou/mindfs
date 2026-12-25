@@ -31,8 +31,9 @@ type DispatchRemoteOptions struct {
 }
 
 type StartOptions struct {
-	Version string
-	Args    []string
+	SessionLinks []SessionLink
+	Version      string
+	Args         []string
 	// Profile 是本次启动解析出的身份。StateDir/TokenDir 为空时由 Start 回落到
 	// configDir；本地管理面与 control_sync.db 使用 StateDir，配置里的提示词/固定项
 	// 仍留在 configDir。

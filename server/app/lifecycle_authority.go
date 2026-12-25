@@ -21,6 +21,7 @@ type lifecycleAuthorityResolver struct {
 	kanban       *kanban.Service
 	link         kanban.ProjectPrimaryLink
 	controllerID string
+	sessionLinks *sessionLinkPolicy
 }
 
 func newLifecycleAuthorityResolver(
@@ -147,6 +148,12 @@ func (r *lifecycleAuthorityResolver) ActiveProhibitions(ctx context.Context, q a
 func (r *lifecycleAuthorityResolver) RecheckTarget(ctx context.Context, req actionclass.Request) error {
 	ref := req.Target.ProjectRef
 	if strings.TrimSpace(ref.ProjectID) == "" {
+		// 未映射根没有项目委托可兜底。入队前再核验，避免已归档或
+		// 授权已过期的会话沿用首次判定。
+		if req.Action == actionclass.ActionSessionSend && req.Actor.Role == actionclass.RoleChat &&
+			req.Actor.RootID != req.Target.RootID && (r == nil || !r.sessionLinks.allowed(ctx, req)) {
+			return actionclass.ErrMandateMissing
+		}
 		return nil
 	}
 	if r == nil || r.projects == nil || r.owners == nil || r.kanban == nil {
@@ -240,6 +247,11 @@ func wireLifecycleAuthority(handler *api.HTTPHandler, shared sharedServices, svc
 		verifier = shared.projectMap
 	}
 	authority := actionclass.NewAuthorizer(verifier, resolver)
+	if len(shared.sessionLinks) > 0 && handler.LocalAgentAuthority == nil {
+		resolver.sessionLinks = &sessionLinkPolicy{links: shared.sessionLinks, app: handler.AppContext,
+			nodeID: handler.NodeID, nodeName: handler.NodeName, projects: shared.projectMap}
+		authority.LocalSessionGrant = resolver.sessionLinks.allowed
+	}
 	if handler.LocalAgentAuthority == nil {
 		handler.LocalAgentAuthority = authority
 	}

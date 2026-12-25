@@ -1,9 +1,11 @@
 package app
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/api/usecase"
@@ -58,4 +60,57 @@ func managedAgentEnv(cfg usecase.RuntimeContextConfig) map[string]string {
 		env["MINDFS_SKILLS_DIR"] = cfg.SkillsDir
 	}
 	return env
+}
+
+// sessionWorkspaces 仅接入验证过进程身份的本机会话通道。worker 从用户名派生
+// 工作区 ID，运行时拿到的已经是派生后的 ID，不能再当用户名派生一次。
+// 与普通请求分开缓存，避免同名用户命中受管通道的工作区。
+type sessionWorkspaces struct{ *workspaceManager }
+
+func (m sessionWorkspaces) Workspace(id string) (*api.AppContext, error) {
+	if !m.Role().IsWorker() || id == m.PrimaryUserID() {
+		return m.workspaceManager.Workspace(id)
+	}
+	m.mu.Lock()
+	_, exists := m.entries[id]
+	m.mu.Unlock()
+	if !exists || id == "" {
+		return nil, api.ErrUnknownUser
+	}
+	return m.workspaceByID(id)
+}
+
+func (m *workspaceManager) workspaceByID(id string) (*api.AppContext, error) {
+	m.mu.Lock()
+	entry, ok := m.entries[id]
+	if !ok {
+		entry = &workspaceEntry{}
+		m.entries[id] = entry
+	}
+	m.mu.Unlock()
+
+	entry.once.Do(func() {
+		entry.value, entry.err = m.build(id)
+	})
+	return entry.value, entry.err
+}
+
+// 仅对 worker 区分外部用户名与受管通道 ID 的查找。两条路径解析到同一
+// AppContext 时复用 handler，审批恢复和执行许可账本都只能初始化一次。
+func (m *workspaceManager) httpRoutes(version string) (*api.ScopedRouter, *api.ScopedRouter) {
+	build := func(ctx *api.AppContext) http.Handler {
+		handler := m.NewHTTPHandler(ctx, version)
+		wireApprovalLedger(ctx, handler)
+		return handler.Routes()
+	}
+	if !m.Role().IsWorker() {
+		router := api.NewScopedRouter(m, build)
+		return router, router
+	}
+	var handlers sync.Map
+	shared := func(ctx *api.AppContext) http.Handler {
+		once, _ := handlers.LoadOrStore(ctx, sync.OnceValue(func() http.Handler { return build(ctx) }))
+		return once.(func() http.Handler)()
+	}
+	return api.NewScopedRouter(m, shared), api.NewScopedRouter(sessionWorkspaces{m}, shared)
 }

@@ -25380,6 +25380,11 @@ groups:
       - server/internal/api/http_local_agent_authority.go
       # 普通会话发信按接收根验权。错用发送根会误拒跨项目投递，收件范围不能扩成管理权。
       - server/internal/api/http_local_agent_sessions.go
+      # 未映射的跨根普通对话需要节点显式授权。worker 通道复用已解析的账户，
+      # 二次派生会选中空工作区，授权正确仍会无法投递。
+      - cli/cmd/startup.go
+      - server/app/session_links.go
+      - server/app/workspace_runtime.go
       - server/app/lifecycle_authority.go
       - server/app/lifecycle_target_recheck.go
       - server/app/lifecycle_task_launcher.go
@@ -25684,6 +25689,10 @@ groups:
       - server/internal/api/http_local_agent_authority_test.go
       # G-WTQ：Project Router 1bc 生产授权装配与目标执行前复核回归。
       - server/app/lifecycle_authority_wiring_test.go
+      - server/app/session_links_test.go
+      - server/app/session_links_linux_test.go
+      - cli/cmd/agent_cli_environment_test.go
+      - cli/cmd/startup_config_test.go
       - server/app/lifecycle_target_gate_test.go
       # G-WTQ：Project Router 1bc 跨节点许可转发、目标前复核与真实启动次数回归。
       - server/app/lifecycle_cross_node_forward_test.go
@@ -25815,6 +25824,13 @@ groups:
       - 'server/internal/api/http_local_agent_sessions.go:func sessionSendTarget('
       - 'server/internal/actionclass/authority.go:func SessionSendScope('
       - 'server/app/lifecycle_authority_wiring_test.go:func TestLCAuthoritySessionSendTargetRoot('
+      - 'server/app/session_links_test.go:func TestLocalSessionSendGrant('
+      - 'server/app/session_links_linux_test.go:func TestSessionLinkWorkerCLI('
+      - 'server/app/workspace_test.go:func TestSessionChannelWorkerAccount('
+      - 'cli/cmd/startup_config_test.go:func TestSessionLinksStartupConfig('
+      - 'cli/cmd/mindfs.go:startupCfg.SessionLinks'
+      - 'server/app/lifecycle_authority.go:authority.LocalSessionGrant = resolver.sessionLinks.allowed'
+      - 'server/app/workspace_runtime.go:api.NewScopedRouter(sessionWorkspaces{m}, shared)'
       - 'server/app/lifecycle_authority_wiring_test.go:func TestLCAuthoritySessionSendOnly('
       - 'server/app/lifecycle_target_recheck.go:func (r *lifecycleTargetRecheck) Recheck('
       - 'server/app/lifecycle_authority.go:handler.TargetExecutionRecheck = resolver.RecheckTarget'

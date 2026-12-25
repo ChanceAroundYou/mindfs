@@ -101,9 +101,9 @@ type sharedServices struct {
 	callerRegistry *agentgw.CallerRegistry
 	// agentPrimaryURL 是 Agent 网关出口要打的权威控制面地址；controller 指向
 	// 本机，worker/edge 指向主控。
-	agentPrimaryURL string
-	// agentCAFile 是控制面自签/内网 CA（可选）。
-	agentCAFile        string
+	agentPrimaryURL    string
+	agentCAFile        string // 控制面自签/内网 CA（可选）
+	sessionLinks       []SessionLink
 	projectMap         *controlsync.ProjectMap
 	projectOwnerIndex  *controlsync.ProjectOwnerIndex
 	projectPrimaryLink kanban.ProjectPrimaryLink
@@ -331,18 +331,7 @@ func (m *workspaceManager) Workspace(userID string) (*api.AppContext, error) {
 		return m.emptyWorkspace()
 	}
 
-	m.mu.Lock()
-	entry, ok := m.entries[id]
-	if !ok {
-		entry = &workspaceEntry{}
-		m.entries[id] = entry
-	}
-	m.mu.Unlock()
-
-	entry.once.Do(func() {
-		entry.value, entry.err = m.build(id)
-	})
-	return entry.value, entry.err
+	return m.workspaceByID(id)
 }
 
 // knownAccountDirExists 判断某个未登记在账户表里的 id 是否已经有数据目录。

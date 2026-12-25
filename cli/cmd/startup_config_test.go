@@ -475,3 +475,16 @@ func TestTaskConfigFromFile(t *testing.T) {
 		t.Fatalf("task 配置未落盘：agent=%q model=%q", agent, model)
 	}
 }
+
+func TestSessionLinksStartupConfig(t *testing.T) {
+	writeConfig(t, `{"role":"worker","session_links":[{"user_id":"u1","from_root":"a","from_session":"s1","to_root":"b","to_session":"s2","expires_at":"2030-01-01T00:00:00Z"}]}`)
+	cfg, err := loadStartupConfig("")
+	if err != nil || len(cfg.SessionLinks) != 1 {
+		t.Fatalf("load session link: %v %+v", err, cfg.SessionLinks)
+	}
+	link := cfg.SessionLinks[0]
+	if link.UserID != "u1" || link.FromRoot != "a" || link.FromSession != "s1" ||
+		link.ToRoot != "b" || link.ToSession != "s2" || !link.ExpiresAt.Equal(time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("wrong session link: %+v", link)
+	}
+}

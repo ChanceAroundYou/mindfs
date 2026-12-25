@@ -319,6 +319,7 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 		callerRegistry:      callers,
 		agentPrimaryURL:     controlPlanePrimaryURL(opts, addr),
 		agentCAFile:         controlPlaneCAFile(opts),
+		sessionLinks:        opts.SessionLinks,
 		projectMap:          projectMap,
 		projectOwnerIndex:   projectOwnerIndex,
 	})
@@ -384,12 +385,8 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 		go controlSync.runtime.Run(ctx)
 	}
 
-	httpRoutes := api.NewScopedRouter(workspaces, func(appCtx *api.AppContext) http.Handler {
-		handler := workspaces.NewHTTPHandler(appCtx, opts.Version)
-		wireApprovalLedger(appCtx, handler)
-		return handler.Routes()
-	})
-	defer serveSessionListener(sessionListener, callers, httpRoutes)()
+	httpRoutes, channelRoutes := workspaces.httpRoutes(opts.Version)
+	defer serveSessionListener(sessionListener, callers, channelRoutes)()
 	wsRoutes := api.NewScopedRouter(workspaces, func(appCtx *api.AppContext) http.Handler {
 		return &api.WSHandler{AppContext: appCtx}
 	})

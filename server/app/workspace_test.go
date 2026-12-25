@@ -325,7 +325,8 @@ func TestPinSeedRunsOnceAndNeverResurrectsUnpinned(t *testing.T) {
 
 // worker 角色下，账户表查不到的用户名应该派生 id，走 build 不回空工作区。
 // 这钉住方案 B 的核心行为：worker 没有账户表也能做数据分区。
-func TestWorkspaceWorkerDerivesAccountID(t *testing.T) {
+func newWorkerAccountFixture(t *testing.T) (*workspaceManager, string) {
+	t.Helper()
 	cfgDir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", cfgDir)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -366,6 +367,11 @@ func TestWorkspaceWorkerDerivesAccountID(t *testing.T) {
 	mgr.SetBaseDir(filepath.Join(filepath.Dir(usersPath), "users"))
 	mgr.SetRole(nodeinfo.RoleWorker)
 
+	return mgr, cfgDir
+}
+
+func TestWorkspaceWorkerDerivesAccountID(t *testing.T) {
+	mgr, cfgDir := newWorkerAccountFixture(t)
 	// xiaokubao 不在账户表里（只有 admin），worker 应该派生 id
 	username := "xiaokubao"
 	ws, err := mgr.Workspace(username)
@@ -375,11 +381,27 @@ func TestWorkspaceWorkerDerivesAccountID(t *testing.T) {
 
 	// 派生 id 应被使用：项目落在 users/<派生id>/registry.json
 	wantID := auth.DeriveAccountID(username)
-	registryPath := filepath.Join(filepath.Dir(usersPath), "users", wantID, "registry.json")
+	registryPath := filepath.Join(cfgDir, "mindfs", "users", wantID, "registry.json")
 	if _, err := ws.Dirs.Upsert(filepath.Join(cfgDir, "proj-worker")); err != nil {
 		t.Fatalf("upsert worker project: %v", err)
 	}
 	if _, err := os.Stat(registryPath); err != nil {
 		t.Errorf("worker 项目列表应在 %s: %v", registryPath, err)
+	}
+}
+
+func TestSessionChannelWorkerAccount(t *testing.T) {
+	m, _ := newWorkerAccountFixture(t)
+	ws, err := m.Workspace("other-user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	channel := sessionWorkspaces{m}
+	if _, err := channel.Workspace("unknown"); err == nil {
+		t.Fatal("channel created an unbound workspace")
+	}
+	got, err := channel.Workspace(ws.RuntimeUserID())
+	if err != nil || got != ws {
+		t.Fatalf("session channel resolved a second workspace for the runtime UID: %v", err)
 	}
 }

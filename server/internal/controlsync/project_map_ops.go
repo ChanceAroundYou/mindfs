@@ -230,3 +230,19 @@ func refFromSlot(slot ProjectSlot) ProjectRef {
 		RootInstance: slot.RootInstance, Revision: slot.Revision,
 	}
 }
+
+// HasProjectHistory 将未接入的根与解除过绑定的根区分开。后者不能回退到
+// 接入 Project Router 前的本机聊天委托。无效引用按已有治理记录处理。
+func (m *ProjectMap) HasProjectHistory(nodeID, rootID string) bool {
+	if m == nil || validateRootObservationParts(nodeID, rootID) != nil {
+		return true
+	}
+	key, err := projectSlotSuffix(nodeID, rootID)
+	if err != nil {
+		return true
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	_, found := m.data.Slots[key]
+	return found
+}

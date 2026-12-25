@@ -12,9 +12,10 @@ import (
 )
 
 type startupConfig struct {
-	Addr        *string `json:"addr"`
-	WebPush     *bool   `json:"webPush"`
-	WebPushFlag *bool   `json:"web-push"`
+	SessionLinks []app.SessionLink `json:"session_links"`
+	Addr         *string           `json:"addr"`
+	WebPush      *bool             `json:"webPush"`
+	WebPushFlag  *bool             `json:"web-push"`
 	// WebPushRelayURL 是「把本节点通知交给控制节点代发」的地址，只有 worker 需要。
 	// 只在 config.json 里配：它是每台机器的部署事实，不适合跟着命令行到处走。
 	WebPushRelayURL *string `json:"web_push_relay_url"`
