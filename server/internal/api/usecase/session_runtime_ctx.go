@@ -197,7 +197,13 @@ func (s *Service) needsRuntimeTokenRefresh(current *session.Session, manager *se
 	if (supportsDevInstr && initial) || current == nil || manager == nil || current.Type == session.TypeRouter {
 		return false
 	}
-	return !s.HasLiveRuntimeToken(current.Key, manager.Root().ID, current.TaskID, firstAgentName(agentName))
+	registry := s.runtimeContextConfig().Registry
+	if registry == nil {
+		return false
+	}
+	id := s.runtimeCallerIdentity(current.Key, manager.Root().ID, current.TaskID, firstAgentName(agentName))
+	token, existing, ok := registry.TokenForSession(current.Key)
+	return !ok || !sameCallerScope(existing, id) || !registry.RuntimePromptSent(token, current.Model)
 }
 
 // RuntimePreambleForSession builds the preamble for one session, issuing or
@@ -246,4 +252,27 @@ func sessionJustCompacted(ctx context.Context, m *session.Manager, current *sess
 		}
 	}
 	return false
+}
+
+// Native /compact consumes the first line as a command, including when
+// arguments follow. Appending runtime instructions cannot deliver them.
+func runtimeCompactCommand(content string) bool {
+	first, _, _ := strings.Cut(content, "\n")
+	fields := strings.Fields(first)
+	return len(fields) > 0 && fields[0] == hygieneCompactCommand
+}
+
+// Snapshot the actual credential after prompt construction. Only the original
+// token can be acknowledged, even if a later turn changes the session scope.
+func (s *Service) runtimePromptReceipt(current *session.Session, manager *session.Manager, agentName string) func(bool) {
+	registry := s.runtimeContextConfig().Registry
+	if registry == nil || current.Type == session.TypeRouter {
+		return func(bool) {}
+	}
+	token, existing, ok := registry.TokenForSession(current.Key)
+	if !ok || !sameCallerScope(existing, s.runtimeCallerIdentity(current.Key, manager.Root().ID, current.TaskID, agentName)) {
+		return func(bool) {}
+	}
+	model := current.Model
+	return func(sent bool) { registry.RecordRuntimePrompt(token, model, sent) }
 }

@@ -24,7 +24,7 @@ func (s *Service) BuildPrompt(in BuildPromptInput) string {
 	} else if in.IsInitial && in.IncludeReplyTipsInUserMessage {
 		prompt = appendReplyTips(prompt)
 	}
-	if in.RuntimeInUserPrompt && in.Manager != nil && in.Session != nil &&
+	if in.RuntimeInUserPrompt && !runtimeCompactCommand(in.Message) && in.Manager != nil && in.Session != nil &&
 		in.Session.Type != session.TypeRouter &&
 		(in.IsInitial || in.JustCompacted || in.RuntimeTokenRefreshed || switchReadLines(in) > 0) {
 		if preamble := s.RuntimePreambleForSession(in.Session.Key, in.Manager.Root().ID, in.Session.TaskID, in.Agent); preamble != "" {
@@ -287,4 +287,17 @@ func buildPluginPromptInitial(catalogPrompt, userMessage, pluginDir string) stri
 		"[USER_PROMPT]",
 		userMessage,
 	}, "\n")
+}
+
+func promptHistoryLength(current *session.Session, userExchangeSeq int) int {
+	if userExchangeSeq <= 0 {
+		return len(current.Exchanges)
+	}
+	n := 0
+	for _, exchange := range current.Exchanges {
+		if exchange.Seq > 0 && exchange.Seq < userExchangeSeq {
+			n++
+		}
+	}
+	return n
 }

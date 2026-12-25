@@ -51,7 +51,7 @@ func (l *AgentLogger) AppendRaw(raw []byte) {
 	if l == nil || !l.enabled {
 		return
 	}
-	payload := bytes.TrimSpace(raw)
+	payload := RedactRuntime(bytes.TrimSpace(raw))
 	if len(payload) == 0 {
 		return
 	}
@@ -69,4 +69,16 @@ func (l *AgentLogger) AppendRaw(raw []byte) {
 	if _, err := file.Write(append(payload, '\n')); err != nil {
 		log.Printf("[agent/debuglog] toolcall.write.error session=%s err=%v", l.sessionKey, err)
 	}
+}
+
+// RedactRuntime suppresses the entire log record before truncation, including
+// quoted shell arguments and JSON-escaped copies of the runtime preamble.
+// Only call this on diagnostic output, never on a protocol message.
+func RedactRuntime(raw []byte) []byte {
+	for _, marker := range []string{"[MINDFS_RUNTIME]", "--caller-token", "MINDFS_CALLER_TOKEN", "X-MindFS-Caller-Token"} {
+		if bytes.Contains(raw, []byte(marker)) {
+			return []byte(`{"redacted":"mindfs_runtime"}`)
+		}
+	}
+	return raw
 }

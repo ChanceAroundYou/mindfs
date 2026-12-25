@@ -80,6 +80,8 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 	// 用户自己发起的新回合让「溢出压缩后重发」失效：旧内容已经不该再发一次。
 	// 压缩回合（hygieneCompact）与重发回合本身不算用户发起，必须保留待办。
 	s.maybeDropOverflowResumeForUserTurn(in)
+	// Read the previous exchange before persisting the new user row.
+	justCompacted := sessionJustCompacted(turnCtx, manager, current)
 	// 溢出重发（OverflowResume）复用原回合身份：正文接在原来那条用户消息下面，
 	// 不再新增一条一模一样的 user 行。落盘点保持在同一处也是契约：user 行必须先于
 	// runtime.SendMessage 落盘，否则整轮执行期间窗口读不到它。
@@ -97,16 +99,7 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 	// persistUserTurnExchange refreshes the caller snapshot and either finds or
 	// appends this turn's user row. Count by its actual seq so an importer duplicate
 	// found before later rows still gets the correct prompt history boundary.
-	linesBeforeThisTurn := 0
-	if userExchangeSeq > 0 {
-		for _, exchange := range current.Exchanges {
-			if exchange.Seq > 0 && exchange.Seq < userExchangeSeq {
-				linesBeforeThisTurn++
-			}
-		}
-	} else {
-		linesBeforeThisTurn = len(current.Exchanges)
-	}
+	linesBeforeThisTurn := promptHistoryLength(current, userExchangeSeq)
 	isInitial := linesBeforeThisTurn == 0
 	// 将 canonical turn id 放进上下文。ACP 会把它作为 PromptRequest.MessageId 发送；
 	// 如果转录原样回显，导入判重会把它与 user 行 MindFSID 对齐。它仍是 MindFS 的
@@ -169,11 +162,13 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 		IsInitial:                     isInitial,
 		IncludeReplyTipsInUserMessage: includeReplyTipsInUserMessage,
 		LinesBeforeThisTurn:           &linesBeforeThisTurn,
-		JustCompacted:                 sessionJustCompacted(turnCtx, manager, current),
-		RuntimeInUserPrompt:           !supportsDevInstr || runtimeTokenRefreshed,
+		JustCompacted:                 justCompacted,
+		RuntimeInUserPrompt:           !supportsDevInstr || runtimeTokenRefreshed || justCompacted,
 		RuntimeTokenRefreshed:         runtimeTokenRefreshed,
 		Sender:                        in.Sender,
 	})
+	recordRuntime := s.runtimePromptReceipt(current, manager, in.Agent)
+	var compactSeen atomic.Bool
 	turnState := &turnStreamState{}
 	// tail 在首轮落盘之后安装：它把这之后到达的续跑更新追加进同一轮的块流。
 	// 用 atomic.Pointer 是因为写入方是 SendMessage 线程、读取方是 OnUpdate 回调线程。
@@ -331,6 +326,7 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 					}
 				}
 				// 任何一次压缩（harness 自己的或我们自动触发的）都清掉提示与计数。
+				compactSeen.Store(true)
 				s.markHygieneCompacted(in)
 				if in.onCompactSeen != nil {
 					in.onCompactSeen()
@@ -387,6 +383,7 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 		return runtime.SendMessage(turnCtx, content)
 	}
 	sendErr := sendWithAttachedUpdates(sess, prompt)
+	recordRuntime(sendErr == nil && !compactSeen.Load() && !in.hygieneCompact && !runtimeCompactCommand(in.Content))
 	if sendErr != nil && !isCanceledTurnError(sendErr) {
 		sess, sendErr = s.applySendFailure(sendFailureContext{
 			Err:                sendErr,

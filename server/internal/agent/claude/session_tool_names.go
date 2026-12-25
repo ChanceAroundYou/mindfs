@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"mindfs/server/internal/agent/logs"
 	types "mindfs/server/internal/agent/types"
 )
 
@@ -47,14 +48,6 @@ func normalizeToolName(name string) string {
 	return name
 }
 
-func preview(content string) string {
-	trimmed := strings.TrimSpace(content)
-	if len(trimmed) <= 300 {
-		return trimmed
-	}
-	return trimmed[:300] + "...(truncated)"
-}
-
 func toolCallLogValue(toolCall types.ToolCall) string {
 	raw, err := json.Marshal(toolCall)
 	if err != nil {
@@ -64,6 +57,7 @@ func toolCallLogValue(toolCall types.ToolCall) string {
 }
 
 func truncateRaw(raw []byte) string {
+	raw = logs.RedactRuntime(raw)
 	const maxRawLogBytes = 1024
 	if len(raw) > maxRawLogBytes {
 		raw = append(raw[:maxRawLogBytes], []byte("...(truncated)")...)

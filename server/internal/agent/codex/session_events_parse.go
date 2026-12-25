@@ -5,6 +5,7 @@ import (
 	"log"
 	"strings"
 
+	"mindfs/server/internal/agent/logs"
 	types "mindfs/server/internal/agent/types"
 
 	codexsdk "github.com/fanwenlin/codex-go-sdk/codex"
@@ -243,15 +244,8 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
-func preview(content string) string {
-	trimmed := strings.TrimSpace(content)
-	if len(trimmed) <= 300 {
-		return trimmed
-	}
-	return trimmed[:300] + "...(truncated)"
-}
-
 func logUnhandledEvent(sessionKey, scope string, raw []byte) {
+	raw = logs.RedactRuntime(raw)
 	const maxRawLogBytes = 1024
 	if len(raw) > maxRawLogBytes {
 		raw = append(raw[:maxRawLogBytes], []byte("...(truncated)")...)

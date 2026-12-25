@@ -19,19 +19,21 @@ const callerTokenBytes = 24
 // token, and RevokeSession is indexed by session key for O(1) cleanup when a
 // session closes.
 type CallerRegistry struct {
-	mu         sync.RWMutex
-	byToken    map[string]CallerIdentity
-	bySession  map[string]map[string]struct{}
-	inboundHop map[string]int
+	mu          sync.RWMutex
+	byToken     map[string]CallerIdentity
+	bySession   map[string]map[string]struct{}
+	inboundHop  map[string]int
+	promptModel map[string]string // token → model of last successful ordinary turn
 }
 
 // NewCallerRegistry returns an empty registry. A fresh registry rejects every
 // token issued by an earlier instance, which is how restart expiry works.
 func NewCallerRegistry() *CallerRegistry {
 	return &CallerRegistry{
-		byToken:    make(map[string]CallerIdentity),
-		bySession:  make(map[string]map[string]struct{}),
-		inboundHop: make(map[string]int),
+		byToken:     make(map[string]CallerIdentity),
+		bySession:   make(map[string]map[string]struct{}),
+		inboundHop:  make(map[string]int),
+		promptModel: make(map[string]string),
 	}
 }
 
@@ -65,6 +67,7 @@ func (r *CallerRegistry) ReplaceSessionToken(id CallerIdentity) string {
 		if prior, ok := r.bySession[id.SessionKey]; ok {
 			for old := range prior {
 				delete(r.byToken, old)
+				delete(r.promptModel, old)
 			}
 			delete(r.bySession, id.SessionKey)
 		}
@@ -115,8 +118,32 @@ func (r *CallerRegistry) RevokeSession(sessionKey string) {
 	}
 	for token := range tokens {
 		delete(r.byToken, token)
+		delete(r.promptModel, token)
 	}
 	delete(r.bySession, sessionKey)
+}
+
+// RuntimePromptSent tracks prompt delivery separately from credential issuance.
+// Reopening a native thread may keep its old developer instructions.
+func (r *CallerRegistry) RuntimePromptSent(token, model string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	sent, ok := r.promptModel[token]
+	return ok && sent == model
+}
+
+// RecordRuntimePrompt cannot revive a token revoked during a turn.
+func (r *CallerRegistry) RecordRuntimePrompt(token, model string, sent bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, live := r.byToken[token]; !live {
+		return
+	}
+	if !sent {
+		delete(r.promptModel, token)
+		return
+	}
+	r.promptModel[token] = model
 }
 
 // SetSessionInboundHop records the hop depth of the message a session is

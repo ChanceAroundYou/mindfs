@@ -124,8 +124,8 @@ type BuildPromptInput struct {
 	// RuntimeInUserPrompt 由 session_send 按协议设置：不支持 developer
 	// instructions 的 agent（ACP）走 user prompt。SDK 恢复旧线程时仅在身份刷新当轮补发。
 	RuntimeInUserPrompt bool
-	// RuntimeTokenRefreshed 标记本会话在当前守护进程还没有活着的 caller token
-	// （例如守护进程重启后恢复长会话）：ACP 即使不是首轮也必须补注新令牌。
+	// RuntimeTokenRefreshed 标记本轮需补发运行时身份。原生线程恢复、压缩、
+	// 模型切换或投递失败均可触发，签发令牌本身不能证明投递成功。
 	RuntimeTokenRefreshed bool
 	// Sender 是跨节点 agent 互聊的来源信封（CUSTOM(M2)）；人类 UI 消息为 nil。
 	// 非 nil 时 prompt 以 `[AGENT_MESSAGE from=...]` 前缀标注来源。

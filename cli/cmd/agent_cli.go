@@ -345,7 +345,7 @@ func wrapCallerTokenHint(err error) error {
 	var gw *agentGatewayError
 	if errors.As(err, &gw) && gw.Status == http.StatusUnauthorized && gw.Action == "" && gw.Code == "" &&
 		strings.Contains(gw.Message, "caller_token_expired") {
-		return fmt.Errorf("%s (daemon restarted; re-enter the session to get a fresh caller token)", gw.Message)
+		return fmt.Errorf("%s (use the latest session runtime block after a regular message; /compact does not refresh it)", gw.Message)
 	}
 	return err
 }

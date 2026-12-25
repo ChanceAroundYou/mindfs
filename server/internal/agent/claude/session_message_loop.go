@@ -225,7 +225,8 @@ func (s *session) handleResultMessage(msg claudeagent.ResultMessage, raw []byte)
 		SessionID: s.SessionID(),
 		Data:      types.MessageDone{ContextWindow: contextWindow, TokenUsage: tokenUsage},
 	})
-	s.completeTurn(turnErr)
+	// 唤醒发送方前清理本轮状态，下一次 SendMessage 可能立即开始。
 	s.sawDelta = false
 	s.sawMessageText = false
+	s.completeTurn(turnErr)
 }

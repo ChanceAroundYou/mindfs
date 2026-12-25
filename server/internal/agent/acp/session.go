@@ -281,6 +281,7 @@ func truncateRawJSON(v any) string {
 	if err != nil {
 		return `{"marshal_error":true}`
 	}
+	raw = logs.RedactRuntime(raw)
 	const maxRawLogBytes = 1024
 	if len(raw) > maxRawLogBytes {
 		raw = append(raw[:maxRawLogBytes], []byte("...(truncated)")...)

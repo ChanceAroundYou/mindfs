@@ -239,7 +239,7 @@ func (p *Process) SendMessage(ctx context.Context, sessionKey, content string) e
 	if sess == nil {
 		return nil
 	}
-	log.Printf("[agent/acp] send.begin agent=%s session_key=%s content=%q", p.agentLabel(), sessionKey, content)
+	log.Printf("[agent/acp] send.begin agent=%s session_key=%s bytes=%d", p.agentLabel(), sessionKey, len(content))
 
 	promptCtx, promptCancel := context.WithCancel(ctx)
 	promptID := time.Now().UnixNano()

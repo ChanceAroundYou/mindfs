@@ -134,8 +134,7 @@ func (c *mindfsClient) SessionUpdate(ctx context.Context, params acp.SessionNoti
 	if internalUpdate.Type != "" {
 		handler(internalUpdate)
 	} else {
-		raw, _ := json.Marshal(params.Update)
-		log.Printf("[agent/acp] unhandled raw=%s", string(raw))
+		log.Printf("[agent/acp] unhandled raw=%s", truncateRawJSON(params.Update))
 	}
 	return nil
 }

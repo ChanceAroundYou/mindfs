@@ -16,7 +16,7 @@ MindFS 把你所在的每个 AI 会话（Claude Code / Codex / ACP）当成**受
 - `mindfs nodes`：四端节点在线态与角色（controller / worker / edge）。
 
 身份由服务端令牌注册表解析，**客户端自报的 role 一律不算数**。令牌过期（`caller_token_expired`）
-时使用当前会话最新的 MINDFS_RUNTIME，恢复会话后的首轮会补发身份。不要沿用旧令牌或手搓 HTTP。
+时使用当前会话最新的 MINDFS_RUNTIME。恢复、压缩或切换模型后，下一条普通消息会补发身份。压缩命令本身不消费补发。禁止从旧消息复用失效令牌，禁止将令牌写入脚本或报告。
 
 ## Worker 如何找到负责人和通信入口
 

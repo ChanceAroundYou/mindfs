@@ -59,7 +59,7 @@ func (s *session) SendMessage(ctx context.Context, content string) error {
 	}
 	turnCtx, turnID := s.turn.Begin(ctx)
 	defer s.turn.End(turnID)
-	log.Printf("[agent/codex] input session=%s content=%q", s.sessionKey, preview(content))
+	log.Printf("[agent/codex] input session=%s bytes=%d", s.sessionKey, len(content))
 
 	var lastErr error
 	rethreaded := false

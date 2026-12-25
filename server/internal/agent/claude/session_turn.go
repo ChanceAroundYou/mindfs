@@ -26,7 +26,7 @@ func (s *session) SendMessage(ctx context.Context, content string) error {
 	// 新回合开始即清尾：判据 A 只认「本轮流出的正文」。带着上一轮的尾进新回合，
 	// 会让上一轮的收尾 result 在新回合开头被误认成边界（幽灵回合）。
 	s.turnText.reset()
-	log.Printf("[agent/claude] input session=%s content=%q", s.sessionKey, preview(content))
+	log.Printf("[agent/claude] input session=%s bytes=%d", s.sessionKey, len(content))
 
 	waiter := make(chan error, 1)
 	s.enqueueTurn(waiter)

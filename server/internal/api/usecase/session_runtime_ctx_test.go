@@ -417,6 +417,7 @@ func TestSDKResumeRestoresCallerOnce(t *testing.T) {
 			if !ok || token != tokenAfterCallerFlag(t, dev) || id.Agent != name || id.SessionKey != current.Key || id.Role != agentgw.RoleChat {
 				t.Fatal("SDK resume did not restore the server-issued caller")
 			}
+			svc.runtimePromptReceipt(current, manager, name)(true)
 			if svc.needsRuntimeTokenRefresh(current, manager, true, false, name) {
 				t.Fatal("live SDK caller refreshed twice")
 			}
