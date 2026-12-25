@@ -326,6 +326,27 @@ func TestLCProjectActionSubmitIntegration(t *testing.T) {
 			return RouterAgentResult{SessionKey: req.SessionKey, FinalText: "done"}, nil
 		}
 		fx := newLCActionFixture(t, script)
+		ctx := context.Background()
+		taskID := fx.tasks["task-a"]
+		initial, err := fx.store.ProjectCutover().ResolveTask(ctx, fx.rootID, taskID)
+		if err != nil {
+			t.Fatalf("resolve cutover ownership: %v", err)
+		}
+		if !initial.Recorded {
+			frozen, err := fx.store.ProjectCutover().Freeze(ctx, ProjectCutoverRequest{
+				RootID: fx.rootID, TaskID: taskID, Binding: initial.Binding,
+				ExpectedGeneration: initial.Generation,
+			})
+			if err != nil {
+				t.Fatalf("freeze task ownership: %v", err)
+			}
+			if _, err := fx.store.ProjectCutover().SwitchToProject(ctx, ProjectCutoverRequest{
+				RootID: fx.rootID, TaskID: taskID, Binding: frozen.Binding,
+				ExpectedGeneration: frozen.Generation,
+			}); err != nil {
+				t.Fatalf("switch task ownership to project: %v", err)
+			}
+		}
 		if err := lcRunActionTurn(t, fx, &ProjectActionTurnOptions{}); err != nil {
 			t.Fatalf("turn error: %v", err)
 		}
@@ -335,7 +356,6 @@ func TestLCProjectActionSubmitIntegration(t *testing.T) {
 		if replayErr != nil || replay.RunID != first.RunID {
 			t.Fatalf("replay reply=%+v err=%v, want run %q", replay, replayErr, first.RunID)
 		}
-		ctx := context.Background()
 		run, err := fx.store.RunflowByID(ctx, first.RunID)
 		if err != nil {
 			t.Fatalf("RunflowByID(%s): %v", first.RunID, err)

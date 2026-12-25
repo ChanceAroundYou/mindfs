@@ -25578,6 +25578,10 @@ groups:
       - server/internal/kanban/project_cutover_schema.go
       - server/internal/kanban/project_cutover_claims.go
       - server/internal/kanban/project_cutover_transitions.go
+      # G-WTQ：Project Router 8c 单任务执行入口认领协议——旧 ActivityService 与项目执行器
+      # 共用稳定效果 ID、证据与 Run 归属核对、重放原收据及未决不解封（只在本机单任务试点）。
+      - server/internal/kanban/project_cutover_execution.go
+      - server/internal/kanban/project_cutover_execution_route.go
     tests:
       # TestLCProjectCutoverRoute 验证冻结、重启、失去绑定及负责人变化后不回落旧方。
       - server/internal/kanban/project_cutover_route_test.go
@@ -25777,6 +25781,10 @@ groups:
       - server/internal/kanban/project_cutover_test.go
       - server/internal/kanban/project_cutover_quiescence_test.go
       - server/internal/kanban/project_cutover_barrier_test.go
+      # G-WTQ：Project Router 8c 单任务切换执行入口回归——错方/冻结不执行、只读与停止可用、
+      # 未决阻止切换、回退/重启重放、Run 归属/图摘要核对与隔离库屏障。
+      - server/internal/kanban/project_cutover_execution_fixture_test.go
+      - server/internal/kanban/project_cutover_execution_test.go
     anchors:
       - 'server/internal/kanban/project_router_prompt.md:Project Router'
       - 'server/internal/kanban/project_turn_lifecycle.go:func (rs *RouterService) checkQuietProjectTurns('
@@ -26183,6 +26191,16 @@ groups:
       - 'server/internal/kanban/project_cutover_transitions.go:func (c *ProjectCutoverStore) RollbackToLegacy('
       - 'server/internal/kanban/project_cutover_test.go:func TestLCProjectCutover(t *testing.T) {'
       - 'server/internal/kanban/project_cutover_barrier_test.go:func lcCutoverTestBarriers('
+      # G-WTQ：Project Router 8c 单任务执行入口认领协议锚点。
+      - 'server/internal/kanban/project_cutover_execution.go:func resolveTaskCutoverBinding('
+      - 'server/internal/kanban/project_cutover_execution.go:func claimCutoverExecution('
+      - 'server/internal/kanban/project_cutover_execution.go:func verifyCutoverClaimEvidence('
+      - 'server/internal/kanban/project_cutover_execution_route.go:func (s *ActivityService) applyRouteActionWithCutover('
+      - 'server/internal/kanban/project_cutover_execution_route.go:func routeActionBypassesCutoverClaim('
+      - 'server/internal/kanban/project_cutover_execution_route.go:func (s *ActivityService) precheckLegacyClaimedRun('
+      - 'server/internal/kanban/project_action_executor.go:resolveTaskCutoverBinding(ctx, e.store, action.RootID, action.TaskID)'
+      - 'server/internal/kanban/project_cutover_execution_test.go:func TestLCProjectCutoverExecution('
+      - 'server/internal/kanban/project_cutover_execution_fixture_test.go:func lcNewExecEnv('
   - id: G-WTR
     title: 会话执行所有权、完成提交与跨节点对账
     kind: feature

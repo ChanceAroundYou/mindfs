@@ -201,13 +201,7 @@ func (s *ActivityService) applyRouteAction(
 		}
 		return fmt.Errorf("action %q requires an originating user activity", action.Kind)
 	}
-	if RouterActionNeedsApproval(action) {
-		if err := s.requestRouterActionApproval(ctx, decision, task, action); err != nil {
-			return err
-		}
-		return nil
-	}
-	return s.applyRouteActionKind(ctx, decision, task, userAct, state, action)
+	return s.applyRouteActionWithCutover(ctx, decision, task, userAct, state, action)
 }
 
 // applyRouteRenameTask 把 Router 概括的首条留言写成任务名。

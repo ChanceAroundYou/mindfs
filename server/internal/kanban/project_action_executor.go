@@ -60,9 +60,94 @@ func (e *projectRunflowActionExecutor) Execute(ctx context.Context, action Proje
 	if revoked {
 		return ProjectActionExecutionReceipt{}, ErrProjectActionSubmitRevoked
 	}
+	cutover, bound, err := resolveTaskCutoverBinding(ctx, e.store, action.RootID, action.TaskID)
+	if err != nil {
+		return ProjectActionExecutionReceipt{}, fmt.Errorf("project action: %w", err)
+	}
+	if !bound {
+		return e.executeUnboundProjectAction(ctx, action, payload)
+	}
+	if strings.TrimSpace(action.ProjectID) != strings.TrimSpace(cutover.Binding.ProjectID) {
+		return ProjectActionExecutionReceipt{}, fmt.Errorf("%w: action project %q != task binding project %q",
+			ErrProjectCutoverTargetMismatch, action.ProjectID, cutover.Binding.ProjectID)
+	}
+	claim, effectID, err := claimCutoverExecution(ctx, e.store, cutover,
+		ProjectCutoverSideProject, action.DecisionID, action.ActionSeq)
+	if err != nil {
+		return ProjectActionExecutionReceipt{}, fmt.Errorf("project action: %w", err)
+	}
+	if claim.Replayed {
+		return replayProjectActionCutover(ctx, e.store, claim, effectID, action)
+	}
+	if err := e.precheckClaimedProjectRun(ctx, action); err != nil {
+		return ProjectActionExecutionReceipt{}, settleCutoverUnknownWithError(
+			ctx, e.store, cutover, effectID, ProjectCutoverSideProject, err)
+	}
+	run, err := e.startProjectActionRun(ctx, action, payload)
+	if err != nil {
+		return ProjectActionExecutionReceipt{}, settleCutoverUnknownWithError(
+			ctx, e.store, cutover, effectID, ProjectCutoverSideProject, err)
+	}
+	if run.TaskID != action.TaskID || strings.TrimSpace(run.GraphHash) == "" ||
+		run.GraphHash != action.GraphDigest || WorkflowGraphHash(run.Graph) != run.GraphHash {
+		err := fmt.Errorf("%w: run %s task=%s graph digest %q, want task=%s digest=%q",
+			ErrProjectCutoverEvidenceMissing, run.ID, run.TaskID, run.GraphHash,
+			action.TaskID, action.GraphDigest)
+		return ProjectActionExecutionReceipt{}, settleCutoverUnknownWithError(
+			ctx, e.store, cutover, effectID, ProjectCutoverSideProject, err)
+	}
+	ev := projectCutoverExecutionEvidence{
+		Version: cutoverExecutionEvidenceVersion, EffectID: effectID,
+		Side: string(ProjectCutoverSideProject), Entrypoint: cutoverExecutionEntryProject,
+		DecisionID: action.DecisionID, ActionSeq: action.ActionSeq,
+		Kind: string(RouterActionRunWorkflow), ActionID: action.ActionID,
+		TaskID: action.TaskID, RunID: run.ID, GraphDigest: run.GraphHash,
+	}
+	raw, err := marshalCutoverExecutionEvidence(ev)
+	if err != nil {
+		return ProjectActionExecutionReceipt{}, settleCutoverUnknownWithError(
+			ctx, e.store, cutover, effectID, ProjectCutoverSideProject, err)
+	}
+	if err := settleCutoverExecution(ctx, e.store, cutover, effectID, ProjectCutoverSideProject,
+		ProjectCutoverOutcomeResolved, raw, run.ID); err != nil {
+		return ProjectActionExecutionReceipt{}, fmt.Errorf("project action: record resolved effect: %w", err)
+	}
+	return ProjectActionExecutionReceipt{
+		Status: ProjectActionExecutionStarted, RunID: run.ID, EvidenceJSON: raw,
+	}, nil
+}
+
+func (e *projectRunflowActionExecutor) executeUnboundProjectAction(
+	ctx context.Context,
+	action ProjectAction,
+	payload projectActionDecisionPayload,
+) (ProjectActionExecutionReceipt, error) {
+	run, err := e.startProjectActionRun(ctx, action, payload)
+	if err != nil {
+		return ProjectActionExecutionReceipt{}, err
+	}
+	evidence, err := json.Marshal(struct {
+		ActionID    string `json:"action_id"`
+		TaskID      string `json:"task_id"`
+		RunID       string `json:"run_id"`
+		GraphDigest string `json:"graph_digest"`
+	}{action.ActionID, run.TaskID, run.ID, action.GraphDigest})
+	if err != nil {
+		return ProjectActionExecutionReceipt{}, fmt.Errorf("project action: encode evidence: %w", err)
+	}
+	return ProjectActionExecutionReceipt{
+		Status: ProjectActionExecutionStarted, RunID: run.ID, EvidenceJSON: string(evidence),
+	}, nil
+}
+
+func (e *projectRunflowActionExecutor) startProjectActionRun(
+	ctx context.Context,
+	action ProjectAction,
+	payload projectActionDecisionPayload,
+) (*Runflow, error) {
 	activity, err := e.svc.ActivityServiceForRoot(action.RootID)
 	if err != nil {
-		return ProjectActionExecutionReceipt{}, fmt.Errorf("project action: activity service: %w", err)
+		return nil, fmt.Errorf("project action: activity service: %w", err)
 	}
 	decision := &RouterDecision{ID: action.ActionID, TaskID: action.TaskID}
 	launch := RouterAction{Kind: RouterActionRunWorkflow, Seq: 0, SessionMode: payload.SessionMode}
@@ -77,24 +162,60 @@ func (e *projectRunflowActionExecutor) Execute(ctx context.Context, action Proje
 		return activity.beginRunflowVersionStructured(ctx, freshTask, payload.WorkflowVersion, "",
 			payload.SessionMode, runID)
 	}); err != nil {
-		return ProjectActionExecutionReceipt{}, fmt.Errorf("project action: start runflow: %w", err)
+		return nil, fmt.Errorf("project action: start runflow: %w", err)
 	}
 	runID := routeLaunchRunID(action.ActionID, 0)
 	run, err := e.store.RunflowByID(ctx, runID)
 	if err != nil {
-		return ProjectActionExecutionReceipt{}, fmt.Errorf("project action: confirm started run %s: %w", runID, err)
+		return nil, fmt.Errorf("project action: confirm started run %s: %w", runID, err)
 	}
-	evidence, err := json.Marshal(struct {
-		ActionID    string `json:"action_id"`
-		TaskID      string `json:"task_id"`
-		RunID       string `json:"run_id"`
-		GraphDigest string `json:"graph_digest"`
-	}{action.ActionID, run.TaskID, run.ID, action.GraphDigest})
+	return run, nil
+}
+
+func (e *projectRunflowActionExecutor) precheckClaimedProjectRun(ctx context.Context, action ProjectAction) error {
+	runID := routeLaunchRunID(action.ActionID, 0)
+	if runID == "" {
+		return nil
+	}
+	run, err := e.store.RunflowByID(ctx, runID)
+	if errors.Is(err, ErrRunflowNotFound) {
+		return nil
+	}
 	if err != nil {
-		return ProjectActionExecutionReceipt{}, fmt.Errorf("project action: encode evidence: %w", err)
+		return fmt.Errorf("project cutover: precheck project run %s: %w", runID, err)
+	}
+	if run.TaskID != action.TaskID {
+		return fmt.Errorf("%w: pre-existing run %s belongs to task %s, want %s",
+			ErrProjectCutoverEvidenceMissing, run.ID, run.TaskID, action.TaskID)
+	}
+	if strings.TrimSpace(run.GraphHash) == "" || run.GraphHash != action.GraphDigest ||
+		WorkflowGraphHash(run.Graph) != run.GraphHash {
+		return fmt.Errorf("%w: pre-existing run %s graph digest %q != expected %q",
+			ErrProjectCutoverEvidenceMissing, run.ID, run.GraphHash, action.GraphDigest)
+	}
+	return fmt.Errorf("%w: run %s already exists before claimed project launch",
+		ErrProjectCutoverEvidenceMissing, run.ID)
+}
+
+func replayProjectActionCutover(
+	ctx context.Context,
+	store *TaskStore,
+	claim ProjectCutoverClaim,
+	effectID string,
+	action ProjectAction,
+) (ProjectActionExecutionReceipt, error) {
+	identity := cutoverExecutionIdentity{
+		EffectID: effectID, Side: ProjectCutoverSideProject, Entrypoint: cutoverExecutionEntryProject,
+		DecisionID: action.DecisionID, ActionSeq: action.ActionSeq,
+		Kind: string(RouterActionRunWorkflow), ActionID: action.ActionID,
+		TaskID: action.TaskID, ExpectedGraphDigest: action.GraphDigest, RequireRun: true,
+	}
+	_, run, err := verifyCutoverClaimEvidence(ctx, store, claim, identity)
+	if err != nil {
+		return ProjectActionExecutionReceipt{}, fmt.Errorf("project action: %w", err)
 	}
 	return ProjectActionExecutionReceipt{
-		Status: ProjectActionExecutionStarted, RunID: run.ID, EvidenceJSON: string(evidence),
+		Status: ProjectActionExecutionStarted, RunID: run.ID, EvidenceJSON: claim.EvidenceJSON,
 	}, nil
 }
 
