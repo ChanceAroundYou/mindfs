@@ -130,6 +130,10 @@ func (h *HTTPHandler) serveLocalAgentTaskDetail(
 		writeJSONStatus(w, http.StatusNotFound, map[string]any{"error": "task not found"})
 		return
 	}
+	if isLocal {
+		writeJSONStatus(w, http.StatusOK, h.withTaskWake(r, detail))
+		return
+	}
 	writeJSONStatus(w, http.StatusOK, detail)
 }
 

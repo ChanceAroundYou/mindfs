@@ -147,6 +147,7 @@ func (h *HTTPHandler) handleKanbanTaskCreate(w http.ResponseWriter, r *http.Requ
 		}
 	}
 	create := kanban.CreateTaskInput{
+		Wake:               taskWakeTarget(r, req.RootID),
 		RootID:             req.RootID,
 		Input:              req.Input,
 		Name:               req.Name,
@@ -168,7 +169,7 @@ func (h *HTTPHandler) handleKanbanTaskCreate(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	h.broadcastTaskUpdated(req.RootID, detail)
-	respondJSON(w, http.StatusOK, detail)
+	respondJSON(w, http.StatusOK, h.withTaskWake(r, detail))
 }
 
 func (h *HTTPHandler) handleKanbanTaskRunNow(w http.ResponseWriter, r *http.Request) {

@@ -284,6 +284,7 @@ func (s *Service) lockRunflowSession(runID string) func() {
 }
 
 type CreateTaskInput struct {
+	Wake   TaskWakeTarget `json:"-"` // 只由受管通道设置，不能由请求正文指定。
 	RootID string
 	Input  string // 首轮用户输入（同时落成第一条 user_message）
 	Name   string // 可选：任务名；缺省时前端用默认名回退

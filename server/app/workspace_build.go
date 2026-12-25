@@ -279,6 +279,7 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 	// Service 都靠它拿到 node/session 身份与 agent pool 的托管 env。
 	_, nodeName := m.NodeIdentity()
 	m.applyRuntimeContext(services, userID, nodeName, m.localLoopbackBase())
+	services.StartTaskWakes(m.ctx)
 
 	log.Printf("[workspace] 已就绪 user=%s primary=%v projects=%s meta=%s",
 		userID, primary, filepath.Dir(registryPath), metaRoot)

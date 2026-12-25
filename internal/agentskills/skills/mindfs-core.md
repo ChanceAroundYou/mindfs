@@ -20,6 +20,12 @@ Claude、Codex、ACP 或 DSH 的受管会话收到直接使用 CLI 的运行时�
 
 经核验的本机通道可在写操作首次执行时传 `--request-id <稳定请求号>`。响应中断时保留请求号，先核对任务和 Run。收到 `request_already_recorded`、`request_id_conflict` 或 `request_outcome_unknown` 时不要换号重发。启用限定文件的 Worker 只使用宿主提供的 `worker_read` 与 `worker_write`，不调用 CLI。
 
+## 派发后怎样等任务
+
+同节点、同项目的受管普通会话通过 CLI 建任务时，查看 `task create` 或原会话 `task get <完整 ID> --json` 的顶层 `wake_subscription`。返回 `waiting` 表示已持久登记，`pending` 表示有待投事件，`claimed` 表示正在投递或核对回执。核对任务、Run 和执行身份后可结束回合，服务会合并变化、待会话空闲再唤醒。缺字段或 `retrying` 时不得承诺自动接续，先核对服务版本和原请求。不要启动脱离受管会话的后台 CLI。
+
+收到 `[MINDFS_TASK_EVENT]` 后按任务和当前 Run 对账。任务完成后验收，疑似停滞先看执行证据，提问和审批交有权者。通知不增加权限。暂停、取消、归档后不依赖原订阅。远程派发、旧任务和外部计算须另行确认监管方式。
+
 ## Worker 如何找到负责人和通信入口
 
 - Worker 只属于当前 Task。负责人是**逻辑身份**，不是会话编号：MINDFS_RUNTIME 会按当前身份给出

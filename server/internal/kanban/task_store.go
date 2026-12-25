@@ -43,6 +43,15 @@ type ListTasksOptions struct {
 }
 
 func (s *TaskStore) CreateTask(ctx context.Context, task Task, event TaskEvent) (Task, error) {
+	return s.createTask(ctx, task, TaskWakeTarget{}, event)
+}
+
+func (s *TaskStore) createTask(ctx context.Context, task Task, target TaskWakeTarget, event TaskEvent) (Task, error) {
+	if target.valid() {
+		if err := s.ProjectWait().ensure(); err != nil {
+			return Task{}, err
+		}
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Task{}, err
@@ -62,6 +71,11 @@ func (s *TaskStore) CreateTask(ctx context.Context, task Task, event TaskEvent) 
 	}
 	if err := insertTaskEvent(ctx, tx, event); err != nil {
 		return Task{}, err
+	}
+	if target.valid() {
+		if err := s.ProjectWait().registerTaskWake(ctx, tx, task.RootID, task.ID, target, "", task.CreatedAt); err != nil {
+			return Task{}, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return Task{}, err

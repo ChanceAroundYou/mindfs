@@ -91,6 +91,8 @@ CREATE TABLE IF NOT EXISTS project_wait_wakeups (
   completed_at TEXT NOT NULL DEFAULT '',
   UNIQUE (wait_id, source_kind, source_id, change_version)
 );
+CREATE INDEX IF NOT EXISTS idx_project_wait_owner_task
+  ON project_waits(root_id, owner_ref, task_id, session_key);
 CREATE INDEX IF NOT EXISTS idx_project_wait_conditions_wait
   ON project_wait_conditions(wait_id, position, condition_id);
 CREATE INDEX IF NOT EXISTS idx_project_wait_wakeups_pending
