@@ -25856,8 +25856,8 @@ groups:
       - 'server/internal/kanban/project_intervention_stop_test.go:func TestLCDirectInterventionStopControlPath(t *testing.T) {'
       - 'server/internal/api/direct_intervention_test.go:func TestLCDirectIntervention(t *testing.T) {'
       # G-WTQ：Project Router 3c 停止范围、撤权与终态/迟到回复隔离锚点。
-      - 'server/app/workspace_build.go:services.Kanban.WorkerRevoker = pool'
-      - 'server/app/workspace.go:services.Kanban.WorkerRevoker = pool'
+      - 'server/app/workspace_build.go:svc.WorkerRevoker = pool'
+      - 'server/app/workspace.go:services.Kanban = newWorkspaceKanban(services)'
       - 'server/internal/agent/terminal_worker_pool_test.go:func TestLCTerminalWorkerPool('
       - 'server/internal/kanban/stop_scope_more_test.go:func TestLCStopScopeReplayAndOwnership('
       - 'server/internal/kanban/stop_scope_execution.go:func settledStopScopeResult('

@@ -164,10 +164,7 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 	// 看板与定时任务必须每账户一个实例：它们按「本账户的项目」调度，
 	// 并在执行时用本账户的 session manager 跑（scheduled/tasks.go 用 registry.GetSessionManager）。
 	// 共享实例会让同一个任务被两边各跑一次。
-	services.Kanban = kanban.NewService(services)
-	if pool := services.GetAgentPool(); pool != nil {
-		services.Kanban.WorkerRevoker = pool
-	}
+	services.Kanban = newWorkspaceKanban(services)
 	// Router 的无损会话维护与改目录都走 usecase.Service；AppContext 只提供 Registry。
 	repointer := &usecase.Service{Registry: services}
 	services.Kanban.SetSessionMaintainer(repointer)
@@ -286,4 +283,13 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 	log.Printf("[workspace] 已就绪 user=%s primary=%v projects=%s meta=%s",
 		userID, primary, filepath.Dir(registryPath), metaRoot)
 	return services, nil
+}
+
+// 每个账户独立建看板，撤权始终走实际承载会话的执行池，包括后来加入的项目。
+func newWorkspaceKanban(services *api.AppContext) *kanban.Service {
+	svc := kanban.NewService(services)
+	if pool := services.GetAgentPool(); pool != nil {
+		svc.WorkerRevoker = pool
+	}
+	return svc
 }
