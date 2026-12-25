@@ -34,7 +34,8 @@ func projectDialogScopeKey(projectID, contextKey string) string {
 // BuildProjectDialogPromptEnvelope 把当前项目主对话消息构造成结构化回合封套。
 // 当前消息的原文作为当前用户输入；其他来源/时间线的既有消息作为来源背景，
 // 保留各自来源与顺序。当前消息若不是用户输入（例如来源背景），同样只作背景，
-// 不冒充当前用户指令。
+// 不冒充当前用户指令。prior 由调用方决定范围：正常续谈是游标之后的增量加仍未
+// 答复的跨时间线原文，游标不可信时是完整历史（见 projectDialogPriorMessages）。
 func BuildProjectDialogPromptEnvelope(msg ProjectDialogMessage, context ProjectContext, prior []ProjectDialogMessage, opts ProjectDialogPromptOptions) RouterPromptEnvelope {
 	kind := RouterPromptKindUser
 	if msg.Origin == ProjectDialogOriginEvent {
@@ -124,7 +125,7 @@ func (s *Service) ProjectDialogTurnPrompt(ctx context.Context, msg ProjectDialog
 	if err != nil {
 		return RouterPromptEnvelope{}, "", err
 	}
-	messages, err := s.ProjectDialogMessages(ctx, msg.RootID, msg.ProjectID, contextKey)
+	prior, err := s.projectDialogPriorMessages(ctx, store, msg, contextKey)
 	if err != nil {
 		return RouterPromptEnvelope{}, "", err
 	}
@@ -141,7 +142,7 @@ func (s *Service) ProjectDialogTurnPrompt(ctx context.Context, msg ProjectDialog
 		reopened = rec == nil || rec.Status != RouterSessionActive || rec.PromptHash != projectRouterPromptHash()
 	}
 	opts := ProjectDialogPromptOptions{FirstTurn: !opened, IncludeOpening: !opened, Reopened: reopened, IncludeTechInfo: !opened || reopened}
-	env := BuildProjectDialogPromptEnvelope(msg, context, messages, opts)
+	env := BuildProjectDialogPromptEnvelope(msg, context, prior.Messages, opts)
 	return env, RenderRouterPromptEnvelope(env), nil
 }
 
