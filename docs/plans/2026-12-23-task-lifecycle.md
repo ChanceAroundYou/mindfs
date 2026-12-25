@@ -338,6 +338,24 @@
 
 #277 `task_ec34b57463fd89cf` 的创建图与原图一致，启动决定 `rdec_21359b0ed7c796ea` 执行一次。Run `run-b956db1fe18e1a93`，执行会话 `1798208292-5f311e3a7660`。Task Router 和 Claude Worker 均为 Sonnet，待交付验收。
 
+### 第十一批验收与第十二批 · 集中验证单任务接管（12 月 25 日）
+
+#270 `bf60793d`、#273 `9840992a`、#274 `92edd536`、#275 `7b7e18bd`、#277 `17dabe1e` 已合入 main，回读同一 Run 成功归档。#275 原 Run 已成功，Router 只写摘要，主控复验后完成卡片。压缩包按提交文件逐一回读，保留于 `.worktree/dispatch-1225-23/<编号>-<提交>.tar.gz`，已核验的五棵树快进复用。#276 原 Run 继续，自动接续全链路仍待验收。
+
+联调时在原有测试之外复现了连续读文件、静默心跳、已输出后再停滞、旧 Run 检查点、真实观察摘要编码与事件升级字段丢失问题。修复 `07cc34a1`。主线在 `dd4f89b4` 增加 ResolveTask/ResolveMain，覆盖未绑定、冻结、重启、换代和绑定消失。主控在隔离环境用 -race 复跑 TestLCProject、TestLCTaskWake、TestLCStopScope、TestLCWaitSet、TestLCRouter228HTTPMessages 和真实工作区装配相关用例，另复跑 TestLCProjectCutover 与事件、唤醒组合。仅证明各入口及上述组合，未启用线上试点。
+
+**调整。** 方向仍是一个项目一位负责人。上批按组件交付，主对话真实启动缺授权来源，事件与动作入口没有共用切换记录。先停止扩充外围功能，按 8b 用同一任务验证旧派发、冻结、核实在途、唯一项目方执行、结果通知、回退。只读授权与动作许可分开。主线负责最终串接与隔离演练，任一来源未核实就保留旧调度，不能把测试注入当实用。部署、真实授权和接管另验。
+
+本批统一基线 `dd4f89b4`。沿用主仓下 `.worktree/router-<树键>-1225`，分支 `feat/router-<树键>-1225`。原图 `.worktree/dispatch-1225-23/<键>.json`，本机版本 `mindfs-router-<键>-1225:draft-r1`。独立写区与隔离验收见各任务的固定图。
+
+| 键 | 树键与 Claude 档位 | 交付 | 图 SHA-256 |
+|---|---|---|---|
+| p8gate | p3consume · sonnet | 新旧调度共用执行认领与结算 | `d894c64001c67339e7ff5eacd4105d639ce02e9deaebc9ff470385a6dc6bc9a0` |
+| p4route | p2delta · sonnet | 按当前调度归属投递任务事件 | `ffdb104c5c07acc37e422660c7be702c4b0f6b38c10a2c27c245b47720c3e7ed` |
+| p2grant | p2dispatch · sonnet | 服务启动按已有授权恢复项目主对话 | `f41d84ac45a209facf2531aa3de08eb8606278addeaae920740fcd8106759db6` |
+| p3enable | p3wire · sonnet | 项目主对话按已有授权暴露单动作工具 | `a1b7a4d8dc7646920e0af709d60ec5ceb804bcd3a7ddca545bc3ea7ea35c7845` |
+| p4live | p4stall · haiku | 运行中工具的真实观测与停滞豁免 | `dbdbd3d0c1fbee79f0ae38c1ba127528f159c54f97788de24d2821a53c7549d5` |
+
 ## 工程拆分与接口
 
 每个编号是可独立派发的交付单元。先写下列同名 `TestLC` 前缀用例（Web 用 Vitest），复现失败路径后接入最小实现，再跑相关包与同一故障输入。后一个单元消费前一个已通过的契约，不凭模拟接口宣布集成完成。新表、方法名均为建议；同义能力优先扩展，禁止另建任务状态机。旧附录仅供回放，不继承其授权、并发限制或执行顺序。
