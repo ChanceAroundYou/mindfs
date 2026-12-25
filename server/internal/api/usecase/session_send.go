@@ -72,14 +72,8 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 			}
 		}
 	}
-	// 本轮用户消息**在回合开始前**落盘：广播出去的 seq 因此是「已落库的真值」而不是预测。
-	// 晚落盘会留下一个窗口期——客户端已按 seq 认定该行持久化，而窗口 maxSeq 与读接口还
-	// 看不到它，前端 overlay 会在任意一次重锚定/翻页时把这行丢掉（2026-09-28 实测：
-	// agent 执行中自己的消息从列表消失，点同步也刷不回来，回合结束才自愈）。
-	// 从这一刻起这个会话的持久化归实时路径（"谁驱动，谁落盘"），导入器不再常规增量
-	// 同步——判据是推导的，见 session.SessionIsLiveOwned。
-	// 用户自己发起的新回合让「溢出压缩后重发」失效：旧内容已经不该再发一次。
-	// 压缩回合（hygieneCompact）与重发回合本身不算用户发起，必须保留待办。
+	// 用户消息必须在回合开始前落盘，广播 seq 才是已落库的真值。
+	// 新用户回合使溢出重发失效；压缩与重发回合保留待办。
 	s.maybeDropOverflowResumeForUserTurn(in)
 	// Read the previous exchange before persisting the new user row.
 	justCompacted := sessionJustCompacted(turnCtx, manager, current)
