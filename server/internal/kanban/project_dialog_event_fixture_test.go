@@ -143,11 +143,18 @@ func lcEventPending(t *testing.T, svc *Service, root, projectID string) []Router
 	return pending
 }
 
-func lcStartServe(t *testing.T, svc *Service, rs *RouterService, binding ProjectContext) (context.CancelFunc, chan error) {
-	t.Helper()
+// 预期立即失败的消费者可能在测试观察到 dialogWake 前就已经注销。
+// 这些场景直接等待 done，只有需要继续投递的场景才等常驻消费者就绪。
+func lcLaunchServe(rs *RouterService, binding ProjectContext) (context.CancelFunc, chan error) {
 	life, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- rs.ServeProjectDialog(life, binding) }()
+	return cancel, done
+}
+
+func lcStartServe(t *testing.T, svc *Service, rs *RouterService, binding ProjectContext) (context.CancelFunc, chan error) {
+	t.Helper()
+	cancel, done := lcLaunchServe(rs, binding)
 	waitForCondition(t, func() bool {
 		svc.mu.Lock()
 		defer svc.mu.Unlock()

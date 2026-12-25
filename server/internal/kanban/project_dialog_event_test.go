@@ -166,10 +166,10 @@ func TestLCProjectTaskEvent(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.agent.set(func(a *lcTaskEventAgent) { a.fail = errors.New("model connection lost") })
-		cancel, done := lcStartServe(t, f.svc, f.rs, binding)
+		cancel, done := lcLaunchServe(f.rs, binding)
 		select {
 		case err := <-done:
-			if !strings.Contains(err.Error(), "model connection lost") {
+			if err == nil || !strings.Contains(err.Error(), "model connection lost") {
 				t.Fatalf("dispatcher failure = %v", err)
 			}
 		case <-time.After(4 * time.Second):
@@ -216,7 +216,7 @@ func TestLCProjectTaskEvent(t *testing.T) {
 				})
 			}
 		})
-		cancel, done := lcStartServe(t, f.svc, f.rs, binding)
+		cancel, done := lcLaunchServe(f.rs, binding)
 		select {
 		case err := <-done:
 			if !errors.Is(err, ErrProjectInboxTargetMismatch) {
@@ -289,7 +289,7 @@ func TestLCProjectTaskEvent(t *testing.T) {
 				})
 			}
 		})
-		cancel, done := lcStartServe(t, f.svc, f.rs, binding)
+		cancel, done := lcLaunchServe(f.rs, binding)
 		select {
 		case err := <-done:
 			if !errors.Is(err, ErrProjectInboxRevoked) {
