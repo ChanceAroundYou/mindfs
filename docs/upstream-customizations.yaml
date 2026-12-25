@@ -25416,6 +25416,11 @@ groups:
       # G-WTQ：Project Router 3b/4b 独立单动作提交——长回合内立即取得执行回执，
       # 复用责任账本与按动作认领，必填检查回调在副作用前复核，recorded 不等于启动。
       - server/internal/kanban/project_action_submit.go
+      # G-WTQ：Project Router 9 项目回合单动作工具——权威决策/冻结图摘要、真实工具入口
+      # 与生产 Runflow 执行适配器；记录后立即提交，未知回执只查证重放不重启动。
+      - server/internal/kanban/project_action_decision.go
+      - server/internal/kanban/project_action_turn.go
+      - server/internal/kanban/project_action_executor.go
       # 工作树收尾不把登记消失当作产物已归档。未知文件保留原件，交主控核验。
       - server/internal/gitview/worktree_cleanup.go
       # G-WTQ：Project Router 2a 项目唯一负责人、多对话上下文隔离与回合授权绑定。
@@ -25668,6 +25673,10 @@ groups:
       # recorded 与未知证据、#265 丢回执回放及同号异图拒绝回归。
       - server/internal/kanban/project_action_submit_test.go
       - server/internal/kanban/project_action_submit_fixture_test.go
+      # G-WTQ：Project Router 9 项目回合单动作真实工具入口回归——阻塞回合立即启动并返回
+      # Run ID、重放只查回原 Run、同号异图拒绝、撤销/依赖/旧绑定/未知回执及并发独立动作。
+      - server/internal/kanban/project_action_turn_fixture_test.go
+      - server/internal/kanban/project_action_turn_test.go
       - server/internal/gitview/worktree_remove_test.go
       - web/tests/worktree-finish.test.mjs
       # G-WTQ：Project Router 2a 项目负责人、多上下文隔离、授权版本、同号重绑后旧回调和迟到清理回归。
@@ -26101,6 +26110,14 @@ groups:
       - 'server/internal/api/usecase/session_turn_registry.go:func HandoffAdvanceBinding('
       - 'server/internal/api/usecase/session_turn_registry.go:func HandoffCheckBindingAction('
       - 'server/internal/api/usecase/handoff_round_trip_test.go:func TestLCHandoffRoundTrip('
+      # G-WTQ：Project Router 9 单动作工具入口、权威决策与生产执行适配器锚点。
+      - 'server/internal/kanban/project_action_turn.go:func executeProjectActionTool('
+      - 'server/internal/kanban/project_action_turn.go:func prepareProjectActionLocked('
+      - 'server/internal/kanban/project_action_turn.go:func newProjectActionSubmitGateWithExecutor('
+      - 'server/internal/kanban/project_action_decision.go:func loadProjectActionDecision('
+      - 'server/internal/kanban/project_action_executor.go:func (e *projectRunflowActionExecutor) Execute('
+      - 'server/internal/kanban/project_action_executor.go:func (e *projectRunflowActionExecutor) Lookup('
+      - 'server/internal/kanban/project_action_turn_test.go:func TestLCProjectActionSubmitIntegration('
   - id: G-WTR
     title: 会话执行所有权、完成提交与跨节点对账
     kind: feature

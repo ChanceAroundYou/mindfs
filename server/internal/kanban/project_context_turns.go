@@ -25,21 +25,22 @@ var (
 )
 
 type ProjectContextRunInput struct {
-	RootID     string
-	Ref        projectref.ProjectRef
-	ContextKey string
-	OwnerID    string
-	TaskID     string
-	TurnID     string
-	Prompt     string
-	PromptHash string
-	Tools      []RouterToolSpec
-	ToolPolicy RouterToolPolicy
-	Timeout    time.Duration // 仅调用方明确设置的截止时长，零值无回合时限。
-	dialog     *ProjectDialogMessage
-	Agent      string
-	Model      string
-	Effort     string
+	RootID        string
+	Ref           projectref.ProjectRef
+	ContextKey    string
+	OwnerID       string
+	TaskID        string
+	TurnID        string
+	Prompt        string
+	PromptHash    string
+	Tools         []RouterToolSpec
+	ProjectAction *ProjectActionTurnOptions
+	ToolPolicy    RouterToolPolicy
+	Timeout       time.Duration // 仅调用方明确设置的截止时长，零值无回合时限。
+	dialog        *ProjectDialogMessage
+	Agent         string
+	Model         string
+	Effort        string
 }
 
 type ProjectContextRunResult struct {
@@ -66,6 +67,7 @@ type ProjectContextTurn struct {
 	TurnID        string
 	Ref           projectref.ProjectRef
 	mu            sync.RWMutex
+	actionMu      sync.Mutex
 	authVersion   int64
 	gateHeld      bool
 	holder        *RouterService
@@ -204,6 +206,11 @@ func (rs *RouterService) RunProjectContextTurn(ctx context.Context, in ProjectCo
 	if in.dialog != nil {
 		opening, err = rs.prepareProjectDialogTurn(ctx, turn, c, &in)
 		if err != nil {
+			return ProjectContextRunResult{}, err
+		}
+	}
+	if in.ProjectAction != nil {
+		if err := attachProjectActionTool(&in, turn); err != nil {
 			return ProjectContextRunResult{}, err
 		}
 	}
