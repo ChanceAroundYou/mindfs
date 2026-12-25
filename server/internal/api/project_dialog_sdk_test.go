@@ -98,6 +98,17 @@ func TestLCProjectSDKDialog(t *testing.T) {
 		if err != nil {
 			t.Fatalf("turn %d: %v", i, err)
 		}
+		// 即使调用方丢失模型返回值，原请求重传也只能读回该条答复。
+		replay, queued, err := svc.PostProjectDialogMessage(t.Context(), kanban.ProjectDialogMessageInput{
+			RootID: root.ID, Ref: ref, Body: body, Origin: kanban.ProjectDialogOriginUser, Source: "test", ClientMessageID: body,
+		})
+		if err != nil || queued || replay.ID != msg.ID {
+			t.Fatalf("replay turn %d: queued=%t err=%v", i, queued, err)
+		}
+		answer, err := svc.ProjectDialogResult(t.Context(), result.Context, replay.ID)
+		if err != nil || answer.State != kanban.ProjectInboxProcessed || answer.ReplyID != "answer:"+msg.ID || answer.Body != result.Result.FinalText {
+			t.Fatalf("read back turn %d: state=%s reply=%s err=%v", i, answer.State, answer.ReplyID, err)
+		}
 		rec, meta := result.Session, result.Result.Meta
 		if rec == nil || rec.LastError != "" || rec.TurnID != "dialog:"+msg.ID || rec.PromptHash == "" || meta.PromptHash != rec.PromptHash || rec.TaskID != "" {
 			t.Fatalf("turn %d: %+v meta=%+v", i, rec, meta)

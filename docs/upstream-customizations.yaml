@@ -25935,6 +25935,8 @@ groups:
       - 'server/internal/kanban/project_dialog_result.go:func (s *Service) ProjectDialogResult('
       - 'server/internal/kanban/project_dialog_result_test.go:func TestLCProjectDialogResult('
       - 'server/internal/kanban/project_dialog_result_binding_test.go:func TestLCProjectDialogResultBinding('
+      - 'server/internal/api/project_dialog_sdk_test.go:svc.ProjectDialogResult(t.Context(), result.Context, replay.ID)'
+      - 'server/internal/kanban/project_dialog_dispatch_test.go:svc.ProjectDialogResult(ctx, binding, unknown.ID)'
       - 'server/internal/kanban/router_reply_ledger.go:func insertRouterPendingInput('
       - 'server/internal/kanban/router_2b_prompt_test.go:func TestLCRouter228PromptEnvelope('
       - 'server/internal/kanban/router_2b_reply_test.go:func TestLCRouter228Replay('

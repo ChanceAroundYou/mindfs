@@ -82,9 +82,14 @@ func TestLCProjectDialogDispatch(t *testing.T) {
 		t.Fatal("replay queued")
 	}
 	r := f.getReceipt(t, ctx, a.ID)
-	reply, found, err := routerReplyLedgerForDB(store.db).FindReply(ctx, f.root, projectDialogScopeKey(a.ProjectID, a.ContextKey), r.ProcessEvidence)
-	if err != nil || !found || reply.MessageID != a.ID || reply.Body != "reply:"+a.ContextKey {
+	reply, err := svc.ProjectDialogResult(ctx, binding, replay.ID)
+	if err != nil || reply.State != ProjectInboxProcessed || reply.ReplyID != r.ProcessEvidence ||
+		reply.MessageID != a.ID || reply.Body != "reply:"+a.ContextKey {
 		t.Fatalf("replay evidence=%+v err=%v", reply, err)
+	}
+	uncertain, err := svc.ProjectDialogResult(ctx, binding, unknown.ID)
+	if err != nil || uncertain.State != ProjectInboxConsumed || uncertain.Body != "" || uncertain.ReplyID != "" {
+		t.Fatalf("unconfirmed answer=%+v err=%v", uncertain, err)
 	}
 	next := f.post(t, lcDeltaUser("唤醒", "d", "rd", "main"))
 	expect(next)
