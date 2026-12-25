@@ -25369,6 +25369,7 @@ groups:
       - server/internal/api/project_context_adapter.go
       - server/internal/api/project_context_bindings.go
       - server/internal/api/project_context_runtime.go
+      - server/internal/api/project_dialog_read_turn_test.go
       - server/internal/api/router_runtime.go
       # G-WTQ：Project Router 2b 项目消息与答复——原文/附件/来源保真、项目主对话
       # 不造空 Task、结构化提示词拆分、业务开场与技术重建分离、回复标识账本。
@@ -25377,6 +25378,8 @@ groups:
       - server/internal/kanban/router_tools.go
       - server/internal/kanban/project_dialog.go
       - server/internal/kanban/project_dialog_prompt.go
+      - server/internal/kanban/project_dialog_read.go
+      - server/internal/kanban/project_dialog_read_turn_test.go
       - server/internal/kanban/router_reply_ledger.go
       - server/internal/kanban/router_reply_prompt.go
       - server/internal/kanban/router_reply_prompt_parse.go
@@ -25735,6 +25738,7 @@ groups:
       - 'server/internal/kanban/project_context_turns.go:func (rs *RouterService) CommitProjectContextAction('
       - 'server/internal/api/project_context_bindings.go:func (b *routerToolBindings) BeginTurn('
       - 'server/internal/api/project_context_runtime.go:func (s *AppContext) runProjectContextRouterTurn('
+      - 'server/internal/api/project_dialog_read_turn_test.go:func TestLCDialogReadTurnAPIBinding('
       - 'server/internal/api/project_context_adapter.go:type ProjectOwnerIndexAdapter struct {'
       - 'server/internal/kanban/project_context_isolation_test.go:func TestLCContextIsolation('
       - 'server/internal/api/project_context_isolation_test.go:func TestLCContextIsolation('
@@ -25744,6 +25748,11 @@ groups:
       - 'server/internal/kanban/project_dialog.go:func (s *Service) ProjectDialogMessages('
       - 'server/internal/kanban/project_dialog_prompt.go:func (s *Service) ProjectDialogTurnPrompt('
       - 'server/internal/kanban/project_dialog_prompt.go:func (s *Service) RunProjectDialogTurn('
+      - 'server/internal/kanban/project_dialog_read.go:func (s *Service) SetProjectDialogReadGrant('
+      - 'server/internal/kanban/project_dialog_read.go:func (s *Service) projectDialogReadToolSpecs('
+      - 'server/internal/kanban/project_dialog_read.go:func projectDialogReadGrantMatches('
+      - 'server/internal/kanban/project_dialog_read.go:type ProjectDialogReadGrant struct {'
+      - 'server/internal/kanban/router_read_boundary.go:func (b *RouterReadBoundary) authorizeProjectRoot('
       - 'server/internal/kanban/router_reply_ledger.go:func (l *RouterReplyLedger) RecordReply('
       - 'server/internal/kanban/router_reply_ledger.go:func (l *RouterReplyLedger) ProjectReply('
       - 'server/internal/kanban/router_reply_ledger.go:func (l *RouterReplyLedger) MarkReplyApplied('

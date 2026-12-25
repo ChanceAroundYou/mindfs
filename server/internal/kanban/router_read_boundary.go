@@ -130,9 +130,61 @@ func (b *RouterReadBoundary) authorize(brief *SituationBrief) (*routerReadTarget
 	return &routerReadTarget{auth: auth, root: resolvedRoot, adapter: strings.TrimSpace(b.Capability.Adapter)}, nil
 }
 
+// authorizeProjectRoot 校验授权根本身（不要求 Task 上下文），供项目主对话只读回合使用。
+func (b *RouterReadBoundary) authorizeProjectRoot() (*routerReadTarget, error) {
+	if b == nil {
+		return nil, ErrRouterReadDisabled
+	}
+	if err := b.Capability.validated(); err != nil {
+		return nil, err
+	}
+	auth := b.Authorization
+	if !auth.Authorized || strings.TrimSpace(auth.ActorID) == "" ||
+		strings.TrimSpace(auth.ProjectID) == "" || strings.TrimSpace(auth.RootID) == "" ||
+		strings.TrimSpace(auth.RootPath) == "" {
+		return nil, ErrRouterReadUnauthorized
+	}
+	now := time.Now().UTC()
+	if b.Now != nil {
+		now = b.Now().UTC()
+	}
+	if !auth.ExpiresAt.IsZero() && !now.Before(auth.ExpiresAt) {
+		return nil, ErrRouterReadUnauthorized
+	}
+	rootPath := filepath.Clean(strings.TrimSpace(auth.RootPath))
+	if !filepath.IsAbs(rootPath) || rootPath == string(filepath.Separator) {
+		return nil, ErrRouterReadOutOfRoot
+	}
+	info, err := os.Lstat(rootPath)
+	if err != nil {
+		return nil, fmt.Errorf("router read root unavailable: %w", err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return nil, ErrRouterReadSymlink
+	}
+	if !info.IsDir() {
+		return nil, errors.New("router read root is not a directory")
+	}
+	resolvedRoot, err := filepath.EvalSymlinks(rootPath)
+	if err != nil {
+		return nil, fmt.Errorf("resolve router read root: %w", err)
+	}
+	resolvedRoot = filepath.Clean(resolvedRoot)
+	if resolvedRoot == string(filepath.Separator) {
+		return nil, ErrRouterReadOutOfRoot
+	}
+	return &routerReadTarget{auth: auth, root: resolvedRoot, adapter: strings.TrimSpace(b.Capability.Adapter)}, nil
+}
+
 // routerReadTargetForTurn 从工具环境取当前授权目标；没有任务上下文或边界未配置都拒绝。
 func (e *routerToolEnv) routerReadTargetForTurn() (*routerReadTarget, error) {
-	if e == nil || e.brief == nil || strings.TrimSpace(e.brief.Task.ID) == "" {
+	if e == nil {
+		return nil, ErrRouterReadDisabled
+	}
+	if e.readTarget != nil {
+		return e.readTarget, nil
+	}
+	if e.brief == nil || strings.TrimSpace(e.brief.Task.ID) == "" {
 		return nil, errors.New("router read boundary: no task for this turn")
 	}
 	return e.readBoundary.authorize(e.brief)

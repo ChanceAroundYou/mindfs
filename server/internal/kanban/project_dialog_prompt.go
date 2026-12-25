@@ -179,6 +179,14 @@ func (s *Service) RunProjectDialogTurn(ctx context.Context, msg ProjectDialogMes
 	if timeout <= 0 {
 		timeout = 60 * time.Second
 	}
+	tools, err := s.projectDialogReadToolSpecs(msg.RootID, contextInfo.Ref)
+	if err != nil {
+		return ProjectContextRunResult{}, err
+	}
+	policy := RouterToolPolicy{}
+	if len(tools) > 0 {
+		policy = DefaultRouterToolPolicy()
+	}
 	return rs.RunProjectContextTurn(ctx, ProjectContextRunInput{
 		RootID:     msg.RootID,
 		Ref:        contextInfo.Ref,
@@ -187,6 +195,8 @@ func (s *Service) RunProjectDialogTurn(ctx context.Context, msg ProjectDialogMes
 		TurnID:     "dialog:" + msg.ID,
 		Prompt:     prompt,
 		PromptHash: RouterPromptHash(),
+		Tools:      tools,
+		ToolPolicy: policy,
 		Timeout:    timeout,
 	})
 }
