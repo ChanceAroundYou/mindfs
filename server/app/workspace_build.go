@@ -233,6 +233,17 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 			services.Kanban.SetProjectDialogReadGrant(seam.readGrant(services))
 		}
 	}
+	// 生产接线：没有显式测试授权覆盖且存在控制端项目存储时，按当前项目归属/
+	// 有效委托动态解析只读授权；缺少可信来源时来源自身拒绝，不自动授予。
+	if m.shared.projectMap != nil && m.shared.projectOwnerIndex != nil {
+		services.Kanban.SetProjectOwnerIndexPort(&api.ProjectOwnerIndexAdapter{
+			Map: m.shared.projectMap, Index: m.shared.projectOwnerIndex,
+		})
+	}
+	if (m.shared.projectMap != nil || m.shared.projectOwnerIndex != nil) &&
+		!(workspaceBuildTestSeam.readGrant != nil) {
+		services.Kanban.SetProjectDialogReadGrantSource(newProjectDialogReadGrantSource(m, services.Kanban))
+	}
 	services.Kanban.SetRouterBroadcaster(api.NewTaskRouterDecisionBroadcaster(services))
 	services.WireFinishTeardown(services.Kanban)
 	services.WireSessionRunningProbe(services.Kanban)
