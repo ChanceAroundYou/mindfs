@@ -25428,7 +25428,6 @@ groups:
       # G-WTQ：Project Router 2b 增量背景——续谈只带游标之后的增量与仍未答复的
       # 跨时间线原文，不重复已进入成功回合的旧事件；游标不可信时保留完整背景。
       - server/internal/kanban/project_dialog_delta.go
-      - server/internal/kanban/project_dialog_delta_test.go
       - server/internal/kanban/project_dialog_read.go
       - server/internal/kanban/project_dialog_read_turn_test.go
       # G-WTQ：项目主对话新增用户原文与 3a received 收据同事务落库（p3 inbox 接线）。
@@ -25834,6 +25833,8 @@ groups:
       # 增量背景的可信游标判据与增量读取入口。
       - 'server/internal/kanban/project_dialog_delta.go:func projectDialogTurnMessageID('
       - 'server/internal/kanban/project_dialog_delta.go:func (s *Service) projectDialogPriorMessages('
+      # 重放旧消息保留当时约束，禁止按同轮或未来游标删减背景。
+      - 'server/internal/kanban/project_dialog_delta.go:if cursor > 0 && cursor < msg.Sequence {'
       - 'server/internal/kanban/project_dialog_delta_test.go:func TestLCProjectDialogDelta('
       - 'server/internal/kanban/project_dialog_read.go:func (s *Service) SetProjectDialogReadGrant('
       - 'server/internal/kanban/project_dialog_read.go:func (s *Service) projectDialogReadToolSpecs('

@@ -118,6 +118,27 @@ func lcDeltaUser(body, clientID, replyID, timeline string) ProjectDialogMessageI
 }
 
 func TestLCProjectDialogDelta(t *testing.T) {
+	t.Run("replay_earlier_turn_ignores_later_cursor", func(t *testing.T) {
+		f := newLCDeltaFixture(t, "proj_delta_replay")
+		prior := f.post(t, lcDeltaEvent("先前约束", "e1", "r1", "worker", "task-a"))
+		early := f.post(t, lcDeltaUser("先核实", "u2", "r2", "main"))
+		f.run(t, early)
+		f.post(t, lcDeltaUser("未来的要求", "u3", "r3", "task-b"))
+		later := f.post(t, lcDeltaUser("继续", "u4", "r4", "main"))
+		f.run(t, later)
+		for _, msg := range []ProjectDialogMessage{early, later} {
+			env := f.prompt(t, msg)
+			if _, ok := lcDeltaBackground(env.Backgrounds, prior.ID); !ok {
+				t.Errorf("cursor at or beyond %s lost preceding event", msg.ID)
+			}
+			for _, bg := range env.Backgrounds {
+				if bg.Order >= msg.Sequence {
+					t.Fatalf("later input was included: %+v", bg)
+				}
+			}
+		}
+	})
+
 	t.Run("delta_after_first_successful_turn", func(t *testing.T) {
 		ctx := context.Background()
 		f := newLCDeltaFixture(t, "proj_delta")

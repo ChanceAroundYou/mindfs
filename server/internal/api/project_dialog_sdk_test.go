@@ -123,7 +123,9 @@ func TestLCProjectSDKDialog(t *testing.T) {
 			t.Errorf("turn %d: resume=%v", i, wire.Resume)
 		}
 		env, err := kanban.ParseRouterPromptEnvelope(wire.Prompt)
-		if err != nil || env.RawInput != body || (env.BusinessOpening != "") != (i == 0) || (i == 1 && (len(env.Backgrounds) != 1 || env.Backgrounds[0].Body != "新回执")) {
+		if err != nil || env.RawInput != body || (env.BusinessOpening != "") != (i == 0) ||
+			(i == 1 && (len(env.Backgrounds) != 1 || env.Backgrounds[0].Body != "新回执")) ||
+			(i > 1 && len(env.Backgrounds) != 0) {
 			t.Fatalf("turn %d: envelope=%+v err=%v", i, env, err)
 		}
 		if wantTools && !strings.Contains(wire.Tool, "evidence-"+strings.TrimSpace(body)) || !wantTools && wire.Tool != "" {
@@ -133,7 +135,7 @@ func TestLCProjectSDKDialog(t *testing.T) {
 }
 
 const projectSDKCLI = `#!/usr/bin/env python3
-import sys,json,pathlib
+import sys,json,pathlib,time
 servers = []
 def send(**msg):
     print(json.dumps(msg),flush=True)
@@ -142,6 +144,9 @@ for line in sys.stdin:
     if event['type']=='control_request':
         if event['request']['subtype']=='initialize':
             servers=event['request'].get('sdkMcpServers',[])
+            # This SDK registers the waiter after Write. Model CLI startup
+            # so an instant mock ACK cannot routinely outrun it under -race.
+            time.sleep(0.03)
         send(type='control_response',response=dict(subtype='success',request_id=event['request_id'],response={}))
     elif event['type']=='user':
         prompt=event['message']['content']

@@ -125,24 +125,24 @@ func (s *Service) ProjectDialogTurnPrompt(ctx context.Context, msg ProjectDialog
 	if err != nil {
 		return RouterPromptEnvelope{}, "", err
 	}
-	prior, err := s.projectDialogPriorMessages(ctx, store, msg, contextKey)
-	if err != nil {
-		return RouterPromptEnvelope{}, "", err
-	}
 	opened, _, err := projectDialogBusinessOpened(ctx, store, msg.RootID, msg.ProjectID, contextKey)
 	if err != nil {
 		return RouterPromptEnvelope{}, "", err
 	}
-	var reopened bool
+	var rec *RouterSessionRecord
 	if opened {
-		rec, err := s.RouterSessionForProjectContext(ctx, msg.RootID, msg.ProjectID, contextKey)
+		rec, err = s.RouterSessionForProjectContext(ctx, msg.RootID, msg.ProjectID, contextKey)
 		if err != nil {
 			return RouterPromptEnvelope{}, "", err
 		}
-		reopened = rec == nil || rec.Status != RouterSessionActive || rec.PromptHash != projectRouterPromptHash()
+	}
+	reopened := opened && (rec == nil || rec.Status != RouterSessionActive || rec.PromptHash != projectRouterPromptHash())
+	prior, err := s.projectDialogPriorMessages(ctx, store, msg, contextKey, rec)
+	if err != nil {
+		return RouterPromptEnvelope{}, "", err
 	}
 	opts := ProjectDialogPromptOptions{FirstTurn: !opened, IncludeOpening: !opened, Reopened: reopened, IncludeTechInfo: !opened || reopened}
-	env := BuildProjectDialogPromptEnvelope(msg, context, prior.Messages, opts)
+	env := BuildProjectDialogPromptEnvelope(msg, context, prior, opts)
 	return env, RenderRouterPromptEnvelope(env), nil
 }
 

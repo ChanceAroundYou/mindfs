@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 )
 
@@ -28,15 +27,8 @@ FROM project_dialog_messages p
 JOIN router_pending_user_inputs q
   ON q.root_id = p.root_id AND q.message_id = p.id AND q.scope_key = ?
 WHERE p.root_id = ? AND p.project_id = ? AND p.context_key = ?
-  AND q.state = 'pending' AND p.origin = ? AND p.timeline <> ? AND p.seq <> ?
+  AND q.state = 'pending' AND p.origin = ? AND p.timeline <> ? AND p.seq <= ?
 ORDER BY p.seq ASC`
-
-// projectDialogPrior 是一次背景来源读取的结果。
-type projectDialogPrior struct {
-	Messages  []ProjectDialogMessage
-	Delta     bool
-	CursorSeq int64
-}
 
 // projectDialogTurnMessageID 只有活动且提示版本匹配的项目上下文会话才算可信游标。
 // 回合标识必须是 dialog:<message id>，其他来源（手动编排、任务范围）不参与。
@@ -84,13 +76,13 @@ func projectDialogDeltaMessages(ctx context.Context, db *sql.DB, rootID, project
 }
 
 // projectDialogPendingCrossTimelineMessages 取仍未答复的跨时间线用户原文。
-func projectDialogPendingCrossTimelineMessages(ctx context.Context, db *sql.DB, rootID, projectID, contextKey, timeline string, currentSeq int64) ([]ProjectDialogMessage, error) {
+func projectDialogPendingCrossTimelineMessages(ctx context.Context, db *sql.DB, rootID, projectID, contextKey, timeline string, cursorSeq int64) ([]ProjectDialogMessage, error) {
 	if err := routerReplyLedgerForDB(db).ensureSchema(ctx); err != nil {
 		return nil, err
 	}
 	return queryProjectDialogMessages(ctx, db, projectDialogPendingCrossTimelineSelect,
 		projectDialogScopeKey(projectID, contextKey), rootID, projectID, contextKey,
-		ProjectDialogOriginUser, timeline, currentSeq)
+		ProjectDialogOriginUser, timeline, cursorSeq)
 }
 
 func queryProjectDialogMessages(ctx context.Context, db *sql.DB, query string, args ...any) ([]ProjectDialogMessage, error) {
@@ -112,70 +104,30 @@ func queryProjectDialogMessages(ctx context.Context, db *sql.DB, query string, a
 
 // projectDialogPriorMessages 返回当前回合要带的背景来源。可信游标存在时只取增量；
 // 否则保留完整背景。两种结果都按 seq 升序，来源顺序不变。
-func (s *Service) projectDialogPriorMessages(ctx context.Context, store *TaskStore, msg ProjectDialogMessage, contextKey string) (projectDialogPrior, error) {
-	if err := ensureProjectDialogSchema(ctx, store.db); err != nil {
-		return projectDialogPrior{}, err
+func (s *Service) projectDialogPriorMessages(ctx context.Context, store *TaskStore, msg ProjectDialogMessage, contextKey string, rec *RouterSessionRecord) ([]ProjectDialogMessage, error) {
+	if messageID, ok := projectDialogTurnMessageID(rec); ok && msg.Sequence > 0 {
+		cursor, err := projectDialogMessageSeq(ctx, store.db, msg.RootID, msg.ProjectID, contextKey, messageID)
+		if err != nil {
+			return nil, err
+		}
+		// 重放或预览旧消息时不能拿本轮或未来回合当作已知背景。
+		if cursor > 0 && cursor < msg.Sequence {
+			pending, err := projectDialogPendingCrossTimelineMessages(ctx, store.db,
+				msg.RootID, msg.ProjectID, contextKey, msg.Timeline, cursor)
+			if err != nil {
+				return nil, err
+			}
+			delta, err := projectDialogDeltaMessages(ctx, store.db, msg.RootID, msg.ProjectID, contextKey,
+				cursor, msg.Sequence)
+			if err != nil {
+				return nil, err
+			}
+			// 两段按 seq 排序且不重叠，无需逐条查重。
+			return append(pending, delta...), nil
+		}
 	}
 	if msg.Sequence > 0 {
-		rec, err := s.RouterSessionForProjectContext(ctx, msg.RootID, msg.ProjectID, contextKey)
-		if err != nil {
-			return projectDialogPrior{}, err
-		}
-		if messageID, ok := projectDialogTurnMessageID(rec); ok {
-			cursorSeq, err := projectDialogMessageSeq(ctx, store.db, msg.RootID, msg.ProjectID, contextKey, messageID)
-			if err != nil {
-				return projectDialogPrior{}, err
-			}
-			if cursorSeq > 0 {
-				delta, err := projectDialogDeltaMessages(ctx, store.db, msg.RootID, msg.ProjectID, contextKey,
-					cursorSeq, msg.Sequence)
-				if err != nil {
-					return projectDialogPrior{}, err
-				}
-				pending, err := projectDialogPendingCrossTimelineMessages(ctx, store.db,
-					msg.RootID, msg.ProjectID, contextKey, msg.Timeline, msg.Sequence)
-				if err != nil {
-					return projectDialogPrior{}, err
-				}
-				return projectDialogPrior{
-					Messages:  mergeProjectDialogMessages(delta, pending),
-					Delta:     true,
-					CursorSeq: cursorSeq,
-				}, nil
-			}
-		}
+		return projectDialogDeltaMessages(ctx, store.db, msg.RootID, msg.ProjectID, contextKey, 0, msg.Sequence)
 	}
-	// 首轮、失败、重开、提示版本不匹配或找不到游标消息：保守保留完整背景。
-	messages, err := s.ProjectDialogMessages(ctx, msg.RootID, msg.ProjectID, contextKey)
-	if err != nil {
-		return projectDialogPrior{}, err
-	}
-	return projectDialogPrior{Messages: messages}, nil
-}
-
-// mergeProjectDialogMessages 合并增量与未答原文，按消息身份去重并保持 seq 顺序。
-func mergeProjectDialogMessages(delta, pending []ProjectDialogMessage) []ProjectDialogMessage {
-	out := make([]ProjectDialogMessage, 0, len(delta)+len(pending))
-	out = append(out, delta...)
-	for _, msg := range pending {
-		if slices.ContainsFunc(out, func(existing ProjectDialogMessage) bool { return existing.ID == msg.ID }) {
-			continue
-		}
-		out = append(out, msg)
-	}
-	slices.SortStableFunc(out, func(a, b ProjectDialogMessage) int {
-		return cmpProjectDialogSeq(a.Sequence, b.Sequence)
-	})
-	return out
-}
-
-func cmpProjectDialogSeq(a, b int64) int {
-	switch {
-	case a < b:
-		return -1
-	case a > b:
-		return 1
-	default:
-		return 0
-	}
+	return s.ProjectDialogMessages(ctx, msg.RootID, msg.ProjectID, contextKey)
 }
