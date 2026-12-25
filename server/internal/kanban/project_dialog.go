@@ -237,8 +237,8 @@ func (s *Service) PostProjectDialogMessage(ctx context.Context, in ProjectDialog
 			!slices.Equal(existing.Attachments, attachments) {
 			return ProjectDialogMessage{}, false, ErrQueuedMessageConflict
 		}
-		// 旧版可能只保存了正文。重传补齐缺失记录，不重开已答问题。
-		if err := commitProjectDialogMessage(ctx, tx, *existing); err != nil {
+		// 旧版可能只保存了正文。重传补齐缺失记录，不重开已答问题，也不补派收据。
+		if err := commitProjectDialogMessage(ctx, tx, *existing, projectDialogInboxReceipt{}); err != nil {
 			return ProjectDialogMessage{}, false, err
 		}
 		return *existing, false, nil
@@ -280,17 +280,29 @@ ON CONFLICT(root_id, project_id, context_key) DO NOTHING`,
 		ClientMessageID: clientMessageID, Body: in.Body, Origin: origin, Source: source,
 		Timeline: timeline, Attachments: attachments, State: "recorded", CreatedAt: now,
 	}
-	if err := commitProjectDialogMessage(ctx, tx, msg); err != nil {
+	if err := commitProjectDialogMessage(ctx, tx, msg, projectDialogInboxReceipt{
+		inbox:          store.ProjectInbox().WithTx(tx),
+		sessionKey:     context.SessionKey,
+		bindingVersion: context.Revision,
+	}); err != nil {
 		return ProjectDialogMessage{}, false, err
 	}
 	return msg, true, nil
 }
 
-func commitProjectDialogMessage(ctx context.Context, tx *sql.Tx, msg ProjectDialogMessage) error {
+// commitProjectDialogMessage 在调用方事务内提交原文、待答与（仅新增用户消息）
+// 3a received 收据；任何一步失败整体回滚，无半提交。inbox.inbox 为 nil 表示
+// 历史重传补齐路径，不写收据。
+func commitProjectDialogMessage(ctx context.Context, tx *sql.Tx, msg ProjectDialogMessage, inbox projectDialogInboxReceipt) error {
 	if msg.Origin == ProjectDialogOriginUser {
 		if err := insertRouterPendingInput(ctx, tx, msg.RootID,
 			projectDialogScopeKey(msg.ProjectID, msg.ContextKey), msg.ID, msg.Source, msg.Body); err != nil {
 			return fmt.Errorf("project dialog: pending user input: %w", err)
+		}
+		if inbox.inbox != nil {
+			if _, _, err := inbox.receive(ctx, msg); err != nil {
+				return fmt.Errorf("project dialog: inbox receipt: %w", err)
+			}
 		}
 	}
 	if err := tx.Commit(); err != nil {
