@@ -288,7 +288,15 @@ test("尾行所有左右间距至少 4px、同字号、不换行", () => {
     "徽标不得靠加粗或字距显示成另一种字号",
   );
   assert.doesNotMatch(badge, /&middot;used/, "·used 已去掉");
-  assert.match(badge, /replace\(\/K\$\/, ""\)/, "用量分子只去掉 K，分母不变");
+});
+
+test("用量分子省略 K，分母保留实测窗口精度和单位", async () => {
+  const { formatContextWindowLabel } = await import(
+    "../src/components/session/SessionViewerTokenViews.tsx"
+  );
+  const context = { totalTokens: 92_500, modelContextWindow: 258_400 };
+  assert.equal(formatContextWindowLabel(context), "36%(92.5/258.4K)");
+  assert.equal(formatContextWindowLabel(context, false), "92.5/258.4K");
 });
 
 test("尾行每段文本共用 16px 行框，绿色上下文左右留白", () => {

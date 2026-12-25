@@ -191,9 +191,16 @@ assert.match(
 );
 assert.match(
   gitviewFinish,
-  /func isToolStateOnlyDir\(dir string\) bool/,
-  "the orphan auto-delete decision must be a whitelist check, not a blanket delete",
+  /if ok, err := RemoveWorktreeDir\(orphan\.Path\); err != nil \|\| !ok/,
+  "orphan cleanup must use the same guarded removal as task cleanup",
 );
+const removeDir = gitviewFinish.match(/func RemoveWorktreeDir\([\s\S]*?\n\}/)?.[0] ?? "";
+assert.match(
+  removeDir,
+  /if !isToolStateOnlyDir\(entries\) \{\s*return false,[\s\S]*?os\.Remove\(target\)/,
+  "unknown entries must prevent removal of the worktree directory",
+);
+assert.doesNotMatch(removeDir, /os\.RemoveAll\(target\)/, "never recursively delete the root");
 // 自动删只能走白名单那条路，不能对任意孤儿目录调 RemoveOrphanDir(…, true)。
 assert.doesNotMatch(
   kanbanFinish,
