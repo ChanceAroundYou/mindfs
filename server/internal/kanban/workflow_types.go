@@ -144,7 +144,7 @@ type WorkflowDefinition struct {
 	Completion *CompletionContract `json:"completion,omitempty"`
 	// Defaults 是这一版工作流的默认档（W3 T4）：目前只有模型。它承担「按任务选
 	// 模型」这一层 —— 任务选哪个 workflow 就继承它的默认模型，节点 params.model
-	// 仍可单独覆盖。为空 = 不设档，交给 harness 自己的默认（全局档）。
+	// 仍可单独覆盖。为空时按 Worker 的 Connector 选择缺省档。
 	Defaults *WorkflowDefaults `json:"defaults,omitempty"`
 }
 
@@ -163,21 +163,27 @@ func isWorkflowHarnessDefault(model string) bool {
 	return strings.EqualFold(strings.TrimSpace(model), workflowModelDefault)
 }
 
-// AgentProfileFor 解析一个节点的实际执行档：节点 params 优先，缺省时继承
-// workflow 的 defaults.model，两处都没有就用全局默认 model（sonnet）。
-// connector 的全局默认在 WorkflowNodeAgentProfileOf 里给（agent/harness 都落到
-// claude）—— 会话层拒绝空 agent，这里不能留空。
-// 显式 default 不是缺省：它不参与继承，直接表示 harness 全局默认。
-// 只在落 exec 时算一次，运行期不再重新解释。
-func (d WorkflowDefinition) AgentProfileFor(node WorkflowNode) WorkflowNodeAgentProfile {
+// RoutineWorkerModel 仅用于支持该别名的常规 Worker，与 Router 和普通聊天的模型无关。
+const RoutineWorkerModel = "haiku"
+
+// configuredAgentProfile 保留“未指定模型”这一信息，供重试区分显式改档和缺省值变化。
+func (d WorkflowDefinition) configuredAgentProfile(node WorkflowNode) WorkflowNodeAgentProfile {
 	profile := WorkflowNodeAgentProfileOf(node)
-	if strings.TrimSpace(profile.Model) == "" && d.Defaults != nil {
+	if profile.Model == "" && d.Defaults != nil {
 		profile.Model = strings.TrimSpace(d.Defaults.Model)
 	}
-	// 全局默认模型是 sonnet：节点与 workflow defaults 都没选时不再留给 harness
-	// 自行挑；显式 default 哨兵仍表示「交给 harness 自动选」。
-	if strings.TrimSpace(profile.Model) == "" {
-		profile.Model = "sonnet"
+	return profile
+}
+
+// AgentProfileFor 按节点、图、常规 Worker 的顺序选模型。显式 default 交给
+// Harness。其他 Connector 不注入 Claude 别名，auto 仍须提供能确定归属的模型。
+func (d WorkflowDefinition) AgentProfileFor(node WorkflowNode) WorkflowNodeAgentProfile {
+	profile := d.configuredAgentProfile(node)
+	if profile.Model == "" {
+		switch strings.ToLower(profile.Agent) {
+		case workflowAgentDefault, "dsh":
+			profile.Model = RoutineWorkerModel
+		}
 	}
 	return profile
 }

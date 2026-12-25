@@ -272,7 +272,7 @@ type startupWorkflowConfig struct {
 }
 
 // startupTaskConfig 是新任务派发的默认 Agent/模型。不配置时由 app 归一化为
-// claude + sonnet。
+// claude + haiku。
 type startupTaskConfig struct {
 	Agent *string `json:"agent"`
 	Model *string `json:"model"`

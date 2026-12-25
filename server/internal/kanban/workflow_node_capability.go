@@ -198,8 +198,16 @@ func runflowNodeModelForAttempt(run *Runflow, original RunflowNode) string {
 	if !ok {
 		return original.Model
 	}
-	model := strings.TrimSpace(run.Graph.AgentProfileFor(node).Model)
-	if model == "" || isWorkflowHarnessDefault(model) || strings.TrimSpace(original.CapabilityBasis) == "" {
+	if strings.TrimSpace(original.CapabilityBasis) == "" {
+		return run.Graph.AgentProfileFor(node).Model
+	}
+	// 已冻结的执行没有显式改档时沿用原选择，包括跨 Connector 回退时清空的模型。
+	// 服务升级改变常规 Worker 缺省值不能使重试、答复或恢复悄悄换档。
+	model := run.Graph.configuredAgentProfile(node).Model
+	if model == "" {
+		return original.Model
+	}
+	if isWorkflowHarnessDefault(model) {
 		return model
 	}
 	agent := strings.TrimSpace(original.Agent)

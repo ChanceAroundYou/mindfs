@@ -52,7 +52,7 @@ type WorkflowNodeExecution struct {
 	// 就是一个新会话，名字全一样时用户在会话列表里分不出谁是谁。
 	UserInput string
 	// Profile 是 prepare 解析好的执行档（节点 params > workflow defaults.model >
-	// harness 全局默认）。适配层直接用它，避免运行期再各自解释一遍层级。
+	// 常规 Worker 缺省档）。适配层直接用它，避免运行期再各自解释一遍层级。
 	Profile WorkflowNodeAgentProfile
 }
 
@@ -354,7 +354,7 @@ func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, r
 		Prompt:                   prompt,
 		UserInput:                values["previous_input"],
 		// 层级只在这里解释一次：节点 params.model > workflow defaults.model >
-		// harness 全局默认（留空）。
+		// 常规 Worker 缺省档。
 		//
 		// Task 9：行上冻结了 Connector 时必须按行执行 —— 能力回退选出来的
 		// codex 不能被节点原始 profile 里的 claude 覆盖回去。

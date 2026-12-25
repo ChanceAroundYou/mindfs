@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// W3 T4：模型档三层 —— 节点 `params.model` > workflow `defaults.model` > harness 全局
+// W3 T4：模型档三层 —— 节点 `params.model` > workflow `defaults.model` > 常规 Worker
 // 默认。中间这一档就是「按任务选模型」：任务选哪个 workflow，就继承它的默认模型；
 // 单个节点想换再自己覆盖。用户裁定「按任务选模型……可以融入到 workflow 里」，所以
 // 这里没有单独的 Task.Model 列。
@@ -45,12 +45,11 @@ func TestWorkflowAgentProfileFallsBackToWorkflowDefault(t *testing.T) {
 	}
 }
 
-// 全局默认是 sonnet（Runflow 改造 2026-12-17）：两档都没写时不再留给 harness
-// 自行挑模型；显式 default 哨兵仍表示「交给 harness 自动选」。
-func TestWorkflowAgentProfileDefaultsToSonnetWhenNoTierSetsAModel(t *testing.T) {
+// 内置 Worker 的缺省档只在节点和图都没有指定模型时生效。
+func TestWorkflowAgentProfileDefaultsToHaikuWhenNoTierSetsAModel(t *testing.T) {
 	def := WorkflowDefinition{}
-	if got := def.AgentProfileFor(WorkflowNode{ID: "build", Kind: NodeKindAgent}).Model; got != "sonnet" {
-		t.Fatalf("model = %q, want the global sonnet default", got)
+	if got := def.AgentProfileFor(WorkflowNode{ID: "build", Kind: NodeKindAgent}).Model; got != "haiku" {
+		t.Fatalf("model = %q, want haiku", got)
 	}
 }
 
@@ -190,17 +189,22 @@ func TestRunWorkflowNodeAttemptRecordsExplicitDefaultSentinel(t *testing.T) {
 	}
 }
 
-// 两档都没设时按 harness 全局默认执行：默认模型现在是合法执行档，
-// 不再被 guard 当成「缺数据」拒绝。
-func TestRunWorkflowNodeAttemptAllowsHarnessDefaultWithoutAnyTier(t *testing.T) {
+func TestWorkerDispatchRecordsRoutineModel(t *testing.T) {
 	ctx := context.Background()
-	store, svc, run, node := newWorkflowAttemptFixture(t, "wf-model-none-task", "wf-model-none-run")
-	svc.SetWorkflowNodeRunner(&scriptedWorkflowNodeRunner{})
-	run.Graph.Defaults = nil
-	run.Graph.Nodes = []WorkflowNode{node}
-
+	node := WorkflowNode{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "实现"}}
+	graph := WorkflowDefinition{Defaults: &WorkflowDefaults{}, Nodes: []WorkflowNode{node}}
+	store, svc, run, _ := newWorkflowCommentFixture(t, "wf-model-none-task", "wf-model-none-run", graph)
+	runner := &scriptedWorkflowNodeRunner{}
+	svc.SetWorkflowNodeRunner(runner)
 	if _, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptRunflowNode(run.ID)); err != nil {
-		t.Fatalf("RunWorkflowNodeAttempt with harness default: %v", err)
+		t.Fatal(err)
+	}
+	row, err := store.RunflowNodeByKey(ctx, run.ID, node.ID, "", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runner.execs) != 1 || runner.execs[0].Profile.Model != "haiku" || row.Model != "haiku" {
+		t.Fatalf("executions = %d, persisted model = %q, want one haiku attempt", len(runner.execs), row.Model)
 	}
 }
 

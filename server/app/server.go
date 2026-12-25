@@ -30,17 +30,17 @@ import (
 
 const staticDirEnvKey = "MINDFS_STATIC_DIR"
 
-// taskConfigFromOptions 归一化任务派发默认值。未配置 = claude + sonnet：
+// taskConfigFromOptions 归一化任务派发默认值。未配置 = claude + haiku：
 // 选 Agent 原本退回「探针顺序里第一个可用」，llmux 恢复后 codex 先可用，
 // 新任务就整批落到了 codex（2026-11-20 事故）。显式配了 Agent 而没配模型时
-// 模型留空，用该 Agent 自己的默认，不硬塞 sonnet。
+// 模型留空，用该 Agent 自己的默认，不硬塞 Claude 模型。
 func taskConfigFromOptions(opts StartOptions) taskConfig {
 	agent := strings.TrimSpace(opts.TaskAgent)
 	model := strings.TrimSpace(opts.TaskModel)
 	if agent == "" {
 		agent = "claude"
 		if model == "" {
-			model = "sonnet"
+			model = kanban.RoutineWorkerModel
 		}
 	}
 	return taskConfig{Agent: agent, Model: canonicalModelForAgent(agent, model)}

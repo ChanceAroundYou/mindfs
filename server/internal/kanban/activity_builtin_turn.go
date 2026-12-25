@@ -59,7 +59,7 @@ func (s *ActivityService) resolveBuiltInSelection(ctx context.Context, taskID st
 	if strings.TrimSpace(agent) != "" {
 		selection.Agent = agent
 	}
-	if strings.TrimSpace(model) != "" {
+	if strings.TrimSpace(selection.Model) == "" && strings.TrimSpace(model) != "" {
 		selection.Model = model
 	}
 	return selection

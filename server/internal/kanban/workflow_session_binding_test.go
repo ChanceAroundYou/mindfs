@@ -45,14 +45,14 @@ func TestParseSessionBindingRejectsInvalid(t *testing.T) {
 	}
 }
 
-// 节点默认执行档：agent claude、model sonnet；节点与 workflow defaults 的显式
+// 节点默认执行档：agent claude、model haiku；节点与 workflow defaults 的显式
 // 选择压过全局默认；显式 default 哨兵保留「交给 harness 自动选」的语义。
-func TestAgentProfileDefaultsAgentClaudeModelSonnet(t *testing.T) {
+func TestAgentProfileDefaultsAgentClaudeModelHaiku(t *testing.T) {
 	plain := WorkflowDefinition{}.AgentProfileFor(WorkflowNode{
 		ID: "a", Kind: NodeKindAgent, Params: map[string]any{"prompt": "do"},
 	})
-	if plain.Agent != "claude" || plain.Model != "sonnet" {
-		t.Fatalf("plain profile = %+v, want claude/sonnet", plain)
+	if plain.Agent != "claude" || plain.Model != "haiku" {
+		t.Fatalf("plain profile = %+v, want claude/haiku", plain)
 	}
 	overridden := WorkflowNode{ID: "a", Kind: NodeKindAgent, Params: map[string]any{
 		"prompt": "do", "agent": "codex", "model": "opus",
@@ -61,10 +61,10 @@ func TestAgentProfileDefaultsAgentClaudeModelSonnet(t *testing.T) {
 	if got.Agent != "codex" || got.Model != "opus" {
 		t.Fatalf("override profile = %+v, want codex/opus", got)
 	}
-	def := WorkflowDefinition{Defaults: &WorkflowDefaults{Model: "haiku"}}
+	def := WorkflowDefinition{Defaults: &WorkflowDefaults{Model: "sonnet"}}
 	got = def.AgentProfileFor(WorkflowNode{ID: "a", Kind: NodeKindAgent, Params: map[string]any{"prompt": "do"}})
-	if got.Model != "haiku" {
-		t.Fatalf("workflow default model = %q, want haiku to beat global sonnet", got.Model)
+	if got.Model != "sonnet" {
+		t.Fatalf("workflow default model = %q, want sonnet to beat global haiku", got.Model)
 	}
 	sentinel := WorkflowNode{ID: "a", Kind: NodeKindAgent, Params: map[string]any{"prompt": "do", "model": "default"}}
 	sentinelProfile := WorkflowDefinition{}.AgentProfileFor(sentinel)

@@ -6,7 +6,7 @@ import "testing"
 // built-in single-node workflow. The direct chain documented "empty selection
 // keeps the main session binding"; the built-in graph writes agent only when the
 // user picked one, and the execution profile defaults agent (claude) and model
-// (sonnet) -- the adapter's CreateSession(Agent: "") fails closed with
+// (haiku) -- the adapter's CreateSession(Agent: "") fails closed with
 // "agent required" and the node dies in ~70ms.
 func TestAgentProfileDefaultsAgentWhenNodeSelectsNone(t *testing.T) {
 	plain := WorkflowDefinition{}.AgentProfileFor(WorkflowNode{

@@ -53,7 +53,7 @@ type AppContext struct {
 	// 卡片属于哪个账户由实例装配时固定，不在这里再分账户。
 	Feishu *feishu.Service
 	// TaskAgent / TaskModel 是新任务派发默认落到的 Agent 与模型（节点本地
-	// 配置 task.agent / task.model，由 server/app 归一化出 claude + sonnet）。
+	// 配置 task.agent / task.model，由 server/app 归一化出 claude + haiku）。
 	// 空值 = 没配置：选 Agent 退回「探针顺序里第一个可用」的老启发式。
 	TaskAgent string
 	TaskModel string
