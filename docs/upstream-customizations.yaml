@@ -25436,6 +25436,9 @@ groups:
       # G-WTQ：Project Router 3a 项目主对话单次消费——上下文锁内核实库中原文与权威上下文，
       # 授权/提示词通过后按原请求号标 consumed，重复/并发调用不再调模型。
       - server/internal/kanban/project_dialog_consume.go
+      # 答复、待答状态与处理证据须同时落库。
+      - server/internal/kanban/project_dialog_answer.go
+      - server/internal/kanban/project_dialog_answer_test.go
       - server/internal/kanban/router_reply_ledger.go
       - server/internal/kanban/router_reply_apply.go
       - server/internal/kanban/router_reply_prompt.go
@@ -25884,6 +25887,9 @@ groups:
       - 'server/internal/kanban/project_dialog_consume.go:receipt, changed, err := store.ProjectInbox().Consume('
       - 'server/internal/kanban/project_dialog_consume_test.go:func TestLCProjectDialogConsume('
       - 'server/internal/kanban/project_dialog_consume_edge_test.go:func TestLCProjectDialogConsumeEdgeCases('
+      - 'server/internal/kanban/project_dialog_answer.go:func commitProjectDialogAnswer('
+      - 'server/internal/kanban/project_dialog_answer_test.go:func TestLCProjectDialogAnswer('
+      - 'server/internal/kanban/project_dialog_answer_test.go:func TestLCProjectDialogAnswerReplay('
       - 'server/internal/kanban/router_reply_ledger.go:func insertRouterPendingInput('
       - 'server/internal/kanban/router_2b_prompt_test.go:func TestLCRouter228PromptEnvelope('
       - 'server/internal/kanban/router_2b_reply_test.go:func TestLCRouter228Replay('

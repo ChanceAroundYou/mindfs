@@ -125,6 +125,10 @@ func (l *RouterReplyLedger) RecordReply(ctx context.Context, rec RouterReplyReco
 	if err := l.ensureSchema(ctx); err != nil {
 		return RouterReplyRecord{}, false, err
 	}
+	return recordRouterReply(ctx, l.db, rec)
+}
+
+func recordRouterReply(ctx context.Context, db messageQueueExecer, rec RouterReplyRecord) (RouterReplyRecord, bool, error) {
 	rec.RootID = strings.TrimSpace(rec.RootID)
 	rec.ScopeKey = strings.TrimSpace(rec.ScopeKey)
 	rec.ReplyID = strings.TrimSpace(rec.ReplyID)
@@ -141,7 +145,7 @@ func (l *RouterReplyLedger) RecordReply(ctx context.Context, rec RouterReplyReco
 		rec.CreatedAt = time.Now().UTC()
 	}
 	rec.UpdatedAt = rec.CreatedAt
-	res, err := l.db.ExecContext(ctx, `
+	res, err := db.ExecContext(ctx, `
 INSERT INTO router_reply_ledger (
   root_id, scope_key, reply_id, turn_id, turn_kind, message_id, reply_to_id,
   source, kind, body, action_key, state, seq, created_at, updated_at
@@ -157,7 +161,7 @@ ON CONFLICT(root_id, scope_key, reply_id) DO NOTHING`,
 	if affected > 0 {
 		return rec, true, nil
 	}
-	existing, found, err := l.FindReply(ctx, rec.RootID, rec.ScopeKey, rec.ReplyID)
+	existing, found, err := findRouterReply(ctx, db, rec.RootID, rec.ScopeKey, rec.ReplyID)
 	if err != nil {
 		return RouterReplyRecord{}, false, err
 	}
@@ -171,7 +175,11 @@ func (l *RouterReplyLedger) FindReply(ctx context.Context, rootID, scopeKey, rep
 	if err := l.ensureSchema(ctx); err != nil {
 		return RouterReplyRecord{}, false, err
 	}
-	row := l.db.QueryRowContext(ctx, `
+	return findRouterReply(ctx, l.db, rootID, scopeKey, replyID)
+}
+
+func findRouterReply(ctx context.Context, db messageQueueExecer, rootID, scopeKey, replyID string) (RouterReplyRecord, bool, error) {
+	row := db.QueryRowContext(ctx, `
 SELECT root_id, scope_key, reply_id, turn_id, turn_kind, message_id, reply_to_id,
        source, kind, body, action_key, state, seq, created_at, updated_at
 FROM router_reply_ledger
@@ -311,7 +319,11 @@ func (l *RouterReplyLedger) MarkPendingUserInputAnswered(ctx context.Context, ro
 	if err := l.ensureSchema(ctx); err != nil {
 		return false, err
 	}
-	res, err := l.db.ExecContext(ctx, `
+	return markRouterPendingAnswered(ctx, l.db, rootID, scopeKey, messageID, replyID)
+}
+
+func markRouterPendingAnswered(ctx context.Context, db sqlExec, rootID, scopeKey, messageID, replyID string) (bool, error) {
+	res, err := db.ExecContext(ctx, `
 UPDATE router_pending_user_inputs
 SET state = 'answered', answered_reply_id = ?, updated_at = ?
 WHERE root_id = ? AND scope_key = ? AND message_id = ? AND state = 'pending'`,
