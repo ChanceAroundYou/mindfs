@@ -21816,7 +21816,7 @@ groups:
       - 'server/app/local_admin.go:opts.Relay.PrimaryURL'
       - 'server/app/local_cli_token.go:func EnsureLocalCLIEndpoint'
       - 'server/app/local_cli_token.go:func ReadLocalCLIEndpoint'
-      - 'server/app/server.go:EnsureLocalCLIEndpoint'
+      - 'server/app/server.go:ensureEndpointChannel(addr, deploy.NormalizedPrefix(), nodeName, opts.UseTLS, terminalChannel(callers, authStore.PrimaryUserID(), nodeName))'
       - 'server/app/server.go:materializeBuiltInSkillsLogged'
       - 'server/app/server.go:SetLocalLoopbackURL'
       - 'server/app/server.go:SetNodeIdentity'
@@ -23695,8 +23695,8 @@ groups:
     tests:
       - server/internal/agent/acp/mcp_autowire_test.go
     anchors:
-      - 'server/internal/agent/acp/mcp_autowire.go:func buildMindFSMCPServers(addr, command string) []acp.McpServer {'
-      - 'server/internal/agent/acp/process_lifecycle.go:McpServers: buildMindFSMCPServers(p.mcpAddr, p.mcpCommand),'
+      - 'server/internal/agent/acp/mcp_autowire.go:func buildMindFSMCPServers(addr, command string, channel ...string) []acp.McpServer {'
+      - 'server/internal/agent/acp/process_lifecycle.go:McpServers: buildMindFSMCPServers(p.mcpAddr, p.mcpCommand, p.channel),'
       - 'server/internal/agent/acp/process_lifecycle.go:strings.TrimSpace(env["MINDFS_ADDR"])'
   - id: G-YR
     title: "MCP 精选最小工具集：session/schedule/node/root，任务收敛到 4 状态且 cancel 唯一收成终态"
