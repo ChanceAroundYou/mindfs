@@ -242,7 +242,9 @@ func verifyCutoverTaskBindingTx(ctx context.Context, tx *sql.Tx, rootID, taskID 
 		return "", fmt.Errorf("%w: %d project contexts bind task %s", ErrProjectCutoverTargetMismatch, count, taskID)
 	}
 	var ownerID string
-	err = tx.QueryRowContext(ctx, `SELECT owner_id FROM project_owners WHERE project_id = ?`, binding.ProjectID).Scan(&ownerID)
+	err = tx.QueryRowContext(ctx, `SELECT owner_id FROM project_owners
+ WHERE project_id=? AND node_id=? AND root_id=? AND root_instance=? AND revision=?`,
+		binding.ProjectID, binding.NodeID, rootID, binding.RootInstance, binding.Revision).Scan(&ownerID)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && ownerID != binding.OwnerID) {
 		return "", fmt.Errorf("%w: project %s owner differs", ErrProjectCutoverTargetMismatch, binding.ProjectID)
 	}
@@ -326,6 +328,10 @@ func (c *ProjectCutoverStore) CurrentOwner(ctx context.Context, q ProjectCutover
 		return ProjectCutoverState{}, err
 	}
 	defer tx.Rollback()
+	return currentCutoverOwnerTx(ctx, tx, rootID, taskID, binding)
+}
+
+func currentCutoverOwnerTx(ctx context.Context, tx *sql.Tx, rootID, taskID string, binding ProjectContext) (ProjectCutoverState, error) {
 	if _, err := verifyCutoverTaskBindingTx(ctx, tx, rootID, taskID, binding); err != nil {
 		return ProjectCutoverState{}, err
 	}
