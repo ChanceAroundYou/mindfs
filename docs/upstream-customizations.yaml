@@ -25875,6 +25875,7 @@ groups:
       - 'server/internal/kanban/project_dialog_inbox_test.go:func TestLCProjectDialogInbox('
       - 'server/internal/kanban/project_dialog_answer.go:func commitProjectDialogAnswer('
       - 'server/internal/kanban/project_dialog_answer_test.go:func TestLCProjectDialogAnswer('
+      - 'server/internal/kanban/project_dialog_answer_test.go:func TestLCProjectDialogAnswerReplay('
       - 'server/internal/kanban/router_reply_ledger.go:func insertRouterPendingInput('
       - 'server/internal/kanban/router_2b_prompt_test.go:func TestLCRouter228PromptEnvelope('
       - 'server/internal/kanban/router_2b_reply_test.go:func TestLCRouter228Replay('
