@@ -36,7 +36,7 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 	if err != nil {
 		return err
 	}
-	s = s.forRuntimeSession(current)
+	s = s.forRuntimeTurn(current, in.TurnOwner)
 	if replay, err := completion.claimDelivery(ctx, manager, current.Key, in.DeliveryID); err != nil || replay {
 		return err
 	}
@@ -111,17 +111,7 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 	if err := manager.EnsureAgentBinding(ctx, current.Key, in.Agent); err != nil {
 		log.Printf("[session] ensure.binding.error root=%s session=%s agent=%s err=%v", in.RootID, in.Key, in.Agent, err)
 	}
-	if in.OnStart != nil {
-		in.OnStart(MessageStart{
-			Model:            in.Model,
-			ModelDisplayName: s.resolveExchangeModelDisplayName(in.Agent, in.Model, rootAbs),
-			Mode:             resolvedMode,
-			Effort:           in.Effort,
-			FastService:      resolvedFastService,
-			MindFSID:         turnID,
-			UserExchangeSeq:  userExchangeSeq,
-		})
-	}
+	s.notifyTurnStart(in, rootAbs, resolvedMode, resolvedFastService, turnID, userExchangeSeq)
 	if current.Type == session.TypeCommand {
 		return s.sendCommandMessage(turnCtx, in, manager, current, turnID, userExchangeSeq)
 	}
@@ -134,6 +124,9 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 
 	developerInstructions := ""
 	includeReplyTipsInUserMessage := isInitial
+	if err := s.prepareTurnBoundary(turnCtx, current, in.RootID, rootAbs, in.Agent); err != nil {
+		return err
+	}
 	supportsDevInstr := agentPool.SupportsDeveloperInstructions(in.Agent)
 	runtimeTokenRefreshed := s.needsRuntimeTokenRefresh(current, manager, supportsDevInstr, isInitial, in.Agent)
 	if current != nil && current.Type == session.TypeRouter {
@@ -151,6 +144,7 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 	if err != nil {
 		return err
 	}
+	defer s.releaseWorkerRuntime(agentPool, current, in.Agent, sess)()
 	setActiveTurnSession(in.RootID, current.Key, sess)
 	prompt := s.BuildPrompt(BuildPromptInput{
 		Session:                       current,

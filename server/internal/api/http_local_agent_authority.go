@@ -64,7 +64,9 @@ func (h *HTTPHandler) localAgentActionRequest(r *http.Request, in agentgw.Policy
 	case agentgw.RoleOperator:
 		source = actionclass.SourceOperatorAuth
 	case agentgw.RoleLocalCLI:
-		source = actionclass.SourceLoopbackCLI
+		if _, ok := sessionCaller(r); !ok {
+			source = actionclass.SourceLoopbackCLI
+		}
 	}
 	targetNode := firstNonEmpty(in.TargetNode, in.Caller.NodeName)
 	targetRoot := firstNonEmpty(in.TargetRootID, in.Caller.RootID)

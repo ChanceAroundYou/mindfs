@@ -199,7 +199,7 @@ func (s *Service) ensureAgentSession(
 	}
 	s = s.forRuntimeSession(current)
 	channel := s.sessionChannel(current.TaskID, agentName)
-	if pool.SessionChannelChanged(poolSessionKey, channel) {
+	if s.filesBoundary != nil || (channel != "" && s.workerTurn != "") || pool.SessionChannelChanged(poolSessionKey, channel) {
 		pool.Close(poolSessionKey)
 	}
 	if existing, ok := pool.Get(poolSessionKey); ok {
@@ -309,6 +309,7 @@ func (s *Service) ensureAgentSession(
 		}(),
 	}
 	openInput.SessionChannel = channel
+	openInput.WorkerBoundary = s.filesBoundary
 	if openInput.AgentSessionID != "" {
 		log.Printf("[session/model] open session=%s agent=%s model=%q mode=%q effort=%q fast_service=%q pool_session=%s action=resume_runtime_session agent_session_id=%s agent_ctx_seq=%d", current.Key, agentName, nextModel, nextMode, nextEffort, nextFastService, poolSessionKey, openInput.AgentSessionID, openInput.AgentCtxSeq)
 	} else {

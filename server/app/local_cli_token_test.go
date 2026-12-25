@@ -119,3 +119,24 @@ func setTestConfigHome(t *testing.T, dir string) {
 	t.Helper()
 	testutil.IsolateUserDirs(t, dir)
 }
+
+func TestLocalChannelDiscoveryIsEndpointScoped(t *testing.T) {
+	setTestConfigHome(t, t.TempDir())
+	addr := "127.0.0.1:8765"
+	if _, err := ensureEndpointChannel(addr, "", "home", false, "socket"); err != nil {
+		t.Fatal(err)
+	}
+	ep, err := ReadLocalCLIEndpoint(addr)
+	if err != nil || ep.Channel != "socket" {
+		t.Fatal("lost IPC address")
+	}
+	if alt, _ := ReadLocalCLIEndpoint("127.0.0.1:7123"); alt.Channel != "" {
+		t.Fatal("cross-endpoint binding")
+	}
+	if _, err := EnsureLocalCLIEndpoint(addr, "", "home", false); err != nil {
+		t.Fatal(err)
+	}
+	if ep, _ = ReadLocalCLIEndpoint(addr); ep.Channel != "" {
+		t.Fatal("stale IPC address")
+	}
+}

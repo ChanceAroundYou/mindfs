@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"mindfs/internal/sessionipc"
 	"mindfs/server/app"
 )
 
@@ -42,6 +41,7 @@ const (
 )
 
 type agentCLIGlobals struct {
+	requestID   string
 	node        string
 	root        string
 	user        string
@@ -135,16 +135,11 @@ func ExitCodeOf(err error) int {
 }
 
 func newAgentCLIClient(addrOverride, localToken, callerToken string, tty bool, globals agentCLIGlobals) (*agentCLIClient, error) {
-	if addr, managed := os.LookupEnv(sessionipc.Env); managed {
-		if globals.addr != "" || globals.operator != "" || globals.callerToken != "" || callerToken != "" {
-			return nil, &agentUsageError{err: errors.New("managed session uses its own channel; omit --addr, --caller-token and --operator-stdin")}
-		}
-		client, err := sessionipc.Client(addr)
-		if err != nil {
-			return nil, err
-		}
-		return &agentCLIClient{baseURL: "http://localhost", node: strings.TrimSpace(globals.node), root: strings.TrimSpace(globals.root), user: strings.TrimSpace(globals.user),
-			wantsJSON: globals.jsonVal || (!globals.jsonSet && !tty), confirm: globals.confirm, reason: strings.TrimSpace(globals.reason), http: client}, nil
+	if client, err := channelClient(globals, addrOverride, callerToken, tty); client != nil || err != nil {
+		return client, err
+	}
+	if globals.requestID != "" {
+		return nil, errors.New("--request-id requires a verified local channel")
 	}
 	directAddr := strings.TrimSpace(globals.addr) != ""
 	explicitAddr := strings.TrimSpace(globals.addr)
@@ -299,7 +294,7 @@ func (c *agentCLIClient) Do(ctx context.Context, method, path string, body any, 
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
-		return exitRuntime, fmt.Errorf("read response: %w", err)
+		return exitRuntime, responseReadError(resp, fmt.Errorf("read response: %w", err))
 	}
 	if resp.StatusCode >= 400 {
 		gwErr := gatewayErrorFrom(resp.StatusCode, raw)
@@ -310,7 +305,7 @@ func (c *agentCLIClient) Do(ctx context.Context, method, path string, body any, 
 	}
 	if out != nil && len(bytes.TrimSpace(raw)) > 0 {
 		if err := json.Unmarshal(raw, out); err != nil {
-			return exitRuntime, fmt.Errorf("decode response: %w", err)
+			return exitRuntime, responseReadError(resp, fmt.Errorf("decode response: %w", err))
 		}
 	}
 	return exitOK, nil
@@ -472,7 +467,7 @@ func (c *agentCLIClient) readOperator(name string, r io.Reader) error {
 }
 
 func splitLongFlagKV(arg string) (string, string, bool) {
-	for _, key := range []string{"--node", "--root", "--user", "--operator-stdin", "--caller-token", "--addr", "--reason"} {
+	for _, key := range []string{"--node", "--root", "--user", "--operator-stdin", "--caller-token", "--addr", "--request-id", "--reason"} {
 		if strings.HasPrefix(arg, key+"=") {
 			return key, arg[len(key)+1:], true
 		}
@@ -494,6 +489,8 @@ func setAgentCLIGlobal(g *agentCLIGlobals, key, val string) {
 		g.callerToken = val
 	case "--addr":
 		g.addr = val
+	case "--request-id":
+		g.requestID = val
 	case "--reason":
 		g.reason = val
 	}

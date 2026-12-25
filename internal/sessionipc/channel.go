@@ -13,7 +13,6 @@ import (
 )
 
 const Env = "MINDFS_SESSION_CHANNEL"
-const prefix = "@mindfs-cli-"
 
 var ErrPeer = errors.New("unverified MindFS session peer")
 
@@ -25,7 +24,7 @@ func Client(addr string) (*http.Client, error) {
 		return nil, ErrPeer
 	}
 	dial := func(ctx context.Context, _, _ string) (net.Conn, error) {
-		c, err := (&net.Dialer{}).DialContext(ctx, "unix", addr)
+		c, err := dialChannel(ctx, addr)
 		if err != nil {
 			return nil, err
 		}

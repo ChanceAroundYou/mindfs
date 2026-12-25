@@ -30,10 +30,9 @@ func NewSessionChannelServer(channels *agentgw.SessionChannels, next http.Handle
 		},
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			conn, _ := r.Context().Value(sessionConnKey{}).(net.Conn)
-			pid, err := sessionipc.RuntimePID(conn)
-			id, ok := channels.Resolve(pid)
+			id, ok := resolveChannelCaller(channels, conn)
 			q := r.URL.Query()
-			if err != nil || !ok || len(r.Header.Values("Cookie")) != 0 || !strings.HasPrefix(r.URL.Path, "/local/api/agent/") || path.Clean(r.URL.Path) != r.URL.Path ||
+			if !ok || len(r.Header.Values("Cookie")) != 0 || !strings.HasPrefix(r.URL.Path, "/local/api/agent/") || path.Clean(r.URL.Path) != r.URL.Path ||
 				r.URL.RawPath != "" || r.URL.IsAbs() || len(r.Header.Values("Authorization")) != 0 || len(r.Header.Values(callerTokenHeaderName)) != 0 ||
 				len(q["user"]) > 1 || q.Get("user") != "" && q.Get("user") != id.UserID {
 				http.Error(w, "session_channel_unverified", http.StatusForbidden)
@@ -41,9 +40,23 @@ func NewSessionChannelServer(channels *agentgw.SessionChannels, next http.Handle
 			}
 			q.Set("user", id.UserID)
 			r.URL.RawQuery = q.Encode()
-			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), sessionCallerKey{}, id)))
+			serveSessionRequest(w, r.WithContext(context.WithValue(r.Context(), sessionCallerKey{}, id)), id, channels.Receipts, next)
 		}),
 	}
 	srv.SetKeepAlivesEnabled(false)
 	return srv
+}
+
+func resolveChannelCaller(ch *agentgw.SessionChannels, conn net.Conn) (agentgw.CallerIdentity, bool) {
+	if ch == nil {
+		return agentgw.CallerIdentity{}, false
+	}
+	if ch.LocalUser.Role == agentgw.RoleLocalCLI && ch.LocalUser.UserID != "" && sessionipc.VerifiedLogin(conn) {
+		return ch.LocalUser, true
+	}
+	pid, err := sessionipc.RuntimePID(conn)
+	if err != nil {
+		return agentgw.CallerIdentity{}, false
+	}
+	return ch.Resolve(pid)
 }

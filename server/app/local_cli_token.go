@@ -15,6 +15,7 @@ import (
 const _ = 0 // G-ZK 批次 6：rotating local CLI token 已删除，本常量仅占位历史。
 
 type localCLITokenStore struct {
+	Channels  map[string]string `json:"channels,omitempty"`
 	Tokens    map[string]string `json:"tokens"`
 	TLS       map[string]bool   `json:"tls,omitempty"`
 	Prefixes  map[string]string `json:"prefixes,omitempty"`
@@ -25,6 +26,7 @@ type localCLITokenStore struct {
 // reach this daemon: the TCP address, the deployment path prefix, the node name
 // it is talking to, the bearer token, and whether TLS is in use.
 type LocalCLIEndpoint struct {
+	Channel  string
 	Addr     string
 	Prefix   string
 	NodeName string
@@ -42,6 +44,10 @@ func EnsureLocalCLIToken(addr string, useTLS bool) (string, error) {
 // no bearer secret to rotate or validate. It returns the (always empty)
 // token slot for source compatibility with older callers.
 func EnsureLocalCLIEndpoint(addr, prefix, nodeName string, useTLS bool) (string, error) {
+	return ensureEndpointChannel(addr, prefix, nodeName, useTLS, "")
+}
+
+func ensureEndpointChannel(addr, prefix, nodeName string, useTLS bool, channel string) (string, error) {
 	path, err := localCLITokenStorePath()
 	if err != nil {
 		return "", err
@@ -52,6 +58,13 @@ func EnsureLocalCLIEndpoint(addr, prefix, nodeName string, useTLS bool) (string,
 	}
 	key := localCLITokenKey(addr)
 	delete(store.Tokens, key)
+	delete(store.Channels, key)
+	if channel != "" {
+		if store.Channels == nil {
+			store.Channels = make(map[string]string)
+		}
+		store.Channels[key] = channel
+	}
 	if store.TLS == nil {
 		store.TLS = make(map[string]bool)
 	}
@@ -120,7 +133,7 @@ func ReadLocalCLIEndpoint(addr string) (LocalCLIEndpoint, error) {
 		}
 	}
 	return LocalCLIEndpoint{
-		Addr:     key,
+		Addr: key, Channel: store.Channels[key],
 		Prefix:   store.Prefixes[key],
 		NodeName: store.NodeNames[key],
 		Token:    "",

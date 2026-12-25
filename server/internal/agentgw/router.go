@@ -151,6 +151,9 @@ func (r *Router) doNode(ctx context.Context, userID, targetNode, method, path st
 		if err == nil {
 			return resp, nil
 		}
+		if isWriteMethod(method) {
+			return Response{}, fmt.Errorf("agentgw: direct write outcome unknown: %w", err)
+		}
 		directErr = err
 	}
 	if strings.TrimSpace(node.RelayURL) == "" {
@@ -284,7 +287,14 @@ func (r *Router) forward(ctx context.Context, base, userID, method, path string,
 			req.Header.Set(key, value)
 		}
 	}
-	resp, err := r.client.Do(req)
+	if key := requestID(ctx); key != "" && isWriteMethod(method) {
+		req.Header.Set("X-MindFS-Request-ID", key)
+	}
+	client := *r.client
+	if isWriteMethod(method) {
+		client.CheckRedirect = rejectGrantRedirect
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return Response{}, err
 	}

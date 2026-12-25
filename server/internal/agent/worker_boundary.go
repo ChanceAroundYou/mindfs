@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"mindfs/server/internal/agent/acp"
@@ -27,6 +28,9 @@ func workerBoundarySupport(protocol Protocol, agentName string, spec agenttypes.
 			return fmt.Errorf("%w: protocol %s has no verified worker boundary", agenttypes.ErrWorkerBoundaryUnsupported, protocol)
 		}
 	case agenttypes.WorkerDutyWrite:
+		if runtime.GOOS == "linux" && protocol == ProtocolClaudeSDK && len(spec.Files) > 0 && spec.Approval != nil {
+			return nil
+		}
 		return fmt.Errorf("%w: write duty is not admitted until workspace isolation, approval and revocation are verified", agenttypes.ErrWorkerBoundaryUnsupported)
 	default:
 		return fmt.Errorf("%w: unknown duty %q", agenttypes.ErrWorkerBoundaryInvalid, spec.Duty)

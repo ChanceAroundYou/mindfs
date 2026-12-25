@@ -68,3 +68,19 @@ func (p *Pool) CloseFailedChannel(failed agenttypes.Session) bool {
 	p.closeSessions(entries)
 	return true
 }
+
+// SupportsSessionChannel describes execution ownership independently of how
+// a harness receives its instructions. ACP delivers instructions in a turn.
+func (p *Pool) SupportsSessionChannel(name string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	def, ok := p.cfg.GetAgent(name)
+	if !ok {
+		return false
+	}
+	protocol := def.Protocol
+	if protocol == "" {
+		protocol = DefaultProtocol(name)
+	}
+	return protocol == ProtocolClaudeSDK || protocol == ProtocolCodexSDK || protocol == ProtocolACP
+}

@@ -20,7 +20,7 @@ func TestSessionChannelPromptAndFallback(t *testing.T) {
 	for _, tc := range []struct {
 		name, task string
 		managed    bool
-	}{{"dsh", "", false}, {"codex", "task", false}, {"codex", "", true}} {
+	}{{"dsh", "", true}, {"codex", "task", false}, {"codex", "", true}} {
 		cur := &session.Session{Key: "s", Type: session.TypeChat, TaskID: tc.task}
 		for _, model := range []string{"before", "after"} {
 			cur.Model = model

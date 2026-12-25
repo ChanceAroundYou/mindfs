@@ -27,6 +27,7 @@ type Process struct {
 	// once the process starts; empty addr means no MCP injection.
 	mcpAddr    string
 	mcpCommand string
+	channel    string
 	conn       *acp.ClientSideConnection
 	client     *mindfsClient
 	waitCh     chan error

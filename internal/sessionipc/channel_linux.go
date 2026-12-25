@@ -2,6 +2,7 @@ package sessionipc
 
 import (
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -10,6 +11,8 @@ import (
 
 	"golang.org/x/sys/unix"
 )
+
+const prefix = "@mindfs-cli-"
 
 // Listen only enables the transport on kernels that can pin the connecting
 // process itself. A recycled numeric PID must never authenticate a peer.
@@ -21,14 +24,27 @@ func Listen() (net.Listener, error) {
 	defer unix.Close(pair[0])
 	defer unix.Close(pair[1])
 	fd, err := unix.GetsockoptInt(pair[0], unix.SOL_SOCKET, unix.SO_PEERPIDFD)
+	if errors.Is(err, unix.ENOPROTOOPT) || errors.Is(err, unix.EINVAL) {
+		return listenLinux(true)
+	}
 	if err != nil {
 		return nil, err
 	}
 	unix.Close(fd)
+	return listenLinux(false)
+}
+
+func listenLinux(compat bool) (net.Listener, error) {
+	if compat {
+		return listenCompat()
+	}
 	return net.Listen("unix", fmt.Sprintf("%s%d-%s", prefix, os.Getpid(), rand.Text()))
 }
 
 func peer(c net.Conn) (int, int, error) {
+	if old, ok := c.(*compatConn); ok {
+		return old.verifiedPeer()
+	}
 	sock, ok := c.(*net.UnixConn)
 	if !ok {
 		return 0, -1, ErrPeer

@@ -259,3 +259,17 @@ const userExchangeRepeatTolerance = 5 * time.Second
 // 现在 agent 侧统一成一个字段 agent_id，role 仍要分开 —— 同一个 id 空间里
 // user 与 agent 的消息 id 各自独立，混用会让「agent 的回答」把「用户的提问」
 // 判成已写过。
+
+func (s *Service) notifyTurnStart(in SendMessageInput, rootAbs, resolvedMode, resolvedFastService, turnID string, userExchangeSeq int) {
+	if in.OnStart != nil {
+		in.OnStart(MessageStart{
+			Model:            in.Model,
+			ModelDisplayName: s.resolveExchangeModelDisplayName(in.Agent, in.Model, rootAbs),
+			Mode:             resolvedMode,
+			Effort:           in.Effort,
+			FastService:      resolvedFastService,
+			MindFSID:         turnID,
+			UserExchangeSeq:  userExchangeSeq,
+		})
+	}
+}

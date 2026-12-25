@@ -52,3 +52,23 @@ func TestSessionChannelRegistryRevocation(t *testing.T) {
 		t.Fatal("active binding survived revocation")
 	}
 }
+
+func TestWorkerChannelRequiresCurrentExecution(t *testing.T) {
+	c := NewSessionChannels("test")
+	id := CallerIdentity{Role: RoleWorker, UserID: "user", RootID: "r", TaskID: "task", SessionKey: "session", RunflowID: "run", RunflowNodeID: "node"}
+	pid := func() int { return 123 }
+	c.Bind(id, pid)
+	if _, ok := c.Resolve(123); ok {
+		t.Fatal("unverified worker admitted")
+	}
+	active := true
+	end := c.BindWorker(id, pid, func() bool { return active })
+	defer end()
+	if got, ok := c.Resolve(123); !ok || got != id {
+		t.Fatal("active worker denied")
+	}
+	active = false
+	if _, ok := c.Resolve(123); ok {
+		t.Fatal("stale execution still bound")
+	}
+}

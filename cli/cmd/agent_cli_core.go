@@ -99,13 +99,13 @@ func consumeLeadingGlobalFlag(args []string, i int) (int, bool) {
 		return i + 1, true
 	case "--confirm":
 		return i + 1, true
-	case "--node", "--root", "--user", "--operator-stdin", "--caller-token", "--addr", "--reason":
+	case "--node", "--root", "--user", "--operator-stdin", "--caller-token", "--addr", "--request-id", "--reason":
 		if i+1 < len(args) {
 			return i + 2, true
 		}
 		return i, false
 	}
-	for _, prefix := range []string{"--node=", "--root=", "--user=", "--operator-stdin=", "--caller-token=", "--addr=", "--reason="} {
+	for _, prefix := range []string{"--node=", "--root=", "--user=", "--operator-stdin=", "--caller-token=", "--addr=", "--request-id=", "--reason="} {
 		if strings.HasPrefix(arg, prefix) {
 			return i + 1, true
 		}
@@ -141,7 +141,7 @@ func extractAgentCLIGlobals(args []string) (agentCLIGlobals, []string, error) {
 			g.jsonSet, g.jsonVal = true, false
 		case "--confirm":
 			g.confirm = true
-		case "--node", "--root", "--user", "--operator-stdin", "--caller-token", "--addr", "--reason":
+		case "--node", "--root", "--user", "--operator-stdin", "--caller-token", "--addr", "--request-id", "--reason":
 			if i+1 >= len(args) {
 				return g, nil, &agentUsageError{err: fmt.Errorf("flag %s requires a value", arg)}
 			}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -58,6 +59,7 @@ type WorkerApprovalFunc func(ctx context.Context, req WorkerApprovalRequest) (Wo
 
 // WorkerBoundary declares the managed delegation's duty and workspace.
 type WorkerBoundary struct {
+	Files         []string // exact text file names, supplied by trusted delegation only
 	DelegationID  string
 	Actor         string
 	Duty          WorkerDuty
@@ -143,6 +145,9 @@ func validateWorkerBoundary(spec *WorkerBoundary) (WorkerBoundary, error) {
 		return WorkerBoundary{}, fmt.Errorf("%w: nil boundary", ErrWorkerBoundaryInvalid)
 	}
 	out := *spec
+	if err := validateWorkerFiles(&out); err != nil {
+		return WorkerBoundary{}, err
+	}
 	out.DelegationID = strings.TrimSpace(out.DelegationID)
 	out.Actor = strings.TrimSpace(out.Actor)
 	out.WorkspaceRoot = strings.TrimSpace(out.WorkspaceRoot)
@@ -189,7 +194,7 @@ func (b WorkerBoundary) Canonical() (WorkerBoundary, error) {
 func (l *WorkerLease) MatchesBoundary(b WorkerBoundary) bool {
 	return l != nil && l.delegation != nil && l.delegationID == b.DelegationID &&
 		l.actor == b.Actor && l.duty == b.Duty && l.workspaceRoot == b.WorkspaceRoot &&
-		l.delegation.boundary.HomeDir == b.HomeDir
+		l.delegation.boundary.HomeDir == b.HomeDir && slices.Equal(l.delegation.boundary.Files, b.Files)
 }
 
 // Admit creates the single lease for a new delegation. A revoked delegation id
@@ -218,8 +223,10 @@ func (g *WorkerGate) Admit(spec WorkerBoundary, origin string) (*WorkerLease, er
 	}
 	writer := canonical.Duty == WorkerDutyWrite
 	if writer {
-		if _, active := g.writers[canonical.WorkspaceRoot]; active {
-			return nil, fmt.Errorf("%w: workspace %s has active writer", ErrWorkerWriterConflict, canonical.WorkspaceRoot)
+		for active := range g.writers {
+			if active == canonical.WorkspaceRoot || strings.HasPrefix(active, canonical.WorkspaceRoot+string(filepath.Separator)) || strings.HasPrefix(canonical.WorkspaceRoot, active+string(filepath.Separator)) {
+				return nil, fmt.Errorf("%w: workspace %s has active writer", ErrWorkerWriterConflict, canonical.WorkspaceRoot)
+			}
 		}
 	}
 	delegation := &workerDelegation{
@@ -296,6 +303,9 @@ func (l *WorkerLease) AuthorizeTool(tool string) error {
 	defer l.gate.mu.Unlock()
 	if l.released || l.delegation == nil || l.delegation.revoked {
 		return fmt.Errorf("%w: delegation %s", ErrWorkerBoundaryRevoked, l.delegationID)
+	}
+	if len(l.delegation.boundary.Files) > 0 && name != RouterToolPrefix+"worker_read" && name != RouterToolPrefix+"worker_write" {
+		return ErrWorkerBoundaryInvalid
 	}
 	if l.duty == WorkerDutyReadOnly && !IsWorkerReadOnlyTool(name) {
 		return fmt.Errorf("%w: tool %s", ErrWorkerReadOnly, name)

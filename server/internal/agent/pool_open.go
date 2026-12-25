@@ -294,7 +294,7 @@ func (p *Pool) runtimeChildEnv(protocol Protocol, env map[string]string, callerT
 func (p *Pool) openSession(ctx context.Context, protocol Protocol, def Definition, in agenttypes.OpenSessionInput, lease *agenttypes.WorkerLease) (agenttypes.Session, error) {
 	// Router 工具只存在于 claude 适配器；codex/acp 拿到工具说明装配错了，
 	// 必须显式失败而不是静默丢掉工具（那会让 Router 以为工具可用）。
-	if in.SessionChannel != "" && (lease != nil || in.CallerToken != "" || len(in.Tools) > 0 || in.ToolPolicy != nil || (protocol != ProtocolCodexSDK && protocol != ProtocolClaudeSDK)) {
+	if in.SessionChannel != "" && (lease != nil || in.CallerToken != "" || len(in.Tools) > 0 || in.ToolPolicy != nil || (protocol != ProtocolCodexSDK && protocol != ProtocolClaudeSDK && protocol != ProtocolACP)) {
 		return nil, errors.New("session channel requires a dedicated ordinary SDK chat")
 	}
 	if protocol != ProtocolClaudeSDK && (len(in.Tools) > 0 || in.ToolPolicy != nil) {
@@ -305,7 +305,9 @@ func (p *Pool) openSession(ctx context.Context, protocol Protocol, def Definitio
 		env, settingsJSON := p.claudeSessionEnv(def, in)
 		env = channelEnv(p.runtimeChildEnv(ProtocolClaudeSDK, env, in.CallerToken), in.SessionChannel)
 		toolPolicy := in.ToolPolicy
-		if lease != nil {
+		if lease != nil && lease.Duty() == agenttypes.WorkerDutyWrite {
+			in.Tools, toolPolicy = lease.FileTools()
+		} else if lease != nil {
 			toolPolicy = agenttypes.WorkerReadOnlyToolPolicy()
 		}
 		return p.openClaudeAdapter(ctx, claude.OpenOptions{
@@ -424,7 +426,8 @@ func (p *Pool) openSession(ctx context.Context, protocol Protocol, def Definitio
 			RootPath:        in.RootPath,
 			Command:         def.Command,
 			Args:            def.BuildArgs(in.RootPath),
-			Env:             p.runtimeChildEnv(ProtocolACP, env, ""),
+			Env:             channelEnv(p.runtimeChildEnv(ProtocolACP, env, ""), in.SessionChannel),
+			Dedicated:       in.SessionChannel != "",
 			Cwd:             def.ResolveCwd(in.RootPath),
 			ResumeSessionID: in.AgentSessionID,
 			RefreshSession:  in.Probe,

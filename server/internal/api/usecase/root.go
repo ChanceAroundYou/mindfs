@@ -29,6 +29,8 @@ type Registry interface {
 }
 
 type Service struct {
+	workerTurn    string
+	filesBoundary *agenttypes.WorkerBoundary
 	legacyRuntime bool
 	Registry      Registry
 	// hygieneSend 是自动压缩回合的执行入口；生产永远走 SendMessage，测试注入

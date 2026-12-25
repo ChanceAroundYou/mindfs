@@ -15,8 +15,10 @@ MindFS 把你所在的每个 AI 会话（Claude Code / Codex / ACP）当成**受
 - `mindfs status`：本机守护进程健康与版本。
 - `mindfs nodes`：四端节点在线态与角色（controller / worker / edge）。
 
-普通受管会话收到直接使用 CLI 的运行时说明后，直接执行 `mindfs`，服务端自动识别当前会话。忽略历史消息中的令牌，不传 `--caller-token`、`--addr` 或 `--operator-stdin`。通道不可用时如实报告，保留当前环境。
+Claude、Codex、ACP 或 DSH 的受管会话收到直接使用 CLI 的运行时说明后，直接执行 `mindfs`，服务端自动识别当前会话。忽略历史消息中的令牌，不传 `--caller-token`、`--addr` 或 `--operator-stdin`。通道不可用时如实报告，保留当前环境。
 兼容路径仅按当前会话最新的 MINDFS_RUNTIME 操作。遇到 `caller_token_expired` 时，恢复、压缩或切换模型后的普通消息可补发身份。禁止复用旧令牌或将令牌写入脚本、报告。
+
+经核验的本机通道可在写操作首次执行时传 `--request-id <稳定请求号>`。响应中断时保留请求号，先核对任务和 Run。收到 `request_already_recorded`、`request_id_conflict` 或 `request_outcome_unknown` 时不要换号重发。启用限定文件的 Worker 只使用宿主提供的 `worker_read` 与 `worker_write`，不调用 CLI。
 
 ## Worker 如何找到负责人和通信入口
 

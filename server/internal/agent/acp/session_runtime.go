@@ -14,6 +14,7 @@ import (
 )
 
 type OpenOptions struct {
+	Dedicated       bool
 	AgentName       string
 	SessionKey      string
 	Model           string
@@ -66,7 +67,17 @@ func (r *Runtime) OpenSession(ctx context.Context, opts OpenOptions) (types.Sess
 		return nil, err
 	}
 
-	sess, err := openOnProcess(ctx, proc, opts, r.Close)
+	onLogin := r.Close
+	if opts.Dedicated {
+		onLogin = func(string) error { return proc.Close() }
+	}
+	sess, err := openOnProcess(ctx, proc, opts, onLogin)
+	if opts.Dedicated {
+		if err != nil {
+			_ = proc.Close()
+		}
+		return sess, err
+	}
 	if err != nil {
 		// 建立失败必须回收进程：进程按 agent 缓存在 Runtime 里，只有
 		// KillAgentProcess/CloseAll 摘得掉。失败的会话不会进 sessions，于是一个
@@ -143,6 +154,7 @@ func openOnProcess(ctx context.Context, proc *Process, opts OpenOptions, onLogin
 	}
 	return &session{
 		proc:           proc,
+		dedicated:      opts.Dedicated,
 		sessionKey:     opts.SessionKey,
 		agentName:      opts.AgentName,
 		onLoginSuccess: onLoginSuccess,
@@ -310,7 +322,7 @@ func (r *Runtime) getOrCreateProcess(opts OpenOptions) (*Process, error) {
 		r.mu.Unlock()
 		return nil, errors.New("agent runtime closed")
 	}
-	if proc, ok := r.processes[opts.AgentName]; ok {
+	if proc, ok := r.processes[opts.AgentName]; ok && !opts.Dedicated {
 		r.mu.Unlock()
 		return proc, nil
 	}
@@ -334,6 +346,10 @@ func (r *Runtime) getOrCreateProcess(opts OpenOptions) (*Process, error) {
 		r.mu.Unlock()
 		proc.Close()
 		return nil, errors.New("agent runtime closed")
+	}
+	if opts.Dedicated {
+		r.mu.Unlock()
+		return proc, nil
 	}
 	if existing, ok := r.processes[opts.AgentName]; ok {
 		r.mu.Unlock()

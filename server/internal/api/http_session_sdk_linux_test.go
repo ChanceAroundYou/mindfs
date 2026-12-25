@@ -201,3 +201,67 @@ done
 		}
 	}
 }
+
+func TestSessionChannelACP(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	app, root, manager := newWindowTestApp(t)
+	program := filepath.Join(t.TempDir(), "dsh")
+	stub := `#!/bin/sh
+while IFS= read -r line;do
+ id=$(printf '%s' "$line"|sed -n 's/.*"id": *\([0-9]*\).*/\1/p')
+ [ -n "$id" ] || continue
+ case "$line" in
+ *initialize*) result='{"protocolVersion":1,"agentCapabilities":{}}';;
+ *session/new*) result='{"sessionId":"one"}';;
+ *session/prompt*)
+ case "$line" in *--caller-token*) echo 'leak' >> "$0.seen";;esac
+ if [ -n "$MINDFS_INTEGRATION_CLI" ];then
+ "$MINDFS_INTEGRATION_CLI" whoami --json >> "$0.seen" 2>&1
+ else
+ MINDFS_TEST_SDK_CHILD=1 "$TEST_BINARY" -test.run='^TestSDKChannelCLI$' 2>&1|sed '/^PASS$/d' >> "$0.seen"
+ fi
+ result='{"stopReason":"end_turn"}';;
+ *) result='{}';;
+ esac
+ printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$result"
+done
+`
+	if err := os.WriteFile(program, []byte(stub), 0700); err != nil {
+		t.Fatal(err)
+	}
+	l, err := sessionipc.Listen()
+	if errors.Is(err, syscall.ENOPROTOOPT) || errors.Is(err, syscall.ENOSYS) {
+		t.Skip("missing kernel process handles")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	channels := agentgw.NewSessionChannels(l.Addr().String())
+	reg := agentgw.NewCallerRegistry()
+	env := map[string]string{"TEST_BINARY": os.Args[0], "MINDFS_INTEGRATION_CLI": os.Getenv("MINDFS_INTEGRATION_CLI")}
+	pool := agent.NewPool(agent.Config{Agents: []agent.Definition{{Name: "dsh", Protocol: agent.ProtocolACP, Command: program, Env: env}}})
+	defer pool.CloseAll()
+	app.Agents = pool
+	app.SetRuntimeContext(usecase.RuntimeContextConfig{Channels: channels, Registry: reg, NodeName: "local"}, "u")
+	svc := &usecase.Service{Registry: app}
+	h := &HTTPHandler{AppContext: app, CallerRegistry: reg}
+	srv := NewSessionChannelServer(channels, h.Routes())
+	go srv.Serve(l)
+	defer srv.Close()
+	cur, err := manager.Create(ctx, session.CreateInput{Type: session.TypeChat, Name: "dsh", Agent: "dsh"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SendMessage(ctx, usecase.SendMessageInput{RootID: root, Key: cur.Key, Agent: "dsh", Content: "identify"}); err != nil {
+		t.Fatal(err)
+	}
+	seen, err := os.ReadFile(program + ".seen")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got agentgw.CallerIdentity
+	if err = json.Unmarshal(seen, &got); err != nil || got.SessionKey != cur.Key || got.Agent != "dsh" {
+		t.Fatalf("wrong ACP caller %v: %q", err, seen)
+	}
+}

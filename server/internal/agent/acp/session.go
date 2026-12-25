@@ -26,6 +26,7 @@ import (
 var initializeTimeout = 60 * time.Second
 
 type session struct {
+	dedicated     bool
 	proc          *Process
 	sessionKey    string
 	agentDebugLog *logs.AgentLogger
@@ -199,7 +200,17 @@ func (s *session) RuntimeDefaults(context.Context) (types.RuntimeDefaults, error
 	}, nil
 }
 
+func (s *session) ProcessID() int {
+	if !s.dedicated {
+		return 0
+	}
+	return s.proc.ProcessID()
+}
+
 func (s *session) Close() error {
+	if s.dedicated {
+		return s.proc.Close()
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	return s.proc.CloseSession(ctx, s.sessionKey)

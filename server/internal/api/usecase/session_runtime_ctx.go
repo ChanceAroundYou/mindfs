@@ -124,6 +124,9 @@ func (s *Service) runtimeCallerIdentity(sessionKey, rootID, taskID, agentName st
 	role := agentgw.RoleChat
 	if cfg.Registry != nil {
 		role = cfg.Registry.DeriveRole(taskID, false)
+		if s.workerTurn != "" {
+			role = agentgw.RoleWorker
+		}
 	} else if taskID != "" {
 		role = agentgw.RoleWorker
 	}
@@ -143,6 +146,9 @@ func (s *Service) runtimeCallerIdentity(sessionKey, rootID, taskID, agentName st
 // restart empties the registry, so the next turn re-issues automatically and
 // the gateway reports caller_token_expired for the stale one.
 func (s *Service) callerTokenFor(id agentgw.CallerIdentity) string {
+	if s.filesBoundary != nil {
+		return ""
+	}
 	cfg := s.runtimeContextConfig()
 	if cfg.Registry == nil || strings.TrimSpace(id.SessionKey) == "" {
 		return ""
@@ -201,7 +207,7 @@ func (s *Service) needsRuntimeTokenRefresh(current *session.Session, manager *se
 	if (supportsDevInstr && initial) || current == nil || manager == nil || current.Type == session.TypeRouter {
 		return false
 	}
-	if s.sessionChannel(current.TaskID, firstAgentName(agentName)) != "" {
+	if s.filesBoundary != nil || s.sessionChannel(current.TaskID, firstAgentName(agentName)) != "" {
 		return false
 	}
 	registry := s.runtimeContextConfig().Registry
@@ -222,6 +228,10 @@ func (s *Service) RuntimePreambleForSession(sessionKey, rootID, taskID string, a
 		return ""
 	}
 	id := s.runtimeCallerIdentity(sessionKey, rootID, taskID, firstAgentName(agentName))
+	if s.filesBoundary != nil {
+		cfg.Registry.RetireTokens(sessionKey)
+		return "Use only the worker_read and worker_write tools for the delegated files."
+	}
 	if s.sessionChannel(taskID, id.Agent) != "" {
 		cfg.Registry.RetireTokens(sessionKey)
 		contact := ResolveRuntimeContact(context.Background(), id, cfg.RuntimeOwners)
