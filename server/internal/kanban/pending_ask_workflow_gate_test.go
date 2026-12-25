@@ -152,6 +152,9 @@ func TestGateResolvedElsewhereSettlesUnifiedAsk(t *testing.T) {
 	if row.Status != RunflowNodeSuccess {
 		t.Fatalf("gate node status = %q, want success (reject must not rewrite)", row.Status)
 	}
+	if got := row.Output["decided_by"]; got != "cli:other" {
+		t.Fatalf("gate decision actor after replay = %v, want cli:other", got)
+	}
 }
 
 // 等待中的 gate 没有待办时，决议入口照样收口（no-op settle），不报错。

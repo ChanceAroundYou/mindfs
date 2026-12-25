@@ -680,7 +680,7 @@ groups:
     title: 多节点聚合与按 nodeId 路由
     kind: arch
     symptom: "切换节点后请求仍打旧节点（切了没反应）；跨节点同名项目串在一起；节点列表里同一台机器有两个不同 id；远端节点的小蓝灯永远不亮；同一台物理机挂两个部署前缀时（PC 上 WSL 走 /mindfs、Windows 走 /mindfs-win）后一个节点在界面里根本不出现，「添加节点」还报 node_url_exists；导入远端节点的外部会话时转圈很久后弹一条会自动消失的「导入失败」，但会话其实已经进了列表。"
-    why: "所有跨节点请求必须显式带 nodeId —— appPath(path) 不传 nodeId 会静默打当前激活节点；节点注册表 PALETTE 是主题色单源；合并旁路状态（如 multiProjectPendingByKey）只能增量重算成功节点的键，整体替换会在切节点/节点失败时误清。去重键必须带路径段而不是只比 origin：一台机器可以挂多个前缀（fork 的 Windows worker 与 WSL worker 共用 pc.xiaokubao.space），只比 origin 会吞掉第二条。NODE_REQUEST_TIMEOUT_MS 是给扇出**读**用的节点存活预算（本机 /api/sessions?multi_root=1 实测 100–400ms），**不能套在导入上**：转录可达上百 MB（pc-win 实测 codex rollout 105MB/160MB），服务端整份解析再逐条写 SQLite，耗时随转录大小走。套上去的后果是客户端在服务端还在干活时先判失败 —— 用户看到报错就再点一次，列表里出现两个同名会话；abort 还有第二重后果：连接一断服务端的请求 context 即被取消，块流从此写不进去（行照写），会话进了列表却只有行没有正文（机制见 G-Q 的「空壳行」）。导入走 withRequestDeadline 的 init.signal 逃生口自带 30 分钟 deadline。"
+    why: "所有跨节点请求必须显式带 nodeId —— appPath(path) 不传 nodeId 会静默打当前激活节点；节点注册表 PALETTE 是主题色单源；合并旁路状态（如 multiProjectPendingByKey）只能增量重算成功节点的键，整体替换会在切节点/节点失败时误清。去重键必须带路径段而不是只比 origin：一台机器可以挂多个前缀（fork 的 Windows worker 与 WSL worker 共用 pc.xiaokubao.space），只比 origin 会吞掉第二条。用户 2026-12-23 明确要求放开客户端请求时限：释放 Agent 会话（/api/agents/release-idle）、fork 会话（/api/sessions/fork）、外部会话导入、会话体检等用户显式触发的长操作可能远超固定秒数，net/api.ts 不再给任何请求注入跨节点 10 秒 deadline 或 RequestTimeoutError，per-endpoint 的 30 分钟/60 秒 signal 也一并移除；abort 断连会取消服务端请求 context、块流写不进去（机制见 G-Q 的「空壳行」），所以这些入口都保持无客户端超时。"
     files:
       - web/src/services/net/nodeRegistry.ts
       - web/src/hooks/useNodeRegistry.ts
@@ -692,6 +692,8 @@ groups:
       - web/src/services/base.ts
       - web/src/services/session/sessionApi.ts
       - web/src/services/session/sessionExternalApi.ts
+      - web/src/services/net/api.ts
+      - web/src/services/agent/agentMemory.ts
       - web/src/main.tsx
     tests:
       - web/tests/node-manager-panel.test.mjs
@@ -700,6 +702,7 @@ groups:
       - web/tests/cross-node-replying-state.test.mjs
       - web/tests/session-list-node-failure.test.mjs
       - web/tests/external-session-import-deadline.test.mjs
+      - web/tests/request-no-client-timeout.test.mjs
 
   - id: G-S
     title: 作用域隔离与列表折叠
@@ -3827,6 +3830,7 @@ groups:
       - web/tests/session-stream-timeline-split.test.mjs
       - web/tests/tool-card-grouping.test.mjs
       - web/tests/session-timeline-seq.test.mjs
+      - web/tests/session-timeline-ask-user.test.mjs
       - web/tests/message-mechanism-merges.test.mjs
     files:
       - web/src/hooks/useSessionStream.ts
@@ -4738,19 +4742,26 @@ groups:
   - id: G-GM
     title: Git view diff and history read model split
     kind: arch
-    symptom: "Diff, commit history, related-file diff/stats and their parsers share a large gitview file with the status/branch/worktree/action handlers, coupling read-model changes to repository mutation paths."
-    why: "The read-only diff/history implementation belongs together so history and related-file behavior can be reviewed independently from status and worktree actions."
-    boundary: "ReadDiff through ReadRelatedFileStats and repoContext.commitExists through parseHistoryItems move unchanged to gitview_history.go (653 lines); path mapping, history ordering, commit/diff selection and result shapes are unchanged. Parent gitview.go is 933 lines."
+    symptom: "历史与差异读取曾和仓库写操作耦合。未设置上游的本地分支每次读取历史还会产生一条 Git 命令错误日志。"
+    why: "历史、差异和关联文件统计独立于仓库写操作。上游分支是可选元数据，缺失时静默返回空值，已配置时仍按合并基点标记远端历史。"
+    boundary: "保留历史读取与解析的拆分、路径映射、排序、提交与差异选择及结果结构。仅对可选的上游引用探测使用 runGitQuiet，其他命令仍按原路径报告失败。"
     tests:
       - server/internal/gitview/gitview_stats_test.go
+      - server/internal/gitview/gitview_history_test.go
     files:
       - server/internal/gitview/gitview.go
+      - server/internal/gitview/git_command.go
       - server/internal/gitview/gitview_history.go
+      - server/internal/gitview/gitview_history_read.go
+      - server/internal/gitview/gitview_history_parse.go
+      - server/internal/gitview/gitview_history_stats.go
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
       - docs/archive/plans/rule-completion-rollout.md
     anchors:
+      - 'server/internal/gitview/gitview_history_stats.go:runGitQuiet(ctx, r.repoRoot, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")'
+      - 'server/internal/gitview/gitview_history_test.go:func TestRemoteHistoryHeadQuietWithoutUpstream('
       - server/internal/gitview/gitview_history_read.go:func ReadDiff
       - server/internal/gitview/gitview_history_read.go:func ListHistory
       - server/internal/gitview/gitview_history_stats.go:func ReadRelatedFileStats
@@ -6384,7 +6395,7 @@ groups:
     title: 移动端键盘上浮白屏 — 壳窗口底色按主题烧入 + 视口不缩
     kind: fix
     symptom: "键盘上浮时，WebView 让出的区域先闪一块纯色（实测 #F8FAFC = manifest 的 background_color），键盘再滑上来盖住它。浏览器里看不见（浏览器窗口底色跟页面主题走），装成 PWA（Edge/Chrome 添加到主屏）后必现：暗色主题闪白、亮色主题闪黑。另：安卓壳在键盘弹起时，用户可把可视视口向上拖，露出 278–484dp 的纯 #0F172A 空带（app 只有 485dp，布局视口却仍 791dp；会话头会被推出屏幕）。"
-    why: "三处叠加：① 浏览器里布局视口跟着键盘缩，画布随之变小，键盘尚未覆盖的那段空隙由宿主窗口底色填充 —— 显式写 interactive-widget=resizes-visual 锁死；② Android 壳按 adjustResize 缩 WebView 时露出的缝是 Activity 窗口底色（AppCompat DayNight 默认浅色），MindFSThemeBackground 桥把窗口/WebView 背景推成应用主题色，初值来自 values/values-night 的 mindfsWindowBackground；③ 装成 PWA 后那条缝是**壳自己的窗口底色**，取自 manifest 的 background_color，安装/更新时烧死 —— meta theme-color 管不到它（14:07 录像：meta 已是 #0f172a，缝仍是 #F8FAFC），视口开关也拦不住（14:53 录像：闪的那一帧页面像素与前一帧完全相同、在 y=970 处被裁断，壳是原生缩的 WebView；VirtualKeyboard overlaysContent 试过，缝一模一样，已退回），页面也画不出去。唯一通道是 manifest：静态那份按主用主题烧成暗色 #0f172a，亮色系主题由 index.html 首帧脚本改指 manifest-light.webmanifest，壳在下次 WebAPK 更新或重装时跟上 —— 切主题不会立刻变，这是壳的限制。④ 安卓壳 pan 锁：iOS 专属的 installIOSKeyboardPanLock 在安卓壳上是 no-op；syncViewportHeightAfterKeyboardChange 的 window.scrollTo(0,0) 重置不了可视视口 offset；故用 shouldInstallKeyboardPanLock (iOS || Android) 把锁泛化到安卓壳，shouldBlockKeyboardPan 仅在输入框聚焦 + 单指 + 非可滚目标 + 非输入框内部时 preventDefault + window.scrollTo(0,0)，监听器只在 focusin/focusout 期间挂载，SessionViewer 滚动容器补 overscrollBehaviorY:contain 拦链式滚动。"
+    why: "三处叠加：① 浏览器里布局视口跟着键盘缩，画布随之变小，键盘尚未覆盖的那段空隙由宿主窗口底色填充 —— 显式写 interactive-widget=resizes-visual 锁死；② Android 壳按 adjustResize 缩 WebView 时露出的缝是 Activity 窗口底色（AppCompat DayNight 默认浅色），MindFSThemeBackground 桥把窗口/WebView 背景推成应用主题色，初值来自 values/values-night 的 mindfsWindowBackground；③ 装成 PWA 后那条缝是**壳自己的窗口底色**，取自 manifest 的 background_color，安装/更新时烧死 —— meta theme-color 管不到它（14:07 录像：meta 已是 #0f172a，缝仍是 #F8FAFC），视口开关也拦不住（14:53 录像：闪的那一帧页面像素与前一帧完全相同、在 y=970 处被裁断，壳是原生缩的 WebView；VirtualKeyboard overlaysContent 试过，缝一模一样，已退回），页面也画不出去。唯一通道是 manifest：静态那份按主用主题烧成暗色 #0f172a，亮色系主题由 index.html 首帧脚本改指 manifest-light.webmanifest，壳在下次 WebAPK 更新或重装时跟上 —— 切主题不会立刻变，这是壳的限制。④ 安卓壳 pan 锁：iOS 专属的 installIOSKeyboardPanLock 在安卓壳上是 no-op；syncViewportHeightAfterKeyboardChange 的 window.scrollTo(0,0) 重置不了可视视口 offset；故用 shouldInstallKeyboardPanLock (iOS || Android) 把锁泛化到安卓壳，shouldBlockKeyboardPan 仅在输入框聚焦 + 单指 + 非可滚目标时 preventDefault + window.scrollTo(0,0)，监听器只在 focusin/focusout 期间挂载，SessionViewer 滚动容器补 overscrollBehaviorY:contain 拦链式滚动。2026-12-23 安卓录屏显示：手指从已聚焦的 contenteditable 内拖动时，旧逻辑仅因触点在编辑器就放行，WebView 把整页向上平移并在键盘上方露出大块空白；现在只放行确实可滚动且当前方向尚有空间的内部滚动，输入框空白区和滚动边界都会阻止页面平移。"
     boundary: "只影响 Android 壳、web 的 viewport 声明、PWA manifest 选择与移动端键盘抬升算法；不动会话/存储/多账户，控制面边界不变。"
     files:
       # Capacitor 壳整棵树（85121f7d 起从 android/ 移到 web/android/）：
@@ -9745,7 +9756,7 @@ groups:
       - 'server/internal/agent/fold/adapter.go:type Adapter interface {'
       - 'server/internal/agent/fold/adapter.go:Preview bool'
       - 'server/internal/agent/fold/preview.go:func (e *Engine) preview('
-      - 'server/internal/agent/proxy/live_compact_fold_request.go:Preview:        !allowed,'
+      - 'server/internal/agent/proxy/live_compact_fold_request.go:Preview:             !allowed,'
       - 'server/internal/agent/proxy/live_compact_gate_view.go:func gateFromOutcome(out fold.Outcome, growth int) liveCompactGate {'
       - 'server/internal/agent/proxy/fold_golden_test.go:const foldGoldenDir = "/tmp/mindfs-fold-golden"'
       - 'server/internal/agent/fold/engine.go:var ErrVerifyFailed = errors.New("live-compact: fold verification failed")'
@@ -9762,7 +9773,7 @@ groups:
       - 'server/internal/agent/proxy/provider_route.go:scanned := key != "" && r.Method == http.MethodPost'
       - 'server/internal/agent/proxy/provider_route.go:observed := scanned && s.harnessRuntimeFor(harnessForAdapter(adapterResponses)).cfg.Observes()'
       - 'server/internal/agent/proxy/provider_route.go:if observed && resp.Header.Get("Content-Encoding") == "" {'
-      - 'server/internal/agent/proxy/provider_route.go:s.noteActualContextWithReason(key, foldUsageTotals(usage), usage.MissingReason)'
+      - 'server/internal/agent/proxy/provider_route.go:_ = s.commitCacheSample(requestSample, totals)'
       - 'server/internal/agent/proxy/usage.go:func foldUsageTotals(usage fold.Usage) usageTotals {'
       - 'server/internal/agent/fold/ledger.go:UsageProvenance string `json:"usage_provenance"`'
       - 'server/internal/agent/fold/ledger.go:UsageProvenanceRelay = "relay"'
@@ -9798,7 +9809,7 @@ groups:
       - 'server/internal/agent/pool_codex_proxy.go:func proxyListening(proxyURL string) bool {'
       - 'server/internal/agent/proxy/thread.go:const threadKeyPrefix = "thread:"'
       - 'server/internal/agent/proxy/thread.go:func (s *Server) RegisterThread(threadID, sessionKey string) {'
-      - 'server/internal/agent/proxy/provider_route.go:body, result, pending, gate = s.foldRequestLedgerFor(key, "responses", body)'
+      - 'server/internal/agent/proxy/provider_route.go:body, result, pending, gate, metadataCtx = s.foldRequestLedgerForMetadata(key, "responses", body)'
       - 'server/internal/agent/proxy/provider_route.go:logLiveCompactProvider(key, gate, result, usage)'
       - 'server/internal/agent/proxy/proxy.go:return token[:index+1] + token[len(token)-keep:]'
       - 'server/internal/agent/proxy/live_compact_fold_request.go:func (s *Server) foldEngineFor(harness string) *fold.Engine {'
@@ -9819,7 +9830,7 @@ groups:
       - 'cli/cmd/startup.go:live_compact'
       - 'server/internal/agent/proxy/live_compact_proxy_test.go:func TestLiveCompactSharesBodyWithoutRacingTheRewrite('
       - 'server/internal/agent/proxy/live_compact_turn_test.go:func TestLiveCompactTurnPairsOneRequestEstimateWithItsOwnUsage('
-      - 'server/internal/agent/proxy/proxy.go:body, _, messagesLedger, gate = s.foldRequestLedger(token, body)'
+      - 'server/internal/agent/proxy/proxy.go:body, result, messagesLedger, gate, metadataCtx = s.foldRequestLedgerForMetadata(token, adapterAnthropic, body)'
       - 'server/internal/agent/proxy/live_compact_coverage_test.go:func TestFoldCoversBlocksBelowLegacyTokenFloor('
       - 'server/internal/agent/proxy/live_compact_log.go:gate=%s fold_ms=%d'
       - 'server/internal/agent/proxy/live_compact.go:would_fold_tokens=%d'
@@ -12643,54 +12654,14 @@ groups:
       - 'server/internal/kanban/workflow_executor.go:	profile := run.Graph.AgentProfileFor(node)'
       - 'server/internal/api/appcontext_workflow.go:func workflowNodeProfile(exec kanban.WorkflowNodeExecution) kanban.WorkflowNodeAgentProfile {'
   - id: G-PG
-    title: 超长会话提示：久 × 大 三档、N 轮后自动触发 harness 原生压缩（Claude + Codex）
+    title: 超长会话提示与手动压缩
     kind: feature
-    symptom: |
-      会话跑到两三小时、上下文十几万 token 之后，harness 会自己撞上硬上限并压一次 —— 时机由 CLI
-      决定，用户全程看不见；而在撞上限之前，界面没有任何「这个会话该收一收了」的信号。反过来，
-      内容不多的短会话、以及只久不大的低负载长对话都不该被打扰，一条规则要同时说清这三种情况。
+    symptom: 长时间高水位曾由 MindFS 主动派发摘要，提前打断工作并使缓存失效。
     why: |
-      ① **三档是纯函数**：`EvaluateHygiene(cfg, snap)` 只读活跃时长与上下文 token 两个数，
-      `long && big → hint`、`big → notice`、否则 `normal`、关掉 → `disabled`。阈值判定与「该不该
-      触发」只算这一次，测试直接打这张表；UI、自动触发、读口看到的结论天然一致。
-      ② **「久」是距上次压缩的累计活跃时长，不是创建时间也不是进程寿命**：`ObserveAt` 只把
-      `0 < gap <= idle_gap` 的间隔计入，挂机一夜再回来不会一夜之间变成「又久又大」；活跃时长与
-      观测锚点按会话落盘，重启不清零，harness 压缩时一起重置（见 ⑭）。
-      ③ **提示当轮不计数，且只有回合结束能推进**：`hinted` 从 false 翻 true 的那一轮
-      `turnsSinceHint` 仍是 0 —— 用户看到「还有 3 轮」时确实还剩 3 轮。读口 `Snapshot` 因此必须
-      完全无副作用（不置 `hinted`、不置 `autoAttempted`、不建记录）：它在回合中途随时会被胶囊
-      刷新触发，一旦改状态，提示窗口就整体少一轮（2026-11-21 实测「提示与自动压缩同一刻发生」）。
-      ④ **只有正常结束的用户回合推进计数**：`session_send.go` 只在 `sendErr == nil` 时调
-      `finishHygieneTurn`；取消/失败的回合、以 `/` 开头的命令回合、自动压缩自己那一轮都不算。
-      ⑤ **自动触发不打断在途回合**：`runHygieneAutoCompact` 先按 2s 轮询 `SessionTurnActive` 等会话
-      空闲（总预算 30 分钟），再以普通 `SendMessage` 发 `/compact`；失败（没有压缩事件或发送出错）
-      只置 `auto_failed` 并停手，不做退避重试 —— 通道坏了的话每轮重试只是把失败变成噪声。
-      ⑥ **成功以 harness 的压缩事件为准**：只有 `onCompactSeen` 被置位才算成功；`EventTypeCompact`
-      的处理里调 `MarkCompacted` 清提示与计数、把活跃时长归零并重设观测锚点（「久」从这次压缩重新
-      起算），手动与自动一致。
-      ⑦ **只认能本地压缩的 harness**：原生通道 `claude` / `codex`，以及探测结果里自报内置 `compact` 的 agent（如 `antigravity`，G-VX）；
-      `codex-acp` / `gemini` / `shell` 与非 chat 会话（命令、router、文件查看）一律跳过，手动入口直接 400 说明原因。
-      ⑧ **零值是默认而不是关闭**：`session_hygiene.enabled` 用 `*bool` 区分「没写」与「显式 false」，
-      数值 0 一律沿用默认；`harness.<name>` 只覆盖写出来的字段。配置只走 `config.json`，不进控制面。
-      ⑨ **读口与手动入口共用一套字段**：`HygieneView` 的字段既是胶囊入参也是档位结论来源，
-      前端不重算；`POST .../compact` 只把回合排出去（202），结果走正常会话事件流。
-      ⑩ **按钮禁用到真压缩结束**：线上 Claude 一次 `/compact` 要 3–9 分钟，固定 8 秒前端计时会让
-      用户以为「点了没反应」；`compact_pending` 由服务端在排程时置位、在收尾时清除，`compact_error`
-      把 Codex token 过期等具体原因写进胶囊。`compacting` 仍用于 POST 在途，二者合并成 `compactBusy`。
-      ⑪ **压缩后大小不靠猜**：Claude 的 compact boundary 原始 JSONL 带 `postTokens`，但 SDK typed message 不带；适配器按 UUID 从转录补读，除了塞进 `CompactNotice.PostTokens`，还写回自己的内存上下文 `s.context.TotalTokens` —— `message_done` 与 `GET /api/sessions/{key}` 读的都是这份内存态，而 `/compact` 回合没有 `message_delta`，不写回的话界面会一直显示压缩前的旧值（2026-11-22 现场：手动压缩 153572→17672，界面仍是 152K/200K）。API 侧的 `contextWindowAfterCompact` 仍是第二道防线，用它覆盖 `lastContextWindow` 并落库。Codex 没有这个数，保留后续 `token_count`。
-      ⑫ **stale 窗口不重复压缩**：压缩事件先到、`token_count` 未到时 `contextStale` 闸住 `Observe`，既不推进轮数也不发 `AutoCompactDue`；新 token 到来后清掉。胶囊累计行只显示总量（当前会话 + agent 的账本，不是全局，也不写「最近 200 次折叠」），所有 token 数字 <10k 原值、>=10k 用 k；不新增「压缩后上下文」展示行，也不改本轮请求 / 本轮节省两行。
-      ⑬ **压缩事件优先于流尾部异常**：Codex 的 `/compact` 回合可能在 `compacted` 落盘之后才因流关闭返回 `codex response stream ended unexpectedly`。`runHygieneAutoCompact` 先检查 `onCompactSeen`：已经报告过压缩就按成功收尾，只把流异常写进诊断日志，绝不写 `compact_error` / `auto_failed`；没有压缩事件时才保留原来的失败提示。
-      ⑭ **活跃时长跨重启、压缩即归零**：原先 `activeSeconds` 只在内存里，重启就归零，频繁重启的机器上「久」永远不成立。现在按 `root + session` 把 `active_seconds` 与 `last_seen` 写到 `<configDir>/session-hygiene/hy-<sha256[:12]>.json`（临时文件 + rename，0600/0700），启动时回填；收到 harness 压缩事件时两者一起重置并立即写盘，于是「久」始终表示距上次压缩的累计活跃时长。`ObserveAt` 更新后也写盘，因此跨重启仍按 idle gap 丢弃挂机空档。写盘失败只记日志，不阻断会话。只持久化这两项；`hinted` / 轮数 / pending / error / stale 仍只在进程内，重启后重新积累。
-    boundary: |
-      持久化的只有活跃时长与观测锚点，按账户各自一份（主账户 `<config-dir>/session-hygiene/`，其他账户 `<config-dir>/users/<id>/session-hygiene/`）。提示轮数、`hint`、`auto_failed`、`compact_pending/error`、`context_stale` 仍是进程内状态；服务停机期间发生的 harness 压缩收不到事件，锚点无法自动重置。会话删除暂不联动清理这些小文件：文件名是 scope 哈希，留待专门的清理策略，不扩大本次范围。
-      不自动新建会话、不归档、不删转录；不改 live-compact 的任何阈值；「只久」永不自动压缩；
-      不做跨会话面板。自动压缩失败后只能手动，用户需自己判断是否要新开会话。
-      端到端只在隔离实例验证过（`e2e/test_session_hygiene.py`，真实 Claude + 真实 `/compact`，
-      CLI 回 `compact_result=success`）：主体已随 `v0.5.5-1201-57/67` 四端发布，本轮活跃时长持久化尚未部署；提示状态不持久化，重启后「已提示 / 已失败」都会重来。Codex 的 access token 过期由
-      设备本地重新登录解决，本项目不复制或自动刷新设备凭据；胶囊只负责把错误显示出来。
-      手动压缩按钮按服务端 pending 状态禁用；旧节点不回该字段时只用 80 秒兜底，不声称能感知结果。
-      Claude postTokens 只在转录可读时补到；读不到就退回原值，不拿估算冒充真实值。Codex 压缩事件后若迟迟没有新 token_count，stale 闸会一直挡住自动压缩，直到下一次 token_count 或重启（stale 状态不持久化）。胶囊累计数来自当前会话 + agent 的 retained ledger，不是全局；账本仍保留最近 200 行供计算，但 UI 不再显示这个窗口数。
-      ⑬ 只修「压缩已发生但流尾部报错」的状态归类：不尝试从 Codex rollout 回填 token；如果 post-compact `token_count` 没进入事件流，`context_tokens` 仍可能是压缩前的值，stale 闸只保证不重复自动压缩。
+      按活跃时间和窗口比例展示提示。正常回合结束不调度 /compact。
+      保留手动压缩和已溢出后的有界恢复，等待空闲并以 harness 压缩事件判定成功。
+      手动入口按真实 pending 禁用，错误展示在胶囊，压缩事件重置持久活跃时长。
+      旧客户端的倒计时固定为 -1。Live Compact 的工具结果折叠不重置活跃时长。
     files:
       - server/internal/api/usecase/session_hygiene.go
       - server/internal/api/usecase/session_hygiene_store.go
@@ -12739,7 +12710,6 @@ groups:
     anchors:
       - 'server/internal/api/usecase/session_hygiene.go:HygieneStateHint = "hint"'
       - 'server/internal/api/usecase/session_hygiene.go:func EvaluateHygiene(cfg HygieneConfig, snap HygieneSnapshot) HygieneView {'
-      - 'server/internal/api/usecase/session_hygiene.go:func (t *HygieneTracker) Observe(rootID, sessionKey, harness string, contextTokens, contextWindow int, turnEnded bool) HygieneView {'
       - 'server/internal/api/usecase/session_hygiene.go:func (t *HygieneTracker) Snapshot(rootID, sessionKey, harness string, contextTokens, contextWindow int) HygieneView {'
       - 'server/internal/api/usecase/session_hygiene.go:func (t *HygieneTracker) MarkCompacted(rootID, sessionKey string) {'
       - 'server/internal/api/usecase/session_hygiene.go:func (t *HygieneTracker) markCompactedAt(rootID, sessionKey string, at time.Time) {'
@@ -12756,7 +12726,7 @@ groups:
       - 'server/internal/api/usecase/session_hygiene_wire.go:const hygieneCompactCommand = "/compact"'
       - 'server/internal/api/usecase/session_hygiene_wire.go:func (s *Service) hygieneAutoCompactSupported(harness string) bool {'
       - 'server/internal/api/usecase/session_hygiene_wire.go:func compactSupported(harness string, status agent.Status, statusKnown bool) bool {'
-      - 'server/internal/api/usecase/session_hygiene_wire.go:func (s *Service) scheduleHygieneAutoCompact(in SendMessageInput, harness string) {'
+      - 'server/internal/api/usecase/session_hygiene_wire.go:func (s *Service) scheduleManualCompact(in SendMessageInput, harness string) {'
       - 'server/internal/api/usecase/session_hygiene_wire.go:func (s *Service) runHygieneAutoCompact(in SendMessageInput) {'
       - 'server/internal/api/usecase/session_hygiene_wire.go:func (s *Service) finishHygieneCompact(in SendMessageInput, errText string) {'
       - 'server/internal/api/usecase/session_hygiene_test.go:func TestCompactPendingAndErrorAreVisibleInSnapshot(t *testing.T) {'
@@ -12765,7 +12735,7 @@ groups:
       - 'server/internal/api/usecase/session_hygiene_wire.go:reason=stream_error_after_compact'
       - 'server/internal/api/usecase/session_hygiene_wire.go:func (s *Service) CompactSession(ctx context.Context, in GetSessionContextSavingInput) error {'
       - 'server/internal/api/usecase/root.go:hygieneSend func(context.Context, SendMessageInput) error'
-      - 'server/internal/api/usecase/session_send_finish.go:s.scheduleHygieneAutoCompact(in, hygieneHarnessForSession(current))'
+      - 'server/internal/api/usecase/session_send_finish.go:s.hygieneTracker().clearRecoveredFailure('
       - 'server/internal/api/usecase/session_context_saving.go:return s.hygieneTracker().Snapshot(rootID, current.Key, harness, tokens, window)'
       - 'server/internal/api/http_session_context_saving.go:func (h *HTTPHandler) handleSessionCompact(w http.ResponseWriter, r *http.Request) {'
       - 'server/internal/api/http_routes.go:r.Post("/api/sessions/{key}/compact", h.handleSessionCompact)'
@@ -13305,6 +13275,7 @@ groups:
     #     带 no_usage_block。
     #   web/tests/context-saving-chip.test.mjs —— 有样本时按计费口径算节省率与累计。
     files:
+      - server/internal/agent/proxy/cache_sample.go
       - server/internal/api/usecase/session_hygiene_wire.go
       - server/internal/agent/fold/ledger.go
       - server/internal/agent/fold/types.go
@@ -13349,8 +13320,8 @@ groups:
       - 'server/internal/agent/proxy/thread.go:st.calibrationReset = true'
       - 'server/internal/agent/proxy/live_compact_calibration.go:owner.pendingForwardEst = est'
       - 'server/internal/agent/proxy/live_compact_calibration.go:func (st *sessionState) auxiliarySample() bool {'
-      - 'server/internal/agent/proxy/live_compact_calibration.go:if !st.auxiliarySample() {'
-      - 'server/internal/agent/proxy/live_compact_calibration.go:st.calibrationReset = false'
+      - 'server/internal/agent/proxy/cache_sample.go:if req.auxiliary {'
+      - 'server/internal/agent/proxy/cache_sample.go:owner.calibrationReset = false'
       - 'server/internal/agent/proxy/provider_route.go:fold.UsageMissingUpstreamUnreachable,'
       - 'server/internal/agent/proxy/provider_route.go:usage.MissingReason = missingReason'
       - 'server/internal/agent/proxy/live_compact_ledger.go:UsageMissingReason:             usage.MissingReason,'
@@ -15803,34 +15774,12 @@ groups:
 
   # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-QS
-    title: "会话卫生：按窗口百分比判「大」、连续过线回合自动压缩、胶囊恢复距上次压缩的活跃时长"
+    title: "会话卫生按窗口百分比提示，保留距上次压缩的活跃时长"
     kind: feature
-    symptom: |
-      用户重定的三条阈值：①「大」从绝对 140k 改成上下文窗口的 70%（窗口未知按 200k
-      基准）；②「久」改成距上次压缩的累计活跃 1 小时（空闲超 30 分钟的那段不计）；
-      ③自动压缩要「过线连续运行 3 轮」才触发，且只大的会话只提示、永不自动压缩。
-      另：胶囊详情里「距上次压缩的累计活跃时间」原先只在 notice/hint 两档渲染，
-      没到阈值的会话整行消失，用户观察到「从胶囊详情里消失了」。
+    symptom: 绝对 token 阈值无法适应不同窗口，原有连续过线计数会过早强制摘要。
     why: |
-      上游没有会话卫生特性，整条链路是本 fork 的定制。必须保留的四条判据：
-      ① 阈值按百分比，绝对 token 数在 200k 与 272k 窗口上差出一整个会话；窗口由
-      harness 上报（Claude / Codex / ACP 各自填 ModelContextWindow），缺失时回落
-      200k 而不是「不知道就不判」。
-      ② 过线计数是**连续**的，且刚过线的那一轮算第 1 轮（第 3 个连续过线回合结束
-      时压缩）；某一轮不再过线就清零 —— 否则几个月里断断续续过线会攒够总数突然
-      触发。
-      ③ 自动压缩只发生在 hint 档；notice（只大）与 normal 永不自动压缩。大会话的
-      自动压缩是 harness 自带职责，MindFS 不建自己的尺寸策略（用户明确否决了
-      「≥90% 紧急档」）。
-      ④ 读路径 `Snapshot` 必须零副作用、也不建记录：前端每次刷新胶囊都会调它，它
-      一旦顺手记一轮，倒计时会比真实行为快，实测会出现「提示与自动压缩同一刻发生」。
-      压缩事件（harness 自己的 /compact 或本特性的自动压缩）要把活跃时长、连续计数、
-      失败标记一起清零；live compact 的折叠不清零 —— 「久」指的是距上次压缩。
-      ⑤ 胶囊面板行只按 `hygiene.enabled` 渲染，只有倒计时仍只给 hint 档。
-    # 针对性测试：session_hygiene_test 钉三档、百分比换算与 200k 回落、到达轮计入、
-    # 连续计数重置、读路径不推进、压缩清零、harness 覆盖；startup_hygiene 钉新旧键
-    # 解析与别名优先级；session_hygiene(app) 钉默认值与 Harness 合并；chip 用例钉
-    # 面板行不再按档位隐藏。
+      默认活跃 1 小时、上下文达到窗口 70% 显示加强提示。窗口未知时按 200k 算。
+      正常回合和只读刷新均不触发压缩，旧 over_line_turns 与 hint_turns 配置无效。
     files:
       - server/internal/api/usecase/session_hygiene.go
       - server/internal/api/usecase/session_hygiene_wire.go
@@ -15861,20 +15810,15 @@ groups:
       - web/tests/context-saving-chip.test.mjs
     anchors:
       - 'server/internal/api/usecase/session_hygiene_test.go:func TestHygieneContextThresholdIsAPercentageOfTheWindow('
-      - 'server/internal/api/usecase/session_hygiene_test.go:func TestHygieneOverLineCountsTheArrivalTurn('
-      - 'server/internal/api/usecase/session_hygiene_test.go:func TestHygieneReadPathDoesNotAdvanceTheCounter('
-      - 'server/internal/api/usecase/session_hygiene_test.go:func TestHygieneUnderLineTurnResetsTheStreak('
-      - 'server/internal/api/usecase/session_hygiene_test.go:func TestHygieneAutoCompactBecomesDueOnTheThirdOverLineTurn('
+      - 'server/internal/api/usecase/session_hygiene_wire_test.go:func TestHygieneHighWaterOnlyHints('
       - 'server/app/session_hygiene_test.go:func TestSessionHygieneDefaults('
       - 'cli/cmd/startup_hygiene_test.go:func TestSessionHygieneDeprecatedKeys('
       - 'web/tests/context-saving-chip.test.mjs:距上次压缩的活跃时长不再按档位隐藏'
       - 'server/internal/api/usecase/session_hygiene.go:const hygieneDefaultContextWindow = 200000'
       - 'server/internal/api/usecase/session_hygiene.go:// ContextPercent 是「大」的阈值，按上下文窗口的百分比算'
-      - 'server/internal/api/usecase/session_hygiene.go:// OverLineTurns 是自动压缩前需要的**连续**过线用户回合数'
       - 'server/internal/api/usecase/session_hygiene.go:func hygieneContextLimit(cfg HygieneConfig, window int) int {'
       - 'server/internal/api/usecase/session_hygiene.go:rec.activeSeconds = 0'
       - 'server/app/session_hygiene.go:defaultHygieneContextPercent = 70'
-      - 'cli/cmd/startup_options.go:func hygieneOverLineTurns(scope string, turns, legacy *int) int {'
       - 'web/src/components/agent/ContextSavingIndicator.tsx:if (hygiene?.enabled) {'
       - 'web/src/i18n/locales/zh-CN-agents.ts:contextSaving.hygieneActive": "距上次压缩"'
       - 'docs/archive/plans/2026-11-21-session-hygiene-long-session-hint.md:# 超长会话提示：久 × 大 三档 + N 轮后自动触发 harness 压缩'
@@ -20032,10 +19976,10 @@ groups:
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
   - id: G-UI
-    title: "会话体检：长转录不再 10s 超时，入口与可复制会话信息收进会话标题栏菜单"
+    title: "会话体检：长转录无客户端请求超时，入口与可复制会话信息收进会话标题栏菜单"
     kind: fix
-    symptom: "大转录上点「重新检查 / 一键修复 / 清死锁」报「操作失败：request timed out after 10000ms」。会话体检入口原本在左侧文件树 ⋯ 菜单，点了不知道查的是哪个会话；会话节点/项目/会话名/编号无处可看、无法一键复制。"
-    why: "诊断逐行扫描完整转录，旧实现每行多次把 []byte 转成 string 做 Contains，大历史直接超过跨节点请求的通用 10s deadline（那是给节点存活探测用的）；这段慢路径与诊断入口位置都是 fork 的修复，合上游后若被覆盖，大转录会再次误报超时、会话信息又会散落在文件树菜单。"
+    symptom: "大转录上点「重新检查 / 一键修复 / 清死锁」曾报「操作失败：request timed out after 10000ms」。会话体检入口原本在左侧文件树 ⋯ 菜单，点了不知道查的是哪个会话；会话节点/项目/会话名/编号无处可看、无法一键复制。"
+    why: "诊断逐行扫描完整转录，旧实现每行多次把 []byte 转成 string 做 Contains，大历史耗时远超通用 deadline；客户端请求时限已按 2026-12-23 用户要求整体移除（net/api.ts 不再注入超时，体检 API 也不自带 60s signal）。这段慢路径与诊断入口位置都是 fork 的修复，合上游后若被覆盖，大转录会再次卡顿、会话信息又会散落在文件树菜单。"
     files:
       - server/internal/sessionmaintenance/diagnose.go
       - server/internal/sessionmaintenance/session_maintenance_test.go
@@ -20054,11 +19998,11 @@ groups:
       - web/tests/session-header-menu.test.mjs
     anchors:
       - 'server/internal/sessionmaintenance/diagnose.go:bytes.Contains(line, imageMarkerHint)'
-      - 'web/src/services/session/sessionMaintenanceApi.ts:const MAINTENANCE_REQUEST_TIMEOUT_MS = 60_000;'
+      - 'web/src/services/session/sessionMaintenanceApi.ts:function postJSON'
       - 'web/src/components/session/SessionHeaderMenu.tsx:t("sessionHealth.identity")'
       - 'web/src/components/session/SessionHeaderMenu.tsx:copyText(identityText)'
       - 'web/src/app/useAppSessionView.tsx:headerMenuNodeLabel'
-      - 'web/tests/session-maintenance-timeout.test.mjs:const MAINTENANCE_REQUEST_TIMEOUT_MS = 60_000;'
+      - 'web/tests/session-maintenance-timeout.test.mjs:session maintenance does not impose a client-side request deadline'
       - 'web/tests/session-maintenance-timeout.test.mjs:transcript diagnosis compares bytes'
       - 'web/tests/session-maintenance.test.mjs:会话体检事件已删除'
       - 'web/tests/session-header-menu.test.mjs:menu props must accept'
@@ -21067,8 +21011,8 @@ groups:
       web/src/styles/ 与 SettingsPage* partial。source-map.mjs 把两个逻辑路径映射为
       「入口 + 全部 partial」并按空串拼接（保留原字节序），Vitest 源码守卫与现有读 CSS
       文本的测试继续按逻辑路径工作。css-size-baseline 清空，使 reviewer-architecture-rules
-      的 CSS 棘轮对这两个入口生效；css-entry-hub.test.mjs 钉住 HEAD 字节等价、hub 只含
-      指令、partial 单归属。
+      的 CSS 棘轮对这两个入口生效。css-entry-hub.test.mjs 逐字节校验拆分前基线，
+      index.css 另计 G-VY 的 KaTeX 降级规则及插入位置，同时校验入口只含指令和 partial 单归属。
     files:
       - web/src/index.css
       - web/src/styles/buttons.css
@@ -21113,7 +21057,7 @@ groups:
       - 'web/tests/source-map-modules-css.mjs:export const CSS_MODULES = {'
       - 'web/tests/source-map.mjs:...CSS_MODULES,'
       - 'web/tests/source-map.mjs:const sep = logical.endsWith(".css") ? "" : "\n";'
-      - 'web/tests/css-entry-hub.test.mjs:index.css 拆分后选择器集合与 HEAD 逐字节一致'
+      - 'web/tests/css-entry-hub.test.mjs:index.css 拼接结果与拆分前基线加 KaTeX 降级样式逐字节一致'
       - 'web/tests/css-entry-hub.test.mjs:SettingsPage.css 拆分后选择器集合与 HEAD 逐字节一致'
       - 'web/tests/css-size-baseline.txt:# 规则：基线内文件行数只能 <= 记录值；基线外文件必须 <= 500；'
 
@@ -21493,7 +21437,7 @@ groups:
       - 'server/internal/agent/proxy/harness.go:harnessAntigravity = "antigravity"'
       - 'server/internal/agent/proxy/proxy.go:harness == harnessAntigravity && isChatCompletionsPath(remainder)'
       - 'server/internal/agent/proxy/live_compact.go:func isChatCompletionsPath(path string) bool'
-      - 'server/internal/agent/proxy/usage.go:PromptTokens        int `json:"prompt_tokens"`'
+      - 'server/internal/agent/proxy/usage.go:PromptTokens        *int `json:"prompt_tokens"`'
       - 'server/internal/agent/pool_open.go:func (p *Pool) antigravityCompactProxyEnv('
       - 'server/internal/agent/pool_open.go:out["AGY_LLM_GATEWAY_WIRE_PROTOCOL"] = "openai"'
       - 'server/internal/agent/pool_open.go:p.pendingProxyTokens[sessionKey] = binding'
@@ -21531,18 +21475,23 @@ groups:
       - 'server/internal/agent/acp/process_lifecycle.go:if isCompactSlashCommand(content) && sess.advertisesCommand("compact")'
       - 'server/internal/api/usecase/session_hygiene_wire.go:func compactSupported(harness string, status agent.Status, statusKnown bool) bool'
   - id: G-VY
-    title: Markdown display math 定界符规范化（`$$内容` 开、`内容$$` 闭）
+    title: Markdown 数学定界符规范化与 KaTeX 失败原文降级（不再整段染红）
     kind: fix
-    symptom: "Antigravity/Gemini 回复里，一条带 cases 公式的消息整段（包括标题与正文）显示成红色的 KaTeX 错误原文，消息后面所有 markdown 都不再渲染。"
-    why: "必须保留：remark-math 的 flow math 只在 `$$` 独占整行时才闭合。模型常把 display math 写成 `$$M=…` 开、`…,$$` 闭（定界符与公式同行）——行首 `$$` 后面的内容被当作 meta 丢掉，闭定界符又闭不上，于是从第一个公式一路吞到下一个独占行的 `$$` 或 EOF，整条消息变成一个 KaTeX 错误节点。`normalizeMarkdownMathDelimiters` 在交给 remark-math 之前把「行首 `$$` 且跨行的配对」规范成独占行 fence，同行 `$$x$$` 与行中的 `$$` 保持原样。"
-    boundary: "只改渲染前的文本预处理：fenced code、行内代码与转义 `\\$$` 不参与；不改 remark/rehype 插件链，不改消息存储与流式拼装。"
+    symptom: "Antigravity/Gemini 回复里，一条带 cases 公式的消息整段（包括标题与正文）显示成红色的 KaTeX 错误原文，消息后面所有 markdown 都不再渲染；定界符错位把中文正文吞进公式节点时，整片正文都变成红色，只剩零散公式可读。"
+    why: "必须保留：① remark-math 的 flow math 只在 `$$` 独占整行时才闭合。模型常把 display math 写成 `$$M=…` 开、`…,$$` 闭（定界符与公式同行）——行首 `$$` 后面的内容被当作 meta 丢掉，闭定界符又闭不上，于是从第一个公式一路吞到下一个独占行的 `$$` 或 EOF，整条消息变成一个 KaTeX 错误节点；`normalizeMarkdownMathDelimiters` 在交给 remark-math 之前把「行首 `$$` 且跨行的配对」规范成独占行 fence，同行 `$$x$$` 与行中的 `$$` 保持原样。② 只要上游有一条错位/不成对的 `$$`，后续配对仍可能整体相位漂移，把整段中文正文和 markdown 表格吞进公式节点；rehype-katex 失败时会把原文整段包进 `.katex-error` 并内联 `color:#cc0000`，导致整片文字不可读。`rehypeKatexErrorsReadable` 在 rehype-katex 之后把失败节点降级成小号红色「公式错误」标记 + 正常正文色原文，真正出错的位置仍有红色提示，其余文本保持可读。"
+    boundary: "只改渲染前的文本预处理与 rehype-katex 失败节点的展示：fenced code、行内代码与转义 `\\$$` 不参与规范化；不改 remark/rehype 主插件链（仅在 rehype-katex 后追加错误节点降级插件），不改 KaTeX 成功渲染结果，不改消息存储与流式拼装。"
     files:
       - web/src/components/common/markdownUtils.ts
+      - web/src/hooks/useMarkdownViewer.tsx
+      - web/src/styles/markdown.css
     tests:
       - web/tests/markdown-math-delimiters.test.mjs
     anchors:
       - 'web/src/components/common/markdownUtils.ts:function normalizeDisplayMathDelimiters'
       - 'web/src/components/common/markdownUtils.ts:return normalizeDisplayMathDelimiters(rewritten)'
+      - 'web/src/components/common/markdownUtils.ts:export function rehypeKatexErrorsReadable'
+      - 'web/src/hooks/useMarkdownViewer.tsx:rehypePlugins={[rehypeRaw, [rehypeSanitize, markdownSanitizeSchema], rehypeKatex, rehypeKatexErrorsReadable]}'
+      - 'web/src/styles/markdown.css:.markdown-viewer .katex-error-badge'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
@@ -24319,23 +24268,27 @@ groups:
       - 'server/internal/api/http_local_agent_escalate_test.go:TestEscalateSupervisionOffStillRoutesToRouter'
       - 'server/internal/kanban/router_prompt.md:执行层实测（`execution`）'
   - id: G-ZR
-    title: "人工门审批外部 CLI 入口：主控用户可批，caller-token agent 面自批 403"
+    title: "工作流人工门审批与决议人记录"
     kind: feature
-    symptom: "工作流停在 human_gate 时，只能回浏览器点批准；agent 会话里调审批又没有防自批边界（网关重放会剥掉 caller token）。"
-    why: "ResolveWorkflowHumanGateAs 把审批身份落进节点 output 的 decided_by（CLI 为 cli:<user>）；HTTP 层与 /local/api/agent/tasks 网关都拒绝带 X-MindFS-Caller-Token 的审批请求，防止 agent 自批自己卡住的门。合上游时若丢掉网关层检查，令牌会在重放时被剥掉，agent 面能绕过 403。"
+    symptom: "从不同入口处理同一个人工门时，待办应随节点决议收口，重复回答应保留首次生效的决定与决议人。"
+    why: "统一待办交由工作流服务裁决。ResolveWorkflowHumanGateAs 传入的非空身份写入节点 output 的 decided_by，同一决定可重放，相反决定不能覆盖已生效的节点终态。待办入口的调用规则见 G-WUA。"
     files:
       - server/internal/api/http_local_agent_tasks.go
+      - server/internal/api/http_task_pending_ask_answer.go
+      - server/internal/kanban/pending_ask_workflow_gate.go
       - server/internal/kanban/workflow_human_gate.go
       - server/internal/kanban/task_store_workflow_human_gate.go
       - cli/cmd/agent_cli_task.go
     tests:
       - server/internal/api/http_task_pending_ask_answer_test.go
+      - server/internal/kanban/pending_ask_workflow_gate_test.go
     anchors:
-      - 'server/internal/api/http_task_pending_ask_answer.go:if strings.TrimSpace(r.Header.Get(callerTokenHeaderName)) != "" {'
+      - 'server/internal/api/http_task_pending_ask_answer.go:svc.AnswerWorkflowHumanGateApproval('
       - 'server/internal/api/http_local_agent_tasks.go:func (h *HTTPHandler) handleLocalAgentTasks'
       - 'server/internal/kanban/workflow_human_gate.go:func (s *Service) ResolveWorkflowHumanGateAs'
       - 'server/internal/kanban/task_store_workflow_human_gate.go:func (s *TaskStore) DecideWorkflowHumanGate'
-      - 'server/internal/api/http_task_pending_ask_answer_test.go:func TestTaskPendingAskAnswerRejectsCallerToken(t *testing.T) {'
+      - 'server/internal/kanban/task_store_workflow_human_gate.go:output["decided_by"] = actor'
+      - 'server/internal/kanban/pending_ask_workflow_gate_test.go:func TestGateResolvedElsewhereSettlesUnifiedAsk('
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
@@ -25976,9 +25929,13 @@ groups:
   - id: G-WTS
     title: Live Compact 第一期：热缓存按净节省累积与批量提交、冷/未知保守择时与账本诊断
     kind: feature
-    symptom: "热缓存会话过去在普通 rail 内遇到任意小折叠就立即改写前缀，容易伴随缓存重建；本期把待提交候选按扣除指针卡成本后的净节省累积，并要求与上次提交保持间隔，超大小块与已知窗口紧急压力仍可立即折叠。账本/日志可观察新折与粘性净节省、候选积压、延迟原因、最早修改位置及改写前后缓存状态。"
-    why: "这是 MindFS Live Compact 的第二期演进基础，必须保留：① 热缓存小重写会破坏既有前缀缓存，扣净节省与请求间隔可降低新折叠频率与小事件占比；② 已提交 sticky 指针必须继续复用，冷缓存仍保守但不能把一次折叠后的预期未命中误判为新的冷缓存；③ 未知缓存/缺失 usage 保守处理，超大小块与已知窗口 90% 紧急压力保留绕行以免饥饿；④ 账本与日志只增字段，既有诊断与禁用/观察模式语义不变。合上游若丢失，热缓存又会退化为逐请求小折叠且失去第一期可观测口径。"
+    symptom: "热缓存会话过去在普通 rail 内遇到任意小折叠就立即改写前缀，容易伴随缓存重建；本期把待提交候选按扣除指针卡成本后的净节省累积，并要求与上次提交保持间隔，超大块和窗口压力下仍可立即折叠。账本/日志可观察新折与粘性净节省、候选积压、延迟原因、最早修改位置及改写前后缓存状态。"
+    why: "这是 MindFS Live Compact 的第二期演进基础，必须保留：① 热缓存小重写会破坏既有前缀缓存，扣净节省与请求间隔可降低新折叠频率与小事件占比；② 已提交 sticky 指针必须继续复用，冷缓存仍保守但不能把一次折叠后的预期未命中误判为新的冷缓存；③ 未知缓存/缺失 usage 保守处理，超大块和窗口压力可绕过普通批量限制。五期按 Claude Code / Codex 的有效窗口比例使用普通 70k / 80k、确认冷 50k / 60k 和压力 150k / 230k，显式普通与冷阈值优先。普通热批仅在缓存证据可靠且扣除 2 倍或 0.5 倍重建量后仍有收益时提交，归档失败后重新检查。压力有单次上限和滞回，缺窗口不能凭校准值触发。该机制不发送 /compact；④ 账本与日志只增字段，既有诊断与禁用/观察模式语义不变。合上游若丢失，热缓存又会退化为逐请求小折叠且失去第一期可观测口径。"
     files:
+      - server/internal/agent/fold/engine_helpers.go
+      - server/internal/agent/fold/policy_thresholds.go
+      - server/internal/agent/fold/rebuild_profile.go
+      - server/internal/agent/fold/select.go
       - cli/cmd/mindfs.go
       - cli/cmd/startup.go
       - cli/cmd/startup_apply.go
@@ -26010,15 +25967,33 @@ groups:
       - server/internal/agent/proxy/register.go
       - server/internal/agent/proxy/thread.go
       - docs/archive/plans/2026-12-22-live-compact-phase1.md
+      - docs/archive/plans/2026-12-24-live-compact-5.md
       - docs/plans/PLAN_HISTORY.md
       - docs/upstream-customizations.yaml
     tests:
+      - server/internal/agent/fold/policy_window_test.go
+      - server/internal/agent/proxy/fold_golden_test.go
+      - server/internal/agent/proxy/harness_config_test.go
+      - server/internal/agent/proxy/live_compact_concurrency_test.go
+      - server/internal/agent/proxy/live_compact_coverage_test.go
+      - server/internal/agent/proxy/live_compact_phase2_test.go
+      - server/internal/agent/proxy/thread_test.go
+      - server/internal/agent/proxy/usage_provenance_test.go
       - server/internal/agent/fold/policy_test.go
+      - server/internal/agent/fold/source_history_test.go
       - server/internal/agent/fold/phase1_engine_test.go
       - server/internal/agent/fold/offline_compare_test.go
       - server/internal/agent/proxy/live_compact_phase1_test.go
       - server/internal/agent/proxy/live_compact_testhelpers_test.go
     anchors:
+      - 'server/internal/agent/fold/policy_thresholds.go:func policyForWindow(name string, window int) windowPolicy {'
+      - 'server/internal/agent/fold/policy_window_test.go:func TestWindowPolicyEvidenceAndWeights('
+      - 'server/internal/agent/fold/policy_window_test.go:func TestWindowPolicyPartialRenderCost('
+      - 'server/internal/agent/fold/policy_window_test.go:func TestWindowPolicyPressureBoundAndSticky('
+      - 'server/internal/agent/fold/policy.go:func pressureThreshold(in PolicyInput) int {'
+      - 'server/internal/agent/fold/policy_test.go:func TestPolicy200kPressure('
+      - 'server/internal/agent/fold/source_history_test.go:func Test200kPressureReplay('
+      - 'server/internal/agent/proxy/live_compact_phase1_test.go:func TestProxy200kPressureWithoutReportedWindow('
       - 'server/internal/agent/fold/policy.go:func DecidePolicy(cfg Config, in PolicyInput) (Budget, Decision) {'
       - 'server/internal/agent/fold/policy.go:func (b *BatchState) ReplacePending(active map[PointerCacheKey]int) (net, count int) {'
       - 'server/internal/agent/fold/engine_render.go:func (e *Engine) probeNet(body []byte, candidate Candidate) (int, bool) {'
@@ -26114,6 +26089,9 @@ groups:
       - server/internal/agent/proxy/live_compact_first_forward_responses_test.go
       - server/internal/agent/proxy/live_compact_first_forward_replay_test.go
     anchors:
+      - 'server/internal/agent/fold/first_forward_normalize.go:func repeatedContentSections(text string) int {'
+      - 'server/internal/agent/fold/first_forward_classify_test.go:func TestFirstForwardPartialRepetitionPreservesUniqueContent('
+      - 'server/internal/agent/proxy/live_compact_first_forward_proxy_test.go:func TestFirstForwardProxyRepeatedContentArchiveIsolationAndStablePointer('
       - 'server/internal/agent/fold/first_forward.go:func ClassifyFirstForward(text, userText, toolName, inputSummary string) FirstForwardDecision {'
       - 'server/internal/agent/fold/first_forward_engine.go:func (e *Engine) firstForwardPass('
       - 'server/internal/agent/fold/first_forward_engine.go:func (e *Engine) newFirstForwardEntry('
@@ -26140,8 +26118,17 @@ groups:
     title: "Live Compact 第四期 A：会话级并发安全与代次保护"
     kind: fix
     symptom: "同一会话的并发请求不再触发 BatchState/ReplacePending/NoteNewCommit 数据竞争，并发回读统计快照不再共享失败原因 map，压缩信号或会话重注册后的旧决策不会回写新代次状态。"
-    why: "MindFS 在同一 token/thread/对话下会并发转发请求并共享批次累积、提交集合与首次转发状态；必须按会话串行化决策和状态提交、隔离跨会话锁、在锁内校验代次与注册身份并深拷贝诊断快照，才能避免竞态崩溃、错记批次计数或旧请求污染新会话。"
+    why: "MindFS 在同一 token/thread/对话下会并发转发请求并共享批次累积、提交集合与首次转发状态；必须按会话串行化决策和状态提交、隔离跨会话锁、在锁内校验代次与注册身份并深拷贝诊断快照，才能避免竞态崩溃、错记批次计数或旧请求污染新会话。五期在折叠快照中独立传递缓存证据，重写后预期未命中必须中断连续零读，防止触发额外冷折叠。请求与用量按代次、序号绑定。缺失的写计数不能沿用上一轮或按普通输入量计算。"
     files:
+      - server/internal/agent/proxy/cache_sample.go
+      - server/internal/agent/proxy/live_compact_turn.go
+      - server/internal/agent/proxy/live_compact_usage_tracking.go
+      - server/internal/agent/proxy/usage.go
+      - server/internal/agent/proxy/provider_route.go
+      - server/internal/agent/fold/cache_evidence.go
+      - server/internal/agent/proxy/cache_evidence.go
+      - server/internal/agent/proxy/live_compact_calibration.go
+      - server/internal/agent/proxy/live_compact.go
       - server/internal/agent/proxy/live_compact_session_snapshot.go
       - server/internal/agent/proxy/session_state.go
       - server/internal/agent/fold/adapter.go
@@ -26155,8 +26142,16 @@ groups:
       - server/internal/agent/proxy/live_compact_ledger.go
       - docs/upstream-customizations.yaml
     tests:
+      - server/internal/agent/proxy/live_compact_cache_sample_test.go
+      - server/internal/agent/proxy/phase4_observability_test.go
+      - server/internal/agent/proxy/cache_evidence_test.go
       - server/internal/agent/proxy/live_compact_concurrency_test.go
     anchors:
+      - 'server/internal/agent/proxy/cache_sample.go:func (s *Server) commitCacheSample('
+      - 'server/internal/agent/proxy/live_compact_cache_sample_test.go:func TestCacheSampleMissingWriteDoesNotReusePreviousValue('
+      - 'server/internal/agent/proxy/live_compact_cache_sample_test.go:func TestCacheSampleRequestBindingRejectsStaleResponse('
+      - 'server/internal/agent/proxy/cache_evidence.go:func (st *liveCompactState) cacheEvidence('
+      - 'server/internal/agent/proxy/cache_evidence_test.go:func TestCacheEvidenceContract('
       - 'server/internal/agent/proxy/session_state.go:foldMu sync.Mutex'
       - 'server/internal/agent/proxy/proxy.go:func (s *Server) handleCompactSignal('
       - 'server/internal/agent/proxy/live_compact_session_snapshot.go:func (s *Server) lockFoldSession('
@@ -26168,8 +26163,10 @@ groups:
     title: "Live Compact 第四期 B：归档回读闭环与内容保护"
     kind: fix
     symptom: "Read、shell 或既有回读接口读取本会话归档后，下一轮转发不再把回读结果再次精简；全文或范围原文完整进入模拟上游，旧指针保持稳定。用户明确要求保留全文、实验测量 JSON、未知语义 JSON 及隐藏失败上下文时首发保留原文。"
-    why: "三期首次精简把最新闭合工具结果压缩为指针卡，但模型按指针回读归档后，下一轮又会把回读结果重新压成指针，形成回读失效循环。必须在 fold 内核按受信会话、本会话拥有的归档与成对工具调用输入（Read/shell/HTTP 回读）识别回读并优先于旧指针保留结果，同时保持错误与科研/未知/源码/证明内容的保守保护，不能误豁免未拥有归档或跨会话路径。"
+    why: "三期首次精简把最新闭合工具结果压缩为指针卡，但模型按指针回读归档后，下一轮又会把回读结果重新压成指针，形成回读失效循环。必须在 fold 内核按受信会话、本会话拥有的归档与成对工具调用输入（Read/shell/HTTP 回读）识别回读并优先于旧指针保留结果，错误、证明、科研数据、全文请求和回读优先保护。源码首次和最近 keep_rounds 个闭合工具轮次保留原文，离开保护区才参与可回读的历史折叠。不能误豁免未拥有归档或跨会话路径。"
     files:
+      - server/internal/agent/fold/engine.go
+      - server/internal/agent/fold/plan.go
       - server/internal/agent/fold/types.go
       - server/internal/agent/fold/tool_input.go
       - server/internal/agent/fold/first_forward.go
@@ -26183,9 +26180,14 @@ groups:
       - server/internal/agent/fold/engine_test.go
       - docs/upstream-customizations.yaml
     tests:
+      - server/internal/agent/fold/first_forward_state_test.go
+      - server/internal/agent/fold/source_history_test.go
       - server/internal/agent/fold/tool_input_test.go
       - server/internal/agent/proxy/live_compact_first_forward_readback_test.go
     anchors:
+      - 'server/internal/agent/fold/first_forward_state.go:func (s *FirstForwardState) blocksHistory('
+      - 'server/internal/agent/fold/source_history_test.go:func TestSourceAgesIntoHistoricalBatch('
+      - 'server/internal/agent/fold/source_history_test.go:func TestSourceHistoryReplay('
       - 'server/internal/agent/fold/types.go:ToolInput ToolInput'
       - 'server/internal/agent/fold/tool_input.go:func (e *Engine) archiveReadbackMatch('
       - 'server/internal/agent/fold/first_forward_engine.go:if signal, matched := e.archiveReadbackSignal(req, owned, resultItem); matched {'
@@ -26197,8 +26199,28 @@ groups:
     title: "Live Compact 第四期 C：策略滞回与分块重建估算"
     kind: fix
     symptom: "普通热缓存的最终提交组合必须达到净节省下限，归档或渲染失败降额时整批延后而不提交小额；触发与回落目标采用滞回；客户端或配置窗口优先于适配器默认；含图像等非文本块时不再按原始字节线性放大缓存前缀，而是标明估算缺失；预览与执行使用同一策略和估算。"
-    why: "按字节位置线性估算会被 base64 图像或非文本载荷放大，导致误判缓存破坏代价；只按候选初始净节省检查又会在归档失败后提交低于门槛的小额批次。必须按消息块分布与粘性替换估算、不可靠时报告缺失，并把净节省复核放到最终可提交组合上，同时保持冷缓存、超大块与窗口紧急保护。"
+    why: "按字节位置线性估算会被 base64 图像或非文本载荷放大，导致误判缓存破坏代价；只按候选初始净节省检查又会在归档失败后提交低于门槛的小额批次。必须按消息块分布与粘性替换估算、不可靠时报告缺失，并把净节省复核放到最终可提交组合上，按可靠分块估算时，缓存重建量不能超过折叠后剩余的整个后缀，归档后按实际净节省重新判定收益。保留冷缓存、超大块与窗口紧急保护。五期必须区分当次实测、同代历史、配置与 harness 默认值，避免用适配器 272k 覆盖 Codex 258400 兜底。从实际 SDK 事件向当前会话传递窗口。重连或切换上下文后拒绝旧请求及旧回调，避免复用过期估算。"
     files:
+      - server/internal/agent/claude/session.go
+      - server/internal/agent/claude/session_message_loop_helpers.go
+      - server/internal/agent/claude/session_messages_tasks.go
+      - server/internal/agent/claude/window.go
+      - server/internal/agent/codex/session.go
+      - server/internal/agent/codex/session_events.go
+      - server/internal/agent/codex/session_events_parse.go
+      - server/internal/agent/codex/session_models.go
+      - server/internal/agent/codex/window.go
+      - server/internal/agent/fold/window_observation.go
+      - server/internal/agent/pool.go
+      - server/internal/agent/pool_window.go
+      - server/internal/agent/proxy/live_compact_calibration.go
+      - server/internal/agent/proxy/live_compact_chat_conversation.go
+      - server/internal/agent/proxy/live_compact_fold_request.go
+      - server/internal/agent/proxy/register.go
+      - server/internal/agent/proxy/session_state.go
+      - server/internal/agent/proxy/thread.go
+      - server/internal/agent/proxy/window_state.go
+      - server/internal/agent/fold/window.go
       - server/internal/agent/fold/outcome.go
       - server/internal/agent/fold/types.go
       - server/internal/agent/fold/adapter.go
@@ -26217,14 +26239,28 @@ groups:
       - server/internal/agent/proxy/live_compact_phase2_test.go
       - docs/upstream-customizations.yaml
     tests:
+      - server/internal/agent/claude/window_test.go
+      - server/internal/agent/codex/window_test.go
+      - server/internal/agent/fold/window_observation_test.go
+      - server/internal/agent/pool_window_test.go
+      - server/internal/agent/proxy/window_test.go
+      - server/internal/agent/fold/window_test.go
       - server/internal/agent/fold/phase4_policy_test.go
       - server/internal/agent/fold/anthropic/blocks_test.go
       - server/internal/agent/fold/responses/blocks_test.go
       - server/internal/agent/fold/chat/blocks_test.go
     anchors:
+      - 'server/internal/agent/pool_window.go:func (p *Pool) attachWindowObserver('
+      - 'server/internal/agent/proxy/window_state.go:func (s *Server) BindWindowObservation('
+      - 'server/internal/agent/pool_window_test.go:func TestPoolWindowObserversRejectReplacedSession('
+      - 'server/internal/agent/proxy/window_test.go:func TestWindowResetInvalidatesLateUsageAndCalibration('
+      - 'server/internal/agent/fold/window.go:func (e *Engine) ResolveWindow('
+      - 'server/internal/agent/fold/window_test.go:func TestHarnessWindowContract('
       - 'server/internal/agent/fold/policy.go:PolicyHysteresisPercent = 10'
       - 'server/internal/agent/fold/policy.go:func policyFallbackTarget('
       - 'server/internal/agent/fold/rebuild_profile.go:func estimateRebuildTokensWithProfile('
+      - 'server/internal/agent/fold/phase4_policy_test.go:func TestRebuildBoundedByRetainedSuffix('
+      - 'server/internal/agent/fold/phase4_policy_test.go:func TestRenderedBatchRejectsLossAfterArchiveFailure('
       - 'server/internal/agent/fold/engine.go:case budget.MinNetTokens > 0 && newNet < budget.MinNetTokens:'
       - 'server/internal/agent/fold/engine.go:func (e *Engine) effectiveWindow('
       - 'server/internal/agent/fold/types.go:Blocks []Block'
@@ -26236,8 +26272,14 @@ groups:
     title: "Live Compact 第四期 D：首次精简配置贯通与账本/回读观测"
     kind: feature
     symptom: "配置文件和启动参数可独立开关首次精简并调整窗口/阈值，含逐 harness 覆盖且显式 CLI 优先；账本区分未精简分母、线体净节省、非缓存输入与改写后可归因的缓存增量重建并兼容旧账本；接口与工具回读信号按逻辑归档范围去重并持久化，只记元数据，明确估算与实测，保留原文与敏感值。"
-    why: "首次精简策略需要可按节点/配置调节，且诊断必须能区分请求改写前后的真实线体节省、未缓存输入与缓存重建归因；否则容易把估算当实测、把重复回读计成多次、把旧账本误算成新样本，或在日志泄漏原文/命令/路径。合上游时丢失会导致配置入口失效、观测口径失真或回读去重/隐私保护退化。"
+    why: "首次精简策略需要可按节点/配置调节，且诊断必须能区分请求改写前后的真实线体节省、未缓存输入与缓存重建归因；否则容易把估算当实测、把重复回读计成多次、把旧账本误算成新样本，或在日志泄漏原文/命令/路径。合上游时丢失会导致配置入口失效、观测口径失真或回读去重/隐私保护退化。五期为主请求单列有界异步元数据，保留未改写分母、会话分组与证据来源，禁止将元数据模拟当成账单或端到端实测。"
     files:
+      - server/internal/agent/proxy/live_compact_metadata.go
+      - server/internal/agent/proxy/live_compact_metadata_hooks.go
+      - server/internal/agent/proxy/live_compact_metadata_store.go
+      - server/internal/agent/proxy/live_compact_metadata_replay.go
+      - server/internal/agent/proxy/live_compact_metadata_matrix.go
+      - server/internal/agent/proxy/testdata/live_compact_metadata_matrix.json
       - server/internal/agent/proxy/live_compact_calibration.go
       - cli/cmd/mindfs.go
       - cli/cmd/startup.go
@@ -26258,12 +26300,19 @@ groups:
       - docs/plans/PLAN_HISTORY.md
       - docs/upstream-customizations.yaml
     tests:
+      - server/internal/agent/proxy/live_compact_metadata_bench_test.go
+      - server/internal/agent/proxy/live_compact_metadata_test.go
+      - server/internal/agent/proxy/live_compact_metadata_offline_test.go
       - cli/cmd/phase4_live_compact_config_test.go
       - server/cmd/mindfs-server/phase4_config_test.go
       - server/internal/agent/fold/phase4_ledger_test.go
       - server/internal/agent/proxy/phase4_observability_test.go
       - server/internal/agent/proxy/phase4_candidate_replay_test.go
     anchors:
+      - 'server/internal/agent/proxy/live_compact_metadata_bench_test.go:func BenchmarkMetadataRequestPath('
+      - 'server/internal/agent/proxy/live_compact_metadata_offline_test.go:func TestLiveCompactMetadataOfflineMatrixAndSessionHoldout('
+      - 'server/internal/agent/proxy/live_compact_metadata_test.go:func TestMetadataCapsBytesOnRestart('
+      - 'server/internal/agent/proxy/live_compact_metadata_test.go:func TestLiveCompactMetadataCoversUnfoldedMainRequestWithoutPrivateContent('
       - 'cli/cmd/startup.go:WindowTokens *int `json:"window_tokens"`'
       - 'cli/cmd/startup_apply.go:if flags.LiveCompactFirstForward != nil && live.FirstForward != nil && !explicit["live-compact-first-forward"] {'
       - 'server/internal/agent/pool.go:WindowTokens:           opts.LiveCompactWindowTokens,'
@@ -26275,3 +26324,47 @@ groups:
       - 'server/internal/agent/proxy/live_compact_readback.go:func (s *Server) recordFirstForwardToolSignals(stateKey string, ledger *fold.FirstForwardLedger) {'
       - 'server/internal/agent/proxy/phase4_observability_test.go:func TestFirstForwardProxyToolReadbackSignalDedupeAndLedgerFields('
       - 'server/internal/agent/proxy/phase4_candidate_replay_test.go:func TestFirstForwardOfflineCandidateThresholds('
+  - id: G-WUA
+    title: "关闭 PendingAsk 审批的防自批门禁"
+    kind: fix
+    symptom: "Agent/CLI 通过审批接口回答待办时不再因 caller token、本地 CLI 标记或浏览器 Origin/Fetch Metadata 被拒绝；待办归属、root/task 关系、状态与 CAS 并发校验仍生效。"
+    why: "用户明确要求彻底关闭防自批机制。审批写入仍由现有待办所有权与生命周期约束保护，但调用面不再区分浏览器、CLI 与 Agent，避免合法的受管会话答复被 self_approval_forbidden 拦截。合上游时若恢复这些调用面门禁，会重新阻断获授权的审批操作。"
+    files:
+      - server/internal/api/http_approvals.go
+      - server/internal/api/http_task_pending_ask_answer.go
+      - server/internal/api/http_task_pending_ask_answer_test.go
+      - server/internal/api/http_global_pending_test.go
+      - docs/upstream-customizations.yaml
+    tests:
+      - server/internal/api/http_task_pending_ask_answer_test.go
+      - server/internal/api/http_global_pending_test.go
+    anchors:
+      - 'server/internal/api/http_task_pending_ask_answer_test.go:func TestTaskPendingAskAnswerAcceptsCallerToken('
+      - 'server/internal/api/http_global_pending_test.go:func TestApprovalNoLongerRequiresBrowser('
+      - 'server/internal/api/http_global_pending_test.go:func TestPendingApprovalNoLongerChecksBrowserOrigin('
+      - 'server/internal/api/http_global_pending_test.go:func TestTaskActionCannotDecideUnboundApproval('
+      - 'server/internal/api/http_task_pending_ask_answer.go:func (h *HTTPHandler) handlePendingAnswer('
+      - 'server/internal/api/http_task_pending_ask_answer.go:func (h *HTTPHandler) handleGlobalPendingAsks('
+
+  - id: G-WUB
+    title: "会话尾行跟随最近活动时间"
+    kind: fix
+    symptom: "工作流唤醒后完成没有新可见回复的工具轮次时，会话 updated_at 已推进，但底部仍显示旧回复时间与旧耗时。"
+    why: "会话回合结算可能只推进会话元数据，不产生新的可见 assistant exchange。尾行需要使用较新的 session.updated_at 表示最近活动，并隐藏属于旧回复的耗时，避免把后台工具轮次呈现成旧回复仍是最新活动。"
+    files:
+      - web/src/components/session/SessionViewer.tsx
+      - web/src/components/session/SessionViewerTurnActionsSlot.tsx
+      - web/src/components/session/sessionViewerFormat.ts
+      - web/src/components/session/sessionViewerTypes.ts
+      - web/tests/session-viewer-tail-activity.test.ts
+      - docs/archive/plans/2026-12-24-session-tail-activity-time.md
+      - docs/plans/PLAN_HISTORY.md
+      - docs/upstream-customizations.yaml
+    tests:
+      - web/tests/session-viewer-tail-activity.test.ts
+    anchors:
+      - 'web/tests/session-viewer-tail-activity.test.ts:it("uses the session activity time when a resumed turn has no newer visible exchange"'
+      - 'web/src/components/session/SessionViewerTurnActionsSlot.tsx:tailDisplay.hasNewerSessionActivity'
+      - web/src/components/session/SessionViewerTurnActionsSlot.tsx:const tailDisplay = resolveSessionTailDisplay(sessionUpdatedAt, meta.timestamp)
+      - web/src/components/session/sessionViewerFormat.ts:export function resolveSessionTailDisplay(
+      - web/tests/session-viewer-tail-activity.test.ts:describe("session tail activity timestamp"

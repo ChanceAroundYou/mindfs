@@ -197,7 +197,7 @@ func TestPolicyEmergencyOverrides(t *testing.T) {
 	if budget, decision = DecidePolicy(cfg, window); budget.CommitNew {
 		t.Fatalf("below window threshold folded = %+v", decision)
 	}
-	// Unknown window (0) never fires the emergency rail.
+	// No window or calibration: byte estimates alone cannot trigger pressure.
 	unknown := window
 	unknown.Window = 0
 	unknown.Current = 10000000
@@ -249,5 +249,33 @@ func TestColdUnknownAndPostFoldMissAreConservative(t *testing.T) {
 		LastUsageAt: now, NoReadStreak: 1, LastContext: 90000,
 	}, cfg, now); cold {
 		t.Fatal("single miss counted as cold")
+	}
+}
+
+func TestPolicy200kPressure(t *testing.T) {
+	cfg := policyTestConfig()
+	for _, tc := range []struct {
+		name                                   string
+		window, actual, forward, growth, limit int
+		want                                   bool
+	}{
+		{"explicit boundary", 200000, 159000, 159000, 1000, 160000, true},
+		{"explicit below", 200000, 159000, 159000, 999, 160000, false},
+		{"unknown with calibration", 0, 158000, 79000, 1000, 0, false},
+		{"unknown below", 0, 158000, 79000, 999, 0, false},
+		{"unknown without calibration", 0, 161000, 0, 0, 0, false},
+		{"explicit larger window", 272000, 161000, 161000, 0, 244800, false},
+		{"explicit smaller window", 100000, 90000, 90000, 0, 90000, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := policyInputAt(tc.actual)
+			in.Window = tc.window
+			in.Estimate = Estimate{Est: tc.forward + tc.growth + 1, Actual: tc.actual, ForwardEst: tc.forward, Growth: tc.growth}
+			in.PendingNet = 3500
+			b, d := DecidePolicy(cfg, in)
+			if b.CommitNew != tc.want || (d.PolicyReason == PolicyWindowEmergency) != tc.want || d.WindowEmergencyToken != tc.limit || d.Window != tc.window {
+				t.Fatalf("budget=%+v decision=%+v", b, d)
+			}
+		})
 	}
 }

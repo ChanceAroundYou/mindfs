@@ -5,8 +5,11 @@ package fold
 const (
 	DefaultNetSavingsTokens = 8192
 	DefaultBatchInterval    = 10
-	// WindowEmergencyPercent is the fraction of a known adapter window at which
-	// context pressure bypasses the hot batch threshold and interval.
+	// On a 200k window the harness may already summarize around 167k.
+	// Leave 40k for its reserve and the next response or large tool call.
+	primaryWindowTokens  = 200000
+	primaryWindowReserve = 40000
+	// Other reported window sizes keep their existing emergency ratio.
 	WindowEmergencyPercent = 90
 	// PolicyHysteresisPercent keeps a rail trigger latched after projected
 	// context crosses it, and holds a falling fallback target, until the
@@ -50,6 +53,7 @@ type BatchState struct {
 	// batch so a harness compaction starts from a clean release band.
 	TriggerLatched     bool
 	ColdTriggerLatched bool
+	PressureLatched    bool
 	FallbackTarget     int
 }
 
@@ -73,6 +77,7 @@ func (b *BatchState) Reset(epoch int, hasCommits bool) {
 	b.RequestsSinceCommit = 0
 	b.TriggerLatched = false
 	b.ColdTriggerLatched = false
+	b.PressureLatched = false
 	b.FallbackTarget = 0
 }
 
@@ -98,6 +103,7 @@ func (b *BatchState) NotePolicyHysteresis(d Decision) {
 	}
 	b.TriggerLatched = d.TriggerLatched
 	b.ColdTriggerLatched = d.ColdTriggerLatched
+	b.PressureLatched = d.PressureLatched
 	if d.FallbackTarget > 0 {
 		b.FallbackTarget = d.FallbackTarget
 	}
@@ -131,6 +137,19 @@ type PolicyInput struct {
 	TriggerLatched      bool
 	ColdTriggerLatched  bool
 	PreviousFallback    int
+	PressureLatched     bool
+}
+
+// pressureThreshold only changes when historical tool outputs can be
+// folded for other adapters. Calibrated usage alone is not a window.
+func pressureThreshold(in PolicyInput) int {
+	if in.Window == primaryWindowTokens {
+		return primaryWindowTokens - primaryWindowReserve
+	}
+	if in.Window > 0 {
+		return in.Window * WindowEmergencyPercent / 100
+	}
+	return 0
 }
 
 // DecidePolicy applies the Phase 1 policy.
@@ -140,7 +159,7 @@ type PolicyInput struct {
 // NetSavingsTokens and at least BatchInterval requests have elapsed since the
 // previous new commit (the first commit in an epoch does not wait). A cold
 // cache lowers the trigger to ColdRailTokens but stays on the same net and
-// interval rail; only a large block or a known-window emergency bypasses the
+// interval rail; only a large block or window pressure bypasses the
 // batch limits. The fallback target recorded for hysteresis is the existing
 // protected tail (KeepTailTokens), which bounds how far a fold event drains.
 func DecidePolicy(cfg Config, in PolicyInput) (Budget, Decision) {
@@ -152,9 +171,9 @@ func DecidePolicy(cfg Config, in PolicyInput) (Budget, Decision) {
 	if interval <= 0 {
 		interval = DefaultBatchInterval
 	}
-	windowEmergency := 0
-	if in.Window > 0 {
-		windowEmergency = in.Window * WindowEmergencyPercent / 100
+	windowEmergency := cfg.windowPolicy.pressure
+	if windowEmergency == 0 {
+		windowEmergency = pressureThreshold(in)
 	}
 	decision := Decision{
 		Est:                  in.Estimate.Est,
@@ -195,7 +214,7 @@ func DecidePolicy(cfg Config, in PolicyInput) (Budget, Decision) {
 	decision.FallbackTarget = policyFallbackTarget(cfg, in.Window, projected, in.PreviousFallback)
 
 	rail := cfg.RailTokens
-	railActive := projected > rail
+	railActive := projected > rail || cfg.windowPolicy.weight != 0 && projected == rail
 	if in.TriggerLatched && !railActive {
 		railActive = projected > rail*(100-PolicyHysteresisPercent)/100
 	}
@@ -207,12 +226,30 @@ func DecidePolicy(cfg Config, in PolicyInput) (Budget, Decision) {
 	decision.TriggerLatched = railActive
 	decision.ColdTriggerLatched = coldActive
 
+	decision.PressureLatched = windowEmergency > 0 && (projected >= windowEmergency ||
+		cfg.windowPolicy.weight != 0 && in.PressureLatched && projected > windowEmergency*(100-PolicyHysteresisPercent)/100)
 	if in.LargeBlock {
 		decision.Decision = GateFold
 		decision.PolicyReason = PolicyLargeBlock
 		return foldBudget, decision
 	}
-	if windowEmergency > 0 && projected >= windowEmergency {
+	if decision.PressureLatched {
+		if cfg.windowPolicy.weight != 0 {
+			// Allow one small rescue at entry. While pressure persists, require
+			// a full batch for another rewrite inside the normal interval.
+			if in.PressureLatched && in.HasCommitted && in.RequestsSinceCommit < interval {
+				if in.PendingNet < netThreshold {
+					decision.Decision, decision.PolicyReason, decision.DelayReason = GateBatchPending, PolicyBatchPending, DelayBatchInterval
+					return Budget{}, decision
+				}
+				foldBudget.MinNetTokens = netThreshold
+			}
+			// One bounded event, even when normal draining allows multiple chunks.
+			foldBudget.eventLimit = 262144
+			if cfg.MaxFoldBytes > 0 {
+				foldBudget.eventLimit = min(cfg.MaxFoldBytes, foldBudget.eventLimit)
+			}
+		}
 		decision.Decision = GateFold
 		decision.PolicyReason = PolicyWindowEmergency
 		return foldBudget, decision
@@ -234,6 +271,7 @@ func DecidePolicy(cfg Config, in PolicyInput) (Budget, Decision) {
 				decision.PolicyReason = PolicyNetSavings
 				budget := foldBudget
 				budget.MinNetTokens = netThreshold
+				budget.rebuildWeight = cfg.windowPolicy.weight
 				return budget, decision
 			}
 			return foldBudget, decision

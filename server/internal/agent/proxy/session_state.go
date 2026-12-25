@@ -42,6 +42,10 @@ type sessionState struct {
 	sessionKey  string // MindFS session key, for the live-compact ledger
 	foldAllowed bool   // false for isolated-ConfigDir (Router/workflow) sessions
 	live        liveCompactState
+	// window is the last harness-measured context capacity for this session.
+	// It is kept separate from live.lastContext (token usage): a missing window
+	// must never erase a usage sample, and a usage sample never becomes a window.
+	window fold.WindowState
 	// lastEstimate is the previous messages request's pre-fold size estimate,
 	// used for the rail projection (design §12.6).
 	lastEstimate int

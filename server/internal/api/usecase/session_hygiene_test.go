@@ -10,7 +10,6 @@ func hygieneConfig() HygieneConfig {
 		Enabled:        true,
 		ActiveSeconds:  3600,
 		ContextPercent: 70,
-		OverLineTurns:  3,
 		IdleGapSeconds: 1800,
 	}
 }
@@ -24,7 +23,7 @@ func seedActive(tracker *HygieneTracker, root, key string, hours int) {
 	}
 }
 
-// 三档行为是这次需求的全部：又久又大才提示并自动压缩；只大提示；只久什么
+// 三档行为是这次需求的全部：又久又大进入加强提示；只大提示；只久什么
 // 都不做。任何一个判据写反，用户要么被永久静音，要么在不该压缩的时候被压缩。
 func TestEvaluateHygieneBands(t *testing.T) {
 	cfg := hygieneConfig()
@@ -90,102 +89,17 @@ func TestEvaluateHygieneDisabledStopsEverything(t *testing.T) {
 	}
 }
 
-// 「过线运行 3 轮」把刚过线的那一轮算作第 1 轮：第 3 个连续过线回合结束时压缩。
-// 若不算它，实际会白送用户 4 轮，胶囊上的倒计时也会比真实行为慢一拍。
-func TestHygieneOverLineCountsTheArrivalTurn(t *testing.T) {
+func TestHygieneSnapshotDoesNotCreateRecord(t *testing.T) {
 	tracker := NewHygieneTracker(hygieneConfig())
-	seedActive(tracker, "root", "s1", 3)
-	view := tracker.Observe("root", "s1", "claude", 200000, 200000, true)
-	if view.State != HygieneStateHint {
-		t.Fatalf("state = %q, want hint", view.State)
-	}
-	if view.TurnsOverLine != 1 {
-		t.Fatalf("turns over line = %d, want 1 (the arrival turn counts)", view.TurnsOverLine)
-	}
-	if view.TurnsUntilAutoCompact != 2 {
-		t.Fatalf("turns until auto = %d, want 2", view.TurnsUntilAutoCompact)
-	}
-	if view.AutoCompactDue {
-		t.Fatal("the arrival turn must not be due")
+	tracker.Snapshot("root", "s1", "claude", 200000, 200000)
+	if len(tracker.records) != 0 {
+		t.Fatal("snapshot created a record")
 	}
 }
 
-func TestHygieneAutoCompactBecomesDueOnTheThirdOverLineTurn(t *testing.T) {
-	tracker := NewHygieneTracker(hygieneConfig())
-	seedActive(tracker, "root", "s1", 3)
-	tracker.Observe("root", "s1", "claude", 200000, 200000, true) // 第 1 轮
-	for i := 2; i <= 3; i++ {
-		view := tracker.Observe("root", "s1", "claude", 200000, 200000, true)
-		if i < 3 {
-			if view.AutoCompactDue {
-				t.Fatalf("due after %d of 3 over-line turns", i)
-			}
-			if view.TurnsUntilAutoCompact != 3-i {
-				t.Fatalf("turns until auto = %d after %d turns, want %d", view.TurnsUntilAutoCompact, i, 3-i)
-			}
-			continue
-		}
-		if !view.AutoCompactDue {
-			t.Fatal("the third consecutive over-line turn must be due")
-		}
-		if view.TurnsOverLine != 3 {
-			t.Fatalf("turns over line = %d, want 3", view.TurnsOverLine)
-		}
-	}
-}
-
-// 连续过线：中间掉下去过就重新攒。否则一个会话几个月里断断续续过线，
-// 攒够的总数也会在某天突然触发压缩。
-func TestHygieneUnderLineTurnResetsTheStreak(t *testing.T) {
-	tracker := NewHygieneTracker(hygieneConfig())
-	seedActive(tracker, "root", "s1", 3)
-	tracker.Observe("root", "s1", "claude", 200000, 200000, true)
-	tracker.Observe("root", "s1", "claude", 200000, 200000, true)
-	if view := tracker.Observe("root", "s1", "claude", 50000, 200000, true); view.TurnsOverLine != 0 {
-		t.Fatalf("an under-line turn must reset the streak, got %d", view.TurnsOverLine)
-	}
-	view := tracker.Observe("root", "s1", "claude", 200000, 200000, true)
-	if view.TurnsOverLine != 1 || view.AutoCompactDue {
-		t.Fatalf("the streak must restart from 1: %+v", view)
-	}
-}
-
-// 读到不变的回包不等于用户又说了话：中间态查询不能偷偷把轮数推满。
-func TestHygieneOnlyTurnEndsAdvanceTheCounter(t *testing.T) {
-	tracker := NewHygieneTracker(hygieneConfig())
-	seedActive(tracker, "root", "s1", 3)
-	tracker.Observe("root", "s1", "claude", 200000, 200000, true)
-	for i := 0; i < 5; i++ {
-		view := tracker.Observe("root", "s1", "claude", 200000, 200000, false)
-		if view.TurnsOverLine != 1 {
-			t.Fatalf("read-only observation advanced the counter to %d", view.TurnsOverLine)
-		}
-	}
-}
-
-// 只读路径同样不能推进：前端每次刷新胶囊都会调 Snapshot，它一旦顺手记一轮，
-// 用户看到的倒计时就比真实行为快，实测会出现「提示和自动压缩同一刻发生」。
-func TestHygieneReadPathDoesNotAdvanceTheCounter(t *testing.T) {
-	tracker := NewHygieneTracker(hygieneConfig())
-	seedActive(tracker, "root", "s1", 3)
-	for i := 0; i < 3; i++ {
-		view := tracker.Snapshot("root", "s1", "claude", 200000, 200000)
-		if view.TurnsOverLine != 0 || view.AutoCompactDue {
-			t.Fatalf("snapshot consumed a turn: %+v", view)
-		}
-	}
-	if view := tracker.Observe("root", "s1", "claude", 200000, 200000, true); view.TurnsOverLine != 1 {
-		t.Fatalf("observe after snapshots = %d, want 1", view.TurnsOverLine)
-	}
-}
-
-// 压缩之后上下文变小，提示必须自己消失；再变长要重新积累 N 轮，不能沿用旧计数。
-// 活跃时长也从这次压缩重新起算：旧会话的「久」不能让刚压缩完的会话立刻又到期。
 func TestHygieneCompactionClearsHint(t *testing.T) {
 	tracker := NewHygieneTracker(hygieneConfig())
 	seedActive(tracker, "root", "s1", 3)
-	tracker.Observe("root", "s1", "claude", 200000, 200000, true)
-	tracker.Observe("root", "s1", "claude", 200000, 200000, true)
 	// 压缩之后上下文仍然很大（真实压缩只是把历史摘要掉）：清提示不能靠
 	// 「掉出大档」这条分支顺带完成，MarkCompacted 必须自己把状态清干净。
 	base := time.Unix(1_700_000_000, 0)
@@ -194,22 +108,13 @@ func TestHygieneCompactionClearsHint(t *testing.T) {
 	if view.ActiveSeconds != 0 || view.TurnsOverLine != 0 || view.State != HygieneStateNotice {
 		t.Fatalf("snapshot after compaction = %+v, want fresh active time and no hint", view)
 	}
-	// 压缩后重新积累够「久」才重新进提示档，且从第 1 轮重新数。
+	// 压缩后重新积累够「久」才重新进提示档。
 	for i := 1; i <= 4; i++ {
 		tracker.ObserveAt("root", "s1", "claude", base.Add(time.Duration(i)*30*time.Minute))
 	}
-	first := tracker.Observe("root", "s1", "claude", 200000, 200000, true)
+	first := tracker.Snapshot("root", "s1", "claude", 200000, 200000)
 	if first.State != HygieneStateHint {
 		t.Fatalf("state after re-accumulating active time = %q, want hint", first.State)
-	}
-	if first.TurnsOverLine != 1 {
-		t.Fatalf("re-hinted session = %d turns over line, want 1", first.TurnsOverLine)
-	}
-	if first.AutoCompactDue {
-		t.Fatal("re-hinted session must not be due on the arrival turn")
-	}
-	if first.TurnsUntilAutoCompact != 2 {
-		t.Fatalf("re-hinted session starts at %d turns until auto, want 2", first.TurnsUntilAutoCompact)
 	}
 }
 
@@ -234,65 +139,10 @@ func TestHygieneActiveTimeIgnoresIdleGaps(t *testing.T) {
 func TestHygieneSessionsAreIsolated(t *testing.T) {
 	tracker := NewHygieneTracker(hygieneConfig())
 	seedActive(tracker, "root", "s1", 3)
-	tracker.Observe("root", "s1", "claude", 200000, 200000, true)
 	view := tracker.Snapshot("root", "s2", "claude", 200000, 200000)
 	// 另一个会话只共享配置，不共享任何计数；它够大但不够久，停在 notice 档。
 	if view.State != HygieneStateNotice || view.TurnsOverLine != 0 || view.TurnsUntilAutoCompact != -1 {
 		t.Fatalf("session s2 inherited s1 state: %+v", view)
-	}
-}
-
-// 自动压缩失败一次后不再重试，直到用户手动压缩或会话离开提示带 —— 否则每轮
-// 都朝一个坏通道重试，把失败变成噪声。
-func TestHygieneAutoFailureStopsRetries(t *testing.T) {
-	tracker := NewHygieneTracker(hygieneConfig())
-	seedActive(tracker, "root", "s1", 3)
-	tracker.Observe("root", "s1", "claude", 200000, 200000, true)
-	tracker.Observe("root", "s1", "claude", 200000, 200000, true)
-	tracker.Observe("root", "s1", "claude", 200000, 200000, true)
-	tracker.MarkAutoFailed("root", "s1")
-	view := tracker.Observe("root", "s1", "claude", 200000, 200000, true)
-	if view.AutoCompactDue {
-		t.Fatal("auto compaction must not be due after a failure")
-	}
-	if !view.AutoFailed {
-		t.Fatal("view must report the previous failure")
-	}
-	tracker.MarkCompacted("root", "s1")
-	view = tracker.Observe("root", "s1", "claude", 200000, 200000, true)
-	if view.State != HygieneStateNotice && view.AutoFailed {
-		t.Fatalf("compaction did not clear the failure: %+v", view)
-	}
-}
-
-// 到期只报一次：自动压缩是异步的，派发之后、结果回来之前每轮都会再算出「到期」。
-// 不拦的话，用户每说一句话就再开一次压缩回合。
-func TestHygieneAutoCompactIsReportedOnlyOnce(t *testing.T) {
-	tracker := NewHygieneTracker(hygieneConfig())
-	seedActive(tracker, "root", "s1", 3)
-	tracker.Observe("root", "s1", "claude", 200000, 200000, true)
-	tracker.Observe("root", "s1", "claude", 200000, 200000, true)
-	if !tracker.Observe("root", "s1", "claude", 200000, 200000, true).AutoCompactDue {
-		t.Fatal("third over-line turn must report the trigger")
-	}
-	for i := 0; i < 3; i++ {
-		view := tracker.Observe("root", "s1", "claude", 200000, 200000, true)
-		if view.AutoCompactDue {
-			t.Fatalf("due was reported again on follow-up observation %d", i)
-		}
-		if view.State != HygieneStateHint || !view.Enabled {
-			t.Fatalf("view should keep showing the hint while the trigger is in flight: %+v", view)
-		}
-	}
-	// 失败之后不再重试；一次真实压缩之后重新积累。
-	tracker.MarkAutoFailed("root", "s1")
-	if tracker.Observe("root", "s1", "claude", 200000, 200000, true).AutoCompactDue {
-		t.Fatal("failed auto compaction must not be retried")
-	}
-	tracker.MarkCompacted("root", "s1")
-	view := tracker.Observe("root", "s1", "claude", 200000, 200000, true)
-	if view.AutoCompactDue || view.AutoFailed {
-		t.Fatalf("compaction must clear the in-flight/failed state: %+v", view)
 	}
 }
 
@@ -301,21 +151,20 @@ func TestHygieneConfigHarnessOverride(t *testing.T) {
 		Enabled:        true,
 		ActiveSeconds:  3600,
 		ContextPercent: 70,
-		OverLineTurns:  3,
 		Harness: map[string]HygieneConfig{
-			"codex": {ContextPercent: 80, OverLineTurns: 2},
+			"codex": {ContextPercent: 80},
 		},
 	}
 	tracker := NewHygieneTracker(cfg)
 	codex := tracker.ConfigFor("codex")
-	if codex.ContextPercent != 80 || codex.OverLineTurns != 2 {
+	if codex.ContextPercent != 80 {
 		t.Fatalf("codex override = %+v", codex)
 	}
 	if codex.ActiveSeconds != 3600 || !codex.Enabled {
 		t.Fatalf("codex override dropped global fields: %+v", codex)
 	}
 	claude := tracker.ConfigFor("claude")
-	if claude.ContextPercent != 70 || claude.OverLineTurns != 3 {
+	if claude.ContextPercent != 70 {
 		t.Fatalf("claude inherited codex override: %+v", claude)
 	}
 }
@@ -346,23 +195,5 @@ func TestCompactPendingAndErrorAreVisibleInSnapshot(t *testing.T) {
 	view = tracker.Snapshot("root", "s1", "claude", 200000, 200000)
 	if !view.CompactPending || view.CompactError != "" {
 		t.Fatalf("a new compact must clear the previous error: %+v", view)
-	}
-}
-
-// 压缩回合没有新的 message_delta，持久化的上下文大小可能还是压缩前的旧值。
-// 在新 token_count 到达之前，不能再拿旧值触发第二第三次压缩。
-func TestHygieneStaleContextBlocksAutoCompactUntilCleared(t *testing.T) {
-	tracker := NewHygieneTracker(hygieneConfig())
-	seedActive(tracker, "root", "s1", 3)
-	tracker.Observe("root", "s1", "claude", 200000, 200000, true) // 第 1 轮
-	tracker.Observe("root", "s1", "claude", 200000, 200000, true) // 第 2 轮
-
-	tracker.MarkContextStale("root", "s1")
-	if view := tracker.Observe("root", "s1", "claude", 200000, 200000, true); view.AutoCompactDue {
-		t.Fatal("stale context must not trigger another compaction")
-	}
-	tracker.ClearContextStale("root", "s1")
-	if view := tracker.Observe("root", "s1", "claude", 200000, 200000, true); !view.AutoCompactDue {
-		t.Fatalf("fresh context must release the gate: %+v", view)
 	}
 }

@@ -5,15 +5,82 @@ import (
 	"unicode"
 )
 
-func logRepeated(text string, unique int) bool {
+func logRepeated(text string) bool {
+	rawLines := nonEmptyRawLines(text)
 	lines := nonEmptyNormalizedLines(text)
 	if len(lines) < 6 {
 		return false
 	}
-	if unique <= 2 {
+	seen := make(map[string]int)
+	structured := 0
+	repeats := 0
+	for index, line := range lines {
+		if logLineStructured(rawLines[index]) {
+			structured++
+		}
+		seen[line]++
+		if seen[line] >= 2 {
+			repeats++
+		}
+	}
+	if len(seen) <= 2 {
 		return true
 	}
-	return unique*100 <= len(lines)*25
+	return structured*2 >= len(lines) && repeats*2 >= len(lines) && len(seen)*100 <= len(lines)*40
+}
+
+func nonEmptyRawLines(text string) []string {
+	raw := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	out := make([]string, 0, len(raw))
+	for _, line := range raw {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}
+
+func logLineStructured(line string) bool {
+	if line == "" {
+		return false
+	}
+	if stripLeadingTimestamp(line) != line {
+		return true
+	}
+	lower := strings.ToLower(line)
+	for _, marker := range []string{"level=", "error:", "warn:", "info:", "debug:", "trace:", "status=", "path="} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return strings.Count(line, "=") >= 2 || strings.Count(line, ":") >= 2
+}
+
+// Only a complete repetition can justify folding otherwise unknown text.
+// A repeated prefix may be followed by a unique finding. Use the prefix
+// function to find the shortest period in linear time, without hashing each
+// sliding window or comparing a long prefix for every possible period.
+func repeatedContentSections(text string) int {
+	lines := nonEmptyRawLines(text)
+	if len(lines) < 8 {
+		return 0
+	}
+	prefix := make([]int, len(lines))
+	for i := 1; i < len(lines); i++ {
+		j := prefix[i-1]
+		for j > 0 && lines[i] != lines[j] {
+			j = prefix[j-1]
+		}
+		if lines[i] == lines[j] {
+			j++
+		}
+		prefix[i] = j
+	}
+	period := len(lines) - prefix[len(lines)-1]
+	if len(lines)%period != 0 {
+		return 0
+	}
+	return len(lines) / period
 }
 
 func nonEmptyNormalizedLines(text string) []string {

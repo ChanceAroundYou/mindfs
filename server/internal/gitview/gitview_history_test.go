@@ -1,13 +1,40 @@
 package gitview
 
 import (
+	"bytes"
 	"context"
+	"log"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"golang.org/x/text/encoding/simplifiedchinese"
 )
+
+func TestRemoteHistoryHeadQuietWithoutUpstream(t *testing.T) {
+	root := initTestRepo(t)
+	runTestGit(t, root, "commit", "--allow-empty", "-m", "base")
+	base := strings.TrimSpace(runTestGit(t, root, "rev-parse", "HEAD"))
+	repo := repoContext{repoRoot: root}
+	var logs bytes.Buffer
+	previous := log.Writer()
+	log.SetOutput(&logs)
+	defer log.SetOutput(previous)
+	if got := repo.remoteHistoryHead(context.Background()); got != "" {
+		t.Fatalf("unexpected upstream head %q", got)
+	}
+	if strings.Contains(logs.String(), "command.error") {
+		t.Fatalf("unconfigured upstream logged as a failure: %s", logs.String())
+	}
+
+	// A local tracking branch exercises the successful lookup without a remote.
+	runTestGit(t, root, "branch", "tracking-base")
+	runTestGit(t, root, "branch", "--set-upstream-to=tracking-base")
+	runTestGit(t, root, "commit", "--allow-empty", "-m", "local only")
+	if got := repo.remoteHistoryHead(context.Background()); got != base {
+		t.Fatalf("upstream head = %q, want %q", got, base)
+	}
+}
 
 func TestDecodeGitDiffOutputDecodesGB18030Text(t *testing.T) {
 	source := "diff --git a/main.go b/main.go\n@@ -1 +1 @@\n-旧内容\n+新内容\n"

@@ -77,7 +77,8 @@ func TestFirstForwardProxyToolReadbackSignalDedupeAndLedgerFields(t *testing.T) 
 	if row.NonCachedInputTokens != 100 || row.NonCachedInputSource != "response_usage" {
 		t.Fatalf("non-cached input = %d/%q", row.NonCachedInputTokens, row.NonCachedInputSource)
 	}
-	if row.AttributedRebuildTokens < 0 || row.AttributedRebuildSource != "cache_creation" {
+	// This fixture has a cache read but no cache-write field. Fresh input is not a measured rebuild.
+	if row.AttributedRebuildTokens != -1 || row.AttributedRebuildSource != "missing_fields" {
 		t.Fatalf("attributed rebuild = %d/%q", row.AttributedRebuildTokens, row.AttributedRebuildSource)
 	}
 	if row.FirstForward == nil || row.FirstForward.ReadBacks.ToolReads != 1 || row.FirstForward.ReadBacks.InterfaceReads != 0 {

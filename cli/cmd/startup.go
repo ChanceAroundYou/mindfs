@@ -37,7 +37,7 @@ type startupConfig struct {
 	Workflow *startupWorkflowConfig `json:"workflow"`
 	// LiveCompact 是节点本地的上下文活压缩配置。不配置 = off。
 	LiveCompact *startupLiveCompactConfig `json:"live_compact"`
-	// SessionHygiene 是超长会话提示与自动压缩的节点本地策略。不配置 = 开启（默认值）。
+	// SessionHygiene 是超长会话提示的节点本地策略。不配置 = 开启（默认值）。
 	SessionHygiene *startupSessionHygieneConfig `json:"session_hygiene"`
 	// Worktree 是任务收尾的自动能力，默认开；只走 config.json，不随控制面同步。
 	Worktree *startupWorktreeConfig `json:"worktree"`
@@ -179,8 +179,7 @@ type startupSessionHygieneConfig struct {
 	// Deprecated: 阈值改成按上下文窗口的百分比算，绝对 token 数不再有对应语义。
 	// 仍然解析它是为了能打一条明确的日志，而不是让旧配置静默换含义。
 	ContextTokens *int `json:"context_tokens"`
-	// Deprecated: renamed to over_line_turns. 语义也变了：旧键数的是「提示出现之后
-	// 的第 N 轮」，新键数的是「连续过线的第 N 轮」（含刚过线的那一轮）。
+	// Deprecated: hint_turns 和 over_line_turns 只兼容旧配置，均不再生效。
 	HintTurns *int `json:"hint_turns"`
 }
 

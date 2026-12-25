@@ -6,7 +6,7 @@ import { formatSessionDuration } from "../../shared/sessionDuration";
 import { SessionViewerActionRow } from "./SessionViewerActionRow";
 import { SessionViewerTurnActions } from "./SessionViewerTurnActions";
 import { useTurnCopyAction } from "./useTurnCopyAction";
-import { formatTime } from "./sessionViewerFormat";
+import { formatTime, resolveSessionTailDisplay } from "./sessionViewerFormat";
 
 /**
  * 底部尾行的左侧内容：**就在最后一项收尾**的已完成轮次的复制 / fork / 完成时间。
@@ -23,6 +23,7 @@ export type SessionViewerTurnActionsSlotProps = {
   turnIndex: number;
   marginTop: string;
   timelineItemMeta: Array<{ userIndex: number; prevUserTs: string | undefined }>;
+  sessionUpdatedAt?: string;
   locale: Locale;
   copiedMessageKeys: Record<string, true>;
   copyResetTimersRef: MutableRefObject<Record<string, number>>;
@@ -40,6 +41,7 @@ export function SessionViewerTurnActionsSlot({
   turnIndex,
   marginTop,
   timelineItemMeta,
+  sessionUpdatedAt,
   locale,
   copiedMessageKeys,
   copyResetTimersRef,
@@ -70,6 +72,7 @@ export function SessionViewerTurnActionsSlot({
   }
 
   const { copied, onCopy } = turnCopy(meta);
+  const tailDisplay = resolveSessionTailDisplay(sessionUpdatedAt, meta.timestamp);
   const seq = Number(meta.seq || 0);
   const onFork =
     seq > 0 && onForkAgentMessage
@@ -80,11 +83,15 @@ export function SessionViewerTurnActionsSlot({
 
   return (
     <SessionViewerTurnActions
-      time={formatTime(meta.timestamp, locale)}
-      durationLabel={formatSessionDuration(
-        timelineItemMeta[turnIndex]?.prevUserTs,
-        meta.timestamp,
-      )}
+      time={formatTime(tailDisplay.timestamp, locale)}
+      durationLabel={
+        tailDisplay.hasNewerSessionActivity
+          ? ""
+          : formatSessionDuration(
+              timelineItemMeta[turnIndex]?.prevUserTs,
+              meta.timestamp,
+            )
+      }
       copied={copied}
       t={t}
       themeColor={themeColor}

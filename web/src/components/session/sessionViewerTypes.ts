@@ -21,6 +21,7 @@ export type SessionItem = {
   search_seq?: number;
   scope?: string;
   purpose?: string;
+  updated_at?: string;
   exchanges?: Array<{
     seq?: number;
     role?: string;

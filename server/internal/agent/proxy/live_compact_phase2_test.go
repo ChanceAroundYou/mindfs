@@ -41,7 +41,7 @@ func TestPhase2ProxyMessagesLedgerEstimateVsObserved(t *testing.T) {
 	if row.EstimatedRebuildEarliestOffset != row.EarliestModifiedOffset {
 		t.Fatalf("estimated earliest = %d, modified = %d", row.EstimatedRebuildEarliestOffset, row.EarliestModifiedOffset)
 	}
-	if row.EstimatedNetBenefitTokens != row.NewNetSavingsTokens-row.EstimatedRebuildTokens {
+	if row.EstimatedNetBenefitTokens != row.NewNetSavingsTokens-2*row.EstimatedRebuildTokens {
 		t.Fatalf("net benefit = %d, new net = %d, rebuild = %d",
 			row.EstimatedNetBenefitTokens, row.NewNetSavingsTokens, row.EstimatedRebuildTokens)
 	}
@@ -92,15 +92,22 @@ func TestPhase2ProxyMissingCacheAndUsageMarkers(t *testing.T) {
 			cfg.MinFoldBytes = 1
 			cfg.MinBodyBytes = 1
 			cfg.LargeBlockTokens = 100000
-			s, token, sessionKey, _ := startPhase1Messages(t, cfg, func(int) string { return tc.stream })
-			postPhase1Messages(t, s, token, distinctFoldBody(t, 4, 8001))
+			s, token, sessionKey, upstream := startPhase1Messages(t, cfg, func(int) string { return tc.stream })
+			body := distinctFoldBody(t, 4, 8001)
+			postPhase1Messages(t, s, token, body)
+			if string(upstream.last()) != string(body) || len(s.SessionFoldUsage(sessionKey)) != 0 {
+				t.Fatal("unobserved cache must defer ordinary rewrites")
+			}
+			// An oversized tool output still bypasses the hot-cache gate. Exercise
+			// missing usage diagnostics on that independent emergency path.
+			postPhase1Messages(t, s, token, distinctFoldBody(t, 2, 420001))
 			rows := waitPhase1LedgerRows(t, s, sessionKey, 1)
 			row := rows[0]
 			if row.NewBlocks == 0 {
 				t.Fatalf("expected a fold row: %+v", row)
 			}
 			if row.SelectionStrategy != fold.SelectionStrategyPhase1 ||
-				row.EstimatedRebuildSource != fold.RebuildSourceNoCacheData {
+				row.PolicyReason != fold.PolicyLargeBlock || row.EstimatedRebuildSource != fold.RebuildSourceNonHot {
 				t.Fatalf("fallback selection = %+v", row)
 			}
 			if row.EstimatedRebuildTokens != -1 || row.EstimatedRebuildEarliestOffset != -1 ||

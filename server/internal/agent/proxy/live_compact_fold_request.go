@@ -39,11 +39,17 @@ func (s *Server) foldRequestLedger(token string, body []byte) ([]byte, foldResul
 // foldRequestLedgerFor is foldRequestLedger for one wire format: the policy is
 // the same for every harness, only the adapter that parses and splices differs.
 func (s *Server) foldRequestLedgerFor(token, adapter string, body []byte) ([]byte, foldResult, *foldLedgerPending, liveCompactGate) {
+	out, result, pending, gate, _ := s.foldRequestLedgerForMetadata(token, adapter, body)
+	return out, result, pending, gate
+}
+
+func (s *Server) foldRequestLedgerForMetadata(token, adapter string, body []byte) ([]byte, foldResult, *foldLedgerPending, liveCompactGate, metadataRequestContext) {
+	var metadataCtx metadataRequestContext
 	harness := harnessForAdapter(adapter)
 	rt := s.harnessRuntimeFor(harness)
 	cfg := rt.cfg
 	if !cfg.Observes() {
-		return body, foldResult{}, nil, liveCompactGate{}
+		return body, foldResult{}, nil, liveCompactGate{}, metadataCtx
 	}
 	// Serialise this session's decision, batch-state mutation and commit
 	// bookkeeping. The lock is per session and is released when this function
@@ -53,6 +59,21 @@ func (s *Server) foldRequestLedgerFor(token, adapter string, body []byte) ([]byt
 	if owner != nil {
 		defer owner.foldMu.Unlock()
 	}
+	return s.foldBoundRequest(token, adapter, body, owner, rt, cfg)
+}
+
+func (s *Server) foldBoundRequest(token, adapter string, body []byte, owner *sessionState, rt *harnessRuntime, cfg LiveCompactConfig) (forward []byte, resultOut foldResult, ledger *foldLedgerPending, verdict liveCompactGate, ctx metadataRequestContext) {
+	harness := harnessForAdapter(adapter)
+	metadataCtx := metadataContextFor(s, token)
+	// Capture the exact forwarded size and session while foldMu still orders
+	// requests. A late response must never bind to a replacement session.
+	defer func() {
+		verdict.forwardTokens = estimateByteTokens(forward)
+		ctx.sample = s.bindCacheSampleRequestForOwner(token, owner, verdict.forwardTokens, resultOut.newBlocks > 0, requestCacheTTL(forward, adapter))
+		if ctx.sample != nil && !ctx.sample.auxiliary && s.metadata != nil {
+			ctx.sequence = s.metadata.issueSequence()
+		}
+	}()
 	// Measured before folding: the rail compares like with like across turns,
 	// and a post-fold estimate would shrink right after every event and mask
 	// the next one.
@@ -60,6 +81,7 @@ func (s *Server) foldRequestLedgerFor(token, adapter string, body []byte) ([]byt
 	previous := s.previousEstimateFor(token, owner)
 	growth := s.noteRequestEstimateFor(token, owner, est)
 	actual, forwardEst := s.sessionCalibrationFor(token, owner)
+	sessionWindow, _ := s.sessionWindowFor(token, owner)
 	measured := liveCompactGate{est: est, growth: growth}
 	// Every path that returns `measured` forwards the body untouched (brake,
 	// observe-only, scan failure). Report its real size instead of zeroed plan
@@ -72,11 +94,11 @@ func (s *Server) foldRequestLedgerFor(token, adapter string, body []byte) ([]byt
 	// on this node the service restart is user-only.
 	if s.liveCompactDisabled() {
 		measured.decision = gateDisabled
-		return body, foldResult{}, nil, measured
+		return body, foldResult{}, nil, measured, metadataCtx
 	}
 	if !s.sessionFoldAllowedFor(token, owner) {
 		measured.decision = gateObserveOnly
-		return body, foldResult{}, nil, measured
+		return body, foldResult{}, nil, measured, metadataCtx
 	}
 	start := time.Now()
 	// Only mode=on with an archive may rewrite. Everything else rehearses the
@@ -90,15 +112,16 @@ func (s *Server) foldRequestLedgerFor(token, adapter string, body []byte) ([]byt
 		contextID = token[index+1:]
 	}
 	out, err := rt.engine.Fold(fold.Request{
-		Body:           body,
-		Session:        session,
-		Now:            start,
-		FoldAllowed:    allowed,
-		Preview:        !allowed,
-		LastEstimate:   previous,
-		LastActual:     actual,
-		LastForwardEst: forwardEst,
-		ContextID:      contextID,
+		Body:                body,
+		Session:             session,
+		Now:                 start,
+		FoldAllowed:         allowed,
+		Preview:             !allowed,
+		LastEstimate:        previous,
+		LastActual:          actual,
+		LastForwardEst:      forwardEst,
+		ContextWindowTokens: sessionWindow,
+		ContextID:           contextID,
 	})
 	// The engine spends the PostCompact signal and may flip the alias warning;
 	// both live on the proxy's session state.
@@ -111,7 +134,7 @@ func (s *Server) foldRequestLedgerFor(token, adapter string, body []byte) ([]byt
 		}
 		s.noteForwardEstimateFor(token, owner, est)
 		measured.decision = out.Verdict.Reason
-		return body, foldResult{}, nil, measured
+		return body, foldResult{}, nil, measured, metadataCtx
 	}
 	if out.GuardUnknownModel {
 		s.warnUnknownModelOnce(token, out.Model)
@@ -120,7 +143,7 @@ func (s *Server) foldRequestLedgerFor(token, adapter string, body []byte) ([]byt
 	if !allowed {
 		// Shadow forwards the body untouched: its estimate is the measured one.
 		s.noteForwardEstimateFor(token, owner, est)
-		return body, foldResult{}, nil, gate
+		return body, foldResult{}, nil, gate, metadataCtx
 	}
 	result := foldResultFromOutcome(out)
 	s.recordFirstForwardToolSignals(token, result.firstForward)
@@ -146,7 +169,7 @@ func (s *Server) foldRequestLedgerFor(token, adapter string, body []byte) ([]byt
 			forwarded = 0
 		}
 		s.noteForwardEstimateFor(token, owner, forwarded)
-		return out.Body, result, pending, gate
+		return out.Body, result, pending, gate, metadataCtx
 	}
 	// No rewrite happened. Keep the historical "no ledger row unless something
 	// was folded" behaviour, except when an archive attempt failed: the
@@ -157,10 +180,10 @@ func (s *Server) foldRequestLedgerFor(token, adapter string, body []byte) ([]byt
 			pending.cacheBefore = cacheBefore
 		}
 		s.noteForwardEstimateFor(token, owner, est)
-		return body, result, pending, gate
+		return out.Body, result, pending, gate, metadataCtx
 	}
 	s.noteForwardEstimateFor(token, owner, est)
-	return body, result, nil, gate
+	return body, result, nil, gate, metadataCtx
 }
 
 // foldEngineFor returns one harness's engine. An engine holds its adapter and

@@ -86,6 +86,7 @@ func TestCodexRequestUsesRegisteredThreadSession(t *testing.T) {
 	defer s.Close()
 	s.RegisterProvider("llmux", upstream.URL+"/v1")
 	s.RegisterThread("thread-1", "codex-mindfs-session-key")
+	seedHotPrefix(s, threadStateKey("thread-1"))
 
 	body := codexTestBody()
 	postCodexThread(t, s, "session-id", "thread-1", body)

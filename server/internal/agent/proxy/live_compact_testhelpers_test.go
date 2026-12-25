@@ -79,3 +79,9 @@ func newFoldServer(t *testing.T, cfg LiveCompactConfig) (*Server, string) {
 	}
 	return server, dir
 }
+
+// Give tests of rendering, concurrency and attribution a measured hot prefix.
+// Production requests without this evidence defer ordinary folds.
+func seedHotPrefix(s *Server, token string) {
+	s.noteActualContext(token, usageTotals{Seen: true, InputTokens: 10000, CacheReadInputTokens: 100}.withPresence(true, true, true))
+}

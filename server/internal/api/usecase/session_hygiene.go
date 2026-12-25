@@ -12,7 +12,7 @@ const (
 	HygieneStateNormal = "normal"
 	// HygieneStateNotice: 上下文已经很大但会话还不算久 —— 只提示，永不自动压缩。
 	HygieneStateNotice = "notice"
-	// HygieneStateHint: 又久又大 —— 提示，并在连续 OverLineTurns 个用户回合都过线后自动压缩。
+	// HygieneStateHint: 又久又大，提示用户可手动压缩。
 	HygieneStateHint = "hint"
 	// HygieneStateDisabled: 节点关掉了这个特性。
 	HygieneStateDisabled = "disabled"
@@ -30,9 +30,6 @@ type HygieneConfig struct {
 	// ContextPercent 是「大」的阈值，按上下文窗口的百分比算。相对阈值让同一策略
 	// 在 200k 与 272k 窗口上含义一致；绝对 token 数在两种窗口下差出一整个会话。
 	ContextPercent int
-	// OverLineTurns 是自动压缩前需要的**连续**过线用户回合数。某一轮不满足
-	// 「又久又大」就清零重来 —— 否则聊到一半缩回去、过很久再涨回来也会立刻被压。
-	OverLineTurns  int
 	IdleGapSeconds int
 	// Harness 按 harness 覆盖；零值字段沿用全局值。
 	Harness map[string]HygieneConfig
@@ -44,13 +41,10 @@ type HygieneSnapshot struct {
 	ContextTokens int
 	// ContextWindow 是 harness 上报的窗口；<=0 时按 hygieneDefaultContextWindow 算。
 	ContextWindow int
-	// OverLineTurns 是已连续过线的用户回合数（含当前这一轮，如果它过线）。
-	OverLineTurns int
 	AutoFailed    bool
 }
 
-// HygieneView 是给前端与调用方的结论。TurnsUntilAutoCompact 为 -1 表示这一档
-// 不会自动压缩（关闭、只大不久、或 OverLineTurns 未配置）。
+// HygieneView 保留旧客户端的轮数字段，固定为未启用（0、-1、false）。
 type HygieneView struct {
 	State                 string `json:"state"`
 	Enabled               bool   `json:"enabled"`
@@ -83,8 +77,6 @@ func EvaluateHygiene(cfg HygieneConfig, snap HygieneSnapshot) HygieneView {
 		ContextWindow:         hygieneContextWindowFor(snap.ContextWindow),
 		ContextPercent:        cfg.ContextPercent,
 		ContextLimit:          hygieneContextLimit(cfg, snap.ContextWindow),
-		OverLineTurns:         cfg.OverLineTurns,
-		TurnsOverLine:         snap.OverLineTurns,
 		TurnsUntilAutoCompact: -1,
 		AutoFailed:            snap.AutoFailed,
 	}
@@ -102,15 +94,6 @@ func EvaluateHygiene(cfg HygieneConfig, snap HygieneSnapshot) HygieneView {
 		view.State = HygieneStateNotice
 	default:
 		view.State = HygieneStateNormal
-	}
-	if view.State == HygieneStateHint && cfg.OverLineTurns > 0 {
-		remaining := cfg.OverLineTurns - snap.OverLineTurns
-		if remaining < 0 {
-			remaining = 0
-		}
-		view.TurnsUntilAutoCompact = remaining
-		// 上一次自动压缩失败后不再重试：通道坏了的话，每轮重试只是把失败变成噪声。
-		view.AutoCompactDue = remaining == 0 && !snap.AutoFailed
 	}
 	return view
 }
@@ -135,16 +118,12 @@ func hygieneContextWindowFor(window int) int {
 type hygieneRecord struct {
 	lastSeen       time.Time
 	activeSeconds  float64
-	overLineTurns  int
 	autoFailed     bool
 	compactPending bool
 	compactError   string
 	// contextStale 表示压缩事件已到、但新的 token_count 还没到。此时持久化的
-	// context_tokens 仍是压缩前的旧值，不能拿它再判一次自动压缩。
+	// context_tokens 仍是压缩前的旧值，不能用来解除溢出恢复的失败标记。
 	contextStale bool
-	// autoAttempted 保证同一段提示期只派发一次自动压缩：派发是异步的，
-	// 派发后、压缩完成前的每一轮都会继续算出「已到期」，不拦就会连环开火。
-	autoAttempted bool
 	// overflowResume 是「溢出压缩成功后重发这条消息」的待办。只在内存里：
 	// 压缩期间进程重启就丢掉，用户看到原错误、手动重发即可（与没有本特性时一致）。
 	overflowResume *OverflowResumeSpec
@@ -184,9 +163,6 @@ func (t *HygieneTracker) ConfigFor(harness string) HygieneConfig {
 	if override.ContextPercent > 0 {
 		cfg.ContextPercent = override.ContextPercent
 	}
-	if override.OverLineTurns > 0 {
-		cfg.OverLineTurns = override.OverLineTurns
-	}
 	if override.IdleGapSeconds > 0 {
 		cfg.IdleGapSeconds = override.IdleGapSeconds
 	}
@@ -218,57 +194,7 @@ func (t *HygieneTracker) ObserveAt(rootID, sessionKey, harness string, at time.T
 	t.persistLocked(key, rec)
 }
 
-// Observe 读取当前结论并按需要推进状态。
-//
-// turnEnded=true 表示这是一个用户回合刚刚结束的时刻。过线（又久又大）的回合
-// 把连续计数 +1，**含刚过线的那一轮**——「过线运行 3 轮」就是从第 3 轮结束开始压，
-// 而不是提示出现后再白送 3 轮。某一轮不再过线就清零：中断过的话重新攒。
-func (t *HygieneTracker) Observe(rootID, sessionKey, harness string, contextTokens, contextWindow int, turnEnded bool) HygieneView {
-	snap := HygieneSnapshot{ContextTokens: contextTokens, ContextWindow: contextWindow}
-	if t == nil {
-		return EvaluateHygiene(HygieneConfig{}, snap)
-	}
-	key := hygieneScope(rootID, sessionKey)
-	cfg := t.ConfigFor(harness)
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	rec := t.recordLocked(key)
-	snap.ActiveSeconds = int(rec.activeSeconds)
-	snap.OverLineTurns = rec.overLineTurns
-	snap.AutoFailed = rec.autoFailed
-	view := EvaluateHygiene(cfg, snap)
-	if rec.contextStale {
-		// stale 期间不推进轮数、不开新压缩；读口仍报告当前档位，用户看得见。
-		view.AutoCompactDue = false
-		return view
-	}
-	if view.State != HygieneStateHint {
-		rec.overLineTurns = 0
-		rec.autoFailed = false
-		rec.autoAttempted = false
-	} else if turnEnded {
-		rec.overLineTurns++
-	}
-	snap.OverLineTurns = rec.overLineTurns
-	snap.AutoFailed = rec.autoFailed
-	view = EvaluateHygiene(cfg, snap)
-	// 到期只报一次：调用方据此派发一次自动压缩，后续轮次等结果而不是重复开火。
-	if view.AutoCompactDue {
-		if rec.autoAttempted {
-			view.AutoCompactDue = false
-		} else {
-			rec.autoAttempted = true
-		}
-	}
-	return view
-}
-
-// Snapshot 是不推进任何状态的读取，给胶囊这类只读路径用。
-//
-// 读路径必须完全无副作用：前端每次刷新胶囊都会调它，而它一旦把「刚过线」
-// 的那一格记成已计数的回合，紧接着的回合结束就会凭空多算一轮 ——
-// 用户看到的窗口整体少一轮，实测会出现「提示和自动压缩同一刻发生」。
-// 它也不建记录：没活动过的会话不该因为有人点开看一眼就多一条内存状态。
+// Snapshot 只读提示状态，不创建记录。
 func (t *HygieneTracker) Snapshot(rootID, sessionKey, harness string, contextTokens, contextWindow int) HygieneView {
 	snap := HygieneSnapshot{ContextTokens: contextTokens, ContextWindow: contextWindow}
 	if t == nil {
@@ -279,7 +205,6 @@ func (t *HygieneTracker) Snapshot(rootID, sessionKey, harness string, contextTok
 	defer t.mu.Unlock()
 	if rec := t.records[hygieneScope(rootID, sessionKey)]; rec != nil {
 		snap.ActiveSeconds = int(rec.activeSeconds)
-		snap.OverLineTurns = rec.overLineTurns
 		snap.AutoFailed = rec.autoFailed
 	}
 	view := EvaluateHygiene(cfg, snap)
@@ -290,9 +215,7 @@ func (t *HygieneTracker) Snapshot(rootID, sessionKey, harness string, contextTok
 	return view
 }
 
-// MarkCompacted 在任意一次压缩之后调用（harness 自己的或我们触发的）：
-// 清掉提示与计数，下一次变长要重新积累完整的 N 轮。活跃时长也从这次压缩
-// 重新起算 —— 「久」表示的是距上次压缩的累计活跃时长，不是进程活了多久。
+// MarkCompacted 在 harness 报告压缩后重置活跃时长和错误状态。
 func (t *HygieneTracker) MarkCompacted(rootID, sessionKey string) {
 	t.markCompactedAt(rootID, sessionKey, time.Now())
 }
@@ -305,9 +228,7 @@ func (t *HygieneTracker) markCompactedAt(rootID, sessionKey string, at time.Time
 	defer t.mu.Unlock()
 	key := hygieneScope(rootID, sessionKey)
 	rec := t.recordLocked(key)
-	rec.overLineTurns = 0
 	rec.autoFailed = false
-	rec.autoAttempted = false
 	// 成功后必须抹掉上次失败说明；否则胶囊在自动重发前仍显示「压缩没生效」，
 	// 用户会再手动重发一次，又把当前回合打断。
 	rec.compactError = ""
@@ -317,7 +238,7 @@ func (t *HygieneTracker) markCompactedAt(rootID, sessionKey string, at time.Time
 }
 
 // MarkContextStale 在压缩事件已到但新 token_count 未到时调用。
-// 旧值还挂在 session.LastContextWindow 上，此时任何自动压缩判定都会重复开火。
+// 旧值还挂在 session.LastContextWindow 上，不能用它判断溢出是否恢复。
 func (t *HygieneTracker) MarkContextStale(rootID, sessionKey string) {
 	if t == nil {
 		return
@@ -327,7 +248,7 @@ func (t *HygieneTracker) MarkContextStale(rootID, sessionKey string) {
 	t.recordLocked(hygieneScope(rootID, sessionKey)).contextStale = true
 }
 
-// ClearContextStale 在新 token_count 写入后调用，恢复正常的轮次判定。
+// ClearContextStale 在新 token_count 写入后调用，允许用新值判断溢出恢复状态。
 func (t *HygieneTracker) ClearContextStale(rootID, sessionKey string) {
 	if t == nil {
 		return
@@ -337,17 +258,24 @@ func (t *HygieneTracker) ClearContextStale(rootID, sessionKey string) {
 	t.recordLocked(hygieneScope(rootID, sessionKey)).contextStale = false
 }
 
-// ContextStale 给发送路径用：只有确认拿到新上下文后才推进 hygiene。
-func (t *HygieneTracker) ContextStale(rootID, sessionKey string) bool {
-	if t == nil {
-		return false
+// clearRecoveredFailure 只在真实上下文已退出提示带后允许下一次溢出恢复。
+func (t *HygieneTracker) clearRecoveredFailure(rootID, key, harness string, tokens, window int) {
+	if t == nil || tokens <= 0 {
+		return
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.recordLocked(hygieneScope(rootID, sessionKey)).contextStale
+	rec := t.records[hygieneScope(rootID, key)]
+	if rec == nil || !rec.autoFailed || rec.contextStale {
+		return
+	}
+	snap := HygieneSnapshot{ActiveSeconds: int(rec.activeSeconds), ContextTokens: tokens, ContextWindow: window}
+	if EvaluateHygiene(t.ConfigFor(harness), snap).State != HygieneStateHint {
+		rec.autoFailed = false
+	}
 }
 
-// MarkAutoFailed 记录一次自动压缩失败；在压缩成功或会话离开提示带之前不再重试。
+// MarkAutoFailed 记录一次自动压缩失败；保留失败标记，避免溢出恢复反复触发。
 func (t *HygieneTracker) MarkAutoFailed(rootID, sessionKey string) {
 	if t == nil {
 		return

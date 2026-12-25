@@ -1,0 +1,3 @@
+{"schema_version":1,"evidence":"observed","main_request":true,"session_bucket":"example-a","compaction_epoch":0,"projected_tokens":75000,"cache_state_before":"hot","cost":{"new_net_tokens":10000,"estimated_rebuild_tokens":6000,"estimated_rebuild_source":"fixture"}}
+{"schema_version":1,"evidence":"observed","main_request":true,"session_bucket":"example-a","compaction_epoch":1,"projected_tokens":105000,"cache_state_before":"hot","cost":{"new_net_tokens":20000,"estimated_rebuild_tokens":-1}}
+{"schema_version":1,"evidence":"observed","main_request":true,"session_bucket":"example-6","compaction_epoch":0,"projected_tokens":110000,"cache_state_before":"hot","cost":{"new_net_tokens":12000,"estimated_rebuild_tokens":2000,"estimated_rebuild_source":"fixture"}}

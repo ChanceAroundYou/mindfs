@@ -72,9 +72,8 @@ type Config struct {
 	// RailTokens is the upstream-token trigger for folding new blocks (design
 	// §12.7). Below it, already-committed folds are still applied but no new
 	// block is committed, because a fold invalidates the upstream prefix cache
-	// from the boundary onward. Zero means the default (100k). The rail is the
-	// resident-context ceiling the user asked for: 160k measured within noise of
-	// 100k on cost but let requests reach 130k, while 100k peaked at 95k.
+	// from the boundary onward. Zero uses the harness/window policy or the
+	// generic 100k rail.
 	RailTokens int
 	// MinFoldBytes rejects a fold event too small to be worth a cache break.
 	MinFoldBytes int
@@ -128,7 +127,7 @@ type Config struct {
 	NetSavingsTokens int
 	// BatchInterval is the minimum number of requests since the last new fold
 	// commit before another ordinary hot-cache batch may commit. Zero means the
-	// default (10). Large blocks and known-window emergency pressure bypass
+	// default (10). Large blocks and window pressure bypass
 	// this interval; a cold cache lowers the trigger rail but stays on it.
 	BatchInterval int
 	// WindowTokens is an explicit context window for this configuration. Zero
@@ -155,6 +154,10 @@ type Config struct {
 	// cache usage is available. It exists only for deterministic offline
 	// Phase 1/Phase 2 comparison and is never set by configuration parsing.
 	phase1Selection bool
+	// Preserve whether normalization supplied the node defaults, including
+	// across repeated normalization and explicit per-harness overrides.
+	defaultRail, defaultColdRail bool
+	windowPolicy                 windowPolicy
 }
 
 // HarnessOverride replaces individual fields of a Config for one harness. A
@@ -214,6 +217,12 @@ func (c Config) ForHarness(name string) Config {
 	pick(&out.KeepTailTokens, override.KeepTailTokens)
 	pick(&out.MinBlockTokens, override.MinBlockTokens)
 	pick(&out.MinBodyBytes, override.MinBodyBytes)
+	if override.RailTokens != 0 {
+		out.defaultRail = false
+	}
+	if override.ColdRailTokens != 0 {
+		out.defaultColdRail = false
+	}
 	pick(&out.RailTokens, override.RailTokens)
 	pick(&out.MinFoldBytes, override.MinFoldBytes)
 	pick(&out.MaxFoldBytes, override.MaxFoldBytes)
@@ -296,6 +305,7 @@ func (c Config) Normalized() Config {
 	// every ~3 rounds by ~15%, which needs ~33 rounds to break even and measured
 	// 2.26x the cost of not folding at all.
 	if c.RailTokens == 0 {
+		c.defaultRail = true
 		c.RailTokens = 100000
 	}
 	// dsh's chunkMin is 1000 tokens for one cut; below that the cache break is
@@ -322,6 +332,7 @@ func (c Config) Normalized() Config {
 	// 60k: below this there is still ~100k of room to the CLI's auto-compact
 	// threshold, so a cold fold buys no headroom and only risks continuity.
 	if c.ColdRailTokens <= 0 {
+		c.defaultColdRail = true
 		c.ColdRailTokens = 60000
 	}
 	if c.CacheTTLSeconds <= 0 {

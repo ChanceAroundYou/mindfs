@@ -52,6 +52,7 @@ func TestCodexLedgerRowRecordsWhichUpstreamProducedTheUsage(t *testing.T) {
 		{"thread-3", "codex-session-c", "https://chatgpt.com/backend-api/codex", "", fold.Usage{Source: fold.UsageSourceMissing, RewriteTokens: -1}},
 	}
 	for _, c := range cases {
+		seedHotPrefix(s, threadStateKey(c.thread))
 		_, _, pending, _ := s.foldRequestLedgerFor(threadStateKey(c.thread), "responses", codexTestBody())
 		if pending == nil {
 			t.Fatalf("%s: fixture must fold", c.thread)

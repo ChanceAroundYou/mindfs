@@ -38,6 +38,7 @@ func (e *Engine) preview(req Request, conv *Conversation, candidates []Candidate
 			HasCommitted:        batch.HasCommitted,
 			TriggerLatched:      batch.TriggerLatched,
 			ColdTriggerLatched:  batch.ColdTriggerLatched,
+			PressureLatched:     batch.PressureLatched,
 			PreviousFallback:    batch.FallbackTarget,
 		})
 		batch.NotePolicyHysteresis(decided)
@@ -116,6 +117,7 @@ func (e *Engine) preview(req Request, conv *Conversation, candidates []Candidate
 		HasCommitted:        batch.HasCommitted,
 		TriggerLatched:      batch.TriggerLatched,
 		ColdTriggerLatched:  batch.ColdTriggerLatched,
+		PressureLatched:     batch.PressureLatched,
 		PreviousFallback:    batch.FallbackTarget,
 	})
 	batch.NotePolicyHysteresis(decided)

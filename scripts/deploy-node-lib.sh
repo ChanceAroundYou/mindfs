@@ -74,12 +74,12 @@ REMOTE
   node_ok "$host 已回滚：$(sed -nE 's/^RESTORED=//p' <<<"$out" | tail -1)"
 }
 
-# 健康判定：探 /health。is-active 在 fn 上会探错单元（家目录晚挂载，实际由系统级
+# 健康判定：探带部署前缀的 /mindfs/health。is-active 在 fn 上会探错单元（家目录晚挂载，实际由系统级
 # mindfs-ensure 兜底），探不到端口不代表服务没跑。
 node_health() {
   local host="$1" code
   code="$(ssh -o BatchMode=yes -o ConnectTimeout=10 "$host" \
-    "curl -s -o /dev/null -m 8 -w '%{http_code}' http://127.0.0.1:$NODE_HEALTH_PORT/mindfs/ 2>/dev/null || echo 000" \
+    "curl -s -o /dev/null -m 8 -w '%{http_code}' http://127.0.0.1:$NODE_HEALTH_PORT/mindfs/health 2>/dev/null || echo 000" \
     2>/dev/null | tr -d '\r\n ')" || code="000"
   [[ "$code" == "200" ]]
 }

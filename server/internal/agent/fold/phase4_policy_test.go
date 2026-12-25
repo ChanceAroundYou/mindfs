@@ -204,17 +204,17 @@ func TestRebuildProfileUsesBlocksStickyAndReportsMissing(t *testing.T) {
 	body := []byte(strings.Repeat("x", 80000))
 	session := &Session{LastContext: 10000, LastCacheRead: 5000}
 	blocks := []Block{{Span: Span{Start: 0, End: 40000}}, {Span: Span{Start: 40000, End: 80000}}}
-	legacy, _, source, ok := estimateRebuildTokensWithProfile(80000, 40000, session, nil)
+	legacy, _, source, ok := estimateRebuildTokensWithProfile(80000, 40000, 0, session, nil)
 	if !ok || source != RebuildSourcePositionUsage {
 		t.Fatalf("legacy = %d %q %v", legacy, source, ok)
 	}
 	plain := &rebuildProfile{body: body, blocks: blocks}
-	plainRebuild, _, source, ok := estimateRebuildTokensWithProfile(80000, 40000, session, plain)
+	plainRebuild, _, source, ok := estimateRebuildTokensWithProfile(80000, 40000, 0, session, plain)
 	if !ok || source != RebuildSourceBlockDistribution {
 		t.Fatalf("block source = %q ok=%v", source, ok)
 	}
 	sticky := &rebuildProfile{body: body, blocks: blocks, sticky: []rebuildSticky{{span: Span{Start: 0, End: 40000}, tokens: 50}}}
-	rebuild, _, source, ok := estimateRebuildTokensWithProfile(80000, 40000, session, sticky)
+	rebuild, _, source, ok := estimateRebuildTokensWithProfile(80000, 40000, 0, session, sticky)
 	if !ok || source != RebuildSourceBlockDistribution {
 		t.Fatalf("sticky source = %q ok=%v", source, ok)
 	}
@@ -226,15 +226,15 @@ func TestRebuildProfileUsesBlocksStickyAndReportsMissing(t *testing.T) {
 		{Span: Span{Start: 0, End: 40000}},
 		{Span: Span{Start: 40000, End: 80000}, NonText: true},
 	}}
-	if _, _, source, ok := estimateRebuildTokensWithProfile(80000, 40000, session, nonText); ok || source != RebuildSourceNonTextUnknown {
+	if _, _, source, ok := estimateRebuildTokensWithProfile(80000, 40000, 0, session, nonText); ok || source != RebuildSourceNonTextUnknown {
 		t.Fatalf("nontext = %q ok=%v", source, ok)
 	}
 	inside := &rebuildProfile{body: body, blocks: []Block{{Span: Span{Start: 0, End: 80000}}}}
-	if _, _, source, ok := estimateRebuildTokensWithProfile(80000, 40000, session, inside); ok || source != RebuildSourceDistributionUnknown {
+	if _, _, source, ok := estimateRebuildTokensWithProfile(80000, 40000, 0, session, inside); ok || source != RebuildSourceDistributionUnknown {
 		t.Fatalf("inside block = %q ok=%v", source, ok)
 	}
 	partial := &rebuildProfile{body: body, blocks: blocks, sticky: []rebuildSticky{{span: Span{Start: 0, End: 20000}, tokens: 10}}}
-	if _, _, source, ok := estimateRebuildTokensWithProfile(80000, 40000, session, partial); ok || source != RebuildSourceDistributionUnknown {
+	if _, _, source, ok := estimateRebuildTokensWithProfile(80000, 40000, 0, session, partial); ok || source != RebuildSourceDistributionUnknown {
 		t.Fatalf("partial sticky = %q ok=%v", source, ok)
 	}
 }
@@ -283,5 +283,42 @@ func TestNonTextProfileDefersPreviewAndExecutionAlike(t *testing.T) {
 	}
 	if len(entries) != 0 {
 		t.Fatalf("deferred selection wrote archives: %d", len(entries))
+	}
+}
+
+// The suffix has 10k tokens, of which 8k were cached. A 6k shrink can
+// leave at most 4k to rebuild. Small savings may all be in the fresh tail.
+func TestRebuildBoundedByRetainedSuffix(t *testing.T) {
+	body := []byte(strings.Repeat("x", 80000))
+	profile := &rebuildProfile{body: body, blocks: []Block{{Span: Span{Start: 40000, End: 80000}}}}
+	session := &Session{LastContext: 20000, LastCacheRead: 18000}
+	for _, tc := range []struct{ net, want int }{{0, 8000}, {1000, 8000}, {6000, 4000}} {
+		got, _, _, ok := estimateRebuildTokensWithProfile(len(body), 40000, tc.net, session, profile)
+		if !ok || got != tc.want {
+			t.Fatalf("net %d: rebuild %d, want %d", tc.net, got, tc.want)
+		}
+	}
+	session.LastContext, session.LastCacheRead = 10000, 9000
+	if got, _, _, ok := estimateRebuildTokensWithProfile(len(body), 40000, 6000, session, profile); !ok || got != 2000 {
+		t.Fatalf("uncalibrated rebuild: %d", got)
+	}
+}
+
+// Both reads would save ~23k against a 25k suffix. Losing one archive
+// leaves ~11k saved (above the floor), but ~14k to rebuild.
+func TestRenderedBatchRejectsLossAfterArchiveFailure(t *testing.T) {
+	cfg := phase1Config()
+	store := NewArchiveStore(t.TempDir(), time.Hour, DefaultMaxArchiveBytes)
+	engine := NewEngine(cfg, &fakeAdapter{blocks: true}, store, NewPointerCache())
+	session := phase2Session(25000, 25000, 0)
+	a, b := phase1Item('a', 50000), phase1Item('b', 50000)
+	store.RecordFailure(b)
+	body := phase1Body(a, b)
+	out, err := engine.Fold(Request{Body: body, Session: session, Now: time.Now(), FoldAllowed: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.ArchiveFailures != 1 || out.Folded || out.NewBlocks != 0 || out.DelayReason != DelayRebuildCost || out.EstimatedNetBenefitTokens >= 0 || session.Batch.HasCommitted {
+		t.Fatalf("unprofitable partial batch: failed=%d folded=%v blocks=%d reason=%s benefit=%d", out.ArchiveFailures, out.Folded, out.NewBlocks, out.DelayReason, out.EstimatedNetBenefitTokens)
 	}
 }

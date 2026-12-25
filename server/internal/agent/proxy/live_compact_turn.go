@@ -22,7 +22,8 @@ type liveCompactTurn struct {
 	// gate is set on the request path before the work is queued, so the
 	// observation line can report the rail decision for this exact request
 	// without reading shared session state from the worker.
-	gate liveCompactGate
+	gate    liveCompactGate
+	request *cacheSampleRequest
 
 	analysis    liveCompactObservation
 	hasAnalysis bool

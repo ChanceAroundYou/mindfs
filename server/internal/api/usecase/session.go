@@ -174,8 +174,7 @@ type SendMessageInput struct {
 	ConfigDir          string
 	Tools              []agenttypes.ToolSpec
 	ToolPolicy         *agenttypes.ToolPolicy
-	// hygieneCompact 标记这是会话卫生自动触发的压缩回合：它不参与观测，也不
-	// 再触发下一轮自动压缩。只有 Usecase 内部的 scheduleHygieneAutoCompact 会置位。
+	// hygieneCompact 标记手动或已溢出后的压缩回合，避免递归恢复。
 	hygieneCompact bool
 	// OverflowResume 标记这是「上下文溢出、压缩成功后自动重发」的回合（G-QT）。
 	// 它不再排压缩、不再登记重发 —— 一次为限；也不会清掉待办。

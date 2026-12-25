@@ -37,7 +37,7 @@ type rebuildInterval struct {
 // estimateRebuildTokensWithProfile returns the estimate plus a diagnostic
 // source. When the profile cannot support a reliable estimate, ok is false and
 // source names the missing value instead of silently reusing linear bytes.
-func estimateRebuildTokensWithProfile(bodyLen, earliest int, session *Session, profile *rebuildProfile) (int, int, string, bool) {
+func estimateRebuildTokensWithProfile(bodyLen, earliest, net int, session *Session, profile *rebuildProfile) (int, int, string, bool) {
 	if !cacheDataReliable(session) || bodyLen <= 0 {
 		return 0, 0, "", false
 	}
@@ -183,13 +183,13 @@ func estimateRebuildTokensWithProfile(bodyLen, earliest int, session *Session, p
 	if rebuild < 0 {
 		rebuild = 0
 	}
-	maxRebuild := session.LastContext - prefixTokens
-	if maxRebuild < 0 {
-		maxRebuild = 0
-	}
-	if rebuild > maxRebuild {
-		rebuild = maxRebuild
-	}
+	// The old cached suffix includes text about to be archived. Charge
+	// no more than the entire surviving suffix. This still charges the
+	// full cache loss when all savings could have come from fresh input.
+	// Scale down overestimates using the same sticky-adjusted distribution
+	// as the prefix, but never inflate the predicted saving.
+	shrink := max(net, 0) * session.LastContext / max(totalWeight, session.LastContext)
+	rebuild = min(rebuild, max(0, session.LastContext-prefixTokens-shrink))
 	return rebuild, prefixTokens, RebuildSourceBlockDistribution, true
 }
 
@@ -214,4 +214,26 @@ func sortIntervals(intervals []rebuildInterval) {
 			intervals[j], intervals[j-1] = intervals[j-1], intervals[j]
 		}
 	}
+}
+
+// Recheck the actual batch. A failed archive can leave a much longer
+// surviving suffix than the selection predicted, even above the net floor.
+func renderedBatchProfitable(budget Budget, out *Outcome, replacements []Replacement, net, bodyLen int, session *Session, profile *rebuildProfile) bool {
+	if out.SelectionStrategy != SelectionStrategyNetBenefit || len(replacements) == 0 {
+		return true
+	}
+	earliest := replacements[0].Span.Start
+	for _, r := range replacements[1:] {
+		earliest = min(earliest, r.Span.Start)
+	}
+	rebuild, _, source, ok := estimateRebuildTokensWithProfile(bodyLen, earliest, net, session, profile)
+	if !ok {
+		return false
+	}
+	out.EstimatedRebuildTokens = rebuild
+	out.EstimatedRebuildSource = source
+	out.EstimatedRebuildEarliest = earliest
+	score := budget.score(net, rebuild)
+	out.EstimatedNetBenefitTokens = wholeBenefit(score)
+	return score > 0
 }

@@ -41,6 +41,8 @@ type Outcome struct {
 	TriggerLatched       bool
 	ColdTriggerLatched   bool
 	Window               int
+	WindowSource         string
+	CacheState           string
 	WindowEmergencyToken int
 	CacheUnknown         bool
 	// Phase 2 selection diagnostics. Estimated fields are marked missing with

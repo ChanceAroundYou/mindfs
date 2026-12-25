@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"mindfs/server/internal/agent/fold"
 	"mindfs/server/internal/agent/logs"
 	types "mindfs/server/internal/agent/types"
 
@@ -48,13 +49,18 @@ type session struct {
 	// 必须在 Close 时调用（否则 ctx 泄漏）。
 	cancelStream context.CancelFunc
 
-	mu         sync.RWMutex
-	onUpdate   func(types.Event)
-	sessionID  string
-	sessionKey string
-	model      string
-	planMode   bool
-	context    types.ContextWindow
+	mu               sync.RWMutex
+	onUpdate         func(types.Event)
+	sessionID        string
+	sessionKey       string
+	model            string
+	planMode         bool
+	context          types.ContextWindow
+	windowReport     fold.WindowObservation
+	windowGeneration uint64
+	windowEpoch      uint64
+	windowReportMu   sync.Mutex
+	windowObserver   ContextWindowObserver
 	// initModel / resultModel 供一次性派发的回执使用：init 是 CLI 承认的选择器，
 	// result 的 modelUsage 是唯一的兜底自报值（assistant.message.model 只能从转录读）。
 	initModel   string
@@ -143,6 +149,7 @@ func (s *session) SetModel(ctx context.Context, model string) error {
 	s.mu.Lock()
 	s.model = trimmed
 	s.mu.Unlock()
+	s.invalidateWindow()
 	return nil
 }
 

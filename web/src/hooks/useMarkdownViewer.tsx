@@ -14,6 +14,7 @@ import {
   resolveMarkdownHref,
   isExternalHref,
   normalizeMarkdownMathDelimiters,
+  rehypeKatexErrorsReadable,
 } from "../components/common/markdownUtils";
 import "prismjs/themes/prism.css";
 import "katex/dist/katex.min.css";
@@ -419,7 +420,7 @@ export function useMarkdownViewer({
     <ReactMarkdown
       remarkPlugins={[remarkGfm, remarkMath]}
       remarkRehypeOptions={{ allowDangerousHtml: true }}
-      rehypePlugins={[rehypeRaw, [rehypeSanitize, markdownSanitizeSchema], rehypeKatex]}
+      rehypePlugins={[rehypeRaw, [rehypeSanitize, markdownSanitizeSchema], rehypeKatex, rehypeKatexErrorsReadable]}
       components={markdownComponents}
     >
       {normalizedContent}

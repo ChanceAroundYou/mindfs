@@ -49,6 +49,7 @@ func (s *session) handleRawEvent(event *codexsdk.RawEvent) bool {
 		s.mu.Lock()
 		s.contextWindow = usage
 		s.mu.Unlock()
+		s.recordWindowObservation(usage)
 		return true
 	case "item.plan.delta":
 		plan, ok := parsePlanDelta(event.Raw)

@@ -455,6 +455,7 @@ function SessionViewerInner({
                   turnIndex={tailActionsIndex}
                   marginTop={tailMarginTop}
                   timelineItemMeta={timelineItemMeta} locale={locale}
+                  sessionUpdatedAt={session?.updated_at}
                   copiedMessageKeys={copiedMessageKeys} copyResetTimersRef={copyResetTimersRef}
                   setCopiedMessageKeys={setCopiedMessageKeys} t={t} themeColor={themeColor}
                   userMetaButtonStyle={userMetaButtonStyle} onForkAgentMessage={onForkAgentMessage}

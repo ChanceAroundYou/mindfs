@@ -34,6 +34,11 @@ func (e *Engine) coldDecision(req Request) (bool, string) {
 		LastContext:    req.Session.LastContext,
 		CacheUnknown:   req.Session.CacheUnknown,
 	}
+	if e.cfg.windowPolicy.weight != 0 && req.Session.CacheState != CacheHot && req.Session.CacheState != CacheCold {
+		// An ambiguous sample cannot turn into confirmed cold just by aging.
+		// An explicit compaction signal still takes precedence.
+		snapshot.CacheUnknown = true
+	}
 	if snapshot.PendingCompact {
 		ttl := time.Duration(e.cfg.CacheTTLSeconds) * time.Second
 		if !snapshot.CompactedAt.IsZero() && req.Now.Sub(snapshot.CompactedAt) >= ttl {

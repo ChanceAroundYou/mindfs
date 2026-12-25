@@ -165,3 +165,66 @@ export function normalizeMarkdownMathDelimiters(content: string): string {
 
   return normalizeDisplayMathDelimiters(rewritten);
 }
+
+type HastNode = {
+  type: string;
+  tagName?: string;
+  properties?: Record<string, unknown>;
+  children?: HastNode[];
+  value?: string;
+};
+
+function collectHastText(node: HastNode): string {
+  if (typeof node.value === "string") return node.value;
+  return (node.children || []).map(collectHastText).join("");
+}
+
+function isKatexErrorNode(node: HastNode): boolean {
+  if (node.type !== "element" || node.tagName !== "span") return false;
+  const className = node.properties?.className;
+  return Array.isArray(className) && className.includes("katex-error");
+}
+
+/**
+ * rehype-katex 渲染失败时会把公式原文整段放进 `.katex-error` 并内联
+ * `color:#cc0000`；定界符错位把正文吞进公式节点时，整片文字都会变成红色。
+ * 这里保留一个小号红色错误标记，原文按正文颜色输出，保持可读。
+ */
+export function rehypeKatexErrorsReadable() {
+  return function transform(tree: HastNode) {
+    const visit = (node: HastNode) => {
+      if (!node.children) return;
+      node.children = node.children.map((child) => {
+        if (isKatexErrorNode(child)) {
+          const title = typeof child.properties?.title === "string" ? child.properties.title : "";
+          const readable: HastNode = {
+            type: "element",
+            tagName: "span",
+            properties: {
+              className: ["katex-error-readable"],
+              ...(title ? { title } : {}),
+            },
+            children: [
+              {
+                type: "element",
+                tagName: "span",
+                properties: { className: ["katex-error-badge"] },
+                children: [{ type: "text", value: "公式错误" }],
+              },
+              {
+                type: "element",
+                tagName: "span",
+                properties: { className: ["katex-error-source"] },
+                children: [{ type: "text", value: collectHastText(child) }],
+              },
+            ],
+          };
+          return readable;
+        }
+        visit(child);
+        return child;
+      });
+    };
+    visit(tree);
+  };
+}

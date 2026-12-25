@@ -66,17 +66,36 @@ function normalizeRole(role?: string): string {
 // composedExchanges 是「窗口在前、overlay 在后」，所以保留首个 = 保留已持久化那份，
 // 符合「窗口是唯一持久化源」的既有约定。
 export function dedupeToolCards(items: TimelineItem[]): TimelineItem[] {
-  const seen = new Set<string>();
+  const positions = new Map<string, number>();
   const out: TimelineItem[] = [];
   for (const item of items) {
-    if (item.type === "tool") {
-      const callId = item.toolCall.callId;
-      if (callId) {
-        if (seen.has(callId)) continue;
-        seen.add(callId);
-      }
+    if (item.type !== "tool" || !item.toolCall.callId) {
+      out.push(item);
+      continue;
     }
-    out.push(item);
+    const callId = item.toolCall.callId;
+    const existingIndex = positions.get(callId);
+    if (existingIndex === undefined) {
+      positions.set(callId, out.length);
+      out.push(item);
+      continue;
+    }
+    const existing = out[existingIndex];
+    if (existing.type !== "tool") continue;
+    // 初始 ask 携带 questions，后续 update 携带 status/answers。合并两者，避免
+    // 只保留首个卡片导致「已回答」退回等待，或更新卡丢失选项。
+    const mergedMeta = { ...(existing.toolCall.meta || {}), ...(item.toolCall.meta || {}) };
+    if (existing.toolCall.meta?.questions && !item.toolCall.meta?.questions) {
+      mergedMeta.questions = existing.toolCall.meta.questions;
+    }
+    if (existing.toolCall.meta?.answers && !item.toolCall.meta?.answers) {
+      mergedMeta.answers = existing.toolCall.meta.answers;
+    }
+    out[existingIndex] = {
+      ...item,
+      id: existing.id,
+      toolCall: { ...existing.toolCall, ...item.toolCall, meta: mergedMeta },
+    };
   }
   return out;
 }

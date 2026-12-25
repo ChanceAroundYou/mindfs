@@ -144,7 +144,6 @@ export function ContextSavingIndicator(props: ContextSavingIndicatorProps) {
   const contextWindow = hygiene?.context_window || 0;
   const localBlockLine = contextWindow > 0 ? contextWindow - 20000 - 3000 : 0;
   const localPrecheck = (hygiene?.context_tokens || 0) + 20000 + 3000;
-  const turnsUntilAuto = hygiene?.turns_until_auto_compact ?? -1;
   // 这一对数据是「会话卫生」的全部可观测事实，和折叠省了多少无关：只要特性开着
   // 就得能读到 —— 之前按档位隐藏，结果没到 notice/hint 的会话完全看不到自己
   // 距上次压缩活跃了多久。
@@ -174,9 +173,7 @@ export function ContextSavingIndicator(props: ContextSavingIndicatorProps) {
         }),
       ]);
     }
-    if (hygiene.state === "hint" && turnsUntilAuto >= 0) {
-      rows.push([t("contextSaving.hygieneAutoIn"), t("contextSaving.hygieneAutoInValue", { count: String(turnsUntilAuto) })]);
-    }
+
   }
   // The chip has one line at 9px; the unit lives in the tooltip and the rows.
   const savedLabel = tokenSized ? formatTokenAmount(savedTokens) : formatBytes(savedBytes);
@@ -193,7 +190,6 @@ export function ContextSavingIndicator(props: ContextSavingIndicatorProps) {
     : hygiene?.state === "hint"
       ? t("contextSaving.hygieneHintTitle", {
           tokens: hygieneTokens,
-          count: String(Math.max(turnsUntilAuto, 0)),
         })
       : t("contextSaving.hygieneNoticeTitle", { tokens: hygieneTokens });
 
@@ -248,7 +244,7 @@ export function ContextSavingIndicator(props: ContextSavingIndicatorProps) {
         {hygieneBand && hygiene ? (
           <div style={{ marginTop: "8px", padding: "10px 12px", borderRadius: "10px", background: "rgba(180, 83, 9, 0.08)", color: "var(--text-secondary)", fontSize: "12px", lineHeight: 1.6 }}>
             {hygiene.state === "hint"
-              ? t("contextSaving.hygieneHintNotice", { count: String(Math.max(turnsUntilAuto, 0)) })
+              ? t("contextSaving.hygieneHintNotice")
               : t("contextSaving.hygieneNoticeNotice")}
           </div>
         ) : null}

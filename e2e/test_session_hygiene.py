@@ -1,4 +1,4 @@
-"""超长会话提示（session hygiene）端到端：真的触发一次 harness 自己的压缩。
+"""超长会话提示（session hygiene）端到端：高水位只提示，手动压缩仍可用。
 
 跑法（刻意不进常规门禁，会真调模型）：
 
@@ -10,16 +10,11 @@
     $MINDFS_ISO_ROOT/config/mindfs/config.json
 
         {"session_hygiene": {"enabled": true, "active_hours": 0.0005,
-                             "context_tokens": 1, "hint_turns": 1}}
+                             "context_percent": 1, "over_line_turns": 1}}
 
 覆盖范围：
 
-- 第一轮结束后胶囊进入 `hint` 档（琥珀色、aria-label 带「自动压缩」），
-  读口 `GET /api/sessions/{key}/context-saving` 的 `hygiene` 块与 UI 一致。
-- 第二轮结束后服务端自己补一个 `/compact` 回合，日志出现
-  `[session-hygiene] auto_compact.due` → `auto_compact.start` → `auto_compact.done`。
-  只有 harness 真的发出压缩事件才会打 `done` —— 这就是「真压缩」的证据。
-- 压缩后状态被清（`turns_since_hint` 归零、`auto_failed=false`）。
+- 连续超线仍只提示，旧轮数配置不能触发压缩。
 - 手动点「立即压缩」后，按钮按服务端的 `compact_pending` 保持禁用，直到真压缩完成；
   不再用前端固定 8 秒猜结果。
 
@@ -255,7 +250,7 @@ def _wait_hygiene(page: Page, session_key: str, root_id: str, user_id: str, pred
 # ── 主测试 ─────────────────────────────────────────────────────────────────
 
 
-def test_hint_then_real_harness_compaction(page: Page) -> None:
+def test_high_water_only_hints(page: Page) -> None:
     mark = _log_mark()
     _show_chat(page)
     _select_ok_model(page)
@@ -273,7 +268,7 @@ def test_hint_then_real_harness_compaction(page: Page) -> None:
     assert first["state"] in ("normal", "notice"), f"第一轮就进了提示档：{first}"
     assert first["active_seconds"] == 0, first
 
-    # ① 第二轮：跨过「久」的阈值，胶囊进入 hint 档（还剩 1 轮自动压缩）。
+    # ① 第二轮：跨过「久」的阈值，胶囊进入 hint 档。
     before = _actions_count(page)
     _send(page, "再回复一次 OK，同样不要调用工具。")
     _wait_for_new_actions(page, before)
@@ -282,42 +277,16 @@ def test_hint_then_real_harness_compaction(page: Page) -> None:
     chip = page.locator('[data-testid="context-saving-chip"]')
     chip.wait_for(timeout=60_000)
     assert chip.get_attribute("data-hygiene") == "hint", "胶囊没有进入 hint 档"
-    assert "自动压缩" in (chip.get_attribute("aria-label") or ""), "hint 档的胶囊没说还有几轮自动压缩"
-
-    hinted = _wait_hygiene(
-        page, session_key, root_id, user_id,
-        lambda h: h.get("state") == "hint" and h.get("turns_until_auto_compact") == 1,
-    )
-    assert hinted["enabled"] is True
-    assert hinted["context_tokens"] > 0, hinted
-    assert hinted["active_seconds"] > 0, hinted
-    assert hinted["hint_turns"] == 1, hinted
-    assert hinted["auto_failed"] is False, hinted
-
-    # ② 第三轮：回合结束后服务端自己补 /compact，harness 真的要压。
-    before = _actions_count(page)
-    _send(page, "第三次回复 OK，不要调用工具。")
-    _wait_for_new_actions(page, before)
-
-    deadline = time.time() + AUTO_COMPACT_TIMEOUT_MS / 1000
-    seen = ""
-    while time.time() < deadline:
-        seen = _log_since(mark)
-        if "auto_compact.done" in seen:
-            break
-        for bad in ("auto_compact.no_notice", "auto_compact.error", "auto_compact.give_up"):
-            assert bad not in seen, f"自动压缩没成功（{bad}）：\n{seen[-4000:]}"
-        page.wait_for_timeout(1000)
-    assert "auto_compact.due" in seen, f"到期没有触发：\n{seen[-4000:]}"
-    assert "auto_compact.start" in seen, f"没有开始自动压缩：\n{seen[-4000:]}"
-    assert "auto_compact.done" in seen, f"{AUTO_COMPACT_TIMEOUT_MS}ms 内没等到真压缩：\n{seen[-4000:]}"
-
-    # ③ 压缩完成后状态被清：从下一轮重新计数，且没有记失败。
-    after = _wait_hygiene(
-        page, session_key, root_id, user_id,
-        lambda h: h.get("turns_since_hint") == 0 and h.get("auto_failed") is False,
-    )
-    assert after["turns_until_auto_compact"] == after["hint_turns"], after
+    assert "自动压缩" not in (chip.get_attribute("aria-label") or "")
+    for _ in range(3):
+        before = _actions_count(page)
+        _send(page, "只回复 OK，不要调用工具。")
+        _wait_for_new_actions(page, before)
+        hinted = _wait_hygiene(page, session_key, root_id, user_id, lambda h: h.get("state") == "hint")
+        assert hinted["turns_until_auto_compact"] == -1, hinted
+        assert not hinted["auto_compact_due"] and not hinted["compact_pending"], hinted
+    seen = _log_since(mark)
+    assert "auto_compact.due" not in seen and "auto_compact.start" not in seen
 
 
 def test_manual_compact_button_follows_server_pending(page: Page) -> None:

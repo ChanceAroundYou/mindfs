@@ -31,6 +31,7 @@ func TestLiveCompactConcurrentSameSessionRace(t *testing.T) {
 	})
 
 	body := distinctFoldBody(t, 8, 8001)
+	seedHotPrefix(s, token)
 	const workers = 4
 	var wg sync.WaitGroup
 	errs := make(chan error, workers)

@@ -43,8 +43,6 @@ const CONTEXT_SAVING_KEYS = [
   "hygieneLastUsage",
   "hygieneLocalBudget",
   "hygieneLocalBudgetValue",
-  "hygieneAutoIn",
-  "hygieneAutoInValue",
   "hygieneHintTitle",
   "hygieneNoticeTitle",
   "hygieneHintNotice",
@@ -269,10 +267,6 @@ test("胶囊带回超长会话状态，字段与服务端 HygieneView 同名", (
     "context_window",
     "context_percent",
     "context_limit",
-    "over_line_turns",
-    "turns_over_line",
-    "turns_until_auto_compact",
-    "auto_compact_due",
     "auto_failed",
   ]) {
     assert.match(service, new RegExp(`${key}:`), `SessionHygiene missing ${key}`);
@@ -281,7 +275,7 @@ test("胶囊带回超长会话状态，字段与服务端 HygieneView 同名", (
 
 test("距上次压缩的活跃时长不再按档位隐藏", () => {
   // 用户报过「累计活跃时间从胶囊详情里消失了」：原来这两行只在 notice/hint 出现，
-  // 没到阈值的会话完全看不到。现在只要 hygiene 开着就渲染，只有倒计时仍只给 hint。
+  // 没到阈值的会话完全看不到。现在只要 hygiene 开着就渲染。
   assert.match(indicator, /if \(hygiene\?\.enabled\) \{/);
   assert.doesNotMatch(indicator, /if \(hygieneBand && hygiene\) \{/);
   assert.match(zh, /contextSaving\.hygieneActive": "距上次压缩"/);
@@ -289,14 +283,16 @@ test("距上次压缩的活跃时长不再按档位隐藏", () => {
   assert.match(zh, /contextSaving\.hygieneContextValue": "\{tokens\} \/ \{limit\}"/);
 });
 
-test("又大不久只提示：不显示倒计时，也不提供自动触发", () => {
-  // 倒计时只在 hint 档出现；notice 档只有「上下文多大、活跃多久」两行。
-  assert.match(indicator, /if \(hygiene\.state === "hint" && turnsUntilAuto >= 0\) \{/);
+test("高水位只显示提示，不显示自动压缩倒计时", () => {
+  assert.doesNotMatch(indicator, /turnsUntilAuto|turns_until_auto_compact|hygieneAutoIn/);
+  for (const locale of [zh, en]) {
+    assert.doesNotMatch(locale, /hygieneAutoIn|hygieneHint.*\{count\}/);
+  }
   assert.match(indicator, /t\("contextSaving\.hygieneNoticeNotice"\)/);
-  assert.match(indicator, /t\("contextSaving\.hygieneAutoInValue", \{ count: String\(turnsUntilAuto\) \}\)/);
+  assert.match(indicator, /t\("contextSaving\.hygieneHintNotice"\)/);
 });
 
-test("又久又大：胶囊显示倒计时，并给一个「立即压缩」入口", () => {
+test("又久又大时胶囊保留立即压缩入口", () => {
   assert.match(indicator, /t\("contextSaving\.hygieneActive"\)/);
   assert.match(indicator, /t\("contextSaving\.hygieneContext"\)/);
   assert.match(indicator, /onClick=\{\(\) => void compact\(\)\}/);
@@ -314,7 +310,7 @@ test("又久又大：胶囊显示倒计时，并给一个「立即压缩」入�
   assert.match(routes, /r\.Post\("\/api\/sessions\/\{key\}\/compact", h\.handleSessionCompact\)/);
 });
 
-test("自动压缩失败后停手，并把失败原因写在胶囊里", () => {
+test("压缩失败时把原因写在胶囊里", () => {
   assert.match(indicator, /hygiene\?\.auto_failed/);
   assert.match(indicator, /t\("contextSaving\.hygieneAutoFailed"\)/);
   assert.match(indicator, /compact_error \? t\("contextSaving\.compactFailedDetail", \{ error: hygiene\.compact_error \}\)/);

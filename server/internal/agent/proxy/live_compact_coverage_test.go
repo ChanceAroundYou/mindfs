@@ -24,6 +24,7 @@ func TestFoldCoversBlocksBelowLegacyTokenFloor(t *testing.T) {
 	cfg.RailTokens = 1
 	cfg.MinFoldBytes = 1
 	server, _ := newFoldServer(t, cfg)
+	seedHotPrefix(server, "tok")
 
 	body := distinctFoldBody(t, 3, 4096)
 	forwarded, result, _, gate := server.foldRequestLedger("tok", body)

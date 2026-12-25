@@ -126,44 +126,19 @@ func (s *session) setSessionID(sessionID string) {
 }
 
 func (s *session) updateContextWindow(msg claudeagent.ResultMessage) {
-	selectedModel := s.CurrentModel()
-	if selectedModel != "" {
-		for model, usage := range msg.ModelUsage {
-			if strings.EqualFold(strings.TrimSpace(model), selectedModel) && usage.ContextWindow > 0 {
-				log.Printf("[agent/claude] context_window session=%s model=%q window=%d source=current_model", s.sessionKey, model, usage.ContextWindow)
-				s.mu.Lock()
-				s.context.ModelContextWindow = usage.ContextWindow
-				s.mu.Unlock()
-				return
-			}
-		}
-	}
+	s.recordContextWindowReport(msg, claudeUsageTokens(msg))
+}
 
-	modelContextWindow := 0
-	switch len(msg.ModelUsage) {
-	case 0:
-	case 1:
+func claudeUsageTokens(msg claudeagent.ResultMessage) int {
+	input := 0
+	if msg.Usage != nil {
+		input = max(0, msg.Usage.InputTokens) + max(0, msg.Usage.CacheReadInputTokens) + max(0, msg.Usage.CacheCreationInputTokens)
+	} else {
 		for _, usage := range msg.ModelUsage {
-			modelContextWindow = usage.ContextWindow
-		}
-	default:
-		maxUsageTokens := -1
-		for _, usage := range msg.ModelUsage {
-			usageTokens := usage.InputTokens + usage.OutputTokens
-			if usageTokens <= maxUsageTokens {
-				continue
-			}
-			maxUsageTokens = usageTokens
-			modelContextWindow = usage.ContextWindow
+			input += max(0, usage.InputTokens) + max(0, usage.CacheReadInputTokens) + max(0, usage.CacheCreationInputTokens)
 		}
 	}
-	if modelContextWindow == 0 {
-		return
-	}
-
-	s.mu.Lock()
-	s.context.ModelContextWindow = modelContextWindow
-	s.mu.Unlock()
+	return input
 }
 
 func claudeTokenUsage(msg claudeagent.ResultMessage) *types.TokenUsage {

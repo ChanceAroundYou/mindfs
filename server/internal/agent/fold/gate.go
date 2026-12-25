@@ -124,6 +124,7 @@ type Decision struct {
 	FallbackTarget       int
 	TriggerLatched       bool
 	ColdTriggerLatched   bool
+	PressureLatched      bool
 	Window               int
 	WindowEmergencyToken int
 }
@@ -142,7 +143,9 @@ type Budget struct {
 	// MinNetTokens requires the final committed combination to save at least
 	// this many net tokens after pointer-card cost. It is set for ordinary
 	// hot-cache folds and checked on both the selection and the rendered set.
-	MinNetTokens int
+	MinNetTokens  int
+	rebuildWeight int
+	eventLimit    int
 }
 
 // DecideBudget applies the rail rule.
