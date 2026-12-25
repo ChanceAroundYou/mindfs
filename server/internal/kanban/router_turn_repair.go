@@ -56,6 +56,7 @@ func (rs *RouterService) repairRejectedTurn(
 		timeout = defaultRouterTurnTimeout
 	}
 	collector := newRouterTurnCollector(config)
+	configureRouterTurnScopeFromBrief(collector, brief, true)
 	env := rs.newRouterToolEnv(brief, collector)
 	started := time.Now()
 	turnCtx, cancel := context.WithTimeout(ctx, timeout)

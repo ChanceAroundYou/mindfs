@@ -129,9 +129,9 @@ func (rs *RouterService) runCoordinateEventTurn(taskID string, trigger RouterTri
 	if decision.RouterSessionKey == "" {
 		decision.RouterSessionKey = sessionKey
 	}
-	actions, _, synthErr := synthesizeActions(collector.snapshot(), result.FinalText)
+	actions, _, synthErr := synthesizeTurnActions(collector.snapshot(), result.FinalText, RouterReplyTurnEvent)
 	if synthErr != nil {
-		// 空回合不是「故意沉默」：运行期事件没有旧路径可回落，直接落 failed。
+		// 事件空输出已转为静默，其他合成错误仍落 failed。
 		rs.failCoordinateEventTurn(ctx, decision, RouterDecisionFailed, event.ID, synthErr.Error())
 		return
 	}

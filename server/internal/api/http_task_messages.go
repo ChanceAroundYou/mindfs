@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	projectref "mindfs/server/internal/controlsync/projectref"
 	"mindfs/server/internal/kanban"
 
 	"github.com/go-chi/chi/v5"
@@ -35,16 +36,28 @@ func (h *HTTPHandler) handleTaskMessageCreate(w http.ResponseWriter, r *http.Req
 		return
 	}
 	var req struct {
-		RootID            string  `json:"root_id"`
-		Body              string  `json:"body"`
-		WorkflowChoice    string  `json:"workflow_choice"`
-		WorkflowVersionID *string `json:"workflow_version_id"`
-		ClientMessageID   string  `json:"client_message_id"`
-		Agent             string  `json:"agent"`
-		Model             string  `json:"model"`
-		Effort            string  `json:"effort"`
-		FastService       string  `json:"fast_service"`
-		AgentMode         string  `json:"agent_mode"`
+		RootID            string                           `json:"root_id"`
+		Body              string                           `json:"body"`
+		WorkflowChoice    string                           `json:"workflow_choice"`
+		WorkflowVersionID *string                          `json:"workflow_version_id"`
+		ClientMessageID   string                           `json:"client_message_id"`
+		Agent             string                           `json:"agent"`
+		Model             string                           `json:"model"`
+		Effort            string                           `json:"effort"`
+		FastService       string                           `json:"fast_service"`
+		AgentMode         string                           `json:"agent_mode"`
+		Origin            string                           `json:"origin"`
+		Source            string                           `json:"source"`
+		Timeline          string                           `json:"timeline"`
+		ReplyID           string                           `json:"reply_id"`
+		ReplyToID         string                           `json:"reply_to_id"`
+		Attachments       []kanban.ProjectDialogAttachment `json:"attachments"`
+		Scope             string                           `json:"scope"`
+		ProjectID         string                           `json:"project_id"`
+		ContextKey        string                           `json:"context_key"`
+		NodeID            string                           `json:"node_id"`
+		RootInstance      string                           `json:"root_instance"`
+		Revision          int64                            `json:"revision"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, maxActivityRequestBytes)).Decode(&req); err != nil {
 		respondError(w, http.StatusBadRequest, errInvalidRequest("invalid json body"))
@@ -56,6 +69,47 @@ func (h *HTTPHandler) handleTaskMessageCreate(w http.ResponseWriter, r *http.Req
 	}
 	if rootID == "" {
 		respondError(w, http.StatusBadRequest, errInvalidRequest("root_id required"))
+		return
+	}
+	// 项目主对话复用同一入口但不创建空 Task：显式 scope=project / project_id，
+	// 或路径 id 使用 project:<projectID> 时进入项目对话存储。
+	if projectID, contextKey, ok := projectDialogRequestScope(taskID, req.Scope, req.ProjectID, req.ContextKey); ok {
+		nodeID := strings.TrimSpace(req.NodeID)
+		if nodeID == "" {
+			nodeID = strings.TrimSpace(r.URL.Query().Get("node_id"))
+		}
+		if nodeID == "" {
+			nodeID = "local"
+		}
+		rootInstance := strings.TrimSpace(req.RootInstance)
+		if rootInstance == "" {
+			rootInstance = strings.TrimSpace(r.URL.Query().Get("root_instance"))
+		}
+		if rootInstance == "" {
+			rootInstance = rootID
+		}
+		revision := req.Revision
+		if revision < 1 {
+			revision = 1
+		}
+		msg, queued, err := svc.PostProjectDialogMessage(r.Context(), kanban.ProjectDialogMessageInput{
+			RootID:          rootID,
+			Ref:             projectref.ProjectRef{ProjectID: projectID, NodeID: nodeID, RootID: rootID, RootInstance: rootInstance, Revision: revision},
+			ContextKey:      contextKey,
+			Body:            req.Body,
+			ClientMessageID: strings.TrimSpace(req.ClientMessageID),
+			ReplyID:         strings.TrimSpace(req.ReplyID),
+			ReplyToID:       strings.TrimSpace(req.ReplyToID),
+			Origin:          strings.TrimSpace(req.Origin),
+			Source:          strings.TrimSpace(req.Source),
+			Timeline:        strings.TrimSpace(req.Timeline),
+			Attachments:     req.Attachments,
+		})
+		if err != nil {
+			respondTaskMessageError(w, err)
+			return
+		}
+		respondJSON(w, http.StatusOK, map[string]any{"message": msg, "queued": queued})
 		return
 	}
 	activityService, err := svc.ActivityServiceForRoot(rootID)
@@ -75,6 +129,12 @@ func (h *HTTPHandler) handleTaskMessageCreate(w http.ResponseWriter, r *http.Req
 		Effort:            strings.TrimSpace(req.Effort),
 		FastService:       strings.TrimSpace(req.FastService),
 		AgentMode:         strings.TrimSpace(req.AgentMode),
+		Origin:            strings.TrimSpace(req.Origin),
+		Source:            strings.TrimSpace(req.Source),
+		Timeline:          strings.TrimSpace(req.Timeline),
+		ReplyID:           strings.TrimSpace(req.ReplyID),
+		ReplyToID:         strings.TrimSpace(req.ReplyToID),
+		Attachments:       req.Attachments,
 	})
 	if err != nil {
 		respondTaskMessageError(w, err)
@@ -99,6 +159,15 @@ func (h *HTTPHandler) handleTaskMessagesList(w http.ResponseWriter, r *http.Requ
 	rootID := taskActivityRootID(r)
 	if rootID == "" {
 		respondError(w, http.StatusBadRequest, errInvalidRequest("root_id required"))
+		return
+	}
+	if projectID, contextKey, ok := projectDialogRequestScope(taskID, r.URL.Query().Get("scope"), r.URL.Query().Get("project_id"), r.URL.Query().Get("context_key")); ok {
+		messages, err := svc.ProjectDialogMessages(r.Context(), rootID, projectID, contextKey)
+		if err != nil {
+			respondTaskMessageError(w, err)
+			return
+		}
+		respondJSON(w, http.StatusOK, map[string]any{"messages": messages})
 		return
 	}
 	activityService, err := svc.ActivityServiceForRoot(rootID)
@@ -145,12 +214,34 @@ func (h *HTTPHandler) handleTaskMessageCancel(w http.ResponseWriter, r *http.Req
 	respondJSON(w, http.StatusOK, map[string]any{"cancelled": cancelled})
 }
 
+// projectDialogRequestScope 判断请求是否指向项目主对话。路径 id 为
+// project:<project_id>，或显式 scope=project / 非空 project_id 时走项目对话，
+// 不经过 Task 存储。context_key 为空时默认 project-main（由 kanban 归一）。
+func projectDialogRequestScope(taskID, scope, projectID, contextKey string) (string, string, bool) {
+	scope = strings.ToLower(strings.TrimSpace(scope))
+	projectID = strings.TrimSpace(projectID)
+	contextKey = strings.TrimSpace(contextKey)
+	if strings.HasPrefix(strings.ToLower(taskID), "project:") {
+		if projectID == "" {
+			projectID = strings.TrimSpace(taskID[len("project:"):])
+		}
+		return projectID, contextKey, true
+	}
+	if scope == "project" || projectID != "" {
+		return projectID, contextKey, true
+	}
+	return "", "", false
+}
+
 // respondTaskMessageError 把任务消息入口的错误映射成状态码：终态任务拒收
 // 与幂等冲突是 409，消息/任务不存在是 404，正文与 workflow choice 校验
 // 失败是 400。
 func respondTaskMessageError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, kanban.ErrEmptyActivityBody):
+		respondError(w, http.StatusBadRequest, err)
+	case errors.Is(err, kanban.ErrProjectInvalidRef),
+		errors.Is(err, kanban.ErrProjectContextInvalidKey):
 		respondError(w, http.StatusBadRequest, err)
 	case errors.Is(err, kanban.ErrTaskClosed):
 		respondError(w, http.StatusConflict, err)

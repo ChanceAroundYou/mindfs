@@ -166,6 +166,7 @@ func (rs *RouterService) prepareRouterModelTurn(ctx context.Context, agent Route
 		sessionKey = rs.prepareSessionKey(ctx, agent, rootID, taskID, config, promptHash)
 	}
 	collector := newRouterTurnCollector(config)
+	configureRouterTurnScopeFromBrief(collector, brief, false)
 	timeout := config.TurnTimeout
 	if timeout <= 0 {
 		timeout = defaultRouterTurnTimeout

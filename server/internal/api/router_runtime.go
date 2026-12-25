@@ -235,6 +235,10 @@ func (s *AppContext) RunRouterTurn(ctx context.Context, req kanban.RouterAgentRe
 	if rootID == "" || taskID == "" {
 		return kanban.RouterAgentResult{}, errors.New("router turn requires root id and task id")
 	}
+	content, developerInstructions, _, splitErr := kanban.SplitRouterPromptForRuntime(req.Prompt, req.DeveloperInstructions)
+	if splitErr != nil {
+		return kanban.RouterAgentResult{}, splitErr
+	}
 	agentName := strings.TrimSpace(req.Agent)
 	if agentName == "" {
 		agentName = "claude"
@@ -298,9 +302,9 @@ func (s *AppContext) RunRouterTurn(ctx context.Context, req kanban.RouterAgentRe
 		Model:                 req.Model,
 		Effort:                req.Effort,
 		PlanMode:              &planMode,
-		Content:               req.Prompt,
+		Content:               content,
 		UserTimestamp:         time.Now().UTC(),
-		DeveloperInstructions: req.DeveloperInstructions,
+		DeveloperInstructions: developerInstructions,
 		ConfigDir:             configDir,
 		Tools:                 tools,
 		ToolPolicy:            policy,

@@ -21,14 +21,35 @@ import (
 const routerActionBodyMaxBytes = 4 * 1024
 
 type routerTurnCollector struct {
-	mu      sync.Mutex
-	config  RouterConfig
-	actions []RouterAction
-	err     error
+	mu            sync.Mutex
+	config        RouterConfig
+	actions       []RouterAction
+	err           error
+	replyScope    routerReplyScope
+	replyScopeSet bool
 }
 
 func newRouterTurnCollector(config RouterConfig) *routerTurnCollector {
 	return &routerTurnCollector{config: config.Normalized()}
+}
+
+func (c *routerTurnCollector) setReplyScope(scope routerReplyScope) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.replyScope = scope
+	c.replyScopeSet = scope.valid()
+	c.mu.Unlock()
+}
+
+func (c *routerTurnCollector) replyScopeValue() (routerReplyScope, bool) {
+	if c == nil {
+		return routerReplyScope{}, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.replyScope, c.replyScopeSet && c.replyScope.valid()
 }
 
 func (c *routerTurnCollector) record(action RouterAction) (RouterAction, error) {
@@ -156,14 +177,20 @@ func (c *routerTurnCollector) fail(err error) {
 }
 
 func (e *routerToolEnv) record(action RouterAction) (string, error) {
-	return recordedActionResponse(e.collector.record(action))
+	ensureCollectorReplyScope(e.collector, e.brief)
+	recorded, err := e.collector.record(action)
+	e.recordReply(action, recorded, err)
+	return recordedActionResponse(recorded, err)
 }
 
 func (e *routerToolEnv) recordStart(action RouterAction) (string, error) {
 	c := e.collector
+	ensureCollectorReplyScope(c, e.brief)
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	return recordedActionResponse(c.recordLocked(action, true))
+	recorded, err := c.recordLocked(action, true)
+	c.mu.Unlock()
+	e.recordReply(action, recorded, err)
+	return recordedActionResponse(recorded, err)
 }
 
 func recordedActionResponse(recorded RouterAction, err error) (string, error) {
@@ -429,11 +456,20 @@ var errRouterEmptyDecision = errors.New("router produced no decision: empty fina
 // 合成为 say(chat)。空文本说明这一轮没有任何决策——既没有工具调用，也没有可
 // 转述的话，返回错误由调用方回落旧路径；silent 只能来自显式的 router_stay_silent 工具。
 func synthesizeActions(actions []RouterAction, finalText string) ([]RouterAction, bool, error) {
+	return synthesizeTurnActions(actions, finalText, RouterReplyTurnUser)
+}
+
+func synthesizeTurnActions(actions []RouterAction, finalText string, kind RouterReplyTurnKind) ([]RouterAction, bool, error) {
 	if len(actions) > 0 {
 		return actions, false, nil
 	}
 	text := strings.TrimSpace(finalText)
 	if text == "" {
+		// 运行期事件没有新进展时允许静默收口，不把空输出变失败/空决策循环。
+		// 用户与修复回合仍需显式决策，避免把用户消息藏在占位里。
+		if kind == RouterReplyTurnEvent {
+			return []RouterAction{{Kind: RouterActionSilent, Reason: "事件静默：没有新决策", Synthetic: true}}, true, nil
+		}
 		return nil, false, errRouterEmptyDecision
 	}
 	return []RouterAction{{Kind: RouterActionSay, Body: text, Purpose: "chat", Seq: 0, Synthetic: true}}, true, nil
