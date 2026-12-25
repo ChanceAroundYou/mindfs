@@ -1,4 +1,5 @@
 import React from "react";
+import { formatWindowAmount } from "../agent/tokenAmount";
 import type { TokenUsage } from "../../shared/sessionTypes";
 import { formatCompactTokenCount, formatContextWindowPercent } from "./sessionViewerFormat";
 
@@ -66,8 +67,8 @@ export function formatContextWindowLabel(
   if (!metrics) {
     return null;
   }
-  const used = formatCompactTokenCount(metrics.usedTokens).replace(/K$/, "");
-  const total = formatCompactTokenCount(contextWindow?.modelContextWindow || 0);
+  const used = formatWindowAmount(metrics.usedTokens).replace(/k$/, "");
+  const total = formatWindowAmount(contextWindow?.modelContextWindow || 0).toUpperCase();
   // 窄屏先隐藏百分比、保留用量计数（且去掉括号）：用户看的是「用了多少 / 上限」，
   // 百分比是它的派生值。反过来的顺序（先丢明细只留 46%）会被要求改正。
   if (!showDetail) {

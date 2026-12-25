@@ -58,6 +58,8 @@ type HygieneView struct {
 	TurnsUntilAutoCompact int    `json:"turns_until_auto_compact"`
 	AutoCompactDue        bool   `json:"auto_compact_due"`
 	AutoFailed            bool   `json:"auto_failed"`
+	// 提醒允许使用兜底窗口，只有会话上报的值可用于展示容量。
+	ContextWindowReported bool `json:"context_window_reported"`
 	// CompactPending 表示已经排了一个 /compact 回合但还没收到 harness 的压缩事件。
 	// 手动按钮按它保持禁用，避免真实压缩要几分钟时界面提前恢复成「立即压缩」。
 	CompactPending bool   `json:"compact_pending"`
@@ -75,6 +77,7 @@ func EvaluateHygiene(cfg HygieneConfig, snap HygieneSnapshot) HygieneView {
 		ActiveSeconds:         snap.ActiveSeconds,
 		ContextTokens:         snap.ContextTokens,
 		ContextWindow:         hygieneContextWindowFor(snap.ContextWindow),
+		ContextWindowReported: snap.ContextWindow > 0,
 		ContextPercent:        cfg.ContextPercent,
 		ContextLimit:          hygieneContextLimit(cfg, snap.ContextWindow),
 		TurnsUntilAutoCompact: -1,

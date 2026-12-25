@@ -15,6 +15,9 @@ export type ContextSavingEntry = {
    */
   req_tokens_est: number;
   forward_tokens_est: number;
+  /** Effective window and pressure threshold of this particular fold. */
+  window_tokens?: number;
+  window_emergency_tokens?: number;
   /** Total folded blocks in this request, sticky ones included. */
   blocks: number;
   /**
@@ -66,6 +69,8 @@ export type SessionHygiene = {
   context_tokens: number;
   /** 判定基准：harness 上报的上下文窗口（缺失时服务端按 200k 算）。 */
   context_window: number;
+  /** Missing on older servers. A reminder fallback is not a measured capacity. */
+  context_window_reported?: boolean;
   /** 「大」的阈值：窗口的百分比。 */
   context_percent: number;
   /** 阈值换算出来的 token 数 = context_window * context_percent / 100。 */
@@ -104,12 +109,7 @@ export type SessionContextSaving = {
   rewrite_samples: number;
   /** Folded turns whose response carried no usage block. */
   usage_missing: number;
-  /**
-   * 计费上下文口径的累计：上游 counters（input + cache creation + cache read）
-   * 与同一批请求携带的折叠内容。两者的比例才是没有被正文里的非文本字节稀释
-   * 的节省率（Codex 的 reasoning 密文会让字节口径把 39% 读成 3%）。
-   * 只统计既有 usage 样本、又有 token 估算的行；`context_token_samples` 是行数。
-   */
+  /** Billing context and gross folded source for paired samples, not net savings. */
   total_context_tokens: number;
   total_folded_tokens: number;
   context_token_samples: number;

@@ -94,9 +94,9 @@ test("尾行文案紧凑：模型·effort、上下文无 ·used、用量分子�
   assert.match(html, /ok·max/);
   // 去掉 SSR 的注释分隔符和标签，断言用户真正看到的连续文案。
   const visible = html.replace(/<!--.*?-->/g, "").replace(/<[^>]+>/g, "");
-  assert.match(visible, /46%\(93\/200K\)/, "分子不重复 K，分母保留 K");
+  assert.match(visible, /46%\(92\.5\/200K\)/, "分子不重复 K，分母保留 K");
   assert.doesNotMatch(html, /(&middot;|·)used/, "·used 已去掉");
-  assert.doesNotMatch(html, /93K/, "93K/200K 不能再出现");
+  assert.doesNotMatch(html, /92\.5K\//, "分子与分母同为千时只在分母显示 K");
   assert.match(html, /♻ 96%/);
 });
 

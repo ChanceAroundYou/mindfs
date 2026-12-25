@@ -136,3 +136,23 @@ func TestWindowPolicyPressureBoundAndSticky(t *testing.T) {
 		}
 	}
 }
+
+func TestCodexPressureUsesLastUsageWithLargeWireEstimate(t *testing.T) {
+	for _, preview := range []bool{false, true} {
+		cfg := phase1Config()
+		cfg.RailTokens = 80000
+		e := NewEngine(cfg, &harnessWindowAdapter{name: "responses"}, NewArchiveStore(t.TempDir(), time.Hour, DefaultMaxArchiveBytes), NewPointerCache())
+		s := phase1Session()
+		s.CacheState = CacheUnobserved
+		req := Request{
+			Session: s, Preview: preview, FoldAllowed: true,
+			ContextWindowTokens: 258400, LastActual: 240000, LastForwardEst: 524100,
+			Body: phase1Body(phase1Item('a', 20000)),
+		}
+		out, err := e.Fold(req)
+		if err != nil || out.PolicyReason != PolicyWindowEmergency || out.WindowEmergencyToken != 230000 ||
+			out.Projected != 240000 || out.NewBlocks != 1 {
+			t.Fatalf("preview=%v reason=%s projected=%d line=%d new=%d err=%v", preview, out.PolicyReason, out.Projected, out.WindowEmergencyToken, out.NewBlocks, err)
+		}
+	}
+}

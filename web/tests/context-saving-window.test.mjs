@@ -1,0 +1,94 @@
+import { afterEach, expect, test, vi } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ContextSavingIndicator } from "../src/components/agent/ContextSavingIndicator";
+import { zhCNAgents } from "../src/i18n/locales/zh-CN-agents";
+
+const state = vi.hoisted(() => ({}));
+vi.mock("../src/components/agent/useContextSaving", () => ({ useContextSaving: () => state }));
+vi.mock("react-dom", () => ({ createPortal: (child) => child }));
+vi.mock("../src/i18n/index", () => ({
+  useI18n: () => ({
+    t: (key, args) => (zhCNAgents[key] ?? key).replace(/\{(\w+)\}/g, (_, name) => String(args[name])),
+  }),
+}));
+afterEach(() => vi.unstubAllGlobals());
+
+function render(hygiene = {}, latest = {}, summary = {}) {
+  vi.stubGlobal("document", { body: {} });
+  state.open = true;
+  state.visible = true;
+  state.hygiene = {
+    enabled: true, state: "hint", context_tokens: 240000, context_window: 258400,
+    context_window_reported: true, context_limit: 180880, active_seconds: 4560, ...hygiene,
+  };
+  state.saving = {
+    requests: 2, saved_token_samples: 2, total_saved_tokens: 60000,
+    context_token_samples: 2, total_folded_tokens: 98000, total_context_tokens: 345000,
+    latest: {
+      req_tokens_est: 575000, forward_tokens_est: 524100, tokens_est: 73200,
+      blocks: 68, new_blocks: 0, usage_source: "response", usage_input: 1877,
+      usage_cache_creation: 0, usage_cache_read: 238000, rewrite_tokens: 1877,
+      saved_bytes: 90000, window_tokens: 258400, window_emergency_tokens: 230000, ...latest,
+    }, ...summary,
+  };
+  state.savedBytes = state.saving.latest.saved_bytes;
+  return renderToStaticMarkup(createElement(ContextSavingIndicator, { sessionKey: "test" }));
+}
+
+test("Codex 240k / 258.4k keeps the reminder, pressure and wire estimates distinct", () => {
+  const html = render();
+  expect(html).toContain("240k / 258.4k");
+  expect(html).toContain("93%");
+  expect(html).toContain("18.4k");
+  expect(html).toContain("230k");
+  expect(html).not.toMatch(/181k|235k|263k|本地预检线|23%/);
+  expect(html).toContain("99%（238k tokens）");
+  expect(html).toContain("50.9k tokens（8.9%）");
+  expect(html).toContain("请求缩减 50.9k");
+  expect(html).toContain("73.2k tokens");
+  expect(html).toContain("60k tokens");
+  expect(html).not.toContain("98k tokens");
+  expect(html).toMatch(/<details>.*575k → 524k tokens.*<\/details>/);
+  expect(html).toContain("立即压缩");
+});
+
+test("missing or old capacity and a different ledger window cannot invent remaining space", () => {
+  for (const reported of [false, undefined]) {
+    const html = render({ context_window: 200000, context_window_reported: reported });
+    expect(html).not.toMatch(/200k|剩余窗口|230k|181k/);
+    expect(html).toContain("240k");
+  }
+  const html = render({ context_window: 475000 });
+  expect(html).toContain("240k / 475k");
+  expect(html).not.toContain("230k");
+  expect(html).toContain("235k");
+});
+
+test("real 200k and overflow never give a negative remaining count; empty ledger has no fake savings", () => {
+  const html = render({ context_window: 200000 }, { saved_bytes: 0 }, { requests: 0 });
+  expect(html).toContain("240k / 200k");
+  expect(html).toMatch(/剩余窗口.*>0 tokens</);
+  expect(html).not.toMatch(/-40k|请求缩减|<details>|230k/);
+});
+
+test("legacy rows use measured bytes when either body estimate is missing", () => {
+  const html = render({}, { req_tokens_est: 0, req_bytes: 8192, folded_bytes: 6144, saved_bytes: 2048 });
+  expect(html).toContain("请求缩减 2 KB");
+  expect(html).toContain("2 KB（25%）");
+  expect(html).not.toContain("73.2k tokens（");
+});
+
+test("status bar and dialog preserve the fractional Codex window on narrow screens", async () => {
+  const { formatContextWindowLabel } = await import("../src/components/session/SessionViewerTokenViews");
+  const usage = { totalTokens: 240000, modelContextWindow: 258400 };
+  expect(formatContextWindowLabel(usage)).toBe("93%(240/258.4K)");
+  expect(formatContextWindowLabel(usage, false)).toBe("240/258.4K");
+  expect(render()).toContain("240k / 258.4k（93%）");
+});
+
+test("mixed ledger totals cover every request without extrapolating from partial samples", () => {
+  const html = render({}, {}, { saved_token_samples: 1, total_saved_bytes: 204800 });
+  expect(html).toContain("200 KB");
+  expect(html).not.toContain("60k tokens");
+});

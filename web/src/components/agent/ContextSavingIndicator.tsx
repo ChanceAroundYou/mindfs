@@ -3,7 +3,8 @@ import { createPortal } from "react-dom";
 import { useI18n } from "../../i18n/index";
 import { useContextSaving, type ContextSavingIndicatorProps } from "./useContextSaving";
 import { COMPOSER_CHIP_FONT_SIZE } from "../action/composerStyles";
-import { formatTokenAmount } from "./tokenAmount";
+import { formatTokenAmount, formatWindowAmount } from "./tokenAmount";
+import { formatContextWindowPercent } from "../session/sessionViewerFormat";
 
 function formatBytes(value: number): string {
   if (!Number.isFinite(value) || value <= 0) return "0";
@@ -21,81 +22,78 @@ function formatPercent(saved: number, original: number): string | null {
   return `${percent.toFixed(percent < 10 ? 1 : 0)}%`;
 }
 
-/**
- * 会话页的「上下文」胶囊：这一轮实际发出的请求比 CLI 原本要发的小多少。
- *
- * 只在 live-compact 真的折叠过（有账本记录）时出现；未配置 / 未折叠的节点
- * 什么都不显示，而不是挂一个恒为 0 的徽标。
- */
 export function ContextSavingIndicator(props: ContextSavingIndicatorProps) {
   const { t } = useI18n();
   const { saving, open, loading, error, savedBytes, hygiene, visible, compacting: compactBusy, setOpen, handleOpen, compact } = useContextSaving(props);
 
   if (!visible) return null;
 
-  const latest = saving?.latest;
-  // One unit throughout: tokens are what the request costs, and the ledger now
-  // carries the same two bodies measured with the kernel's estimator. Rows
-  // written before that field existed have no token count, so those fall back
-  // to bytes — bytes/4 is not a substitute (it is off by ~2x on CJK).
+  // An empty Go ledger still serializes a zero-valued latest object.
+  const hasSaving = savedBytes > 0 || !!saving?.requests;
+  const latest = hasSaving ? saving?.latest : undefined;
+  const rows: Array<[string, string]> = [];
+  const hygieneBand = hygiene?.state === "hint" || hygiene?.state === "notice";
+  const activeMinutes = Math.floor((hygiene?.active_seconds || 0) / 60);
+  const used = hygiene?.context_tokens || 0;
+  const hygieneTokens = formatWindowAmount(used);
+  const contextWindow = hygiene?.context_window_reported ? hygiene.context_window : 0;
+  const usage = formatContextWindowPercent({ totalTokens: used, modelContextWindow: contextWindow });
+  if (usage) {
+    const size = t("contextSaving.hygieneContextValue", {
+      tokens: hygieneTokens,
+      limit: formatWindowAmount(contextWindow),
+    });
+    rows.push(
+      [t("contextSaving.hygieneContext"), t("contextSaving.savedValue", {
+        size, percent: `${usage.percent}%`,
+      })],
+      [t("contextSaving.remainingWindow"), t("contextSaving.tokensValue", {
+        count: formatWindowAmount(Math.max(0, contextWindow - used)),
+      })],
+    );
+    // The latest folded request may predate a change of model or window.
+    const pressure = latest?.window_emergency_tokens || 0;
+    if (latest?.window_tokens === contextWindow && pressure > 0 && pressure <= contextWindow) {
+      rows.push([t("contextSaving.pressureLine"), t("contextSaving.tokensValue", { count: formatWindowAmount(pressure) })]);
+    }
+  } else if (used > 0) {
+    rows.push([t("contextSaving.lastUsage"), t("contextSaving.tokensValue", { count: hygieneTokens })]);
+  }
+  if (hygiene?.enabled) {
+    rows.push([
+      t("contextSaving.hygieneActive"),
+      t("contextSaving.hygieneDuration", {
+        hours: String(Math.floor(activeMinutes / 60)),
+        minutes: String(activeMinutes % 60),
+      }),
+    ]);
+  }
+
+  // Compare like-for-like request bodies. The original tool text omits
+  // replacement costs and the upstream usage counters serve a different purpose.
   const tokenSized = !!latest && latest.req_tokens_est > 0 && latest.forward_tokens_est > 0;
   const savedTokens = tokenSized ? latest.req_tokens_est - latest.forward_tokens_est : 0;
-  // 计费上下文口径：usage 的三个计数器是互斥的真实输入，tokens_est 是这些
-  // 请求携带的折叠内容。Codex 的 reasoning 密文让 req_tokens_est 比真实上下文
-  // 大 3-5 倍，拿它当分母会把 39% 的节省读成 3%；有 usage 样本时改用这个口径，
-  // 没有样本（usage_source=missing）时才退回原来的估算口径。
+  const savedLabel = tokenSized ? formatTokenAmount(savedTokens) : formatBytes(savedBytes);
+  const savedText = tokenSized ? t("contextSaving.tokensValue", { count: savedLabel }) : savedLabel;
   const billingContext = (latest?.usage_input || 0) + (latest?.usage_cache_creation || 0) + (latest?.usage_cache_read || 0);
-  const foldedTokens = latest && latest.tokens_est > 0 ? latest.tokens_est : savedTokens;
-  const billingSized = !!latest && latest.usage_source !== "missing" && billingContext > 0 && foldedTokens > 0;
-  const savedPercent = latest
-    ? formatPercent(
-        billingSized ? foldedTokens : tokenSized ? savedTokens : latest.saved_bytes,
-        billingSized ? billingContext + foldedTokens : tokenSized ? latest.req_tokens_est : latest.req_bytes,
-      )
-    : null;
-  const rows: Array<[string, string]> = [];
-  // Folding breaks the prefix cache, so the rewrite cost only reads as worth
-  // it next to the hit rate. usage_input is the fresh part, so the denominator
-  // is all three disjoint counters; missing usage must not read as 0% hit.
   const cacheTotal = billingContext;
   const cachePercent = latest && cacheTotal > 0 ? Math.round((latest.usage_cache_read * 100) / cacheTotal) : null;
   if (latest) {
-    const savedText = billingSized
-      ? t("contextSaving.tokensValue", { count: formatTokenAmount(foldedTokens) })
-      : tokenSized
-        ? t("contextSaving.tokensValue", { count: formatTokenAmount(savedTokens) })
-        : formatBytes(latest.saved_bytes);
-    rows.push(
-      [
-        t("contextSaving.badgeRequest"),
-        tokenSized
-          ? t("contextSaving.requestTokensValue", {
-              req: formatTokenAmount(latest.req_tokens_est),
-              forwarded: formatTokenAmount(latest.forward_tokens_est),
-            })
-          : `${formatBytes(latest.req_bytes)} → ${formatBytes(latest.folded_bytes)}`,
-      ],
-      [
-        t("contextSaving.badgeSaved"),
-        savedPercent ? t("contextSaving.savedValue", { size: savedText, percent: savedPercent }) : savedText,
-      ],
-    );
-    // One turn's 5% is invisible; the session total is what the user is paying
-    // to keep. The window is the retained ledger (summary.requests); with a
-    // single row the total equals this turn and a second line adds nothing.
-    if (saving && saving.context_token_samples > 0 && saving.total_folded_tokens > 0) {
-      const totalPercent = formatPercent(saving.total_folded_tokens, saving.total_context_tokens + saving.total_folded_tokens);
-      const totalText = t("contextSaving.tokensValue", { count: formatTokenAmount(saving.total_folded_tokens) });
-      rows.push([
-        t("contextSaving.badgeSavedTotal"),
-        totalPercent ? t("contextSaving.savedValue", { size: totalText, percent: totalPercent }) : totalText,
-      ]);
-    } else if (saving && saving.requests > 1) {
-      const totalText = saving.saved_token_samples > 0
+    const savedPercent = tokenSized
+      ? formatPercent(savedTokens, latest.req_tokens_est)
+      : formatPercent(savedBytes, latest.req_bytes);
+    rows.push([
+      tokenSized ? t("contextSaving.badgeSaved") : t("contextSaving.byteReduction"),
+      savedPercent ? t("contextSaving.savedValue", { size: savedText, percent: savedPercent }) : savedText,
+    ]);
+    if (saving && saving.requests > 1) {
+      // Mixed legacy rows only have a complete total in bytes.
+      const allEstimated = saving.saved_token_samples === saving.requests;
+      const totalText = allEstimated
         ? t("contextSaving.tokensValue", { count: formatTokenAmount(saving.total_saved_tokens) })
         : formatBytes(saving.total_saved_bytes);
       rows.push([
-        t("contextSaving.badgeSavedTotal"),
+        allEstimated ? t("contextSaving.badgeSavedTotal") : t("contextSaving.byteReductionTotal"),
         t("contextSaving.savedTotalValue", { size: totalText }),
       ]);
     }
@@ -133,60 +131,11 @@ export function ContextSavingIndicator(props: ContextSavingIndicatorProps) {
       t("contextSaving.tokensValue", { count: formatTokenAmount(saving.total_rewrite_tokens) }),
     ]);
   }
-  // 超长会话提示：只大 + 只久 + 又久又大三种情况里，胶囊只在后两种出现。
-  // 这几行与折叠省了多少无关，所以即使在完全没折叠过的会话里也要能读到。
-  const hygieneBand = hygiene?.state === "hint" || hygiene?.state === "notice";
-  const activeMinutes = Math.floor((hygiene?.active_seconds || 0) / 60);
-  const hygieneTokens = formatTokenAmount(hygiene?.context_tokens || 0);
-  const hygieneLimit = hygiene?.context_limit || 0;
-  // CLI 在本地拒发前先扣掉输出预留与 3k 余量：200k 窗口的拒发线约 177k。
-  // 这是本地预检口径，不是上游计量，下面单独标「估算」，不和真实 usage 混在一起。
-  const contextWindow = hygiene?.context_window || 0;
-  const localBlockLine = contextWindow > 0 ? contextWindow - 20000 - 3000 : 0;
-  const localPrecheck = (hygiene?.context_tokens || 0) + 20000 + 3000;
-  // 这一对数据是「会话卫生」的全部可观测事实，和折叠省了多少无关：只要特性开着
-  // 就得能读到 —— 之前按档位隐藏，结果没到 notice/hint 的会话完全看不到自己
-  // 距上次压缩活跃了多久。
-  if (hygiene?.enabled) {
-    rows.push(
-      [
-        t("contextSaving.hygieneActive"),
-        t("contextSaving.hygieneDuration", {
-          hours: String(Math.floor(activeMinutes / 60)),
-          minutes: String(activeMinutes % 60),
-        }),
-      ],
-      [
-        t("contextSaving.hygieneContext"),
-        hygieneLimit > 0
-          ? t("contextSaving.hygieneContextValue", { tokens: hygieneTokens, limit: formatTokenAmount(hygieneLimit) })
-          : t("contextSaving.tokensValue", { count: hygieneTokens }),
-      ],
-      [t("contextSaving.hygieneLastUsage"), t("contextSaving.tokensValue", { count: hygieneTokens })],
-    );
-    if (localBlockLine > 0) {
-      rows.push([
-        t("contextSaving.hygieneLocalBudget"),
-        t("contextSaving.hygieneLocalBudgetValue", {
-          used: formatTokenAmount(localPrecheck),
-          limit: formatTokenAmount(localBlockLine),
-        }),
-      ]);
-    }
-
-  }
-  // The chip has one line at 9px; the unit lives in the tooltip and the rows.
-  const savedLabel = tokenSized ? formatTokenAmount(savedTokens) : formatBytes(savedBytes);
-  const savedTitle = tokenSized
-    ? t("contextSaving.tokensValue", { count: formatTokenAmount(savedTokens) })
-    : formatBytes(savedBytes);
-  // 没折叠过但会话又大又久时，胶囊只承担提示：显示上下文规模，不再报 -0。
-  const hasSaving = savedBytes > 0 || !!saving?.requests;
   const chipLabel = hasSaving
     ? t("contextSaving.badge", { saved: savedLabel })
     : t("contextSaving.badgeContext", { tokens: hygieneTokens });
   const chipTitle = hasSaving
-    ? savedTitle
+    ? t("contextSaving.badgeTitle", { saved: savedText })
     : hygiene?.state === "hint"
       ? t("contextSaving.hygieneHintTitle", {
           tokens: hygieneTokens,
@@ -241,6 +190,22 @@ export function ContextSavingIndicator(props: ContextSavingIndicatorProps) {
             </div>
           ))}
         </div>
+        {latest ? (
+          <details>
+            <summary style={{ marginTop: "12px", cursor: "pointer", fontSize: "12px", color: "var(--text-secondary)" }}>
+              {t("contextSaving.requestDiagnostics")}
+            </summary>
+            <div style={{ marginTop: "8px", fontSize: "12px", lineHeight: 1.6 }}>
+              {t("contextSaving.badgeRequest")} · {tokenSized
+                ? t("contextSaving.requestTokensValue", {
+                    req: formatTokenAmount(latest.req_tokens_est),
+                    forwarded: formatTokenAmount(latest.forward_tokens_est),
+                  })
+                : `${formatBytes(latest.req_bytes)} → ${formatBytes(latest.folded_bytes)}`}
+              <div style={{ color: "var(--text-secondary)" }}>{t("contextSaving.requestNote")}</div>
+            </div>
+          </details>
+        ) : null}
         {hygieneBand && hygiene ? (
           <div style={{ marginTop: "8px", padding: "10px 12px", borderRadius: "10px", background: "rgba(180, 83, 9, 0.08)", color: "var(--text-secondary)", fontSize: "12px", lineHeight: 1.6 }}>
             {hygiene.state === "hint"

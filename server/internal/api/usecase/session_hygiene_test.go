@@ -197,3 +197,21 @@ func TestCompactPendingAndErrorAreVisibleInSnapshot(t *testing.T) {
 		t.Fatalf("a new compact must clear the previous error: %+v", view)
 	}
 }
+
+func TestHygieneWindowSourceAndReminderAreIndependent(t *testing.T) {
+	for _, tc := range []struct {
+		window, limit int
+		reported      bool
+	}{
+		{258400, 180880, true},
+		{200000, 140000, true},
+		{475000, 332500, true},
+		{0, 140000, false},
+	} {
+		view := EvaluateHygiene(hygieneConfig(), HygieneSnapshot{ContextTokens: 240000, ContextWindow: tc.window})
+		if view.ContextWindowReported != tc.reported || view.ContextLimit != tc.limit ||
+			(tc.reported && view.ContextWindow != tc.window) || view.AutoCompactDue {
+			t.Fatalf("window %d: %+v", tc.window, view)
+		}
+	}
+}

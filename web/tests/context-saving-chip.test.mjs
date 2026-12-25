@@ -40,9 +40,13 @@ const CONTEXT_SAVING_KEYS = [
   "hygieneActive",
   "hygieneDuration",
   "hygieneContext",
-  "hygieneLastUsage",
-  "hygieneLocalBudget",
-  "hygieneLocalBudgetValue",
+  "lastUsage",
+  "remainingWindow",
+  "pressureLine",
+  "requestDiagnostics",
+  "requestNote",
+  "byteReduction",
+  "byteReductionTotal",
   "hygieneHintTitle",
   "hygieneNoticeTitle",
   "hygieneHintNotice",
@@ -105,21 +109,10 @@ test("会话切换时先清空旧数据，避免上一条会话的数字留在�
   assert.match(hook, /if \(request === requestRef\.current\) setSaving\(next\);/);
 });
 
-test("详情面板先给结论：本轮请求从多大变成多大、省了百分之几", () => {
-  // 两行分开写「原请求大小 / 本轮实际发送」时，读者要自己做减法；
-  // 一行箭头加百分比，结论直接可读。两端都是同一份 body 的 token 估算。
-  assert.match(
-    indicator,
-    /t\("contextSaving\.requestTokensValue", \{\s*req: formatTokenAmount\(latest\.req_tokens_est\),\s*forwarded: formatTokenAmount\(latest\.forward_tokens_est\),?\s*\}\)/,
-  );
-  assert.match(
-    indicator,
-    /const billingSized = !!latest && latest\.usage_source !== "missing" && billingContext > 0 && foldedTokens > 0;/,
-  );
-  assert.match(
-    indicator,
-    /formatPercent\(\s*billingSized \? foldedTokens : tokenSized \? savedTokens : latest\.saved_bytes,\s*billingSized \? billingContext \+ foldedTokens : tokenSized \? latest\.req_tokens_est : latest\.req_bytes,\s*\)/,
-  );
+test("请求净缩减与诊断使用相同的折叠前后请求体", () => {
+  assert.match(indicator, /formatPercent\(savedTokens, latest\.req_tokens_est\)/);
+  assert.match(indicator, /formatPercent\(savedBytes, latest\.req_bytes\)/);
+  assert.doesNotMatch(indicator, /billingSized|billingContext \+ foldedTokens/);
   assert.match(indicator, /t\("contextSaving\.savedValue", \{ size: savedText, percent: savedPercent \}\)/);
   assert.match(
     indicator,
@@ -132,17 +125,14 @@ test("单位统一成 token：请求、节省、折叠内容、重算都用同�
   // 之间没有可比的换算。现在全部 token；旧账本行缺估算值时整块退回字节。
   assert.match(indicator, /const tokenSized = !!latest && latest\.req_tokens_est > 0 && latest\.forward_tokens_est > 0;/);
   assert.doesNotMatch(indicator, /function formatTokens\(|function formatTokensEstimate\(|function formatTokensCompact\(/);
-  assert.match(indicator, /import \{ formatTokenAmount \} from "\.\/tokenAmount";/);
+  assert.match(indicator, /import \{ formatTokenAmount, formatWindowAmount \} from "\.\/tokenAmount";/);
   assert.match(read("../src/components/agent/tokenAmount.ts"), /\.replace\(\/\\B\(\?=\(\\d\{3\}\)\+\(\?!\\d\)\)\/g, ","\)/);
   assert.match(indicator, /t\("contextSaving\.tokensValue", \{ count: formatTokenAmount\(latest\.tokens_est\) \}\)/);
   assert.match(indicator, /t\("contextSaving\.tokensValue", \{ count: formatTokenAmount\(latest\.rewrite_tokens\) \}\)/);
   assert.match(indicator, /count: formatTokenAmount\(saving\.total_rewrite_tokens\)/);
   // 胶囊只说数：单位在 tooltip 与明细里，9px 的芯片能省一个词就省。
   assert.match(indicator, /const savedLabel = tokenSized\s*\?\s*formatTokenAmount\(savedTokens\)\s*:\s*formatBytes\(savedBytes\)/);
-  assert.match(
-    indicator,
-    /const savedTitle = tokenSized\s*\?\s*t\("contextSaving\.tokensValue", \{ count: formatTokenAmount\(savedTokens\) \}\)\s*:\s*formatBytes\(savedBytes\)/,
-  );
+  assert.match(indicator, /t\("contextSaving\.tokensValue", \{ count: savedLabel \}\)/);
   assert.match(indicator, /t\("contextSaving\.badge", \{ saved: savedLabel \}\)/);
   // 折叠耗时对读者没有下一步动作可做，不再占一行。
   assert.doesNotMatch(indicator, /fold_ms|badgeFoldMs/);
@@ -153,7 +143,7 @@ test("单位统一成 token：请求、节省、折叠内容、重算都用同�
 test("旧账本行没有 token 估算：退回字节，不拿字节除 4 反推", () => {
   // 反推在 CJK 内容上会差近一倍；宁可这一条继续显示 KB，也不编一个 token 数。
   assert.match(indicator, /`\$\{formatBytes\(latest\.req_bytes\)\} → \$\{formatBytes\(latest\.folded_bytes\)\}`/);
-  assert.match(indicator, /: formatBytes\(latest\.saved_bytes\)/);
+  assert.match(indicator, /: formatBytes\(savedBytes\)/);
 });
 
 test("估算值只给三位有效数字，真实用量保持精确", () => {
@@ -212,24 +202,12 @@ test("折叠的代价与收益并列显示：本轮重算 token 与节省同屏"
   assert.match(indicator, /saving\.total_rewrite_tokens > 0/);
 });
 
-test("累计节省只显示总量，不解释估算也不报窗口长度", () => {
-  // 一轮折 5% 不起眼，整个会话累计起来才是用户在付的账；200 行窗口与
-  // token 估算属性都是口径说明，不是用户要的数字，不进胶囊。
-  assert.match(indicator, /if \(saving && saving\.context_token_samples > 0 && saving\.total_folded_tokens > 0\) \{/);
-  assert.match(
-    indicator,
-    /const totalPercent = formatPercent\(saving\.total_folded_tokens, saving\.total_context_tokens \+ saving\.total_folded_tokens\);/,
-  );
-  assert.match(indicator, /t\("contextSaving\.savedValue", \{ size: totalText, percent: totalPercent \}\)/);
-  assert.match(indicator, /if \(saving && saving\.requests > 1\) \{/);
-  assert.match(
-    indicator,
-    /const totalText = saving\.saved_token_samples > 0\s*\?\s*t\("contextSaving\.tokensValue", \{ count: formatTokenAmount\(saving\.total_saved_tokens\) \}\)\s*:\s*formatBytes\(saving\.total_saved_bytes\);/,
-  );
-  assert.match(indicator, /t\("contextSaving\.savedTotalValue", \{ size: totalText \}\)/);
-  assert.doesNotMatch(indicator, /savedTotalValue[^\n]*count/);
-  assert.match(indicator, /saved_token_samples > 0/);
-  // 计费口径的累计来自账本字段，不是前端拿字节除出来的。
+test("累计净缩减只在全部请求有 token 估算时采用 token 总和", () => {
+  assert.match(indicator, /saving\.requests > 1/);
+  assert.match(indicator, /saving\.saved_token_samples === saving\.requests/);
+  assert.match(indicator, /formatTokenAmount\(saving\.total_saved_tokens\)/);
+  assert.match(indicator, /formatBytes\(saving\.total_saved_bytes\)/);
+  assert.doesNotMatch(indicator, /total_folded_tokens|total_context_tokens/);
   assert.match(service, /total_context_tokens: number;/);
   assert.match(service, /total_folded_tokens: number;/);
   assert.match(service, /context_token_samples: number;/);
@@ -335,8 +313,8 @@ test("文案在两种语言里成对存在", () => {
     assert.ok(en.includes(`"contextSaving.${key}":`), `en-US missing contextSaving.${key}`);
   }
   // 占位符对不上会让徽标显示成字面量 {saved}。
-  assert.match(zh, /"contextSaving\.badge": "上下文 -\{saved\}"/);
-  assert.match(en, /"contextSaving\.badge": "Context -\{saved\}"/);
+  assert.match(zh, /"contextSaving\.badge": "请求缩减 \{saved\}"/);
+  assert.match(en, /"contextSaving\.badge": "Request reduced by \{saved\}"/);
   assert.match(zh, /"contextSaving\.requestTokensValue": "\{req\} → \{forwarded\} tokens"/);
   assert.match(en, /"contextSaving\.requestTokensValue": "\{req\} → \{forwarded\} tokens"/);
   // 「折叠内容 10,747」与「本轮节省 6,630」并列像自相矛盾；前者是原文大小。
@@ -352,22 +330,12 @@ test("文案在两种语言里成对存在", () => {
   assert.match(en, /"contextSaving\.badgeRewriteTotal": "Rewritten in total"/);
 });
 
-test("上次真实 usage 与本地预检线分开显示，预检线标为估算", () => {
-  // 用户看到「上下文没满」却被 CLI 在发请求前拒绝：胶囊此前只报上一次成功请求的
-  // usage。这里把真实 usage 与本地预检预算（窗口 - 20k 输出预留 - 3k 余量）并列，
-  // 后者明确是估算，不冒充上游计量。
-  assert.match(indicator, /const contextWindow = hygiene\?\.context_window \|\| 0;/);
-  assert.match(indicator, /const localBlockLine = contextWindow > 0 \? contextWindow - 20000 - 3000 : 0;/);
-  assert.match(indicator, /const localPrecheck = \(hygiene\?\.context_tokens \|\| 0\) \+ 20000 \+ 3000;/);
-  assert.match(indicator, /t\("contextSaving\.hygieneLastUsage"\)/);
-  assert.match(
-    indicator,
-    /t\("contextSaving\.hygieneLocalBudgetValue", \{\s*used: formatTokenAmount\(localPrecheck\),\s*limit: formatTokenAmount\(localBlockLine\),?\s*\}\)/,
-  );
-  assert.match(zh, /"contextSaving\.hygieneLastUsage":/);
-  assert.match(en, /"contextSaving\.hygieneLastUsage":/);
-  assert.match(zh, /"contextSaving\.hygieneLocalBudgetValue": "[^"]*估算/);
-  assert.match(en, /"contextSaving\.hygieneLocalBudgetValue": "[^"]*estimate/);
+test("容量只采用上报窗口，提醒和预检常量不参与展示", () => {
+  assert.match(service, /context_window_reported\?: boolean/);
+  assert.doesNotMatch(indicator, /context_limit|localBlockLine|localPrecheck|hygieneLocalBudget/);
+  for (const locale of [zh, en]) {
+    assert.doesNotMatch(locale, /hygieneLocalBudget/);
+  }
 });
 
 test("没读到用量的样本只留在账本里，不再在胶囊里提示", () => {
