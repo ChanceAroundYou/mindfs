@@ -146,6 +146,18 @@
 - **4c · #257 通过隔离验收并归档。** 原 Run `run-56b7636a65238596` 恢复后交付 `c06df070`，主控合入 `59f3e472`。补测复现了错误角色获准切换、停写回执仍列写者时继续投递、未接线入口注入历史三个问题。现按会话核对根、任务与角色，错误授权不触发换绑，写者未清空时保留拦截，未装配数据源时沿用原提示。三角色 200 块往返与补测、定向竞态、usecase 整包、api 和 kanban 的 TestLC 用例、定制检查通过。任务回读为 success 且已归档。真实身份、进程停写与跨重启的代次核实仍待 8a。
 - **2b · #249 未通过交付核对。** 原 Run `run-b6b16e80b844e67a` 重启后节点为 `recovery_required`，Router 对账后仍无完成证据。指定工作树在起点 `3f5dd687`，无文件差异，K、A 的 `^TestLCRouter228` 均命中零例。未找到其他本地提交或工作树的验收用例。保留原任务与现场，待定位交付后复验，不重复启动。P2 仍未通过。
 
+**12 月 25 日 2b 隔离验收与第五批派发。**
+
+- **2b · #249 已完成归档。** 从原 Run `run-b6b16e80b844e67a` 的会话和独立分支核实交付 `a8dbfe16`，取代上次“无提交”判断。节点控制面曾报告恢复异常，已核实原写者交付并按用户选择经 CLI 手动完成，回读 success 和归档时间。保留原树。
+- 主控在 `668fd8d8` 合入，独立反例复现了同请求号换正文、附件、来源或混用回复号仍返回旧记录，以及复用 goroutine 时把下一任务错记为上个事件的修复轮。现对冲突返回错误，按本轮上下文绑定身份。看板与 API 整包、Router228、ContextIsolation、RouterReadBoundary、终态隔离、超时及工具清单定向竞态、定制检查均通过。#228 仍需走实际应用链，不能从测试中手动标记动作生效推断 P2 已接通。
+- 以下三条线从 `668fd8d8` 建立独立持久工作树 `.worktree/router-<键>-1225`，分支 `feat/router-<键>-1225`。一项一个 Claude Code 节点，图和完整合同可从 `mindfs-router-<键>-1225:draft-r1` 回读。只用隔离实例与假执行端，清单由各线登记、主控串行整合。禁止自动合入和开启线上派发。
+
+| 键与模型 | 唯一写区和首项验收 | 图 SHA-256 |
+|---|---|---|
+| p2reply · Sonnet | K/router_service_recovery、activity_route_apply、router_reply_turn_scope、router_reply_ledger 和对应测试。跨回合应用与补偿，`TestLCReplyApply228` 先证明 recorded 后应用被拒仍待答，再查纠偏与重放只执行一次。 | `84de8513e308e3ee8df39acd8f0a9696858a1b1e8628c1eef55041f0dbbd47ce` |
+| p2dialog · Haiku | K/project_dialog_prompt、project_context_turns、router_read_boundary 和 A/project_context_runtime。用 `TestLCDialogReadTurn` 验证无 Task 的授权项目回合能读临时文件，能力缺失或回调过期拒绝。 | `15c2876ae93d750e87e1e8bbbe97b1fe97180cff9f3bacf6e50fb294dcf25627` |
+| p1terminal · Haiku | server/app/workspace_build、K/stop_scope、stop_scope_execution 及 agent/worker_boundary。用 `TestLCTerminalWorkerPool` 验证成功或取消经 Pool 实际撤权，旧委托无法重领、发信或写入。只做 8a 前移部分。 | `21df4cefd068c96bd34cad361f00928c894156b1f726bd6368f8469b4fe880f8` |
+
 - **首次接入。** 主线验收 3c/5c：成功和取消后旧身份领取、发信、写入均为零。隔离通过并取得真实接入授权后，先派一次只读核对迁移差异的委托；Worker 主动回报、负责人查原会话并采纳或纠正，重放不再派工。失败只暂停新入口，核对在途工作再回退。随后按 8a 接入多项等待。
 
 ## 工程拆分与接口
