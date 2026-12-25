@@ -25565,6 +25565,12 @@ groups:
       - server/internal/api/usecase/session_handoff_waits.go
       - server/internal/api/usecase/session_prompt.go
       - server/internal/api/usecase/session_turn_registry.go
+      # G-WTQ：Project Router 8b 单节点单任务调度归属切换原语（默认旧方、完整绑定、
+      # 代次 CAS 冻结、认领/结算、未决不自动解封；不接入生产入口）。
+      - server/internal/kanban/project_cutover.go
+      - server/internal/kanban/project_cutover_schema.go
+      - server/internal/kanban/project_cutover_claims.go
+      - server/internal/kanban/project_cutover_transitions.go
     tests:
       # TestLCTaskWake 覆盖终态撤权、忙时合并、卡死、去重与重启。模拟 ACP 实测只唤醒一次。
       - server/internal/kanban/task_wake_test.go
@@ -25752,6 +25758,12 @@ groups:
       # 切换间新结果、禁止重跑、额度耗尽、旧绑定拦截与逻辑等待归属回归。
       - server/internal/api/usecase/handoff_round_trip_test.go
       - server/internal/api/usecase/handoff_round_trip_fixture_test.go
+      # G-WTQ：Project Router 8b 调度归属切换隔离库测试（默认旧方、绑定矩阵、
+      # 冻结/切换/回退、换绑、重启、在途阻挡与屏障并发）。
+      - server/internal/kanban/project_cutover_fixture_test.go
+      - server/internal/kanban/project_cutover_test.go
+      - server/internal/kanban/project_cutover_quiescence_test.go
+      - server/internal/kanban/project_cutover_barrier_test.go
     anchors:
       - 'server/internal/kanban/project_router_prompt.md:Project Router'
       - 'server/internal/kanban/project_turn_lifecycle.go:func (rs *RouterService) checkQuietProjectTurns('
@@ -26148,6 +26160,16 @@ groups:
       - 'server/internal/kanban/project_dialog_supervisor_discover.go:func (sup *projectDialogSupervisor) discover('
       - 'server/internal/kanban/project_dialog_supervisor_test.go:func TestLCProjectDialogSupervisorStartupAuthority('
       - 'server/app/project_dialog_supervisor_test.go:func TestLCProjectDialogDispatcherLifecycle('
+      # G-WTQ：Project Router 8b 调度归属切换原语与隔离库屏障测试锚点。
+      - 'server/internal/kanban/project_cutover_schema.go:func ensureProjectCutoverSchema('
+      - 'server/internal/kanban/project_cutover.go:func (c *ProjectCutoverStore) CurrentOwner('
+      - 'server/internal/kanban/project_cutover_claims.go:func (c *ProjectCutoverStore) ClaimExecution('
+      - 'server/internal/kanban/project_cutover_claims.go:func (c *ProjectCutoverStore) SettleExecution('
+      - 'server/internal/kanban/project_cutover_transitions.go:func (c *ProjectCutoverStore) Freeze('
+      - 'server/internal/kanban/project_cutover_transitions.go:func (c *ProjectCutoverStore) SwitchToProject('
+      - 'server/internal/kanban/project_cutover_transitions.go:func (c *ProjectCutoverStore) RollbackToLegacy('
+      - 'server/internal/kanban/project_cutover_test.go:func TestLCProjectCutover(t *testing.T) {'
+      - 'server/internal/kanban/project_cutover_barrier_test.go:func lcCutoverTestBarriers('
   - id: G-WTR
     title: 会话执行所有权、完成提交与跨节点对账
     kind: feature
