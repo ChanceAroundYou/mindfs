@@ -26392,3 +26392,18 @@ groups:
       - web/src/components/session/SessionViewerTurnActionsSlot.tsx:const tailDisplay = resolveSessionTailDisplay(sessionUpdatedAt, meta.timestamp)
       - web/src/components/session/sessionViewerFormat.ts:export function resolveSessionTailDisplay(
       - web/tests/session-viewer-tail-activity.test.ts:describe("session tail activity timestamp"
+
+  - id: G-WUC
+    title: "多 Harness 流式消息完整性实施计划"
+    kind: docs
+    symptom: "增量缺失后完整终稿又被追加，历史回复出现残文和重复正文。"
+    why: "保留慢消费复现、消息终态与恢复一致性验收，防止只修渲染或增大缓冲。"
+    boundary: "仅登记规划，现有测试为兼容基线；各实施卡补充故障回归。"
+    files:
+      - docs/plans/2026-12-25-session-stream-integrity.md
+    tests:
+      - server/internal/agent/codex/session_test.go
+      - server/internal/session/blocks_provisional_test.go
+    anchors:
+      - 'docs/plans/2026-12-25-session-stream-integrity.md:## 三线汇总与判定基准'
+      - 'docs/plans/2026-12-25-session-stream-integrity.md:## 阶段 6｜跨层故障验收与收口'
