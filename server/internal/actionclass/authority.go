@@ -255,6 +255,18 @@ func (a *Authorizer) willCheckMandate(req Request, _ ActionClass) bool {
 	return false
 }
 
+// SessionSendScope 只用于同节点普通会话间的单向投递。委托本身已绑定项目、
+// 账户、角色和来源会话，接收会话另作精确匹配。跨节点仍按原授权路径核验。
+func SessionSendScope(req Request) string {
+	if req.Action != ActionSessionSend || req.Actor.Role != RoleChat || req.Actor.TaskID != "" ||
+		req.Actor.SessionKey == "" || req.Target.SessionKey == "" || req.Target.TaskID != "" ||
+		req.Actor.NodeID == "" || req.Target.NodeID != req.Actor.NodeID ||
+		req.Target.ProjectRef.ProjectID == "" || req.Target.ProjectRef.RootID != req.Target.RootID {
+		return ""
+	}
+	return "session.send:" + req.Target.SessionKey
+}
+
 func needsMandate(req Request, class ActionClass) (bool, []string) {
 	actor := req.Actor
 	var scopes []string
@@ -338,6 +350,10 @@ func (a *Authorizer) resolveMandate(ctx context.Context, req Request, scopes []s
 	}
 	if m.Role != "" && m.Role != req.Actor.Role {
 		return CodeMandateMissing, "mandate role does not match resolved actor role", Mandate{}
+	}
+	// 保留原有管理委托；只有本次发送可改用收件会话专属范围。
+	if scope := SessionSendScope(req); scope != "" && len(scopes) == 1 && scopes[0] == ScopeManage && !m.HasScope(ScopeManage) && m.HasScope(scope) {
+		scopes[0] = scope
 	}
 	for _, scope := range scopes {
 		if !m.HasScope(scope) {

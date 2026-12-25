@@ -25368,6 +25368,8 @@ groups:
       - server/internal/controlsync/project_mandate.go
       - server/internal/controlsync/project_owner_index.go
       - server/internal/api/http_local_agent_authority.go
+      # 普通会话发信按接收根验权。错用发送根会误拒跨项目投递，收件范围不能扩成管理权。
+      - server/internal/api/http_local_agent_sessions.go
       - server/app/lifecycle_authority.go
       - server/app/lifecycle_target_recheck.go
       - server/app/lifecycle_task_launcher.go
@@ -25689,6 +25691,10 @@ groups:
       - 'server/internal/controlsync/project_mandate.go:func (idx *ProjectOwnerIndex) GrantWorkMandate('
       - 'server/app/lifecycle_authority.go:func (r *lifecycleAuthorityResolver) ResolveMandate('
       - 'server/app/lifecycle_authority.go:func (r *lifecycleAuthorityResolver) RecheckTarget('
+      - 'server/internal/api/http_local_agent_sessions.go:func sessionSendTarget('
+      - 'server/internal/actionclass/authority.go:func SessionSendScope('
+      - 'server/app/lifecycle_authority_wiring_test.go:func TestLCAuthoritySessionSendTargetRoot('
+      - 'server/app/lifecycle_authority_wiring_test.go:func TestLCAuthoritySessionSendOnly('
       - 'server/app/lifecycle_target_recheck.go:func (r *lifecycleTargetRecheck) Recheck('
       - 'server/app/lifecycle_authority.go:handler.TargetExecutionRecheck = resolver.RecheckTarget'
       - 'server/app/lifecycle_authority.go:wireLifecycleTargetGate(handler, shared, svc, link)'

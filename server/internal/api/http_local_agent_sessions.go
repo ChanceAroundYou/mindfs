@@ -46,13 +46,21 @@ func (h *HTTPHandler) handleLocalAgentSessions(w http.ResponseWriter, r *http.Re
 			respondError(w, http.StatusBadRequest, readErr)
 			return
 		}
+		targetRoot := identity.RootID
+		if action == agentgw.ActionSessionSend {
+			targetRoot, query, body, err = sessionSendTarget(r.URL.Query(), query, body, identity.RootID, isLocal)
+			if err != nil {
+				respondError(w, http.StatusBadRequest, err)
+				return
+			}
+		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		meta := parseLocalAgentGovernanceMeta(r, body)
 		pin := agentgw.PolicyInput{
 			Caller:           identity,
 			Action:           action,
 			TargetNode:       targetNode,
-			TargetRootID:     identity.RootID,
+			TargetRootID:     targetRoot,
 			TargetTaskID:     identity.TaskID,
 			TargetSessionKey: sessionKeyFromSuffix(suffix),
 			Confirm:          meta.Confirm,
@@ -88,6 +96,51 @@ func (h *HTTPHandler) handleLocalAgentSessions(w http.ResponseWriter, r *http.Re
 	}
 	resp, err := h.AgentRouter.DoNode(r.Context(), identity.UserID, targetNode, r.Method, path, body)
 	h.writeAgentResponse(w, resp, err)
+}
+
+// session.send 的授权、转发和实际查找必须使用同一个目标根。发送人仍由
+// stampAgentSessionSender 按受管身份填写，不能用目标根覆盖来源。
+func sessionSendTarget(raw url.Values, query string, body []byte, callerRoot string, local bool) (string, string, []byte, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(body, &fields); err != nil || fields == nil {
+		return "", "", nil, errInvalidRequest("session message requires a JSON object")
+	}
+	var root string
+	for key, value := range fields {
+		if strings.EqualFold(key, "root_id") {
+			if key != "root_id" || json.Unmarshal(value, &root) != nil {
+				return "", "", nil, errInvalidRequest("invalid root_id")
+			}
+			root = strings.TrimSpace(root)
+		}
+	}
+	for _, name := range []string{"root", "root_id"} {
+		for _, value := range raw[name] {
+			value = strings.TrimSpace(value)
+			if value == "" {
+				continue
+			}
+			if root != "" && value != root {
+				return "", "", nil, errInvalidRequest("conflicting session message roots")
+			}
+			root = value
+		}
+	}
+	if root == "" && local {
+		root = strings.TrimSpace(callerRoot)
+	}
+	if root == "" {
+		return "", "", nil, errInvalidRequest("session message target root required")
+	}
+	q, err := url.ParseQuery(query)
+	if err != nil {
+		return "", "", nil, errInvalidRequest("invalid query string")
+	}
+	q.Del("root_id")
+	q.Set("root", root)
+	fields["root_id"], _ = json.Marshal(root)
+	body, err = json.Marshal(fields)
+	return root, q.Encode(), body, err
 }
 
 // serveLocalAgentSessionLocal replays the request through the in-process router

@@ -197,6 +197,10 @@ func (r *lifecycleAuthorityResolver) RecheckTarget(ctx context.Context, req acti
 		record.DecisionVersion != currentVersion {
 		return actionclass.ErrMandateStale
 	}
+	if scope := actionclass.SessionSendScope(req); scope != "" &&
+		!mandateHasScope(record.Scopes, scope) && !mandateHasScope(record.Scopes, actionclass.ScopeManage) {
+		return actionclass.ErrMandateMissing
+	}
 	stops, err := own.ListProjectStops(ctx, ref)
 	if err != nil {
 		return fmt.Errorf("%w: %v", actionclass.ErrOwnershipUnavailable, err)

@@ -229,6 +229,67 @@ func (f *lifecycleAuthorityFixture) messageBWithQuery(query, token string) *http
 	return f.do(http.MethodPost, target, token, `{"root_id":"`+f.rootB.ID+`","body":"hello"}`)
 }
 
+// 跨项目消息按接收项目查委托。不存在的目标会话只用于验证请求能否进入
+// 业务层，避免在授权测试中启动 Agent。
+func TestLCAuthoritySessionSendTargetRoot(t *testing.T) {
+	f := newLifecycleAuthorityFixture(t)
+	const path = "/local/api/agent/sessions/other-chat/messages"
+	const body = `{"root_id":"root-b","message":"status"}`
+	send := func(query, payload string) *httptest.ResponseRecorder {
+		return f.do(http.MethodPost, path+query, f.chatToken, payload)
+	}
+	if rec := send("?root=root-b", body); rec.Code != http.StatusForbidden {
+		t.Fatalf("missing mandate: %d %s", rec.Code, rec.Body)
+	}
+	f.grantMandate(1, 1, []string{actionclass.ScopeManage}, time.Now().Add(time.Hour))
+	for _, tc := range []struct{ query, body string }{
+		{"?root=root-b", body},
+		{"", body},
+		{"?root=root-b", `{"message":"status"}`},
+	} {
+		rec := send(tc.query, tc.body)
+		if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "session not found") {
+			t.Errorf("target grant should reach session lookup: %d %s", rec.Code, rec.Body)
+		}
+	}
+	for _, query := range []string{"?root=root-a", "?root=root-b&root=root-a", "?root=root-b&root_id=root-a"} {
+		if rec := send(query, body); rec.Code != http.StatusBadRequest {
+			t.Errorf("conflicting target %s: %d %s", query, rec.Code, rec.Body)
+		}
+	}
+	if rec := send("?root=root-a", `{"root_id":"root-a","message":"status"}`); rec.Code != http.StatusForbidden {
+		t.Errorf("grant for B applied to A: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestLCAuthoritySessionSendOnly(t *testing.T) {
+	f := newLifecycleAuthorityFixture(t)
+	f.grantMandate(1, 1, []string{"session.send:receiver"}, time.Now().Add(time.Hour))
+	send := func(key, token string) *httptest.ResponseRecorder {
+		return f.do(http.MethodPost, "/local/api/agent/sessions/"+key+"/messages?root=root-b",
+			token, `{"root_id":"root-b","message":"status"}`)
+	}
+	if rec := send("receiver", f.chatToken); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "session not found") {
+		t.Errorf("send-only grant did not reach target: %d %s", rec.Code, rec.Body)
+	}
+	for name, rec := range map[string]*httptest.ResponseRecorder{
+		"another destination": send("other", f.chatToken),
+		"another sender":      send("receiver", f.scopeToken),
+		"task management":     f.messageB("", f.chatToken),
+		"session management":  f.do(http.MethodPost, "/local/api/agent/sessions/receiver/compact?root=root-b", f.chatToken, "{}"),
+	} {
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("%s: %d %s", name, rec.Code, rec.Body)
+		}
+	}
+	if _, err := f.owners.RevokeWorkMandate(f.refB.ProjectID, "acct-1", string(actionclass.RoleChat), "", "sess-chat"); err != nil {
+		t.Fatal(err)
+	}
+	if rec := send("receiver", f.chatToken); rec.Code != http.StatusForbidden {
+		t.Errorf("revoked grant accepted: %d %s", rec.Code, rec.Body)
+	}
+}
+
 func TestLCAuthorityMissingPrimaryLink(t *testing.T) {
 	for _, role := range []nodeinfo.Role{nodeinfo.RoleWorker, nodeinfo.RoleEdge, nodeinfo.RoleController} {
 		t.Run(string(role), func(t *testing.T) {
