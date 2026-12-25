@@ -206,7 +206,11 @@ func TestLCRouter228ProjectDialog(t *testing.T) {
 			t.Fatalf("developer = %q, want original dev + sourced background/opening/tech", dev)
 		}
 
-		// 下一轮：业务开场不再重复，技术重建明确标注重开。
+		// 预览不消耗开场；完成一次真实回合并关闭其运行时后才出现重建提示。
+		if _, err := svc.RunProjectDialogTurn(ctx, current, 0); err != nil {
+			t.Fatal(err)
+		}
+		svc.RouterServiceForRoot(rootID).closeProjectContextSession(ctx, ref.ProjectID, ProjectMainContextKey, "test reopen")
 		next := post(ProjectDialogMessageInput{
 			Body: "第二个问题：删除何时需要审批？", ClientMessageID: "c5", ReplyID: "r5",
 			Origin: ProjectDialogOriginUser, Source: "desktop", Timeline: "main",

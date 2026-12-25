@@ -158,12 +158,12 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 		return err
 	}
 	setActiveTurnSession(in.RootID, current.Key, sess)
-
 	prompt := s.BuildPrompt(BuildPromptInput{
 		Session:                       current,
 		Manager:                       manager,
 		Agent:                         in.Agent,
 		Message:                       in.Content,
+		RouterTurnEnvelope:            in.RouterTurnEnvelope,
 		ClientContext:                 in.ClientCtx,
 		AgentCtxSeq:                   agentCtxSeq,
 		IsInitial:                     isInitial,

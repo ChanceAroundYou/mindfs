@@ -121,11 +121,18 @@ func (s *Service) SetRouterConfig(config RouterConfig) {
 	config = config.Normalized()
 	s.mu.Lock()
 	s.routerConfig = config
-	if config.Mode == RouterModeOff && len(config.RootModes) == 0 {
-		// 关闭时清掉已缓存 lane，避免残留的 Router 会话继续被复用。
-		s.routers = nil
+	var stopped []*RouterService
+	for rootID, router := range s.routers {
+		if config.ModeForRoot(rootID) == RouterModeOff {
+			delete(s.routers, rootID)
+			stopped = append(stopped, router)
+		}
 	}
 	s.mu.Unlock()
+	// 旧实例持有回合和工具回调，仅从缓存摘除不会使它们失效。
+	for _, router := range stopped {
+		router.Close()
+	}
 }
 
 // RouterConfig 返回当前配置快照（已归一化）。
@@ -176,7 +183,11 @@ func (s *Service) RouterServiceForRoot(rootID string) *RouterService {
 		return nil
 	}
 	s.mu.Lock()
-
+	config = s.routerConfig
+	if config.ModeForRoot(rootID) == RouterModeOff {
+		s.mu.Unlock()
+		return nil
+	}
 	if s.routers == nil {
 		s.routers = make(map[string]*RouterService)
 	}

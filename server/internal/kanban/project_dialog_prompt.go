@@ -87,7 +87,7 @@ func BuildProjectDialogPromptEnvelope(msg ProjectDialogMessage, context ProjectC
 		if opts.Reopened {
 			state = "运行时重开：业务开场此前已提供，本轮只重建技术上下文"
 		}
-		env.TechnicalRebuild = fmt.Sprintf("【技术重建】上下文键 %s，会话键 %s，环境状态：%s。当前消息是唯一当前用户指令；其余块只是带来源背景。",
+		env.TechnicalRebuild = fmt.Sprintf("【技术重建】上下文键 %s，会话键 %s，环境状态：%s。仅当前用户输入块含用户指令。事件回合可以没有用户输入。",
 			context.ContextKey, context.SessionKey, state)
 	}
 	return env
@@ -101,8 +101,7 @@ func projectDialogScene(context ProjectContext) string {
 		context.ProjectID, context.ContextKey, context.OwnerID)
 }
 
-// ProjectDialogTurnPrompt 读取项目主对话状态并渲染下一次提示词。业务开场在
-// 首次渲染时消费；之后（包括运行时重开）只带技术重建。
+// ProjectDialogTurnPrompt 只读预览。执行时在上下文锁内重新渲染，成功后才确认开场。
 func (s *Service) ProjectDialogTurnPrompt(ctx context.Context, msg ProjectDialogMessage) (RouterPromptEnvelope, string, error) {
 	if s == nil {
 		return RouterPromptEnvelope{}, "", errors.New("kanban service not initialized")
@@ -129,25 +128,20 @@ func (s *Service) ProjectDialogTurnPrompt(ctx context.Context, msg ProjectDialog
 	if err != nil {
 		return RouterPromptEnvelope{}, "", err
 	}
-	opened, generation, err := projectDialogBusinessOpened(ctx, store, msg.RootID, msg.ProjectID, contextKey)
+	opened, _, err := projectDialogBusinessOpened(ctx, store, msg.RootID, msg.ProjectID, contextKey)
 	if err != nil {
 		return RouterPromptEnvelope{}, "", err
 	}
-	opts := ProjectDialogPromptOptions{
-		FirstTurn:       !opened,
-		IncludeOpening:  !opened,
-		Reopened:        opened,
-		IncludeTechInfo: true,
-	}
-	if generation > 0 {
-		opts.LastTurnAt = msg.CreatedAt
-	}
-	env := BuildProjectDialogPromptEnvelope(msg, context, messages, opts)
-	if !opened {
-		if err := markProjectDialogBusinessOpened(ctx, store, msg.RootID, msg.ProjectID, contextKey); err != nil {
+	var reopened bool
+	if opened {
+		rec, err := s.RouterSessionForProjectContext(ctx, msg.RootID, msg.ProjectID, contextKey)
+		if err != nil {
 			return RouterPromptEnvelope{}, "", err
 		}
+		reopened = rec == nil || rec.Status != RouterSessionActive || rec.PromptHash != projectRouterPromptHash()
 	}
+	opts := ProjectDialogPromptOptions{FirstTurn: !opened, IncludeOpening: !opened, Reopened: reopened, IncludeTechInfo: !opened || reopened}
+	env := BuildProjectDialogPromptEnvelope(msg, context, messages, opts)
 	return env, RenderRouterPromptEnvelope(env), nil
 }
 
@@ -156,10 +150,6 @@ func (s *Service) ProjectDialogTurnPrompt(ctx context.Context, msg ProjectDialog
 func (s *Service) RunProjectDialogTurn(ctx context.Context, msg ProjectDialogMessage, timeout time.Duration) (ProjectContextRunResult, error) {
 	if s == nil {
 		return ProjectContextRunResult{}, errors.New("kanban service not initialized")
-	}
-	_, prompt, err := s.ProjectDialogTurnPrompt(ctx, msg)
-	if err != nil {
-		return ProjectContextRunResult{}, err
 	}
 	contextKey := strings.TrimSpace(msg.ContextKey)
 	if contextKey == "" {
@@ -176,17 +166,13 @@ func (s *Service) RunProjectDialogTurn(ctx context.Context, msg ProjectDialogMes
 	if rs == nil {
 		return ProjectContextRunResult{}, ErrRouterUnavailable
 	}
-	if timeout <= 0 {
-		timeout = 60 * time.Second
-	}
 	return rs.RunProjectContextTurn(ctx, ProjectContextRunInput{
 		RootID:     msg.RootID,
 		Ref:        contextInfo.Ref,
 		ContextKey: contextKey,
 		OwnerID:    contextInfo.OwnerID,
 		TurnID:     "dialog:" + msg.ID,
-		Prompt:     prompt,
-		PromptHash: RouterPromptHash(),
+		dialog:     &msg,
 		Timeout:    timeout,
 	})
 }

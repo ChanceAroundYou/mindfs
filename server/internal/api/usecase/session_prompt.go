@@ -12,7 +12,10 @@ import (
 func (s *Service) BuildPrompt(in BuildPromptInput) string {
 	clientCtx := in.ClientContext
 	prompt := buildUserPrompt(in.Message, clientCtx)
-	if strings.TrimSpace(clientCtx.PluginCatalog) != "" {
+	if in.Session != nil && in.Session.Type == session.TypeRouter && in.RouterTurnEnvelope != "" {
+		// 封套中带逐段长度和摘要。不能对原文做 TrimSpace 或拼入普通会话提示。
+		prompt = in.RouterTurnEnvelope
+	} else if strings.TrimSpace(clientCtx.PluginCatalog) != "" {
 		pluginDir := ".mindfs/plugins"
 		if in.Manager != nil && in.Manager.Root().EffectiveMetaLocation() == fs.MetaLocationHome {
 			pluginDir = filepath.Join(in.Manager.Root().MetaDir(), "plugins")

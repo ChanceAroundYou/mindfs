@@ -35,6 +35,7 @@ type RouterService struct {
 	// projectTurns 记录项目上下文当前活动 turn，用于工具回调校验 turn 身份与
 	// 授权版本；键为 ProjectContextLaneKey，不同上下文互不影响。
 	projectTurns map[string]*ProjectContextTurn
+	projectGates map[string]projectTurnGate
 	// closed 用于进程退出/测试时让空闲清扫与 coordinate 循环停止。
 	closed         chan struct{}
 	startupNotices []string
@@ -196,7 +197,7 @@ func (rs *RouterService) drain(taskID string, lane *routerLane) {
 	}
 }
 
-// activeLanes 报当前有回合在跑的任务数，仅供诊断。
+// activeLanes 统计正在执行的任务与项目上下文，仅供诊断。
 func (rs *RouterService) activeLanes() int {
 	if rs == nil {
 		return 0
@@ -206,8 +207,8 @@ func (rs *RouterService) activeLanes() int {
 	for _, lane := range rs.lanes {
 		lanes = append(lanes, lane)
 	}
+	active := len(rs.projectTurns)
 	rs.mu.Unlock()
-	active := 0
 	for _, lane := range lanes {
 		lane.mu.Lock()
 		if lane.running {
@@ -241,16 +242,18 @@ func (rs *RouterService) CloseTask(ctx context.Context, taskID string) {
 	rs.closeSession(ctx, taskID, "task deleted")
 }
 
-// Close 停止空闲清扫。仅测试/进程收尾使用。
+// Close 停止空闲清扫并通知项目回合退出。仅测试/进程收尾使用。
 func (rs *RouterService) Close() {
 	if rs == nil {
 		return
 	}
+	rs.mu.Lock()
 	select {
 	case <-rs.closed:
 	default:
 		close(rs.closed)
 	}
+	rs.mu.Unlock()
 	rs.waitCoordinateLoop(routerCoordinateRecoverTimeout)
 }
 

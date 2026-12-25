@@ -99,6 +99,7 @@ type SessionSearchHit struct {
 }
 
 type BuildPromptInput struct {
+	RouterTurnEnvelope            string
 	Session                       *session.Session
 	Manager                       *session.Manager
 	Agent                         string
@@ -168,9 +169,11 @@ type SendMessageInput struct {
 	// DeveloperInstructions 每轮都要带（resume 也带），ConfigDir 隔离用户配置，
 	// Tools/ToolPolicy 是进程内 MCP 与 deny-by-default 闸门。
 	DeveloperInstructions string
-	ConfigDir             string
-	Tools                 []agenttypes.ToolSpec
-	ToolPolicy            *agenttypes.ToolPolicy
+	// RouterTurnEnvelope 只传给项目回合的模型，用户历史仍使用 Content。
+	RouterTurnEnvelope string
+	ConfigDir          string
+	Tools              []agenttypes.ToolSpec
+	ToolPolicy         *agenttypes.ToolPolicy
 	// hygieneCompact 标记这是会话卫生自动触发的压缩回合：它不参与观测，也不
 	// 再触发下一轮自动压缩。只有 Usecase 内部的 scheduleHygieneAutoCompact 会置位。
 	hygieneCompact bool

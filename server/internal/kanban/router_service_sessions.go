@@ -124,6 +124,7 @@ func (rs *RouterService) sweepIdleOnce(idleClose time.Duration) {
 	if rs == nil || rs.store == nil {
 		return
 	}
+	rs.checkQuietProjectTurns(time.Now())
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	records, err := rs.store.ListSessions(ctx, RouterScopeTask, rs.rootID)

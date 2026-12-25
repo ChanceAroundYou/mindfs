@@ -283,10 +283,12 @@ func TestLCContextIsolation(t *testing.T) {
 				t.Fatalf("upsert old session %s: %v", c.ContextKey, err)
 			}
 		}
-		gate := rs.turnGate(ProjectContextLaneKey(ref.ProjectID, ProjectMainContextKey))
-		gate.Lock()
+		gate := rs.projectGate(ProjectContextLaneKey(ref.ProjectID, ProjectMainContextKey))
+		if err := gate.acquire(ctx, rs.closed); err != nil {
+			t.Fatal(err)
+		}
 		rs.sweepIdleOnce(time.Hour)
-		gate.Unlock()
+		gate.release()
 
 		mainRec, _ := svc.RouterSessionForProjectContext(ctx, rootID, ref.ProjectID, ProjectMainContextKey)
 		taskRec, _ := svc.RouterSessionForProjectContext(ctx, rootID, ref.ProjectID, taskKey)

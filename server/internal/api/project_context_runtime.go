@@ -55,6 +55,20 @@ func projectContextBindingsKey(rootID, sessionKey string) string {
 	return strings.TrimSpace(rootID) + "::" + strings.TrimSpace(sessionKey)
 }
 
+// 进程复用时不会重新加载启动指令。把已校验的封套随每次 Send 交给模型，
+// 持久会话只记录用户正文和附件，背景不会变成下一轮的固定规则。
+func projectRouterTurnInput(req kanban.RouterAgentRequest) (usecase.SendMessageInput, error) {
+	content, _, structured, err := kanban.SplitRouterPromptForRuntime(req.Prompt, req.DeveloperInstructions)
+	if err != nil {
+		return usecase.SendMessageInput{}, err
+	}
+	in := usecase.SendMessageInput{Content: content, DeveloperInstructions: req.DeveloperInstructions}
+	if structured {
+		in.RouterTurnEnvelope = req.Prompt
+	}
+	return in, nil
+}
+
 func (s *AppContext) runProjectContextRouterTurn(ctx context.Context, req kanban.RouterAgentRequest,
 	turn *kanban.ProjectContextTurn) (kanban.RouterAgentResult, error) {
 	rootID := strings.TrimSpace(req.RootID)
@@ -64,7 +78,7 @@ func (s *AppContext) runProjectContextRouterTurn(ctx context.Context, req kanban
 	if rootID == "" || turn == nil || strings.TrimSpace(turn.SessionKey) == "" {
 		return kanban.RouterAgentResult{}, errors.New("project context router turn requires root, turn and session key")
 	}
-	content, developerInstructions, _, splitErr := kanban.SplitRouterPromptForRuntime(req.Prompt, req.DeveloperInstructions)
+	input, splitErr := projectRouterTurnInput(req)
 	if splitErr != nil {
 		return kanban.RouterAgentResult{}, splitErr
 	}
@@ -93,39 +107,33 @@ func (s *AppContext) runProjectContextRouterTurn(ctx context.Context, req kanban
 	var usage *agenttypes.TokenUsage
 	uc := &usecase.Service{Registry: s}
 	planMode := false
-	watchdog := newIdleWatchdog(ctx, req.Timeout)
-	defer watchdog.Close()
-	err = uc.SendMessage(watchdog.CtxOr(ctx), usecase.SendMessageInput{
-		RootID:                rootID,
-		RuntimeRootPath:       workDir,
-		Key:                   key,
-		Agent:                 agentName,
-		Model:                 req.Model,
-		Effort:                req.Effort,
-		PlanMode:              &planMode,
-		Content:               content,
-		UserTimestamp:         time.Now().UTC(),
-		DeveloperInstructions: developerInstructions,
-		ConfigDir:             configDir,
-		Tools:                 tools,
-		ToolPolicy:            policy,
-		OnUpdate: func(update agenttypes.Event) {
-			watchdog.Touch()
-			switch update.Type {
-			case agenttypes.EventTypeMessageChunk:
-				if chunk, ok := update.Data.(agenttypes.MessageChunk); ok &&
-					strings.TrimSpace(chunk.ParentToolUseID) == "" && strings.TrimSpace(chunk.TaskID) == "" {
-					text.WriteString(chunk.Content)
-				}
-			case agenttypes.EventTypeMessageDone:
-				if done, ok := update.Data.(agenttypes.MessageDone); ok && done.TokenUsage != nil {
-					usage = done.TokenUsage
-				}
+	input.RootID = rootID
+	input.RuntimeRootPath = workDir
+	input.Key = key
+	input.Agent = agentName
+	input.Model = req.Model
+	input.Effort = req.Effort
+	input.PlanMode = &planMode
+	input.UserTimestamp = time.Now().UTC()
+	input.ConfigDir = configDir
+	input.Tools = tools
+	input.ToolPolicy = policy
+	input.OnUpdate = func(update agenttypes.Event) {
+		turn.ObserveActivity()
+		switch update.Type {
+		case agenttypes.EventTypeMessageChunk:
+			if chunk, ok := update.Data.(agenttypes.MessageChunk); ok &&
+				strings.TrimSpace(chunk.ParentToolUseID) == "" && strings.TrimSpace(chunk.TaskID) == "" {
+				text.WriteString(chunk.Content)
 			}
-		},
-	})
-	if err != nil {
-		return kanban.RouterAgentResult{}, idleTurnError(watchdog, req.Timeout, err)
+		case agenttypes.EventTypeMessageDone:
+			if done, ok := update.Data.(agenttypes.MessageDone); ok && done.TokenUsage != nil {
+				usage = done.TokenUsage
+			}
+		}
+	}
+	if err := uc.SendMessage(ctx, input); err != nil {
+		return kanban.RouterAgentResult{}, err
 	}
 	result := kanban.RouterAgentResult{
 		SessionKey: key,

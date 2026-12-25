@@ -35,7 +35,8 @@ type ProjectContextRunInput struct {
 	PromptHash string
 	Tools      []RouterToolSpec
 	ToolPolicy RouterToolPolicy
-	Timeout    time.Duration
+	Timeout    time.Duration // 仅调用方明确设置的截止时长，零值无回合时限。
+	dialog     *ProjectDialogMessage
 	Agent      string
 	Model      string
 	Effort     string
@@ -56,19 +57,22 @@ type ProjectContextAction struct {
 }
 
 type ProjectContextTurn struct {
-	ProjectID   string
-	ContextKey  string
-	OwnerID     string
-	SessionKey  string
-	RootID      string
-	TaskID      string
-	TurnID      string
-	Ref         projectref.ProjectRef
-	mu          sync.RWMutex
-	authVersion int64
-	gateHeld    bool
-	holder      *RouterService
-	laneKey     string
+	ProjectID     string
+	ContextKey    string
+	OwnerID       string
+	SessionKey    string
+	RootID        string
+	TaskID        string
+	TurnID        string
+	Ref           projectref.ProjectRef
+	mu            sync.RWMutex
+	authVersion   int64
+	gateHeld      bool
+	holder        *RouterService
+	laneKey       string
+	lastActivity  time.Time
+	quietReported bool
+	done          <-chan struct{}
 }
 
 // AuthorizationVersion 返回本 turn 当前最新授权版本（成功提交后推进）。
@@ -144,9 +148,11 @@ func (rs *RouterService) RunProjectContextTurn(ctx context.Context, in ProjectCo
 	if _, err := normalizeProjectContextKey(in.ContextKey); err != nil {
 		return ProjectContextRunResult{}, err
 	}
-	gate := rs.turnGate(ProjectContextLaneKey(in.Ref.ProjectID, in.ContextKey))
-	gate.Lock()
-	defer gate.Unlock()
+	gate := rs.projectGate(ProjectContextLaneKey(in.Ref.ProjectID, in.ContextKey))
+	if err := gate.acquire(ctx, rs.closed); err != nil {
+		return ProjectContextRunResult{}, err
+	}
+	defer gate.release()
 	in.RootID = rootID
 	c, err := rs.service.EnsureProjectContext(ctx, EnsureProjectContextInput{
 		RootID: rootID, Ref: in.Ref, ContextKey: in.ContextKey,
@@ -159,44 +165,34 @@ func (rs *RouterService) RunProjectContextTurn(ctx context.Context, in ProjectCo
 	if err != nil {
 		return ProjectContextRunResult{}, err
 	}
-	finished := false
-	defer func() {
-		if !finished {
-			rs.finishProjectContextTurnInternal(turn)
-		}
-	}()
+	defer rs.finishProjectContextTurnInternal(turn)
 
 	config := rs.service.RouterConfig().Normalized().WithSelection(in.Agent, in.Model, in.Effort)
 	promptHash := strings.TrimSpace(in.PromptHash)
 	if promptHash == "" {
-		promptHash = RouterPromptHash()
+		promptHash = projectRouterPromptHash()
 	}
 	key := c.SessionKey
-	if rec, recErr := rs.store.ProjectContextSession(ctx, c.ProjectID, c.ContextKey); recErr == nil && rec != nil {
+	if rec, recErr := rs.store.ProjectContextSession(ctx, c.ProjectID, c.ContextKey); recErr != nil {
+		return ProjectContextRunResult{}, recErr
+	} else if rec != nil {
 		if rec.PromptHash != "" && rec.PromptHash != promptHash && rec.SessionKey != "" {
 			if agent := rs.agent(); agent != nil {
-				if closeErr := agent.CloseRouterSession(ctx, rootID, rec.SessionKey); closeErr != nil {
-					log.Printf("[router] project_context.close_on_prompt_change.error project=%s context=%s err=%v",
-						c.ProjectID, c.ContextKey, closeErr)
+				closeCtx, stop := context.WithTimeout(ctx, 10*time.Second)
+				closeErr := agent.CloseRouterSession(closeCtx, rootID, rec.SessionKey)
+				stop()
+				if closeErr != nil {
+					return ProjectContextRunResult{}, fmt.Errorf("project context: close previous runtime: %w", closeErr)
 				}
 			}
 		} else if rec.SessionKey != "" && rec.Status != RouterSessionClosed && rec.Status != RouterSessionFailed {
 			key = rec.SessionKey
 		}
 	}
-	timeout := in.Timeout
-	if timeout <= 0 {
-		timeout = config.TurnTimeout
-	}
-	if timeout <= 0 {
-		timeout = defaultRouterTurnTimeout
-	}
 	agent := rs.agent()
 	if agent == nil {
 		rs.recordProjectContextSession(ctx, turn, c, config, promptHash, key, RouterAgentResult{},
 			RouterSessionFailed, "router agent unavailable")
-		rs.finishProjectContextTurnInternal(turn)
-		finished = true
 		return ProjectContextRunResult{Context: c, Turn: turn}, errors.New("router agent unavailable")
 	}
 	policy := in.ToolPolicy
@@ -207,7 +203,20 @@ func (rs *RouterService) RunProjectContextTurn(ctx context.Context, in ProjectCo
 	if taskID == "" {
 		taskID = c.TaskID
 	}
-	turnCtx, cancel := context.WithTimeout(WithProjectContextTurn(ctx, turn), timeout)
+	var opening bool
+	if in.dialog != nil {
+		env, prompt, err := rs.service.ProjectDialogTurnPrompt(ctx, *in.dialog)
+		if err != nil {
+			return ProjectContextRunResult{}, err
+		}
+		opening = env.BusinessOpening != ""
+		in.Prompt = prompt
+	}
+	turnCtx, cancel := rs.projectRunContext(WithProjectContextTurn(ctx, turn), in.Timeout)
+	defer cancel()
+	turn.mu.Lock()
+	turn.done = turnCtx.Done()
+	turn.mu.Unlock()
 	result, runErr := agent.RunRouterTurn(turnCtx, RouterAgentRequest{
 		RootID:                rootID,
 		TaskID:                taskID,
@@ -216,20 +225,23 @@ func (rs *RouterService) RunProjectContextTurn(ctx context.Context, in ProjectCo
 		Model:                 config.Model,
 		Effort:                config.Effort,
 		Prompt:                in.Prompt,
-		DeveloperInstructions: RouterDeveloperInstructions(),
+		DeveloperInstructions: projectRouterInstructions(),
 		PromptHash:            promptHash,
 		Tools:                 in.Tools,
 		ToolPolicy:            policy,
-		Timeout:               timeout,
 	})
 	cancel()
+	// 取消回合后仍须在独立的短时限内保存诊断，不能用已取消的 ctx 写库。
+	persistCtx, finishPersist := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer finishPersist()
+	if runErr == nil && opening {
+		runErr = markProjectDialogBusinessOpened(persistCtx, rs.taskStore(), rootID, c.ProjectID, c.ContextKey)
+	}
 	status, errText := RouterSessionActive, ""
 	if runErr != nil {
 		status, errText = RouterSessionFailed, runErr.Error()
 	}
-	rec := rs.recordProjectContextSession(ctx, turn, c, config, promptHash, key, result, status, errText)
-	rs.finishProjectContextTurnInternal(turn)
-	finished = true
+	rec := rs.recordProjectContextSession(persistCtx, turn, c, config, promptHash, key, result, status, errText)
 	out := ProjectContextRunResult{Context: c, Turn: turn, Result: result, Session: rec}
 	if runErr != nil {
 		return out, runErr
@@ -270,11 +282,13 @@ func (rs *RouterService) BeginProjectContextTurn(ctx context.Context, c ProjectC
 	if rs == nil || rs.service == nil {
 		return nil, errors.New("router service not initialized")
 	}
-	gate := rs.turnGate(ProjectContextLaneKey(c.ProjectID, c.ContextKey))
-	gate.Lock()
+	gate := rs.projectGate(ProjectContextLaneKey(c.ProjectID, c.ContextKey))
+	if err := gate.acquire(ctx, rs.closed); err != nil {
+		return nil, err
+	}
 	turn, err := rs.beginProjectContextTurnInternal(ctx, c, turnID, true)
 	if err != nil {
-		gate.Unlock()
+		gate.release()
 		return nil, err
 	}
 	return turn, nil
@@ -300,7 +314,7 @@ func (rs *RouterService) beginProjectContextTurnInternal(ctx context.Context, c 
 	turn := &ProjectContextTurn{
 		ProjectID: c.ProjectID, ContextKey: c.ContextKey, OwnerID: c.OwnerID,
 		SessionKey: c.SessionKey, RootID: c.RootID, TaskID: c.TaskID, TurnID: turnID,
-		Ref: c.Ref, authVersion: version, gateHeld: gateHeld, holder: rs, laneKey: laneKey,
+		Ref: c.Ref, authVersion: version, gateHeld: gateHeld, holder: rs, laneKey: laneKey, lastActivity: time.Now(), done: ctx.Done(),
 	}
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
@@ -333,8 +347,8 @@ func (rs *RouterService) FinishProjectContextTurn(ctx context.Context, turn *Pro
 		laneKey := turn.laneKey
 		turn.mu.RUnlock()
 		if held {
-			gate := holder.turnGate(laneKey)
-			gate.Unlock()
+			gate := holder.projectGate(laneKey)
+			gate.release()
 		}
 	}
 	return nil
@@ -360,6 +374,16 @@ func (t *ProjectContextTurn) ValidateToolCall(ctx context.Context, toolName stri
 		return fmt.Errorf("%w: %s", ErrProjectContextTurnInactive, toolName)
 	}
 	holder := t.holder
+	t.mu.RLock()
+	done := t.done
+	t.mu.RUnlock()
+	select {
+	case <-holder.closed:
+		return ErrProjectContextTurnInactive
+	case <-done:
+		return ErrProjectContextTurnInactive
+	default:
+	}
 	holder.mu.Lock()
 	active := holder.projectTurns[t.laneKey]
 	holder.mu.Unlock()
@@ -433,12 +457,14 @@ func (rs *RouterService) sweepIdleProjectContexts(ctx context.Context, idleClose
 		if now.Sub(record.LastTurnAt) < idleClose {
 			continue
 		}
-		gate := rs.turnGate(ProjectContextLaneKey(record.ProjectID, record.ContextKey))
-		if !gate.TryLock() {
+		gate := rs.projectGate(ProjectContextLaneKey(record.ProjectID, record.ContextKey))
+		select {
+		case gate <- struct{}{}:
+		default:
 			continue
 		}
 		rs.closeProjectContextSession(ctx, record.ProjectID, record.ContextKey, "idle timeout")
-		gate.Unlock()
+		gate.release()
 	}
 }
 
