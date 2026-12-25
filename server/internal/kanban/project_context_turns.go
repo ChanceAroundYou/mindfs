@@ -205,6 +205,10 @@ func (rs *RouterService) RunProjectContextTurn(ctx context.Context, in ProjectCo
 	}
 	var opening bool
 	if in.dialog != nil {
+		in.Tools, err = rs.service.projectDialogReadToolSpecs(turn)
+		if err != nil {
+			return ProjectContextRunResult{}, err
+		}
 		env, prompt, err := rs.service.ProjectDialogTurnPrompt(ctx, *in.dialog)
 		if err != nil {
 			return ProjectContextRunResult{}, err

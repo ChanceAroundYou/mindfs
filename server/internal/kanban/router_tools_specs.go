@@ -29,6 +29,8 @@ type routerToolEnv struct {
 	workflows *WorkflowStore
 	// readBoundary 是 Router 只读工具的授权与能力边界；nil 或未验证时固定只读工具默认关闭。
 	readBoundary *RouterReadBoundary
+	// 项目主对话不依赖 Task，每次读取重新核对当前授权和根目录。
+	projectReadTarget func() (*routerReadTarget, error)
 }
 
 // RouterToolSurface 返回 canonical registry 的完整工具面（含 schema 与 handler）。
