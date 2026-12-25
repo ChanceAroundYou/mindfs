@@ -258,8 +258,12 @@ func (s *Service) ResolveProjectContext(ctx context.Context, rootID, projectID, 
 	if err := ensureProjectContextSchema(ctx, store.db); err != nil {
 		return ProjectContext{}, false, err
 	}
+	return lookupProjectContext(ctx, store.db, rootID, projectID, contextKey)
+}
+
+func lookupProjectContext(ctx context.Context, db messageQueueExecer, rootID, projectID, contextKey string) (ProjectContext, bool, error) {
 	var c ProjectContext
-	err = store.db.QueryRowContext(ctx, `
+	err := db.QueryRowContext(ctx, `
 SELECT project_id, context_key, owner_id, node_id, root_id, root_instance, revision, task_id, session_key
 FROM project_contexts WHERE root_id = ? AND project_id = ? AND context_key = ? LIMIT 1`,
 		strings.TrimSpace(rootID), strings.TrimSpace(projectID), contextKey).

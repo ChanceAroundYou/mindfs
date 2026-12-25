@@ -78,19 +78,33 @@ func (h *HTTPHandler) handleTaskMessageCreate(w http.ResponseWriter, r *http.Req
 		if nodeID == "" {
 			nodeID = strings.TrimSpace(r.URL.Query().Get("node_id"))
 		}
-		if nodeID == "" {
-			nodeID = "local"
-		}
 		rootInstance := strings.TrimSpace(req.RootInstance)
 		if rootInstance == "" {
 			rootInstance = strings.TrimSpace(r.URL.Query().Get("root_instance"))
 		}
-		if rootInstance == "" {
-			rootInstance = rootID
-		}
 		revision := req.Revision
-		if revision < 1 {
-			revision = 1
+		if contextKey == "" {
+			contextKey = kanban.ProjectMainContextKey
+		}
+		// 仅补全客户端省略的字段，显式给出的目标由收件事务核对。
+		if nodeID == "" || rootInstance == "" || revision == 0 {
+			binding, found, err := svc.ResolveProjectContext(r.Context(), rootID, projectID, contextKey)
+			if err != nil {
+				respondTaskMessageError(w, err)
+				return
+			}
+			if !found {
+				binding.NodeID, binding.RootInstance, binding.Revision = "local", rootID, 1
+			}
+			if nodeID == "" {
+				nodeID = binding.NodeID
+			}
+			if rootInstance == "" {
+				rootInstance = binding.RootInstance
+			}
+			if revision == 0 {
+				revision = binding.Revision
+			}
 		}
 		msg, queued, err := svc.PostProjectDialogMessage(r.Context(), kanban.ProjectDialogMessageInput{
 			RootID:          rootID,
@@ -243,7 +257,7 @@ func respondTaskMessageError(w http.ResponseWriter, err error) {
 	case errors.Is(err, kanban.ErrProjectInvalidRef),
 		errors.Is(err, kanban.ErrProjectContextInvalidKey):
 		respondError(w, http.StatusBadRequest, err)
-	case errors.Is(err, kanban.ErrTaskClosed):
+	case errors.Is(err, kanban.ErrTaskClosed), errors.Is(err, kanban.ErrProjectInboxTargetMismatch):
 		respondError(w, http.StatusConflict, err)
 	case errors.Is(err, kanban.ErrCommentConflict), errors.Is(err, kanban.ErrQueuedMessageConflict):
 		respondError(w, http.StatusConflict, err)

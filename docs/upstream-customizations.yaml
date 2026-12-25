@@ -25441,6 +25441,7 @@ groups:
       # G-WTQ：项目主对话新增用户原文与 3a received 收据同事务落库（p3 inbox 接线）。
       - server/internal/kanban/project_dialog_inbox.go
       - server/internal/kanban/project_dialog_inbox_test.go
+      - server/internal/kanban/project_dialog_binding_test.go
       # G-WTQ：Project Router 3a 项目主对话单次消费——上下文锁内核实库中原文与权威上下文，
       # 授权/提示词通过后按原请求号标 consumed，重复/并发调用不再调模型。
       - server/internal/kanban/project_dialog_consume.go
@@ -25905,6 +25906,9 @@ groups:
       # 收据接线：请求号 dialog:<消息id>，与原文/待答同事务；重传与事件/背景不建收据。
       - 'server/internal/kanban/project_dialog_inbox.go:func (r projectDialogInboxReceipt) receive('
       - 'server/internal/kanban/project_dialog_inbox_test.go:func TestLCProjectDialogInbox('
+      - 'server/internal/kanban/project_dialog.go:current, ok, err := lookupProjectContext(ctx, tx,'
+      - 'server/internal/kanban/project_dialog_binding_test.go:func TestLCProjectDialogAdmissionBinding('
+      - 'server/internal/api/http_task_messages_2b_1224_test.go:stale project binding status='
       # 消费接线：授权/提示/入参通过后按原号 RequestID/TurnID 标 consumed，重复返回已消费错误。
       - 'server/internal/kanban/project_context_turns.go:opening, err = rs.prepareProjectDialogTurn('
       - 'server/internal/kanban/project_dialog_consume.go:func (rs *RouterService) prepareProjectDialogTurn('

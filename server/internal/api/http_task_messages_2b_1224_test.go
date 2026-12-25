@@ -90,6 +90,14 @@ func TestLCRouter228HTTPMessages(t *testing.T) {
 			same.Message.ID == resp.Message.ID || same.Message.Sequence != 2 || same.Message.Body != raw {
 			t.Fatalf("same-text new project message = %+v err=%v", same, err)
 		}
+		// 未携带绑定的旧客户端沿用当前上下文，显式旧代次不能覆盖当前目标。
+		stale, _ := json.Marshal(map[string]any{
+			"root_id": rootID, "body": "stale", "revision": 1, "client_message_id": "old-target",
+		})
+		rec = doReq(t, h, http.MethodPost, "/api/tasks/project:proj_api_2b/messages", string(stale))
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("stale project binding status=%d", rec.Code)
+		}
 		// GET 复用同一入口：project_id 查询参数 + 默认 project-main 上下文。
 		rec = doReq(t, h, http.MethodGet, "/api/tasks/"+taskID+"/messages?root_id="+rootID+
 			"&project_id=proj_api_2b&context_key="+kanban.ProjectMainContextKey, "")

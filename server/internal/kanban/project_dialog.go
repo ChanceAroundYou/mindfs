@@ -163,6 +163,9 @@ func (s *Service) PostProjectDialogMessage(ctx context.Context, in ProjectDialog
 	ref := in.Ref
 	ref.ProjectID = strings.TrimSpace(ref.ProjectID)
 	ref.NodeID = strings.TrimSpace(ref.NodeID)
+	if supplied := strings.TrimSpace(ref.RootID); supplied != "" && supplied != rootID {
+		return ProjectDialogMessage{}, false, ErrProjectInboxTargetMismatch
+	}
 	ref.RootID = rootID
 	ref.RootInstance = strings.TrimSpace(ref.RootInstance)
 	if err := validateProjectRef(ref); err != nil {
@@ -224,6 +227,15 @@ func (s *Service) PostProjectDialogMessage(ctx context.Context, in ProjectDialog
 		return ProjectDialogMessage{}, false, err
 	}
 	defer tx.Rollback()
+	// 收件与重传共用这一快照，禁止把旧目标的消息登记到新绑定。
+	current, ok, err := lookupProjectContext(ctx, tx, rootID, ref.ProjectID, contextKey)
+	if err != nil {
+		return ProjectDialogMessage{}, false, err
+	}
+	if !ok || current != context || current.Ref != ref ||
+		(strings.TrimSpace(in.OwnerID) != "" && current.OwnerID != ownerID) {
+		return ProjectDialogMessage{}, false, ErrProjectInboxTargetMismatch
+	}
 	existing, err := findExistingProjectDialogMessage(ctx, tx, rootID, ref.ProjectID, contextKey, clientMessageID, replyID)
 	if err != nil {
 		return ProjectDialogMessage{}, false, err
