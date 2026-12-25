@@ -198,17 +198,6 @@ VALUES(?,?,'',?,?,?)`, noteID, event.TaskID, TaskEventRouterNote, string(payload
 	return nil
 }
 
-type taskWakeStallEvidence struct {
-	SourceID    string
-	Signal      string
-	Kind        string
-	RunID       string
-	PID         int
-	Checkpoint  string
-	Connected   *bool
-	ObserverErr string
-}
-
 type taskWakeStallObservation struct {
 	Disconnected   bool
 	CheckpointAt   time.Time
@@ -233,7 +222,16 @@ FROM project_observe_evidence WHERE root_id=? AND observed_at>=? ORDER BY observ
 		if err := rows.Scan(&sourceID, &signal, &raw, &observed); err != nil {
 			return out, err
 		}
-		var ev taskWakeStallEvidence
+		// 持久观察摘要将 heartbeat_ttl 写为字符串，不能按输入 DTO 的
+		// time.Duration 解码。这里只取判定需要的字段。
+		var ev struct {
+			RunID             string             `json:"run_id"`
+			Kind              ProjectObserveKind `json:"kind"`
+			PID               int                `json:"pid"`
+			Checkpoint        string             `json:"checkpoint"`
+			ObserverConnected *bool              `json:"observer_connected"`
+			ObserverError     string             `json:"observer_error"`
+		}
 		if err := json.Unmarshal([]byte(raw), &ev); err != nil {
 			continue
 		}
@@ -250,9 +248,9 @@ FROM project_observe_evidence WHERE root_id=? AND observed_at>=? ORDER BY observ
 		}
 		kind := ev.Kind
 		if kind == "" {
-			kind = signal
+			kind = ProjectObserveKind(signal)
 		}
-		if signal == "checkpoint" || kind == string(ProjectObserveCheckpoint) || strings.TrimSpace(ev.Checkpoint) != "" {
+		if signal == "checkpoint" || kind == ProjectObserveCheckpoint || strings.TrimSpace(ev.Checkpoint) != "" {
 			if at.After(out.CheckpointAt) {
 				out.CheckpointAt = at
 			}
@@ -261,7 +259,7 @@ FROM project_observe_evidence WHERE root_id=? AND observed_at>=? ORDER BY observ
 			latestAt = at
 			out.Disconnected = signal == string(ProjectObserveSignalObserverDisconnected) ||
 				signal == string(ProjectObserveSignalObserverFailure) ||
-				(ev.Connected != nil && !*ev.Connected) || strings.TrimSpace(ev.ObserverErr) != ""
+				(ev.ObserverConnected != nil && !*ev.ObserverConnected) || strings.TrimSpace(ev.ObserverError) != ""
 			out.PIDComputation = signal == string(ProjectObserveSignalPending) && ev.PID > 0
 		}
 	}
@@ -293,6 +291,17 @@ func taskWakeToolSignature(calls []RouterToolCallBlock) (string, bool) {
 	for _, c := range calls {
 		if c.Status == "running" {
 			running = true
+			items = append(items, "running:"+c.TurnID+":"+c.CallID)
+			continue
+		}
+		// 读、搜索、目录浏览及其新调用编号只能证明有活动。
+		// 通用执行工具没有结构化结果时不能把重复 shell 读取算成交付。
+		if c.Status != "complete" {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(c.Kind)) {
+		case "edit", "write", "delete", "move", "create":
+		default:
 			continue
 		}
 		body := sha256.Sum256([]byte(c.Body))

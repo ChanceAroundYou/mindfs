@@ -195,7 +195,20 @@ func (s *Service) taskWakeStallFact(ctx context.Context, store *TaskStore, r *ta
 	confirmedNoOutput := !outputSeen && !probeInactive && (wmKnown || (probeOK && probe.Active))
 	var kind, episode string
 	var anchor time.Time
-	if confirmedNoOutput && now.Sub(start) >= taskWakeStallFirstOutputAfter {
+	// 已开始输出的任务仍要检测随后失联。只用本次尝试的输出水位，
+	// 且进度证据新于水位时优先等待下一次可核实的输出。
+	last := nodeOutput
+	if wmKnown && watermark.After(last) {
+		last = watermark
+	}
+	if probeOK && probe.Active && probe.LastEventAt.After(last) {
+		last = probe.LastEventAt
+	}
+	if last.After(start) && !last.Before(progressAt) && now.Sub(last) >= taskHealthStallAfter {
+		kind = taskWakeStallKindTurn
+		anchor = last
+		episode = cand.attemptKey + "|idle|" + formatProjectWaitTime(last)
+	} else if confirmedNoOutput && now.Sub(start) >= taskWakeStallFirstOutputAfter {
 		kind = taskWakeStallKindTurn
 		anchor = start
 		episode = cand.attemptKey + "|first|" + formatProjectWaitTime(start)
@@ -265,8 +278,13 @@ func taskWakeStallSetEvent(r *taskWakeRow, reason, phase, attempt, firstSeen, ve
 }
 
 func taskWakeStallEventRelevant(ev RunflowEvent, node RunflowNode) bool {
-	if node.ID != "" && ev.RunflowNodeID == node.ID {
-		return true
+	switch ev.Type {
+	case WorkflowEventNodeSessionBound, WorkflowEventNodeAgentDone, WorkflowEventNodeWorktreeBound, WorkflowEventNodeSucceeded, WorkflowEventNodeFailed:
+	default:
+		return false
+	}
+	if ev.RunflowNodeID != "" {
+		return node.ID == ev.RunflowNodeID
 	}
 	if node.NodeID != "" && ev.NodeID == node.NodeID {
 		return true

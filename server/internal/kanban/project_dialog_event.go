@@ -30,10 +30,14 @@ type projectTaskEventTarget struct {
 }
 
 type projectTaskEventPayloadEvent struct {
-	TaskID string `json:"task_id"`
-	RunID  string `json:"run_id,omitempty"`
-	Reason string `json:"reason"`
-	Number int    `json:"number"`
+	TaskID  string `json:"task_id"`
+	RunID   string `json:"run_id,omitempty"`
+	Reason  string `json:"reason"`
+	Number  int    `json:"number"`
+	Phase   string `json:"phase,omitempty"`
+	Attempt string `json:"attempt,omitempty"`
+	At      string `json:"at,omitempty"`
+	Version string `json:"version,omitempty"`
 }
 
 type projectTaskEventPayload struct {
@@ -121,6 +125,10 @@ func normalizeProjectTaskEventBatch(batch TaskWakeBatch, rootID string) (normali
 			RunID:  strings.TrimSpace(ev.RunID),
 			Reason: strings.TrimSpace(ev.Reason),
 			Number: ev.Number,
+			Phase:  ev.Phase, Attempt: ev.Attempt, At: ev.At, Version: ev.Version,
+		}
+		if ev.RootID != "" && ev.RootID != rootID {
+			return normalizedProjectTaskEventBatch{}, ErrProjectInboxTargetMismatch
 		}
 		if entry.TaskID == "" || entry.Reason == "" || entry.Number < 0 {
 			return normalizedProjectTaskEventBatch{}, fmt.Errorf(
@@ -138,6 +146,9 @@ func projectTaskEventBody(events []projectTaskEventPayloadEvent) string {
 		fmt.Fprintf(&b, "\n- task_id=%s reason=%s number=%d", ev.TaskID, ev.Reason, ev.Number)
 		if ev.RunID != "" {
 			fmt.Fprintf(&b, " run_id=%s", ev.RunID)
+		}
+		if ev.Phase != "" {
+			fmt.Fprintf(&b, " phase=%s attempt=%s at=%s", ev.Phase, ev.Attempt, ev.At)
 		}
 	}
 	return b.String()

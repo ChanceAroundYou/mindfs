@@ -36,7 +36,11 @@ AND status IN ('pending','answering','delivered','approved','executing','executi
 		}
 		note(parseProjectWaitTime(stamp), true)
 	}
-	rows, err := store.db.QueryContext(ctx, `SELECT status,created_at,updated_at FROM router_decisions WHERE root_id=? AND task_id=?`, rootID, taskID)
+	rows, err := store.db.QueryContext(ctx, `SELECT status,created_at,updated_at FROM router_decisions
+ WHERE root_id=? AND task_id=? AND status IN (?,?)
+ AND (trigger_kind<>? OR EXISTS (
+ SELECT 1 FROM json_each(CASE WHEN json_valid(actions_json) THEN actions_json ELSE '[]' END)
+ WHERE json_extract(value,'$.kind')<>?))`, rootID, taskID, RouterDecisionApplying, RouterDecisionApplied, RouterTriggerTurnHeartbeat, RouterActionSilent)
 	if err != nil {
 		return false, time.Time{}, err
 	}

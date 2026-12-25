@@ -25577,6 +25577,8 @@ groups:
       - server/internal/kanban/project_cutover_claims.go
       - server/internal/kanban/project_cutover_transitions.go
     tests:
+      # 读取循环、静默心跳和旧 Run 不得掩盖告警，项目收件保留升级阶段及尝试。
+      - server/internal/kanban/task_wake_integration_test.go
       # TestLCTaskWake 覆盖终态撤权、忙时合并、卡死、去重与重启。模拟 ACP 实测只唤醒一次。
       - server/internal/kanban/task_wake_test.go
       - server/internal/kanban/task_wake_stall_test.go
