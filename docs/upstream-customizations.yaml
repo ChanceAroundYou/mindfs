@@ -25401,6 +25401,7 @@ groups:
       - server/internal/kanban/project_observe.go
       - server/internal/kanban/project_observe_store.go
       - server/internal/kanban/project_recovery.go
+      - server/internal/kanban/project_recovery_claim.go
       - server/internal/kanban/responsibility_gap.go
       # G-WTQ：Project Router 2a 项目唯一负责人、多对话上下文隔离与回合授权绑定。
       - server/internal/kanban/project_context.go
@@ -25601,10 +25602,11 @@ groups:
       - server/internal/kanban/wait_set_control_test.go
       - server/internal/kanban/wait_set_restart_test.go
       - server/internal/kanban/wait_set_lifecycle_test.go
-      # G-WTQ：Project Router 4b 观察分类/退避、四阶段崩溃恢复、配额挂起补通知、补偿/预算保留动作号与缺口扫描路由回归。
+      # G-WTQ：Project Router 4b 观察分类/退避、四阶段崩溃恢复、同库同动作进程内认领、配额挂起补通知、补偿/预算保留动作号与缺口扫描路由回归。
       - server/internal/kanban/responsibility_gap_test.go
       - server/internal/kanban/project_observe_test.go
       - server/internal/kanban/project_recovery_test.go
+      - server/internal/kanban/project_recovery_claim_test.go
       # G-WTQ：Project Router 2a 项目负责人、多上下文隔离、授权版本、同号重绑后旧回调和迟到清理回归。
       - server/internal/kanban/project_context_isolation_test.go
       - server/internal/kanban/project_context_isolation_fixture_test.go
@@ -25890,6 +25892,8 @@ groups:
       - 'server/internal/kanban/project_observe.go:func ClassifyProjectObservation('
       - 'server/internal/kanban/project_observe_store.go:func (o *ProjectObserveStore) ObserveExternal('
       - 'server/internal/kanban/project_recovery.go:func (r *ProjectRecoveryStore) RunResponsibility('
+      - 'server/internal/kanban/project_recovery_claim.go:func acquireProjectRecoveryClaim('
+      - 'server/internal/kanban/project_recovery_claim_test.go:func TestLCResponsibilityConcurrent('
       - 'server/internal/kanban/project_recovery_test.go:func TestLCResponsibilityGapReplayIdentity('
       - 'server/internal/kanban/responsibility_gap.go:func (s *TaskStore) DispatchResponsibilityGaps('
       - 'server/internal/kanban/workflow_node_quota_hold.go:func (s *TaskStore) RecordRunflowQuotaHold('
