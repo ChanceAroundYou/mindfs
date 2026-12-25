@@ -75,6 +75,7 @@
 | 项目回合使用 Task 身份、工具说明与提示版本，忙碌统计遗漏项目上下文 | 项目使用独立的 `project_router_prompt.md` 和版本。按项目与上下文统计活动回合。任务工作范围只改变讨论对象。 |
 | 排队撤回被旧锁阻塞，服务退出后长回合仍在，禁用后旧实例仍可通过回调校验 | `TestLCProjectTurnCancelWhileQueued`、`CloseStopsAgent`、`DisableInvalidatesCallbacks` 验证取消、关闭与撤权。停用一个根不改变其他已启用根。 |
 | 预览提前消耗开场，每次续谈都报重建。复用进程时动态背景只进入启动指令，普通提示拼装会去掉首尾空白 | `TestLCProjectDialogOpeningAfterPreview` 和 `TestLCProjectTurnDelivery` 验证预览只读、执行成功才确认开场、正常续谈不报重开。每轮传递校验后的用户输入和来源背景，固定指令不混入历史资料。 |
+| 2b 用户原文先提交，登记待答失败仍留下 1 条消息，重试被当作已受理 | `TestLCProjectDialogAtomicAcceptance` 在 SQLite 拒绝写入待答记录。原文和待答记录同事务提交后，失败可见 0 条，同号重试只受理一次，答复后重传不再开启待办。 |
 
 ### 接管前仍需联调
 

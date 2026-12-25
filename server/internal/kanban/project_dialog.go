@@ -199,6 +199,12 @@ func (s *Service) PostProjectDialogMessage(ctx context.Context, in ProjectDialog
 	if origin == "" {
 		origin = ProjectDialogOriginUser
 	}
+	// 单连接任务库须在事务前建表，正文与待答记录随后一起提交。
+	if origin == ProjectDialogOriginUser {
+		if err := routerReplyLedgerForDB(store.db).ensureSchema(ctx); err != nil {
+			return ProjectDialogMessage{}, false, err
+		}
+	}
 	source := strings.TrimSpace(in.Source)
 	timeline := strings.TrimSpace(in.Timeline)
 	replyToID := strings.TrimSpace(in.ReplyToID)
@@ -231,10 +237,8 @@ func (s *Service) PostProjectDialogMessage(ctx context.Context, in ProjectDialog
 			!slices.Equal(existing.Attachments, attachments) {
 			return ProjectDialogMessage{}, false, ErrQueuedMessageConflict
 		}
-		// 先结束只读事务再写回复账本：任务库是单连接 SQLite，事务未释放时
-		// 另开 Exec 会自锁。
-		_ = tx.Rollback()
-		if err := recordProjectDialogPendingInput(ctx, store.db, *existing); err != nil {
+		// 旧版可能只保存了正文。重传补齐缺失记录，不重开已答问题。
+		if err := commitProjectDialogMessage(ctx, tx, *existing); err != nil {
 			return ProjectDialogMessage{}, false, err
 		}
 		return *existing, false, nil
@@ -270,31 +274,27 @@ ON CONFLICT(root_id, project_id, context_key) DO NOTHING`,
 		rootID, ref.ProjectID, contextKey, formatProjectTime(now)); err != nil {
 		return ProjectDialogMessage{}, false, fmt.Errorf("project dialog: state: %w", err)
 	}
-	if err := tx.Commit(); err != nil {
-		return ProjectDialogMessage{}, false, fmt.Errorf("project dialog: commit: %w", err)
-	}
 	msg := ProjectDialogMessage{
 		ID: msgID, RootID: rootID, ProjectID: ref.ProjectID, ContextKey: contextKey,
 		OwnerID: context.OwnerID, Sequence: seq, ReplyID: replyID, ReplyToID: replyToID,
 		ClientMessageID: clientMessageID, Body: in.Body, Origin: origin, Source: source,
 		Timeline: timeline, Attachments: attachments, State: "recorded", CreatedAt: now,
 	}
-	if err := recordProjectDialogPendingInput(ctx, store.db, msg); err != nil {
+	if err := commitProjectDialogMessage(ctx, tx, msg); err != nil {
 		return ProjectDialogMessage{}, false, err
 	}
 	return msg, true, nil
 }
 
-// recordProjectDialogPendingInput 把用户输入登记为待答问题；事件/来源背景/
-// 修复回合不进入待答用户输入表，避免事件静默或后台回合覆盖用户问题。
-func recordProjectDialogPendingInput(ctx context.Context, db *sql.DB, msg ProjectDialogMessage) error {
-	if db == nil || (msg.Origin != "" && msg.Origin != ProjectDialogOriginUser) {
-		return nil
+func commitProjectDialogMessage(ctx context.Context, tx *sql.Tx, msg ProjectDialogMessage) error {
+	if msg.Origin == ProjectDialogOriginUser {
+		if err := insertRouterPendingInput(ctx, tx, msg.RootID,
+			projectDialogScopeKey(msg.ProjectID, msg.ContextKey), msg.ID, msg.Source, msg.Body); err != nil {
+			return fmt.Errorf("project dialog: pending user input: %w", err)
+		}
 	}
-	ledger := routerReplyLedgerForDB(db)
-	if err := ledger.RecordPendingUserInput(ctx, msg.RootID,
-		projectDialogScopeKey(msg.ProjectID, msg.ContextKey), msg.ID, msg.Source, msg.Body); err != nil {
-		return fmt.Errorf("project dialog: pending user input: %w", err)
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("project dialog: commit: %w", err)
 	}
 	return nil
 }

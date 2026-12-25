@@ -25841,6 +25841,10 @@ groups:
       - 'server/internal/api/project_context_runtime.go:kanban.SplitRouterPromptForRuntime(req.Prompt, req.DeveloperInstructions)'
       - 'server/internal/kanban/router_2b_1224_test.go:func TestLCRouter228(t *testing.T) {'
       - 'server/internal/kanban/router_2b_project_dialog_test.go:func TestLCRouter228ProjectDialog('
+      # 消息原文与待答问题须一起提交，否则写入失败时用户会看到一条无人受理的指令。
+      - 'server/internal/kanban/router_2b_project_dialog_test.go:func TestLCProjectDialogAtomicAcceptance('
+      - 'server/internal/kanban/project_dialog.go:func commitProjectDialogMessage('
+      - 'server/internal/kanban/router_reply_ledger.go:func insertRouterPendingInput('
       - 'server/internal/kanban/router_2b_prompt_test.go:func TestLCRouter228PromptEnvelope('
       - 'server/internal/kanban/router_2b_reply_test.go:func TestLCRouter228Replay('
       - 'server/internal/kanban/router_reply_apply_228_test.go:func TestLCReplyApply228(t *testing.T) {'

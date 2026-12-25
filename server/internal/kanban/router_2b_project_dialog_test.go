@@ -11,6 +11,60 @@ import (
 	projectref "mindfs/server/internal/controlsync/projectref"
 )
 
+func TestLCProjectDialogAtomicAcceptance(t *testing.T) {
+	ctx := t.Context()
+	svc, _, rootID := newLCService(t, newLCContextAgent(false))
+	store, err := svc.taskStore(rootID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := lcRef(rootID, "proj_atomic", "ri-atomic")
+	in := ProjectDialogMessageInput{RootID: rootID, Ref: ref, ClientMessageID: "request-1", Body: "  暂停派发。\n"}
+	scope := projectDialogScopeKey(ref.ProjectID, ProjectMainContextKey)
+	ledger := routerReplyLedgerForDB(store.db)
+	if err := ledger.ensureSchema(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.ExecContext(ctx, `
+CREATE TRIGGER fail_pending BEFORE INSERT ON router_pending_user_inputs
+BEGIN SELECT RAISE(ABORT, 'pending storage failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, queued, err := svc.PostProjectDialogMessage(ctx, in); queued || err == nil || !strings.Contains(err.Error(), "pending storage failure") {
+		t.Fatalf("fault did not reach pending input: queued=%v err=%v", queued, err)
+	}
+	messages, err := svc.ProjectDialogMessages(ctx, rootID, ref.ProjectID, ProjectMainContextKey)
+	if err != nil || len(messages) != 0 {
+		t.Fatalf("failed acceptance left %d visible messages: %v", len(messages), err)
+	}
+	if _, err := store.db.ExecContext(ctx, "DROP TRIGGER fail_pending"); err != nil {
+		t.Fatal(err)
+	}
+	msg, queued, err := svc.PostProjectDialogMessage(ctx, in)
+	if err != nil || !queued || msg.Sequence != 1 {
+		t.Fatalf("retry: %+v queued=%v err=%v", msg, queued, err)
+	}
+	replay := func() {
+		t.Helper()
+		dupe, queued, err := svc.PostProjectDialogMessage(ctx, in)
+		if err != nil || queued || dupe.ID != msg.ID {
+			t.Fatalf("replay: %+v queued=%v err=%v", dupe, queued, err)
+		}
+	}
+	replay()
+	pending, err := ledger.PendingUserInputs(ctx, rootID, scope)
+	if err != nil || len(pending) != 1 || pending[0].MessageID != msg.ID || pending[0].Body != in.Body {
+		t.Fatalf("pending after replay: %+v err=%v", pending, err)
+	}
+	if ok, err := ledger.MarkPendingUserInputAnswered(ctx, rootID, scope, msg.ID, "answer"); err != nil || !ok {
+		t.Fatalf("answer: ok=%v err=%v", ok, err)
+	}
+	replay()
+	if pending, err := ledger.PendingUserInputs(ctx, rootID, scope); err != nil || len(pending) != 0 {
+		t.Fatalf("replay reopened answered input: %+v err=%v", pending, err)
+	}
+}
+
 // TestLCRouter228ProjectDialog 覆盖项目主对话不造空 Task、原文/附件引用保真、
 // 多来源/多时间线关联、业务开场与技术重建分离，以及复用 2a 授权回合。
 func TestLCRouter228ProjectDialog(t *testing.T) {

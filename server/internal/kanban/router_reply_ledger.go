@@ -287,6 +287,10 @@ func (l *RouterReplyLedger) RecordPendingUserInput(ctx context.Context, rootID, 
 	if err := l.ensureSchema(ctx); err != nil {
 		return err
 	}
+	return insertRouterPendingInput(ctx, l.db, rootID, scopeKey, messageID, source, body)
+}
+
+func insertRouterPendingInput(ctx context.Context, exec sqlExec, rootID, scopeKey, messageID, source, body string) error {
 	rootID = strings.TrimSpace(rootID)
 	scopeKey = strings.TrimSpace(scopeKey)
 	messageID = strings.TrimSpace(messageID)
@@ -294,7 +298,7 @@ func (l *RouterReplyLedger) RecordPendingUserInput(ctx context.Context, rootID, 
 		return errors.New("router reply ledger: pending input requires root/scope/message id")
 	}
 	now := formatRouterReplyTime(time.Now().UTC())
-	_, err := l.db.ExecContext(ctx, `
+	_, err := exec.ExecContext(ctx, `
 INSERT INTO router_pending_user_inputs (
   root_id, scope_key, message_id, source, body, state, created_at, updated_at
 ) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)
