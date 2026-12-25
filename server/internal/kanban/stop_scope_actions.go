@@ -209,7 +209,7 @@ func (s *Service) applyCancelNodeScope(ctx context.Context, store *TaskStore, ta
 		return err
 	}
 	filter := stopScopeRevokeFilter{sessionKey: nr.SessionKey, runID: run.ID, nodeRunID: nr.ID, nodeID: nr.NodeID}
-	if err := revokeStopScopeDeliveries(ctx, store, req, res, filter); err != nil {
+	if err := s.revokeStopScopeDeliveries(ctx, store, req, res, filter); err != nil {
 		return err
 	}
 	if err := s.stopExternalJobsForTask(ctx, store, req, res, nr.ID, nr.NodeID); err != nil {
@@ -278,7 +278,7 @@ func (s *Service) applyStopRunScope(ctx context.Context, store *TaskStore, task 
 		}
 		before, _ = store.ListCancellableRunflowNodes(ctx, run.ID)
 	}
-	if err := revokeStopScopeDeliveries(ctx, store, req, res, stopScopeRevokeFilter{all: true}); err != nil {
+	if err := s.revokeStopScopeDeliveries(ctx, store, req, res, stopScopeRevokeFilter{all: true}); err != nil {
 		return err
 	}
 	if err := s.stopExternalJobsForTask(ctx, store, req, res, "", ""); err != nil {

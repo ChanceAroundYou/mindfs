@@ -100,7 +100,7 @@ func (f stopScopeRevokeFilter) matchesWorker(w stopScopeWorkerRow) bool {
 	return f.sessionKey != "" && w.SessionKey == f.sessionKey
 }
 
-func revokeStopScopeDeliveries(ctx context.Context, store *TaskStore, req StopScopeRequest, res *StopScopeResult, filter stopScopeRevokeFilter) error {
+func (s *Service) revokeStopScopeDeliveries(ctx context.Context, store *TaskStore, req StopScopeRequest, res *StopScopeResult, filter stopScopeRevokeFilter) error {
 	rootID, taskID, reason := req.RootID, req.TaskID, req.Reason
 	if filter.all {
 		n, err := store.ProjectInbox().RevokeTask(ctx, rootID, taskID, reason)
@@ -191,6 +191,9 @@ func revokeStopScopeDeliveries(ctx context.Context, store *TaskStore, req StopSc
 		return err
 	}
 	revoker := stopScopePorts.revoker(store.db)
+	if revoker == nil {
+		revoker = s.WorkerRevoker
+	}
 	for _, row := range workers {
 		if !filter.matchesWorker(row) {
 			continue
@@ -261,7 +264,7 @@ func (s *Service) sealAndRevokeTerminal(ctx context.Context, store *TaskStore, t
 	res := StopScopeResult{Scope: scope, Confirmed: true}
 	req := StopScopeRequest{ScopeID: scopeID, Kind: StopScopeCancelTask, RootID: task.RootID, TaskID: task.ID, Reason: scope.Reason, Actor: "operator"}
 	filter := stopScopeRevokeFilter{all: true}
-	if err := revokeStopScopeDeliveries(ctx, store, req, &res, filter); err != nil {
+	if err := s.revokeStopScopeDeliveries(ctx, store, req, &res, filter); err != nil {
 		return scopeID, res, err
 	}
 	if err := s.stopExternalJobsForTask(ctx, store, req, &res, "", ""); err != nil {
@@ -318,7 +321,7 @@ func (s *Service) sealStopRunIfNeeded(ctx context.Context, store *TaskStore, tas
 	}
 	res := StopScopeResult{Scope: scope, Confirmed: true}
 	req := StopScopeRequest{ScopeID: scope.ScopeID, Kind: StopScopeStopRun, RootID: task.RootID, TaskID: task.ID, Reason: scope.Reason, Actor: "operator"}
-	if err := revokeStopScopeDeliveries(ctx, store, req, &res, stopScopeRevokeFilter{all: true}); err != nil {
+	if err := s.revokeStopScopeDeliveries(ctx, store, req, &res, stopScopeRevokeFilter{all: true}); err != nil {
 		return err
 	}
 	if err := s.stopExternalJobsForTask(ctx, store, req, &res, "", ""); err != nil {

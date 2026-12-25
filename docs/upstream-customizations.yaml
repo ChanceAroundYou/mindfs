@@ -25147,6 +25147,7 @@ groups:
       - cli/cmd/agent_cli_task.go
       - cli/cmd/agent_cli_task_archive_test.go
       - server/app/workspace_build.go
+      - server/internal/kanban/service.go
       - server/internal/agentgw/policy.go
       - server/internal/api/http_local_agent_tasks.go
       - server/internal/api/http_local_agent_task_archive_test.go
@@ -25539,6 +25540,9 @@ groups:
       - server/internal/agent/worker_boundary_gate_test.go
       - server/internal/agent/worker_boundary_child_test.go
       - server/internal/agent/worker_boundary_admission_test.go
+      - server/internal/agent/terminal_worker_pool_test.go
+      - server/internal/agent/export_test.go
+      - server/app/workspace_test.go
       - server/internal/agent/claude/session_worker_boundary_test.go
       - server/internal/agent/codex/worker_boundary_test.go
       - server/internal/agent/acp/worker_boundary_test.go
@@ -25852,6 +25856,9 @@ groups:
       - 'server/internal/kanban/project_intervention_stop_test.go:func TestLCDirectInterventionStopControlPath(t *testing.T) {'
       - 'server/internal/api/direct_intervention_test.go:func TestLCDirectIntervention(t *testing.T) {'
       # G-WTQ：Project Router 3c 停止范围、撤权与终态/迟到回复隔离锚点。
+      - 'server/app/workspace_build.go:services.Kanban.WorkerRevoker = pool'
+      - 'server/app/workspace.go:services.Kanban.WorkerRevoker = pool'
+      - 'server/internal/agent/terminal_worker_pool_test.go:func TestLCTerminalWorkerPool('
       - 'server/internal/kanban/stop_scope_more_test.go:func TestLCStopScopeReplayAndOwnership('
       - 'server/internal/kanban/stop_scope_execution.go:func settledStopScopeResult('
       - 'server/internal/kanban/task_message.go:payload.RouterAnswerID == ""'
@@ -25859,7 +25866,7 @@ groups:
       - 'server/internal/kanban/stop_scope.go:func (s *Service) ApplyStopScope('
       - 'server/internal/kanban/stop_scope_schema.go:func MigrateStopScopeSchema('
       - 'server/internal/kanban/stop_scope_external.go:func (s *Service) RegisterStopScopeExternalJob('
-      - 'server/internal/kanban/stop_scope_execution.go:func revokeStopScopeDeliveries('
+      - 'server/internal/kanban/stop_scope_execution.go:func (s *Service) revokeStopScopeDeliveries('
       - 'server/internal/kanban/stop_scope_execution.go:func (s *Service) stopScopeBlocksAttempt('
       - 'server/internal/kanban/stop_scope_actions.go:func (s *Service) applyCancelTaskScope('
       - 'server/internal/kanban/workflow_executor.go:s.enforceStopScopeForAttempt(ctx, store, run, runflowNode, true)'

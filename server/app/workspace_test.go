@@ -76,6 +76,13 @@ func TestWorkspaceSharingContract(t *testing.T) {
 	if err != nil {
 		t.Fatalf("bob workspace: %v", err)
 	}
+	empty, err := mgr.emptyWorkspace()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if primary.Kanban.WorkerRevoker != pool || other.Kanban.WorkerRevoker != pool || empty.Kanban.WorkerRevoker != pool {
+		t.Fatal("所有工作区必须经实际 Agent Pool 撤销 Worker 委托")
+	}
 	if primary == other {
 		t.Fatal("两个账户拿到了同一个 AppContext")
 	}

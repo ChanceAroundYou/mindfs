@@ -51,6 +51,8 @@ type Service struct {
 	// WriterGate 是 app 级共享的物理工作树写互斥（D15）。每账户的 Service 各有一个
 	// 实例，但必须由 app 层注入**同一个** *WriterGate；为 nil 时写节点 fail closed。
 	WriterGate *WriterGate
+	// WorkerRevoker 在工作区装配时注入，覆盖运行期间新增的项目。逐根绑定优先。
+	WorkerRevoker StopScopeWorkerRevoker
 	// parallelMainTree 控制「没有独立 worktree 的任务」是否共用主树并行写入。
 	// nil = 默认开启（2026-11-17 用户决策：默认并行 + 总开关）。任务内仍串行；
 	// 关闭后恢复全局独占，任何时刻只有一个任务能写同一物理树。
