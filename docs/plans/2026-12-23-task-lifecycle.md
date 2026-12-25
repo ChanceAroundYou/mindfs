@@ -158,6 +158,14 @@
 | p2dialog · Haiku | K/project_dialog_prompt、project_context_turns、router_read_boundary 和 A/project_context_runtime。用 `TestLCDialogReadTurn` 验证无 Task 的授权项目回合能读临时文件，能力缺失或回调过期拒绝。 | `15c2876ae93d750e87e1e8bbbe97b1fe97180cff9f3bacf6e50fb294dcf25627` |
 | p1terminal · Haiku | server/app/workspace_build、K/stop_scope、stop_scope_execution 及 agent/worker_boundary。用 `TestLCTerminalWorkerPool` 验证成功或取消经 Pool 实际撤权，旧委托无法重领、发信或写入。只做 8a 前移部分。 | `21df4cefd068c96bd34cad361f00928c894156b1f726bd6368f8469b4fe880f8` |
 
+**第五批运行回执。** 12 月 25 日 10:16:55（北京时间）创建，10:21:55 三个调度回合均在 300 秒超时后应用已记录的启动动作。三个任务各自回读一个 Run、独立执行会话、模型和完整首条指令，未补发。#259 可用此现场区分调度超时、动作已应用及 Worker 交付。这里只确认派发，尚未验收实现。
+
+| 任务 | MindFS ID | Run | 执行会话 | 执行档 |
+|---|---|---|---|---|
+| #259 · p2reply | `task_677f9b9b121e2132` | `run-8e7482b5081577de` | `1798165315-01c8ae2cf544` | claude / sonnet |
+| #260 · p2dialog | `task_1ebbc588cea84d2c` | `run-4007062b33c03b66` | `1798165315-a5a5e816308e` | claude / haiku |
+| #261 · p1terminal | `task_27324d80db39e46c` | `run-428939785d3df67b` | `1798165315-26ff3d937291` | claude / haiku |
+
 - **首次接入。** 主线验收 3c/5c：成功和取消后旧身份领取、发信、写入均为零。隔离通过并取得真实接入授权后，先派一次只读核对迁移差异的委托；Worker 主动回报、负责人查原会话并采纳或纠正，重放不再派工。失败只暂停新入口，核对在途工作再回退。随后按 8a 接入多项等待。
 
 ## 工程拆分与接口
