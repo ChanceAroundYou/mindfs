@@ -276,10 +276,19 @@ func (s *Service) projectDialogToolSpecs(ctx context.Context, turn *ProjectConte
 			tools = append(tools, scopeProjectMedia(env, turn, msg, "router_view_image"))
 		}
 		tools = append(tools, env.projectTasks(turn), env.projectInspect(turn), env.projectValidateRunflow())
-		if status := s.ProjectDialogActionPilotStatus(ctx, projectDialogMainBinding(turn)); status.Eligible && s.routerTranscriptReader() != nil {
-			tools = append(tools, env.projectNodeSession(turn, status))
+		if s.routerTranscriptReader() != nil {
+			bound := map[string]*ProjectDialogActionPilot{}
+			for _, id := range s.pilotTasks(ctx, rootID) {
+				p := s.taskPilot(rootID, id)
+				if p != nil && s.taskPilotStatus(ctx, projectDialogMainBinding(turn), id).Eligible {
+					bound[id] = p
+				}
+			}
+			if len(bound) > 0 {
+				tools = append(tools, env.projectNodeSession(turn, bound))
+			}
 		}
-		if workspaceTaskRequest(msg) && !s.ProjectPilotOccupied(rootID) && s.ApprovalCreator() != nil && s.ApprovalUser() != "" {
+		if workspaceTaskRequest(msg) && s.ApprovalCreator() != nil && s.ApprovalUser() != "" {
 			turn.canCreate = true
 			tools = append(tools, env.projectCreateTask(turn, msg))
 		}

@@ -69,8 +69,6 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 		switch {
 		case svc.ApprovalCreator() == nil || svc.ApprovalUser() == "":
 			reason = "approval_channel_missing"
-		case status.Piloted:
-			reason = "pilot_occupied"
 		case !workspaceTaskRequest(*in.dialog):
 			reason = "workspace_user_turn_required"
 		}
@@ -283,7 +281,18 @@ func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec 
 
 func projectPreflight(ctx context.Context, turn *ProjectContextTurn, target *routerReadTarget, task string, out map[string]any) (string, error) {
 	svc := turn.holder.service
-	pilot := svc.projectDialogActionPilot(turn.RootID)
+	pilot := svc.taskPilot(turn.RootID, task)
+	if task == "" {
+		ids := svc.pilotTasks(ctx, turn.RootID)
+		if len(ids) > 1 {
+			out["state"] = "task_required"
+			out["tasks"] = ids
+			return marshalRouterToolJSON(out)
+		}
+		if len(ids) == 1 {
+			pilot = svc.taskPilot(turn.RootID, ids[0])
+		}
+	}
 	if !target.auth.ExpiresAt.IsZero() {
 		out["read_expires_at"] = target.auth.ExpiresAt.UTC()
 	}

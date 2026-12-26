@@ -101,7 +101,7 @@ func TestProjectControlNode(t *testing.T) {
 				}
 			case "resume":
 				row, err := f.store.RunflowNodeByID(ctx, "node-closeout")
-				if err != nil || row.ExecutionGen != 1 || row.Status != RunflowNodePending {
+				if err != nil || row.ExecutionGen != 1 || row.SessionKey != "session-A" {
 					t.Fatalf("resume: %+v %v", row, err)
 				}
 			case "reconcile":

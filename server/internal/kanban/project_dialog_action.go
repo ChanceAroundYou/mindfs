@@ -205,30 +205,49 @@ func validateProjectDialogActionTarget(ctx context.Context, store *TaskStore, sv
 
 // projectDialogActionOptions 只对显式试点且当前校验通过的项目主对话回合
 // 暴露实际工具；其余回合保持无动作工具，并在日志留下不可用原因。
-func (rs *RouterService) projectDialogActionOptions(ctx context.Context, main ProjectContext) *ProjectActionTurnOptions {
-	if rs == nil || rs.service == nil {
+func (rs *RouterService) projectDialogActionOptions(ctx context.Context, main ProjectContext, msg ProjectDialogMessage) *ProjectActionTurnOptions {
+	if rs == nil || rs.service == nil || rs.taskStore() == nil {
 		return nil
 	}
-	pilot := rs.service.projectDialogActionPilot(main.RootID)
-	if pilot == nil {
+	var scope map[string]bool
+	if request, ok := projectTaskEventRequestID(msg); ok {
+		row, err := loadProjectInboxRow(ctx, rs.taskStore().db, request)
+		if err != nil || projectTaskEventReceiptMatches(row, msg) != nil {
+			return nil
+		}
+		payload, err := parseProjectTaskEventPayload(row.payloadJSON)
+		if err != nil {
+			return nil
+		}
+		scope = map[string]bool{}
+		for _, event := range payload.Events {
+			scope[event.TaskID] = true
+		}
+	}
+	opts := &ProjectActionTurnOptions{pilots: map[string]*ProjectDialogActionPilot{}}
+	for _, id := range rs.service.pilotTasks(ctx, main.RootID) {
+		if scope != nil && !scope[id] {
+			continue
+		}
+		p := rs.service.taskPilot(main.RootID, id)
+		if p == nil {
+			continue
+		}
+		if _, err := validateProjectDialogActionTarget(ctx, rs.taskStore(), rs.service, p, main, id); err != nil {
+			continue
+		}
+		if err := verifyStoredProjectBinding(ctx, rs.taskStore(), main.Ref, main.OwnerID, id); err != nil {
+			continue
+		}
+		if opts.Pilot == nil {
+			opts.Pilot = p
+		}
+		opts.pilots[id] = p
+	}
+	if opts.Pilot == nil {
 		return nil
 	}
-	store := rs.taskStore()
-	if store == nil {
-		log.Printf("[router] project_dialog.action.unavailable project=%s reasons=task store unavailable", main.ProjectID)
-		return nil
-	}
-	if _, err := validateProjectDialogActionTarget(ctx, store, rs.service, pilot, main, pilot.TaskID); err != nil {
-		log.Printf("[router] project_dialog.action.unavailable project=%s task=%s reason=%v",
-			main.ProjectID, pilot.TaskID, err)
-		return nil
-	}
-	if err := verifyStoredProjectBinding(ctx, store, main.Ref, main.OwnerID, pilot.TaskID); err != nil {
-		log.Printf("[router] project_dialog.action.unavailable project=%s task=%s reason=%v",
-			main.ProjectID, pilot.TaskID, err)
-		return nil
-	}
-	return &ProjectActionTurnOptions{Pilot: pilot}
+	return opts
 }
 
 // requireProjectDialogActionAuthorization 在冻结决定前按真实授权账本预检，
@@ -303,6 +322,7 @@ func prepareTurnAction(ctx context.Context, in *ProjectContextRunInput, turn *Pr
 	// The pilot proposes a start through its own approval channel. Read access
 	// alone never adds an action tool.
 	turn.dialogPilot = in.ProjectAction.Pilot
+	turn.dialogTargets = in.ProjectAction.pilots
 	if in.dialog != nil && (agent == "codex" || (agent == "claude" && len(in.Tools) > 0)) {
 		if !turn.HasPilotApprovalChannel() {
 			turn.dialogPilot = nil
@@ -310,7 +330,9 @@ func prepareTurnAction(ctx context.Context, in *ProjectContextRunInput, turn *Pr
 		}
 	}
 	if turn.HasPilotApprovalChannel() && in.dialog != nil {
-		if hint := projectCloseoutHint(ctx, turn.holder.taskStore(), turn.dialogPilot.TaskID); hint != "" {
+		if len(turn.dialogTargets) > 1 {
+			in.Prompt += "\n已接管多个任务。先用 project_tasks 核对目标任务和当前 Run，再按完整 task_id 操作。不同任务使用不同 action_seq。"
+		} else if hint := projectCloseoutHint(ctx, turn.holder.taskStore(), turn.dialogPilot.TaskID); hint != "" {
 			in.Prompt += "\n" + hint + "\n验收、返修、完成和归档逐项申请。approval_requested 只代表申请已登记。等原卡执行后再提议下一步，返修使用当前 Run 的 node_run_id。"
 		}
 	}

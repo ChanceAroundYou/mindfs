@@ -194,7 +194,7 @@ func (rs *RouterService) runBoundDialogTurn(ctx context.Context, contextInfo Pro
 		dialog:     &msg,
 		Timeout:    timeout,
 	}
-	if opts := rs.projectDialogActionOptions(ctx, contextInfo); opts != nil {
+	if opts := rs.projectDialogActionOptions(ctx, contextInfo, msg); opts != nil {
 		in.ProjectAction = opts
 	}
 	return rs.RunProjectContextTurn(ctx, in)

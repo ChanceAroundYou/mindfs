@@ -82,7 +82,7 @@ func (s *Service) sweepTaskWake(ctx context.Context, store *TaskStore, user stri
 			if !ok || route.kind != taskWakeRouteProject || route.state.Generation != r.project.Generation || route.main.ProjectID != r.project.ProjectID || route.main.Revision != r.project.Revision || route.main.SessionKey != r.target.SessionKey {
 				continue
 			}
-			status := s.ProjectDialogActionPilotStatus(ctx, route.main)
+			status := s.taskPilotStatus(ctx, route.main, r.TaskID)
 			if !status.Eligible || status.TaskID != r.TaskID {
 				continue
 			}

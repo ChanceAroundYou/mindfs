@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -18,7 +19,16 @@ type projectTaskWakeTarget struct {
 }
 
 func (s *Service) recoverProjectTaskWake(ctx context.Context, store *TaskStore, user string, now time.Time) error {
-	pilot := s.projectDialogActionPilot(store.root.ID)
+	var failures []error
+	for _, task := range s.pilotTasks(ctx, store.root.ID) {
+		if err := s.recoverSingleProjectTaskWake(ctx, store, user, now, task); err != nil {
+			failures = append(failures, err)
+		}
+	}
+	return errors.Join(failures...)
+}
+func (s *Service) recoverSingleProjectTaskWake(ctx context.Context, store *TaskStore, user string, now time.Time, task string) error {
+	pilot := s.taskPilot(store.root.ID, task)
 	if pilot == nil {
 		return nil
 	}
@@ -39,7 +49,7 @@ func (s *Service) recoverProjectTaskWake(ctx context.Context, store *TaskStore, 
 		}
 		return err
 	}
-	status := s.ProjectDialogActionPilotStatus(ctx, main)
+	status := s.taskPilotStatus(ctx, main, task)
 	if !status.Eligible || status.TaskID != pilot.TaskID {
 		return nil
 	}

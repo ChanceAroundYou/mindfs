@@ -195,6 +195,12 @@ func prepareProjectActionLocked(ctx context.Context, turn *ProjectContextTurn, s
 	}
 	var pilotState ProjectCutoverState
 	if pilot != nil {
+		if turn.dialogTargets != nil {
+			pilot = turn.dialogTargets[taskID]
+			if pilot == nil {
+				return preparedProjectAction{}, fmt.Errorf("%w: task %q is outside the turn targets (first %q)", ErrProjectDialogActionNotPiloted, taskID, turn.dialogPilot.TaskID)
+			}
+		}
 		state, err := validateProjectDialogActionTarget(ctx, store, turn.holder.service, pilot,
 			projectDialogMainBinding(turn), taskID)
 		if err != nil {

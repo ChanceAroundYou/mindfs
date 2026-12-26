@@ -74,6 +74,7 @@ type ProjectContextTurn struct {
 	lastActivity        time.Time
 	quietReported       bool
 	dialogPilot         *ProjectDialogActionPilot
+	dialogTargets       map[string]*ProjectDialogActionPilot
 	done                <-chan struct{}
 	cancel              context.CancelFunc
 }
@@ -258,33 +259,6 @@ func (rs *RouterService) RunProjectContextTurn(ctx context.Context, in ProjectCo
 		return out, runErr
 	}
 	return out, nil
-}
-
-func (rs *RouterService) recordProjectContextSession(ctx context.Context, turn *ProjectContextTurn,
-	c ProjectContext, config RouterConfig, promptHash, key string,
-	result RouterAgentResult, status, errText string) *RouterSessionRecord {
-	sessionKey := strings.TrimSpace(result.SessionKey)
-	if sessionKey == "" {
-		sessionKey = strings.TrimSpace(key)
-	}
-	if sessionKey == "" || rs == nil || rs.store == nil {
-		return nil
-	}
-	record := &RouterSessionRecord{
-		Scope: RouterScopeProject, ProjectID: c.ProjectID, ContextKey: c.ContextKey,
-		OwnerID: c.ContextKey, ProjectOwnerID: c.OwnerID, TaskID: c.TaskID,
-		RootID: turn.RootID, SessionKey: sessionKey, Agent: config.Agent, Model: config.Model,
-		Effort: config.Effort, ConfigDir: result.ConfigDir, Cwd: result.Cwd,
-		PromptHash: promptHash, Status: status, LastError: errText,
-		LastTurnAt: time.Now().UTC(), AuthorizationVersion: turn.AuthorizationVersion(),
-		TurnID: turn.TurnID,
-	}
-	if err := rs.store.UpsertProjectContextSession(ctx, record); err != nil {
-		log.Printf("[router] project_context.session.upsert.error project=%s context=%s err=%v",
-			c.ProjectID, c.ContextKey, err)
-		return nil
-	}
-	return record
 }
 
 // BeginProjectContextTurn 为手动/上层编排开始一个项目上下文回合并取得上下文

@@ -92,6 +92,12 @@ func executeProjectCloseout(ctx context.Context, turn *ProjectContextTurn, store
 		return "", err
 	}
 	svc := turn.holder.service
+	if turn.dialogTargets != nil {
+		pilot = turn.dialogTargets[args.TaskID]
+		if pilot == nil {
+			return "", ErrProjectDialogActionNotPiloted
+		}
+	}
 	state, err := validateProjectDialogActionTarget(ctx, store, svc, pilot, projectDialogMainBinding(turn), args.TaskID)
 	if err != nil {
 		return "", err
