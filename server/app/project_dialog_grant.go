@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"mindfs/server/internal/actionclass"
+	"mindfs/server/internal/api"
 	"mindfs/server/internal/controlsync"
 	"mindfs/server/internal/kanban"
 )
@@ -111,6 +112,17 @@ func (r *projectDialogReadGrantSource) checkTrustedFacts(ctx context.Context,
 	}
 	if strings.TrimSpace(req.Ref.NodeID) != r.localNodeID {
 		return projectDialogGrantDenied("project ref node %q is not local node %q", req.Ref.NodeID, r.localNodeID)
+	}
+	if strings.HasPrefix(req.Ref.RootInstance, pilotRootPrefix) {
+		// 任务库可能还缓存着旧根。每次授权解析都按当前目录登记核验。
+		ws, ok := r.kanban.Roots.(*api.AppContext)
+		if !ok || ws == nil || ws.Dirs == nil {
+			return projectDialogGrantDenied("local project registry unavailable")
+		}
+		current, found := ws.Dirs.Get(req.RootID)
+		if !found || current.RootPath != req.RootPath || !pilotRootMatches(r.localNodeID, current, req.Ref) {
+			return projectDialogGrantDenied("project root registration changed")
+		}
 	}
 	if req.ProjectID != req.Ref.ProjectID || req.RootID != req.Ref.RootID {
 		return projectDialogGrantDenied("context project/root does not match project ref")

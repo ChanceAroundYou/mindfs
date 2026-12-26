@@ -60,6 +60,7 @@ func TestLCProjectActionApproval(t *testing.T) {
 		{"unknown", 200, kanban.PendingAskStatusExecutionUnknown, 1},
 		{"unwired", 503, kanban.PendingAskStatusFailed, 0},
 		{"ordinary", 200, kanban.PendingAskStatusExecuted, 0},
+		{"wrong node ID", 409, kanban.PendingAskStatusFailed, 0},
 		{"target", 409, kanban.PendingAskStatusFailed, 0},
 		{"task", 409, kanban.PendingAskStatusFailed, 0},
 		{"request", 409, kanban.PendingAskStatusFailed, 0},
@@ -83,6 +84,10 @@ func TestLCProjectActionApproval(t *testing.T) {
 				t.Fatal(err)
 			}
 			f.httpHandler.AgentRouter = router
+			if tc.name == "wrong node ID" {
+				f.httpHandler.NodeID = "other-node"
+				f.httpHandler.NodeName = "home"
+			}
 			ask := lcCreateApproval(t, f, counter, tc.name)
 			lcCheckApproval(t, f, ask, tc.name, tc.code, tc.status)
 			wantGateway := 0

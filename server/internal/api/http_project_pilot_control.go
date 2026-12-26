@@ -22,14 +22,17 @@ type PilotControl struct {
 	Snapshot func(context.Context, kanban.ProjectPilotPreflight) (PilotSnapshot, error)
 }
 type PilotSnapshot struct {
-	Token                string
-	Generation           int64
-	Active, AdapterReady bool
-	ChangeRead           func(context.Context, bool) error
+	Token                           string
+	Generation                      int64
+	Active, AdapterReady, Revocable bool
+	Propose                         func(context.Context, string) error
+	Initialize                      func(context.Context) error
+	ChangeRead                      func(context.Context, bool) error
 }
 
 type pilotCommand struct {
 	Action         string `json:"action"`
+	Instruction    string `json:"instruction,omitempty"`
 	Generation     *int64 `json:"generation"`
 	ReadGeneration *int64 `json:"read_mandate_generation"`
 	Token          string `json:"binding_token"`
@@ -56,7 +59,7 @@ func (h *HTTPHandler) handleTaskProjectPilot(w http.ResponseWriter, r *http.Requ
 	var cmd pilotCommand
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&cmd) != nil || dec.Decode(&struct{}{}) != io.EOF || cmd.Generation == nil || cmd.ReadGeneration == nil || cmd.Token == "" {
+	if dec.Decode(&cmd) != nil || dec.Decode(&struct{}{}) != io.EOF || cmd.Generation == nil || cmd.ReadGeneration == nil || cmd.Token == "" || (cmd.Action != "propose" && cmd.Instruction != "") {
 		respondError(w, 400, errInvalidRequest("invalid pilot command"))
 		return
 	}
@@ -69,7 +72,7 @@ func (h *HTTPHandler) handleTaskProjectPilot(w http.ResponseWriter, r *http.Requ
 	ctx := r.Context()
 	conflict := func() { respondError(w, 409, errInvalidRequest("pilot changed or unavailable; refresh preflight")) }
 	pre, err := svc.ProjectPilotPreflight(ctx, root, task)
-	if err != nil || !pre.MainSameGeneration || pre.Generation != *cmd.Generation {
+	if err != nil || (!pre.MainSameGeneration && cmd.Action != "initialize") || pre.Generation != *cmd.Generation {
 		conflict()
 		return
 	}
@@ -79,9 +82,22 @@ func (h *HTTPHandler) handleTaskProjectPilot(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	switch cmd.Action {
+	case "initialize":
+		if pre.BindingState != kanban.ProjectPilotBindingNone || v.Initialize == nil {
+			conflict()
+			return
+		}
+		err = v.Initialize(ctx)
+	case "propose":
+		instruction := strings.TrimSpace(cmd.Instruction)
+		if instruction == "" || !v.AdapterReady || !v.Active || !pre.Pilot.Eligible || !pre.ExplicitPilot || v.Propose == nil {
+			conflict()
+			return
+		}
+		err = v.Propose(ctx, instruction)
 	case "issue_read", "revoke_read":
 		issue := cmd.Action == "issue_read"
-		if v.ChangeRead == nil || issue == v.Active || (issue && !v.AdapterReady) {
+		if v.ChangeRead == nil || (issue && (v.Active || !v.AdapterReady)) || (!issue && !v.Revocable) {
 			conflict()
 			return
 		}

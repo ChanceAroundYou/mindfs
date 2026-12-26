@@ -61,11 +61,16 @@ func (h *HTTPHandler) handleTaskProjectPilotPreflight(w http.ResponseWriter, r *
 		"eligible":                      result.Pilot.Eligible,
 		"action_authorization_required": result.ActionAuthorizationRequired,
 	}
-	if c := h.AppContext.ProjectPilotControl; c != nil && !lifecycleForwarded(r) && result.MainSameGeneration {
+	if c := h.AppContext.ProjectPilotControl; c != nil && c.Snapshot != nil && !lifecycleForwarded(r) {
+		out["pilot_unavailable"] = true
 		if view, err := c.Snapshot(r.Context(), result); err == nil && view.Token != "" {
+			delete(out, "pilot_unavailable")
+			out["can_propose"] = view.Propose != nil
+			out["can_initialize"] = view.Initialize != nil
 			out["controls_enabled"] = true
 			out["binding_token"] = view.Token
 			out["adapter_ready"] = view.AdapterReady
+			out["read_mandate_revocable"] = view.Revocable
 			out["read_mandate_active"] = view.Active
 			out["read_mandate_generation"] = view.Generation
 			out["pilot_registered"] = result.ExplicitPilot

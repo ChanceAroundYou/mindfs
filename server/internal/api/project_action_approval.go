@@ -34,6 +34,11 @@ func (h *HTTPHandler) resumeProjectApproval(ctx context.Context, original, a kan
 	if h.AppContext == nil || h.AppContext.Kanban == nil {
 		return nil, errProjectResumeUnavailable
 	}
+	// 项目映射和审批卡使用节点 ID。仅旧装配缺少 ID 时沿用旧节点名。
+	nodeID := strings.TrimSpace(h.NodeID)
+	if nodeID == "" {
+		nodeID = h.NodeName
+	}
 	svc := h.AppContext.Kanban
 	port := projectApprovalPort(svc)
 	if port == nil {
@@ -42,7 +47,7 @@ func (h *HTTPHandler) resumeProjectApproval(ctx context.Context, original, a kan
 	if !ownedAction(a, user) || a.Status != kanban.PendingAskStatusExecuting || a.ExecutionClaimToken == "" ||
 		a.DecidedBy != kanban.PendingAskActorUser || a.DecidedUserID != user || a.ActionKind != projectStartApproval ||
 		a.ID != original.ID || a.UserID != original.UserID || a.RootID != original.RootID || a.TaskID != original.TaskID ||
-		a.ActionKind != original.ActionKind || a.DecisionID != original.DecisionID || !validProjectCard(a, h.NodeName) ||
+		a.ActionKind != original.ActionKind || a.DecisionID != original.DecisionID || !validProjectCard(a, nodeID) ||
 		!sameProjectBindings(a, original) {
 		return nil, errProjectApprovalMismatch
 	}
@@ -50,11 +55,11 @@ func (h *HTTPHandler) resumeProjectApproval(ctx context.Context, original, a kan
 	if err != nil {
 		return nil, err
 	}
-	intent, found, err := kanban.NewProjectOwnership(store, h.NodeName, nil).ProjectActionIntent(ctx, a.DecisionID)
+	intent, found, err := kanban.NewProjectOwnership(store, nodeID, nil).ProjectActionIntent(ctx, a.DecisionID)
 	if err != nil {
 		return nil, err
 	}
-	if !found || !matchesProjectIntent(a, intent, h.NodeName) {
+	if !found || !matchesProjectIntent(a, intent, nodeID) {
 		return nil, errProjectApprovalMismatch
 	}
 	// 同代显式试点、冻结载荷原字节和执行许可由恢复服务重读核验，卡片本身不授予权限。

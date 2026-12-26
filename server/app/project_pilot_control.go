@@ -19,7 +19,8 @@ func (m *workspaceManager) pilotControl(ws *api.AppContext, src *projectDialogRe
 	return &api.PilotControl{Snapshot: func(ctx context.Context, p kanban.ProjectPilotPreflight) (api.PilotSnapshot, error) {
 		var v api.PilotSnapshot
 		unavailable := errors.New("project pilot binding unavailable")
-		if !m.Role().IsController() || ws.RuntimeUserID() == "" || ws.RuntimeUserID() != m.PrimaryUserID() || src.owners == nil || src.projects == nil || !p.MainSameGeneration {
+		nodeID, _ := m.NodeIdentity()
+		if nodeID != src.localNodeID || !m.Role().IsController() || ws.RuntimeUserID() == "" || ws.RuntimeUserID() != m.PrimaryUserID() || src.owners == nil || src.projects == nil || src.localNodeID == "" {
 			return v, unavailable
 		}
 		root, ok := ws.Dirs.Get(p.RootID)
@@ -32,6 +33,12 @@ func (m *workspaceManager) pilotControl(ws *api.AppContext, src *projectDialogRe
 		}
 		state, err := store.ProjectCutover().ResolveTask(ctx, p.RootID, p.TaskID)
 		if err != nil || state.Generation != p.Generation || state.Owner != p.Owner || state.Phase != p.Phase {
+			return v, unavailable
+		}
+		if p.BindingState == kanban.ProjectPilotBindingNone && state.Binding.TaskID == "" {
+			return src.initialPilotSnapshot(ctx, ws, store, root, p)
+		}
+		if !p.MainSameGeneration || !pilotRootMatches(src.localNodeID, root, state.Binding.Ref) {
 			return v, unavailable
 		}
 		main, err := store.ProjectCutover().ResolveMain(ctx, state.Binding)
@@ -56,6 +63,7 @@ func (m *workspaceManager) pilotControl(ws *api.AppContext, src *projectDialogRe
 			return v, err
 		}
 		v.Generation = mandate.Generation
+		v.Revocable = found && !mandate.Revoked
 		// Preflight never creates SDK directories or starts a provider.
 		if src.capability.test {
 			_, err = src.resolveCapability(ctx, req)
@@ -74,6 +82,28 @@ func (m *workspaceManager) pilotControl(ws *api.AppContext, src *projectDialogRe
 			return v, err
 		}
 		v.Token = fmt.Sprintf("%x", sha256.Sum256(encoded))
+		if p.ExplicitPilot && p.Pilot.Eligible && v.Active && v.AdapterReady && p.Owner == kanban.ProjectCutoverSideProject && !p.Frozen && ws.Kanban.ApprovalUser() == ws.RuntimeUserID() && ws.Kanban.ApprovalCreator() != nil {
+			task, err := store.GetTask(ctx, p.TaskID)
+			if err != nil {
+				return v, err
+			}
+			if task.Status == kanban.StatusPending && task.ArchivedAt == "" {
+				v.Propose = func(ctx context.Context, instruction string) error {
+					task, err := store.GetTask(ctx, p.TaskID)
+					if err != nil || task.Status != kanban.StatusPending || task.ArchivedAt != "" {
+						return unavailable
+					}
+					// 同一试点内相同指令只投递一次，工作流仍须经原审批入口。
+					body := fmt.Sprintf("请为当前试点任务 task_id=%s 提出工作流。只向 router_start_runflow 提交该任务的提案，等待用户批准。任务要求如下。\n%s", p.TaskID, instruction)
+					key := fmt.Sprintf("pilot-%x", sha256.Sum256([]byte(fmt.Sprintf("%s/%d/%s", p.TaskID, p.PilotRevision, instruction))))
+					_, _, err = ws.Kanban.PostProjectDialogMessage(ctx, kanban.ProjectDialogMessageInput{
+						RootID: p.RootID, Ref: main.Ref, OwnerID: main.OwnerID, ContextKey: main.ContextKey, Body: body,
+						Origin: kanban.ProjectDialogOriginUser, Source: "pilot", Timeline: "task-" + p.TaskID, ClientMessageID: key,
+					})
+					return err
+				}
+			}
+		}
 		v.ChangeRead = func(ctx context.Context, issue bool) error {
 			in := ProjectReadMandateInput{Ref: main.Ref, ActorID: main.OwnerID, ExpectedGeneration: mandate.Generation, Action: ProjectReadMandateRevoke}
 			if issue {

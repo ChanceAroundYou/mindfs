@@ -25125,6 +25125,7 @@ groups:
       - web/src/components/task/TaskProjectPilot.tsx
       - server/internal/api/http_project_pilot_control.go
       - server/app/project_pilot_control.go
+      - server/app/project_pilot_initialize.go
       # Codex 必须走隔离动态工具协议，热切换后重建回合，复核按当前工作树取证。
       - server/internal/agent/codex/router_provider.go
       - server/internal/agent/codex/router_rpc.go
@@ -25978,6 +25979,8 @@ groups:
       - 'server/internal/controlsync/project_read_mandate_atomic_test.go:func TestProjectReadMandateRevokeRequiresOriginalRef('
       - 'server/internal/api/project_action_approval_integration_test.go:func TestProjectApprovalHTTPStartsOriginalRunOnce('
       - 'server/app/project_pilot_control_test.go:func TestLCProjectPilotOperator('
+      - 'server/app/project_pilot_initialize.go:func (src *projectDialogReadGrantSource) initialPilotSnapshot('
+      - 'server/app/project_pilot_control_test.go:func TestLCProjectPilotRootRegistration('
       - 'server/internal/agent/pool_open.go:return openCodexRouter(def, in)'
       - 'server/internal/agent/codex/router_rpc.go:func (r *routerRPC) reply('
       - 'server/internal/agent/codex/router_wire_filter.go:func copyRouterEvents('
