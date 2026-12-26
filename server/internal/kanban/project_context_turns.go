@@ -25,25 +25,23 @@ var (
 )
 
 type ProjectContextRunInput struct {
-	RootID        string
-	Ref           projectref.ProjectRef
-	ContextKey    string
-	OwnerID       string
-	TaskID        string
-	TurnID        string
-	Prompt        string
-	PromptHash    string
-	Tools         []RouterToolSpec
-	ProjectAction *ProjectActionTurnOptions
-	ToolPolicy    RouterToolPolicy
-	Timeout       time.Duration // 仅调用方明确设置的截止时长，零值无回合时限。
-	dialog        *ProjectDialogMessage
-	dialogPlan    *ProjectPlan
-	Agent         string
-	Model         string
-	Effort        string
+	RootID               string
+	Ref                  projectref.ProjectRef
+	ContextKey           string
+	OwnerID              string
+	TaskID               string
+	TurnID               string
+	Prompt               string
+	PromptHash           string
+	Tools                []RouterToolSpec
+	ProjectAction        *ProjectActionTurnOptions
+	ToolPolicy           RouterToolPolicy
+	Timeout              time.Duration // 仅调用方明确设置的截止时长，零值无回合时限。
+	dialog               *ProjectDialogMessage
+	dialogPlan           *ProjectPlan
+	observationCheck     func() (*routerReadTarget, error)
+	Agent, Model, Effort string
 }
-
 type ProjectContextRunResult struct {
 	Context ProjectContext
 	Turn    *ProjectContextTurn
@@ -216,6 +214,7 @@ func (rs *RouterService) RunProjectContextTurn(ctx context.Context, in ProjectCo
 	if err := prepareTurnAction(ctx, &in, turn, config.Agent); err != nil {
 		return ProjectContextRunResult{}, err
 	}
+	attachProjectCapabilities(&in, turn, config)
 	turnCtx, cancel := rs.projectRunContext(WithProjectContextTurn(ctx, turn), in.Timeout)
 	defer cancel()
 	turn.mu.Lock()

@@ -120,7 +120,7 @@ func (s *AppContext) sendProjectSDKTurn(ctx context.Context, req kanban.RouterAg
 		return kanban.RouterAgentResult{}, err
 	}
 	bindings := s.projectRouterToolBindings(rootID, key)
-	_, endTurn := bindings.BeginTurn(turn.TurnID, req.Tools,
+	_, endTurn := bindings.BeginTurn(turn.TurnID, projectTurnHandlers(turn, req.Tools),
 		func(callCtx context.Context, toolName string) error {
 			return turn.ValidateToolCall(callCtx, toolName)
 		})

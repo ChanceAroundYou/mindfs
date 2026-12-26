@@ -34,7 +34,7 @@ func TestRouterModelRequest(t *testing.T) {
 	if err := json.Unmarshal(got, &req); err != nil {
 		t.Fatal(err)
 	}
-	want := []any{map[string]any{"type": "function", "name": "router_test", "parameters": tools[0].InputSchema, "description": "test"}}
+	want := []any{map[string]any{"type": "function", "name": "router_test", "strict": false, "parameters": tools[0].InputSchema, "description": "test"}}
 	if !reflect.DeepEqual(req["tools"], want) || req["parallel_tool_calls"] != false || req["tool_choice"] != "auto" ||
 		len(req["input"].([]any)) != 3 || req["store"] != false || strings.Contains(string(got), "apply_patch") ||
 		!strings.Contains(string(got), "test-OK") || !strings.Contains(string(got), `"effort":"low"`) {

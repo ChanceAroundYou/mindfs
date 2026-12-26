@@ -3,6 +3,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -39,7 +40,13 @@ func TestLCProjectClaudeRealSDKRead(t *testing.T) {
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		var msg struct {
-			Tools        []struct{ Name string }
+			Tools []struct {
+				Name   string
+				Schema struct {
+					Required   []string
+					Properties map[string]any
+				} `json:"input_schema"`
+			}
 			Stream       bool
 			OutputConfig struct{ Effort string } `json:"output_config"`
 		}
@@ -51,9 +58,16 @@ func TestLCProjectClaudeRealSDKRead(t *testing.T) {
 		names := []string{}
 		for _, item := range msg.Tools {
 			names = append(names, item.Name)
+			if item.Name == types.RouterToolPrefix+"project_tasks" && (len(item.Schema.Required) != 0 || item.Schema.Properties["task"] == nil) {
+				t.Errorf("unexpected schema: %+v", item.Schema)
+			}
 		}
 		slices.Sort(names)
 		want := []string{types.RouterToolPrefix + "router_read_file", types.RouterToolPrefix + "router_read_git_diff", types.RouterToolPrefix + "router_read_log"}
+		for _, key := range []string{"project_tasks", "project_find_files", "project_inspect", "router_capabilities", "router_search_code", "router_git_inspect", "router_validate_runflow"} {
+			want = append(want, types.RouterToolPrefix+key)
+		}
+		slices.Sort(want)
 		if !slices.Equal(names, want) {
 			t.Errorf("tool inventory %v", names)
 		}
@@ -68,12 +82,16 @@ func TestLCProjectClaudeRealSDKRead(t *testing.T) {
 		if n == 3 && !strings.Contains(string(raw), "received") {
 			t.Error("first answer missing on resume")
 		}
-		if n%2 == 1 {
+		if n == 3 {
+			reason = "tool_use"
+			send("content_block_start", `,"index":0,"content_block":{"type":"tool_use","id":"toolu_query","name":"mcp__mindfs_router__project_tasks","input":{}}`)
+			send("content_block_delta", `,"index":0,"delta":{"type":"input_json_delta","partial_json":"{\"task\":\"#295\"}"}`)
+		} else if n%2 == 1 {
 			reason = "tool_use"
 			send("content_block_start", `,"index":0,"content_block":{"type":"tool_use","id":"toolu_read","name":"mcp__mindfs_router__router_read_file","input":{}}`)
 			send("content_block_delta", `,"index":0,"delta":{"type":"input_json_delta","partial_json":"{\"path\":\"note.txt\"}"}`)
 		} else {
-			if n > 4 || !strings.Contains(string(raw), "verified-project-evidence") {
+			if n > 4 || n == 2 && !strings.Contains(string(raw), "verified-project-evidence") || n == 4 && !strings.Contains(string(raw), "archived-evidence") {
 				t.Error("project read did not return evidence")
 			}
 			send("content_block_start", `,"index":0,"content_block":{"type":"text","text":""}`)
@@ -100,6 +118,10 @@ func TestLCProjectClaudeRealSDKRead(t *testing.T) {
 	svc := kanban.NewService(singleRootProviderT{root: root})
 	app.Kanban = svc
 	svc.SetRouterAgent(app)
+	seedObservedTask(t, svc, root.ID)
+	svc.ProjectTaskIntake = func(context.Context, kanban.ProjectContext, string, string, func() error) (string, error) {
+		panic("unexpected write")
+	}
 	svc.SetRouterConfig(kanban.RouterConfig{Agent: "claude", Model: "sonnet", Mode: kanban.RouterModeRoute})
 	defer svc.RouterServiceForRoot(root.ID).Close()
 	ref := projectref.ProjectRef{ProjectID: "proj_claude", RootID: root.ID, NodeID: "local", RootInstance: "instance", Revision: 1}

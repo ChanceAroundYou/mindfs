@@ -82,3 +82,94 @@ func TestProjectIntakeBoundaries(t *testing.T) {
 		t.Fatalf("calls: %d", calls)
 	}
 }
+
+func TestProjectObservation(t *testing.T) {
+	f := newLCDialogActionFixture(t, "proj_observe", nil)
+	root, err := f.svc.Roots.GetRoot(f.rootID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.svc.SetProjectDialogReadGrant(&ProjectDialogReadGrant{ActorID: "owner", ProjectID: f.ref.ProjectID, RootInstance: f.ref.RootInstance, RootPath: root.RootPath, Capability: lcVerifiedReadCap()})
+	f.svc.ProjectTaskIntake = func(context.Context, ProjectContext, string, string, func() error) (string, error) {
+		panic("unexpected write")
+	}
+	f.svc.SetApprovalUserProvider(func() string { return "owner" })
+	ctx := t.Context()
+	const id = "task_d83d19ce2859f201"
+	for _, rid := range []string{f.rootID, "other"} {
+		key := id
+		if rid == "other" {
+			key = "foreign-card"
+		}
+		if _, err := f.store.CreateTask(ctx, Task{ID: key, TaskNumber: 295, RootID: rid, Status: StatusSuccess, Name: "done"}, TaskEvent{ID: "event-" + key, TaskID: key, Type: "done", CreatedAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.store.SetTaskArchived(ctx, id, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.PendingAskStoreForRoot(f.rootID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = f.svc.PostProjectTaskEvent(ctx, f.mainBinding(t), lcTaskEventBatch(f.rootID, "wake-295", TaskWakeEvent{TaskID: id, Reason: "success", Number: 295})); err != nil {
+		t.Fatal(err)
+	}
+	f.agent.run = func(ctx context.Context, req RouterAgentRequest) (RouterAgentResult, error) {
+		tools := map[string]RouterToolSpec{}
+		for _, x := range req.Tools {
+			tools[x.Name] = x
+		}
+		call := func(name, input string) string {
+			t.Helper()
+			if tools[name].Handler == nil {
+				t.Fatalf("not bound: %s", name)
+			}
+			raw, err := tools[name].Handler(ctx, []byte(input))
+			if err != nil || strings.Contains(raw, "foreign-card") {
+				t.Fatalf("%s %s: %s, %v", name, input, raw, err)
+			}
+			return raw
+		}
+		for _, input := range []string{`{"task":"task_d83d19ce2859f201"}`, `{"task":"#295"}`, `{"task_id":"task_d83d19ce2859f201","task_number":0,"archived":false}`, `{"task_id":"","task_number":295}`} {
+			if got := call("project_tasks", input); !strings.Contains(got, id) || !strings.Contains(got, "archived_at") {
+				t.Fatalf("%s: %s", input, got)
+			}
+		}
+		if _, err := tools["project_tasks"].Handler(ctx, []byte(`{"task_id":"task_d83d19ce2859f201","task_number":294}`)); err == nil {
+			t.Fatal("conflicting filters accepted")
+		}
+		if got := call("project_tasks", `{"task":"foreign-card"}`); !strings.Contains(got, "not_found") {
+			t.Fatal(got)
+		}
+		if got := call("router_validate_runflow", `{"graph":{"nodes":[{"id":"notice","kind":"notify","params":{"message":"ok"}}]}}`); !strings.Contains(got, `"valid":true`) || !strings.Contains(got, `"started":false`) {
+			t.Fatal(got)
+		}
+		if got := call("router_capabilities", `{}`); !strings.Contains(got, "pilot_required") || !strings.Contains(got, "router_search_code") || !strings.Contains(got, "router_start_runflow") {
+			t.Fatal(got)
+		}
+		if got := call("project_inspect", `{"view":"events","task":"#295"}`); !strings.Contains(got, "event-"+id) {
+			t.Fatal(got)
+		}
+		for _, key := range []string{"runs", "nodes", "receipts", "approvals", "worktrees", "acceptance", "routing", "plan"} {
+			call("project_inspect", `{"view":"`+key+`"}`)
+		}
+		if got := call("project_inspect", `{"view":"wake","task":"295"}`); !strings.Contains(got, "wake-295") || strings.Contains(got, "processed_at") {
+			t.Fatal(got)
+		}
+		if got := call("project_inspect", `{"view":"pending"}`); !strings.Contains(got, "items") {
+			t.Fatal(got)
+		}
+		if _, err := tools["router_read_file"].Handler(ctx, []byte(`{"task_id":"foreign-card","path":"file.go"}`)); err == nil {
+			t.Fatal("foreign task accepted")
+		}
+		f.svc.SetProjectDialogReadGrant(nil)
+		if _, err := tools["router_capabilities"].Handler(ctx, []byte("{}")); err == nil {
+			t.Fatal("revoked grant accepted")
+		}
+		return RouterAgentResult{SessionKey: req.SessionKey, FinalText: "ok"}, nil
+	}
+	msg := f.postMessage(t, "check", "check")
+	if _, err := f.svc.RunProjectDialogTurn(ctx, msg, 0); err != nil {
+		t.Fatal(err)
+	}
+}

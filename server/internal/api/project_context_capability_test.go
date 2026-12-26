@@ -267,11 +267,28 @@ func TestLCProjectCodexCapability(t *testing.T) {
 // Full project-dialog turn through the real local Codex app-server and a fake
 // Responses service. The provider sees exactly the project read functions.
 func TestLCProjectCodexReadDialog(t *testing.T) {
-	t.Run("read", func(t *testing.T) { checkCodexDialog(t, false) })
-	t.Run("workspace_intake", func(t *testing.T) { checkCodexDialog(t, true) })
+	t.Run("read", func(t *testing.T) { checkCodexDialog(t, false, false) })
+	t.Run("workspace_intake", func(t *testing.T) { checkCodexDialog(t, true, false) })
 }
 
-func checkCodexDialog(t *testing.T, intake bool) {
+func TestProjectCodexQuery(t *testing.T) { checkCodexDialog(t, true, true) }
+
+func seedObservedTask(t *testing.T, svc *kanban.Service, root string) {
+	t.Helper()
+	store, err := svc.TaskStoreForRoot(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "task_d83d19ce2859f201"
+	if _, err = store.CreateTask(t.Context(), kanban.Task{ID: id, RootID: root, TaskNumber: 295, Name: "archived-evidence", Status: kanban.StatusSuccess}, kanban.TaskEvent{ID: "created", TaskID: id, Type: "created", CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.SetTaskArchived(t.Context(), id, true); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkCodexDialog(t *testing.T, intake, query bool) {
 	cli, err := exec.LookPath("codex")
 	if err != nil {
 		t.Skip("codex app-server unavailable")
@@ -280,7 +297,14 @@ func checkCodexDialog(t *testing.T, intake bool) {
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		var body struct {
-			Tools     []struct{ Name string }
+			Tools []struct {
+				Name       string
+				Strict     *bool
+				Parameters struct {
+					Properties map[string]any
+					Required   []string
+				}
+			}
 			Input     json.RawMessage
 			Reasoning struct{ Effort string }
 		}
@@ -295,10 +319,13 @@ func checkCodexDialog(t *testing.T, intake bool) {
 		names := map[string]bool{}
 		for _, tool := range body.Tools {
 			names[tool.Name] = true
+			if tool.Name == "project_tasks" && (tool.Strict == nil || *tool.Strict || len(tool.Parameters.Required) > 0 || tool.Parameters.Properties["task"] == nil || tool.Parameters.Properties["task_id"] != nil) {
+				t.Errorf("unexpected task schema: %+v", tool)
+			}
 		}
 		expected := 3
 		if intake {
-			expected = 6
+			expected = 11
 			if !names["project_create_task"] || !names["project_tasks"] || !names["project_find_files"] {
 				t.Errorf("missing workspace tools: %v", names)
 			}
@@ -313,6 +340,10 @@ func checkCodexDialog(t *testing.T, intake bool) {
 		if intake {
 			item = `{"type":"function_call","name":"project_create_task","id":"fc_1","arguments":"{\"name\":\"intake\"}","call_id":"call_a"}`
 			evidence = "proposal_queued"
+		}
+		if query {
+			item = `{"type":"function_call","name":"project_tasks","id":"fc_1","arguments":"{\"task\":\"task_d83d19ce2859f201\"}","call_id":"call_a"}`
+			evidence = "archived-evidence"
 		}
 		if requests.Add(1) > 1 {
 			if !strings.Contains(string(body.Input), evidence) {
@@ -358,6 +389,9 @@ func checkCodexDialog(t *testing.T, intake bool) {
 	}
 	svc.SetProjectDialogReadGrant(&kanban.ProjectDialogReadGrant{ActorID: "owner", ProjectID: ref.ProjectID, RootInstance: ref.RootInstance, RootPath: root.RootPath, Capability: cap})
 	input := kanban.ProjectDialogMessageInput{RootID: root.ID, Ref: ref, Body: "读取 note.txt", Origin: kanban.ProjectDialogOriginUser, Source: "test", ClientMessageID: "read"}
+	if query {
+		seedObservedTask(t, svc, root.ID)
+	}
 	var called atomic.Int32
 	if intake {
 		input.Body = "请派发任务"
@@ -390,7 +424,7 @@ func checkCodexDialog(t *testing.T, intake bool) {
 	if err != nil {
 		t.Fatalf("project codex turn: %v", err)
 	}
-	if intake && called.Load() != 1 {
+	if intake && !query && called.Load() != 1 {
 		t.Fatal("intake not executed exactly once")
 	}
 	if result.Result.FinalText != "received" || requests.Load() != 2 || result.Session.Agent != "codex" {

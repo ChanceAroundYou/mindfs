@@ -35,6 +35,7 @@ type ListTasksOptions struct {
 	// 之后别处又更新」的行 —— 客户端的旧副本就永远停在「完成」列。
 	ArchivedAfter string
 	Limit         int
+	Offset        int
 	// ExcludeArchived 给工作台用：归档的任务不在工作台显示（也应该让位给
 	// 未归档任务，而不是先占掉 LIMIT 的名额再被滤掉）。
 	ExcludeArchived bool
@@ -129,8 +130,12 @@ func (s *TaskStore) ListTasks(ctx context.Context, opts ListTasksOptions) ([]Tas
 	if opts.Limit > 0 {
 		limitClause = " LIMIT ?"
 		args = append(args, opts.Limit)
+		if opts.Offset > 0 {
+			limitClause += " OFFSET ?"
+			args = append(args, opts.Offset)
+		}
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+taskSelectColumns+` FROM tasks WHERE `+strings.Join(where, " AND ")+` ORDER BY updated_at DESC, created_at DESC`+limitClause, args...)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+taskSelectColumns+` FROM tasks WHERE `+strings.Join(where, " AND ")+` ORDER BY updated_at DESC, created_at DESC, id DESC`+limitClause, args...)
 	if err != nil {
 		return nil, err
 	}
