@@ -64,3 +64,37 @@ func TestLCProjectPilotRecovery(t *testing.T) {
 		t.Fatalf("archived pilot eligible: %+v %v", pre, err)
 	}
 }
+
+// 同设备两个根共享物理库。未指定根的旧内存接口不得报告已清除持久登记。
+func TestLCProjectPilotRecoverySharedDevice(t *testing.T) {
+	f := lcNewWakeRouteFixture(t)
+	gen := lcControlToProject(t, f, lcCutoverTaskID)
+	if _, err := f.svc.ProjectPilotRegister(f.ctx, f.root, lcCutoverTaskID, gen, "operator", time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	p := f.svc.projectDialogActionPilot(f.root)
+	other := *p
+	other.RootID = "another"
+	other.ProjectID = "another-project"
+	other.TaskID = "another-task"
+	if err := registerPilot(f.ctx, f.e.store, &other); err != nil {
+		t.Fatal(err)
+	}
+	fresh := NewService(testRoots{root: f.e.root})
+	otherRoot := f.e.root
+	otherRoot.ID = other.RootID
+	fresh.stores = map[string]*TaskStore{f.root: f.e.store, other.RootID: {root: otherRoot, db: f.e.store.db, now: time.Now}}
+	a, b := fresh.projectDialogActionPilot(f.root), fresh.projectDialogActionPilot(other.RootID)
+	if a == nil || b == nil || *a != *p || *b != other {
+		t.Fatalf("after restart: %+v %+v", a, b)
+	}
+	if err := fresh.SetProjectDialogActionPilot(nil); !errors.Is(err, ErrProjectPilotControlPilotConflict) {
+		t.Fatalf("unscoped revoke claimed success: %v", err)
+	}
+	if _, err := fresh.ProjectPilotRevoke(f.ctx, f.root, lcCutoverTaskID, gen); err != nil {
+		t.Fatal(err)
+	}
+	if f.svc.ProjectPilotOccupied(f.root) || fresh.projectDialogActionPilot(other.RootID) != b {
+		t.Fatal("targeted revocation crossed roots or was not durable")
+	}
+}

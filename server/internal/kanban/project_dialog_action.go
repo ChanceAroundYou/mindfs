@@ -31,24 +31,47 @@ type ProjectDialogActionPilot struct {
 	BindingRevision   int64
 	CutoverGeneration int64
 	ExpiresAt         time.Time
+	injected          bool // 仅由 SetProjectDialogActionPilot 安装的进程内试点。
 }
 
-// SetProjectDialogActionPilot 显式登记或撤销（传 nil）单任务试点。
+// SetProjectDialogActionPilot 仅用于注入进程内试点。nil 只能撤回这些注入项。
+// 持久登记必须通过 ProjectPilotRevoke 指明项目、任务和代次。
 func (s *Service) SetProjectDialogActionPilot(pilot *ProjectDialogActionPilot) error {
 	if s == nil {
 		return errors.New("project dialog action: service unavailable")
 	}
 	if pilot == nil {
-		s.dialogPilots.Clear()
+		var injected, durable bool
+		s.dialogPilots.Range(func(_, value any) bool {
+			if value.(*ProjectDialogActionPilot).injected {
+				injected = true
+			} else {
+				durable = true
+			}
+			return true
+		})
+		if durable || !injected {
+			return fmt.Errorf("%w: use ProjectPilotRevoke for a durable registration", ErrProjectPilotControlPilotConflict)
+		}
+		s.dialogPilots.Range(func(key, value any) bool {
+			if value.(*ProjectDialogActionPilot).injected {
+				s.dialogPilots.CompareAndDelete(key, value)
+			}
+			return true
+		})
 		return nil
 	}
 	snapshot := *pilot
+	snapshot.injected = true
 	if strings.TrimSpace(snapshot.ActorID) == "" || strings.TrimSpace(snapshot.RootID) == "" ||
 		strings.TrimSpace(snapshot.ProjectID) == "" || strings.TrimSpace(snapshot.RootInstance) == "" ||
 		strings.TrimSpace(snapshot.TaskID) == "" || snapshot.BindingRevision < 1 ||
 		snapshot.CutoverGeneration < 1 {
 		return fmt.Errorf("%w: actor, root, project, instance, task, binding revision and cutover generation required",
 			ErrProjectDialogActionPilotInvalid)
+	}
+	if current := s.projectDialogActionPilot(snapshot.RootID); current != nil && !current.injected {
+		return ErrProjectPilotControlPilotConflict
 	}
 	s.dialogPilots.Store(snapshot.RootID, &snapshot)
 	return nil
@@ -57,6 +80,11 @@ func (s *Service) SetProjectDialogActionPilot(pilot *ProjectDialogActionPilot) e
 func (s *Service) projectDialogActionPilot(rootID string) *ProjectDialogActionPilot {
 	if s == nil {
 		return nil
+	}
+	if s.Roots == nil {
+		if v, ok := s.dialogPilots.Load(rootID); ok && v.(*ProjectDialogActionPilot).injected {
+			return v.(*ProjectDialogActionPilot)
+		}
 	}
 	store, err := s.taskStore(rootID)
 	if err != nil {
@@ -87,7 +115,10 @@ func (s *Service) projectDialogActionPilot(rootID string) *ProjectDialogActionPi
 	}
 	v, _ := s.dialogPilots.Load(rootID)
 	pilot, _ := v.(*ProjectDialogActionPilot)
-	return pilot
+	if pilot != nil && pilot.injected {
+		return pilot
+	}
+	return nil
 }
 
 func projectDialogMainBinding(turn *ProjectContextTurn) ProjectContext {
