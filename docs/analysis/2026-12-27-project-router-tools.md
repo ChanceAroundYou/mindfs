@@ -24,7 +24,7 @@
 | `router_read_file` | 有 | 读取授权 | 双端实调 | 文件范围，拒绝敏感路径和链接 |
 | `router_read_log`、`router_read_git_diff` | 有 | 读取授权 | 双端入参 | 既有日志尾部与单文件差异能力 |
 | `router_validate_runflow` | 无 | 读取授权 | 双端入参，Go 实调 | 预检内联图的结构与节点参数，不申请审批或启动执行 |
-| `project_create_task` | 无 | 原始工作台用户消息、空闲和审批账户 | Codex 实调，Claude 名称校验 | 建卡回执与 Worker 执行是不同证据，移交失败保留原卡 |
+| `project_create_task` | 无 | 原始工作台用户消息、有效绑定和审批账户 | Codex 实调，Claude 名称校验 | 建卡回执与 Worker 执行是不同证据，移交失败保留原卡 |
 | `router_start_runflow` | 有 | 当前接管登记与审批通道 | Go 原卡审批集成 | 原审批通过后再核对 Run，拒绝跨任务和旧回合 |
 | `router_read_node_session` | 有 | 有效接管、读取委托和会话读取端口 | Go 执行行校验 | 仅当前 Run 的执行行和已关联会话。查询文本、最近已完成工具类型与状态。无工具参数，不声称正在执行 |
 | `project_record_acceptance`、`project_request_repair`、`project_complete_task`、`project_archive_task` | 无同名 | 有效接管与审批通道 | Go 原卡审批集成，双端名称校验 | 各自核验任务阶段、Run、执行代次和证据。可绑定不代表本阶段可以执行 |
@@ -51,6 +51,10 @@
 | project_review | 复核模型、Git 提交、运行图和文件读取结果 | 审批后启动独立只读复核。提交漂移后必须重验 |
 | project_schedule_check | 明确时间、原因、Run 和接管代次 | 单次审批，到期前不领取，代次变化后旧检查失效 |
 | project_inspect | review、config、schedules、usage 视图 | 配置与请求分别记录，费用缺失返回空值 |
+
+用 `mindfs task runs <id>` 查看节点执行行。审批中、未确认启动、执行中与结果未知在工作台分别展示。队列消息号不能充当 Run 收据。
+
+工作流可在 agent 节点 `params.project_check_report` 登记相对路径。以 `project_inspect({"view":"check_report","task":"#296","run_id":"…","node_id":"…"})` 查看已批准原图对应、已完成且会话唯一的节点报告，并持久化观测记录。限 1 MiB 内的 JUnit XML，需核对已提交的 Git 版本。用相同参数改为 `check_status` 查快照是否已失效。报告内容属于外部输入，`reported_pass` 只描述 Worker 报告，不能代替独立复核。Git 项目中的原根交付和独立工作树都必须绑定通过复核的提交。
 
 旧入口的工具名只用于兼容查询。运行时留言转交原任务，Worker 事件作为背景事实入箱。未接管的历史任务继续保存队列，交回项目后按原消息对账。
 
