@@ -127,7 +127,6 @@ export function ComposerTopChips({
           ) : null}
           {hasBoundSession && currentSessionKey && mode !== "command" ? (
             <ContextSavingIndicator
-              showContext={!!boundSession?.projectNodeId}
               sessionKey={currentSessionKey}
               rootId={currentRootId || undefined}
               nodeId={rootNodeId}

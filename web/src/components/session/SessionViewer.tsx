@@ -384,8 +384,8 @@ function SessionViewerInner({
   const showTailRow = !(loading && !hasVisibleTimeline);
   // 运行中与空闲共用同一个右侧状态条实例，避免两条渲染路径各自改字段。
   const tailStatus = (
-    !externalHistory && <SessionViewerStatusBar
-      exchanges={composedExchanges}
+    (!externalHistory || externalHistory.status) && <SessionViewerStatusBar
+      exchanges={externalHistory?.status ? [{ ...externalHistory.status, role: "assistant" }] : composedExchanges}
       session={session}
       agents={agents}
       themeColor={themeColor}

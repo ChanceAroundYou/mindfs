@@ -57,12 +57,13 @@ func (p ProjectPlan) background() string {
 }
 
 type WorkspaceExchange struct {
-	ID       string    `json:"id"`
-	Body     string    `json:"body"`
-	State    string    `json:"state"`
-	Answer   string    `json:"answer,omitempty"`
-	At       time.Time `json:"at"`
-	Sequence int64     `json:"seq"`
+	AnsweredAt string    `json:"answered_at,omitempty"`
+	ID         string    `json:"id"`
+	Body       string    `json:"body"`
+	State      string    `json:"state"`
+	Answer     string    `json:"answer,omitempty"`
+	At         time.Time `json:"at"`
+	Sequence   int64     `json:"seq"`
 }
 
 // WorkspaceHistory reads user messages and verified answers in a single
@@ -114,7 +115,7 @@ func (s *Service) WorkspaceHistory(ctx context.Context, c ProjectContext, before
 				items = append(items, WorkspaceExchange{ID: msg.ID, Sequence: msg.Sequence, State: "unverified", At: msg.CreatedAt})
 				continue
 			}
-			items = append(items, WorkspaceExchange{ID: msg.ID, Sequence: msg.Sequence, Body: msg.Body, State: string(out.State), Answer: out.Body, At: msg.CreatedAt})
+			items = append(items, WorkspaceExchange{ID: msg.ID, Sequence: msg.Sequence, Body: msg.Body, State: string(out.State), Answer: out.Body, AnsweredAt: out.answeredAt, At: msg.CreatedAt})
 		}
 		return nil
 	})

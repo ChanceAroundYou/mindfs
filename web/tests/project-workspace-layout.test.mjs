@@ -47,7 +47,7 @@ test('project Agent uses the composer next to attachments, without a panel borde
   const viewer = read('../src/components/session/SessionViewer.tsx');
   expect(css.match(/\.pr-panel:not\(\[hidden\]\) \{[^}]*\}/)?.[0]).not.toMatch(/border|radius/);
   expect(controls).toMatch(/<AgentSelector[\s\S]*?projectAgent\.select[\s\S]*?attachmentInputRef\.current\?\.click/);
-  expect(viewer).toContain('!externalHistory && <SessionViewerStatusBar');
+  expect(viewer).toContain('(!externalHistory || externalHistory.status) && <SessionViewerStatusBar');
 });
 
 test('project composer shares global Ask and scopes usage to the project session', () => {
@@ -59,5 +59,7 @@ test('project composer shares global Ask and scopes usage to the project session
   expect(workspace).not.toMatch(/AskCard|SessionPendingApprovals/);
   expect(chips).toContain('<GlobalPendingAskCenter');
   expect(chips).toContain('boundSession?.projectNodeId || mappedNodeId');
-  expect(chips).toContain('showContext={!!boundSession?.projectNodeId}');
+  expect(chips).not.toContain('showContext=');
+  expect(workspace).toContain('status: view?.session_status');
+  expect(workspace).toContain('timestamp: msg.answered_at');
 });

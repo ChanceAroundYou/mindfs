@@ -42,7 +42,7 @@ type pilotCommand struct {
 func (h *HTTPHandler) handleTaskProjectPilot(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	c := h.AppContext.ProjectPilotControl
-	if c == nil || c.Snapshot == nil || lifecycleForwarded(r) || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+	if c == nil || c.Snapshot == nil || lifecycleForwarded(r) || !h.projectOriginAllowed(r) {
 		respondError(w, 403, errInvalidRequest("primary project account required"))
 		return
 	}

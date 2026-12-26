@@ -12,6 +12,12 @@ vi.mock("../src/services/net/base", () => ({
 vi.mock("../src/services/dialog", () => ({ confirmDialog: async () => false }));
 
 describe("project workspace", () => {
+  it.each(["project_origin", "project_account", "project_binding"])("preserves the workspace denial reason %s", async (code) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json({code}, {status: 403})));
+    try {
+      await expect(fetchWorkspace("x", "local")).rejects.toMatchObject({ reason: code });
+    } finally { vi.unstubAllGlobals(); }
+  });
   it("never routes a remote project with the same root to this controller", async () => {
     await expect(fetchWorkspace("x", "other")).rejects.toThrow();
     await expect(fetchWorkspace("x", "")).rejects.toThrow();

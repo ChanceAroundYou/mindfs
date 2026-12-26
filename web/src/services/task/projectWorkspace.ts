@@ -12,12 +12,14 @@ export function requireProjectNode(node?: string): string {
   return node;
 }
 
-export type Exchange = { id: string; seq: number; body: string; answer?: string; state: string; at?: string };
+export type Exchange = { id: string; seq: number; body: string; answer?: string; state: string; at?: string; answered_at?: string };
 export type Plan = { goal: string; stage: string; roadmap: string };
 export type Workspace = Plan & {
   root_id: string;
   project_id?: string;
   session_key?: string;
+  session_status?: Pick<import("../../shared/sessionStatus").SessionStatusExchange,
+    "agent" | "model" | "effort" | "fast_service" | "context_window" | "token_usage">;
   version: number;
   token: string;
   enabled: boolean;
@@ -45,8 +47,20 @@ function endpoint(root: string, node: string, before?: number) {
   return appURL("/api/project-workspace", query, requireProjectNode(node));
 }
 
+export class WorkspaceAccessError extends Error {
+  constructor(readonly reason: "project_origin" | "project_account" | "project_binding") {
+    super(reason);
+  }
+}
+
 export async function fetchWorkspace(root: string, node: string, before?: number): Promise<Workspace> {
   const response = await protectedFetch(endpoint(root, node, before), { cache: "no-store", redirect: "error" });
+  if (response.status === 403) {
+    const code = (await response.json().catch(() => null))?.code;
+    if (code === "project_origin" || code === "project_account" || code === "project_binding") {
+      throw new WorkspaceAccessError(code);
+    }
+  }
   if (!response.ok) throw new Error("workspace unavailable");
   const view = (await response.json()) as Workspace;
   if (view.root_id !== root || !view.token || (view.enabled && (!view.project_id || !Array.isArray(view.messages)))) {

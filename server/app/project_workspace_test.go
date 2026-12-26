@@ -10,8 +10,10 @@ import (
 	"time"
 
 	"mindfs/server/internal/agent"
+	"mindfs/server/internal/agent/types"
 	"mindfs/server/internal/kanban"
 	"mindfs/server/internal/nodeinfo"
+	"mindfs/server/internal/session"
 )
 
 func TestProjectWorkspace(t *testing.T) {
@@ -37,11 +39,16 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 	handler := mgr.NewHTTPHandler(ws, "test")
 	wireApprovalLedger(ws, handler)
 	h := handler.Routes()
+	origin := ""
 	request := func(method, path string, data map[string]any, code int) map[string]any {
 		t.Helper()
 		raw, _ := json.Marshal(data)
 		r := httptest.NewRequest(method, path, strings.NewReader(string(raw)))
 		r.Header.Set("Content-Type", "application/json")
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+			r.Header.Set("Sec-Fetch-Site", "cross-site")
+		}
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, r)
 		if rec.Code != code {
@@ -56,6 +63,11 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 		return out
 	}
 	path := "/api/project-workspace?root_id=" + root.ID
+	origin = "https://unknown.invalid"
+	request("GET", path, nil, 403)
+	origin = "https://localhost.invalid"
+	request("GET", path, nil, 403)
+	origin = "https://localhost"
 	get := func() map[string]any { return request("GET", path, nil, 200) }
 	post := func(action string, v map[string]any, body map[string]any, code int) {
 		t.Helper()
@@ -106,6 +118,9 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 		current := get()
 		rows := current["messages"].([]any)
 		if len(rows) == 1 && rows[0].(map[string]any)["answer"] == "reply:project-main" {
+			if rows[0].(map[string]any)["answered_at"] == nil {
+				t.Fatal("missing answer time")
+			}
 			break
 		}
 		if time.Now().After(deadline) {
@@ -119,6 +134,27 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 	}
 	if ready["session_key"] != main.SessionKey || main.SessionKey == "" {
 		t.Fatal("usage must refer to the bound main session")
+	}
+	manager, err := ws.GetSessionManager(root.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, err := manager.Create(ctx, session.CreateInput{Key: main.SessionKey, Agent: "codex", Model: "test-model", Type: session.TypeRouter})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cached := 99
+	usage := session.WithExchangeTokenUsage(ctx, &types.TokenUsage{InputTokens: 100, CacheReadTokens: &cached})
+	if err = manager.AddExchangeForAgent(usage, sess, "agent", "internal-only", "codex", "", "medium", "on"); err != nil {
+		t.Fatal(err)
+	}
+	if err = manager.UpdateLastContextWindow(ctx, sess, types.ContextWindow{TotalTokens: 184400, ModelContextWindow: 258400}); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := get()
+	status := snapshot["session_status"].(map[string]any)
+	if status["agent"] != "codex" || status["model"] != "test-model" || status["fast_service"] != "on" || status["effort"] != "medium" || status["context_window"].(map[string]any)["totalTokens"] != float64(184400) || status["token_usage"].(map[string]any)["cacheReadTokens"] != float64(99) || strings.Contains(fmt.Sprint(snapshot), "internal-only") {
+		t.Fatal("bad project status", status)
 	}
 	messages, err := ws.Kanban.ProjectDialogMessages(ctx, root.ID, main.ProjectID, main.ContextKey)
 	if err != nil || len(messages) != 1 {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // Project Router 2b（G-WTQ）：按消息 ID 只读回原回合的答复结果。
@@ -29,10 +30,11 @@ var (
 // ProjectDialogResult 是一条项目对话消息的只读结果。Body 只在 processed 且
 // 证据全部对上时非空；出错时 Body/ReplyID 恒空。
 type ProjectDialogResult struct {
-	MessageID string            `json:"message_id"`
-	State     ProjectInboxState `json:"state,omitempty"`
-	ReplyID   string            `json:"reply_id,omitempty"`
-	Body      string            `json:"body,omitempty"`
+	answeredAt string
+	MessageID  string            `json:"message_id"`
+	State      ProjectInboxState `json:"state,omitempty"`
+	ReplyID    string            `json:"reply_id,omitempty"`
+	Body       string            `json:"body,omitempty"`
 }
 
 func (s *Service) ProjectDialogResult(ctx context.Context, binding ProjectContext, messageID string) (ProjectDialogResult, error) {
@@ -147,5 +149,8 @@ func (s *Service) loadProjectDialogResult(ctx context.Context, tx *sql.Tx, targe
 	}
 	out.ReplyID = reply.ReplyID
 	out.Body = reply.Body
+	if !r.ProcessedAt.IsZero() {
+		out.answeredAt = r.ProcessedAt.UTC().Format(time.RFC3339Nano)
+	}
 	return nil
 }

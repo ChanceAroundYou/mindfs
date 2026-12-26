@@ -3,6 +3,7 @@ import { loadMobileEnterKeySends } from "../../app/appStorage";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   fetchWorkspace,
+  WorkspaceAccessError,
   updateWorkspace,
   type Workspace,
   type WorkspaceAction,
@@ -31,6 +32,7 @@ export function useProjectWorkspace(root: string, node: string, open: boolean) {
   const [history, setHistory] = useState<Exchange[]>([]);
   const [more, setMore] = useState(false);
   const [error, setError] = useState<"load" | "write" | null>(null);
+  const [denied, setDenied] = useState<WorkspaceAccessError["reason"]>();
   const [busy, setBusy] = useState(false);
   const [width, setWidth] = useState(40);
   const sequence = useRef(0);
@@ -43,17 +45,20 @@ export function useProjectWorkspace(root: string, node: string, open: boolean) {
       try {
         const next = await fetchWorkspace(root, node, before);
         if (seq !== sequence.current) return;
+        setDenied(undefined);
         const changed = next.project_id !== project.current;
         if (changed) {
           if (project.current) attempt.current = { text: "", id: "" };
           project.current = next.project_id;
         }
-        setView(next);
+        setView(old => before && !changed ? { ...next, session_status: old?.session_status } : next);
         setHistory((items) => mergeExchanges(changed ? [] : items, next.messages ?? []));
         if (changed || before) setMore(next.messages?.length === 30);
         setError((e) => (e === "load" ? null : e));
-      } catch {
-        if (seq === sequence.current) setError("load");
+      } catch (cause) {
+        if (seq !== sequence.current) return;
+        setDenied(cause instanceof WorkspaceAccessError ? cause.reason : undefined);
+        setError("load");
       }
     },
     [root, node],
@@ -115,6 +120,7 @@ export function useProjectWorkspace(root: string, node: string, open: boolean) {
     setWidth,
     pending,
     error,
+    denied,
     busy,
     refresh,
     apply,

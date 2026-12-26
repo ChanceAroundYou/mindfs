@@ -29,6 +29,7 @@ type ProjectWorkspace struct {
 	Busy         bool                       `json:"occupied"`
 	Pilot        string                     `json:"pilot_task,omitempty"`
 	State        string                     `json:"state"`
+	Status       *projectSessionStatus      `json:"session_status,omitempty"`
 	SessionKey   string                     `json:"session_key,omitempty"`
 	Model        string                     `json:"model"`
 	Messages     []kanban.WorkspaceExchange `json:"messages"`
@@ -49,8 +50,12 @@ type workspaceInput struct {
 func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	c := h.AppContext.ProjectPilotControl
-	if c == nil || c.Workspace == nil || lifecycleForwarded(r) || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
-		respondError(w, 403, errInvalidRequest("primary project account required"))
+	if !h.projectOriginAllowed(r) {
+		respondJSON(w, 403, map[string]string{"code": "project_origin", "error": "project origin not allowed"})
+		return
+	}
+	if c == nil || c.Workspace == nil || lifecycleForwarded(r) {
+		respondJSON(w, 403, map[string]string{"code": "project_account", "error": "primary project account required"})
 		return
 	}
 	q, err := url.ParseQuery(r.URL.RawQuery)
@@ -74,7 +79,7 @@ func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Requ
 	}
 	v, err := c.Workspace(ctx, root)
 	if err != nil {
-		respondError(w, 403, errInvalidRequest("project unavailable"))
+		respondJSON(w, 403, map[string]string{"code": "project_binding", "error": "project unavailable"})
 		return
 	}
 	svc := h.AppContext.Kanban
@@ -89,6 +94,9 @@ func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Requ
 					respondError(w, 400, errInvalidRequest("invalid cursor"))
 					return
 				}
+			}
+			if before == 0 {
+				v.Status = h.AppContext.projectSessionStatus(ctx, v.Main)
 			}
 			v.Messages, err = svc.WorkspaceHistory(ctx, v.Main, before)
 			if err != nil {
@@ -165,7 +173,7 @@ func (h *HTTPHandler) createWorkspaceTask(w http.ResponseWriter, r *http.Request
 	if c == nil || c.Workspace == nil || lifecycleForwarded(r) || in.StartImmediately != nil && !*in.StartImmediately || in.WorkflowChoice != "" && in.WorkflowChoice != kanban.CommentWorkflowChoiceEmpty || in.WorkflowVersionID != "" || strings.TrimSpace(in.Input) == "" {
 		return false
 	}
-	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+	if !h.projectOriginAllowed(r) {
 		respondError(w, 403, errInvalidRequest("primary project account required"))
 		return true
 	}

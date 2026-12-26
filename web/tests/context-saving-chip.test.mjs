@@ -69,13 +69,12 @@ test("数据面必须带节点与 root，不能静默打激活节点", () => {
   assert.match(chips, /<ContextSavingIndicator[\s\S]*?rootId=\{currentRootId \|\| undefined\}[\s\S]*?nodeId=\{rootNodeId\}/);
 });
 
-test("普通会话沿用折叠和超长提示，项目会话有实际用量时也显示上下文", () => {
+test("只在有节省、折叠过、或超长会话需要提示时才显示胶囊", () => {
   assert.match(hook, /const savedBytes = contextSavingBytes\(saving\);/);
   assert.match(hook, /const hygiene = saving\?\.hygiene \?\? null;/);
   assert.match(hook, /const hygieneBand = hygiene\?\.state === "notice" \|\| hygiene\?\.state === "hint";/);
   assert.match(hook, /const visible = savedBytes > 0 \|\| !!saving\?\.requests \|\| hygieneBand;/);
-  assert.ok(indicator.includes("const showContext = props.showContext && (hygiene?.context_tokens ?? 0) > 0;"));
-  assert.ok(indicator.includes("if (!visible && !showContext) return null;"));
+  assert.match(indicator, /if \(!visible\) return null;/);
 });
 
 test("胶囊只挂在已绑定会话上，命令模式不显示", () => {

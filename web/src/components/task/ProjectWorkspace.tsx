@@ -52,7 +52,7 @@ function NodeWorkspace({ root, node, name, mobile, children }: WorkspaceProps) {
     // Reserve a stable sequence for a reply even when it arrives after the next question.
     const user = { seq: msg.seq * 2, role: "user", content: msg.body, timestamp: msg.at };
     return msg.answer
-      ? [user, { seq: user.seq + 1, role: "assistant", content: msg.answer }]
+      ? [user, { seq: user.seq + 1, role: "assistant", content: msg.answer, timestamp: msg.answered_at }]
       : [user];
   }), [w.history]);
   const session = { key, name, agent, model: model.join(" "), _nodeId: node, exchanges, pending: w.pending };
@@ -107,7 +107,7 @@ function NodeWorkspace({ root, node, name, mobile, children }: WorkspaceProps) {
               {unverified && <p role="alert">{t("pr.msg.unverified")}</p>}
               {view?.link_conflict && <p role="alert">{t("pr.linkConflict")}</p>}
               {w.error && <p role="alert">
-                {t(w.error === "write" ? "pr.failed" : "pr.loadError")}
+                {t(w.error === "write" ? "pr.failed" : w.denied ? `pr.${w.denied}` : "pr.loadError")}
                 {w.error === "load" && <button onClick={() => void w.refresh()}>{t("common.retry")}</button>}
               </p>}
             </div>
@@ -117,7 +117,9 @@ function NodeWorkspace({ root, node, name, mobile, children }: WorkspaceProps) {
             rootId={root}
             session={session}
             loading={!view && !w.error}
+            agents={options}
             externalHistory={{
+              status: view?.session_status,
               before: w.more ? (
                 <button className="pr-older" disabled={w.busy} onClick={() => void w.refresh(w.history[0]?.seq)}>
                   {t("pr.older")}

@@ -26,8 +26,7 @@ export function ContextSavingIndicator(props: ContextSavingIndicatorProps) {
   const { t } = useI18n();
   const { saving, open, loading, error, savedBytes, hygiene, visible, compacting: compactBusy, setOpen, handleOpen, compact } = useContextSaving(props);
 
-  const showContext = props.showContext && (hygiene?.context_tokens ?? 0) > 0;
-  if (!visible && !showContext) return null;
+  if (!visible) return null;
 
   // An empty Go ledger still serializes a zero-valued latest object.
   const hasSaving = savedBytes > 0 || !!saving?.requests;
@@ -135,7 +134,7 @@ export function ContextSavingIndicator(props: ContextSavingIndicatorProps) {
   const chipLabel = hasSaving
     ? t("contextSaving.badge", { saved: savedLabel })
     : t("contextSaving.badgeContext", { tokens: hygieneTokens });
-  const chipTitle = showContext && !hasSaving ? chipLabel : hasSaving
+  const chipTitle = hasSaving
     ? t("contextSaving.badgeTitle", { saved: savedText })
     : hygiene?.state === "hint"
       ? t("contextSaving.hygieneHintTitle", {
@@ -241,14 +240,6 @@ export function ContextSavingIndicator(props: ContextSavingIndicatorProps) {
 
   return (
     <>
-      {showContext && hasSaving && (
-        <button type="button" onClick={handleOpen} data-testid="project-context-chip"
-          style={{ height: 20, padding: "0 8px", borderRadius: 999, border: "1px solid var(--border-color)",
-            background: "var(--mobile-overlay-bg)", color: "var(--text-secondary)", whiteSpace: "nowrap",
-            fontSize: COMPOSER_CHIP_FONT_SIZE, fontWeight: 700, cursor: "pointer" }}>
-          {t("contextSaving.badgeContext", { tokens: hygieneTokens })}
-        </button>
-      )}
       <button
         type="button"
         onClick={handleOpen}
