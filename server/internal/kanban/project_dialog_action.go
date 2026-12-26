@@ -339,7 +339,7 @@ func (t *ProjectContextTurn) HasPilotApprovalChannel() bool {
 		s.ApprovalUser() != "" && s.ApprovalUser() == t.dialogPilot.ActorID
 }
 
-func prepareTurnAction(in *ProjectContextRunInput, turn *ProjectContextTurn, agent string) error {
+func prepareTurnAction(ctx context.Context, in *ProjectContextRunInput, turn *ProjectContextTurn, agent string) error {
 	if in.ProjectAction == nil {
 		return nil
 	}
@@ -350,6 +350,11 @@ func prepareTurnAction(in *ProjectContextRunInput, turn *ProjectContextTurn, age
 		if !turn.HasPilotApprovalChannel() {
 			turn.dialogPilot = nil
 			return nil
+		}
+	}
+	if turn.HasPilotApprovalChannel() && in.dialog != nil {
+		if hint := projectCloseoutHint(ctx, turn.holder.taskStore(), turn.dialogPilot.TaskID); hint != "" {
+			in.Prompt += "\n" + hint + "\n验收、返修、完成和归档逐项申请。approval_requested 只代表申请已登记。等原卡执行后再提议下一步，返修使用当前 Run 的 node_run_id。"
 		}
 	}
 	return attachProjectActionTool(in, turn)
