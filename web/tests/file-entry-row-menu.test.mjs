@@ -69,3 +69,28 @@ test("file operation menu label exists in both locales", async () => {
 });
 
 console.log("file-entry-row-menu.test.mjs: OK");
+
+test("file browser aligns header actions with row actions, including mobile sidebar space", async () => {
+  const { createElement: el } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { I18nProvider } = await import("../src/i18n/index");
+  const { DefaultListView } = await import("../src/components/file/DefaultListView");
+  const { MobileSidebarToggleContext } = await import("../src/layout/ViewHeader");
+  for (const isMobile of [false, true]) {
+    const html = renderToStaticMarkup(el(I18nProvider, null,
+      el(MobileSidebarToggleContext.Provider, { value: { isMobile } },
+        el(DefaultListView, {
+          currentViewMode: "file-browser", root: "r", sortMode: "mtime-desc",
+          sortControlValue: "mtime-desc", entries: [{ path: "web", name: "web", is_dir: true }],
+        }))));
+    const [header, list] = html.split("</header>");
+    assert.equal((html.match(/aria-haspopup="menu"/g) || []).length, 2);
+    const right = Number(header.match(/<header[^>]*padding:0 (\d+)px/)?.[1]);
+    const toggle = isMobile ? Number(header.match(/<button[^>]*width:(\d+)px/)?.[1]) : 0;
+    const outer = Number(list.match(/padding:24px (\d+)px/)?.[1]);
+    const inner = Number(list.match(/padding:6px (\d+)px/)?.[1]);
+    const border = Number(list.match(/border:(\d+)px solid transparent/)?.[1]);
+    assert.equal(right + toggle, outer + inner + border);
+    assert.match(header, /gap:8px/);
+  }
+});

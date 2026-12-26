@@ -1,6 +1,6 @@
 import { FileNameEditor } from "./FileNameEditor";
 import React from "react";
-import { ViewHeader } from "../../layout/ViewHeader";
+import { MobileSidebarToggleContext, ViewHeader } from "../../layout/ViewHeader";
 import { FileOperationItems, MoreMenuButton, moreMenuPopoverStyle, menuOverlayStyle, MoveFilePopover } from "./FileOperations";
 import { DefaultListViewMenu } from "./DefaultListViewMenu";
 import { FileEntryRow } from "./FileEntryRow";
@@ -134,6 +134,9 @@ export function DefaultListView({
   const isRootView = !!root && (!path || path === root || path === ".");
   const showTaskKanban = currentViewMode === "task-kanban";
   const showFileBrowser = currentViewMode === "file-browser";
+  // 桌面沿用列表外边距和行内留白，手机顶栏右侧另有 28px 侧栏开关和 2px 留白。
+  const fileMenuInset = React.useContext(MobileSidebarToggleContext)?.isMobile ? 30 : 27;
+  const rowInset = 10 + 1; // FileEntryRow 的水平内边距和边框
   // 看板/工作台的内边距跟着设备走：移动端底部贴着输入区，再留 24px 会多出一道
   // 永远用不上的空带；顶部反而要加大（8px → 16px）才和左右侧的 16px 对齐。
   const { isMobile } = useResponsive();
@@ -208,13 +211,14 @@ export function DefaultListView({
     <div
       style={{
         flex: 1,
+        minWidth: 0,
         minHeight: 0,
         display: "flex",
         flexDirection: "column",
         background: "transparent",
       }}
     >
-      <ViewHeader padding="0 3px 0 16px" style={{ zIndex: 10 }}>
+      <ViewHeader padding={showFileBrowser ? `0 ${fileMenuInset}px 0 16px` : "0 3px 0 16px"} style={{ zIndex: 10 }}>
         <div
           style={{
             display: "flex",
@@ -269,7 +273,7 @@ export function DefaultListView({
           style={{
             display: editingRoot || renamePath ? "none" : "flex",
             alignItems: "center",
-            gap: "10px",
+            gap: showFileBrowser ? "8px" : "10px",
             flexShrink: 0,
           }}
         >
@@ -351,7 +355,7 @@ export function DefaultListView({
           <div style={{ padding: isMobile ? "6px 8px 0" : "6px 8px", height: "100%", display: "flex", flexDirection: "column" }}>{topContent}</div>
         ) : null}
         {showFileBrowser ? (
-          <div style={{ padding: "24px 16px" }}>
+          <div style={{ padding: `24px ${fileMenuInset - rowInset}px 24px 16px` }}>
             {errorMessage ? (
               <div
                 style={{
