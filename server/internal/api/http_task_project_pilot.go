@@ -46,7 +46,7 @@ func (h *HTTPHandler) handleTaskProjectPilotPreflight(w http.ResponseWriter, r *
 		respondError(w, http.StatusInternalServerError, errInvalidRequest("preflight unavailable"))
 		return
 	}
-	respondJSON(w, http.StatusOK, map[string]any{
+	out := map[string]any{
 		"root_id":                       result.RootID,
 		"task_id":                       result.TaskID,
 		"binding_state":                 result.BindingState,
@@ -60,7 +60,18 @@ func (h *HTTPHandler) handleTaskProjectPilotPreflight(w http.ResponseWriter, r *
 		"explicit_pilot":                result.ExplicitPilot,
 		"eligible":                      result.Pilot.Eligible,
 		"action_authorization_required": result.ActionAuthorizationRequired,
-	})
+	}
+	if c := h.AppContext.ProjectPilotControl; c != nil && !lifecycleForwarded(r) && result.MainSameGeneration {
+		if view, err := c.Snapshot(r.Context(), result); err == nil && view.Token != "" {
+			out["controls_enabled"] = true
+			out["binding_token"] = view.Token
+			out["adapter_ready"] = view.AdapterReady
+			out["read_mandate_active"] = view.Active
+			out["read_mandate_generation"] = view.Generation
+			out["pilot_registered"] = result.ExplicitPilot
+		}
+	}
+	respondJSON(w, http.StatusOK, out)
 }
 
 // AppContext.GetRoot 会清理已消失目录的登记，预检只读核对。

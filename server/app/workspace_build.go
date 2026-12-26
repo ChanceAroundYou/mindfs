@@ -242,7 +242,11 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 	}
 	if (m.shared.projectMap != nil || m.shared.projectOwnerIndex != nil) &&
 		workspaceBuildTestSeam.readGrant == nil {
-		services.Kanban.SetProjectDialogReadGrantSource(newProjectDialogReadGrantSource(m, services.Kanban))
+		src := newProjectDialogReadGrantSource(m, services.Kanban)
+		services.Kanban.SetProjectDialogReadGrantSource(src)
+		if primary && m.Role().IsController() {
+			services.ProjectPilotControl = m.pilotControl(services, src.(*projectDialogReadGrantSource))
+		}
 	}
 	services.Kanban.SetRouterBroadcaster(api.NewTaskRouterDecisionBroadcaster(services))
 	services.WireFinishTeardown(services.Kanban)

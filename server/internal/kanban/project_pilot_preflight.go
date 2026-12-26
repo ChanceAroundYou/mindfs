@@ -43,6 +43,7 @@ type ProjectPilotPreflight struct {
 	MainReason         string
 	// ExplicitPilot 表示服务端是否配置了显式试点；Pilot 是该主对话下的
 	// 只读资格判定，Reason 为空即当前可查且合格。
+	PilotRevision int64 `json:"-"`
 	ExplicitPilot bool
 	Pilot         ProjectDialogActionPilotStatus
 	// ActionAuthorizationRequired 恒为 true：工具可见不证明动作获授权，
@@ -68,6 +69,9 @@ func (s *Service) ProjectPilotPreflight(ctx context.Context, rootID, taskID stri
 		ActionAuthorizationRequired: true,
 	}
 	pilot := s.projectDialogActionPilot()
+	if pilot != nil {
+		out.PilotRevision = pilot.ExpiresAt.UnixNano()
+	}
 	out.ExplicitPilot = pilot != nil && pilot.TaskID == out.TaskID && pilot.RootID == out.RootID
 	out.Pilot.Reason = "no explicit pilot"
 	state, err := store.ProjectCutover().ResolveTask(ctx, out.RootID, out.TaskID)

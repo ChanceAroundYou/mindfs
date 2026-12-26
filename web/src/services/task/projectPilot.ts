@@ -42,7 +42,7 @@ export function getProjectPilotActions(p: TaskProjectPilotPreflight): ProjectPil
   else if (p.adapter_ready) actions.push("issue_read");
   if (p.pilot_registered) actions.push("revoke");
   if (p.phase === "active" && !p.frozen) {
-    actions.push("freeze");
+    if (p.owner === "project" || (p.adapter_ready && p.read_mandate_active)) actions.push("freeze");
     if (p.owner === "project") {
       if (!p.pilot_registered && p.adapter_ready && p.read_mandate_active) actions.push("register");
     }

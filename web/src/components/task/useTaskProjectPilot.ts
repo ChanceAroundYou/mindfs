@@ -32,20 +32,24 @@ export function useTaskProjectPilot(rootId: string, taskId: string, nodeId: stri
     inFlight.current = true;
     setBusy(true);
     try {
+      const current = sequence.current;
+      const scope = action === "issue_read" || action === "revoke_read" ? "task.pilotConfirmRead" : "task.pilotConfirm";
       const confirmed = await confirmDialog({
-        message: t("task.pilotConfirm", { action: t(`task.pilotAction.${action}`) }),
+        message: t(scope, { action: t(`task.pilotAction.${action}`) }),
         danger: true,
       });
-      if (!confirmed) return;
+      if (!confirmed || current !== sequence.current) return;
       setError("");
       try {
         await submitTaskProjectPilot({ rootId, taskId, nodeId }, snapshot, action);
       } catch {
-        setError(t("task.pilotActionFailed"));
+        if (current === sequence.current) setError(t("task.pilotActionFailed"));
       } finally {
         // Never retry a write; after either outcome discard stale controls until refreshed.
-        setSnapshot(null);
-        try { await refresh(); } catch { setError(t("task.pilotRefreshFailed")); }
+        if (current === sequence.current) {
+          setSnapshot(null);
+          try { await refresh(); } catch { if (sequence.current === current + 1) setError(t("task.pilotRefreshFailed")); }
+        }
       }
     } finally {
       inFlight.current = false;

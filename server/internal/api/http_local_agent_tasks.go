@@ -21,7 +21,7 @@ func (h *HTTPHandler) handleLocalAgentTasks(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	suffix := localAgentTaskSuffix(r)
-	if parts := strings.Split(strings.Trim(suffix, "/"), "/"); len(parts) == 2 && (parts[1] == "pause" || parts[1] == "resume") {
+	if parts := strings.Split(strings.Trim(suffix, "/"), "/"); len(parts) == 2 && (parts[1] == "pause" || parts[1] == "resume" || parts[1] == "project-pilot") {
 		http.NotFound(w, r)
 		return
 	}

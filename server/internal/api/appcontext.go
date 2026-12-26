@@ -42,9 +42,10 @@ type AppContext struct {
 	// 置顶必须按账户分开：你的置顶不该出现在别人的会话栏里。项目置顶原本住在
 	// 共享偏好里，那正是它跨账户泄漏的原因。
 	// 权威只在主节点 —— 运行节点上这份是空的，控制面端点一律 403。
-	Pins      *pins.Store
-	Scheduled *scheduled.Service
-	Kanban    *kanban.Service
+	Pins                *pins.Store
+	Scheduled           *scheduled.Service
+	Kanban              *kanban.Service
+	ProjectPilotControl *PilotControl
 
 	// WorkflowRelay 只有 worker 非空：把本地草稿的发布/删除送到主控。
 	// nil = 没有 relay 配置，发布按失败处理（绝不回退到直接写控制面库）。

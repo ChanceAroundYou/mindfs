@@ -24,7 +24,7 @@ describe("local task project pilot", () => {
     expect(getProjectPilotActions({ ...ready, controls_enabled: false })).toEqual([]);
     expect(getProjectPilotActions({ ...ready, binding_token: undefined })).toEqual([]);
     expect(getProjectPilotActions({ ...ready, read_mandate_generation: undefined })).toEqual([]);
-    expect(getProjectPilotActions(ready)).toEqual(["issue_read", "freeze"]);
+    expect(getProjectPilotActions(ready)).toEqual(["issue_read"]);
   });
 
   it("gates changes by readiness, owner, freeze and unresolved claims", () => {
@@ -41,7 +41,7 @@ describe("local task project pilot", () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(new Response(null, { status: 204 }));
     vi.stubGlobal("fetch", fetchMock);
     try {
-      await submitTaskProjectPilot(target, ready, "freeze");
+      await submitTaskProjectPilot(target, { ...ready, read_mandate_active: true }, "freeze");
       expect(fetchMock).toHaveBeenCalledOnce();
       const [url, request] = fetchMock.mock.calls[0];
       expect(url).toBe("/api/tasks/task%2F1/project-pilot?root_id=root+%261");
@@ -50,9 +50,9 @@ describe("local task project pilot", () => {
       expect(JSON.parse(request.body)).toEqual({
         action: "freeze", generation: 2, read_mandate_generation: 4, binding_token: "binding-token",
       });
-      await expect(submitTaskProjectPilot({ ...target, nodeId: "foreign" }, ready, "freeze")).rejects.toThrow();
+      await expect(submitTaskProjectPilot({ ...target, nodeId: "foreign" }, { ...ready, read_mandate_active: true }, "freeze")).rejects.toThrow();
       await expect(fetchTaskProjectPilot({ ...target, nodeId: "foreign" })).rejects.toThrow();
-      await expect(submitTaskProjectPilot({ ...target, taskId: "other" }, ready, "freeze")).rejects.toThrow();
+      await expect(submitTaskProjectPilot({ ...target, taskId: "other" }, { ...ready, read_mandate_active: true }, "freeze")).rejects.toThrow();
       expect(fetchMock).toHaveBeenCalledOnce();
     } finally {
       vi.unstubAllGlobals();
@@ -64,7 +64,7 @@ it("reports a failed write without retrying it", async () => {
   const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 409 }));
   vi.stubGlobal("fetch", fetchMock);
   try {
-    await expect(submitTaskProjectPilot(target, ready, "freeze")).rejects.toThrow("HTTP 409");
+    await expect(submitTaskProjectPilot(target, { ...ready, read_mandate_active: true }, "freeze")).rejects.toThrow("HTTP 409");
     expect(fetchMock).toHaveBeenCalledOnce();
   } finally {
     vi.unstubAllGlobals();

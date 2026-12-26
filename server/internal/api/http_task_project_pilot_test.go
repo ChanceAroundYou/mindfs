@@ -145,3 +145,11 @@ func TestTaskProjectPilotPreflight(t *testing.T) {
 	want["eligible"] = false
 	check(target, want)
 }
+
+func TestPilotMutationRequiresControllerPort(t *testing.T) {
+	h := (&HTTPHandler{AppContext: &AppContext{}}).Routes()
+	rec := doReq(t, h, "POST", "/api/tasks/t1/project-pilot?root_id=a", "{}")
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("missing control port returned %d", rec.Code)
+	}
+}
