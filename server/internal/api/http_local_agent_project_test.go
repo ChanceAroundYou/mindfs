@@ -79,3 +79,11 @@ func TestLocalProjectRenewRead(t *testing.T) {
 		t.Fatalf("issued %d times", count)
 	}
 }
+
+func TestLocalTaskRunsUsesRootID(t *testing.T) {
+	f := newGovernanceFixture(t)
+	rec := f.do(t, "GET", "/local/api/agent/tasks/"+f.taskID+"/runflow/nodes?root=root", f.chatTok, "")
+	if rec.Code != 404 || strings.Contains(rec.Body.String(), "root_id required") {
+		t.Fatalf("run lookup: %d %s", rec.Code, rec.Body)
+	}
+}

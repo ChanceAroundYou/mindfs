@@ -482,3 +482,14 @@ func TestAgentCLIEntryDispatchesKanbanVerbs(t *testing.T) {
 		srv.Close()
 	}
 }
+
+func TestCLITaskRunsShowsExecutionEvidence(t *testing.T) {
+	var hits []kanbanHit
+	h := recordKanbanHits(&hits, http.StatusOK, `{"runs":[{"status":"running","runflow_nodes":[{"graph_node_id":"research","agent":"codex","model":"model-a","status":"running"}]}]}`)
+	client := newSessionTestClient(t, h, "")
+	var stdout, stderr strings.Builder
+	code := agentCLITask([]string{"runs", "task_1", "--root", "mindfs"}, client, &stdout, &stderr)
+	if code != exitOK || len(hits) != 1 || hits[0].path != "/local/api/agent/tasks/task_1/runflow/nodes" || !strings.Contains(stdout.String(), "research") || !strings.Contains(stdout.String(), "model-a") {
+		t.Fatalf("code=%d hits=%v stdout=%q stderr=%q", code, hits, stdout.String(), stderr.String())
+	}
+}

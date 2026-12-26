@@ -30,6 +30,8 @@ export type TaskInspectEntriesProps = {
   /** 任务状态：直连节点行沿用任务级状态。 */
   agents?: import("../../shared/agentTypes").AgentStatus[];
   taskStatus?: string;
+  task?: import("../../shared/taskTypes").KanbanTask;
+  projectManaged?: boolean;
   onOpenSession: (sessionKey: string) => void;
 };
 
@@ -44,6 +46,8 @@ export function TaskInspectEntries({
   fallbackSessionKey,
   agents,
   taskStatus,
+  task,
+  projectManaged,
   onOpenSession,
 }: TaskInspectEntriesProps) {
   const { t } = useI18n();
@@ -84,6 +88,8 @@ export function TaskInspectEntries({
         open={openSection === "run"}
         fallbackSessionKey={fallbackSessionKey}
         taskStatus={taskStatus}
+        task={task}
+        projectManaged={projectManaged}
         onOpenSession={onOpenSession}
       />
       <SupervisionEntry

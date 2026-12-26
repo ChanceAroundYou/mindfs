@@ -4,10 +4,12 @@ import { useI18n } from "../../i18n/index";
 import { SessionTypeIcon } from "../common/SessionTypeIcon";
 import { RunGroupView } from "./RunGroupView";
 import { RunTimeline } from "./RunTimeline";
+import { ProjectExecutionStatus } from "./ProjectExecutionStatus";
 import { isRunGroupExpanded, runHistoryGroups } from "./runTimelineModel";
 import { NodeSettingsContext } from "./NodeSettings";
 import { fetchSessionTail, fetchRunPreviews, updateNodeSettings, applyRunViewNodeSessionOperation, useRunViewEntry } from "./useRunViewEntry";
 import { useWorkflowRunEditorLauncher } from "./WorkflowRunEditorContext";
+import type { KanbanTask } from "../../shared/taskTypes";
 import type { WorkflowNodeSessionOperation } from "../../shared/taskComments";
 
 // 执行详情面板：由 TaskInspectEntries 的胶囊按钮展开，本身不再画按钮。
@@ -35,6 +37,8 @@ export type RunViewEntryProps = {
   /** 任务状态：直连节点行沿用任务级状态，与详情面板标题同源。 */
   agents?: import("../../shared/agentTypes").AgentStatus[];
   taskStatus?: string;
+  task?: KanbanTask;
+  projectManaged?: boolean;
 };
 
 export function RunViewEntry({
@@ -47,11 +51,13 @@ export function RunViewEntry({
   fallbackSessionKey,
   agents,
   taskStatus,
+  task,
+  projectManaged,
 }: RunViewEntryProps) {
   const { t } = useI18n();
   const [nodeOpsNonce, setNodeOpsNonce] = useState(0);
   const entryRefreshKey = `${refreshKey ?? ""}|${nodeOpsNonce}`;
-  const { runId, engineReady, runs, loading, error } = useRunViewEntry(rootId, taskId, nodeId, entryRefreshKey, open);
+  const { runId, engineReady, engine, runs, loading, error } = useRunViewEntry(rootId, taskId, nodeId, entryRefreshKey, open);
   const readTail = React.useCallback((key: string) => fetchSessionTail(rootId, key, nodeId), [rootId, nodeId]);
   const previews = React.useCallback(() => fetchRunPreviews(rootId, taskId, runId, nodeId),
     [rootId, taskId, runId, nodeId]);
@@ -78,6 +84,12 @@ export function RunViewEntry({
         <div style={hintStyle}>{t("task.runTimeline.loading")}</div>
       </div>
     );
+  }
+
+  if (!runId && (error || engine === "unavailable" || engine === "workflow" || (projectManaged && !fallbackSessionKey))) {
+    return <div id="task-run-panel" data-testid="run-view-entry" data-run-view-mode="project-status" style={panelStyle}>
+      <ProjectExecutionStatus task={task} unavailable={Boolean(error || engine === "unavailable" || engine === "workflow")} />
+    </div>;
   }
 
   if (!runId) {
@@ -116,6 +128,7 @@ export function RunViewEntry({
 
   return (
     <div id="task-run-panel" data-testid="run-view-entry" style={panelStyle}>
+      {task?.pending_reason ? <div data-testid="run-wait-reason" style={hintStyle}>{task.pending_reason}</div> : null}
       {launchRunEditor ? (
         <button
           type="button"

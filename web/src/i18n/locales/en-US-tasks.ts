@@ -409,6 +409,11 @@ export const enUSTasks = {
   // Task conversation (S9): sourced from the Router session transcript + the
   // message queue, no longer the activity feed.
   "task.conversation.loading": "Loading conversation…",
+  "task.projectRun.emptyConversation": "This task is managed in the project conversation. Check execution details and approvals.",
+  "task.projectRun.approval": "Awaiting approval; workflow start is not yet confirmed.",
+  "task.projectRun.inflight": "No node execution recorded yet; the project conversation may still be processing the task.",
+  "task.projectRun.unknown": "Execution result is unknown. Refresh execution details or inspect the project conversation.",
+  "task.projectRun.notStarted": "No node execution recorded; task start is not confirmed.",
   "task.conversation.empty": "No messages yet",
   "task.conversation.loadFailed": "Failed to load conversation",
   "task.conversation.retry": "Retry",

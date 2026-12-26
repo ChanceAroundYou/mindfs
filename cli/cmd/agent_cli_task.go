@@ -17,6 +17,7 @@ import (
 const agentCLITaskUsage = `usage:
   mindfs task list [--status <状态>] [--archived <all|only|exclude>] [--limit <N>] [--task-number <N>]
   mindfs task get <id|#N> [--task-number <N>]
+  mindfs task runs <id>
   mindfs task overview
   mindfs task create <输入...> [--name <N>] [--worktree] [--workflow-choice <C>] [--workflow-version-id <V>]
   mindfs task message <id> <正文...> [--agent <A>] [--workflow-choice <C>] [--workflow-version-id <V>]
@@ -182,6 +183,11 @@ func agentCLITask(args []string, client *agentCLIClient, stdout, stderr io.Write
 			return exitOK
 		}
 		return kanbanRequest(client, http.MethodGet, withQuery(sessionGatewayPath("tasks", ref, node), rootQuery(root)), nil, false, stdout, stderr)
+	case "runs":
+		if len(positional) != 1 || strings.ContainsAny(positional[0], "/?#") {
+			return usageErr(stderr, agentCLITaskUsage)
+		}
+		return kanbanRequest(client, http.MethodGet, withQuery(sessionGatewayPath("tasks", positional[0]+"/runflow/nodes", node), rootQuery(root)), nil, false, stdout, stderr)
 	case "overview":
 		return kanbanRequest(client, http.MethodGet, withQuery(sessionGatewayPath("tasks", "overview", node), rootQuery(root)), nil, false, stdout, stderr)
 	case "create":

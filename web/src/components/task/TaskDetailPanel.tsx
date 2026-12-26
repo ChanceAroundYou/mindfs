@@ -182,6 +182,7 @@ export function TaskDetailPanel({ detail, onClose, onOpenSession, onMoved, onTas
       <div className="task-detail-content" style={{ display: "flex", flexDirection: "column", gap: "6px", minWidth: 0, flex: "1 0 auto" }}>
         <TaskProjectPilot {...pilot} />
         <ConversationView
+          projectManaged={pilot.snapshot?.owner === "project"}
           task={task}
           taskId={task.id}
           rootId={task.root_id}
@@ -206,6 +207,8 @@ export function TaskDetailPanel({ detail, onClose, onOpenSession, onMoved, onTas
             refreshKey={task.updated_at}
             fallbackSessionKey={task.main_session_key}
             taskStatus={task.status}
+            task={task}
+            projectManaged={pilot.snapshot?.owner === "project"}
             onOpenSession={onOpenSession}
           />
         </div>

@@ -417,7 +417,12 @@ export const zhCNTasks = {
   "task.noAvailableWorkflows": "暂无可用工作流",
   // 任务对话流（S9）：数据源是 Router 会话转录 + 留言队列，不再是活动流。
   "task.conversation.loading": "对话加载中…",
-  "task.conversation.empty": "暂无对话",
+  "task.projectRun.emptyConversation": "项目任务的消息在项目对话中；请查看执行详情与待审批事项。",
+  "task.projectRun.approval": "等待审批，工作流尚未确认启动。",
+  "task.projectRun.inflight": "尚未发现节点执行记录；任务可能仍在项目对话中处理。",
+  "task.projectRun.unknown": "执行结果未知，请刷新执行详情或检查项目对话。",
+  "task.projectRun.notStarted": "尚未发现节点执行记录，任务尚未确认启动。",
+  "task.conversation.empty": "此任务暂无对话消息",
   "task.conversation.loadFailed": "对话加载失败",
   "task.conversation.retry": "重试",
   "task.conversation.paused": "任务已暂停；恢复后继续处理。",
