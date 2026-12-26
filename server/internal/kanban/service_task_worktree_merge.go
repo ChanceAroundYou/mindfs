@@ -38,6 +38,13 @@ func (s *Service) autoMergeTaskWorktreeAfterRun(ctx context.Context, store *Task
 	if s == nil || store == nil || run == nil || s.Runner == nil {
 		return nil
 	}
+	retain, err := projectTaskRetainWorktree(ctx, store, run.TaskID)
+	if err != nil {
+		return err
+	}
+	if retain {
+		return nil
+	}
 	task, err := store.GetTask(ctx, run.TaskID)
 	if err != nil {
 		return err

@@ -44,7 +44,7 @@ func (s *Service) createTask(ctx context.Context, in CreateTaskInput, project bo
 		CreatedAt:          now,
 		UpdatedAt:          now,
 	}
-	created, err := store.createTask(ctx, task, in.Wake, TaskEvent{ID: newID("event"), TaskID: taskID, Type: "task_created", Payload: eventPayload(map[string]any{"input": input}), CreatedAt: now})
+	created, err := store.createTask(ctx, task, in.Wake, TaskEvent{ID: newID("event"), TaskID: taskID, Type: "task_created", Payload: eventPayload(map[string]any{"input": input, "project_intake": project}), CreatedAt: now})
 	if err != nil {
 		return TaskDetail{}, err
 	}

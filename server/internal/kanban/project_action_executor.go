@@ -145,6 +145,9 @@ func (e *projectRunflowActionExecutor) startProjectActionRun(
 	action ProjectAction,
 	payload projectActionDecisionPayload,
 ) (*Runflow, error) {
+	if err := e.prepareProjectTaskWorkspace(ctx, action.TaskID, payload.WorkflowVersion.Graph); err != nil {
+		return nil, err
+	}
 	activity, err := e.svc.ActivityServiceForRoot(action.RootID)
 	if err != nil {
 		return nil, fmt.Errorf("project action: activity service: %w", err)

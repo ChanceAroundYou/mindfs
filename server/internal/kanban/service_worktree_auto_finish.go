@@ -77,6 +77,8 @@ func (s *Service) maybeAutoFinishWorktree(ctx context.Context, rootID, taskID st
 	var queued, failed *TaskEvent
 	for i := range events {
 		switch events[i].Type {
+		case "project_worktree_retain":
+			return
 		case "finish_auto_queued":
 			queued = &events[i]
 		case "finish_auto_failed":
