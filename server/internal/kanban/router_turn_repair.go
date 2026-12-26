@@ -40,7 +40,7 @@ func (rs *RouterService) repairRejectedTurn(
 	decision *RouterDecision,
 	cause error,
 ) (routerTurnRepair, bool) {
-	if rs == nil || rs.service == nil || decision == nil || cause == nil {
+	if rs == nil || rs.service == nil || brief == nil || decision == nil || cause == nil {
 		return routerTurnRepair{}, false
 	}
 	agent := rs.agent()
@@ -48,7 +48,20 @@ func (rs *RouterService) repairRejectedTurn(
 		return routerTurnRepair{}, false
 	}
 	sessionKey := decision.RouterSessionKey
-	if sessionKey == "" {
+	prompt := fmt.Sprintf(routerTurnRepairPrompt, cause.Error())
+	instructions := RouterDeveloperInstructions()
+	if config.ephemeralTaskRouter() {
+		// 新线程没有上一轮的输入。沿用原封套的输入与背景分离，保留修复前缀供转录识别。
+		sessionKey = ""
+		original := renderTaskTurnMessage(brief, true, time.Time{}, true)
+		content, developer, _, err := SplitRouterPromptForRuntime(original, instructions)
+		if err != nil {
+			log.Printf("[router] turn.repair.prompt.error task=%s err=%v", decision.TaskID, err)
+			return routerTurnRepair{}, false
+		}
+		instructions = developer
+		prompt += "\n\n" + brief.RecoveredContext + content
+	} else if sessionKey == "" {
 		sessionKey = rs.prepareSessionKey(ctx, agent, decision.RootID, decision.TaskID, config, promptHash)
 	}
 	timeout := config.TurnTimeout
@@ -70,8 +83,8 @@ func (rs *RouterService) repairRejectedTurn(
 		Agent:                 config.Agent,
 		Model:                 config.Model,
 		Effort:                config.Effort,
-		Prompt:                fmt.Sprintf(routerTurnRepairPrompt, cause.Error()),
-		DeveloperInstructions: RouterDeveloperInstructions(),
+		Prompt:                prompt,
+		DeveloperInstructions: instructions,
 		PromptHash:            promptHash,
 		Tools:                 env.tools(),
 		ToolPolicy:            DefaultRouterToolPolicy(),

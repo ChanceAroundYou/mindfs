@@ -16,6 +16,10 @@ import (
 // 再附一小段当前现场变化。完整 SituationBrief 仍由服务端落库用于校验与审计，
 // 模型需要细节时调 router_inspect_runflow / router_inspect_workflow 现查。
 func routerTurnMessageAt(brief *SituationBrief, firstTurn bool, lastTurnAt time.Time) string {
+	return renderTaskTurnMessage(brief, firstTurn, lastTurnAt, false)
+}
+
+func renderTaskTurnMessage(brief *SituationBrief, firstTurn bool, lastTurnAt time.Time, ephemeral bool) string {
 	if brief == nil {
 		return ""
 	}
@@ -25,7 +29,10 @@ func routerTurnMessageAt(brief *SituationBrief, firstTurn bool, lastTurnAt time.
 			messageID = strings.TrimSpace(brief.Trigger.UserMessage.ID)
 		}
 		if meta, ok := LookupRouterTurnMessageMeta(messageID); ok && meta.RootID == brief.Task.RootID && meta.TaskID == brief.Task.ID {
-			includeOpening, reopened := TakeRouterBusinessOpening(brief.Task.RootID, brief.Task.ID, firstTurn)
+			includeOpening, reopened := true, false
+			if !ephemeral {
+				includeOpening, reopened = TakeRouterBusinessOpening(brief.Task.RootID, brief.Task.ID, firstTurn)
+			}
 			env := BuildTaskTurnPromptEnvelope(brief, meta, RouterTurnRenderOptions{
 				FirstTurn: firstTurn, LastTurnAt: lastTurnAt,
 				IncludeOpening:  includeOpening && firstTurn,
@@ -81,9 +88,9 @@ func routerTurnMessageAt(brief *SituationBrief, firstTurn bool, lastTurnAt time.
 
 // routerTurnState 判断本轮是不是该任务 Router 会话的第一个回合，并给出
 // 上一轮时间（用于只发近一轮新增的活动）。会话记录为空、会话键为空、
-// 会话已关闭/失败或提示词哈希变了，都会开启/重开运行时，需要重新带开场。
-func (rs *RouterService) routerTurnState(ctx context.Context, taskID, promptHash string) (bool, time.Time) {
-	if rs == nil || rs.store == nil {
+// 会话已关闭/失败、执行档或提示词变了，都会开启/重开运行时，需要重新带开场。
+func (rs *RouterService) routerTurnState(ctx context.Context, taskID, promptHash string, config RouterConfig) (bool, time.Time) {
+	if config.ephemeralTaskRouter() || rs == nil || rs.store == nil {
 		return true, time.Time{}
 	}
 	record, err := rs.store.Session(ctx, RouterScopeTask, strings.TrimSpace(taskID))
@@ -96,7 +103,7 @@ func (rs *RouterService) routerTurnState(ctx context.Context, taskID, promptHash
 	if record.Status == RouterSessionClosed || record.Status == RouterSessionFailed {
 		return true, time.Time{}
 	}
-	if strings.TrimSpace(record.PromptHash) != strings.TrimSpace(promptHash) {
+	if record.taskRuntimeChanged(config, promptHash) {
 		return true, time.Time{}
 	}
 	return false, record.LastTurnAt
@@ -108,7 +115,7 @@ func routerOpeningMessage(brief *SituationBrief) string {
 	if name == "" {
 		name = "（未命名）"
 	}
-	fmt.Fprintf(&b, "【任务开场】这是本任务的第一个回合。任务：%s（状态：%s）。", routerClip(name, 80), brief.Task.Status)
+	fmt.Fprintf(&b, "【任务开场】任务：%s（状态：%s）。", routerClip(name, 80), brief.Task.Status)
 	if lim := brief.Limits; lim.MaxSay > 0 || lim.MaxActionsPerTurn > 0 || lim.DeadlineMS > 0 {
 		fmt.Fprintf(&b, "\n本轮上限：最多回复 %d 条、动作 %d 个、限时 %d 毫秒。",
 			lim.MaxSay, lim.MaxActionsPerTurn, lim.DeadlineMS)

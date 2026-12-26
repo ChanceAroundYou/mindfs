@@ -31,6 +31,10 @@ func (s *Service) BuildPrompt(in BuildPromptInput) string {
 			prompt += "\n\n" + preamble + "\n"
 		}
 	}
+	// Codex Task Router 每轮从任务现场重建上下文，不能要求它读取聊天历史文件。
+	if in.Session != nil && in.Session.Type == session.TypeRouter && in.Agent == "codex" {
+		return prompt
+	}
 	prompt = prependSwitchHint(in, prompt)
 	prompt = s.appendHandoffPrompt(in, prompt)
 	return prependAgentSenderPrefix(prompt, in.Sender)

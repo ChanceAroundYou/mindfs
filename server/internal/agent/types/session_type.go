@@ -135,7 +135,7 @@ type OpenSessionInput struct {
 	// ConfigDir 非空时让 CLI 使用隔离的 settings/hooks/sessions 目录
 	// （Task Router 专用）。普通会话留空，完全保持改造前行为。
 	ConfigDir string
-	// Tools 是进程内 MCP 工具；非空时只有 claude 协议支持。
+	// Tools 由 Claude 进程内 MCP 或隔离的 Codex Router 动态工具承载。
 	Tools []ToolSpec
 	// ToolPolicy 是 deny-by-default 的工具闸门；nil 时沿用旧行为。
 	ToolPolicy *ToolPolicy

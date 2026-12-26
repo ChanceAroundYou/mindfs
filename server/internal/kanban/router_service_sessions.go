@@ -8,20 +8,42 @@ import (
 	"time"
 )
 
+// Codex 每轮使用独立线程。会话表的 key 用于查转录，不是下一轮的 resume ID。
+func (config RouterConfig) ephemeralTaskRouter() bool {
+	return strings.EqualFold(strings.TrimSpace(config.Agent), "codex")
+}
+
+// 比较本轮最终生效的配置。显式换模型可以清空 effort，不能重新 Normalized。
+func (record *RouterSessionRecord) taskRuntimeChanged(config RouterConfig, promptHash string) bool {
+	agent, effort := record.Agent, record.Effort
+	if agent == "" { // 旧会话未记录执行档，按当时的 Claude 默认值解释。
+		agent = defaultRouterAgent
+		if effort == "" {
+			effort = defaultRouterEffort
+		}
+	}
+	return record.PromptHash != promptHash || agent != config.Agent ||
+		record.Model != config.Model || effort != config.Effort
+}
+
 func (rs *RouterService) prepareSessionKey(ctx context.Context, agent RouterAgent, rootID, taskID string, config RouterConfig, promptHash string) string {
 	record, err := rs.store.Session(ctx, RouterScopeTask, taskID)
 	if err != nil || record == nil {
 		return ""
 	}
-	if record.PromptHash != promptHash {
-		// 提示词规则变了：旧进程内的 system prompt 不会自动替换，先关 runtime；
-		// 下次 open 会带新的 append-system-prompt（manager binding 仍可 resume）。
+	if record.Status == RouterSessionClosed {
+		return ""
+	}
+	if record.taskRuntimeChanged(config, promptHash) {
+		// 先关旧进程和工具绑定，保留 MindFS 会话记录与转录。
 		if err := agent.CloseRouterSession(ctx, rootID, record.SessionKey); err != nil {
-			log.Printf("[router] session.close_on_prompt_change.error task=%s err=%v", taskID, err)
+			log.Printf("[router] session.close_on_config_change.error task=%s err=%v", taskID, err)
+		} else if err := rs.store.UpdateSessionStatus(ctx, RouterScopeTask, taskID, RouterSessionClosed, ""); err != nil {
+			log.Printf("[router] session.status.error task=%s err=%v", taskID, err)
 		}
 		return ""
 	}
-	if record.Status == RouterSessionClosed || record.Status == RouterSessionFailed {
+	if config.ephemeralTaskRouter() || record.Status == RouterSessionFailed {
 		return ""
 	}
 	return record.SessionKey
@@ -168,7 +190,7 @@ type routerModelTurnSetup struct {
 }
 
 // prepareRouterModelTurn 统一普通留言与运行期事件/心跳回合的会话与工具环境
-// 装配。已有会话沿用；仅在没有可复用会话时才按 promptHash 重开。
+// 装配。检查本轮配置、提示词和会话状态后再决定是否复用。
 func (rs *RouterService) prepareRouterModelTurn(ctx context.Context, agent RouterAgent, rootID, taskID string, config RouterConfig, promptHash, existingSessionKey string, brief *SituationBrief) routerModelTurnSetup {
 	sessionKey := strings.TrimSpace(existingSessionKey)
 	if sessionKey == "" {

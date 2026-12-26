@@ -75,6 +75,7 @@ type sessionEntry struct {
 	// gateway repeats it in every request body, which is how a shared `agy acp`
 	// process's traffic is attributed to the right conversation.
 	conversationID string
+	codexRouter    bool
 	workerLease    *agenttypes.WorkerLease
 	channel        string
 }
@@ -345,6 +346,7 @@ retryExisting:
 		proxyToken:     proxyToken,
 		threadID:       threadID,
 		conversationID: conversationID,
+		codexRouter:    protocol == ProtocolCodexSDK && in.ToolPolicy != nil,
 		workerLease:    lease,
 		channel:        in.SessionChannel,
 	}

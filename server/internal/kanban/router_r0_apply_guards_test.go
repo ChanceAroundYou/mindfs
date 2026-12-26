@@ -183,7 +183,11 @@ func TestRouterBuiltInResultDoesNotOverwriteTerminalSummary(t *testing.T) {
 		t.Fatal(err)
 	}
 	// driver 唤醒是异步的，节点跑完可能晚于活动回合排空。
-	waitForCondition(t, func() bool { return f.nodeRunner.runCalls == 1 })
+	waitCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := f.svc.WaitRunflowIdle(waitCtx, f.rootID, "task-1"); err != nil {
+		t.Fatal(err)
+	}
 	if completeErr != nil {
 		t.Fatal(completeErr)
 	}

@@ -437,7 +437,15 @@
 
 自用户临时指令起，本项目新增调度、执行、复核、返修和接续统一指定 Codex `gpt-6.3-astra`。不使用默认型号或隐式回退。已在执行的 #287–#292 仍保留原 Run 及交付，避免重复写入。本日安排不修改长期模型偏好。
 
-主控热更新可选模型，但 `49ea1def` 的 `agent/pool_open.go` 要求 Router 工具使用 Claude 协议，完成复核也有同类约束。一次节点热切已撤回。当前由本会话以 Codex 直接协调指定型号的独立 Codex Worker。其交付按实际执行方式登记，不计为看板 Run 或 Project Router 原生接管。普通工作流和 dispatch 的显式模型清单已补齐，仍须部署生效。后续接通原生 Codex Router 需验证动态工具调用及回包、内置和外部工具隔离、回合解绑与完成复核。
+运行版 `49ea1def` 已支持热切换。旧连接池要求调度工具使用 Claude 协议，所以此前切换在配置生效后、装载工具时失败，节点配置已撤回。部署前由本会话直接协调 Codex Worker，保留原 Run。独立 Codex Worker 的交付按实际执行方式登记。
+
+### Task Router 的 Codex 适配
+
+- 配置仍用现有的 `router.agent`、`router.model` 和 `router.effort`。节点级热更新影响该节点的所有项目。安装并重启包含适配器的主控后，模型变更在下一轮生效。在途回合和它触发的独立复核沿用当轮配置。
+- Codex 每轮启动独立的 app-server，工具来自当轮 Task Router 注册表。任务转录继续留在 MindFS。每轮重建任务开场、近期活动和当前输入，返修携带原始输入。模型发起的写动作仍经现有收集、校验和应用流程。旧线程、重复调用和过期复核不能重复执行动作。
+- 当前支持本机 Codex CLI 的动态工具协议和显式 `model_provider` 下使用 `base_url`、`wire_api="responses"`、`env_key` 的供应商。已验证 Codex 0.177.4 与 llmux。父进程负责供应商认证，子进程只访问本轮限定的模型接口。登录态专用供应商和自定义启动参数暂不支持。配置、协议或模型不匹配时显式失败。
+- 完成复核只开放 `router_read_file`，任务说明或交付摘要应列出可核对的相对路径。证据不足、文件变化、工作树移除或代次变化均不放行。项目主对话的只读授权和 Worker 写入边界独立执行。
+- 回归包括 `TestTaskCodexRouterAcrossTurns`、`TestCodexRouterCancellationStopsProvider`、`TestRouterSessionIsolationOnSelectionChange` 和 `TestCodexVerifierRequiresCurrentEvidence`。显式设置 `MINDFS_TEST_CODEX_ROUTER_PROVIDER=1` 运行 `go test -count=1 ./server/internal/api -run '^TestTaskCodexRouterProviderSmoke$'` 会调用真实供应商，全部业务工具使用隔离测试回执。上线后另验真实任务创建、Run 启动、复核与回执。
 
 ## 工程拆分与接口
 

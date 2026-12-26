@@ -292,13 +292,15 @@ func (p *Pool) runtimeChildEnv(protocol Protocol, env map[string]string, callerT
 }
 
 func (p *Pool) openSession(ctx context.Context, protocol Protocol, def Definition, in agenttypes.OpenSessionInput, lease *agenttypes.WorkerLease) (agenttypes.Session, error) {
-	// Router 工具只存在于 claude 适配器；codex/acp 拿到工具说明装配错了，
-	// 必须显式失败而不是静默丢掉工具（那会让 Router 以为工具可用）。
+	// 工具回合必须由能执行完整工具策略的适配器承接。
 	if in.SessionChannel != "" && (lease != nil || in.CallerToken != "" || len(in.Tools) > 0 || in.ToolPolicy != nil || (protocol != ProtocolCodexSDK && protocol != ProtocolClaudeSDK && protocol != ProtocolACP)) {
 		return nil, errors.New("session channel requires a dedicated ordinary SDK chat")
 	}
 	if protocol != ProtocolClaudeSDK && (len(in.Tools) > 0 || in.ToolPolicy != nil) {
-		return nil, errors.New("router tools require claude protocol")
+		if protocol == ProtocolCodexSDK && lease == nil {
+			return openCodexRouter(def, in)
+		}
+		return nil, errors.New("router tools require an isolated Claude or Codex router session")
 	}
 	switch protocol {
 	case ProtocolClaudeSDK:

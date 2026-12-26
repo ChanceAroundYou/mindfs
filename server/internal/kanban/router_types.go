@@ -312,6 +312,8 @@ const (
 )
 
 type RouterDecision struct {
+	// 仅传给本次动作触发的后台复核，避免中途热切或默认配置覆盖本轮显式选择。
+	turnConfig            *RouterConfig
 	ID                    string
 	TaskID                string
 	RootID                string

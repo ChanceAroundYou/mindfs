@@ -19,6 +19,11 @@ func attachSessionProcessID(guard processGuard, sess any) error {
 	if guard == nil {
 		return nil
 	}
+	// 一次性 Router 在 SendMessage 才启动，当场登记进程，再发送任何任务数据。
+	if lazy, ok := sess.(interface{ OnProcessStart(func(int) error) }); ok {
+		lazy.OnProcessStart(guard.Attach)
+		return nil
+	}
 	provider, ok := sess.(processIDProvider)
 	if !ok {
 		return fmt.Errorf("agent session does not expose its process id")

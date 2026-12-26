@@ -33,6 +33,7 @@ func (rs *RouterService) runCoordinateEventTurn(taskID string, trigger RouterTri
 		rootID = rs.rootID
 	}
 	decision := &RouterDecision{
+		turnConfig:     &config,
 		ID:             newID("rdec"),
 		TaskID:         taskID,
 		RootID:         rootID,
@@ -93,8 +94,8 @@ func (rs *RouterService) runCoordinateEventTurn(taskID string, trigger RouterTri
 	promptHash := RouterPromptHash()
 	setup := rs.prepareRouterModelTurn(ctx, agent, rootID, taskID, config, promptHash, "", brief)
 	sessionKey := setup.sessionKey
-	firstEventTurn, lastEventTurnAt := rs.routerTurnState(ctx, taskID, promptHash)
-	prompt := routerTurnMessageAt(brief, firstEventTurn, lastEventTurnAt)
+	firstEventTurn, lastEventTurnAt := rs.routerTurnState(ctx, taskID, promptHash, config)
+	prompt := renderTaskTurnMessage(brief, firstEventTurn, lastEventTurnAt, config.ephemeralTaskRouter())
 	collector := setup.collector
 	env := setup.env
 	timeout := setup.timeout

@@ -8624,7 +8624,7 @@ groups:
       - server/internal/agent/types/session_tools.go:func (p *ToolPolicy) Allows(name string) bool
       - server/internal/agent/claude/session_open.go:func claudeRouterMcpOptions(tools []types.ToolSpec) []claudeagent.Option
       - server/internal/agent/claude/session_ask_user.go:func (s *session) handleCanUseTool(
-      - server/internal/agent/pool_open.go:router tools require claude protocol
+      - server/internal/agent/pool_open.go:router tools require an isolated Claude or Codex router session
       - server/internal/session/types.go:TypeRouter = "router"
       - server/internal/session/manager_session_list.go:HiddenSessionTypesSQL
       - server/app/server.go:RouterMode
@@ -11546,7 +11546,7 @@ groups:
       - 'server/internal/kanban/service_completion.go:func (s *Service) completionDecisionRun('
       - 'server/internal/kanban/service_completion_verifier_turn.go:func parseVerifierVerdict('
       - 'server/internal/kanban/service_completion_verifier_turn.go:func completionNeedsVerifier('
-      - 'server/internal/kanban/service_completion_verifier_turn.go:func (s *Service) verifyCompletion('
+      - 'server/internal/kanban/service_completion_verifier_turn.go:func (s *Service) verifyStoredCompletion('
       - 'server/internal/kanban/service_completion_verifier_turn.go:func (s *Service) completionVerifierStaleReason('
       - 'server/internal/kanban/service_completion_verifier.go:func (s *Service) reconcileVerifyingCompletions('
       - 'server/internal/kanban/service_completion_verifier.go:func (s *Service) SweepStaleCompletionVerifications('
@@ -20720,7 +20720,7 @@ groups:
       - server/internal/kanban/router_route_dispatch_test.go
     anchors:
       - 'server/internal/kanban/workflow_parameters_names.go:func normalizeWorkflowParameters'
-      - 'server/internal/kanban/service_completion_verifier_turn.go:func (s *Service) verifyCompletion'
+      - 'server/internal/kanban/service_completion_verifier_turn.go:func (s *Service) verifyStoredCompletion'
       - 'server/internal/kanban/activity_service_ports.go:func NewActivityService'
       - 'server/internal/kanban/router_tools_specs.go:func (e *routerToolEnv) runWorkflowTool'
       - 'server/internal/kanban/router_event_sources_steps.go:func (s *Service) emitRouterEvent'
@@ -25051,7 +25051,7 @@ groups:
     title: "Router 对话式回合输入"
     kind: feature
     symptom: "Router 会话每轮都重发整份 SituationBrief JSON（最长 24 KiB），把持久会话里的正常对话变成大段机械协议，重复携带上下文里已有的最近变化。"
-    why: "Router 是按任务持久的普通 agent 会话，历史与最近变化本来就在上下文里，必须改成每轮只发新增内容：用户留言原文或简短事件通知，首轮附任务与 workflow 清单，每轮附一小段当前现场变化；完整 brief 仍由服务端落库用于校验与审计，模型需要细节时用 router_inspect_runflow / router_inspect_workflow 现查。修复回合只发独立校验提示。合上游时丢弃这组会让 prompt 退回整份 JSON 重复输入。"
+    why: "Router 按任务保存转录。Codex 线程每轮独立，必须重建任务现场并在修复时携带原始输入。持续复用的会话每轮只发新增内容：用户留言原文或简短事件通知，首轮附任务与 workflow 清单，每轮附一小段当前现场变化；完整 brief 仍由服务端落库用于校验与审计，模型需要细节时用 router_inspect_runflow / router_inspect_workflow 现查。持续复用的会话在修复回合只发独立校验提示。合上游时丢弃这组会让 prompt 退回整份 JSON 重复输入。"
     boundary: "不改 situation brief 的服务端构建、落库、校验与完成判定；不改事件生产、超时、权限与审批边界；只改发给模型的 Prompt 文本形态与只读工具的播报内容。"
     files:
       - docs/archive/plans/2026-12-19-router-conversational-turn-input.md
@@ -25077,14 +25077,14 @@ groups:
       - 'server/internal/kanban/router_turn_message.go:func routerTurnMessageAt('
       - 'server/internal/kanban/router_turn_message.go:func (rs *RouterService) routerTurnState('
       - 'server/internal/kanban/router_turn_message_note.go:func routerRecentActivitiesNote('
-      - 'server/internal/kanban/router_service.go:firstRouteTurn, lastRouteTurnAt := rs.routerTurnState(ctx, taskID, promptHash)'
-      - 'server/internal/kanban/router_coordinate_turn.go:firstEventTurn, lastEventTurnAt := rs.routerTurnState(ctx, taskID, promptHash)'
-      - 'server/internal/kanban/router_service_sessions.go:if record.PromptHash != promptHash {'
+      - 'server/internal/kanban/router_service.go:firstRouteTurn, lastRouteTurnAt := rs.routerTurnState(ctx, taskID, promptHash, config)'
+      - 'server/internal/kanban/router_coordinate_turn.go:firstEventTurn, lastEventTurnAt := rs.routerTurnState(ctx, taskID, promptHash, config)'
+      - 'server/internal/kanban/router_service_sessions.go:if record.taskRuntimeChanged(config, promptHash) {'
       - 'server/internal/kanban/router_event_brief.go:brief.Delivery = nil'
-      - 'server/internal/kanban/router_turn_repair.go:Prompt:                fmt.Sprintf(routerTurnRepairPrompt, cause.Error()),'
+      - 'server/internal/kanban/router_turn_repair.go:prompt := fmt.Sprintf(routerTurnRepairPrompt, cause.Error())'
       - 'server/internal/kanban/router_tools_inspect.go:state := map[string]any{}'
       - 'server/internal/kanban/router_tools_workflow.go:if id == "" {'
-      - 'server/internal/kanban/router_prompt.md:本会话是按任务持久的普通对话'
+      - 'server/internal/kanban/router_prompt.md:本会话按任务保存转录'
 
   - id: G-WTQ
     title: "Router 主控看板生命周期、可靠交互与工作流复用"
@@ -25092,6 +25092,19 @@ groups:
     symptom: "任务留言绕过 Router、节点反复换会话、等待和终态投影错误，审批与问题可能不可见；跨节点重连可能复用旧许可，空操作也被计成启动。常规工作易重复扫库，旧会话的模型会覆盖本轮明确选择。项目回合沿用任务超时和身份会打断正常工作，复用进程还可能丢失当轮背景；项目主对话续谈每轮重放全部跨时间线历史，已进入过成功回合的旧事件反复出现在背景里。"
     why: "任务调度权归 Router，执行依据真实资源与完成证据；必须保留统一会话、交互及并发保护。启动同时核对主控在途决定、目标本地归属和当前连接，以执行节点或已接收留言确认派发。按可独立验收的结果拆分，给出首个反例和写入范围。常规 Worker 优先 Haiku，同时保留显式选择、已冻结模型与其他 Connector 的默认语义。项目回合独立绑定身份和逐轮输入，静默只诊断，保留明确取消、截止与撤权。长对话只传当前输入、仍未答复的跨时间线原文和游标之后的增量，增量在 SQL 里按 seq 过滤；游标不可信（首轮、失败、重开、提示版本不匹配、找不到游标消息）时保守保留完整背景。"
     files:
+      # Codex 必须走隔离动态工具协议，热切换后重建回合，复核按当前工作树取证。
+      - server/internal/agent/codex/router_provider.go
+      - server/internal/agent/codex/router_rpc.go
+      - server/internal/agent/codex/router_session.go
+      - server/internal/agent/codex/router_wire_filter.go
+      - server/internal/agent/pool_codex_router.go
+      - server/internal/agent/pool_process_guard.go
+      - server/internal/agent/types/event.go
+      - server/internal/api/router_runtime_codex.go
+      - server/internal/kanban/router_turn_repair.go
+      - server/internal/kanban/service_completion_verifier.go
+      - server/internal/kanban/service_completion_verifier_codex.go
+      - server/internal/kanban/service_completion_verifier_turn.go
       # 旧执行入口和项目投递必须共用同一任务归属和负责人版本。
       - server/internal/kanban/project_cutover_route.go
       # 派发会话结束回合后仍须收到结果，不能依赖后台 CLI 继承会话身份。
@@ -25626,6 +25639,16 @@ groups:
       - server/internal/kanban/project_cutover_execution.go
       - server/internal/kanban/project_cutover_execution_route.go
     tests:
+      # 真实 app-server 与隔离模型接口验证回包、跨轮解绑、取消、热切和复核拒绝失效证据。
+      - server/internal/agent/codex/router_rpc_test.go
+      - server/internal/agent/codex/router_wire_filter_test.go
+      - server/internal/agent/pool_codex_router_test.go
+      - server/internal/api/router_runtime_codex_test.go
+      - server/internal/kanban/router_agent_override_test.go
+      - server/internal/kanban/router_r0_apply_guards_test.go
+      - server/internal/kanban/router_turn_message_test.go
+      - server/internal/kanban/service_completion_verifier_codex_test.go
+      - server/internal/kanban/service_completion_verifier_test.go
       # TestLCProjectCutoverRoute 验证冻结、重启、失去绑定及负责人变化后不回落旧方。
       - server/internal/kanban/project_cutover_route_test.go
       # 读取循环、静默心跳和旧 Run 不得掩盖告警，项目收件保留升级阶段及尝试。
@@ -25867,6 +25890,13 @@ groups:
       - server/internal/kanban/project_cutover_execution_fixture_test.go
       - server/internal/kanban/project_cutover_execution_test.go
     anchors:
+      - 'server/internal/agent/pool_open.go:return openCodexRouter(def, in)'
+      - 'server/internal/agent/codex/router_rpc.go:func (r *routerRPC) reply('
+      - 'server/internal/agent/codex/router_wire_filter.go:func copyRouterEvents('
+      - 'server/internal/api/router_runtime_codex_test.go:func TestTaskCodexRouterAcrossTurns('
+      - 'server/internal/kanban/router_agent_override_test.go:func TestRouterSessionIsolationOnSelectionChange('
+      - 'server/internal/kanban/service_completion_verifier_codex.go:func (s *Service) verifyCodexCompletion('
+      - 'server/internal/kanban/service_completion_verifier_codex_test.go:func TestCodexVerifierRequiresCurrentEvidence('
       - 'server/internal/api/http_routes.go:/api/tasks/{id}/project-pilot-preflight'
       - 'server/internal/api/http_task_project_pilot_test.go:func TestTaskProjectPilotPreflight('
       - 'server/internal/kanban/project_router_prompt.md:Project Router'

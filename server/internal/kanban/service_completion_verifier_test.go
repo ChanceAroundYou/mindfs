@@ -478,3 +478,16 @@ func TestVerifierUntrustedUncertainStillBlocks(t *testing.T) {
 		t.Fatalf("completion = %+v, want blocked", completion)
 	}
 }
+
+// 旧测试的 fixture 只有一份任务库，生产由启动复核的调用方直接传入绑定的库。
+func (s *Service) verifyCompletion(ctx context.Context, taskID, runID, decisionID string) error {
+	roots := s.Roots.ListRoots()
+	if len(roots) != 1 {
+		return ErrRouterReadUnauthorized
+	}
+	store, err := s.taskStore(roots[0].ID)
+	if err != nil {
+		return err
+	}
+	return s.verifyStoredCompletion(ctx, store, taskID, runID, decisionID, s.RouterConfig())
+}

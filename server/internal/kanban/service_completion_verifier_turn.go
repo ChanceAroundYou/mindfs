@@ -82,10 +82,12 @@ func completionNeedsVerifier(run *Runflow, report CompletionReport) bool {
 // beginCompletionVerification 是 apply 里的复核分支：写 verifying 行、留一条可见
 // 说明、起后台复核，然后立即返回。apply 的调用方是 Router 回合，不能在这里等。
 func (s *Service) beginCompletionVerification(ctx context.Context, store *TaskStore, task Task, run *Runflow, report CompletionReport, decision RouterDecision, summary string) error {
-	runID := ""
-	if run != nil {
-		runID = run.ID
+	config := decision.turnConfig
+	if config == nil {
+		current := s.RouterConfig()
+		config = &current
 	}
+	runID := runIDOf(run)
 	key := completionVerifierKey(task.ID, runID, completionGapHash(report))
 	repairsUsed := 0
 	existing, found, err := store.GetTaskCompletion(ctx, task.ID)
@@ -106,7 +108,7 @@ func (s *Service) beginCompletionVerification(ctx context.Context, store *TaskSt
 		if existing.RunID != runID {
 			repairsUsed = 0
 		}
-		if existing.VerifierKey == key && existing.VerifierVerdict != "" {
+		if existing.VerifierKey == key && existing.VerifierVerdict != "" && !config.ephemeralTaskRouter() {
 			// 同一缺口已经有结论：不再问一次模型，直接按结论办。
 			return s.applyVerifierVerdict(ctx, store, task, run, report, decision, summary, existing.VerifierVerdict, nil, false)
 		}
@@ -126,14 +128,14 @@ func (s *Service) beginCompletionVerification(ctx context.Context, store *TaskSt
 	s.noteCompletionSystemRow(ctx, store, task, "completion-verifying:"+decision.ID,
 		"完成声明已受理：这一轮没有可机检的完成契约，正在独立复核（只读会话，通常几分钟；持续有进展就不会被切断）。复核通过就自动收尾，不通过会告诉你还差什么。",
 		decision.ID, ActivitySeverityInfo, ActivityClassProgress)
-	s.startCompletionVerification(task.ID, runID, decision.ID)
+	s.startCompletionVerification(store, task.ID, runID, decision.ID, *config)
 	return nil
 }
 
 // startCompletionVerification 起后台复核。用独立 ctx：Router 回合结束后回合 ctx
 // 就被取消，复核会跟着死。这里只设总上限；「卡住」由回合层的空闲判据
 // （RouterAgentRequest.Timeout）负责，避免仍在产出时被硬切。
-func (s *Service) startCompletionVerification(taskID, runID, decisionID string) {
+func (s *Service) startCompletionVerification(store *TaskStore, taskID, runID, decisionID string, config RouterConfig) {
 	if s == nil {
 		return
 	}
@@ -145,16 +147,15 @@ func (s *Service) startCompletionVerification(taskID, runID, decisionID string) 
 		}()
 		ctx, cancel := context.WithTimeout(context.Background(), completionVerifierMaxRuntime)
 		defer cancel()
-		if err := s.verifyCompletion(ctx, taskID, runID, decisionID); err != nil {
+		if err := s.verifyStoredCompletion(ctx, store, taskID, runID, decisionID, config); err != nil {
 			log.Printf("[completion-verifier] task=%s decision=%s: %v", taskID, decisionID, err)
 		}
 	}()
 }
 
-// verifyCompletion 是复核的后台主体。它自己重读任务、Run、决策与报告：后台
-// goroutine 里没有 apply 时刻的内存态，重启后也不需要（重启会把 verifying 收口）。
-func (s *Service) verifyCompletion(ctx context.Context, taskID, runID, decisionID string) error {
-	store, task, err := s.locateCompletionTask(ctx, taskID)
+// 绑定触发复核的任务库，避免跨根同名任务被选中。
+func (s *Service) verifyStoredCompletion(ctx context.Context, store *TaskStore, taskID, runID, decisionID string, config RouterConfig) error {
+	task, err := store.GetTask(ctx, taskID)
 	if err != nil {
 		return err
 	}
@@ -173,6 +174,9 @@ func (s *Service) verifyCompletion(ctx context.Context, taskID, runID, decisionI
 	summary := completionClaimSummary(decision)
 	key := completionVerifierKey(task.ID, runID, completionGapHash(report))
 
+	if config.ephemeralTaskRouter() {
+		return s.verifyCodexCompletion(ctx, store, task, run, decision, report, key, config)
+	}
 	if reason, err := s.completionVerifierStaleReason(ctx, store, task, run); err != nil {
 		return err
 	} else if reason != "" {
@@ -187,7 +191,7 @@ func (s *Service) verifyCompletion(ctx context.Context, taskID, runID, decisionI
 		// 恰恰是复核要判的那件事。
 		return s.commitCompletion(ctx, store, task, run, report, summary, decision.ID)
 	}
-	raw, turnErr := s.runCompletionVerifierTurn(ctx, store, task, run, report, summary, key)
+	raw, turnErr := s.runCompletionVerifierTurn(ctx, store, task, run, report, summary, key, config)
 	if turnErr != nil {
 		// 收尾不能再用回合 ctx：复核失败最常见的原因就是它已经超时/被取消
 		// （2026-11-25 120 秒硬切现场），此时用同一个 ctx 写「复核不可用」系统行、
@@ -342,14 +346,13 @@ func (s *Service) parkForUser(ctx context.Context, store *TaskStore, task Task) 
 }
 
 // runCompletionVerifierTurn 起一个只读会话跑一轮复核，返回模型的原始输出。
-func (s *Service) runCompletionVerifierTurn(ctx context.Context, store *TaskStore, task Task, run *Runflow, report CompletionReport, summary, key string) (string, error) {
-	config := s.RouterConfig()
+func (s *Service) runCompletionVerifierTurn(ctx context.Context, store *TaskStore, task Task, run *Runflow, report CompletionReport, summary, key string, config RouterConfig) (string, error) {
 	agentName := strings.TrimSpace(config.Agent)
 	if agentName == "" {
 		agentName = "claude"
 	}
 	if !strings.EqualFold(agentName, "claude") {
-		return "", fmt.Errorf("复核只支持 Claude（当前 %s）", agentName)
+		return "", fmt.Errorf("该复核路径需要 Claude（当前 %s）", agentName)
 	}
 	agent := s.routerAgent
 	if agent == nil {
@@ -426,23 +429,6 @@ func (s *Service) completionVerifierWorkspace(task Task) (string, error) {
 		return "", fmt.Errorf("项目根目录不可用（%q）", p)
 	}
 	return p, nil
-}
-
-func (s *Service) locateCompletionTask(ctx context.Context, taskID string) (*TaskStore, Task, error) {
-	if s == nil || s.Roots == nil {
-		return nil, Task{}, errors.New("task roots not configured")
-	}
-	for _, root := range s.Roots.ListRoots() {
-		store, err := s.taskStore(root.ID)
-		if err != nil {
-			continue
-		}
-		task, err := store.GetTask(ctx, taskID)
-		if err == nil {
-			return store, task, nil
-		}
-	}
-	return nil, Task{}, fmt.Errorf("任务不存在: %s", taskID)
 }
 
 // loadCompletionDecision 读回触发这次收尾的决策；读不到时合成一个最小决策，

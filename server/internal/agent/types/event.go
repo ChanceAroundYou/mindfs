@@ -109,16 +109,17 @@ type AskUserAnswer struct {
 }
 
 const (
-	EventTypeMessageChunk EventType = "message_chunk"
-	EventTypeThoughtChunk EventType = "thought_chunk"
-	EventTypeToolCall     EventType = "tool_call"
-	EventTypeToolUpdate   EventType = "tool_update"
-	EventTypeTodoUpdate   EventType = "todo_update"
-	EventTypePlanUpdate   EventType = "plan_update"
-	EventTypeCompact      EventType = "compact_notice"
-	EventTypeLogin        EventType = "login_notice"
-	EventTypeMessageDone  EventType = "message_done"
-	EventTypeRecovery     EventType = "recovery"
+	EventTypeMessageChunk   EventType = "message_chunk"
+	EventTypeThoughtChunk   EventType = "thought_chunk"
+	EventTypeToolCall       EventType = "tool_call"
+	EventTypeToolUpdate     EventType = "tool_update"
+	EventTypeTodoUpdate     EventType = "todo_update"
+	EventTypePlanUpdate     EventType = "plan_update"
+	EventTypeCompact        EventType = "compact_notice"
+	EventTypeLogin          EventType = "login_notice"
+	EventTypeMessageDone    EventType = "message_done"
+	EventTypeRecovery       EventType = "recovery"
+	EventTypeRouterActivity EventType = "router_activity" // 只重置空闲计时，不带模型正文。
 )
 const (
 	ToolKindRead       ToolKind = "read"

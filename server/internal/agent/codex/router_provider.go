@@ -1,0 +1,109 @@
+package codex
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+// Even with environments disabled some Codex builds inject additional_tools
+// (including code mode). Limit both the advertised schema and incoming events.
+func (s *routerSession) startProvider(ctx context.Context) (string, func(), error) {
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		return "", nil, err
+	}
+	route := "/" + rand.Text()
+	server := &http.Server{ReadHeaderTimeout: 5 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
+	server.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != route+"/responses" {
+			http.NotFound(w, r)
+			return
+		}
+		if err := s.forwardResponses(w, r); err != nil {
+			s.mu.Lock()
+			if s.providerErr == nil {
+				s.providerErr = err
+			}
+			s.mu.Unlock()
+		}
+	})
+	go func() { _ = server.Serve(ln) }()
+	return "http://" + ln.Addr().String() + route, func() { _ = server.Close() }, nil
+}
+
+func (s *routerSession) forwardResponses(w http.ResponseWriter, r *http.Request) error {
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16<<20))
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return errors.New("invalid router request body")
+	}
+	body, err := routerModelRequest(b, s.model, s.tools)
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return err
+	}
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, s.endpoint, bytes.NewReader(body))
+	if err != nil {
+		w.WriteHeader(http.StatusBadGateway)
+		return errors.New("invalid router provider URL")
+	}
+	req.Header.Set("Authorization", "Bearer "+s.key)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "text/event-stream")
+	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req)
+	if err != nil {
+		w.WriteHeader(http.StatusBadGateway)
+		return errors.New("router provider connection failed")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		w.WriteHeader(resp.StatusCode)
+		return fmt.Errorf("router provider returned HTTP %d", resp.StatusCode)
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	if err := copyRouterEvents(w, resp.Body, s.tools); err != nil {
+		// Never let a truncated or rejected stream look like a successful turn.
+		fmt.Fprint(w, "data: {\"type\":\"error\",\"code\":\"invalid_response\",\"message\":\"Codex router rejected provider stream\"}\n\n")
+		return fmt.Errorf("router provider stream: %w", err)
+	}
+	return nil
+}
+
+func writeRouterProfile(home, address string) error {
+	config := fmt.Sprintf(`model_provider="router"
+web_search="disabled"
+[model_providers.router]
+name="MindFS Router"
+base_url=%q
+wire_api="responses"
+request_max_retries=0
+stream_max_retries=0
+[agents]
+enabled=false
+[features]
+apps=false
+plugins=false
+hooks=false
+multi_agent_v2=false
+shell_tool=false
+unified_exec=false
+goals=false
+browser_use=false
+computer_use=false
+image_generation=false
+tool_suggest=false
+sleep_tool=false
+shell_snapshot=false
+`, address)
+	return os.WriteFile(filepath.Join(home, "config.toml"), []byte(config), 0600)
+}

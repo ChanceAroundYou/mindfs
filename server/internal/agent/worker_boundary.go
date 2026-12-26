@@ -82,6 +82,10 @@ func checkWorkerSessionReuse(entry *sessionEntry, in agenttypes.OpenSessionInput
 	if entry == nil {
 		return fmt.Errorf("%w: missing session entry", agenttypes.ErrWorkerBoundaryInvalid)
 	}
+	// A one-turn router must never borrow an ordinary SDK session or leak its callbacks.
+	if entry.codexRouter || (entry.protocol == ProtocolCodexSDK && (len(in.Tools) > 0 || in.ToolPolicy != nil)) {
+		return errors.New("Codex router requires a fresh session")
+	}
 	if entry.channel != in.SessionChannel {
 		return fmt.Errorf("%w: session channel changed", agenttypes.ErrWorkerBoundaryInvalid)
 	}

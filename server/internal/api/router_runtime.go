@@ -17,8 +17,8 @@ import (
 	"mindfs/server/internal/session"
 )
 
-// Router 隐藏在侧栏之外（session.TypeRouter），但仍是一个真实的 Claude Code
-// 会话：每任务一个，绑定固定 key "router-<taskID>"，可 resume、可查转录。
+// Router 隐藏在侧栏之外（session.TypeRouter），仍保留独立的 MindFS
+// 会话：每任务一个，绑定固定 key "router-<taskID>"，可查转录。
 // 这里只负责「跑一轮」和「关 runtime」，决策记账在 kanban.RouterService。
 
 const routerSessionKeyPrefix = "router-"
@@ -224,7 +224,7 @@ func (s *AppContext) dropRouterToolBindings(rootID, sessionKey string) {
 	delete(s.routerTools, rootID+"::"+sessionKey)
 }
 
-// RunRouterTurn 在一个隔离的 Router 会话里跑一轮。rompt 是 Situation Brief
+// RunRouterTurn 在一个隔离的 Router 会话里跑一轮。Prompt 是 Situation Brief
 // 的 JSON；工具是进程内 MCP，权限由 deny-by-default policy 兜底。
 func (s *AppContext) RunRouterTurn(ctx context.Context, req kanban.RouterAgentRequest) (kanban.RouterAgentResult, error) {
 	if turn, ok := kanban.ProjectContextTurnFromContext(ctx); ok {
@@ -244,6 +244,12 @@ func (s *AppContext) RunRouterTurn(ctx context.Context, req kanban.RouterAgentRe
 		agentName = "claude"
 	}
 	readOnly := req.ReadOnly
+	codexTurn := agentName == "codex"
+	if codexTurn {
+		if err := s.checkCodexTaskRouter(req); err != nil {
+			return kanban.RouterAgentResult{}, err
+		}
+	}
 	var (
 		key string
 		err error
@@ -273,7 +279,11 @@ func (s *AppContext) RunRouterTurn(ctx context.Context, req kanban.RouterAgentRe
 	}
 	policy := routerAgentToolPolicy(req.ToolPolicy)
 	var tools []agenttypes.ToolSpec
-	if readOnly {
+	if codexTurn {
+		var release func()
+		tools, release = s.bindCodexTaskTools(ctx, rootID, key, req.Tools)
+		defer release()
+	} else if readOnly {
 		// 复核只拿 Read/Grep/Glob：它要判断「做没做完」，不能顺手改代码。
 		policy = routerVerifierToolPolicy()
 	} else {
@@ -307,6 +317,7 @@ func (s *AppContext) RunRouterTurn(ctx context.Context, req kanban.RouterAgentRe
 		DeveloperInstructions: developerInstructions,
 		ConfigDir:             configDir,
 		Tools:                 tools,
+		TurnScopedTools:       codexTurn,
 		ToolPolicy:            policy,
 		OnUpdate: func(update agenttypes.Event) {
 			watchdog.Touch()

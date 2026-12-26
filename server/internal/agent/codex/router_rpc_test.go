@@ -1,0 +1,88 @@
+package codex
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+
+	"mindfs/server/internal/agent/types"
+)
+
+const readyRouter = `{"id":1,"result":{}}
+{"id":2,"result":{"thread":{"id":"t","ephemeral":true,"environments":[]},"model":"astra","sandbox":{"type":"readOnly","networkAccess":false},"approvalPolicy":"never"}}
+{"id":3,"result":{"turn":{"id":"v"}}}
+`
+const callRouter = `{"method":"item/tool/call","id":0,"params":{"threadId":"t","turnId":"v","callId":"call","tool":"router_test","arguments":{}}}
+`
+const doneRouter = `{"method":"turn/completed","params":{"threadId":"t","turn":{"id":"v","status":"completed"}}}
+`
+
+func TestRouterExchangeRejectsStaleOrUnknownCalls(t *testing.T) {
+	for _, bad := range []string{
+		strings.Replace(callRouter, `"v"`, `"old"`, 1), strings.Replace(callRouter, `"t"`, `"other"`, 1),
+		strings.Replace(callRouter, "router_test", "shell", 1), strings.Replace(callRouter, "item/tool/call", "item/commandExecution/requestApproval", 1),
+		strings.Replace(callRouter, `"tool":`, `"namespace":"other","tool":`, 1),
+		strings.Replace(callRouter, `"arguments":{}`, `"arguments":null`, 1),
+	} {
+		s := routerSession{model: "astra", tools: routerWireTestSpecs()}
+		s.tools[0].Handler = func(context.Context, json.RawMessage) (string, error) {
+			t.Fatal("stale or unauthorized handler")
+			return "", nil
+		}
+		if err := s.exchange(t.Context(), strings.NewReader(readyRouter+bad+doneRouter), &bytes.Buffer{}, "brief"); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+}
+func TestRouterExchangeDeduplicatesAndReportsErrors(t *testing.T) {
+	s := routerSession{model: "astra", tools: routerWireTestSpecs()}
+	calls := 0
+	s.tools[0].Handler = func(context.Context, json.RawMessage) (string, error) {
+		calls++
+		return "", errors.New("correct the field")
+	}
+	var out bytes.Buffer
+	if err := s.exchange(t.Context(), strings.NewReader(readyRouter+callRouter+callRouter+doneRouter), &out, "brief"); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 || strings.Count(out.String(), "correct the field") != 2 || strings.Count(out.String(), `"success":false`) != 2 {
+		t.Fatalf("calls %d: %s", calls, out.String())
+	}
+}
+func TestRouterExchangeFailsClosed(t *testing.T) {
+	s := routerSession{model: "astra", tools: routerWireTestSpecs()}
+	for _, bad := range []string{readyRouter, strings.Replace(readyRouter, "astra", "fallback", 1) + doneRouter, strings.Replace(readyRouter, "readOnly", "dangerFullAccess", 1) + doneRouter, strings.Replace(readyRouter, "[]", "null", 1) + doneRouter, readyRouter + strings.Replace(doneRouter, "completed\"}}", "failed\"}}", 1)} {
+		if err := s.exchange(t.Context(), strings.NewReader(bad), &bytes.Buffer{}, "brief"); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+}
+
+func TestRouterExchangeActivityWithoutDuplicateText(t *testing.T) {
+	var activity int
+	var text string
+	s := routerSession{model: "astra", tools: routerWireTestSpecs(), update: func(e types.Event) {
+		switch e.Type {
+		case types.EventTypeRouterActivity:
+			activity++
+			if e.Data != nil {
+				t.Fatal("unexpected activity payload")
+			}
+		case types.EventTypeMessageChunk:
+			text += e.Data.(types.MessageChunk).Content
+		}
+	}}
+	const events = `{"method":"item/reasoning/summaryTextDelta","params":{"threadId":"t","turnId":"v","delta":"partial"}}
+{"method":"item/agentMessage/delta","params":{"threadId":"t","turnId":"v","delta":"OK"}}
+{"method":"item/completed","params":{"threadId":"t","turnId":"v","item":{"type":"agentMessage","text":"OK"}}}
+`
+	if err := s.exchange(t.Context(), strings.NewReader(readyRouter+events+doneRouter), &bytes.Buffer{}, "brief"); err != nil {
+		t.Fatal(err)
+	}
+	if activity != 2 || text != "OK" {
+		t.Fatalf("activity=%d text=%q", activity, text)
+	}
+}

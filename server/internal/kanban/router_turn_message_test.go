@@ -205,7 +205,8 @@ func TestRouterTurnStateReopensAfterEmptyOrFailedSession(t *testing.T) {
 	rs := &RouterService{store: NewRouterStore(store.db)}
 	last := time.Now().UTC().Add(-time.Minute).Truncate(time.Second)
 
-	first, at := rs.routerTurnState(ctx, "task-missing", "hash-a")
+	config := RouterConfig{}.Normalized()
+	first, at := rs.routerTurnState(ctx, "task-missing", "hash-a", config)
 	if !first || !at.IsZero() {
 		t.Fatalf("missing record: first=%v last=%v, want true/zero", first, at)
 	}
@@ -215,7 +216,7 @@ func TestRouterTurnStateReopensAfterEmptyOrFailedSession(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("UpsertSession: %v", err)
 	}
-	first, at = rs.routerTurnState(ctx, "task-state", "hash-a")
+	first, at = rs.routerTurnState(ctx, "task-state", "hash-a", config)
 	if first || at.IsZero() {
 		t.Fatalf("active matching session: first=%v last=%v, want false/nonzero", first, at)
 	}
@@ -225,7 +226,7 @@ func TestRouterTurnStateReopensAfterEmptyOrFailedSession(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("UpsertSession failed: %v", err)
 	}
-	if first, at = rs.routerTurnState(ctx, "task-state", "hash-a"); !first || !at.IsZero() {
+	if first, at = rs.routerTurnState(ctx, "task-state", "hash-a", config); !first || !at.IsZero() {
 		t.Fatalf("failed session: first=%v last=%v, want true/zero (reopen needs opening)", first, at)
 	}
 	if err := rs.store.UpsertSession(ctx, &RouterSessionRecord{
@@ -234,7 +235,7 @@ func TestRouterTurnStateReopensAfterEmptyOrFailedSession(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("UpsertSession empty hash: %v", err)
 	}
-	if first, at = rs.routerTurnState(ctx, "task-state", "hash-a"); !first || !at.IsZero() {
+	if first, at = rs.routerTurnState(ctx, "task-state", "hash-a", config); !first || !at.IsZero() {
 		t.Fatalf("empty stored hash: first=%v last=%v, want true/zero", first, at)
 	}
 	// 空 SessionKey 不可能被 store 写入；这里直接验证拒绝，避免错误路径产生幽灵行。

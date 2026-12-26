@@ -286,6 +286,7 @@ func (rs *RouterService) runRouterTurnLocked(taskID string, trigger RouterTrigge
 		status = RouterDecisionApplying
 	}
 	decision := &RouterDecision{
+		turnConfig:            &config,
 		ID:                    decisionID,
 		TaskID:                taskID,
 		RootID:                trigger.RootID,
@@ -315,7 +316,7 @@ func (rs *RouterService) runRouterTurnLocked(taskID string, trigger RouterTrigge
 		decision.Error = err.Error()
 	}
 	promptHash := RouterPromptHash()
-	firstRouteTurn, lastRouteTurnAt := rs.routerTurnState(ctx, taskID, promptHash)
+	firstRouteTurn, lastRouteTurnAt := rs.routerTurnState(ctx, taskID, promptHash, config)
 	prior, err := rs.recoveryContext(ctx, trigger)
 	if err != nil {
 		log.Printf("[router] recover context task=%s: %v", taskID, err)
@@ -330,7 +331,7 @@ func (rs *RouterService) runRouterTurnLocked(taskID string, trigger RouterTrigge
 			return
 		}
 	}
-	prompt := prior + routerTurnMessageAt(brief, firstRouteTurn, lastRouteTurnAt)
+	prompt := prior + renderTaskTurnMessage(brief, firstRouteTurn, lastRouteTurnAt, config.ephemeralTaskRouter())
 	if len(prompt) > routerTurnMessageMaxBytes {
 		// 不能把未送入模型的消息记为已处理。保留原队列供分段接续。
 		log.Printf("[router] recover context exceeds budget task=%s bytes=%d; messages retained", taskID, len(prompt))
