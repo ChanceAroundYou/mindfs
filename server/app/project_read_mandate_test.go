@@ -11,8 +11,8 @@ import (
 	"mindfs/server/internal/actionclass"
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/controlsync"
-	"mindfs/server/internal/kanban"
 	projectref "mindfs/server/internal/controlsync/projectref"
+	"mindfs/server/internal/kanban"
 )
 
 // TestLCProjectReadMandate 验证控制节点只读委托窄入口（G-WTQ P2）：
@@ -102,19 +102,39 @@ func TestLCProjectReadMandate(t *testing.T) {
 			t.Fatalf("issued mandate expires=%v", m.ExpiresAt)
 		}
 		// 生产解析链（当前映射 + 负责人绑定 + 有效委托 + 决定版本 + 能力）必须接受它。
+		// 解析器与工作区装配时一样捕获假 Agent 能力，再恢复测试注入点。
+		prev := workspaceBuildTestSeam
+		workspaceBuildTestSeam.routerAgent = func(*api.AppContext) kanban.RouterAgent { return newLCSupervisorAgent() }
 		src := newProjectDialogReadGrantSource(mgr, ws.Kanban)
-		grant, err := src.ResolveProjectDialogReadGrant(ctx, kanban.ProjectDialogReadGrantRequest{
+		workspaceBuildTestSeam = prev
+		req := kanban.ProjectDialogReadGrantRequest{
 			ProjectID: ref.ProjectID, ContextKey: kanban.ProjectMainContextKey,
 			OwnerID: kanban.ProjectMainContextKey, RootID: ref.RootID,
 			// RootPath 在本层只要求非空，不做磁盘核对；给确定性占位即可。
 			RootPath: filepath.Join(os.TempDir(), ref.RootID), Ref: ref, Adapter: "claude",
-		})
+		}
+		grant, err := src.ResolveProjectDialogReadGrant(ctx, req)
 		if err != nil {
 			t.Fatalf("resolve after issue: %v", err)
 		}
 		if grant.MandateGeneration != 1 || grant.ActorID != kanban.ProjectMainContextKey ||
 			grant.ProjectID != ref.ProjectID || grant.RootID != ref.RootID {
 			t.Fatalf("resolved grant=%+v", grant)
+		}
+		// 同一真实解析器须拒绝错误绑定，并在撤销后立即拒绝原请求。
+		wrong := req
+		wrong.Ref.Revision++
+		if grant, err := src.ResolveProjectDialogReadGrant(ctx, wrong); err == nil || grant != nil {
+			t.Fatalf("mismatched binding accepted: %+v, %v", grant, err)
+		}
+		if _, err := mgr.ApplyProjectReadMandate(ctx, ws, ProjectReadMandateInput{
+			Action: ProjectReadMandateRevoke, Ref: ref,
+			ActorID: kanban.ProjectMainContextKey, ExpectedGeneration: 1,
+		}); err != nil {
+			t.Fatalf("revoke: %v", err)
+		}
+		if grant, err := src.ResolveProjectDialogReadGrant(ctx, req); err == nil || grant != nil {
+			t.Fatalf("revoked mandate accepted: %+v, %v", grant, err)
 		}
 	})
 
@@ -343,7 +363,10 @@ func TestLCProjectReadMandate(t *testing.T) {
 		mgr, ws := prmBuildWorkspace(t, ctx, f.shared)
 		_, ref := lcGrantSetupProject(t, f, ctx, ws, "missing")
 
-		cases := []struct{ name string; in ProjectReadMandateInput }{
+		cases := []struct {
+			name string
+			in   ProjectReadMandateInput
+		}{
 			{"无动作", ProjectReadMandateInput{Ref: ref, ActorID: kanban.ProjectMainContextKey,
 				ExpectedGeneration: 1, ExpiresAt: time.Now().Add(time.Hour)}},
 			{"无代次", ProjectReadMandateInput{Action: ProjectReadMandateIssue, Ref: ref,
