@@ -27,7 +27,7 @@ type workflowFinishLock struct {
 }
 
 type Service struct {
-	dialogPilots sync.Map // root ID -> *ProjectDialogActionPilot, one active proposal per root
+	dialogPilots sync.Map // pilotKey -> durable task lease, root ID -> injected test lease
 
 	// ProjectTaskIntake is wired only for the primary account during assembly.
 	ProjectTaskIntake ProjectTaskIntake

@@ -77,50 +77,6 @@ func (s *Service) SetProjectDialogActionPilot(pilot *ProjectDialogActionPilot) e
 	return nil
 }
 
-func (s *Service) projectDialogActionPilot(rootID string) *ProjectDialogActionPilot {
-	if s == nil {
-		return nil
-	}
-	if s.Roots == nil {
-		if v, ok := s.dialogPilots.Load(rootID); ok && v.(*ProjectDialogActionPilot).injected {
-			return v.(*ProjectDialogActionPilot)
-		}
-	}
-	store, err := s.taskStore(rootID)
-	if err != nil {
-		return nil
-	}
-	persisted, found, err := readPilotRegistration(context.Background(), store, rootID)
-	if err != nil {
-		return nil
-	}
-	if found {
-		if persisted == nil {
-			s.dialogPilots.Delete(rootID)
-			return nil
-		}
-		for {
-			v, loaded := s.dialogPilots.LoadOrStore(rootID, persisted)
-			if !loaded {
-				return persisted
-			}
-			current, ok := v.(*ProjectDialogActionPilot)
-			if ok && *current == *persisted {
-				return current
-			}
-			if s.dialogPilots.CompareAndSwap(rootID, v, persisted) {
-				return persisted
-			}
-		}
-	}
-	v, _ := s.dialogPilots.Load(rootID)
-	pilot, _ := v.(*ProjectDialogActionPilot)
-	if pilot != nil && pilot.injected {
-		return pilot
-	}
-	return nil
-}
-
 func projectDialogMainBinding(turn *ProjectContextTurn) ProjectContext {
 	return ProjectContext{
 		ProjectID:    turn.ProjectID,
@@ -138,6 +94,7 @@ func projectDialogMainBinding(turn *ProjectContextTurn) ProjectContext {
 
 // ProjectDialogActionPilotStatus 是只读判定结果：不写切换、授权或动作账本。
 type ProjectDialogActionPilotStatus struct {
+	ExpiresAt         time.Time
 	Piloted           bool
 	Eligible          bool
 	TaskID            string
@@ -146,12 +103,12 @@ type ProjectDialogActionPilotStatus struct {
 }
 
 // ProjectDialogActionPilotStatus 只读评估当前主对话绑定的试点资格与可查原因。
-func (s *Service) ProjectDialogActionPilotStatus(ctx context.Context, main ProjectContext) ProjectDialogActionPilotStatus {
-	pilot := s.projectDialogActionPilot(main.RootID)
+func (s *Service) taskPilotStatus(ctx context.Context, main ProjectContext, task string) ProjectDialogActionPilotStatus {
+	pilot := s.taskPilot(main.RootID, task)
 	if pilot == nil {
 		return ProjectDialogActionPilotStatus{Reason: "no explicit pilot"}
 	}
-	status := ProjectDialogActionPilotStatus{Piloted: true, TaskID: pilot.TaskID}
+	status := ProjectDialogActionPilotStatus{Piloted: true, TaskID: pilot.TaskID, ExpiresAt: pilot.ExpiresAt}
 	store, err := s.taskStore(main.RootID)
 	if err != nil {
 		status.Reason = err.Error()
@@ -179,7 +136,7 @@ func validateProjectDialogActionTarget(ctx context.Context, store *TaskStore, sv
 	if pilot == nil || svc == nil || store == nil || store.db == nil {
 		return ProjectCutoverState{}, fmt.Errorf("%w: explicit pilot unavailable", ErrProjectDialogActionPilotInvalid)
 	}
-	if svc.projectDialogActionPilot(main.RootID) != pilot {
+	if svc.taskPilot(main.RootID, pilot.TaskID) != pilot {
 		return ProjectCutoverState{}, fmt.Errorf("%w: pilot grant was revoked or replaced", ErrProjectDialogActionPilotStale)
 	}
 	if strings.TrimSpace(pilot.ActorID) == "" || strings.TrimSpace(pilot.RootID) == "" ||
@@ -335,7 +292,7 @@ func (t *ProjectContextTurn) HasPilotApprovalChannel() bool {
 		return false
 	}
 	s := t.holder.service
-	return s.projectDialogActionPilot(t.RootID) == t.dialogPilot && s.ApprovalCreator() != nil &&
+	return s.taskPilot(t.RootID, t.dialogPilot.TaskID) == t.dialogPilot && s.ApprovalCreator() != nil &&
 		s.ApprovalUser() != "" && s.ApprovalUser() == t.dialogPilot.ActorID
 }
 

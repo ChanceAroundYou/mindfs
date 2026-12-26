@@ -228,8 +228,8 @@ func (r *projectActionResume) resumeCloseout(ctx context.Context) (ProjectAction
 
 func (r *projectActionResume) checkCloseoutTarget(ctx context.Context, p projectCloseoutProposal) (ProjectCutoverState, error) {
 	var zero ProjectCutoverState
-	pilot := r.svc.projectDialogActionPilot(r.ask.RootID)
-	if pilot == nil || pilot.ActorID != r.ask.UserID || pilot.CutoverGeneration != p.Generation {
+	pilot := r.svc.taskPilot(r.ask.RootID, r.ask.TaskID)
+	if pilot == nil || pilot.ActorID != r.ask.UserID || pilot.CutoverGeneration != p.Generation || r.intent.PilotExpiresNS == 0 || pilot.ExpiresAt.UnixNano() != r.intent.PilotExpiresNS {
 		return zero, ErrProjectActionNotAuthorized
 	}
 	state, err := r.store.ProjectCutover().ResolveTask(ctx, p.Ref.RootID, p.Args.TaskID)

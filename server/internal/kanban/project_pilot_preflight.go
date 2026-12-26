@@ -73,14 +73,12 @@ func (s *Service) ProjectPilotPreflight(ctx context.Context, rootID, taskID stri
 		Owner: ProjectCutoverSideLegacy, Phase: ProjectCutoverPhaseActive,
 		ActionAuthorizationRequired: true,
 	}
-	pilot := s.projectDialogActionPilot(out.RootID)
+	pilot := s.taskPilot(out.RootID, out.TaskID)
 	if pilot != nil {
 		out.PilotRevision = pilot.ExpiresAt.UnixNano()
 	}
 	out.ExplicitPilot = pilot != nil && pilot.TaskID == out.TaskID && pilot.RootID == out.RootID
-	if pilot != nil && !out.ExplicitPilot {
-		out.PilotOccupyingTask = pilot.TaskID
-	}
+
 	if out.ExplicitPilot {
 		out.PilotExpiresAt = pilot.ExpiresAt
 		out.PilotExpired = !pilot.ExpiresAt.IsZero() && !time.Now().UTC().Before(pilot.ExpiresAt)
@@ -124,8 +122,8 @@ func (s *Service) ProjectPilotPreflight(ctx context.Context, rootID, taskID stri
 		out.PilotRenewable = true
 	}
 	if out.ExplicitPilot {
-		status := s.ProjectDialogActionPilotStatus(ctx, main)
-		if s.projectDialogActionPilot(out.RootID) != pilot || status.TaskID != out.TaskID {
+		status := s.taskPilotStatus(ctx, main, out.TaskID)
+		if s.taskPilot(out.RootID, out.TaskID) != pilot || status.TaskID != out.TaskID {
 			out.ExplicitPilot = false
 			out.Pilot.Reason = "pilot changed during preflight"
 		} else {
