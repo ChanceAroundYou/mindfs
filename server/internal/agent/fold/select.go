@@ -190,7 +190,13 @@ func selectItems(cfg Config, session *Session, policyReason string, bodyLen int,
 }
 
 func buildSelectionItems(candidates []Candidate, used []bool, probes []candidateProbe) []selectionItem {
-	items := make([]selectionItem, 0, len(candidates))
+	return buildSelectionItemsLimited(candidates, used, probes, len(candidates))
+}
+
+// The bounded shadow caller only needs to know when the active set exceeded
+// its limit. Keep scanning prior sticky entries without allocating for them.
+func buildSelectionItemsLimited(candidates []Candidate, used []bool, probes []candidateProbe, limit int) []selectionItem {
+	items := make([]selectionItem, 0, min(limit, len(candidates)))
 	for i, candidate := range candidates {
 		if i < len(used) && used[i] {
 			continue
@@ -213,6 +219,9 @@ func buildSelectionItems(candidates []Candidate, used []bool, probes []candidate
 			net:    probes[i].net,
 			tokens: candidate.Result.Tokens,
 		})
+		if len(items) > limit {
+			return items
+		}
 	}
 	sort.SliceStable(items, func(i, j int) bool {
 		if items[i].start != items[j].start {
@@ -332,14 +341,21 @@ func selectNetBenefit(items []selectionItem, bodyLen int, session *Session, budg
 		}
 		earliest := items[k].start
 		rebuild, _, source, ok := estimateRebuildTokensWithProfile(bodyLen, earliest, sumNet, session, profile)
+		if profile != nil && profile.shadowWork != nil && profile.shadowWork.reason != "" {
+			return res
+		}
 		if !ok {
 			res.Rejections.noteUnknown(source)
 			if source == RebuildSourceNonTextUnknown {
 				if nonTextEnd < 0 {
-					nonTextEnd = 0
-					for _, block := range profile.blocks {
-						if block.NonText {
-							nonTextEnd = max(nonTextEnd, block.Span.End)
+					if profile.shadowShape != nil {
+						nonTextEnd = profile.shadowShape.nonTextEnd
+					} else {
+						nonTextEnd = 0
+						for _, block := range profile.blocks {
+							if block.NonText {
+								nonTextEnd = max(nonTextEnd, block.Span.End)
+							}
 						}
 					}
 				}

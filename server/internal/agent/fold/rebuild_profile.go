@@ -29,6 +29,8 @@ type rebuildProfile struct {
 	unreliable        string
 	shadowNonText     *nonTextRebuildBound
 	shadowPrefixModel bool
+	shadowWork        *policyShadowWork
+	shadowShape       *policyShadowProfileShape
 }
 
 type rebuildInterval struct {
@@ -63,6 +65,24 @@ func estimateRebuildTokensWithProfile(bodyLen, earliest, net int, session *Sessi
 	}
 	if earliest > bodyLen {
 		earliest = bodyLen
+	}
+	if shape := profile.shadowShape; shape != nil {
+		switch {
+		case shape.invalidBeforeNonText:
+			return 0, 0, RebuildSourceDistributionUnknown, false
+		case shape.hasNonText:
+			if bound := profile.shadowNonText; bound != nil {
+				if upper, ok := bound.estimate(earliest); ok {
+					return upper, -1, RebuildSourceNonTextWindowCeiling, true
+				}
+			}
+			if !profile.shadowPrefixModel || shape.nonTextEnd > earliest {
+				return 0, 0, RebuildSourceNonTextUnknown, false
+			}
+		}
+	}
+	if work := profile.shadowWork; work != nil && !work.charge(bodyLen, len(profile.blocks)+len(profile.sticky)) {
+		return 0, 0, "", false
 	}
 	prefixModel := false
 	for _, block := range profile.blocks {
