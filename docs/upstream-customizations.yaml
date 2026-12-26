@@ -26555,6 +26555,10 @@ groups:
       - 'server/internal/kanban/router_coordinate_shared_test.go:func TestLCSharedRootSettlement('
       - 'server/internal/kanban/router_coordinate_shared_test.go:func TestLCSharedRootRecovery('
       - 'server/internal/kanban/router_coordinate_shared_test.go:func TestLCSharedRootMaintenance('
+      # 工具回执区分已申请、已授权与实际执行。严格工具显式 continue 仍保留原绑定。
+      - 'server/internal/kanban/project_action_turn.go:approval_requested'
+      - 'server/internal/kanban/project_action_resume_snapshot.go:type projectApprovalRequested struct'
+      - 'server/internal/kanban/router_user_turn_supervision_test.go:func TestUserTurnResumesPendingNodeExplicitContinue('
       - 'server/internal/kanban/project_pilot_preflight_test.go:func TestLCProjectPilotPreflight('
       - 'server/internal/kanban/project_pilot_roundtrip_test.go:func TestLCProjectPilotRoundtrip('
       - 'server/internal/kanban/project_pilot_roundtrip_fixture_test.go:func TestLCProjectPilotPausedWakeRun('

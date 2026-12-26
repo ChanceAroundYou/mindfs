@@ -65,6 +65,18 @@ func (s *Service) requestProjectActionApproval(ctx context.Context, store *TaskS
 	if user := s.ApprovalUser(); user != "" && user != i.ActorID {
 		return ErrPendingAskUnauthorized
 	}
-	_, err := creator.CreateTaskApproval(ctx, snap.approval(i))
-	return err
+	id, err := creator.CreateTaskApproval(ctx, snap.approval(i))
+	if err != nil || id == "" {
+		return err
+	}
+	// 中止本回合的提交，执行仍仅由原审批卡恢复。
+	return &projectApprovalRequested{ApprovalID: id, ActionID: i.ActionID, TaskID: i.TaskID}
 }
+
+type projectApprovalRequested struct {
+	ApprovalID string `json:"approval_id"`
+	ActionID   string `json:"action_id"`
+	TaskID     string `json:"task_id"`
+}
+
+func (e *projectApprovalRequested) Error() string { return "project action: approval requested" }

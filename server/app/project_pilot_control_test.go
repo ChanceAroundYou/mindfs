@@ -195,8 +195,8 @@ func (a *pilotProposalAgent) RunRouterTurn(ctx context.Context, req kanban.Route
 			continue
 		}
 		args := fmt.Sprintf(`{"action_seq":0,"task_id":%q,"graph":{"nodes":[{"id":"notify","kind":"notify","params":{"message":"pilot example"}}]}}`, a.task)
-		_, err := tool.Handler(ctx, []byte(args))
-		if !errors.Is(err, kanban.ErrProjectActionNotAuthorized) {
+		body, err := tool.Handler(ctx, []byte(args))
+		if err != nil || !strings.Contains(body, `"state":"approval_requested"`) {
 			a.called <- fmt.Errorf("expected approval request: %v", err)
 		} else {
 			a.called <- nil

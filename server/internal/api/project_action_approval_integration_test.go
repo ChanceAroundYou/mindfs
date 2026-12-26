@@ -52,7 +52,7 @@ func testProjectApprovalHTTP(t *testing.T, adapter string) {
 				continue
 			}
 			args := fmt.Sprintf(`{"action_seq":0,"task_id":%q,"graph":{"nodes":[{"id":"notify","kind":"notify","params":{"message":"frozen approval graph"}}]}}`, f.taskID)
-			if _, err := tool.Handler(ctx, []byte(args)); !errors.Is(err, kanban.ErrProjectActionNotAuthorized) {
+			if body, err := tool.Handler(ctx, []byte(args)); err != nil || !strings.Contains(body, `"state":"approval_requested"`) {
 				return kanban.RouterAgentResult{}, fmt.Errorf("tool must require approval, got %v", err)
 			}
 			return kanban.RouterAgentResult{SessionKey: req.SessionKey, FinalText: "等待批准"}, nil

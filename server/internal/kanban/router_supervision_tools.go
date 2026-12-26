@@ -153,9 +153,12 @@ func (e *routerToolEnv) resumeNodeTool(obs *SupervisionObservation) RouterToolSp
 			action := RouterAction{Reason: nodeID, SessionMode: sessionMode, BoundSessionKey: sessionKey,
 				Body: truncateRouterText(strings.TrimSpace(args.Reason), supervisionSummaryLimit)}
 			if row, ok := obs.resumeTargets[nodeID]; ok {
-				if args.Restore || args.Reopen || sessionMode != "" {
+				// 严格工具适配器可能显式填入 continue。只允许保留原绑定，
+				// 禁止切到历史会话或新建会话，随后仍由执行端复核节点快照。
+				if args.Restore || args.Reopen || sessionKey != "" || (sessionMode != "" && sessionMode != RouterSessionModeContinue) {
 					return "", errors.New("pending/skipped resume does not accept restore, reopen or session changes")
 				}
+				action.SessionMode = ""
 				action.Kind = RouterActionResumeRun
 				action.RunID = obs.RunID
 				action.NodeID = nodeID

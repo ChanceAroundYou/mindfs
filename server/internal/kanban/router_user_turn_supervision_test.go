@@ -262,3 +262,19 @@ func TestUserTurnResumesPendingNode(t *testing.T) {
 		return err == nil
 	})
 }
+
+func TestUserTurnResumesPendingNodeExplicitContinue(t *testing.T) {
+	f := newCoordinateFixture(t, RouterModeCoordinate)
+	f.stopLoop(t)
+	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodePending})
+	f.markOwned(t, "task-1", "run-1", "decision-1")
+	f.setTaskStatus(t, "task-1", StatusPending)
+	f.agent.calls = []scriptedRouterCall{{tool: "router_resume_node", args: map[string]any{"node_id": "agent-1", "session_mode": "continue", "session_key": "", "restore": false, "reopen": false, "reason": "resume pending"}}}
+	ctx := context.Background()
+	_, _, err := f.activity.CreateUserActivity(ctx, "task-1", "继续待运行节点", CommentWorkflowChoiceEmpty, nil)
+	must(t, err, "resume")
+	waitForCondition(t, func() bool {
+		_, err := f.store.RunflowNodeByKey(ctx, "run-1", "agent-1", "", 0)
+		return err == nil
+	})
+}

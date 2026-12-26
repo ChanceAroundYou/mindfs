@@ -13,7 +13,7 @@ import (
 func newResumeFixture(t *testing.T, deps ...string) (*lcDialogActionFixture, *PendingAskApprovalLifecycle, PendingAsk) {
 	t.Helper()
 	var fx *lcDialogActionFixture
-	var denied error
+	var received lcActionToolReply
 	fx = newLCDialogActionFixture(t, "proj_resume", func(ctx context.Context, req RouterAgentRequest) (RouterAgentResult, error) {
 		tool, err := lcFindActionTool(req)
 		if err != nil {
@@ -24,10 +24,14 @@ func newResumeFixture(t *testing.T, deps ...string) (*lcDialogActionFixture, *Pe
 			args["depends_on"] = deps
 		}
 		for range 2 {
-			_, denied = lcInvokeActionTool(ctx, tool, args)
-			if !errors.Is(denied, ErrProjectActionNotAuthorized) {
-				return RouterAgentResult{}, denied
+			reply, err := lcInvokeActionTool(ctx, tool, args)
+			if err != nil {
+				return RouterAgentResult{}, err
 			}
+			if received.ActionID != "" && received.ActionID != reply.ActionID {
+				return RouterAgentResult{}, errors.New("approval request changed on replay")
+			}
+			received = reply
 		}
 		return RouterAgentResult{SessionKey: req.SessionKey, FinalText: "done"}, nil
 	})
@@ -39,8 +43,8 @@ func newResumeFixture(t *testing.T, deps ...string) (*lcDialogActionFixture, *Pe
 	fx.svc.SetApprovalUserProvider(user)
 	msg := fx.postMessage(t, "resume", "private-input")
 	fx.serveProjectDialog(t, msg)
-	if !errors.Is(denied, ErrProjectActionNotAuthorized) || fx.mustActionState(t) != (lcDialogActionSnapshot{}) {
-		t.Fatalf("before approval: %v", denied)
+	if received.ActionID != fx.dialogActionID(msg.ID, 0) || received.State != "approval_requested" || received.Started || received.RunID != "" || received.Recorded || fx.mustActionState(t) != (lcDialogActionSnapshot{}) {
+		t.Fatalf("before approval: %+v", received)
 	}
 	ask := mustResumeAsk(t, fx, msg.ID)
 	checkResumeApproval(t, fx, msg.ID, ask)
