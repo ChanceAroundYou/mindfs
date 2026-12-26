@@ -50,6 +50,14 @@ func (s *Service) sweepTaskWake(ctx context.Context, store *TaskStore, user stri
 	var routed []routedTaskWakeRow
 	var errs []error
 	for _, r := range rows {
+		handled, err := s.drainFrozenTaskWake(ctx, store, &r, now)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("task %s: %w", r.TaskID, err))
+			continue
+		}
+		if handled {
+			continue
+		}
 		ready, err := s.observeTaskWake(ctx, store, &r, now)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("task %s: %w", r.TaskID, err))
@@ -84,6 +92,13 @@ func (s *Service) observeTaskWake(ctx context.Context, store *TaskStore, r *task
 	if r.wakeID != "" {
 		// 旧 Run、已解决的提问和过期错误不再投递。重新登记后下一拍以最新事实结算。
 		if closed || version != r.cursor {
+			hold, err := taskWakeFrozenClaimHold(ctx, store, r)
+			if err != nil {
+				return false, err
+			}
+			if hold {
+				return false, nil
+			}
 			return false, store.settleTaskWakes(ctx, []taskWakeRow{*r}, r.request, now, TaskWakeClosed, !closed, "")
 		}
 		return !parseProjectWaitTime(r.due).After(now), nil
