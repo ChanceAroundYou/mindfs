@@ -111,8 +111,11 @@ if [[ -f .git/MERGE_HEAD ]]; then
 fi
 
 BRANCH="$(git branch --show-current)"
-[[ "$BRANCH" == "main" ]] || die "当前在 $BRANCH，不是 main。先合并到主分支再部署。"
-ok "分支 main，工作区提交 $(git rev-parse --short HEAD)"
+if [[ "$BRANCH" != "main" ]]; then
+  [[ $DO_PUSH == 0 ]] || die "当前在 $BRANCH，不是 main；非 main 部署必须使用 --no-push"
+  [[ -z "$(git status --porcelain)" ]] || die "非 main 部署要求工作区干净"
+fi
+ok "分支 $BRANCH，工作区提交 $(git rev-parse --short HEAD)"
 
 # ── 1. 可选：先提交 ──
 if [[ -n "$MESSAGE" ]]; then
