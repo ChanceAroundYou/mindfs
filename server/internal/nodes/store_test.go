@@ -1,6 +1,9 @@
 package nodes
 
-import "testing"
+import (
+	"sync"
+	"testing"
+)
 
 // 顺序是控制面数据：List 按 Order 升序，Order==0 的旧行排在最后并保持原相对顺序。
 func TestListSortsByOrderWithLegacyRowsLast(t *testing.T) {
@@ -415,4 +418,32 @@ func findNode(t *testing.T, list []NodeConnection, id string) NodeConnection {
 	}
 	t.Fatalf("找不到节点 %s：%+v", id, list)
 	return NodeConnection{}
+}
+
+func TestCreateUniqueConcurrentName(t *testing.T) {
+	store, err := NewStoreAt(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	results := make(chan bool, 2)
+	for _, id := range []string{"a", "b"} {
+		wg.Add(1)
+		go func(id string) {
+			defer wg.Done()
+			_, _, taken, err := store.CreateUnique(NodeConnection{ID: id, Name: "test", RelayURL: "https://example.test"})
+			results <- err == nil && !taken
+		}(id)
+	}
+	wg.Wait()
+	close(results)
+	successes := 0
+	for ok := range results {
+		if ok {
+			successes++
+		}
+	}
+	if successes != 1 || len(store.List()) != 1 {
+		t.Fatalf("successes=%d nodes=%v", successes, store.List())
+	}
 }

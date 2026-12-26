@@ -4,13 +4,12 @@
 # 用法:
 #   bash scripts/relay-enroll.sh --node pc-wsl --host pc-wsl [--restart] [--disable-agent-sync]
 #
-# 前置：本机 controller 在跑（默认 http://127.0.0.1:7331），控制面 token 可读，
+# 前置：本机 controller 在跑，mindfs CLI 支持 node issue-token，
 #   nodes.json 里已有同名节点行（instance_id 取该行 ID，避免与同主机名的边控行撞车）。
 # 幂等：重跑会重签 token；旧 token 在签发瞬间失效，必须同一次写入新 token 文件。
 #
 # 环境变量:
 #   MINDFS_CONTROLLER_URL        worker 拨号用的主控基址（默认 https://home.xiaokubao.space/mindfs）
-#   MINDFS_CONTROLLER_LOCAL_URL  本机签发 token 的基址（默认 http://127.0.0.1:7331/mindfs）
 #   MINDFS_RELAY_TTL_HOURS       token 有效期（默认 720，即上限 30 天）
 set -euo pipefail
 
@@ -25,7 +24,6 @@ RESTART=0
 NO_WAIT=0
 DISABLE_AGENT_SYNC=0
 CONTROLLER_URL="${MINDFS_CONTROLLER_URL:-https://home.xiaokubao.space/mindfs}"
-CONTROLLER_LOCAL_URL="${MINDFS_CONTROLLER_LOCAL_URL:-http://127.0.0.1:7331/mindfs}"
 TTL_HOURS="${MINDFS_RELAY_TTL_HOURS:-720}"
 
 step() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
@@ -51,94 +49,32 @@ done
 [[ -n "$HOST" ]] || die "缺少 --host（ssh 别名）"
 [[ "$ROLE" == "worker" || "$ROLE" == "edge" ]] || die "--role 只支持 worker / edge"
 
-CFG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/mindfs"
-
-# 控制面 token：优先当前 profile 的 token，其次旧布局的根目录 token。
-TOKEN_PATH=""
-if [[ -f "$CFG_DIR/active-profile" ]]; then
-  active="$(tr -d '[:space:]' < "$CFG_DIR/active-profile")"
-  if [[ -n "$active" && -f "$CFG_DIR/profiles/$active/control_sync.token" ]]; then
-    TOKEN_PATH="$CFG_DIR/profiles/$active/control_sync.token"
-  fi
-fi
-if [[ -z "$TOKEN_PATH" && -f "$CFG_DIR/control_sync.token" ]]; then
-  TOKEN_PATH="$CFG_DIR/control_sync.token"
-fi
-[[ -n "$TOKEN_PATH" ]] || die "找不到控制面 token（$CFG_DIR/control_sync.token）；relay token 只能由 controller 签发"
-
-NODES_FILE="$CFG_DIR/nodes.json"
-[[ -f "$NODES_FILE" ]] || die "找不到节点表：$NODES_FILE"
-
 step "解析节点 $NODE_NAME 的 instance_id"
-if [[ -z "$INSTANCE_ID" ]]; then
-  INSTANCE_ID="$(python3 - "$NODES_FILE" "$NODE_NAME" <<'PY'
-import json, sys
-rows = json.load(open(sys.argv[1]))
-name = sys.argv[2]
-matched = [r for r in rows if (r.get("name") or "").strip() == name]
-if len(matched) != 1:
-    sys.exit("节点表里名为 %r 的行有 %d 条，无法确定 instance_id" % (name, len(matched)))
-row = matched[0]
-# 行 ID 是该节点的稳定标识；instanceId 可能被主机名派生值占用（例如 pc-wsl 与 pc 共用 "pc"）。
-print((row.get("id") or "").strip())
-PY
-)" || die "解析 instance_id 失败"
-fi
-[[ -n "$INSTANCE_ID" ]] || die "节点行没有 id，无法作为 instance_id"
+NODE_JSON="$(mindfs node info "$NODE_NAME" --json)" || die "读取节点失败"
+NODE_FIELDS="$(printf '%s' "$NODE_JSON" | python3 -c 'import json,sys; a=json.load(sys.stdin); assert len(a)==1, "节点必须唯一"; n=a[0]; print(n.get("id", "")); print(n.get("role", ""))')" || die "解析节点失败"
+NODE_ID="$(printf '%s\n' "$NODE_FIELDS" | sed -n '1p')"
+NODE_ROLE="$(printf '%s\n' "$NODE_FIELDS" | sed -n '2p')"
+[[ -n "$NODE_ID" && "$NODE_ROLE" == "$ROLE" ]] || die "节点 ID 或角色不匹配"
+[[ -z "$INSTANCE_ID" || "$INSTANCE_ID" == "$NODE_ID" ]] || die "指定 instance-id 与节点 ID 不同"
+INSTANCE_ID="$NODE_ID"
 
 step "从主控签发 relay token"
-PAYLOAD_FILE="$(mktemp)"
-trap 'rm -f "$PAYLOAD_FILE"' EXIT
-python3 - "$TOKEN_PATH" "$CONTROLLER_LOCAL_URL" "$INSTANCE_ID" "$ROLE" "$NODE_NAME" "$TTL_HOURS" "$CONTROLLER_URL" "$DISABLE_AGENT_SYNC" "$PAYLOAD_FILE" <<'PY' || die "签发 relay token 失败"
-import hashlib, hmac, json, secrets, sys, time, urllib.error, urllib.request
-
-(token_path, base, instance_id, role, name, ttl_hours,
- controller_url, disable_sync, out_path) = sys.argv[1:10]
-token = open(token_path).read().strip()
-body = json.dumps({
-    "instance_id": instance_id,
-    "role": role,
-    "name": name,
-    "ttl_hours": int(ttl_hours),
-}, separators=(",", ":")).encode()
-timestamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-nonce = secrets.token_hex(16)
-signature = hmac.new(
-    token.encode(), timestamp.encode() + b"\n" + nonce.encode() + b"\n" + body, hashlib.sha256
-).hexdigest()
-req = urllib.request.Request(
-    base.rstrip("/") + "/api/enrollment/tokens",
-    data=body,
-    method="POST",
-    headers={
-        "Authorization": "Bearer " + token,
-        "X-MindFS-Instance": "relay-enroll",
-        "X-MindFS-Timestamp": timestamp,
-        "X-MindFS-Nonce": nonce,
-        "X-MindFS-Signature": signature,
-        "Content-Type": "application/json",
-    },
-)
-try:
-    with urllib.request.urlopen(req, timeout=15) as resp:
-        issued = json.load(resp)
-except urllib.error.HTTPError as e:
-    sys.exit("HTTP %d: %s" % (e.code, e.read().decode(errors="replace")))
-except urllib.error.URLError as e:
-    sys.exit("连接主控失败：%s" % e)
-
-plain = (issued.get("token") or "").strip()
-if not plain:
-    sys.exit("主控响应里没有 token：%r" % issued)
-json.dump({
-    "token": plain,
-    "instance_id": instance_id,
-    "role": role,
-    "name": name,
-    "controller_url": controller_url,
-    "disable_agent_sync": disable_sync == "1",
-}, open(out_path, "w"))
-PY
+PRIVATE_DIR="$(mktemp -d)"
+trap 'rm -rf "$PRIVATE_DIR"' EXIT
+TOKEN_FILE="$PRIVATE_DIR/relay.token"
+PAYLOAD_FILE="$PRIVATE_DIR/payload.json"
+mindfs node issue-token "$NODE_NAME" --out "$TOKEN_FILE" --ttl-hours "$TTL_HOURS" || die "签发 relay token 失败"
+python3 - "$TOKEN_FILE" "$INSTANCE_ID" "$ROLE" "$NODE_NAME" "$CONTROLLER_URL" "$DISABLE_AGENT_SYNC" "$PAYLOAD_FILE" <<'PYCODE'
+import json, sys
+(token_path, instance_id, role, name, controller_url, disable_sync, out_path) = sys.argv[1:]
+with open(token_path) as f:
+    token = f.read().strip()
+if not token:
+    sys.exit("relay token 为空")
+with open(out_path, "w") as f:
+    json.dump({"token": token, "instance_id": instance_id, "role": role, "name": name,
+               "controller_url": controller_url, "disable_agent_sync": disable_sync == "1"}, f)
+PYCODE
 ok "已签发（instance=$INSTANCE_ID name=$NODE_NAME ttl=${TTL_HOURS}h）"
 
 step "写入 $HOST 的 enrollment 配置"
@@ -220,8 +156,8 @@ fi
 
 step "等待主控登记 $NODE_NAME"
 for _ in $(seq 1 20); do
-  if curl -fsS --max-time 5 "$CONTROLLER_URL/relay/$NODE_NAME/health" >/dev/null 2>&1; then
-    ok "relay/$NODE_NAME/health 可达"
+  if mindfs node online "$NODE_NAME" >/dev/null 2>&1; then
+    ok "relay/$NODE_NAME 已连接"
     exit 0
   fi
   sleep 2

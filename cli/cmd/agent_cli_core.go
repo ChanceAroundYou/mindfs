@@ -29,6 +29,9 @@ const agentCLIUsage = `usage:
   mindfs status                    本机守护进程健康与版本
   mindfs nodes | node list         节点表（在线态与角色）
   mindfs node info <name>          单节点详情
+  mindfs node register <name> --role worker --relay-url <url>
+  mindfs node issue-token <name> --out <path> [--ttl-hours 720]
+  mindfs node online <name>        检查 relay 隧道
   mindfs roots | root list         项目根登记
   mindfs root add <path>           登记项目根
   mindfs root remove <path>        移除项目根
@@ -193,6 +196,9 @@ func agentCLIDispatch(args []string, stdout, stderr io.Writer, addrOverride, loc
 	case "status":
 		return agentCLIStatus(client, stdout, stderr), nil
 	case "nodes", "node":
+		if verb == "node" && len(rest) > 0 && (rest[0] == "register" || rest[0] == "issue-token" || rest[0] == "online") {
+			return agentCLINodeAdmin(rest, client, stdout, stderr), nil
+		}
 		return agentCLINodes(verb, rest, client, stdout, stderr), nil
 	case "roots", "root":
 		return agentCLIRoots(verb, rest, client, stdout, stderr), nil
@@ -255,6 +261,9 @@ func agentCLINodes(verb string, rest []string, client *agentCLIClient, stdout, s
 	targetName := ""
 	if verb == "node" && len(rest) > 0 {
 		switch rest[0] {
+		case "help", "--help", "-h":
+			fmt.Fprint(stdout, "usage: mindfs node list | info <name>\n"+nodeAdminUsage)
+			return exitOK
 		case "list":
 			if len(rest) > 1 {
 				return agentCLIExitWithError(stderr, &agentUsageError{err: errors.New("usage: mindfs node list")})

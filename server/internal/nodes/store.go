@@ -204,6 +204,36 @@ func (s *Store) Upsert(node NodeConnection) (NodeConnection, error) {
 	return node, s.saveLocked()
 }
 
+// CreateUnique appends a new node only if its name remains unique while the
+// store lock is held. This prevents concurrent local registrations racing.
+func (s *Store) CreateUnique(node NodeConnection) (NodeConnection, NodeConnection, bool, error) {
+	node.ID = strings.TrimSpace(node.ID)
+	node.Name = strings.TrimSpace(node.Name)
+	node.URL = strings.TrimSpace(strings.TrimRight(node.URL, "/"))
+	node.RelayURL = strings.TrimSpace(strings.TrimRight(node.RelayURL, "/"))
+	node.InstanceID = strings.TrimSpace(node.InstanceID)
+	node.Role = normalizeConnectionRole(node.Role)
+	if node.ID == "" || node.Name == "" || (node.URL == "" && node.RelayURL == "") {
+		return NodeConnection{}, NodeConnection{}, false, errors.New("id, name and url required")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, n := range s.data {
+		if n.ID == node.ID || strings.EqualFold(strings.TrimSpace(n.Name), node.Name) {
+			return NodeConnection{}, n, true, nil
+		}
+	}
+	if node.Order == 0 {
+		node.Order = s.nextOrderLocked()
+	}
+	s.data = append(s.data, node)
+	if err := s.saveLocked(); err != nil {
+		s.data = s.data[:len(s.data)-1]
+		return NodeConnection{}, NodeConnection{}, false, err
+	}
+	return node, NodeConnection{}, false, nil
+}
+
 // SetRelay 把一条 relay 通道并进设备对应的节点行（按 InstanceID 配对）。
 //
 // 找不到设备时才新建一行 relay-only 节点；绝不产生 relay:* 这样的第二节点。

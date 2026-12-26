@@ -27316,3 +27316,33 @@ groups:
       - 'server/internal/agent/claude/session_subagent_models.go:func ReadSubagentSelector'
       - 'server/internal/agent/codex/session_subagent_observer.go:func (s *session) SubagentObserver'
       - 'web/src/components/stream/collabToolDetails.ts:export function collabToolOutput'
+
+  - id: G-WUD
+    title: 本地节点登记与 relay CLI
+    kind: feature
+    symptom: 主控无法从本地 CLI 登记 worker 或签发 relay 凭据，部署依赖手工控制面访问。
+    why: 本地直接调用可以登记节点、签发凭据并检测隧道；普通部署不应重签导致旧凭据失效。
+    files:
+      - cli/cmd/agent_cli_core.go
+      - cli/cmd/agent_cli_node_admin.go
+      - cli/cmd/agent_cli_node_admin_test.go
+      - server/internal/api/http_local.go
+      - server/internal/api/http_local_agent_node_admin.go
+      - server/internal/api/http_local_agent_node_admin_test.go
+      - server/internal/nodes/store.go
+      - server/internal/nodes/store_test.go
+      - internal/agentskills/skills/mindfs-core.md
+      - scripts/relay-enroll.sh
+      - scripts/deploy-wsl.sh
+      - scripts/deploy-fn.sh
+      - docs/archive/plans/2026-12-27-node-enrollment-cli.md
+      - docs/plans/PLAN_HISTORY.md
+    tests:
+      - cli/cmd/agent_cli_node_admin_test.go
+      - server/internal/api/http_local_agent_node_admin_test.go
+      - server/internal/nodes/store_test.go
+    anchors:
+      - 'cli/cmd/agent_cli_node_admin.go:func agentCLINodeAdmin'
+      - 'server/internal/api/http_local_agent_node_admin.go:func (h *HTTPHandler) handleLocalNodeRegister'
+      - 'server/internal/api/http_local_agent_node_admin.go:func (h *HTTPHandler) handleLocalNodeIssueToken'
+      - 'scripts/relay-enroll.sh:mindfs node issue-token'

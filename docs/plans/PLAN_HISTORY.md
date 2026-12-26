@@ -2,6 +2,10 @@
 
 > 历史执行记录与 Completed 表原文搬移，未改写事实。本文件是历史记录，不维护 Active 清单；Active 只以 [plans 索引](README.md) 为准。
 
+## 2026-12-27 本地节点登记 CLI（Scope: G-WUD）
+
+- [节点登记 CLI](../archive/plans/2026-12-27-node-enrollment-cli.md) — 本地主控支持登记节点、签发 relay 凭据和查询隧道，普通部署不自动轮换凭据；已完成定向验证，等待部署与节点接入。
+
 ## 2026-12-24 Live Compact 第五期窗口、缓存证据和折叠收益（Scope: G-WTS / G-WTU / G-WTV / G-WTX / G-WTY）
 
 - [Live Compact 第五期](../archive/plans/2026-12-24-live-compact-5.md) — #245、#246、#247、#252、#253 均已验收归档。首次精简 25c521eb、缓存样本 98903636、异步观测 5e199411、实测窗口 ea4f1e89、折叠策略 c7d0cf29、观测对照基准 ca1b1a0f 已入本地 main。11 个 Go 包与针对性竞态通过，定制清单仍有 8 项既有问题。未部署，需上线样本评估成本、增长和原生压缩间隔。

@@ -37,12 +37,12 @@ tar -C "$ROOT" -cf - mindfs agents.json \
   || die "产物传输失败（$FN_HOST）"
 
 step "登记 fn 的 relay"
-if [[ "${MINDFS_RELAY_ENROLL:-1}" == "1" ]]; then
+if [[ "${MINDFS_RELAY_ENROLL:-0}" == "1" ]]; then
   if ! bash "$ROOT/scripts/relay-enroll.sh" --node fn --host "$FN_HOST" --no-wait; then
     printf '    \033[33m! relay 登记失败，继续安装；排查后重跑或 MINDFS_RELAY_ENROLL=0 跳过\033[0m\n'
   fi
 else
-  echo 'MINDFS_RELAY_ENROLL=0：跳过 relay 登记'
+  echo '跳过 relay 重签；需要轮换时设置 MINDFS_RELAY_ENROLL=1'
 fi
 
 step "fn 安装并重启"
