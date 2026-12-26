@@ -26846,6 +26846,7 @@ groups:
       - 'server/internal/agent/proxy/live_compact_comparison_test.go:func TestReplayShadowSeparatesAppliedAndSimulated('
       - 'server/internal/agent/proxy/live_compact_followup_test.go:func TestReplayFoldFollowupRequiresContinuity('
       - 'server/internal/agent/proxy/live_compact_metadata_lc6_test.go:func TestMetadataExplicitZeroWriteVsMissing('
+      - 'server/internal/agent/proxy/live_compact_metadata_lc6_test.go:func TestLiveCompactMetadataRoundTripTracksNewThenSticky('
       - 'server/internal/agent/proxy/live_compact_metadata_bench_test.go:func BenchmarkMetadataRequestPath('
       - 'server/internal/agent/proxy/live_compact_metadata_offline_test.go:func TestLiveCompactMetadataOfflineMatrixAndSessionHoldout('
       - 'server/internal/agent/proxy/live_compact_metadata_test.go:func TestMetadataCapsBytesOnRestart('
