@@ -124,6 +124,15 @@ func ReadLocalCLIEndpoint(addr string) (LocalCLIEndpoint, error) {
 		return LocalCLIEndpoint{}, err
 	}
 	key := localCLITokenKey(addr)
+	// A single recorded endpoint is unambiguous, even on a non-default port.
+	// Keep the conventional default when it is recorded or multiple entries exist.
+	if strings.TrimSpace(addr) == "" {
+		if _, hasDefault := store.TLS[key]; !hasDefault && len(store.TLS) == 1 {
+			for candidate := range store.TLS {
+				key = candidate
+			}
+		}
+	}
 	_, known := store.TLS[key]
 	if !known {
 		if _, tok := store.Tokens[key]; !tok {

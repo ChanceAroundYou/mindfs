@@ -140,3 +140,21 @@ func TestLocalChannelDiscoveryIsEndpointScoped(t *testing.T) {
 		t.Fatal("stale IPC address")
 	}
 }
+
+func TestLocalCLIEndpointDiscoversSingleNondefaultPort(t *testing.T) {
+	setTestConfigHome(t, t.TempDir())
+	if _, err := EnsureLocalCLIEndpoint("127.0.0.1:7341", "/mindfs", "hasee-wsl", false); err != nil {
+		t.Fatal(err)
+	}
+	ep, err := ReadLocalCLIEndpoint("")
+	if err != nil || ep.Addr != "127.0.0.1:7341" || ep.Prefix != "/mindfs" {
+		t.Fatalf("endpoint = %+v err=%v", ep, err)
+	}
+	if _, err = EnsureLocalCLIEndpoint("127.0.0.1:7331", "/mindfs", "home", false); err != nil {
+		t.Fatal(err)
+	}
+	ep, err = ReadLocalCLIEndpoint("")
+	if err != nil || ep.Addr != "127.0.0.1:7331" {
+		t.Fatalf("default endpoint = %+v err=%v", ep, err)
+	}
+}

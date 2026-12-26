@@ -17342,6 +17342,7 @@ groups:
       - server/internal/nodes/store_test.go
     tests:
       - server/internal/nodes/store_test.go
+      - server/app/local_cli_token_test.go
     anchors:
       - 'server/internal/nodes/store.go:func uniqueDirectRowByName(rows []NodeConnection, instanceID, incomingRole string) (int, bool) {'
       - 'server/internal/nodes/store.go:if i, ok := uniqueDirectRowByName(s.data, instanceID, incomingRole); ok {'
@@ -27331,6 +27332,8 @@ groups:
       - server/internal/api/http_local_agent_node_admin_test.go
       - server/internal/nodes/store.go
       - server/internal/nodes/store_test.go
+      - server/app/local_cli_token.go
+      - server/app/local_cli_token_test.go
       - internal/agentskills/skills/mindfs-core.md
       - scripts/relay-enroll.sh
       - scripts/deploy-wsl.sh
@@ -27341,6 +27344,7 @@ groups:
       - cli/cmd/agent_cli_node_admin_test.go
       - server/internal/api/http_local_agent_node_admin_test.go
       - server/internal/nodes/store_test.go
+      - server/app/local_cli_token_test.go
     anchors:
       - 'cli/cmd/agent_cli_node_admin.go:func agentCLINodeAdmin'
       - 'server/internal/api/http_local_agent_node_admin.go:func (h *HTTPHandler) handleLocalNodeRegister'
