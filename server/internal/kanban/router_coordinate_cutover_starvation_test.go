@@ -22,6 +22,7 @@ func waitCutoverEventForTask(t *testing.T, f *coordinateCutoverFixture, taskID, 
 func TestCoordinateEventTurnCutoverBackoff(t *testing.T) {
 	t.Run("held_event_backs_off_without_blocking_other_task", func(t *testing.T) {
 		f := newCoordinateCutoverFixture(t, RouterModeCoordinate)
+		f.router.legacyModelForTest = true
 		f.seedTaskBinding()
 		f.freeze(0)
 		held := f.addEvent(t, RouterEvent{Kind: RouterEventTurnHeartbeat, TurnID: "held-a"})
@@ -51,6 +52,7 @@ func TestCoordinateEventTurnCutoverBackoff(t *testing.T) {
 
 	t.Run("many_held_events_do_not_starve_new_task", func(t *testing.T) {
 		f := newCoordinateCutoverFixture(t, RouterModeCoordinate)
+		f.router.legacyModelForTest = true
 		f.seedTaskBinding()
 		f.freeze(0)
 		const heldCount = routerCoordinateConsumeLimit + 5
@@ -94,6 +96,7 @@ func TestCoordinateEventTurnCutoverBackoff(t *testing.T) {
 // 跨 Router 重启保持 pending，回退旧方并越过退避后只调用一次旧模型。
 func TestRecoveryCoordinateCutoverHeldEventSurvivesRestart(t *testing.T) {
 	f := newCoordinateCutoverFixture(t, RouterModeCoordinate)
+	f.router.legacyModelForTest = true
 	f.seedTaskBinding()
 	state := f.freeze(0)
 	ev := f.addEvent(t, RouterEvent{Kind: RouterEventTurnHeartbeat, TurnID: "restart-held"})

@@ -71,6 +71,13 @@ func (rs *RouterService) forwardOneProjectInstruction(ctx context.Context, store
 		return err
 	}
 	if !found {
+		task, err := store.GetTask(ctx, msg.TaskID)
+		if err != nil {
+			return err
+		}
+		if err := routeTaskStatusError(task.Status); err != nil {
+			return err
+		}
 		if state.Phase != ProjectCutoverPhaseActive || state.Owner != ProjectCutoverSideProject {
 			return errors.New("instruction awaits project ownership")
 		}
@@ -146,6 +153,16 @@ func (rs *RouterService) forwardOneProjectInstruction(ctx context.Context, store
 func (rs *RouterService) routeProjectInstruction(taskID string, trigger RouterTrigger) {
 	ctx := context.Background()
 	if err := rs.forwardProjectInstruction(ctx, taskID, trigger); err != nil {
+		if errors.Is(err, ErrTaskClosed) {
+			activity, lookupErr := rs.service.ActivityServiceForRoot(rs.rootID)
+			if lookupErr == nil {
+				lookupErr = activity.failUnusedRoutePlaceholder(ctx, &RouterDecision{TaskID: taskID, PlaceholderActivityID: trigger.PlaceholderID}, err.Error())
+			}
+			if lookupErr != nil {
+				log.Printf("[router] task instruction placeholder update failed task=%s", taskID)
+			}
+			return
+		}
 		// The durable queue remains pending for the periodic recovery scanner.
 		logProjectInstructionHold(taskID, err)
 	}

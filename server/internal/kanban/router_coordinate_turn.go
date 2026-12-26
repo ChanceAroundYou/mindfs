@@ -159,30 +159,8 @@ func (rs *RouterService) beginCoordinateEventTurn(ctx context.Context, decision 
 		// 别的消费者（另一拍/另一进程）已经拿走；它负责落终态。
 		return false
 	}
-	if event.Kind == RouterEventScheduledCheck {
-		// A previously claimed delivery must reach receipt settlement even if
-		// the task became terminal while the project was processing it.
-		if err := ensureProjectCutoverSchema(ctx, rs.taskStore().db); err != nil {
-			rs.holdCoordinateEventForCutover(ctx, event.ID, "scheduled claim schema unavailable")
-			return false
-		}
-		var claims int
-		err := rs.taskStore().db.QueryRowContext(ctx, `SELECT COUNT(*) FROM project_task_cutover_claims WHERE root_id=? AND task_id=? AND effect_id=?`, event.RootID, event.TaskID, "router-event:"+event.ID).Scan(&claims)
-		if err != nil {
-			rs.holdCoordinateEventForCutover(ctx, event.ID, "scheduled claim lookup failed")
-			return false
-		}
-		if claims == 0 {
-			task, err := rs.taskStore().GetTask(ctx, event.TaskID)
-			if err != nil {
-				rs.completeCoordinatedEvent(ctx, event.ID, RouterEventFailed, "load scheduled task: "+err.Error())
-				return false
-			}
-			if task.RootID != event.RootID || task.ArchivedAt != "" || isTerminalStatus(task.Status) {
-				rs.completeCoordinatedEvent(ctx, event.ID, RouterEventSkipped, "scheduled task no longer active")
-				return false
-			}
-		}
+	if event.Kind == RouterEventScheduledCheck && !rs.prepareScheduledCutoverEvent(ctx, *event) {
+		return false
 	}
 	existing, err := rs.store.DecisionByTurn(ctx, decision.TaskID, decision.TurnID)
 	if err == nil && existing != nil {

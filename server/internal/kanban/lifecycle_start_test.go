@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 )
@@ -52,6 +53,7 @@ func TestLCGrantDeferredReceipt(t *testing.T) {
 	svc.SetRouterConfig(RouterConfig{Mode: RouterModeRoute, IdleClose: time.Hour})
 	svc.SetRouterAgent(agent)
 	router := svc.RouterServiceForRoot(root.ID)
+	router.legacyModelForTest = true
 	t.Cleanup(router.Close)
 	start := false
 	task, err := svc.CreateTask(t.Context(), CreateTaskInput{RootID: root.ID, Input: "deferred test", StartImmediately: &start})
@@ -70,5 +72,31 @@ func TestLCGrantDeferredReceipt(t *testing.T) {
 	}
 	if _, ok := agent.lastPrompt(); !ok {
 		t.Fatal("no Router turn")
+	}
+}
+
+func TestRunNowWithReceiptWaitsForProjectAssignment(t *testing.T) {
+	svc, root := newTestService(t, nil)
+	agent := &scriptedRouterAgent{}
+	svc.SetRouterConfig(RouterConfig{Mode: RouterModeRoute, IdleClose: time.Hour})
+	svc.SetRouterAgent(agent)
+	router := svc.RouterServiceForRoot(root.ID)
+	t.Cleanup(router.Close)
+	start := false
+	task, err := svc.CreateTask(t.Context(), CreateTaskInput{RootID: root.ID, Input: "queued until project", StartImmediately: &start})
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := onlyQueuedTaskMessage(t, svc, root.ID, task.Task.ID)
+	id, err := svc.RunNowWithReceipt(t.Context(), MoveInput{RootID: root.ID, TaskID: task.Task.ID})
+	if id != "" || !errors.Is(err, ErrProjectInstructionPending) {
+		t.Fatalf("receipt=%q err=%v", id, err)
+	}
+	retained := onlyQueuedTaskMessage(t, svc, root.ID, task.Task.ID)
+	if retained.ID != msg.ID {
+		t.Fatalf("message changed: %+v", retained)
+	}
+	if _, ok := agent.lastPrompt(); ok {
+		t.Fatal("retired task router ran")
 	}
 }

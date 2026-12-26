@@ -117,7 +117,7 @@ func newRouterService(service *Service, rootID string, config RouterConfig, stor
 func (rs *RouterService) Enqueue(trigger RouterTrigger) { rs.enqueue(trigger) }
 
 func (rs *RouterService) enqueueInstruction(ctx context.Context, trigger RouterTrigger) {
-	if rs.enqueue(trigger) {
+	if rs.enqueue(trigger) && rs.legacyModelForTest {
 		reportGrantDispatch(ctx, trigger.TurnID)
 	}
 }

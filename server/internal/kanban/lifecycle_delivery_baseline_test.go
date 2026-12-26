@@ -258,6 +258,7 @@ func testRecoveryBatch(t *testing.T, question string, overBudget bool) {
 	if rs == nil {
 		t.Fatal("RouterServiceForRoot = nil after restart")
 	}
+	rs.legacyModelForTest = true
 	defer rs.Close()
 	must(t, rs.recoverQueuedMessages(ctx), "recoverQueuedMessages")
 	waitRouterLaneIdle(t, rs, taskID, false)

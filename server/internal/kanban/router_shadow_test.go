@@ -257,6 +257,7 @@ func TestRouterLaneSerialPerTaskParallelAcrossTasks(t *testing.T) {
 	svc.SetRouterConfig(RouterConfig{Mode: RouterModeShadow, IdleClose: time.Hour})
 	svc.SetRouterAgent(probe)
 	router := svc.RouterServiceForRoot(root.ID)
+	router.legacyModelForTest = true
 	t.Cleanup(router.Close)
 
 	brief := func(taskID string) *SituationBrief {
