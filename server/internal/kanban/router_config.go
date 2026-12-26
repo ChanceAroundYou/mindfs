@@ -28,8 +28,16 @@ const (
 	defaultRouterMaxBytes    = 8192
 )
 
+// RouterSelection 指定同一回合使用的适配器、模型和推理强度。
+type RouterSelection struct {
+	Agent  string `json:"agent"`
+	Model  string `json:"model"`
+	Effort string `json:"effort"`
+}
+
 // RouterTuning 只包含在回合之间可替换的参数。模式、授权和监管开关不在此处。
 type RouterTuning struct {
+	Task                   RouterSelection
 	Agent, Model, Effort   string
 	TurnTimeout, IdleClose time.Duration
 }
@@ -37,6 +45,7 @@ type RouterTuning struct {
 // RouterConfig 是运行节点本地配置（config.json 的 router 段 + flags）。
 // 它不是控制面偏好：同一账户在不同节点可以有不同的 Router 开关。
 type RouterConfig struct {
+	Task                       RouterSelection
 	LiveTuning                 func() (RouterTuning, bool) `json:"-"`
 	Mode                       RouterMode
 	Agent                      string
@@ -153,4 +162,17 @@ func normalizeRouterMode(mode RouterMode) RouterMode {
 	default:
 		return RouterModeOff
 	}
+}
+
+// taskRouterConfig selects the task adapter after reading one live snapshot.
+// Project dialogs and worker dispatch retain their own model and tool policies.
+func (s *Service) taskRouterConfig() RouterConfig {
+	c := s.RouterConfig().Normalized()
+	if t := c.Task; t.Agent != "" {
+		c.Agent, c.Model = t.Agent, t.Model
+		if t.Effort != "" {
+			c.Effort = t.Effort
+		}
+	}
+	return c
 }

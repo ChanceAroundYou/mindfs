@@ -223,7 +223,18 @@ Router 可以在对话里讨论设计；正式文档撰写、代码与配置修�
 
 ## 模型选择与切换权
 
-**主控 Router 的运行期配置。** 本项目过渡期 Task Router 首选 Claude Code + `sonnet`。用 `mindfs status` 确认当前 profile 的 `config_path`，在原 JSON 的 `router` 段修改 `agent`、`model`、`effort`、`turn_timeout` 或 `idle_close`。例如只把 `router.model` 从 `haiku` 改成 `sonnet`，保留其余字段，建议原子替换文件。守护进程每秒读取一次。下一轮任务留言、监管事件或项目对话使用新快照，进行中的回合沿用原快照，空闲回收在下一次扫描读取新值。命令行显式参数优先于文件，单轮显式选档继续优先。新回合的调度转录可以核实实际模型。
+**过渡期任务调度。** Task Router 首选 Codex `gpt-6.1-terra`，推理强度 `low`。任务留言、运行期事件和该轮发起的独立复核使用同一轮选档。项目主对话仍使用项目配置和独立的授权校验。Worker 选档不受影响。
+
+通过 `mindfs status` 核对执行节点的 `profile.config_path`，在现有 `router` 对象下增加以下 `task` 字段，保留同级配置。示例展示 `router.task` 的值。
+
+```json
+{"agent":"codex","model":"gpt-6.1-terra","effort":"low"}
+```
+
+- 节点每秒读取一次配置。启动参数显式指定 Router Agent 或模型时沿用启动选择。单轮显式选档优先。修改 `router.task` 时要同时填写适配器和模型，推理强度省略时取 low。已有回合保留原配置。
+- 没有 `router.task` 时，已有 `router.agent` 或 `router.model` 的节点继续使用其显式配置。两者都未指定时，任务调度默认用 Codex Terra low。未启用 Router 的节点保持关闭。启用前需具备可用的 Codex CLI 和 Responses 供应商。
+- 通过标准部署分发二进制。各节点独立读取本机 profile，部署不会复制主控配置。切换项目对话时仍用 `router.agent`、`router.model`、`router.effort`，只改任务档无需切换项目对话。升级后检查任务状态和新一轮转录，核对实际模型。
+
 
 文件暂时消失、JSON 损坏、缺少整个 `router` 段或时长无法解析时保留上次有效值。删除段内单个字段按启动缺省值处理。可用模型仍由对应适配器校验。切换 profile、路由模式、项目覆盖范围和监管策略仍需走启动流程。旧 Task Router 的 `turn_timeout` 不给原生项目回合增加总时限。
 

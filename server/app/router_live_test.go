@@ -29,3 +29,24 @@ func TestRouterTuningSharedAcrossWorkspaces(t *testing.T) {
 		t.Fatal("router changed worker defaults")
 	}
 }
+
+func TestRouterTaskSelectionAtBootAndReload(t *testing.T) {
+	terra := RouterSelection{Agent: "codex", Model: "gpt-6.1-terra", Effort: "low"}
+	opts := StartOptions{RouterMode: "coordinate", RouterAgent: "claude", RouterModel: "sonnet", TaskRouterSelection: terra}
+	svc := new(kanban.Service)
+	svc.SetRouterConfig(routerConfigFromOptions(opts))
+	check := func(sel RouterSelection) {
+		t.Helper()
+		cfg := svc.RouterConfig()
+		if cfg.Task != sel || cfg.Agent != "claude" || cfg.Model != "sonnet" || taskConfigFromOptions(opts).Model != "haiku" {
+			t.Fatal("task override leaked or was lost")
+		}
+	}
+	check(terra)
+	next := RouterTuning{Agent: "claude", Model: "sonnet", Task: RouterSelection{Agent: "codex", Model: "gpt-6.2-sol", Effort: "low"}}
+	opts.RouterLiveTuning = func() (RouterTuning, bool) { return next, true }
+	svc.SetRouterConfig(routerConfigFromOptions(opts))
+	check(next.Task)
+	next.Task = RouterSelection{}
+	check(RouterSelection{})
+}

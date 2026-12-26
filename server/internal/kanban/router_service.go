@@ -276,7 +276,7 @@ func (rs *RouterService) runRouterTurnLocked(taskID string, trigger RouterTrigge
 			return
 		}
 	}
-	config := rs.service.RouterConfig().Normalized().WithSelection(trigger.Agent, trigger.Model, trigger.Effort)
+	config := rs.service.taskRouterConfig().WithSelection(trigger.Agent, trigger.Model, trigger.Effort)
 	// applyMode = 这一轮的动作真的会落可见副作用（route 与 coordinate 留言）。
 	applyMode := trigger.Mode == RouterModeRoute || trigger.Mode == RouterModeCoordinate
 	started := time.Now()

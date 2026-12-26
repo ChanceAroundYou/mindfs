@@ -71,14 +71,15 @@ type StartOptions struct {
 	FeishuNodeID   string
 	// Task Router 是节点本地配置；cli/cmd 不能 import server/internal/kanban，
 	// 所以入口只传字符串/时长，在 Start 里归一化成 kanban.RouterConfig。
-	RouterMode        string
-	RouterAgent       string
-	RouterModel       string
-	RouterEffort      string
-	RouterTurnTimeout time.Duration
-	RouterIdleClose   time.Duration
-	RouterLiveTuning  func() (RouterTuning, bool)
-	RouterRoots       map[string]string
+	RouterMode          string
+	RouterAgent         string
+	RouterModel         string
+	RouterEffort        string
+	RouterTurnTimeout   time.Duration
+	RouterIdleClose     time.Duration
+	TaskRouterSelection RouterSelection
+	RouterLiveTuning    func() (RouterTuning, bool)
+	RouterRoots         map[string]string
 	// RouterSupervision* 是主动监管的开关与预算（config.json 的 router.supervision）。
 	// 空模式 = off；预算 <=0 由 kanban 归一化成默认值。
 	RouterSupervisionMode              string

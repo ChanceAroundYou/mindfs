@@ -146,6 +146,7 @@ func (s *Service) RouterConfig() RouterConfig {
 	if read := cfg.LiveTuning; read != nil {
 		cfg.LiveTuning = nil
 		if v, ok := read(); ok {
+			cfg.Task = v.Task
 			cfg.Agent, cfg.Model, cfg.Effort = v.Agent, v.Model, v.Effort
 			cfg.TurnTimeout, cfg.IdleClose = v.TurnTimeout, v.IdleClose
 			return cfg.Normalized()

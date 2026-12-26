@@ -43,7 +43,7 @@ func (s *Service) RouterStatusForRoot(rootID string) RouterStatus {
 	if s == nil {
 		return RouterStatus{Mode: RouterModeOff}
 	}
-	config := s.RouterConfig()
+	config := s.taskRouterConfig()
 	mode := config.ModeForRoot(rootID)
 	status := RouterStatus{
 		Enabled:       mode != RouterModeOff,

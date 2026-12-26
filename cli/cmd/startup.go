@@ -281,13 +281,14 @@ type startupTaskConfig struct {
 // startupRouterConfig 是 Task Router 的节点本地配置。它与 agent-config 同类：
 // 只影响本机，不走控制面共享。生产不配置 = mode off。
 type startupRouterConfig struct {
-	Mode        *string           `json:"mode"`
-	Agent       *string           `json:"agent"`
-	Model       *string           `json:"model"`
-	Effort      *string           `json:"effort"`
-	TurnTimeout *string           `json:"turn_timeout"`
-	IdleClose   *string           `json:"idle_close"`
-	Roots       map[string]string `json:"roots"`
+	Task        *app.RouterSelection `json:"task,omitempty"`
+	Mode        *string              `json:"mode"`
+	Agent       *string              `json:"agent"`
+	Model       *string              `json:"model"`
+	Effort      *string              `json:"effort"`
+	TurnTimeout *string              `json:"turn_timeout"`
+	IdleClose   *string              `json:"idle_close"`
+	Roots       map[string]string    `json:"roots"`
 	// Supervision 是主动监管（S0 观测 / S1 影子 / S2 有限执行）。只走 config.json：
 	// 预算是节点本地的部署事实，不做命令行 flag。
 	Supervision *startupRouterSupervisionConfig `json:"supervision"`
@@ -317,12 +318,13 @@ type startupFlags struct {
 	WebPushRelayURL *string
 	Role            *string
 
-	RouterMode        *string
-	RouterAgent       *string
-	RouterModel       *string
-	RouterEffort      *string
-	RouterTurnTimeout *time.Duration
-	RouterIdleClose   *time.Duration
+	RouterMode          *string
+	TaskRouterSelection *app.RouterSelection
+	RouterAgent         *string
+	RouterModel         *string
+	RouterEffort        *string
+	RouterTurnTimeout   *time.Duration
+	RouterIdleClose     *time.Duration
 
 	// 任务派发默认值没有 CLI flag：只由 config.json 的 task 段填充。
 	TaskAgent *string

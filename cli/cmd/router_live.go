@@ -87,7 +87,8 @@ func decodeRouterTuning(data []byte, explicit map[string]bool, boot app.RouterTu
 		v.IdleClose = boot.IdleClose
 	}
 	err := applyStartupConfig(startupConfig{Router: cfg.Router}, explicit, startupFlags{
-		RouterAgent: &v.Agent, RouterModel: &v.Model, RouterEffort: &v.Effort,
+		TaskRouterSelection: &v.Task,
+		RouterAgent:         &v.Agent, RouterModel: &v.Model, RouterEffort: &v.Effort,
 		RouterTurnTimeout: &v.TurnTimeout, RouterIdleClose: &v.IdleClose,
 	})
 	if err != nil || v.TurnTimeout < 0 || v.IdleClose < 0 {

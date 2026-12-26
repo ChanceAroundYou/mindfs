@@ -84,7 +84,7 @@ func completionNeedsVerifier(run *Runflow, report CompletionReport) bool {
 func (s *Service) beginCompletionVerification(ctx context.Context, store *TaskStore, task Task, run *Runflow, report CompletionReport, decision RouterDecision, summary string) error {
 	config := decision.turnConfig
 	if config == nil {
-		current := s.RouterConfig()
+		current := s.taskRouterConfig()
 		config = &current
 	}
 	runID := runIDOf(run)

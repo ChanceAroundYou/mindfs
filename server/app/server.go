@@ -57,6 +57,7 @@ func canonicalModelForAgent(agent, model string) string {
 	return claude.CanonicalModel(model)
 }
 
+type RouterSelection = kanban.RouterSelection
 type RouterTuning = kanban.RouterTuning
 
 // routerConfigFromOptions 是 string -> kanban.RouterConfig 的唯一转换点。
@@ -83,6 +84,7 @@ func routerConfigFromOptions(opts StartOptions) kanban.RouterConfig {
 		}
 	}
 	return kanban.RouterConfig{
+		Task:          opts.TaskRouterSelection,
 		LiveTuning:    live,
 		Mode:          kanban.RouterMode(opts.RouterMode),
 		Agent:         routerAgent,

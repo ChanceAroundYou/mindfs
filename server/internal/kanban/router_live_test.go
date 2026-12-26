@@ -72,3 +72,34 @@ func TestRouterLiveTuningBetweenProjectTurns(t *testing.T) {
 		key = res.Session.SessionKey
 	}
 }
+
+func TestTaskRouterSelectionIsolatedFromProject(t *testing.T) {
+	f := newRouteFixture(t, RouterModeRoute)
+	cfg := f.svc.RouterConfig()
+	cfg.Agent, cfg.Model, cfg.Effort = "claude", "sonnet", "high"
+	cfg.Task = RouterSelection{Agent: "codex", Model: "gpt-6.1-terra", Effort: "low"}
+	var live atomic.Pointer[RouterTuning]
+	cfg.LiveTuning = func() (RouterTuning, bool) {
+		if v := live.Load(); v != nil {
+			return *v, true
+		}
+		return RouterTuning{}, false
+	}
+	f.svc.SetRouterConfig(cfg)
+	if _, _, err := f.activity.CreateUserActivityWithSelection(t.Context(), "task-1", "使用任务档", CommentWorkflowChoiceEmpty, nil, TurnSelection{}); err != nil {
+		t.Fatal(err)
+	}
+	assertRouterTurnConfig(t, f.agent, "codex", "gpt-6.1-terra", "low")
+	if got := f.svc.RouterStatusForRoot(f.rootID); got.Model != "gpt-6.1-terra" || got.Agent != "codex" || got.Effort != "low" {
+		t.Fatalf("wrong task status: %+v", got)
+	}
+	first := f.svc.taskRouterConfig()
+	live.Store(&RouterTuning{Agent: "claude", Model: "sonnet", Effort: "high", Task: RouterSelection{Agent: "codex", Model: "gpt-6.2-sol", Effort: "low"}})
+	if project, task := f.svc.RouterConfig(), f.svc.taskRouterConfig(); project.Agent != "claude" || project.Model != "sonnet" || project.Effort != "high" || task.Model != "gpt-6.2-sol" || first.Model != "gpt-6.1-terra" {
+		t.Fatalf("project %s task %s snapshot %s", project.Model, task.Model, first.Model)
+	}
+	override := first.WithSelection("claude", "haiku", "high")
+	if override.Agent != "claude" || override.Model != "haiku" || override.Effort != "high" {
+		t.Fatal("explicit turn selection lost")
+	}
+}

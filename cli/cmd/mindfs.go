@@ -48,7 +48,7 @@ func main() {
 	notifyScriptFlag := flag.String("notify-script", "", "executable script for notification events; receives JSON payload on stdin")
 	roleFlag := flag.String("role", "", "node role: controller (default, UI + authoritative control plane), worker (data plane only, optional relay), or edge (UI + control-plane replica/proxy)")
 	routerModeFlag := flag.String("router-mode", "", "task router mode: off (default), shadow, route, coordinate")
-	routerAgentFlag := flag.String("router-agent", "", "task router agent name (default claude)")
+	routerAgentFlag := flag.String("router-agent", "", "task router agent name (default codex for unconfigured tasks)")
 	routerModelFlag := flag.String("router-model", "", "task router model; empty = agent default")
 	routerEffortFlag := flag.String("router-effort", "", "task router effort level (default low)")
 	routerTurnTimeoutFlag := flag.Duration("router-turn-timeout", 0, "task router turn timeout, e.g. 90s (default 90s)")
@@ -84,6 +84,7 @@ func main() {
 	feishuTTLHours, feishuPickerMax, feishuPerMinute, feishuBurst := 0, 0, 0, 0
 	// 任务派发默认 Agent/模型，同样只走 config.json（task 段）。
 	taskAgent, taskModel := "", ""
+	var taskTuning app.RouterSelection
 	// 主动监管开关与预算，只走 config.json（router.supervision 段）。
 	routerSupervisionMode, routerSupervisionRetries, routerSupervisionRunActions, routerSupervisionActions, routerSupervisionQuotaHold := "", 0, 0, 0, 0
 	// 飞书通道，只走 config.json（channels.feishu 段）。缺省全关。
@@ -285,6 +286,7 @@ func main() {
 		NotifyScript:                      notifyScriptFlag,
 		Role:                              roleFlag,
 		RouterMode:                        routerModeFlag,
+		TaskRouterSelection:               &taskTuning,
 		RouterAgent:                       routerAgentFlag,
 		RouterModel:                       routerModelFlag,
 		RouterEffort:                      routerEffortFlag,
@@ -389,7 +391,7 @@ func main() {
 	var readyOnce sync.Once
 	onReady := readyNotifier(startupBoot, startupSel.Name, startupReady, &readyOnce)
 	routerLive := watchRouterTuning(ctx, startupSel.ConfigPath, explicitFlags, app.RouterTuning{
-		Agent: *routerAgentFlag, Model: *routerModelFlag, Effort: *routerEffortFlag,
+		Task: taskTuning, Agent: *routerAgentFlag, Model: *routerModelFlag, Effort: *routerEffortFlag,
 		TurnTimeout: *routerTurnTimeoutFlag, IdleClose: *routerIdleCloseFlag,
 	}, time.Second)
 	go func() {
@@ -418,6 +420,7 @@ func main() {
 			RouterTurnTimeout:                  *routerTurnTimeoutFlag,
 			RouterIdleClose:                    *routerIdleCloseFlag,
 			SessionLinks:                       startupCfg.SessionLinks,
+			TaskRouterSelection:                taskTuning,
 			RouterLiveTuning:                   routerLive,
 			RouterRoots:                        routerRoots(startupCfg),
 			RouterSupervisionMode:              routerSupervisionMode,

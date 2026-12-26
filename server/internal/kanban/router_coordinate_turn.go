@@ -27,7 +27,7 @@ func (rs *RouterService) runCoordinateEventTurn(taskID string, trigger RouterTri
 	}
 	ctx := context.Background()
 	event := *trigger.Event
-	config := rs.service.RouterConfig().Normalized()
+	config := rs.service.taskRouterConfig()
 	rootID := strings.TrimSpace(trigger.RootID)
 	if rootID == "" {
 		rootID = rs.rootID

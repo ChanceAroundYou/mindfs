@@ -156,6 +156,13 @@ func applyStartupConfig(cfg startupConfig, explicit map[string]bool, flags start
 		return err
 	}
 	router := cfg.Router
+	if flags.TaskRouterSelection != nil {
+		selection, err := taskRouterSelection(router, explicit)
+		if err != nil {
+			return err
+		}
+		*flags.TaskRouterSelection = selection
+	}
 	if task := cfg.Task; task != nil {
 		if flags.TaskAgent != nil && task.Agent != nil {
 			*flags.TaskAgent = strings.TrimSpace(*task.Agent)
