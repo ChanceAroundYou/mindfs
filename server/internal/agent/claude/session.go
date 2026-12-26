@@ -43,8 +43,9 @@ type claudeTaskInfo struct {
 }
 
 type session struct {
-	client *claudeagent.Client
-	stream *claudeagent.Stream
+	projectGate *projectGate
+	client      *claudeagent.Client
+	stream      *claudeagent.Stream
 	// cancelStream 结束初始化时派生出的上下文；Stream 的生命周期与它绑定，
 	// 必须在 Close 时调用（否则 ctx 泄漏）。
 	cancelStream context.CancelFunc
@@ -301,6 +302,9 @@ func (s *session) Close() error {
 			}
 		}
 		s.failPendingTurns(errors.New("claude session closed"))
+		if s.projectGate != nil {
+			s.projectGate.ready.Store(false)
+		}
 	})
 	return closeErr
 }

@@ -458,9 +458,13 @@ func TestLCProjectDialogAction(t *testing.T) {
 	})
 }
 
-func TestLCProjectCodexReadHidesPilotWrite(t *testing.T) {
+func TestLCProjectCodexReadHidesPilotWrite(t *testing.T) { checkReadHidesPilotWrite(t, "codex") }
+
+func TestLCProjectClaudeReadHidesPilotWrite(t *testing.T) { checkReadHidesPilotWrite(t, "claude") }
+
+func checkReadHidesPilotWrite(t *testing.T, adapter string) {
 	var exposed []string
-	fx := newLCDialogActionFixture(t, "proj_codex_pilot_read", func(ctx context.Context, req RouterAgentRequest) (RouterAgentResult, error) {
+	fx := newLCDialogActionFixture(t, "proj_"+adapter+"_pilot_read", func(ctx context.Context, req RouterAgentRequest) (RouterAgentResult, error) {
 		for _, tool := range req.Tools {
 			exposed = append(exposed, tool.Name)
 			if tool.Name == "router_read_file" {
@@ -472,7 +476,7 @@ func TestLCProjectCodexReadHidesPilotWrite(t *testing.T) {
 		}
 		return RouterAgentResult{SessionKey: req.SessionKey, FinalText: "done"}, nil
 	})
-	fx.svc.SetRouterConfig(RouterConfig{Agent: "codex", Mode: RouterModeRoute})
+	fx.svc.SetRouterConfig(RouterConfig{Agent: adapter, Mode: RouterModeRoute})
 	fx.switchTaskToProject(t, "task-a")
 	fx.registerPilot(t, "task-a", 2)
 	root, err := fx.svc.Roots.GetRoot(fx.rootID)
@@ -483,9 +487,9 @@ func TestLCProjectCodexReadHidesPilotWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	cap := lcVerifiedReadCap()
-	cap.Adapter = "codex"
+	cap.Adapter = adapter
 	fx.svc.SetProjectDialogReadGrant(&ProjectDialogReadGrant{ActorID: "owner", ProjectID: fx.ref.ProjectID, RootInstance: fx.ref.RootInstance, RootPath: root.RootPath, Capability: cap})
-	msg := fx.postMessage(t, "codex-read", "读取文件")
+	msg := fx.postMessage(t, adapter+"-read", "读取文件")
 	if _, err := fx.svc.RunProjectDialogTurn(t.Context(), msg, 5*time.Second); err != nil {
 		t.Fatal(err)
 	}

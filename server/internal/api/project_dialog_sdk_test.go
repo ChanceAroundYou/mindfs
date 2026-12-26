@@ -40,19 +40,6 @@ func TestLCProjectSDKLateHandle(t *testing.T) {
 	}
 }
 
-// The offline SDK fixture exercises transport with a known fake CLI.
-// TestLCProjectClaudeReadSendNeedsRuntimeEvidence separately verifies that
-// production admission rejects this grant before creating a session.
-type sdkFixtureAgent struct{ *AppContext }
-
-func (a sdkFixtureAgent) RunRouterTurn(ctx context.Context, req kanban.RouterAgentRequest) (kanban.RouterAgentResult, error) {
-	turn, ok := kanban.ProjectContextTurnFromContext(ctx)
-	if !ok || req.Agent != "claude" {
-		return kanban.RouterAgentResult{}, os.ErrInvalid
-	}
-	return a.sendProjectSDKTurn(ctx, req, turn, req.RootID, req.Agent)
-}
-
 // Only the CLI is simulated. Exercise the SDK stream, MCP, pool, session store and project service.
 func TestLCProjectSDKDialog(t *testing.T) {
 	dir := t.TempDir()
@@ -73,7 +60,8 @@ func TestLCProjectSDKDialog(t *testing.T) {
 	defer app.ReleaseRootResources(root.ID)
 	defer pool.CloseAll()
 	svc := kanban.NewService(singleRootProviderT{root: root})
-	svc.SetRouterAgent(sdkFixtureAgent{app})
+	app.Kanban = svc
+	svc.SetRouterAgent(app)
 	svc.SetRouterConfig(kanban.RouterConfig{Agent: "claude", Mode: kanban.RouterModeRoute})
 	defer svc.RouterServiceForRoot(root.ID).Close()
 	ref := projectref.ProjectRef{ProjectID: "proj_sdk", RootID: root.ID, NodeID: "local", RootInstance: "instance", Revision: 1}
@@ -175,6 +163,12 @@ for line in sys.stdin:
     elif event['type']=='user':
         prompt=event['message']['content']
         if isinstance(prompt,list): prompt=prompt[0]['text']
+        if prompt=='/cost':
+            names=['mcp__mindfs_router__router_read_'+s for s in ['file','log','git_diff']]
+            send(type='system',subtype='init',session_id='project-sdk',cwd=str(pathlib.Path.cwd()),permissionMode='default',tools=names,mcp_servers=[dict(name='mindfs_router',status='connected')])
+            send(type='assistant',session_id='project-sdk',message=dict(content=[dict(type='text',text='Estimated cost: 0')]))
+            send(type='result',subtype='success',session_id='project-sdk',usage=dict(input_tokens=0,output_tokens=0))
+            continue
         tool=''
         if 'mindfs_router' in servers:
             send(type='control_request',request_id='read',request=dict(subtype='mcp_message',server_name='mindfs_router',message=dict(jsonrpc='2.0',id=1,method='tools/call',params=dict(name='router_read_file',arguments=dict(path='note.txt')))))
@@ -187,3 +181,48 @@ for line in sys.stdin:
         send(type='assistant',message=dict(id='msg-test',model='claude-test',content=[dict(type='text',text='received')]))
         send(type='result',subtype='success',is_error=False,result='received',session_id='project-sdk',usage=dict(input_tokens=17,output_tokens=3))
 `
+
+// A valid grant cannot substitute for evidence from the process actually
+// handling this turn. Reject changed tools before sending project content.
+func TestLCProjectClaudeUnexpectedTool(t *testing.T) {
+	dir := t.TempDir()
+	cli := filepath.Join(dir, "peer")
+	script := strings.Replace(projectSDKCLI, "tools=names,", "tools=names+['Bash'],", 1)
+	script = strings.Replace(script, "if prompt=='/cost':", "pathlib.Path('observed').write_text(prompt)\n        if prompt=='/cost':", 1)
+	if err := os.WriteFile(cli, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	dirs := fs.NewRegistry(filepath.Join(dir, "registry.json"))
+	root, err := dirs.Upsert(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := agent.NewPool(agent.Config{Agents: []agent.Definition{{Name: "claude", Protocol: agent.ProtocolClaudeSDK, Command: cli}}})
+	defer pool.CloseAll()
+	app := &AppContext{Dirs: dirs, Agents: pool, AccountDir: dir}
+	defer app.ReleaseRootResources(root.ID)
+	svc := kanban.NewService(singleRootProviderT{root: root})
+	app.Kanban = svc
+	svc.SetRouterAgent(app)
+	svc.SetRouterConfig(kanban.RouterConfig{Agent: "claude", Mode: kanban.RouterModeRoute})
+	defer svc.RouterServiceForRoot(root.ID).Close()
+	ref := projectref.ProjectRef{ProjectID: "proj_drift", RootID: root.ID, NodeID: "local", RootInstance: "instance", Revision: 1}
+	cap := kanban.RouterReadCapability{Adapter: "claude", Verified: true, VerifiedAt: time.Now(), ToolPolicyEnforced: true, WorkingDirectoryIsolated: true, BuiltinToolsDisabled: true, ExternalToolsDisabled: true}
+	svc.SetProjectDialogReadGrant(&kanban.ProjectDialogReadGrant{ActorID: "owner", ProjectID: ref.ProjectID, RootInstance: ref.RootInstance, RootPath: root.RootPath, Capability: cap})
+	msg, queued, err := svc.PostProjectDialogMessage(t.Context(), kanban.ProjectDialogMessageInput{RootID: root.ID, Ref: ref, Body: "private question", Origin: kanban.ProjectDialogOriginUser, Source: "test", ClientMessageID: "read"})
+	if err != nil || !queued {
+		t.Fatalf("post: %v", err)
+	}
+	_, err = svc.RunProjectDialogTurn(t.Context(), msg, 15*time.Second)
+	if err == nil || !strings.Contains(err.Error(), "tool inventory mismatch") {
+		t.Fatalf("unexpected result: %v", err)
+	}
+	_, work, err := app.projectContextPaths(ref.ProjectID, kanban.ProjectMainContextKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(work, "observed"))
+	if err != nil || string(got) != "/cost" {
+		t.Fatalf("prompt %q err=%v", got, err)
+	}
+}

@@ -60,6 +60,8 @@ func (m *workspaceManager) pilotControl(ws *api.AppContext, src *projectDialogRe
 		if src.capability.test {
 			_, err = src.resolveCapability(ctx, req)
 			v.AdapterReady = err == nil
+		} else if cfg.Agent == "claude" {
+			v.AdapterReady = api.CheckProjectClaudeAdapter(ws.Agents, cfg.Agent) == nil
 		} else if cfg.Agent == "codex" {
 			v.AdapterReady = api.CheckProjectCodexAdapter(ws.Agents, cfg.Agent) == nil
 		}

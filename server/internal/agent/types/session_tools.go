@@ -28,6 +28,7 @@ type ToolSpec struct {
 // ToolPolicy 是工具使用的真实边界（allowed/disallowed 只是 CLI 侧提示，
 // handleCanUseTool 才是 deny-by-default 的闸门）。
 type ToolPolicy struct {
+	ProjectClaude   bool // Require same-stream Claude project isolation before dispatch.
 	AllowedTools    []string
 	DisallowedTools []string
 	DenyByDefault   bool

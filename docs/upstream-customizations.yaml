@@ -25112,6 +25112,10 @@ groups:
     symptom: "任务留言绕过 Router、节点反复换会话、等待和终态投影错误，审批与问题可能不可见；跨节点重连可能复用旧许可，空操作也被计成启动。常规工作易重复扫库，旧会话的模型会覆盖本轮明确选择。项目回合沿用任务超时和身份会打断正常工作，复用进程还可能丢失当轮背景；项目主对话续谈每轮重放全部跨时间线历史，已进入过成功回合的旧事件反复出现在背景里。"
     why: "任务调度权归 Router，执行依据真实资源与完成证据；必须保留统一会话、交互及并发保护。启动同时核对主控在途决定、目标本地归属和当前连接，以执行节点或已接收留言确认派发。按可独立验收的结果拆分，给出首个反例和写入范围。常规 Worker 优先 Haiku，同时保留显式选择、已冻结模型与其他 Connector 的默认语义。项目回合独立绑定身份和逐轮输入，静默只诊断，保留明确取消、截止与撤权。长对话只传当前输入、仍未答复的跨时间线原文和游标之后的增量，增量在 SQL 里按 seq 过滤；游标不可信（首轮、失败、重开、提示版本不匹配、找不到游标消息）时保守保留完整背景。"
     files:
+      - server/internal/agent/claude/project_isolation.go
+      - server/internal/api/usecase/session_agent_open.go
+      - server/internal/agent/types/session_tools.go
+      - server/internal/agent/claude/session_message_loop.go
       # 任务模型独立热切，保留项目主对话和 Worker 的显式配置。
       - cli/cmd/router_task_tuning.go
       - cli/cmd/startup_apply.go
@@ -25684,6 +25688,8 @@ groups:
       - server/internal/kanban/project_cutover_execution.go
       - server/internal/kanban/project_cutover_execution_route.go
     tests:
+      - server/internal/api/project_claude_real_test.go
+      - server/internal/agent/claude/project_isolation_test.go
       # 任务模型独立热切，保留项目主对话和 Worker 的显式配置。
       - cli/cmd/router_task_tuning_test.go
       - web/tests/task-project-pilot.test.ts
@@ -25957,6 +25963,9 @@ groups:
       - server/internal/kanban/project_cutover_execution_fixture_test.go
       - server/internal/kanban/project_cutover_execution_test.go
     anchors:
+      - 'server/internal/kanban/project_dialog_action_test.go:func TestLCProjectClaudeReadHidesPilotWrite('
+      - 'server/internal/api/project_claude_real_test.go:func TestLCProjectClaudeRealSDKRead('
+      - 'server/internal/agent/claude/project_isolation_test.go:func TestProjectClaudeIsolation('
       - 'cli/cmd/router_task_tuning.go:func taskRouterSelection('
       - 'cli/cmd/router_task_tuning_test.go:func TestStagedTaskProfileHotSwitch('
       - 'server/app/router_live_test.go:func TestRouterTaskSelectionAtBootAndReload('

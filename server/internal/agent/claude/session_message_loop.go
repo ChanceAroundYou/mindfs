@@ -29,9 +29,32 @@ func (s *session) consumeMessages() {
 	s.pendingText.Reset()
 	s.pendingThinking.Reset()
 	for msg := range s.stream.Messages() {
+		if gate := s.projectGate; gate != nil && !gate.ready.Load() {
+			done, err := gate.observe(msg)
+			if err != nil {
+				gate.result <- err
+				return
+			}
+			if done {
+				gate.ready.Store(true)
+				gate.result <- nil
+			}
+			continue
+		}
+		if init, ok := msg.(claudeagent.SystemMessage); ok && init.Subtype == "init" && s.projectGate != nil {
+			if err := s.projectGate.checkInit(init); err != nil {
+				s.projectGate.ready.Store(false)
+				s.failPendingTurns(err)
+				s.cancelStream()
+				return
+			}
+		}
 		s.dispatchMessage(msg)
 	}
 
+	if gate := s.projectGate; gate != nil && !gate.ready.Load() {
+		gate.result <- errors.New("Claude closed before project init")
+	}
 	s.failPendingTurns(errors.New("response stream ended unexpectedly"))
 }
 

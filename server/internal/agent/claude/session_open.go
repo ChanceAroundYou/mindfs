@@ -55,7 +55,16 @@ func (r *Runtime) OpenSession(ctx context.Context, opts OpenOptions) (types.Sess
 		return nil, errors.New("session key required")
 	}
 
+	var gate *projectGate
+	if opts.ToolPolicy != nil && opts.ToolPolicy.ProjectClaude {
+		var err error
+		gate, err = newProjectGate(&opts)
+		if err != nil {
+			return nil, err
+		}
+	}
 	s := &session{
+		projectGate:     gate,
 		sessionKey:      opts.SessionKey,
 		model:           canonicalClaudeModel(opts.Model),
 		planMode:        opts.PlanMode,
@@ -134,6 +143,13 @@ func (r *Runtime) OpenSession(ctx context.Context, opts OpenOptions) (types.Sess
 		optionList = append(optionList, claudeagent.WithPermissionMode(claudeagent.PermissionModePlan))
 	}
 
+	if gate != nil {
+		var err error
+		optionList, err = gate.options(optionList, opts.Command, opts.DeveloperInstructions)
+		if err != nil {
+			return nil, err
+		}
+	}
 	client, err := claudeagent.NewClient(optionList...)
 	if err != nil {
 		return nil, err
@@ -148,7 +164,6 @@ func (r *Runtime) OpenSession(ctx context.Context, opts OpenOptions) (types.Sess
 		return nil, err
 	}
 	s.cancelStream = cancelStream
-
 	selectedModel := canonicalClaudeModel(opts.Model)
 	if selectedModel == "" && opts.ResumeSessionID == "" {
 		// 未显式指定模型时用 provider 解析出的默认（当前 sonnet），
@@ -164,7 +179,7 @@ func (r *Runtime) OpenSession(ctx context.Context, opts OpenOptions) (types.Sess
 	// A control-plane SetModel here would repeat the same switch immediately and
 	// force an unnecessary provider confirmation. Keep SetModel only for the
 	// first-available fallback, where no model was passed to the CLI.
-	if selectedModel != "" && strings.TrimSpace(opts.Model) == "" {
+	if gate == nil && selectedModel != "" && strings.TrimSpace(opts.Model) == "" {
 		if err := stream.SetModel(ctx, s.resolveClaudeModelArg(selectedModel)); err != nil {
 			client.Close()
 			return nil, err
@@ -185,6 +200,14 @@ func (r *Runtime) OpenSession(ctx context.Context, opts OpenOptions) (types.Sess
 	}
 	s.model = selectedModel
 	go s.consumeMessages()
+	if gate != nil {
+		if err := gate.verify(ctx, stream); err != nil {
+			cancelStream()
+			_ = client.Close()
+			return nil, err
+		}
+	}
+
 	return s, nil
 }
 

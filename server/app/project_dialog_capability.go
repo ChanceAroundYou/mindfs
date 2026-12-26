@@ -45,5 +45,5 @@ func (w workspaceClaudeCapability) resolve(ctx context.Context, req kanban.Proje
 	if req.Adapter == "codex" {
 		return ws.ProjectCodexReadCapability(req)
 	}
-	return ws.ProjectClaudeReadCapability(req)
+	return ws.ProbeProjectClaudeRead(ctx, req)
 }

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"mindfs/server/internal/agent"
+	"mindfs/server/internal/agent/claude"
 	"mindfs/server/internal/agent/types"
 	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/kanban"
@@ -32,6 +34,9 @@ func CheckProjectClaudeAdapter(pool *agent.Pool, name string) error {
 		found = true
 		if def.Protocol != agent.ProtocolClaudeSDK {
 			return fmt.Errorf("unsupported adapter protocol %q", def.Protocol)
+		}
+		if len(def.Args) != 0 {
+			return errors.New("extra Claude project arguments are not supported")
 		}
 		if strings.TrimSpace(def.Command) == "" {
 			return errors.New("Claude command missing")
@@ -93,12 +98,18 @@ func checkCodexTempRoot(root string) error {
 	return nil
 }
 
-var errClaudeReadEvidenceMissing = errors.New("Claude SDK lacks live session evidence for permission callback, cwd, --tools and --strict-mcp-config")
+var errClaudeReadEvidenceMissing = errors.New("Claude project isolation lacks live session evidence")
 
-// ProjectClaudeReadCapability 只做预检。SDK 的 initialize 不报告实际生效的
-// 工具清单或权限模式；mcp_status 只报告连接。启动参数和测试对端的权限问答
-// 都不能证明实机 CLI 在发送第一条提示前已落实隔离。
+// This disconnected check is not transferable: the actual session must run
+// its own admission command before accepting project input.
 func (s *AppContext) ProjectClaudeReadCapability(req kanban.ProjectDialogReadGrantRequest) (kanban.RouterReadCapability, error) {
+	return s.ProbeProjectClaudeRead(context.Background(), req)
+}
+
+func (s *AppContext) ProbeProjectClaudeRead(ctx context.Context, req kanban.ProjectDialogReadGrantRequest) (kanban.RouterReadCapability, error) {
+	if s == nil || s.Kanban == nil || s.Kanban.RouterConfig().Agent != "claude" || req.Adapter != "claude" || req.ProjectID == "" || req.ContextKey != kanban.ProjectMainContextKey || CheckProjectClaudeAdapter(s.Agents, "claude") != nil {
+		return kanban.RouterReadCapability{}, errClaudeReadEvidenceMissing
+	}
 	var empty kanban.RouterReadCapability
 	cfg, work, err := s.projectContextDirs(req.ProjectID, req.ContextKey)
 	if err != nil {
@@ -110,7 +121,16 @@ func (s *AppContext) ProjectClaudeReadCapability(req kanban.ProjectDialogReadGra
 	if err := checkProjectPolicy(routerAgentToolPolicy(kanban.DefaultRouterToolPolicy())); err != nil {
 		return empty, err
 	}
-	return empty, errClaudeReadEvidenceMissing
+	def, ok := s.Agents.Config().GetAgent("claude")
+	if !ok {
+		return empty, errClaudeReadEvidenceMissing
+	}
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	if err := claude.ProbeProjectIsolation(ctx, def.Command, work, cfg); err != nil {
+		return empty, fmt.Errorf("%w: %v", errClaudeReadEvidenceMissing, err)
+	}
+	return kanban.RouterReadCapability{Adapter: "claude", Verified: true, VerifiedAt: time.Now().UTC(), ToolPolicyEnforced: true, WorkingDirectoryIsolated: true, BuiltinToolsDisabled: true, ExternalToolsDisabled: true}, nil
 }
 
 // A grant from any source still needs adapter evidence at the dispatch
@@ -121,7 +141,7 @@ func requireProjectReadSendEvidence(turn *kanban.ProjectContextTurn, adapter str
 		return nil
 	}
 	for _, tool := range tools {
-		if tool.Class == kanban.RouterToolRead && adapter != "codex" {
+		if tool.Class == kanban.RouterToolRead && adapter != "codex" && (adapter != "claude" || turn.ValidateToolCall(context.Background(), tool.Name) != nil) {
 			return fmt.Errorf("%w: %w", kanban.ErrRouterReadCapabilityUnverified, errClaudeReadEvidenceMissing)
 		}
 	}
@@ -219,6 +239,9 @@ func (s *AppContext) checkProjectSend(turn *kanban.ProjectContextTurn, req kanba
 	}
 	if in.Agent == "codex" {
 		return checkCodexTempRoot(root.RootPath)
+	}
+	if turn.ContextKey == kanban.ProjectMainContextKey && len(in.Tools) > 0 {
+		in.ToolPolicy.ProjectClaude = true
 	}
 	return nil
 }

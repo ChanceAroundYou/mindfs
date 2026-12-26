@@ -106,6 +106,10 @@ func TestLCProjectClaudeCapability(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := capabilityWire{Cwd: work, Config: cfg, Builtin: true, Strict: true, Bash: "deny", File: "allow", Other: "deny", External: "deny"}
+	if !in.ToolPolicy.ProjectClaude {
+		t.Fatal("missing project isolation")
+	}
+	in.ToolPolicy.ProjectClaude = false // wire fixture only; real launch is exercised separately
 	if got := observeClaude(t, cli, in); got != want {
 		t.Fatalf("wire %+v want %+v", got, want)
 	}

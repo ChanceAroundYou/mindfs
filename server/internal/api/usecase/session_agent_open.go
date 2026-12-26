@@ -318,7 +318,8 @@ func (s *Service) ensureAgentSession(
 	sess, err := pool.GetOrCreate(openCtx, openInput)
 	var ctxSeqOverride *int
 	if err != nil {
-		if staleID := openInput.AgentSessionID; staleID != "" {
+		// 项目读取只接受绑定的 Claude 会话，隔离校验失败不能换空会话继续。
+		if staleID := openInput.AgentSessionID; staleID != "" && (toolPolicy == nil || !toolPolicy.ProjectClaude) {
 			log.Printf("[session/model] resume.error session=%s agent=%s model=%q mode=%q effort=%q fast_service=%q pool_session=%s agent_session_id=%s err=%v fallback=open_new_runtime_session", current.Key, agentName, nextModel, nextMode, nextEffort, nextFastService, poolSessionKey, staleID, err)
 			openInput.AgentSessionID = ""
 			openInput.AgentCtxSeq = 0
