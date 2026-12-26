@@ -6,17 +6,18 @@ import "mindfs/server/internal/agent/fold"
 // Uncached deltas include prompt growth and relay effects. Neither the deltas
 // nor cache creation are a counterfactual cost of folding.
 type FoldFollowups struct {
-	NewBatches           int   `json:"new_batches"`
-	Unlinked             int   `json:"unlinked"`
-	MissingWrite         int   `json:"missing_write"`
-	CacheWriteTokens     int64 `json:"reported_cache_write_tokens"`
-	WireSavedBytes       int64 `json:"wire_saved_bytes"`
-	WithBaseline         int   `json:"with_baseline"`
-	UncachedDelta        int64 `json:"uncached_delta_vs_previous"`
-	WithNext             int   `json:"with_next"`
-	NextUncachedDelta    int64 `json:"next_uncached_delta_vs_previous"`
-	StickyFollowups      int   `json:"sticky_followups"`
-	EstimatedReuseTokens int64 `json:"estimated_reuse_tokens"`
+	Sensitivity          FoldSensitivity `json:"sensitivity_inputs"`
+	NewBatches           int             `json:"new_batches"`
+	Unlinked             int             `json:"unlinked"`
+	MissingWrite         int             `json:"missing_write"`
+	CacheWriteTokens     int64           `json:"reported_cache_write_tokens"`
+	WireSavedBytes       int64           `json:"wire_saved_bytes"`
+	WithBaseline         int             `json:"with_baseline"`
+	UncachedDelta        int64           `json:"uncached_delta_vs_previous"`
+	WithNext             int             `json:"with_next"`
+	NextUncachedDelta    int64           `json:"next_uncached_delta_vs_previous"`
+	StickyFollowups      int             `json:"sticky_followups"`
+	EstimatedReuseTokens int64           `json:"estimated_reuse_tokens"`
 }
 
 type followupKey struct {
@@ -86,6 +87,13 @@ func replayFoldFollowups(rows []liveCompactMetadataRecord) map[string]FoldFollow
 		if usableFollowup(prev) && prev.UsageProvenance == r.UsageProvenance && prev.Folds.NewBlocks == 0 &&
 			prev.Folds.FirstForwardNew == 0 && r.Folds.FirstForwardNew == 0 && r.Cost.NewNetTokens > 0 {
 			s.WithBaseline++
+			comparable := prev.CacheWritePresent && r.CacheWritePresent
+			if comparable {
+				s.Sensitivity.Batches++
+				s.Sensitivity.EstimatedSaved += int64(r.Cost.NewNetTokens)
+				s.Sensitivity.ExcessUncached += int64(max(0, r.Usage.RewriteTokens-prev.Usage.RewriteTokens))
+				s.Sensitivity.ExcessWrites += int64(max(0, r.Usage.CacheWrite-prev.Usage.CacheWrite))
+			}
 			s.UncachedDelta += int64(r.Usage.RewriteTokens - prev.Usage.RewriteTokens)
 			// Sticky totals have no per-block identity. Require the same block
 			// count and net estimate, and stop at the next rewrite or discontinuity.
@@ -102,10 +110,29 @@ func replayFoldFollowups(rows []liveCompactMetadataRecord) map[string]FoldFollow
 					s.NextUncachedDelta += int64(next.Usage.RewriteTokens - prev.Usage.RewriteTokens)
 				}
 				s.StickyFollowups++
+				if comparable {
+					s.Sensitivity.EstimatedSaved += int64(r.Cost.NewNetTokens)
+				}
 				s.EstimatedReuseTokens += int64(r.Cost.NewNetTokens)
 			}
 		}
 		out[r.Harness] = s
 	}
 	return out
+}
+
+// FoldSensitivity uses only adjacent samples with explicit read and write
+// counters. Assume the removed tokens would have been cache hits, charge
+// any increase in uncached input at the fold, and add any write premium.
+// No credit for unrelated decreases. This is a scenario, not a bill.
+type FoldSensitivity struct {
+	Batches        int   `json:"batches"`
+	EstimatedSaved int64 `json:"estimated_saved"`
+	ExcessUncached int64 `json:"excess_uncached"`
+	ExcessWrites   int64 `json:"excess_writes"`
+}
+
+// NetEquivalent returns uncached-input equivalents at caller-supplied price ratios.
+func (s FoldSensitivity) NetEquivalent(readRatio, writeRatio float64) float64 {
+	return float64(s.EstimatedSaved)*readRatio - float64(s.ExcessUncached)*(1-readRatio) - float64(s.ExcessWrites)*(writeRatio-1)
 }

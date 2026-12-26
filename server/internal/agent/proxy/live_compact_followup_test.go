@@ -93,3 +93,19 @@ func TestReplayFoldFollowupMissingAndDuplicate(t *testing.T) {
 		t.Fatalf("linked legacy metadata: %+v", got)
 	}
 }
+
+func TestFollowupSensitivitySeparatesMissingWrites(t *testing.T) {
+	rows := followupFixture()
+	s := followupSummary(t, rows).Followups["claude"]
+	// 30k estimated saved at 10% read price, 9k extra uncached input
+	// relative to previous request, including 8k cache creation at 1.25x.
+	if s.Sensitivity.Batches != 1 || s.Sensitivity.NetEquivalent(0.1, 1.25) != -7100 {
+		t.Fatalf("sensitivity=%+v", s.Sensitivity)
+	}
+	rows[1].CacheWritePresent = false
+	rows[1].Usage.CacheWrite = 0
+	s = followupSummary(t, rows).Followups["claude"]
+	if s.Sensitivity.Batches != 0 || s.WithBaseline != 1 {
+		t.Fatalf("silently zero-filled writes: %+v", s)
+	}
+}
