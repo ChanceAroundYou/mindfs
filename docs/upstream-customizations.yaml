@@ -26999,10 +26999,12 @@ groups:
     title: "子代理执行记录与模型归属"
     symptom: "Claude Code 子会话沿用父配置，Codex 多代理订阅失败产生空回复，协作卡仅显示任务描述。"
     why: |
-      Claude 子代理按父工具调用与子任务 ID 匹配配置和实际模型，独立保存。
+      Claude 子代理按父工具调用与子任务 ID 匹配配置档，状态栏和卡片不展示底层供应商模型。
       Codex 在父连接观察子线程，无法恢复时只读当前子轮；卡片显示实际输出。
     boundary: "模型信息按子线程隔离，历史详情只读，不修改父会话的配置和转录。"
     files:
+      - web/src/components/common/SessionTypeIcon.tsx
+      - web/src/components/session/SessionViewerStatusBar.tsx
       - server/internal/agent/claude/session.go
       - server/internal/agent/claude/session_messages.go
       - server/internal/agent/claude/session_messages_deltas.go
@@ -27040,6 +27042,6 @@ groups:
       - web/tests/subagent-model.test.ts
     anchors:
       - 'server/internal/api/usecase/session_subagent_model.go:func withClaudeChildModels'
-      - 'server/internal/agent/claude/session_subagent_models.go:func ReadSubagentModels'
+      - 'server/internal/agent/claude/session_subagent_models.go:func ReadSubagentSelector'
       - 'server/internal/agent/codex/session_subagent_observer.go:func (s *session) SubagentObserver'
       - 'web/src/components/stream/collabToolDetails.ts:export function collabToolOutput'

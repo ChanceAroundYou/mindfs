@@ -25,8 +25,7 @@ export function isSubagentTaskMeta(meta?: Record<string, unknown>): boolean {
 
 export function collabToolConfig(meta?: Record<string, unknown>): { model: string; effort: string } {
   return {
-    model: (typeof meta?.modelDisplayName === "string" ? meta.modelDisplayName.trim() : "") ||
-      (typeof meta?.model === "string" ? meta.model.trim() : ""),
+    model: typeof meta?.model === "string" ? meta.model.trim() : "",
     effort: typeof meta?.reasoningEffort === "string" ? meta.reasoningEffort.trim() : "",
   };
 }

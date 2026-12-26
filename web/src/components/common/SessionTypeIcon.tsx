@@ -39,7 +39,7 @@ export function SessionTypeIcon({ type, agent, shellLabel, shellTitle, color }: 
         </span>
       ) : (
         <span style={agentBadgeStyle}>
-          <AgentIcon agentName={agent || ""} style={agentIconStyle} />
+          <AgentIcon key={agent} agentName={agent || ""} style={agentIconStyle} />
         </span>
       )}
     </span>

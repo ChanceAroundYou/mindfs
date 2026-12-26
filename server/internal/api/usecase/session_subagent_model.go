@@ -12,7 +12,6 @@ import (
 )
 
 type claudeModelSource interface {
-	SubagentModel(parentToolUseID, taskID string) string
 	SubagentSelector(parentToolUseID, taskID string) string
 }
 
@@ -34,13 +33,8 @@ func (in subagentSessionInput) childSelector(ref claudeSubagentRef) string {
 	return ""
 }
 
-// Claude 分配的选择器（如 haiku）与供应商实际返回的模型可能不同。
 // 在写入 exchange 前再核对一次，避免首个增量早于工具结果时丢失模型。
-func (in subagentSessionInput) resolveChildModel(ctx context.Context, child *session.Session) context.Context {
-	source, ok := in.ParentRuntime.(claudeModelSource)
-	if !ok {
-		return ctx
-	}
+func (in subagentSessionInput) resolveChildModel(ctx context.Context, child *session.Session) {
 	ref := *in.ClaudeRef
 	if selector := in.childSelector(ref); selector != "" && selector != child.Model {
 		if err := in.Manager.UpdateModel(ctx, child, selector); err != nil {
@@ -52,17 +46,16 @@ func (in subagentSessionInput) resolveChildModel(ctx context.Context, child *ses
 			}
 		}
 	}
-	return session.WithExchangeModelDisplayName(ctx, source.SubagentModel(ref.ParentToolUseID, ref.TaskID))
 }
 
-// 旧版将父模型、档位写进 Claude 子会话。只在详情读取时补全精确匹配的子转录，
+// 旧版将父模型、档位写进 Claude 子会话。只在详情读取时从父会话的工具记录补全子代理配置，
 // 不修改会话存储或可写模型选择，避免影响用户后续直接发起的对话。
 func withClaudeChildModels(ctx context.Context, manager *session.Manager, child *session.Session) *session.Session {
 	if child == nil || child.ParentSessionKey == "" || child.ParentToolCallID == "" || len(child.Exchanges) == 0 {
 		return child
 	}
 	last := child.Exchanges[len(child.Exchanges)-1]
-	if last.Agent != "claude" || last.Role != "agent" || last.ModelDisplayName != "" {
+	if last.Agent != "claude" || last.Role != "agent" {
 		return child
 	}
 	binding, err := manager.GetAgentBinding(ctx, child.Key, "claude")
@@ -77,28 +70,24 @@ func withClaudeChildModels(ctx context.Context, manager *session.Manager, child 
 	if meta, err := manager.GetMeta(ctx, child.ParentSessionKey); err == nil {
 		root = firstNonEmptyString(session.RuntimeRootPath(meta), root)
 	}
-	selector, reported := claude.ReadSubagentModels(root, parent.AgentSessionID, child.ParentToolCallID)
-	return childModelView(child, selector, reported)
+	selector := claude.ReadSubagentSelector(root, parent.AgentSessionID, child.ParentToolCallID)
+	return childModelView(child, selector)
 }
 
-func childModelView(child *session.Session, selector, reported string) *session.Session {
-	if selector == "" && reported == "" {
+func childModelView(child *session.Session, selector string) *session.Session {
+	if selector == "" {
 		return child
 	}
 	out := *child
 	out.Exchanges = append([]session.Exchange(nil), child.Exchanges...)
-	if selector != "" {
-		out.Model = selector
-	}
+	out.Model = selector
 	for i := range out.Exchanges {
 		e := &out.Exchanges[i]
-		if e.Role != "agent" || e.Agent != "claude" || e.ModelDisplayName != "" {
+		if e.Role != "agent" || e.Agent != "claude" {
 			continue
 		}
-		if selector != "" {
-			e.Model = selector
-		}
-		e.ModelDisplayName = reported
+		e.Model = selector
+		e.ModelDisplayName = ""
 		e.Effort, e.FastService = "", ""
 	}
 	return &out
@@ -110,7 +99,7 @@ func (in subagentSessionInput) withClaudeTaskModel(update agenttypes.Event) agen
 	if !isClaudeParentTaskLifecycle(update) {
 		return update
 	}
-	source, ok := in.ParentRuntime.(claudeModelSource)
+	_, ok := in.ParentRuntime.(claudeModelSource)
 	if !ok {
 		return update
 	}
@@ -124,20 +113,11 @@ func (in subagentSessionInput) withClaudeTaskModel(update agenttypes.Event) agen
 		return update
 	}
 	selector := in.childSelector(ref)
-	var reported string
-	if subtype == "task_notification" {
-		reported = source.SubagentModel(ref.ParentToolUseID, ref.TaskID)
-	}
-	if selector == "" && reported == "" {
+	if selector == "" {
 		return update
 	}
 	tool.Meta = maps.Clone(tool.Meta)
-	if selector != "" {
-		tool.Meta["model"] = selector
-	}
-	if reported != "" {
-		tool.Meta["modelDisplayName"] = reported
-	}
+	tool.Meta["model"] = selector
 	update.Data = tool
 	return update
 }

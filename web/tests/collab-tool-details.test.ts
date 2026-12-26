@@ -40,6 +40,6 @@ describe("collab tool execution details", () => {
   });
 });
 
-it("prefers the reported Claude child model to its selector", () => {
-  expect(collabToolConfig({ model: "haiku", modelDisplayName: "Qwen4-35B-A3B" }).model).toBe("Qwen4-35B-A3B");
+it("only displays the configured Claude child selector", () => {
+  expect(collabToolConfig({ model: "haiku", modelDisplayName: "Qwen4-35B-A3B" }).model).toBe("haiku");
 });

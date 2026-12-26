@@ -220,7 +220,7 @@ func attachBackgroundSessionUpdates(ctx context.Context, in subagentSessionInput
 			return
 		}
 		if in.ClaudeRef != nil {
-			persistCtx = in.resolveChildModel(persistCtx, child)
+			in.resolveChildModel(persistCtx, child)
 		}
 		var subTurnID string
 		subAgentSeq, err := in.Manager.AddExchangeForAgentAtWithIdentityFactory(

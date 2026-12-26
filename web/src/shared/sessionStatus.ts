@@ -2,6 +2,7 @@ import type { TokenUsage } from "./sessionTypes";
 
 /** 状态条需要的 exchange 形状（持久行与瞬时行都满足）。 */
 export type SessionStatusExchange = {
+  pending_ack?: boolean;
   role?: string;
   agent?: string;
   model?: string;
@@ -18,6 +19,7 @@ export type SessionStatusExchange = {
 
 /** 会话级实时元信息（运行中由 runtime-meta 写入会话缓存）。 */
 export type SessionStatusSession = {
+  pending?: boolean;
   agent?: string;
   model?: string;
   model_display_name?: string;
@@ -83,6 +85,11 @@ export function selectSessionStatus(
     for (let index = exchanges.length - 1; index >= 0; index -= 1) {
       const exchange = exchanges[index];
       if (!exchange) continue;
+      // 首条回复到达前直接采用已发送的配置。非运行中的历史用户行不能改变图标。
+      if (!agent && exchange.role === "user" && (exchange.pending_ack || session?.pending) && exchange.agent?.trim()) {
+        agent = exchange.agent.trim();
+        modelSource = exchange;
+      }
       if (!agent && isAgentRole(exchange.role)) {
         agent = `${exchange.agent || ""}`.trim() || undefined;
       }

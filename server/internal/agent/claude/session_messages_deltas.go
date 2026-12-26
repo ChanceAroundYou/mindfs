@@ -11,17 +11,6 @@ import (
 )
 
 func (s *session) handlePartialAssistantMessage(rawEvent json.RawMessage, meta subagentMeta) {
-	if meta.ParentToolUseID != "" {
-		var event struct {
-			Type    string `json:"type"`
-			Message struct {
-				Model string `json:"model"`
-			} `json:"message"`
-		}
-		if json.Unmarshal(rawEvent, &event) == nil && event.Type == "message_start" {
-			s.rememberSubagentModel(meta.ParentToolUseID, event.Message.Model)
-		}
-	}
 	if contextTokens := contextTokensFromPartialEvent(rawEvent); contextTokens > 0 {
 		s.mu.Lock()
 		s.context.TotalTokens = contextTokens

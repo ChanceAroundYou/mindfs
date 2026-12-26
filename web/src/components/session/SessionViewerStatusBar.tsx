@@ -79,7 +79,8 @@ export function SessionViewerStatusBar({
   themeColor,
 }: SessionViewerStatusBarProps) {
   const status = selectSessionStatus(exchanges, session);
-  const modelLabel = formatModelMeta(status.model, agents) || status.agent || "";
+  // 旧记录可能含供应商返回的真实模型名。状态栏只展示用户选择的配置档。
+  const modelLabel = formatModelMeta({ ...status.model, modelDisplayName: undefined }, agents) || status.agent || "";
   const statusRef = useRef<HTMLDivElement>(null);
   const [tier, setTier] = useState<StatusTier>(0);
 
@@ -180,6 +181,7 @@ export function SessionViewerStatusBar({
         }}
       >
         <AgentIcon
+          key={status.agent}
           agentName={status.agent || ""}
           style={{ width: "12px", height: "12px", flexShrink: 0, color: themeColor }}
         />
