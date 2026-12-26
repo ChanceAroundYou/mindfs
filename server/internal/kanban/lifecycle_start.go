@@ -61,7 +61,7 @@ func (s *Service) RunNowWithReceipt(ctx context.Context, in MoveInput) (string, 
 			if err != nil {
 				return "", ErrProjectInstructionPending
 			}
-			status := s.ProjectDialogActionPilotStatus(ctx, main)
+			status := s.taskPilotStatus(ctx, main, task.ID)
 			if !status.Eligible || status.TaskID != task.ID || status.CutoverGeneration != state.Generation {
 				return "", ErrProjectInstructionPending
 			}
