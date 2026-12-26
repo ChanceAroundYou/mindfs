@@ -97,7 +97,14 @@ func (h *HTTPHandler) handlePendingAnswer(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var task kanban.Task
-	if !global {
+	if ask.ActionKind == projectStartApproval {
+		if !ownedAction(ask, userID) || ask.TaskID == "" || ask.RootID != rootID {
+			respondError(w, http.StatusNotFound, kanban.ErrPendingAskNotFound)
+			return
+		}
+		taskID = ask.TaskID
+	}
+	if !global || ask.ActionKind == projectStartApproval {
 		taskStore, err := svc.TaskStoreForRoot(rootID)
 		if err != nil {
 			respondError(w, http.StatusNotFound, err)
@@ -238,7 +245,7 @@ func (h *HTTPHandler) answerPendingAskApproval(
 	if approve {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), time.Minute)
 		defer cancel()
-		updated, err = h.executePendingAction(ctx, lifecycle, updated, userID)
+		updated, err = h.executePendingAction(ctx, lifecycle, ask, userID)
 		if err != nil {
 			respondPendingAskAnswerError(w, err)
 			return
@@ -304,6 +311,10 @@ func releasePendingAskAnswerClaim(store *kanban.PendingAskStore, id, claimToken 
 // gate 的「已在别处决议 / 不再可操作」也按冲突 409 返回。
 func respondPendingAskAnswerError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, errProjectResumeUnavailable):
+		respondApprovalCode(w, http.StatusServiceUnavailable, "project_action_resume_unavailable")
+	case errors.Is(err, errProjectApprovalMismatch):
+		respondApprovalCode(w, http.StatusConflict, "project_action_approval_mismatch")
 	case errors.Is(err, kanban.ErrPendingAskNotOpen),
 		errors.Is(err, kanban.ErrPendingAskAlreadyClaimed),
 		errors.Is(err, kanban.ErrPendingAskClaimMismatch),
