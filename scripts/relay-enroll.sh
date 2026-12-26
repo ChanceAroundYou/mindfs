@@ -59,8 +59,9 @@ NODE_ROLE="$(printf '%s\n' "$NODE_FIELDS" | sed -n '2p')"
 INSTANCE_ID="$NODE_ID"
 
 step "从主控签发 relay token"
-PRIVATE_DIR="$(mktemp -d)"
-trap 'rm -rf "$PRIVATE_DIR"' EXIT
+umask 077
+PRIVATE_DIR="$(mktemp -d "${XDG_DATA_HOME:-$HOME/.local/share}/mindfs/relay-enroll.XXXXXXXX")"
+trap 'printf "relay 材料保留在 %s；确认接入后按需处理\n" "$PRIVATE_DIR" >&2' EXIT
 TOKEN_FILE="$PRIVATE_DIR/relay.token"
 PAYLOAD_FILE="$PRIVATE_DIR/payload.json"
 mindfs node issue-token "$NODE_NAME" --out "$TOKEN_FILE" --ttl-hours "$TTL_HOURS" || die "签发 relay token 失败"
