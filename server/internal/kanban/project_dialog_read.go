@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	projectref "mindfs/server/internal/controlsync/projectref"
@@ -60,8 +59,6 @@ type ProjectDialogReadCapabilityProvider interface {
 	ProjectDialogReadCapability(ctx context.Context, adapter string) (RouterReadCapability, error)
 }
 
-var projectDialogReadGrantSources sync.Map // *Service -> ProjectDialogReadGrantSource
-
 // 每次设置都创建独立快照。撤销后即使重新授权相同内容，旧回调也不能复用。
 func (s *Service) SetProjectDialogReadGrant(grant *ProjectDialogReadGrant) {
 	if s == nil {
@@ -89,23 +86,18 @@ func (s *Service) SetProjectDialogReadGrantSource(source ProjectDialogReadGrantS
 	if s == nil {
 		return
 	}
-	if source == nil {
-		projectDialogReadGrantSources.Delete(s)
-		return
-	}
-	projectDialogReadGrantSources.Store(s, source)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.dialogGrantSource = source
 }
 
 func (s *Service) projectDialogReadGrantSource() ProjectDialogReadGrantSource {
 	if s == nil {
 		return nil
 	}
-	value, ok := projectDialogReadGrantSources.Load(s)
-	if !ok {
-		return nil
-	}
-	source, _ := value.(ProjectDialogReadGrantSource)
-	return source
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.dialogGrantSource
 }
 
 func (s *Service) projectDialogReadGrantRequest(c ProjectContext, rootPath string) ProjectDialogReadGrantRequest {

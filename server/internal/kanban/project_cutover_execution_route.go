@@ -28,6 +28,15 @@ func (s *ActivityService) applyRouteActionWithCutover(
 	if !bound {
 		return s.applyAuthorizedRouteAction(ctx, decision, task, userAct, state, action)
 	}
+	// 接管后仍保留旧入口的用户/Worker 对话。答复由决策转录直接投影，
+	// 不调用 applyRouteSay，避免旧方改写项目方的任务状态和结果摘要。
+	if action.Kind == RouterActionSay && cutover.Owner == ProjectCutoverSideProject &&
+		!RouterActionNeedsApproval(action) {
+		if strings.TrimSpace(action.Body) == "" {
+			return errors.New("say body required")
+		}
+		return nil
+	}
 	claim, effectID, err := claimCutoverExecution(ctx, s.tasks, cutover,
 		ProjectCutoverSideLegacy, decision.ID, action.Seq)
 	if err != nil {

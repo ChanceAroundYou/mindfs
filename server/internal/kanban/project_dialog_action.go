@@ -217,6 +217,21 @@ func requireProjectDialogActionAuthorization(ctx context.Context, turn *ProjectC
 		return fmt.Errorf("project action: authorization check: %w", err)
 	}
 	if authorized {
+		// 旧预授权可能没有请求。存在待核对请求时必须重验其原始意图，
+		// 动作号本身不能区分任务、图、操作者或切换代次。
+		saved, found, err := NewProjectOwnership(store, turn.Ref.NodeID, nil).
+			ProjectActionIntent(ctx, ProjectActionIntentRequestID(actionID))
+		if err != nil {
+			return err
+		}
+		if found && (saved.ActionID != actionID || saved.Scope != projectActionScopeStartWorkflow ||
+			saved.ActorID != strings.TrimSpace(intent.Pilot.ActorID) || saved.TaskID != intent.TaskID ||
+			saved.CutoverGeneration != intent.CutoverGeneration || saved.GraphDigest != intent.GraphDigest ||
+			saved.ActionSeq != intent.ActionSeq || saved.ProjectID != turn.Ref.ProjectID ||
+			saved.RootID != turn.Ref.RootID || saved.NodeID != turn.Ref.NodeID ||
+			saved.RootInstance != turn.Ref.RootInstance || saved.Revision != turn.Ref.Revision) {
+			return fmt.Errorf("%w: approved action differs from requested intent", ErrProjectActionSubmitConflict)
+		}
 		return nil
 	}
 	revoked, err := projectActionRevoked(ctx, store, turn.Ref, actionID)

@@ -124,6 +124,7 @@ func TestLCProjectCoordinateCutover(t *testing.T) {
 					lcCutoverAddRun(t, f.store, "task-1", "run-cut", RunflowNodeSuccess)
 					event.RunID = "run-cut"
 					event.UserActivityID = f.addUserActivity(t, "uact-cut-settled")
+					f.recordSettlement(t, "run-cut")
 				}
 				ev := f.addEvent(t, event)
 				consumeCutoverEvents(t, f.router)
@@ -320,4 +321,39 @@ func TestLCProjectCoordinateCutover(t *testing.T) {
 			t.Fatalf("rollback old model calls = %d, want 6", calls)
 		}
 	})
+}
+
+func (f *coordinateCutoverFixture) recordSettlement(t *testing.T, run string) {
+	t.Helper()
+	request := "wake-" + run
+	_, err := f.store.ProjectCutover().ClaimExecution(t.Context(), ProjectCutoverClaimRequest{
+		RootID: f.root.ID, TaskID: "task-1", Binding: f.binding, Side: ProjectCutoverSideProject, EffectID: request, ExpectedGeneration: 2,
+	})
+	must(t, err, "claim wake")
+	_, _, err = f.svc.PostProjectTaskEvent(t.Context(), f.main, TaskWakeBatch{RootID: f.root.ID, RequestID: request,
+		TaskWakeTarget: TaskWakeTarget{SessionKey: "sender", UserID: "account"},
+		Events:         []TaskWakeEvent{{TaskID: "task-1", RunID: run, Reason: "review"}}})
+	must(t, err, "record run settlement")
+}
+
+func TestLCProjectCoordinateCutoverMissingReceipt(t *testing.T) {
+	f := newCoordinateCutoverFixture(t, RouterModeCoordinate)
+	f.switchToProjectWithEvidence()
+	lcCutoverAddRun(t, f.store, "task-1", "run-current", RunflowNodeSuccess)
+	f.recordSettlement(t, "run-older")
+	ev := f.addEvent(t, RouterEvent{Kind: RouterEventRunSettled, TurnID: "current", RunID: "run-current", UserActivityID: f.addUserActivity(t, "settle-current")})
+	consumeCutoverEvents(t, f.router)
+	waitRouterLaneIdle(t, f.router, "task-1", true)
+	got := f.eventByID(t, "task-1", ev.ID)
+	if got.Status != RouterEventPending || f.modelCalls() != 0 || got.Attempt != 0 {
+		t.Fatalf("without matching receipt: status=%s calls=%d attempts=%d", got.Status, f.modelCalls(), got.Attempt)
+	}
+	f.recordSettlement(t, "run-current")
+	_, err := f.store.db.ExecContext(t.Context(), "UPDATE router_events SET updated_at=? WHERE id=?", time.Now().UTC().Add(-time.Minute).Format(routerTimeLayout), ev.ID)
+	must(t, err, "expire backoff")
+	consumeCutoverEvents(t, f.router)
+	waitCutoverEvent(t, f, ev.ID, RouterEventSkipped)
+	if f.modelCalls() != 0 {
+		t.Fatal("old model called after project handoff")
+	}
 }

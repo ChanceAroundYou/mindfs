@@ -67,11 +67,15 @@ func (s *Service) ProjectPilotPreflight(ctx context.Context, rootID, taskID stri
 		Owner: ProjectCutoverSideLegacy, Phase: ProjectCutoverPhaseActive,
 		ActionAuthorizationRequired: true,
 	}
-	out.ExplicitPilot = s.projectDialogActionPilot() != nil
+	pilot := s.projectDialogActionPilot()
+	out.ExplicitPilot = pilot != nil && pilot.TaskID == out.TaskID && pilot.RootID == out.RootID
+	out.Pilot.Reason = "no explicit pilot"
 	state, err := store.ProjectCutover().ResolveTask(ctx, out.RootID, out.TaskID)
 	if errors.Is(err, ErrProjectCutoverBindingMismatch) {
 		out.BindingState = ProjectPilotBindingLost
 		out.Reason = err.Error()
+		out.Owner, out.Phase = "", ""
+		out.Pilot.Reason = out.Reason
 		return out, nil
 	}
 	if err != nil {
@@ -85,7 +89,9 @@ func (s *Service) ProjectPilotPreflight(ctx context.Context, rootID, taskID stri
 	if strings.TrimSpace(state.Binding.TaskID) == "" {
 		out.BindingState = ProjectPilotBindingNone
 		out.Reason = "task has no project binding"
-		out.Pilot = s.ProjectDialogActionPilotStatus(ctx, ProjectContext{})
+		if out.ExplicitPilot {
+			out.Pilot.Reason = out.Reason
+		}
 		return out, nil
 	}
 	out.BindingState = ProjectPilotBindingBound
@@ -97,6 +103,14 @@ func (s *Service) ProjectPilotPreflight(ctx context.Context, rootID, taskID stri
 		out.MainSameGeneration = resolved.Ref == state.Binding.Ref &&
 			resolved.ProjectID == state.Binding.ProjectID && resolved.OwnerID == state.Binding.OwnerID
 	}
-	out.Pilot = s.ProjectDialogActionPilotStatus(ctx, main)
+	if out.ExplicitPilot {
+		status := s.ProjectDialogActionPilotStatus(ctx, main)
+		if s.projectDialogActionPilot() != pilot || status.TaskID != out.TaskID {
+			out.ExplicitPilot = false
+			out.Pilot.Reason = "pilot changed during preflight"
+		} else {
+			out.Pilot = status
+		}
+	}
 	return out, nil
 }

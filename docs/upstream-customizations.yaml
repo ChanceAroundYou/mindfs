@@ -26266,6 +26266,10 @@ groups:
       - 'server/internal/kanban/project_action_intent_test.go:func TestLCProjectActionIntent('
       # G-WTQ：Project Router 13 本机单任务试点只读预检锚点。
       - 'server/internal/kanban/project_pilot_preflight.go:func (s *Service) ProjectPilotPreflight('
+      # 同一项目内预检只看本任务，获批动作不得换图，旧结算回合须等同代、同 Run 收件。
+      - 'server/internal/kanban/project_pilot_preflight_test.go:func TestLCProjectPilotPreflightOtherTask('
+      - 'server/internal/kanban/project_action_intent_test.go:func TestLCProjectActionIntentAfterApproval('
+      - 'server/internal/kanban/router_coordinate_cutover_test.go:func TestLCProjectCoordinateCutoverMissingReceipt('
       - 'server/internal/kanban/project_pilot_preflight_test.go:func TestLCProjectPilotPreflight('
       # G-WTQ：Project Router 2b 项目主对话派发监督锚点。
       - 'server/app/workspace_build.go:services.Kanban.StartProjectDialogSupervisor(m.ctx)'

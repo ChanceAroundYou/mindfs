@@ -70,8 +70,18 @@ func (rs *RouterService) coordinateEventCutoverGate(ctx context.Context, rootID 
 		if !coordinateCutoverBlocksLegacyModel(event.Kind) {
 			return coordinateCutoverDecision{action: coordinateCutoverProceed}
 		}
-		if _, err := store.ProjectCutover().ResolveMain(ctx, state.Binding); err != nil {
+		main, err := store.ProjectCutover().ResolveMain(ctx, state.Binding)
+		if err != nil {
 			return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "resolve project main: " + err.Error()}
+		}
+		if event.Kind == RouterEventRunSettled {
+			ok, err := projectSettlementReceived(ctx, store, state, main, event.RunID)
+			if err != nil {
+				return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "verify run receipt: " + err.Error()}
+			}
+			if !ok {
+				return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "waiting for matching project run receipt"}
+			}
 		}
 		return coordinateCutoverDecision{
 			action: coordinateCutoverOwnedByProject,
@@ -167,4 +177,48 @@ ORDER BY created_at ASC, id ASC LIMIT ?`,
 	}
 	defer rows.Close()
 	return scanRouterEvents(rows)
+}
+
+// 项目主对话存在不代表本次 Run 已有接收方。只有同一代的投递认领与
+// 可恢复的项目收件记录都存在，才能退出旧结算路径。处理完成仍由唤醒端核对。
+func projectSettlementReceived(ctx context.Context, store *TaskStore, state ProjectCutoverState, main ProjectContext, runID string) (bool, error) {
+	if runID == "" {
+		return false, nil
+	}
+	if err := store.ProjectInbox().ensureSchema(); err != nil {
+		return false, err
+	}
+	rows, err := store.db.QueryContext(ctx, `
+SELECT i.payload_json
+FROM project_task_cutover_claims c
+JOIN project_inbox_messages i ON i.request_id=c.effect_id AND i.root_id=c.root_id
+WHERE c.root_id=? AND c.task_id=? AND c.side=? AND c.generation=? AND c.binding_hash=?
+AND i.project_id=? AND i.session_key=? AND i.binding_version=? AND i.task_id='' AND i.state<>?`,
+		main.RootID, state.TaskID, ProjectCutoverSideProject, state.Generation, projectCutoverBindingDigest(state.Binding),
+		main.ProjectID, main.SessionKey, main.Revision, ProjectInboxRevoked)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return false, err
+		}
+		b, err := parseProjectTaskEventPayload(raw)
+		if err != nil || b.RootID != main.RootID || b.ProjectID != main.ProjectID || b.OwnerID != main.OwnerID ||
+			b.SessionKey != main.SessionKey || b.NodeID != main.NodeID || b.RootInstance != main.RootInstance || b.Revision != main.Revision {
+			continue
+		}
+		for _, ev := range b.Events {
+			if ev.TaskID != state.TaskID || ev.RunID != runID {
+				continue
+			}
+			switch ev.Reason {
+			case "review", "success", "run_failed", "task_failed", "task_error", "recovery_required":
+				return true, nil
+			}
+		}
+	}
+	return false, rows.Err()
 }

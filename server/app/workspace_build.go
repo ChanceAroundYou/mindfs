@@ -241,7 +241,7 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 		})
 	}
 	if (m.shared.projectMap != nil || m.shared.projectOwnerIndex != nil) &&
-		!(workspaceBuildTestSeam.readGrant != nil) {
+		workspaceBuildTestSeam.readGrant == nil {
 		services.Kanban.SetProjectDialogReadGrantSource(newProjectDialogReadGrantSource(m, services.Kanban))
 	}
 	services.Kanban.SetRouterBroadcaster(api.NewTaskRouterDecisionBroadcaster(services))

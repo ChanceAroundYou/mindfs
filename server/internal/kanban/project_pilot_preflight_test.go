@@ -196,3 +196,26 @@ func TestLCProjectPilotPreflight(t *testing.T) {
 		}
 	})
 }
+
+func TestLCProjectPilotPreflightOtherTask(t *testing.T) {
+	f := lcNewWakeRouteFixture(t)
+	f.freeze(lcCutoverTaskID, 0)
+	f.switchProject(lcCutoverTaskID, 1)
+	lcPreflightRegisterPilot(t, f, lcCutoverTaskID, 2)
+	const other = "preflight-other"
+	f.createTask(other)
+	b := f.bindTask(other, 1)
+	_, err := f.e.store.ProjectCutover().ClaimExecution(f.ctx, ProjectCutoverClaimRequest{
+		RootID: f.root, TaskID: other, Binding: b, Side: ProjectCutoverSideLegacy, EffectID: "other-work",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := lcPreflightReadOnly(t, f, other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ExplicitPilot || got.Pilot.Eligible || got.Pilot.Piloted || got.Pilot.TaskID != "" || got.Pilot.Reason == "" || got.UnresolvedClaims != 1 {
+		t.Fatalf("another task inherited pilot or lost its own claim: %+v", got)
+	}
+}

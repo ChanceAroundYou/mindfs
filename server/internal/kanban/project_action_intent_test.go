@@ -308,3 +308,35 @@ func TestLCProjectActionIntent(t *testing.T) {
 		}
 	})
 }
+
+func TestLCProjectActionIntentAfterApproval(t *testing.T) {
+	var fx *lcDialogActionFixture
+	var msgID string
+	var errs []error
+	script := func(ctx context.Context, req RouterAgentRequest) (RouterAgentResult, error) {
+		tool, err := lcFindActionTool(req)
+		if err != nil {
+			return RouterAgentResult{}, err
+		}
+		call := func(body string) {
+			_, err := lcInvokeActionTool(ctx, tool, lcNotifyActionArgs(0, fx.tasks["task-a"], body))
+			errs = append(errs, err)
+		}
+		call("original")
+		if _, err := fx.authorizeDialogAction(ctx, msgID, 0); err != nil {
+			return RouterAgentResult{}, err
+		}
+		call("different")
+		call("original")
+		return RouterAgentResult{SessionKey: req.SessionKey, FinalText: "done"}, nil
+	}
+	fx = newLCDialogActionFixture(t, "proj_intent_after_approval", script)
+	fx.switchTaskToProject(t, "task-a")
+	fx.registerPilot(t, "task-a", 2)
+	msg := fx.postMessage(t, "intent-approved", "check approved graph")
+	msgID = msg.ID
+	fx.serveProjectDialog(t, msg)
+	if len(errs) != 3 || !errors.Is(errs[0], ErrProjectActionNotAuthorized) || !errors.Is(errs[1], ErrProjectActionSubmitConflict) || errs[2] != nil || fx.mustActionState(t).Runflows != 1 {
+		t.Fatalf("expected pending, graph conflict, original started once: %v", errs)
+	}
+}

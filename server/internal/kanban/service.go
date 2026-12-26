@@ -68,10 +68,11 @@ type Service struct {
 	// 就绪前沿里所有只读分支同批并发。
 	parallelBranchLimit *int
 
-	mu          sync.Mutex
-	stores      map[string]*TaskStore
-	dialogGrant *ProjectDialogReadGrant
-	dialogWake  map[projectDialogLane]chan struct{}
+	mu                sync.Mutex
+	stores            map[string]*TaskStore
+	dialogGrant       *ProjectDialogReadGrant
+	dialogGrantSource ProjectDialogReadGrantSource
+	dialogWake        map[projectDialogLane]chan struct{}
 	// taskFinish 标记「正在收尾 worktree」的任务：同一任务同一时刻只允许一个收尾，
 	// 否则两条收尾会对着同一棵 worktree 一起 merge / remove。
 	taskFinish map[string]*finishToken
