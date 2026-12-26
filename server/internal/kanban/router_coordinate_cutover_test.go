@@ -261,66 +261,6 @@ func TestLCProjectCoordinateCutover(t *testing.T) {
 		}
 	})
 
-	t.Run("preserved_user_worker_stop_and_rollback", func(t *testing.T) {
-		f := newCoordinateCutoverFixture(t, RouterModeCoordinate)
-		f.agent.calls = []scriptedRouterCall{{tool: "router_message_user", args: map[string]any{"body": "收到"}}}
-		state := f.switchToProjectWithEvidence()
-
-		worker := f.addEvent(t, RouterEvent{Kind: RouterEventWorkerRequest, TurnID: "cut-worker"})
-		consumeCutoverEvents(t, f.router)
-		waitCutoverEvent(t, f, worker.ID, RouterEventDone)
-		if calls := f.modelCalls(); calls != 1 {
-			t.Fatalf("worker_request old model calls = %d, want 1", calls)
-		}
-
-		user := f.addUserActivity(t, "uact-turn-settled")
-		turnSettled := f.addEvent(t, RouterEvent{Kind: RouterEventTurnSettled, TurnID: "cut-turn-settled", UserActivityID: user})
-		consumeCutoverEvents(t, f.router)
-		waitCutoverEvent(t, f, turnSettled.ID, RouterEventDone)
-		if calls := f.modelCalls(); calls != 2 {
-			t.Fatalf("turn_settled old model calls = %d, want 2", calls)
-		}
-
-		interrupted := f.addEvent(t, RouterEvent{Kind: RouterEventTurnInterrupted, TurnID: "cut-interrupted"})
-		consumeCutoverEvents(t, f.router)
-		waitCutoverEvent(t, f, interrupted.ID, RouterEventDone)
-		if calls := f.modelCalls(); calls != 3 {
-			t.Fatalf("turn_interrupted old model calls = %d, want 3", calls)
-		}
-
-		if _, _, err := f.activity.PostTaskMessage(context.Background(), TaskMessageInput{
-			RootID: f.root.ID, TaskID: "task-1", Body: "停止当前执行",
-		}); err != nil {
-			t.Fatalf("PostTaskMessage: %v", err)
-		}
-		waitForCondition(t, func() bool {
-			for _, d := range f.decisions(t, "task-1") {
-				if d.TriggerKind == RouterTriggerUserMessage && d.Status == RouterDecisionApplied {
-					return true
-				}
-			}
-			return false
-		})
-		if calls := f.modelCalls(); calls != 4 {
-			t.Fatalf("user stop instruction old model calls = %d, want 4", calls)
-		}
-
-		frozen := f.freeze(state.Generation)
-		rolled := f.rollbackLegacy(frozen.Generation)
-		if rolled.Owner != ProjectCutoverSideLegacy || rolled.Phase != ProjectCutoverPhaseActive {
-			t.Fatalf("rollback state = %+v", rolled)
-		}
-		lcCutoverAddRun(t, f.store, "task-1", "run-rollback", RunflowNodeSuccess)
-		heartbeat := f.addEvent(t, RouterEvent{Kind: RouterEventTurnHeartbeat, TurnID: "rollback-heartbeat"})
-		settled := f.addEvent(t, RouterEvent{Kind: RouterEventRunSettled, TurnID: "rollback-settled",
-			RunID: "run-rollback", UserActivityID: f.addUserActivity(t, "uact-rollback")})
-		consumeCutoverEvents(t, f.router)
-		waitCutoverEvent(t, f, heartbeat.ID, RouterEventDone)
-		waitCutoverEvent(t, f, settled.ID, RouterEventDone)
-		if calls := f.modelCalls(); calls != 6 {
-			t.Fatalf("rollback old model calls = %d, want 6", calls)
-		}
-	})
 }
 
 func (f *coordinateCutoverFixture) recordSettlement(t *testing.T, run string) {
@@ -366,5 +306,57 @@ func TestCoordinateCutoverPrecedesLegacyOriginGate(t *testing.T) {
 	got := f.eventByID(t, "task-1", ev.ID)
 	if got.Status != RouterEventPending || !strings.HasPrefix(got.LastError, routerCutoverHoldPrefix) {
 		t.Fatalf("event must wait for project receipt, got %+v", got)
+	}
+}
+
+func TestCoordinateProjectTurnSettledForward(t *testing.T) {
+	f := newCoordinateCutoverFixture(t, RouterModeCoordinate)
+	f.switchToProjectWithEvidence()
+	ev := f.addEvent(t, RouterEvent{Kind: RouterEventTurnSettled, RunID: "run-1", TurnID: "turn-1", Summary: "worker finished", PayloadJSON: `{"node_run_id":"node-run-1"}`})
+	f.router.runCoordinateEventTurn("task-1", RouterTrigger{RootID: f.root.ID, Event: &ev})
+	got := f.eventByID(t, "task-1", ev.ID)
+	if got.Status != RouterEventPending {
+		t.Fatalf("event before receipt: %+v", got)
+	}
+	receipt, err := f.store.ProjectInbox().GetReceipt(context.Background(), "router-event:"+ev.ID)
+	if err != nil || receipt.State != ProjectInboxReceived {
+		t.Fatalf("receipt: %+v, %v; event: %+v", receipt, err, got)
+	}
+	var body string
+	if err := f.store.db.QueryRowContext(context.Background(), `SELECT body FROM project_inbox_messages WHERE request_id=?`, receipt.RequestID).Scan(&body); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{ev.ID, "node-run-1", "worker finished"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("body %q missing %q", body, want)
+		}
+	}
+	if f.modelCalls() != 0 {
+		t.Fatalf("legacy model called")
+	}
+	// Replaying before processing reuses the durable inbox entry.
+	f.router.runCoordinateEventTurn("task-1", RouterTrigger{RootID: f.root.ID, Event: &ev})
+	var count int
+	if err := f.store.db.QueryRowContext(context.Background(), `SELECT count(*) FROM project_inbox_messages WHERE request_id=?`, receipt.RequestID).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("replayed inbox count=%d err=%v", count, err)
+	}
+	frozen := f.freeze(2)
+	if frozen.UnresolvedClaims != 1 {
+		t.Fatalf("frozen claims: %+v", frozen)
+	}
+	target := ProjectInboxTarget{RootID: receipt.RootID, ProjectID: receipt.ProjectID, SessionKey: receipt.SessionKey, TaskID: receipt.TaskID, BindingVersion: receipt.BindingVersion}
+	if _, _, err := f.store.ProjectInbox().Consume(context.Background(), ProjectInboxConsume{RequestID: receipt.RequestID, TurnID: "project-turn", Target: target}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.store.ProjectInbox().ConfirmProcessed(context.Background(), ProjectInboxProcessRequest{RequestID: receipt.RequestID, Evidence: "handled"}); err != nil {
+		t.Fatal(err)
+	}
+	decision := f.router.coordinateEventCutoverGate(context.Background(), f.root.ID, ev)
+	if decision.action != coordinateCutoverOwnedByProject {
+		t.Fatalf("frozen recovery: %+v", decision)
+	}
+	decision = f.router.coordinateEventCutoverGate(context.Background(), f.root.ID, ev)
+	if decision.action != coordinateCutoverOwnedByProject {
+		t.Fatalf("replay: %+v", decision)
 	}
 }

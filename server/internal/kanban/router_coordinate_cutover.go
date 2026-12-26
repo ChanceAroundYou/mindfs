@@ -8,13 +8,8 @@ import (
 	"time"
 )
 
-// Project Router 8b 单任务接管后的旧 Router 事件入口护栏（G-WTQ，第十三批）。
-//
-// runCoordinateEventTurn 在调用旧模型前通过 ProjectCutover.ResolveTask 复核
-// 任务当前调度归属；冻结或绑定无法核实时把事件释放回 pending 并按退避重试，
-// 不调用旧模型、不把事件落终态。已切给项目负责人且同代主对话可核实时，
-// 运行期心跳与 Run 结算由项目侧接管，旧模型不再重复调用；其它事件种类
-// （真实用户指示、Worker 求助、停止与回退）保持原路径。
+// Project ownership is checked before any legacy model decision. Project
+// events retain a durable claim until their inbox receipt is processed.
 
 const (
 	routerCutoverHoldPrefix  = "project cutover hold:"
@@ -32,10 +27,6 @@ const (
 type coordinateCutoverDecision struct {
 	action coordinateCutoverAction
 	reason string
-}
-
-func coordinateCutoverBlocksLegacyModel(kind RouterEventKind) bool {
-	return kind == RouterEventTurnHeartbeat || kind == RouterEventRunSettled
 }
 
 func (rs *RouterService) coordinateEventCutoverGate(ctx context.Context, rootID string, event RouterEvent) coordinateCutoverDecision {
@@ -57,6 +48,36 @@ func (rs *RouterService) coordinateEventCutoverGate(ctx context.Context, rootID 
 	if !state.Recorded && state.Binding == (ProjectContext{}) {
 		return coordinateCutoverDecision{action: coordinateCutoverProceed}
 	}
+	// Recover a previously claimed project delivery even while cutover is frozen.
+	// A freeze blocks new claims but must not strand a receipt awaiting settlement.
+	if event.Kind != RouterEventRunSettled && event.Kind != RouterEventTurnHeartbeat {
+		tx, err := store.db.BeginTx(ctx, nil)
+		if err != nil {
+			return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "load event claim: " + err.Error()}
+		}
+		claim, found, err := loadCutoverClaimTx(ctx, tx, rootID, event.TaskID, "router-event:"+event.ID)
+		_ = tx.Rollback()
+		if err != nil {
+			return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "load event claim: " + err.Error()}
+		}
+		if found {
+			if claim.Side != ProjectCutoverSideProject {
+				return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "event claim side mismatch"}
+			}
+			main, err := store.ProjectCutover().ResolveMain(ctx, state.Binding)
+			if err != nil {
+				return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "resolve event main: " + err.Error()}
+			}
+			ok, err := rs.forwardClaimedCoordinateProjectEvent(ctx, store, main, event, claim)
+			if err != nil {
+				return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "recover project event: " + err.Error()}
+			}
+			if !ok {
+				return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "waiting for project event receipt"}
+			}
+			return coordinateCutoverDecision{action: coordinateCutoverOwnedByProject, reason: "project event receipt settled"}
+		}
+	}
 	if state.Phase != ProjectCutoverPhaseActive {
 		return coordinateCutoverDecision{
 			action: coordinateCutoverHold,
@@ -67,9 +88,6 @@ func (rs *RouterService) coordinateEventCutoverGate(ctx context.Context, rootID 
 	case ProjectCutoverSideLegacy:
 		return coordinateCutoverDecision{action: coordinateCutoverProceed}
 	case ProjectCutoverSideProject:
-		if !coordinateCutoverBlocksLegacyModel(event.Kind) {
-			return coordinateCutoverDecision{action: coordinateCutoverProceed}
-		}
 		main, err := store.ProjectCutover().ResolveMain(ctx, state.Binding)
 		if err != nil {
 			return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "resolve project main: " + err.Error()}
@@ -81,6 +99,15 @@ func (rs *RouterService) coordinateEventCutoverGate(ctx context.Context, rootID 
 			}
 			if !ok {
 				return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "waiting for matching project run receipt"}
+			}
+		}
+		if event.Kind != RouterEventRunSettled && event.Kind != RouterEventTurnHeartbeat {
+			ok, err := rs.forwardCoordinateProjectEvent(ctx, store, state, main, event)
+			if err != nil {
+				return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "forward project event: " + err.Error()}
+			}
+			if !ok {
+				return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "waiting for project event receipt"}
 			}
 		}
 		return coordinateCutoverDecision{

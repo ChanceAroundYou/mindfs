@@ -20,10 +20,11 @@ func (t TaskWakeTarget) valid() bool {
 }
 
 type TaskWakeEvent struct {
-	TaskID, RunID, Reason string
-	Number                int
-	RootID, Phase         string
-	Attempt, At, Version  string
+	TaskID, RunID, Reason       string
+	EventID, NodeRunID, Summary string
+	Number                      int
+	RootID, Phase               string
+	Attempt, At, Version        string
 }
 
 type TaskWakeBatch struct {

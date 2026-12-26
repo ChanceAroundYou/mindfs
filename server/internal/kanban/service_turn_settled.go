@@ -176,6 +176,9 @@ func (s *Service) SettleSessionTurn(ctx context.Context, rootID string, in TurnS
 		"failed":            in.Failed,
 		"excerpt":           excerpt,
 	}
+	if runflowNode != nil {
+		payload["node_run_id"] = runflowNode.ID
+	}
 	if excerptTruncated {
 		payload["excerpt_truncated"] = true
 	}

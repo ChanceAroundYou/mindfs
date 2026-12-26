@@ -30,14 +30,17 @@ type projectTaskEventTarget struct {
 }
 
 type projectTaskEventPayloadEvent struct {
-	TaskID  string `json:"task_id"`
-	RunID   string `json:"run_id,omitempty"`
-	Reason  string `json:"reason"`
-	Number  int    `json:"number"`
-	Phase   string `json:"phase,omitempty"`
-	Attempt string `json:"attempt,omitempty"`
-	At      string `json:"at,omitempty"`
-	Version string `json:"version,omitempty"`
+	TaskID    string `json:"task_id"`
+	EventID   string `json:"event_id,omitempty"`
+	NodeRunID string `json:"node_run_id,omitempty"`
+	Summary   string `json:"summary,omitempty"`
+	RunID     string `json:"run_id,omitempty"`
+	Reason    string `json:"reason"`
+	Number    int    `json:"number"`
+	Phase     string `json:"phase,omitempty"`
+	Attempt   string `json:"attempt,omitempty"`
+	At        string `json:"at,omitempty"`
+	Version   string `json:"version,omitempty"`
 }
 
 type projectTaskEventPayload struct {
@@ -121,7 +124,8 @@ func normalizeProjectTaskEventBatch(batch TaskWakeBatch, rootID string) (normali
 	}
 	for i, ev := range batch.Events {
 		entry := projectTaskEventPayloadEvent{
-			TaskID: strings.TrimSpace(ev.TaskID),
+			TaskID:  strings.TrimSpace(ev.TaskID),
+			EventID: strings.TrimSpace(ev.EventID), NodeRunID: strings.TrimSpace(ev.NodeRunID), Summary: ev.Summary,
 			RunID:  strings.TrimSpace(ev.RunID),
 			Reason: strings.TrimSpace(ev.Reason),
 			Number: ev.Number,
@@ -146,6 +150,15 @@ func projectTaskEventBody(events []projectTaskEventPayloadEvent) string {
 		fmt.Fprintf(&b, "\n- task_id=%s reason=%s number=%d", ev.TaskID, ev.Reason, ev.Number)
 		if ev.RunID != "" {
 			fmt.Fprintf(&b, " run_id=%s", ev.RunID)
+		}
+		if ev.EventID != "" {
+			fmt.Fprintf(&b, " event_id=%s", ev.EventID)
+		}
+		if ev.NodeRunID != "" {
+			fmt.Fprintf(&b, " node_run_id=%s", ev.NodeRunID)
+		}
+		if ev.Summary != "" {
+			fmt.Fprintf(&b, " evidence=%s", ev.Summary)
 		}
 		if ev.Phase != "" {
 			fmt.Fprintf(&b, " phase=%s attempt=%s at=%s", ev.Phase, ev.Attempt, ev.At)
