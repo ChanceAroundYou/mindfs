@@ -25660,6 +25660,9 @@ groups:
       # 不误伤新代次、错账户/非主控/换绑拒绝、必填项与无主对话拒绝；常量与
       # actionclass 同值的钉桩。
       - server/app/project_read_mandate_test.go
+      # 不同账户工作区隔离及并发签发与旧代次撤销的原子性。
+      - server/app/project_read_mandate_account_test.go
+      - server/internal/controlsync/project_read_mandate_atomic_test.go
       # 任务事件投递走真实 ServeProjectDialog + 假 Agent：重复并发/同号异载、重启、
       # 失败/未知不重调、撤权与回合内换绑、用户原文优先与普通 POST 事件隔离、空回复静默。
       - server/internal/kanban/project_dialog_event_test.go

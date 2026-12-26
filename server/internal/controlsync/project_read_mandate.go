@@ -97,19 +97,5 @@ func RevokeProjectReadMandate(idx *ProjectOwnerIndex, ref ProjectRef,
 		return ProjectMandate{}, fmt.Errorf("%w: expected generation must be positive",
 			ErrProjectReadMandateInputInvalid)
 	}
-	current, ok, err := idx.WorkMandate(ref.ProjectID, actorID, ProjectReadMandateRole, "", "")
-	if err != nil {
-		return ProjectMandate{}, err
-	}
-	if !ok {
-		return ProjectMandate{}, fmt.Errorf("%w: %s", ErrProjectMandateNotFound, ref.ProjectID)
-	}
-	if current.Generation != expectedGeneration {
-		return ProjectMandate{}, fmt.Errorf("%w: expected generation %d, current %d",
-			ErrProjectReadMandateGenerationStale, expectedGeneration, current.Generation)
-	}
-	if current.Revoked {
-		return current, nil
-	}
-	return idx.RevokeWorkMandate(ref.ProjectID, actorID, ProjectReadMandateRole, "", "")
+	return idx.RevokeWorkMandateAtGeneration(ref.ProjectID, actorID, ProjectReadMandateRole, "", "", expectedGeneration)
 }
