@@ -21,7 +21,9 @@ test("keeps a collapsed project plan even before the first plan is written", () 
 });
 
 test("the summary shows the current stage and progress, with the full goal and roadmap below", () => {
-  const [summary, body] = render("Acceptance", "Ship", "Review and release", 5).split("</summary>");
+  const html = render("Acceptance", "Ship", "Review and release", 5);
+  const summary = html.slice(0, html.indexOf("</summary>"));
+  const body = html.slice(html.indexOf("</summary>"));
   expect(summary).toContain("Acceptance");
   expect(summary).toContain('role="progressbar"');
   expect(summary).toContain('aria-valuenow="2"');
@@ -34,4 +36,25 @@ test("the summary shows the current stage and progress, with the full goal and r
 test("uses the goal without a stage and never pretends a missing plan is a completed milestone", () => {
   expect(render("", "Ship").split("</summary>")[0]).toContain("Ship");
   expect(render("", "", "", 5)).toContain('aria-valuemax="5"');
+});
+
+test("keeps stage and goal distinct and turns a plain sequence into disclosure steps", () => {
+  const html = render("Current work", "Product goal", "Design → Review → Release", 5);
+  const body = html.slice(html.indexOf("</summary>"));
+  expect(body.indexOf("Current work")).toBeLessThan(body.indexOf("Product goal"));
+  expect(body).toContain('class="pr-plan-roadmap"');
+  expect(body).toContain("<ol");
+  expect(body.match(/<li>/g)).toHaveLength(3);
+  expect(body).not.toContain("→");
+  expect(body).not.toContain("progressbar");
+});
+
+test("preserves Markdown and literal arrows and avoids repeating the same goal", () => {
+  for (const roadmap of ["## Sequence\nA → B", "Check `a → b`", "a → → b", "[A → B](guide.md)", "a→b"]) {
+    const html = render("Baseline", "Baseline", roadmap);
+    const body = html.slice(html.indexOf("</summary>"));
+    expect(body.match(/Baseline/g)).toHaveLength(1);
+    expect(body).not.toContain("<ol");
+    expect(body).toContain("→");
+  }
 });

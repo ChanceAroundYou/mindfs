@@ -99,59 +99,228 @@
   background: var(--pr-accent);
 }
 .pr-head {
-  margin-inline: clamp(10px, 1.5vw, 20px);
-  border-bottom: 1px solid var(--border-color);
-  overflow: auto;
-  max-height: 50%;
+  margin: 2px clamp(10px, 1.5vw, 20px) 10px;
+  display: flex;
+  flex-direction: column;
+  max-height: 48%;
   flex: none;
+  overflow: auto;
+  overscroll-behavior: contain;
+  container: plan / inline-size;
+  scrollbar-width: thin;
+}
+.pr-plan {
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  scroll-padding-block-start: 44px;
+  --plan-accent: var(--pr-accent, var(--accent-color));
+  --plan-ink: color-mix(in srgb, var(--plan-accent) 60%, var(--text-primary));
+  --pr-plan-bg: color-mix(in srgb, var(--plan-accent) 7%, var(--panel-bg));
+  --plan-line: color-mix(in srgb, var(--plan-accent) 14%, var(--border-color));
+  --plan-pad: clamp(12px, 3cqi, 18px);
+  --plan-label: calc(12px * var(--mindfs-font-scale, 1));
+  --plan-body-bg: color-mix(in srgb, var(--plan-accent) 4%, var(--panel-bg));
+  border: 1px solid var(--plan-line);
+  border-radius: 13px;
+  background: var(--plan-body-bg);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: calc(14px * var(--mindfs-font-scale, 1));
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 .pr-plan summary {
-  min-height: 38px;
+  min-height: 44px;
   cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.pr-plan summary:focus-visible {
+  outline: 2px solid var(--plan-accent);
+  outline-offset: -3px;
+  border-radius: 8px;
+}
+.pr-plan > summary {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding-inline: var(--plan-pad);
+  border-radius: 12px;
+  background: var(--pr-plan-bg);
   white-space: nowrap;
 }
-.pr-plan strong,
-.pr-board-toolbar strong {
-  font-size: 13px;
+.pr-plan[open] > summary {
+  border-radius: 0;
+  box-shadow: 0 -2px var(--pr-plan-bg), 0 1px var(--plan-line);
+}
+.pr-plan-icon,
+.pr-plan .mindfs-details-arrow {
+  flex: none;
+  color: var(--plan-ink);
+}
+.pr-plan > summary > strong {
+  font-size: 1em;
   font-weight: 650;
 }
 .pr-stage,
 .pr-progress,
-.pr-task-count,
-.pr-lane-count {
-  font-size: 12px;
+.pr-step-count {
+  font-size: var(--plan-label);
   color: var(--text-secondary);
 }
 .pr-stage {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.pr-plan[open] .pr-stage,
+.pr-plan:not([open]) .pr-progress-label {
+  display: none;
+}
 .pr-progress {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   margin-inline-start: auto;
   font-variant-numeric: tabular-nums;
+  font-weight: 550;
+}
+.pr-plan > summary:not(:has(.pr-progress)) > .mindfs-details-arrow {
+  margin-inline-start: auto;
 }
 .pr-track {
-  width: clamp(32px, 5vw, 64px);
-  height: 4px;
-  border-radius: 4px;
-  background: var(--menu-active-bg);
+  width: clamp(36px, 11cqi, 88px);
+  height: 5px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--plan-accent) 15%, var(--pr-plan-bg));
 }
 .pr-track > span {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--pr-accent, var(--accent-color));
+  background: var(--plan-accent);
 }
 .pr-plan-body {
-  overflow-wrap: anywhere;
-  padding-bottom: 8px;
+  padding: 0 var(--plan-pad);
 }
+.pr-plan-body dl,
+.pr-plan-body dd,
 .pr-plan-body > p {
-  margin: 0 0 6px;
+  margin: 0;
+}
+.pr-plan-body dl,
+.pr-plan-body > p {
+  display: grid;
+  gap: 12px;
+  padding-block: 13px;
+}
+.pr-plan-body dt {
+  font-weight: 650;
+  font-size: var(--plan-label);
+  color: var(--text-secondary);
+  margin-bottom: 3px;
+}
+.pr-plan-current dt {
+  color: var(--plan-ink);
+}
+.pr-plan-body dd {
   white-space: pre-wrap;
+}
+.pr-plan-body dl + .pr-plan-roadmap > summary {
+  box-shadow: inset 0 1px var(--plan-line);
+}
+.pr-plan-roadmap > summary {
+  position: sticky;
+  top: 44px;
+  z-index: 1;
+  background: var(--plan-body-bg);
+  color: var(--plan-ink);
+  font-size: var(--plan-label);
+  font-weight: 650;
+}
+.pr-step-count {
+  font-weight: 500;
+  margin-inline-start: 3px;
+}
+.pr-plan-roadmap .mindfs-details-arrow {
+  margin-inline-start: auto;
+}
+.pr-plan-roadmap > ol {
+  margin: 0;
+  padding: 0 0 12px;
+  list-style: none;
+  counter-reset: plan-step;
+}
+.pr-plan-roadmap > ol > li {
+  counter-increment: plan-step;
+  position: relative;
+  padding-inline-start: 2.4em;
+}
+.pr-plan-roadmap > ol > li:not(:last-child) {
+  padding-bottom: 10px;
+}
+.pr-plan-roadmap > ol > li::before {
+  content: counter(plan-step);
+  display: grid;
+  place-items: center;
+  position: absolute;
+  inset-inline-start: 0;
+  top: 1px;
+  width: 1.75em;
+  height: 1.75em;
+  font-size: var(--plan-label);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--plan-accent) 12%, var(--panel-bg));
+  color: var(--plan-ink);
+}
+.pr-plan-roadmap > ol > li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0.75em;
+  inset-block: 1.7em 1px;
+  border-inline-start: 1px solid var(--plan-line);
+}
+/* Override the document reader's inline scale only inside the plan. */
+.pr-plan .pr-plan-roadmap .markdown-viewer,
+.pr-plan .pr-plan-roadmap .markdown-viewer :is(h1,h2,h3,h4,h5,h6,table) {
+  font-size: inherit !important;
+  line-height: inherit !important;
+}
+.pr-plan .markdown-viewer {
+  padding-bottom: 12px !important;
+}
+.pr-plan .markdown-viewer :is(p,ol,ul,h1,h2,h3,h4,h5,h6) {
+  margin-block: 0 0.6em !important;
+}
+@container plan (min-width: 600px) {
+  .pr-plan-body dl > div {
+    display: grid;
+    grid-template-columns: minmax(84px, 10%) minmax(0, 1fr);
+    gap: 12px;
+  }
+  .pr-plan-body dt { margin: 2px 0 0; }
+}
+@container plan (max-width: 320px) {
+  .pr-track, .pr-progress-label { display: none; }
+  .pr-plan { --plan-pad: 10px; }
+}
+@container plan (max-width: 260px) {
+  .pr-stage, .pr-plan-icon { display: none; }
+  .pr-plan > summary > strong { overflow: hidden; text-overflow: ellipsis; }
+}
+@media (max-height: 460px) {
+  .pr-plan-roadmap > summary { position: static; }
+}
+.pr-board-toolbar strong {
+  font-size: 13px;
+  font-weight: 650;
+}
+.pr-task-count,
+.pr-lane-count {
+  font-size: 12px;
+  color: var(--text-secondary);
 }
 .pr-head p[role="alert"] {
   color: var(--danger-color, #c65347);
