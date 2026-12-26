@@ -470,7 +470,7 @@ func checkCodexDialogMode(t *testing.T, intake, query, vision bool) {
 }
 
 func TestProjectCloseoutToolWhitelist(t *testing.T) {
-	for _, name := range []string{"project_record_acceptance", "project_complete_task", "project_archive_task", "project_request_repair", "project_control_node"} {
+	for _, name := range []string{"project_record_acceptance", "project_complete_task", "project_archive_task", "project_request_repair", "project_control_node", "project_review", "project_schedule_check"} {
 		handler := func(context.Context, json.RawMessage) (string, error) { return "", nil }
 		if !projectWriteTool(name) {
 			t.Fatalf("%s not recognized as write", name)

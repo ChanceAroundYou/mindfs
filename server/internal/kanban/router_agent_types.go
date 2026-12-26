@@ -10,12 +10,14 @@ import (
 // router_types.go。
 
 type RouterTurnMeta struct {
-	Model            string
-	PromptHash       string
-	FinalText        string
-	LatencyMS        int
-	PromptTokens     int
-	CompletionTokens int
+	Model                             string
+	PromptHash                        string
+	FinalText                         string
+	LatencyMS                         int
+	PromptTokens                      int
+	CompletionTokens                  int
+	UsageReported                     bool
+	CacheReadTokens, CacheWriteTokens *int
 }
 
 type RouterAgentResult struct {

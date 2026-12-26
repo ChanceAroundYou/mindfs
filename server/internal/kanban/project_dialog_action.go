@@ -210,6 +210,13 @@ func (rs *RouterService) projectDialogActionOptions(ctx context.Context, main Pr
 		return nil
 	}
 	var scope map[string]bool
+	if msg.Timeline == "task-instruction" {
+		task, ok := strings.CutPrefix(msg.Source, "task:")
+		if !ok || !projectHintID(task) || msg.Origin != ProjectDialogOriginUser {
+			return nil
+		}
+		scope = map[string]bool{task: true}
+	}
 	if request, ok := projectTaskEventRequestID(msg); ok {
 		row, err := loadProjectInboxRow(ctx, rs.taskStore().db, request)
 		if err != nil || projectTaskEventReceiptMatches(row, msg) != nil {

@@ -30,9 +30,10 @@ type Service struct {
 	dialogPilots sync.Map // pilotKey -> durable task lease, root ID -> injected test lease
 
 	// ProjectTaskIntake is wired only for the primary account during assembly.
-	ProjectTaskIntake ProjectTaskIntake
-	Roots             RootProvider
-	Runner            Runner
+	ProjectTaskIntake    ProjectTaskIntake
+	ProjectReviewAllowed func(RouterSelection) bool
+	Roots                RootProvider
+	Runner               Runner
 	// WorkflowNodeRunnerPort 是 Workflow Agent 节点的执行端口（Task 2）。与
 	// legacy Runner 并存：工作流节点只走这里，绝不合成 StageRun 双写。
 	WorkflowNodeRunnerPort WorkflowNodeRunner

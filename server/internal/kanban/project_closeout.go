@@ -15,6 +15,9 @@ import (
 
 // A model can propose one action. Only the separately claimed approval may apply it.
 type projectCloseoutArgs struct {
+	Reviewer    *RouterSelection      `json:"reviewer,omitempty"`
+	At          string                `json:"at,omitempty"`
+	Reason      string                `json:"reason,omitempty"`
 	Operation   string                `json:"operation,omitempty"`
 	NodeRunID   string                `json:"node_run_id,omitempty"`
 	Instruction string                `json:"instruction,omitempty"`
@@ -26,7 +29,7 @@ type projectCloseoutArgs struct {
 }
 
 func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContextTurn, store *TaskStore, pilot *ProjectDialogActionPilot) error {
-	for _, kind := range []string{"record_acceptance", "complete_task", "archive_task", "request_repair", "control_node"} {
+	for _, kind := range []string{"record_acceptance", "complete_task", "archive_task", "request_repair", "control_node", "review", "schedule_check"} {
 		name := "project_" + kind
 		for _, existing := range in.Tools {
 			if existing.Name == name {
@@ -48,6 +51,21 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 			required = append(required, "items")
 		}
 		description := "申请对已移交的指定任务和当前 Run 执行" + kind + "；验收与完成必须有可核验的证据，归档只允许终态。只创建审批卡，获批执行后再处理下一步。"
+		if kind == "review" {
+			properties["reviewer"] = objectSchema(map[string]any{
+				"agent":  map[string]any{"type": "string", "enum": []string{"codex"}},
+				"model":  map[string]any{"type": "string", "description": "已配置的独立复核模型 ID，遵守用户约定"},
+				"effort": map[string]any{"type": "string", "enum": []string{"low", "medium", "high", "xhigh", "max"}},
+			}, []string{"agent", "model", "effort"})
+			required = append(required, "reviewer")
+			description = "申请由独立只读复核者检查当前 Run 的精确 Git 提交。批准后异步执行，必须查询 project_inspect 的 review 结果。"
+		}
+		if kind == "schedule_check" {
+			properties["at"] = map[string]any{"type": "string", "description": "RFC3339，含时区"}
+			properties["reason"] = map[string]any{"type": "string"}
+			required = append(required, "at", "reason")
+			description = "申请为当前 Run 安排一次有明确原因的未来检查。优先等待已有事件，无变化不轮询。"
+		}
 		if kind == "control_node" {
 			properties["operation"] = map[string]any{"type": "string", "enum": projectNodeOperations}
 			required = append(required, "operation")
@@ -170,6 +188,9 @@ func normalizeProjectCloseout(kind string, a *projectCloseoutArgs) error {
 	if a.ActionSeq == nil || *a.ActionSeq < 0 || strings.TrimSpace(a.TaskID) == "" || strings.TrimSpace(a.RunID) == "" || !isCloseoutScope(kind) {
 		return ErrProjectActionSubmitInvalid
 	}
+	if err := validateProjectExtra(kind, a); err != nil {
+		return err
+	}
 	if kind != "record_acceptance" && a.Items != nil || kind != "complete_task" && a.Summary != "" || kind != "control_node" && a.Operation != "" || kind != "control_node" && kind != "request_repair" && (a.Instruction != "" || a.NodeRunID != "") {
 		return ErrProjectActionSubmitInvalid
 	}
@@ -228,6 +249,10 @@ func checkProjectCloseout(ctx context.Context, svc *Service, store *TaskStore, r
 		return task, run, stamp, err
 	}
 	stamp := fmt.Sprintf("%d", run.Revision)
+	if kind == "schedule_check" || kind == "review" {
+		extra, err := projectExtraStamp(ctx, svc, store, kind, task, run, a)
+		return task, run, extra, err
+	}
 	if kind == "request_repair" {
 		row, err := svc.preflightProjectRepair(ctx, root, task.ID, run.ID, a.NodeRunID, a.Instruction)
 		if err != nil {

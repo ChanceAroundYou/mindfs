@@ -222,6 +222,8 @@ func (rs *RouterService) RunProjectContextTurn(ctx context.Context, in ProjectCo
 		return ProjectContextRunResult{}, err
 	}
 	attachProjectCapabilities(&in, turn, config)
+	metered, calls := projectMeterTools(in.Tools)
+	started := time.Now()
 	result, runErr := agent.RunRouterTurn(turnCtx, RouterAgentRequest{
 		RootID:                rootID,
 		TaskID:                taskID,
@@ -232,7 +234,7 @@ func (rs *RouterService) RunProjectContextTurn(ctx context.Context, in ProjectCo
 		Prompt:                in.Prompt,
 		DeveloperInstructions: projectRouterInstructions(),
 		PromptHash:            promptHash,
-		Tools:                 in.Tools,
+		Tools:                 metered,
 		ToolPolicy:            policy,
 	})
 	cancel()
@@ -253,6 +255,7 @@ func (rs *RouterService) RunProjectContextTurn(ctx context.Context, in ProjectCo
 	if runErr != nil {
 		status, errText = RouterSessionFailed, runErr.Error()
 	}
+	recordProjectUsage(persistCtx, rs.taskStore(), turn, config, result.Meta, status, started, calls.Load())
 	rec := rs.recordProjectContextSession(persistCtx, turn, c, config, promptHash, key, result, status, errText)
 	out := ProjectContextRunResult{Context: c, Turn: turn, Result: result, Session: rec}
 	if runErr != nil {

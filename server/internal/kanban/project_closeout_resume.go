@@ -32,7 +32,7 @@ func (p projectCloseoutProposal) actionID() string {
 }
 func isCloseoutScope(scope string) bool {
 	switch scope {
-	case "record_acceptance", "complete_task", "archive_task", "request_repair", "control_node":
+	case "record_acceptance", "complete_task", "archive_task", "request_repair", "control_node", "review", "schedule_check":
 		return true
 	}
 	return false
@@ -49,6 +49,14 @@ func (snap projectActionSnapshot) closeoutApproval(i ProjectActionIntent) TaskAp
 	}
 	title, detail := "", ""
 	switch p.Kind {
+	case "review":
+		title = "独立只读复核"
+		if v := p.Args.Reviewer; v != nil {
+			detail = v.Agent + " " + v.Model + " " + v.Effort + " " + projectReviewLabel(p.Stamp)
+		}
+	case "schedule_check":
+		title = "单次定时检查"
+		detail = p.Args.At + " " + p.Args.Reason
 	case "record_acceptance":
 		title = "登记验收产物"
 		for _, item := range p.Args.Items {
@@ -199,6 +207,8 @@ func (r *projectActionResume) resumeCloseout(ctx context.Context) (ProjectAction
 		return result, nil
 	}
 	switch p.Kind {
+	case "review", "schedule_check":
+		err = r.applyProjectExtra(ctx, p, task, run)
 	case "control_node":
 		err = r.applyProjectNodeControl(ctx, p, task, run)
 	case "record_acceptance":

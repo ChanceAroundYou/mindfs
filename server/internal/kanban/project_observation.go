@@ -104,7 +104,7 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 			}
 		}
 		describe("router_read_node_session", workerReason, false)
-		for _, name := range []string{projectActionToolName, "project_record_acceptance", "project_request_repair", "project_control_node", "project_complete_task", "project_archive_task"} {
+		for _, name := range []string{projectActionToolName, "project_record_acceptance", "project_request_repair", "project_control_node", "project_review", "project_schedule_check", "project_complete_task", "project_archive_task"} {
 			describe(name, reason, true)
 		}
 		result := []projectCapability{}
@@ -130,9 +130,9 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 
 func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec {
 	return RouterToolSpec{Name: "project_inspect", Object: RouterToolTask, Action: "inspect_project", Class: RouterToolRead, Mutability: RouterToolReadOnly,
-		Description: "只读。preflight 接管归属、有效期、代次和阻塞原因，默认当前试点；plan 项目计划；pending 未处理审批和问题；approvals 审批记录；events 任务事件；routing 调度事件；wake 项目主对话唤醒收据；worktrees 工作树；nodes 节点状态、模型与进度时间；runs 执行版本；receipts 节点事件；acceptance 验收证据。按 task（ID 或 #编号）过滤，offset 翻页。无记录不能推断执行成功。",
+		Description: "只读。preflight 接管归属、有效期、代次和阻塞原因，默认当前试点；plan 项目计划；pending 未处理审批和问题；approvals 审批记录；events 任务事件；routing 调度事件；wake 项目主对话唤醒收据；worktrees 工作树；nodes 节点状态、模型与进度时间；runs 执行版本；receipts 节点事件；acceptance 验收证据，review 独立复核，usage 用量，config 模型和推理档位，schedules 定时检查。按 task（ID 或 #编号）过滤，offset 翻页。无记录不能推断执行成功。",
 		InputSchema: objectSchema(map[string]any{
-			"view": map[string]any{"type": "string", "enum": []string{"preflight", "plan", "pending", "approvals", "events", "routing", "wake", "worktrees", "nodes", "runs", "receipts", "acceptance"}},
+			"view": map[string]any{"type": "string", "enum": []string{"preflight", "plan", "pending", "approvals", "events", "routing", "wake", "worktrees", "nodes", "runs", "receipts", "acceptance", "review", "usage", "config", "schedules"}},
 			"task": projectTaskSelectorSchema(), "offset": map[string]any{"type": "integer", "minimum": 0},
 		}, []string{"view"}),
 		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
@@ -176,6 +176,10 @@ func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec 
 			var query string
 			params := []any{turn.RootID, taskID, taskID}
 			switch a.View {
+			case "review", "usage", "config":
+				return projectTurnEvidence(ctx, turn, store, a.View, taskID, a.Offset, out)
+			case "schedules":
+				query = `SELECT e.id event_id,e.task_id,e.run_id,e.status,json_extract(e.payload_json,'$.due') due_unix,e.completed_at FROM router_events e JOIN tasks t ON t.id=e.task_id AND t.root_id=e.root_id WHERE t.root_id=? AND (?='' OR t.id=?) AND e.kind='scheduled_check' ORDER BY e.created_at DESC,e.id DESC`
 			case "preflight":
 				if a.Offset != 0 {
 					return "", errors.New("INVALID_OFFSET")

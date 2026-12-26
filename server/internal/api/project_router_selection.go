@@ -5,6 +5,7 @@ import (
 
 	"mindfs/server/internal/agent"
 	"mindfs/server/internal/agent/types"
+	"mindfs/server/internal/kanban"
 )
 
 // Send only the model catalogue. Provider settings, login and service
@@ -84,4 +85,8 @@ func validProjectSelection(options []projectAgentOption, name, model string, eff
 			return m.ID == target && (effort == nil || *effort == "" || m.SupportEffort && slices.Contains(m.Efforts, *effort))
 		})
 	})
+}
+
+func (s *AppContext) ProjectReviewerAvailable(v kanban.RouterSelection) bool {
+	return v.Agent == "codex" && v.Model != "" && validProjectSelection(s.projectAgentOptions(), v.Agent, v.Model, &v.Effort)
 }
