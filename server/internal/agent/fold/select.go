@@ -165,23 +165,27 @@ func applySelection(out *Outcome, sel selectionResult) {
 func selectCandidates(cfg Config, session *Session, policyReason string, bodyLen int, candidates []Candidate, used []bool, probes []candidateProbe, budget Budget, profile *rebuildProfile) selectionResult {
 	start := time.Now()
 	items := buildSelectionItems(candidates, used, probes)
+	res := selectItems(cfg, session, policyReason, bodyLen, items, budget, profile)
+	res.Duration = time.Since(start)
+	return res
+}
+
+func selectItems(cfg Config, session *Session, policyReason string, bodyLen int, items []selectionItem, budget Budget, profile *rebuildProfile) selectionResult {
 	fallbackSource := fallbackSelectionSource(cfg, session, policyReason)
 	if budget.rebuildWeight != 0 && (!cacheDataReliable(session) || session.CacheState != CacheHot || session.LastCacheRead <= 0) {
 		res := newSelectionResult(SelectionStrategyNetBenefit, RebuildSourceNoCacheData)
-		res.Rejected, res.DelayReason, res.Duration = true, DelayRebuildMissing, time.Since(start)
+		res.Rejected, res.DelayReason = true, DelayRebuildMissing
 		return res
 	}
 	if policyReason != PolicyNetSavings || !cacheDataReliable(session) || cfg.phase1Selection {
 		res := selectPhase1(items, budget)
 		res.RebuildSource = fallbackSource
-		res.Duration = time.Since(start)
 		return res
 	}
 	res := selectNetBenefit(items, bodyLen, session, budget, profile)
 	if res.Rejected && res.RebuildSource == RebuildSourceNone {
 		res.RebuildSource = fallbackSource
 	}
-	res.Duration = time.Since(start)
 	return res
 }
 
@@ -303,6 +307,7 @@ func selectNetBenefit(items []selectionItem, bodyLen int, session *Session, budg
 	bestK, bestEnd := 0, 0
 	bestEarliest, bestRebuild := -1, -1
 	missingSource := ""
+	nonTextEnd := -1
 	belowNet := false
 	knownSource := RebuildSourcePositionUsage
 	if profile != nil && len(profile.blocks)+len(profile.sticky) > 0 {
@@ -329,6 +334,21 @@ func selectNetBenefit(items []selectionItem, bodyLen int, session *Session, budg
 		rebuild, _, source, ok := estimateRebuildTokensWithProfile(bodyLen, earliest, sumNet, session, profile)
 		if !ok {
 			res.Rejections.noteUnknown(source)
+			if source == RebuildSourceNonTextUnknown {
+				if nonTextEnd < 0 {
+					nonTextEnd = 0
+					for _, block := range profile.blocks {
+						if block.NonText {
+							nonTextEnd = max(nonTextEnd, block.Span.End)
+						}
+					}
+				}
+				if nonTextEnd <= earliest {
+					res.Rejections.NonTextOnlyPrefix++
+				} else {
+					res.Rejections.NonTextSuffixOrBoth++
+				}
+			}
 			if missingSource == "" && source != "" {
 				missingSource = source
 			}

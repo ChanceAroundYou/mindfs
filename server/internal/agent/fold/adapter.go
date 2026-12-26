@@ -113,6 +113,9 @@ type Request struct {
 	// Preview implies fold planning even when FoldAllowed is false: the caller
 	// says "tell me what you would do", not "do it".
 	Preview bool
+	// ObservePolicyShadows reports pure, bounded alternatives to the current
+	// main-request decision without applying them, even in Preview mode.
+	ObservePolicyShadows bool
 	// WindowTokens is the context window reported by the client or transport
 	// for this request. Zero means unknown.
 	WindowTokens int

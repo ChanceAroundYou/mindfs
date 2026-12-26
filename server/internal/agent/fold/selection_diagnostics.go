@@ -8,10 +8,13 @@ type SelectionRejections struct {
 	BelowMinNet                int `json:"below_min_net,omitempty"`
 	RebuildNonTextUnknown      int `json:"rebuild_nontext_unknown,omitempty"`
 	RebuildDistributionUnknown int `json:"rebuild_distribution_unknown,omitempty"`
+	NonTextOnlyPrefix          int `json:"nontext_only_prefix,omitempty"`
+	NonTextSuffixOrBoth        int `json:"nontext_suffix_or_both,omitempty"`
 	RebuildOtherUnknown        int `json:"rebuild_other_unknown,omitempty"`
 	NonPositiveBenefit         int `json:"non_positive_benefit,omitempty"`
 }
 
+// Total excludes the two position-specific subdivisions of non-text unknown.
 func (r SelectionRejections) Total() int {
 	return r.BelowMinBytes + r.BelowMinNet + r.RebuildNonTextUnknown +
 		r.RebuildDistributionUnknown + r.RebuildOtherUnknown + r.NonPositiveBenefit

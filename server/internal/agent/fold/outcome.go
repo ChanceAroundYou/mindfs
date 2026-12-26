@@ -50,6 +50,7 @@ type Outcome struct {
 	SelectionStrategy         string
 	SelectionEvaluations      int
 	SelectionRejections       SelectionRejections
+	PolicyShadows             *PolicyShadows
 	SelectionMicros           int64
 	SelectionNanos            int64
 	EstimatedRebuildTokens    int

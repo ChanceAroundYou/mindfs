@@ -44,3 +44,21 @@ func TestNonTextShadowUsesWindowCeilingDespiteCacheGrowth(t *testing.T) {
 		t.Fatal("missing cache usage was treated as a bound")
 	}
 }
+
+func TestNonTextPrefixShadowChargesModelUpperBoundWithoutShrink(t *testing.T) {
+	body := []byte(strings.Repeat("x", 80000))
+	session := &Session{LastContext: 10000, LastCacheRead: 9000}
+	profile := &rebuildProfile{body: body, blocks: []Block{
+		{Span: Span{Start: 0, End: 20000}, NonText: true},
+		{Span: Span{Start: 40000, End: 80000}},
+	}, shadowPrefixModel: true}
+	got, prefix, source, ok := estimateRebuildTokensWithProfile(len(body), 40000, 8000, session, profile)
+	if !ok || source != RebuildSourceNonTextPrefixModelUpper || prefix != 3333 || got != 5667 {
+		t.Fatalf("prefix model=%d prefix=%d source=%s ok=%t", got, prefix, source, ok)
+	}
+	for _, earliest := range []int{10000, 0} {
+		if _, _, source, ok := estimateRebuildTokensWithProfile(len(body), earliest, 8000, session, profile); ok || source != RebuildSourceNonTextUnknown {
+			t.Fatalf("suffix or intersecting non-text at %d: %s (ok=%t)", earliest, source, ok)
+		}
+	}
+}
