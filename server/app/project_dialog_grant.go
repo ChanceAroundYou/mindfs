@@ -24,9 +24,8 @@ var (
 	projectDialogReadCapabilityProvider   kanban.ProjectDialogReadCapabilityProvider
 )
 
-// SetProjectDialogReadCapabilityProvider 装配经服务端核实的适配器只读能力来源。
-// nil 恢复默认关闭；调用方（server 装配 / 隔离测试）只能注入真实核实或测试替身，
-// 本包不会合成 Verified / Authorized 字段。
+// SetProjectDialogReadCapabilityProvider 只用于替换了 RouterAgent 的隔离测试。
+// 真实工作区按当前池和服务核对，不接受全局能力声明。
 func SetProjectDialogReadCapabilityProvider(provider kanban.ProjectDialogReadCapabilityProvider) {
 	projectDialogReadCapabilityProviderMu.Lock()
 	defer projectDialogReadCapabilityProviderMu.Unlock()
@@ -45,6 +44,7 @@ type projectDialogReadGrantSource struct {
 	kanban      *kanban.Service
 	link        kanban.ProjectPrimaryLink
 	localNodeID string
+	capability  workspaceClaudeCapability
 	now         func() time.Time
 }
 
@@ -56,7 +56,8 @@ func newProjectDialogReadGrantSource(m *workspaceManager, svc *kanban.Service) k
 	nodeID, _ := m.NodeIdentity()
 	return &projectDialogReadGrantSource{
 		projects: m.shared.projectMap, owners: m.shared.projectOwnerIndex,
-		kanban: svc, link: link, localNodeID: strings.TrimSpace(nodeID),
+		capability: workspaceClaudeCapability{pool: m.shared.pool, service: svc, test: workspaceBuildTestSeam.routerAgent != nil},
+		kanban:     svc, link: link, localNodeID: strings.TrimSpace(nodeID),
 	}
 }
 
@@ -69,7 +70,7 @@ func (r *projectDialogReadGrantSource) ResolveProjectDialogReadGrant(ctx context
 	if err != nil {
 		return nil, err
 	}
-	capability, err := r.resolveCapability(ctx, req.Adapter)
+	capability, err := r.resolveCapability(ctx, req)
 	if err != nil {
 		return nil, err
 	}
@@ -203,17 +204,12 @@ func (r *projectDialogReadGrantSource) resolveMandate(ctx context.Context,
 }
 
 func (r *projectDialogReadGrantSource) resolveCapability(ctx context.Context,
-	adapter string) (kanban.RouterReadCapability, error) {
-	adapter = strings.TrimSpace(adapter)
+	req kanban.ProjectDialogReadGrantRequest) (kanban.RouterReadCapability, error) {
+	adapter := strings.TrimSpace(req.Adapter)
 	if adapter == "" {
 		return kanban.RouterReadCapability{}, projectDialogCapabilityDenied("router adapter unavailable")
 	}
-	provider := currentProjectDialogReadCapabilityProvider()
-	if provider == nil {
-		return kanban.RouterReadCapability{}, projectDialogCapabilityDenied(
-			"no verified adapter capability provider installed for adapter %q", adapter)
-	}
-	capability, err := provider.ProjectDialogReadCapability(ctx, adapter)
+	capability, err := r.capability.resolve(ctx, req)
 	if err != nil {
 		return kanban.RouterReadCapability{}, projectDialogCapabilityDenied(
 			"verified capability for adapter %q unavailable: %v", adapter, err)
