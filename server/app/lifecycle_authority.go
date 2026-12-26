@@ -151,7 +151,8 @@ func (r *lifecycleAuthorityResolver) RecheckTarget(ctx context.Context, req acti
 		// 未映射根没有项目委托可兜底。入队前再核验，避免已归档或
 		// 授权已过期的会话沿用首次判定。
 		if req.Action == actionclass.ActionSessionSend && req.Actor.Role == actionclass.RoleChat &&
-			req.Actor.RootID != req.Target.RootID && (r == nil || !r.sessionLinks.allowed(ctx, req)) {
+			(req.Actor.RootID != req.Target.RootID || req.Actor.SessionKey != req.Target.SessionKey || req.Actor.NodeID != req.Target.NodeID) &&
+			(r == nil || !r.sessionLinks.allowed(ctx, req)) {
 			return actionclass.ErrMandateMissing
 		}
 		return nil
@@ -249,7 +250,8 @@ func wireLifecycleAuthority(handler *api.HTTPHandler, shared sharedServices, svc
 	authority := actionclass.NewAuthorizer(verifier, resolver)
 	if len(shared.sessionLinks) > 0 && handler.LocalAgentAuthority == nil {
 		resolver.sessionLinks = &sessionLinkPolicy{links: shared.sessionLinks, app: handler.AppContext,
-			nodeID: handler.NodeID, nodeName: handler.NodeName, projects: shared.projectMap}
+			nodeID: handler.NodeID, nodeName: handler.NodeName, projects: shared.projectMap, instanceID: shared.relayInstanceID}
+		handler.AcceptSessionLink = resolver.sessionLinks.accept
 		authority.LocalSessionGrant = resolver.sessionLinks.allowed
 	}
 	if handler.LocalAgentAuthority == nil {

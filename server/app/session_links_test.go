@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -96,6 +97,76 @@ func TestLocalSessionSendGrant(t *testing.T) {
 	} {
 		q := req
 		change(&q)
+		deny(q)
+	}
+	peer := chat("source")
+	same := req
+	same.Target.RootID, same.Target.SessionKey = "source", peer
+	deny(same)
+	local := link
+	local.ToRoot, local.ToSession = "source", peer
+	shared.sessionLinks = []SessionLink{local}
+	h = makeHandler()
+	if d := h.LocalAgentAuthority.Authorize(ctx, same); !d.Allowed {
+		t.Errorf("explicit same-root chat link denied: %+v", d)
+	}
+	sourceMgr, err := appCtx.GetSessionManager("source")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = sourceMgr.SetArchived(ctx, peer, true); err != nil {
+		t.Fatal(err)
+	}
+	if err = h.TargetExecutionRecheck(ctx, same); err == nil {
+		t.Error("same-root destination archived during delivery passed recheck")
+	}
+	{
+		var remote SessionLink
+		raw, err := json.Marshal(map[string]string{
+			"user_id": "acct", "from_node_id": "node-id", "to_node_id": "peer-id",
+			"from_root": "source", "from_session": a, "to_root": "receiver", "to_session": b,
+			"expires_at": time.Now().Add(time.Hour).Format(time.RFC3339),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(raw, &remote); err != nil {
+			t.Fatal(err)
+		}
+		shared.sessionLinks = []SessionLink{remote}
+		h = makeHandler()
+		q := req
+		q.Target.NodeID = "peer-id"
+		if d := h.LocalAgentAuthority.Authorize(ctx, q); !d.Allowed || len(d.Scopes) != 1 || d.Scopes[0] != "session.send:"+b {
+			t.Errorf("explicit cross-node chat link denied: %+v", d)
+		}
+		if err := h.TargetExecutionRecheck(ctx, q); err != nil {
+			t.Errorf("cross-node recheck: %v", err)
+		}
+		deny(req)
+		wrong := q
+		wrong.Target.NodeID = "other"
+		deny(wrong)
+		wrong = q
+		wrong.Actor.Role = actionclass.RoleWorker
+		wrong.Actor.TaskID = "t"
+		deny(wrong)
+		wrong = q
+		wrong.Target.SessionKey = "unlisted"
+		deny(wrong)
+		wrong = q
+		wrong.Actor.Source = actionclass.SourceManagedToken
+		deny(wrong)
+		wrong = q
+		wrong.Action = actionclass.ActionSessionCompact
+		deny(wrong)
+		receiver := sessionLinkPolicy{links: shared.sessionLinks, app: appCtx, nodeName: "peer", nodeID: "host", instanceID: "peer-id", projects: projects}
+		if !receiver.accept(ctx, "node-id", "source", a, "receiver", b) || receiver.accept(ctx, "other", "source", a, "receiver", b) || receiver.accept(ctx, "node-id", "source", a, "receiver", peer) {
+			t.Fatal("incorrect recipient grant")
+		}
+		remote.ExpiresAt = time.Time{}
+		shared.sessionLinks = []SessionLink{remote}
+		h = makeHandler()
 		deny(q)
 	}
 	shared.sessionLinks = []SessionLink{link, {UserID: "acct", FromRoot: "receiver", FromSession: b, ToRoot: "source", ToSession: a}}

@@ -116,6 +116,8 @@ type HTTPHandler struct {
 	// 1a ProjectMap 与 1b 归属解析器的 Authorizer；依赖缺失时 fail-closed。
 	// nil 仅保留给尚未接入的既有单元测试构造。
 	LocalAgentAuthority *actionclass.Authorizer
+	// AcceptSessionLink verifies the recipient's copy of a directed remote chat grant.
+	AcceptSessionLink func(ctx context.Context, from, fromRoot, fromKey, root, key string) bool
 	// ProjectRefs 由服务端按目标节点/根解析项目引用；客户端自报引用不被信任。
 	ProjectRefs ProjectRefResolver
 	// TargetExecutionRecheck 是目标端实际执行前的复核钩子。

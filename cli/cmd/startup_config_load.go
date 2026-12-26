@@ -164,6 +164,15 @@ func loadStartupConfigWithProfile(path string) (startupConfig, startupProfile, e
 	if err := json.Unmarshal(payload, &cfg); err != nil {
 		return startupConfig{}, boot, failProfileBoot(boot, fmt.Errorf("decode config %s: %w", sel.ConfigPath, err))
 	}
+	// Keep remote grants in a separate config section: older daemons must
+	// ignore them, not interpret them as same-node permissions.
+	for _, link := range cfg.RemoteSessionLinks {
+		if link.FromNodeID == "" || link.ToNodeID == "" || link.FromNodeID == link.ToNodeID || link.ExpiresAt.IsZero() {
+			log.Print("[session-links] ignored remote grant without distinct node IDs and expiry")
+			continue
+		}
+		cfg.SessionLinks = append(cfg.SessionLinks, link)
+	}
 	if warning := exposedAddrWarning(cfg.Addr); warning != "" {
 		log.Print(warning)
 	}

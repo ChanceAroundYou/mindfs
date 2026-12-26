@@ -25469,6 +25469,13 @@ groups:
       # 二次派生会选中空工作区，授权正确仍会无法投递。
       - cli/cmd/startup.go
       - server/app/session_links.go
+      # 缺少两端定向授权时，跨节点和同项目对话会报 mandate_missing。
+      # 只从配置主控路径转发并在接收端重核实例、会话和有效期。
+      - cli/cmd/startup_config_load.go
+      - server/internal/agentgw/session_peer.go
+      - server/internal/api/http_session_link.go
+      - server/internal/api/http_session_message.go
+      - server/internal/api/http.go
       - server/app/workspace_runtime.go
       - server/app/lifecycle_authority.go
       - server/app/lifecycle_target_recheck.go
@@ -25858,6 +25865,9 @@ groups:
       - server/app/lifecycle_authority_wiring_test.go
       - server/app/session_links_test.go
       - server/app/session_links_linux_test.go
+      - cli/cmd/startup_session_links_test.go
+      - server/internal/agentgw/session_peer_test.go
+      - server/internal/api/http_session_link_test.go
       - cli/cmd/agent_cli_environment_test.go
       - cli/cmd/startup_config_test.go
       - server/app/lifecycle_target_gate_test.go
@@ -26062,6 +26072,10 @@ groups:
       - 'server/app/lifecycle_authority_wiring_test.go:func TestLCAuthoritySessionSendTargetRoot('
       - 'server/app/session_links_test.go:func TestLocalSessionSendGrant('
       - 'server/app/session_links_linux_test.go:func TestSessionLinkWorkerCLI('
+      - 'cli/cmd/startup_session_links_test.go:func TestRemoteSessionLinksStartupConfig('
+      - 'server/internal/agentgw/session_peer_test.go:func TestSessionPeer('
+      - 'server/internal/api/http_session_link_test.go:func TestPairedSessionLink('
+      - 'server/internal/api/http_session_link.go:h.lifecycleNodeTokenOK(r)'
       - 'server/app/workspace_test.go:func TestSessionChannelWorkerAccount('
       - 'cli/cmd/startup_config_test.go:func TestSessionLinksStartupConfig('
       - 'cli/cmd/mindfs.go:startupCfg.SessionLinks'

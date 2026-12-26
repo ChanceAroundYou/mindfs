@@ -35,6 +35,24 @@ func (h *HTTPHandler) handleLocalAgentSessions(w http.ResponseWriter, r *http.Re
 	isLocal := targetNode == "" || targetNode == strings.TrimSpace(h.NodeName) ||
 		(strings.TrimSpace(h.NodeID) != "" && targetNode == strings.TrimSpace(h.NodeID))
 
+	var peer agentgw.Node
+	var linked bool
+	// Registered names can differ from both the host name and the instance ID.
+	// Resolve the route before checking a directed grant and keep that same peer.
+	if targetNode != "" && h.AcceptSessionLink != nil && identity.Role == agentgw.RoleChat &&
+		(r.Method == http.MethodGet || sessionActionFor(r.Method, suffix) == agentgw.ActionSessionSend) {
+		if !isLocal {
+			if n, found := h.AgentRouter.SessionPeer(r.Context(), targetNode); found {
+				peer = n
+				isLocal = n.ID == h.sessionLinkNode()
+			}
+		}
+		if isLocal {
+			targetNode = h.NodeName
+		} else if peer.ID != "" && r.Method == http.MethodPost {
+			targetNode = peer.ID
+		}
+	}
 	query, err := prepareLocalAgentSessionQuery(r.URL.RawQuery, suffix, isLocal, identity.RootID)
 	if err != nil {
 		respondError(w, http.StatusBadRequest, err)
@@ -66,9 +84,12 @@ func (h *HTTPHandler) handleLocalAgentSessions(w http.ResponseWriter, r *http.Re
 			Confirm:          meta.Confirm,
 			Reason:           meta.Reason,
 		}
-		if _, allowed := h.enforceLocalAgentPolicy(w, r, pin, "session "+string(action), nil); !allowed {
+		decision, allowed := h.enforceLocalAgentPolicy(w, r, pin, "session "+string(action), nil)
+		if !allowed {
 			return
 		}
+		linked = !isLocal && action == agentgw.ActionSessionSend && decision.MandateGeneration == 0 &&
+			len(decision.Scopes) == 1 && decision.Scopes[0] == "session.send:"+pin.TargetSessionKey
 	}
 	if isLocal {
 		h.serveLocalAgentSessionLocal(w, r, suffix, query, identity)
@@ -90,6 +111,10 @@ func (h *HTTPHandler) handleLocalAgentSessions(w http.ResponseWriter, r *http.Re
 		respondError(w, http.StatusBadRequest, err)
 		return
 	}
+	if linked {
+		h.postSessionLink(w, r, identity, peer, suffix, body)
+		return
+	}
 	path := "/api/sessions" + suffix
 	if query != "" {
 		path += "?" + query
@@ -107,6 +132,9 @@ func sessionSendTarget(raw url.Values, query string, body []byte, callerRoot str
 	}
 	var root string
 	for key, value := range fields {
+		if strings.EqualFold(key, "session_link_target") || (strings.EqualFold(key, "sender") && key != "sender") {
+			return "", "", nil, errInvalidRequest("unexpected session envelope")
+		}
 		if strings.EqualFold(key, "root_id") {
 			if key != "root_id" || json.Unmarshal(value, &root) != nil {
 				return "", "", nil, errInvalidRequest("invalid root_id")
