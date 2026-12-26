@@ -3,8 +3,10 @@ package kanban
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 )
@@ -119,4 +121,56 @@ func (s *Service) WorkspaceHistory(ctx context.Context, c ProjectContext, before
 	return items, err
 }
 
-func (s *Service) ProjectPilotOccupied() bool { return s.projectDialogActionPilot() != nil }
+func (s *Service) ProjectPilotOccupied(rootID string) bool {
+	return s.projectDialogActionPilot(rootID) != nil
+}
+
+// projectPlanTail is an optional, strictly delimited projection of the conversation.
+// The entire plan is replaced only when the starting version is still current.
+func projectPlanTail(text string) (string, ProjectPlan, bool) {
+	const marker = "\n<project-workspace-plan>\n"
+	const end = "\n</project-workspace-plan>"
+	i := strings.LastIndex(text, marker)
+	if i < 0 || !strings.HasSuffix(strings.TrimSpace(text), end) {
+		return text, ProjectPlan{}, false
+	}
+	body := strings.TrimSpace(text[i+len(marker):])
+	body = strings.TrimSuffix(body, end)
+	var raw struct {
+		Goal    string `json:"goal"`
+		Stage   string `json:"stage"`
+		Roadmap string `json:"roadmap"`
+	}
+	dec := json.NewDecoder(strings.NewReader(body))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&raw) != nil {
+		return text, ProjectPlan{}, false
+	}
+	var extra any
+	if dec.Decode(&extra) != io.EOF {
+		return text, ProjectPlan{}, false
+	}
+	p := ProjectPlan{Goal: strings.TrimSpace(raw.Goal), Stage: strings.TrimSpace(raw.Stage), Roadmap: strings.TrimSpace(raw.Roadmap)}
+	visible := strings.TrimSpace(text[:i])
+	if visible == "" || p.Goal == "" || len(p.Goal) > 4096 || len(p.Stage) > 512 || len(p.Roadmap) > 12288 {
+		return text, ProjectPlan{}, false
+	}
+	return visible, p, true
+}
+
+func saveDialogPlanTx(ctx context.Context, tx *sql.Tx, c ProjectContext, base ProjectPlan, p ProjectPlan) (bool, error) {
+	var version int64
+	var useRouter bool
+	err := tx.QueryRowContext(ctx, `SELECT version,use_router FROM project_workspace_plans WHERE project_id=? AND root_instance=? AND revision=? ORDER BY version DESC LIMIT 1`, c.ProjectID, c.RootInstance, c.Revision).Scan(&version, &useRouter)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
+	if version != base.Version {
+		return false, nil
+	}
+	if version == 0 {
+		useRouter = base.UseRouter
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO project_workspace_plans(project_id,root_instance,revision,version,goal,stage,roadmap,use_router) VALUES(?,?,?,?,?,?,?,?)`, c.ProjectID, c.RootInstance, c.Revision, version+1, p.Goal, p.Stage, p.Roadmap, useRouter)
+	return err == nil, err
+}

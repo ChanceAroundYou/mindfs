@@ -15,7 +15,7 @@ import (
 	"mindfs/server/internal/kanban"
 )
 
-// PilotControl is installed only for the local controller's primary workspace.
+// PilotControl is installed only for the target node's primary workspace.
 // The token identifies a snapshot. It never grants permission by itself.
 type PilotControl struct {
 	mu        sync.Mutex
@@ -23,12 +23,12 @@ type PilotControl struct {
 	Snapshot  func(context.Context, kanban.ProjectPilotPreflight) (PilotSnapshot, error)
 }
 type PilotSnapshot struct {
-	Token                           string
-	Generation                      int64
-	Active, AdapterReady, Revocable bool
-	Propose                         func(context.Context, string) error
-	Initialize                      func(context.Context) error
-	ChangeRead                      func(context.Context, bool) error
+	Token                                    string
+	Generation                               int64
+	Active, AdapterReady, Revocable, Revoked bool
+	Propose                                  func(context.Context, string) error
+	Initialize                               func(context.Context) error
+	ChangeRead                               func(context.Context, bool) error
 }
 
 type pilotCommand struct {
@@ -43,7 +43,7 @@ func (h *HTTPHandler) handleTaskProjectPilot(w http.ResponseWriter, r *http.Requ
 	w.Header().Set("Cache-Control", "no-store")
 	c := h.AppContext.ProjectPilotControl
 	if c == nil || c.Snapshot == nil || lifecycleForwarded(r) || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
-		respondError(w, 403, errInvalidRequest("local controller required"))
+		respondError(w, 403, errInvalidRequest("primary project account required"))
 		return
 	}
 	svc, ok := h.kanbanService(w)

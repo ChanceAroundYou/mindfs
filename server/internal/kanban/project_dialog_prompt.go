@@ -150,6 +150,13 @@ func (s *Service) ProjectDialogTurnPrompt(ctx context.Context, msg ProjectDialog
 	if body := plan.background(); body != "" {
 		env.Backgrounds = append(env.Backgrounds, RouterPromptBackground{Source: "project_plan", Origin: ProjectDialogOriginSourceBackground, Ref: fmt.Sprintf("%s/plan/%d", msg.ProjectID, plan.Version), Body: body})
 	}
+	if msg.Origin == ProjectDialogOriginUser && msg.Source == "workspace" && msg.Timeline == "project-main" {
+		env.CurrentScene += `
+当用户在对话中明确项目方向或调整计划时，在正常回复末尾追加以下独立结构化尾段，用于展示完整的当前目标、阶段和路线图；结合已有计划和对话，只填写已讨论内容，不推测。未明确方向时不要追加。它仅用于展示，不授权执行、路由或审批。格式必须为：
+<project-workspace-plan>
+{"goal":"目标","stage":"当前阶段","roadmap":"路线图"}
+</project-workspace-plan>`
+	}
 	return env, RenderRouterPromptEnvelope(env), nil
 }
 

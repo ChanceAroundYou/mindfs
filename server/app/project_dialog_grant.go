@@ -11,6 +11,7 @@ import (
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/controlsync"
 	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/nodeinfo"
 )
 
 // G-WTQ P2 项目主对话只读授权来源（服务端装配）。
@@ -45,6 +46,8 @@ type projectDialogReadGrantSource struct {
 	kanban      *kanban.Service
 	link        kanban.ProjectPrimaryLink
 	localNodeID string
+	role        nodeinfo.Role
+	manager     *workspaceManager
 	capability  workspaceClaudeCapability
 	now         func() time.Time
 }
@@ -58,7 +61,7 @@ func newProjectDialogReadGrantSource(m *workspaceManager, svc *kanban.Service) k
 	return &projectDialogReadGrantSource{
 		projects: m.shared.projectMap, owners: m.shared.projectOwnerIndex,
 		capability: workspaceClaudeCapability{pool: m.shared.pool, service: svc, test: workspaceBuildTestSeam.routerAgent != nil},
-		kanban:     svc, link: link, localNodeID: strings.TrimSpace(nodeID),
+		manager:    m, role: m.Role(), kanban: svc, link: link, localNodeID: strings.TrimSpace(nodeID),
 	}
 }
 
@@ -154,7 +157,7 @@ func (r *projectDialogReadGrantSource) resolveMandate(ctx context.Context,
 			projectDialogGrantDenied("local task store unavailable: %v", err)
 	}
 	local := kanban.NewProjectOwnership(store, req.Ref.NodeID, r.link)
-	if !local.PrimaryAvailable() {
+	if !local.PrimaryAvailable() && !r.nodeWorkspaceRead(req.Ref) {
 		return controlsync.ProjectMandate{}, "", 0,
 			projectDialogGrantDenied("project primary is unavailable")
 	}
@@ -254,4 +257,24 @@ func projectDialogGrantDenied(format string, args ...any) error {
 func projectDialogCapabilityDenied(format string, args ...any) error {
 	return fmt.Errorf("%w: project dialog read capability blocked: %s",
 		kanban.ErrRouterReadCapabilityUnverified, fmt.Sprintf(format, args...))
+}
+
+// Node workspaces own only explicitly registered roots on the current device.
+// Imported projects, remote refs and all lifecycle actions still require the
+// control plane. Never turn an explicitly disconnected primary link into a grant.
+func (r *projectDialogReadGrantSource) nodeWorkspaceRead(ref controlsync.ProjectRef) bool {
+	if r.manager == nil || r.role.IsController() || r.manager.shared.projectPrimaryLink != nil || ref.NodeID != r.localNodeID || !strings.HasPrefix(ref.RootInstance, pilotRootPrefix) {
+		return false
+	}
+	ws, ok := r.kanban.Roots.(*api.AppContext)
+	return ok && r.workspaceOwner(ws)
+}
+
+func (r *projectDialogReadGrantSource) workspaceOwner(ws *api.AppContext) bool {
+	m := r.manager
+	if m == nil || m.Role() != r.role || ws == nil || ws.Kanban != r.kanban || ws.RuntimeUserID() == "" || ws.RuntimeUserID() != m.PrimaryUserID() || r.owners == nil || r.projects == nil {
+		return false
+	}
+	node, _ := m.NodeIdentity()
+	return node != "" && node == r.localNodeID
 }

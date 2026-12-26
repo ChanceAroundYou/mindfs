@@ -38,6 +38,7 @@ type ProjectContextRunInput struct {
 	ToolPolicy    RouterToolPolicy
 	Timeout       time.Duration // 仅调用方明确设置的截止时长，零值无回合时限。
 	dialog        *ProjectDialogMessage
+	dialogPlan    *ProjectPlan
 	Agent         string
 	Model         string
 	Effort        string
@@ -236,7 +237,7 @@ func (rs *RouterService) RunProjectContextTurn(ctx context.Context, in ProjectCo
 	persistCtx, finishPersist := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer finishPersist()
 	if runErr == nil && in.dialog != nil && in.dialog.Origin == ProjectDialogOriginUser {
-		runErr = commitProjectDialogAnswer(persistCtx, rs.taskStore(), *in.dialog, result.FinalText)
+		runErr = commitProjectDialogAnswerWithPlan(persistCtx, rs.taskStore(), *in.dialog, result.FinalText, c, in.dialogPlan, &result.FinalText)
 	}
 	if in.dialog != nil && runErr != nil {
 		// 未提交或已撤权的文本不能作为可交付答复返回。

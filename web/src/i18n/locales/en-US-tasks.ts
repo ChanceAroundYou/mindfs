@@ -100,7 +100,7 @@ export const enUSTasks = {
   "task.defaultTitle": "Task",
   "task.sessionTitle": "Task session",
   "task.namePlaceholder": "Task name",
-  "task.pilotTitle": "Local Project Router pilot",
+  "task.pilotTitle": "Project routing and handoff",
   "task.pilotDuration": "Project read access and task registration each expire after one hour. Routing stays in place until you roll back.",
   "task.pilotStatus": "Owner: {owner}; phase: {phase}; generation: {generation}; unresolved claims: {claims}",
   "task.pilotReadStale": "Read access has lapsed. Issue a new grant for the current project decision to resume event handling, or revoke the old grant.",

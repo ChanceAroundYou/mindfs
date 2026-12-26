@@ -1,6 +1,16 @@
 import { isSelfNode } from "../../shared/selfNodeStore";
 import { protectedFetch } from "../net/api";
-import { controlPath } from "../net/controlPlane";
+import { appURL } from "../net/base";
+import { getNodeById, nodeRouteBase } from "../net/nodeRegistry";
+
+// An unresolved explicit node would fall back to the page server in appURL.
+// A same-named root there must never receive a different project's request.
+export function requireProjectNode(node?: string): string {
+  if (!node || node.trim() !== node || (!isSelfNode(node) && !nodeRouteBase(getNodeById(node)))) {
+    throw new Error("project node unavailable");
+  }
+  return node;
+}
 
 export type Exchange = { id: string; seq: number; body: string; answer?: string; state: string; at?: string };
 export type Plan = { goal: string; stage: string; roadmap: string };
@@ -13,7 +23,8 @@ export type Workspace = Plan & {
   active: boolean;
   ready: boolean;
   revocable: boolean;
-  use_router: boolean;
+  revoked: boolean;
+  link_conflict?: boolean;
   occupied: boolean;
   pilot_task?: string;
   model: string;
@@ -22,15 +33,13 @@ export type Workspace = Plan & {
 };
 export type WorkspaceAction =
   | { action: "initialize" | "issue_read" | "revoke_read" }
-  | { action: "default"; use_router: boolean }
-  | ({ action: "save" } & Plan)
   | { action: "message"; body: string; request_id: string };
 
 function endpoint(root: string, node: string, before?: number) {
-  if (!root || !isSelfNode(node)) throw new Error("local project required");
+  if (!root) throw new Error("project required");
   const query = new URLSearchParams({ root_id: root });
   if (before) query.set("before", String(before));
-  return controlPath("/api/project-workspace", query);
+  return appURL("/api/project-workspace", query, requireProjectNode(node));
 }
 
 export async function fetchWorkspace(root: string, node: string, before?: number): Promise<Workspace> {

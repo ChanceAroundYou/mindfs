@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/controlsync"
@@ -17,7 +18,7 @@ func (m *workspaceManager) projectWorkspace(ws *api.AppContext, src *projectDial
 		v := api.ProjectWorkspace{RootID: id, State: "disabled"}
 		denied := errors.New("local project unavailable")
 		node, _ := m.NodeIdentity()
-		if node == "" || node != src.localNodeID || !m.Role().IsController() || ws.RuntimeUserID() == "" || ws.RuntimeUserID() != m.PrimaryUserID() || src.owners == nil || src.projects == nil {
+		if !src.workspaceOwner(ws) {
 			return v, denied
 		}
 		root, ok := ws.Dirs.Get(id)
@@ -57,9 +58,11 @@ func (m *workspaceManager) projectWorkspace(ws *api.AppContext, src *projectDial
 				mode := cfg.ModeForRoot(id)
 				v.Enabled = true
 				v.Active = v.Access.Active
+				v.Revoked = v.Access.Revoked
 				v.Revocable = v.Access.Revocable
+				v.UseRouter = true
 				v.Ready = v.Access.AdapterReady && (mode == kanban.RouterModeRoute || mode == kanban.RouterModeCoordinate)
-				v.Busy = svc.ProjectPilotOccupied()
+				v.Busy = svc.ProjectPilotOccupied(id)
 				if p := svc.ProjectDialogActionPilotStatus(ctx, main); p.Eligible {
 					v.Pilot = p.TaskID
 				}
@@ -77,6 +80,10 @@ func (m *workspaceManager) projectWorkspace(ws *api.AppContext, src *projectDial
 				}
 				return v, nil
 			}
+		}
+		if !mapped && m.hasWorkspaceSessionLink(ws.RuntimeUserID(), id) {
+			v.LinkConflict = true
+			return v, nil
 		}
 		v.Access.Initialize = func(ctx context.Context) error {
 			now, ok := ws.Dirs.Get(id)
@@ -96,4 +103,22 @@ func (m *workspaceManager) projectWorkspace(ws *api.AppContext, src *projectDial
 		}
 		return v, nil
 	}
+}
+
+// Mapping a root disables legacy session links. Never do this implicitly.
+func (m *workspaceManager) hasWorkspaceSessionLink(user, root string) bool {
+	node, _ := m.NodeIdentity()
+	if m.shared.relayInstanceID != "" {
+		node = m.shared.relayInstanceID
+	}
+	for _, link := range m.shared.sessionLinks {
+		if link.UserID != user || (!link.ExpiresAt.IsZero() && !time.Now().Before(link.ExpiresAt)) {
+			continue
+		}
+		if link.FromRoot == root && (link.FromNodeID == "" || link.FromNodeID == node) ||
+			link.ToRoot == root && (link.ToNodeID == "" || link.ToNodeID == node) {
+			return true
+		}
+	}
+	return false
 }

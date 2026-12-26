@@ -1,6 +1,6 @@
-import { controlPath } from "../net/controlPlane";
+import { appURL } from "../net/base";
 import { protectedFetch } from "../net/api";
-import { isSelfNode } from "../../shared/selfNodeStore";
+import { requireProjectNode } from "./projectWorkspace";
 
 export type ProjectPilotAction = "initialize" | "propose" | "issue_read" | "revoke_read" | "freeze" | "switch" | "register" | "revoke" | "rollback";
 export type ProjectPilotTarget = { rootId: string; taskId: string; nodeId?: string };
@@ -28,8 +28,8 @@ export type TaskProjectPilotPreflight = {
 };
 
 function pilotURL(target: ProjectPilotTarget, suffix: string): string {
-  if (!target.rootId || !target.taskId || !isSelfNode(target.nodeId)) throw new Error("invalid local pilot target");
-  return controlPath(`/api/tasks/${encodeURIComponent(target.taskId)}/${suffix}`, new URLSearchParams({ root_id: target.rootId }));
+  if (!target.rootId || !target.taskId) throw new Error("invalid pilot target");
+  return appURL(`/api/tasks/${encodeURIComponent(target.taskId)}/${suffix}`, new URLSearchParams({ root_id: target.rootId }), requireProjectNode(target.nodeId));
 }
 
 function validSnapshot(p: TaskProjectPilotPreflight): boolean {

@@ -99,7 +99,7 @@ export const zhCNTasks = {
   "task.defaultTitle": "任务",
   "task.sessionTitle": "任务会话",
   "task.namePlaceholder": "任务名",
-  "task.pilotTitle": "本机 Project Router 试点",
+  "task.pilotTitle": "项目调度与移交",
   "task.pilotDuration": "项目只读委托和单任务试点登记各有效 1 小时。到期后调度归属保留，需手动回退。",
   "task.pilotStatus": "归属：{owner}；状态：{phase}；代次：{generation}；未决认领：{claims}",
   "task.pilotReadStale": "旧委托已失效。请按当前项目决定重新授予只读委托以继续接收项目事件，或撤销旧委托。",

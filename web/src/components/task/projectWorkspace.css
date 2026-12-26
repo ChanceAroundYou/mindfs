@@ -59,7 +59,7 @@
 .pr-tabs button {
   border-color: transparent;
 }
-.pr-workspace .pr-tabs button[aria-pressed="true"] {
+.pr-tabs button[aria-pressed="true"] {
   background: var(--panel-bg);
   box-shadow: 0 1px 4px #0002;
   color: var(--accent-color);
@@ -261,4 +261,40 @@
 }
 .pr-compose .pr-row {
   margin-top: 6px;
+}
+
+/* The board adapts to its pane, including while the split divider is dragged. */
+.pr-board-container,
+.pr-board:not([hidden]) {
+  container-type: inline-size;
+}
+.pr-board-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+}
+@container (max-width: 899px) {
+  .pr-board-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+  }
+}
+@container (max-width: 449px) {
+  .pr-board-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.pr-menu {
+  margin-left: auto;
+  position: relative;
+}
+.pr-menu summary {
+  list-style: none;
+  padding: 4px 9px;
+}
+.pr-menu summary::-webkit-details-marker { display: none; }
+.pr-menu button {
+  white-space: nowrap;
+  background: var(--panel-bg);
 }

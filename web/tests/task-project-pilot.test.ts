@@ -24,7 +24,7 @@ const ready: TaskProjectPilotPreflight = {
   read_mandate_active: false, adapter_ready: true, pilot_registered: false,
 };
 
-describe("local task project pilot", () => {
+describe("node-scoped task project pilot", () => {
   it("renders initialization or recovery without exposing cutover controls", () => {
     const render = (snapshot: TaskProjectPilotPreflight) => renderToStaticMarkup(createElement(TaskProjectPilot, {
       snapshot, actions: getProjectPilotActions(snapshot), busy: false, submitted: false,
@@ -94,14 +94,14 @@ describe("local task project pilot", () => {
     }
   });
 
-  it("posts scoped snapshot values once and rejects cross-node requests", async () => {
+  it("posts scoped snapshot values once and rejects unknown nodes", async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(new Response(null, { status: 204 }));
     vi.stubGlobal("fetch", fetchMock);
     try {
       await submitTaskProjectPilot(target, { ...ready, read_mandate_active: true }, "freeze");
       expect(fetchMock).toHaveBeenCalledOnce();
       const [url, request] = fetchMock.mock.calls[0];
-      expect(url).toBe("/api/tasks/task%2F1/project-pilot?root_id=root+%261");
+      expect(url).toMatch(/\/api\/tasks\/task%2F1\/project-pilot\?root_id=root\+%261$/);
       expect(request.method).toBe("POST");
       expect(request.redirect).toBe("error");
       expect(JSON.parse(request.body)).toEqual({

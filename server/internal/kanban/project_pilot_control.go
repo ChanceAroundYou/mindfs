@@ -163,9 +163,9 @@ func (s *Service) ProjectPilotRegister(ctx context.Context, rootID, taskID strin
 		BindingRevision: state.Binding.Ref.Revision, CutoverGeneration: state.Generation,
 		ExpiresAt: time.Now().UTC().Add(ttl),
 	}
-	// 唯一试点：CAS 登记，任何已有登记（含同任务重复）都拒绝，不抢占。
-	if !s.dialogPilot.CompareAndSwap(nil, pilot) {
-		existing := s.projectDialogActionPilot()
+	// 每个根独立登记，任何已有登记（含同任务重复）都拒绝，不抢占。
+	if _, loaded := s.dialogPilots.LoadOrStore(rootID, pilot); loaded {
+		existing := s.projectDialogActionPilot(rootID)
 		if existing == nil {
 			existing = &ProjectDialogActionPilot{}
 		}
@@ -176,7 +176,7 @@ func (s *Service) ProjectPilotRegister(ctx context.Context, rootID, taskID strin
 	// 事后复核：资格缺失立即撤销，保证失败可查明且可安全重试，不暴露动作。
 	status := s.ProjectDialogActionPilotStatus(ctx, main)
 	if !status.Eligible {
-		s.dialogPilot.CompareAndSwap(pilot, nil)
+		s.dialogPilots.CompareAndDelete(rootID, pilot)
 		return ProjectPilotPreflight{}, fmt.Errorf("%w: pilot ineligible after registration: %s",
 			ErrProjectDialogActionPilotStale, status.Reason)
 	}
@@ -190,7 +190,7 @@ func (s *Service) ProjectPilotRevoke(ctx context.Context, rootID, taskID string,
 		return ProjectPilotPreflight{}, errors.New("project pilot control: service unavailable")
 	}
 	rootID, taskID = strings.TrimSpace(rootID), strings.TrimSpace(taskID)
-	existing := s.projectDialogActionPilot()
+	existing := s.projectDialogActionPilot(rootID)
 	if existing == nil {
 		return ProjectPilotPreflight{}, fmt.Errorf("%w: nothing to revoke for task %s", ErrProjectPilotControlNoPilot, taskID)
 	}
@@ -206,7 +206,7 @@ func (s *Service) ProjectPilotRevoke(ctx context.Context, rootID, taskID string,
 	if state.Generation != expectedGeneration {
 		return ProjectPilotPreflight{}, fmt.Errorf("%w: have %d, want %d", ErrProjectCutoverGenerationConflict, state.Generation, expectedGeneration)
 	}
-	if !s.dialogPilot.CompareAndSwap(existing, nil) {
+	if !s.dialogPilots.CompareAndDelete(rootID, existing) {
 		return ProjectPilotPreflight{}, fmt.Errorf("%w: pilot changed during revoke, re-read and retry",
 			ErrProjectPilotControlPilotConflict)
 	}

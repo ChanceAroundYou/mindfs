@@ -75,10 +75,10 @@ assert.match(
 );
 // 每块高度必须封顶，不能是 minmax(0,1fr)：父容器高度 auto、无上限时 1fr 退化成
 // 「视口的一半」，移动端四块两行直接撑到两个屏 —— 那正是 minmax(0,1fr) 那版的 bug。
-// 移动端 calc(50% - 3px) 两行加 gap 恰好等于可用高度；桌面四块同排 100%。
+// 移动端 calc(50% - 3px) 两行加 gap 恰好等于可用高度；桌面由容器宽度决定行数。
 assert.match(
   board,
-  /gridAutoRows: isMobile \? "calc\(50% - 3px\)" : "100%",/,
+  /gridAutoRows: isMobile \? "calc\(50% - 3px\)" : undefined,/,
   "mobile blocks must each be capped at half the available height, or four blocks span two screens",
 );
 // 百分比行高要有个确定高度才能解析，缺了它 50% 会退回 auto（等于没封顶）。

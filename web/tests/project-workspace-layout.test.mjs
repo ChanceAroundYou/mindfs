@@ -1,0 +1,32 @@
+import { readFileSync } from 'node:fs';
+import { test, expect } from 'vitest';
+
+const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
+
+test('project workspace controls live in the header and board columns follow the panel width', () => {
+  const header = read('../src/components/file/DefaultListView.tsx');
+  const workspace = read('../src/components/task/ProjectWorkspace.tsx');
+  const board = read('../src/components/task/TaskBoardView.tsx');
+  const css = read('../src/components/task/projectWorkspace.css');
+  expect(header.indexOf('data-project-workspace-controls')).toBeGreaterThan(-1);
+  expect(header.indexOf('data-project-workspace-controls')).toBeLessThan(header.indexOf('<MoreMenuButton'));
+  expect(workspace).toContain('createPortal');
+  expect(workspace).not.toContain('<strong title={name}>{name}</strong>');
+  expect(board).toContain('pr-board-grid');
+  expect(css).toMatch(/container-type:\s*inline-size/);
+  expect(css).toMatch(/@container\s*\(max-width:\s*899px\)/);
+  expect(css).toMatch(/@container\s*\(max-width:\s*449px\)/);
+});
+
+test('project conversation is directly writable and renders replies as Markdown', () => {
+  const workspace = read('../src/components/task/ProjectWorkspace.tsx');
+  const hook = read('../src/components/task/useProjectWorkspace.ts');
+  expect(workspace).toContain('MarkdownViewer');
+  expect(workspace).toContain('view?.revoked');
+  expect(workspace).toContain('view?.revocable');
+  expect(workspace).not.toMatch(/view\?\.enabled\s*&&/);
+  expect(workspace).not.toContain('view?.ready && view.active');
+  expect(workspace).not.toContain('action: "initialize"');
+  expect(workspace).not.toContain('action: "default"');
+  expect(hook).toContain('action: "message", body: text, request_id: attempt.current.id');
+});

@@ -19,8 +19,7 @@ func (m *workspaceManager) pilotControl(ws *api.AppContext, src *projectDialogRe
 	return &api.PilotControl{Workspace: m.projectWorkspace(ws, src), Snapshot: func(ctx context.Context, p kanban.ProjectPilotPreflight) (api.PilotSnapshot, error) {
 		var v api.PilotSnapshot
 		unavailable := errors.New("project pilot binding unavailable")
-		nodeID, _ := m.NodeIdentity()
-		if nodeID != src.localNodeID || !m.Role().IsController() || ws.RuntimeUserID() == "" || ws.RuntimeUserID() != m.PrimaryUserID() || src.owners == nil || src.projects == nil || src.localNodeID == "" {
+		if !src.workspaceOwner(ws) {
 			return v, unavailable
 		}
 		root, ok := ws.Dirs.Get(p.RootID)
@@ -101,6 +100,7 @@ func (m *workspaceManager) projectAccess(ctx context.Context, ws *api.AppContext
 		return v, err
 	}
 	v.Generation = mandate.Generation
+	v.Revoked = found && mandate.Revoked
 	v.Revocable = found && !mandate.Revoked
 	// Preflight never creates SDK directories or starts a provider.
 	if src.capability.test {
@@ -130,6 +130,16 @@ func (m *workspaceManager) projectAccess(ctx context.Context, ws *api.AppContext
 			in.Action = ProjectReadMandateIssue
 			in.ExpectedGeneration++
 			in.ExpiresAt = time.Now().UTC().Add(time.Hour)
+		}
+		if !src.workspaceOwner(ws) {
+			return unavailable
+		}
+		if src.nodeWorkspaceRead(main.Ref) {
+			if err := src.checkTrustedFacts(ctx, req); err != nil {
+				return err
+			}
+			_, err := m.applyBoundProjectRead(ctx, ws, in)
+			return err
 		}
 		_, err := m.ApplyProjectReadMandate(ctx, ws, in)
 		return err

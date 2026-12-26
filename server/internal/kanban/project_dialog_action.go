@@ -39,7 +39,7 @@ func (s *Service) SetProjectDialogActionPilot(pilot *ProjectDialogActionPilot) e
 		return errors.New("project dialog action: service unavailable")
 	}
 	if pilot == nil {
-		s.dialogPilot.Store(nil)
+		s.dialogPilots.Clear()
 		return nil
 	}
 	snapshot := *pilot
@@ -50,15 +50,17 @@ func (s *Service) SetProjectDialogActionPilot(pilot *ProjectDialogActionPilot) e
 		return fmt.Errorf("%w: actor, root, project, instance, task, binding revision and cutover generation required",
 			ErrProjectDialogActionPilotInvalid)
 	}
-	s.dialogPilot.Store(&snapshot)
+	s.dialogPilots.Store(snapshot.RootID, &snapshot)
 	return nil
 }
 
-func (s *Service) projectDialogActionPilot() *ProjectDialogActionPilot {
+func (s *Service) projectDialogActionPilot(rootID string) *ProjectDialogActionPilot {
 	if s == nil {
 		return nil
 	}
-	return s.dialogPilot.Load()
+	v, _ := s.dialogPilots.Load(rootID)
+	pilot, _ := v.(*ProjectDialogActionPilot)
+	return pilot
 }
 
 func projectDialogMainBinding(turn *ProjectContextTurn) ProjectContext {
@@ -87,7 +89,7 @@ type ProjectDialogActionPilotStatus struct {
 
 // ProjectDialogActionPilotStatus 只读评估当前主对话绑定的试点资格与可查原因。
 func (s *Service) ProjectDialogActionPilotStatus(ctx context.Context, main ProjectContext) ProjectDialogActionPilotStatus {
-	pilot := s.projectDialogActionPilot()
+	pilot := s.projectDialogActionPilot(main.RootID)
 	if pilot == nil {
 		return ProjectDialogActionPilotStatus{Reason: "no explicit pilot"}
 	}
@@ -119,7 +121,7 @@ func validateProjectDialogActionTarget(ctx context.Context, store *TaskStore, sv
 	if pilot == nil || svc == nil || store == nil || store.db == nil {
 		return ProjectCutoverState{}, fmt.Errorf("%w: explicit pilot unavailable", ErrProjectDialogActionPilotInvalid)
 	}
-	if svc.projectDialogActionPilot() != pilot {
+	if svc.projectDialogActionPilot(main.RootID) != pilot {
 		return ProjectCutoverState{}, fmt.Errorf("%w: pilot grant was revoked or replaced", ErrProjectDialogActionPilotStale)
 	}
 	if strings.TrimSpace(pilot.ActorID) == "" || strings.TrimSpace(pilot.RootID) == "" ||
@@ -185,7 +187,7 @@ func (rs *RouterService) projectDialogActionOptions(ctx context.Context, main Pr
 	if rs == nil || rs.service == nil {
 		return nil
 	}
-	pilot := rs.service.projectDialogActionPilot()
+	pilot := rs.service.projectDialogActionPilot(main.RootID)
 	if pilot == nil {
 		return nil
 	}
@@ -268,7 +270,7 @@ func (t *ProjectContextTurn) HasPilotApprovalChannel() bool {
 		return false
 	}
 	s := t.holder.service
-	return s.projectDialogActionPilot() == t.dialogPilot && s.ApprovalCreator() != nil &&
+	return s.projectDialogActionPilot(t.RootID) == t.dialogPilot && s.ApprovalCreator() != nil &&
 		s.ApprovalUser() != "" && s.ApprovalUser() == t.dialogPilot.ActorID
 }
 

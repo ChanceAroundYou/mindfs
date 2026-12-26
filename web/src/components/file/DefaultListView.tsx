@@ -209,6 +209,7 @@ export function DefaultListView({
 
   return (
     <div
+      data-project-workspace-root
       style={{
         flex: 1,
         minWidth: 0,
@@ -288,6 +289,7 @@ export function DefaultListView({
               {t("directory.itemCount", { count: sortedEntries.length })}
             </div>
           ) : null}
+          <div data-project-workspace-controls />
           <div ref={menuRef} style={{ position: "relative" }} onKeyDown={event => { if (event.key === "Escape") { setIsMenuOpen(false); setMoveOpen(false); } }}>
             <MoreMenuButton
               open={isMenuOpen}

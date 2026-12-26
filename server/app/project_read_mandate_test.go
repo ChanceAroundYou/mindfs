@@ -13,6 +13,7 @@ import (
 	"mindfs/server/internal/controlsync"
 	projectref "mindfs/server/internal/controlsync/projectref"
 	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/nodeinfo"
 )
 
 // TestLCProjectReadMandate 验证控制节点只读委托窄入口（G-WTQ P2）：
@@ -21,6 +22,10 @@ import (
 // prmBuildWorkspace 与 lcBuildGrantWorkspace 同型，但返回 workspaceManager
 // 本体（窄入口挂在 manager 上），并保留假 Router Agent 隔离。
 func prmBuildWorkspace(t *testing.T, ctx context.Context, shared sharedServices) (*workspaceManager, *api.AppContext) {
+	return prmBuildWorkspaceRole(t, ctx, shared, "controller")
+}
+
+func prmBuildWorkspaceRole(t *testing.T, ctx context.Context, shared sharedServices, role nodeinfo.Role) (*workspaceManager, *api.AppContext) {
 	t.Helper()
 	shared.routerConfig = kanban.RouterConfig{
 		Mode: kanban.RouterModeRoute, Agent: "claude", Effort: "low",
@@ -33,7 +38,7 @@ func prmBuildWorkspace(t *testing.T, ctx context.Context, shared sharedServices)
 	defer func() { workspaceBuildTestSeam = prev }()
 	mgr := newWorkspaceManager(ctx, shared)
 	mgr.SetNodeIdentity(lcGrantNodeID, lcGrantNodeID)
-	mgr.SetRole("controller")
+	mgr.SetRole(role)
 	ws, err := mgr.Workspace(shared.auth.PrimaryUserID())
 	if err != nil {
 		t.Fatalf("Workspace: %v", err)

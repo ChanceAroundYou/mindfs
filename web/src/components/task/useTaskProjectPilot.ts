@@ -24,7 +24,7 @@ export function useTaskProjectPilot(rootId: string, taskId: string, nodeId: stri
     setSnapshot(null);
     setError("");
     setSubmitted(false);
-    // The request is local-only and an absent or older server simply leaves the panel hidden.
+    // An absent or older server simply leaves the panel hidden.
     void refresh().catch(() => {});
     return () => { sequence.current++; };
   }, [refresh]);

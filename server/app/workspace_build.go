@@ -244,7 +244,7 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 		workspaceBuildTestSeam.readGrant == nil {
 		src := newProjectDialogReadGrantSource(m, services.Kanban)
 		services.Kanban.SetProjectDialogReadGrantSource(src)
-		if primary && m.Role().IsController() {
+		if primary {
 			services.ProjectPilotControl = m.pilotControl(services, src.(*projectDialogReadGrantSource))
 		}
 	}

@@ -10,11 +10,15 @@ import (
 
 // commitProjectDialogAnswer 只确认已消费的用户回合。保存答复不代表已展示给用户。
 func commitProjectDialogAnswer(ctx context.Context, store *TaskStore, msg ProjectDialogMessage, text string) error {
+	return commitProjectDialogAnswerWithPlan(ctx, store, msg, text, ProjectContext{}, nil, nil)
+}
+
+func commitProjectDialogAnswerWithPlan(ctx context.Context, store *TaskStore, msg ProjectDialogMessage, text string, c ProjectContext, base *ProjectPlan, output *string) error {
 	if store == nil || store.db == nil || msg.Origin != ProjectDialogOriginUser || strings.TrimSpace(text) == "" {
 		return errors.New("project dialog: user message and nonblank answer required")
 	}
 	inbox := store.ProjectInbox()
-	return inbox.runTx(ctx, func(tx *sql.Tx) error {
+	err := inbox.runTx(ctx, func(tx *sql.Tx) error {
 		requestID := projectDialogInboxRequestID(msg.ID)
 		row, err := loadProjectInboxRow(ctx, tx, requestID)
 		if err != nil {
@@ -32,16 +36,16 @@ func commitProjectDialogAnswer(ctx context.Context, store *TaskStore, msg Projec
 			return ErrProjectInboxTargetMismatch
 		}
 		// 在同一快照内核对消息来源与当前绑定，拒绝旧会话的迟到结果。
-		var session string
+		var session, nodeID, rootInstance string
 		var revision int64
 		err = tx.QueryRowContext(ctx, `
-SELECT c.session_key,c.revision
+SELECT c.session_key,c.revision,c.node_id,c.root_instance
 FROM project_dialog_messages m JOIN project_contexts c
   ON c.project_id=m.project_id AND c.root_id=m.root_id AND c.context_key=m.context_key
 WHERE m.root_id=? AND m.project_id=? AND m.context_key=? AND m.id=?
   AND m.origin=? AND m.reply_id=? AND m.body=? AND m.source=? AND m.owner_id=?
   AND c.owner_id=m.owner_id AND c.task_id=''`,
-			msg.RootID, msg.ProjectID, msg.ContextKey, msg.ID, msg.Origin, msg.ReplyID, msg.Body, msg.Source, msg.OwnerID).Scan(&session, &revision)
+			msg.RootID, msg.ProjectID, msg.ContextKey, msg.ID, msg.Origin, msg.ReplyID, msg.Body, msg.Source, msg.OwnerID).Scan(&session, &revision, &nodeID, &rootInstance)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrProjectInboxTargetMismatch
 		}
@@ -50,6 +54,16 @@ WHERE m.root_id=? AND m.project_id=? AND m.context_key=? AND m.id=?
 		}
 		if session != r.SessionKey || revision != r.BindingVersion {
 			return ErrProjectInboxTargetMismatch
+		}
+
+		if base != nil && r.State == ProjectInboxConsumed && c.ProjectID == msg.ProjectID && c.RootID == msg.RootID && c.ContextKey == msg.ContextKey && c.OwnerID == msg.OwnerID && c.SessionKey == session && c.Revision == revision && c.NodeID == nodeID && c.RootInstance == rootInstance {
+			if visible, plan, ok := projectPlanTail(text); ok {
+				_, err := saveDialogPlanTx(ctx, tx, c, *base, plan)
+				if err != nil {
+					return err
+				}
+				text = visible
+			}
 		}
 
 		reply := RouterReplyRecord{
@@ -90,4 +104,8 @@ WHERE m.root_id=? AND m.project_id=? AND m.context_key=? AND m.id=?
 		}
 		return nil
 	})
+	if err == nil && output != nil {
+		*output = text
+	}
+	return err
 }

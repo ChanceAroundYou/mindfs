@@ -3,18 +3,26 @@ package app
 import (
 	"encoding/json"
 	"fmt"
-	"mindfs/server/internal/kanban"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/nodeinfo"
 )
 
 func TestProjectWorkspace(t *testing.T) {
+	for _, role := range []nodeinfo.Role{"controller", "edge", "worker"} {
+		t.Run(string(role), func(t *testing.T) { testProjectWorkspaceRole(t, role) })
+	}
+}
+
+func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 	useLCGrantCapabilityProvider(t)
 	f := newLCGrantFixture(t)
 	ctx := prmNewCtx(t)
-	mgr, ws := prmBuildWorkspace(t, ctx, f.shared)
+	mgr, ws := prmBuildWorkspaceRole(t, ctx, f.shared, role)
 	root, err := ws.Dirs.Upsert(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -51,24 +59,22 @@ func TestProjectWorkspace(t *testing.T) {
 		body["token"] = v["token"]
 		request("POST", path, body, code)
 	}
+	mgr.shared.sessionLinks = []SessionLink{{UserID: ws.RuntimeUserID(), FromRoot: root.ID, ToRoot: "other"}}
+	linked := get()
+	if linked["link_conflict"] != true {
+		t.Fatal("missing session link warning")
+	}
+	post("message", linked, map[string]any{"body": "hello", "request_id": "linked"}, 409)
+	mgr.shared.sessionLinks = nil
 	cold := get()
 	if cold["enabled"] != false || f.projects.HasProjectHistory(lcGrantNodeID, root.ID) {
 		t.Fatal(cold)
 	}
-	post("initialize", cold, nil, 204)
-	post("initialize", cold, nil, 409)
-	pre := get()
-	if pre["enabled"] != true || pre["active"] != false {
-		t.Fatal(pre)
+	post("message", cold, map[string]any{"body": " ", "request_id": "one"}, 409)
+	if get()["enabled"] != false {
+		t.Fatal("empty input initialized project")
 	}
-	post("message", pre, map[string]any{"body": "no grant", "request_id": "disabled"}, 409)
-	post("save", pre, map[string]any{"goal": "clean power", "stage": "testing", "roadmap": "one\ntwo"}, 204)
-	post("save", pre, map[string]any{"goal": "stale"}, 409)
-	pre = get()
-	if pre["goal"] != "clean power" || pre["stage"] != "testing" || pre["roadmap"] != "one\ntwo" {
-		t.Fatal(pre)
-	}
-	post("issue_read", pre, nil, 204)
+	post("message", cold, map[string]any{"body": "what is next?", "request_id": "one"}, 204)
 	ready := get()
 	if ready["active"] != true {
 		t.Fatal(ready)
@@ -96,19 +102,15 @@ func TestProjectWorkspace(t *testing.T) {
 	if err != nil || len(messages) != 1 {
 		t.Fatal("duplicate posted", err)
 	}
-	env, prompt, err := ws.Kanban.ProjectDialogTurnPrompt(ctx, messages[0])
-	if err != nil || env.RawInput != "what is next?" || !strings.Contains(prompt, "clean power") {
-		t.Fatal("plan is missing or rewrote user input", err)
+	env, _, err := ws.Kanban.ProjectDialogTurnPrompt(ctx, messages[0])
+	if err != nil || env.RawInput != "what is next?" {
+		t.Fatal("rewrote user input", err)
 	}
 	history := request("GET", path+"&before=1", nil, 200)
 	if len(history["messages"].([]any)) != 0 {
 		t.Fatal("wrong pagination boundary")
 	}
 	post("message", get(), map[string]any{"body": "different input", "request_id": "one"}, 409)
-	post("default", get(), map[string]any{"use_router": true}, 204)
-	if get()["use_router"] != true {
-		t.Fatal("default not saved")
-	}
 	create := map[string]any{"name": "example", "input": "review example", "project_default": true, "root_id": root.ID}
 	task := request("POST", "/api/tasks", create, 200)["task"].(map[string]any)
 	pilot := request("GET", fmt.Sprintf("/api/tasks/%s/project-pilot-preflight?root_id=%s", task["id"], root.ID), nil, 200)
@@ -132,11 +134,17 @@ func TestProjectWorkspace(t *testing.T) {
 	if got := request("GET", fmt.Sprintf("/api/tasks/%s/project-pilot-preflight?root_id=%s", deferred["id"], root.ID), nil, 200); got["owner"] != "legacy" || got["binding_state"] != "none" {
 		t.Fatal("explicit deferred start was changed", got)
 	}
-	post("default", get(), map[string]any{"use_router": false}, 204)
+
 	post("revoke_read", get(), nil, 204)
-	if get()["active"] != false {
+	paused := get()
+	post("message", paused, map[string]any{"body": "remain paused", "request_id": "pause"}, 409)
+	if paused["revoked"] != true || get()["active"] != false {
 		t.Fatal("still active")
 	}
-	mgr.SetRole("worker")
+	if role.IsController() {
+		mgr.SetRole("worker")
+	} else {
+		mgr.SetRole("controller")
+	}
 	request("GET", path, nil, 403)
 }

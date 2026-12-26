@@ -35,10 +35,23 @@ func (rs *RouterService) prepareProjectDialogTurn(ctx context.Context, turn *Pro
 	if err != nil {
 		return false, err
 	}
+	var planBefore *ProjectPlan
+	if msg.Origin == ProjectDialogOriginUser && msg.Source == "workspace" && msg.Timeline == "project-main" {
+		store, e := rs.service.taskStore(c.RootID)
+		if e != nil {
+			return false, e
+		}
+		p, e := store.ProjectPlan(ctx, c)
+		if e != nil {
+			return false, e
+		}
+		planBefore = &p
+	}
 	env, prompt, err := rs.service.ProjectDialogTurnPrompt(ctx, msg)
 	if err != nil {
 		return false, err
 	}
+	in.dialogPlan = planBefore
 	if msg.Origin == ProjectDialogOriginUser {
 		requestID := projectDialogInboxRequestID(msg.ID)
 		if err := rs.service.consumeProjectDialogReceipt(ctx, c, msg, requestID, requestID); err != nil {

@@ -16,39 +16,37 @@ import (
 
 type ProjectWorkspace struct {
 	kanban.ProjectPlan
-	RootID    string                     `json:"root_id"`
-	ProjectID string                     `json:"project_id,omitempty"`
-	Token     string                     `json:"token"`
-	Enabled   bool                       `json:"enabled"`
-	Active    bool                       `json:"active"`
-	Ready     bool                       `json:"ready"`
-	Revocable bool                       `json:"revocable"`
-	Busy      bool                       `json:"occupied"`
-	Pilot     string                     `json:"pilot_task,omitempty"`
-	State     string                     `json:"state"`
-	Model     string                     `json:"model"`
-	Messages  []kanban.WorkspaceExchange `json:"messages"`
-	Main      kanban.ProjectContext      `json:"-"`
-	Store     *kanban.TaskStore          `json:"-"`
-	Access    PilotSnapshot              `json:"-"`
+	LinkConflict bool                       `json:"link_conflict,omitempty"`
+	RootID       string                     `json:"root_id"`
+	ProjectID    string                     `json:"project_id,omitempty"`
+	Token        string                     `json:"token"`
+	Enabled      bool                       `json:"enabled"`
+	Active       bool                       `json:"active"`
+	Ready        bool                       `json:"ready"`
+	Revoked      bool                       `json:"revoked"`
+	Revocable    bool                       `json:"revocable"`
+	Busy         bool                       `json:"occupied"`
+	Pilot        string                     `json:"pilot_task,omitempty"`
+	State        string                     `json:"state"`
+	Model        string                     `json:"model"`
+	Messages     []kanban.WorkspaceExchange `json:"messages"`
+	Main         kanban.ProjectContext      `json:"-"`
+	Store        *kanban.TaskStore          `json:"-"`
+	Access       PilotSnapshot              `json:"-"`
 }
 
 type workspaceInput struct {
-	Token     string `json:"token"`
-	Action    string `json:"action"`
-	Body      string `json:"body"`
-	ID        string `json:"request_id"`
-	Goal      string `json:"goal"`
-	Stage     string `json:"stage"`
-	Roadmap   string `json:"roadmap"`
-	UseRouter *bool  `json:"use_router"`
+	Token  string `json:"token"`
+	Action string `json:"action"`
+	Body   string `json:"body"`
+	ID     string `json:"request_id"`
 }
 
 func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	c := h.AppContext.ProjectPilotControl
 	if c == nil || c.Workspace == nil || lifecycleForwarded(r) || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
-		respondError(w, 403, errInvalidRequest("local controller required"))
+		respondError(w, 403, errInvalidRequest("primary project account required"))
 		return
 	}
 	q, err := url.ParseQuery(r.URL.RawQuery)
@@ -96,7 +94,7 @@ func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	conflict := func() { respondError(w, 409, errInvalidRequest("project changed or unavailable")) }
-	if cmd.Token != v.Token || (!v.Enabled && cmd.Action != "initialize") {
+	if cmd.Token != v.Token || (!v.Enabled && cmd.Action != "initialize" && cmd.Action != "message") {
 		conflict()
 		return
 	}
@@ -116,21 +114,16 @@ func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Requ
 		err = v.Access.ChangeRead(ctx, issue)
 	case "message":
 		body := strings.TrimSpace(cmd.Body)
-		if !v.Active || !v.Ready || body == "" || strings.TrimSpace(cmd.ID) == "" || len(cmd.ID) > 100 {
+		if body == "" || strings.TrimSpace(cmd.ID) == "" || len(cmd.ID) > 100 {
+			conflict()
+			return
+		}
+		v, err = c.prepareWorkspace(ctx, v)
+		if err != nil {
 			conflict()
 			return
 		}
 		_, _, err = svc.PostProjectDialogMessage(ctx, kanban.ProjectDialogMessageInput{RootID: root, Ref: v.Main.Ref, ContextKey: v.Main.ContextKey, OwnerID: v.Main.OwnerID, Origin: kanban.ProjectDialogOriginUser, Timeline: "project-main", Source: "workspace", ClientMessageID: "workspace-" + cmd.ID, Body: body})
-	case "save":
-		v.Goal, v.Stage, v.Roadmap = cmd.Goal, cmd.Stage, cmd.Roadmap
-		err = v.Store.SaveProjectPlan(ctx, v.Main, v.ProjectPlan)
-	case "default":
-		if cmd.UseRouter == nil || *cmd.UseRouter && (!v.Active || !v.Ready) {
-			conflict()
-			return
-		}
-		v.UseRouter = *cmd.UseRouter
-		err = v.Store.SaveProjectPlan(ctx, v.Main, v.ProjectPlan)
 	default:
 		respondError(w, 400, errInvalidRequest("unknown action"))
 		return
@@ -150,7 +143,7 @@ func (h *HTTPHandler) createWorkspaceTask(w http.ResponseWriter, r *http.Request
 		return false
 	}
 	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
-		respondError(w, 403, errInvalidRequest("local controller required"))
+		respondError(w, 403, errInvalidRequest("primary project account required"))
 		return true
 	}
 	c.mu.Lock()
@@ -161,8 +154,14 @@ func (h *HTTPHandler) createWorkspaceTask(w http.ResponseWriter, r *http.Request
 		respondError(w, 409, errInvalidRequest("project workspace unavailable"))
 		return true
 	}
-	if !v.UseRouter {
-		return false
+	if v.LinkConflict {
+		respondError(w, 409, errInvalidRequest("project has active session links"))
+		return true
+	}
+	v, err = c.prepareWorkspace(ctx, v)
+	if err != nil {
+		respondError(w, 409, errInvalidRequest("Project Router paused or unavailable"))
+		return true
 	}
 	svc := h.AppContext.Kanban
 	if !v.Ready || !v.Active || v.Busy || svc.ApprovalCreator() == nil || svc.ApprovalUser() != h.AppContext.RuntimeUserID() {
@@ -217,4 +216,44 @@ func (c *PilotControl) takeNewTask(ctx context.Context, svc *kanban.Service, v P
 	}
 	selection, _ := json.Marshal(map[string]string{"agent": in.Agent, "model": in.Model, "effort": in.Effort, "fast_service": in.FastService, "mode": in.Mode})
 	return access.Propose(ctx, in.Input+"\n执行配置（空值沿用默认） "+string(selection))
+}
+
+// prepareWorkspace runs only during an explicit user send/create, under c.mu.
+// Merely viewing a board never writes. Explicit revocation takes precedence
+// over defaults and generation checks still apply at issuance and tool use.
+func (c *PilotControl) prepareWorkspace(ctx context.Context, v ProjectWorkspace) (ProjectWorkspace, error) {
+	denied := errInvalidRequest("project paused or unavailable")
+	var err error
+	if !v.Enabled {
+		if v.Access.Initialize == nil {
+			return v, denied
+		}
+		if err = v.Access.Initialize(ctx); err != nil {
+			return v, err
+		}
+		v, err = c.Workspace(ctx, v.RootID)
+		if err != nil {
+			return v, err
+		}
+	}
+	if !v.Enabled || !v.Ready || v.Revoked {
+		return v, denied
+	}
+	if v.Active {
+		return v, nil
+	}
+	if v.Access.ChangeRead == nil {
+		return v, denied
+	}
+	if err = v.Access.ChangeRead(ctx, true); err != nil {
+		return v, err
+	}
+	next, err := c.Workspace(ctx, v.RootID)
+	if err != nil {
+		return v, err
+	}
+	if !next.Active || !next.Ready || next.Main.Ref != v.Main.Ref || next.Main.OwnerID != v.Main.OwnerID {
+		return v, denied
+	}
+	return next, nil
 }

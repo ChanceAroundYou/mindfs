@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"mindfs/server/internal/fs"
@@ -28,7 +27,7 @@ type workflowFinishLock struct {
 }
 
 type Service struct {
-	dialogPilot atomic.Pointer[ProjectDialogActionPilot]
+	dialogPilots sync.Map // root ID -> *ProjectDialogActionPilot, one active proposal per root
 
 	Roots  RootProvider
 	Runner Runner

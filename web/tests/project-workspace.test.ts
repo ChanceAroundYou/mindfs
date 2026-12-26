@@ -2,8 +2,12 @@ import { describe, it, expect, vi } from "vitest";
 import { fetchWorkspace, updateWorkspace } from "../src/services/task/projectWorkspace";
 import { mergeExchanges, projectCounts } from "../src/components/task/useProjectWorkspace";
 vi.mock("../src/services/net/api", () => ({ protectedFetch: (...a: Parameters<typeof fetch>) => fetch(...a) }));
-vi.mock("../src/services/net/controlPlane", () => ({
-  controlPath: (url: string, q: URLSearchParams) => url + "?" + q,
+vi.mock("../src/services/net/nodeRegistry", () => ({
+  getNodeById: (id: string) => id === "edge" ? {id,relayUrl:"/relay/edge"} : null,
+  nodeRouteBase: (node: {relayUrl:string} | null) => node?.relayUrl,
+}));
+vi.mock("../src/services/net/base", () => ({
+  appURL: (url: string, q: URLSearchParams, node: string) => (node==="edge"?"/relay/edge":"") + url + "?" + q,
 }));
 vi.mock("../src/services/dialog", () => ({ confirmDialog: async () => false }));
 
@@ -11,6 +15,18 @@ describe("project workspace", () => {
   it("never routes a remote project with the same root to this controller", async () => {
     await expect(fetchWorkspace("x", "other")).rejects.toThrow();
     await expect(fetchWorkspace("x", "")).rejects.toThrow();
+  });
+  it("uses the selected relay for both the project view and confirmed write", async () => {
+    const mock = vi.fn().mockResolvedValueOnce(Response.json({root_id:"x",token:"edge-v1",enabled:false}))
+      .mockResolvedValueOnce(new Response(null,{status:204}));
+    vi.stubGlobal("fetch",mock);
+    try {
+      const view=await fetchWorkspace("x","edge");
+      await updateWorkspace("x","edge",view.token,{action:"initialize"});
+      expect(mock.mock.calls.map(([url])=>url)).toEqual(Array(2).fill("/relay/edge/api/project-workspace?root_id=x"));
+      await expect(fetchWorkspace("x","deleted")).rejects.toThrow();
+      expect(mock).toHaveBeenCalledTimes(2);
+    } finally {vi.unstubAllGlobals();}
   });
   it("checks response identity and posts the confirmed version only", async () => {
     const mock = vi

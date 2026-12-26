@@ -5,11 +5,10 @@ import {
   type Workspace,
   type WorkspaceAction,
   type Exchange,
-  type Plan,
 } from "../../services/task/projectWorkspace";
 import type { KanbanTask } from "../../shared/taskTypes";
 import { createRequestId } from "../../services/session/sessionIdentifiers";
-import { confirmDialog } from "../../services/dialog";
+
 
 export function projectCounts(root: string, tasks: KanbanTask[]) {
   const items = tasks.filter((x) => x.root_id === root && !x.archived_at && x.status !== "cancelled");
@@ -30,7 +29,6 @@ export function useProjectWorkspace(root: string, node: string, open: boolean) {
   const [history, setHistory] = useState<Exchange[]>([]);
   const [more, setMore] = useState(false);
   const [draft, setDraft] = useState("");
-  const [plan, setPlan] = useState<Plan & { token: string }>();
   const [error, setError] = useState<"load" | "write" | null>(null);
   const [busy, setBusy] = useState(false);
   const [width, setWidth] = useState(40);
@@ -46,10 +44,8 @@ export function useProjectWorkspace(root: string, node: string, open: boolean) {
         if (seq !== sequence.current) return;
         const changed = next.project_id !== project.current;
         if (changed) {
+          if (project.current) attempt.current = { text: "", id: "" };
           project.current = next.project_id;
-          setDraft("");
-          setPlan(undefined);
-          attempt.current = { text: "", id: "" };
         }
         setView(next);
         setHistory((items) => mergeExchanges(changed ? [] : items, next.messages ?? []));
@@ -77,20 +73,19 @@ export function useProjectWorkspace(root: string, node: string, open: boolean) {
     };
   }, [open, pending, refresh]);
 
-  const apply = async (action: WorkspaceAction, prompt?: string) => {
+  const apply = async (action: WorkspaceAction) => {
     if (!view || writing.current || error === "load") return;
     writing.current = true;
     setBusy(true);
-    const token = action.action === "save" ? plan?.token : view.token;
+    const token = view.token;
     try {
-      if (!token || (prompt && !(await confirmDialog({ message: prompt, danger: true })))) return;
+      if (!token) return;
       sequence.current++;
       await updateWorkspace(root, node, token, action);
       if (action.action === "message") {
         setDraft("");
         attempt.current = { text: "", id: "" };
       }
-      if (action.action === "save") setPlan(undefined);
       setError(null);
       await refresh();
     } catch {
@@ -107,17 +102,12 @@ export function useProjectWorkspace(root: string, node: string, open: boolean) {
     if (text !== attempt.current.text) attempt.current = { text, id: createRequestId("project") };
     void apply({ action: "message", body: text, request_id: attempt.current.id });
   };
-  const save = () => {
-    if (plan) void apply({ action: "save", goal: plan.goal, stage: plan.stage, roadmap: plan.roadmap });
-  };
   return {
     view,
     draft,
     setDraft,
     history,
     more,
-    plan,
-    setPlan,
     width,
     setWidth,
     pending,
@@ -126,6 +116,5 @@ export function useProjectWorkspace(root: string, node: string, open: boolean) {
     refresh,
     apply,
     send,
-    save,
   };
 }

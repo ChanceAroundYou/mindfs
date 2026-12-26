@@ -62,6 +62,12 @@ func (m *workspaceManager) ApplyProjectReadMandate(ctx context.Context, ws *api.
 		return ProjectReadMandateResult{}, projectReadMandateDenied(
 			"project read mandate entry is controller-only (role %q)", m.Role())
 	}
+	return m.applyBoundProjectRead(ctx, ws, in)
+}
+
+// applyBoundProjectRead is shared by the controller and the primary account's
+// explicit, node-local workspace action. Both must verify the exact binding.
+func (m *workspaceManager) applyBoundProjectRead(ctx context.Context, ws *api.AppContext, in ProjectReadMandateInput) (ProjectReadMandateResult, error) {
 	if m.shared.projectMap == nil || m.shared.projectOwnerIndex == nil {
 		return ProjectReadMandateResult{}, projectReadMandateDenied("project map or owner index unavailable")
 	}

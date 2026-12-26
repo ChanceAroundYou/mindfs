@@ -48,7 +48,7 @@ func (s *Service) ResumeApprovedProjectAction(ctx context.Context, ask PendingAs
 		}
 		return r.verifyResult(ctx, prior)
 	}
-	pilot := s.projectDialogActionPilot()
+	pilot := s.projectDialogActionPilot(ask.RootID)
 	if err := r.checkTarget(ctx, pilot); err != nil {
 		return zero, err
 	}
