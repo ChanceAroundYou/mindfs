@@ -15,6 +15,7 @@
 # 环境变量:
 #   MINDFS_WIN_NODES   要部署的 Windows 边控端列表（缺省 "pc hasee"）
 #   MINDFS_PCWSL_HOST  覆盖 pc-wsl 的 ssh 别名（缺省 pc-wsl，兼容旧 MINDFS_WSL_HOST）
+#   MINDFS_CLI_ONLY=1  用 MindFS CLI 检查服务，静态资源按安装文件对账
 #
 # 分工（见 AGENTS.md）：本机 system 由用户首次迁移，user 接管后自动重启；
 # pc-wsl 与 fn 都是 user 单元、**没有源码库**，只接收本机构建好的产物，脚本直接重启它们。
@@ -217,12 +218,20 @@ step "对账本机服务"
 bundle_of() { curl -s -m 20 "$1/" | grep -oE 'assets/index-[A-Za-z0-9_-]+\.js' | head -1 || true; }
 
 LOCAL_BASE="http://127.0.0.1:7331/mindfs"
-L_BUNDLE="$(bundle_of "$LOCAL_BASE")"
+if [[ "${MINDFS_CLI_ONLY:-0}" == 1 ]]; then
+  L_BUNDLE="$(grep -oE 'assets/index-[A-Za-z0-9_-]+\.js' "$HOME/.local/share/mindfs/web/index.html" | head -1 || true)"
+else
+  L_BUNDLE="$(bundle_of "$LOCAL_BASE")"
+fi
 INSTALLED_BUNDLE="$(grep -oE 'assets/index-[A-Za-z0-9_-]+\.js' "$ROOT/web/dist/index.html" | head -1 || true)"
-echo "    本机服务  ${L_BUNDLE:-<取不到>}"
+if [[ "${MINDFS_CLI_ONLY:-0}" == 1 ]]; then
+  echo "    安装文件  ${L_BUNDLE:-<取不到>}"
+else
+  echo "    本机服务  ${L_BUNDLE:-<取不到>}"
+fi
 echo "    刚装好的  ${INSTALLED_BUNDLE:-<取不到>}"
 if [[ -n "$L_BUNDLE" && "$L_BUNDLE" == "$INSTALLED_BUNDLE" ]]; then
-  ok "本机服务的就是刚装的那版 bundle"
+  if [[ "${MINDFS_CLI_ONLY:-0}" == 1 ]]; then ok "安装文件与构建 bundle 一致"; else ok "本机服务的就是刚装的那版 bundle"; fi
 else
   echo "    \033[33m! 本机服务的 bundle 与刚装的不一致，刷新页面/稍后重试再确认\033[0m"
 fi
@@ -244,7 +253,14 @@ report_role() {
   # 候选端口逐个试、**按预期角色认领**而不是取第一个响应者：pc 的 7331 是 WSL
   # 端口转发（回的是 pc-wsl 的 worker），先试它就永远认领错实例（2026-12-13 实测）。
   for port in $ports; do
-    if [[ -n "$host" ]]; then
+    if [[ "${MINDFS_CLI_ONLY:-0}" == 1 ]]; then
+      if [[ "$remote_curl" == curl.exe ]]; then warn "$name: CLI 模式未探测 Windows"; return; fi
+      if [[ -n "$host" ]]; then
+        raw="$(ssh -o BatchMode=yes -o ConnectTimeout=8 "$host" "MINDFS_ADDR=http://127.0.0.1:${port}/mindfs \$HOME/.local/bin/mindfs status --json" 2>/dev/null || true)"
+      else
+        raw="$(mindfs status --json 2>/dev/null || true)"
+      fi
+    elif [[ -n "$host" ]]; then
       raw="$(ssh -o BatchMode=yes -o ConnectTimeout=8 "$host" \
         "$remote_curl -fsS -m 5 http://127.0.0.1:${port}/mindfs/health" 2>/dev/null || true)"
     else

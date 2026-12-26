@@ -27352,6 +27352,9 @@ groups:
       - scripts/relay-enroll.sh
       - scripts/deploy-wsl.sh
       - scripts/deploy-fn.sh
+      - scripts/deploy-all.sh
+      - scripts/deploy-node-lib.sh
+      - scripts/test-deploy-cli-health.sh
       - docs/archive/plans/2026-12-27-node-enrollment-cli.md
       - docs/plans/PLAN_HISTORY.md
     tests:
@@ -27359,6 +27362,7 @@ groups:
       - server/internal/api/http_local_agent_node_admin_test.go
       - server/internal/nodes/store_test.go
       - server/app/local_cli_token_test.go
+      - scripts/test-deploy-cli-health.sh
     anchors:
       - 'cli/cmd/agent_cli_node_admin.go:func agentCLINodeAdmin'
       - 'server/internal/api/http_local_agent_node_admin.go:func (h *HTTPHandler) handleLocalNodeRegister'

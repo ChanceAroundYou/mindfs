@@ -78,6 +78,13 @@ REMOTE
 # mindfs-ensure 兜底），探不到端口不代表服务没跑。
 node_health() {
   local host="$1" code
+  if [[ "${MINDFS_CLI_ONLY:-0}" == 1 ]]; then
+    [[ "$NODE_HEALTH_PORT" =~ ^[0-9]+$ ]] || return 1
+    ssh -o BatchMode=yes -o ConnectTimeout=10 "$host" \
+      "MINDFS_ADDR=http://127.0.0.1:$NODE_HEALTH_PORT/mindfs \$HOME/.local/bin/mindfs status --json" \
+      | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("role") == "worker" else 1)'
+    return
+  fi
   code="$(ssh -o BatchMode=yes -o ConnectTimeout=10 "$host" \
     "curl -s -o /dev/null -m 8 -w '%{http_code}' http://127.0.0.1:$NODE_HEALTH_PORT/mindfs/health 2>/dev/null || echo 000" \
     2>/dev/null | tr -d '\r\n ')" || code="000"
