@@ -4,7 +4,7 @@
 
 ## 入口与证据
 
-主账户工作台的有效读取委托常驻 14 项读操作，Codex 另有 1 项视觉工具。空闲、可承接任务的用户消息再加建卡。有效接管后用原卡的五个动作替换建卡，符合条件时另有节点会话。其他普通会话与旧的只读接入不从这里获得控制权。
+有效的主账户项目只读委托提供基础观察工具。Codex 还支持图片结果。工作台用户消息可以在其他任务执行期间独立建卡。已登记任务在本轮可见，事件和任务留言只允许对来源任务提交申请。实际权限以 router_capabilities 和服务端提交前复查为准。
 
 下表中「任务」指旧 Task Router 的静态注册表，实际回合还受 turn gates 限制。项目的事件回合按主对话契约处理。双端实调指真实客户端连接隔离的模拟模型服务调用指定工具并取得业务返回，双端入参指在该客户端模型请求中见到工具定义。Go 代表服务级验证，不推断已经完成线上模型调用。
 
@@ -40,12 +40,22 @@
 - 用 `project_inspect({"task":"#295","view":"events"})` 查任务历史。用 `routing` 查调度事件，`wake` 查当前项目实例主收件箱的 received、consumed、processed 时间，不读取普通聊天订阅。旧任务没有此种回执时不可据此判定未送达。查询不执行重投或自动接续。
 - `pending` 是待处理审批和问题。另用 `approvals` 查原审批状态、决定和执行回执，`runs` 看版本与引擎绑定，`nodes` 看执行行和最近输出，`receipts` 查节点事件，`acceptance` 查验收证据，`worktrees` 查工作树。缺表或查询异常报不可用，空结果只代表对应视图无记录。分页是当前快照，跨页期间发生更新时按稳定 ID 去重。
 - 用 `router_search_code({"query":"project_tasks","path":"server","glob":"*.go","limit":10,"context_lines":2})` 查注册与调用。文件、搜索、日志和 Git 读操作都可带 task_id 选择项目内的任务工作树，另可传已登记的 worktree_id。核验本根任务、目录实际位置、注册与分支，无法证明时拒绝。项目外工作树暂不开放。
-- `registered` 包括旧注册表。单项原因包括 task_router_only、pilot_required、pilot_ineligible、approval_channel_missing、pilot_occupied、workspace_user_turn_required、transcript_port_missing、not_bound_this_turn、not_registered。未通过入口授权时不会向模型下发自查工具。
+- `registered` 包括旧注册表。单项原因包括 task_router_only、pilot_required、pilot_ineligible、approval_channel_missing、workspace_user_turn_required、transcript_port_missing、not_bound_this_turn、not_registered。未通过入口授权时不会向模型下发自查工具。
+
+## 接管、审批与复核
+
+| 入口 | 目标与证据 | 权限边界 |
+|---|---|---|
+| project_control_node | 节点行、执行代次、绑定会话、投递或中断结果 | 原审批重放不重投，未知结果先对账 |
+| project_control_run | 当前 Run 版本、节点状态、待答问题 | 只能回答 Worker 问题，不能回答审批或自己的提问 |
+| project_review | 复核模型、Git 提交、运行图和文件读取结果 | 审批后启动独立只读复核。提交漂移后必须重验 |
+| project_schedule_check | 明确时间、原因、Run 和接管代次 | 单次审批，到期前不领取，代次变化后旧检查失效 |
+| project_inspect | review、config、schedules、usage 视图 | 配置与请求分别记录，费用缺失返回空值 |
+
+旧入口的工具名只用于兼容查询。运行时留言转交原任务，Worker 事件作为背景事实入箱。未接管的历史任务继续保存队列，交回项目后按原消息对账。
 
 ## 旧入口其余工具与缺口
 
 逐项对照 [旧入口 35 项清单](../../server/internal/kanban/testdata/router_surface.json)。以下工具在旧 Task Router 已注册，在项目入口未直接绑定，两种适配器均不应当据此推断可调用。
 
 `router_answer_ask`、`router_archive_task`、`router_ask_user`、`router_cancel_node`、`router_complete_task`、`router_edit_runflow`、`router_edit_workflow`、`router_finish_worktree`、`router_inspect_node`、`router_inspect_runflow`、`router_inspect_task`、`router_inspect_workflow`、`router_inspect_worktree`、`router_interrupt_node`、`router_list_workflows`、`router_manage_worktree`、`router_message_user`、`router_reconcile_node`、`router_request_approval`、`router_resume_node`、`router_save_as_workflow`、`router_schedule_check`、`router_send_to_node`、`router_set_node_session`、`router_stay_silent`、`router_stop_runflow`、`router_unarchive_task`、`router_update_node`、`router_update_task`。
-
-P0 后续优先验证实际事件驱动接续，补充原动作未知结果对账、经授权的节点纠偏、问题答复和受控暂停恢复。P1 再做预定义检查执行器、跨任务依赖冲突与使用量。暂不开放任意命令、原始 SQL、跨根会话读取、自行批准或生产发布。
