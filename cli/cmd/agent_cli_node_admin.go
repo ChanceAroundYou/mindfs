@@ -16,6 +16,7 @@ import (
 )
 
 const nodeAdminUsage = `usage:
+  mindfs node set-url <name> --url <url>
   mindfs node register <name> --role <worker|edge> --relay-url <url>
   mindfs node issue-token <name> --out <new-file> [--ttl-hours 720]
   mindfs node bootstrap <name> --out <new-file> [--ttl-hours 720]
@@ -26,15 +27,20 @@ func agentCLINodeAdmin(args []string, c *agentCLIClient, stdout, stderr io.Write
 	if c.directAddr || c.node != "" {
 		return usageErr(stderr, nodeAdminUsage)
 	}
-	var role, relayURL, outFile, ttlText string
-	pos, err := parseKanbanArgs(args[1:], nodeAdminUsage, map[string]*string{"--role": &role, "--relay-url": &relayURL, "--out": &outFile, "--ttl-hours": &ttlText}, nil)
+	var role, relayURL, outFile, ttlText, directURL string
+	pos, err := parseKanbanArgs(args[1:], nodeAdminUsage, map[string]*string{"--url": &directURL, "--role": &role, "--relay-url": &relayURL, "--out": &outFile, "--ttl-hours": &ttlText}, nil)
 	if err != nil {
 		return agentCLIExitWithError(stderr, err)
 	}
-	if len(pos) != 1 || strings.TrimSpace(pos[0]) == "" {
+	if (args[0] != "set-url" && directURL != "") || len(pos) != 1 || strings.TrimSpace(pos[0]) == "" {
 		return usageErr(stderr, nodeAdminUsage)
 	}
 	switch args[0] {
+	case "set-url":
+		if directURL == "" || role != "" || relayURL != "" || outFile != "" || ttlText != "" {
+			return usageErr(stderr, nodeAdminUsage)
+		}
+		return kanbanRequest(c, http.MethodPost, "/local/api/agent/nodes/set-url", map[string]string{"name": pos[0], "url": directURL}, false, stdout, stderr)
 	case "online":
 		if role != "" || relayURL != "" || outFile != "" || ttlText != "" {
 			return usageErr(stderr, nodeAdminUsage)

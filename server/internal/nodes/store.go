@@ -234,6 +234,41 @@ func (s *Store) CreateUnique(node NodeConnection) (NodeConnection, NodeConnectio
 	return node, NodeConnection{}, false, nil
 }
 
+// SetDirectURL changes only the direct URL while holding the store lock.
+func (s *Store) SetDirectURL(name, directURL string) (NodeConnection, error) {
+	name = strings.TrimSpace(name)
+	directURL = strings.TrimRight(strings.TrimSpace(directURL), "/")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	index := -1
+	for i, n := range s.data {
+		if n.ID == name || n.Name == name {
+			if index >= 0 {
+				return NodeConnection{}, errors.New("node name is ambiguous")
+			}
+			index = i
+		}
+	}
+	if index < 0 {
+		return NodeConnection{}, errors.New("node not found")
+	}
+	if directURL == "" && s.data[index].RelayURL == "" {
+		return NodeConnection{}, errors.New("node requires a direct or relay URL")
+	}
+	for i, n := range s.data {
+		if i != index && directURL != "" && strings.EqualFold(strings.TrimRight(n.URL, "/"), directURL) {
+			return NodeConnection{}, errors.New("direct URL already assigned")
+		}
+	}
+	old := s.data[index]
+	s.data[index].URL = directURL
+	if err := s.saveLocked(); err != nil {
+		s.data[index] = old
+		return NodeConnection{}, err
+	}
+	return s.data[index], nil
+}
+
 // SetRelay 把一条 relay 通道并进设备对应的节点行（按 InstanceID 配对）。
 //
 // 找不到设备时才新建一行 relay-only 节点；绝不产生 relay:* 这样的第二节点。

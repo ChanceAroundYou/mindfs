@@ -27366,7 +27366,7 @@ groups:
     title: 本地节点登记与 relay CLI
     kind: feature
     symptom: 主控无法从本地 CLI 登记 worker 或签发 relay 凭据，部署依赖手工控制面访问。
-    why: 本地直接调用可以登记节点、签发凭据并检测隧道；普通部署不应重签导致旧凭据失效。
+    why: 本地直接调用可以登记节点、修改直连地址、签发凭据并检测隧道；普通部署不应重签导致旧凭据失效。
     files:
       - cli/cmd/agent_cli_core.go
       - cli/cmd/agent_cli_node_admin.go
@@ -27399,6 +27399,7 @@ groups:
     anchors:
       - 'cli/cmd/agent_cli_node_admin.go:func agentCLINodeAdmin'
       - 'server/app/relay_bootstrap_cli.go:func IssueLocalBootstrapRelay'
+      - 'server/internal/api/http_local_agent_node_admin.go:func (h *HTTPHandler) handleLocalNodeSetURL'
       - 'server/internal/api/http_local_agent_node_admin.go:func (h *HTTPHandler) handleLocalNodeRegister'
       - 'server/internal/api/http_local_agent_node_admin.go:func (h *HTTPHandler) handleLocalNodeIssueToken'
       - 'scripts/relay-enroll.sh:mindfs node issue-token'

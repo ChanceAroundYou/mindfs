@@ -126,3 +126,35 @@ func (h *HTTPHandler) handleLocalNodeOnline(w http.ResponseWriter, r *http.Reque
 	}
 	respondError(w, http.StatusNotFound, errInvalidRequest("node not found"))
 }
+
+func (h *HTTPHandler) handleLocalNodeSetURL(w http.ResponseWriter, r *http.Request) {
+	if !h.localNodeAdmin(w, r) {
+		return
+	}
+	var cmd struct {
+		Name string `json:"name"`
+		URL  string `json:"url"`
+	}
+	if !decodeProjectCommand(w, r, &cmd) {
+		return
+	}
+	name, value := strings.TrimSpace(cmd.Name), strings.TrimSpace(cmd.URL)
+	if name == "" {
+		respondError(w, http.StatusBadRequest, errInvalidRequest("node name required"))
+		return
+	}
+	if value != "" {
+		u, err := url.Parse(value)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			respondError(w, http.StatusBadRequest, errInvalidRequest("invalid direct URL"))
+			return
+		}
+	}
+	node, err := h.nodesStore().SetDirectURL(name, value)
+	if err != nil {
+		respondError(w, http.StatusBadRequest, err)
+		return
+	}
+	h.broadcastNodesChanged()
+	respondJSON(w, http.StatusOK, node)
+}

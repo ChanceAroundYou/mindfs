@@ -141,6 +141,7 @@ func (h *HTTPHandler) registerLocalRoutes(r chi.Router) {
 			r.Get("/nodes", h.handleLocalAgentNodes)
 			r.Get("/nodes/online", h.handleLocalNodeOnline)
 			r.Post("/nodes/register", h.handleLocalNodeRegister)
+			r.Post("/nodes/set-url", h.handleLocalNodeSetURL)
 			r.Post("/nodes/issue-token", h.handleLocalNodeIssueToken)
 			r.Get("/roots", h.handleLocalAgentRoots)
 			r.Post("/roots", h.handleLocalAgentRoots)

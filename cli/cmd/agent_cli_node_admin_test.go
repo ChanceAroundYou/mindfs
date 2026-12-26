@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"mindfs/server/app"
 	"net/http"
@@ -91,5 +92,30 @@ func TestNodeBootstrapWithLegacyController(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "bootstrap-secret") || !strings.Contains(out.String(), "instance_id") {
 		t.Fatalf("unsafe output %s", out.String())
+	}
+}
+
+func TestNodeSetURLCommand(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.Method != "POST" || r.URL.Path != "/local/api/agent/nodes/set-url" {
+			t.Errorf("wrong request %s %s", r.Method, r.URL.Path)
+		}
+		var body map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["name"] != "pc" || body["url"] != "https://pc.example/mindfs" {
+			t.Errorf("payload %+v err=%v", body, err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"name":"pc"}`)
+	}))
+	defer srv.Close()
+	c := &agentCLIClient{baseURL: srv.URL, http: srv.Client()}
+	var out, stderr bytes.Buffer
+	if rc := agentCLINodeAdmin([]string{"set-url", "pc", "--url", "https://pc.example/mindfs"}, c, &out, &stderr); rc != 0 || calls != 1 {
+		t.Fatalf("rc=%d calls=%d stderr=%s", rc, calls, stderr.String())
+	}
+	if rc := agentCLINodeAdmin([]string{"set-url", "pc"}, c, &out, &stderr); rc == 0 || calls != 1 {
+		t.Fatalf("missing url rc=%d calls=%d", rc, calls)
 	}
 }

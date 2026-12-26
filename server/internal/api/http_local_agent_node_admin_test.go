@@ -122,3 +122,54 @@ func TestLocalNodeAdminRegistrationAndEnrollment(t *testing.T) {
 		t.Fatalf("worker: %d", rec.Code)
 	}
 }
+
+func TestLocalNodeSetURLPreservesNodeAndRejectsInvalid(t *testing.T) {
+	store, err := nodes.NewStoreAt(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := nodes.NodeConnection{ID: "id1", Name: "pc", Role: "edge", InstanceID: "pc", RelayURL: "https://relay.example/pc", URL: "https://old.example/mindfs", Color: "#abcd12", Order: 3, Remote: true}
+	if _, err = store.Upsert(original); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.Upsert(nodes.NodeConnection{ID: "id2", Name: "wsl", Role: "worker", URL: "https://host.example/mindfs-wsl"}); err != nil {
+		t.Fatal(err)
+	}
+	h := &HTTPHandler{AppContext: &AppContext{Nodes: store}, NodeRole: nodeinfo.RoleController, LocalListenAddr: "127.0.0.1:7433"}
+	router := chi.NewRouter()
+	h.registerLocalRoutes(router)
+	call := func(body, remote string) *httptest.ResponseRecorder {
+		r := agentRequest(http.MethodPost, "/local/api/agent/nodes/set-url")
+		r.RemoteAddr = remote
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set(localHeaderName, localHeaderValue)
+		r.Body = io.NopCloser(strings.NewReader(body))
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		return w
+	}
+	for _, body := range []string{`{"name":"pc","url":"javascript:bad"}`, `{"name":"pc","url":"https://host.example/mindfs-wsl"}`, `{"name":"missing","url":"https://host.example/mindfs"}`} {
+		if w := call(body, "127.0.0.1:50000"); w.Code != 400 {
+			t.Fatalf("invalid %s: %d %s", body, w.Code, w.Body.String())
+		}
+	}
+	if w := call(`{"name":"pc","url":"https://host.example/mindfs"}`, "192.0.2.2:1234"); w.Code != 403 {
+		t.Fatalf("remote %d", w.Code)
+	}
+	w := call(`{"name":"pc","url":"https://host.example/mindfs/"}`, "127.0.0.1:50000")
+	if w.Code != 200 {
+		t.Fatalf("update %d %s", w.Code, w.Body.String())
+	}
+	var got nodes.NodeConnection
+	if err = json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	original.URL = "https://host.example/mindfs"
+	if got != original {
+		t.Fatalf("fields changed: got %+v want %+v", got, original)
+	}
+	h.NodeRole = nodeinfo.RoleWorker
+	if w = call(`{"name":"pc","url":"https://other.example"}`, "127.0.0.1:50000"); w.Code != 403 {
+		t.Fatalf("worker %d", w.Code)
+	}
+}
