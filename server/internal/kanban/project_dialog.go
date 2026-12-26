@@ -214,6 +214,9 @@ func (s *Service) PostProjectDialogMessage(ctx context.Context, in ProjectDialog
 	clientMessageID := strings.TrimSpace(in.ClientMessageID)
 	replyID := strings.TrimSpace(in.ReplyID)
 	attachments := normalizeProjectDialogAttachments(in.Attachments)
+	if origin == ProjectDialogOriginUser && source == "workspace" && timeline == "project-main" && contextKey == ProjectMainContextKey {
+		attachments = workspaceUploads(store.root, in.Body)
+	}
 	if attachments == nil {
 		attachments = []ProjectDialogAttachment{}
 	}

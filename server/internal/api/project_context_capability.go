@@ -218,6 +218,9 @@ func (s *AppContext) checkProjectSend(turn *kanban.ProjectContextTurn, req kanba
 		return err
 	}
 	for _, tool := range req.Tools {
+		if tool.Name == "router_view_image" && in.Agent != "codex" {
+			return errors.New("adapter does not support project image results")
+		}
 		if !projectWriteTool(tool.Name) {
 			continue
 		}
@@ -263,6 +266,10 @@ func checkProjectTools(specs []kanban.RouterToolSpec, tools []types.ToolSpec) er
 			return errors.New("project tool binding missing, duplicated or changed")
 		}
 		seen[t.Name] = true
+		// The task-only tool of the same name reads task scope, not project artifacts.
+		if t.Name == "router_read_resource" && specs[i].Action != "read_project_resource" {
+			return errors.New("task resource reader outside project whitelist")
+		}
 		class := kanban.RouterToolRead
 		read, write := types.ProjectToolClass(t.Name)
 		if write {

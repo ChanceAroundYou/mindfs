@@ -150,6 +150,9 @@ func TestProjectObservation(t *testing.T) {
 		if got := call("project_inspect", `{"view":"events","task":"#295"}`); !strings.Contains(got, "event-"+id) {
 			t.Fatal(got)
 		}
+		if got := call("project_inspect", `{"view":"preflight","task":"#295"}`); !strings.Contains(got, `"binding_state":"none"`) || !strings.Contains(got, `"action_authorization_required":true`) {
+			t.Fatal(got)
+		}
 		for _, key := range []string{"runs", "nodes", "receipts", "approvals", "worktrees", "acceptance", "routing", "plan"} {
 			call("project_inspect", `{"view":"`+key+`"}`)
 		}

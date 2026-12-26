@@ -217,7 +217,7 @@ export function useActionBarHandlers(params: UseActionBarHandlersParams) {
           onProgress: setUploadProgress,
           signal: uploadAbort.signal,
         });
-        attachmentTokens = uploaded.map((file) => formatFileToken(fileTokenPath(file))).join("\n");
+        attachmentTokens = uploaded.map((file) => formatFileToken(currentSession?.projectNodeId ? file.path : fileTokenPath(file))).join("\n");
       }
       const payload = [messageText, attachmentTokens].filter(Boolean).join("\n");
       if (!payload) return;

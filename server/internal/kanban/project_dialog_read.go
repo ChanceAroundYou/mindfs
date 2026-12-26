@@ -259,7 +259,8 @@ func (s *Service) projectDialogToolSpecs(ctx context.Context, turn *ProjectConte
 		}
 		return boundary.authorizeProjectRoot()
 	}
-	if _, err := check(); err != nil {
+	target, err := check()
+	if err != nil {
 		return nil, err
 	}
 	env := &routerToolEnv{projectReadTarget: check}
@@ -269,6 +270,10 @@ func (s *Service) projectDialogToolSpecs(ctx context.Context, turn *ProjectConte
 		tools = append(tools, env.projectFindFiles(), env.projectSearchCode(), env.projectGitInspect())
 		for i := range tools {
 			tools[i] = scopeProjectRead(tools[i], turn, env)
+		}
+		tools = append(tools, env.projectListAttachments(turn, msg), env.projectMediaTool(turn, msg, "router_read_attachment"), scopeProjectMedia(env, turn, msg, "router_read_resource"), scopeProjectMedia(env, turn, msg, "router_browser_inspect"))
+		if target.adapter == "codex" {
+			tools = append(tools, scopeProjectMedia(env, turn, msg, "router_view_image"))
 		}
 		tools = append(tools, env.projectTasks(turn), env.projectInspect(turn), env.projectValidateRunflow())
 		if status := s.ProjectDialogActionPilotStatus(ctx, projectDialogMainBinding(turn)); status.Eligible && s.routerTranscriptReader() != nil {

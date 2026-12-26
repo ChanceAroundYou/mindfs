@@ -14,6 +14,20 @@ import (
 
 // Give each invocation a private target. Never change a shared reader's root.
 func scopeProjectRead(spec RouterToolSpec, turn *ProjectContextTurn, base *routerToolEnv) RouterToolSpec {
+	return scopeReadTarget(spec, turn, base, func(scoped *routerToolEnv) RouterToolSpec {
+		for _, t := range append(scoped.projectDialogReadTools(), scoped.projectFindFiles(), scoped.projectSearchCode(), scoped.projectGitInspect()) {
+			if t.Name == spec.Name {
+				return t
+			}
+		}
+		return RouterToolSpec{}
+	})
+}
+func scopeProjectMedia(env *routerToolEnv, turn *ProjectContextTurn, msg ProjectDialogMessage, name string) RouterToolSpec {
+	build := func(scoped *routerToolEnv) RouterToolSpec { return scoped.projectMediaTool(turn, msg, name) }
+	return scopeReadTarget(build(env), turn, env, build)
+}
+func scopeReadTarget(spec RouterToolSpec, turn *ProjectContextTurn, base *routerToolEnv, build func(*routerToolEnv) RouterToolSpec) RouterToolSpec {
 	props := spec.InputSchema["properties"].(map[string]any)
 	props["task_id"] = map[string]any{"type": "string", "description": "仅检查某张任务卡的工作树时传完整 ID。省略时读项目根。"}
 	props["worktree_id"] = map[string]any{"type": "string", "description": "来自 project_inspect(worktrees) 的活动登记，须同时传 task_id。"}
@@ -62,10 +76,7 @@ func scopeProjectRead(spec RouterToolSpec, turn *ProjectContextTurn, base *route
 			return projectWorktreeTarget(ctx, turn.holder.taskStore(), main, task, id)
 		}
 		scoped := routerToolEnv{projectReadTarget: resolve}
-		for _, t := range append(scoped.projectDialogReadTools(), scoped.projectFindFiles(), scoped.projectSearchCode(), scoped.projectGitInspect()) {
-			if t.Name != spec.Name {
-				continue
-			}
+		if t := build(&scoped); t.Name == spec.Name && t.Handler != nil {
 			args, err := json.Marshal(fields)
 			if err != nil {
 				return "", err
