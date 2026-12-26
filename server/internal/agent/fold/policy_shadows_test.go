@@ -124,7 +124,7 @@ func TestPolicyShadowsKeepCheapVariantsWhenDistributionOverBudget(t *testing.T) 
 		Estimate: Estimate{Est: 110000}, Current: 110000, Window: window.Tokens,
 		PendingNet: 20000, PendingCandidates: 10,
 	}
-	const bodyBytes = 2 << 20
+	const bodyBytes = shadowMaxWorkBytes + 1
 	items := make([]selectionItem, 20)
 	for i := range items {
 		items[i] = selectionItem{start: 20000 + i*10000, width: 10000, net: 9000}
@@ -158,5 +158,28 @@ func TestPolicyShadowCandidateLimitIgnoresSticky(t *testing.T) {
 	got := buildSelectionItemsLimited(candidates, nil, probes, shadowMaxCandidates)
 	if len(got) != 1 || got[0].index != 0 {
 		t.Fatalf("sticky blocks used active shadow budget: %+v", got)
+	}
+}
+
+// Multiple suffixes share the same body geometry. Only the cut point moves.
+func TestShadowDistributionScansBodyOnce(t *testing.T) {
+	body := []byte(strings.Repeat("a", 1<<20))
+	blocks := []Block{{Span: Span{Start: 0, End: 100}, NonText: true}}
+	shape := scanPolicyShadowProfile(len(body), blocks)
+	work := &policyShadowWork{}
+	p := &rebuildProfile{body: body, blocks: blocks, shadowPrefixModel: true, shadowShape: &shape, shadowWork: work}
+	s := &Session{LastContext: 90000, LastCacheRead: 80000, CacheState: CacheHot}
+	for i := 0; i < 40; i++ {
+		cut := 20000 + i*20000
+		cost, prefix, source, ok := estimateRebuildTokensWithProfile(len(body), cut, 9000, s, p)
+		if !ok || source != RebuildSourceNonTextPrefixModelUpper || cost != max(0, 80000-prefix) || prefix < cut*90000/len(body)-20 || prefix > cut*90000/len(body)+20 {
+			t.Fatalf("cut %d cost %d prefix %d source %q budget %s", cut, cost, prefix, source, work.reason)
+		}
+	}
+	if work.bytes != len(body) {
+		t.Fatalf("scanned %d bytes, want %d", work.bytes, len(body))
+	}
+	if _, _, _, ok := estimateRebuildTokensWithProfile(len(body), 20, 9000, s, p); ok {
+		t.Fatal("cached distribution crossed non-text boundary")
 	}
 }

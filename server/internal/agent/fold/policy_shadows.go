@@ -3,7 +3,7 @@ package fold
 const (
 	shadowMaxCandidates   = 128
 	shadowMaxIntervals    = 512
-	shadowMaxWorkBytes    = 32 << 20
+	shadowMaxWorkBytes    = 2 << 20
 	shadowMaxGeometryWork = 4_000_000
 	shadowPressureFloor   = 4096
 )
@@ -99,7 +99,6 @@ func comparePolicyShadows(cfg Config, in PolicyInput, window WindowResolution, b
 		stats.SkippedReason = "no_candidates"
 	case len(items) > shadowMaxCandidates:
 		stats.SkippedReason = "candidate_limit"
-
 	}
 	if stats.SkippedReason != "" {
 		return stats

@@ -25,7 +25,11 @@ func (w *policyShadowWork) charge(bodyBytes, intervals int) bool {
 	return false
 }
 
+// Only the shadow profile shares a shape, scoped to one frozen request.
+// After validating spans, each suffix can reuse the same interval weights.
 type policyShadowProfileShape struct {
+	weighted             []rebuildInterval
+	totalWeight          int
 	hasNonText           bool
 	nonTextEnd           int
 	invalidBeforeNonText bool
