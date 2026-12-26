@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -145,6 +146,11 @@ func (s *AppContext) runProjectContextRouterTurn(ctx context.Context, req kanban
 			}
 		}
 	}
+	if turn.ContextKey == kanban.ProjectMainContextKey {
+		if err := s.checkProjectClaudeSend(turn, req, &input); err != nil {
+			return kanban.RouterAgentResult{}, fmt.Errorf("%w: %v", kanban.ErrRouterReadCapabilityUnverified, err)
+		}
+	}
 	if err := uc.SendMessage(ctx, input); err != nil {
 		return kanban.RouterAgentResult{}, err
 	}
@@ -199,6 +205,19 @@ func (s *AppContext) ensureProjectContextSession(ctx context.Context, rootID str
 // projectContextDirs 给每个项目上下文独立 config/work 目录。目录名用 sha256
 // 摘要，避免项目/上下文任意字符造成路径穿越或跨上下文共用工作目录。
 func (s *AppContext) projectContextDirs(projectID, contextKey string) (configDir, workDir string, err error) {
+	configDir, workDir, err = s.projectContextPaths(projectID, contextKey)
+	if err != nil {
+		return "", "", err
+	}
+	for _, dir := range []string{configDir, workDir} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			return "", "", err
+		}
+	}
+	return configDir, workDir, nil
+}
+
+func (s *AppContext) projectContextPaths(projectID, contextKey string) (configDir, workDir string, err error) {
 	base := strings.TrimSpace(s.AccountDir)
 	if base == "" {
 		base = strings.TrimSpace(s.MetaRoot())
@@ -211,12 +230,6 @@ func (s *AppContext) projectContextDirs(projectID, contextKey string) (configDir
 	dir := filepath.Join(base, "router", "projects", projectToken, "contexts", contextToken)
 	configDir = filepath.Join(dir, "claude")
 	workDir = filepath.Join(dir, "work")
-	if err := os.MkdirAll(configDir, 0o700); err != nil {
-		return "", "", err
-	}
-	if err := os.MkdirAll(workDir, 0o700); err != nil {
-		return "", "", err
-	}
 	return configDir, workDir, nil
 }
 
