@@ -97,14 +97,14 @@ func (h *HTTPHandler) handlePendingAnswer(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var task kanban.Task
-	if ask.ActionKind == projectStartApproval {
+	if isProjectApproval(ask.ActionKind) {
 		if !ownedAction(ask, userID) || ask.TaskID == "" || ask.RootID != rootID {
 			respondError(w, http.StatusNotFound, kanban.ErrPendingAskNotFound)
 			return
 		}
 		taskID = ask.TaskID
 	}
-	if !global || ask.ActionKind == projectStartApproval {
+	if !global || isProjectApproval(ask.ActionKind) {
 		taskStore, err := svc.TaskStoreForRoot(rootID)
 		if err != nil {
 			respondError(w, http.StatusNotFound, err)

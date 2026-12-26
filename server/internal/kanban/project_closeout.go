@@ -1,0 +1,282 @@
+package kanban
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"reflect"
+	"strconv"
+	"strings"
+)
+
+// A model can propose one action. Only the separately claimed approval may apply it.
+type projectCloseoutArgs struct {
+	NodeRunID   string                `json:"node_run_id,omitempty"`
+	Instruction string                `json:"instruction,omitempty"`
+	ActionSeq   *int                  `json:"action_seq"`
+	TaskID      string                `json:"task_id"`
+	RunID       string                `json:"run_id"`
+	Items       []AcceptanceItemInput `json:"items,omitempty"`
+	Summary     string                `json:"summary,omitempty"`
+}
+
+func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContextTurn, store *TaskStore, pilot *ProjectDialogActionPilot) error {
+	for _, kind := range []string{"record_acceptance", "complete_task", "archive_task", "request_repair"} {
+		name := "project_" + kind
+		for _, existing := range in.Tools {
+			if existing.Name == name {
+				return fmt.Errorf("project closeout: duplicate tool %s", name)
+			}
+		}
+		properties := map[string]any{
+			"action_seq": map[string]any{"type": "integer", "minimum": 0},
+			"task_id":    map[string]any{"type": "string"},
+			"run_id":     map[string]any{"type": "string", "description": "任务当前 Run 的精确 ID"},
+		}
+		required := []string{"action_seq", "task_id", "run_id"}
+		if kind == "record_acceptance" {
+			properties["items"] = map[string]any{"type": "array", "items": objectSchema(map[string]any{
+				"node_id": map[string]any{"type": "string"}, "text": map[string]any{"type": "string"},
+				"evidence_class": map[string]any{"type": "string", "enum": []string{"artifact"}},
+				"evidence_ref":   map[string]any{"type": "string"},
+			}, []string{"text", "evidence_class"})}
+			required = append(required, "items")
+		}
+		if kind == "request_repair" {
+			properties["node_run_id"] = map[string]any{"type": "string", "description": "本次 Run 的节点执行行 ID，非图节点名"}
+			properties["instruction"] = map[string]any{"type": "string", "description": "具体返修要求和验证方法"}
+			required = append(required, "node_run_id", "instruction")
+		}
+		if kind == "complete_task" {
+			properties["summary"] = map[string]any{"type": "string"}
+			required = append(required, "summary")
+		}
+		in.Tools = append(in.Tools, RouterToolSpec{Name: name, Description: "申请对已移交的指定任务和当前 Run 执行" + kind + "；验收与完成必须有可核验的证据，归档只允许终态。只创建审批卡，获批执行后再处理下一步。", Object: RouterToolTask, Action: kind, Class: RouterToolWrite, Mutability: RouterToolMutable, InputSchema: objectSchema(properties, required), Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
+			return executeProjectCloseout(ctx, turn, store, pilot, kind, raw)
+		}})
+	}
+	return nil
+}
+
+func executeProjectCloseout(ctx context.Context, turn *ProjectContextTurn, store *TaskStore, pilot *ProjectDialogActionPilot, kind string, raw json.RawMessage) (string, error) {
+	bound, ok := ProjectContextTurnFromContext(ctx)
+	if !ok || bound != turn || turn == nil {
+		return "", errors.New("project closeout: tool invoked outside bound turn")
+	}
+	var args projectCloseoutArgs
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&args); err != nil {
+		return "", err
+	}
+	if dec.Decode(new(any)) != io.EOF || args.ActionSeq == nil || *args.ActionSeq < 0 || strings.TrimSpace(args.TaskID) == "" || strings.TrimSpace(args.RunID) == "" {
+		return "", errors.New("project closeout: action_seq, task_id and run_id required")
+	}
+	turn.actionMu.Lock()
+	defer turn.actionMu.Unlock()
+	if err := turn.ValidateToolCall(ctx, "project_"+kind); err != nil {
+		return "", err
+	}
+	if err := verifyProjectTurnBinding(ctx, store, turn); err != nil {
+		return "", err
+	}
+	svc := turn.holder.service
+	state, err := validateProjectDialogActionTarget(ctx, store, svc, pilot, projectDialogMainBinding(turn), args.TaskID)
+	if err != nil {
+		return "", err
+	}
+	if err := verifyStoredProjectBinding(ctx, store, turn.Ref, turn.OwnerID, args.TaskID); err != nil {
+		return "", err
+	}
+	if !turn.HasPilotApprovalChannel() {
+		return "", ErrProjectActionNotAuthorized
+	}
+	if err := normalizeProjectCloseout(kind, &args); err != nil {
+		return "", err
+	}
+	seq := *args.ActionSeq
+	id := turn.TurnID + ":closeout:" + strconv.Itoa(seq)
+	proposal := projectCloseoutProposal{
+		Ref: turn.Ref, Owner: turn.OwnerID, Kind: kind, Args: args,
+		Generation: state.Generation, Version: turn.AuthorizationVersion(), Decision: id,
+	}
+	if reply, found, err := priorCloseoutReceipt(ctx, store, proposal, pilot.ActorID); err != nil || found {
+		return reply, err
+	}
+	_, _, stamp, err := checkProjectCloseout(ctx, svc, store, turn.RootID, kind, args)
+	if err != nil {
+		return "", err
+	}
+	proposal.Stamp = stamp
+	data, err := json.Marshal(proposal)
+	if err != nil {
+		return "", err
+	}
+	action := proposal.actionID()
+	revoked, err := projectActionRevoked(ctx, store, turn.Ref, action)
+	if err != nil {
+		return "", err
+	}
+	if revoked {
+		return "", ErrProjectActionStopped
+	}
+	snap := projectActionSnapshot{id, proposal.Version, string(data)}
+	intent, err := recordProjectActionAuthorizationIntent(ctx, store, turn, action, projectActionIntentContext{
+		Scope: kind, Snapshot: snap, Pilot: pilot, TaskID: args.TaskID, GraphDigest: projectPayloadHash(snap.Payload),
+		ActionSeq: seq, CutoverGeneration: state.Generation,
+	})
+	if err != nil {
+		return "", err
+	}
+	err = svc.requestProjectActionApproval(ctx, store, intent, snap)
+	var ask *projectApprovalRequested
+	if !errors.As(err, &ask) {
+		if err == nil {
+			err = ErrProjectActionNotAuthorized
+		}
+		return "", err
+	}
+	return closeoutResponse(ask, "approval_requested", false)
+}
+
+func closeoutResponse(ask *projectApprovalRequested, state string, processed bool) (string, error) {
+	reply, err := json.Marshal(struct {
+		*projectApprovalRequested
+		State     string `json:"state"`
+		Started   bool   `json:"started"`
+		Processed bool   `json:"processed"`
+	}{ask, state, false, processed})
+	return string(reply), err
+}
+
+func normalizeProjectCloseout(kind string, a *projectCloseoutArgs) error {
+	if a.ActionSeq == nil || *a.ActionSeq < 0 || strings.TrimSpace(a.TaskID) == "" || strings.TrimSpace(a.RunID) == "" || !isCloseoutScope(kind) {
+		return ErrProjectActionSubmitInvalid
+	}
+	if kind != "record_acceptance" && a.Items != nil || kind != "complete_task" && a.Summary != "" || kind != "request_repair" && (a.Instruction != "" || a.NodeRunID != "") {
+		return ErrProjectActionSubmitInvalid
+	}
+	switch kind {
+	case "record_acceptance":
+		normalized, err := normalizeAcceptanceItems(a.Items)
+		if err != nil {
+			return err
+		}
+		a.Items = normalized
+	case "complete_task":
+		if strings.TrimSpace(a.Summary) == "" {
+			return errors.New("project closeout: summary required")
+		}
+	case "request_repair":
+		if strings.TrimSpace(a.Instruction) == "" || strings.TrimSpace(a.NodeRunID) == "" {
+			return ErrProjectActionSubmitInvalid
+		}
+	}
+	return nil
+}
+
+// Recheck the Run and evidence both before asking and after approval. Bind
+// completion to the reviewed acceptance list, and repair to the exact attempt.
+func checkProjectCloseout(ctx context.Context, svc *Service, store *TaskStore, root, kind string, a projectCloseoutArgs) (Task, *Runflow, string, error) {
+	fail := func(err error) (Task, *Runflow, string, error) { return Task{}, nil, "", err }
+	task, err := store.GetTask(ctx, a.TaskID)
+	if err != nil {
+		return fail(err)
+	}
+	if task.RootID != root || task.ArchivedAt != "" {
+		return fail(ErrProjectCutoverTargetMismatch)
+	}
+	run, current, err := svc.runflowForTask(ctx, store, task.ID)
+	if err != nil {
+		return fail(err)
+	}
+	if !current || run == nil || run.ID != a.RunID || run.TaskID != task.ID {
+		return fail(errors.New("project closeout: run is not current for task"))
+	}
+	if kind == "archive_task" {
+		if !isTerminalStatus(task.Status) {
+			return fail(ErrTaskNotArchivable)
+		}
+		return task, run, string(task.Status), nil
+	}
+	if isTerminalStatus(task.Status) {
+		return fail(ErrProjectActionSubmitRevoked)
+	}
+	stamp := fmt.Sprintf("%d", run.Revision)
+	if kind == "request_repair" {
+		row, err := svc.preflightProjectRepair(ctx, root, task.ID, run.ID, a.NodeRunID, a.Instruction)
+		if err != nil {
+			return fail(err)
+		}
+		return task, run, fmt.Sprintf("%s:%d:%s", stamp, row.ExecutionGen, row.Status), nil
+	}
+	items := a.Items
+	if kind == "complete_task" {
+		saved, err := store.ListAcceptanceItems(ctx, task.ID, run.ID)
+		if err != nil {
+			return fail(err)
+		}
+		if len(saved) == 0 {
+			return fail(errors.New("project closeout: acceptance evidence required"))
+		}
+		for _, v := range saved {
+			items = append(items, AcceptanceItemInput{NodeID: v.NodeID, Text: v.Text, EvidenceClass: v.EvidenceClass, EvidenceRef: v.EvidenceRef})
+		}
+		b, err := json.Marshal(items)
+		if err != nil {
+			return fail(err)
+		}
+		stamp += ":" + projectPayloadHash(string(b))
+	}
+	if err := validateProjectAcceptanceEvidence(ctx, svc, store, task, run, items); err != nil {
+		return fail(err)
+	}
+	if kind == "complete_task" {
+		report, err := svc.EvaluateCompletion(ctx, store, task, run)
+		if err != nil {
+			return fail(err)
+		}
+		if !report.Passed {
+			return fail(errors.New("project closeout: evidence gate not passed"))
+		}
+	}
+	return task, run, stamp, nil
+}
+
+// Read an exact replay before the completion guard encounters its own card.
+// Never present an expired/rejected approval as a newly issued request.
+func priorCloseoutReceipt(ctx context.Context, store *TaskStore, p projectCloseoutProposal, user string) (string, bool, error) {
+	id := p.actionID()
+	a, err := NewPendingAskStore(store.db).GetPendingAskByDecisionID(ctx, ProjectActionIntentRequestID(id))
+	if errors.Is(err, ErrPendingAskNotFound) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	snap, err := loadProjectActionSnapshot(ctx, store, a.DecisionID)
+	if err != nil {
+		return "", true, err
+	}
+	var saved projectCloseoutProposal
+	if err := json.Unmarshal([]byte(snap.Payload), &saved); err != nil {
+		return "", true, err
+	}
+	p.Stamp = saved.Stamp
+	if !reflect.DeepEqual(saved, p) || a.ActionKind != "project."+p.Kind || a.UserID != user || a.TaskID != p.Args.TaskID ||
+		a.RootID != p.Ref.RootID || a.ActionPayload["action_id"] != id || a.ActionPrecondition["snapshot_hash"] != projectPayloadHash(snap.Payload) {
+		return "", true, ErrProjectActionSubmitConflict
+	}
+	state := string(a.Status)
+	switch a.Status {
+	case PendingAskStatusPending:
+		state = "approval_requested"
+	case PendingAskStatusExecuted:
+		state = "processed"
+	}
+	reply, err := closeoutResponse(&projectApprovalRequested{ApprovalID: a.ID, ActionID: id, TaskID: a.TaskID}, state, a.Status == PendingAskStatusExecuted)
+	return reply, true, err
+}

@@ -212,7 +212,7 @@ func (s *AppContext) checkProjectSend(turn *kanban.ProjectContextTurn, req kanba
 			return err
 		}
 		for _, tool := range req.Tools {
-			if tool.Class != kanban.RouterToolRead && !(tool.Name == "router_start_runflow" && tool.Class == kanban.RouterToolWrite && turn.HasPilotApprovalChannel()) {
+			if tool.Class != kanban.RouterToolRead && !(projectWriteTool(tool.Name) && tool.Class == kanban.RouterToolWrite && turn.HasPilotApprovalChannel()) {
 				return errors.New("codex project read turn cannot include write tools")
 			}
 		}
@@ -259,7 +259,7 @@ func checkProjectTools(specs []kanban.RouterToolSpec, tools []types.ToolSpec) er
 		class := kanban.RouterToolRead
 		switch t.Name {
 		case "router_read_file", "router_read_log", "router_read_git_diff":
-		case "router_start_runflow":
+		case "router_start_runflow", "project_record_acceptance", "project_complete_task", "project_archive_task", "project_request_repair":
 			class = kanban.RouterToolWrite
 		default:
 			return fmt.Errorf("tool %q outside project whitelist", t.Name)
@@ -269,4 +269,13 @@ func checkProjectTools(specs []kanban.RouterToolSpec, tools []types.ToolSpec) er
 		}
 	}
 	return nil
+}
+
+func projectWriteTool(name string) bool {
+	switch name {
+	case "router_start_runflow", "project_record_acceptance", "project_complete_task", "project_archive_task", "project_request_repair":
+		return true
+	default:
+		return false
+	}
 }

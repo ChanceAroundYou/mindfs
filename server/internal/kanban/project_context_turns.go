@@ -216,6 +216,11 @@ func (rs *RouterService) RunProjectContextTurn(ctx context.Context, in ProjectCo
 	if err := prepareTurnAction(&in, turn, config.Agent); err != nil {
 		return ProjectContextRunResult{}, err
 	}
+	if turn.HasPilotApprovalChannel() && in.dialog != nil {
+		if hint := projectCloseoutHint(ctx, rs.taskStore(), turn.dialogPilot.TaskID); hint != "" {
+			in.Prompt += "\n" + hint + "\n验收、返修、完成和归档逐项申请。approval_requested 只代表申请已登记。等原卡执行后再提议下一步，返修使用当前 Run 的 node_run_id。"
+		}
+	}
 	turnCtx, cancel := rs.projectRunContext(WithProjectContextTurn(ctx, turn), in.Timeout)
 	defer cancel()
 	turn.mu.Lock()

@@ -73,6 +73,9 @@ func attachProjectActionTool(in *ProjectContextRunInput, turn *ProjectContextTur
 		},
 	}
 	in.Tools = append(in.Tools, spec)
+	if in.ProjectAction.Pilot != nil {
+		return attachProjectCloseoutTools(in, turn, store, in.ProjectAction.Pilot)
+	}
 	return nil
 }
 

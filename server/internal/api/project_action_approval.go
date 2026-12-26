@@ -13,6 +13,18 @@ import (
 
 const projectStartApproval = "project.start_workflow"
 
+// projectApprovalScope enumerates the only project actions handled here.
+func projectApprovalScope(kind string) (string, bool) {
+	switch kind {
+	case projectStartApproval:
+		return "start_workflow", true
+	case "project.record_acceptance", "project.complete_task", "project.archive_task", "project.request_repair":
+		return strings.TrimPrefix(kind, "project."), true
+	default:
+		return "", false
+	}
+}
+
 var (
 	errProjectResumeUnavailable = errors.New("项目动作恢复服务未装配")
 	errProjectApprovalMismatch  = errors.New("项目审批与原请求不一致")
@@ -45,7 +57,7 @@ func (h *HTTPHandler) resumeProjectApproval(ctx context.Context, original, a kan
 		return nil, errProjectResumeUnavailable
 	}
 	if !ownedAction(a, user) || a.Status != kanban.PendingAskStatusExecuting || a.ExecutionClaimToken == "" ||
-		a.DecidedBy != kanban.PendingAskActorUser || a.DecidedUserID != user || a.ActionKind != projectStartApproval ||
+		a.DecidedBy != kanban.PendingAskActorUser || a.DecidedUserID != user || !isProjectApproval(a.ActionKind) ||
 		a.ID != original.ID || a.UserID != original.UserID || a.RootID != original.RootID || a.TaskID != original.TaskID ||
 		a.ActionKind != original.ActionKind || a.DecisionID != original.DecisionID || !validProjectCard(a, nodeID) ||
 		!sameProjectBindings(a, original) {
@@ -67,8 +79,13 @@ func (h *HTTPHandler) resumeProjectApproval(ctx context.Context, original, a kan
 	if err != nil {
 		return nil, err
 	}
-	if result.ActionID != intent.ActionID || !result.Started || strings.TrimSpace(result.RunID) == "" ||
-		(result.State != kanban.ProjectActionSubmitStarted && result.State != kanban.ProjectActionSubmitProcessed) {
+	validResult := result.ActionID == intent.ActionID && strings.TrimSpace(result.RunID) != ""
+	if a.ActionKind == projectStartApproval {
+		validResult = validResult && result.Started && (result.State == kanban.ProjectActionSubmitStarted || result.State == kanban.ProjectActionSubmitProcessed)
+	} else {
+		validResult = validResult && result.State == kanban.ProjectActionSubmitProcessed && result.Processed && !result.Started
+	}
+	if !validResult {
 		return nil, kanban.ErrProjectActionSubmitUnknown
 	}
 	return map[string]any{"action_id": result.ActionID, "run_id": result.RunID, "state": string(result.State), "started": result.Started, "processed": result.Processed}, nil
@@ -89,10 +106,16 @@ func validProjectCard(a kanban.PendingAsk, node string) bool {
 
 func matchesProjectIntent(a kanban.PendingAsk, i kanban.ProjectActionIntent, node string) bool {
 	pre := a.ActionPrecondition
-	return i.Scope == "start_workflow" && i.ActorID == a.UserID && i.TaskID == a.TaskID && i.RootID == a.RootID && i.NodeID == node &&
+	scope, ok := projectApprovalScope(a.ActionKind)
+	return ok && i.Scope == scope && i.ActorID == a.UserID && i.TaskID == a.TaskID && i.RootID == a.RootID && i.NodeID == node &&
 		i.RequestID == a.DecisionID && a.ActionPayload["action_id"] == i.ActionID &&
 		i.PayloadHash != "" && pre["intent_hash"] == i.PayloadHash && i.GraphDigest != "" && pre["graph_digest"] == i.GraphDigest &&
 		i.CutoverGeneration > 0 && pre["cutover_generation"] == strconv.FormatInt(i.CutoverGeneration, 10)
+}
+
+func isProjectApproval(kind string) bool {
+	_, ok := projectApprovalScope(kind)
+	return ok
 }
 
 // 只比较字符串绑定；非标量不能作为审批凭据。

@@ -1,0 +1,252 @@
+package kanban
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"mindfs/server/internal/controlsync/projectref"
+)
+
+// Only the local snapshot contains the request body. An approval binds its
+// digest and scope, never a second model invocation or a fresh workflow.
+type projectCloseoutProposal struct {
+	Ref        projectref.ProjectRef
+	Owner      string
+	Kind       string
+	Args       projectCloseoutArgs
+	Stamp      string
+	Generation int64
+	Version    int64
+	Decision   string
+}
+
+func (p projectCloseoutProposal) actionID() string {
+	return DeriveProjectActionSubmitID(ProjectActionSubmitRequest{
+		RootID: p.Ref.RootID, ProjectID: p.Ref.ProjectID, ContextKey: ProjectTaskContextKey(p.Args.TaskID),
+		DecisionID: p.Decision, ActionSeq: *p.Args.ActionSeq,
+	})
+}
+func isCloseoutScope(scope string) bool {
+	switch scope {
+	case "record_acceptance", "complete_task", "archive_task", "request_repair":
+		return true
+	}
+	return false
+}
+func isProjectCloseoutAction(action string) bool {
+	scope, ok := strings.CutPrefix(action, "project.")
+	return ok && isCloseoutScope(scope)
+}
+
+func (snap projectActionSnapshot) closeoutApproval(i ProjectActionIntent) TaskApprovalRequest {
+	var p projectCloseoutProposal
+	if err := json.Unmarshal([]byte(snap.Payload), &p); err != nil {
+		return TaskApprovalRequest{}
+	}
+	title, detail := "", ""
+	switch p.Kind {
+	case "record_acceptance":
+		title = "登记验收产物"
+		for _, item := range p.Args.Items {
+			detail += fmt.Sprintf("\n%s %s %s", item.NodeID, item.Text, item.EvidenceRef)
+		}
+	case "complete_task":
+		title = "完成任务"
+		detail = p.Args.Summary
+	case "archive_task":
+		title = "归档已结束的任务"
+	case "request_repair":
+		title = "在原 Run 返修"
+		detail = p.Args.NodeRunID + " " + p.Args.Instruction
+	}
+	req := snap.baseApproval(i)
+	req.ActionKind = "project." + p.Kind
+	req.Summary = "批准" + title + " · " + i.TaskID
+	req.Reason = strings.TrimSpace(p.Args.RunID + " " + detail)
+	return req
+}
+
+func (r *projectActionResume) readCloseout(ctx context.Context) (projectCloseoutProposal, error) {
+	var p projectCloseoutProposal
+	a, err := r.readApproval(ctx)
+	if err != nil {
+		return p, err
+	}
+	r.ask = a
+	snap, err := loadProjectActionSnapshot(ctx, r.store, a.DecisionID)
+	if err != nil {
+		return p, err
+	}
+	if err := json.Unmarshal([]byte(snap.Payload), &p); err != nil {
+		return p, err
+	}
+	if err := normalizeProjectCloseout(p.Kind, &p.Args); err != nil {
+		return p, err
+	}
+	if p.Decision == "" || p.Owner == "" || p.Decision != snap.DecisionID || p.Version != snap.ExpectedVersion ||
+		p.Ref.RootID != a.RootID || p.Args.TaskID != a.TaskID || "project."+p.Kind != a.ActionKind ||
+		a.DecisionID != ProjectActionIntentRequestID(p.actionID()) {
+		return p, ErrPendingAskDecisionConflict
+	}
+	i, found, err := NewProjectOwnership(r.store, p.Ref.NodeID, nil).ProjectActionIntent(ctx, a.DecisionID)
+	if err != nil {
+		return p, err
+	}
+	if !found || i.ActorID != a.UserID || i.RequestID != a.DecisionID || i.ActionID != p.actionID() ||
+		i.TaskID != a.TaskID || i.ActionSeq != *p.Args.ActionSeq || i.Scope != p.Kind ||
+		i.CutoverGeneration != p.Generation || i.GraphDigest != projectPayloadHash(snap.Payload) ||
+		i.RootID != p.Ref.RootID || i.NodeID != p.Ref.NodeID || i.RootInstance != p.Ref.RootInstance ||
+		i.ProjectID != p.Ref.ProjectID || i.Revision != p.Ref.Revision {
+		return p, fmt.Errorf("%w: approval intent mismatch", ErrProjectActionSubmitConflict)
+	}
+	original := pendingAskCreateFromTaskApproval(snap.approval(i), a.ID, a.UserID, time.Now(), nil, 0)
+	if _, err := pendingAskDecisionReplay(a, original); err != nil {
+		return p, err
+	}
+	r.snap = snap
+	r.intent = i
+	return p, nil
+}
+
+type projectCompletionClaimKey struct{}
+type projectCompletionClaim struct{ id, token string }
+
+func (r *projectActionResume) resumeCloseout(ctx context.Context) (ProjectActionSubmitResult, error) {
+	var zero ProjectActionSubmitResult
+	p, err := r.readCloseout(ctx)
+	if err != nil {
+		return zero, err
+	}
+	a := p.Args
+	result := ProjectActionSubmitResult{ActionID: p.actionID(), RunID: a.RunID, Recorded: true, Processed: true, State: ProjectActionSubmitProcessed}
+	// Inspect the existing effect before checking a live pilot. Archiving
+	// releases it, and repair changes the generation of the targeted row.
+	tx, err := r.store.db.BeginTx(ctx, nil)
+	if err != nil {
+		return zero, err
+	}
+	prior, found, err := loadCutoverClaimTx(ctx, tx, r.ask.RootID, a.TaskID, result.ActionID)
+	tx.Rollback()
+	if err != nil {
+		return zero, err
+	}
+	if found {
+		if prior.State != ProjectCutoverClaimResolved || prior.RunID != a.RunID ||
+			prior.Side != ProjectCutoverSideProject || prior.Generation != p.Generation ||
+			prior.EvidenceJSON != r.snap.Payload {
+			return zero, ErrProjectActionSubmitUnknown
+		}
+		return result, nil
+	}
+	if r.ask.Status != PendingAskStatusExecuting {
+		return zero, ErrProjectActionSubmitUnknown
+	}
+	state, err := r.checkCloseoutTarget(ctx, p)
+	if err != nil {
+		return zero, err
+	}
+	if p.Kind == "complete_task" {
+		ctx = context.WithValue(ctx, projectCompletionClaimKey{}, projectCompletionClaim{r.ask.ID, r.ask.ExecutionClaimToken})
+	}
+	task, run, stamp, err := checkProjectCloseout(ctx, r.svc, r.store, p.Ref.RootID, p.Kind, a)
+	if err != nil {
+		return zero, err
+	}
+	if stamp != p.Stamp {
+		return zero, fmt.Errorf("%w: changed run evidence or attempt", ErrProjectActionSubmitConflict)
+	}
+	own := NewProjectOwnership(r.store, p.Ref.NodeID, nil)
+	dec, err := own.WriteProjectDecision(ctx, p.Ref, ProjectDecisionWrite{DecisionID: p.Decision, RequestID: p.Decision + ":decision",
+		ExpectedVersion: p.Version, Kind: "project_" + p.Kind, PayloadJSON: r.snap.Payload})
+	if err != nil {
+		return zero, err
+	}
+	current, err := own.ProjectDecisionVersion(ctx, p.Ref.ProjectID)
+	if err != nil {
+		return zero, err
+	}
+	if current != dec.Version || dec.Version != p.Version+1 {
+		return zero, ErrProjectDecisionVersionConflict
+	}
+	if err := own.RecordAuthorizedAction(ctx, p.Ref, ProjectAuthorizedAction{ActionID: result.ActionID, Scope: p.Kind}); err != nil {
+		return zero, err
+	}
+	authorized, err := projectActionAuthorized(ctx, r.store, p.Ref, result.ActionID, p.Kind)
+	if err != nil {
+		return zero, err
+	}
+	if !authorized {
+		return zero, ErrProjectActionNotAuthorized
+	}
+	claim, effect, err := claimCutoverExecution(ctx, r.store, state, ProjectCutoverSideProject, p.Decision, *a.ActionSeq)
+	if err != nil {
+		return zero, err
+	}
+	if effect != result.ActionID {
+		return zero, fmt.Errorf("%w: effect binding mismatch", ErrProjectActionSubmitConflict)
+	}
+	if claim.Replayed {
+		if claim.State != ProjectCutoverClaimResolved || claim.RunID != run.ID || claim.EvidenceJSON != r.snap.Payload {
+			return zero, ErrProjectActionSubmitUnknown
+		}
+		return result, nil
+	}
+	switch p.Kind {
+	case "record_acceptance":
+		_, err = r.store.ReplaceAcceptanceItems(ctx, task.ID, run.ID, a.Items)
+	case "request_repair":
+		_, err = r.svc.requestProjectRepair(ctx, task.RootID, task.ID, run.ID, a.NodeRunID, a.Instruction)
+	case "complete_task":
+		err = r.svc.applyCompleteTask(ctx, r.store, task, RouterDecision{ID: p.Decision, RootID: task.RootID, TaskID: task.ID}, RouterAction{Kind: RouterActionComplete, RunID: run.ID, Summary: a.Summary})
+		if err == nil {
+			var latest Task
+			latest, err = r.store.GetTask(ctx, task.ID)
+			if err == nil && latest.Status != StatusSuccess {
+				err = errors.New("completion blocked during execution")
+			}
+		}
+	case "archive_task":
+		_, err = r.svc.ArchiveTask(ctx, ArchiveTaskInput{RootID: task.RootID, TaskID: task.ID, Archived: true})
+	}
+	if err != nil {
+		return zero, errors.Join(ErrProjectActionSubmitUnknown, settleCutoverUnknownWithError(ctx, r.store, state, effect, ProjectCutoverSideProject, err))
+	}
+	if err := settleCutoverExecution(ctx, r.store, state, effect, ProjectCutoverSideProject, ProjectCutoverOutcomeResolved, r.snap.Payload, run.ID); err != nil {
+		return zero, errors.Join(ErrProjectActionSubmitUnknown, err)
+	}
+	return result, nil
+}
+
+func (r *projectActionResume) checkCloseoutTarget(ctx context.Context, p projectCloseoutProposal) (ProjectCutoverState, error) {
+	var zero ProjectCutoverState
+	pilot := r.svc.projectDialogActionPilot(r.ask.RootID)
+	if pilot == nil || pilot.ActorID != r.ask.UserID || pilot.CutoverGeneration != p.Generation {
+		return zero, ErrProjectActionNotAuthorized
+	}
+	state, err := r.store.ProjectCutover().ResolveTask(ctx, p.Ref.RootID, p.Args.TaskID)
+	if err != nil {
+		return zero, err
+	}
+	main, err := r.store.ProjectCutover().ResolveMain(ctx, state.Binding)
+	if err != nil {
+		return zero, err
+	}
+	if main.Ref != p.Ref || main.OwnerID != p.Owner {
+		return zero, ErrProjectCutoverTargetMismatch
+	}
+	if err := verifyStoredProjectBinding(ctx, r.store, p.Ref, p.Owner, p.Args.TaskID); err != nil {
+		return zero, err
+	}
+	revoked, err := projectActionRevoked(ctx, r.store, p.Ref, p.actionID())
+	if err != nil {
+		return zero, err
+	}
+	if revoked {
+		return zero, ErrProjectActionSubmitRevoked
+	}
+	return validateProjectDialogActionTarget(ctx, r.store, r.svc, pilot, main, p.Args.TaskID)
+}

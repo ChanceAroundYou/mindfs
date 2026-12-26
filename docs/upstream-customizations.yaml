@@ -25594,6 +25594,17 @@ groups:
       # 与生产 Runflow 执行适配器；记录后立即提交，未知回执只查证重放不重启动。
       - server/internal/kanban/project_action_decision.go
       - server/internal/kanban/project_action_turn.go
+      # 项目主对话的验收、完成与终态归档，绑定当前 Run 并经切换认领和完成证据门。
+      - server/internal/kanban/project_closeout.go
+      - server/internal/kanban/project_closeout_test.go
+      - server/internal/kanban/project_closeout_context.go
+      - server/internal/kanban/project_closeout_context_test.go
+      - server/internal/kanban/project_closeout_evidence.go
+      - server/internal/kanban/project_closeout_evidence_test.go
+      - server/internal/kanban/project_closeout_resume.go
+      - server/internal/kanban/project_repair.go
+      - server/internal/kanban/project_repair_test.go
+      - server/internal/api/project_closeout_integration_test.go
       - server/internal/kanban/project_action_executor.go
       # G-WTQ：Project Router 12 项目主对话显式单任务试点动作工具——仅对显式试点、
       # 有效授权与唯一绑定（ResolveTask/ResolveMain 复核代次与任务）提供真实工具，
@@ -26562,6 +26573,18 @@ groups:
       - 'server/internal/api/usecase/handoff_round_trip_test.go:func TestLCHandoffRoundTrip('
       - 'server/internal/api/usecase/handoff_round_trip_test.go:func TestLCCodexRouterPromptBoundaries('
       # G-WTQ：Project Router 9 单动作工具入口、权威决策与生产执行适配器锚点。
+      - 'server/internal/api/project_context_capability_test.go:func TestProjectCloseoutToolWhitelist('
+      - 'server/internal/kanban/project_closeout.go:func executeProjectCloseout('
+      - 'server/internal/kanban/project_closeout_test.go:func TestLCProjectCloseout('
+      - 'server/internal/kanban/project_closeout_test.go:func TestLCProjectCloseoutOtherCardBlocksCompletion('
+      - 'server/internal/kanban/project_closeout_resume.go:func (r *projectActionResume) resumeCloseout('
+      - 'server/internal/kanban/project_closeout_evidence.go:func validateProjectAcceptanceEvidence('
+      - 'server/internal/kanban/project_closeout_evidence_test.go:func TestProjectCloseoutEvidence('
+      - 'server/internal/kanban/project_closeout_context.go:func projectCloseoutHint('
+      - 'server/internal/kanban/project_closeout_context_test.go:func TestProjectCloseoutHint('
+      - 'server/internal/kanban/project_repair.go:func guardProjectRepairTx('
+      - 'server/internal/kanban/project_repair_test.go:func TestProjectRepairTransactionRejectsStalePreflight('
+      - 'server/internal/api/project_closeout_integration_test.go:func TestProjectCloseoutHTTPOriginalApprovals('
       - 'server/internal/kanban/project_action_turn.go:func executeProjectActionTool('
       - 'server/internal/kanban/project_action_turn.go:func prepareProjectActionLocked('
       - 'server/internal/kanban/project_action_turn.go:func newProjectActionSubmitGateWithExecutor('

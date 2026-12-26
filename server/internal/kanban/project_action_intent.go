@@ -37,6 +37,7 @@ type ProjectActionIntent struct {
 // projectActionIntentContext 是服务端从已校验试点、目标、代次与冻结图提取的
 // 请求上下文；没有任何字段来自模型自报的授权信息。
 type projectActionIntentContext struct {
+	Scope             string
 	Snapshot          projectActionSnapshot
 	Pilot             *ProjectDialogActionPilot
 	TaskID            string
@@ -77,11 +78,15 @@ func recordProjectActionAuthorizationIntent(ctx context.Context, store *TaskStor
 		return ProjectActionIntent{}, fmt.Errorf("%w: action intent target does not match explicit pilot",
 			ErrProjectDialogActionPilotInvalid)
 	}
+	scope := in.Scope
+	if scope == "" {
+		scope = projectActionScopeStartWorkflow
+	}
 	seq := in.ActionSeq
 	req := ProjectActionRequest{
 		RequestID:         ProjectActionIntentRequestID(actionID),
 		ActionID:          actionID,
-		Scope:             projectActionScopeStartWorkflow,
+		Scope:             scope,
 		ActorID:           actorID,
 		TaskID:            taskID,
 		CutoverGeneration: in.CutoverGeneration,

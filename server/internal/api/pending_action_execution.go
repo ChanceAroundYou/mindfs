@@ -15,7 +15,7 @@ func (h *HTTPHandler) executePendingAction(ctx context.Context, l pendingExecuti
 	}
 	var result map[string]any
 	var dispatchErr error
-	project := a.ActionKind == projectStartApproval || ask.ActionKind == projectStartApproval
+	project := isProjectApproval(a.ActionKind) || isProjectApproval(ask.ActionKind)
 	if project {
 		result, dispatchErr = h.resumeProjectApproval(ctx, ask, a, user)
 	} else {
