@@ -271,14 +271,18 @@ func TestManualCompactPendingFollowsTheRealTurn(t *testing.T) {
 				tracker:             tracker,
 			}}
 			started := make(chan struct{})
+			// 暂停模拟回合至 pending 核对完成，避免快速回执抢先清除状态。
+			release := make(chan struct{})
+			defer close(release)
 			service.hygieneSend = func(_ context.Context, in SendMessageInput) error {
 				if in.onCompactSeen == nil {
 					t.Fatal("compact turn must install onCompactSeen")
 				}
+				close(started)
+				<-release
 				if tc.sendErr == nil {
 					in.onCompactSeen()
 				}
-				close(started)
 				return tc.sendErr
 			}
 			created, err := manager.Create(context.Background(), session.CreateInput{Type: session.TypeChat, Agent: "claude", Name: "chat"})
@@ -288,14 +292,15 @@ func TestManualCompactPendingFollowsTheRealTurn(t *testing.T) {
 			if err := service.CompactSession(context.Background(), GetSessionContextSavingInput{RootID: root.ID, Key: created.Key}); err != nil {
 				t.Fatalf("CompactSession: %v", err)
 			}
-			if !tracker.Snapshot(root.ID, created.Key, "claude", 200000, 200000).CompactPending {
-				t.Fatal("manual compact was accepted but never shown as pending")
-			}
 			select {
 			case <-started:
 			case <-time.After(5 * time.Second):
 				t.Fatal("compact turn was never sent")
 			}
+			if !tracker.Snapshot(root.ID, created.Key, "claude", 200000, 200000).CompactPending {
+				t.Fatal("manual compact was accepted but never shown as pending")
+			}
+			release <- struct{}{}
 			deadline := time.Now().Add(5 * time.Second)
 			view := tracker.Snapshot(root.ID, created.Key, "claude", 200000, 200000)
 			for view.CompactPending && time.Now().Before(deadline) {
