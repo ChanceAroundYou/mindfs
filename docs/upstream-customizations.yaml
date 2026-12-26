@@ -25835,6 +25835,8 @@ groups:
       # 登记→撤销→回退）、旧请求与错代、错任务、未决阻塞结清后安全重试、唯一试点不
       # 被抢占、重启后记录仍在且受控操作可继续重试。
       - server/internal/kanban/project_pilot_control_test.go
+      - server/internal/kanban/project_pilot_roundtrip_fixture_test.go
+      - server/internal/kanban/project_pilot_roundtrip_test.go
       - server/internal/gitview/worktree_remove_test.go
       - web/tests/worktree-finish.test.mjs
       # G-WTQ：Project Router 2a 项目负责人、多上下文隔离、授权版本、同号重绑后旧回调和迟到清理回归。
@@ -26348,6 +26350,8 @@ groups:
       - 'server/internal/kanban/project_action_intent_test.go:func TestLCProjectActionIntentAfterApproval('
       - 'server/internal/kanban/router_coordinate_cutover_test.go:func TestLCProjectCoordinateCutoverMissingReceipt('
       - 'server/internal/kanban/project_pilot_preflight_test.go:func TestLCProjectPilotPreflight('
+      - 'server/internal/kanban/project_pilot_roundtrip_test.go:func TestLCProjectPilotRoundtrip('
+      - 'server/internal/kanban/project_pilot_roundtrip_fixture_test.go:func TestLCProjectPilotPausedWakeRun('
       # G-WTQ：Project Router 2b 项目主对话派发监督锚点。
       - 'server/app/workspace_build.go:services.Kanban.StartProjectDialogSupervisor(m.ctx)'
       - 'server/app/workspace_build.go:var workspaceBuildTestSeam workspaceBuildSeam'
