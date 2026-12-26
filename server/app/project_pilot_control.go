@@ -134,14 +134,13 @@ func (m *workspaceManager) projectAccess(ctx context.Context, ws *api.AppContext
 		if !src.workspaceOwner(ws) {
 			return unavailable
 		}
-		if src.nodeWorkspaceRead(main.Ref) {
-			if err := src.checkTrustedFacts(ctx, req); err != nil {
-				return err
-			}
-			_, err := m.applyBoundProjectRead(ctx, ws, in)
+		if !src.role.IsController() && !src.nodeWorkspaceRead(main.Ref) {
+			return unavailable
+		}
+		if err := src.checkTrustedFacts(ctx, req); err != nil {
 			return err
 		}
-		_, err := m.ApplyProjectReadMandate(ctx, ws, in)
+		_, err := m.applyBoundProjectRead(ctx, ws, in, src.projects, src.owners)
 		return err
 	}
 

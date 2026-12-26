@@ -62,13 +62,12 @@ func (m *workspaceManager) ApplyProjectReadMandate(ctx context.Context, ws *api.
 		return ProjectReadMandateResult{}, projectReadMandateDenied(
 			"project read mandate entry is controller-only (role %q)", m.Role())
 	}
-	return m.applyBoundProjectRead(ctx, ws, in)
+	return m.applyBoundProjectRead(ctx, ws, in, m.shared.projectMap, m.shared.projectOwnerIndex)
 }
 
-// applyBoundProjectRead is shared by the controller and the primary account's
-// explicit, node-local workspace action. Both must verify the exact binding.
-func (m *workspaceManager) applyBoundProjectRead(ctx context.Context, ws *api.AppContext, in ProjectReadMandateInput) (ProjectReadMandateResult, error) {
-	if m.shared.projectMap == nil || m.shared.projectOwnerIndex == nil {
+// Verify against the same profile that owns the session and its project.
+func (m *workspaceManager) applyBoundProjectRead(ctx context.Context, ws *api.AppContext, in ProjectReadMandateInput, projects *controlsync.ProjectMap, owners *controlsync.ProjectOwnerIndex) (ProjectReadMandateResult, error) {
+	if projects == nil || owners == nil {
 		return ProjectReadMandateResult{}, projectReadMandateDenied("project map or owner index unavailable")
 	}
 	if ctx == nil {
@@ -86,11 +85,11 @@ func (m *workspaceManager) applyBoundProjectRead(ctx context.Context, ws *api.Ap
 		return ProjectReadMandateResult{}, projectReadMandateDenied(
 			"project ref node %q is not local node %q", ref.NodeID, nodeID)
 	}
-	if err := m.shared.projectMap.VerifyRef(ref); err != nil {
+	if err := projects.VerifyRef(ref); err != nil {
 		return ProjectReadMandateResult{}, projectReadMandateDenied(
 			"project ref is not the current active mapping: %v", err)
 	}
-	binding, ok, err := m.shared.projectOwnerIndex.Owner(ref.ProjectID)
+	binding, ok, err := owners.Owner(ref.ProjectID)
 	if err != nil {
 		return ProjectReadMandateResult{}, projectReadMandateDenied("project owner lookup failed: %v", err)
 	}
@@ -135,10 +134,10 @@ func (m *workspaceManager) applyBoundProjectRead(ctx context.Context, ws *api.Ap
 	var mandate controlsync.ProjectMandate
 	switch in.Action {
 	case ProjectReadMandateIssue:
-		mandate, err = controlsync.IssueProjectReadMandate(m.shared.projectOwnerIndex,
-			m.shared.projectMap, ref, actorID, in.ExpectedGeneration, decisionVersion, in.ExpiresAt)
+		mandate, err = controlsync.IssueProjectReadMandate(owners,
+			projects, ref, actorID, in.ExpectedGeneration, decisionVersion, in.ExpiresAt)
 	case ProjectReadMandateRevoke:
-		mandate, err = controlsync.RevokeProjectReadMandate(m.shared.projectOwnerIndex,
+		mandate, err = controlsync.RevokeProjectReadMandate(owners,
 			ref, actorID, in.ExpectedGeneration)
 	}
 	if err != nil {

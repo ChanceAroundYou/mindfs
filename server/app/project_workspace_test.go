@@ -11,6 +11,8 @@ import (
 
 	"mindfs/server/internal/agent"
 	"mindfs/server/internal/agent/types"
+	"mindfs/server/internal/api"
+	"mindfs/server/internal/auth"
 	"mindfs/server/internal/kanban"
 	"mindfs/server/internal/nodeinfo"
 	"mindfs/server/internal/session"
@@ -63,11 +65,26 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 		return out
 	}
 	path := "/api/project-workspace?root_id=" + root.ID
+	origin = "https://dashboard.example"
+	request("GET", path, nil, 200)
+	if err := ws.Prefs.UpdateCORSPreferences("allowlist", []string{"https://dashboard.example"}); err != nil {
+		t.Fatal(err)
+	}
+	request("GET", path, nil, 200)
 	origin = "https://unknown.invalid"
 	request("GET", path, nil, 403)
 	origin = "https://localhost.invalid"
 	request("GET", path, nil, 403)
-	origin = "https://localhost"
+	if err := ws.Prefs.UpdateCORSPreferences("open", nil); err != nil {
+		t.Fatal(err)
+	}
+	origin = "https://dashboard.example"
+	if role.IsWorker() {
+		origin = "http://localhost"
+	}
+	if role.IsEdge() {
+		origin = "capacitor://localhost"
+	}
 	get := func() map[string]any { return request("GET", path, nil, 200) }
 	post := func(action string, v map[string]any, body map[string]any, code int) {
 		t.Helper()
@@ -169,6 +186,7 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 		t.Fatal("wrong pagination boundary")
 	}
 	post("message", get(), map[string]any{"body": "different input", "request_id": "one"}, 409)
+	origin = "https://localhost"
 	create := map[string]any{"name": "example", "input": "review example", "project_default": true, "root_id": root.ID}
 	task := request("POST", "/api/tasks", create, 200)["task"].(map[string]any)
 	pilot := request("GET", fmt.Sprintf("/api/tasks/%s/project-pilot-preflight?root_id=%s", task["id"], root.ID), nil, 200)
@@ -205,4 +223,78 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 		mgr.SetRole("controller")
 	}
 	request("GET", path, nil, 403)
+}
+
+func TestProjectWorkspaceAccountChat(t *testing.T) {
+	for _, role := range []nodeinfo.Role{"controller", "edge", "worker"} {
+		t.Run(string(role), func(t *testing.T) { testAccountChat(t, role) })
+	}
+}
+
+func testAccountChat(t *testing.T, role nodeinfo.Role) {
+	useLCGrantCapabilityProvider(t)
+	f := newLCGrantFixture(t)
+	ctx := prmNewCtx(t)
+	mgr, primary := prmBuildWorkspaceRole(t, ctx, f.shared, role)
+	mgr.SetBaseDir(t.TempDir())
+	if _, err := f.shared.auth.Create("bob", "bob-secret", auth.RoleUser); err != nil {
+		t.Fatal(err)
+	}
+	prev := workspaceBuildTestSeam
+	defer func() { workspaceBuildTestSeam = prev }()
+	workspaceBuildTestSeam = workspaceBuildSeam{routerAgent: func(*api.AppContext) kanban.RouterAgent { return newLCSupervisorAgent() }}
+	other, err := mgr.Workspace("bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if other.ProjectPilotControl == nil || other.ProjectPilotControl.Snapshot != nil {
+		t.Fatal("chat must not grant task takeover controls")
+	}
+	dir := t.TempDir()
+	var primaryProject string
+	for _, ws := range []*api.AppContext{primary, other} {
+		root, err := ws.Dirs.Upsert(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		handler := mgr.NewHTTPHandler(ws, "test").Routes()
+		path := "/api/project-workspace?root_id=" + root.ID
+		call := func(method, body string, want int) api.ProjectWorkspace {
+			t.Helper()
+			req := httptest.NewRequest(method, path, strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code != want {
+				t.Fatalf("%s %s: %d %s", ws.RuntimeUserID(), method, rec.Code, rec.Body.String())
+			}
+			var view api.ProjectWorkspace
+			if want == 200 {
+				if err := json.Unmarshal(rec.Body.Bytes(), &view); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return view
+		}
+		cold := call("GET", "", 200)
+		if cold.Enabled || len(cold.Messages) > 0 {
+			t.Fatal("another profile's project leaked")
+		}
+		call("POST", fmt.Sprintf(`{"action":"message","body":"hello","request_id":"same","token":"%s"}`, cold.Token), 204)
+		deadline := time.Now().Add(12 * time.Second)
+		for {
+			current := call("GET", "", 200)
+			if len(current.Messages) == 1 && current.Messages[0].Answer == "reply:project-main" {
+				if current.ProjectID == "" || current.ProjectID == primaryProject {
+					t.Fatal("shared identity")
+				}
+				primaryProject = current.ProjectID
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("no reply", current.State)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
 }

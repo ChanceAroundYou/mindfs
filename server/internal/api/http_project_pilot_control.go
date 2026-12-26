@@ -15,7 +15,7 @@ import (
 	"mindfs/server/internal/kanban"
 )
 
-// PilotControl is installed only for the target node's primary workspace.
+// Every profile can chat. Only the primary profile receives task control callbacks.
 // The token identifies a snapshot. It never grants permission by itself.
 type PilotControl struct {
 	mu        sync.Mutex

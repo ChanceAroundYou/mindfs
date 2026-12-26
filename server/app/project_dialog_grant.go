@@ -41,6 +41,7 @@ func currentProjectDialogReadCapabilityProvider() kanban.ProjectDialogReadCapabi
 }
 
 type projectDialogReadGrantSource struct {
+	accountID   string
 	projects    *controlsync.ProjectMap
 	owners      *controlsync.ProjectOwnerIndex
 	kanban      *kanban.Service
@@ -59,7 +60,7 @@ func newProjectDialogReadGrantSource(m *workspaceManager, svc *kanban.Service) k
 	}
 	nodeID, _ := m.NodeIdentity()
 	return &projectDialogReadGrantSource{
-		projects: m.shared.projectMap, owners: m.shared.projectOwnerIndex,
+		accountID: m.PrimaryUserID(), projects: m.shared.projectMap, owners: m.shared.projectOwnerIndex,
 		capability: workspaceClaudeCapability{pool: m.shared.pool, service: svc, test: workspaceBuildTestSeam.routerAgent != nil},
 		manager:    m, role: m.Role(), kanban: svc, link: link, localNodeID: strings.TrimSpace(nodeID),
 	}
@@ -272,7 +273,7 @@ func (r *projectDialogReadGrantSource) nodeWorkspaceRead(ref controlsync.Project
 
 func (r *projectDialogReadGrantSource) workspaceOwner(ws *api.AppContext) bool {
 	m := r.manager
-	if m == nil || m.Role() != r.role || ws == nil || ws.Kanban != r.kanban || ws.RuntimeUserID() == "" || ws.RuntimeUserID() != m.PrimaryUserID() || r.owners == nil || r.projects == nil {
+	if m == nil || m.Role() != r.role || ws == nil || ws.Kanban != r.kanban || ws.RuntimeUserID() == "" || ws.RuntimeUserID() != r.accountID || r.owners == nil || r.projects == nil {
 		return false
 	}
 	node, _ := m.NodeIdentity()

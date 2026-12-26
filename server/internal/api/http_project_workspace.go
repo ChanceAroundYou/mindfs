@@ -50,12 +50,13 @@ type workspaceInput struct {
 func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	c := h.AppContext.ProjectPilotControl
-	if !h.projectOriginAllowed(r) {
+	// Use the same origin policy as regular chat. Task controls have their own checks.
+	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" && r.Header.Get("Sec-Fetch-Site") != "same-origin" && !corsOriginAllowed(h.AppContext.GetPreferences(), origin) {
 		respondJSON(w, 403, map[string]string{"code": "project_origin", "error": "project origin not allowed"})
 		return
 	}
 	if c == nil || c.Workspace == nil || lifecycleForwarded(r) {
-		respondJSON(w, 403, map[string]string{"code": "project_account", "error": "primary project account required"})
+		respondJSON(w, 403, map[string]string{"code": "project_account", "error": "project workspace required"})
 		return
 	}
 	q, err := url.ParseQuery(r.URL.RawQuery)
@@ -170,7 +171,7 @@ func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Requ
 // Explicit workflows and deferred starts keep their existing dispatch semantics.
 func (h *HTTPHandler) createWorkspaceTask(w http.ResponseWriter, r *http.Request, in kanban.CreateTaskInput) bool {
 	c := h.AppContext.ProjectPilotControl
-	if c == nil || c.Workspace == nil || lifecycleForwarded(r) || in.StartImmediately != nil && !*in.StartImmediately || in.WorkflowChoice != "" && in.WorkflowChoice != kanban.CommentWorkflowChoiceEmpty || in.WorkflowVersionID != "" || strings.TrimSpace(in.Input) == "" {
+	if c == nil || c.Workspace == nil || c.Snapshot == nil || lifecycleForwarded(r) || in.StartImmediately != nil && !*in.StartImmediately || in.WorkflowChoice != "" && in.WorkflowChoice != kanban.CommentWorkflowChoiceEmpty || in.WorkflowVersionID != "" || strings.TrimSpace(in.Input) == "" {
 		return false
 	}
 	if !h.projectOriginAllowed(r) {

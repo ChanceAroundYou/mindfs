@@ -26061,6 +26061,8 @@ groups:
       - server/internal/kanban/project_cutover_execution_fixture_test.go
       - server/internal/kanban/project_cutover_execution_test.go
     anchors:
+      - 'server/app/project_workspace_test.go:func TestProjectWorkspaceAccountChat('
+      - 'server/internal/api/http_project_workspace.go:!corsOriginAllowed(h.AppContext.GetPreferences(), origin)'
       - 'server/internal/api/project_workspace_status.go:func (h *HTTPHandler) projectOriginAllowed('
       - 'server/internal/api/project_workspace_status.go:func (s *AppContext) projectSessionStatus('
       - 'web/src/components/task/ProjectWorkspace.tsx:status: view?.session_status'

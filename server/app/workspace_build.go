@@ -11,6 +11,7 @@ import (
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/config"
+	"mindfs/server/internal/controlsync"
 	"mindfs/server/internal/fs"
 	"mindfs/server/internal/githubimport"
 	"mindfs/server/internal/kanban"
@@ -235,17 +236,34 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 	}
 	// 生产接线：没有显式测试授权覆盖且存在控制端项目存储时，按当前项目归属/
 	// 有效委托动态解析只读授权；缺少可信来源时来源自身拒绝，不自动授予。
-	if m.shared.projectMap != nil && m.shared.projectOwnerIndex != nil {
+	projects, owners := m.shared.projectMap, m.shared.projectOwnerIndex
+	// Profiles have distinct registries and session stores. The same root ID can
+	// refer to unrelated directories, so scope Router bindings the same way.
+	if !primary && projects != nil && owners != nil {
+		dir := filepath.Join(configDir, "project-router")
+		projects, err = controlsync.NewProjectMapAt(dir)
+		if err != nil {
+			return nil, err
+		}
+		owners, err = controlsync.NewProjectOwnerIndexAt(dir)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if projects != nil && owners != nil {
 		services.Kanban.SetProjectOwnerIndexPort(&api.ProjectOwnerIndexAdapter{
-			Map: m.shared.projectMap, Index: m.shared.projectOwnerIndex,
+			Map: projects, Index: owners,
 		})
 	}
 	if (m.shared.projectMap != nil || m.shared.projectOwnerIndex != nil) &&
 		workspaceBuildTestSeam.readGrant == nil {
-		src := newProjectDialogReadGrantSource(m, services.Kanban)
+		src := newProjectDialogReadGrantSource(m, services.Kanban).(*projectDialogReadGrantSource)
+		src.accountID, src.projects, src.owners = userID, projects, owners
 		services.Kanban.SetProjectDialogReadGrantSource(src)
 		if primary {
-			services.ProjectPilotControl = m.pilotControl(services, src.(*projectDialogReadGrantSource))
+			services.ProjectPilotControl = m.pilotControl(services, src)
+		} else if projects != nil && owners != nil {
+			services.ProjectPilotControl = &api.PilotControl{Workspace: m.projectWorkspace(services, src)}
 		}
 	}
 	services.Kanban.SetRouterBroadcaster(api.NewTaskRouterDecisionBroadcaster(services))

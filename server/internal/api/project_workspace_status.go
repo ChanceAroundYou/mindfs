@@ -10,8 +10,7 @@ import (
 	"mindfs/server/internal/session"
 )
 
-// Native WebViews may send cross-site even for the user's own server.
-// Open CORS alone must never grant arbitrary sites project access.
+// Task takeover and task management retain the stricter origin check.
 func (h *HTTPHandler) projectOriginAllowed(r *http.Request) bool {
 	if !strings.EqualFold(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")), "cross-site") {
 		return true
