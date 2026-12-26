@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	claudeagent "github.com/roasbeef/claude-agent-sdk-go"
 
@@ -97,13 +98,17 @@ func (f *fakeCLITransport) Write(_ context.Context, msg claudeagent.Message) err
 	}
 	switch req.Request.Subtype {
 	case "initialize":
-		f.push(claudeagent.SDKControlResponse{
-			Type: "control_response",
-			Response: claudeagent.SDKControlResponseBody{
-				Subtype:   "success",
-				RequestID: req.RequestID,
-				Response:  map[string]interface{}{},
-			},
+		// SDK 在 Write 返回后注册响应通道。模拟独立 CLI 的异步握手，
+		// 不在 Write 栈内抢先回包。interrupt 的竞态顺序保持原样。
+		time.AfterFunc(5*time.Millisecond, func() {
+			f.push(claudeagent.SDKControlResponse{
+				Type: "control_response",
+				Response: claudeagent.SDKControlResponseBody{
+					Subtype:   "success",
+					RequestID: req.RequestID,
+					Response:  map[string]interface{}{},
+				},
+			})
 		})
 	case "interrupt":
 		// 生产竞态顺序：result 先到，ACK 后到。
@@ -171,7 +176,9 @@ func TestCancelArmsBeforeInterruptACKRace(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}
-	stream, err := client.Stream(context.Background())
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	stream, err := client.Stream(ctx)
 	if err != nil {
 		t.Fatalf("stream: %v", err)
 	}

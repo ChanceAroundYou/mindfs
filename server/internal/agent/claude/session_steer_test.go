@@ -22,7 +22,9 @@ func newSteerTestSession(t *testing.T) (*session, *fakeCLITransport) {
 		t.Fatalf("new client: %v", err)
 	}
 	t.Cleanup(func() { _ = cli.Close() })
-	stream, err := cli.Stream(context.Background())
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	t.Cleanup(cancel)
+	stream, err := cli.Stream(ctx)
 	if err != nil {
 		t.Fatalf("stream: %v", err)
 	}
