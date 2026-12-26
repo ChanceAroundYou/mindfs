@@ -64,3 +64,12 @@ func TestControlPlaneDocCoversBothSides(t *testing.T) {
 		}
 	}
 }
+
+func TestReleaseBuildIgnoresArchiveTags(t *testing.T) {
+	for _, path := range []string{"Makefile", "scripts/deploy-win.sh", "scripts/deploy-wsl.sh", "scripts/deploy-fn.sh", "scripts/windows-package-build.sh"} {
+		body := readRepoFile(t, path)
+		if !strings.Contains(body, "git describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*/*'") || strings.Contains(body, "git describe --tags --always") {
+			t.Errorf("%s may ship an archive tag", path)
+		}
+	}
+}

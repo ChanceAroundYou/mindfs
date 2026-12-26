@@ -20,6 +20,9 @@ type installLayout struct {
 }
 
 func (s *Service) installUpdate(ctx context.Context, version string, restart bool) error {
+	if !isInstallableUpgrade(version, s.current) {
+		return errors.New("update target must be newer than a known installed release")
+	}
 	release, err := s.fetchLatestRelease(ctx)
 	if err != nil {
 		return err

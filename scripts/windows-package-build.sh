@@ -35,7 +35,7 @@ die()  { printf '    \033[31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
 command -v python3 >/dev/null 2>&1 || die "需要 python3 生成 manifest（JSON 转义与字段校验交给它，别在 bash 里拼字符串）"
 
 if [[ -z "$VERSION" ]]; then
-  VERSION="$(git describe --tags --always 2>/dev/null || git rev-parse --short HEAD)"
+  VERSION="$(git describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*/*' --always 2>/dev/null || git rev-parse --short HEAD)"
 fi
 [[ -n "$VERSION" ]] || die "版本号推导失败（git describe 无输出），显式传参：bash scripts/windows-package-build.sh <VERSION>"
 

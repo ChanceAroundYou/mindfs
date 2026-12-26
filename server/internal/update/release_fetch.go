@@ -123,7 +123,7 @@ func (s *Service) CheckNow(ctx context.Context) {
 	}
 	latest := normalizeVersion(release.TagName)
 	current := normalizeVersion(s.current)
-	hasUpdate := isNewerVersion(latest, current)
+	hasUpdate := isInstallableUpgrade(latest, current)
 	log.Printf("[update] check.result repo=%s current=%s latest=%s has_update=%t", s.repo, current, latest, hasUpdate)
 	s.updateStatus(func(st *Status) {
 		st.CurrentVersion = s.current
@@ -193,7 +193,7 @@ func (s *Service) InstallLatest(ctx context.Context) (Status, error) {
 	}
 	latest := normalizeVersion(release.TagName)
 	current := normalizeVersion(s.current)
-	hasUpdate := isNewerVersion(latest, current)
+	hasUpdate := isInstallableUpgrade(latest, current)
 	s.updateStatus(func(st *Status) {
 		st.CurrentVersion = s.current
 		st.LatestVersion = latest

@@ -150,7 +150,7 @@ mutate:
 	@bash scripts/mutate.sh
 
 # ── Cross-platform distribution ──────────────────────────────────────────
-VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
+VERSION ?= $(shell git describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*/*' --always --dirty 2>/dev/null || echo "dev")
 # 前端清单里的「能服务这一版前端的后端最低版本」。缺省与构建版本相同：
 # 同一提交编出来的前后端永远配套；要灰度（先发前端、后发后端）时用
 # `make build-web MIN_SERVER_BUILD=v0.5.5-1200` 放宽。

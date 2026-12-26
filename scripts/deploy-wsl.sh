@@ -21,8 +21,7 @@ if [[ "$VERSION" == "--rollback" ]]; then
   exit 0
 fi
 
-[[ -n "$VERSION" ]] || VERSION="$(git describe --tags --always 2>/dev/null || git rev-parse --short HEAD)"
-[[ -n "$VERSION" ]] || VERSION="$(git describe --tags --always 2>/dev/null || git rev-parse --short HEAD)"
+[[ -n "$VERSION" ]] || VERSION="$(git describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*/*' --always 2>/dev/null || git rev-parse --short HEAD)"
 STAGE=".mindfs-deploy"
 
 
