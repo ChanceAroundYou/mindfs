@@ -117,7 +117,9 @@ export function AskUserQuestionCard({
     isCurrent,
   });
   const askPalette = askUserPalette(askState);
-  const choicePalette = askUserPalette("answered");
+  const choicePalette = askState === "waiting"
+    ? { border: "rgba(239, 68, 68, 0.42)", chip: "rgba(239, 68, 68, 0.10)" }
+    : askPalette;
   // 已收口的卡不能再改答案：允许编辑却提交不了，比直接锁住更让人困惑。
   const locked = submitting || submitted || !active;
   const answerSummary = askUserAnswerSummary(questions, answers);
@@ -329,7 +331,7 @@ export function AskUserQuestionCard({
                                 ? toggleMultiAnswer(index, label, optionLabels)
                                 : setAnswer(index, label)
                             }
-                            style={{ marginTop: "2px", accentColor: choicePalette.accent }}
+                            style={{ marginTop: "2px", accentColor: askPalette.accent }}
                           />
                           <span style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
                             <span style={{ fontSize: "13px", color: "var(--text-primary)" }}>{label}</span>
