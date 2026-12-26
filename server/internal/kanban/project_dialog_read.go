@@ -14,7 +14,7 @@ import (
 
 // Project Router P2 项目主对话只读接线（G-WTQ）。
 //
-// 项目主对话不创建 Task，也不使用虚假 task_id；只读能力由可信服务侧注入
+// 项目主对话不预建空 Task，也不使用虚假 task_id。只读能力由可信服务侧注入
 // （SetProjectDialogReadGrant），未注入时默认关闭。注入后，RunProjectDialogTurn
 // 通过 2a 的项目上下文回合把 2c 固定只读工具交给当轮 Agent。
 
@@ -158,11 +158,11 @@ func sameProjectDialogReadGrant(a, b ProjectDialogReadGrant) bool {
 		a.Capability.ExternalToolsDisabled == b.Capability.ExternalToolsDisabled
 }
 
-// projectDialogReadToolSpecs 返回项目主对话回合可用的固定只读工具。
+// projectDialogToolSpecs 绑定主对话读取工具。主账户另按原始消息和审批通道绑定建卡工具。
 // 仅在服务侧注入了匹配当前项目/根实例/当前根路径且未过期的授权后才启用；
 // 未装配授权来源且没有静态授权时返回 nil,nil（默认关闭）；来源缺失、
 // 未授权、撤销或过期时返回明确拒绝错误。
-func (s *Service) projectDialogReadToolSpecs(turn *ProjectContextTurn) ([]RouterToolSpec, error) {
+func (s *Service) projectDialogToolSpecs(turn *ProjectContextTurn, msg ProjectDialogMessage) ([]RouterToolSpec, error) {
 	if turn == nil {
 		return nil, fmt.Errorf("%w: project dialog read turn required", ErrRouterReadUnauthorized)
 	}
@@ -264,6 +264,13 @@ func (s *Service) projectDialogReadToolSpecs(turn *ProjectContextTurn) ([]Router
 	}
 	env := &routerToolEnv{projectReadTarget: check}
 	tools := env.projectDialogReadTools()
+	if s.ProjectTaskIntake != nil && turn.ContextKey == ProjectMainContextKey && turn.TaskID == "" {
+		tools = append(tools, env.projectFindFiles(), env.projectTasks(turn))
+		if workspaceTaskRequest(msg) && !s.ProjectPilotOccupied(rootID) && s.ApprovalCreator() != nil && s.ApprovalUser() != "" {
+			turn.canCreate = true
+			tools = append(tools, env.projectCreateTask(turn, msg))
+		}
+	}
 	for i := range tools {
 		handler, name := tools[i].Handler, tools[i].Name
 		tools[i].Handler = func(ctx context.Context, args json.RawMessage) (string, error) {

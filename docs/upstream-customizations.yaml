@@ -25164,9 +25164,14 @@ groups:
   - id: G-WTQ
     title: "Router 主控看板生命周期、可靠交互与工作流复用"
     kind: feature
-    symptom: "任务留言绕过 Router、节点反复换会话、等待和终态投影错误，审批与问题可能不可见；跨节点重连可能复用旧许可，空操作也被计成启动。常规工作易重复扫库，旧会话的模型会覆盖本轮明确选择。项目回合沿用任务超时和身份会打断正常工作，复用进程还可能丢失当轮背景；项目主对话续谈每轮重放全部跨时间线历史，已进入过成功回合的旧事件反复出现在背景里。创建任务的会话无法从 task get 判断唤醒登记、投递和处理进度。"
-    why: "任务调度权归 Router，执行依据真实资源与完成证据；必须保留统一会话、交互及并发保护。启动同时核对主控在途决定、目标本地归属和当前连接，以执行节点或已接收留言确认派发。按可独立验收的结果拆分，给出首个反例和写入范围。常规 Worker 优先 Haiku，同时保留显式选择、已冻结模型与其他 Connector 的默认语义。项目回合独立绑定身份和逐轮输入，静默只诊断，保留明确取消、截止与撤权。长对话只传当前输入、仍未答复的跨时间线原文和游标之后的增量，增量在 SQL 里按 seq 过滤；游标不可信（首轮、失败、重开、提示版本不匹配、找不到游标消息）时保守保留完整背景。唤醒诊断只向创建会话回读本任务账本，区分收件与处理并标识旧 Run；按编号查询须进入详情路径，否则会丢失诊断。"
+    symptom: "任务留言绕过 Router、节点反复换会话、等待和终态投影错误，审批与问题可能不可见；跨节点重连可能复用旧许可，空操作也被计成启动。常规工作易重复扫库，旧会话的模型会覆盖本轮明确选择。项目回合沿用任务超时和身份会打断正常工作，复用进程还可能丢失当轮背景；项目主对话续谈每轮重放全部跨时间线历史，已进入过成功回合的旧事件反复出现在背景里。创建任务的会话无法从 task get 判断唤醒登记、投递和处理进度。空闲项目主对话只能读已知文件，无法定位代码、查询原卡或委派。接管后适配器会拒绝收尾工具。"
+    why: "任务调度权归 Router，执行依据真实资源与完成证据；必须保留统一会话、交互及并发保护。启动同时核对主控在途决定、目标本地归属和当前连接，以执行节点或已接收留言确认派发。按可独立验收的结果拆分，给出首个反例和写入范围。常规 Worker 优先 Haiku，同时保留显式选择、已冻结模型与其他 Connector 的默认语义。项目回合独立绑定身份和逐轮输入，静默只诊断，保留明确取消、截止与撤权。长对话只传当前输入、仍未答复的跨时间线原文和游标之后的增量，增量在 SQL 里按 seq 过滤；游标不可信（首轮、失败、重开、提示版本不匹配、找不到游标消息）时保守保留完整背景。唤醒诊断只向创建会话回读本任务账本，区分收件与处理并标识旧 Run；按编号查询须进入详情路径，否则会丢失诊断。项目工具须绑定原始工作台回合，沿用主账户接管锁与逐项审批，并统一两种适配器的精确工具清单。"
     files:
+      - server/app/project_dialog_dispatch_test.go
+      - server/internal/agent/types/project_tools.go
+      - server/internal/kanban/project_dialog_files.go
+      - server/internal/kanban/project_dialog_tasks.go
+      - server/internal/kanban/project_dialog_tasks_test.go
       - server/internal/kanban/project_pilot_store.go
       - server/internal/kanban/project_pilot_recovery_test.go
       - server/internal/api/project_workspace_status.go
@@ -26366,7 +26371,7 @@ groups:
       - 'server/internal/kanban/project_dialog_delta.go:if cursor > 0 && cursor < msg.Sequence {'
       - 'server/internal/kanban/project_dialog_delta_test.go:func TestLCProjectDialogDelta('
       - 'server/internal/kanban/project_dialog_read.go:func (s *Service) SetProjectDialogReadGrant('
-      - 'server/internal/kanban/project_dialog_read.go:func (s *Service) projectDialogReadToolSpecs('
+      - 'server/internal/kanban/project_dialog_read.go:func (s *Service) projectDialogToolSpecs('
       - 'server/internal/kanban/project_dialog_read.go:func projectDialogReadGrantMatches('
       - 'server/internal/kanban/project_dialog_read.go:type ProjectDialogReadGrant struct {'
       - 'server/internal/kanban/router_read_boundary.go:func (b *RouterReadBoundary) authorizeProjectRoot('
@@ -26573,6 +26578,15 @@ groups:
       - 'server/internal/api/usecase/handoff_round_trip_test.go:func TestLCHandoffRoundTrip('
       - 'server/internal/api/usecase/handoff_round_trip_test.go:func TestLCCodexRouterPromptBoundaries('
       # G-WTQ：Project Router 9 单动作工具入口、权威决策与生产执行适配器锚点。
+      - 'server/internal/agent/types/project_tools.go:func ProjectToolClass('
+      - 'server/internal/agent/codex/router_wire_filter_test.go:func TestProjectRouterWireTools('
+      - 'server/internal/agent/claude/project_isolation_test.go:func TestProjectClaudeToolSet('
+      - 'server/internal/kanban/project_dialog_tasks.go:func (e *routerToolEnv) projectCreateTask('
+      - 'server/internal/kanban/project_dialog_tasks.go:func (e *routerToolEnv) projectTasks('
+      - 'server/internal/kanban/project_dialog_files.go:func (e *routerToolEnv) projectFindFiles('
+      - 'server/internal/kanban/project_dialog_tasks_test.go:func TestProjectIntakeBoundaries('
+      - 'server/internal/api/http_project_workspace.go:func (c *PilotControl) DialogTaskIntake('
+      - 'server/app/project_dialog_dispatch_test.go:func TestProjectDialogDispatch('
       - 'server/internal/api/project_context_capability_test.go:func TestProjectCloseoutToolWhitelist('
       - 'server/internal/kanban/project_closeout.go:func executeProjectCloseout('
       - 'server/internal/kanban/project_closeout_test.go:func TestLCProjectCloseout('

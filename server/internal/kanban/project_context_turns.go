@@ -59,24 +59,24 @@ type ProjectContextAction struct {
 }
 
 type ProjectContextTurn struct {
-	ProjectID     string
-	ContextKey    string
-	OwnerID       string
-	SessionKey    string
-	RootID        string
-	TaskID        string
-	TurnID        string
-	Ref           projectref.ProjectRef
-	mu            sync.RWMutex
-	actionMu      sync.Mutex
-	authVersion   int64
-	gateHeld      bool
-	holder        *RouterService
-	laneKey       string
-	lastActivity  time.Time
-	quietReported bool
-	dialogPilot   *ProjectDialogActionPilot
-	done          <-chan struct{}
+	ProjectID           string
+	ContextKey          string
+	OwnerID             string
+	SessionKey          string
+	RootID              string
+	TaskID              string
+	TurnID              string
+	Ref                 projectref.ProjectRef
+	mu                  sync.RWMutex
+	actionMu            sync.Mutex
+	authVersion         int64
+	gateHeld, canCreate bool
+	holder              *RouterService
+	laneKey             string
+	lastActivity        time.Time
+	quietReported       bool
+	dialogPilot         *ProjectDialogActionPilot
+	done                <-chan struct{}
 }
 
 // AuthorizationVersion 返回本 turn 当前最新授权版本（成功提交后推进）。

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime"
 	"net/http"
@@ -278,4 +279,33 @@ func (c *PilotControl) prepareWorkspace(ctx context.Context, v ProjectWorkspace)
 		return v, denied
 	}
 	return next, nil
+}
+
+// DialogTaskIntake reuses the same primary workspace lock and cutover as Web/CLI.
+// The model supplies only a title. It cannot choose a project, actor or worker.
+// Never renew a revoked read mandate from a tool callback.
+func (c *PilotControl) DialogTaskIntake(app *AppContext) kanban.ProjectTaskIntake {
+	return func(ctx context.Context, main kanban.ProjectContext, name, body string, recheck func() error) (string, error) {
+		denied := errors.New("project task creation unavailable")
+		if c == nil || c.Snapshot == nil || c.Workspace == nil || app.ProjectPilotControl != c || recheck == nil {
+			return "", denied
+		}
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		svc := app.Kanban
+		v, err := c.Workspace(ctx, main.RootID)
+		if err != nil || v.Main != main || !v.Active || !v.Ready || v.Busy || svc.ApprovalCreator() == nil || svc.ApprovalUser() == "" || svc.ApprovalUser() != app.RuntimeUserID() {
+			return "", denied
+		}
+		if err = recheck(); err != nil {
+			return "", err
+		}
+		in := kanban.CreateTaskInput{RootID: main.RootID, Name: name, Input: body}
+		detail, err := svc.CreateProjectTask(ctx, in)
+		if err != nil {
+			return "", err
+		}
+		id := detail.Task.ID
+		return id, c.takeNewTask(ctx, svc, v, id, in)
+	}
 }

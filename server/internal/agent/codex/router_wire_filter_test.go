@@ -137,3 +137,20 @@ func TestCopyRouterEventsFrames(t *testing.T) {
 		}
 	}
 }
+
+func TestProjectRouterWireTools(t *testing.T) {
+	for _, name := range []string{"project_find_files", "project_tasks", "project_create_task", "project_record_acceptance", "project_request_repair", "project_complete_task", "project_archive_task", "project_unknown"} {
+		specs := routerWireTestSpecs()
+		specs[0].Name = name
+		body, err := routerModelRequest([]byte(`{"model":"test","stream":true,"input":[]}`), "test", specs)
+		if name == "project_unknown" {
+			if err == nil {
+				t.Fatal("unknown project tool allowed")
+			}
+			continue
+		}
+		if err != nil || !strings.Contains(string(body), name) {
+			t.Fatalf("%s missing: %v", name, err)
+		}
+	}
+}

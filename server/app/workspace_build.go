@@ -263,6 +263,7 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 		services.Kanban.SetProjectDialogReadGrantSource(src)
 		if primary {
 			services.ProjectPilotControl = m.pilotControl(services, src)
+			services.Kanban.ProjectTaskIntake = services.ProjectPilotControl.DialogTaskIntake(services)
 		} else if projects != nil && owners != nil {
 			services.ProjectPilotControl = &api.PilotControl{Workspace: m.projectWorkspace(services, src)}
 		}

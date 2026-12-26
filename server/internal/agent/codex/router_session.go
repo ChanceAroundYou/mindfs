@@ -30,6 +30,11 @@ type routerSession struct {
 
 var routerName = regexp.MustCompile(`^router_[a-z0-9_]+$`)
 
+func validRouterName(name string) bool {
+	read, write := types.ProjectToolClass(name)
+	return read || write || routerName.MatchString(name)
+}
+
 func NewRouterSession(command, base, key string, in types.OpenSessionInput) (types.Session, error) {
 	p := in.ToolPolicy
 	if p == nil || !p.DenyByDefault || p.BuiltinTools == nil || *p.BuiltinTools != "" || len(in.Tools) == 0 {
@@ -37,7 +42,7 @@ func NewRouterSession(command, base, key string, in types.OpenSessionInput) (typ
 	}
 	seen := map[string]bool{}
 	for _, t := range in.Tools {
-		if !routerName.MatchString(t.Name) || seen[t.Name] || t.Handler == nil || t.InputSchema == nil || !p.Allows(types.RouterToolPrefix+t.Name) {
+		if !validRouterName(t.Name) || seen[t.Name] || t.Handler == nil || t.InputSchema == nil || !p.Allows(types.RouterToolPrefix+t.Name) {
 			return nil, fmt.Errorf("invalid or denied Codex router tool %q", t.Name)
 		}
 		seen[t.Name] = true

@@ -267,6 +267,11 @@ func TestLCProjectCodexCapability(t *testing.T) {
 // Full project-dialog turn through the real local Codex app-server and a fake
 // Responses service. The provider sees exactly the project read functions.
 func TestLCProjectCodexReadDialog(t *testing.T) {
+	t.Run("read", func(t *testing.T) { checkCodexDialog(t, false) })
+	t.Run("workspace_intake", func(t *testing.T) { checkCodexDialog(t, true) })
+}
+
+func checkCodexDialog(t *testing.T, intake bool) {
 	cli, err := exec.LookPath("codex")
 	if err != nil {
 		t.Skip("codex app-server unavailable")
@@ -287,14 +292,26 @@ func TestLCProjectCodexReadDialog(t *testing.T) {
 		for _, tool := range body.Tools {
 			names[tool.Name] = true
 		}
-		if len(names) != 3 || !names["router_read_file"] || !names["router_read_log"] || !names["router_read_git_diff"] {
+		expected := 3
+		if intake {
+			expected = 6
+			if !names["project_create_task"] || !names["project_tasks"] || !names["project_find_files"] {
+				t.Errorf("missing workspace tools: %v", names)
+			}
+		}
+		if len(names) != expected || !names["router_read_file"] || !names["router_read_log"] || !names["router_read_git_diff"] {
 			t.Errorf("unexpected tools: %v", names)
 			w.WriteHeader(400)
 			return
 		}
 		item := `{"type":"function_call","name":"router_read_file","id":"fc_1","arguments":"{\"path\":\"note.txt\"}","call_id":"call_a"}`
+		evidence := "project-evidence"
+		if intake {
+			item = `{"type":"function_call","name":"project_create_task","id":"fc_1","arguments":"{\"name\":\"intake\"}","call_id":"call_a"}`
+			evidence = "proposal_queued"
+		}
 		if requests.Add(1) > 1 {
-			if !strings.Contains(string(body.Input), "project-evidence") {
+			if !strings.Contains(string(body.Input), evidence) {
 				t.Error("read result missing from next request")
 			}
 			item = `{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"output_text","text":"received"}]}`
@@ -336,13 +353,32 @@ func TestLCProjectCodexReadDialog(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc.SetProjectDialogReadGrant(&kanban.ProjectDialogReadGrant{ActorID: "owner", ProjectID: ref.ProjectID, RootInstance: ref.RootInstance, RootPath: root.RootPath, Capability: cap})
-	msg, queued, err := svc.PostProjectDialogMessage(t.Context(), kanban.ProjectDialogMessageInput{RootID: root.ID, Ref: ref, Body: "读取 note.txt", Origin: kanban.ProjectDialogOriginUser, Source: "test", ClientMessageID: "read"})
+	input := kanban.ProjectDialogMessageInput{RootID: root.ID, Ref: ref, Body: "读取 note.txt", Origin: kanban.ProjectDialogOriginUser, Source: "test", ClientMessageID: "read"}
+	var called atomic.Int32
+	if intake {
+		input.Body = "请派发任务"
+		input.Source = "workspace"
+		input.Timeline = "project-main"
+		svc.SetApprovalCreator(&recordingApprovalCreator{})
+		svc.SetApprovalUserProvider(func() string { return "owner" })
+		svc.ProjectTaskIntake = func(ctx context.Context, c kanban.ProjectContext, name, body string, check func() error) (string, error) {
+			if c.Ref != ref || name != "intake" || body != input.Body || check() != nil {
+				return "", errors.New("invalid intake binding")
+			}
+			called.Add(1)
+			return "task_test", nil
+		}
+	}
+	msg, queued, err := svc.PostProjectDialogMessage(t.Context(), input)
 	if err != nil || !queued {
 		t.Fatalf("post: %v queued=%v", err, queued)
 	}
 	result, err := svc.RunProjectDialogTurn(t.Context(), msg, 20*time.Second)
 	if err != nil {
 		t.Fatalf("project codex turn: %v", err)
+	}
+	if intake && called.Load() != 1 {
+		t.Fatal("intake not executed exactly once")
 	}
 	if result.Result.FinalText != "received" || requests.Load() != 2 || result.Session.Agent != "codex" {
 		t.Fatalf("result=%+v requests=%d", result, requests.Load())

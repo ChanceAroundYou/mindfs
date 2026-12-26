@@ -31,7 +31,7 @@ func (rs *RouterService) prepareProjectDialogTurn(ctx context.Context, turn *Pro
 	if err != nil {
 		return false, err
 	}
-	in.Tools, err = rs.service.projectDialogReadToolSpecs(turn)
+	in.Tools, err = rs.service.projectDialogToolSpecs(turn, msg)
 	if err != nil {
 		return false, err
 	}

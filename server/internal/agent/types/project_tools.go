@@ -1,0 +1,13 @@
+package types
+
+// ProjectToolClass is shared by both adapters and the project send boundary.
+// Recognition never grants a tool: the turn must also bind its exact handler.
+func ProjectToolClass(name string) (read, write bool) {
+	switch name {
+	case "router_read_file", "router_read_log", "router_read_git_diff", "project_find_files", "project_tasks":
+		return true, false
+	case "project_create_task", "router_start_runflow", "project_record_acceptance", "project_complete_task", "project_archive_task", "project_request_repair":
+		return false, true
+	}
+	return false, false
+}

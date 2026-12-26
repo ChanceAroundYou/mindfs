@@ -76,7 +76,7 @@ type routerWireFilter struct {
 func newRouterWireFilter(tools []types.ToolSpec) (*routerWireFilter, error) {
 	f := &routerWireFilter{names: make(map[string]bool), calls: make(map[string]string)}
 	for _, spec := range tools {
-		if !routerName.MatchString(spec.Name) || f.names[spec.Name] {
+		if !validRouterName(spec.Name) || f.names[spec.Name] {
 			return nil, errors.New("invalid or duplicate router function")
 		}
 		f.names[spec.Name] = true

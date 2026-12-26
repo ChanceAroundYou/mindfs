@@ -84,9 +84,7 @@ func newProjectGate(o *OpenOptions) (*projectGate, error) {
 	o.Tools = slices.Clone(o.Tools)
 	for i, t := range o.Tools {
 		name := types.RouterToolPrefix + t.Name
-		switch t.Name {
-		case "router_read_file", "router_read_log", "router_read_git_diff", "router_start_runflow":
-		default:
+		if read, write := types.ProjectToolClass(t.Name); !read && !write {
 			return nil, errors.New("unknown project tool")
 		}
 		if t.Handler == nil || !slices.Contains(p.AllowedTools, name) || !p.Allows(name) || slices.Contains(g.names, name) {

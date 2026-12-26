@@ -211,16 +211,23 @@ func (s *AppContext) checkProjectSend(turn *kanban.ProjectContextTurn, req kanba
 		if err := CheckProjectCodexAdapter(s.Agents, in.Agent); err != nil {
 			return err
 		}
-		for _, tool := range req.Tools {
-			if tool.Class != kanban.RouterToolRead && !(projectWriteTool(tool.Name) && tool.Class == kanban.RouterToolWrite && turn.HasPilotApprovalChannel()) {
-				return errors.New("codex project read turn cannot include write tools")
-			}
-		}
 	default:
 		return errors.New("unsupported project adapter")
 	}
 	if err := checkProjectPolicy(in.ToolPolicy); err != nil {
 		return err
+	}
+	for _, tool := range req.Tools {
+		if !projectWriteTool(tool.Name) {
+			continue
+		}
+		if tool.Name == "project_create_task" {
+			if !turn.CanCreateProjectTask() {
+				return errors.New("project task creation unavailable")
+			}
+		} else if !turn.HasPilotApprovalChannel() {
+			return errors.New("project action requires a current pilot approval channel")
+		}
 	}
 	if err := checkProjectTools(req.Tools, in.Tools); err != nil {
 		return err
@@ -257,11 +264,10 @@ func checkProjectTools(specs []kanban.RouterToolSpec, tools []types.ToolSpec) er
 		}
 		seen[t.Name] = true
 		class := kanban.RouterToolRead
-		switch t.Name {
-		case "router_read_file", "router_read_log", "router_read_git_diff":
-		case "router_start_runflow", "project_record_acceptance", "project_complete_task", "project_archive_task", "project_request_repair":
+		read, write := types.ProjectToolClass(t.Name)
+		if write {
 			class = kanban.RouterToolWrite
-		default:
+		} else if !read {
 			return fmt.Errorf("tool %q outside project whitelist", t.Name)
 		}
 		if specs[i].Class != class {
@@ -272,10 +278,6 @@ func checkProjectTools(specs []kanban.RouterToolSpec, tools []types.ToolSpec) er
 }
 
 func projectWriteTool(name string) bool {
-	switch name {
-	case "router_start_runflow", "project_record_acceptance", "project_complete_task", "project_archive_task", "project_request_repair":
-		return true
-	default:
-		return false
-	}
+	_, write := types.ProjectToolClass(name)
+	return write
 }
