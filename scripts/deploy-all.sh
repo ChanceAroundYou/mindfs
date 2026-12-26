@@ -10,6 +10,8 @@
 #   bash scripts/deploy-all.sh --no-restart    # 所有设备仅安装，不重启
 #   bash scripts/deploy-all.sh --no-local-restart # 本机仅安装，远端设备正常重启
 #
+#   --skip-pc-wsl / --skip-windows   跳过指定平台的安装、重启和探测
+#   --list-targets                    只打印本次目标，不构建或部署
 # 环境变量:
 #   MINDFS_WIN_NODES   要部署的 Windows 边控端列表（缺省 "pc hasee"）
 #   MINDFS_PCWSL_HOST  覆盖 pc-wsl 的 ssh 别名（缺省 pc-wsl，兼容旧 MINDFS_WSL_HOST）
@@ -24,6 +26,9 @@ cd "$ROOT"
 MESSAGE=""
 DO_RESTART=1
 LOCAL_RESTART=1
+INCLUDE_WSL=1
+LIST_TARGETS=0
+read -r -a WIN_TARGETS <<< "${MINDFS_WIN_NODES:-pc hasee}"
 WSL_HOST="${MINDFS_PCWSL_HOST:-${MINDFS_WSL_HOST:-pc-wsl}}"
 FN_HOST="${MINDFS_FN_HOST:-fn}"
 PC_HOST="${MINDFS_PC_HOST:-pc}"
@@ -39,10 +44,20 @@ while [[ $# -gt 0 ]]; do
     -m|--message) MESSAGE="${2:-}"; shift 2 ;;
     --no-restart) DO_RESTART=0; shift ;;
     --no-local-restart) LOCAL_RESTART=0; shift ;;
+    --skip-pc-wsl) INCLUDE_WSL=0; shift ;;
+    --skip-windows) WIN_TARGETS=(); shift ;;
+    --list-targets) LIST_TARGETS=1; shift ;;
     -h|--help) usage 0 ;;
     *) echo "未知参数: $1" >&2; usage 2 ;;
   esac
 done
+
+if [[ $LIST_TARGETS == 1 ]]; then
+  targets=(fn "${WIN_TARGETS[@]}" home)
+  if [[ $INCLUDE_WSL == 1 ]]; then targets=(pc-wsl "${targets[@]}"); fi
+  echo "${targets[*]}"
+  exit 0
+fi
 
 # Go 通过 ~/.local/bin/{go,gofmt} 符号链接可见（.zshenv 首位，非交互 bash 也继承该 PATH），无需再补 PATH。
 
@@ -140,8 +155,10 @@ fi
 if [[ $DO_RESTART == 0 ]]; then
   export MINDFS_PCWSL_RESTART=0 MINDFS_FN_RESTART=0
 fi
-step "部署 pc-wsl"
-bash "$ROOT/scripts/deploy-wsl.sh" "$VERSION" || die "pc-wsl 部署失败"
+if [[ $INCLUDE_WSL == 1 ]]; then
+  step "部署 pc-wsl"
+  bash "$ROOT/scripts/deploy-wsl.sh" "$VERSION" || die "pc-wsl 部署失败"
+fi
 
 step "部署 fn"
 bash "$ROOT/scripts/deploy-fn.sh" "$VERSION" || die "fn 部署失败"
@@ -150,7 +167,7 @@ step "部署 Windows 边控端"
 # pc 与 hasee 共用 scripts/deploy-win.sh，节点由第二个参数区分。
 # 想临时只发一台：MINDFS_WIN_NODES=pc bash scripts/deploy-all.sh
 # 装不上的节点一律 die —— 「有一台没更新」和「全部更新完」在报告里必须分得清。
-for win_node in ${MINDFS_WIN_NODES:-pc hasee}; do
+for win_node in "${WIN_TARGETS[@]}"; do
   if [[ $DO_RESTART == 0 ]]; then warn "$win_node 更新必须重启，跳过"; continue; fi
   bash "$ROOT/scripts/deploy-win.sh" "$VERSION" "$win_node" || die "$win_node 部署失败"
 done
@@ -209,9 +226,9 @@ report_role() {
   fi
 }
 report_role "本机" "" "7331" controller curl
-report_role "pc-wsl" "$WSL_HOST" "7331" worker curl
+if [[ $INCLUDE_WSL == 1 ]]; then report_role "pc-wsl" "$WSL_HOST" "7331" worker curl; fi
 report_role "fn" "$FN_HOST" "7331" worker curl
-for win_node in ${MINDFS_WIN_NODES:-pc hasee}; do
+for win_node in "${WIN_TARGETS[@]}"; do
   case "$win_node" in
     pc)    win_host="$PC_HOST" ;;
     hasee) win_host="${MINDFS_HASEE_HOST:-hasee}" ;;
