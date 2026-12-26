@@ -100,3 +100,12 @@ test('board lanes extend behind the cards and the switch uses a neutral track', 
   expect(css).toMatch(/\.pr-tabs \[role="group"\]\s*\{[^}]*background: var\(--node-badge-bg\)/);
   expect(css).toMatch(/\.pr-tabs button\[aria-pressed="true"\]\s*\{[^}]*box-shadow: 0 1px/);
 });
+
+test('project selector forwards model capability, effective effort and project-only save', () => {
+  const workspace = read('../src/components/task/ProjectWorkspace.tsx');
+  const controls = read('../src/components/action/ActionBarControls.tsx');
+  expect(workspace).toContain('default_model_id: a.default_model_id');
+  expect(workspace).toContain('effort: view?.effort');
+  expect(controls).toContain('onEffortChange={currentSession.projectAgent.selectEffort}');
+  expect(controls).toContain('effort={currentSession.effort}');
+});

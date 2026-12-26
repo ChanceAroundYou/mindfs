@@ -10,8 +10,9 @@ import (
 // Send only the model catalogue. Provider settings, login and service
 // controls belong to ordinary sessions, not to a project selection.
 type projectAgentOption struct {
-	Name   string            `json:"name"`
-	Models []types.ModelInfo `json:"models"`
+	DefaultModelID string            `json:"default_model_id,omitempty"`
+	Name           string            `json:"name"`
+	Models         []types.ModelInfo `json:"models"`
 }
 
 func (s *AppContext) projectAgentOptions() []projectAgentOption {
@@ -31,11 +32,7 @@ func (s *AppContext) projectAgentOptions() []projectAgentOption {
 		item := projectAgentOption{Name: name}
 		for _, status := range statuses {
 			if status.Name == name {
-				for _, model := range status.Models {
-					if !model.Hidden && model.ID != "" {
-						item.Models = append(item.Models, types.ModelInfo{ID: model.ID, Name: model.Name})
-					}
-				}
+				item = projectModelCatalog(status)
 			}
 		}
 		options = append(options, item)
@@ -43,8 +40,48 @@ func (s *AppContext) projectAgentOptions() []projectAgentOption {
 	return options
 }
 
-func validProjectSelection(options []projectAgentOption, name, model string) bool {
+// Only expose visible model capabilities, never provider or login metadata.
+// Resolve the default in the same order as applyMessageRuntimeDefaultsFromStatus.
+func projectModelCatalog(status agent.Status) projectAgentOption {
+	item := projectAgentOption{Name: status.Name}
+	selected := status.DefaultModelID
+	if selected == "" {
+		selected = status.CurrentModelID
+	}
+	for _, m := range status.Models {
+		if m.Hidden || m.ID == "" {
+			continue
+		}
+		if m.ID == selected {
+			item.DefaultModelID = m.ID
+		}
+		model := types.ModelInfo{ID: m.ID, Name: m.Name}
+		if m.SupportEffort {
+			model.Efforts = m.Efforts
+			if len(model.Efforts) == 0 {
+				model.Efforts = status.Efforts
+			}
+			model.SupportEffort = len(model.Efforts) > 0
+		}
+		item.Models = append(item.Models, model)
+	}
+	return item
+}
+
+func validProjectSelection(options []projectAgentOption, name, model string, effort *string) bool {
 	return slices.ContainsFunc(options, func(opt projectAgentOption) bool {
-		return opt.Name == name && (model == "" || slices.ContainsFunc(opt.Models, func(m types.ModelInfo) bool { return m.ID == model }))
+		if opt.Name != name {
+			return false
+		}
+		target := model
+		if target == "" {
+			if effort == nil || *effort == "" {
+				return true
+			}
+			target = opt.DefaultModelID
+		}
+		return slices.ContainsFunc(opt.Models, func(m types.ModelInfo) bool {
+			return m.ID == target && (effort == nil || *effort == "" || m.SupportEffort && slices.Contains(m.Efforts, *effort))
+		})
 	})
 }

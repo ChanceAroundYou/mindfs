@@ -10,6 +10,7 @@ export type SessionInfo = {
   projectAgent?: {
     options: import("../../shared/agentTypes").AgentStatus[];
     select: (agent: string, model?: string) => void;
+    selectEffort: (effort?: string) => void;
     disabled: boolean;
   };
   projectNodeId?: string;

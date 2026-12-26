@@ -39,8 +39,9 @@ func TestLCProjectClaudeRealSDKRead(t *testing.T) {
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		var msg struct {
-			Tools  []struct{ Name string }
-			Stream bool
+			Tools        []struct{ Name string }
+			Stream       bool
+			OutputConfig struct{ Effort string } `json:"output_config"`
 		}
 		if json.Unmarshal(raw, &msg) != nil || !msg.Stream || r.URL.Path != "/v1/messages" || strings.Contains(string(raw), "/cost") {
 			t.Errorf("unexpected provider request: %s", r.URL.Path)
@@ -57,6 +58,9 @@ func TestLCProjectClaudeRealSDKRead(t *testing.T) {
 			t.Errorf("tool inventory %v", names)
 		}
 		n := calls.Add(1)
+		if n > 2 && msg.OutputConfig.Effort != "high" {
+			t.Errorf("second turn Claude effort = %q, want high", msg.OutputConfig.Effort)
+		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		send := func(kind, fields string) { fmt.Fprintf(w, "event: %s\ndata: {\"type\":%q%s}\n\n", kind, kind, fields) }
 		send("message_start", fmt.Sprintf(`,"message":{"id":"msg_%d","type":"message","role":"assistant","model":"claude-sonnet-4-6","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":1,"output_tokens":0}}`, n))
@@ -108,6 +112,15 @@ func TestLCProjectClaudeRealSDKRead(t *testing.T) {
 		msg, queued, err := svc.PostProjectDialogMessage(t.Context(), kanban.ProjectDialogMessageInput{RootID: root.ID, Ref: ref, Body: "读取 note.txt", Origin: kanban.ProjectDialogOriginUser, Source: "test", ClientMessageID: fmt.Sprintf("read-%d", i)})
 		if err != nil || !queued {
 			t.Fatalf("post: %v", err)
+		}
+		if i == 2 {
+			c, ok, err := svc.ResolveProjectContext(t.Context(), root.ID, ref.ProjectID, kanban.ProjectMainContextKey)
+			if err != nil || !ok {
+				t.Fatal(err)
+			}
+			if err = svc.SelectProjectRouterEffort(t.Context(), c, "claude", "sonnet", "high"); err != nil {
+				t.Fatal(err)
+			}
 		}
 		result, err := svc.RunProjectDialogTurn(t.Context(), msg, 25*time.Second)
 		if err != nil || result.Result.FinalText != "received" || calls.Load() != int32(2*i) || result.Session.Agent != "claude" {

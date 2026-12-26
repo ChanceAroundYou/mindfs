@@ -28,13 +28,14 @@ export type Workspace = Plan & {
   ready: boolean;
   occupied: boolean;
   pilot_task?: string;
-  agents?: { name: string; models: import("../../shared/agentTypes").AgentModelInfo[] | null }[] | null;
+  effort?: string;
+  agents?: { name: string; default_model_id?: string; models: import("../../shared/agentTypes").AgentModelInfo[] | null }[] | null;
   model: string;
   state: string;
   messages: Exchange[] | null;
 };
 export type WorkspaceAction =
-  | { action: "select_agent"; agent: string; model: string }
+  | { action: "select_agent"; agent: string; model: string; effort?: string }
   | { action: "initialize" }
   | { action: "message"; body: string; request_id: string };
 

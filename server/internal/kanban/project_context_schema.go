@@ -13,7 +13,7 @@ import (
 const schemaProjectContextDDL = `
 CREATE TABLE IF NOT EXISTS project_router_selection (
  node_id TEXT NOT NULL, root_id TEXT NOT NULL, project_id TEXT NOT NULL,
- root_instance TEXT NOT NULL, revision INTEGER NOT NULL, agent TEXT NOT NULL, model TEXT NOT NULL,
+ root_instance TEXT NOT NULL, revision INTEGER NOT NULL, agent TEXT NOT NULL, model TEXT NOT NULL, effort TEXT NOT NULL DEFAULT '',
  PRIMARY KEY(node_id,root_id,project_id,root_instance,revision)
 );
 CREATE TABLE IF NOT EXISTS project_contexts (
@@ -64,6 +64,19 @@ func ensureProjectContextSchema(ctx context.Context, db *sql.DB) error {
 	if _, err := db.ExecContext(ctx, schemaProjectOwnershipDDL); err != nil {
 		return err
 	}
-	_, err := db.ExecContext(ctx, schemaProjectContextDDL)
-	return err
+	if _, err := db.ExecContext(ctx, schemaProjectContextDDL); err != nil {
+		return err
+	}
+	// Existing installations created the selection table with only agent and model.
+	var exists bool
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pragma_table_info('project_router_selection') WHERE name='effort')`).Scan(&exists); err != nil || exists {
+		return err
+	}
+	if _, err := db.ExecContext(ctx, `ALTER TABLE project_router_selection ADD COLUMN effort TEXT NOT NULL DEFAULT ''`); err != nil {
+		// A second workspace may have completed the same migration.
+		if ok, check := tableHasColumn(db, "project_router_selection", "effort"); check != nil || !ok {
+			return err
+		}
+	}
+	return nil
 }

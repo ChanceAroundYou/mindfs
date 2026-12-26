@@ -27,6 +27,8 @@ export type AgentSelectorProps = {
   defaultExpandOptions?: boolean;
   viewportMenu?: boolean;
   allowDefaultModel?: boolean;
+  projectEffort?: boolean;
+  lockModel?: boolean;
   onOpenChange?: (open: boolean) => void;
 };
 

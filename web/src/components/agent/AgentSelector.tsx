@@ -16,6 +16,8 @@ import type { AgentSelectorProps } from "./useAgentSelector";
 export function AgentSelector(props: AgentSelectorProps & { showModelLabel?: boolean }) {
   const {
     showModelLabel,
+    projectEffort = false,
+    lockModel = false,
     compact = false,
     showChevron = false,
     ...rest
@@ -97,7 +99,7 @@ export function AgentSelector(props: AgentSelectorProps & { showModelLabel?: boo
                   : null,
               );
               setErrorAgent(null);
-              setModelSectionExpanded(true);
+              setModelSectionExpanded(!projectEffort);
               setModeSectionExpanded(false);
               setEffortSectionExpanded(false);
               setServiceTierSectionExpanded(false);
@@ -151,7 +153,7 @@ export function AgentSelector(props: AgentSelectorProps & { showModelLabel?: boo
             }}
           >
             <AgentSelectorMenuHeader
-              agents={rest.agents} agent={agent} agentColumnRef={agentColumnRef} submenuAgent={submenuAgentStatus?.name ?? null}
+              agents={rest.agents} agent={agent} lockModel={lockModel} agentColumnRef={agentColumnRef} submenuAgent={submenuAgentStatus?.name ?? null}
               submenuAgentStatus={submenuAgentStatus} errorAgent={errorAgentStatus?.name ?? null}
               errorAgentStatus={errorAgentStatus}
               handleSubmenuToggle={handleSubmenuToggle} handleAgentRowClick={handleAgentRowClick}
@@ -194,7 +196,10 @@ export function AgentSelector(props: AgentSelectorProps & { showModelLabel?: boo
                   <SectionHeader
                     title={t("agent.model")}
                     expanded={modelSectionExpanded}
-                    onToggle={() => setModelSectionExpanded((prev) => !prev)}
+                    onToggle={() => {
+                      if (projectEffort) setEffortSectionExpanded(false);
+                      setModelSectionExpanded((prev) => !prev);
+                    }}
                     value={
                       allowDefaultModel && submenuAgentStatus.name === agent && !model
                         ? t("agent.defaultModel")
@@ -202,7 +207,7 @@ export function AgentSelector(props: AgentSelectorProps & { showModelLabel?: boo
                     }
                   />
                   {modelSectionExpanded ? (
-                    <>
+                    <fieldset disabled={lockModel} style={{ border: 0, margin: 0, padding: 0, minWidth: 0, opacity: lockModel ? 0.55 : 1 }}>
                       {allowDefaultModel && submenuModels.length > 0 ? (
                         <button
                           type="button"
@@ -237,7 +242,7 @@ export function AgentSelector(props: AgentSelectorProps & { showModelLabel?: boo
                           agentName={submenuAgentStatus.name}
                         />
                       ))}
-                    </>
+                    </fieldset>
                   ) : null}
                   {submenuModes.length > 0 ? (
                     <>
@@ -287,12 +292,15 @@ export function AgentSelector(props: AgentSelectorProps & { showModelLabel?: boo
                       ) : null}
                     </>
                   ) : null}
-                  {submenuSupportsEffort ? (
+                  {submenuSupportsEffort && (!projectEffort || submenuAgentStatus.name === agent) ? (
                     <>
                       <SectionHeader
                         title={t("agent.effort")}
                         expanded={effortSectionExpanded}
-                        onToggle={() => setEffortSectionExpanded((prev) => !prev)}
+                        onToggle={() => {
+                          if (projectEffort) setModelSectionExpanded(false);
+                          setEffortSectionExpanded((prev) => !prev);
+                        }}
                         topBorder={
                           modelSectionExpanded ||
                           submenuModels.length > 0 ||
@@ -303,6 +311,12 @@ export function AgentSelector(props: AgentSelectorProps & { showModelLabel?: boo
                       />
                       {effortSectionExpanded ? (
                         <>
+                          {projectEffort && (
+                            <button type="button" onClick={() => handleEffortSelect("")}
+                              style={sectionItemStyle(false, false)}>
+                              {t("agent.defaultEffort")}
+                            </button>
+                          )}
                           {submenuEfforts.map((item, index) => (
                             <button
                               key={item}

@@ -8,7 +8,7 @@ import (
 
 const agentCLIProjectUsage = `usage:
   mindfs project status --root <id>
-  mindfs project select --root <id> --agent <codex|claude> --model <id>
+  mindfs project select --root <id> --agent <codex|claude> --model <id> [--effort <level|default>]
   mindfs project create-task --root <id> [--name <名称>] [--worktree] <任务要求...>
 
 本机项目对话选型与新任务接管。选型只影响目标项目；执行仍须按原审批卡批准。
@@ -29,7 +29,7 @@ func agentCLIProject(args []string, c *agentCLIClient, stdout, stderr io.Writer)
 	path := func(suffix string) string {
 		return withQuery(sessionGatewayPath("project", suffix, ""), rootQuery(c.root))
 	}
-	var agent, model, name string
+	var agent, model, name, effort string
 	var tree bool
 	flags := map[string]*string{}
 	switches := map[string]*bool{}
@@ -42,6 +42,7 @@ func agentCLIProject(args []string, c *agentCLIClient, stdout, stderr io.Writer)
 	case "select":
 		flags["--agent"] = &agent
 		flags["--model"] = &model
+		flags["--effort"] = &effort
 	case "create-task":
 		flags["--name"] = &name
 		switches["--worktree"] = &tree
@@ -56,7 +57,14 @@ func agentCLIProject(args []string, c *agentCLIClient, stdout, stderr io.Writer)
 		if len(pos) != 0 || (agent != "codex" && agent != "claude") || strings.TrimSpace(model) == "" {
 			return usageErr(stderr, agentCLIProjectUsage)
 		}
-		return kanbanRequest(c, http.MethodPost, path("select"), map[string]string{"agent": agent, "model": model}, false, stdout, stderr)
+		payload := map[string]string{"agent": agent, "model": model}
+		if effort != "" {
+			if effort == "default" {
+				effort = ""
+			}
+			payload["effort"] = effort
+		}
+		return kanbanRequest(c, http.MethodPost, path("select"), payload, false, stdout, stderr)
 	}
 	input := strings.Join(pos, " ")
 	if strings.TrimSpace(input) == "" {

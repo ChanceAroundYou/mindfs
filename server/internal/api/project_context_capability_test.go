@@ -280,13 +280,17 @@ func checkCodexDialog(t *testing.T, intake bool) {
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		var body struct {
-			Tools []struct{ Name string }
-			Input json.RawMessage
+			Tools     []struct{ Name string }
+			Input     json.RawMessage
+			Reasoning struct{ Effort string }
 		}
 		if err := json.Unmarshal(raw, &body); err != nil {
 			t.Error(err)
 			w.WriteHeader(400)
 			return
+		}
+		if intake && body.Reasoning.Effort != "high" {
+			t.Errorf("actual request effort %q, want high", body.Reasoning.Effort)
 		}
 		names := map[string]bool{}
 		for _, tool := range body.Tools {
@@ -372,6 +376,15 @@ func checkCodexDialog(t *testing.T, intake bool) {
 	msg, queued, err := svc.PostProjectDialogMessage(t.Context(), input)
 	if err != nil || !queued {
 		t.Fatalf("post: %v queued=%v", err, queued)
+	}
+	if intake {
+		c, ok, err := svc.ResolveProjectContext(t.Context(), root.ID, ref.ProjectID, kanban.ProjectMainContextKey)
+		if err != nil || !ok {
+			t.Fatal(err)
+		}
+		if err = svc.SelectProjectRouterEffort(t.Context(), c, "codex", "gpt-6.3-astra", "high"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	result, err := svc.RunProjectDialogTurn(t.Context(), msg, 20*time.Second)
 	if err != nil {

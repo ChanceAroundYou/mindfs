@@ -37,11 +37,14 @@ function NodeWorkspace({ root, node, name, mobile, counts, children }: Workspace
   const key = JSON.stringify(["project", node, root]);
   const [agent, ...model] = (view?.model || "router").split(" ");
   const options = useMemo(() => (view?.agents ?? []).map(a => ({
-    name: a.name, installed: true, available: true, models: a.models ?? [],
+    name: a.name, default_model_id: a.default_model_id, installed: true, available: true, models: a.models ?? [],
   })), [view?.agents]);
   const projectAgent = options.length ? {
     options,
-    disabled: w.busy || w.pending || w.error === "load",
+    disabled: w.busy || w.error === "load",
+    selectEffort: (effort = "") => {
+      if (!w.busy) void w.apply({ action: "select_agent", agent, model: model.join(" "), effort });
+    },
     select: (next: string, id = "") => {
       if (!w.pending && !w.busy) void w.apply({ action: "select_agent", agent: next, model: id });
     },
@@ -105,7 +108,7 @@ function NodeWorkspace({ root, node, name, mobile, counts, children }: Workspace
           />
           <ActionBar
             currentRootId={root}
-            currentSession={{ key, session_key: view?.session_key, pending: w.pending, name, type: "chat", agent, model: session.model, projectAgent, root_id: root, projectNodeId: node }}
+            currentSession={{ key, session_key: view?.session_key, pending: w.pending, name, type: "chat", agent, model: session.model, effort: view?.effort, projectAgent, root_id: root, projectNodeId: node }}
             status={canSend ? "connected" : "disconnected"}
             editDraftRequest={edit}
             inputHistory={w.history.map(msg => msg.body)}

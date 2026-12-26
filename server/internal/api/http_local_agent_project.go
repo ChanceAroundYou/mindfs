@@ -54,7 +54,7 @@ func (h *HTTPHandler) handleLocalProjectStatus(w http.ResponseWriter, r *http.Re
 		return
 	}
 	respondJSON(w, 200, map[string]any{
-		"root_id": root, "project_id": v.ProjectID, "model": v.Model, "agents": h.AppContext.projectAgentOptions(),
+		"root_id": root, "project_id": v.ProjectID, "model": v.Model, "effort": v.Effort, "agents": h.AppContext.projectAgentOptions(),
 		"enabled": v.Enabled, "ready": v.Ready, "active": v.Active, "state": v.State,
 		"occupied": v.Busy, "pilot_task": v.Pilot, "task_control": c.Snapshot != nil,
 	})
@@ -76,8 +76,9 @@ func (h *HTTPHandler) handleLocalProjectSelect(w http.ResponseWriter, r *http.Re
 		return
 	}
 	var cmd struct {
-		Agent string `json:"agent"`
-		Model string `json:"model"`
+		Agent  string  `json:"agent"`
+		Model  string  `json:"model"`
+		Effort *string `json:"effort"`
 	}
 	if !decodeProjectCommand(w, r, &cmd) {
 		return
@@ -90,7 +91,7 @@ func (h *HTTPHandler) handleLocalProjectSelect(w http.ResponseWriter, r *http.Re
 	defer c.mu.Unlock()
 	ctx := r.Context()
 	v, err := c.Workspace(ctx, root)
-	if err != nil || v.RootID != root || h.selectWorkspaceRouter(ctx, c, v, cmd.Agent, cmd.Model) != nil {
+	if err != nil || v.RootID != root || h.selectWorkspaceRouter(ctx, c, v, cmd.Agent, cmd.Model, cmd.Effort) != nil {
 		respondError(w, 409, errInvalidRequest("project or model unavailable, or project turn active"))
 		return
 	}

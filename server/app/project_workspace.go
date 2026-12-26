@@ -32,6 +32,7 @@ func (m *workspaceManager) projectWorkspace(ws *api.AppContext, src *projectDial
 		v.Token = fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("workspace/%s/%s/%v", ws.RuntimeUserID(), instance, ref))))
 		svc := ws.Kanban
 		defaults := svc.RouterConfig()
+		v.Effort = defaults.Normalized().Effort
 		v.Model = strings.TrimSpace(defaults.Agent + " " + defaults.Model)
 		if mapped {
 			main, found, err := svc.ResolveProjectContext(ctx, id, ref.ProjectID, kanban.ProjectMainContextKey)
@@ -54,7 +55,9 @@ func (m *workspaceManager) projectWorkspace(ws *api.AppContext, src *projectDial
 					return v, err
 				}
 				v.Token = fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s/%s/%d", v.Token, v.Access.Token, v.Version))))
-				cfg := svc.ProjectRouterConfig(main.Ref)
+				cfg := svc.ProjectRouterConfig(main.Ref).Normalized()
+				v.Effort = cfg.Effort
+				v.Token = fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s/%q/%q/%q", v.Token, cfg.Agent, cfg.Model, cfg.Effort))))
 				v.Model = strings.TrimSpace(cfg.Agent + " " + cfg.Model)
 				mode := cfg.ModeForRoot(id)
 				v.Enabled = true

@@ -12,6 +12,7 @@ import { hasAgentOptions } from "./agentSelectorUtils";
 export type AgentSelectorMenuHeaderProps = {
   agents: AgentStatus[];
   agent: string;
+  lockModel?: boolean;
   agentColumnRef: MutableRefObject<HTMLDivElement | null>;
   submenuAgent: string | null;
   submenuAgentStatus: AgentStatus | null;
@@ -34,7 +35,7 @@ export type AgentSelectorMenuHeaderProps = {
  * 与它只共享 `submenuAgentStatus`，拆开后两列可以各自演进。
  */
 export function AgentSelectorMenuHeader({
-  agents, agent, agentColumnRef, submenuAgent, submenuAgentStatus, errorAgent, errorAgentStatus,
+  agents, agent, lockModel, agentColumnRef, submenuAgent, submenuAgentStatus, errorAgent, errorAgentStatus,
   handleSubmenuToggle, handleAgentRowClick,
   setSubmenuAgent, setErrorAgent, setModelSectionExpanded, setModeSectionExpanded,
   setEffortSectionExpanded, setServiceTierSectionExpanded, t,
@@ -94,6 +95,7 @@ export function AgentSelectorMenuHeader({
                   >
                     <button
                       type="button"
+                      disabled={lockModel}
                       onClick={() => handleAgentRowClick(a)}
                       style={{
                         display: "contents",

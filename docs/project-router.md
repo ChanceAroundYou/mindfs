@@ -230,9 +230,11 @@ Router 可以在对话里讨论设计；正式文档撰写、代码与配置修�
 
 ```bash
 mindfs project status --root mindfs --json
-mindfs project select --root mindfs --agent codex --model gpt-6.3-astra
+mindfs project select --root mindfs --agent codex --model gpt-6.3-astra --effort high
 mindfs project create-task --root mindfs --name '唤醒诊断' '请给出同一 Run 的唤醒回执和处理证据'
 ```
+
+项目对话输入栏的 Agent 菜单提供「思考等级」。默认模型和指定模型均按当前设备返回的能力显示可选档位。保存后菜单回显下一轮的配置，历史状态栏仍显示上一轮实际用量和档位。同一模型可在运行时调整档位，正在进行的请求保持原配置。切换 Agent 或模型需等当前回合结束，并清除旧档位。使用「恢复默认」或 CLI 的 `--effort default` 可取消显式档位，`project status` 的 `effort` 返回项目当前的有效配置。
 
 `select` 只影响项目对话。普通任务调度和 Worker 保留各自选型。CLI 只对本节点生效，不接收跨节点目标。选型或建卡前，服务核对账户、会话归属、项目实例、有效决定和停止要求。
 
