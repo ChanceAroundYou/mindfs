@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"io"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 )
 
 // A model can propose one action. Only the separately claimed approval may apply it.
 type projectCloseoutArgs struct {
+	Operation   string                `json:"operation,omitempty"`
 	NodeRunID   string                `json:"node_run_id,omitempty"`
 	Instruction string                `json:"instruction,omitempty"`
 	ActionSeq   *int                  `json:"action_seq"`
@@ -24,7 +26,7 @@ type projectCloseoutArgs struct {
 }
 
 func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContextTurn, store *TaskStore, pilot *ProjectDialogActionPilot) error {
-	for _, kind := range []string{"record_acceptance", "complete_task", "archive_task", "request_repair"} {
+	for _, kind := range []string{"record_acceptance", "complete_task", "archive_task", "request_repair", "control_node"} {
 		name := "project_" + kind
 		for _, existing := range in.Tools {
 			if existing.Name == name {
@@ -45,16 +47,22 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 			}, []string{"text", "evidence_class"})}
 			required = append(required, "items")
 		}
-		if kind == "request_repair" {
+		description := "申请对已移交的指定任务和当前 Run 执行" + kind + "；验收与完成必须有可核验的证据，归档只允许终态。只创建审批卡，获批执行后再处理下一步。"
+		if kind == "control_node" {
+			properties["operation"] = map[string]any{"type": "string", "enum": projectNodeOperations}
+			required = append(required, "operation")
+			description = "对当前 Run 的精确节点执行行申请一次批准。send 向运行中 Worker 追加指令；interrupt 中断；resume 恢复失败或待恢复节点；reconcile 核对节点状态投影，不代替验收。先查 project_inspect(nodes)，每次只申请一项。"
+		}
+		if kind == "request_repair" || kind == "control_node" {
 			properties["node_run_id"] = map[string]any{"type": "string", "description": "本次 Run 的节点执行行 ID，非图节点名"}
-			properties["instruction"] = map[string]any{"type": "string", "description": "具体返修要求和验证方法"}
+			properties["instruction"] = map[string]any{"type": "string", "description": "发送给 Worker 的完整指令或操作原因，用户审批时可见"}
 			required = append(required, "node_run_id", "instruction")
 		}
 		if kind == "complete_task" {
 			properties["summary"] = map[string]any{"type": "string"}
 			required = append(required, "summary")
 		}
-		in.Tools = append(in.Tools, RouterToolSpec{Name: name, Description: "申请对已移交的指定任务和当前 Run 执行" + kind + "；验收与完成必须有可核验的证据，归档只允许终态。只创建审批卡，获批执行后再处理下一步。", Object: RouterToolTask, Action: kind, Class: RouterToolWrite, Mutability: RouterToolMutable, InputSchema: objectSchema(properties, required), Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
+		in.Tools = append(in.Tools, RouterToolSpec{Name: name, Description: description, Object: RouterToolTask, Action: kind, Class: RouterToolWrite, Mutability: RouterToolMutable, InputSchema: objectSchema(properties, required), Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			return executeProjectCloseout(ctx, turn, store, pilot, kind, raw)
 		}})
 	}
@@ -156,7 +164,7 @@ func normalizeProjectCloseout(kind string, a *projectCloseoutArgs) error {
 	if a.ActionSeq == nil || *a.ActionSeq < 0 || strings.TrimSpace(a.TaskID) == "" || strings.TrimSpace(a.RunID) == "" || !isCloseoutScope(kind) {
 		return ErrProjectActionSubmitInvalid
 	}
-	if kind != "record_acceptance" && a.Items != nil || kind != "complete_task" && a.Summary != "" || kind != "request_repair" && (a.Instruction != "" || a.NodeRunID != "") {
+	if kind != "record_acceptance" && a.Items != nil || kind != "complete_task" && a.Summary != "" || kind != "control_node" && a.Operation != "" || kind != "control_node" && kind != "request_repair" && (a.Instruction != "" || a.NodeRunID != "") {
 		return ErrProjectActionSubmitInvalid
 	}
 	switch kind {
@@ -169,6 +177,10 @@ func normalizeProjectCloseout(kind string, a *projectCloseoutArgs) error {
 	case "complete_task":
 		if strings.TrimSpace(a.Summary) == "" {
 			return errors.New("project closeout: summary required")
+		}
+	case "control_node":
+		if !slices.Contains(projectNodeOperations, a.Operation) || strings.TrimSpace(a.Instruction) == "" || len(a.Instruction) > 8000 || !projectHintID(a.NodeRunID) {
+			return ErrProjectActionSubmitInvalid
 		}
 	case "request_repair":
 		if strings.TrimSpace(a.Instruction) == "" || strings.TrimSpace(a.NodeRunID) == "" {
@@ -204,6 +216,10 @@ func checkProjectCloseout(ctx context.Context, svc *Service, store *TaskStore, r
 	}
 	if isTerminalStatus(task.Status) {
 		return fail(ErrProjectActionSubmitRevoked)
+	}
+	if kind == "control_node" {
+		_, stamp, err := projectControlTarget(ctx, store, run, a)
+		return task, run, stamp, err
 	}
 	stamp := fmt.Sprintf("%d", run.Revision)
 	if kind == "request_repair" {

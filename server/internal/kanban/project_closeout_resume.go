@@ -32,7 +32,7 @@ func (p projectCloseoutProposal) actionID() string {
 }
 func isCloseoutScope(scope string) bool {
 	switch scope {
-	case "record_acceptance", "complete_task", "archive_task", "request_repair":
+	case "record_acceptance", "complete_task", "archive_task", "request_repair", "control_node":
 		return true
 	}
 	return false
@@ -59,6 +59,9 @@ func (snap projectActionSnapshot) closeoutApproval(i ProjectActionIntent) TaskAp
 		detail = p.Args.Summary
 	case "archive_task":
 		title = "归档已结束的任务"
+	case "control_node":
+		title = "项目节点操作"
+		detail += "\n" + p.Args.Operation + " " + p.Args.NodeRunID + "\n" + p.Args.Instruction
 	case "request_repair":
 		title = "在原 Run 返修"
 		detail = p.Args.NodeRunID + " " + p.Args.Instruction
@@ -196,6 +199,8 @@ func (r *projectActionResume) resumeCloseout(ctx context.Context) (ProjectAction
 		return result, nil
 	}
 	switch p.Kind {
+	case "control_node":
+		err = r.applyProjectNodeControl(ctx, p, task, run)
 	case "record_acceptance":
 		_, err = r.store.ReplaceAcceptanceItems(ctx, task.ID, run.ID, a.Items)
 	case "request_repair":
