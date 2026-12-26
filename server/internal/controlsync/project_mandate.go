@@ -117,12 +117,40 @@ func (idx *ProjectOwnerIndex) RevokeWorkMandate(projectID, actorID, role, taskID
 	if idx == nil {
 		return ProjectMandate{}, errors.New("controlsync: project owner index not initialized")
 	}
+	return idx.revokeWorkMandate(projectID, actorID, role, taskID, sessionKey, 0, nil)
+}
+
+// RevokeWorkMandateAtGeneration 在同一锁内比较代次并撤销，避免迟到撤销误伤新代次。
+func (idx *ProjectOwnerIndex) RevokeWorkMandateAtGeneration(projectID, actorID, role, taskID, sessionKey string, generation int64) (ProjectMandate, error) {
+	if idx == nil {
+		return ProjectMandate{}, errors.New("controlsync: project owner index not initialized")
+	}
+	if generation <= 0 {
+		return ProjectMandate{}, fmt.Errorf("%w: generation must be positive", ErrProjectMandateInvalid)
+	}
+	return idx.revokeWorkMandate(projectID, actorID, role, taskID, sessionKey, generation, nil)
+}
+
+func (idx *ProjectOwnerIndex) revokeWorkMandate(projectID, actorID, role, taskID, sessionKey string, generation int64, ref *ProjectRef) (ProjectMandate, error) {
 	idx.mu.Lock()
 	defer idx.mu.Unlock()
+	if ref != nil {
+		owner, ok := idx.data.Owners[projectID]
+		if !ok || owner.OwnerID != actorID || owner.NodeID != ref.NodeID || owner.RootID != ref.RootID || owner.RootInstance != ref.RootInstance || owner.Revision != ref.Revision {
+			return ProjectMandate{}, fmt.Errorf("%w: read mandate owner binding changed", ErrProjectRefStale)
+		}
+	}
 	key := projectMandateKey(projectID, actorID, role, taskID, sessionKey)
 	existing, ok := idx.data.Mandates[key]
 	if !ok {
 		return ProjectMandate{}, fmt.Errorf("%w: %s", ErrProjectMandateNotFound, projectID)
+	}
+	if generation > 0 && existing.Generation != generation {
+		return ProjectMandate{}, fmt.Errorf("%w: expected generation %d, current %d", ErrProjectReadMandateGenerationStale, generation, existing.Generation)
+	}
+	if generation > 0 && existing.Revoked {
+		existing.Scopes = append([]string(nil), existing.Scopes...)
+		return existing, nil
 	}
 	next := idx.data.clone()
 	existing.Revoked = true
