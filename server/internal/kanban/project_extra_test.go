@@ -32,6 +32,14 @@ func TestProjectScheduleApprovalAndMeter(t *testing.T) {
 		t.Fatal("scheduled before approval")
 	}
 	f.approve(t, ask)
+	state, err := f.store.ProjectCutover().ResolveTask(ctx, f.rootID, f.tasks["task-a"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := NewProjectOwnership(f.store, f.ref.NodeID, nil)
+	if !own.OnlyApprovedTaskActions(ctx, f.ref, state.Binding.OwnerID, "", 0, 1) || own.OnlyApprovedTaskActions(ctx, f.ref, state.Binding.OwnerID, state.TaskID, 0, 1) {
+		t.Fatal("schedule must not stale project reads or strip same-task version protection")
+	}
 	events := checks()
 	if len(events) != 1 {
 		t.Fatalf("want one check, got %d", len(events))

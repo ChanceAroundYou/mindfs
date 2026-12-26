@@ -57,13 +57,13 @@ func TestProjectSiblingApprovals(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := state.Binding.OwnerID
-	if !owner.OnlyApprovedLaunches(ctx, f.ref, id, "", 0, 2) || owner.OnlyApprovedLaunches(ctx, f.ref, id, f.tasks["task-b"], 0, 2) || owner.OnlyApprovedLaunches(ctx, f.ref, "wrong", "", 0, 2) {
+	if !owner.OnlyApprovedTaskActions(ctx, f.ref, id, "", 0, 2) || owner.OnlyApprovedTaskActions(ctx, f.ref, id, f.tasks["task-b"], 0, 2) || owner.OnlyApprovedTaskActions(ctx, f.ref, "wrong", "", 0, 2) {
 		t.Fatal("approval history boundary")
 	}
 	if _, err := owner.WriteProjectDecision(ctx, f.ref, ProjectDecisionWrite{DecisionID: "change", RequestID: "change", Kind: "other", PayloadJSON: "{}", ExpectedVersion: 2}); err != nil {
 		t.Fatal(err)
 	}
-	if owner.OnlyApprovedLaunches(ctx, f.ref, id, "", 0, 3) {
+	if owner.OnlyApprovedTaskActions(ctx, f.ref, id, "", 0, 3) {
 		t.Fatal("general decision silently refreshed authority")
 	}
 }

@@ -171,8 +171,15 @@ func (r *projectActionResume) resumeCloseout(ctx context.Context) (ProjectAction
 		return zero, fmt.Errorf("%w: changed run evidence or attempt", ErrProjectActionSubmitConflict)
 	}
 	own := NewProjectOwnership(r.store, p.Ref.NodeID, nil)
+	base, err := own.ProjectDecisionVersion(ctx, p.Ref.ProjectID)
+	if err != nil {
+		return zero, err
+	}
+	if base != p.Version && !own.OnlyApprovedTaskActions(ctx, p.Ref, p.Owner, p.Args.TaskID, p.Version, base) {
+		return zero, ErrProjectDecisionVersionConflict
+	}
 	dec, err := own.WriteProjectDecision(ctx, p.Ref, ProjectDecisionWrite{DecisionID: p.Decision, RequestID: p.Decision + ":decision",
-		ExpectedVersion: p.Version, Kind: "project_" + p.Kind, PayloadJSON: r.snap.Payload})
+		ExpectedVersion: base, Kind: "project_" + p.Kind, PayloadJSON: r.snap.Payload})
 	if err != nil {
 		return zero, err
 	}
@@ -180,7 +187,7 @@ func (r *projectActionResume) resumeCloseout(ctx context.Context) (ProjectAction
 	if err != nil {
 		return zero, err
 	}
-	if current != dec.Version || dec.Version != p.Version+1 {
+	if current != dec.Version || dec.Version != base+1 {
 		return zero, ErrProjectDecisionVersionConflict
 	}
 	if err := own.RecordAuthorizedAction(ctx, p.Ref, ProjectAuthorizedAction{ActionID: result.ActionID, Scope: p.Kind}); err != nil {

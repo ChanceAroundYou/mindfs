@@ -277,7 +277,7 @@ func (r *projectActionResume) freeze(ctx context.Context, exec ProjectActionExec
 	if err != nil {
 		return err
 	}
-	if snap.ExpectedVersion != version && !own.OnlyApprovedLaunches(ctx, r.payload.Ref, r.payload.OwnerID, r.payload.TaskID, snap.ExpectedVersion, version) {
+	if snap.ExpectedVersion != version && !own.OnlyApprovedTaskActions(ctx, r.payload.Ref, r.payload.OwnerID, r.payload.TaskID, snap.ExpectedVersion, version) {
 		return ErrProjectDecisionVersionConflict
 	}
 	dec, err := own.WriteProjectDecision(ctx, r.payload.Ref, ProjectDecisionWrite{DecisionID: snap.DecisionID, RequestID: snap.DecisionID + ":decision", ExpectedVersion: version, Kind: projectActionDecisionKind, PayloadJSON: snap.Payload})

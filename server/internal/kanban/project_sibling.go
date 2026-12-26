@@ -7,39 +7,46 @@ import (
 	"sync"
 )
 
-// Only immutable, individually approved local workflow launches may coexist
+// Only immutable, individually approved local task actions may coexist
 // with a read grant. Plan, permission, ownership and unknown decisions remain
 // version barriers. This does not change the scope, expiry or generation.
-func (o *ProjectOwnership) OnlyApprovedLaunches(ctx context.Context, ref projectref.ProjectRef, owner, exceptTask string, from, to int64) bool {
+func (o *ProjectOwnership) OnlyApprovedTaskActions(ctx context.Context, ref projectref.ProjectRef, owner, exceptTask string, from, to int64) bool {
 	if from < 0 || to <= from || o == nil || o.store == nil {
 		return false
 	}
-	rows, err := o.store.db.QueryContext(ctx, `SELECT d.version,d.request_id,d.decision_id,d.payload_json,a.task_id,a.action_precondition_json
+	rows, err := o.store.db.QueryContext(ctx, `SELECT d.version,d.request_id,d.decision_id,d.payload_json,a.task_id,a.action_precondition_json,d.kind,a.action_kind
  FROM project_decisions d
  JOIN project_action_snapshots s ON s.decision_id=d.decision_id AND s.payload_json=d.payload_json
  JOIN pending_asks a ON a.decision_id=s.request_id
- WHERE d.project_id=? AND d.kind=? AND d.version>? AND d.version<=?
- AND a.kind='approval' AND a.action_kind=? AND a.root_id=? AND a.task_id<>?
+ WHERE d.project_id=? AND d.version>? AND d.version<=?
+ AND a.kind='approval' AND a.root_id=? AND a.task_id<>?
  AND a.decided_by=? AND a.user_id=a.decided_user_id AND a.user_id<>''
  AND a.status IN ('executing','executed','execution_unknown') ORDER BY d.version`,
-		ref.ProjectID, projectActionDecisionKind, from, to, PendingAskActionProjectStartWorkflow, ref.RootID, exceptTask, PendingAskActorUser)
+		ref.ProjectID, from, to, ref.RootID, exceptTask, PendingAskActorUser)
 	if err != nil {
 		return false
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var req, id, raw, task, pre string
+		var req, id, raw, task, pre, kind, approval string
 		var version int64
-		if rows.Scan(&version, &req, &id, &raw, &task, &pre) != nil || version != from+1 || req != id+":decision" {
-			return false
-		}
-		payload, err := decodeProjectActionPayload(raw)
-		if err != nil || payload.Ref != ref || payload.OwnerID != owner || payload.TaskID != task || payload.ContextKey != ProjectMainContextKey {
+		if rows.Scan(&version, &req, &id, &raw, &task, &pre, &kind, &approval) != nil || version != from+1 || req != id+":decision" {
 			return false
 		}
 		var pins map[string]any
-		if json.Unmarshal([]byte(pre), &pins) != nil || pins["snapshot_hash"] != projectPayloadHash(raw) || pins["graph_digest"] != payload.GraphDigest {
+		if json.Unmarshal([]byte(pre), &pins) != nil || pins["snapshot_hash"] != projectPayloadHash(raw) {
 			return false
+		}
+		if kind == projectActionDecisionKind {
+			payload, err := decodeProjectActionPayload(raw)
+			if err != nil || approval != PendingAskActionProjectStartWorkflow || payload.Ref != ref || payload.OwnerID != owner || payload.TaskID != task || payload.ContextKey != ProjectMainContextKey || pins["graph_digest"] != payload.GraphDigest {
+				return false
+			}
+		} else {
+			var proposal projectCloseoutProposal
+			if json.Unmarshal([]byte(raw), &proposal) != nil || !isCloseoutScope(proposal.Kind) || approval != "project."+proposal.Kind || kind != "project_"+proposal.Kind || proposal.Ref != ref || proposal.Owner != owner || proposal.Args.TaskID != task || proposal.Decision != id || pins["graph_digest"] != projectPayloadHash(raw) {
+				return false
+			}
 		}
 		from = version
 	}

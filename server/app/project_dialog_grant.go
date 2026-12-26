@@ -207,7 +207,7 @@ func (r *projectDialogReadGrantSource) resolveMandate(ctx context.Context,
 		return controlsync.ProjectMandate{}, "", 0,
 			projectDialogGrantDenied("project read mandate expired")
 	}
-	if mandate.DecisionVersion != currentVersion && !local.OnlyApprovedLaunches(ctx, req.Ref, ownerID, "", mandate.DecisionVersion, currentVersion) {
+	if mandate.DecisionVersion != currentVersion && !local.OnlyApprovedTaskActions(ctx, req.Ref, ownerID, "", mandate.DecisionVersion, currentVersion) {
 		return controlsync.ProjectMandate{}, "", 0,
 			projectDialogGrantDenied("project read mandate decision version %d is stale (current %d)",
 				mandate.DecisionVersion, currentVersion)
