@@ -33,16 +33,13 @@
   flex: 1;
   gap: 0;
 }
-[data-project-workspace-root] {
-  --pr-ink: color-mix(in srgb, var(--pr-accent) 72%, var(--text-primary));
-}
 .pr-tabs [role="group"] {
   display: flex;
   box-sizing: border-box;
   height: 26px;
   padding: 2px;
   border-radius: 8px;
-  background: var(--node-badge-bg);
+  background: color-mix(in srgb, var(--pr-accent) 10%, var(--panel-bg));
 }
 .pr-tabs button {
   position: relative;
@@ -65,7 +62,7 @@
   inset: -6px 0;
 }
 .pr-tabs button[aria-pressed="true"] {
-  color: var(--pr-ink, var(--pr-accent));
+  color: var(--pr-accent);
   background: var(--panel-bg);
   box-shadow: 0 1px 4px rgb(15 23 42 / 12%);
 }
@@ -205,7 +202,7 @@
   border-radius: 7px;
   background: transparent;
   border: 0;
-  color: var(--pr-ink, var(--accent-color));
+  color: var(--pr-accent, var(--accent-color));
   font: inherit;
   cursor: pointer;
 }

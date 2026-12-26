@@ -79,7 +79,7 @@ test('project view switch fits the header and follows the breadcrumb node color'
   const css = read('../src/components/task/projectWorkspace.css');
   expect(header).toMatch(/"--pr-accent":\s*rootColor\?\.trim\(\)/);
   expect(css).toMatch(/\.pr-tabs \[role="group"\]\s*\{[^}]*height:\s*26px/);
-  expect(css).toMatch(/\.pr-tabs button\[aria-pressed="true"\]\s*\{[^}]*var\(--pr-accent/);
+  expect(css).toMatch(/\.pr-tabs button\[aria-pressed="true"\]\s*\{[^}]*color: var\(--pr-accent\);/);
   expect(css).toMatch(/\.pr-tabs button::after\s*\{[^}]*inset:\s*-6px 0/);
 });
 
@@ -92,13 +92,13 @@ test('project chat has no persistent pause control or authorization toolbar', ()
   expect(panel).toContain('<ProjectPlanRow');
 });
 
-test('board lanes extend behind the cards and the switch uses a neutral track', () => {
+test('board lanes extend behind the cards and the switch track follows the node accent', () => {
   const board = read('../src/components/task/TaskBoardView.tsx');
   const css = read('../src/components/task/projectWorkspace.css');
   expect(board).toContain('className="pr-lane"');
   expect(css).toMatch(/\.pr-lane\s*\{[^}]*background:/);
   expect(css).toMatch(/\.pr-lane\s*\{[^}]*box-sizing: border-box/);
-  expect(css).toMatch(/\.pr-tabs \[role="group"\]\s*\{[^}]*background: var\(--node-badge-bg\)/);
+  expect(css).toMatch(/\.pr-tabs \[role="group"\]\s*\{[^}]*background: color-mix\(in srgb, var\(--pr-accent\)/);
   expect(css).toMatch(/\.pr-tabs button\[aria-pressed="true"\]\s*\{[^}]*box-shadow: 0 1px/);
 });
 
