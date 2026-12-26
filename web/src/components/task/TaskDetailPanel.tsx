@@ -182,8 +182,8 @@ export function TaskDetailPanel({ detail, onClose, onOpenSession, onMoved, onTas
       <div className="task-detail-content" style={{ display: "flex", flexDirection: "column", gap: "6px", minWidth: 0, flex: "1 0 auto" }}>
         <TaskProjectPilot {...pilot} />
         <ConversationView
-          projectManaged={pilot.snapshot?.owner === "project"}
           task={task}
+          projectManaged={pilot.snapshot?.owner === "project"}
           taskId={task.id}
           rootId={task.root_id}
           nodeId={nodeId}
