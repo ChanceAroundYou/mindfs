@@ -1830,7 +1830,7 @@ groups:
       - server/internal/api/stream_hub.go:if state.AwaitingAnswer {
       - server/internal/api/appcontext_notify.go:func askUserStreamEvent(
       - server/internal/api/http_sessions.go:item["awaiting_answer"] = true
-      - server/internal/api/ws.go:MarkSessionAwaiting(rootID, key, "", false)
+      - server/internal/api/ws.go:MarkSessionAwaiting(rootID, key, toolUseID, false)
       - server/internal/agent/claude/session_ask_user.go:func (s *session) askUserWaiter(
       - server/internal/agent/claude/session_ask_user.go:var askUserWaiterGrace = 2 * time.Second
       - server/internal/api/usecase/session_stream_events.go:func deliverAskUserAnswer(
