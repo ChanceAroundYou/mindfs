@@ -162,7 +162,7 @@ func sameProjectDialogReadGrant(a, b ProjectDialogReadGrant) bool {
 // 仅在服务侧注入了匹配当前项目/根实例/当前根路径且未过期的授权后才启用；
 // 未装配授权来源且没有静态授权时返回 nil,nil（默认关闭）；来源缺失、
 // 未授权、撤销或过期时返回明确拒绝错误。
-func (s *Service) projectDialogToolSpecs(turn *ProjectContextTurn, msg ProjectDialogMessage) ([]RouterToolSpec, error) {
+func (s *Service) projectDialogToolSpecs(ctx context.Context, turn *ProjectContextTurn, msg ProjectDialogMessage, input *ProjectContextRunInput) ([]RouterToolSpec, error) {
 	if turn == nil {
 		return nil, fmt.Errorf("%w: project dialog read turn required", ErrRouterReadUnauthorized)
 	}
@@ -265,7 +265,15 @@ func (s *Service) projectDialogToolSpecs(turn *ProjectContextTurn, msg ProjectDi
 	env := &routerToolEnv{projectReadTarget: check}
 	tools := env.projectDialogReadTools()
 	if s.ProjectTaskIntake != nil && turn.ContextKey == ProjectMainContextKey && turn.TaskID == "" {
-		tools = append(tools, env.projectFindFiles(), env.projectTasks(turn))
+		input.observationCheck = check
+		tools = append(tools, env.projectFindFiles(), env.projectSearchCode(), env.projectGitInspect())
+		for i := range tools {
+			tools[i] = scopeProjectRead(tools[i], turn, env)
+		}
+		tools = append(tools, env.projectTasks(turn), env.projectInspect(turn), env.projectValidateRunflow())
+		if status := s.ProjectDialogActionPilotStatus(ctx, projectDialogMainBinding(turn)); status.Eligible && s.routerTranscriptReader() != nil {
+			tools = append(tools, env.projectNodeSession(turn, status))
+		}
 		if workspaceTaskRequest(msg) && !s.ProjectPilotOccupied(rootID) && s.ApprovalCreator() != nil && s.ApprovalUser() != "" {
 			turn.canCreate = true
 			tools = append(tools, env.projectCreateTask(turn, msg))
@@ -274,6 +282,9 @@ func (s *Service) projectDialogToolSpecs(turn *ProjectContextTurn, msg ProjectDi
 	for i := range tools {
 		handler, name := tools[i].Handler, tools[i].Name
 		tools[i].Handler = func(ctx context.Context, args json.RawMessage) (string, error) {
+			if bound, ok := ProjectContextTurnFromContext(ctx); !ok || bound != turn {
+				return "", ErrProjectContextTurnInactive
+			}
 			if err := turn.ValidateToolCall(ctx, name); err != nil {
 				return "", err
 			}

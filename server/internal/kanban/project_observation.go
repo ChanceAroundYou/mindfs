@@ -1,0 +1,273 @@
+package kanban
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sort"
+	"strings"
+	"time"
+)
+
+type projectCapability struct {
+	Name       string         `json:"name"`
+	Registered bool           `json:"registered"`
+	Bound      bool           `json:"bound"`
+	Available  bool           `json:"available"`
+	Reason     string         `json:"reason,omitempty"`
+	Approval   bool           `json:"approval_required,omitempty"`
+	Schema     map[string]any `json:"schema,omitempty"`
+}
+
+// Snapshot the actual project functions after pilot and closeout injection.
+// Task Router tools are diagnostic entries only; never borrow their handlers.
+func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextTurn, cfg RouterConfig) {
+	if in.dialog == nil || in.observationCheck == nil || turn.ContextKey != ProjectMainContextKey {
+		return
+	}
+	specs := map[string]RouterToolSpec{}
+	for _, tool := range in.Tools {
+		specs[tool.Name] = tool
+	}
+	if _, ok := specs["project_inspect"]; !ok {
+		return
+	}
+	tool := RouterToolSpec{Name: "router_capabilities", Object: RouterToolTask, Action: "capabilities", Class: RouterToolRead, Mutability: RouterToolReadOnly,
+		Description: "查本回合实际绑定、不可用原因、接管状态和请求配置。指定 name 查单个工具及输入结构。可调用不表示动作已获批准。",
+		InputSchema: objectSchema(map[string]any{"name": map[string]any{"type": "string"}}, nil)}
+	tool.Handler = func(ctx context.Context, raw json.RawMessage) (string, error) {
+		var args struct {
+			Name string `json:"name"`
+		}
+		if err := decodeRouterReadArgs(raw, &args); err != nil {
+			return "", err
+		}
+		if bound, ok := ProjectContextTurnFromContext(ctx); !ok || bound != turn {
+			return "", ErrProjectContextTurnInactive
+		}
+		if err := turn.ValidateToolCall(ctx, "router_capabilities"); err != nil {
+			return "", err
+		}
+		svc := turn.holder.service
+		// Use the grant captured by this turn, including revocation and expiry.
+		if _, err := in.observationCheck(); err != nil {
+			return "", err
+		}
+		status := svc.ProjectDialogActionPilotStatus(ctx, projectDialogMainBinding(turn))
+		rows := map[string]projectCapability{}
+		for _, t := range RouterToolSurface() {
+			rows[t.Name] = projectCapability{Name: t.Name, Registered: true, Reason: "task_router_only"}
+		}
+		for key, t := range specs {
+			row := projectCapability{Name: key, Registered: true, Bound: t.Handler != nil, Available: t.Handler != nil}
+			if key == args.Name {
+				row.Schema = t.InputSchema
+			}
+			rows[key] = row
+		}
+		reason := ""
+		switch {
+		case svc.ApprovalCreator() == nil || svc.ApprovalUser() == "":
+			reason = "approval_channel_missing"
+		case status.Piloted:
+			reason = "pilot_occupied"
+		case !workspaceTaskRequest(*in.dialog):
+			reason = "workspace_user_turn_required"
+		}
+		describe := func(key, reason string, approval bool) {
+			row := rows[key]
+			row.Name, row.Registered, row.Approval = key, true, approval
+			if reason == "" && !row.Bound {
+				reason = "not_bound_this_turn"
+			}
+			row.Available, row.Reason = row.Bound && reason == "", reason
+			rows[key] = row
+		}
+		describe("project_create_task", reason, false)
+		reason = ""
+		switch {
+		case !status.Piloted:
+			reason = "pilot_required"
+		case !status.Eligible:
+			reason = "pilot_ineligible"
+		case turn.dialogPilot == nil:
+			reason = "not_bound_this_turn"
+		case !turn.HasPilotApprovalChannel():
+			reason = "approval_channel_missing"
+		}
+		workerReason := reason
+		if status.Eligible {
+			workerReason = ""
+			if svc.routerTranscriptReader() == nil {
+				workerReason = "transcript_port_missing"
+			}
+		}
+		describe("router_read_node_session", workerReason, false)
+		for _, name := range []string{projectActionToolName, "project_record_acceptance", "project_request_repair", "project_complete_task", "project_archive_task"} {
+			describe(name, reason, true)
+		}
+		result := []projectCapability{}
+		for _, row := range rows {
+			if args.Name == "" || row.Name == args.Name {
+				result = append(result, row)
+			}
+		}
+		if len(result) == 0 {
+			result = append(result, projectCapability{Name: args.Name, Reason: "not_registered"})
+		}
+		sort.Slice(result, func(i, j int) bool { return result[i].Name < result[j].Name })
+		next := svc.ProjectRouterConfig(turn.Ref).Normalized()
+		return marshalRouterToolJSON(map[string]any{"context": turn.ContextKey, "project_id": turn.ProjectID, "root_id": turn.RootID, "turn_id": turn.TurnID, "revision": turn.Ref.Revision,
+			"turn_request": RouterSelection{Agent: cfg.Agent, Model: cfg.Model, Effort: cfg.Effort},
+			"next_config":  RouterSelection{Agent: next.Agent, Model: next.Model, Effort: next.Effort},
+			"pilot_task":   status.TaskID, "pilot_eligible": status.Eligible, "generation": status.CutoverGeneration, "tools": result,
+			"scope": "turn binding only; approval and current state are checked at invocation", "as_of": time.Now().UTC()})
+	}
+	specs[tool.Name] = tool
+	in.Tools = append(in.Tools, tool)
+}
+
+func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec {
+	return RouterToolSpec{Name: "project_inspect", Object: RouterToolTask, Action: "inspect_project", Class: RouterToolRead, Mutability: RouterToolReadOnly,
+		Description: "只读。plan 项目计划；pending 未处理审批和问题；approvals 审批记录；events 任务事件；routing 调度事件；wake 项目主对话唤醒收据；worktrees 工作树；nodes 节点状态、模型与进度时间；runs 执行版本；receipts 节点事件；acceptance 验收证据。按 task（ID 或 #编号）过滤，offset 翻页。无记录不能推断执行成功。",
+		InputSchema: objectSchema(map[string]any{
+			"view": map[string]any{"type": "string", "enum": []string{"plan", "pending", "approvals", "events", "routing", "wake", "worktrees", "nodes", "runs", "receipts", "acceptance"}},
+			"task": projectTaskSelectorSchema(), "offset": map[string]any{"type": "integer", "minimum": 0},
+		}, []string{"view"}),
+		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
+			var a struct {
+				View   string `json:"view"`
+				Task   string `json:"task"`
+				Offset int    `json:"offset"`
+			}
+			if err := decodeRouterReadArgs(raw, &a); err != nil {
+				return "", err
+			}
+			if a.Offset < 0 {
+				return "", errors.New("INVALID_OFFSET")
+			}
+			if _, err := e.routerReadTargetForTurn(); err != nil {
+				return "", err
+			}
+			store := turn.holder.taskStore()
+			if store == nil || store.root.ID != turn.RootID {
+				return "", ErrRouterReadCrossProject
+			}
+			out := map[string]any{"view": a.View, "project_id": turn.ProjectID, "root_id": turn.RootID, "state": "ok", "as_of": time.Now().UTC()}
+			taskID := ""
+			if a.Task != "" {
+				opts, err := projectTaskFilter(a.Task)
+				if err != nil {
+					return "", err
+				}
+				tasks, err := store.ListTasks(ctx, opts)
+				if err != nil {
+					return "", errors.New("TASK_LOOKUP_UNAVAILABLE")
+				}
+				if len(tasks) != 1 {
+					out["state"] = "not_found"
+					return marshalRouterToolJSON(out)
+				}
+				taskID = tasks[0].ID
+				out["task_id"] = taskID
+			}
+			var query string
+			params := []any{turn.RootID, taskID, taskID}
+			switch a.View {
+			case "plan":
+				if taskID != "" || a.Offset != 0 {
+					return "", errors.New("PLAN_IS_PROJECT_SCOPED")
+				}
+				plan, err := store.ProjectPlan(ctx, projectDialogMainBinding(turn))
+				if err != nil {
+					return "", errors.New("PLAN_UNAVAILABLE")
+				}
+				plan.Goal, _ = redactRouterReadContent(plan.Goal)
+				plan.Stage, _ = redactRouterReadContent(plan.Stage)
+				plan.Roadmap, _ = redactRouterReadContent(plan.Roadmap)
+				out["plan"] = plan
+				return marshalRouterToolJSON(out)
+			case "events":
+				query = `SELECT e.id event_id,e.task_id,e.type,e.created_at FROM task_events e JOIN tasks t ON t.id=e.task_id WHERE t.root_id=? AND (?='' OR t.id=?) ORDER BY e.created_at DESC,e.id DESC`
+			case "routing":
+				query = `SELECT e.id event_id,e.task_id,e.run_id,e.kind,e.status,e.turn_id,e.created_at,e.completed_at FROM router_events e JOIN tasks t ON t.id=e.task_id AND t.root_id=e.root_id WHERE t.root_id=? AND (?='' OR t.id=?) ORDER BY e.created_at DESC,e.id DESC`
+			case "pending", "approvals":
+				user := turn.holder.service.ApprovalUser()
+				if user == "" {
+					return "", errors.New("APPROVAL_ACCOUNT_UNAVAILABLE")
+				}
+				params = append(params, user)
+				query = `SELECT a.id approval_id,a.task_id,a.runflow_id run_id,a.node_id,a.kind,a.action_kind,a.status,a.decision_id,a.created_at,a.decided_at,a.executed_at,a.execution_unknown_at,
+ CASE WHEN a.action_kind LIKE 'project.%' AND json_valid(a.execution_result_json) THEN json_extract(a.execution_result_json,'$.action_id') END action_id,
+ CASE WHEN a.action_kind LIKE 'project.%' AND json_valid(a.execution_result_json) THEN json_extract(a.execution_result_json,'$.run_id') END result_run_id FROM pending_asks a JOIN tasks t ON t.id=a.task_id AND t.root_id=a.root_id WHERE t.root_id=? AND (?='' OR t.id=?) AND a.user_id=?`
+				if a.View == "pending" {
+					query += ` AND a.status IN ('pending','answering','approved','executing','execution_unknown')`
+				} else {
+					query += ` AND a.kind='approval'`
+				}
+				query += ` ORDER BY a.created_at DESC,a.id DESC`
+			case "wake":
+				// Use only the inbox of this exact main binding. Do not read other chat subscribers.
+				params = []any{turn.RootID, turn.ProjectID, projectDialogMainBinding(turn).SessionKey, turn.Ref.Revision, turn.Ref.RootInstance, turn.OwnerID, taskID, taskID}
+				query = `SELECT i.request_id,i.turn_id,i.state receipt_state,i.received_at,i.consumed_at,i.processed_at,
+ json_extract(CASE WHEN ev.type='object' THEN ev.value ELSE '{}' END,'$.task_id') task_id,json_extract(CASE WHEN ev.type='object' THEN ev.value ELSE '{}' END,'$.run_id') run_id,json_extract(CASE WHEN ev.type='object' THEN ev.value ELSE '{}' END,'$.reason') reason
+ FROM (SELECT *,CASE WHEN json_valid(payload_json) THEN payload_json ELSE '{}' END payload FROM project_inbox_messages) i,json_each(i.payload,'$.events') ev
+ WHERE i.root_id=? AND i.project_id=? AND i.session_key=? AND i.binding_version=? AND i.task_id=''
+ AND json_extract(i.payload,'$.kind')='project_task_event' AND json_extract(i.payload,'$.root_instance')=? AND json_extract(i.payload,'$.owner_id')=?
+ AND (?='' OR json_extract(CASE WHEN ev.type='object' THEN ev.value ELSE '{}' END,'$.task_id')=?) ORDER BY i.received_at DESC,i.request_id,ev.key`
+			case "runs":
+				query = `SELECT r.task_id,r.id run_id,t.status task_status,cast(EXISTS(SELECT 1 FROM task_execution_engines e WHERE e.task_id=t.id AND e.runflow_id=r.id) as text) current_binding,cast(r.revision as text) revision,r.workflow_id,r.graph_hash,r.created_at,r.updated_at FROM runflows r JOIN tasks t ON t.id=r.task_id WHERE t.root_id=? AND (?='' OR t.id=?) ORDER BY r.created_at DESC,r.id DESC`
+			case "nodes":
+				query = `SELECT r.task_id,r.id run_id,n.id node_run_id,n.node_id,n.agent,n.model,n.status,n.pending_reason,cast(n.execution_gen as text) execution_gen,n.worktree_id,n.not_before,n.started_at,n.last_output_at,n.finished_at,n.updated_at FROM runflow_nodes n JOIN runflows r ON r.id=n.run_id JOIN tasks t ON t.id=r.task_id WHERE t.root_id=? AND (?='' OR t.id=?) ORDER BY n.updated_at DESC,n.id DESC`
+			case "receipts":
+				query = `SELECT r.task_id,e.run_id,e.node_run_id,e.node_id,e.type,cast(e.seq as text) seq,e.created_at FROM runflow_events e JOIN runflows r ON r.id=e.run_id JOIN tasks t ON t.id=r.task_id WHERE t.root_id=? AND (?='' OR t.id=?) ORDER BY e.created_at DESC,e.run_id,e.seq DESC`
+			case "acceptance":
+				query = `SELECT a.task_id,a.run_id,a.node_id,a.status,a.id item_id,a.evidence_class,a.evidence_ref,a.updated_at FROM task_acceptance_items a JOIN tasks t ON t.id=a.task_id WHERE t.root_id=? AND (?='' OR t.id=?) ORDER BY a.updated_at DESC,a.id`
+			case "worktrees":
+				query = `SELECT w.task_id,w.worktree_id,w.branch,w.state,w.node_run_id FROM task_worktrees w JOIN tasks t ON t.id=w.task_id WHERE t.root_id=? AND (?='' OR t.id=?) ORDER BY w.updated_at DESC,w.task_id,w.worktree_id`
+			default:
+				return "", errors.New("UNKNOWN_VIEW")
+			}
+			rows, err := store.db.QueryContext(ctx, query+" LIMIT 21 OFFSET ?", append(params, a.Offset)...)
+			if err != nil {
+				return "", errors.New("PROJECT_LEDGER_UNAVAILABLE")
+			}
+			defer rows.Close()
+			names, err := rows.Columns()
+			if err != nil {
+				return "", err
+			}
+			items := []map[string]string{}
+			for rows.Next() {
+				if len(items) == 20 {
+					out["next_offset"] = a.Offset + 20
+					break
+				}
+				values := make([]any, len(names))
+				ptr := make([]any, len(values))
+				for i := range ptr {
+					ptr[i] = &values[i]
+				}
+				if err := rows.Scan(ptr...); err != nil {
+					return "", errors.New("PROJECT_LEDGER_UNAVAILABLE")
+				}
+				row := map[string]string{}
+				for i, k := range names {
+					if v, ok := values[i].(string); ok && v != "" {
+						if k == "evidence_ref" && routerReadSensitivePath(v) {
+							continue
+						}
+						clean, _ := redactRouterReadContent(strings.TrimSpace(v))
+						row[k], _ = truncateRouterReadContent(clean, 180)
+					}
+				}
+				items = append(items, row)
+			}
+			if rows.Err() != nil {
+				return "", errors.New("PROJECT_LEDGER_UNAVAILABLE")
+			}
+			out["items"] = items
+			out["truncated"] = out["next_offset"] != nil
+			return marshalRouterToolJSON(out)
+		}}
+}

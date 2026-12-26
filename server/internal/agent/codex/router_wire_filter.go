@@ -58,7 +58,9 @@ func routerModelRequest(body []byte, model string, tools []types.ToolSpec) ([]by
 			return nil, errors.New("missing router tool schema")
 		}
 		defs = append(defs, map[string]any{
-			"type": "function", "name": spec.Name,
+			// Responses defaults can normalize omitted strict to all fields required.
+			// Our shared tool contracts intentionally contain optional selectors.
+			"type": "function", "name": spec.Name, "strict": false,
 			"description": spec.Description, "parameters": spec.InputSchema,
 		})
 	}

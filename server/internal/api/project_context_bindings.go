@@ -66,3 +66,22 @@ func (b *routerToolBindings) validateTurnCall(ctx context.Context, turn *project
 	}
 	return turn.validate(ctx, toolName)
 }
+
+// SDK callbacks can start a fresh context, notably in the Claude MCP bridge.
+// The closure is private to one BeginTurn. Its guard runs before this wrapper,
+// so a late callback cannot pick up a replacement turn with the same ID.
+func projectTurnHandlers(turn *kanban.ProjectContextTurn, specs []kanban.RouterToolSpec) []kanban.RouterToolSpec {
+	out := append([]kanban.RouterToolSpec(nil), specs...)
+	for i, spec := range specs {
+		if spec.Handler == nil {
+			continue
+		}
+		out[i].Handler = func(ctx context.Context, raw json.RawMessage) (string, error) {
+			if current, ok := kanban.ProjectContextTurnFromContext(ctx); ok && current != turn {
+				return "", kanban.ErrProjectContextTurnInactive
+			}
+			return spec.Handler(kanban.WithProjectContextTurn(ctx, turn), raw)
+		}
+	}
+	return out
+}
