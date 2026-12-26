@@ -92,7 +92,7 @@ func TestProjectClaudeToolSet(t *testing.T) {
 	empty := ""
 	policy := &types.ToolPolicy{ProjectClaude: true, DenyByDefault: true, BuiltinTools: &empty}
 	o := OpenOptions{AgentName: "claude", RootPath: t.TempDir(), ConfigDir: t.TempDir(), ToolPolicy: policy}
-	for _, name := range []string{"project_find_files", "project_tasks", "project_create_task", "project_record_acceptance", "project_request_repair", "project_complete_task", "project_archive_task", "project_control_node", "project_review", "project_schedule_check", "project_unknown"} {
+	for _, name := range []string{"project_find_files", "project_tasks", "project_create_task", "project_record_acceptance", "project_request_repair", "project_complete_task", "project_archive_task", "project_control_node", "project_review", "project_schedule_check", "project_control_run", "project_unknown"} {
 		policy.AllowedTools = []string{types.RouterToolPrefix + name}
 		o.Tools = []types.ToolSpec{{Name: name, Handler: func(context.Context, json.RawMessage) (string, error) { return "", nil }}}
 		if _, err := newProjectGate(&o); (err != nil) != (name == "project_unknown") {

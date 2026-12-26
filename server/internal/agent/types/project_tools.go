@@ -8,7 +8,7 @@ func ProjectToolClass(name string) (read, write bool) {
 		"router_list_attachments", "router_read_attachment", "router_view_image", "router_browser_inspect", "router_read_resource",
 		"router_capabilities", "router_search_code", "router_git_inspect", "project_inspect", "router_validate_runflow", "router_read_node_session":
 		return true, false
-	case "project_create_task", "router_start_runflow", "project_record_acceptance", "project_complete_task", "project_archive_task", "project_request_repair", "project_control_node", "project_review", "project_schedule_check":
+	case "project_create_task", "router_start_runflow", "project_record_acceptance", "project_complete_task", "project_archive_task", "project_request_repair", "project_control_node", "project_review", "project_schedule_check", "project_control_run":
 		return false, true
 	}
 	return false, false

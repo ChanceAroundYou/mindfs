@@ -15,6 +15,7 @@ import (
 
 // A model can propose one action. Only the separately claimed approval may apply it.
 type projectCloseoutArgs struct {
+	Control     *projectRunControl    `json:"control,omitempty"`
 	Reviewer    *RouterSelection      `json:"reviewer,omitempty"`
 	At          string                `json:"at,omitempty"`
 	Reason      string                `json:"reason,omitempty"`
@@ -29,7 +30,7 @@ type projectCloseoutArgs struct {
 }
 
 func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContextTurn, store *TaskStore, pilot *ProjectDialogActionPilot) error {
-	for _, kind := range []string{"record_acceptance", "complete_task", "archive_task", "request_repair", "control_node", "review", "schedule_check"} {
+	for _, kind := range []string{"record_acceptance", "complete_task", "archive_task", "request_repair", "control_node", "review", "schedule_check", "control_run"} {
 		name := "project_" + kind
 		for _, existing := range in.Tools {
 			if existing.Name == name {
@@ -51,6 +52,11 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 			required = append(required, "items")
 		}
 		description := "申请对已移交的指定任务和当前 Run 执行" + kind + "；验收与完成必须有可核验的证据，归档只允许终态。只创建审批卡，获批执行后再处理下一步。"
+		if kind == "control_run" {
+			properties["control"] = projectRunControlSchema()
+			required = append(required, "control")
+			description = "按当前 run_id 和 revision 逐项申请 pause 暂停、resume 恢复已暂停运行、edit 修改未执行部分（提供完整 graph）、answer 回答 Worker 问题（ask_id 和 answers）。不能回答审批。"
+		}
 		if kind == "review" {
 			properties["reviewer"] = objectSchema(map[string]any{
 				"agent":  map[string]any{"type": "string", "enum": []string{"codex"}},
@@ -188,6 +194,9 @@ func normalizeProjectCloseout(kind string, a *projectCloseoutArgs) error {
 	if a.ActionSeq == nil || *a.ActionSeq < 0 || strings.TrimSpace(a.TaskID) == "" || strings.TrimSpace(a.RunID) == "" || !isCloseoutScope(kind) {
 		return ErrProjectActionSubmitInvalid
 	}
+	if (kind == "control_run") != (a.Control != nil) {
+		return ErrProjectActionSubmitInvalid
+	}
 	if err := validateProjectExtra(kind, a); err != nil {
 		return err
 	}
@@ -249,6 +258,10 @@ func checkProjectCloseout(ctx context.Context, svc *Service, store *TaskStore, r
 		return task, run, stamp, err
 	}
 	stamp := fmt.Sprintf("%d", run.Revision)
+	if kind == "control_run" {
+		stamp, err := projectRunControlStamp(ctx, store, task, run, a.Control)
+		return task, run, stamp, err
+	}
 	if kind == "schedule_check" || kind == "review" {
 		extra, err := projectExtraStamp(ctx, svc, store, kind, task, run, a)
 		return task, run, extra, err

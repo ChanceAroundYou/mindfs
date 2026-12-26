@@ -18,7 +18,7 @@ func projectApprovalScope(kind string) (string, bool) {
 	switch kind {
 	case projectStartApproval:
 		return "start_workflow", true
-	case "project.record_acceptance", "project.complete_task", "project.archive_task", "project.request_repair", "project.control_node", "project.review", "project.schedule_check":
+	case "project.record_acceptance", "project.complete_task", "project.archive_task", "project.request_repair", "project.control_node", "project.review", "project.schedule_check", "project.control_run":
 		return strings.TrimPrefix(kind, "project."), true
 	default:
 		return "", false
