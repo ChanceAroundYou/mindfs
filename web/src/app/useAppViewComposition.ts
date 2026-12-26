@@ -348,7 +348,7 @@ export function useAppViewComposition(params: UseAppViewCompositionParams) {
   }, [applyTaskDetails]);
   const { kanbanTaskPanel
   } = useAppKanbanTaskPanel({
-    workspaceOpen, mainView, currentRootId, currentRootIdRef, workspaceBoard,
+    workspaceOpen, mainView, currentRootId, currentRootIdRef, workspaceBoard, projectNodeId: currentRootNodeId || getNodeIdForRoot(currentRootId || ""),
     workspaceFilter, changeWorkspaceFilter, workspaceCollapsedKeys, toggleWorkspaceProject,
     setWorkspaceBoardToken, managedRootIds, getRootDisplayName, openWorkspaceProject,
     openWorkspaceTaskDetail, handleWorkspaceCreateTask, setSelectedKanbanTaskId, kanbanTasksLoading,

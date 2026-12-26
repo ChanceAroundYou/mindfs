@@ -25126,6 +25126,15 @@ groups:
       - server/internal/api/http_project_pilot_control.go
       - server/app/project_pilot_control.go
       - server/app/project_pilot_initialize.go
+      - server/app/project_workspace.go
+      - server/app/project_workspace_test.go
+      - server/internal/api/http_project_workspace.go
+      - server/internal/kanban/project_workspace.go
+      - web/src/components/task/ProjectWorkspace.tsx
+      - web/src/components/task/useProjectWorkspace.ts
+      - web/src/components/task/projectWorkspace.css
+      - web/src/services/task/projectWorkspace.ts
+      - web/tests/project-workspace.test.ts
       # Codex 必须走隔离动态工具协议，热切换后重建回合，复核按当前工作树取证。
       - server/internal/agent/codex/router_provider.go
       - server/internal/agent/codex/router_rpc.go
@@ -25981,6 +25990,10 @@ groups:
       - 'server/app/project_pilot_control_test.go:func TestLCProjectPilotOperator('
       - 'server/app/project_pilot_initialize.go:func (src *projectDialogReadGrantSource) initialPilotSnapshot('
       - 'server/app/project_pilot_control_test.go:func TestLCProjectPilotRootRegistration('
+      - 'server/app/project_workspace_test.go:func TestProjectWorkspace('
+      - 'server/internal/api/http_project_workspace.go:func (h *HTTPHandler) handleProjectWorkspace('
+      - 'server/internal/kanban/project_workspace.go:func (s *Service) WorkspaceHistory('
+      - 'web/src/components/task/ProjectWorkspace.tsx:export function ProjectWorkspace('
       - 'server/internal/agent/pool_open.go:return openCodexRouter(def, in)'
       - 'server/internal/agent/codex/router_rpc.go:func (r *routerRPC) reply('
       - 'server/internal/agent/codex/router_wire_filter.go:func copyRouterEvents('

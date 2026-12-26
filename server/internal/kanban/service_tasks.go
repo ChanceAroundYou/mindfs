@@ -9,6 +9,16 @@ import (
 )
 
 func (s *Service) CreateTask(ctx context.Context, in CreateTaskInput) (TaskDetail, error) {
+	return s.createTask(ctx, in, false)
+}
+
+// CreateProjectTask stores the original input in the creation event. The caller
+// submits it once to project-main, never to the legacy task dispatch queue.
+func (s *Service) CreateProjectTask(ctx context.Context, in CreateTaskInput) (TaskDetail, error) {
+	return s.createTask(ctx, in, true)
+}
+
+func (s *Service) createTask(ctx context.Context, in CreateTaskInput, project bool) (TaskDetail, error) {
 	rootID := strings.TrimSpace(in.RootID)
 	if rootID == "" {
 		return TaskDetail{}, errors.New("root_id required")
@@ -57,7 +67,7 @@ func (s *Service) CreateTask(ctx context.Context, in CreateTaskInput) (TaskDetai
 	//
 	// 「立即执行」勾掉时（StartImmediately=false）留言带 deferred 标记入队、
 	// 不派发：任务立刻出现在看板上，用户之后点「立即执行」（RunNow）再交给 Router。
-	if input != "" {
+	if input != "" && !project {
 		activitySvc, actErr := s.ActivityServiceForRoot(rootID)
 		if actErr == nil {
 			var choice string

@@ -16,7 +16,7 @@ import (
 // The HTTP handler always rebuilds this snapshot before a mutation. Neither the
 // actor nor the project reference comes from the browser.
 func (m *workspaceManager) pilotControl(ws *api.AppContext, src *projectDialogReadGrantSource) *api.PilotControl {
-	return &api.PilotControl{Snapshot: func(ctx context.Context, p kanban.ProjectPilotPreflight) (api.PilotSnapshot, error) {
+	return &api.PilotControl{Workspace: m.projectWorkspace(ws, src), Snapshot: func(ctx context.Context, p kanban.ProjectPilotPreflight) (api.PilotSnapshot, error) {
 		var v api.PilotSnapshot
 		unavailable := errors.New("project pilot binding unavailable")
 		nodeID, _ := m.NodeIdentity()
@@ -45,39 +45,11 @@ func (m *workspaceManager) pilotControl(ws *api.AppContext, src *projectDialogRe
 		if err != nil {
 			return v, err
 		}
-		cfg := ws.Kanban.RouterConfig()
-		req := kanban.ProjectDialogReadGrantRequest{RootID: p.RootID, RootPath: root.RootPath, ProjectID: main.ProjectID, ContextKey: main.ContextKey, OwnerID: main.OwnerID, Ref: main.Ref, Adapter: cfg.Agent}
-		if err = src.checkTrustedFacts(ctx, req); err != nil {
-			return v, err
-		}
-		owner, ok, err := src.owners.Owner(main.ProjectID)
-		if err != nil || !ok || owner.OwnerID != main.OwnerID || owner.RootInstance != main.Ref.RootInstance || owner.Revision != main.Ref.Revision || owner.NodeID != main.Ref.NodeID || owner.RootID != main.Ref.RootID {
-			return v, unavailable
-		}
-		version, err := kanban.NewProjectOwnership(store, main.Ref.NodeID, src.link).ProjectDecisionVersion(ctx, main.ProjectID)
+		v, err = m.projectAccess(ctx, ws, src, store, main, root.RootPath)
 		if err != nil {
 			return v, err
 		}
-		mandate, found, err := src.owners.WorkMandate(main.ProjectID, main.OwnerID, controlsync.ProjectReadMandateRole, "", "")
-		if err != nil {
-			return v, err
-		}
-		v.Generation = mandate.Generation
-		v.Revocable = found && !mandate.Revoked
-		// Preflight never creates SDK directories or starts a provider.
-		if src.capability.test {
-			_, err = src.resolveCapability(ctx, req)
-			v.AdapterReady = err == nil
-		} else if cfg.Agent == "claude" {
-			v.AdapterReady = api.CheckProjectClaudeAdapter(ws.Agents, cfg.Agent) == nil
-		} else if cfg.Agent == "codex" {
-			v.AdapterReady = api.CheckProjectCodexAdapter(ws.Agents, cfg.Agent) == nil
-		}
-		if found {
-			_, _, _, err = src.resolveMandate(ctx, req)
-			v.Active = err == nil
-		}
-		encoded, err := json.Marshal([]any{ws.RuntimeUserID(), main, state.Binding, p.Generation, p.Owner, p.Phase, p.ExplicitPilot, p.PilotRevision, cfg.Agent, cfg.Model, version, mandate})
+		encoded, err := json.Marshal([]any{ws.RuntimeUserID(), main, state.Binding, p.Generation, p.Owner, p.Phase, p.ExplicitPilot, p.PilotRevision, v.Token})
 		if err != nil {
 			return v, err
 		}
@@ -104,19 +76,64 @@ func (m *workspaceManager) pilotControl(ws *api.AppContext, src *projectDialogRe
 				}
 			}
 		}
-		v.ChangeRead = func(ctx context.Context, issue bool) error {
-			in := ProjectReadMandateInput{Ref: main.Ref, ActorID: main.OwnerID, ExpectedGeneration: mandate.Generation, Action: ProjectReadMandateRevoke}
-			if issue {
-				if _, err := src.resolveCapability(ctx, req); err != nil {
-					return err
-				}
-				in.Action = ProjectReadMandateIssue
-				in.ExpectedGeneration++
-				in.ExpiresAt = time.Now().UTC().Add(time.Hour)
-			}
-			_, err := m.ApplyProjectReadMandate(ctx, ws, in)
-			return err
-		}
 		return v, nil
 	}}
+}
+
+func (m *workspaceManager) projectAccess(ctx context.Context, ws *api.AppContext, src *projectDialogReadGrantSource, store *kanban.TaskStore, main kanban.ProjectContext, path string) (api.PilotSnapshot, error) {
+	var v api.PilotSnapshot
+	unavailable := errors.New("project binding unavailable")
+	cfg := ws.Kanban.RouterConfig()
+	req := kanban.ProjectDialogReadGrantRequest{RootID: main.RootID, RootPath: path, ProjectID: main.ProjectID, ContextKey: main.ContextKey, OwnerID: main.OwnerID, Ref: main.Ref, Adapter: cfg.Agent}
+	if err := src.checkTrustedFacts(ctx, req); err != nil {
+		return v, err
+	}
+	owner, ok, err := src.owners.Owner(main.ProjectID)
+	if err != nil || !ok || owner.OwnerID != main.OwnerID || owner.RootInstance != main.Ref.RootInstance || owner.Revision != main.Ref.Revision || owner.NodeID != main.Ref.NodeID || owner.RootID != main.Ref.RootID {
+		return v, unavailable
+	}
+	version, err := kanban.NewProjectOwnership(store, main.Ref.NodeID, src.link).ProjectDecisionVersion(ctx, main.ProjectID)
+	if err != nil {
+		return v, err
+	}
+	mandate, found, err := src.owners.WorkMandate(main.ProjectID, main.OwnerID, controlsync.ProjectReadMandateRole, "", "")
+	if err != nil {
+		return v, err
+	}
+	v.Generation = mandate.Generation
+	v.Revocable = found && !mandate.Revoked
+	// Preflight never creates SDK directories or starts a provider.
+	if src.capability.test {
+		_, err = src.resolveCapability(ctx, req)
+		v.AdapterReady = err == nil
+	} else if cfg.Agent == "claude" {
+		v.AdapterReady = api.CheckProjectClaudeAdapter(ws.Agents, cfg.Agent) == nil
+	} else if cfg.Agent == "codex" {
+		v.AdapterReady = api.CheckProjectCodexAdapter(ws.Agents, cfg.Agent) == nil
+	}
+	if found {
+		_, _, _, err = src.resolveMandate(ctx, req)
+		v.Active = err == nil
+	}
+
+	raw, err := json.Marshal([]any{ws.RuntimeUserID(), main, cfg.Agent, cfg.Model, version, mandate})
+	if err != nil {
+		return v, err
+	}
+	v.Token = fmt.Sprintf("%x", sha256.Sum256(raw))
+	v.ChangeRead = func(ctx context.Context, issue bool) error {
+		in := ProjectReadMandateInput{Ref: main.Ref, ActorID: main.OwnerID, ExpectedGeneration: mandate.Generation, Action: ProjectReadMandateRevoke}
+		if issue {
+			if _, err := src.resolveCapability(ctx, req); err != nil {
+				return err
+			}
+			in.Action = ProjectReadMandateIssue
+			in.ExpectedGeneration++
+			in.ExpiresAt = time.Now().UTC().Add(time.Hour)
+		}
+		_, err := m.ApplyProjectReadMandate(ctx, ws, in)
+		return err
+	}
+
+	return v, nil
 }

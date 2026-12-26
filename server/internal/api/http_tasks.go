@@ -123,6 +123,7 @@ func (h *HTTPHandler) handleKanbanTaskCreate(w http.ResponseWriter, r *http.Requ
 		WorktreeBranch     string `json:"worktree_branch"`
 		// 缺省（nil）按 true 处理：老客户端不传这个字段时行为不变。
 		StartImmediately *bool `json:"start_immediately"`
+		ProjectDefault   bool  `json:"project_default"`
 		// 首条留言的工作流选择，语义与 POST /api/tasks/{id}/activities 一致。
 		WorkflowChoice    string `json:"workflow_choice"`
 		WorkflowVersionID string `json:"workflow_version_id"`
@@ -162,6 +163,9 @@ func (h *HTTPHandler) handleKanbanTaskCreate(w http.ResponseWriter, r *http.Requ
 		StartImmediately:   req.StartImmediately,
 		WorkflowChoice:     req.WorkflowChoice,
 		WorkflowVersionID:  req.WorkflowVersionID,
+	}
+	if req.ProjectDefault && h.createWorkspaceTask(w, r, create) {
+		return
 	}
 	detail, err := svc.CreateTask(r.Context(), create)
 	if err != nil {

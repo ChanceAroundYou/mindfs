@@ -442,6 +442,7 @@ export function useTaskComposer(params: UseTaskComposerParams) {
 
       // Auto-open the task detail panel after creation
       params.setSelectedTaskId?.(detail.task.id);
+      if (detail.project_handoff_pending) reportError("file.write_failed", t("pr.partial"));
 
     } catch (err) {
 

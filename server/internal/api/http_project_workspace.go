@@ -1,0 +1,220 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"mime"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"mindfs/server/internal/kanban"
+)
+
+type ProjectWorkspace struct {
+	kanban.ProjectPlan
+	RootID    string                     `json:"root_id"`
+	ProjectID string                     `json:"project_id,omitempty"`
+	Token     string                     `json:"token"`
+	Enabled   bool                       `json:"enabled"`
+	Active    bool                       `json:"active"`
+	Ready     bool                       `json:"ready"`
+	Revocable bool                       `json:"revocable"`
+	Busy      bool                       `json:"occupied"`
+	Pilot     string                     `json:"pilot_task,omitempty"`
+	State     string                     `json:"state"`
+	Model     string                     `json:"model"`
+	Messages  []kanban.WorkspaceExchange `json:"messages"`
+	Main      kanban.ProjectContext      `json:"-"`
+	Store     *kanban.TaskStore          `json:"-"`
+	Access    PilotSnapshot              `json:"-"`
+}
+
+type workspaceInput struct {
+	Token     string `json:"token"`
+	Action    string `json:"action"`
+	Body      string `json:"body"`
+	ID        string `json:"request_id"`
+	Goal      string `json:"goal"`
+	Stage     string `json:"stage"`
+	Roadmap   string `json:"roadmap"`
+	UseRouter *bool  `json:"use_router"`
+}
+
+func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	c := h.AppContext.ProjectPilotControl
+	if c == nil || c.Workspace == nil || lifecycleForwarded(r) || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+		respondError(w, 403, errInvalidRequest("local controller required"))
+		return
+	}
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	root := q.Get("root_id")
+	if err != nil || len(q["root_id"]) != 1 || root == "" || strings.TrimSpace(root) != root || q.Has("node_id") || q.Has("node") || q.Has("root") || len(q["user"]) > 1 {
+		respondError(w, 400, errInvalidRequest("invalid project"))
+		return
+	}
+	ctx := r.Context()
+	var cmd workspaceInput
+	if r.Method == http.MethodPost {
+		ct, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10))
+		dec.DisallowUnknownFields()
+		if ct != "application/json" || dec.Decode(&cmd) != nil || dec.Decode(&struct{}{}) != io.EOF || cmd.Token == "" {
+			respondError(w, 400, errInvalidRequest("invalid request"))
+			return
+		}
+		c.mu.Lock()
+		defer c.mu.Unlock()
+	}
+	v, err := c.Workspace(ctx, root)
+	if err != nil {
+		respondError(w, 403, errInvalidRequest("project unavailable"))
+		return
+	}
+	svc := h.AppContext.Kanban
+	if r.Method == http.MethodGet {
+		if v.Enabled {
+			before := int64(0)
+			if q.Has("before") {
+				before, err = strconv.ParseInt(q.Get("before"), 10, 64)
+				if err != nil || before <= 0 {
+					respondError(w, 400, errInvalidRequest("invalid cursor"))
+					return
+				}
+			}
+			v.Messages, err = svc.WorkspaceHistory(ctx, v.Main, before)
+			if err != nil {
+				respondError(w, 503, errInvalidRequest("history unavailable"))
+				return
+			}
+		}
+		respondJSON(w, 200, v)
+		return
+	}
+	conflict := func() { respondError(w, 409, errInvalidRequest("project changed or unavailable")) }
+	if cmd.Token != v.Token || (!v.Enabled && cmd.Action != "initialize") {
+		conflict()
+		return
+	}
+	switch cmd.Action {
+	case "initialize":
+		if v.Enabled || v.Access.Initialize == nil {
+			conflict()
+			return
+		}
+		err = v.Access.Initialize(ctx)
+	case "issue_read", "revoke_read":
+		issue := cmd.Action == "issue_read"
+		if v.Access.ChangeRead == nil || issue && (!v.Ready || v.Active) || !issue && !v.Revocable {
+			conflict()
+			return
+		}
+		err = v.Access.ChangeRead(ctx, issue)
+	case "message":
+		body := strings.TrimSpace(cmd.Body)
+		if !v.Active || !v.Ready || body == "" || strings.TrimSpace(cmd.ID) == "" || len(cmd.ID) > 100 {
+			conflict()
+			return
+		}
+		_, _, err = svc.PostProjectDialogMessage(ctx, kanban.ProjectDialogMessageInput{RootID: root, Ref: v.Main.Ref, ContextKey: v.Main.ContextKey, OwnerID: v.Main.OwnerID, Origin: kanban.ProjectDialogOriginUser, Timeline: "project-main", Source: "workspace", ClientMessageID: "workspace-" + cmd.ID, Body: body})
+	case "save":
+		v.Goal, v.Stage, v.Roadmap = cmd.Goal, cmd.Stage, cmd.Roadmap
+		err = v.Store.SaveProjectPlan(ctx, v.Main, v.ProjectPlan)
+	case "default":
+		if cmd.UseRouter == nil || *cmd.UseRouter && (!v.Active || !v.Ready) {
+			conflict()
+			return
+		}
+		v.UseRouter = *cmd.UseRouter
+		err = v.Store.SaveProjectPlan(ctx, v.Main, v.ProjectPlan)
+	default:
+		respondError(w, 400, errInvalidRequest("unknown action"))
+		return
+	}
+	if err != nil {
+		conflict()
+		return
+	}
+	w.WriteHeader(204)
+}
+
+// Only local Web requests explicitly following the project default are eligible.
+// Explicit workflows and deferred starts keep their existing dispatch semantics.
+func (h *HTTPHandler) createWorkspaceTask(w http.ResponseWriter, r *http.Request, in kanban.CreateTaskInput) bool {
+	c := h.AppContext.ProjectPilotControl
+	if c == nil || c.Workspace == nil || lifecycleForwarded(r) || in.StartImmediately != nil && !*in.StartImmediately || in.WorkflowChoice != "" && in.WorkflowChoice != kanban.CommentWorkflowChoiceEmpty || in.WorkflowVersionID != "" || strings.TrimSpace(in.Input) == "" {
+		return false
+	}
+	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+		respondError(w, 403, errInvalidRequest("local controller required"))
+		return true
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ctx := r.Context()
+	v, err := c.Workspace(ctx, in.RootID)
+	if err != nil {
+		respondError(w, 409, errInvalidRequest("project workspace unavailable"))
+		return true
+	}
+	if !v.UseRouter {
+		return false
+	}
+	svc := h.AppContext.Kanban
+	if !v.Ready || !v.Active || v.Busy || svc.ApprovalCreator() == nil || svc.ApprovalUser() != h.AppContext.RuntimeUserID() {
+		respondError(w, 409, errInvalidRequest("Project Router unavailable or occupied"))
+		return true
+	}
+	detail, err := svc.CreateProjectTask(ctx, in)
+	if err != nil {
+		respondError(w, 400, err)
+		return true
+	}
+	// After creation keep the original task even on partial failure. Never silently
+	// dispatch to legacy or return a retryable creation error for an existing card.
+	err = c.takeNewTask(ctx, svc, v, detail.Task.ID, in)
+	if err != nil {
+		h.broadcastTaskUpdated(in.RootID, detail)
+		respondJSON(w, 200, struct {
+			kanban.TaskDetail
+			Pending bool `json:"project_handoff_pending"`
+		}{detail, true})
+		return true
+	}
+	h.broadcastTaskUpdated(in.RootID, detail)
+	respondJSON(w, 200, h.withTaskWake(r, detail))
+	return true
+}
+
+func (c *PilotControl) takeNewTask(ctx context.Context, svc *kanban.Service, v ProjectWorkspace, id string, in kanban.CreateTaskInput) error {
+	root := v.RootID
+	_, err := svc.EnsureProjectContext(ctx, kanban.EnsureProjectContextInput{RootID: root, Ref: v.Main.Ref, OwnerID: v.Main.OwnerID, ContextKey: kanban.ProjectTaskContextKey(id)})
+	if err != nil {
+		return err
+	}
+	frozen, err := svc.ProjectPilotFreezeTask(ctx, root, id, 0)
+	if err != nil {
+		return err
+	}
+	owned, err := svc.ProjectPilotSwitchToProjectTask(ctx, root, id, frozen.Generation)
+	if err != nil {
+		return err
+	}
+	pilot, err := svc.ProjectPilotRegister(ctx, root, id, owned.Generation, svc.ApprovalUser(), time.Hour)
+	if err != nil {
+		return err
+	}
+	access, err := c.Snapshot(ctx, pilot)
+	if err != nil {
+		return err
+	}
+	if access.Propose == nil {
+		return errInvalidRequest("proposal unavailable")
+	}
+	selection, _ := json.Marshal(map[string]string{"agent": in.Agent, "model": in.Model, "effort": in.Effort, "fast_service": in.FastService, "mode": in.Mode})
+	return access.Propose(ctx, in.Input+"\n执行配置（空值沿用默认） "+string(selection))
+}

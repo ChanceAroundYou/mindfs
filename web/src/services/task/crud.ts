@@ -1,6 +1,7 @@
 import type { TaskDetail, TaskOverviewItem } from "./types";
 import type { WorkflowChoice } from "../../shared/taskComments";
 import { appURL } from "../net/base";
+import { isSelfNode } from "../../shared/selfNodeStore";
 import { getRootNodeId } from "../net/rootNode";
 import { protectedJSON } from "../net/api";
 
@@ -57,7 +58,7 @@ export async function createTask(
     fastService?: "" | "on" | "off";
     mode?: string;
   },
-): Promise<TaskDetail> {
+): Promise<TaskDetail & { project_handoff_pending?: boolean }> {
   nodeId = nodeId || getRootNodeId(rootId);
   return protectedJSON<TaskDetail>(appURL("/api/tasks", undefined, nodeId), {
     method: "POST",
@@ -69,6 +70,7 @@ export async function createTask(
       worktree_branch_mode: worktreeBranchMode,
       worktree_branch: worktreeBranch,
       start_immediately: options?.startImmediately ?? true,
+      ...(isSelfNode(nodeId) ? { project_default: true } : {}),
       ...(options?.workflowChoice ? { workflow_choice: options.workflowChoice } : {}),
       ...(options?.workflowVersionId ? { workflow_version_id: options.workflowVersionId } : {}),
       ...(options?.name ? { name: options.name } : {}),

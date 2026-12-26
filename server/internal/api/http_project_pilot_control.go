@@ -18,8 +18,9 @@ import (
 // PilotControl is installed only for the local controller's primary workspace.
 // The token identifies a snapshot. It never grants permission by itself.
 type PilotControl struct {
-	mu       sync.Mutex
-	Snapshot func(context.Context, kanban.ProjectPilotPreflight) (PilotSnapshot, error)
+	mu        sync.Mutex
+	Workspace func(context.Context, string) (ProjectWorkspace, error)
+	Snapshot  func(context.Context, kanban.ProjectPilotPreflight) (PilotSnapshot, error)
 }
 type PilotSnapshot struct {
 	Token                           string

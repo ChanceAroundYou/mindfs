@@ -9,6 +9,7 @@ export type { KanbanColumn } from "./taskBoardTypes";
 import { InlineTokenText } from "../common/InlineTokenText";
 import { FloatingScroll } from "../common/FloatingScroll";
 import { TaskCardRows } from "./TaskCardRows";
+import { ProjectWorkspace } from "./ProjectWorkspace";
 import { TaskBoardToolbar } from "./TaskBoardToolbar";
 import { WorkspaceBoard } from "../workspace/WorkspaceBoard";
 import {
@@ -25,6 +26,7 @@ import {
  * （详情面板、WS 回包），所以照样由 App 持有，组件内不新增状态。
  */
 export function TaskBoardView({
+  projectNodeId,
   workspaceOpen,
   currentRootId,
   currentRootIdRef,
@@ -61,6 +63,7 @@ export function TaskBoardView({
   onOpenWorkflowEditor,
 }: {
   workspaceOpen: boolean;
+  projectNodeId?: string;
   currentRootId: string | null;
   currentRootIdRef: React.MutableRefObject<string | null>;
   workspaceBoard: WorkspaceBoardData;
@@ -138,6 +141,8 @@ export function TaskBoardView({
         minWidth: 0,
       }}
     >
+      <ProjectWorkspace root={currentRootId} node={projectNodeId || ""} mobile={isMobile}
+        name={getRootDisplayName(currentRootId)} tasks={kanbanColumns.flatMap(column=>column.tasks)} select={handleSelectKanbanTask}>
       <TaskBoardToolbar
         currentRootId={currentRootId}
         onRefresh={() => loadKanbanTasks(currentRootId)}
@@ -378,6 +383,7 @@ export function TaskBoardView({
         </div>
       </div>
     )}
+      </ProjectWorkspace>
   </div>
   );
 }

@@ -143,6 +143,13 @@ func (s *Service) ProjectDialogTurnPrompt(ctx context.Context, msg ProjectDialog
 	}
 	opts := ProjectDialogPromptOptions{FirstTurn: !opened, IncludeOpening: !opened, Reopened: reopened, IncludeTechInfo: !opened || reopened}
 	env := BuildProjectDialogPromptEnvelope(msg, context, prior, opts)
+	plan, err := store.ProjectPlan(ctx, context)
+	if err != nil {
+		return RouterPromptEnvelope{}, "", err
+	}
+	if body := plan.background(); body != "" {
+		env.Backgrounds = append(env.Backgrounds, RouterPromptBackground{Source: "project_plan", Origin: ProjectDialogOriginSourceBackground, Ref: fmt.Sprintf("%s/plan/%d", msg.ProjectID, plan.Version), Body: body})
+	}
 	return env, RenderRouterPromptEnvelope(env), nil
 }
 

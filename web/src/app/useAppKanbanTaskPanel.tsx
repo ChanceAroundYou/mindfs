@@ -18,6 +18,7 @@ export type UseAppKanbanTaskPanelParams = {
   /** 主视图模式：编辑器只在看板（含跨项目工作台）里存在，离开就重置。 */
   mainView: MainViewMode;
   currentRootId: string | null;
+  projectNodeId?: string;
   currentRootIdRef: React.RefObject<string | null>;
   workspaceBoard: WorkspaceBoard;
   workspaceFilter: WorkspaceBoardFilter;
@@ -99,6 +100,7 @@ export function useAppKanbanTaskPanel(params: UseAppKanbanTaskPanelParams) {
       }}
     >
       <TaskBoardView
+      projectNodeId={params.projectNodeId}
       workspaceOpen={workspaceOpen}
       currentRootId={currentRootId}
       currentRootIdRef={currentRootIdRef}
