@@ -134,3 +134,32 @@ func TestProjectDeliveryReviewAndCloseout(t *testing.T) {
 	}
 
 }
+
+func TestProjectDeliveryReviewRecoveryIsUnknown(t *testing.T) {
+	ctx := context.Background()
+	f := newLCCloseout(t)
+	f.svc.SetRouterConfig(RouterConfig{Mode: RouterModeOff})
+	if err := projectReviewSchema(ctx, f.store); err != nil {
+		t.Fatal(err)
+	}
+	_, err := f.store.db.ExecContext(ctx, `INSERT INTO project_delivery_reviews(action_id,task_id,run_id,status,selection_json,baseline_json,run_revision,graph_hash,updated_at) VALUES(?,?,?,'running',?,'{}',1,'',?)`, "lost-action", f.tasks["task-a"], "run-closeout", `{"Agent":"codex","Model":"luna"}`, time.Now().UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls int
+	f.svc.SetRouterAgent(&codexVerifierAgent{testTurn: func(RouterAgentRequest) string { calls++; return `{}` }})
+	status, err := f.svc.ProjectDeliveryReviewStatus(ctx, f.store.root.ID, f.tasks["task-a"], "run-closeout")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.Status != "unknown" || calls != 0 {
+		t.Fatalf("lost turn status=%+v calls=%d", status, calls)
+	}
+	if err = f.svc.flushProjectDeliveryReviewNotifications(ctx, f.store); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err = f.store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM router_events WHERE task_id=? AND kind=?`, f.tasks["task-a"], RouterEventWorkerRequest).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("unknown notification count=%d err=%v", count, err)
+	}
+}
