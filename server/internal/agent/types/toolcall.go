@@ -27,6 +27,21 @@ type ToolCall struct {
 	Meta      map[string]any        `json:"meta,omitempty"`
 }
 
+// IsAnsweredAsk 要求提问已完成且有真实答案，兼容流事件和 JSON 回读后的类型。
+func (tc ToolCall) IsAnsweredAsk() bool {
+	if tc.Kind != ToolKindAskUser || tc.Status != "complete" {
+		return false
+	}
+	switch answers := tc.Meta["answers"].(type) {
+	case map[string]string:
+		return len(answers) > 0
+	case map[string]any:
+		return len(answers) > 0
+	default:
+		return false
+	}
+}
+
 func (tc ToolCall) IsWriteOperation() bool {
 	switch tc.Kind {
 	case ToolKindEdit, ToolKindDelete, ToolKindMove:

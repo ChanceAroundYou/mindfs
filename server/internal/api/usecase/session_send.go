@@ -264,7 +264,7 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 					}
 				}
 				if toolCall, ok := update.Data.(agenttypes.ToolCall); ok {
-					if update.Type == agenttypes.EventTypeToolCall && toolCall.Status == "running" {
+					if (update.Type == agenttypes.EventTypeToolCall && toolCall.Status == "running") || toolCall.IsAnsweredAsk() {
 						provisional.toolCall(toolCall)
 					}
 					s.ensureSubagentSessions(context.Background(), subagentSessionInput{

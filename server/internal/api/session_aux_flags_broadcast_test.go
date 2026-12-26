@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	agenttypes "mindfs/server/internal/agent/types"
 	"mindfs/server/internal/fs"
 	"mindfs/server/internal/session"
 )
@@ -123,5 +124,47 @@ func TestAnswerQuestionHandlerClearsSessionAskUserWaiting(t *testing.T) {
 	body := text[start : start+end]
 	if !strings.Contains(body, "clearSessionAskUserWaiting(") {
 		t.Fatalf("handleSessionAnswerQuestion 没有清会话行的 ask_user 徽标：\n%s", body)
+	}
+}
+
+func TestAwaitingAnswerReplayAcrossConsecutiveAsks(t *testing.T) {
+	app, rootID := newWorkflowAdapterTestApp(t)
+	ctx := context.Background()
+	manager, err := app.GetSessionManager(rootID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat, err := manager.Create(ctx, session.CreateInput{Type: session.TypeChat, Agent: "codex"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub := app.GetSessionStreamHub()
+	hub.SetPendingReply(rootID, chat.Key, "连续提问")
+	ask := agenttypes.ToolCall{CallID: "first", Kind: agenttypes.ToolKindAskUser, Status: "running", Meta: map[string]any{
+		"questions": []agenttypes.AskUserQuestionItem{{Question: "明天继续吗？"}},
+	}}
+	answered := ask
+	answered.Status = "complete"
+	answered.Meta = map[string]any{"questions": ask.Meta["questions"], "answers": map[string]string{"q_0": "继续"}}
+	next := ask
+	next.CallID = "second"
+	emit := func(kind agenttypes.EventType, call agenttypes.ToolCall) {
+		app.BroadcastSessionUpdate(rootID, chat.Key, agenttypes.Event{Type: kind, Data: call})
+	}
+	emit(agenttypes.EventTypeToolCall, ask)
+	emit(agenttypes.EventTypeToolUpdate, answered)
+	emit(agenttypes.EventTypeToolCall, next)
+	replay := replayStepForTest(hub, "refresh", chat.Key)
+	if len(replay.events) != 3 || replay.events[1].Type != "tool_call_update" {
+		t.Fatalf("missing answer during replay: %#v", replay.events)
+	}
+	got := replay.events[1].Data.(agenttypes.ToolCall)
+	if got.CallID != "first" || !got.IsAnsweredAsk() || got.Meta["questions"] == nil || replay.events[2].Data.(agenttypes.ToolCall).CallID != "second" {
+		t.Fatalf("answer lost or attributed to the wrong ask: %#v", replay.events)
+	}
+	emit(agenttypes.EventTypeToolUpdate, answered) // 上一问的重复回执
+	meta, err := manager.GetMeta(ctx, chat.Key)
+	if err != nil || !hub.AwaitingAnswer(chat.Key) || !meta.Aux.AskUserWaiting {
+		t.Fatalf("late confirmation cleared the second ask: %v", err)
 	}
 }

@@ -28,11 +28,15 @@ func (m *Manager) AppendProvisionalText(ctx context.Context, key string, seq int
 }
 
 func (m *Manager) AppendProvisionalToolCall(ctx context.Context, key string, seq int, turnID string, pos int, call agenttypes.ToolCall) error {
+	revision := 0
+	if call.IsAnsweredAsk() {
+		revision = 1
+	}
 	copy := call
 	return m.AppendBlocks(ctx, key, []Block{{
 		Seq:      seq,
 		Pos:      pos,
-		Revision: 0,
+		Revision: revision,
 		Type:     BlockTypeToolCall,
 		ToolCall: &copy,
 		Step:     blockStepSentinel,
@@ -52,13 +56,21 @@ func (m *Manager) readProvisionalTurnState(key string, seq int, turnID string) (
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	provisional := make([]Block, 0)
+	byPos := make(map[int]int)
 	maxRevision := make(map[int]int)
 	if err := m.forEachBlock(key, func(block Block) bool {
 		if block.Seq != seq {
 			return true
 		}
 		if block.MindFSID == turnID && block.Step < 0 {
-			provisional = append(provisional, block)
+			if i, ok := byPos[block.Pos]; ok {
+				if block.Revision >= provisional[i].Revision {
+					provisional[i] = block
+				}
+			} else {
+				byPos[block.Pos] = len(provisional)
+				provisional = append(provisional, block)
+			}
 			return true
 		}
 		if block.Step >= 0 && block.Revision > maxRevision[block.Pos] {
@@ -97,9 +109,9 @@ func (m *Manager) SealProvisionalTurnBlocks(ctx context.Context, key string, seq
 			block.Text = text.String()
 		}
 		next := block
-		next.Revision = maxRevision[block.Pos] + 1
+		next.Revision = max(maxRevision[block.Pos], block.Revision) + 1
 		next.Step = 1
-		if next.Type == BlockTypeToolCall && next.ToolCall != nil {
+		if next.Type == BlockTypeToolCall && next.ToolCall != nil && !next.ToolCall.IsAnsweredAsk() {
 			call := *next.ToolCall
 			call.Status = "interrupted"
 			call.Title = strings.TrimSpace(call.Title) + "（服务端重启，工具未返回）"

@@ -57,3 +57,34 @@ func TestSendPathRoutesStreamEventsIntoProvisionalWriter(t *testing.T) {
 		}
 	}
 }
+
+func TestProvisionalAnsweredAskKeepsOriginalPosition(t *testing.T) {
+	_, m := newLiveTailTestManager(t)
+	ctx := context.Background()
+	c, err := m.Create(ctx, session.CreateInput{Type: session.TypeChat, Agent: "codex"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "22222222-3333-4444-5555-666666666666"
+	w := newProvisionalStreamWriter(m, c.Key, 1, id)
+	first := agenttypes.ToolCall{CallID: "first", Title: "ask user", Kind: agenttypes.ToolKindAskUser, Status: "running"}
+	w.toolCall(first)
+	w.text("still working")
+	answered := first
+	answered.Status = "complete"
+	answered.Meta = map[string]any{"answers": map[string]string{"q_0": "A"}}
+	w.toolCall(answered)
+	w.toolCall(first)
+	w.toolCall(agenttypes.ToolCall{CallID: "next", Kind: agenttypes.ToolKindAskUser, Status: "running"})
+	check := func(blocks []session.Block, err error) {
+		t.Helper()
+		if err != nil || len(blocks) != 3 || blocks[0].ToolCall == nil || blocks[0].ToolCall.Status != "complete" || blocks[0].ToolCall.Meta["answers"] == nil || blocks[1].Text != "still working" || blocks[2].ToolCall.CallID != "next" {
+			t.Fatalf("lost answered ask or duplicated it: %#v, %v", blocks, err)
+		}
+	}
+	check(m.ReadProvisionalTurnBlocks(ctx, c.Key, 2, id))
+	if err := m.SealProvisionalTurnBlocks(ctx, c.Key, 2, id); err != nil {
+		t.Fatal(err)
+	}
+	check(m.GetBlocksWindow(ctx, c.Key, map[int]bool{2: true}))
+}

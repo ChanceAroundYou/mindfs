@@ -46,7 +46,19 @@ func (s *session) handleTurnEvents(ctx context.Context, events <-chan codexsdk.T
 		event := first
 		first = nil
 		if event == nil {
+			var answers <-chan asyncReply
+			if pending != nil {
+				answers = pending.answer
+			}
 			select {
+			case reply := <-answers:
+				if err := s.steerAnswer(ctx, pending, reply); err != nil {
+					reply.ack <- err
+					continue
+				}
+				s.finishAsyncAnswer(pending, reply)
+				pending = nil
+				continue
 			case <-ctx.Done():
 				return outcome, ctx.Err()
 			case next, ok := <-events:
@@ -137,12 +149,9 @@ func (s *session) handleTurnEvents(ctx context.Context, events <-chan codexsdk.T
 				if err != nil {
 					return outcome, err
 				}
-				s.closeAsyncAsk(pending)
 				pending = nil
-				if stream != nil {
-					first, events = next, stream
-					continue
-				}
+				first, events = next, stream
+				continue
 			}
 			outcome.TurnCompleted = true
 			s.updateThreadIDFromThread()

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -93,15 +94,19 @@ type asyncAsk struct {
 }
 
 func (s *session) openAsyncAsk(req sdk.AskUserRequest) *asyncAsk {
-	ask := &asyncAsk{request: req, answer: make(chan asyncReply, 1), finished: make(chan struct{}), done: make(chan struct{})}
+	ask := &asyncAsk{request: req, answer: make(chan asyncReply), finished: make(chan struct{}), done: make(chan struct{})}
 	s.questionMu.Lock()
 	s.asyncAsk = ask
 	s.questionMu.Unlock()
-	call := codexAskUserToolCall(req.ItemID, req)
+	s.emit(types.Event{Type: types.EventTypeToolCall, SessionID: req.ThreadID, Data: ask.toolCall()})
+	return ask
+}
+
+func (ask *asyncAsk) toolCall() types.ToolCall {
+	call := codexAskUserToolCall(ask.request.ItemID, ask.request)
 	call.RawType = "request_user_input_async"
 	call.Meta["rawType"] = call.RawType
-	s.emit(types.Event{Type: types.EventTypeToolCall, SessionID: req.ThreadID, Data: call})
-	return ask
+	return call
 }
 
 func (s *session) closeAsyncAsk(ask *asyncAsk) {
@@ -143,67 +148,60 @@ func (s *session) answerAsync(ctx context.Context, ask *asyncAsk, answers map[st
 		ask.sending = false
 		s.questionMu.Unlock()
 	}()
-	reply := text.String()
-	select {
-	case <-ask.finished:
-	default:
-		rpcCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
-		_, err := s.client.AppServerRPC(rpcCtx, "turn/steer", map[string]any{
-			"threadId": ask.request.ThreadID, "expectedTurnId": ask.request.TurnID,
-			"input": []map[string]string{{"type": "text", "text": reply}},
-		})
-		if err == nil {
-			reply = ""
-		} else if !strings.Contains(strings.ToLower(err.Error()), "no active turn") {
+	delivery := asyncReply{text: text.String(), answers: maps.Clone(answers), ctx: ctx, ack: make(chan error, 1)}
+	for {
+		select {
+		case ask.answer <- delivery:
+		case <-ask.done:
+			return errors.New("question closed before delivery")
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		// 无缓冲交接后，事件循环必定确认结果。断连不能撤回已经受理的答案。
+		err := <-delivery.ack
+		if !errors.Is(err, errAskTurnEnded) {
 			return err
 		}
-	}
-	s.questionMu.Lock()
-	if s.asyncAsk != ask {
-		s.questionMu.Unlock()
-		return errors.New("question is not pending")
-	}
-	if reply == "" {
-		// turn/steer 已确认接收，后续 turn.completed 正常收尾。
-		s.asyncAsk = nil
-		ask.answer <- asyncReply{}
-		s.questionMu.Unlock()
-		return nil
-	}
-	s.questionMu.Unlock()
-	delivery := asyncReply{text: reply, ack: make(chan error, 1)}
-	select {
-	case <-ask.done:
-		return errors.New("question closed before delivery")
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-ask.finished:
-	}
-	select {
-	case ask.answer <- delivery:
-	case <-ask.done:
-		return errors.New("question closed before delivery")
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-	// 入队后以实际投递结果为准，避免请求断开时回滚已提交的答案。
-	select {
-	case err := <-delivery.ack:
-		return err
-	case <-ask.done:
+		// app-server 已结束本轮，turn.completed 还在路上。等同一张卡进入接续阶段。
 		select {
-		case err := <-delivery.ack:
-			return err
-		default:
+		case <-ask.finished:
+		case <-ask.done:
 			return errors.New("question closed before delivery")
+		case <-ctx.Done():
+			return ctx.Err()
 		}
 	}
 }
 
 type asyncReply struct {
-	text string
-	ack  chan error
+	text    string
+	answers map[string]string
+	ctx     context.Context
+	ack     chan error
+}
+
+var errAskTurnEnded = errors.New("codex ask turn already ended")
+
+// 由消费轮次事件的同一协程提交和更新卡片，避免下一问或 turn.completed 抢先收口。
+func (s *session) steerAnswer(ctx context.Context, ask *asyncAsk, reply asyncReply) error {
+	rpcCtx, cancel := context.WithTimeout(reply.ctx, 10*time.Second)
+	defer cancel()
+	stop := context.AfterFunc(ctx, cancel)
+	defer stop()
+	_, err := s.client.AppServerRPC(rpcCtx, "turn/steer", map[string]any{
+		"threadId": ask.request.ThreadID, "expectedTurnId": ask.request.TurnID,
+		"input": []map[string]string{{"type": "text", "text": reply.text}},
+	})
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "no active turn") {
+		return errAskTurnEnded
+	}
+	return err
+}
+
+func (s *session) finishAsyncAnswer(ask *asyncAsk, reply asyncReply) {
+	s.closeAsyncAsk(ask)
+	s.emitAnsweredAsk(ask.toolCall(), reply.answers)
+	reply.ack <- nil
 }
 
 // RunStreamed 建立的是本地通道。收到首条有效轮次事件才说明 app-server
@@ -215,21 +213,13 @@ func (s *session) resumeAfterAsk(ctx context.Context, ask *asyncAsk) (sdk.Thread
 		case <-ctx.Done():
 			return nil, nil, ctx.Err()
 		case reply := <-ask.answer:
-			if reply.text == "" {
-				return nil, nil, nil
-			}
 			first, events, err := s.startAnswerTurn(ctx, ask.request.ThreadID, reply.text)
-			if err == nil {
-				s.questionMu.Lock()
-				if s.asyncAsk == ask {
-					s.asyncAsk = nil
-				}
-				s.questionMu.Unlock()
+			if err != nil {
+				reply.ack <- err
+				continue
 			}
-			reply.ack <- err
-			if err == nil {
-				return first, events, nil
-			}
+			s.finishAsyncAnswer(ask, reply)
+			return first, events, nil
 		}
 	}
 }

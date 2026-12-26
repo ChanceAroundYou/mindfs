@@ -160,8 +160,11 @@ func TestAsyncAskAppServerWireRoundTrip(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	if len(updates) != 1 {
-		t.Fatalf("got %d extra updates after ask, want one completion", len(updates))
+	if len(updates) != 2 {
+		t.Fatalf("got %d extra updates after ask, want an answer update then completion", len(updates))
+	}
+	if event := <-updates; event.Type != types.EventTypeToolUpdate {
+		t.Fatalf("expected an answer before completion: %#v", event)
 	}
 	if event := <-updates; event.Type != types.EventTypeMessageDone {
 		t.Fatalf("unexpected final event: %#v", event)

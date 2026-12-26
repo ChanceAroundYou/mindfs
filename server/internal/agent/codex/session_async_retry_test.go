@@ -80,7 +80,7 @@ func TestAsyncAskResumeFailureKeepsQuestionRetryable(t *testing.T) {
 	if err := s.AnswerQuestion(ctx, answer); err == nil || !strings.Contains(err.Error(), "resume failed") {
 		t.Fatalf("first answer must report resume failure, got %v", err)
 	}
-	if !s.HasPendingQuestion() {
+	if !s.HasPendingQuestion() || len(asks) != 0 {
 		t.Fatal("failed resume must keep the same question answerable")
 	}
 	if err := s.AnswerQuestion(ctx, answer); err != nil {
@@ -94,7 +94,7 @@ func TestAsyncAskResumeFailureKeepsQuestionRetryable(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	if s.HasPendingQuestion() {
+	if s.HasPendingQuestion() || len(asks) != 1 || (<-asks).Status != "complete" {
 		t.Fatal("successful retry must close the question")
 	}
 	exec.mu.Lock()

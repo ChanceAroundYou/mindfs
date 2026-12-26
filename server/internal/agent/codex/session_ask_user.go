@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"time"
 
 	types "mindfs/server/internal/agent/types"
 
@@ -98,7 +99,16 @@ func (s *session) handleAskUserRequest(req codexsdk.AskUserRequest) (codexsdk.As
 	if len(response.Answers) == 0 {
 		return codexsdk.AskUserResponse{}, errors.New("empty ask user answers")
 	}
+	s.emitAnsweredAsk(codexAskUserToolCall(callID, req), result.answers)
 	return response, nil
+}
+
+// 重新生成工具卡，保留题目及选项，不修改已广播的提问事件。
+func (s *session) emitAnsweredAsk(call types.ToolCall, answers map[string]string) {
+	call.Status = "complete"
+	call.Meta["answers"] = answers
+	call.Meta["answeredAt"] = time.Now().UTC().Format(time.RFC3339Nano)
+	s.emit(types.Event{Type: types.EventTypeToolUpdate, SessionID: s.SessionID(), Data: call})
 }
 
 func (s *session) HasPendingQuestion() bool {

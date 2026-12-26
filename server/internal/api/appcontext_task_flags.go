@@ -203,7 +203,8 @@ func (s *AppContext) updateTaskAuxFlagsFromEvent(rootID, sessionKey string, even
 		return
 	}
 	if _, awaiting, ok := askUserStreamEvent(event); ok {
-		value := awaiting
+		// StreamHub 按 callID 区分了当前提问和旧回执。旧问收口时，下一问可能已在等待。
+		value := awaiting || s.GetSessionStreamHub().AwaitingAnswer(sessionKey)
 		// 会话行也必须镜像。问号徽标（SessionCardTopBadges）读的正是会话行的
 		// aux_flags —— 少这一行，`ask_user_waiting` 只有清位没有置位，徽标
 		// 永远不亮（2026-10-19 修）。

@@ -117,6 +117,7 @@ export function AskUserQuestionCard({
     isCurrent,
   });
   const askPalette = askUserPalette(askState);
+  const choicePalette = askUserPalette("answered");
   // 已收口的卡不能再改答案：允许编辑却提交不了，比直接锁住更让人困惑。
   const locked = submitting || submitted || !active;
   const answerSummary = askUserAnswerSummary(questions, answers);
@@ -311,9 +312,9 @@ export function AskUserQuestionCard({
                             padding: "7px 8px",
                             borderRadius: "8px",
                             border: checked
-                              ? "1px solid rgba(239, 68, 68, 0.42)"
+                              ? `1px solid ${choicePalette.border}`
                               : "1px solid var(--border-color)",
-                            background: checked ? "rgba(239, 68, 68, 0.10)" : "var(--content-bg)",
+                            background: checked ? choicePalette.chip : "var(--content-bg)",
                             cursor: locked ? "default" : "pointer",
                           }}
                         >
@@ -328,7 +329,7 @@ export function AskUserQuestionCard({
                                 ? toggleMultiAnswer(index, label, optionLabels)
                                 : setAnswer(index, label)
                             }
-                            style={{ marginTop: "2px" }}
+                            style={{ marginTop: "2px", accentColor: choicePalette.accent }}
                           />
                           <span style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
                             <span style={{ fontSize: "13px", color: "var(--text-primary)" }}>{label}</span>
@@ -355,7 +356,7 @@ export function AskUserQuestionCard({
                         resize: "vertical",
                         borderRadius: "8px",
                         border: customAnswerActive
-                          ? "1px solid rgba(239, 68, 68, 0.42)"
+                          ? `1px solid ${choicePalette.border}`
                           : "1px solid var(--border-color)",
                         outline: "none",
                         background: "var(--content-bg)",
