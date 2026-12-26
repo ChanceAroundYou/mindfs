@@ -25200,6 +25200,8 @@ groups:
       - server/app/project_workspace_test.go
       - server/internal/api/http_project_workspace.go
       - server/internal/kanban/project_workspace.go
+      - cli/cmd/agent_cli_project.go
+      - server/internal/api/http_local_agent_project.go
       - web/src/components/task/ProjectWorkspace.tsx
       - web/src/components/task/useProjectWorkspace.ts
       - web/src/components/task/projectWorkspace.css
@@ -26058,9 +26060,7 @@ groups:
       # 否则普通通知 Run 成功但 say 被错误的调度方执行，complete_task 无法收尾。
       - server/internal/kanban/router_coordinate_shared_test.go
       # CLI 与网页共用项目上下文、选型、任务接管及原审批卡。显式建卡不可回退旧调度。
-      - cli/cmd/agent_cli_project.go
       - cli/cmd/agent_cli_project_test.go
-      - server/internal/api/http_local_agent_project.go
       - server/internal/api/http_local_agent_project_test.go
       - server/app/project_cli_test.go
       # G-WTQ：长工具活探针回归——真实适配器 + 真实 StreamHub + 临时会话管理器 + 假时钟，
