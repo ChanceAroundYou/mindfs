@@ -463,3 +463,26 @@ func stringsHasPrefix(value, prefix string) bool {
 	rel, err := filepath.Rel(prefix, value)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
+
+// 归档标签比发布标签更近时，历史构建曾把它传给 Windows 的静默安装器。
+func TestReleaseCheckNeverDowngradesUnidentifiedBuild(t *testing.T) {
+	for _, tc := range []struct {
+		current, latest string
+		want            bool
+	}{
+		{"archive/router-consolidation/feat-1bc-210-g7cff156b", "v0.5.7-6000", false},
+		{"backup-pre-v0.5.7-6000-41-gabc1234", "v0.5.7-6000", false},
+		{"dev", "v0.5.7-6000", false},
+		{"0deadbee", "v0.5.7-6000", false},
+		{"v0.5.7-6000-763-gf74cdcfa", "v0.5.7-6000", false},
+		{"v0.5.7-6000-763-gf74cdcfa", "v0.5.7-6001", true},
+		{"v0.5.7-6000", "v0.5.8", true},
+	} {
+		s := NewService(testReleaseRepo, tc.current, "/tmp/bin/mindfs", nil, time.Hour)
+		s.client = &http.Client{Transport: staticTransport{s.releaseNotesURL(releaseNotesPath): []byte("# MindFS " + tc.latest + "\n")}}
+		s.CheckNow(context.Background())
+		if st := s.GetStatus(); st.LatestVersion != normalizeVersion(tc.latest) || st.HasUpdate != tc.want {
+			t.Errorf("%s -> %s: latest=%s has_update=%v", tc.current, tc.latest, st.LatestVersion, st.HasUpdate)
+		}
+	}
+}

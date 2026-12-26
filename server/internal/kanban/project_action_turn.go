@@ -49,7 +49,7 @@ func attachProjectActionTool(in *ProjectContextRunInput, turn *ProjectContextTur
 	}
 	spec := RouterToolSpec{
 		Name:        projectActionToolName,
-		Description: "启动一项已冻结图的工作流 Run。动作按 action_seq 幂等；回报 recorded 只表示已登记，started 才带真实 run_id。同号重传只查原 Run，异图同号被拒。",
+		Description: "启动一项已冻结图的工作流 Run。动作按 action_seq 幂等；approval_requested 表示已提交审批，等待原卡结果，不要重复提案。recorded 只表示已登记，started 才带真实 run_id。同号重传只查原 Run，异图同号被拒。",
 		Object:      RouterToolRunflow,
 		Action:      string(RouterActionRunWorkflow),
 		Class:       RouterToolWrite,
@@ -116,6 +116,16 @@ func executeProjectActionTool(ctx context.Context, turn *ProjectContextTurn, sto
 		prepared, err = prepareProjectActionLocked(ctx, turn, store, executor, pilot, args, seq, sessionMode, deps)
 	}()
 	if err != nil {
+		var ask *projectApprovalRequested
+		if errors.As(err, &ask) {
+			data, marshalErr := json.Marshal(struct {
+				*projectApprovalRequested
+				State   string `json:"state"`
+				Started bool   `json:"started"`
+				Note    string `json:"note"`
+			}{ask, "approval_requested", false, "已提交原任务审批卡。此回执只确认请求已登记，执行状态以原卡和 Run 为准，请勿重提。"})
+			return string(data), marshalErr
+		}
 		return "", err
 	}
 	result, err := NewProjectActionSubmitter(store, executor).Submit(ctx, prepared.request, ProjectActionSubmitOptions{

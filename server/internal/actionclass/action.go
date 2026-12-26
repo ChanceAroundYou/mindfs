@@ -13,10 +13,15 @@ const (
 	ActionSessionCreate = classify.ActionSessionCreate
 	ActionSessionSend   = classify.ActionSessionSend
 
-	ActionSessionFork     = classify.ActionSessionFork
-	ActionSessionCompact  = classify.ActionSessionCompact
-	ActionSessionArchive  = classify.ActionSessionArchive
-	ActionSessionRepoint  = classify.ActionSessionRepoint
+	ActionSessionFork    = classify.ActionSessionFork
+	ActionSessionCompact = classify.ActionSessionCompact
+	ActionSessionArchive = classify.ActionSessionArchive
+	ActionSessionRepoint = classify.ActionSessionRepoint
+
+	ActionProjectRouterStatus = classify.ActionProjectRouterStatus
+	ActionProjectRouterSelect = classify.ActionProjectRouterSelect
+	ActionProjectRouterCreate = classify.ActionProjectRouterCreate
+
 	ActionTaskCreate      = classify.ActionTaskCreate
 	ActionTaskMessage     = classify.ActionTaskMessage
 	ActionTaskStart       = classify.ActionTaskStart

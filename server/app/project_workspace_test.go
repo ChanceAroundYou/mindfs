@@ -13,6 +13,7 @@ import (
 	"mindfs/server/internal/agent/types"
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/auth"
+	"mindfs/server/internal/controlsync"
 	"mindfs/server/internal/kanban"
 	"mindfs/server/internal/nodeinfo"
 	"mindfs/server/internal/session"
@@ -128,21 +129,25 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 	for i := 0; i < 2; i++ {
 		post("message", ready, map[string]any{"body": "what is next?", "request_id": "one"}, 204)
 	}
-	deadline := time.Now().Add(12 * time.Second)
-	for {
-		current := get()
-		rows := current["messages"].([]any)
-		if len(rows) == 1 && rows[0].(map[string]any)["answer"] == "reply:project-main" {
-			if rows[0].(map[string]any)["answered_at"] == nil {
-				t.Fatal("missing answer time")
+	waitForAnswer := func(count int) {
+		t.Helper()
+		deadline := time.Now().Add(12 * time.Second)
+		for {
+			current := get()
+			rows := current["messages"].([]any)
+			if len(rows) == count && rows[count-1].(map[string]any)["answer"] == "reply:project-main" {
+				if rows[count-1].(map[string]any)["answered_at"] == nil {
+					t.Fatal("missing answer time")
+				}
+				return
 			}
-			break
+			if time.Now().After(deadline) {
+				t.Fatalf("missing authoritative answer: %v", current)
+			}
+			time.Sleep(60 * time.Millisecond)
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("missing authoritative answer: %v", current)
-		}
-		time.Sleep(60 * time.Millisecond)
 	}
+	waitForAnswer(1)
 	main, found, err := ws.Kanban.ResolveProjectContext(ctx, root.ID, ready["project_id"].(string), kanban.ProjectMainContextKey)
 	if err != nil || !found {
 		t.Fatal("missing main context", err)
@@ -184,6 +189,45 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 		t.Fatal("wrong pagination boundary")
 	}
 	post("message", get(), map[string]any{"body": "different input", "request_id": "one"}, 409)
+	// 模拟旧版「暂停」留下的记录。读取、空输入和旧快照都不得签发新委托。
+	legacyPause := func() map[string]any {
+		t.Helper()
+		previous := get()
+		m, found, err := f.owners.WorkMandate(main.ProjectID, main.OwnerID, controlsync.ProjectReadMandateRole, "", "")
+		if err != nil || !found || m.Revoked {
+			t.Fatalf("expected current read grant: %+v %v", m, err)
+		}
+		if _, err := controlsync.RevokeProjectReadMandate(f.owners, main.Ref, main.OwnerID, m.Generation); err != nil {
+			t.Fatal(err)
+		}
+		current := get()
+		post("message", previous, map[string]any{"body": "stale", "request_id": "stale"}, 409)
+		post("message", current, map[string]any{"body": " ", "request_id": "blank"}, 409)
+		if current["active"] != false || get()["token"] != current["token"] {
+			t.Fatal("reading the project or rejecting a message must not renew access")
+		}
+		return current
+	}
+	previous := legacyPause()
+	post("message", previous, map[string]any{"body": "next message", "request_id": "next"}, 204)
+	current := get()
+	if current["active"] != true || current["session_key"] != main.SessionKey || current["token"] == previous["token"] {
+		t.Fatal("an explicit message should renew access on the same main session")
+	}
+	for _, field := range []string{"revoked", "revocable"} {
+		if _, exists := current[field]; exists {
+			t.Fatalf("obsolete pause flag %s", field)
+		}
+	}
+	for _, action := range []string{"revoke_read", "issue_read"} {
+		post(action, current, nil, 400)
+	}
+	if get()["active"] != true {
+		t.Fatal("retired workspace action changed read access")
+	}
+	waitForAnswer(2)
+
+	legacyPause()
 	origin = "https://localhost"
 	create := map[string]any{"name": "example", "input": "review example", "project_default": true, "root_id": root.ID}
 	task := request("POST", "/api/tasks", create, 200)["task"].(map[string]any)
@@ -200,7 +244,7 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 		t.Fatal("wrong pilot status", got)
 	}
 	posted, err := ws.Kanban.ProjectDialogMessages(ctx, root.ID, main.ProjectID, main.ContextKey)
-	if err != nil || len(posted) != 2 || !strings.Contains(posted[1].Body, task["id"].(string)) || !strings.Contains(posted[1].Body, "review example") {
+	if err != nil || len(posted) != 3 || !strings.Contains(posted[2].Body, task["id"].(string)) || !strings.Contains(posted[2].Body, "review example") {
 		t.Fatal("missing handoff", posted, err)
 	}
 	create["start_immediately"] = false
@@ -209,12 +253,6 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 		t.Fatal("explicit deferred start was changed", got)
 	}
 
-	post("revoke_read", get(), nil, 204)
-	paused := get()
-	post("message", paused, map[string]any{"body": "remain paused", "request_id": "pause"}, 409)
-	if paused["revoked"] != true || get()["active"] != false {
-		t.Fatal("still active")
-	}
 	if role.IsController() {
 		mgr.SetRole("worker")
 	} else {

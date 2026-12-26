@@ -31,10 +31,15 @@ const (
 	ActionSessionSend   ActionKind = "session.send"
 
 	// L2 regular writes.
-	ActionSessionFork        ActionKind = "session.fork"
-	ActionSessionCompact     ActionKind = "session.compact"
-	ActionSessionArchive     ActionKind = "session.archive"
-	ActionSessionRepoint     ActionKind = "session.repoint"
+	ActionSessionFork    ActionKind = "session.fork"
+	ActionSessionCompact ActionKind = "session.compact"
+	ActionSessionArchive ActionKind = "session.archive"
+	ActionSessionRepoint ActionKind = "session.repoint"
+
+	ActionProjectRouterStatus ActionKind = "project.router.status"
+	ActionProjectRouterSelect ActionKind = "project.router.select"
+	ActionProjectRouterCreate ActionKind = "project.router.create_task"
+
 	ActionTaskCreate         ActionKind = "task.create"
 	ActionTaskMessage        ActionKind = "task.message"
 	ActionTaskStart          ActionKind = "task.start"

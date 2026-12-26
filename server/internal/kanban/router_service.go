@@ -65,7 +65,7 @@ func newRouterService(service *Service, rootID string, config RouterConfig, stor
 		closed:  make(chan struct{}),
 	}
 	if store != nil {
-		rs.store = NewRouterStore(store.db)
+		rs.store = &RouterStore{db: store.db, routingRoot: rootID}
 	}
 	config = config.Normalized()
 	mode := config.ModeForRoot(rootID)

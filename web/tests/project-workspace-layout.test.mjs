@@ -23,8 +23,7 @@ test('project conversation is directly writable and renders replies as Markdown'
   const hook = read('../src/components/task/useProjectWorkspace.ts');
   expect(workspace).toContain('MarkdownViewer');
   expect(workspace).not.toContain('link_conflict');
-  expect(workspace).toContain('view?.revoked');
-  expect(workspace).toContain('view?.revocable');
+  expect(workspace).not.toMatch(/revoked|revocable/);
   expect(workspace).not.toMatch(/view\?\.enabled\s*&&/);
   expect(workspace).not.toContain('view?.ready && view.active');
   expect(workspace).not.toContain('action: "initialize"');
@@ -72,4 +71,22 @@ test('project chat uses the full ordinary chat width only while visible', () => 
   expect(list).toContain('paddingInline: "var(--task-view-inset, 8px)"');
   expect(css).toMatch(/\.task-view-content:has\(> \.pr-board-container \.pr-panel:not\(\[hidden\]\)\)\s*\{\s*--task-view-inset: 0;/);
   expect(css).toMatch(/\.pr-divider \+ \.pr-board\s*\{\s*padding-inline-end: 8px;/);
+});
+
+test('project view switch fits the header and follows the breadcrumb node color', () => {
+  const header = read('../src/components/file/DefaultListView.tsx');
+  const css = read('../src/components/task/projectWorkspace.css');
+  expect(header).toMatch(/"--pr-accent":\s*rootColor\?\.trim\(\)/);
+  expect(css).toMatch(/\.pr-tabs \[role="group"\]\s*\{[^}]*height:\s*26px/);
+  expect(css).toMatch(/\.pr-tabs button\[aria-pressed="true"\]\s*\{[^}]*var\(--pr-accent/);
+  expect(css).toMatch(/\.pr-tabs button::after\s*\{[^}]*inset:\s*-6px 0/);
+});
+
+test('project chat has no persistent pause control or authorization toolbar', () => {
+  const panel = read('../src/components/task/ProjectWorkspace.tsx');
+  const menu = read('../src/components/file/DefaultListViewMenu.tsx');
+  const service = read('../src/services/task/projectWorkspace.ts');
+  expect(menu).not.toContain('data-project-workspace-menu');
+  expect(panel + service).not.toMatch(/pr-menu|pr-top|pr-state|revoke_read|issue_read|pr\.(pause|resume)/);
+  expect(panel).toContain('hasPlan || unverified || w.error');
 });

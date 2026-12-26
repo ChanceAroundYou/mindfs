@@ -20,8 +20,7 @@
   gap: 8px;
 }
 .pr-panes,
-.pr-tabs,
-.pr-top {
+.pr-tabs {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -33,8 +32,8 @@
   flex: 1;
   gap: 0;
 }
-.pr-tabs {
-  justify-content: space-between;
+[data-project-workspace-root] {
+  --pr-ink: color-mix(in srgb, var(--pr-accent) 61%, var(--text-primary));
 }
 .pr-plan summary {
   white-space: nowrap;
@@ -43,34 +42,54 @@
 }
 .pr-tabs [role="group"] {
   display: flex;
-  flex-shrink: 0;
-  padding: 3px;
-  border-radius: 10px;
-  background: color-mix(in srgb, currentColor 6%, transparent);
+  box-sizing: border-box;
+  height: 26px;
+  padding: 2px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--pr-accent) 8%, var(--panel-bg));
 }
-.pr-head button,
 .pr-tabs button {
+  position: relative;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 18px;
+  white-space: nowrap;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+/* Keep the whole header height tappable without filling it visually. */
+.pr-tabs button::after {
+  content: "";
+  position: absolute;
+  inset: -6px 0;
+}
+.pr-tabs button[aria-pressed="true"] {
+  color: var(--pr-ink);
+  background: var(--panel-bg);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--pr-accent) 24%, transparent);
+}
+.pr-tabs button:focus-visible {
+  outline: 2px solid var(--pr-accent);
+}
+.pr-head button {
   font: inherit;
   font-size: 12px;
   font-weight: 550;
   color: inherit;
   border-radius: 7px;
-  padding: 6px 11px;
+  padding: 4px 9px;
   background: transparent;
   cursor: pointer;
   border: 1px solid var(--border-color);
 }
-.pr-tabs button {
-  border-color: transparent;
-}
-.pr-tabs button[aria-pressed="true"] {
-  background: var(--panel-bg);
-  box-shadow: 0 1px 4px #0002;
-  color: var(--accent-color);
-}
 .pr-head button:hover:not(:disabled),
-.pr-tabs button:hover {
-  background-color: color-mix(in srgb, var(--accent-color) 12%, transparent);
+.pr-tabs button[aria-pressed="false"]:hover {
+  background-color: color-mix(in srgb, var(--pr-accent) 12%, transparent);
 }
 .pr-head button:disabled {
   cursor: default;
@@ -97,7 +116,7 @@
 }
 .pr-divider:hover:before,
 .pr-divider:focus-visible:before {
-  background: var(--accent-color);
+  background: var(--pr-accent);
 }
 .pr-head {
   padding: 6px 15px;
@@ -105,12 +124,6 @@
   overflow: auto;
   max-height: 50%;
   flex: none;
-}
-.pr-top {
-  float: right;
-}
-.pr-state {
-  color: var(--muted-text);
 }
 .pr-head summary {
   cursor: pointer;
@@ -151,18 +164,4 @@
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: repeat(4, minmax(0, 1fr));
   }
-}
-
-.pr-menu {
-  margin-left: auto;
-  position: relative;
-}
-.pr-menu summary {
-  list-style: none;
-  padding: 4px 9px;
-}
-.pr-menu summary::-webkit-details-marker { display: none; }
-.pr-menu button {
-  white-space: nowrap;
-  background: var(--panel-bg);
 }

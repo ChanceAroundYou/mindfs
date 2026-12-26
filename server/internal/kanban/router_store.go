@@ -44,7 +44,12 @@ func migrateRouterTables(db *sql.DB) error {
 
 type RouterStore struct {
 	db *sql.DB
+	// 每个 RouterService 独占自己的 Store 视图。独立的账本调用仍可做设备级维护。
+	routingRoot string
 }
+
+// 同设备多根共库。按根的领取、启动恢复、租约及结算补偿必须在数据库筛选后才取 LIMIT。
+const routerRootScope = "(? = '' OR root_id = ?)"
 
 func NewRouterStore(db *sql.DB) *RouterStore {
 	return &RouterStore{db: db}
@@ -187,8 +192,8 @@ func (s *RouterStore) RecoverApplyingDecisions(ctx context.Context, reason strin
 	res, err := s.db.ExecContext(ctx, `
 UPDATE router_decisions
 SET status = ?, error = ?, updated_at = ?
-WHERE status = ?`,
-		string(RouterDecisionFailed), reason, time.Now().UTC().Format(routerTimeLayout), string(RouterDecisionApplying))
+WHERE status = ? AND `+routerRootScope,
+		string(RouterDecisionFailed), reason, time.Now().UTC().Format(routerTimeLayout), string(RouterDecisionApplying), s.routingRoot, s.routingRoot)
 	if err != nil {
 		return 0, err
 	}

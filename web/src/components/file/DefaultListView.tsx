@@ -1,5 +1,6 @@
 import { FileNameEditor } from "./FileNameEditor";
 import React from "react";
+import { ProjectWorkspaceHeader } from "../../layout/ProjectWorkspaceHeader";
 import { MobileSidebarToggleContext, ViewHeader } from "../../layout/ViewHeader";
 import { FileOperationItems, MoreMenuButton, moreMenuPopoverStyle, menuOverlayStyle, MoveFilePopover } from "./FileOperations";
 import { DefaultListViewMenu } from "./DefaultListViewMenu";
@@ -111,6 +112,7 @@ export function DefaultListView({
   const inputRef = React.useRef<HTMLInputElement>(null);
   const rootNameInputRef = React.useRef<HTMLInputElement>(null);
   const menuRef = React.useRef<HTMLDivElement | null>(null);
+  const [controls, setControls] = React.useState<HTMLDivElement | null>(null);
   const [isMenuOpen, setIsMenuOpen] = React.useState(false);
   const [moveOpen, setMoveOpen] = React.useState(false);
   React.useEffect(() => { setMoveOpen(false); }, [root, path]);
@@ -211,13 +213,14 @@ export function DefaultListView({
     <div
       data-project-workspace-root
       style={{
+        "--pr-accent": rootColor?.trim() || "var(--accent-color)",
         flex: 1,
         minWidth: 0,
         minHeight: 0,
         display: "flex",
         flexDirection: "column",
         background: "transparent",
-      }}
+      } as React.CSSProperties}
     >
       <ViewHeader padding={showFileBrowser ? `0 ${fileMenuInset}px 0 16px` : "0 3px 0 16px"} style={{ zIndex: 10 }}>
         <div
@@ -289,7 +292,7 @@ export function DefaultListView({
               {t("directory.itemCount", { count: sortedEntries.length })}
             </div>
           ) : null}
-          <div data-project-workspace-controls />
+          <div data-project-workspace-controls ref={setControls} />
           <div ref={menuRef} style={{ position: "relative" }} onKeyDown={event => { if (event.key === "Escape") { setIsMenuOpen(false); setMoveOpen(false); } }}>
             <MoreMenuButton
               open={isMenuOpen}
@@ -359,7 +362,9 @@ export function DefaultListView({
             paddingInline: "var(--task-view-inset, 8px)",
             height: "100%", display: "flex", flexDirection: "column",
           }}>
-            {topContent}
+            <ProjectWorkspaceHeader.Provider value={controls}>
+              {topContent}
+            </ProjectWorkspaceHeader.Provider>
           </div>
         ) : null}
         {showFileBrowser ? (

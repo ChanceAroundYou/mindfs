@@ -23,8 +23,6 @@ type ProjectWorkspace struct {
 	Enabled    bool                       `json:"enabled"`
 	Active     bool                       `json:"active"`
 	Ready      bool                       `json:"ready"`
-	Revoked    bool                       `json:"revoked"`
-	Revocable  bool                       `json:"revocable"`
 	Busy       bool                       `json:"occupied"`
 	Pilot      string                     `json:"pilot_task,omitempty"`
 	State      string                     `json:"state"`
@@ -114,35 +112,13 @@ func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Requ
 	}
 	switch cmd.Action {
 	case "select_agent":
-		if !validProjectSelection(h.AppContext.projectAgentOptions(), cmd.Agent, cmd.Model) {
-			conflict()
-			return
-		}
-		if !v.Enabled {
-			if v.Access.Initialize == nil || v.Access.Initialize(ctx) != nil {
-				conflict()
-				return
-			}
-			v, err = c.Workspace(ctx, root)
-			if err != nil || !v.Enabled {
-				conflict()
-				return
-			}
-		}
-		err = svc.SelectProjectRouter(ctx, v.Main, cmd.Agent, cmd.Model)
+		err = h.selectWorkspaceRouter(ctx, c, v, cmd.Agent, cmd.Model)
 	case "initialize":
 		if v.Enabled || v.Access.Initialize == nil {
 			conflict()
 			return
 		}
 		err = v.Access.Initialize(ctx)
-	case "issue_read", "revoke_read":
-		issue := cmd.Action == "issue_read"
-		if v.Access.ChangeRead == nil || issue && (!v.Ready || v.Active) || !issue && !v.Revocable {
-			conflict()
-			return
-		}
-		err = v.Access.ChangeRead(ctx, issue)
 	case "message":
 		body := strings.TrimSpace(cmd.Body)
 		if body == "" || strings.TrimSpace(cmd.ID) == "" || len(cmd.ID) > 100 {
@@ -166,7 +142,26 @@ func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Requ
 	w.WriteHeader(204)
 }
 
-// Only local Web requests explicitly following the project default are eligible.
+// Web 由快照令牌核对旧视图，CLI 在同一把锁内读取当前权威项目后调用。
+func (h *HTTPHandler) selectWorkspaceRouter(ctx context.Context, c *PilotControl, v ProjectWorkspace, agent, model string) error {
+	denied := errInvalidRequest("project selection unavailable")
+	if !validProjectSelection(h.AppContext.projectAgentOptions(), agent, model) {
+		return denied
+	}
+	if !v.Enabled {
+		if v.Access.Initialize == nil || v.Access.Initialize(ctx) != nil {
+			return denied
+		}
+		next, err := c.Workspace(ctx, v.RootID)
+		if err != nil || !next.Enabled || next.RootID != v.RootID {
+			return denied
+		}
+		v = next
+	}
+	return h.AppContext.Kanban.SelectProjectRouter(ctx, v.Main, agent, model)
+}
+
+// Web 支持未选项目时沿用原流程。CLI 显式接管调用方必须将 false 作为失败处理。
 // Explicit workflows and deferred starts keep their existing dispatch semantics.
 func (h *HTTPHandler) createWorkspaceTask(w http.ResponseWriter, r *http.Request, in kanban.CreateTaskInput) bool {
 	c := h.AppContext.ProjectPilotControl
@@ -187,7 +182,7 @@ func (h *HTTPHandler) createWorkspaceTask(w http.ResponseWriter, r *http.Request
 	}
 	v, err = c.prepareWorkspace(ctx, v)
 	if err != nil {
-		respondError(w, 409, errInvalidRequest("Project Router paused or unavailable"))
+		respondError(w, 409, errInvalidRequest("Project Router unavailable"))
 		return true
 	}
 	svc := h.AppContext.Kanban
@@ -246,10 +241,10 @@ func (c *PilotControl) takeNewTask(ctx context.Context, svc *kanban.Service, v P
 }
 
 // prepareWorkspace runs only during an explicit user send/create, under c.mu.
-// Merely viewing a board never writes. Explicit revocation takes precedence
-// over defaults and generation checks still apply at issuance and tool use.
+// A legacy pause revoked the old read grant. Never reuse that grant. Only a
+// fresh send/create can request a new generation after checking current access.
 func (c *PilotControl) prepareWorkspace(ctx context.Context, v ProjectWorkspace) (ProjectWorkspace, error) {
-	denied := errInvalidRequest("project paused or unavailable")
+	denied := errInvalidRequest("project unavailable")
 	var err error
 	if !v.Enabled {
 		if v.Access.Initialize == nil {
@@ -263,16 +258,16 @@ func (c *PilotControl) prepareWorkspace(ctx context.Context, v ProjectWorkspace)
 			return v, err
 		}
 	}
-	if !v.Enabled || !v.Ready || v.Revoked {
+	if !v.Enabled || !v.Ready {
 		return v, denied
 	}
 	if v.Active {
 		return v, nil
 	}
-	if v.Access.ChangeRead == nil {
+	if v.Access.IssueRead == nil {
 		return v, denied
 	}
-	if err = v.Access.ChangeRead(ctx, true); err != nil {
+	if err = v.Access.IssueRead(ctx); err != nil {
 		return v, err
 	}
 	next, err := c.Workspace(ctx, v.RootID)

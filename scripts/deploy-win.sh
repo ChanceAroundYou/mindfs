@@ -47,7 +47,7 @@ WIN_HOST="$(win_node_host "$NODE")" \
 
 if [[ -z "$VERSION" ]]; then
   # 与 make build 一致：从 git describe 推导
-  VERSION="$(git describe --tags --always 2>/dev/null || git rev-parse --short HEAD)"
+  VERSION="$(git describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*/*' --always 2>/dev/null || git rev-parse --short HEAD)"
 fi
 
 # Windows 侧一律走 -EncodedCommand（UTF-16LE + base64）：

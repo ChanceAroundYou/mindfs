@@ -16,7 +16,7 @@ export function TaskProjectPilot({ snapshot, error, busy, run, retry, submitted,
         <p>{t("task.pilotDuration")}</p>
         {!snapshot.adapter_ready && <p>{t("task.pilotNotReady")}</p>}
         <p>{t("task.pilotStatus", { owner: snapshot.owner, phase: snapshot.phase, generation: snapshot.generation, claims: snapshot.unresolved_claims })}</p>
-        {!snapshot.read_mandate_active && snapshot.read_mandate_revocable && <p role="status">{t("task.pilotReadStale")}</p>}
+        {!snapshot.read_mandate_active && (snapshot.read_mandate_generation ?? 0) > 0 && <p role="status">{t("task.pilotReadStale")}</p>}
         <p>{t(snapshot.read_mandate_active ? "task.pilotReadActive" : "task.pilotReadInactive")} · {t(snapshot.pilot_registered ? "task.pilotRegistered" : "task.pilotNotRegistered")}</p>
       </>}
       {submitted && <p role="status">{t("task.pilotSubmitted")}</p>}

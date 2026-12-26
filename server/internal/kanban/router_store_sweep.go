@@ -32,9 +32,9 @@ func (s *RouterStore) SweepStaleInterruptedDecisions(ctx context.Context, olderT
 	rows, err := s.db.QueryContext(ctx, `
 SELECT id, task_id, turn_id, actions_json, applied_seq, router_session_key
 FROM router_decisions
-WHERE status = ? AND updated_at < ?
+WHERE status = ? AND updated_at < ? AND `+routerRootScope+`
 ORDER BY updated_at ASC`,
-		string(RouterDecisionApplying), cutoff)
+		string(RouterDecisionApplying), cutoff, s.routingRoot, s.routingRoot)
 	if err != nil {
 		return 0, 0, err
 	}

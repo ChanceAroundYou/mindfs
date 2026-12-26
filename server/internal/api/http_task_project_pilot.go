@@ -70,7 +70,6 @@ func (h *HTTPHandler) handleTaskProjectPilotPreflight(w http.ResponseWriter, r *
 			out["controls_enabled"] = true
 			out["binding_token"] = view.Token
 			out["adapter_ready"] = view.AdapterReady
-			out["read_mandate_revocable"] = view.Revocable
 			out["read_mandate_active"] = view.Active
 			out["read_mandate_generation"] = view.Generation
 			out["pilot_registered"] = result.ExplicitPilot

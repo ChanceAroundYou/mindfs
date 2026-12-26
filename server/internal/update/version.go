@@ -115,3 +115,14 @@ func parseVersionParts(v string) ([]int, bool) {
 	}
 	return parts, len(parts) > 0
 }
+
+// A non-release build can be ahead of the published installer. Unknown Git
+// tags and bare hashes must never turn into a downgrade. Keep the generic
+// comparison for callers such as the UI compatibility check separate.
+var releaseIdentity = regexp.MustCompile(`^[0-9]+[.][0-9]+[.][0-9]+(-[0-9]+)?$`)
+
+func isInstallableUpgrade(latest, current string) bool {
+	latest = normalizeVersion(latest)
+	base := describeDecoration.ReplaceAllString(strings.TrimSuffix(normalizeVersion(current), "-dirty"), "")
+	return releaseIdentity.MatchString(base) && releaseIdentity.MatchString(latest) && isNewerVersion(latest, base)
+}

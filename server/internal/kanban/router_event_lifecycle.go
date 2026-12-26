@@ -21,8 +21,8 @@ func (s *RouterStore) ClaimEvent(ctx context.Context, eventID, claimerID string)
 	now := time.Now().UTC().Format(routerTimeLayout)
 	res, err := s.db.ExecContext(ctx, `
 UPDATE router_events SET status = ?, claimed_by = ?, claimed_at = ?, updated_at = ?
-WHERE id = ? AND status = ? AND `+routerEventDue,
-		RouterEventClaimed, strings.TrimSpace(claimerID), now, now, eventID, RouterEventPending)
+WHERE id = ? AND status = ? AND `+routerRootScope+` AND `+routerEventDue,
+		RouterEventClaimed, strings.TrimSpace(claimerID), now, now, eventID, RouterEventPending, s.routingRoot, s.routingRoot)
 	if err != nil {
 		return false, err
 	}
@@ -177,8 +177,8 @@ SET status = ?,
     claimed_by = '',
     claimed_at = '',
     updated_at = ?
-WHERE status = ?`,
-		RouterEventPending, reason, reason, now, RouterEventClaimed)
+WHERE status = ? AND `+routerRootScope,
+		RouterEventPending, reason, reason, now, RouterEventClaimed, s.routingRoot, s.routingRoot)
 	if err != nil {
 		return 0, err
 	}
@@ -211,8 +211,8 @@ SET status = ?,
     claimed_by = '',
     claimed_at = '',
     updated_at = ?
-WHERE status = ? AND claimed_at <> '' AND claimed_at < ?`,
-		RouterEventPending, reason, reason, now, RouterEventClaimed, before.UTC().Format(routerTimeLayout))
+WHERE status = ? AND claimed_at <> '' AND claimed_at < ? AND `+routerRootScope,
+		RouterEventPending, reason, reason, now, RouterEventClaimed, before.UTC().Format(routerTimeLayout), s.routingRoot, s.routingRoot)
 	if err != nil {
 		return 0, err
 	}
@@ -246,10 +246,10 @@ func (s *RouterStore) PruneEvents(ctx context.Context, cutoff time.Time, limit i
 DELETE FROM router_events
 WHERE id IN (
   SELECT id FROM router_events
-  WHERE status IN (?, ?, ?) AND substr(created_at, 1, 19) < ?
+  WHERE status IN (?, ?, ?) AND substr(created_at, 1, 19) < ? AND `+routerRootScope+`
   ORDER BY created_at ASC, id ASC
   LIMIT ?
-)`, RouterEventDone, RouterEventFailed, RouterEventSkipped, cut, limit)
+)`, RouterEventDone, RouterEventFailed, RouterEventSkipped, cut, s.routingRoot, s.routingRoot, limit)
 	if err != nil {
 		return 0, err
 	}

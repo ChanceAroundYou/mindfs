@@ -100,8 +100,6 @@ func (m *workspaceManager) projectAccess(ctx context.Context, ws *api.AppContext
 		return v, err
 	}
 	v.Generation = mandate.Generation
-	v.Revoked = found && mandate.Revoked
-	v.Revocable = found && !mandate.Revoked
 	// Preflight never creates SDK directories or starts a provider.
 	if src.capability.test {
 		_, err = src.resolveCapability(ctx, req)
@@ -121,15 +119,9 @@ func (m *workspaceManager) projectAccess(ctx context.Context, ws *api.AppContext
 		return v, err
 	}
 	v.Token = fmt.Sprintf("%x", sha256.Sum256(raw))
-	v.ChangeRead = func(ctx context.Context, issue bool) error {
-		in := ProjectReadMandateInput{Ref: main.Ref, ActorID: main.OwnerID, ExpectedGeneration: mandate.Generation, Action: ProjectReadMandateRevoke}
-		if issue {
-			if _, err := src.resolveCapability(ctx, req); err != nil {
-				return err
-			}
-			in.Action = ProjectReadMandateIssue
-			in.ExpectedGeneration++
-			in.ExpiresAt = time.Now().UTC().Add(time.Hour)
+	v.IssueRead = func(ctx context.Context) error {
+		if _, err := src.resolveCapability(ctx, req); err != nil {
+			return err
 		}
 		if !src.workspaceOwner(ws) {
 			return unavailable
@@ -139,6 +131,10 @@ func (m *workspaceManager) projectAccess(ctx context.Context, ws *api.AppContext
 		}
 		if err := src.checkTrustedFacts(ctx, req); err != nil {
 			return err
+		}
+		in := ProjectReadMandateInput{
+			Ref: main.Ref, ActorID: main.OwnerID, Action: ProjectReadMandateIssue,
+			ExpectedGeneration: mandate.Generation + 1, ExpiresAt: time.Now().UTC().Add(time.Hour),
 		}
 		_, err := m.applyBoundProjectRead(ctx, ws, in, src.projects, src.owners)
 		return err
