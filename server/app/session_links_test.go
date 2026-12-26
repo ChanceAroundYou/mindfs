@@ -161,7 +161,7 @@ func TestLocalSessionSendGrant(t *testing.T) {
 		wrong.Action = actionclass.ActionSessionCompact
 		deny(wrong)
 		receiver := sessionLinkPolicy{links: shared.sessionLinks, app: appCtx, nodeName: "peer", nodeID: "host", instanceID: "peer-id", projects: projects}
-		if !receiver.accept(ctx, "node-id", "source", a, "receiver", b) || receiver.accept(ctx, "other", "source", a, "receiver", b) || receiver.accept(ctx, "node-id", "source", a, "receiver", peer) {
+		if !receiver.accept(ctx, "node-id", "source", a, "receiver", b, api.SessionLinkBinding{}) || receiver.accept(ctx, "other", "source", a, "receiver", b, api.SessionLinkBinding{}) || receiver.accept(ctx, "node-id", "source", a, "receiver", peer, api.SessionLinkBinding{}) {
 			t.Fatal("incorrect recipient grant")
 		}
 		remote.ExpiresAt = time.Time{}

@@ -10,17 +10,19 @@ import (
 	"mindfs/server/internal/session"
 )
 
-// SessionLink 是节点配置中的单向委托。只用于尚未纳入项目映射的普通对话。
+// SessionLink 是节点配置中的单向委托。仅限受管顶层普通对话，已登记的根还须匹配项目引用。
 // 不下发给模型，不从消息参数建立或扩展委托。
 type SessionLink struct {
-	FromNodeID  string    `json:"from_node_id,omitempty"`
-	ToNodeID    string    `json:"to_node_id,omitempty"`
-	UserID      string    `json:"user_id"`
-	FromRoot    string    `json:"from_root"`
-	FromSession string    `json:"from_session"`
-	ToRoot      string    `json:"to_root"`
-	ToSession   string    `json:"to_session"`
-	ExpiresAt   time.Time `json:"expires_at,omitempty"`
+	FromProject controlsync.ProjectRef `json:"from_project,omitempty"`
+	ToProject   controlsync.ProjectRef `json:"to_project,omitempty"`
+	FromNodeID  string                 `json:"from_node_id,omitempty"`
+	ToNodeID    string                 `json:"to_node_id,omitempty"`
+	UserID      string                 `json:"user_id"`
+	FromRoot    string                 `json:"from_root"`
+	FromSession string                 `json:"from_session"`
+	ToRoot      string                 `json:"to_root"`
+	ToSession   string                 `json:"to_session"`
+	ExpiresAt   time.Time              `json:"expires_at,omitempty"`
 }
 
 type sessionLinkPolicy struct {
@@ -31,31 +33,37 @@ type sessionLinkPolicy struct {
 }
 
 func (p *sessionLinkPolicy) allowed(ctx context.Context, req actionclass.Request) bool {
+	_, ok := p.outgoing(ctx, req)
+	return ok
+}
+
+func (p *sessionLinkPolicy) outgoing(ctx context.Context, req actionclass.Request) (api.SessionLinkBinding, bool) {
 	a, t := req.Actor, req.Target
 	if p == nil || p.app == nil || p.projects == nil || a.UserID == "" || p.app.RuntimeUserID() != a.UserID ||
 		req.Action != actionclass.ActionSessionSend || !a.Resolved || a.Source != actionclass.SourceSessionChannel ||
 		a.Role != actionclass.RoleChat || a.TaskID != "" || a.RunflowID != "" || a.RunflowNodeID != "" ||
-		a.NodeID == "" || a.NodeID != p.nodeName || t.NodeID == "" || t.ProjectRef != (controlsync.ProjectRef{}) ||
+		a.NodeID == "" || a.NodeID != p.nodeName || t.NodeID == "" ||
 		a.RootID == "" || t.RootID == "" || a.SessionKey == "" || t.SessionKey == "" ||
 		t.TaskID != "" || t.State != actionclass.TargetActive || req.DecisionVersion != 0 {
-		return false
+		return api.SessionLinkBinding{}, false
 	}
 	for _, l := range p.links {
-		if l.UserID != a.UserID || l.FromRoot != a.RootID || l.FromSession != a.SessionKey || l.ToRoot != t.RootID || l.ToSession != t.SessionKey ||
-			(!l.ExpiresAt.IsZero() && !time.Now().Before(l.ExpiresAt)) {
+		if !l.matches(a.UserID, a.RootID, a.SessionKey, t.RootID, t.SessionKey) ||
+			(t.ProjectRef != (controlsync.ProjectRef{}) && t.ProjectRef != l.ToProject) {
 			continue
 		}
 		if a.NodeID != t.NodeID {
-			if l.remote(p.localID(), t.NodeID) && !p.mapped(t.NodeID, t.RootID) {
-				return p.openChat(ctx, a.RootID, a.SessionKey)
+			if !l.remote(p.localID(), t.NodeID) || !p.peerMatches(t.NodeID, t.RootID, l.ToProject) {
+				continue
 			}
+		} else if l.FromNodeID != "" || l.ToNodeID != "" || !p.openChat(ctx, t.RootID, t.SessionKey, l.ToProject) {
 			continue
 		}
-		if l.FromNodeID == "" && l.ToNodeID == "" {
-			return p.openChat(ctx, a.RootID, a.SessionKey) && p.openChat(ctx, t.RootID, t.SessionKey)
+		if p.openChat(ctx, a.RootID, a.SessionKey, l.FromProject) {
+			return l.binding(), true
 		}
 	}
-	return false
+	return api.SessionLinkBinding{}, false
 }
 
 func (p *sessionLinkPolicy) localID() string {
@@ -71,13 +79,14 @@ func (l SessionLink) remote(from, to string) bool {
 
 // accept is only called by the authenticated node transport. Recheck the recipient's
 // own grant, mapping and open session immediately before enqueue.
-func (p *sessionLinkPolicy) accept(ctx context.Context, from, fromRoot, fromKey, root, key string) bool {
-	if p == nil || p.app == nil || p.projects == nil || p.app.RuntimeUserID() == "" || fromRoot == "" || fromKey == "" || p.mapped(from, fromRoot) {
+func (p *sessionLinkPolicy) accept(ctx context.Context, from, fromRoot, fromKey, root, key string, binding api.SessionLinkBinding) bool {
+	if p == nil || p.app == nil || p.projects == nil || p.app.RuntimeUserID() == "" || fromRoot == "" || fromKey == "" || !p.peerMatches(from, fromRoot, binding.From) {
 		return false
 	}
 	for _, l := range p.links {
-		if l.remote(from, p.localID()) && l.UserID == p.app.RuntimeUserID() && l.FromRoot == fromRoot && l.FromSession == fromKey && l.ToRoot == root && l.ToSession == key {
-			return p.openChat(ctx, root, key)
+		if l.binding() == binding && l.remote(from, p.localID()) && l.matches(p.app.RuntimeUserID(), fromRoot, fromKey, root, key) &&
+			p.openChat(ctx, root, key, l.ToProject) {
+			return true
 		}
 	}
 	return false
@@ -87,11 +96,9 @@ func (p *sessionLinkPolicy) mapped(node, root string) bool {
 	return node != "" && p.projects.HasProjectHistory(node, root)
 }
 
-func (p *sessionLinkPolicy) openChat(ctx context.Context, root, key string) bool {
-	for _, node := range []string{p.nodeName, p.nodeID, p.instanceID} {
-		if p.mapped(node, root) {
-			return false
-		}
+func (p *sessionLinkPolicy) openChat(ctx context.Context, root, key string, ref controlsync.ProjectRef) bool {
+	if !p.localMatches(ctx, root, ref) {
+		return false
 	}
 	mgr, err := p.app.GetSessionManager(root)
 	if err != nil {

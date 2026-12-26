@@ -33,6 +33,7 @@ func (h *HTTPHandler) handleSessionUserMessage(w http.ResponseWriter, r *http.Re
 		Message          string                  `json:"message"`
 		RequestID        string                  `json:"request_id"`
 		InterventionKind string                  `json:"intervention_kind"`
+		LinkProjects     SessionLinkBinding      `json:"session_link_projects"`
 		LinkTarget       string                  `json:"session_link_target"`
 		Sender           *session.ExchangeSender `json:"sender"`
 	}
@@ -52,8 +53,8 @@ func (h *HTTPHandler) handleSessionUserMessage(w http.ResponseWriter, r *http.Re
 		respondError(w, http.StatusBadRequest, errInvalidRequest("root_id, session key and message required"))
 		return
 	}
-	if input.LinkTarget != "" || lifecycleForwarded(r) {
-		if !h.validSessionLink(r, input.LinkTarget, input.Sender, input.RootID, key) {
+	if input.LinkProjects != (SessionLinkBinding{}) || input.LinkTarget != "" || lifecycleForwarded(r) {
+		if !h.validSessionLink(r, input.LinkTarget, input.Sender, input.RootID, key, input.LinkProjects) {
 			writeLifecycleFailure(w, http.StatusForbidden, "session_link_denied", "recipient rejected the node identity or session link")
 			return
 		}

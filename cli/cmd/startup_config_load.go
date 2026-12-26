@@ -166,8 +166,22 @@ func loadStartupConfigWithProfile(path string) (startupConfig, startupProfile, e
 	}
 	// Keep remote grants in a separate config section: older daemons must
 	// ignore them, not interpret them as same-node permissions.
+	local := cfg.SessionLinks
+	cfg.SessionLinks = nil
+	for _, link := range local {
+		if !link.ProjectBound() && link.FromNodeID == "" && link.ToNodeID == "" {
+			cfg.SessionLinks = append(cfg.SessionLinks, link)
+		}
+	}
+	for _, link := range cfg.ProjectSessionLinks {
+		if !link.ValidProjectLink() {
+			log.Print("[session-links] ignored incomplete project grant")
+			continue
+		}
+		cfg.SessionLinks = append(cfg.SessionLinks, link)
+	}
 	for _, link := range cfg.RemoteSessionLinks {
-		if link.FromNodeID == "" || link.ToNodeID == "" || link.FromNodeID == link.ToNodeID || link.ExpiresAt.IsZero() {
+		if link.ProjectBound() || link.FromNodeID == "" || link.ToNodeID == "" || link.FromNodeID == link.ToNodeID || link.ExpiresAt.IsZero() {
 			log.Print("[session-links] ignored remote grant without distinct node IDs and expiry")
 			continue
 		}

@@ -25501,6 +25501,8 @@ groups:
       # 二次派生会选中空工作区，授权正确仍会无法投递。
       - cli/cmd/startup.go
       - server/app/session_links.go
+      # 项目登记会停用旧委托。重新授权的会话仅可在该根实例、修订和有效期内投递。
+      - server/app/project_session_links.go
       # 缺少两端定向授权时，跨节点和同项目对话会报 mandate_missing。
       # 只从配置主控路径转发并在接收端重核实例、会话和有效期。
       - cli/cmd/startup_config_load.go
@@ -25902,6 +25904,7 @@ groups:
       - server/app/lifecycle_authority_wiring_test.go
       - server/app/session_links_test.go
       - server/app/session_links_linux_test.go
+      - server/app/project_session_links_test.go
       - cli/cmd/startup_session_links_test.go
       - server/internal/agentgw/session_peer_test.go
       - server/internal/api/http_session_link_test.go
@@ -26116,6 +26119,10 @@ groups:
       - 'server/app/lifecycle_authority_wiring_test.go:func TestLCAuthoritySessionSendTargetRoot('
       - 'server/app/session_links_test.go:func TestLocalSessionSendGrant('
       - 'server/app/session_links_linux_test.go:func TestSessionLinkWorkerCLI('
+      - 'server/app/session_links_linux_test.go:func TestSessionLinkRegisteredSenderCLI('
+      - 'server/app/project_session_links_test.go:func TestSessionLinkAfterProjectRegistration('
+      - 'cli/cmd/startup_session_links_test.go:func TestProjectSessionLinkStartupConfig('
+      - 'server/app/project_session_links.go:p.projects.VerifyRef(ref)'
       - 'cli/cmd/startup_session_links_test.go:func TestRemoteSessionLinksStartupConfig('
       - 'server/internal/agentgw/session_peer_test.go:func TestSessionPeer('
       - 'server/internal/api/http_session_link_test.go:func TestPairedSessionLink('

@@ -37,6 +37,7 @@ func (h *HTTPHandler) handleLocalAgentSessions(w http.ResponseWriter, r *http.Re
 
 	var peer agentgw.Node
 	var linked bool
+	var binding SessionLinkBinding
 	// Registered names can differ from both the host name and the instance ID.
 	// Resolve the route before checking a directed grant and keep that same peer.
 	if targetNode != "" && h.AcceptSessionLink != nil && identity.Role == agentgw.RoleChat &&
@@ -90,6 +91,15 @@ func (h *HTTPHandler) handleLocalAgentSessions(w http.ResponseWriter, r *http.Re
 		}
 		linked = !isLocal && action == agentgw.ActionSessionSend && decision.MandateGeneration == 0 &&
 			len(decision.Scopes) == 1 && decision.Scopes[0] == "session.send:"+pin.TargetSessionKey
+		if linked && h.OutgoingSessionLink != nil {
+			req, _ := h.localAgentActionRequest(r, pin)
+			var valid bool
+			binding, valid = h.OutgoingSessionLink(r.Context(), req)
+			if !valid {
+				writeLifecycleFailure(w, http.StatusForbidden, "session_link_denied", "sender grant changed before delivery")
+				return
+			}
+		}
 	}
 	if isLocal {
 		h.serveLocalAgentSessionLocal(w, r, suffix, query, identity)
@@ -112,7 +122,7 @@ func (h *HTTPHandler) handleLocalAgentSessions(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if linked {
-		h.postSessionLink(w, r, identity, peer, suffix, body)
+		h.postSessionLink(w, r, identity, peer, suffix, body, binding)
 		return
 	}
 	path := "/api/sessions" + suffix
@@ -132,7 +142,7 @@ func sessionSendTarget(raw url.Values, query string, body []byte, callerRoot str
 	}
 	var root string
 	for key, value := range fields {
-		if strings.EqualFold(key, "session_link_target") || (strings.EqualFold(key, "sender") && key != "sender") {
+		if strings.EqualFold(key, "session_link_projects") || strings.EqualFold(key, "session_link_target") || (strings.EqualFold(key, "sender") && key != "sender") {
 			return "", "", nil, errInvalidRequest("unexpected session envelope")
 		}
 		if strings.EqualFold(key, "root_id") {

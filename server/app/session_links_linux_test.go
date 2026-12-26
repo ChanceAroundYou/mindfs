@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,6 +23,15 @@ import (
 // Run with MINDFS_INTEGRATION_CLI pointing to a freshly built CLI. Only the
 // test listener and temporary roots are used. A busy receiver avoids model calls.
 func TestSessionLinkWorkerCLI(t *testing.T) {
+	runSessionLinkCLI(t, false)
+}
+
+func TestSessionLinkRegisteredSenderCLI(t *testing.T) {
+	runSessionLinkCLI(t, true)
+}
+
+func runSessionLinkCLI(t *testing.T, registered bool) {
+	t.Helper()
 	cli := os.Getenv("MINDFS_INTEGRATION_CLI")
 	if cli == "" {
 		t.Skip("set MINDFS_INTEGRATION_CLI to run the session channel integration test")
@@ -74,7 +85,46 @@ func TestSessionLinkWorkerCLI(t *testing.T) {
 	hub := ws.GetSessionStreamHub()
 	hub.SetPendingUser("receiver", b, "", "codex", "", "", "", "", "", false, "busy")
 	m.shared.sessionLinks = []SessionLink{{UserID: ws.RuntimeUserID(), FromRoot: "source", FromSession: a, ToRoot: "receiver", ToSession: b}}
-	_, routes := m.httpRoutes("test")
+	target := "worker1"
+	var routes http.Handler
+	if !registered {
+		_, routes = m.httpRoutes("test")
+	} else {
+		target = "peer"
+		root, err := ws.GetRoot("source")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ref, err := m.shared.projectMap.RegisterRoot(controlsync.RootObservation{NodeID: "node-id", RootID: "source", RootInstance: pilotRootInstance("node-id", root)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		l := &m.shared.sessionLinks[0]
+		l.FromNodeID, l.ToNodeID, l.FromProject, l.ExpiresAt = "node-id", "receiver-id", ref, time.Now().Add(time.Hour)
+		m.dispatchRemoteEnabled = true
+		m.dispatchNodeToken = "fixture"
+		sourceMap := m.shared.projectMap
+		m.shared.projectMap, err = controlsync.NewProjectMapAt(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.shared.relayInstanceID = "receiver-id"
+		m.SetNodeIdentity("receiver-host", "receiver-host")
+		dest := m.NewHTTPHandler(ws, "test")
+		remote := httptest.NewTLSServer(http.StripPrefix("/relay/peer", dest.Routes()))
+		defer remote.Close()
+		m.shared.projectMap = sourceMap
+		m.shared.relayInstanceID = "node-id"
+		m.SetNodeIdentity("sender-host", "worker1")
+		sender := m.NewHTTPHandler(ws, "test")
+		sender.AgentRouter, err = agentgw.NewRouter(agentgw.RouterConfig{PrimaryURL: remote.URL, HTTPClient: remote.Client(), Nodes: func() []agentgw.Node {
+			return []agentgw.Node{{ID: "receiver-id", Name: "peer", Role: "worker"}}
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		routes = sender.Routes()
+	}
 	srv := api.NewSessionChannelServer(ch, routes)
 	go srv.Serve(listener)
 	defer srv.Close()
@@ -82,7 +132,7 @@ func TestSessionLinkWorkerCLI(t *testing.T) {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, "/bin/sh", "-c", `read ready && exec "$@"`, "test", cli, "session", "send", b, "test payload", "--root", "receiver", "--node", "worker1", "--request-id", rid, "--json")
+		cmd := exec.CommandContext(ctx, "/bin/sh", "-c", `read ready && exec "$@"`, "test", cli, "session", "send", b, "test payload", "--root", "receiver", "--node", target, "--request-id", rid, "--json")
 		cmd.Env = []string{"HOME=" + parent, "XDG_CONFIG_HOME=" + parent, sessionipc.Env + "=" + ch.Address()}
 		in, err := cmd.StdinPipe()
 		if err != nil {
@@ -108,6 +158,12 @@ func TestSessionLinkWorkerCLI(t *testing.T) {
 	}
 	send(a, "first", "")
 	send(a, "first", "request_already_recorded")
+	if registered {
+		if _, err := m.shared.projectMap.Unbind("node-id", "source"); err != nil {
+			t.Fatal(err)
+		}
+		send(a, "after-unbind", "mandate_missing")
+	}
 	q, ok := hub.FreezeQueuedSessionMessages(b)
 	if !ok || len(q) != 1 || q[0].Content != "test payload" || q[0].Sender == nil ||
 		q[0].Sender.FromSessionKey != a || q[0].Sender.FromRootID != "source" || q[0].Sender.FromRole != "chat" || q[0].Sender.HopDepth != 1 {

@@ -24,8 +24,11 @@ func TestPairedSessionLink(t *testing.T) {
 	dst.InstanceID = "fn-instance"
 	dst.DispatchRemoteEnabled = true
 	dst.DispatchNodeToken = "test-link"
-	accept := func(_ context.Context, from, source, key, r, k string) bool {
-		return from == "home" && source == "src" && key == "a" && r == root && k == chat.Key
+	wantBinding := SessionLinkBinding{}
+	wantBinding.From.ProjectID = "project"
+	wantBinding.From.Revision = 1
+	accept := func(_ context.Context, from, source, key, r, k string, binding SessionLinkBinding) bool {
+		return binding == wantBinding && from == "home" && source == "src" && key == "a" && r == root && k == chat.Key
 	}
 	dst.AcceptSessionLink = accept
 	remote := httptest.NewTLSServer(http.StripPrefix("/relay/fn", routes))
@@ -57,11 +60,17 @@ func TestPairedSessionLink(t *testing.T) {
 			t.Fatalf("got %d want %d: %s", rec.Code, want, rec.Body.String())
 		}
 	}
+	send(403) // Missing sender binding must not match the receiving configuration.
+	sent := wantBinding
+	src.OutgoingSessionLink = func(context.Context, actionclass.Request) (SessionLinkBinding, bool) { return sent, true }
 	send(202)
 	q, ok := hub.FreezeQueuedSessionMessages(chat.Key)
 	if !ok || len(q) != 1 || q[0].Sender == nil || q[0].Sender.FromRootID != "src" || q[0].Sender.FromSessionKey != "a" || q[0].Sender.HopDepth != 1 {
 		t.Fatalf("unexpected queue: %+v", q)
 	}
+	sent.From.Revision++
+	send(403)
+	sent = wantBinding
 	src.DispatchNodeToken = "wrong"
 	send(403)
 	src.DispatchNodeToken = "test-link"
