@@ -78,7 +78,7 @@ func (rs *RouterService) forwardOneProjectInstruction(ctx context.Context, store
 		if err != nil {
 			return err
 		}
-		status := rs.service.ProjectDialogActionPilotStatus(ctx, main)
+		status := rs.service.taskPilotStatus(ctx, main, msg.TaskID)
 		if !status.Eligible || status.TaskID != msg.TaskID || status.CutoverGeneration != state.Generation {
 			return errors.New("instruction awaits eligible project task registration")
 		}

@@ -210,7 +210,13 @@ func (rs *RouterService) projectDialogActionOptions(ctx context.Context, main Pr
 		return nil
 	}
 	var scope map[string]bool
-	if msg.Timeline == "task-instruction" {
+	if msg.Source == "pilot" {
+		id, ok := strings.CutPrefix(msg.Timeline, "task-")
+		if !ok || !projectHintID(id) || msg.Origin != ProjectDialogOriginUser {
+			return nil
+		}
+		scope = map[string]bool{id: true}
+	} else if msg.Timeline == "task-instruction" {
 		task, ok := strings.CutPrefix(msg.Source, "task:")
 		if !ok || !projectHintID(task) || msg.Origin != ProjectDialogOriginUser {
 			return nil

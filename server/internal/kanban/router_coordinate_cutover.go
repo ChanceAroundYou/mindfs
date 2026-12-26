@@ -107,7 +107,7 @@ func (rs *RouterService) coordinateEventCutoverGate(ctx context.Context, rootID 
 				return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "scheduled check generation is absent or stale"}
 			}
 		}
-		status := rs.service.ProjectDialogActionPilotStatus(ctx, main)
+		status := rs.service.taskPilotStatus(ctx, main, event.TaskID)
 		if !status.Eligible || status.TaskID != event.TaskID || status.CutoverGeneration != state.Generation {
 			return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "project task registration is not eligible"}
 		}
