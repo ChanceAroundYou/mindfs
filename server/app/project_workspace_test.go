@@ -148,6 +148,13 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 		}
 	}
 	waitForAnswer(1)
+	answered := get()
+	stopBody := map[string]any{"message_id": answered["messages"].([]any)[0].(map[string]any)["id"]}
+	post("stop", cold, stopBody, 409)
+	post("stop", answered, nil, 409)
+	post("stop", answered, map[string]any{"message_id": "missing"}, 409)
+	post("stop", answered, stopBody, 204)
+	waitForAnswer(1)
 	main, found, err := ws.Kanban.ResolveProjectContext(ctx, root.ID, ready["project_id"].(string), kanban.ProjectMainContextKey)
 	if err != nil || !found {
 		t.Fatal("missing main context", err)
@@ -251,6 +258,29 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 	deferred := request("POST", "/api/tasks", create, 200)["task"].(map[string]any)
 	if got := request("GET", fmt.Sprintf("/api/tasks/%s/project-pilot-preflight?root_id=%s", deferred["id"], root.ID), nil, 200); got["owner"] != "legacy" || got["binding_state"] != "none" {
 		t.Fatal("explicit deferred start was changed", got)
+	}
+
+	// A stale prompt can still be stopped after the read grant is gone.
+	paused := legacyPause()
+	queued, _, err := ws.Kanban.PostProjectDialogMessage(ctx, kanban.ProjectDialogMessageInput{
+		RootID: root.ID, Ref: main.Ref, OwnerID: main.OwnerID, Origin: kanban.ProjectDialogOriginUser,
+		Source: "pilot", Timeline: "project-main", Body: "queued proposal", ClientMessageID: "stop-after-pause",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	view := get()
+	if view["stop_message_id"] != queued.ID {
+		t.Fatal("missing queued target", view)
+	}
+	for i := 0; i < 2; i++ {
+		post("stop", view, map[string]any{"message_id": queued.ID}, 204)
+	}
+	after := get()
+	rows := after["messages"].([]any)
+	if after["active"] != false || after["token"] != paused["token"] || after["pilot_task"] != task["id"] ||
+		rows[len(rows)-1].(map[string]any)["state"] != "stopped" {
+		t.Fatal("stop changed access, pilot or receipt", after)
 	}
 
 	if role.IsController() {

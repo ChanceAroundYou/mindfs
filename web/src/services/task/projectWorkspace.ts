@@ -19,6 +19,7 @@ export type Workspace = Plan & {
   root_id: string;
   project_id?: string;
   session_key?: string;
+  stop_message_id?: string;
   session_status?: Pick<import("../../shared/sessionStatus").SessionStatusExchange,
     "agent" | "model" | "effort" | "fast_service" | "context_window" | "token_usage">;
   version: number;
@@ -37,6 +38,7 @@ export type Workspace = Plan & {
 export type WorkspaceAction =
   | { action: "select_agent"; agent: string; model: string; effort?: string }
   | { action: "initialize" }
+  | { action: "stop"; message_id: string }
   | { action: "message"; body: string; request_id: string };
 
 function endpoint(root: string, node: string, before?: number) {

@@ -1,0 +1,93 @@
+package kanban
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+)
+
+func TestProjectDialogStop(t *testing.T) {
+	f := newLCDeltaFixture(t, "proj_stop")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	first := f.post(t, lcDeltaUser("queued", "u1", "r1", "other"))
+	c, ok, err := f.rs.ResolveProjectContext(ctx, f.ref.ProjectID, ProjectMainContextKey)
+	if err != nil || !ok {
+		t.Fatal(err)
+	}
+	target := func(want string) {
+		t.Helper()
+		if _, got, err := f.svc.WorkspaceHistory(ctx, c, 0); err != nil || got != want {
+			t.Fatalf("target %q want %q: %v", got, want, err)
+		}
+	}
+	stop := func(id string) {
+		t.Helper()
+		if err := f.svc.StopProjectDialog(ctx, c, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	target(first.ID)
+	other := f.postRef(t, lcRef(f.root, "other", "ri-other"), lcDeltaUser("another project", "x", "rx", "main"))
+	for _, id := range []string{"", "missing", other.ID} {
+		if err := f.svc.StopProjectDialog(ctx, c, id); err == nil {
+			t.Fatalf("accepted %q", id)
+		}
+	}
+	stop(first.ID)
+	stop(first.ID)
+	target("")
+	if _, err := f.svc.RunProjectDialogTurn(ctx, first, 0); err == nil {
+		t.Fatal("stopped input ran")
+	}
+	pilot := lcDeltaUser("pilot prompt", "u2", "r2", "main")
+	pilot.Source = "pilot"
+	active := f.post(t, pilot)
+	if _, ok := lcDeltaBackground(f.prompt(t, active).Backgrounds, first.ID); ok {
+		t.Fatal("stopped input leaked into prompt")
+	}
+	agent := newLCContextAgent(true)
+	f.agent.inner = agent
+	done := make(chan error, 1)
+	go func() { done <- f.rs.ServeProjectDialog(ctx, c) }()
+	defer func() { cancel(); <-done }()
+	agent.waitStart(t, c.ContextKey)
+	next := f.post(t, lcDeltaUser("next", "u3", "r3", "main"))
+	target(active.ID)
+	stop(active.ID)
+	agent.waitStart(t, c.ContextKey)
+	stop(active.ID)
+	target(next.ID)
+	if err := commitProjectDialogAnswer(ctx, f.rs.taskStore(), active, "late"); !errors.Is(err, ErrProjectInboxRevoked) {
+		t.Fatalf("late reply: %v", err)
+	}
+	agent.releaseChannel(c.ContextKey) <- struct{}{}
+	for {
+		rows, _, err := f.svc.WorkspaceHistory(ctx, c, 0)
+		if err != nil || len(rows) != 3 {
+			t.Fatalf("history %v %v", rows, err)
+		}
+		if rows[0].State != "stopped" || rows[1].State != "stopped" || rows[1].Answer != "" {
+			t.Fatal(rows)
+		}
+		if rows[2].Answer != "" {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("next reply missing")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	stop(next.ID)
+	target("")
+	result, err := f.svc.ProjectDialogResult(ctx, c, next.ID)
+	if err != nil || result.Body == "" {
+		t.Fatal("completed answer overwritten", err)
+	}
+	var count int
+	if err := f.rs.taskStore().db.QueryRowContext(ctx, "SELECT count(*) FROM router_pending_user_inputs WHERE scope_key=? AND state='pending'", projectDialogScopeKey(c.ProjectID, c.ContextKey)).Scan(&count); err != nil || count != 0 {
+		t.Fatal(count, err)
+	}
+}

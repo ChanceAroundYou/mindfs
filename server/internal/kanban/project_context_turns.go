@@ -75,6 +75,7 @@ type ProjectContextTurn struct {
 	quietReported       bool
 	dialogPilot         *ProjectDialogActionPilot
 	done                <-chan struct{}
+	cancel              context.CancelFunc
 }
 
 // AuthorizationVersion 返回本 turn 当前最新授权版本（成功提交后推进）。
@@ -204,22 +205,22 @@ func (rs *RouterService) RunProjectContextTurn(ctx context.Context, in ProjectCo
 	if taskID == "" {
 		taskID = c.TaskID
 	}
+	turnCtx, cancel := rs.projectRunContext(WithProjectContextTurn(ctx, turn), in.Timeout)
+	defer cancel()
+	turn.mu.Lock()
+	turn.done, turn.cancel = turnCtx.Done(), cancel
+	turn.mu.Unlock()
 	var opening bool
 	if in.dialog != nil {
-		opening, err = rs.prepareProjectDialogTurn(ctx, turn, c, &in)
+		opening, err = rs.prepareProjectDialogTurn(turnCtx, turn, c, &in)
 		if err != nil {
 			return ProjectContextRunResult{}, err
 		}
 	}
-	if err := prepareTurnAction(ctx, &in, turn, config.Agent); err != nil {
+	if err := prepareTurnAction(turnCtx, &in, turn, config.Agent); err != nil {
 		return ProjectContextRunResult{}, err
 	}
 	attachProjectCapabilities(&in, turn, config)
-	turnCtx, cancel := rs.projectRunContext(WithProjectContextTurn(ctx, turn), in.Timeout)
-	defer cancel()
-	turn.mu.Lock()
-	turn.done = turnCtx.Done()
-	turn.mu.Unlock()
 	result, runErr := agent.RunRouterTurn(turnCtx, RouterAgentRequest{
 		RootID:                rootID,
 		TaskID:                taskID,

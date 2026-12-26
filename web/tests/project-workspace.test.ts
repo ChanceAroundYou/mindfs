@@ -54,6 +54,17 @@ describe("project workspace", () => {
       vi.unstubAllGlobals();
     }
   });
+  it("targets a single project message and surfaces stale stop requests", async () => {
+    const mock = vi.fn().mockResolvedValueOnce(new Response(null, { status: 409 }));
+    vi.stubGlobal("fetch", mock);
+    try {
+      await expect(updateWorkspace("x", "edge", "v1", { action: "stop", message_id: "pmsg_1" })).rejects.toThrow();
+      expect(mock.mock.calls[0][0]).toBe("/relay/edge/api/project-workspace?root_id=x");
+      expect(JSON.parse(mock.mock.calls[0][1].body)).toEqual({
+        action: "stop", token: "v1", message_id: "pmsg_1",
+      });
+    } finally { vi.unstubAllGlobals(); }
+  });
   it("merges a delayed answer by message id and keeps older pages", () => {
     const item = { id: "one", seq: 1, state: "received", body: "?" };
     const newer = { ...item, id: "two", seq: 2 };

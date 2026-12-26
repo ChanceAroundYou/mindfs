@@ -68,20 +68,24 @@ type WorkspaceExchange struct {
 
 // WorkspaceHistory reads user messages and verified answers in a single
 // snapshot, never the raw agent transcript or unverified reply projection.
-func (s *Service) WorkspaceHistory(ctx context.Context, c ProjectContext, before int64) ([]WorkspaceExchange, error) {
+func (s *Service) WorkspaceHistory(ctx context.Context, c ProjectContext, before int64) ([]WorkspaceExchange, string, error) {
 	store, err := s.taskStore(c.RootID)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if err = ensureProjectDialogSchema(ctx, store.db); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	inbox := store.ProjectInbox()
 	if err = inbox.ensureSchema(); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if err = routerReplyLedgerForDB(store.db).ensureSchema(ctx); err != nil {
-		return nil, err
+		return nil, "", err
+	}
+	active, stopID := "", ""
+	if turn := s.workspaceTurn(c); turn != nil {
+		active = turn.TurnID
 	}
 	items := []WorkspaceExchange{}
 	err = inbox.runTx(ctx, func(tx *sql.Tx) error {
@@ -106,6 +110,10 @@ func (s *Service) WorkspaceHistory(ctx context.Context, c ProjectContext, before
 			msg := msgs[i]
 			out := ProjectDialogResult{MessageID: msg.ID}
 			if err = s.loadProjectDialogResult(ctx, tx, c, &out); err != nil {
+				if out.stopped {
+					items = append(items, WorkspaceExchange{ID: msg.ID, Sequence: msg.Sequence, Body: msg.Body, State: "stopped", At: msg.CreatedAt})
+					continue
+				}
 				if errors.Is(err, ErrProjectDialogResultTargetMismatch) || errors.Is(err, ErrProjectInboxRevoked) {
 					continue
 				}
@@ -117,9 +125,10 @@ func (s *Service) WorkspaceHistory(ctx context.Context, c ProjectContext, before
 			}
 			items = append(items, WorkspaceExchange{ID: msg.ID, Sequence: msg.Sequence, Body: msg.Body, State: string(out.State), Answer: out.Body, AnsweredAt: out.answeredAt, At: msg.CreatedAt})
 		}
-		return nil
+		stopID, err = workspaceStopTarget(ctx, tx, c, active)
+		return err
 	})
-	return items, err
+	return items, stopID, err
 }
 
 func (s *Service) ProjectPilotOccupied(rootID string) bool {

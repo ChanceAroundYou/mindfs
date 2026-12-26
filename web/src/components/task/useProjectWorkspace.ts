@@ -63,7 +63,11 @@ export function useProjectWorkspace(root: string, node: string, open: boolean) {
     },
     [root, node],
   );
-  const pending = history.some((item) => item.state === "received" || item.state === "consumed");
+  // The server can see the active turn even if it is outside the loaded history.
+  const stopId = view?.stop_message_id;
+  const pending = stopId === undefined
+    ? history.some(item => item.state === "received" || item.state === "consumed")
+    : Boolean(stopId);
   useEffect(() => {
     if (!open) return;
     const sync = () => {
@@ -102,6 +106,9 @@ export function useProjectWorkspace(root: string, node: string, open: boolean) {
       setBusy(false);
     }
   };
+  const stop = async () => {
+    if (stopId) await apply({ action: "stop", message_id: stopId });
+  };
   const send = async (message: string) => {
     const text = message.trim();
     if (!text) return;
@@ -124,6 +131,7 @@ export function useProjectWorkspace(root: string, node: string, open: boolean) {
     busy,
     refresh,
     apply,
+    stop,
     send,
   };
 }
