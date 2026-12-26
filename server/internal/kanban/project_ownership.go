@@ -145,10 +145,17 @@ type ProjectAuthorizedAction struct {
 }
 
 // ProjectActionRequest 是节点请求主控为新动作授权的稳定请求。
+// 新字段均为可选且 omitempty：旧调用方的 JSON 与载荷哈希保持原样。
 type ProjectActionRequest struct {
 	RequestID string
 	ActionID  string
 	Scope     string
+
+	ActorID           string `json:",omitempty"`
+	TaskID            string `json:",omitempty"`
+	CutoverGeneration int64  `json:",omitempty"`
+	GraphDigest       string `json:",omitempty"`
+	ActionSeq         *int   `json:",omitempty"`
 }
 
 // ProjectOwnerChange 是请求更换项目负责人的稳定请求。

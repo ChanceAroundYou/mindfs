@@ -209,9 +209,9 @@ func (rs *RouterService) projectDialogActionOptions(ctx context.Context, main Pr
 }
 
 // requireProjectDialogActionAuthorization 在冻结决定前按真实授权账本预检，
-// 不写授权记录；无合法许可时返回含动作号与范围的查明原因。
+// 不写授权记录；无合法许可时只落待核对请求并返回含动作号与范围的查明原因。
 func requireProjectDialogActionAuthorization(ctx context.Context, turn *ProjectContextTurn,
-	store *TaskStore, actionID string) error {
+	store *TaskStore, actionID string, intent projectActionIntentContext) error {
 	authorized, err := projectActionAuthorized(ctx, store, turn.Ref, actionID, projectActionScopeStartWorkflow)
 	if err != nil {
 		return fmt.Errorf("project action: authorization check: %w", err)
@@ -229,6 +229,9 @@ func requireProjectDialogActionAuthorization(ctx context.Context, turn *ProjectC
 		log.Printf("[router] project_dialog.action.denied project=%s action=%s scope=%s reason=%v",
 			turn.ProjectID, actionID, projectActionScopeStartWorkflow, denied)
 		return denied
+	}
+	if _, err := recordProjectActionAuthorizationIntent(ctx, store, turn, actionID, intent); err != nil {
+		return err
 	}
 	denied := fmt.Errorf("%w: action_id=%s scope=%s reason=no_matching_authorization",
 		ErrProjectActionNotAuthorized, actionID, projectActionScopeStartWorkflow)

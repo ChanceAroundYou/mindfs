@@ -180,11 +180,14 @@ func prepareProjectActionLocked(ctx context.Context, turn *ProjectContextTurn, s
 	if taskID == "" {
 		return preparedProjectAction{}, fmt.Errorf("%w: task_id required in project main context", ErrProjectActionSubmitInvalid)
 	}
+	var pilotState ProjectCutoverState
 	if pilot != nil {
-		if _, err := validateProjectDialogActionTarget(ctx, store, turn.holder.service, pilot,
-			projectDialogMainBinding(turn), taskID); err != nil {
+		state, err := validateProjectDialogActionTarget(ctx, store, turn.holder.service, pilot,
+			projectDialogMainBinding(turn), taskID)
+		if err != nil {
 			return preparedProjectAction{}, err
 		}
+		pilotState = state
 	}
 	if err := verifyStoredProjectBinding(ctx, store, turn.Ref, turn.OwnerID, taskID); err != nil {
 		return preparedProjectAction{}, err
@@ -258,7 +261,11 @@ func prepareProjectActionLocked(ctx context.Context, turn *ProjectContextTurn, s
 				RootID: turn.RootID, ProjectID: turn.ProjectID, ContextKey: turn.ContextKey,
 				DecisionID: decisionID, ActionSeq: seq,
 			})
-			if err := requireProjectDialogActionAuthorization(ctx, turn, store, probe); err != nil {
+			intent := projectActionIntentContext{
+				Pilot: pilot, TaskID: taskID, GraphDigest: digest,
+				ActionSeq: seq, CutoverGeneration: pilotState.Generation,
+			}
+			if err := requireProjectDialogActionAuthorization(ctx, turn, store, probe, intent); err != nil {
 				return preparedProjectAction{}, err
 			}
 		}
