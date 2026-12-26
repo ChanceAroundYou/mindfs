@@ -231,7 +231,10 @@ func (h *HTTPHandler) answerPendingAskApproval(
 	if approve {
 		decision = kanban.PendingAskDecisionApprove
 	}
-	var updated kanban.PendingAsk
+	var (
+		updated kanban.PendingAsk
+		err     error
+	)
 	if approve && sameUserApprovedDecision(ask, userID, note) {
 		// The previous request may have persisted approval and exited before
 		// claiming execution. Reuse only this exact user's recorded decision.
