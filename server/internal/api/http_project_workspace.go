@@ -29,6 +29,7 @@ type ProjectWorkspace struct {
 	Busy         bool                       `json:"occupied"`
 	Pilot        string                     `json:"pilot_task,omitempty"`
 	State        string                     `json:"state"`
+	SessionKey   string                     `json:"session_key,omitempty"`
 	Model        string                     `json:"model"`
 	Messages     []kanban.WorkspaceExchange `json:"messages"`
 	Main         kanban.ProjectContext      `json:"-"`
@@ -80,6 +81,7 @@ func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Requ
 	if r.Method == http.MethodGet {
 		v.Agents = h.AppContext.projectAgentOptions()
 		if v.Enabled {
+			v.SessionKey = v.Main.SessionKey
 			before := int64(0)
 			if q.Has("before") {
 				before, err = strconv.ParseInt(q.Get("before"), 10, 64)

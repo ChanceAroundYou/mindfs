@@ -17,6 +17,7 @@ export type Plan = { goal: string; stage: string; roadmap: string };
 export type Workspace = Plan & {
   root_id: string;
   project_id?: string;
+  session_key?: string;
   version: number;
   token: string;
   enabled: boolean;

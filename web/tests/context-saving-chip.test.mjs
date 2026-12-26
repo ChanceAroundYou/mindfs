@@ -69,20 +69,22 @@ test("数据面必须带节点与 root，不能静默打激活节点", () => {
   assert.match(chips, /<ContextSavingIndicator[\s\S]*?rootId=\{currentRootId \|\| undefined\}[\s\S]*?nodeId=\{rootNodeId\}/);
 });
 
-test("只在有节省、折叠过、或超长会话需要提示时才显示胶囊", () => {
+test("普通会话沿用折叠和超长提示，项目会话有实际用量时也显示上下文", () => {
   assert.match(hook, /const savedBytes = contextSavingBytes\(saving\);/);
   assert.match(hook, /const hygiene = saving\?\.hygiene \?\? null;/);
   assert.match(hook, /const hygieneBand = hygiene\?\.state === "notice" \|\| hygiene\?\.state === "hint";/);
   assert.match(hook, /const visible = savedBytes > 0 \|\| !!saving\?\.requests \|\| hygieneBand;/);
-  assert.match(indicator, /if \(!visible\) return null;/);
+  assert.ok(indicator.includes("const showContext = props.showContext && (hygiene?.context_tokens ?? 0) > 0;"));
+  assert.ok(indicator.includes("if (!visible && !showContext) return null;"));
 });
 
 test("胶囊只挂在已绑定会话上，命令模式不显示", () => {
   assert.match(
     chips,
-    /\{hasBoundSession && mode !== "command" \? \(\s*<ContextSavingIndicator/,
+    /\{hasBoundSession && currentSessionKey && mode !== "command" \? \(\s*<ContextSavingIndicator/,
   );
-  assert.match(chips, /const currentSessionKey = String\(boundSession\?\.key \|\| boundSession\?\.session_key \|\| ""\);/);
+  assert.ok(chips.includes('String(boundSession?.key || boundSession?.session_key || "")'));
+  assert.match(chips, /const currentSessionKey = boundSession\?\.projectNodeId\s*\? boundSession\.session_key \|\| ""\s*:/);
 });
 
 test("普通回合结束才刷新一次；只有压缩中才按秒轮询", () => {

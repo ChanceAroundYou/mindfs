@@ -172,7 +172,7 @@ export function ActionBar(props: ActionBarProps) {
   return (
     <div style={{ width: "100%", minWidth: 0, padding: isMobile ? "0 8px var(--mindfs-actionbar-bottom-padding, calc(env(safe-area-inset-bottom, 0px) + 2px))" : "0 16px 12px", display: "flex", justifyContent: "center", boxSizing: "border-box", background: "var(--content-bg)" }}>
       <div style={{ position: "relative", width: "100%", minWidth: 0, display: "flex", flexDirection: "column", gap: 0 }}>
-        {!currentSession?.projectNodeId && <ComposerTopChips
+        <ComposerTopChips
           planModeActive={planModeActive}
           planSessionKey={planSessionKey}
           planRootId={planRootId}
@@ -182,7 +182,7 @@ export function ActionBar(props: ActionBarProps) {
           currentSession={currentSession}
           currentRootIsGitRepo={currentRootIsGitRepo}
           mode={mode}
-          agent={agent}
+          agent={currentSession?.projectNodeId ? currentSession.agent : agent}
           accentHex={accentHex}
           sending={sending}
           createWorktree={createWorktree}
@@ -202,7 +202,7 @@ export function ActionBar(props: ActionBarProps) {
             setWorktreeBranchMode(branchMode);
             setWorktreeBranch(branch);
           }}
-        />}
+        />
         {queuedMessages.length > 0 ? (
           <QueuedMessagesList
             queuedMessages={queuedMessages}

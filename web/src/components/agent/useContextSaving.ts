@@ -5,6 +5,7 @@ import { compactSession, fetchSessionContextSaving, type SessionContextSaving } 
 
 export type ContextSavingIndicatorProps = {
   sessionKey: string;
+  showContext?: boolean;
   rootId?: string;
   /** 数据面是节点本地的：必须显式带节点，否则会静默打当前激活节点。 */
   nodeId?: string;

@@ -106,7 +106,10 @@ function NodeWorkspace({ root, node, name, mobile, children }: WorkspaceProps) {
               )}
               {unverified && <p role="alert">{t("pr.msg.unverified")}</p>}
               {view?.link_conflict && <p role="alert">{t("pr.linkConflict")}</p>}
-              {w.error && <p role="alert">{t(w.error === "write" ? "pr.failed" : "pr.loadError")}</p>}
+              {w.error && <p role="alert">
+                {t(w.error === "write" ? "pr.failed" : "pr.loadError")}
+                {w.error === "load" && <button onClick={() => void w.refresh()}>{t("common.retry")}</button>}
+              </p>}
             </div>
           )}
           <SessionViewer
@@ -125,7 +128,7 @@ function NodeWorkspace({ root, node, name, mobile, children }: WorkspaceProps) {
           />
           <ActionBar
             currentRootId={root}
-            currentSession={{ key, name, type: "chat", agent, model: session.model, projectAgent, root_id: root, projectNodeId: node }}
+            currentSession={{ key, session_key: view?.session_key, pending: w.pending, name, type: "chat", agent, model: session.model, projectAgent, root_id: root, projectNodeId: node }}
             status={canSend ? "connected" : "disconnected"}
             editDraftRequest={edit}
             inputHistory={w.history.map(msg => msg.body)}

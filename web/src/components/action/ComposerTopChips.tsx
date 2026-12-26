@@ -64,11 +64,15 @@ export function ComposerTopChips({
   onWorktreeBranchChange: (branchMode: "new" | "existing", branch: string) => void;
 }) {
   const { t } = useI18n();
-  const rootNodeId = useRootNodeId(currentRootId || "");
+  const mappedNodeId = useRootNodeId(currentRootId || "");
   const rgba = (alpha: number) => appAccentHexToRgba(accentHex, alpha);
   const hasBoundSession = !!currentSession;
-  const boundSession = currentSession as { key?: string; session_key?: string; root_id?: string; pending?: boolean } | null;
-  const currentSessionKey = String(boundSession?.key || boundSession?.session_key || "");
+  const boundSession = currentSession as { projectNodeId?: string; key?: string; session_key?: string; root_id?: string; pending?: boolean } | null;
+  const rootNodeId = boundSession?.projectNodeId || mappedNodeId;
+  // A project editor's key identifies its draft only. Wait for the bound Router session.
+  const currentSessionKey = boundSession?.projectNodeId
+    ? boundSession.session_key || ""
+    : String(boundSession?.key || boundSession?.session_key || "");
   const currentSessionPending = !!boundSession?.pending;
   // 徽标带是流内的一行：选择器弹层打开时隐藏内容但保留行高，避免布局跳动。
   const contentHidden = agentSelectorOpen || modeSelectorOpen;
@@ -121,8 +125,9 @@ export function ComposerTopChips({
               <AntigravityQuotaIndicator agent={agent} refreshToken={codexRateLimitsRefreshToken} nodeId={rootNodeId} />
             </>
           ) : null}
-          {hasBoundSession && mode !== "command" ? (
+          {hasBoundSession && currentSessionKey && mode !== "command" ? (
             <ContextSavingIndicator
+              showContext={!!boundSession?.projectNodeId}
               sessionKey={currentSessionKey}
               rootId={currentRootId || undefined}
               nodeId={rootNodeId}

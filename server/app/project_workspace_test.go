@@ -117,6 +117,9 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 	if err != nil || !found {
 		t.Fatal("missing main context", err)
 	}
+	if ready["session_key"] != main.SessionKey || main.SessionKey == "" {
+		t.Fatal("usage must refer to the bound main session")
+	}
 	messages, err := ws.Kanban.ProjectDialogMessages(ctx, root.ID, main.ProjectID, main.ContextKey)
 	if err != nil || len(messages) != 1 {
 		t.Fatal("duplicate posted", err)

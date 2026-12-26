@@ -49,3 +49,15 @@ test('project Agent uses the composer next to attachments, without a panel borde
   expect(controls).toMatch(/<AgentSelector[\s\S]*?projectAgent\.select[\s\S]*?attachmentInputRef\.current\?\.click/);
   expect(viewer).toContain('!externalHistory && <SessionViewerStatusBar');
 });
+
+test('project composer shares global Ask and scopes usage to the project session', () => {
+  const bar = read('../src/components/action/ActionBar.tsx');
+  const workspace = read('../src/components/task/ProjectWorkspace.tsx');
+  const chips = read('../src/components/action/ComposerTopChips.tsx');
+  expect(bar).not.toContain('!currentSession?.projectNodeId && <ComposerTopChips');
+  expect(workspace).toContain('session_key: view?.session_key');
+  expect(workspace).not.toMatch(/AskCard|SessionPendingApprovals/);
+  expect(chips).toContain('<GlobalPendingAskCenter');
+  expect(chips).toContain('boundSession?.projectNodeId || mappedNodeId');
+  expect(chips).toContain('showContext={!!boundSession?.projectNodeId}');
+});
