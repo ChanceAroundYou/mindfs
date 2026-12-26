@@ -26052,6 +26052,9 @@ groups:
       # 入队后冻结、重启恢复及用户/Worker/停止/回退保留。
       - server/internal/kanban/router_coordinate_cutover_test.go
       - server/internal/kanban/router_coordinate_cutover_starvation_test.go
+      # 同设备多项目共库。必须在 LIMIT 和领取前核对 root，重启、租约和清理保留其他项目的动作。
+      # 否则普通通知 Run 成功但 say 被错误的调度方执行，complete_task 无法收尾。
+      - server/internal/kanban/router_coordinate_shared_test.go
       # G-WTQ：长工具活探针回归——真实适配器 + 真实 StreamHub + 临时会话管理器 + 假时钟，
       # 证明开始/完成/旧回合/连续读取/重启失联行为，不在假 reader 里注入 running。
       - server/internal/api/task_wake_probe_test.go
@@ -26541,6 +26544,11 @@ groups:
       - 'server/internal/kanban/project_pilot_preflight_test.go:func TestLCProjectPilotPreflightOtherTask('
       - 'server/internal/kanban/project_action_intent_test.go:func TestLCProjectActionIntentAfterApproval('
       - 'server/internal/kanban/router_coordinate_cutover_test.go:func TestLCProjectCoordinateCutoverMissingReceipt('
+      - 'server/internal/kanban/router_coordinate_cutover.go:WHERE root_id = ? AND status = ?'
+      - 'server/internal/kanban/router_service.go:routingRoot: rootID'
+      - 'server/internal/kanban/router_coordinate_shared_test.go:func TestLCSharedRootSettlement('
+      - 'server/internal/kanban/router_coordinate_shared_test.go:func TestLCSharedRootRecovery('
+      - 'server/internal/kanban/router_coordinate_shared_test.go:func TestLCSharedRootMaintenance('
       - 'server/internal/kanban/project_pilot_preflight_test.go:func TestLCProjectPilotPreflight('
       - 'server/internal/kanban/project_pilot_roundtrip_test.go:func TestLCProjectPilotRoundtrip('
       - 'server/internal/kanban/project_pilot_roundtrip_fixture_test.go:func TestLCProjectPilotPausedWakeRun('

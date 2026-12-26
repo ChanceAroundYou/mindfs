@@ -17,8 +17,8 @@ func TestCoordinatorTickPrunesExpiredEvents(t *testing.T) {
 	f.stopLoop(t)
 	// fixture 装配时循环已经跑过一拍，计数器不为 0；这里要的正是「启动拍」。
 	f.router.coordinateTicks = 0
-	old := insertTerminalEvent(t, f.events, RouterEventRunSettled, "prune-old", RouterEventDone, 30*24*time.Hour, "worker-a")
-	fresh := insertTerminalEvent(t, f.events, RouterEventRunSettled, "prune-fresh", RouterEventDone, time.Hour, "worker-a")
+	old := insertTerminalEvent(t, f.router.store, RouterEventRunSettled, "prune-old", RouterEventDone, 30*24*time.Hour, "worker-a")
+	fresh := insertTerminalEvent(t, f.router.store, RouterEventRunSettled, "prune-fresh", RouterEventDone, time.Hour, "worker-a")
 
 	f.router.coordinateTick()
 
@@ -38,7 +38,7 @@ func TestCoordinatorTickPruneRunsEveryNthTick(t *testing.T) {
 	f.stopLoop(t)
 	// 从「启动拍之后」起算：0 号拍已经回收过了。
 	f.router.coordinateTicks = 1
-	ev := insertTerminalEvent(t, f.events, RouterEventRunSettled, "prune-cadence", RouterEventDone, 30*24*time.Hour, "worker-a")
+	ev := insertTerminalEvent(t, f.router.store, RouterEventRunSettled, "prune-cadence", RouterEventDone, 30*24*time.Hour, "worker-a")
 
 	// 第 1、2 拍不回收，行必须还在。
 	f.router.coordinateTick()

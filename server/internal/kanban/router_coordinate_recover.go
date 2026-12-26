@@ -21,9 +21,9 @@ func (s *RouterStore) recoverInterruptedUserMessageDecisions(ctx context.Context
 	}
 	res, err := s.db.ExecContext(ctx, `
 UPDATE router_decisions SET status = ?, error = ?, updated_at = ?
-WHERE status = ? AND trigger_kind = ?`,
+WHERE status = ? AND trigger_kind = ? AND `+routerRootScope,
 		string(RouterDecisionFailed), reason, time.Now().UTC().Format(routerTimeLayout),
-		string(RouterDecisionApplying), string(RouterTriggerUserMessage))
+		string(RouterDecisionApplying), string(RouterTriggerUserMessage), s.routingRoot, s.routingRoot)
 	if err != nil {
 		return 0, err
 	}

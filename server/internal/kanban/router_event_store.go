@@ -404,9 +404,9 @@ func (s *RouterStore) ListFailedSettleEvents(ctx context.Context, since time.Tim
 	cut := since.UTC().Format(routerCoordinateSQLTimeLayout)
 	rows, err := s.db.QueryContext(ctx, `SELECT `+routerEventColumns+`
 FROM router_events
-WHERE status = ? AND kind = ? AND substr(turn_id, 1, 2) <> ? AND substr(created_at, 1, 19) >= ?
+WHERE status = ? AND kind = ? AND substr(turn_id, 1, 2) <> ? AND substr(created_at, 1, 19) >= ? AND `+routerRootScope+`
 ORDER BY created_at ASC, id ASC LIMIT ?`,
-		RouterEventFailed, RouterEventRunSettled, routerSettleCompensationTurnPrefix, cut, limit)
+		RouterEventFailed, RouterEventRunSettled, routerSettleCompensationTurnPrefix, cut, s.routingRoot, s.routingRoot, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -435,9 +435,9 @@ func (s *RouterStore) RequeueFailedEventForCompensation(ctx context.Context, eve
 UPDATE router_events
 SET status = ?, attempt = 0, turn_id = ? || turn_id, claimed_by = '', claimed_at = '',
     completed_at = '', last_error = ?, updated_at = ?
-WHERE id = ? AND status = ? AND turn_id <> '' AND substr(turn_id, 1, 2) <> ?`,
+WHERE id = ? AND status = ? AND turn_id <> '' AND substr(turn_id, 1, 2) <> ? AND `+routerRootScope,
 		RouterEventPending, routerSettleCompensationTurnPrefix, reason, now,
-		eventID, RouterEventFailed, routerSettleCompensationTurnPrefix)
+		eventID, RouterEventFailed, routerSettleCompensationTurnPrefix, s.routingRoot, s.routingRoot)
 	if err != nil {
 		return false, err
 	}

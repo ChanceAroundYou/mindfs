@@ -74,6 +74,9 @@ func (rs *RouterService) finishRouteTurn(ctx context.Context, config RouterConfi
 // applyRoute 取该 root 的 ActivityService 并应用动作。ActivityService 每次新建，
 // 但 runtime 状态（lane/agent/gate）都挂在长生命周期的 Service 上。
 func (rs *RouterService) applyRoute(ctx context.Context, decision *RouterDecision) error {
+	if decision != nil && decision.RootID != "" && decision.RootID != rs.rootID {
+		return fmt.Errorf("router decision root %q differs from consumer %q", decision.RootID, rs.rootID)
+	}
 	svc, err := rs.service.ActivityServiceForRoot(rs.rootID)
 	if err != nil {
 		return fmt.Errorf("activity service: %w", err)

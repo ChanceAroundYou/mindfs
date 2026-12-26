@@ -15,7 +15,11 @@ import (
 func insertTerminalEvent(t *testing.T, store *RouterStore, kind RouterEventKind, instanceKey, status string, age time.Duration, claimer string) RouterEvent {
 	t.Helper()
 	ctx := context.Background()
-	ev := mustInsertRouterEvent(t, store, baseRouterEvent(kind, instanceKey))
+	input := baseRouterEvent(kind, instanceKey)
+	if store.routingRoot != "" {
+		input.RootID = store.routingRoot
+	}
+	ev := mustInsertRouterEvent(t, store, input)
 	if _, err := store.ClaimEvent(ctx, ev.ID, claimer); err != nil {
 		t.Fatalf("claim %s: %v", instanceKey, err)
 	}

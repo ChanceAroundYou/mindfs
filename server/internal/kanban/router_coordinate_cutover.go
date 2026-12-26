@@ -167,10 +167,10 @@ func (s *RouterStore) listPendingCoordinateEvents(ctx context.Context, limit int
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT `+routerEventColumns+`
 FROM router_events
-WHERE status = ? AND `+routerEventDue+`
+WHERE root_id = ? AND status = ? AND `+routerEventDue+`
   AND NOT (COALESCE(last_error, '') LIKE ? AND unixepoch(updated_at) + ? > unixepoch())
 ORDER BY created_at ASC, id ASC LIMIT ?`,
-		RouterEventPending, routerCutoverHoldPrefix+"%",
+		s.routingRoot, RouterEventPending, routerCutoverHoldPrefix+"%",
 		int(routerCutoverHoldBackoff/time.Second), limit)
 	if err != nil {
 		return nil, err
