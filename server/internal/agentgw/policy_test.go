@@ -169,3 +169,16 @@ func TestPolicyUnverifiedSchedulingAllowedL3FailClosed(t *testing.T) {
 		}
 	}
 }
+
+func TestProjectRenewalAndTakeoverActionsAreClassified(t *testing.T) {
+	for _, action := range []ActionKind{ActionProjectRouterRenewRead, ActionProjectRouterRenewTask, ActionProjectRouterTakeover} {
+		decision := EvaluatePolicy(PolicyInput{Caller: CallerIdentity{Role: RoleOperator}, Action: action})
+		if decision.Decision != DecisionAllow {
+			t.Fatalf("%s: %+v", action, decision)
+		}
+		class, ok := actionClassFor(PolicyInput{Action: action})
+		if !ok || class.ReadOnly {
+			t.Fatalf("%s has no write classification: %+v", action, class)
+		}
+	}
+}

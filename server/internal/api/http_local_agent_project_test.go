@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/kanban"
 )
 
@@ -49,5 +50,32 @@ func TestLocalAgentProject(t *testing.T) {
 	app.runtimeUserID = "another-user"
 	if rec := f.do(t, "GET", gateway+"?root=root", f.chatTok, ""); rec.Code != 403 {
 		t.Fatalf("wrong profile: %d", rec.Code)
+	}
+}
+
+func TestLocalProjectRenewRead(t *testing.T) {
+	f := newGovernanceFixture(t)
+	f.handler.AppContext.runtimeUserID = "u1"
+	count := 0
+	f.handler.AppContext.ProjectPilotControl = &PilotControl{Workspace: func(ctx context.Context, root string) (ProjectWorkspace, error) {
+		return ProjectWorkspace{RootID: root, ProjectID: "p", Enabled: true, Ready: true, Access: PilotSnapshot{Generation: 3, ReadRenewable: count == 0, IssueRead: func(context.Context) error { count++; return nil }}}, nil
+	}}
+	operator := f.handler.CallerRegistry.Issue(agentgw.CallerIdentity{UserID: "u1", NodeName: "home", Role: agentgw.RoleOperator})
+	const path = "/local/api/agent/project/renew-read?root=root"
+	body := `{"project_id":"p","generation":3}`
+	for _, tc := range []struct {
+		token, body string
+		status      int
+	}{
+		{f.chatTok, body, 403}, {operator, `{"project_id":"p","generation":2}`, 409},
+		{operator, `{"project_id":"other","generation":3}`, 409}, {operator, `{"project_id":"p","generation":3,"task_id":"t"}`, 409},
+		{operator, body, 204}, {operator, body, 409},
+	} {
+		if got := f.do(t, "POST", path, tc.token, tc.body); got.Code != tc.status {
+			t.Fatalf("status %d want %d: %s", got.Code, tc.status, got.Body)
+		}
+	}
+	if count != 1 {
+		t.Fatalf("issued %d times", count)
 	}
 }

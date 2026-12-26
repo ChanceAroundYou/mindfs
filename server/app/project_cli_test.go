@@ -5,9 +5,11 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"mindfs/server/internal/agent"
 	"mindfs/server/internal/agentgw"
+	"mindfs/server/internal/controlsync"
 	"mindfs/server/internal/kanban"
 	"mindfs/server/internal/nodeinfo"
 )
@@ -88,5 +90,97 @@ func TestProjectCLIHandOff(t *testing.T) {
 	list, err := ws.Kanban.ListTasks(ctx, root.ID, kanban.ListTasksOptions{})
 	if err != nil || len(list) != 2 {
 		t.Fatalf("task count=%d err=%v", len(list), err)
+	}
+
+	// Expire just one registration, then renew it through the operator-only CLI gateway.
+	if _, err = ws.Kanban.ProjectPilotRevoke(ctx, root.ID, id, own.Generation); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = ws.Kanban.ProjectPilotRegister(ctx, root.ID, id, own.Generation, ws.Kanban.ApprovalUser(), time.Second); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1100 * time.Millisecond)
+	expired, err := ws.Kanban.ProjectPilotPreflight(ctx, root.ID, id)
+	if err != nil || !expired.PilotRenewable {
+		t.Fatalf("expected expired registration: %+v %v", expired, err)
+	}
+	operator := reg.Issue(agentgw.CallerIdentity{UserID: ws.RuntimeUserID(), NodeName: lcGrantNodeID, Role: agentgw.RoleOperator})
+	body := fmt.Sprintf(`{"project_id":%q,"task_id":%q,"generation":%d}`, view["project_id"], id, own.Generation)
+	endpoint := "/local/api/agent/project/renew-task?root=" + root.ID
+	if rec := test.do("POST", endpoint, caller, body); rec.Code != 403 {
+		t.Fatalf("chat renewed task: %d %s", rec.Code, rec.Body)
+	}
+	if rec := test.do("POST", endpoint, operator, body); rec.Code != 204 {
+		t.Fatalf("renew task: %d %s", rec.Code, rec.Body)
+	}
+	if rec := test.do("POST", endpoint, operator, body); rec.Code != 409 {
+		t.Fatalf("replayed renewal: %d %s", rec.Code, rec.Body)
+	}
+	renewed, err := ws.Kanban.ProjectPilotPreflight(ctx, root.ID, id)
+	if err != nil || !renewed.Pilot.Eligible {
+		t.Fatalf("renewed pilot: %+v %v", renewed, err)
+	}
+
+	workspace, err := ws.ProjectPilotControl.Workspace(ctx, root.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mandate, found, err := f.owners.WorkMandate(workspace.ProjectID, workspace.Main.OwnerID, controlsync.ProjectReadMandateRole, "", "")
+	if err != nil || !found {
+		t.Fatalf("mandate: %+v %v", mandate, err)
+	}
+	_, err = controlsync.IssueProjectReadMandate(f.owners, f.projects, workspace.Main.Ref, workspace.Main.OwnerID, mandate.Generation+1, mandate.DecisionVersion, time.Now().Add(time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1100 * time.Millisecond)
+	view = send("GET", "", "", 200)
+	if view["read_renewable"] != true || view["read_reason"] != "read mandate expired" || view["active"] != false {
+		t.Fatalf("expired read status: %v", view)
+	}
+	readBody := fmt.Sprintf(`{"project_id":%q,"generation":%d}`, workspace.ProjectID, mandate.Generation+1)
+	readEndpoint := "/local/api/agent/project/renew-read?root=" + root.ID
+	if rec := test.do("POST", readEndpoint, operator, readBody); rec.Code != 204 {
+		t.Fatalf("renew read: %d %s", rec.Code, rec.Body)
+	}
+	if rec := test.do("POST", readEndpoint, operator, readBody); rec.Code != 409 {
+		t.Fatalf("replayed read renewal: %d %s", rec.Code, rec.Body)
+	}
+	if got := send("GET", "", "", 200); got["active"] != true || got["read_generation"] != float64(mandate.Generation+2) {
+		t.Fatalf("renewed read status: %v", got)
+	}
+
+	old, err := ws.Kanban.CreateTask(ctx, kanban.CreateTaskInput{RootID: root.ID, Name: "old card", Input: "preserve old card"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldID := old.Task.ID
+	prePath := "/local/api/agent/project/task-preflight?root=" + root.ID + "&project=" + workspace.ProjectID + "&task=" + oldID
+	rec := test.do("GET", prePath, caller, "")
+	if rec.Code != 200 {
+		t.Fatalf("preflight: %d %s", rec.Code, rec.Body)
+	}
+	preflight := decodeLifecycleBody(t, rec)
+	if preflight["binding_state"] != "none" || preflight["generation"] != float64(0) || preflight["can_takeover"] != true {
+		t.Fatalf("old preflight: %v", preflight)
+	}
+	takeover := "/local/api/agent/project/takeover-task?root=" + root.ID
+	takeBody := fmt.Sprintf(`{"project_id":%q,"task_id":%q,"binding_state":"none","generation":0}`, workspace.ProjectID, oldID)
+	if rec = test.do("POST", takeover, caller, takeBody); rec.Code != 403 {
+		t.Fatalf("chat took over: %d %s", rec.Code, rec.Body)
+	}
+	wrong := fmt.Sprintf(`{"project_id":%q,"task_id":%q,"binding_state":"bound","generation":0}`, workspace.ProjectID, oldID)
+	if rec = test.do("POST", takeover, operator, wrong); rec.Code != 409 {
+		t.Fatalf("wrong binding: %d %s", rec.Code, rec.Body)
+	}
+	if rec = test.do("POST", takeover, operator, takeBody); rec.Code != 204 {
+		t.Fatalf("takeover: %d %s", rec.Code, rec.Body)
+	}
+	if rec = test.do("POST", takeover, operator, takeBody); rec.Code != 409 {
+		t.Fatalf("replayed takeover: %d %s", rec.Code, rec.Body)
+	}
+	oldPre, err := ws.Kanban.ProjectPilotPreflight(ctx, root.ID, oldID)
+	if err != nil || !oldPre.Pilot.Eligible || oldPre.Owner != kanban.ProjectCutoverSideProject {
+		t.Fatalf("old takeover: %+v %v", oldPre, err)
 	}
 }

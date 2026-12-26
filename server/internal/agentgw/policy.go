@@ -36,9 +36,12 @@ const (
 	ActionSessionArchive ActionKind = "session.archive"
 	ActionSessionRepoint ActionKind = "session.repoint"
 
-	ActionProjectRouterStatus ActionKind = "project.router.status"
-	ActionProjectRouterSelect ActionKind = "project.router.select"
-	ActionProjectRouterCreate ActionKind = "project.router.create_task"
+	ActionProjectRouterStatus    ActionKind = "project.router.status"
+	ActionProjectRouterSelect    ActionKind = "project.router.select"
+	ActionProjectRouterCreate    ActionKind = "project.router.create_task"
+	ActionProjectRouterRenewRead ActionKind = "project.router.renew_read"
+	ActionProjectRouterRenewTask ActionKind = "project.router.renew_task"
+	ActionProjectRouterTakeover  ActionKind = "project.router.takeover_task"
 
 	ActionTaskCreate         ActionKind = "task.create"
 	ActionTaskMessage        ActionKind = "task.message"

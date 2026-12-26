@@ -223,6 +223,10 @@ func (r *lifecycleAuthorityResolver) RecheckTarget(ctx context.Context, req acti
 func localWorkspaceCommand(req actionclass.Request) bool {
 	switch req.Action {
 	case actionclass.ActionProjectRouterStatus, actionclass.ActionProjectRouterSelect, actionclass.ActionProjectRouterCreate:
+	case actionclass.ActionProjectRouterRenewRead, actionclass.ActionProjectRouterRenewTask, actionclass.ActionProjectRouterTakeover:
+		if req.Actor.Role != actionclass.RoleOperator {
+			return false
+		}
 	default:
 		return false
 	}

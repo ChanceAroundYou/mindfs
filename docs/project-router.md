@@ -240,11 +240,29 @@ mindfs project select --root mindfs --agent codex --model gpt-6.3-astra --effort
 mindfs project create-task --root mindfs --name '唤醒诊断' '请给出同一 Run 的唤醒回执和处理证据'
 ```
 
+`status` 分别显示项目只读委托的 `read_generation`、`read_expires_at`、`read_reason` 与各任务登记的 `pilots[].expires_at`。过期后由主账户操作员核对项目、任务和当前代次，再显式续接：
+
+```bash
+mindfs project renew-read --root mindfs --project "$PROJECT_ID" --generation "$READ_GENERATION"
+mindfs project renew-task --root mindfs --project "$PROJECT_ID" --task "$TASK_ID" --generation "$CUTOVER_GENERATION"
+```
+
+旧卡可先只读预检，并按返回的 `binding_state` 与 `generation` 显式接管：
+
+```bash
+mindfs project task-preflight --root mindfs --project "$PROJECT_ID" --task "$TASK_ID"
+mindfs project takeover-task --root mindfs --project "$PROJECT_ID" --task "$TASK_ID" --binding "$BINDING_STATE" --generation "$CUTOVER_GENERATION"
+```
+
+接管仅接受待处理且没有关联 Run 的任务；过程不发起工作流，部分完成时应重新预检原任务。
+
+仅原绑定、原操作者的过期登记可续接；已撤销或发生绑定、代次变化时须先查明状态。只读委托须有效后才能续接任务登记；这不批准工作流，原审批仍需单独处理。
+
 项目对话输入栏的 Agent 菜单提供「思考等级」。默认模型和指定模型均按当前设备返回的能力显示可选档位。保存后菜单回显下一轮的配置，历史状态栏仍显示上一轮实际用量和档位。同一模型可在运行时调整档位，正在进行的请求保持原配置。切换 Agent 或模型需等当前回合结束，并清除旧档位。使用「恢复默认」或 CLI 的 `--effort default` 可取消显式档位，`project status` 的 `effort` 返回项目当前的有效配置。
 
 `select` 只影响项目对话。普通任务调度和 Worker 保留各自选型。CLI 只对本节点生效，不接收跨节点目标。选型或建卡前，服务核对账户、会话归属、项目实例、有效决定和停止要求。
 
-`create-task` 明确走项目接管，支持 `--worktree`。任务占用或当前入口不可用时返回错误。已建卡而移交中断时，保留原任务并返回 `project_handoff_pending=true`。用原任务 ID 核实后接续，避免重复建卡。执行审批仍在原卡处理，工具回执 `approval_requested` 表示审批已登记，只有收到真实 Run 和节点证据才确认开始执行。直接指定工作流或需要延后启动的任务仍用原有入口。
+`create-task` 明确走项目接管，支持 `--worktree`。当前入口不可用时返回错误。已建卡而移交中断时，保留原任务并返回 `project_handoff_pending=true`。用原任务 ID 核实后接续，避免重复建卡。执行审批仍在原卡处理，工具回执 `approval_requested` 表示审批已登记，只有收到真实 Run 和节点证据才确认开始执行。直接指定工作流或需要延后启动的任务仍用原有入口。
 
 ### 后续产品目标
 

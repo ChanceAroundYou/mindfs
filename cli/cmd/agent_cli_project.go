@@ -3,6 +3,8 @@ package main
 import (
 	"io"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -10,6 +12,10 @@ const agentCLIProjectUsage = `usage:
   mindfs project status --root <id>
   mindfs project select --root <id> --agent <codex|claude> --model <id> [--effort <level|default>]
   mindfs project create-task --root <id> [--name <名称>] [--worktree] <任务要求...>
+  mindfs project renew-read --root <id> --project <id> --generation <n>
+  mindfs project renew-task --root <id> --project <id> --task <id> --generation <n>
+  mindfs project task-preflight --root <id> --project <id> --task <id>
+  mindfs project takeover-task --root <id> --project <id> --task <id> --binding <none|bound> --generation <n>
 
 本机项目对话选型与新任务接管。选型只影响目标项目；执行仍须按原审批卡批准。
 若返回 project_handoff_pending，请核对原任务的接管状态，不要重建。
@@ -29,7 +35,7 @@ func agentCLIProject(args []string, c *agentCLIClient, stdout, stderr io.Writer)
 	path := func(suffix string) string {
 		return withQuery(sessionGatewayPath("project", suffix, ""), rootQuery(c.root))
 	}
-	var agent, model, name, effort string
+	var agent, model, name, effort, project, task, generation, binding string
 	var tree bool
 	flags := map[string]*string{}
 	switches := map[string]*bool{}
@@ -43,6 +49,17 @@ func agentCLIProject(args []string, c *agentCLIClient, stdout, stderr io.Writer)
 		flags["--agent"] = &agent
 		flags["--model"] = &model
 		flags["--effort"] = &effort
+	case "renew-read", "renew-task", "task-preflight", "takeover-task":
+		flags["--project"] = &project
+		if args[0] != "task-preflight" {
+			flags["--generation"] = &generation
+		}
+		if args[0] == "takeover-task" {
+			flags["--binding"] = &binding
+		}
+		if args[0] != "renew-read" {
+			flags["--task"] = &task
+		}
 	case "create-task":
 		flags["--name"] = &name
 		switches["--worktree"] = &tree
@@ -52,6 +69,30 @@ func agentCLIProject(args []string, c *agentCLIClient, stdout, stderr io.Writer)
 	pos, err := parseKanbanArgs(args[1:], agentCLIProjectUsage, flags, switches)
 	if err != nil {
 		return agentCLIExitWithError(stderr, err)
+	}
+	if args[0] == "task-preflight" || args[0] == "takeover-task" {
+		if project == "" || task == "" || project != strings.TrimSpace(project) || task != strings.TrimSpace(task) || len(pos) != 0 {
+			return usageErr(stderr, agentCLIProjectUsage)
+		}
+		if args[0] == "task-preflight" {
+			return kanbanRequest(c, http.MethodGet, withQuery(path("task-preflight"), url.Values{"project": {project}, "task": {task}}), nil, false, stdout, stderr)
+		}
+		gen, err := strconv.ParseInt(generation, 10, 64)
+		if err != nil || gen < 0 || (binding != "none" && binding != "bound") {
+			return usageErr(stderr, agentCLIProjectUsage)
+		}
+		return kanbanRequest(c, http.MethodPost, path("takeover-task"), map[string]any{"project_id": project, "task_id": task, "binding_state": binding, "generation": gen}, false, stdout, stderr)
+	}
+	if args[0] == "renew-read" || args[0] == "renew-task" {
+		gen, err := strconv.ParseInt(generation, 10, 64)
+		if err != nil || gen <= 0 || strings.TrimSpace(project) == "" || project != strings.TrimSpace(project) || len(pos) != 0 || (args[0] == "renew-task" && (strings.TrimSpace(task) == "" || task != strings.TrimSpace(task))) {
+			return usageErr(stderr, agentCLIProjectUsage)
+		}
+		payload := map[string]any{"project_id": project, "generation": gen}
+		if task != "" {
+			payload["task_id"] = task
+		}
+		return kanbanRequest(c, http.MethodPost, path(args[0]), payload, false, stdout, stderr)
 	}
 	if args[0] == "select" {
 		if len(pos) != 0 || (agent != "codex" && agent != "claude") || strings.TrimSpace(model) == "" {

@@ -100,6 +100,24 @@ func (m *workspaceManager) projectAccess(ctx context.Context, ws *api.AppContext
 		return v, err
 	}
 	v.Generation = mandate.Generation
+	if !found {
+		v.ReadReason = "read mandate missing"
+	} else {
+		v.ReadExpiresAt = mandate.ExpiresAt
+		switch {
+		case mandate.Revoked:
+			v.ReadReason = "read mandate revoked"
+		case mandate.ExpiresAt.IsZero():
+			v.ReadReason = "read mandate has no expiry"
+		case mandate.DecisionVersion != version:
+			v.ReadReason = "read mandate decision version changed"
+		case len(mandate.Scopes) != 1 || mandate.Scopes[0] != controlsync.ProjectReadMandateScope:
+			v.ReadReason = "read mandate scope changed"
+		case !time.Now().UTC().Before(mandate.ExpiresAt):
+			v.ReadReason = "read mandate expired"
+		}
+		v.ReadRenewable = !mandate.Revoked && !mandate.ExpiresAt.IsZero() && !time.Now().UTC().Before(mandate.ExpiresAt) && mandate.DecisionVersion == version && len(mandate.Scopes) == 1 && mandate.Scopes[0] == controlsync.ProjectReadMandateScope
+	}
 	// Preflight never creates SDK directories or starts a provider.
 	if src.capability.test {
 		_, err = src.resolveCapability(ctx, req)
@@ -112,6 +130,9 @@ func (m *workspaceManager) projectAccess(ctx context.Context, ws *api.AppContext
 	if found {
 		_, _, _, err = src.resolveMandate(ctx, req)
 		v.Active = err == nil
+		if err != nil && v.ReadReason == "" {
+			v.ReadReason = err.Error()
+		}
 	}
 
 	raw, err := json.Marshal([]any{ws.RuntimeUserID(), main, cfg.Agent, cfg.Model, version, mandate})

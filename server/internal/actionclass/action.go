@@ -18,9 +18,12 @@ const (
 	ActionSessionArchive = classify.ActionSessionArchive
 	ActionSessionRepoint = classify.ActionSessionRepoint
 
-	ActionProjectRouterStatus = classify.ActionProjectRouterStatus
-	ActionProjectRouterSelect = classify.ActionProjectRouterSelect
-	ActionProjectRouterCreate = classify.ActionProjectRouterCreate
+	ActionProjectRouterStatus    = classify.ActionProjectRouterStatus
+	ActionProjectRouterSelect    = classify.ActionProjectRouterSelect
+	ActionProjectRouterCreate    = classify.ActionProjectRouterCreate
+	ActionProjectRouterRenewRead = classify.ActionProjectRouterRenewRead
+	ActionProjectRouterRenewTask = classify.ActionProjectRouterRenewTask
+	ActionProjectRouterTakeover  = classify.ActionProjectRouterTakeover
 
 	ActionTaskCreate      = classify.ActionTaskCreate
 	ActionTaskMessage     = classify.ActionTaskMessage
