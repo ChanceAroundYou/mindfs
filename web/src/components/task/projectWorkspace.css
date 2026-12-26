@@ -39,7 +39,7 @@
   height: 26px;
   padding: 2px;
   border-radius: 8px;
-  background: color-mix(in srgb, var(--pr-accent) 10%, var(--panel-bg));
+  background: var(--node-badge-bg);
 }
 .pr-tabs button {
   position: relative;
@@ -70,7 +70,7 @@
   outline: 2px solid var(--pr-accent);
 }
 .pr-tabs button[aria-pressed="false"]:hover {
-  background-color: color-mix(in srgb, var(--pr-accent) 12%, transparent);
+  background-color: var(--node-badge-bg);
 }
 .pr-panel:not([hidden]) {
   flex: 0 1 auto;
