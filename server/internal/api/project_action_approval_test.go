@@ -1,0 +1,194 @@
+package api
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"mindfs/server/internal/agentgw"
+	"mindfs/server/internal/api/usecase"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"mindfs/server/internal/controlsync/projectref"
+	"mindfs/server/internal/kanban"
+)
+
+func lcApprovalRequest(t *testing.T, f *pendingAskAnswerFixture) kanban.TaskApprovalRequest {
+	t.Helper()
+	store, err := f.svc.TaskStoreForRoot(f.root.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seq := 0
+	req := kanban.ProjectActionRequest{ActionID: "pact-1", RequestID: kanban.ProjectActionIntentRequestID("pact-1"), Scope: "start_workflow", ActorID: "acct-1", TaskID: f.taskID, ActionSeq: &seq, GraphDigest: "graph-1", CutoverGeneration: 2}
+	ref := projectref.ProjectRef{ProjectID: "project", NodeID: "home", RootID: f.root.ID, RootInstance: "instance", Revision: 1}
+	saved, err := kanban.NewProjectOwnership(store, "home", nil).RequestProjectActionAuthorization(context.Background(), ref, req)
+	if !errors.Is(err, kanban.ErrProjectPrimaryUnavailable) {
+		t.Fatalf("offline intent: %v", err)
+	}
+	return kanban.TaskApprovalRequest{UserID: req.ActorID, OriginNode: ref.NodeID, OriginRootID: ref.RootID, OriginTaskID: req.TaskID, TargetNode: ref.NodeID, TargetRootID: ref.RootID, ActionKind: "project.start_workflow", Summary: "启动工作流", DecisionID: req.RequestID,
+		Payload:      map[string]any{"request_id": req.RequestID, "action_id": req.ActionID},
+		Precondition: map[string]any{"intent_hash": saved.PayloadHash, "graph_digest": req.GraphDigest, "cutover_generation": "2", "snapshot_hash": fmt.Sprintf("%x", sha256.Sum256([]byte(`{"version":1}`)))}}
+}
+
+type lcApprovalCounter struct {
+	calls   int
+	claimed kanban.PendingAsk
+	err     error
+}
+
+func (c *lcApprovalCounter) ResumeApprovedProjectAction(_ context.Context, a kanban.PendingAsk) (kanban.ProjectActionSubmitResult, error) {
+	c.calls++
+	c.claimed = a
+	return kanban.ProjectActionSubmitResult{ActionID: "pact-1", State: kanban.ProjectActionSubmitStarted, Recorded: true, Started: true, RunID: "run-1"}, c.err
+}
+
+func TestLCProjectActionApproval(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		code   int
+		status kanban.PendingAskStatus
+		calls  int
+	}{
+		{"approve", 200, kanban.PendingAskStatusExecuted, 1},
+		{"reject", 200, kanban.PendingAskStatusRejected, 0},
+		{"expired", 410, kanban.PendingAskStatusExpired, 0},
+		{"wrong user", 404, kanban.PendingAskStatusPending, 0},
+		{"unknown", 200, kanban.PendingAskStatusExecutionUnknown, 1},
+		{"unwired", 503, kanban.PendingAskStatusFailed, 0},
+		{"ordinary", 200, kanban.PendingAskStatusExecuted, 0},
+		{"target", 409, kanban.PendingAskStatusFailed, 0},
+		{"task", 409, kanban.PendingAskStatusFailed, 0},
+		{"request", 409, kanban.PendingAskStatusFailed, 0},
+		{"action", 409, kanban.PendingAskStatusFailed, 0},
+		{"self certification", 409, kanban.PendingAskStatusFailed, 0},
+		{"intent_hash", 409, kanban.PendingAskStatusFailed, 0},
+		{"graph_digest", 409, kanban.PendingAskStatusFailed, 0},
+		{"snapshot_hash", 409, kanban.PendingAskStatusFailed, 0},
+		{"cutover_generation", 409, kanban.PendingAskStatusFailed, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newPendingAskAnswerFixture(t)
+			counter := &lcApprovalCounter{}
+			lcSetApprovalPort(t, f, counter, tc.name)
+			gateway := 0
+			router, err := agentgw.NewRouter(agentgw.RouterConfig{LocalNodeName: "home", LocalControlPlane: func(context.Context, string, string, string, []byte) (agentgw.Response, error) {
+				gateway++
+				return agentgw.Response{StatusCode: 204}, nil
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.httpHandler.AgentRouter = router
+			ask := lcCreateApproval(t, f, counter, tc.name)
+			lcCheckApproval(t, f, ask, tc.name, tc.code, tc.status)
+			wantGateway := 0
+			if tc.name == "ordinary" {
+				wantGateway = 1
+			}
+			if counter.calls != tc.calls || gateway != wantGateway {
+				t.Fatalf("resume=%d gateway=%d", counter.calls, gateway)
+			}
+			if tc.calls > 0 {
+				a := counter.claimed
+				if a.ID != ask.ID || a.Status != kanban.PendingAskStatusExecuting || a.ExecutionClaimToken == "" || a.DecidedUserID != "acct-1" || a.DecidedBy != kanban.PendingAskActorUser || a.ActionPrecondition["snapshot_hash"] != ask.ActionPrecondition["snapshot_hash"] {
+					t.Fatal("resume did not receive the claimed user decision")
+				}
+			}
+		})
+	}
+}
+
+func lcCreateApproval(t *testing.T, f *pendingAskAnswerFixture, c *lcApprovalCounter, name string) kanban.PendingAsk {
+	t.Helper()
+	ctx := context.Background()
+	in := lcApprovalRequest(t, f)
+	var expiry *time.Time
+	switch name {
+	case "ordinary":
+		in.ActionKind = "session.delete"
+		in.Payload = map[string]any{"session_key": "s"}
+		in.Precondition = nil
+		in.DecisionID = "ordinary"
+	case "expired":
+		past := time.Now().Add(-time.Hour)
+		expiry = &past
+	case "unknown":
+		c.err = fmt.Errorf("receipt: %w", kanban.ErrProjectActionSubmitUnknown)
+	case "target":
+		in.TargetNode = "remote"
+	case "task":
+		other, err := f.svc.CreateTask(ctx, kanban.CreateTaskInput{RootID: f.root.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		in.OriginTaskID = other.Task.ID
+	case "request":
+		in.Payload["request_id"] = "other"
+	case "action":
+		in.Payload["action_id"] = "other"
+	case "self certification":
+		in.Payload["authorized"] = true
+	case "intent_hash", "graph_digest", "snapshot_hash", "cutover_generation":
+		in.Precondition[name] = "bad"
+	}
+	ask, err := f.lifecycle.CreateTaskApprovalWithID(ctx, in, "project", expiry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name == "wrong user" {
+		f.httpHandler.AppContext.SetRuntimeContext(usecase.RuntimeContextConfig{NodeName: "home"}, "acct-2")
+	}
+	return ask
+}
+
+func lcCheckApproval(t *testing.T, f *pendingAskAnswerFixture, ask kanban.PendingAsk, name string, want int, status kanban.PendingAskStatus) {
+	t.Helper()
+	action := "approve"
+	if name == "reject" {
+		action = "reject"
+	}
+	code, body := postPendingAskAnswer(t, f.handler, ask.TaskID, ask.ID, `{"root_id":"root-1","action":"`+action+`"}`, nil)
+	if code != want || name == "unwired" && body["code"] != "project_action_resume_unavailable" {
+		t.Fatalf("HTTP %d %v", code, body)
+	}
+	r := httptest.NewRequest("POST", "/api/pending-asks/"+ask.ID+"/answer", strings.NewReader(`{"root_id":"root-1","action":"approve"}`))
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	w := httptest.NewRecorder()
+	f.handler.ServeHTTP(w, r)
+	replay := 409
+	if name == "wrong user" {
+		replay = 404
+	}
+	if w.Code != replay {
+		t.Fatalf("global replay: %d %s", w.Code, w.Body)
+	}
+	final, err := f.store.GetPendingAsk(context.Background(), ask.ID)
+	if err != nil || final.Status != status {
+		t.Fatalf("status=%s error=%s err=%v", final.Status, final.ExecutionError, err)
+	}
+	if name == "approve" && final.ExecutionResult["run_id"] != "run-1" {
+		t.Fatal("missing run receipt")
+	}
+	if name == "unknown" && (final.ExecutionClaimToken == "" || final.ExecutionUnknownReason == "") {
+		t.Fatal("unknown receipt lost claim or reason")
+	}
+}
+
+func lcSetApprovalPort(t *testing.T, f *pendingAskAnswerFixture, counter *lcApprovalCounter, name string) {
+	t.Helper()
+	old := projectApprovalPort
+	t.Cleanup(func() { projectApprovalPort = old })
+	projectApprovalPort = func(svc *kanban.Service) projectApprovalResumer {
+		if svc != f.svc || name == "ordinary" {
+			t.Fatal("unexpected service lookup")
+		}
+		if name == "unwired" {
+			return nil
+		}
+		return counter
+	}
+}

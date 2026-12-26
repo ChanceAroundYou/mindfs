@@ -25137,6 +25137,7 @@ groups:
       - web/src/shared/pendingAskTypes.ts
       - server/internal/agentgw/approval_executor.go
       - server/internal/api/pending_action_execution.go
+      - server/internal/api/project_action_approval.go
       - server/internal/api/http_tasks.go
       - server/internal/api/http_task_pending_list.go
       - server/internal/api/http_task_pending_list_test.go
@@ -25629,6 +25630,7 @@ groups:
       - server/internal/kanban/task_wake_stall_test.go
       - server/internal/kanban/task_wake_stall_escalation_test.go
       - server/internal/api/task_wake_test.go
+      - server/internal/api/project_action_approval_test.go
       # TestLCTaskWakeLifecycle 走真实 StartTaskWakes 循环、普通受管建卡、真实
       # Service.Complete/Fail 服务触发与本地假 ACP：忙时两个终态任务合并为一次唤醒、
       # 原回合结束后才投递、退出重开凭 ui: 持久回执幂等不重复；断言 ACP 输入次数、
