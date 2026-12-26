@@ -57,7 +57,7 @@ func TestLCWakeDiagnostic(t *testing.T) {
 	}
 	sweep()
 	d = read(a)
-	if d.EventType != "task_error" || d.Delivery != "pending" {
+	if d.EventType != "task_error" || d.Delivery != "pending" || d.RunID != "" || d.CurrentRun {
 		t.Fatalf("busy: %+v", d)
 	}
 	_, e = store.db.Exec("UPDATE tasks SET last_error='private second' WHERE id=?", b)

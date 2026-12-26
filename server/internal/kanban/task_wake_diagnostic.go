@@ -62,7 +62,7 @@ func (s *Service) TaskWakeDiagnostic(ctx context.Context, root, task string, tar
 	default:
 		d.EventType = "unknown"
 	}
-	d.CurrentRun = d.RunID == current
+	d.CurrentRun = d.RunID != "" && d.RunID == current
 	switch status {
 	case "pending":
 		d.Delivery = "pending"
