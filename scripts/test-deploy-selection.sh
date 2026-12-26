@@ -12,3 +12,4 @@ if bash scripts/deploy-all.sh --skip pc-wsl,unknown --list-targets >/dev/null 2>
 if bash scripts/deploy-all.sh --skip pc-wsl, --list-targets >/dev/null 2>&1; then exit 1; fi
 test "$(bash scripts/deploy-all.sh --skip home,pc-wsl,fn,windows --list-targets)" = 'hasee-wsl'
 test -z "$(bash scripts/deploy-all.sh --skip home,pc-wsl,hasee-wsl,fn,windows --list-targets)"
+test "$(bash scripts/deploy-all.sh --no-push --skip home,pc-wsl,fn,windows --list-targets)" = 'hasee-wsl'

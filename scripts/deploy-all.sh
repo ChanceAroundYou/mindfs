@@ -7,6 +7,7 @@
 # 用法:
 #   bash scripts/deploy-all.sh                 # 提交已在 main，直接走推送+部署
 #   bash scripts/deploy-all.sh -m "fix: 说明"  # 先把工作区改动提交到 main 再走
+#   bash scripts/deploy-all.sh --no-push       # 仅本地构建与分发，不推送源码
 #   bash scripts/deploy-all.sh --no-restart    # 所有设备仅安装，不重启
 #   bash scripts/deploy-all.sh --no-local-restart # 本机仅安装，远端设备正常重启
 #
@@ -32,6 +33,7 @@ INCLUDE_HASEEWSL=1
 INCLUDE_FN=1
 INCLUDE_HOME=1
 LIST_TARGETS=0
+DO_PUSH=1
 read -r -a WIN_TARGETS <<< "${MINDFS_WIN_NODES:-pc hasee}"
 WSL_HOST="${MINDFS_PCWSL_HOST:-${MINDFS_WSL_HOST:-pc-wsl}}"
 FN_HOST="${MINDFS_FN_HOST:-fn}"
@@ -157,9 +159,13 @@ ok "web 测试通过（Vitest ${VITEST_COUNT:-0} 项通过）"
 ok "check-upstream 通过"
 
 # ── 3. 推送 ──
-step "推送到 origin"
-git push origin main
-ok "已推送 main"
+if [[ $DO_PUSH == 1 ]]; then
+  step "推送到 origin"
+  git push origin main
+  ok "已推送 main"
+else
+  echo '跳过源码推送'
+fi
 
 # ── 4. 本机构建 + 安装 ──
 step "本机构建并安装"
