@@ -29,6 +29,8 @@ type rebuildProfile struct {
 	unreliable        string
 	shadowNonText     *nonTextRebuildBound
 	shadowPrefixModel bool
+	shadowWork        *policyShadowWork
+	shadowShape       *policyShadowProfileShape
 }
 
 type rebuildInterval struct {
@@ -63,6 +65,29 @@ func estimateRebuildTokensWithProfile(bodyLen, earliest, net int, session *Sessi
 	}
 	if earliest > bodyLen {
 		earliest = bodyLen
+	}
+	if shape := profile.shadowShape; shape != nil {
+		switch {
+		case shape.invalidBeforeNonText:
+			return 0, 0, RebuildSourceDistributionUnknown, false
+		case shape.hasNonText:
+			if bound := profile.shadowNonText; bound != nil {
+				if upper, ok := bound.estimate(earliest); ok {
+					return upper, -1, RebuildSourceNonTextWindowCeiling, true
+				}
+			}
+			if !profile.shadowPrefixModel || shape.nonTextEnd > earliest {
+				return 0, 0, RebuildSourceNonTextUnknown, false
+			}
+		}
+		// Check the non-text boundary above for each individual cut before
+		// using the common distribution, even on a cache hit.
+		if shape.totalWeight > 0 {
+			return estimateWeightedSuffix(shape.weighted, shape.totalWeight, earliest, net, session, shape.hasNonText)
+		}
+	}
+	if work := profile.shadowWork; work != nil && !work.charge(bodyLen, len(profile.blocks)+len(profile.sticky)) {
+		return 0, 0, "", false
 	}
 	prefixModel := false
 	for _, block := range profile.blocks {
@@ -163,6 +188,13 @@ func estimateRebuildTokensWithProfile(bodyLen, earliest, net int, session *Sessi
 	if totalWeight <= 0 {
 		return 0, 0, RebuildSourceDistributionUnknown, false
 	}
+	if shape := profile.shadowShape; shape != nil {
+		shape.weighted, shape.totalWeight = withGaps, totalWeight
+	}
+	return estimateWeightedSuffix(withGaps, totalWeight, earliest, net, session, prefixModel)
+}
+
+func estimateWeightedSuffix(withGaps []rebuildInterval, totalWeight, earliest, net int, session *Session, prefixModel bool) (int, int, string, bool) {
 	prefixWeight := 0
 	for _, iv := range withGaps {
 		if iv.end <= earliest {

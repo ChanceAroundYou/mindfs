@@ -38,6 +38,11 @@ func replayComparisons(rows []liveCompactMetadataRecord) map[string]*FoldCompari
 		}
 		s.addRejections(r.Cost.SelectionRejections)
 		sh := r.Shadow
+		if sh != nil && sh.Evidence == liveCompactEvidenceSimulated {
+			for variant, reason := range sh.SkippedVariants {
+				s.Skipped[variant+":"+reason]++
+			}
+		}
 		switch {
 		case sh == nil || sh.Evidence != liveCompactEvidenceSimulated:
 			s.WithoutSimulation++

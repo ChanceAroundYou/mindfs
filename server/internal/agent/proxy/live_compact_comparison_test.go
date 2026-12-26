@@ -22,3 +22,12 @@ func TestReplayShadowSeparatesAppliedAndSimulated(t *testing.T) {
 		t.Fatalf("mixed simulated and real: %+v", got)
 	}
 }
+
+func TestReplayVariantSkipIsNotEquivalent(t *testing.T) {
+	rows := followupFixture()
+	rows[0].Shadow = &fold.PolicyShadows{Evidence: "simulated", Lane: "ordinary", Baseline: &fold.PolicyShadowTrial{}, SkippedVariants: map[string]string{"nontext_prefix_model": "estimated_work_limit"}, EquivalentVariants: []string{"default_rail"}}
+	got := followupSummary(t, rows).Comparisons["claude"]
+	if got.Skipped["nontext_prefix_model:estimated_work_limit"] != 1 || got.Trials["default_rail"].Paired != 1 || got.Trials["nontext_prefix_model"].Paired != 0 {
+		t.Fatalf("skips: %+v", got)
+	}
+}
