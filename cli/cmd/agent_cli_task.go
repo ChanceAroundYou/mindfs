@@ -322,7 +322,17 @@ func taskDetailByNumber(client *agentCLIClient, root, node string, n int) (json.
 	if len(list.Items) == 0 {
 		return nil, fmt.Errorf("task #%d not found", n)
 	}
-	return list.Items[0], nil
+	var item struct {
+		Task struct {
+			ID string `json:"id"`
+		} `json:"task"`
+	}
+	if err := json.Unmarshal(list.Items[0], &item); err != nil || item.Task.ID == "" {
+		return nil, fmt.Errorf("task #%d has no ID", n)
+	}
+	var detail json.RawMessage
+	_, err := client.Do(context.Background(), http.MethodGet, withQuery(sessionGatewayPath("tasks", item.Task.ID, node), rootQuery(root)), nil, &detail)
+	return detail, err
 }
 
 func usageErr(stderr io.Writer, usage string) int {

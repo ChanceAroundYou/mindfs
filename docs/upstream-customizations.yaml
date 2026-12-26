@@ -25150,8 +25150,8 @@ groups:
   - id: G-WTQ
     title: "Router 主控看板生命周期、可靠交互与工作流复用"
     kind: feature
-    symptom: "任务留言绕过 Router、节点反复换会话、等待和终态投影错误，审批与问题可能不可见；跨节点重连可能复用旧许可，空操作也被计成启动。常规工作易重复扫库，旧会话的模型会覆盖本轮明确选择。项目回合沿用任务超时和身份会打断正常工作，复用进程还可能丢失当轮背景；项目主对话续谈每轮重放全部跨时间线历史，已进入过成功回合的旧事件反复出现在背景里。"
-    why: "任务调度权归 Router，执行依据真实资源与完成证据；必须保留统一会话、交互及并发保护。启动同时核对主控在途决定、目标本地归属和当前连接，以执行节点或已接收留言确认派发。按可独立验收的结果拆分，给出首个反例和写入范围。常规 Worker 优先 Haiku，同时保留显式选择、已冻结模型与其他 Connector 的默认语义。项目回合独立绑定身份和逐轮输入，静默只诊断，保留明确取消、截止与撤权。长对话只传当前输入、仍未答复的跨时间线原文和游标之后的增量，增量在 SQL 里按 seq 过滤；游标不可信（首轮、失败、重开、提示版本不匹配、找不到游标消息）时保守保留完整背景。"
+    symptom: "任务留言绕过 Router、节点反复换会话、等待和终态投影错误，审批与问题可能不可见；跨节点重连可能复用旧许可，空操作也被计成启动。常规工作易重复扫库，旧会话的模型会覆盖本轮明确选择。项目回合沿用任务超时和身份会打断正常工作，复用进程还可能丢失当轮背景；项目主对话续谈每轮重放全部跨时间线历史，已进入过成功回合的旧事件反复出现在背景里。创建任务的会话无法从 task get 判断唤醒登记、投递和处理进度。"
+    why: "任务调度权归 Router，执行依据真实资源与完成证据；必须保留统一会话、交互及并发保护。启动同时核对主控在途决定、目标本地归属和当前连接，以执行节点或已接收留言确认派发。按可独立验收的结果拆分，给出首个反例和写入范围。常规 Worker 优先 Haiku，同时保留显式选择、已冻结模型与其他 Connector 的默认语义。项目回合独立绑定身份和逐轮输入，静默只诊断，保留明确取消、截止与撤权。长对话只传当前输入、仍未答复的跨时间线原文和游标之后的增量，增量在 SQL 里按 seq 过滤；游标不可信（首轮、失败、重开、提示版本不匹配、找不到游标消息）时保守保留完整背景。唤醒诊断只向创建会话回读本任务账本，区分收件与处理并标识旧 Run；按编号查询须进入详情路径，否则会丢失诊断。"
     files:
       - server/internal/api/project_workspace_status.go
       - web/src/components/action/ComposerTopChips.tsx
@@ -25228,6 +25228,8 @@ groups:
       - server/internal/kanban/task_store.go
       - server/internal/kanban/service_tasks.go
       - server/internal/kanban/task_wake.go
+      # 原创建会话按任务回读持久唤醒事实，区分收件与处理，跨 Run 标明历史。
+      - server/internal/kanban/task_wake_diagnostic.go
       - server/internal/kanban/task_wake_dispatch.go
       - server/internal/kanban/service_ports.go
       - server/internal/kanban/project_turn_lifecycle.go
@@ -25809,6 +25811,10 @@ groups:
       - server/internal/kanban/task_wake_integration_test.go
       # TestLCTaskWake 覆盖终态撤权、忙时合并、卡死、去重与重启。模拟 ACP 实测只唤醒一次。
       - server/internal/kanban/task_wake_test.go
+      # 唤醒诊断的会话隔离、合并、重试、送达和旧 Run，以及真实详情与编号入口。
+      - server/internal/kanban/task_wake_diagnostic_test.go
+      - server/internal/api/task_wake_diagnostic_test.go
+      - cli/cmd/agent_cli_task_unified_test.go
       - server/internal/kanban/task_wake_stall_test.go
       - server/internal/kanban/task_wake_stall_escalation_test.go
       - server/internal/api/task_wake_test.go
@@ -26582,6 +26588,12 @@ groups:
       - 'server/internal/kanban/project_dialog_supervisor_discover.go:func (sup *projectDialogSupervisor) discover('
       - 'server/internal/kanban/project_dialog_supervisor_test.go:func TestLCProjectDialogSupervisorStartupAuthority('
       - 'server/app/project_dialog_supervisor_test.go:func TestLCProjectDialogDispatcherLifecycle('
+      # 创建会话唤醒诊断与 task get 详情路由。
+      - 'server/internal/kanban/task_wake_diagnostic.go:func (s *Service) TaskWakeDiagnostic('
+      - 'server/internal/api/task_wake.go:func (h *HTTPHandler) withTaskWake('
+      - 'server/internal/kanban/task_wake_diagnostic_test.go:func TestLCWakeDiagnostic('
+      - 'server/internal/api/task_wake_diagnostic_test.go:func TestLCWakeDiagnostic('
+      - 'cli/cmd/agent_cli_task.go:func taskDetailByNumber('
       # G-WTQ：Project Router 8b 调度归属切换原语与隔离库屏障测试锚点。
       - 'server/internal/kanban/project_cutover_schema.go:func ensureProjectCutoverSchema('
       - 'server/internal/kanban/project_cutover.go:func (c *ProjectCutoverStore) CurrentOwner('

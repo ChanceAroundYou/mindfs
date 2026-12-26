@@ -165,11 +165,16 @@ func (h *HTTPHandler) withTaskWake(r *http.Request, detail kanban.TaskDetail) an
 		return detail
 	}
 	state, err := app.Kanban.TaskWakeSubscription(r.Context(), detail.Task.RootID, detail.Task.ID, target)
-	if err != nil || state == "" {
+	if err != nil {
+		return detail
+	}
+	diagnostic, err := app.Kanban.TaskWakeDiagnostic(r.Context(), detail.Task.RootID, detail.Task.ID, target)
+	if err != nil || (state == "" && diagnostic == nil) {
 		return detail
 	}
 	return struct {
 		kanban.TaskDetail
-		WakeSubscription string `json:"wake_subscription"`
-	}{detail, state}
+		WakeSubscription string                     `json:"wake_subscription,omitempty"`
+		WakeDiagnostic   *kanban.TaskWakeDiagnostic `json:"wake_diagnostic,omitempty"`
+	}{detail, state, diagnostic}
 }
