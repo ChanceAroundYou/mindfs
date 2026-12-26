@@ -49,3 +49,43 @@ func TestLegacyRunflowStartup(t *testing.T) {
 		s.Close()
 	}
 }
+
+func TestDuplicateRunflowStartup(t *testing.T) {
+	for _, tc := range []struct{ name, extra string }{
+		{"empty", ""},
+		{"legacyHistory", "INSERT INTO workflow_run_events VALUES (1)"},
+		{"currentHistory", "INSERT INTO runflows VALUES (1)"},
+		{"both", "INSERT INTO workflow_runs VALUES (1); INSERT INTO runflows VALUES (2)"},
+		{"dependent", "CREATE TABLE other(id REFERENCES workflow_node_runs(id))"},
+		{"partial", "DROP TABLE runflow_events"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, err := sql.Open("sqlite", ":memory:")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			db.SetMaxOpenConns(1)
+			_, err = db.Exec(`CREATE TABLE workflow_runs(id INTEGER PRIMARY KEY);
+ CREATE TABLE workflow_node_runs(id INTEGER PRIMARY KEY);
+ CREATE TABLE workflow_run_events(id INTEGER PRIMARY KEY);
+ CREATE TABLE runflows(id INTEGER PRIMARY KEY);
+ CREATE TABLE runflow_nodes(id INTEGER PRIMARY KEY);
+ CREATE TABLE runflow_events(id INTEGER PRIMARY KEY);` + tc.extra)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := &TaskStore{db: db}
+			for i := 0; i < 2; i++ {
+				err = s.upgradeRunflowNames()
+				if tc.extra != "" {
+					if err == nil || !s.hasTable("workflow_runs") || !s.hasTable("workflow_node_runs") || !s.hasTable("workflow_run_events") {
+						t.Fatalf("unsafe migration: %v", err)
+					}
+				} else if err != nil || s.hasLegacyRunflowSchema() || s.hasTable("workflow_run_events") || !s.hasTable("runflows") || !s.hasTable("runflow_nodes") || !s.hasTable("runflow_events") {
+					t.Fatalf("empty duplicate migration: %v", err)
+				}
+			}
+		})
+	}
+}

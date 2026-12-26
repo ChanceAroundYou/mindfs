@@ -1,6 +1,9 @@
 package kanban
 
-import "fmt"
+import (
+	"database/sql"
+	"fmt"
+)
 
 // Switch the whole namespace together before the canonical schema is created.
 // SQLite rejects conflicting destinations; never pick one history silently.
@@ -10,11 +13,15 @@ func (s *TaskStore) upgradeRunflowNames() error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, pair := range [][2]string{
+	pairs := [][2]string{
 		{"workflow_runs", "runflows"},
 		{"workflow_node_runs", "runflow_nodes"},
 		{"workflow_run_events", "runflow_events"},
-	} {
+	}
+	if err := retireEmptyRunflowDuplicates(tx, pairs); err != nil {
+		return err
+	}
+	for _, pair := range pairs {
 		var exists bool
 		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?)`, pair[0]).Scan(&exists); err != nil {
 			return err
@@ -35,4 +42,45 @@ func (s *TaskStore) upgradeRunflowNames() error {
 		}
 	}
 	return tx.Commit()
+}
+
+// Some edge databases have both complete schemas and no execution history.
+// Preserve the old tables under distinct names. Any ambiguity must roll back
+// the whole migration, including SQLite's rewrites of references on rename.
+func retireEmptyRunflowDuplicates(tx *sql.Tx, pairs [][2]string) error {
+	var tables int
+	if err := tx.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN
+ ('workflow_runs','workflow_node_runs','workflow_run_events','runflows','runflow_nodes','runflow_events')`).Scan(&tables); err != nil {
+		return err
+	}
+	if tables != 2*len(pairs) {
+		return nil
+	}
+	for _, pair := range pairs {
+		for _, name := range pair {
+			var populated bool
+			if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM " + name + ")").Scan(&populated); err != nil {
+				return err
+			}
+			if populated {
+				return fmt.Errorf("conflicting runflow schemas: %s contains records", name)
+			}
+		}
+	}
+	for _, pair := range pairs {
+		if _, err := tx.Exec("ALTER TABLE " + pair[0] + " RENAME TO retired_empty_" + pair[0]); err != nil {
+			return fmt.Errorf("preserve empty %s: %w", pair[0], err)
+		}
+	}
+	var dependent bool
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_schema
+ WHERE instr(lower(sql),'retired_empty_workflow_')>0
+ AND NOT (type IN ('table','index') AND tbl_name IN
+ ('retired_empty_workflow_runs','retired_empty_workflow_node_runs','retired_empty_workflow_run_events')))`).Scan(&dependent); err != nil {
+		return err
+	}
+	if dependent {
+		return fmt.Errorf("conflicting runflow schemas: legacy tables still referenced")
+	}
+	return nil
 }

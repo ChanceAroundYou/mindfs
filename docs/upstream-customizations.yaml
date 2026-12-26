@@ -25974,6 +25974,7 @@ groups:
       - server/internal/kanban/project_cutover_execution_fixture_test.go
       - server/internal/kanban/project_cutover_execution_test.go
     anchors:
+      - 'server/internal/kanban/runflow_startup_test.go:func TestDuplicateRunflowStartup('
       - 'server/internal/kanban/project_dialog_action_test.go:func TestLCProjectClaudeReadHidesPilotWrite('
       - 'server/internal/api/project_claude_real_test.go:func TestLCProjectClaudeRealSDKRead('
       - 'server/internal/agent/claude/project_isolation_test.go:func TestProjectClaudeIsolation('
