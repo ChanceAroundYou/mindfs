@@ -100,6 +100,7 @@ type SessionSearchHit struct {
 
 type BuildPromptInput struct {
 	RouterTurnEnvelope            string
+	TurnScopedTools               bool
 	Session                       *session.Session
 	Manager                       *session.Manager
 	Agent                         string

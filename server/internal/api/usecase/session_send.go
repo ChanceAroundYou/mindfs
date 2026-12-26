@@ -146,7 +146,6 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 		developerInstructions = s.UserAgentDeveloperInstructions(current.Key, manager.Root().ID, current.TaskID, in.Agent)
 		includeReplyTipsInUserMessage = false
 	}
-
 	sess, agentCtxSeq, err := s.ensureAgentSession(turnCtx, agentPool, manager, current, in.Agent, in.Model, in.Mode, in.Effort, in.FastService, rootAbs, developerInstructions, in.ConfigDir, in.Tools, in.ToolPolicy)
 	if err != nil {
 		return err
@@ -159,6 +158,7 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 		Agent:                         in.Agent,
 		Message:                       in.Content,
 		RouterTurnEnvelope:            in.RouterTurnEnvelope,
+		TurnScopedTools:               in.TurnScopedTools,
 		ClientContext:                 in.ClientCtx,
 		AgentCtxSeq:                   agentCtxSeq,
 		IsInitial:                     isInitial,

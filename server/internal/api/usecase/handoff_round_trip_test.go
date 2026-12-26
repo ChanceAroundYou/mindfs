@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/session"
 )
 
 func TestLCHandoffRoundTrip(t *testing.T) {
@@ -367,5 +368,32 @@ func TestLCHandoffRoundTripRequiresExplicitWiring(t *testing.T) {
 	prompt := plain.BuildPrompt(BuildPromptInput{Session: fx.reloadSession(), Manager: fx.manager, Agent: "claude", Message: lcHandoffMessage, IsInitial: true})
 	if strings.Contains(prompt, "[MINDHANDOFF]") {
 		t.Fatal("unconfigured service injected history before 8a")
+	}
+}
+
+// A router switch can carry an explicitly wired handoff, but must never ask
+// the isolated Codex runtime to look for conversation files on disk.
+func TestLCCodexRouterPromptBoundaries(t *testing.T) {
+	fx := lcNewHandoffFixture(t, lcHandoffRoleCase{name: "router", sessionType: session.TypeRouter, authority: HandoffAuthorityUser})
+	current := fx.reloadSession()
+	seen, lines := 0, current.AgentCtxSeq["claude"]
+	in := BuildPromptInput{Session: current, Manager: fx.manager, Agent: "codex", Message: lcHandoffMessage, AgentCtxSeq: &seen, LinesBeforeThisTurn: &lines}
+	if got := (&Service{}).BuildPrompt(in); got != lcHandoffMessage {
+		t.Fatal("unwired router received history")
+	}
+	const envelope = "  project envelope with significant whitespace \n"
+	in.RouterTurnEnvelope = envelope
+	if got := fx.service.BuildPrompt(in); got != envelope {
+		t.Fatal("router envelope was altered")
+	}
+	in.RouterTurnEnvelope = ""
+	in.TurnScopedTools = true
+	if got := fx.service.BuildPrompt(in); got != lcHandoffMessage {
+		t.Fatal("turn-scoped router received previous context")
+	}
+	in.TurnScopedTools = false
+	got := fx.service.BuildPrompt(in)
+	if strings.Contains(got, switchHintProbe) || strings.Count(got, "[MINDHANDOFF]") != 1 {
+		t.Fatal("explicit switch must receive just one packet without a migration hint")
 	}
 }
