@@ -58,6 +58,33 @@ func (s *Service) projectDialogActionPilot(rootID string) *ProjectDialogActionPi
 	if s == nil {
 		return nil
 	}
+	store, err := s.taskStore(rootID)
+	if err != nil {
+		return nil
+	}
+	persisted, found, err := readPilotRegistration(context.Background(), store, rootID)
+	if err != nil {
+		return nil
+	}
+	if found {
+		if persisted == nil {
+			s.dialogPilots.Delete(rootID)
+			return nil
+		}
+		for {
+			v, loaded := s.dialogPilots.LoadOrStore(rootID, persisted)
+			if !loaded {
+				return persisted
+			}
+			current, ok := v.(*ProjectDialogActionPilot)
+			if ok && *current == *persisted {
+				return current
+			}
+			if s.dialogPilots.CompareAndSwap(rootID, v, persisted) {
+				return persisted
+			}
+		}
+	}
 	v, _ := s.dialogPilots.Load(rootID)
 	pilot, _ := v.(*ProjectDialogActionPilot)
 	return pilot
@@ -131,6 +158,13 @@ func validateProjectDialogActionTarget(ctx context.Context, store *TaskStore, sv
 	}
 	if !pilot.ExpiresAt.IsZero() && !time.Now().UTC().Before(pilot.ExpiresAt.UTC()) {
 		return ProjectCutoverState{}, fmt.Errorf("%w: pilot expired", ErrProjectDialogActionPilotStale)
+	}
+	var archived string
+	if err := store.db.QueryRowContext(ctx, `SELECT archived_at FROM tasks WHERE root_id=? AND id=?`, pilot.RootID, pilot.TaskID).Scan(&archived); err != nil {
+		return ProjectCutoverState{}, fmt.Errorf("project dialog action: load task: %w", err)
+	}
+	if archived != "" {
+		return ProjectCutoverState{}, fmt.Errorf("%w: task archived", ErrProjectDialogActionPilotStale)
 	}
 	if !authoritativeMainContext(main, pilot.RootID) {
 		return ProjectCutoverState{}, fmt.Errorf("%w: turn is not an authoritative project main context",

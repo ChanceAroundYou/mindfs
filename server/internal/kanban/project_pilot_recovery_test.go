@@ -1,0 +1,66 @@
+package kanban
+
+import (
+	"errors"
+	"testing"
+	"time"
+)
+
+func TestLCProjectPilotRecovery(t *testing.T) {
+	f := lcNewWakeRouteFixture(t)
+	gen := lcControlToProject(t, f, lcCutoverTaskID)
+	if _, err := f.svc.ProjectPilotRegister(f.ctx, f.root, lcCutoverTaskID, gen, "operator", time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	fresh := NewService(testRoots{root: f.e.root})
+	fresh.stores = map[string]*TaskStore{f.root: f.e.store}
+	pre, err := fresh.ProjectPilotPreflight(f.ctx, f.root, lcCutoverTaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !pre.ExplicitPilot || !pre.Pilot.Eligible || !fresh.ProjectPilotOccupied(f.root) || !pre.ActionAuthorizationRequired {
+		t.Fatalf("new service lost registration: %+v", pre)
+	}
+	old := f.svc.projectDialogActionPilot(f.root)
+	if _, err = f.e.store.db.Exec(`UPDATE project_pilot_registration SET expires_ns=? WHERE root_id=?`, time.Now().Add(-time.Minute).UnixNano(), f.root); err != nil {
+		t.Fatal(err)
+	}
+	pre, err = fresh.ProjectPilotPreflight(f.ctx, f.root, lcCutoverTaskID)
+	if err != nil || !pre.ExplicitPilot || pre.Pilot.Eligible || !fresh.ProjectPilotOccupied(f.root) {
+		t.Fatalf("expiry: %+v %v", pre, err)
+	}
+	if _, err = fresh.ProjectPilotRegister(f.ctx, f.root, lcCutoverTaskID, gen, "intruder", time.Hour); !errors.Is(err, ErrProjectPilotControlPilotConflict) {
+		t.Fatalf("different actor renewed: %v", err)
+	}
+	if _, err = fresh.ProjectPilotRegister(f.ctx, f.root, lcCutoverTaskID, gen-1, "operator", time.Hour); !errors.Is(err, ErrProjectCutoverGenerationConflict) {
+		t.Fatalf("old generation renewed: %v", err)
+	}
+	if _, err = fresh.ProjectPilotRegister(f.ctx, f.root, lcCutoverTaskID, gen, "operator", time.Hour); err != nil {
+		t.Fatalf("explicit renewal: %v", err)
+	}
+	if f.svc.projectDialogActionPilot(f.root) == old {
+		t.Fatal("old pilot reference survived renewal")
+	}
+	if _, err = fresh.ProjectPilotRegister(f.ctx, f.root, lcCutoverTaskID, gen, "operator", time.Hour); !errors.Is(err, ErrProjectPilotControlPilotConflict) {
+		t.Fatalf("replayed registration: %v", err)
+	}
+	if _, err = fresh.ProjectPilotRevoke(f.ctx, f.root, lcCutoverTaskID, gen); err != nil {
+		t.Fatal(err)
+	}
+	if f.svc.ProjectPilotOccupied(f.root) || fresh.ProjectPilotOccupied(f.root) {
+		t.Fatal("revocation not visible across services")
+	}
+	if _, err = fresh.ProjectPilotRevoke(f.ctx, f.root, lcCutoverTaskID, gen); !errors.Is(err, ErrProjectPilotControlNoPilot) {
+		t.Fatalf("replayed revoke: %v", err)
+	}
+	if _, err = fresh.ProjectPilotRegister(f.ctx, f.root, lcCutoverTaskID, gen, "operator", time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.e.store.db.Exec(`UPDATE tasks SET archived_at=? WHERE root_id=? AND id=?`, time.Now().UTC().Format(time.RFC3339), f.root, lcCutoverTaskID); err != nil {
+		t.Fatal(err)
+	}
+	pre, err = fresh.ProjectPilotPreflight(f.ctx, f.root, lcCutoverTaskID)
+	if err != nil || pre.Pilot.Eligible {
+		t.Fatalf("archived pilot eligible: %+v %v", pre, err)
+	}
+}
