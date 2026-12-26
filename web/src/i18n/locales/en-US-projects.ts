@@ -11,7 +11,7 @@ export const enUSProjects = {
   "pr.linkConflict": "This project has existing session links. Review them before enabling project chat, which would disable those links.",
   "pr.plan": "Project plan",
   "pr.failed": "Update not confirmed. Check the latest state before retrying.",
-  "pr.project_origin": "This origin is not allowed. Open the project from the target node’s MindFS page.",
+  "pr.project_origin": "This origin is not allowed. Open the project from the target node’s {appName} page.",
   "pr.project_account": "The current workspace is unavailable. Reopen the project.",
   "pr.project_binding": "Cannot verify the project directory or ownership. Check the project binding.",
   "pr.loadError": "Project chat failed to load. Check the node connection and retry.",

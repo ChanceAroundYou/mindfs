@@ -11,7 +11,7 @@ export const zhCNProjects = {
   "pr.linkConflict": "此项目仍有会话直连。启用项目对话会使直连失效，请先核对直连配置。",
   "pr.plan": "项目计划",
   "pr.failed": "操作未确认。请核对最新状态后再试。",
-  "pr.project_origin": "当前页面来源未获允许。请从目标节点的 MindFS 页面打开项目。",
+  "pr.project_origin": "当前页面来源未获允许。请从目标节点的 {appName} 页面打开项目。",
   "pr.project_account": "当前账户的项目工作区暂不可用，请重新打开项目。",
   "pr.project_binding": "无法核对当前项目的目录或归属，请检查项目绑定。",
   "pr.loadError": "项目对话加载失败，请检查节点连接后重试。",
