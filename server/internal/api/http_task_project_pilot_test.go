@@ -73,7 +73,17 @@ func TestTaskProjectPilotPreflight(t *testing.T) {
 			t.Fatalf("cacheable preflight response: %v", rec.Header())
 		}
 		var got map[string]any
-		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil || !reflect.DeepEqual(got, want) {
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil {
+			t.Fatalf("GET %s status=%d body=%s", url, rec.Code, rec.Body)
+		}
+		if want["explicit_pilot"] == true {
+			reason, ok := got["pilot_reason"].(string)
+			if !ok || (want["eligible"] == true && reason != "") || (want["eligible"] == false && reason == "") {
+				t.Fatalf("pilot reason: %v", got)
+			}
+			delete(got, "pilot_reason")
+		}
+		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("GET %s status=%d body=%s want=%v", url, rec.Code, rec.Body, want)
 		}
 		if after := version(); after != before {
@@ -137,6 +147,7 @@ func TestTaskProjectPilotPreflight(t *testing.T) {
 		t.Fatal(err)
 	}
 	want["explicit_pilot"], want["eligible"] = true, true
+	want["pilot_expired"], want["pilot_renewable"], want["pilot_expires_at"] = false, false, "0001-01-01T00:00:00Z"
 	check(path+"?root=root-a", want)
 	pilot.CutoverGeneration++
 	if err := svc.SetProjectDialogActionPilot(&pilot); err != nil {

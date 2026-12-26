@@ -77,9 +77,16 @@ func TestProjectCLIHandOff(t *testing.T) {
 	if view["pilot_task"] != id || view["occupied"] != true || strings.Contains(fmt.Sprint(view), "review pilot example") {
 		t.Fatal(view)
 	}
-	send("POST", "/tasks", `{"input":"no duplicate"}`, 409)
+	second := send("POST", "/tasks", `{"input":"another task"}`, 200)
+	if second["project_handoff_pending"] != nil {
+		t.Fatalf("second handoff: %v", second)
+	}
+	view = send("GET", "", "", 200)
+	if len(view["pilots"].([]any)) != 2 {
+		t.Fatalf("pilot statuses: %v", view)
+	}
 	list, err := ws.Kanban.ListTasks(ctx, root.ID, kanban.ListTasksOptions{})
-	if err != nil || len(list) != 1 {
-		t.Fatalf("occupied slot: count=%d err=%v", len(list), err)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("task count=%d err=%v", len(list), err)
 	}
 }

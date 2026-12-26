@@ -242,16 +242,23 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 	if pilot["owner"] != "project" || pilot["eligible"] != true {
 		t.Fatalf("not handed off: %v", pilot)
 	}
-	request("POST", "/api/tasks", create, 409)
-	list, err := ws.Kanban.ListTasks(ctx, root.ID, kanban.ListTasksOptions{})
-	if err != nil || len(list) != 1 {
-		t.Fatal("occupied slot created extra task", err)
+	second := request("POST", "/api/tasks", create, 200)["task"].(map[string]any)
+	if second["id"] == task["id"] {
+		t.Fatal("second task was not created")
 	}
-	if got := get(); got["pilot_task"] != task["id"] || got["occupied"] != true {
-		t.Fatal("wrong pilot status", got)
+	secondPilot := request("GET", fmt.Sprintf("/api/tasks/%s/project-pilot-preflight?root_id=%s", second["id"], root.ID), nil, 200)
+	if secondPilot["owner"] != "project" || secondPilot["eligible"] != true {
+		t.Fatalf("second task not handed off: %v", secondPilot)
+	}
+	list, err := ws.Kanban.ListTasks(ctx, root.ID, kanban.ListTasksOptions{})
+	if err != nil || len(list) != 2 {
+		t.Fatal("expected two tasks", err)
+	}
+	if got := get(); len(got["pilots"].([]any)) != 2 {
+		t.Fatal("wrong pilot statuses", got)
 	}
 	posted, err := ws.Kanban.ProjectDialogMessages(ctx, root.ID, main.ProjectID, main.ContextKey)
-	if err != nil || len(posted) != 3 || !strings.Contains(posted[2].Body, task["id"].(string)) || !strings.Contains(posted[2].Body, "review example") {
+	if err != nil || len(posted) != 4 || !strings.Contains(posted[2].Body, task["id"].(string)) || !strings.Contains(posted[3].Body, second["id"].(string)) || !strings.Contains(posted[2].Body, "review example") {
 		t.Fatal("missing handoff", posted, err)
 	}
 	create["start_immediately"] = false
@@ -278,7 +285,7 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 	}
 	after := get()
 	rows := after["messages"].([]any)
-	if after["active"] != false || after["token"] != paused["token"] || after["pilot_task"] != task["id"] ||
+	if after["active"] != false || after["token"] != paused["token"] || len(after["pilots"].([]any)) != 2 ||
 		rows[len(rows)-1].(map[string]any)["state"] != "stopped" {
 		t.Fatal("stop changed access, pilot or receipt", after)
 	}

@@ -15,6 +15,13 @@ import (
 	"mindfs/server/internal/kanban"
 )
 
+type ProjectPilotSummary struct {
+	TaskID    string    `json:"task_id"`
+	Eligible  bool      `json:"eligible"`
+	Reason    string    `json:"reason,omitempty"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
 type ProjectWorkspace struct {
 	kanban.ProjectPlan
 	StopMessageID string `json:"stop_message_id"`
@@ -28,6 +35,7 @@ type ProjectWorkspace struct {
 	Ready      bool                       `json:"ready"`
 	Busy       bool                       `json:"occupied"`
 	Pilot      string                     `json:"pilot_task,omitempty"`
+	Pilots     []ProjectPilotSummary      `json:"pilots"`
 	State      string                     `json:"state"`
 	Status     *projectSessionStatus      `json:"session_status,omitempty"`
 	SessionKey string                     `json:"session_key,omitempty"`
@@ -198,8 +206,8 @@ func (h *HTTPHandler) createWorkspaceTask(w http.ResponseWriter, r *http.Request
 		return true
 	}
 	svc := h.AppContext.Kanban
-	if !v.Ready || !v.Active || v.Busy || svc.ApprovalCreator() == nil || svc.ApprovalUser() != h.AppContext.RuntimeUserID() {
-		respondError(w, 409, errInvalidRequest("Project Router unavailable or occupied"))
+	if !v.Ready || !v.Active || svc.ApprovalCreator() == nil || svc.ApprovalUser() != h.AppContext.RuntimeUserID() {
+		respondError(w, 409, errInvalidRequest("Project Router unavailable"))
 		return true
 	}
 	detail, err := svc.CreateProjectTask(ctx, in)
@@ -305,7 +313,7 @@ func (c *PilotControl) DialogTaskIntake(app *AppContext) kanban.ProjectTaskIntak
 		defer c.mu.Unlock()
 		svc := app.Kanban
 		v, err := c.Workspace(ctx, main.RootID)
-		if err != nil || v.Main != main || !v.Active || !v.Ready || v.Busy || svc.ApprovalCreator() == nil || svc.ApprovalUser() == "" || svc.ApprovalUser() != app.RuntimeUserID() {
+		if err != nil || v.Main != main || !v.Active || !v.Ready || svc.ApprovalCreator() == nil || svc.ApprovalUser() == "" || svc.ApprovalUser() != app.RuntimeUserID() {
 			return "", denied
 		}
 		if err = recheck(); err != nil {

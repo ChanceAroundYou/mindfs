@@ -64,10 +64,14 @@ func (m *workspaceManager) projectWorkspace(ws *api.AppContext, src *projectDial
 				v.Active = v.Access.Active
 				v.UseRouter = true
 				v.Ready = v.Access.AdapterReady && (mode == kanban.RouterModeRoute || mode == kanban.RouterModeCoordinate)
-				v.Busy = svc.ProjectPilotOccupied(id)
-				if p := svc.ProjectDialogActionPilotStatus(ctx, main); p.Eligible {
-					v.Pilot = p.TaskID
+				v.Pilots = make([]api.ProjectPilotSummary, 0)
+				for _, p := range svc.ProjectDialogActionPilotStatuses(ctx, main) {
+					v.Pilots = append(v.Pilots, api.ProjectPilotSummary{TaskID: p.TaskID, Eligible: p.Eligible, Reason: p.Reason, ExpiresAt: p.ExpiresAt})
+					if v.Pilot == "" && p.Eligible {
+						v.Pilot = p.TaskID
+					}
 				}
+				v.Busy = len(v.Pilots) > 0
 				v.State = "idle"
 				for _, d := range svc.ProjectDialogSupervisorStatus() {
 					if d.RootID == id && d.ProjectID == main.ProjectID && d.RootInstance == main.RootInstance && d.Revision == main.Revision && d.ContextKey == main.ContextKey {

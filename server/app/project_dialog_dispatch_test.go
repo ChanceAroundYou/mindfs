@@ -159,4 +159,16 @@ func TestProjectDialogDispatch(t *testing.T) {
 	if err != nil || len(rows) != 1 || rows[0].ID != a.task || rows[0].RunflowID != "" || rows[0].Status != kanban.StatusPending {
 		t.Fatalf("unexpected dispatch %+v %v", rows, err)
 	}
+	second, err := ws.ProjectPilotControl.DialogTaskIntake(ws)(ctx, v.Main, "another task", "new instruction", func() error { return nil })
+	if err != nil || second == "" || second == a.task {
+		t.Fatalf("second intake: %q %v", second, err)
+	}
+	pre, err := ws.Kanban.ProjectPilotPreflight(ctx, root.ID, second)
+	if err != nil || !pre.Pilot.Eligible {
+		t.Fatalf("second pilot: %+v %v", pre, err)
+	}
+	rows, err = store.ListTasks(ctx, kanban.ListTasksOptions{ExcludeArchived: true})
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("task count: %+v %v", rows, err)
+	}
 }

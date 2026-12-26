@@ -83,6 +83,9 @@ function NodeWorkspace({ root, node, name, mobile, counts, children }: Workspace
           {(view || unverified || w.error) && (
             <div className="pr-head">
               {view && <ProjectPlanRow root={root} plan={view} counts={counts} />}
+              {Boolean(view?.pilots?.length) && <details><summary>{t("pr.pilots")}</summary><ul>
+                {view!.pilots!.map(p => <li key={p.task_id}>{p.task_id} · {t(p.eligible ? "pr.pilotActive" : "pr.pilotInactive")} · <time dateTime={p.expires_at}>{new Date(p.expires_at).toLocaleString()}</time>{!p.eligible && p.reason ? ` · ${p.reason}` : ""}</li>)}
+              </ul></details>}
               {w.history[w.history.length - 1]?.state === "stopped" && <p role="status">{t("pr.msg.stopped")}</p>}
               {unverified && <p role="alert">{t("pr.msg.unverified")}</p>}
               {w.error && <p role="alert">
