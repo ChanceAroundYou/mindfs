@@ -337,7 +337,7 @@ retryExisting:
 		strings.EqualFold(strings.TrimSpace(in.AgentName), "antigravity") {
 		conversationID = strings.TrimSpace(sess.SessionID())
 	}
-	p.sessions[in.SessionKey] = &sessionEntry{
+	entry := &sessionEntry{
 		agentName:      in.AgentName,
 		sessionKey:     in.SessionKey,
 		protocol:       protocol,
@@ -350,6 +350,7 @@ retryExisting:
 		workerLease:    lease,
 		channel:        in.SessionChannel,
 	}
+	p.sessions[in.SessionKey] = entry
 	delete(p.pendingProxyTokens, in.SessionKey)
 	// Register under the pool lock: a close that took the entry just before
 	// this point has already called UnregisterConversation, and registering
@@ -370,7 +371,7 @@ retryExisting:
 			p.compactProxy.MarkProviderSwitch(threadID)
 		}
 	}
-	p.attachWindowObserver(p.sessions[in.SessionKey])
+	p.attachWindowObserver(entry)
 	return sess, nil
 }
 
