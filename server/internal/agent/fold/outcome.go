@@ -49,6 +49,7 @@ type Outcome struct {
 	// -1 and a source value; they are never presented as observations.
 	SelectionStrategy         string
 	SelectionEvaluations      int
+	SelectionRejections       SelectionRejections
 	SelectionMicros           int64
 	SelectionNanos            int64
 	EstimatedRebuildTokens    int

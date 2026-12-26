@@ -49,6 +49,7 @@ type selectionResult struct {
 	RebuildEarliest int
 	NetBenefit      int
 	Evaluations     int
+	Rejections      SelectionRejections
 	Duration        time.Duration
 	Rejected        bool
 	BelowMinBytes   bool
@@ -148,6 +149,7 @@ func phase1SelectionDiagnostics(out *Outcome, cfg Config, session *Session, poli
 func applySelection(out *Outcome, sel selectionResult) {
 	out.SelectionStrategy = sel.Strategy
 	out.SelectionEvaluations = sel.Evaluations
+	out.SelectionRejections = sel.Rejections
 	out.SelectionMicros = sel.Duration.Microseconds()
 	out.SelectionNanos = sel.Duration.Nanoseconds()
 	out.EstimatedRebuildTokens = sel.RebuildTokens
@@ -314,16 +316,19 @@ func selectNetBenefit(items []selectionItem, bodyLen int, session *Session, budg
 		}
 		sumBytes := prefixBytes[end] - prefixBytes[k]
 		if budget.MinNewBytes > 0 && sumBytes < budget.MinNewBytes {
+			res.Rejections.BelowMinBytes++
 			continue
 		}
 		sumNet := prefixNet[end] - prefixNet[k]
 		if budget.MinNetTokens > 0 && sumNet < budget.MinNetTokens {
 			belowNet = true
+			res.Rejections.BelowMinNet++
 			continue
 		}
 		earliest := items[k].start
 		rebuild, _, source, ok := estimateRebuildTokensWithProfile(bodyLen, earliest, sumNet, session, profile)
 		if !ok {
+			res.Rejections.noteUnknown(source)
 			if missingSource == "" && source != "" {
 				missingSource = source
 			}
@@ -334,6 +339,9 @@ func selectNetBenefit(items []selectionItem, bodyLen int, session *Session, budg
 			res.RebuildSource = source
 		}
 		score := budget.score(sumNet, rebuild)
+		if score <= 0 {
+			res.Rejections.NonPositiveBenefit++
+		}
 		if assignCombination(true, !haveBest, score, sumNet, sumBytes, earliest, k, end,
 			bestScore, bestNet, bestBytes, bestEarliest, bestK, bestEnd) {
 			haveBest = true
