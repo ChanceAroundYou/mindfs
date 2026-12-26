@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -73,5 +74,62 @@ func TestProjectTaskWorkspaceProvision(t *testing.T) {
 	}
 	if runner.worktreeCreateCount != 1 {
 		t.Fatal("existing task was rebuilt")
+	}
+}
+
+func TestProjectWorkspaceConflictingBindings(t *testing.T) {
+	ctx := context.Background()
+	svc, root := newTestService(t, &fakeRunner{})
+	store, err := svc.taskStore(root.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := svc.CreateTask(ctx, CreateTaskInput{RootID: root.ID, Name: "existing"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := svc.CreateProjectTask(ctx, CreateTaskInput{RootID: root.ID, Name: "candidate"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &projectRunflowActionExecutor{svc: svc, store: store, rootID: root.ID}
+	if _, err = store.db.ExecContext(ctx, `UPDATE tasks SET status='running' WHERE id=?`, first.Task.ID); err != nil {
+		t.Fatal(err)
+	}
+	graph := WorkflowDefinition{Nodes: []WorkflowNode{{Kind: NodeKindAgent}}}
+	if err = e.preflightProjectTaskWorkspace(ctx, second.Task.ID, graph); err == nil || !strings.Contains(err.Error(), first.Task.ID) {
+		t.Fatalf("missing root preflight conflict: %v", err)
+	}
+	if err = e.prepareProjectTaskWorkspace(ctx, second.Task.ID, graph); err == nil || !strings.Contains(err.Error(), first.Task.ID) {
+		t.Fatalf("missing root conflict: %v", err)
+	}
+	concurrent := make(chan error, 4)
+	for i := 0; i < cap(concurrent); i++ {
+		go func() { concurrent <- e.preflightProjectTaskWorkspace(ctx, second.Task.ID, graph) }()
+	}
+	for i := 0; i < cap(concurrent); i++ {
+		if got := <-concurrent; got == nil || !strings.Contains(got.Error(), first.Task.ID) {
+			t.Fatalf("concurrent preflight missed blocker: %v", got)
+		}
+	}
+	if err = e.prepareProjectTaskWorkspace(ctx, second.Task.ID, WorkflowDefinition{Nodes: []WorkflowNode{{Kind: NodeKindAgent, Params: map[string]any{"writes_workspace": false}}}}); err != nil {
+		t.Fatalf("readonly blocked: %v", err)
+	}
+	if _, err = store.db.ExecContext(ctx, `UPDATE tasks SET status='pending' WHERE id=?`, first.Task.ID); err != nil {
+		t.Fatal(err)
+	}
+	tree := t.TempDir()
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err = os.Symlink(tree, alias); err != nil {
+		t.Fatal(err)
+	}
+	if err = store.setWorktreeRefs(ctx, first.Task.ID, root.ID, tree, true); err != nil {
+		t.Fatal(err)
+	}
+	if err = store.setWorktreeRefs(ctx, second.Task.ID, root.ID, alias, true); err != nil {
+		t.Fatal(err)
+	}
+	if err = e.prepareProjectTaskWorkspace(ctx, second.Task.ID, graph); err == nil || !strings.Contains(err.Error(), first.Task.ID) {
+		t.Fatalf("missing duplicate tree conflict: %v", err)
 	}
 }
