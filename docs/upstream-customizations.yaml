@@ -25459,6 +25459,8 @@ groups:
       # 任务、切换代次、图摘要、动作号、范围与稳定请求号；同意图幂等，同号异图/换目标冲突，
       # 不签发授权、不自行启动，离线可查。
       - server/internal/kanban/project_action_intent.go
+      - server/internal/kanban/project_action_resume.go
+      - server/internal/kanban/project_action_resume_snapshot.go
       # G-WTQ：Project Router 13 本机单任务试点只读预检——复用 ResolveTask/ResolveMain
       # 与试点资格判定汇出当前方、代次、冻结、未决认领、主对话同代绑定与试点原因；
       # 未绑定与丢绑定分开报告，工具可见不等于动作获授权，不开启试点不写任何账本。
@@ -25806,6 +25808,7 @@ groups:
       # G-WTQ：Project Router 13 待核对授权请求回归——真实 ServeProjectDialog 入口验证
       # 未授权只落 pending、重放幂等、同号异图/换目标冲突、旧请求序列化兼容与撤销不落请求。
       - server/internal/kanban/project_action_intent_test.go
+      - server/internal/kanban/project_action_resume_test.go
       # G-WTQ：Project Router 13 试点只读预检隔离回归——wake 现场覆盖未绑定、丢绑定、
       # 冻结、切至项目方未配置试点、显式试点合格与回退原因，前后无新增回合/认领/动作/委托。
       - server/internal/kanban/project_pilot_preflight_test.go
