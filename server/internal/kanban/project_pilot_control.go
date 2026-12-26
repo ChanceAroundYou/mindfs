@@ -22,7 +22,7 @@ import (
 //     解封、不自动抢占其他试点；失败后调用方可查明现状（返回的预检快照或
 //     可查原因）并带正确代次安全重试。
 //   - 登记试点必须带正 TTL（有到期时间）且目标已切项目方活跃；已有任何
-//     登记试点时拒绝（唯一试点），撤销只认 root/task 匹配的显式撤销。
+//     登记试点时拒绝；到期后仅原操作者与同绑定同代次可显式续登记。
 var (
 	ErrProjectPilotControlMainRequired  = errors.New("project pilot control: authoritative same-generation main context unavailable")
 	ErrProjectPilotControlPilotConflict = errors.New("project pilot control: explicit pilot conflict")
@@ -125,7 +125,7 @@ func requirePilotCutoverFrozenForTransition(state ProjectCutoverState) error {
 
 // ProjectPilotRegister 为已切项目方、活跃代次的任务登记唯一试点：必须带
 // 操作者与正 TTL（到期时间），登记后按权威事实复核资格，资格缺失立即撤销
-// 并报可查原因，不留残余。已有任何登记试点时拒绝，绝不自动抢占或替换。
+// 并报可查原因。到期后仅原操作者及同绑定同代次可显式续登记。
 func (s *Service) ProjectPilotRegister(ctx context.Context, rootID, taskID string, expectedGeneration int64, actorID string, ttl time.Duration) (ProjectPilotPreflight, error) {
 	if s == nil {
 		return ProjectPilotPreflight{}, errors.New("project pilot control: service unavailable")
@@ -137,7 +137,7 @@ func (s *Service) ProjectPilotRegister(ctx context.Context, rootID, taskID strin
 			"%w: actor, root, task and positive ttl required (expiry is mandatory)",
 			ErrProjectDialogActionPilotInvalid)
 	}
-	_, state, main, err := projectPilotControlTarget(ctx, s, rootID, taskID)
+	store, state, main, err := projectPilotControlTarget(ctx, s, rootID, taskID)
 	if err != nil {
 		return ProjectPilotPreflight{}, err
 	}
@@ -157,25 +157,37 @@ func (s *Service) ProjectPilotRegister(ctx context.Context, rootID, taskID strin
 		return ProjectPilotPreflight{}, fmt.Errorf("%w: task %s binding revision=%d generation=%d",
 			ErrProjectDialogActionPilotInvalid, taskID, state.Binding.Ref.Revision, state.Generation)
 	}
+	var archived string
+	if err := store.db.QueryRowContext(ctx, `SELECT archived_at FROM tasks WHERE root_id=? AND id=?`, rootID, taskID).Scan(&archived); err != nil {
+		return ProjectPilotPreflight{}, err
+	}
+	if archived != "" {
+		return ProjectPilotPreflight{}, fmt.Errorf("%w: task archived", ErrProjectDialogActionPilotStale)
+	}
+	if err := verifyStoredProjectBinding(ctx, store, main.Ref, main.OwnerID, taskID); err != nil {
+		return ProjectPilotPreflight{}, err
+	}
 	pilot := &ProjectDialogActionPilot{
 		ActorID: actorID, RootID: rootID, ProjectID: state.Binding.ProjectID,
 		RootInstance: state.Binding.Ref.RootInstance, TaskID: taskID,
 		BindingRevision: state.Binding.Ref.Revision, CutoverGeneration: state.Generation,
 		ExpiresAt: time.Now().UTC().Add(ttl),
 	}
-	// 每个根独立登记，任何已有登记（含同任务重复）都拒绝，不抢占。
-	if _, loaded := s.dialogPilots.LoadOrStore(rootID, pilot); loaded {
-		existing := s.projectDialogActionPilot(rootID)
-		if existing == nil {
-			existing = &ProjectDialogActionPilot{}
-		}
-		return ProjectPilotPreflight{}, fmt.Errorf(
-			"%w: pilot already registered for task %s (root %s), revoke it explicitly first",
-			ErrProjectPilotControlPilotConflict, existing.TaskID, existing.RootID)
+	if existing := s.projectDialogActionPilot(rootID); existing != nil && (existing.ExpiresAt.IsZero() || time.Now().Before(existing.ExpiresAt)) {
+		return ProjectPilotPreflight{}, fmt.Errorf("%w: pilot already registered for task %s", ErrProjectPilotControlPilotConflict, existing.TaskID)
+	}
+	if err := registerPilot(ctx, store, pilot); err != nil {
+		return ProjectPilotPreflight{}, err
+	}
+	registered := pilot
+	pilot = s.projectDialogActionPilot(rootID)
+	if pilot == nil || *pilot != *registered {
+		return ProjectPilotPreflight{}, fmt.Errorf("%w: pilot changed during registration", ErrProjectPilotControlPilotConflict)
 	}
 	// 事后复核：资格缺失立即撤销，保证失败可查明且可安全重试，不暴露动作。
 	status := s.ProjectDialogActionPilotStatus(ctx, main)
 	if !status.Eligible {
+		_ = revokePilot(ctx, store, pilot)
 		s.dialogPilots.CompareAndDelete(rootID, pilot)
 		return ProjectPilotPreflight{}, fmt.Errorf("%w: pilot ineligible after registration: %s",
 			ErrProjectDialogActionPilotStale, status.Reason)
@@ -199,16 +211,16 @@ func (s *Service) ProjectPilotRevoke(ctx context.Context, rootID, taskID string,
 			"%w: registered pilot targets task %s (root %s), not %s/%s",
 			ErrProjectPilotControlPilotConflict, existing.TaskID, existing.RootID, rootID, taskID)
 	}
-	_, state, _, err := projectPilotControlTarget(ctx, s, rootID, taskID)
+	store, state, _, err := projectPilotControlTarget(ctx, s, rootID, taskID)
 	if err != nil {
 		return ProjectPilotPreflight{}, err
 	}
 	if state.Generation != expectedGeneration {
 		return ProjectPilotPreflight{}, fmt.Errorf("%w: have %d, want %d", ErrProjectCutoverGenerationConflict, state.Generation, expectedGeneration)
 	}
-	if !s.dialogPilots.CompareAndDelete(rootID, existing) {
-		return ProjectPilotPreflight{}, fmt.Errorf("%w: pilot changed during revoke, re-read and retry",
-			ErrProjectPilotControlPilotConflict)
+	if err := revokePilot(ctx, store, existing); err != nil {
+		return ProjectPilotPreflight{}, err
 	}
+	s.dialogPilots.CompareAndDelete(rootID, existing)
 	return s.ProjectPilotPreflight(ctx, rootID, taskID)
 }
