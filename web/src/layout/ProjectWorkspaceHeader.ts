@@ -1,8 +1,4 @@
 import { createContext } from "react";
 
-// The header belongs to the list view. Its menu is mounted only while open.
-export const ProjectWorkspaceHeader = createContext<{
-  controls: HTMLDivElement | null;
-  menu: HTMLDivElement | null;
-  closeMenu: () => void;
-} | null>(null);
+// undefined 表示独立渲染，null 表示宿主顶栏尚未挂载。
+export const ProjectWorkspaceHeader = createContext<HTMLDivElement | null | undefined>(undefined);

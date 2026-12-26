@@ -20,8 +20,7 @@
   gap: 8px;
 }
 .pr-panes,
-.pr-tabs,
-.pr-state {
+.pr-tabs {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -125,13 +124,6 @@
   overflow: auto;
   max-height: 50%;
   flex: none;
-}
-.pr-state {
-  justify-content: space-between;
-  color: var(--text-secondary);
-}
-.pr-state button {
-  color: var(--pr-ink);
 }
 .pr-head summary {
   cursor: pointer;

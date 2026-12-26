@@ -57,7 +57,7 @@ func TestLCProjectPilotOperator(t *testing.T) {
 	command := func(action string, pre map[string]any) string {
 		return fmt.Sprintf(`{"action":%q,"binding_token":%q,"generation":%v,"read_mandate_generation":%v}`, action, pre["binding_token"], pre["generation"], pre["read_mandate_generation"])
 	}
-	bind := func(fresh bool) {
+	bind := func(fresh bool, expectedReadGeneration float64) {
 		pre := snap()
 		if pre["binding_state"] != "none" || pre["can_initialize"] != true || pre["controls_enabled"] != true || pre["binding_token"] == nil {
 			t.Fatalf("ordinary task has no initialization entry: %v", pre)
@@ -73,16 +73,16 @@ func TestLCProjectPilotOperator(t *testing.T) {
 		request("POST", base, body, 204)
 		request("POST", base, body, 409)
 		got := snap()
-		if got["binding_state"] != "bound" || got["main_same_generation"] != true || got["owner"] != "legacy" || got["generation"] != float64(0) || got["read_mandate_active"] != false || got["pilot_registered"] != false {
+		if got["binding_state"] != "bound" || got["main_same_generation"] != true || got["owner"] != "legacy" || got["generation"] != float64(0) || got["read_mandate_active"] != (expectedReadGeneration > 0) || got["read_mandate_generation"] != expectedReadGeneration || got["pilot_registered"] != false {
 			t.Fatalf("initialization must only bind: %v", got)
 		}
 	}
-	bind(true)
+	bind(true, 0)
 	ref, ok, err := f.projects.Resolve(lcGrantNodeID, root)
 	if err != nil || !ok {
 		t.Fatal("missing project mapping", err)
 	}
-	for _, action := range []string{"issue_read", "freeze", "switch", "register", "revoke", "freeze", "rollback", "revoke_read"} {
+	for _, action := range []string{"issue_read", "freeze", "switch", "register", "revoke", "freeze", "rollback"} {
 		pre := snap()
 		if pre["controls_enabled"] != true || pre["binding_token"] == nil {
 			t.Fatalf("unavailable %v", pre)
@@ -141,8 +141,8 @@ func TestLCProjectPilotOperator(t *testing.T) {
 				time.Sleep(20 * time.Millisecond)
 			}
 			pre = snap()
-			if pre["read_mandate_active"] != false || pre["read_mandate_revocable"] != true {
-				t.Fatalf("stale read delegation must remain revocable: %v", pre)
+			if pre["read_mandate_active"] != false || pre["read_mandate_generation"] == float64(0) {
+				t.Fatalf("stale read delegation must retain its generation: %v", pre)
 			}
 			request("POST", base, command("issue_read", pre), 204)
 			pre = snap()
@@ -154,11 +154,14 @@ func TestLCProjectPilotOperator(t *testing.T) {
 		request("POST", base, body, 204)
 		request("POST", base, body, 409)
 	}
-	if got := snap(); got["owner"] != "legacy" || got["frozen"] != false || got["read_mandate_active"] != false || got["pilot_registered"] != false {
+	request("POST", base, command("revoke_read", snap()), 400)
+	if got := snap(); got["owner"] != "legacy" || got["frozen"] != false || got["read_mandate_active"] != true || got["read_mandate_revocable"] != nil || got["pilot_registered"] != false {
 		t.Fatal(got)
 	}
+	// 回退单任务不影响同项目其他任务。新绑定沿用项目已有委托，不能另发一代。
+	generation := snap()["read_mandate_generation"].(float64)
 	base = "/api/tasks/" + newTask() + "/project-pilot"
-	bind(false)
+	bind(false, generation)
 	if err := f.projects.VerifyRef(ref); err != nil {
 		t.Fatal(err)
 	}

@@ -56,17 +56,17 @@ describe("node-scoped task project pilot", () => {
 
   it("gates changes by readiness, owner, freeze and unresolved claims", () => {
     const frozen = { ...ready, phase: "frozen", frozen: true, read_mandate_active: true };
-    expect(getProjectPilotActions(frozen)).toEqual(["revoke_read", "switch", "rollback"]);
-    expect(getProjectPilotActions({ ...frozen, unresolved_claims: 1 })).toEqual(["revoke_read"]);
-    expect(getProjectPilotActions({ ...frozen, adapter_ready: false })).toEqual(["revoke_read", "rollback"]);
+    expect(getProjectPilotActions(frozen)).toEqual(["switch", "rollback"]);
+    expect(getProjectPilotActions({ ...frozen, unresolved_claims: 1 })).toEqual([]);
+    expect(getProjectPilotActions({ ...frozen, adapter_ready: false })).toEqual(["rollback"]);
     const project = { ...ready, owner: "project", read_mandate_active: true };
-    expect(getProjectPilotActions(project)).toEqual(["revoke_read", "freeze", "register"]);
-    expect(getProjectPilotActions({ ...project, pilot_registered: true })).toEqual(["revoke_read", "revoke", "freeze"]);
+    expect(getProjectPilotActions(project)).toEqual(["freeze", "register"]);
+    expect(getProjectPilotActions({ ...project, pilot_registered: true })).toEqual(["revoke", "freeze"]);
   });
 
-  it("allows revocation or renewal of a stale read delegation", () => {
+  it("offers only renewal even when an older server advertises revocation", () => {
     const stale = { ...ready, read_mandate_revocable: true, read_mandate_active: false };
-    expect(getProjectPilotActions(stale)).toEqual(["revoke_read", "issue_read"]);
+    expect(getProjectPilotActions(stale)).toEqual(["issue_read"]);
   });
 
   it("offers proposal only with an eligible registration and active read delegation", () => {

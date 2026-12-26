@@ -23,12 +23,12 @@ type PilotControl struct {
 	Snapshot  func(context.Context, kanban.ProjectPilotPreflight) (PilotSnapshot, error)
 }
 type PilotSnapshot struct {
-	Token                                    string
-	Generation                               int64
-	Active, AdapterReady, Revocable, Revoked bool
-	Propose                                  func(context.Context, string) error
-	Initialize                               func(context.Context) error
-	ChangeRead                               func(context.Context, bool) error
+	Token                string
+	Generation           int64
+	Active, AdapterReady bool
+	Propose              func(context.Context, string) error
+	Initialize           func(context.Context) error
+	IssueRead            func(context.Context) error
 }
 
 type pilotCommand struct {
@@ -96,13 +96,12 @@ func (h *HTTPHandler) handleTaskProjectPilot(w http.ResponseWriter, r *http.Requ
 			return
 		}
 		err = v.Propose(ctx, instruction)
-	case "issue_read", "revoke_read":
-		issue := cmd.Action == "issue_read"
-		if v.ChangeRead == nil || (issue && (v.Active || !v.AdapterReady)) || (!issue && !v.Revocable) {
+	case "issue_read":
+		if v.IssueRead == nil || v.Active || !v.AdapterReady {
 			conflict()
 			return
 		}
-		err = v.ChangeRead(ctx, issue)
+		err = v.IssueRead(ctx)
 	case "freeze":
 		if pre.Frozen || (pre.Owner == kanban.ProjectCutoverSideLegacy && (!v.Active || !v.AdapterReady)) {
 			conflict()

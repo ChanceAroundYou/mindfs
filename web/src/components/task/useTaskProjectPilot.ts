@@ -36,7 +36,7 @@ export function useTaskProjectPilot(rootId: string, taskId: string, nodeId: stri
     try {
       const current = sequence.current;
       const scope = action === "initialize" ? "task.pilotConfirmInitialize" :
-        action === "issue_read" || action === "revoke_read" ? "task.pilotConfirmRead" : "task.pilotConfirm";
+        action === "issue_read" ? "task.pilotConfirmRead" : "task.pilotConfirm";
       const instruction = action === "propose" ? (await promptDialog({
         message: t("task.pilotProposalPrompt"),
         confirmLabel: t("task.pilotAction.propose"),

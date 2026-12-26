@@ -1,9 +1,6 @@
 export const enUSProjects = {
   "pr.partial": "Task created. Handoff is unconfirmed. Check preflight and the project conversation before continuing. Do not create another copy.",
   "pr.display": "Project view",
-  "pr.paused": "Project chat paused",
-  "pr.resume": "Resume",
-  "pr.pause": "Pause project chat",
   "pr.board": "Board",
   "pr.split": "Split",
   "pr.chat": "Project chat",

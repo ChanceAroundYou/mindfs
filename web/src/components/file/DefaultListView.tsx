@@ -113,7 +113,6 @@ export function DefaultListView({
   const rootNameInputRef = React.useRef<HTMLInputElement>(null);
   const menuRef = React.useRef<HTMLDivElement | null>(null);
   const [controls, setControls] = React.useState<HTMLDivElement | null>(null);
-  const [projectMenu, setProjectMenu] = React.useState<HTMLDivElement | null>(null);
   const [isMenuOpen, setIsMenuOpen] = React.useState(false);
   const [moveOpen, setMoveOpen] = React.useState(false);
   React.useEffect(() => { setMoveOpen(false); }, [root, path]);
@@ -310,7 +309,6 @@ export function DefaultListView({
               }}
             />
             <DefaultListViewMenu
-              projectMenuRef={showTaskKanban && !workspaceMode ? setProjectMenu : undefined}
               onRename={() => setRenamePath(path)}
               isMenuOpen={isMenuOpen}
               setIsMenuOpen={setIsMenuOpen}
@@ -364,7 +362,7 @@ export function DefaultListView({
             paddingInline: "var(--task-view-inset, 8px)",
             height: "100%", display: "flex", flexDirection: "column",
           }}>
-            <ProjectWorkspaceHeader.Provider value={{ controls, menu: projectMenu, closeMenu: () => setIsMenuOpen(false) }}>
+            <ProjectWorkspaceHeader.Provider value={controls}>
               {topContent}
             </ProjectWorkspaceHeader.Provider>
           </div>

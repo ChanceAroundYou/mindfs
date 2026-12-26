@@ -23,8 +23,6 @@ type ProjectWorkspace struct {
 	Enabled    bool                       `json:"enabled"`
 	Active     bool                       `json:"active"`
 	Ready      bool                       `json:"ready"`
-	Revoked    bool                       `json:"revoked"`
-	Revocable  bool                       `json:"revocable"`
 	Busy       bool                       `json:"occupied"`
 	Pilot      string                     `json:"pilot_task,omitempty"`
 	State      string                     `json:"state"`
@@ -121,13 +119,6 @@ func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Requ
 			return
 		}
 		err = v.Access.Initialize(ctx)
-	case "issue_read", "revoke_read":
-		issue := cmd.Action == "issue_read"
-		if v.Access.ChangeRead == nil || issue && (!v.Ready || v.Active) || !issue && !v.Revocable {
-			conflict()
-			return
-		}
-		err = v.Access.ChangeRead(ctx, issue)
 	case "message":
 		body := strings.TrimSpace(cmd.Body)
 		if body == "" || strings.TrimSpace(cmd.ID) == "" || len(cmd.ID) > 100 {
@@ -191,7 +182,7 @@ func (h *HTTPHandler) createWorkspaceTask(w http.ResponseWriter, r *http.Request
 	}
 	v, err = c.prepareWorkspace(ctx, v)
 	if err != nil {
-		respondError(w, 409, errInvalidRequest("Project Router paused or unavailable"))
+		respondError(w, 409, errInvalidRequest("Project Router unavailable"))
 		return true
 	}
 	svc := h.AppContext.Kanban
@@ -250,10 +241,10 @@ func (c *PilotControl) takeNewTask(ctx context.Context, svc *kanban.Service, v P
 }
 
 // prepareWorkspace runs only during an explicit user send/create, under c.mu.
-// Merely viewing a board never writes. Explicit revocation takes precedence
-// over defaults and generation checks still apply at issuance and tool use.
+// A legacy pause revoked the old read grant. Never reuse that grant. Only a
+// fresh send/create can request a new generation after checking current access.
 func (c *PilotControl) prepareWorkspace(ctx context.Context, v ProjectWorkspace) (ProjectWorkspace, error) {
-	denied := errInvalidRequest("project paused or unavailable")
+	denied := errInvalidRequest("project unavailable")
 	var err error
 	if !v.Enabled {
 		if v.Access.Initialize == nil {
@@ -267,16 +258,16 @@ func (c *PilotControl) prepareWorkspace(ctx context.Context, v ProjectWorkspace)
 			return v, err
 		}
 	}
-	if !v.Enabled || !v.Ready || v.Revoked {
+	if !v.Enabled || !v.Ready {
 		return v, denied
 	}
 	if v.Active {
 		return v, nil
 	}
-	if v.Access.ChangeRead == nil {
+	if v.Access.IssueRead == nil {
 		return v, denied
 	}
-	if err = v.Access.ChangeRead(ctx, true); err != nil {
+	if err = v.Access.IssueRead(ctx); err != nil {
 		return v, err
 	}
 	next, err := c.Workspace(ctx, v.RootID)

@@ -55,7 +55,7 @@ func (h *HTTPHandler) handleLocalProjectStatus(w http.ResponseWriter, r *http.Re
 	}
 	respondJSON(w, 200, map[string]any{
 		"root_id": root, "project_id": v.ProjectID, "model": v.Model, "agents": h.AppContext.projectAgentOptions(),
-		"enabled": v.Enabled, "ready": v.Ready, "active": v.Active, "revoked": v.Revoked, "state": v.State,
+		"enabled": v.Enabled, "ready": v.Ready, "active": v.Active, "state": v.State,
 		"occupied": v.Busy, "pilot_task": v.Pilot, "task_control": c.Snapshot != nil,
 	})
 }

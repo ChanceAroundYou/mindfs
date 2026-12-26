@@ -23,8 +23,7 @@ test('project conversation is directly writable and renders replies as Markdown'
   const hook = read('../src/components/task/useProjectWorkspace.ts');
   expect(workspace).toContain('MarkdownViewer');
   expect(workspace).not.toContain('link_conflict');
-  expect(workspace).toContain('view?.revoked');
-  expect(workspace).toContain('view?.revocable');
+  expect(workspace).not.toMatch(/revoked|revocable/);
   expect(workspace).not.toMatch(/view\?\.enabled\s*&&/);
   expect(workspace).not.toContain('view?.ready && view.active');
   expect(workspace).not.toContain('action: "initialize"');
@@ -83,13 +82,11 @@ test('project view switch fits the header and follows the breadcrumb node color'
   expect(css).toMatch(/\.pr-tabs button::after\s*\{[^}]*inset:\s*-6px 0/);
 });
 
-test('pause lives in the existing project header menu without a second toolbar', () => {
+test('project chat has no persistent pause control or authorization toolbar', () => {
   const panel = read('../src/components/task/ProjectWorkspace.tsx');
   const menu = read('../src/components/file/DefaultListViewMenu.tsx');
-  expect(menu).toContain('data-project-workspace-menu');
-  expect(panel).not.toMatch(/pr-menu|pr-top|<summary[^>]*>⋯/);
-  expect(panel).toMatch(/visible && view\?\.revocable && header\?\.menu && createPortal/);
-  expect(panel).toMatch(/header\.closeMenu\(\);\s*void w.apply\(\{ action: "revoke_read"/);
-  expect(panel).toContain('view?.revoked || hasPlan || unverified || w.error');
-  expect(panel).toContain('action: "issue_read"');
+  const service = read('../src/services/task/projectWorkspace.ts');
+  expect(menu).not.toContain('data-project-workspace-menu');
+  expect(panel + service).not.toMatch(/pr-menu|pr-top|pr-state|revoke_read|issue_read|pr\.(pause|resume)/);
+  expect(panel).toContain('hasPlan || unverified || w.error');
 });

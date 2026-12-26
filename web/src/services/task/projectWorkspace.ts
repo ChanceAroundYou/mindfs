@@ -25,8 +25,6 @@ export type Workspace = Plan & {
   enabled: boolean;
   active: boolean;
   ready: boolean;
-  revocable: boolean;
-  revoked: boolean;
   occupied: boolean;
   pilot_task?: string;
   agents?: { name: string; models: import("../../shared/agentTypes").AgentModelInfo[] | null }[] | null;
@@ -36,7 +34,7 @@ export type Workspace = Plan & {
 };
 export type WorkspaceAction =
   | { action: "select_agent"; agent: string; model: string }
-  | { action: "initialize" | "issue_read" | "revoke_read" }
+  | { action: "initialize" }
   | { action: "message"; body: string; request_id: string };
 
 function endpoint(root: string, node: string, before?: number) {

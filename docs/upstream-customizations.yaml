@@ -26081,9 +26081,11 @@ groups:
       - server/internal/kanban/project_cutover_execution_test.go
     anchors:
       - 'web/src/components/file/DefaultListView.tsx:"--pr-accent": rootColor?.trim()'
-      - 'web/src/components/file/DefaultListViewMenu.tsx:data-project-workspace-menu'
-      - 'web/src/components/task/ProjectWorkspace.tsx:visible && view?.revocable && header?.menu'
-      - 'web/tests/project-workspace-layout.test.mjs:pause lives in the existing project header menu'
+      # 项目对话无手动暂停。显式发送或接管建卡时按当前权限签发新一代只读委托。
+      - 'web/tests/project-workspace-layout.test.mjs:project chat has no persistent pause control'
+      - 'server/internal/api/http_project_workspace.go:if err = v.Access.IssueRead(ctx); err != nil {'
+      - 'server/app/project_workspace_test.go:an explicit message should renew access on the same main session'
+      - 'server/app/project_pilot_control_test.go:command("revoke_read", snap()), 400'
       - 'server/app/project_workspace_test.go:func TestProjectWorkspaceAccountChat('
       - 'server/internal/api/http_project_workspace.go:!corsOriginAllowed(h.AppContext.GetPreferences(), origin)'
       - 'server/internal/api/project_workspace_status.go:func (h *HTTPHandler) projectOriginAllowed('
