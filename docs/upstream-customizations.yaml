@@ -26992,6 +26992,7 @@ groups:
       - 'docs/plans/2026-12-25-session-stream-integrity.md:## 阶段 6｜跨层故障验收与收口'
 
   - id: G-SAM
+    kind: fix
     title: "子代理执行记录与模型归属"
     symptom: "Claude Code 子会话沿用父配置，Codex 多代理订阅失败产生空回复，协作卡仅显示任务描述。"
     why: |
