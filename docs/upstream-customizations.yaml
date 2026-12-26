@@ -26581,6 +26581,8 @@ groups:
       - 'server/internal/kanban/router_coordinate_shared_test.go:func TestLCSharedRootRecovery('
       - 'server/internal/kanban/router_coordinate_shared_test.go:func TestLCSharedRootMaintenance('
       - 'server/internal/kanban/project_pilot_recovery_test.go:func TestLCProjectPilotRecoverySharedDevice('
+      - 'server/internal/kanban/project_pilot_recovery_test.go:func TestLCProjectPilotRecoveryArchive('
+      - 'server/internal/kanban/project_pilot_store.go:project_pilot_release_on_archive'
       # 工具回执区分已申请、已授权与实际执行。严格工具显式 continue 仍保留原绑定。
       - 'server/internal/kanban/project_action_turn.go:approval_requested'
       - 'server/internal/kanban/project_action_resume_snapshot.go:type projectApprovalRequested struct'

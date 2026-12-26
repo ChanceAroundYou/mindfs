@@ -77,6 +77,9 @@ func TestLCProjectPilotRecoverySharedDevice(t *testing.T) {
 	other.RootID = "another"
 	other.ProjectID = "another-project"
 	other.TaskID = "another-task"
+	if _, err := f.e.store.CreateTask(f.ctx, Task{ID: other.TaskID, RootID: other.RootID, Status: StatusPending}, TaskEvent{ID: "create-other", TaskID: other.TaskID, Type: "created"}); err != nil {
+		t.Fatal(err)
+	}
 	if err := registerPilot(f.ctx, f.e.store, &other); err != nil {
 		t.Fatal(err)
 	}
@@ -96,5 +99,56 @@ func TestLCProjectPilotRecoverySharedDevice(t *testing.T) {
 	}
 	if f.svc.ProjectPilotOccupied(f.root) || fresh.projectDialogActionPilot(other.RootID) != b {
 		t.Fatal("targeted revocation crossed roots or was not durable")
+	}
+}
+
+// 真正关闭并重开数据库。任务归档释放当前登记，取消归档不能恢复旧的提议资格。
+func TestLCProjectPilotRecoveryArchive(t *testing.T) {
+	f := lcNewWakeRouteFixture(t)
+	gen := lcControlToProject(t, f, lcCutoverTaskID)
+	if _, err := f.svc.ProjectPilotRegister(f.ctx, f.root, lcCutoverTaskID, gen, "operator", time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	f.rs.Close()
+	f.rs = nil
+	f.e.reopen()
+	f.svc = NewService(testRoots{root: f.e.root})
+	f.svc.stores = map[string]*TaskStore{f.root: f.e.store}
+	if p := f.svc.ProjectDialogActionPilotStatus(f.ctx, f.main); !p.Eligible || p.TaskID != lcCutoverTaskID {
+		t.Fatalf("lost after reopening database: %+v", p)
+	}
+	archive := ArchiveTaskInput{RootID: f.root, TaskID: lcCutoverTaskID, Archived: true}
+	if _, err := f.svc.ArchiveTask(f.ctx, archive); !errors.Is(err, ErrTaskNotArchivable) || !f.svc.ProjectPilotOccupied(f.root) {
+		t.Fatalf("rejected archive: %v", err)
+	}
+	if err := f.e.store.UpdateTaskStatus(f.ctx, lcCutoverTaskID, StatusSuccess, true); err != nil {
+		t.Fatal(err)
+	}
+	if !f.svc.ProjectPilotOccupied(f.root) {
+		t.Fatal("completion must still allow archiving")
+	}
+	if _, err := f.svc.ArchiveTask(f.ctx, archive); err != nil {
+		t.Fatal(err)
+	}
+	if f.svc.ProjectPilotOccupied(f.root) {
+		t.Fatal("archived task still blocks next handoff")
+	}
+	archive.Archived = false
+	if _, err := f.svc.ArchiveTask(f.ctx, archive); err != nil || f.svc.ProjectPilotOccupied(f.root) {
+		t.Fatalf("unarchive restored registration: %v", err)
+	}
+	const next = "task_next"
+	f.createTask(next)
+	f.bindTask(next, 1)
+	nextGen := lcControlToProject(t, f, next)
+	if _, err := f.svc.ProjectPilotRegister(f.ctx, f.root, next, nextGen, "operator", time.Hour); err != nil {
+		t.Fatalf("next handoff: %v", err)
+	}
+	archive.Archived = true
+	if _, err := f.svc.ArchiveTask(f.ctx, archive); err != nil {
+		t.Fatal(err)
+	}
+	if p := f.svc.ProjectDialogActionPilotStatus(f.ctx, f.main); !p.Eligible || p.TaskID != next {
+		t.Fatalf("re-archiving old task affected new handoff: %+v", p)
 	}
 }
