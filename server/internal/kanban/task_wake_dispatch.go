@@ -43,6 +43,9 @@ func (s *Service) RunTaskWakes(ctx context.Context, user string, changes <-chan 
 }
 
 func (s *Service) sweepTaskWake(ctx context.Context, store *TaskStore, user string, now time.Time, deliver TaskWakeDelivery) error {
+	if err := s.recoverProjectTaskWake(ctx, store, user, now); err != nil {
+		return err
+	}
 	rows, err := store.taskWakeRows(ctx, user)
 	if err != nil {
 		return err
@@ -57,6 +60,48 @@ func (s *Service) sweepTaskWake(ctx context.Context, store *TaskStore, user stri
 		}
 		if handled {
 			continue
+		}
+		if r.project != nil {
+			// Complete an already claimed legacy observer before enabling its
+			// replacement, so a cutover cannot duplicate an in-flight effect.
+			pending := false
+			for _, old := range rows {
+				if old.project == nil && old.TaskID == r.TaskID && old.wakeID != "" {
+					pending = true
+					break
+				}
+			}
+			if pending && r.wakeID == "" {
+				continue
+			}
+			route, ok, err := s.routeTaskWake(ctx, store, r.TaskID)
+			if err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			if !ok || route.kind != taskWakeRouteProject || route.state.Generation != r.project.Generation || route.main.ProjectID != r.project.ProjectID || route.main.Revision != r.project.Revision || route.main.SessionKey != r.target.SessionKey {
+				continue
+			}
+			status := s.ProjectDialogActionPilotStatus(ctx, route.main)
+			if !status.Eligible || status.TaskID != r.TaskID {
+				continue
+			}
+		} else {
+			// A project subscription supersedes the ordinary-session observer while
+			// the project owns this task; preserve ordinary waits for a later rollback.
+			skip := false
+			for _, p := range rows {
+				if p.project != nil && p.TaskID == r.TaskID {
+					route, ok, _ := s.routeTaskWake(ctx, store, r.TaskID)
+					if ok && route.kind == taskWakeRouteProject && route.state.Generation == p.project.Generation {
+						skip = true
+					}
+					break
+				}
+			}
+			if skip && r.wakeID == "" {
+				continue
+			}
 		}
 		ready, err := s.observeTaskWake(ctx, store, &r, now)
 		if err != nil {
@@ -172,7 +217,11 @@ func (store *TaskStore) settleTaskWakes(ctx context.Context, rows []taskWakeRow,
 				err = store.taskWakeStallDeliver(ctx, tx, r.TaskWakeEvent, now)
 			}
 			if err == nil && (rearm || result == TaskWakeDelivered && r.Reason != "success" && r.Reason != "task_failed") {
-				err = store.ProjectWait().registerTaskWake(ctx, tx, store.root.ID, r.TaskID, r.target, cursor, now)
+				if r.project != nil {
+					err = store.ProjectWait().rearmProjectTaskWake(ctx, tx, store.root.ID, r.TaskID, r, cursor, now)
+				} else {
+					err = store.ProjectWait().registerTaskWake(ctx, tx, store.root.ID, r.TaskID, r.target, cursor, now)
+				}
 			}
 		default:
 			return errors.New("task wake: unknown delivery state")
