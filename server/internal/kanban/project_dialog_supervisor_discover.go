@@ -90,6 +90,7 @@ ORDER BY c.project_id`, rootID, ProjectMainContextKey)
 			failedRoots[rootID] = true
 			continue
 		}
+		var contexts []ProjectContext
 		for rows.Next() {
 			var c ProjectContext
 			if err := rows.Scan(&c.ProjectID, &c.ContextKey, &c.OwnerID, &c.NodeID, &c.RootID,
@@ -101,17 +102,20 @@ ORDER BY c.project_id`, rootID, ProjectMainContextKey)
 				ProjectID: c.ProjectID, NodeID: c.NodeID, RootID: c.RootID,
 				RootInstance: c.RootInstance, Revision: c.Revision,
 			}
-			if !authoritativeMainContext(c, rootID) {
-				continue
+			if authoritativeMainContext(c, rootID) {
+				contexts = append(contexts, c)
 			}
-			key := projectDialogSupervisorKey{rootID: rootID, projectID: c.ProjectID, contextKey: c.ContextKey}
-			desired[key] = projectDialogDesired{context: c, authErr: sup.authorize(c)}
 		}
 		if err := rows.Err(); err != nil {
 			log.Printf("[project-dialog] supervisor.rows root=%s err=%v", rootID, err)
 			failedRoots[rootID] = true
 		}
 		rows.Close()
+		// 授权来源可能再查本地归属库；必须先释放当前根库查询游标，避免单连接池自锁。
+		for _, c := range contexts {
+			key := projectDialogSupervisorKey{rootID: rootID, projectID: c.ProjectID, contextKey: c.ContextKey}
+			desired[key] = projectDialogDesired{context: c, authErr: sup.authorize(c)}
+		}
 	}
 	return desired, failedRoots
 }
@@ -134,9 +138,24 @@ func (sup *projectDialogSupervisor) authorize(c ProjectContext) error {
 	if mode != RouterModeRoute && mode != RouterModeCoordinate {
 		return fmt.Errorf("%w: router mode %s does not enable project dialog", ErrRouterReadDisabled, mode)
 	}
-	grant := sup.svc.projectDialogReadGrant()
-	if grant == nil {
-		return fmt.Errorf("%w: project dialog read grant required", ErrRouterReadUnauthorized)
+	var grant *ProjectDialogReadGrant
+	var rootPath string
+	if sup.svc.projectDialogReadGrantSource() != nil {
+		root, err := sup.svc.Roots.GetRoot(c.RootID)
+		if err != nil {
+			return err
+		}
+		rootPath = root.RootPath
+		req := sup.svc.projectDialogReadGrantRequest(c, rootPath)
+		grant, err = sup.svc.resolveProjectDialogReadGrant(sup.ctx, req)
+		if err != nil {
+			return err
+		}
+	} else {
+		grant = sup.svc.projectDialogReadGrant()
+		if grant == nil {
+			return fmt.Errorf("%w: project dialog read grant required", ErrRouterReadUnauthorized)
+		}
 	}
 	if !projectDialogReadGrantMatches(*grant, c.ProjectID, c.Ref) {
 		return fmt.Errorf("%w: project dialog read grant does not match", ErrRouterReadUnauthorized)
@@ -144,11 +163,14 @@ func (sup *projectDialogSupervisor) authorize(c ProjectContext) error {
 	if !grant.ExpiresAt.IsZero() && !time.Now().UTC().Before(grant.ExpiresAt.UTC()) {
 		return fmt.Errorf("%w: project dialog read grant expired", ErrRouterReadUnauthorized)
 	}
-	root, err := sup.svc.Roots.GetRoot(c.RootID)
-	if err != nil {
-		return err
+	if rootPath == "" {
+		root, err := sup.svc.Roots.GetRoot(c.RootID)
+		if err != nil {
+			return err
+		}
+		rootPath = root.RootPath
 	}
-	if filepath.Clean(root.RootPath) != filepath.Clean(strings.TrimSpace(grant.RootPath)) {
+	if filepath.Clean(rootPath) != filepath.Clean(strings.TrimSpace(grant.RootPath)) {
 		return ErrRouterReadCrossProject
 	}
 	boundary := &RouterReadBoundary{

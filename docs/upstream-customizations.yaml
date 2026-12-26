@@ -25495,6 +25495,9 @@ groups:
       # 单消费者、错误有限退避可观察、已 consumed 不重调、未授权不启用。
       - server/internal/kanban/project_dialog_supervisor.go
       - server/internal/kanban/project_dialog_supervisor_discover.go
+      # G-WTQ：Project Router 2b 生产只读授权来源——按当前项目映射、负责人绑定、
+      # 有效只读委托与已核实适配器能力动态解析，默认关闭、可撤销/到期/重启恢复。
+      - server/app/project_dialog_grant.go
       # G-WTQ：Project Router 2b 只读答复 API（p2api）——既有 GET /api/tasks/{id}/messages
       # 入口按 message_id 只回一条结果，绑定只认 URL 的 root/project/context 与服务端
       # 权威 ProjectContext，调用方的 owner/session/version 不采信；未给 message_id 时
@@ -25630,6 +25633,8 @@ groups:
       # 项目主对话派发监督：权威主上下文、退避可观察、换绑与真实 app 装配生命周期。
       - server/internal/kanban/project_dialog_supervisor_test.go
       - server/app/project_dialog_supervisor_test.go
+      # 真实 workspace build 恢复有效授权、到期、换绑、未授权、撤销与能力来源缺失拒绝。
+      - server/app/project_dialog_grant_test.go
       # 任务事件投递走真实 ServeProjectDialog + 假 Agent：重复并发/同号异载、重启、
       # 失败/未知不重调、撤权与回合内换绑、用户原文优先与普通 POST 事件隔离、空回复静默。
       - server/internal/kanban/project_dialog_event_test.go

@@ -271,7 +271,8 @@ func (sup *projectDialogSupervisor) reconcile() {
 	if sup.ctx.Err() != nil {
 		return
 	}
-	if !projectDialogSupervisorGrantReady(sup.svc.projectDialogReadGrant()) {
+	if sup.svc.projectDialogReadGrantSource() == nil &&
+		!projectDialogSupervisorGrantReady(sup.svc.projectDialogReadGrant()) {
 		sup.stopWithoutGrant()
 		return
 	}

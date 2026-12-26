@@ -1,0 +1,249 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"mindfs/server/internal/actionclass"
+	"mindfs/server/internal/controlsync"
+	"mindfs/server/internal/kanban"
+)
+
+// G-WTQ P2 项目主对话只读授权来源（服务端装配）。
+//
+// 只有当前项目映射、负责人索引、本地归属、项目决定版本、有效 Router 只读委托
+// 与逐项验证的适配器能力同时成立时才解析出授权。撤销、过期、换绑或任一事实
+// 缺失时返回明确拒绝，绝不自动补授权，也不把启用 Router 当成授权。
+
+// 默认关闭：未安装经验证的适配器能力来源时，只返回明确的阻塞原因。
+var (
+	projectDialogReadCapabilityProviderMu sync.RWMutex
+	projectDialogReadCapabilityProvider   kanban.ProjectDialogReadCapabilityProvider
+)
+
+// SetProjectDialogReadCapabilityProvider 装配经服务端核实的适配器只读能力来源。
+// nil 恢复默认关闭；调用方（server 装配 / 隔离测试）只能注入真实核实或测试替身，
+// 本包不会合成 Verified / Authorized 字段。
+func SetProjectDialogReadCapabilityProvider(provider kanban.ProjectDialogReadCapabilityProvider) {
+	projectDialogReadCapabilityProviderMu.Lock()
+	defer projectDialogReadCapabilityProviderMu.Unlock()
+	projectDialogReadCapabilityProvider = provider
+}
+
+func currentProjectDialogReadCapabilityProvider() kanban.ProjectDialogReadCapabilityProvider {
+	projectDialogReadCapabilityProviderMu.RLock()
+	defer projectDialogReadCapabilityProviderMu.RUnlock()
+	return projectDialogReadCapabilityProvider
+}
+
+type projectDialogReadGrantSource struct {
+	projects    *controlsync.ProjectMap
+	owners      *controlsync.ProjectOwnerIndex
+	kanban      *kanban.Service
+	link        kanban.ProjectPrimaryLink
+	localNodeID string
+	now         func() time.Time
+}
+
+func newProjectDialogReadGrantSource(m *workspaceManager, svc *kanban.Service) kanban.ProjectDialogReadGrantSource {
+	link := m.shared.projectPrimaryLink
+	if link == nil && !m.Role().IsController() {
+		link = unavailableProjectPrimary{}
+	}
+	nodeID, _ := m.NodeIdentity()
+	return &projectDialogReadGrantSource{
+		projects: m.shared.projectMap, owners: m.shared.projectOwnerIndex,
+		kanban: svc, link: link, localNodeID: strings.TrimSpace(nodeID),
+	}
+}
+
+func (r *projectDialogReadGrantSource) ResolveProjectDialogReadGrant(ctx context.Context,
+	req kanban.ProjectDialogReadGrantRequest) (*kanban.ProjectDialogReadGrant, error) {
+	if err := r.checkTrustedFacts(ctx, req); err != nil {
+		return nil, err
+	}
+	mandate, ownerID, currentVersion, err := r.resolveMandate(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	capability, err := r.resolveCapability(ctx, req.Adapter)
+	if err != nil {
+		return nil, err
+	}
+	return &kanban.ProjectDialogReadGrant{
+		ActorID: ownerID, ProjectID: req.Ref.ProjectID,
+		RootID: req.Ref.RootID, RootInstance: req.Ref.RootInstance, Revision: req.Ref.Revision,
+		RootPath: strings.TrimSpace(req.RootPath), Capability: capability,
+		ExpiresAt:         mandate.ExpiresAt.UTC(),
+		MandateGeneration: mandate.Generation, DecisionVersion: currentVersion,
+	}, nil
+}
+
+func (r *projectDialogReadGrantSource) checkTrustedFacts(ctx context.Context,
+	req kanban.ProjectDialogReadGrantRequest) error {
+	if r == nil || r.kanban == nil {
+		return projectDialogGrantDenied("kanban service unavailable")
+	}
+	if r.projects == nil {
+		return projectDialogGrantDenied("project map unavailable")
+	}
+	if r.owners == nil {
+		return projectDialogGrantDenied("project owner index unavailable")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if req.ContextKey != kanban.ProjectMainContextKey || strings.TrimSpace(req.TaskID) != "" {
+		return projectDialogGrantDenied("read grant only covers project main context")
+	}
+	if strings.TrimSpace(req.RootPath) == "" {
+		return projectDialogGrantDenied("project root path unavailable")
+	}
+	if err := r.projects.VerifyRef(req.Ref); err != nil {
+		return projectDialogGrantDenied("project ref is not the current active mapping: %v", err)
+	}
+	if r.localNodeID == "" {
+		return projectDialogGrantDenied("local node identity unavailable")
+	}
+	if strings.TrimSpace(req.Ref.NodeID) != r.localNodeID {
+		return projectDialogGrantDenied("project ref node %q is not local node %q", req.Ref.NodeID, r.localNodeID)
+	}
+	if req.ProjectID != req.Ref.ProjectID || req.RootID != req.Ref.RootID {
+		return projectDialogGrantDenied("context project/root does not match project ref")
+	}
+	return nil
+}
+
+func (r *projectDialogReadGrantSource) resolveMandate(ctx context.Context,
+	req kanban.ProjectDialogReadGrantRequest) (controlsync.ProjectMandate, string, int64, error) {
+	binding, ok, err := r.owners.Owner(req.ProjectID)
+	if err != nil {
+		return controlsync.ProjectMandate{}, "", 0,
+			projectDialogGrantDenied("project owner lookup failed: %v", err)
+	}
+	if !ok || strings.TrimSpace(binding.OwnerID) == "" ||
+		binding.NodeID != req.Ref.NodeID || binding.RootID != req.Ref.RootID ||
+		binding.RootInstance != req.Ref.RootInstance || binding.Revision != req.Ref.Revision {
+		return controlsync.ProjectMandate{}, "", 0,
+			projectDialogGrantDenied("project owner binding is missing or stale")
+	}
+	ownerID := strings.TrimSpace(binding.OwnerID)
+	if ownerID != strings.TrimSpace(req.OwnerID) {
+		return controlsync.ProjectMandate{}, "", 0,
+			projectDialogGrantDenied("project context owner %q does not match owner binding %q", req.OwnerID, ownerID)
+	}
+	store, err := r.kanban.TaskStoreForRoot(req.RootID)
+	if err != nil {
+		return controlsync.ProjectMandate{}, "", 0,
+			projectDialogGrantDenied("local task store unavailable: %v", err)
+	}
+	local := kanban.NewProjectOwnership(store, req.Ref.NodeID, r.link)
+	if !local.PrimaryAvailable() {
+		return controlsync.ProjectMandate{}, "", 0,
+			projectDialogGrantDenied("project primary is unavailable")
+	}
+	owner, found, err := local.ProjectOwner(ctx, req.ProjectID)
+	if err != nil {
+		return controlsync.ProjectMandate{}, "", 0,
+			projectDialogGrantDenied("local project owner lookup failed: %v", err)
+	}
+	if !found || owner.OwnerID != ownerID || owner.NodeID != req.Ref.NodeID ||
+		owner.RootID != req.Ref.RootID || owner.RootInstance != req.Ref.RootInstance ||
+		owner.Revision != req.Ref.Revision {
+		return controlsync.ProjectMandate{}, "", 0,
+			projectDialogGrantDenied("local project owner is missing or does not match binding")
+	}
+	currentVersion, err := local.ProjectDecisionVersion(ctx, req.ProjectID)
+	if err != nil {
+		return controlsync.ProjectMandate{}, "", 0,
+			projectDialogGrantDenied("project decision version unavailable: %v", err)
+	}
+	if owner.DecisionVersion != currentVersion {
+		return controlsync.ProjectMandate{}, "", 0,
+			projectDialogGrantDenied("local project owner decision version is stale")
+	}
+	role := string(actionclass.RoleRouter)
+	mandate, ok, err := r.owners.WorkMandate(req.ProjectID, ownerID, role, "", "")
+	if err != nil {
+		return controlsync.ProjectMandate{}, "", 0,
+			projectDialogGrantDenied("project read mandate lookup failed: %v", err)
+	}
+	if !ok {
+		return controlsync.ProjectMandate{}, "", 0,
+			projectDialogGrantDenied("project read mandate missing for actor %q role %q", ownerID, role)
+	}
+	if mandate.ProjectID != req.ProjectID || mandate.ActorID != ownerID ||
+		mandate.Role != role || mandate.TaskID != "" || mandate.SessionKey != "" ||
+		mandate.Generation <= 0 {
+		return controlsync.ProjectMandate{}, "", 0,
+			projectDialogGrantDenied("project read mandate is malformed")
+	}
+	if mandate.Revoked {
+		return controlsync.ProjectMandate{}, "", 0,
+			projectDialogGrantDenied("project read mandate revoked")
+	}
+	now := r.clockNow()
+	if !mandate.ExpiresAt.IsZero() && !now.Before(mandate.ExpiresAt.UTC()) {
+		return controlsync.ProjectMandate{}, "", 0,
+			projectDialogGrantDenied("project read mandate expired")
+	}
+	if mandate.DecisionVersion != currentVersion {
+		return controlsync.ProjectMandate{}, "", 0,
+			projectDialogGrantDenied("project read mandate decision version %d is stale (current %d)",
+				mandate.DecisionVersion, currentVersion)
+	}
+	if !mandateHasScope(mandate.Scopes, actionclass.ScopeRead) {
+		return controlsync.ProjectMandate{}, "", 0,
+			projectDialogGrantDenied("project read mandate lacks %q scope", actionclass.ScopeRead)
+	}
+	return mandate, ownerID, currentVersion, nil
+}
+
+func (r *projectDialogReadGrantSource) resolveCapability(ctx context.Context,
+	adapter string) (kanban.RouterReadCapability, error) {
+	adapter = strings.TrimSpace(adapter)
+	if adapter == "" {
+		return kanban.RouterReadCapability{}, projectDialogCapabilityDenied("router adapter unavailable")
+	}
+	provider := currentProjectDialogReadCapabilityProvider()
+	if provider == nil {
+		return kanban.RouterReadCapability{}, projectDialogCapabilityDenied(
+			"no verified adapter capability provider installed for adapter %q", adapter)
+	}
+	capability, err := provider.ProjectDialogReadCapability(ctx, adapter)
+	if err != nil {
+		return kanban.RouterReadCapability{}, projectDialogCapabilityDenied(
+			"verified capability for adapter %q unavailable: %v", adapter, err)
+	}
+	if strings.TrimSpace(capability.Adapter) != adapter {
+		return kanban.RouterReadCapability{}, projectDialogCapabilityDenied(
+			"capability adapter %q does not match router adapter %q", capability.Adapter, adapter)
+	}
+	if !capability.Verified || capability.VerifiedAt.IsZero() ||
+		!capability.ToolPolicyEnforced || !capability.WorkingDirectoryIsolated ||
+		!capability.BuiltinToolsDisabled || !capability.ExternalToolsDisabled {
+		return kanban.RouterReadCapability{}, projectDialogCapabilityDenied(
+			"adapter %q capability is not verified with all read isolation requirements", adapter)
+	}
+	return capability, nil
+}
+
+func (r *projectDialogReadGrantSource) clockNow() time.Time {
+	if r != nil && r.now != nil {
+		return r.now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+func projectDialogGrantDenied(format string, args ...any) error {
+	return fmt.Errorf("%w: project dialog read grant denied: %s",
+		kanban.ErrRouterReadUnauthorized, fmt.Sprintf(format, args...))
+}
+
+func projectDialogCapabilityDenied(format string, args ...any) error {
+	return fmt.Errorf("%w: project dialog read capability blocked: %s",
+		kanban.ErrRouterReadCapabilityUnverified, fmt.Sprintf(format, args...))
+}
