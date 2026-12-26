@@ -1,11 +1,11 @@
 import { useI18n } from "../../i18n";
-import type { Plan } from "../../services/task/projectWorkspace";
+import type { ProjectPlan } from "../../shared/taskTypes";
 import { DisclosureSummary } from "../common/ChevronIcon";
 import { MarkdownViewer } from "../common/MarkdownViewer";
 
 type ProjectPlanRowProps = {
   root: string;
-  plan: Plan;
+  plan: ProjectPlan;
   counts?: { done: number; total: number };
 };
 

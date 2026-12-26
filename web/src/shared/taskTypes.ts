@@ -165,3 +165,5 @@ export type TaskOverviewItem = {
    */
   nodeId?: string;
 };
+
+export type ProjectPlan = { goal: string; stage: string; roadmap: string };

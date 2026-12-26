@@ -1,3 +1,4 @@
+import type { ProjectPlan } from "../../shared/taskTypes";
 import { isSelfNode } from "../../shared/selfNodeStore";
 import { protectedFetch } from "../net/api";
 import { appURL } from "../net/base";
@@ -13,7 +14,7 @@ export function requireProjectNode(node?: string): string {
 }
 
 export type Exchange = { id: string; seq: number; body: string; answer?: string; state: string; at?: string; answered_at?: string };
-export type Plan = { goal: string; stage: string; roadmap: string };
+export type Plan = ProjectPlan;
 export type Workspace = Plan & {
   root_id: string;
   project_id?: string;
