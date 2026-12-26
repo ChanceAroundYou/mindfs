@@ -31,7 +31,7 @@ func TestLCProjectClaudeCapability(t *testing.T) {
 	}
 	req := kanban.ProjectDialogReadGrantRequest{Adapter: "claude", ProjectID: "proj", ContextKey: kanban.ProjectMainContextKey, RootPath: t.TempDir()}
 	for _, tc := range []struct{ adapter, command, reason string }{
-		{"codex", cli, "unsupported adapter"}, {"claude", "", "command missing"}, {"claude", cli, "live session evidence"}, {"claude", cli + ".missing", "executable unavailable"},
+		{"other", cli, "unsupported adapter"}, {"claude", "", "command missing"}, {"claude", cli, "live session evidence"}, {"claude", cli + ".missing", "executable unavailable"},
 	} {
 		pool.UpdateConfig(agent.Config{Agents: []agent.Definition{{Name: "claude", Protocol: agent.ProtocolClaudeSDK, Command: tc.command}}})
 		req.Adapter = tc.adapter

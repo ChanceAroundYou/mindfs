@@ -17,7 +17,7 @@ type workspaceClaudeCapability struct {
 
 func (w workspaceClaudeCapability) resolve(ctx context.Context, req kanban.ProjectDialogReadGrantRequest) (kanban.RouterReadCapability, error) {
 	var empty kanban.RouterReadCapability
-	if req.Adapter != "claude" {
+	if req.Adapter != "claude" && req.Adapter != "codex" {
 		return empty, fmt.Errorf("unsupported adapter %q", req.Adapter)
 	}
 	if w.test {
@@ -26,8 +26,14 @@ func (w workspaceClaudeCapability) resolve(ctx context.Context, req kanban.Proje
 		}
 		return empty, fmt.Errorf("test router has no capability provider")
 	}
-	if err := api.CheckProjectClaudeAdapter(w.pool, req.Adapter); err != nil {
-		return empty, err
+	if req.Adapter == "claude" {
+		if err := api.CheckProjectClaudeAdapter(w.pool, req.Adapter); err != nil {
+			return empty, err
+		}
+	} else {
+		if err := api.CheckProjectCodexAdapter(w.pool, req.Adapter); err != nil {
+			return empty, err
+		}
 	}
 	if w.service == nil || w.service.RouterConfig().Agent != req.Adapter {
 		return empty, fmt.Errorf("workspace router agent missing or changed")
@@ -35,6 +41,9 @@ func (w workspaceClaudeCapability) resolve(ctx context.Context, req kanban.Proje
 	ws, ok := w.service.Roots.(*api.AppContext)
 	if !ok || ws.Agents != w.pool {
 		return empty, fmt.Errorf("workspace router pool binding unavailable")
+	}
+	if req.Adapter == "codex" {
+		return ws.ProjectCodexReadCapability(req)
 	}
 	return ws.ProjectClaudeReadCapability(req)
 }
