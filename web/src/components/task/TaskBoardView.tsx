@@ -9,6 +9,7 @@ export type { KanbanColumn } from "./taskBoardTypes";
 import { InlineTokenText } from "../common/InlineTokenText";
 import { FloatingScroll } from "../common/FloatingScroll";
 import { TaskCardRows } from "./TaskCardRows";
+import { projectCounts } from "./useProjectWorkspace";
 import { ProjectWorkspace } from "./ProjectWorkspace";
 import { TaskBoardToolbar } from "./TaskBoardToolbar";
 import { WorkspaceBoard } from "../workspace/WorkspaceBoard";
@@ -126,6 +127,9 @@ export function TaskBoardView({
   if (workspaceOpen) return workspacePanel;
   if (!currentRootId) return null;
 
+  const tasks = kanbanTasksLoading ? undefined : kanbanColumns.flatMap(column => column.tasks);
+  const counts = tasks && projectCounts(currentRootId, tasks);
+
   return (
     <div
       className="pr-board-container"
@@ -143,8 +147,9 @@ export function TaskBoardView({
       }}
     >
       <ProjectWorkspace root={currentRootId} node={projectNodeId || ""} mobile={isMobile}
-        name={getRootDisplayName(currentRootId)}>
+        name={getRootDisplayName(currentRootId)} counts={counts}>
       <TaskBoardToolbar
+        taskCount={tasks?.length}
         currentRootId={currentRootId}
         onRefresh={() => loadKanbanTasks(currentRootId)}
         onOpenWorkflowEditor={onOpenWorkflowEditor}
@@ -173,7 +178,7 @@ export function TaskBoardView({
               // 「视口的一半」—— 四块两行直接撑到 2 个屏。所以移动端按 50% 切两行、
               // 各扣掉半个 gap，总高恰好等于可用高度，永远不外溢。
               gridAutoRows: isMobile ? "calc(50% - 3px)" : undefined,
-              gap: "6px",
+              gap: isMobile ? "6px" : "10px",
 
               // 列要撑满行高（alignItems 默认的 stretch）。以前写的是 "start"，
               // 那是配合 36dvh 定高用的；行高交给网格后必须放开，
@@ -188,37 +193,16 @@ export function TaskBoardView({
               return (
               <section
                 key={column.index}
-              style={{
-                  // 列框（border/圆角/浅灰底）已移除（2026-10-07）：框占 2px 宽、
-                  // 列表 padding 又占 16px，卡片被挤窄。去掉后卡片宽约 6px，
-                  // 与工作台网格节奏一致。列的边界靠列头分隔线 + 网格 gap 表达。
-                  display: "flex",
-                  flexDirection: "column",
-                  minHeight: 0,
-                  // 高度由网格行（minmax(0,1fr)）给满，列内列表容器自己滚。
-                  // 移动端行高同样由网格给；折叠的列按内容收缩，不拉成空壳。
+                className="pr-lane"
+                data-column={column.index}
+                style={{
                   height: columnCollapsed ? "auto" : "100%",
                 }}
               >
               <button
                 type="button"
+                className="pr-lane-title"
                 aria-expanded={!columnCollapsed}
-                style={{
-                  border: 0,
-                  textAlign: "left",
-                  minHeight: "34px",
-                  background: "rgba(148, 163, 184, 0.08)",
-                  borderRadius: "6px",
-                  borderBottom: "1px solid var(--border-color)",
-                  padding: "7px 9px",
-                  marginBottom: "6px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                    gap: "8px",
-                    flexShrink: 0,
-                  cursor: "pointer",
-                }}
                 onClick={() => {
                   const key = String(column.index);
                   setCollapsedKanbanColumns((prev) => {
@@ -228,16 +212,12 @@ export function TaskBoardView({
                   });
                 }}
               >
-                <span style={{ minWidth: 0, display: "flex", alignItems: "center", gap: "6px" }}>
-                  <TaskGroupChevronIcon collapsed={columnCollapsed} />
-                  <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: "12px", fontWeight: 800, color: "var(--text-color)" }}>
-                    {column.name}
-                  </span>
-                </span>
-                <span style={{ fontSize: "11px", fontWeight: 800, color: "var(--text-secondary)" }}>{column.tasks.length}</span>
+                <span className="pr-lane-name">{column.name}</span>
+                <span className="pr-lane-count">{column.tasks.length}</span>
+                <TaskGroupChevronIcon collapsed={columnCollapsed} />
               </button>
                 {columnCollapsed ? null : (
-                <FloatingScroll style={{ padding: "0", display: "flex", flexDirection: "column", gap: "6px" }}>
+                <FloatingScroll style={{ padding: "2px", display: "flex", flexDirection: "column", gap: "8px" }}>
                   {column.tasks.length === 0 ? (
                     <div style={{ padding: "10px 4px", fontSize: "12px", color: "var(--text-secondary)", textAlign: "center" }}>{t("task.empty")}</div>
                       ) : taskSections.map((section) => {

@@ -13,10 +13,10 @@ import { hexToRgba } from "../../shared/hexToRgba";
 export function taskCardSurfaceStyle(selected = false): React.CSSProperties {
   return {
     position: "relative",
-    border: selected ? "1px solid rgba(14, 165, 233, 0.95)" : "1px solid rgba(96, 165, 250, 0.42)",
+    border: selected ? "1px solid var(--pr-accent, rgba(14, 165, 233, 0.95))" : "1px solid var(--task-card-border, rgba(96, 165, 250, 0.42))",
     borderRadius: "8px",
     background: "var(--menu-bg)",
-    boxShadow: selected ? "0 0 0 2px rgba(14, 165, 233, 0.16)" : "0 1px 2px rgba(15, 23, 42, 0.06)",
+    boxShadow: selected ? "0 0 0 2px color-mix(in srgb, var(--pr-accent, #0ea5e9) 16%, transparent)" : "0 1px 2px rgba(15, 23, 42, 0.06)",
     cursor: "pointer",
   };
 }

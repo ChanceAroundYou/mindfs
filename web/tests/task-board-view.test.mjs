@@ -395,19 +395,10 @@ assert.doesNotMatch(
 
 // —— 2026-10-07 卡片视觉件回归守卫 ——
 
-// 0) 列头保留灰底：列头是看板的「栏目标签」，灰底让它与卡片内容区分开。
-//    只钉「有灰底」本身；圆角/空隙由下一条断言覆盖，别在这里要求属性相邻。
-assert.match(
-  board,
-  /minHeight: "34px",\s*background: "rgba\(148, 163, 184, 0\.08\)"/,
-  "列头必须保留灰底（rgba(148,163,184,0.08)）",
-);
-// 列头灰底做圆角，下方与第一个任务卡留空隙（marginBottom）。
-assert.match(
-  board,
-  /borderRadius: "6px",\s*borderBottom: "1px solid var\(--border-color\)",\s*padding: "7px 9px",\s*marginBottom: "6px"/,
-  "列头灰底必须圆角，且与下方任务卡留 6px 空隙",
-);
+// 整列铺底，标题和卡片共享同一个圆角容器。
+const laneCSS = readFileSync(new URL("../src/components/task/projectWorkspace.css", import.meta.url), "utf8");
+assert.match(laneCSS, /\.pr-lane\s*\{[^}]*background: color-mix[^}]*border-radius: 12px/);
+assert.match(laneCSS, /\.pr-lane-title\s*\{[^}]*background: transparent/);
 
 // 1) 「待处理」列必须显示状态文字（用户实测：该列卡片只有名字 + worktree 标签，
 //    没有任何状态指示）。走 TaskCardRows 现有 showStatus 路径，与工作台卡同一渲染。
@@ -417,20 +408,11 @@ assert.match(
   "「待处理」与「已结束」列必须显示状态文字",
 );
 
-// 2) 列框已移除：border/圆角/浅灰底/overflow 四件必须成组消失。
-//    框占 2px 宽、列表 padding 又占 16px，卡片被挤窄；去掉后卡片宽约 6px。
-assert.doesNotMatch(
-  board,
-  /border: "1px solid var\(--border-color\)",\s*borderRadius: "8px",\s*background: "rgba\(148, 163, 184, 0\.06\)",\s*overflow: "hidden"/,
-  "列框（border+圆角+浅灰底+overflow）必须整组移除 —— 它把卡片挤窄 2px",
-);
-
-// 3) 列内列表必须用 FloatingScroll：原生滚动条占 6px 宽，浮动拇指不占。
-//    padding 归零 —— 卡片左右各让出 6px，与工作台卡片等宽。
+// 窄屏减少列内留白。浮动滚动条不占卡片宽度，给选中态投影留出 2px。
+assert.match(laneCSS, /@container \(max-width: 599px\)\s*\{\s*\.pr-lane\s*\{[^}]*padding-inline: 3px/);
 assert.match(
   board,
-  /<FloatingScroll style=\{\{ padding: "0", display: "flex", flexDirection: "column", gap: "6px" \}\}>/,
-  "列内列表必须用 FloatingScroll（浮动滚动条），padding 归零让卡片对齐工作台宽度",
+  /<FloatingScroll style=\{\{ padding: "2px", display: "flex", flexDirection: "column", gap: "8px" \}\}>/,
 );
 assert.match(
   readFileSync(new URL("../src/components/common/FloatingScroll.tsx", import.meta.url), "utf8"),

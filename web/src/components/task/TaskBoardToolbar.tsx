@@ -5,6 +5,7 @@ import { PlusSmallIcon, SyncIcon, WorkflowIcon } from "./taskIcons";
 
 type TaskBoardToolbarProps = {
   currentRootId: string;
+  taskCount?: number;
   onRefresh: () => void | Promise<void>;
   onOpenWorkflowEditor: () => void;
   openTaskCreateDialog: (targetRootId?: string) => void;
@@ -17,6 +18,7 @@ type TaskBoardToolbarProps = {
  */
 export function TaskBoardToolbar({
   currentRootId,
+  taskCount,
   onRefresh,
   onOpenWorkflowEditor,
   openTaskCreateDialog,
@@ -26,30 +28,19 @@ export function TaskBoardToolbar({
   const canCreate = Boolean(currentRootId);
 
   return (
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: "6px", padding: "0 0 8px", flexShrink: 0 }}>
+    <div className="pr-board-toolbar">
+      <strong>{t("pr.board")}</strong>
+      {taskCount != null && <span className="pr-task-count">{t("pr.taskCount", { count: taskCount })}</span>}
       <button
         type="button"
         title={t("task.create")}
         aria-label={t("task.create")}
         disabled={!canCreate}
         onClick={() => openTaskCreateDialog(currentRootId)}
-        style={{
-          width: "28px",
-          height: "28px",
-          borderRadius: "8px",
-          border: "none",
-          background: "transparent",
-          color: canCreate ? "var(--text-color)" : "var(--muted-text)",
-          display: "inline-flex",
-          alignItems: "center",
-          justifyContent: "center",
-          cursor: canCreate ? "pointer" : "not-allowed",
-          flexShrink: 0,
-          padding: 0,
-          opacity: canCreate ? 1 : 0.55,
-        }}
+        className="pr-create"
       >
         <PlusSmallIcon />
+        <span>{t("pr.newTask")}</span>
       </button>
       <button
         type="button"

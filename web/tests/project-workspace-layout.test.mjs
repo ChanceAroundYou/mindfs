@@ -21,7 +21,7 @@ test('project workspace controls live in the header and board columns follow the
 test('project conversation is directly writable and renders replies as Markdown', () => {
   const workspace = read('../src/components/task/ProjectWorkspace.tsx');
   const hook = read('../src/components/task/useProjectWorkspace.ts');
-  expect(workspace).toContain('MarkdownViewer');
+  expect(read('../src/components/task/ProjectPlanRow.tsx')).toContain('MarkdownViewer');
   expect(workspace).not.toContain('link_conflict');
   expect(workspace).not.toMatch(/revoked|revocable/);
   expect(workspace).not.toMatch(/view\?\.enabled\s*&&/);
@@ -88,5 +88,15 @@ test('project chat has no persistent pause control or authorization toolbar', ()
   const service = read('../src/services/task/projectWorkspace.ts');
   expect(menu).not.toContain('data-project-workspace-menu');
   expect(panel + service).not.toMatch(/pr-menu|pr-top|pr-state|revoke_read|issue_read|pr\.(pause|resume)/);
-  expect(panel).toContain('hasPlan || unverified || w.error');
+  expect(panel).toContain('<ProjectPlanRow');
+});
+
+test('board lanes extend behind the cards and the switch uses a neutral track', () => {
+  const board = read('../src/components/task/TaskBoardView.tsx');
+  const css = read('../src/components/task/projectWorkspace.css');
+  expect(board).toContain('className="pr-lane"');
+  expect(css).toMatch(/\.pr-lane\s*\{[^}]*background:/);
+  expect(css).toMatch(/\.pr-lane\s*\{[^}]*box-sizing: border-box/);
+  expect(css).toMatch(/\.pr-tabs \[role="group"\]\s*\{[^}]*background: var\(--node-badge-bg\)/);
+  expect(css).toMatch(/\.pr-tabs button\[aria-pressed="true"\]\s*\{[^}]*box-shadow: 0 1px/);
 });

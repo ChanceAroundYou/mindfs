@@ -4,7 +4,7 @@ import { ProjectWorkspaceHeader } from "../../layout/ProjectWorkspaceHeader";
 import { useI18n } from "../../i18n";
 import { SessionViewer } from "../session/SessionViewer";
 import { ActionBar } from "../action/ActionBar";
-import { MarkdownViewer } from "../common/MarkdownViewer";
+import { ProjectPlanRow } from "./ProjectPlanRow";
 import { useProjectWorkspace } from "./useProjectWorkspace";
 import "./projectWorkspace.css";
 
@@ -13,6 +13,7 @@ type WorkspaceProps = {
   node: string;
   name: string;
   mobile: boolean;
+  counts?: { done: number; total: number };
   children: ReactNode;
 };
 
@@ -21,7 +22,7 @@ export function ProjectWorkspace(props: WorkspaceProps) {
   return <NodeWorkspace key={JSON.stringify([props.node, props.root])} {...props} />;
 }
 
-function NodeWorkspace({ root, node, name, mobile, children }: WorkspaceProps) {
+function NodeWorkspace({ root, node, name, mobile, counts, children }: WorkspaceProps) {
   const { t } = useI18n();
   // Mount the editor on first open, then keep its selection and draft across view switches.
   const [selected, setSelected] = useState<"board" | "split" | "chat">();
@@ -54,7 +55,6 @@ function NodeWorkspace({ root, node, name, mobile, children }: WorkspaceProps) {
   }), [w.history]);
   const session = { key, name, agent, model: model.join(" "), _nodeId: node, exchanges, pending: w.pending };
   const canSend = Boolean(view) && !w.busy && w.error !== "load";
-  const hasPlan = Boolean(view && (view.goal?.trim() || view.stage?.trim() || view.roadmap?.trim()));
   const controls = (
     <div className="pr-tabs">
       <div role="group" aria-label={t("pr.display")}>
@@ -77,16 +77,9 @@ function NodeWorkspace({ root, node, name, mobile, children }: WorkspaceProps) {
       {header ? createPortal(controls, header) : header === undefined && controls}
       <div className="pr-panes">
         {selected && <aside hidden={!visible} className="pr-panel" style={{ flexBasis: showBoard ? w.width + "%" : "100%" }}>
-          {(hasPlan || unverified || w.error) && (
+          {(view || unverified || w.error) && (
             <div className="pr-head">
-              {hasPlan && view && (
-                <details className="pr-plan">
-                  <summary>{t("pr.plan")}</summary>
-                  {view.goal && <p>{view.goal}</p>}
-                  {view.stage && <p>{view.stage}</p>}
-                  {view.roadmap && <MarkdownViewer content={view.roadmap} root={root} />}
-                </details>
-              )}
+              {view && <ProjectPlanRow root={root} plan={view} counts={counts} />}
               {unverified && <p role="alert">{t("pr.msg.unverified")}</p>}
               {w.error && <p role="alert">
                 {t(w.error === "write" ? "pr.failed" : w.denied ? `pr.${w.denied}` : "pr.loadError")}

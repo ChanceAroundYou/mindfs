@@ -25198,6 +25198,7 @@ groups:
       - web/tests/task-project-pilot.test.ts
       - server/internal/kanban/project_workspace_plan_test.go
       - web/tests/project-workspace-layout.test.mjs
+      - web/tests/project-plan-row.test.ts
       - server/internal/agent/claude/project_isolation.go
       - server/internal/api/usecase/session_agent_open.go
       - server/internal/agent/types/session_tools.go
@@ -25219,6 +25220,7 @@ groups:
       - cli/cmd/agent_cli_project.go
       - server/internal/api/http_local_agent_project.go
       - web/src/components/task/ProjectWorkspace.tsx
+      - web/src/components/task/ProjectPlanRow.tsx
       - web/src/components/task/useProjectWorkspace.ts
       - web/src/components/task/projectWorkspace.css
       - web/src/services/task/projectWorkspace.ts
@@ -25804,6 +25806,7 @@ groups:
       - web/tests/task-board-view.test.mjs
       - server/internal/kanban/project_workspace_plan_test.go
       - web/tests/project-workspace-layout.test.mjs
+      - web/tests/project-plan-row.test.ts
       - server/internal/api/project_claude_real_test.go
       - server/internal/agent/claude/project_isolation_test.go
       # 任务模型独立热切，保留项目主对话和 Worker 的显式配置。
@@ -26094,6 +26097,10 @@ groups:
       - server/internal/kanban/project_cutover_execution_fixture_test.go
       - server/internal/kanban/project_cutover_execution_test.go
     anchors:
+      - 'web/src/components/task/ProjectWorkspace.tsx:<ProjectPlanRow root={root} plan={view} counts={counts}'
+      - 'web/src/components/task/ProjectPlanRow.tsx:role="progressbar"'
+      - 'web/src/components/task/TaskBoardView.tsx:className="pr-lane"'
+      - 'web/src/components/task/projectWorkspace.css:--task-card-border: color-mix'
       - 'web/src/components/file/DefaultListView.tsx:"--pr-accent": rootColor?.trim()'
       # 项目对话无手动暂停。显式发送或接管建卡时按当前权限签发新一代只读委托。
       - 'web/tests/project-workspace-layout.test.mjs:project chat has no persistent pause control'
