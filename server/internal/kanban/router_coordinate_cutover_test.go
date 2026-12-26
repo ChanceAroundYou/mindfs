@@ -357,3 +357,14 @@ func TestLCProjectCoordinateCutoverMissingReceipt(t *testing.T) {
 		t.Fatal("old model called after project handoff")
 	}
 }
+
+func TestCoordinateCutoverPrecedesLegacyOriginGate(t *testing.T) {
+	f := newCoordinateCutoverFixture(t, RouterModeCoordinate)
+	f.switchToProjectWithEvidence()
+	ev := f.addEvent(t, RouterEvent{Kind: RouterEventRunSettled, RunID: "no-receipt", TurnID: "no-origin"})
+	f.router.runCoordinateEventTurn("task-1", RouterTrigger{RootID: f.root.ID, Event: &ev})
+	got := f.eventByID(t, "task-1", ev.ID)
+	if got.Status != RouterEventPending || !strings.HasPrefix(got.LastError, routerCutoverHoldPrefix) {
+		t.Fatalf("event must wait for project receipt, got %+v", got)
+	}
+}
