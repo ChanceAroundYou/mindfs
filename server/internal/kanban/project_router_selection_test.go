@@ -1,6 +1,11 @@
 package kanban
 
-import "testing"
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+)
 
 func TestProjectRouterSelection(t *testing.T) {
 	ctx := t.Context()
@@ -113,4 +118,70 @@ func TestProjectEffortUpgrade(t *testing.T) {
 	if cfg.Agent != "codex" || cfg.Model != "astra" || cfg.Normalized().Effort != defaultRouterEffort {
 		t.Fatalf("lost old selection: %v", cfg)
 	}
+}
+
+func TestProjectDefaultModelEffortEventContinuation(t *testing.T) {
+	ctx := t.Context()
+	f := newLCTaskEventFixture(t, "default_effort_event")
+	binding := f.ensureBinding(t, f.ref)
+	requests := make(chan RouterAgentRequest, 2)
+	release := make(chan struct{})
+	f.agent.set(func(a *lcTaskEventAgent) {
+		a.run = func(_ context.Context, req RouterAgentRequest) {
+			requests <- req
+			if a.calls.Load() == 1 {
+				<-release
+			}
+		}
+	})
+	user := f.postUser(t, "first", "start")
+	cancel, done := lcStartServe(t, f.svc, f.rs, binding)
+	defer lcStopServe(t, cancel, done)
+	first := <-requests
+	if first.Agent != "claude" || first.Model != "" || first.Effort != "low" {
+		t.Fatalf("first request: %+v", first)
+	}
+	if err := f.svc.SelectProjectRouterEffort(ctx, binding, "claude", "", "high"); err != nil {
+		t.Fatal(err)
+	}
+	reloaded := NewService(f.svc.Roots)
+	reloaded.SetRouterConfig(f.svc.RouterConfig())
+	store, err := reloaded.taskStore(f.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if got := reloaded.ProjectRouterConfig(binding.Ref); got.Agent != "claude" || got.Model != "" || got.Effort != "high" {
+		t.Fatalf("reloaded selection: %+v", got)
+	}
+	if err := f.svc.SelectProjectRouter(ctx, binding, "codex", ""); err != ErrProjectContextTurnActive {
+		t.Fatalf("active switch: %v", err)
+	}
+	batch := lcTaskEventBatch(f.root, "event-next", TaskWakeEvent{TaskID: "task-a", RunID: "run-a", Reason: "success", Number: 7})
+	_, created, err := f.postEvent(t, ctx, binding, batch)
+	if err != nil || !created {
+		t.Fatalf("event: %v %v", created, err)
+	}
+	_, created, err = f.postEvent(t, ctx, binding, batch)
+	if err != nil || created {
+		t.Fatalf("duplicate: %v %v", created, err)
+	}
+	close(release)
+	var next RouterAgentRequest
+	select {
+	case next = <-requests:
+	case <-time.After(4 * time.Second):
+		t.Fatal("event not dispatched")
+	}
+	if next.Agent != "claude" || next.Model != "" || next.Effort != "high" || next.SessionKey != first.SessionKey {
+		t.Fatalf("next request: %+v", next)
+	}
+	if !strings.Contains(next.Prompt, "task-a") || !strings.Contains(next.Prompt, "run-a") {
+		t.Fatal("event task/run missing from continuation request")
+	}
+	waitForCondition(t, func() bool { return f.receipt(t, batch.RequestID).State == ProjectInboxProcessed })
+	if f.receipt(t, projectDialogInboxRequestID(user.ID)).State != ProjectInboxProcessed || f.agent.calls.Load() != 2 {
+		t.Fatal("unexpected dispatch count or receipt")
+	}
+	t.Logf("simulated requests: first=%s/%q/%s next=%s/%q/%s same_session=%t; event=task-a/run-a/success processed; calls=%d", first.Agent, first.Model, first.Effort, next.Agent, next.Model, next.Effort, first.SessionKey == next.SessionKey, f.agent.calls.Load())
 }
