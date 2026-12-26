@@ -16,6 +16,9 @@ func TestLCGrantStartReceipt(t *testing.T) {
 	svc.SetWorkflowNodeRunner(runner)
 	defer func() { close(runner.release); waitRuntimeIdle(t, svc, root.ID, task.ID) }()
 	in := MoveInput{RootID: root.ID, TaskID: task.ID}
+	if err := svc.CheckOneTimeTaskGrantSupported(ctx, root.ID, task.ID); err != nil {
+		t.Fatalf("existing workflow rejected: %v", err)
+	}
 	id, err := svc.RunNowWithReceipt(ctx, in)
 	if err != nil {
 		t.Fatal(err)
@@ -98,5 +101,26 @@ func TestRunNowWithReceiptWaitsForProjectAssignment(t *testing.T) {
 	}
 	if _, ok := agent.lastPrompt(); ok {
 		t.Fatal("retired task router ran")
+	}
+}
+
+func TestOneTimeTaskGrantUnsupportedRetainsDeferredMessage(t *testing.T) {
+	svc, root := newTestService(t, nil)
+	start := false
+	task, err := svc.CreateTask(t.Context(), CreateTaskInput{RootID: root.ID, Input: "project instruction", StartImmediately: &start})
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := onlyQueuedTaskMessage(t, svc, root.ID, task.Task.ID)
+	if err := svc.CheckOneTimeTaskGrantSupported(t.Context(), root.ID, task.Task.ID); !errors.Is(err, ErrProjectGrantUnsupported) {
+		t.Fatalf("unsupported grant error=%v", err)
+	}
+	retained := onlyQueuedTaskMessage(t, svc, root.ID, task.Task.ID)
+	if retained.ID != msg.ID {
+		t.Fatalf("deferred message changed: %+v", retained)
+	}
+	payload, err := decodeTaskMessagePayload(retained.PayloadJSON)
+	if err != nil || !payload.Deferred {
+		t.Fatalf("deferred=%t err=%v", payload.Deferred, err)
 	}
 }

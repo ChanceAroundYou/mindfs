@@ -81,6 +81,17 @@ func wireLifecycleTargetGate(handler *api.HTTPHandler, shared sharedServices, sv
 	if !handler.NodeRole.IsController() {
 		rechecker.primaryCheck = handler.RecheckPrimaryGrant
 	}
-	gate.SetRecheck(rechecker.Recheck)
+	gate.SetRecheck(lifecycleGrantLaunchRecheck(svc, rechecker.Recheck))
 	handler.LifecycleTargetGate = gate
+}
+
+// lifecycleGrantLaunchRecheck rejects retired Task Router starts while the
+// permit is still granted, after authority is revalidated and before launch.
+func lifecycleGrantLaunchRecheck(svc *kanban.Service, recheck func(context.Context, actionclass.GrantRecord) error) func(context.Context, actionclass.GrantRecord) error {
+	return func(ctx context.Context, rec actionclass.GrantRecord) error {
+		if err := recheck(ctx, rec); err != nil {
+			return err
+		}
+		return svc.CheckOneTimeTaskGrantSupported(ctx, rec.RootID, rec.TaskID)
+	}
 }

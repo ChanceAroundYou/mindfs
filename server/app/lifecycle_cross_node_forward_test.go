@@ -197,3 +197,15 @@ func TestLCCrossNodeForwardKeepsLocalTaskStartUsable(t *testing.T) {
 		t.Fatalf("local task start status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestLCCrossNodeRetiredTaskGrantExplainsProjectRecovery(t *testing.T) {
+	f := newLifecycleFixture(t, false)
+	response := f.start("act-retired-task")
+	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "project_grant_unsupported") || !strings.Contains(response.Body.String(), "project conversation") {
+		t.Fatalf("unsupported start status=%d body=%s", response.Code, response.Body.String())
+	}
+	rec, ok := f.findRecord("act-retired-task")
+	if !ok || rec.LaunchAttempted || rec.LaunchCount != 0 {
+		t.Fatalf("unsupported grant consumed: %+v", rec)
+	}
+}

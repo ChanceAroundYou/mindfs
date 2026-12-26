@@ -65,6 +65,8 @@ func writeLifecycleFailure(w http.ResponseWriter, status int, code, msg string) 
 func writeLifecycleGateError(w http.ResponseWriter, err error) {
 	status, code := http.StatusForbidden, "grant_recheck"
 	switch {
+	case errors.Is(err, kanban.ErrProjectGrantUnsupported):
+		status, code = http.StatusConflict, "project_grant_unsupported"
 	case errors.Is(err, actionclass.ErrGrantNotFound):
 		status, code = http.StatusConflict, "grant_not_found"
 	case errors.Is(err, actionclass.ErrGrantReplay):
