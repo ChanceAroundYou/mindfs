@@ -65,14 +65,25 @@ func (s *Service) ensureSubagentSession(ctx context.Context, in subagentSessionI
 	if existing, err := in.Manager.FindAgentBindingByAgentSession(ctx, in.Agent, receiverThreadID); err != nil {
 		return nil, err
 	} else if existing != nil {
-		return in.Manager.Get(ctx, existing.SessionKey, 0)
+		child, err := in.Manager.Get(ctx, existing.SessionKey, 0)
+		if err != nil || child == nil || child.ParentSessionKey != in.Parent.Key {
+			return nil, err
+		}
+		// 首条活动可能不带模型，等该子线程明确上报后再修正已有绑定。
+		if model := stringMeta(in.ToolCall.Meta, "model"); model != "" && child.Model != model && in.ToolCall.RawType == "subAgentActivity" {
+			if err := in.Manager.UpdateModel(ctx, child, model); err != nil {
+				return nil, err
+			}
+			child.Model = model
+		}
+		return child, nil
 	}
 	child, err := in.Manager.Create(ctx, session.CreateInput{
 		Type:             session.TypeChat,
 		ParentSessionKey: in.Parent.Key,
 		ParentToolCallID: in.ToolCall.CallID,
 		Agent:            in.Agent,
-		Model:            firstNonEmptyString(stringMeta(in.ToolCall.Meta, "model"), in.Model),
+		Model:            stringMeta(in.ToolCall.Meta, "model"),
 		PlanMode:         false,
 		Name:             subagentSessionName(in.ToolCall, receiverThreadID),
 	})
@@ -102,23 +113,31 @@ func (s *Service) startSubagentSubscription(in subagentSessionInput, child *sess
 		ctx, cancel := context.WithCancel(in.Pool.Context())
 		activeTurnID := registerActiveTurn(in.RootID, child.Key, cancel, "")
 		defer unregisterActiveTurn(in.RootID, child.Key, activeTurnID)
-		runtime, err := in.Pool.GetOrCreate(ctx, agenttypes.OpenSessionInput{
-			SessionKey:     agentPoolSessionKey(child.Key, in.Agent),
-			AgentName:      in.Agent,
-			Model:          firstNonEmptyString(stringMeta(in.ToolCall.Meta, "model"), in.Model),
-			Mode:           in.Mode,
-			Effort:         firstNonEmptyString(stringMeta(in.ToolCall.Meta, "reasoningEffort"), in.Effort),
-			FastService:    in.FastService,
-			PlanMode:       false,
-			RootPath:       in.RootAbs,
-			AgentSessionID: receiverThreadID,
-			AgentCtxSeq:    child.AgentCtxSeq[in.Agent],
-		})
-		if err != nil {
-			log.Printf("[subagent] subscription.open.error root=%s session=%s receiver=%s err=%v", in.RootID, child.Key, receiverThreadID, err)
-			return
+		defer cancel()
+		in.Model = child.Model
+		in.Effort = stringMeta(in.ToolCall.Meta, "reasoningEffort")
+		in.FastService = stringMeta(in.ToolCall.Meta, "fastService")
+		var runtime agenttypes.Session
+		useKey := child.Key
+		if parent, ok := in.ParentRuntime.(interface {
+			SubagentObserver(threadID, model, effort string) agenttypes.Session
+		}); ok {
+			// 子线程属于父会话的 app-server。另起进程无法订阅已加载的 v2 子代理。
+			useKey = in.Parent.Key
+			runtime = parent.SubagentObserver(receiverThreadID, in.Model, in.Effort)
+		} else {
+			var err error
+			runtime, err = in.Pool.GetOrCreate(ctx, agenttypes.OpenSessionInput{
+				SessionKey: agentPoolSessionKey(child.Key, in.Agent), AgentName: in.Agent,
+				Model: in.Model, Mode: in.Mode, Effort: in.Effort, FastService: in.FastService,
+				RootPath: in.RootAbs, AgentSessionID: receiverThreadID, AgentCtxSeq: child.AgentCtxSeq[in.Agent],
+			})
+			if err != nil {
+				log.Printf("[subagent] subscription.open.error root=%s session=%s receiver=%s err=%v", in.RootID, child.Key, receiverThreadID, err)
+				return
+			}
 		}
-		finishUse := in.Pool.BeginSessionUse(agentPoolSessionKey(child.Key, in.Agent))
+		finishUse := in.Pool.BeginSessionUse(agentPoolSessionKey(useKey, in.Agent))
 		defer finishUse()
 		setActiveTurnSession(in.RootID, child.Key, runtime)
 		subscriber, ok := runtime.(agenttypes.ThreadEventSubscriber)
@@ -196,6 +215,13 @@ func attachBackgroundSessionUpdates(ctx context.Context, in subagentSessionInput
 		// 只影响"写不写得进 DB"，不影响订阅本身什么时候断。
 		persistCtx := session.WithExchangeSource(context.Background(), session.ExchangeSourceLive)
 		flushThought()
+		// 订阅失败或只收到结束帧时仍要清灯，但不能落下一条没有内容的回复。
+		if in.ParentRuntime != nil && strings.TrimSpace(responseText) == "" && len(auxBuffer) == 0 {
+			return
+		}
+		if in.ClaudeRef != nil {
+			persistCtx = in.resolveChildModel(persistCtx, child)
+		}
 		var subTurnID string
 		subAgentSeq, err := in.Manager.AddExchangeForAgentAtWithIdentityFactory(
 			persistCtx, child, "agent", responseText, in.Agent, in.Mode, in.Effort, in.FastService, time.Time{},

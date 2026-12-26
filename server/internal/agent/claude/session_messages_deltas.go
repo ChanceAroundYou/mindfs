@@ -11,6 +11,17 @@ import (
 )
 
 func (s *session) handlePartialAssistantMessage(rawEvent json.RawMessage, meta subagentMeta) {
+	if meta.ParentToolUseID != "" {
+		var event struct {
+			Type    string `json:"type"`
+			Message struct {
+				Model string `json:"model"`
+			} `json:"message"`
+		}
+		if json.Unmarshal(rawEvent, &event) == nil && event.Type == "message_start" {
+			s.rememberSubagentModel(meta.ParentToolUseID, event.Message.Model)
+		}
+	}
 	if contextTokens := contextTokensFromPartialEvent(rawEvent); contextTokens > 0 {
 		s.mu.Lock()
 		s.context.TotalTokens = contextTokens
@@ -117,6 +128,14 @@ func (s *session) handleAssistantMessage(msg claudeagent.AssistantMessage, sawDe
 		case "thinking":
 			s.emitThoughtChunkWithMeta(block.Text, meta)
 		case "tool_use":
+			if strings.EqualFold(block.Name, "Agent") || strings.EqualFold(block.Name, "Task") {
+				var input struct {
+					Model string `json:"model"`
+				}
+				if json.Unmarshal(block.Input, &input) == nil {
+					s.rememberSubagentSelector(block.ID, input.Model)
+				}
+			}
 			// tool_use is the structured tool invocation request. Its completion
 			// arrives later as UserMessage + ToolUseResult.
 			s.logRawToolCallBlock(block)

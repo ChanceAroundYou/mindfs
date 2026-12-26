@@ -4,6 +4,7 @@ import { buildDetailSections, normalizeDisplayPath, isDiffLikeText, extractDiffP
 import { basename, shouldPreserveDisplayStatus, isRunningStatus, stringMeta, toolProgressText, extractExecuteCommand } from "./toolCallHelpers";
 import { renderToolIcon } from "./toolCallIcons";
 import { statusColors } from "./toolCallRender";
+import { collabToolNeedsRemoteDetails, collabToolOutput, isCollabToolMeta } from "./collabToolDetails";
 
 export type ToolCallCardProps = {
   kind?: string;
@@ -79,7 +80,7 @@ export function useToolCallCard({
   const labelKind = (effectiveKind || "").trim();
   const labelTitle = (effectiveTitle || "").trim();
   const normalizedKind = labelKind.toLowerCase();
-  const isCollabTool = effectiveMeta?.rawType === "collabToolCall" || effectiveMeta?.type === "collabAgentToolCall";
+  const isCollabTool = isCollabToolMeta(effectiveMeta);
   const collabToolName = typeof effectiveMeta?.tool === "string" ? effectiveMeta.tool.trim() : "";
   const isCollabWait = isCollabTool && collabToolName === "wait";
   const isExecute = normalizedKind === "execute";
@@ -106,9 +107,9 @@ export function useToolCallCard({
   const hasExecuteCommand = executeCommand.length > 0;
   const hasExecuteOutput = executeOutputText.trim().length > 0;
   const hasUserShellOutput = userShellText.trim().length > 0;
-  const hasCollabDetails = isCollabTool && !isCollabWait && Boolean(effectiveMeta?.prompt);
+  const hasCollabDetails = isCollabTool && !isCollabWait && (Boolean(effectiveMeta?.prompt) || collabToolOutput(effectiveMeta, effectiveContent).length > 0);
   const canLoadDetails = Boolean(rootId && sessionKey && _callId);
-  const needsRemoteDetails = canLoadDetails && (isUserShell ? !hasUserShellOutput : isExecute ? !hasExecuteOutput : !hasContent);
+  const needsRemoteDetails = canLoadDetails && (isUserShell ? !hasUserShellOutput : isExecute ? !hasExecuteOutput : isCollabTool ? collabToolNeedsRemoteDetails(effectiveMeta, effectiveContent) : !hasContent);
   const hasDetails =
     (isUserShell
       ? hasUserShellOutput || hasContent
@@ -251,6 +252,7 @@ export function useToolCallCard({
     detailLoadFailed,
     detailScrollRef,
     effectiveMeta,
+    effectiveContent,
     effectiveLocations,
     executeCommand,
     userShellText,

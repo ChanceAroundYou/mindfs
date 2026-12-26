@@ -12,20 +12,23 @@ import (
 type subagentSessionInput struct {
 	// Ctx 是子代理订阅的父上下文（取消它 = 掐断这个子代理的更新）。零值时按
 	// context.Background() 处理，保持调用方不传的旧行为。
-	Ctx         context.Context
-	RootID      string
-	Parent      *session.Session
-	Agent       string
-	Model       string
-	Mode        string
-	Effort      string
-	FastService string
-	RootAbs     string
-	Pool        *agent.Pool
-	Manager     *session.Manager
-	ToolCall    agenttypes.ToolCall
+	Ctx           context.Context
+	RootID        string
+	Parent        *session.Session
+	ParentRuntime agenttypes.Session
+	Agent         string
+	Model         string
+	Mode          string
+	Effort        string
+	FastService   string
+	RootAbs       string
+	Pool          *agent.Pool
+	Manager       *session.Manager
+	ToolCall      agenttypes.ToolCall
 	// OnCreated 只在「新建」子会话时触发一次，语义是「把它加进列表」。
-	OnCreated func(*session.Session)
+	OnCreated      func(*session.Session)
+	OnModelChanged func(*session.Session)
+	ClaudeRef      *claudeSubagentRef
 	// OnSubAgentAttached 在**每一条** attach 路径（新建 + 认领已有 binding）上触发，
 	// 返回不对 —— 是**交出**这条子会话本轮的身份（turn mindfs_id）。它必须由 attach()
 	// 统一发放：认领分支此前从不调 OnCreated，于是那条子会话没有任何代码持有它的

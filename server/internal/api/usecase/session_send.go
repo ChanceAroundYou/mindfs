@@ -212,6 +212,7 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 		RootAbs:                rootAbs,
 		Manager:                manager,
 		OnCreated:              in.OnSubSessionCreated,
+		OnModelChanged:         in.OnSubSessionCreated,
 		OnSubAgentAttached:     in.OnSubAgentAttached,
 		OnSubAgentTurnFinished: in.OnSubAgentTurnFinished,
 		OnUpdate:               in.OnSubSessionUpdate,
@@ -220,6 +221,7 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 	// 永远亮着的子代理灯（用户看到"卡死"）。
 	defer claudeSubagents.FinishAll()
 	attachSessionUpdates := func(runtime agenttypes.Session) {
+		claudeSubagents.in.ParentRuntime = runtime
 		// claude 的转录 id 只在第一条流消息之后才可见（打开时为空），所以打开后立刻落库
 		// 对它是 no-op；这里在回合进行中补写，id 一出现就写进绑定，避免「首轮中途重启 →
 		// 绑定永远为空 → 既 resume 不了也同步不回来」。true 之后不再查库。
@@ -236,6 +238,7 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 				}
 			}
 			update = normalizeAgentUpdatePaths(root, update)
+			update = claudeSubagents.in.withClaudeTaskModel(update)
 			if claudeSubagents.Handle(context.Background(), update) {
 				return
 			}
@@ -281,19 +284,22 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 						provisional.toolCall(toolCall)
 					}
 					s.ensureSubagentSessions(context.Background(), subagentSessionInput{
-						RootID:      in.RootID,
-						Parent:      current,
-						Agent:       in.Agent,
-						Model:       in.Model,
-						Mode:        in.Mode,
-						Effort:      in.Effort,
-						FastService: in.FastService,
-						RootAbs:     rootAbs,
-						Pool:        agentPool,
-						Manager:     manager,
-						ToolCall:    toolCall,
-						OnCreated:   in.OnSubSessionCreated,
-						OnUpdate:    in.OnSubSessionUpdate,
+						RootID:                 in.RootID,
+						Parent:                 current,
+						Agent:                  in.Agent,
+						Model:                  in.Model,
+						Mode:                   in.Mode,
+						Effort:                 in.Effort,
+						FastService:            in.FastService,
+						RootAbs:                rootAbs,
+						Pool:                   agentPool,
+						ParentRuntime:          runtime,
+						OnSubAgentAttached:     in.OnSubAgentAttached,
+						OnSubAgentTurnFinished: in.OnSubAgentTurnFinished,
+						Manager:                manager,
+						ToolCall:               toolCall,
+						OnCreated:              in.OnSubSessionCreated,
+						OnUpdate:               in.OnSubSessionUpdate,
 					})
 					if aux, ok := turnState.appendToolAux(toolCall); ok {
 						_ = manager.UpsertPendingExchangeAux(context.Background(), current.Key, session.ExchangeAux{ToolCall: aux.ToolCall})

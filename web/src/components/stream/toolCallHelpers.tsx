@@ -1,5 +1,8 @@
 import { MarkdownViewer } from "../common/MarkdownViewer";
 import { AnsiOutput, terminalFontFamily } from "./toolCallRender";
+import { useI18n } from "../../i18n";
+import { collabToolOutput, collabToolPrompt } from "./collabToolDetails";
+import type { ToolCallContentItem } from "../../shared/sessionTypes";
 
 export function basename(path: string): string {
   const normalized = (path || "").replace(/\\/g, "/");
@@ -104,11 +107,21 @@ export function ExecuteToolDetails({
   );
 }
 
-export function CollabToolDetails({ meta, rootId }: { meta?: Record<string, unknown>; rootId?: string | null }) {
-  const prompt = typeof meta?.prompt === "string" ? meta.prompt.trim() : "";
+export function CollabToolDetails({ meta, content, rootId }: { meta?: Record<string, unknown>; content?: ToolCallContentItem[]; rootId?: string | null }) {
+  const { t } = useI18n();
+  const prompt = collabToolPrompt(meta);
+  const output = collabToolOutput(meta, content);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginTop: "10px", minWidth: 0 }}>
       {prompt ? <MarkdownViewer content={prompt} root={rootId || undefined} /> : null}
+      {output.map((text, index) => (
+        <section key={`collab-output-${index}`} style={{ minWidth: 0 }}>
+          <div style={{ marginBottom: "4px", color: "var(--text-secondary)", fontSize: "11px", fontWeight: 600 }}>
+            {t("session.toolOutput")}
+          </div>
+          <MarkdownViewer content={text} root={rootId || undefined} />
+        </section>
+      ))}
     </div>
   );
 }

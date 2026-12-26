@@ -19,6 +19,13 @@ func (s *session) handleUserMessage(msg claudeagent.UserMessage) {
 	if !ok {
 		return
 	}
+	if update.Kind == types.ToolKindTask {
+		if result, ok := msg.ToolUseResult.(map[string]any); ok {
+			if model, ok := result["resolvedModel"].(string); ok {
+				s.rememberSubagentSelector(update.CallID, model)
+			}
+		}
+	}
 	s.emit(types.Event{
 		Type:      types.EventTypeToolUpdate,
 		SessionID: s.SessionID(),

@@ -64,8 +64,10 @@ type session struct {
 	windowObserver   ContextWindowObserver
 	// initModel / resultModel 供一次性派发的回执使用：init 是 CLI 承认的选择器，
 	// result 的 modelUsage 是唯一的兜底自报值（assistant.message.model 只能从转录读）。
-	initModel   string
-	resultModel string
+	initModel         string
+	resultModel       string
+	subagentModels    map[string]string
+	subagentSelectors map[string]string
 
 	sendMu          sync.Mutex
 	turnMu          sync.Mutex

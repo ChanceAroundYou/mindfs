@@ -19,11 +19,18 @@ func (s *Service) GetSession(ctx context.Context, in GetSessionInput) (*session.
 	if err != nil {
 		return nil, nil, err
 	}
+	var out *session.Session
+	var window *session.SessionWindowMeta
+
 	if in.BeforeSeq > 0 || in.Latest > 0 {
-		return manager.GetWindow(ctx, in.Key, in.BeforeSeq, in.Limit, in.Latest)
+		out, window, err = manager.GetWindow(ctx, in.Key, in.BeforeSeq, in.Limit, in.Latest)
+	} else {
+		out, err = manager.Get(ctx, in.Key, in.Seq)
 	}
-	out, err := manager.Get(ctx, in.Key, in.Seq)
-	return out, nil, err
+	if err == nil {
+		out = withClaudeChildModels(ctx, manager, out)
+	}
+	return out, window, err
 }
 
 type GetSessionExchangeAuxInput struct {

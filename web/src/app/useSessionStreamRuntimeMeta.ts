@@ -120,28 +120,32 @@ export function useSessionStreamRuntimeMeta({
           : null,
       ];
 
+      const agent = candidates.find((item) => item?.agent?.trim())?.agent?.trim() || "";
+      const compatible = candidates.filter((item) => !item?.agent || item.agent === agent);
+      const model = compatible.find((item) => item?.model?.trim())?.model?.trim() || "";
+      const sameModel = compatible.filter((item) => !model || item?.model === model);
       const pickText = (field: "agent" | "model" | "model_display_name" | "mode" | "effort") => {
-        for (const item of candidates) {
+        for (const item of field === "mode" ? compatible : sameModel) {
           const value = `${item?.[field] || ""}`.trim();
           if (value) return value;
         }
         return "";
       };
       const pickFastService = (): "" | "on" | "off" => {
-        for (const item of candidates) {
+        for (const item of sameModel) {
           const value = normalizeFastService(item?.fast_service);
           if (value) return value;
         }
         return "";
       };
-	      return {
-	        agent: pickText("agent"),
-	        model: pickText("model"),
-	        model_display_name: pickText("model_display_name"),
-	        mode: pickText("mode"),
-	        effort: pickText("effort"),
-	        fast_service: pickFastService(),
-	      };
+      return {
+        agent,
+        model,
+        model_display_name: pickText("model_display_name"),
+        mode: pickText("mode"),
+        effort: pickText("effort"),
+        fast_service: pickFastService(),
+      };
     },
     [rootSessionKey, sessionCacheRef, currentSessionRef, selectedSessionRef],
   );
@@ -179,11 +183,10 @@ export function useSessionStreamRuntimeMeta({
           ...(mindfsID ? { mindfs_id: mindfsID } : {}),
           agent: runtimeMeta.agent || last.agent,
           model: runtimeMeta.model || last.model,
-          model_display_name:
-            runtimeMeta.model_display_name || last.model_display_name,
+          model_display_name: runtimeMeta.model_display_name,
             mode: runtimeMeta.mode || last.mode,
-            effort: runtimeMeta.effort || last.effort,
-            fast_service: runtimeMeta.fast_service || last.fast_service,
+            effort: runtimeMeta.effort,
+            fast_service: runtimeMeta.fast_service,
             content: String(last.content || "") + String(content || ""),
           timestamp: now,
         };

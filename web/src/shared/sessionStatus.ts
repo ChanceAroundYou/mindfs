@@ -87,7 +87,8 @@ export function selectSessionStatus(
         agent = `${exchange.agent || ""}`.trim() || undefined;
       }
       if (
-        !modelSource &&
+        !modelSource && isAgentRole(exchange.role) &&
+        (!agent || !exchange.agent || exchange.agent === agent) &&
         (`${exchange.model || ""}`.trim() || `${exchange.model_display_name || ""}`.trim())
       ) {
         modelSource = exchange;
@@ -109,6 +110,10 @@ export function selectSessionStatus(
   }
 
   const resolvedAgent = agent || `${session?.agent || ""}`.trim() || undefined;
+  // 展示名、推理档位和服务档属于同一模型，不能跨模型逐字段拼接。
+  const sameModel = (!session?.agent || session.agent === resolvedAgent) &&
+    (!modelSource || (!!modelSource.model && modelSource.model === session?.model));
+  const modelFallback = sameModel ? session : undefined;
   const sessionContextWindow = validContextWindow(session?.context_window)
     ? {
         totalTokens: Math.max(0, Number(session!.context_window!.totalTokens || 0)),
@@ -123,11 +128,11 @@ export function selectSessionStatus(
     agent: resolvedAgent,
     model: {
       agent: resolvedAgent,
-      model: modelSource?.model || session?.model,
+      model: modelSource?.model || modelFallback?.model,
       modelDisplayName:
-        modelSource?.model_display_name || session?.model_display_name,
-      effort: modelSource?.effort || session?.effort,
-      fastService: modelSource?.fast_service || session?.fast_service,
+        modelSource?.model_display_name || modelFallback?.model_display_name,
+      effort: modelSource?.effort || modelFallback?.effort,
+      fastService: modelSource?.fast_service || modelFallback?.fast_service,
     },
     contextWindow: contextWindow || sessionContextWindow,
     tokenUsage,

@@ -62,6 +62,7 @@ func (r *claudeSubagentRouter) Handle(ctx context.Context, update agenttypes.Eve
 		// 父进程可能还在吐这个子代理的残余输出，放行会让它串进父会话正文。
 		return true
 	}
+	child.noteClaudeRef(ref)
 	child.runtime.emit(update)
 	if update.Type == agenttypes.EventTypeMessageDone {
 		child.close()
@@ -119,6 +120,7 @@ func (r *claudeSubagentRouter) handleSubagentTerminalSummary(ctx context.Context
 	if child == nil {
 		return false
 	}
+	child.noteClaudeRef(ref)
 	if strings.TrimSpace(summary) != "" {
 		child.runtime.emit(agenttypes.Event{
 			Type:      agenttypes.EventTypeMessageChunk,
@@ -185,7 +187,7 @@ func (r *claudeSubagentRouter) ensure(ctx context.Context, ref claudeSubagentRef
 		ParentSessionKey: r.in.Parent.Key,
 		ParentToolCallID: parentToolCallID,
 		Agent:            r.in.Agent,
-		Model:            firstNonEmptyString(sourceModel(source), r.in.Model),
+		Model:            firstNonEmptyString(r.in.childSelector(ref), sourceModel(source)),
 		PlanMode:         false,
 		Name:             claudeSubagentSessionName(ref, source),
 	})
@@ -242,6 +244,9 @@ func (r *claudeSubagentRouter) find(ref claudeSubagentRef) *claudeSyntheticSubag
 func (r *claudeSubagentRouter) attach(child *session.Session, ref claudeSubagentRef) *claudeSyntheticSubagent {
 	runtime := &syntheticAgentSession{id: firstNonEmptyString(ref.ParentToolUseID, ref.TaskID, child.Key)}
 	in := r.in
+	// 子代理的模型和服务档由它自己的调用决定。父会话的选择只适用于父回合。
+	in.Effort, in.FastService = "", ""
+	in.ClaudeRef = &ref
 	parentCtx := in.Ctx
 	if parentCtx == nil {
 		parentCtx = context.Background()

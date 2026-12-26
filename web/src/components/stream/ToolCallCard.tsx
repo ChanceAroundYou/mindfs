@@ -6,6 +6,7 @@ import { AnsiOutput } from "./toolCallRender";
 import { normalizeDisplayPath } from "./toolCallSections";
 import { ExecuteToolDetails, CollabToolDetails } from "./toolCallHelpers";
 import { useToolCallCard, type ToolCallCardProps } from "./useToolCallCard";
+import { collabToolConfig, isSubagentTaskMeta } from "./collabToolDetails";
 
 export const ToolCallCard = memo(function ToolCallCard(props: ToolCallCardProps) {
   const { t } = useI18n();
@@ -17,6 +18,7 @@ export const ToolCallCard = memo(function ToolCallCard(props: ToolCallCardProps)
     detailLoadFailed,
     detailScrollRef,
     effectiveMeta,
+    effectiveContent,
     effectiveLocations,
     executeCommand,
     userShellText,
@@ -44,6 +46,7 @@ export const ToolCallCard = memo(function ToolCallCard(props: ToolCallCardProps)
   } = useToolCallCard(props);
 
   const { rootId, rootPath } = props;
+  const { model: collabModel, effort: collabEffort } = collabToolConfig(effectiveMeta);
 
   return (
     <>
@@ -83,6 +86,12 @@ export const ToolCallCard = memo(function ToolCallCard(props: ToolCallCardProps)
           {label ? (
             <span style={{ fontWeight: 500, color: "var(--text-primary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%", minWidth: 0 }}>
               {label}
+            </span>
+          ) : null}
+          {(isCollabTool || isSubagentTaskMeta(effectiveMeta)) && (collabModel || collabEffort) ? (
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "5px", minWidth: 0, color: "var(--text-secondary)", fontSize: "10px", lineHeight: 1.2, flexShrink: 0 }}>
+              {collabModel ? <span style={{ maxWidth: "min(28vw, 180px)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={`${t("session.subagentModel")}: ${collabModel}`}>{collabModel}</span> : null}
+              {collabEffort ? <span style={{ padding: "1px 5px", borderRadius: "999px", background: "var(--hover-bg)", whiteSpace: "nowrap" }}>{t("session.subagentEffort", { effort: collabEffort })}</span> : null}
             </span>
           ) : null}
           {isFileChange && displayFileNames.length > 0 ? (
@@ -160,7 +169,7 @@ export const ToolCallCard = memo(function ToolCallCard(props: ToolCallCardProps)
           ) : detailLoadFailed && !hasContent && !hasLocations && !hasResult && !hasCollabDetails ? (
             <div style={{ marginTop: "10px", fontSize: "12px", color: "var(--text-secondary)" }}>{t("common.loadingFailed")}</div>
           ) : isCollabTool ? (
-            <CollabToolDetails meta={effectiveMeta} rootId={rootId} />
+            <CollabToolDetails meta={effectiveMeta} content={effectiveContent} rootId={rootId} />
           ) : hasStructuredDetails ? (
             <div style={{ display: "flex", flexDirection: "column", gap: "14px", marginTop: "10px" }}>
               {detailSections.map((section, index) => (
