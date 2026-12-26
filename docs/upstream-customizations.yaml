@@ -24522,6 +24522,8 @@ groups:
       - 'scripts/deploy-wsl.sh:"--rollback"'
       - 'scripts/deploy-fn.sh:"--rollback"'
       - 'scripts/deploy-win.sh:LOCALAPPDATA'
+      - 'scripts/deploy-win.sh:win_restore_tray() {'
+      - 'web/tests/win-package-updater.test.mjs:test("both Windows deployment paths restore the interactive shell separately from the service", () => {'
       - 'scripts/deploy-win.sh:win_wait_pid() {'
       - 'scripts/win/mindfs-updater.ps1:LOCALAPPDATA'
       - 'web/tests/node-deploy-safety.test.mjs:test("shared node lib provides backup, rollback, byte verify and health", () => {'

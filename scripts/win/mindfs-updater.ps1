@@ -149,7 +149,7 @@ function Stop-ServiceTask([string]$ExePath) {
 }
 
 function Test-Health([string]$ExpectedPrefix) {
-    $procs = @(Get-Process -Name mindfs -ErrorAction SilentlyContinue)
+    $procs = @(Get-Process -Name mindfs -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq 0 })
     if ($procs.Count -eq 0) { return $false }
     $ports = @()
     foreach ($p in $procs) {
@@ -185,7 +185,17 @@ function Start-ServiceTask([string]$ExpectedPrefix) {
     $ErrorActionPreference = $prev
 
     for ($i = 0; $i -lt 10; $i++) {
-        if (Test-Health $ExpectedPrefix) { return $true }
+        if (Test-Health $ExpectedPrefix) {
+            # Restore the interactive shell after update and rollback. A logged-out
+            # user must not cause a healthy service to roll back.
+            try {
+                if (Get-Process explorer -ErrorAction SilentlyContinue) {
+                    & schtasks.exe /run /tn mindfs-tray 2>$null | Out-Null
+                    if ($LASTEXITCODE -ne 0) { Write-Log "tray start unconfirmed" }
+                }
+            } catch { Write-Log "tray start unconfirmed: $_" }
+            return $true
+        }
         Start-Sleep -Seconds 2
     }
     return $false

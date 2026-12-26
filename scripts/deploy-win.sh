@@ -6,7 +6,7 @@
 #   NODE 取 pc | hasee（缺省 pc）；也可用 MINDFS_WIN_NODE 指定。
 #
 # 这支脚本只换二进制 / web 静态资源 / 辅助脚本并重启计划任务 `\mindfs`，
-# **不装机、不注册任务、不改 config** —— 首次装机走 scripts/windows-installer/。
+# **不装机、不改服务任务和 config，缺失或不匹配的登录托盘任务会补注册** —— 首次装机走 scripts/windows-installer/。
 # 所以它必须能对着任意一台已装好的 Windows 节点跑，而节点之间真正不同的只有
 # ssh 别名和安装目录；安装目录**从节点自己读**（HKCU\Software\MindFS 的 InstallDir，
 # 读不到才回落到 %LOCALAPPDATA%\Programs\mindfs）。
@@ -80,14 +80,25 @@ fact() { sed -nE "s/^$2=//p" <<<"$1" | tail -1; }
 # 「发出了运行请求」不等于「进程在跑」：计划任务 \mindfs 的 MultipleInstancesPolicy
 # 是 IgnoreNew，上一个实例还没退出时 `schtasks /run` 被静默吞掉、退出码仍是 0。
 # 所以两条通道都必须回头实读进程与端口，不能信触发结果。
+# 用安装目录锁定本次更新的实例，路径作为数据传给 PowerShell。
+win_instance_ps() {
+  local encoded
+  encoded="$(printf '%s' "$EXE" | base64 -w0)"
+  ps_run "\$exe = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('$encoded'))
+$1"
+}
+
 win_wait_pid() {
   local pid="" _
   for _ in 1 2 3 4 5; do
     sleep 4
-    pid="$(ps_run "$(cat <<'PS'
+    pid="$(win_instance_ps "$(cat <<'PS'
 $ErrorActionPreference = 'SilentlyContinue'
 $ProgressPreference = 'SilentlyContinue'
-Get-Process mindfs -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id
+$listeners = @(Get-NetTCPConnection -State Listen | Select-Object -ExpandProperty OwningProcess)
+Get-Process mindfs -ErrorAction SilentlyContinue |
+  Where-Object { $_.SessionId -eq 0 -and $_.Path -eq $exe -and $listeners -contains $_.Id } |
+  Select-Object -First 1 -ExpandProperty Id
 PS
 )" 2>/dev/null | tr -d '\r\n ' || true)"
     [[ -n "$pid" ]] && break
@@ -98,10 +109,10 @@ PS
 # 监听端口从进程实读：pc 的任务还带 --addr 0.0.0.0:7332，hasee 用 config 的 7331。
 # 写死一个必然探错另一台，打出假的 unreachable —— 2026-12-07 之前就是这么来的。
 win_listening_ports() {
-  ps_run "$(cat <<'PS'
+  win_instance_ps "$(cat <<'PS'
 $ErrorActionPreference = 'SilentlyContinue'
 $ProgressPreference = 'SilentlyContinue'
-foreach ($p in @(Get-Process mindfs -ErrorAction SilentlyContinue)) {
+foreach ($p in @(Get-Process mindfs -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq 0 -and $_.Path -eq $exe })) {
   Get-NetTCPConnection -State Listen -OwningProcess $p.Id |
     Select-Object -ExpandProperty LocalPort | Sort-Object -Unique
 }
@@ -151,6 +162,44 @@ PS
     warn "首页 $PREFIX/ 返回 ${page:-取不到}：静态资源未生效或前缀不对，浏览器会白屏"
   fi
   return 0
+}
+
+# 两条部署路径都会结束桌面壳。服务正常不代表登录会话有可用的前端。
+win_restore_tray() {
+  local result
+  result="$(win_instance_ps "$(cat <<'PS'
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+if (!(Get-Process mindfs | Where-Object { $_.SessionId -eq 0 -and $_.Path -eq $exe })) { exit 1 }
+$task = Get-ScheduledTask -TaskName mindfs-tray -ErrorAction SilentlyContinue
+if (!$task -or $task.Actions.Execute -ne $exe -or $task.Actions.Arguments -ne '--desktop-tray' -or $task.Principal.LogonType -ne 'Interactive') {
+  $p = Start-Process -Wait -PassThru -FilePath $exe -ArgumentList '--register-tray'
+  if ($p.ExitCode -ne 0) { exit 1 }
+}
+$desktops = @(Get-Process explorer -ErrorAction SilentlyContinue | Select-Object -ExpandProperty SessionId)
+if (!$desktops.Count) { 'NO_DESKTOP'; exit 0 }
+for ($i = 0; $i -lt 10; $i++) {
+  $shells = @(Get-Process mindfs -ErrorAction SilentlyContinue |
+    Where-Object { $_.SessionId -gt 0 -and $desktops -contains $_.SessionId -and $_.Path -eq $exe })
+  if ($shells.Count) {
+    $parents = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Select-Object -ExpandProperty ParentProcessId)
+    foreach ($shell in $shells) {
+      if ($parents -contains $shell.Id) { "SHELL=$($shell.Id) SESSION=$($shell.SessionId)"; exit 0 }
+    }
+  } elseif ($i -eq 0) {
+    & schtasks.exe /run /tn mindfs-tray | Out-Null
+    if ($LASTEXITCODE -ne 0) { exit 1 }
+  }
+  Start-Sleep -Seconds 1
+}
+exit 1
+PS
+)" 2>/dev/null)" || { warn "$NODE 登录托盘及 WebView2 未确认，请检查 mindfs-tray 任务"; return 0; }
+  case "$result" in
+    SHELL=*) ok "$NODE 登录桌面壳和 WebView2 已运行：$result" ;;
+    NO_DESKTOP) warn "$NODE 无桌面会话，托盘等待下次登录" ;;
+    *) warn "$NODE 托盘状态未确认" ;;
+  esac
 }
 
 step "解析 $NODE 的安装位置（ssh $WIN_HOST）"
@@ -343,6 +392,7 @@ PS
   fi
   ok "$NODE 已启动：PID ${pkg_pid}（Session 0，由计划任务启动）"
   win_probe_health
+  win_restore_tray
 
   echo "$NODE 部署完成 $VERSION（包通道）"
   exit 0
@@ -516,20 +566,8 @@ if [[ -z "$pid" ]]; then
 fi
 ok "$NODE 已启动：PID ${pid}（Session 0，由计划任务启动）"
 
-# 登录托盘任务：服务在 Session 0 没有 shell，托盘只能由登录会话里的壳来挂。
-# 旧装机没有这条任务，这里幂等补注册；随后如果用户已登录，把壳拉起来让托盘立刻出现。
-ps_run "$(cat <<PS
-\$ErrorActionPreference = 'SilentlyContinue'
-\$ProgressPreference = 'SilentlyContinue'
-\$p = Start-Process -Wait -PassThru -FilePath '$EXE' -ArgumentList '--register-tray'
-exit \$p.ExitCode
-PS
-)" >/dev/null 2>&1 || warn "$NODE 托盘任务注册失败（不影响服务；手动：$EXE --register-tray）"
-ssh "${SSH_OPTS[@]}" "$WIN_HOST" 'schtasks /run /tn mindfs-tray' >/dev/null 2>&1 \
-  && ok "$NODE 托盘壳已拉起（登录会话）" \
-  || warn "$NODE 当前没有交互登录会话，托盘会在下次登录时出现"
-
 win_probe_health
+win_restore_tray
 
 # 旧安装的计划任务 XML 自带 `--addr`，flag 优先于 config，只换 exe 不会改注册。
 # 这里必须明说，不能让部署日志看起来像端口已经迁完。

@@ -141,3 +141,19 @@ test("deploy-win.sh confirms the service is running, not just the exit code", ()
   assert.ok(pkg.includes("win_probe_health"), "package channel must confirm health");
   assert.ok(pkg.includes("未确认在跑"), "unconfirmed start must be reported as unconfirmed");
 });
+
+test("both Windows deployment paths restore the interactive shell separately from the service", () => {
+  const sh = read("scripts/deploy-win.sh");
+  const split = sh.indexOf("# ── 旧内联替换通道");
+  for (const channel of [sh.slice(sh.indexOf('pkg_pid="$(win_wait_pid)"'), split), sh.slice(split)]) {
+    assert.match(channel, /win_probe_health\s+win_restore_tray/);
+  }
+  const poll = sh.slice(sh.indexOf("win_wait_pid()"), sh.indexOf("win_listening_ports()"));
+  assert.match(poll, /SessionId -eq 0/);
+  assert.match(poll, /OwningProcess/);
+  const tray = sh.slice(sh.indexOf("win_restore_tray()"), sh.indexOf('step "解析'));
+  for (const check of ["--register-tray", "/tn mindfs-tray", "SessionId -gt 0", "msedgewebview2.exe", "ParentProcessId", "未确认"]) {
+    assert.ok(tray.includes(check), check);
+  }
+  assert.ok(read("scripts/win/mindfs-updater.ps1").includes("/tn mindfs-tray"), "rollback must also restore tray");
+});
