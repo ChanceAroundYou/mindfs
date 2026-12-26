@@ -1,7 +1,6 @@
 package app
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -61,15 +60,10 @@ func TestLocalSessionSendGrant(t *testing.T) {
 		Actor:  actionclass.ManagedActor{Role: actionclass.RoleChat, Resolved: true, Source: actionclass.SourceSessionChannel, NodeID: "worker1", RootID: "source", UserID: "acct", SessionKey: a},
 		Target: actionclass.Target{NodeID: "worker1", RootID: "receiver", SessionKey: b, State: actionclass.TargetActive}, Action: actionclass.ActionSessionSend,
 	}
-	if d := makeHandler().LocalAgentAuthority.Authorize(ctx, req); d.Code != actionclass.CodeMandateMissing {
-		t.Fatalf("before registration: %+v", d)
-	}
-	link := SessionLink{UserID: "acct", FromRoot: "source", FromSession: a, ToRoot: "receiver", ToSession: b}
-	shared.sessionLinks = []SessionLink{link}
 	h := makeHandler()
 	d := h.LocalAgentAuthority.Authorize(ctx, req)
 	if !d.Allowed || len(d.Scopes) != 1 || d.Scopes[0] != "session.send:"+b {
-		t.Fatalf("exact grant on worker: %+v", d)
+		t.Fatalf("default send on worker: %+v", d)
 	}
 	if err := h.TargetExecutionRecheck(ctx, req); err != nil {
 		t.Fatal(err)
@@ -84,13 +78,14 @@ func TestLocalSessionSendGrant(t *testing.T) {
 	reverse := req
 	reverse.Actor.RootID, reverse.Actor.SessionKey = "receiver", b
 	reverse.Target.RootID, reverse.Target.SessionKey = "source", a
-	deny(reverse)
+	if d := h.LocalAgentAuthority.Authorize(ctx, reverse); !d.Allowed {
+		t.Fatal("reverse delivery needs no link", d)
+	}
 	for _, change := range []func(*actionclass.Request){
 		func(q *actionclass.Request) { q.Actor.Role = actionclass.RoleWorker; q.Actor.TaskID = "task" },
 		func(q *actionclass.Request) { q.Actor.UserID = "other" },
 		func(q *actionclass.Request) { q.Actor.SessionKey = "other" },
 		func(q *actionclass.Request) { q.Actor.Source = actionclass.SourceManagedToken },
-		func(q *actionclass.Request) { q.Target.NodeID = "other" },
 		func(q *actionclass.Request) { q.Target.SessionKey = "other" },
 		func(q *actionclass.Request) { q.Target.TaskID = "task" },
 		func(q *actionclass.Request) { q.Action = actionclass.ActionSessionCompact },
@@ -102,13 +97,8 @@ func TestLocalSessionSendGrant(t *testing.T) {
 	peer := chat("source")
 	same := req
 	same.Target.RootID, same.Target.SessionKey = "source", peer
-	deny(same)
-	local := link
-	local.ToRoot, local.ToSession = "source", peer
-	shared.sessionLinks = []SessionLink{local}
-	h = makeHandler()
 	if d := h.LocalAgentAuthority.Authorize(ctx, same); !d.Allowed {
-		t.Errorf("explicit same-root chat link denied: %+v", d)
+		t.Errorf("default same-root send denied: %+v", d)
 	}
 	sourceMgr, err := appCtx.GetSessionManager("source")
 	if err != nil {
@@ -120,67 +110,48 @@ func TestLocalSessionSendGrant(t *testing.T) {
 	if err = h.TargetExecutionRecheck(ctx, same); err == nil {
 		t.Error("same-root destination archived during delivery passed recheck")
 	}
-	{
-		var remote SessionLink
-		raw, err := json.Marshal(map[string]string{
-			"user_id": "acct", "from_node_id": "node-id", "to_node_id": "peer-id",
-			"from_root": "source", "from_session": a, "to_root": "receiver", "to_session": b,
-			"expires_at": time.Now().Add(time.Hour).Format(time.RFC3339),
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := json.Unmarshal(raw, &remote); err != nil {
-			t.Fatal(err)
-		}
-		shared.sessionLinks = []SessionLink{remote}
-		h = makeHandler()
-		q := req
-		q.Target.NodeID = "peer-id"
-		if d := h.LocalAgentAuthority.Authorize(ctx, q); !d.Allowed || len(d.Scopes) != 1 || d.Scopes[0] != "session.send:"+b {
-			t.Errorf("explicit cross-node chat link denied: %+v", d)
-		}
-		if err := h.TargetExecutionRecheck(ctx, q); err != nil {
-			t.Errorf("cross-node recheck: %v", err)
-		}
-		deny(req)
-		wrong := q
-		wrong.Target.NodeID = "other"
-		deny(wrong)
-		wrong = q
-		wrong.Actor.Role = actionclass.RoleWorker
-		wrong.Actor.TaskID = "t"
-		deny(wrong)
-		wrong = q
-		wrong.Target.SessionKey = "unlisted"
-		deny(wrong)
-		wrong = q
-		wrong.Actor.Source = actionclass.SourceManagedToken
-		deny(wrong)
-		wrong = q
-		wrong.Action = actionclass.ActionSessionCompact
-		deny(wrong)
-		receiver := sessionLinkPolicy{links: shared.sessionLinks, app: appCtx, nodeName: "peer", nodeID: "host", instanceID: "peer-id", projects: projects}
-		if !receiver.accept(ctx, "node-id", "source", a, "receiver", b, api.SessionLinkBinding{}) || receiver.accept(ctx, "other", "source", a, "receiver", b, api.SessionLinkBinding{}) || receiver.accept(ctx, "node-id", "source", a, "receiver", peer, api.SessionLinkBinding{}) {
-			t.Fatal("incorrect recipient grant")
-		}
-		remote.ExpiresAt = time.Time{}
-		shared.sessionLinks = []SessionLink{remote}
-		h = makeHandler()
-		deny(q)
+	q := req
+	q.Target.NodeID = "peer-id"
+	if d := h.LocalAgentAuthority.Authorize(ctx, q); !d.Allowed {
+		t.Fatalf("cross-node send: %+v", d)
 	}
-	shared.sessionLinks = []SessionLink{link, {UserID: "acct", FromRoot: "receiver", FromSession: b, ToRoot: "source", ToSession: a}}
-	h = makeHandler()
-	if d := h.LocalAgentAuthority.Authorize(ctx, reverse); !d.Allowed {
-		t.Fatalf("explicit reverse: %+v", d)
+	binding, ok := h.OutgoingSessionLink(ctx, q)
+	receiver := sessionLinkPolicy{app: appCtx, nodeName: "peer", nodeID: "host", instanceID: "peer-id", projects: projects}
+	if !ok || !receiver.accept(ctx, "node-id", "source", a, "receiver", b, binding) ||
+		receiver.accept(ctx, "node-id", "source", a, "receiver", peer, binding) ||
+		receiver.accept(ctx, "peer-id", "source", a, "receiver", b, binding) {
+		t.Fatal("remote recipient validation failed")
 	}
-	expired := link
-	expired.ExpiresAt = time.Now().Add(-time.Minute)
-	shared.sessionLinks = []SessionLink{expired}
+	reply := reverse
+	reply.Actor.NodeID, reply.Target.NodeID = "peer", "node-id"
+	back, ok := receiver.outgoing(ctx, reply)
+	if !ok || !h.AcceptSessionLink(ctx, "peer-id", "receiver", b, "source", a, back) {
+		t.Fatal("remote reply blocked without a reverse grant")
+	}
+	if h.AcceptSessionLink(ctx, "peer-id", "receiver", b, "source", a, api.SessionLinkBinding{}) {
+		t.Fatal("missing account on remote delivery")
+	}
+	closed := chat("source")
+	if _, err := sourceMgr.Close(ctx, closed); err != nil {
+		t.Fatal(err)
+	}
+	same.Target.SessionKey = closed
+	deny(same)
+	if h.AcceptSessionLink(ctx, "peer-id", "receiver", b, "source", closed, back) {
+		t.Fatal("closed chat accepted remote delivery")
+	}
+	other := &api.AppContext{Dirs: dirs}
+	other.SetRuntimeContext(usecase.RuntimeContextConfig{NodeName: "peer"}, "other")
+	receiver.app = other
+	if receiver.accept(ctx, "node-id", "source", a, "receiver", b, binding) {
+		t.Fatal("remote delivery crossed accounts")
+	}
+	receiver.app = appCtx
+	shared.sessionLinks = []SessionLink{{UserID: "acct", FromRoot: "source", FromSession: a, ToRoot: "receiver", ToSession: b, ExpiresAt: time.Now().Add(-time.Hour)}}
 	h = makeHandler()
-	deny(req)
-	shared.sessionLinks = []SessionLink{link}
-	h = makeHandler()
+	if d := h.LocalAgentAuthority.Authorize(ctx, req); !d.Allowed {
+		t.Fatal("expired legacy config blocked send", d)
+	}
 	mgr, err := appCtx.GetSessionManager("receiver")
 	if err != nil {
 		t.Fatal(err)
@@ -189,6 +160,9 @@ func TestLocalSessionSendGrant(t *testing.T) {
 		t.Fatal(err)
 	}
 	deny(req)
+	if receiver.accept(ctx, "node-id", "source", a, "receiver", b, binding) {
+		t.Fatal("remote delivery to archived chat")
+	}
 	if err = h.TargetExecutionRecheck(ctx, req); err == nil {
 		t.Fatal("archived receiver passed recheck")
 	}
@@ -200,7 +174,7 @@ func TestLocalSessionSendGrant(t *testing.T) {
 	}
 	deny(req)
 	if err = h.TargetExecutionRecheck(ctx, req); err == nil {
-		t.Fatal("mapped receiver passed recheck")
+		t.Fatal("mismatched root instance passed recheck")
 	}
 	if _, err = projects.Unbind("node-id", "receiver"); err != nil {
 		t.Fatal(err)

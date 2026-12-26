@@ -152,7 +152,7 @@ func (r *lifecycleAuthorityResolver) RecheckTarget(ctx context.Context, req acti
 	}
 	if strings.TrimSpace(ref.ProjectID) == "" {
 		// 未映射根没有项目委托可兜底。入队前再核验，避免已归档或
-		// 授权已过期的会话沿用首次判定。
+		// 已停用的会话沿用首次判定。
 		if req.Action == actionclass.ActionSessionSend && req.Actor.Role == actionclass.RoleChat &&
 			(req.Actor.RootID != req.Target.RootID || req.Actor.SessionKey != req.Target.SessionKey || req.Actor.NodeID != req.Target.NodeID) {
 			return actionclass.ErrMandateMissing
@@ -250,9 +250,13 @@ func wireLifecycleAuthority(handler *api.HTTPHandler, shared sharedServices, svc
 		verifier = shared.projectMap
 	}
 	authority := actionclass.NewAuthorizer(verifier, resolver)
-	if len(shared.sessionLinks) > 0 && handler.LocalAgentAuthority == nil {
-		resolver.sessionLinks = &sessionLinkPolicy{links: shared.sessionLinks, app: handler.AppContext,
-			nodeID: handler.NodeID, nodeName: handler.NodeName, projects: shared.projectMap, instanceID: shared.relayInstanceID}
+	if handler.LocalAgentAuthority == nil && handler.AppContext != nil && shared.projectMap != nil {
+		projects := handler.AppContext.ChatProjects
+		if projects == nil {
+			projects = shared.projectMap
+		}
+		resolver.sessionLinks = &sessionLinkPolicy{app: handler.AppContext,
+			nodeID: handler.NodeID, nodeName: handler.NodeName, projects: projects, instanceID: shared.relayInstanceID}
 		handler.AcceptSessionLink = resolver.sessionLinks.accept
 		handler.OutgoingSessionLink = resolver.sessionLinks.outgoing
 		authority.LocalSessionGrant = resolver.sessionLinks.allowed

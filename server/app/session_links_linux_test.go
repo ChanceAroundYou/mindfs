@@ -82,9 +82,14 @@ func runSessionLinkCLI(t *testing.T, registered bool) {
 		return s.Key
 	}
 	a, b := chat("source"), chat("receiver")
+	// An unrelated primary profile may use the very same node/root IDs.
+	for _, node := range []string{"worker1", "receiver-id"} {
+		if _, err := m.shared.projectMap.RegisterRoot(controlsync.RootObservation{NodeID: node, RootID: "receiver", RootInstance: "another-profile-" + node}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	hub := ws.GetSessionStreamHub()
 	hub.SetPendingUser("receiver", b, "", "codex", "", "", "", "", "", false, "busy")
-	m.shared.sessionLinks = []SessionLink{{UserID: ws.RuntimeUserID(), FromRoot: "source", FromSession: a, ToRoot: "receiver", ToSession: b}}
 	target := "worker1"
 	var routes http.Handler
 	if !registered {
@@ -95,16 +100,22 @@ func runSessionLinkCLI(t *testing.T, registered bool) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ref, err := m.shared.projectMap.RegisterRoot(controlsync.RootObservation{NodeID: "node-id", RootID: "source", RootInstance: pilotRootInstance("node-id", root)})
+		_, err = ws.ChatProjects.RegisterRoot(controlsync.RootObservation{NodeID: "sender-host", RootID: "source", RootInstance: pilotRootInstance("sender-host", root)})
 		if err != nil {
 			t.Fatal(err)
 		}
-		l := &m.shared.sessionLinks[0]
-		l.FromNodeID, l.ToNodeID, l.FromProject, l.ExpiresAt = "node-id", "receiver-id", ref, time.Now().Add(time.Hour)
 		m.dispatchRemoteEnabled = true
 		m.dispatchNodeToken = "fixture"
-		sourceMap := m.shared.projectMap
-		m.shared.projectMap, err = controlsync.NewProjectMapAt(t.TempDir())
+		sourceMap := ws.ChatProjects
+		ws.ChatProjects, err = controlsync.NewProjectMapAt(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		dstRoot, err := ws.GetRoot("receiver")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = ws.ChatProjects.RegisterRoot(controlsync.RootObservation{NodeID: "receiver-host", RootID: "receiver", RootInstance: pilotRootInstance("receiver-host", dstRoot)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -113,7 +124,7 @@ func runSessionLinkCLI(t *testing.T, registered bool) {
 		dest := m.NewHTTPHandler(ws, "test")
 		remote := httptest.NewTLSServer(http.StripPrefix("/relay/peer", dest.Routes()))
 		defer remote.Close()
-		m.shared.projectMap = sourceMap
+		ws.ChatProjects = sourceMap
 		m.shared.relayInstanceID = "node-id"
 		m.SetNodeIdentity("sender-host", "worker1")
 		sender := m.NewHTTPHandler(ws, "test")
@@ -152,14 +163,14 @@ func runSessionLinkCLI(t *testing.T, registered bool) {
 			t.Fatalf("CLI: %v %s", err, out.String())
 		}
 	}
-	send(chat("source"), "other", "mandate_missing")
+	send("nonexistent", "other", "mandate_missing")
 	if hub.HasQueuedSessionMessage(b) {
-		t.Fatal("unlisted caller queued a message")
+		t.Fatal("missing caller queued a message")
 	}
 	send(a, "first", "")
 	send(a, "first", "request_already_recorded")
 	if registered {
-		if _, err := m.shared.projectMap.Unbind("node-id", "source"); err != nil {
+		if _, err := ws.ChatProjects.Unbind("sender-host", "source"); err != nil {
 			t.Fatal(err)
 		}
 		send(a, "after-unbind", "mandate_missing")

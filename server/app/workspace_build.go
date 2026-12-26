@@ -251,6 +251,7 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 		}
 	}
 	if projects != nil && owners != nil {
+		services.ChatProjects = projects
 		services.Kanban.SetProjectOwnerIndexPort(&api.ProjectOwnerIndexAdapter{
 			Map: projects, Index: owners,
 		})

@@ -1,7 +1,6 @@
 package app
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -76,60 +75,43 @@ func TestSessionLinkAfterProjectRegistration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	check(legacy, req, false)
-	bind := func(link SessionLink, from, to controlsync.ProjectRef) SessionLink {
-		raw, _ := json.Marshal(link)
-		var v map[string]any
-		if err := json.Unmarshal(raw, &v); err != nil {
-			t.Fatal(err)
-		}
-		v["from_project"], v["to_project"] = from, to
-		raw, _ = json.Marshal(v)
-		if err := json.Unmarshal(raw, &link); err != nil {
-			t.Fatal(err)
-		}
-		return link
-	}
-	local := mk(bind(l, ref, ref))
-	check(local, req, true)
+	check(legacy, req, true)
 	req.Target.ProjectRef = ref
-	check(local, req, true)
-	bad := ref
-	bad.Revision++
-	check(mk(bind(l, bad, ref)), req, false)
-	check(mk(bind(l, ref, bad)), req, false)
-	expired := l
-	expired.ExpiresAt = time.Now().Add(-time.Minute)
-	check(mk(bind(expired, ref, ref)), req, false)
-	remote := l
-	remote.FromNodeID = "home"
-	remote.ToNodeID = "fn-id"
-	remote.ToRoot = "CMAI"
-	remote.ToSession = "peer"
+	check(legacy, req, true)
+	bad := req
+	bad.Target.ProjectRef.Revision++
+	check(legacy, bad, false)
 	q := req
 	q.Target = actionclass.Target{NodeID: "fn-id", RootID: "CMAI", SessionKey: "peer", State: actionclass.TargetActive}
-	check(mk(remote), q, false)
-	routed := mk(bind(remote, ref, controlsync.ProjectRef{}))
-	check(routed, q, true)
+	check(legacy, q, true)
+	binding, ok := legacy.OutgoingSessionLink(ctx, q)
+	if !ok || binding.From != ref {
+		t.Fatal("missing source project identity")
+	}
 	wrong := q
 	wrong.Actor.Role = actionclass.RoleWorker
 	wrong.Actor.TaskID = "task"
-	if routed.LocalAgentAuthority.Authorize(ctx, wrong).Allowed {
+	if legacy.LocalAgentAuthority.Authorize(ctx, wrong).Allowed {
 		t.Error("worker sent over chat link")
 	}
-	wrong = q
-	wrong.Target.RootID = "other"
-	check(routed, wrong, false)
-	wrong = q
-	wrong.Target.SessionKey = "else"
-	check(routed, wrong, false)
+	store, err := ws.Kanban.TaskStoreForRoot(root.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := kanban.NewProjectOwnership(store, "home", nil)
+	_, err = own.RequestProjectStop(ctx, ref, kanban.ProjectStopRequest{RequestID: "stop", ActionID: "send", TargetNodeID: "home", TargetRootID: root.ID, Reachable: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(legacy, req, false)
+	check(legacy, q, false)
 	if _, err := projects.Unbind("home", root.ID); err != nil {
 		t.Fatal(err)
 	}
-	check(local, req, false)
-	check(routed, q, false)
+	check(legacy, req, false)
+	check(legacy, q, false)
 	if _, err := projects.RegisterRoot(controlsync.RootObservation{NodeID: "home", RootID: root.ID, RootInstance: "replacement"}); err != nil {
 		t.Fatal(err)
 	}
-	check(routed, q, false)
+	check(legacy, q, false)
 }

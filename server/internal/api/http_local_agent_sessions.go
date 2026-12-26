@@ -39,7 +39,7 @@ func (h *HTTPHandler) handleLocalAgentSessions(w http.ResponseWriter, r *http.Re
 	var linked bool
 	var binding SessionLinkBinding
 	// Registered names can differ from both the host name and the instance ID.
-	// Resolve the route before checking a directed grant and keep that same peer.
+	// Resolve the route once and keep the same peer through delivery.
 	if targetNode != "" && h.AcceptSessionLink != nil && identity.Role == agentgw.RoleChat &&
 		(r.Method == http.MethodGet || sessionActionFor(r.Method, suffix) == agentgw.ActionSessionSend) {
 		if !isLocal {
@@ -96,7 +96,7 @@ func (h *HTTPHandler) handleLocalAgentSessions(w http.ResponseWriter, r *http.Re
 			var valid bool
 			binding, valid = h.OutgoingSessionLink(r.Context(), req)
 			if !valid {
-				writeLifecycleFailure(w, http.StatusForbidden, "session_link_denied", "sender grant changed before delivery")
+				writeLifecycleFailure(w, http.StatusForbidden, "session_link_denied", "sender or project changed before delivery")
 				return
 			}
 		}

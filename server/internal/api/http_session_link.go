@@ -13,8 +13,9 @@ import (
 // SessionLinkBinding pins the two endpoints to the same project revisions
 // on the sending and receiving nodes. Only the sender service fills it.
 type SessionLinkBinding struct {
-	From controlsync.ProjectRef `json:"from"`
-	To   controlsync.ProjectRef `json:"to"`
+	UserID string                 `json:"user_id"`
+	From   controlsync.ProjectRef `json:"from"`
+	To     controlsync.ProjectRef `json:"to"`
 }
 
 // Use the ID registered with the controller, not a display name or hostname.
@@ -38,7 +39,7 @@ func (h *HTTPHandler) postSessionLink(w http.ResponseWriter, r *http.Request, id
 		respondError(w, http.StatusBadRequest, errInvalidRequest("invalid session message"))
 		return
 	}
-	// A pre-link receiver must reject this field instead of accepting without checking its own grant.
+	// Require the recipient to check node identity and the sending profile.
 	fields["session_link_target"], _ = json.Marshal(peer.ID)
 	if binding != (SessionLinkBinding{}) {
 		fields["session_link_projects"], _ = json.Marshal(binding)

@@ -71,7 +71,11 @@ func (h *HTTPHandler) localAgentActionRequest(r *http.Request, in agentgw.Policy
 	targetNode := firstNonEmpty(in.TargetNode, in.Caller.NodeName)
 	targetRoot := firstNonEmpty(in.TargetRootID, in.Caller.RootID)
 	var ref controlsync.ProjectRef
-	if h.ProjectRefs != nil && targetRoot != "" {
+	// Ordinary chat delivery resolves both project instances in the caller's
+	// profile at send time. The lifecycle registry can belong to another profile.
+	chatSend := source == actionclass.SourceSessionChannel && in.Caller.Role == agentgw.RoleChat &&
+		in.Action == agentgw.ActionSessionSend && h.OutgoingSessionLink != nil
+	if !chatSend && h.ProjectRefs != nil && targetRoot != "" {
 		if resolved, err := h.ProjectRefs.ResolveProjectRef(firstNonEmpty(targetNode, h.NodeName), targetRoot); err == nil {
 			ref = resolved
 		}

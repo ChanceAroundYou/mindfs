@@ -10,8 +10,7 @@ import (
 	"mindfs/server/internal/session"
 )
 
-// SessionLink 是节点配置中的单向委托。仅限受管顶层普通对话，已登记的根还须匹配项目引用。
-// 不下发给模型，不从消息参数建立或扩展委托。
+// SessionLink 仅用于兼容旧配置。普通聊天的发信资格按当前账户和会话状态确定。
 type SessionLink struct {
 	FromProject controlsync.ProjectRef `json:"from_project,omitempty"`
 	ToProject   controlsync.ProjectRef `json:"to_project,omitempty"`
@@ -26,7 +25,6 @@ type SessionLink struct {
 }
 
 type sessionLinkPolicy struct {
-	links                        []SessionLink
 	app                          *api.AppContext
 	nodeID, nodeName, instanceID string
 	projects                     *controlsync.ProjectMap
@@ -47,23 +45,23 @@ func (p *sessionLinkPolicy) outgoing(ctx context.Context, req actionclass.Reques
 		t.TaskID != "" || t.State != actionclass.TargetActive || req.DecisionVersion != 0 {
 		return api.SessionLinkBinding{}, false
 	}
-	for _, l := range p.links {
-		if !l.matches(a.UserID, a.RootID, a.SessionKey, t.RootID, t.SessionKey) ||
-			(t.ProjectRef != (controlsync.ProjectRef{}) && t.ProjectRef != l.ToProject) {
-			continue
-		}
-		if a.NodeID != t.NodeID {
-			if !l.remote(p.localID(), t.NodeID) || !p.peerMatches(t.NodeID, t.RootID, l.ToProject) {
-				continue
-			}
-		} else if l.FromNodeID != "" || l.ToNodeID != "" || !p.openChat(ctx, t.RootID, t.SessionKey, l.ToProject) {
-			continue
-		}
-		if p.openChat(ctx, a.RootID, a.SessionKey, l.FromProject) {
-			return l.binding(), true
-		}
+	from, ok := p.currentRef(p.localID(), a.RootID)
+	if !ok || !p.openChat(ctx, a.RootID, a.SessionKey, from) {
+		return api.SessionLinkBinding{}, false
 	}
-	return api.SessionLinkBinding{}, false
+	local := a.NodeID == t.NodeID
+	node := t.NodeID
+	if local {
+		node = p.localID()
+	} else if node == p.localID() || p.localID() == "" {
+		return api.SessionLinkBinding{}, false
+	}
+	to, ok := p.currentRef(node, t.RootID)
+	if !ok || (t.ProjectRef != (controlsync.ProjectRef{}) && t.ProjectRef != to) ||
+		(local && !p.openChat(ctx, t.RootID, t.SessionKey, to)) {
+		return api.SessionLinkBinding{}, false
+	}
+	return api.SessionLinkBinding{UserID: a.UserID, From: from, To: to}, true
 }
 
 func (p *sessionLinkPolicy) localID() string {
@@ -73,23 +71,26 @@ func (p *sessionLinkPolicy) localID() string {
 	return p.nodeID
 }
 
-func (l SessionLink) remote(from, to string) bool {
-	return from != "" && to != "" && from != to && l.FromNodeID == from && l.ToNodeID == to && !l.ExpiresAt.IsZero() && time.Now().Before(l.ExpiresAt)
-}
-
-// accept is only called by the authenticated node transport. Recheck the recipient's
-// own grant, mapping and open session immediately before enqueue.
+// A remote node may not have our project map. Resolve the destination here
+// and verify any revision already known to the authenticated sender.
 func (p *sessionLinkPolicy) accept(ctx context.Context, from, fromRoot, fromKey, root, key string, binding api.SessionLinkBinding) bool {
-	if p == nil || p.app == nil || p.projects == nil || p.app.RuntimeUserID() == "" || fromRoot == "" || fromKey == "" || !p.peerMatches(from, fromRoot, binding.From) {
+	if p == nil || p.app == nil || p.projects == nil || binding.UserID == "" || binding.UserID != p.app.RuntimeUserID() ||
+		from == "" || from == p.localID() || fromRoot == "" || fromKey == "" || root == "" || key == "" ||
+		!p.peerMatches(from, fromRoot, binding.From) {
 		return false
 	}
-	for _, l := range p.links {
-		if l.binding() == binding && l.remote(from, p.localID()) && l.matches(p.app.RuntimeUserID(), fromRoot, fromKey, root, key) &&
-			p.openChat(ctx, root, key, l.ToProject) {
-			return true
-		}
+	to, ok := p.currentRef(p.localID(), root)
+	return ok && (binding.To == (controlsync.ProjectRef{}) || binding.To == to) && p.openChat(ctx, root, key, to)
+}
+
+func (p *sessionLinkPolicy) currentRef(node, root string) (controlsync.ProjectRef, bool) {
+	// Project Router registers with the local node ID. On workers the
+	// controller can use a separate relay instance ID for transport.
+	if node == p.localID() && node != p.nodeID && p.mapped(p.nodeID, root) {
+		node = p.nodeID
 	}
-	return false
+	ref, active, err := p.projects.Resolve(node, root)
+	return ref, err == nil && (active || !p.mapped(node, root))
 }
 
 func (p *sessionLinkPolicy) mapped(node, root string) bool {

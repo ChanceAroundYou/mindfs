@@ -2,9 +2,7 @@ package app
 
 import (
 	"context"
-	"time"
 
-	"mindfs/server/internal/api"
 	"mindfs/server/internal/controlsync"
 	"mindfs/server/internal/kanban"
 )
@@ -15,8 +13,7 @@ func (l SessionLink) ProjectBound() bool {
 	return l.FromProject != (controlsync.ProjectRef{}) || l.ToProject != (controlsync.ProjectRef{})
 }
 
-// ValidProjectLink checks the configuration shape. Runtime checks are repeated on
-// the node hosting each chat and require the exact registered root instance.
+// ValidProjectLink validates the legacy configuration format only.
 func (l SessionLink) ValidProjectLink() bool {
 	if !l.ProjectBound() || l.ExpiresAt.IsZero() || l.UserID == "" || l.FromSession == "" || l.ToSession == "" ||
 		l.FromRoot == "" || l.ToRoot == "" || (l.FromNodeID == "") != (l.ToNodeID == "") ||
@@ -31,15 +28,11 @@ func refMatchesEndpoint(ref controlsync.ProjectRef, node, root string) bool {
 		ref.RootID == root && ref.ProjectID != "" && ref.RootInstance != "" && ref.Revision > 0)
 }
 
-func (l SessionLink) binding() api.SessionLinkBinding {
-	return api.SessionLinkBinding{From: l.FromProject, To: l.ToProject}
-}
-
 // The peer validates its own filesystem and live project map. If this node
 // also has a record of that peer, a stale or unbound record must fail closed.
 func (p *sessionLinkPolicy) peerMatches(node, root string, ref controlsync.ProjectRef) bool {
 	if !p.mapped(node, root) {
-		return true
+		return refMatchesEndpoint(ref, "", root) && (!p.mapped(ref.NodeID, root) || p.projects.VerifyRef(ref) == nil)
 	}
 	return ref.NodeID == node && ref.RootID == root && p.projects.VerifyRef(ref) == nil
 }
@@ -53,11 +46,11 @@ func (p *sessionLinkPolicy) localMatches(ctx context.Context, root string, ref c
 		}
 		return true
 	}
-	if ref.RootID != root || ref.NodeID != p.localID() || p.projects.VerifyRef(ref) != nil || p.app.Kanban == nil {
+	if ref.RootID != root || (ref.NodeID != p.localID() && ref.NodeID != p.nodeID) || p.projects.VerifyRef(ref) != nil || p.app.Kanban == nil {
 		return false
 	}
 	info, err := p.app.GetRoot(root)
-	if err != nil || !pilotRootMatches(ref.NodeID, info, ref) {
+	if err != nil || pilotRootInstance(ref.NodeID, info) != ref.RootInstance {
 		return false
 	}
 	store, err := p.app.Kanban.TaskStoreForRoot(root)
@@ -75,9 +68,4 @@ func (p *sessionLinkPolicy) localMatches(ctx context.Context, root string, ref c
 		}
 	}
 	return true
-}
-
-func (l SessionLink) matches(user, fromRoot, fromKey, toRoot, toKey string) bool {
-	return l.UserID == user && l.FromRoot == fromRoot && l.FromSession == fromKey && l.ToRoot == toRoot && l.ToSession == toKey &&
-		(!l.ProjectBound() || l.ValidProjectLink()) && (l.ExpiresAt.IsZero() || time.Now().Before(l.ExpiresAt))
 }

@@ -10,6 +10,7 @@ import (
 	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/auth"
 	"mindfs/server/internal/channels/feishu"
+	"mindfs/server/internal/controlsync"
 	"mindfs/server/internal/fs"
 	"mindfs/server/internal/githubimport"
 	"mindfs/server/internal/kanban"
@@ -46,6 +47,7 @@ type AppContext struct {
 	Scheduled           *scheduled.Service
 	Kanban              *kanban.Service
 	ProjectPilotControl *PilotControl
+	ChatProjects        *controlsync.ProjectMap // Ordinary messaging follows this profile’s project registry.
 
 	// WorkflowRelay 只有 worker 非空：把本地草稿的发布/删除送到主控。
 	// nil = 没有 relay 配置，发布按失败处理（绝不回退到直接写控制面库）。

@@ -17,7 +17,7 @@ import (
 //  4. 经 1b 窄接口取有效委托与禁令（缺权即拒绝）
 //  5. 绑定并核对用户审批（主体/目标/动作/参数/版本，重放拒绝）
 type Authorizer struct {
-	// LocalSessionGrant 核实普通会话之间的定向发送许可及项目实例。
+	// LocalSessionGrant 核实普通会话发信的账户、会话状态及项目实例。
 	LocalSessionGrant func(context.Context, Request) bool
 	Projects          ProjectVerifier
 	Ownership         OwnershipResolver
