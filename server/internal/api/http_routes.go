@@ -179,6 +179,7 @@ func (h *HTTPHandler) Routes() http.Handler {
 	r.Delete("/api/tasks/{id}/messages/{messageId}", h.handleTaskMessageCancel)
 	// 完成证据清单（只读投影：报告条目 + 补做预算 + 复核结论）。
 	r.Get("/api/tasks/{id}/completion", h.handleTaskCompletionGet)
+	r.Get("/api/tasks/{id}/project-pilot-preflight", h.handleTaskProjectPilotPreflight)
 	// Task Router 调度记录（只读；决策/会话是每节点自己的运行数据）。
 	r.Get("/api/tasks/{id}/router-decisions", h.handleTaskRouterDecisions)
 	r.Get("/api/tasks/{id}/router-decisions/{decisionId}", h.handleTaskRouterDecisionGet)
