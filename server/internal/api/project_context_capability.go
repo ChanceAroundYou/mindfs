@@ -45,8 +45,11 @@ func CheckProjectClaudeAdapter(pool *agent.Pool, name string) error {
 	return nil
 }
 
-// ProjectClaudeReadCapability 只做预检。OpenSession 没有返回实际子进程的
-// cwd、工具开关、MCP 清单及权限回调结果；不能把假 CLI 的观测转作生产凭据。
+var errClaudeReadEvidenceMissing = errors.New("Claude SDK lacks live session evidence for permission callback, cwd, --tools and --strict-mcp-config")
+
+// ProjectClaudeReadCapability 只做预检。SDK 的 initialize 不报告实际生效的
+// 工具清单或权限模式；mcp_status 只报告连接。启动参数和测试对端的权限问答
+// 都不能证明实机 CLI 在发送第一条提示前已落实隔离。
 func (s *AppContext) ProjectClaudeReadCapability(req kanban.ProjectDialogReadGrantRequest) (kanban.RouterReadCapability, error) {
 	var empty kanban.RouterReadCapability
 	cfg, work, err := s.projectContextDirs(req.ProjectID, req.ContextKey)
@@ -59,7 +62,22 @@ func (s *AppContext) ProjectClaudeReadCapability(req kanban.ProjectDialogReadGra
 	if err := checkProjectPolicy(routerAgentToolPolicy(kanban.DefaultRouterToolPolicy())); err != nil {
 		return empty, err
 	}
-	return empty, errors.New("Claude SDK lacks live session evidence for permission callback, cwd, --tools and --strict-mcp-config")
+	return empty, errClaudeReadEvidenceMissing
+}
+
+// A grant from any source still needs adapter evidence at the dispatch
+// boundary. Keep approved project actions and text-only turns on their
+// existing paths; they must not be treated as read-tool grants.
+func requireProjectReadSendEvidence(turn *kanban.ProjectContextTurn, tools []kanban.RouterToolSpec) error {
+	if turn.ContextKey != kanban.ProjectMainContextKey {
+		return nil
+	}
+	for _, tool := range tools {
+		if tool.Class == kanban.RouterToolRead {
+			return fmt.Errorf("%w: %w", kanban.ErrRouterReadCapabilityUnverified, errClaudeReadEvidenceMissing)
+		}
+	}
+	return nil
 }
 
 func (s *AppContext) checkProjectDirs(project, key, root, cfg, work string) error {
