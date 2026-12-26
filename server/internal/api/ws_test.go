@@ -46,6 +46,7 @@ func newActivityWSFixture(t *testing.T, hold ...bool) (*AppContext, *kanban.Serv
 	t.Helper()
 	ctx := context.Background()
 	root := fs.NewRootInfo("root", "root", t.TempDir())
+	t.Setenv(kanban.TestTaskDBDirEnv, t.TempDir())
 	svc := kanban.NewService(singleRootProviderT{root: root})
 	svc.SetRouterConfig(kanban.RouterConfig{Mode: kanban.RouterModeRoute})
 	svc.SetRouterAgent(wsWorkflowRouter{})
@@ -416,6 +417,17 @@ func awaitRouterRun(t *testing.T, svc *kanban.Service, rootID, taskID, id string
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
+	svcAct, err := svc.ActivityServiceForRoot(rootID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decision := &kanban.RouterDecision{ID: "history-" + id, TaskID: taskID, RootID: rootID, TurnID: "turn-" + id, UserActivityID: id, PlaceholderActivityID: id, TriggerKind: kanban.RouterTriggerUserMessage, UserMessage: &kanban.RouterUserMessage{ID: id, Body: "start"}, Status: kanban.RouterDecisionApplying, Actions: []kanban.RouterAction{{Kind: kanban.RouterActionRunWorkflow, WorkflowID: "workflow-1", SessionMode: kanban.RouterSessionModeNew}}}
+	if err := archivedRouterStore(t).InsertDecision(ctx, decision); err != nil {
+		t.Fatal(err)
+	}
+	if err := svcAct.ApplyRouteActions(ctx, decision); err != nil {
+		t.Fatal(err)
+	}
 	for ctx.Err() == nil {
 		list, err := svc.ListTaskActivities(ctx, rootID, taskID)
 		if err != nil {
