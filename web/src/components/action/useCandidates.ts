@@ -1,3 +1,4 @@
+import { requireProjectNode } from "../../services/task/projectWorkspace";
 import { useEffect, useRef, useState } from "react";
 import { fetchCandidates, type CandidateItem } from "../../services/candidates";
 import { CANDIDATE_FETCH_DEBOUNCE_MS } from "../../shared/actionBarUtils";
@@ -7,12 +8,14 @@ import { type ActiveToken } from "../editor/tokenEditorUtils";
 export function useCandidates({
   activeToken,
   currentRootId,
+  projectNodeId,
   agent,
   mode,
   isFocused,
   clearActiveToken,
 }: {
   activeToken: { type: "file" | "slash" | "prompt" | "command"; query: string } | null;
+  projectNodeId?: string;
   currentRootId?: string | null;
   agent: string;
   mode: string;
@@ -50,7 +53,15 @@ export function useCandidates({
     candidateAbortRef.current?.abort();
     candidateAbortRef.current = controller;
     const timer = window.setTimeout(() => {
+      let nodeId: string | undefined;
+      try {
+        if (projectNodeId) nodeId = requireProjectNode(projectNodeId);
+      } catch {
+        setCandidates([]);
+        return;
+      }
       fetchCandidates({
+        nodeId,
         rootId: currentRootId,
         type: activeToken.type === "file"
           ? "file"
@@ -92,7 +103,7 @@ export function useCandidates({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [activeToken, currentRootId, agent, mode, promptCandidateRefresh]);
+  }, [activeToken, currentRootId, projectNodeId, agent, mode, promptCandidateRefresh]);
 
   useEffect(() => {
     if (candidates.length === 0) {

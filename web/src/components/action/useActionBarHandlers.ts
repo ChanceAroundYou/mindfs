@@ -1,3 +1,4 @@
+import { requireProjectNode } from "../../services/task/projectWorkspace";
 import { useCallback } from "react";
 import type React from "react";
 import type { I18nContextValue } from "../../i18n/index";
@@ -177,7 +178,7 @@ export function useActionBarHandlers(params: UseActionBarHandlersParams) {
     if (latestText !== serializedInput) setSerializedInput(latestText);
     const messageText = agentSendText(latestText, agent).trim();
     if ((!messageText && pendingAttachments.length === 0) || !isConnected || sending || (mode !== "command" && !agent)) return;
-    const planCommand = pendingAttachments.length === 0 ? parsePlanCommand(messageText) : null;
+    const planCommand = !currentSession?.projectNodeId && pendingAttachments.length === 0 ? parsePlanCommand(messageText) : null;
     if (planCommand !== null) {
       const planContent = stripPlanCommandPrefix(messageText);
       if (!planContent) {
@@ -211,6 +212,7 @@ export function useActionBarHandlers(params: UseActionBarHandlersParams) {
         uploadAbortRef.current = uploadAbort;
         const uploaded = await uploadFiles({
           rootId: currentRootId,
+          nodeId: currentSession?.projectNodeId ? requireProjectNode(currentSession.projectNodeId) : undefined,
           files: pendingAttachments.map((attachment) => attachment.file),
           onProgress: setUploadProgress,
           signal: uploadAbort.signal,

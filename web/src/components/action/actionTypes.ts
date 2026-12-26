@@ -6,6 +6,8 @@ import { type Session } from "../../services/session";
 
 export type SessionInfo = {
   key: string;
+  /** Project conversations use a fixed Router and an explicit target for files. */
+  projectNodeId?: string;
   session_key?: string;
   root_id?: string;
   name: string;

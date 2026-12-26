@@ -71,7 +71,7 @@ function SessionViewerInner({
   onForkAgentMessage,
   agents,
   composerOverlayInset = 0,
-  scrollContainerRef, headerMenu = null, headerWorktree = null,
+  externalHistory, scrollContainerRef, headerMenu = null, headerWorktree = null,
 }: SessionViewerProps) {
   const { locale, t } = useI18n();
   const { mergeVisibleExchanges, keepPersistedExchanges } = useSessionViewerExchangeProjection();
@@ -91,7 +91,8 @@ function SessionViewerInner({
   useSelectionContainment(scrollRef);
   const onFileClickRef = useRef(onFileClick);
   const copyResetTimersRef = useRef<Record<string, number>>({});
-  const sessionKey = session?.key || session?.session_key || null;
+  // External exchanges run through the same overlay with an empty managed window.
+  const sessionKey = externalHistory ? null : session?.key || session?.session_key || null;
   // CUSTOM(G-AT)：工具卡的展开态与已拉到的详情按会话存活，虚拟化卸载/重挂时才能恢复
   // （否则滚出视口再滚回来，展开的卡片合上、详情重新请求）。`976a5d0f` 合上游 v0.5.5 时
   // 这段随 `SessionViewer.tsx` 整体替换丢失，`useToolCallCard` 的 viewCache 参数成了死代码。
@@ -106,7 +107,7 @@ function SessionViewerInner({
   // 方案 B（超长会话窗口化）：可视数据以可见窗口为准，初始用全量/窗口做首帧，
   // 随后由 getSessionWindow({ latest: SESSION_WINDOW_SIZE }) 覆盖（见下方初始化 effect）。
   const [visibleExchanges, setVisibleExchanges] = useState<ExchangeArray>(
-    () => (Array.isArray(session?.exchanges) ? session.exchanges : []),
+    () => (!externalHistory && Array.isArray(session?.exchanges) ? session.exchanges : []),
   );
   const [visibleAux, setVisibleAux] = useState<Record<string, ExchangeAux[]>>(
     () => session?.exchange_aux || {},
@@ -424,7 +425,7 @@ function SessionViewerInner({
             {/* 方案 B：顶部哨兵，进入视口触发历史段加载（IntersectionObserver） */}
             <div ref={topSentinelRef} style={{ height: 1 }} aria-hidden="true" />
             <SessionViewerLoadingState loadingMore={loadingMore} loading={loading} hasVisibleTimeline={hasVisibleTimeline} />
-            <SessionPendingApprovals sessionKey={sessionKey} rootId={rootId} nodeId={sessionNodeId} />
+            {externalHistory ? externalHistory.before : <SessionPendingApprovals sessionKey={sessionKey} rootId={rootId} nodeId={sessionNodeId} />}
             <SessionViewerTimeline timeline={timeline} timelineItemMeta={timelineItemMeta} locale={locale} rootId={rootId} rootPath={rootPath} sessionKey={sessionKey} sessionAgent={session?.agent} activeAskUserCallId={activeAskUserCallId} onAskUserAnswer={onAskUserAnswer} onFileClickRef={onFileClickRef} onEditUserMessage={onEditUserMessage} onForkAgentMessage={onForkAgentMessage} savedPromptKeys={savedPromptKeys} copiedMessageKeys={copiedMessageKeys} copyResetTimersRef={copyResetTimersRef} setSavedPromptKeys={setSavedPromptKeys} setCopiedMessageKeys={setCopiedMessageKeys} t={t} themeColor={themeColor} userMetaButtonStyle={userMetaButtonStyle} skipActionsAtIndex={tailSkipIndex} virtual={timelineNav.virtual} toolViewCache={toolViewCache} />
             {SessionViewerSlashCommandResult({
               slashCommandResult,
@@ -483,6 +484,7 @@ function SessionViewerInner({
 export const SessionViewer = memo(
   SessionViewerInner,
   (prev, next) =>
+    prev.externalHistory === next.externalHistory &&
     prev.session === next.session &&
     prev.loading === next.loading &&
     prev.rootId === next.rootId &&

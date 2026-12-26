@@ -1,3 +1,5 @@
+import { loadSendShortcut } from "../../services/prefs/sendShortcut";
+import { loadMobileEnterKeySends } from "../../app/appStorage";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   fetchWorkspace,
@@ -28,7 +30,6 @@ export function useProjectWorkspace(root: string, node: string, open: boolean) {
   const [view, setView] = useState<Workspace>();
   const [history, setHistory] = useState<Exchange[]>([]);
   const [more, setMore] = useState(false);
-  const [draft, setDraft] = useState("");
   const [error, setError] = useState<"load" | "write" | null>(null);
   const [busy, setBusy] = useState(false);
   const [width, setWidth] = useState(40);
@@ -83,11 +84,11 @@ export function useProjectWorkspace(root: string, node: string, open: boolean) {
       sequence.current++;
       await updateWorkspace(root, node, token, action);
       if (action.action === "message") {
-        setDraft("");
         attempt.current = { text: "", id: "" };
       }
       setError(null);
       await refresh();
+      return true;
     } catch {
       setError("write");
       await refresh();
@@ -96,16 +97,18 @@ export function useProjectWorkspace(root: string, node: string, open: boolean) {
       setBusy(false);
     }
   };
-  const send = () => {
-    const text = draft.trim();
+  const send = async (message: string) => {
+    const text = message.trim();
     if (!text) return;
     if (text !== attempt.current.text) attempt.current = { text, id: createRequestId("project") };
-    void apply({ action: "message", body: text, request_id: attempt.current.id });
+    if (!await apply({ action: "message", body: text, request_id: attempt.current.id })) {
+      throw new Error("Project Router"); // ActionBar keeps the editor contents on rejection.
+    }
   };
   return {
     view,
-    draft,
-    setDraft,
+    mobileEnterKeySends: loadMobileEnterKeySends(),
+    sendShortcut: loadSendShortcut(),
     history,
     more,
     width,

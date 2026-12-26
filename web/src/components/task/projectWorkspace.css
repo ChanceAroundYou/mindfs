@@ -14,9 +14,7 @@
 }
 .pr-panes,
 .pr-tabs,
-.pr-top,
-.pr-row,
-.pr-stats {
+.pr-top {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -31,7 +29,6 @@
 .pr-tabs {
   justify-content: space-between;
 }
-.pr-tabs strong,
 .pr-plan summary {
   white-space: nowrap;
   overflow: hidden;
@@ -44,7 +41,7 @@
   border-radius: 10px;
   background: color-mix(in srgb, currentColor 6%, transparent);
 }
-.pr-panel button,
+.pr-head button,
 .pr-tabs button {
   font: inherit;
   font-size: 12px;
@@ -64,20 +61,13 @@
   box-shadow: 0 1px 4px #0002;
   color: var(--accent-color);
 }
-.pr-panel button:hover:not(:disabled),
+.pr-head button:hover:not(:disabled),
 .pr-tabs button:hover {
   background-color: color-mix(in srgb, var(--accent-color) 12%, transparent);
 }
-.pr-panel button:disabled {
+.pr-head button:disabled {
   cursor: default;
   opacity: 0.45;
-}
-.pr-panel button.pr-primary {
-  background: var(--accent-color);
-  color: white;
-}
-.pr-panel button.pr-primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent-color) 85%, black);
 }
 .pr-panel:not([hidden]) {
   flex: 0 1 auto;
@@ -105,162 +95,36 @@
 .pr-divider:focus-visible:before {
   background: var(--accent-color);
 }
-.pr-head,
-.pr-compose {
-  padding: 12px 15px;
-}
 .pr-head {
+  padding: 6px 15px;
   border-bottom: 1px solid var(--border-color);
   overflow: auto;
-  max-height: 65%;
+  max-height: 50%;
   flex: none;
 }
 .pr-top {
-  margin-bottom: 8px;
-}
-.pr-top strong {
-  font-size: 15px;
-}
-.pr-top .pr-refresh {
-  margin-left: auto;
-  font-size: 17px;
-  border: 0;
-  padding: 0 4px;
-}
-.pr-state,
-.pr-stats,
-.pr-meta,
-.pr-row small {
-  font-size: 11px;
-  color: var(--muted-text);
+  float: right;
 }
 .pr-state {
-  max-width: 48%;
+  color: var(--muted-text);
 }
-.pr-state[data-live="true"] {
-  color: #159579;
-}
-.pr-state:before {
-  content: "";
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-  margin-right: 5px;
-}
-.pr-stats {
-  justify-content: space-between;
-  flex-wrap: wrap;
-}
-.pr-panel progress {
-  appearance: none;
-  width: 100%;
-  height: 4px;
-  border: none;
-  display: block;
-  margin: 7px 0 10px;
-  accent-color: var(--accent-color);
-}
-.pr-panel progress::-webkit-progress-bar {
-  background: var(--border-color);
-  border-radius: 4px;
-}
-.pr-panel progress::-webkit-progress-value {
-  background: var(--accent-color);
-  border-radius: 4px;
-}
-.pr-panel summary {
-  padding: 6px 0;
+.pr-head summary {
   cursor: pointer;
-  font-weight: 550;
+  padding: 6px 0;
 }
-.pr-panel p,
-.pr-panel li,
-.pr-bubble {
+.pr-plan p {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  line-height: 1.65;
-  margin: 5px 0;
 }
-.pr-panel p[role="alert"] {
+.pr-head p[role="alert"] {
   color: var(--danger-color, #c65347);
 }
-.pr-panel details + details {
-  border-top: 1px solid var(--border-color);
-}
-.pr-panel details {
-  padding-bottom: 3px;
-}
-.pr-panel .pr-row {
-  flex-wrap: wrap;
-  justify-content: space-between;
-}
-.pr-panel textarea {
-  display: block;
-  font: inherit;
-  line-height: 1.55;
-  background: transparent;
-  resize: vertical;
-  max-height: 24vh;
-  color: inherit;
-  width: 100%;
-  box-sizing: border-box;
-  border: 1px solid var(--border-color);
-  border-radius: 9px;
-  padding: 8px 10px;
-}
-.pr-form label {
-  display: block;
-  margin: 7px 0;
-}
-.pr-form textarea {
-  margin-top: 4px;
-}
-.pr-history {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 10px 16px;
-  overscroll-behavior: contain;
-  overflow-anchor: none;
-}
-.pr-bubble {
-  margin: 10px 0 4px auto;
-  width: fit-content;
-  max-width: 90%;
-  padding: 8px 13px;
-  border-radius: 14px 14px 3px 14px;
-  background: color-mix(in srgb, var(--accent-color) 12%, transparent);
-}
-.pr-meta {
-  text-align: right;
-  margin-bottom: 14px;
-}
-.pr-answer strong {
-  color: var(--accent-color);
-  font-size: 12px;
-}
-.pr-answer {
-  margin-bottom: 18px;
-}
-.pr-empty {
-  padding: 22px;
-  margin: auto;
-  max-width: 420px;
-  line-height: 1.65;
+.pr-older {
+  align-self: center;
   color: var(--text-secondary);
-}
-.pr-empty strong {
-  font-size: 17px;
-  color: var(--text-primary);
-}
-.pr-compose {
-  border-top: 1px solid var(--border-color);
-  flex: none;
-}
-.pr-compose .pr-row {
-  margin-top: 6px;
+  background: transparent;
+  border: none;
+  cursor: pointer;
 }
 
 /* The board adapts to its pane, including while the split divider is dragged. */

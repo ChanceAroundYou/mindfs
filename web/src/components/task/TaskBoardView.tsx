@@ -143,7 +143,7 @@ export function TaskBoardView({
       }}
     >
       <ProjectWorkspace root={currentRootId} node={projectNodeId || ""} mobile={isMobile}
-        name={getRootDisplayName(currentRootId)} tasks={kanbanColumns.flatMap(column=>column.tasks)} select={handleSelectKanbanTask}>
+        name={getRootDisplayName(currentRootId)}>
       <TaskBoardToolbar
         currentRootId={currentRootId}
         onRefresh={() => loadKanbanTasks(currentRootId)}

@@ -1,7 +1,8 @@
 import { createPortal } from "react-dom";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "../../i18n";
-import type { KanbanTask } from "../../shared/taskTypes";
+import { SessionViewer } from "../session/SessionViewer";
+import { ActionBar } from "../action/ActionBar";
 import { MarkdownViewer } from "../common/MarkdownViewer";
 import { useProjectWorkspace } from "./useProjectWorkspace";
 import "./projectWorkspace.css";
@@ -10,9 +11,7 @@ type WorkspaceProps = {
   root: string;
   node: string;
   name: string;
-  tasks: KanbanTask[];
   mobile: boolean;
-  select: (task: KanbanTask) => void;
   children: ReactNode;
 };
 
@@ -21,9 +20,11 @@ export function ProjectWorkspace(props: WorkspaceProps) {
   return <NodeWorkspace key={JSON.stringify([props.node, props.root])} {...props} />;
 }
 
-function NodeWorkspace({ root, node, mobile, children }: WorkspaceProps) {
+function NodeWorkspace({ root, node, name, mobile, children }: WorkspaceProps) {
   const { t } = useI18n();
-  const [mode, setMode] = useState<"board" | "split" | "chat">("board");
+  // Mount the editor on first open, then keep its selection and draft across view switches.
+  const [selected, setSelected] = useState<"board" | "split" | "chat">();
+  const mode = selected ?? "board";
   const visible = mode !== "board";
   const w = useProjectWorkspace(root, node, visible);
   const showBoard = mode === "board" || (!mobile && mode === "split");
@@ -32,31 +33,32 @@ function NodeWorkspace({ root, node, mobile, children }: WorkspaceProps) {
   useLayoutEffect(() => {
     setControlsTarget(workspace.current?.closest("[data-project-workspace-root]")?.querySelector("[data-project-workspace-controls]") ?? null);
   }, []);
-  const history = useRef<HTMLDivElement>(null);
-  const pinned = useRef(true);
-  const anchor = useRef(0);
-  useLayoutEffect(() => {
-    const el = history.current;
-    if (!el || !visible) return;
-    if (anchor.current) {
-      el.scrollTop = el.scrollHeight - anchor.current;
-      anchor.current = 0;
-    } else if (pinned.current) el.scrollTop = el.scrollHeight;
-  }, [w.history, visible]);
+  const [edit, setEdit] = useState<{ id: number; content: string } | null>(null);
   const { view } = w;
+  const unverified = w.history.some(msg => msg.state === "unverified");
+  const key = JSON.stringify(["project", node, root]);
+  const [agent, ...model] = (view?.model || "router").split(" ");
+  const exchanges = useMemo(() => w.history.flatMap(msg => {
+    // Reserve a stable sequence for a reply even when it arrives after the next question.
+    const user = { seq: msg.seq * 2, role: "user", content: msg.body, timestamp: msg.at };
+    return msg.answer
+      ? [user, { seq: user.seq + 1, role: "assistant", content: msg.answer }]
+      : [user];
+  }), [w.history]);
+  const session = { key, name, agent, model: model.join(" "), _nodeId: node, exchanges, pending: w.pending };
   const canSend = Boolean(view) && !view?.revoked && !view?.link_conflict && !w.busy && w.error !== "load";
   const hasPlan = Boolean(view && (view.goal?.trim() || view.stage?.trim() || view.roadmap?.trim()));
   const controls = (<div className="pr-tabs">
         <div role="group" aria-label={t("pr.display")}>
-          <button aria-pressed={mode === "board"} onClick={() => setMode("board")}>
+          <button aria-pressed={mode === "board"} onClick={() => setSelected("board")}>
             {t("pr.board")}
           </button>
           {!mobile && (
-            <button aria-pressed={mode === "split"} onClick={() => setMode("split")}>
+            <button aria-pressed={mode === "split"} onClick={() => setSelected("split")}>
               {t("pr.split")}
             </button>
           )}
-          <button aria-pressed={mode === "chat" || (mobile && visible)} onClick={() => setMode("chat")}>
+          <button aria-pressed={mode === "chat" || (mobile && visible)} onClick={() => setSelected("chat")}>
             {t("pr.chat")}
           </button>
         </div>
@@ -65,8 +67,8 @@ function NodeWorkspace({ root, node, mobile, children }: WorkspaceProps) {
     <div className="pr-workspace" ref={workspace}>
       {controlsTarget ? createPortal(controls, controlsTarget) : controls}
       <div className="pr-panes">
-        <aside hidden={!visible} className="pr-panel" style={{ flexBasis: showBoard ? w.width + "%" : "100%" }}>
-          {(view?.revoked || view?.revocable || hasPlan || view?.link_conflict || w.error) && (
+        {selected && <aside hidden={!visible} className="pr-panel" style={{ flexBasis: showBoard ? w.width + "%" : "100%" }}>
+          {(view?.revoked || view?.revocable || hasPlan || unverified || view?.link_conflict || w.error) && (
             <div className="pr-head">
               <div className="pr-top">
                 {view?.revoked && <span className="pr-state">{t("pr.paused")}</span>}
@@ -92,64 +94,36 @@ function NodeWorkspace({ root, node, mobile, children }: WorkspaceProps) {
                   {view.roadmap && <MarkdownViewer content={view.roadmap} root={root} />}
                 </details>
               )}
+              {unverified && <p role="alert">{t("pr.msg.unverified")}</p>}
               {view?.link_conflict && <p role="alert">{t("pr.linkConflict")}</p>}
               {w.error && <p role="alert">{t(w.error === "write" ? "pr.failed" : "pr.loadError")}</p>}
             </div>
           )}
-          <div
-            ref={history}
-            className="pr-history"
-            role="log"
-            aria-label={t("pr.chat")}
-            onScroll={(e) => {
-              const el = e.currentTarget;
-              pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 55;
+          <SessionViewer
+            interactionMode="drawer"
+            rootId={root}
+            session={session}
+            loading={!view && !w.error}
+            externalHistory={{
+              before: w.more ? (
+                <button className="pr-older" disabled={w.busy} onClick={() => void w.refresh(w.history[0]?.seq)}>
+                  {t("pr.older")}
+                </button>
+              ) : null,
             }}
-          >
-            {w.more && (
-              <button disabled={w.busy} onClick={() => {
-                const el = history.current;
-                if (el) anchor.current = el.scrollHeight - el.scrollTop;
-                void w.refresh(w.history[0]?.seq);
-              }}>{t("pr.older")}</button>
-            )}
-            {!view?.link_conflict && !w.history.length && <div className="pr-empty">{t("pr.empty")}</div>}
-            {w.history.map((msg) => (
-              <article key={msg.id}>
-                <div className="pr-bubble">{msg.body}</div>
-                <div className="pr-meta">
-                  {msg.at && new Date(msg.at).toLocaleString() + " · "}
-                  {t(`pr.msg.${msg.state}` as any)}
-                </div>
-                {msg.answer && (
-                  <div className="pr-answer">
-                    <MarkdownViewer content={msg.answer} root={root} />
-                  </div>
-                )}
-              </article>
-            ))}
-          </div>
-          <form className="pr-compose" onSubmit={(e) => { e.preventDefault(); w.send(); }}>
-            <textarea
-              aria-label={t("pr.chat")}
-              value={w.draft}
-              rows={2}
-              placeholder={t("pr.placeholder")}
-              disabled={w.busy}
-              onChange={(e) => w.setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (!e.nativeEvent.isComposing && !e.shiftKey && (!mobile || e.metaKey || e.ctrlKey) && e.key === "Enter" && canSend) {
-                  e.preventDefault();
-                  w.send();
-                }
-              }}
-            />
-            <div className="pr-row">
-              <small>{w.pending ? t("pr.pending") : !mobile && t("pr.hint")}</small>
-              <button type="submit" className="pr-primary" disabled={!canSend || !w.draft.trim()}>{t("pr.send")}</button>
-            </div>
-          </form>
-        </aside>
+            onEditUserMessage={(content) => setEdit(prev => ({ id: (prev?.id ?? 0) + 1, content }))}
+          />
+          <ActionBar
+            currentRootId={root}
+            currentSession={{ key, name, type: "chat", agent, root_id: root, projectNodeId: node }}
+            status={canSend ? "connected" : "disconnected"}
+            editDraftRequest={edit}
+            inputHistory={w.history.map(msg => msg.body)}
+            mobileEnterKeySends={w.mobileEnterKeySends}
+            sendShortcut={w.sendShortcut}
+            onSendMessage={w.send}
+          />
+        </aside>}
         {visible && showBoard && (
           <div
             className="pr-divider"

@@ -123,24 +123,24 @@ export function ActionBarControls(props: ActionBarControlsProps) {
   } = props;
   return (
     <div style={{ position: "absolute", right: isMobile ? "4px" : "8px", bottom: isMultiLine ? "6px" : "50%", transform: isMultiLine ? "none" : "translateY(50%)", display: "flex", alignItems: "center", gap: isMobile ? "0px" : "2px", zIndex: 5, transition: "all 0.2s cubic-bezier(0.4, 0, 0, 2, 1)" }}>
-      <SessionRing
-        hasBoundSession={hasBoundSession}
-        canOpenSessionDrawer={canOpenSessionDrawer}
-        sessionDrawerOpen={sessionDrawerOpen}
-        detachedBoundSession={detachedBoundSession}
-        accentColorRaw={accentColorRaw}
-        accentHex={accentHex}
-        currentSession={currentSession ?? null}
-        currentRootId={currentRootId}
-        onSessionClick={onSessionClick ?? (() => {})}
-        onDraggingChange={onDraggingChange}
-        onNewSession={onNewSession ?? (() => {})}
-        onResetForNewSession={resetForNewSession}
-        onSelectProject={onSelectProject ?? (() => {})}
-        onSelectSession={onSelectSession ?? (() => {})}
-      />
+      {!currentSession?.projectNodeId && <>
+        <SessionRing
+          hasBoundSession={hasBoundSession}
+          canOpenSessionDrawer={canOpenSessionDrawer}
+          sessionDrawerOpen={sessionDrawerOpen}
+          detachedBoundSession={detachedBoundSession}
+          accentColorRaw={accentColorRaw}
+          accentHex={accentHex}
+          currentSession={currentSession ?? null}
+          currentRootId={currentRootId}
+          onSessionClick={onSessionClick ?? (() => {})}
+          onDraggingChange={onDraggingChange}
+          onNewSession={onNewSession ?? (() => {})}
+          onResetForNewSession={resetForNewSession}
+          onSelectProject={onSelectProject ?? (() => {})}
+          onSelectSession={onSelectSession ?? (() => {})}
+        />
 
-      <>
         <ModeSelector mode={mode} onModeChange={setMode} compact={true} disabled={isModeLocked} viewportMenu accentColor={accentHex} onOpenChange={setModeSelectorOpen} />
         {mode !== "command" ? (
           <div>
@@ -206,6 +206,8 @@ export function ActionBarControls(props: ActionBarControlsProps) {
             compact={true}
           />
         )}
+      </>}
+      <>
         <button
           type="button"
           onMouseDown={(event) => event.preventDefault()}

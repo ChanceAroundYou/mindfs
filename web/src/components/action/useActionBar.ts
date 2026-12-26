@@ -94,7 +94,7 @@ export function useActionBar(props: ActionBarProps) {
     setActiveCandidateIndex,
     candidateItemRefs,
     bumpPromptCandidateRefresh,
-  } = useCandidates({ activeToken, currentRootId, agent, mode, isFocused, clearActiveToken });
+  } = useCandidates({ projectNodeId: currentSession?.projectNodeId, activeToken, currentRootId, agent, mode, isFocused, clearActiveToken });
   const clearCandidates = useCallback(() => {
     setCandidates([]);
     setActiveCandidateIndex(0);
@@ -159,6 +159,7 @@ export function useActionBar(props: ActionBarProps) {
   }, [currentSession?.key, currentSession?.session_key, currentSession?.pending]);
 
   useEffect(() => {
+    if (currentSession?.projectNodeId) return;
     const nid = getRootNodeId(currentRootId || "") as any;
     Promise.all([fetchAgents(true, nid), fetchShells(true, nid)])
       .then(([nextAgents, nextShells]) => {
@@ -166,7 +167,7 @@ export function useActionBar(props: ActionBarProps) {
         setShells(nextShells);
       })
       .catch((err) => console.error("Failed to fetch agents:", err));
-  }, [agentsVersion, currentRootId]);
+  }, [agentsVersion, currentRootId, currentSession?.projectNodeId]);
 
   useEffect(() => {
     if (mode !== "command" || shells.length === 0) {
@@ -348,14 +349,14 @@ export function useActionBar(props: ActionBarProps) {
     return () => window.removeEventListener("keydown", cancelOnEscape);
   }, [handleCancel, isCompositionActive, isMobile, showCancel]);
 
-  const inputPlaceholder = currentSession && !currentSession.pending
+  const inputPlaceholder = currentSession?.projectNodeId ? t("pr.placeholder") : currentSession && !currentSession.pending
     ? t("action.placeholder.newSessionSwipe")
     : mode === "chat" && !isFocused
       ? t(blurPlaceholderKey)
       : t(modePlaceholderKeys[mode]);
   const editorInsets = composerEditorInsets(
     isMultiLine,
-    mode === "command" ? (isMobile ? 92 : 116) : isMobile ? 124 : 148,
+    currentSession?.projectNodeId ? 72 : mode === "command" ? (isMobile ? 92 : 116) : isMobile ? 124 : 148,
   );
   const editorMinHeight = 44;
   const handleAgentRestart = useCallback(async (targetAgent: string) => {

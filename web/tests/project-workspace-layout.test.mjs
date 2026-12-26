@@ -30,3 +30,13 @@ test('project conversation is directly writable and renders replies as Markdown'
   expect(workspace).not.toContain('action: "default"');
   expect(hook).toContain('action: "message", body: text, request_id: attempt.current.id');
 });
+
+test('project chat mounts the normal viewer and composer with its own transport', () => {
+  const workspace = read('../src/components/task/ProjectWorkspace.tsx');
+  const viewer = read('../src/components/session/SessionViewer.tsx');
+  expect(workspace).toContain('<SessionViewer');
+  expect(workspace).toContain('<ActionBar');
+  expect(workspace).not.toMatch(/<textarea|pr-bubble|pr-compose/);
+  expect(viewer).toContain('const sessionKey = externalHistory ? null :');
+  expect(workspace).toContain('onSendMessage={w.send}');
+});

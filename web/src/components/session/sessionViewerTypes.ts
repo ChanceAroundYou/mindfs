@@ -56,6 +56,8 @@ export type ExchangeArray = NonNullable<SessionItem["exchanges"]>;
 
 export type SessionViewerProps = {
   session: SessionItem | null;
+  /** Caller owns the exchanges and pagination. Never open a managed session for this view. */
+  externalHistory?: { before: React.ReactNode };
   /** 委托态：自己闲、后代在跑 → 空心「子代理运行中」（列表/头部/底部三处一致） */
   presence?: "running" | "awaiting" | "delegating" | "idle";
   loading?: boolean;
