@@ -26297,7 +26297,7 @@ groups:
       - 'server/internal/kanban/project_dialog_consume.go:receipt, changed, err := store.ProjectInbox().Consume('
       - 'server/internal/kanban/project_dialog_consume_test.go:func TestLCProjectDialogConsume('
       - 'server/internal/kanban/project_dialog_consume_edge_test.go:func TestLCProjectDialogConsumeEdgeCases('
-      - 'server/internal/kanban/project_context_turns.go:runErr = commitProjectDialogAnswer('
+      - 'server/internal/kanban/project_context_turns.go:runErr = commitProjectDialogAnswerWithPlan('
       - 'server/internal/kanban/project_dialog.go:s.notifyProjectDialog(msg.RootID,'
       - 'server/internal/kanban/project_context.go:s.notifyProjectDialog(rootID, ref.ProjectID, contextKey)'
       - 'server/internal/kanban/project_dialog_dispatch.go:func (rs *RouterService) ServeProjectDialog('
