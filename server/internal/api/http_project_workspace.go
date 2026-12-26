@@ -17,6 +17,8 @@ import (
 
 type ProjectWorkspace struct {
 	kanban.ProjectPlan
+	StopMessageID string `json:"stop_message_id"`
+
 	Agents     []projectAgentOption       `json:"agents"`
 	RootID     string                     `json:"root_id"`
 	ProjectID  string                     `json:"project_id,omitempty"`
@@ -38,6 +40,8 @@ type ProjectWorkspace struct {
 }
 
 type workspaceInput struct {
+	MessageID string `json:"message_id"`
+
 	Effort *string `json:"effort"`
 	Agent  string  `json:"agent"`
 	Model  string  `json:"model"`
@@ -99,7 +103,7 @@ func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Requ
 			if before == 0 {
 				v.Status = h.AppContext.projectSessionStatus(ctx, v.Main)
 			}
-			v.Messages, err = svc.WorkspaceHistory(ctx, v.Main, before)
+			v.Messages, v.StopMessageID, err = svc.WorkspaceHistory(ctx, v.Main, before)
 			if err != nil {
 				respondError(w, 503, errInvalidRequest("history unavailable"))
 				return
@@ -114,6 +118,8 @@ func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	switch cmd.Action {
+	case "stop":
+		err = svc.StopProjectDialog(ctx, v.Main, cmd.MessageID)
 	case "select_agent":
 		err = h.selectWorkspaceRouter(ctx, c, v, cmd.Agent, cmd.Model, cmd.Effort)
 	case "initialize":

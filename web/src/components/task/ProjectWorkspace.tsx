@@ -83,6 +83,7 @@ function NodeWorkspace({ root, node, name, mobile, counts, children }: Workspace
           {(view || unverified || w.error) && (
             <div className="pr-head">
               {view && <ProjectPlanRow root={root} plan={view} counts={counts} />}
+              {w.history[w.history.length - 1]?.state === "stopped" && <p role="status">{t("pr.msg.stopped")}</p>}
               {unverified && <p role="alert">{t("pr.msg.unverified")}</p>}
               {w.error && <p role="alert">
                 {t(w.error === "write" ? "pr.failed" : w.denied ? `pr.${w.denied}` : "pr.loadError")}
@@ -108,13 +109,14 @@ function NodeWorkspace({ root, node, name, mobile, counts, children }: Workspace
           />
           <ActionBar
             currentRootId={root}
-            currentSession={{ key, session_key: view?.session_key, pending: w.pending, name, type: "chat", agent, model: session.model, effort: view?.effort, projectAgent, root_id: root, projectNodeId: node }}
+            currentSession={{ key, session_key: view?.session_key, pending: Boolean(view?.stop_message_id) && canSend, name, type: "chat", agent, model: session.model, effort: view?.effort, projectAgent, root_id: root, projectNodeId: node }}
             status={canSend ? "connected" : "disconnected"}
             editDraftRequest={edit}
             inputHistory={w.history.map(msg => msg.body)}
             mobileEnterKeySends={w.mobileEnterKeySends}
             sendShortcut={w.sendShortcut}
             onSendMessage={w.send}
+            onCancelCurrentTurn={w.stop}
           />
         </aside>}
         {visible && showBoard && (

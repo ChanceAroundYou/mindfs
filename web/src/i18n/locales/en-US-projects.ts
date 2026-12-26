@@ -20,6 +20,8 @@ export const enUSProjects = {
   "pr.msg.received": "Delivered",
   "pr.msg.consumed": "Received, awaiting result",
   "pr.msg.processed": "Answered",
+  "pr.msg.stopped": "Reply stopped. Running tasks are unaffected.",
+  "pr.stop": "Stop this reply",
   "pr.msg.unverified": "Unverified reply",
   "pr.placeholder": "Message Project Router…",
   "pr.pending": "Awaiting reply",

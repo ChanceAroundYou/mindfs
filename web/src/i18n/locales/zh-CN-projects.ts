@@ -20,6 +20,8 @@ export const zhCNProjects = {
   "pr.msg.received": "已送达",
   "pr.msg.consumed": "已接收，等待结果",
   "pr.msg.processed": "已答复",
+  "pr.msg.stopped": "本轮回复已停止，已启动的任务不受影响。",
+  "pr.stop": "停止本轮回复",
   "pr.msg.unverified": "答复证据不完整",
   "pr.placeholder": "向项目 Router 发送消息…",
   "pr.pending": "等待 Router 答复",

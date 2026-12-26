@@ -39,6 +39,7 @@ test('project chat mounts the normal viewer and composer with its own transport'
   expect(workspace).not.toMatch(/<textarea|pr-bubble|pr-compose/);
   expect(viewer).toContain('const sessionKey = externalHistory ? null :');
   expect(workspace).toContain('onSendMessage={w.send}');
+  expect(workspace).toContain('onCancelCurrentTurn={w.stop}');
 });
 
 test('project Agent uses the composer next to attachments, without a panel border or duplicate status', () => {

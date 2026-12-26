@@ -30,6 +30,7 @@ var (
 // ProjectDialogResult 是一条项目对话消息的只读结果。Body 只在 processed 且
 // 证据全部对上时非空；出错时 Body/ReplyID 恒空。
 type ProjectDialogResult struct {
+	stopped    bool
 	answeredAt string
 	MessageID  string            `json:"message_id"`
 	State      ProjectInboxState `json:"state,omitempty"`
@@ -128,6 +129,7 @@ func (s *Service) loadProjectDialogResult(ctx context.Context, tx *sql.Tx, targe
 		// 未处理完的消息只报阶段，绝不给正文。
 		return nil
 	case ProjectInboxRevoked:
+		out.stopped = r.RevokeReason == projectDialogUserStop
 		return fmt.Errorf("%w: %s", ErrProjectInboxRevoked, requestID)
 	case ProjectInboxProcessed:
 	default:

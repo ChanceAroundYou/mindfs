@@ -254,6 +254,7 @@ export function ActionBarControls(props: ActionBarControlsProps) {
         </button>
         <button
           data-composer-send
+          aria-label={showCancel && currentSession?.projectNodeId ? t("pr.stop") : undefined}
           data-state={showCancel ? "cancel" : "send"}
           type="button"
           onMouseDown={(event) => event.preventDefault()}
