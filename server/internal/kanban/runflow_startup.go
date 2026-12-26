@@ -67,16 +67,31 @@ func retireEmptyRunflowDuplicates(tx *sql.Tx, pairs [][2]string) error {
 			}
 		}
 	}
+	// An older installer may have recreated all three old tables after a
+	// successful migration. Allocate one fresh namespace for the entire group,
+	// leaving previous generations, indexes and their internal references intact.
+	prefix := "retired_empty_"
+	for generation := 2; ; generation++ {
+		var occupied bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_schema
+ WHERE lower(name) IN (?,?,?))`, prefix+pairs[0][0], prefix+pairs[1][0], prefix+pairs[2][0]).Scan(&occupied); err != nil {
+			return err
+		}
+		if !occupied {
+			break
+		}
+		prefix = fmt.Sprintf("retired_empty_%d_", generation)
+	}
 	for _, pair := range pairs {
-		if _, err := tx.Exec("ALTER TABLE " + pair[0] + " RENAME TO retired_empty_" + pair[0]); err != nil {
+		if _, err := tx.Exec("ALTER TABLE " + pair[0] + " RENAME TO " + prefix + pair[0]); err != nil {
 			return fmt.Errorf("preserve empty %s: %w", pair[0], err)
 		}
 	}
 	var dependent bool
 	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_schema
- WHERE instr(lower(sql),'retired_empty_workflow_')>0
- AND NOT (type IN ('table','index') AND tbl_name IN
- ('retired_empty_workflow_runs','retired_empty_workflow_node_runs','retired_empty_workflow_run_events')))`).Scan(&dependent); err != nil {
+ WHERE instr(lower(sql),?)>0
+ AND NOT (type IN ('table','index') AND lower(tbl_name) IN (?,?,?)))`,
+		prefix+"workflow_", prefix+pairs[0][0], prefix+pairs[1][0], prefix+pairs[2][0]).Scan(&dependent); err != nil {
 		return err
 	}
 	if dependent {

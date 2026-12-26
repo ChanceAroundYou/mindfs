@@ -89,3 +89,45 @@ func TestDuplicateRunflowStartup(t *testing.T) {
 		})
 	}
 }
+
+// 重现 Windows 新版 → 旧安装包重建旧表 → 新版再次打开同一设备库。
+func TestRecreatedLegacyRunflowTables(t *testing.T) {
+	root := fs.NewRootInfo("edge", "edge", t.TempDir())
+	s, err := NewTaskStore(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const old = `CREATE TABLE workflow_runs(id TEXT PRIMARY KEY);
+CREATE TABLE workflow_node_runs(id TEXT PRIMARY KEY, harness TEXT, run_id TEXT REFERENCES workflow_runs(id));
+CREATE TABLE workflow_run_events(id TEXT PRIMARY KEY);
+CREATE INDEX IF NOT EXISTS idx_workflow_node_runs_run ON workflow_node_runs(run_id);`
+	for cycle := 1; cycle <= 3; cycle++ {
+		if _, err := s.db.Exec(old); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+		s, err = NewTaskStore(root)
+		if err != nil {
+			t.Fatalf("cycle %d: %v", cycle, err)
+		}
+		if s.hasLegacyRunflowSchema() || s.hasTable("workflow_run_events") {
+			t.Fatal("legacy names active")
+		}
+		var n int
+		if err := s.db.QueryRow("SELECT count(*) FROM sqlite_schema WHERE type='table' AND name GLOB 'retired_empty_*'").Scan(&n); err != nil || n != 3*cycle {
+			t.Fatalf("cycle %d: preserved=%d err=%v", cycle, n, err)
+		}
+	}
+	defer s.Close()
+	if err := s.upgradeRunflowNames(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(old + "CREATE VIEW pending_legacy AS SELECT * FROM workflow_runs;"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.upgradeRunflowNames(); err == nil || !s.hasTable("workflow_runs") {
+		t.Fatalf("external dependency did not roll back: %v", err)
+	}
+}

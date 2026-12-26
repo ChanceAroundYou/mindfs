@@ -26112,6 +26112,7 @@ groups:
       - 'server/app/project_workspace_test.go:legacy link blocked project chat'
       - 'web/tests/project-workspace-layout.test.mjs:project conversation is directly writable'
       - 'server/internal/kanban/runflow_startup_test.go:func TestDuplicateRunflowStartup('
+      - 'server/internal/kanban/runflow_startup_test.go:func TestRecreatedLegacyRunflowTables('
       - 'server/internal/kanban/project_dialog_action_test.go:func TestLCProjectClaudeReadHidesPilotWrite('
       - 'server/internal/api/project_claude_real_test.go:func TestLCProjectClaudeRealSDKRead('
       - 'server/internal/agent/claude/project_isolation_test.go:func TestProjectClaudeIsolation('
