@@ -9,7 +9,7 @@
 | 角色 | 中文标签 | 能力要点 | 本机实例 |
 |---|---|---|---|
 | `controller` | 主控 | 权威控制面 + 前端 + 数据面 + relay hub + 节点登记 | **本机**（`home`，127.0.0.1:7331） |
-| `worker` | 运行节点 | 仅数据面、可拨出 relay；控制面与静态资源一律 403 | **pc-wsl / fn**（7331） |
+| `worker` | 运行节点 | 仅数据面、可拨出 relay；控制面与静态资源一律 403 | **pc-wsl / fn**（7331）；**hasee-wsl**（7341，本地运行，待登记） |
 | `edge` | 边控 | 前端 + 控制面副本/代理 + 数据面、可拨出 relay、可被提升 | **pc / hasee**（Windows 边控端，缺省 0.0.0.0:7331） |
 
 一个账户最多一台 controller。worker 可拨 relay 收任务，但不因此获得控制面；edge 的副本
@@ -21,6 +21,7 @@
 |---|---|---|---|---|---|---|
 | **本机** | Proxmox VM Ubuntu 26.04 | `home.xiaokubao.space` (192.168.1.6) / `home` | `controller` | 迁移后为 user `~/.config/systemd/user/mindfs.service` | `127.0.0.1:7331` | 迁移后用 `systemctl --user restart mindfs` |
 | **pc-wsl** | WSL Ubuntu 24.04 | `pc.xiaokubao.space` / `pc-wsl` | `worker` | user `~/.config/systemd/user/mindfs.service` | `127.0.0.1:7331` | `ssh pc-wsl 'systemctl --user restart mindfs'`，Agent 可执行 |
+| **hasee-wsl** | hasee 上的 WSL | `hasee-wsl` | `worker`（待主控登记） | user `~/.config/systemd/user/mindfs.service` | `127.0.0.1:7341` | `ssh hasee-wsl 'systemctl --user restart mindfs'`（需授权） |
 | **fn** | fnOS | `fn.xiaokubao.space` / `fn` | `worker` | user `~/.config/systemd/user/mindfs.service` | `0.0.0.0:7331` | `ssh fn 'systemctl --user restart mindfs'`，Agent 可执行 |
 | **pc** | 同台物理 PC 的 Windows 边控端 | `ssh pc` → 宿主 `小哭包` / `pc`（旧直连前缀 `/mindfs-win`） | `edge` | 计划任务 `\mindfs`（S4U + Boot/Logon 触发，Session 0） | `config.addr`（`0.0.0.0:7332`） | `schtasks /end` → 停 Session 1 同名 `mindfs.exe` → `schtasks /run`；完整序列见 `scripts/deploy-win.sh` |
 | **hasee** | 另一台 Windows 边控端（2026-12-07 装机） | `ssh hasee` → `粘粘包` / `hasee` | `edge` | 计划任务 `\mindfs`（S4U，Session 0） | `config.addr`（`0.0.0.0:7331`） | 同上；`scripts/deploy-win.sh <VERSION> hasee` |

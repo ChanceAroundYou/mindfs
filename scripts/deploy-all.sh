@@ -10,7 +10,7 @@
 #   bash scripts/deploy-all.sh --no-restart    # 所有设备仅安装，不重启
 #   bash scripts/deploy-all.sh --no-local-restart # 本机仅安装，远端设备正常重启
 #
-#   --skip-pc-wsl / --skip-fn / --skip-windows   跳过指定目标的安装、重启和探测
+#   --skip-pc-wsl / --skip-hasee-wsl / --skip-fn / --skip-windows   跳过指定目标的安装、重启和探测
 #   --list-targets                    只打印本次目标，不构建或部署
 # 环境变量:
 #   MINDFS_WIN_NODES   要部署的 Windows 边控端列表（缺省 "pc hasee"）
@@ -27,6 +27,7 @@ MESSAGE=""
 DO_RESTART=1
 LOCAL_RESTART=1
 INCLUDE_WSL=1
+INCLUDE_HASEEWSL=1
 INCLUDE_FN=1
 LIST_TARGETS=0
 read -r -a WIN_TARGETS <<< "${MINDFS_WIN_NODES:-pc hasee}"
@@ -46,6 +47,7 @@ while [[ $# -gt 0 ]]; do
     --no-restart) DO_RESTART=0; shift ;;
     --no-local-restart) LOCAL_RESTART=0; shift ;;
     --skip-pc-wsl) INCLUDE_WSL=0; shift ;;
+    --skip-hasee-wsl) INCLUDE_HASEEWSL=0; shift ;;
     --skip-fn) INCLUDE_FN=0; shift ;;
     --skip-windows) WIN_TARGETS=(); shift ;;
     --list-targets) LIST_TARGETS=1; shift ;;
@@ -57,6 +59,7 @@ done
 if [[ $LIST_TARGETS == 1 ]]; then
   targets=("${WIN_TARGETS[@]}" home)
   if [[ $INCLUDE_FN == 1 ]]; then targets=(fn "${targets[@]}"); fi
+  if [[ $INCLUDE_HASEEWSL == 1 ]]; then targets=(hasee-wsl "${targets[@]}"); fi
   if [[ $INCLUDE_WSL == 1 ]]; then targets=(pc-wsl "${targets[@]}"); fi
   echo "${targets[*]}"
   exit 0
@@ -153,11 +156,16 @@ fi
 
 # ── 5. worker 端：调用独立部署脚本（各自可单独运行/测试） ──
 if [[ $DO_RESTART == 0 ]]; then
-  export MINDFS_PCWSL_RESTART=0 MINDFS_FN_RESTART=0
+  export MINDFS_PCWSL_RESTART=0 MINDFS_HASEEWSL_RESTART=0 MINDFS_FN_RESTART=0
 fi
 if [[ $INCLUDE_WSL == 1 ]]; then
   step "部署 pc-wsl"
   bash "$ROOT/scripts/deploy-wsl.sh" "$VERSION" || die "pc-wsl 部署失败"
+fi
+
+if [[ $INCLUDE_HASEEWSL == 1 ]]; then
+  step "部署 hasee-wsl"
+  MINDFS_WSL_NODE=hasee-wsl bash "$ROOT/scripts/deploy-wsl.sh" "$VERSION" || die "hasee-wsl 部署失败"
 fi
 
 if [[ $INCLUDE_FN == 1 ]]; then
@@ -229,6 +237,7 @@ report_role() {
 }
 report_role "本机" "" "7331" controller curl
 if [[ $INCLUDE_WSL == 1 ]]; then report_role "pc-wsl" "$WSL_HOST" "7331" worker curl; fi
+if [[ $INCLUDE_HASEEWSL == 1 ]]; then report_role "hasee-wsl" "${MINDFS_HASEEWSL_HOST:-hasee-wsl}" "${MINDFS_HASEEWSL_PORT:-7341}" worker curl; fi
 if [[ $INCLUDE_FN == 1 ]]; then report_role "fn" "$FN_HOST" "7331" worker curl; fi
 for win_node in "${WIN_TARGETS[@]}"; do
   case "$win_node" in
