@@ -107,7 +107,7 @@ func (s *AppContext) ProjectClaudeReadCapability(req kanban.ProjectDialogReadGra
 }
 
 func (s *AppContext) ProbeProjectClaudeRead(ctx context.Context, req kanban.ProjectDialogReadGrantRequest) (kanban.RouterReadCapability, error) {
-	if s == nil || s.Kanban == nil || s.Kanban.RouterConfig().Agent != "claude" || req.Adapter != "claude" || req.ProjectID == "" || req.ContextKey != kanban.ProjectMainContextKey || CheckProjectClaudeAdapter(s.Agents, "claude") != nil {
+	if s == nil || s.Kanban == nil || s.Kanban.ProjectRouterConfig(req.Ref).Agent != "claude" || req.Adapter != "claude" || req.ProjectID == "" || req.ContextKey != kanban.ProjectMainContextKey || CheckProjectClaudeAdapter(s.Agents, "claude") != nil {
 		return kanban.RouterReadCapability{}, errClaudeReadEvidenceMissing
 	}
 	var empty kanban.RouterReadCapability
@@ -205,7 +205,7 @@ func (s *AppContext) checkProjectSend(turn *kanban.ProjectContextTurn, req kanba
 			return err
 		}
 	case "codex":
-		if s.Kanban == nil || s.Kanban.RouterConfig().Agent != "codex" {
+		if s.Kanban == nil || s.Kanban.ProjectRouterConfig(turn.Ref).Agent != "codex" {
 			return errors.New("workspace router adapter changed")
 		}
 		if err := CheckProjectCodexAdapter(s.Agents, in.Agent); err != nil {

@@ -98,7 +98,7 @@ func (s *AppContext) runProjectContextRouterTurn(ctx context.Context, req kanban
 	if err := requireProjectReadSendEvidence(turn, agentName, req.Tools); err != nil {
 		return kanban.RouterAgentResult{}, err
 	}
-	if turn.ContextKey == kanban.ProjectMainContextKey && agentName == "claude" && len(req.Tools) > 0 && (s.Kanban == nil || s.Kanban.RouterConfig().Agent != "claude") {
+	if turn.ContextKey == kanban.ProjectMainContextKey && agentName == "claude" && len(req.Tools) > 0 && (s.Kanban == nil || s.Kanban.ProjectRouterConfig(turn.Ref).Agent != "claude") {
 		return kanban.RouterAgentResult{}, kanban.ErrRouterReadCapabilityUnverified
 	}
 	return s.sendProjectSDKTurn(ctx, req, turn, rootID, agentName)

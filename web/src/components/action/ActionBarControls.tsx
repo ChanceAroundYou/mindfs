@@ -207,6 +207,19 @@ export function ActionBarControls(props: ActionBarControlsProps) {
           />
         )}
       </>}
+      {currentSession?.projectAgent && (
+        <fieldset disabled={sending || currentSession.projectAgent.disabled}
+          style={{ padding: 0, margin: 0, border: 0, minWidth: 0 }}>
+          <AgentSelector
+            agent={currentSession.agent}
+            model={currentSession.model}
+            agents={currentSession.projectAgent.options}
+            onAgentChange={currentSession.projectAgent.select}
+            compact allowDefaultModel defaultExpandOptions viewportMenu
+            onOpenChange={setAgentSelectorOpen}
+          />
+        </fieldset>
+      )}
       <>
         <button
           type="button"

@@ -104,7 +104,7 @@ func (s *Service) projectDialogReadGrantRequest(c ProjectContext, rootPath strin
 	return ProjectDialogReadGrantRequest{
 		ProjectID: c.ProjectID, ContextKey: c.ContextKey, OwnerID: c.OwnerID,
 		TaskID: c.TaskID, RootID: c.RootID, RootPath: rootPath, Ref: c.Ref,
-		Adapter: strings.TrimSpace(s.RouterConfig().Agent),
+		Adapter: strings.TrimSpace(s.ProjectRouterConfig(c.Ref).Agent),
 	}
 }
 
@@ -189,7 +189,7 @@ func (s *Service) projectDialogReadToolSpecs(turn *ProjectContextTurn) ([]Router
 		req := ProjectDialogReadGrantRequest{
 			ProjectID: turn.ProjectID, ContextKey: turn.ContextKey, OwnerID: turn.OwnerID,
 			TaskID: turn.TaskID, RootID: rootID, RootPath: rootPath, Ref: ref,
-			Adapter: strings.TrimSpace(s.RouterConfig().Agent),
+			Adapter: strings.TrimSpace(s.ProjectRouterConfig(turn.Ref).Agent),
 		}
 		return s.resolveProjectDialogReadGrant(context.Background(), req)
 	}

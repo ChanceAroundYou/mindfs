@@ -72,9 +72,6 @@
 .pr-panel:not([hidden]) {
   flex: 0 1 auto;
   overflow: hidden;
-  border-radius: 14px;
-  border: 1px solid var(--border-color);
-  background: var(--panel-bg);
 }
 .pr-divider {
   flex: none;

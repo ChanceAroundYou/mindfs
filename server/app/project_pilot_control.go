@@ -82,7 +82,7 @@ func (m *workspaceManager) pilotControl(ws *api.AppContext, src *projectDialogRe
 func (m *workspaceManager) projectAccess(ctx context.Context, ws *api.AppContext, src *projectDialogReadGrantSource, store *kanban.TaskStore, main kanban.ProjectContext, path string) (api.PilotSnapshot, error) {
 	var v api.PilotSnapshot
 	unavailable := errors.New("project binding unavailable")
-	cfg := ws.Kanban.RouterConfig()
+	cfg := ws.Kanban.ProjectRouterConfig(main.Ref)
 	req := kanban.ProjectDialogReadGrantRequest{RootID: main.RootID, RootPath: path, ProjectID: main.ProjectID, ContextKey: main.ContextKey, OwnerID: main.OwnerID, Ref: main.Ref, Adapter: cfg.Agent}
 	if err := src.checkTrustedFacts(ctx, req); err != nil {
 		return v, err

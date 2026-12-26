@@ -27,11 +27,13 @@ export type Workspace = Plan & {
   link_conflict?: boolean;
   occupied: boolean;
   pilot_task?: string;
+  agents?: { name: string; models: import("../../shared/agentTypes").AgentModelInfo[] | null }[] | null;
   model: string;
   state: string;
   messages: Exchange[] | null;
 };
 export type WorkspaceAction =
+  | { action: "select_agent"; agent: string; model: string }
   | { action: "initialize" | "issue_read" | "revoke_read" }
   | { action: "message"; body: string; request_id: string };
 

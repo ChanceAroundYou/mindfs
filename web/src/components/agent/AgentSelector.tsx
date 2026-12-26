@@ -328,7 +328,7 @@ export function AgentSelector(props: AgentSelectorProps & { showModelLabel?: boo
                       ) : null}
                     </>
                   ) : null}
-                  {submenuSupportsLongContext ? (
+                  {submenuSupportsLongContext && rest.onLongContextChange ? (
                     <button
                       type="button"
                       onClick={(e) => {

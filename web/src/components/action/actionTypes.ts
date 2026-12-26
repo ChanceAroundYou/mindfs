@@ -6,7 +6,12 @@ import { type Session } from "../../services/session";
 
 export type SessionInfo = {
   key: string;
-  /** Project conversations use a fixed Router and an explicit target for files. */
+  /** Project changes go to the bound workspace, never to global agent defaults. */
+  projectAgent?: {
+    options: import("../../shared/agentTypes").AgentStatus[];
+    select: (agent: string, model?: string) => void;
+    disabled: boolean;
+  };
   projectNodeId?: string;
   session_key?: string;
   root_id?: string;

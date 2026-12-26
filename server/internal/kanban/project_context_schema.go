@@ -11,6 +11,11 @@ import (
 // 单独成文件：共享迁移入口与 schema.go 由主线整合，这里用幂等建表保证本单元
 // 可独立验证；表只增不改，既有 router_sessions 的任务作用域行保持原样。
 const schemaProjectContextDDL = `
+CREATE TABLE IF NOT EXISTS project_router_selection (
+ node_id TEXT NOT NULL, root_id TEXT NOT NULL, project_id TEXT NOT NULL,
+ root_instance TEXT NOT NULL, revision INTEGER NOT NULL, agent TEXT NOT NULL, model TEXT NOT NULL,
+ PRIMARY KEY(node_id,root_id,project_id,root_instance,revision)
+);
 CREATE TABLE IF NOT EXISTS project_contexts (
   project_id TEXT NOT NULL,
   context_key TEXT NOT NULL,

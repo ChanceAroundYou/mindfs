@@ -35,7 +35,7 @@ func (w workspaceClaudeCapability) resolve(ctx context.Context, req kanban.Proje
 			return empty, err
 		}
 	}
-	if w.service == nil || w.service.RouterConfig().Agent != req.Adapter {
+	if w.service == nil || w.service.ProjectRouterConfig(req.Ref).Agent != req.Adapter {
 		return empty, fmt.Errorf("workspace router agent missing or changed")
 	}
 	ws, ok := w.service.Roots.(*api.AppContext)

@@ -40,3 +40,12 @@ test('project chat mounts the normal viewer and composer with its own transport'
   expect(viewer).toContain('const sessionKey = externalHistory ? null :');
   expect(workspace).toContain('onSendMessage={w.send}');
 });
+
+test('project Agent uses the composer next to attachments, without a panel border or duplicate status', () => {
+  const css = read('../src/components/task/projectWorkspace.css');
+  const controls = read('../src/components/action/ActionBarControls.tsx');
+  const viewer = read('../src/components/session/SessionViewer.tsx');
+  expect(css.match(/\.pr-panel:not\(\[hidden\]\) \{[^}]*\}/)?.[0]).not.toMatch(/border|radius/);
+  expect(controls).toMatch(/<AgentSelector[\s\S]*?projectAgent\.select[\s\S]*?attachmentInputRef\.current\?\.click/);
+  expect(viewer).toContain('!externalHistory && <SessionViewerStatusBar');
+});

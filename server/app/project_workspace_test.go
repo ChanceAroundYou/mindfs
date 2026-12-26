@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"mindfs/server/internal/agent"
 	"mindfs/server/internal/kanban"
 	"mindfs/server/internal/nodeinfo"
 )
@@ -22,6 +24,11 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 	useLCGrantCapabilityProvider(t)
 	f := newLCGrantFixture(t)
 	ctx := prmNewCtx(t)
+	cli, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.shared.pool = agent.NewPool(agent.Config{Agents: []agent.Definition{{Name: "claude", Command: cli, Protocol: agent.ProtocolClaudeSDK}}})
 	mgr, ws := prmBuildWorkspaceRole(t, ctx, f.shared, role)
 	root, err := ws.Dirs.Upsert(t.TempDir())
 	if err != nil {
@@ -70,9 +77,21 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 	if cold["enabled"] != false || f.projects.HasProjectHistory(lcGrantNodeID, root.ID) {
 		t.Fatal(cold)
 	}
+	post("select_agent", cold, map[string]any{"agent": "unknown", "model": "unknown"}, 409)
 	post("message", cold, map[string]any{"body": " ", "request_id": "one"}, 409)
 	if get()["enabled"] != false {
 		t.Fatal("empty input initialized project")
+	}
+	post("select_agent", cold, map[string]any{"agent": "claude", "model": "not-listed"}, 409)
+	if role == "edge" {
+		ws.Kanban.SetRouterConfig(kanban.RouterConfig{Mode: kanban.RouterModeRoute, Agent: "codex", Model: "original"})
+		cold = get()
+		post("select_agent", cold, map[string]any{"agent": "claude"}, 204)
+		post("select_agent", cold, map[string]any{"agent": "claude"}, 409)
+		cold = get()
+		if cold["model"] != "claude" || cold["active"] == true || ws.Kanban.RouterConfig().Agent != "codex" {
+			t.Fatal(cold)
+		}
 	}
 	post("message", cold, map[string]any{"body": "what is next?", "request_id": "one"}, 204)
 	ready := get()

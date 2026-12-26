@@ -356,7 +356,7 @@ export function useActionBar(props: ActionBarProps) {
       : t(modePlaceholderKeys[mode]);
   const editorInsets = composerEditorInsets(
     isMultiLine,
-    currentSession?.projectNodeId ? 72 : mode === "command" ? (isMobile ? 92 : 116) : isMobile ? 124 : 148,
+    currentSession?.projectNodeId ? 108 : mode === "command" ? (isMobile ? 92 : 116) : isMobile ? 124 : 148,
   );
   const editorMinHeight = 44;
   const handleAgentRestart = useCallback(async (targetAgent: string) => {

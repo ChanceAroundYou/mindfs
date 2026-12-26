@@ -38,6 +38,16 @@ function NodeWorkspace({ root, node, name, mobile, children }: WorkspaceProps) {
   const unverified = w.history.some(msg => msg.state === "unverified");
   const key = JSON.stringify(["project", node, root]);
   const [agent, ...model] = (view?.model || "router").split(" ");
+  const options = useMemo(() => (view?.agents ?? []).map(a => ({
+    name: a.name, installed: true, available: true, models: a.models ?? [],
+  })), [view?.agents]);
+  const projectAgent = options.length ? {
+    options,
+    disabled: w.busy || w.pending || Boolean(view?.link_conflict) || w.error === "load",
+    select: (next: string, id = "") => {
+      if (!w.pending && !w.busy) void w.apply({ action: "select_agent", agent: next, model: id });
+    },
+  } : undefined;
   const exchanges = useMemo(() => w.history.flatMap(msg => {
     // Reserve a stable sequence for a reply even when it arrives after the next question.
     const user = { seq: msg.seq * 2, role: "user", content: msg.body, timestamp: msg.at };
@@ -115,7 +125,7 @@ function NodeWorkspace({ root, node, name, mobile, children }: WorkspaceProps) {
           />
           <ActionBar
             currentRootId={root}
-            currentSession={{ key, name, type: "chat", agent, root_id: root, projectNodeId: node }}
+            currentSession={{ key, name, type: "chat", agent, model: session.model, projectAgent, root_id: root, projectNodeId: node }}
             status={canSend ? "connected" : "disconnected"}
             editDraftRequest={edit}
             inputHistory={w.history.map(msg => msg.body)}

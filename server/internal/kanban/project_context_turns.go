@@ -167,8 +167,10 @@ func (rs *RouterService) RunProjectContextTurn(ctx context.Context, in ProjectCo
 		return ProjectContextRunResult{}, err
 	}
 	defer rs.finishProjectContextTurnInternal(turn)
-
-	config := rs.service.RouterConfig().Normalized().WithSelection(in.Agent, in.Model, in.Effort)
+	config, err := rs.turnRouterConfig(c, in)
+	if err != nil {
+		return ProjectContextRunResult{}, err
+	}
 	promptHash := strings.TrimSpace(in.PromptHash)
 	if promptHash == "" {
 		promptHash = projectRouterPromptHash()

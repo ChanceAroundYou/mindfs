@@ -16,6 +16,7 @@ import (
 
 type ProjectWorkspace struct {
 	kanban.ProjectPlan
+	Agents       []projectAgentOption       `json:"agents"`
 	LinkConflict bool                       `json:"link_conflict,omitempty"`
 	RootID       string                     `json:"root_id"`
 	ProjectID    string                     `json:"project_id,omitempty"`
@@ -36,6 +37,8 @@ type ProjectWorkspace struct {
 }
 
 type workspaceInput struct {
+	Agent  string `json:"agent"`
+	Model  string `json:"model"`
 	Token  string `json:"token"`
 	Action string `json:"action"`
 	Body   string `json:"body"`
@@ -75,6 +78,7 @@ func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Requ
 	}
 	svc := h.AppContext.Kanban
 	if r.Method == http.MethodGet {
+		v.Agents = h.AppContext.projectAgentOptions()
 		if v.Enabled {
 			before := int64(0)
 			if q.Has("before") {
@@ -94,11 +98,28 @@ func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	conflict := func() { respondError(w, 409, errInvalidRequest("project changed or unavailable")) }
-	if cmd.Token != v.Token || (!v.Enabled && cmd.Action != "initialize" && cmd.Action != "message") {
+	if cmd.Token != v.Token || (!v.Enabled && cmd.Action != "initialize" && cmd.Action != "message" && cmd.Action != "select_agent") {
 		conflict()
 		return
 	}
 	switch cmd.Action {
+	case "select_agent":
+		if v.LinkConflict || !validProjectSelection(h.AppContext.projectAgentOptions(), cmd.Agent, cmd.Model) {
+			conflict()
+			return
+		}
+		if !v.Enabled {
+			if v.Access.Initialize == nil || v.Access.Initialize(ctx) != nil {
+				conflict()
+				return
+			}
+			v, err = c.Workspace(ctx, root)
+			if err != nil || !v.Enabled {
+				conflict()
+				return
+			}
+		}
+		err = svc.SelectProjectRouter(ctx, v.Main, cmd.Agent, cmd.Model)
 	case "initialize":
 		if v.Enabled || v.Access.Initialize == nil {
 			conflict()

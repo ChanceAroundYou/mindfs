@@ -175,6 +175,11 @@ func (s *Service) ensureAgentSession(
 ) (agenttypes.Session, *int, error) {
 	poolSessionKey := agentPoolSessionKey(current.Key, agentName)
 	nextModel := normalizeAgentModel(agentName, resolveRuntimeModel(current, nil, model))
+	// A project Router may change providers. An unspecified model belongs to
+	// the selected adapter, never to the previous exchange's provider.
+	if current.Type == session.TypeRouter && toolPolicy != nil && model == "" {
+		nextModel = ""
+	}
 	nextMode := resolveRuntimeMode(current, mode)
 	nextEffort := resolveRuntimeEffort(agentName, current, effort)
 	nextFastService := resolveRuntimeFastService(agentName, current, fastService)
