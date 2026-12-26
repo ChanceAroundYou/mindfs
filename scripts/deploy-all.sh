@@ -49,6 +49,7 @@ usage() {
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -m|--message) MESSAGE="${2:-}"; shift 2 ;;
+    --no-push) DO_PUSH=0; shift ;;
     --no-restart) DO_RESTART=0; shift ;;
     --no-local-restart) LOCAL_RESTART=0; shift ;;
     --skip) [[ $# -ge 2 && -n "$2" ]] || { echo "--skip 需要逗号分隔的节点列表" >&2; exit 2; }; SKIP_LIST+=("$2"); shift 2 ;;
