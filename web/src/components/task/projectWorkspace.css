@@ -1,3 +1,10 @@
+/* SessionViewer and ActionBar already provide the ordinary chat gutters. */
+.task-view-content:has(> .pr-board-container .pr-panel:not([hidden])) {
+  --task-view-inset: 0;
+}
+.pr-divider + .pr-board {
+  padding-inline-end: 8px;
+}
 .pr-workspace,
 .pr-panel:not([hidden]),
 .pr-board:not([hidden]) {

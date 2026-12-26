@@ -26073,6 +26073,8 @@ groups:
       - 'web/src/components/action/ActionBarControls.tsx:onAgentChange={currentSession.projectAgent.select}'
       - 'web/src/components/task/ProjectWorkspace.tsx:<SessionViewer'
       - 'web/src/components/task/ProjectWorkspace.tsx:<ActionBar'
+      - 'web/src/components/task/projectWorkspace.css:--task-view-inset: 0;'
+      - 'web/tests/project-workspace-layout.test.mjs:project chat uses the full ordinary chat width'
       - 'web/tests/project-workspace-layout.test.mjs:project chat mounts the normal viewer and composer'
       - 'server/internal/kanban/project_workspace_plan_test.go:func TestProjectWorkspacePlanAnswerAtomicAndStale('
       - 'server/internal/kanban/project_workspace_plan_test.go:func TestProjectWorkspacePilotRoots('

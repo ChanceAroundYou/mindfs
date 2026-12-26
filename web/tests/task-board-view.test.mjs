@@ -97,7 +97,7 @@ assert.match(
 // 内边距跟着设备走，对齐工作台容器（6px 8px）。移动端底部贴输入区不留空带。
 assert.match(
   listView,
-  /padding: isMobile \? "6px 8px 0" : "6px 8px"/,
+  /paddingBlock: isMobile \? "6px 0" : "6px"/,
   "padding aligns with workbench container (6px 8px); mobile drops bottom padding",
 );
 // 桌面列高曾经写死 calc(100dvh - 96px)，那套魔法数已随根容器的 flex:1 退休。

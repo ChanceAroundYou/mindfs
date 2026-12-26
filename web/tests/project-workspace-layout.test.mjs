@@ -63,3 +63,12 @@ test('project composer shares global Ask and scopes usage to the project session
   expect(workspace).toContain('status: view?.session_status');
   expect(workspace).toContain('timestamp: msg.answered_at');
 });
+
+test('project chat uses the full ordinary chat width only while visible', () => {
+  const list = read('../src/components/file/DefaultListView.tsx');
+  const css = read('../src/components/task/projectWorkspace.css');
+  expect(list).toContain('className="task-view-content"');
+  expect(list).toContain('paddingInline: "var(--task-view-inset, 8px)"');
+  expect(css).toMatch(/\.task-view-content:has\(> \.pr-board-container \.pr-panel:not\(\[hidden\]\)\)\s*\{\s*--task-view-inset: 0;/);
+  expect(css).toMatch(/\.pr-divider \+ \.pr-board\s*\{\s*padding-inline-end: 8px;/);
+});

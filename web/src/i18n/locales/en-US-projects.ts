@@ -8,7 +8,7 @@ export const enUSProjects = {
   "pr.board": "Board",
   "pr.split": "Split",
   "pr.chat": "Project chat",
-  "pr.linkConflict": "This project has existing session links. Review them before enabling project chat, which would disable those links.",
+  "pr.linkConflict": "This project has one-way messaging permissions between regular chats. Enabling project chat would disable those permissions, so automatic setup is paused. Use a regular chat or ask the node administrator to review and migrate the permissions.",
   "pr.plan": "Project plan",
   "pr.failed": "Update not confirmed. Check the latest state before retrying.",
   "pr.project_origin": "This origin is not allowed. Open the project from the target node’s {appName} page.",
