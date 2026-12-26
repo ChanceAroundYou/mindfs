@@ -22,11 +22,13 @@ type RouterDecisionBroadcaster interface {
 // 会话），不同任务可以并行。这个对象必须由长生命周期的 kanban.Service 缓存，
 // 不能挂在每次请求新建的 ActivityService 上。
 type RouterService struct {
-	service *Service
-	rootID  string
-	store   *RouterStore
-	mu      sync.Mutex
-	lanes   map[string]*routerLane
+	// Set exclusively by legacy compatibility fixtures; production never enables it.
+	legacyModelForTest bool
+	service            *Service
+	rootID             string
+	store              *RouterStore
+	mu                 sync.Mutex
+	lanes              map[string]*routerLane
 	// turnGates 把同一任务的回合与空闲清扫互斥。清扫按**回合结束**写入的
 	// LastTurnAt 判空闲：任务空闲数小时后第一轮开始时，清扫正好看到旧时间，
 	// 会把正在 OpenSession 的会话关掉并摘掉工具绑定表（#152，2026-12-06
@@ -265,6 +267,10 @@ func (rs *RouterService) runRouterTurnLocked(taskID string, trigger RouterTrigge
 		// 运行期事件回合与用户留言共用 lane，但语义不同：动作不再按白名单放行
 		// （2026-12-17 裁决移除），任何失败落事件终态，绝不回落旧路径。
 		rs.runCoordinateEventTurn(taskID, trigger)
+		return
+	}
+	if !rs.legacyModelForTest {
+		rs.routeProjectInstruction(taskID, trigger)
 		return
 	}
 	ctx := context.Background()

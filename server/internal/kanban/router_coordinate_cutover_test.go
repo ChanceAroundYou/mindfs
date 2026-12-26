@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +23,7 @@ func newCoordinateCutoverFixture(t *testing.T, mode RouterMode) *coordinateCutov
 	t.Helper()
 	f := newCoordinateFixture(t, mode)
 	f.stopLoop(t)
+	f.router.legacyModelForTest = false
 	env := &lcCutoverEnv{
 		t: t, ctx: context.Background(), dir: t.TempDir(),
 		root: f.root, store: f.store,
@@ -77,6 +79,9 @@ func (f *coordinateCutoverFixture) switchToProjectWithEvidence() ProjectCutoverS
 	state = f.switchProject(state.Generation)
 	if state.Owner != ProjectCutoverSideProject || state.Phase != ProjectCutoverPhaseActive {
 		f.t.Fatalf("switch state = %+v", state)
+	}
+	if _, err := f.svc.ProjectPilotRegister(f.env.ctx, f.root.ID, "task-1", state.Generation, "test", time.Hour); err != nil {
+		f.t.Fatalf("register pilot: %v", err)
 	}
 	return state
 }
@@ -139,7 +144,7 @@ func TestLCProjectCoordinateCutover(t *testing.T) {
 		}
 	})
 
-	t.Run("unbound_legacy_keeps_old_model", func(t *testing.T) {
+	t.Run("unbound_task_holds_event", func(t *testing.T) {
 		for _, tc := range []struct {
 			name string
 			kind RouterEventKind
@@ -158,10 +163,10 @@ func TestLCProjectCoordinateCutover(t *testing.T) {
 					event.UserActivityID = f.addUserActivity(t, "uact-legacy-settled")
 				}
 				ev := f.addEvent(t, event)
-				consumeCutoverEvents(t, f.router)
-				waitCutoverEvent(t, f, ev.ID, RouterEventDone)
-				if calls := f.modelCalls(); calls != 1 {
-					t.Fatalf("old model calls = %d, want 1 on unbound legacy task", calls)
+				f.router.runCoordinateEventTurn("task-1", RouterTrigger{RootID: f.root.ID, Event: &ev})
+				got := f.eventByID(t, "task-1", ev.ID)
+				if got.Status != RouterEventPending || !strings.HasPrefix(got.LastError, routerCutoverHoldPrefix) || f.modelCalls() != 0 {
+					t.Fatalf("unbound event: %+v calls=%d", got, f.modelCalls())
 				}
 			})
 		}
@@ -358,5 +363,195 @@ func TestCoordinateProjectTurnSettledForward(t *testing.T) {
 	decision = f.router.coordinateEventCutoverGate(context.Background(), f.root.ID, ev)
 	if decision.action != coordinateCutoverOwnedByProject {
 		t.Fatalf("replay: %+v", decision)
+	}
+}
+
+func TestCoordinateLegacyEventRemainsRecoverable(t *testing.T) {
+	f := newCoordinateCutoverFixture(t, RouterModeCoordinate)
+	user := f.addUserActivity(t, "uact-legacy-hold")
+	ev := f.addEvent(t, RouterEvent{Kind: RouterEventTurnSettled, TurnID: "legacy-hold", UserActivityID: user})
+	f.router.runCoordinateEventTurn("task-1", RouterTrigger{RootID: f.root.ID, Event: &ev})
+	got := f.eventByID(t, "task-1", ev.ID)
+	if got.Status != RouterEventPending || !strings.HasPrefix(got.LastError, routerCutoverHoldPrefix) || f.modelCalls() != 0 {
+		t.Fatalf("legacy event must remain recoverable: %+v calls=%d", got, f.modelCalls())
+	}
+}
+
+func TestProjectInstructionForwardRetainsUserOriginAndQueue(t *testing.T) {
+	f := newCoordinateCutoverFixture(t, RouterModeCoordinate)
+	f.switchToProjectWithEvidence()
+	ctx := context.Background()
+	msg, _, err := f.store.MessageQueue().Enqueue(ctx, QueuedMessage{ID: "user-msg-1", RootID: f.root.ID, TaskID: "task-1", TargetKind: MessageTargetRouter, State: MessageStateQueued, Body: "please investigate", PayloadJSON: `{}`, IdempotencyKey: "task-message:test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	trigger := RouterTrigger{RootID: f.root.ID, UserMessage: &RouterUserMessage{ID: msg.ID, Body: msg.Body}}
+	f.router.runRouterTurn("task-1", trigger)
+	var id, origin, body, source string
+	if err := f.store.db.QueryRowContext(ctx, `SELECT id,origin,body,source FROM project_dialog_messages WHERE client_message_id=?`, "task-instruction:"+msg.ID).Scan(&id, &origin, &body, &source); err != nil {
+		t.Fatal(err)
+	}
+	if origin != ProjectDialogOriginUser || body != msg.Body || source != "task:task-1" {
+		t.Fatalf("wrong user message: %s %q %s", origin, body, source)
+	}
+	if _, err := f.store.MessageQueue().GetMessage(ctx, msg.ID); err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := f.store.ProjectInbox().GetReceipt(ctx, projectDialogInboxRequestID(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	frozen := f.freeze(2)
+	if frozen.UnresolvedClaims != 1 {
+		t.Fatalf("frozen instruction claims: %+v", frozen)
+	}
+	target := ProjectInboxTarget{RootID: receipt.RootID, ProjectID: receipt.ProjectID, SessionKey: receipt.SessionKey, TaskID: receipt.TaskID, BindingVersion: receipt.BindingVersion}
+	if _, _, err := f.store.ProjectInbox().Consume(ctx, ProjectInboxConsume{RequestID: receipt.RequestID, TurnID: "project-turn", Target: target}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.store.ProjectInbox().ConfirmProcessed(ctx, ProjectInboxProcessRequest{RequestID: receipt.RequestID, Evidence: "handled"}); err != nil {
+		t.Fatal(err)
+	}
+	f.router.runRouterTurn("task-1", trigger)
+	if _, err := f.store.MessageQueue().GetMessage(ctx, msg.ID); !errors.Is(err, ErrMessageNotFound) {
+		t.Fatalf("message still pending: %v", err)
+	}
+}
+
+func TestProjectInstructionWaitsForAssignment(t *testing.T) {
+	f := newCoordinateCutoverFixture(t, RouterModeCoordinate)
+	ctx := context.Background()
+	msg, _, err := f.store.MessageQueue().Enqueue(ctx, QueuedMessage{ID: "wait-message", RootID: f.root.ID, TaskID: "task-1", TargetKind: MessageTargetRouter, State: MessageStateQueued, Body: "continue", PayloadJSON: `{}`, IdempotencyKey: "task-message:wait"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	trigger := RouterTrigger{RootID: f.root.ID, UserMessage: &RouterUserMessage{ID: msg.ID, Body: msg.Body}}
+	f.router.runRouterTurn("task-1", trigger)
+	if _, err := f.store.MessageQueue().GetMessage(ctx, msg.ID); err != nil {
+		t.Fatal(err)
+	}
+	if f.modelCalls() != 0 {
+		t.Fatal("legacy model called")
+	}
+	f.switchToProjectWithEvidence()
+	f.router.runRouterTurn("task-1", trigger)
+	var origin string
+	if err := f.store.db.QueryRowContext(ctx, `SELECT origin FROM project_dialog_messages WHERE client_message_id=?`, "task-instruction:"+msg.ID).Scan(&origin); err != nil || origin != ProjectDialogOriginUser {
+		t.Fatalf("recovered origin=%q err=%v", origin, err)
+	}
+}
+
+func TestProjectInstructionDoesNotPromoteWorkerToUser(t *testing.T) {
+	f := newCoordinateCutoverFixture(t, RouterModeCoordinate)
+	f.switchToProjectWithEvidence()
+	ctx := context.Background()
+	msg, _, err := f.store.MessageQueue().Enqueue(ctx, QueuedMessage{ID: "worker-msg", RootID: f.root.ID, TaskID: "task-1", TargetKind: MessageTargetRouter, State: MessageStateQueued, Body: "worker observation", PayloadJSON: `{"origin":"worker"}`, IdempotencyKey: "task-message:worker"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.router.runRouterTurn("task-1", RouterTrigger{RootID: f.root.ID, UserMessage: &RouterUserMessage{ID: msg.ID}})
+	var n int
+	if err := f.store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM project_dialog_messages WHERE client_message_id=? AND origin=?`, "task-instruction:"+msg.ID, ProjectDialogOriginUser).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("worker promoted to user: count=%d err=%v", n, err)
+	}
+	if _, err := f.store.MessageQueue().GetMessage(ctx, msg.ID); err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := f.store.ProjectInbox().GetReceipt(ctx, "task-instruction:"+msg.ID)
+	if err != nil || receipt.State != ProjectInboxReceived {
+		t.Fatalf("worker event receipt: %+v err=%v", receipt, err)
+	}
+}
+
+func TestCoordinateEventWaitsForRegistrationRenewal(t *testing.T) {
+	f := newCoordinateCutoverFixture(t, RouterModeCoordinate)
+	state := f.switchToProjectWithEvidence()
+	ctx := context.Background()
+	if _, err := f.svc.ProjectPilotRevoke(ctx, f.root.ID, "task-1", state.Generation); err != nil {
+		t.Fatal(err)
+	}
+	ev := f.addEvent(t, RouterEvent{Kind: RouterEventWorkerRequest, RunID: "run-1", TurnID: "request-1", InstanceKey: "req-1"})
+	f.router.runCoordinateEventTurn("task-1", RouterTrigger{RootID: f.root.ID, Event: &ev})
+	got := f.eventByID(t, "task-1", ev.ID)
+	if got.Status != RouterEventPending || !strings.HasPrefix(got.LastError, routerCutoverHoldPrefix) {
+		t.Fatalf("unregistered event: %+v", got)
+	}
+	if _, err := f.store.ProjectInbox().GetReceipt(ctx, "router-event:"+ev.ID); !errors.Is(err, ErrProjectInboxNotFound) {
+		t.Fatalf("unregistered receipt: %v", err)
+	}
+	if _, err := f.svc.ProjectPilotRegister(ctx, f.root.ID, "task-1", state.Generation, "test", time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	f.router.runCoordinateEventTurn("task-1", RouterTrigger{RootID: f.root.ID, Event: &ev})
+	if _, err := f.store.ProjectInbox().GetReceipt(ctx, "router-event:"+ev.ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCoordinateStaleScheduledCheckDoesNotForward(t *testing.T) {
+	f := newCoordinateCutoverFixture(t, RouterModeCoordinate)
+	f.switchToProjectWithEvidence()
+	ev := f.addEvent(t, RouterEvent{Kind: RouterEventScheduledCheck, TurnID: "old-check", PayloadJSON: `{"cutover_generation":1,"due":1}`})
+	f.router.runCoordinateEventTurn("task-1", RouterTrigger{RootID: f.root.ID, Event: &ev})
+	got := f.eventByID(t, "task-1", ev.ID)
+	if got.Status != RouterEventPending || !strings.HasPrefix(got.LastError, routerCutoverHoldPrefix) || f.modelCalls() != 0 {
+		t.Fatalf("stale scheduled check: %+v", got)
+	}
+	if _, err := f.store.ProjectInbox().GetReceipt(context.Background(), "router-event:"+ev.ID); !errors.Is(err, ErrProjectInboxNotFound) {
+		t.Fatalf("stale check receipt: %v", err)
+	}
+}
+
+func TestProjectInstructionConcurrentForwardIsIdempotent(t *testing.T) {
+	f := newCoordinateCutoverFixture(t, RouterModeCoordinate)
+	f.switchToProjectWithEvidence()
+	ctx := context.Background()
+	msg, _, err := f.store.MessageQueue().Enqueue(ctx, QueuedMessage{ID: "race-message", RootID: f.root.ID, TaskID: "task-1", TargetKind: MessageTargetRouter, State: MessageStateQueued, Body: "race", PayloadJSON: `{}`, IdempotencyKey: "task-message:race"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		go func() { done <- f.router.forwardOneProjectInstruction(ctx, f.store, msg) }()
+	}
+	<-done
+	<-done
+	// A replay also recovers a contender that observed a transient SQLite lock.
+	_ = f.router.forwardOneProjectInstruction(ctx, f.store, msg)
+	var count int
+	if err := f.store.db.QueryRowContext(ctx, `SELECT count(*) FROM project_dialog_messages WHERE client_message_id=?`, "task-instruction:"+msg.ID).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("messages=%d err=%v", count, err)
+	}
+	if _, err := f.store.MessageQueue().GetMessage(ctx, msg.ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCoordinateScheduledClaimSettlesAfterTaskEnds(t *testing.T) {
+	f := newCoordinateCutoverFixture(t, RouterModeCoordinate)
+	f.switchToProjectWithEvidence()
+	ctx := context.Background()
+	ev := f.addEvent(t, RouterEvent{Kind: RouterEventScheduledCheck, TurnID: "scheduled-live", PayloadJSON: `{"cutover_generation":2,"due":1}`})
+	f.router.runCoordinateEventTurn("task-1", RouterTrigger{RootID: f.root.ID, Event: &ev})
+	receipt, err := f.store.ProjectInbox().GetReceipt(ctx, "router-event:"+ev.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.setTaskStatus(t, "task-1", StatusSuccess)
+	target := ProjectInboxTarget{RootID: receipt.RootID, ProjectID: receipt.ProjectID, SessionKey: receipt.SessionKey, TaskID: receipt.TaskID, BindingVersion: receipt.BindingVersion}
+	if _, _, err := f.store.ProjectInbox().Consume(ctx, ProjectInboxConsume{RequestID: receipt.RequestID, TurnID: "project-turn", Target: target}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.store.ProjectInbox().ConfirmProcessed(ctx, ProjectInboxProcessRequest{RequestID: receipt.RequestID, Evidence: "handled"}); err != nil {
+		t.Fatal(err)
+	}
+	f.router.runCoordinateEventTurn("task-1", RouterTrigger{RootID: f.root.ID, Event: &ev})
+	got := f.eventByID(t, "task-1", ev.ID)
+	if got.Status != RouterEventSkipped || f.modelCalls() != 0 {
+		t.Fatalf("settled schedule: %+v", got)
+	}
+	state, err := f.store.ProjectCutover().ResolveTask(ctx, f.root.ID, "task-1")
+	if err != nil || state.UnresolvedClaims != 0 {
+		t.Fatalf("claims %+v err=%v", state, err)
 	}
 }

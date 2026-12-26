@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"strings"
@@ -46,7 +47,10 @@ func (rs *RouterService) coordinateEventCutoverGate(ctx context.Context, rootID 
 		return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "resolve task: " + err.Error()}
 	}
 	if !state.Recorded && state.Binding == (ProjectContext{}) {
-		return coordinateCutoverDecision{action: coordinateCutoverProceed}
+		if rs.legacyModelForTest {
+			return coordinateCutoverDecision{action: coordinateCutoverProceed}
+		}
+		return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "task awaits project assignment"}
 	}
 	// Recover a previously claimed project delivery even while cutover is frozen.
 	// A freeze blocks new claims but must not strand a receipt awaiting settlement.
@@ -86,11 +90,26 @@ func (rs *RouterService) coordinateEventCutoverGate(ctx context.Context, rootID 
 	}
 	switch state.Owner {
 	case ProjectCutoverSideLegacy:
-		return coordinateCutoverDecision{action: coordinateCutoverProceed}
+		if rs.legacyModelForTest {
+			return coordinateCutoverDecision{action: coordinateCutoverProceed}
+		}
+		return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "task awaits project ownership"}
 	case ProjectCutoverSideProject:
 		main, err := store.ProjectCutover().ResolveMain(ctx, state.Binding)
 		if err != nil {
 			return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "resolve project main: " + err.Error()}
+		}
+		if event.Kind == RouterEventScheduledCheck {
+			var metadata struct {
+				CutoverGeneration int64 `json:"cutover_generation"`
+			}
+			if json.Unmarshal([]byte(event.PayloadJSON), &metadata) != nil || metadata.CutoverGeneration != state.Generation {
+				return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "scheduled check generation is absent or stale"}
+			}
+		}
+		status := rs.service.ProjectDialogActionPilotStatus(ctx, main)
+		if !status.Eligible || status.TaskID != event.TaskID || status.CutoverGeneration != state.Generation {
+			return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "project task registration is not eligible"}
 		}
 		if event.Kind == RouterEventRunSettled {
 			ok, err := projectSettlementReceived(ctx, store, state, main, event.RunID)

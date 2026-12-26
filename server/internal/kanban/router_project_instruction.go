@@ -1,0 +1,156 @@
+package kanban
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"strings"
+)
+
+// forwardProjectInstruction keeps the original queue row until the project
+// dialog has processed it. A cutover claim makes rollback wait for that receipt.
+func (rs *RouterService) forwardProjectInstruction(ctx context.Context, taskID string, trigger RouterTrigger) error {
+	store := rs.taskStore()
+	if store == nil {
+		return errors.New("task store unavailable")
+	}
+	var ids []string
+	if trigger.UserMessage != nil {
+		ids = append(ids, trigger.UserMessage.recoveredIDs...)
+		ids = append(ids, trigger.UserMessage.ID)
+	} else if trigger.UserActivityID != "" {
+		msg, err := store.MessageQueue().FetchByIdempotencyKey(ctx, taskID, "comment:"+trigger.UserActivityID)
+		if err != nil {
+			return err
+		}
+		ids = append(ids, msg.ID)
+	} else {
+		return errors.New("instruction has no durable queue reference")
+	}
+	for _, id := range ids {
+		msg, err := store.MessageQueue().GetMessage(ctx, id)
+		if errors.Is(err, ErrMessageNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if msg.TaskID != taskID || msg.RootID != rs.rootID || msg.TargetKind != MessageTargetRouter {
+			return ErrCommentConflict
+		}
+		if err := rs.forwardOneProjectInstruction(ctx, store, msg); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (rs *RouterService) forwardOneProjectInstruction(ctx context.Context, store *TaskStore, msg QueuedMessage) error {
+	payload, err := decodeTaskMessagePayload(msg.PayloadJSON)
+	if err != nil {
+		return err
+	}
+	origin := strings.TrimSpace(payload.Origin)
+	if origin != "" && origin != ProjectDialogOriginUser && origin != "worker" {
+		return errors.New("non-user task message awaits event routing")
+	}
+	state, err := store.ProjectCutover().ResolveTask(ctx, msg.RootID, msg.TaskID)
+	if err != nil {
+		return err
+	}
+	effect := "task-instruction:" + msg.ID
+	tx, err := store.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	claim, found, err := loadCutoverClaimTx(ctx, tx, msg.RootID, msg.TaskID, effect)
+	_ = tx.Rollback()
+	if err != nil {
+		return err
+	}
+	if !found {
+		if state.Phase != ProjectCutoverPhaseActive || state.Owner != ProjectCutoverSideProject {
+			return errors.New("instruction awaits project ownership")
+		}
+		main, err := store.ProjectCutover().ResolveMain(ctx, state.Binding)
+		if err != nil {
+			return err
+		}
+		status := rs.service.ProjectDialogActionPilotStatus(ctx, main)
+		if !status.Eligible || status.TaskID != msg.TaskID || status.CutoverGeneration != state.Generation {
+			return errors.New("instruction awaits eligible project task registration")
+		}
+		claim, err = store.ProjectCutover().ClaimExecution(ctx, ProjectCutoverClaimRequest{RootID: msg.RootID, TaskID: msg.TaskID, Binding: state.Binding, ExpectedGeneration: state.Generation, Side: ProjectCutoverSideProject, EffectID: effect})
+		if err != nil {
+			return err
+		}
+	}
+	if claim.Side != ProjectCutoverSideProject {
+		return errors.New("instruction claim side mismatch")
+	}
+	main, err := store.ProjectCutover().ResolveMain(ctx, state.Binding)
+	if err != nil {
+		return err
+	}
+	var requestID string
+	if origin == "worker" {
+		summary, _ := redactRouterReadContent(strings.TrimSpace(msg.Body))
+		runes := []rune(summary)
+		if len(runes) > 500 {
+			summary = string(runes[:500]) + "…"
+		}
+		_, _, err = rs.service.PostProjectTaskEvent(ctx, main, TaskWakeBatch{RootID: msg.RootID, RequestID: effect, Events: []TaskWakeEvent{{RootID: msg.RootID, TaskID: msg.TaskID, Reason: "worker_message", EventID: msg.ID, Summary: summary}}})
+		requestID = effect
+	} else {
+		var dialog ProjectDialogMessage
+		dialog, _, err = rs.service.PostProjectDialogMessage(ctx, ProjectDialogMessageInput{
+			RootID: msg.RootID, Ref: main.Ref, ContextKey: main.ContextKey, OwnerID: main.OwnerID,
+			ClientMessageID: effect, Origin: ProjectDialogOriginUser, Source: "task:" + msg.TaskID,
+			Timeline: "task-instruction", Body: msg.Body, Attachments: payload.Attachments,
+		})
+		requestID = projectDialogInboxRequestID(dialog.ID)
+	}
+	if err != nil {
+		return err
+	}
+	receipt, err := store.ProjectInbox().GetReceipt(ctx, requestID)
+	if err != nil {
+		return err
+	}
+	if receipt.State != ProjectInboxProcessed {
+		return errors.New("instruction awaits project receipt")
+	}
+	if claim.State != ProjectCutoverClaimResolved {
+		raw, _ := json.Marshal(struct {
+			RequestID string `json:"request_id"`
+			State     string `json:"state"`
+		}{receipt.RequestID, string(receipt.State)})
+		claim, err = store.ProjectCutover().SettleExecution(ctx, ProjectCutoverSettleRequest{RootID: msg.RootID, TaskID: msg.TaskID, EffectID: effect, Side: ProjectCutoverSideProject, Outcome: ProjectCutoverOutcomeResolved, EvidenceJSON: string(raw)})
+		if err != nil {
+			return err
+		}
+	}
+	var evidence struct {
+		RequestID string `json:"request_id"`
+		State     string `json:"state"`
+	}
+	if claim.State != ProjectCutoverClaimResolved || json.Unmarshal([]byte(claim.EvidenceJSON), &evidence) != nil || evidence.RequestID != receipt.RequestID || evidence.State != string(ProjectInboxProcessed) {
+		return fmt.Errorf("instruction claim has invalid receipt evidence")
+	}
+	_, err = store.MessageQueue().ConfirmConsumed(ctx, msg.ID, MessageTarget{TaskID: msg.TaskID, Kind: MessageTargetRouter})
+	return err
+}
+
+func (rs *RouterService) routeProjectInstruction(taskID string, trigger RouterTrigger) {
+	ctx := context.Background()
+	if err := rs.forwardProjectInstruction(ctx, taskID, trigger); err != nil {
+		// The durable queue remains pending for the periodic recovery scanner.
+		logProjectInstructionHold(taskID, err)
+	}
+}
+
+func logProjectInstructionHold(taskID string, err error) {
+	log.Printf("[router] task instruction pending project delivery task=%s", taskID)
+}

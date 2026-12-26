@@ -41,6 +41,8 @@ func (rs *RouterService) forwardClaimedCoordinateProjectEvent(ctx context.Contex
 		Reason          string `json:"reason"`
 		Error           string `json:"error"`
 		RequestedAction string `json:"requested_action"`
+		ActionID        string `json:"action_id"`
+		Status          string `json:"status"`
 	}
 	_ = json.Unmarshal([]byte(event.PayloadJSON), &payload)
 	if payload.NodeRunID == "" && event.Kind == RouterEventTurnSettled {
@@ -52,7 +54,7 @@ func (rs *RouterService) forwardClaimedCoordinateProjectEvent(ctx context.Contex
 			payload.NodeRunID = node.ID
 		}
 	}
-	summary, _ := redactRouterReadContent(strings.TrimSpace(strings.Join([]string{event.Summary, payload.RequestedAction, payload.Reason, payload.Excerpt, payload.Error}, " ")))
+	summary, _ := redactRouterReadContent(strings.TrimSpace(strings.Join([]string{event.Summary, payload.RequestedAction, payload.ActionID, payload.Status, payload.Reason, payload.Excerpt, payload.Error}, " ")))
 	r := []rune(summary)
 	if len(r) > 500 {
 		summary = string(r[:500]) + "…"
