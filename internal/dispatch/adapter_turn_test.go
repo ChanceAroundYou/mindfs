@@ -212,6 +212,25 @@ func TestClaudeTurnAdapterReceiptContract(t *testing.T) {
 	}
 }
 
+func TestCodexAstraExplicitModel(t *testing.T) {
+	for _, model := range []string{"gpt-6.3-astra", "gpt-6.2-astra", "gpt-6-astra"} {
+		t.Run(model, func(t *testing.T) {
+			runner := okTurnRunner()
+			runner.preflight.Agent = "codex"
+			runner.result.Agent = "codex"
+			runner.result.SelectedModel = model
+			runner.result.ReportedModel = model
+			code, receipt, stderr := runWithRegistry(t, []string{"codex", model, "hello"}, registryFor("codex", runner))
+			if code != ExitOK || receipt.SelectedModel != model || receipt.GatewayAlias {
+				t.Fatalf("code=%d receipt=%+v stderr=%s", code, receipt, stderr)
+			}
+			if len(runner.runs) != 1 || runner.runs[0].Model != model {
+				t.Fatalf("want explicit %q, got %+v", model, runner.runs)
+			}
+		})
+	}
+}
+
 func TestCodexTurnAdapterReceiptContract(t *testing.T) {
 	runner := okTurnRunner()
 	runner.preflight.Agent = "codex"
@@ -255,6 +274,8 @@ func TestTurnAdapterRunsWithoutRoot(t *testing.T) {
 func TestTurnAdapterKeepsHarnessManifests(t *testing.T) {
 	cases := []struct{ harness, foreignModel string }{
 		{"claude", "gpt-6.2-sol"},
+		{"claude", "gpt-6.3-astra"},
+		{"codex", "gpt-6.3-astra-unknown"},
 		{"codex", "haiku"},
 	}
 	for _, tc := range cases {

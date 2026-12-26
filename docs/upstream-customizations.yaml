@@ -22693,6 +22693,9 @@ groups:
       - 'internal/dispatch/types.go:ExitNodeUnreachable  = 7'
       - 'internal/dispatch/dispatch.go:func Parse(args []string, stdin io.Reader) (Invocation, error) {'
       - 'internal/dispatch/dispatch.go:func Execute(ctx context.Context, inv Invocation, opts AdapterOptions, registry map[string]Adapter) (*Receipt, error) {'
+      # Codex 工作流及 dispatch 共用显式清单，升级目录时保留 Astra 的精确型号。
+      - 'internal/dispatch/manifest.go:"gpt-6.3-astra"'
+      - 'internal/dispatch/adapter_turn_test.go:func TestCodexAstraExplicitModel('
       - 'internal/dispatch/manifest.go:func manifestFor(agent string) (Manifest, bool) {'
       - 'internal/dispatch/manifest.go:func CanonicalAlias(base string) string {'
       - 'internal/dispatch/adapter_turn.go:func (a *TurnAdapter) Dispatch(ctx context.Context, req DispatchRequest) (DispatchResult, error) {'
@@ -23112,6 +23115,7 @@ groups:
       - server/internal/agent/codex/session_model_default_test.go
     anchors:
       - 'server/internal/kanban/workflow_types.go:func isWorkflowHarnessDefault(model string) bool {'
+      - 'server/internal/kanban/workflow_model_guard_test.go:explicit Codex Astra 6.3 passes'
       - 'server/internal/kanban/workflow_model_guard.go:func validateWorkflowNodeModel(profile WorkflowNodeAgentProfile, basis, nodeID string) error {'
       - 'server/internal/kanban/workflow_default_model_test.go:func TestRunWorkflowNodeAttemptRecordsExplicitDefaultSentinel(t *testing.T) {'
       - 'server/internal/api/usecase/session_model_validation.go:func validateModelAgainstModels(agentName, model string, models []agenttypes.ModelInfo) error {'

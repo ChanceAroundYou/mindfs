@@ -138,6 +138,7 @@ var claudeManifest = newManifest("claude", true, map[string]ManifestEntry{
 var codexManifest = newManifest("codex", false, map[string]ManifestEntry{
 	"gpt-6.2-sol":   {ID: "gpt-6.2-sol", Agent: "codex"},
 	"gpt-6.2-astra": {ID: "gpt-6.2-astra", Agent: "codex"},
+	"gpt-6.3-astra": {ID: "gpt-6.3-astra", Agent: "codex"},
 	"gpt-6-astra":   {ID: "gpt-6-astra", Agent: "codex"},
 	"gpt-6.1-sol":   {ID: "gpt-6.1-sol", Agent: "codex"},
 	"gpt-6.1-terra": {ID: "gpt-6.1-terra", Agent: "codex"},

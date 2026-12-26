@@ -44,6 +44,15 @@ func TestValidateWorkflowNodeModel(t *testing.T) {
 			profile: WorkflowNodeAgentProfile{Agent: "codex", Model: "gpt-6.2-sol"},
 		},
 		{
+			name:    "explicit Codex Astra 6.3 passes",
+			profile: WorkflowNodeAgentProfile{Agent: "codex", Model: "gpt-6.3-astra"},
+		},
+		{
+			name:    "unknown Codex Astra variant rejected",
+			profile: WorkflowNodeAgentProfile{Agent: "codex", Model: "gpt-6.3-astra-unknown"},
+			wantErr: "rejected",
+		},
+		{
 			name:    "claude model rejected on codex agent",
 			profile: WorkflowNodeAgentProfile{Agent: "codex", Model: "opus"},
 			wantErr: "rejected",
