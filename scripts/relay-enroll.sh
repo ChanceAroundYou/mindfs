@@ -60,6 +60,7 @@ INSTANCE_ID="$NODE_ID"
 
 step "从主控签发 relay token"
 umask 077
+mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/mindfs"
 PRIVATE_DIR="$(mktemp -d "${XDG_DATA_HOME:-$HOME/.local/share}/mindfs/relay-enroll.XXXXXXXX")"
 trap 'printf "relay 材料保留在 %s；确认接入后按需处理\n" "$PRIVATE_DIR" >&2' EXIT
 TOKEN_FILE="$PRIVATE_DIR/relay.token"
