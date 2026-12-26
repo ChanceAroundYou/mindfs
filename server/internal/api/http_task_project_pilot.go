@@ -59,6 +59,11 @@ func (h *HTTPHandler) handleTaskProjectPilotPreflight(w http.ResponseWriter, r *
 		"main_same_generation":          result.MainSameGeneration,
 		"explicit_pilot":                result.ExplicitPilot,
 		"eligible":                      result.Pilot.Eligible,
+		"pilot_occupying_task":          result.PilotOccupyingTask,
+		"pilot_reason":                  result.Pilot.Reason,
+		"pilot_expired":                 result.PilotExpired,
+		"pilot_expires_at":              result.PilotExpiresAt,
+		"pilot_renewable":               result.PilotRenewable,
 		"action_authorization_required": result.ActionAuthorizationRequired,
 	}
 	if c := h.AppContext.ProjectPilotControl; c != nil && c.Snapshot != nil && !lifecycleForwarded(r) {

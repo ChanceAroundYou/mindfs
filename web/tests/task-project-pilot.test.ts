@@ -64,6 +64,14 @@ describe("node-scoped task project pilot", () => {
     expect(getProjectPilotActions({ ...project, pilot_registered: true })).toEqual(["revoke", "freeze"]);
   });
 
+  it("offers explicit renewal for an expired registration", () => {
+    const expired = { ...ready, owner: "project", pilot_registered: true, pilot_expired: true, pilot_renewable: true, read_mandate_active: true };
+    expect(getProjectPilotActions(expired)).toContain("register");
+    expect(getProjectPilotActions({ ...expired, pilot_renewable: false })).not.toContain("register");
+    expect(getProjectPilotActions({ ...expired, pilot_registered: false, pilot_renewable: false, pilot_occupying_task: "other" })).not.toContain("register");
+    expect(getProjectPilotActions(expired)).not.toContain("propose");
+  });
+
   it("offers only renewal even when an older server advertises revocation", () => {
     const stale = { ...ready, read_mandate_revocable: true, read_mandate_active: false };
     expect(getProjectPilotActions(stale)).toEqual(["issue_read"]);

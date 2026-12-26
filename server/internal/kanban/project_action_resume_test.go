@@ -108,7 +108,7 @@ func claimResume(t *testing.T, l *PendingAskApprovalLifecycle, a PendingAsk) Pen
 
 func TestLCProjectActionResume(t *testing.T) {
 	t.Run("after turn duplicate and restart", testResumeReplay)
-	for _, name := range []string{"claim", "account", "revoked", "rebind", "stop", "version", "graph", "unknown", "dependency"} {
+	for _, name := range []string{"claim", "account", "revoked", "renewed", "rebind", "stop", "version", "graph", "unknown", "dependency"} {
 		t.Run(name, func(t *testing.T) { testResumeDenied(t, name) })
 	}
 }
@@ -170,6 +170,8 @@ func testResumeDenied(t *testing.T, name string) {
 		fx.svc.SetApprovalUserProvider(func() string { return "other" })
 	case "revoked":
 		err = fx.svc.SetProjectDialogActionPilot(nil)
+	case "renewed":
+		fx.registerPilot(t, "task-a", 2)
 	case "rebind":
 		fx.registerPilot(t, "task-b", 2)
 	case "stop":

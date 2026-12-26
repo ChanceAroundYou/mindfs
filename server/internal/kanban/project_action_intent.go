@@ -18,6 +18,7 @@ type ProjectActionIntent struct {
 	ActorID           string
 	TaskID            string
 	CutoverGeneration int64
+	PilotExpiresNS    int64
 	GraphDigest       string
 	ActionSeq         int
 
@@ -90,6 +91,7 @@ func recordProjectActionAuthorizationIntent(ctx context.Context, store *TaskStor
 		ActorID:           actorID,
 		TaskID:            taskID,
 		CutoverGeneration: in.CutoverGeneration,
+		PilotExpiresNS:    in.Pilot.ExpiresAt.UnixNano(),
 		GraphDigest:       digest,
 		ActionSeq:         &seq,
 	}
@@ -168,6 +170,7 @@ func projectActionIntentFromRef(ref ProjectForwardRef, req ProjectActionRequest)
 		ActorID:           req.ActorID,
 		TaskID:            req.TaskID,
 		CutoverGeneration: req.CutoverGeneration,
+		PilotExpiresNS:    req.PilotExpiresNS,
 		GraphDigest:       req.GraphDigest,
 		ActionSeq:         seq,
 		ProjectID:         ref.ProjectID,

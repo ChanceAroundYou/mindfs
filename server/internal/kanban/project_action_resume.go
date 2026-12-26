@@ -209,7 +209,7 @@ func (r *projectActionResume) checkTarget(ctx context.Context, pilot *ProjectDia
 	if a.Status != PendingAskStatusExecuting {
 		return ErrPendingAskNotOpen
 	}
-	if pilot == nil || pilot.ActorID != a.UserID || pilot.CutoverGeneration != r.intent.CutoverGeneration {
+	if pilot == nil || pilot.ActorID != a.UserID || pilot.CutoverGeneration != r.intent.CutoverGeneration || r.intent.PilotExpiresNS == 0 || pilot.ExpiresAt.UnixNano() != r.intent.PilotExpiresNS {
 		return ErrProjectActionNotAuthorized
 	}
 	p := r.payload

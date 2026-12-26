@@ -48,7 +48,7 @@ func (m *workspaceManager) pilotControl(ws *api.AppContext, src *projectDialogRe
 		if err != nil {
 			return v, err
 		}
-		encoded, err := json.Marshal([]any{ws.RuntimeUserID(), main, state.Binding, p.Generation, p.Owner, p.Phase, p.ExplicitPilot, p.PilotRevision, v.Token})
+		encoded, err := json.Marshal([]any{ws.RuntimeUserID(), main, state.Binding, p.Generation, p.Owner, p.Phase, p.ExplicitPilot, p.PilotRevision, p.PilotExpired, p.PilotRenewable, v.Token})
 		if err != nil {
 			return v, err
 		}

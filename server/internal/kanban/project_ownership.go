@@ -154,6 +154,7 @@ type ProjectActionRequest struct {
 	ActorID           string `json:",omitempty"`
 	TaskID            string `json:",omitempty"`
 	CutoverGeneration int64  `json:",omitempty"`
+	PilotExpiresNS    int64  `json:",omitempty"`
 	GraphDigest       string `json:",omitempty"`
 	ActionSeq         *int   `json:",omitempty"`
 }
