@@ -209,7 +209,9 @@ func (rs *RouterService) RunProjectContextTurn(ctx context.Context, in ProjectCo
 			return ProjectContextRunResult{}, err
 		}
 	}
-	if in.ProjectAction != nil {
+	// Codex project dialogs are admitted only for the read-only adapter.
+	// A registered pilot must not add its write tool to that read turn.
+	if in.ProjectAction != nil && !(in.dialog != nil && config.Agent == "codex") {
 		if err := attachProjectActionTool(&in, turn); err != nil {
 			return ProjectContextRunResult{}, err
 		}

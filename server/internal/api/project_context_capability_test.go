@@ -6,14 +6,21 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"mindfs/server/internal/agent"
 	"mindfs/server/internal/agent/claude"
+	"mindfs/server/internal/controlsync/projectref"
 
 	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/fs"
@@ -250,5 +257,90 @@ func TestLCProjectCodexCapability(t *testing.T) {
 	pool.UpdateConfig(agent.Config{Agents: []agent.Definition{{Name: "codex", Protocol: agent.ProtocolClaudeSDK, Command: cli}}})
 	if _, err := app.ProjectCodexReadCapability(req); err == nil {
 		t.Fatal("wrong adapter protocol accepted")
+	}
+}
+
+// Full project-dialog turn through the real local Codex app-server and a fake
+// Responses service. The provider sees exactly the project read functions.
+func TestLCProjectCodexReadDialog(t *testing.T) {
+	cli, err := exec.LookPath("codex")
+	if err != nil {
+		t.Skip("codex app-server unavailable")
+	}
+	var requests atomic.Int32
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var body struct {
+			Tools []struct{ Name string }
+			Input json.RawMessage
+		}
+		if err := json.Unmarshal(raw, &body); err != nil {
+			t.Error(err)
+			w.WriteHeader(400)
+			return
+		}
+		names := map[string]bool{}
+		for _, tool := range body.Tools {
+			names[tool.Name] = true
+		}
+		if len(names) != 3 || !names["router_read_file"] || !names["router_read_log"] || !names["router_read_git_diff"] {
+			t.Errorf("unexpected tools: %v", names)
+			w.WriteHeader(400)
+			return
+		}
+		item := `{"type":"function_call","name":"router_read_file","id":"fc_1","arguments":"{\"path\":\"note.txt\"}","call_id":"call_a"}`
+		if requests.Add(1) > 1 {
+			if !strings.Contains(string(body.Input), "project-evidence") {
+				t.Error("read result missing from next request")
+			}
+			item = `{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"output_text","text":"received"}]}`
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprintf(w, "data: %s\n\ndata: %s\n\ndata: %s\n\n", `{"type":"response.created","response":{"id":"r1"}}`, `{"type":"response.output_item.done","item":`+item+`}`, `{"type":"response.completed","response":{"id":"r1","status":"completed","output":[`+item+`],"usage":{"input_tokens":20,"output_tokens":10,"total_tokens":30}}}`)
+	}))
+	defer mock.Close()
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("XDG_DATA_HOME", dir)
+	t.Setenv("CODEX_HOME", dir)
+	t.Setenv("TEST_CODEX_KEY", "fixture")
+	cfg := fmt.Sprintf("model_provider='fixture'\n[model_providers.fixture]\nwire_api='responses'\nenv_key='TEST_CODEX_KEY'\nbase_url='%s/v1'\n", mock.URL)
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(cfg), 0600); err != nil {
+		t.Fatal(err)
+	}
+	dirs := fs.NewRegistry(filepath.Join(dir, "registry.json"))
+	root, err := dirs.Upsert(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root.RootPath, "note.txt"), []byte("project-evidence"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	pool := agent.NewPool(agent.Config{Agents: []agent.Definition{{Name: "codex", Protocol: agent.ProtocolCodexSDK, Command: cli}}})
+	defer pool.CloseAll()
+	app := &AppContext{Dirs: dirs, Agents: pool, AccountDir: dir}
+	defer app.ReleaseRootResources(root.ID)
+	svc := kanban.NewService(singleRootProviderT{root: root})
+	app.Kanban = svc
+	svc.SetRouterAgent(app)
+	svc.SetRouterConfig(kanban.RouterConfig{Agent: "codex", Model: "gpt-6.3-astra", Mode: kanban.RouterModeRoute})
+	defer svc.RouterServiceForRoot(root.ID).Close()
+	ref := projectref.ProjectRef{ProjectID: "proj_codex", RootID: root.ID, NodeID: "local", RootInstance: "instance", Revision: 1}
+	cap, err := app.ProjectCodexReadCapability(kanban.ProjectDialogReadGrantRequest{Adapter: "codex", ProjectID: ref.ProjectID, ContextKey: kanban.ProjectMainContextKey, RootPath: root.RootPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.SetProjectDialogReadGrant(&kanban.ProjectDialogReadGrant{ActorID: "owner", ProjectID: ref.ProjectID, RootInstance: ref.RootInstance, RootPath: root.RootPath, Capability: cap})
+	msg, queued, err := svc.PostProjectDialogMessage(t.Context(), kanban.ProjectDialogMessageInput{RootID: root.ID, Ref: ref, Body: "读取 note.txt", Origin: kanban.ProjectDialogOriginUser, Source: "test", ClientMessageID: "read"})
+	if err != nil || !queued {
+		t.Fatalf("post: %v queued=%v", err, queued)
+	}
+	result, err := svc.RunProjectDialogTurn(t.Context(), msg, 20*time.Second)
+	if err != nil {
+		t.Fatalf("project codex turn: %v", err)
+	}
+	if result.Result.FinalText != "received" || requests.Load() != 2 || result.Session.Agent != "codex" {
+		t.Fatalf("result=%+v requests=%d", result, requests.Load())
 	}
 }
