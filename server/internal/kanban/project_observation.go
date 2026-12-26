@@ -53,7 +53,10 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 		if _, err := in.observationCheck(); err != nil {
 			return "", err
 		}
-		status := svc.ProjectDialogActionPilotStatus(ctx, projectDialogMainBinding(turn))
+		var status ProjectDialogActionPilotStatus
+		if turn.dialogPilot != nil {
+			status = svc.taskPilotStatus(ctx, projectDialogMainBinding(turn), turn.dialogPilot.TaskID)
+		}
 		rows := map[string]projectCapability{}
 		for _, t := range RouterToolSurface() {
 			rows[t.Name] = projectCapability{Name: t.Name, Registered: true, Reason: "task_router_only"}

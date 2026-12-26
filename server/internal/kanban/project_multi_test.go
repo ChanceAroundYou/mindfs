@@ -3,6 +3,7 @@ package kanban
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -72,6 +73,15 @@ func TestProjectMultiDialogTargets(t *testing.T) {
 			t.Fatal("missing approval channel")
 		}
 		first := turn.dialogPilot
+		for _, candidate := range req.Tools {
+			if candidate.Name != "router_capabilities" || candidate.Handler == nil {
+				continue
+			}
+			got, err := candidate.Handler(ctx, []byte(`{}`))
+			if err != nil || !strings.Contains(got, `"pilot_task":"`+first.TaskID+`"`) {
+				t.Fatalf("capabilities referred to a different task: %s %v", got, err)
+			}
+		}
 		if _, err := f.svc.ProjectPilotRevoke(ctx, f.rootID, first.TaskID, 2); err != nil {
 			return RouterAgentResult{}, err
 		}
