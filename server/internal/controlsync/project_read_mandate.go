@@ -97,5 +97,5 @@ func RevokeProjectReadMandate(idx *ProjectOwnerIndex, ref ProjectRef,
 		return ProjectMandate{}, fmt.Errorf("%w: expected generation must be positive",
 			ErrProjectReadMandateInputInvalid)
 	}
-	return idx.RevokeWorkMandateAtGeneration(ref.ProjectID, actorID, ProjectReadMandateRole, "", "", expectedGeneration)
+	return idx.revokeWorkMandate(ref.ProjectID, actorID, ProjectReadMandateRole, "", "", expectedGeneration, &ref)
 }

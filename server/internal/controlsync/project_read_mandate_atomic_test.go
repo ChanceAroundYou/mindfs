@@ -60,3 +60,34 @@ func TestProjectReadMandateConcurrentGrantRevoke(t *testing.T) {
 		}
 	}
 }
+
+func TestProjectReadMandateRevokeRequiresOriginalRef(t *testing.T) {
+	dir := t.TempDir()
+	m := newTestProjectMap(t, dir)
+	ref := mustRegisterProject(t, m, RootObservation{NodeID: "node", RootID: "root", RootInstance: "instance", Name: "project"})
+	idx, err := NewProjectOwnerIndexAt(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = idx.AssignOwner(m, ref, "actor"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = IssueProjectReadMandate(idx, m, ref, "actor", 1, 0, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	stale := ref
+	stale.RootInstance = "replaced"
+	if _, err = RevokeProjectReadMandate(idx, stale, "actor", 1); !errors.Is(err, ErrProjectRefStale) {
+		t.Fatalf("wrong binding revoke: %v", err)
+	}
+	if _, err = idx.AssignOwner(m, ref, "other"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = RevokeProjectReadMandate(idx, ref, "actor", 1); !errors.Is(err, ErrProjectRefStale) {
+		t.Fatalf("wrong owner revoke: %v", err)
+	}
+	got, ok, err := idx.WorkMandate(ref.ProjectID, "actor", ProjectReadMandateRole, "", "")
+	if err != nil || !ok || got.Revoked {
+		t.Fatalf("changed: %+v %v", got, err)
+	}
+}
