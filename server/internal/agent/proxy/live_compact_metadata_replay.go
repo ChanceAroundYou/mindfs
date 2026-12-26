@@ -61,6 +61,7 @@ func ReplayMetadataFile(r io.Reader) (MetadataReplaySummary, error) {
 			summary.ObserverDropped = max(summary.ObserverDropped, record.ObserverDropped)
 		}
 	}
+	summary.Followups = replayFoldFollowups(records)
 	return summary, nil
 }
 
@@ -77,12 +78,13 @@ func ReplayMetadataPath(path string) (MetadataReplaySummary, error) {
 }
 
 type MetadataReplaySummary struct {
-	SchemaVersion   int            `json:"schema_version"`
-	Evidence        string         `json:"evidence"`
-	Records         int            `json:"records"`
-	Sessions        int            `json:"sessions"`
-	ObservedUsage   int            `json:"observed_usage"`
-	ChangedRequests int            `json:"changed_requests"`
-	ObserverDropped uint64         `json:"observer_dropped"`
-	GateDecisions   map[string]int `json:"gate_decisions"`
+	Followups       map[string]FoldFollowups `json:"fold_followups,omitempty"`
+	SchemaVersion   int                      `json:"schema_version"`
+	Evidence        string                   `json:"evidence"`
+	Records         int                      `json:"records"`
+	Sessions        int                      `json:"sessions"`
+	ObservedUsage   int                      `json:"observed_usage"`
+	ChangedRequests int                      `json:"changed_requests"`
+	ObserverDropped uint64                   `json:"observer_dropped"`
+	GateDecisions   map[string]int           `json:"gate_decisions"`
 }
