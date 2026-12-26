@@ -42,7 +42,10 @@ func TestLCProjectPilotControl(t *testing.T) {
 		task := lcCutoverTaskID
 		gen := lcControlToProject(t, f, task)
 
-		pre, err := f.svc.ProjectPilotRegister(f.ctx, f.root, task, "operator-control", time.Hour)
+		if _, err := f.svc.ProjectPilotRegister(f.ctx, f.root, task, 1, "operator-control", time.Hour); !errors.Is(err, ErrProjectCutoverGenerationConflict) {
+			t.Fatalf("stale register: %v", err)
+		}
+		pre, err := f.svc.ProjectPilotRegister(f.ctx, f.root, task, 2, "operator-control", time.Hour)
 		if err != nil {
 			t.Fatalf("register pilot: %v", err)
 		}
@@ -54,7 +57,10 @@ func TestLCProjectPilotControl(t *testing.T) {
 			t.Fatalf("register must not waive action authorization: %+v", pre)
 		}
 
-		pre, err = f.svc.ProjectPilotRevoke(f.ctx, f.root, task)
+		if _, err := f.svc.ProjectPilotRevoke(f.ctx, f.root, task, 1); !errors.Is(err, ErrProjectCutoverGenerationConflict) {
+			t.Fatalf("stale revoke: %v", err)
+		}
+		pre, err = f.svc.ProjectPilotRevoke(f.ctx, f.root, task, 2)
 		if err != nil {
 			t.Fatalf("revoke pilot: %v", err)
 		}
@@ -123,7 +129,7 @@ func TestLCProjectPilotControl(t *testing.T) {
 		other := "task-control-legacy"
 		f.createTask(other)
 		f.bindTask(other, 1)
-		_, err = f.svc.ProjectPilotRegister(f.ctx, f.root, other, "operator-control", time.Hour)
+		_, err = f.svc.ProjectPilotRegister(f.ctx, f.root, other, 0, "operator-control", time.Hour)
 		if !errors.Is(err, ErrProjectCutoverWrongOwner) {
 			t.Fatalf("legacy-side register err=%v, want wrong owner", err)
 		}
@@ -135,10 +141,10 @@ func TestLCProjectPilotControl(t *testing.T) {
 		if pre.ExplicitPilot || pre.Pilot.Piloted {
 			t.Fatalf("failed register exposed pilot: %+v", pre)
 		}
-		if _, err := f.svc.ProjectPilotRegister(f.ctx, f.root, lcCutoverTaskID, " ", time.Hour); !errors.Is(err, ErrProjectDialogActionPilotInvalid) {
+		if _, err := f.svc.ProjectPilotRegister(f.ctx, f.root, lcCutoverTaskID, 0, " ", time.Hour); !errors.Is(err, ErrProjectDialogActionPilotInvalid) {
 			t.Fatalf("blank actor err=%v, want invalid pilot", err)
 		}
-		if _, err := f.svc.ProjectPilotRegister(f.ctx, f.root, lcCutoverTaskID, "operator-control", 0); !errors.Is(err, ErrProjectDialogActionPilotInvalid) {
+		if _, err := f.svc.ProjectPilotRegister(f.ctx, f.root, lcCutoverTaskID, 0, "operator-control", 0); !errors.Is(err, ErrProjectDialogActionPilotInvalid) {
 			t.Fatalf("zero ttl err=%v, want invalid pilot (expiry required)", err)
 		}
 	})
@@ -184,7 +190,7 @@ func TestLCProjectPilotControl(t *testing.T) {
 		f := lcNewWakeRouteFixture(t)
 		task := lcCutoverTaskID
 		lcControlToProject(t, f, task)
-		if _, err := f.svc.ProjectPilotRegister(f.ctx, f.root, task, "operator-control", time.Hour); err != nil {
+		if _, err := f.svc.ProjectPilotRegister(f.ctx, f.root, task, 2, "operator-control", time.Hour); err != nil {
 			t.Fatalf("register: %v", err)
 		}
 		other := "task-control-other"
@@ -193,15 +199,15 @@ func TestLCProjectPilotControl(t *testing.T) {
 		f.freeze(other, 0)
 		f.switchProject(other, 1)
 		// 另一任务的合格试点不得抢占已登记试点；同任务重复登记也必须显式撤销。
-		_, err := f.svc.ProjectPilotRegister(f.ctx, f.root, other, "operator-two", time.Hour)
+		_, err := f.svc.ProjectPilotRegister(f.ctx, f.root, other, 2, "operator-two", time.Hour)
 		if !errors.Is(err, ErrProjectPilotControlPilotConflict) {
 			t.Fatalf("cross-task register err=%v, want pilot conflict", err)
 		}
-		_, err = f.svc.ProjectPilotRegister(f.ctx, f.root, task, "operator-control", 2*time.Hour)
+		_, err = f.svc.ProjectPilotRegister(f.ctx, f.root, task, 2, "operator-control", 2*time.Hour)
 		if !errors.Is(err, ErrProjectPilotControlPilotConflict) {
 			t.Fatalf("same-task re-register err=%v, want pilot conflict", err)
 		}
-		_, err = f.svc.ProjectPilotRevoke(f.ctx, f.root, other)
+		_, err = f.svc.ProjectPilotRevoke(f.ctx, f.root, other, 2)
 		if !errors.Is(err, ErrProjectPilotControlPilotConflict) {
 			t.Fatalf("revoke other task err=%v, want pilot conflict", err)
 		}
@@ -213,13 +219,13 @@ func TestLCProjectPilotControl(t *testing.T) {
 		if !pre.ExplicitPilot || !pre.Pilot.Eligible {
 			t.Fatalf("original pilot disturbed: %+v pilot=%+v", pre, pre.Pilot)
 		}
-		if _, err := f.svc.ProjectPilotRevoke(f.ctx, f.root, lcCutoverTaskID+"-nope"); !errors.Is(err, ErrProjectPilotControlPilotConflict) {
+		if _, err := f.svc.ProjectPilotRevoke(f.ctx, f.root, lcCutoverTaskID+"-nope", 2); !errors.Is(err, ErrProjectPilotControlPilotConflict) {
 			t.Fatalf("revoke wrong id err=%v, want pilot conflict", err)
 		}
-		if _, err := f.svc.ProjectPilotRevoke(f.ctx, f.root, task); err != nil {
+		if _, err := f.svc.ProjectPilotRevoke(f.ctx, f.root, task, 2); err != nil {
 			t.Fatalf("revoke registered: %v", err)
 		}
-		if _, err := f.svc.ProjectPilotRevoke(f.ctx, f.root, task); !errors.Is(err, ErrProjectPilotControlNoPilot) {
+		if _, err := f.svc.ProjectPilotRevoke(f.ctx, f.root, task, 2); !errors.Is(err, ErrProjectPilotControlNoPilot) {
 			t.Fatalf("double revoke err=%v, want no pilot", err)
 		}
 	})
@@ -228,7 +234,7 @@ func TestLCProjectPilotControl(t *testing.T) {
 		f := lcNewWakeRouteFixture(t)
 		task := lcCutoverTaskID
 		lcControlToProject(t, f, task)
-		if _, err := f.svc.ProjectPilotRegister(f.ctx, f.root, task, "operator-control", time.Hour); err != nil {
+		if _, err := f.svc.ProjectPilotRegister(f.ctx, f.root, task, 2, "operator-control", time.Hour); err != nil {
 			t.Fatalf("register before restart: %v", err)
 		}
 		f.restart()
@@ -260,7 +266,7 @@ func TestLCProjectPilotControl(t *testing.T) {
 			!strings.Contains(pre.Pilot.Reason, "owner=legacy") {
 			t.Fatalf("post-restart pilot preflight = %+v pilot=%+v", pre, pre.Pilot)
 		}
-		if _, err := f.svc.ProjectPilotRevoke(f.ctx, f.root, task); err != nil {
+		if _, err := f.svc.ProjectPilotRevoke(f.ctx, f.root, task, 4); err != nil {
 			t.Fatalf("post-restart revoke: %v", err)
 		}
 	})

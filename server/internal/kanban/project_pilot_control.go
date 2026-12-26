@@ -126,7 +126,7 @@ func requirePilotCutoverFrozenForTransition(state ProjectCutoverState) error {
 // ProjectPilotRegister 为已切项目方、活跃代次的任务登记唯一试点：必须带
 // 操作者与正 TTL（到期时间），登记后按权威事实复核资格，资格缺失立即撤销
 // 并报可查原因，不留残余。已有任何登记试点时拒绝，绝不自动抢占或替换。
-func (s *Service) ProjectPilotRegister(ctx context.Context, rootID, taskID, actorID string, ttl time.Duration) (ProjectPilotPreflight, error) {
+func (s *Service) ProjectPilotRegister(ctx context.Context, rootID, taskID string, expectedGeneration int64, actorID string, ttl time.Duration) (ProjectPilotPreflight, error) {
 	if s == nil {
 		return ProjectPilotPreflight{}, errors.New("project pilot control: service unavailable")
 	}
@@ -140,6 +140,9 @@ func (s *Service) ProjectPilotRegister(ctx context.Context, rootID, taskID, acto
 	_, state, main, err := projectPilotControlTarget(ctx, s, rootID, taskID)
 	if err != nil {
 		return ProjectPilotPreflight{}, err
+	}
+	if state.Generation != expectedGeneration {
+		return ProjectPilotPreflight{}, fmt.Errorf("%w: have %d, want %d", ErrProjectCutoverGenerationConflict, state.Generation, expectedGeneration)
 	}
 	if !state.Recorded || state.Owner != ProjectCutoverSideProject {
 		return ProjectPilotPreflight{}, fmt.Errorf(
@@ -173,7 +176,7 @@ func (s *Service) ProjectPilotRegister(ctx context.Context, rootID, taskID, acto
 	// 事后复核：资格缺失立即撤销，保证失败可查明且可安全重试，不暴露动作。
 	status := s.ProjectDialogActionPilotStatus(ctx, main)
 	if !status.Eligible {
-		s.dialogPilot.Store(nil)
+		s.dialogPilot.CompareAndSwap(pilot, nil)
 		return ProjectPilotPreflight{}, fmt.Errorf("%w: pilot ineligible after registration: %s",
 			ErrProjectDialogActionPilotStale, status.Reason)
 	}
@@ -182,7 +185,7 @@ func (s *Service) ProjectPilotRegister(ctx context.Context, rootID, taskID, acto
 
 // ProjectPilotRevoke 显式撤销登记试点；只认 root/task 匹配的试点，撤销
 // 其他任务的试点视为冲突拒绝。无登记试点时报可查错误，不静默成功。
-func (s *Service) ProjectPilotRevoke(ctx context.Context, rootID, taskID string) (ProjectPilotPreflight, error) {
+func (s *Service) ProjectPilotRevoke(ctx context.Context, rootID, taskID string, expectedGeneration int64) (ProjectPilotPreflight, error) {
 	if s == nil {
 		return ProjectPilotPreflight{}, errors.New("project pilot control: service unavailable")
 	}
@@ -195,6 +198,13 @@ func (s *Service) ProjectPilotRevoke(ctx context.Context, rootID, taskID string)
 		return ProjectPilotPreflight{}, fmt.Errorf(
 			"%w: registered pilot targets task %s (root %s), not %s/%s",
 			ErrProjectPilotControlPilotConflict, existing.TaskID, existing.RootID, rootID, taskID)
+	}
+	_, state, _, err := projectPilotControlTarget(ctx, s, rootID, taskID)
+	if err != nil {
+		return ProjectPilotPreflight{}, err
+	}
+	if state.Generation != expectedGeneration {
+		return ProjectPilotPreflight{}, fmt.Errorf("%w: have %d, want %d", ErrProjectCutoverGenerationConflict, state.Generation, expectedGeneration)
 	}
 	if !s.dialogPilot.CompareAndSwap(existing, nil) {
 		return ProjectPilotPreflight{}, fmt.Errorf("%w: pilot changed during revoke, re-read and retry",
