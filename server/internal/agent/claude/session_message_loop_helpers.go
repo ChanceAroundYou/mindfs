@@ -40,6 +40,10 @@ func (s *session) emitMessageChunkWithMeta(content string, meta subagentMeta) {
 }
 
 func (s *session) emitToolUpdate(callID, name string, meta subagentMeta) {
+	// 提问只有等待、已回答或取消。迟到的工具心跳不能把已答卡改回 running。
+	if mapToolKind(name) == types.ToolKindAskUser {
+		return
+	}
 	toolCall := types.ToolCall{
 		CallID: callID,
 		Title:  name,
@@ -55,6 +59,12 @@ func (s *session) emitToolUpdate(callID, name string, meta subagentMeta) {
 }
 
 func (s *session) emit(event types.Event) {
+	s.emitMu.Lock()
+	defer s.emitMu.Unlock()
+	s.emitLocked(event)
+}
+
+func (s *session) emitLocked(event types.Event) {
 	s.mu.RLock()
 	handler := s.onUpdate
 	s.mu.RUnlock()

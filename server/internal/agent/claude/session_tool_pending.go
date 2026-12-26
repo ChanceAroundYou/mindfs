@@ -88,6 +88,10 @@ func (s *session) popOnlyPendingToolCall() (types.ToolCall, bool) {
 		return types.ToolCall{}, false
 	}
 	for callID, toolCall := range s.pendingToolCalls {
+		// 无法关联 ID 的工具结果不能替用户关闭当前提问。
+		if toolCall.Kind == types.ToolKindAskUser {
+			return types.ToolCall{}, false
+		}
 		delete(s.pendingToolCalls, callID)
 		return toolCall, true
 	}

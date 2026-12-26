@@ -60,32 +60,24 @@ func TestAnswerQuestionAcceptedBeforeWaiterRegistered(t *testing.T) {
 		})
 	}()
 
-	// can_use_tool 路径随后才登记 waiter（awaitAskUserQuestion 的形状）。
-	waiter := make(chan askUserAnswerResult, 1)
+	// 权限回调晚于用户提交，走真实的接收与确认路径。
 	time.Sleep(30 * time.Millisecond)
-	s.questionMu.Lock()
-	s.questionWaits["call_late"] = waiter
-	s.questionMu.Unlock()
-
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	got, err := s.awaitAskUserQuestion(ctx, claudeagent.QuestionSet{
+		ToolUseID: "call_late",
+		Questions: []claudeagent.QuestionItem{{Question: "Which color do you prefer?"}},
+	})
+	if err != nil || got["Which color do you prefer?"] != "crimson" {
+		t.Fatalf("答案没送到 CLI：%#v, %v", got, err)
+	}
 	select {
 	case err := <-answered:
 		if err != nil {
-			t.Fatalf("答案在窗口内被拒（真机上就是永久卡死）：%v", err)
+			t.Fatalf("答案在窗口内被拒：%v", err)
 		}
-	case <-time.After(2 * time.Second):
+	case <-ctx.Done():
 		t.Fatal("AnswerQuestion 迟迟不返回")
-	}
-
-	select {
-	case result := <-waiter:
-		if result.err != nil {
-			t.Fatalf("waiter 收到错误：%v", result.err)
-		}
-		if result.answers["Which color do you prefer?"] != "crimson" {
-			t.Fatalf("答案没送到 CLI：%#v", result.answers)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("答案没有送达 waiter —— CLI 永远等不到权限应答")
 	}
 }
 
@@ -176,20 +168,11 @@ func TestHandleCanUseToolAllowsAskUserQuestionWithAnswers(t *testing.T) {
 		})
 	}()
 
-	// handleCanUseTool 自己登记应答通道（awaitAskUserQuestion），这里等它登记好再答。
-	var waiter chan askUserAnswerResult
-	for deadline := time.Now().Add(time.Second); waiter == nil; {
-		s.questionMu.Lock()
-		waiter = s.questionWaits["call_ok"]
-		s.questionMu.Unlock()
-		if waiter == nil {
-			if !time.Now().Before(deadline) {
-				t.Fatal("handleCanUseTool 没有登记应答通道")
-			}
-			time.Sleep(5 * time.Millisecond)
-		}
+	if err := s.AnswerQuestion(context.Background(), types.AskUserAnswer{
+		ToolUseID: "call_ok", Answers: map[string]string{"Which color do you prefer?": "crimson"},
+	}); err != nil {
+		t.Fatal(err)
 	}
-	waiter <- askUserAnswerResult{answers: claudeagent.Answers{"Which color do you prefer?": "crimson"}}
 
 	select {
 	case result := <-done:

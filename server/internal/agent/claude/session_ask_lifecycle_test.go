@@ -8,6 +8,8 @@ import (
 	"time"
 
 	types "mindfs/server/internal/agent/types"
+
+	claudeagent "github.com/roasbeef/claude-agent-sdk-go"
 )
 
 // 本文件钉住 AskUser 按 call ID 关联的生命周期（需求 3）：
@@ -16,51 +18,36 @@ import (
 
 func TestAnswerSecondSubmissionRejectedKeepsFirst(t *testing.T) {
 	s := newAskUserTestSession()
-	waiter := make(chan askUserAnswerResult, 1)
-	s.questionMu.Lock()
-	s.questionWaits["call_dup"] = waiter
-	s.questionMu.Unlock()
-
-	first := types.AskUserAnswer{ToolUseID: "call_dup", Answers: map[string]string{"q": "first"}}
-	if err := s.AnswerQuestion(context.Background(), first); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	done := startReplayAsk(ctx, s, "call_dup")
+	first := types.AskUserAnswer{ToolUseID: "call_dup", Answers: map[string]string{"q_0": "first", "q_1": "备注"}}
+	if err := s.AnswerQuestion(ctx, first); err != nil {
 		t.Fatalf("首答被拒：%v", err)
 	}
-
-	// waiter 通道容量为 1 且已被首答占满：第二次提交必须失败，不能覆盖首答。
-	ctx, cancel := context.WithTimeout(context.Background(), 80*time.Millisecond)
-	defer cancel()
-	second := types.AskUserAnswer{ToolUseID: "call_dup", Answers: map[string]string{"q": "second"}}
-	if err := s.AnswerQuestion(ctx, second); err == nil {
+	retryCtx, stop := context.WithTimeout(ctx, 80*time.Millisecond)
+	defer stop()
+	second := types.AskUserAnswer{ToolUseID: "call_dup", Answers: map[string]string{"q_0": "second", "q_1": "备注"}}
+	if err := s.AnswerQuestion(retryCtx, second); err == nil {
 		t.Fatal("重复答案必须被拒，不能覆盖已接受的答案")
 	}
-
-	select {
-	case result := <-waiter:
-		if result.answers["q"] != "first" {
-			t.Fatalf("已接受答案被覆盖：%v", result.answers)
-		}
-	default:
-		t.Fatal("首个答案丢失")
+	allow, ok := (<-done).(claudeagent.PermissionAllow)
+	if !ok || allow.UpdatedInput["answers"].(map[string]string)["颜色？"] != "first" {
+		t.Fatalf("已接受答案被覆盖：%#v", allow)
 	}
 }
 
 func TestAnswerAfterToolTerminalRejected(t *testing.T) {
 	shrinkAskUserWaiterGrace(t, 30*time.Millisecond)
 	s := newAskUserTestSession()
-	waiter := make(chan askUserAnswerResult, 1)
-	s.questionMu.Lock()
-	s.questionWaits["call_term"] = waiter
-	s.questionMu.Unlock()
-
-	answer := types.AskUserAnswer{ToolUseID: "call_term", Answers: map[string]string{"q": "a"}}
-	if err := s.AnswerQuestion(context.Background(), answer); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	done := startReplayAsk(ctx, s, "call_term")
+	answer := types.AskUserAnswer{ToolUseID: "call_term", Answers: map[string]string{"q_0": "蓝", "q_1": "明天"}}
+	if err := s.AnswerQuestion(ctx, answer); err != nil {
 		t.Fatalf("应答被拒：%v", err)
 	}
-
-	// tool_terminal：awaitAskUserQuestion 收到答案后由其 defer 删除 waiter。
-	s.questionMu.Lock()
-	delete(s.questionWaits, "call_term")
-	s.questionMu.Unlock()
+	<-done
 
 	// 终态之后的迟到答案必须按 call ID 被拒（历史完成不得复活）。
 	err := s.AnswerQuestion(context.Background(), answer)

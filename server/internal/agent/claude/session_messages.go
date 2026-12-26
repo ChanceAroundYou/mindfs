@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	types "mindfs/server/internal/agent/types"
 
@@ -50,35 +51,62 @@ func (s *session) awaitAskUserQuestion(ctx context.Context, qs claudeagent.Quest
 	}
 	s.questionWaits[callID] = waiter
 	s.questionMu.Unlock()
-	defer func() {
-		s.questionMu.Lock()
-		delete(s.questionWaits, callID)
-		s.questionMu.Unlock()
-	}()
 
-	toolCall := askUserQuestionToolCall(qs)
-	s.trackPendingToolCall(toolCall)
-	// 与 handleAssistantMessage 的 tool_use 分支二选一发射：谁先到谁发，避免重复卡片。
-	if s.claimAskUserEmit(callID) {
-		s.emit(types.Event{
-			Type:      types.EventTypeToolCall,
-			SessionID: s.SessionID(),
-			Data:      toolCall,
-		})
-	}
+	call := askUserQuestionToolCall(qs)
+	s.showAskUser(call)
 
+	var result askUserAnswerResult
 	select {
-	case result := <-waiter:
-		if result.err != nil {
-			return nil, result.err
-		}
-		if len(result.answers) == 0 {
-			return nil, errors.New("empty ask user answers")
-		}
-		return result.answers, nil
+	case result = <-waiter:
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		// 取消与投递竞争时，只有还持有登记的那一方能收口。已领取的答案仍须确认。
+		s.questionMu.Lock()
+		if s.questionWaits[callID] == waiter {
+			delete(s.questionWaits, callID)
+			s.questionMu.Unlock()
+			s.cancelAskUser(callID, ctx.Err())
+			return nil, ctx.Err()
+		}
+		s.questionMu.Unlock()
+		result = <-waiter
 	}
+	if result.err != nil {
+		// 取消可能早于 showAskUser 登记工具卡。按 ID 取走卡片，重复收口无副作用。
+		s.cancelAskUser(callID, result.err)
+		return nil, result.err
+	}
+	s.publishAskUserAnswer(call, qs.Questions, result.answers)
+	close(result.published)
+	return result.answers, nil
+}
+
+// 同一提问可能先从工具消息或权限回调到达。只登记一次，迟到的副本不能重新挂起。
+func (s *session) showAskUser(call types.ToolCall) {
+	s.emitMu.Lock()
+	defer s.emitMu.Unlock()
+	if !s.claimAskUserEmit(call.CallID) {
+		return
+	}
+	s.trackPendingToolCall(call)
+	s.emitLocked(types.Event{Type: types.EventTypeToolCall, SessionID: s.SessionID(), Data: call})
+}
+
+func (s *session) publishAskUserAnswer(call types.ToolCall, questions []claudeagent.QuestionItem, answers claudeagent.Answers) {
+	if original, ok := s.popPendingToolCall(call.CallID); ok {
+		call.Meta = mergeToolCallMeta(original.Meta, call.Meta)
+	}
+	// CLI 接收题面键，界面用 q_i 对齐选项。保留实时输入的索引，兼容按题面投递的调用方。
+	indexed := make(map[string]string, len(questions))
+	for i, q := range questions {
+		key := fmt.Sprintf("q_%d", i)
+		if value := firstNonEmpty(answers[key], answers[strings.TrimSpace(q.Question)]); value != "" {
+			indexed[key] = value
+		}
+	}
+	call.Status = "complete"
+	call.Meta["answers"] = indexed
+	call.Meta["answeredAt"] = time.Now().UTC().Format(time.RFC3339Nano)
+	s.emit(types.Event{Type: types.EventTypeToolUpdate, SessionID: s.SessionID(), Data: call})
 }
 
 func askUserQuestionToolCall(qs claudeagent.QuestionSet) types.ToolCall {

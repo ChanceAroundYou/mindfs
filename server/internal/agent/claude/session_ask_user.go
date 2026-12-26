@@ -41,8 +41,9 @@ func (s *session) claimAskUserEmit(callID string) bool {
 }
 
 type askUserAnswerResult struct {
-	answers claudeagent.Answers
-	err     error
+	answers   claudeagent.Answers
+	published chan struct{}
+	err       error
 }
 
 func (s *session) AnswerQuestion(ctx context.Context, answer types.AskUserAnswer) error {
@@ -71,12 +72,23 @@ func (s *session) AnswerQuestion(ctx context.Context, answer types.AskUserAnswer
 		return errors.New("answers required")
 	}
 
-	select {
-	case waiter <- askUserAnswerResult{answers: answers}:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
+	// 答复与取消只能有一方取走通道，避免提问关闭后仍返回成功。
+	s.questionMu.Lock()
+	if err := ctx.Err(); err != nil {
+		s.questionMu.Unlock()
+		return err
 	}
+	if s.questionWaits[callID] != waiter {
+		s.questionMu.Unlock()
+		return errors.New("question is not pending: " + callID)
+	}
+	delete(s.questionWaits, callID)
+	published := make(chan struct{})
+	waiter <- askUserAnswerResult{answers: answers, published: published}
+	s.questionMu.Unlock()
+	// 权限回调发布原卡的完成事件后才能给客户端成功回执。
+	<-published
+	return nil
 }
 
 // askUserWaiterGrace 是「卡片已经能看见、应答通道却还没登记」这个窗口的容忍上限。
@@ -230,12 +242,12 @@ func (s *session) cancelPendingQuestions(err error) {
 		case pending.waiter <- askUserAnswerResult{err: err}:
 		default:
 		}
-		if update, ok := s.cancelPendingToolCall(pending.callID, err.Error()); ok {
-			s.emit(types.Event{
-				Type:      types.EventTypeToolUpdate,
-				SessionID: s.SessionID(),
-				Data:      update,
-			})
-		}
+		s.cancelAskUser(pending.callID, err)
+	}
+}
+
+func (s *session) cancelAskUser(callID string, err error) {
+	if update, ok := s.cancelPendingToolCall(callID, err.Error()); ok {
+		s.emit(types.Event{Type: types.EventTypeToolUpdate, SessionID: s.SessionID(), Data: update})
 	}
 }

@@ -138,15 +138,11 @@ func (s *session) handleAssistantMessage(msg claudeagent.AssistantMessage, sawDe
 				s.trackPendingToolCall(toolCall)
 				continue
 			}
-			s.trackPendingToolCall(toolCall)
-			// AskUserQuestion 已由 CanUseTool 回调（awaitAskUserQuestion）发过带完整
-			// meta.questions 的 tool_call；此处是 SDK 的同一次提问的第二条路径，
-			// 跳过以免同一张卡出现两份。
-			if mapToolKind(block.Name) == types.ToolKindAskUser {
-				if !s.claimAskUserEmit(block.ID) {
-					continue
-				}
+			if toolCall.Kind == types.ToolKindAskUser {
+				s.showAskUser(toolCall)
+				continue
 			}
+			s.trackPendingToolCall(toolCall)
 			s.emit(types.Event{
 				Type:      types.EventTypeToolCall,
 				SessionID: s.SessionID(),

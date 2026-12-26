@@ -25,6 +25,10 @@ func (s *session) toolResultUpdate(msg claudeagent.UserMessage) (types.ToolCall,
 	}
 	base, ok := s.popPendingToolCall(callID)
 	if !ok && callID == "" {
+		// 权限回调已发布答复。无 ID 的迟到答案不能归给此刻唯一挂起的其他工具。
+		if raw, ok := msg.ToolUseResult.(map[string]any); ok && raw["answers"] != nil {
+			return types.ToolCall{}, false
+		}
 		base, ok = s.popOnlyPendingToolCall()
 	}
 	if !ok {
@@ -40,6 +44,12 @@ func (s *session) toolResultUpdate(msg claudeagent.UserMessage) (types.ToolCall,
 	}
 	update := base
 	update.Status = "complete"
+	if base.Kind == types.ToolKindAskUser {
+		// 只有工具结果、没有本地权限回调时，沿用转录导入对结构化答案的解析。
+		if answers := importedClaudeAskUserAnswers(base, msg.ToolUseResult); len(answers) > 0 {
+			update.Meta = mergeToolCallMeta(update.Meta, map[string]any{"answers": answers})
+		}
+	}
 	if result != "" {
 		update.Meta = mergeToolCallMeta(update.Meta, map[string]any{"output": result})
 		if base.Kind != types.ToolKindEdit || len(base.Content) == 0 {

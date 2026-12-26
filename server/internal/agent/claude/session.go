@@ -51,6 +51,7 @@ type session struct {
 	cancelStream context.CancelFunc
 
 	mu               sync.RWMutex
+	emitMu           sync.Mutex // 权限回调和消息流从不同协程写同一条时间线。
 	onUpdate         func(types.Event)
 	sessionID        string
 	sessionKey       string
