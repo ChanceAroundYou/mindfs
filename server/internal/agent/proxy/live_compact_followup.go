@@ -6,6 +6,10 @@ import "mindfs/server/internal/agent/fold"
 // Uncached deltas include prompt growth and relay effects. Neither the deltas
 // nor cache creation are a counterfactual cost of folding.
 type FoldFollowups struct {
+	// When writes cost the same as fresh input, the full non-read input
+	// delta suffices. Do not infer a zero write count for these batches.
+	FlatPriceSaved       int64           `json:"estimated_saved_without_write_premium"`
+	FlatPriceExcess      int64           `json:"excess_uncached_without_write_premium"`
 	Sensitivity          FoldSensitivity `json:"sensitivity_inputs"`
 	NewBatches           int             `json:"new_batches"`
 	Unlinked             int             `json:"unlinked"`
@@ -87,11 +91,14 @@ func replayFoldFollowups(rows []liveCompactMetadataRecord) map[string]FoldFollow
 		if usableFollowup(prev) && prev.UsageProvenance == r.UsageProvenance && prev.Folds.NewBlocks == 0 &&
 			prev.Folds.FirstForwardNew == 0 && r.Folds.FirstForwardNew == 0 && r.Cost.NewNetTokens > 0 {
 			s.WithBaseline++
+			excess := int64(max(0, r.Usage.RewriteTokens-prev.Usage.RewriteTokens))
+			s.FlatPriceSaved += int64(r.Cost.NewNetTokens)
+			s.FlatPriceExcess += excess
 			comparable := prev.CacheWritePresent && r.CacheWritePresent
 			if comparable {
 				s.Sensitivity.Batches++
 				s.Sensitivity.EstimatedSaved += int64(r.Cost.NewNetTokens)
-				s.Sensitivity.ExcessUncached += int64(max(0, r.Usage.RewriteTokens-prev.Usage.RewriteTokens))
+				s.Sensitivity.ExcessUncached += excess
 				s.Sensitivity.ExcessWrites += int64(max(0, r.Usage.CacheWrite-prev.Usage.CacheWrite))
 			}
 			s.UncachedDelta += int64(r.Usage.RewriteTokens - prev.Usage.RewriteTokens)
@@ -110,6 +117,7 @@ func replayFoldFollowups(rows []liveCompactMetadataRecord) map[string]FoldFollow
 					s.NextUncachedDelta += int64(next.Usage.RewriteTokens - prev.Usage.RewriteTokens)
 				}
 				s.StickyFollowups++
+				s.FlatPriceSaved += int64(r.Cost.NewNetTokens)
 				if comparable {
 					s.Sensitivity.EstimatedSaved += int64(r.Cost.NewNetTokens)
 				}
@@ -135,4 +143,13 @@ type FoldSensitivity struct {
 // NetEquivalent returns uncached-input equivalents at caller-supplied price ratios.
 func (s FoldSensitivity) NetEquivalent(readRatio, writeRatio float64) float64 {
 	return float64(s.EstimatedSaved)*readRatio - float64(s.ExcessUncached)*(1-readRatio) - float64(s.ExcessWrites)*(writeRatio-1)
+}
+
+// PriceScenario returns the estimated net input equivalents and the number
+// of batches that supplied all counters needed by the requested price ratio.
+func (s FoldFollowups) PriceScenario(readRatio, writeRatio float64) (float64, int) {
+	if writeRatio == 1 {
+		return float64(s.FlatPriceSaved)*readRatio - float64(s.FlatPriceExcess)*(1-readRatio), s.WithBaseline
+	}
+	return s.Sensitivity.NetEquivalent(readRatio, writeRatio), s.Sensitivity.Batches
 }

@@ -31,9 +31,13 @@ func (s *Service) BuildPrompt(in BuildPromptInput) string {
 			prompt += "\n\n" + preamble + "\n"
 		}
 	}
-	// Codex Task Router 每轮从任务现场重建上下文，不能要求它读取聊天历史文件。
+	// Codex Router 不读聊天历史文件。独立任务回合和项目封套已有完整现场，
+	// 其余换绑场景只允许交接数据源提供经过筛选的上下文。
 	if in.Session != nil && in.Session.Type == session.TypeRouter && in.Agent == "codex" {
-		return prompt
+		if in.TurnScopedTools || in.RouterTurnEnvelope != "" {
+			return prompt
+		}
+		return s.appendHandoffPrompt(in, prompt)
 	}
 	prompt = prependSwitchHint(in, prompt)
 	prompt = s.appendHandoffPrompt(in, prompt)

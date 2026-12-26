@@ -53,3 +53,31 @@ func TestMetadataExplicitZeroWriteVsMissing(t *testing.T) {
 		}
 	}
 }
+
+// Exercise the real planner, SSE field-presence tracking, asynchronous
+// metadata writer and offline join on the same sequence of requests.
+func TestLiveCompactMetadataRoundTripTracksNewThenSticky(t *testing.T) {
+	cfg := foldTestConfig(t.TempDir())
+	cfg.RailTokens, cfg.ColdRailTokens = 2000, 50000
+	cfg.NetSavingsTokens, cfg.BatchInterval = 8192, 3
+	cfg.MinBodyBytes, cfg.LargeBlockTokens = 1, 100000
+	s, token, _, _ := startPhase1Messages(t, cfg, func(int) string { return phase1MessagesStream(100, 0, 9000) })
+	for i, rounds := range []int{2, 10, 16} {
+		postPhase1Messages(t, s, token, distinctFoldBody(t, rounds, 8001))
+		waitLiveCompactMetadata(t, cfg.ArchiveDir, i+1)
+	}
+	rows := readLiveCompactMetadata(t, cfg.ArchiveDir, 3)
+	for i, r := range rows {
+		if r.SampleSequence != uint64(i+1) || r.ProcessEpoch <= 0 || !r.CacheReadPresent || !r.CacheWritePresent || r.UsageProvenance != fold.UsageProvenanceRelay {
+			t.Fatalf("row %d seq=%d process=%d read=%v write=%v origin=%q", i, r.SampleSequence, r.ProcessEpoch, r.CacheReadPresent, r.CacheWritePresent, r.UsageProvenance)
+		}
+	}
+	if rows[1].Shadow == nil || rows[1].Shadow.Baseline == nil || rows[1].Shadow.Baseline.NewBlocks != rows[1].Folds.NewBlocks {
+		t.Fatalf("shadow disagrees with committed batch: %+v", rows[1].Shadow)
+	}
+	s1 := followupSummary(t, rows)
+	f := s1.Followups[harnessClaude]
+	if f.NewBatches != 1 || f.WithBaseline != 1 || f.WithNext != 1 || f.StickyFollowups != 1 || f.MissingWrite != 0 || f.WireSavedBytes <= 0 || f.EstimatedReuseTokens != int64(rows[1].Cost.NewNetTokens) {
+		t.Fatalf("followups=%+v folds=%+v/%+v", f, rows[1].Folds, rows[2].Folds)
+	}
+}
