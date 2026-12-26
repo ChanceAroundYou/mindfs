@@ -41,6 +41,26 @@ type subagentSessionInput struct {
 	OnUpdate               func(sessionKey string, update agenttypes.Event)
 }
 
+func (in SendMessageInput) claudeChildInput(turnCtx context.Context, current *session.Session, rootAbs string, manager *session.Manager) subagentSessionInput {
+	return subagentSessionInput{
+		Ctx:                    turnCtx,
+		RootID:                 in.RootID,
+		Parent:                 current,
+		Agent:                  in.Agent,
+		Model:                  in.Model,
+		Mode:                   in.Mode,
+		Effort:                 in.Effort,
+		FastService:            in.FastService,
+		RootAbs:                rootAbs,
+		Manager:                manager,
+		OnCreated:              in.OnSubSessionCreated,
+		OnModelChanged:         in.OnSubSessionCreated,
+		OnSubAgentAttached:     in.OnSubAgentAttached,
+		OnSubAgentTurnFinished: in.OnSubAgentTurnFinished,
+		OnUpdate:               in.OnSubSessionUpdate,
+	}
+}
+
 // subagentTurnID 铸一条子会话的回合身份。
 //
 // attachID 是 registerActiveTurn 发放的本次 attach 专属 id：同一个子会话可能被

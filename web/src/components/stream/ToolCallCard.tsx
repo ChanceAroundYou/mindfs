@@ -91,7 +91,7 @@ export const ToolCallCard = memo(function ToolCallCard(props: ToolCallCardProps)
           {(isCollabTool || isSubagentTaskMeta(effectiveMeta)) && (collabModel || collabEffort) ? (
             <span style={{ display: "inline-flex", alignItems: "center", gap: "5px", minWidth: 0, color: "var(--text-secondary)", fontSize: "10px", lineHeight: 1.2, flexShrink: 0 }}>
               {collabModel ? <span style={{ maxWidth: "min(28vw, 180px)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={`${t("session.subagentModel")}: ${collabModel}`}>{collabModel}</span> : null}
-              {collabEffort ? <span style={{ padding: "1px 5px", borderRadius: "999px", background: "var(--hover-bg)", whiteSpace: "nowrap" }}>{t("session.subagentEffort", { effort: collabEffort })}</span> : null}
+              {collabEffort ? <span style={{ padding: "1px 5px", borderRadius: "999px", background: "color-mix(in srgb, currentColor 8%, transparent)", whiteSpace: "nowrap" }}>{t("session.subagentEffort", { effort: collabEffort })}</span> : null}
             </span>
           ) : null}
           {isFileChange && displayFileNames.length > 0 ? (

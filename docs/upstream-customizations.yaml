@@ -27052,7 +27052,10 @@ groups:
       - web/src/shared/sessionStatus.ts
       - web/tests/collab-tool-details.test.ts
       - web/tests/subagent-model.test.ts
+      - web/tests/claude-model-1m.test.mjs
     tests:
+      - web/tests/claude-model-1m.test.mjs
+      - web/tests/css-variable-aliases.test.mjs
       - web/tests/send-agent-icons.test.ts
       - server/internal/agent/claude/session_subagent_models_test.go
       - server/internal/agent/codex/session_subagent_history_test.go
@@ -27062,6 +27065,7 @@ groups:
       - web/tests/collab-tool-details.test.ts
       - web/tests/subagent-model.test.ts
     anchors:
+      - 'server/internal/api/usecase/session_subagent_synthetic.go:func (in SendMessageInput) claudeChildInput('
       - "web/src/app/revertFailedAgent.ts:export function revertFailedAgent"
       - 'server/internal/api/usecase/session_subagent_model.go:func withClaudeChildModels'
       - 'server/internal/agent/claude/session_subagent_models.go:func ReadSubagentSelector'
