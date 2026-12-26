@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"mindfs/server/app"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -43,5 +44,52 @@ func TestNodeAdminTokenFileAndOverwriteProtection(t *testing.T) {
 	rc = agentCLINodeAdmin([]string{"issue-token", "hasee-wsl", "--out", path}, c, &out, &errOut)
 	if rc == 0 || calls != 1 {
 		t.Fatalf("overwrite: rc=%d calls=%d", rc, calls)
+	}
+}
+
+func TestNodeBootstrapWithLegacyController(t *testing.T) {
+	configDir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configDir)
+	tokenDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(tokenDir, "control_sync.token"), []byte("0123456789abcdef0123456789abcdef"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var addr string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/mindfs/local/api/agent/status":
+			fmt.Fprintf(w, `{"role":"controller","addr":%q,"profile":{"token_dir":%q}}`, addr, tokenDir)
+		case "/mindfs/local/api/agent/nodes":
+			fmt.Fprint(w, `[]`)
+		case "/mindfs/api/enrollment/tokens":
+			if r.Header.Get("Authorization") == "" || r.Header.Get("X-MindFS-Signature") == "" {
+				t.Error("missing signed authentication")
+			}
+			w.WriteHeader(http.StatusCreated)
+			fmt.Fprint(w, `{"token":"bootstrap-secret"}`)
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+			w.WriteHeader(404)
+		}
+	}))
+	defer srv.Close()
+	addr = strings.TrimPrefix(srv.URL, "http://")
+	if _, err := app.EnsureLocalCLIEndpoint(addr, "/mindfs", "home", false); err != nil {
+		t.Fatal(err)
+	}
+	c := &agentCLIClient{baseURL: srv.URL + "/mindfs", http: srv.Client()}
+	path := filepath.Join(t.TempDir(), "relay.token")
+	var out, errOut bytes.Buffer
+	rc := agentCLINodeAdmin([]string{"bootstrap", "hasee-wsl", "--out", path}, c, &out, &errOut)
+	if rc != 0 {
+		t.Fatalf("rc=%d stderr=%s", rc, errOut.String())
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || string(b) != "bootstrap-secret\n" {
+		t.Fatalf("file %q err=%v", b, err)
+	}
+	if strings.Contains(out.String(), "bootstrap-secret") || !strings.Contains(out.String(), "instance_id") {
+		t.Fatalf("unsafe output %s", out.String())
 	}
 }

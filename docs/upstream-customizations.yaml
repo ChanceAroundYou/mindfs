@@ -27377,6 +27377,8 @@ groups:
       - server/internal/nodes/store_test.go
       - server/app/local_cli_token.go
       - server/app/local_cli_token_test.go
+      - server/app/relay_bootstrap_cli.go
+      - server/app/relay_bootstrap_cli_test.go
       - internal/agentskills/skills/mindfs-core.md
       - scripts/relay-enroll.sh
       - scripts/deploy-wsl.sh
@@ -27391,9 +27393,11 @@ groups:
       - server/internal/api/http_local_agent_node_admin_test.go
       - server/internal/nodes/store_test.go
       - server/app/local_cli_token_test.go
+      - server/app/relay_bootstrap_cli_test.go
       - scripts/test-deploy-cli-health.sh
     anchors:
       - 'cli/cmd/agent_cli_node_admin.go:func agentCLINodeAdmin'
+      - 'server/app/relay_bootstrap_cli.go:func IssueLocalBootstrapRelay'
       - 'server/internal/api/http_local_agent_node_admin.go:func (h *HTTPHandler) handleLocalNodeRegister'
       - 'server/internal/api/http_local_agent_node_admin.go:func (h *HTTPHandler) handleLocalNodeIssueToken'
       - 'scripts/relay-enroll.sh:mindfs node issue-token'

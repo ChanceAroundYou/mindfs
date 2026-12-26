@@ -196,7 +196,7 @@ func agentCLIDispatch(args []string, stdout, stderr io.Writer, addrOverride, loc
 	case "status":
 		return agentCLIStatus(client, stdout, stderr), nil
 	case "nodes", "node":
-		if verb == "node" && len(rest) > 0 && (rest[0] == "register" || rest[0] == "issue-token" || rest[0] == "online") {
+		if verb == "node" && len(rest) > 0 && (rest[0] == "register" || rest[0] == "issue-token" || rest[0] == "online" || rest[0] == "bootstrap") {
 			return agentCLINodeAdmin(rest, client, stdout, stderr), nil
 		}
 		return agentCLINodes(verb, rest, client, stdout, stderr), nil
