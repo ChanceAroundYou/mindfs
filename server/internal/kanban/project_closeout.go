@@ -235,6 +235,38 @@ func checkProjectCloseout(ctx context.Context, svc *Service, store *TaskStore, r
 		}
 		return task, run, fmt.Sprintf("%s:%d:%s", stamp, row.ExecutionGen, row.Status), nil
 	}
+	review, err := svc.ProjectDeliveryReviewStatus(ctx, root, task.ID, run.ID)
+	if err != nil {
+		return fail(err)
+	}
+	// A worktree indicates a code delivery. An explicitly requested review also
+	// binds older tasks whose implementation lives in the project root.
+	if task.CreateWorktree || strings.TrimSpace(task.WorktreePath) != "" || review.Status != "not_requested" {
+		path := strings.TrimSpace(task.WorktreePath)
+		if path == "" {
+			if task.CreateWorktree {
+				return fail(errors.New("project closeout: task worktree missing"))
+			}
+			rootInfo, err := svc.Roots.GetRoot(root)
+			if err != nil {
+				return fail(err)
+			}
+			path = rootInfo.RootPath
+		}
+		current, err := CaptureProjectDeliveryBaseline(ctx, path)
+		if err != nil {
+			return fail(err)
+		}
+		if current.Git {
+			if review.Status != "passed" || review.RunRevision != run.Revision || review.GraphHash != run.GraphHash {
+				return fail(errors.New("project closeout: independent review required for this run"))
+			}
+			if err := VerifyProjectDeliveryBaseline(ctx, path, review.Baseline); err != nil {
+				return fail(err)
+			}
+			stamp += ":" + review.ActionID + ":" + review.Baseline.Commit
+		}
+	}
 	items := a.Items
 	if kind == "complete_task" {
 		saved, err := store.ListAcceptanceItems(ctx, task.ID, run.ID)

@@ -43,6 +43,9 @@ func (s *Service) RunTaskWakes(ctx context.Context, user string, changes <-chan 
 }
 
 func (s *Service) sweepTaskWake(ctx context.Context, store *TaskStore, user string, now time.Time, deliver TaskWakeDelivery) error {
+	if err := s.flushProjectDeliveryReviewNotifications(ctx, store); err != nil {
+		return err
+	}
 	if err := s.recoverProjectTaskWake(ctx, store, user, now); err != nil {
 		return err
 	}
