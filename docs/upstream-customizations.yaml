@@ -26274,6 +26274,7 @@ groups:
       - 'server/internal/kanban/router_coordinate_cutover_test.go:func TestLCProjectCoordinateCutoverMissingReceipt('
       - 'server/internal/kanban/project_pilot_preflight_test.go:func TestLCProjectPilotPreflight('
       - 'server/internal/kanban/project_pilot_roundtrip_test.go:func TestLCProjectPilotRoundtrip('
+      - 'server/internal/kanban/project_pilot_roundtrip_fixture_test.go:func TestLCProjectPilotPausedWakeRun('
       # G-WTQ：Project Router 2b 项目主对话派发监督锚点。
       - 'server/app/workspace_build.go:services.Kanban.StartProjectDialogSupervisor(m.ctx)'
       - 'server/app/workspace_build.go:var workspaceBuildTestSeam workspaceBuildSeam'

@@ -8,6 +8,38 @@ import (
 
 // 只借用 lcNewExecEnv 的执行方法；数据库、服务和绑定始终来自同一个唤醒现场。
 // 重开库后重取视图，避免持有旧连接。
+// 暂停后重开库再恢复，也必须使用触发信号中的 Run，而不是等待的空 Run。
+func TestLCProjectPilotPausedWakeRun(t *testing.T) {
+	f := lcNewWakeRouteFixture(t)
+	var waitID string
+	err := f.e.store.db.QueryRowContext(f.ctx, `SELECT wait_id FROM project_wait_conditions
+WHERE source_kind = ? AND source_id = ?`, string(taskWakeSource), lcCutoverTaskID).Scan(&waitID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, changed, err := f.e.store.ProjectWait().PauseWait(f.ctx, waitID); err != nil || !changed {
+		t.Fatalf("pause changed=%t err=%v", changed, err)
+	}
+	_, changed, err := f.e.store.ProjectWait().ApplyObservation(f.ctx, waitID, "change", ProjectWaitObservation{
+		SourceKind: taskWakeSource, SourceID: lcCutoverTaskID, ChangeVersion: "pilot-paused-v1",
+		RunID: "pilot-original-run", Reason: "review", Status: ProjectWaitObservationSatisfied,
+	})
+	if err != nil || !changed {
+		t.Fatalf("observe changed=%t err=%v", changed, err)
+	}
+	f.restart()
+	if _, changed, err := f.e.store.ProjectWait().ResumeWait(f.ctx, waitID); err != nil || !changed {
+		t.Fatalf("resume changed=%t err=%v", changed, err)
+	}
+	var runID string
+	if err := f.e.store.db.QueryRowContext(f.ctx, `SELECT run_id FROM project_wait_wakeups WHERE wait_id = ?`, waitID).Scan(&runID); err != nil {
+		t.Fatal(err)
+	}
+	if runID != "pilot-original-run" {
+		t.Fatalf("wakeup run=%q, want original signal run", runID)
+	}
+}
+
 func pilotExec(f *lcWakeRouteFixture) *lcExecEnv {
 	b := f.e.binding
 	return &lcExecEnv{t: f.t, dir: f.e.dir, root: f.e.root, store: f.e.store, svc: f.svc, rootID: f.root, taskID: b.TaskID, ref: b.Ref}
