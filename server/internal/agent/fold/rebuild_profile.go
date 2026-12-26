@@ -22,10 +22,11 @@ type rebuildSticky struct {
 }
 
 type rebuildProfile struct {
-	body       []byte
-	blocks     []Block
-	sticky     []rebuildSticky
-	unreliable string
+	body          []byte
+	blocks        []Block
+	sticky        []rebuildSticky
+	unreliable    string
+	shadowNonText *nonTextRebuildBound
 }
 
 type rebuildInterval struct {
@@ -66,6 +67,11 @@ func estimateRebuildTokensWithProfile(bodyLen, earliest, net int, session *Sessi
 			return 0, 0, RebuildSourceDistributionUnknown, false
 		}
 		if block.NonText {
+			if bound := profile.shadowNonText; bound != nil {
+				if upper, ok := bound.estimate(earliest); ok {
+					return upper, -1, RebuildSourceNonTextWindowCeiling, true
+				}
+			}
 			return 0, 0, RebuildSourceNonTextUnknown, false
 		}
 	}

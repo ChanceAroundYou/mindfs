@@ -1,0 +1,46 @@
+package fold
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestNonTextShadowUsesWindowCeilingDespiteCacheGrowth(t *testing.T) {
+	body := []byte(strings.Repeat("x", 100000))
+	profile := &rebuildProfile{body: body, blocks: []Block{
+		{Span: Span{Start: 1000, End: 5000}},
+		{Span: Span{Start: 96000, End: 100000}, NonText: true},
+	}}
+	session := &Session{LastContext: 12000, LastCacheRead: 5000, LastCacheCreation: 2000, CacheState: CacheHot}
+	if _, _, source, ok := estimateRebuildTokensWithProfile(len(body), 1000, 8000, session, profile); ok || source != RebuildSourceNonTextUnknown {
+		t.Fatalf("baseline source=%s ok=%t", source, ok)
+	}
+	window := WindowResolution{Tokens: 16000, Source: WindowSourceObserved}
+	bound := prepareNonTextRebuildBound(len(body), window, session, profile)
+	if bound == nil {
+		t.Fatal("measured non-text profile has no ceiling")
+	}
+	if got, ok := bound.estimate(1000); !ok || got != 16000 {
+		t.Fatalf("ceiling=%d ok=%t", got, ok)
+	}
+	if _, ok := bound.estimate(1001); ok {
+		t.Fatal("boundary inside a scanned block was treated as known")
+	}
+	items := []selectionItem{{start: 1000, width: 4000, net: 9000}}
+	shadowProfile := *profile
+	shadowProfile.shadowNonText = bound
+	res := selectNetBenefit(items, len(body), session, Budget{MinNetTokens: 4096, rebuildWeight: 1}, &shadowProfile)
+	if res.Rejected || res.RebuildTokens != 16000 || res.NetBenefit != 1000 || res.RebuildSource != RebuildSourceNonTextWindowCeiling {
+		t.Fatalf("shadow selection = %+v", res)
+	}
+	if got := prepareNonTextRebuildBound(len(body), WindowResolution{Tokens: 16000, Source: WindowSourceFallback}, session, profile); got != nil {
+		t.Fatal("fallback planning window was treated as a strict ceiling")
+	}
+	if got := prepareNonTextRebuildBound(len(body), WindowResolution{Tokens: 10000, Source: WindowSourceObserved}, session, profile); got != nil {
+		t.Fatal("window contradictory to observed context was treated as a ceiling")
+	}
+	session.CacheUnknown = true
+	if got := prepareNonTextRebuildBound(len(body), window, session, profile); got != nil {
+		t.Fatal("missing cache usage was treated as a bound")
+	}
+}
