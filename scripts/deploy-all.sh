@@ -10,7 +10,7 @@
 #   bash scripts/deploy-all.sh --no-restart    # 所有设备仅安装，不重启
 #   bash scripts/deploy-all.sh --no-local-restart # 本机仅安装，远端设备正常重启
 #
-#   --skip-pc-wsl / --skip-windows   跳过指定平台的安装、重启和探测
+#   --skip-pc-wsl / --skip-fn / --skip-windows   跳过指定目标的安装、重启和探测
 #   --list-targets                    只打印本次目标，不构建或部署
 # 环境变量:
 #   MINDFS_WIN_NODES   要部署的 Windows 边控端列表（缺省 "pc hasee"）
@@ -27,6 +27,7 @@ MESSAGE=""
 DO_RESTART=1
 LOCAL_RESTART=1
 INCLUDE_WSL=1
+INCLUDE_FN=1
 LIST_TARGETS=0
 read -r -a WIN_TARGETS <<< "${MINDFS_WIN_NODES:-pc hasee}"
 WSL_HOST="${MINDFS_PCWSL_HOST:-${MINDFS_WSL_HOST:-pc-wsl}}"
@@ -45,6 +46,7 @@ while [[ $# -gt 0 ]]; do
     --no-restart) DO_RESTART=0; shift ;;
     --no-local-restart) LOCAL_RESTART=0; shift ;;
     --skip-pc-wsl) INCLUDE_WSL=0; shift ;;
+    --skip-fn) INCLUDE_FN=0; shift ;;
     --skip-windows) WIN_TARGETS=(); shift ;;
     --list-targets) LIST_TARGETS=1; shift ;;
     -h|--help) usage 0 ;;
@@ -53,7 +55,8 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ $LIST_TARGETS == 1 ]]; then
-  targets=(fn "${WIN_TARGETS[@]}" home)
+  targets=("${WIN_TARGETS[@]}" home)
+  if [[ $INCLUDE_FN == 1 ]]; then targets=(fn "${targets[@]}"); fi
   if [[ $INCLUDE_WSL == 1 ]]; then targets=(pc-wsl "${targets[@]}"); fi
   echo "${targets[*]}"
   exit 0
@@ -160,8 +163,10 @@ if [[ $INCLUDE_WSL == 1 ]]; then
   bash "$ROOT/scripts/deploy-wsl.sh" "$VERSION" || die "pc-wsl 部署失败"
 fi
 
-step "部署 fn"
-bash "$ROOT/scripts/deploy-fn.sh" "$VERSION" || die "fn 部署失败"
+if [[ $INCLUDE_FN == 1 ]]; then
+  step "部署 fn"
+  bash "$ROOT/scripts/deploy-fn.sh" "$VERSION" || die "fn 部署失败"
+fi
 
 step "部署 Windows 边控端"
 # pc 与 hasee 共用 scripts/deploy-win.sh，节点由第二个参数区分。
@@ -227,7 +232,7 @@ report_role() {
 }
 report_role "本机" "" "7331" controller curl
 if [[ $INCLUDE_WSL == 1 ]]; then report_role "pc-wsl" "$WSL_HOST" "7331" worker curl; fi
-report_role "fn" "$FN_HOST" "7331" worker curl
+if [[ $INCLUDE_FN == 1 ]]; then report_role "fn" "$FN_HOST" "7331" worker curl; fi
 for win_node in "${WIN_TARGETS[@]}"; do
   case "$win_node" in
     pc)    win_host="$PC_HOST" ;;

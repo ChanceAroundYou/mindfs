@@ -1144,7 +1144,7 @@ groups:
       - .claude/skills/
     tests:
       - scripts/test-controller-service.sh
-      # 选择部署须同时跳过安装、重启和探测，避免维护期间唤起未选择的 WSL。
+      # 选择部署须同时跳过安装、重启和探测。仅发布 home 时不能触碰 fn、WSL 或 Windows 端。
       - scripts/test-deploy-selection.sh
       - web/tests/deploy-prefix.test.mjs
       # 部署脚本本身的约定（shell 里，没有编译器看着）：
@@ -1160,6 +1160,7 @@ groups:
       - web/tests/win-helper.test.mjs
     anchors:
       - scripts/deploy-all.sh:--skip-pc-wsl
+      - scripts/deploy-all.sh:--skip-fn
       - scripts/deploy-all.sh:--skip-windows
       - scripts/deploy-all.sh:controller-service.sh
       - scripts/controller-service.sh:systemd-run --user
