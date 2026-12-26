@@ -51,6 +51,7 @@ type session struct {
 	agentDebugLog *logs.AgentLogger
 
 	questionMu    sync.Mutex
+	asyncAsk      *asyncAsk
 	questionWaits map[string]chan codexAskUserAnswerResult
 }
 
@@ -72,7 +73,7 @@ func (s *session) SendMessage(ctx context.Context, content string) error {
 			return err
 		}
 
-		outcome, err := s.handleStreamedEvents(streamed.Events)
+		outcome, err := s.handleTurnEvents(turnCtx, streamed.Events)
 		if err == nil {
 			if !outcome.TurnCompleted {
 				// 回合被取消时，SDK 往调用方转发事件的那个 select 会先走 ctx.Done()
@@ -244,7 +245,7 @@ func (s *session) SubscribeThreadEvents(ctx context.Context) error {
 		return err
 	}
 	// 长连接订阅：通道关闭是正常终止，不要求 TurnCompleted。
-	_, err = s.handleStreamedEvents(streamed.Events)
+	_, err = s.handleTurnEvents(turnCtx, streamed.Events)
 	return err
 }
 
@@ -296,6 +297,7 @@ func (s *session) Close() error {
 	if s == nil || s.thread == nil {
 		return nil
 	}
+	s.CancelCurrentTurn()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	err := s.thread.Close(ctx)

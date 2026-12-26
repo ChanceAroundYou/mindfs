@@ -28,7 +28,11 @@ func (s *session) AnswerQuestion(ctx context.Context, answer types.AskUserAnswer
 
 	s.questionMu.Lock()
 	waiter, ok := s.questionWaits[callID]
+	ask := s.asyncAsk
 	s.questionMu.Unlock()
+	if ask != nil && ask.request.ItemID == callID {
+		return s.answerAsync(ctx, ask, answer.Answers)
+	}
 	if !ok {
 		return errors.New("question is not pending: " + callID)
 	}
@@ -100,7 +104,7 @@ func (s *session) handleAskUserRequest(req codexsdk.AskUserRequest) (codexsdk.As
 func (s *session) HasPendingQuestion() bool {
 	s.questionMu.Lock()
 	defer s.questionMu.Unlock()
-	return len(s.questionWaits) > 0
+	return s.asyncAsk != nil || len(s.questionWaits) > 0
 }
 
 func (s *session) cancelPendingQuestions(err error) {

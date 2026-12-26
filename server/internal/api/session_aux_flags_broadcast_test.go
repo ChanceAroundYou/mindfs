@@ -69,6 +69,16 @@ func TestSessionAuxFlagsWriteBroadcastsMetaUpdated(t *testing.T) {
 		t.Fatalf("ask_user_waiting = %#v, want true（置位必须广播）", flags["ask_user_waiting"])
 	}
 
+	// 下一问先于上一问的答复回执到达时，问号仍应保留。
+	hub := app.GetSessionStreamHub()
+	hub.MarkSessionAwaiting(root.ID, chat.Key, "next", true)
+	hub.MarkSessionAwaiting(root.ID, chat.Key, "previous", false)
+	app.clearSessionAskUserWaiting(root.ID, chat.Key)
+	if meta, err := manager.GetMeta(context.Background(), chat.Key); err != nil || !meta.Aux.AskUserWaiting {
+		t.Fatalf("上一问的回执清掉了下一问的徽标: %v", err)
+	}
+	hub.MarkSessionAwaiting(root.ID, chat.Key, "next", false)
+
 	// 答题路径：清位 + 广播。
 	app.clearSessionAskUserWaiting(root.ID, chat.Key)
 	flags = auxFlagFromBroadcast(t, readBroadcast(t, conn, "session.meta.updated"), chat.Key)

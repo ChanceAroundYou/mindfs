@@ -269,5 +269,7 @@ func newClient(opts OpenOptions) *codexsdk.Codex {
 	if len(opts.Args) > 0 {
 		codexOptions.AppServerArgs = append([]string{}, opts.Args...)
 	}
-	return codexsdk.NewCodex(codexOptions)
+	exec := codexsdk.NewAppServerExec(opts.Command, codexOptions.AppServerArgs, opts.Env, codexOptions.ClientInfo, "", "")
+	exec.EnableVerbose(codexOptions.VerboseWriter)
+	return codexsdk.NewCodexWithExec(questionExec{exec}, codexOptions)
 }

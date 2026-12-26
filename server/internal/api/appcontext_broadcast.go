@@ -232,8 +232,8 @@ func (s *AppContext) BroadcastSessionUpdate(rootID, sessionKey string, update ag
 	if event == nil {
 		return
 	}
-	s.updateTaskAuxFlagsFromEvent(rootID, sessionKey, event)
 	s.updateSessionAwaitingFromEvent(rootID, sessionKey, event)
+	s.updateTaskAuxFlagsFromEvent(rootID, sessionKey, event)
 	s.notifyAskUserIfNeeded(rootID, sessionKey, event)
 	s.markTurnAwaitingUserFromEvent(rootID, sessionKey, event)
 	s.recordTaskQuestionFromEvent(rootID, sessionKey, event)

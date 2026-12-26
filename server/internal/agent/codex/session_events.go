@@ -32,9 +32,30 @@ type streamOutcome struct {
 // 既没见过 TurnCompleted、也没完成过压缩 ⇒ 返回错误。长连接订阅
 // （SubscribeThreadEvents）不要求 TurnCompleted，忽略返回值即可。
 func (s *session) handleStreamedEvents(events <-chan codexsdk.ThreadEvent) (streamOutcome, error) {
+	return s.handleTurnEvents(context.Background(), events)
+}
+
+func (s *session) handleTurnEvents(ctx context.Context, events <-chan codexsdk.ThreadEvent) (streamOutcome, error) {
+	var pending *asyncAsk
+	defer func() { s.closeAsyncAsk(pending) }()
+	seen := make(map[string]bool)
 	textByID := map[string]string{}
 	var outcome streamOutcome
-	for event := range events {
+	var first codexsdk.ThreadEvent
+	for {
+		event := first
+		first = nil
+		if event == nil {
+			select {
+			case <-ctx.Done():
+				return outcome, ctx.Err()
+			case next, ok := <-events:
+				if !ok {
+					return outcome, nil
+				}
+				event = next
+			}
+		}
 		raw, _ := json.Marshal(event)
 		switch e := event.(type) {
 		case *codexsdk.ThreadStartedEvent:
@@ -111,6 +132,18 @@ func (s *session) handleStreamedEvents(events <-chan codexsdk.ThreadEvent) (stre
 			}
 			logUnhandledEvent(s.sessionKey, "item.completed", raw)
 		case *codexsdk.TurnCompletedEvent:
+			if pending != nil {
+				next, stream, err := s.resumeAfterAsk(ctx, pending)
+				if err != nil {
+					return outcome, err
+				}
+				s.closeAsyncAsk(pending)
+				pending = nil
+				if stream != nil {
+					first, events = next, stream
+					continue
+				}
+			}
 			outcome.TurnCompleted = true
 			s.updateThreadIDFromThread()
 			log.Printf("[agent/codex] output.done session=%s", s.sessionKey)
@@ -128,6 +161,19 @@ func (s *session) handleStreamedEvents(events <-chan codexsdk.ThreadEvent) (stre
 			log.Printf("[agent/codex] send.error session=%s err=%s", s.sessionKey, e.Message)
 			return outcome, errors.New("codex thread error: " + e.Message)
 		case *codexsdk.RawEvent:
+			if e.Type == asyncAskEvent {
+				var req codexsdk.AskUserRequest
+				if err := json.Unmarshal(e.Raw, &req); err != nil {
+					return outcome, err
+				}
+				if req.ThreadID != s.SessionID() || seen[req.ItemID] {
+					continue
+				}
+				seen[req.ItemID] = true
+				s.closeAsyncAsk(pending)
+				pending = s.openAsyncAsk(req)
+				continue
+			}
 			if s.handleRawEvent(e) {
 				continue
 			}
@@ -136,7 +182,6 @@ func (s *session) handleStreamedEvents(events <-chan codexsdk.ThreadEvent) (stre
 			logUnhandledEvent(s.sessionKey, "event", raw)
 		}
 	}
-	return outcome, nil
 }
 
 // isContextCompactionItem 判断条目是否是压缩条目。三种 wire 形态（compacted item、

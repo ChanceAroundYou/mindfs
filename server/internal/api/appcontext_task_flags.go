@@ -291,8 +291,17 @@ func (s *AppContext) updateSessionAuxFlags(rootID, sessionKey string, patch sess
 // 原来只等 agent 把答案当 tool result 收下（tool_call_update complete）才清，
 // 于是徽标一直亮到那一轮结束 —— 症状「答完不灭，要会话结束才更新」（2026-10-20）。
 func (s *AppContext) clearSessionAskUserWaiting(rootID, sessionKey string) {
-	no := false
-	s.updateSessionAuxFlags(rootID, sessionKey, session.SessionAuxFlagsPatch{AskUserWaiting: &no})
+	// 上一问的回执可能晚于下一问。落盘期间若有新问题到达，重新同步徽标。
+	hub := s.GetSessionStreamHub()
+	if hub.AwaitingAnswer(sessionKey) {
+		return
+	}
+	waiting := false
+	s.updateSessionAuxFlags(rootID, sessionKey, session.SessionAuxFlagsPatch{AskUserWaiting: &waiting})
+	if hub.AwaitingAnswer(sessionKey) {
+		waiting = true
+		s.updateSessionAuxFlags(rootID, sessionKey, session.SessionAuxFlagsPatch{AskUserWaiting: &waiting})
+	}
 }
 
 // updateSessionAuxFlagsFromTaskPatch 把会话行的内容徽标 patch 落盘并广播。

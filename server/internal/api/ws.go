@@ -139,7 +139,7 @@ func (h *WSHandler) handleSessionAnswerQuestion(ctx context.Context, conn *webso
 	// 卡片回答 = 提问有了答案 ⇒ 会话级的"等你回答"到此为止。会话空心灯走的是
 	// 这条通道，必须在这里单独清，否则答完仍是一条空心灯挂在列表上。
 	// （worker ask 的任务侧真值源是 pending_asks，G-WTQ 前的 aux 旗已退役。）
-	h.AppContext.GetSessionStreamHub().MarkSessionAwaiting(rootID, key, "", false)
+	h.AppContext.GetSessionStreamHub().MarkSessionAwaiting(rootID, key, toolUseID, false)
 	// 会话行的问号徽标（sessions.aux_ask_user_waiting）也必须在**提交答案这一刻**清。
 	// 原来只等 tool_call_update complete 才清（updateTaskAuxFlagsFromEvent 那条），
 	// 而那一手要等 agent 真的把答案当 tool result 收下才有 —— 徽标因此一直亮到

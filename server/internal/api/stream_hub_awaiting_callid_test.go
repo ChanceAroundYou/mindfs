@@ -16,6 +16,10 @@ func TestAwaitingWrongCallCloseKeepsLiveQuestion(t *testing.T) {
 		t.Fatal("错 ID 的收口误清了正在等待的提问")
 	}
 
+	if hub.isClosedAskCallLocked("s1", "call-live") {
+		t.Fatal("上一问的回执把新问题登记为已关闭")
+	}
+
 	// 正确的 call 收口才清位。
 	hub.MarkSessionAwaiting("root", "s1", "call-live", false)
 	if hub.AwaitingAnswer("s1") {

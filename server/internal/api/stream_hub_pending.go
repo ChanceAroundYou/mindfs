@@ -203,9 +203,9 @@ func (h *StreamHub) MarkSessionAwaiting(rootID, sessionKey, callID string, await
 		h.markAskCallClosedLocked(sessionKey, callID)
 		return
 	}
-	// 先记下当前正在等的提问已收口（空 ID 由 helper 忽略）。
-	h.markAskCallClosedLocked(sessionKey, state.AwaitingCallID)
-	if callID != "" {
+	if callID == "" {
+		h.markAskCallClosedLocked(sessionKey, state.AwaitingCallID)
+	} else {
 		h.markAskCallClosedLocked(sessionKey, callID)
 		// 错 ID / 历史终态：这条终态属于另一条提问，不能清掉当前正在等的那条。
 		if state.AwaitingCallID != "" && state.AwaitingCallID != callID {
