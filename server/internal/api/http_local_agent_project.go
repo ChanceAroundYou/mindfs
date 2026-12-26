@@ -120,7 +120,7 @@ func (h *HTTPHandler) handleLocalProjectTask(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	in := kanban.CreateTaskInput{RootID: root, Input: cmd.Input, Name: cmd.Name, CreateWorktree: cmd.Worktree, Wake: taskWakeTarget(r, root)}
-	if !h.createWorkspaceTask(w, r, in) {
+	if !h.createWorkspaceTask(w, r, in, true) {
 		respondError(w, 409, errInvalidRequest("Project Router unavailable; no task created"))
 	}
 }

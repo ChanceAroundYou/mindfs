@@ -108,6 +108,9 @@ func kanbanRequest(client *agentCLIClient, method, path string, body any, quiet 
 		printGovernanceHint(stderr, err)
 		return agentCLIExitWithError(stderr, wrapCallerTokenHint(err))
 	}
+	if pending, _ := out["project_handoff_pending"].(bool); pending {
+		fmt.Fprintln(stderr, "任务已创建，项目接管尚未完成；请用原任务 ID 查看预检，不要重复创建。")
+	}
 	if !quiet {
 		printCLIOutput(stdout, false, out, nil)
 	}

@@ -236,7 +236,29 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 
 	legacyPause()
 	origin = "https://localhost"
-	create := map[string]any{"name": "example", "input": "review example", "project_default": true, "root_id": root.ID}
+	create := map[string]any{"name": "example", "input": "review example", "root_id": root.ID}
+	pending := request("POST", "/api/tasks", create, 200)
+	if pending["project_handoff_pending"] != true {
+		t.Fatalf("missing pending handoff: %v", pending)
+	}
+	pendingTask := pending["task"].(map[string]any)
+	if pendingTask["runflow_id"] != nil && pendingTask["runflow_id"] != "" {
+		t.Fatalf("pending task started: %v", pendingTask)
+	}
+	if get()["active"] != false {
+		t.Fatal("task creation renewed read authority")
+	}
+	pendingPre := request("GET", fmt.Sprintf("/api/tasks/%s/project-pilot-preflight?root_id=%s", pendingTask["id"], root.ID), nil, 200)
+	if pendingPre["owner"] != "legacy" || pendingPre["pilot_registered"] != false {
+		t.Fatalf("pending task took over: %v", pendingPre)
+	}
+	workspace, err := ws.ProjectPilotControl.Workspace(ctx, root.ID)
+	if err != nil || workspace.Access.IssueRead == nil {
+		t.Fatalf("read issuance unavailable: %v", err)
+	}
+	if err := workspace.Access.IssueRead(ctx); err != nil {
+		t.Fatal(err)
+	}
 	task := request("POST", "/api/tasks", create, 200)["task"].(map[string]any)
 	pilot := request("GET", fmt.Sprintf("/api/tasks/%s/project-pilot-preflight?root_id=%s", task["id"], root.ID), nil, 200)
 	if pilot["owner"] != "project" || pilot["eligible"] != true {
@@ -251,8 +273,8 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 		t.Fatalf("second task not handed off: %v", secondPilot)
 	}
 	list, err := ws.Kanban.ListTasks(ctx, root.ID, kanban.ListTasksOptions{})
-	if err != nil || len(list) != 2 {
-		t.Fatal("expected two tasks", err)
+	if err != nil || len(list) != 3 {
+		t.Fatal("expected three tasks", err)
 	}
 	if got := get(); len(got["pilots"].([]any)) != 2 {
 		t.Fatal("wrong pilot statuses", got)

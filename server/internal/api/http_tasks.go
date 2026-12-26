@@ -164,7 +164,7 @@ func (h *HTTPHandler) handleKanbanTaskCreate(w http.ResponseWriter, r *http.Requ
 		WorkflowChoice:     req.WorkflowChoice,
 		WorkflowVersionID:  req.WorkflowVersionID,
 	}
-	if req.ProjectDefault && h.createWorkspaceTask(w, r, create) {
+	if h.createWorkspaceTask(w, r, create, false) {
 		return
 	}
 	detail, err := svc.CreateTask(r.Context(), create)

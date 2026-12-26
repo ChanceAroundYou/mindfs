@@ -262,7 +262,7 @@ mindfs project takeover-task --root mindfs --project "$PROJECT_ID" --task "$TASK
 
 `select` 只影响项目对话。普通任务调度和 Worker 保留各自选型。CLI 只对本节点生效，不接收跨节点目标。选型或建卡前，服务核对账户、会话归属、项目实例、有效决定和停止要求。
 
-`create-task` 明确走项目接管，支持 `--worktree`。当前入口不可用时返回错误。已建卡而移交中断时，保留原任务并返回 `project_handoff_pending=true`。用原任务 ID 核实后接续，避免重复建卡。执行审批仍在原卡处理，工具回执 `approval_requested` 表示审批已登记，只有收到真实 Run 和节点证据才确认开始执行。直接指定工作流或需要延后启动的任务仍用原有入口。
+`create-task` 明确走项目接管，支持 `--worktree`。项目已启用时，普通 API、CLI 和 Web 新卡也交由项目接管。只读委托无效或移交中断时，保留原任务并返回 `project_handoff_pending=true`，不会因为建卡自动续签委托。调用者缺少建卡权限时，网关拒绝请求且不建卡。用原任务 ID 核实后接续，避免重复建卡。执行审批仍在原卡处理，工具回执 `approval_requested` 表示审批已登记，只有收到真实 Run 和节点证据才确认开始执行。直接指定工作流或需要延后启动的任务仍用原有入口。
 
 ### 后续产品目标
 

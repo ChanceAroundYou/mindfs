@@ -37,3 +37,14 @@ func TestCLIProject(t *testing.T) {
 		t.Fatal("invalid command reached server")
 	}
 }
+
+func TestTaskCreateReportsPendingProjectHandoff(t *testing.T) {
+	var hits []kanbanHit
+	s := httptest.NewServer(recordKanbanHits(&hits, http.StatusOK, `{"task":{"id":"task-1"},"project_handoff_pending":true}`))
+	defer s.Close()
+	var out, stderr strings.Builder
+	code, err := agentCLIDispatch([]string{"task", "--root", "mindfs", "create", "work"}, &out, &stderr, s.URL, "", "", false)
+	if err != nil || code != 0 || !strings.Contains(stderr.String(), "接管尚未完成") || !strings.Contains(out.String(), "task-1") {
+		t.Fatalf("code=%d err=%v out=%q stderr=%q", code, err, out.String(), stderr.String())
+	}
+}

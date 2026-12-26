@@ -65,6 +65,15 @@ func TestProjectCLIHandOff(t *testing.T) {
 	if ws.Kanban.RouterConfig().Model == "pilot-demo" {
 		t.Fatal("project selection changed global defaults")
 	}
+
+	// Explicitly issue the initial read mandate; creating a card must not grant it.
+	before, err := ws.ProjectPilotControl.Workspace(ctx, root.ID)
+	if err != nil || before.Access.IssueRead == nil {
+		t.Fatalf("initial read: %v", err)
+	}
+	if err := before.Access.IssueRead(ctx); err != nil {
+		t.Fatal(err)
+	}
 	out := send("POST", "/tasks", `{"name":"CLI takeover","input":"review pilot example"}`, 200)
 	task := out["task"].(map[string]any)
 	if task["root_id"] != root.ID || out["project_handoff_pending"] != nil {
@@ -129,6 +138,18 @@ func TestProjectCLIHandOff(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("mandate: %+v %v", mandate, err)
 	}
+
+	denied := test.do("POST", "/local/api/agent/tasks?root="+root.ID, caller, `{"input":"unauthorized task"}`)
+	if denied.Code != 403 {
+		t.Fatalf("unauthorized task create: %d %s", denied.Code, denied.Body)
+	}
+
+	// The CLI caller already has task creation authority; only project-read
+	// authority expires in the pending-handoff scenario below.
+	_, err = f.owners.GrantWorkMandate(f.projects, workspace.Main.Ref, controlsync.ProjectMandate{ActorID: ws.RuntimeUserID(), Role: "chat", SessionKey: "chat-cli", Generation: 1, DecisionVersion: mandate.DecisionVersion, Scopes: []string{"task.create"}, ExpiresAt: time.Now().Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
 	_, err = controlsync.IssueProjectReadMandate(f.owners, f.projects, workspace.Main.Ref, workspace.Main.OwnerID, mandate.Generation+1, mandate.DecisionVersion, time.Now().Add(time.Second))
 	if err != nil {
 		t.Fatal(err)
@@ -137,6 +158,22 @@ func TestProjectCLIHandOff(t *testing.T) {
 	view = send("GET", "", "", 200)
 	if view["read_renewable"] != true || view["read_reason"] != "read mandate expired" || view["active"] != false {
 		t.Fatalf("expired read status: %v", view)
+	}
+
+	ordinary := test.do("POST", "/local/api/agent/tasks?root="+root.ID, caller, `{"input":"ordinary task while authority expired"}`)
+	if ordinary.Code != 200 {
+		t.Fatalf("ordinary create: %d %s", ordinary.Code, ordinary.Body)
+	}
+	ordinaryBody := decodeLifecycleBody(t, ordinary)
+	if ordinaryBody["project_handoff_pending"] != true {
+		t.Fatalf("ordinary task not marked pending: %v", ordinaryBody)
+	}
+	ordinaryTask := ordinaryBody["task"].(map[string]any)
+	if ordinaryTask["runflow_id"] != nil && ordinaryTask["runflow_id"] != "" {
+		t.Fatalf("ordinary task started: %v", ordinaryTask)
+	}
+	if got := send("GET", "", "", 200); got["active"] != false || got["read_generation"] != float64(mandate.Generation+1) {
+		t.Fatalf("ordinary create renewed read mandate: %v", got)
 	}
 	readBody := fmt.Sprintf(`{"project_id":%q,"generation":%d}`, workspace.ProjectID, mandate.Generation+1)
 	readEndpoint := "/local/api/agent/project/renew-read?root=" + root.ID
@@ -148,6 +185,20 @@ func TestProjectCLIHandOff(t *testing.T) {
 	}
 	if got := send("GET", "", "", 200); got["active"] != true || got["read_generation"] != float64(mandate.Generation+2) {
 		t.Fatalf("renewed read status: %v", got)
+	}
+
+	normal := test.do("POST", "/local/api/agent/tasks?root="+root.ID, caller, `{"input":"ordinary task with active authority"}`)
+	if normal.Code != 200 {
+		t.Fatalf("ordinary create: %d %s", normal.Code, normal.Body)
+	}
+	normalBody := decodeLifecycleBody(t, normal)
+	if normalBody["project_handoff_pending"] != nil {
+		t.Fatalf("ordinary task not handed off: %v", normalBody)
+	}
+	normalTask := normalBody["task"].(map[string]any)
+	normalPre, err := ws.Kanban.ProjectPilotPreflight(ctx, root.ID, fmt.Sprint(normalTask["id"]))
+	if err != nil || !normalPre.Pilot.Eligible {
+		t.Fatalf("ordinary pilot: %+v %v", normalPre, err)
 	}
 
 	old, err := ws.Kanban.CreateTask(ctx, kanban.CreateTaskInput{RootID: root.ID, Name: "old card", Input: "preserve old card"})
