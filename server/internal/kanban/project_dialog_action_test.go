@@ -3,6 +3,9 @@ package kanban
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -453,4 +456,40 @@ func TestLCProjectDialogAction(t *testing.T) {
 		}
 		lcRequireNoWrites(t, staleRev.mustActionState(t), 0)
 	})
+}
+
+func TestLCProjectCodexReadHidesPilotWrite(t *testing.T) {
+	var exposed []string
+	fx := newLCDialogActionFixture(t, "proj_codex_pilot_read", func(ctx context.Context, req RouterAgentRequest) (RouterAgentResult, error) {
+		for _, tool := range req.Tools {
+			exposed = append(exposed, tool.Name)
+			if tool.Name == "router_read_file" {
+				value, err := tool.Handler(ctx, []byte(`{"path":"note.txt"}`))
+				if err != nil || !strings.Contains(value, "pilot read evidence") {
+					t.Errorf("read: %q %v", value, err)
+				}
+			}
+		}
+		return RouterAgentResult{SessionKey: req.SessionKey, FinalText: "done"}, nil
+	})
+	fx.svc.SetRouterConfig(RouterConfig{Agent: "codex", Mode: RouterModeRoute})
+	fx.switchTaskToProject(t, "task-a")
+	fx.registerPilot(t, "task-a", 2)
+	root, err := fx.svc.Roots.GetRoot(fx.rootID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root.RootPath, "note.txt"), []byte("pilot read evidence"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cap := lcVerifiedReadCap()
+	cap.Adapter = "codex"
+	fx.svc.SetProjectDialogReadGrant(&ProjectDialogReadGrant{ActorID: "owner", ProjectID: fx.ref.ProjectID, RootInstance: fx.ref.RootInstance, RootPath: root.RootPath, Capability: cap})
+	msg := fx.postMessage(t, "codex-read", "读取文件")
+	if _, err := fx.svc.RunProjectDialogTurn(t.Context(), msg, 5*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if len(exposed) != 3 || slices.Contains(exposed, projectActionToolName) || !slices.Contains(exposed, "router_read_file") {
+		t.Fatalf("unexpected tool exposure: %v", exposed)
+	}
 }
