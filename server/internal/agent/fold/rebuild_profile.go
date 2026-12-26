@@ -11,9 +11,10 @@ package fold
 // unreliable.
 
 const (
-	RebuildSourceBlockDistribution   = "block_distribution"
-	RebuildSourceNonTextUnknown      = "nontext_unknown"
-	RebuildSourceDistributionUnknown = "distribution_unknown"
+	RebuildSourceBlockDistribution       = "block_distribution"
+	RebuildSourceNonTextPrefixModelUpper = "nontext_prefix_model_upper"
+	RebuildSourceNonTextUnknown          = "nontext_unknown"
+	RebuildSourceDistributionUnknown     = "distribution_unknown"
 )
 
 type rebuildSticky struct {
@@ -22,10 +23,12 @@ type rebuildSticky struct {
 }
 
 type rebuildProfile struct {
-	body       []byte
-	blocks     []Block
-	sticky     []rebuildSticky
-	unreliable string
+	body              []byte
+	blocks            []Block
+	sticky            []rebuildSticky
+	unreliable        string
+	shadowNonText     *nonTextRebuildBound
+	shadowPrefixModel bool
 }
 
 type rebuildInterval struct {
@@ -61,12 +64,21 @@ func estimateRebuildTokensWithProfile(bodyLen, earliest, net int, session *Sessi
 	if earliest > bodyLen {
 		earliest = bodyLen
 	}
+	prefixModel := false
 	for _, block := range profile.blocks {
 		if !validProfileSpan(block.Span, bodyLen) {
 			return 0, 0, RebuildSourceDistributionUnknown, false
 		}
 		if block.NonText {
-			return 0, 0, RebuildSourceNonTextUnknown, false
+			if bound := profile.shadowNonText; bound != nil {
+				if upper, ok := bound.estimate(earliest); ok {
+					return upper, -1, RebuildSourceNonTextWindowCeiling, true
+				}
+			}
+			if !profile.shadowPrefixModel || block.Span.End > earliest {
+				return 0, 0, RebuildSourceNonTextUnknown, false
+			}
+			prefixModel = true
 		}
 	}
 	sticky := make([]rebuildSticky, 0, len(profile.sticky))
@@ -112,9 +124,12 @@ func estimateRebuildTokensWithProfile(bodyLen, earliest, net int, session *Sessi
 		if insideSticky {
 			continue
 		}
+		weight := 0
+		if !block.NonText {
+			weight = EstimateByteTokens(body[block.Span.Start:block.Span.End])
+		}
 		intervals = append(intervals, rebuildInterval{
-			start: block.Span.Start, end: block.Span.End,
-			tokens: EstimateByteTokens(body[block.Span.Start:block.Span.End]), content: true,
+			start: block.Span.Start, end: block.Span.End, tokens: weight, content: true,
 		})
 	}
 	// Add structural gaps so the weight covers the whole body and does not
@@ -182,6 +197,12 @@ func estimateRebuildTokensWithProfile(bodyLen, earliest, net int, session *Sessi
 	rebuild := cached - prefixTokens
 	if rebuild < 0 {
 		rebuild = 0
+	}
+	if prefixModel {
+		// Zero unknown prefix weight minimizes prefix/total given fixed
+		// historical usage and non-negative unknown weights. Do not subtract
+		// the shrink adjustment: it also falls as total weight increases.
+		return rebuild, prefixTokens, RebuildSourceNonTextPrefixModelUpper, true
 	}
 	// The old cached suffix includes text about to be archived. Charge
 	// no more than the entire surviving suffix. This still charges the

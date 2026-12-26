@@ -76,6 +76,7 @@ type liveCompactGate struct {
 	selectionStrategy         string
 	selectionEvaluations      int
 	selectionRejections       fold.SelectionRejections
+	policyShadows             *fold.PolicyShadows
 	selectionMicros           int64
 	estimatedRebuildTokens    int
 	estimatedRebuildSource    string
@@ -114,6 +115,7 @@ func gateFromOutcome(out fold.Outcome, growth int) liveCompactGate {
 		selectionStrategy:         out.SelectionStrategy,
 		selectionEvaluations:      out.SelectionEvaluations,
 		selectionRejections:       out.SelectionRejections,
+		policyShadows:             out.PolicyShadows,
 		selectionMicros:           out.SelectionMicros,
 		estimatedRebuildTokens:    out.EstimatedRebuildTokens,
 		estimatedRebuildSource:    out.EstimatedRebuildSource,

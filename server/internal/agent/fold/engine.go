@@ -235,7 +235,7 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 	}
 	profile := e.rebuildProfile(req.Body, conv, candidates, used)
 	window := resolved.Tokens
-	budget, decision := DecidePolicy(e.cfg, PolicyInput{
+	policyIn := PolicyInput{
 		Estimate:            estimate,
 		Current:             current,
 		Cold:                cold,
@@ -250,7 +250,9 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 		ColdTriggerLatched:  batch.ColdTriggerLatched,
 		PressureLatched:     batch.PressureLatched,
 		PreviousFallback:    batch.FallbackTarget,
-	})
+	}
+	budget, decision := DecidePolicy(e.cfg, policyIn)
+	observePolicyShadows(&out, req, e.cfg, policyIn, candidates, used, probes, profile)
 	batch.NotePolicyHysteresis(decision)
 	decision.Candidates = len(candidates)
 	out.Projected = decision.Projected

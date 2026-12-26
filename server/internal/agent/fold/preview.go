@@ -28,7 +28,7 @@ func (e *Engine) preview(req Request, conv *Conversation, candidates []Candidate
 			current = estimate.Actual
 		}
 		window := e.effectiveWindow(req, out.Model)
-		_, decided := DecidePolicy(e.cfg, PolicyInput{
+		policyIn := PolicyInput{
 			Estimate:            estimate,
 			Current:             current,
 			Cold:                cold,
@@ -40,7 +40,9 @@ func (e *Engine) preview(req Request, conv *Conversation, candidates []Candidate
 			ColdTriggerLatched:  batch.ColdTriggerLatched,
 			PressureLatched:     batch.PressureLatched,
 			PreviousFallback:    batch.FallbackTarget,
-		})
+		}
+		_, decided := DecidePolicy(e.cfg, policyIn)
+		observePolicyShadows(&out, req, e.cfg, policyIn, nil, nil, nil, nil)
 		batch.NotePolicyHysteresis(decided)
 		if decided.Decision == GateFold {
 			decided.Decision = GateNoBacklog
@@ -56,6 +58,10 @@ func (e *Engine) preview(req Request, conv *Conversation, candidates []Candidate
 	scaleNum, scaleDen := estimate.Scale()
 	used := make([]bool, len(candidates))
 	stickyTokens := 0
+	var shadowProfile *rebuildProfile
+	if req.ObservePolicyShadows && len(conv.Blocks) > 0 && len(candidates) <= shadowMaxCandidates {
+		shadowProfile = &rebuildProfile{body: req.Body, blocks: conv.Blocks}
+	}
 	for index, candidate := range candidates {
 		if !candidate.Committed {
 			continue
@@ -64,8 +70,12 @@ func (e *Engine) preview(req Request, conv *Conversation, candidates []Candidate
 		out.StickyBlocks++
 		out.FoldedBlocks++
 		out.FoldedTokens += candidate.Result.Tokens
-		if net, ok := e.probeNet(req.Body, candidate); ok {
+		net, ok := e.probeNet(req.Body, candidate)
+		if ok {
 			out.StickyNetTokens += net
+		}
+		if shadowProfile != nil {
+			shadowProfile.noteSticky(candidate, net, ok)
 		}
 		stickyTokens += candidate.Result.Tokens
 	}
@@ -104,7 +114,7 @@ func (e *Engine) preview(req Request, conv *Conversation, candidates []Candidate
 		}
 	}
 	window := e.effectiveWindow(req, out.Model)
-	budget, decided := DecidePolicy(e.cfg, PolicyInput{
+	policyIn := PolicyInput{
 		Estimate:            estimate,
 		Current:             current,
 		Cold:                cold,
@@ -119,7 +129,9 @@ func (e *Engine) preview(req Request, conv *Conversation, candidates []Candidate
 		ColdTriggerLatched:  batch.ColdTriggerLatched,
 		PressureLatched:     batch.PressureLatched,
 		PreviousFallback:    batch.FallbackTarget,
-	})
+	}
+	budget, decided := DecidePolicy(e.cfg, policyIn)
+	observePolicyShadows(&out, req, e.cfg, policyIn, candidates, used, probes, shadowProfile)
 	batch.NotePolicyHysteresis(decided)
 	decided.Candidates = len(candidates)
 	out.Projected = decided.Projected

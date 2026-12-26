@@ -11,6 +11,7 @@ func TestLiveCompactMetadataKeepsSelectionAndFollowupFields(t *testing.T) {
 	ctx := metadataRequestContext{sessionBucket: "synthetic", sequence: 23, sample: &cacheSampleRequest{seq: 7}}
 	gate := gateFromOutcome(fold.Outcome{
 		Verdict: fold.Verdict{Reason: fold.GateBatchPending}, Window: 272000,
+		PolicyShadows:        &fold.PolicyShadows{Evidence: "simulated", Lane: "ordinary"},
 		SelectionEvaluations: 2, SelectionRejections: fold.SelectionRejections{
 			BelowMinNet: 1, RebuildNonTextUnknown: 1,
 		},
@@ -18,7 +19,7 @@ func TestLiveCompactMetadataKeepsSelectionAndFollowupFields(t *testing.T) {
 	r := s.startMetadataRequest("", liveCompactRouteResponses, harnessCodex, ctx, gate, foldResult{})
 	r.complete(200, fold.Usage{Source: fold.UsageSourceResponse, ContextTokens: 50, RewriteTokens: 40}, fold.CacheHot)
 	if r.base.ProcessEpoch != 1234 || r.base.SampleSequence != 7 || r.base.RequestSequence != 23 ||
-		r.base.Folds.Changed || r.base.Cost.SelectionRejections.Total() != 2 ||
+		r.base.Shadow == nil || r.base.Shadow.Evidence != "simulated" || r.base.Folds.Changed || r.base.Cost.SelectionRejections.Total() != 2 ||
 		r.base.Cost.AttributedRebuildSource != "not_rewritten" || r.base.Cost.AttributedRebuildTokens != 0 {
 		t.Fatalf("unfolded record: %+v", r.base)
 	}

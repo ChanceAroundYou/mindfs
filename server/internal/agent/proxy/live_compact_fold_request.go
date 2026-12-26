@@ -113,16 +113,17 @@ func (s *Server) foldBoundRequest(token, adapter string, body []byte, owner *ses
 		contextID = token[index+1:]
 	}
 	out, err := rt.engine.Fold(fold.Request{
-		Body:                body,
-		Session:             session,
-		Now:                 start,
-		FoldAllowed:         allowed,
-		Preview:             !allowed,
-		LastEstimate:        previous,
-		LastActual:          actual,
-		LastForwardEst:      forwardEst,
-		ContextWindowTokens: sessionWindow,
-		ContextID:           contextID,
+		Body:                 body,
+		Session:              session,
+		Now:                  start,
+		FoldAllowed:          allowed,
+		Preview:              !allowed,
+		ObservePolicyShadows: metadataCtx.sessionBucket != "",
+		LastEstimate:         previous,
+		LastActual:           actual,
+		LastForwardEst:       forwardEst,
+		ContextWindowTokens:  sessionWindow,
+		ContextID:            contextID,
 	})
 	// The engine spends the PostCompact signal and may flip the alias warning;
 	// both live on the proxy's session state.
@@ -134,7 +135,7 @@ func (s *Server) foldBoundRequest(token, adapter string, body []byte, owner *ses
 			logLiveCompactSkipDetails(token, "fold", err)
 		}
 		s.noteForwardEstimateFor(token, owner, est)
-		if out.SelectionEvaluations > 0 {
+		if out.SelectionEvaluations > 0 || out.PolicyShadows != nil {
 			measured = gateFromOutcome(out, growth)
 		} else {
 			measured.decision = out.Verdict.Reason

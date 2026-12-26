@@ -76,6 +76,7 @@ type liveCompactMetadataRecord struct {
 	Usage               fold.Usage                 `json:"usage"`
 	Cost                metadataCost               `json:"cost"`
 	Folds               metadataFolds              `json:"folds"`
+	Shadow              *fold.PolicyShadows        `json:"shadow,omitempty"`
 	ReadBacks           fold.FirstForwardReadStats `json:"read_backs"`
 }
 
@@ -251,7 +252,7 @@ func (s *Server) startMetadataRequest(token, route, harness string, ctx metadata
 		CandidateBytes: gate.plan.CandidateBytes, Candidates: gate.candidates,
 		GateDecision: gate.decision, PolicyReason: gate.policyReason, DelayReason: gate.delayReason,
 		CacheStateBefore: ctx.cacheState, CacheStateAfter: ctx.cacheState,
-		Cold: gate.cold, ColdReason: gate.coldReason,
+		Cold: gate.cold, ColdReason: gate.coldReason, Shadow: gate.policyShadows,
 		Cost: metadataCost{
 			NewNetTokens: gate.newNetTokens, StickyNetTokens: gate.stickyNetTokens,
 			PendingNetTokens: gate.pendingNetTokens, SelectionStrategy: gate.selectionStrategy,
