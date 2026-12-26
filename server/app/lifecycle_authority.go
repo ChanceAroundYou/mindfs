@@ -195,6 +195,12 @@ func (r *lifecycleAuthorityResolver) RecheckTarget(ctx context.Context, req acti
 	if owner.DecisionVersion != currentVersion {
 		return actionclass.ErrMandateStale
 	}
+	// 本机项目工作台由登录账户、同根普通会话与工作台实例共同核准。
+	// 登记项目只创建主上下文；原 Task 的 WorkMandate 不代表工作台选型或建卡权限。
+	// 不用于其他入口，任务执行仍需独立审批。
+	if localWorkspaceCommand(req) {
+		return recheckProjectStops(ctx, own, req)
+	}
 	record, found, err := r.owners.WorkMandate(ref.ProjectID, req.Actor.UserID, string(req.Actor.Role), req.Actor.TaskID, req.Actor.SessionKey)
 	if err != nil {
 		return fmt.Errorf("%w: %v", actionclass.ErrOwnershipUnavailable, err)
@@ -211,7 +217,27 @@ func (r *lifecycleAuthorityResolver) RecheckTarget(ctx context.Context, req acti
 		!mandateHasScope(record.Scopes, scope) && !mandateHasScope(record.Scopes, actionclass.ScopeManage) {
 		return actionclass.ErrMandateMissing
 	}
-	stops, err := own.ListProjectStops(ctx, ref)
+	return recheckProjectStops(ctx, own, req)
+}
+
+func localWorkspaceCommand(req actionclass.Request) bool {
+	switch req.Action {
+	case actionclass.ActionProjectRouterStatus, actionclass.ActionProjectRouterSelect, actionclass.ActionProjectRouterCreate:
+	default:
+		return false
+	}
+	a, t := req.Actor, req.Target
+	if a.UserID == "" || a.NodeID == "" || a.NodeID != t.NodeID || t.ProjectRef.NodeID != t.NodeID || t.RootID == "" || t.RootID != t.ProjectRef.RootID || a.TaskID != "" || t.TaskID != "" || !a.Resolved {
+		return false
+	}
+	if a.Role == actionclass.RoleOperator {
+		return a.Source == actionclass.SourceOperatorAuth
+	}
+	return a.Role == actionclass.RoleChat && a.RootID == t.RootID && a.SessionKey != "" && a.SessionKey == t.SessionKey
+}
+
+func recheckProjectStops(ctx context.Context, own *kanban.ProjectOwnership, req actionclass.Request) error {
+	stops, err := own.ListProjectStops(ctx, req.Target.ProjectRef)
 	if err != nil {
 		return fmt.Errorf("%w: %v", actionclass.ErrOwnershipUnavailable, err)
 	}

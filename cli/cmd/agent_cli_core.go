@@ -18,7 +18,7 @@ import (
 // 命中，surface_inventory 门禁用它派生「当前 CLI 面」。加 verb 必须同步 golden。
 var agentCLIVerbs = []string{
 	"whoami", "status", "skill", "mcp", "node", "nodes",
-	"root", "roots", "session", "task", "workflow", "schedule", "dispatch",
+	"root", "roots", "session", "task", "project", "workflow", "schedule", "dispatch",
 }
 
 // agentCLICore 是 Meta-Harness 核心子命令的单一落点：whoami / status / node / root / skill。
@@ -35,6 +35,7 @@ const agentCLIUsage = `usage:
   mindfs skill list                列出内嵌 Skill
   mindfs skill show <name>         读取内嵌 Skill 全文
   mindfs session <sub> ...         会话发现/互聊/维护（session --help 看子命令）
+  mindfs project <sub> ...         本机项目状态、Router 选型与新任务接管
   mindfs task <sub> ...            任务查询/留言/推进/escalate（task --help 看子命令）
   mindfs workflow <sub> ...        工作流查询/patch/发布（workflow --help 看子命令）
   mindfs schedule <sub> ...        定时任务增删改查/立即运行（schedule --help 看子命令）
@@ -199,6 +200,8 @@ func agentCLIDispatch(args []string, stdout, stderr io.Writer, addrOverride, loc
 		return agentCLISkill(rest, client.wantsJSON, stdout, stderr), nil
 	case "session":
 		return agentCLISession(rest, client, stdout, stderr), nil
+	case "project":
+		return agentCLIProject(rest, client, stdout, stderr), nil
 	case "task":
 		return agentCLITask(rest, client, stdout, stderr), nil
 	case "workflow":

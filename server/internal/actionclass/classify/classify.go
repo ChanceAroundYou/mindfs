@@ -30,10 +30,15 @@ const (
 	ActionSessionCreate Action = "session.create"
 	ActionSessionSend   Action = "session.send"
 
-	ActionSessionFork     Action = "session.fork"
-	ActionSessionCompact  Action = "session.compact"
-	ActionSessionArchive  Action = "session.archive"
-	ActionSessionRepoint  Action = "session.repoint"
+	ActionSessionFork    Action = "session.fork"
+	ActionSessionCompact Action = "session.compact"
+	ActionSessionArchive Action = "session.archive"
+	ActionSessionRepoint Action = "session.repoint"
+
+	ActionProjectRouterStatus Action = "project.router.status"
+	ActionProjectRouterSelect Action = "project.router.select"
+	ActionProjectRouterCreate Action = "project.router.create_task"
+
 	ActionTaskCreate      Action = "task.create"
 	ActionTaskMessage     Action = "task.message"
 	ActionTaskStart       Action = "task.start"
@@ -228,6 +233,7 @@ var knownActions = map[Action]bool{
 	ActionRead:          true,
 	ActionSessionCreate: true, ActionSessionSend: true,
 	ActionSessionFork: true, ActionSessionCompact: true, ActionSessionArchive: true, ActionSessionRepoint: true,
+	ActionProjectRouterStatus: true, ActionProjectRouterSelect: true, ActionProjectRouterCreate: true,
 	ActionTaskCreate: true, ActionTaskMessage: true, ActionTaskStart: true, ActionTaskMutation: true,
 	ActionTaskArchive: true, ActionTaskComplete: true, ActionTaskCancel: true, ActionTaskReopen: true,
 	ActionWorkflowCreate: true, ActionWorkflowPatch: true, ActionWorkflowPublish: true,
@@ -251,7 +257,7 @@ func Classify(action Action, flags ClassifyFlags) (ActionClass, bool) {
 	}
 	class := ActionClass{Action: action, Layer: LayerWrite}
 	switch action {
-	case ActionRead:
+	case ActionRead, ActionProjectRouterStatus:
 		class.Layer = LayerRead
 		class.ReadOnly = true
 	case ActionSessionCreate, ActionSessionSend:

@@ -26057,6 +26057,12 @@ groups:
       # 同设备多项目共库。必须在 LIMIT 和领取前核对 root，重启、租约和清理保留其他项目的动作。
       # 否则普通通知 Run 成功但 say 被错误的调度方执行，complete_task 无法收尾。
       - server/internal/kanban/router_coordinate_shared_test.go
+      # CLI 与网页共用项目上下文、选型、任务接管及原审批卡。显式建卡不可回退旧调度。
+      - cli/cmd/agent_cli_project.go
+      - cli/cmd/agent_cli_project_test.go
+      - server/internal/api/http_local_agent_project.go
+      - server/internal/api/http_local_agent_project_test.go
+      - server/app/project_cli_test.go
       # G-WTQ：长工具活探针回归——真实适配器 + 真实 StreamHub + 临时会话管理器 + 假时钟，
       # 证明开始/完成/旧回合/连续读取/重启失联行为，不在假 reader 里注入 running。
       - server/internal/api/task_wake_probe_test.go
@@ -26088,6 +26094,11 @@ groups:
       - 'server/internal/kanban/project_workspace_plan_test.go:func TestProjectWorkspacePlanAnswerAtomicAndStale('
       - 'server/internal/kanban/project_workspace_plan_test.go:func TestProjectWorkspacePilotRoots('
       - 'server/internal/api/http_project_workspace.go:func (c *PilotControl) prepareWorkspace('
+      - 'cli/cmd/agent_cli_project.go:func agentCLIProject('
+      - 'server/internal/api/http_local_agent_project.go:func (h *HTTPHandler) handleLocalProjectTask('
+      - 'server/app/lifecycle_authority.go:func localWorkspaceCommand('
+      - 'server/app/project_cli_test.go:func TestProjectCLIHandOff('
+      - 'server/internal/api/http_local_agent_project_test.go:func TestLocalAgentProject('
       - 'server/app/project_workspace_test.go:legacy link blocked project chat'
       - 'web/tests/project-workspace-layout.test.mjs:project conversation is directly writable'
       - 'server/internal/kanban/runflow_startup_test.go:func TestDuplicateRunflowStartup('

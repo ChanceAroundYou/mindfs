@@ -114,22 +114,7 @@ func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Requ
 	}
 	switch cmd.Action {
 	case "select_agent":
-		if !validProjectSelection(h.AppContext.projectAgentOptions(), cmd.Agent, cmd.Model) {
-			conflict()
-			return
-		}
-		if !v.Enabled {
-			if v.Access.Initialize == nil || v.Access.Initialize(ctx) != nil {
-				conflict()
-				return
-			}
-			v, err = c.Workspace(ctx, root)
-			if err != nil || !v.Enabled {
-				conflict()
-				return
-			}
-		}
-		err = svc.SelectProjectRouter(ctx, v.Main, cmd.Agent, cmd.Model)
+		err = h.selectWorkspaceRouter(ctx, c, v, cmd.Agent, cmd.Model)
 	case "initialize":
 		if v.Enabled || v.Access.Initialize == nil {
 			conflict()
@@ -166,7 +151,26 @@ func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Requ
 	w.WriteHeader(204)
 }
 
-// Only local Web requests explicitly following the project default are eligible.
+// Web 由快照令牌核对旧视图，CLI 在同一把锁内读取当前权威项目后调用。
+func (h *HTTPHandler) selectWorkspaceRouter(ctx context.Context, c *PilotControl, v ProjectWorkspace, agent, model string) error {
+	denied := errInvalidRequest("project selection unavailable")
+	if !validProjectSelection(h.AppContext.projectAgentOptions(), agent, model) {
+		return denied
+	}
+	if !v.Enabled {
+		if v.Access.Initialize == nil || v.Access.Initialize(ctx) != nil {
+			return denied
+		}
+		next, err := c.Workspace(ctx, v.RootID)
+		if err != nil || !next.Enabled || next.RootID != v.RootID {
+			return denied
+		}
+		v = next
+	}
+	return h.AppContext.Kanban.SelectProjectRouter(ctx, v.Main, agent, model)
+}
+
+// Web 支持未选项目时沿用原流程。CLI 显式接管调用方必须将 false 作为失败处理。
 // Explicit workflows and deferred starts keep their existing dispatch semantics.
 func (h *HTTPHandler) createWorkspaceTask(w http.ResponseWriter, r *http.Request, in kanban.CreateTaskInput) bool {
 	c := h.AppContext.ProjectPilotControl
