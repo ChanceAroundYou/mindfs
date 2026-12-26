@@ -5,6 +5,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -134,5 +135,55 @@ func TestLCProjectClaudeCapability(t *testing.T) {
 	v = input()
 	if err := app.checkProjectClaudeSend(turn, req, &v); err == nil || !strings.Contains(err.Error(), "whitelist") {
 		t.Fatalf("unlisted tool: %v", err)
+	}
+}
+
+// A verified grant from an alternate source must not bypass the production
+// launch boundary. Refusal precedes session creation or provider contact.
+func TestLCProjectClaudeReadSendNeedsRuntimeEvidence(t *testing.T) {
+	dir := t.TempDir()
+	cli := filepath.Join(dir, "never-launch")
+	marker := filepath.Join(dir, "launched")
+	t.Setenv("MINDFS_CAPABILITY_TEST_MARKER", marker)
+	if err := os.WriteFile(cli, []byte("#!/bin/sh\n: > \"$MINDFS_CAPABILITY_TEST_MARKER\"\nexit 93\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	dirs := fs.NewRegistry(filepath.Join(dir, "registry.json"))
+	root, err := dirs.Upsert(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := agent.NewPool(agent.Config{Agents: []agent.Definition{{Name: "claude", Protocol: agent.ProtocolClaudeSDK, Command: cli}}})
+	defer pool.CloseAll()
+	app := &AppContext{Dirs: dirs, AccountDir: dir, Agents: pool}
+	defer app.ReleaseRootResources(root.ID)
+	turn := &kanban.ProjectContextTurn{
+		ProjectID: "project", ContextKey: kanban.ProjectMainContextKey,
+		RootID: root.ID, SessionKey: "must-not-create", TurnID: "turn",
+	}
+	for _, name := range []string{"router_read_file", "router_read_log", "router_read_git_diff"} {
+		t.Run(name, func(t *testing.T) {
+			req := kanban.RouterAgentRequest{
+				RootID: root.ID, Agent: "claude", Prompt: "question", DeveloperInstructions: "instructions",
+				ToolPolicy: kanban.DefaultRouterToolPolicy(),
+				Tools: []kanban.RouterToolSpec{{Name: name, Class: kanban.RouterToolRead, Handler: func(context.Context, json.RawMessage) (string, error) {
+					t.Fatal("unverified read handler was called")
+					return "", nil
+				}}},
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			_, err := app.runProjectContextRouterTurn(ctx, req, turn)
+			if !errors.Is(err, kanban.ErrRouterReadCapabilityUnverified) || !strings.Contains(err.Error(), "live session evidence") {
+				t.Fatalf("missing runtime admission: %v", err)
+			}
+		})
+	}
+	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unverified read started a Claude process: %v", err)
+	}
+	uc := &usecase.Service{Registry: app}
+	if existing, _, _ := uc.GetSession(t.Context(), usecase.GetSessionInput{RootID: root.ID, Key: turn.SessionKey}); existing != nil {
+		t.Fatal("unverified read created a Router session")
 	}
 }
