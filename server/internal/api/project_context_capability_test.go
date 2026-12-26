@@ -187,3 +187,68 @@ func TestLCProjectClaudeReadSendNeedsRuntimeEvidence(t *testing.T) {
 		t.Fatal("unverified read created a Router session")
 	}
 }
+
+func TestLCProjectCodexCapability(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("CODEX_HOME", dir)
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte("model_provider='fixture'\n[model_providers.fixture]\nwire_api='responses'\nenv_key='TEST_CODEX_KEY'\nbase_url='http://127.0.0.1:1/v1'\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TEST_CODEX_KEY", "fixture")
+	cli, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirs := fs.NewRegistry(filepath.Join(dir, "registry.json"))
+	root, err := dirs.Upsert(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := agent.NewPool(agent.Config{Agents: []agent.Definition{{Name: "codex", Protocol: agent.ProtocolCodexSDK, Command: cli}}})
+	defer pool.CloseAll()
+	app := &AppContext{Dirs: dirs, AccountDir: dir, Agents: pool}
+	app.Kanban = kanban.NewService(app)
+	app.Kanban.SetRouterConfig(kanban.RouterConfig{Agent: "codex"})
+	defer app.ReleaseRootResources(root.ID)
+	req := kanban.ProjectDialogReadGrantRequest{Adapter: "codex", ProjectID: "project", ContextKey: kanban.ProjectMainContextKey, RootPath: root.RootPath}
+	if err := checkCodexTempRoot(os.TempDir()); err == nil {
+		t.Fatal("project root containing codex cwd accepted")
+	}
+	cap, err := app.ProjectCodexReadCapability(req)
+	if err != nil || !cap.Verified || cap.Adapter != "codex" {
+		t.Fatalf("capability: %+v %v", cap, err)
+	}
+	turn := &kanban.ProjectContextTurn{ProjectID: req.ProjectID, ContextKey: req.ContextKey, RootID: root.ID}
+	cfg, work, err := app.projectContextDirs(req.ProjectID, req.ContextKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := kanban.RouterToolSpec{Name: "router_read_file", Class: kanban.RouterToolRead, Handler: func(context.Context, json.RawMessage) (string, error) { return "", nil }}
+	send := kanban.RouterAgentRequest{Agent: "codex", Tools: []kanban.RouterToolSpec{spec}, ToolPolicy: kanban.DefaultRouterToolPolicy()}
+	input := func() usecase.SendMessageInput {
+		return usecase.SendMessageInput{RootID: root.ID, Agent: "codex", TurnScopedTools: true, ConfigDir: cfg, RuntimeRootPath: work, Tools: routerAgentToolSpecs(send.Tools), ToolPolicy: routerAgentToolPolicy(send.ToolPolicy)}
+	}
+	in := input()
+	if err := app.checkProjectClaudeSend(turn, send, &in); err != nil {
+		t.Fatal(err)
+	}
+	if err := requireProjectReadSendEvidence(turn, "codex", send.Tools); err != nil {
+		t.Fatal(err)
+	}
+	app.Kanban.SetRouterConfig(kanban.RouterConfig{Agent: "claude"})
+	in = input()
+	if err := app.checkProjectClaudeSend(turn, send, &in); err == nil {
+		t.Fatal("changed workspace adapter accepted")
+	}
+	app.Kanban.SetRouterConfig(kanban.RouterConfig{Agent: "codex"})
+	send.Tools = append(send.Tools, kanban.RouterToolSpec{Name: "router_start_runflow", Class: kanban.RouterToolWrite, Handler: spec.Handler})
+	in = input()
+	if err := app.checkProjectClaudeSend(turn, send, &in); err == nil {
+		t.Fatal("mixed write tools accepted")
+	}
+	pool.UpdateConfig(agent.Config{Agents: []agent.Definition{{Name: "codex", Protocol: agent.ProtocolClaudeSDK, Command: cli}}})
+	if _, err := app.ProjectCodexReadCapability(req); err == nil {
+		t.Fatal("wrong adapter protocol accepted")
+	}
+}

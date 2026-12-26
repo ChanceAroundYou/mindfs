@@ -99,7 +99,7 @@ func (s *AppContext) runProjectContextRouterTurn(ctx context.Context, req kanban
 	if agentName == "" {
 		agentName = "claude"
 	}
-	if err := requireProjectReadSendEvidence(turn, req.Tools); err != nil {
+	if err := requireProjectReadSendEvidence(turn, agentName, req.Tools); err != nil {
 		return kanban.RouterAgentResult{}, err
 	}
 	key, err := s.ensureProjectContextSession(ctx, rootID, turn, agentName, req.Model)
