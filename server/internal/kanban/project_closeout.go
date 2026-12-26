@@ -129,7 +129,7 @@ func executeProjectCloseout(ctx context.Context, turn *ProjectContextTurn, store
 	if err := verifyStoredProjectBinding(ctx, store, turn.Ref, turn.OwnerID, args.TaskID); err != nil {
 		return "", err
 	}
-	if !turn.HasPilotApprovalChannel() {
+	if !turn.hasApprovalFor(pilot) {
 		return "", ErrProjectActionNotAuthorized
 	}
 	if err := normalizeProjectCloseout(kind, &args); err != nil {

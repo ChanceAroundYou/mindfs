@@ -222,6 +222,22 @@ func (s *Service) taskWakeFact(ctx context.Context, store *TaskStore, r *taskWak
 	if r.Reason == "" {
 		return "", false, nil
 	}
+	// Approval may be created and settled between consecutive observations.
+	// Only the executed acceptance for this exact Run and generation advances
+	// review. A pending proposal is not evidence of a completed step.
+	if r.project != nil && r.Reason == "review" {
+		var receipt string
+		err = store.db.QueryRowContext(ctx, `SELECT COALESCE((SELECT id FROM pending_asks
+ WHERE root_id=? AND task_id=? AND kind='approval' AND action_kind='project.record_acceptance'
+ AND status='executed' AND decided_by='user' AND user_id=decided_user_id
+ AND json_extract(execution_result_json,'$.run_id')=?
+ AND json_extract(action_precondition_json,'$.cutover_generation')=CAST(? AS TEXT)
+ ORDER BY rowid DESC LIMIT 1),'')`, store.root.ID, r.TaskID, r.RunID, r.project.Generation).Scan(&receipt)
+		if err != nil {
+			return "", false, err
+		}
+		evidence += receipt
+	}
 	keepPending = r.Reason == "stalled_turn" || r.Reason == "stalled_no_progress"
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(r.RunID+"\x00"+r.Reason+"\x00"+evidence))), false, nil
 }

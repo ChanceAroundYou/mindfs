@@ -71,3 +71,24 @@ func TestProjectTaskWakeRecovery(t *testing.T) {
 	}
 
 }
+
+// Approval can be created and executed entirely between two sweeps.
+func TestProjectAcceptanceWakeWithoutPendingSweep(t *testing.T) {
+	f := newLCCloseout(t)
+	fact := func(gen int64) string {
+		t.Helper()
+		r := taskWakeRow{TaskWakeEvent: TaskWakeEvent{TaskID: f.tasks["task-a"]}, project: &projectTaskWakeTarget{Generation: gen}}
+		version, closed, err := f.svc.taskWakeFact(t.Context(), f.store, &r, time.Now())
+		if err != nil || closed || r.Reason != "review" || version == "" {
+			t.Fatalf("fact=%q reason=%q closed=%v err=%v", version, r.Reason, closed, err)
+		}
+		return version
+	}
+	before := fact(2)
+	a := f.request(t, "record_acceptance", lcEvidence("result.txt"), true)
+	f.approve(t, a)
+	after := fact(2)
+	if after == before || after != fact(2) || before != fact(3) {
+		t.Fatalf("acceptance should change only the current generation once: %s -> %s", before, after)
+	}
+}

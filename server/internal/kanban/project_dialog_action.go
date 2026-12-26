@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// Project Router 第十二批（G-WTQ）：项目主对话单任务试点的显式试点范围与
+// Project Router（G-WTQ）：项目主对话逐任务登记的范围与
 // 目标校验。它只决定哪些项目回合可以拿到实际单动作工具，绝不授予动作权限：
 // 动作仍须经过原始 ProjectActionSubmitter 对 project_authorized_actions 的
 // 真实授权、撤销与依赖检查，且本回合不会自行写入授权记录。
@@ -19,7 +19,7 @@ var (
 	ErrProjectDialogActionNotPiloted   = errors.New("project dialog action: target task is not the piloted task")
 )
 
-// ProjectDialogActionPilot 是服务端显式登记的单任务试点。它绑定一个已切到
+// ProjectDialogActionPilot 是服务端对一张任务卡的显式登记。它绑定一个已切到
 // 项目方、当前代次唯一绑定的任务，并带明确操作者；过期、撤销、切换方变化、
 // 冻结、代次变化或绑定失配都会拒绝。登记只开放提议入口，实际启动仍须核对动作授权。
 type ProjectDialogActionPilot struct {
@@ -320,12 +320,27 @@ func requireProjectDialogActionAuthorization(ctx context.Context, turn *ProjectC
 // HasPilotApprovalChannel binds the issuer to this turn. The tool handler
 // revalidates task, cutover generation and authorization on each invocation.
 func (t *ProjectContextTurn) HasPilotApprovalChannel() bool {
-	if t == nil || t.dialogPilot == nil || t.holder == nil || t.holder.service == nil {
+	if t == nil || t.dialogPilot == nil {
+		return false
+	}
+	if len(t.dialogTargets) == 0 {
+		return t.hasApprovalFor(t.dialogPilot)
+	}
+	for _, pilot := range t.dialogTargets {
+		if t.hasApprovalFor(pilot) {
+			return true
+		}
+	}
+	return false
+}
+
+func (t *ProjectContextTurn) hasApprovalFor(pilot *ProjectDialogActionPilot) bool {
+	if t == nil || pilot == nil || t.holder == nil || t.holder.service == nil {
 		return false
 	}
 	s := t.holder.service
-	return s.taskPilot(t.RootID, t.dialogPilot.TaskID) == t.dialogPilot && s.ApprovalCreator() != nil &&
-		s.ApprovalUser() != "" && s.ApprovalUser() == t.dialogPilot.ActorID
+	return pilot.ActorID != "" && pilot.ActorID == s.ApprovalUser() && s.ApprovalCreator() != nil &&
+		(pilot.ExpiresAt.IsZero() || time.Now().Before(pilot.ExpiresAt)) && s.taskPilot(t.RootID, pilot.TaskID) == pilot
 }
 
 func prepareTurnAction(ctx context.Context, in *ProjectContextRunInput, turn *ProjectContextTurn, agent string) error {

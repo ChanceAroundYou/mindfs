@@ -60,13 +60,29 @@ func TestProjectMultiRegistration(t *testing.T) {
 
 func TestProjectMultiDialogTargets(t *testing.T) {
 	var f *lcDialogActionFixture
+	var target string
 	ctx := context.Background()
 	f = newLCDialogActionFixture(t, "project_multi", func(ctx context.Context, req RouterAgentRequest) (RouterAgentResult, error) {
 		tool, err := lcFindActionTool(req)
 		if err != nil {
 			return RouterAgentResult{}, err
 		}
-		reply, err := lcInvokeActionTool(ctx, tool, lcNotifyActionArgs(0, f.tasks["task-b"], "second"))
+		turn, ok := ProjectContextTurnFromContext(ctx)
+		if !ok || !turn.HasPilotApprovalChannel() {
+			t.Fatal("missing approval channel")
+		}
+		first := turn.dialogPilot
+		if _, err := f.svc.ProjectPilotRevoke(ctx, f.rootID, first.TaskID, 2); err != nil {
+			return RouterAgentResult{}, err
+		}
+		if turn.hasApprovalFor(first) || !turn.HasPilotApprovalChannel() {
+			t.Fatal("revoking the first target must not affect other approvals")
+		}
+		target = f.tasks["task-b"]
+		if first.TaskID == target {
+			target = f.tasks["task-a"]
+		}
+		reply, err := lcInvokeActionTool(ctx, tool, lcNotifyActionArgs(0, target, "second"))
 		if err != nil {
 			return RouterAgentResult{}, err
 		}
@@ -88,11 +104,8 @@ func TestProjectMultiDialogTargets(t *testing.T) {
 	msg := f.postMessage(t, "multi", "second")
 	f.serveProjectDialog(t, msg)
 	a := mustResumeAsk(t, f, msg.ID)
-	if a.TaskID != f.tasks["task-b"] {
+	if a.TaskID != target {
 		t.Fatalf("wrong approval task %s", a.TaskID)
-	}
-	if _, err := f.svc.ProjectPilotRevoke(ctx, f.rootID, f.tasks["task-a"], 2); err != nil {
-		t.Fatal(err)
 	}
 	res, err := f.svc.ResumeApprovedProjectAction(ctx, claimResume(t, life, a))
 	if err != nil || !res.Started {
