@@ -25441,6 +25441,10 @@ groups:
       # 任务、切换代次、图摘要、动作号、范围与稳定请求号；同意图幂等，同号异图/换目标冲突，
       # 不签发授权、不自行启动，离线可查。
       - server/internal/kanban/project_action_intent.go
+      # G-WTQ：Project Router 13 本机单任务试点只读预检——复用 ResolveTask/ResolveMain
+      # 与试点资格判定汇出当前方、代次、冻结、未决认领、主对话同代绑定与试点原因；
+      # 未绑定与丢绑定分开报告，工具可见不等于动作获授权，不开启试点不写任何账本。
+      - server/internal/kanban/project_pilot_preflight.go
       # 工作树收尾不把登记消失当作产物已归档。未知文件保留原件，交主控核验。
       - server/internal/gitview/worktree_cleanup.go
       # G-WTQ：Project Router 2a 项目唯一负责人、多对话上下文隔离与回合授权绑定。
@@ -25767,6 +25771,9 @@ groups:
       # G-WTQ：Project Router 13 待核对授权请求回归——真实 ServeProjectDialog 入口验证
       # 未授权只落 pending、重放幂等、同号异图/换目标冲突、旧请求序列化兼容与撤销不落请求。
       - server/internal/kanban/project_action_intent_test.go
+      # G-WTQ：Project Router 13 试点只读预检隔离回归——wake 现场覆盖未绑定、丢绑定、
+      # 冻结、切至项目方未配置试点、显式试点合格与回退原因，前后无新增回合/认领/动作/委托。
+      - server/internal/kanban/project_pilot_preflight_test.go
       - server/internal/gitview/worktree_remove_test.go
       - web/tests/worktree-finish.test.mjs
       # G-WTQ：Project Router 2a 项目负责人、多上下文隔离、授权版本、同号重绑后旧回调和迟到清理回归。
@@ -26257,6 +26264,9 @@ groups:
       - 'server/internal/kanban/project_action_intent.go:func recordProjectActionAuthorizationIntent('
       - 'server/internal/kanban/project_action_intent.go:func (o *ProjectOwnership) ProjectActionIntent('
       - 'server/internal/kanban/project_action_intent_test.go:func TestLCProjectActionIntent('
+      # G-WTQ：Project Router 13 本机单任务试点只读预检锚点。
+      - 'server/internal/kanban/project_pilot_preflight.go:func (s *Service) ProjectPilotPreflight('
+      - 'server/internal/kanban/project_pilot_preflight_test.go:func TestLCProjectPilotPreflight('
       # G-WTQ：Project Router 2b 项目主对话派发监督锚点。
       - 'server/app/workspace_build.go:services.Kanban.StartProjectDialogSupervisor(m.ctx)'
       - 'server/app/workspace_build.go:var workspaceBuildTestSeam workspaceBuildSeam'
