@@ -28,6 +28,8 @@ func (s *Service) ResumeApprovedProjectAction(ctx context.Context, ask PendingAs
 	if err != nil {
 		return zero, err
 	}
+	unlock := lockProjectApproval(ask.RootID)
+	defer unlock()
 	r := projectActionResume{svc: s, store: store, ask: ask}
 	if isProjectCloseoutAction(ask.ActionKind) {
 		return r.resumeCloseout(ctx)
@@ -271,8 +273,18 @@ func (r *projectActionResume) freeze(ctx context.Context, exec ProjectActionExec
 		return fmt.Errorf("%w: %w", ErrProjectActionSubmitDependency, err)
 	}
 	snap := r.snap
-	_, err := own.WriteProjectDecision(ctx, r.payload.Ref, ProjectDecisionWrite{DecisionID: snap.DecisionID, RequestID: snap.DecisionID + ":decision", ExpectedVersion: snap.ExpectedVersion, Kind: projectActionDecisionKind, PayloadJSON: snap.Payload})
+	version, err := own.ProjectDecisionVersion(ctx, r.payload.ProjectID)
 	if err != nil {
+		return err
+	}
+	if snap.ExpectedVersion != version && !own.OnlyApprovedLaunches(ctx, r.payload.Ref, r.payload.OwnerID, r.payload.TaskID, snap.ExpectedVersion, version) {
+		return ErrProjectDecisionVersionConflict
+	}
+	dec, err := own.WriteProjectDecision(ctx, r.payload.Ref, ProjectDecisionWrite{DecisionID: snap.DecisionID, RequestID: snap.DecisionID + ":decision", ExpectedVersion: version, Kind: projectActionDecisionKind, PayloadJSON: snap.Payload})
+	if err != nil {
+		return err
+	}
+	if err := r.setLaunchVersion(dec.Version); err != nil {
 		return err
 	}
 	if err := r.checkDecision(ctx); err != nil {
@@ -285,6 +297,12 @@ func (r *projectActionResume) verifyResult(ctx context.Context, result ProjectAc
 	var zero ProjectActionSubmitResult
 	if result.ActionID != r.action.ActionID || !result.Started || result.RunID != routeLaunchRunID(r.action.ActionID, 0) {
 		return zero, fmt.Errorf("%w: missing start", ErrProjectActionSubmitUnknown)
+	}
+	// A sibling task may have been approved first. Recover this launch's
+	// actual decision version from the immutable request, never from today's head.
+	prior, found, err := loadProjectDecisionByID(ctx, r.store, r.payload.ProjectID, r.snap.DecisionID)
+	if err != nil || !found || prior.RequestID != r.snap.DecisionID+":decision" || prior.Version <= r.snap.ExpectedVersion || r.setLaunchVersion(prior.Version) != nil {
+		return zero, fmt.Errorf("%w: missing launch decision", ErrProjectActionSubmitUnknown)
 	}
 	dec, _, err := loadProjectActionDecision(ctx, r.store, r.action)
 	if err != nil || dec.PayloadJSON != r.snap.Payload {
