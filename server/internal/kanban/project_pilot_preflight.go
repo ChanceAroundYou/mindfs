@@ -118,7 +118,7 @@ func (s *Service) ProjectPilotPreflight(ctx context.Context, rootID, taskID stri
 		out.MainSameGeneration = resolved.Ref == state.Binding.Ref &&
 			resolved.ProjectID == state.Binding.ProjectID && resolved.OwnerID == state.Binding.OwnerID
 	}
-	if out.ExplicitPilot && out.PilotExpired && out.MainSameGeneration && state.UnresolvedClaims == 0 && pilot.ActorID == s.ApprovalUser() && state.Recorded && state.Owner == ProjectCutoverSideProject && state.Phase == ProjectCutoverPhaseActive && state.Generation == pilot.CutoverGeneration && state.Binding.ProjectID == pilot.ProjectID && state.Binding.Ref.RootInstance == pilot.RootInstance && state.Binding.Ref.Revision == pilot.BindingRevision {
+	if out.ExplicitPilot && out.PilotExpired && out.MainSameGeneration && pilot.ActorID == s.ApprovalUser() && state.Recorded && state.Owner == ProjectCutoverSideProject && state.Phase == ProjectCutoverPhaseActive && state.Generation == pilot.CutoverGeneration && state.Binding.ProjectID == pilot.ProjectID && state.Binding.Ref.RootInstance == pilot.RootInstance && state.Binding.Ref.Revision == pilot.BindingRevision {
 		out.PilotRenewable = true
 	}
 	if out.ExplicitPilot {

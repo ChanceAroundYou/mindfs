@@ -92,6 +92,9 @@ func registerPilot(ctx context.Context, store *TaskStore, p *ProjectDialogAction
    SELECT 1 FROM tasks WHERE root_id=? AND id=? AND archived_at='')
  AND NOT EXISTS (SELECT 1 FROM project_pilot_registration WHERE root_id=? AND revoked=0 AND
  (actor_id<>? OR project_id<>? OR root_instance<>? OR binding_revision<>?))
+ AND (NOT EXISTS (SELECT 1 FROM project_task_cutover_claims WHERE root_id=? AND task_id=? AND state IN ('claimed','unknown'))
+   OR EXISTS (SELECT 1 FROM project_pilot_registration WHERE root_id=? AND task_id=? AND revoked=0 AND expires_ns<=?
+     AND actor_id=? AND project_id=? AND root_instance=? AND binding_revision=? AND generation=?))
  ON CONFLICT(root_id,task_id) DO UPDATE SET
  actor_id=excluded.actor_id,project_id=excluded.project_id,root_instance=excluded.root_instance,
  task_id=excluded.task_id,binding_revision=excluded.binding_revision,generation=excluded.generation,
@@ -99,7 +102,7 @@ func registerPilot(ctx context.Context, store *TaskStore, p *ProjectDialogAction
  (project_pilot_registration.expires_ns<=? AND project_pilot_registration.actor_id=excluded.actor_id
  AND project_pilot_registration.project_id=excluded.project_id AND project_pilot_registration.root_instance=excluded.root_instance
  AND project_pilot_registration.task_id=excluded.task_id AND project_pilot_registration.binding_revision=excluded.binding_revision
- AND project_pilot_registration.generation=excluded.generation)`, p.RootID, p.ActorID, p.ProjectID, p.RootInstance, p.TaskID, p.BindingRevision, p.CutoverGeneration, p.ExpiresAt.UnixNano(), p.RootID, p.TaskID, p.RootID, p.ActorID, p.ProjectID, p.RootInstance, p.BindingRevision, time.Now().UTC().UnixNano())
+ AND project_pilot_registration.generation=excluded.generation)`, p.RootID, p.ActorID, p.ProjectID, p.RootInstance, p.TaskID, p.BindingRevision, p.CutoverGeneration, p.ExpiresAt.UnixNano(), p.RootID, p.TaskID, p.RootID, p.ActorID, p.ProjectID, p.RootInstance, p.BindingRevision, p.RootID, p.TaskID, p.RootID, p.TaskID, time.Now().UTC().UnixNano(), p.ActorID, p.ProjectID, p.RootInstance, p.BindingRevision, p.CutoverGeneration, time.Now().UTC().UnixNano())
 	if err != nil {
 		return err
 	}

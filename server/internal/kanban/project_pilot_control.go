@@ -173,7 +173,11 @@ func (s *Service) ProjectPilotRegister(ctx context.Context, rootID, taskID strin
 		BindingRevision: state.Binding.Ref.Revision, CutoverGeneration: state.Generation,
 		ExpiresAt: time.Now().UTC().Add(ttl),
 	}
-	if existing := s.taskPilot(rootID, taskID); existing != nil && (existing.ExpiresAt.IsZero() || time.Now().Before(existing.ExpiresAt)) {
+	existing := s.taskPilot(rootID, taskID)
+	if state.UnresolvedClaims > 0 && existing == nil {
+		return ProjectPilotPreflight{}, fmt.Errorf("%w: task %s has %d unresolved execution claims", ErrProjectCutoverPendingEffects, taskID, state.UnresolvedClaims)
+	}
+	if existing != nil && (existing.ExpiresAt.IsZero() || time.Now().Before(existing.ExpiresAt)) {
 		return ProjectPilotPreflight{}, fmt.Errorf("%w: pilot already registered for task %s", ErrProjectPilotControlPilotConflict, existing.TaskID)
 	}
 	if err := registerPilot(ctx, store, pilot); err != nil {
