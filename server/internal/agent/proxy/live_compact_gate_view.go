@@ -32,9 +32,10 @@ type liveCompactGate struct {
 	decision string
 	// est and growth are the request's measured size and its increment over the
 	// previous request, in estimator tokens.
-	est           int
-	forwardTokens int
-	growth        int
+	est            int
+	forwardTokens  int
+	wireSavedBytes int
+	growth         int
 	// projected is the rail input in upstream tokens when calibration is
 	// available (estimator tokens otherwise).
 	projected int
@@ -74,6 +75,7 @@ type liveCompactGate struct {
 	// Phase 2 selection diagnostics.
 	selectionStrategy         string
 	selectionEvaluations      int
+	selectionRejections       fold.SelectionRejections
 	selectionMicros           int64
 	estimatedRebuildTokens    int
 	estimatedRebuildSource    string
@@ -111,6 +113,7 @@ func gateFromOutcome(out fold.Outcome, growth int) liveCompactGate {
 		windowEmergencyTokens:     out.WindowEmergencyToken,
 		selectionStrategy:         out.SelectionStrategy,
 		selectionEvaluations:      out.SelectionEvaluations,
+		selectionRejections:       out.SelectionRejections,
 		selectionMicros:           out.SelectionMicros,
 		estimatedRebuildTokens:    out.EstimatedRebuildTokens,
 		estimatedRebuildSource:    out.EstimatedRebuildSource,

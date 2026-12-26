@@ -38,6 +38,8 @@ type liveCompactMetadataRecord struct {
 	Evidence            string                     `json:"evidence"`
 	TS                  int64                      `json:"ts"`
 	SessionBucket       string                     `json:"session_bucket"`
+	SampleSequence      uint64                     `json:"sample_sequence,omitempty"`
+	ProcessEpoch        int64                      `json:"process_epoch,omitempty"`
 	RequestSequence     uint64                     `json:"request_sequence"`
 	ObserverDropped     uint64                     `json:"observer_dropped"`
 	MainRequest         bool                       `json:"main_request"`
@@ -75,19 +77,23 @@ type liveCompactMetadataRecord struct {
 }
 
 type metadataCost struct {
-	NewNetTokens              int    `json:"new_net_tokens"`
-	StickyNetTokens           int    `json:"sticky_net_tokens"`
-	PendingNetTokens          int    `json:"pending_net_tokens"`
-	SelectionStrategy         string `json:"selection_strategy"`
-	SelectionEvaluations      int    `json:"selection_evaluations"`
-	EstimatedRebuildTokens    int    `json:"estimated_rebuild_tokens"`
-	EstimatedRebuildSource    string `json:"estimated_rebuild_source"`
-	EstimatedNetBenefitTokens int    `json:"estimated_net_benefit_tokens"`
-	RewriteTokens             int    `json:"rewrite_tokens"`
-	RewriteSource             string `json:"rewrite_source"`
+	SelectionRejections       fold.SelectionRejections `json:"selection_rejections"`
+	AttributedRebuildTokens   int                      `json:"attributed_rebuild_tokens"`
+	AttributedRebuildSource   string                   `json:"attributed_rebuild_source,omitempty"`
+	NewNetTokens              int                      `json:"new_net_tokens"`
+	StickyNetTokens           int                      `json:"sticky_net_tokens"`
+	PendingNetTokens          int                      `json:"pending_net_tokens"`
+	SelectionStrategy         string                   `json:"selection_strategy"`
+	SelectionEvaluations      int                      `json:"selection_evaluations"`
+	EstimatedRebuildTokens    int                      `json:"estimated_rebuild_tokens"`
+	EstimatedRebuildSource    string                   `json:"estimated_rebuild_source"`
+	EstimatedNetBenefitTokens int                      `json:"estimated_net_benefit_tokens"`
+	RewriteTokens             int                      `json:"rewrite_tokens"`
+	RewriteSource             string                   `json:"rewrite_source"`
 }
 
 type metadataFolds struct {
+	WireSavedBytes         int  `json:"wire_saved_bytes"`
 	Changed                bool `json:"changed"`
 	FoldApplied            bool `json:"fold_applied"`
 	FoldedBlocks           int  `json:"folded_blocks"`
@@ -101,16 +107,17 @@ type metadataFolds struct {
 }
 
 type liveCompactMetadataObserver struct {
-	queue       chan liveCompactMetadataRecord
-	dir         string
-	maxRows     int
-	rows        int
-	initialized bool
-	total       atomic.Uint64
-	dropped     atomic.Uint64
-	stop        chan struct{}
-	done        chan struct{}
-	closeOnce   sync.Once
+	queue        chan liveCompactMetadataRecord
+	dir          string
+	maxRows      int
+	processEpoch int64
+	rows         int
+	initialized  bool
+	total        atomic.Uint64
+	dropped      atomic.Uint64
+	stop         chan struct{}
+	done         chan struct{}
+	closeOnce    sync.Once
 }
 
 func newLiveCompactMetadataObserver(dir string, queueDepth, maxRows int) *liveCompactMetadataObserver {
@@ -121,8 +128,9 @@ func newLiveCompactMetadataObserver(dir string, queueDepth, maxRows int) *liveCo
 		maxRows = liveCompactMetadataMaxRows
 	}
 	observer := &liveCompactMetadataObserver{
-		queue: make(chan liveCompactMetadataRecord, queueDepth),
-		dir:   dir, maxRows: maxRows, stop: make(chan struct{}), done: make(chan struct{}),
+		queue:        make(chan liveCompactMetadataRecord, queueDepth),
+		processEpoch: time.Now().UnixNano(),
+		dir:          dir, maxRows: maxRows, stop: make(chan struct{}), done: make(chan struct{}),
 	}
 	go observer.run()
 	return observer
@@ -230,6 +238,7 @@ func (s *Server) startMetadataRequest(token, route, harness string, ctx metadata
 	record := liveCompactMetadataRecord{
 		SchemaVersion: 1, Evidence: liveCompactEvidenceObserved, TS: time.Now().Unix(),
 		SessionBucket: metadataSessionBucket(ctx.sessionBucket), RequestSequence: ctx.sequence,
+		SampleSequence: ctx.sample.seq, ProcessEpoch: s.metadata.processEpoch,
 		MainRequest: true, Route: route, Harness: harness,
 		WindowTokens: window, WindowSource: source,
 		Generation: ctx.generation, CompactionEpoch: ctx.epoch, CompactionCount: ctx.compactions,
@@ -244,14 +253,17 @@ func (s *Server) startMetadataRequest(token, route, harness string, ctx metadata
 			NewNetTokens: gate.newNetTokens, StickyNetTokens: gate.stickyNetTokens,
 			PendingNetTokens: gate.pendingNetTokens, SelectionStrategy: gate.selectionStrategy,
 			SelectionEvaluations:      gate.selectionEvaluations,
+			SelectionRejections:       gate.selectionRejections,
 			EstimatedRebuildTokens:    gate.estimatedRebuildTokens,
 			EstimatedRebuildSource:    gate.estimatedRebuildSource,
 			EstimatedNetBenefitTokens: gate.estimatedNetBenefitTokens,
 			RewriteTokens:             -1, RewriteSource: "usage_missing",
+			AttributedRebuildTokens: -1, AttributedRebuildSource: "usage_missing",
 		},
 		Folds: metadataFolds{
 			Changed: result.changed(), FoldApplied: result.foldedBlocks > 0,
-			FoldedBlocks: result.foldedBlocks, NewBlocks: result.newBlocks, StickyBlocks: result.stickyBlocks,
+			WireSavedBytes: gate.wireSavedBytes,
+			FoldedBlocks:   result.foldedBlocks, NewBlocks: result.newBlocks, StickyBlocks: result.stickyBlocks,
 			FirstForwardNew:    result.firstForwardBlocks(),
 			FirstForwardReused: result.firstForwardReused(),
 			Skipped:            result.skipped, ArchiveFailures: result.archiveFailures,
@@ -339,6 +351,7 @@ func (r *liveCompactMetadataRequest) complete(status int, usage fold.Usage, afte
 	r.base.Usage = usage
 	r.base.CacheStateAfter = after
 	r.base.ActualContextTokens = -1
+	r.base.Cost.AttributedRebuildTokens, r.base.Cost.AttributedRebuildSource = metadataAttributedRebuild(r.base.Folds.Changed, usage)
 	if usage.Source == fold.UsageSourceResponse {
 		r.base.ActualContextTokens = usage.ContextTokens
 		r.base.TokenSource = "response_usage"

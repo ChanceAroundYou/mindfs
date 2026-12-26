@@ -69,6 +69,7 @@ func (s *Server) foldBoundRequest(token, adapter string, body []byte, owner *ses
 	// requests. A late response must never bind to a replacement session.
 	defer func() {
 		verdict.forwardTokens = estimateByteTokens(forward)
+		verdict.wireSavedBytes = len(body) - len(forward)
 		ctx.sample = s.bindCacheSampleRequestForOwner(token, owner, verdict.forwardTokens, resultOut.newBlocks > 0, requestCacheTTL(forward, adapter))
 		if ctx.sample != nil && !ctx.sample.auxiliary && s.metadata != nil {
 			ctx.sequence = s.metadata.issueSequence()
@@ -133,7 +134,11 @@ func (s *Server) foldBoundRequest(token, adapter string, body []byte, owner *ses
 			logLiveCompactSkipDetails(token, "fold", err)
 		}
 		s.noteForwardEstimateFor(token, owner, est)
-		measured.decision = out.Verdict.Reason
+		if out.SelectionEvaluations > 0 {
+			measured = gateFromOutcome(out, growth)
+		} else {
+			measured.decision = out.Verdict.Reason
+		}
 		return body, foldResult{}, nil, measured, metadataCtx
 	}
 	if out.GuardUnknownModel {
