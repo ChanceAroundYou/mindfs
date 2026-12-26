@@ -394,6 +394,7 @@ export type PendingSend = {
   timestamp: string;
   requestId?: string;
   sessionKey?: string;
+  previousAgentConfig?: Partial<Pick<SessionItem, "agent" | "model" | "mode" | "effort" | "fast_service" | "shell">>;
   tempKey?: string;
   // 断线自愈（pendingDraftRecovery）重放时要用同一次发送的上下文，否则重放出去的那条
   // 会丢掉选区/插件视图，与首次发送不是同一条消息。

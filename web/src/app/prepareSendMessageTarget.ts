@@ -1,7 +1,8 @@
+import { normalizeFastService } from "./appTask";
 import type { Session } from "../services/session";
 import { canonicalModelForAgent } from "../shared/modelName";
 import { isPlanCommand } from "../shared/planCommand";
-import { normalizeMode, type SessionMode } from "./appSession";
+import { normalizeMode, type PendingSend, type SessionMode } from "./appSession";
 import { resolveLockedSessionKey } from "../services/session/sessionLock";
 import { resolveInputSession } from "../services/session/inputSession";
 import type { SendMessageParams } from "./useSendMessageTypes";
@@ -35,6 +36,7 @@ type Target = {
   effectiveShell: string;
   transientSlashCommand: string;
   isQueueSend: boolean;
+  previousAgentConfig?: PendingSend["previousAgentConfig"];
 };
 
 type Input = {
@@ -130,6 +132,16 @@ export function prepareSendMessageTarget(
         (currentSessionRef.current?.key === sendSessionKey &&
           currentSessionRef.current?.pending === true),
     );
+  const previousAgentConfig = !isQueueSend && sendSessionKey && session
+    ? {
+        agent: session.agent,
+        model: session.model,
+        mode: session.mode,
+        effort: session.effort,
+        fast_service: normalizeFastService(session.fast_service),
+        shell: session.shell,
+      }
+    : undefined;
   if (sendSessionKey && session) {
     const targetSessionKey = sendSessionKey;
     const previousAgent = session.agent || "";
@@ -159,26 +171,27 @@ export function prepareSendMessageTarget(
             (session as any).shell ||
             "")
         : "";
-    updateSessionAgentForKey(
-      activeRoot,
-      targetSessionKey,
-      effectiveAgent,
-      effectiveModel,
-      effectiveAgentMode,
-      effectiveEffort,
-      effectiveFastService,
-    );
-    session = {
-      ...(session as any),
-      agent: effectiveAgent,
-      model: effectiveModel,
-      mode: effectiveAgentMode,
-      effort: effectiveEffort,
-      fast_service: effectiveFastService,
-      shell: effectiveShell,
-    } as Session;
     setBoundSessionForRoot(activeRoot, targetSessionKey);
     if (!isQueueSend) {
+      // 排队仅携带下一条消息的选择，当前回合继续显示执行中的 Agent。
+      updateSessionAgentForKey(
+        activeRoot,
+        targetSessionKey,
+        effectiveAgent,
+        effectiveModel,
+        effectiveAgentMode,
+        effectiveEffort,
+        effectiveFastService,
+      );
+      session = {
+        ...(session as any),
+        agent: effectiveAgent,
+        model: effectiveModel,
+        mode: effectiveAgentMode,
+        effort: effectiveEffort,
+        fast_service: effectiveFastService,
+        shell: effectiveShell,
+      } as Session;
       // pending 不再写在会话对象上（纯派生自 multiProjectPendingByKey，见下方
       // setMultiProjectSessionPending）；这里只把抽屉指向这条会话。
       setDrawerSessionForRoot(activeRoot, session as Session);
@@ -229,5 +242,6 @@ export function prepareSendMessageTarget(
     effectiveShell,
     transientSlashCommand,
     isQueueSend,
+    previousAgentConfig,
   };
 }

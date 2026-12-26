@@ -10,7 +10,7 @@
  * 语义与不变量只在这一份代码里，调用方只能声明意图，不能自己拼 reducer。
  */
 import { mergeSessionItems } from "../services/session/sessionListMerge";
-import type { SessionItem } from "./appSession";
+import type { MultiProjectSessionGroup, SessionItem } from "./appSession";
 
 /** 置顶快照的应用口（来自 `useAppSessionPins`，唯一来源是 pins 服务）。 */
 export type ApplyPinsSnapshot = (items: SessionItem[], rootId: string) => SessionItem[];
@@ -110,6 +110,31 @@ export function writeCanonicalPatch(
 /** 按谓词移除（删除、归档移出列表、临时条目回收）。 */
 export function writeRemoveItems(current: SessionItem[], match: SessionItemMatch): SessionItem[] {
   return current.filter((item) => !match(item));
+}
+
+/** Patch a session snapshot in the multi-project tree without touching sibling nodes. */
+export function writePatchMultiProjectSession(
+  groups: MultiProjectSessionGroup[],
+  rootId: string,
+  sessionKey: string,
+  nodeId: string,
+  patch: SessionItemPatch,
+): MultiProjectSessionGroup[] {
+  let changed = false;
+  const next = groups.map((group) => {
+    if (group.rootId !== rootId || (nodeId && group._nodeId && group._nodeId !== nodeId)) return group;
+    let groupChanged = false;
+    const sessions = group.sessions.map((item) => {
+      if (sessionListItemKey(item) !== sessionKey) return item;
+      const updated = patch(item);
+      if (updated !== item) groupChanged = true;
+      return updated;
+    });
+    if (!groupChanged) return group;
+    changed = true;
+    return { ...group, sessions };
+  });
+  return changed ? next : groups;
 }
 
 /**

@@ -1,3 +1,4 @@
+import { revertFailedAgent } from "./revertFailedAgent";
 import type { GitHubImportState } from "../shared/projectAddTypes";
 import type { Session } from "../services/session";
 import type { UpdateState } from "../services/update";
@@ -347,6 +348,13 @@ export function createRealtimeWsHandlers(
           const targetKey = pending.tempKey || "";
           const failedKey = pending.sessionKey || targetKey;
           const rootID = pending.rootId;
+          if (pending.previousAgentConfig) {
+            if (!revertFailedAgent({
+              sessionCacheRef, rootSessionKey, getNodeIdForRoot,
+              sessionWrites: ctx.setters.sessionWrites, setMultiProjectSessionGroups, updateSessionAgentForKey,
+            }, pending)) return;
+            bumpCacheVersion();
+          }
           if (failedKey) {
             setMultiProjectSessionPending(rootID, failedKey, false);
             playNotificationSound("error");

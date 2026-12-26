@@ -27003,6 +27003,13 @@ groups:
       Codex 在父连接观察子线程，无法恢复时只读当前子轮；卡片显示实际输出。
     boundary: "模型信息按子线程隔离，历史详情只读，不修改父会话的配置和转录。"
     files:
+      - web/src/app/appSession.ts
+      - web/src/app/appSessionWrites.ts
+      - web/src/app/prepareSendMessageTarget.ts
+      - web/src/app/realtimeWsHandlers.ts
+      - web/src/app/useSendMessage.ts
+      - web/src/app/revertFailedAgent.ts
+      - web/tests/send-agent-icons.test.ts
       - web/src/components/common/SessionTypeIcon.tsx
       - web/src/components/session/SessionViewerStatusBar.tsx
       - server/internal/agent/claude/session.go
@@ -27033,6 +27040,7 @@ groups:
       - web/tests/collab-tool-details.test.ts
       - web/tests/subagent-model.test.ts
     tests:
+      - web/tests/send-agent-icons.test.ts
       - server/internal/agent/claude/session_subagent_models_test.go
       - server/internal/agent/codex/session_subagent_history_test.go
       - server/internal/agent/codex/session_subagent_observer_test.go
@@ -27041,6 +27049,7 @@ groups:
       - web/tests/collab-tool-details.test.ts
       - web/tests/subagent-model.test.ts
     anchors:
+      - "web/src/app/revertFailedAgent.ts:export function revertFailedAgent"
       - 'server/internal/api/usecase/session_subagent_model.go:func withClaudeChildModels'
       - 'server/internal/agent/claude/session_subagent_models.go:func ReadSubagentSelector'
       - 'server/internal/agent/codex/session_subagent_observer.go:func (s *session) SubagentObserver'

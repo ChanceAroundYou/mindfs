@@ -1,3 +1,4 @@
+import { revertFailedAgent } from "./revertFailedAgent";
 /**
  * 普通消息发送编排：准备目标交给 prepareSendMessageTarget，瞬时 slash command 交给专用 hook。
  * 本 hook 保留乐观消息、上下文/插件处理、发送与失败收敛的顺序。
@@ -25,6 +26,7 @@ import {
 } from "../app/appSession";
 import { mergeSessionItems } from "../services/session/sessionListMerge";
 import { getViewModeSystemPrompt } from "../renderer/viewCatalog";
+import { writePatchMultiProjectSession } from "./appSessionWrites";
 
 export type { SendMessageParams } from "./useSendMessageTypes";
 
@@ -181,20 +183,29 @@ export function useSendMessage(params: SendMessageParams): {
       if (sendSessionKey) {
         const targetSessionKey = sendSessionKey;
         setMultiProjectSessionPending(activeRoot, targetSessionKey, true);
-        sessionWrites.patchItems(
-          (item) => (item.key || item.session_key) === targetSessionKey,
-          (item) =>
-            ({
-              ...(item as any),
-              updated_at: now,
-              agent: effectiveAgent,
-              model: effectiveModel,
-              mode: effectiveAgentMode,
-              effort: effectiveEffort,
-              fast_service: effectiveFastService,
-              shell: effectiveShell,
-            } as SessionItem),
-        );
+        if (!isQueueSend) {
+          const patchAgent = (item: SessionItem) => ({
+            ...(item as any),
+            updated_at: now,
+            agent: effectiveAgent,
+            model: effectiveModel,
+            mode: effectiveAgentMode,
+            effort: effectiveEffort,
+            fast_service: effectiveFastService,
+            shell: effectiveShell,
+          } as SessionItem);
+          const nodeId = getNodeIdForRoot(activeRoot) || "";
+          sessionWrites.patchItems(
+            (item) =>
+              (item.key || item.session_key) === targetSessionKey &&
+              (!item.root_id || item.root_id === activeRoot) &&
+              (!nodeId || !item._nodeId || item._nodeId === nodeId),
+            patchAgent,
+          );
+          setMultiProjectSessionGroups((prev) =>
+            writePatchMultiProjectSession(prev, activeRoot, targetSessionKey, nodeId, patchAgent),
+          );
+        }
       }
       pendingRequestRef.current[requestId] = {
         rootId: activeRoot,
@@ -209,6 +220,7 @@ export function useSendMessage(params: SendMessageParams): {
         timestamp: now,
         requestId,
         sessionKey: sendSessionKey || undefined,
+        previousAgentConfig: target.previousAgentConfig,
         tempKey,
       };
       if (sendSessionKey && !isQueueSend) {
@@ -221,6 +233,8 @@ export function useSendMessage(params: SendMessageParams): {
         sessionCacheRef.current[ck] = {
           ...(cached as any),
           exchanges: [...prevExchanges, userEx],
+          agent: effectiveAgent,
+          model: effectiveModel,
           mode: effectiveAgentMode,
           effort: effectiveEffort,
           fast_service: effectiveFastService,
@@ -393,13 +407,12 @@ export function useSendMessage(params: SendMessageParams): {
             sessionKey: sendSessionKey || null,
           },
         });
+        const failed = pendingRequestRef.current[requestId];
         delete pendingRequestRef.current[requestId];
-      }
-      if (!sent && sendSessionKey) {
-        const failedSessionKey = sendSessionKey;
-        // 发送失败必须把 pending 收敛掉，否则那条会话永远显示「在回复」。
-        // 现在收敛只有一处：clearLocalPendingForSession 清 multiProjectPendingByKey。
-        clearLocalPendingForSession(activeRoot, failedSessionKey);
+        if (failed && sendSessionKey && revertFailedAgent(params, failed)) {
+          clearLocalPendingForSession(activeRoot, sendSessionKey);
+          bumpCacheVersion();
+        }
       }
       if (!sent && !sendSessionKey && tempKey) {
         setMultiProjectSessionPending(activeRoot, tempKey, false);
@@ -412,6 +425,9 @@ export function useSendMessage(params: SendMessageParams): {
     },
     [
       attachedFileContext,
+      getNodeIdForRoot,
+      sessionWrites,
+      setMultiProjectSessionGroups,
       rootSessionKey,
       mergeSessionItems,
       bumpCacheVersion,
