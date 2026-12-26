@@ -25534,6 +25534,13 @@ groups:
       # 有效只读委托与已核实适配器能力动态解析，默认关闭、可撤销/到期/重启恢复。
       - server/app/project_dialog_grant.go
       - server/app/project_dialog_capability.go
+      # G-WTQ：Project Router P2 只读委托控制节点窄入口——给已映射且已有主对话的
+      # 单项目签发/撤销只读委托；动作、期望代次、过期时间与原始绑定缺一拒绝，
+      # 角色/作用域固定，迟到撤销按代次拒绝，重放不复活；不自动建映射或委托。
+      - server/app/project_read_mandate.go
+      # G-WTQ：只读委托窄入口的领域层——固定 router/read，签发复用 GrantWorkMandate
+      # （同代重签被拒），撤销复用 RevokeWorkMandate 且期望代次不符即拒（不误伤新代次）。
+      - server/internal/controlsync/project_read_mandate.go
       # G-WTQ：Project Router 2b 只读答复 API（p2api）——既有 GET /api/tasks/{id}/messages
       # 入口按 message_id 只回一条结果，绑定只认 URL 的 root/project/context 与服务端
       # 权威 ProjectContext，调用方的 owner/session/version 不采信；未给 message_id 时
@@ -25689,6 +25696,13 @@ groups:
       # 真实 workspace build 恢复有效授权、到期、换绑、未授权、撤销与能力来源缺失拒绝。
       - server/app/project_dialog_grant_test.go
       - server/app/project_dialog_capability_test.go
+      # 只读委托窄入口：签发被生产解析接受、重启从盘恢复、重放不复活、迟到撤销
+      # 不误伤新代次、错账户/非主控/换绑拒绝、必填项与无主对话拒绝；常量与
+      # actionclass 同值的钉桩。
+      - server/app/project_read_mandate_test.go
+      # 不同账户工作区隔离及并发签发与旧代次撤销的原子性。
+      - server/app/project_read_mandate_account_test.go
+      - server/internal/controlsync/project_read_mandate_atomic_test.go
       # 任务事件投递走真实 ServeProjectDialog + 假 Agent：重复并发/同号异载、重启、
       # 失败/未知不重调、撤权与回合内换绑、用户原文优先与普通 POST 事件隔离、空回复静默。
       - server/internal/kanban/project_dialog_event_test.go
