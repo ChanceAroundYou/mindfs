@@ -10,7 +10,7 @@
 #   bash scripts/deploy-all.sh --no-restart    # 所有设备仅安装，不重启
 #   bash scripts/deploy-all.sh --no-local-restart # 本机仅安装，远端设备正常重启
 #
-#   --skip pc-wsl,hasee-wsl,fn,pc,hasee   跳过列表中的目标（可重复；windows 代表 pc 和 hasee）
+#   --skip pc-wsl,hasee-wsl,fn,pc,hasee,home   跳过列表中的目标（可重复；windows 代表 pc 和 hasee）
 #   --list-targets                    只打印本次目标，不构建或部署
 # 环境变量:
 #   MINDFS_WIN_NODES   要部署的 Windows 边控端列表（缺省 "pc hasee"）
@@ -29,6 +29,7 @@ LOCAL_RESTART=1
 INCLUDE_WSL=1
 INCLUDE_HASEEWSL=1
 INCLUDE_FN=1
+INCLUDE_HOME=1
 LIST_TARGETS=0
 read -r -a WIN_TARGETS <<< "${MINDFS_WIN_NODES:-pc hasee}"
 WSL_HOST="${MINDFS_PCWSL_HOST:-${MINDFS_WSL_HOST:-pc-wsl}}"
@@ -67,6 +68,7 @@ for skip_group in "${SKIP_LIST[@]}"; do
       pc-wsl) INCLUDE_WSL=0 ;;
       hasee-wsl) INCLUDE_HASEEWSL=0 ;;
       fn) INCLUDE_FN=0 ;;
+      home) INCLUDE_HOME=0 ;;
       pc|hasee|windows)
         kept=()
         for win_node in "${WIN_TARGETS[@]}"; do
@@ -79,7 +81,8 @@ for skip_group in "${SKIP_LIST[@]}"; do
 done
 
 if [[ $LIST_TARGETS == 1 ]]; then
-  targets=("${WIN_TARGETS[@]}" home)
+  targets=("${WIN_TARGETS[@]}")
+  if [[ $INCLUDE_HOME == 1 ]]; then targets+=(home); fi
   if [[ $INCLUDE_FN == 1 ]]; then targets=(fn "${targets[@]}"); fi
   if [[ $INCLUDE_HASEEWSL == 1 ]]; then targets=(hasee-wsl "${targets[@]}"); fi
   if [[ $INCLUDE_WSL == 1 ]]; then targets=(pc-wsl "${targets[@]}"); fi
@@ -160,13 +163,15 @@ ok "已推送 main"
 # ── 4. 本机构建 + 安装 ──
 step "本机构建并安装"
 make build >/tmp/mindfs-build.log 2>&1 || { tail -30 /tmp/mindfs-build.log >&2; die "make build 失败"; }
-make install >>/tmp/mindfs-build.log 2>&1 || { tail -30 /tmp/mindfs-build.log >&2; die "make install 失败"; }
+if [[ $INCLUDE_HOME == 1 ]]; then
+  make install >>/tmp/mindfs-build.log 2>&1 || { tail -30 /tmp/mindfs-build.log >&2; die "make install 失败"; }
+fi
 # 只分发从发布标签派生的构建。归档标签可能带路径分隔符，并曾导致边控静默降级。
 VERSION="$(sed -nE 's/.*-X main\.version=([^ "]+).*/\1/p' /tmp/mindfs-build.log | tail -1)"
 [[ -n "$VERSION" ]] || die "从构建日志里读不出版本号（/tmp/mindfs-build.log）"
 [[ "$VERSION" =~ ^v[0-9]+[.][0-9]+[.][0-9]+(-[0-9]+)?(-[0-9]+-g[0-9a-fA-F]+)?(-dirty)?$ ]] \
   || die "当前构建没有可比较的发布版本，停止分发：$VERSION"
-ok "本机已安装 $VERSION"
+if [[ $INCLUDE_HOME == 1 ]]; then ok "本机已安装 $VERSION"; else ok "已构建 $VERSION（跳过本机安装）"; fi
 
 # `-dirty` 意味着二进制里编进了未提交的代码 —— 四端会带着一份没人能复现的产物跑起来，
 # 而版本号看起来照样正常。不阻断（共享工作区里常有别的会话在飞），但必须喊出来。
@@ -207,6 +212,7 @@ done
 # ── 6. 对账：本机服务的 bundle ──
 # pc-wsl 是纯 worker 节点，按设计不提供前端（GET / 是 403，StaticDir 为空），没有 bundle
 # 可对 —— 前端只装在本机。这里只报本机那份，并核对它就是刚装进去的那一版。
+if [[ $INCLUDE_HOME == 1 ]]; then
 step "对账本机服务"
 bundle_of() { curl -s -m 20 "$1/" | grep -oE 'assets/index-[A-Za-z0-9_-]+\.js' | head -1 || true; }
 
@@ -219,6 +225,8 @@ if [[ -n "$L_BUNDLE" && "$L_BUNDLE" == "$INSTALLED_BUNDLE" ]]; then
   ok "本机服务的就是刚装的那版 bundle"
 else
   echo "    \033[33m! 本机服务的 bundle 与刚装的不一致，刷新页面/稍后重试再确认\033[0m"
+fi
+
 fi
 
 # ── 6b. 角色报告：只读各端 /health，异常只告警 ──
@@ -257,7 +265,7 @@ report_role() {
     warn "$name: /health.role 取不到（不影响发布）"
   fi
 }
-report_role "本机" "" "7331" controller curl
+if [[ $INCLUDE_HOME == 1 ]]; then report_role "本机" "" "7331" controller curl; fi
 if [[ $INCLUDE_WSL == 1 ]]; then report_role "pc-wsl" "$WSL_HOST" "7331" worker curl; fi
 if [[ $INCLUDE_HASEEWSL == 1 ]]; then report_role "hasee-wsl" "${MINDFS_HASEEWSL_HOST:-hasee-wsl}" "${MINDFS_HASEEWSL_PORT:-7341}" worker curl; fi
 if [[ $INCLUDE_FN == 1 ]]; then report_role "fn" "$FN_HOST" "7331" worker curl; fi
@@ -270,8 +278,10 @@ for win_node in "${WIN_TARGETS[@]}"; do
   report_role "$win_node" "$win_host" "7331 7332" edge curl.exe
 done
 
-step "本机服务接管检查"
-bash "$ROOT/scripts/controller-service.sh" deploy "$LOCAL_RESTART" || die "本机服务核验失败"
+if [[ $INCLUDE_HOME == 1 ]]; then
+  step "本机服务接管检查"
+  bash "$ROOT/scripts/controller-service.sh" deploy "$LOCAL_RESTART" || die "本机服务核验失败"
+fi
 if [[ $DO_RESTART == 0 ]]; then
   ok "Linux 安装完成 $VERSION（未重启，未更新 Windows）"
 else
