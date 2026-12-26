@@ -18,18 +18,23 @@ import (
 
 func lcApprovalRequest(t *testing.T, f *pendingAskAnswerFixture) kanban.TaskApprovalRequest {
 	t.Helper()
+	return lcApprovalRequestForScope(t, f, "start_workflow")
+}
+
+func lcApprovalRequestForScope(t *testing.T, f *pendingAskAnswerFixture, scope string) kanban.TaskApprovalRequest {
+	t.Helper()
 	store, err := f.svc.TaskStoreForRoot(f.root.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	seq := 0
-	req := kanban.ProjectActionRequest{ActionID: "pact-1", RequestID: kanban.ProjectActionIntentRequestID("pact-1"), Scope: "start_workflow", ActorID: "acct-1", TaskID: f.taskID, ActionSeq: &seq, GraphDigest: "graph-1", CutoverGeneration: 2}
+	req := kanban.ProjectActionRequest{ActionID: "pact-1", RequestID: kanban.ProjectActionIntentRequestID("pact-1"), Scope: scope, ActorID: "acct-1", TaskID: f.taskID, ActionSeq: &seq, GraphDigest: "graph-1", CutoverGeneration: 2}
 	ref := projectref.ProjectRef{ProjectID: "project", NodeID: "home", RootID: f.root.ID, RootInstance: "instance", Revision: 1}
 	saved, err := kanban.NewProjectOwnership(store, "home", nil).RequestProjectActionAuthorization(context.Background(), ref, req)
 	if !errors.Is(err, kanban.ErrProjectPrimaryUnavailable) {
 		t.Fatalf("offline intent: %v", err)
 	}
-	return kanban.TaskApprovalRequest{UserID: req.ActorID, OriginNode: ref.NodeID, OriginRootID: ref.RootID, OriginTaskID: req.TaskID, TargetNode: ref.NodeID, TargetRootID: ref.RootID, ActionKind: "project.start_workflow", Summary: "启动工作流", DecisionID: req.RequestID,
+	return kanban.TaskApprovalRequest{UserID: req.ActorID, OriginNode: ref.NodeID, OriginRootID: ref.RootID, OriginTaskID: req.TaskID, TargetNode: ref.NodeID, TargetRootID: ref.RootID, ActionKind: "project." + scope, Summary: "启动工作流", DecisionID: req.RequestID,
 		Payload:      map[string]any{"request_id": req.RequestID, "action_id": req.ActionID},
 		Precondition: map[string]any{"intent_hash": saved.PayloadHash, "graph_digest": req.GraphDigest, "cutover_generation": "2", "snapshot_hash": fmt.Sprintf("%x", sha256.Sum256([]byte(`{"version":1}`)))}}
 }
@@ -38,11 +43,15 @@ type lcApprovalCounter struct {
 	calls   int
 	claimed kanban.PendingAsk
 	err     error
+	result  *kanban.ProjectActionSubmitResult
 }
 
 func (c *lcApprovalCounter) ResumeApprovedProjectAction(_ context.Context, a kanban.PendingAsk) (kanban.ProjectActionSubmitResult, error) {
 	c.calls++
 	c.claimed = a
+	if c.result != nil {
+		return *c.result, c.err
+	}
 	return kanban.ProjectActionSubmitResult{ActionID: "pact-1", State: kanban.ProjectActionSubmitStarted, Recorded: true, Started: true, RunID: "run-1"}, c.err
 }
 
@@ -195,5 +204,112 @@ func lcSetApprovalPort(t *testing.T, f *pendingAskAnswerFixture, counter *lcAppr
 			return nil
 		}
 		return counter
+	}
+}
+
+func TestProjectCloseoutApprovalHTTP(t *testing.T) {
+	for _, scope := range []string{"record_acceptance", "complete_task", "archive_task", "request_repair"} {
+		t.Run(scope, func(t *testing.T) {
+			f := newPendingAskAnswerFixture(t)
+			result := kanban.ProjectActionSubmitResult{ActionID: "pact-1", RunID: "run-1", State: kanban.ProjectActionSubmitProcessed, Processed: true}
+			counter := &lcApprovalCounter{result: &result}
+			lcSetApprovalPort(t, f, counter, scope)
+			in := lcApprovalRequestForScope(t, f, scope)
+			ask, err := f.lifecycle.CreateTaskApprovalWithID(context.Background(), in, "project", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var code int
+			var body any
+			if scope == "request_repair" {
+				request := httptest.NewRequest("POST", "/api/pending-asks/"+ask.ID+"/answer", strings.NewReader(`{"root_id":"root-1","action":"approve"}`))
+				request.Header.Set("Sec-Fetch-Site", "same-origin")
+				response := httptest.NewRecorder()
+				f.handler.ServeHTTP(response, request)
+				code, body = response.Code, response.Body.String()
+			} else {
+				code, body = postPendingAskAnswer(t, f.handler, ask.TaskID, ask.ID, `{"root_id":"root-1","action":"approve"}`, nil)
+			}
+			if code != 200 || counter.calls != 1 {
+				t.Fatalf("HTTP %d body=%v calls=%d", code, body, counter.calls)
+			}
+			final, err := f.store.GetPendingAsk(context.Background(), ask.ID)
+			if err != nil || final.Status != kanban.PendingAskStatusExecuted {
+				t.Fatalf("final=%+v err=%v", final, err)
+			}
+			receipt := final.ExecutionResult
+			if receipt["action_id"] != "pact-1" || receipt["run_id"] != "run-1" || receipt["state"] != "processed" || receipt["processed"] != true || receipt["started"] != false {
+				t.Fatalf("receipt=%v", receipt)
+			}
+		})
+	}
+}
+
+func TestProjectApprovalScopeAndResultIsolation(t *testing.T) {
+	for _, scope := range []string{"start_workflow", "record_acceptance", "complete_task", "archive_task", "request_repair"} {
+		t.Run(scope, func(t *testing.T) {
+			f := newPendingAskAnswerFixture(t)
+			in := lcApprovalRequestForScope(t, f, scope)
+			ask, err := f.lifecycle.CreateTaskApprovalWithID(context.Background(), in, "project", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			store, err := f.svc.TaskStoreForRoot(f.root.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			intent, found, err := kanban.NewProjectOwnership(store, "home", nil).ProjectActionIntent(context.Background(), in.DecisionID)
+			if err != nil || !found {
+				t.Fatalf("intent found=%v err=%v", found, err)
+			}
+			if !matchesProjectIntent(ask, intent, "home") {
+				t.Fatal("matching intent rejected")
+			}
+			for _, other := range []string{"start_workflow", "record_acceptance", "complete_task", "archive_task", "request_repair"} {
+				if other == scope {
+					continue
+				}
+				wrong := intent
+				wrong.Scope = other
+				if matchesProjectIntent(ask, wrong, "home") {
+					t.Fatalf("accepted scope %s", other)
+				}
+			}
+		})
+	}
+	if isProjectApproval("project.unknown") || isProjectApproval("project.start_workflow.extra") {
+		t.Fatal("unknown project action accepted")
+	}
+}
+
+func TestProjectCloseoutApprovalRejectsWrongResult(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		result kanban.ProjectActionSubmitResult
+	}{
+		{"started", kanban.ProjectActionSubmitResult{ActionID: "pact-1", RunID: "run-1", State: kanban.ProjectActionSubmitProcessed, Processed: true, Started: true}},
+		{"not processed", kanban.ProjectActionSubmitResult{ActionID: "pact-1", RunID: "run-1", State: kanban.ProjectActionSubmitProcessed}},
+		{"wrong state", kanban.ProjectActionSubmitResult{ActionID: "pact-1", RunID: "run-1", State: kanban.ProjectActionSubmitStarted, Processed: true}},
+		{"wrong action", kanban.ProjectActionSubmitResult{ActionID: "other", RunID: "run-1", State: kanban.ProjectActionSubmitProcessed, Processed: true}},
+		{"no run", kanban.ProjectActionSubmitResult{ActionID: "pact-1", State: kanban.ProjectActionSubmitProcessed, Processed: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newPendingAskAnswerFixture(t)
+			counter := &lcApprovalCounter{result: &tc.result}
+			lcSetApprovalPort(t, f, counter, tc.name)
+			in := lcApprovalRequestForScope(t, f, "complete_task")
+			ask, err := f.lifecycle.CreateTaskApprovalWithID(context.Background(), in, "project", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			code, body := postPendingAskAnswer(t, f.handler, ask.TaskID, ask.ID, `{"root_id":"root-1","action":"approve"}`, nil)
+			if code != 200 || counter.calls != 1 {
+				t.Fatalf("HTTP %d body=%v calls=%d", code, body, counter.calls)
+			}
+			final, err := f.store.GetPendingAsk(context.Background(), ask.ID)
+			if err != nil || final.Status != kanban.PendingAskStatusExecutionUnknown {
+				t.Fatalf("final=%+v err=%v", final, err)
+			}
+		})
 	}
 }

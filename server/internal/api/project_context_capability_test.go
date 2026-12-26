@@ -350,8 +350,11 @@ func TestLCProjectCodexReadDialog(t *testing.T) {
 }
 
 func TestProjectCloseoutToolWhitelist(t *testing.T) {
-	for _, name := range []string{"project_record_acceptance", "project_complete_task", "project_archive_task"} {
+	for _, name := range []string{"project_record_acceptance", "project_complete_task", "project_archive_task", "project_request_repair"} {
 		handler := func(context.Context, json.RawMessage) (string, error) { return "", nil }
+		if !projectWriteTool(name) {
+			t.Fatalf("%s not recognized as write", name)
+		}
 		specs := []kanban.RouterToolSpec{{Name: name, Class: kanban.RouterToolWrite, Handler: handler}}
 		if err := checkProjectTools(specs, routerAgentToolSpecs(specs)); err != nil {
 			t.Fatalf("%s: %v", name, err)

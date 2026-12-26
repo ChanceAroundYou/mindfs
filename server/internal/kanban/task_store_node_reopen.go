@@ -67,6 +67,11 @@ func (s *TaskStore) requeueNode(ctx context.Context, source *Runflow, old, next 
 
 		return RunflowNode{}, false, ErrRunflowNodeNotActionable
 	}
+	if ctx.Value(projectRepairGuardKey{}) != nil {
+		if err := guardProjectRepairTx(ctx, tx, source, old, now); err != nil {
+			return RunflowNode{}, false, err
+		}
+	}
 	current, err := scanRunflow(tx.QueryRowContext(ctx, `SELECT `+runflowColumns+` FROM runflows WHERE id=?`, old.RunID))
 	if err != nil {
 		return RunflowNode{}, false, err

@@ -120,6 +120,13 @@ func evaluateOpenAskGuard(ctx context.Context, store *TaskStore, task Task) *Com
 	// complete_task」的既有流程会被新守卫拦死。
 	blocking := asks[:0:0]
 	for _, ask := range asks {
+		// Only this actively claimed completion can ignore its own approval card.
+		// Any other pending decision (including a second completion) still blocks.
+		if own, ok := ctx.Value(projectCompletionClaimKey{}).(projectCompletionClaim); ok &&
+			ask.ActionKind == "project.complete_task" && ask.Status == PendingAskStatusExecuting &&
+			ask.ID == own.id && own.token != "" && ask.ExecutionClaimToken == own.token {
+			continue
+		}
 		if ask.ActionKind == PendingAskActionWorkflowPublish || ask.Source == PendingAskSourceWorkflowGate {
 			continue
 		}

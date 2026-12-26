@@ -345,8 +345,8 @@ func prepareTurnAction(in *ProjectContextRunInput, turn *ProjectContextTurn, age
 	}
 	// The pilot proposes a start through its own approval channel. Read access
 	// alone never adds an action tool.
+	turn.dialogPilot = in.ProjectAction.Pilot
 	if in.dialog != nil && (agent == "codex" || (agent == "claude" && len(in.Tools) > 0)) {
-		turn.dialogPilot = in.ProjectAction.Pilot
 		if !turn.HasPilotApprovalChannel() {
 			turn.dialogPilot = nil
 			return nil

@@ -29,6 +29,9 @@ func (s *Service) ResumeApprovedProjectAction(ctx context.Context, ask PendingAs
 		return zero, err
 	}
 	r := projectActionResume{svc: s, store: store, ask: ask}
+	if isProjectCloseoutAction(ask.ActionKind) {
+		return r.resumeCloseout(ctx)
+	}
 	if err := r.load(ctx); err != nil {
 		return zero, err
 	}
@@ -118,7 +121,7 @@ func (r *projectActionResume) readApproval(ctx context.Context) (PendingAsk, err
 	if user := r.svc.ApprovalUser(); user != "" && user != a.UserID {
 		return PendingAsk{}, ErrPendingAskUnauthorized
 	}
-	if a.ActionKind != PendingAskActionProjectStartWorkflow ||
+	if (a.ActionKind != PendingAskActionProjectStartWorkflow && !isProjectCloseoutAction(a.ActionKind)) ||
 		a.ActionKind != r.ask.ActionKind ||
 		a.TaskID != r.ask.TaskID ||
 		a.DecisionID != r.ask.DecisionID ||

@@ -43,6 +43,13 @@ func loadProjectActionSnapshot(ctx context.Context, store *TaskStore, id string)
 }
 
 func (snap projectActionSnapshot) approval(i ProjectActionIntent) TaskApprovalRequest {
+	if isCloseoutScope(i.Scope) {
+		return snap.closeoutApproval(i)
+	}
+	return snap.baseApproval(i)
+}
+
+func (snap projectActionSnapshot) baseApproval(i ProjectActionIntent) TaskApprovalRequest {
 	return TaskApprovalRequest{
 		UserID: i.ActorID, OriginNode: i.NodeID, OriginRootID: i.RootID, OriginTaskID: i.TaskID,
 		CallerRole: "router", TargetRootID: i.RootID, TargetNode: i.NodeID,

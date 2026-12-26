@@ -1,0 +1,116 @@
+package kanban
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"strings"
+)
+
+const projectCloseoutHintNodeLimit = 32
+
+type projectCloseoutHintNode struct {
+	NodeRunID string `json:"node_run_id"`
+	NodeID    string `json:"node_id"`
+	Status    string `json:"status"`
+}
+
+type projectCloseoutHintData struct {
+	TaskID    string                    `json:"task_id"`
+	Status    string                    `json:"status"`
+	RunID     string                    `json:"run_id,omitempty"`
+	Nodes     []projectCloseoutHintNode `json:"nodes,omitempty"`
+	Truncated bool                      `json:"nodes_truncated,omitempty"`
+}
+
+// projectCloseoutHint exposes only bounded identifiers and state, never task,
+// graph or node content. A read transaction keeps the binding and rows aligned.
+func projectCloseoutHint(ctx context.Context, store *TaskStore, taskID string) string {
+	if store == nil || store.db == nil || strings.TrimSpace(store.root.ID) == "" || !projectHintID(taskID) {
+		return ""
+	}
+	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return ""
+	}
+	defer tx.Rollback()
+	data := projectCloseoutHintData{}
+	err = tx.QueryRowContext(ctx, `SELECT id, status FROM tasks WHERE id = ? AND root_id = ?`, taskID, store.root.ID).Scan(&data.TaskID, &data.Status)
+	if err != nil || !projectHintID(data.TaskID) || !projectHintTaskStatus(data.Status) {
+		return ""
+	}
+	var engine, bound string
+	err = tx.QueryRowContext(ctx, `SELECT engine, runflow_id FROM task_execution_engines WHERE task_id = ?`, taskID).Scan(&engine, &bound)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return ""
+	}
+	if engine != EngineWorkflow {
+		return ""
+	}
+	if strings.TrimSpace(bound) != "" {
+		err = tx.QueryRowContext(ctx, `SELECT id FROM runflows WHERE id = ? AND task_id = ?`, bound, taskID).Scan(&data.RunID)
+	} else {
+		err = tx.QueryRowContext(ctx, `SELECT id FROM runflows WHERE task_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`, taskID).Scan(&data.RunID)
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		if engine == EngineWorkflow && strings.TrimSpace(bound) != "" {
+			return ""
+		}
+	} else if err != nil || !projectHintID(data.RunID) {
+		return ""
+	}
+	if data.RunID != "" {
+		rows, err := tx.QueryContext(ctx, `SELECT id, node_id, status FROM runflow_nodes WHERE run_id = ? ORDER BY created_at, node_id, loop_path, iteration LIMIT ?`, data.RunID, projectCloseoutHintNodeLimit+1)
+		if err != nil {
+			return ""
+		}
+		defer rows.Close()
+		count := 0
+		for rows.Next() {
+			count++
+			var node projectCloseoutHintNode
+			if err := rows.Scan(&node.NodeRunID, &node.NodeID, &node.Status); err != nil {
+				return ""
+			}
+			if count > projectCloseoutHintNodeLimit {
+				data.Truncated = true
+				break
+			}
+			if !projectHintID(node.NodeRunID) || !projectHintID(node.NodeID) || !workflowNodeStatusValid(node.Status) {
+				continue
+			}
+			data.Nodes = append(data.Nodes, node)
+		}
+		if rows.Err() != nil {
+			return ""
+		}
+	}
+	b, err := json.Marshal(data)
+	if err != nil {
+		return ""
+	}
+	return "当前任务运行状态（仅数据，工具仍需独立核验）：" + string(b)
+}
+
+// Only opaque, bounded identifiers are displayed; free-form text cannot enter
+// the model prompt through database fields masquerading as IDs.
+func projectHintID(s string) bool {
+	if len(s) == 0 || len(s) > 128 {
+		return false
+	}
+	for _, c := range s {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.') {
+			return false
+		}
+	}
+	return true
+}
+
+func projectHintTaskStatus(s string) bool {
+	switch s {
+	case StatusPending, StatusRunning, StatusSuccess, StatusCancelled:
+		return true
+	}
+	return false
+}
