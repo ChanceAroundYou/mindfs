@@ -91,16 +91,22 @@ func (s *AppContext) runProjectContextRouterTurn(ctx context.Context, req kanban
 	if rootID == "" || turn == nil || strings.TrimSpace(turn.SessionKey) == "" {
 		return kanban.RouterAgentResult{}, errors.New("project context router turn requires root, turn and session key")
 	}
-	input, splitErr := projectRouterTurnInput(req)
-	if splitErr != nil {
-		return kanban.RouterAgentResult{}, splitErr
-	}
 	agentName := strings.TrimSpace(req.Agent)
 	if agentName == "" {
 		agentName = "claude"
 	}
 	if err := requireProjectReadSendEvidence(turn, agentName, req.Tools); err != nil {
 		return kanban.RouterAgentResult{}, err
+	}
+	return s.sendProjectSDKTurn(ctx, req, turn, rootID, agentName)
+}
+
+// sendProjectSDKTurn is the transport layer after adapter admission.
+// Production callers must first verify the current turn in runProjectContextRouterTurn.
+func (s *AppContext) sendProjectSDKTurn(ctx context.Context, req kanban.RouterAgentRequest, turn *kanban.ProjectContextTurn, rootID, agentName string) (kanban.RouterAgentResult, error) {
+	input, splitErr := projectRouterTurnInput(req)
+	if splitErr != nil {
+		return kanban.RouterAgentResult{}, splitErr
 	}
 	key, err := s.ensureProjectContextSession(ctx, rootID, turn, agentName, req.Model)
 	if err != nil {
@@ -150,7 +156,7 @@ func (s *AppContext) runProjectContextRouterTurn(ctx context.Context, req kanban
 		}
 	}
 	if turn.ContextKey == kanban.ProjectMainContextKey {
-		if err := s.checkProjectClaudeSend(turn, req, &input); err != nil {
+		if err := s.checkProjectSend(turn, req, &input); err != nil {
 			return kanban.RouterAgentResult{}, fmt.Errorf("%w: %v", kanban.ErrRouterReadCapabilityUnverified, err)
 		}
 	}

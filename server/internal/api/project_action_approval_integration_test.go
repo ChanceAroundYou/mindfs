@@ -28,6 +28,11 @@ func (projectApprovalModelFunc) CloseRouterSession(context.Context, string, stri
 // The original card comes from the real Router tool. The approval route then
 // calls the real Kanban service, which launches the frozen graph without a model turn.
 func TestProjectApprovalHTTPStartsOriginalRunOnce(t *testing.T) {
+	for _, adapter := range []string{"claude", "codex"} {
+		t.Run(adapter, func(t *testing.T) { testProjectApprovalHTTP(t, adapter) })
+	}
+}
+func testProjectApprovalHTTP(t *testing.T, adapter string) {
 	f := newPendingAskAnswerFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -38,7 +43,7 @@ func TestProjectApprovalHTTPStartsOriginalRunOnce(t *testing.T) {
 	t.Cleanup(func() { _ = store.Close() })
 	f.svc.SetApprovalCreator(f.lifecycle)
 	f.svc.SetApprovalUserProvider(func() string { return "acct-1" })
-	f.svc.SetRouterConfig(kanban.RouterConfig{Mode: kanban.RouterModeShadow, Agent: "claude"})
+	f.svc.SetRouterConfig(kanban.RouterConfig{Mode: kanban.RouterModeShadow, Agent: adapter})
 	var turns atomic.Int32
 	f.svc.SetRouterAgent(projectApprovalModelFunc(func(ctx context.Context, req kanban.RouterAgentRequest) (kanban.RouterAgentResult, error) {
 		turns.Add(1)

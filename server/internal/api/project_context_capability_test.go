@@ -102,7 +102,7 @@ func TestLCProjectClaudeCapability(t *testing.T) {
 		return usecase.SendMessageInput{RootID: root.ID, Agent: req.Agent, TurnScopedTools: true, ConfigDir: cfg, RuntimeRootPath: work, Tools: routerAgentToolSpecs(req.Tools), ToolPolicy: routerAgentToolPolicy(req.ToolPolicy)}
 	}
 	in := input()
-	if err := app.checkProjectClaudeSend(turn, req, &in); err != nil {
+	if err := app.checkProjectSend(turn, req, &in); err != nil {
 		t.Fatal(err)
 	}
 	want := capabilityWire{Cwd: work, Config: cfg, Builtin: true, Strict: true, Bash: "deny", File: "allow", Other: "deny", External: "deny"}
@@ -123,7 +123,7 @@ func TestLCProjectClaudeCapability(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			v := input()
 			tc.change(&v)
-			err := app.checkProjectClaudeSend(turn, req, &v)
+			err := app.checkProjectSend(turn, req, &v)
 			if err == nil || !strings.Contains(err.Error(), tc.reason) {
 				t.Fatalf("unexpected gate: %v", err)
 			}
@@ -135,12 +135,12 @@ func TestLCProjectClaudeCapability(t *testing.T) {
 	}
 	v := input()
 	v.ToolPolicy.AllowedTools = append(v.ToolPolicy.AllowedTools, "Bash")
-	if err := app.checkProjectClaudeSend(turn, req, &v); err == nil {
+	if err := app.checkProjectSend(turn, req, &v); err == nil {
 		t.Fatal("policy drift accepted")
 	}
 	req.Tools[0].Name = "router_read_resource"
 	v = input()
-	if err := app.checkProjectClaudeSend(turn, req, &v); err == nil || !strings.Contains(err.Error(), "whitelist") {
+	if err := app.checkProjectSend(turn, req, &v); err == nil || !strings.Contains(err.Error(), "whitelist") {
 		t.Fatalf("unlisted tool: %v", err)
 	}
 }
@@ -237,7 +237,7 @@ func TestLCProjectCodexCapability(t *testing.T) {
 		return usecase.SendMessageInput{RootID: root.ID, Agent: "codex", TurnScopedTools: true, ConfigDir: cfg, RuntimeRootPath: work, Tools: routerAgentToolSpecs(send.Tools), ToolPolicy: routerAgentToolPolicy(send.ToolPolicy)}
 	}
 	in := input()
-	if err := app.checkProjectClaudeSend(turn, send, &in); err != nil {
+	if err := app.checkProjectSend(turn, send, &in); err != nil {
 		t.Fatal(err)
 	}
 	if err := requireProjectReadSendEvidence(turn, "codex", send.Tools); err != nil {
@@ -245,13 +245,13 @@ func TestLCProjectCodexCapability(t *testing.T) {
 	}
 	app.Kanban.SetRouterConfig(kanban.RouterConfig{Agent: "claude"})
 	in = input()
-	if err := app.checkProjectClaudeSend(turn, send, &in); err == nil {
+	if err := app.checkProjectSend(turn, send, &in); err == nil {
 		t.Fatal("changed workspace adapter accepted")
 	}
 	app.Kanban.SetRouterConfig(kanban.RouterConfig{Agent: "codex"})
 	send.Tools = append(send.Tools, kanban.RouterToolSpec{Name: "router_start_runflow", Class: kanban.RouterToolWrite, Handler: spec.Handler})
 	in = input()
-	if err := app.checkProjectClaudeSend(turn, send, &in); err == nil {
+	if err := app.checkProjectSend(turn, send, &in); err == nil {
 		t.Fatal("mixed write tools accepted")
 	}
 	pool.UpdateConfig(agent.Config{Agents: []agent.Definition{{Name: "codex", Protocol: agent.ProtocolClaudeSDK, Command: cli}}})

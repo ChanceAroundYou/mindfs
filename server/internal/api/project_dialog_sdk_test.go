@@ -40,6 +40,19 @@ func TestLCProjectSDKLateHandle(t *testing.T) {
 	}
 }
 
+// The offline SDK fixture exercises transport with a known fake CLI.
+// TestLCProjectClaudeReadSendNeedsRuntimeEvidence separately verifies that
+// production admission rejects this grant before creating a session.
+type sdkFixtureAgent struct{ *AppContext }
+
+func (a sdkFixtureAgent) RunRouterTurn(ctx context.Context, req kanban.RouterAgentRequest) (kanban.RouterAgentResult, error) {
+	turn, ok := kanban.ProjectContextTurnFromContext(ctx)
+	if !ok || req.Agent != "claude" {
+		return kanban.RouterAgentResult{}, os.ErrInvalid
+	}
+	return a.sendProjectSDKTurn(ctx, req, turn, req.RootID, req.Agent)
+}
+
 // Only the CLI is simulated. Exercise the SDK stream, MCP, pool, session store and project service.
 func TestLCProjectSDKDialog(t *testing.T) {
 	dir := t.TempDir()
@@ -55,13 +68,13 @@ func TestLCProjectSDKDialog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pool := agent.NewPool(agent.Config{Agents: []agent.Definition{{Name: "claude-test", Protocol: agent.ProtocolClaudeSDK, Command: cli}}})
+	pool := agent.NewPool(agent.Config{Agents: []agent.Definition{{Name: "claude", Protocol: agent.ProtocolClaudeSDK, Command: cli}}})
 	app := &AppContext{Dirs: dirs, Agents: pool, AccountDir: dir}
 	defer app.ReleaseRootResources(root.ID)
 	defer pool.CloseAll()
 	svc := kanban.NewService(singleRootProviderT{root: root})
-	svc.SetRouterAgent(app)
-	svc.SetRouterConfig(kanban.RouterConfig{Agent: "claude-test", Mode: kanban.RouterModeRoute})
+	svc.SetRouterAgent(sdkFixtureAgent{app})
+	svc.SetRouterConfig(kanban.RouterConfig{Agent: "claude", Mode: kanban.RouterModeRoute})
 	defer svc.RouterServiceForRoot(root.ID).Close()
 	ref := projectref.ProjectRef{ProjectID: "proj_sdk", RootID: root.ID, NodeID: "local", RootInstance: "instance", Revision: 1}
 	post := func(body, origin string) kanban.ProjectDialogMessage {
@@ -74,7 +87,7 @@ func TestLCProjectSDKDialog(t *testing.T) {
 	grant := &kanban.ProjectDialogReadGrant{
 		ActorID: "owner", ProjectID: ref.ProjectID, RootInstance: ref.RootInstance, RootPath: root.RootPath,
 		Capability: kanban.RouterReadCapability{
-			Adapter: "claude-test", Verified: true, VerifiedAt: time.Now(),
+			Adapter: "claude", Verified: true, VerifiedAt: time.Now(),
 			ToolPolicyEnforced: true, WorkingDirectoryIsolated: true,
 			BuiltinToolsDisabled: true, ExternalToolsDisabled: true,
 		},

@@ -175,7 +175,7 @@ func checkProjectPolicy(p *types.ToolPolicy) error {
 	return nil
 }
 
-func (s *AppContext) checkProjectClaudeSend(turn *kanban.ProjectContextTurn, req kanban.RouterAgentRequest, in *usecase.SendMessageInput) error {
+func (s *AppContext) checkProjectSend(turn *kanban.ProjectContextTurn, req kanban.RouterAgentRequest, in *usecase.SendMessageInput) error {
 	if req.Agent != in.Agent || !in.TurnScopedTools || turn.RootID != in.RootID {
 		return errors.New("project adapter, root or turn binding changed")
 	}
@@ -192,7 +192,7 @@ func (s *AppContext) checkProjectClaudeSend(turn *kanban.ProjectContextTurn, req
 			return err
 		}
 		for _, tool := range req.Tools {
-			if tool.Class != kanban.RouterToolRead {
+			if tool.Class != kanban.RouterToolRead && !(tool.Name == "router_start_runflow" && tool.Class == kanban.RouterToolWrite && turn.HasPilotApprovalChannel()) {
 				return errors.New("codex project read turn cannot include write tools")
 			}
 		}

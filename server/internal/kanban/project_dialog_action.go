@@ -21,8 +21,7 @@ var (
 
 // ProjectDialogActionPilot 是服务端显式登记的单任务试点。它绑定一个已切到
 // 项目方、当前代次唯一绑定的任务，并带明确操作者；过期、撤销、切换方变化、
-// 冻结、代次变化或绑定失配都会拒绝。当前批次只提供隔离测试入口，生产登记与
-// start_workflow 授权来源尚未接线。
+// 冻结、代次变化或绑定失配都会拒绝。登记只开放提议入口，实际启动仍须核对动作授权。
 type ProjectDialogActionPilot struct {
 	ActorID           string
 	RootID            string
@@ -260,4 +259,31 @@ func requireProjectDialogActionAuthorization(ctx context.Context, turn *ProjectC
 	log.Printf("[router] project_dialog.action.denied project=%s action=%s scope=%s reason=%v",
 		turn.ProjectID, actionID, projectActionScopeStartWorkflow, denied)
 	return denied
+}
+
+// HasPilotApprovalChannel binds the issuer to this turn. The tool handler
+// revalidates task, cutover generation and authorization on each invocation.
+func (t *ProjectContextTurn) HasPilotApprovalChannel() bool {
+	if t == nil || t.dialogPilot == nil || t.holder == nil || t.holder.service == nil {
+		return false
+	}
+	s := t.holder.service
+	return s.projectDialogActionPilot() == t.dialogPilot && s.ApprovalCreator() != nil &&
+		s.ApprovalUser() != "" && s.ApprovalUser() == t.dialogPilot.ActorID
+}
+
+func prepareTurnAction(in *ProjectContextRunInput, turn *ProjectContextTurn, agent string) error {
+	if in.ProjectAction == nil {
+		return nil
+	}
+	// The pilot proposes a start through its own approval channel. Read access
+	// alone never adds an action tool.
+	if in.dialog != nil && agent == "codex" {
+		turn.dialogPilot = in.ProjectAction.Pilot
+		if !turn.HasPilotApprovalChannel() {
+			turn.dialogPilot = nil
+			return nil
+		}
+	}
+	return attachProjectActionTool(in, turn)
 }
