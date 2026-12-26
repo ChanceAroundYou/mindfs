@@ -25597,6 +25597,9 @@ groups:
       # G-WTQ：冻结后在途唤醒收尾——只读核对原请求、原任务与代次证据后结清原认领，
       # 收到/消费不算处理，缺证仍阻塞，冻结中绝不重投。
       - server/internal/kanban/project_wake_drain.go
+      # G-WTQ：Project Router 事件消费按 ProjectCutover 归属复核，接管后心跳/结算在
+      # 项目主对话证据下阻止旧模型重复调用，冻结/未知绑定退避且不阻塞其他任务。
+      - server/internal/kanban/router_coordinate_cutover.go
       # G-WTQ：Project Router 4b 停滞检测——长工具活探针（独立窄只读端口，不改
       # ReadCompletedToolCalls 契约；真实 StreamHub 当前执行命令，失败关闭）。
       - server/internal/api/task_wake_probe.go
@@ -25829,6 +25832,11 @@ groups:
       # G-WTQ：TestLCProjectWakeDrain 覆盖收到后冻结、原请求处理后解除未决与回退，
       # 消费/缺证/旧代次/任务更新/归档仍阻塞且无新投递；同批局部回执与无绑定合并。
       - server/internal/kanban/project_wake_drain_test.go
+      # G-WTQ：TestLCProjectCoordinateCutover 与 TestCoordinateEventTurnCutoverBackoff、
+      # TestRecoveryCoordinateCutoverHeldEventSurvivesRestart 覆盖旧模型次数、退避不饥饿、
+      # 入队后冻结、重启恢复及用户/Worker/停止/回退保留。
+      - server/internal/kanban/router_coordinate_cutover_test.go
+      - server/internal/kanban/router_coordinate_cutover_starvation_test.go
       # G-WTQ：长工具活探针回归——真实适配器 + 真实 StreamHub + 临时会话管理器 + 假时钟，
       # 证明开始/完成/旧回合/连续读取/重启失联行为，不在假 reader 里注入 running。
       - server/internal/api/task_wake_probe_test.go

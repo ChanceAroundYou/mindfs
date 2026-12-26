@@ -142,7 +142,7 @@ func (rs *RouterService) ConsumeRouterEvents(ctx context.Context, now time.Time)
 		now = time.Now().UTC()
 	}
 	_ = now // 保留注入点：消费本身不按时间过滤，窗口只属于扫描。
-	events, err := rs.store.ListPendingEvents(ctx, routerCoordinateConsumeLimit)
+	events, err := rs.store.listPendingCoordinateEvents(ctx, routerCoordinateConsumeLimit)
 	if err != nil {
 		return result, err
 	}

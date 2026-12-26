@@ -51,6 +51,9 @@ func (rs *RouterService) runCoordinateEventTurn(taskID string, trigger RouterTri
 	if !rs.beginCoordinateEventTurn(ctx, decision, &event) {
 		return
 	}
+	if !rs.applyCoordinateCutoverGate(ctx, rootID, event) {
+		return
+	}
 	brief, err := rs.turnBrief(ctx, taskID, trigger, config)
 	if err != nil {
 		rs.failCoordinateEventTurn(ctx, decision, RouterDecisionFailed, event.ID, err.Error())
