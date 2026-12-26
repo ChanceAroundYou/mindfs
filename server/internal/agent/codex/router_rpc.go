@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	"mindfs/server/internal/agent/types"
 )
@@ -34,6 +35,7 @@ type routerRPC struct {
 	thread, turn string
 	calls        map[string]routerAnswer
 	usage        *types.TokenUsage
+	imageBytes   int
 }
 
 func (r *routerRPC) request(id int, method string, params any) error {
@@ -105,7 +107,21 @@ func (r *routerRPC) reply(ctx context.Context, f routerFrame) error {
 			if err != nil {
 				text = err.Error()
 			}
-			a = routerAnswer{call: c, result: map[string]any{"success": err == nil, "contentItems": []any{map[string]string{"type": "inputText", "text": text}}}}
+			item := map[string]string{"type": "inputText", "text": text}
+			if c.Tool == "router_view_image" && err == nil {
+				if !strings.HasPrefix(text, "data:image/jpeg;base64,") || len(text) > (4<<20)+32 {
+					return errors.New("invalid project image result")
+				}
+				// Leave space for text, tools and earlier responses under the provider request limit.
+				if r.imageBytes+len(text) > 10<<20 {
+					err = errors.New("IMAGE_TURN_LIMIT")
+					item["text"] = err.Error()
+				} else {
+					r.imageBytes += len(text)
+					item = map[string]string{"type": "inputImage", "imageUrl": text}
+				}
+			}
+			a = routerAnswer{call: c, result: map[string]any{"success": err == nil, "contentItems": []any{item}}}
 			r.calls[c.CallID] = a
 			break
 		}

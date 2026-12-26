@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -142,6 +144,12 @@ func TestLCProjectClaudeCapability(t *testing.T) {
 	if err := app.checkProjectSend(turn, req, &v); err == nil {
 		t.Fatal("policy drift accepted")
 	}
+	req.Tools[0].Name = "router_view_image"
+	v = input()
+	if err := app.checkProjectSend(turn, req, &v); err == nil || !strings.Contains(err.Error(), "image results") {
+		t.Fatalf("Claude accepted image callback: %v", err)
+	}
+	req.Tools[0].Action = "read_resource"
 	req.Tools[0].Name = "router_read_resource"
 	v = input()
 	if err := app.checkProjectSend(turn, req, &v); err == nil || !strings.Contains(err.Error(), "whitelist") {
@@ -288,7 +296,11 @@ func seedObservedTask(t *testing.T, svc *kanban.Service, root string) {
 	}
 }
 
+func TestProjectCodexImage(t *testing.T) { checkCodexDialogMode(t, true, false, true) }
 func checkCodexDialog(t *testing.T, intake, query bool) {
+	checkCodexDialogMode(t, intake, query, false)
+}
+func checkCodexDialogMode(t *testing.T, intake, query, vision bool) {
 	cli, err := exec.LookPath("codex")
 	if err != nil {
 		t.Skip("codex app-server unavailable")
@@ -325,8 +337,8 @@ func checkCodexDialog(t *testing.T, intake, query bool) {
 		}
 		expected := 3
 		if intake {
-			expected = 11
-			if !names["project_create_task"] || !names["project_tasks"] || !names["project_find_files"] {
+			expected = 16
+			if !names["router_browser_inspect"] || !names["router_view_image"] || !names["router_read_attachment"] || !names["router_list_attachments"] || !names["router_read_resource"] || !names["project_create_task"] || !names["project_tasks"] || !names["project_find_files"] {
 				t.Errorf("missing workspace tools: %v", names)
 			}
 		}
@@ -345,7 +357,14 @@ func checkCodexDialog(t *testing.T, intake, query bool) {
 			item = `{"type":"function_call","name":"project_tasks","id":"fc_1","arguments":"{\"task\":\"task_d83d19ce2859f201\"}","call_id":"call_a"}`
 			evidence = "archived-evidence"
 		}
+		if vision {
+			item = `{"type":"function_call","name":"router_view_image","id":"fc_1","arguments":"{\"order\":1}","call_id":"call_a"}`
+			evidence = `"type":"input_image"`
+		}
 		if requests.Add(1) > 1 {
+			if vision && (!strings.Contains(string(body.Input), `"image_url":"data:image/`) || !strings.Contains(string(body.Input), `"type":"function_call_output"`)) {
+				t.Error("no native image returned from dynamic tool")
+			}
 			if !strings.Contains(string(body.Input), evidence) {
 				t.Error("read result missing from next request")
 			}
@@ -407,6 +426,24 @@ func checkCodexDialog(t *testing.T, intake, query bool) {
 			return "task_test", nil
 		}
 	}
+	if vision {
+		input.Body = "看看图片\n[file: .mindfs/upload/2026-12-27/shot (1).png]"
+		path, err := root.MetaFileAbsolutePath("upload/2026-12-27/shot (1).png")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		file, err := os.Create(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = png.Encode(file, image.NewRGBA(image.Rect(0, 0, 64, 64))); err != nil {
+			t.Fatal(err)
+		}
+		file.Close()
+	}
 	msg, queued, err := svc.PostProjectDialogMessage(t.Context(), input)
 	if err != nil || !queued {
 		t.Fatalf("post: %v queued=%v", err, queued)
@@ -424,7 +461,7 @@ func checkCodexDialog(t *testing.T, intake, query bool) {
 	if err != nil {
 		t.Fatalf("project codex turn: %v", err)
 	}
-	if intake && !query && called.Load() != 1 {
+	if intake && !query && !vision && called.Load() != 1 {
 		t.Fatal("intake not executed exactly once")
 	}
 	if result.Result.FinalText != "received" || requests.Load() != 2 || result.Session.Agent != "codex" {

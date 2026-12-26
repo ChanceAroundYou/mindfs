@@ -84,6 +84,9 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 			rows[key] = row
 		}
 		describe("project_create_task", reason, false)
+		if cfg.Agent != "codex" {
+			describe("router_view_image", "adapter_image_result_unsupported", false)
+		}
 		reason = ""
 		switch {
 		case !status.Piloted:
@@ -129,9 +132,9 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 
 func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec {
 	return RouterToolSpec{Name: "project_inspect", Object: RouterToolTask, Action: "inspect_project", Class: RouterToolRead, Mutability: RouterToolReadOnly,
-		Description: "只读。plan 项目计划；pending 未处理审批和问题；approvals 审批记录；events 任务事件；routing 调度事件；wake 项目主对话唤醒收据；worktrees 工作树；nodes 节点状态、模型与进度时间；runs 执行版本；receipts 节点事件；acceptance 验收证据。按 task（ID 或 #编号）过滤，offset 翻页。无记录不能推断执行成功。",
+		Description: "只读。preflight 接管归属、有效期、代次和阻塞原因，默认当前试点；plan 项目计划；pending 未处理审批和问题；approvals 审批记录；events 任务事件；routing 调度事件；wake 项目主对话唤醒收据；worktrees 工作树；nodes 节点状态、模型与进度时间；runs 执行版本；receipts 节点事件；acceptance 验收证据。按 task（ID 或 #编号）过滤，offset 翻页。无记录不能推断执行成功。",
 		InputSchema: objectSchema(map[string]any{
-			"view": map[string]any{"type": "string", "enum": []string{"plan", "pending", "approvals", "events", "routing", "wake", "worktrees", "nodes", "runs", "receipts", "acceptance"}},
+			"view": map[string]any{"type": "string", "enum": []string{"preflight", "plan", "pending", "approvals", "events", "routing", "wake", "worktrees", "nodes", "runs", "receipts", "acceptance"}},
 			"task": projectTaskSelectorSchema(), "offset": map[string]any{"type": "integer", "minimum": 0},
 		}, []string{"view"}),
 		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
@@ -146,7 +149,8 @@ func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec 
 			if a.Offset < 0 {
 				return "", errors.New("INVALID_OFFSET")
 			}
-			if _, err := e.routerReadTargetForTurn(); err != nil {
+			target, err := e.routerReadTargetForTurn()
+			if err != nil {
 				return "", err
 			}
 			store := turn.holder.taskStore()
@@ -174,6 +178,11 @@ func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec 
 			var query string
 			params := []any{turn.RootID, taskID, taskID}
 			switch a.View {
+			case "preflight":
+				if a.Offset != 0 {
+					return "", errors.New("INVALID_OFFSET")
+				}
+				return projectPreflight(ctx, turn, target, taskID, out)
 			case "plan":
 				if taskID != "" || a.Offset != 0 {
 					return "", errors.New("PLAN_IS_PROJECT_SCOPED")
@@ -270,4 +279,39 @@ func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec 
 			out["truncated"] = out["next_offset"] != nil
 			return marshalRouterToolJSON(out)
 		}}
+}
+
+func projectPreflight(ctx context.Context, turn *ProjectContextTurn, target *routerReadTarget, task string, out map[string]any) (string, error) {
+	svc := turn.holder.service
+	pilot := svc.projectDialogActionPilot(turn.RootID)
+	if !target.auth.ExpiresAt.IsZero() {
+		out["read_expires_at"] = target.auth.ExpiresAt.UTC()
+	}
+	out["action_authorization_required"] = true
+	if pilot != nil && pilot.ProjectID == turn.ProjectID && pilot.RootInstance == turn.Ref.RootInstance && pilot.BindingRevision == turn.Ref.Revision {
+		if task == "" {
+			task = pilot.TaskID
+		}
+		out["pilot_task"] = pilot.TaskID
+		if !pilot.ExpiresAt.IsZero() {
+			out["pilot_expires_at"] = pilot.ExpiresAt.UTC()
+		}
+	}
+	if task == "" {
+		out["state"] = "no_pilot"
+		return marshalRouterToolJSON(out)
+	}
+	p, err := svc.ProjectPilotPreflight(ctx, turn.RootID, task)
+	if err != nil {
+		return "", errors.New("PREFLIGHT_UNAVAILABLE")
+	}
+	out["task_id"], out["binding_state"], out["owner"], out["phase"] = task, p.BindingState, p.Owner, p.Phase
+	out["frozen"], out["generation"], out["unresolved_claims"] = p.Frozen, p.Generation, p.UnresolvedClaims
+	out["main_same_generation"], out["explicit_pilot"], out["eligible"] = p.MainSameGeneration, p.ExplicitPilot, p.Pilot.Eligible
+	for key, val := range map[string]string{"reason": p.Reason, "main_reason": p.MainReason, "pilot_reason": p.Pilot.Reason} {
+		if val != "" {
+			out[key], _ = redactRouterReadContent(val)
+		}
+	}
+	return marshalRouterToolJSON(out)
 }

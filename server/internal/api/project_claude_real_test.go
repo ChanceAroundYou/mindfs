@@ -64,7 +64,7 @@ func TestLCProjectClaudeRealSDKRead(t *testing.T) {
 		}
 		slices.Sort(names)
 		want := []string{types.RouterToolPrefix + "router_read_file", types.RouterToolPrefix + "router_read_git_diff", types.RouterToolPrefix + "router_read_log"}
-		for _, key := range []string{"project_tasks", "project_find_files", "project_inspect", "router_capabilities", "router_search_code", "router_git_inspect", "router_validate_runflow"} {
+		for _, key := range []string{"project_tasks", "project_find_files", "project_inspect", "router_capabilities", "router_search_code", "router_git_inspect", "router_validate_runflow", "router_list_attachments", "router_read_attachment", "router_read_resource", "router_browser_inspect"} {
 			want = append(want, types.RouterToolPrefix+key)
 		}
 		slices.Sort(want)
