@@ -277,33 +277,31 @@ func checkProjectCloseout(ctx context.Context, svc *Service, store *TaskStore, r
 	if err != nil {
 		return fail(err)
 	}
-	// A worktree indicates a code delivery. An explicitly requested review also
-	// binds older tasks whose implementation lives in the project root.
-	if task.CreateWorktree || strings.TrimSpace(task.WorktreePath) != "" || review.Status != "not_requested" {
-		path := strings.TrimSpace(task.WorktreePath)
-		if path == "" {
-			if task.CreateWorktree {
-				return fail(errors.New("project closeout: task worktree missing"))
-			}
-			rootInfo, err := svc.Roots.GetRoot(root)
-			if err != nil {
-				return fail(err)
-			}
-			path = rootInfo.RootPath
+	// Older code tasks can deliver directly in the project root.
+	// Bind acceptance and completion to the same reviewed Git commit.
+	path := strings.TrimSpace(task.WorktreePath)
+	if path == "" {
+		if task.CreateWorktree {
+			return fail(errors.New("project closeout: task worktree missing"))
 		}
-		current, err := CaptureProjectDeliveryBaseline(ctx, path)
+		rootInfo, err := svc.Roots.GetRoot(root)
 		if err != nil {
 			return fail(err)
 		}
-		if current.Git {
-			if review.Status != "passed" || review.RunRevision != run.Revision || review.GraphHash != run.GraphHash {
-				return fail(errors.New("project closeout: independent review required for this run"))
-			}
-			if err := VerifyProjectDeliveryBaseline(ctx, path, review.Baseline); err != nil {
-				return fail(err)
-			}
-			stamp += ":" + review.ActionID + ":" + review.Baseline.Commit
+		path = rootInfo.RootPath
+	}
+	baseline, err := CaptureProjectDeliveryBaseline(ctx, path)
+	if err != nil {
+		return fail(err)
+	}
+	if baseline.Git || review.Status != "not_requested" {
+		if review.Status != "passed" || review.RunRevision != run.Revision || review.GraphHash != run.GraphHash {
+			return fail(errors.New("project closeout: independent review required for this run"))
 		}
+		if err := VerifyProjectDeliveryBaseline(ctx, path, review.Baseline); err != nil {
+			return fail(err)
+		}
+		stamp += ":" + review.ActionID + ":" + review.Baseline.Commit
 	}
 	items := a.Items
 	if kind == "complete_task" {

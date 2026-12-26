@@ -11,10 +11,17 @@ import (
 )
 
 func TestProjectDeliveryReviewAndCloseout(t *testing.T) {
+	t.Run("worktree", func(t *testing.T) { testDeliveryReview(t, true) })
+	t.Run("project_root", func(t *testing.T) { testDeliveryReview(t, false) })
+}
+func testDeliveryReview(t *testing.T, worktree bool) {
 	ctx := context.Background()
 	f := newLCCloseout(t)
 	id := f.tasks["task-a"]
-	dir := t.TempDir()
+	dir := f.store.root.RootPath
+	if worktree {
+		dir = t.TempDir()
+	}
 	git := func(args ...string) {
 		t.Helper()
 		c := exec.Command("git", append([]string{"-C", dir}, args...)...)
@@ -30,9 +37,15 @@ func TestProjectDeliveryReviewAndCloseout(t *testing.T) {
 		t.Fatal(err)
 	}
 	git("add", "result.txt")
+	if !worktree {
+		must(t, os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("/*\n!result.txt\n!.gitignore\n"), 0600), "ignore local state")
+		git("add", ".gitignore")
+	}
 	git("commit", "-m", "delivery")
-	if err := f.store.setWorktreeRefs(ctx, id, f.store.root.ID, dir, true); err != nil {
-		t.Fatal(err)
+	if worktree {
+		if err := f.store.setWorktreeRefs(ctx, id, f.store.root.ID, dir, true); err != nil {
+			t.Fatal(err)
+		}
 	}
 	seq := 0
 	args := projectCloseoutArgs{ActionSeq: &seq, TaskID: id, RunID: "run-closeout", Items: []AcceptanceItemInput{{Text: "proof", EvidenceClass: AcceptanceArtifact, EvidenceRef: "result.txt"}}}
