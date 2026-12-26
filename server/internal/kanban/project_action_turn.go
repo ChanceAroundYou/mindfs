@@ -262,7 +262,8 @@ func prepareProjectActionLocked(ctx context.Context, turn *ProjectContextTurn, s
 				DecisionID: decisionID, ActionSeq: seq,
 			})
 			intent := projectActionIntentContext{
-				Pilot: pilot, TaskID: taskID, GraphDigest: digest,
+				Snapshot: projectActionSnapshot{decisionID, turn.AuthorizationVersion(), string(payloadJSON)},
+				Pilot:    pilot, TaskID: taskID, GraphDigest: digest,
 				ActionSeq: seq, CutoverGeneration: pilotState.Generation,
 			}
 			if err := requireProjectDialogActionAuthorization(ctx, turn, store, probe, intent); err != nil {
@@ -369,7 +370,11 @@ func checkProjectActionDependencies(ctx context.Context, store *TaskStore, execu
 	if err != nil {
 		return err
 	}
-	for _, raw := range payload.DependsOn {
+	return checkFrozenActionDependencies(ctx, store, executor, action, payload.DependsOn)
+}
+
+func checkFrozenActionDependencies(ctx context.Context, store *TaskStore, executor ProjectActionExecutor, action ProjectAction, deps []string) error {
+	for _, raw := range deps {
 		dep := strings.TrimSpace(raw)
 		if dep == "" || dep == action.ActionID {
 			return fmt.Errorf("dependency %q is not a distinct earlier action", raw)

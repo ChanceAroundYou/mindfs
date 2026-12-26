@@ -232,6 +232,9 @@ func requireProjectDialogActionAuthorization(ctx context.Context, turn *ProjectC
 			saved.RootInstance != turn.Ref.RootInstance || saved.Revision != turn.Ref.Revision) {
 			return fmt.Errorf("%w: approved action differs from requested intent", ErrProjectActionSubmitConflict)
 		}
+		if found {
+			return intent.Snapshot.save(ctx, store, saved.RequestID)
+		}
 		return nil
 	}
 	revoked, err := projectActionRevoked(ctx, store, turn.Ref, actionID)
@@ -245,7 +248,11 @@ func requireProjectDialogActionAuthorization(ctx context.Context, turn *ProjectC
 			turn.ProjectID, actionID, projectActionScopeStartWorkflow, denied)
 		return denied
 	}
-	if _, err := recordProjectActionAuthorizationIntent(ctx, store, turn, actionID, intent); err != nil {
+	saved, err := recordProjectActionAuthorizationIntent(ctx, store, turn, actionID, intent)
+	if err != nil {
+		return err
+	}
+	if err := turn.holder.service.requestProjectActionApproval(ctx, store, saved, intent.Snapshot); err != nil {
 		return err
 	}
 	denied := fmt.Errorf("%w: action_id=%s scope=%s reason=no_matching_authorization",
