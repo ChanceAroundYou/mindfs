@@ -1,5 +1,7 @@
 import { createPortal } from "react-dom";
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useContext, useMemo, useState, type ReactNode } from "react";
+import { ProjectWorkspaceHeader } from "../../layout/ProjectWorkspaceHeader";
+import { fileMenuItemStyle } from "../file/FileOperations";
 import { useI18n } from "../../i18n";
 import { SessionViewer } from "../session/SessionViewer";
 import { ActionBar } from "../action/ActionBar";
@@ -28,11 +30,7 @@ function NodeWorkspace({ root, node, name, mobile, children }: WorkspaceProps) {
   const visible = mode !== "board";
   const w = useProjectWorkspace(root, node, visible);
   const showBoard = mode === "board" || (!mobile && mode === "split");
-  const workspace = useRef<HTMLDivElement>(null);
-  const [controlsTarget, setControlsTarget] = useState<Element | null>(null);
-  useLayoutEffect(() => {
-    setControlsTarget(workspace.current?.closest("[data-project-workspace-root]")?.querySelector("[data-project-workspace-controls]") ?? null);
-  }, []);
+  const header = useContext(ProjectWorkspaceHeader);
   const [edit, setEdit] = useState<{ id: number; content: string } | null>(null);
   const { view } = w;
   const unverified = w.history.some(msg => msg.state === "unverified");
@@ -58,44 +56,57 @@ function NodeWorkspace({ root, node, name, mobile, children }: WorkspaceProps) {
   const session = { key, name, agent, model: model.join(" "), _nodeId: node, exchanges, pending: w.pending };
   const canSend = Boolean(view) && !view?.revoked && !w.busy && w.error !== "load";
   const hasPlan = Boolean(view && (view.goal?.trim() || view.stage?.trim() || view.roadmap?.trim()));
-  const controls = (<div className="pr-tabs">
-        <div role="group" aria-label={t("pr.display")}>
-          <button aria-pressed={mode === "board"} onClick={() => setSelected("board")}>
-            {t("pr.board")}
+  const controls = (
+    <div className="pr-tabs">
+      <div role="group" aria-label={t("pr.display")}>
+        <button type="button" aria-pressed={mode === "board"} onClick={() => setSelected("board")}>
+          {t("pr.board")}
+        </button>
+        {!mobile && (
+          <button type="button" aria-pressed={mode === "split"} onClick={() => setSelected("split")}>
+            {t("pr.split")}
           </button>
-          {!mobile && (
-            <button aria-pressed={mode === "split"} onClick={() => setSelected("split")}>
-              {t("pr.split")}
-            </button>
-          )}
-          <button aria-pressed={mode === "chat" || (mobile && visible)} onClick={() => setSelected("chat")}>
-            {t("pr.chat")}
-          </button>
-        </div>
-      </div>);
+        )}
+        <button type="button" aria-pressed={mode === "chat" || (mobile && visible)} onClick={() => setSelected("chat")}>
+          {t("pr.chat")}
+        </button>
+      </div>
+    </div>
+  );
   return (
-    <div className="pr-workspace" ref={workspace}>
-      {controlsTarget ? createPortal(controls, controlsTarget) : controls}
+    <div className="pr-workspace">
+      {header?.controls ? createPortal(controls, header.controls) : !header && controls}
+      {visible && view?.revocable && header?.menu && createPortal(
+        <button
+          type="button"
+          style={fileMenuItemStyle}
+          disabled={w.busy || w.error === "load"}
+          onKeyDown={(event) => { if (event.key === "Escape") header.closeMenu(); }}
+          onClick={() => {
+            header.closeMenu();
+            void w.apply({ action: "revoke_read" });
+          }}
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M9.5 8v8m5-8v8" />
+          </svg>
+          {t("pr.pause")}
+        </button>,
+        header.menu,
+      )}
       <div className="pr-panes">
         {selected && <aside hidden={!visible} className="pr-panel" style={{ flexBasis: showBoard ? w.width + "%" : "100%" }}>
-          {(view?.revoked || view?.revocable || hasPlan || unverified || w.error) && (
+          {(view?.revoked || hasPlan || unverified || w.error) && (
             <div className="pr-head">
-              <div className="pr-top">
-                {view?.revoked && <span className="pr-state">{t("pr.paused")}</span>}
-                {view?.revoked && (
-                  <button disabled={w.busy} onClick={() => void w.apply({ action: "issue_read" })}>
+              {view?.revoked && (
+                <div className="pr-state">
+                  <span>{t("pr.paused")}</span>
+                  <button type="button" disabled={w.busy || w.error === "load"} onClick={() => void w.apply({ action: "issue_read" })}>
                     {t("pr.resume")}
                   </button>
-                )}
-                {view?.revocable && (
-                  <details className="pr-menu">
-                    <summary aria-label={t("pr.options")}>⋯</summary>
-                    <button disabled={w.busy} onClick={() => void w.apply({ action: "revoke_read" })}>
-                      {t("pr.pause")}
-                    </button>
-                  </details>
-                )}
-              </div>
+                </div>
+              )}
               {hasPlan && view && (
                 <details className="pr-plan">
                   <summary>{t("pr.plan")}</summary>

@@ -25173,6 +25173,8 @@ groups:
       - web/src/components/session/sessionViewerTypes.ts
       - server/app/project_read_mandate_test.go
       - web/src/components/file/DefaultListView.tsx
+      - web/src/components/file/DefaultListViewMenu.tsx
+      - web/src/layout/ProjectWorkspaceHeader.ts
       - web/src/i18n/locales/en-US-projects.ts
       - web/src/i18n/locales/zh-CN-projects.ts
       - web/src/services/task/crud.ts
@@ -26064,6 +26066,10 @@ groups:
       - server/internal/kanban/project_cutover_execution_fixture_test.go
       - server/internal/kanban/project_cutover_execution_test.go
     anchors:
+      - 'web/src/components/file/DefaultListView.tsx:"--pr-accent": rootColor?.trim()'
+      - 'web/src/components/file/DefaultListViewMenu.tsx:data-project-workspace-menu'
+      - 'web/src/components/task/ProjectWorkspace.tsx:visible && view?.revocable && header?.menu'
+      - 'web/tests/project-workspace-layout.test.mjs:pause lives in the existing project header menu'
       - 'server/app/project_workspace_test.go:func TestProjectWorkspaceAccountChat('
       - 'server/internal/api/http_project_workspace.go:!corsOriginAllowed(h.AppContext.GetPreferences(), origin)'
       - 'server/internal/api/project_workspace_status.go:func (h *HTTPHandler) projectOriginAllowed('

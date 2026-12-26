@@ -73,3 +73,23 @@ test('project chat uses the full ordinary chat width only while visible', () => 
   expect(css).toMatch(/\.task-view-content:has\(> \.pr-board-container \.pr-panel:not\(\[hidden\]\)\)\s*\{\s*--task-view-inset: 0;/);
   expect(css).toMatch(/\.pr-divider \+ \.pr-board\s*\{\s*padding-inline-end: 8px;/);
 });
+
+test('project view switch fits the header and follows the breadcrumb node color', () => {
+  const header = read('../src/components/file/DefaultListView.tsx');
+  const css = read('../src/components/task/projectWorkspace.css');
+  expect(header).toMatch(/"--pr-accent":\s*rootColor\?\.trim\(\)/);
+  expect(css).toMatch(/\.pr-tabs \[role="group"\]\s*\{[^}]*height:\s*26px/);
+  expect(css).toMatch(/\.pr-tabs button\[aria-pressed="true"\]\s*\{[^}]*var\(--pr-accent/);
+  expect(css).toMatch(/\.pr-tabs button::after\s*\{[^}]*inset:\s*-6px 0/);
+});
+
+test('pause lives in the existing project header menu without a second toolbar', () => {
+  const panel = read('../src/components/task/ProjectWorkspace.tsx');
+  const menu = read('../src/components/file/DefaultListViewMenu.tsx');
+  expect(menu).toContain('data-project-workspace-menu');
+  expect(panel).not.toMatch(/pr-menu|pr-top|<summary[^>]*>⋯/);
+  expect(panel).toMatch(/visible && view\?\.revocable && header\?\.menu && createPortal/);
+  expect(panel).toMatch(/header\.closeMenu\(\);\s*void w.apply\(\{ action: "revoke_read"/);
+  expect(panel).toContain('view?.revoked || hasPlan || unverified || w.error');
+  expect(panel).toContain('action: "issue_read"');
+});

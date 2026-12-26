@@ -1,10 +1,9 @@
 export const zhCNProjects = {
   "pr.partial": "任务已创建，接管尚未确认。请打开任务详情刷新预检，核对项目对话后再继续。请勿重复创建。",
   "pr.display": "项目视图",
-  "pr.paused": "已暂停",
+  "pr.paused": "项目对话已暂停",
   "pr.resume": "恢复",
-  "pr.pause": "暂停",
-  "pr.options": "更多选项",
+  "pr.pause": "暂停项目对话",
   "pr.board": "任务看板",
   "pr.split": "分屏",
   "pr.chat": "项目对话",

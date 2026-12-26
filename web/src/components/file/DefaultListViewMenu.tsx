@@ -11,6 +11,7 @@ import { GitBranchMenuIcon } from "./listViewIcons";
 import type { MessageKey } from "../../i18n/index";
 
 export type DefaultListViewMenuProps = {
+  projectMenuRef?: React.Ref<HTMLDivElement>;
   isMenuOpen: boolean;
   setIsMenuOpen: (open: boolean | ((open: boolean) => boolean)) => void;
   moveOpen: boolean;
@@ -89,6 +90,7 @@ export function DefaultListViewMenu(props: DefaultListViewMenuProps) {
       <div
         style={moreMenuPopoverStyle}
       >
+        {props.projectMenuRef && <div data-project-workspace-menu ref={props.projectMenuRef} />}
         <DirectorySortMenu
           isOpen={isSortMenuOpen}
           setIsOpen={setIsSortMenuOpen}
