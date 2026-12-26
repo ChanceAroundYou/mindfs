@@ -298,3 +298,51 @@ func TestRetiredTaskRouterTerminalHeartbeatDoesNotRun(t *testing.T) {
 		})
 	}
 }
+
+func TestRunNowReceiptDoesNotDispatchBeforeProjectReceipt(t *testing.T) {
+	f := newCoordinateCutoverFixture(t, RouterModeCoordinate)
+	f.switchToProjectWithEvidence()
+	ctx := context.Background()
+	if err := ensureProjectDialogSchema(ctx, f.store.db); err != nil {
+		t.Fatal(err)
+	}
+	msg, _, err := f.store.MessageQueue().Enqueue(ctx, QueuedMessage{ID: "deferred-project-message", RootID: f.root.ID, TaskID: "task-1", TargetKind: MessageTargetRouter, State: MessageStateQueued, Body: "start when approved", PayloadJSON: `{"deferred":true}`, IdempotencyKey: "task-message:deferred-project"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := f.svc.RunNowWithReceipt(ctx, MoveInput{RootID: f.root.ID, TaskID: "task-1"})
+	if id != "" || !errors.Is(err, ErrProjectInstructionPending) {
+		t.Fatalf("receipt=%q err=%v", id, err)
+	}
+	retained, err := f.store.MessageQueue().GetMessage(ctx, msg.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := decodeTaskMessagePayload(retained.PayloadJSON)
+	if err != nil || !payload.Deferred {
+		t.Fatalf("deferred=%t err=%v", payload.Deferred, err)
+	}
+	var count int
+	if err := f.store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM project_dialog_messages WHERE client_message_id=?`, "task-instruction:"+msg.ID).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("unexpected dispatch count=%d err=%v", count, err)
+	}
+}
+
+func TestArchivedTaskInstructionRemainsQueued(t *testing.T) {
+	f := newCoordinateCutoverFixture(t, RouterModeCoordinate)
+	f.switchToProjectWithEvidence()
+	ctx := context.Background()
+	msg, _, err := f.store.MessageQueue().Enqueue(ctx, QueuedMessage{ID: "archived-message", RootID: f.root.ID, TaskID: "task-1", TargetKind: MessageTargetRouter, State: MessageStateQueued, Body: "late", PayloadJSON: `{}`, IdempotencyKey: "task-message:archived"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.db.ExecContext(ctx, `UPDATE tasks SET archived_at=? WHERE id=?`, time.Now().UTC().Format(time.RFC3339Nano), "task-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.router.forwardOneProjectInstruction(ctx, f.store, msg); !errors.Is(err, ErrTaskClosed) {
+		t.Fatalf("archived task error=%v", err)
+	}
+	if _, err := f.store.MessageQueue().GetMessage(ctx, msg.ID); err != nil {
+		t.Fatal(err)
+	}
+}

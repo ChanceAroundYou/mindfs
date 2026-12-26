@@ -75,6 +75,9 @@ func (rs *RouterService) forwardOneProjectInstruction(ctx context.Context, store
 		if err != nil {
 			return err
 		}
+		if task.ArchivedAt != "" {
+			return ErrTaskClosed
+		}
 		if err := routeTaskStatusError(task.Status); err != nil {
 			return err
 		}

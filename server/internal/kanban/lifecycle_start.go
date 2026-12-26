@@ -65,12 +65,12 @@ func (s *Service) RunNowWithReceipt(ctx context.Context, in MoveInput) (string, 
 			if !status.Eligible || status.TaskID != task.ID || status.CutoverGeneration != state.Generation {
 				return "", ErrProjectInstructionPending
 			}
+			// An asynchronous project delivery has no launch receipt yet. Do
+			// not consume the grant or clear the deferred flag before one exists.
+			return "", ErrProjectInstructionPending
 		}
 		if _, _, err := svc.DispatchQueuedUserActivity(ctx, task.ID); err != nil {
 			return "", err
-		}
-		if !svc.router.legacyModelForTest {
-			return "", ErrProjectInstructionPending
 		}
 	} else {
 		done, err := s.wakeRunflow(ctx, in.RootID, task.ID, "run_now", true)
