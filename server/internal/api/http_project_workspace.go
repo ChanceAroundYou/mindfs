@@ -16,26 +16,25 @@ import (
 
 type ProjectWorkspace struct {
 	kanban.ProjectPlan
-	Agents       []projectAgentOption       `json:"agents"`
-	LinkConflict bool                       `json:"link_conflict,omitempty"`
-	RootID       string                     `json:"root_id"`
-	ProjectID    string                     `json:"project_id,omitempty"`
-	Token        string                     `json:"token"`
-	Enabled      bool                       `json:"enabled"`
-	Active       bool                       `json:"active"`
-	Ready        bool                       `json:"ready"`
-	Revoked      bool                       `json:"revoked"`
-	Revocable    bool                       `json:"revocable"`
-	Busy         bool                       `json:"occupied"`
-	Pilot        string                     `json:"pilot_task,omitempty"`
-	State        string                     `json:"state"`
-	Status       *projectSessionStatus      `json:"session_status,omitempty"`
-	SessionKey   string                     `json:"session_key,omitempty"`
-	Model        string                     `json:"model"`
-	Messages     []kanban.WorkspaceExchange `json:"messages"`
-	Main         kanban.ProjectContext      `json:"-"`
-	Store        *kanban.TaskStore          `json:"-"`
-	Access       PilotSnapshot              `json:"-"`
+	Agents     []projectAgentOption       `json:"agents"`
+	RootID     string                     `json:"root_id"`
+	ProjectID  string                     `json:"project_id,omitempty"`
+	Token      string                     `json:"token"`
+	Enabled    bool                       `json:"enabled"`
+	Active     bool                       `json:"active"`
+	Ready      bool                       `json:"ready"`
+	Revoked    bool                       `json:"revoked"`
+	Revocable  bool                       `json:"revocable"`
+	Busy       bool                       `json:"occupied"`
+	Pilot      string                     `json:"pilot_task,omitempty"`
+	State      string                     `json:"state"`
+	Status     *projectSessionStatus      `json:"session_status,omitempty"`
+	SessionKey string                     `json:"session_key,omitempty"`
+	Model      string                     `json:"model"`
+	Messages   []kanban.WorkspaceExchange `json:"messages"`
+	Main       kanban.ProjectContext      `json:"-"`
+	Store      *kanban.TaskStore          `json:"-"`
+	Access     PilotSnapshot              `json:"-"`
 }
 
 type workspaceInput struct {
@@ -115,7 +114,7 @@ func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Requ
 	}
 	switch cmd.Action {
 	case "select_agent":
-		if v.LinkConflict || !validProjectSelection(h.AppContext.projectAgentOptions(), cmd.Agent, cmd.Model) {
+		if !validProjectSelection(h.AppContext.projectAgentOptions(), cmd.Agent, cmd.Model) {
 			conflict()
 			return
 		}
@@ -184,10 +183,6 @@ func (h *HTTPHandler) createWorkspaceTask(w http.ResponseWriter, r *http.Request
 	v, err := c.Workspace(ctx, in.RootID)
 	if err != nil {
 		respondError(w, 409, errInvalidRequest("project workspace unavailable"))
-		return true
-	}
-	if v.LinkConflict {
-		respondError(w, 409, errInvalidRequest("project has active session links"))
 		return true
 	}
 	v, err = c.prepareWorkspace(ctx, v)

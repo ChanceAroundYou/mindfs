@@ -27,7 +27,6 @@ export type Workspace = Plan & {
   ready: boolean;
   revocable: boolean;
   revoked: boolean;
-  link_conflict?: boolean;
   occupied: boolean;
   pilot_task?: string;
   agents?: { name: string; models: import("../../shared/agentTypes").AgentModelInfo[] | null }[] | null;

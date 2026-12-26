@@ -8,7 +8,6 @@ export const zhCNProjects = {
   "pr.board": "任务看板",
   "pr.split": "分屏",
   "pr.chat": "项目对话",
-  "pr.linkConflict": "本项目配置了普通会话之间的单向发信权限。首次启用项目对话会停用旧权限，已暂停自动启用。请先用普通会话聊天，或联系节点管理员核对并迁移授权。",
   "pr.plan": "项目计划",
   "pr.failed": "操作未确认。请核对最新状态后再试。",
   "pr.project_origin": "当前页面来源未获允许。请从目标节点的 {appName} 页面打开项目。",

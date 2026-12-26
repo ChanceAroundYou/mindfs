@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/controlsync"
@@ -83,10 +82,6 @@ func (m *workspaceManager) projectWorkspace(ws *api.AppContext, src *projectDial
 				return v, nil
 			}
 		}
-		if !mapped && m.hasWorkspaceSessionLink(ws.RuntimeUserID(), id) {
-			v.LinkConflict = true
-			return v, nil
-		}
 		v.Access.Initialize = func(ctx context.Context) error {
 			now, ok := ws.Dirs.Get(id)
 			if !ok || pilotRootInstance(node, now) != instance {
@@ -105,22 +100,4 @@ func (m *workspaceManager) projectWorkspace(ws *api.AppContext, src *projectDial
 		}
 		return v, nil
 	}
-}
-
-// Mapping a root disables legacy session links. Never do this implicitly.
-func (m *workspaceManager) hasWorkspaceSessionLink(user, root string) bool {
-	node, _ := m.NodeIdentity()
-	if m.shared.relayInstanceID != "" {
-		node = m.shared.relayInstanceID
-	}
-	for _, link := range m.shared.sessionLinks {
-		if link.UserID != user || (!link.ExpiresAt.IsZero() && !time.Now().Before(link.ExpiresAt)) {
-			continue
-		}
-		if link.FromRoot == root && (link.FromNodeID == "" || link.FromNodeID == node) ||
-			link.ToRoot == root && (link.ToNodeID == "" || link.ToNodeID == node) {
-			return true
-		}
-	}
-	return false
 }

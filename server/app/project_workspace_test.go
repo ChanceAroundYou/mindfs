@@ -96,13 +96,11 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 		request("POST", path, body, code)
 	}
 	mgr.shared.sessionLinks = []SessionLink{{UserID: ws.RuntimeUserID(), FromRoot: root.ID, ToRoot: "other"}}
-	linked := get()
-	if linked["link_conflict"] != true {
-		t.Fatal("missing session link warning")
-	}
-	post("message", linked, map[string]any{"body": "hello", "request_id": "linked"}, 409)
-	mgr.shared.sessionLinks = nil
+	// Existing links must not block agent selection or the first project message.
 	cold := get()
+	if _, exists := cold["link_conflict"]; exists {
+		t.Fatal("legacy link blocked project chat")
+	}
 	if cold["enabled"] != false || f.projects.HasProjectHistory(lcGrantNodeID, root.ID) {
 		t.Fatal(cold)
 	}

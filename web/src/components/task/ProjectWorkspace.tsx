@@ -43,7 +43,7 @@ function NodeWorkspace({ root, node, name, mobile, children }: WorkspaceProps) {
   })), [view?.agents]);
   const projectAgent = options.length ? {
     options,
-    disabled: w.busy || w.pending || Boolean(view?.link_conflict) || w.error === "load",
+    disabled: w.busy || w.pending || w.error === "load",
     select: (next: string, id = "") => {
       if (!w.pending && !w.busy) void w.apply({ action: "select_agent", agent: next, model: id });
     },
@@ -56,7 +56,7 @@ function NodeWorkspace({ root, node, name, mobile, children }: WorkspaceProps) {
       : [user];
   }), [w.history]);
   const session = { key, name, agent, model: model.join(" "), _nodeId: node, exchanges, pending: w.pending };
-  const canSend = Boolean(view) && !view?.revoked && !view?.link_conflict && !w.busy && w.error !== "load";
+  const canSend = Boolean(view) && !view?.revoked && !w.busy && w.error !== "load";
   const hasPlan = Boolean(view && (view.goal?.trim() || view.stage?.trim() || view.roadmap?.trim()));
   const controls = (<div className="pr-tabs">
         <div role="group" aria-label={t("pr.display")}>
@@ -78,7 +78,7 @@ function NodeWorkspace({ root, node, name, mobile, children }: WorkspaceProps) {
       {controlsTarget ? createPortal(controls, controlsTarget) : controls}
       <div className="pr-panes">
         {selected && <aside hidden={!visible} className="pr-panel" style={{ flexBasis: showBoard ? w.width + "%" : "100%" }}>
-          {(view?.revoked || view?.revocable || hasPlan || unverified || view?.link_conflict || w.error) && (
+          {(view?.revoked || view?.revocable || hasPlan || unverified || w.error) && (
             <div className="pr-head">
               <div className="pr-top">
                 {view?.revoked && <span className="pr-state">{t("pr.paused")}</span>}
@@ -105,7 +105,6 @@ function NodeWorkspace({ root, node, name, mobile, children }: WorkspaceProps) {
                 </details>
               )}
               {unverified && <p role="alert">{t("pr.msg.unverified")}</p>}
-              {view?.link_conflict && <p role="alert">{t("pr.linkConflict")}</p>}
               {w.error && <p role="alert">
                 {t(w.error === "write" ? "pr.failed" : w.denied ? `pr.${w.denied}` : "pr.loadError")}
                 {w.error === "load" && <button onClick={() => void w.refresh()}>{t("common.retry")}</button>}

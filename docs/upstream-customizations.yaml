@@ -26079,6 +26079,7 @@ groups:
       - 'server/internal/kanban/project_workspace_plan_test.go:func TestProjectWorkspacePlanAnswerAtomicAndStale('
       - 'server/internal/kanban/project_workspace_plan_test.go:func TestProjectWorkspacePilotRoots('
       - 'server/internal/api/http_project_workspace.go:func (c *PilotControl) prepareWorkspace('
+      - 'server/app/project_workspace_test.go:legacy link blocked project chat'
       - 'web/tests/project-workspace-layout.test.mjs:project conversation is directly writable'
       - 'server/internal/kanban/runflow_startup_test.go:func TestDuplicateRunflowStartup('
       - 'server/internal/kanban/project_dialog_action_test.go:func TestLCProjectClaudeReadHidesPilotWrite('

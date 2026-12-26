@@ -22,6 +22,7 @@ test('project conversation is directly writable and renders replies as Markdown'
   const workspace = read('../src/components/task/ProjectWorkspace.tsx');
   const hook = read('../src/components/task/useProjectWorkspace.ts');
   expect(workspace).toContain('MarkdownViewer');
+  expect(workspace).not.toContain('link_conflict');
   expect(workspace).toContain('view?.revoked');
   expect(workspace).toContain('view?.revocable');
   expect(workspace).not.toMatch(/view\?\.enabled\s*&&/);
