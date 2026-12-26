@@ -113,3 +113,50 @@ func TestPolicyShadowsNeverApplyCounterfactual(t *testing.T) {
 		}
 	}
 }
+
+func TestPolicyShadowsKeepCheapVariantsWhenDistributionOverBudget(t *testing.T) {
+	cfg := phase1Config()
+	cfg.RailTokens, cfg.MinFoldBytes = 100000, 1
+	cfg.windowPolicy = policyForWindow("responses", CodexFallbackWindow)
+	window := WindowResolution{Tokens: CodexFallbackWindow, Source: WindowSourceObserved}
+	session := &Session{LastContext: 90000, LastCacheRead: 10000, CacheState: CacheHot}
+	in := PolicyInput{
+		Estimate: Estimate{Est: 110000}, Current: 110000, Window: window.Tokens,
+		PendingNet: 20000, PendingCandidates: 10,
+	}
+	const bodyBytes = 2 << 20
+	items := make([]selectionItem, 20)
+	for i := range items {
+		items[i] = selectionItem{start: 20000 + i*10000, width: 10000, net: 9000}
+	}
+	profile := &rebuildProfile{
+		body:   []byte(strings.Repeat("x", bodyBytes)),
+		blocks: []Block{{Span: Span{Start: 0, End: 10000}, NonText: true}},
+	}
+	stats := comparePolicyShadows(cfg, in, window, bodyBytes, session, items, profile)
+	if stats.SkippedReason != "" || stats.Baseline == nil || stats.Baseline.SelectionRejections.NonTextOnlyPrefix != len(items) ||
+		stats.SkippedVariants["nontext_prefix_model"] != "estimated_work_limit" || stats.NonTextUpperBound == nil {
+		t.Fatalf("nontext lanes did not preserve cheap evidence: %+v", stats)
+	}
+	in.Estimate.Est, in.Current = 240000, 240000
+	stats = comparePolicyShadows(cfg, in, window, bodyBytes, session, items, profile)
+	if stats.SkippedReason != "" || stats.Baseline == nil || stats.Lane != "pressure" || len(stats.SkippedVariants) != 0 {
+		t.Fatalf("pressure paid for a distribution estimate: %+v", stats)
+	}
+}
+
+func TestPolicyShadowCandidateLimitIgnoresSticky(t *testing.T) {
+	candidates := make([]Candidate, shadowMaxCandidates+30)
+	probes := make([]candidateProbe, len(candidates))
+	for i := range candidates {
+		candidates[i] = Candidate{
+			Committed: i != 0,
+			Result:    Result{Parts: []Span{{Start: i * 4000, End: (i + 1) * 4000}}},
+		}
+		probes[i] = candidateProbe{ok: true, net: 1000}
+	}
+	got := buildSelectionItemsLimited(candidates, nil, probes, shadowMaxCandidates)
+	if len(got) != 1 || got[0].index != 0 {
+		t.Fatalf("sticky blocks used active shadow budget: %+v", got)
+	}
+}

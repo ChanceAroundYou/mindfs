@@ -5,7 +5,6 @@ const (
 	shadowMaxIntervals    = 512
 	shadowMaxWorkBytes    = 32 << 20
 	shadowMaxGeometryWork = 4_000_000
-	shadowMaxTrials       = 5
 	shadowPressureFloor   = 4096
 )
 
@@ -19,6 +18,7 @@ type PolicyShadows struct {
 	// Each listed variant had the same result as its reference. Default
 	// rail plus prefix compares to default rail; all others use baseline.
 	EquivalentVariants       []string           `json:"equivalent_variants,omitempty"`
+	SkippedVariants          map[string]string  `json:"skipped_variants,omitempty"`
 	UnavailableVariants      []string           `json:"unavailable_variants,omitempty"`
 	Baseline                 *PolicyShadowTrial `json:"baseline,omitempty"`
 	DefaultRailTokens        int                `json:"default_rail_tokens,omitempty"`
@@ -30,6 +30,7 @@ type PolicyShadows struct {
 }
 
 type PolicyShadowTrial struct {
+	skippedReason        string
 	RailTokens           int                 `json:"rail_tokens"`
 	WindowTokens         int                 `json:"window_tokens"`
 	WindowEmergency      int                 `json:"window_emergency_tokens"`
@@ -76,7 +77,9 @@ func (p *rebuildProfile) noteSticky(candidate Candidate, net int, ok bool) {
 		p.unreliable = RebuildSourceDistributionUnknown
 		return
 	}
-	p.sticky = append(p.sticky, rebuildSticky{span: candidate.Result.Parts[0], tokens: max(tokens, 0)})
+	if len(p.sticky) <= shadowMaxIntervals {
+		p.sticky = append(p.sticky, rebuildSticky{span: candidate.Result.Parts[0], tokens: max(tokens, 0)})
+	}
 }
 
 func observePolicyShadows(out *Outcome, req Request, cfg Config, in PolicyInput, candidates []Candidate, used []bool, probes []candidateProbe, profile *rebuildProfile) {
@@ -84,38 +87,35 @@ func observePolicyShadows(out *Outcome, req Request, cfg Config, in PolicyInput,
 		return
 	}
 	window := WindowResolution{Tokens: out.Window, Source: out.WindowSource}
-	if len(candidates) > shadowMaxCandidates {
-		_, decision := DecidePolicy(cfg, in)
-		out.PolicyShadows = &PolicyShadows{Evidence: "simulated", Lane: shadowLane(in, decision), SkippedReason: "candidate_limit"}
-		return
-	}
-	out.PolicyShadows = comparePolicyShadows(cfg, in, window, len(req.Body), req.Session, buildSelectionItems(candidates, used, probes), profile)
+	items := buildSelectionItemsLimited(candidates, used, probes, shadowMaxCandidates)
+	out.PolicyShadows = comparePolicyShadows(cfg, in, window, len(req.Body), req.Session, items, profile)
 }
 
 func comparePolicyShadows(cfg Config, in PolicyInput, window WindowResolution, bodyLen int, session *Session, items []selectionItem, profile *rebuildProfile) *PolicyShadows {
 	budget, decision := DecidePolicy(cfg, in)
 	stats := &PolicyShadows{Evidence: "simulated", Lane: shadowLane(in, decision)}
-	intervals := 0
-	if profile != nil {
-		intervals = len(profile.blocks) + len(profile.sticky)
-	}
 	switch {
 	case len(items) == 0:
 		stats.SkippedReason = "no_candidates"
 	case len(items) > shadowMaxCandidates:
 		stats.SkippedReason = "candidate_limit"
-	case intervals > shadowMaxIntervals:
-		stats.SkippedReason = "interval_limit"
-	case bodyLen > shadowMaxWorkBytes/(shadowMaxTrials*len(items)):
-		stats.SkippedReason = "estimated_work_limit"
-	case shadowMaxTrials*len(items)*intervals*intervals > shadowMaxGeometryWork:
-		stats.SkippedReason = "interval_work_limit"
+
 	}
 	if stats.SkippedReason != "" {
 		return stats
 	}
+	if profile != nil && stats.Lane == "ordinary" {
+		shadowProfile := *profile
+		shape := scanPolicyShadowProfile(bodyLen, profile.blocks)
+		shadowProfile.shadowShape = &shape
+		profile = &shadowProfile
+	}
 	baseline := evaluatePolicyShadow(cfg, decision, budget, bodyLen, session, items, profile)
-	stats.Baseline = &baseline
+	if baseline.skippedReason == "" {
+		stats.Baseline = &baseline
+	} else {
+		stats.noteSkip("baseline", baseline.skippedReason)
+	}
 	switch stats.Lane {
 	case "pressure":
 		trial := baseline
@@ -140,8 +140,12 @@ func comparePolicyShadows(cfg Config, in PolicyInput, window WindowResolution, b
 			defaultPrefix = evaluatePrefixShadow(defaultTrial, defaults, defaultDecision, defaultBudget, bodyLen, session, items, profile)
 		}
 		stats.DefaultRailNonTextPrefix = stats.changedVariant("default_rail_nontext_prefix_model", defaultTrial, defaultPrefix)
-		if baseline.SelectionRejections.RebuildNonTextUnknown == 0 {
+		if baseline.skippedReason != "" {
+			stats.noteSkip("nontext_upper_bound", baseline.skippedReason)
+		} else if baseline.SelectionRejections.RebuildNonTextUnknown == 0 {
 			stats.EquivalentVariants = append(stats.EquivalentVariants, "nontext_upper_bound")
+		} else if len(profile.blocks)+len(profile.sticky) > shadowMaxIntervals {
+			stats.noteSkip("nontext_upper_bound", "interval_limit")
 		} else if bound := prepareNonTextRebuildBound(bodyLen, window, session, profile); bound != nil {
 			trialProfile := *profile
 			trialProfile.shadowNonText = bound
@@ -154,7 +158,18 @@ func comparePolicyShadows(cfg Config, in PolicyInput, window WindowResolution, b
 	return stats
 }
 
+func (s *PolicyShadows) noteSkip(name, reason string) {
+	if s.SkippedVariants == nil {
+		s.SkippedVariants = make(map[string]string)
+	}
+	s.SkippedVariants[name] = reason
+}
+
 func (s *PolicyShadows) changedVariant(name string, ref, trial PolicyShadowTrial) *PolicyShadowTrial {
+	if trial.skippedReason != "" {
+		s.noteSkip(name, trial.skippedReason)
+		return nil
+	}
 	// Rail threshold itself is recorded separately even when the decision
 	// and evaluated combinations are identical for this request.
 	ref.RailTokens = trial.RailTokens
@@ -186,7 +201,17 @@ func evaluatePolicyShadow(cfg Config, decision Decision, budget Budget, bodyLen 
 	if !budget.CommitNew {
 		return trial
 	}
+	var work policyShadowWork
+	if profile != nil && decision.PolicyReason == PolicyNetSavings {
+		trialProfile := *profile
+		trialProfile.shadowWork = &work
+		profile = &trialProfile
+	}
 	sel := selectItems(cfg, session, decision.PolicyReason, bodyLen, items, budget, profile)
+	if work.reason != "" {
+		trial.skippedReason = work.reason
+		return trial
+	}
 	trial.SelectionStrategy, trial.SelectionEvaluations = sel.Strategy, sel.Evaluations
 	if sel.Strategy == SelectionStrategyNetBenefit && budget.rebuildWeight == 0 {
 		trial.RebuildWeightTwice = 2

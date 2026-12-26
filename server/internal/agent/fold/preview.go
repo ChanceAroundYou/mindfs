@@ -59,7 +59,7 @@ func (e *Engine) preview(req Request, conv *Conversation, candidates []Candidate
 	used := make([]bool, len(candidates))
 	stickyTokens := 0
 	var shadowProfile *rebuildProfile
-	if req.ObservePolicyShadows && len(conv.Blocks) > 0 && len(candidates) <= shadowMaxCandidates {
+	if req.ObservePolicyShadows && len(conv.Blocks) > 0 {
 		shadowProfile = &rebuildProfile{body: req.Body, blocks: conv.Blocks}
 	}
 	for index, candidate := range candidates {
