@@ -225,6 +225,17 @@ WHERE wait_id = ? AND status = ?`,
 		reason, trigger.EvidenceJSON, stamp, stamp, wait.WaitID, string(ProjectWaitStatusWaiting)); err != nil {
 		return false, fmt.Errorf("project wait: settle wait: %w", err)
 	}
+	// Task-change 等待自身不绑定 Run；触发信号才保存被观察到的真实 Run。
+	// 从持久信号读取，暂停后恢复结算也使用同一条原始证据。
+	wakeRunID := wait.RunID
+	if trigger.SourceKind == taskWakeSource {
+		if err := tx.QueryRowContext(ctx, `SELECT run_id FROM project_wait_signals
+WHERE wait_id = ? AND condition_id = ? AND source_kind = ? AND source_id = ? AND change_version = ?`,
+			wait.WaitID, trigger.ConditionID, string(trigger.SourceKind), trigger.SourceID, trigger.SeenVersion,
+		).Scan(&wakeRunID); err != nil {
+			return false, fmt.Errorf("project wait: load task-change trigger run: %w", err)
+		}
+	}
 	wakeupID := projectWaitWakeupID(wait.WaitID, trigger.SourceKind, trigger.SourceID, trigger.SeenVersion)
 	if _, err := tx.ExecContext(ctx, `INSERT INTO project_wait_wakeups
 (wakeup_id, wait_id, root_id, project_id, session_key, task_id, owner_ref, run_id, target_json,
@@ -233,7 +244,7 @@ WHERE wait_id = ? AND status = ?`,
 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT DO NOTHING`,
 		wakeupID, wait.WaitID, wait.RootID, wait.ProjectID, wait.SessionKey, wait.TaskID,
-		wait.OwnerRef, wait.RunID, string(wait.Target), string(trigger.SourceKind),
+		wait.OwnerRef, wakeRunID, string(wait.Target), string(trigger.SourceKind),
 		trigger.SourceID, trigger.SeenVersion, string(outcome), reason,
 		string(ProjectWaitWakeupPending), 0, "", "", stamp, "", stamp, stamp, ""); err != nil {
 		return false, fmt.Errorf("project wait: insert wakeup reference: %w", err)
