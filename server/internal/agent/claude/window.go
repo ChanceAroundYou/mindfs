@@ -17,14 +17,21 @@ type ContextWindowObserver interface {
 
 // SetContextWindowObserver installs the optional window observer. It is a
 // separate hook from OnUpdate so a streaming UI handler cannot accidentally
-// lose the window observation.
+// lose the window observation. Replay the effective report before delivering
+// any subsequent result or reset to this observer.
 func (s *session) SetContextWindowObserver(observer ContextWindowObserver) {
 	if s == nil {
 		return
 	}
+	s.windowReportMu.Lock()
+	defer s.windowReportMu.Unlock()
 	s.mu.Lock()
 	s.windowObserver = observer
+	report := s.windowReport
 	s.mu.Unlock()
+	if observer != nil && report.Generation != 0 {
+		observer.ObserveContextWindow(report)
+	}
 }
 
 func (s *session) notifyContextWindow(report fold.WindowObservation) {
@@ -39,7 +46,7 @@ func (s *session) notifyContextWindow(report fold.WindowObservation) {
 	}
 }
 
-// ContextWindowReport returns the latest measured window observation.
+// ContextWindowReport returns the last effective measurement or reset.
 func (s *session) ContextWindowReport() fold.WindowObservation {
 	if s == nil {
 		return fold.WindowObservation{}
@@ -74,8 +81,8 @@ func (s *session) recordContextWindowReport(msg claudeagent.ResultMessage, usage
 		report.Source = fold.WindowSourceUnknown
 	}
 	s.mu.Lock()
-	s.windowReport = report
 	if fold.ValidWindowTokens(windowTokens) {
+		s.windowReport = report
 		s.context.ModelContextWindow = windowTokens
 	}
 	s.mu.Unlock()
@@ -125,13 +132,16 @@ func (s *session) resetWindowContext() {
 	s.windowReportMu.Lock()
 	defer s.windowReportMu.Unlock()
 	s.mu.Lock()
-	s.windowReport = fold.WindowObservation{Source: fold.WindowSourceUnknown}
 	s.windowEpoch++
-	epoch := s.windowEpoch
 	generation := fold.NextWindowGeneration()
 	s.windowGeneration = generation
+	report := fold.WindowObservation{
+		Source: fold.WindowSourceUnknown, Generation: generation, ContextEpoch: s.windowEpoch,
+		OwnerKey: s.sessionKey, SessionID: s.sessionKey, Reset: true,
+	}
+	s.windowReport = report
 	s.mu.Unlock()
-	s.notifyContextWindow(fold.WindowObservation{Source: fold.WindowSourceUnknown, Generation: generation, ContextEpoch: epoch, OwnerKey: s.sessionKey, SessionID: s.sessionKey, Reset: true})
+	s.notifyContextWindow(report)
 }
 
 // invalidateWindow reports a runtime model change to the proxy. The display

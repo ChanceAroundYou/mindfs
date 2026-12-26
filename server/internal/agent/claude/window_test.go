@@ -75,6 +75,44 @@ func TestClaudeRuntimeModelSwitchInvalidatesPriorWindow(t *testing.T) {
 	}
 }
 
+func TestClaudeWindowObserverReplaysEffectiveResult(t *testing.T) {
+	s := &session{model: "of[1m]", sessionKey: "session"}
+	result := func(raw string) {
+		t.Helper()
+		msg, err := claudeagent.ParseMessage([]byte(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.handleResultMessage(msg.(claudeagent.ResultMessage), []byte(raw))
+	}
+	result(`{"type":"result","subtype":"success","modelUsage":{"of[1m]":{"inputTokens":32,"contextWindow":475000}}}`)
+	measuredGeneration := s.windowGeneration
+	result(`{"type":"result","subtype":"success","modelUsage":{"of[1m]":{"inputTokens":64}}}`)
+
+	var reports []fold.WindowObservation
+	observe := windowObserverFunc(func(report fold.WindowObservation) {
+		reports = append(reports, report)
+	})
+	s.SetContextWindowObserver(observe)
+	if len(reports) != 1 || reports[0].WindowTokens != 475000 || reports[0].Source != fold.WindowSourceObserved ||
+		reports[0].Generation != measuredGeneration || reports[0].ContextEpoch != 0 {
+		t.Fatalf("late observer reports = %+v, want original measured result", reports)
+	}
+
+	s.SetContextWindowObserver(nil)
+	s.invalidateWindow()
+	result(`{"type":"result","subtype":"success","modelUsage":{"of[1m]":{"inputTokens":96}}}`)
+	reports = nil
+	s.SetContextWindowObserver(observe)
+	if len(reports) != 1 || !reports[0].Reset || reports[0].WindowTokens != 0 || reports[0].ContextEpoch != 1 {
+		t.Fatalf("late observer reports = %+v, want reset in new context epoch", reports)
+	}
+	result(`{"type":"result","subtype":"success","modelUsage":{"of[1m]":{"inputTokens":128,"contextWindow":300000}}}`)
+	if len(reports) != 2 || reports[1].WindowTokens != 300000 || reports[1].ContextEpoch != 1 {
+		t.Fatalf("observer reports = %+v, want live measurement in new context epoch", reports)
+	}
+}
+
 func TestClaudeWindowSourceGenerationAndConcurrentReportsAreUnique(t *testing.T) {
 	s := &session{model: "of", sessionKey: "session"}
 	var reports []fold.WindowObservation

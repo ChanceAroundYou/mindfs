@@ -13,7 +13,8 @@ type sessionWindowBridge struct {
 	entry *sessionEntry
 }
 
-// Caller holds the pool lock and has finished proxy registration.
+// Attach to the exact retained entry after proxy registration. Do not hold
+// p.mu: the adapter may immediately replay an observation through the bridge.
 func (p *Pool) attachWindowObserver(entry *sessionEntry) {
 	if p.compactProxy == nil || entry == nil {
 		return
