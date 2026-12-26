@@ -26838,6 +26838,7 @@ groups:
       - server/internal/agent/proxy/phase4_candidate_replay_test.go
     anchors:
       - 'server/cmd/live-compact-report/main_test.go:func TestReportRequiresObservedMetadata('
+      - 'server/cmd/live-compact-report/main_test.go:func TestReportEqualWritePriceDoesNotRequireWriteCounter('
       - 'server/internal/agent/proxy/live_compact_comparison_test.go:func TestReplayShadowSeparatesAppliedAndSimulated('
       - 'server/internal/agent/proxy/live_compact_followup_test.go:func TestReplayFoldFollowupRequiresContinuity('
       - 'server/internal/agent/proxy/live_compact_metadata_lc6_test.go:func TestMetadataExplicitZeroWriteVsMissing('
