@@ -1161,6 +1161,7 @@ groups:
       - web/tests/win-helper.test.mjs
     anchors:
       - scripts/deploy-all.sh:--skip-hasee-wsl
+      - scripts/deploy-all.sh:--skip=
       - scripts/deploy-wsl.sh:MINDFS_HASEEWSL_PORT
       - scripts/deploy-all.sh:--skip-pc-wsl
       - scripts/deploy-all.sh:--skip-fn

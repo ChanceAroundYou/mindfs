@@ -10,7 +10,7 @@
 #   bash scripts/deploy-all.sh --no-restart    # 所有设备仅安装，不重启
 #   bash scripts/deploy-all.sh --no-local-restart # 本机仅安装，远端设备正常重启
 #
-#   --skip-pc-wsl / --skip-hasee-wsl / --skip-fn / --skip-windows   跳过指定目标的安装、重启和探测
+#   --skip pc-wsl,hasee-wsl,fn,pc,hasee   跳过列表中的目标（可重复；windows 代表 pc 和 hasee）
 #   --list-targets                    只打印本次目标，不构建或部署
 # 环境变量:
 #   MINDFS_WIN_NODES   要部署的 Windows 边控端列表（缺省 "pc hasee"）
@@ -34,6 +34,7 @@ read -r -a WIN_TARGETS <<< "${MINDFS_WIN_NODES:-pc hasee}"
 WSL_HOST="${MINDFS_PCWSL_HOST:-${MINDFS_WSL_HOST:-pc-wsl}}"
 FN_HOST="${MINDFS_FN_HOST:-fn}"
 PC_HOST="${MINDFS_PC_HOST:-pc}"
+SKIP_LIST=()
 STAGE=".mindfs-deploy"   # worker 上的暂存目录（相对 $HOME），装完即删
 
 usage() {
@@ -46,6 +47,8 @@ while [[ $# -gt 0 ]]; do
     -m|--message) MESSAGE="${2:-}"; shift 2 ;;
     --no-restart) DO_RESTART=0; shift ;;
     --no-local-restart) LOCAL_RESTART=0; shift ;;
+    --skip) [[ $# -ge 2 && -n "$2" ]] || { echo "--skip 需要逗号分隔的节点列表" >&2; exit 2; }; SKIP_LIST+=("$2"); shift 2 ;;
+    --skip=*) SKIP_LIST+=("${1#--skip=}"); shift ;;
     --skip-pc-wsl) INCLUDE_WSL=0; shift ;;
     --skip-hasee-wsl) INCLUDE_HASEEWSL=0; shift ;;
     --skip-fn) INCLUDE_FN=0; shift ;;
@@ -54,6 +57,25 @@ while [[ $# -gt 0 ]]; do
     -h|--help) usage 0 ;;
     *) echo "未知参数: $1" >&2; usage 2 ;;
   esac
+done
+
+for skip_group in "${SKIP_LIST[@]}"; do
+  [[ -n "$skip_group" && "$skip_group" != ,* && "$skip_group" != *, && "$skip_group" != *,,* ]] || { echo "--skip 列表无效: $skip_group" >&2; exit 2; }
+  IFS=, read -r -a skip_nodes <<< "$skip_group"
+  for skip_node in "${skip_nodes[@]}"; do
+    case "$skip_node" in
+      pc-wsl) INCLUDE_WSL=0 ;;
+      hasee-wsl) INCLUDE_HASEEWSL=0 ;;
+      fn) INCLUDE_FN=0 ;;
+      pc|hasee|windows)
+        kept=()
+        for win_node in "${WIN_TARGETS[@]}"; do
+          [[ "$skip_node" == windows || "$win_node" == "$skip_node" ]] || kept+=("$win_node")
+        done
+        WIN_TARGETS=("${kept[@]}") ;;
+      *) echo "未知 --skip 目标: $skip_node" >&2; exit 2 ;;
+    esac
+  done
 done
 
 if [[ $LIST_TARGETS == 1 ]]; then
