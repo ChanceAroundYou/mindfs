@@ -25467,6 +25467,10 @@ groups:
       - server/internal/kanban/project_pilot_preflight.go
       - server/internal/api/http_routes.go
       - server/internal/api/http_task_project_pilot.go
+      # G-WTQ：Project Router 14 单任务受控操作——每次调用只推进状态机一步，按 root/task/
+      # 期望代次/权威同代主上下文校验；未决、错代、未冻结原样报错不吞，试点登记须正 TTL
+      # 且 CAS 唯一不抢占、资格不足即撤，不授予权限、不调模型、不改线上状态。
+      - server/internal/kanban/project_pilot_control.go
       # 工作树收尾不把登记消失当作产物已归档。未知文件保留原件，交主控核验。
       - server/internal/gitview/worktree_cleanup.go
       # G-WTQ：Project Router 2a 项目唯一负责人、多对话上下文隔离与回合授权绑定。
@@ -25813,6 +25817,10 @@ groups:
       # 冻结、切至项目方未配置试点、显式试点合格与回退原因，前后无新增回合/认领/动作/委托。
       - server/internal/kanban/project_pilot_preflight_test.go
       - server/internal/api/http_task_project_pilot_test.go
+      # G-WTQ：Project Router 14 单任务受控操作隔离回归——演练正常序列（冻结→切项目方→
+      # 登记→撤销→回退）、旧请求与错代、错任务、未决阻塞结清后安全重试、唯一试点不
+      # 被抢占、重启后记录仍在且受控操作可继续重试。
+      - server/internal/kanban/project_pilot_control_test.go
       - server/internal/gitview/worktree_remove_test.go
       - web/tests/worktree-finish.test.mjs
       # G-WTQ：Project Router 2a 项目负责人、多上下文隔离、授权版本、同号重绑后旧回调和迟到清理回归。
@@ -26314,6 +26322,13 @@ groups:
       - 'server/internal/kanban/project_action_intent_test.go:func TestLCProjectActionIntent('
       # G-WTQ：Project Router 13 本机单任务试点只读预检锚点。
       - 'server/internal/kanban/project_pilot_preflight.go:func (s *Service) ProjectPilotPreflight('
+      # G-WTQ：Project Router 14 单任务受控操作锚点。
+      - 'server/internal/kanban/project_pilot_control.go:func (s *Service) ProjectPilotFreezeTask('
+      - 'server/internal/kanban/project_pilot_control.go:func (s *Service) ProjectPilotSwitchToProjectTask('
+      - 'server/internal/kanban/project_pilot_control.go:func (s *Service) ProjectPilotRollbackToLegacyTask('
+      - 'server/internal/kanban/project_pilot_control.go:func (s *Service) ProjectPilotRegister('
+      - 'server/internal/kanban/project_pilot_control.go:func (s *Service) ProjectPilotRevoke('
+      - 'server/internal/kanban/project_pilot_control_test.go:func TestLCProjectPilotControl('
       # 同一项目内预检只看本任务，获批动作不得换图，旧结算回合须等同代、同 Run 收件。
       - 'server/internal/kanban/project_pilot_preflight_test.go:func TestLCProjectPilotPreflightOtherTask('
       - 'server/internal/kanban/project_action_intent_test.go:func TestLCProjectActionIntentAfterApproval('
