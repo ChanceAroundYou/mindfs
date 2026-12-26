@@ -30,10 +30,12 @@ func report(r io.Reader, w io.Writer) error {
 		Scenario *priceScenario `json:"simulated_price_sensitivity,omitempty"`
 	}{MetadataReplaySummary: summary}
 	if simulate {
-		s := &priceScenario{*readRatio, *writeRatio, make(map[string]float64)}
+		s := &priceScenario{Read: *readRatio, Write: *writeRatio, Net: make(map[string]float64), Batches: make(map[string]int)}
 		for harness, f := range summary.Followups {
-			if f.Sensitivity.Batches > 0 {
-				s.Net[harness] = f.Sensitivity.NetEquivalent(*readRatio, *writeRatio)
+			net, batches := f.PriceScenario(*readRatio, *writeRatio)
+			s.Batches[harness] = batches
+			if batches > 0 {
+				s.Net[harness] = net
 			}
 		}
 		out.Scenario = s
@@ -42,9 +44,10 @@ func report(r io.Reader, w io.Writer) error {
 }
 
 type priceScenario struct {
-	Read  float64            `json:"read_ratio"`
-	Write float64            `json:"write_ratio"`
-	Net   map[string]float64 `json:"estimated_net_input_equivalents"`
+	Batches map[string]int     `json:"comparable_batches"`
+	Read    float64            `json:"read_ratio"`
+	Write   float64            `json:"write_ratio"`
+	Net     map[string]float64 `json:"estimated_net_input_equivalents"`
 }
 
 func main() {
