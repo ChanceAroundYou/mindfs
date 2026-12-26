@@ -15,7 +15,8 @@ import (
 func buildMindFSMCPServers(addr, command string, channel ...string) []acp.McpServer {
 	addr = strings.TrimSpace(addr)
 	if addr == "" {
-		return nil
+		// ACP session/new requires an array even during probes. Hermes rejects null.
+		return []acp.McpServer{}
 	}
 	command = strings.TrimSpace(command)
 	if command == "" {

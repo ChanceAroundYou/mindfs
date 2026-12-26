@@ -1,8 +1,11 @@
 package acp
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
+
+	acpsdk "github.com/coder/acp-go-sdk"
 )
 
 func TestBuildMindFSMCPServersInjectsOneStdioServer(t *testing.T) {
@@ -35,11 +38,18 @@ func TestBuildMindFSMCPServersInjectsOneStdioServer(t *testing.T) {
 }
 
 func TestBuildMindFSMCPServersSkipsWhenAddrMissing(t *testing.T) {
-	if servers := buildMindFSMCPServers("", "/opt/mindfs/bin/mindfs"); len(servers) != 0 {
-		t.Fatalf("no gateway address must inject nothing, got %d", len(servers))
-	}
-	if servers := buildMindFSMCPServers("   ", ""); len(servers) != 0 {
-		t.Fatalf("blank address must inject nothing, got %d", len(servers))
+	for _, addr := range []string{"", "   "} {
+		req := acpsdk.NewSessionRequest{
+			Cwd:        "/workspace",
+			McpServers: buildMindFSMCPServers(addr, "/opt/mindfs/bin/mindfs"),
+		}
+		wire, err := json.Marshal(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(wire), `"mcpServers":[]`) {
+			t.Errorf("addr=%q: session/new must send an empty MCP array, got %s", addr, wire)
+		}
 	}
 }
 

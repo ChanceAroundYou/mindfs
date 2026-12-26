@@ -23753,16 +23753,18 @@ groups:
   - id: G-YQ
     title: "ACP 会话自动接入 mindfs MCP stdio server"
     kind: feature
-    symptom: "Claude/Codex 的 ACP 会话启动后 McpServers 是空数组，agent 工具列表里没有 mindfs 的 task_*/session_* 等 MCP 工具，只能退回 CLI；用户明确要求必须自动接，不能做成 opt-in 或留空。"
-    why: "MindFS 定制：session/new 与 resume 时由 buildMindFSMCPServers 把本节点 mindfs mcp 作为 stdio MCP server 自动注入 ACP McpServers，地址经 MINDFS_ADDR/MINDFS_CLI 从 managed env 传入，子进程复用本地 local-cli-tokens。上游没有这条注入、McpServers 为空；合上游若按上游覆盖，ACP 会话就失去整条 MCP 工具面，自动接入回退成空或手动配置。"
+    symptom: "有网关时漏掉注入，ACP 会话会失去 mindfs 的 task_*、session_* 等 MCP 工具。无网关时若发出 mcpServers: null，Hermes 探测返回 Invalid params，模型选择器显示问号。"
+    why: "buildMindFSMCPServers 在 session/new 和 resume 时按受管环境的 MINDFS_ADDR、MINDFS_CLI 接入本机 mindfs mcp。探测时可以没有网关，此时 session/new 的 mcpServers 仍须序列化为空数组，才能通过 ACP 参数校验。"
     files:
       - server/internal/agent/acp/mcp_autowire.go
       - server/internal/agent/acp/process.go
       - server/internal/agent/acp/process_lifecycle.go
       - docs/archive/plans/2026-12-12-mcp-unification-and-doc-gate.md
     tests:
+      # TestBuildMindFSMCPServersSkipsWhenAddrMissing 检查 SDK 序列化结果，避免 nil 与空列表长度相同而漏报。
       - server/internal/agent/acp/mcp_autowire_test.go
     anchors:
+      - 'server/internal/agent/acp/mcp_autowire.go:return []acp.McpServer{}'
       - 'server/internal/agent/acp/mcp_autowire.go:func buildMindFSMCPServers(addr, command string, channel ...string) []acp.McpServer {'
       - 'server/internal/agent/acp/process_lifecycle.go:McpServers: buildMindFSMCPServers(p.mcpAddr, p.mcpCommand, p.channel),'
       - 'server/internal/agent/acp/process_lifecycle.go:strings.TrimSpace(env["MINDFS_ADDR"])'
