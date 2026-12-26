@@ -45,14 +45,15 @@
   position: relative;
   font: inherit;
   font-size: 12px;
-  font-weight: 550;
+  font-weight: 500;
   line-height: 18px;
   white-space: nowrap;
   padding: 0 clamp(8px, 1vw, 13px);
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--text-primary);
+  color: var(--text-secondary);
+  color: light-dark(#5e6b80, var(--text-secondary));
   cursor: pointer;
 }
 /* Keep the whole header height tappable without filling it visually. */
@@ -62,9 +63,10 @@
   inset: -6px 0;
 }
 .pr-tabs button[aria-pressed="true"] {
+  font-weight: 600;
   color: var(--pr-accent);
   background: var(--panel-bg);
-  box-shadow: 0 1px 4px rgb(15 23 42 / 12%);
+  box-shadow: 0 1px 3px rgb(15 23 42 / 8%);
 }
 .pr-tabs button:focus-visible {
   outline: 2px solid var(--pr-accent);

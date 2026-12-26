@@ -83,6 +83,12 @@ test('project view switch fits the header and follows the breadcrumb node color'
   expect(css).toMatch(/\.pr-tabs button::after\s*\{[^}]*inset:\s*-6px 0/);
 });
 
+test('inactive view labels use muted blue-grey while the selected label carries the emphasis', () => {
+  const css = read('../src/components/task/projectWorkspace.css');
+  expect(css).toMatch(/\.pr-tabs button\s*\{[^}]*font-weight: 500;[^}]*color: light-dark\(#5e6b80, var\(--text-secondary\)\);/);
+  expect(css).toMatch(/\.pr-tabs button\[aria-pressed="true"\]\s*\{[^}]*font-weight: 600;[^}]*box-shadow: 0 1px 3px rgb\(15 23 42 \/ 8%\);/);
+});
+
 test('project chat has no persistent pause control or authorization toolbar', () => {
   const panel = read('../src/components/task/ProjectWorkspace.tsx');
   const menu = read('../src/components/file/DefaultListViewMenu.tsx');

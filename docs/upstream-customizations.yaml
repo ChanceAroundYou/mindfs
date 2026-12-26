@@ -26159,6 +26159,7 @@ groups:
       - 'web/src/components/file/DefaultListView.tsx:"--pr-accent": rootColor?.trim()'
       - 'web/src/components/task/projectWorkspace.css:color: var(--pr-accent);'
       - 'web/src/components/task/projectWorkspace.css:background: var(--node-badge-bg);'
+      - 'web/src/components/task/projectWorkspace.css:color: light-dark(#5e6b80, var(--text-secondary));'
       - 'server/internal/kanban/project_dialog_stop.go:func (s *Service) StopProjectDialog('
       - 'server/internal/kanban/project_dialog_stop_test.go:func TestProjectDialogStop('
       - 'server/internal/api/http_project_workspace.go:svc.StopProjectDialog(ctx, v.Main, cmd.MessageID)'
