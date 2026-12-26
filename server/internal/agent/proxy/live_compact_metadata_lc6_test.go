@@ -35,3 +35,20 @@ func TestLiveCompactMetadataKeepsSelectionAndFollowupFields(t *testing.T) {
 		t.Fatalf("missing counter read as zero: %+v", r.base.Cost)
 	}
 }
+
+func TestMetadataExplicitZeroWriteVsMissing(t *testing.T) {
+	for _, present := range []bool{false, true} {
+		r := &liveCompactMetadataRequest{}
+		r.base.Folds.Changed = true
+		totals := usageTotals{Seen: true, InputTokens: 17}.withPresence(true, present, true)
+		usage := totals.foldUsage()
+		r.recordEvidence(totals, usage.Source, "https://api.anthropic.com")
+		r.complete(200, usage, fold.CacheHot)
+		if r.base.UsageProvenance != fold.UsageProvenanceUpstream || !r.base.CacheReadPresent || r.base.CacheWritePresent != present {
+			t.Fatalf("bad presence: %+v", r.base)
+		}
+		if present && (r.base.Cost.AttributedRebuildTokens != 0 || r.base.Cost.AttributedRebuildSource != "cache_creation") || !present && r.base.Cost.AttributedRebuildTokens != -1 {
+			t.Fatalf("write present=%v: %+v", present, r.base.Cost)
+		}
+	}
+}

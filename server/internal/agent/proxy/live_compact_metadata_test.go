@@ -114,6 +114,9 @@ func TestLiveCompactMetadataCoversUnfoldedMainRequestWithoutPrivateContent(t *te
 	if record.GateDecision == "" || record.ProtectedBytes < 0 || record.CandidateBytes < 0 {
 		t.Fatalf("plan/gate = %+v", record)
 	}
+	if !record.CacheReadPresent || record.CacheWritePresent != true || record.UsageProvenance != fold.UsageProvenanceRelay {
+		t.Fatalf("cache presence read=%v write=%v provenance=%s", record.CacheReadPresent, record.CacheWritePresent, record.UsageProvenance)
+	}
 	if record.CacheStateAfter != fold.CacheHot || record.Usage.CacheRead != 80000 || !record.Completed {
 		t.Fatalf("response/cache = %+v", record)
 	}
@@ -307,6 +310,9 @@ func TestLiveCompactMetadataResponsesRouteRecordsMainRequest(t *testing.T) {
 	record := waitLiveCompactMetadata(t, dir, 1)[0]
 	if record.Route != liveCompactRouteResponses || record.Harness != harnessCodex {
 		t.Fatalf("route/harness = %+v", record)
+	}
+	if !record.CacheReadPresent || record.CacheWritePresent != false || record.UsageProvenance != fold.UsageProvenanceRelay {
+		t.Fatalf("cache presence read=%v write=%v provenance=%s", record.CacheReadPresent, record.CacheWritePresent, record.UsageProvenance)
 	}
 	if record.ActualContextTokens != 130000 || record.Usage.CacheRead != 90000 || !record.Completed {
 		t.Fatalf("response accounting = %+v", record)

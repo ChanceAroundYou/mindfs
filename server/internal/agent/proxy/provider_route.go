@@ -290,5 +290,8 @@ func (s *Server) handleProvider(w http.ResponseWriter, r *http.Request) {
 	if scanned && gate.decision != "" {
 		logLiveCompactProvider(key, gate, result, usage)
 	}
+	if evidenceScanner != nil && !evidenceScanner.ParseFailed() {
+		metadata.recordEvidence(evidenceScanner.Totals(), usage.Source, target.base)
+	}
 	metadata.finish(s, key, resp.StatusCode, usage)
 }

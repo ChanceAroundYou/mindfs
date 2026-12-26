@@ -459,7 +459,9 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 	s.recordBoundProxyResponseUsage(resp, scanner, token, chatStateKey, turn, requestSample, messagesLedger, chatLedger, chatConversation, trackMessages)
 	if metadata != nil {
 		totals, _ := responseUsageSample(resp, scanner)
-		metadata.finish(s, activeStateKey, resp.StatusCode, totals.foldUsage())
+		usage := totals.foldUsage()
+		metadata.recordEvidence(totals, usage.Source, realBaseURL)
+		metadata.finish(s, activeStateKey, resp.StatusCode, usage)
 	}
 }
 

@@ -70,6 +70,9 @@ type liveCompactMetadataRecord struct {
 	CacheStateAfter     string                     `json:"cache_state_after"`
 	Cold                bool                       `json:"cold"`
 	ColdReason          string                     `json:"cold_reason"`
+	CacheReadPresent    bool                       `json:"cache_read_present"`
+	CacheWritePresent   bool                       `json:"cache_write_present"`
+	UsageProvenance     string                     `json:"usage_provenance,omitempty"`
 	Usage               fold.Usage                 `json:"usage"`
 	Cost                metadataCost               `json:"cost"`
 	Folds               metadataFolds              `json:"folds"`
@@ -351,7 +354,7 @@ func (r *liveCompactMetadataRequest) complete(status int, usage fold.Usage, afte
 	r.base.Usage = usage
 	r.base.CacheStateAfter = after
 	r.base.ActualContextTokens = -1
-	r.base.Cost.AttributedRebuildTokens, r.base.Cost.AttributedRebuildSource = metadataAttributedRebuild(r.base.Folds.Changed, usage)
+	r.base.Cost.AttributedRebuildTokens, r.base.Cost.AttributedRebuildSource = metadataAttributedRebuild(r.base.Folds.Changed, usage, r.base.CacheWritePresent)
 	if usage.Source == fold.UsageSourceResponse {
 		r.base.ActualContextTokens = usage.ContextTokens
 		r.base.TokenSource = "response_usage"
