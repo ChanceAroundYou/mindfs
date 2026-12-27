@@ -11,11 +11,11 @@ import (
 
 // workspaceGitRoot identifies a real checkout boundary, including a linked
 // worktree inside another checkout. A bare .git marker is not sufficient.
-func workspaceGitRoot(path string) string {
+func workspaceGitRoot(parent context.Context, path string) string {
 	if path == "" {
 		return ""
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", "-C", path, "rev-parse", "--show-toplevel")
 	out, err := cmd.Output()
@@ -33,16 +33,13 @@ func workspaceGitRoot(path string) string {
 // workspaceAncestors are acquired as intent locks, so siblings can write concurrently
 // while an exclusive writer of any ancestor excludes descendants. A linked
 // Git checkout is a separate workspace even if it is physically nested.
-func workspaceAncestors(path string) []string {
+func workspaceAncestors(ctx context.Context, path string) []string {
 	if path == "" {
 		return nil
 	}
-	boundary := workspaceGitRoot(path)
+	boundary := workspaceGitRoot(ctx, path)
 	var reversed []string
 	for current := filepath.Dir(path); current != path; current = filepath.Dir(current) {
-		if boundary != "" && !projectWorkspaceOverlaps(boundary, current) {
-			break
-		}
 		// Do not acquire ancestors outside the checkout boundary.
 		if boundary != "" {
 			rel, err := filepath.Rel(boundary, current)
@@ -69,9 +66,12 @@ func modeForWorkspace(exclusive bool) workspaceMode {
 }
 
 func (g *WriterGate) acquireWorkspace(ctx context.Context, path, branch string, exclusive bool) (func(), error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	key := normalizeWorkspaceKey(path, branch)
 	releases := make([]func(), 0)
-	for _, ancestor := range workspaceAncestors(key.path) {
+	for _, ancestor := range workspaceAncestors(ctx, key.path) {
 		release, err := g.acquireWorkspaceExact(ctx, ancestor, "", workspaceIntent)
 		if err != nil {
 			for i := len(releases) - 1; i >= 0; i-- {
@@ -115,7 +115,7 @@ func (g *WriterGate) tryAcquireWorkspaceExact(path, branch string, mode workspac
 func (g *WriterGate) TryAcquireWorkspace(path, branch string) (bool, func()) {
 	key := normalizeWorkspaceKey(path, branch)
 	var releases []func()
-	for _, ancestor := range workspaceAncestors(key.path) {
+	for _, ancestor := range workspaceAncestors(context.Background(), key.path) {
 		ok, release := g.tryAcquireWorkspaceExact(ancestor, "", workspaceIntent)
 		if !ok {
 			for i := len(releases) - 1; i >= 0; i-- {

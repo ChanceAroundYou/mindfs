@@ -97,7 +97,7 @@ func TestWriterGateRealNestedGitWorktree(t *testing.T) {
 		t.Fatalf("independent linked worktree blocked: %v", err)
 	}
 	other()
-	if !projectWorkspaceSeparateCheckouts(root, nested) {
+	if !projectWorkspaceSeparateCheckouts(t.Context(), root, nested) {
 		t.Fatal("linked worktree boundary not recognized")
 	}
 	fake := filepath.Join(root, "fake")
@@ -107,7 +107,7 @@ func TestWriterGateRealNestedGitWorktree(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(fake, ".git"), []byte("not a worktree"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if projectWorkspaceSeparateCheckouts(root, fake) {
+	if projectWorkspaceSeparateCheckouts(t.Context(), root, fake) {
 		t.Fatal("invalid marker treated as checkout boundary")
 	}
 	ctx2, cancel2 := context.WithTimeout(context.Background(), 100*time.Millisecond)
@@ -184,5 +184,25 @@ func TestWriterGateMissingChildSymlinkIdentity(t *testing.T) {
 	b := normalizeWorkspaceKey(filepath.Join(alias, "missing", "child"), "other")
 	if a != b {
 		t.Fatalf("missing child identities differ: %v %v", a, b)
+	}
+}
+
+func TestWriterGateCancelledBeforeAcquiringFreeWorkspace(t *testing.T) {
+	gate := NewWriterGate()
+	root := t.TempDir()
+	child := filepath.Join(root, "child")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, acquire := range []func(context.Context, string, string) (func(), error){gate.AcquireWorkspace, gate.AcquireWorkspaceShared} {
+		release, err := acquire(ctx, child, "")
+		if release != nil {
+			release()
+		}
+		if err != context.Canceled || release != nil {
+			t.Fatalf("cancelled writer acquired a free workspace: %v", err)
+		}
+		if gate.IsWorkspaceHeld(root, "") {
+			t.Fatal("cancelled writer leaked a parent intent")
+		}
 	}
 }

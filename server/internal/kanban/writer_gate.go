@@ -257,6 +257,10 @@ func (g *WriterGate) acquireWorkspaceExact(ctx context.Context, path, branch str
 	release := func() { releaseOnce.Do(func() { lock.release(mode) }) }
 
 	lock.mu.Lock()
+	if err := ctx.Err(); err != nil {
+		lock.mu.Unlock()
+		return nil, err
+	}
 	// 有空位且没人排队就立即拿到；队列非空时按 FIFO 排，避免新来者插队。
 	if len(lock.waiters) == 0 && lock.canGrant(mode) {
 		lock.add(mode)
@@ -269,6 +273,10 @@ func (g *WriterGate) acquireWorkspaceExact(ctx context.Context, path, branch str
 
 	select {
 	case <-waiter.ready:
+		if err := ctx.Err(); err != nil {
+			release()
+			return nil, err
+		}
 		return release, nil
 	case <-ctx.Done():
 		lock.mu.Lock()
@@ -299,7 +307,7 @@ func (g *WriterGate) AcquireWorkspaceShared(ctx context.Context, path, branch st
 // IsWorkspaceHeld reports writers at this path, its ancestors, or descendants.
 func (g *WriterGate) IsWorkspaceHeld(path, branch string) bool {
 	key := normalizeWorkspaceKey(path, branch)
-	for _, ancestor := range workspaceAncestors(key.path) {
+	for _, ancestor := range workspaceAncestors(context.Background(), key.path) {
 		lock := g.workspaceLockFor(normalizeWorkspaceKey(ancestor, ""))
 		lock.mu.Lock()
 		held := lock.exclusive || lock.shared > 0
