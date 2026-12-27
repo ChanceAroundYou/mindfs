@@ -59,11 +59,15 @@ func (s *Service) drainFrozenTaskWake(ctx context.Context, store *TaskStore,
 		rollback()
 		return false, err
 	}
+	ownerRef := "task-wake:" + r.target.UserID
+	if r.project != nil {
+		ownerRef = "project-task-wake:" + r.target.UserID
+	}
 	if !found || wakeup.status != "claimed" || wakeup.claimedBy != request ||
 		wakeup.rootID != rootID || wakeup.sessionKey != r.target.SessionKey ||
 		wakeup.sourceKind != string(taskWakeSource) || wakeup.sourceID != r.TaskID ||
 		wakeup.changeVersion == "" || wakeup.changeVersion != r.cursor ||
-		wakeup.reason == "" || wakeup.ownerRef != "task-wake:"+r.target.UserID {
+		wakeup.reason == "" || wakeup.ownerRef != ownerRef {
 		rollback()
 		return false, nil
 	}
@@ -91,6 +95,14 @@ func (s *Service) drainFrozenTaskWake(ctx context.Context, store *TaskStore,
 	if claim.Generation != rec.generation-1 ||
 		claim.BindingRevision != rec.binding.Revision ||
 		claim.BindingHash != projectCutoverBindingDigest(rec.binding) {
+		rollback()
+		return false, nil
+	}
+
+	// A native subscription is scoped to the generation before the freeze.
+	if p := r.project; p != nil && (p.Kind != "project_task_wake" ||
+		p.ProjectID != rec.binding.ProjectID || wakeup.projectID != p.ProjectID ||
+		p.Generation != claim.Generation || p.Revision != claim.BindingRevision) {
 		rollback()
 		return false, nil
 	}
@@ -169,7 +181,7 @@ func (s *Service) drainFrozenTaskWake(ctx context.Context, store *TaskStore,
 		main.ContextKey != payload.ContextKey || main.OwnerID != payload.OwnerID ||
 		main.NodeID != payload.NodeID || main.RootInstance != payload.RootInstance ||
 		main.Revision != payload.Revision || main.SessionKey != payload.SessionKey ||
-		receipt.SessionKey != main.SessionKey {
+		receipt.SessionKey != main.SessionKey || r.project != nil && r.target.SessionKey != main.SessionKey {
 		return false, nil
 	}
 

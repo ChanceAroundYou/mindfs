@@ -92,3 +92,50 @@ func TestProjectAcceptanceWakeWithoutPendingSweep(t *testing.T) {
 		t.Fatalf("acceptance should change only the current generation once: %s -> %s", before, after)
 	}
 }
+
+func TestNativeProjectWakeFrozenReceiptAfterRestart(t *testing.T) {
+	f, id := lcWakeResumableProject(t)
+	f.setTaskError(id, "frozen while being processed")
+	f.sweepOK()
+	request := f.requestFor(id)
+	rows := lcWakeProjectRows(t, f, id)
+	if len(rows) != 1 || request == "" || rows[0].request != request {
+		t.Fatalf("missing native wake: %+v", rows)
+	}
+	frozen := f.freeze(id, rows[0].project.Generation)
+	f.advance(time.Minute)
+	f.sweepOK()
+	lcWakeDrainExpectBlocked(t, f, id, frozen.Generation, request, 0)
+	f.process(request)
+	f.restart()
+	for _, change := range []func(*projectTaskWakeTarget){
+		func(p *projectTaskWakeTarget) { p.Generation++ },
+		func(p *projectTaskWakeTarget) { p.Revision++ },
+		func(p *projectTaskWakeTarget) { p.ProjectID += "-other" },
+	} {
+		row := rows[0]
+		target := *row.project
+		change(&target)
+		row.project = &target
+		if handled, err := f.svc.drainFrozenTaskWake(f.ctx, f.e.store, &row, f.now); err != nil || handled {
+			t.Fatalf("mismatched subscription settled: %+v handled=%t err=%v", target, handled, err)
+		}
+		lcWakeDrainExpectBlocked(t, f, id, frozen.Generation, request, 1)
+	}
+	f.advance(time.Minute)
+	f.sweepOK()
+	if state := lcWakeDrainState(t, f, id); state.UnresolvedClaims != 0 {
+		t.Fatalf("processed native wake blocks rollback: %+v", state)
+	}
+	if wakes := f.wakes(id); len(wakes) != 1 || wakes[0].status != "done" || wakes[0].request != request {
+		t.Fatalf("original wake not settled: %+v", wakes)
+	}
+	if active := lcWakeProjectRows(t, f, id); len(active) != 0 {
+		t.Fatalf("rearmed frozen subscription: %+v", active)
+	}
+	f.rollbackLegacy(id, frozen.Generation)
+	f.sweepOK()
+	if f.agent.calls.Load() != 1 || len(f.messages()) != 1 || len(f.extern) != 0 {
+		t.Fatal("settlement replayed the original event")
+	}
+}

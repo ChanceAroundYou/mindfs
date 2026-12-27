@@ -146,6 +146,17 @@ func (s *Service) recoverSingleProjectTaskWake(ctx context.Context, store *TaskS
 }
 
 func (p *ProjectWaitStore) rearmProjectTaskWake(ctx context.Context, tx *sql.Tx, root, task string, r taskWakeRow, cursor string, now time.Time) error {
-	_, err := p.insertWaitTx(ctx, tx, ProjectWaitRegistration{RootID: root, ProjectID: r.project.ProjectID, SessionKey: r.target.SessionKey, OwnerRef: "project-task-wake:" + r.target.UserID, Mode: ProjectWaitModeAny, Target: r.projectTarget, Cursor: cursor, Conditions: []ProjectWaitConditionSpec{{ConditionID: "change", SourceKind: taskWakeSource, SourceID: task}}}, now)
+	// A late receipt may finish its old wake, but must not recreate a
+	// subscription after the owner has frozen or changed generation.
+	rec, ok, err := loadCutoverRecordTx(ctx, tx, root, task)
+	if err != nil {
+		return err
+	}
+	if !ok || rec.phase != ProjectCutoverPhaseActive || rec.owner != ProjectCutoverSideProject ||
+		rec.generation != r.project.Generation || rec.binding.Revision != r.project.Revision ||
+		rec.binding.ProjectID != r.project.ProjectID {
+		return nil
+	}
+	_, err = p.insertWaitTx(ctx, tx, ProjectWaitRegistration{RootID: root, ProjectID: r.project.ProjectID, SessionKey: r.target.SessionKey, OwnerRef: "project-task-wake:" + r.target.UserID, Mode: ProjectWaitModeAny, Target: r.projectTarget, Cursor: cursor, Conditions: []ProjectWaitConditionSpec{{ConditionID: "change", SourceKind: taskWakeSource, SourceID: task}}}, now)
 	return err
 }

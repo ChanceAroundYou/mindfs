@@ -25905,6 +25905,8 @@ groups:
       - server/internal/kanban/project_wake_route_delivery.go
       # G-WTQ：冻结后在途唤醒收尾——只读核对原请求、原任务与代次证据后结清原认领，
       # 收到/消费不算处理，缺证仍阻塞，冻结中绝不重投。
+      # TestNativeProjectWakeFrozenReceiptAfterRestart：原生订阅须核对项目、旧代次和绑定版本，
+      # 已处理后重启可结清，不得重复调用模型或重新登记冻结的订阅。
       - server/internal/kanban/project_wake_drain.go
       # G-WTQ：Project Router 事件消费按 ProjectCutover 归属复核，接管后心跳/结算在
       # 项目主对话证据下阻止旧模型重复调用，冻结/未知绑定退避且不阻塞其他任务。
