@@ -109,7 +109,15 @@ func (s *Service) startSubagentSubscription(in subagentSessionInput, child *sess
 		return
 	}
 	go func() {
-		defer activeSubagentSubscriptions.Delete(key)
+		// A completion handler can immediately start the next subscription.
+		// Release the old turn and its deduplication key before notifying it.
+		var turnID string
+		defer func() {
+			activeSubagentSubscriptions.Delete(key)
+			if turnID != "" && in.OnSubAgentTurnFinished != nil {
+				in.OnSubAgentTurnFinished(child.Key, turnID)
+			}
+		}()
 		ctx, cancel := context.WithCancel(in.Pool.Context())
 		activeTurnID := registerActiveTurn(in.RootID, child.Key, cancel, "")
 		defer unregisterActiveTurn(in.RootID, child.Key, activeTurnID)
@@ -148,15 +156,10 @@ func (s *Service) startSubagentSubscription(in subagentSessionInput, child *sess
 		// receiver-thread 子会话与 Claude 合成子代理走同一张 pending 真相表：
 		// 不登记的话服务端永远报 idle，前端只能按流事件本地点亮，5 秒轮询又按服务端
 		// 真相把它抹掉 —— 同一轮里灯以轮询周期闪烁（事件回合 vs 用户回合互相覆盖）。
-		turnID := subagentTurnID(child, activeTurnID)
+		turnID = subagentTurnID(child, activeTurnID)
 		if in.OnSubAgentAttached != nil {
 			in.OnSubAgentAttached(child, turnID)
 		}
-		defer func() {
-			if in.OnSubAgentTurnFinished != nil {
-				in.OnSubAgentTurnFinished(child.Key, turnID)
-			}
-		}()
 		markDone := attachBackgroundSessionUpdates(ctx, in, child, runtime)
 		if err := subscriber.SubscribeThreadEvents(ctx); err != nil && ctx.Err() == nil {
 			log.Printf("[subagent] subscription.error root=%s session=%s receiver=%s err=%v", in.RootID, child.Key, receiverThreadID, err)

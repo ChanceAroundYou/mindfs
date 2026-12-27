@@ -27335,6 +27335,7 @@ groups:
     why: |
       Claude 子代理按父工具调用与子任务 ID 匹配配置档，状态栏和卡片不展示底层供应商模型。
       Codex 在父连接观察子线程，无法恢复时只读当前子轮；卡片显示实际输出。
+      通知子轮结束前释放该轮订阅，避免紧接到来的下一轮被误判为重复订阅。
     boundary: "模型信息按子线程隔离，历史详情只读，不修改父会话的配置和转录。"
     files:
       - web/src/app/appSession.ts
@@ -27386,6 +27387,7 @@ groups:
       - web/tests/collab-tool-details.test.ts
       - web/tests/subagent-model.test.ts
     anchors:
+      - 'server/internal/api/usecase/session_subagent_observer_test.go:finished observer still blocks the next subscription'
       - 'server/internal/api/usecase/session_subagent_synthetic.go:func (in SendMessageInput) claudeChildInput('
       - "web/src/app/revertFailedAgent.ts:export function revertFailedAgent"
       - 'server/internal/api/usecase/session_subagent_model.go:func withClaudeChildModels'

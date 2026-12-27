@@ -57,7 +57,13 @@ func TestCodexSubagentObservesParentConnection(t *testing.T) {
 		done := make(chan string, 1)
 		var start string
 		input.OnSubAgentAttached = func(c *session.Session, id string) { start = id }
-		input.OnSubAgentTurnFinished = func(key, id string) { done <- id }
+		input.OnSubAgentTurnFinished = func(key, id string) {
+			// A new turn can arrive synchronously with the completion notice.
+			if _, busy := activeSubagentSubscriptions.Load(input.RootID + ":" + key + ":child"); busy {
+				t.Error("finished observer still blocks the next subscription")
+			}
+			done <- id
+		}
 		s.ensureSubagentSessions(ctx, input)
 		select {
 		case id := <-done:
