@@ -185,11 +185,16 @@ func TestPressureMinimumWithEmergencyEscape(t *testing.T) {
 		}
 		in.Current++
 		in.PendingNet = 1200
+		if b, _ = DecidePolicy(cfg, in); b.CommitNew {
+			t.Fatal("unverified current size bypassed savings floor")
+		}
+		in.Estimate.Actual = in.Current
 		b, d = DecidePolicy(cfg, in)
 		if !b.CommitNew || b.MinNetTokens != 0 || b.eventLimit <= 0 || d.PolicyReason != PolicyWindowEmergency {
 			t.Fatalf("blocked at 95%%: %+v", d)
 		}
 		in.Current = cfg.windowPolicy.pressure
+		in.Estimate.Actual = in.Current
 		in.Estimate.Est = tc.window * 10
 		if b, _ = DecidePolicy(cfg, in); b.CommitNew {
 			t.Fatal("wire size by itself bypassed savings floor")
@@ -197,6 +202,10 @@ func TestPressureMinimumWithEmergencyEscape(t *testing.T) {
 		in.Estimate.Growth = tc.window
 		if b, _ = DecidePolicy(cfg, in); b.CommitNew {
 			t.Fatal("unverified growth bypassed savings floor")
+		}
+		in.Estimate.ForwardEst = in.Current
+		if b, _ = DecidePolicy(cfg, in); !b.CommitNew {
+			t.Fatal("calibrated growth did not unlock rescue")
 		}
 	}
 }
