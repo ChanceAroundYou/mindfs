@@ -97,7 +97,7 @@ func (s *responsesStream) consume() {
 			Usage   json.RawMessage `json:"usage"`
 		} `json:"response"`
 	}
-	if !uniqueJSON(s.data) || json.Unmarshal(s.data, &e) != nil {
+	if json.Unmarshal(s.data, &e) != nil || !uniqueValidatedJSON(s.data) {
 		s.malformed = true
 		return
 	}

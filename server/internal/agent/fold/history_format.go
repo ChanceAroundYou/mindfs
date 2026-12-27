@@ -20,18 +20,42 @@ type formatResult struct {
 }
 
 type formatParser struct {
-	b   []byte
-	i   int
-	bad bool
+	b           []byte
+	i           int
+	bad         bool
+	historyHash *formatHash
+	segment     int
 }
 
 func (p *formatParser) space() {
+	start := p.i
 	for p.i < len(p.b) && (p.b[p.i] == ' ' || p.b[p.i] == '\n' || p.b[p.i] == '\r' || p.b[p.i] == '\t') {
 		p.i++
+	}
+	if p.historyHash != nil && p.i > start {
+		p.historyHash.Write(p.b[p.segment:start])
+		p.segment = p.i
 	}
 }
 func (p *formatParser) str() {
 	p.i++
+	start := p.i
+	offset := bytes.IndexByte(p.b[start:], '"')
+	if offset < 0 {
+		p.i = len(p.b)
+		p.bad = true
+		return
+	}
+	quote := start + offset
+	slash := quote
+	for slash > start && p.b[slash-1] == '\\' {
+		slash--
+	}
+	p.i = quote + 1
+	if (quote-slash)%2 == 0 {
+		return
+	}
+	// Dense escaped quotes are cheaper to scan directly after the first.
 	for p.i < len(p.b) {
 		c := p.b[p.i]
 		p.i++
@@ -244,12 +268,13 @@ func formatHistory(b []byte, end, want int) formatResult {
 					p.i++
 					p.space()
 				}
-				item := p.i
+				p.historyHash, p.segment = &hist, p.i
 				p.value(0)
 				if p.bad || p.i > end {
 					return out
 				}
-				normalized(&hist, b[item:p.i])
+				hist.Write(b[p.segment:p.i])
+				p.historyHash = nil
 				out.stamp.count++
 				if out.stamp.count == want {
 					out.prefix = hist.Sum()
