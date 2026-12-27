@@ -29,14 +29,18 @@ func (projectApprovalModelFunc) CloseRouterSession(context.Context, string, stri
 // calls the real Kanban service, which launches the frozen graph without a model turn.
 func TestProjectApprovalHTTPStartsOriginalRunOnce(t *testing.T) {
 	for _, adapter := range []string{"claude", "codex"} {
-		t.Run(adapter, func(t *testing.T) { testProjectApprovalHTTP(t, adapter, false) })
+		t.Run(adapter, func(t *testing.T) { testProjectApprovalHTTP(t, adapter, "direct") })
 	}
 }
 func TestProjectApprovalRecoveryStartsOriginalRunOnce(t *testing.T) {
-	testProjectApprovalHTTP(t, "claude", true)
+	testProjectApprovalHTTP(t, "claude", "startup")
 }
 
-func testProjectApprovalHTTP(t *testing.T, adapter string, recovery bool) {
+func TestProjectApprovalRetryStartsOriginalRunOnce(t *testing.T) {
+	testProjectApprovalHTTP(t, "codex", "retry")
+}
+
+func testProjectApprovalHTTP(t *testing.T, adapter, recovery string) {
 	f := newPendingAskAnswerFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -116,7 +120,15 @@ func testProjectApprovalHTTP(t *testing.T, adapter string, recovery bool) {
 		t.Fatalf("runs before approval: %d; %v", len(before), err)
 	}
 	const answer = `{"root_id":"root-1","action":"approve"}`
-	if recovery {
+	if recovery == "retry" {
+		if _, err := f.lifecycle.DecideTaskApproval(ctx, card.ID, kanban.PendingAskDecisionInput{Decision: kanban.PendingAskDecisionApprove, ActorRole: kanban.PendingAskActorUser, ActorUserID: "acct-1"}); err != nil {
+			t.Fatal(err)
+		}
+		if code, _ := postPendingAskAnswer(t, f.handler, f.taskID, card.ID, `{"root_id":"root-1","action":"approve","note":"amended"}`, nil); code != http.StatusConflict {
+			t.Fatalf("changed approval note accepted: %d", code)
+		}
+	}
+	if recovery == "startup" {
 		if _, err := f.lifecycle.DecideTaskApproval(ctx, card.ID, kanban.PendingAskDecisionInput{Decision: kanban.PendingAskDecisionApprove, ActorRole: kanban.PendingAskActorUser, ActorUserID: "acct-1"}); err != nil {
 			t.Fatal(err)
 		}
