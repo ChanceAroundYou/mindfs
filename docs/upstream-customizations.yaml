@@ -21205,6 +21205,7 @@ groups:
     kind: feature
     symptom: "体检面板此前会扫描本机所有项目并列出「其他 N 个会话」，带排序与筛选；现在只诊断当前会话，没有跨会话清单。面板正文的左右内边距与 header/footer 对齐，复制会话信息是菜单容器右上角的纯图标。"
     why: "这是用户明确的产品决定：维护/体检永远只针对当前会话，不扫描其他会话。跨会话扫描既慢又会把无关会话卷进操作面。单会话诊断用 manager.GetMeta 只读一条 meta，救援/清图/删空会话共用同一入口；批量诊断仅保留给看板 Router 工具与后台 sweeper。合上游时若恢复成 rootless 全库扫描，就违背这条产品边界。"
+    # 会话信息折叠，预览只展示一次预计回收量。清理图片、删空会话以及恢复备份须单独确认。
     files:
       - "docs/archive/plans/2026-12-04-session-health-current-only.md"
       - "server/internal/api/http_session_maintenance.go"
@@ -21220,11 +21221,15 @@ groups:
       - "web/src/shared/sessionMaintenance.ts"
       - "web/tests/session-maintenance-timeout.test.mjs"
       - "web/tests/session-maintenance.test.mjs"
+      - "web/tests/session-maintenance-panel.test.ts"
     tests:
       - "web/tests/session-maintenance.test.mjs"
+      - "web/tests/session-maintenance-panel.test.ts"
       - "web/tests/session-maintenance-timeout.test.mjs"
       - "server/internal/api/http_session_maintenance_test.go"
     anchors:
+      - "web/src/components/session/SessionMaintenancePanel.tsx:export function MaintenanceBody"
+      - "web/tests/session-maintenance-panel.test.ts:preview shows size once, only a nonempty preview permits rescue"
       - "server/internal/api/usecase/session_maintenance.go:func (s *Service) SessionMaintenanceDiagnoseSession"
       - "server/internal/api/usecase/session_maintenance.go:func (s *Service) sessionMaintenanceEntryByKey"
       - "server/internal/api/http_session_maintenance.go:r.URL.Query().Get(\"session\")"
