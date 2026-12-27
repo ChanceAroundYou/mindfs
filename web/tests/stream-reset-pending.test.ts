@@ -1,3 +1,4 @@
+import { SessionDispatcher } from "../src/services/session/sessionDispatcher";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createRealtimeWsHandlers } from "../src/app/realtimeWsHandlers";
 import { createRealtimeWsSessionStreamHandler, flushPendingChunks } from "../src/app/realtimeWsSessionStream";
@@ -21,7 +22,7 @@ function harness() {
   const handlers = createRealtimeWsHandlers(ctx, { handleSessionStream: stream } as any);
   const chunk = (text: string, s = "s", type = "message_chunk") => handlers["session.stream"](null, { root_id: "r", session_key: s, _nodeId: node.current, _replay: true, event: { type, mindfs_id: "m", data: { content: text, id: "t" } } });
   const reset = (s = "s", node = "n", root = "r") => handlers["session.stream.reset"](null, { root_id: root, session_key: s, _nodeId: node });
-  return { log, cache, chunk, reset, node };
+  return { log, cache, chunk, reset, node, handlers };
 }
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => { flushPendingChunks(); vi.useRealTimers(); });
@@ -57,4 +58,24 @@ test("无缓存仍清空对应缓冲，不影响其他会话及被拒绝节点�
   h.reset("missing"); h.reset("other", "other-node"); h.reset("s", "n", "");
   vi.advanceTimersByTime(16);
   expect(h.log).toEqual([["agent", "r", "other", "keep"], ["agent", "r", "s", "valid"]]);
+});
+
+test("同一帧内的思考与正文按到达顺序显示", () => {
+  const h = harness();
+  h.chunk("T1", "s", "thought_chunk"); h.chunk("A1");
+  h.chunk("T2", "s", "thought_chunk"); h.chunk("A2");
+  flushPendingChunks();
+  expect(h.log.map(v => v[3])).toEqual(["T1","A1","T2","A2"]);
+});
+
+test.each([true,false])("迟到快照不能清空当前执行，空快照 %s", empty => {
+  const h = harness();
+  const ds = new SessionDispatcher(() => "n", () => "r");
+  ds.subscribeEvents(e => (h.handlers as any)[e.type]?.(null, e.payload));
+  const base = {root_id:"r", session_key:"s", epoch:"one"};
+  const chunk = (content: string) => ({type:"message_chunk", mindfs_id:content, data:{content}});
+  ds.emitDecrypted("session.stream","s",{...base,revision:12,execution_id:"new",event:chunk("NEW")},{});
+  ds.emitDecrypted("session.stream","s",{...base,revision:10,execution_id:"old",events:empty?[]:[chunk("OLD")],reset:true},{});
+  flushPendingChunks();
+  expect(h.log.map(v => v[3])).toEqual(["NEW"]);
 });

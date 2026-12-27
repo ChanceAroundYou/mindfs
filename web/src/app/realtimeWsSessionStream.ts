@@ -47,18 +47,14 @@ type ChunkAppliers = {
  * 放在模块级而不是 handler 闭包里：`createRealtimeWsSessionStreamHandler` 会因为
  * 依赖变化重建，闭包里的缓冲会丢文本。
  */
-const pendingAgentChunks = new Map<string, PendingChunk>();
-const pendingThoughtChunks = new Map<string, PendingChunk>();
+let pendingChunks: PendingChunk[] = [];
 let chunkFlushTimer: ReturnType<typeof setTimeout> | null = null;
 let chunkAppliers: ChunkAppliers | null = null;
 
 /** Reset 只丢弃目标会话尚未应用的流块，不影响其他会话。 */
 export function discardPendingSessionChunks(nodeID: string, rootID: string, sessionKey: string) {
-  for (const chunks of [pendingAgentChunks, pendingThoughtChunks]) {
-    for (const [key, entry] of chunks) {
-      if (entry.nodeID === nodeID && entry.rootID === rootID && entry.sessionKey === sessionKey) chunks.delete(key);
-    }
-  }
+  pendingChunks = pendingChunks.filter(entry =>
+    entry.nodeID !== nodeID || entry.rootID !== rootID || entry.sessionKey !== sessionKey);
 }
 
 function scheduleChunkFlush() {
@@ -76,52 +72,28 @@ export function flushPendingChunks() {
   }
   const appliers = chunkAppliers;
   if (!appliers) return;
-  const agents = Array.from(pendingAgentChunks.values());
-  const thoughts = Array.from(pendingThoughtChunks.values());
-  pendingAgentChunks.clear();
-  pendingThoughtChunks.clear();
-  for (const entry of agents) {
-    appliers.agent(
-      entry.rootID,
-      entry.sessionKey,
-      entry.content,
-      entry.runtimeMeta,
-      entry.timestamp,
-      entry.mindfsID,
-    );
-  }
-  for (const entry of thoughts) {
-    appliers.thought(
-      entry.rootID,
-      entry.sessionKey,
-      entry.content,
-      entry.thoughtID || "",
-      entry.mindfsID,
-    );
+  const chunks = pendingChunks;
+  pendingChunks = [];
+  for (const entry of chunks) {
+    if (entry.thoughtID !== undefined) {
+      appliers.thought(entry.rootID, entry.sessionKey, entry.content, entry.thoughtID, entry.mindfsID);
+    } else {
+      appliers.agent(entry.rootID, entry.sessionKey, entry.content, entry.runtimeMeta, entry.timestamp, entry.mindfsID);
+    }
   }
 }
 
-function enqueueAgentChunk(entry: PendingChunk) {
-  const key = JSON.stringify([entry.nodeID, entry.rootID, entry.sessionKey, entry.mindfsID || ""]);
-  const prev = pendingAgentChunks.get(key);
-  if (prev) {
+// 仅合并相邻同类片段。空字符串仍是思考块的合法 ID。
+function enqueueChunk(entry: PendingChunk) {
+  const prev = pendingChunks[pendingChunks.length - 1];
+  if (prev && prev.nodeID === entry.nodeID && prev.rootID === entry.rootID &&
+      prev.sessionKey === entry.sessionKey && prev.mindfsID === entry.mindfsID &&
+      prev.thoughtID === entry.thoughtID) {
     prev.content += entry.content;
     if (entry.timestamp) prev.timestamp = entry.timestamp;
     if (entry.runtimeMeta) prev.runtimeMeta = entry.runtimeMeta;
   } else {
-    pendingAgentChunks.set(key, { ...entry });
-  }
-  scheduleChunkFlush();
-}
-
-function enqueueThoughtChunk(entry: PendingChunk) {
-  const key = JSON.stringify([entry.nodeID, entry.rootID, entry.sessionKey, entry.mindfsID || "", entry.thoughtID || ""]);
-  const prev = pendingThoughtChunks.get(key);
-  if (prev) {
-    prev.content += entry.content;
-    if (entry.timestamp) prev.timestamp = entry.timestamp;
-  } else {
-    pendingThoughtChunks.set(key, { ...entry });
+    pendingChunks.push(entry);
   }
   scheduleChunkFlush();
 }
@@ -250,7 +222,7 @@ export function createRealtimeWsSessionStreamHandler(
     }
     switch (event.type) {
       case "message_chunk":
-        enqueueAgentChunk({
+        enqueueChunk({
           nodeID: wsNid || getNodeIdForRoot(activeRoot) || curNid,
           rootID: activeRoot,
           sessionKey: streamKey,
@@ -269,7 +241,7 @@ export function createRealtimeWsSessionStreamHandler(
         });
         break;
       case "thought_chunk":
-        enqueueThoughtChunk({
+        enqueueChunk({
           nodeID: wsNid || getNodeIdForRoot(activeRoot) || curNid,
           rootID: activeRoot,
           sessionKey: streamKey,

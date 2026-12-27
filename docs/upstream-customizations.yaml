@@ -27834,10 +27834,11 @@ groups:
     title: "会话回放重置与实时正文校正"
     kind: fix
     symptom: "回放前未提交的片段被拼进新快照，重连时短暂显示重复文本。"
-    why: "按节点和会话清理待合并片段，校正只更新同轮瞬时正文，保留已持久化的消息及工具位置。"
+    why: "拒绝旧代次或旧版本的整批快照，按到达顺序合并相邻片段，按节点和会话清理待合并片段，校正只更新同轮瞬时正文，保留已持久化的消息及工具位置。"
     files:
       - 'web/src/app/realtimeWsHandlers.ts'
       - 'web/src/app/realtimeWsMessageCorrection.ts'
+      - web/src/services/session/sessionDispatcher.ts
       - 'web/src/app/realtimeWsSessionStream.ts'
     tests:
       - 'web/tests/stream-message-correction.test.ts'

@@ -30,6 +30,7 @@ export class SessionDispatcher {
 
   // 以连接节点、项目和会话隔离状态；注销订阅时沿用登记时的键，不能重新读当前连接。
   private readonly watermarks = new Map<string, {epoch: string; revision: number}>();
+  private readonly retiredEpochs = new Map<string, Set<string>>();
   private readonly completed = new Map<string, {turn: string; execution: string; epoch: string}>();
   private readonly getNodeId: () => string | null;
 
@@ -80,17 +81,19 @@ export class SessionDispatcher {
     // `onStream(undefined)`。分开之后，旧服务端的批帧也能被正确展开。
     if (type === "session.stream" && Array.isArray(nextPayload.events)) {
       const scope = this.scoped(sessionKey, nextPayload);
+      const previous = this.watermarks.get(scope);
+      // 先裁决整帧，再清空缓存和展开正文。后一批可能与首帧共享版本。
+      if (this.staleExecution(type, scope, nextPayload)) return;
       const ended = this.completed.get(scope);
-      const previousRevision = this.watermarks.get(scope)?.revision ?? -1;
-      if (!this.staleExecution(type, scope, nextPayload) &&
-          !(ended && ended.epoch === String(nextPayload.epoch || "") && ended.execution && ended.execution === String(nextPayload.execution_id || ""))) {
-        const execution = String(nextPayload.execution_id || "");
-        const current = this.activityExecutions.get(scope);
-        if (!current || !execution || current === execution || (typeof nextPayload.revision === "number" && nextPayload.revision > previousRevision)) {
-          if (execution) this.activityExecutions.set(scope, execution);
-          setSessionActivity(scopeSessionKey(String(nextPayload._nodeId || nextPayload.nodeId || ""), String(nextPayload.root_id || this.getRootId()), sessionKey), nextPayload.activity, nextPayload, true);
-        }
-      }
+      const execution = String(nextPayload.execution_id || "");
+      const epoch = String(nextPayload.epoch || "");
+      if (ended && ended.epoch === epoch && ended.execution && ended.execution === execution) return;
+      const current = this.activityExecutions.get(scope);
+      if (current && execution && current !== execution && previous?.epoch === epoch &&
+          typeof nextPayload.revision === "number" && nextPayload.revision <= previous.revision) return;
+      if (execution) this.activityExecutions.set(scope, execution);
+      setSessionActivity(scopeSessionKey(String(nextPayload._nodeId || nextPayload.nodeId || ""),
+        String(nextPayload.root_id || this.getRootId()), sessionKey), nextPayload.activity, nextPayload, true);
       const replay = nextPayload.reset === true;
       if (replay) {
         this.emit({ type: "session.stream.reset", sessionKey, payload: nextPayload });
@@ -203,6 +206,11 @@ export class SessionDispatcher {
     const last = this.watermarks.get(scope);
     if (last && last.epoch === epoch && last.revision > revision) return true;
     if (last && last.epoch !== epoch) {
+      const retired = this.retiredEpochs.get(scope) ?? new Set<string>();
+      if (retired.has(epoch)) return true;
+      retired.add(last.epoch);
+      this.retiredEpochs.set(scope, retired);
+      this.activityExecutions.delete(scope);
       this.completed.delete(scope);
       this.activeStreams.delete(scope);
       this.pendingStreams.delete(scope);
