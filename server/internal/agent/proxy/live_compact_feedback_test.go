@@ -12,7 +12,7 @@ func TestRecentRebuildDebtRequiresRepeatedComparableBatches(t *testing.T) {
 	r := cacheSampleRequest{seq: 1, epoch: 2, generation: 3}
 	step := func(net, nonread, sticky int) {
 		r.economics = foldEconomics{ordinaryNet: net, stickyNet: sticky, enabled: true}
-		h.observe(&r, 100000+nonread, 100000)
+		h.observe(&r, 101000, 101000-nonread)
 		r.seq++
 	}
 	step(0, 1000, 0)
@@ -128,5 +128,43 @@ func TestResponsesMeasuredPrefixAfterStickyReuse(t *testing.T) {
 	last := rows[3]
 	if last.Folds.StickyBlocks != 1 || last.Folds.NewBlocks != 1 || last.Cost.EstimatedRebuildSource != fold.RebuildSourceMeasuredPrefix || last.Cost.EstimatedRebuildTokens != 3000 {
 		t.Fatalf("policy=%s outcome=%+v folds=%+v", last.PolicyReason, last.Cost, last.Folds)
+	}
+}
+
+// A large append with unchanged cache reads is not evidence of a broken prefix.
+func TestOrdinaryFeedbackIgnoresPromptGrowth(t *testing.T) {
+	var h foldFeedback
+	for i, net := range []int{0, 9000, 0, 9000, 0} {
+		r := cacheSampleRequest{seq: uint64(i + 1), economics: foldEconomics{
+			enabled: true, ordinaryNet: net, stickyNet: i / 2 * 9000,
+		}}
+		context := 101000
+		if net > 0 {
+			context += 50000
+		}
+		h.observe(&r, context, 100000)
+	}
+	if h.losses != 0 || h.deferOrdinary() {
+		t.Fatal("ordinary fold penalized for prompt growth without a cache drop")
+	}
+}
+
+func TestMixedRewritesKeepPauseWithoutChargingLoss(t *testing.T) {
+	for _, out := range []fold.Outcome{
+		{FirstForward: &fold.FirstForwardLedger{NewBlocks: 1}},
+		{NewBlocks: 1, PolicyReason: fold.PolicyWindowEmergency},
+	} {
+		h := foldFeedback{seq: 1, pause: 5, losses: 1, pendingNet: 8000, excess: 30000}
+		req := cacheSampleRequest{seq: 2, economics: economicsFor(out)}
+		h.observe(&req, 120000, 70000)
+		if h.pause != 4 || h.pendingNet != 0 || h.losses != 0 {
+			t.Fatalf("mixed request reset protection or charged a loss: pause=%d pending=%d losses=%d", h.pause, h.pendingNet, h.losses)
+		}
+		req.seq++
+		req.economics = foldEconomics{enabled: true, ordinaryNet: 9000}
+		h.observe(&req, 120000, 20000)
+		if h.pendingNet != 0 {
+			t.Fatal("mixed request was used as an ordinary cost baseline")
+		}
 	}
 }

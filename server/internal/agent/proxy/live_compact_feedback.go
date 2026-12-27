@@ -7,7 +7,7 @@ import "mindfs/server/internal/agent/fold"
 const feedbackPause = 10
 
 type foldEconomics struct {
-	enabled                bool
+	enabled, mixed         bool
 	stamp                  fold.PrefixStamp
 	ordinaryNet, stickyNet int
 }
@@ -16,7 +16,7 @@ type foldFeedback struct {
 	generation, seq                    uint64
 	epoch                              int
 	prefixes                           fold.PrefixHistory
-	previousUncached                   int
+	previousUncached, previousRead     int
 	pendingNet, expectedSticky, excess int
 	losses, pause                      int
 }
@@ -41,6 +41,13 @@ func (h *foldFeedback) observe(req *cacheSampleRequest, context, read int) {
 	if h.pause > 0 {
 		h.pause--
 	}
+	h.prefixes.Observe(e.stamp, read)
+	if e.mixed {
+		// A valid first-forward or emergency response advances the pause
+		// and can certify a prefix, but cannot establish an ordinary cost.
+		h.pendingNet, h.losses, h.previousRead = 0, 0, 0
+		return
+	}
 	fresh := context - read
 	if h.pendingNet > 0 {
 		if e.ordinaryNet == 0 && e.stickyNet == h.expectedSticky && h.excess > 2*h.pendingNet {
@@ -54,23 +61,23 @@ func (h *foldFeedback) observe(req *cacheSampleRequest, context, read int) {
 		}
 		h.pendingNet = 0
 	}
-	if e.ordinaryNet > 0 && adjacent {
+	if e.ordinaryNet > 0 && adjacent && h.previousRead > 0 {
 		h.pendingNet = e.ordinaryNet
 		h.expectedSticky = e.stickyNet + e.ordinaryNet
-		h.excess = fresh - h.previousUncached
+		// Prompt growth alone can increase fresh input, and a smaller
+		// request alone can lower reads. Require both signals together.
+		h.excess = min(fresh-h.previousUncached, h.previousRead-read)
 	}
-	h.previousUncached = fresh
-	h.prefixes.Observe(e.stamp, read)
+	h.previousUncached, h.previousRead = fresh, read
 }
 
 func economicsFor(out fold.Outcome) foldEconomics {
-	if out.ArchiveFailures > 0 || (out.FirstForward != nil && out.FirstForward.NewBlocks > 0) {
+	if out.ArchiveFailures > 0 || (out.FirstForward != nil && out.FirstForward.ArchiveFailures > 0) {
 		return foldEconomics{}
 	}
-	if out.NewBlocks > 0 && out.PolicyReason != fold.PolicyNetSavings {
-		return foldEconomics{}
-	}
-	return foldEconomics{enabled: true, stamp: out.Prefix, ordinaryNet: out.NewNetTokens, stickyNet: out.StickyNetTokens}
+	mixed := (out.FirstForward != nil && out.FirstForward.NewBlocks > 0) ||
+		(out.NewBlocks > 0 && out.PolicyReason != fold.PolicyNetSavings)
+	return foldEconomics{enabled: true, mixed: mixed, stamp: out.Prefix, ordinaryNet: out.NewNetTokens, stickyNet: out.StickyNetTokens}
 }
 
 // Never borrow a prefix across reset, reconnect, unobserved use or an in-flight
