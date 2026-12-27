@@ -2,6 +2,10 @@
 
 > 历史执行记录与 Completed 表原文搬移，未改写事实。本文件是历史记录，不维护 Active 清单；Active 只以 [plans 索引](README.md) 为准。
 
+## 2026-12-27 续跑活动时间与工具卡（Scope: G-WUS）
+
+- [方案及验收](../archive/plans/2026-12-27-session-continuation.md) — 2367acd3。续跑落盘后在原回复窗口更新工具卡，推进列表时间。仅本地验证。
+
 ## 2026-12-27 会话首开去重和 Agent 图标（Scope: G-WUP / G-WUQ / G-WUR）
 
 - [方案与对照结果](../archive/plans/2026-12-27-startup-dedup.md) — c503715e、d395ba40、6b5c112d。首连按节点补读，窗口按选择交接，列表跟随发送更新。桌面列表仍有额外刷新。仅本地验证。
