@@ -241,6 +241,8 @@ mindfs project select --root mindfs --agent codex --model gpt-6.3-astra --effort
 mindfs project create-task --root mindfs --name '唤醒诊断' '请给出同一 Run 的唤醒回执和处理证据'
 ```
 
+从主控的受管普通会话查询其他节点时，可使用 `mindfs project status --root mindfs --node <节点> --json`。当前要求会话对目标项目具备有效的读取和跨节点委托，目标节点通过独立身份校验的中继通道连接。目标端会核对项目实例、负责人和停止状态。绑定不一致、中继不可用或收据已消费时拒绝查询。
+
 负责人只要仍持有当前项目与任务的有效绑定，就无需按时续签。下列命令仅用于维护符合续期条件的旧版登记。使用前核对原始账户、根目录和绑定版本。
 
 ```bash
@@ -263,7 +265,7 @@ mindfs project takeover-task --root mindfs --project "$PROJECT_ID" --task "$TASK
 
 项目对话输入栏的 Agent 菜单提供「思考等级」。默认模型和指定模型均按当前设备返回的能力显示可选档位。保存后菜单回显下一轮的配置，历史状态栏仍显示上一轮实际用量和档位。同一模型可在运行时调整档位，正在进行的请求保持原配置。运行时可在当前页面预选 Agent 或模型，待当前回合结束后才应用，切换时清除旧档位。使用「恢复默认」或 CLI 的 `--effort default` 可取消显式档位，`project status` 的 `effort` 返回项目当前的有效配置。
 
-`select` 只影响项目对话。普通任务调度和 Worker 保留各自选型。CLI 只对本节点生效，不接收跨节点目标。选型或建卡前，服务核对账户、会话归属、项目实例、有效决定和停止要求。
+`select` 只影响项目对话。普通任务调度和 Worker 保留各自选型。选型、建卡和旧任务维护命令在目标节点本机执行。选型或建卡前，服务核对账户、会话归属、项目实例、有效决定和停止要求。
 
 `create-task` 支持 `--worktree`。`project_handoff_pending=true` 表示原卡已保留，需先查看原任务的接管状态，避免重复建卡。检查任务的真实 Run 和节点回执后才能确认执行进度。
 

@@ -13,7 +13,7 @@ import (
 	"mindfs/server/internal/kanban"
 )
 
-// 项目命令只定位当前节点。避免泄漏聊天历史、内部快照、供应商设置或其他账户的项目状态。
+// 本机与跨节点使用相同的精简项目视图。避免泄漏聊天历史、内部快照、供应商设置或其他账户的项目状态。
 func (h *HTTPHandler) localProject(w http.ResponseWriter, r *http.Request, action agentgw.ActionKind) (*PilotControl, string, bool) {
 	id, ok := h.localAgentCaller(w, r)
 	if !ok {
@@ -21,16 +21,30 @@ func (h *HTTPHandler) localProject(w http.ResponseWriter, r *http.Request, actio
 	}
 	q, err := url.ParseQuery(r.URL.RawQuery)
 	root := q.Get("root")
-	if err != nil || len(q["root"]) != 1 || root == "" || strings.TrimSpace(root) != root || q.Has("node") || q.Has("node_id") || q.Has("root_id") || len(q["user"]) > 1 {
+	if err != nil || len(q["root"]) != 1 || root == "" || strings.TrimSpace(root) != root || q.Has("node_id") || q.Has("root_id") || len(q["user"]) > 1 {
 		respondError(w, 400, errInvalidRequest("one local project root required"))
 		return nil, "", false
 	}
 	app := h.AppContext
 	operator := id.Role == agentgw.RoleOperator
-	chat := id.Role == agentgw.RoleChat && id.RootID == root && id.SessionKey != "" && id.TaskID == ""
+	chat := id.Role == agentgw.RoleChat && (id.RootID == root || (q.Has("node") && q.Get("node") != "" && action == agentgw.ActionProjectRouterStatus)) && id.SessionKey != "" && id.TaskID == ""
 	if app == nil || app.Kanban == nil || id.UserID == "" || id.UserID != app.RuntimeUserID() || q.Has("user") && q.Get("user") != id.UserID || (!chat && !operator) || lifecycleForwarded(r) || !h.projectOriginAllowed(r) {
 		respondError(w, 403, errInvalidRequest("local project owner required"))
 		return nil, "", false
+	}
+	if q.Has("node") {
+		if q.Get("node") == "" || len(q["node"]) != 1 || strings.HasSuffix(r.URL.Path, "/task-preflight") {
+			respondError(w, 400, errInvalidRequest("invalid project target"))
+			return nil, "", false
+		}
+		if !localAgentIsLocalTarget(h, q.Get("node")) {
+			h.forwardProjectCommand(w, r, id, action, q)
+			return nil, "", false
+		}
+		if !operator && id.RootID != root {
+			respondError(w, 403, errInvalidRequest("project root mismatch"))
+			return nil, "", false
+		}
 	}
 	c := app.ProjectPilotControl
 	if c == nil || c.Workspace == nil {
@@ -50,6 +64,10 @@ func (h *HTTPHandler) handleLocalProjectStatus(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
+	h.projectStatus(w, r, c, root)
+}
+
+func (h *HTTPHandler) projectStatus(w http.ResponseWriter, r *http.Request, c *PilotControl, root string) {
 	v, err := c.Workspace(r.Context(), root)
 	if err != nil || v.RootID != root {
 		respondError(w, 409, errInvalidRequest("project workspace unavailable"))
@@ -78,6 +96,10 @@ func (h *HTTPHandler) handleLocalProjectSelect(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
+	h.projectSelect(w, r, c, root)
+}
+
+func (h *HTTPHandler) projectSelect(w http.ResponseWriter, r *http.Request, c *PilotControl, root string) {
 	var cmd struct {
 		Agent  string  `json:"agent"`
 		Model  string  `json:"model"`
@@ -106,6 +128,10 @@ func (h *HTTPHandler) handleLocalProjectTask(w http.ResponseWriter, r *http.Requ
 	if !ok {
 		return
 	}
+	h.projectCreate(w, r, root)
+}
+
+func (h *HTTPHandler) projectCreate(w http.ResponseWriter, r *http.Request, root string) {
 	var cmd struct {
 		Input    string `json:"input"`
 		Name     string `json:"name"`
@@ -119,7 +145,7 @@ func (h *HTTPHandler) handleLocalProjectTask(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	in := kanban.CreateTaskInput{RootID: root, Input: cmd.Input, Name: cmd.Name, CreateWorktree: cmd.Worktree, Wake: taskWakeTarget(r, root)}
-	if !h.createWorkspaceTask(w, r, in, true) {
+	if !h.createBoundWorkspaceTask(w, r, in, true) {
 		respondError(w, 409, errInvalidRequest("Project Router unavailable; no task created"))
 	}
 }

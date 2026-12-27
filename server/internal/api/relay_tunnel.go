@@ -201,7 +201,22 @@ func (h *HTTPHandler) handleRelayChannel(w http.ResponseWriter, r *http.Request)
 	}
 	// HasRoom 与 Attach 之间还有极窄的争抢窗口。真撞上了只能关掉，但对端已经
 	// 拿到 101，所以这条通道算「没服务过请求」——边控端会退避后再拨，不会再热循环。
-	if !h.ControlSyncRelay.Hub().Attach(instanceID, newWSConnFromUpgrade(conn)) {
+	channel := newWSConnFromUpgrade(conn)
+	// verifyRelayRequest above has already authenticated the exact token and
+	// instance. Legacy shared-token channels stay available to existing routes.
+	token := relayRequestToken(r)
+	individual := false
+	if token != "" && token != h.ControlSyncToken && h.RelayTokens != nil && relayRequestInstance(r) == instanceID {
+		record, err := h.RelayTokens.VerifyRelayToken(r.Context(), instanceID, token, time.Now())
+		individual = err == nil && record.Role == relayRequestRole(r)
+	}
+	attached := false
+	if individual {
+		attached = h.ControlSyncRelay.Hub().AttachIndividuallyAuthenticated(instanceID, channel)
+	} else {
+		attached = h.ControlSyncRelay.Hub().Attach(instanceID, channel)
+	}
+	if !attached {
 		_ = conn.Close()
 		return
 	}

@@ -256,6 +256,37 @@ func recheckProjectStops(ctx context.Context, own *kanban.ProjectOwnership, req 
 	return nil
 }
 
+// recheckPeerStatus verifies the target node's current binding and stop state.
+// The primary has already authenticated the originating actor and issued the
+// one-use receipt; this check never manufactures a local actor identity.
+func (r *lifecycleAuthorityResolver) recheckPeerStatus(ctx context.Context, ref controlsync.ProjectRef) error {
+	if r == nil || r.projects == nil || r.owners == nil || r.kanban == nil {
+		return actionclass.ErrOwnershipUnavailable
+	}
+	if err := r.projects.VerifyRef(ref); err != nil {
+		return err
+	}
+	store, err := r.kanban.TaskStoreForRoot(ref.RootID)
+	if err != nil {
+		return actionclass.ErrOwnershipUnavailable
+	}
+	own := kanban.NewProjectOwnership(store, ref.NodeID, r.link)
+	// The caller has just consumed a one-use receipt from the configured primary.
+	binding, ok, err := r.owners.Owner(ref.ProjectID)
+	if err != nil || !ok || binding.OwnerID == "" || binding.NodeID != ref.NodeID || binding.RootID != ref.RootID || binding.RootInstance != ref.RootInstance || binding.Revision != ref.Revision {
+		return actionclass.ErrMandateMissing
+	}
+	owner, ok, err := own.ProjectOwner(ctx, ref.ProjectID)
+	if err != nil || !ok || owner.OwnerID != binding.OwnerID || owner.NodeID != ref.NodeID || owner.RootID != ref.RootID || owner.RootInstance != ref.RootInstance || owner.Revision != ref.Revision {
+		return actionclass.ErrMandateMissing
+	}
+	version, err := own.ProjectDecisionVersion(ctx, ref.ProjectID)
+	if err != nil || version != owner.DecisionVersion {
+		return actionclass.ErrMandateStale
+	}
+	return recheckProjectStops(ctx, own, actionclass.Request{Action: actionclass.ActionProjectRouterStatus, Target: actionclass.Target{ProjectRef: ref}})
+}
+
 type unavailableProjectPrimary struct{}
 
 func (unavailableProjectPrimary) ProjectLinkAvailable() bool { return false }
@@ -296,6 +327,9 @@ func wireLifecycleAuthority(handler *api.HTTPHandler, shared sharedServices, svc
 	}
 	if handler.ProjectRefs == nil {
 		handler.ProjectRefs = resolver
+	}
+	if handler.ProjectPeerStatusRecheck == nil {
+		handler.ProjectPeerStatusRecheck = resolver.recheckPeerStatus
 	}
 	if handler.TargetExecutionRecheck == nil {
 		handler.TargetExecutionRecheck = resolver.RecheckTarget
