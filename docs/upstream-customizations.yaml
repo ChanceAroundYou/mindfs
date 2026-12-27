@@ -27901,3 +27901,20 @@ groups:
       - 'server/internal/api/stream_hub_queue.go:func (h *StreamHub) finishQueueSendNow'
       - 'web/src/shared/sessionActivity.ts:export function setNodeSessionActivities'
       - 'web/src/components/action/QueuedMessagesList.tsx:confirmQueuedSend'
+
+  - id: G-WUL
+    title: "Live Compact 第八期多宿主适配与成本验证方案"
+    kind: docs
+    symptom: "共用协议可能混淆宿主身份，交错的短请求可能使窗口投影虚高，未缓存输入增量也可能被误记为折叠代价。"
+    why: "保留跨宿主接入约束、用量配对和成本归因验收方法，避免按模型猜测窗口或把请求缩减率当作账单收益。"
+    boundary: "本次只登记设计。测试为现有行为基线，后续实现补充新的针对性用例。"
+    files:
+      - docs/plans/2026-12-27-live-compact-meta-harness.md
+    tests:
+      - server/internal/agent/proxy/harness_config_test.go
+      - server/internal/agent/proxy/live_compact_calibration_test.go
+      - server/internal/agent/proxy/live_compact_followup_test.go
+    anchors:
+      - 'docs/plans/2026-12-27-live-compact-meta-harness.md:## 宿主、协议和能力'
+      - 'docs/plans/2026-12-27-live-compact-meta-harness.md:## 实施顺序与验收'
+      - 'server/internal/agent/proxy/harness_config_test.go:func TestCodexHarnessKeepsItsOwnArchiveAndLedger('
