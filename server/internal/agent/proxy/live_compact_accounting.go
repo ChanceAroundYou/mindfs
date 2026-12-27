@@ -35,6 +35,15 @@ type InputAccount struct {
 	ByAction           map[string]*ActionUsage   `json:"by_action"`
 	ReadBacks          ReadBackDelta             `json:"read_back_deltas"`
 	Excluded           map[string]int            `json:"forecast_excluded"`
+	HTTP200            int                       `json:"http_200_requests"`
+	StreamDetails      map[string]int            `json:"stream_outcomes"`
+	Terminal           map[string]int            `json:"terminal_classification"`
+	Gateway            map[string]int            `json:"gateway_class"`
+	Recovery           map[string]int            `json:"recovery"`
+	History            map[string]int            `json:"history_detail"`
+	ExtraExcluded      map[string]int            `json:"capacity_forecast_excluded"`
+	ExtraForecast      ForecastGroup             `json:"capacity_forecast"`
+	ExtraByPath        map[string]*ForecastGroup `json:"capacity_forecast_by_path"`
 	Forecast           ForecastGroup             `json:"same_input_forecast"`
 	ByPath             map[string]*ForecastGroup `json:"forecast_by_path"`
 	EligibleSessions   int                       `json:"eligible_sessions"`
@@ -241,7 +250,9 @@ func replayAccounting(rows []liveCompactMetadataRecord, idx sampleIndex) []Input
 		a := groups[k]
 		if a == nil {
 			a = &accumulator{InputAccount: &InputAccount{Harness: k.harness, Route: k.route, Window: k.window, RouteBucket: k.provider, FirstTS: r.TS, LastTS: r.TS,
-				ByAction: map[string]*ActionUsage{}, Missing: map[string]int{}, Excluded: map[string]int{}, ByPath: map[string]*ForecastGroup{}},
+				ByAction: map[string]*ActionUsage{}, Missing: map[string]int{}, Excluded: map[string]int{}, ByPath: map[string]*ForecastGroup{},
+				StreamDetails: map[string]int{}, Terminal: map[string]int{}, Gateway: map[string]int{}, Recovery: map[string]int{}, History: map[string]int{},
+				ExtraExcluded: map[string]int{}, ExtraByPath: map[string]*ForecastGroup{}},
 				sessions: map[string]*ForecastGroup{}}
 			groups[k] = a
 			keys = append(keys, k)
@@ -250,6 +261,7 @@ func replayAccounting(rows []liveCompactMetadataRecord, idx sampleIndex) []Input
 		pair := idx.pairing(r)
 		duplicate := idx.duplicate(r)
 		a.addUsage(r, action, pair, duplicate)
+		a.addOutcome(r)
 		id := owner{r.Harness, r.SessionBucket, r.ProcessEpoch, r.Generation}
 		if duplicate || !identified(r) || r.RequestSequence == 0 {
 			a.ReadBacks.Unknown++
@@ -260,6 +272,7 @@ func replayAccounting(rows []liveCompactMetadataRecord, idx sampleIndex) []Input
 		}
 		if reason := forecastExclusion(r, pair, action); reason != "" {
 			a.Excluded[reason]++
+			addCapacityExtra(a.InputAccount, idx, r, pair, action)
 			continue
 		}
 		path := action + "_adjacent"
@@ -283,8 +296,12 @@ func replayAccounting(rows []liveCompactMetadataRecord, idx sampleIndex) []Input
 	for _, key := range keys {
 		a := groups[key]
 		a.Forecast.finalize()
+		a.ExtraForecast.finalize()
 		a.Holdout.finalize()
 		for _, g := range a.ByPath {
+			g.finalize()
+		}
+		for _, g := range a.ExtraByPath {
 			g.finalize()
 		}
 		a.EligibleSessions = len(a.sessions)

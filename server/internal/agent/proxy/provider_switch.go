@@ -364,12 +364,19 @@ func invalidEncryptedResponse(status int, body []byte) bool {
 // status, unreadable body, nothing to strip, second network error) returns the
 // original response untouched.
 func (s *Server) recoverInvalidEncryptedContent(resp *http.Response, original *http.Request, target *url.URL, threadID string, body []byte) *http.Response {
+	return s.recoverInvalidEncryptedContentObserved(resp, original, target, threadID, body, nil)
+}
+
+func (s *Server) recoverInvalidEncryptedContentObserved(resp *http.Response, original *http.Request, target *url.URL, threadID string, body []byte, state *providerRecovery) *http.Response {
 	if resp == nil || (resp.StatusCode != http.StatusBadRequest && resp.StatusCode != http.StatusBadGateway) {
 		return resp
 	}
 	const limit = 256 * 1024
 	peek, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil || len(peek) > limit {
+		if state != nil && resp.StatusCode == http.StatusBadGateway {
+			state.gateway = "uninspectable"
+		}
 		// Keep the unread tail and the original Close for large gateway errors.
 		resp.Body = struct {
 			io.Reader
@@ -379,6 +386,12 @@ func (s *Server) recoverInvalidEncryptedContent(resp *http.Response, original *h
 	}
 	_ = resp.Body.Close()
 	resp.Body = io.NopCloser(bytes.NewReader(peek))
+	if state != nil && resp.StatusCode == http.StatusBadGateway {
+		state.gateway = "unmatched"
+		if invalidEncryptedResponse(resp.StatusCode, peek) {
+			state.gateway = "wrapped_invalid_encrypted"
+		}
+	}
 	if !invalidEncryptedResponse(resp.StatusCode, peek) {
 		return resp
 	}
@@ -392,10 +405,16 @@ func (s *Server) recoverInvalidEncryptedContent(resp *http.Response, original *h
 	}
 	retry.Header = original.Header.Clone()
 	retry.Header.Del("Host")
+	if state != nil {
+		state.attempts++
+	}
 	retried, err := http.DefaultTransport.RoundTrip(retry)
 	if err != nil {
 		log.Printf("[proxy] provider-switch.recover.retry_error thread=%s err=%v", ShortToken(threadID), err)
 		return resp
+	}
+	if state != nil {
+		state.replacements++
 	}
 	s.MarkProviderSwitch(threadID)
 	// The 400 proved this body was unusable, so the recovery strips every
@@ -422,13 +441,25 @@ const unresolvableItemMarker = "Items are not persisted when"
 // only runs once the switch marker exists, so a thread that crossed providers
 // before the marker was persisted would otherwise keep failing every turn.
 func (s *Server) recoverUnresolvableItemID(resp *http.Response, original *http.Request, target *url.URL, threadID string, body []byte) *http.Response {
+	return s.recoverUnresolvableItemIDObserved(resp, original, target, threadID, body, nil)
+}
+
+func (s *Server) recoverUnresolvableItemIDObserved(resp *http.Response, original *http.Request, target *url.URL, threadID string, body []byte, state *providerRecovery) *http.Response {
 	if resp == nil || (resp.StatusCode != http.StatusNotFound && resp.StatusCode != http.StatusBadRequest) {
 		return resp
 	}
-	peek, err := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
+	const limit = 256 * 1024
+	peek, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil || len(peek) > limit {
+		resp.Body = struct {
+			io.Reader
+			io.Closer
+		}{io.MultiReader(bytes.NewReader(peek), resp.Body), resp.Body}
+		return resp
+	}
 	_ = resp.Body.Close()
 	resp.Body = io.NopCloser(bytes.NewReader(peek))
-	if err != nil || !bytes.Contains(peek, []byte(unresolvableItemMarker)) {
+	if !bytes.Contains(peek, []byte(unresolvableItemMarker)) {
 		return resp
 	}
 	stripped, ids, changed := stripInputItemIDs(body)
@@ -445,10 +476,16 @@ func (s *Server) recoverUnresolvableItemID(resp *http.Response, original *http.R
 	}
 	retry.Header = original.Header.Clone()
 	retry.Header.Del("Host")
+	if state != nil {
+		state.attempts++
+	}
 	retried, err := http.DefaultTransport.RoundTrip(retry)
 	if err != nil {
 		log.Printf("[proxy] provider-switch.recover-ids.retry_error thread=%s err=%v", ShortToken(threadID), err)
 		return resp
+	}
+	if state != nil {
+		state.replacements++
 	}
 	s.MarkProviderSwitch(threadID)
 	if cipherChanged {

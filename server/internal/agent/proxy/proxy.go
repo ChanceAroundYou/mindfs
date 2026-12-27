@@ -93,9 +93,11 @@ type Server struct {
 
 	// Emergency brake: the presence of DisableFile turns live-compact off for
 	// the running process. Checked at most once per second.
-	disableMu        sync.Mutex
-	disableCheckedAt time.Time
-	disableCache     bool
+	disableMu              sync.Mutex
+	disableCheckedAt       time.Time
+	disableCache           bool
+	formatDisableCheckedAt time.Time
+	formatDisableCache     bool
 
 	// Observation queue. Parsing a multi-megabyte body costs hundreds of
 	// milliseconds, so it must never run on the request path. See

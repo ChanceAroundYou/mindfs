@@ -89,6 +89,7 @@ func (s *Server) foldBoundRequest(token string, binding hostBinding, body []byte
 	var trace *fold.HistoryProbe
 	if probe != nil {
 		trace = &probe.trace
+		trace.DisableFormat = s.historyFormatDisabled()
 	}
 	// Capture the exact forwarded size and session while foldMu still orders
 	// requests. A late response must never bind to a replacement session.

@@ -250,3 +250,44 @@ func TestStreamCancellationRequiresTerminator(t *testing.T) {
 		}
 	}
 }
+
+func TestWhitespaceProjectionPreservesStrictReason(t *testing.T) {
+	s, issue := issuedProjectionFixture(t)
+	first := issue("one", probeItem)
+	if err := s.commitCacheSample(first, usageTotals{Seen: true, InputTokens: 100}); err != nil {
+		t.Fatal(err)
+	}
+	second := issue("one", " "+probeItem+","+probeItem)
+	p := second.probe.info
+	if p.Reason != "history_changed" || p.HistoryDetail != "format_only" || p.CapacityMatch != "whitespace" || p.Paired <= 100 || p.Tail <= 100 || p.FreshEstimate != -1 || p.RebuildLimit != -1 {
+		t.Fatalf("shadow prediction %+v", p)
+	}
+	if err := s.commitCacheSample(second, usageTotals{Seen: true, InputTokens: 120}); err != nil || second.probe.info.Acceptance != "accepted" {
+		t.Fatal(err, second.probe.info)
+	}
+	third := issue("one", " "+probeItem+","+probeItem+","+probeItem)
+	if third.probe.info.Reason != "ok" || third.probe.info.BaseSequence != second.seq {
+		t.Fatal(third.probe.info)
+	}
+}
+
+func TestWhitespaceHandlerToReport(t *testing.T) {
+	dir := t.TempDir()
+	stream := codexStreamWithUsage(120, 40, 3)
+	s, _ := newCodexRoute(t, foldTestConfig(dir), stream)
+	for _, items := range []string{probeItem, " " + probeItem + "," + probeItem, " " + probeItem + "," + probeItem + "," + probeItem} {
+		body := `{"store":false,"model":"fixture","input":[` + items + `]}`
+		req := httptest.NewRequest("POST", "/c/llmux/v1/responses", strings.NewReader(body))
+		req.Header.Set("session-id", "thread-1")
+		w := httptest.NewRecorder()
+		s.handleProvider(w, req)
+		if w.Code != 200 || w.Body.String() != stream {
+			t.Fatal("response changed")
+		}
+	}
+	rows := waitLiveCompactMetadata(t, dir, 3)
+	a := followupSummary(t, rows).Accounting[0]
+	if a.HTTP200 != 3 || a.Terminal["usage"] != 3 || a.History["format_only"] != 1 || a.ExtraForecast.Samples != 1 || a.Forecast.Samples != 1 || a.Excluded["history_changed"] != 1 {
+		t.Fatalf("forecast=%d extra=%d history=%v excluded=%v extraExcluded=%v terminal=%v", a.Forecast.Samples, a.ExtraForecast.Samples, a.History, a.Excluded, a.ExtraExcluded, a.Terminal)
+	}
+}

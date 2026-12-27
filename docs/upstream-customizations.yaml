@@ -9853,7 +9853,7 @@ groups:
       - 'server/internal/agent/proxy/live_compact_log.go:actual=%d cached=%d usage_missing=%s growth=%d projected=%d candidates=%d'
       - 'server/internal/agent/proxy/provider_route.go:scanned := key != "" && r.Method == http.MethodPost'
       - 'server/internal/agent/proxy/provider_route.go:observed := requestSample != nil'
-      - 'server/internal/agent/proxy/provider_route.go:if observed && resp.Header.Get("Content-Encoding") == "" {'
+      - 'server/internal/agent/proxy/provider_route.go:if observed && resp.StatusCode >= 200 && resp.StatusCode < 300 && resp.Header.Get("Content-Encoding") == "" {'
       - 'server/internal/agent/proxy/provider_route.go:_ = s.commitCacheSample(requestSample, totals)'
       - 'server/internal/agent/proxy/usage.go:func foldUsageTotals(usage fold.Usage) usageTotals {'
       - 'server/internal/agent/fold/ledger.go:UsageProvenance string `json:"usage_provenance"`'
@@ -13066,8 +13066,8 @@ groups:
       - 'server/internal/agent/proxy/provider_switch.go:func (s *Server) recoverInvalidEncryptedContent('
       - 'server/internal/agent/proxy/provider_route.go:	if scanned && s.providerSwitchedThread(threadID) {'
       - 'server/internal/agent/proxy/provider_route.go:		allowed, snapshotted := s.providerSwitchCiphertextIDs(threadID)'
-      - 'server/internal/agent/proxy/provider_route.go:		resp = s.recoverInvalidEncryptedContent(resp, r, targetURL, threadID, body)'
-      - 'server/internal/agent/proxy/provider_route.go:		resp = s.recoverUnresolvableItemID(resp, r, targetURL, threadID, body)'
+      - 'server/internal/agent/proxy/provider_route.go:		resp = s.recoverInvalidEncryptedContentObserved(resp, r, targetURL, threadID, body, &recovery)'
+      - 'server/internal/agent/proxy/provider_route.go:		resp = s.recoverUnresolvableItemIDObserved(resp, r, targetURL, threadID, body, &recovery)'
       - 'server/internal/agent/proxy/provider_route.go:		if stripped, removed, changed := stripInputItemIDs(body); changed {'
       - 'server/internal/agent/proxy/responses_ids.go:func stripInputItemIDs(body []byte) (out []byte, removed int, changed bool) {'
       - 'server/internal/agent/proxy/responses_ids.go:func stripItemIDElement(value []byte) ([]byte, int, bool) {'
@@ -13412,7 +13412,7 @@ groups:
       - 'server/internal/agent/proxy/cache_sample.go:if req.auxiliary {'
       - 'server/internal/agent/proxy/cache_sample.go:owner.calibrationReset = false'
       - 'server/internal/agent/proxy/provider_route.go:fold.UsageMissingUpstreamUnreachable,'
-      - 'server/internal/agent/proxy/provider_route.go:usage.MissingReason = missingReason'
+      - 'server/internal/agent/proxy/provider_route.go:totals.MissingReason = fold.UsageMissingContentEncoding'
       - 'server/internal/agent/proxy/live_compact_ledger.go:UsageMissingReason:             usage.MissingReason,'
       - 'server/internal/agent/proxy/live_compact_ledger.go:MissingReason: fold.UsageMissingNoUsageBlock,'
       - 'server/internal/agent/proxy/live_compact_log.go:usage_missing=%s'
@@ -16751,6 +16751,7 @@ groups:
       - 'web/src/app/realtimeWsSessionStream.ts:prev.thoughtID === entry.thoughtID'
       - 'web/tests/stream-reset-pending.test.ts:同一帧内的思考与正文按到达顺序显示'
       - web/src/app/realtimeWsSessionStream.ts:const prev = pendingChunks[pendingChunks.length - 1];
+      - 'web/src/app/realtimeWsSessionStream.ts:let pendingChunks: PendingChunk[] = [];'
       - web/src/app/useSessionStreamRuntimeMeta.ts:for (let i = exchanges.length - 1; i >= 0; i -= 1) {
       - server/internal/api/stream_hub_replay.go:func (h *StreamHub) AppendReplyEvent(sessionKey string, event StreamEvent) StreamEvent {
       - server/internal/api/stream_hub_replay.go:func mergeContiguousChunkLocked(state *SessionPendingState, event StreamEvent) bool {
@@ -27933,7 +27934,7 @@ groups:
     kind: feature
     symptom: "共用协议可能混淆宿主身份，交错的短请求可能使窗口投影虚高，未缓存输入增量也可能被误记为折叠代价。"
     why: "保留跨宿主接入约束、用量配对和成本归因验收方法，避免按模型猜测窗口或把请求缩减率当作账单收益。"
-    boundary: "宿主显式注册，冲突降级，原文回读与响应绑定到对应实例。两种配对预测只记录诊断，沿用现行压缩策略。"
+    boundary: "宿主显式注册，冲突降级，原文回读与响应绑定到对应实例。终帧完整写入后按事件采集用量，换体切断归因。空白差异只进独立容量对照，暂停格式诊断时保留严格校验。优化遍历须保留双摘要和前缀边界，SSE 复杂键及数值回退完整检查。原生历史仅作离线聚合，不能回填代理样本。"
     files:
       - docs/plans/2026-12-27-live-compact-meta-harness.md
       - server/internal/agent/fold/adapter.go
@@ -27971,7 +27972,29 @@ groups:
       - server/internal/agent/proxy/live_compact_comparison.go
       - server/internal/agent/proxy/live_compact_followup.go
       - server/internal/agent/proxy/live_compact_metadata_replay.go
+      - server/internal/agent/fold/history_classify.go
+      - server/internal/agent/fold/history_format.go
+      - server/internal/agent/proxy/live_compact_accounting_outcome.go
+      - server/internal/agent/proxy/provider_switch.go
+      - server/internal/agent/proxy/provider_recovery.go
+      - server/internal/agent/proxy/responses_stream.go
+      - scripts/live-compact-native/native_counts.py
+      - server/internal/agent/proxy/responses_stream_unique.go
     tests:
+      - server/internal/agent/fold/history_format_86_test.go
+      - server/internal/agent/fold/lc86_history_bench_test.go
+      - server/internal/agent/proxy/lc86_responses_bench_test.go
+      - server/internal/agent/proxy/responses_stream_unique_test.go
+      - scripts/live-compact-native/test_native_counts.py
+      - server/internal/agent/fold/history_disable_format_test.go
+      - server/internal/agent/fold/history_format_equiv_test.go
+      - server/internal/agent/fold/lc85_history_bench_test.go
+      - server/internal/agent/proxy/live_compact_format_disable_test.go
+      - server/internal/agent/proxy/lc85_responses_bench_test.go
+      - server/internal/agent/fold/history_detail_test.go
+      - server/internal/agent/proxy/live_compact_accounting_outcome_test.go
+      - server/internal/agent/proxy/provider_recovery_test.go
+      - server/internal/agent/proxy/responses_stream_test.go
       - server/internal/agent/proxy/harness_config_test.go
       - server/internal/agent/proxy/live_compact_calibration_test.go
       - server/internal/agent/proxy/live_compact_followup_test.go
@@ -27984,6 +28007,19 @@ groups:
       - server/cmd/live-compact-report/main_test.go
       - server/internal/agent/proxy/live_compact_accounting_test.go
     anchors:
+      - 'server/internal/agent/fold/history_format_86_test.go:func TestHistoryItemsOnePassHashes('
+      - 'server/internal/agent/proxy/responses_stream_unique_test.go:func TestValidatedUniqueJSONDifferential('
+      - 'server/internal/agent/proxy/responses_stream_unique_test.go:func TestResponsesStreamUniqueBoundaries('
+      - 'server/internal/agent/proxy/live_compact_fold_request.go:trace.DisableFormat = s.historyFormatDisabled()'
+      - 'server/internal/agent/fold/history_format_equiv_test.go:func TestFormatParserMatchesMapReference('
+      - 'server/internal/agent/fold/history_disable_format_test.go:func TestHistoryFormatPauseAndColdResume('
+      - 'server/internal/agent/proxy/live_compact_format_disable_test.go:func TestHistoryFormatFlagFrozenPerRequest('
+      - 'scripts/live-compact-native/native_counts.py:def process_file('
+      - 'server/internal/agent/fold/history_detail_test.go:func TestHistoryReplayRepresentation('
+      - 'server/internal/agent/proxy/live_compact_projection_test.go:func TestWhitespaceHandlerToReport('
+      - 'server/internal/agent/proxy/live_compact_accounting_outcome_test.go:func TestCapacityExtraExclusiveAndConserved('
+      - 'server/internal/agent/proxy/provider_recovery_test.go:func TestResponsesHandlerRecoveryAccounting('
+      - 'server/internal/agent/proxy/responses_stream_test.go:func TestResponsesHandlerCanceledAfterTerminal('
       - 'docs/plans/2026-12-27-live-compact-meta-harness.md:## 宿主、协议和能力'
       - 'docs/plans/2026-12-27-live-compact-meta-harness.md:## 实施顺序与验收'
       - 'server/internal/agent/proxy/harness_config_test.go:func TestCodexHarnessKeepsItsOwnArchiveAndLedger('

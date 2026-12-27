@@ -3,14 +3,12 @@ package proxy
 import (
 	"bytes"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"net/url"
 	"strings"
 
 	"mindfs/server/internal/agent/fold"
-	"mindfs/server/internal/agent/fold/responses"
 )
 
 // Provider routing lets a harness that reads its endpoints from its own config
@@ -207,11 +205,15 @@ func (s *Server) handleProvider(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "upstream error: "+err.Error(), http.StatusBadGateway)
 		return
 	}
+	recovery := providerRecovery{}
+	if resp.StatusCode == http.StatusBadGateway {
+		recovery.gateway = "uninspectable"
+	}
 	// Safety net for a thread that crossed providers before the marker existed:
 	// retry once without the undecryptable ciphertext and remember the thread.
 	if scanned && threadID != "" {
-		resp = s.recoverInvalidEncryptedContent(resp, r, targetURL, threadID, body)
-		resp = s.recoverUnresolvableItemID(resp, r, targetURL, threadID, body)
+		resp = s.recoverInvalidEncryptedContentObserved(resp, r, targetURL, threadID, body, &recovery)
+		resp = s.recoverUnresolvableItemIDObserved(resp, r, targetURL, threadID, body, &recovery)
 	}
 	defer resp.Body.Close()
 	logToken := key
@@ -237,66 +239,56 @@ func (s *Server) handleProvider(w http.ResponseWriter, r *http.Request) {
 	// otherwise reach its first fold with no calibration sample at all. A
 	// compressed body is not scanned (the bytes are not readable text) and the
 	// sample stays missing rather than becoming a fabricated zero.
-	var scanner *responses.UsageScanner
-	var evidenceScanner *usageScanner
-	reader := io.Reader(resp.Body)
-	if observed && resp.Header.Get("Content-Encoding") == "" {
-		scanner = responses.NewUsageScanner()
-		evidenceScanner = newUsageScanner()
-		reader = io.TeeReader(resp.Body, io.MultiWriter(scanner, evidenceScanner))
+	var stream *responsesStream
+	if observed && resp.StatusCode >= 200 && resp.StatusCode < 300 && resp.Header.Get("Content-Encoding") == "" {
+		stream = newResponsesStream()
 	}
-	_, copyErr := io.Copy(&flushWriter{w: w}, reader)
-	// A missing sample keeps a reason: "no usage" is not the same failure as a
-	// compressed body or a stream that ended early, and the log is the only
-	// place that difference is visible.
-	missingReason := fold.UsageMissingNotObserved
+	readErr, writeErr, dataWithErr := copyResponses(w, resp.Body, stream)
+	outcome := "unobserved"
+	totals := usageTotals{MissingReason: fold.UsageMissingNotObserved}
 	if observed {
-		missingReason = fold.UsageMissingNoUsageBlock
-		if resp.Header.Get("Content-Encoding") != "" {
-			missingReason = fold.UsageMissingContentEncoding
+		switch {
+		case writeErr:
+			outcome = "write_error"
+			totals.MissingReason = "interrupted"
+		case resp.StatusCode < 200 || resp.StatusCode >= 300:
+			outcome = "http_error"
+			totals.MissingReason = fold.UsageMissingNoUsageBlock
+		case resp.Header.Get("Content-Encoding") != "":
+			outcome = "encoded"
+			totals.MissingReason = fold.UsageMissingContentEncoding
+		default:
+			outcome, totals = stream.result(readErr, writeErr, dataWithErr)
 		}
 	}
-	usage, seen := fold.Usage{Source: fold.UsageSourceMissing, RewriteTokens: -1, MissingReason: missingReason}, false
-	if evidenceScanner.streamInterrupted(copyErr, r.Context().Err()) {
-		usage.MissingReason = "interrupted"
-	} else if scanner != nil && resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		usage, seen = scanner.Totals().Usage()
-		if !seen {
-			// The scanner owns the "missing" shape but not why it is missing;
-			// keep the reason this path observed.
-			usage.MissingReason = missingReason
-		}
+	usage := totals.foldUsage()
+	if metadata != nil {
+		metadata.base.StreamOutcome = outcome
+		metadata.base.GatewayClass = recovery.gateway
+		metadata.base.Recovery = recovery.outcome()
+	}
+	if recovery.replacements > 0 {
+		// The returned usage describes a different request. Keep the terminal
+		// outcome but break cache feedback and all attribution to this body.
+		totals = usageTotals{MissingReason: "recovery_replaced"}
+		usage = totals.foldUsage()
 	}
 	if requestSample != nil && !requestSample.auxiliary {
-		totals := foldUsageTotals(usage).withPresence(false, false, false)
-		if evidenceScanner != nil {
-			raw := evidenceScanner.Totals()
-			if raw.Seen {
-				totals = foldUsageTotals(usage).withPresence(raw.seenRead, raw.seenWrite, raw.seenContext)
-				totals.invalid = raw.invalid
-				totals.MissingReason = usage.MissingReason
-				if raw.CacheTTL != "" {
-					totals.CacheTTL = raw.CacheTTL
-				}
-			}
-		}
-		totals.MissingReason = usage.MissingReason
 		_ = s.commitCacheSample(requestSample, totals)
-		if pending != nil && evidenceScanner != nil {
-			pending.completeCacheCounters = evidenceScanner.Totals().HasUsageFields()
+		if pending != nil {
+			pending.completeCacheCounters = recovery.replacements == 0 && totals.HasUsageFields()
 		}
 	}
+
 	// The ledger line belongs to a folded turn only: its bytes describe a
 	// rewrite. The calibration pair belongs to the session and is updated by
 	// every response that carried a usage block.
-	if pending != nil {
+	if pending != nil && recovery.replacements == 0 {
 		s.writeFoldLedgerUsage(key, pending, usage, target.base)
 	}
 	if scanned && gate.decision != "" {
 		logLiveCompactProvider(key, gate, result, usage)
 	}
-	if evidenceScanner != nil && !evidenceScanner.ParseFailed() {
-		metadata.recordEvidence(evidenceScanner.Totals(), usage.Source, target.base)
-	}
+	metadata.recordEvidence(totals, usage.Source, target.base)
 	metadata.finish(s, key, resp.StatusCode, usage)
 }
