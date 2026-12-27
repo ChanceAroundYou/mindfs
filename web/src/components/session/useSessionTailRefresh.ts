@@ -1,9 +1,14 @@
+import { coveredTailReset } from "../../services/session/sessionWindowFetch";
+import type { SessionWindow } from "../../services/session/sessionTypes";
 import { useCallback, useEffect, useRef } from "react";
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { sessionService } from "../../services/session";
 
 type TailRefreshOptions = {
   sessionKey: string | null;
+  rootId: string;
+  nodeId?: string;
+  tail: MutableRefObject<SessionWindow | null>;
   shouldStickToBottomRef: MutableRefObject<boolean>;
   isPrependingRef: MutableRefObject<boolean>;
   setRefreshToken: Dispatch<SetStateAction<number>>;
@@ -11,7 +16,7 @@ type TailRefreshOptions = {
 
 /** 新回合落盘、重连或标签页重新可见后，重拉尾部窗口补齐已打开视图。 */
 export function useSessionTailRefresh({
-  sessionKey,
+  sessionKey, rootId, nodeId, tail,
   shouldStickToBottomRef,
   isPrependingRef,
   setRefreshToken,
@@ -38,6 +43,7 @@ export function useSessionTailRefresh({
     const unsubscribe = sessionService.dispatcher.subscribeEvents((event) => {
       // 全局事件（ws.reconnected）没有 sessionKey；会话事件必须精确匹配。
       if (event.sessionKey && event.sessionKey !== sessionKey) return;
+      if (event.type === "session.stream.reset" && coveredTailReset(event.payload, rootId, nodeId, tail.current)) return;
       if (
         event.type === "session.done" ||
         event.type === "session.stream.reset" ||
@@ -57,5 +63,5 @@ export function useSessionTailRefresh({
         tailRefreshTimerRef.current = null;
       }
     };
-  }, [sessionKey, scheduleTailRefresh]);
+  }, [sessionKey, rootId, nodeId, tail, scheduleTailRefresh]);
 }

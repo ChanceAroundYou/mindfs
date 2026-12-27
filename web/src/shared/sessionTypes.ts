@@ -320,6 +320,7 @@ export type SessionWindowOptions = {
    * 明确接受快照的调用方该传（CUSTOM(G-JU)）；默认 0 = 每次重新发。
    */
   reuseWithinMs?: number;
+  openReader?: "warm" | "restore" | "viewer";
 };
 
 export type SessionEventHandler = {

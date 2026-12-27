@@ -28122,3 +28122,26 @@ groups:
       - "web/src/app/realtimeWsHandlers.ts:scheduleMultiProjectSessionReload(connectedNode)"
       - "web/src/app/useRootReads.ts:dirs = reconcileConnectedRoots"
       - "web/src/app/startupRoots.ts:export function reconcileConnectedRoots"
+
+  - id: G-WUQ
+    title: "按会话选择交接最新消息窗口"
+    kind: feature
+    symptom: "首开重复下载窗口，快速切回又可能看到旧内容。"
+    why: "预取、恢复与展示共用同次选择的结果，强制刷新和切换均隔离。仅同节点同回合且已落盘的尾部可跳过重放补读。"
+    files:
+      - "web/src/app/useAppInit.ts"
+      - "web/src/app/useSessionLifecycle.ts"
+      - "web/src/app/useSessionSelection.ts"
+      - "web/src/components/session/useSessionTailRefresh.ts"
+      - "web/src/components/session/useSessionWindowing.ts"
+      - "web/src/services/session/sessionWindowFetch.ts"
+      - "web/src/shared/sessionTypes.ts"
+      - "web/tests/session-window-cache-behavior.test.ts"
+      - "web/tests/startup-roots.test.ts"
+    tests:
+      - "web/tests/session-window-cache-behavior.test.ts"
+      - "web/tests/startup-roots.test.ts"
+    anchors:
+      - "web/src/services/session/sessionWindowFetch.ts:export function beginWindowSelection"
+      - "web/src/app/useSessionSelection.ts:beginWindowSelection(targetRoot, key, nextNode)"
+      - "web/src/components/session/useSessionTailRefresh.ts:coveredTailReset(event.payload"

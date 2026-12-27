@@ -94,10 +94,10 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
   // 没有变化，IO 不会再投递一次 —— 只把 ref 置真，下一页永远等不到触发（实测：置于 259px
   // 处再滚也不加载）。epoch 变化让下方 effect 重跑，新 observer 立刻投递一次 intersecting。
   const [armEpoch, setArmEpoch] = useState(0);
-  // CUSTOM(G-SU): 手动同步只刷新尾部窗口，不重新播种全量缓存。
   const [refreshToken, setRefreshToken] = useState(0);
-  // CUSTOM(G-TK): 新回合落盘后补齐尾部，避免已打开视图停在旧尾部。
+  const tail = useRef<Awaited<ReturnType<typeof getSessionWindow>>>(null);
   useSessionTailRefresh({
+    rootId: rootId || "", nodeId: sessionNodeId, tail,
     sessionKey,
     shouldStickToBottomRef,
     isPrependingRef,
@@ -146,6 +146,7 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
     // 用户看到的是「完整对话 → 塌成最后一条用户消息 → 回答慢慢补回来」。
     // 淘汰只能发生在**写入**时、只能从头淘汰，且不该在加载过程中再砍一遍。
     if (reseed) {
+      tail.current = null;
       const incomingExs = Array.isArray(session?.exchanges) ? (session.exchanges as ExchangeArray) : ([] as ExchangeArray);
       const seedExs = incomingExs.filter((e) => isPersistedSeq((e as any)?.seq));
       const seedAux: Record<string, ExchangeAux[]> = {};
@@ -170,9 +171,7 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
     }
     getSessionWindow(rootId || "", sessionKey, { latest: SESSION_WINDOW_SIZE,
       nodeId: sessionNodeId,
-      // CUSTOM(G-JU): 打开会话时 App 的 restoreActiveSession 已经拉过同参数窗口，
-      // 并把结果留了 2 秒。这里不声明复用就会紧接着再发一次（跨节点一次可达
-      // 数百 KB）。翻页/重锚定仍走默认的「每次重新发」。
+      openReader: isRefresh ? undefined : "viewer",
       reuseWithinMs: isRefresh ? 0 : OPEN_SESSION_WINDOW_REUSE_MS,
     })
       .then((res) => {
@@ -180,6 +179,7 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
         // keepOlder：窗口只覆盖 [minSeq, maxSeq]，比 minSeq 更老的条目是首帧种子
         // （或 loadMore 翻出来的）——整体替换会把它们扔掉，表现为「刚加载出来的历史
         // 闪一下又没了」。合并后可见集单调增长，切换会话不再回缩。
+        tail.current = res;
         applyWindow(res, { keepOlder: true });
         if (res) {
           if (reseed || wasStuck) {
