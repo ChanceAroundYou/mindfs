@@ -103,7 +103,7 @@ const sessionListLoading = readFileSync(new URL("../src/app/useSessionListLoadin
 assert.match(sessionLifecycle, /cachedBeforeSync/, "d36cc53 App restore should capture cachedBeforeSync");
 assert.match(streamHub, /payload\["reset"\] = true/, "挂载会话的快照帧必须带 reset:true，客户端据此清空瞬时尾巴");
 assert.match(streamHub, /buildSessionStreamBatchResponse\(rootID, sessionKey, step\.events, true\)/, "挂载首帧 = 快照（reset）");
-assert.match(streamHub, /buildSessionStreamBatchResponse\(rootID, sessionKey, batch, false\)/, "排空续投帧 = 增量（不 reset），否则清掉快照刚重建的尾巴");
+assert.match(streamHub, /buildSessionStreamBatchResponse\(rootID, sessionKey, step\.events, false\)/, "排空续投帧 = 增量（不 reset），否则清掉快照刚重建的尾巴");
 assert.match(sessionDispatcherSvc, /session\.stream\.reset/, "批处理帧必须在 emitDecrypted 里拆成 reset + 单事件，两条分发路径只留一种形状");
 // 「形状」与「语义」必须分开判：形状（events 是不是数组）决定**怎么展开**，
 // reset 才决定**展开前要不要清尾巴**。绑在一起的话，任何不带 reset 的批帧都会漏回

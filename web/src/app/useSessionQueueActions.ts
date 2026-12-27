@@ -1,3 +1,4 @@
+import { alertDialog } from "../services/dialog";
 import { translateNow } from "../i18n";
 /**
  * 会话 pending 标记 + 队列消息操作 —— A2b/A5 尾部（~132 行）。
@@ -154,9 +155,9 @@ export function useSessionQueueActions(params: UseSessionQueueActionsParams) {
       if (!activeRoot || !sessionKey || !queueId) return;
       try {
         const sent = await sessionService.sendQueuedMessageNow(activeRoot, sessionKey, queueId);
-        if (!sent) window.alert(translateNow("action.queueSendNowFailed"));
+        if (!sent) alertDialog(translateNow("action.queueSendNowFailed"));
       } catch {
-        window.alert(translateNow("action.queueSendNowFailed"));
+        alertDialog(translateNow("action.queueSendNowFailed"));
       }
     },
     [],

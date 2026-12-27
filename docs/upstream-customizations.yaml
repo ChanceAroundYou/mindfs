@@ -27893,6 +27893,7 @@ groups:
       - web/tests/session-activity-wait.test.ts
       - docs/plans/PLAN_HISTORY.md
       - docs/archive/plans/2026-12-27-session-wait.md
+      - web/src/components/action/useQueuedMessagesList.ts
     tests:
       - server/internal/agent/acp/session_schedule_test.go
       - server/internal/api/stream_hub_activity_test.go
@@ -27900,12 +27901,16 @@ groups:
       - server/internal/api/usecase/session_turn_registry_test.go
       - web/tests/pending-queue-owner.test.mjs
       - web/tests/session-activity-wait.test.ts
+      - web/tests/upstream-restore.test.mjs
+      - web/tests/no-system-dialogs.test.mjs
+      - web/tests/reviewer-architecture-rules.test.mjs
     anchors:
       - 'server/internal/agent/acp/session_schedule.go:func newScheduleTracker'
       - 'server/internal/api/stream_hub_activity.go:func (h *StreamHub) scheduledWaitProtected'
       - 'server/internal/api/stream_hub_queue.go:func (h *StreamHub) finishQueueSendNow'
       - 'web/src/shared/sessionActivity.ts:export function setNodeSessionActivities'
       - 'web/src/components/action/QueuedMessagesList.tsx:confirmQueuedSend'
+      - 'web/src/components/action/useQueuedMessagesList.ts:await confirmDialog('
 
   - id: G-WUL
     title: "Live Compact 第八期多宿主适配、旁路投影与成本核算"

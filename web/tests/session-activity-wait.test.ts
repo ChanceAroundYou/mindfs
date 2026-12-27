@@ -46,11 +46,11 @@ describe("server activity", () => {
   });
 });
 
-it("requires confirmation before interrupting a queued message", () => {
+it("requires confirmation before interrupting a queued message", async () => {
   const send = vi.fn();
-  confirmQueuedSend("q1", () => false, send);
+  await confirmQueuedSend("q1", async () => false, send);
   expect(send).not.toHaveBeenCalled();
-  confirmQueuedSend("q1", () => true, send);
+  await confirmQueuedSend("q1", async () => true, send);
   expect(send).toHaveBeenCalledOnce();
   expect(send).toHaveBeenCalledWith("q1");
 });

@@ -1,6 +1,6 @@
 import { useSessionActivity } from "../../shared/sessionActivity";
 import { scopeSessionKey } from "../../shared/scope";
-import { getActiveNodeId } from "../../services/net/nodeRegistry";
+import { useNodeRegistry } from "../../hooks/useNodeRegistry";
 import React, { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useSessionStream, type TimelineItem } from "../../hooks/useSessionStream";
 import { useTargetSeqScroll } from "./useTargetSeqScroll";
@@ -104,7 +104,8 @@ function SessionViewerInner({
   // root "mindfs"）仅凭裸 rootId 查裸键映射会串到另一节点（实测窗口 GET 404）。
   const sessionNodeId =
     String((session as any)?._nodeId || "").trim() || undefined;
-  const activity = useSessionActivity(scopeSessionKey(sessionNodeId || getActiveNodeId(), rootId || "", sessionKey || ""));
+  const { activeId } = useNodeRegistry();
+  const activity = useSessionActivity(scopeSessionKey(sessionNodeId || activeId, rootId || "", sessionKey || ""));
   // 方案 B（超长会话窗口化）：可视数据以可见窗口为准，初始用全量/窗口做首帧，
   // 随后由 getSessionWindow({ latest: SESSION_WINDOW_SIZE }) 覆盖（见下方初始化 effect）。
   const [visibleExchanges, setVisibleExchanges] = useState<ExchangeArray>(

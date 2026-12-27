@@ -1,11 +1,11 @@
+import { alertDialog } from "../services/dialog";
 import { translateNow } from "../i18n";
 import { revertFailedAgent } from "./revertFailedAgent";
 import type { GitHubImportState } from "../shared/projectAddTypes";
-import type { Session } from "../services/session";
 import type { UpdateState } from "../services/update";
 import { unreadCompletedAdd, unreadKey } from "../shared/unreadCompleted";
 import type { Exchange, SessionQueueItem } from "./appSession";
-import { dropTransientExchanges, isSamePendingEcho, sessionService } from "../services/session";
+import { dropTransientExchanges, isSamePendingEcho, sessionService, type Session } from "../services/session";
 import { reportError } from "../services/net/error";
 import { applyNodesFromServer, syncNodesFromServer } from "../services/net/nodeRegistry";
 import { normalizeUpdateState } from "./appMisc";
@@ -334,7 +334,7 @@ export function createRealtimeWsHandlers(
       },
       "session.accepted": (event: any, payload: any) => handleSessionAccepted(ctx, event, payload),
       "session.error": (event: any, payload: any) => {
-          if (payload?.queue_send_now_failed) { window.alert(translateNow("action.queueSendNowFailed")); return; }
+          if (payload?.queue_send_now_failed) { alertDialog(translateNow("action.queueSendNowFailed")); return; }
           {
             const wsPayloadNid = String((payload as any)?._nodeId || (payload as any)?.nodeId || "").trim();
             const wsCurNid = String(currentRootNodeIdRef.current || "").trim();

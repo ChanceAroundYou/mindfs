@@ -20,9 +20,9 @@ const compiled = ts.transpileModule(rawReadFileSync(modulePath, "utf8"), {
 function loadActions({ sendQueuedMessageNow }) {
   const sandbox = {
     exports: {},
-    window: { alert: () => {} },
     module: { exports: {} },
     require: (id) => {
+      if (id === "../services/dialog") return { alertDialog: () => {} };
       if (id === "../i18n") return { translateNow: (key) => key };
       if (id === "react") return { useCallback: (fn) => fn, useEffect: () => {}, useRef: (v) => ({ current: v }) };
       if (String(id).includes("sessionLock")) return { resolveLockedSessionKey: (v) => String(v || "") || undefined };
