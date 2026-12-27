@@ -138,6 +138,7 @@ func (s *session) OnUpdate(onUpdate func(types.Event)) {
 	if s.proc == nil {
 		return
 	}
+	tracker := newScheduleTracker()
 	s.proc.SetOnUpdate(s.sessionKey, func(update SessionUpdate) {
 		s.logRawToolUpdate(update)
 		if update.Type == UpdateTypeUserMessage {
@@ -156,6 +157,7 @@ func (s *session) OnUpdate(onUpdate func(types.Event)) {
 			ev := convertEvent(update, func(callID string, questions []elicitationQuestion) {
 				s.proc.registerPendingAskUser(callID, s.sessionKey, questions)
 			})
+			ev = tracker.apply(update, ev)
 			if ev.Type == "" {
 				return
 			}

@@ -1,4 +1,5 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
+import type { SessionActivity } from "../../shared/sessionActivity";
 
 /**
  * 尾行左侧文案最多 7 个字。i18n 文案已经压短，但 streamStatusText 来自 harness
@@ -34,6 +35,7 @@ export function SessionViewerWaitingIndicator({
   isDelegating,
   isAwaitingAnswer,
   streamStatusText,
+  activity,
   rootColor,
   t,
 }: {
@@ -42,9 +44,17 @@ export function SessionViewerWaitingIndicator({
   isDelegating?: boolean;
   isAwaitingAnswer?: boolean;
   streamStatusText?: string;
+  activity?: SessionActivity;
   rootColor?: string | null;
   t: (key: any) => string;
 }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!activity?.wake_at_ms || activity.kind !== "scheduled_wait") return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [activity?.kind, activity?.wake_at_ms]);
   // 空心两档：等回答（轮到你说话）、委托中（等子代理）。优先级都低于自跑 ——
   // 自己在跑时仍走「生成中/等待响应」。
   const delegating = !isAwaiting && !isStreaming && !!isDelegating;
@@ -55,6 +65,8 @@ export function SessionViewerWaitingIndicator({
     ? t("session.awaitingAnswer")
     : delegating
       ? t("session.subagentRunning")
+      : activity
+        ? t(`session.activity.${activity.kind}`)
       : isStreaming
         ? streamStatusText || t("session.generating")
         : t("session.sentWaiting");
@@ -70,7 +82,18 @@ export function SessionViewerWaitingIndicator({
             : { width: "8px", height: "8px", borderRadius: "50%", background: awaitingColor, animation: "pulse 1s infinite" }
         }
       />
-      {shortenWaitingText(label)}
+      {activity ? label : shortenWaitingText(label)}
+      {isAwaitingAnswer && !awaitingAnswer ? <span> · {t("session.awaitingAnswer")}</span> : null}
+      {activity?.kind === "scheduled_wait" && activity.wake_at_ms ? (
+        <span>{activity.wake_at_ms <= now ? t("session.activity.confirming") : `${formatRemaining(activity.wake_at_ms - now)} · ${t("session.activity.estimatedWake")} ${new Date(activity.wake_at_ms).toLocaleTimeString()}`}</span>
+      ) : null}
     </div>
   );
+}
+
+export function formatRemaining(ms: number): string {
+  const seconds = Math.max(0, Math.ceil(ms / 1000));
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds % 3600 / 60);
+  return hours ? `${hours}:${String(minutes).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}` : `${minutes}:${String(seconds % 60).padStart(2, "0")}`;
 }

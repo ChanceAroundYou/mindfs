@@ -53,21 +53,31 @@ func (h *WSHandler) handleSessionQueueSendNow(ctx context.Context, conn *websock
 	}
 	streamHub := h.AppContext.GetSessionStreamHub()
 	streamHub.BindSessionClient(key, clientID)
-	queue, ok := streamHub.PromoteQueuedSessionMessage(key, queueID)
+	queue, active, target, generation, ok := streamHub.promoteQueuedForSendNow(rootID, key, queueID, true)
 	if !ok {
 		h.sendWSError(conn, clientID, req.ID, "not_found", "queued message not found")
 		return
 	}
 	streamHub.BroadcastSessionQueueUpdated(rootID, key, queue)
-	if req.ID != "" {
-		h.sendWSAccepted(conn, clientID, req.ID, rootID, key)
-	}
-	if !streamHub.IsSessionReplying(key) {
+	if !active {
+		if req.ID != "" {
+			h.sendWSAccepted(conn, clientID, req.ID, rootID, key)
+		}
 		h.startNextQueuedSessionMessage(rootID, key)
 		return
 	}
 	uc := &usecase.Service{Registry: h.AppContext}
-	if err := uc.CancelSessionTurn(ctx, usecase.CancelSessionTurnInput{RootID: rootID, Key: key}); err != nil {
+	if err := uc.CancelSessionTurn(ctx, usecase.CancelSessionTurnInput{RootID: rootID, Key: key, TargetTurnID: target, TargetPinned: true, RequireTarget: true}); err != nil {
+		streamHub.finishQueueSendNow(key, generation, false)
 		log.Printf("[ws] session.queue.send_now.cancel.error root=%s session=%s request=%s err=%v", rootID, key, req.ID, err)
+		h.sendWSError(conn, clientID, req.ID, "session.queue.send_now_failed", err.Error())
+		return
 	}
+	if queue, changed := streamHub.finishQueueSendNow(key, generation, true); changed {
+		streamHub.BroadcastSessionQueueUpdated(rootID, key, queue)
+	}
+	if req.ID != "" {
+		h.sendWSAccepted(conn, clientID, req.ID, rootID, key)
+	}
+	h.startNextQueuedSessionMessage(rootID, key)
 }

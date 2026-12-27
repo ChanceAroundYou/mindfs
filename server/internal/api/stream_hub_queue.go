@@ -3,6 +3,8 @@ package api
 import (
 	"strings"
 	"time"
+
+	"mindfs/server/internal/api/usecase"
 )
 
 func cloneQueue(queue []QueuedUserMessage) []QueuedUserMessage {
@@ -49,7 +51,7 @@ func (h *StreamHub) reserveOrQueueSessionMessage(rootID, key, title string, item
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	state := h.ensurePendingSessionLocked(key)
-	if state.Active {
+	if state.Active || state.queueCancelInFlight {
 		return h.enqueueSessionMessageLocked(rootID, key, title, item), true
 	}
 	state.RootID, state.SessionTitle, state.Active = rootID, title, true
@@ -125,6 +127,7 @@ func (h *StreamHub) FreezeQueuedSessionMessages(sessionKey string) ([]QueuedUser
 		return nil, false
 	}
 	state.QueueFrozen = true
+	state.queueFreezeGeneration++
 	state.UpdatedAt = time.Now().UTC()
 	return cloneQueue(state.Queue), true
 }
@@ -182,11 +185,16 @@ func (h *StreamHub) PopQueuedSessionMessage(sessionKey, queueID string) (QueuedU
 }
 
 func (h *StreamHub) PromoteQueuedSessionMessage(sessionKey, queueID string) ([]QueuedUserMessage, bool) {
+	queue, _, _, _, ok := h.promoteQueuedForSendNow("", sessionKey, queueID, false)
+	return queue, ok
+}
+
+func (h *StreamHub) promoteQueuedForSendNow(rootID, sessionKey, queueID string, pin bool) ([]QueuedUserMessage, bool, uint64, uint64, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	state := h.pendingSessions[sessionKey]
-	if state == nil || len(state.Queue) == 0 || strings.TrimSpace(queueID) == "" {
-		return nil, false
+	if state == nil || len(state.Queue) == 0 || strings.TrimSpace(queueID) == "" || (pin && state.RootID != rootID) || state.queueCancelInFlight {
+		return nil, false, 0, 0, false
 	}
 	index := -1
 	for i := range state.Queue {
@@ -196,16 +204,40 @@ func (h *StreamHub) PromoteQueuedSessionMessage(sessionKey, queueID string) ([]Q
 		}
 	}
 	if index < 0 {
-		return cloneQueue(state.Queue), false
+		return cloneQueue(state.Queue), false, 0, 0, false
 	}
 	if index > 0 {
 		item := state.Queue[index]
 		copy(state.Queue[1:index+1], state.Queue[0:index])
 		state.Queue[0] = item
 	}
-	state.QueueFrozen = false
+	active := state.Active
+	var target uint64
+	if pin && active {
+		target = usecase.ActiveTurnID(rootID, sessionKey)
+		state.QueueFrozen = true
+		state.queueFreezeGeneration++
+		state.queueCancelInFlight = true
+	} else {
+		state.QueueFrozen = false
+	}
 	state.UpdatedAt = time.Now().UTC()
 	h.clearReplayStatesForSessionLocked(sessionKey)
+	return cloneQueue(state.Queue), active, target, state.queueFreezeGeneration, true
+}
+
+func (h *StreamHub) finishQueueSendNow(sessionKey string, generation uint64, success bool) ([]QueuedUserMessage, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	state := h.pendingSessions[sessionKey]
+	if state == nil {
+		return nil, false
+	}
+	state.queueCancelInFlight = false
+	if !success || state.queueFreezeGeneration != generation || !state.QueueFrozen {
+		return cloneQueue(state.Queue), false
+	}
+	state.QueueFrozen = false
 	return cloneQueue(state.Queue), true
 }
 

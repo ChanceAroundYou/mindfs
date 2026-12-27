@@ -129,9 +129,9 @@ func convertEvent(update SessionUpdate, onAskUser func(callID string, questions 
 			for _, loc := range raw.ToolCall.Locations {
 				locations = append(locations, types.ToolCallLocation{Path: loc.Path, Line: loc.Line})
 			}
-			status := "running"
-			if raw.ToolCall.Status != "" {
-				status = string(raw.ToolCall.Status)
+			status := acpToolStatus(raw.ToolCall.Status)
+			if status == "" {
+				status = "running"
 			}
 			kind := types.ToolKind(raw.ToolCall.Kind)
 			var meta map[string]any
@@ -169,9 +169,9 @@ func convertEvent(update SessionUpdate, onAskUser func(callID string, questions 
 			if isACPTodoTool(name, rawKind, raw.ToolCallUpdate.RawInput, raw.ToolCallUpdate.RawOutput) {
 				return types.Event{}
 			}
-			status := "complete"
-			if raw.ToolCallUpdate.Status != nil && *raw.ToolCallUpdate.Status == acpsdk.ToolCallStatusFailed {
-				status = "failed"
+			status := ""
+			if raw.ToolCallUpdate.Status != nil {
+				status = acpToolStatus(*raw.ToolCallUpdate.Status)
 			}
 			kind := types.ToolKind("")
 			if raw.ToolCallUpdate.Kind != nil {

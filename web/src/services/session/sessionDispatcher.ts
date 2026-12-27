@@ -1,3 +1,5 @@
+import { setSessionActivity } from "../../shared/sessionActivity";
+import { scopeSessionKey } from "../../shared/scope";
 import type {
   SessionEventHandler,
   SessionServiceEvent,
@@ -20,6 +22,7 @@ const PENDING_STREAM_LIMIT = 200;
  * 只认「一帧已经解完密的事件」。所以它不需要 WS 状态，也不该和重连计时器待在一个类里。
  */
 export class SessionDispatcher {
+  private activityExecutions = new Map<string, string>();
   private handlers = new Map<string, Set<SessionEventHandler>>();
   private pendingStreams = new Map<string, StreamEvent[]>();
   private activeStreams = new Set<string>();
@@ -76,6 +79,18 @@ export class SessionDispatcher {
     // 任何一个不带 `reset` 的批帧都会漏进下面那条 `payload.event` 路径上，重新变成
     // `onStream(undefined)`。分开之后，旧服务端的批帧也能被正确展开。
     if (type === "session.stream" && Array.isArray(nextPayload.events)) {
+      const scope = this.scoped(sessionKey, nextPayload);
+      const ended = this.completed.get(scope);
+      const previousRevision = this.watermarks.get(scope)?.revision ?? -1;
+      if (!this.staleExecution(type, scope, nextPayload) &&
+          !(ended && ended.epoch === String(nextPayload.epoch || "") && ended.execution && ended.execution === String(nextPayload.execution_id || ""))) {
+        const execution = String(nextPayload.execution_id || "");
+        const current = this.activityExecutions.get(scope);
+        if (!current || !execution || current === execution || (typeof nextPayload.revision === "number" && nextPayload.revision > previousRevision)) {
+          if (execution) this.activityExecutions.set(scope, execution);
+          setSessionActivity(scopeSessionKey(String(nextPayload._nodeId || nextPayload.nodeId || ""), String(nextPayload.root_id || this.getRootId()), sessionKey), nextPayload.activity, nextPayload, true);
+        }
+      }
       const replay = nextPayload.reset === true;
       if (replay) {
         this.emit({ type: "session.stream.reset", sessionKey, payload: nextPayload });
@@ -110,6 +125,17 @@ export class SessionDispatcher {
     }
     if (sessionKey) {
       this.updateActiveStreamState(type, scope, nextPayload);
+    }
+    if (sessionKey && !nextPayload.background && !nextPayload._replay) {
+      const key = scopeSessionKey(String(nextPayload._nodeId || nextPayload.nodeId || ""), String(nextPayload.root_id || this.getRootId()), sessionKey);
+      const execution = String(nextPayload.execution_id || "");
+      const current = this.activityExecutions.get(scope);
+      if (type === "session.stream" || type === "session.user_message") {
+        if (execution) this.activityExecutions.set(scope, execution);
+        setSessionActivity(key, type === "session.stream" ? nextPayload.activity : undefined, nextPayload, true);
+      } else if ((type === "session.done" || type === "session.error") && (!current || !execution || current === execution)) {
+        setSessionActivity(key, undefined, nextPayload, true);
+      }
     }
     this.emit({ type, sessionKey, payload: nextPayload });
     if (!sessionKey) return;
