@@ -231,6 +231,8 @@ export const zhCNAgents = {
   "contextSaving.compacting": "正在压缩…",
   "contextSaving.compactFailedDetail": "原因：{error}",
   "contextSaving.diagnostics": "详细诊断",
+  "contextSaving.firstForward": "首次转发精简",
+  "contextSaving.archiveFallback": "归档失败，保留原文",
   "contextSaving.latestFold": "最近折叠请求",
   "contextSaving.latestKindNew": "新增",
   "contextSaving.latestKindReused": "仅复用",

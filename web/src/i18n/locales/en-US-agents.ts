@@ -231,6 +231,8 @@ export const enUSAgents = {
   "contextSaving.compacting": "Compacting…",
   "contextSaving.compactFailedDetail": "Reason: {error}",
   "contextSaving.diagnostics": "Diagnostics",
+  "contextSaving.firstForward": "First-forward reduction",
+  "contextSaving.archiveFallback": "Archive failed, original kept",
   "contextSaving.latestFold": "Latest fold request",
   "contextSaving.latestKindNew": "New",
   "contextSaving.latestKindReused": "Reuse only",

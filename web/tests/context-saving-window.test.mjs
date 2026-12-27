@@ -120,3 +120,16 @@ test("a legacy zero is unknown and a pressure warning without a fold still permi
   expect(empty).toContain("立即压缩");
   expect(empty).not.toContain("仅复用");
 });
+
+test("first-forward-only results stay distinct from historical reuse and archive failures", () => {
+  const view = (first_forward) => render({}, { blocks: 0, first_forward }, {
+    recent_folds: { requests: 0, new_batches: 0, reused_only: 0, latest_kind: "unknown" },
+  }).split("<details>")[0];
+  const first = view({ blocks: 3, new_blocks: 2, reused_blocks: 1 });
+  expect(first).toContain("首次转发精简");
+  expect(first).toContain("新增 2 · 复用 1");
+  expect(first).not.toMatch(/仅复用|无法区分|最近 0 次/);
+  const failed = view({ blocks: 0, archive_failures: 1 });
+  expect(failed).toContain("归档失败，保留原文");
+  expect(failed).not.toContain("仅复用");
+});

@@ -35,6 +35,12 @@ export type ContextSavingEntry = {
   skipped: number;
   archive_errors: number;
   fold_ms: number;
+  first_forward?: {
+    blocks: number;
+    new_blocks: number;
+    reused_blocks: number;
+    archive_failures: number;
+  };
   /**
    * What the fold request paid at full price instead of the 0.1x cache read:
    * input_tokens plus cache_creation_input_tokens. Rows written before

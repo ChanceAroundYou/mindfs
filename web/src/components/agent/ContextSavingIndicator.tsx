@@ -150,19 +150,28 @@ export function ContextSavingIndicator(props: ContextSavingIndicatorProps) {
         : latest.new_blocks > 0
           ? "new"
           : "unknown";
-    compactRows.push([
-      t("contextSaving.latestFold"),
-      kind === "new" ? t("contextSaving.latestKindNew") : kind === "reused" ? t("contextSaving.latestKindReused") : t("contextSaving.latestKindUnknown"),
-    ]);
-    if (kind === "new") {
+    const first = latest.first_forward;
+    if (latest.blocks > 0 || !first) {
       compactRows.push([
-        t("contextSaving.toolFolds"),
-        t("contextSaving.toolFoldsValue", { new: String(latest.new_blocks), reused: String(Math.max(0, latest.blocks - latest.new_blocks)) }),
+        t("contextSaving.latestFold"),
+        kind === "new" ? t("contextSaving.latestKindNew") : kind === "reused" ? t("contextSaving.latestKindReused") : t("contextSaving.latestKindUnknown"),
       ]);
-    } else if (kind === "reused") {
-      compactRows.push([t("contextSaving.toolFolds"), t("contextSaving.reusedValue", { count: String(latest.blocks) })]);
-    } else {
-      if (latest.blocks > 0) compactRows.push([t("contextSaving.toolFolds"), t("contextSaving.blocksValue", { count: String(latest.blocks) })]);
+      if (latest.blocks > 0) {
+        compactRows.push([
+          t("contextSaving.toolFolds"),
+          kind === "new"
+            ? t("contextSaving.toolFoldsValue", { new: String(latest.new_blocks), reused: String(Math.max(0, latest.blocks - latest.new_blocks)) })
+            : t(kind === "reused" ? "contextSaving.reusedValue" : "contextSaving.blocksValue", { count: String(latest.blocks) }),
+        ]);
+      }
+    }
+    if (first && first.blocks > 0) {
+      compactRows.push([
+        t("contextSaving.firstForward"),
+        t("contextSaving.toolFoldsValue", { new: String(first.new_blocks), reused: String(first.reused_blocks) }),
+      ]);
+    } else if (first && first.archive_failures > 0) {
+      compactRows.push([t("contextSaving.firstForward"), t("contextSaving.archiveFallback")]);
     }
     if (tokenSized || savedBytes > 0) {
       const duration = formatDuration(latest.fold_ms);
