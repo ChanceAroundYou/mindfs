@@ -66,37 +66,25 @@ func (s *Service) ProjectDeliveryReviewStatus(ctx context.Context, rootID, taskI
 	if err = projectReviewSchema(ctx, store); err != nil {
 		return ProjectDeliveryReview{}, err
 	}
-	r, err := scanProjectReview(store.db.QueryRowContext(ctx, `SELECT `+projectReviewCols+` FROM project_delivery_reviews WHERE task_id=? AND run_id=? ORDER BY rowid DESC LIMIT 1`, taskID, runID))
+	latest := func() (ProjectDeliveryReview, error) {
+		return scanProjectReview(store.db.QueryRowContext(ctx, `SELECT `+projectReviewCols+` FROM project_delivery_reviews
+ WHERE task_id=? AND run_id=? AND `+projectReviewInRoot+` ORDER BY rowid DESC LIMIT 1`, taskID, runID, store.root.ID))
+	}
+	r, err := latest()
 	if errors.Is(err, sql.ErrNoRows) {
 		return ProjectDeliveryReview{TaskID: taskID, RunID: runID, Status: "not_requested"}, nil
 	}
-	if err != nil {
+	if err != nil || r.Status != "running" {
 		return r, err
 	}
-	// A lost process owner means the provider outcome is unknown. Status
-	// queries never start another paid turn.
-	if r.Status == "running" {
-		if _, active := runningProjectDeliveryReviews.Load(rootID + "\x00" + r.ActionID); !active {
-			reason := lostReviewReason
-			res, e := store.db.ExecContext(ctx, `UPDATE project_delivery_reviews SET status='unknown',error=?,updated_at=? WHERE action_id=? AND status='running'`, reason, time.Now().UTC().Format(time.RFC3339Nano), r.ActionID)
-			if e != nil {
-				return r, e
-			}
-			if n, _ := res.RowsAffected(); n == 1 {
-				r.Status, r.Error = "unknown", reason
-			}
-		}
+	refresh, err := recoverOrphanReview(ctx, store, r.ActionID, r.UpdatedAt)
+	if err != nil || !refresh {
+		return r, err
 	}
-	return r, nil
+	return latest()
 }
 
 var runningProjectDeliveryReviews sync.Map
-
-type projectReviewLiveKey struct {
-	task, run string
-	selection RouterSelection
-	baseline  ProjectDeliveryBaseline
-}
 
 // StartProjectDeliveryReview must only be called after approval of actionID and
 // the exact selection. A fresh approval/actionID permits retry after failure.
@@ -104,20 +92,6 @@ func (s *Service) StartProjectDeliveryReview(ctx context.Context, rootID, taskID
 	if strings.TrimSpace(actionID) == "" || strings.TrimSpace(selection.Agent) != "codex" || strings.TrimSpace(selection.Model) == "" {
 		return errors.New("project review: approved Codex reviewer and model required")
 	}
-	jobKey := rootID + "\x00" + actionID
-	live := projectReviewLiveKey{task: taskID, run: runID, selection: selection, baseline: expected}
-	if previous, loaded := runningProjectDeliveryReviews.LoadOrStore(jobKey, live); loaded {
-		if previous != live {
-			return errors.New("project review: action identity conflict")
-		}
-		return nil
-	}
-	started := false
-	defer func() {
-		if !started {
-			runningProjectDeliveryReviews.Delete(jobKey)
-		}
-	}()
 	store, err := s.taskStore(rootID)
 	if err != nil {
 		return err
@@ -202,19 +176,19 @@ func (s *Service) StartProjectDeliveryReview(ctx context.Context, rootID, taskID
 		if err != nil {
 			return err
 		}
-		if old.TaskID != taskID || old.RunID != runID || old.Selection != selection {
+		if old.TaskID != taskID || old.RunID != runID || old.Selection != selection || old.RunRevision != revision || old.GraphHash != graphHash {
 			return errors.New("project review: action identity conflict")
 		}
 		if old.Baseline != expected {
 			return errors.New("project review: action baseline conflict")
 		}
-		if old.Status == "running" {
-			_, err = store.db.ExecContext(ctx, `UPDATE project_delivery_reviews SET status='unknown',error='review outcome unknown; inspect its session before retry',updated_at=? WHERE action_id=? AND status='running'`, now, actionID)
-			return err
-		}
+		// The original launch owns the result. Replay never runs or settles it.
 		return nil
 	}
-	started = true
+	// Only the winner of the durable insert owns the turn. The local map
+	// protects a live owner even if settlement takes longer than expected.
+	jobKey := store.root.ID + "\x00" + actionID
+	runningProjectDeliveryReviews.Store(jobKey, struct{}{})
 	go func() {
 		defer runningProjectDeliveryReviews.Delete(jobKey)
 		s.runProjectDeliveryReview(store, task, run, actionID, selection, base, path, agent)

@@ -166,6 +166,14 @@ func TestProjectDeliveryReviewRecoveryIsUnknown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if status.Status != "running" || calls != 0 {
+		t.Fatalf("fresh remote receipt=%s calls=%d", status.Status, calls)
+	}
+	must(t, f.svc.flushProjectDeliveryReviewNotifications(ctx, f.store), "fresh sweep")
+	_, err = f.store.db.ExecContext(ctx, "UPDATE project_delivery_reviews SET updated_at=? WHERE action_id='lost-action' AND status='running'", time.Now().Add(-completionVerifierStaleAfter-time.Minute).UTC().Format(time.RFC3339Nano))
+	must(t, err, "age receipt")
+	status, err = f.svc.ProjectDeliveryReviewStatus(ctx, f.rootID, f.tasks["task-a"], f.runID)
+	must(t, err, "stale status")
 	if status.Status != "unknown" || calls != 0 {
 		t.Fatalf("lost turn status=%+v calls=%d", status, calls)
 	}

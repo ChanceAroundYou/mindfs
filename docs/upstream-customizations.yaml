@@ -25202,6 +25202,10 @@ groups:
       - server/internal/kanban/project_review_artifacts.go
       - server/internal/kanban/project_review_integrity_test.go
       - server/internal/kanban/project_review_notifications.go
+      # 多根共库时，跨根扫描会把运行中的独立复核写成 unknown 并错投回执。
+      # 核对任务归属和失联时间，同号重放只认原快照，保留完整读取和输出约束。
+      - server/internal/kanban/project_review_owner_test.go
+      - docs/analysis/project-review-timeout.md
       - server/internal/kanban/project_effect_receipt.go
       - server/internal/api/project_action_approval_test.go
       - server/internal/kanban/acceptance_store.go
@@ -25365,6 +25369,7 @@ groups:
       - web/src/components/agent/AgentSelector.tsx
       - server/internal/api/project_router_selection.go
       - server/internal/kanban/project_router_selection.go
+      - docs/analysis/project-router-296-verification.md
       - server/internal/kanban/project_router_selection_test.go
       # 项目对话和普通会话共用时间线与输入栏。
       - web/src/components/action/ActionBar.tsx
@@ -26060,6 +26065,7 @@ groups:
       - server/internal/kanban/project_direct_review.go
       - server/internal/kanban/project_direct_review_test.go
     tests:
+      - server/internal/kanban/project_review_owner_test.go
       - server/internal/kanban/project_review_integrity_test.go
       - server/internal/api/project_closeout_integration_test.go
       - server/internal/kanban/project_closeout_recovery_test.go
@@ -26402,6 +26408,8 @@ groups:
       - server/internal/kanban/project_effect_receipt.go:recordProjectEffect
       - server/internal/kanban/project_review_artifacts.go:verifyReviewedArtifacts
       - server/internal/kanban/project_review_notifications.go:recoverOrphanReviews
+      - server/internal/kanban/project_review_notifications.go:projectReviewInRoot
+      - 'server/internal/kanban/project_review_owner_test.go:func TestProjectReviewSharedDatabase('
       - server/internal/kanban/project_review_scope.go:projectPriorReview
       - server/internal/kanban/project_delivery_scope.go:CaptureScopedProjectDeliveryBaseline
       - server/internal/kanban/project_completion_items.go:projectCompletionItemsHash

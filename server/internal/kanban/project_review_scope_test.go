@@ -189,10 +189,10 @@ func TestProjectReviewReceiptStopsRepeatedWork(t *testing.T) {
 	baseline := ProjectDeliveryBaseline{Git: true, Commit: "commit", Inputs: "original"}
 	raw, _ := json.Marshal(baseline)
 	stamp, _ := json.Marshal(projectReviewSnapshot{1, "graph", baseline})
-	_, err := f.store.db.ExecContext(ctx, `INSERT INTO project_delivery_reviews(action_id,task_id,run_id,status,selection_json,baseline_json,run_revision,graph_hash,updated_at) VALUES('old',?,?,'running',?,?,1,'graph','now')`, id, f.runID, string(sel), string(raw))
+	_, err := f.store.db.ExecContext(ctx, `INSERT INTO project_delivery_reviews(action_id,task_id,run_id,status,selection_json,baseline_json,run_revision,graph_hash,updated_at) VALUES('old',?,?,'running',?,?,1,'graph',?)`, id, f.runID, string(sel), string(raw), time.Now().Add(-time.Hour).UTC().Format(time.RFC3339Nano))
 	must(t, err, "receipt")
 	key := f.rootID + "\x00old"
-	runningProjectDeliveryReviews.Store(key, projectReviewLiveKey{})
+	runningProjectDeliveryReviews.Store(key, struct{}{})
 	t.Cleanup(func() { runningProjectDeliveryReviews.Delete(key) })
 	for _, state := range []string{"running", "unknown", "failed", "passed"} {
 		if state == "unknown" {
