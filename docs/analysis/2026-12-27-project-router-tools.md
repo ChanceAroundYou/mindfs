@@ -4,7 +4,7 @@
 
 ## 入口与证据
 
-有效的主账户项目只读委托提供基础观察工具。Codex 还支持图片结果。工作台用户消息可以在其他任务执行期间独立建卡。已登记任务在本轮可见，事件和任务留言只允许对来源任务提交申请。实际权限以 router_capabilities 和服务端提交前复查为准。
+当前项目负责人经绑定核验后可使用基础观察工具。Codex 和 Claude 支持图片结果。工作台用户消息可以在其他任务执行期间独立建卡。已登记任务在本轮可见，事件和任务留言只允许对来源任务提交申请。实际权限以 router_capabilities 和服务端提交前复查为准。
 
 下表中「任务」指旧 Task Router 的静态注册表，实际回合还受 turn gates 限制。项目的事件回合按主对话契约处理。双端实调指真实客户端连接隔离的模拟模型服务调用指定工具并取得业务返回，双端入参指在该客户端模型请求中见到工具定义。Go 代表服务级验证，不推断已经完成线上模型调用。
 
@@ -15,7 +15,7 @@
 | `project_inspect` | 无 | 读取授权 | 双端入参，Go 实调 | 本根只读视图，审批额外核对主账户。按事件及执行行取证 |
 | `router_list_attachments` | 无 | 读取授权 | 双端入参，Go 实调 | 按当前项目主对话的已消费或已答复消息查引用，排除已停止消息 |
 | `router_read_attachment` | 无 | 读取授权 | 双端入参，Go 实调 | UTF-8、DOCX 正文及带文本层的 PDF，按字符分页 |
-| `router_view_image` | 无 | Codex 读取授权 | 实际 Codex 客户端向模拟服务返回 input_image | 用户图片、工作树截图和 Playwright 录屏帧。Claude SDK 当前不支持图片工具结果 |
+| `router_view_image` | 无 | 当前项目读取权限 | Codex 客户端向模拟服务返回 input_image，Claude SDK 向模拟 CLI 返回 MCP image | 用户图片、工作树截图和 Playwright 录屏帧。沿用项目读取范围与图片大小限制 |
 | `router_read_resource` | 同名不同操作 | 读取授权 | 双端入参，Go 实调 | 项目侧按相对路径读报告，旧 Task Router 的 scope、task 和 worktree 操作不会转接 |
 | `router_browser_inspect` | 无 | 读取授权 | 双端入参，真实 Playwright 录制包离线验证 | 只读录制的 DOM 片段、控制台警告和错误、页面异常及帧号 |
 | `project_find_files` | 无 | 读取授权 | 双端入参，Go 实调 | 目录和文件名查询 |

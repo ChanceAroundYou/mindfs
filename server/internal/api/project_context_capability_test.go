@@ -146,8 +146,13 @@ func TestLCProjectClaudeCapability(t *testing.T) {
 	}
 	req.Tools[0].Name = "router_view_image"
 	v = input()
-	if err := app.checkProjectSend(context.Background(), turn, req, &v); err == nil || !strings.Contains(err.Error(), "image results") {
-		t.Fatalf("Claude accepted image callback: %v", err)
+	if err := app.checkProjectSend(context.Background(), turn, req, &v); err == nil || !strings.Contains(err.Error(), "whitelist") {
+		t.Fatalf("Claude accepted image callback with the wrong action: %v", err)
+	}
+	req.Tools[0].Action = "view_image"
+	v = input()
+	if err := app.checkProjectSend(context.Background(), turn, req, &v); err != nil {
+		t.Fatalf("valid project image reader rejected: %v", err)
 	}
 	req.Tools[0].Action = "read_resource"
 	req.Tools[0].Name = "router_read_resource"

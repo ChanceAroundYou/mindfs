@@ -120,7 +120,7 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 			rows[key] = row
 		}
 		describe("project_create_task", reason, false)
-		if cfg.Agent != "codex" {
+		if cfg.Agent != "codex" && cfg.Agent != "claude" {
 			describe("router_view_image", "adapter_image_result_unsupported", false)
 		}
 		reason = ""

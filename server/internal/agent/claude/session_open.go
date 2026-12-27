@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 
 	"mindfs/server/internal/agent/logs"
 	types "mindfs/server/internal/agent/types"
@@ -93,7 +94,7 @@ func (r *Runtime) OpenSession(ctx context.Context, opts OpenOptions) (types.Sess
 		optionList = append(optionList, claudeagent.WithConfigDir(strings.TrimSpace(opts.ConfigDir)))
 	}
 	if len(opts.Tools) > 0 {
-		optionList = append(optionList, claudeRouterMcpOptions(opts.Tools)...)
+		optionList = append(optionList, claudeRouterMcpOptions(opts.Tools, gate != nil)...)
 	}
 	if opts.ToolPolicy != nil && len(opts.ToolPolicy.DisallowedTools) > 0 {
 		optionList = append(optionList, claudeagent.WithDisallowedTools(opts.ToolPolicy.DisallowedTools))
@@ -247,7 +248,8 @@ func appendClaudeExtraArgs(options []claudeagent.Option, developerInstructions, 
 // mcp.json；这是「Router 不污染用户配置」的另一半（另一半是 ConfigDir）。
 // WithAllowedTools 只写精确工具名：CLI 不保证支持通配，而真正的闸门是
 // handleCanUseTool 里的 ToolPolicy。
-func claudeRouterMcpOptions(tools []types.ToolSpec) []claudeagent.Option {
+func claudeRouterMcpOptions(tools []types.ToolSpec, project bool) []claudeagent.Option {
+	var imageBytes atomic.Int64
 	server := claudeagent.CreateMcpServer(claudeagent.McpServerOptions{
 		Name:    types.RouterMCPServerName,
 		Version: "1.0.0",
@@ -267,6 +269,9 @@ func claudeRouterMcpOptions(tools []types.ToolSpec) []claudeagent.Option {
 					// 工具错误回给模型，而不是结束整个回合：Router 需要看到
 					// 「参数不对/目标不存在」并自己改口。
 					return claudeagent.ErrorResult(err.Error()), nil
+				}
+				if project && tool.Name == "router_view_image" {
+					return projectImageContent(text, &imageBytes)
 				}
 				return claudeagent.TextResult(text), nil
 			})

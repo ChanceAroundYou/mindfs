@@ -201,7 +201,7 @@ Router 可以在对话里讨论设计；正式文档撰写、代码与配置修�
 
 [项目负责人实际工具与验收矩阵](analysis/2026-12-27-project-router-tools.md) 记录当轮工具、自查原因和实测范围。先用 `router_capabilities` 查看实际绑定。用 `project_inspect` 区分审批、调度、唤醒与节点执行收据，用 `router_search_code` 和 `router_git_inspect` 检查源码与交付。可通过任务登记选择已授权工作树。提交工作流前可用 `router_validate_runflow` 做结构预检。
 
-用 `project_inspect` 的 `preflight` 视图核对任务归属和接管状态。项目主对话按原消息和顺序查阅用户上传的附件，Codex 可以直接看截图。独立复核可读取授权工作树内的报告、截图和 Playwright 录制包。录制证据只反映录制时的页面。
+用 `project_inspect` 的 `preflight` 视图核对任务归属和接管状态。项目主对话按原消息和顺序查阅用户上传的附件，Claude 和 Codex 可以用 `router_view_image` 查看授权范围内的截图，图片统一解码并转换为 JPEG。独立复核可读取授权工作树内的报告、截图和 Playwright 录制包。录制证据只反映录制时的页面。
 
 ### 直接在项目主对话委派
 
