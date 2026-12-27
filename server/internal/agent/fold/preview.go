@@ -21,7 +21,17 @@ package fold
 // preview applies the policy and reports what a fold would have done.
 func (e *Engine) preview(req Request, conv *Conversation, candidates []Candidate, estimate Estimate, cold bool, coldReason string, out Outcome) Outcome {
 	batch := req.Session.Batch
+	var profile *rebuildProfile
+	if len(conv.Blocks) > 0 {
+		profile = &rebuildProfile{body: req.Body, blocks: conv.Blocks}
+	}
+	// Rehearsals forward unmodified bytes. Observed history is comparable
+	// only until a simulated pointer would make the two paths diverge.
+	canMatch := out.FirstForward == nil || out.FirstForward.Blocks == 0
 	if len(candidates) == 0 {
+		if canMatch {
+			out.Prefix = profile.bindPrefixes(req.Body, conv.HistoryEnd, nil, nil, req.Session)
+		}
 		batch.ReplacePending(nil)
 		current := out.Estimated
 		if estimate.Actual > 0 {
@@ -58,10 +68,6 @@ func (e *Engine) preview(req Request, conv *Conversation, candidates []Candidate
 	scaleNum, scaleDen := estimate.Scale()
 	used := make([]bool, len(candidates))
 	stickyTokens := 0
-	var shadowProfile *rebuildProfile
-	if req.ObservePolicyShadows && len(conv.Blocks) > 0 {
-		shadowProfile = &rebuildProfile{body: req.Body, blocks: conv.Blocks}
-	}
 	for index, candidate := range candidates {
 		if !candidate.Committed {
 			continue
@@ -74,12 +80,15 @@ func (e *Engine) preview(req Request, conv *Conversation, candidates []Candidate
 		if ok {
 			out.StickyNetTokens += net
 		}
-		if shadowProfile != nil {
-			shadowProfile.noteSticky(candidate, net, ok)
+		if profile != nil {
+			profile.noteSticky(candidate, net, ok)
 		}
 		stickyTokens += candidate.Result.Tokens
 	}
 
+	if canMatch && out.StickyBlocks == 0 {
+		out.Prefix = profile.bindPrefixes(req.Body, conv.HistoryEnd, nil, nil, req.Session)
+	}
 	active := make(map[PointerCacheKey]int, len(candidates))
 	probes := make([]candidateProbe, len(candidates))
 	for index, candidate := range candidates {
@@ -131,7 +140,7 @@ func (e *Engine) preview(req Request, conv *Conversation, candidates []Candidate
 		PreviousFallback:    batch.FallbackTarget,
 	}
 	budget, decided := DecidePolicy(e.cfg, policyIn)
-	observePolicyShadows(&out, req, e.cfg, policyIn, candidates, used, probes, shadowProfile)
+	observePolicyShadows(&out, req, e.cfg, policyIn, candidates, used, probes, profile)
 	batch.NotePolicyHysteresis(decided)
 	decided.Candidates = len(candidates)
 	out.Projected = decided.Projected
@@ -144,7 +153,6 @@ func (e *Engine) preview(req Request, conv *Conversation, candidates []Candidate
 		newBytes, newTokens, newNet, newBlocks := 0, 0, 0, 0
 		committed := make([]PointerCacheKey, 0, len(candidates))
 		earliest := -1
-		profile := e.rebuildProfile(req.Body, conv, candidates, used)
 		selection := selectCandidates(e.cfg, req.Session, decided.PolicyReason, len(req.Body), candidates, used, probes, budget, profile)
 		applySelection(&out, selection)
 		if selection.Rejected {

@@ -17,6 +17,7 @@ var prefixSeed = maphash.MakeSeed()
 type PrefixStamp struct {
 	end             int
 	history, footer uint64
+	resetHistory    bool
 }
 type prefixObservation struct {
 	PrefixStamp
@@ -34,6 +35,10 @@ func (h *PrefixHistory) Observe(stamp PrefixStamp, read int) {
 	if stamp.end <= 0 || read <= 0 {
 		*h = PrefixHistory{}
 		return
+	}
+	if stamp.resetHistory {
+		h.n = 0
+		stamp.resetHistory = false
 	}
 	for h.n > 0 && h.samples[h.n-1].end >= stamp.end {
 		h.n--
@@ -82,7 +87,7 @@ func matchPrefixes(b []byte, end int, changes []Replacement, history *PrefixHist
 		}
 		hash.Write(b[cursor:cut])
 		cursor = cut
-		stamp := PrefixStamp{cut, hash.Sum64(), footer}
+		stamp := PrefixStamp{end: cut, history: hash.Sum64(), footer: footer}
 		if j == history.n {
 			if i != len(changes) {
 				return PrefixStamp{}, nil
@@ -105,6 +110,12 @@ func (p *rebuildProfile) bindPrefixes(body []byte, end int, sticky, first []Repl
 	changes = append(changes, first...)
 	sort.Slice(changes, func(i, j int) bool { return changes[i].Span.Start < changes[j].Span.Start })
 	stamp, matches := matchPrefixes(body, end, changes, &session.Prefixes)
+	// Cache counters describe the immediately preceding request. Never
+	// bridge a changed prompt or a switch back to an older branch.
+	if h := &session.Prefixes; h.n > 0 && (len(matches) == 0 || matches[len(matches)-1] != h.samples[h.n-1]) {
+		stamp.resetHistory = true
+		return stamp
+	}
 	if len(matches) > 0 && session.CacheState == CacheHot && session.LastCacheRead > 0 && session.LastCacheRead <= session.LastContext {
 		last := 0
 		for _, b := range p.blocks {

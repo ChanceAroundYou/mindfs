@@ -86,3 +86,19 @@ func testPrefixStamp(b []byte, end int, changes []Replacement) PrefixStamp {
 	s, _ := matchPrefixes(b, end, changes, &PrefixHistory{})
 	return s
 }
+
+func TestMeasuredPrefixCannotSkipChangedIntermediateRequest(t *testing.T) {
+	s := &Session{CacheState: CacheHot, LastContext: 110000, LastCacheRead: 100000}
+	for i, raw := range []string{
+		`{"input":["one"]}`, `{"input":["two","unrelated"]}`,
+		`{"input":["one","something else","opaque"]}`,
+	} {
+		b := []byte(raw)
+		p := &rebuildProfile{body: b, blocks: []Block{{Span: Span{Start: 10, End: 15}, NonText: true}}}
+		stamp := p.bindPrefixes(b, bytes.IndexByte(b, ']'), nil, nil, s)
+		if i == 2 && len(p.matched) != 0 {
+			t.Fatal("charged an unrelated latest cache sample against an older branch")
+		}
+		s.Prefixes.Observe(stamp, 100000)
+	}
+}

@@ -442,33 +442,3 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 func (e *Engine) effectiveWindow(req Request, model string) int {
 	return e.ResolveWindow(req, model).Tokens
 }
-
-// rebuildProfile builds the per-request block distribution used by the
-// rebuild estimator. Adapters without block metadata keep the legacy linear
-// estimate. Committed sticky blocks contribute their pointer weight instead of
-// their original bytes, matching what the previous response was billed on.
-func (e *Engine) rebuildProfile(body []byte, conv *Conversation, candidates []Candidate, used []bool) *rebuildProfile {
-	if conv == nil || len(conv.Blocks) == 0 {
-		return nil
-	}
-	profile := &rebuildProfile{body: body, blocks: conv.Blocks}
-	for index, candidate := range candidates {
-		if index >= len(used) || !used[index] || len(candidate.Result.Parts) == 0 {
-			continue
-		}
-		net, ok := e.probeNet(body, candidate)
-		if !ok {
-			profile.unreliable = RebuildSourceDistributionUnknown
-			return profile
-		}
-		tokens := candidate.Result.Tokens - net
-		if tokens < 0 {
-			tokens = 0
-		}
-		profile.sticky = append(profile.sticky, rebuildSticky{
-			span:   candidate.Result.Parts[0],
-			tokens: tokens,
-		})
-	}
-	return profile
-}

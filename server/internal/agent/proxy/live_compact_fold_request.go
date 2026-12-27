@@ -152,6 +152,11 @@ func (s *Server) foldBoundRequest(token, adapter string, body []byte, owner *ses
 	}
 	gate := gateFromOutcome(out, growth)
 	if !allowed {
+		// Learn only from the unmodified input, never charge a simulated
+		// commit or confirm imaginary reuse against upstream usage.
+		if cfg.Mode == LiveCompactShadow && out.FoldedBlocks == 0 {
+			economics = foldEconomics{enabled: true, stamp: out.Prefix}
+		}
 		// Shadow forwards the body untouched: its estimate is the measured one.
 		s.noteForwardEstimateFor(token, owner, est)
 		return body, foldResult{}, nil, gate, metadataCtx

@@ -77,9 +77,9 @@ func (p *rebuildProfile) noteSticky(candidate Candidate, net int, ok bool) {
 		p.unreliable = RebuildSourceDistributionUnknown
 		return
 	}
-	if len(p.sticky) <= shadowMaxIntervals {
-		p.sticky = append(p.sticky, rebuildSticky{span: candidate.Result.Parts[0], tokens: max(tokens, 0)})
-	}
+	// The primary preview also uses this profile. Only counterfactual
+	// trials are capped, when the shadow work budget is evaluated.
+	p.sticky = append(p.sticky, rebuildSticky{span: candidate.Result.Parts[0], tokens: max(tokens, 0)})
 }
 
 func observePolicyShadows(out *Outcome, req Request, cfg Config, in PolicyInput, candidates []Candidate, used []bool, probes []candidateProbe, profile *rebuildProfile) {

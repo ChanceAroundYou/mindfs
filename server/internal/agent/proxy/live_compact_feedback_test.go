@@ -207,3 +207,25 @@ func TestFeedbackCompleteMissAndReuseIdentity(t *testing.T) {
 		})
 	}
 }
+
+func TestShadowUsesOnlyObservedUnmodifiedPrefix(t *testing.T) {
+	cfg := codexFoldConfig(t)
+	cfg.Mode, cfg.NetSavingsTokens, cfg.RailTokens = LiveCompactShadow, 8192, 100000
+	s, forwarded := newCodexRoute(t, cfg, codexStreamWithUsage(120000, 117000, 20))
+	const start = `{"model":"gpt-6-luna","store":false,"input":[`
+	const opaque = `{"type":"reasoning","encrypted_content":"opaque"}`
+	first := []byte(start + opaque + "]}")
+	postCodexThread(t, s, "session-id", "thread-1", first)
+	waitLiveCompactMetadata(t, cfg.ArchiveDir, 1)
+	pair := strings.TrimSuffix(strings.TrimPrefix(string(codexTestBody()), start), "]}")
+	body := []byte(start + opaque + "," + pair + "," + opaque + "]}")
+	postCodexThread(t, s, "session-id", "thread-1", body)
+	waitLiveCompactMetadata(t, cfg.ArchiveDir, 2)
+	row := readLiveCompactMetadata(t, cfg.ArchiveDir, 2)[1]
+	if string(*forwarded) != string(body) || row.Folds.Changed || row.Folds.NewBlocks != 0 {
+		t.Fatal("rehearsal rewrote the body or reported an applied fold")
+	}
+	if row.Cost.NewNetTokens <= 0 || row.Cost.EstimatedRebuildSource != fold.RebuildSourceMeasuredPrefix || row.Cost.EstimatedRebuildTokens != 3000 {
+		t.Fatalf("unmodified rehearsal and real gate disagree: %+v", row.Cost)
+	}
+}
