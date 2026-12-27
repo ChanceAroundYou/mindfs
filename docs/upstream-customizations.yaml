@@ -27872,3 +27872,19 @@ groups:
       - 'server/internal/api/stream_hub_queue.go:func (h *StreamHub) finishQueueSendNow'
       - 'web/src/shared/sessionActivity.ts:export function setNodeSessionActivities'
       - 'web/src/components/action/QueuedMessagesList.tsx:confirmQueuedSend'
+  - id: G-WUI
+    title: "登录入口按需加载工作区"
+    kind: feature
+    symptom: "打开登录页就下载并执行完整工作区，更新后离线访问可能缺少依赖。"
+    why: "登录只预缓存入口静态依赖。打开工作区后缓存其代码和样式，升级时保留已用工作区，字体和插件按需获取。"
+    files:
+      - "web/precacheAssets.ts"
+      - "web/src/main.tsx"
+      - "web/tests/login-entry-split.test.ts"
+      - "web/vite.config.ts"
+    tests:
+      - "web/tests/login-entry-split.test.ts"
+    anchors:
+      - "web/src/main.tsx:const App = lazy"
+      - "web/precacheAssets.ts:export function listWorkspaceBundleAssets"
+      - "web/vite.config.ts:async function cacheWorkspace"

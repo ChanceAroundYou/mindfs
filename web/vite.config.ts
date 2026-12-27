@@ -1,3 +1,4 @@
+import { type BundleItem, listShellBundleAssets, listWorkspaceBundleAssets } from "./precacheAssets";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -59,26 +60,35 @@ function listPublicAssets(publicDir: string): string[] {
   return urls.sort();
 }
 
-type BundleItem = {
-  fileName: string;
-  type: string;
-};
-
-function listShellBundleAssets(bundle: Record<string, BundleItem>): string[] {
-  return Object.values(bundle)
-    .filter((item) => item.fileName !== "service-worker.js")
-    .filter((item) => !item.fileName.endsWith(".map"))
-    .filter((item) => item.fileName.startsWith("assets/index-"))
-    .map((item) => `./${item.fileName}`)
-    .sort();
-}
-
-function buildServiceWorker(precacheUrls: string[], version: string): string {
+export function buildServiceWorker(precacheUrls: string[], workspaceUrls: string[], version: string): string {
   return `const SHELL_CACHE = "mindfs-shell-${version}";
 const RUNTIME_CACHE = "mindfs-runtime-${version}";
 const OFFLINE_URL = new URL("./offline.html", self.location.href).toString();
 const INDEX_URL = new URL("./index.html", self.location.href).toString();
 const PRECACHE_URLS = ${JSON.stringify(precacheUrls, null, 2)};
+const WORKSPACE_URLS = ${JSON.stringify(workspaceUrls, null, 2)};
+const WORKSPACE_CAPABLE = new URL("./__mindfs_workspace_capable__", self.location.href).toString();
+const WORKSPACE_MARKER = new URL("./__mindfs_workspace_cached__", self.location.href).toString();
+
+async function cacheWorkspace(cache) {
+  if (await cache.match(WORKSPACE_MARKER)) return;
+  const runtime = await caches.open(RUNTIME_CACHE);
+  const missing = [];
+  for (const path of WORKSPACE_URLS) {
+    const url = new URL(path, self.location.href).toString();
+    const response = await runtime.match(url);
+    if (response) await cache.put(url, response);
+    else missing.push(url);
+  }
+  if (missing.length) await cache.addAll(missing);
+  await cache.put(WORKSPACE_MARKER, new Response("ready"));
+}
+
+self.addEventListener("message", (event) => {
+  if (event.data?.type === "mindfs:cache-workspace") {
+    event.waitUntil(caches.open(SHELL_CACHE).then(cacheWorkspace));
+  }
+});
 
 // Strip the deploy sub-path scope prefix (e.g. /mindfs/) so API detection
 // works when MindFS is served under a sub-path behind nginx.
@@ -97,6 +107,21 @@ self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(SHELL_CACHE);
     await cache.addAll(PRECACHE_URLS.map((url) => new URL(url, self.location.href).toString()));
+    // Preserve offline workspace access across upgrades once it has been used.
+    const keys = await caches.keys();
+    for (const key of keys) {
+      if (key !== SHELL_CACHE && key.startsWith("mindfs-shell-")) {
+        const previous = await caches.open(key);
+        // Older workers cached the monolithic workspace with the index.
+        const usedWorkspace = await previous.match(WORKSPACE_MARKER);
+        const legacyShell = !(await previous.match(WORKSPACE_CAPABLE)) && await previous.match(INDEX_URL);
+        if (usedWorkspace || legacyShell) {
+          await cacheWorkspace(cache);
+          break;
+        }
+      }
+    }
+    await cache.put(WORKSPACE_CAPABLE, new Response("ready"));
     await self.skipWaiting();
   })());
 });
@@ -379,16 +404,17 @@ function autoPrecachePlugin() {
       const precacheUrls = Array.from(
         new Set(["./", "./index.html", ...publicAssets, ...shellBundleAssets]),
       );
+      const workspaceUrls = listWorkspaceBundleAssets(bundle);
       const version = crypto
         .createHash("sha256")
-        .update(JSON.stringify(precacheUrls))
+        .update(JSON.stringify([precacheUrls, workspaceUrls]))
         .digest("hex")
         .slice(0, 12);
 
       this.emitFile({
         type: "asset",
         fileName: "service-worker.js",
-        source: buildServiceWorker(precacheUrls, version),
+        source: buildServiceWorker(precacheUrls, workspaceUrls, version),
       });
     },
   };
