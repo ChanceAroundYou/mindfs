@@ -26243,6 +26243,9 @@ groups:
       - server/app/project_peer_status_test.go
       - server/internal/controlsync/relay_hub_individual_test.go
     anchors:
+      - 'server/internal/kanban/project_intake_intent_test.go:func TestProjectDeferredChangedSelectionStaysQueued('
+      - 'server/internal/kanban/project_intake_intent_test.go:func TestProjectDeferredIntakeCancelledBeforeStart('
+      - 'server/internal/kanban/project_intake_intent_test.go:func TestProjectDeferredIntakeKeepsEditableQueuedMessage('
       - 'server/app/project_profile_owner_isolation_test.go:func TestProjectProfileOwnerIsolation('
       - 'server/internal/api/http_local_agent_project_test.go:func TestProjectPeerStatusViaPrimaryReceipt('
       - 'server/internal/controlsync/relay_hub_individual_test.go:func TestRelayHubAcquireIndividualRejectsLegacyChannel('

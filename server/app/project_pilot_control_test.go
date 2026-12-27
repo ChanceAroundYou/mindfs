@@ -47,7 +47,7 @@ func TestLCProjectPilotOperator(t *testing.T) {
 		return v
 	}
 	newTask := func() string {
-		d := request("POST", "/api/tasks", fmt.Sprintf(`{"root_id":%q,"name":"pilot","input":"isolated fixture","start_immediately":false}`, root), 200)
+		d := request("POST", "/api/tasks", fmt.Sprintf(`{"root_id":%q,"name":"pilot","input":"isolated fixture","start_immediately":false,"workflow_choice":"disabled"}`, root), 200)
 		return d["task"].(map[string]any)["id"].(string)
 	}
 	task := newTask()

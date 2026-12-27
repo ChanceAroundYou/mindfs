@@ -16,12 +16,12 @@ import (
 // 「先不执行」是新建任务勾掉「立即执行」的语义：首条留言带 deferred 标记
 // 入队但不进 Router lane（见 TaskMessageInput.Defer 与 scheduleTaskMessageLocked）。
 func (q *MessageQueueStore) ClearMessageDeferred(ctx context.Context, id string) (bool, error) {
-	updated, err := q.claimDeferredMessage(ctx, id)
+	updated, err := q.claimDeferredMessage(ctx, id, nil)
 	return updated != "", err
 }
 
 // claimDeferredMessage 返回本次成功写入的载荷，只有一个并发领取者能拿到它。
-func (q *MessageQueueStore) claimDeferredMessage(ctx context.Context, id string) (string, error) {
+func (q *MessageQueueStore) claimDeferredMessage(ctx context.Context, id string, validate func(taskMessagePayload) error) (string, error) {
 	exec, err := q.execer()
 	if err != nil {
 		return "", err
@@ -47,7 +47,13 @@ func (q *MessageQueueStore) claimDeferredMessage(ctx context.Context, id string)
 	if !payload.Deferred {
 		return "", nil
 	}
+	if validate != nil {
+		if err := validate(payload); err != nil {
+			return "", err
+		}
+	}
 	payload.Deferred = false
+	payload.WasDeferred = true
 	encoded, err := json.Marshal(payload)
 	if err != nil {
 		return "", fmt.Errorf("message queue: clear deferred marshal: %w", err)

@@ -75,6 +75,7 @@ type taskMessagePayload struct {
 	// Deferred 标记「先不执行」：新建任务勾掉立即执行时首条留言带它入队，
 	// 调度与恢复扫描都跳过，等 RunNow 清标后再派发（见 DispatchQueuedUserActivity）。
 	Deferred       bool   `json:"deferred,omitempty"`
+	WasDeferred    bool   `json:"was_deferred,omitempty"`
 	RouterAnswerID string `json:"router_answer_id,omitempty"`
 }
 

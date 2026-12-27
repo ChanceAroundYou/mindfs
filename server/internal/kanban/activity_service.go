@@ -180,7 +180,16 @@ func (s *ActivityService) dispatchDeferredTaskMessage(ctx context.Context, task 
 		if err != nil || !payload.Deferred {
 			continue
 		}
-		updated, err := s.tasks.MessageQueue().claimDeferredMessage(ctx, msg.ID)
+		state, err := s.tasks.ProjectCutover().ResolveTask(ctx, task.RootID, task.ID)
+		if err != nil {
+			return false, err
+		}
+		updated, err := s.tasks.MessageQueue().claimDeferredMessage(ctx, msg.ID, func(current taskMessagePayload) error {
+			if state.Owner == ProjectCutoverSideProject && projectDeferredHasSelection(current) {
+				return errors.New("project task: remove the model or workflow selection before starting, or transfer the task to direct management")
+			}
+			return nil
+		})
 		if err != nil {
 			return false, err
 		}
@@ -365,4 +374,9 @@ func (s *ActivityService) broadcastUpdatedByID(ctx context.Context, activityID s
 		return
 	}
 	s.broadcastUpdated(activity, changes)
+}
+
+// Keep a changed deferred selection queued until an owner can honor it.
+func projectDeferredHasSelection(p taskMessagePayload) bool {
+	return p.WorkflowChoice != "" && p.WorkflowChoice != CommentWorkflowChoiceEmpty || p.WorkflowVersionID != "" || p.Agent != "" || p.Model != "" || p.Effort != "" || p.FastService != "" || p.AgentMode != ""
 }

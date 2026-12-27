@@ -300,9 +300,33 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 		t.Fatal("missing handoff", posted, err)
 	}
 	create["start_immediately"] = false
-	deferred := request("POST", "/api/tasks", create, 200)["task"].(map[string]any)
-	if got := request("GET", fmt.Sprintf("/api/tasks/%s/project-pilot-preflight?root_id=%s", deferred["id"], root.ID), nil, 200); got["owner"] != "legacy" || got["binding_state"] != "none" {
-		t.Fatal("explicit deferred start was changed", got)
+	deferredResult := request("POST", "/api/tasks", create, 200)
+	if deferredResult["project_handoff_pending"] == true {
+		t.Fatalf("deferred handoff pending: %v", deferredResult)
+	}
+	deferred := deferredResult["task"].(map[string]any)
+	deferredID := deferred["id"].(string)
+	if got := request("GET", fmt.Sprintf("/api/tasks/%s/project-pilot-preflight?root_id=%s", deferredID, root.ID), nil, 200); got["owner"] != "project" || got["binding_state"] != "bound" || got["eligible"] != true {
+		t.Fatal("deferred task not handed off", got)
+	}
+	if (deferred["runflow_id"] != nil && deferred["runflow_id"] != "") || (deferred["started_at"] != nil && deferred["started_at"] != "") {
+		t.Fatal("deferred task started a run", deferred)
+	}
+	activity, err := ws.Kanban.ActivityServiceForRoot(root.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	taskMessages, err := activity.TaskMessages(ctx, deferredID, root.ID, "")
+	if err != nil || len(taskMessages) != 1 || taskMessages[0].State != string(kanban.MessageStateQueued) || taskMessages[0].Body != "review example" {
+		t.Fatalf("deferred original message: %+v %v", taskMessages, err)
+	}
+	afterDeferred, err := ws.Kanban.ProjectDialogMessages(ctx, root.ID, main.ProjectID, main.ContextKey)
+	if err != nil || len(afterDeferred) != len(posted) {
+		t.Fatalf("deferred task produced proposal: %+v %v", afterDeferred, err)
+	}
+	list, err = ws.Kanban.ListTasks(ctx, root.ID, kanban.ListTasksOptions{})
+	if err != nil || len(list) != 4 {
+		t.Fatalf("expected four tasks after deferred creation: %d %v", len(list), err)
 	}
 
 	// A stale prompt can still be stopped after the read grant is gone.
@@ -323,7 +347,7 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 	}
 	after := get()
 	rows := after["messages"].([]any)
-	if after["active"] != false || after["token"] != paused["token"] || len(after["pilots"].([]any)) != 2 ||
+	if after["active"] != false || after["token"] != paused["token"] || len(after["pilots"].([]any)) != 3 ||
 		rows[len(rows)-1].(map[string]any)["state"] != "stopped" {
 		t.Fatal("stop changed access, pilot or receipt", after)
 	}

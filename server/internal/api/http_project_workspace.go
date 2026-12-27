@@ -182,7 +182,7 @@ func (h *HTTPHandler) selectWorkspaceRouter(ctx context.Context, c *PilotControl
 }
 
 // Web 支持未选项目时沿用原流程。CLI 显式接管调用方必须将 false 作为失败处理。
-// Explicit workflows and deferred starts keep their existing dispatch semantics.
+// Explicit workflows retain their existing dispatch semantics.
 func (h *HTTPHandler) createWorkspaceTask(w http.ResponseWriter, r *http.Request, in kanban.CreateTaskInput, explicit bool) bool {
 	if lifecycleForwarded(r) {
 		return false
@@ -193,7 +193,10 @@ func (h *HTTPHandler) createWorkspaceTask(w http.ResponseWriter, r *http.Request
 // Called after verifying a direct origin or the authenticated project peer.
 func (h *HTTPHandler) createBoundWorkspaceTask(w http.ResponseWriter, r *http.Request, in kanban.CreateTaskInput, explicit bool) bool {
 	c := h.AppContext.ProjectPilotControl
-	if c == nil || c.Workspace == nil || in.StartImmediately != nil && !*in.StartImmediately || in.WorkflowChoice != "" && in.WorkflowChoice != kanban.CommentWorkflowChoiceEmpty || in.WorkflowVersionID != "" || strings.TrimSpace(in.Input) == "" {
+	deferred := in.StartImmediately != nil && !*in.StartImmediately
+	explicitSelection := in.Agent != "" || in.Model != "" || in.Effort != "" || in.FastService != "" || in.Mode != ""
+	explicitWorkflow := in.WorkflowChoice != "" && in.WorkflowChoice != kanban.CommentWorkflowChoiceEmpty || in.WorkflowVersionID != ""
+	if c == nil || c.Workspace == nil || deferred && explicitSelection || explicitWorkflow || strings.TrimSpace(in.Input) == "" {
 		return false
 	}
 	c.mu.Lock()
@@ -211,7 +214,7 @@ func (h *HTTPHandler) createBoundWorkspaceTask(w http.ResponseWriter, r *http.Re
 		return false
 	}
 	if !h.projectOriginAllowed(r) {
-		respondError(w, 403, errInvalidRequest("primary project account required"))
+		respondError(w, 403, errInvalidRequest("project origin not allowed"))
 		return true
 	}
 	// Only explicit initialization of an unconfigured project may prepare it.
@@ -269,6 +272,9 @@ func (c *PilotControl) takeNewTask(ctx context.Context, svc *kanban.Service, v P
 	if err != nil {
 		return err
 	}
+	if in.StartImmediately != nil && !*in.StartImmediately {
+		return nil
+	}
 	access, err := c.Snapshot(ctx, pilot)
 	if err != nil {
 		return err
@@ -325,7 +331,7 @@ func (c *PilotControl) prepareWorkspace(ctx context.Context, v ProjectWorkspace)
 }
 
 // DialogTaskIntake reuses the same primary workspace lock and cutover as Web/CLI.
-// The model supplies only a title. It cannot choose a project, actor or worker.
+// The model supplies a title and optional delivery goal; the workspace binds the project, actor and worker.
 // Never renew a revoked read mandate from a tool callback.
 func (c *PilotControl) DialogTaskIntake(app *AppContext) kanban.ProjectTaskIntake {
 	return func(ctx context.Context, main kanban.ProjectContext, name, body string, recheck func() error) (string, error) {
