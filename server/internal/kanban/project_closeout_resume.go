@@ -156,7 +156,13 @@ func (r *projectActionResume) resumeCloseout(ctx context.Context) (ProjectAction
 		return zero, err
 	}
 	if found {
-		if prior.State != ProjectCutoverClaimResolved || prior.RunID != a.RunID ||
+		if prior.State != ProjectCutoverClaimResolved {
+			if err := r.recoverCloseoutClaim(ctx, p, prior); err != nil {
+				return zero, err
+			}
+			return result, nil
+		}
+		if prior.RunID != a.RunID ||
 			prior.Side != ProjectCutoverSideProject || prior.Generation != p.Generation ||
 			prior.EvidenceJSON != r.snap.Payload {
 			return zero, ErrProjectActionSubmitUnknown
