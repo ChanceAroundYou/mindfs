@@ -12,6 +12,8 @@ import (
 // ProjectDeliveryBaseline is the Git identity that reviewers and closeout can
 // bind to. Non-Git workspaces have Git=false and retain their existing flow.
 type ProjectDeliveryBaseline struct {
+	Scope         string `json:"scope,omitempty"`
+	Branch        string `json:"branch,omitempty"`
 	DirectReply   bool   `json:"direct_reply,omitempty"`
 	DirectDigest  string `json:"direct_digest,omitempty"`
 	DirectFiles   string `json:"direct_files,omitempty"`
@@ -62,6 +64,9 @@ func CaptureProjectDeliveryBaseline(ctx context.Context, path string) (ProjectDe
 // expected baseline must be persisted with review evidence, not reconstructed
 // from the current workspace at acceptance time.
 func VerifyProjectDeliveryBaseline(ctx context.Context, path string, expected ProjectDeliveryBaseline) error {
+	if expected.Scope != "" {
+		return verifyScopedProjectDeliveryBaseline(ctx, path, expected)
+	}
 	current, err := CaptureProjectDeliveryBaseline(ctx, path)
 	if err != nil {
 		return err
