@@ -71,11 +71,12 @@ func checkSpliceBounds(bodyLen int, reps []Replacement) error {
 // verifyConversation asserts the invariants a fold must never break (I1/I2):
 // the same rounds in the same order, each with the same calls and the same
 // number of results, and no result changing its text shape or failure flag.
-func verifyConversation(before *Conversation, folded []byte, adapter Adapter) error {
+func verifyConversation(before *Conversation, folded []byte, adapter Adapter, out *Outcome) error {
 	after, err := adapter.Scan(folded)
 	if err != nil {
 		return fmt.Errorf("%w: rewritten body does not scan", ErrVerifyFailed)
 	}
+	out.ForwardEstimate = after.Estimated
 	if len(before.Rounds) != len(after.Rounds) {
 		return fmt.Errorf("%w: round count changed", ErrVerifyFailed)
 	}

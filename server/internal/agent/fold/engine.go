@@ -233,7 +233,15 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 			break
 		}
 	}
-	profile := e.rebuildProfile(req.Body, conv, candidates, used)
+	// Sticky literals already passed the archive checks in pass 1. Reuse
+	// their verified weight instead of probing and statting each file twice.
+	var profile *rebuildProfile
+	if len(conv.Blocks) > 0 {
+		profile = &rebuildProfile{body: req.Body, blocks: conv.Blocks}
+		for _, r := range replacements {
+			profile.sticky = append(profile.sticky, rebuildSticky{span: r.Span, tokens: EstimateTokens(r.Literal)})
+		}
+	}
 	if out.ArchiveFailures == 0 && !restoring {
 		out.Prefix = profile.bindPrefixes(req.Body, conv.HistoryEnd, replacements, ff.replacements, req.Session)
 	}
@@ -405,7 +413,7 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 	// Validate the rewrite before it is allowed onto the wire. This is the one
 	// place where a scanner bug would reach the upstream, so the check is cheap
 	// and structural: same rounds, same call pairing.
-	if err := verifyConversation(conv, folded, e.adapter); err != nil {
+	if err := verifyConversation(conv, folded, e.adapter, &out); err != nil {
 		return e.abandon(&out, req.Body, decision.Decision), err
 	}
 	// Only a verified rewrite may commit: otherwise a restart would treat

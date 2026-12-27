@@ -66,10 +66,11 @@ func (s *Server) foldBoundRequest(token, adapter string, body []byte, owner *ses
 	harness := harnessForAdapter(adapter)
 	metadataCtx := metadataContextFor(s, token)
 	var economics foldEconomics
+	wireEstimate := estimateByteTokens(body)
 	// Capture the exact forwarded size and session while foldMu still orders
 	// requests. A late response must never bind to a replacement session.
 	defer func() {
-		verdict.forwardTokens = estimateByteTokens(forward)
+		verdict.forwardTokens = wireEstimate
 		verdict.wireSavedBytes = len(body) - len(forward)
 		ctx.sample = s.bindCacheSampleRequestForOwner(token, owner, verdict.forwardTokens, resultOut.newBlocks > 0, requestCacheTTL(forward, adapter))
 		if ctx.sample != nil && !ctx.sample.auxiliary {
@@ -82,7 +83,7 @@ func (s *Server) foldBoundRequest(token, adapter string, body []byte, owner *ses
 	// Measured before folding: the rail compares like with like across turns,
 	// and a post-fold estimate would shrink right after every event and mask
 	// the next one.
-	est := estimateByteTokens(body)
+	est := wireEstimate
 	previous := s.previousEstimateFor(token, owner)
 	growth := s.noteRequestEstimateFor(token, owner, est)
 	actual, forwardEst := s.sessionCalibrationFor(token, owner)
@@ -163,7 +164,11 @@ func (s *Server) foldBoundRequest(token, adapter string, body []byte, owner *ses
 	}
 	if out.Folded {
 		logLiveCompactFold(token, result, gate.decision, time.Since(start))
-		pending := s.newFoldLedgerPending(harness, cfg.Mode, len(body), len(out.Body), est, estimateByteTokens(out.Body), result, time.Since(start))
+		wireEstimate = out.ForwardEstimate
+		if wireEstimate <= 0 {
+			wireEstimate = estimateByteTokens(out.Body)
+		}
+		pending := s.newFoldLedgerPending(harness, cfg.Mode, len(body), len(out.Body), est, wireEstimate, result, time.Since(start))
 		if pending != nil {
 			pending.cacheBefore = cacheBefore
 		}
@@ -174,7 +179,7 @@ func (s *Server) foldBoundRequest(token, adapter string, body []byte, owner *ses
 		rt.archive.SweepProtected(time.Now(), s.referencedArchives())
 		forwarded := est - result.foldedTokens
 		if result.firstForward != nil && result.firstForward.Blocks > 0 {
-			forwarded = estimateByteTokens(out.Body)
+			forwarded = wireEstimate
 		}
 		if forwarded < 0 {
 			forwarded = 0
