@@ -18,7 +18,7 @@ import (
 // 才给出正文：原回合（receipt.turn_id = dialog:<消息号>）、原消息（收据 body 与
 // 库中原文一致）、reply_to（答复的 reply_to_id 是该消息的 dialog 标识）、
 // answer:消息号（收据 process_evidence 指向该答复行）与处理证据缺一即不出正文。
-// 精确按 messageID 查，不按正文或最近消息猜；received/consumed 只给阶段；
+// 精确按 messageID 查，不按正文或最近消息猜；received 只给阶段，consumed 可附启动证据。
 // 撤权、跨项目、旧绑定、伪证据或缺失都明确报错且不返回正文。本方法只读：
 // 不调模型，不改收据、待答与答复投影状态。
 
@@ -29,9 +29,7 @@ var (
 	ErrProjectDialogResultEvidenceMissing = errors.New("project dialog: process evidence missing")
 )
 
-// ProjectDialogResult 是一条项目对话消息的只读结果。Actions 是 consumed 回合的已登记动作事实，
-// Started 仅代表启动证据；Body 只在 processed 且
-// 证据全部对上时非空；出错时 Body/ReplyID 恒空。
+// ProjectDialogActionFact 只记载已核实的动作和启动证据，不能据此判断执行是否完成。
 type ProjectDialogActionFact struct {
 	ActionID string `json:"action_id"`
 	ActionNo int    `json:"action_no"`
@@ -39,6 +37,7 @@ type ProjectDialogActionFact struct {
 	RunID    string `json:"run_id,omitempty"`
 }
 
+// ProjectDialogResult 只在 processed 的答复证据全部匹配时返回正文。
 type ProjectDialogResult struct {
 	Actions    []ProjectDialogActionFact `json:"actions,omitempty"`
 	stopped    bool
@@ -86,17 +85,8 @@ func (s *Service) ProjectDialogResult(ctx context.Context, binding ProjectContex
 	binding.RootID, binding.ProjectID, binding.ContextKey = rootID, projectID, contextKey
 	out := ProjectDialogResult{MessageID: id}
 	err = inbox.runTx(ctx, func(tx *sql.Tx) error {
-		if err := s.loadProjectDialogResult(ctx, tx, binding, &out); err != nil {
-			return err
-		}
-		if out.State != ProjectInboxConsumed {
-			return nil
-		}
-		msg, err := scanProjectDialogMessage(tx.QueryRowContext(ctx, projectDialogSelect+` WHERE id = ?`, id))
-		if err != nil {
-			return err
-		}
-		return loadProjectDialogActionFacts(ctx, tx, binding, msg, &out)
+		out = ProjectDialogResult{MessageID: id}
+		return s.readProjectDialogResult(ctx, tx, binding, &out, true)
 	})
 	if err != nil {
 		out.ReplyID, out.Body, out.Actions = "", "", nil
@@ -108,6 +98,13 @@ func (s *Service) ProjectDialogResult(ctx context.Context, binding ProjectContex
 // out 由调用方持有：只在最后一步写入 ReplyID/Body，出错时保持零值。
 func (s *Service) loadProjectDialogResult(ctx context.Context, tx *sql.Tx, target ProjectContext,
 	out *ProjectDialogResult) error {
+	// Stop and history only need the message state. Keep their queries
+	// independent of the action and launch ledgers.
+	return s.readProjectDialogResult(ctx, tx, target, out, false)
+}
+
+func (s *Service) readProjectDialogResult(ctx context.Context, tx *sql.Tx, target ProjectContext,
+	out *ProjectDialogResult, includeActions bool) error {
 	msg, err := scanProjectDialogMessage(tx.QueryRowContext(ctx,
 		projectDialogSelect+` WHERE id = ?`, strings.TrimSpace(out.MessageID)))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -149,7 +146,13 @@ func (s *Service) loadProjectDialogResult(ctx context.Context, tx *sql.Tx, targe
 	case ProjectInboxReceived:
 		return nil
 	case ProjectInboxConsumed:
-		return nil
+		if !includeActions {
+			return nil
+		}
+		if r.TurnID != requestID {
+			return fmt.Errorf("%w: %s turn identity differs", ErrProjectDialogResultEvidenceMissing, msg.ID)
+		}
+		return loadProjectDialogActionFacts(ctx, tx, current, msg, out)
 	case ProjectInboxRevoked:
 		out.stopped = r.RevokeReason == projectDialogUserStop
 		return fmt.Errorf("%w: %s", ErrProjectInboxRevoked, requestID)
@@ -182,18 +185,11 @@ func (s *Service) loadProjectDialogResult(ctx context.Context, tx *sql.Tx, targe
 // loadProjectDialogActionFacts 只投影属于原回合和当前绑定的已登记动作。
 // started 是启动证据，不代表工作流或对话回合完成。
 func loadProjectDialogActionFacts(ctx context.Context, tx *sql.Tx, c ProjectContext, msg ProjectDialogMessage, out *ProjectDialogResult) error {
-	row, err := loadProjectInboxRow(ctx, tx, projectDialogInboxRequestID(msg.ID))
-	if err != nil {
-		return err
-	}
-	if row.receipt.TurnID != projectDialogInboxRequestID(msg.ID) {
-		return fmt.Errorf("%w: %s turn identity differs", ErrProjectDialogResultEvidenceMissing, msg.ID)
-	}
 	var exists int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type='table' AND name='project_responsibility_records'`).Scan(&exists); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('project_responsibility_records','project_authorized_actions')`).Scan(&exists); err != nil {
 		return err
 	}
-	if exists == 0 {
+	if exists != 2 {
 		return nil
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT r.action_id,r.action_no,r.task_id,r.payload_json FROM project_authorized_actions a
