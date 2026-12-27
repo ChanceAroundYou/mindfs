@@ -131,6 +131,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_project_dialog_client
   WHERE client_message_id <> '';
 CREATE INDEX IF NOT EXISTS idx_project_dialog_order
   ON project_dialog_messages(root_id, project_id, context_key, seq);
+CREATE TABLE IF NOT EXISTS project_dialog_process (
+  request_id TEXT PRIMARY KEY, host TEXT NOT NULL, pid INTEGER NOT NULL,
+  node_id TEXT NOT NULL, root_instance TEXT NOT NULL, revision INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS project_dialog_context_state (
   root_id TEXT NOT NULL,
   project_id TEXT NOT NULL,

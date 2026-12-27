@@ -77,6 +77,9 @@ func (s *Service) StopProjectDialog(ctx context.Context, c ProjectContext, id st
 		if n, err := res.RowsAffected(); err != nil || n != 1 {
 			return ErrProjectInboxConflict
 		}
+		if _, err = tx.ExecContext(ctx, "DELETE FROM project_dialog_process WHERE request_id=?", req); err != nil {
+			return err
+		}
 		_, err = tx.ExecContext(ctx, `UPDATE router_pending_user_inputs SET state='cancelled', updated_at=?
  WHERE root_id=? AND scope_key=? AND message_id=? AND state='pending'`, formatRouterReplyTime(now), c.RootID, projectDialogScopeKey(c.ProjectID, c.ContextKey), id)
 		return err

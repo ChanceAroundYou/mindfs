@@ -75,7 +75,11 @@ func TestProjectLegacyAssets(t *testing.T) {
 		if activities[0].Body != "[file: .mindfs/upload/2026-12-27/evidence.txt]" {
 			t.Fatalf("legacy body: %q", activities[0].Body)
 		}
-		got, err := root.ReadFile(".mindfs/upload/2026-12-27/evidence.txt", 0, 0, "full")
+		refs := workspaceUploads(root, activities[0].Body)
+		if len(refs) != 1 || refs[0].Path != ".mindfs/upload/2026-12-27/evidence.txt" {
+			t.Fatalf("invalid reference: %+v", refs)
+		}
+		got, err := root.ReadFile(refs[0].Path, 0, 0, "full")
 		if err != nil || got.Content != string(attachment) {
 			t.Fatalf("attachment: %+v %v", got, err)
 		}

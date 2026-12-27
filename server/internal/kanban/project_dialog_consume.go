@@ -142,25 +142,33 @@ func (s *Service) consumeProjectDialogReceipt(ctx context.Context, c ProjectCont
 	if err != nil {
 		return err
 	}
-	receipt, changed, err := store.ProjectInbox().Consume(ctx, ProjectInboxConsume{
-		RequestID: requestID,
-		TurnID:    turnID,
-		Target: ProjectInboxTarget{
-			RootID:         c.RootID,
-			ProjectID:      c.ProjectID,
-			SessionKey:     c.SessionKey,
-			BindingVersion: c.Revision,
-		},
+	inbox := store.ProjectInbox()
+	return inbox.runTx(ctx, func(tx *sql.Tx) error {
+		receipt, changed, err := inbox.WithTx(tx).Consume(ctx, ProjectInboxConsume{
+			RequestID: requestID,
+			TurnID:    turnID,
+			Target: ProjectInboxTarget{
+				RootID:         c.RootID,
+				ProjectID:      c.ProjectID,
+				SessionKey:     c.SessionKey,
+				BindingVersion: c.Revision,
+			},
+		})
+		if err != nil {
+			return fmt.Errorf("project dialog: consume receipt: %w", err)
+		}
+		if !changed {
+			return fmt.Errorf("%w: %s state=%s", ErrProjectDialogAlreadyConsumed, requestID, receipt.State)
+		}
+		if receipt.State != ProjectInboxConsumed || receipt.TurnID != turnID || receipt.RequestID != requestID {
+			return fmt.Errorf("project dialog: unexpected receipt after consume: turn=%q state=%s",
+				receipt.TurnID, receipt.State)
+		}
+		if msg.Origin == ProjectDialogOriginUser {
+			if err := trackDialogProcess(ctx, tx, c, requestID); err != nil {
+				return fmt.Errorf("project dialog: record original process: %w", err)
+			}
+		}
+		return nil
 	})
-	if err != nil {
-		return fmt.Errorf("project dialog: consume receipt: %w", err)
-	}
-	if !changed {
-		return fmt.Errorf("%w: %s state=%s", ErrProjectDialogAlreadyConsumed, requestID, receipt.State)
-	}
-	if receipt.State != ProjectInboxConsumed || receipt.TurnID != turnID || receipt.RequestID != requestID {
-		return fmt.Errorf("project dialog: unexpected receipt after consume: turn=%q state=%s",
-			receipt.TurnID, receipt.State)
-	}
-	return nil
 }

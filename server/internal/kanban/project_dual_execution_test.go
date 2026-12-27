@@ -66,7 +66,7 @@ func TestProjectDualExecution(t *testing.T) {
 		serial    bool
 	}{{"same_exclusive", "same", true, true}, {"parent_child_default", "nested", false, true}, {"same_shared_default", "same", false, false}, {"independent", "separate", false, false}} {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx := context.Background()
+			ctx := t.Context()
 			dir := t.TempDir()
 			root := fs.NewRootInfo("dual-root", "dual-root", dir)
 			store, err := NewTaskStore(root)

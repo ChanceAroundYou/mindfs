@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
+	"time"
 )
 
 var ErrProjectDialogDispatcherActive = errors.New("project dialog: dispatcher already active")
@@ -60,6 +62,26 @@ func (rs *RouterService) ServeProjectDialog(ctx context.Context, binding Project
 		delete(s.dialogWake, lane)
 		s.mu.Unlock()
 	}()
+	select {
+	case <-rs.closed:
+		return ErrRouterUnavailable
+	default:
+	}
+	// Only retry database contention. Drain new messages first and never
+	// dispatch a model turn for an already consumed request.
+	var retry <-chan time.Time
+	attempt := 0
+	reconcile := func() {
+		retry = nil
+		if err := s.recoverDialogReplies(ctx, store, binding); err != nil && ctx.Err() == nil {
+			log.Printf("[router] project reply recovery root=%s project=%s err=%v", binding.RootID, binding.ProjectID, err)
+			if isTaskDBBusy(err) && attempt < 3 {
+				attempt++
+				retry = time.After(projectDialogBackoff(attempt))
+			}
+		}
+	}
+	reconcile()
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -84,6 +106,9 @@ func (rs *RouterService) ServeProjectDialog(ctx context.Context, binding Project
 			case <-rs.closed:
 				return ErrRouterUnavailable
 			case <-wake:
+				continue
+			case <-retry:
+				reconcile()
 				continue
 			}
 		}

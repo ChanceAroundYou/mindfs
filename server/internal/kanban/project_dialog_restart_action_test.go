@@ -9,7 +9,7 @@ import (
 )
 
 // A lost model response after a real launch is not proof that the user's input
-// was answered. Restart must retain the original launch and its pending input.
+// was answered. Before reconciliation the original launch and pending input must survive restart.
 func TestProjectDialogRestartAfterLaunchEvidence(t *testing.T) {
 	ctx := context.Background()
 	var fx *lcDialogActionFixture
@@ -90,6 +90,39 @@ func TestProjectDialogRestartAfterLaunchEvidence(t *testing.T) {
 	if _, err := nextProjectDialogMessage(ctx, store, binding); err == nil {
 		t.Fatal("consumed input unexpectedly queued for unconditional replay")
 	}
+	// A recorded action can exist before the launch ledger is created.
+	if _, err := store.db.ExecContext(ctx, `ALTER TABLE router_launch_effects RENAME TO router_launch_effects_test_hidden`); err != nil {
+		t.Fatal(err)
+	}
+	recorded, err := svc.ProjectDialogResult(ctx, binding, msg.ID)
+	if err != nil || len(recorded.Actions) != 1 || recorded.Actions[0].Started {
+		t.Fatalf("recorded without launch table=%+v err=%v", recorded.Actions, err)
+	}
+	if _, err := store.db.ExecContext(ctx, `ALTER TABLE router_launch_effects_test_hidden RENAME TO router_launch_effects`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.ExecContext(ctx, `ALTER TABLE router_launch_effects RENAME COLUMN started TO started_hidden`); err != nil {
+		t.Fatal(err)
+	}
+	failed, err := svc.ProjectDialogResult(ctx, binding, msg.ID)
+	if err == nil || len(failed.Actions) != 0 {
+		t.Fatalf("launch query failure: %+v err=%v", failed, err)
+	}
+	if _, err := store.db.ExecContext(ctx, `ALTER TABLE router_launch_effects RENAME COLUMN started_hidden TO started`); err != nil {
+		t.Fatal(err)
+	}
+	// A payload that points to a different binding must not be attributed to this message.
+	if _, err := store.db.ExecContext(ctx, `UPDATE project_responsibility_records SET payload_json=json_set(payload_json,'$.binding_generation',999) WHERE action_id=?`, launched.ActionID); err != nil {
+		t.Fatal(err)
+	}
+	mismatched, err := svc.ProjectDialogResult(ctx, binding, msg.ID)
+	if err != nil || len(mismatched.Actions) != 0 {
+		t.Fatalf("mismatched action facts=%+v err=%v", mismatched.Actions, err)
+	}
+	// Restore the original binding after the negative control.
+	if _, err := store.db.ExecContext(ctx, `UPDATE project_responsibility_records SET payload_json=json_set(payload_json,'$.binding_generation',?) WHERE action_id=?`, binding.Revision, launched.ActionID); err != nil {
+		t.Fatal(err)
+	}
 	// Restart a real dispatcher and deliver another message. Its completion proves
 	// the scan ran; the old consumed message must not invoke the model again.
 	var calls atomic.Int32
@@ -124,35 +157,6 @@ func TestProjectDialogRestartAfterLaunchEvidence(t *testing.T) {
 	}
 	if calls.Load() != 1 {
 		t.Fatalf("direct replay invoked model: %d", calls.Load())
-	}
-	// A recorded action can exist before the launch ledger is created.
-	if _, err := store.db.ExecContext(ctx, `ALTER TABLE router_launch_effects RENAME TO router_launch_effects_test_hidden`); err != nil {
-		t.Fatal(err)
-	}
-	recorded, err := svc.ProjectDialogResult(ctx, binding, msg.ID)
-	if err != nil || len(recorded.Actions) != 1 || recorded.Actions[0].Started {
-		t.Fatalf("recorded without launch table=%+v err=%v", recorded.Actions, err)
-	}
-	if _, err := store.db.ExecContext(ctx, `ALTER TABLE router_launch_effects_test_hidden RENAME TO router_launch_effects`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.db.ExecContext(ctx, `ALTER TABLE router_launch_effects RENAME COLUMN started TO started_hidden`); err != nil {
-		t.Fatal(err)
-	}
-	failed, err := svc.ProjectDialogResult(ctx, binding, msg.ID)
-	if err == nil || len(failed.Actions) != 0 {
-		t.Fatalf("launch query failure: %+v err=%v", failed, err)
-	}
-	if _, err := store.db.ExecContext(ctx, `ALTER TABLE router_launch_effects RENAME COLUMN started_hidden TO started`); err != nil {
-		t.Fatal(err)
-	}
-	// A payload that points to a different binding must not be attributed to this message.
-	if _, err := store.db.ExecContext(ctx, `UPDATE project_responsibility_records SET payload_json=json_set(payload_json,'$.binding_generation',999) WHERE action_id=?`, launched.ActionID); err != nil {
-		t.Fatal(err)
-	}
-	mismatched, err := svc.ProjectDialogResult(ctx, binding, msg.ID)
-	if err != nil || len(mismatched.Actions) != 0 {
-		t.Fatalf("mismatched action facts=%+v err=%v", mismatched.Actions, err)
 	}
 	runs, err := store.ListRunflowsForTask(ctx, fx.tasks["task-a"])
 	if err != nil || len(runs) != 1 || runs[0].ID != launched.RunID {

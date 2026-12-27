@@ -49,8 +49,9 @@ func TestProjectDualRepair(t *testing.T) {
 	defer reopened.Close()
 	svc := NewService(testRoots{root: root})
 	svc.SetWriterGate(NewWriterGate())
-	if _, err := svc.recoverRunflowsOnStartup(ctx, root.ID, reopened, nil); err != nil {
-		t.Fatal(err)
+	plan, err := svc.recoverRunflowsOnStartup(ctx, root.ID, reopened, nil)
+	if err != nil || !reflect.DeepEqual(plan.ResumeRunflowNodeIDs, []string{"node-closeout"}) || len(plan.UnknownTaskIDs) != 0 {
+		t.Fatalf("startup repair plan: %+v %v", plan, err)
 	}
 	run, err := reopened.RunflowByID(ctx, "run-closeout")
 	if err != nil {

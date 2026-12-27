@@ -25239,6 +25239,14 @@ groups:
       - server/internal/kanban/project_pilot_control_test.go
       # TestProjectLegacyUpgradeTwoNodes：旧版同号任务分库重复升级并重开备份，
       # 保留原文、附件引用、模板、待批项、等待、启动记录、未知认领和撤销状态。
+      # TestProjectDualExecution 验证两卡的实际节点写入窗口及取消隔离。
+      # TestProjectDualRepair 验证返修恢复沿用原 Run 原节点，另一卡的未决问题不变。
+      # TestProjectRetiredRouterRecovery 钉住旧模式关闭后两种输入只进项目主对话。
+      # TestProjectLegacyAssets 验证旧库升级回退后附件与交付文件仍按原项目可读。
+      - server/internal/kanban/project_dual_execution_test.go
+      - server/internal/kanban/project_dual_repair_test.go
+      - server/internal/kanban/project_retired_router_test.go
+      - server/internal/kanban/project_legacy_assets_test.go
       - server/internal/kanban/project_legacy_upgrade_test.go
       - server/internal/kanban/project_restore_upgrade_test.go
       - server/internal/kanban/project_pilot_upgrade_test.go
@@ -25784,6 +25792,15 @@ groups:
       - server/internal/kanban/project_dialog_consume.go
       - server/internal/kanban/project_dialog_stop.go
       - server/internal/kanban/project_dialog_stop_test.go
+      # TestProjectDialogProcessWriteFailure 防止登记进程失败时用户输入被提前消费。
+      # TestProjectDialogProcessExit / TestProjectDialogRecoveryAfterLaunch：
+      # 失败或进程退出后按原请求和已核实 Run 补启动回执。不得占用仍忙的回合或重新派发。
+      # 短暂锁冲突后空闲重试，避免后续消息正常但旧消息始终无回执。
+      - server/internal/kanban/project_dialog_recovery.go
+      - server/internal/kanban/project_dialog_recovery_test.go
+      - server/internal/kanban/project_dialog_process_unix.go
+      - server/internal/kanban/project_dialog_process_windows.go
+      - server/internal/kanban/project_dialog_crash_test.go
       - server/internal/kanban/project_dialog_dispatch.go
       # G-WTQ：Project Router 2b/3a 任务事件投递（仅服务内部）——校验主上下文全部
       # 绑定与同根，按 batch.RequestID 幂等且同号异载拒绝；事件消息与 received 收据
