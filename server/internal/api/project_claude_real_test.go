@@ -4,8 +4,12 @@ package api
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/jpeg"
+	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -40,7 +44,8 @@ func TestLCProjectClaudeRealSDKRead(t *testing.T) {
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		var msg struct {
-			Tools []struct {
+			Messages []struct{ Content json.RawMessage }
+			Tools    []struct {
 				Name   string
 				Schema struct {
 					Required   []string
@@ -64,7 +69,7 @@ func TestLCProjectClaudeRealSDKRead(t *testing.T) {
 		}
 		slices.Sort(names)
 		want := []string{types.RouterToolPrefix + "router_read_file", types.RouterToolPrefix + "router_read_git_diff", types.RouterToolPrefix + "router_read_log"}
-		for _, key := range []string{"project_tasks", "project_find_files", "project_inspect", "router_capabilities", "router_search_code", "router_git_inspect", "router_validate_runflow", "router_list_attachments", "router_read_attachment", "router_read_resource", "router_browser_inspect"} {
+		for _, key := range []string{"project_tasks", "project_find_files", "project_inspect", "router_capabilities", "router_search_code", "router_git_inspect", "router_validate_runflow", "router_list_attachments", "router_read_attachment", "router_read_resource", "router_browser_inspect", "router_view_image"} {
 			want = append(want, types.RouterToolPrefix+key)
 		}
 		slices.Sort(want)
@@ -86,12 +91,47 @@ func TestLCProjectClaudeRealSDKRead(t *testing.T) {
 			reason = "tool_use"
 			send("content_block_start", `,"index":0,"content_block":{"type":"tool_use","id":"toolu_query","name":"mcp__mindfs_router__project_tasks","input":{}}`)
 			send("content_block_delta", `,"index":0,"delta":{"type":"input_json_delta","partial_json":"{\"task\":\"#295\"}"}`)
+		} else if n == 5 {
+			reason = "tool_use"
+			send("content_block_start", `,"index":0,"content_block":{"type":"tool_use","id":"toolu_image","name":"mcp__mindfs_router__router_view_image","input":{}}`)
+			send("content_block_delta", `,"index":0,"delta":{"type":"input_json_delta","partial_json":"{\"path\":\"shot.png\"}"}`)
 		} else if n%2 == 1 {
 			reason = "tool_use"
 			send("content_block_start", `,"index":0,"content_block":{"type":"tool_use","id":"toolu_read","name":"mcp__mindfs_router__router_read_file","input":{}}`)
 			send("content_block_delta", `,"index":0,"delta":{"type":"input_json_delta","partial_json":"{\"path\":\"note.txt\"}"}`)
 		} else {
-			if n > 4 || n == 2 && !strings.Contains(string(raw), "verified-project-evidence") || n == 4 && !strings.Contains(string(raw), "archived-evidence") {
+			if n == 6 {
+				var blocks []struct {
+					Type    string
+					ID      string `json:"tool_use_id"`
+					Content []struct {
+						Type   string
+						Source struct {
+							Type, Data string
+							Media      string `json:"media_type"`
+						}
+					}
+				}
+				if len(msg.Messages) == 0 || json.Unmarshal(msg.Messages[len(msg.Messages)-1].Content, &blocks) != nil {
+					t.Error("missing image tool result")
+				}
+				found := false
+				for _, block := range blocks {
+					if block.Type != "tool_result" || block.ID != "toolu_image" {
+						continue
+					}
+					for _, part := range block.Content {
+						if part.Type == "image" && part.Source.Type == "base64" && part.Source.Media == "image/jpeg" {
+							_, err := jpeg.Decode(base64.NewDecoder(base64.StdEncoding, strings.NewReader(part.Source.Data)))
+							found = err == nil
+						}
+					}
+				}
+				if !found {
+					t.Error("Claude did not receive a native JPEG result")
+				}
+			}
+			if n > 6 || n == 2 && !strings.Contains(string(raw), "verified-project-evidence") || n == 4 && !strings.Contains(string(raw), "archived-evidence") {
 				t.Error("project read did not return evidence")
 			}
 			send("content_block_start", `,"index":0,"content_block":{"type":"text","text":""}`)
@@ -109,6 +149,16 @@ func TestLCProjectClaudeRealSDKRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err = os.WriteFile(filepath.Join(root.RootPath, "note.txt"), []byte("verified-project-evidence"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.Create(filepath.Join(root.RootPath, "shot.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = png.Encode(file, image.NewRGBA(image.Rect(0, 0, 8, 8))); err != nil {
+		t.Fatal(err)
+	}
+	if err = file.Close(); err != nil {
 		t.Fatal(err)
 	}
 	pool := agent.NewPool(agent.Config{Agents: []agent.Definition{{Name: "claude", Protocol: agent.ProtocolClaudeSDK, Command: cli, Env: map[string]string{"ANTHROPIC_BASE_URL": mock.URL, "ANTHROPIC_API_KEY": "fixture"}}}})
@@ -130,7 +180,7 @@ func TestLCProjectClaudeRealSDKRead(t *testing.T) {
 		t.Fatalf("offline capability: %+v err=%v calls=%d", cap, err, calls.Load())
 	}
 	svc.SetProjectDialogReadGrant(&kanban.ProjectDialogReadGrant{ActorID: "owner", ProjectID: ref.ProjectID, RootInstance: ref.RootInstance, RootPath: root.RootPath, Capability: cap})
-	for i := 1; i <= 2; i++ {
+	for i := 1; i <= 3; i++ {
 		msg, queued, err := svc.PostProjectDialogMessage(t.Context(), kanban.ProjectDialogMessageInput{RootID: root.ID, Ref: ref, Body: "读取 note.txt", Origin: kanban.ProjectDialogOriginUser, Source: "test", ClientMessageID: fmt.Sprintf("read-%d", i)})
 		if err != nil || !queued {
 			t.Fatalf("post: %v", err)

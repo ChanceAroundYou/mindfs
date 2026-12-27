@@ -15,7 +15,7 @@
 | `project_inspect` | 无 | 读取授权 | 双端入参，Go 实调 | 本根只读视图，审批额外核对主账户。按事件及执行行取证 |
 | `router_list_attachments` | 无 | 读取授权 | 双端入参，Go 实调 | 按当前项目主对话的已消费或已答复消息查引用，排除已停止消息 |
 | `router_read_attachment` | 无 | 读取授权 | 双端入参，Go 实调 | UTF-8、DOCX 正文及带文本层的 PDF，按字符分页 |
-| `router_view_image` | 无 | 当前项目读取权限 | Codex 客户端向模拟服务返回 input_image，Claude SDK 向模拟 CLI 返回 MCP image | 用户图片、工作树截图和 Playwright 录屏帧。沿用项目读取范围与图片大小限制 |
+| `router_view_image` | 无 | 当前项目读取权限 | Codex 客户端向模拟服务返回 input_image，Claude Code 实际 CLI 向模拟模型服务返回可解码的原生 JPEG，上传附件另经 SDK 验证 | 用户图片、工作树截图和 Playwright 录屏帧。沿用项目读取范围与图片大小限制 |
 | `router_read_resource` | 同名不同操作 | 读取授权 | 双端入参，Go 实调 | 项目侧按相对路径读报告，旧 Task Router 的 scope、task 和 worktree 操作不会转接 |
 | `router_browser_inspect` | 无 | 读取授权 | 双端入参，真实 Playwright 录制包离线验证 | 只读录制的 DOM 片段、控制台警告和错误、页面异常及帧号 |
 | `project_find_files` | 无 | 读取授权 | 双端入参，Go 实调 | 目录和文件名查询 |
