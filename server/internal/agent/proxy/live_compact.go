@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -157,6 +158,22 @@ func (s *Server) liveCompactDisabled() bool {
 	_, err := os.Stat(s.liveCompact.DisableFile)
 	s.disableCache = err == nil
 	return s.disableCache
+}
+
+// historyFormatDisabled controls only the optional formatting diagnostics.
+func (s *Server) historyFormatDisabled() bool {
+	if s.liveCompact.DisableFile == "" {
+		return false
+	}
+	s.disableMu.Lock()
+	defer s.disableMu.Unlock()
+	if !s.formatDisableCheckedAt.IsZero() && time.Since(s.formatDisableCheckedAt) < time.Second {
+		return s.formatDisableCache
+	}
+	s.formatDisableCheckedAt = time.Now()
+	_, err := os.Stat(filepath.Join(filepath.Dir(s.liveCompact.DisableFile), "DISABLE_HISTORY_FORMAT"))
+	s.formatDisableCache = err == nil
+	return s.formatDisableCache
 }
 
 // observeLiveCompact measures what a fold would do. Phase A never returns a

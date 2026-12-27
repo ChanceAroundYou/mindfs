@@ -14,6 +14,7 @@ type HistoryPoint struct {
 }
 
 type HistoryProbe struct {
+	DisableFormat                bool
 	Base, Current                HistoryPoint
 	Reason                       string
 	HistoryDetail, CapacityMatch string
@@ -26,7 +27,10 @@ func (p *HistoryProbe) scan(body []byte, c *Conversation) {
 		return
 	}
 	p.Reason = "unsupported"
-	p.HistoryDetail = "unsupported"
+	p.HistoryDetail = ""
+	if !p.DisableFormat {
+		p.HistoryDetail = "unsupported"
+	}
 	p.CapacityMatch = ""
 	p.Current = HistoryPoint{}
 	p.formatCandidate = false
@@ -37,8 +41,11 @@ func (p *HistoryProbe) scan(body []byte, c *Conversation) {
 	raw := PrefixStamp{end: end, history: maphash.Bytes(prefixSeed, body[:end]), footer: maphash.Bytes(prefixSeed, body[end:])}
 	p.Current = HistoryPoint{raw: raw, wire: raw}
 	p.Affected = -1
-	format := formatHistory(body, end, p.Base.formatRaw.count)
-	p.Current.formatRaw, p.Current.formatWire = format.stamp, format.stamp
+	var format formatResult
+	if !p.DisableFormat {
+		format = formatHistory(body, end, p.Base.formatRaw.count)
+		p.Current.formatRaw, p.Current.formatWire = format.stamp, format.stamp
+	}
 	prev := p.Base.raw
 	opaqueTail := false
 	for _, block := range c.Blocks {
@@ -65,7 +72,9 @@ func (p *HistoryProbe) scan(body []byte, c *Conversation) {
 		p.Tail = EstimateByteTokens(body[prev.end:end])
 		p.Fresh = p.Tail
 	}
-	p.classifyFormat(body, c, format)
+	if !p.DisableFormat {
+		p.classifyFormat(body, c, format)
+	}
 }
 
 // Called only after structural verification. Validate the prior representation
@@ -80,20 +89,25 @@ func (p *HistoryProbe) verified(body, wire []byte, sticky, first []Replacement, 
 	if wireEnd <= 0 || wireEnd >= len(wire) || wire[wireEnd] != ']' {
 		p.Current = HistoryPoint{}
 		p.Reason = "unsupported"
-		p.HistoryDetail = "unsupported"
+		p.HistoryDetail = ""
+		if !p.DisableFormat {
+			p.HistoryDetail = "unsupported"
+		}
 		p.CapacityMatch = ""
 		return
 	}
 	p.Current.wire = PrefixStamp{end: end, history: maphash.Bytes(prefixSeed, wire[:wireEnd]), footer: maphash.Bytes(prefixSeed, wire[wireEnd:])}
-	wf := formatHistory(wire, wireEnd, p.Base.formatWire.count)
-	p.Current.formatWire = wf.stamp
-	if p.formatCandidate {
-		if wf.valid && wf.prefix == p.Base.formatWire.prefix && wf.stamp.envelope == p.Base.formatWire.envelope {
-			p.CapacityMatch = "whitespace"
-			p.HistoryDetail = "format_only"
-		} else {
-			p.CapacityMatch = ""
-			p.HistoryDetail = "representation_changed"
+	if !p.DisableFormat {
+		wf := formatHistory(wire, wireEnd, p.Base.formatWire.count)
+		p.Current.formatWire = wf.stamp
+		if p.formatCandidate {
+			if wf.valid && wf.prefix == p.Base.formatWire.prefix && wf.stamp.envelope == p.Base.formatWire.envelope {
+				p.CapacityMatch = "whitespace"
+				p.HistoryDetail = "format_only"
+			} else {
+				p.CapacityMatch = ""
+				p.HistoryDetail = "representation_changed"
+			}
 		}
 	}
 	if p.Reason != "ok" && p.Reason != "representation_changed" {
@@ -108,18 +122,22 @@ func (p *HistoryProbe) verified(body, wire []byte, sticky, first []Replacement, 
 	if len(matches) != 1 {
 		p.Reason = "representation_changed"
 		p.CapacityMatch = ""
-		p.HistoryDetail = "representation_changed"
+		if !p.DisableFormat {
+			p.HistoryDetail = "representation_changed"
+		}
 		return
 	}
 	p.Reason = "ok"
 	// The existing strict decision checks the replay before new splices. The
 	// shadow capacity match also requires the bytes actually sent to match.
-	_, sentMatches := matchPrefixes(body, end, all, &h)
-	if len(sentMatches) == 1 {
-		p.CapacityMatch = "strict"
-	} else {
-		p.CapacityMatch = ""
-		p.HistoryDetail = "representation_changed"
+	if !p.DisableFormat {
+		_, sentMatches := matchPrefixes(body, end, all, &h)
+		if len(sentMatches) == 1 {
+			p.CapacityMatch = "strict"
+		} else {
+			p.CapacityMatch = ""
+			p.HistoryDetail = "representation_changed"
+		}
 	}
 	wireCut, wireNew := cut, newAt
 	for _, r := range all {

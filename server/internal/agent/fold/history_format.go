@@ -66,7 +66,8 @@ func (p *formatParser) value(depth int) {
 			close = '}'
 		}
 		p.i++
-		seen := make(map[string]struct{})
+		var keys [8][2]int
+		var seen map[string]struct{}
 		n := 0
 		for {
 			p.space()
@@ -95,11 +96,27 @@ func (p *formatParser) value(depth int) {
 					p.bad = true
 					return
 				}
-				if _, duplicate := seen[string(key)]; duplicate {
-					p.bad = true
-					return
+				if n <= len(keys) {
+					for _, span := range keys[:n-1] {
+						if bytes.Equal(key, p.b[span[0]:span[1]]) {
+							p.bad = true
+							return
+						}
+					}
+					keys[n-1] = [2]int{ks, p.i}
+				} else {
+					if seen == nil {
+						seen = make(map[string]struct{}, len(keys)+1)
+						for _, span := range keys {
+							seen[string(p.b[span[0]:span[1]])] = struct{}{}
+						}
+					}
+					if _, duplicate := seen[string(key)]; duplicate {
+						p.bad = true
+						return
+					}
+					seen[string(key)] = struct{}{}
 				}
-				seen[string(key)] = struct{}{}
 				p.space()
 				p.i++
 			}
@@ -117,9 +134,9 @@ func (p *formatParser) value(depth int) {
 
 func normalized(h *formatHash, b []byte) {
 	in, esc := false, false
-	for _, c := range b {
+	start := 0
+	for i, c := range b {
 		if in {
-			h.WriteByte(c)
 			if esc {
 				esc = false
 			} else if c == '\\' {
@@ -131,17 +148,19 @@ func normalized(h *formatHash, b []byte) {
 		}
 		if c == '"' {
 			in = true
-			h.WriteByte(c)
-		} else if c != ' ' && c != '\n' && c != '\r' && c != '\t' {
-			h.WriteByte(c)
+		} else if c == ' ' || c == '\n' || c == '\r' || c == '\t' {
+			h.Write(b[start:i])
+			start = i + 1
 		}
 	}
+	h.Write(b[start:])
 }
 
 var formatSeed = maphash.MakeSeed()
 
 type formatHash struct{ a, b maphash.Hash }
 
+func (h *formatHash) Write(p []byte)       { _, _ = h.a.Write(p); _, _ = h.b.Write(p) }
 func (h *formatHash) WriteByte(c byte)     { h.a.WriteByte(c); h.b.WriteByte(c) }
 func (h *formatHash) WriteString(s string) { h.a.WriteString(s); h.b.WriteString(s) }
 func (h *formatHash) Sum() [2]uint64       { return [2]uint64{h.a.Sum64(), h.b.Sum64()} }
