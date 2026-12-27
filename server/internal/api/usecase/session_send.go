@@ -479,7 +479,7 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 	}
 	// 首轮落盘之后安装续跑 writer：之后到达的更新（ACP 回合边界后的自发续跑）
 	// 追加进同一轮的块流，而不是散成 provisional 流水或独立的转录补录行。
-	tail.Store(newTurnTailWriter(manager, current.Key, agentSeq, turnID, turnState, len(turnContent), len(rawAux), initialBlocks))
+	tail.Store(newTurnTailWriter(manager, current.Key, agentSeq, turnID, turnState, len(turnContent), len(rawAux), initialBlocks).withCommit(in.OnTailCommit))
 	// AgentCtxSeq 记的是「agent 已经看到多少行会话历史」，口径是**已落盘的总行数**
 	// （与 external_sessions.go:415 的 len(latest.Exchanges)、
 	// 子会话的 contextLineCount(child.Exchanges) 一致）。此刻 user 行（persistUserTurnExchange）

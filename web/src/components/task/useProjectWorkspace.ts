@@ -24,7 +24,17 @@ export function projectCounts(root: string, tasks: KanbanTask[]) {
 }
 
 export function mergeExchanges(older: Exchange[], latest: Exchange[]) {
-  return [...new Map([...older, ...latest].map((m) => [m.id, m])).values()].sort((a, b) => a.seq - b.seq);
+  const entries = new Map(older.map(m => [m.id, m]));
+  let changed = false;
+  for (const msg of latest) {
+    const prev = entries.get(msg.id);
+    if (prev && prev.body === msg.body && prev.answer === msg.answer && prev.state === msg.state &&
+        prev.seq === msg.seq && prev.at === msg.at && prev.answered_at === msg.answered_at &&
+        JSON.stringify(prev.tools) === JSON.stringify(msg.tools)) continue;
+    entries.set(msg.id, msg);
+    changed = true;
+  }
+  return changed ? [...entries.values()].sort((a, b) => a.seq - b.seq) : older;
 }
 
 export function managedTaskIdentity(pilots: Workspace["pilots"]): string {
@@ -46,6 +56,8 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
   const [failedAction, setFailedAction] = useState<WorkspaceAction["action"]>();
   const [busy, setBusy] = useState(false);
   const [width, setWidth] = useState(40);
+  const [sending, setSending] = useState<Exchange>();
+  const reading = useRef(0);
   const sequence = useRef(0);
   const writing = useRef(false);
   const attempt = useRef({ text: "", id: "" });
@@ -57,6 +69,7 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
   const refresh = useCallback(
     async (before?: number) => {
       const seq = ++sequence.current;
+      reading.current = seq;
       try {
         const next = await fetchWorkspace(root, node, before);
         if (seq !== sequence.current) return;
@@ -78,43 +91,48 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
           }
         }
         setView(old => before && !changed ? { ...next, session_status: old?.session_status } : next);
-        setHistory((items) => mergeExchanges(changed ? [] : items, next.messages ?? []));
+        const page = (next.messages ?? []).map(m => ({ ...m, tools: next.tools?.[m.id] }));
+        setHistory(items => mergeExchanges(changed ? [] : items, page));
+        if (!before) setSending(old => changed || page.some(m => m.id === old?.id) ? undefined : old);
         if (changed || before) setMore(next.messages?.length === 30);
         setError((e) => (e === "load" ? null : e));
       } catch (cause) {
         if (seq !== sequence.current) return;
         setDenied(cause instanceof WorkspaceAccessError ? cause.reason : undefined);
         setError("load");
+      } finally {
+        if (reading.current === seq) reading.current = 0;
       }
     },
     [root, node],
   );
   // The server can see the active turn even if it is outside the loaded history.
   const stopId = view?.stop_message_id;
-  const pending = stopId === undefined
+  const pending = !!sending || (stopId === undefined
     ? history.some(item => item.state === "received" || item.state === "consumed")
-    : Boolean(stopId);
+    : Boolean(stopId));
   useEffect(() => {
     if (open && pilotSnapshot.current) resuming.current = true;
   }, [open, root, node]);
   useEffect(() => {
     if (!open) return;
     const sync = () => {
-      if (!document.hidden && !writing.current) void refresh();
+      if (!document.hidden && !writing.current && !reading.current) void refresh();
     };
     const onVisible = () => {
       if (!document.hidden) resuming.current = true;
       sync();
     };
-    sync();
-    const timer = window.setInterval(sync, pending ? 3000 : 20000);
+    if (!view || resuming.current) sync();
+    const timer = window.setInterval(sync, pending ? 1200 : 20000);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
-      sequence.current++;
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [open, pending, refresh]);
+
+  useEffect(() => () => { sequence.current++; }, []);
 
   const apply = async (action: WorkspaceAction) => {
     if (!view || writing.current || error === "load") return;
@@ -124,14 +142,25 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
     try {
       if (!token) return;
       sequence.current++;
-      await updateWorkspace(root, node, token, action);
+      if (action.action === "message") {
+        setSending({ id: action.request_id, body: action.body, state: "sending",
+          seq: (history[history.length - 1]?.seq || 0) + 1, at: new Date().toISOString() });
+      }
+      const id = await updateWorkspace(root, node, token, action);
       if (action.action === "message") {
         attempt.current = { text: "", id: "" };
+        setSending(old => old ? { ...old, id: id || old.id, state: "received" } : undefined);
+        setError(null);
+        void refresh().finally(() => {
+          if (!id) setSending(prev => prev?.id === action.request_id ? undefined : prev);
+        });
+        return true;
       }
       setError(null);
       await refresh();
       return true;
     } catch {
+      if (action.action === "message") setSending(undefined);
       setFailedAction(action.action);
       setError("write");
       await refresh();
@@ -176,7 +205,7 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
     selectNext, queued, failedAction, cancelNext: () => setQueued(undefined),
     mobileEnterKeySends: loadMobileEnterKeySends(),
     sendShortcut: loadSendShortcut(),
-    history,
+    history, sending,
     more,
     width,
     setWidth,

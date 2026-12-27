@@ -173,7 +173,7 @@ test("逐节点请求把成功与失败都记进健康表，并保留失败提�
   assert.match(src, /markNodeUnreachable\(node\.id,/, "失败没记 → 界面无法区分「真空」与「连不上」");
   assert.match(src, /failures\.push\(\{ id: String\(node\.id\), name:/, "失败提示（toast）不能因为加健康表而丢掉");
   // 抽成独立模块之后，协调器必须真的用它 —— 否则新模块写得再对也没人调。
-  const coordinator = read("src/app/useManagedRoots.ts");
+  const coordinator = read("src/app/useRootReads.ts");
   assert.match(coordinator, /loadNodeManagedRoots\(n, nodeFailures\)/);
   assert.match(coordinator, /await syncNodeTableHealth\(opts\?\.force\)/);
 });

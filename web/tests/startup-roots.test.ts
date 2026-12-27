@@ -52,7 +52,7 @@ test("verified session opens before slow peer, with one final publication and no
   expect(run.select).not.toHaveBeenCalled();
   expect(windowFetch).not.toHaveBeenCalled();
   run.progress.report("fast", [run.fast]);
-  expect(windowFetch).toHaveBeenCalledWith("docs", "one", { nodeId: "fast", latest: 50, reuseWithinMs: 2000 });
+  expect(windowFetch).toHaveBeenCalledWith("docs", "one", { openReader: "warm", nodeId: "fast", latest: 50, reuseWithinMs: 2000 });
   expect(run.select).toHaveBeenCalledWith(expect.objectContaining({ _nodeId: "fast", key: "one" }),
     { preserveMainView: true, urlNode: "fast" });
   expect(run.publish).not.toHaveBeenCalled();

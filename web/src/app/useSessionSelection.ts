@@ -1,3 +1,4 @@
+import { beginWindowSelection, windowSelection } from "../services/session/sessionWindowFetch";
 import { useCallback } from "react";
 import { waitForNextPaint } from "./appMisc";
 import { buildDirectorySelectionKey } from "./appPath";
@@ -85,6 +86,9 @@ export function useSessionSelection(params: UseSessionSelectionParams) {
           : "") ||
         getNodeIdForRoot(targetRoot) ||
         "";
+      const selection = session._startupOpen && session._startupOpen === windowSelection(targetRoot, key, nextNode)
+        ? session._startupOpen : beginWindowSelection(targetRoot, key, nextNode);
+      const stillSelected = () => selection === windowSelection(targetRoot, key, nextNode);
       if (
         targetRoot !== String(currentRootIdRef.current || "") ||
         (sessionNode && sessionNode !== String(currentRootNodeIdRef.current || ""))
@@ -131,6 +135,7 @@ export function useSessionSelection(params: UseSessionSelectionParams) {
       setSelectedSession(
         toSessionItem(targetRoot, {
           ...(session as any),
+          _nodeId: nextNode,
           pending: preservePending,
           search_target_id: searchTargetId || session?.search_target_id,
         }),
@@ -139,6 +144,7 @@ export function useSessionSelection(params: UseSessionSelectionParams) {
       setDrawerOpenForRoot(targetRoot, false);
       if (isMobile) setIsRightOpen(false);
       await waitForNextPaint();
+      if (!stillSelected()) return;
       const applySession = (
         fullSession: Session,
         options?: { writeCache?: boolean },
@@ -158,6 +164,7 @@ export function useSessionSelection(params: UseSessionSelectionParams) {
           // CUSTOM(G-Z): 所有走 handleSelectSession 的路径写缓存都带 root，
           // 这是「无主缓存」的收口 —— 缺了它，二次跳转会把它当成当前根的会话。
           root_id: targetRoot,
+          _nodeId: nextNode,
           pending,
         } as Session;
         if (shouldWriteCache) {
@@ -194,13 +201,15 @@ export function useSessionSelection(params: UseSessionSelectionParams) {
       if (cached) {
         applySession(cached);
       } else {
-        const persisted = await getCachedSession(targetRoot, key, getNodeIdForRoot(targetRoot));
+        const persisted = await getCachedSession(targetRoot, key, nextNode || undefined);
+        if (!stillSelected()) return;
         if (persisted) {
           applySession(persisted);
         }
       }
       try {
         const restored = await restoreActiveSession(targetRoot, key, nextNode || undefined);
+        if (!stillSelected()) return;
         if (restored) {
           applySession(restored, { writeCache: false });
           loadedSessionRef.current[cacheKey] = true;
@@ -209,7 +218,7 @@ export function useSessionSelection(params: UseSessionSelectionParams) {
           setSelectedSessionLoading(false);
         }
       } catch (err) {
-        setSelectedSessionLoading(false);
+        if (stillSelected()) setSelectedSessionLoading(false);
       }
     },
     [

@@ -14,7 +14,7 @@ import { test } from "vitest";
 
 const root = path.resolve(import.meta.dirname, "..");
 const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
-const managedRoots = read("src/app/useManagedRoots.ts");
+const managedRoots = read("src/app/useManagedRoots.ts") + read("src/app/useRootReads.ts");
 const nodeHealthIo = read("src/app/managedRootNodeHealth.ts");
 const projectContent = read("src/components/file/FileTreeProjectContent.tsx");
 const nodeGroups = read("src/components/file/useFileTreeNodeGroups.ts");

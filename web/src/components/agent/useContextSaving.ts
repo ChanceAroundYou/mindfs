@@ -13,6 +13,7 @@ export type ContextSavingIndicatorProps = {
    * 由 true 落到 false 就是「刚结束一轮」，刷新一次即可。
    */
   pending?: boolean;
+  project?: boolean;
 };
 
 /** 折叠后节省的字节数；无数据或没省返回 0。 */

@@ -374,6 +374,7 @@ func (s *AppContext) executeWorkflowTurn(ctx context.Context, req workflowTurnRe
 				s.MarkPendingCompletionSilent(req.RootID, sessionKey, id)
 			}
 		},
+		OnTailCommit: s.GetSessionStreamHub().tailNotifier(req.RootID, sessionKey),
 		OnUpdate: func(update agenttypes.Event) {
 			updateTracker.Begin()
 			defer updateTracker.End()

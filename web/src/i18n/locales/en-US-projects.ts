@@ -1,4 +1,7 @@
 export const enUSProjects = {
+  "pr.sending": "Sending…",
+  "pr.turnInput": "Previous input {count}",
+  "pr.noSaving": "No request savings recorded",
   "pr.partial": "Task saved. Check Task access and recovery in the project plan before continuing.",
   "pr.display": "Project view",
   "pr.board": "Board",

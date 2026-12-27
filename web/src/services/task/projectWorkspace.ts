@@ -13,7 +13,8 @@ export function requireProjectNode(node?: string): string {
   return node;
 }
 
-export type Exchange = { id: string; seq: number; body: string; answer?: string; state: string; at?: string; answered_at?: string };
+export type ProjectCall = { id: number; name: string; status: string };
+export type Exchange = { tools?: ProjectCall[]; id: string; seq: number; body: string; answer?: string; state: string; at?: string; answered_at?: string };
 export type Plan = ProjectPlan;
 export type Workspace = Plan & {
   root_id: string;
@@ -34,6 +35,7 @@ export type Workspace = Plan & {
   agents?: { name: string; default_model_id?: string; models: import("../../shared/agentTypes").AgentModelInfo[] | null }[] | null;
   model: string;
   state: string;
+  tools?: Record<string, ProjectCall[]>;
   messages: Exchange[] | null;
 };
 export type WorkspaceAction =
@@ -79,4 +81,5 @@ export async function updateWorkspace(root: string, node: string, token: string,
     redirect: "error",
   });
   if (response.status !== 204) throw new Error("workspace update failed");
+  return response.headers?.get("X-Project-Message-ID") || "";
 }

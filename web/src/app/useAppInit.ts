@@ -1,3 +1,4 @@
+import { beginWindowSelection } from "../services/session/sessionWindowFetch";
 import { getSessionWindow, OPEN_SESSION_WINDOW_REUSE_MS, SESSION_WINDOW_SIZE } from "../services/session";
 import { verifiedSessionTarget, type RootLoadOptions } from "./startupRoots";
 import React, {
@@ -67,9 +68,11 @@ export interface useAppInitParams {
 // The selection handler waits for paint. Start the verified window before
 // list, git and task reads; the same account/node/window key joins it.
 function warmSession(root: string, session: string, nodeId: string) {
+  const selection = beginWindowSelection(root, session, nodeId);
   void getSessionWindow(root, session, {
-    nodeId, latest: SESSION_WINDOW_SIZE, reuseWithinMs: OPEN_SESSION_WINDOW_REUSE_MS,
+    openReader: "warm", nodeId, latest: SESSION_WINDOW_SIZE, reuseWithinMs: OPEN_SESSION_WINDOW_REUSE_MS,
   }).catch(() => undefined);
+  return selection;
 }
 
 export function useAppInit(params: useAppInitParams) {
@@ -128,14 +131,14 @@ export function useAppInit(params: useAppInitParams) {
             if (!target) return;
             // Only select the verified target. Publish ownership after all nodes settle.
             restored.current = true;
-            warmSession(target.id, initial.session, node);
+            const selection = warmSession(target.id, initial.session, node);
             selectRootNode(target.id, node);
             params.currentRootIdRef.current = target.id;
             setCurrentRootId(target.id);
             setPluginQuery(initial.pluginQuery);
             switchMainView("chat");
             void handleSelectSessionRef.current({
-              key: initial.session, session_key: initial.session, root_id: target.id, _nodeId: node,
+              key: initial.session, session_key: initial.session, root_id: target.id, _nodeId: node, _startupOpen: selection,
             }, { preserveMainView: true, urlNode: node }).catch((err) => {
               if (!cancelled) reportError("app.init_failed", String(err));
             });
@@ -185,8 +188,9 @@ export function useAppInit(params: useAppInitParams) {
           ) ||
           nextDirs.find((d) => d.id === preferredRoot);
         const owner = (preferredDir as (ManagedRootPayload & { _nodeId?: string }) | undefined)?._nodeId;
+        let selection;
         if (urlState.session && urlState.root === preferredRoot && owner && (!urlNode || urlNode === owner)) {
-          warmSession(preferredRoot, urlState.session, owner);
+          selection = warmSession(preferredRoot, urlState.session, owner);
         }
         setCurrentRootId(preferredRoot);
         selectRootNode(
@@ -208,6 +212,7 @@ export function useAppInit(params: useAppInitParams) {
               key: urlState.session,
               session_key: urlState.session,
               root_id: preferredRoot,
+              _nodeId: urlNode || owner, _startupOpen: selection,
             },
             // 已经切到 chat 了，别让 handleSelectSession 再按 URL 的 view 改回去
             // （深链 ?session=k&view=board 也一律进对话：会话 id 是明确的落点）。

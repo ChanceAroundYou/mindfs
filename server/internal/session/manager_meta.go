@@ -101,6 +101,7 @@ func sessionMetaUpsertArgs(session *Session) ([]any, error) {
 		session.ParentToolCallID,
 		session.Source,
 		session.TaskID,
+		session.lastExchangeAgent,
 		session.Model,
 		session.Shell,
 		boolToSQLiteInt(session.PlanMode),
@@ -146,6 +147,7 @@ func scanSessionMetaRow(scanner rowScanner, extra ...any) (*Session, error) {
 		parentToolCallID    string
 		source              string
 		taskID              string
+		lastExchangeAgent   string
 		model               string
 		shell               string
 		planMode            int
@@ -173,6 +175,7 @@ func scanSessionMetaRow(scanner rowScanner, extra ...any) (*Session, error) {
 		&parentToolCallID,
 		&source,
 		&taskID,
+		&lastExchangeAgent,
 		&model,
 		&shell,
 		&planMode,
@@ -196,19 +199,20 @@ func scanSessionMetaRow(scanner rowScanner, extra ...any) (*Session, error) {
 		return nil, err
 	}
 	session := &Session{
-		Key:              key,
-		Type:             typ,
-		ParentSessionKey: parentSessionKey,
-		ParentToolCallID: parentToolCallID,
-		Source:           source,
-		TaskID:           taskID,
-		Model:            model,
-		Shell:            shell,
-		PlanMode:         planMode != 0,
-		Name:             name,
-		WorkDir:          workDir,
-		Exchanges:        []Exchange{},
-		RelatedFiles:     []RelatedFile{},
+		Key:               key,
+		Type:              typ,
+		ParentSessionKey:  parentSessionKey,
+		ParentToolCallID:  parentToolCallID,
+		Source:            source,
+		TaskID:            taskID,
+		lastExchangeAgent: lastExchangeAgent,
+		Model:             model,
+		Shell:             shell,
+		PlanMode:          planMode != 0,
+		Name:              name,
+		WorkDir:           workDir,
+		Exchanges:         []Exchange{},
+		RelatedFiles:      []RelatedFile{},
 		Aux: SessionAuxFlags{
 			AskUserWaiting:  auxAskUserWaiting != 0,
 			ApprovalWaiting: auxApprovalWaiting != 0,
@@ -320,3 +324,29 @@ func (m *Manager) TouchUpdatedAt(ctx context.Context, key string, t time.Time) e
 }
 
 var errSessionNotFound = errors.New("session not found")
+
+// AdvanceTailActivity updates only the list clock. A continuation may arrive
+// long after the original turn and must not rewrite that exchange or load its log.
+func (m *Manager) AdvanceTailActivity(ctx context.Context, key string, at time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	meta, err := m.getSessionMetaUnsafe(key)
+	if err != nil {
+		return err
+	}
+	at = at.UTC()
+	if !at.After(meta.UpdatedAt) {
+		return nil
+	}
+	db, err := m.ensureSessionMetaDBUnsafe()
+	if err != nil {
+		return err
+	}
+	if _, err = db.ExecContext(ctx, "UPDATE sessions SET updated_at = ? WHERE key = ?", at.Format(time.RFC3339Nano), key); err != nil {
+		return err
+	}
+	if cached := m.sessions[key]; cached != nil && at.After(cached.UpdatedAt) {
+		cached.UpdatedAt = at
+	}
+	return nil
+}

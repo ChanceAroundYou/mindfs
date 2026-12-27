@@ -82,3 +82,51 @@ it("keys fallback requests by the resolved active node URL", async () => {
   expect((await fetchSessionWindow("fallback-url", "s", opts))?.session.key).toBe("node-b");
   expect(mocks.request).toHaveBeenCalledTimes(2);
 });
+
+it("hands off one selection in either order, without reusing a previous selection",async()=>{
+  vi.useFakeTimers();
+  mocks.request.mockResolvedValue(response("ok"));
+  for(const first of ["restore","viewer"] as const){
+    const opts={latest:8,nodeId:"a",reuseWithinMs:2000};
+    const {beginWindowSelection}=await import("../src/services/session/sessionWindowFetch");
+    beginWindowSelection("r","s","a");
+    mocks.request.mockClear();
+    await fetchSessionWindow("r","s",{...opts,openReader:first});
+    vi.advanceTimersByTime(5000);
+    await fetchSessionWindow("r","s",{...opts,openReader:first==="viewer"?"restore":"viewer"});
+    expect(mocks.request).toHaveBeenCalledTimes(1);
+    beginWindowSelection("r","s","a");
+    await fetchSessionWindow("r","s",{...opts,openReader:"viewer"});
+    expect(mocks.request).toHaveBeenCalledTimes(2);
+  }
+});
+
+it("only suppresses replay of the exact persisted tail turn", async()=>{
+  const {coveredTailReset}=await import("../src/services/session/sessionWindowFetch");
+  const payload={turn_id:"t",root_id:"r",_nodeId:"a"};
+  const result={session:{exchanges:[{seq:3,mindfs_id:"t"}]},meta:{maxSeq:3}} as any;
+  expect(coveredTailReset(payload,"r","a",result)).toBe(true);
+  expect(coveredTailReset({...payload,turn_id:"new"},"r","a",result)).toBe(false);
+  expect(coveredTailReset(payload,"r","b",result)).toBe(false);
+  expect(coveredTailReset(payload,"x","a",result)).toBe(false);
+  expect(coveredTailReset(payload,"r","a",null)).toBe(false);
+});
+
+it("drops late responses for every participant and isolates manual refresh and paging",async()=>{
+  const {beginWindowSelection}=await import("../src/services/session/sessionWindowFetch");
+  const old=Promise.withResolvers<any>();
+  mocks.request.mockReturnValueOnce(old.promise).mockResolvedValue(response("fresh"));
+  const opts={latest:8,nodeId:"a",reuseWithinMs:2000};
+  beginWindowSelection("race","s","a");
+  const warm=fetchSessionWindow("race","s",{...opts,openReader:"warm"});
+  const joined=fetchSessionWindow("race","s",{...opts,openReader:"viewer"});
+  beginWindowSelection("race","s","b");
+  beginWindowSelection("race","s","a");
+  await fetchSessionWindow("race","s",{...opts,openReader:"restore"});
+  old.resolve(response("stale"));
+  expect(await Promise.all([warm,joined])).toEqual([null,null]);
+  await fetchSessionWindow("race","s",{nodeId:"a",beforeSeq:10,limit:8});
+  await fetchSessionWindow("race","s",{...opts,reuseWithinMs:0});
+  await fetchSessionWindow("race","s",{...opts,openReader:"viewer"});
+  expect(mocks.request).toHaveBeenCalledTimes(5);
+});

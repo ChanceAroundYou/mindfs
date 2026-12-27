@@ -153,7 +153,9 @@ export function createRealtimeWsHandlers(
       },
       "ws.connected": (event: any, payload: any) => {
           setStatus("connected");
-          void refreshManagedRoots();
+          const connectedNode = sessionService.nodeId?.trim();
+          if (connectedNode) void refreshManagedRoots({ connectedNode });
+          else void refreshManagedRoots();
           if (currentRootIdRef.current) {
             const newest = sessionsRef.current[0]?.updated_at || "";
             void scheduleSessionListReload(
@@ -163,7 +165,9 @@ export function createRealtimeWsHandlers(
           }
           if (multiProjectSessionsEnabled) {
             void refreshMultiProjectReplyingSessions();
-            scheduleMultiProjectSessionReload();
+            // Before publication useAppInit still owes us a full read.
+            if (!connectedNode) scheduleMultiProjectSessionReload();
+            else if (managedRootIdsRef.current.size) scheduleMultiProjectSessionReload(connectedNode);
           }
           replayTargetsForAllRoots();
           recoverOrphanedDraftsOnConnect();
@@ -246,10 +250,7 @@ export function createRealtimeWsHandlers(
           }
           return;
       },
-      // 服务端搬完转录（worktree → 主 checkout，见 AGENTS.md 事实 14）后广播这一条：
-      // 前端手里还是**旧视图**（worktree 标签、`agent_session_id`），必须失效并重拉。
-      // 这条帧此前**没有任何消费者** —— 服务端注释写的意图「广播一次强制刷新」因此从未生效
-      // （`tests/message-mechanism-merges.test.mjs` 的【红·⑫】就是钉这个：发出但没人接的帧）。
+      // worktree 搬回主 checkout 后强制刷新。
       "session.repointed": (event: any, payload: any) => {
           const rootID = typeof payload?.root_id === "string" ? payload.root_id : "";
           const sessionKey =
@@ -286,10 +287,10 @@ export function createRealtimeWsHandlers(
           bumpCacheVersion();
           return;
       },
-      "session.stream": (event: any, payload: any) => {
-          // 单事件帧（批处理帧已在 session.ts 的 emitDecrypted 里展开，这里只见单条）。
-          handleSessionStream(payload);
-      },
+      "session.tail.updated": (_, payload) => handleSessionStream({
+        ...payload, event: {type: "tail_committed", timestamp: payload.updated_at},
+      }),
+      "session.stream": (_, payload) => handleSessionStream(payload),
       "session.slash_command.stream": (event: any, payload: any) => {
           handleSlashCommandStream(payload);
       },

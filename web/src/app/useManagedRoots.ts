@@ -1,9 +1,10 @@
-import { RootProgress, sessionRootsChanged, type RootLoadOptions } from "./startupRoots";
+import { sessionRootsChanged } from "./startupRoots";
+import { useRootReads } from "./useRootReads";
 /**
- * 托管根读取/刷新协调器；根作用域清理与载荷并发请求仍在此，根 ID 重映射由 useManagedRootRename 负责。
+ * 托管根读取/刷新协调器；载荷并发请求由 useRootReads 负责，根 ID 重映射由 useManagedRootRename 负责。
  * `UseManagedRootsParams` 保持 App project-management 层的共享参数契约。
  */
-import { useCallback, useRef } from "react";
+import { useCallback } from "react";
 import { ManagedRootPayload, indexManagedRoots, managedDirAddErrorMessage, managedRootsForIds, mapManagedRootsToEntries, useResponsive } from "./appMisc";
 import { URLState, comparableManagedRootPath, readURLState, rootNodeKey } from "./appPath";
 import { MultiProjectSessionGroup, PendingSend, SessionItem, SessionQueueItem, SlashCommandResult } from "./appSession";
@@ -17,7 +18,6 @@ import { useMultiProjectSessions } from "./useMultiProjectSessions";
 import { useProjectLifecycle } from "./useProjectLifecycle";
 import { useProjectTreeWorktrees } from "./useProjectTreeWorktrees";
 import { useSendMessage } from "./useSendMessage";
-import { loadNodeManagedRoots, reportNodeLoadFailures, syncNodeTableHealth, type NodeLoadFailure } from "./managedRootNodeHealth";
 import { useSessionArchive } from "./useSessionArchive";
 import { useSessionCache } from "./useSessionCache";
 import { useSessionLifecycle } from "./useSessionLifecycle";
@@ -29,13 +29,10 @@ import { clearFileCacheForRoot } from "../services/file";
 import { clearGitHistoryCache } from "../services/git";
 import { protectedJSON as apiProtectedJSON } from "../services/net/api";
 import { appPath } from "../services/net/base";
-import { type BootstrapState, bootstrapService } from "../services/net/bootstrap";
 import { reportError } from "../services/net/error";
-import { getNodes, migrateLegacySingleBase } from "../services/net/nodeRegistry";
 import { publishRootNodeMap } from "./rootNodeMapOwner";
 import { type FileEntry } from "../services/prefs/directorySort";
 import { clearCachedSessionsForRoot } from "../services/session";
-import { useNodeRetry } from "../hooks/useNodeRetry";
 import { scopeKey } from "../shared/scope";
 import { useManagedRootRename } from "./useManagedRootRename";
 import type { UseManagedRootsParams } from "./useManagedRootsTypes";
@@ -45,7 +42,6 @@ export function useManagedRoots(params: UseManagedRootsParams) {
   const { t } = useI18n();
   const {
     actionHandlersRef,
-    bootstrapState,
     boundSessionByRootRef,
     bumpCacheVersion,
     cancelRequestedBySessionRef,
@@ -64,12 +60,9 @@ export function useManagedRoots(params: UseManagedRootsParams) {
     managedRootByIdRef,
     managedRootByKeyRef,
     managedRootIdsRef,
-    managedRootsRequestRef,
     multiProjectPendingRef,
     multiProjectSessionsEnabled,
     nodeLoadFailuresRef,
-    notifiedNodeFailuresRef,
-    notifyNodeLoadFailedRef,
     optimisticDequeuedIdsRef,
     pendingBySessionRef,
     pendingRequestRef,
@@ -110,10 +103,7 @@ export function useManagedRoots(params: UseManagedRootsParams) {
     suppressedAutoBindSessionByRootRef,
   } = params;
 
-  // 节点拉取失败后按退避节奏自动重跑，恢复后离线标记随之清掉；只在仍有失败时排期。
-  const nodeRetry = useNodeRetry();
-  const refreshManagedRootsRef = useRef<() => Promise<void>>(async () => {});
-
+  const { loadManagedRootPayloads, readRefresh, refreshManagedRootsRef } = useRootReads(params);
   const clearRootScopedClientState = useCallback((rootID: string, options?: { removeLastRoot?: boolean }) => {
     const root = String(rootID || "").trim();
     if (!root) {
@@ -241,66 +231,9 @@ export function useManagedRoots(params: UseManagedRootsParams) {
     bumpCacheVersion();
     setQueueVersion((value) => value + 1);
   }, [bumpCacheVersion]);
-  const progressRef = useRef<RootProgress | null>(null);
-  const loadManagedRootPayloads = useCallback(async (opts?: RootLoadOptions) => {
-    if (bootstrapService.snapshot().phase !== "ready") {
-      return null;
-    }
-    if (!opts?.force && managedRootsRequestRef.current) {
-      progressRef.current?.observe(opts?.onNode);
-      return managedRootsRequestRef.current;
-    }
-    const progress = progressRef.current = new RootProgress();
-    progress.observe(opts?.onNode);
-    const request = (async () => {
-      nodeLoadFailuresRef.current = [];
-      try {
-        try { migrateLegacySingleBase(); } catch {}
-        // 冷启动时 getNodes() 首屏只有 local，需等待服务端节点同步后再取全量。
-        await syncNodeTableHealth(opts?.force);
-        const nodes = getNodes();
-        const targets = nodes;
-        if (!targets.length) {
-          const dirs = await apiProtectedJSON<ManagedRootPayload[]>(appPath("/api/dirs"));
-          return Array.isArray(dirs) ? dirs : [];
-        }
-        const nodeFailures: NodeLoadFailure[] = [];
-        // 跨机器也带 user=（用户名，见 base.ts）：对方按用户名解析到它本地的账户，
-        // 取到的确实是「我的」数据，不再是它主账户的回落。
-        // 对方没有这个账户时服务端回 **200 空列表**（不是 404）——所以这里没有
-        // 缺账户的特殊分支：空就是空，节点照常显示，只是没有项目。
-        const results = await Promise.all(targets.map(async (n) => {
-          const roots = await loadNodeManagedRoots(n, nodeFailures);
-          if (progressRef.current === progress) progress.report(n.id, roots);
-          return roots;
-        }));
-        nodeLoadFailuresRef.current = nodeFailures;
-        const flat = results.flat() as ManagedRootPayload[];
-        const seen = new Set<string>();
-        const deduped: ManagedRootPayload[] = [];
-        for (const d of flat) { const id = String((d as any).id || ""); const nid = String((d as any)._nodeId || ""); const key = `${nid}::${id}`; if (!id || seen.has(key)) continue; seen.add(key); deduped.push(d); }
-        return deduped;
-      } catch {
-        return null;
-      }
-    })().finally(() => {
-      if (progressRef.current !== progress) return;
-      progressRef.current = null;
-      managedRootsRequestRef.current = null;
-    });
-    managedRootsRequestRef.current = request;
-    return request;
-  }, [bootstrapState.phase]);
-  const refreshManagedRoots = useCallback(async () => {
-    const dirs = await loadManagedRootPayloads();
-    if (!dirs) {
-      return;
-    }
-    // 抓取失败的节点：提示 + 给重试入口。恢复后清掉记录，下次再失败能重新提示。
-    reportNodeLoadFailures(
-      nodeLoadFailuresRef.current, notifiedNodeFailuresRef.current, notifyNodeLoadFailedRef.current,
-      nodeRetry, () => { void refreshManagedRootsRef.current(); },
-    );
+  const refreshManagedRoots = useCallback(async (options?: { connectedNode?: string }) => {
+    const dirs = await readRefresh(options?.connectedNode);
+    if (!dirs) return;
     const nextDirs = Array.isArray(dirs) ? dirs : [];
     const nextRootIds = nextDirs.map((dir) => dir.id).filter(Boolean);
     const nextRootIdSet = new Set(nextRootIds);
@@ -418,7 +351,7 @@ export function useManagedRoots(params: UseManagedRootsParams) {
     });
   }, [
     clearRootScopedClientState,
-    loadManagedRootPayloads,
+    readRefresh,
     loadMultiProjectSessionGroups,
     multiProjectSessionsEnabled,
     refreshMultiProjectReplyingSessions,

@@ -32,6 +32,7 @@ export function useSessionStream(
   exchangeAux: ExchangeAuxMapLike = {},
   sessionPending = false,
   blocks: SessionBlockMapLike = {},
+  orderedHistory = false,
 ): UseSessionStreamResult {
   const streamScope = sessionService.dispatcher.streamScope;
   const [isStreaming, setIsStreaming] = useState(false);
@@ -46,7 +47,9 @@ export function useSessionStream(
     }, 30);
   };
 
-  const split = splitExchanges(exchanges);
+  // Project history is already ordered. Tool entries have no exchange seq,
+  // but belong before their answer, not after the latest message.
+  const split = orderedHistory ? { persisted: exchanges, transient: [] } : splitExchanges(exchanges);
   const persistedRef = useRef<ExchangeLike[]>([]);
   const persistedExchanges =
     persistedRef.current.length === split.persisted.length &&

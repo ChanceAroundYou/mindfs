@@ -62,5 +62,7 @@ export function useCachedAgentIcon(fileName?: string): string | undefined {
     };
   }, [url]);
 
-  return src;
+  // A different agent may already be rendering before the previous effect cleans up.
+  if (!url || !url.endsWith(".svg")) return url;
+  return iconCache.get(url) ?? (src === url ? url : undefined);
 }

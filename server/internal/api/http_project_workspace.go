@@ -23,6 +23,7 @@ type ProjectPilotSummary struct {
 }
 
 type ProjectWorkspace struct {
+	Tools map[string][]projectToolCall `json:"tools,omitempty"`
 	kanban.ProjectPlan
 	StopMessageID string `json:"stop_message_id"`
 
@@ -117,6 +118,7 @@ func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Requ
 				return
 			}
 		}
+		v.Tools = h.AppContext.projectTools.snapshot(v.Main, v.Messages)
 		respondJSON(w, 200, v)
 		return
 	}
@@ -147,7 +149,11 @@ func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Requ
 			conflict()
 			return
 		}
-		_, _, err = svc.PostProjectDialogMessage(ctx, kanban.ProjectDialogMessageInput{RootID: root, Ref: v.Main.Ref, ContextKey: v.Main.ContextKey, OwnerID: v.Main.OwnerID, Origin: kanban.ProjectDialogOriginUser, Timeline: "project-main", Source: "workspace", ClientMessageID: "workspace-" + cmd.ID, Body: body})
+		var posted kanban.ProjectDialogMessage
+		posted, _, err = svc.PostProjectDialogMessage(ctx, kanban.ProjectDialogMessageInput{RootID: root, Ref: v.Main.Ref, ContextKey: v.Main.ContextKey, OwnerID: v.Main.OwnerID, Origin: kanban.ProjectDialogOriginUser, Timeline: "project-main", Source: "workspace", ClientMessageID: "workspace-" + cmd.ID, Body: body})
+		if err == nil {
+			w.Header().Set("X-Project-Message-ID", posted.ID)
+		}
 	default:
 		respondError(w, 400, errInvalidRequest("unknown action"))
 		return

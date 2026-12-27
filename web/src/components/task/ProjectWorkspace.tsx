@@ -1,3 +1,4 @@
+import { projectInputLabel, projectRows } from "./projectChatRows";
 import type { KanbanTask } from "../../shared/taskTypes";
 import { ProjectTaskRecovery } from "./ProjectTaskRecovery";
 import { createPortal } from "react-dom";
@@ -57,14 +58,16 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
       if (!w.busy) w.selectNext(next, id);
     },
   } : undefined;
-  const exchanges = useMemo(() => w.history.flatMap(msg => {
-    // Reserve a stable sequence for a reply even when it arrives after the next question.
-    const user = { seq: msg.seq * 2, role: "user", content: msg.body, timestamp: msg.at };
-    return msg.answer
-      ? [user, { seq: user.seq + 1, role: "assistant", content: msg.answer, timestamp: msg.answered_at }]
-      : [user];
-  }), [w.history]);
-  const session = { key, name, agent, model: model.join(" "), _nodeId: node, exchanges, pending: w.pending };
+  const exchanges = useMemo(() => {
+    const rows = w.history.flatMap(msg => projectRows(msg, msg.tools));
+    if (w.sending) rows.push(...projectRows(w.sending));
+    return rows;
+  }, [w.history, w.sending]);
+  const session = useMemo(() => ({
+    key, name, agent, model: view?.model.split(" ").slice(1).join(" "), _nodeId: node, exchanges, pending: w.pending,
+  }), [key, name, agent, view?.model, node, exchanges, w.pending]);
+  const input = projectInputLabel(view?.session_status);
+  const pendingMessage = w.sending || w.history.find(msg => msg.id === view?.stop_message_id);
   const canSend = Boolean(view) && !w.busy && w.error !== "load";
   const controls = (
     <div className="pr-tabs">
@@ -123,6 +126,13 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
             }}
             onEditUserMessage={(content) => setEdit(prev => ({ id: (prev?.id ?? 0) + 1, content }))}
           />
+          {(input || pendingMessage) && (
+            <div className="pr-feedback" role="status">
+              {pendingMessage && <span>{t(pendingMessage.state === "sending" ? "pr.sending" :
+                pendingMessage.state === "received" ? "pr.msg.received" : "pr.msg.consumed")}</span>}
+              {input && <span>{t("pr.turnInput", { count: input })}</span>}
+            </div>
+          )}
           <ActionBar
             currentRootId={root}
             currentSession={{ key, session_key: view?.session_key, pending: Boolean(view?.stop_message_id) && canSend, name, type: "chat", agent, model: session.model, effort: view?.effort, projectAgent, root_id: root, projectNodeId: node }}

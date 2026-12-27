@@ -27,6 +27,7 @@ import type { UseSessionLifecycleParams } from "./useSessionLifecycleTypes";
 import { type GitDiffPayload } from "../services/git";
 import { reportError } from "../services/net/error";
 import { type FileEntry } from "../services/prefs/directorySort";
+import { windowSelection } from "../services/session/sessionWindowFetch";
 import { type Session, OPEN_SESSION_WINDOW_REUSE_MS, SESSION_WINDOW_SIZE, clearWindowedView, composeLoadedExchanges, getCachedSession, getCachedSessionList, getSessionWindow, saveCachedSessionList, sessionService, setWindowedView, syncSession } from "../services/session";
 import { mergeSessionItems } from "../services/session/sessionListMerge";
 
@@ -128,8 +129,12 @@ export function useSessionLifecycle(params: UseSessionLifecycleParams) {
       //
       // 顺序上这里也没问题：本函数在窗口/sync 结果**并入缓存之后**才调 markSessionReady
       // （下面 :2337 / :2396），所以重置帧总是落在组装好的缓存之上，而不是被它覆盖。
+      const selection = windowSelection(resolvedRoot, resolvedKey, resolvedNodeId);
+      const revision = selection?.revision;
+      const isCurrent = () => selection === windowSelection(resolvedRoot, resolvedKey, resolvedNodeId)
+        && selection?.revision === revision;
       const inflight = loadingSessionRef.current[cacheKey] as unknown as Promise<Session | null> | undefined;
-      if (inflight) {
+      if (inflight && (inflight as any).selection === selection && (inflight as any).revision === revision) {
         const hit = await inflight;
         return hit;
       }
@@ -138,12 +143,11 @@ export function useSessionLifecycle(params: UseSessionLifecycleParams) {
         try {
           setWindowedView(resolvedKey, true);
           const win = await getSessionWindow(resolvedRoot, resolvedKey, {
-            latest: SESSION_WINDOW_SIZE,
+            latest: SESSION_WINDOW_SIZE, openReader: "restore",
             nodeId: resolvedNodeId,
-            // CUSTOM(G-JU): 紧接着挂载的 SessionViewer init effect 会拉同参数窗口；
-            // 这里把结果留 2 秒可复用，让「打开会话」这条路只发一次请求。
             reuseWithinMs: OPEN_SESSION_WINDOW_REUSE_MS,
           });
+          if (!isCurrent()) return null;
           if (win && (win as any).session) {
             const sess: any = {
               ...(win as any).session,
@@ -220,6 +224,7 @@ export function useSessionLifecycle(params: UseSessionLifecycleParams) {
         const syncResult = await syncSession(resolvedRoot, resolvedKey, {
           nodeId: resolvedNodeId,
         });
+        if (!isCurrent()) return null;
         let fullSession = syncResult?.session as any;
         if (!fullSession) {
           return null;
@@ -284,7 +289,7 @@ export function useSessionLifecycle(params: UseSessionLifecycleParams) {
           _anchoredAt: anchorAt,
         } as Session;
       })();
-      loadingSessionRef.current[cacheKey] = promise as any;
+      loadingSessionRef.current[cacheKey] = Object.assign(promise, { selection, revision }) as any;
       try {
         return await promise;
       } catch (err) {
@@ -295,7 +300,7 @@ export function useSessionLifecycle(params: UseSessionLifecycleParams) {
         sessionLoadFailureRef.current[cacheKey] = { at: Date.now(), status };
         return null;
       } finally {
-        delete loadingSessionRef.current[cacheKey];
+        if (loadingSessionRef.current[cacheKey] === (promise as any)) delete loadingSessionRef.current[cacheKey];
       }
     },
     [

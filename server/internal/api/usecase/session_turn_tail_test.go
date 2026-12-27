@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	agenttypes "mindfs/server/internal/agent/types"
 	"mindfs/server/internal/fs"
@@ -308,5 +309,55 @@ func TestTurnTailKeepsOffsetOrderForLateAux(t *testing.T) {
 	}
 	if resolved[0].Text != "前文" || resolved[3].Text != "后文" {
 		t.Fatalf("正文段 = %q / %q", resolved[0].Text, resolved[3].Text)
+	}
+}
+
+func TestContinuationPublishesOnlyCommittedBlocks(t *testing.T) {
+	m, key := newTailTestSession(t)
+	before, err := m.GetMeta(t.Context(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := &turnStreamState{}
+	w := newTurnTailWriter(m, key, 850, "turn", state, 0, 0, nil)
+	n := 0
+	w.onCommit = func(seq int, turn string, at time.Time) {
+		n++
+		meta, err := m.GetMeta(t.Context(), key)
+		if err != nil || !meta.UpdatedAt.Equal(at) || !at.After(before.UpdatedAt) || seq != 850 || turn != "turn" {
+			t.Fatalf("bad metadata: %v %v %s %d", meta, err, turn, seq)
+		}
+		blocks, err := m.ReadResolvedBlocks(t.Context(), key)
+		if err != nil || len(blocks) != 1 || blocks[0].Pos != 0 || blocks[0].Revision != n-1 {
+			t.Fatalf("blocks: %+v %v", blocks, err)
+		}
+	}
+	for _, status := range []string{"running", "completed"} {
+		state.addAux(session.ExchangeAux{ToolCall: tailTestTool("tool", status)})
+		w.flush(true)
+		w.flush(true)
+	}
+	if n != 2 {
+		t.Fatalf("got %d notices", n)
+	}
+}
+
+func TestContinuationFlushesFinalFragmentAfterIdle(t *testing.T) {
+	manager, key := newTailTestSession(t)
+	state := &turnStreamState{}
+	w := newTurnTailWriter(manager, key, 850, "turn", state, 0, 0, nil)
+	w.lastFlush = time.Now().Add(-2 * turnTailFlushInterval)
+	committed := make(chan int, 1)
+	w.onCommit = func(seq int, _ string, _ time.Time) { committed <- seq }
+	state.appendChunk("last fragment")
+	w.note()
+	select {
+	case <-committed:
+		blocks, err := manager.ReadResolvedBlocks(t.Context(), key)
+		if err != nil || len(blocks) != 1 || blocks[0].Text != "last fragment" {
+			t.Fatalf("blocks: %+v %v", blocks, err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("final fragment never committed")
 	}
 }

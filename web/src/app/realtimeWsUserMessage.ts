@@ -1,3 +1,4 @@
+import { writePatchMultiProjectSession, type SessionItemPatch } from "./appSessionWrites";
 import { acceptSessionRevision } from "../shared/sessionRevision";
 /**
  * session.user_message WS 事件处理器。
@@ -57,12 +58,26 @@ export function handleSessionUserMessage(
   ) {
     const rootID = payload.root_id;
     const sessionKey = payload.session_key;
-    if (!payload.background && !payload._replay &&
-        acceptSessionRevision(wsPayloadNid2 || wsCurNid2, rootID, sessionKey, payload)) {
+    const node = wsPayloadNid2 || wsCurNid2;
+    const live = !payload.background && !payload._replay &&
+      acceptSessionRevision(node, rootID, sessionKey, payload);
+    if (live) {
       setMultiProjectSessionPending(rootID, sessionKey, true);
     }
     const exchange = payload.exchange;
     const sessionMeta = payload.session;
+    const runtimeAgent = live ? exchange?.agent || sessionMeta?.agent : "";
+    if (runtimeAgent) {
+      const updated = exchange?.timestamp || sessionMeta?.updated_at || new Date().toISOString();
+      const patch: SessionItemPatch = item => ({
+        ...item, agent: runtimeAgent, updated_at: updated,
+      });
+      ctx.setters.sessionWrites.patchItems(item =>
+        (item.key || item.session_key) === sessionKey && item.root_id === rootID &&
+        (!item._nodeId || item._nodeId === node), patch);
+      ctx.setters.setMultiProjectSessionGroups(groups =>
+        writePatchMultiProjectSession(groups, rootID, sessionKey, node, patch));
+    }
     const cacheKey = rootSessionKey(rootID, sessionKey);
     console.info("[session/ws] user_message", {
       rootID,
@@ -167,6 +182,7 @@ export function handleSessionUserMessage(
             ...prevExchanges.slice(0, mergeIndex),
             {
               ...prevExchanges[mergeIndex],
+              ...(exchange?.agent ? { agent: exchange.agent } : {}),
               ...(requestId ? { request_id: requestId } : {}),
               ...(incomingMindFSID ? { mindfs_id: incomingMindFSID } : {}),
               ...(incomingUserSeq > 0 ? { seq: incomingUserSeq } : {}),
@@ -192,11 +208,7 @@ export function handleSessionUserMessage(
       ...(cached as any),
       ...(sessionMeta || {}),
       key: sessionKey,
-      agent:
-        sessionMeta?.agent ||
-        exchange?.agent ||
-        (cached as any).agent ||
-        "",
+      agent: runtimeAgent || (cached as any).agent || exchange?.agent || sessionMeta?.agent || "",
       model:
         sessionMeta?.model ||
         exchange?.model ||
@@ -231,7 +243,6 @@ export function handleSessionUserMessage(
         exchange?.timestamp ||
         new Date().toISOString(),
     } as Session;
-    const runtimeAgent = sessionMeta?.agent || exchange?.agent || "";
     if (runtimeAgent) {
       updateSessionAgentForKey(
         rootID,

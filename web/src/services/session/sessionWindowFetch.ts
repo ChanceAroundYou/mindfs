@@ -41,6 +41,39 @@ function pruneSettled(now: number) {
   }
 }
 
+// One foreground selection, shared only by its opening readers. A new
+// selection (including A → B → A) has a new generation even within 2 s.
+type Opening = {
+  identity: string;
+  key?: string;
+  revision: number;
+  readers: Set<string>;
+  result?: SessionWindow;
+};
+let opening: Opening | undefined;
+function identity(root: string, session: string, node?: string) {
+  const user = currentUser();
+  return JSON.stringify([user?.id, user?.username, root, session, node || ""]);
+}
+
+export function beginWindowSelection(root: string, session: string, node?: string) {
+  opening = { identity: identity(root, session, node || getRootNodeId(root)), revision: 0, readers: new Set() };
+  return opening;
+}
+
+export function windowSelection(root: string, session: string, node?: string) {
+  return opening?.identity === identity(root, session, node || getRootNodeId(root)) ? opening : undefined;
+}
+
+export function coveredTailReset(
+  payload: any, root: string, node: string | undefined, result?: SessionWindow | null,
+) {
+  const tail = result?.session.exchanges?.at(-1);
+  return !!node && !!root && payload?.root_id === root && (payload._nodeId || payload.nodeId) === node &&
+    !!payload.turn_id && tail?.mindfs_id === payload.turn_id &&
+    !!result && result.meta.maxSeq > 0 && tail?.seq === result.meta.maxSeq;
+}
+
 export async function fetchSessionWindow(
   rootId: string,
   sessionKey: string,
@@ -65,7 +98,23 @@ export async function fetchSessionWindow(
     pruneSettled(Date.now());
     // Explicit zero is a refresh: do not join a snapshot started before the refresh.
     const forceFresh = opts?.reuseWithinMs === 0;
-    if (forceFresh) windowSettled.delete(inflightKey);
+    const selection = windowSelection(rootId, sessionKey, nodeId);
+    const reader = opts?.openReader;
+    if (forceFresh || (reader && selection && selection.key !== inflightKey)) {
+      windowSettled.delete(inflightKey);
+      windowInflight.delete(inflightKey);
+      if (selection) {
+        if (forceFresh || selection.key) selection.revision++;
+        selection.key = inflightKey;
+        selection.result = undefined;
+        selection.readers.clear();
+      }
+    }
+    if (reader && selection && !forceFresh) {
+      const first = !selection.readers.has(reader);
+      selection.readers.add(reader);
+      if (first && selection.result) return selection.result;
+    }
     const existing = forceFresh ? undefined : windowInflight.get(inflightKey);
     if (existing) {
       return existing;
@@ -77,8 +126,12 @@ export async function fetchSessionWindow(
         return settled.value;
       }
     }
+    const revision = selection?.revision;
     const promise = (async (): Promise<SessionWindow | null> => {
       const raw = await protectedJSON<any>(url);
+      // Check before resolving the shared promise so joiners also discard a superseded response.
+      if (selection && (windowSelection(rootId, sessionKey, nodeId) !== selection ||
+          selection.revision !== revision)) return null;
       const session = (raw?.session as Session | any) || (raw as Session | any);
       const meta = (raw?.window_meta || session?.window_meta) as SessionWindowMeta;
       if (!meta) {
@@ -90,6 +143,8 @@ export async function fetchSessionWindow(
     windowInflight.set(inflightKey, promise);
     try {
       const value = await promise;
+      if (selection && (opening !== selection || windowInflight.get(inflightKey) !== promise)) return null;
+      if (selection && reader && value && selection.key === inflightKey) selection.result = value;
       // 只记成功结果：失败要能立刻重试，不能被这层「短期复用」当成答案。
       if (value && reuseWithinMs > 0 && windowInflight.get(inflightKey) === promise) {
         windowSettled.delete(inflightKey);

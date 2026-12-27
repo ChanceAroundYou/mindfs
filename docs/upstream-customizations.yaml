@@ -16750,6 +16750,7 @@ groups:
       - 'web/src/app/realtimeWsSessionStream.ts:function enqueueChunk(entry: PendingChunk)'
       - 'web/src/app/realtimeWsSessionStream.ts:prev.thoughtID === entry.thoughtID'
       - 'web/tests/stream-reset-pending.test.ts:同一帧内的思考与正文按到达顺序显示'
+      - web/src/app/realtimeWsSessionStream.ts:const prev = pendingChunks[pendingChunks.length - 1];
       - web/src/app/useSessionStreamRuntimeMeta.ts:for (let i = exchanges.length - 1; i >= 0; i -= 1) {
       - server/internal/api/stream_hub_replay.go:func (h *StreamHub) AppendReplyEvent(sessionKey string, event StreamEvent) StreamEvent {
       - server/internal/api/stream_hub_replay.go:func mergeContiguousChunkLocked(state *SessionPendingState, event StreamEvent) bool {
@@ -28106,3 +28107,151 @@ groups:
       - "web/src/services/task/indexFlight.ts:export function beginTaskIndex"
       - "server/internal/api/http_tasks.go:svc.ListTasks(r.Context(), rootID, opts)"
       - "web/src/app/useTaskBoardIndex.ts:export function useTaskBoardIndex"
+
+  - id: G-WUP
+    title: "首连按连接节点补读目录与跨项目列表"
+    kind: feature
+    symptom: "打开会话时所有节点重复拉取目录和列表。"
+    why: "首批目录发布后只对连接节点补读，保留订阅前的变更、节点表更新和首批失败重试。"
+    files:
+      - "web/src/app/realtimeWsHandlers.ts"
+      - "web/src/app/startupRoots.ts"
+      - "web/src/app/useManagedRoots.ts"
+      - "web/src/app/useRootReads.ts"
+      - "web/src/app/useRealtimeEventsContext.ts"
+      - "web/tests/node-health.test.mjs"
+      - "web/tests/node-unreachable-auto-retry.test.mjs"
+      - "web/tests/node-unreachable-baseline.test.mjs"
+      - "web/tests/startup-connect.test.ts"
+      - "web/tests/startup-read-order.test.ts"
+    tests:
+      - "web/tests/node-health.test.mjs"
+      - "web/tests/node-unreachable-auto-retry.test.mjs"
+      - "web/tests/node-unreachable-baseline.test.mjs"
+      - "web/tests/startup-connect.test.ts"
+      - "web/tests/startup-read-order.test.ts"
+    anchors:
+      - "web/src/app/realtimeWsHandlers.ts:scheduleMultiProjectSessionReload(connectedNode)"
+      - "web/src/app/useRootReads.ts:dirs = reconcileConnectedRoots"
+      - "web/src/app/startupRoots.ts:export function reconcileConnectedRoots"
+
+  - id: G-WUQ
+    title: "按会话选择交接最新消息窗口"
+    kind: feature
+    symptom: "首开重复下载窗口，快速切回又可能看到旧内容。"
+    why: "预取、恢复与展示共用同次选择的结果，强制刷新和切换均隔离。仅同节点同回合且已落盘的尾部可跳过重放补读。"
+    files:
+      - "web/src/app/useAppInit.ts"
+      - "web/src/app/useSessionLifecycle.ts"
+      - "web/src/app/useSessionSelection.ts"
+      - "web/src/components/session/useSessionTailRefresh.ts"
+      - "web/src/components/session/useSessionWindowing.ts"
+      - "web/src/services/session/sessionWindowFetch.ts"
+      - "web/src/shared/sessionTypes.ts"
+      - "web/tests/session-window-cache-behavior.test.ts"
+      - "web/tests/startup-roots.test.ts"
+    tests:
+      - "web/tests/session-window-cache-behavior.test.ts"
+      - "web/tests/startup-roots.test.ts"
+    anchors:
+      - "web/src/services/session/sessionWindowFetch.ts:export function beginWindowSelection"
+      - "web/src/app/useSessionSelection.ts:beginWindowSelection(targetRoot, key, nextNode)"
+      - "web/src/components/session/useSessionTailRefresh.ts:coveredTailReset(event.payload"
+
+  - id: G-WUR
+    title: "发送后立即显示本轮 Agent 图标"
+    kind: feature
+    symptom: "从 Claude 切到 Codex 后，侧栏、置顶和任务卡仍显示上一轮徽标。"
+    why: "上下文游标只在回复后推进。列表从会话元数据读取最新消息的执行者，防止延迟列表和旧图标地址覆盖发送时的选择。"
+    files:
+      - "web/src/app/realtimeWsUserMessage.ts"
+      - "server/internal/session/manager_exchange_write.go"
+      - "server/internal/session/manager_meta.go"
+      - "server/internal/session/manager_sql_statements.go"
+      - "server/internal/session/manager_sqlite.go"
+      - "server/internal/session/types.go"
+      - "server/internal/session/types_infer.go"
+      - "server/internal/session/list_agent_test.go"
+      - "web/src/components/agent/useCachedAgentIcon.ts"
+      - "web/src/services/session/sessionListMerge.ts"
+      - "web/tests/session-agent-list.test.ts"
+    tests:
+      - "server/internal/session/list_agent_test.go"
+      - "web/tests/session-agent-list.test.ts"
+    anchors:
+      - "server/internal/session/manager_exchange_write.go:session.lastExchangeAgent = resolvedAgent"
+      - "server/internal/session/types_infer.go:return s.lastExchangeAgent"
+      - "web/src/components/agent/useCachedAgentIcon.ts:return iconCache.get(url) ??"
+
+  - id: G-WUS
+    title: "回合结束后续跑，按原回复同步工具卡和活动时间"
+    kind: fix
+    symptom: "会话显示几十分钟前完成，新的工具卡排在回复页脚外，重新打开才看见续跑正文。"
+    why: "同一 seq 的块流仍可追加或修订。成功写入后推进列表时间并通知订阅者，窗口按节点、项目、会话合并补读，不重开已结束的回合。"
+    files:
+      - web/src/shared/sessionTypes.ts
+      - server/internal/session/manager_meta.go
+      - server/internal/api/usecase/session.go
+      - server/internal/api/usecase/session_send.go
+      - server/internal/api/usecase/session_turn_tail.go
+      - server/internal/api/ws_session_message.go
+      - server/internal/api/appcontext_workflow.go
+      - server/internal/api/stream_hub_tail.go
+      - server/internal/api/usecase/session_turn_tail_test.go
+      - server/internal/api/stream_hub_tail_test.go
+      - web/src/app/realtimeWsHandlers.ts
+      - web/src/app/realtimeWsSessionStream.ts
+      - web/src/components/session/useSessionTailRefresh.ts
+      - web/src/components/session/useSessionWindowing.ts
+      - web/tests/session-continuation.test.ts
+      - web/tests/continuation-window.test.ts
+    tests:
+      - server/internal/api/usecase/session_turn_tail_test.go
+      - server/internal/api/stream_hub_tail_test.go
+      - web/tests/session-continuation.test.ts
+      - web/tests/continuation-window.test.ts
+    anchors:
+      - 'server/internal/api/usecase/session_turn_tail.go:w.manager.AdvanceTailActivity('
+      - 'server/internal/api/stream_hub_tail.go:Type: "session.tail.updated"'
+      - 'web/src/components/session/useSessionTailRefresh.ts:matchesContinuation(event.payload, rootId'
+      - 'web/src/app/realtimeWsSessionStream.ts:if (event?.type === "tail_committed") return;'
+
+  - id: G-WUT
+    title: "项目对话稳定滚动、投递反馈与工具进度"
+    kind: fix
+    symptom: "项目对话上翻长表格时发生跳动，发送后看不到执行进度、工具和窗口用量。"
+    why: "分页项目历史使用自然排版，按消息顺序插入同一账户和项目绑定的工具摘要。仅显示核验答复和调用名称、状态。只用最近请求的实测窗口，累计输入单独标注。"
+    files:
+      - server/internal/agent/codex/router_rpc.go
+      - server/internal/api/appcontext.go
+      - server/internal/api/http_project_workspace.go
+      - server/internal/api/project_context_runtime.go
+      - web/src/components/action/ComposerTopChips.tsx
+      - web/src/components/agent/ContextSavingIndicator.tsx
+      - web/src/components/agent/useContextSaving.ts
+      - web/src/components/session/SessionViewer.tsx
+      - web/src/components/session/useSessionTimelineVirtualizer.ts
+      - web/src/components/task/ProjectWorkspace.tsx
+      - web/src/components/task/projectWorkspace.css
+      - web/src/components/task/useProjectWorkspace.ts
+      - web/src/hooks/useSessionStream.ts
+      - web/src/i18n/locales/en-US-projects.ts
+      - web/src/i18n/locales/zh-CN-projects.ts
+      - web/src/services/task/projectWorkspace.ts
+      - web/tests/project-workspace-layout.test.mjs
+      - server/internal/agent/codex/router_window_test.go
+      - server/internal/api/project_tool_progress.go
+      - server/internal/api/project_tool_progress_test.go
+      - web/src/components/task/projectChatRows.ts
+      - web/tests/project-chat-progress.test.ts
+    tests:
+      - web/tests/project-workspace-layout.test.mjs
+      - server/internal/agent/codex/router_window_test.go
+      - server/internal/api/project_tool_progress_test.go
+      - web/tests/project-chat-progress.test.ts
+    anchors:
+      - 'server/internal/agent/codex/router_rpc.go:ContextWindow: r.window'
+      - 'server/internal/api/project_tool_progress.go:func (p *projectToolProgress) snapshot('
+      - 'web/src/components/session/useSessionTimelineVirtualizer.ts:const virtualized = !externalHistory'
+      - 'web/src/hooks/useSessionStream.ts:const split = orderedHistory'
+      - 'web/src/components/task/ProjectWorkspace.tsx:projectRows(msg, msg.tools)'

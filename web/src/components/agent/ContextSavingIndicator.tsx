@@ -32,6 +32,11 @@ export function ContextSavingIndicator(props: ContextSavingIndicatorProps) {
   const { t } = useI18n();
   const { saving, open, loading, error, savedBytes, hygiene, visible, compacting: compactBusy, setOpen, handleOpen, compact } = useContextSaving(props);
 
+  if (!visible && props.project && saving && !error) {
+    return <span style={{ whiteSpace: "nowrap", fontSize: COMPOSER_CHIP_FONT_SIZE, color: "var(--text-secondary)" }}>
+      {t("pr.noSaving")}
+    </span>;
+  }
   if (!visible) return null;
 
   // An empty Go ledger still serializes a zero-valued latest object.
