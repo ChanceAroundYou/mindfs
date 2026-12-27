@@ -16746,7 +16746,7 @@ groups:
       - server/internal/api/ws_replay_test.go
     anchors:
       - web/src/hooks/sessionTimelineCache.ts:function depsChanged(
-      - web/src/app/realtimeWsSessionStream.ts:const pendingAgentChunks = new Map<string, PendingChunk>();
+      - web/src/app/realtimeWsSessionStream.ts:const prev = pendingChunks[pendingChunks.length - 1];
       - web/src/app/useSessionStreamRuntimeMeta.ts:for (let i = exchanges.length - 1; i >= 0; i -= 1) {
       - server/internal/api/stream_hub_replay.go:func (h *StreamHub) AppendReplyEvent(sessionKey string, event StreamEvent) StreamEvent {
       - server/internal/api/stream_hub_replay.go:func mergeContiguousChunkLocked(state *SessionPendingState, event StreamEvent) bool {
