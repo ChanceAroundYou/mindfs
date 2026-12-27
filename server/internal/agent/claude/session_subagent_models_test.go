@@ -14,7 +14,7 @@ func TestSubagentSelector(t *testing.T) {
 	parent := "call-a"
 	msg := claudeagent.AssistantMessage{}
 	msg.Message.Content = []claudeagent.ContentBlock{{Type: "tool_use", ID: "call-a", Name: "Agent", Input: json.RawMessage(`{"model":"haiku"}`)}}
-	s.handleAssistantMessage(msg, false)
+	s.handleAssistantMessage(msg)
 	if got := s.SubagentSelector(parent, ""); got != "haiku" {
 		t.Fatalf("selector = %q", got)
 	}

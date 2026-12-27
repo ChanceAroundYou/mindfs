@@ -49,7 +49,7 @@ func TestClaudeAssistantMessagePreservesSubagentAttribution(t *testing.T) {
 		t.Fatalf("unmarshal assistant message: %v", err)
 	}
 
-	s.handleAssistantMessage(msg, false)
+	s.handleAssistantMessage(msg)
 
 	if len(events) != 1 || events[0].Type != types.EventTypeMessageChunk {
 		t.Fatalf("events = %#v, want one message chunk", events)

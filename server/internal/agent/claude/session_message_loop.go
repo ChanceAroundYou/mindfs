@@ -62,6 +62,11 @@ func (s *session) consumeMessages() {
 // 竞态回归测试能驱动真实分发路径（ResultMessage 与 interrupt ACK 的到达顺序），而不是
 // 绕过 switch 直接调 handleResultMessage。
 func (s *session) dispatchMessage(msg claudeagent.Message) {
+	if s.streamReset.Swap(false) {
+		s.flushAllDeltas()
+		s.streamLanes = nil
+		s.seenFinals = nil
+	}
 	raw, _ := json.Marshal(msg)
 	s.updateSessionID(msg)
 	// 助手真实进展顺延「未知-result 兜底收口」窗口。后台任务族与 result 本身不算这一代
@@ -88,7 +93,7 @@ func (s *session) dispatchMessage(msg claudeagent.Message) {
 		// Finalized assistant message. Flush pending deltas first so finalized
 		// blocks do not interleave with previously buffered streaming output.
 		s.flushAllDeltas()
-		s.handleAssistantMessage(m, s.sawDelta)
+		s.handleAssistantMessage(m)
 	case claudeagent.UserMessage:
 		// Claude SDK surfaces tool execution results as a synthetic "user"
 		// message. ToolUseResult maps to the earliest pending tool_use.
@@ -192,6 +197,9 @@ func (s *session) handleResultMessage(msg claudeagent.ResultMessage, raw []byte)
 		if armed {
 			log.Printf("[agent/claude] turn.cancel_converged session=%s origin=%q subtype=%q",
 				s.sessionKey, origin, msg.Subtype)
+			s.flushAllDeltas()
+			s.streamLanes = nil
+			s.seenFinals = nil
 			s.completeTurn(errors.New("turn canceled"))
 			return
 		}
@@ -251,5 +259,7 @@ func (s *session) handleResultMessage(msg claudeagent.ResultMessage, raw []byte)
 	// 唤醒发送方前清理本轮状态，下一次 SendMessage 可能立即开始。
 	s.sawDelta = false
 	s.sawMessageText = false
+	s.streamLanes = nil
+	s.seenFinals = nil
 	s.completeTurn(turnErr)
 }
