@@ -33,11 +33,12 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 		return
 	}
 	tool := RouterToolSpec{Name: "router_capabilities", Object: RouterToolTask, Action: "capabilities", Class: RouterToolRead, Mutability: RouterToolReadOnly,
-		Description: "查本回合实际绑定、不可用原因、接管状态和请求配置。指定 name 查单个工具及输入结构。可调用不表示动作已获批准。",
-		InputSchema: objectSchema(map[string]any{"name": map[string]any{"type": "string"}}, nil)}
+		Description: "查本回合实际绑定、不可用原因、接管状态和请求配置。指定 task 查回合目标的能力，省略时汇总可用目标；指定 name 查单个工具及输入结构。可调用不表示动作已获批准。",
+		InputSchema: objectSchema(map[string]any{"name": map[string]any{"type": "string"}, "task": map[string]any{"type": "string"}}, nil)}
 	tool.Handler = func(ctx context.Context, raw json.RawMessage) (string, error) {
 		var args struct {
 			Name string `json:"name"`
+			Task string `json:"task"`
 		}
 		if err := decodeRouterReadArgs(raw, &args); err != nil {
 			return "", err
@@ -53,9 +54,43 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 		if _, err := in.observationCheck(); err != nil {
 			return "", err
 		}
+		// Only expose targets captured for this turn, even if another project has
+		// a registration in the same root. Recheck each captured grant now.
+		targets := turn.dialogTargets
+		if len(targets) == 0 && turn.dialogPilot != nil {
+			targets = map[string]*ProjectDialogActionPilot{turn.dialogPilot.TaskID: turn.dialogPilot}
+		}
+		if args.Task != "" && targets[args.Task] == nil {
+			return "", errors.New("TASK_NOT_IN_TURN")
+		}
+		type targetStatus struct {
+			TaskID     string `json:"task_id"`
+			Eligible   bool   `json:"eligible"`
+			Available  bool   `json:"available"`
+			Generation int64  `json:"generation"`
+		}
+		ids := make([]string, 0, len(targets))
+		for id := range targets {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		statuses := make([]targetStatus, 0, len(ids))
 		var status ProjectDialogActionPilotStatus
-		if turn.dialogPilot != nil {
-			status = svc.taskPilotStatus(ctx, projectDialogMainBinding(turn), turn.dialogPilot.TaskID)
+		var anyEligible, anyAvailable bool
+		for _, id := range ids {
+			s := svc.taskPilotStatus(ctx, projectDialogMainBinding(turn), id)
+			// A replacement grant is not part of this turn's authority.
+			eligible := s.Eligible && svc.taskPilot(turn.RootID, id) == targets[id]
+			available := eligible && turn.hasApprovalFor(targets[id])
+			statuses = append(statuses, targetStatus{id, eligible, available, s.CutoverGeneration})
+			if args.Task == "" || args.Task == id {
+				anyEligible = anyEligible || eligible
+				anyAvailable = anyAvailable || available
+			}
+			if id == args.Task || (args.Task == "" && turn.dialogPilot != nil && id == turn.dialogPilot.TaskID) {
+				status = s
+				status.TaskID, status.Eligible = id, eligible
+			}
 		}
 		rows := map[string]projectCapability{}
 		for _, t := range RouterToolSurface() {
@@ -90,17 +125,17 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 		}
 		reason = ""
 		switch {
-		case !status.Piloted:
+		case len(targets) == 0:
 			reason = "pilot_required"
-		case !status.Eligible:
+		case !anyEligible:
 			reason = "pilot_ineligible"
 		case turn.dialogPilot == nil:
 			reason = "not_bound_this_turn"
-		case !turn.HasPilotApprovalChannel():
+		case !anyAvailable:
 			reason = "approval_channel_missing"
 		}
 		workerReason := reason
-		if status.Eligible {
+		if anyEligible {
 			workerReason = ""
 			if svc.routerTranscriptReader() == nil {
 				workerReason = "transcript_port_missing"
@@ -124,7 +159,7 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 		return marshalRouterToolJSON(map[string]any{"context": turn.ContextKey, "project_id": turn.ProjectID, "root_id": turn.RootID, "turn_id": turn.TurnID, "revision": turn.Ref.Revision,
 			"turn_request": RouterSelection{Agent: cfg.Agent, Model: cfg.Model, Effort: cfg.Effort},
 			"next_config":  RouterSelection{Agent: next.Agent, Model: next.Model, Effort: next.Effort},
-			"pilot_task":   status.TaskID, "pilot_eligible": status.Eligible, "generation": status.CutoverGeneration, "tools": result,
+			"pilot_task":   status.TaskID, "pilot_eligible": status.Eligible, "generation": status.CutoverGeneration, "targets": statuses, "tools": result,
 			"scope": "turn binding only; approval and current state are checked at invocation", "as_of": time.Now().UTC()})
 	}
 	specs[tool.Name] = tool

@@ -2,8 +2,8 @@ package kanban
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	"strings"
 	"testing"
 	"time"
 )
@@ -73,14 +73,58 @@ func TestProjectMultiDialogTargets(t *testing.T) {
 			t.Fatal("missing approval channel")
 		}
 		first := turn.dialogPilot
+		var capabilities RouterToolSpec
 		for _, candidate := range req.Tools {
-			if candidate.Name != "router_capabilities" || candidate.Handler == nil {
-				continue
+			if candidate.Name == "router_capabilities" && candidate.Handler != nil {
+				capabilities = candidate
+				break
 			}
-			got, err := candidate.Handler(ctx, []byte(`{}`))
-			if err != nil || !strings.Contains(got, `"pilot_task":"`+first.TaskID+`"`) {
-				t.Fatalf("capabilities referred to a different task: %s %v", got, err)
+		}
+		if capabilities.Handler == nil {
+			t.Fatal("router_capabilities was not bound")
+		}
+		target = f.tasks["task-b"]
+		if first.TaskID == target {
+			target = f.tasks["task-a"]
+		}
+		firstAvailable := true
+		call := func(task string, want bool) {
+			t.Helper()
+			raw, _ := json.Marshal(map[string]string{"name": projectActionToolName, "task": task})
+			got, err := capabilities.Handler(ctx, raw)
+			if err != nil {
+				t.Fatal(err)
 			}
+			var result struct {
+				PilotTask string `json:"pilot_task"`
+				Targets   []struct {
+					TaskID    string `json:"task_id"`
+					Available bool   `json:"available"`
+				} `json:"targets"`
+				Tools []projectCapability `json:"tools"`
+			}
+			if err := json.Unmarshal([]byte(got), &result); err != nil {
+				t.Fatal(err)
+			}
+			if len(result.Targets) != 2 || len(result.Tools) != 1 || result.Tools[0].Name != projectActionToolName || result.Tools[0].Available != want {
+				t.Fatalf("task %q capability: %s", task, got)
+			}
+			available := map[string]bool{}
+			for _, item := range result.Targets {
+				available[item.TaskID] = item.Available
+			}
+			if available[first.TaskID] != firstAvailable || !available[target] {
+				t.Fatalf("wrong available targets: %s", got)
+			}
+			if task != "" && result.PilotTask != task {
+				t.Fatalf("wrong current target: %s", got)
+			}
+		}
+		call(first.TaskID, true)
+		call(target, true)
+		call("", true)
+		if _, err := capabilities.Handler(ctx, []byte(`{"task":"other-project-task"}`)); err == nil {
+			t.Fatal("unknown task must not be exposed")
 		}
 		if _, err := f.svc.ProjectPilotRevoke(ctx, f.rootID, first.TaskID, 2); err != nil {
 			return RouterAgentResult{}, err
@@ -88,10 +132,24 @@ func TestProjectMultiDialogTargets(t *testing.T) {
 		if turn.hasApprovalFor(first) || !turn.HasPilotApprovalChannel() {
 			t.Fatal("revoking the first target must not affect other approvals")
 		}
-		target = f.tasks["task-b"]
-		if first.TaskID == target {
-			target = f.tasks["task-a"]
+		firstAvailable = false
+		call(first.TaskID, false)
+		call(target, true)
+		call("", true)
+		label := "task-a"
+		if f.tasks[label] != first.TaskID {
+			label = "task-b"
 		}
+		co := f.store.ProjectCutover()
+		if _, err := co.Freeze(ctx, ProjectCutoverRequest{RootID: f.rootID, TaskID: first.TaskID, Binding: f.binds[label], ExpectedGeneration: 2}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := co.RollbackToLegacy(ctx, ProjectCutoverRequest{RootID: f.rootID, TaskID: first.TaskID, Binding: f.binds[label], ExpectedGeneration: 3}); err != nil {
+			t.Fatal(err)
+		}
+		call(first.TaskID, false)
+		call(target, true)
+		call("", true)
 		reply, err := lcInvokeActionTool(ctx, tool, lcNotifyActionArgs(0, target, "second"))
 		if err != nil {
 			return RouterAgentResult{}, err
@@ -101,6 +159,14 @@ func TestProjectMultiDialogTargets(t *testing.T) {
 		}
 		return RouterAgentResult{SessionKey: req.SessionKey, FinalText: "done"}, nil
 	})
+	root, err := f.svc.Roots.GetRoot(f.rootID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.svc.SetProjectDialogReadGrant(&ProjectDialogReadGrant{ActorID: "operator", ProjectID: f.ref.ProjectID, RootInstance: f.ref.RootInstance, RootPath: root.RootPath, Capability: lcVerifiedReadCap()})
+	f.svc.ProjectTaskIntake = func(context.Context, ProjectContext, string, string, func() error) (string, error) {
+		panic("unexpected intake")
+	}
 	user := func() string { return "operator" }
 	life := NewPendingAskApprovalLifecycle(f.svc, user)
 	f.svc.SetApprovalCreator(life)
