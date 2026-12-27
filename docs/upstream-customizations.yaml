@@ -25366,6 +25366,7 @@ groups:
       - web/src/components/agent/AgentSelector.tsx
       - server/internal/api/project_router_selection.go
       - server/internal/kanban/project_router_selection.go
+      - docs/analysis/project-router-296-verification.md
       - server/internal/kanban/project_router_selection_test.go
       # 项目对话和普通会话共用时间线与输入栏。
       - web/src/components/action/ActionBar.tsx
