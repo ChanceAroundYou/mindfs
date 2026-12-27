@@ -65,12 +65,16 @@ func (s *Server) foldRequestLedgerForMetadata(token, adapter string, body []byte
 func (s *Server) foldBoundRequest(token, adapter string, body []byte, owner *sessionState, rt *harnessRuntime, cfg LiveCompactConfig) (forward []byte, resultOut foldResult, ledger *foldLedgerPending, verdict liveCompactGate, ctx metadataRequestContext) {
 	harness := harnessForAdapter(adapter)
 	metadataCtx := metadataContextFor(s, token)
+	var economics foldEconomics
 	// Capture the exact forwarded size and session while foldMu still orders
 	// requests. A late response must never bind to a replacement session.
 	defer func() {
 		verdict.forwardTokens = estimateByteTokens(forward)
 		verdict.wireSavedBytes = len(body) - len(forward)
 		ctx.sample = s.bindCacheSampleRequestForOwner(token, owner, verdict.forwardTokens, resultOut.newBlocks > 0, requestCacheTTL(forward, adapter))
+		if ctx.sample != nil && !ctx.sample.auxiliary {
+			ctx.sample.economics = economics
+		}
 		if ctx.sample != nil && !ctx.sample.auxiliary && s.metadata != nil {
 			ctx.sequence = s.metadata.issueSequence()
 		}
@@ -151,6 +155,7 @@ func (s *Server) foldBoundRequest(token, adapter string, body []byte, owner *ses
 		s.noteForwardEstimateFor(token, owner, est)
 		return body, foldResult{}, nil, gate, metadataCtx
 	}
+	economics = economicsFor(out)
 	result := foldResultFromOutcome(out)
 	s.recordFirstForwardToolSignals(token, result.firstForward)
 	if out.NewBlocks > 0 {

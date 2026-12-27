@@ -62,8 +62,9 @@ type scanItem struct {
 }
 
 type scanRequest struct {
-	model string
-	items []scanItem
+	historyEnd int
+	model      string
+	items      []scanItem
 	// stateful is set when the request asks the upstream to keep the
 	// conversation (`store: true`) or continues one it already keeps
 	// (`previous_response_id`). The history is then not in the body.
@@ -103,6 +104,7 @@ func scanWireRequest(body []byte) (*scanRequest, error) {
 	if !hasInput || inputStart >= inputEnd || body[inputStart] != '[' {
 		return nil, fold.ErrScanMalformed
 	}
+	req.historyEnd = inputEnd - 1
 	err = fold.ScanEachElement(body, inputStart, func(vs, ve int) error {
 		if body[vs] != '{' {
 			req.items = append(req.items, scanItem{
@@ -312,7 +314,7 @@ func scanTextBlock(b []byte, open int) (typ string, text fold.Span, ok bool) {
 // conversation turns the scanned items into rounds in wire order.
 func conversation(body []byte, req *scanRequest) *fold.Conversation {
 	conv := &fold.Conversation{
-		Model:     req.model,
+		Model: req.model, HistoryEnd: req.historyEnd,
 		Estimated: fold.EstimateByteTokens(body),
 	}
 	if req.stateful {

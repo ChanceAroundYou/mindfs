@@ -41,7 +41,8 @@ type scanMessage struct {
 }
 
 type scanRequest struct {
-	messages []scanMessage
+	historyEnd int
+	messages   []scanMessage
 	// model is the top-level "model" member, verbatim. Empty when absent or not
 	// a string. It exists for the preserved-thinking prefix guard, which must
 	// refuse to rewrite requests aimed at those models.
@@ -81,7 +82,7 @@ func scanWireRequest(body []byte) (*scanRequest, error) {
 	if !found || messagesStart >= messagesEnd || body[messagesStart] != '[' {
 		return nil, fold.ErrScanMalformed
 	}
-	req := &scanRequest{model: model}
+	req := &scanRequest{model: model, historyEnd: messagesEnd - 1}
 	err = fold.ScanEachElement(body, messagesStart, func(vs, ve int) error {
 		if body[vs] != '{' {
 			// Non-object message: keep the slot so indexes stay aligned with the

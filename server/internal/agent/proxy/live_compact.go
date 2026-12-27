@@ -16,6 +16,7 @@ func (s *Server) LiveCompactMode() string {
 }
 
 type liveCompactState struct {
+	feedback         foldFeedback
 	requests         int
 	foldedBlocks     int
 	foldedTokens     int

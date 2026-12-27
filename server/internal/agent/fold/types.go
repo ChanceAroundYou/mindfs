@@ -68,8 +68,10 @@ type Round struct{ Results []Result }
 
 // Conversation is a scanned request body.
 type Conversation struct {
-	Model  string
-	Rounds []Round
+	// HistoryEnd points at the closing bracket of an append-only history array.
+	HistoryEnd int
+	Model      string
+	Rounds     []Round
 	// Blocks is the optional per-message content-block distribution. Empty
 	// means the adapter did not provide one; the engine then keeps the legacy
 	// byte-position estimate. Non-text blocks make the distribution unreliable

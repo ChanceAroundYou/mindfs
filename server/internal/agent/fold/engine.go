@@ -234,6 +234,9 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 		}
 	}
 	profile := e.rebuildProfile(req.Body, conv, candidates, used)
+	if out.ArchiveFailures == 0 && !restoring {
+		out.Prefix = profile.bindPrefixes(req.Body, conv.HistoryEnd, replacements, ff.replacements, req.Session)
+	}
 	window := resolved.Tokens
 	policyIn := PolicyInput{
 		Estimate:            estimate,
@@ -407,6 +410,9 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 	}
 	// Only a verified rewrite may commit: otherwise a restart would treat
 	// blocks as folded that the upstream never saw folded.
+	if out.NewBlocks > 0 {
+		out.Prefix = PrefixStamp{}
+	}
 	req.Session.Commits.CommitAll(newKeys, newPaths, newSizes)
 	if len(newKeys) > 0 {
 		batch.NoteNewCommit(newKeys)

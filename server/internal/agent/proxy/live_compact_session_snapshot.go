@@ -107,7 +107,7 @@ func (s *Server) foldSessionFor(token string, owner *sessionState) *fold.Session
 	if owner.live.lastCacheContext > 0 && !snapshotCacheUnknown {
 		snapshotContext = owner.live.lastCacheContext
 	}
-	return &fold.Session{
+	snapshot := &fold.Session{
 		Commits:           commits,
 		FirstForward:      firstForward,
 		PendingColdFold:   owner.live.pendingColdFold,
@@ -124,6 +124,8 @@ func (s *Server) foldSessionFor(token string, owner *sessionState) *fold.Session
 		Batch:             owner.live.batch,
 		PrefixWarned:      owner.live.prefixWarned,
 	}
+	owner.live.attachFeedback(snapshot)
+	return snapshot
 }
 
 // applyFoldSession writes back the state the engine owns decisions for.

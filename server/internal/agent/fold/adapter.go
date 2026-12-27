@@ -42,7 +42,9 @@ type Adapter interface {
 // whatever mutex protects it, calls Fold without holding it, and writes back
 // the fields the engine changed.
 type Session struct {
-	Commits *Commits
+	Prefixes      PrefixHistory
+	DeferOrdinary bool
+	Commits       *Commits
 	// PendingColdFold is the CLI-compacted signal. It is spent only when the
 	// request actually had candidates, because the request right after a
 	// compaction often has nothing foldable.

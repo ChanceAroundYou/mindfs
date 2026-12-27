@@ -78,6 +78,7 @@ func classifyCacheSample(in cacheSampleInput) cacheSampleStatus {
 // sent. Responses are accepted only while this remains the newest main request
 // for the same session record, generation, and compaction epoch.
 type cacheSampleRequest struct {
+	economics       foldEconomics
 	token           string
 	owner           *sessionState
 	generation      uint64
@@ -171,6 +172,11 @@ func (s *Server) commitCacheSample(req *cacheSampleRequest, totals usageTotals) 
 		return errors.New("proxy: duplicate cache sample response")
 	}
 	owner.live.cacheSampleAppliedSeq = req.seq
+	if totals.Seen && totals.cacheFields()&(cacheFieldsRead|cacheFieldsContext) == (cacheFieldsRead|cacheFieldsContext) {
+		owner.live.feedback.observe(req, totals.ContextTokens(), totals.CacheReadInputTokens)
+	} else {
+		owner.live.feedback = foldFeedback{}
+	}
 	s.applyCacheSampleLocked(owner, req, totals)
 	return nil
 }
@@ -259,6 +265,7 @@ func (s *Server) applyCacheSampleLocked(owner *sessionState, req *cacheSampleReq
 }
 
 func (s *Server) markCacheUnobservedLocked(owner *sessionState, reason string) {
+	owner.live.feedback = foldFeedback{}
 	owner.live.cacheUnknown = true
 	owner.live.noReadStreak = 0
 	owner.live.lastCacheState = cacheStateUnobserved

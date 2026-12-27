@@ -2,6 +2,8 @@ package fold
 
 // Outcome is what one Fold call did.
 type Outcome struct {
+	// Prefix is valid for a verified forward without a new historical rewrite.
+	Prefix PrefixStamp
 	// Body is the rewritten request, or the original body when nothing was
 	// folded or anything failed.
 	Body   []byte

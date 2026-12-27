@@ -23,6 +23,8 @@ type rebuildSticky struct {
 }
 
 type rebuildProfile struct {
+	matched           []prefixObservation
+	opaque            bool
 	body              []byte
 	blocks            []Block
 	sticky            []rebuildSticky
@@ -65,6 +67,9 @@ func estimateRebuildTokensWithProfile(bodyLen, earliest, net int, session *Sessi
 	}
 	if earliest > bodyLen {
 		earliest = bodyLen
+	}
+	if cost, prefix, ok := profile.measuredRebuild(earliest, session); ok {
+		return cost, prefix, RebuildSourceMeasuredPrefix, true
 	}
 	if shape := profile.shadowShape; shape != nil {
 		switch {

@@ -171,6 +171,11 @@ func selectCandidates(cfg Config, session *Session, policyReason string, bodyLen
 }
 
 func selectItems(cfg Config, session *Session, policyReason string, bodyLen int, items []selectionItem, budget Budget, profile *rebuildProfile) selectionResult {
+	if policyReason == PolicyNetSavings && session != nil && session.DeferOrdinary && !cfg.phase1Selection {
+		res := newSelectionResult(SelectionStrategyNetBenefit, RebuildSourceNone)
+		res.Rejected, res.DelayReason = true, DelayRecentLoss
+		return res
+	}
 	fallbackSource := fallbackSelectionSource(cfg, session, policyReason)
 	if budget.rebuildWeight != 0 && (!cacheDataReliable(session) || session.CacheState != CacheHot || session.LastCacheRead <= 0) {
 		res := newSelectionResult(SelectionStrategyNetBenefit, RebuildSourceNoCacheData)
@@ -314,6 +319,7 @@ func selectNetBenefit(items []selectionItem, bodyLen int, session *Session, budg
 	haveBest := false
 	bestScore, bestNet, bestBytes, bestTokens := 0, 0, 0, 0
 	bestK, bestEnd := 0, 0
+	bestSource := ""
 	bestEarliest, bestRebuild := -1, -1
 	missingSource := ""
 	nonTextEnd := -1
@@ -384,6 +390,7 @@ func selectNetBenefit(items []selectionItem, bodyLen int, session *Session, budg
 			bestScore, bestNet, bestBytes = score, sumNet, sumBytes
 			bestTokens = prefixTokens[end] - prefixTokens[k]
 			bestK, bestEnd = k, end
+			bestSource = source
 			bestEarliest, bestRebuild = earliest, rebuild
 		}
 	}
@@ -406,6 +413,7 @@ func selectNetBenefit(items []selectionItem, bodyLen int, session *Session, budg
 	res.Tokens = bestTokens
 	res.Earliest = bestEarliest
 	res.RebuildTokens = bestRebuild
+	res.RebuildSource = bestSource
 	if res.RebuildSource == "" || res.RebuildSource == RebuildSourceNone {
 		res.RebuildSource = knownSource
 	}

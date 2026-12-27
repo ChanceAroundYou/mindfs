@@ -26,7 +26,7 @@ type callRef struct {
 // scan.
 func conversation(body []byte, req *scanRequest) *fold.Conversation {
 	conv := &fold.Conversation{
-		Model:     req.model,
+		Model: req.model, HistoryEnd: req.historyEnd,
 		Estimated: fold.EstimateByteTokens(body),
 	}
 	rounds := make([]*pendingRound, 0, 8)
