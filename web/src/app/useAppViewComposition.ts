@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo } from "react";
 import { fetchTaskDetails } from "../services/tasks";
+import { mergeTaskIndex } from "../services/task/indexProjection";
 import { ackTaskCard } from "../components/task/taskCardAck";
 import { useAppKanbanTaskPanel } from "./useAppKanbanTaskPanel";
 import { useAppRootContentRenderers } from "./useAppRootContentRenderers";
@@ -336,7 +337,7 @@ export function useAppViewComposition(params: UseAppViewCompositionParams) {
     // taskDetailsById[选中]，选中守卫也只认这里有条目。若先选中、详情还没落地，
     // 守卫会立刻把选中清掉，第一击只剩 ack、面板要第二击才开（视频复现）。
     // 详情随后拉到会以新版本覆盖这条（shouldApplyTaskDetail 按 updated_at 把关）。
-    applyTaskDetails(rootId, [{ task: item.task, events: [] }], false);
+    applyTaskDetails(rootId, [mergeTaskIndex(item.task, taskDetailsById[item.task.id])], false);
     setSelectedKanbanTaskId(item.task.id);
     const details = await fetchTaskDetails(rootId, { taskNumber }, item.nodeId).catch(() => [] as TaskDetail[]);
     const detail = details.find((entry) => entry.task?.id === item.task.id) || details[0];
@@ -345,7 +346,7 @@ export function useAppViewComposition(params: UseAppViewCompositionParams) {
     // 少了这个标，落库/落缓存会退回「按 rootId 反查」，同名项目必串。
     if (detail.task) (detail.task as any)._nodeId = String((detail.task as any)._nodeId || item.nodeId || "").trim() || undefined;
     applyTaskDetails(rootId, [detail]);
-  }, [applyTaskDetails]);
+  }, [applyTaskDetails, taskDetailsById]);
   const { kanbanTaskPanel
   } = useAppKanbanTaskPanel({
     workspaceOpen, mainView, currentRootId, currentRootIdRef, workspaceBoard, projectNodeId: currentRootNodeId || getNodeIdForRoot(currentRootId || ""),

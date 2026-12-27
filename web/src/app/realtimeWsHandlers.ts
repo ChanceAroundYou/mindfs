@@ -19,8 +19,10 @@ import { recoverOrphanedDrafts } from "./pendingDraftRecovery";
 import { applyTurnCompletion } from "./applyTurnCompletion";
 import { learnNodeIdentitiesOnce } from "./nodeIdentitySync";
 import { discardPendingSessionChunks } from "./realtimeWsSessionStream";
-
-/** useRealtimeEvents 提供的回放、流式消息与文件变更处理函数。 */
+function realtimeEventNode(payload: any): string | undefined {
+  const node = payload?._nodeId || payload?.nodeId;
+  return typeof node === "string" ? node.trim() || undefined : undefined;
+}
 export type RealtimeWsHandlersLocal = {
   reloadSessionForReplay: (rootID: string, sessionKey: string) => Promise<void>;
   getReplayTargetsForRoot: (rootID: string) => string[];
@@ -226,7 +228,7 @@ export function createRealtimeWsHandlers(
             handleImportedSessionConfirmed(agentSessionID, agentName);
           }
           if (multiProjectSessionsEnabled) {
-            scheduleMultiProjectSessionReload();
+            scheduleMultiProjectSessionReload(realtimeEventNode(payload));
           }
           return;
       },
@@ -240,7 +242,7 @@ export function createRealtimeWsHandlers(
           // （看板任务 / 定时任务 / 子会话 / fork），一次动作可能连发好几条，
           // 每次都裸调会逐节点扇出一次 /api/sessions?multi_root=1。
           if (rootID && multiProjectSessionsEnabled) {
-            scheduleMultiProjectSessionReload();
+            scheduleMultiProjectSessionReload(realtimeEventNode(payload));
           }
           return;
       },
@@ -427,7 +429,7 @@ export function createRealtimeWsHandlers(
             // 必须 replace 全量重拉才能带上最新 meta。频率低 + 300ms debounce，成本可接受。
             void scheduleSessionListReload(rootID, { replace: true });
             if (multiProjectSessionsEnabled) {
-              scheduleMultiProjectSessionReload();
+              scheduleMultiProjectSessionReload(realtimeEventNode(payload));
             }
           } else if (currentRootIdRef.current) {
             void scheduleSessionListReload(currentRootIdRef.current, {
@@ -435,7 +437,7 @@ export function createRealtimeWsHandlers(
             });
             if (multiProjectSessionsEnabled) {
               void refreshMultiProjectReplyingSessions();
-              scheduleMultiProjectSessionReload();
+              scheduleMultiProjectSessionReload(realtimeEventNode(payload));
             }
           }
           return;

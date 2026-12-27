@@ -87,6 +87,7 @@ function loadTaskHandlers() {
   }).outputText;
   const sandbox = { exports: {}, module: { exports: {} }, require: (id) => {
     if (id.includes("net/error")) return { reportError: () => {} };
+    if (id.includes("indexFlight")) return { invalidateTaskIndex: () => {} };
     return {};
   } };
   vm.runInNewContext(compiled, sandbox, { filename: sourcePath });

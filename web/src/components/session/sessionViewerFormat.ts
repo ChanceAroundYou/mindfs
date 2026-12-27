@@ -276,8 +276,7 @@ export function findLatestCompletedTurnIndex(
  *
  * 同理，只有最新完成轮**本身就是最后一项**时才把它的控件提到尾行；一旦后面又出现了
  * 用户消息/运行中的轮次，它已经是历史轮，控件应留在自己的收尾位置，不能搬到尾行下面。
- * 但等待提示（运行中/子代理/等待回答）优先于轮次控件：此时最新完成轮的控件也不在
- * 时间线里画，由 `skipActionsIndex` 明确跳过，避免等待行上方再出现一条操作控件。
+ * 等待提示只占用尾行。已完成回复仍保留各自的操作，未完成回复没有可 Fork 的序号。
  */
 export function selectSessionTail(
   items: readonly TimelineItem[],
@@ -292,13 +291,13 @@ export function selectSessionTail(
   // 尾行只能接管「就在最后一项收尾」的轮次；后面还有内容时保持历史轮原位。
   const actionsIndex =
     !waiting && latest >= 0 && latest === items.length - 1 ? latest : -1;
-  // 等待提示优先于任何轮次控件：子代理/运行中时，最新完成轮的时间线控件也要跳过，
-  // 否则它会在等待行正上方再出现一条复制/fork/时间（2026-11-29 真机重复行）。
-  const skipActionsIndex = waiting ? latest : actionsIndex;
+  // 只有尾行实际渲染这组按钮时，时间线才需要让位。
+  const followsActions = waiting && latest >= 0 && latest === items.length - 1;
   return {
     actionsIndex,
-    skipActionsIndex,
-    marginTop: last ? turnFooterMarginTop(last) : "0",
+    skipActionsIndex: actionsIndex,
+    // 上一行已是操作按钮，不能再用正文的负边距把等待提示叠上去。
+    marginTop: last && !followsActions ? turnFooterMarginTop(last) : "0",
   };
 }
 

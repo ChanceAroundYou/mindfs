@@ -22,7 +22,7 @@ export function useAppMultiProjectReload({
   MULTI_PROJECT_RELOAD_DEBOUNCE_MS: number;
   applyPendingToMultiProjectGroups: (groups: MultiProjectSessionGroup[], pending: Record<string, boolean>, awaiting?: Record<string, boolean>) => MultiProjectSessionGroup[];
   currentRootNodeIdRef: React.RefObject<string | null>;
-  loadMultiProjectSessionGroups: () => Promise<void>;
+  loadMultiProjectSessionGroups: (nodeId?: string, invalidate?: boolean) => Promise<void>;
   managedRootByKeyRef: UseAppSessionLayerParams["managedRootByKeyRef"];
   multiProjectPendingRef: React.RefObject<Record<string, boolean>>;
   multiProjectAwaitingRef: React.RefObject<Record<string, boolean>>;
@@ -35,6 +35,8 @@ export function useAppMultiProjectReload({
   setMultiProjectSessionGroups: React.Dispatch<React.SetStateAction<MultiProjectSessionGroup[]>>;
 }) {
   const multiProjectReloadTimerRef = useRef<number | null>(null);
+  const reloadNodesRef = useRef(new Set<string>());
+  const reloadAllRef = useRef(false);
 
   /**
    * 合并窗口内多次「多项目会话重拉」为最后一次。
@@ -50,13 +52,20 @@ export function useAppMultiProjectReload({
    * `/api/sessions?multi_root=1` 实测 100–400ms，300ms 足够合并一串事件，
    * 又短到用户感知不到延迟。
    */
-  const scheduleMultiProjectSessionReload = useCallback(() => {
+  const scheduleMultiProjectSessionReload = useCallback((nodeId?: string) => {
+    if (nodeId) reloadNodesRef.current.add(nodeId);
+    else reloadAllRef.current = true;
     if (multiProjectReloadTimerRef.current !== null) {
       window.clearTimeout(multiProjectReloadTimerRef.current);
     }
     multiProjectReloadTimerRef.current = window.setTimeout(() => {
       multiProjectReloadTimerRef.current = null;
-      void loadMultiProjectSessionGroups();
+      const all = reloadAllRef.current;
+      const nodes = [...reloadNodesRef.current];
+      reloadAllRef.current = false;
+      reloadNodesRef.current.clear();
+      if (all) void loadMultiProjectSessionGroups(undefined, true);
+      else for (const node of nodes) void loadMultiProjectSessionGroups(node, true);
     }, MULTI_PROJECT_RELOAD_DEBOUNCE_MS);
   }, [loadMultiProjectSessionGroups]);
 

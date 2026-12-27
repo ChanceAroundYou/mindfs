@@ -12743,7 +12743,7 @@ groups:
       保留手动压缩和已溢出后的有界恢复，等待空闲并以 harness 压缩事件判定成功。
       手动入口按真实 pending 禁用，错误展示在胶囊，压缩事件重置持久活跃时长。
       旧客户端的倒计时固定为 -1。Live Compact 的工具结果折叠不重置活跃时长。
-      只有会话实际报告窗口才显示容量、占用率和剩余空间，状态栏与弹窗共用精度和占比计算。
+      只有会话实际报告窗口才显示容量、占用率和剩余空间。占比按原值计算，状态栏取整，弹窗保留精度。
     files:
       - web/src/components/session/SessionViewerTokenViews.tsx
       - server/internal/api/usecase/session_hygiene.go
@@ -12794,7 +12794,7 @@ groups:
       - web/tests/token-amount.test.mjs
     anchors:
       - 'server/internal/api/usecase/session_hygiene_test.go:func TestHygieneWindowSourceAndReminderAreIndependent('
-      - 'web/src/components/session/SessionViewerTokenViews.tsx:formatWindowAmount(contextWindow?.modelContextWindow || 0)'
+      - 'web/src/components/session/SessionViewerTokenViews.tsx:const limit = contextWindow.modelContextWindow;'
       - 'web/src/components/agent/tokenAmount.ts:export function formatWindowAmount('
       - 'server/internal/api/usecase/session_hygiene.go:HygieneStateHint = "hint"'
       - 'server/internal/api/usecase/session_hygiene.go:func EvaluateHygiene(cfg HygieneConfig, snap HygieneSnapshot) HygieneView {'
@@ -12911,7 +12911,7 @@ groups:
       - 'web/src/shared/pendingCompletion.ts:export function completedPendingKeys('
       - 'web/src/app/useReplyingSessionPoll.ts:  const reloadListRef = useRef(scheduleMultiProjectSessionReload);'
       - 'web/src/app/useReplyingSessionPoll.ts:completedPendingKeys(previousPending, nextPending, okNodeIds), ...ledger.keys(),'
-      - 'web/src/app/useReplyingSessionPoll.ts:      reloadListRef.current?.();'
+      - 'web/src/app/useReplyingSessionPoll.ts:      reloadListRef.current?.(nid);'
       - 'web/src/app/useAppMultiProjectReload.ts:    scheduleMultiProjectSessionReload,'
   - id: G-PK
     title: Codex 跨 provider 续接的请求清洗（丢旧密文 + 归一 message id + 丢跨 provider item id）
@@ -17852,7 +17852,7 @@ groups:
          文件树的 related 页签。
       ⑤ 尾行视觉必须是**一行**：所有左右间距最小 4px、统一 10px
          字号、统一 nowrap；模型与 effort 连写为 `ok·max`，上下文为
-         `46%(93/200K)`（分子去掉 K，分母保留），缓存命中为 `♻ 96%`。徽标不得
+         `46%(93/200K)`（K 上限共用尾部单位，M 上限如 200K/1.1M 保留双方单位），缓存命中为 `♻ 96%`。徽标不得
          自带加粗/独立行高，否则与同一行的其它文字看起来不是同一字号。上游没有
          这套紧凑排版，合上游后会被默认 12px 等待提示和 `·used` 文案覆盖。
       ⑥ 紧凑不等于贴死：绿色上下文徽标左右各留 2px 内边距，与行骨架的 4px gap
@@ -17877,17 +17877,12 @@ groups:
          是绝对定位，负边距会把尾行拉进上一块下面并被盖住。turnFooterMarginTop 对
          气泡/卡片返回正向 10px；ActionRow 再加 `position:relative; z-index:1`，任何
          前置绝对定位层都不能盖住复制/fork/时间控件。
-      ⑪ 右侧状态条必须有宽度检测与降级顺序：用 ResizeObserver 量「行宽 - 左槽宽 - gap」
-         作为可用宽度，按 chooseStatusTier 依次选档：① 全量 `161/200K` 带百分比 →
-         ② 隐藏百分比、保留 `161/200K`（去掉括号）→ ③ 缓存压成 ♻ → ④ 隐藏上下文 →
-         ⑤ 只留模型。降级由实际文本测量决定，不靠固定断点；模型自身最后才 overflow 省略。
-      ⑫ 尾行必须只有一个选择器：`selectSessionTail(timeline, waiting)` 同时返回
-         `actionsIndex`（仅当最新完成轮本身是最后一项时才接管）、`skipActionsIndex`
-         （等待提示优先时跳过最新完成轮的时间线控件）和 `marginTop`（永远由最后一项
-         经 `turnFooterMarginTop` 算出）。等待提示优先，此时 actionsIndex=-1；没有
-         可接管的尾轮时仍渲染状态条，左槽为空。禁止槽内再自行
-         `findLatestCompletedTurnIndex` 或另算 margin——那正是刚停止时把尾行拽进
-         用户消息控件行、以及子代理运行时等待行上方又冒出一条复制/fork/时间的来源。
+      ⑪ 右侧状态条以整数 K 或一位小数 M 展示用量，超过 1.05M 才显示 1.1M。百分比始终按原始值计算。
+         观察整行和左槽宽度。完整状态超过行宽的 55% 或剩余空间不足时，先隐藏百分比和
+         括号，保留 161/200K，再将缓存压成 ♻，必要时隐藏上下文、最后只留模型。
+      ⑫ selectSessionTail 仅在尾行接管某轮操作时才跳过该轮的时间线控件。
+         运行中、子代理工作及等待回答时，已完成回复各自保留一组复制与 Fork。
+         如果等待提示紧跟一组操作，不能用正文的负边距覆盖按钮。未完成的轮次没有操作。
       ⑬ 控件行到上一块内容的间距必须按**视觉结果**标定，不能按「上一行有没有段落
          下边距」各给一个数：正文段落自带 `1em`(15px) 下边距 + 约 5px 行框余量，
          -10px 抵消后字形到控件行约 10px；而工具卡/思考块/气泡只有 4px（历史值），
@@ -17935,7 +17930,7 @@ groups:
       - web/tests/message-mechanism-merges.test.mjs
       - web/tests/session-stream-timeline-split.test.mjs
     anchors:
-      - 'web/tests/session-bottom-bar.test.mjs:formatContextWindowLabel(context, false), "92.5/258.4K"'
+      - 'web/tests/session-bottom-bar.test.mjs:formatContextWindowLabel(context, false), "93/258K"'
       - 'web/src/hooks/sessionBlocks.ts:completed: seq > 0,'
       - 'web/src/hooks/sessionBlocks.ts:if (items.length === 0) return items;'
       - 'web/src/hooks/sessionTimeline.ts:if (next.turnMeta !== item.turnMeta) break;'
@@ -17943,6 +17938,8 @@ groups:
       - 'web/src/components/session/sessionViewerFormat.ts:export function collectCompletedTurnEndIndices'
       - 'web/src/components/session/sessionViewerFormat.ts:export function findLatestCompletedTurnIndex'
       - 'web/src/components/session/sessionViewerFormat.ts:export function selectSessionTail'
+      - 'web/src/components/session/sessionViewerFormat.ts:skipActionsIndex: actionsIndex,'
+      - 'web/tests/session-bottom-bar.test.mjs:等待、流式和回复完成之间切换，每轮只有一组复制和 Fork'
       - 'web/src/components/session/sessionViewerFormat.ts:export function turnFooterMarginTop'
       - 'web/src/components/session/sessionViewerFormat.ts:case "user_text":'
       - 'web/src/components/session/SessionViewerTimeline.tsx:idx !== skipActionsAtIndex'
@@ -17973,7 +17970,7 @@ groups:
       - 'web/src/components/session/SessionViewerTurnActions.tsx:whiteSpace: "nowrap"'
       - 'web/src/components/session/sessionViewerFormat.ts:return parts.join("·");'
       - 'web/src/shared/sessionStatus.ts:export function selectSessionStatus'
-      - 'web/src/components/session/SessionViewerTokenViews.tsx:.replace(/k$/, "")'
+      - 'web/src/components/session/SessionViewerTokenViews.tsx:Math.ceil((tokens - 50_000) / 100_000) / 10'
       - 'web/src/components/session/SessionViewerTokenViews.tsx:padding: "0 2px"'
       - 'web/src/components/session/SessionViewerTokenViews.tsx:lineHeight: "16px"'
       - 'web/src/components/session/SessionViewerTokenViews.tsx:export function formatContextWindowLabel'
@@ -18469,7 +18466,7 @@ groups:
       - 'web/src/services/session/sessionWindowRefresh.ts:export function notifySessionWindowRefresh(event: SessionWindowRefreshEvent): void'
       - 'web/src/app/useSessionSyncAction.ts:notifySessionWindowRefresh({ rootId: rootID, sessionKey, reason: "manual_sync" });'
       - 'web/src/components/session/useSessionWindowing.ts:if (event.rootId === rootId && event.sessionKey === sessionKey) {'
-      - 'web/src/components/session/useSessionWindowing.ts:}, [sessionKey, rootId, applyWindow, refreshToken]);'
+      - 'web/src/components/session/useSessionWindowing.ts:}, [sessionKey, sessionNodeId, rootId, applyWindow, refreshToken]);'
       - 'web/src/components/session/useSessionWindowing.ts:applyWindow(res, { keepOlder: true });'
       - 'web/tests/session-sync-window-refresh.test.mjs:test("session window re-fetches the tail on refresh and keeps older pages"'
   - id: G-SV
@@ -21216,6 +21213,7 @@ groups:
     kind: feature
     symptom: "体检面板此前会扫描本机所有项目并列出「其他 N 个会话」，带排序与筛选；现在只诊断当前会话，没有跨会话清单。面板正文的左右内边距与 header/footer 对齐，复制会话信息是菜单容器右上角的纯图标。"
     why: "这是用户明确的产品决定：维护/体检永远只针对当前会话，不扫描其他会话。跨会话扫描既慢又会把无关会话卷进操作面。单会话诊断用 manager.GetMeta 只读一条 meta，救援/清图/删空会话共用同一入口；批量诊断仅保留给看板 Router 工具与后台 sweeper。合上游时若恢复成 rootless 全库扫描，就违背这条产品边界。"
+    # 会话信息折叠，预览只展示一次预计回收量。清理图片、删空会话以及恢复备份须单独确认。
     files:
       - "docs/archive/plans/2026-12-04-session-health-current-only.md"
       - "server/internal/api/http_session_maintenance.go"
@@ -21231,11 +21229,15 @@ groups:
       - "web/src/shared/sessionMaintenance.ts"
       - "web/tests/session-maintenance-timeout.test.mjs"
       - "web/tests/session-maintenance.test.mjs"
+      - "web/tests/session-maintenance-panel.test.ts"
     tests:
       - "web/tests/session-maintenance.test.mjs"
+      - "web/tests/session-maintenance-panel.test.ts"
       - "web/tests/session-maintenance-timeout.test.mjs"
       - "server/internal/api/http_session_maintenance_test.go"
     anchors:
+      - "web/src/components/session/SessionMaintenancePanel.tsx:export function MaintenanceBody"
+      - "web/tests/session-maintenance-panel.test.ts:preview shows size once, only a nonempty preview permits rescue"
       - "server/internal/api/usecase/session_maintenance.go:func (s *Service) SessionMaintenanceDiagnoseSession"
       - "server/internal/api/usecase/session_maintenance.go:func (s *Service) sessionMaintenanceEntryByKey"
       - "server/internal/api/http_session_maintenance.go:r.URL.Query().Get(\"session\")"
@@ -22990,7 +22992,7 @@ groups:
       - 'web/src/services/session/sessionConnectionManager.ts:const rootChanged = rootId !== this.rootId;'
       - 'web/src/app/realtimeWsHandlers.ts:"ws.reconnected": (event: any, payload: any) => {'
       - 'web/src/app/useRealtimeEvents.ts:const replayTargetsForAllRoots = (onlyRootID?: string | null) => {'
-      - 'web/src/components/session/useSessionWindowing.ts:reuseWithinMs: OPEN_SESSION_WINDOW_REUSE_MS,'
+      - 'web/src/components/session/useSessionWindowing.ts:reuseWithinMs: isRefresh ? 0 : OPEN_SESSION_WINDOW_REUSE_MS,'
       - 'server/internal/api/stream_hub_replay_send.go:if !step.live || len(step.events) > 0 || step.activity != nil {'
   - id: G-XQ
     title: 空闲态 replying-sessions 改用长轮询，控制面追平周期放缓
@@ -23788,7 +23790,7 @@ groups:
       - 'web/src/components/task/TaskCardRows.tsx:{resultSummary && !resultAcked ? ('
       - 'web/src/app/useAppTaskDrawer.ts:ackTaskCard(task);'
       - 'web/src/app/useAppViewComposition.ts:ackTaskCard(item.task);'
-      - 'web/src/app/useAppViewComposition.ts:applyTaskDetails(rootId, [{ task: item.task, events: [] }], false);'
+      - 'web/src/app/useAppViewComposition.ts:applyTaskDetails(rootId, [mergeTaskIndex(item.task, taskDetailsById[item.task.id])], false);'
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
   - id: G-YQ
@@ -27920,3 +27922,116 @@ groups:
       - 'docs/plans/2026-12-27-live-compact-meta-harness.md:## 宿主、协议和能力'
       - 'docs/plans/2026-12-27-live-compact-meta-harness.md:## 实施顺序与验收'
       - 'server/internal/agent/proxy/harness_config_test.go:func TestCodexHarnessKeepsItsOwnArchiveAndLedger('
+  - id: G-WUI
+    title: "登录入口按需加载工作区"
+    kind: feature
+    symptom: "打开登录页就下载并执行完整工作区，更新后离线访问可能缺少依赖。"
+    why: "登录只预缓存入口静态依赖。打开工作区后缓存其代码和样式，升级时保留已用工作区，字体和插件按需获取。"
+    files:
+      - "web/precacheAssets.ts"
+      - "web/src/main.tsx"
+      - "web/tests/login-entry-split.test.ts"
+      - "web/vite.config.ts"
+    tests:
+      - "web/tests/login-entry-split.test.ts"
+    anchors:
+      - "web/src/main.tsx:const App = lazy"
+      - "web/precacheAssets.ts:export function listWorkspaceBundleAssets"
+      - "web/vite.config.ts:async function cacheWorkspace"
+  - id: G-WUJ
+    title: "会话列表按节点合并请求与窗口复用隔离"
+    kind: feature
+    symptom: "多节点会话事件触发整组重拉，切账号、切节点或主动刷新时可能复用旧快照。"
+    why: "按账户和节点合并读取，对真实变更补拉，并保留失败节点。窗口快照容量有界，主动刷新绕过旧请求。"
+    files:
+      - web/tests/multi-account-partition.test.mjs
+      - "web/src/app/appSession.ts"
+      - "web/src/app/nodeRequestFlights.ts"
+      - "web/src/app/realtimeWsHandlers.ts"
+      - "web/src/app/realtimeWsSessionMeta.ts"
+      - "web/src/app/realtimeWsUserMessage.ts"
+      - "web/src/app/useAppMultiProjectReload.ts"
+      - "web/src/app/useMultiProjectSessions.ts"
+      - "web/src/app/useRealtimeEventsContext.ts"
+      - "web/src/app/useReplyingSessionPoll.ts"
+      - "web/src/components/session/useSessionWindowing.ts"
+      - "web/src/services/session/sessionWindowFetch.ts"
+      - "web/tests/multi-project-event-node.test.ts"
+      - "web/tests/node-request-flights.test.ts"
+      - "web/tests/node-unreachable-auto-retry.test.mjs"
+      - "web/tests/session-list-node-failure.test.mjs"
+      - "web/tests/session-list-time-refresh.test.mjs"
+      - "web/tests/session-revision.test.mjs"
+      - "web/tests/session-sync-window-refresh.test.mjs"
+      - "web/tests/session-window-cache-behavior.test.ts"
+      - "web/tests/session-window-fetch-reuse.test.mjs"
+    tests:
+      - web/tests/multi-account-partition.test.mjs
+      - "web/tests/multi-project-event-node.test.ts"
+      - "web/tests/node-request-flights.test.ts"
+      - "web/tests/node-unreachable-auto-retry.test.mjs"
+      - "web/tests/session-list-node-failure.test.mjs"
+      - "web/tests/session-list-time-refresh.test.mjs"
+      - "web/tests/session-revision.test.mjs"
+      - "web/tests/session-sync-window-refresh.test.mjs"
+      - "web/tests/session-window-cache-behavior.test.ts"
+      - "web/tests/session-window-fetch-reuse.test.mjs"
+    anchors:
+      - "web/src/app/nodeRequestFlights.ts:export class NodeRequestFlights"
+      - "web/src/app/useReplyingSessionPoll.ts:reloadListRef.current?.(nid)"
+      - "web/src/services/session/sessionWindowFetch.ts:const MAX_SETTLED_WINDOWS"
+  - id: G-WUK
+    title: "直达会话优先恢复与任务按视图读取"
+    kind: feature
+    symptom: "直达会话先读取所有节点的工作台和完整任务历史，慢节点拖住首屏。"
+    why: "验证目标项目归属后立即读取会话。工作台合并发现中的节点请求，聊天使用无事件的任务索引，保留推送变化和进入看板后的完整对账。"
+    files:
+      - "docs/archive/plans/2026-12-27-web-performance.md"
+      - "docs/plans/PLAN_HISTORY.md"
+      - "server/internal/api/http_task_index_test.go"
+      - "server/internal/api/http_tasks.go"
+      - "web/src/app/overviewBatch.ts"
+      - "web/src/app/realtimeWsTaskHandlers.ts"
+      - "web/src/app/startupRoots.ts"
+      - "web/src/app/useAppDomainLayer.ts"
+      - "web/src/app/useAppDomainLayerTypes.ts"
+      - "web/src/app/useAppInit.ts"
+      - "web/src/app/useAppStateLayer.ts"
+      - "web/src/app/useAppViewComposition.ts"
+      - "web/src/app/useAppWorkspaceBoardComposition.ts"
+      - "web/src/app/useManagedRoots.ts"
+      - "web/src/app/useTaskBoard.ts"
+      - "web/src/app/useTaskBoardIndex.ts"
+      - "web/src/app/useTaskWorkspaceEffects.ts"
+      - "web/src/app/useWorkspaceBoard.ts"
+      - "web/src/services/task/crud.ts"
+      - "web/src/services/task/indexFlight.ts"
+      - "web/src/services/task/indexProjection.ts"
+      - "web/tests/main-content-view-memory.test.mjs"
+      - "web/tests/overview-batch.test.ts"
+      - "web/tests/startup-roots.test.ts"
+      - "web/tests/task-archive-incremental-sync.test.mjs"
+      - "web/tests/task-card-hint-ack.test.mjs"
+      - "web/tests/task-card-pending-approval.test.mjs"
+      - "web/tests/task-index-flight.test.ts"
+      - "web/tests/task-index-loading.test.ts"
+      - "web/tests/task-index-projection.test.ts"
+      - "web/tests/task-index-ws.test.ts"
+    tests:
+      - "server/internal/api/http_task_index_test.go"
+      - "web/tests/main-content-view-memory.test.mjs"
+      - "web/tests/overview-batch.test.ts"
+      - "web/tests/startup-roots.test.ts"
+      - "web/tests/task-archive-incremental-sync.test.mjs"
+      - "web/tests/task-card-hint-ack.test.mjs"
+      - "web/tests/task-card-pending-approval.test.mjs"
+      - "web/tests/task-index-flight.test.ts"
+      - "web/tests/task-index-loading.test.ts"
+      - "web/tests/task-index-projection.test.ts"
+      - "web/tests/task-index-ws.test.ts"
+    anchors:
+      - "web/src/app/startupRoots.ts:export function verifiedSessionTarget"
+      - "web/src/app/overviewBatch.ts:export class OverviewBatch"
+      - "web/src/services/task/indexFlight.ts:export function beginTaskIndex"
+      - "server/internal/api/http_tasks.go:svc.ListTasks(r.Context(), rootID, opts)"
+      - "web/src/app/useTaskBoardIndex.ts:export function useTaskBoardIndex"

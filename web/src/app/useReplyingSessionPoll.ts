@@ -60,7 +60,7 @@ export interface UseReplyingSessionPollParams {
    */
   onSelectedSessionCompleted?: (completed: { nodeId: string; rootId: string; sessionKey: string }) => void;
   /** 会话列表数据的重拉入口（带合并窗口）。只在「有会话刚跑完」时调用。 */
-  scheduleMultiProjectSessionReload?: () => void;
+  scheduleMultiProjectSessionReload?: (nodeId?: string) => void;
   setMultiProjectPendingByKey: Dispatch<SetStateAction<Record<string, boolean>>>;
   setMultiProjectAwaitingByKey: Dispatch<SetStateAction<Record<string, boolean>>>;
   setMultiProjectSessionGroups: Dispatch<SetStateAction<MultiProjectSessionGroup[]>>;
@@ -314,7 +314,7 @@ export function useReplyingSessionPoll(params: UseReplyingSessionPollParams) {
       reanchorSelectedRef.current?.(selectedCompleted);
     }
     if (gap || completedAnyNode.length > 0) {
-      reloadListRef.current?.();
+      reloadListRef.current?.(nid);
     }
     if (alertable.length > 0) {
       // 每轮最多响一次：切回标签页那一轮可能一次补出好几条「刚完成」，
@@ -367,8 +367,7 @@ export function useReplyingSessionPoll(params: UseReplyingSessionPollParams) {
       return;
     }
     void refreshMultiProjectReplyingSessions();
-    void loadMultiProjectSessionGroups();
-  }, [loadMultiProjectSessionGroups, multiProjectSessionsEnabled, refreshMultiProjectReplyingSessions]);
+  }, [multiProjectSessionsEnabled, refreshMultiProjectReplyingSessions]);
 
   // 跨节点时远端节点的 session.user_message / session.done 都收不到（没订阅那些会话），
   // 低频轮询兜住「开始/结束」这两个时刻 —— 有 WS 实时兜底的本机节点不必重复问。

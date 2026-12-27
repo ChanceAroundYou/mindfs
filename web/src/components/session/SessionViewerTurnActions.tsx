@@ -11,9 +11,7 @@ import { SessionViewerActionRow } from "./SessionViewerActionRow";
  * 右侧的状态条（`SessionViewerStatusBar`），不随每轮重复。agent 身份也在状态条里，
  * 这里不再重复画图标。
  *
- * 行骨架统一由 `SessionViewerActionRow` 提供：历史轮只传左侧控件，最新完成轮额外传
- * `right` 渲染状态条；运行中/子代理运行时本组件整条不渲染，由等待提示占用同一行，
- * 因此等待态与复制/fork 控件互斥。
+ * 处于尾行时通过 right 带上状态条。等待期间已完成轮次仍显示操作，状态条随等待提示另起一行。
  */
 export type SessionViewerTurnActionsProps = {
   time: string;

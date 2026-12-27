@@ -1,4 +1,5 @@
-// 从 App.tsx 抽出的 useEffect（机械搬移，effect 体逐字未改）。
+import { getSessionWindow, OPEN_SESSION_WINDOW_REUSE_MS, SESSION_WINDOW_SIZE } from "../services/session";
+import { verifiedSessionTarget, type RootLoadOptions } from "./startupRoots";
 import React, {
   useCallback,
   useEffect,
@@ -38,7 +39,9 @@ export interface useAppInitParams {
   indexManagedRoots: typeof indexManagedRoots;
   loadLastRootId: typeof loadLastRootId;
   loadLastRootNodeId: typeof loadLastRootNodeId;
-  loadManagedRootPayloads: (opts?: { force?: boolean | undefined; } | undefined) => Promise<ManagedRootPayload[] | null>;
+  currentRootIdRef: RefObject<string | null>;
+  currentRootNodeIdRef: RefObject<string | null>;
+  loadManagedRootPayloads: (opts?: RootLoadOptions) => Promise<ManagedRootPayload[] | null>;
   loadMultiProjectSessionGroups: () => Promise<void>;
   loadSessionsForRoot: (rootID: string, options?: { beforeTime?: string | undefined; afterTime?: string | undefined; replace?: boolean | undefined; force?: boolean | undefined; } | undefined) => Promise<void>;
   managedRootByIdRef: RefObject<Record<string, ManagedRootPayload>>;
@@ -59,6 +62,14 @@ export interface useAppInitParams {
   switchMainView: (mode: MainViewMode) => void;
   t: ReturnType<typeof useI18n>["t"];
   useEffect: typeof useEffect;
+}
+
+// The selection handler waits for paint. Start the verified window before
+// list, git and task reads; the same account/node/window key joins it.
+function warmSession(root: string, session: string, nodeId: string) {
+  void getSessionWindow(root, session, {
+    nodeId, latest: SESSION_WINDOW_SIZE, reuseWithinMs: OPEN_SESSION_WINDOW_REUSE_MS,
+  }).catch(() => undefined);
 }
 
 export function useAppInit(params: useAppInitParams) {
@@ -93,7 +104,8 @@ export function useAppInit(params: useAppInitParams) {
   const t = params.t;
   const useEffect = params.useEffect;
 
-useEffect(() => {
+  const restored = useRef(false);
+  useEffect(() => {
     if (didInitRef.current) {
       return;
     }
@@ -107,11 +119,33 @@ useEffect(() => {
           didInitRef.current = false;
           return;
         }
-        const dirs = await loadManagedRootPayloads();
-        if (!dirs) {
-          return;
-        }
-        if (cancelled || !dirs.length) {
+        if (cancelled) return;
+        const initial = readURLState();
+        const dirs = await loadManagedRootPayloads({
+          onNode(node, roots) {
+            if (cancelled || restored.current || !handleSelectSessionRef.current) return;
+            const target = verifiedSessionTarget(initial, readURLState(), node, roots);
+            if (!target) return;
+            // Only select the verified target. Publish ownership after all nodes settle.
+            restored.current = true;
+            warmSession(target.id, initial.session, node);
+            selectRootNode(target.id, node);
+            params.currentRootIdRef.current = target.id;
+            setCurrentRootId(target.id);
+            setPluginQuery(initial.pluginQuery);
+            switchMainView("chat");
+            void handleSelectSessionRef.current({
+              key: initial.session, session_key: initial.session, root_id: target.id, _nodeId: node,
+            }, { preserveMainView: true, urlNode: node }).catch((err) => {
+              if (!cancelled) reportError("app.init_failed", String(err));
+            });
+          },
+        });
+        if (cancelled) return;
+        if (!dirs?.length) {
+          if (initial.session && !restored.current && readURLState().session === initial.session) {
+            switchMainView("workspace");
+          }
           return;
         }
         const nextDirs = dirs as ManagedRootPayload[];
@@ -124,6 +158,17 @@ useEffect(() => {
         setManagedRootIds(ids);
         setRootEntries(mapManagedRootsToEntries(nextDirs));
         const urlState = readURLState();
+        if (restored.current || urlState.session !== initial.session ||
+            urlState.root !== initial.root || urlState.node !== initial.node) {
+          const rid = params.currentRootIdRef.current;
+          const nid = params.currentRootNodeIdRef.current;
+          if (rid && nid) {
+            const selected = indexed.byKey[rootNodeKey(nid, rid)];
+            if (selected) indexed.byId[rid] = selected;
+          }
+          if (multiProjectSessionsEnabled) void loadMultiProjectSessionGroups();
+          return;
+        }
         const lastRoot = loadLastRootId();
         const lastNode = loadLastRootNodeId();
         const urlNode = String(urlState.node || "");
@@ -139,6 +184,10 @@ useEffect(() => {
             (d) => d.id === preferredRoot && (!nodeHint || (d as any)._nodeId === nodeHint),
           ) ||
           nextDirs.find((d) => d.id === preferredRoot);
+        const owner = (preferredDir as (ManagedRootPayload & { _nodeId?: string }) | undefined)?._nodeId;
+        if (urlState.session && urlState.root === preferredRoot && owner && (!urlNode || urlNode === owner)) {
+          warmSession(preferredRoot, urlState.session, owner);
+        }
         setCurrentRootId(preferredRoot);
         selectRootNode(
           preferredRoot,

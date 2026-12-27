@@ -1,5 +1,4 @@
 import React from "react";
-import { formatWindowAmount } from "../agent/tokenAmount";
 import type { TokenUsage } from "../../shared/sessionTypes";
 import { formatCompactTokenCount, formatContextWindowPercent } from "./sessionViewerFormat";
 
@@ -58,23 +57,29 @@ export function CacheHitBadge({
   );
 }
 
-/** 上下文文案；showDetail=false 时隐藏百分比、只留 `161/200K` 用量（无括号），供窄宽度降级。 */
+// 容量以十进制 M 展示，1,048,576 也读作 1M。恰好在半档时保留较小值。
+function contextAmount(tokens: number): string {
+  if (tokens < 1_000) return "<1K";
+  if (tokens < 999_500) return `${Math.round(tokens / 1000)}K`;
+  return `${Math.ceil((tokens - 50_000) / 100_000) / 10}M`;
+}
+
+/** 窄屏只保留用量与上限，精确计数仍用于百分比和提示。 */
 export function formatContextWindowLabel(
   contextWindow?: { totalTokens: number; modelContextWindow: number },
   showDetail = true,
 ): string | null {
   const metrics = formatContextWindowPercent(contextWindow);
-  if (!metrics) {
+  if (!contextWindow || !metrics) {
     return null;
   }
-  const used = formatWindowAmount(metrics.usedTokens).replace(/k$/, "");
-  const total = formatWindowAmount(contextWindow?.modelContextWindow || 0).toUpperCase();
-  // 窄屏先隐藏百分比、保留用量计数（且去掉括号）：用户看的是「用了多少 / 上限」，
-  // 百分比是它的派生值。反过来的顺序（先丢明细只留 46%）会被要求改正。
-  if (!showDetail) {
-    return `${used}/${total}`;
-  }
-  return `${metrics.percent}%(${used}/${total})`;
+  const limit = contextWindow.modelContextWindow;
+  const format = limit < 1000 ? String : contextAmount;
+  const total = format(limit);
+  const used = format(metrics.usedTokens);
+  // K 上限共用尾部单位；M 上限保留用量自身的单位，避免把 200K 读成 200M。
+  const counts = `${total.endsWith("K") ? used.replace(/K$/, "") : used}/${total}`;
+  return showDetail ? `${metrics.percent}%(${counts})` : counts;
 }
 
 export function ContextWindowBadge({

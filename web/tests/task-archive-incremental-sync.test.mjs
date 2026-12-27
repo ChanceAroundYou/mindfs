@@ -118,6 +118,7 @@ test("fetchTaskDetails 把 archivedAfter 映射成 archived_after 查询参数",
 test("task.updated 带上新的归档标记：工作台要重拉扇出（结构变化）", () => {
   const mod = loadModule("../src/app/realtimeWsTaskHandlers.ts", (id) => {
     if (id.includes("net/error")) return { reportError: () => {} };
+    if (id.includes("indexFlight")) return { invalidateTaskIndex: () => {} };
     return {};
   });
   const calls = { applied: [], refreshed: 0 };

@@ -90,7 +90,7 @@ export type RealtimeEventsContext = {
     loadManagedRootPayloads: (opts?: { force?: boolean; }) => Promise<ManagedRootPayload[] | null>;
     loadMultiProjectSessionGroups: () => Promise<void>;
     /** 同上，但带 300ms 合并窗口——「新会话出现」这类会连发的事件用它 */
-    scheduleMultiProjectSessionReload: () => void;
+    scheduleMultiProjectSessionReload: (nodeId?: string) => void;
     loadSessionsForRoot: (rootID: string, options?: { beforeTime?: string; afterTime?: string; replace?: boolean; force?: boolean; }) => Promise<void>;
     markSessionPending: (rootID: string, sessionKey: string) => void;
     markSessionStale: (rootID: string | null | undefined, sessionKey: string | null | undefined) => void;

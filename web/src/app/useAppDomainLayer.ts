@@ -64,7 +64,7 @@ export function useAppDomainLayer(params: UseAppDomainLayerParams) {
     gitStatus, handleImportedSessionConfirmed, handleSelectSession, handleSelectSessionRef,
     interactionMode, interactionModeRef, invalidTreeCacheKeysRef, isDrawerOpen,
     isSessionStale, kanbanTasks, lastMainSessionSnapshotRef, lastNonChatViewRef,
-    lastPluginChapterRef, lastViewerSelectionRef, loadKanbanTasks, loadMultiProjectSessionGroups,
+    lastPluginChapterRef, lastViewerSelectionRef, loadTaskIndex, loadMultiProjectSessionGroups,
     loadSessionsForRoot, loadedSessionRef, loadingSessionRef,
     mainDirectoryErrorRef, mainEntries, mainEntriesRef, mainView,
     mainViewRef, managedRootByIdRef, managedRootByKeyRef, managedRootIdsRef,
@@ -383,7 +383,7 @@ export function useAppDomainLayer(params: UseAppDomainLayerParams) {
 
 
 
-  useAppInit({actionHandlersRef, bootstrapService, bootstrapState, didInitRef, ensurePluginsLoaded, handleSelectSessionRef, indexManagedRoots, loadLastRootId, loadLastRootNodeId, loadManagedRootPayloads, loadMultiProjectSessionGroups, loadSessionsForRoot, managedRootByIdRef, managedRootByKeyRef, managedRootIdsRef, mapManagedRootsToEntries, multiProjectSessionsEnabled, readURLState, refreshTreeDir, reportError, selectRootNode, setCurrentRootId, setManagedRootIds, setPluginQuery, setRootEntries, publishRootNodeMap, showBoundSessionOrRootDir, switchMainView, t, useEffect});
+  useAppInit({currentRootIdRef, currentRootNodeIdRef, actionHandlersRef, bootstrapService, bootstrapState, didInitRef, ensurePluginsLoaded, handleSelectSessionRef, indexManagedRoots, loadLastRootId, loadLastRootNodeId, loadManagedRootPayloads, loadMultiProjectSessionGroups, loadSessionsForRoot, managedRootByIdRef, managedRootByKeyRef, managedRootIdsRef, mapManagedRootsToEntries, multiProjectSessionsEnabled, readURLState, refreshTreeDir, reportError, selectRootNode, setCurrentRootId, setManagedRootIds, setPluginQuery, setRootEntries, publishRootNodeMap, showBoundSessionOrRootDir, switchMainView, t, useEffect});
 
 
 
@@ -394,9 +394,7 @@ export function useAppDomainLayer(params: UseAppDomainLayerParams) {
     bootstrapPhase: bootstrapState.phase,
     currentRootIdRef,
     setAgentsVersion,
-    loadKanbanTasks,
-    loadMultiProjectSessionGroups,
-    multiProjectSessionsEnabled,
+    loadTaskIndex,
   });
 
 

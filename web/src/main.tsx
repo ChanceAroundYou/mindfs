@@ -1,8 +1,9 @@
+import { lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
 import "./styles/editorControls.css";
-import { App } from "./App";
 import { registerServiceWorker } from "./registerServiceWorker";
+import { shouldRegisterServiceWorker } from "./services/platform/runtime";
 import { applyAppearanceMode, getAppearanceMode } from "./services/prefs/appearance";
 import { Login } from "./components/account/Login";
 import { AuthGate } from "./components/account/AuthGate";
@@ -12,6 +13,23 @@ import { installReloadObserver } from "./services/platform/reloadObserver";
 import { installAssetRecoveryHandlers } from "./app/assetRecovery";
 import { installShellUpdateGuard } from "./services/platform/shellUpdate";
 import { useNativeShellLifecycle } from "./app/useNativeShellLifecycle";
+
+const App = lazy(() => {
+  return import("./App").then(({ App }) => {
+    // The worker may not control this first visit yet; message its active instance directly.
+    if (!import.meta.env.DEV && "serviceWorker" in navigator && shouldRegisterServiceWorker()) {
+      void navigator.serviceWorker.ready.then((registration) => {
+        registration.active?.postMessage({ type: "mindfs:cache-workspace" });
+      }).catch(() => undefined);
+    }
+    return { default: App };
+  }).catch((error: unknown) => {
+    // React handles lazy import rejections itself, so forward them to the existing
+    // stale-asset recovery path before rethrowing to React.
+    window.dispatchEvent(Object.assign(new Event("unhandledrejection"), { reason: error }));
+    throw error;
+  });
+});
 
 // 先记录启动情况，避免首屏异常导致无法留下重载线索。
 installReloadObserver();
@@ -66,7 +84,9 @@ function AppRoot() {
 
   return (
     <AuthGate>
-      <App onGoHome={goToLauncher} />
+      <Suspense fallback={<div style={{ position: "fixed", inset: 0, background: "var(--mindfs-launcher-bg)" }} />}>
+        <App onGoHome={goToLauncher} />
+      </Suspense>
     </AuthGate>
   );
 }

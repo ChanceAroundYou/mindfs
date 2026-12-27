@@ -20,10 +20,6 @@ import type { ExchangeArray, SessionItem } from "./sessionViewerTypes";
 /**
  * 顶部预取的提前量：哨兵距视口顶不足「视口高度 × 这个比例」就请求上一页。
  *
- * 原先只提前 200px，用户得**先看见内容不够**才等到加载，观感上是「滚到顶停一下、
- * 然后突然补一屏」。现在提前整整一屏：滚到离顶还剩一屏时就该把下一页拿回来，
- * 用户基本不会滚到「没有内容」的位置。
- *
  * 提前量必须按**真实视口高度**算，不能写死像素 —— 手机与桌面的可视高度差一倍以上，
  * 写死值必然在其中一端要么太晚要么刚进页面就触发。这一屏也是 `armedRef` 的容量依据：
  * 一页通常不止一屏，所以一次手势仍然只翻一页。
@@ -108,6 +104,7 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
     setRefreshToken,
   });
   const initIdentityRef = useRef("");
+  const lastRefreshTokenRef = useRef(refreshToken);
   // 用 ref 记住上一次 scrollTop 与当前会话，避免给 effect 增加依赖（哨兵 effect 每换一次
   // loadMore 身份就要重建 observer，多一个依赖就多一次重建）。
   const armWatchRef = useRef<{ key: string | null; top: number }>({ key: null, top: 0 });
@@ -121,9 +118,11 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
     // 刷新（refreshToken 变化）时不要无条件拉回底部：用户可能正停在历史里。
     // 只有首次挂载/切换会话（reseed）或原本就跟随底部时才继续跟随。
     const wasStuck = shouldStickToBottomRef.current;
-    const identity = `${String(rootId || "")}|${sessionKey}`;
+    const identity = `${String(sessionNodeId || "")}|${String(rootId || "")}|${sessionKey}`;
     const reseed = initIdentityRef.current !== identity;
     initIdentityRef.current = identity;
+    const isRefresh = !reseed && refreshToken !== lastRefreshTokenRef.current;
+    lastRefreshTokenRef.current = refreshToken;
     setLoadingMore(false);
     // 切会话重置闸门：新会话的首屏还没铺满，哨兵本来就在视口里，这时必须允许加载。
     armedRef.current = true;
@@ -174,7 +173,7 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
       // CUSTOM(G-JU): 打开会话时 App 的 restoreActiveSession 已经拉过同参数窗口，
       // 并把结果留了 2 秒。这里不声明复用就会紧接着再发一次（跨节点一次可达
       // 数百 KB）。翻页/重锚定仍走默认的「每次重新发」。
-      reuseWithinMs: OPEN_SESSION_WINDOW_REUSE_MS,
+      reuseWithinMs: isRefresh ? 0 : OPEN_SESSION_WINDOW_REUSE_MS,
     })
       .then((res) => {
         if (cancelled) return;
@@ -195,7 +194,7 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
       cancelled = true;
       clearWindowedView(sessionKey);
     };
-  }, [sessionKey, rootId, applyWindow, refreshToken]);
+  }, [sessionKey, sessionNodeId, rootId, applyWindow, refreshToken]);
 
   // 手动同步成功后重拉尾部窗口。事件带 (rootId, sessionKey) 双键，避免同名会话
   // 在另一项目同步时把当前视图刷掉；订阅随组件卸载一起撤销。
@@ -413,7 +412,7 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
         isPrependingRef.current = false;
         setLoadingMore(false);
       });
-  }, [loadingMore, windowMeta, sessionKey, rootId]);
+  }, [loadingMore, windowMeta, sessionKey, sessionNodeId, rootId]);
 
   // 顶部哨兵：进入视口（提前量为一整个视口）触发 loadMore，hasMore 耗尽后自动不观察。
   //

@@ -1,6 +1,7 @@
 import { appURL } from "../net/base";
 import { getRootNodeId } from "../net/rootNode";
 import { protectedJSON } from "../net/api";
+import { currentUser } from "../net/authGate";
 import type { Session, SessionWindow, SessionWindowMeta, SessionWindowOptions } from "./sessionTypes";
 
 // 会话窗口拉取（方案 B）+ in-flight 去重（G-AT ①）。
@@ -28,6 +29,17 @@ const windowInflight = new Map<string, Promise<SessionWindow | null>>();
 // 会拿到旧快照，那正是 session-window-dedup 守卫测试钉住的边界。只有「打开会话」
 // 这条明确接受快照的路径才显式放行，用来合流先后发生的两次加载。
 const windowSettled = new Map<string, { at: number; value: SessionWindow | null }>();
+const MAX_SETTLED_WINDOWS = 32;
+const MAX_SETTLED_AGE_MS = 30_000;
+
+function pruneSettled(now: number) {
+  for (const [key, entry] of windowSettled) {
+    if (now - entry.at >= MAX_SETTLED_AGE_MS) windowSettled.delete(key);
+  }
+  while (windowSettled.size > MAX_SETTLED_WINDOWS) {
+    windowSettled.delete(windowSettled.keys().next().value!);
+  }
+}
 
 export async function fetchSessionWindow(
   rootId: string,
@@ -47,8 +59,14 @@ export async function fetchSessionWindow(
     if (limit > 0) {
       params.set("limit", String(limit));
     }
-    const inflightKey = `${nodeId}::${rootId}::${sessionKey}::${opts?.beforeSeq || 0}::${opts?.latest || 0}::${limit}`;
-    const existing = windowInflight.get(inflightKey);
+    const user = currentUser();
+    const url = appURL(`/api/sessions/${encodeURIComponent(sessionKey)}`, params, nodeId);
+    const inflightKey = JSON.stringify([user?.id || "", user?.username || "", nodeId || "", params.toString(), url]);
+    pruneSettled(Date.now());
+    // Explicit zero is a refresh: do not join a snapshot started before the refresh.
+    const forceFresh = opts?.reuseWithinMs === 0;
+    if (forceFresh) windowSettled.delete(inflightKey);
+    const existing = forceFresh ? undefined : windowInflight.get(inflightKey);
     if (existing) {
       return existing;
     }
@@ -60,9 +78,7 @@ export async function fetchSessionWindow(
       }
     }
     const promise = (async (): Promise<SessionWindow | null> => {
-      const raw = await protectedJSON<any>(
-        appURL(`/api/sessions/${encodeURIComponent(sessionKey)}`, params, nodeId),
-      );
+      const raw = await protectedJSON<any>(url);
       const session = (raw?.session as Session | any) || (raw as Session | any);
       const meta = (raw?.window_meta || session?.window_meta) as SessionWindowMeta;
       if (!meta) {
@@ -75,12 +91,14 @@ export async function fetchSessionWindow(
     try {
       const value = await promise;
       // 只记成功结果：失败要能立刻重试，不能被这层「短期复用」当成答案。
-      if (value && reuseWithinMs > 0) {
+      if (value && reuseWithinMs > 0 && windowInflight.get(inflightKey) === promise) {
+        windowSettled.delete(inflightKey);
         windowSettled.set(inflightKey, { at: Date.now(), value });
+        pruneSettled(Date.now());
       }
       return value;
     } finally {
-      windowInflight.delete(inflightKey);
+      if (windowInflight.get(inflightKey) === promise) windowInflight.delete(inflightKey);
     }
   } catch (err) {
     console.error("[Session] Failed to get session window:", err);
