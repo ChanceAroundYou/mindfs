@@ -11,14 +11,15 @@ import (
 
 type lcCloseoutFixture struct {
 	*lcDialogActionFixture
-	life *PendingAskApprovalLifecycle
-	next func(context.Context, RouterAgentRequest) error
-	seq  int
+	life  *PendingAskApprovalLifecycle
+	next  func(context.Context, RouterAgentRequest) error
+	seq   int
+	runID string
 }
 
 func newLCCloseout(t *testing.T) *lcCloseoutFixture {
 	t.Helper()
-	f := &lcCloseoutFixture{}
+	f := &lcCloseoutFixture{runID: "run-closeout"}
 	f.lcDialogActionFixture = newLCDialogActionFixture(t, "proj_closeout", func(ctx context.Context, req RouterAgentRequest) (RouterAgentResult, error) {
 		err := f.next(ctx, req)
 		return RouterAgentResult{SessionKey: req.SessionKey, FinalText: "done"}, err
@@ -51,7 +52,10 @@ func (f *lcCloseoutFixture) request(t *testing.T, kind string, fields map[string
 	var rejected error
 	f.seq++
 	f.next = func(ctx context.Context, req RouterAgentRequest) error {
-		args := map[string]any{"task_id": f.tasks["task-a"], "run_id": "run-closeout", "action_seq": 0}
+		args := map[string]any{"task_id": f.tasks["task-a"], "action_seq": 0}
+		if f.runID != "" {
+			args["run_id"] = f.runID
+		}
 		for k, v := range fields {
 			args[k] = v
 		}
@@ -106,11 +110,11 @@ func (f *lcCloseoutFixture) approve(t *testing.T, a PendingAsk) {
 	a = claimResume(t, f.life, a)
 	for range 2 {
 		result, err := f.svc.ResumeApprovedProjectAction(ctx, a)
-		if err != nil || !result.Processed || result.Started || result.RunID != "run-closeout" {
+		if err != nil || !result.Processed || result.Started || result.RunID != f.runID {
 			t.Fatalf("%s: %+v %v", a.ActionKind, result, err)
 		}
 	}
-	closed, err := f.life.CompleteTaskApprovalExecution(ctx, a.ID, PendingAskExecutionCompletion{ClaimToken: a.ExecutionClaimToken, Succeeded: true, Result: map[string]any{"processed": true, "run_id": "run-closeout"}})
+	closed, err := f.life.CompleteTaskApprovalExecution(ctx, a.ID, PendingAskExecutionCompletion{ClaimToken: a.ExecutionClaimToken, Succeeded: true, Result: map[string]any{"processed": true, "run_id": f.runID}})
 	if err != nil || closed.Status != PendingAskStatusExecuted {
 		t.Fatalf("approval completion: %s %v", closed.Status, err)
 	}

@@ -12,6 +12,9 @@ import (
 // ProjectDeliveryBaseline is the Git identity that reviewers and closeout can
 // bind to. Non-Git workspaces have Git=false and retain their existing flow.
 type ProjectDeliveryBaseline struct {
+	DirectReply   bool   `json:"direct_reply,omitempty"`
+	DirectDigest  string `json:"direct_digest,omitempty"`
+	DirectFiles   string `json:"direct_files,omitempty"`
 	NonfileDigest string `json:"nonfile_digest,omitempty"`
 	Git           bool   `json:"git"`
 	Root          string `json:"root,omitempty"`

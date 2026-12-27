@@ -48,18 +48,28 @@ func projectExtraStamp(ctx context.Context, svc *Service, store *TaskStore, kind
 	if err != nil {
 		return "", err
 	}
-	baseline.NonfileDigest = projectNonfileDigest(projectNonfileCandidates(ctx, store, task.ID, run.ID))
+	revision, graph := 0, ""
+	if run == nil {
+		baseline.DirectReply = a.DirectReply
+		baseline, err = bindDirectReview(ctx, store, task, path, a.DirectFiles, baseline)
+		if err != nil {
+			return "", err
+		}
+	} else {
+		revision, graph = run.Revision, WorkflowGraphHash(run.Graph)
+		baseline.NonfileDigest = projectNonfileDigest(projectNonfileCandidates(ctx, store, task.ID, run.ID))
+	}
 	if baseline.NonfileDigest != "" && !baseline.Git {
 		baseline.Root = path
 	}
-	if !baseline.Git && baseline.NonfileDigest == "" || baseline.Dirty {
+	if !baseline.Git && baseline.NonfileDigest == "" && baseline.DirectDigest == "" || baseline.Dirty {
 		return "", errors.New("independent review requires a clean Git commit")
 	}
 	snapshot, err := json.Marshal(struct {
 		Revision int
 		Graph    string
 		Baseline ProjectDeliveryBaseline
-	}{run.Revision, WorkflowGraphHash(run.Graph), baseline})
+	}{revision, graph, baseline})
 	return string(snapshot), err
 }
 
@@ -88,13 +98,19 @@ func (r *projectActionResume) applyProjectExtra(ctx context.Context, p projectCl
 	if err := VerifyProjectDeliveryBaseline(ctx, expected.Baseline.Root, expected.Baseline); err != nil {
 		return err
 	}
-	return r.svc.StartProjectDeliveryReview(ctx, task.RootID, task.ID, run.ID, p.actionID(), *a.Reviewer, expected.Baseline)
+	return r.svc.StartProjectDeliveryReview(ctx, task.RootID, task.ID, runIDOf(run), p.actionID(), *a.Reviewer, expected.Baseline)
 }
 
 func projectReviewLabel(stamp string) string {
 	var expected struct{ Baseline ProjectDeliveryBaseline }
 	if json.Unmarshal([]byte(stamp), &expected) != nil {
 		return "invalid snapshot"
+	}
+	if expected.Baseline.DirectReply {
+		return "确认只验收本次历史回复正文，不含代码或文件交付。"
+	}
+	if expected.Baseline.DirectDigest != "" {
+		return "历史对话交付 " + expected.Baseline.DirectFiles
 	}
 	if expected.Baseline.NonfileDigest != "" {
 		return strings.TrimSpace("非文件交付 " + expected.Baseline.Commit)

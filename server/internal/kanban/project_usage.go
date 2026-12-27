@@ -82,11 +82,18 @@ func projectTurnEvidence(ctx context.Context, t *ProjectContextTurn, store *Task
 		}
 		if !ok || run == nil || run.TaskID != task {
 			out["state"] = "no_current_run"
-			return marshalRouterToolJSON(out)
+			if view != "review" || run != nil || ok {
+				return marshalRouterToolJSON(out)
+			}
+			if _, err := projectDirectExchange(ctx, store, card); err != nil {
+				return marshalRouterToolJSON(out)
+			}
+			out["state"] = "direct_conversation"
+		} else {
+			out["run_id"] = run.ID
 		}
-		out["run_id"] = run.ID
 		if view == "review" {
-			review, err := svc.ProjectDeliveryReviewStatus(ctx, t.RootID, task, run.ID)
+			review, err := svc.ProjectDeliveryReviewStatus(ctx, t.RootID, task, runIDOf(run))
 			if err != nil {
 				return "", errors.New("REVIEW_UNAVAILABLE")
 			}
@@ -95,6 +102,9 @@ func projectTurnEvidence(ctx context.Context, t *ProjectContextTurn, store *Task
 			for i, text := range review.Findings {
 				clean, _ := redactRouterReadContent(text)
 				review.Findings[i], _ = truncateRouterReadContent(clean, 2000)
+			}
+			if review.Baseline.DirectReply && review.Status == "passed" && directReplyReviewed(ctx, svc, store, card, "", projectDirectReplyRef(review.Baseline.DirectDigest)) {
+				out["evidence_ref"] = projectDirectReplyRef(review.Baseline.DirectDigest)
 			}
 			out["review"] = review
 		} else {

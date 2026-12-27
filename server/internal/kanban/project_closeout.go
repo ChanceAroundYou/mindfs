@@ -15,6 +15,8 @@ import (
 
 // A model can propose one action. Only the separately claimed approval may apply it.
 type projectCloseoutArgs struct {
+	DirectReply bool                  `json:"direct_reply,omitempty"`
+	DirectFiles []string              `json:"direct_files,omitempty"`
 	Control     *projectRunControl    `json:"control,omitempty"`
 	Reviewer    *RouterSelection      `json:"reviewer,omitempty"`
 	At          string                `json:"at,omitempty"`
@@ -61,6 +63,8 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 			description = "按当前 run_id 和 revision 逐项申请 pause 暂停、resume 恢复已暂停运行、edit 修改未执行部分（提供完整 graph）、answer 回答 Worker 问题（ask_id 和 answers）。不能回答审批。"
 		}
 		if kind == "review" {
+			properties["direct_reply"] = map[string]any{"type": "boolean", "description": "历史对话仅交付回复正文时设为 true，须由用户确认不含代码或文件交付。"}
+			properties["direct_files"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "无 Run 历史对话的文件交付必填，列出要复核的相对文件路径。"}
 			properties["reviewer"] = objectSchema(map[string]any{
 				"agent":  map[string]any{"type": "string", "enum": []string{"codex"}},
 				"model":  map[string]any{"type": "string", "description": "已配置的独立复核模型 ID，遵守用户约定"},
@@ -89,6 +93,10 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 			properties["summary"] = map[string]any{"type": "string"}
 			required = append(required, "summary")
 		}
+		if directReviewScope(kind) {
+			required = append([]string{"action_seq", "task_id"}, required[3:]...)
+			description += "已有 Run 时必须提供精确 run_id。历史对话无 Run 时省略 run_id，先用 direct_files 复核，再按同一清单登记文件产物。"
+		}
 		in.Tools = append(in.Tools, RouterToolSpec{Name: name, Description: description, Object: RouterToolTask, Action: kind, Class: RouterToolWrite, Mutability: RouterToolMutable, InputSchema: objectSchema(properties, required), Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			return executeProjectCloseout(ctx, turn, store, pilot, kind, raw)
 		}})
@@ -107,7 +115,7 @@ func executeProjectCloseout(ctx context.Context, turn *ProjectContextTurn, store
 	if err := dec.Decode(&args); err != nil {
 		return "", err
 	}
-	if dec.Decode(new(any)) != io.EOF || args.ActionSeq == nil || *args.ActionSeq < 0 || strings.TrimSpace(args.TaskID) == "" || strings.TrimSpace(args.RunID) == "" {
+	if dec.Decode(new(any)) != io.EOF || args.ActionSeq == nil || *args.ActionSeq < 0 || strings.TrimSpace(args.TaskID) == "" || (strings.TrimSpace(args.RunID) == "" && !directReviewScope(kind)) {
 		return "", errors.New("project closeout: action_seq, task_id and run_id required")
 	}
 	turn.actionMu.Lock()
@@ -208,7 +216,7 @@ func closeoutResponse(ask *projectApprovalRequested, state string, processed boo
 }
 
 func normalizeProjectCloseout(kind string, a *projectCloseoutArgs) error {
-	if a.ActionSeq == nil || *a.ActionSeq < 0 || strings.TrimSpace(a.TaskID) == "" || strings.TrimSpace(a.RunID) == "" || !isCloseoutScope(kind) {
+	if a.ActionSeq == nil || *a.ActionSeq < 0 || strings.TrimSpace(a.TaskID) == "" || a.RunID != strings.TrimSpace(a.RunID) || a.RunID == "" && !directReviewScope(kind) || (kind != "review" || a.RunID != "") && (a.DirectFiles != nil || a.DirectReply) || a.DirectReply && a.DirectFiles != nil || !isCloseoutScope(kind) {
 		return ErrProjectActionSubmitInvalid
 	}
 	if (kind == "control_run") != (a.Control != nil) {
@@ -258,7 +266,12 @@ func checkProjectCloseout(ctx context.Context, svc *Service, store *TaskStore, r
 	if err != nil {
 		return fail(err)
 	}
-	if !current || run == nil || run.ID != a.RunID || run.TaskID != task.ID {
+	direct := !current && run == nil && a.RunID == "" && directReviewScope(kind)
+	if direct {
+		if _, err := projectDirectExchange(ctx, store, task); err != nil {
+			return fail(err)
+		}
+	} else if !current || run == nil || run.ID != a.RunID || run.TaskID != task.ID {
 		return fail(errors.New("project closeout: run is not current for task"))
 	}
 	if kind == "archive_task" {
@@ -274,7 +287,10 @@ func checkProjectCloseout(ctx context.Context, svc *Service, store *TaskStore, r
 		_, stamp, err := projectControlTarget(ctx, store, run, a)
 		return task, run, stamp, err
 	}
-	stamp := fmt.Sprintf("%d", run.Revision)
+	stamp := ""
+	if run != nil {
+		stamp = fmt.Sprintf("%d", run.Revision)
+	}
 	if kind == "control_run" {
 		stamp, err := projectRunControlStamp(ctx, store, task, run, a.Control)
 		return task, run, stamp, err
@@ -290,7 +306,7 @@ func checkProjectCloseout(ctx context.Context, svc *Service, store *TaskStore, r
 		}
 		return task, run, fmt.Sprintf("%s:%d:%s", stamp, row.ExecutionGen, row.Status), nil
 	}
-	review, err := svc.ProjectDeliveryReviewStatus(ctx, root, task.ID, run.ID)
+	review, err := svc.ProjectDeliveryReviewStatus(ctx, root, task.ID, a.RunID)
 	if err != nil {
 		return fail(err)
 	}
@@ -311,7 +327,12 @@ func checkProjectCloseout(ctx context.Context, svc *Service, store *TaskStore, r
 	if err != nil {
 		return fail(err)
 	}
-	if baseline.Git || review.Status != "not_requested" {
+	if direct {
+		if review.Status != "passed" || review.Baseline.DirectDigest == "" || verifyDirectReview(ctx, store, task, path, review.Baseline) != nil {
+			return fail(errors.New("project closeout: current independent direct review required"))
+		}
+		stamp = review.ActionID + ":" + review.Baseline.DirectDigest
+	} else if baseline.Git || review.Status != "not_requested" {
 		if review.Status != "passed" || review.RunRevision != run.Revision || review.GraphHash != run.GraphHash {
 			return fail(errors.New("project closeout: independent review required for this run"))
 		}
@@ -322,7 +343,7 @@ func checkProjectCloseout(ctx context.Context, svc *Service, store *TaskStore, r
 	}
 	items := a.Items
 	if kind == "complete_task" {
-		saved, err := store.ListAcceptanceItems(ctx, task.ID, run.ID)
+		saved, err := store.ListAcceptanceItems(ctx, task.ID, a.RunID)
 		if err != nil {
 			return fail(err)
 		}
@@ -337,6 +358,9 @@ func checkProjectCloseout(ctx context.Context, svc *Service, store *TaskStore, r
 			return fail(err)
 		}
 		stamp += ":" + projectPayloadHash(string(b))
+	}
+	if direct && !directAcceptanceMatches(items, review.Baseline) {
+		return fail(errors.New("project closeout: artifacts differ from direct review"))
 	}
 	if err := validateProjectAcceptanceEvidence(ctx, svc, store, task, run, items); err != nil {
 		return fail(err)
