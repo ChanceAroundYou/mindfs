@@ -148,6 +148,7 @@ func openSessionMetaDB(dbFile string) (db *sql.DB, err error) {
 		`ALTER TABLE sessions ADD COLUMN aux_has_plan INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE sessions ADD COLUMN aux_has_todos INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE sessions ADD COLUMN aux_has_task INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE sessions ADD COLUMN last_exchange_agent TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE sessions ADD COLUMN last_context_window_total_tokens INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE sessions ADD COLUMN last_context_window_model_context_window INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE sessions ADD COLUMN pinned_at TEXT`,

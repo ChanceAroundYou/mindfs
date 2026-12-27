@@ -28145,3 +28145,28 @@ groups:
       - "web/src/services/session/sessionWindowFetch.ts:export function beginWindowSelection"
       - "web/src/app/useSessionSelection.ts:beginWindowSelection(targetRoot, key, nextNode)"
       - "web/src/components/session/useSessionTailRefresh.ts:coveredTailReset(event.payload"
+
+  - id: G-WUR
+    title: "发送后立即显示本轮 Agent 图标"
+    kind: feature
+    symptom: "从 Claude 切到 Codex 后，侧栏、置顶和任务卡仍显示上一轮徽标。"
+    why: "上下文游标只在回复后推进。列表从会话元数据读取最新消息的执行者，防止延迟列表和旧图标地址覆盖发送时的选择。"
+    files:
+      - "web/src/app/realtimeWsUserMessage.ts"
+      - "server/internal/session/manager_exchange_write.go"
+      - "server/internal/session/manager_meta.go"
+      - "server/internal/session/manager_sql_statements.go"
+      - "server/internal/session/manager_sqlite.go"
+      - "server/internal/session/types.go"
+      - "server/internal/session/types_infer.go"
+      - "server/internal/session/list_agent_test.go"
+      - "web/src/components/agent/useCachedAgentIcon.ts"
+      - "web/src/services/session/sessionListMerge.ts"
+      - "web/tests/session-agent-list.test.ts"
+    tests:
+      - "server/internal/session/list_agent_test.go"
+      - "web/tests/session-agent-list.test.ts"
+    anchors:
+      - "server/internal/session/manager_exchange_write.go:session.lastExchangeAgent = resolvedAgent"
+      - "server/internal/session/types_infer.go:return s.lastExchangeAgent"
+      - "web/src/components/agent/useCachedAgentIcon.ts:return iconCache.get(url) ??"

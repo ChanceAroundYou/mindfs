@@ -104,6 +104,7 @@ func (m *Manager) addExchangeForAgentAtWithIdentityFactory(session *Session, rol
 	session.Exchanges = append(session.Exchanges, record)
 	session.UpdatedAt = record.Timestamp
 	if resolvedAgent != "" {
+		session.lastExchangeAgent = resolvedAgent
 		if session.AgentCtxSeq == nil {
 			session.AgentCtxSeq = map[string]int{}
 		}

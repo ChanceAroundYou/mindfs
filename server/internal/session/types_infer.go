@@ -75,6 +75,10 @@ func InferAgentFromSession(s *Session) string {
 			return agent
 		}
 	}
+	// 用户行先于回复落盘。上下文游标要到回复后才推进。
+	if s.lastExchangeAgent != "" {
+		return s.lastExchangeAgent
+	}
 	best := ""
 	bestSeq := -1
 	for agent, seq := range s.AgentCtxSeq {

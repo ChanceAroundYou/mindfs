@@ -7,6 +7,7 @@ export type PinAwareSessionItem = {
   pinned_at?: string | null;
   /** 服务端 `/api/replying-sessions` 的旁路真值，由前端盖上（见 appSession.applyPendingToMultiProjectGroups）。 */
   pending?: boolean;
+  agent?: string;
 };
 
 /**
@@ -97,7 +98,7 @@ export function keepActivityTime<T extends PinAwareSessionItem>(previous: T | un
   const previousTime = Date.parse(previous?.updated_at || "");
   const nextTime = Date.parse(item.updated_at || "");
   if (previous && Number.isFinite(previousTime) && (!Number.isFinite(nextTime) || previousTime > nextTime)) {
-    return { ...item, updated_at: previous.updated_at };
+    return { ...item, updated_at: previous.updated_at, ...(previous.pending && previous.agent ? { agent: previous.agent } : {}) };
   }
   return item;
 }

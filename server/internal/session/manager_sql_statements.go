@@ -13,7 +13,7 @@ const (
 	maxExchangeLineBytes = 64 << 20
 	// CUSTOM(G-X): 不再 SELECT/写入 pinned_at —— 置顶的唯一权威是主节点的 pins 表
 	// （server/internal/pins）。两处一起断：只断一半会留下「写进去但读不回」的假退役。
-	sessionMetaColumns = `key, type, parent_session_key, parent_tool_call_id, source, task_id, model, shell, plan_mode, name, related_files_json, related_worktree_json, work_dir, aux_ask_user_waiting, aux_approval_waiting, aux_has_plan, aux_has_todos, aux_has_task, last_error, last_context_window_total_tokens, last_context_window_model_context_window, archived_at, created_at, updated_at, closed_at`
+	sessionMetaColumns = `key, type, parent_session_key, parent_tool_call_id, source, task_id, last_exchange_agent, model, shell, plan_mode, name, related_files_json, related_worktree_json, work_dir, aux_ask_user_waiting, aux_approval_waiting, aux_has_plan, aux_has_todos, aux_has_task, last_error, last_context_window_total_tokens, last_context_window_model_context_window, archived_at, created_at, updated_at, closed_at`
 	selectSessionSQL   = `
 	SELECT ` + sessionMetaColumns + `
 	FROM sessions`
@@ -39,14 +39,15 @@ DELETE FROM session_agent_bindings
 WHERE session_key = ?`
 	upsertSessionMetaSQL = `
 INSERT INTO sessions (
-		key, type, parent_session_key, parent_tool_call_id, source, task_id, model, shell, plan_mode, name, related_files_json, related_worktree_json, work_dir, aux_ask_user_waiting, aux_approval_waiting, aux_has_plan, aux_has_todos, aux_has_task, last_error, last_context_window_total_tokens, last_context_window_model_context_window, archived_at, created_at, updated_at, closed_at
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		key, type, parent_session_key, parent_tool_call_id, source, task_id, last_exchange_agent, model, shell, plan_mode, name, related_files_json, related_worktree_json, work_dir, aux_ask_user_waiting, aux_approval_waiting, aux_has_plan, aux_has_todos, aux_has_task, last_error, last_context_window_total_tokens, last_context_window_model_context_window, archived_at, created_at, updated_at, closed_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(key) DO UPDATE SET
 	type = excluded.type,
 	parent_session_key = excluded.parent_session_key,
 	parent_tool_call_id = excluded.parent_tool_call_id,
 	source = excluded.source,
 	task_id = excluded.task_id,
+	last_exchange_agent = excluded.last_exchange_agent,
 	model = excluded.model,
 	shell = excluded.shell,
 	plan_mode = excluded.plan_mode,
@@ -74,6 +75,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 	parent_tool_call_id TEXT NOT NULL DEFAULT '',
 	source TEXT NOT NULL DEFAULT '',
 	task_id TEXT NOT NULL DEFAULT '',
+	last_exchange_agent TEXT NOT NULL DEFAULT '',
 	model TEXT NOT NULL DEFAULT '',
 	shell TEXT NOT NULL DEFAULT '',
 	plan_mode INTEGER NOT NULL DEFAULT 0,

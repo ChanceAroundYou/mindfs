@@ -101,6 +101,7 @@ func sessionMetaUpsertArgs(session *Session) ([]any, error) {
 		session.ParentToolCallID,
 		session.Source,
 		session.TaskID,
+		session.lastExchangeAgent,
 		session.Model,
 		session.Shell,
 		boolToSQLiteInt(session.PlanMode),
@@ -146,6 +147,7 @@ func scanSessionMetaRow(scanner rowScanner, extra ...any) (*Session, error) {
 		parentToolCallID    string
 		source              string
 		taskID              string
+		lastExchangeAgent   string
 		model               string
 		shell               string
 		planMode            int
@@ -173,6 +175,7 @@ func scanSessionMetaRow(scanner rowScanner, extra ...any) (*Session, error) {
 		&parentToolCallID,
 		&source,
 		&taskID,
+		&lastExchangeAgent,
 		&model,
 		&shell,
 		&planMode,
@@ -196,19 +199,20 @@ func scanSessionMetaRow(scanner rowScanner, extra ...any) (*Session, error) {
 		return nil, err
 	}
 	session := &Session{
-		Key:              key,
-		Type:             typ,
-		ParentSessionKey: parentSessionKey,
-		ParentToolCallID: parentToolCallID,
-		Source:           source,
-		TaskID:           taskID,
-		Model:            model,
-		Shell:            shell,
-		PlanMode:         planMode != 0,
-		Name:             name,
-		WorkDir:          workDir,
-		Exchanges:        []Exchange{},
-		RelatedFiles:     []RelatedFile{},
+		Key:               key,
+		Type:              typ,
+		ParentSessionKey:  parentSessionKey,
+		ParentToolCallID:  parentToolCallID,
+		Source:            source,
+		TaskID:            taskID,
+		lastExchangeAgent: lastExchangeAgent,
+		Model:             model,
+		Shell:             shell,
+		PlanMode:          planMode != 0,
+		Name:              name,
+		WorkDir:           workDir,
+		Exchanges:         []Exchange{},
+		RelatedFiles:      []RelatedFile{},
 		Aux: SessionAuxFlags{
 			AskUserWaiting:  auxAskUserWaiting != 0,
 			ApprovalWaiting: auxApprovalWaiting != 0,
