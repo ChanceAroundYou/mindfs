@@ -163,6 +163,13 @@ func pressureThreshold(in PolicyInput) int {
 // batch limits. The fallback target recorded for hysteresis is the existing
 // protected tail (KeepTailTokens), which bounds how far a fold event drains.
 func DecidePolicy(cfg Config, in PolicyInput) (Budget, Decision) {
+	return decideWindowPolicy(cfg, in, false)
+}
+
+const pressureMinNet = 4096
+
+// legacy is used solely by the no-write shadow on the same frozen inputs.
+func decideWindowPolicy(cfg Config, in PolicyInput, legacy bool) (Budget, Decision) {
 	netThreshold := cfg.NetSavingsTokens
 	if netThreshold <= 0 {
 		netThreshold = DefaultNetSavingsTokens
@@ -235,14 +242,25 @@ func DecidePolicy(cfg Config, in PolicyInput) (Budget, Decision) {
 	}
 	if decision.PressureLatched {
 		if cfg.windowPolicy.weight != 0 {
-			// Allow one small rescue at entry. While pressure persists, require
-			// a full batch for another rewrite inside the normal interval.
-			if in.PressureLatched && in.HasCommitted && in.RequestsSinceCommit < interval {
-				if in.PendingNet < netThreshold {
-					decision.Decision, decision.PolicyReason, decision.DelayReason = GateBatchPending, PolicyBatchPending, DelayBatchInterval
+			// Large serialized reasoning fields can dwarf the actual window.
+			// Permit small rescues only when the last upstream context itself is
+			// critical, or a calibrated projection crosses it from pressure.
+			criticalAt := max(windowEmergency, in.Window-in.Window/20)
+			measured := in.Estimate.Actual > 0 && in.Estimate.ForwardEst > 0
+			critical := !legacy && in.Window > 0 && (current >= criticalAt || measured && current >= windowEmergency && projected >= criticalAt)
+			if !critical {
+				if !legacy {
+					foldBudget.MinNetTokens = pressureMinNet
+				}
+				delay := DelayBelowNetSavings
+				if in.PressureLatched && in.HasCommitted && in.RequestsSinceCommit < interval {
+					foldBudget.MinNetTokens = max(foldBudget.MinNetTokens, netThreshold)
+					delay = DelayBatchInterval
+				}
+				if in.PendingNet < foldBudget.MinNetTokens {
+					decision.Decision, decision.PolicyReason, decision.DelayReason = GateBatchPending, PolicyBatchPending, delay
 					return Budget{}, decision
 				}
-				foldBudget.MinNetTokens = netThreshold
 			}
 			// One bounded event, even when normal draining allows multiple chunks.
 			foldBudget.eventLimit = 262144

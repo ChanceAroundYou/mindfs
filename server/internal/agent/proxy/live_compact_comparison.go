@@ -106,4 +106,5 @@ func (s *FoldComparison) compare(sh *fold.PolicyShadows) {
 	add("nontext_prefix_model", sh.NonTextPrefixModel, baseline)
 	add("nontext_upper_bound", sh.NonTextUpperBound, baseline)
 	add("pressure_min_net", sh.PressureMinNet, baseline)
+	add("pressure_legacy", sh.PressureLegacy, baseline)
 }

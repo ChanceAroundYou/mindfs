@@ -30,9 +30,8 @@ func TestPolicyShadowsCompareOneSnapshot(t *testing.T) {
 	in.Estimate.Est, in.Current, in.PendingNet = 245000, 245000, 3000
 	items[0].net = 3000
 	stats = comparePolicyShadows(cfg, in, window, 100000, session, items, nil)
-	if stats.Lane != "pressure" || stats.DefaultRail != nil || stats.Baseline.NewBlocks != 1 ||
-		stats.PressureMinNet.NewBlocks != 0 || stats.PressureMinNet.MinNetTokens != 4096 ||
-		stats.PressureMinNet.DelayReason != DelayBelowNetSavings {
+	if stats.Lane != "pressure" || stats.DefaultRail != nil || stats.Baseline.NewBlocks != 0 ||
+		stats.PressureLegacy == nil || stats.PressureLegacy.NewBlocks != 1 || stats.Baseline.DelayReason != DelayBelowNetSavings {
 		t.Fatalf("pressure comparison: %+v", stats)
 	}
 

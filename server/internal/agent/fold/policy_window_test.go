@@ -65,7 +65,7 @@ func TestWindowPolicyRailsAndPressure(t *testing.T) {
 			}
 		}
 		in := policyInputAt(tt.pressure)
-		in.Window, in.PendingNet = tt.window, 3200
+		in.Window, in.PendingNet = tt.window, 4096
 		b, d := DecidePolicy(cfg, in)
 		if !d.PressureLatched || !b.CommitNew || b.eventLimit <= 0 {
 			t.Fatal(b, d)
@@ -153,6 +153,50 @@ func TestCodexPressureUsesLastUsageWithLargeWireEstimate(t *testing.T) {
 		if err != nil || out.PolicyReason != PolicyWindowEmergency || out.WindowEmergencyToken != 230000 ||
 			out.Projected != 240000 || out.NewBlocks != 1 {
 			t.Fatalf("preview=%v reason=%s projected=%d line=%d new=%d err=%v", preview, out.PolicyReason, out.Projected, out.WindowEmergencyToken, out.NewBlocks, err)
+		}
+	}
+}
+
+func TestPressureMinimumWithEmergencyEscape(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		window int
+	}{{"anthropic", 200000}, {"responses", 258400}, {"responses", 475000}} {
+		cfg := phase1Config()
+		cfg.BatchInterval, cfg.NetSavingsTokens = 10, 8192
+		cfg.windowPolicy = policyForWindow(tc.name, tc.window)
+		in := policyInputAt(cfg.windowPolicy.pressure)
+		in.Window = tc.window
+		in.PendingNet = 4095
+		b, d := DecidePolicy(cfg, in)
+		if b.CommitNew || !d.PressureLatched || d.DelayReason != DelayBelowNetSavings {
+			t.Fatalf("small rescue accepted %v %+v", tc, b)
+		}
+		in.PendingNet++
+		b, d = DecidePolicy(cfg, in)
+		if !b.CommitNew || b.MinNetTokens != 4096 || d.PolicyReason != PolicyWindowEmergency {
+			t.Fatalf("floor lost %v %+v", tc, b)
+		}
+		in.PressureLatched = true
+		in.Current = tc.window*95/100 - 1
+		b, d = DecidePolicy(cfg, in)
+		if b.CommitNew || d.DelayReason != DelayBatchInterval {
+			t.Fatalf("interval lost: %+v", d)
+		}
+		in.Current++
+		in.PendingNet = 1200
+		b, d = DecidePolicy(cfg, in)
+		if !b.CommitNew || b.MinNetTokens != 0 || b.eventLimit <= 0 || d.PolicyReason != PolicyWindowEmergency {
+			t.Fatalf("blocked at 95%%: %+v", d)
+		}
+		in.Current = cfg.windowPolicy.pressure
+		in.Estimate.Est = tc.window * 10
+		if b, _ = DecidePolicy(cfg, in); b.CommitNew {
+			t.Fatal("wire size by itself bypassed savings floor")
+		}
+		in.Estimate.Growth = tc.window
+		if b, _ = DecidePolicy(cfg, in); b.CommitNew {
+			t.Fatal("unverified growth bypassed savings floor")
 		}
 	}
 }

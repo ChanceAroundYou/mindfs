@@ -5,7 +5,6 @@ const (
 	shadowMaxIntervals    = 512
 	shadowMaxWorkBytes    = 2 << 20
 	shadowMaxGeometryWork = 4_000_000
-	shadowPressureFloor   = 4096
 )
 
 // PolicyShadows compares planning decisions over one frozen request. These
@@ -26,6 +25,7 @@ type PolicyShadows struct {
 	NonTextPrefixModel       *PolicyShadowTrial `json:"nontext_prefix_model,omitempty"`
 	NonTextUpperBound        *PolicyShadowTrial `json:"nontext_upper_bound,omitempty"`
 	DefaultRailNonTextPrefix *PolicyShadowTrial `json:"default_rail_nontext_prefix_model,omitempty"`
+	PressureLegacy           *PolicyShadowTrial `json:"pressure_legacy,omitempty"`
 	PressureMinNet           *PolicyShadowTrial `json:"pressure_min_net,omitempty"`
 }
 
@@ -117,12 +117,9 @@ func comparePolicyShadows(cfg Config, in PolicyInput, window WindowResolution, b
 	}
 	switch stats.Lane {
 	case "pressure":
-		trial := baseline
-		if decision.PolicyReason == PolicyWindowEmergency {
-			budget.MinNetTokens = max(budget.MinNetTokens, shadowPressureFloor)
-			trial = evaluatePolicyShadow(cfg, decision, budget, bodyLen, session, items, profile)
-		}
-		stats.PressureMinNet = stats.changedVariant("pressure_min_net", baseline, trial)
+		oldBudget, oldDecision := decideWindowPolicy(cfg, in, true)
+		trial := evaluatePolicyShadow(cfg, oldDecision, oldBudget, bodyLen, session, items, profile)
+		stats.PressureLegacy = stats.changedVariant("pressure_legacy", baseline, trial)
 	case "ordinary":
 		defaults, defaultDecision, defaultBudget, defaultTrial := cfg, decision, budget, baseline
 		if cfg.RailTokens == 100000 && cfg.windowPolicy.rail > 0 && cfg.RailTokens != cfg.windowPolicy.rail {
