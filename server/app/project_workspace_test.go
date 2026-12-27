@@ -358,8 +358,8 @@ func testAccountChat(t *testing.T, role nodeinfo.Role) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if other.ProjectPilotControl == nil || other.ProjectPilotControl.Snapshot != nil {
-		t.Fatal("chat must not grant task takeover controls")
+	if other.ProjectPilotControl == nil || other.ProjectPilotControl.Snapshot == nil {
+		t.Fatal("alternate profile needs its own project task controls")
 	}
 	dir := t.TempDir()
 	var primaryProject string

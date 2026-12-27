@@ -261,12 +261,10 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 		src := newProjectDialogReadGrantSource(m, services.Kanban).(*projectDialogReadGrantSource)
 		src.accountID, src.projects, src.owners = userID, projects, owners
 		services.Kanban.SetProjectDialogReadGrantSource(src)
-		if primary {
+		if projects != nil && owners != nil {
 			services.ProjectPilotControl = m.pilotControl(services, src)
 			services.Kanban.ProjectTaskIntake = services.ProjectPilotControl.DialogTaskIntake(services)
 			services.Kanban.ProjectReviewAllowed = services.ProjectReviewerAvailable
-		} else if projects != nil && owners != nil {
-			services.ProjectPilotControl = &api.PilotControl{Workspace: m.projectWorkspace(services, src)}
 		}
 	}
 	services.Kanban.SetRouterBroadcaster(api.NewTaskRouterDecisionBroadcaster(services))
