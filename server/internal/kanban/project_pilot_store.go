@@ -85,6 +85,9 @@ func registerPilot(ctx context.Context, store *TaskStore, p *ProjectDialogAction
 	if err := ensurePilotRegistration(ctx, store.db); err != nil {
 		return err
 	}
+	if err := ensureProjectCutoverSchema(ctx, store.db); err != nil {
+		return err
+	}
 	// Expiry permits only the same actor and exact binding to explicitly renew.
 	res, err := store.db.ExecContext(ctx, `INSERT INTO project_pilot_registration
  (root_id,actor_id,project_id,root_instance,task_id,binding_revision,generation,expires_ns,revoked)

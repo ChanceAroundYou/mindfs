@@ -36,7 +36,7 @@ func TestLCProjectTurnLifetime(t *testing.T) {
 		if !strings.Contains(r.DeveloperInstructions, "Project Router") || strings.Contains(r.DeveloperInstructions, "当前 Task 的负责人") || r.PromptHash == RouterPromptHash() {
 			t.Error("project turn inherited task identity or prompt hash")
 		}
-		if !strings.Contains(r.DeveloperInstructions, "haiku") || !strings.Contains(r.DeveloperInstructions, "审批") {
+		if !strings.Contains(r.DeveloperInstructions, "用户指定") || !strings.Contains(r.DeveloperInstructions, "审批") {
 			t.Error("missing worker selection or approval policy")
 		}
 		if got := svc.RouterStatusForRoot(root).ActiveLanes; got != 1 {
