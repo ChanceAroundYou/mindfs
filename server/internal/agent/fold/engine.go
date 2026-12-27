@@ -397,6 +397,7 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 	decision.WouldFoldBlocks = out.FoldedBlocks
 
 	hadHistorical := len(replacements) > 0
+	historicalID := historyID(replacements)
 	replacements = append(replacements, ff.replacements...)
 	if len(replacements) == 0 {
 		out.Verdict = Verdict{Block: true, Reason: decision.Decision}
@@ -426,6 +427,7 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 		batch.NoteNewCommit(newKeys)
 	}
 	ff.commit()
+	out.HistoryID = historicalID
 	out.EarliestModified = replacements[0].Span.Start
 	out.Body = folded
 	out.Folded = true

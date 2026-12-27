@@ -7,12 +7,14 @@ import "mindfs/server/internal/agent/fold"
 const feedbackPause = 10
 
 type foldEconomics struct {
+	historyID              uint64
 	enabled, mixed         bool
 	stamp                  fold.PrefixStamp
 	ordinaryNet, stickyNet int
 }
 
 type foldFeedback struct {
+	expectedID                         uint64
 	generation, seq                    uint64
 	epoch                              int
 	prefixes                           fold.PrefixHistory
@@ -29,7 +31,11 @@ func (h *foldFeedback) deferOrdinary() bool { return h.pause > 0 }
 // Give credit for both the new fold and one reuse; avoid assuming a price.
 func (h *foldFeedback) observe(req *cacheSampleRequest, context, read int) {
 	e := req.economics
-	if !e.enabled || read <= 0 || read > context || req.seq == 0 {
+	// commitCacheSample already checked presence. A measured zero on a
+	// new ordinary fold can be the strongest cache break. Never treat it
+	// as a hot prefix or as the baseline for the next fold.
+	if !e.enabled || context <= 0 || read < 0 || read > context || req.seq == 0 ||
+		(read == 0 && e.ordinaryNet == 0 && !e.mixed) {
 		*h = foldFeedback{}
 		return
 	}
@@ -50,7 +56,8 @@ func (h *foldFeedback) observe(req *cacheSampleRequest, context, read int) {
 	}
 	fresh := context - read
 	if h.pendingNet > 0 {
-		if e.ordinaryNet == 0 && e.stickyNet == h.expectedSticky && h.excess > 2*h.pendingNet {
+		if e.ordinaryNet == 0 && e.stickyNet == h.expectedSticky &&
+			h.expectedID != 0 && e.historyID == h.expectedID && h.excess > 2*h.pendingNet {
 			h.losses++
 			if h.losses >= 2 {
 				h.pause = feedbackPause
@@ -63,6 +70,7 @@ func (h *foldFeedback) observe(req *cacheSampleRequest, context, read int) {
 	}
 	if e.ordinaryNet > 0 && adjacent && h.previousRead > 0 {
 		h.pendingNet = e.ordinaryNet
+		h.expectedID = e.historyID
 		h.expectedSticky = e.stickyNet + e.ordinaryNet
 		// Prompt growth alone can increase fresh input, and a smaller
 		// request alone can lower reads. Require both signals together.
@@ -77,7 +85,7 @@ func economicsFor(out fold.Outcome) foldEconomics {
 	}
 	mixed := (out.FirstForward != nil && out.FirstForward.NewBlocks > 0) ||
 		(out.NewBlocks > 0 && out.PolicyReason != fold.PolicyNetSavings)
-	return foldEconomics{enabled: true, mixed: mixed, stamp: out.Prefix, ordinaryNet: out.NewNetTokens, stickyNet: out.StickyNetTokens}
+	return foldEconomics{enabled: true, mixed: mixed, historyID: out.HistoryID, stamp: out.Prefix, ordinaryNet: out.NewNetTokens, stickyNet: out.StickyNetTokens}
 }
 
 // Never borrow a prefix across reset, reconnect, unobserved use or an in-flight

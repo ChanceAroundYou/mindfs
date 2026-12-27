@@ -2,6 +2,9 @@ package fold
 
 // Outcome is what one Fold call did.
 type Outcome struct {
+	// HistoryID is a process-local fingerprint of historical pointers and
+	// their positions. Never persist it or include it in diagnostics.
+	HistoryID uint64 `json:"-"`
 	// ForwardEstimate is computed by the mandatory structural validation scan.
 	ForwardEstimate int
 	// Prefix is valid for a verified forward without a new historical rewrite.

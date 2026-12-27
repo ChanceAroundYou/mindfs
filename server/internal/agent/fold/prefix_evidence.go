@@ -146,3 +146,14 @@ func (p *rebuildProfile) measuredRebuild(earliest int, s *Session) (int, int, bo
 	}
 	return 0, 0, false
 }
+
+// Include positions to distinguish repeated copies of the same tool result.
+// XOR keeps the fingerprint independent of render order (sticky first, new
+// second). The splice verifier rejects overlapping spans before admission.
+func historyID(replacements []Replacement) uint64 {
+	var id uint64
+	for _, r := range replacements {
+		id ^= maphash.Comparable(prefixSeed, r)
+	}
+	return id
+}

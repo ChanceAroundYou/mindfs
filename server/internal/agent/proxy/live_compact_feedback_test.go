@@ -11,7 +11,7 @@ func TestRecentRebuildDebtRequiresRepeatedComparableBatches(t *testing.T) {
 	var h foldFeedback
 	r := cacheSampleRequest{seq: 1, epoch: 2, generation: 3}
 	step := func(net, nonread, sticky int) {
-		r.economics = foldEconomics{ordinaryNet: net, stickyNet: sticky, enabled: true}
+		r.economics = foldEconomics{ordinaryNet: net, stickyNet: sticky, enabled: true, historyID: uint64(net + sticky)}
 		h.observe(&r, 101000, 101000-nonread)
 		r.seq++
 	}
@@ -136,7 +136,7 @@ func TestOrdinaryFeedbackIgnoresPromptGrowth(t *testing.T) {
 	var h foldFeedback
 	for i, net := range []int{0, 9000, 0, 9000, 0} {
 		r := cacheSampleRequest{seq: uint64(i + 1), economics: foldEconomics{
-			enabled: true, ordinaryNet: net, stickyNet: i / 2 * 9000,
+			enabled: true, ordinaryNet: net, stickyNet: i / 2 * 9000, historyID: 42,
 		}}
 		context := 101000
 		if net > 0 {
@@ -166,5 +166,44 @@ func TestMixedRewritesKeepPauseWithoutChargingLoss(t *testing.T) {
 		if h.pendingNet != 0 {
 			t.Fatal("mixed request was used as an ordinary cost baseline")
 		}
+	}
+}
+
+// A reported zero immediately after an ordinary rewrite is a possible full
+// cache break. A missing counter, a different pointer set with the same
+// estimated savings, or an unrelated zero must not corroborate that signal.
+func TestFeedbackCompleteMissAndReuseIdentity(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		read   int
+		nextID uint64
+		known  bool
+		want   bool
+	}{
+		{"explicit zero", 0, 11, true, true},
+		{"missing counter", 0, 11, false, false},
+		{"different pointers", 1000, 22, true, false},
+		{"matching pointers", 1000, 11, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			owner := &sessionState{generation: 2}
+			s := &Server{sessions: map[string]*sessionState{"t": owner}}
+			step := func(read int, present bool, net, sticky int, id uint64) {
+				req := s.bindCacheSampleRequestForOwner("t", owner, 100000, net > 0, "")
+				req.economics = foldEconomics{enabled: true, ordinaryNet: net, stickyNet: sticky, historyID: id}
+				totals := usageTotals{Seen: true, InputTokens: 110000 - read, CacheReadInputTokens: read}.withPresence(present, true, true)
+				if err := s.commitCacheSample(req, totals); err != nil {
+					t.Fatal(err)
+				}
+			}
+			step(100000, true, 0, 0, 0)
+			for i := range 2 {
+				step(tc.read, tc.known, 9000, i*9000, 11)
+				step(100000, true, 0, (i+1)*9000, tc.nextID)
+			}
+			if got := owner.live.feedback.deferOrdinary(); got != tc.want {
+				t.Fatalf("defer=%v want %v", got, tc.want)
+			}
+		})
 	}
 }
