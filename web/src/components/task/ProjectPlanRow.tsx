@@ -1,11 +1,12 @@
 import { useI18n } from "../../i18n";
-import type { ProjectPlan } from "../../shared/taskTypes";
+import type { ProjectPlan, ProjectPlanEntry } from "../../shared/taskTypes";
 import { DisclosureSummary } from "../common/ChevronIcon";
 import { MarkdownViewer } from "../common/MarkdownViewer";
 
 type ProjectPlanRowProps = {
   root: string;
   plan: ProjectPlan;
+  onRecovery?: () => void;
   counts?: { done: number; total: number };
 };
 
@@ -16,10 +17,22 @@ function roadmapSteps(text: string) {
   return steps.length > 1 && steps.every(step => step && !step.includes("→")) ? steps : null;
 }
 
-export function ProjectPlanRow({ root, plan, counts }: ProjectPlanRowProps) {
+export function planEntries(entries: ProjectPlanEntry[] | undefined, legacy?: string): ProjectPlanEntry[] {
+  const items = (entries ?? []).filter((item) => item.title?.trim());
+  return items.length ? items : legacy?.trim() ? [{ title: legacy.trim() }] : [];
+}
+
+function PlanValues({ items }: { items: ProjectPlanEntry[] }) {
+  if (items.length === 1 && !items[0].status?.trim()) return <>{items[0].title}</>;
+  return <ul>{items.map((item, index) => <li key={index}>{item.title}{item.status?.trim() && <> — {item.status}</>}</li>)}</ul>;
+}
+
+export function ProjectPlanRow({ root, plan, counts, onRecovery }: ProjectPlanRowProps) {
   const { t } = useI18n();
-  const goal = plan.goal?.trim();
-  const stage = plan.stage?.trim();
+  const goals = planEntries(plan.goals, plan.goal);
+  const stages = planEntries(plan.stages, plan.stage);
+  const goal = goals[0]?.title;
+  const stage = stages[0]?.title;
   const roadmap = plan.roadmap?.trim();
   const summary = stage || goal;
   const steps = roadmap ? roadmapSteps(roadmap) : null;
@@ -49,8 +62,8 @@ export function ProjectPlanRow({ root, plan, counts }: ProjectPlanRowProps) {
       <div className="pr-plan-body">
         {summary && (
           <dl>
-            {stage && <div className="pr-plan-current"><dt>{t("pr.stageLabel")}</dt><dd>{stage}</dd></div>}
-            {goal && goal !== stage && <div><dt>{t("pr.goalLabel")}</dt><dd>{goal}</dd></div>}
+            {stage && <div className="pr-plan-current"><dt>{t("pr.stageLabel")}</dt><dd><PlanValues items={stages} /></dd></div>}
+            {goal && (goals.length > 1 || goal !== stage || goals[0].status) && <div><dt>{t("pr.goalLabel")}</dt><dd><PlanValues items={goals} /></dd></div>}
           </dl>
         )}
         {roadmap && (
@@ -79,6 +92,7 @@ export function ProjectPlanRow({ root, plan, counts }: ProjectPlanRowProps) {
           </details>
         )}
         {!summary && !roadmap && <p>{t("pr.noPlan")}</p>}
+        {onRecovery && <button type="button" className="pr-older" onClick={onRecovery}>{t("pr.recovery")}</button>}
       </div>
     </details>
   );

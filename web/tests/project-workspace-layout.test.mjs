@@ -110,3 +110,17 @@ test('project selector forwards model capability, effective effort and project-o
   expect(controls).toContain('onEffortChange={currentSession.projectAgent.selectEffort}');
   expect(controls).toContain('effort={currentSession.effort}');
 });
+
+test("project users can preselect the next model while the current answer streams", () => {
+  const controls = read('../src/components/action/ActionBarControls.tsx');
+  const panel = read('../src/components/task/ProjectWorkspace.tsx');
+  expect(controls).not.toContain("lockModel={currentSession.pending}");
+  expect(panel).toContain("w.selectNext");
+  expect(panel).toContain("pr.nextModel");
+  expect(panel).not.toContain("!w.pending && !w.busy");
+});
+
+test('recovery task choices show names without task numbers', () => {
+  const recovery = read('../src/components/task/ProjectTaskRecovery.tsx');
+  expect(recovery).not.toContain('task_number');
+});

@@ -218,7 +218,6 @@ export function ActionBarControls(props: ActionBarControlsProps) {
             effort={currentSession.effort}
             onEffortChange={currentSession.projectAgent.selectEffort}
             projectEffort
-            lockModel={currentSession.pending}
             compact allowDefaultModel defaultExpandOptions viewportMenu
             onOpenChange={setAgentSelectorOpen}
           />

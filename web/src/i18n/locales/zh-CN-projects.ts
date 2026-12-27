@@ -1,5 +1,5 @@
 export const zhCNProjects = {
-  "pr.partial": "任务已创建，接管尚未确认。请打开任务详情刷新预检，核对项目对话后再继续。请勿重复创建。",
+  "pr.partial": "任务已保留，尚未接管。请在项目对话的「项目计划」中查看任务权限与恢复。",
   "pr.display": "项目视图",
   "pr.board": "任务看板",
   "pr.split": "分屏",
@@ -14,7 +14,10 @@ export const zhCNProjects = {
   "pr.noPlan": "还没有项目计划。在对话中说明目标和阶段，Router 会据此整理计划。",
   "pr.newTask": "新任务",
   "pr.taskCount": "{count} 项",
-  "pr.failed": "操作未确认。请核对最新状态后再试。",
+  "pr.nextModel": "下轮使用 {model}",
+  "pr.modelFailed": "未能切换项目模型，请核对当前选型。",
+  "pr.stopFailed": "未确认停止，请核对本轮回复是否仍在进行。",
+  "pr.failed": "消息发送未确认，请核对对话记录。重试相同内容会沿用原请求。",
   "pr.project_origin": "当前页面来源未获允许。请从目标节点的 {appName} 页面打开项目。",
   "pr.project_account": "当前账户的项目工作区暂不可用，请重新打开项目。",
   "pr.project_binding": "无法核对当前项目的目录或归属，请检查项目绑定。",

@@ -33,6 +33,9 @@ export function useProjectWorkspace(root: string, node: string, open: boolean) {
   const [more, setMore] = useState(false);
   const [error, setError] = useState<"load" | "write" | null>(null);
   const [denied, setDenied] = useState<WorkspaceAccessError["reason"]>();
+  type Selection = Extract<WorkspaceAction, { action: "select_agent" }>;
+  const [queued, setQueued] = useState<Selection>();
+  const [failedAction, setFailedAction] = useState<WorkspaceAction["action"]>();
   const [busy, setBusy] = useState(false);
   const [width, setWidth] = useState(40);
   const sequence = useRef(0);
@@ -48,6 +51,7 @@ export function useProjectWorkspace(root: string, node: string, open: boolean) {
         setDenied(undefined);
         const changed = next.project_id !== project.current;
         if (changed) {
+          setQueued(undefined);
           if (project.current) attempt.current = { text: "", id: "" };
           project.current = next.project_id;
         }
@@ -99,6 +103,7 @@ export function useProjectWorkspace(root: string, node: string, open: boolean) {
       await refresh();
       return true;
     } catch {
+      setFailedAction(action.action);
       setError("write");
       await refresh();
     } finally {
@@ -106,6 +111,26 @@ export function useProjectWorkspace(root: string, node: string, open: boolean) {
       setBusy(false);
     }
   };
+  // Keep the SDK that owns the current turn alive. Never apply a queued
+  // selection to a new binding or overwrite a newer choice on another client.
+  const [basis, setBasis] = useState<string>();
+  const modelKey = JSON.stringify([view?.project_id, view?.session_key, view?.model, view?.effort]);
+  const selectNext = (agent: string, model: string, effort?: string) => {
+    const change: Selection = { action: "select_agent", agent, model, effort };
+    if (!pending) return void apply(change);
+    setBasis(modelKey);
+    setQueued(change);
+  };
+  useEffect(() => {
+    if (!queued || busy || writing.current || error === "load" || !open) return;
+    if (basis !== modelKey) {
+      setQueued(undefined);
+      return;
+    }
+    if (pending) return;
+    setQueued(undefined);
+    void apply(queued);
+  }, [basis, queued, modelKey, busy, error, open, pending, view]);
   const stop = async () => {
     if (stopId) await apply({ action: "stop", message_id: stopId });
   };
@@ -119,6 +144,7 @@ export function useProjectWorkspace(root: string, node: string, open: boolean) {
   };
   return {
     view,
+    selectNext, queued, failedAction, cancelNext: () => setQueued(undefined),
     mobileEnterKeySends: loadMobileEnterKeySends(),
     sendShortcut: loadSendShortcut(),
     history,

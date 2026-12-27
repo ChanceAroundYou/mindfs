@@ -28,11 +28,12 @@ const (
 // Task 是看板上的一张卡。任务没有阶段：一次用户留言 = 一轮对话，
 // 由 Router（ActivityService）决定这一轮跑工作流还是跑普通会话。
 type Task struct {
-	PendingAsks []TaskPendingAsk `json:"pending_asks,omitempty"`
-	ID          string           `json:"id"`
-	TaskNumber  int              `json:"task_number"`
-	RootID      string           `json:"root_id"`
-	Name        string           `json:"name,omitempty"`
+	ProjectManaged bool             `json:"project_managed,omitempty"` // 仅展示调度归属，不表示执行权限。
+	PendingAsks    []TaskPendingAsk `json:"pending_asks,omitempty"`
+	ID             string           `json:"id"`
+	TaskNumber     int              `json:"task_number"`
+	RootID         string           `json:"root_id"`
+	Name           string           `json:"name,omitempty"`
 	// TaskTemplateID / TaskTemplateName 是**冻结列**：模板功能已下线（Phase 3），
 	// 不再写入，也不再回查任何模板库；只为历史任务保留来源标签的只读展示。
 	TaskTemplateID     string `json:"task_template_id,omitempty"`

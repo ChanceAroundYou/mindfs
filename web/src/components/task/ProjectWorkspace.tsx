@@ -1,3 +1,5 @@
+import type { KanbanTask } from "../../shared/taskTypes";
+import { ProjectTaskRecovery } from "./ProjectTaskRecovery";
 import { createPortal } from "react-dom";
 import { useContext, useMemo, useState, type ReactNode } from "react";
 import { ProjectWorkspaceHeader } from "../../layout/ProjectWorkspaceHeader";
@@ -15,6 +17,8 @@ type WorkspaceProps = {
   mobile: boolean;
   counts?: { done: number; total: number };
   children: ReactNode;
+  tasks?: KanbanTask[];
+  onTaskChanged?: () => void;
 };
 
 export function ProjectWorkspace(props: WorkspaceProps) {
@@ -22,10 +26,11 @@ export function ProjectWorkspace(props: WorkspaceProps) {
   return <NodeWorkspace key={JSON.stringify([props.node, props.root])} {...props} />;
 }
 
-function NodeWorkspace({ root, node, name, mobile, counts, children }: WorkspaceProps) {
+function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, onTaskChanged }: WorkspaceProps) {
   const { t } = useI18n();
   // Mount the editor on first open, then keep its selection and draft across view switches.
   const [selected, setSelected] = useState<"board" | "split" | "chat">();
+  const [recovery, setRecovery] = useState(false);
   const mode = selected ?? "board";
   const visible = mode !== "board";
   const w = useProjectWorkspace(root, node, visible);
@@ -43,10 +48,10 @@ function NodeWorkspace({ root, node, name, mobile, counts, children }: Workspace
     options,
     disabled: w.busy || w.error === "load",
     selectEffort: (effort = "") => {
-      if (!w.busy) void w.apply({ action: "select_agent", agent, model: model.join(" "), effort });
+      if (!w.busy) w.selectNext(w.queued?.agent ?? agent, w.queued?.model ?? model.join(" "), effort);
     },
     select: (next: string, id = "") => {
-      if (!w.pending && !w.busy) void w.apply({ action: "select_agent", agent: next, model: id });
+      if (!w.busy) w.selectNext(next, id);
     },
   } : undefined;
   const exchanges = useMemo(() => w.history.flatMap(msg => {
@@ -82,14 +87,17 @@ function NodeWorkspace({ root, node, name, mobile, counts, children }: Workspace
         {selected && <aside hidden={!visible} className="pr-panel" style={{ flexBasis: showBoard ? w.width + "%" : "100%" }}>
           {(view || unverified || w.error) && (
             <div className="pr-head">
-              {view && <ProjectPlanRow root={root} plan={view} counts={counts} />}
-              {Boolean(view?.pilots?.length) && <details><summary>{t("pr.pilots")}</summary><ul>
-                {view!.pilots!.map(p => <li key={p.task_id}>{p.task_id} · {t(p.eligible ? "pr.pilotActive" : "pr.pilotInactive")} · <time dateTime={p.expires_at}>{new Date(p.expires_at).toLocaleString()}</time>{!p.eligible && p.reason ? ` · ${p.reason}` : ""}</li>)}
-              </ul></details>}
+              {view && <ProjectPlanRow root={root} plan={view} counts={counts}
+                onRecovery={tasks?.length ? () => setRecovery(true) : undefined} />}
+              {visible && recovery && <ProjectTaskRecovery root={root} node={node} tasks={tasks || []}
+                close={() => setRecovery(false)} onChanged={() => { onTaskChanged?.(); void w.refresh(); }} />}
               {w.history[w.history.length - 1]?.state === "stopped" && <p role="status">{t("pr.msg.stopped")}</p>}
+              {w.queued && <p role="status">{t("pr.nextModel", { model: [w.queued.agent, w.queued.model, w.queued.effort].filter(Boolean).join(" ") })}
+                <button type="button" className="pr-older" onClick={w.cancelNext}>{t("common.cancel")}</button>
+              </p>}
               {unverified && <p role="alert">{t("pr.msg.unverified")}</p>}
               {w.error && <p role="alert">
-                {t(w.error === "write" ? "pr.failed" : w.denied ? `pr.${w.denied}` : "pr.loadError")}
+                {t(w.error === "write" ? (w.failedAction === "select_agent" ? "pr.modelFailed" : w.failedAction === "stop" ? "pr.stopFailed" : "pr.failed") : w.denied ? `pr.${w.denied}` : "pr.loadError")}
                 {w.error === "load" && <button onClick={() => void w.refresh()}>{t("common.retry")}</button>}
               </p>}
             </div>

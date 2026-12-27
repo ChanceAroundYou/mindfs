@@ -301,3 +301,30 @@ func TestProjectPilotExpiredRenewalAfterRestart(t *testing.T) {
 		t.Fatalf("renew: %+v %v", pre, err)
 	}
 }
+
+func TestTaskProjectManagementProjection(t *testing.T) {
+	f := lcNewWakeRouteFixture(t)
+	check := func(want bool) {
+		t.Helper()
+		d, err := f.e.store.GetDetail(f.ctx, lcCutoverTaskID)
+		if err != nil || d.Task.ProjectManaged != want {
+			t.Fatalf("detail managed=%v want=%v err=%v", d.Task.ProjectManaged, want, err)
+		}
+		rows, err := f.e.store.ListTasks(f.ctx, ListTasksOptions{TaskID: lcCutoverTaskID})
+		if err != nil || len(rows) != 1 || rows[0].ProjectManaged != want {
+			t.Fatalf("list want managed=%v err=%v", want, err)
+		}
+	}
+	check(false)
+	generation := lcControlToProject(t, f, lcCutoverTaskID)
+	check(true)
+	frozen, err := f.svc.ProjectPilotFreezeTask(f.ctx, f.root, lcCutoverTaskID, generation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+	if _, err = f.svc.ProjectPilotRollbackToLegacyTask(f.ctx, f.root, lcCutoverTaskID, frozen.Generation); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+}

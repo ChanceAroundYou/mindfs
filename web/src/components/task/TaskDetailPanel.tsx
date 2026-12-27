@@ -14,8 +14,6 @@ import { TASK_ACTION_BUTTON_META, taskActionButtons, type TaskActionButtonKey } 
 import { taskActionIcons } from "./taskActionIcons";
 import { SessionTypeIcon } from "../common/SessionTypeIcon";
 import { useTaskDetailPanel } from "./useTaskDetailPanel";
-import { useTaskProjectPilot } from "./useTaskProjectPilot";
-import { TaskProjectPilot } from "./TaskProjectPilot";
 
 export type TaskDetailPanelProps = {
   detail: TaskDetail | null;
@@ -41,7 +39,6 @@ export function TaskDetailPanel({ detail, onClose, onOpenSession, onMoved, onTas
     nodeId,
     detail?.task.updated_at,
   );
-  const pilot = useTaskProjectPilot(detail?.task.root_id || "", detail?.task.id || "", nodeId, t);
   if (!panel || !detail) return null;
   const {
     task,
@@ -180,10 +177,9 @@ export function TaskDetailPanel({ detail, onClose, onOpenSession, onMoved, onTas
           「输入框 ↔ 执行详情/监管记录胶囊」之间堆出一道死区（用户要求收紧）。
           左右内边距走 .task-detail-content：桌面 14px，移动端再收窄（index.css）。 */}
       <div className="task-detail-content" style={{ display: "flex", flexDirection: "column", gap: "6px", minWidth: 0, flex: "1 0 auto" }}>
-        <TaskProjectPilot {...pilot} />
         <ConversationView
           task={task}
-          projectManaged={pilot.snapshot?.owner === "project"}
+          projectManaged={task.project_managed}
           taskId={task.id}
           rootId={task.root_id}
           nodeId={nodeId}
@@ -208,7 +204,7 @@ export function TaskDetailPanel({ detail, onClose, onOpenSession, onMoved, onTas
             fallbackSessionKey={task.main_session_key}
             taskStatus={task.status}
             task={task}
-            projectManaged={pilot.snapshot?.owner === "project"}
+            projectManaged={task.project_managed}
             onOpenSession={onOpenSession}
           />
         </div>

@@ -35,6 +35,7 @@ export type PendingAskPayload = {
 };
 
 export type KanbanTask = {
+  project_managed?: boolean;
   id: string;
   task_number?: number;
   root_id: string;
@@ -166,4 +167,5 @@ export type TaskOverviewItem = {
   nodeId?: string;
 };
 
-export type ProjectPlan = { goal: string; stage: string; roadmap: string };
+export type ProjectPlanEntry = { title: string; status?: string };
+export type ProjectPlan = { goal?: string; stage?: string; goals?: ProjectPlanEntry[]; stages?: ProjectPlanEntry[]; roadmap: string };

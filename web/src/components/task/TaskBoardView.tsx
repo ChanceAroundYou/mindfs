@@ -147,7 +147,7 @@ export function TaskBoardView({
       }}
     >
       <ProjectWorkspace root={currentRootId} node={projectNodeId || ""} mobile={isMobile}
-        name={getRootDisplayName(currentRootId)} counts={counts}>
+        name={getRootDisplayName(currentRootId)} counts={counts} tasks={tasks} onTaskChanged={() => void loadKanbanTasks(currentRootId, true)}>
       <TaskBoardToolbar
         taskCount={tasks?.length}
         currentRootId={currentRootId}

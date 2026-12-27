@@ -1,5 +1,5 @@
 export const enUSProjects = {
-  "pr.partial": "Task created. Handoff is unconfirmed. Check preflight and the project conversation before continuing. Do not create another copy.",
+  "pr.partial": "Task saved. Check Task access and recovery in the project plan before continuing.",
   "pr.display": "Project view",
   "pr.board": "Board",
   "pr.split": "Split",
@@ -14,7 +14,10 @@ export const enUSProjects = {
   "pr.noPlan": "No plan yet. Tell the Router your goals and milestones in project chat.",
   "pr.newTask": "New task",
   "pr.taskCount": "{count}",
-  "pr.failed": "Update not confirmed. Check the latest state before retrying.",
+  "pr.nextModel": "Next turn uses {model}",
+  "pr.modelFailed": "Could not switch the project model. Check the current selection.",
+  "pr.stopFailed": "Stop unconfirmed. Check whether the reply is still running.",
+  "pr.failed": "Message delivery unconfirmed. Check the conversation. Retrying the same text reuses the request.",
   "pr.project_origin": "This origin is not allowed. Open the project from the target node’s {appName} page.",
   "pr.project_account": "The current workspace is unavailable. Reopen the project.",
   "pr.project_binding": "Cannot verify the project directory or ownership. Check the project binding.",
