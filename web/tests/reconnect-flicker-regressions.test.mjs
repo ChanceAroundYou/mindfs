@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "./source-map-fs.mjs";
 import path from "node:path";
+import { readGoPackage } from "./go-source.mjs";
 import { test } from "vitest";
 
 // 2026-12-10 页面反复闪烁的回归守卫（G-XP）。
@@ -18,7 +19,7 @@ const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
 
 const manager = read("src/services/session/sessionConnectionManager.ts");
 const handlers = read("src/app/realtimeWsHandlers.ts");
-const streamHub = read("../server/internal/api/stream_hub.go");
+const streamHub = readGoPackage("server/internal/api");
 
 const between = (src, startMarker, endMarker) => {
   const start = src.indexOf(startMarker);
@@ -87,6 +88,6 @@ test("ws.connected does the full refresh; ws.reconnected only patches the curren
 
 test("idle WS replay sends no empty reset frame", () => {
   // 空闲会话挂上 WS 时没有在途回合也没有待重放事件；只带 reset 的空帧会让
-  // 客户端丢掉瞬时尾巴再重建（闪一下）。首帧只在「还没 live」或「真有事件」时发。
-  assert.match(streamHub, /if !step\.live \|\| len\(step\.events\) > 0 \{/);
+  // 客户端丢掉瞬时尾巴再重建（闪一下）。在途回合即使事件已截断，也需要首帧恢复活动摘要。
+  assert.match(streamHub, /if !step\.live \|\| len\(step\.events\) > 0 \|\| step\.activity != nil \{/);
 });

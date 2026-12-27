@@ -22971,7 +22971,7 @@ groups:
       - web/src/app/realtimeWsHandlers.ts
       - web/src/app/useRealtimeEvents.ts
       - web/src/components/session/useSessionWindowing.ts
-      - server/internal/api/stream_hub.go
+      - server/internal/api/stream_hub_replay_send.go
       - server/internal/api/stream_hub_replay_idle_test.go
       - web/tests/reconnect-flicker-regressions.test.mjs
     tests:
@@ -22983,7 +22983,7 @@ groups:
       - 'web/src/app/realtimeWsHandlers.ts:"ws.reconnected": (event: any, payload: any) => {'
       - 'web/src/app/useRealtimeEvents.ts:const replayTargetsForAllRoots = (onlyRootID?: string | null) => {'
       - 'web/src/components/session/useSessionWindowing.ts:reuseWithinMs: OPEN_SESSION_WINDOW_REUSE_MS,'
-      - 'server/internal/api/stream_hub.go:if !step.live || len(step.events) > 0 {'
+      - 'server/internal/api/stream_hub_replay_send.go:if !step.live || len(step.events) > 0 || step.activity != nil {'
   - id: G-XQ
     title: 空闲态 replying-sessions 改用长轮询，控制面追平周期放缓
     kind: perf
