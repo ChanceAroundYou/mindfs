@@ -2,7 +2,9 @@ package kanban
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -223,5 +225,33 @@ func TestProjectReviewTimeoutAndCoverage(t *testing.T) {
 	must(t, check("other.txt"), "read artifact")
 	if check("result.txt") == nil {
 		t.Fatal("unread artifact accepted")
+	}
+}
+
+func TestProjectReviewEvidenceDeadline(t *testing.T) {
+	expired, cancel := context.WithDeadline(t.Context(), time.Unix(1, 0))
+	defer cancel()
+	canceled, stop := context.WithCancel(t.Context())
+	stop()
+	digest := sha256.Sum256([]byte("original"))
+	for _, tc := range []struct {
+		name    string
+		ctx     context.Context
+		readErr error
+		content string
+		want    string
+	}{
+		{"expired during baseline check", expired, errors.New("project review: task workspace changed"), "", "project review: rechecking evidence: context deadline exceeded"},
+		{"expired with late data", expired, nil, "original", "project review: rechecking evidence: context deadline exceeded"},
+		{"canceled", canceled, context.Canceled, "", "project review: rechecking evidence: context canceled"},
+		{"read failed", t.Context(), errors.New("unavailable"), "", "review evidence changed"},
+		{"different digest", t.Context(), nil, "modified", "review evidence changed"},
+		{"unchanged", t.Context(), nil, "original", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := projectReviewEvidenceFailure(tc.ctx, tc.content, tc.readErr, digest); got != tc.want {
+				t.Fatalf("failure = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

@@ -10,6 +10,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
+
+	agenttypes "mindfs/server/internal/agent/types"
 )
 
 // ProjectDeliveryReview is a durable independent review bound to an exact
@@ -63,37 +66,25 @@ func (s *Service) ProjectDeliveryReviewStatus(ctx context.Context, rootID, taskI
 	if err = projectReviewSchema(ctx, store); err != nil {
 		return ProjectDeliveryReview{}, err
 	}
-	r, err := scanProjectReview(store.db.QueryRowContext(ctx, `SELECT `+projectReviewCols+` FROM project_delivery_reviews WHERE task_id=? AND run_id=? ORDER BY rowid DESC LIMIT 1`, taskID, runID))
+	latest := func() (ProjectDeliveryReview, error) {
+		return scanProjectReview(store.db.QueryRowContext(ctx, `SELECT `+projectReviewCols+` FROM project_delivery_reviews
+ WHERE task_id=? AND run_id=? AND `+projectReviewInRoot+` ORDER BY rowid DESC LIMIT 1`, taskID, runID, store.root.ID))
+	}
+	r, err := latest()
 	if errors.Is(err, sql.ErrNoRows) {
 		return ProjectDeliveryReview{TaskID: taskID, RunID: runID, Status: "not_requested"}, nil
 	}
-	if err != nil {
+	if err != nil || r.Status != "running" {
 		return r, err
 	}
-	// A lost process owner means the provider outcome is unknown. Status
-	// queries never start another paid turn.
-	if r.Status == "running" {
-		if _, active := runningProjectDeliveryReviews.Load(rootID + "\x00" + r.ActionID); !active {
-			reason := lostReviewReason
-			res, e := store.db.ExecContext(ctx, `UPDATE project_delivery_reviews SET status='unknown',error=?,updated_at=? WHERE action_id=? AND status='running'`, reason, time.Now().UTC().Format(time.RFC3339Nano), r.ActionID)
-			if e != nil {
-				return r, e
-			}
-			if n, _ := res.RowsAffected(); n == 1 {
-				r.Status, r.Error = "unknown", reason
-			}
-		}
+	refresh, err := recoverOrphanReview(ctx, store, r.ActionID, r.UpdatedAt)
+	if err != nil || !refresh {
+		return r, err
 	}
-	return r, nil
+	return latest()
 }
 
 var runningProjectDeliveryReviews sync.Map
-
-type projectReviewLiveKey struct {
-	task, run string
-	selection RouterSelection
-	baseline  ProjectDeliveryBaseline
-}
 
 // StartProjectDeliveryReview must only be called after approval of actionID and
 // the exact selection. A fresh approval/actionID permits retry after failure.
@@ -101,20 +92,6 @@ func (s *Service) StartProjectDeliveryReview(ctx context.Context, rootID, taskID
 	if strings.TrimSpace(actionID) == "" || strings.TrimSpace(selection.Agent) != "codex" || strings.TrimSpace(selection.Model) == "" {
 		return errors.New("project review: approved Codex reviewer and model required")
 	}
-	jobKey := rootID + "\x00" + actionID
-	live := projectReviewLiveKey{task: taskID, run: runID, selection: selection, baseline: expected}
-	if previous, loaded := runningProjectDeliveryReviews.LoadOrStore(jobKey, live); loaded {
-		if previous != live {
-			return errors.New("project review: action identity conflict")
-		}
-		return nil
-	}
-	started := false
-	defer func() {
-		if !started {
-			runningProjectDeliveryReviews.Delete(jobKey)
-		}
-	}()
 	store, err := s.taskStore(rootID)
 	if err != nil {
 		return err
@@ -199,19 +176,19 @@ func (s *Service) StartProjectDeliveryReview(ctx context.Context, rootID, taskID
 		if err != nil {
 			return err
 		}
-		if old.TaskID != taskID || old.RunID != runID || old.Selection != selection {
+		if old.TaskID != taskID || old.RunID != runID || old.Selection != selection || old.RunRevision != revision || old.GraphHash != graphHash {
 			return errors.New("project review: action identity conflict")
 		}
 		if old.Baseline != expected {
 			return errors.New("project review: action baseline conflict")
 		}
-		if old.Status == "running" {
-			_, err = store.db.ExecContext(ctx, `UPDATE project_delivery_reviews SET status='unknown',error='review outcome unknown; inspect its session before retry',updated_at=? WHERE action_id=? AND status='running'`, now, actionID)
-			return err
-		}
+		// The original launch owns the result. Replay never runs or settles it.
 		return nil
 	}
-	started = true
+	// Only the winner of the durable insert owns the turn. The local map
+	// protects a live owner even if settlement takes longer than expected.
+	jobKey := store.root.ID + "\x00" + actionID
+	runningProjectDeliveryReviews.Store(jobKey, struct{}{})
 	go func() {
 		defer runningProjectDeliveryReviews.Delete(jobKey)
 		s.runProjectDeliveryReview(store, task, run, actionID, selection, base, path, agent)
@@ -355,7 +332,12 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 			prompt += "必查文件 " + string(raw)
 		}
 	}
-	result, err := agent.RunRouterTurn(ctx, RouterAgentRequest{RootID: task.RootID, TaskID: task.ID, SessionKey: session, Agent: selection.Agent, Model: selection.Model, Effort: selection.Effort, ReadOnly: true, Timeout: completionVerifierIdleTimeout, Tools: withRouterToolMetadata(tools), ToolPolicy: DefaultRouterToolPolicy(), Prompt: prompt, DeveloperInstructions: instructions})
+	instructions += "\n只返回一个 JSON 对象，恰含 verdict、findings、missing 三个字段。verdict 只能是 pass、fail、uncertain。findings 和 missing 必须是字符串数组，每项为一条非空的具体证据或缺口，禁止对象或单个字符串。无缺口时 missing 为 []。只有 findings 有证据且 missing 为空时才可 pass。"
+	reviewCtx := agenttypes.WithRouterOutputSchema(ctx, json.RawMessage(`{
+		"type":"object","additionalProperties":false,"required":["verdict","findings","missing"],"properties":{
+		"verdict":{"type":"string","enum":["pass","fail","uncertain"]},
+		"findings":{"type":"array","items":{"type":"string"}},"missing":{"type":"array","items":{"type":"string"}}}}`))
+	result, err := agent.RunRouterTurn(reviewCtx, RouterAgentRequest{RootID: task.RootID, TaskID: task.ID, SessionKey: session, Agent: selection.Agent, Model: selection.Model, Effort: selection.Effort, ReadOnly: true, Timeout: completionVerifierIdleTimeout, Tools: withRouterToolMetadata(tools), ToolPolicy: DefaultRouterToolPolicy(), Prompt: prompt, DeveloperInstructions: instructions})
 	if nonfile != nil {
 		nonfile.close()
 	}
@@ -371,21 +353,12 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 		detail = "review session mismatch"
 		return
 	}
-	verdict, parsed, err := parseVerifierVerdict(result.FinalText)
+	findings, err = parseProjectReviewOutput(result.FinalText)
 	if err != nil {
 		detail = err.Error()
 		return
 	}
-	findings = parsed
-	if verdict != CompletionVerdictPass {
-		detail = "review did not pass"
-		return
-	}
-	var answer struct {
-		Findings []string
-		Missing  []string
-	}
-	if json.Unmarshal([]byte(result.FinalText), &answer) != nil || len(answer.Missing) > 0 || strings.TrimSpace(strings.Join(answer.Findings, "")) == "" || (baseline.Git && !baseline.DirectReply && len(checked) == 0) {
+	if baseline.Git && !baseline.DirectReply && len(checked) == 0 {
 		detail = "review lacks file evidence"
 		return
 	}
@@ -425,8 +398,8 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 	}
 	for _, v := range checked {
 		out, err := read(ctx, v.args)
-		if err != nil || sha256.Sum256([]byte(out)) != v.digest {
-			detail = "review evidence changed"
+		if failure := projectReviewEvidenceFailure(ctx, out, err, v.digest); failure != "" {
+			detail = failure
 			return
 		}
 	}
@@ -444,4 +417,58 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 func projectReviewSessionKey(actionID string) string {
 	sum := sha256.Sum256([]byte(actionID))
 	return fmt.Sprintf("project-review-%x", sum[:16])
+}
+
+// Project receipts require one unambiguous object. Decoding directly into a
+// struct would allow a later verdict or missing field to overwrite the first.
+func parseProjectReviewOutput(raw string) ([]string, error) {
+	dec := json.NewDecoder(strings.NewReader(raw))
+	if first, err := dec.Token(); err != nil || first != json.Delim('{') || !utf8.ValidString(raw) || !json.Valid([]byte(raw)) {
+		return nil, errors.New("project review: expected one JSON object")
+	}
+	var verdict string
+	lists := make(map[string][]string, 2)
+	for dec.More() {
+		key, err := dec.Token()
+		name, ok := key.(string)
+		if err != nil || !ok || lists[name] != nil || name == "verdict" && verdict != "" {
+			return nil, errors.New("project review: invalid or duplicate field")
+		}
+		switch name {
+		case "verdict":
+			if err := dec.Decode(&verdict); err != nil || verdict == "" {
+				return nil, errors.New("project review: invalid verdict")
+			}
+		case "findings", "missing":
+			var items []string
+			if err := dec.Decode(&items); err != nil || items == nil {
+				return nil, fmt.Errorf("project review: %s must be a string array", name)
+			}
+			for i, item := range items {
+				if strings.TrimSpace(item) == "" {
+					return nil, fmt.Errorf("project review: %s[%d] must be a nonempty string", name, i)
+				}
+			}
+			lists[name] = items
+		default:
+			return nil, errors.New("project review: unexpected field")
+		}
+	}
+	findings, missing := lists["findings"], lists["missing"]
+	if findings == nil || missing == nil {
+		return nil, errors.New("project review: findings and missing are required")
+	}
+	if verdict == CompletionVerdictFail || verdict == CompletionVerdictUncertain {
+		return append(findings, missing...), errors.New("review did not pass")
+	}
+	if verdict != CompletionVerdictPass {
+		return nil, errors.New("project review: invalid verdict")
+	}
+	if len(missing) != 0 {
+		return append(findings, missing...), errors.New("project review: pass with missing evidence")
+	}
+	if len(findings) == 0 {
+		return nil, errors.New("project review: pass requires findings")
+	}
+	return findings, nil
 }

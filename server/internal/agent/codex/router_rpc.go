@@ -59,7 +59,7 @@ func (r *routerRPC) startThread() error {
 	})
 }
 
-func (r *routerRPC) startTurn(raw json.RawMessage, content string) error {
+func (r *routerRPC) startTurn(ctx context.Context, raw json.RawMessage, content string) error {
 	var open struct {
 		Thread struct {
 			ID           string
@@ -80,6 +80,9 @@ func (r *routerRPC) startTurn(raw json.RawMessage, content string) error {
 	params := map[string]any{"threadId": r.thread, "input": []any{map[string]string{"type": "text", "text": content}}, "environments": []string{}}
 	if r.s.effort != "" {
 		params["effort"] = r.s.effort
+	}
+	if schema := types.RouterOutputSchemaFromContext(ctx); schema != nil {
+		params["outputSchema"] = schema
 	}
 	return r.request(3, "turn/start", params)
 }
@@ -191,7 +194,7 @@ func (s *routerSession) exchange(ctx context.Context, src io.Reader, dst io.Writ
 					return err
 				}
 			case 2:
-				if err := r.startTurn(f.Result, content); err != nil {
+				if err := r.startTurn(ctx, f.Result, content); err != nil {
 					return err
 				}
 			case 3:

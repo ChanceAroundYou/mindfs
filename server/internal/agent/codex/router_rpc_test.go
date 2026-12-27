@@ -122,3 +122,42 @@ func TestRouterExchangeEarlyNotifications(t *testing.T) {
 		})
 	}
 }
+
+func TestRouterTurnOutputSchemaIsolation(t *testing.T) {
+	const schema = `{"type":"object","properties":{},"required":[],"additionalProperties":false}`
+	for _, tc := range []struct {
+		name string
+		ctx  context.Context
+		want string
+	}{
+		{"review", types.WithRouterOutputSchema(t.Context(), json.RawMessage(schema)), schema},
+		{"ordinary", t.Context(), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := routerSession{model: "astra", tools: routerWireTestSpecs()}
+			var out bytes.Buffer
+			if err := s.exchange(tc.ctx, strings.NewReader(readyRouter+doneRouter), &out, "brief"); err != nil {
+				t.Fatal(err)
+			}
+			for _, line := range bytes.Split(bytes.TrimSpace(out.Bytes()), []byte("\n")) {
+				var frame struct {
+					Method string
+					Params struct{ OutputSchema json.RawMessage }
+				}
+				if err := json.Unmarshal(line, &frame); err != nil {
+					t.Fatal(err)
+				}
+				if frame.Method == "turn/start" {
+					if string(frame.Params.OutputSchema) != tc.want {
+						t.Errorf("turn schema = %s", frame.Params.OutputSchema)
+					}
+					return
+				}
+				if frame.Params.OutputSchema != nil {
+					t.Errorf("schema leaked to %s", frame.Method)
+				}
+			}
+			t.Fatal("missing turn/start")
+		})
+	}
+}

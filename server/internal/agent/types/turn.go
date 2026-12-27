@@ -2,6 +2,7 @@ package types
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -63,4 +64,17 @@ func PromptTurnIDFromContext(ctx context.Context) string {
 	}
 	turnID, _ := ctx.Value(promptTurnIDContextKey{}).(string)
 	return strings.TrimSpace(turnID)
+}
+
+type routerOutputSchemaKey struct{}
+
+// WithRouterOutputSchema scopes a structured final response to this Router
+// turn. The schema is supplied by the caller, never inferred from prompt text.
+func WithRouterOutputSchema(ctx context.Context, schema json.RawMessage) context.Context {
+	return context.WithValue(ctx, routerOutputSchemaKey{}, schema)
+}
+
+func RouterOutputSchemaFromContext(ctx context.Context) json.RawMessage {
+	schema, _ := ctx.Value(routerOutputSchemaKey{}).(json.RawMessage)
+	return schema
 }
