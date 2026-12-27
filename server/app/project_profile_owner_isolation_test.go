@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"mindfs/server/internal/agent"
 	"mindfs/server/internal/api"
@@ -48,6 +49,8 @@ func testProjectProfileOwnerIsolation(t *testing.T, role nodeinfo.Role) {
 	roots := make([]string, 2)
 	ids := make([]string, 2)
 	views := make([]api.ProjectWorkspace, 2)
+	var ownerSource kanban.ProjectDialogReadGrantSource
+	var ownerRequest kanban.ProjectDialogReadGrantRequest
 	for i, ws := range spaces {
 		dir := filepath.Join(t.TempDir(), "same-name")
 		if err = os.Mkdir(dir, 0700); err != nil {
@@ -84,6 +87,20 @@ func testProjectProfileOwnerIsolation(t *testing.T, role nodeinfo.Role) {
 			t.Fatalf("profile %d owner access: %+v %v", i, view, e)
 		}
 		views[i] = view
+		if i == 0 {
+			ownerSource = newProjectDialogReadGrantSource(mgr, ws.Kanban)
+			ownerRequest = kanban.ProjectDialogReadGrantRequest{RootID: root.ID, RootPath: root.RootPath, ProjectID: view.Main.ProjectID, ContextKey: view.Main.ContextKey, OwnerID: view.Main.OwnerID, Ref: view.Main.Ref, Adapter: "claude"}
+			grant, err := ownerSource.ResolveProjectDialogReadGrant(ctx, ownerRequest)
+			if err != nil || grant == nil || !grant.WorkspaceOwner || !grant.ExpiresAt.IsZero() {
+				t.Fatalf("owner without mandate: grant=%+v err=%v", grant, err)
+			}
+			ws.Kanban.SetApprovalUserProvider(func() string { return "another-account" })
+			grant, err = ownerSource.ResolveProjectDialogReadGrant(ctx, ownerRequest)
+			if err == nil && grant != nil && grant.WorkspaceOwner {
+				t.Fatal("another account received owner grant")
+			}
+			ws.Kanban.SetApprovalUserProvider(ws.RuntimeUserID)
+		}
 		task := call("POST", "/api/tasks", fmt.Sprintf(`{"root_id":%q,"name":"own task %d","input":"requested work"}`, root.ID, i), 200)
 		if task["project_handoff_pending"] != nil {
 			t.Fatalf("profile %d handoff pending: %v", i, task)
@@ -126,12 +143,19 @@ func testProjectProfileOwnerIsolation(t *testing.T, role nodeinfo.Role) {
 	// Explicit revocation in one account must not revoke the other account.
 	ref := views[0].Main.Ref
 	owner := views[0].Main.OwnerID
-	_, err = f.owners.GrantWorkMandate(f.projects, ref, controlsync.ProjectMandate{ActorID: owner, Role: controlsync.ProjectReadMandateRole, Generation: 1, Scopes: []string{controlsync.ProjectReadMandateScope}})
+	_, err = f.owners.GrantWorkMandate(f.projects, ref, controlsync.ProjectMandate{ActorID: owner, Role: controlsync.ProjectReadMandateRole, Generation: 1, Scopes: []string{controlsync.ProjectReadMandateScope}, ExpiresAt: time.Now().Add(-time.Hour)})
 	if err != nil {
 		t.Fatal(err)
 	}
+	grant, err := ownerSource.ResolveProjectDialogReadGrant(ctx, ownerRequest)
+	if err != nil || grant == nil || !grant.WorkspaceOwner || !grant.ExpiresAt.IsZero() {
+		t.Fatalf("owner with expired mandate: grant=%+v err=%v", grant, err)
+	}
 	if _, err = controlsync.RevokeProjectReadMandate(f.owners, ref, owner, 1); err != nil {
 		t.Fatal(err)
+	}
+	if grant, err = ownerSource.ResolveProjectDialogReadGrant(ctx, ownerRequest); err == nil || grant != nil {
+		t.Fatalf("revoked owner grant accepted: %+v %v", grant, err)
 	}
 	for i, ws := range spaces {
 		v, e := ws.ProjectPilotControl.Workspace(ctx, roots[i])

@@ -122,6 +122,9 @@ func TestLCProjectReadMandate(t *testing.T) {
 		if err != nil {
 			t.Fatalf("resolve after issue: %v", err)
 		}
+		if grant.WorkspaceOwner {
+			t.Fatal("legacy delegated grant marked workspace owner")
+		}
 		if grant.MandateGeneration != 1 || grant.ActorID != kanban.ProjectMainContextKey ||
 			grant.ProjectID != ref.ProjectID || grant.RootID != ref.RootID {
 			t.Fatalf("resolved grant=%+v", grant)
