@@ -29,10 +29,14 @@ func (projectApprovalModelFunc) CloseRouterSession(context.Context, string, stri
 // calls the real Kanban service, which launches the frozen graph without a model turn.
 func TestProjectApprovalHTTPStartsOriginalRunOnce(t *testing.T) {
 	for _, adapter := range []string{"claude", "codex"} {
-		t.Run(adapter, func(t *testing.T) { testProjectApprovalHTTP(t, adapter) })
+		t.Run(adapter, func(t *testing.T) { testProjectApprovalHTTP(t, adapter, false) })
 	}
 }
-func testProjectApprovalHTTP(t *testing.T, adapter string) {
+func TestProjectApprovalRecoveryStartsOriginalRunOnce(t *testing.T) {
+	testProjectApprovalHTTP(t, "claude", true)
+}
+
+func testProjectApprovalHTTP(t *testing.T, adapter string, recovery bool) {
 	f := newPendingAskAnswerFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -112,7 +116,17 @@ func testProjectApprovalHTTP(t *testing.T, adapter string) {
 		t.Fatalf("runs before approval: %d; %v", len(before), err)
 	}
 	const answer = `{"root_id":"root-1","action":"approve"}`
-	if code, body := postPendingAskAnswer(t, f.handler, f.taskID, card.ID, answer, nil); code != http.StatusOK {
+	if recovery {
+		if _, err := f.lifecycle.DecideTaskApproval(ctx, card.ID, kanban.PendingAskDecisionInput{Decision: kanban.PendingAskDecisionApprove, ActorRole: kanban.PendingAskActorUser, ActorUserID: "acct-1"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.httpHandler.RecoverApprovedProjectActions(ctx, f.lifecycle, "acct-1"); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.httpHandler.RecoverApprovedProjectActions(ctx, f.lifecycle, "acct-1"); err != nil {
+			t.Fatal(err)
+		}
+	} else if code, body := postPendingAskAnswer(t, f.handler, f.taskID, card.ID, answer, nil); code != http.StatusOK {
 		t.Fatalf("approve: HTTP %d %v", code, body)
 	}
 	final, err := f.store.GetPendingAsk(ctx, card.ID)

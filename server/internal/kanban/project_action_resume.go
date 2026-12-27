@@ -8,14 +8,15 @@ import (
 )
 
 type projectActionResume struct {
-	svc     *Service
-	store   *TaskStore
-	ask     PendingAsk
-	snap    projectActionSnapshot
-	payload projectActionDecisionPayload
-	action  ProjectAction
-	req     ProjectActionSubmitRequest
-	intent  ProjectActionIntent
+	svc       *Service
+	store     *TaskStore
+	ask       PendingAsk
+	snap      projectActionSnapshot
+	payload   projectActionDecisionPayload
+	action    ProjectAction
+	req       ProjectActionSubmitRequest
+	intent    ProjectActionIntent
+	preflight bool
 }
 
 // ResumeApprovedProjectAction 只消费既有审批执行认领，不创建或续用模型回合。
@@ -102,14 +103,18 @@ func (r *projectActionResume) readApproval(ctx context.Context) (PendingAsk, err
 	if err != nil {
 		return PendingAsk{}, err
 	}
-	if a.Status != PendingAskStatusExecuting && a.Status != PendingAskStatusExecutionUnknown && a.Status != PendingAskStatusExecuted {
+	if r.preflight {
+		if a.Status != PendingAskStatusApproved || a.ExecutionClaimToken != "" || a.ExecutionClaimedBy != "" || a.ExecutionClaimedAt != nil || a.ExpiresAt == nil || !a.ExpiresAt.After(time.Now()) {
+			return PendingAsk{}, ErrPendingAskNotOpen
+		}
+	} else if a.Status != PendingAskStatusExecuting && a.Status != PendingAskStatusExecutionUnknown && a.Status != PendingAskStatusExecuted {
 		return PendingAsk{}, ErrPendingAskNotOpen
 	}
-	if a.ExecutionClaimToken == "" ||
+	if !r.preflight && (a.ExecutionClaimToken == "" ||
 		a.ExecutionClaimToken != r.ask.ExecutionClaimToken ||
 		a.ExecutionClaimedBy == "" ||
 		a.ExecutionClaimedBy != r.ask.ExecutionClaimedBy ||
-		a.ExecutionClaimedAt == nil {
+		a.ExecutionClaimedAt == nil) {
 		return PendingAsk{}, ErrPendingAskClaimMismatch
 	}
 	if a.UserID == "" ||
@@ -208,7 +213,7 @@ func (r *projectActionResume) checkTarget(ctx context.Context, pilot *ProjectDia
 	if err != nil {
 		return err
 	}
-	if a.Status != PendingAskStatusExecuting {
+	if a.Status != PendingAskStatusExecuting && !(r.preflight && a.Status == PendingAskStatusApproved) {
 		return ErrPendingAskNotOpen
 	}
 	if pilot == nil || pilot.ActorID != a.UserID || pilot.CutoverGeneration != r.intent.CutoverGeneration || r.intent.PilotExpiresNS == 0 || pilot.ExpiresAt.UnixNano() != r.intent.PilotExpiresNS {
