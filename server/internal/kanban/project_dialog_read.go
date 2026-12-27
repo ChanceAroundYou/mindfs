@@ -298,6 +298,9 @@ func (s *Service) projectDialogToolSpecs(ctx context.Context, turn *ProjectConte
 	}
 	if s.projectPeerReader() != nil && turn.ContextKey == ProjectMainContextKey && turn.TaskID == "" {
 		tools = append(tools, env.projectPeerStatus(turn))
+		if turn.CanCreateProjectTask() && s.peerWriter() != nil {
+			tools = append(tools, env.projectPeerWrites(turn, msg)...)
+		}
 	}
 	if owner {
 		// Only reads actually bound to this turn may survive an unrelated decision.

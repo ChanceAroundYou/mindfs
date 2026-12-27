@@ -293,6 +293,10 @@ func needsMandate(req Request, class ActionClass) (bool, []string) {
 	if crossNode(actor, req.Target) {
 		need = true
 		scopes = append(scopes, ScopeCrossNode)
+		// Permission to cross a node boundary does not authorize project changes.
+		if req.Action == ActionProjectRouterCreate || req.Action == ActionProjectRouterSelect {
+			scopes = append(scopes, ScopeManage)
+		}
 	}
 	if class.TerminalManage {
 		scopes = append(scopes, ScopeTerminal)

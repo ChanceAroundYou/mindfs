@@ -140,6 +140,9 @@ func (r *projectActionResume) resumeCloseout(ctx context.Context) (ProjectAction
 		return zero, err
 	}
 	a := p.Args
+	if a.DirectReply && r.ask.DecidedBy != PendingAskActorUser {
+		return zero, ErrProjectActionNotAuthorized
+	}
 	result := ProjectActionSubmitResult{ActionID: p.actionID(), RunID: a.RunID, Recorded: true, Processed: true, State: ProjectActionSubmitProcessed}
 	// Inspect the existing effect before checking a live pilot. Archiving
 	// releases it, and repair changes the generation of the targeted row.
@@ -215,7 +218,7 @@ func (r *projectActionResume) resumeCloseout(ctx context.Context) (ProjectAction
 		return zero, fmt.Errorf("%w: effect binding mismatch", ErrProjectActionSubmitConflict)
 	}
 	if claim.Replayed {
-		if claim.State != ProjectCutoverClaimResolved || claim.RunID != run.ID || claim.EvidenceJSON != r.snap.Payload {
+		if claim.State != ProjectCutoverClaimResolved || claim.RunID != a.RunID || claim.EvidenceJSON != r.snap.Payload {
 			return zero, ErrProjectActionSubmitUnknown
 		}
 		return result, nil
@@ -228,11 +231,15 @@ func (r *projectActionResume) resumeCloseout(ctx context.Context) (ProjectAction
 	case "control_node":
 		err = r.applyProjectNodeControl(ctx, p, task, run)
 	case "record_acceptance":
-		_, err = r.store.ReplaceAcceptanceItems(ctx, task.ID, run.ID, a.Items)
+		_, err = r.store.ReplaceAcceptanceItems(ctx, task.ID, a.RunID, a.Items)
 	case "request_repair":
 		_, err = r.svc.requestProjectRepair(ctx, task.RootID, task.ID, run.ID, a.NodeRunID, a.Instruction)
 	case "complete_task":
-		err = r.svc.applyCompleteTask(ctx, r.store, task, RouterDecision{ID: p.Decision, RootID: task.RootID, TaskID: task.ID}, RouterAction{Kind: RouterActionComplete, RunID: run.ID, Summary: a.Summary})
+		if run == nil {
+			err = r.svc.completeReviewedDirectTask(ctx, r.store, p)
+		} else {
+			err = r.svc.applyCompleteTask(ctx, r.store, task, RouterDecision{ID: p.Decision, RootID: task.RootID, TaskID: task.ID}, RouterAction{Kind: RouterActionComplete, RunID: a.RunID, Summary: a.Summary})
+		}
 		if err == nil {
 			var latest Task
 			latest, err = r.store.GetTask(ctx, task.ID)
@@ -246,7 +253,7 @@ func (r *projectActionResume) resumeCloseout(ctx context.Context) (ProjectAction
 	if err != nil {
 		return zero, errors.Join(ErrProjectActionSubmitUnknown, settleCutoverUnknownWithError(ctx, r.store, state, effect, ProjectCutoverSideProject, err))
 	}
-	if err := settleCutoverExecution(ctx, r.store, state, effect, ProjectCutoverSideProject, ProjectCutoverOutcomeResolved, r.snap.Payload, run.ID); err != nil {
+	if err := settleCutoverExecution(ctx, r.store, state, effect, ProjectCutoverSideProject, ProjectCutoverOutcomeResolved, r.snap.Payload, a.RunID); err != nil {
 		return zero, errors.Join(ErrProjectActionSubmitUnknown, err)
 	}
 	return result, nil

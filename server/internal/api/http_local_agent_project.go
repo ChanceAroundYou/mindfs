@@ -27,7 +27,7 @@ func (h *HTTPHandler) localProject(w http.ResponseWriter, r *http.Request, actio
 	}
 	app := h.AppContext
 	operator := id.Role == agentgw.RoleOperator
-	chat := id.Role == agentgw.RoleChat && (id.RootID == root || (q.Has("node") && q.Get("node") != "" && action == agentgw.ActionProjectRouterStatus)) && id.SessionKey != "" && id.TaskID == ""
+	chat := id.Role == agentgw.RoleChat && (id.RootID == root || (q.Has("node") && q.Get("node") != "" && peerCommandAllowed(action))) && id.SessionKey != "" && id.TaskID == ""
 	if app == nil || app.Kanban == nil || id.UserID == "" || id.UserID != app.RuntimeUserID() || q.Has("user") && q.Get("user") != id.UserID || (!chat && !operator) || lifecycleForwarded(r) || !h.projectOriginAllowed(r) {
 		respondError(w, 403, errInvalidRequest("local project owner required"))
 		return nil, "", false

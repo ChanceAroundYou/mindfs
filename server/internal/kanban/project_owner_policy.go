@@ -55,6 +55,9 @@ func routineProjectAction(i ProjectActionIntent, snap projectActionSnapshot) boo
 	if json.Unmarshal([]byte(snap.Payload), &p) != nil || p.Kind != i.Scope || p.Args.TaskID != i.TaskID {
 		return false
 	}
+	if p.Args.DirectReply {
+		return false
+	}
 	switch i.Scope {
 	case "record_acceptance", "request_repair", "complete_task", "archive_task", "schedule_check", "review", "control_node":
 		return true

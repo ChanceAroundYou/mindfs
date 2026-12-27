@@ -15,14 +15,15 @@ import (
 	"mindfs/server/internal/kanban"
 )
 
-// projectPeerCommand carries a read-only request bound to a verified project.
+// projectPeerCommand carries one receipt-bound request bound to a verified project.
 type projectPeerCommand struct {
-	Target  string                 `json:"target"`
-	Account string                 `json:"account"`
-	Root    string                 `json:"root"`
-	Action  agentgw.ActionKind     `json:"action"`
-	Receipt string                 `json:"receipt,omitempty"`
-	Ref     controlsync.ProjectRef `json:"project_ref"`
+	Target  string                   `json:"target"`
+	Account string                   `json:"account"`
+	Root    string                   `json:"root"`
+	Action  agentgw.ActionKind       `json:"action"`
+	Receipt string                   `json:"receipt,omitempty"`
+	Write   *kanban.ProjectPeerWrite `json:"write,omitempty"`
+	Ref     controlsync.ProjectRef   `json:"project_ref"`
 }
 
 func (h *HTTPHandler) forwardProjectCommand(w http.ResponseWriter, r *http.Request, id agentgw.CallerIdentity, action agentgw.ActionKind, q url.Values) {
@@ -33,7 +34,7 @@ func (h *HTTPHandler) forwardProjectCommand(w http.ResponseWriter, r *http.Reque
 		respondError(w, 400, errInvalidRequest("invalid project command target"))
 		return
 	}
-	if action != agentgw.ActionProjectRouterStatus {
+	if !peerCommandAllowed(action) {
 		respondError(w, http.StatusServiceUnavailable, errInvalidRequest("remote project write unavailable"))
 		return
 	}
@@ -41,9 +42,9 @@ func (h *HTTPHandler) forwardProjectCommand(w http.ResponseWriter, r *http.Reque
 		respondError(w, http.StatusForbidden, errInvalidRequest("authenticated operator required"))
 		return
 	}
-	if isAuthenticatedOperator(r, id) {
-		id.NodeName = from
-	}
+	// Resolve the origin from the local gateway even if the caller was
+	// registered before the node acquired a permanent identifier.
+	id.NodeName = from
 	if h.LocalAgentAuthority == nil || h.TargetExecutionRecheck == nil {
 		respondError(w, http.StatusServiceUnavailable, errInvalidRequest("project authority unavailable"))
 		return
@@ -66,6 +67,23 @@ func (h *HTTPHandler) forwardProjectCommand(w http.ResponseWriter, r *http.Reque
 		respondError(w, http.StatusForbidden, errInvalidRequest("verified project reference unavailable"))
 		return
 	}
+	var write *kanban.ProjectPeerWrite
+	if action != agentgw.ActionProjectRouterStatus {
+		write = &kanban.ProjectPeerWrite{}
+		if !decodeProjectCommand(w, r, write) {
+			return
+		}
+		if action == agentgw.ActionProjectRouterCreate && write.RequestID == "" {
+			write.RequestID = r.Header.Get("X-MindFS-Request-ID")
+		}
+		if write.Action() != string(action) || write.Goal != "" || write.Sequence != 0 {
+			respondError(w, 400, errInvalidRequest("invalid remote project command"))
+			return
+		}
+		if action == agentgw.ActionProjectRouterCreate {
+			write.RequestID = peerIntakeKey(from, id.UserID, string(id.Role), id.SessionKey, ref.ProjectID, write.RequestID)
+		}
+	}
 	meta := parseLocalAgentGovernanceMeta(r, nil)
 	in := agentgw.PolicyInput{Caller: id, TargetNode: peer.ID, TargetRootID: root, TargetSessionKey: id.SessionKey, Action: action, Confirm: meta.Confirm, Reason: meta.Reason}
 	if _, ok = h.enforceLocalAgentPolicy(w, r, in, string(action), map[string]any{"root_id": root, "node": peer.ID}); !ok {
@@ -76,7 +94,7 @@ func (h *HTTPHandler) forwardProjectCommand(w http.ResponseWriter, r *http.Reque
 		respondError(w, http.StatusForbidden, errInvalidRequest("project binding changed"))
 		return
 	}
-	cmd := projectPeerCommand{Target: peer.ID, Account: id.UserID, Root: root, Action: action, Ref: ref}
+	cmd := projectPeerCommand{Target: peer.ID, Account: id.UserID, Root: root, Action: action, Ref: ref, Write: write}
 	// Only the configured primary can currently attest an originating caller.
 	if !h.NodeRole.IsController() {
 		respondError(w, http.StatusServiceUnavailable, errInvalidRequest("verified project operation unavailable"))
@@ -115,7 +133,7 @@ func (h *HTTPHandler) handleProjectPeerCommand(w http.ResponseWriter, r *http.Re
 	if !decodeProjectCommand(w, r, &cmd) {
 		return
 	}
-	if cmd.Action != agentgw.ActionProjectRouterStatus || cmd.Receipt == "" || cmd.Target != local || cmd.Root == "" || strings.TrimSpace(cmd.Root) != cmd.Root || h.AppContext == nil || cmd.Account == "" || cmd.Account != h.AppContext.RuntimeUserID() || len(r.URL.Query()["user"]) != 1 || r.URL.Query().Get("user") != cmd.Account {
+	if !peerCommandAllowed(cmd.Action) || cmd.Write.Action() != string(cmd.Action) || cmd.Receipt == "" || cmd.Target != local || cmd.Root == "" || strings.TrimSpace(cmd.Root) != cmd.Root || h.AppContext == nil || cmd.Account == "" || cmd.Account != h.AppContext.RuntimeUserID() || len(r.URL.Query()["user"]) != 1 || r.URL.Query().Get("user") != cmd.Account {
 		respondError(w, http.StatusForbidden, errInvalidRequest("verified project peer required"))
 		return
 	}
@@ -138,6 +156,10 @@ func (h *HTTPHandler) handleProjectPeerCommand(w http.ResponseWriter, r *http.Re
 		respondError(w, http.StatusConflict, errInvalidRequest("project workspace unavailable"))
 		return
 	}
+	if cmd.Write != nil {
+		h.executeProjectPeerWrite(w, r, c, cmd)
+		return
+	}
 	h.projectStatus(w, r, c, cmd.Root)
 }
 
@@ -145,6 +167,19 @@ func (h *HTTPHandler) handleProjectPeerCommand(w http.ResponseWriter, r *http.Re
 // service. The live turn, source profile and both project bindings are
 // server-owned; the tool supplies only the destination node and root.
 func (h *HTTPHandler) ReadProjectPeerForTurn(ctx context.Context, turn *kanban.ProjectContextTurn, node, root string, sourceReadCheck func(context.Context) error) ([]byte, error) {
+	return h.runProjectPeerForTurn(ctx, turn, node, root, nil, sourceReadCheck)
+}
+
+func (h *HTTPHandler) WriteProjectPeerForTurn(ctx context.Context, turn *kanban.ProjectContextTurn, node, root string, write kanban.ProjectPeerWrite, check func(context.Context) error) ([]byte, error) {
+	if turn == nil || !turn.CanCreateProjectTask() || write.Action() == "" {
+		return nil, errors.New("project write requires a current user request")
+	}
+	if write.RequestID != "" {
+		write.RequestID = peerIntakeKey(turn.Ref.NodeID, turn.Ref.ProjectID, turn.Ref.RootInstance, turn.SessionKey, write.RequestID)
+	}
+	return h.runProjectPeerForTurn(ctx, turn, node, root, &write, check)
+}
+func (h *HTTPHandler) runProjectPeerForTurn(ctx context.Context, turn *kanban.ProjectContextTurn, node, root string, write *kanban.ProjectPeerWrite, sourceReadCheck func(context.Context) error) ([]byte, error) {
 	if h == nil || h.AppContext == nil || h.AppContext.Kanban == nil || h.LocalAgentAuthority == nil || h.ProjectRouterPeerRecheck == nil || sourceReadCheck == nil || h.ProjectRefs == nil || h.AgentRouter == nil || !h.NodeRole.IsController() || !h.DispatchRemoteEnabled || h.DispatchNodeToken == "" {
 		return nil, errors.New("project peer authority unavailable")
 	}
@@ -175,7 +210,7 @@ func (h *HTTPHandler) ReadProjectPeerForTurn(ctx context.Context, turn *kanban.P
 	if err != nil || ref.ProjectID == "" || ref.RootInstance == "" || ref.Revision <= 0 {
 		return nil, errors.New("target project unavailable")
 	}
-	req := actionclass.Request{Actor: actionclass.ManagedActor{UserID: account, Role: actionclass.RoleRouter, NodeID: from, RootID: turn.RootID, SessionKey: turn.SessionKey, Source: actionclass.SourceManagedToken, Resolved: true}, Action: actionclass.ActionProjectRouterStatus, Target: actionclass.Target{ProjectRef: ref, NodeID: peer.ID, RootID: root, SessionKey: turn.SessionKey, State: actionclass.TargetActive}}
+	req := actionclass.Request{Actor: actionclass.ManagedActor{UserID: account, Role: actionclass.RoleRouter, NodeID: from, RootID: turn.RootID, SessionKey: turn.SessionKey, Source: actionclass.SourceManagedToken, Resolved: true}, Action: actionclass.Action(write.Action()), Target: actionclass.Target{ProjectRef: ref, NodeID: peer.ID, RootID: root, SessionKey: turn.SessionKey, State: actionclass.TargetActive}}
 	authorize := func(check context.Context) error {
 		if err := svc.RecheckProjectPeerSource(check, turn); err != nil {
 			return err
@@ -192,7 +227,7 @@ func (h *HTTPHandler) ReadProjectPeerForTurn(ctx context.Context, turn *kanban.P
 	if err := authorize(ctx); err != nil {
 		return nil, err
 	}
-	cmd := projectPeerCommand{Target: peer.ID, Account: account, Root: root, Action: agentgw.ActionProjectRouterStatus, Ref: ref}
+	cmd := projectPeerCommand{Target: peer.ID, Account: account, Root: root, Action: agentgw.ActionKind(write.Action()), Ref: ref, Write: write}
 	receipt, err := projectPeerIssue(h, cmd, req, authorize)
 	if err != nil {
 		return nil, err
@@ -207,7 +242,7 @@ func (h *HTTPHandler) ReadProjectPeerForTurn(ctx context.Context, turn *kanban.P
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("project peer status failed: HTTP %d", resp.StatusCode)
+		return nil, fmt.Errorf("project peer command failed: HTTP %d", resp.StatusCode)
 	}
 	return resp.Body, nil
 }

@@ -60,6 +60,7 @@ type Service struct {
 	WorkerRevoker StopScopeWorkerRevoker
 	// ProjectPeerStatusReader is an app-wired, read-only bridge for active project turns.
 	projectPeerStatusReader ProjectPeerStatusReader
+	projectPeerWriter       ProjectPeerWriter
 	// parallelMainTree 控制「没有独立 worktree 的任务」是否共用主树并行写入。
 	// nil = 默认开启（2026-11-17 用户决策：默认并行 + 总开关）。任务内仍串行；
 	// 关闭后恢复全局独占，任何时刻只有一个任务能写同一物理树。

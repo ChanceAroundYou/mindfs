@@ -346,6 +346,9 @@ func (c *PilotControl) prepareWorkspace(ctx context.Context, v ProjectWorkspace)
 // The model supplies a title and optional delivery goal; the workspace binds the project, actor and worker.
 // Never renew a revoked read mandate from a tool callback.
 func (c *PilotControl) DialogTaskIntake(app *AppContext) kanban.ProjectTaskIntake {
+	return c.projectTaskIntake(app, false)
+}
+func (c *PilotControl) projectTaskIntake(app *AppContext, tree bool) kanban.ProjectTaskIntake {
 	return func(ctx context.Context, main kanban.ProjectContext, name, body string, recheck func() error) (string, error) {
 		denied := errors.New("project task creation unavailable")
 		if c == nil || c.Snapshot == nil || c.Workspace == nil || app.ProjectPilotControl != c || recheck == nil {
@@ -361,7 +364,7 @@ func (c *PilotControl) DialogTaskIntake(app *AppContext) kanban.ProjectTaskIntak
 		if err = recheck(); err != nil {
 			return "", err
 		}
-		in := kanban.CreateTaskInput{RootID: main.RootID, Name: name, Input: body}
+		in := kanban.CreateTaskInput{RootID: main.RootID, Name: name, Input: body, CreateWorktree: tree}
 		detail, replay, complete, err := svc.CreateProjectTaskOnce(ctx, in)
 		if err != nil {
 			return "", err

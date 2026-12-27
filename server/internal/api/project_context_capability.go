@@ -221,7 +221,7 @@ func (s *AppContext) checkProjectSend(ctx context.Context, turn *kanban.ProjectC
 		if !projectWriteTool(tool.Name) {
 			continue
 		}
-		if tool.Name == "project_create_task" {
+		if tool.Name == "project_create_task" || tool.Name == "project_peer_create_task" || tool.Name == "project_peer_select" {
 			if !turn.CanCreateProjectTask() {
 				return errors.New("project task creation unavailable")
 			}

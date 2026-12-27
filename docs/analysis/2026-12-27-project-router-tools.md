@@ -25,6 +25,7 @@
 | `router_read_log`、`router_read_git_diff` | 有 | 读取授权 | 双端入参 | 既有日志尾部与单文件差异能力 |
 | `router_validate_runflow` | 无 | 读取授权 | 双端入参，Go 实调 | 预检内联图的结构与节点参数，不申请审批或启动执行 |
 | `project_peer_status` | 无 | 主控项目主对话的有效读取回合 | 回合、收据与目标端校验测试 | 只读查询已连接节点项目，重新核对两端绑定及来源权限 |
+| `project_peer_select`、`project_peer_create_task` | 无 | 主控项目主对话的用户工作台回合 | 双端模拟中继、目标选型、幂等建卡及回合失效测试 | 目标项目重新核验绑定和停止状态，不可续权 |
 | `project_create_task` | 无 | 原始工作台用户消息、有效绑定和审批账户 | Codex 实调，Claude 名称校验 | 建卡回执与 Worker 执行是不同证据，移交失败保留原卡 |
 | `router_start_runflow` | 有 | 当前接管登记与审批通道 | Go 原卡审批集成 | 原审批通过后再核对 Run，拒绝跨任务和旧回合 |
 | `router_read_node_session` | 有 | 有效接管、读取委托和会话读取端口 | Go 执行行校验 | 仅当前 Run 的执行行和已关联会话。查询文本、最近已完成工具类型与状态。无工具参数，不声称正在执行 |
@@ -49,7 +50,7 @@
 |---|---|---|
 | project_control_node | 节点行、执行代次、绑定会话、投递或中断结果 | 原审批重放不重投，未知结果先对账 |
 | project_control_run | 当前 Run 版本、节点状态、待答问题 | 只能回答 Worker 问题，不能回答审批或自己的提问 |
-| project_review | 复核模型、Git 提交、运行图和文件读取结果 | 审批后启动独立只读复核。提交漂移后必须重验 |
+| project_review | 复核模型、Git 提交、运行图和文件读取结果，或历史对话及实际交付内容 | 审批后启动独立只读复核。提交漂移后必须重验 |
 | project_schedule_check | 明确时间、原因、Run 和接管代次 | 单次审批，到期前不领取，代次变化后旧检查失效 |
 | project_inspect | review、config、schedules、usage 视图 | 配置与请求分别记录，费用缺失返回空值 |
 

@@ -10,14 +10,14 @@ import (
 
 const agentCLIProjectUsage = `usage:
   mindfs project status --root <id> [--node <node>]
-  mindfs project select --root <id> --agent <codex|claude> --model <id> [--effort <level|default>]
-  mindfs project create-task --root <id> [--name <名称>] [--worktree] <任务要求...>
+  mindfs project select --root <id> [--node <node>] --agent <codex|claude> --model <id> [--effort <level|default>]
+  mindfs project create-task --root <id> [--node <node> [--task-key <id>]] [--name <名称>] [--worktree] <任务要求...>
   mindfs project renew-read --root <id> --project <id> --generation <n>
   mindfs project renew-task --root <id> --project <id> --task <id> --generation <n>
   mindfs project task-preflight --root <id> --project <id> --task <id>
   mindfs project takeover-task --root <id> --project <id> --task <id> --binding <none|bound> --generation <n>
 
-本机项目对话选型与新任务接管。选型只影响目标项目；执行仍须按原审批卡批准。
+跨节点建卡使用稳定的 --task-key，重试请保留原值。选型只影响目标项目。
 若返回 project_handoff_pending，请核对原任务的接管状态，不要重建。
 `
 
@@ -29,13 +29,13 @@ func agentCLIProject(args []string, c *agentCLIClient, stdout, stderr io.Writer)
 		io.WriteString(stdout, agentCLIProjectUsage)
 		return exitOK
 	}
-	if (c.node != "" && args[0] != "status") || strings.TrimSpace(c.root) == "" {
+	if (c.node != "" && args[0] != "status" && args[0] != "select" && args[0] != "create-task") || strings.TrimSpace(c.root) == "" {
 		return usageErr(stderr, agentCLIProjectUsage)
 	}
 	path := func(suffix string) string {
 		return withQuery(sessionGatewayPath("project", suffix, c.node), rootQuery(c.root))
 	}
-	var agent, model, name, effort, project, task, generation, binding string
+	var requestID, agent, model, name, effort, project, task, generation, binding string
 	var tree bool
 	flags := map[string]*string{}
 	switches := map[string]*bool{}
@@ -62,6 +62,9 @@ func agentCLIProject(args []string, c *agentCLIClient, stdout, stderr io.Writer)
 		}
 	case "create-task":
 		flags["--name"] = &name
+		if c.node != "" {
+			flags["--task-key"] = &requestID
+		}
 		switches["--worktree"] = &tree
 	default:
 		return usageErr(stderr, agentCLIProjectUsage)
@@ -111,5 +114,12 @@ func agentCLIProject(args []string, c *agentCLIClient, stdout, stderr io.Writer)
 	if strings.TrimSpace(input) == "" {
 		return usageErr(stderr, agentCLIProjectUsage)
 	}
-	return kanbanRequest(c, http.MethodPost, path("tasks"), map[string]any{"input": input, "name": name, "create_worktree": tree}, false, stdout, stderr)
+	payload := map[string]any{"input": input, "name": name, "create_worktree": tree}
+	if c.node != "" && requestID != "" {
+		if strings.TrimSpace(requestID) == "" || requestID != strings.TrimSpace(requestID) || len(requestID) > 128 {
+			return usageErr(stderr, agentCLIProjectUsage)
+		}
+		payload["request_id"] = requestID
+	}
+	return kanbanRequest(c, http.MethodPost, path("tasks"), payload, false, stdout, stderr)
 }

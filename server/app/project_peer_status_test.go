@@ -83,6 +83,12 @@ func TestProjectPeerStatusProductionGovernance(t *testing.T) {
 	if rec := f.do(http.MethodGet, path, f.chatToken, ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ready":true`) || calls != 1 {
 		t.Fatalf("authorized: %d %s calls=%d", rec.Code, rec.Body, calls)
 	}
+	for _, write := range []struct{ url, body string }{{"/tasks", `{"input":"new work","request_id":"one"}`}, {"/select", `{"agent":"codex","model":"test-model"}`}} {
+		rec := f.do(http.MethodPost, "/local/api/agent/project"+write.url+"?node=worker&root="+f.rootB.ID, f.chatToken, write.body)
+		if rec.Code != http.StatusForbidden || calls != 1 {
+			t.Fatalf("read-only mandate forwarded write %s status=%d calls=%d", write.url, rec.Code, calls)
+		}
+	}
 	revokeDuringRelay = true
 	if rec := f.do(http.MethodGet, path, f.chatToken, ""); rec.Code != http.StatusForbidden || calls != 2 {
 		t.Fatalf("revoked before receipt: %d %s calls=%d", rec.Code, rec.Body, calls)
@@ -227,6 +233,17 @@ func TestProjectRouterPeerRechecksTargetWithoutExtraMandate(t *testing.T) {
 	if err := f.handler.ProjectRouterPeerRecheck(f.ctx, req); err != nil {
 		t.Fatalf("valid router target: %v", err)
 	}
+	for _, action := range []actionclass.Action{actionclass.ActionProjectRouterSelect, actionclass.ActionProjectRouterCreate} {
+		req.Action = action
+		if err := f.handler.ProjectRouterPeerRecheck(f.ctx, req); err != nil {
+			t.Fatalf("router write blocked: %v", err)
+		}
+	}
+	req.Action = actionclass.ActionProjectRouterTakeover
+	if err := f.handler.ProjectRouterPeerRecheck(f.ctx, req); err == nil {
+		t.Fatal("grant change accepted")
+	}
+	req.Action = actionclass.ActionProjectRouterCreate
 	req.Actor.Role = actionclass.RoleChat
 	if err := f.handler.ProjectRouterPeerRecheck(f.ctx, req); err == nil {
 		t.Fatal("ordinary chat accepted as router")

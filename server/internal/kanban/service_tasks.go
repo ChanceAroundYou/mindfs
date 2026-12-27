@@ -99,6 +99,9 @@ func (s *Service) createTask(ctx context.Context, in CreateTaskInput, project bo
 	if intakeResult != nil {
 		split, _ := ProjectTaskSplitFromContext(ctx)
 		identity := newProjectIntakeIdentity(rootID, split, name, in.Input)
+		if in.CreateWorktree {
+			identity.payload = projectIntakeDigest([]string{"worktree", identity.payload})
+		}
 		if err := store.ensureProjectIntakeSchema(ctx); err != nil {
 			return TaskDetail{}, err
 		}

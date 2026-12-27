@@ -19,7 +19,10 @@ func projectNonfileDigest(sources []projectNonfileSource) string {
 // Only the independent project review can attest these references. A generic
 // completion verdict cannot substitute for a missing or outdated review.
 func projectNonfileReviewed(ctx context.Context, svc *Service, store *TaskStore, task Task, run *Runflow, node, ref string) bool {
-	if svc == nil || run == nil || run.TaskID != task.ID {
+	if run == nil {
+		return directReplyReviewed(ctx, svc, store, task, node, ref)
+	}
+	if svc == nil || run.TaskID != task.ID {
 		return false
 	}
 	review, err := svc.ProjectDeliveryReviewStatus(ctx, task.RootID, task.ID, run.ID)
@@ -48,18 +51,23 @@ func projectNonfileReviewed(ctx context.Context, svc *Service, store *TaskStore,
 type projectNonfileReview struct {
 	store        *TaskStore
 	task         Task
-	run          Runflow
+	run          *Runflow
 	digest, refs string
 	mu           sync.Mutex
 	closed       bool
 	reads        map[string]bool
 }
 
-func newProjectNonfileReview(ctx context.Context, store *TaskStore, task Task, run Runflow, base ProjectDeliveryBaseline) *projectNonfileReview {
+func newProjectNonfileReview(ctx context.Context, store *TaskStore, task Task, run *Runflow, base ProjectDeliveryBaseline) *projectNonfileReview {
 	if base.NonfileDigest == "" {
 		return nil
 	}
-	sources := projectNonfileCandidates(ctx, store, task.ID, run.ID)
+	var sources []projectNonfileSource
+	if run == nil && base.DirectReply {
+		sources = []projectNonfileSource{{Reference: projectDirectReplyRef(base.DirectDigest)}}
+	} else if run != nil {
+		sources = projectNonfileCandidates(ctx, store, task.ID, run.ID)
+	}
 	if projectNonfileDigest(sources) != base.NonfileDigest {
 		return nil
 	}
@@ -86,6 +94,10 @@ func (r *projectNonfileReview) verified(ctx context.Context) bool {
 			return false
 		}
 	}
+	if r.run == nil {
+		digest, err := projectDirectExchange(ctx, r.store, r.task)
+		return err == nil && r.reads[projectDirectReplyRef(digest)]
+	}
 	return r.digest == projectNonfileDigest(projectNonfileCandidates(ctx, r.store, r.task.ID, r.run.ID))
 }
 func (r *projectNonfileReview) tool(ctx context.Context, target func() (*routerReadTarget, error)) RouterToolSpec {
@@ -107,7 +119,13 @@ func (r *projectNonfileReview) tool(ctx context.Context, target func() (*routerR
 			if _, err := target(); err != nil {
 				return "", err
 			}
-			source, err := projectNonfileEvidence(call, r.store, r.task, &r.run, input.Ref)
+			var source projectNonfileSource
+			var err error
+			if r.run == nil {
+				source, err = projectDirectReplyEvidence(call, r.store, r.task, input.Ref)
+			} else {
+				source, err = projectNonfileEvidence(call, r.store, r.task, r.run, input.Ref)
+			}
 			if err != nil {
 				return "", err
 			}

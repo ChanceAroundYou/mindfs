@@ -22,6 +22,7 @@ type projectCloseoutHintData struct {
 	RunID     string                    `json:"run_id,omitempty"`
 	Nodes     []projectCloseoutHintNode `json:"nodes,omitempty"`
 	Truncated bool                      `json:"nodes_truncated,omitempty"`
+	Direct    bool                      `json:"direct_conversation,omitempty"`
 	Nonfile   []projectNonfileSource    `json:"nonfile_evidence,omitempty"`
 }
 
@@ -59,7 +60,16 @@ func projectCloseoutRun(ctx context.Context, store *TaskStore, taskID string) *p
 		return nil
 	}
 	if engine != EngineWorkflow {
-		return nil
+		_ = tx.Rollback()
+		task, err := store.GetTask(ctx, taskID)
+		if err != nil {
+			return nil
+		}
+		if _, err = projectDirectExchange(ctx, store, task); err != nil {
+			return nil
+		}
+		data.Direct = true
+		return &data
 	}
 	if strings.TrimSpace(bound) != "" {
 		err = tx.QueryRowContext(ctx, `SELECT id FROM runflows WHERE id = ? AND task_id = ?`, bound, taskID).Scan(&data.RunID)
