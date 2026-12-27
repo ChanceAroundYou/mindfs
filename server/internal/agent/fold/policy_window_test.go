@@ -194,6 +194,11 @@ func TestPressureMinimumWithEmergencyEscape(t *testing.T) {
 			t.Fatalf("blocked at 95%%: %+v", d)
 		}
 		in.Current = cfg.windowPolicy.pressure
+		// Rehearsal receives the full upstream usage but removes the
+		// simulated sticky savings from Current before judging pressure.
+		if b, _ = DecidePolicy(cfg, in); b.CommitNew {
+			t.Fatal("preview ignored already simulated sticky savings")
+		}
 		in.Estimate.Actual = in.Current
 		in.Estimate.Est = tc.window * 10
 		if b, _ = DecidePolicy(cfg, in); b.CommitNew {

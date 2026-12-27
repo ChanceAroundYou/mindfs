@@ -246,9 +246,8 @@ func decideWindowPolicy(cfg Config, in PolicyInput, legacy bool) (Budget, Decisi
 			// Permit small rescues only when the last upstream context itself is
 			// critical, or a calibrated projection crosses it from pressure.
 			criticalAt := max(windowEmergency, in.Window-in.Window/20)
-			actual := in.Estimate.Actual
-			critical := !legacy && in.Window > 0 && actual > 0 && (actual >= criticalAt ||
-				in.Estimate.ForwardEst > 0 && actual >= windowEmergency && projected >= criticalAt)
+			critical := !legacy && in.Window > 0 && in.Estimate.Actual > 0 && (current >= criticalAt ||
+				in.Estimate.ForwardEst > 0 && current >= windowEmergency && projected >= criticalAt)
 			if !critical {
 				if !legacy {
 					foldBudget.MinNetTokens = pressureMinNet
