@@ -75,7 +75,7 @@ func (h *HTTPHandler) handleLocalAgentTasks(w http.ResponseWriter, r *http.Reque
 			respondError(w, http.StatusBadRequest, qerr)
 			return
 		}
-		if action == agentgw.ActionTaskDelete {
+		if action == agentgw.ActionTaskDelete || (r.Method == http.MethodGet && strings.HasSuffix(suffix, "/runflow/nodes")) {
 			// The kanban DELETE handler reads root_id; the CLI sends root.
 			q, _ := url.ParseQuery(query) // already validated by prepareLocalAgentForwardQuery
 			if root := q.Get("root"); root != "" {

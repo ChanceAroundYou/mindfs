@@ -120,10 +120,11 @@ func (s *Service) SetRouterConfig(config RouterConfig) {
 	}
 	config = config.Normalized()
 	s.mu.Lock()
+	previous := s.routerConfig.Normalized()
 	s.routerConfig = config
 	var stopped []*RouterService
 	for rootID, router := range s.routers {
-		if config.ModeForRoot(rootID) == RouterModeOff {
+		if config.ModeForRoot(rootID) == RouterModeOff || previous.ModeForRoot(rootID) != config.ModeForRoot(rootID) {
 			delete(s.routers, rootID)
 			stopped = append(stopped, router)
 		}
@@ -176,14 +177,10 @@ func (s *Service) SetRouterBroadcaster(b RouterDecisionBroadcaster) {
 	s.mu.Unlock()
 }
 
-// RouterServiceForRoot 返回该 root 的 Router lane 管理器；mode=off 时返回 nil。
+// RouterServiceForRoot 返回该 root 的项目留言转发及 Router lane 管理器。
 // 缓存保证同一任务的所有回合共用一条 lane（同任务串行、不同任务并行）。
 func (s *Service) RouterServiceForRoot(rootID string) *RouterService {
 	if s == nil {
-		return nil
-	}
-	config := s.RouterConfig()
-	if config.ModeForRoot(rootID) == RouterModeOff {
 		return nil
 	}
 	// taskStore 自己会取 s.mu；必须先取出再拿锁，否则 newRouterService 在锁内
@@ -193,11 +190,7 @@ func (s *Service) RouterServiceForRoot(rootID string) *RouterService {
 		return nil
 	}
 	s.mu.Lock()
-	config = s.routerConfig
-	if config.ModeForRoot(rootID) == RouterModeOff {
-		s.mu.Unlock()
-		return nil
-	}
+	config := s.routerConfig
 	if s.routers == nil {
 		s.routers = make(map[string]*RouterService)
 	}
@@ -210,7 +203,7 @@ func (s *Service) RouterServiceForRoot(rootID string) *RouterService {
 	s.mu.Unlock()
 	// 失败通知需要重新读取服务。先发布实例并释放服务锁，避免递归构造或自锁。
 	created.flushStartupNotices()
-	if mode := config.ModeForRoot(rootID); created.store != nil && (mode == RouterModeRoute || mode == RouterModeCoordinate) {
+	if created.store != nil {
 		go created.watchInstructions()
 	}
 	return created

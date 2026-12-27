@@ -330,7 +330,10 @@ func newWorkerAccountFixture(t *testing.T) (*workspaceManager, string) {
 	cfgDir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", cfgDir)
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
+	// These tests exercise account resolution only. Prevent the initial task-wake
+	// scan from racing TempDir cleanup after the fixture registers a project.
+	// Cancellation before workspace construction ensures that scan never starts.
+	cancel()
 
 	usersPath := filepath.Join(cfgDir, "mindfs", "users.json")
 	if err := os.MkdirAll(filepath.Dir(usersPath), 0o755); err != nil {

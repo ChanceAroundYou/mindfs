@@ -61,6 +61,12 @@ func (h *HTTPHandler) handleTaskProjectPilotPreflight(w http.ResponseWriter, r *
 		"eligible":                      result.Pilot.Eligible,
 		"action_authorization_required": result.ActionAuthorizationRequired,
 	}
+	if result.ExplicitPilot {
+		out["pilot_reason"] = result.Pilot.Reason
+		out["pilot_expired"] = result.PilotExpired
+		out["pilot_expires_at"] = result.PilotExpiresAt
+		out["pilot_renewable"] = result.PilotRenewable
+	}
 	if c := h.AppContext.ProjectPilotControl; c != nil && c.Snapshot != nil && !lifecycleForwarded(r) {
 		out["pilot_unavailable"] = true
 		if view, err := c.Snapshot(r.Context(), result); err == nil && view.Token != "" {

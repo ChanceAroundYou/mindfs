@@ -231,15 +231,33 @@ func (h *HTTPHandler) answerPendingAskApproval(
 	if approve {
 		decision = kanban.PendingAskDecisionApprove
 	}
-	updated, err := lifecycle.DecideTaskApproval(r.Context(), ask.ID, kanban.PendingAskDecisionInput{
-		Decision:    decision,
-		ActorRole:   kanban.PendingAskActorUser,
-		ActorUserID: userID,
-		Note:        note,
-	})
-	if err != nil {
-		respondPendingAskAnswerError(w, err)
-		return
+	var (
+		updated kanban.PendingAsk
+		err     error
+	)
+	if approve && sameUserApprovedDecision(ask, userID, note) {
+		// The previous request may have persisted approval and exited before
+		// claiming execution. Reuse only this exact user's recorded decision.
+		updated = ask
+	} else {
+		updated, err = lifecycle.DecideTaskApproval(r.Context(), ask.ID, kanban.PendingAskDecisionInput{
+			Decision:    decision,
+			ActorRole:   kanban.PendingAskActorUser,
+			ActorUserID: userID,
+			Note:        note,
+		})
+		if err != nil && approve {
+			// Two identical retries can race. If another request won the decision
+			// CAS, permit this one to proceed only when that exact approval row is
+			// now recorded. ClaimApprovalExecution still permits a single runner.
+			if current, reloadErr := store.GetPendingAsk(r.Context(), ask.ID); reloadErr == nil && sameUserApprovedDecision(current, userID, note) {
+				updated, err = current, nil
+			}
+		}
+		if err != nil {
+			respondPendingAskAnswerError(w, err)
+			return
+		}
 	}
 	defer h.AppContext.PendingApprovalChanged(context.WithoutCancel(r.Context()), updated)
 	if approve {
@@ -252,6 +270,14 @@ func (h *HTTPHandler) answerPendingAskApproval(
 		}
 	}
 	respondFinalPendingAsk(w, r, store, ask.ID, updated)
+}
+
+func sameUserApprovedDecision(ask kanban.PendingAsk, userID, note string) bool {
+	return isProjectApproval(ask.ActionKind) && ask.UserID == userID &&
+		ask.Status == kanban.PendingAskStatusApproved &&
+		ask.DecidedBy == kanban.PendingAskActorUser &&
+		strings.TrimSpace(userID) != "" && ask.DecidedUserID == userID &&
+		ask.DecisionNote == note
 }
 
 // answerWorkflowPublishApproval 把「固化进目录」审批路由到 kanban 服务：CAS

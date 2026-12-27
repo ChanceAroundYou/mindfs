@@ -14,6 +14,9 @@ export function TaskProjectPilot({ snapshot, error, busy, run, retry, submitted,
       {initializing && <p>{t("task.pilotInitializeHelp")}</p>}
       {enabled && snapshot && !initializing && <>
         <p>{t("task.pilotDuration")}</p>
+        {snapshot.pilot_registered && snapshot.pilot_expires_at && <p>{t("task.pilotExpiresAt")} <time dateTime={snapshot.pilot_expires_at}>{new Date(snapshot.pilot_expires_at).toLocaleString()}</time></p>}
+        {snapshot.pilot_expired && <p role="status">{t(snapshot.pilot_renewable ? "task.pilotExpiredRenewable" : "task.pilotExpiredBlocked")}</p>}
+        {!snapshot.pilot_expired && snapshot.pilot_registered && !snapshot.eligible && snapshot.pilot_reason && <p role="status">{snapshot.pilot_reason}</p>}
         {!snapshot.adapter_ready && <p>{t("task.pilotNotReady")}</p>}
         <p>{t("task.pilotStatus", { owner: snapshot.owner, phase: snapshot.phase, generation: snapshot.generation, claims: snapshot.unresolved_claims })}</p>
         {!snapshot.read_mandate_active && (snapshot.read_mandate_generation ?? 0) > 0 && <p role="status">{t("task.pilotReadStale")}</p>}

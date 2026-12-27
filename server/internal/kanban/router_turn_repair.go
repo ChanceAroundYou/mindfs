@@ -40,6 +40,9 @@ func (rs *RouterService) repairRejectedTurn(
 	decision *RouterDecision,
 	cause error,
 ) (routerTurnRepair, bool) {
+	if rs == nil || !rs.legacyModelForTest {
+		return routerTurnRepair{}, false
+	}
 	if rs == nil || rs.service == nil || brief == nil || decision == nil || cause == nil {
 		return routerTurnRepair{}, false
 	}

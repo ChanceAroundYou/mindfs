@@ -1,0 +1,96 @@
+package kanban
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+func validateProjectExtra(kind string, a *projectCloseoutArgs) error {
+	if kind != "review" && a.Reviewer != nil || kind != "schedule_check" && (a.At != "" || a.Reason != "") {
+		return ErrProjectActionSubmitInvalid
+	}
+	switch kind {
+	case "review":
+		if a.Reviewer == nil || a.Reviewer.Agent != "codex" || !projectHintID(a.Reviewer.Model) || a.Reviewer.Effort == "" {
+			return ErrProjectActionSubmitInvalid
+		}
+	case "schedule_check":
+		at, err := time.Parse(time.RFC3339, a.At)
+		if err != nil || strings.TrimSpace(a.Reason) == "" || len(a.Reason) > 1024 {
+			return ErrProjectActionSubmitInvalid
+		}
+		a.At = at.UTC().Format(time.RFC3339)
+	}
+	return nil
+}
+
+func projectExtraStamp(ctx context.Context, svc *Service, store *TaskStore, kind string, task Task, run *Runflow, a projectCloseoutArgs) (string, error) {
+	if kind == "schedule_check" {
+		due, err := time.Parse(time.RFC3339, a.At)
+		if err != nil || due.Unix() <= time.Now().Unix() {
+			return "", errors.New("scheduled check must be in the future")
+		}
+		return run.ID, nil
+	}
+	v := a.Reviewer
+	if v == nil || svc.ProjectReviewAllowed == nil || !svc.ProjectReviewAllowed(*v) {
+		return "", errors.New("unavailable reviewer model or effort")
+	}
+	path := task.WorktreePath
+	if path == "" {
+		path = store.root.RootPath
+	}
+	baseline, err := CaptureProjectDeliveryBaseline(ctx, path)
+	if err != nil {
+		return "", err
+	}
+	if !baseline.Git || baseline.Dirty {
+		return "", errors.New("independent review requires a clean Git commit")
+	}
+	snapshot, err := json.Marshal(struct {
+		Revision int
+		Graph    string
+		Baseline ProjectDeliveryBaseline
+	}{run.Revision, WorkflowGraphHash(run.Graph), baseline})
+	return string(snapshot), err
+}
+
+func (r *projectActionResume) applyProjectExtra(ctx context.Context, p projectCloseoutProposal, task Task, run *Runflow) error {
+	a := p.Args
+	if p.Kind == "schedule_check" {
+		due, err := time.Parse(time.RFC3339, a.At)
+		if err != nil {
+			return err
+		}
+		body, err := json.Marshal(map[string]any{"due": due.Unix(), "excerpt": a.Reason, "action_id": p.actionID(), "cutover_generation": p.Generation})
+		if err != nil {
+			return err
+		}
+		key := "project-check:" + p.actionID()
+		event, _, err := NewRouterStore(r.store.db).InsertEvent(ctx, RouterEvent{RootID: task.RootID, TaskID: task.ID, RunID: run.ID, Kind: RouterEventScheduledCheck, InstanceKey: key, TurnID: routerEventTurnID(task.ID, RouterEventScheduledCheck, key), PayloadJSON: string(body)})
+		if err == nil && event.PayloadJSON != string(body) {
+			return ErrProjectActionSubmitConflict
+		}
+		return err
+	}
+	var expected struct{ Baseline ProjectDeliveryBaseline }
+	if err := json.Unmarshal([]byte(p.Stamp), &expected); err != nil {
+		return err
+	}
+	if err := VerifyProjectDeliveryBaseline(ctx, expected.Baseline.Root, expected.Baseline); err != nil {
+		return err
+	}
+	return r.svc.StartProjectDeliveryReview(ctx, task.RootID, task.ID, run.ID, p.actionID(), *a.Reviewer, expected.Baseline)
+}
+
+func projectReviewLabel(stamp string) string {
+	var expected struct{ Baseline ProjectDeliveryBaseline }
+	if json.Unmarshal([]byte(stamp), &expected) != nil {
+		return "invalid snapshot"
+	}
+	return fmt.Sprintf("commit %s", expected.Baseline.Commit)
+}

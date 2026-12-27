@@ -87,6 +87,17 @@ func TestLCProjectPilotOperator(t *testing.T) {
 		if pre["controls_enabled"] != true || pre["binding_token"] == nil {
 			t.Fatalf("unavailable %v", pre)
 		}
+		if action == "rollback" {
+			deadline := time.Now().Add(22 * time.Second)
+			for pre["unresolved_claims"] != float64(0) && time.Now().Before(deadline) {
+				time.Sleep(100 * time.Millisecond)
+				pre = snap()
+			}
+			if pre["unresolved_claims"] != float64(0) {
+				messages, _ := ws.Kanban.ProjectDialogMessages(ctx, root, ref.ProjectID, kanban.ProjectMainContextKey)
+				t.Fatalf("claims not settled after project delivery: pre=%v messages=%+v", pre, messages)
+			}
+		}
 		if action == "revoke" {
 			agent := &pilotProposalAgent{task: task, called: make(chan error, 4)}
 			ws.Kanban.SetRouterAgent(agent)
@@ -140,15 +151,12 @@ func TestLCProjectPilotOperator(t *testing.T) {
 				}
 				time.Sleep(20 * time.Millisecond)
 			}
+			generation := pre["read_mandate_generation"]
 			pre = snap()
-			if pre["read_mandate_active"] != false || pre["read_mandate_generation"] == float64(0) {
-				t.Fatalf("stale read delegation must retain its generation: %v", pre)
+			if pre["read_mandate_active"] != true || pre["read_mandate_generation"] != generation {
+				t.Fatalf("approved launch should retain the original read grant: %v", pre)
 			}
-			request("POST", base, command("issue_read", pre), 204)
-			pre = snap()
-			if pre["read_mandate_active"] != true {
-				t.Fatal("cannot renew read after approved decision", pre)
-			}
+			request("POST", base, command("issue_read", pre), 409)
 		}
 		body := command(action, pre)
 		request("POST", base, body, 204)

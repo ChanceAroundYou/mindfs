@@ -47,6 +47,12 @@ func NewScopedRouter(provider WorkspaceProvider, build func(*AppContext) http.Ha
 	return &ScopedRouter{provider: provider, build: build, entries: map[string]*scopedEntry{}}
 }
 
+// Initialize prepares an account handler before the first request.
+func (s *ScopedRouter) Initialize(uid string) error {
+	_, err := s.handlerFor(uid)
+	return err
+}
+
 // RequestUserID 解析请求声明的账户 id；为空则回落到主账户。
 func RequestUserID(r *http.Request, provider WorkspaceProvider) string {
 	uid := strings.TrimSpace(r.URL.Query().Get(userQueryParam))

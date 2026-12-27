@@ -24,6 +24,10 @@ export type TaskProjectPilotPreflight = {
   binding_token?: string;
   adapter_ready?: boolean;
   pilot_registered?: boolean;
+  pilot_expired?: boolean;
+  pilot_renewable?: boolean;
+  pilot_reason?: string;
+  pilot_expires_at?: string;
 };
 
 function pilotURL(target: ProjectPilotTarget, suffix: string): string {
@@ -52,7 +56,7 @@ export function getProjectPilotActions(p: TaskProjectPilotPreflight): ProjectPil
     if (p.owner === "project" || (p.adapter_ready && p.read_mandate_active)) actions.push("freeze");
     if (p.owner === "project") {
       if (p.pilot_registered && p.eligible && p.can_propose && p.adapter_ready && p.read_mandate_active) actions.push("propose");
-      if (!p.pilot_registered && p.adapter_ready && p.read_mandate_active) actions.push("register");
+      if (((!p.pilot_registered && p.unresolved_claims === 0) || p.pilot_renewable === true) && p.adapter_ready && p.read_mandate_active) actions.push("register");
     }
   } else if (p.phase === "frozen" && p.frozen && p.unresolved_claims === 0) {
     if (p.owner === "legacy" && p.adapter_ready && p.read_mandate_active) actions.push("switch");

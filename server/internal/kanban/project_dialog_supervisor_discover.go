@@ -2,6 +2,8 @@ package kanban
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 	"path/filepath"
@@ -136,7 +138,25 @@ func authoritativeMainContext(c ProjectContext, rootID string) bool {
 func (sup *projectDialogSupervisor) authorize(c ProjectContext) error {
 	mode := sup.svc.RouterConfig().ModeForRoot(c.RootID)
 	if mode != RouterModeRoute && mode != RouterModeCoordinate {
-		return fmt.Errorf("%w: router mode %s does not enable project dialog", ErrRouterReadDisabled, mode)
+		// Legacy off must not turn an implicit, normalized node default into an
+		// enabled project. Only this binding's explicit selection enables it.
+		store, err := sup.svc.taskStore(c.RootID)
+		if err != nil {
+			return err
+		}
+		var agent string
+		err = store.db.QueryRowContext(sup.ctx, `SELECT agent FROM project_router_selection
+ WHERE node_id=? AND root_id=? AND project_id=? AND root_instance=? AND revision=?`,
+			c.NodeID, c.RootID, c.ProjectID, c.RootInstance, c.Revision).Scan(&agent)
+		if errors.Is(err, sql.ErrNoRows) || err == nil && agent != "claude" && agent != "codex" {
+			return fmt.Errorf("%w: project router selection required", ErrRouterReadDisabled)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if agent := sup.svc.ProjectRouterConfig(c.Ref).Agent; agent != "claude" && agent != "codex" {
+		return fmt.Errorf("%w: project router unavailable", ErrRouterReadDisabled)
 	}
 	var grant *ProjectDialogReadGrant
 	var rootPath string

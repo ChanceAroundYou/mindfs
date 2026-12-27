@@ -44,6 +44,7 @@ func TestLCRouter228ScheduleRegistration(t *testing.T) {
 	if rs == nil {
 		t.Fatal("RouterServiceForRoot returned nil")
 	}
+	rs.legacyModelForTest = true
 	t.Cleanup(rs.Close)
 
 	store, err := svc.taskStore(root.ID)

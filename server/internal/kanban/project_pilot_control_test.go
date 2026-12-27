@@ -271,3 +271,33 @@ func TestLCProjectPilotControl(t *testing.T) {
 		}
 	})
 }
+
+func TestProjectPilotExpiredRenewalAfterRestart(t *testing.T) {
+	f := lcNewWakeRouteFixture(t)
+	task := lcCutoverTaskID
+	lcControlToProject(t, f, task)
+	f.svc.SetApprovalUserProvider(func() string { return "operator-control" })
+	if _, err := f.svc.ProjectPilotRegister(f.ctx, f.root, task, 2, "operator-control", time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	store, err := f.svc.taskStore(f.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.ExecContext(f.ctx, `UPDATE project_pilot_registration SET expires_ns=? WHERE root_id=?`, time.Now().Add(-time.Minute).UnixNano(), f.root); err != nil {
+		t.Fatal(err)
+	}
+	f.restart()
+	f.svc.SetApprovalUserProvider(func() string { return "operator-control" })
+	pre, err := f.svc.ProjectPilotPreflight(f.ctx, f.root, task)
+	if err != nil || !pre.PilotExpired || !pre.PilotRenewable || pre.Pilot.Eligible || !strings.Contains(pre.Pilot.Reason, "expired") {
+		t.Fatalf("expired preflight: %+v %v", pre, err)
+	}
+	if _, err = f.svc.ProjectPilotRegister(f.ctx, f.root, task, 2, "other", time.Hour); !errors.Is(err, ErrProjectPilotControlPilotConflict) {
+		t.Fatalf("other actor: %v", err)
+	}
+	pre, err = f.svc.ProjectPilotRegister(f.ctx, f.root, task, 2, "operator-control", time.Hour)
+	if err != nil || pre.PilotExpired || !pre.Pilot.Eligible {
+		t.Fatalf("renew: %+v %v", pre, err)
+	}
+}

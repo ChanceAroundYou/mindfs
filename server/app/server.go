@@ -388,6 +388,9 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 	}
 
 	httpRoutes, channelRoutes := workspaces.httpRoutes(opts.Version)
+	if err := httpRoutes.Initialize(workspaces.PrimaryUserID()); err != nil {
+		return err
+	}
 	defer serveSessionListener(sessionListener, callers, channelRoutes)()
 	wsRoutes := api.NewScopedRouter(workspaces, func(appCtx *api.AppContext) http.Handler {
 		return &api.WSHandler{AppContext: appCtx}

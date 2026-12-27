@@ -173,22 +173,26 @@ func (s *Service) ProjectPilotRegister(ctx context.Context, rootID, taskID strin
 		BindingRevision: state.Binding.Ref.Revision, CutoverGeneration: state.Generation,
 		ExpiresAt: time.Now().UTC().Add(ttl),
 	}
-	if existing := s.projectDialogActionPilot(rootID); existing != nil && (existing.ExpiresAt.IsZero() || time.Now().Before(existing.ExpiresAt)) {
+	existing := s.taskPilot(rootID, taskID)
+	if state.UnresolvedClaims > 0 && existing == nil {
+		return ProjectPilotPreflight{}, fmt.Errorf("%w: task %s has %d unresolved execution claims", ErrProjectCutoverPendingEffects, taskID, state.UnresolvedClaims)
+	}
+	if existing != nil && (existing.ExpiresAt.IsZero() || time.Now().Before(existing.ExpiresAt)) {
 		return ProjectPilotPreflight{}, fmt.Errorf("%w: pilot already registered for task %s", ErrProjectPilotControlPilotConflict, existing.TaskID)
 	}
 	if err := registerPilot(ctx, store, pilot); err != nil {
 		return ProjectPilotPreflight{}, err
 	}
 	registered := pilot
-	pilot = s.projectDialogActionPilot(rootID)
+	pilot = s.taskPilot(rootID, taskID)
 	if pilot == nil || *pilot != *registered {
 		return ProjectPilotPreflight{}, fmt.Errorf("%w: pilot changed during registration", ErrProjectPilotControlPilotConflict)
 	}
 	// 事后复核：资格缺失立即撤销，保证失败可查明且可安全重试，不暴露动作。
-	status := s.ProjectDialogActionPilotStatus(ctx, main)
+	status := s.taskPilotStatus(ctx, main, taskID)
 	if !status.Eligible {
 		_ = revokePilot(ctx, store, pilot)
-		s.dialogPilots.CompareAndDelete(rootID, pilot)
+		s.dialogPilots.CompareAndDelete(pilotKey{rootID, taskID}, pilot)
 		return ProjectPilotPreflight{}, fmt.Errorf("%w: pilot ineligible after registration: %s",
 			ErrProjectDialogActionPilotStale, status.Reason)
 	}
@@ -202,8 +206,11 @@ func (s *Service) ProjectPilotRevoke(ctx context.Context, rootID, taskID string,
 		return ProjectPilotPreflight{}, errors.New("project pilot control: service unavailable")
 	}
 	rootID, taskID = strings.TrimSpace(rootID), strings.TrimSpace(taskID)
-	existing := s.projectDialogActionPilot(rootID)
+	existing := s.taskPilot(rootID, taskID)
 	if existing == nil {
+		if s.ProjectPilotOccupied(rootID) {
+			return ProjectPilotPreflight{}, ErrProjectPilotControlPilotConflict
+		}
 		return ProjectPilotPreflight{}, fmt.Errorf("%w: nothing to revoke for task %s", ErrProjectPilotControlNoPilot, taskID)
 	}
 	if existing.RootID != rootID || existing.TaskID != taskID {
@@ -221,6 +228,6 @@ func (s *Service) ProjectPilotRevoke(ctx context.Context, rootID, taskID string,
 	if err := revokePilot(ctx, store, existing); err != nil {
 		return ProjectPilotPreflight{}, err
 	}
-	s.dialogPilots.CompareAndDelete(rootID, existing)
+	s.dialogPilots.CompareAndDelete(pilotKey{rootID, taskID}, existing)
 	return s.ProjectPilotPreflight(ctx, rootID, taskID)
 }

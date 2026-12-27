@@ -8,6 +8,7 @@ import (
 )
 
 var ErrNoGrantDispatch = errors.New("kanban: no new task dispatch")
+var ErrProjectInstructionPending = errors.New("kanban: task instruction is queued pending project delivery")
 
 type grantReceiptKey struct{}
 
@@ -47,6 +48,26 @@ func (s *Service) RunNowWithReceipt(ctx context.Context, in MoveInput) (string, 
 		mode := s.RouterConfig().ModeForRoot(task.RootID)
 		if mode != RouterModeRoute && mode != RouterModeCoordinate {
 			return "", ErrRouterUnavailable
+		}
+		if !svc.router.legacyModelForTest {
+			state, err := store.ProjectCutover().ResolveTask(ctx, task.RootID, task.ID)
+			if err != nil {
+				return "", err
+			}
+			if !state.Recorded || state.Phase != ProjectCutoverPhaseActive || state.Owner != ProjectCutoverSideProject {
+				return "", ErrProjectInstructionPending
+			}
+			main, err := store.ProjectCutover().ResolveMain(ctx, state.Binding)
+			if err != nil {
+				return "", ErrProjectInstructionPending
+			}
+			status := s.taskPilotStatus(ctx, main, task.ID)
+			if !status.Eligible || status.TaskID != task.ID || status.CutoverGeneration != state.Generation {
+				return "", ErrProjectInstructionPending
+			}
+			// An asynchronous project delivery has no launch receipt yet. Do
+			// not consume the grant or clear the deferred flag before one exists.
+			return "", ErrProjectInstructionPending
 		}
 		if _, _, err := svc.DispatchQueuedUserActivity(ctx, task.ID); err != nil {
 			return "", err

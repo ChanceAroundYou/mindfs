@@ -75,6 +75,7 @@ func TestRouterApplyRechecksStateAfterModel(t *testing.T) {
 			svc.SetRouterConfig(RouterConfig{Mode: RouterModeRoute, IdleClose: time.Hour})
 			svc.SetRouterAgent(agent)
 			router := svc.RouterServiceForRoot(root.ID)
+			router.legacyModelForTest = true
 			t.Cleanup(router.Close)
 			t.Cleanup(func() { waitRouterLaneIdle(t, router, run.TaskID, false) })
 			activity, err := svc.ActivityServiceForRoot(root.ID)

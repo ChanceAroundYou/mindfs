@@ -115,6 +115,7 @@ func TestRouterRunningAgentMessageReachesRouter(t *testing.T) {
 	svc.SetRouterConfig(RouterConfig{Mode: RouterModeRoute, IdleClose: time.Hour})
 	svc.SetRouterAgent(agent)
 	router := svc.RouterServiceForRoot(root.ID)
+	router.legacyModelForTest = true
 	if router == nil {
 		t.Fatal("route mode must create a router lane")
 	}
@@ -231,6 +232,7 @@ func TestRouterHumanGateDeliverTerminatesPlaceholder(t *testing.T) {
 	svc.SetRouterConfig(RouterConfig{Mode: RouterModeRoute, IdleClose: time.Hour})
 	svc.SetRouterAgent(agent)
 	router := svc.RouterServiceForRoot(root.ID)
+	router.legacyModelForTest = true
 	if router == nil {
 		t.Fatal("route mode must create a router lane")
 	}
@@ -366,6 +368,7 @@ func TestRouterRouteRefreshesQueuedBrief(t *testing.T) {
 	svc.SetRouterConfig(config)
 	svc.SetRouterAgent(agent)
 	router := svc.RouterServiceForRoot(root.ID)
+	router.legacyModelForTest = true
 	if router == nil {
 		t.Fatal("route mode must create a router lane")
 	}

@@ -17,7 +17,11 @@ import (
 
 // Exercise actual model tool calls, original approval cards, HTTP execution and
 // durable receipts without substituting a project-action resumer.
-func TestProjectCloseoutHTTPOriginalApprovals(t *testing.T) {
+func TestProjectCloseoutHTTPOriginalApprovals(t *testing.T) { testProjectCloseoutApprovals(t, false) }
+func TestProjectCloseoutRecoveryOriginalApprovals(t *testing.T) {
+	testProjectCloseoutApprovals(t, true)
+}
+func testProjectCloseoutApprovals(t *testing.T, recovery bool) {
 	f := newPendingAskAnswerFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -126,9 +130,18 @@ func TestProjectCloseoutHTTPOriginalApprovals(t *testing.T) {
 		if action == "complete_task" && before.Status == kanban.StatusSuccess || action == "archive_task" && before.ArchivedAt != "" {
 			t.Fatalf("%s applied before approval: %+v", action, before)
 		}
-		code, body := postPendingAskAnswer(t, f.handler, f.taskID, card.ID, `{"root_id":"root-1","action":"approve"}`, nil)
-		if code != http.StatusOK {
-			t.Fatalf("%s approval HTTP %d %v", action, code, body)
+		if recovery {
+			if _, err := f.lifecycle.DecideTaskApproval(ctx, card.ID, kanban.PendingAskDecisionInput{Decision: kanban.PendingAskDecisionApprove, ActorRole: kanban.PendingAskActorUser, ActorUserID: "acct-1"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.httpHandler.RecoverApprovedProjectActions(ctx, f.lifecycle, "acct-1"); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			code, body := postPendingAskAnswer(t, f.handler, f.taskID, card.ID, `{"root_id":"root-1","action":"approve"}`, nil)
+			if code != http.StatusOK {
+				t.Fatalf("%s approval HTTP %d %v", action, code, body)
+			}
 		}
 		final, err := f.store.GetPendingAsk(ctx, card.ID)
 		if err != nil || final.Status != kanban.PendingAskStatusExecuted {

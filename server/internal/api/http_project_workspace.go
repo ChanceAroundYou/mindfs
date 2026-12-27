@@ -15,6 +15,13 @@ import (
 	"mindfs/server/internal/kanban"
 )
 
+type ProjectPilotSummary struct {
+	TaskID    string    `json:"task_id"`
+	Eligible  bool      `json:"eligible"`
+	Reason    string    `json:"reason,omitempty"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
 type ProjectWorkspace struct {
 	kanban.ProjectPlan
 	StopMessageID string `json:"stop_message_id"`
@@ -28,6 +35,7 @@ type ProjectWorkspace struct {
 	Ready      bool                       `json:"ready"`
 	Busy       bool                       `json:"occupied"`
 	Pilot      string                     `json:"pilot_task,omitempty"`
+	Pilots     []ProjectPilotSummary      `json:"pilots"`
 	State      string                     `json:"state"`
 	Status     *projectSessionStatus      `json:"session_status,omitempty"`
 	SessionKey string                     `json:"session_key,omitempty"`
@@ -175,14 +183,10 @@ func (h *HTTPHandler) selectWorkspaceRouter(ctx context.Context, c *PilotControl
 
 // Web 支持未选项目时沿用原流程。CLI 显式接管调用方必须将 false 作为失败处理。
 // Explicit workflows and deferred starts keep their existing dispatch semantics.
-func (h *HTTPHandler) createWorkspaceTask(w http.ResponseWriter, r *http.Request, in kanban.CreateTaskInput) bool {
+func (h *HTTPHandler) createWorkspaceTask(w http.ResponseWriter, r *http.Request, in kanban.CreateTaskInput, explicit bool) bool {
 	c := h.AppContext.ProjectPilotControl
-	if c == nil || c.Workspace == nil || c.Snapshot == nil || lifecycleForwarded(r) || in.StartImmediately != nil && !*in.StartImmediately || in.WorkflowChoice != "" && in.WorkflowChoice != kanban.CommentWorkflowChoiceEmpty || in.WorkflowVersionID != "" || strings.TrimSpace(in.Input) == "" {
+	if c == nil || c.Workspace == nil || lifecycleForwarded(r) || in.StartImmediately != nil && !*in.StartImmediately || in.WorkflowChoice != "" && in.WorkflowChoice != kanban.CommentWorkflowChoiceEmpty || in.WorkflowVersionID != "" || strings.TrimSpace(in.Input) == "" {
 		return false
-	}
-	if !h.projectOriginAllowed(r) {
-		respondError(w, 403, errInvalidRequest("primary project account required"))
-		return true
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -192,16 +196,27 @@ func (h *HTTPHandler) createWorkspaceTask(w http.ResponseWriter, r *http.Request
 		respondError(w, 409, errInvalidRequest("project workspace unavailable"))
 		return true
 	}
-	v, err = c.prepareWorkspace(ctx, v)
-	if err != nil {
-		respondError(w, 409, errInvalidRequest("Project Router unavailable"))
+	if !v.Enabled && !explicit {
+		return false
+	}
+	if !v.Enabled && c.Snapshot == nil {
+		return false
+	}
+	if !h.projectOriginAllowed(r) {
+		respondError(w, 403, errInvalidRequest("primary project account required"))
 		return true
+	}
+	// Only explicit initialization of an unconfigured project may prepare it.
+	// Existing projects with missing authority retain the card for manual handoff.
+	if !v.Enabled {
+		v, err = c.prepareWorkspace(ctx, v)
+		if err != nil {
+			respondError(w, 409, errInvalidRequest("Project Router unavailable"))
+			return true
+		}
 	}
 	svc := h.AppContext.Kanban
-	if !v.Ready || !v.Active || v.Busy || svc.ApprovalCreator() == nil || svc.ApprovalUser() != h.AppContext.RuntimeUserID() {
-		respondError(w, 409, errInvalidRequest("Project Router unavailable or occupied"))
-		return true
-	}
+	ready := v.Ready && v.Active && c.Snapshot != nil && svc.ApprovalCreator() != nil && svc.ApprovalUser() == h.AppContext.RuntimeUserID()
 	detail, err := svc.CreateProjectTask(ctx, in)
 	if err != nil {
 		respondError(w, 400, err)
@@ -209,7 +224,11 @@ func (h *HTTPHandler) createWorkspaceTask(w http.ResponseWriter, r *http.Request
 	}
 	// After creation keep the original task even on partial failure. Never silently
 	// dispatch to legacy or return a retryable creation error for an existing card.
-	err = c.takeNewTask(ctx, svc, v, detail.Task.ID, in)
+	if ready {
+		err = c.takeNewTask(ctx, svc, v, detail.Task.ID, in)
+	} else {
+		err = errInvalidRequest("project handoff requires authorization")
+	}
 	if err != nil {
 		h.broadcastTaskUpdated(in.RootID, detail)
 		respondJSON(w, 200, struct {
@@ -305,7 +324,7 @@ func (c *PilotControl) DialogTaskIntake(app *AppContext) kanban.ProjectTaskIntak
 		defer c.mu.Unlock()
 		svc := app.Kanban
 		v, err := c.Workspace(ctx, main.RootID)
-		if err != nil || v.Main != main || !v.Active || !v.Ready || v.Busy || svc.ApprovalCreator() == nil || svc.ApprovalUser() == "" || svc.ApprovalUser() != app.RuntimeUserID() {
+		if err != nil || v.Main != main || !v.Active || !v.Ready || svc.ApprovalCreator() == nil || svc.ApprovalUser() == "" || svc.ApprovalUser() != app.RuntimeUserID() {
 			return "", denied
 		}
 		if err = recheck(); err != nil {

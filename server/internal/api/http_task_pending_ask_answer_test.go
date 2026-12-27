@@ -332,6 +332,45 @@ func TestTaskPendingAskAnswerApprovalDecides(t *testing.T) {
 	}
 }
 
+func TestTaskPendingAskAnswerDoesNotReplayDifferentApprovalDecision(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		role kanban.PendingAskActorRole
+		note string
+	}{
+		{name: "different note", role: kanban.PendingAskActorUser, note: "original"},
+		{name: "different actor role", role: kanban.PendingAskActorController},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newPendingAskAnswerFixture(t)
+			ctx := context.Background()
+			expires := time.Now().Add(time.Hour)
+			in := kanban.TaskApprovalRequest{
+				UserID: "acct-1", OriginNode: "home", OriginRootID: f.root.ID, OriginTaskID: f.taskID,
+				TargetNode: "home", TargetRootID: f.root.ID, ActionKind: "session.delete",
+				Summary: "删除会话", Payload: map[string]any{"session_key": "sess-1"}, DecisionID: "decision-replay-check",
+			}
+			if _, err := f.lifecycle.CreateTaskApprovalWithID(ctx, in, "replay-check", &expires); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.lifecycle.DecideTaskApproval(ctx, "replay-check", kanban.PendingAskDecisionInput{
+				Decision: kanban.PendingAskDecisionApprove, ActorRole: tc.role, ActorUserID: "acct-1", Note: tc.note,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			code, _ := postPendingAskAnswer(t, f.handler, f.taskID, "replay-check",
+				`{"root_id":"root-1","action":"approve"}`, nil)
+			if code != http.StatusConflict {
+				t.Fatalf("mismatched replay status=%d want 409", code)
+			}
+			current, err := f.store.GetPendingAsk(ctx, "replay-check")
+			if err != nil || current.Status != kanban.PendingAskStatusApproved || current.ExecutionClaimToken != "" {
+				t.Fatalf("mismatched replay changed approval: %+v err=%v", current, err)
+			}
+		})
+	}
+}
+
 func TestTaskPendingAskAnswerApprovalRejectDropsNote(t *testing.T) {
 	f := newPendingAskAnswerFixture(t)
 	ask := f.createApprovalAsk(t, "acct-1")
@@ -356,6 +395,7 @@ func TestTaskPendingAskAnswerApprovalNative(t *testing.T) {
 		calls int
 	}{
 		{"proxied", kanban.PendingAskStatusExecuted, 1}, {"success", kanban.PendingAskStatusExecuted, 1}, {"lost", kanban.PendingAskStatusExecutionUnknown, 1}, {"stale", kanban.PendingAskStatusFailed, 0},
+		{"approved-before-execution-retry", kanban.PendingAskStatusApproved, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newPendingAskAnswerFixture(t)
@@ -383,12 +423,23 @@ func TestTaskPendingAskAnswerApprovalNative(t *testing.T) {
 			if _, err := f.lifecycle.CreateTaskApprovalWithID(ctx, in, "native", &expires); err != nil {
 				t.Fatal(err)
 			}
+			if tc.name == "approved-before-execution-retry" {
+				if _, err := f.lifecycle.DecideTaskApproval(ctx, "native", kanban.PendingAskDecisionInput{
+					Decision: kanban.PendingAskDecisionApprove, ActorRole: kanban.PendingAskActorUser, ActorUserID: "acct-1",
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
 			var headers map[string]string
 			if tc.name == "proxied" {
 				f.httpHandler.ApprovalPrimaryURL = "https://home.example.org/mindfs"
 				headers = map[string]string{"Origin": "https://home.example.org", "Sec-Fetch-Site": ""}
 			}
-			for _, want := range []int{200, 409} {
+			first := http.StatusOK
+			if tc.name == "approved-before-execution-retry" {
+				first = http.StatusConflict
+			}
+			for _, want := range []int{first, 409} {
 				code, body := postPendingAskAnswer(t, f.handler, f.taskID, "native", `{"root_id":"root-1","action":"approve"}`, headers)
 				if code != want {
 					t.Fatalf("status %d: %v", code, body)

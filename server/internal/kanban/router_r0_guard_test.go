@@ -23,6 +23,7 @@ func TestRouterClosedTaskGuards(t *testing.T) {
 				svc.SetRouterConfig(RouterConfig{Mode: RouterModeRoute, IdleClose: time.Hour})
 				svc.SetRouterAgent(agent)
 				router := svc.RouterServiceForRoot(root.ID)
+				router.legacyModelForTest = true
 				t.Cleanup(router.Close)
 				activity, err := svc.ActivityServiceForRoot(root.ID)
 				if err != nil {

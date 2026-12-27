@@ -71,7 +71,6 @@ export async function createTask(
       worktree_branch_mode: worktreeBranchMode,
       worktree_branch: worktreeBranch,
       start_immediately: options?.startImmediately ?? true,
-      ...(nodeId ? { project_default: true } : {}),
       ...(options?.workflowChoice ? { workflow_choice: options.workflowChoice } : {}),
       ...(options?.workflowVersionId ? { workflow_version_id: options.workflowVersionId } : {}),
       ...(options?.name ? { name: options.name } : {}),

@@ -37,6 +37,7 @@ export type ConversationMessagesProps = {
   loading?: boolean;
   error?: string | null;
   onReload?: () => void;
+  projectManaged?: boolean;
 };
 
 export function ConversationMessages({
@@ -46,6 +47,7 @@ export function ConversationMessages({
   loading,
   error,
   onReload,
+  projectManaged,
 }: ConversationMessagesProps) {
   const { t } = useI18n();
   // 同一时刻先展示消息再展示 Ask。缺失时间的请求放在末尾，不盖住历史。
@@ -81,7 +83,7 @@ export function ConversationMessages({
       )}
       {!loading && !error && rows.length === 0 && (
         <div data-testid="conversation-empty" style={systemBodyStyle}>
-          {t("task.conversation.empty")}
+          {t(projectManaged ? "task.projectRun.emptyConversation" : "task.conversation.empty")}
         </div>
       )}
       {rows.map(row => row.view)}
@@ -92,6 +94,7 @@ export function ConversationMessages({
 export type ConversationViewProps = {
   task?: KanbanTask;
   taskId: string;
+  projectManaged?: boolean;
   rootId: string;
   nodeId?: string;
   /** 任务已终态：输入框禁用。 */
@@ -118,6 +121,7 @@ export type ConversationViewProps = {
 export function ConversationView({
   task,
   taskId,
+  projectManaged,
   rootId,
   nodeId,
   disabled = false,
@@ -267,6 +271,7 @@ export function ConversationView({
       style={{ display: "flex", flexDirection: "column", minWidth: 0, maxWidth: "100%", flex: "1 0 auto" }}
     >
       <ConversationMessages
+        projectManaged={projectManaged}
         task={task} nodeId={nodeId} onAnswered={onAgentActivityChange}
         turns={turns}
         locale={locale}

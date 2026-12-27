@@ -19,12 +19,12 @@ type ModeEvent struct {
 	At     time.Time `json:"at"`
 }
 
-// ModeEventID 由迁移本身决定事件 id：同一对 (from,to,at) 永远得到同一个 id，
+// ModeEventID 由迁移本身决定事件 id：同一组 (from,to,at) 永远得到同一个 id，
 // 于是「重放同一次迁移」不会在界面上变成两条通知（见 RecordModeEvent 的 INSERT OR IGNORE）。
 //
-// 时间截到毫秒：状态机每次迁移都要经过一次探测循环，同毫秒内重复同一对不现实。
+// 快速重试可能在同一毫秒内再次进入相同模式，保留完整时间精度。
 func ModeEventID(from, to Mode, at time.Time) string {
-	return fmt.Sprintf("mode:%s->%s:%d", from, to, at.UTC().UnixMilli())
+	return fmt.Sprintf("mode:%s->%s:%d.%09d", from, to, at.Unix(), at.Nanosecond())
 }
 
 // RecordModeEvent 落一条迁移事件，返回是否真的新写入（重复即 false）。
@@ -35,10 +35,13 @@ func (s *Store) RecordModeEvent(ctx context.Context, ev ModeEvent) (bool, error)
 	if s == nil || s.db == nil {
 		return false, errors.New("controlsync: store closed")
 	}
-	res, err := s.db.ExecContext(ctx, `
-INSERT OR IGNORE INTO mode_events(id, from_mode, to_mode, reason, at) VALUES(?, ?, ?, ?, ?)`,
-		ModeEventID(ev.From, ev.To, ev.At), string(ev.From), string(ev.To), ev.Reason,
-		ev.At.UTC().Format(time.RFC3339Nano))
+	// Old rows used millisecond IDs but stored the full timestamp. Suppress
+	// only an exact replay of that row, even during a concurrent insert.
+	legacy := fmt.Sprintf("mode:%s->%s:%d", ev.From, ev.To, ev.At.UnixMilli())
+	at := ev.At.UTC().Format(time.RFC3339Nano)
+	res, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO mode_events(id, from_mode, to_mode, reason, at)
+ SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM mode_events WHERE id=? AND at=?)`,
+		ModeEventID(ev.From, ev.To, ev.At), string(ev.From), string(ev.To), ev.Reason, at, legacy, at)
 	if err != nil {
 		return false, fmt.Errorf("controlsync: record mode event: %w", err)
 	}

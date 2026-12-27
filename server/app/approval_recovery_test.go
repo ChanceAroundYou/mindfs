@@ -61,3 +61,20 @@ func TestWireApprovalLedgerInterruptedClaimNeverReplayed(t *testing.T) {
 		}
 	}
 }
+
+func TestWireApprovalLedgerDoesNotReplayGenericApproved(t *testing.T) {
+	app, svc, _ := setupApprovalRecoveryApp(t)
+	h := &api.HTTPHandler{AppContext: app}
+	wireApprovalLedger(app, h)
+	ctx := context.Background()
+	l := kanban.NewPendingAskApprovalLifecycle(svc, app.RuntimeUserID)
+	id := createWiredApproval(t, ctx, h, "approved-generic")
+	if _, err := l.DecideTaskApproval(ctx, id, kanban.PendingAskDecisionInput{Decision: kanban.PendingAskDecisionApprove, ActorRole: kanban.PendingAskActorUser, ActorUserID: "acct-1"}); err != nil {
+		t.Fatal(err)
+	}
+	wireApprovalLedger(app, h)
+	ask, err := l.GetTaskApproval(ctx, id)
+	if err != nil || ask.Status != kanban.PendingAskStatusApproved {
+		t.Fatalf("generic card changed: %s %v", ask.Status, err)
+	}
+}

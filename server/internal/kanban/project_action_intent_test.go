@@ -141,7 +141,7 @@ func TestLCProjectActionIntent(t *testing.T) {
 		seq := 0
 		_, offlineErr := own.RequestProjectActionAuthorization(ctx, fx.ref, ProjectActionRequest{
 			RequestID: requestID, ActionID: derived, Scope: projectActionScopeStartWorkflow,
-			ActorID: pilot.ActorID, TaskID: fx.tasks["task-a"], CutoverGeneration: 2,
+			ActorID: pilot.ActorID, TaskID: fx.tasks["task-a"], CutoverGeneration: 2, PilotExpiresNS: pilot.ExpiresAt.UnixNano(),
 			GraphDigest: lcExpectedActionGraphDigest(t, fx.rootID, "intent-replay"), ActionSeq: &seq,
 		})
 		if !errors.Is(offlineErr, ErrProjectPrimaryUnavailable) {

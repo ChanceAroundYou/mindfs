@@ -25,6 +25,9 @@ type PilotControl struct {
 type PilotSnapshot struct {
 	Token                string
 	Generation           int64
+	ReadExpiresAt        time.Time
+	ReadReason           string
+	ReadRenewable        bool
 	Active, AdapterReady bool
 	Propose              func(context.Context, string) error
 	Initialize           func(context.Context) error

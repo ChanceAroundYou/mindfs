@@ -153,8 +153,13 @@ func TestProjectObservation(t *testing.T) {
 		if got := call("project_inspect", `{"view":"preflight","task":"#295"}`); !strings.Contains(got, `"binding_state":"none"`) || !strings.Contains(got, `"action_authorization_required":true`) {
 			t.Fatal(got)
 		}
-		for _, key := range []string{"runs", "nodes", "receipts", "approvals", "worktrees", "acceptance", "routing", "plan"} {
+		for _, key := range []string{"runs", "nodes", "receipts", "approvals", "worktrees", "acceptance", "routing", "plan", "schedules", "config", "usage"} {
 			call("project_inspect", `{"view":"`+key+`"}`)
+		}
+		for _, view := range []string{"check_report", "check_status"} {
+			if _, err := tools["project_inspect"].Handler(ctx, []byte(`{"view":"`+view+`","task":"#295","run_id":"run-a","node_id":"test"}`)); !errors.Is(err, ErrProjectDialogActionNotPiloted) {
+				t.Fatalf("report on unbound task: %v", err)
+			}
 		}
 		if got := call("project_inspect", `{"view":"wake","task":"295"}`); !strings.Contains(got, "wake-295") || strings.Contains(got, "processed_at") {
 			t.Fatal(got)

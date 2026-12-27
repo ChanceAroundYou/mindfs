@@ -18,7 +18,7 @@ func workspaceTaskRequest(m ProjectDialogMessage) bool {
 }
 
 func (turn *ProjectContextTurn) CanCreateProjectTask() bool {
-	return turn != nil && turn.canCreate && turn.dialogPilot == nil && turn.ContextKey == ProjectMainContextKey && turn.TaskID == ""
+	return turn != nil && turn.canCreate && turn.ContextKey == ProjectMainContextKey && turn.TaskID == ""
 }
 
 // The canonical user message is consumed once before model invocation. Cache
@@ -148,10 +148,20 @@ func (e *routerToolEnv) projectTasks(turn *ProjectContextTurn) RouterToolSpec {
 						}
 					}
 				}
+				if p := turn.holder.service.taskPilot(turn.RootID, task.ID); p != nil {
+					status := turn.holder.service.taskPilotStatus(ctx, projectDialogMainBinding(turn), task.ID)
+					row["eligible"], row["generation"], row["expires_at"] = status.Eligible, p.CutoverGeneration, p.ExpiresAt
+					if status.Eligible == false {
+						row["handoff_state"] = "blocked"
+					}
+				}
 				items = append(items, row)
 			}
 			svc := turn.holder.service
 			status := svc.ProjectDialogActionPilotStatus(ctx, projectDialogMainBinding(turn))
+			if exact && len(tasks) == 1 {
+				status = svc.taskPilotStatus(ctx, projectDialogMainBinding(turn), tasks[0].ID)
+			}
 			out := map[string]any{"project_id": turn.ProjectID, "items": items, "truncated": len(tasks) > 20, "occupied": status.Piloted, "eligible": status.Eligible, "pilot_task": status.TaskID, "state": "ok"}
 			if len(tasks) > 20 {
 				out["next_offset"] = args.Offset + 20

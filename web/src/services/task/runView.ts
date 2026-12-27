@@ -19,7 +19,8 @@ export async function fetchTaskEngine(rootId: string, taskId: string, nodeId?: s
   const payload = await protectedJSON<{ engine?: TaskExecutionEngine }>(
     appURL(`/api/tasks/${encodeURIComponent(taskId)}/engine`, params, nodeId),
   );
-  return payload?.engine ?? { task_id: taskId, engine: "legacy" };
+  if (!payload?.engine) throw new Error("Missing task execution engine");
+  return payload.engine;
 }
 
 export async function fetchWorkflowRun(rootId: string, taskId: string, nodeId?: string): Promise<WorkflowRunPayload> {

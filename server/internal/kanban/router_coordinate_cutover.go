@@ -2,19 +2,15 @@ package kanban
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"strings"
 	"time"
 )
 
-// Project Router 8b 单任务接管后的旧 Router 事件入口护栏（G-WTQ，第十三批）。
-//
-// runCoordinateEventTurn 在调用旧模型前通过 ProjectCutover.ResolveTask 复核
-// 任务当前调度归属；冻结或绑定无法核实时把事件释放回 pending 并按退避重试，
-// 不调用旧模型、不把事件落终态。已切给项目负责人且同代主对话可核实时，
-// 运行期心跳与 Run 结算由项目侧接管，旧模型不再重复调用；其它事件种类
-// （真实用户指示、Worker 求助、停止与回退）保持原路径。
+// Project ownership is checked before any legacy model decision. Project
+// events retain a durable claim until their inbox receipt is processed.
 
 const (
 	routerCutoverHoldPrefix  = "project cutover hold:"
@@ -34,10 +30,6 @@ type coordinateCutoverDecision struct {
 	reason string
 }
 
-func coordinateCutoverBlocksLegacyModel(kind RouterEventKind) bool {
-	return kind == RouterEventTurnHeartbeat || kind == RouterEventRunSettled
-}
-
 func (rs *RouterService) coordinateEventCutoverGate(ctx context.Context, rootID string, event RouterEvent) coordinateCutoverDecision {
 	if rs == nil || rs.service == nil {
 		return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "router service unavailable"}
@@ -55,7 +47,40 @@ func (rs *RouterService) coordinateEventCutoverGate(ctx context.Context, rootID 
 		return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "resolve task: " + err.Error()}
 	}
 	if !state.Recorded && state.Binding == (ProjectContext{}) {
-		return coordinateCutoverDecision{action: coordinateCutoverProceed}
+		if rs.legacyModelForTest {
+			return coordinateCutoverDecision{action: coordinateCutoverProceed}
+		}
+		return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "task awaits project assignment"}
+	}
+	// Recover a previously claimed project delivery even while cutover is frozen.
+	// A freeze blocks new claims but must not strand a receipt awaiting settlement.
+	if event.Kind != RouterEventRunSettled && event.Kind != RouterEventTurnHeartbeat {
+		tx, err := store.db.BeginTx(ctx, nil)
+		if err != nil {
+			return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "load event claim: " + err.Error()}
+		}
+		claim, found, err := loadCutoverClaimTx(ctx, tx, rootID, event.TaskID, "router-event:"+event.ID)
+		_ = tx.Rollback()
+		if err != nil {
+			return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "load event claim: " + err.Error()}
+		}
+		if found {
+			if claim.Side != ProjectCutoverSideProject {
+				return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "event claim side mismatch"}
+			}
+			main, err := store.ProjectCutover().ResolveMain(ctx, state.Binding)
+			if err != nil {
+				return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "resolve event main: " + err.Error()}
+			}
+			ok, err := rs.forwardClaimedCoordinateProjectEvent(ctx, store, main, event, claim)
+			if err != nil {
+				return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "recover project event: " + err.Error()}
+			}
+			if !ok {
+				return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "waiting for project event receipt"}
+			}
+			return coordinateCutoverDecision{action: coordinateCutoverOwnedByProject, reason: "project event receipt settled"}
+		}
 	}
 	if state.Phase != ProjectCutoverPhaseActive {
 		return coordinateCutoverDecision{
@@ -65,14 +90,26 @@ func (rs *RouterService) coordinateEventCutoverGate(ctx context.Context, rootID 
 	}
 	switch state.Owner {
 	case ProjectCutoverSideLegacy:
-		return coordinateCutoverDecision{action: coordinateCutoverProceed}
-	case ProjectCutoverSideProject:
-		if !coordinateCutoverBlocksLegacyModel(event.Kind) {
+		if rs.legacyModelForTest {
 			return coordinateCutoverDecision{action: coordinateCutoverProceed}
 		}
+		return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "task awaits project ownership"}
+	case ProjectCutoverSideProject:
 		main, err := store.ProjectCutover().ResolveMain(ctx, state.Binding)
 		if err != nil {
 			return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "resolve project main: " + err.Error()}
+		}
+		if event.Kind == RouterEventScheduledCheck {
+			var metadata struct {
+				CutoverGeneration int64 `json:"cutover_generation"`
+			}
+			if json.Unmarshal([]byte(event.PayloadJSON), &metadata) != nil || metadata.CutoverGeneration != state.Generation {
+				return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "scheduled check generation is absent or stale"}
+			}
+		}
+		status := rs.service.taskPilotStatus(ctx, main, event.TaskID)
+		if !status.Eligible || status.TaskID != event.TaskID || status.CutoverGeneration != state.Generation {
+			return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "project task registration is not eligible"}
 		}
 		if event.Kind == RouterEventRunSettled {
 			ok, err := projectSettlementReceived(ctx, store, state, main, event.RunID)
@@ -81,6 +118,15 @@ func (rs *RouterService) coordinateEventCutoverGate(ctx context.Context, rootID 
 			}
 			if !ok {
 				return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "waiting for matching project run receipt"}
+			}
+		}
+		if event.Kind != RouterEventRunSettled && event.Kind != RouterEventTurnHeartbeat {
+			ok, err := rs.forwardCoordinateProjectEvent(ctx, store, state, main, event)
+			if err != nil {
+				return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "forward project event: " + err.Error()}
+			}
+			if !ok {
+				return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "waiting for project event receipt"}
 			}
 		}
 		return coordinateCutoverDecision{
@@ -159,15 +205,35 @@ WHERE id = ? AND status = ? AND claimed_by = ?`,
 // listPendingCoordinateEvents 在既有到期口径上排除仍在接管退避窗口内的
 // pending 事件，避免冻结/未知绑定的事件占满批次限额饿死其它任务。
 func (s *RouterStore) listPendingCoordinateEvents(ctx context.Context, limit int) ([]RouterEvent, error) {
+	return s.pendingScopedEvents(ctx, limit, false)
+}
+
+func (s *RouterStore) pendingScopedEvents(ctx context.Context, limit int, projectOnly bool) ([]RouterEvent, error) {
+	filter := ""
+	if projectOnly {
+		// A root without any cutover has no project events. Avoid creating
+		// project tables or scanning queues for such roots on every tick.
+		var exists bool
+		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='project_task_cutover')`).Scan(&exists); err != nil || !exists {
+			return nil, err
+		}
+		filter = ` AND EXISTS (SELECT 1 FROM project_task_cutover c
+			WHERE c.root_id=router_events.root_id AND c.task_id=router_events.task_id AND c.owner_side='project') `
+	}
 	if err := s.ensureRouterEventTable(); err != nil {
 		return nil, err
+	}
+	if projectOnly {
+		if _, err := s.reclaimScopedEvents(ctx, time.Now().UTC().Add(-routerEventClaimLease), "project claim lease expired", filter); err != nil {
+			return nil, err
+		}
 	}
 	if limit <= 0 {
 		limit = 50
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT `+routerEventColumns+`
 FROM router_events
-WHERE root_id = ? AND status = ? AND `+routerEventDue+`
+WHERE root_id = ? AND status = ? AND `+routerEventDue+filter+`
   AND NOT (COALESCE(last_error, '') LIKE ? AND unixepoch(updated_at) + ? > unixepoch())
 ORDER BY created_at ASC, id ASC LIMIT ?`,
 		s.routingRoot, RouterEventPending, routerCutoverHoldPrefix+"%",
@@ -221,4 +287,32 @@ AND i.project_id=? AND i.session_key=? AND i.binding_version=? AND i.task_id='' 
 		}
 	}
 	return false, rows.Err()
+}
+
+// prepareScheduledCutoverEvent preserves receipt recovery even after a task
+// ends, while suppressing unclaimed checks for closed tasks.
+func (rs *RouterService) prepareScheduledCutoverEvent(ctx context.Context, event RouterEvent) bool {
+	if err := ensureProjectCutoverSchema(ctx, rs.taskStore().db); err != nil {
+		rs.holdCoordinateEventForCutover(ctx, event.ID, "scheduled claim schema unavailable")
+		return false
+	}
+	var claims int
+	err := rs.taskStore().db.QueryRowContext(ctx, `SELECT COUNT(*) FROM project_task_cutover_claims WHERE root_id=? AND task_id=? AND effect_id=?`, event.RootID, event.TaskID, "router-event:"+event.ID).Scan(&claims)
+	if err != nil {
+		rs.holdCoordinateEventForCutover(ctx, event.ID, "scheduled claim lookup failed")
+		return false
+	}
+	if claims != 0 {
+		return true
+	}
+	task, err := rs.taskStore().GetTask(ctx, event.TaskID)
+	if err != nil {
+		rs.completeCoordinatedEvent(ctx, event.ID, RouterEventFailed, "load scheduled task: "+err.Error())
+		return false
+	}
+	if task.RootID != event.RootID || task.ArchivedAt != "" || isTerminalStatus(task.Status) {
+		rs.completeCoordinatedEvent(ctx, event.ID, RouterEventSkipped, "scheduled task no longer active")
+		return false
+	}
+	return true
 }

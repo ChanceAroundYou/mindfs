@@ -72,6 +72,12 @@ export function RunNodeRunRow({ nodeRun, displayName, onOpenSession }: RunNodeRu
         ) : null}
       </div>
 
+      {nodeRun.agent || nodeRun.model ? (
+        <div data-testid={`node-run-executor-${nodeRun.id}`} style={metaStyle}>
+          {[nodeRun.agent, nodeRun.model].filter(Boolean).join(" · ")}
+        </div>
+      ) : null}
+
       {hasOutput ? (
         <div data-testid={`node-run-output-${nodeRun.id}`} style={resultStyle}>
           {output.text ? <div style={bodyStyle}>{output.text}</div> : null}

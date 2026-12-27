@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // Project Router 第十三批（G-WTQ）：本机单任务试点的只读预检。它复用
@@ -43,9 +44,13 @@ type ProjectPilotPreflight struct {
 	MainReason         string
 	// ExplicitPilot 表示服务端是否配置了显式试点；Pilot 是该主对话下的
 	// 只读资格判定，Reason 为空即当前可查且合格。
-	PilotRevision int64 `json:"-"`
-	ExplicitPilot bool
-	Pilot         ProjectDialogActionPilotStatus
+	PilotRevision      int64 `json:"-"`
+	ExplicitPilot      bool
+	PilotOccupyingTask string
+	PilotExpired       bool
+	PilotExpiresAt     time.Time
+	PilotRenewable     bool
+	Pilot              ProjectDialogActionPilotStatus
 	// ActionAuthorizationRequired 恒为 true：工具可见不证明动作获授权，
 	// 任何动作仍须独立授权核对，本预检不因此发放许可。
 	ActionAuthorizationRequired bool
@@ -68,11 +73,16 @@ func (s *Service) ProjectPilotPreflight(ctx context.Context, rootID, taskID stri
 		Owner: ProjectCutoverSideLegacy, Phase: ProjectCutoverPhaseActive,
 		ActionAuthorizationRequired: true,
 	}
-	pilot := s.projectDialogActionPilot(out.RootID)
+	pilot := s.taskPilot(out.RootID, out.TaskID)
 	if pilot != nil {
 		out.PilotRevision = pilot.ExpiresAt.UnixNano()
 	}
 	out.ExplicitPilot = pilot != nil && pilot.TaskID == out.TaskID && pilot.RootID == out.RootID
+
+	if out.ExplicitPilot {
+		out.PilotExpiresAt = pilot.ExpiresAt
+		out.PilotExpired = !pilot.ExpiresAt.IsZero() && !time.Now().UTC().Before(pilot.ExpiresAt)
+	}
 	out.Pilot.Reason = "no explicit pilot"
 	state, err := store.ProjectCutover().ResolveTask(ctx, out.RootID, out.TaskID)
 	if errors.Is(err, ErrProjectCutoverBindingMismatch) {
@@ -99,6 +109,7 @@ func (s *Service) ProjectPilotPreflight(ctx context.Context, rootID, taskID stri
 		return out, nil
 	}
 	out.BindingState = ProjectPilotBindingBound
+
 	var main ProjectContext
 	if resolved, merr := store.ProjectCutover().ResolveMain(ctx, state.Binding); merr != nil {
 		out.MainReason = merr.Error()
@@ -107,9 +118,12 @@ func (s *Service) ProjectPilotPreflight(ctx context.Context, rootID, taskID stri
 		out.MainSameGeneration = resolved.Ref == state.Binding.Ref &&
 			resolved.ProjectID == state.Binding.ProjectID && resolved.OwnerID == state.Binding.OwnerID
 	}
+	if out.ExplicitPilot && out.PilotExpired && out.MainSameGeneration && pilot.ActorID == s.ApprovalUser() && state.Recorded && state.Owner == ProjectCutoverSideProject && state.Phase == ProjectCutoverPhaseActive && state.Generation == pilot.CutoverGeneration && state.Binding.ProjectID == pilot.ProjectID && state.Binding.Ref.RootInstance == pilot.RootInstance && state.Binding.Ref.Revision == pilot.BindingRevision {
+		out.PilotRenewable = true
+	}
 	if out.ExplicitPilot {
-		status := s.ProjectDialogActionPilotStatus(ctx, main)
-		if s.projectDialogActionPilot(out.RootID) != pilot || status.TaskID != out.TaskID {
+		status := s.taskPilotStatus(ctx, main, out.TaskID)
+		if s.taskPilot(out.RootID, out.TaskID) != pilot || status.TaskID != out.TaskID {
 			out.ExplicitPilot = false
 			out.Pilot.Reason = "pilot changed during preflight"
 		} else {

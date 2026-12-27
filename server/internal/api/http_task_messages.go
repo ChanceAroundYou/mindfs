@@ -154,6 +154,7 @@ func (h *HTTPHandler) handleTaskMessageCreate(w http.ResponseWriter, r *http.Req
 		respondTaskMessageError(w, err)
 		return
 	}
+	msg.ProjectRouting = taskMessageProjectRouting(r, svc, rootID, taskID)
 	respondJSON(w, http.StatusOK, map[string]any{"message": msg, "queued": queued})
 }
 
@@ -202,7 +203,35 @@ func (h *HTTPHandler) handleTaskMessagesList(w http.ResponseWriter, r *http.Requ
 		respondTaskMessageError(w, err)
 		return
 	}
+	if len(messages) > 0 {
+		routing := taskMessageProjectRouting(r, svc, rootID, taskID)
+		for i := range messages {
+			if messages[i].TargetKind == kanban.MessageTargetRouter {
+				messages[i].ProjectRouting = routing
+			}
+		}
+	}
 	respondJSON(w, http.StatusOK, map[string]any{"messages": messages})
+}
+
+// This is a snapshot of the task's routing prerequisites, never a receipt.
+// Recompute on reads so renewal clears the hint without rewriting queued input.
+func taskMessageProjectRouting(r *http.Request, svc *kanban.Service, rootID, taskID string) string {
+	p, err := svc.ProjectPilotPreflight(r.Context(), rootID, taskID)
+	switch {
+	case err != nil || p.BindingState == kanban.ProjectPilotBindingLost:
+		return "unconfirmed"
+	case p.Frozen:
+		return "frozen"
+	case p.PilotRenewable:
+		return "expired"
+	case p.Owner != kanban.ProjectCutoverSideProject || !p.ExplicitPilot:
+		return "handoff_required"
+	case !p.MainSameGeneration || !p.Pilot.Eligible:
+		return "unconfirmed"
+	default:
+		return ""
+	}
 }
 
 // handleTaskMessageCancel handles DELETE /api/tasks/{id}/messages/{messageId}.

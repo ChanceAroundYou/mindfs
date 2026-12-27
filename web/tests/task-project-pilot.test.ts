@@ -64,6 +64,21 @@ describe("node-scoped task project pilot", () => {
     expect(getProjectPilotActions({ ...project, pilot_registered: true })).toEqual(["revoke", "freeze"]);
   });
 
+  it("offers explicit renewal for an expired registration", () => {
+    const expired = { ...ready, owner: "project", pilot_registered: true, pilot_expired: true, pilot_renewable: true, read_mandate_active: true };
+    expect(getProjectPilotActions(expired)).toContain("register");
+    expect(getProjectPilotActions({ ...expired, pilot_renewable: false })).not.toContain("register");
+    expect(getProjectPilotActions(expired)).not.toContain("propose");
+    expect(getProjectPilotActions({ ...expired, unresolved_claims: 1 })).toContain("register");
+    expect(getProjectPilotActions({ ...expired, pilot_registered: false, pilot_renewable: false, unresolved_claims: 1 })).not.toContain("register");
+    const html = renderToStaticMarkup(createElement(TaskProjectPilot, {
+      snapshot: { ...expired, pilot_expires_at: "2026-12-27T12:00:00Z" }, actions: getProjectPilotActions(expired),
+      busy: false, submitted: false, error: "", retry: async () => {}, run: async () => {},
+    }));
+    expect(html).toContain("task.pilotExpiredRenewable");
+    expect(html).toContain("2026-12-27T12:00:00Z");
+  });
+
   it("offers only renewal even when an older server advertises revocation", () => {
     const stale = { ...ready, read_mandate_revocable: true, read_mandate_active: false };
     expect(getProjectPilotActions(stale)).toEqual(["issue_read"]);

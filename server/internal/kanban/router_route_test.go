@@ -181,6 +181,9 @@ func newRouteFixture(t *testing.T, mode RouterMode) *routeFixture {
 	svc.SetRouterAgent(agent)
 	svc.SetWorkflowNodeRunner(nodeRunner)
 	router := svc.RouterServiceForRoot(root.ID)
+	if router != nil {
+		router.legacyModelForTest = true
+	}
 	t.Cleanup(router.Close)
 	// Close 只停坐标循环，不排空 lane；lane 里的回合仍会写任务库，必须在 TempDir
 	// 清理前有界等它收尾，否则 RemoveAll 与建库目录竞争，偶发「directory not empty」。

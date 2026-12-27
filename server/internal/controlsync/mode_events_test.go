@@ -161,3 +161,29 @@ func assertEventCount(t *testing.T, store *Store, want int) []ModeEvent {
 	}
 	return events
 }
+
+func TestModeEventsDistinctWithinMillisecond(t *testing.T) {
+	store := openTestStore(t)
+	ctx := t.Context()
+	at := time.Date(2026, 12, 27, 0, 0, 0, 776000001, time.UTC)
+	first := ModeEvent{From: ModeReconciling, To: ModeConflictReview, At: at}
+	legacy := "mode:reconciling->conflict-review:1798329600776"
+	if _, err := store.db.ExecContext(ctx, `INSERT INTO mode_events(id,from_mode,to_mode,reason,at) VALUES(?,?,?,'',?)`, legacy, first.From, first.To, at.Format(time.RFC3339Nano)); err != nil {
+		t.Fatal(err)
+	}
+	if added, err := store.RecordModeEvent(ctx, first); err != nil || added {
+		t.Fatalf("legacy replay: %v %v", added, err)
+	}
+	next := first
+	next.At = at.Add(time.Nanosecond)
+	if added, err := store.RecordModeEvent(ctx, next); err != nil || !added {
+		t.Fatalf("distinct transition lost: %v %v", added, err)
+	}
+	if added, err := store.RecordModeEvent(ctx, next); err != nil || added {
+		t.Fatalf("duplicate transition: %v %v", added, err)
+	}
+	got := assertEventCount(t, store, 2)
+	if got[0].ID != ModeEventID(next.From, next.To, next.At) || got[1].ID != legacy {
+		t.Fatalf("wrong events: %+v", got)
+	}
+}

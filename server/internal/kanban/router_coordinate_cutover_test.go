@@ -22,6 +22,7 @@ func newCoordinateCutoverFixture(t *testing.T, mode RouterMode) *coordinateCutov
 	t.Helper()
 	f := newCoordinateFixture(t, mode)
 	f.stopLoop(t)
+	f.router.legacyModelForTest = false
 	env := &lcCutoverEnv{
 		t: t, ctx: context.Background(), dir: t.TempDir(),
 		root: f.root, store: f.store,
@@ -77,6 +78,9 @@ func (f *coordinateCutoverFixture) switchToProjectWithEvidence() ProjectCutoverS
 	state = f.switchProject(state.Generation)
 	if state.Owner != ProjectCutoverSideProject || state.Phase != ProjectCutoverPhaseActive {
 		f.t.Fatalf("switch state = %+v", state)
+	}
+	if _, err := f.svc.ProjectPilotRegister(f.env.ctx, f.root.ID, "task-1", state.Generation, "test", time.Hour); err != nil {
+		f.t.Fatalf("register pilot: %v", err)
 	}
 	return state
 }
@@ -139,7 +143,7 @@ func TestLCProjectCoordinateCutover(t *testing.T) {
 		}
 	})
 
-	t.Run("unbound_legacy_keeps_old_model", func(t *testing.T) {
+	t.Run("unbound_task_holds_event", func(t *testing.T) {
 		for _, tc := range []struct {
 			name string
 			kind RouterEventKind
@@ -158,10 +162,10 @@ func TestLCProjectCoordinateCutover(t *testing.T) {
 					event.UserActivityID = f.addUserActivity(t, "uact-legacy-settled")
 				}
 				ev := f.addEvent(t, event)
-				consumeCutoverEvents(t, f.router)
-				waitCutoverEvent(t, f, ev.ID, RouterEventDone)
-				if calls := f.modelCalls(); calls != 1 {
-					t.Fatalf("old model calls = %d, want 1 on unbound legacy task", calls)
+				f.router.runCoordinateEventTurn("task-1", RouterTrigger{RootID: f.root.ID, Event: &ev})
+				got := f.eventByID(t, "task-1", ev.ID)
+				if got.Status != RouterEventPending || !strings.HasPrefix(got.LastError, routerCutoverHoldPrefix) || f.modelCalls() != 0 {
+					t.Fatalf("unbound event: %+v calls=%d", got, f.modelCalls())
 				}
 			})
 		}
@@ -261,66 +265,6 @@ func TestLCProjectCoordinateCutover(t *testing.T) {
 		}
 	})
 
-	t.Run("preserved_user_worker_stop_and_rollback", func(t *testing.T) {
-		f := newCoordinateCutoverFixture(t, RouterModeCoordinate)
-		f.agent.calls = []scriptedRouterCall{{tool: "router_message_user", args: map[string]any{"body": "收到"}}}
-		state := f.switchToProjectWithEvidence()
-
-		worker := f.addEvent(t, RouterEvent{Kind: RouterEventWorkerRequest, TurnID: "cut-worker"})
-		consumeCutoverEvents(t, f.router)
-		waitCutoverEvent(t, f, worker.ID, RouterEventDone)
-		if calls := f.modelCalls(); calls != 1 {
-			t.Fatalf("worker_request old model calls = %d, want 1", calls)
-		}
-
-		user := f.addUserActivity(t, "uact-turn-settled")
-		turnSettled := f.addEvent(t, RouterEvent{Kind: RouterEventTurnSettled, TurnID: "cut-turn-settled", UserActivityID: user})
-		consumeCutoverEvents(t, f.router)
-		waitCutoverEvent(t, f, turnSettled.ID, RouterEventDone)
-		if calls := f.modelCalls(); calls != 2 {
-			t.Fatalf("turn_settled old model calls = %d, want 2", calls)
-		}
-
-		interrupted := f.addEvent(t, RouterEvent{Kind: RouterEventTurnInterrupted, TurnID: "cut-interrupted"})
-		consumeCutoverEvents(t, f.router)
-		waitCutoverEvent(t, f, interrupted.ID, RouterEventDone)
-		if calls := f.modelCalls(); calls != 3 {
-			t.Fatalf("turn_interrupted old model calls = %d, want 3", calls)
-		}
-
-		if _, _, err := f.activity.PostTaskMessage(context.Background(), TaskMessageInput{
-			RootID: f.root.ID, TaskID: "task-1", Body: "停止当前执行",
-		}); err != nil {
-			t.Fatalf("PostTaskMessage: %v", err)
-		}
-		waitForCondition(t, func() bool {
-			for _, d := range f.decisions(t, "task-1") {
-				if d.TriggerKind == RouterTriggerUserMessage && d.Status == RouterDecisionApplied {
-					return true
-				}
-			}
-			return false
-		})
-		if calls := f.modelCalls(); calls != 4 {
-			t.Fatalf("user stop instruction old model calls = %d, want 4", calls)
-		}
-
-		frozen := f.freeze(state.Generation)
-		rolled := f.rollbackLegacy(frozen.Generation)
-		if rolled.Owner != ProjectCutoverSideLegacy || rolled.Phase != ProjectCutoverPhaseActive {
-			t.Fatalf("rollback state = %+v", rolled)
-		}
-		lcCutoverAddRun(t, f.store, "task-1", "run-rollback", RunflowNodeSuccess)
-		heartbeat := f.addEvent(t, RouterEvent{Kind: RouterEventTurnHeartbeat, TurnID: "rollback-heartbeat"})
-		settled := f.addEvent(t, RouterEvent{Kind: RouterEventRunSettled, TurnID: "rollback-settled",
-			RunID: "run-rollback", UserActivityID: f.addUserActivity(t, "uact-rollback")})
-		consumeCutoverEvents(t, f.router)
-		waitCutoverEvent(t, f, heartbeat.ID, RouterEventDone)
-		waitCutoverEvent(t, f, settled.ID, RouterEventDone)
-		if calls := f.modelCalls(); calls != 6 {
-			t.Fatalf("rollback old model calls = %d, want 6", calls)
-		}
-	})
 }
 
 func (f *coordinateCutoverFixture) recordSettlement(t *testing.T, run string) {

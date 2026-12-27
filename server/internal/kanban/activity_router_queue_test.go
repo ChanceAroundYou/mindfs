@@ -101,12 +101,12 @@ func TestRouterInstructionSurvivesServiceReopen(t *testing.T) {
 	}
 	waitRouterLaneIdle(t, rs, detail.Task.ID, false)
 	rows, err := reopened.MessageQueue().ListPending(t.Context(), detail.Task.ID)
-	if err != nil || len(rows) != 0 {
+	if err != nil || len(rows) != 1 || rows[0].Body != "recover-first-message" {
 		t.Fatalf("pending=%v err=%v", rows, err)
 	}
 	agent.mu.Lock()
 	defer agent.mu.Unlock()
-	if len(agent.prompts) != 1 || !strings.Contains(agent.prompts[0], "recover-first-message") {
-		t.Fatalf("turns=%d", len(agent.prompts))
+	if len(agent.prompts) != 0 {
+		t.Fatalf("retired router turns=%d", len(agent.prompts))
 	}
 }

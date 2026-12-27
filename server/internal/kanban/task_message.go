@@ -31,6 +31,7 @@ const (
 // id/task_id/root_id/body/state/target_kind/created_at 必有，其余按现有
 // 模型可选。
 type TaskMessage struct {
+	ProjectRouting    string                    `json:"project_routing,omitempty"`
 	ID                string                    `json:"id"`
 	TaskID            string                    `json:"task_id"`
 	RootID            string                    `json:"root_id"`
@@ -257,11 +258,11 @@ func (s *ActivityService) scheduleTaskMessage(ctx context.Context, task Task, ms
 // 的整段循环也持这把锁，任务消息分支在内联调用它。
 func (s *ActivityService) scheduleTaskMessageLocked(ctx context.Context, task Task, msg QueuedMessage, recoveredIDs ...string) error {
 	rs := s.router
-	if rs == nil || rs.agent() == nil {
+	if rs == nil || (rs.legacyModelForTest && rs.agent() == nil) {
 		return ErrRouterUnavailable
 	}
 	mode := rs.service.RouterConfig().ModeForRoot(task.RootID)
-	if mode != RouterModeRoute && mode != RouterModeCoordinate {
+	if rs.legacyModelForTest && mode != RouterModeRoute && mode != RouterModeCoordinate {
 		return ErrRouterUnavailable
 	}
 	payload, err := decodeTaskMessagePayload(msg.PayloadJSON)
@@ -303,7 +304,7 @@ func (s *ActivityService) scheduleTaskMessageLocked(ctx context.Context, task Ta
 		Model:       payload.Model,
 		Effort:      payload.Effort,
 	}
-	if err := s.prepareTaskMessageTurn(ctx, task); err != nil {
+	if err := s.prepareLegacyTaskMessageTurn(ctx, task); err != nil {
 		// 协调模式下，提问卡答复属于当前 Run。并行节点仍在执行时也应
 		// 交给原 Router 判断，不取代 Run，普通留言仍走原来的排队规则。
 		if !errors.Is(err, ErrWorkflowTurnActive) || mode != RouterModeCoordinate ||
@@ -315,6 +316,13 @@ func (s *ActivityService) scheduleTaskMessageLocked(ctx context.Context, task Ta
 	// Enqueue 内部按 TurnID 去重（active/queued 都不重复排入）。
 	rs.enqueueInstruction(ctx, trigger)
 	return nil
+}
+
+func (s *ActivityService) prepareLegacyTaskMessageTurn(ctx context.Context, task Task) error {
+	if s.router != nil && !s.router.legacyModelForTest {
+		return nil
+	}
+	return s.prepareTaskMessageTurn(ctx, task)
 }
 
 // prepareTaskMessageTurn 跑与旧路径相同的回合前置守卫，只是没有占位行可标

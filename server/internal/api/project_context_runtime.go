@@ -153,7 +153,7 @@ func (s *AppContext) sendProjectSDKTurn(ctx context.Context, req kanban.RouterAg
 				text.WriteString(chunk.Content)
 			}
 		case agenttypes.EventTypeMessageDone:
-			if done, ok := update.Data.(agenttypes.MessageDone); ok && done.TokenUsage != nil {
+			if done, ok := update.Data.(agenttypes.MessageDone); ok && done.TokenUsage != nil && done.ParentToolUseID == "" && done.TaskID == "" {
 				usage = done.TokenUsage
 			}
 		}
@@ -178,6 +178,8 @@ func (s *AppContext) sendProjectSDKTurn(ctx context.Context, req kanban.RouterAg
 		},
 	}
 	if usage != nil {
+		result.Meta.UsageReported = true
+		result.Meta.CacheReadTokens, result.Meta.CacheWriteTokens = usage.CacheReadTokens, usage.CacheWriteTokens
 		result.Meta.PromptTokens = usage.InputTokens
 		result.Meta.CompletionTokens = usage.OutputTokens
 	}

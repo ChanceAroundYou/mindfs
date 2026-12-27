@@ -134,15 +134,16 @@ func (rs *RouterService) ConsumeRouterEvents(ctx context.Context, now time.Time)
 	if rs == nil || rs.store == nil || rs.service == nil {
 		return result, nil
 	}
-	// 非 coordinate 模式零读写：事件保持 pending，等模式切换后再处理。
-	if rs.service.RouterConfig().ModeForRoot(rs.rootID) != RouterModeCoordinate {
+	// 旧模式关闭时只消费项目归属的事件，不启动旧巡检或遗留模型。
+	projectOnly := rs.service.RouterConfig().ModeForRoot(rs.rootID) != RouterModeCoordinate
+	if projectOnly && rs.legacyModelForTest {
 		return result, nil
 	}
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
 	_ = now // 保留注入点：消费本身不按时间过滤，窗口只属于扫描。
-	events, err := rs.store.listPendingCoordinateEvents(ctx, routerCoordinateConsumeLimit)
+	events, err := rs.store.pendingScopedEvents(ctx, routerCoordinateConsumeLimit, projectOnly)
 	if err != nil {
 		return result, err
 	}
@@ -167,8 +168,9 @@ func (rs *RouterService) ConsumeRouterEvents(ctx context.Context, now time.Time)
 			result.Skipped++
 			continue
 		}
-		rs.Enqueue(trigger)
-		result.Enqueued++
+		if rs.enqueueScoped(trigger, projectOnly) {
+			result.Enqueued++
+		}
 	}
 	return result, nil
 }

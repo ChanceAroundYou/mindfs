@@ -2,8 +2,11 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -30,7 +33,28 @@ func (staticRouterAgent) RunRouterTurn(ctx context.Context, req kanban.RouterAge
 
 func (staticRouterAgent) CloseRouterSession(context.Context, string, string) error { return nil }
 
+// Historical receipts must remain readable after retirement. Seed the test
+// database explicitly so the public API test never needs a live task model.
+func archivedRouterStore(t *testing.T) *kanban.RouterStore {
+	t.Helper()
+	dir := os.Getenv(kanban.TestTaskDBDirEnv)
+	if dir == "" {
+		t.Fatal("isolated task directory required")
+	}
+	paths, err := filepath.Glob(filepath.Join(dir, "task-kanban-*", "task-kanban.db"))
+	if err != nil || len(paths) != 1 {
+		t.Fatalf("test DB: %v %v", paths, err)
+	}
+	db, err := sql.Open("sqlite", paths[0]+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	return kanban.NewRouterStore(db)
+}
+
 func TestRouterAPI_RouteDecisionAndStatus(t *testing.T) {
+	t.Setenv(kanban.TestTaskDBDirEnv, t.TempDir())
 	h, svc, rootID, taskID := activitiesHandler(t)
 	svc.SetRouterConfig(kanban.RouterConfig{Mode: kanban.RouterModeRoute, IdleClose: time.Hour})
 	svc.SetRouterAgent(staticRouterAgent{})
@@ -45,26 +69,28 @@ func TestRouterAPI_RouteDecisionAndStatus(t *testing.T) {
 	}
 
 	base := "/api/tasks/" + taskID + "/router-decisions?root_id=" + rootID
-	var decisions []any
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
+	fetch := func() []any {
 		rec = doReq(t, h, http.MethodGet, base, "")
 		if rec.Code != http.StatusOK {
-			t.Fatalf("list status=%d body=%s", rec.Code, rec.Body.String())
+			t.Fatalf("list %d: %s", rec.Code, rec.Body.String())
 		}
-		out := decodeBody(t, rec)
-		items, _ := out["decisions"].([]any)
-		if len(items) == 1 {
-			summary := items[0].(map[string]any)
-			// InsertDecision 先落行、UpdateDecisionResult 后补 actions：等到回合真正
-			// 收尾再断言，否则测到的是「还在跑」的中间态。
-			if kinds, ok := summary["action_kinds"].([]any); ok && len(kinds) == 1 && summary["status"] == string(kanban.RouterDecisionApplied) {
-				decisions = items
-				break
-			}
-		}
-		time.Sleep(20 * time.Millisecond)
+		items, _ := decodeBody(t, rec)["decisions"].([]any)
+		return items
 	}
+	decisions := fetch()
+	if len(decisions) != 0 {
+		t.Fatal("unbound task invoked retired model")
+	}
+	history := archivedRouterStore(t)
+	ctx := context.Background()
+	session := "router-test"
+	if err := history.InsertDecision(ctx, &kanban.RouterDecision{ID: "historical", BriefJSON: `{"source":"history"}`, RootID: rootID, TaskID: taskID, TurnID: "turn-historical", RouterSessionKey: session, TriggerKind: kanban.RouterTriggerUserMessage, UserActivityID: "message-archived", Status: kanban.RouterDecisionApplied, Agreement: kanban.RouterAgreementNoRouter, Actions: []kanban.RouterAction{{Kind: kanban.RouterActionSay, Body: "历史答复"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := history.UpsertSession(ctx, &kanban.RouterSessionRecord{RootID: rootID, OwnerID: taskID, SessionKey: session, Agent: "claude", Model: "sonnet", Status: kanban.RouterSessionActive, LastTurnAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	decisions = fetch()
 	if len(decisions) != 1 {
 		t.Fatalf("decisions = %#v, want one", decisions)
 	}

@@ -68,6 +68,7 @@ func (f *coordinateFixture) restartRouter(t *testing.T) *RouterService {
 	if fresh == nil {
 		t.Fatal("restart produced no router runtime")
 	}
+	fresh.legacyModelForTest = f.router.legacyModelForTest
 	fresh.Close()
 	waitForCondition(t, func() bool { return !fresh.coordinateLoopActive() })
 	t.Cleanup(fresh.Close)
@@ -233,6 +234,7 @@ func TestRecoveryConcurrentClaimSingleEffect(t *testing.T) {
 	instances := make([]*RouterService, 0, 2)
 	for i := 0; i < 2; i++ {
 		router := newRouterService(f.svc, f.root.ID, f.svc.RouterConfig(), f.store)
+		router.legacyModelForTest = true
 		if router == nil {
 			t.Fatal("coordinate root must build a router runtime")
 		}

@@ -8,14 +8,15 @@ import (
 )
 
 type projectActionResume struct {
-	svc     *Service
-	store   *TaskStore
-	ask     PendingAsk
-	snap    projectActionSnapshot
-	payload projectActionDecisionPayload
-	action  ProjectAction
-	req     ProjectActionSubmitRequest
-	intent  ProjectActionIntent
+	svc       *Service
+	store     *TaskStore
+	ask       PendingAsk
+	snap      projectActionSnapshot
+	payload   projectActionDecisionPayload
+	action    ProjectAction
+	req       ProjectActionSubmitRequest
+	intent    ProjectActionIntent
+	preflight bool
 }
 
 // ResumeApprovedProjectAction 只消费既有审批执行认领，不创建或续用模型回合。
@@ -28,6 +29,8 @@ func (s *Service) ResumeApprovedProjectAction(ctx context.Context, ask PendingAs
 	if err != nil {
 		return zero, err
 	}
+	unlock := lockProjectApproval(ask.RootID)
+	defer unlock()
 	r := projectActionResume{svc: s, store: store, ask: ask}
 	if isProjectCloseoutAction(ask.ActionKind) {
 		return r.resumeCloseout(ctx)
@@ -51,7 +54,7 @@ func (s *Service) ResumeApprovedProjectAction(ctx context.Context, ask PendingAs
 		}
 		return r.verifyResult(ctx, prior)
 	}
-	pilot := s.projectDialogActionPilot(ask.RootID)
+	pilot := s.taskPilot(ask.RootID, ask.TaskID)
 	if err := r.checkTarget(ctx, pilot); err != nil {
 		return zero, err
 	}
@@ -100,14 +103,18 @@ func (r *projectActionResume) readApproval(ctx context.Context) (PendingAsk, err
 	if err != nil {
 		return PendingAsk{}, err
 	}
-	if a.Status != PendingAskStatusExecuting && a.Status != PendingAskStatusExecutionUnknown && a.Status != PendingAskStatusExecuted {
+	if r.preflight {
+		if a.Status != PendingAskStatusApproved || a.ExecutionClaimToken != "" || a.ExecutionClaimedBy != "" || a.ExecutionClaimedAt != nil || a.ExpiresAt == nil || !a.ExpiresAt.After(time.Now()) {
+			return PendingAsk{}, ErrPendingAskNotOpen
+		}
+	} else if a.Status != PendingAskStatusExecuting && a.Status != PendingAskStatusExecutionUnknown && a.Status != PendingAskStatusExecuted {
 		return PendingAsk{}, ErrPendingAskNotOpen
 	}
-	if a.ExecutionClaimToken == "" ||
+	if !r.preflight && (a.ExecutionClaimToken == "" ||
 		a.ExecutionClaimToken != r.ask.ExecutionClaimToken ||
 		a.ExecutionClaimedBy == "" ||
 		a.ExecutionClaimedBy != r.ask.ExecutionClaimedBy ||
-		a.ExecutionClaimedAt == nil {
+		a.ExecutionClaimedAt == nil) {
 		return PendingAsk{}, ErrPendingAskClaimMismatch
 	}
 	if a.UserID == "" ||
@@ -206,10 +213,10 @@ func (r *projectActionResume) checkTarget(ctx context.Context, pilot *ProjectDia
 	if err != nil {
 		return err
 	}
-	if a.Status != PendingAskStatusExecuting {
+	if a.Status != PendingAskStatusExecuting && !(r.preflight && a.Status == PendingAskStatusApproved) {
 		return ErrPendingAskNotOpen
 	}
-	if pilot == nil || pilot.ActorID != a.UserID || pilot.CutoverGeneration != r.intent.CutoverGeneration {
+	if pilot == nil || pilot.ActorID != a.UserID || pilot.CutoverGeneration != r.intent.CutoverGeneration || r.intent.PilotExpiresNS == 0 || pilot.ExpiresAt.UnixNano() != r.intent.PilotExpiresNS {
 		return ErrProjectActionNotAuthorized
 	}
 	p := r.payload
@@ -271,8 +278,18 @@ func (r *projectActionResume) freeze(ctx context.Context, exec ProjectActionExec
 		return fmt.Errorf("%w: %w", ErrProjectActionSubmitDependency, err)
 	}
 	snap := r.snap
-	_, err := own.WriteProjectDecision(ctx, r.payload.Ref, ProjectDecisionWrite{DecisionID: snap.DecisionID, RequestID: snap.DecisionID + ":decision", ExpectedVersion: snap.ExpectedVersion, Kind: projectActionDecisionKind, PayloadJSON: snap.Payload})
+	version, err := own.ProjectDecisionVersion(ctx, r.payload.ProjectID)
 	if err != nil {
+		return err
+	}
+	if snap.ExpectedVersion != version && !own.OnlyApprovedTaskActions(ctx, r.payload.Ref, r.payload.OwnerID, r.payload.TaskID, snap.ExpectedVersion, version) {
+		return ErrProjectDecisionVersionConflict
+	}
+	dec, err := own.WriteProjectDecision(ctx, r.payload.Ref, ProjectDecisionWrite{DecisionID: snap.DecisionID, RequestID: snap.DecisionID + ":decision", ExpectedVersion: version, Kind: projectActionDecisionKind, PayloadJSON: snap.Payload})
+	if err != nil {
+		return err
+	}
+	if err := r.setLaunchVersion(dec.Version); err != nil {
 		return err
 	}
 	if err := r.checkDecision(ctx); err != nil {
@@ -285,6 +302,12 @@ func (r *projectActionResume) verifyResult(ctx context.Context, result ProjectAc
 	var zero ProjectActionSubmitResult
 	if result.ActionID != r.action.ActionID || !result.Started || result.RunID != routeLaunchRunID(r.action.ActionID, 0) {
 		return zero, fmt.Errorf("%w: missing start", ErrProjectActionSubmitUnknown)
+	}
+	// A sibling task may have been approved first. Recover this launch's
+	// actual decision version from the immutable request, never from today's head.
+	prior, found, err := loadProjectDecisionByID(ctx, r.store, r.payload.ProjectID, r.snap.DecisionID)
+	if err != nil || !found || prior.RequestID != r.snap.DecisionID+":decision" || prior.Version <= r.snap.ExpectedVersion || r.setLaunchVersion(prior.Version) != nil {
+		return zero, fmt.Errorf("%w: missing launch decision", ErrProjectActionSubmitUnknown)
 	}
 	dec, _, err := loadProjectActionDecision(ctx, r.store, r.action)
 	if err != nil || dec.PayloadJSON != r.snap.Payload {

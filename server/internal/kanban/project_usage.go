@@ -1,0 +1,142 @@
+package kanban
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log"
+	"sync/atomic"
+	"time"
+)
+
+type projectTurnUsage struct {
+	Turn     string          `json:"turn_id"`
+	Request  RouterSelection `json:"request"`
+	Elapsed  int64           `json:"elapsed_ms"`
+	Calls    int64           `json:"tool_calls"`
+	Status   string          `json:"status"`
+	Input    *int            `json:"input_tokens"`
+	Output   *int            `json:"output_tokens"`
+	Cached   *int            `json:"cache_read_tokens"`
+	Written  *int            `json:"cache_write_tokens"`
+	Finished time.Time       `json:"finished_at"`
+}
+
+// Each invocation counts separately, including a failed attempt of the same turn.
+// Keep only metadata, never prompts, response text, paths or tool arguments.
+func projectMeterTools(tools []RouterToolSpec) ([]RouterToolSpec, *atomic.Int64) {
+	calls := new(atomic.Int64)
+	out := append([]RouterToolSpec(nil), tools...)
+	for i, s := range out {
+		if s.Handler == nil {
+			continue
+		}
+		out[i].Handler = func(ctx context.Context, b json.RawMessage) (string, error) { calls.Add(1); return s.Handler(ctx, b) }
+	}
+	return out, calls
+}
+func projectUsageSchema(ctx context.Context, store *TaskStore) error {
+	_, err := store.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS project_turn_usage(
+ seq INTEGER PRIMARY KEY, root_id TEXT NOT NULL,project_id TEXT NOT NULL,root_instance TEXT NOT NULL,
+ revision INTEGER NOT NULL,owner_id TEXT NOT NULL,context_key TEXT NOT NULL,usage_json TEXT NOT NULL)`)
+	return err
+}
+func recordProjectUsage(ctx context.Context, store *TaskStore, t *ProjectContextTurn, cfg RouterConfig, meta RouterTurnMeta, status string, start time.Time, calls int64) {
+	row := projectTurnUsage{Turn: t.TurnID, Request: RouterSelection{Agent: cfg.Agent, Model: cfg.Model, Effort: cfg.Effort}, Status: status, Elapsed: time.Since(start).Milliseconds(), Calls: calls, Finished: time.Now().UTC()}
+	if meta.UsageReported || meta.PromptTokens > 0 || meta.CompletionTokens > 0 {
+		row.Input, row.Output, row.Cached, row.Written = &meta.PromptTokens, &meta.CompletionTokens, meta.CacheReadTokens, meta.CacheWriteTokens
+	}
+	raw, err := json.Marshal(row)
+	if err == nil {
+		err = projectUsageSchema(ctx, store)
+	}
+	if err == nil {
+		_, err = store.db.ExecContext(ctx, `INSERT INTO project_turn_usage(root_id,project_id,root_instance,revision,owner_id,context_key,usage_json) VALUES(?,?,?,?,?,?,?)`, t.RootID, t.ProjectID, t.Ref.RootInstance, t.Ref.Revision, t.OwnerID, t.ContextKey, string(raw))
+	}
+	if err != nil {
+		log.Printf("[router] usage unavailable turn=%s err=%v", t.TurnID, err)
+	}
+}
+func projectTurnEvidence(ctx context.Context, t *ProjectContextTurn, store *TaskStore, view, task string, offset int, out map[string]any) (string, error) {
+	svc := t.holder.service
+	if offset != 0 && (view != "usage" || task != "") {
+		return "", errors.New("INVALID_OFFSET")
+	}
+	if view == "config" {
+		if task != "" {
+			return "", errors.New("CONFIG_IS_PROJECT_SCOPED")
+		}
+		cfg := svc.ProjectRouterConfig(t.Ref).Normalized()
+		out["configured"] = RouterSelection{Agent: cfg.Agent, Model: cfg.Model, Effort: cfg.Effort}
+		out["provider_model_state"] = "not_reported"
+		return marshalRouterToolJSON(out)
+	}
+	if task != "" {
+		card, err := store.GetTask(ctx, task)
+		if err != nil || card.RootID != t.RootID {
+			return "", ErrRouterReadCrossProject
+		}
+		run, ok, err := svc.runflowForTask(ctx, store, task)
+		if err != nil {
+			return "", errors.New("RUN_UNAVAILABLE")
+		}
+		if !ok || run == nil || run.TaskID != task {
+			out["state"] = "no_current_run"
+			return marshalRouterToolJSON(out)
+		}
+		out["run_id"] = run.ID
+		if view == "review" {
+			review, err := svc.ProjectDeliveryReviewStatus(ctx, t.RootID, task, run.ID)
+			if err != nil {
+				return "", errors.New("REVIEW_UNAVAILABLE")
+			}
+			review.Baseline.Root = ""
+			review.Error, _ = redactRouterReadContent(review.Error)
+			for i, text := range review.Findings {
+				clean, _ := redactRouterReadContent(text)
+				review.Findings[i], _ = truncateRouterReadContent(clean, 2000)
+			}
+			out["review"] = review
+		} else {
+			out["source"] = "worker_session_fold_samples"
+			out["coverage"] = "partial"
+			out["cost"] = nil
+			if usage, ok := svc.completionUsage(ctx, card, run); ok {
+				out["usage"] = usage
+			} else {
+				out["state"] = "unavailable"
+			}
+		}
+		return marshalRouterToolJSON(out)
+	}
+	if view == "review" {
+		return "", errors.New("TASK_REQUIRED")
+	}
+	if err := projectUsageSchema(ctx, store); err != nil {
+		return "", errors.New("USAGE_UNAVAILABLE")
+	}
+	rows, err := store.db.QueryContext(ctx, `SELECT usage_json FROM project_turn_usage WHERE root_id=? AND project_id=? AND root_instance=? AND revision=? AND owner_id=? AND context_key=? ORDER BY seq DESC LIMIT 21 OFFSET ?`, t.RootID, t.ProjectID, t.Ref.RootInstance, t.Ref.Revision, t.OwnerID, t.ContextKey, offset)
+	if err != nil {
+		return "", errors.New("USAGE_UNAVAILABLE")
+	}
+	defer rows.Close()
+	list := []projectTurnUsage{}
+	for rows.Next() {
+		if len(list) == 20 {
+			out["next_offset"] = offset + 20
+			break
+		}
+		var raw string
+		var row projectTurnUsage
+		if rows.Scan(&raw) != nil || json.Unmarshal([]byte(raw), &row) != nil {
+			return "", errors.New("USAGE_UNAVAILABLE")
+		}
+		list = append(list, row)
+	}
+	if rows.Err() != nil {
+		return "", errors.New("USAGE_UNAVAILABLE")
+	}
+	out["items"], out["source"], out["cost"] = list, "project_router_turns", nil
+	out["provider_model_state"] = "not_reported"
+	return marshalRouterToolJSON(out)
+}

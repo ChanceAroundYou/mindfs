@@ -1,11 +1,14 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/kanban"
@@ -56,7 +59,8 @@ func (h *HTTPHandler) handleLocalProjectStatus(w http.ResponseWriter, r *http.Re
 	respondJSON(w, 200, map[string]any{
 		"root_id": root, "project_id": v.ProjectID, "model": v.Model, "effort": v.Effort, "agents": h.AppContext.projectAgentOptions(),
 		"enabled": v.Enabled, "ready": v.Ready, "active": v.Active, "state": v.State,
-		"occupied": v.Busy, "pilot_task": v.Pilot, "task_control": c.Snapshot != nil,
+		"occupied": v.Busy, "pilot_task": v.Pilot, "pilots": v.Pilots, "task_control": c.Snapshot != nil,
+		"read_generation": v.Access.Generation, "read_expires_at": v.Access.ReadExpiresAt, "read_reason": v.Access.ReadReason, "read_renewable": v.Access.ReadRenewable,
 	})
 }
 
@@ -116,7 +120,193 @@ func (h *HTTPHandler) handleLocalProjectTask(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	in := kanban.CreateTaskInput{RootID: root, Input: cmd.Input, Name: cmd.Name, CreateWorktree: cmd.Worktree, Wake: taskWakeTarget(r, root)}
-	if !h.createWorkspaceTask(w, r, in) {
+	if !h.createWorkspaceTask(w, r, in, true) {
 		respondError(w, 409, errInvalidRequest("Project Router unavailable; no task created"))
 	}
+}
+
+// Renewal is operator initiated and scoped to the exact current project and generation.
+func (h *HTTPHandler) handleLocalProjectRenew(w http.ResponseWriter, r *http.Request) {
+	action := agentgw.ActionProjectRouterRenewRead
+	if strings.HasSuffix(r.URL.Path, "/renew-task") {
+		action = agentgw.ActionProjectRouterRenewTask
+	}
+	c, root, ok := h.localProject(w, r, action)
+	if !ok {
+		return
+	}
+	caller, ok := h.localAgentCaller(w, r)
+	if !ok {
+		return
+	}
+	if caller.Role != agentgw.RoleOperator {
+		respondError(w, 403, errInvalidRequest("operator required"))
+		return
+	}
+	var cmd struct {
+		ProjectID  string `json:"project_id"`
+		TaskID     string `json:"task_id"`
+		Generation *int64 `json:"generation"`
+	}
+	if !decodeProjectCommand(w, r, &cmd) {
+		return
+	}
+	if cmd.Generation == nil || *cmd.Generation <= 0 || strings.TrimSpace(cmd.ProjectID) == "" || cmd.ProjectID != strings.TrimSpace(cmd.ProjectID) || cmd.TaskID != strings.TrimSpace(cmd.TaskID) {
+		respondError(w, 400, errInvalidRequest("project and generation required"))
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ctx := r.Context()
+	v, err := c.Workspace(ctx, root)
+	if err != nil || !v.Enabled || !v.Ready || v.ProjectID != cmd.ProjectID {
+		respondError(w, 409, errInvalidRequest("project changed or unavailable"))
+		return
+	}
+	switch {
+	case strings.HasSuffix(r.URL.Path, "/renew-read"):
+		if cmd.TaskID != "" || !v.Access.ReadRenewable || v.Access.Generation != *cmd.Generation || v.Access.IssueRead == nil {
+			respondError(w, 409, errInvalidRequest("read mandate changed or cannot be renewed"))
+			return
+		}
+		err = v.Access.IssueRead(ctx)
+	case strings.HasSuffix(r.URL.Path, "/renew-task"):
+		if cmd.TaskID == "" || !v.Active || c.Snapshot == nil {
+			respondError(w, 409, errInvalidRequest("task renewal unavailable"))
+			return
+		}
+		svc := h.AppContext.Kanban
+		pre, e := svc.ProjectPilotPreflight(ctx, root, cmd.TaskID)
+		if e != nil || !pre.PilotRenewable || pre.Generation != *cmd.Generation || svc.ApprovalCreator() == nil || svc.ApprovalUser() != h.AppContext.RuntimeUserID() {
+			respondError(w, 409, errInvalidRequest("task pilot changed or cannot be renewed"))
+			return
+		}
+		snapshot, e := c.Snapshot(ctx, pre)
+		if e != nil || !snapshot.Active || !snapshot.AdapterReady {
+			respondError(w, 409, errInvalidRequest("task pilot unavailable"))
+			return
+		}
+		_, err = svc.ProjectPilotRegister(ctx, root, cmd.TaskID, pre.Generation, svc.ApprovalUser(), time.Hour)
+	default:
+		respondError(w, 400, errInvalidRequest("unknown renewal"))
+		return
+	}
+	if err != nil {
+		log.Printf("[project-control] action=%s actor=%q root=%q project=%q task=%q result=failed", action, caller.UserID, root, cmd.ProjectID, cmd.TaskID)
+		respondError(w, 409, errInvalidRequest("renewal failed"))
+		return
+	}
+	log.Printf("[project-control] action=%s actor=%q root=%q project=%q task=%q generation=%d result=success", action, caller.UserID, root, cmd.ProjectID, cmd.TaskID, *cmd.Generation)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// Existing cards require an explicit, scoped preflight; this path never starts work.
+func (h *HTTPHandler) localProjectTaskPreflight(ctx context.Context, c *PilotControl, root, project, task string) (ProjectWorkspace, kanban.ProjectPilotPreflight, bool, error) {
+	v, err := c.Workspace(ctx, root)
+	if err != nil || !v.Enabled || v.ProjectID != project || v.Store == nil {
+		return v, kanban.ProjectPilotPreflight{}, false, errInvalidRequest("project changed or unavailable")
+	}
+	pre, err := h.AppContext.Kanban.ProjectPilotPreflight(ctx, root, task)
+	if err != nil {
+		return v, pre, false, err
+	}
+	card, err := v.Store.GetTask(ctx, task)
+	if err != nil {
+		return v, pre, false, err
+	}
+	state, err := v.Store.ProjectCutover().ResolveTask(ctx, root, task)
+	if err != nil {
+		return v, pre, false, err
+	}
+	matching := pre.BindingState == kanban.ProjectPilotBindingNone || (pre.BindingState == kanban.ProjectPilotBindingBound && state.Binding.Ref == v.Main.Ref && state.Binding.OwnerID == v.Main.OwnerID)
+	ready := matching && v.Ready && v.Active && card.Status == kanban.StatusPending && card.ArchivedAt == "" && card.RunflowID == "" && !pre.ExplicitPilot && pre.UnresolvedClaims == 0 && (pre.Owner == kanban.ProjectCutoverSideLegacy || (pre.Owner == kanban.ProjectCutoverSideProject && !pre.Frozen))
+	return v, pre, ready, nil
+}
+
+func (h *HTTPHandler) handleLocalProjectTaskPreflight(w http.ResponseWriter, r *http.Request) {
+	c, root, ok := h.localProject(w, r, agentgw.ActionProjectRouterStatus)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	project, task := q.Get("project"), q.Get("task")
+	if len(q["project"]) != 1 || len(q["task"]) != 1 || project == "" || task == "" || project != strings.TrimSpace(project) || task != strings.TrimSpace(task) {
+		respondError(w, 400, errInvalidRequest("project and task required"))
+		return
+	}
+	_, pre, ready, err := h.localProjectTaskPreflight(r.Context(), c, root, project, task)
+	if err != nil {
+		respondError(w, 409, errInvalidRequest("project or task unavailable"))
+		return
+	}
+	state := map[string]any{
+		"root_id": root, "project_id": project, "task_id": task,
+		"binding_state": pre.BindingState, "owner": pre.Owner, "phase": pre.Phase, "generation": pre.Generation,
+		"unresolved_claims": pre.UnresolvedClaims, "pilot_registered": pre.ExplicitPilot,
+		"pilot_reason": pre.Pilot.Reason, "reason": pre.Reason, "can_takeover": ready,
+		"pilot_expired": pre.PilotExpired, "pilot_renewable": pre.PilotRenewable, "pilot_eligible": pre.Pilot.Eligible,
+		"action_authorization_required": pre.ActionAuthorizationRequired, "frozen": pre.Frozen,
+	}
+	if !pre.PilotExpiresAt.IsZero() {
+		state["pilot_expires_at"] = pre.PilotExpiresAt
+	}
+	respondJSON(w, 200, state)
+}
+
+func (h *HTTPHandler) handleLocalProjectTakeover(w http.ResponseWriter, r *http.Request) {
+	c, root, ok := h.localProject(w, r, agentgw.ActionProjectRouterTakeover)
+	if !ok {
+		return
+	}
+	caller, ok := h.localAgentCaller(w, r)
+	if !ok {
+		return
+	}
+	if caller.Role != agentgw.RoleOperator {
+		respondError(w, 403, errInvalidRequest("operator required"))
+		return
+	}
+	var cmd struct {
+		ProjectID  string `json:"project_id"`
+		TaskID     string `json:"task_id"`
+		Binding    string `json:"binding_state"`
+		Generation *int64 `json:"generation"`
+	}
+	if !decodeProjectCommand(w, r, &cmd) {
+		return
+	}
+	if cmd.Generation == nil || *cmd.Generation < 0 || cmd.ProjectID == "" || cmd.TaskID == "" || cmd.ProjectID != strings.TrimSpace(cmd.ProjectID) || cmd.TaskID != strings.TrimSpace(cmd.TaskID) || (cmd.Binding != kanban.ProjectPilotBindingNone && cmd.Binding != kanban.ProjectPilotBindingBound) {
+		respondError(w, 400, errInvalidRequest("project, task, binding and generation required"))
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ctx := r.Context()
+	svc := h.AppContext.Kanban
+	v, pre, ready, err := h.localProjectTaskPreflight(ctx, c, root, cmd.ProjectID, cmd.TaskID)
+	if err != nil || !ready || pre.Generation != *cmd.Generation || pre.BindingState != cmd.Binding || svc.ApprovalCreator() == nil || svc.ApprovalUser() != h.AppContext.RuntimeUserID() {
+		respondError(w, 409, errInvalidRequest("task changed or cannot be taken over"))
+		return
+	}
+	if pre.BindingState == kanban.ProjectPilotBindingNone {
+		_, err = svc.EnsureProjectContext(ctx, kanban.EnsureProjectContextInput{RootID: root, Ref: v.Main.Ref, OwnerID: v.Main.OwnerID, ContextKey: kanban.ProjectTaskContextKey(cmd.TaskID)})
+	}
+	if err == nil && pre.Owner == kanban.ProjectCutoverSideLegacy {
+		if !pre.Frozen {
+			pre, err = svc.ProjectPilotFreezeTask(ctx, root, cmd.TaskID, pre.Generation)
+		}
+		if err == nil {
+			pre, err = svc.ProjectPilotSwitchToProjectTask(ctx, root, cmd.TaskID, pre.Generation)
+		}
+	}
+	if err == nil {
+		_, err = svc.ProjectPilotRegister(ctx, root, cmd.TaskID, pre.Generation, svc.ApprovalUser(), time.Hour)
+	}
+	if err != nil {
+		log.Printf("[project-control] action=%s actor=%q root=%q project=%q task=%q generation=%d result=incomplete", agentgw.ActionProjectRouterTakeover, caller.UserID, root, cmd.ProjectID, cmd.TaskID, *cmd.Generation)
+		respondError(w, 409, errInvalidRequest("takeover incomplete; inspect task preflight"))
+		return
+	}
+	log.Printf("[project-control] action=%s actor=%q root=%q project=%q task=%q generation=%d result=success", agentgw.ActionProjectRouterTakeover, caller.UserID, root, cmd.ProjectID, cmd.TaskID, *cmd.Generation)
+	w.WriteHeader(http.StatusNoContent)
 }

@@ -128,9 +128,11 @@ func TestRouterModeOffDoesNotTouchRouterTables(t *testing.T) {
 		t.Fatalf("CreateTask: %v", err)
 	}
 	activitySvc := NewActivityService(store, f.workflows, NewWorkflowRecommender(f.workflows, fakeWorkflowLLM{response: `{"workflow_id":"workflow-debug","reason":"测试","match_score":0.8}`}))
-	if router := svc.RouterServiceForRoot(root.ID); router != nil {
-		t.Fatalf("mode=off must not create a Router lane: %#v", router)
+	router := svc.RouterServiceForRoot(root.ID)
+	if router == nil || router.coordinateLoopActive() {
+		t.Fatal("mode=off must provide only the project forwarding lane")
 	}
+	defer router.Close()
 	activitySvc.SetRouter(nil)
 	if _, agentAct, err := activitySvc.CreateUserActivity(ctx, "task-1", "修复登录", CommentWorkflowChoiceEmpty, nil); !errors.Is(err, ErrRouterUnavailable) || agentAct != nil {
 		t.Fatalf("legacy path changed under mode=off: agent=%#v err=%v", agentAct, err)
@@ -257,6 +259,7 @@ func TestRouterLaneSerialPerTaskParallelAcrossTasks(t *testing.T) {
 	svc.SetRouterConfig(RouterConfig{Mode: RouterModeShadow, IdleClose: time.Hour})
 	svc.SetRouterAgent(probe)
 	router := svc.RouterServiceForRoot(root.ID)
+	router.legacyModelForTest = true
 	t.Cleanup(router.Close)
 
 	brief := func(taskID string) *SituationBrief {

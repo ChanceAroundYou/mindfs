@@ -25,6 +25,7 @@ const (
 type ProjectActionTurnOptions struct {
 	Executor ProjectActionExecutor
 	Pilot    *ProjectDialogActionPilot
+	pilots   map[string]*ProjectDialogActionPilot
 }
 
 type projectActionDecisionPayload struct {

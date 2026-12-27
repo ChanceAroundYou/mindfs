@@ -330,3 +330,50 @@ func TestLCTargetGateRecheckRefusesInvalidState(t *testing.T) {
 		}
 	})
 }
+
+func TestLifecycleGrantRetiredRouterRejectedBeforePermitConsumed(t *testing.T) {
+	f := newLifecycleGateFixture(t)
+	rechecker := newLifecycleTargetRecheck(f.projects, f.owners, f.svc, f.link)
+	f.gate.SetRecheck(lifecycleGrantLaunchRecheck(f.svc, rechecker.Recheck))
+	f.recordAction("act-no-workflow")
+	req := f.request("act-no-workflow")
+	permit := f.grant(req)
+	for i := 0; i < 2; i++ {
+		result, err := f.gate.Start(f.ctx, f.conn, permit)
+		if !errors.Is(err, kanban.ErrProjectGrantUnsupported) || result.Started {
+			t.Fatalf("start result=%+v err=%v", result, err)
+		}
+		rec, ok := f.engine.Record(req.ActionID)
+		if !ok || rec.State != actionclass.GrantGranted || rec.LaunchAttempted || rec.LaunchCount != 0 || f.launcher.LaunchCount() != 0 {
+			t.Fatalf("permit consumed: %+v", rec)
+		}
+	}
+	if _, err := f.engine.Recover(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	rec, ok := f.engine.Record(req.ActionID)
+	if !ok || rec.State != actionclass.GrantCancelled || rec.LaunchAttempted {
+		t.Fatalf("restart recovery = %+v", rec)
+	}
+	if _, err := f.gate.Start(f.ctx, f.conn, permit); err == nil || f.launcher.LaunchCount() != 0 {
+		t.Fatalf("recovered permit launched: %v", err)
+	}
+}
+
+func TestRetiredGrantRechecksExpiredMandateFirst(t *testing.T) {
+	f := newLifecycleGateFixture(t)
+	rechecker := newLifecycleTargetRecheck(f.projects, f.owners, f.svc, f.link)
+	f.gate.SetRecheck(lifecycleGrantLaunchRecheck(f.svc, rechecker.Recheck))
+	f.recordAction("act-expired-retired")
+	req := f.request("act-expired-retired")
+	permit := f.grant(req)
+	f.grantMandate(2, 2, []string{"manage"}, time.Now().UTC().Add(-time.Minute))
+	_, err := f.gate.Start(f.ctx, f.conn, permit)
+	if err == nil || errors.Is(err, kanban.ErrProjectGrantUnsupported) || f.launcher.LaunchCount() != 0 {
+		t.Fatalf("expired grant err=%v", err)
+	}
+	rec, ok := f.engine.Record(req.ActionID)
+	if !ok || rec.LaunchAttempted {
+		t.Fatalf("expired grant changed: %+v", rec)
+	}
+}

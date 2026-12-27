@@ -52,9 +52,6 @@ func (rs *RouterService) runCoordinateEventTurn(taskID string, trigger RouterTri
 	if !rs.beginCoordinateEventTurn(ctx, decision, &event) {
 		return
 	}
-	if !rs.applyCoordinateCutoverGate(ctx, rootID, event) {
-		return
-	}
 	brief, err := rs.turnBrief(ctx, taskID, trigger, config)
 	if err != nil {
 		rs.failCoordinateEventTurn(ctx, decision, RouterDecisionFailed, event.ID, err.Error())
@@ -162,16 +159,8 @@ func (rs *RouterService) beginCoordinateEventTurn(ctx context.Context, decision 
 		// 别的消费者（另一拍/另一进程）已经拿走；它负责落终态。
 		return false
 	}
-	if event.Kind == RouterEventScheduledCheck {
-		task, err := rs.taskStore().GetTask(ctx, event.TaskID)
-		if err != nil {
-			rs.completeCoordinatedEvent(ctx, event.ID, RouterEventFailed, "load scheduled task: "+err.Error())
-			return false
-		}
-		if task.RootID != event.RootID || task.ArchivedAt != "" || isTerminalStatus(task.Status) {
-			rs.completeCoordinatedEvent(ctx, event.ID, RouterEventSkipped, "scheduled task no longer active")
-			return false
-		}
+	if event.Kind == RouterEventScheduledCheck && !rs.prepareScheduledCutoverEvent(ctx, *event) {
+		return false
 	}
 	existing, err := rs.store.DecisionByTurn(ctx, decision.TaskID, decision.TurnID)
 	if err == nil && existing != nil {
@@ -181,6 +170,9 @@ func (rs *RouterService) beginCoordinateEventTurn(ctx context.Context, decision 
 	}
 	if err != nil && !errors.Is(err, ErrRouterDecisionNotFound) {
 		rs.completeCoordinatedEvent(ctx, event.ID, RouterEventFailed, "load decision: "+err.Error())
+		return false
+	}
+	if !rs.applyCoordinateCutoverGate(ctx, event.RootID, *event) {
 		return false
 	}
 	userActivityID := strings.TrimSpace(event.UserActivityID)

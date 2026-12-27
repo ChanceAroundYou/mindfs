@@ -22,6 +22,9 @@ func wireApprovalLedger(services *api.AppContext, handler *api.HTTPHandler) {
 	services.Kanban.SetApprovalCreator(adapter)
 	services.Kanban.SetApprovalUserProvider(services.RuntimeUserID)
 	handler.ApprovalCreator = adapter
+	if err := handler.RecoverApprovedProjectActions(context.Background(), pending, services.RuntimeUserID()); err != nil {
+		log.Printf("[approvals] recover.project.error err=%v", err)
+	}
 }
 
 type approvalCreatorAdapter struct {

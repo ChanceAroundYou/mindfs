@@ -28,6 +28,7 @@ export type RunViewState = {
   runId: string;
   /** 引擎探测是否已有结论：false 时入口不该抢先渲染「直连节点」。 */
   engineReady: boolean;
+  engine: string;
   /** 按轮次分组的运行历史（旧的在前）；未取到为 null，空数组是「取到了但一条都没有」。 */
   runs: WorkflowRunNodeRuns[] | null;
   loading: boolean;
@@ -44,6 +45,7 @@ export function useRunViewEntry(
 ): RunViewState {
   const [runId, setRunId] = useState("");
   const [engineReady, setEngineReady] = useState(false);
+  const [engine, setEngine] = useState("");
   const [runs, setRuns] = useState<WorkflowRunNodeRuns[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -59,6 +61,7 @@ export function useRunViewEntry(
       identityRef.current = identity;
       setRunId("");
       setEngineReady(false);
+      setEngine("");
       setRuns(null);
       setLoading(false);
       setError("");
@@ -70,12 +73,12 @@ export function useRunViewEntry(
         if (cancelled) return;
         const next = engine?.engine === "workflow" ? engine.runflow_id || "" : "";
         setRunId(next);
+        setEngine(engine.engine);
+        setError("");
         setEngineReady(true);
       })
       .catch(() => {
-        // 探测失败只意味着「没迁移过/节点不可达」，不在留言板上打扰用户；
-        // 但仍然要标记「探测结束」，否则直连任务的执行详情入口永远不出现。
-        if (!cancelled) setEngineReady(true);
+        if (!cancelled) { setRunId(""); setEngine("unavailable"); setEngineReady(true); }
       });
     return () => {
       cancelled = true;
@@ -121,6 +124,7 @@ export function useRunViewEntry(
   return {
     runId,
     engineReady,
+    engine,
     runs,
     loading,
     error,

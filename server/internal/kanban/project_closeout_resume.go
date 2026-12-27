@@ -32,7 +32,7 @@ func (p projectCloseoutProposal) actionID() string {
 }
 func isCloseoutScope(scope string) bool {
 	switch scope {
-	case "record_acceptance", "complete_task", "archive_task", "request_repair":
+	case "record_acceptance", "complete_task", "archive_task", "request_repair", "control_node", "review", "schedule_check", "control_run":
 		return true
 	}
 	return false
@@ -49,6 +49,21 @@ func (snap projectActionSnapshot) closeoutApproval(i ProjectActionIntent) TaskAp
 	}
 	title, detail := "", ""
 	switch p.Kind {
+	case "control_run":
+		title = "调整当前工作流"
+		if p.Args.Control == nil {
+			return TaskApprovalRequest{}
+		}
+		b, _ := json.Marshal(p.Args.Control)
+		detail = string(b)
+	case "review":
+		title = "独立只读复核"
+		if v := p.Args.Reviewer; v != nil {
+			detail = v.Agent + " " + v.Model + " " + v.Effort + " " + projectReviewLabel(p.Stamp)
+		}
+	case "schedule_check":
+		title = "单次定时检查"
+		detail = p.Args.At + " " + p.Args.Reason
 	case "record_acceptance":
 		title = "登记验收产物"
 		for _, item := range p.Args.Items {
@@ -59,6 +74,9 @@ func (snap projectActionSnapshot) closeoutApproval(i ProjectActionIntent) TaskAp
 		detail = p.Args.Summary
 	case "archive_task":
 		title = "归档已结束的任务"
+	case "control_node":
+		title = "项目节点操作"
+		detail += "\n" + p.Args.Operation + " " + p.Args.NodeRunID + "\n" + p.Args.Instruction
 	case "request_repair":
 		title = "在原 Run 返修"
 		detail = p.Args.NodeRunID + " " + p.Args.Instruction
@@ -160,8 +178,15 @@ func (r *projectActionResume) resumeCloseout(ctx context.Context) (ProjectAction
 		return zero, fmt.Errorf("%w: changed run evidence or attempt", ErrProjectActionSubmitConflict)
 	}
 	own := NewProjectOwnership(r.store, p.Ref.NodeID, nil)
+	base, err := own.ProjectDecisionVersion(ctx, p.Ref.ProjectID)
+	if err != nil {
+		return zero, err
+	}
+	if base != p.Version && !own.OnlyApprovedTaskActions(ctx, p.Ref, p.Owner, p.Args.TaskID, p.Version, base) {
+		return zero, ErrProjectDecisionVersionConflict
+	}
 	dec, err := own.WriteProjectDecision(ctx, p.Ref, ProjectDecisionWrite{DecisionID: p.Decision, RequestID: p.Decision + ":decision",
-		ExpectedVersion: p.Version, Kind: "project_" + p.Kind, PayloadJSON: r.snap.Payload})
+		ExpectedVersion: base, Kind: "project_" + p.Kind, PayloadJSON: r.snap.Payload})
 	if err != nil {
 		return zero, err
 	}
@@ -169,7 +194,7 @@ func (r *projectActionResume) resumeCloseout(ctx context.Context) (ProjectAction
 	if err != nil {
 		return zero, err
 	}
-	if current != dec.Version || dec.Version != p.Version+1 {
+	if current != dec.Version || dec.Version != base+1 {
 		return zero, ErrProjectDecisionVersionConflict
 	}
 	if err := own.RecordAuthorizedAction(ctx, p.Ref, ProjectAuthorizedAction{ActionID: result.ActionID, Scope: p.Kind}); err != nil {
@@ -196,6 +221,12 @@ func (r *projectActionResume) resumeCloseout(ctx context.Context) (ProjectAction
 		return result, nil
 	}
 	switch p.Kind {
+	case "control_run":
+		err = r.applyRunControl(ctx, p, task, run)
+	case "review", "schedule_check":
+		err = r.applyProjectExtra(ctx, p, task, run)
+	case "control_node":
+		err = r.applyProjectNodeControl(ctx, p, task, run)
 	case "record_acceptance":
 		_, err = r.store.ReplaceAcceptanceItems(ctx, task.ID, run.ID, a.Items)
 	case "request_repair":
@@ -223,8 +254,8 @@ func (r *projectActionResume) resumeCloseout(ctx context.Context) (ProjectAction
 
 func (r *projectActionResume) checkCloseoutTarget(ctx context.Context, p projectCloseoutProposal) (ProjectCutoverState, error) {
 	var zero ProjectCutoverState
-	pilot := r.svc.projectDialogActionPilot(r.ask.RootID)
-	if pilot == nil || pilot.ActorID != r.ask.UserID || pilot.CutoverGeneration != p.Generation {
+	pilot := r.svc.taskPilot(r.ask.RootID, r.ask.TaskID)
+	if pilot == nil || pilot.ActorID != r.ask.UserID || pilot.CutoverGeneration != p.Generation || r.intent.PilotExpiresNS == 0 || pilot.ExpiresAt.UnixNano() != r.intent.PilotExpiresNS {
 		return zero, ErrProjectActionNotAuthorized
 	}
 	state, err := r.store.ProjectCutover().ResolveTask(ctx, p.Ref.RootID, p.Args.TaskID)
