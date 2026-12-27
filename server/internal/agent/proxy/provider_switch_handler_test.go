@@ -65,6 +65,28 @@ func TestHandleProviderStripsEncryptedReasoningForSwitchedThread(t *testing.T) {
 // rejects the first turn with invalid_encrypted_content. The proxy must retry
 // once without the ciphertext and remember the thread for later turns.
 func TestHandleProviderRecoversFromInvalidEncryptedContent(t *testing.T) {
+	const payload = `{"error":{"code":"invalid_encrypted_content","message":"The encrypted content for item amsg_1 could not be verified.","type":"invalid_request_error"}}`
+	t.Run("direct", func(t *testing.T) {
+		checkEncryptedRecovery(t, http.StatusBadRequest, payload, true)
+	})
+	t.Run("llmux", func(t *testing.T) {
+		checkEncryptedRecovery(t, http.StatusBadGateway, "Provider returned 400 Bad Request: "+payload, true)
+	})
+	t.Run("unwrapped", func(t *testing.T) {
+		checkEncryptedRecovery(t, http.StatusBadGateway, payload, false)
+	})
+	t.Run("other error mentions code", func(t *testing.T) {
+		checkEncryptedRecovery(t, http.StatusBadGateway, `Provider returned 400 Bad Request: {"error":{"code":"other","message":"invalid_encrypted_content"}}`, false)
+	})
+	t.Run("large gateway response", func(t *testing.T) {
+		checkEncryptedRecovery(t, http.StatusBadGateway, strings.Repeat("x", 300*1024), false)
+	})
+}
+
+func checkEncryptedRecovery(t *testing.T, status int, failure string, recoverable bool) {
+	t.Helper()
+	const input = `{"input":[{"type":"agent_message","id":"amsg_1","content":[` +
+		`{"type":"input_text","text":"keep"},{"type":"encrypted_content","encrypted_content":"old"}]}]}`
 	var mu sync.Mutex
 	var received []string
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -74,9 +96,8 @@ func TestHandleProviderRecoversFromInvalidEncryptedContent(t *testing.T) {
 		mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		if strings.Contains(string(body), "encrypted_content") {
-			w.WriteHeader(http.StatusBadRequest)
-			_, _ = w.Write([]byte(`{"error":{"code":"invalid_encrypted_content",` +
-				`"message":"could not be verified","type":"invalid_request_error"}}`))
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, failure)
 			return
 		}
 		_, _ = w.Write([]byte(`{"id":"resp"}`))
@@ -91,11 +112,19 @@ func TestHandleProviderRecoversFromInvalidEncryptedContent(t *testing.T) {
 	s.RegisterProvider("chatgpt", upstream.URL)
 	s.RegisterThread("thread-legacy-fork", "session-key")
 
-	req := httptest.NewRequest(http.MethodPost, "/c/chatgpt/responses", strings.NewReader(switchedThreadBody))
+	req := httptest.NewRequest(http.MethodPost, "/c/chatgpt/responses", strings.NewReader(input))
 	req.Header.Set("session-id", "thread-legacy-fork")
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	s.handleProvider(rec, req)
+	if !recoverable {
+		mu.Lock()
+		defer mu.Unlock()
+		if rec.Code != status || rec.Body.String() != failure || len(received) != 1 || s.ProviderSwitchMarked("thread-legacy-fork") {
+			t.Fatalf("unexpected recovery or altered response: status=%d bytes=%d requests=%d", rec.Code, rec.Body.Len(), len(received))
+		}
+		return
+	}
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", rec.Code, rec.Body.String())
 	}
@@ -106,15 +135,15 @@ func TestHandleProviderRecoversFromInvalidEncryptedContent(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("upstream requests = %d, want 2 (%v)", len(got), got)
 	}
-	if strings.Contains(got[1], "encrypted_content") {
-		t.Fatalf("retry still carried ciphertext: %s", got[1])
+	if strings.Contains(got[1], "encrypted_content") || !strings.Contains(got[1], "keep") {
+		t.Fatalf("unexpected retry body: %s", got[1])
 	}
 	if !s.providerSwitchedThread("thread-legacy-fork") {
 		t.Fatalf("thread not remembered after recovery")
 	}
 
 	// The next turn must strip proactively instead of failing again.
-	req2 := httptest.NewRequest(http.MethodPost, "/c/chatgpt/responses", strings.NewReader(switchedThreadBody))
+	req2 := httptest.NewRequest(http.MethodPost, "/c/chatgpt/responses", strings.NewReader(input))
 	req2.Header.Set("session-id", "thread-legacy-fork")
 	req2.Header.Set("Content-Type", "application/json")
 	rec2 := httptest.NewRecorder()

@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"log"
 	"net/http"
@@ -328,11 +329,26 @@ func responsesValueIsEmpty(b []byte, start, end int) bool {
 	return false
 }
 
-// invalidEncryptedContentMarker is the upstream error code that says a
-// reasoning item's ciphertext could not be decrypted by the current provider.
-const invalidEncryptedContentMarker = "invalid_encrypted_content"
+// llmux wraps a provider validation error in a plain-text 502. Only the
+// embedded provider code authorizes replay, never a generic gateway failure.
+func invalidEncryptedResponse(status int, body []byte) bool {
+	const code = "invalid_encrypted_content"
+	if status == http.StatusBadRequest {
+		return bytes.Contains(body, []byte(code))
+	}
+	payload, ok := bytes.CutPrefix(bytes.TrimSpace(body), []byte("Provider returned 400 Bad Request:"))
+	if !ok {
+		return false
+	}
+	var envelope struct {
+		Error struct {
+			Code string
+		}
+	}
+	return json.Unmarshal(payload, &envelope) == nil && envelope.Error.Code == code
+}
 
-// recoverInvalidEncryptedContent retries a 400 whose body reports that the
+// recoverInvalidEncryptedContent retries a direct or wrapped 400 when the
 // provider could not decrypt ciphertext. This is the safety net for a thread
 // that crossed providers without the marker (or before it was persisted): the
 // first turn fails validation, the retry drops the ciphertext, and the thread
@@ -348,13 +364,22 @@ const invalidEncryptedContentMarker = "invalid_encrypted_content"
 // status, unreadable body, nothing to strip, second network error) returns the
 // original response untouched.
 func (s *Server) recoverInvalidEncryptedContent(resp *http.Response, original *http.Request, target *url.URL, threadID string, body []byte) *http.Response {
-	if resp == nil || resp.StatusCode != http.StatusBadRequest {
+	if resp == nil || (resp.StatusCode != http.StatusBadRequest && resp.StatusCode != http.StatusBadGateway) {
 		return resp
 	}
-	peek, err := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
+	const limit = 256 * 1024
+	peek, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil || len(peek) > limit {
+		// Keep the unread tail and the original Close for large gateway errors.
+		resp.Body = struct {
+			io.Reader
+			io.Closer
+		}{io.MultiReader(bytes.NewReader(peek), resp.Body), resp.Body}
+		return resp
+	}
 	_ = resp.Body.Close()
 	resp.Body = io.NopCloser(bytes.NewReader(peek))
-	if err != nil || !bytes.Contains(peek, []byte(invalidEncryptedContentMarker)) {
+	if !invalidEncryptedResponse(resp.StatusCode, peek) {
 		return resp
 	}
 	stripped, removed, changed, found := stripEncryptedInput(body, nil)

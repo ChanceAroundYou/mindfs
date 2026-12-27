@@ -12962,8 +12962,9 @@ groups:
       `providerSwitchedThread` 为真时直接返回。fork 在首个请求之前就
       `MarkProviderSwitch`，所以中毒线程一定带标记 —— 这道早退让安全网在它唯一
       可能被需要的场景里失效（2026-11-20 至 2026-11-25 期间没有任何
-      `provider-switch.recover` 日志）。现在只剩「状态码不是 400 / body 不含
-      `invalid_encrypted_content` / 剥离后没有变化」三道闸，且仍只重试一次。
+      `provider-switch.recover` 日志）。恢复路径识别直接 400，以及 llmux 用 502 包装的
+      `Provider returned 400 Bad Request:`。后者要求内层 JSON 的 `error.code` 为
+      `invalid_encrypted_content`。仅在剥离改变请求时重试一次，其他 502 原样透传。
 
       剥离还必须**有范围**，否则会治好一个 bug 换来另一个更隐蔽的：marker 是永久的，
       无差别剥离会把切换后新 provider 自己产出的密文也删掉 —— 它的加密 reasoning、
@@ -13013,7 +13014,8 @@ groups:
       · TestHandleProviderSnapshotsEmptyFirstPass —— 首个请求没有密文时也落空快照，
         之后不会被当成「首个请求」无范围剥离。
       · TestHandleProviderRecoversFromInvalidEncryptedContent —— 未标记的中毒线程
-        400 后重试一次成功、并记住线程，下一轮主动剥离。
+        收到直接 400 或 llmux 包装的 502 后重试一次，保留子代理文本，下一轮主动剥离。
+        其他 502 不触发重试或标记，超长响应保留完整正文。
       · TestHandleProviderMarkedThreadDoesNotRetryIdenticalBody —— 已标记线程剥离后
         不再用相同 body 重试（只打一次上游）。
       · TestHandleProviderStripsNestedCiphertextBeforeForwarding —— 未知成员下的密文
