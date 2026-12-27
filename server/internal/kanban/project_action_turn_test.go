@@ -394,3 +394,72 @@ func TestLCProjectActionSubmitIntegration(t *testing.T) {
 		}
 	})
 }
+
+func TestProjectActionDoesNotStartDeferredTask(t *testing.T) {
+	var actionErr error
+	fx := newLCActionFixture(t, func(fx *lcActionFixture, ctx context.Context, req RouterAgentRequest) (RouterAgentResult, error) {
+		_, actionErr = lcInvokeActionTool(ctx, lcActionToolFor(t, req), lcNotifyActionArgs(0, fx.tasks["task-a"], "should-wait"))
+		return RouterAgentResult{SessionKey: req.SessionKey, FinalText: "done"}, nil
+	})
+	activity, err := fx.svc.ActivityServiceForRoot(fx.rootID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = activity.PostTaskMessage(context.Background(), TaskMessageInput{RootID: fx.rootID, TaskID: fx.tasks["task-a"], Body: "run later", Defer: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lcRunActionTurn(t, fx, &ProjectActionTurnOptions{Executor: fx.exec}); err != nil {
+		t.Fatal(err)
+	}
+	if actionErr == nil {
+		t.Fatal("started a workflow before the user released the queued message")
+	}
+	if fx.exec.executedTotal() != 0 {
+		t.Fatalf("executions=%d", fx.exec.executedTotal())
+	}
+}
+
+func TestProjectActionStartsPinnedWorkflowAfterDraftChanges(t *testing.T) {
+	var wrongErr, correctErr error
+	fx := newLCActionFixture(t, func(fx *lcActionFixture, ctx context.Context, req RouterAgentRequest) (RouterAgentResult, error) {
+		tool := lcActionToolFor(t, req)
+		_, wrongErr = lcInvokeActionTool(ctx, tool, map[string]any{"action_seq": 0, "task_id": fx.tasks["task-a"], "graph": wfDef(wfNode("other", NodeKindNotify))})
+		_, correctErr = lcInvokeActionTool(ctx, tool, map[string]any{"action_seq": 0, "task_id": fx.tasks["task-a"], "version_id": "chosen:draft-r1"})
+		return RouterAgentResult{SessionKey: req.SessionKey, FinalText: "done"}, nil
+	})
+	ctx := context.Background()
+	act, err := fx.svc.ActivityServiceForRoot(fx.rootID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := NewWorkflowStoreFile(t.TempDir(), "project-selected.json")
+	if _, err = local.CreateDraft(ctx, "chosen", "", "tester", wfDef(wfNode("n", NodeKindNotify))); err != nil {
+		t.Fatal(err)
+	}
+	act.SetWorkflowSources(local, nil)
+	version, _, err := act.draftVersion(ctx, "chosen:draft-r1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := version.Version
+	msg, _, err := act.PostTaskMessage(ctx, TaskMessageInput{RootID: fx.rootID, TaskID: fx.tasks["task-a"], Body: "selected", WorkflowChoice: CommentWorkflowChoiceSpecified, WorkflowVersionID: &ref, ProjectWorkflowSnapshot: &version, Defer: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = fx.store.MessageQueue().ClearMessageDeferred(ctx, msg.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = local.UpdateDraft(ctx, "chosen", "r1", "tester", wfDef(wfNode("new", NodeKindNotify))); err != nil {
+		t.Fatal(err)
+	}
+	if err := lcRunActionTurn(t, fx, &ProjectActionTurnOptions{Executor: fx.exec}); err != nil {
+		t.Fatal(err)
+	}
+	if wrongErr == nil || correctErr != nil {
+		t.Fatalf("wrong=%v correct=%v", wrongErr, correctErr)
+	}
+	if fx.exec.executedTotal() != 1 {
+		t.Fatalf("executions=%d", fx.exec.executedTotal())
+	}
+}

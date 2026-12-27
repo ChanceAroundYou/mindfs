@@ -143,6 +143,7 @@ func (s *Service) ProjectDialogTurnPrompt(ctx context.Context, msg ProjectDialog
 	}
 	opts := ProjectDialogPromptOptions{FirstTurn: !opened, IncludeOpening: !opened, Reopened: reopened, IncludeTechInfo: !opened || reopened}
 	env := BuildProjectDialogPromptEnvelope(msg, context, prior, opts)
+	env.CurrentScene += projectInstructionSelectionHint(ctx, store, msg)
 	plan, err := store.ProjectPlan(ctx, context)
 	if err != nil {
 		return RouterPromptEnvelope{}, "", err

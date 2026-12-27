@@ -185,8 +185,8 @@ func (s *ActivityService) dispatchDeferredTaskMessage(ctx context.Context, task 
 			return false, err
 		}
 		updated, err := s.tasks.MessageQueue().claimDeferredMessage(ctx, msg.ID, func(current taskMessagePayload) error {
-			if state.Owner == ProjectCutoverSideProject && projectDeferredHasSelection(current) {
-				return errors.New("project task: remove the model or workflow selection before starting, or transfer the task to direct management")
+			if state.Owner == ProjectCutoverSideProject {
+				return validateDeferredProjectSelection(ctx, s.tasks, msg, current)
 			}
 			return nil
 		})
@@ -376,7 +376,23 @@ func (s *ActivityService) broadcastUpdatedByID(ctx context.Context, activityID s
 	s.broadcastUpdated(activity, changes)
 }
 
-// Keep a changed deferred selection queued until an owner can honor it.
-func projectDeferredHasSelection(p taskMessagePayload) bool {
-	return p.WorkflowChoice != "" && p.WorkflowChoice != CommentWorkflowChoiceEmpty || p.WorkflowVersionID != "" || p.Agent != "" || p.Model != "" || p.Effort != "" || p.FastService != "" || p.AgentMode != ""
+// Recheck persisted execution choices before releasing a deferred message.
+// Editing its body does not change the selected execution profile.
+func validateDeferredProjectSelection(ctx context.Context, store *TaskStore, msg QueuedMessage, p taskMessagePayload) error {
+	if msg.ID == "project-initial-"+msg.TaskID {
+		event, err := loadProjectInitialSelection(ctx, store, msg.TaskID)
+		if err != nil {
+			return err
+		}
+		choice := event.Intent.Choice
+		if choice == "" {
+			choice = CommentWorkflowChoiceEmpty
+		}
+		if event.Project && event.Intent.InitialMessageID == msg.ID && choice == p.WorkflowChoice && event.Intent.VersionID == p.WorkflowVersionID && event.Intent.turnSelection() == p.selection() {
+			return nil
+		}
+	} else if p.selection().empty() && (p.WorkflowChoice == CommentWorkflowChoiceSpecified && p.WorkflowVersionID != "" || (p.WorkflowChoice == "" || p.WorkflowChoice == CommentWorkflowChoiceEmpty) && p.WorkflowVersionID == "") {
+		return nil
+	}
+	return errors.New("project task: execution selection changed; check the queued instruction before starting")
 }

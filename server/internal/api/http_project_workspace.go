@@ -193,10 +193,9 @@ func (h *HTTPHandler) createWorkspaceTask(w http.ResponseWriter, r *http.Request
 // Called after verifying a direct origin or the authenticated project peer.
 func (h *HTTPHandler) createBoundWorkspaceTask(w http.ResponseWriter, r *http.Request, in kanban.CreateTaskInput, explicit bool) bool {
 	c := h.AppContext.ProjectPilotControl
-	deferred := in.StartImmediately != nil && !*in.StartImmediately
-	explicitSelection := in.Agent != "" || in.Model != "" || in.Effort != "" || in.FastService != "" || in.Mode != ""
-	explicitWorkflow := in.WorkflowChoice != "" && in.WorkflowChoice != kanban.CommentWorkflowChoiceEmpty || in.WorkflowVersionID != ""
-	if c == nil || c.Workspace == nil || deferred && explicitSelection || explicitWorkflow || strings.TrimSpace(in.Input) == "" {
+	specifiedWorkflow := in.WorkflowChoice == kanban.CommentWorkflowChoiceSpecified
+	unsupported := !specifiedWorkflow && (in.WorkflowVersionID != "" || in.WorkflowChoice != "" && in.WorkflowChoice != kanban.CommentWorkflowChoiceEmpty && in.WorkflowChoice != kanban.CommentWorkflowChoiceDisabled)
+	if c == nil || c.Workspace == nil || unsupported || strings.TrimSpace(in.Input) == "" {
 		return false
 	}
 	c.mu.Lock()
@@ -228,6 +227,15 @@ func (h *HTTPHandler) createBoundWorkspaceTask(w http.ResponseWriter, r *http.Re
 	}
 	svc := h.AppContext.Kanban
 	ready := v.Ready && v.Active && c.Snapshot != nil && svc.ApprovalCreator() != nil && svc.ApprovalUser() == h.AppContext.RuntimeUserID()
+	if specifiedWorkflow {
+		version, resolveErr := svc.ResolveProjectSelectedWorkflow(ctx, in.RootID, in.WorkflowVersionID)
+		if resolveErr != nil {
+			respondError(w, 400, resolveErr)
+			return true
+		}
+		in.WorkflowVersionID = version.Version
+		in.ProjectWorkflowSnapshot = &version
+	}
 	detail, err := svc.CreateProjectTask(ctx, in)
 	if err != nil {
 		respondError(w, 400, err)
@@ -274,6 +282,10 @@ func (c *PilotControl) takeNewTask(ctx context.Context, svc *kanban.Service, v P
 	}
 	if in.StartImmediately != nil && !*in.StartImmediately {
 		return nil
+	}
+	if in.ProjectQueueRequired() {
+		_, err := svc.RunNow(ctx, kanban.MoveInput{RootID: root, TaskID: id})
+		return err
 	}
 	access, err := c.Snapshot(ctx, pilot)
 	if err != nil {

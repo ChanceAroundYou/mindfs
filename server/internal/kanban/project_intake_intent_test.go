@@ -3,7 +3,8 @@ package kanban
 import (
 	"context"
 	"encoding/json"
-	"errors"
+
+	"strings"
 	"testing"
 )
 
@@ -126,10 +127,7 @@ func TestProjectDeferredChangedSelectionStaysQueued(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = f.e.store.MessageQueue().claimDeferredMessage(f.ctx, rows[0].ID, func(current taskMessagePayload) error {
-		if projectDeferredHasSelection(current) {
-			return errors.New("selection changed")
-		}
-		return nil
+		return validateDeferredProjectSelection(f.ctx, f.e.store, rows[0], current)
 	})
 	if err == nil {
 		t.Fatal("changed selection was claimed")
@@ -141,5 +139,46 @@ func TestProjectDeferredChangedSelectionStaysQueued(t *testing.T) {
 	current, err := decodeTaskMessagePayload(rows[0].PayloadJSON)
 	if err != nil || !current.Deferred || current.Model != "changed" {
 		t.Fatalf("payload=%+v err=%v", current, err)
+	}
+}
+
+func TestProjectSpecifiedWorkflowQueuesBeforeHandoffAndRoutesOnce(t *testing.T) {
+	f := lcNewWakeRouteFixture(t)
+	start := true
+	ref := "wf-selected:draft-r7"
+	detail, err := f.svc.CreateProjectTask(f.ctx, CreateTaskInput{RootID: f.root, Name: "chosen", Input: "original request", StartImmediately: &start, WorkflowChoice: CommentWorkflowChoiceSpecified, WorkflowVersionID: ref})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := detail.Task.ID
+	rows, err := f.e.store.MessageQueue().ListPending(f.ctx, id)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("pending=%+v err=%v", rows, err)
+	}
+	payload, err := decodeTaskMessagePayload(rows[0].PayloadJSON)
+	if err != nil || !payload.Deferred || payload.WorkflowChoice != CommentWorkflowChoiceSpecified || payload.WorkflowVersionID != ref {
+		t.Fatalf("payload=%+v err=%v", payload, err)
+	}
+	if len(f.messages()) != 0 {
+		t.Fatal("delivered before handoff")
+	}
+	f.bindTask(id, 1)
+	frozen := f.freeze(id, 0)
+	owned := f.switchProject(id, frozen.Generation)
+	if _, err = f.svc.BindProjectTask(f.ctx, f.root, id, owned.Generation, "operator"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.svc.RunNow(f.ctx, MoveInput{RootID: f.root, TaskID: id}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.svc.RunNow(f.ctx, MoveInput{RootID: f.root, TaskID: id}); err != nil {
+		t.Fatal(err)
+	}
+	waitForCondition(t, func() bool { return len(f.messages()) == 1 })
+	msg := f.messages()[0]
+	env, _, err := f.svc.ProjectDialogTurnPrompt(f.ctx, msg)
+	must(t, err, "prompt")
+	if !strings.Contains(env.CurrentScene, ref) || env.RawInput != "original request" || msg.Body != "original request" {
+		t.Fatalf("project message=%q", msg.Body)
 	}
 }
