@@ -61,7 +61,7 @@ export async function fetchSessionWindow(
     }
     const user = currentUser();
     const url = appURL(`/api/sessions/${encodeURIComponent(sessionKey)}`, params, nodeId);
-    const inflightKey = JSON.stringify([user?.id || "", user?.username || "", url]);
+    const inflightKey = JSON.stringify([user?.id || "", user?.username || "", nodeId || "", params.toString(), url]);
     pruneSettled(Date.now());
     // Explicit zero is a refresh: do not join a snapshot started before the refresh.
     const forceFresh = opts?.reuseWithinMs === 0;
