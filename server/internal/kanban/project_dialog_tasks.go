@@ -182,7 +182,10 @@ func (e *routerToolEnv) projectTasks(turn *ProjectContextTurn) RouterToolSpec {
 				}
 				if p := turn.holder.service.taskPilot(turn.RootID, task.ID); p != nil {
 					status := turn.holder.service.taskPilotStatus(ctx, projectDialogMainBinding(turn), task.ID)
-					row["eligible"], row["generation"], row["expires_at"] = status.Eligible, p.CutoverGeneration, p.ExpiresAt
+					row["eligible"], row["generation"] = status.Eligible, p.CutoverGeneration
+					if !status.ExpiresAt.IsZero() {
+						row["expires_at"] = status.ExpiresAt.UTC()
+					}
 					if status.Eligible == false {
 						row["handoff_state"] = "blocked"
 					}

@@ -10,13 +10,14 @@ import (
 )
 
 type projectCapability struct {
-	Name       string         `json:"name"`
-	Registered bool           `json:"registered"`
-	Bound      bool           `json:"bound"`
-	Available  bool           `json:"available"`
-	Reason     string         `json:"reason,omitempty"`
-	Approval   bool           `json:"approval_required,omitempty"`
-	Schema     map[string]any `json:"schema,omitempty"`
+	Name           string         `json:"name"`
+	Registered     bool           `json:"registered"`
+	Bound          bool           `json:"bound"`
+	Available      bool           `json:"available"`
+	Reason         string         `json:"reason,omitempty"`
+	Approval       bool           `json:"approval_required,omitempty"`
+	ApprovalPolicy string         `json:"approval_policy,omitempty"`
+	Schema         map[string]any `json:"schema,omitempty"`
 }
 
 // Snapshot the actual project functions after pilot and closeout injection.
@@ -64,10 +65,11 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 			return "", errors.New("TASK_NOT_IN_TURN")
 		}
 		type targetStatus struct {
-			TaskID     string `json:"task_id"`
-			Eligible   bool   `json:"eligible"`
-			Available  bool   `json:"available"`
-			Generation int64  `json:"generation"`
+			TaskID         string `json:"task_id"`
+			Eligible       bool   `json:"eligible"`
+			Available      bool   `json:"available"`
+			Generation     int64  `json:"generation"`
+			ApprovalPolicy string `json:"approval_policy"`
 		}
 		ids := make([]string, 0, len(targets))
 		for id := range targets {
@@ -76,16 +78,24 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 		sort.Strings(ids)
 		statuses := make([]targetStatus, 0, len(ids))
 		var status ProjectDialogActionPilotStatus
-		var anyEligible, anyAvailable bool
+		var anyEligible, anyAvailable, anyDelegated bool
 		for _, id := range ids {
 			s := svc.taskPilotStatus(ctx, projectDialogMainBinding(turn), id)
 			// A replacement grant is not part of this turn's authority.
 			eligible := s.Eligible && svc.taskPilot(turn.RootID, id) == targets[id]
 			available := eligible && turn.hasApprovalFor(ctx, targets[id])
-			statuses = append(statuses, targetStatus{id, eligible, available, s.CutoverGeneration})
+			policy := "unavailable"
+			if eligible {
+				policy = "timed_delegation"
+				if svc.projectOwnerRevision(ctx, projectDialogMainBinding(turn), targets[id]) < 0 {
+					policy = "owner_policy"
+				}
+			}
+			statuses = append(statuses, targetStatus{id, eligible, available, s.CutoverGeneration, policy})
 			if args.Task == "" || args.Task == id {
 				anyEligible = anyEligible || eligible
 				anyAvailable = anyAvailable || available
+				anyDelegated = anyDelegated || (eligible && policy == "timed_delegation")
 			}
 			if id == args.Task || (args.Task == "" && turn.dialogPilot != nil && id == turn.dialogPilot.TaskID) {
 				status = s
@@ -105,9 +115,7 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 		}
 		reason := ""
 		switch {
-		case svc.ApprovalCreator() == nil || svc.ApprovalUser() == "":
-			reason = "approval_channel_missing"
-		case !workspaceTaskRequest(*in.dialog):
+		case !turn.CanCreateProjectTask():
 			reason = "workspace_user_turn_required"
 		}
 		describe := func(key, reason string, approval bool) {
@@ -143,7 +151,10 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 		}
 		describe("router_read_node_session", workerReason, false)
 		for _, name := range []string{projectActionToolName, "project_record_acceptance", "project_request_repair", "project_control_node", "project_review", "project_schedule_check", "project_control_run", "project_complete_task", "project_archive_task"} {
-			describe(name, reason, true)
+			describe(name, reason, anyDelegated)
+			row := rows[name]
+			row.ApprovalPolicy = "owner_routine_auto; high_risk_requires_approval; timed_delegation_requires_approval"
+			rows[name] = row
 		}
 		result := []projectCapability{}
 		for _, row := range rows {
@@ -280,7 +291,7 @@ func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec 
 					return "", errors.New("APPROVAL_ACCOUNT_UNAVAILABLE")
 				}
 				params = append(params, user)
-				query = `SELECT a.id approval_id,a.task_id,a.runflow_id run_id,a.node_id,a.kind,a.action_kind,a.status,a.decision_id,a.created_at,a.decided_at,a.executed_at,a.execution_unknown_at,
+				query = `SELECT a.id approval_id,a.task_id,a.runflow_id run_id,a.node_id,a.kind,a.action_kind,a.status,a.decision_id,a.decided_by,a.created_at,a.decided_at,a.executed_at,a.execution_unknown_at,
  CASE WHEN a.action_kind LIKE 'project.%' AND json_valid(a.execution_result_json) THEN json_extract(a.execution_result_json,'$.action_id') END action_id,
  CASE WHEN a.action_kind LIKE 'project.%' AND json_valid(a.execution_result_json) THEN json_extract(a.execution_result_json,'$.run_id') END result_run_id FROM pending_asks a JOIN tasks t ON t.id=a.task_id AND t.root_id=a.root_id WHERE t.root_id=? AND (?='' OR t.id=?) AND a.user_id=?`
 				if a.View == "pending" {
@@ -378,9 +389,6 @@ func projectPreflight(ctx context.Context, turn *ProjectContextTurn, target *rou
 			task = pilot.TaskID
 		}
 		out["pilot_task"] = pilot.TaskID
-		if !pilot.ExpiresAt.IsZero() {
-			out["pilot_expires_at"] = pilot.ExpiresAt.UTC()
-		}
 	}
 	if task == "" {
 		out["state"] = "no_pilot"
@@ -389,6 +397,9 @@ func projectPreflight(ctx context.Context, turn *ProjectContextTurn, target *rou
 	p, err := svc.ProjectPilotPreflight(ctx, turn.RootID, task)
 	if err != nil {
 		return "", errors.New("PREFLIGHT_UNAVAILABLE")
+	}
+	if !p.PilotExpiresAt.IsZero() {
+		out["pilot_expires_at"] = p.PilotExpiresAt.UTC()
 	}
 	out["task_id"], out["binding_state"], out["owner"], out["phase"] = task, p.BindingState, p.Owner, p.Phase
 	out["frozen"], out["generation"], out["unresolved_claims"] = p.Frozen, p.Generation, p.UnresolvedClaims
