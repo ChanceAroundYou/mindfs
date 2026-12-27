@@ -22,7 +22,7 @@ func VerifySessionInteraction(ctx context.Context, sess agenttypes.Session) erro
 
 	var (
 		mu      sync.Mutex
-		text    strings.Builder
+		text    agenttypes.MessageText
 		gotDone bool
 		doneCh  = make(chan struct{}, 1)
 	)
@@ -32,7 +32,13 @@ func VerifySessionInteraction(ctx context.Context, sess agenttypes.Session) erro
 		case agenttypes.EventTypeMessageChunk:
 			if chunk, ok := ev.Data.(agenttypes.MessageChunk); ok {
 				mu.Lock()
-				text.WriteString(chunk.Content)
+				text.Append(chunk)
+				mu.Unlock()
+			}
+		case agenttypes.EventTypeMessageCorrection:
+			if c, ok := ev.Data.(agenttypes.MessageCorrection); ok {
+				mu.Lock()
+				text.Correct(c)
 				mu.Unlock()
 			}
 		case agenttypes.EventTypeMessageDone:

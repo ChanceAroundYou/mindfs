@@ -34,8 +34,12 @@ func sessionNameRunner(ctx context.Context, pool *agent.Pool, rootAbs string, in
 	}
 	defer pool.Close(sessionKey)
 
-	var response strings.Builder
+	var response agenttypes.MessageText
 	sess.OnUpdate(func(update agenttypes.Event) {
+		if c, ok := update.Data.(agenttypes.MessageCorrection); ok && update.Type == agenttypes.EventTypeMessageCorrection {
+			response.Correct(c)
+			return
+		}
 		if update.Type != agenttypes.EventTypeMessageChunk {
 			return
 		}
@@ -43,7 +47,7 @@ func sessionNameRunner(ctx context.Context, pool *agent.Pool, rootAbs string, in
 		if !ok {
 			return
 		}
-		response.WriteString(chunk.Content)
+		response.Append(chunk)
 	})
 
 	if err := sess.SendMessage(ctx, buildSessionNamePrompt(normalizeSessionNameCandidate(in.FirstMessage))); err != nil {

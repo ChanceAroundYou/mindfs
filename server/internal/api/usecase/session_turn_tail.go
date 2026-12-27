@@ -38,6 +38,7 @@ const (
 type turnStreamState struct {
 	mu      sync.Mutex
 	content string
+	text    agenttypes.MessageText
 	aux     []session.ExchangeAux
 	// toolCards 按 callId 记住开卡时的行号和最近一次完整工具调用。
 	// 完成态事件通常只带 CallID/Status：不回填就会被 display 门挡掉（块流永远
@@ -52,11 +53,16 @@ type toolCardState struct {
 }
 
 func (s *turnStreamState) appendChunk(chunk string) {
+	s.appendMessageChunk(agenttypes.MessageChunk{Content: chunk})
+}
+
+func (s *turnStreamState) appendMessageChunk(chunk agenttypes.MessageChunk) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// 正文按字节原样累积，不插分隔符：聊天流本身怎么到就怎么存。
 	// 段间空行是渲染层的职责（块流里相邻 text 块由前端原样拼接）。
-	s.content += chunk
+	s.text.Append(chunk)
+	s.content += chunk.Content
 }
 
 func (s *turnStreamState) assistantLine() int {

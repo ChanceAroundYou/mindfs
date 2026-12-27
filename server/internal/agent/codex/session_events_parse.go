@@ -203,19 +203,6 @@ func codexTokenUsage(usage codexsdk.Usage) *types.TokenUsage {
 	}
 }
 
-func messageDelta(prev, next string) string {
-	if next == "" {
-		return ""
-	}
-	if prev == "" {
-		return next
-	}
-	if strings.HasPrefix(next, prev) {
-		return next[len(prev):]
-	}
-	return next
-}
-
 func normalizeStatus(status string, started bool) string {
 	s := strings.ToLower(strings.TrimSpace(status))
 	switch s {

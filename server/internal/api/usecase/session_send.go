@@ -335,7 +335,11 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 					if strings.TrimSpace(chunk.MessageID) != "" {
 						turnAgentMessageID = strings.TrimSpace(chunk.MessageID)
 					}
-					turnState.appendChunk(chunk.Content)
+					turnState.appendMessageChunk(chunk)
+				}
+			} else if update.Type == agenttypes.EventTypeMessageCorrection {
+				if !applyTurnCorrection(turnState, thought, provisional, &clientUpdate) {
+					return
 				}
 			} else if update.Type == agenttypes.EventTypeMessageDone {
 				if done, ok := update.Data.(agenttypes.MessageDone); ok {

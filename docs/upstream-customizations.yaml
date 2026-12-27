@@ -27730,3 +27730,45 @@ groups:
       - 'server/internal/api/http_local_agent_node_admin.go:func (h *HTTPHandler) handleLocalNodeRegister'
       - 'server/internal/api/http_local_agent_node_admin.go:func (h *HTTPHandler) handleLocalNodeIssueToken'
       - 'scripts/relay-enroll.sh:mindfs node issue-token'
+
+  - id: G-WUE
+    title: "按原生消息校正主子回合正文并保护 SDK 事件顺序"
+    kind: fix
+    symptom: "流式片段缺失后再收完整快照，回答会出现两份或缺字。"
+    why: "订阅在启动前建立，拥塞显式失败且禁止重发。正文校正按 item 还原工具锚点、临时块、历史与回放，保留合法重复增量。"
+    files:
+      - 'go.mod'
+      - 'server/internal/agent/codex/session.go'
+      - 'server/internal/agent/codex/session_events.go'
+      - 'server/internal/agent/codex/session_events_parse.go'
+      - 'server/internal/agent/probe_verify.go'
+      - 'server/internal/agent/types/event.go'
+      - 'server/internal/agent/types/message_text.go'
+      - 'server/internal/api/appcontext_workflow.go'
+      - 'server/internal/api/project_context_runtime.go'
+      - 'server/internal/api/router_runtime.go'
+      - 'server/internal/api/stream_hub_correction.go'
+      - 'server/internal/api/stream_hub_replay.go'
+      - 'server/internal/api/usecase/session_agent_open.go'
+      - 'server/internal/api/usecase/session_authoring.go'
+      - 'server/internal/api/usecase/session_correction.go'
+      - 'server/internal/api/usecase/session_name.go'
+      - 'server/internal/api/usecase/session_send.go'
+      - 'server/internal/api/usecase/session_stream_provisional.go'
+      - 'server/internal/api/usecase/session_subagent_stream.go'
+      - 'server/internal/api/usecase/session_turn_tail.go'
+      - 'server/internal/api/ws_session_message_queue.go'
+      - 'server/internal/session/blocks_provisional.go'
+      - 'third_party/codex-go-sdk/'
+    tests:
+      - 'server/internal/agent/acp/stream_repeat_test.go'
+      - 'server/internal/agent/codex/session_message_consistency_test.go'
+      - 'server/internal/agent/types/message_text_test.go'
+      - 'server/internal/api/stream_correction_test.go'
+      - 'server/internal/api/usecase/session_correction_test.go'
+      - 'server/internal/api/usecase/session_subscription_failure_test.go'
+      - 'third_party/codex-go-sdk/codex/app_server_subscription_test.go'
+    anchors:
+      - 'server/internal/agent/types/message_text.go:func (m *MessageText) Correct('
+      - 'server/internal/api/usecase/session_correction.go:func applyTurnCorrection('
+      - 'third_party/codex-go-sdk/codex/app_server_exec.go:app server event subscription overflow'

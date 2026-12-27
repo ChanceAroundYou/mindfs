@@ -250,12 +250,16 @@ func (s *session) SubscribeThreadEvents(ctx context.Context) error {
 }
 
 func (s *session) emitMessageDelta(msg *codexsdk.AgentMessageItem, textByID map[string]string) {
-	delta := messageDelta(textByID[msg.ID], msg.Text)
-	textByID[msg.ID] = msg.Text
-	if delta == "" {
+	previous := textByID[msg.ID]
+	if previous == msg.Text {
 		return
 	}
-	s.emit(types.Event{Type: types.EventTypeMessageChunk, SessionID: s.SessionID(), Data: types.MessageChunk{Content: delta}})
+	textByID[msg.ID] = msg.Text
+	if !strings.HasPrefix(msg.Text, previous) {
+		s.emit(types.Event{Type: types.EventTypeMessageCorrection, SessionID: s.SessionID(), Data: types.MessageCorrection{ItemID: msg.ID, Previous: previous, Content: msg.Text}})
+		return
+	}
+	s.emit(types.Event{Type: types.EventTypeMessageChunk, SessionID: s.SessionID(), Data: types.MessageChunk{Content: msg.Text[len(previous):], ItemID: msg.ID}})
 }
 
 func (s *session) emit(event types.Event) {

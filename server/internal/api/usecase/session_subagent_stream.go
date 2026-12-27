@@ -170,6 +170,7 @@ func (s *Service) startSubagentSubscription(in subagentSessionInput, child *sess
 
 func attachBackgroundSessionUpdates(ctx context.Context, in subagentSessionInput, child *session.Session, runtime agenttypes.Session) func() {
 	var responseText string
+	var responseParts agenttypes.MessageText
 	// 子会话是三条服务端发起的轮次路径之一（方案 C2）：它没有 user 行
 	// （子会话的转录就是子代理自己的），所以 TurnSeq 留 0，只 mint mindfs_id。
 	// 一个订阅 = 一条助手行 = 一轮；mindfs_id 在分配真实 seq 时 mint。
@@ -178,6 +179,8 @@ func attachBackgroundSessionUpdates(ctx context.Context, in subagentSessionInput
 	var doneMu sync.Mutex
 	doneSent := false
 	currentThoughtID := ""
+	thoughtOffset := 0
+	thoughtStarted := false
 	flushThought := func() {
 		thought := thoughtBuffer.String()
 		if strings.TrimSpace(thought) == "" {
@@ -188,8 +191,11 @@ func attachBackgroundSessionUpdates(ctx context.Context, in subagentSessionInput
 		thoughtID := currentThoughtID
 		thoughtBuffer.Reset()
 		currentThoughtID = ""
+		thoughtStarted = false
 		auxBuffer = append(auxBuffer, session.ExchangeAux{
-			Line:      currentAssistantLine(responseText),
+			Line:      currentAssistantLine(responseText[:thoughtOffset]),
+			Offset:    thoughtOffset,
+			OffsetSet: true,
 			Thought:   thought,
 			ThoughtID: thoughtID,
 		})
@@ -258,9 +264,23 @@ func attachBackgroundSessionUpdates(ctx context.Context, in subagentSessionInput
 	runtime.OnUpdate(func(update agenttypes.Event) {
 		switch update.Type {
 		case agenttypes.EventTypeThoughtChunk:
-			if chunk, ok := update.Data.(agenttypes.ThoughtChunk); ok && chunk.Content != "" {
+			if chunk, ok := update.Data.(agenttypes.ThoughtChunk); ok {
+				if chunk.Start {
+					if !thoughtStarted {
+						thoughtOffset = len(responseText)
+						thoughtStarted = true
+					}
+					return
+				}
+				if chunk.Content == "" {
+					break
+				}
 				if currentThoughtID == "" {
 					currentThoughtID = "thought-" + randomHex(8)
+					if !thoughtStarted {
+						thoughtOffset = len(responseText)
+						thoughtStarted = true
+					}
 				}
 				chunk.ID = currentThoughtID
 				update.Data = chunk
@@ -275,7 +295,8 @@ func attachBackgroundSessionUpdates(ctx context.Context, in subagentSessionInput
 				if shouldPersistToolCallAux(toolCall) && toolCallHasDisplayContent(toolCall) {
 					toolCallCopy := toolCall
 					auxBuffer = append(auxBuffer, session.ExchangeAux{
-						Line:     currentAssistantLine(responseText),
+						Line:   currentAssistantLine(responseText),
+						Offset: len(responseText), OffsetSet: true,
 						ToolCall: &toolCallCopy,
 					})
 					_ = in.Manager.UpsertPendingExchangeAux(context.Background(), child.Key, session.ExchangeAux{ToolCall: &toolCallCopy})
@@ -286,7 +307,8 @@ func attachBackgroundSessionUpdates(ctx context.Context, in subagentSessionInput
 			if plan, ok := update.Data.(agenttypes.PlanUpdate); ok && strings.TrimSpace(plan.Content) != "" {
 				planCopy := plan
 				auxBuffer = append(auxBuffer, session.ExchangeAux{
-					Line: currentAssistantLine(responseText),
+					Line:   currentAssistantLine(responseText),
+					Offset: len(responseText), OffsetSet: true,
 					Plan: &planCopy,
 				})
 			}
@@ -295,7 +317,8 @@ func attachBackgroundSessionUpdates(ctx context.Context, in subagentSessionInput
 			if todo, ok := update.Data.(agenttypes.TodoUpdate); ok && len(todo.Items) > 0 {
 				todoCopy := todo
 				auxBuffer = append(auxBuffer, session.ExchangeAux{
-					Line: currentAssistantLine(responseText),
+					Line:   currentAssistantLine(responseText),
+					Offset: len(responseText), OffsetSet: true,
 					Todo: &todoCopy,
 				})
 			}
@@ -304,7 +327,8 @@ func attachBackgroundSessionUpdates(ctx context.Context, in subagentSessionInput
 			if compact, ok := update.Data.(agenttypes.CompactNotice); ok {
 				compactCopy := compact
 				auxBuffer = append(auxBuffer, session.ExchangeAux{
-					Line:    currentAssistantLine(responseText),
+					Line:   currentAssistantLine(responseText),
+					Offset: len(responseText), OffsetSet: true,
 					Compact: &compactCopy,
 				})
 			}
@@ -313,7 +337,29 @@ func attachBackgroundSessionUpdates(ctx context.Context, in subagentSessionInput
 			if chunk, ok := update.Data.(agenttypes.MessageChunk); ok {
 				// 与主会话一致：正文按字节原样累积，分隔空行由渲染层处理。
 				responseText += chunk.Content
+				responseParts.Append(chunk)
 			}
+		} else if update.Type == agenttypes.EventTypeMessageCorrection {
+			correction, ok := update.Data.(agenttypes.MessageCorrection)
+			if !ok {
+				return
+			}
+			remap, ok := responseParts.Correct(correction)
+			if !ok {
+				return
+			}
+			responseText = responseParts.String()
+			for i := range auxBuffer {
+				if auxBuffer[i].OffsetSet {
+					auxBuffer[i].Offset = remap(auxBuffer[i].Offset)
+					auxBuffer[i].Line = currentAssistantLine(responseText[:auxBuffer[i].Offset])
+				}
+			}
+			if thoughtStarted {
+				thoughtOffset = remap(thoughtOffset)
+			}
+			correction.TurnContent = responseText
+			clientUpdate.Data = correction
 		}
 		if update.Type != agenttypes.EventTypeMessageDone {
 			if in.OnUpdate != nil {

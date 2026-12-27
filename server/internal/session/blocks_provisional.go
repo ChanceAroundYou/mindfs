@@ -27,6 +27,12 @@ func (m *Manager) AppendProvisionalText(ctx context.Context, key string, seq int
 	}})
 }
 
+// ReviseProvisionalText writes even an empty replacement, so recovery does not
+// resurrect the text at the previous revision.
+func (m *Manager) ReviseProvisionalText(ctx context.Context, key string, seq int, turnID string, pos, revision int, text string) error {
+	return m.AppendBlocks(ctx, key, []Block{{Seq: seq, Pos: pos, Revision: revision, Type: BlockTypeText, Text: text, Step: blockStepSentinel, MindFSID: turnID}})
+}
+
 func (m *Manager) AppendProvisionalToolCall(ctx context.Context, key string, seq int, turnID string, pos int, call agenttypes.ToolCall) error {
 	revision := 0
 	if call.IsAnsweredAsk() {
