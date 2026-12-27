@@ -32,6 +32,13 @@ export function QueuedMessageList({
 }: QueuedMessageListProps): React.ReactElement | null {
   const { t } = useI18n();
   if (!messages.length) return null;
+  const routing = messages.find((message) => message.project_routing)?.project_routing;
+  const hint = routing && {
+    handoff_required: t("task.queue.handoff"),
+    frozen: t("task.queue.frozen"),
+    expired: t("task.queue.expired"),
+    unconfirmed: t("task.queue.unconfirmed"),
+  }[routing];
   return (
     <div data-testid="task-message-queue" style={queueStyle}>
       <div style={queueHeaderStyle}>
@@ -46,6 +53,7 @@ export function QueuedMessageList({
           {runningNow ? t("task.queue.runningNow") : t("task.queue.runNow")}
         </button>
       </div>
+      {hint && <div role="status" style={queueBodyStyle}>{hint}</div>}
       {messages.map((message) => (
         <div key={message.id} data-testid="queued-message" style={queueItemStyle}>
           <div style={queueBodyStyle}>{message.body}</div>

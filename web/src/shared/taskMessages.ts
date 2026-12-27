@@ -22,6 +22,7 @@ export type TaskMessage = {
   /** queued / running / delivered / failed …；后端真值，前端不发明状态机。 */
   state: string;
   target_kind?: TaskMessageTargetKind;
+  project_routing?: "handoff_required" | "expired" | "frozen" | "unconfirmed";
   agent?: string;
   model?: string;
   workflow_choice?: string;

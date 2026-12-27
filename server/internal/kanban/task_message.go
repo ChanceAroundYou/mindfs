@@ -31,6 +31,7 @@ const (
 // id/task_id/root_id/body/state/target_kind/created_at 必有，其余按现有
 // 模型可选。
 type TaskMessage struct {
+	ProjectRouting    string                    `json:"project_routing,omitempty"`
 	ID                string                    `json:"id"`
 	TaskID            string                    `json:"task_id"`
 	RootID            string                    `json:"root_id"`

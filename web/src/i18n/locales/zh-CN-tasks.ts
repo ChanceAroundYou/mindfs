@@ -435,6 +435,10 @@ export const zhCNTasks = {
   "task.message.send": "发送",
   "task.message.sending": "发送中…",
   // 排队留言：显示 / 取消 / 立即执行。
+  "task.queue.handoff": "留言已保存，等待项目接管。请在任务详情核对调度归属和授权，无需重发。",
+  "task.queue.frozen": "任务调度已冻结。请先核对在途操作和移交状态。",
+  "task.queue.expired": "本任务的接管登记已过期。请在任务详情为原任务续期，无需重发留言。",
+  "task.queue.unconfirmed": "暂时无法确认项目接管状态。请核对项目绑定与授权，保留原留言。",
   "task.queue.title": "排队留言 ({count})",
   "task.queue.runNow": "立即执行",
   "task.queue.runningNow": "派发中…",

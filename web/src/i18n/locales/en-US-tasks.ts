@@ -427,6 +427,10 @@ export const enUSTasks = {
   "task.message.send": "Send",
   "task.message.sending": "Sending…",
   // Queued messages: display / cancel / run now.
+  "task.queue.handoff": "Message saved. Check project ownership and authorization in task details. No need to resend.",
+  "task.queue.frozen": "Dispatch is frozen. Check outstanding operations and handoff status.",
+  "task.queue.expired": "Handoff expired. Renew the original task in task details. No need to resend.",
+  "task.queue.unconfirmed": "Project routing is unconfirmed. Check project binding and authorization before retrying.",
   "task.queue.title": "Queued messages ({count})",
   "task.queue.runNow": "Run now",
   "task.queue.runningNow": "Dispatching…",
