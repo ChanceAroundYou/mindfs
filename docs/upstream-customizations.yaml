@@ -27083,7 +27083,7 @@ groups:
     title: "Live Compact 第四期 C：策略滞回与分块重建估算"
     kind: fix
     symptom: "普通热缓存的最终提交组合必须达到净节省下限，归档或渲染失败降额时整批延后而不提交小额；触发与回落目标采用滞回；客户端或配置窗口优先于适配器默认；含非文本块时只在匹配已转发的历史前缀且有有效缓存读数时估算重建量。缺少证据时标明估算缺失。预演沿用相同压力判断，扣除模拟复用量。"
-    why: "按字节位置线性估算会被 base64 图像或非文本载荷放大，导致误判缓存破坏代价；只按候选初始净节省检查又会在归档失败后提交低于门槛的小额批次。必须按消息块分布与粘性替换估算、不可靠时报告缺失，并把净节省复核放到最终可提交组合上，按可靠分块估算时，缓存重建量不能超过折叠后剩余的整个后缀，归档后按实际净节省重新判定收益。保留冷缓存、超大块与窗口紧急保护。五期必须区分当次实测、同代历史、配置与 harness 默认值，避免用适配器 272k 覆盖 Codex 258400 兜底。从实际 SDK 事件向当前会话传递窗口。重连或切换上下文后拒绝旧请求及旧回调，避免复用过期估算。六期挂接监听器时保留原会话并补发有效窗口或重置，防止首次实测丢失及并发读写。每个候选组合分别记录拒绝原因。影子评估比较普通线、非文本前缀和压力下限，只在单个请求中复用分布，按变体记录超限，禁止改写请求或提交状态。普通折叠后，只有缓存读取下降和未缓存输入增加均超过净省量两倍，且下一请求确认复用，才记为一次高代价信号。连续两次后暂缓普通折叠 10 个有效响应。压力区小批合并至净省至少 4096 tokens，95% 窗口救援须有实测依据。复用时避免重复探测和扫描存活归档，按字估算与逐字节结果保持一致。"
+    why: "按字节位置线性估算会被 base64 图像或非文本载荷放大，导致误判缓存破坏代价；只按候选初始净节省检查又会在归档失败后提交低于门槛的小额批次。必须按消息块分布与粘性替换估算、不可靠时报告缺失，并把净节省复核放到最终可提交组合上，按可靠分块估算时，缓存重建量不能超过折叠后剩余的整个后缀，归档后按实际净节省重新判定收益。保留冷缓存、超大块与窗口紧急保护。五期必须区分当次实测、同代历史、配置与 harness 默认值，避免用适配器 272k 覆盖 Codex 258400 兜底。从实际 SDK 事件向当前会话传递窗口。重连或切换上下文后拒绝旧请求及旧回调，避免复用过期估算。六期挂接监听器时保留原会话并补发有效窗口或重置，防止首次实测丢失及并发读写。每个候选组合分别记录拒绝原因。影子评估比较普通线、非文本前缀和压力下限，只在单个请求中复用分布，按变体记录超限，禁止改写请求或提交状态。普通折叠后，只有缓存读取下降和未缓存输入增加均超过净省量两倍，且下一请求确认复用，才记为一次高代价信号。连续两次后暂缓普通折叠 10 个有效响应。压力区小批合并至净省至少 4096 tokens，95% 窗口救援须有实测依据。复用时避免重复探测和扫描存活归档，批量字节估算与逐字节结果保持一致。辅助请求按改写前的大小识别，避免短请求污染增长基准，深度折叠后的主请求仍更新校准。预演只使用真实转发的连续前缀。明确的零命中与缺失读数分开处理，按内容和位置核对下一轮复用。"
     files:
       - server/internal/agent/fold/estimate.go
       - server/internal/agent/fold/prefix_evidence.go
@@ -27135,6 +27135,7 @@ groups:
       - server/internal/agent/proxy/live_compact_phase2_test.go
       - docs/upstream-customizations.yaml
     tests:
+      - server/internal/agent/proxy/live_compact_calibration_test.go
       - server/internal/agent/fold/estimate_test.go
       - server/internal/agent/fold/prefix_evidence_test.go
       - server/internal/agent/proxy/live_compact_feedback_test.go
@@ -27156,6 +27157,11 @@ groups:
       - server/internal/agent/fold/responses/blocks_test.go
       - server/internal/agent/fold/chat/blocks_test.go
     anchors:
+      - 'server/internal/agent/proxy/live_compact_calibration_test.go:func TestAuxiliaryRequestDoesNotTriggerFalseWindowPressure('
+      - 'server/internal/agent/proxy/live_compact_calibration_test.go:func TestDeepFoldStillCalibratesMainRequest('
+      - 'server/internal/agent/proxy/live_compact_feedback_test.go:func TestFeedbackCompleteMissAndReuseIdentity('
+      - 'server/internal/agent/proxy/live_compact_feedback_test.go:func TestShadowUsesOnlyObservedUnmodifiedPrefix('
+      - 'server/internal/agent/fold/prefix_evidence_test.go:func TestMeasuredPrefixCannotSkipChangedIntermediateRequest('
       - 'server/internal/agent/proxy/live_compact_feedback_test.go:func TestMixedRewritesKeepPauseWithoutChargingLoss('
       - 'server/internal/agent/proxy/live_compact_feedback_test.go:func TestOrdinaryFeedbackIgnoresPromptGrowth('
       - 'server/internal/agent/fold/estimate_test.go:func TestEstimateByteTokensMatchesStringAtEveryAlignment('

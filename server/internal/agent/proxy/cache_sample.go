@@ -110,6 +110,13 @@ func (s *Server) bindBoundRequest(token string, body []byte) *cacheSampleRequest
 }
 
 func (s *Server) bindCacheSampleRequestForOwner(token string, owner *sessionState, est int, expectedRebuild bool, requestTTL string) *cacheSampleRequest {
+	return s.bindClassifiedSample(token, owner, est, expectedRebuild, requestTTL, nil)
+}
+
+// Bind the reported usage to the verified forwarded size, but classify a
+// foldable request once, before rewriting. Unplanned requests use their own
+// wire size because they had no earlier classification.
+func (s *Server) bindClassifiedSample(token string, owner *sessionState, est int, expectedRebuild bool, requestTTL string, preFoldAuxiliary *bool) *cacheSampleRequest {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.currentSessionLocked(token, owner) {
@@ -129,6 +136,10 @@ func (s *Server) bindCacheSampleRequestForOwner(token string, owner *sessionStat
 		owner.live.lastCacheTTLSource = ""
 		owner.live.expectCacheRebuild = false
 	}
+	auxiliary := owner.auxiliarySampleFor(est)
+	if preFoldAuxiliary != nil {
+		auxiliary = *preFoldAuxiliary
+	}
 	expected := owner.live.expectCacheRebuild
 	req := &cacheSampleRequest{
 		token:           token,
@@ -136,7 +147,7 @@ func (s *Server) bindCacheSampleRequestForOwner(token string, owner *sessionStat
 		generation:      owner.generation,
 		epoch:           owner.live.compactionEpoch,
 		forwardEst:      est,
-		auxiliary:       owner.auxiliarySampleFor(est),
+		auxiliary:       auxiliary,
 		expectedRebuild: expectedRebuild || expected,
 		requestTTL:      requestTTL,
 	}

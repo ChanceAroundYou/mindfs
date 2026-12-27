@@ -38,28 +38,6 @@ func (s *Server) currentSessionLocked(token string, owner *sessionState) bool {
 	return s.sessions[token] == owner
 }
 
-func (s *Server) previousEstimateFor(token string, owner *sessionState) int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !s.currentSessionLocked(token, owner) {
-		return 0
-	}
-	return owner.lastEstimate
-}
-
-// previousEstimate returns the previous request's pre-fold size. It must be
-// read before noteRequestEstimate records this request, so the engine sees the
-// same growth the observation line reports.
-func (s *Server) previousEstimate(token string) int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	st, ok := s.sessions[token]
-	if !ok {
-		return 0
-	}
-	return st.lastEstimate
-}
-
 // foldSession builds the kernel's view of this session's fold state. The
 // commitment set and batch accumulation state are shared by pointer; the cold
 // signals are copied in and the one the engine may change is written back by

@@ -1,6 +1,9 @@
 package proxy
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // The rail calibrates against the pair (lastActual, lastForwardEst). A request
 // that never reports usage may not leave its estimate behind: otherwise the
@@ -80,5 +83,56 @@ func TestFirstSampleCalibratesWithoutPreviousPair(t *testing.T) {
 	actual, forward := server.sessionCalibration("tok")
 	if actual != 12000 || forward != 10000 {
 		t.Fatalf("first pair = (%d, %d), want (12000, 10000)", actual, forward)
+	}
+}
+
+// A small title/validation request shares the session token, but must not
+// turn the next unchanged full prompt into a synthetic 145k growth spike.
+func TestAuxiliaryRequestDoesNotTriggerFalseWindowPressure(t *testing.T) {
+	s, _ := newFoldServer(t, foldTestConfig(t.TempDir()))
+	main := wireBody(t, []any{userText(strings.Repeat("x", 580000))})
+	_, _, _, _, first := s.foldRequestLedgerForMetadata("tok", adapterAnthropic, main)
+	if err := s.commitCacheSample(first.sample, usageTotals{Seen: true, InputTokens: 5000, CacheReadInputTokens: 140000}.withPresence(true, true, true)); err != nil {
+		t.Fatal(err)
+	}
+	owner := s.sessions["tok"]
+	before := owner.live.batch.RequestsSinceCommit
+	title := wireBody(t, []any{userText("title")})
+	_, _, _, _, side := s.foldRequestLedgerForMetadata("tok", adapterAnthropic, title)
+	if side.sample == nil || !side.sample.auxiliary {
+		t.Fatal("side request was not recognized")
+	}
+	if err := s.commitCacheSample(side.sample, usageTotals{Seen: true, InputTokens: 20}); err != nil {
+		t.Fatal(err)
+	}
+	_, _, _, gate, _ := s.foldRequestLedgerForMetadata("tok", adapterAnthropic, main)
+	if gate.growth != 0 || gate.projected != 145000 || gate.requestsSinceCommit != before+1 {
+		t.Fatalf("growth=%d projected=%d interval=%d want 0,145000,%d", gate.growth, gate.projected, gate.requestsSinceCommit, before+1)
+	}
+}
+
+// A genuine main request can become smaller than a side prompt once it has
+// been folded. Keep using the pre-fold classification for its response.
+func TestDeepFoldStillCalibratesMainRequest(t *testing.T) {
+	cfg := foldTestConfig(t.TempDir())
+	cfg.LargeBlockTokens = 1
+	off := false
+	cfg.FirstForward = &off
+	s, _ := newFoldServer(t, cfg)
+	body := phase1SizedBody(t, 55000)
+	st := s.sessions["tok"]
+	st.lastEstimate, st.lastForwardEst, st.lastActual = 14000, 14000, 120000
+	_, result, _, _, ctx := s.foldRequestLedgerForMetadata("tok", adapterAnthropic, body)
+	if result.newBlocks != 1 || ctx.sample == nil || ctx.sample.forwardEst*4 >= st.lastForwardEst {
+		t.Fatalf("setup new=%d sample=%+v", result.newBlocks, ctx.sample)
+	}
+	if ctx.sample.auxiliary {
+		t.Fatal("deep historical fold misclassified as a side request")
+	}
+	if err := s.commitCacheSample(ctx.sample, usageTotals{Seen: true, InputTokens: 1200, CacheReadInputTokens: 1000}.withPresence(true, true, true)); err != nil {
+		t.Fatal(err)
+	}
+	if st.lastActual != 2200 || st.lastForwardEst != ctx.sample.forwardEst {
+		t.Fatalf("stale calibration after deep fold: %d/%d", st.lastActual, st.lastForwardEst)
 	}
 }

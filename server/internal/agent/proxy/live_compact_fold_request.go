@@ -66,13 +66,14 @@ func (s *Server) foldBoundRequest(token, adapter string, body []byte, owner *ses
 	harness := harnessForAdapter(adapter)
 	metadataCtx := metadataContextFor(s, token)
 	var economics foldEconomics
+	var auxiliary bool
 	wireEstimate := estimateByteTokens(body)
 	// Capture the exact forwarded size and session while foldMu still orders
 	// requests. A late response must never bind to a replacement session.
 	defer func() {
 		verdict.forwardTokens = wireEstimate
 		verdict.wireSavedBytes = len(body) - len(forward)
-		ctx.sample = s.bindCacheSampleRequestForOwner(token, owner, verdict.forwardTokens, resultOut.newBlocks > 0, requestCacheTTL(forward, adapter))
+		ctx.sample = s.bindClassifiedSample(token, owner, verdict.forwardTokens, resultOut.newBlocks > 0, requestCacheTTL(forward, adapter), &auxiliary)
 		if ctx.sample != nil && !ctx.sample.auxiliary {
 			ctx.sample.economics = economics
 		}
@@ -84,8 +85,7 @@ func (s *Server) foldBoundRequest(token, adapter string, body []byte, owner *ses
 	// and a post-fold estimate would shrink right after every event and mask
 	// the next one.
 	est := wireEstimate
-	previous := s.previousEstimateFor(token, owner)
-	growth := s.noteRequestEstimateFor(token, owner, est)
+	previous, growth, auxiliary := s.recordMainEstimate(token, owner, est)
 	actual, forwardEst := s.sessionCalibrationFor(token, owner)
 	sessionWindow, _ := s.sessionWindowFor(token, owner)
 	measured := liveCompactGate{est: est, growth: growth}
@@ -102,7 +102,7 @@ func (s *Server) foldBoundRequest(token, adapter string, body []byte, owner *ses
 		measured.decision = gateDisabled
 		return body, foldResult{}, nil, measured, metadataCtx
 	}
-	if !s.sessionFoldAllowedFor(token, owner) {
+	if auxiliary || !s.sessionFoldAllowedFor(token, owner) {
 		measured.decision = gateObserveOnly
 		return body, foldResult{}, nil, measured, metadataCtx
 	}

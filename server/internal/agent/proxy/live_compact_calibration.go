@@ -1,27 +1,22 @@
 package proxy
 
-// noteRequestEstimate records this request's pre-fold size and returns how much
-// it grew since the previous one. The first request of a session returns zero:
-// its whole size would otherwise look like growth.
-func (s *Server) noteRequestEstimate(token string, est int) int {
-	s.mu.Lock()
-	st := s.sessions[token]
-	s.mu.Unlock()
-	return s.noteRequestEstimateFor(token, st, est)
-}
-
-func (s *Server) noteRequestEstimateFor(token string, owner *sessionState, est int) int {
+// recordMainEstimate keeps both ends of the growth delta on the same
+// conversation. Title/validation prompts reuse its token but do not advance
+// its batch interval or replace the pre-fold size of the previous turn.
+func (s *Server) recordMainEstimate(token string, owner *sessionState, est int) (previous, growth int, auxiliary bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.currentSessionLocked(token, owner) {
-		return 0
+		return 0, 0, false
 	}
-	growth := 0
-	if owner.lastEstimate > 0 && est > owner.lastEstimate {
-		growth = est - owner.lastEstimate
+	if owner.auxiliarySampleFor(est) {
+		return 0, 0, true
 	}
-	owner.lastEstimate = est
-	return growth
+	previous, owner.lastEstimate = owner.lastEstimate, est
+	if previous > 0 {
+		growth = max(0, est-previous)
+	}
+	return previous, growth, false
 }
 
 // sessionCalibration returns the previous request's upstream/estimator pair.
