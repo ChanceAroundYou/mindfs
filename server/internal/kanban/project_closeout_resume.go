@@ -58,6 +58,9 @@ func (snap projectActionSnapshot) closeoutApproval(i ProjectActionIntent) TaskAp
 		detail = string(b)
 	case "review":
 		title = "独立只读复核"
+		if p.Args.RetryOf != "" {
+			title += "（重试 " + p.Args.RetryOf + "）"
+		}
 		if v := p.Args.Reviewer; v != nil {
 			detail = v.Agent + " " + v.Model + " " + v.Effort + " " + projectReviewLabel(p.Stamp)
 		}
@@ -140,7 +143,7 @@ func (r *projectActionResume) resumeCloseout(ctx context.Context) (ProjectAction
 		return zero, err
 	}
 	a := p.Args
-	if a.DirectReply && r.ask.DecidedBy != PendingAskActorUser {
+	if (a.DirectReply || a.RetryOf != "") && r.ask.DecidedBy != PendingAskActorUser {
 		return zero, ErrProjectActionNotAuthorized
 	}
 	result := ProjectActionSubmitResult{ActionID: p.actionID(), RunID: a.RunID, Recorded: true, Processed: true, State: ProjectActionSubmitProcessed}
@@ -183,7 +186,11 @@ func (r *projectActionResume) resumeCloseout(ctx context.Context) (ProjectAction
 	if err != nil {
 		return zero, err
 	}
-	if stamp != p.Stamp {
+	if p.Kind == "review" {
+		if err := validateReviewResume(ctx, r.svc, p, stamp); err != nil {
+			return zero, err
+		}
+	} else if stamp != p.Stamp {
 		return zero, fmt.Errorf("%w: changed run evidence or attempt", ErrProjectActionSubmitConflict)
 	}
 	own := NewProjectOwnership(r.store, p.Ref.NodeID, nil)
@@ -241,6 +248,9 @@ func (r *projectActionResume) resumeCloseout(ctx context.Context) (ProjectAction
 	case "request_repair":
 		_, err = r.svc.requestProjectRepair(ctx, task.RootID, task.ID, run.ID, a.NodeRunID, a.Instruction)
 	case "complete_task":
+		if err = r.prepareProjectCompletion(ctx, p, task, run); err != nil {
+			break
+		}
 		if run == nil {
 			err = r.svc.completeReviewedDirectTask(ctx, r.store, p)
 		} else {

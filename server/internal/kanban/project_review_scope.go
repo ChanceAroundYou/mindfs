@@ -1,0 +1,157 @@
+package kanban
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+type projectReviewSnapshot struct {
+	Revision int
+	Graph    string
+	Baseline ProjectDeliveryBaseline
+}
+
+func projectReviewBaseline(ctx context.Context, path string, task Task, run *Runflow, a projectCloseoutArgs) (ProjectDeliveryBaseline, error) {
+	var zero ProjectDeliveryBaseline
+	if run == nil && len(a.DirectFiles) > 0 {
+		// Direct files already bind their full content. Tracked files can also
+		// use a branch scope. Preserve strict handling for ignored deliverables.
+		if base, err := CaptureScopedProjectDeliveryBaseline(ctx, path, a.DirectFiles); err == nil && base.Git && filepath.Clean(path) == filepath.Clean(base.Root) {
+			return base, nil
+		}
+	}
+	if len(a.DeliveryFiles) == 0 {
+		return CaptureProjectDeliveryBaseline(ctx, path)
+	}
+	if run == nil || len(a.DeliveryFiles)+len(a.DependencyFiles) > projectReviewFileLimit {
+		return zero, ErrProjectActionSubmitInvalid
+	}
+	if c := run.Graph.Completion; c != nil {
+		for _, req := range c.Requirements {
+			if req.Kind == CompletionKindFileExists && !slices.Contains(a.DeliveryFiles, req.Path) {
+				return zero, fmt.Errorf("project review: missing required delivery %q", req.Path)
+			}
+		}
+	}
+	target, err := resolveRouterReadRoot(&RouterReadBoundary{}, RouterReadAuthorization{RootID: task.RootID, TaskID: task.ID, RootPath: path})
+	if err != nil {
+		return zero, err
+	}
+	files := slices.Concat(a.DeliveryFiles, a.DependencyFiles)
+	for _, f := range files {
+		resolved, err := target.resolvePath(f, routerReadResolveOptions{requireRegular: true})
+		if err != nil || len(f) > 1024 || truncateRouterText(strings.TrimSpace(f), acceptanceRefLimit) != f || resolved.Rel != f {
+			return zero, fmt.Errorf("project review: inaccessible or invalid file %q", f)
+		}
+	}
+	base, err := CaptureScopedProjectDeliveryBaseline(ctx, path, files)
+	if err != nil {
+		return zero, err
+	}
+	if !base.Git || filepath.Clean(path) != filepath.Clean(base.Root) {
+		return zero, errors.New("project review: scoped delivery requires the task Git root")
+	}
+	delivery := slices.Clone(a.DeliveryFiles)
+	slices.Sort(delivery)
+	raw, _ := json.Marshal(delivery)
+	base.DeliveryFiles = string(raw)
+	return base, nil
+}
+
+// A retry or a new requirement may change the meaning of an unchanged tree.
+func projectReviewInputs(ctx context.Context, store *TaskStore, task Task, run *Runflow) (string, error) {
+	nodes, err := store.ListRunflowNodes(ctx, run.ID)
+	if err != nil {
+		return "", err
+	}
+	inputs := []any{task.ID, task.Name, task.WorktreePath, task.WorktreeRootID, latestUserMessageBody(ctx, store, task.ID)}
+	for _, node := range nodes {
+		inputs = append(inputs, []any{node.ID, node.ExecutionGen, node.Status, node.Output})
+	}
+	return projectIntakeDigest(inputs), nil
+}
+
+func verifyProjectReviewInputs(ctx context.Context, store *TaskStore, task Task, run *Runflow, base ProjectDeliveryBaseline) error {
+	if base.Inputs == "" {
+		return nil
+	}
+	if run == nil {
+		return ErrProjectActionSubmitConflict
+	}
+	now, err := projectReviewInputs(ctx, store, task, run)
+	if err != nil {
+		return err
+	}
+	if now != base.Inputs {
+		return errors.New("project review: task requirements or node evidence changed; inspect the current attempt")
+	}
+	return nil
+}
+
+// Compare every approved field. Only the HEAD of a verified scoped delivery
+// may advance, and only on the same branch and with unchanged file contents.
+func sameReviewSnapshot(ctx context.Context, old, now projectReviewSnapshot) bool {
+	if old == now {
+		return true
+	}
+	if old.Baseline.Scope == "" {
+		return false
+	}
+	now.Baseline.Commit = old.Baseline.Commit
+	return old == now && VerifyProjectDeliveryBaseline(ctx, now.Baseline.Root, old.Baseline) == nil
+}
+
+func projectPriorReview(ctx context.Context, svc *Service, root string, a projectCloseoutArgs, stamp string) (string, error) {
+	var now projectReviewSnapshot
+	if err := json.Unmarshal([]byte(stamp), &now); err != nil {
+		return "", err
+	}
+	v, err := svc.ProjectDeliveryReviewStatus(ctx, root, a.TaskID, a.RunID)
+	if err != nil {
+		return "", err
+	}
+	same := v.Status != "not_requested" && sameReviewSnapshot(ctx, projectReviewSnapshot{v.RunRevision, v.GraphHash, v.Baseline}, now)
+	if a.RetryOf != "" {
+		if !same || v.ActionID != a.RetryOf || v.Status != "failed" && v.Status != "unknown" {
+			return "", errors.New("project review: retry must reference the current failed or unknown receipt")
+		}
+		return "", nil
+	}
+	state, next := "", ""
+	switch {
+	case v.Status == "running":
+		state, next = "review_running", "等待原复核结果，勿重复提交。"
+	case !same:
+		return "", nil
+	case v.Status == "failed" || v.Status == "unknown":
+		state, next = "review_"+v.Status, "核对原回执和缺项。仅在确需重试时以 retry_of 引用原动作，交用户确认。"
+	case v.Status == "passed" && v.Selection == *a.Reviewer:
+		state, next = "review_reused", "沿用原回执，直接尝试 project_complete_task。"
+	default:
+		return "", nil
+	}
+	detail, _ := redactRouterReadContent(v.Error)
+	detail, _ = truncateRouterReadContent(detail, 1000)
+	raw, err := json.Marshal(map[string]any{"state": state, "action_id": v.ActionID, "status": v.Status, "task_id": a.TaskID, "run_id": a.RunID, "started": false, "next": next, "reason": strings.TrimSpace(detail)})
+	return string(raw), err
+}
+
+func validateReviewResume(ctx context.Context, svc *Service, p projectCloseoutProposal, stamp string) error {
+	var old, now projectReviewSnapshot
+	if json.Unmarshal([]byte(p.Stamp), &old) != nil || json.Unmarshal([]byte(stamp), &now) != nil || !sameReviewSnapshot(ctx, old, now) {
+		return fmt.Errorf("%w: review inputs changed", ErrProjectActionSubmitConflict)
+	}
+	reply, err := projectPriorReview(ctx, svc, p.Ref.RootID, p.Args, stamp)
+	if err != nil {
+		return err
+	}
+	if reply != "" {
+		return fmt.Errorf("%w: %s", ErrProjectActionSubmitConflict, reply)
+	}
+	return nil
+}

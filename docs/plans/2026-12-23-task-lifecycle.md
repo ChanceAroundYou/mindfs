@@ -134,6 +134,12 @@ PR55 独立推进。上表是产品验收范围，不能按 55 个编号再派�
 
 看板、应用层、API 和 CLI 共通过 350 项定向测试，另选 18 项通过竞态检查，Windows amd64 看板包交叉编译通过。真实设备断线重连、真实隔夜运行和 #296 原卡验收仍按下表核实。本轮没有迁移线上登记或修改原审批。
 
+#### 第七轮验收复用与中断对账
+
+- 复核范围以完整交付和依赖为准。检查无关脏改、无关提交、漏读依赖、交付变更、执行代次变化和原范围不明的旧记录。按原动作查结果，失败或未知不自动重复启动模型。
+- 完成预检只报告缺项。认领后按证据自动补空清单，保留手填记录，验证无 Run 文件和纯回复、非文件证据、常规文件以及中断恢复。缺证据时保持未知。
+- 隔离测试见 `TestProjectReviewScopeAndReuse`、`TestProjectReviewReads`、`TestProjectCompletionItems`、`TestProjectInterruptedCompletionReconciliation` 和 `TestProjectDirectCloseoutWithoutRun`。线上原卡与真实设备重启仍单列验收。
+
 ### 整合与证据
 
 | 验收样本 | 必须观测的结果 | 未通过时的处理 |

@@ -50,3 +50,46 @@ func TestCloseoutRecoveryReceipt(t *testing.T) {
 		t.Fatal("archive without receipt accepted")
 	}
 }
+
+func TestProjectInterruptedCompletionReconciliation(t *testing.T) {
+	for _, mode := range []string{"settled", "claimed", "unknown", "no_effect"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx := t.Context()
+			f := newLCCloseout(t)
+			f.approve(t, f.request(t, "record_acceptance", lcEvidence("result.txt"), true))
+			a := claimResume(t, f.life, f.request(t, "complete_task", map[string]any{"summary": "verified"}, true))
+			if mode != "no_effect" {
+				result, err := f.svc.ResumeApprovedProjectAction(ctx, a)
+				must(t, err, "execute")
+				if mode != "settled" {
+					_, err = f.store.db.ExecContext(ctx, "UPDATE project_task_cutover_claims SET state=?,evidence_json='',run_id='' WHERE effect_id=?", mode, result.ActionID)
+					must(t, err, "crash before settlement")
+				}
+			}
+			_, err := f.life.MarkInterruptedTaskApprovalExecutionsUnknown(ctx, "interrupted")
+			must(t, err, "interrupt")
+			old, err := f.life.GetTaskApproval(ctx, a.ID)
+			must(t, err, "read")
+			if old.Status != PendingAskStatusExecutionUnknown {
+				t.Fatalf("not unknown: %s", old.Status)
+			}
+			if err = f.svc.ReconcileInterruptedProjectCloseout(ctx, old, "wrong"); err == nil {
+				t.Fatal("wrong owner")
+			}
+			err = f.svc.ReconcileInterruptedProjectCloseout(ctx, old, a.UserID)
+			after, readErr := f.life.GetTaskApproval(ctx, a.ID)
+			must(t, readErr, "read")
+			if mode == "no_effect" {
+				task, readErr := f.store.GetTask(ctx, a.TaskID)
+				must(t, readErr, "task")
+				if err == nil || after.Status != PendingAskStatusExecutionUnknown || task.Status == StatusSuccess {
+					t.Fatalf("executed without receipt: %s %v", after.Status, err)
+				}
+				return
+			}
+			if err != nil || after.Status != PendingAskStatusExecuted || after.ExecutionClaimToken != a.ExecutionClaimToken || after.ExecutionResult["action_id"] != a.ActionPayload["action_id"] {
+				t.Fatalf("status %s: %v", after.Status, err)
+			}
+		})
+	}
+}

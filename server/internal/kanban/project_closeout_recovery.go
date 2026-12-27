@@ -90,3 +90,65 @@ func (r *projectActionResume) recoverCloseoutClaim(ctx context.Context, p projec
 	}
 	return settleCutoverExecution(ctx, r.store, state, p.actionID(), ProjectCutoverSideProject, ProjectCutoverOutcomeResolved, r.snap.Payload, p.Args.RunID)
 }
+
+// ReconcileInterruptedProjectCloseout only accounts for durable effects. It
+// cannot claim an action, dispatch a review, or run completion a second time.
+func (s *Service) ReconcileInterruptedProjectCloseout(ctx context.Context, a PendingAsk, user string) error {
+	if user == "" || s.ApprovalUser() != user || a.UserID != user || a.Status != PendingAskStatusExecutionUnknown || a.ActionKind != "project.review" && a.ActionKind != "project.complete_task" {
+		return ErrPendingAskUnauthorized
+	}
+	store, err := s.taskStore(a.RootID)
+	if err != nil {
+		return err
+	}
+	unlock := lockProjectApproval(a.RootID)
+	defer unlock()
+	r := projectActionResume{svc: s, store: store, ask: a}
+	p, err := r.readCloseout(ctx)
+	if err != nil {
+		return err
+	}
+	if r.ask.Status != PendingAskStatusExecutionUnknown {
+		return ErrPendingAskNotOpen
+	}
+	tx, err := store.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	claim, ok, err := loadCutoverClaimTx(ctx, tx, a.RootID, a.TaskID, p.actionID())
+	tx.Rollback()
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrProjectActionSubmitUnknown
+	}
+	if claim.State == ProjectCutoverClaimResolved {
+		if claim.Side != ProjectCutoverSideProject || claim.Generation != p.Generation || claim.BindingRevision != p.Ref.Revision || claim.RunID != p.Args.RunID || claim.EvidenceJSON != r.snap.Payload {
+			return ErrProjectActionSubmitUnknown
+		}
+		if err = r.verifyCloseoutReceipt(ctx, p); err != nil {
+			return err
+		}
+	} else if err = r.recoverCloseoutClaim(ctx, p, claim); err != nil {
+		return err
+	}
+	result, err := marshalPendingAskObject(map[string]any{"action_id": p.actionID(), "run_id": p.Args.RunID, "state": string(ProjectActionSubmitProcessed), "started": false, "processed": true})
+	if err != nil {
+		return err
+	}
+	now := formatPendingAskTime(NewPendingAskStore(store.db).clock())
+	res, err := store.db.ExecContext(ctx, `UPDATE pending_asks SET status='executed', execution_result_json=?,execution_error='', executed_at=?,end_reason='executed',ended_at=?,updated_at=?
+ WHERE id=? AND decision_id=? AND status='execution_unknown' AND execution_claim_token=? AND user_id=?`, result, now, now, now, a.ID, a.DecisionID, a.ExecutionClaimToken, user)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return ErrPendingAskNotOpen
+	}
+	return nil
+}

@@ -97,6 +97,14 @@ func projectTurnEvidence(ctx context.Context, t *ProjectContextTurn, store *Task
 			if err != nil {
 				return "", errors.New("REVIEW_UNAVAILABLE")
 			}
+			if review.Status == "passed" && !isTerminalStatus(card.Status) {
+				_, _, _, gap := checkProjectCloseout(ctx, svc, store, t.RootID, "complete_task", projectCloseoutArgs{TaskID: task, RunID: runIDOf(run)})
+				out["completion_ready"] = gap == nil
+				if gap != nil {
+					detail, _ := redactRouterReadContent(gap.Error())
+					out["completion_gap"], _ = truncateRouterReadContent(detail, 2000)
+				}
+			}
 			review.Baseline.Root = ""
 			review.Error, _ = redactRouterReadContent(review.Error)
 			for i, text := range review.Findings {

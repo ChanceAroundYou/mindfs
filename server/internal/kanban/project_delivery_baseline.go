@@ -12,6 +12,8 @@ import (
 // ProjectDeliveryBaseline is the Git identity that reviewers and closeout can
 // bind to. Non-Git workspaces have Git=false and retain their existing flow.
 type ProjectDeliveryBaseline struct {
+	DeliveryFiles string `json:"delivery_files,omitempty"`
+	Inputs        string `json:"inputs,omitempty"`
 	Scope         string `json:"scope,omitempty"`
 	Branch        string `json:"branch,omitempty"`
 	DirectReply   bool   `json:"direct_reply,omitempty"`
@@ -39,6 +41,10 @@ func projectBaselineGit(ctx context.Context, dir string, args ...string) ([]byte
 // CaptureProjectDeliveryBaseline returns the commit and clean/dirty state of
 // the actual workspace. A Git error is not silently treated as a non-Git root.
 func CaptureProjectDeliveryBaseline(ctx context.Context, path string) (ProjectDeliveryBaseline, error) {
+	return captureProjectGitIdentity(ctx, path, true)
+}
+
+func captureProjectGitIdentity(ctx context.Context, path string, wholeTree bool) (ProjectDeliveryBaseline, error) {
 	if strings.TrimSpace(path) == "" {
 		return ProjectDeliveryBaseline{}, errors.New("project delivery: workspace required")
 	}
@@ -52,6 +58,9 @@ func CaptureProjectDeliveryBaseline(ctx context.Context, path string) (ProjectDe
 	head, err := projectBaselineGit(ctx, path, "rev-parse", "--verify", "HEAD^{commit}")
 	if err != nil {
 		return ProjectDeliveryBaseline{}, err
+	}
+	if !wholeTree {
+		return ProjectDeliveryBaseline{Git: true, Root: string(root), Commit: string(head)}, nil
 	}
 	status, err := projectBaselineGit(ctx, path, "status", "--porcelain=v1", "--untracked-files=all")
 	if err != nil {

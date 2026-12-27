@@ -11,7 +11,7 @@ import (
 )
 
 func TestProjectDirectCloseoutWithoutRun(t *testing.T) {
-	for _, mode := range []string{"pass", "reply", "reply_not_read", "not_read", "changed", "new_message", "new_run"} {
+	for _, mode := range []string{"pass", "auto", "reply_auto", "reply", "reply_not_read", "not_read", "changed", "new_message", "new_run"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
 			f := &lcCloseoutFixture{}
@@ -28,7 +28,7 @@ func TestProjectDirectCloseoutWithoutRun(t *testing.T) {
 						return RouterAgentResult{}, ErrProjectActionSubmitInvalid
 					}
 					ref, _, _ := strings.Cut(req.Prompt[i:], "\"")
-					if mode == "reply" {
+					if mode == "reply" || mode == "reply_auto" {
 						args, _ := json.Marshal(map[string]string{"evidence_ref": ref})
 						out, err := req.Tools[1].Handler(ctx, args)
 						if err != nil || !strings.Contains(out, "written") {
@@ -94,12 +94,14 @@ func TestProjectDirectCloseoutWithoutRun(t *testing.T) {
 			}
 			f.request(t, "record_acceptance", lcEvidence("another.txt"), false)
 			items := lcEvidence("analysis.txt")
-			if mode == "reply" {
+			if mode == "reply" || mode == "reply_auto" {
 				v, err := f.svc.ProjectDeliveryReviewStatus(ctx, f.rootID, id, "")
 				must(t, err, "direct review")
 				items = map[string]any{"items": []AcceptanceItemInput{{Text: "analysis", EvidenceClass: AcceptanceIndependentVerification, EvidenceRef: projectDirectReplyRef(v.Baseline.DirectDigest)}}}
 			}
-			f.approve(t, f.request(t, "record_acceptance", items, true))
+			if !strings.Contains(mode, "auto") {
+				f.approve(t, f.request(t, "record_acceptance", items, true))
+			}
 			ask := f.request(t, "complete_task", map[string]any{"summary": "verified"}, true)
 			switch mode {
 			case "changed":

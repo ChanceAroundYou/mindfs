@@ -15,20 +15,23 @@ import (
 
 // A model can propose one action. Only the separately claimed approval may apply it.
 type projectCloseoutArgs struct {
-	DirectReply bool                  `json:"direct_reply,omitempty"`
-	DirectFiles []string              `json:"direct_files,omitempty"`
-	Control     *projectRunControl    `json:"control,omitempty"`
-	Reviewer    *RouterSelection      `json:"reviewer,omitempty"`
-	At          string                `json:"at,omitempty"`
-	Reason      string                `json:"reason,omitempty"`
-	Operation   string                `json:"operation,omitempty"`
-	NodeRunID   string                `json:"node_run_id,omitempty"`
-	Instruction string                `json:"instruction,omitempty"`
-	ActionSeq   *int                  `json:"action_seq"`
-	TaskID      string                `json:"task_id"`
-	RunID       string                `json:"run_id"`
-	Items       []AcceptanceItemInput `json:"items,omitempty"`
-	Summary     string                `json:"summary,omitempty"`
+	DeliveryFiles   []string              `json:"delivery_files,omitempty"`
+	DependencyFiles []string              `json:"dependency_files,omitempty"`
+	RetryOf         string                `json:"retry_of,omitempty"`
+	DirectReply     bool                  `json:"direct_reply,omitempty"`
+	DirectFiles     []string              `json:"direct_files,omitempty"`
+	Control         *projectRunControl    `json:"control,omitempty"`
+	Reviewer        *RouterSelection      `json:"reviewer,omitempty"`
+	At              string                `json:"at,omitempty"`
+	Reason          string                `json:"reason,omitempty"`
+	Operation       string                `json:"operation,omitempty"`
+	NodeRunID       string                `json:"node_run_id,omitempty"`
+	Instruction     string                `json:"instruction,omitempty"`
+	ActionSeq       *int                  `json:"action_seq"`
+	TaskID          string                `json:"task_id"`
+	RunID           string                `json:"run_id"`
+	Items           []AcceptanceItemInput `json:"items,omitempty"`
+	Summary         string                `json:"summary,omitempty"`
 }
 
 func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContextTurn, store *TaskStore, pilot *ProjectDialogActionPilot) error {
@@ -63,6 +66,9 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 			description = "按当前 run_id 和 revision 操作。 pause 暂停、resume 恢复已暂停运行、edit 修改未执行部分（提供完整 graph）、answer 回答 Worker 问题（ask_id 和 answers）。不能回答审批。"
 		}
 		if kind == "review" {
+			properties["delivery_files"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "当前 Run 的完整 Git 交付文件相对路径，须含全部 file_exists。范围不清时省略，按整个提交复核。"}
+			properties["dependency_files"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "交付所依赖的其他文件，逐项复核，不登记为产物。"}
+			properties["retry_of"] = map[string]any{"type": "string", "description": "只在查清失败或未知结果且确需重试时填原复核 action_id，须用户确认。"}
 			properties["direct_reply"] = map[string]any{"type": "boolean", "description": "历史对话仅交付回复正文时设为 true，须由用户确认不含代码或文件交付。"}
 			properties["direct_files"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "无 Run 历史对话的文件交付必填，列出要复核的相对文件路径。"}
 			properties["reviewer"] = objectSchema(map[string]any{
@@ -95,7 +101,7 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 		}
 		if directReviewScope(kind) {
 			required = append([]string{"action_seq", "task_id"}, required[3:]...)
-			description += "已有 Run 时必须提供精确 run_id。历史对话无 Run 时省略 run_id，先用 direct_files 复核，再按同一清单登记文件产物。"
+			description += "已有 Run 时必须提供精确 run_id。历史对话无 Run 时省略 run_id，先用 direct_files 复核，完成时自动登记原清单，已登记项优先。"
 		}
 		description += "根据实际回执继续，仅在 approval_requested 时等待原卡决定。"
 		in.Tools = append(in.Tools, RouterToolSpec{Name: name, Description: description, Object: RouterToolTask, Action: kind, Class: RouterToolWrite, Mutability: RouterToolMutable, InputSchema: objectSchema(properties, required), Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
@@ -164,6 +170,11 @@ func executeProjectCloseout(ctx context.Context, turn *ProjectContextTurn, store
 	if err != nil {
 		return "", err
 	}
+	if kind == "review" {
+		if reply, err := projectPriorReview(ctx, svc, turn.RootID, args, stamp); err != nil || reply != "" {
+			return reply, err
+		}
+	}
 	proposal.Stamp = stamp
 	data, err := json.Marshal(proposal)
 	if err != nil {
@@ -218,6 +229,9 @@ func closeoutResponse(ask *projectApprovalRequested, state string, processed boo
 
 func normalizeProjectCloseout(kind string, a *projectCloseoutArgs) error {
 	if a.ActionSeq == nil || *a.ActionSeq < 0 || strings.TrimSpace(a.TaskID) == "" || a.RunID != strings.TrimSpace(a.RunID) || a.RunID == "" && !directReviewScope(kind) || (kind != "review" || a.RunID != "") && (a.DirectFiles != nil || a.DirectReply) || a.DirectReply && a.DirectFiles != nil || !isCloseoutScope(kind) {
+		return ErrProjectActionSubmitInvalid
+	}
+	if (kind != "review" || a.RunID == "") && (a.DeliveryFiles != nil || a.DependencyFiles != nil) || len(a.DependencyFiles) > 0 && len(a.DeliveryFiles) == 0 || kind != "review" && a.RetryOf != "" {
 		return ErrProjectActionSubmitInvalid
 	}
 	if (kind == "control_run") != (a.Control != nil) {
@@ -324,7 +338,7 @@ func checkProjectCloseout(ctx context.Context, svc *Service, store *TaskStore, r
 		}
 		path = rootInfo.RootPath
 	}
-	baseline, err := CaptureProjectDeliveryBaseline(ctx, path)
+	baseline, err := captureProjectGitIdentity(ctx, path, false)
 	if err != nil {
 		return fail(err)
 	}
@@ -335,7 +349,10 @@ func checkProjectCloseout(ctx context.Context, svc *Service, store *TaskStore, r
 		stamp = review.ActionID + ":" + review.Baseline.DirectDigest
 	} else if baseline.Git || review.Status != "not_requested" {
 		if review.Status != "passed" || review.RunRevision != run.Revision || review.GraphHash != run.GraphHash {
-			return fail(errors.New("project closeout: independent review required for this run"))
+			return fail(fmt.Errorf("project closeout: independent review required for this run (status=%s, action=%s). Check project_inspect review before retry", review.Status, review.ActionID))
+		}
+		if err := verifyProjectReviewInputs(ctx, store, task, run, review.Baseline); err != nil {
+			return fail(err)
 		}
 		if err := VerifyProjectDeliveryBaseline(ctx, path, review.Baseline); err != nil {
 			return fail(err)
@@ -349,16 +366,21 @@ func checkProjectCloseout(ctx context.Context, svc *Service, store *TaskStore, r
 			return fail(err)
 		}
 		if len(saved) == 0 {
-			return fail(errors.New("project closeout: acceptance evidence required"))
+			items, err = projectCompletionItems(ctx, store, task, run, review.Baseline, review.Status)
+			if err != nil {
+				return fail(err)
+			}
 		}
 		for _, v := range saved {
 			items = append(items, AcceptanceItemInput{NodeID: v.NodeID, Text: v.Text, EvidenceClass: v.EvidenceClass, EvidenceRef: v.EvidenceRef})
 		}
-		b, err := json.Marshal(items)
-		if err != nil {
-			return fail(err)
-		}
-		stamp += ":" + projectPayloadHash(string(b))
+	}
+	items, err = normalizeProjectCompletionItems(items)
+	if err != nil {
+		return fail(err)
+	}
+	if !projectCompletionScopeMatches(items, review.Baseline) {
+		return fail(errors.New("project closeout: acceptance files differ from reviewed delivery files"))
 	}
 	if direct && !directAcceptanceMatches(items, review.Baseline) {
 		return fail(errors.New("project closeout: artifacts differ from direct review"))
@@ -367,11 +389,21 @@ func checkProjectCloseout(ctx context.Context, svc *Service, store *TaskStore, r
 		return fail(err)
 	}
 	if kind == "complete_task" {
+		hash, err := projectCompletionItemsHash(ctx, svc, store, task, run, items)
+		if err != nil {
+			return fail(err)
+		}
+		stamp += ":" + hash
 		report, err := svc.EvaluateCompletion(ctx, store, task, run)
 		if err != nil {
 			return fail(err)
 		}
 		if !report.Passed {
+			if gaps := completionGapLines(report); len(gaps) > 0 {
+				detail, _ := redactRouterReadContent(strings.Join(gaps, "\n"))
+				detail, _ = truncateRouterReadContent(detail, 2000)
+				return fail(fmt.Errorf("project closeout: evidence gate: %s", detail))
+			}
 			return fail(errors.New("project closeout: evidence gate not passed"))
 		}
 	}

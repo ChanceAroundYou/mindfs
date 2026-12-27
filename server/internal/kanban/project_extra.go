@@ -44,7 +44,10 @@ func projectExtraStamp(ctx context.Context, svc *Service, store *TaskStore, kind
 	if path == "" {
 		path = store.root.RootPath
 	}
-	baseline, err := CaptureProjectDeliveryBaseline(ctx, path)
+	if task.WorktreeMissing || task.CreateWorktree && task.WorktreePath == "" {
+		return "", errors.New("project review: task worktree missing")
+	}
+	baseline, err := projectReviewBaseline(ctx, path, task, run, a)
 	if err != nil {
 		return "", err
 	}
@@ -57,6 +60,10 @@ func projectExtraStamp(ctx context.Context, svc *Service, store *TaskStore, kind
 		}
 	} else {
 		revision, graph = run.Revision, WorkflowGraphHash(run.Graph)
+		baseline.Inputs, err = projectReviewInputs(ctx, store, task, run)
+		if err != nil {
+			return "", err
+		}
 		baseline.NonfileDigest = projectNonfileDigest(projectNonfileCandidates(ctx, store, task.ID, run.ID))
 	}
 	if baseline.NonfileDigest != "" && !baseline.Git {
@@ -105,6 +112,9 @@ func projectReviewLabel(stamp string) string {
 	var expected struct{ Baseline ProjectDeliveryBaseline }
 	if json.Unmarshal([]byte(stamp), &expected) != nil {
 		return "invalid snapshot"
+	}
+	if expected.Baseline.DeliveryFiles != "" {
+		return fmt.Sprintf("commit %s 交付 %s 核验范围 %s", expected.Baseline.Commit, expected.Baseline.DeliveryFiles, expected.Baseline.Scope)
 	}
 	if expected.Baseline.DirectReply {
 		return "确认只验收本次历史回复正文，不含代码或文件交付。"

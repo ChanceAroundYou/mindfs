@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
@@ -116,6 +117,16 @@ func (e *routerToolEnv) readFileTool() RouterToolSpec {
 			truncated := n > maxBytes
 			if truncated {
 				n = maxBytes
+			}
+			// An offset returned for a truncated page must not skip part of a
+			// multibyte rune. Keep the next page aligned with what was returned.
+			if truncated {
+				for n > 0 && !utf8.RuneStart(buf[n]) && maxBytes-n < utf8.UTFMax-1 {
+					n--
+				}
+				if n == 0 {
+					return "", errors.New("max_bytes too small for the next character")
+				}
 			}
 			text, err := decodeRouterReadText(buf[:n], args.Offset > 0, truncated)
 			if err != nil {

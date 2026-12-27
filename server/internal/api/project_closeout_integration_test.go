@@ -17,11 +17,16 @@ import (
 
 // Exercise actual model tool calls, original approval cards, HTTP execution and
 // durable receipts without substituting a project-action resumer.
-func TestProjectCloseoutHTTPOriginalApprovals(t *testing.T) { testProjectCloseoutApprovals(t, false) }
-func TestProjectCloseoutRecoveryOriginalApprovals(t *testing.T) {
-	testProjectCloseoutApprovals(t, true)
+func TestProjectCloseoutHTTPOriginalApprovals(t *testing.T) {
+	testProjectCloseoutApprovals(t, false, false)
 }
-func testProjectCloseoutApprovals(t *testing.T, recovery bool) {
+func TestProjectCloseoutRecoveryOriginalApprovals(t *testing.T) {
+	testProjectCloseoutApprovals(t, true, false)
+}
+func TestProjectCloseoutRecoveryAfterEffect(t *testing.T) {
+	testProjectCloseoutApprovals(t, true, true)
+}
+func testProjectCloseoutApprovals(t *testing.T, recovery, interrupt bool) {
 	f := newPendingAskAnswerFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -133,6 +138,18 @@ func testProjectCloseoutApprovals(t *testing.T, recovery bool) {
 		if recovery {
 			if _, err := f.lifecycle.DecideTaskApproval(ctx, card.ID, kanban.PendingAskDecisionInput{Decision: kanban.PendingAskDecisionApprove, ActorRole: kanban.PendingAskActorUser, ActorUserID: "acct-1"}); err != nil {
 				t.Fatal(err)
+			}
+			if interrupt && kind == "complete_task" {
+				claimed, err := f.lifecycle.ClaimTaskApprovalExecution(ctx, card.ID, "acct-1", "test-executor", "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err = f.svc.ResumeApprovedProjectAction(ctx, claimed); err != nil {
+					t.Fatal(err)
+				}
+				if _, err = f.lifecycle.MarkInterruptedTaskApprovalExecutionsUnknown(ctx, "interrupted"); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if err := f.httpHandler.RecoverApprovedProjectActions(ctx, f.lifecycle, "acct-1"); err != nil {
 				t.Fatal(err)

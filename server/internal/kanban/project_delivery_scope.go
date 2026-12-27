@@ -13,7 +13,7 @@ import (
 // CaptureScopedProjectDeliveryBaseline binds an explicit, complete delivery and
 // dependency scope. Callers must establish the scope's completeness.
 func CaptureScopedProjectDeliveryBaseline(ctx context.Context, path string, files []string) (ProjectDeliveryBaseline, error) {
-	base, err := CaptureProjectDeliveryBaseline(ctx, path)
+	base, err := captureProjectGitIdentity(ctx, path, false)
 	if err != nil || !base.Git {
 		return base, err
 	}
@@ -22,8 +22,9 @@ func CaptureScopedProjectDeliveryBaseline(ctx context.Context, path string, file
 	}
 	files = append([]string(nil), files...)
 	sort.Strings(files)
+	tracked := []string{"ls-files", "--error-unmatch", "--"}
 	for i, f := range files {
-		if f == "" || f == "." || filepath.IsAbs(f) || filepath.Clean(f) != f || strings.HasPrefix(f, "../") || (i > 0 && f == files[i-1]) {
+		if f == "" || f == "." || !filepath.IsLocal(f) || filepath.Clean(f) != f || (i > 0 && f == files[i-1]) {
 			return ProjectDeliveryBaseline{}, errors.New("project delivery: invalid scope")
 		}
 		// Never follow a scope path through a symlink outside the Git tree.
@@ -34,13 +35,14 @@ func CaptureScopedProjectDeliveryBaseline(ctx context.Context, path string, file
 			if e != nil {
 				return ProjectDeliveryBaseline{}, e
 			}
-			if st.Mode()&os.ModeSymlink != 0 && p != filepath.Join(base.Root, f) {
-				return ProjectDeliveryBaseline{}, errors.New("project delivery: symlink scope ancestor")
+			if st.Mode()&os.ModeSymlink != 0 || p == filepath.Join(base.Root, f) && !st.Mode().IsRegular() {
+				return ProjectDeliveryBaseline{}, errors.New("project delivery: scope requires regular files without symlinks")
 			}
 		}
-		if _, err = projectBaselineGit(ctx, base.Root, "ls-files", "--error-unmatch", "--", ":(literal)"+f); err != nil {
-			return ProjectDeliveryBaseline{}, err
-		}
+		tracked = append(tracked, ":(literal)"+filepath.ToSlash(f))
+	}
+	if _, err = projectBaselineGit(ctx, base.Root, tracked...); err != nil {
+		return ProjectDeliveryBaseline{}, err
 	}
 	branch, err := projectBaselineGit(ctx, base.Root, "symbolic-ref", "--quiet", "HEAD")
 	if err != nil {
@@ -70,7 +72,7 @@ func projectScopeContains(b ProjectDeliveryBaseline, rel string) bool {
 		return false
 	}
 	for _, f := range projectScopeFiles(b) {
-		if rel == f || strings.HasPrefix(rel, f+string(filepath.Separator)) {
+		if rel == f {
 			return true
 		}
 	}
@@ -80,7 +82,7 @@ func projectScopeContains(b ProjectDeliveryBaseline, rel string) bool {
 func scopedDeliveryStatus(ctx context.Context, root string, files []string) (bool, error) {
 	args := []string{"status", "--porcelain=v1", "--untracked-files=all", "--ignored=matching", "--"}
 	for _, f := range files {
-		args = append(args, ":(literal)"+f)
+		args = append(args, ":(literal)"+filepath.ToSlash(f))
 	}
 	out, err := projectBaselineGit(ctx, root, args...)
 	return len(out) > 0, err
@@ -99,12 +101,15 @@ func verifyScopedProjectDeliveryBaseline(ctx context.Context, path string, expec
 	if !current.Git || current.Root != expected.Root || current.Branch != expected.Branch || current.Dirty || current.Scope != expected.Scope {
 		return invalid
 	}
+	if expected.Commit == current.Commit {
+		return nil
+	}
 	if _, err = projectBaselineGit(ctx, path, "merge-base", "--is-ancestor", expected.Commit, current.Commit); err != nil {
 		return invalid
 	}
 	args := []string{"diff", "--name-only", expected.Commit, current.Commit, "--"}
 	for _, f := range files {
-		args = append(args, ":(literal)"+f)
+		args = append(args, ":(literal)"+filepath.ToSlash(f))
 	}
 	out, err := projectBaselineGit(ctx, path, args...)
 	if err != nil || len(out) > 0 {

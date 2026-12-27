@@ -24,7 +24,9 @@ func (h *HTTPHandler) RecoverApprovedProjectActions(ctx context.Context, l *kanb
 	}
 	var errs []error
 	for _, a := range asks {
-		if a.Status != kanban.PendingAskStatusApproved || !isProjectApproval(a.ActionKind) || a.UserID != user || a.ExpiresAt == nil || !a.ExpiresAt.After(time.Now()) || !validProjectCard(a, node) {
+		unknown := a.Status == kanban.PendingAskStatusExecutionUnknown && (a.ActionKind == "project.review" || a.ActionKind == "project.complete_task")
+		approved := a.Status == kanban.PendingAskStatusApproved && a.ExpiresAt != nil && a.ExpiresAt.After(time.Now())
+		if (!unknown && !approved) || !isProjectApproval(a.ActionKind) || a.UserID != user || !validProjectCard(a, node) {
 			continue
 		}
 		store, err := h.AppContext.Kanban.TaskStoreForRoot(a.RootID)
@@ -38,6 +40,12 @@ func (h *HTTPHandler) RecoverApprovedProjectActions(ctx context.Context, l *kanb
 			continue
 		}
 		if !found || !matchesProjectIntent(a, intent, node) {
+			continue
+		}
+		if unknown {
+			if err := h.AppContext.Kanban.ReconcileInterruptedProjectCloseout(ctx, a, user); err != nil && !errors.Is(err, kanban.ErrProjectActionSubmitUnknown) {
+				errs = append(errs, err)
+			}
 			continue
 		}
 		if err := h.AppContext.Kanban.ValidateApprovedProjectAction(ctx, a, user); err != nil {

@@ -55,7 +55,7 @@ func routineProjectAction(i ProjectActionIntent, snap projectActionSnapshot) boo
 	if json.Unmarshal([]byte(snap.Payload), &p) != nil || p.Kind != i.Scope || p.Args.TaskID != i.TaskID {
 		return false
 	}
-	if p.Args.DirectReply {
+	if p.Args.DirectReply || p.Args.RetryOf != "" {
 		return false
 	}
 	switch i.Scope {
@@ -106,7 +106,7 @@ func (s *Service) applyProjectOwnerPolicy(ctx context.Context, store *TaskStore,
 		if a.Status == PendingAskStatusExecuted && a.ExecutionResult != nil {
 			var result ProjectActionSubmitResult
 			data, err := json.Marshal(a.ExecutionResult)
-			if err == nil && json.Unmarshal(data, &result) == nil && result.ActionID == i.ActionID && result.RunID != "" {
+			if err == nil && json.Unmarshal(data, &result) == nil && result.ActionID == i.ActionID && (result.RunID != "" || directReviewScope(i.Scope) && result.Processed && !result.Started && result.State == ProjectActionSubmitProcessed) {
 				return &projectOwnerResult{result, i.TaskID}
 			}
 		}

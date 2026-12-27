@@ -5,13 +5,28 @@ import (
 	"time"
 )
 
-// 验收项的落库层（Plan 2026-11-21 W1 T3）。写入只有一种语义：按 (task, run)
+// 验收项的落库层（Plan 2026-11-21 W1 T3）。显式登记按 (task, run)
 // 整体替换 —— Router 每一轮登记的是「这一轮做完的样子」，不是一份追加日志。
 
 // ReplaceAcceptanceItems 用 items 整体替换某一轮 Run 的验收项。seq 从 1 开始，
 // 保证收尾报告里的编号稳定且可读。
 func (s *TaskStore) ReplaceAcceptanceItems(ctx context.Context, taskID, runID string, items []AcceptanceItemInput) ([]AcceptanceItem, error) {
-	normalized, err := normalizeAcceptanceItems(items)
+	return s.saveAcceptanceItems(ctx, taskID, runID, items, false)
+}
+
+// Claim-time inference may only fill an empty list. The read and insert
+// share one transaction, so competing writes cannot be overwritten.
+func (s *TaskStore) insertAcceptanceItemsIfEmpty(ctx context.Context, taskID, runID string, items []AcceptanceItemInput) (bool, error) {
+	rows, err := s.saveAcceptanceItems(ctx, taskID, runID, items, true)
+	return err == nil && len(rows) > 0, err
+}
+
+func (s *TaskStore) saveAcceptanceItems(ctx context.Context, taskID, runID string, items []AcceptanceItemInput, onlyEmpty bool) ([]AcceptanceItem, error) {
+	normalize := normalizeAcceptanceItems
+	if onlyEmpty {
+		normalize = normalizeProjectCompletionItems
+	}
+	normalized, err := normalize(items)
 	if err != nil {
 		return nil, err
 	}
@@ -21,7 +36,12 @@ func (s *TaskStore) ReplaceAcceptanceItems(ctx context.Context, taskID, runID st
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx,
+	if onlyEmpty {
+		var exists bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM task_acceptance_items WHERE task_id=? AND run_id=?)", taskID, runID).Scan(&exists); err != nil || exists {
+			return nil, err
+		}
+	} else if _, err := tx.ExecContext(ctx,
 		`DELETE FROM task_acceptance_items WHERE task_id=? AND run_id=?`, taskID, runID); err != nil {
 		return nil, err
 	}

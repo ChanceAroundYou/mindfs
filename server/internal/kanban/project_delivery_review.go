@@ -144,7 +144,14 @@ func (s *Service) StartProjectDeliveryReview(ctx context.Context, rootID, taskID
 	if err := VerifyProjectDeliveryBaseline(ctx, path, expected); err != nil {
 		return err
 	}
-	base, err := CaptureProjectDeliveryBaseline(ctx, path)
+	if err := verifyProjectReviewInputs(ctx, store, task, run, expected); err != nil {
+		return err
+	}
+	base := expected
+	if expected.Scope == "" {
+		base, err = CaptureProjectDeliveryBaseline(ctx, path)
+		base.Inputs = expected.Inputs
+	}
 	if err != nil {
 		return err
 	}
@@ -259,6 +266,7 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 	}
 	var mu sync.Mutex
 	var reads []observed
+	var coverage projectReviewReads
 	closed := false
 	tool.Handler = func(call context.Context, args json.RawMessage) (string, error) {
 		mu.Lock()
@@ -266,8 +274,15 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 		if closed {
 			return "", errors.New("project review: turn ended")
 		}
+		if baseline.Scope != "" {
+			var input struct{ Path string }
+			if json.Unmarshal(args, &input) != nil || !projectScopeContains(baseline, input.Path) {
+				return "", errors.New("review file outside approved scope")
+			}
+		}
 		out, err := read(call, args)
 		if err == nil {
+			coverage.observe(args, out)
 			var part struct{ Content string }
 			if json.Unmarshal([]byte(out), &part) == nil && strings.TrimSpace(part.Content) != "" {
 				reads = append(reads, observed{append(json.RawMessage(nil), args...), sha256.Sum256([]byte(out))})
@@ -327,6 +342,9 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 		}
 		prompt = fmt.Sprintf("任务 %s，原始要求 %s，最近用户要求 %s。核对这些交付 %s。只返回 JSON，verdict 为 pass/fail/uncertain，findings 列具体证据，missing 列缺口。", task.Name, request, latest, nonfile.refs)
 	}
+	if baseline.Scope != "" {
+		prompt += fmt.Sprintf("\n交付文件 %s。必须逐个读取完整核验范围 %s（含依赖），按 next_offset 续读至末尾。范围不足时列明缺项。", baseline.DeliveryFiles, baseline.Scope)
+	}
 	result, err := agent.RunRouterTurn(ctx, RouterAgentRequest{RootID: task.RootID, TaskID: task.ID, SessionKey: session, Agent: selection.Agent, Model: selection.Model, Effort: selection.Effort, ReadOnly: true, Timeout: completionVerifierIdleTimeout, Tools: withRouterToolMetadata(tools), ToolPolicy: DefaultRouterToolPolicy(), Prompt: prompt, DeveloperInstructions: instructions})
 	if nonfile != nil {
 		nonfile.close()
@@ -380,6 +398,16 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 			detail = "direct evidence changed"
 			return
 		}
+	}
+	if baseline.Scope != "" {
+		if err := coverage.verify(baseline); err != nil {
+			detail = err.Error()
+			return
+		}
+	}
+	if err := verifyProjectReviewInputs(ctx, store, task, run, baseline); err != nil {
+		detail = err.Error()
+		return
 	}
 	if nonfile != nil && !nonfile.verified(ctx) {
 		detail = "non-file evidence unread or changed"

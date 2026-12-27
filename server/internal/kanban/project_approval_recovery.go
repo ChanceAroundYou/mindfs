@@ -48,7 +48,11 @@ func (s *Service) ValidateApprovedProjectAction(ctx context.Context, ask Pending
 		if err != nil {
 			return err
 		}
-		if stamp != p.Stamp {
+		if p.Kind == "review" {
+			if err := validateReviewResume(ctx, s, p, stamp); err != nil {
+				return err
+			}
+		} else if stamp != p.Stamp {
 			return ErrProjectActionSubmitConflict
 		}
 		own := NewProjectOwnership(store, p.Ref.NodeID, nil)
