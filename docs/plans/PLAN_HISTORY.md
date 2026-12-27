@@ -2,6 +2,10 @@
 
 > 历史执行记录与 Completed 表原文搬移，未改写事实。本文件是历史记录，不维护 Active 清单；Active 只以 [plans 索引](README.md) 为准。
 
+## 2026-12-27 多 Agent 流式正文一致性（Scope: G-WUE / G-WUF / G-WUG）
+
+- [方案与验收](../archive/plans/2026-12-27-stream-consistency.md) — Codex 订阅与快照校正、Claude 主子消息对账、Web 回放缓冲隔离。仅本地验证。
+
 ## 2026-12-27 会话活动与定时等待（Scope: G-WUH）
 
 - [会话等待状态与排队消息](../archive/plans/2026-12-27-session-wait.md) — 活动摘要随当前回合恢复，定时等待显示预计唤醒时间，立即发送绑定取消目标并保留失败队列。
