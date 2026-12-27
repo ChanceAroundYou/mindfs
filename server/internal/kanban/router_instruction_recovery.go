@@ -21,6 +21,10 @@ func (rs *RouterService) watchInstructions() {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		err := rs.recoverQueuedMessages(ctx)
+		if rs.service.RouterConfig().ModeForRoot(rs.rootID) != RouterModeCoordinate {
+			_, eventErr := rs.ConsumeRouterEvents(ctx, time.Now())
+			err = errors.Join(err, eventErr)
+		}
 		cancel()
 		if err != nil {
 			log.Printf("[router] recover.instructions root=%s err=%v", rs.rootID, err)

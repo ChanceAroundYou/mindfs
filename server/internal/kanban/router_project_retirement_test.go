@@ -346,3 +346,26 @@ func TestArchivedTaskInstructionRemainsQueued(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestProjectEventsWithoutLegacyCoordinator(t *testing.T) {
+	f := newCoordinateCutoverFixture(t, RouterModeRoute)
+	ctx := t.Context()
+	ev := f.addEvent(t, RouterEvent{Kind: RouterEventTurnSettled, TurnID: "project-only", RunID: "run-1"})
+	consume := func(want int) {
+		t.Helper()
+		result, err := f.router.ConsumeRouterEvents(ctx, time.Now())
+		if err != nil || result.Enqueued != want {
+			t.Fatalf("enqueued=%d want=%d err=%v", result.Enqueued, want, err)
+		}
+		waitRouterLaneIdle(t, f.router, "task-1", false)
+	}
+	consume(0)
+	f.switchToProjectWithEvidence()
+	f.svc.SetRouterConfig(RouterConfig{Mode: RouterModeOff})
+	f.svc.SetRouterAgent(nil)
+	consume(1)
+	receipt, err := f.store.ProjectInbox().GetReceipt(ctx, "router-event:"+ev.ID)
+	if err != nil || receipt.State != ProjectInboxReceived || f.modelCalls() != 0 {
+		t.Fatalf("receipt=%+v err=%v legacy=%d", receipt, err, f.modelCalls())
+	}
+}

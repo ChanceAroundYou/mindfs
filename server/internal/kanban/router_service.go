@@ -123,6 +123,12 @@ func (rs *RouterService) enqueueInstruction(ctx context.Context, trigger RouterT
 }
 
 func (rs *RouterService) enqueue(trigger RouterTrigger) bool {
+	return rs.enqueueScoped(trigger, false)
+}
+
+// projectOnly is reserved for the durable, project-owner-filtered event scan.
+// The turn rechecks ownership, grant, generation and receipt before forwarding.
+func (rs *RouterService) enqueueScoped(trigger RouterTrigger, projectOnly bool) bool {
 	if rs == nil || rs.service == nil {
 		return false
 	}
@@ -139,7 +145,7 @@ func (rs *RouterService) enqueue(trigger RouterTrigger) bool {
 	// coordinate 是 route 的超集：用户留言沿用同步占位 + 动作应用，运行期事件
 	// 只允许汇报类动作。事件令在非 coordinate 模式下保持 pending，绝不调模型。
 	if trigger.Event != nil {
-		if mode != RouterModeCoordinate {
+		if mode != RouterModeCoordinate && (!projectOnly || rs.legacyModelForTest) {
 			return false
 		}
 		trigger.Mode = RouterModeCoordinate

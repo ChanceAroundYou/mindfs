@@ -205,6 +205,21 @@ WHERE id = ? AND status = ? AND claimed_by = ?`,
 // listPendingCoordinateEvents 在既有到期口径上排除仍在接管退避窗口内的
 // pending 事件，避免冻结/未知绑定的事件占满批次限额饿死其它任务。
 func (s *RouterStore) listPendingCoordinateEvents(ctx context.Context, limit int) ([]RouterEvent, error) {
+	return s.pendingScopedEvents(ctx, limit, false)
+}
+
+func (s *RouterStore) pendingScopedEvents(ctx context.Context, limit int, projectOnly bool) ([]RouterEvent, error) {
+	filter := ""
+	if projectOnly {
+		// A root without any cutover has no project events. Avoid creating
+		// project tables or scanning queues for such roots on every tick.
+		var exists bool
+		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='project_task_cutover')`).Scan(&exists); err != nil || !exists {
+			return nil, err
+		}
+		filter = ` AND EXISTS (SELECT 1 FROM project_task_cutover c
+			WHERE c.root_id=router_events.root_id AND c.task_id=router_events.task_id AND c.owner_side='project') `
+	}
 	if err := s.ensureRouterEventTable(); err != nil {
 		return nil, err
 	}
@@ -213,7 +228,7 @@ func (s *RouterStore) listPendingCoordinateEvents(ctx context.Context, limit int
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT `+routerEventColumns+`
 FROM router_events
-WHERE root_id = ? AND status = ? AND `+routerEventDue+`
+WHERE root_id = ? AND status = ? AND `+routerEventDue+filter+`
   AND NOT (COALESCE(last_error, '') LIKE ? AND unixepoch(updated_at) + ? > unixepoch())
 ORDER BY created_at ASC, id ASC LIMIT ?`,
 		s.routingRoot, RouterEventPending, routerCutoverHoldPrefix+"%",

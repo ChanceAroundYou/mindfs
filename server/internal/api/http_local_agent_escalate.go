@@ -55,6 +55,12 @@ func (h *HTTPHandler) serveLocalAgentTaskEscalate(
 	rootID := firstNonEmpty(payload.RootID, payload.Root, r.URL.Query().Get("root"), r.URL.Query().Get("root_id"), identity.RootID)
 
 	fallbackReason := h.AppContext.Kanban.WorkerEscalationFallbackReason(rootID, action)
+	if fallbackReason != "" && rootID == identity.RootID && taskID == identity.TaskID {
+		p, err := h.AppContext.Kanban.ProjectPilotPreflight(r.Context(), rootID, taskID)
+		if err == nil && p.Pilot.Eligible && p.Owner == kanban.ProjectCutoverSideProject && p.MainSameGeneration && !p.Frozen {
+			fallbackReason = ""
+		}
+	}
 	if fallbackReason == "" {
 		event, err := h.AppContext.Kanban.AppendWorkerRequestEvent(r.Context(), rootID, taskID, "", "",
 			kanban.WorkerRequestPayload{
@@ -75,7 +81,7 @@ func (h *HTTPHandler) serveLocalAgentTaskEscalate(
 			"requested_action": action,
 			"yield_required":   true,
 			"exit_code":        11,
-			"message":          "escalated to task router; end this turn and yield control to the router",
+			"message":          "escalated to project router; end this turn and yield control to the router",
 		})
 		return
 	}
