@@ -12905,7 +12905,7 @@ groups:
       - 'web/src/shared/pendingCompletion.ts:export function completedPendingKeys('
       - 'web/src/app/useReplyingSessionPoll.ts:  const reloadListRef = useRef(scheduleMultiProjectSessionReload);'
       - 'web/src/app/useReplyingSessionPoll.ts:completedPendingKeys(previousPending, nextPending, okNodeIds), ...ledger.keys(),'
-      - 'web/src/app/useReplyingSessionPoll.ts:      reloadListRef.current?.();'
+      - 'web/src/app/useReplyingSessionPoll.ts:      reloadListRef.current?.(nid);'
       - 'web/src/app/useAppMultiProjectReload.ts:    scheduleMultiProjectSessionReload,'
   - id: G-PK
     title: Codex 跨 provider 续接的请求清洗（丢旧密文 + 归一 message id + 丢跨 provider item id）
@@ -18461,7 +18461,7 @@ groups:
       - 'web/src/services/session/sessionWindowRefresh.ts:export function notifySessionWindowRefresh(event: SessionWindowRefreshEvent): void'
       - 'web/src/app/useSessionSyncAction.ts:notifySessionWindowRefresh({ rootId: rootID, sessionKey, reason: "manual_sync" });'
       - 'web/src/components/session/useSessionWindowing.ts:if (event.rootId === rootId && event.sessionKey === sessionKey) {'
-      - 'web/src/components/session/useSessionWindowing.ts:}, [sessionKey, rootId, applyWindow, refreshToken]);'
+      - 'web/src/components/session/useSessionWindowing.ts:}, [sessionKey, sessionNodeId, rootId, applyWindow, refreshToken]);'
       - 'web/src/components/session/useSessionWindowing.ts:applyWindow(res, { keepOlder: true });'
       - 'web/tests/session-sync-window-refresh.test.mjs:test("session window re-fetches the tail on refresh and keeps older pages"'
   - id: G-SV
@@ -22982,7 +22982,7 @@ groups:
       - 'web/src/services/session/sessionConnectionManager.ts:const rootChanged = rootId !== this.rootId;'
       - 'web/src/app/realtimeWsHandlers.ts:"ws.reconnected": (event: any, payload: any) => {'
       - 'web/src/app/useRealtimeEvents.ts:const replayTargetsForAllRoots = (onlyRootID?: string | null) => {'
-      - 'web/src/components/session/useSessionWindowing.ts:reuseWithinMs: OPEN_SESSION_WINDOW_REUSE_MS,'
+      - 'web/src/components/session/useSessionWindowing.ts:reuseWithinMs: isRefresh ? 0 : OPEN_SESSION_WINDOW_REUSE_MS,'
       - 'server/internal/api/stream_hub_replay_send.go:if !step.live || len(step.events) > 0 || step.activity != nil {'
   - id: G-XQ
     title: 空闲态 replying-sessions 改用长轮询，控制面追平周期放缓
@@ -23780,7 +23780,7 @@ groups:
       - 'web/src/components/task/TaskCardRows.tsx:{resultSummary && !resultAcked ? ('
       - 'web/src/app/useAppTaskDrawer.ts:ackTaskCard(task);'
       - 'web/src/app/useAppViewComposition.ts:ackTaskCard(item.task);'
-      - 'web/src/app/useAppViewComposition.ts:applyTaskDetails(rootId, [{ task: item.task, events: [] }], false);'
+      - 'web/src/app/useAppViewComposition.ts:applyTaskDetails(rootId, [mergeTaskIndex(item.task, taskDetailsById[item.task.id])], false);'
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
   - id: G-YQ
