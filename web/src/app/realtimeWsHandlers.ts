@@ -153,7 +153,9 @@ export function createRealtimeWsHandlers(
       },
       "ws.connected": (event: any, payload: any) => {
           setStatus("connected");
-          void refreshManagedRoots();
+          const connectedNode = sessionService.nodeId?.trim();
+          if (connectedNode) void refreshManagedRoots({ connectedNode });
+          else void refreshManagedRoots();
           if (currentRootIdRef.current) {
             const newest = sessionsRef.current[0]?.updated_at || "";
             void scheduleSessionListReload(
@@ -163,7 +165,9 @@ export function createRealtimeWsHandlers(
           }
           if (multiProjectSessionsEnabled) {
             void refreshMultiProjectReplyingSessions();
-            scheduleMultiProjectSessionReload();
+            // Before publication useAppInit still owes us a full read.
+            if (!connectedNode) scheduleMultiProjectSessionReload();
+            else if (managedRootIdsRef.current.size) scheduleMultiProjectSessionReload(connectedNode);
           }
           replayTargetsForAllRoots();
           recoverOrphanedDraftsOnConnect();

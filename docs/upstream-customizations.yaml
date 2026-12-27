@@ -28095,3 +28095,30 @@ groups:
       - "web/src/services/task/indexFlight.ts:export function beginTaskIndex"
       - "server/internal/api/http_tasks.go:svc.ListTasks(r.Context(), rootID, opts)"
       - "web/src/app/useTaskBoardIndex.ts:export function useTaskBoardIndex"
+
+  - id: G-WUP
+    title: "首连按连接节点补读目录与跨项目列表"
+    kind: feature
+    symptom: "打开会话时所有节点重复拉取目录和列表。"
+    why: "首批目录发布后只对连接节点补读，保留订阅前的变更、节点表更新和首批失败重试。"
+    files:
+      - "web/src/app/realtimeWsHandlers.ts"
+      - "web/src/app/startupRoots.ts"
+      - "web/src/app/useManagedRoots.ts"
+      - "web/src/app/useRootReads.ts"
+      - "web/src/app/useRealtimeEventsContext.ts"
+      - "web/tests/node-health.test.mjs"
+      - "web/tests/node-unreachable-auto-retry.test.mjs"
+      - "web/tests/node-unreachable-baseline.test.mjs"
+      - "web/tests/startup-connect.test.ts"
+      - "web/tests/startup-read-order.test.ts"
+    tests:
+      - "web/tests/node-health.test.mjs"
+      - "web/tests/node-unreachable-auto-retry.test.mjs"
+      - "web/tests/node-unreachable-baseline.test.mjs"
+      - "web/tests/startup-connect.test.ts"
+      - "web/tests/startup-read-order.test.ts"
+    anchors:
+      - "web/src/app/realtimeWsHandlers.ts:scheduleMultiProjectSessionReload(connectedNode)"
+      - "web/src/app/useRootReads.ts:dirs = reconcileConnectedRoots"
+      - "web/src/app/startupRoots.ts:export function reconcileConnectedRoots"

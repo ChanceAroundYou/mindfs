@@ -22,7 +22,7 @@ test("工作台扇出失败后自动重试，成功即清", () => {
 });
 
 test("托管根拉取失败后自动重试，成功即清节点离线标记", () => {
-  const roots = read("../src/app/useManagedRoots.ts");
+  const roots = read("../src/app/useRootReads.ts");
   assert.match(roots, /useNodeRetry/);
   assert.match(roots, /reportNodeLoadFailures\([\s\S]{0,240}?nodeRetry/, "失败收尾要把重试计时器接上");
   assert.match(roots, /refreshManagedRootsRef/, "重试要重跑托管根拉取");

@@ -40,3 +40,13 @@ export function sessionRootsChanged(previous: Record<string, Root>, next: Record
         before._nodeName !== item._nodeName || before._nodeColor !== item._nodeColor;
     });
 }
+
+// Reconcile against the published index, including concurrent edits on peers.
+// A failed read is not evidence that the node lost all its projects.
+export function reconcileConnectedRoots(
+  nodes: readonly { id: string }[], previous: Record<string, Root>,
+  node: string, fresh: Root[], failed: boolean,
+) {
+  const old = Object.values(previous);
+  return nodes.flatMap(n => n.id === node && !failed ? fresh : old.filter(r => r._nodeId === n.id));
+}
