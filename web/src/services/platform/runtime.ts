@@ -1,8 +1,13 @@
 import { getStoredApiBaseURL, getStoredWsBaseURL } from "../prefs/storage";
-import { getActiveNode, getNodeById, nodeRouteBase } from "../net/nodeRegistry";
+import { getActiveNode, getNodeById, nodeRouteBase as configuredBase, type NodeConnection } from "../net/nodeRegistry";
 import { isSelfNodeConnection } from "../../shared/selfNodeStore";
 import { deriveLocalNodeBase, normalizeExplicitNodeBase } from "../net/nodeBase";
 import { DEPLOY_PREFIX } from "../net/prefix";
+import { usesRelay } from "../net/nodeFailover";
+
+function nodeRouteBase(node: NodeConnection | null | undefined) {
+  return node && usesRelay(node) ? node.relayUrl! : configuredBase(node);
+}
 
 // 原生壳的平台。"native" 是「确定在壳里、但认不出具体平台」的兜底。
 // 曾经还有 "harmony"：鸿蒙 ArkTS 壳（上游带来的），已整体删除（AGENTS.md 的 fork 定制清单）。

@@ -5,6 +5,7 @@ export const zhCNNodes = {
   "nodeManager.addNode": "添加节点",
   "nodeManager.rename": "重命名",
   "nodeManager.color": "颜色",
+  "nodeManager.relayOnline": "中转在线",
   "nodeManager.online": "在线",
   "nodeManager.workerNode": "运行节点",
   "nodeManager.roleController": "主控",
