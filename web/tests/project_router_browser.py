@@ -50,43 +50,113 @@ def verify(browser, root, width, height):
     entries.nth(1).click()
     expect(page.locator("body")).to_have_attribute("data-opened", "a")
     managed.locator("summary").click()
+    page.evaluate("window.firstRequest = {model: snapshot.model, effort: snapshot.effort}")
     page.locator('button[title*="astra"]').click()
     page.get_by_text("思考等级", exact=True).click()
     page.get_by_text("medium", exact=True).click()
-    expect(page.get_by_text("下轮使用 codex astra medium")).to_be_visible()
-    assert page.evaluate("writes") == []
+    # The next event starts while the UI remains pending: capture the server
+    # snapshot only after the simulated save has completed.
+    page.wait_for_function("writes.length === 1 && snapshot.effort === 'medium'", timeout=3000)
+    assert page.evaluate("writes[0]") == dict(root="demo", node="local", token="v1",
+        action="select_agent", agent="codex", model="astra", effort="medium")
+    assert page.evaluate("snapshot.messages[2].state") == "consumed"
     page.evaluate("""() => {
-        snapshot.stop_message_id = "";
-        Object.assign(snapshot.messages[2], {state:"processed",answer:"原回合答复"});
-        document.dispatchEvent(new Event("visibilitychange"));
-    }""")
-    expect(page.get_by_text("原回合答复")).to_be_visible()
-    page.wait_for_function("writes.length === 1")
-    assert page.evaluate("writes") == [dict(root="demo", node="local", token="v1",
-                                            action="select_agent", agent="codex", model="astra", effort="medium")]
-    page.evaluate("""() => {
+        window.nextRequest = {model: snapshot.model, effort: snapshot.effort};
         snapshot.stop_message_id = "m4";
-        snapshot.messages.push({id:"m4",seq:4,state:"consumed",body:"暂停这轮"});
+        snapshot.messages.push({id:"m4",seq:4,state:"consumed",body:"事件续轮"});
         document.dispatchEvent(new Event("visibilitychange"));
     }""")
-    page.get_by_role("button", name="停止本轮回复").click()
-    page.wait_for_function("writes.length === 2")
-    assert page.evaluate("writes[1]") == dict(root="demo", node="local", token="v1", action="stop", message_id="m4")
-    # A pending model preference belongs to this binding only.
-    page.locator('button[title*="astra"]').click()
+    assert page.evaluate("nextRequest") == dict(model="codex astra", effort="medium")
+    assert page.evaluate("firstRequest.effort") == "high"
+    expect(page.get_by_text("事件续轮")).to_be_visible()
+    # Default model also supports immediate changes and restoring its default.
+    page.evaluate("""() => {
+        Object.assign(snapshot, {model:"codex", effort:"high", token:"v2"});
+        document.dispatchEvent(new Event("visibilitychange"));
+    }""")
+    expect(page.locator('button[title*="astra"]')).to_have_count(0)
+    page.locator('fieldset button[aria-expanded]').first.click()
+    page.get_by_text("思考等级", exact=True).click()
+    page.get_by_text("medium", exact=True).click()
+    page.wait_for_function("writes.length === 2 && snapshot.effort === 'medium'")
+    assert page.evaluate("writes[1]") == dict(root="demo", node="local", token="v2",
+        action="select_agent", agent="codex", model="", effort="medium")
+    page.evaluate("""() => {
+        window.defaultNextRequest = {model: snapshot.model, effort: snapshot.effort};
+        snapshot.stop_message_id = "m4b";
+        snapshot.messages.push({id:"m4b",seq:5,state:"consumed",body:"默认模型续轮"});
+        document.dispatchEvent(new Event("visibilitychange"));
+    }""")
+    assert page.evaluate("defaultNextRequest") == dict(model="codex", effort="medium")
+    expect(page.get_by_text("默认模型续轮")).to_be_visible()
+    page.locator('fieldset button[aria-expanded]').first.click()
+    page.get_by_text("思考等级", exact=True).click()
+    page.get_by_text("恢复默认", exact=True).click()
+    page.wait_for_function("writes.length === 3 && snapshot.effort === ''")
+    assert page.evaluate("writes[2].effort") == ""
+    # A rejected stale write is visible and does not alter the server snapshot.
+    page.evaluate("window.externalBeforeWrite = {effort: 'medium', token: 'v3'}")
+    page.locator('fieldset button[aria-expanded]').first.click()
     page.get_by_text("思考等级", exact=True).click()
     page.get_by_text("high", exact=True).click()
-    expect(page.get_by_text("下轮使用 codex astra high")).to_be_visible()
+    page.wait_for_function("writes.length === 4")
+    expect(page.locator('[role="alert"]').last).to_be_visible()
+    assert page.evaluate("snapshot.effort") == "medium"
+    assert page.evaluate("writes[3].token") == "v2"
+    # A genuinely different model remains queued and can be cancelled.
+    page.locator('fieldset button[aria-expanded]').first.click()
+    page.get_by_text("模型", exact=True).click()
+    page.get_by_text("Other", exact=True).click()
+    expect(page.get_by_text("下轮使用 codex other")).to_be_visible()
+    assert len(page.evaluate("writes")) == 4
+    page.get_by_role("button", name="取消").click()
+    expect(page.get_by_text("下轮使用 codex other")).to_have_count(0)
+    page.locator('fieldset button[aria-expanded]').first.click()
+    page.get_by_text("模型", exact=True).click()
+    page.get_by_text("Other", exact=True).click()
+    expect(page.get_by_text("下轮使用 codex other")).to_be_visible()
+    page.locator('fieldset button[aria-expanded]').first.click()
+    page.get_by_text("思考等级", exact=True).click()
+    page.get_by_text("high", exact=True).click()
+    expect(page.get_by_text("下轮使用 codex other high")).to_be_visible()
+    assert len(page.evaluate("writes")) == 4
     page.evaluate("""() => {
-        Object.assign(snapshot, {project_id:"p2", session_key:"s2", token:"v2", stage:"切换后",
+        snapshot.stop_message_id = "";
+        snapshot.messages[3].state = "processed";
+        document.dispatchEvent(new Event("visibilitychange"));
+    }""")
+    page.wait_for_function("writes.length === 5 && snapshot.model === 'codex other'")
+    assert page.evaluate("writes[4]") == dict(root="demo", node="local", token="v3",
+        action="select_agent", agent="codex", model="other", effort="high")
+    # The next queued choice must be discarded on a binding change.
+    page.evaluate("""() => {
+        snapshot.stop_message_id = "m5";
+        snapshot.messages.push({id:"m5",seq:6,state:"consumed",body:"新回合"});
+        document.dispatchEvent(new Event("visibilitychange"));
+    }""")
+    expect(page.get_by_text("新回合")).to_be_visible()
+    page.locator('fieldset button[aria-expanded]').first.click()
+    page.get_by_text("模型", exact=True).click()
+    page.get_by_text("Astra", exact=True).click()
+    expect(page.get_by_text("下轮使用 codex astra")).to_be_visible()
+    page.evaluate("""() => {
+        Object.assign(snapshot, {project_id:"p2", session_key:"s2", token:"v4", stage:"切换后",
                                  stop_message_id:"", messages:[]});
         document.dispatchEvent(new Event("visibilitychange"));
     }""")
     expect(plan.get_by_title("切换后", exact=True)).to_be_visible()
-    expect(page.get_by_text("下轮使用 codex astra high")).to_have_count(0)
+    expect(page.get_by_text("下轮使用 codex astra")).to_have_count(0)
     expect(page.get_by_text("已核实启动 run-one", exact=False)).to_have_count(0)
     expect(page.get_by_role("button", name="停止本轮回复")).to_have_count(0)
-    assert len(page.evaluate("writes")) == 2
+    assert len(page.evaluate("writes")) == 5
+    page.evaluate("""() => {
+        snapshot.stop_message_id = "m6";
+        snapshot.messages.push({id:"m6",seq:1,state:"consumed",body:"暂停这轮"});
+        document.dispatchEvent(new Event("visibilitychange"));
+    }""")
+    page.get_by_role("button", name="停止本轮回复").click()
+    page.wait_for_function("writes.length === 6")
+    assert page.evaluate("writes[5]") == dict(root="demo", node="local", token="v4", action="stop", message_id="m6")
     assert not errors, errors
     print(f"{width}x{height} passed")
     page.close()

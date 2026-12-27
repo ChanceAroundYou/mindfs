@@ -175,6 +175,12 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
   const modelKey = JSON.stringify([view?.project_id, view?.session_key, view?.model, view?.effort]);
   const selectNext = (agent: string, model: string, effort?: string) => {
     const change: Selection = { action: "select_agent", agent, model, effort };
+    // Effort changes on the active model affect future snapshots only. Save
+    // them now: consecutive event turns may never expose an idle interval.
+    if (effort !== undefined && view?.model.trim() === [agent, model].filter(Boolean).join(" ")) {
+      setQueued(undefined);
+      return void apply(change);
+    }
     if (!pending) return void apply(change);
     setBasis(modelKey);
     setQueued(change);

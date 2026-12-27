@@ -28,9 +28,17 @@ await build({
         };
         export async function updateWorkspace(root, node, token, action) {
           window.writes.push({root, node, token, ...action});
+          if (window.externalBeforeWrite) {
+            Object.assign(window.snapshot, window.externalBeforeWrite);
+            window.externalBeforeWrite = undefined;
+          }
+          if (window.rejectNext || token !== window.snapshot.token) {
+            window.rejectNext = false;
+            throw Error("conflict");
+          }
           if (action.action === "select_agent") {
             window.snapshot.effort = action.effort;
-            window.snapshot.model = action.agent + " " + action.model;
+            window.snapshot.model = [action.agent, action.model].filter(Boolean).join(" ");
           }
         }
       `;

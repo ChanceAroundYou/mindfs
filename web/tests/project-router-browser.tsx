@@ -19,7 +19,10 @@ Object.assign(window, {
     root_id: "demo", project_id: "p1", session_key: "s1", token: "v1", version: 1,
     goal: "交付核验", stage: "并行验收", roadmap: "建卡 → 复核 → 验收",
     model: "codex astra", effort: "high", enabled: true, ready: true,
-    agents: [{ name: "codex", models: [{ id: "astra", name: "Astra", supportEffort: true, efforts: ["medium", "high"] }] }],
+    agents: [{ name: "codex", default_model_id: "astra", models: [
+      { id: "astra", name: "Astra", supportEffort: true, efforts: ["medium", "high"] },
+      { id: "other", name: "Other", supportEffort: true, efforts: ["medium", "high"] },
+    ] }],
     stop_message_id: "m3",
     messages: [
       { id: "m1", seq: 1, state: "processed", body: "开始执行", answer: "已核实启动 run-one，仍需验收。" },

@@ -4,6 +4,22 @@
 - 测试基线 HEAD：`da9fc99e44b71e1dc612ef5532826c922cfcd013`；执行前工作区干净。HEAD 是汇总后的当前版本，不是 #296 功能提交。
 - 功能来源：`6c1ac991` 引入项目 effort 选型；`c5b8855b` 修改显式默认选型；`c71dbe71` 引入前端在途排队选型。`38ab1153` 是上一轮新增的回归测试提交；`98f7d174` 是同一测试补丁在当前历史的另一次提交，两者 patch-id 均为 `9b129fac6ec5a6f303aad21e68e8cfcd76f7c8d8`。本证据文档单独提交。
 
+## 在途档位时序修复（本次）
+
+基线 `02ae29cf5fb5b8c6b1c61bedb7abd00eaf9095d5`，工作区干净。此前复核记录仅覆盖后端直接保存，没有覆盖浏览器在途排队；旧浏览器测试明确要求 `writes=[]`。在旧实现上将其改为等待保存后运行 `.venv/bin/python web/tests/project_router_browser.py`，结果退出 1，`Page.wait_for_function: Timeout 3000ms exceeded`，复现同模型 `codex/astra` 从 `high` 选 `medium` 在 pending 时未发写入。
+
+修改 `web/src/components/task/useProjectWorkspace.ts` 的 `selectNext`：当 effort 参数存在且所选 Agent/模型与已生效配置相同时立即调用已有保存接口（包括空模型与空档位）；跨模型或跨 Agent 仍按原逻辑等待空闲，保存成功后刷新回显，失败沿用错误与刷新处理。服务端工作台快照令牌覆盖当前选型，过期请求被拒绝；`server/internal/kanban/project_router_selection.go` 的回合开始快照保证已开始请求不变。实际事件若在保存成功**之前**已取快照，仍用该快照旧值。
+
+双视口隔离浏览器用例 `web/tests/project_router_browser.py` 与 `project-router-browser.mjs`、`project-router-browser.tsx` 使用假数据服务：首轮 `codex/astra/high` pending 时发出 `select_agent(codex, astra, medium)`，保存后在 UI 持续 pending 的情况下模拟事件续轮快照为 `codex/astra/medium`；默认模型 `codex/""/high` 同样写入 `medium`，保存后模拟下一轮快照为 `codex/""/medium`，再验证恢复默认发送空 effort。并验证模拟其他客户端先改配置导致旧 token 被拒、错误提示、他人配置保留；跨模型排队的附带档位、取消、空闲后应用，以及绑定变化丢弃队列。浏览器的下一轮快照是夹具模拟，不是对 Go 服务的端到端调用。
+
+验证：
+
+- `.venv/bin/python web/tests/project_router_browser.py`：双视口 `390x844 passed`、`1280x800 passed`，退出 0。
+- `web/`: `npm run typecheck` 通过；`npm test -- project-workspace-layout.test.mjs project-workspace.test.ts agent-selector-menu-layout.test.mjs`：28 通过，0 失败。
+- `server/`: `go test -count=1 -v ./internal/kanban -run '^(TestProjectRouterSelection|TestProjectEffortNextTurn|TestProjectEffortUpgrade|TestProjectDefaultModelEffortEventContinuation)$'`：4 通过；`go test -count=1 -v ./internal/api -run '^TestProjectEffortCatalog$'`：1 通过。假适配器输出：`first=claude/""/low next=claude/""/high same_session=true; event=task-a/run-a/success processed; calls=2`。
+
+前端保存和 Go 假适配器分别验证，未联合真实服务或供应商；真实接管回执仍由项目主对话核对。下文保留先前基线和当时的测试范围。
+
 ## 2026-12-28 当前基线复核
 
 实际测试 HEAD 为 `caf0e6937ae71979b608af3a0e108006fcc4b021`，与复核快照相同，起始工作区干净。该 HEAD 是 #297 文档提交，非 #296 功能提交。此前报告的 `da9fc99e` 是旧基线；在本报告所列关键选型及测试路径中，差异是 `ProjectWorkspace.tsx`、`useProjectWorkspace.ts` 和 `project-workspace-layout.test.mjs`，由 `ed2fef99` 修改：增加发送中状态、历史合并与刷新时序处理。`selectNext` 的在途排队逻辑仍在。其他列出的关键选型、事件、Go 测试及浏览器夹具路径在两个版本间无差异。基线文件 blob 和各路径最近修改提交见 [blob 清单](project-router-296-blobs.txt)；功能、测试与两次同补丁提交的来源见下文旧基线记录。
