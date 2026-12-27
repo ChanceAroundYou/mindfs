@@ -25,7 +25,7 @@ function formatPercent(saved: number, original: number): string | null {
 // Fold latency of one request. Sub-second values stay in ms; longer ones in s.
 function formatDuration(ms: number): string | null {
   if (!Number.isFinite(ms) || ms <= 0) return null;
-  return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms)}ms`;
+  return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`;
 }
 
 export function ContextSavingIndicator(props: ContextSavingIndicatorProps) {
@@ -162,17 +162,17 @@ export function ContextSavingIndicator(props: ContextSavingIndicatorProps) {
     } else if (kind === "reused") {
       compactRows.push([t("contextSaving.toolFolds"), t("contextSaving.reusedValue", { count: String(latest.blocks) })]);
     } else {
-      compactRows.push([t("contextSaving.toolFolds"), t("contextSaving.latestKindUnknown")]);
+      if (latest.blocks > 0) compactRows.push([t("contextSaving.toolFolds"), t("contextSaving.blocksValue", { count: String(latest.blocks) })]);
     }
     if (tokenSized || savedBytes > 0) {
       const duration = formatDuration(latest.fold_ms);
       compactRows.push([
-        t("contextSaving.badgeSaved"),
+        tokenSized ? t("contextSaving.badgeSaved") : t("contextSaving.byteReduction"),
         duration ? t("contextSaving.reductionDurationValue", { saved: savedText, ms: duration }) : savedText,
       ]);
     }
   }
-  if (recent && recent.requests > 0) {
+  if (recent && recent.requests > 0 && recent.requests === recent.new_batches + recent.reused_only) {
     compactRows.push([
       t("contextSaving.recentRequests", { count: String(recent.requests) }),
       t("contextSaving.recentFoldsValue", { batches: String(recent.new_batches), reusedOnly: String(recent.reused_only) }),
@@ -233,11 +233,11 @@ export function ContextSavingIndicator(props: ContextSavingIndicatorProps) {
           ) : compactRows.map(([label, value], index) => (
             <div key={label} style={{ display: "flex", justifyContent: "space-between", gap: "12px", padding: "9px 12px", borderTop: index === 0 ? "none" : "1px solid var(--border-color)", color: "var(--text-primary)", fontSize: "12px" }}>
               <span style={{ color: "var(--text-secondary)" }}>{label}</span>
-              <span style={{ fontVariantNumeric: "tabular-nums", fontWeight: 650 }}>{value}</span>
+              <span style={{ fontVariantNumeric: "tabular-nums", fontWeight: 650, textAlign: "right", overflowWrap: "anywhere" }}>{value}</span>
             </div>
           ))}
         </div>
-        {latest && rows.length > 0 ? (
+        {rows.length > 0 ? (
           <details>
             <summary style={{ marginTop: "12px", cursor: "pointer", fontSize: "12px", color: "var(--text-secondary)" }}>
               {t("contextSaving.diagnostics")}
@@ -246,38 +246,21 @@ export function ContextSavingIndicator(props: ContextSavingIndicatorProps) {
               {rows.map(([label, value], index) => (
                 <div key={label} style={{ display: "flex", justifyContent: "space-between", gap: "12px", padding: "9px 12px", borderTop: index === 0 ? "none" : "1px solid var(--border-color)", color: "var(--text-primary)", fontSize: "12px" }}>
                   <span style={{ color: "var(--text-secondary)" }}>{label}</span>
-                  <span style={{ fontVariantNumeric: "tabular-nums", fontWeight: 650 }}>{value}</span>
+                  <span style={{ fontVariantNumeric: "tabular-nums", fontWeight: 650, textAlign: "right", overflowWrap: "anywhere" }}>{value}</span>
                 </div>
               ))}
             </div>
-            {hygieneBand ? (
-              <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "10px" }}>
-                <button
-                  type="button"
-                  onClick={() => void compact()}
-                  disabled={compactBusy}
-                  style={{ height: "34px", padding: "0 14px", borderRadius: "9px", border: "1px solid rgba(180, 83, 9, 0.32)", background: "rgba(180, 83, 9, 0.1)", color: "#b45309", cursor: compactBusy ? "default" : "pointer", fontWeight: 650, opacity: compactBusy ? 0.6 : 1 }}
-                >
-                  {compactBusy ? t("contextSaving.compacting") : t("contextSaving.compactNow")}
-                </button>
+            {latest ? (
+              <div style={{ marginTop: "8px", fontSize: "12px", lineHeight: 1.6 }}>
+                {t("contextSaving.badgeRequest")} · {tokenSized
+                  ? t("contextSaving.requestTokensValue", {
+                      req: formatTokenAmount(latest.req_tokens_est),
+                      forwarded: formatTokenAmount(latest.forward_tokens_est),
+                    })
+                  : `${formatBytes(latest.req_bytes)} → ${formatBytes(latest.folded_bytes)}`}
+                <div style={{ color: "var(--text-secondary)" }}>{t("contextSaving.requestNote")}</div>
               </div>
             ) : null}
-          </details>
-        ) : null}
-        {latest ? (
-          <details>
-            <summary style={{ marginTop: "12px", cursor: "pointer", fontSize: "12px", color: "var(--text-secondary)" }}>
-              {t("contextSaving.requestDiagnostics")}
-            </summary>
-            <div style={{ marginTop: "8px", fontSize: "12px", lineHeight: 1.6 }}>
-              {t("contextSaving.badgeRequest")} · {tokenSized
-                ? t("contextSaving.requestTokensValue", {
-                    req: formatTokenAmount(latest.req_tokens_est),
-                    forwarded: formatTokenAmount(latest.forward_tokens_est),
-                  })
-                : `${formatBytes(latest.req_bytes)} → ${formatBytes(latest.folded_bytes)}`}
-              <div style={{ color: "var(--text-secondary)" }}>{t("contextSaving.requestNote")}</div>
-            </div>
           </details>
         ) : null}
         {hygieneBand && hygiene ? (
@@ -295,6 +278,16 @@ export function ContextSavingIndicator(props: ContextSavingIndicatorProps) {
         ) : null}
         {error ? <div style={{ marginTop: "10px", padding: "9px 11px", borderRadius: "9px", background: "rgba(220, 38, 38, 0.09)", color: "#dc2626", fontSize: "12px", overflowWrap: "anywhere" }}>{error}</div> : null}
         <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "18px" }}>
+          {hygieneBand ? (
+            <button
+              type="button"
+              onClick={() => void compact()}
+              disabled={compactBusy}
+              style={{ height: "34px", padding: "0 14px", borderRadius: "9px", border: "1px solid rgba(180, 83, 9, 0.32)", background: "rgba(180, 83, 9, 0.1)", color: "#b45309", cursor: compactBusy ? "default" : "pointer", fontWeight: 650, opacity: compactBusy ? 0.6 : 1 }}
+            >
+              {compactBusy ? t("contextSaving.compacting") : t("contextSaving.compactNow")}
+            </button>
+          ) : null}
           <button type="button" onClick={() => setOpen(false)} style={{ height: "34px", padding: "0 14px", borderRadius: "9px", border: "1px solid var(--panel-border)", background: "transparent", color: "var(--text-primary)", cursor: "pointer", fontWeight: 650 }}>{t("common.close")}</button>
         </div>
       </div>

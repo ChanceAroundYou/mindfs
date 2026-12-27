@@ -135,8 +135,8 @@ test("单位统一成 token：请求、节省、折叠内容、重算都用同�
   assert.match(indicator, /const savedLabel = tokenSized\s*\?\s*formatTokenAmount\(savedTokens\)\s*:\s*formatBytes\(savedBytes\)/);
   assert.match(indicator, /t\("contextSaving\.tokensValue", \{ count: savedLabel \}\)/);
   assert.match(indicator, /t\("contextSaving\.badge", \{ saved: savedLabel \}\)/);
-  // 折叠耗时对读者没有下一步动作可做，不再占一行。
-  assert.doesNotMatch(indicator, /fold_ms|badgeFoldMs/);
+  assert.match(indicator, /formatDuration\(latest\.fold_ms\)/);
+  assert.doesNotMatch(indicator, /badgeFoldMs/);
   // 关闭按钮不要写成「取消」——这里没有可取消的操作。
   assert.match(indicator, /t\("common\.close"\)/);
 });
@@ -171,8 +171,8 @@ test("缓存命中行：折叠的代价是前缀缓存失效，命中率必须�
 });
 
 test("胶囊接口只回汇总，不下发 200 行历史", () => {
-  // 前端类型里有 recent 但从未读取；每次点开胶囊传 40–60 KB 没有意义。
-  assert.doesNotMatch(service, /recent/);
+  assert.match(service, /recent_folds\?: RecentFoldsSummary/);
+  assert.doesNotMatch(service, /recent\??:|ContextSavingEntry\[\]/);
   // gofmt 会把字段名补齐成 `Recent       []LedgerEntry`，正则必须容忍对齐空白。
   assert.doesNotMatch(ledgerGo, /Recent\s+\[\]LedgerEntry/);
 });
@@ -257,8 +257,8 @@ test("距上次压缩的活跃时长不再按档位隐藏", () => {
   // 没到阈值的会话完全看不到。现在只要 hygiene 开着就渲染。
   assert.match(indicator, /if \(hygiene\?\.enabled\) \{/);
   assert.doesNotMatch(indicator, /if \(hygieneBand && hygiene\) \{/);
-  assert.match(zh, /contextSaving\.hygieneActive": "距上次压缩"/);
-  assert.match(en, /contextSaving\.hygieneActive": "Since last compact"/);
+  assert.match(zh, /contextSaving\.hygieneActive": "压缩后活跃时长"/);
+  assert.match(en, /contextSaving\.hygieneActive": "Active time since compact"/);
   assert.match(zh, /contextSaving\.hygieneContextValue": "\{tokens\} \/ \{limit\}"/);
 });
 
@@ -327,8 +327,8 @@ test("文案在两种语言里成对存在", () => {
   assert.match(en, /"contextSaving\.savedTotalValue": "\{size\}"/);
   assert.doesNotMatch(zh, /savedTotalValue[^\n]*200/);
   assert.match(zh, /"contextSaving\.cacheHitValue": "\{percent\}（\{tokens\} tokens）"/);
-  assert.match(zh, /"contextSaving\.badgeRewriteTotal": "重算合计"/);
-  assert.match(en, /"contextSaving\.badgeRewriteTotal": "Rewritten in total"/);
+  assert.match(zh, /"contextSaving\.badgeRewriteTotal": "累计非缓存输入"/);
+  assert.match(en, /"contextSaving\.badgeRewriteTotal": "Total uncached input"/);
 });
 
 test("容量只采用上报窗口，提醒和预检常量不参与展示", () => {

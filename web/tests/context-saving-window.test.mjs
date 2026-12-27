@@ -69,7 +69,8 @@ test("real 200k and overflow never give a negative remaining count; empty ledger
   const html = render({ context_window: 200000 }, { saved_bytes: 0 }, { requests: 0 });
   expect(html).toContain("240k / 200k");
   expect(html).toMatch(/剩余窗口.*>0 tokens</);
-  expect(html).not.toMatch(/-40k|请求缩减|<details>|230k/);
+  expect(html).not.toMatch(/-40k|请求缩减|230k/);
+  expect(html.split("<details>")[0]).not.toContain("240k / 200k");
 });
 
 test("legacy rows use measured bytes when either body estimate is missing", () => {
@@ -91,4 +92,31 @@ test("mixed ledger totals cover every request without extrapolating from partial
   const html = render({}, {}, { saved_token_samples: 1, total_saved_bytes: 204800 });
   expect(html).toContain("200 KB");
   expect(html).not.toContain("60k tokens");
+});
+
+test("Live Compact keeps the screenshot's reuse, timing and batch counts outside collapsed diagnostics", () => {
+  const html = render({}, { req_tokens_est: 2114445, forward_tokens_est: 1873061, blocks: 117, fold_ms: 421 }, {
+    recent_folds: { requests: 200, new_batches: 9, reused_only: 191, latest_kind: "reused" },
+  });
+  const main = html.split("<details>")[0];
+  expect(main).toContain("Live Compact");
+  expect(main).toContain("仅复用");
+  expect(main).toContain("117");
+  expect(main).toContain("241k tokens");
+  expect(main).toContain("421 ms");
+  expect(main).toContain("最近 200 次");
+  expect(main).toContain("新增 9 批");
+  expect(main).toContain("仅复用 191 次");
+  expect(main).not.toMatch(/11%|240k|重算|剩余窗口|累计净缩减/);
+  expect(html.match(/<details>/g)).toHaveLength(1);
+  expect(html.split("</details>")[1]).toContain("立即压缩");
+});
+
+test("a legacy zero is unknown and a pressure warning without a fold still permits manual compact", () => {
+  const legacy = render().split("<details>")[0];
+  expect(legacy).not.toContain("仅复用");
+  expect(legacy).toContain("68");
+  const empty = render({}, { saved_bytes: 0 }, { requests: 0, total_saved_tokens: 0 });
+  expect(empty).toContain("立即压缩");
+  expect(empty).not.toContain("仅复用");
 });
