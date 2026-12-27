@@ -50,6 +50,7 @@ func usageProvenance(source, upstreamBaseURL string) string {
 // Non-streaming JSON responses are not scanned; Claude Code always streams.
 type usageScanner struct {
 	interrupted bool
+	terminal    bool
 	pending     []byte
 	maxLine     int
 	totals      usageTotals
@@ -133,6 +134,13 @@ func (s *usageScanner) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// The peer may disconnect after consuming the final flush but before
+// accounting runs. A successful copy and a protocol terminator prove
+// completion even if the downstream context is already cancelled.
+func (s *usageScanner) streamInterrupted(copyErr, ctxErr error) bool {
+	return copyErr != nil || (s != nil && s.interrupted) || (ctxErr != nil && (s == nil || !s.terminal))
+}
+
 func (s *usageScanner) consumeLine(line []byte) {
 	line = bytes.TrimRight(line, "\r")
 	if bytes.HasPrefix(line, []byte("event:")) {
@@ -145,8 +153,13 @@ func (s *usageScanner) consumeLine(line []byte) {
 		return
 	}
 	data := bytes.TrimSpace(line[len("data:"):])
+	if bytes.Equal(data, []byte("[DONE]")) {
+		s.terminal = true
+		return
+	}
 	// Do not parse every output delta just to look for a TTL.
 	if !bytes.Contains(data, []byte(`"usage"`)) && !bytes.Contains(data, []byte(`"prompt_cache_options"`)) &&
+		!bytes.Contains(data, []byte(`"message_stop"`)) && !bytes.Contains(data, []byte(`"response.completed"`)) &&
 		!bytes.Contains(data, []byte(`"error"`)) && !bytes.Contains(data, []byte(`"response.failed"`)) && !bytes.Contains(data, []byte(`"response.incomplete"`)) {
 		return
 	}
@@ -171,6 +184,9 @@ func (s *usageScanner) consumeLine(line []byte) {
 		s.parseFailed = true
 		s.totals = usageTotals{}
 		return
+	}
+	if event.Type == "message_stop" || event.Type == "response.completed" {
+		s.terminal = true
 	}
 	if event.Type == "error" || event.Type == "response.failed" || event.Type == "response.incomplete" || len(event.Error) > 0 && string(event.Error) != "null" {
 		s.interrupted = true

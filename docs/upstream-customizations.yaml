@@ -27965,6 +27965,14 @@ groups:
       - 'docs/plans/2026-12-27-live-compact-meta-harness.md:## 宿主、协议和能力'
       - 'docs/plans/2026-12-27-live-compact-meta-harness.md:## 实施顺序与验收'
       - 'server/internal/agent/proxy/harness_config_test.go:func TestCodexHarnessKeepsItsOwnArchiveAndLedger('
+      - 'server/internal/agent/proxy/harness.go:type hostProfile struct {'
+      - 'server/internal/agent/proxy/live_compact_projection.go:func (p *projectionProbe) predict('
+      - 'server/internal/agent/proxy/live_compact_projection_test.go:func TestLedgerResponseUsesOriginalBinding('
+      - 'server/internal/agent/proxy/live_compact_projection_test.go:func TestCompleteChatUsageSurvivesClientClose('
+      - 'server/internal/agent/pool_compact_binding_test.go:func TestCompactConflictingOwners('
+      - 'server/internal/agent/proxy/live_compact_accounting.go:func replayAccounting('
+      - 'server/internal/agent/proxy/live_compact_accounting_test.go:func TestForecastContinuity('
+      - 'server/cmd/live-compact-report/main_test.go:func TestReportInputRangeNoReadBackSurcharge('
   - id: G-WUI
     title: "登录入口按需加载工作区"
     kind: feature
@@ -28078,10 +28086,3 @@ groups:
       - "web/src/services/task/indexFlight.ts:export function beginTaskIndex"
       - "server/internal/api/http_tasks.go:svc.ListTasks(r.Context(), rootID, opts)"
       - "web/src/app/useTaskBoardIndex.ts:export function useTaskBoardIndex"
-      - 'server/internal/agent/proxy/harness.go:type hostProfile struct {'
-      - 'server/internal/agent/proxy/live_compact_projection.go:func (p *projectionProbe) predict('
-      - 'server/internal/agent/proxy/live_compact_projection_test.go:func TestLedgerResponseUsesOriginalBinding('
-      - 'server/internal/agent/pool_compact_binding_test.go:func TestCompactConflictingOwners('
-      - 'server/internal/agent/proxy/live_compact_accounting.go:func replayAccounting('
-      - 'server/internal/agent/proxy/live_compact_accounting_test.go:func TestForecastContinuity('
-      - 'server/cmd/live-compact-report/main_test.go:func TestReportInputRangeNoReadBackSurcharge('

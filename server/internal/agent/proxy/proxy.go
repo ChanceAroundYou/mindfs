@@ -441,7 +441,7 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 	}
 	_, copyErr := io.Copy(&flushWriter{w: w}, reader)
 	if scanner != nil {
-		scanner.interrupted = scanner.interrupted || copyErr != nil || r.Context().Err() != nil
+		scanner.interrupted = scanner.streamInterrupted(copyErr, r.Context().Err())
 	}
 	s.recordBoundProxyResponseUsage(resp, scanner, token, chatStateKey, turn, requestSample, messagesLedger, chatLedger, chatConversation, trackMessages)
 	if metadata != nil {

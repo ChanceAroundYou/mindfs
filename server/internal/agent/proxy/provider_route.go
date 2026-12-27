@@ -257,7 +257,7 @@ func (s *Server) handleProvider(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	usage, seen := fold.Usage{Source: fold.UsageSourceMissing, RewriteTokens: -1, MissingReason: missingReason}, false
-	if copyErr != nil || r.Context().Err() != nil || evidenceScanner != nil && evidenceScanner.interrupted {
+	if evidenceScanner.streamInterrupted(copyErr, r.Context().Err()) {
 		usage.MissingReason = "interrupted"
 	} else if scanner != nil && resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		usage, seen = scanner.Totals().Usage()

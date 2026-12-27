@@ -1,6 +1,11 @@
 package proxy
 
 import (
+	"bytes"
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -187,5 +192,61 @@ func TestCustomLedgerKeyAfterRestart(t *testing.T) {
 	}
 	if len(s.SessionFoldUsage(key)) != 0 {
 		t.Fatal("ambiguous lookup")
+	}
+}
+
+// A client can close the connection immediately after the final flush,
+// before the proxy's accounting code runs.
+type closeAfterFlush struct {
+	*httptest.ResponseRecorder
+	cancel context.CancelFunc
+}
+
+func (w *closeAfterFlush) Flush() {
+	w.ResponseRecorder.Flush()
+	if strings.Contains(w.Body.String(), "[DONE]") {
+		w.cancel()
+	}
+}
+
+func TestCompleteChatUsageSurvivesClientClose(t *testing.T) {
+	s, err := NewServerWithLiveCompact(LiveCompactConfig{Mode: LiveCompactOn, KeepRounds: 1, MinBlockTokens: 100, RailTokens: -1, MinBodyBytes: 1, ArchiveDir: t.TempDir(), ArchiveEnabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, `data: {"usage":{"prompt_tokens":100,"prompt_tokens_details":{"cached_tokens":50}}}`+"\n\ndata: [DONE]\n\n")
+	}))
+	defer up.Close()
+	s.RegisterSessionWithHarness("test", up.URL, "process", harnessAntigravity, true)
+	s.RegisterConversation("test", testConversationID, "chat-test", true)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req := httptest.NewRequest(http.MethodPost, "/p/test/v1/chat/completions", bytes.NewReader(chatFoldBody(t, 5, 8001))).WithContext(ctx)
+	w := &closeAfterFlush{httptest.NewRecorder(), cancel}
+	s.handleProxied(w, req)
+	rows := s.SessionFoldUsage("chat-test")
+	if ctx.Err() == nil || w.Code != 200 || len(rows) != 1 || rows[0].UsageCacheRead != 50 {
+		t.Fatalf("complete stream: canceled=%v status=%d rows=%d", ctx.Err(), w.Code, len(rows))
+	}
+}
+
+func TestStreamCancellationRequiresTerminator(t *testing.T) {
+	for _, line := range []string{"data: [DONE]", `data: {"type":"message_stop"}`, `data: {"type":"response.completed"}`} {
+		s := newUsageScanner()
+		s.consumeLine([]byte(`data: {"type":"message_start","usage":{"input_tokens":13}}`))
+		if !s.streamInterrupted(nil, context.Canceled) {
+			t.Fatal("incomplete response accepted")
+		}
+		s.consumeLine([]byte(line))
+		if s.streamInterrupted(nil, context.Canceled) || !s.streamInterrupted(io.ErrUnexpectedEOF, nil) {
+			t.Fatal(line)
+		}
+		s.consumeLine([]byte("event: error"))
+		if !s.streamInterrupted(nil, nil) {
+			t.Fatal("explicit failure ignored")
+		}
 	}
 }
