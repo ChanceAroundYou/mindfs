@@ -260,6 +260,8 @@ mindfs project task-preflight --root mindfs --project "$PROJECT_ID" --task "$TAS
 mindfs project takeover-task --root mindfs --project "$PROJECT_ID" --task "$TASK_ID" --binding "$BINDING_STATE" --generation "$CUTOVER_GENERATION"
 ```
 
+`task-preflight` 按原卡返回登记是否过期、到期时间、能否续期、当前接管资格及冻结状态。已有 Run 的任务不走首次移交。即使 `can_takeover=false`，仍可根据 `pilot_renewable` 判断原登记能否由操作员续期。每个执行动作继续独立核对授权。
+
 接管仅接受待处理且没有关联 Run 的任务；过程不发起工作流，部分完成时应重新预检原任务。
 
 仅原绑定、原操作者的过期登记可续接；已撤销或发生绑定、代次变化时须先查明状态。只读委托须有效后才能续接任务登记；这不批准工作流，原审批仍需单独处理。

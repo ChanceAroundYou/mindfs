@@ -239,7 +239,18 @@ func (h *HTTPHandler) handleLocalProjectTaskPreflight(w http.ResponseWriter, r *
 		respondError(w, 409, errInvalidRequest("project or task unavailable"))
 		return
 	}
-	respondJSON(w, 200, map[string]any{"root_id": root, "project_id": project, "task_id": task, "binding_state": pre.BindingState, "owner": pre.Owner, "phase": pre.Phase, "generation": pre.Generation, "unresolved_claims": pre.UnresolvedClaims, "pilot_registered": pre.ExplicitPilot, "pilot_reason": pre.Pilot.Reason, "reason": pre.Reason, "can_takeover": ready})
+	state := map[string]any{
+		"root_id": root, "project_id": project, "task_id": task,
+		"binding_state": pre.BindingState, "owner": pre.Owner, "phase": pre.Phase, "generation": pre.Generation,
+		"unresolved_claims": pre.UnresolvedClaims, "pilot_registered": pre.ExplicitPilot,
+		"pilot_reason": pre.Pilot.Reason, "reason": pre.Reason, "can_takeover": ready,
+		"pilot_expired": pre.PilotExpired, "pilot_renewable": pre.PilotRenewable, "pilot_eligible": pre.Pilot.Eligible,
+		"action_authorization_required": pre.ActionAuthorizationRequired, "frozen": pre.Frozen,
+	}
+	if !pre.PilotExpiresAt.IsZero() {
+		state["pilot_expires_at"] = pre.PilotExpiresAt
+	}
+	respondJSON(w, 200, state)
 }
 
 func (h *HTTPHandler) handleLocalProjectTakeover(w http.ResponseWriter, r *http.Request) {

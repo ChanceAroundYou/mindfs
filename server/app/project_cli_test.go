@@ -230,6 +230,11 @@ func TestProjectCLIHandOff(t *testing.T) {
 	if rec = test.do("POST", takeover, operator, takeBody); rec.Code != 409 {
 		t.Fatalf("replayed takeover: %d %s", rec.Code, rec.Body)
 	}
+	rec = test.do("GET", prePath, caller, "")
+	registered := decodeLifecycleBody(t, rec)
+	if rec.Code != 200 || registered["pilot_eligible"] != true || registered["pilot_expired"] != false || registered["pilot_renewable"] != false || registered["pilot_expires_at"] == nil || registered["action_authorization_required"] != true || registered["can_takeover"] != false {
+		t.Fatalf("registered preflight: %v", registered)
+	}
 	oldPre, err := ws.Kanban.ProjectPilotPreflight(ctx, root.ID, oldID)
 	if err != nil || !oldPre.Pilot.Eligible || oldPre.Owner != kanban.ProjectCutoverSideProject {
 		t.Fatalf("old takeover: %+v %v", oldPre, err)
