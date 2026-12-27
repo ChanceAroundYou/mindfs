@@ -24,6 +24,7 @@
 | `router_read_file` | 有 | 读取授权 | 双端实调 | 文件范围，拒绝敏感路径和链接 |
 | `router_read_log`、`router_read_git_diff` | 有 | 读取授权 | 双端入参 | 既有日志尾部与单文件差异能力 |
 | `router_validate_runflow` | 无 | 读取授权 | 双端入参，Go 实调 | 预检内联图的结构与节点参数，不申请审批或启动执行 |
+| `project_peer_status` | 无 | 主控项目主对话的有效读取回合 | 回合、收据与目标端校验测试 | 只读查询已连接节点项目，重新核对两端绑定及来源权限 |
 | `project_create_task` | 无 | 原始工作台用户消息、有效绑定和审批账户 | Codex 实调，Claude 名称校验 | 建卡回执与 Worker 执行是不同证据，移交失败保留原卡 |
 | `router_start_runflow` | 有 | 当前接管登记与审批通道 | Go 原卡审批集成 | 原审批通过后再核对 Run，拒绝跨任务和旧回合 |
 | `router_read_node_session` | 有 | 有效接管、读取委托和会话读取端口 | Go 执行行校验 | 仅当前 Run 的执行行和已关联会话。查询文本、最近已完成工具类型与状态。无工具参数，不声称正在执行 |

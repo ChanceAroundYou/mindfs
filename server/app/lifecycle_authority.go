@@ -146,6 +146,18 @@ func (r *lifecycleAuthorityResolver) ActiveProhibitions(ctx context.Context, q a
 // RecheckTarget 在目标端实际执行前再次核对项目引用、归属/决定版本、有效委托
 // 与已确认停止。它与 Authorizer 的放行判断分开保留，供本地/转发执行前闸门调用。
 func (r *lifecycleAuthorityResolver) RecheckTarget(ctx context.Context, req actionclass.Request) error {
+	return r.recheckTarget(ctx, req, false)
+}
+
+// recheckRouterPeer is only wired to the in-process active-turn bridge.
+func (r *lifecycleAuthorityResolver) recheckRouterPeer(ctx context.Context, req actionclass.Request) error {
+	if req.Action != actionclass.ActionProjectRouterStatus || req.Actor.Role != actionclass.RoleRouter || req.Actor.Source != actionclass.SourceManagedToken || !req.Actor.Resolved || req.Actor.UserID == "" || r.controllerID == "" || req.Actor.NodeID != r.controllerID || req.Target.NodeID == r.controllerID || req.Target.NodeID != req.Target.ProjectRef.NodeID || req.Target.RootID != req.Target.ProjectRef.RootID || req.Actor.TaskID != "" || req.Target.TaskID != "" {
+		return actionclass.ErrMandateMissing
+	}
+	return r.recheckTarget(ctx, req, true)
+}
+
+func (r *lifecycleAuthorityResolver) recheckTarget(ctx context.Context, req actionclass.Request, verifiedRouterTurn bool) error {
 	ref := req.Target.ProjectRef
 	if r != nil && r.sessionLinks.allowed(ctx, req) {
 		return nil
@@ -164,6 +176,18 @@ func (r *lifecycleAuthorityResolver) RecheckTarget(ctx context.Context, req acti
 	}
 	if err := r.projects.VerifyRef(ref); err != nil {
 		return fmt.Errorf("%w: %v", actionclass.ErrMandateStale, err)
+	}
+	// Remote status from a verified primary operator has no local source root.
+	// The receipt recipient rechecks the target-local owner, decision and stops.
+	if req.Action == actionclass.ActionProjectRouterStatus && req.Actor.Role == actionclass.RoleOperator && req.Actor.Source == actionclass.SourceOperatorAuth && req.Actor.Resolved && req.Actor.UserID != "" && r.controllerID != "" && req.Actor.NodeID == r.controllerID && ref.NodeID != r.controllerID && req.Target.NodeID == ref.NodeID && req.Target.RootID == ref.RootID && req.Actor.TaskID == "" && req.Target.TaskID == "" {
+		binding, ok, err := r.owners.Owner(ref.ProjectID)
+		if err != nil {
+			return actionclass.ErrOwnershipUnavailable
+		}
+		if !ok || binding.OwnerID == "" || binding.NodeID != ref.NodeID || binding.RootID != ref.RootID || binding.RootInstance != ref.RootInstance || binding.Revision != ref.Revision {
+			return actionclass.ErrMandateMissing
+		}
+		return nil
 	}
 	own, err := r.localOwnership(ref, req.Actor)
 	if err != nil {
@@ -198,7 +222,7 @@ func (r *lifecycleAuthorityResolver) RecheckTarget(ctx context.Context, req acti
 	// 本机项目工作台由登录账户、同根普通会话与工作台实例共同核准。
 	// 登记项目只创建主上下文；原 Task 的 WorkMandate 不代表工作台选型或建卡权限。
 	// 不用于其他入口，任务执行仍需独立审批。
-	if localWorkspaceCommand(req) {
+	if localWorkspaceCommand(req) || verifiedRouterTurn {
 		return recheckProjectStops(ctx, own, req)
 	}
 	record, found, err := r.owners.WorkMandate(ref.ProjectID, req.Actor.UserID, string(req.Actor.Role), req.Actor.TaskID, req.Actor.SessionKey)
@@ -328,11 +352,17 @@ func wireLifecycleAuthority(handler *api.HTTPHandler, shared sharedServices, svc
 	if handler.ProjectRefs == nil {
 		handler.ProjectRefs = resolver
 	}
+	if handler.ProjectRouterPeerRecheck == nil && handler.NodeRole.IsController() {
+		handler.ProjectRouterPeerRecheck = resolver.recheckRouterPeer
+	}
 	if handler.ProjectPeerStatusRecheck == nil {
 		handler.ProjectPeerStatusRecheck = resolver.recheckPeerStatus
 	}
 	if handler.TargetExecutionRecheck == nil {
 		handler.TargetExecutionRecheck = resolver.RecheckTarget
+	}
+	if handler.NodeRole.IsController() && handler.AgentRouter != nil && handler.DispatchRemoteEnabled && handler.DispatchNodeToken != "" && svc != nil && shared.projectMap != nil && shared.projectOwnerIndex != nil {
+		svc.SetProjectPeerStatusReader(handler.ReadProjectPeerForTurn)
 	}
 	wireLifecycleTargetGate(handler, shared, svc, link)
 }

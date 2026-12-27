@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"mindfs/server/internal/actionclass"
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/controlsync"
 	"mindfs/server/internal/kanban"
@@ -161,6 +163,24 @@ type projectPeerRefStub struct{ ref controlsync.ProjectRef }
 func (p projectPeerRefStub) ResolveProjectRef(_, _ string) (controlsync.ProjectRef, error) {
 	return p.ref, nil
 }
+func (p projectPeerRefStub) VerifyRef(ref controlsync.ProjectRef) error {
+	if ref != p.ref {
+		return errors.New("stale")
+	}
+	return nil
+}
+
+type projectPeerTestOwnership struct{ revoked bool }
+
+func (p *projectPeerTestOwnership) ResolveMandate(_ context.Context, q actionclass.MandateQuery) (actionclass.Mandate, error) {
+	if p.revoked {
+		return actionclass.Mandate{}, actionclass.ErrMandateStale
+	}
+	return actionclass.Mandate{ActorID: q.Actor.UserID, ProjectID: q.Target.ProjectRef.ProjectID, Role: q.Actor.Role, Generation: 1, DecisionVersion: 1, Scopes: []string{actionclass.ScopeRead, actionclass.ScopeCrossNode}}, nil
+}
+func (p *projectPeerTestOwnership) ActiveProhibitions(context.Context, actionclass.MandateQuery) ([]actionclass.Prohibition, error) {
+	return nil, nil
+}
 
 func TestProjectPeerStatusViaPrimaryReceipt(t *testing.T) {
 	source, target := newGovernanceFixture(t), newGovernanceFixture(t)
@@ -174,6 +194,10 @@ func TestProjectPeerStatusViaPrimaryReceipt(t *testing.T) {
 	target.handler.NodeID = "worker"
 	ref := controlsync.ProjectRef{NodeID: "worker", RootID: "root", RootInstance: "instance-1", ProjectID: "project-1", Revision: 1}
 	source.handler.ProjectRefs = projectPeerRefStub{ref: ref}
+	ownership := &projectPeerTestOwnership{}
+	source.handler.LocalAgentAuthority = actionclass.NewAuthorizer(projectPeerRefStub{ref: ref}, ownership)
+	source.handler.TargetExecutionRecheck = func(context.Context, actionclass.Request) error { return nil }
+
 	targetRef := ref
 	target.handler.ProjectPeerStatusRecheck = func(_ context.Context, received controlsync.ProjectRef) error {
 		if received != targetRef {
@@ -192,9 +216,12 @@ func TestProjectPeerStatusViaPrimaryReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	proxy := httputil.NewSingleHostReverseProxy(workerURL)
+	var consumed []byte
 	primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/project-command/verify":
+			consumed, _ = io.ReadAll(r.Body)
+			r.Body = io.NopCloser(strings.NewReader(string(consumed)))
 			source.handler.handleProjectPeerReceipt(w, r)
 		case "/relay/worker/api/project-command":
 			r.URL.Path = "/api/project-command"
@@ -216,6 +243,14 @@ func TestProjectPeerStatusViaPrimaryReceipt(t *testing.T) {
 	if got.Code != http.StatusOK || !strings.Contains(got.Body.String(), `"ready":true`) {
 		t.Fatalf("status: %d %s", got.Code, got.Body)
 	}
+	replay := httptest.NewRequest(http.MethodPost, "/api/project-command/verify?user=u1", strings.NewReader(string(consumed)))
+	replay.Header.Set(dispatchNodeTokenHeader, "fixture-only")
+	replayResult := httptest.NewRecorder()
+	source.handler.handleProjectPeerReceipt(replayResult, replay)
+	if replayResult.Code != http.StatusForbidden {
+		t.Fatalf("receipt replay accepted: %d %s", replayResult.Code, replayResult.Body)
+	}
+
 	targetRef.RootInstance = "instance-2"
 	stale := source.do(t, http.MethodGet, "/local/api/agent/project?node=worker&root=root", source.chatTok, "")
 	if stale.Code != http.StatusForbidden {

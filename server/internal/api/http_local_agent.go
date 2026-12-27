@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -10,6 +11,13 @@ import (
 )
 
 const callerTokenHeaderName = "X-MindFS-Caller-Token"
+
+type authenticatedOperatorKey struct{}
+
+func isAuthenticatedOperator(r *http.Request, id agentgw.CallerIdentity) bool {
+	userID, _ := r.Context().Value(authenticatedOperatorKey{}).(string)
+	return id.Role == agentgw.RoleOperator && userID != "" && userID == id.UserID
+}
 
 // handleLocalAgentWhoami returns the identity resolved from the caller token.
 func (h *HTTPHandler) handleLocalAgentWhoami(w http.ResponseWriter, r *http.Request) {
@@ -170,6 +178,7 @@ func (h *HTTPHandler) localAgentCaller(w http.ResponseWriter, r *http.Request) (
 			store := h.AppContext.Auth
 			user, err := store.Authenticate(name, password)
 			if err == nil && user.ID != "" && user.ID == store.PrimaryUserID() {
+				*r = *r.WithContext(context.WithValue(r.Context(), authenticatedOperatorKey{}, user.ID))
 				return agentgw.CallerIdentity{NodeName: h.NodeName, UserID: user.ID, Role: agentgw.RoleOperator}, true
 			}
 		}

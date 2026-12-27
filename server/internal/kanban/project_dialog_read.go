@@ -293,6 +293,9 @@ func (s *Service) projectDialogToolSpecs(ctx context.Context, turn *ProjectConte
 			tools = append(tools, env.projectCreateTask(turn, msg))
 		}
 	}
+	if s.projectPeerReader() != nil && turn.ContextKey == ProjectMainContextKey && turn.TaskID == "" {
+		tools = append(tools, env.projectPeerStatus(turn))
+	}
 	for i := range tools {
 		handler, name := tools[i].Handler, tools[i].Name
 		tools[i].Handler = func(ctx context.Context, args json.RawMessage) (string, error) {

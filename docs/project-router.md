@@ -247,7 +247,7 @@ mindfs project select --root mindfs --agent codex --model gpt-6.3-astra --effort
 mindfs project create-task --root mindfs --name '唤醒诊断' '请给出同一 Run 的唤醒回执和处理证据'
 ```
 
-从主控的受管普通会话查询其他节点时，可使用 `mindfs project status --root mindfs --node <节点> --json`。当前要求会话对目标项目具备有效的读取和跨节点委托，目标节点通过独立身份校验的中继通道连接。目标端会核对项目实例、负责人和停止状态。绑定不一致、中继不可用或收据已消费时拒绝查询。
+在主控上，本人经主账户认证后、或具备目标项目读取与跨节点委托的普通会话，可使用 `mindfs project status --root mindfs --node <节点> --json`。项目主对话可在有效回合内用 `project_peer_status` 查询其他节点的项目状态。目标节点通过独立身份校验的中继通道连接。一次性收据在消费时重新检查来源权限。目标端会核对项目实例、负责人和停止状态。绑定不一致、中继不可用或收据已消费时拒绝查询。
 
 负责人只要仍持有当前项目与任务的有效绑定，就无需按时续签。下列命令仅用于维护符合续期条件的旧版登记。使用前核对原始账户、根目录和绑定版本。
 

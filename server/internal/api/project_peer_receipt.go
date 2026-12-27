@@ -1,18 +1,23 @@
 package api
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"sync"
 	"time"
+
+	"mindfs/server/internal/actionclass"
 )
 
 type projectReceiptEntry struct {
-	handler *HTTPHandler
-	command string
-	expires time.Time
+	handler   *HTTPHandler
+	command   string
+	expires   time.Time
+	authority actionclass.Request
+	turnCheck func(context.Context) error
 }
 
 var projectReceipts = struct {
@@ -20,7 +25,7 @@ var projectReceipts = struct {
 	entries map[string]projectReceiptEntry
 }{entries: make(map[string]projectReceiptEntry)}
 
-func projectPeerIssue(h *HTTPHandler, cmd projectPeerCommand) (string, error) {
+func projectPeerIssue(h *HTTPHandler, cmd projectPeerCommand, authority actionclass.Request, turnCheck func(context.Context) error) (string, error) {
 	cmd.Receipt = ""
 	data, err := json.Marshal(cmd)
 	if err != nil {
@@ -39,7 +44,7 @@ func projectPeerIssue(h *HTTPHandler, cmd projectPeerCommand) (string, error) {
 			delete(projectReceipts.entries, k)
 		}
 	}
-	projectReceipts.entries[key] = projectReceiptEntry{h, string(data), now.Add(time.Minute)}
+	projectReceipts.entries[key] = projectReceiptEntry{h, string(data), now.Add(time.Minute), authority, turnCheck}
 	return key, nil
 }
 
@@ -67,6 +72,33 @@ func (h *HTTPHandler) handleProjectPeerReceipt(w http.ResponseWriter, r *http.Re
 	projectReceipts.Unlock()
 	if !found || entry.handler != h || entry.command != string(data) || !entry.expires.After(time.Now()) {
 		respondError(w, http.StatusForbidden, errInvalidRequest("invalid project receipt"))
+		return
+	}
+	if h.LocalAgentAuthority == nil || h.TargetExecutionRecheck == nil {
+		respondError(w, http.StatusForbidden, errInvalidRequest("project authority unavailable"))
+		return
+	}
+	if h.AppContext.Auth != nil {
+		user, err := h.AppContext.Auth.Get(cmd.Account)
+		if err != nil || user.Disabled || (entry.authority.Actor.Role == actionclass.RoleOperator && !user.Primary) {
+			respondError(w, http.StatusForbidden, errInvalidRequest("account no longer active"))
+			return
+		}
+	} else if entry.authority.Actor.Role == actionclass.RoleOperator || entry.authority.Actor.Role == actionclass.RoleRouter {
+		respondError(w, http.StatusForbidden, errInvalidRequest("account identity unavailable"))
+		return
+	}
+	if entry.turnCheck != nil {
+		if entry.authority.Actor.Role != actionclass.RoleRouter || entry.turnCheck(r.Context()) != nil {
+			respondError(w, http.StatusForbidden, errInvalidRequest("project turn no longer authorized"))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	decision := h.LocalAgentAuthority.Authorize(r.Context(), entry.authority)
+	if !decision.Allowed || h.TargetExecutionRecheck(r.Context(), entry.authority) != nil {
+		respondError(w, http.StatusForbidden, errInvalidRequest("project authorization revoked"))
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

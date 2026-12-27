@@ -1,13 +1,18 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
 
+	"mindfs/server/internal/actionclass"
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/controlsync"
+	"mindfs/server/internal/kanban"
 )
 
 // projectPeerCommand carries a read-only request bound to a verified project.
@@ -30,6 +35,17 @@ func (h *HTTPHandler) forwardProjectCommand(w http.ResponseWriter, r *http.Reque
 	}
 	if action != agentgw.ActionProjectRouterStatus {
 		respondError(w, http.StatusServiceUnavailable, errInvalidRequest("remote project write unavailable"))
+		return
+	}
+	if id.Role == agentgw.RoleOperator && !isAuthenticatedOperator(r, id) {
+		respondError(w, http.StatusForbidden, errInvalidRequest("authenticated operator required"))
+		return
+	}
+	if isAuthenticatedOperator(r, id) {
+		id.NodeName = from
+	}
+	if h.LocalAgentAuthority == nil || h.TargetExecutionRecheck == nil {
+		respondError(w, http.StatusServiceUnavailable, errInvalidRequest("project authority unavailable"))
 		return
 	}
 	if !h.DispatchRemoteEnabled || h.DispatchNodeToken == "" || from == "" || h.AgentRouter == nil {
@@ -66,7 +82,12 @@ func (h *HTTPHandler) forwardProjectCommand(w http.ResponseWriter, r *http.Reque
 		respondError(w, http.StatusServiceUnavailable, errInvalidRequest("verified project operation unavailable"))
 		return
 	}
-	receipt, err := projectPeerIssue(h, cmd)
+	authorityRequest, _ := h.localAgentActionRequest(r, in)
+	if authorityRequest.Target.ProjectRef != ref {
+		respondError(w, http.StatusForbidden, errInvalidRequest("project binding changed"))
+		return
+	}
+	receipt, err := projectPeerIssue(h, cmd, authorityRequest, nil)
 	if err != nil {
 		respondError(w, http.StatusServiceUnavailable, errInvalidRequest("project receipt unavailable"))
 		return
@@ -118,4 +139,75 @@ func (h *HTTPHandler) handleProjectPeerCommand(w http.ResponseWriter, r *http.Re
 		return
 	}
 	h.projectStatus(w, r, c, cmd.Root)
+}
+
+// ReadProjectPeerForTurn is wired only by the controller to its own Kanban
+// service. The live turn, source profile and both project bindings are
+// server-owned; the tool supplies only the destination node and root.
+func (h *HTTPHandler) ReadProjectPeerForTurn(ctx context.Context, turn *kanban.ProjectContextTurn, node, root string, sourceReadCheck func(context.Context) error) ([]byte, error) {
+	if h == nil || h.AppContext == nil || h.AppContext.Kanban == nil || h.LocalAgentAuthority == nil || h.ProjectRouterPeerRecheck == nil || sourceReadCheck == nil || h.ProjectRefs == nil || h.AgentRouter == nil || !h.NodeRole.IsController() || !h.DispatchRemoteEnabled || h.DispatchNodeToken == "" {
+		return nil, errors.New("project peer authority unavailable")
+	}
+	svc := h.AppContext.Kanban
+	if err := svc.ValidateProjectPeerSource(ctx, turn); err != nil {
+		return nil, err
+	}
+	from, account := h.sessionLinkNode(), h.AppContext.RuntimeUserID()
+	if h.AppContext.Auth == nil {
+		return nil, errors.New("account identity unavailable")
+	}
+	user, err := h.AppContext.Auth.Get(account)
+	if err != nil || user.Disabled {
+		return nil, errors.New("account no longer active")
+	}
+	if from == "" || account == "" || turn.Ref.NodeID != from || turn.Ref.RootID != turn.RootID {
+		return nil, errors.New("project source mismatch")
+	}
+	source, err := h.ProjectRefs.ResolveProjectRef(from, turn.RootID)
+	if err != nil || source != turn.Ref {
+		return nil, errors.New("source project binding changed")
+	}
+	peer, ok := h.AgentRouter.SessionPeer(ctx, node)
+	if !ok || peer.ID == from {
+		return nil, errors.New("unknown project peer")
+	}
+	ref, err := h.ProjectRefs.ResolveProjectRef(peer.ID, root)
+	if err != nil || ref.ProjectID == "" || ref.RootInstance == "" || ref.Revision <= 0 {
+		return nil, errors.New("target project unavailable")
+	}
+	req := actionclass.Request{Actor: actionclass.ManagedActor{UserID: account, Role: actionclass.RoleRouter, NodeID: from, RootID: turn.RootID, SessionKey: turn.SessionKey, Source: actionclass.SourceManagedToken, Resolved: true}, Action: actionclass.ActionProjectRouterStatus, Target: actionclass.Target{ProjectRef: ref, NodeID: peer.ID, RootID: root, SessionKey: turn.SessionKey, State: actionclass.TargetActive}}
+	authorize := func(check context.Context) error {
+		if err := svc.RecheckProjectPeerSource(check, turn); err != nil {
+			return err
+		}
+		current, err := h.ProjectRefs.ResolveProjectRef(from, turn.RootID)
+		if err != nil || current != turn.Ref {
+			return errors.New("source project binding changed")
+		}
+		if err := sourceReadCheck(check); err != nil {
+			return err
+		}
+		return h.ProjectRouterPeerRecheck(check, req)
+	}
+	if err := authorize(ctx); err != nil {
+		return nil, err
+	}
+	cmd := projectPeerCommand{Target: peer.ID, Account: account, Root: root, Action: agentgw.ActionProjectRouterStatus, Ref: ref}
+	receipt, err := projectPeerIssue(h, cmd, req, authorize)
+	if err != nil {
+		return nil, err
+	}
+	cmd.Receipt = receipt
+	data, err := json.Marshal(cmd)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := h.AgentRouter.PostControllerProjectPeer(ctx, peer, account, data, map[string]string{dispatchNodeTokenHeader: h.DispatchNodeToken, lifecycleOriginNodeHeaderName: from})
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("project peer status failed: HTTP %d", resp.StatusCode)
+	}
+	return resp.Body, nil
 }
