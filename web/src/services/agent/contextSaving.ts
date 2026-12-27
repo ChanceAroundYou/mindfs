@@ -57,6 +57,17 @@ export type ContextSavingEntry = {
   usage_provenance: "upstream" | "relay" | "";
 };
 
+/**
+ * 最近 N 次折叠请求的汇总。后端可选字段：旧服务端可能整体缺失；
+ * latest_kind 为 "unknown" 时，不能把旧版行的 new_blocks=0 当作仅复用。
+ */
+export type RecentFoldsSummary = {
+  requests: number;
+  new_batches: number;
+  reused_only: number;
+  latest_kind: "new" | "reused" | "unknown";
+};
+
 /** 「超长会话」三档结论，由服务端的 EvaluateHygiene 纯函数给出。 */
 export type SessionHygieneState = "normal" | "notice" | "hint" | "disabled";
 
@@ -113,6 +124,8 @@ export type SessionContextSaving = {
   total_context_tokens: number;
   total_folded_tokens: number;
   context_token_samples: number;
+  /** 最近 N 次折叠请求的汇总；旧服务端可能缺失。 */
+  recent_folds?: RecentFoldsSummary;
   /** 超长会话提示的状态；折叠省了多少与它无关。 */
   hygiene: SessionHygiene;
 };
