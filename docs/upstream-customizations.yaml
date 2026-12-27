@@ -25237,6 +25237,9 @@ groups:
       - server/internal/kanban/project_multi_approval_test.go
       - server/internal/kanban/project_multi_test.go
       - server/internal/kanban/project_pilot_control_test.go
+      # TestProjectLegacyUpgradeTwoNodes：旧版同号任务分库重复升级并重开备份，
+      # 保留原文、附件引用、模板、待批项、等待、启动记录、未知认领和撤销状态。
+      - server/internal/kanban/project_legacy_upgrade_test.go
       - server/internal/kanban/project_restore_upgrade_test.go
       - server/internal/kanban/project_pilot_upgrade_test.go
       - server/internal/kanban/project_sibling.go
@@ -25245,6 +25248,10 @@ groups:
       - server/internal/kanban/project_task_wake_test.go
       - server/internal/kanban/project_task_workspace.go
       - server/internal/kanban/project_task_workspace_test.go
+      # TestWriterGateConcurrentOverlappingWriters、TestWriterGateRealNestedGitWorktree：
+      # 同树父子和别名必须互斥，独立检出的工作树仍可并行，避免预检后出现双写。
+      - server/internal/kanban/writer_gate_overlap.go
+      - server/internal/kanban/writer_gate_overlap_test.go
       - server/internal/kanban/project_turn_receipt.go
       - server/internal/kanban/project_usage.go
       - server/internal/kanban/router_agent_types.go
