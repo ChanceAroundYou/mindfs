@@ -129,6 +129,7 @@ func (s *Service) ProjectPilotPreflight(ctx context.Context, rootID, taskID stri
 		} else {
 			out.Pilot = status
 			if status.Eligible && s.legacyProjectOwnerAccess(ctx, main, pilot) {
+				out.PilotRevision = s.projectOwnerRevision(ctx, main, pilot)
 				out.PilotExpiresAt = time.Time{}
 				out.PilotExpired = false
 			}
