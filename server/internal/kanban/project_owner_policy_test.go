@@ -302,3 +302,21 @@ func TestProjectOwnerNonroutineWithoutApprovalChannel(t *testing.T) {
 		t.Fatalf("claims=%d err=%v", count, err)
 	}
 }
+
+func TestProjectOwnerReplyReviewNeedsUser(t *testing.T) {
+	f := newLCDialogActionFixture(t, "reply-review", nil)
+	user := func() string { return "operator" }
+	f.svc.SetApprovalUserProvider(user)
+	f.svc.SetApprovalCreator(NewPendingAskApprovalLifecycle(f.svc, user))
+	i := ProjectActionIntent{RootID: f.rootID, NodeID: f.ref.NodeID, RequestID: "reply-review", ActionID: "review-message", Scope: "review", ActorID: user(), TaskID: f.tasks["task-a"], PilotExpiresNS: -5}
+	payload, _ := json.Marshal(projectCloseoutProposal{Kind: i.Scope, Args: projectCloseoutArgs{TaskID: i.TaskID, DirectReply: true, Reviewer: &RouterSelection{Agent: "codex", Model: "test"}}})
+	snap := projectActionSnapshot{"review-message", 0, string(payload)}
+	var requested *projectApprovalRequested
+	if err := f.svc.requestProjectActionApproval(t.Context(), f.store, i, snap); !errors.As(err, &requested) {
+		t.Fatalf("expected original approval card: %v", err)
+	}
+	card, err := NewPendingAskStore(f.store.db).GetPendingAsk(t.Context(), requested.ApprovalID)
+	if err != nil || card.Status != PendingAskStatusPending || card.DecidedBy != "" || card.ExecutionClaimToken != "" {
+		t.Fatalf("card=%+v err=%v", card, err)
+	}
+}

@@ -26373,6 +26373,7 @@ groups:
       - 'server/internal/kanban/project_owner_policy_test.go:func TestProjectOwnerClaimConcurrentReplay('
       - 'server/internal/kanban/project_owner_policy_test.go:func TestProjectOwnerMultiStartSameTurn('
       - 'server/internal/kanban/project_owner_policy_test.go:func TestProjectOwnerNonroutineWithoutApprovalChannel('
+      - 'server/internal/kanban/project_owner_policy_test.go:func TestProjectOwnerReplyReviewNeedsUser('
       - 'server/internal/kanban/project_direct_review_test.go:func TestProjectDirectCloseoutWithoutRun('
       - 'server/internal/kanban/project_peer_status_tool_test.go:func TestProjectPeerWritesBoundToUserTurn('
       - 'server/internal/kanban/project_action_selection_test.go:func TestProjectDirectSelectionSurvivesHandoff('

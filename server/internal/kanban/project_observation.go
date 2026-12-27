@@ -120,10 +120,7 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 			rows[key] = row
 		}
 		reason := ""
-		switch {
-		case writeErr != nil:
-			reason = "decision_version_changed"
-		case !turn.CanCreateProjectTask():
+		if !turn.CanCreateProjectTask() {
 			reason = "workspace_user_turn_required"
 		}
 		describe := func(key, reason string, approval bool) {
@@ -158,14 +155,23 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 			}
 		}
 		describe("router_read_node_session", workerReason, false)
-		if writeErr != nil {
-			reason = "decision_version_changed"
-		}
 		for _, name := range []string{projectActionToolName, "project_record_acceptance", "project_request_repair", "project_control_node", "project_review", "project_schedule_check", "project_control_run", "project_complete_task", "project_archive_task"} {
 			describe(name, reason, anyDelegated)
 			row := rows[name]
 			row.ApprovalPolicy = "owner_routine_auto; high_risk_requires_approval; timed_delegation_requires_approval"
+			if name == "project_review" {
+				row.ApprovalPolicy += "; direct_reply_requires_approval"
+			}
 			rows[name] = row
+		}
+		if writeErr != nil {
+			for name, spec := range specs {
+				if spec.Class == RouterToolWrite || spec.Mutability == RouterToolMutable {
+					row := rows[name]
+					row.Available, row.Reason = false, "decision_version_changed"
+					rows[name] = row
+				}
+			}
 		}
 		result := []projectCapability{}
 		for _, row := range rows {

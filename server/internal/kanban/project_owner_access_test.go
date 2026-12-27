@@ -54,6 +54,13 @@ func TestProjectOwnerEffectiveAccess(t *testing.T) {
 			f.svc.ProjectTaskIntake = func(context.Context, ProjectContext, string, string, func() error) (string, error) {
 				return "created", nil
 			}
+			f.svc.SetProjectPeerStatusReader(func(context.Context, *ProjectContextTurn, string, string, func(context.Context) error) ([]byte, error) {
+				return []byte(`{}`), nil
+			})
+			f.svc.SetProjectPeerWriter(func(context.Context, *ProjectContextTurn, string, string, ProjectPeerWrite, func(context.Context) error) ([]byte, error) {
+				t.Error("stale peer write dispatched")
+				return nil, nil
+			})
 			called := false
 			f.agent.run = func(ctx context.Context, req RouterAgentRequest) (RouterAgentResult, error) {
 				called = true
@@ -99,13 +106,15 @@ func TestProjectOwnerEffectiveAccess(t *testing.T) {
 				}
 				check("project_tasks", "{}", owner)
 				if owner {
-					for _, name := range []string{"project_create_task", "project_complete_task"} {
+					for _, name := range []string{"project_create_task", "project_complete_task", "project_peer_create_task", "project_peer_select"} {
 						status := check("router_capabilities", `{"name":"`+name+`"}`, true)
 						if !strings.Contains(status, `"reason":"decision_version_changed"`) {
 							t.Errorf("stale %s reported as writable: %s", name, status)
 						}
 					}
 					check("project_create_task", `{"name":"must fail"}`, false)
+					check("project_peer_create_task", `{"node":"other","root":"dest","task_seq":1,"name":"test"}`, false)
+					check("project_peer_select", `{"node":"other","root":"dest","agent":"codex","model":"test"}`, false)
 					if turn.ValidateToolCall(ctx, "project_complete_task") == nil {
 						t.Error("external decision must invalidate writes")
 					}
