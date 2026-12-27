@@ -48,43 +48,70 @@ type WriterGate struct {
 type workspaceLock struct {
 	mu        sync.Mutex
 	shared    int
+	intent    int
 	exclusive bool
 	waiters   []*workspaceWaiter
 }
 
 type workspaceWaiter struct {
-	exclusive bool
-	ready     chan struct{}
+	mode  workspaceMode
+	ready chan struct{}
 }
 
-// grantLocked 按 FIFO 唤醒尽可能多的等待者。独占者之前不能被后来的共享者插队，
-// 否则持续有写节点进来时合并永远等不到「共享归零」的窗口。
+type workspaceMode uint8
+
+const (
+	workspaceShared workspaceMode = iota
+	workspaceExclusive
+	workspaceIntent
+)
+
+func (l *workspaceLock) canGrant(mode workspaceMode) bool {
+	switch mode {
+	case workspaceExclusive:
+		return !l.exclusive && l.shared == 0 && l.intent == 0
+	case workspaceShared:
+		return !l.exclusive && l.intent == 0
+	default:
+		return !l.exclusive && l.shared == 0
+	}
+}
+func (l *workspaceLock) add(mode workspaceMode) {
+	switch mode {
+	case workspaceExclusive:
+		l.exclusive = true
+	case workspaceShared:
+		l.shared++
+	case workspaceIntent:
+		l.intent++
+	}
+}
+func (l *workspaceLock) remove(mode workspaceMode) {
+	switch mode {
+	case workspaceExclusive:
+		l.exclusive = false
+	case workspaceShared:
+		l.shared--
+	case workspaceIntent:
+		l.intent--
+	}
+}
+
+// grantLocked grants compatible waiters in FIFO order.
 func (l *workspaceLock) grantLocked() {
 	for len(l.waiters) > 0 {
 		waiter := l.waiters[0]
-		if waiter.exclusive {
-			if l.exclusive || l.shared > 0 {
-				return
-			}
-			l.exclusive = true
-		} else {
-			if l.exclusive {
-				return
-			}
-			l.shared++
+		if !l.canGrant(waiter.mode) {
+			return
 		}
+		l.add(waiter.mode)
 		l.waiters = l.waiters[1:]
 		close(waiter.ready)
 	}
 }
-
-func (l *workspaceLock) release(exclusive bool) {
+func (l *workspaceLock) release(mode workspaceMode) {
 	l.mu.Lock()
-	if exclusive {
-		l.exclusive = false
-	} else {
-		l.shared--
-	}
+	l.remove(mode)
 	l.grantLocked()
 	l.mu.Unlock()
 }
@@ -189,8 +216,21 @@ func normalizeWorkspaceKey(path, branch string) workspaceGateKey {
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs
 	}
-	if resolved, err := filepath.EvalSymlinks(path); err == nil {
-		path = resolved
+	// Resolve the longest existing prefix too: a not-yet-created child of a
+	// symlink must still share identity with the corresponding physical path.
+	prefix := path
+	for {
+		if resolved, err := filepath.EvalSymlinks(prefix); err == nil {
+			if suffix, err := filepath.Rel(prefix, path); err == nil {
+				path = filepath.Join(resolved, suffix)
+			}
+			break
+		}
+		next := filepath.Dir(prefix)
+		if next == prefix {
+			break
+		}
+		prefix = next
 	}
 	return workspaceGateKey{path: path}
 }
@@ -211,26 +251,19 @@ func (g *WriterGate) workspaceLockFor(key workspaceGateKey) *workspaceLock {
 
 // acquireWorkspace 取得物理工作树上的共享或独占许可。key 不含 task/账户：
 // 同一个目录无论被哪个 Task 或哪个账户的 Service 命中，都走同一把锁。
-func (g *WriterGate) acquireWorkspace(ctx context.Context, path, branch string, exclusive bool) (func(), error) {
+func (g *WriterGate) acquireWorkspaceExact(ctx context.Context, path, branch string, mode workspaceMode) (func(), error) {
 	lock := g.workspaceLockFor(normalizeWorkspaceKey(path, branch))
 	releaseOnce := sync.Once{}
-	release := func() { releaseOnce.Do(func() { lock.release(exclusive) }) }
+	release := func() { releaseOnce.Do(func() { lock.release(mode) }) }
 
 	lock.mu.Lock()
 	// 有空位且没人排队就立即拿到；队列非空时按 FIFO 排，避免新来者插队。
-	if len(lock.waiters) == 0 {
-		if exclusive && !lock.exclusive && lock.shared == 0 {
-			lock.exclusive = true
-			lock.mu.Unlock()
-			return release, nil
-		}
-		if !exclusive && !lock.exclusive {
-			lock.shared++
-			lock.mu.Unlock()
-			return release, nil
-		}
+	if len(lock.waiters) == 0 && lock.canGrant(mode) {
+		lock.add(mode)
+		lock.mu.Unlock()
+		return release, nil
 	}
-	waiter := &workspaceWaiter{exclusive: exclusive, ready: make(chan struct{})}
+	waiter := &workspaceWaiter{mode: mode, ready: make(chan struct{})}
 	lock.waiters = append(lock.waiters, waiter)
 	lock.mu.Unlock()
 
@@ -242,11 +275,7 @@ func (g *WriterGate) acquireWorkspace(ctx context.Context, path, branch string, 
 		if !lock.removeWaiterLocked(waiter) {
 			// 取消与授予同时发生且 select 选了取消：许可已经在手，必须归还，
 			// 否则该物理树的锁永久泄漏，后续合并/写节点全部堵死。
-			if exclusive {
-				lock.exclusive = false
-			} else {
-				lock.shared--
-			}
+			lock.remove(mode)
 		}
 		lock.grantLocked()
 		lock.mu.Unlock()
@@ -267,23 +296,20 @@ func (g *WriterGate) AcquireWorkspaceShared(ctx context.Context, path, branch st
 	return g.acquireWorkspace(ctx, path, branch, false)
 }
 
-// TryAcquireWorkspace 不阻塞地取**独占**许可：树被任何写者持有或有等待者时返回 false。
-func (g *WriterGate) TryAcquireWorkspace(path, branch string) (bool, func()) {
-	lock := g.workspaceLockFor(normalizeWorkspaceKey(path, branch))
-	lock.mu.Lock()
-	defer lock.mu.Unlock()
-	if lock.exclusive || lock.shared > 0 || len(lock.waiters) > 0 {
-		return false, nil
-	}
-	lock.exclusive = true
-	releaseOnce := sync.Once{}
-	return true, func() { releaseOnce.Do(func() { lock.release(true) }) }
-}
-
-// IsWorkspaceHeld 报告该物理工作树当前是否被任何写者持有。
+// IsWorkspaceHeld reports writers at this path, its ancestors, or descendants.
 func (g *WriterGate) IsWorkspaceHeld(path, branch string) bool {
-	lock := g.workspaceLockFor(normalizeWorkspaceKey(path, branch))
+	key := normalizeWorkspaceKey(path, branch)
+	for _, ancestor := range workspaceAncestors(key.path) {
+		lock := g.workspaceLockFor(normalizeWorkspaceKey(ancestor, ""))
+		lock.mu.Lock()
+		held := lock.exclusive || lock.shared > 0
+		lock.mu.Unlock()
+		if held {
+			return true
+		}
+	}
+	lock := g.workspaceLockFor(key)
 	lock.mu.Lock()
 	defer lock.mu.Unlock()
-	return lock.exclusive || lock.shared > 0
+	return lock.exclusive || lock.shared > 0 || lock.intent > 0
 }

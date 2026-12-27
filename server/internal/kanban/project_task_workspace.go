@@ -174,11 +174,18 @@ func (e *projectRunflowActionExecutor) checkProjectWorkspaceBindings(ctx context
 			}
 			continue
 		}
-		if projectWorkspaceOverlaps(target, other) {
+		if projectWorkspaceOverlaps(target, other) && !projectWorkspaceSeparateCheckouts(target, other) {
 			return fmt.Errorf("project workspace: task #%d (%s) already uses an overlapping workspace", number, id)
 		}
 	}
 	return rows.Err()
+}
+
+// Separate Git checkouts retain their own workspace identity even when one
+// linked worktree is stored beneath the other checkout's directory.
+func projectWorkspaceSeparateCheckouts(a, b string) bool {
+	rootA, rootB := workspaceGitRoot(a), workspaceGitRoot(b)
+	return rootA != "" && rootB != "" && rootA != rootB
 }
 
 func projectWorkspaceOverlaps(a, b string) bool {

@@ -2,6 +2,8 @@ package kanban
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -229,5 +231,52 @@ func TestWriterGateTryAcquire(t *testing.T) {
 		t.Fatal("TryAcquire failed on a free key")
 	} else {
 		rel()
+	}
+}
+
+func TestWriterGateOverlappingWorkspaces(t *testing.T) {
+	parent := t.TempDir()
+	child := filepath.Join(parent, "child")
+	if err := os.Mkdir(child, 0700); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(parent, alias); err != nil {
+		t.Fatal(err)
+	}
+	sibling := t.TempDir()
+	for _, tc := range []struct {
+		name, held, candidate string
+		conflict              bool
+	}{
+		{"same", parent, parent, true}, {"symlink", parent, alias, true},
+		{"child", parent, child, true}, {"ancestor", child, parent, true},
+		{"independent", parent, sibling, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gate := NewWriterGate()
+			svc := &Service{WriterGate: gate}
+			release, err := svc.AcquireWorkflowNodeWriter(context.Background(), WorkflowNode{}, tc.held, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer release()
+			ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+			defer cancel()
+			other, err := svc.AcquireWorkflowNodeWriter(ctx, WorkflowNode{}, tc.candidate, "")
+			if tc.conflict {
+				if err != context.DeadlineExceeded {
+					if other != nil {
+						other()
+					}
+					t.Fatalf("writer was not excluded: %v", err)
+				}
+			} else {
+				if err != nil {
+					t.Fatal(err)
+				}
+				other()
+			}
+		})
 	}
 }
