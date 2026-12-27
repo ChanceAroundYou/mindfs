@@ -8,6 +8,11 @@ import type { RelatedWorktree, Session } from "../services/session";
 // session.meta.updated / session.related_files.updated 两个 handler，
 // 从 realtimeWsHandlers.ts 抽出；与主工厂共用同一 (ctx, local) 契约。
 
+function realtimeEventNode(payload: any): string | undefined {
+  const node = payload?._nodeId || payload?.nodeId;
+  return typeof node === "string" ? node.trim() || undefined : undefined;
+}
+
 export function createSessionMetaHandlers(
   ctx: RealtimeEventsContext,
   local: RealtimeWsHandlersLocal,
@@ -48,7 +53,7 @@ export function createSessionMetaHandlers(
             );
             bumpCacheVersion();
             if (multiProjectSessionsEnabled) {
-              scheduleMultiProjectSessionReload();
+              scheduleMultiProjectSessionReload(realtimeEventNode(payload));
             }
             return;
           }
@@ -269,7 +274,7 @@ export function createSessionMetaHandlers(
             void loadSessionsForRoot(rootID, { replace: true });
           }
           if (multiProjectSessionsEnabled) {
-            scheduleMultiProjectSessionReload();
+            scheduleMultiProjectSessionReload(realtimeEventNode(payload));
           }
         }
     },

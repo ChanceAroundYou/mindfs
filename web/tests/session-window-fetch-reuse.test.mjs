@@ -34,13 +34,10 @@ test("window fetch: settled result is reused only when the caller opts in", () =
 
 test("window fetch: only successful results are reused", () => {
   // 失败不进复用表：否则一次网络抖动会让接下来这段时间内都拿不到数据。
-  assert.match(fetchSrc, /if \(value && reuseWithinMs > 0\)/);
+  assert.match(fetchSrc, /if \(value && reuseWithinMs > 0 && windowInflight\.get\(inflightKey\) === promise\)/);
   assert.match(fetchSrc, /windowSettled\.set\(inflightKey/);
 });
 
 test("window fetch: reuse key keeps nodeId and all window params", () => {
-  assert.match(
-    fetchSrc,
-    /const inflightKey = `\$\{nodeId\}::\$\{rootId\}::\$\{sessionKey\}::\$\{opts\?\.beforeSeq \|\| 0\}::\$\{opts\?\.latest \|\| 0\}::\$\{limit\}`/,
-  );
+  assert.match(fetchSrc, /JSON\.stringify\(\[user\?\.id \|\| "", user\?\.username \|\| "", url\]\)/);
 });

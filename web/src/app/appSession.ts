@@ -138,15 +138,7 @@ export function latestExchangeText(
   return "";
 }
 
-/**
- * 多节点「正在回复」刷新后的合并：只重算本轮**成功**拉到的那几个节点，其余节点原样保留。
- *
- * 整体替换会同时踩两个坑，所以这里是逐节点增量：
- *  - 节点不可达却当成「没有在回复」→ 灯被误灭；
- *  - 切节点时（selectRootNode → nodes-changed → 立即刷新）整体替换 → 旧节点在跑的
- *    会话当场全灭，正是「切节点一定丢运行状态」那个机制。
- * 空 nodeId 键（历史单节点格式）无法反推归属，一律保留。
- */
+/** 只替换本轮成功的节点；旧式无节点键继续保留。 */
 export function mergeReplyingStateByNode(
   previous: Record<string, boolean>,
   fresh: Record<string, boolean>,
@@ -156,12 +148,12 @@ export function mergeReplyingStateByNode(
   const next: Record<string, boolean> = {};
   for (const [key, value] of Object.entries(previous || {})) {
     const nid = sessionKeyNodeId(key);
-    if (nid && ok.has(nid)) {
-      continue; // 本轮成功拉到，会用新值覆盖
-    }
+    if (nid && ok.has(nid)) continue; // 成功节点由新值覆盖
     next[key] = value;
   }
-  return Object.assign(next, fresh);
+  Object.assign(next, fresh);
+  const keys = Object.keys(next);
+  return keys.length === Object.keys(previous).length && keys.every((key) => Object.prototype.hasOwnProperty.call(previous, key) && previous[key] === next[key]) ? previous : next;
 }
 
 export function applyPendingToMultiProjectGroups(
@@ -169,7 +161,9 @@ export function applyPendingToMultiProjectGroups(
   pendingByKey: Record<string, boolean>,
   awaitingByKey?: Record<string, boolean>,
 ): MultiProjectSessionGroup[] {
-  return groups.map((group) => {
+  let groupsChanged = false;
+  const result = groups.map((group) => {
+    let sessionsChanged = false;
     const sessions = group.sessions.map((session) => {
       const key = scopeSessionKey(group._nodeId || "", group.rootId, session.key || session.session_key);
       const next: any = {
@@ -177,26 +171,31 @@ export function applyPendingToMultiProjectGroups(
         pending: !!pendingByKey[key],
       };
       if (awaitingByKey) {
-        // 键**存在**才作数：存在 = 轮询问过这条会话，知道它到底在不在等回答；
-        // 缺席 = 不知道（节点没问到 / 这条会话不在活跃列表里），不能拿来清徽标。
         const known = Object.prototype.hasOwnProperty.call(awaitingByKey, key);
         const awaiting = known ? awaitingByKey[key] === true : false;
         next.awaiting_answer = awaiting;
         if (known) {
-          // 问号徽标（名字上方）跟「等回答」这一份真相走：答完立刻灭。
-          // 同节点毫秒级（后端提交答案即清库 + 广播 session.meta.updated），
-          // 跨节点 ≤5s（本函数的轮询通道）。
           next.aux_flags = {
             ...normalizeSessionAuxFlags((session as any).aux_flags),
             ask_user_waiting: awaiting,
           };
         }
       }
+      const flagsBefore = (session as any).aux_flags;
+      const flagsAfter = next.aux_flags;
+      const flagsEqual = flagsBefore === flagsAfter || (flagsBefore && flagsAfter &&
+        Object.keys(flagsBefore).length === Object.keys(flagsAfter).length &&
+        Object.keys(flagsBefore).every((key) => flagsBefore[key] === flagsAfter[key]));
+      if ((session as any).pending === next.pending &&
+          (session as any).awaiting_answer === next.awaiting_answer && flagsEqual) return session;
+      sessionsChanged = true;
       return next as SessionItem;
     }) as SessionItem[];
-    // 盖章后重排：在跑的会话压过已完成的会话（排序规则见 sessionListMerge）。
+    if (!sessionsChanged) return group;
+    groupsChanged = true;
     return { ...group, sessions: mergeSessionItems(sessions, []) };
   });
+  return groupsChanged ? result : groups;
 }
 export function sessionInputHistory(session: { exchanges?: Array<{ role?: string; content?: string }> } | null | undefined): string[] {
   const exchanges = Array.isArray(session?.exchanges) ? session.exchanges : [];

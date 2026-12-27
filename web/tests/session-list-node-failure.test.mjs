@@ -142,17 +142,17 @@ assert.match(
 
 assert.match(
   realtime,
-  /"session\.created":[\s\S]*?scheduleMultiProjectSessionReload\(\);/,
+  /"session\.created":[\s\S]*?scheduleMultiProjectSessionReload\(realtimeEventNode\(payload\)\);/,
   "session.created must trigger a list reload (that's the whole point of the event)",
 );
 assert.doesNotMatch(
   realtime,
-  /"session\.created":[\s\S]*?scheduleMultiProjectSessionReload\(\);[\s\S]{0,400}?void loadMultiProjectSessionGroups\(\);/,
+  /"session\.created":[\s\S]*?scheduleMultiProjectSessionReload\(realtimeEventNode\(payload\)\);[\s\S]{0,400}?void loadMultiProjectSessionGroups\(\);/,
   "session.created must not also fire an un-debounced reload — it is now emitted by every session-creating path",
 );
 assert.match(
   app,
-  /const scheduleMultiProjectSessionReload = useCallback\(\(\) => \{[\s\S]*?\}, MULTI_PROJECT_RELOAD_DEBOUNCE_MS\);/,
+  /const scheduleMultiProjectSessionReload = useCallback\(\(nodeId\?: string\) => \{[\s\S]*?\}, MULTI_PROJECT_RELOAD_DEBOUNCE_MS\);/,
   "App must expose a debounced multi-project reload scheduler",
 );
 assert.match(

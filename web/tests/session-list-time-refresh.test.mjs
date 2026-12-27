@@ -122,7 +122,7 @@ const pollSource = stripComments(fs.readFileSync(
 assert.match(pollSource, /completedPendingKeys\s*\(/, "轮询必须使用不排除激活节点的差分");
 assert.match(
   pollSource,
-  /completedAnyNode\.length\s*>\s*0[\s\S]{0,200}reloadListRef\.current\?\.\(\)/,
+  /completedAnyNode\.length\s*>\s*0[\s\S]{0,200}reloadListRef\.current\?\.\(nid\)/,
   "完成差分命中后必须调用列表重拉入口",
 );
 assert.match(

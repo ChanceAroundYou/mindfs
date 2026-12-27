@@ -25,6 +25,7 @@ import { useSessionSidebarView } from "./useSessionSidebarView";
 import { useSessionStreamCache } from "./useSessionStreamCache";
 import { useI18n } from "../i18n";
 import { protectedAPIReady } from "../services/net/api";
+import { currentUser } from "../services/net/authGate";
 import { NodeRetryTimer } from "../services/net/nodeRetry";
 import { keepActivityTime } from "../services/session/sessionListMerge";
 import { getActiveNode, getNodeById, getNodes } from "../services/net/nodeRegistry";
@@ -33,6 +34,12 @@ import { resolveGroupColor } from "../shared/sessionGroupDisplay";
 import { mergeSessionItems } from "../services/session/sessionListMerge";
 import { multiProjectGroupScope } from "../services/session/groupScope";
 import type { SessionListWrites } from "./appSessionWrites";
+import { NodeRequestFlights } from "./nodeRequestFlights";
+
+function currentAccountKey(): string {
+  const user = currentUser();
+  return JSON.stringify([user?.id || "", user?.username || ""]);
+}
 
 export type UseMultiProjectSessionsParams = {
   applyPendingToMultiProjectGroups: (groups: MultiProjectSessionGroup[], pendingByKey: Record<string, boolean>) => any;
@@ -105,6 +112,8 @@ export function useMultiProjectSessions(params: UseMultiProjectSessionsParams) {
   // 节点拉失败后按退避节奏自动重拉会话组，恢复后「连不上」标记自动消失。
   const retries = useRef(new Map<string, NodeRetryTimer>());
   const latestRequests = useRef(new Map<string, number>());
+  const flights = useRef(new NodeRequestFlights());
+  const activeLoads = useRef(0);
   useEffect(() => () => {
     for (const timer of retries.current.values()) timer.clear();
     retries.current.clear();
@@ -277,11 +286,12 @@ export function useMultiProjectSessions(params: UseMultiProjectSessionsParams) {
     },
     [rootSessionKey, setBoundSessionForRoot, setDrawerSessionForRoot, bumpCacheVersion],
   );
-  const loadMultiProjectSessionGroups = useCallback(async (retryNode?: string) => {
+  const loadMultiProjectSessionGroups = useCallback(async (retryNode?: string, invalidate = false) => {
     if (!multiProjectSessionsEnabled || !protectedAPIReady()) {
       return;
     }
-    const seq = ++multiProjectLoadSeqRef.current;
+    const account = currentAccountKey();
+    activeLoads.current++;
     setMultiProjectSessionsLoading(true);
     try {
       const nodeIdsFromNodes = getNodes()
@@ -299,10 +309,15 @@ export function useMultiProjectSessions(params: UseMultiProjectSessionsParams) {
       if (fallback) {
         nodeIds.push(getNodeIdForRoot(String(currentRootIdRef.current || "")) || String(getActiveNode()?.id || "").trim());
       }
-      await Promise.all(nodeIds.filter(nid => !retryNode || retryNode === nid).map(async nodeId => {
-        latestRequests.current.set(nodeId, seq);
-        const nodeRetry = retries.current.get(nodeId) ?? new NodeRetryTimer();
-        retries.current.set(nodeId, nodeRetry);
+      const targets = retryNode && nodeIds.includes(retryNode) ? [retryNode] : nodeIds;
+      await Promise.all(targets.map(nodeId => {
+        const flightKey = JSON.stringify([account, nodeId]);
+        return flights.current.run(flightKey, invalidate, async () => {
+        if (currentAccountKey() !== account) return;
+        const seq = ++multiProjectLoadSeqRef.current;
+        latestRequests.current.set(flightKey, seq);
+        const nodeRetry = retries.current.get(flightKey) ?? new NodeRetryTimer();
+        retries.current.set(flightKey, nodeRetry);
         const failedNids = new Set<string>();
         let allGroups: Array<MultiRootSessionGroup & { _nodeId?: string }> = [];
         try {
@@ -310,13 +325,13 @@ export function useMultiProjectSessions(params: UseMultiProjectSessionsParams) {
           const result = fallback ? await sessionService.fetchMultiRootSessions() : await sessionService.fetchMultiRootSessions(0, nid);
           allGroups = result.map(group => ({ ...group, _nodeId: nodeId }));
         } catch {
-          if (latestRequests.current.get(nodeId) !== seq) return;
+          if (currentAccountKey() !== account || latestRequests.current.get(flightKey) !== seq) return;
           failedNids.add(nodeId);
           notifyNodeLoadFailedRef.current({
             id: nodeId, name: String(getNodes().find(n => n.id === nodeId)?.name || nodeId),
           });
         }
-        if (latestRequests.current.get(nodeId) !== seq) return;
+        if (currentAccountKey() !== account || latestRequests.current.get(flightKey) !== seq) return;
         const dedup = new Map<string, MultiRootSessionGroup & { _nodeId?: string }>();
         for (const g of allGroups) { const key = multiProjectGroupScope(g as any, managedRootByKeyRef.current as Record<string, any>); const prev = dedup.get(key); if (!prev || String((g as any).latestSessionTime || "") > String((prev as any).latestSessionTime || "")) dedup.set(key, g); }
         const groups = Array.from(dedup.values());
@@ -345,6 +360,7 @@ export function useMultiProjectSessions(params: UseMultiProjectSessionsParams) {
         // 换账户后必须清掉旧账户的分组：凡本轮**成功**拉取过的节点，其旧分组一律不得保留——
         // 空结果（该账户在此节点没有会话）同样是有效答案，不是「没拉到」。
         setMultiProjectSessionGroups((prev) => {
+          if (currentAccountKey() !== account || latestRequests.current.get(flightKey) !== seq) return prev;
           const prevList = Array.isArray(prev) ? prev : [];
           const scopeOf = (g: any) => `${String(g?._nodeId || "").trim()}::${String(g?.rootId || "")}`;
           // 分组是按**空数组**重建的：服务端 payload 不带「正在回复」这条旁路真值，
@@ -402,13 +418,15 @@ export function useMultiProjectSessions(params: UseMultiProjectSessionsParams) {
           return applyPendingToMultiProjectGroups([...physical.values()], multiProjectPendingRef.current);
         });
         if (failedNids.size > 0) {
-          nodeRetry.schedule(() => { void loadMultiProjectSessionGroupsRef.current(nodeId); });
+          nodeRetry.schedule(() => { if (currentAccountKey() === account) void loadMultiProjectSessionGroupsRef.current(nodeId); });
         } else {
           nodeRetry.reset();
         }
+      });
       }));
     } finally {
-      if (seq === multiProjectLoadSeqRef.current) {
+      activeLoads.current--;
+      if (activeLoads.current === 0) {
         setMultiProjectSessionsLoading(false);
       }
     }

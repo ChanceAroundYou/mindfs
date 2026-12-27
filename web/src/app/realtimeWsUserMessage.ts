@@ -14,6 +14,11 @@ import { normalizeFastService } from "./appTask";
 import type { Exchange } from "./appSession";
 import type { Session } from "../services/session";
 
+function realtimeEventNode(payload: any): string | undefined {
+  const node = payload?._nodeId || payload?.nodeId;
+  return typeof node === "string" ? node.trim() || undefined : undefined;
+}
+
 export function handleSessionUserMessage(
   ctx: RealtimeEventsContext,
   event: any,
@@ -249,7 +254,7 @@ export function handleSessionUserMessage(
       newest2 ? { afterTime: newest2 } : { replace: true },
     );
     if (multiProjectSessionsEnabled) {
-      scheduleMultiProjectSessionReload();
+      scheduleMultiProjectSessionReload(realtimeEventNode(payload));
     }
   }
 }

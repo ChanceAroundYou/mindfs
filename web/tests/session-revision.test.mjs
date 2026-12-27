@@ -5,7 +5,8 @@ import { mergeSessionItems } from '../src/services/session/sessionListMerge';
 import { scopeSessionKey } from '../src/shared/scope';
 import { noteStreamActivity } from '../src/shared/streamActivity';
 
-const net = vi.hoisted(() => ({ ids: [], replying: vi.fn(), list: vi.fn() }));
+const net = vi.hoisted(() => ({ ids: [], user: null, replying: vi.fn(), list: vi.fn() }));
+vi.mock('../src/services/net/authGate', () => ({currentUser: () => net.user}));
 vi.mock('react', () => ({ useRef: current => ({current}), useCallback: fn => fn, useEffect: fn => fn() }));
 vi.mock('../src/services/net/api', () => ({ protectedAPIReady: () => true, protectedJSON: net.replying, withNodeRetry: fn => fn() }));
 vi.mock('../src/services/net/base', () => ({appPath: (url, nid) => { net.url = url; return nid; }}));
@@ -215,4 +216,72 @@ test('truncated ledger and restart reconcile only idle selection without inferre
   expect(anchor).toHaveBeenCalledTimes(2);
   expect(reload).toHaveBeenCalledTimes(3);
   expect(sound).not.toHaveBeenCalled();
+});
+
+test('overlapping node list loads coalesce and an invalidation publishes a newer snapshot', async () => {
+  net.ids = ['flight-a', 'flight-b'];
+  net.list.mockReset();
+  const first = Promise.withResolvers();
+  let groups = [{_nodeId:'flight-b', rootId:'old', sessions:[]}];
+  net.list.mockImplementation(async (_, nid) => {
+    if (nid === 'flight-b') throw new Error('offline');
+    if (net.list.mock.calls.filter(([, node]) => node === 'flight-a').length === 1) return first.promise;
+    return [{rootId:'r', items:[{key:'new',name:'new'}], pinnedItems:[]}];
+  });
+  const list = useMultiProjectSessions({
+    multiProjectSessionsEnabled:true,managedRootByKeyRef:{current:{}},multiProjectLoadSeqRef:{current:0},
+    multiProjectPendingRef:{current:{}},setMultiProjectSessionsLoading:vi.fn(),applyPinSnapshot:x=>x,
+    notifyNodeLoadFailedRef:{current:vi.fn()},applyPendingToMultiProjectGroups:x=>x,
+    setMultiProjectSessionGroups:f=>groups=f(groups),
+  });
+  const initial = list.loadMultiProjectSessionGroups();
+  const duplicate = list.loadMultiProjectSessionGroups();
+  await flush();
+  const invalidated = list.loadMultiProjectSessionGroups('flight-a', true);
+  first.resolve([{rootId:'r', items:[{key:'old',name:'old'}], pinnedItems:[]}]);
+  await Promise.all([initial, duplicate, invalidated]);
+  expect(net.list.mock.calls.filter(([, n]) => n === 'flight-a')).toHaveLength(2);
+  expect(net.list.mock.calls.filter(([, n]) => n === 'flight-b')).toHaveLength(1);
+  expect(groups.find(g => g._nodeId === 'flight-a').sessions[0].key).toBe('new');
+  expect(groups.find(g => g._nodeId === 'flight-b')._unreachable).toBe(true);
+  net.list.mockResolvedValue([]);
+  await list.loadMultiProjectSessionGroups('flight-a');
+  expect(groups.some(g => g._nodeId === 'flight-a')).toBe(false);
+  expect(groups.some(g => g._nodeId === 'flight-b')).toBe(true);
+});
+
+
+test('list flights isolate accounts and discard old account successes and failures', async () => {
+  net.ids = ['account-node']; net.list.mockReset();
+  const oldSuccess = Promise.withResolvers(); const oldFailure = Promise.withResolvers();
+  let groups = []; const notify = vi.fn();
+  const loader = useMultiProjectSessions({
+    multiProjectSessionsEnabled:true, managedRootByKeyRef:{current:{}}, multiProjectLoadSeqRef:{current:0},
+    multiProjectPendingRef:{current:{}}, setMultiProjectSessionsLoading:vi.fn(), applyPinSnapshot:x=>x,
+    notifyNodeLoadFailedRef:{current:notify}, applyPendingToMultiProjectGroups:x=>x,
+    setMultiProjectSessionGroups:f=>groups=f(groups),
+  });
+  net.user = {id:'old', username:'old'};
+  net.list.mockReturnValueOnce(oldSuccess.promise).mockResolvedValueOnce([{rootId:'r',items:[{key:'new'}],pinnedItems:[]}]);
+  const a = loader.loadMultiProjectSessionGroups(); await flush();
+  net.user = {id:'new', username:'new'};
+  await loader.loadMultiProjectSessionGroups();
+  oldSuccess.resolve([{rootId:'r',items:[{key:'old'}],pinnedItems:[]}]); await a;
+  expect(net.list).toHaveBeenCalledTimes(2);
+  expect(groups[0].sessions[0].key).toBe('new');
+  net.user = {id:'old', username:'old'}; net.list.mockReturnValueOnce(oldFailure.promise);
+  const failed = loader.loadMultiProjectSessionGroups(); await flush();
+  net.user = {id:'new', username:'new'}; oldFailure.reject(new Error('old account failed')); await failed;
+  expect(notify).not.toHaveBeenCalled(); expect(groups[0].sessions[0].key).toBe('new'); net.user = null;
+});
+
+test('an unknown targeted node falls back to all known nodes', async () => {
+  net.ids = ['fallback-a', 'fallback-b']; net.list.mockReset().mockResolvedValue([]);
+  const loader = useMultiProjectSessions({
+    multiProjectSessionsEnabled:true, managedRootByKeyRef:{current:{}}, multiProjectLoadSeqRef:{current:0},
+    multiProjectPendingRef:{current:{}}, setMultiProjectSessionsLoading:vi.fn(), applyPinSnapshot:x=>x,
+    notifyNodeLoadFailedRef:{current:vi.fn()}, applyPendingToMultiProjectGroups:x=>x, setMultiProjectSessionGroups:vi.fn(),
+  });
+  await loader.loadMultiProjectSessionGroups('missing-node', true);
+  expect(net.list.mock.calls.map(([,node]) => node).sort()).toEqual(['fallback-a', 'fallback-b']);
 });

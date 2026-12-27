@@ -35,6 +35,6 @@ test("session window re-fetches the tail on refresh and keeps older pages", () =
   );
   assert.match(source, /const unsubscribe = subscribeSessionWindowRefresh/);
   assert.match(source, /return unsubscribe;/);
-  assert.match(source, /\}, \[sessionKey, rootId, applyWindow, refreshToken\]\);/);
+  assert.match(source, /\}, \[sessionKey, sessionNodeId, rootId, applyWindow, refreshToken\]\);/);
   assert.match(source, /applyWindow\(res, \{ keepOlder: true \}\);/);
 });
