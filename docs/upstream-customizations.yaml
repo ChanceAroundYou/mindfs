@@ -12737,7 +12737,7 @@ groups:
       保留手动压缩和已溢出后的有界恢复，等待空闲并以 harness 压缩事件判定成功。
       手动入口按真实 pending 禁用，错误展示在胶囊，压缩事件重置持久活跃时长。
       旧客户端的倒计时固定为 -1。Live Compact 的工具结果折叠不重置活跃时长。
-      只有会话实际报告窗口才显示容量、占用率和剩余空间，状态栏与弹窗共用精度和占比计算。
+      只有会话实际报告窗口才显示容量、占用率和剩余空间。占比按原值计算，状态栏取整，弹窗保留精度。
     files:
       - web/src/components/session/SessionViewerTokenViews.tsx
       - server/internal/api/usecase/session_hygiene.go
@@ -12788,7 +12788,7 @@ groups:
       - web/tests/token-amount.test.mjs
     anchors:
       - 'server/internal/api/usecase/session_hygiene_test.go:func TestHygieneWindowSourceAndReminderAreIndependent('
-      - 'web/src/components/session/SessionViewerTokenViews.tsx:formatWindowAmount(contextWindow?.modelContextWindow || 0)'
+      - 'web/src/components/session/SessionViewerTokenViews.tsx:const limit = contextWindow.modelContextWindow;'
       - 'web/src/components/agent/tokenAmount.ts:export function formatWindowAmount('
       - 'server/internal/api/usecase/session_hygiene.go:HygieneStateHint = "hint"'
       - 'server/internal/api/usecase/session_hygiene.go:func EvaluateHygiene(cfg HygieneConfig, snap HygieneSnapshot) HygieneView {'
@@ -17869,17 +17869,12 @@ groups:
          是绝对定位，负边距会把尾行拉进上一块下面并被盖住。turnFooterMarginTop 对
          气泡/卡片返回正向 10px；ActionRow 再加 `position:relative; z-index:1`，任何
          前置绝对定位层都不能盖住复制/fork/时间控件。
-      ⑪ 右侧状态条必须有宽度检测与降级顺序：用 ResizeObserver 量「行宽 - 左槽宽 - gap」
-         作为可用宽度，按 chooseStatusTier 依次选档：① 全量 `161/200K` 带百分比 →
-         ② 隐藏百分比、保留 `161/200K`（去掉括号）→ ③ 缓存压成 ♻ → ④ 隐藏上下文 →
-         ⑤ 只留模型。降级由实际文本测量决定，不靠固定断点；模型自身最后才 overflow 省略。
-      ⑫ 尾行必须只有一个选择器：`selectSessionTail(timeline, waiting)` 同时返回
-         `actionsIndex`（仅当最新完成轮本身是最后一项时才接管）、`skipActionsIndex`
-         （等待提示优先时跳过最新完成轮的时间线控件）和 `marginTop`（永远由最后一项
-         经 `turnFooterMarginTop` 算出）。等待提示优先，此时 actionsIndex=-1；没有
-         可接管的尾轮时仍渲染状态条，左槽为空。禁止槽内再自行
-         `findLatestCompletedTurnIndex` 或另算 margin——那正是刚停止时把尾行拽进
-         用户消息控件行、以及子代理运行时等待行上方又冒出一条复制/fork/时间的来源。
+      ⑪ 右侧状态条以整数 K 展示用量，非零但不足一千时显示 <1。百分比始终按原始值计算。
+         观察整行和左槽宽度。完整状态超过行宽的 55% 或剩余空间不足时，先隐藏百分比和
+         括号，保留 161/200K，再将缓存压成 ♻，必要时隐藏上下文、最后只留模型。
+      ⑫ selectSessionTail 仅在尾行接管某轮操作时才跳过该轮的时间线控件。
+         运行中、子代理工作及等待回答时，已完成回复各自保留一组复制与 Fork。
+         如果等待提示紧跟一组操作，不能用正文的负边距覆盖按钮。未完成的轮次没有操作。
       ⑬ 控件行到上一块内容的间距必须按**视觉结果**标定，不能按「上一行有没有段落
          下边距」各给一个数：正文段落自带 `1em`(15px) 下边距 + 约 5px 行框余量，
          -10px 抵消后字形到控件行约 10px；而工具卡/思考块/气泡只有 4px（历史值），
@@ -17927,7 +17922,7 @@ groups:
       - web/tests/message-mechanism-merges.test.mjs
       - web/tests/session-stream-timeline-split.test.mjs
     anchors:
-      - 'web/tests/session-bottom-bar.test.mjs:formatContextWindowLabel(context, false), "92.5/258.4K"'
+      - 'web/tests/session-bottom-bar.test.mjs:formatContextWindowLabel(context, false), "93/258K"'
       - 'web/src/hooks/sessionBlocks.ts:completed: seq > 0,'
       - 'web/src/hooks/sessionBlocks.ts:if (items.length === 0) return items;'
       - 'web/src/hooks/sessionTimeline.ts:if (next.turnMeta !== item.turnMeta) break;'
@@ -17935,6 +17930,8 @@ groups:
       - 'web/src/components/session/sessionViewerFormat.ts:export function collectCompletedTurnEndIndices'
       - 'web/src/components/session/sessionViewerFormat.ts:export function findLatestCompletedTurnIndex'
       - 'web/src/components/session/sessionViewerFormat.ts:export function selectSessionTail'
+      - 'web/src/components/session/sessionViewerFormat.ts:skipActionsIndex: actionsIndex,'
+      - 'web/tests/session-bottom-bar.test.mjs:等待、流式和回复完成之间切换，每轮只有一组复制和 Fork'
       - 'web/src/components/session/sessionViewerFormat.ts:export function turnFooterMarginTop'
       - 'web/src/components/session/sessionViewerFormat.ts:case "user_text":'
       - 'web/src/components/session/SessionViewerTimeline.tsx:idx !== skipActionsAtIndex'
@@ -17965,7 +17962,7 @@ groups:
       - 'web/src/components/session/SessionViewerTurnActions.tsx:whiteSpace: "nowrap"'
       - 'web/src/components/session/sessionViewerFormat.ts:return parts.join("·");'
       - 'web/src/shared/sessionStatus.ts:export function selectSessionStatus'
-      - 'web/src/components/session/SessionViewerTokenViews.tsx:.replace(/k$/, "")'
+      - 'web/src/components/session/SessionViewerTokenViews.tsx:Math.round(metrics.usedTokens / 1000)'
       - 'web/src/components/session/SessionViewerTokenViews.tsx:padding: "0 2px"'
       - 'web/src/components/session/SessionViewerTokenViews.tsx:lineHeight: "16px"'
       - 'web/src/components/session/SessionViewerTokenViews.tsx:export function formatContextWindowLabel'

@@ -361,8 +361,7 @@ function SessionViewerInner({
   };
   const isDelegating = !isAwaiting && presence === "delegating";
   const isAwaitingAnswer = !isAwaiting && presence === "awaiting";
-  // 尾行左侧：运行中 > 子代理 > 最新完成轮控件，三态互斥。最新完成轮的时间线控件行
-  // 一律跳过（skipActionsAtIndex），空闲时由尾行接管、运行时由等待提示接管，两者不会同屏。
+  // 等待提示占用尾行时，所有已完成回复的操作均留在各自的时间线位置。
   const showWaiting = hasSessionWaitingIndicator({
     isAwaiting,
     isStreaming,

@@ -1,5 +1,4 @@
 import React from "react";
-import { formatWindowAmount } from "../agent/tokenAmount";
 import type { TokenUsage } from "../../shared/sessionTypes";
 import { formatCompactTokenCount, formatContextWindowPercent } from "./sessionViewerFormat";
 
@@ -64,11 +63,15 @@ export function formatContextWindowLabel(
   showDetail = true,
 ): string | null {
   const metrics = formatContextWindowPercent(contextWindow);
-  if (!metrics) {
+  if (!contextWindow || !metrics) {
     return null;
   }
-  const used = formatWindowAmount(metrics.usedTokens).replace(/k$/, "");
-  const total = formatWindowAmount(contextWindow?.modelContextWindow || 0).toUpperCase();
+  // 同一行只标一次单位。小于 1K 的非零用量不能写成 0，也不能混用个数和千数。
+  const limit = contextWindow.modelContextWindow;
+  const thousands = limit >= 1000;
+  const used = !thousands ? metrics.usedTokens : metrics.usedTokens < 1000
+    ? "<1" : Math.round(metrics.usedTokens / 1000);
+  const total = thousands ? `${Math.round(limit / 1000)}K` : limit;
   // 窄屏先隐藏百分比、保留用量计数（且去掉括号）：用户看的是「用了多少 / 上限」，
   // 百分比是它的派生值。反过来的顺序（先丢明细只留 46%）会被要求改正。
   if (!showDetail) {

@@ -47,8 +47,7 @@ export type SessionViewerTimelineProps = {
   themeColor: string;
   userMetaButtonStyle: React.CSSProperties;
   /**
-   * 最新一个已完成轮次的下标：它的控件行恒定交给消息流尾行（与状态条同一行），
-   * 时间线里不再重复画。其它已完成轮次各自保留控件行；运行中职由尾行的等待提示接管。
+   * 仅跳过已由尾行渲染操作按钮的轮次。等待时为 -1。
    */
   skipActionsAtIndex?: number;
   /**
@@ -87,7 +86,6 @@ export function SessionViewerTimeline({
     `${item.id}\n${item.timestamp || ""}\n${item.content || ""}`;
 
   // 控件行的位置由「轮次身份」唯一决定：每个已完成轮次只在它最后一行的位置画一次。
-  // 最新那一轮恒定跳过，尾行空闲时画控件、运行时画等待提示，两态互斥。
   const lastIndexByTurn = useMemo(
     () => collectCompletedTurnEndIndices(timeline),
     [timeline],
@@ -160,7 +158,7 @@ export function SessionViewerTimeline({
    *
    * 身份用 turnKey（`s<seq>`），不再用「条目 id + 时间戳」—— 同轮多个条目、分组卡、
    * 缓存重建都只会得到同一个 key，复制反馈不会因为收尾条目换了而丢失或重复。
-   * 最新一轮不在这里画：底部尾行把它与状态条排在同一行（见 SessionViewer）。
+   * 空闲时，恰好结束在最后一项的轮次由尾行接管。
    */
   const renderTurnActions = (item: TimelineItem, meta: TurnMeta, prevUserTs: string | undefined) => {
     const { copied, onCopy } = turnCopy(meta);

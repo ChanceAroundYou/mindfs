@@ -94,9 +94,9 @@ test("尾行文案紧凑：模型·effort、上下文无 ·used、用量分子�
   assert.match(html, /ok·max/);
   // 去掉 SSR 的注释分隔符和标签，断言用户真正看到的连续文案。
   const visible = html.replace(/<!--.*?-->/g, "").replace(/<[^>]+>/g, "");
-  assert.match(visible, /46%\(92\.5\/200K\)/, "分子不重复 K，分母保留 K");
+  assert.match(visible, /46%\(93\/200K\)/, "分子不重复 K，分母保留 K");
   assert.doesNotMatch(html, /(&middot;|·)used/, "·used 已去掉");
-  assert.doesNotMatch(html, /92\.5K\//, "分子与分母同为千时只在分母显示 K");
+  assert.doesNotMatch(html, /93K\//, "分子与分母同为千时只在分母显示 K");
   assert.match(html, /♻ 96%/);
 });
 
@@ -109,6 +109,8 @@ test("状态条按可用宽度逐级降级：先隐藏上下文百分比，再�
     cacheIcon: 12,
   };
   assert.equal(chooseStatusTier(300, widths), 0);
+  assert.equal(chooseStatusTier(300, widths, 340), 1, "手机即便勉强放得下，也保留一点空白");
+  assert.equal(chooseStatusTier(300, widths, 800), 0, "宽屏保留百分比");
   assert.equal(chooseStatusTier(250, widths), 1, "先隐藏百分比，保留 100/200K 用量");
   assert.equal(chooseStatusTier(175, widths), 2, "还不够就把缓存压成 ♻");
   assert.equal(chooseStatusTier(130, widths), 3, "再不够才隐藏上下文");

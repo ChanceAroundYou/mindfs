@@ -32,7 +32,7 @@ const STATUS_GAP = 4;
  * 去掉括号），再压缩缓存命中率（只留 ♻），然后才隐藏上下文、最后隐藏缓存。
  * 所有档位都保留模型，模型自身再由 `overflow:hidden` 省略。
  */
-export function chooseStatusTier(available: number, widths: StatusWidths): StatusTier {
+export function chooseStatusTier(available: number, widths: StatusWidths, rowWidth = Infinity): StatusTier {
   const join = (parts: number[]) => {
     const shown = parts.filter((part) => part > 0);
     return shown.reduce((sum, part) => sum + part, 0) + Math.max(0, shown.length - 1) * STATUS_GAP;
@@ -44,7 +44,9 @@ export function chooseStatusTier(available: number, widths: StatusWidths): Statu
     join([widths.model, widths.cacheIcon]),
     join([widths.model]),
   ];
-  for (let tier = 0; tier < costs.length; tier += 1) {
+  // 整行一半以上都是状态时省去重复的百分比，给左侧操作留出视觉间隔。
+  const firstTier = costs[0] > rowWidth * 0.55 ? 1 : 0;
+  for (let tier = firstTier; tier < costs.length; tier += 1) {
     if (costs[tier] <= available) {
       return tier as StatusTier;
     }
@@ -140,13 +142,14 @@ export function SessionViewerStatusBar({
         contextCounts,
         cacheFull,
         cacheIcon,
-      });
+      }, rowWidth);
       setTier((previous) => (previous === next ? previous : next));
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     if (row) observer.observe(row);
+    if (left) observer.observe(left);
     return () => observer.disconnect();
   }, [modelLabel, status.contextWindow, status.tokenUsage]);
 
@@ -177,7 +180,7 @@ export function SessionViewerStatusBar({
           display: "inline-flex",
           alignItems: "center",
           gap: "4px",
-          flexShrink: 0,
+          minWidth: 0,
         }}
       >
         <AgentIcon
@@ -188,10 +191,10 @@ export function SessionViewerStatusBar({
         {modelLabel ? (
           <span
             data-testid="status-model"
+            title={modelLabel}
             style={{
               minWidth: 0,
-              display: "inline-flex",
-              alignItems: "center",
+              display: "block",
               minHeight: "16px",
               lineHeight: "16px",
               whiteSpace: "nowrap",

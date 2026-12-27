@@ -66,18 +66,14 @@ test("尾行只看最后一项：刚发出即停止时不再沿用上一条 assi
     marginTop: "-10px",
   });
 
-  // 子代理/运行中同时存在一条已完成轮：等待提示优先，时间线里那条轮的控件也必须跳过，
-  // 否则会在等待行正上方多出一条复制/fork/时间。
-  assert.deepEqual(selectSessionTail([completed, running], true), {
-    actionsIndex: -1,
-    skipActionsIndex: 0,
-    marginTop: "-10px",
-  });
-  assert.deepEqual(selectSessionTail([user, completed], true), {
-    actionsIndex: -1,
-    skipActionsIndex: 1,
-    marginTop: "-10px",
-  });
+  // 等待提示只占尾行，不能让已完成回复失去原位控件。
+  for (const items of [[completed, user], [completed, running], [user, completed]]) {
+    assert.deepEqual(selectSessionTail(items, true), {
+      actionsIndex: -1,
+      skipActionsIndex: -1,
+      marginTop: items.at(-1) === completed ? "0" : items.at(-1) === user ? "10px" : "-10px",
+    });
+  }
 
   // 卡片收尾的已完成轮：控件可接管，间距与正文的视觉间距一致（10px）。
   const tool = { ...turn("s9", true), type: "tool" };
@@ -150,7 +146,7 @@ test("等待提示三档共用同一判据，运行中优先于子代理", () =>
   );
 });
 
-test("尾行与历史控件行共用行骨架；等待与控件互斥，状态条只在尾行", () => {
+test("尾行与历史控件行共用行骨架，等待只接管尾行左槽，状态条只在尾行", () => {
   const viewer = read("src/components/session/SessionViewer.tsx");
   assert.match(
     viewer,
@@ -175,14 +171,14 @@ test("尾行与历史控件行共用行骨架；等待与控件互斥，状态�
   assert.match(
     viewer,
     /skipActionsAtIndex=\{tailSkipIndex\}/,
-    "被尾行接管或被等待提示顶替的轮次都跳过时间线控件",
+    "仅跳过尾行实际接管的轮次",
   );
   assert.match(
     viewer,
     /selectSessionTail\(timeline, showWaiting\)/,
     "尾轮、跳过项与间距由同一选择器算出",
   );
-  assert.match(viewer, /const tailSkipIndex = tail\.skipActionsIndex/, "等待时跳过最新完成轮控件");
+  assert.match(viewer, /const tailSkipIndex = tail\.skipActionsIndex/, "时间线与尾行使用同一个控件下标");
   assert.match(viewer, /const tailMarginTop = tail\.marginTop/, "尾行间距只看最后一项");
   assert.doesNotMatch(
     viewer,
@@ -225,7 +221,7 @@ test("每条已完成轮自有控件行；只留复制 / fork / 时间，右槽�
   assert.doesNotMatch(actions, /alignSelf/, "不再靠 alignSelf 单独调位置");
   const timeline = read("src/components/session/SessionViewerTimeline.tsx");
   assert.match(timeline, /lastIndexByTurn\.get\(turnMeta\.turnKey\) === idx/, "每轮在收尾位置画控件");
-  assert.match(timeline, /idx !== skipActionsAtIndex/, "最新一轮交给尾行");
+  assert.match(timeline, /idx !== skipActionsAtIndex/, "仅跳过已由尾行展示的操作");
   assert.match(timeline, /<SessionViewerTurnActions/, "时间线内保留历史轮控件");
   assert.doesNotMatch(timeline, /<SessionViewerStatusBar/, "历史轮右侧没有状态条");
   const slot = read("src/components/session/SessionViewerTurnActionsSlot.tsx");
@@ -290,13 +286,17 @@ test("尾行所有左右间距至少 4px、同字号、不换行", () => {
   assert.doesNotMatch(badge, /&middot;used/, "·used 已去掉");
 });
 
-test("用量分子省略 K，分母保留实测窗口精度和单位", async () => {
+test("状态条按整数 K 展示用量，百分比按原始值计算", async () => {
   const { formatContextWindowLabel } = await import(
     "../src/components/session/SessionViewerTokenViews.tsx"
   );
   const context = { totalTokens: 92_500, modelContextWindow: 258_400 };
-  assert.equal(formatContextWindowLabel(context), "36%(92.5/258.4K)");
-  assert.equal(formatContextWindowLabel(context, false), "92.5/258.4K");
+  assert.equal(formatContextWindowLabel(context), "36%(93/258K)");
+  assert.equal(formatContextWindowLabel(context, false), "93/258K");
+  const screenshot = { totalTokens: 228_400, modelContextWindow: 1_048_576 };
+  assert.equal(formatContextWindowLabel(screenshot, false), "228/1049K");
+  assert.equal(formatContextWindowLabel({ ...screenshot, totalTokens: 230 }, false), "<1/1049K");
+  assert.equal(formatContextWindowLabel({ totalTokens: 230, modelContextWindow: 900 }, false), "230/900");
 });
 
 test("尾行每段文本共用 16px 行框，绿色上下文左右留白", () => {
@@ -358,4 +358,34 @@ test("尾行左侧等待文案最多 7 个字，过长流状态也要截断", as
   const indicator = await import("../src/components/session/SessionViewerWaitingIndicator.tsx");
   assert.equal(indicator.shortenWaitingText("已发送，等待响应..."), "已发送，等待…");
   assert.equal(indicator.shortenWaitingText("生成中"), "生成中");
+});
+
+test("等待、流式和回复完成之间切换，每轮只有一组复制和 Fork", async () => {
+  const { createElement: h } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { SessionViewerTimeline } = await import("../src/components/session/SessionViewerTimeline");
+  const { SessionViewerTurnActionsSlot } = await import("../src/components/session/SessionViewerTurnActionsSlot");
+  const { I18nProvider } = await import("../src/i18n/index.tsx");
+  const reply = turn("s1", true);
+  const next = turn("s2", true);
+  next.turnMeta.seq = 2;
+  for (const [timeline, waiting, expected] of [
+    [[reply], false, 1], [[reply], true, 1],
+    [[reply, { id: "u", type: "user_text", content: "下一问" }], true, 1],
+    [[reply, turn("pending", false)], true, 1],
+    [[reply, next], false, 2], [[turn("pending", false)], true, 0],
+  ]) {
+    const props = {
+      timeline, timelineItemMeta: timeline.map(() => ({ userIndex: 0 })), t: key => key,
+      copiedMessageKeys: {}, savedPromptKeys: {}, onForkAgentMessage() {}, locale: "zh-CN",
+      copyResetTimersRef: { current: {} }, onFileClickRef: { current: null },
+      themeColor: "#000", userMetaButtonStyle: {},
+    };
+    const tail = selectSessionTail(timeline, waiting);
+    const html = renderToStaticMarkup(h(I18nProvider, null, h(SessionViewerTimeline, { ...props, skipActionsAtIndex: tail.skipActionsIndex })))
+      + (waiting ? "" : renderToStaticMarkup(h(SessionViewerTurnActionsSlot, { ...props, turnIndex: tail.actionsIndex })));
+    for (const action of ["copyMarkdown", "forkFromMessage"]) {
+      assert.equal(html.split('aria-label="session.' + action + '"').length - 1, expected, action);
+    }
+  }
 });
