@@ -107,7 +107,14 @@ export type SessionHygiene = {
  * request saving seen. The retained rows themselves are not shipped: the chip
  * only renders this snapshot plus the counts.
  */
+export type ProjectCompactView = {
+  status: NonNullable<SessionContextSaving["project_compact_status"]>;
+  saved_tokens?: number;
+  saved_bytes?: number;
+};
+
 export type SessionContextSaving = {
+  project_compact_status?: "ready" | "guarded" | "off" | "unknown";
   latest: ContextSavingEntry;
   requests: number;
   max_saved_bytes: number;

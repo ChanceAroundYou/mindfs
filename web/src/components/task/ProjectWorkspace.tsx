@@ -131,7 +131,7 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
           />
           <ActionBar
             currentRootId={root}
-            currentSession={{ key, session_key: view?.session_key, pending: Boolean(view?.stop_message_id) && canSend, name, type: "chat", agent, model: session.model, effort: view?.effort, projectAgent, root_id: root, projectNodeId: node }}
+            currentSession={{ key, session_key: view?.session_key, pending: Boolean(view?.stop_message_id) && canSend, name, type: "chat", agent, model: session.model, effort: view?.effort, projectAgent, root_id: root, projectNodeId: node, projectCompact: w.pending ? view?.session_status?.compact : undefined }}
             status={canSend ? "connected" : "disconnected"}
             editDraftRequest={edit}
             inputHistory={w.history.map(msg => msg.body)}

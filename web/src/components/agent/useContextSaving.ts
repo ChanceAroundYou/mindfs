@@ -14,6 +14,7 @@ export type ContextSavingIndicatorProps = {
    */
   pending?: boolean;
   project?: boolean;
+  projectCompact?: import("../../services/agent/contextSaving").ProjectCompactView;
 };
 
 /** 折叠后节省的字节数；无数据或没省返回 0。 */

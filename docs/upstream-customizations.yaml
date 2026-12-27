@@ -28264,7 +28264,7 @@ groups:
     title: "项目对话稳定滚动、投递反馈与工具进度"
     kind: fix
     symptom: "项目对话上翻长表格时发生跳动，发送后看不到执行进度、工具和窗口用量。"
-    why: "分页项目历史使用自然排版，按消息顺序插入同一账户和项目绑定的工具摘要。仅显示核验答复和调用名称、状态，连续项目调用达到五条折叠为可展开组并保留失败标记。只用最近请求的实测窗口，累计输入标注在会话状态行，投递状态复用等待行。项目主对话复用 Live Compact，工具原文只保留在当轮内存中。回读前校验授权和项目绑定，模型保护或授权失效时透传。工作台同步最近缩减量。"
+    why: "分页项目历史使用自然排版，按消息顺序插入同一账户和项目绑定的工具摘要。仅显示核验答复和调用名称、状态，连续项目调用达到五条折叠为可展开组并保留失败标记。只用最近请求的实测窗口，累计输入标注在会话状态行，投递状态复用等待行。项目主对话复用 Live Compact，工具原文只保留在当轮内存中。回读前校验授权和项目绑定，模型保护或授权失效时透传。工作台同步最近缩减量，复用普通会话的状态行、胶囊与详情。"
     files:
       - docs/analysis/2026-12-27-project-router-tools.md
       - server/internal/agent/codex/router_provider.go
@@ -28299,6 +28299,9 @@ groups:
       - server/internal/kanban/project_dialog_read.go
       - server/internal/kanban/router_surface_golden_test.go
       - server/internal/kanban/testdata/router_surface.json
+      - web/src/components/action/actionTypes.ts
+      - web/src/services/agent/contextSaving.ts
+      - web/tests/context-saving-window.test.mjs
       - web/tests/session-status-bar.test.mjs
       - web/tests/session-bottom-bar.test.mjs
       - web/tests/context-saving-chip.test.mjs
@@ -28338,6 +28341,7 @@ groups:
       - server/internal/api/project_compact_test.go
       - server/internal/kanban/project_archive_test.go
       - server/internal/kanban/router_surface_golden_test.go
+      - web/tests/context-saving-window.test.mjs
       - web/tests/session-status-bar.test.mjs
       - web/tests/session-bottom-bar.test.mjs
       - web/tests/context-saving-chip.test.mjs
@@ -28349,6 +28353,7 @@ groups:
       - 'server/internal/kanban/project_archive.go:func (t *ProjectContextTurn) bindArchive('
       - 'server/internal/agent/proxy/project_compact.go:func (s *Server) FoldRouterResponses('
       - 'server/internal/agent/fold/turn_archive.go:func (a *TurnArchive) publish('
+      - 'web/src/components/agent/ContextSavingIndicator.tsx:props.projectCompact'
       - 'web/src/components/session/SessionViewer.tsx:waitingLabel={externalHistory?.waitingLabel}'
       - 'web/src/components/task/projectChatRows.ts:kind: "project", title: call.name'
       - 'server/internal/agent/codex/router_rpc.go:ContextWindow: r.window'

@@ -67,7 +67,7 @@ export function ComposerTopChips({
   const mappedNodeId = useRootNodeId(currentRootId || "");
   const rgba = (alpha: number) => appAccentHexToRgba(accentHex, alpha);
   const hasBoundSession = !!currentSession;
-  const boundSession = currentSession as { projectNodeId?: string; key?: string; session_key?: string; root_id?: string; pending?: boolean } | null;
+  const boundSession = currentSession as import("./actionTypes").SessionInfo | null;
   const rootNodeId = boundSession?.projectNodeId || mappedNodeId;
   // A project editor's key identifies its draft only. Wait for the bound Router session.
   const currentSessionKey = boundSession?.projectNodeId
@@ -128,6 +128,7 @@ export function ComposerTopChips({
           {hasBoundSession && currentSessionKey && mode !== "command" ? (
             <ContextSavingIndicator
               project={!!boundSession?.projectNodeId}
+              projectCompact={boundSession?.projectCompact}
               sessionKey={currentSessionKey}
               rootId={currentRootId || undefined}
               nodeId={rootNodeId}

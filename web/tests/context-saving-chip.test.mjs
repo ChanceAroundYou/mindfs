@@ -74,7 +74,7 @@ test("只在有节省、折叠过、或超长会话需要提示时才显示胶�
   assert.match(hook, /const hygiene = saving\?\.hygiene \?\? null;/);
   assert.match(hook, /const hygieneBand = hygiene\?\.state === "notice" \|\| hygiene\?\.state === "hint";/);
   assert.match(hook, /const visible = savedBytes > 0 \|\| !!saving\?\.requests \|\| hygieneBand;/);
-  assert.match(indicator, /if \(!visible\) return null;/);
+  assert.match(indicator, /if \(!visible && !projectStatus\) return null;/);
 });
 
 test("胶囊只挂在已绑定会话上，命令模式不显示", () => {
@@ -134,7 +134,7 @@ test("单位统一成 token：请求、节省、折叠内容、重算都用同�
   // 胶囊只说数：单位在 tooltip 与明细里，9px 的芯片能省一个词就省。
   assert.match(indicator, /const savedLabel = tokenSized\s*\?\s*formatTokenAmount\(savedTokens\)\s*:\s*formatBytes\(savedBytes\)/);
   assert.match(indicator, /t\("contextSaving\.tokensValue", \{ count: savedLabel \}\)/);
-  assert.match(indicator, /t\("contextSaving\.badge", \{ saved: savedLabel \}\)/);
+  assert.match(indicator, /t\("contextSaving\.badge", \{ saved: liveLabel \|\| savedLabel \}\)/);
   assert.match(indicator, /formatDuration\(latest\.fold_ms\)/);
   assert.doesNotMatch(indicator, /badgeFoldMs/);
   // 关闭按钮不要写成「取消」——这里没有可取消的操作。
@@ -305,7 +305,7 @@ test("胶囊带语言无关的稳定标识：端到端不靠中文文案认它",
 test("没折叠过的会话也显示胶囊：它只报上下文规模，不报 -0", () => {
   assert.match(indicator, /const hasSaving = savedBytes > 0 \|\| !!saving\?\.requests;/);
   assert.match(indicator, /t\("contextSaving\.badgeContext", \{ tokens: hygieneTokens \}\)/);
-  assert.match(indicator, /const chipLabel = hasSaving/);
+  assert.match(indicator, /const chipLabel = \(hasSaving \|\| liveLabel\)/);
 });
 
 test("文案在两种语言里成对存在", () => {
@@ -348,4 +348,12 @@ test("没读到用量的样本只留在账本里，不再在胶囊里提示", ()
 test("项目 Router 未启用请求缩减时明确提示状态", () => {
   const locale = read("../src/i18n/locales/zh-CN-projects.ts");
   assert.match(locale, /"pr\.noSaving":\s*"请求缩减 未启用"/);
+});
+
+test("项目已启用但尚无折叠时可打开普通缩减胶囊，保留实际缩减量的优先级", () => {
+  assert.match(service, /project_compact_status\?: "ready" \| "guarded" \| "off" \| "unknown"/);
+  assert.match(indicator, /saving\.project_compact_status/);
+  assert.match(indicator, /const chipLabel = \(hasSaving \|\| liveLabel\)[\s\S]*?contextSaving\.badge[\s\S]*?pr\.savingReady/);
+  assert.match(indicator, /pr\.savingHint/);
+  assert.match(read("../src/i18n/locales/zh-CN-projects.ts"), /"pr\.savingReady":\s*"请求缩减 已启用"/);
 });
