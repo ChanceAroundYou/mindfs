@@ -27,18 +27,33 @@ export function mergeExchanges(older: Exchange[], latest: Exchange[]) {
   return [...new Map([...older, ...latest].map((m) => [m.id, m])).values()].sort((a, b) => a.seq - b.seq);
 }
 
-export function useProjectWorkspace(root: string, node: string, open: boolean) {
+export function managedTaskIdentity(pilots: Workspace["pilots"]): string {
+  return JSON.stringify([...new Set((pilots ?? []).map(p => p.task_id).filter(Boolean))].sort());
+}
+
+export function managedTaskRefreshRequired(prior: { scope: string; key: string } | undefined, scope: string, key: string): boolean {
+  return prior?.scope === scope ? prior.key !== key : key !== "[]";
+}
+
+export function useProjectWorkspace(root: string, node: string, open: boolean, onManagedTasksChanged?: () => void) {
   const [view, setView] = useState<Workspace>();
   const [history, setHistory] = useState<Exchange[]>([]);
   const [more, setMore] = useState(false);
   const [error, setError] = useState<"load" | "write" | null>(null);
   const [denied, setDenied] = useState<WorkspaceAccessError["reason"]>();
+  type Selection = Extract<WorkspaceAction, { action: "select_agent" }>;
+  const [queued, setQueued] = useState<Selection>();
+  const [failedAction, setFailedAction] = useState<WorkspaceAction["action"]>();
   const [busy, setBusy] = useState(false);
   const [width, setWidth] = useState(40);
   const sequence = useRef(0);
   const writing = useRef(false);
   const attempt = useRef({ text: "", id: "" });
   const project = useRef<string | undefined>(undefined);
+  const pilotSnapshot = useRef<{ scope: string; key: string } | undefined>(undefined);
+  const resuming = useRef(false);
+  const onManagedTasksChangedRef = useRef(onManagedTasksChanged);
+  onManagedTasksChangedRef.current = onManagedTasksChanged;
   const refresh = useCallback(
     async (before?: number) => {
       const seq = ++sequence.current;
@@ -48,8 +63,19 @@ export function useProjectWorkspace(root: string, node: string, open: boolean) {
         setDenied(undefined);
         const changed = next.project_id !== project.current;
         if (changed) {
+          setQueued(undefined);
           if (project.current) attempt.current = { text: "", id: "" };
           project.current = next.project_id;
+        }
+        if (!before) {
+          const scope = JSON.stringify([node, root, next.project_id]);
+          const key = managedTaskIdentity(next.pilots);
+          const prior = pilotSnapshot.current;
+          pilotSnapshot.current = { scope, key };
+          if (resuming.current || managedTaskRefreshRequired(prior, scope, key)) {
+            resuming.current = false;
+            onManagedTasksChangedRef.current?.();
+          }
         }
         setView(old => before && !changed ? { ...next, session_status: old?.session_status } : next);
         setHistory((items) => mergeExchanges(changed ? [] : items, next.messages ?? []));
@@ -69,17 +95,24 @@ export function useProjectWorkspace(root: string, node: string, open: boolean) {
     ? history.some(item => item.state === "received" || item.state === "consumed")
     : Boolean(stopId);
   useEffect(() => {
+    if (open && pilotSnapshot.current) resuming.current = true;
+  }, [open, root, node]);
+  useEffect(() => {
     if (!open) return;
     const sync = () => {
       if (!document.hidden && !writing.current) void refresh();
     };
+    const onVisible = () => {
+      if (!document.hidden) resuming.current = true;
+      sync();
+    };
     sync();
     const timer = window.setInterval(sync, pending ? 3000 : 20000);
-    document.addEventListener("visibilitychange", sync);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       sequence.current++;
       window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", sync);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [open, pending, refresh]);
 
@@ -99,6 +132,7 @@ export function useProjectWorkspace(root: string, node: string, open: boolean) {
       await refresh();
       return true;
     } catch {
+      setFailedAction(action.action);
       setError("write");
       await refresh();
     } finally {
@@ -106,12 +140,32 @@ export function useProjectWorkspace(root: string, node: string, open: boolean) {
       setBusy(false);
     }
   };
+  // Keep the SDK that owns the current turn alive. Never apply a queued
+  // selection to a new binding or overwrite a newer choice on another client.
+  const [basis, setBasis] = useState<string>();
+  const modelKey = JSON.stringify([view?.project_id, view?.session_key, view?.model, view?.effort]);
+  const selectNext = (agent: string, model: string, effort?: string) => {
+    const change: Selection = { action: "select_agent", agent, model, effort };
+    if (!pending) return void apply(change);
+    setBasis(modelKey);
+    setQueued(change);
+  };
+  useEffect(() => {
+    if (!queued || busy || writing.current || error === "load" || !open) return;
+    if (basis !== modelKey) {
+      setQueued(undefined);
+      return;
+    }
+    if (pending) return;
+    setQueued(undefined);
+    void apply(queued);
+  }, [basis, queued, modelKey, busy, error, open, pending, view]);
   const stop = async () => {
     if (stopId) await apply({ action: "stop", message_id: stopId });
   };
   const send = async (message: string) => {
-    const text = message.trim();
-    if (!text) return;
+    const text = message;
+    if (!text.trim()) return;
     if (text !== attempt.current.text) attempt.current = { text, id: createRequestId("project") };
     if (!await apply({ action: "message", body: text, request_id: attempt.current.id })) {
       throw new Error("Project Router"); // ActionBar keeps the editor contents on rejection.
@@ -119,6 +173,7 @@ export function useProjectWorkspace(root: string, node: string, open: boolean) {
   };
   return {
     view,
+    selectNext, queued, failedAction, cancelNext: () => setQueued(undefined),
     mobileEnterKeySends: loadMobileEnterKeySends(),
     sendShortcut: loadSendShortcut(),
     history,

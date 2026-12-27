@@ -4,7 +4,7 @@ package types
 // Recognition never grants a tool: the turn must also bind its exact handler.
 func ProjectToolClass(name string) (read, write bool) {
 	switch name {
-	case "router_read_file", "router_read_log", "router_read_git_diff", "project_find_files", "project_tasks",
+	case "router_read_file", "router_read_log", "router_read_git_diff", "project_find_files", "project_tasks", "project_peer_status",
 		"router_list_attachments", "router_read_attachment", "router_view_image", "router_browser_inspect", "router_read_resource",
 		"router_capabilities", "router_search_code", "router_git_inspect", "project_inspect", "router_validate_runflow", "router_read_node_session":
 		return true, false

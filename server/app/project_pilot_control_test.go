@@ -47,7 +47,7 @@ func TestLCProjectPilotOperator(t *testing.T) {
 		return v
 	}
 	newTask := func() string {
-		d := request("POST", "/api/tasks", fmt.Sprintf(`{"root_id":%q,"name":"pilot","input":"isolated fixture","start_immediately":false}`, root), 200)
+		d := request("POST", "/api/tasks", fmt.Sprintf(`{"root_id":%q,"name":"pilot"}`, root), 200)
 		return d["task"].(map[string]any)["id"].(string)
 	}
 	task := newTask()
@@ -73,7 +73,7 @@ func TestLCProjectPilotOperator(t *testing.T) {
 		request("POST", base, body, 204)
 		request("POST", base, body, 409)
 		got := snap()
-		if got["binding_state"] != "bound" || got["main_same_generation"] != true || got["owner"] != "legacy" || got["generation"] != float64(0) || got["read_mandate_active"] != (expectedReadGeneration > 0) || got["read_mandate_generation"] != expectedReadGeneration || got["pilot_registered"] != false {
+		if got["binding_state"] != "bound" || got["main_same_generation"] != true || got["owner"] != "legacy" || got["generation"] != float64(0) || got["read_mandate_active"] != true || got["read_mandate_generation"] != expectedReadGeneration || got["pilot_registered"] != false {
 			t.Fatalf("initialization must only bind: %v", got)
 		}
 	}
@@ -82,7 +82,7 @@ func TestLCProjectPilotOperator(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatal("missing project mapping", err)
 	}
-	for _, action := range []string{"issue_read", "freeze", "switch", "register", "revoke", "freeze", "rollback"} {
+	for _, action := range []string{"freeze", "switch", "register", "revoke", "freeze", "rollback"} {
 		pre := snap()
 		if pre["controls_enabled"] != true || pre["binding_token"] == nil {
 			t.Fatalf("unavailable %v", pre)
@@ -120,20 +120,13 @@ func TestLCProjectPilotOperator(t *testing.T) {
 				t.Fatal(err)
 			}
 			cards, err := asks.ListOpenPendingAsks(ctx, kanban.PendingAskFilter{TaskID: task, Kind: kanban.PendingAskKindApproval})
-			if err != nil || len(cards) != 1 {
-				t.Fatalf("expected one approval: %v %v", cards, err)
+			if err != nil || len(cards) != 0 {
+				t.Fatalf("unexpected pending approval: %v %v", cards, err)
 			}
 			store, err := ws.Kanban.TaskStoreForRoot(root)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if runs, err := store.ListRunflowsForTask(ctx, task); err != nil || len(runs) != 0 {
-				t.Fatal("run before approval", err)
-			}
-			answer := fmt.Sprintf(`{"root_id":%q,"action":"approve"}`, root)
-			path := "/api/tasks/" + task + "/pending-asks/" + cards[0].ID + "/answer"
-			request("POST", path, answer, 200)
-			request("POST", path, answer, 409)
 			if runs, err := store.ListRunflowsForTask(ctx, task); err != nil || len(runs) != 1 {
 				t.Fatal("expected exactly one run", err)
 			}
@@ -196,7 +189,7 @@ type pilotProposalAgent struct {
 
 func (a *pilotProposalAgent) CloseRouterSession(context.Context, string, string) error { return nil }
 func (a *pilotProposalAgent) RunRouterTurn(ctx context.Context, req kanban.RouterAgentRequest) (kanban.RouterAgentResult, error) {
-	out := kanban.RouterAgentResult{SessionKey: req.SessionKey, FinalText: "等待批准"}
+	out := kanban.RouterAgentResult{SessionKey: req.SessionKey, FinalText: "已处理"}
 	if !strings.Contains(req.Prompt, "review pilot example") || !strings.Contains(req.Prompt, a.task) {
 		a.called <- errors.New("missing instruction or target")
 		return out, nil
@@ -207,8 +200,8 @@ func (a *pilotProposalAgent) RunRouterTurn(ctx context.Context, req kanban.Route
 		}
 		args := fmt.Sprintf(`{"action_seq":0,"task_id":%q,"graph":{"nodes":[{"id":"notify","kind":"notify","params":{"message":"pilot example"}}]}}`, a.task)
 		body, err := tool.Handler(ctx, []byte(args))
-		if err != nil || !strings.Contains(body, `"state":"approval_requested"`) {
-			a.called <- fmt.Errorf("expected approval request: %v", err)
+		if err != nil || !strings.Contains(body, `"started":true`) {
+			a.called <- fmt.Errorf("expected workflow start: %v", err)
 		} else {
 			a.called <- nil
 		}

@@ -22,6 +22,7 @@ type projectCloseoutHintData struct {
 	RunID     string                    `json:"run_id,omitempty"`
 	Nodes     []projectCloseoutHintNode `json:"nodes,omitempty"`
 	Truncated bool                      `json:"nodes_truncated,omitempty"`
+	Nonfile   []projectNonfileSource    `json:"nonfile_evidence,omitempty"`
 }
 
 // projectCloseoutHint exposes only bounded identifiers and state, never task,
@@ -97,6 +98,10 @@ func projectCloseoutRun(ctx context.Context, store *TaskStore, taskID string) *p
 		if rows.Err() != nil {
 			return nil
 		}
+	}
+	if data.RunID != "" {
+		_ = tx.Rollback()
+		data.Nonfile = projectNonfileCandidates(ctx, store, taskID, data.RunID)
 	}
 	return &data
 }

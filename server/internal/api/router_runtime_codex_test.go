@@ -215,6 +215,36 @@ func TestCodexTaskRouterVerifierScope(t *testing.T) {
 		t.Error("workspace exposed as cwd")
 	}
 	req.Cwd = ""
+	delivery := read
+	delivery.Name = "router_read_nonfile_delivery"
+	delivery.Action = "read_nonfile_delivery"
+	req.Tools = []kanban.RouterToolSpec{read, delivery}
+	if err := app.checkCodexTaskRouter(req); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"duplicate", "handler", "class", "mutable", "object", "unknown", "action"} {
+		other := delivery
+		switch bad {
+		case "duplicate":
+			other = read
+		case "handler":
+			other.Handler = nil
+		case "class":
+			other.Class = kanban.RouterToolWrite
+		case "mutable":
+			other.Mutability = kanban.RouterToolMutable
+		case "object":
+			other.Object = kanban.RouterToolNode
+		case "unknown":
+			other.Name = "router_read_unknown"
+		case "action":
+			other.Action = "write"
+		}
+		req.Tools = []kanban.RouterToolSpec{read, other}
+		if err := app.checkCodexTaskRouter(req); err == nil {
+			t.Errorf("allowed invalid reader: %s", bad)
+		}
+	}
 	req.Tools = kanban.RouterToolSurface()
 	if err := app.checkCodexTaskRouter(req); err == nil {
 		t.Error("verifier given mutable registry")

@@ -272,7 +272,7 @@ func (s *Service) projectDialogToolSpecs(ctx context.Context, turn *ProjectConte
 			tools[i] = scopeProjectRead(tools[i], turn, env)
 		}
 		tools = append(tools, env.projectListAttachments(turn, msg), env.projectMediaTool(turn, msg, "router_read_attachment"), scopeProjectMedia(env, turn, msg, "router_read_resource"), scopeProjectMedia(env, turn, msg, "router_browser_inspect"))
-		if target.adapter == "codex" {
+		if target.adapter == "codex" || target.adapter == "claude" {
 			tools = append(tools, scopeProjectMedia(env, turn, msg, "router_view_image"))
 		}
 		tools = append(tools, env.projectTasks(turn), env.projectInspect(turn), env.projectValidateRunflow())
@@ -292,6 +292,9 @@ func (s *Service) projectDialogToolSpecs(ctx context.Context, turn *ProjectConte
 			turn.canCreate = true
 			tools = append(tools, env.projectCreateTask(turn, msg))
 		}
+	}
+	if s.projectPeerReader() != nil && turn.ContextKey == ProjectMainContextKey && turn.TaskID == "" {
+		tools = append(tools, env.projectPeerStatus(turn))
 	}
 	for i := range tools {
 		handler, name := tools[i].Handler, tools[i].Name

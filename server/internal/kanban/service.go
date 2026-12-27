@@ -58,6 +58,8 @@ type Service struct {
 	WriterGate *WriterGate
 	// WorkerRevoker 在工作区装配时注入，覆盖运行期间新增的项目。逐根绑定优先。
 	WorkerRevoker StopScopeWorkerRevoker
+	// ProjectPeerStatusReader is an app-wired, read-only bridge for active project turns.
+	projectPeerStatusReader ProjectPeerStatusReader
 	// parallelMainTree 控制「没有独立 worktree 的任务」是否共用主树并行写入。
 	// nil = 默认开启（2026-11-17 用户决策：默认并行 + 总开关）。任务内仍串行；
 	// 关闭后恢复全局独占，任何时刻只有一个任务能写同一物理树。
@@ -312,8 +314,9 @@ type CreateTaskInput struct {
 	// WorkflowChoice / WorkflowVersionID 是首条留言的工作流选择，语义与
 	// POST /api/tasks/{id}/activities 的同名字段一致（空串 = 交给 Router 自动挑）。
 	// 排队时一并落在留言行上，RunNow 派发按原选择执行。
-	WorkflowChoice    string
-	WorkflowVersionID string
+	WorkflowChoice          string
+	WorkflowVersionID       string
+	ProjectWorkflowSnapshot *WorkflowVersion `json:"-"`
 }
 
 type MoveInput struct {

@@ -60,6 +60,12 @@ func (r *relayService) EdgeByRelayName(ctx context.Context, name string) (contro
 	return r.store.EdgeByRelayName(ctx, name)
 }
 
+// AcquireIndividuallyAuthenticated is reserved for operations that require a
+// node-specific authenticated data channel, independent of legacy edge access.
+func (r *relayService) AcquireIndividuallyAuthenticated(ctx context.Context, instanceID string) (net.Conn, error) {
+	return r.hub.AcquireIndividuallyAuthenticated(ctx, instanceID)
+}
+
 func (r *relayService) Acquire(ctx context.Context, instanceID string) (net.Conn, error) {
 	return r.hub.Acquire(ctx, instanceID)
 }

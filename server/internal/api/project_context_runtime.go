@@ -159,7 +159,7 @@ func (s *AppContext) sendProjectSDKTurn(ctx context.Context, req kanban.RouterAg
 		}
 	}
 	if turn.ContextKey == kanban.ProjectMainContextKey {
-		if err := s.checkProjectSend(turn, req, &input); err != nil {
+		if err := s.checkProjectSend(ctx, turn, req, &input); err != nil {
 			return kanban.RouterAgentResult{}, fmt.Errorf("%w: %v", kanban.ErrRouterReadCapabilityUnverified, err)
 		}
 	}

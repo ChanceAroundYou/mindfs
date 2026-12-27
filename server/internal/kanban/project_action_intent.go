@@ -84,6 +84,17 @@ func recordProjectActionAuthorizationIntent(ctx context.Context, store *TaskStor
 		scope = projectActionScopeStartWorkflow
 	}
 	seq := in.ActionSeq
+	revision := in.Pilot.revision()
+	if turn.holder != nil && turn.holder.service != nil {
+		svc := turn.holder.service
+		main, found, err := svc.ResolveProjectContext(ctx, turn.RootID, turn.ProjectID, ProjectMainContextKey)
+		if err != nil {
+			return ProjectActionIntent{}, err
+		}
+		if found {
+			revision = svc.projectOwnerRevision(ctx, main, in.Pilot)
+		}
+	}
 	req := ProjectActionRequest{
 		RequestID:         ProjectActionIntentRequestID(actionID),
 		ActionID:          actionID,
@@ -91,7 +102,7 @@ func recordProjectActionAuthorizationIntent(ctx context.Context, store *TaskStor
 		ActorID:           actorID,
 		TaskID:            taskID,
 		CutoverGeneration: in.CutoverGeneration,
-		PilotExpiresNS:    in.Pilot.ExpiresAt.UnixNano(),
+		PilotExpiresNS:    revision,
 		GraphDigest:       digest,
 		ActionSeq:         &seq,
 	}

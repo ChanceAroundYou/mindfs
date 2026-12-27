@@ -127,7 +127,7 @@ func (g *projectGate) options(opts []sdk.Option, cmd, instructions string) ([]sd
 		apply(&config)
 	}
 	runner := projectRunner{sdk.NewLocalSubprocessRunner(path), g.work, g.config}
-	return append(opts, sdk.WithTransport(sdk.NewSubprocessTransportWithRunner(runner, &config))), nil
+	return append(opts, sdk.WithTransport(projectTransport{sdk.NewSubprocessTransportWithRunner(runner, &config)})), nil
 }
 
 func (g *projectGate) checkInit(m sdk.SystemMessage) error {

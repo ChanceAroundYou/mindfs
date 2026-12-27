@@ -11,7 +11,7 @@ type projectCompletionPreflightKey struct{}
 // ValidateApprovedProjectAction checks the original authorization without changing the card.
 // The execution path repeats the checks after acquiring the normal claim.
 func (s *Service) ValidateApprovedProjectAction(ctx context.Context, ask PendingAsk, user string) error {
-	if s == nil || user == "" || s.ApprovalUser() != user || ask.UserID != user || ask.DecidedUserID != user || ask.DecidedBy != PendingAskActorUser || ask.DecidedAt == nil || ask.Status != PendingAskStatusApproved || ask.ExpiresAt == nil || !ask.ExpiresAt.After(time.Now()) || ask.ExecutionClaimToken != "" || ask.ExecutionClaimedBy != "" || ask.ExecutionClaimedAt != nil {
+	if s == nil || user == "" || s.ApprovalUser() != user || ask.UserID != user || ask.DecidedUserID != user || !ProjectDecisionActorValid(ask) || ask.DecidedAt == nil || ask.Status != PendingAskStatusApproved || ask.ExpiresAt == nil || !ask.ExpiresAt.After(time.Now()) || ask.ExecutionClaimToken != "" || ask.ExecutionClaimedBy != "" || ask.ExecutionClaimedAt != nil {
 		return ErrPendingAskUnauthorized
 	}
 	store, err := s.taskStore(ask.RootID)

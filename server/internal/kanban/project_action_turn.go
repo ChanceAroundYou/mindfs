@@ -116,6 +116,11 @@ func executeProjectActionTool(ctx context.Context, turn *ProjectContextTurn, sto
 		prepared, err = prepareProjectActionLocked(ctx, turn, store, executor, pilot, args, seq, sessionMode, deps)
 	}()
 	if err != nil {
+		var completed *projectOwnerResult
+		if errors.As(err, &completed) {
+			data, marshalErr := json.Marshal(completed)
+			return string(data), marshalErr
+		}
 		var ask *projectApprovalRequested
 		if errors.As(err, &ask) {
 			data, marshalErr := json.Marshal(struct {
@@ -241,9 +246,21 @@ func prepareProjectActionLocked(ctx context.Context, turn *ProjectContextTurn, s
 	if err != nil {
 		return preparedProjectAction{}, fmt.Errorf("project action: activity service: %w", err)
 	}
-	version, err := activity.resolveRouteWorkflowVersion(ctx, task, routeAction)
+	var version WorkflowVersion
+	pinned, err := projectQueuedWorkflowSnapshot(ctx, store, task.ID, versionID, workflowID)
 	if err != nil {
-		return preparedProjectAction{}, fmt.Errorf("%w: resolve workflow: %v", ErrProjectActionSubmitInvalid, err)
+		return preparedProjectAction{}, err
+	}
+	if pinned != nil && args.Graph == nil {
+		version = *pinned
+	} else {
+		version, err = activity.resolveRouteWorkflowVersion(ctx, task, routeAction)
+		if err != nil {
+			return preparedProjectAction{}, fmt.Errorf("%w: resolve workflow: %v", ErrProjectActionSubmitInvalid, err)
+		}
+	}
+	if err := checkProjectActionSelection(ctx, store, activity, task, version); err != nil {
+		return preparedProjectAction{}, err
 	}
 	digest := WorkflowGraphHash(version.Graph)
 	if digest == "" || len(version.Graph.Nodes) == 0 {

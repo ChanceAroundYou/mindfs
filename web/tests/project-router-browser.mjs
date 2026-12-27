@@ -1,0 +1,43 @@
+// Run from web/ with node tests/project-router-browser.mjs <empty-output-directory>.
+// Bundle the actual workspace. Replace its data service only. No MindFS instance is needed.
+import { build } from "vite";
+import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
+import { resolve } from "node:path";
+import { mkdir } from "node:fs/promises";
+
+const outDir = resolve(process.argv[2]);
+await mkdir(outDir);
+const fixture = resolve("tests/project-router-browser.tsx");
+const service = resolve("src/services/task/projectWorkspace.ts");
+await build({
+  configFile: false,
+  publicDir: false,
+  base: "./",
+  plugins: [react(), tailwindcss(), {
+    name: "fixture-project-data",
+    enforce: "pre",
+    load(id) {
+      if (id !== service) return;
+      return `
+        export class WorkspaceAccessError extends Error {}
+        export const requireProjectNode = node => node;
+        export const fetchWorkspace = async (root,node) => {
+          if (root !== "demo" || node !== "local") throw Error("wrong scope");
+          return structuredClone(window.snapshot);
+        };
+        export async function updateWorkspace(root, node, token, action) {
+          window.writes.push({root, node, token, ...action});
+          if (action.action === "select_agent") {
+            window.snapshot.effort = action.effort;
+            window.snapshot.model = action.agent + " " + action.model;
+          }
+        }
+      `;
+    },
+  }],
+  build: {
+    outDir, minify: false, reportCompressedSize: false, emptyOutDir: false, cssCodeSplit: false,
+    rollupOptions: { input: fixture, output: { entryFileNames: "workspace.js" } },
+  },
+});

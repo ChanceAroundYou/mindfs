@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { TaskProjectPilot } from "../src/components/task/TaskProjectPilot";
+import { RecoveryActions } from "../src/components/task/ProjectTaskRecovery";
 import { describe, expect, it, vi } from "vitest";
 import {
   fetchTaskProjectPilot,
@@ -26,7 +26,7 @@ const ready: TaskProjectPilotPreflight = {
 
 describe("node-scoped task project pilot", () => {
   it("renders initialization or recovery without exposing cutover controls", () => {
-    const render = (snapshot: TaskProjectPilotPreflight) => renderToStaticMarkup(createElement(TaskProjectPilot, {
+    const render = (snapshot: TaskProjectPilotPreflight) => renderToStaticMarkup(createElement(RecoveryActions, {
       snapshot, actions: getProjectPilotActions(snapshot), busy: false, submitted: false,
       error: "", retry: async () => {}, run: async () => {},
     }));
@@ -35,7 +35,7 @@ describe("node-scoped task project pilot", () => {
     expect(render(cold)).not.toContain("task.pilotAction.switch");
     const lost = render({ ...cold, controls_enabled: false, binding_state: "lost", pilot_unavailable: true });
     expect(lost).toContain("task.pilotLost");
-    expect(lost).toContain("task.pilotRefresh");
+    expect(lost).not.toContain("task.pilotRefresh");
     expect(lost).not.toContain("task.pilotAction.initialize");
   });
 
@@ -71,12 +71,12 @@ describe("node-scoped task project pilot", () => {
     expect(getProjectPilotActions(expired)).not.toContain("propose");
     expect(getProjectPilotActions({ ...expired, unresolved_claims: 1 })).toContain("register");
     expect(getProjectPilotActions({ ...expired, pilot_registered: false, pilot_renewable: false, unresolved_claims: 1 })).not.toContain("register");
-    const html = renderToStaticMarkup(createElement(TaskProjectPilot, {
+    const html = renderToStaticMarkup(createElement(RecoveryActions, {
       snapshot: { ...expired, pilot_expires_at: "2026-12-27T12:00:00Z" }, actions: getProjectPilotActions(expired),
-      busy: false, submitted: false, error: "", retry: async () => {}, run: async () => {},
+      busy: false, error: "", retry: async () => {}, run: async () => {},
     }));
     expect(html).toContain("task.pilotExpiredRenewable");
-    expect(html).toContain("2026-12-27T12:00:00Z");
+    expect(html).not.toContain("2026-12-27T12:00:00Z");
   });
 
   it("offers only renewal even when an older server advertises revocation", () => {
@@ -84,29 +84,8 @@ describe("node-scoped task project pilot", () => {
     expect(getProjectPilotActions(stale)).toEqual(["issue_read"]);
   });
 
-  it("offers proposal only with an eligible registration and active read delegation", () => {
-    const pilot = { ...ready, owner: "project", pilot_registered: true, can_propose: true, eligible: true, read_mandate_active: true };
-    expect(getProjectPilotActions(pilot)).toContain("propose");
-    for (const change of [{ eligible: false }, { read_mandate_active: false }, { frozen: true }, { pilot_registered: false }]) {
-      expect(getProjectPilotActions({ ...pilot, ...change })).not.toContain("propose");
-    }
-  });
-
-  it("sends only a confirmed proposal with the current snapshot", async () => {
-    const pilot = { ...ready, owner: "project", pilot_registered: true, can_propose: true, eligible: true, read_mandate_active: true };
-    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
-    vi.stubGlobal("fetch", fetchMock);
-    try {
-      await expect(submitTaskProjectPilot(target, pilot, "propose", " ")).rejects.toThrow();
-      await submitTaskProjectPilot(target, pilot, "propose", " verify the example ");
-      expect(fetchMock).toHaveBeenCalledOnce();
-      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
-        action: "propose", instruction: "verify the example", generation: 2,
-        read_mandate_generation: 4, binding_token: "binding-token",
-      });
-    } finally {
-      vi.unstubAllGlobals();
-    }
+  it("does not ask users to repeat their original task to recover it", () => {
+    expect(getProjectPilotActions({ ...ready, owner: "project", pilot_registered: true, eligible: true, read_mandate_active: true })).not.toContain("propose");
   });
 
   it("posts scoped snapshot values once and rejects unknown nodes", async () => {
@@ -141,4 +120,14 @@ it("reports a failed write without retrying it", async () => {
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it("opens task details without a management request and preserves both project status views", async () => {
+  const { readFileSync } = await import("node:fs");
+  const read = (name: string) => readFileSync(new URL("../src/components/task/" + name, import.meta.url), "utf8");
+  const panel = read("TaskDetailPanel.tsx");
+  expect(panel).not.toMatch(/ProjectPilot|project-pilot|preflight|TaskRecovery/);
+  expect(panel.match(/projectManaged=\{task.project_managed\}/g)).toHaveLength(2);
+  expect(read("ProjectWorkspace.tsx")).not.toContain("view?.pilots");
+  expect(read("ProjectWorkspace.tsx")).toContain("ProjectTaskRecovery");
 });

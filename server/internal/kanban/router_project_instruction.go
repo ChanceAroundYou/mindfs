@@ -78,6 +78,11 @@ func (rs *RouterService) forwardOneProjectInstruction(ctx context.Context, store
 	if err != nil {
 		return err
 	}
+	if payload.WasDeferred && msg.ID != "project-initial-"+msg.TaskID {
+		if err := validateDeferredProjectSelection(ctx, store, msg, payload); err != nil {
+			return err
+		}
+	}
 	origin := strings.TrimSpace(payload.Origin)
 	if origin != "" && origin != ProjectDialogOriginUser && origin != "worker" {
 		return errors.New("non-user task message awaits event routing")

@@ -75,7 +75,7 @@ func (s *Service) ProjectPilotPreflight(ctx context.Context, rootID, taskID stri
 	}
 	pilot := s.taskPilot(out.RootID, out.TaskID)
 	if pilot != nil {
-		out.PilotRevision = pilot.ExpiresAt.UnixNano()
+		out.PilotRevision = pilot.revision()
 	}
 	out.ExplicitPilot = pilot != nil && pilot.TaskID == out.TaskID && pilot.RootID == out.RootID
 
@@ -118,7 +118,7 @@ func (s *Service) ProjectPilotPreflight(ctx context.Context, rootID, taskID stri
 		out.MainSameGeneration = resolved.Ref == state.Binding.Ref &&
 			resolved.ProjectID == state.Binding.ProjectID && resolved.OwnerID == state.Binding.OwnerID
 	}
-	if out.ExplicitPilot && out.PilotExpired && out.MainSameGeneration && pilot.ActorID == s.ApprovalUser() && state.Recorded && state.Owner == ProjectCutoverSideProject && state.Phase == ProjectCutoverPhaseActive && state.Generation == pilot.CutoverGeneration && state.Binding.ProjectID == pilot.ProjectID && state.Binding.Ref.RootInstance == pilot.RootInstance && state.Binding.Ref.Revision == pilot.BindingRevision {
+	if out.ExplicitPilot && out.PilotExpired && !s.legacyProjectOwnerAccess(ctx, main, pilot) && out.MainSameGeneration && pilot.ActorID == s.ApprovalUser() && state.Recorded && state.Owner == ProjectCutoverSideProject && state.Phase == ProjectCutoverPhaseActive && state.Generation == pilot.CutoverGeneration && state.Binding.ProjectID == pilot.ProjectID && state.Binding.Ref.RootInstance == pilot.RootInstance && state.Binding.Ref.Revision == pilot.BindingRevision {
 		out.PilotRenewable = true
 	}
 	if out.ExplicitPilot {
@@ -128,6 +128,10 @@ func (s *Service) ProjectPilotPreflight(ctx context.Context, rootID, taskID stri
 			out.Pilot.Reason = "pilot changed during preflight"
 		} else {
 			out.Pilot = status
+			if status.Eligible && s.legacyProjectOwnerAccess(ctx, main, pilot) {
+				out.PilotExpiresAt = time.Time{}
+				out.PilotExpired = false
+			}
 		}
 	}
 	return out, nil

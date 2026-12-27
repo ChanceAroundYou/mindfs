@@ -8,7 +8,7 @@ import (
 )
 
 // validateProjectAcceptanceEvidence checks proposed evidence without writing it.
-// Closeout requires a regular file and binds node evidence to its worktree;
+// File evidence must be a regular file bound to the correct worktree;
 // path resolution and symlink checks are shared with completion evaluation.
 func validateProjectAcceptanceEvidence(ctx context.Context, svc *Service, store *TaskStore, task Task, run *Runflow, items []AcceptanceItemInput) error {
 	if store == nil {
@@ -22,7 +22,15 @@ func validateProjectAcceptanceEvidence(ctx context.Context, svc *Service, store 
 			return fmt.Errorf("project closeout: read nodes: %w", err)
 		}
 	}
+	nonfile := false
 	for i, item := range items {
+		if item.EvidenceClass == AcceptanceIndependentVerification {
+			nonfile = true
+			if !projectNonfileReviewed(ctx, svc, store, task, run, item.NodeID, item.EvidenceRef) {
+				return fmt.Errorf("project closeout: acceptance item %d: non-file evidence unavailable", i+1)
+			}
+			continue
+		}
 		if item.EvidenceClass != AcceptanceArtifact {
 			return fmt.Errorf("project closeout: acceptance item %d requires artifact evidence", i+1)
 		}
@@ -69,6 +77,13 @@ func validateProjectAcceptanceEvidence(ctx context.Context, svc *Service, store 
 		}
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("project closeout: acceptance item %d: artifact %q is not a regular file", i+1, item.EvidenceRef)
+		}
+	}
+	if nonfile {
+		for _, item := range items {
+			if item.EvidenceClass != AcceptanceIndependentVerification {
+				return fmt.Errorf("project closeout: non-file scope excludes file delivery")
+			}
 		}
 	}
 	return nil

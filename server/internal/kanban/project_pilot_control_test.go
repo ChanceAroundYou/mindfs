@@ -301,3 +301,62 @@ func TestProjectPilotExpiredRenewalAfterRestart(t *testing.T) {
 		t.Fatalf("renew: %+v %v", pre, err)
 	}
 }
+
+func TestTaskProjectManagementProjection(t *testing.T) {
+	f := lcNewWakeRouteFixture(t)
+	check := func(want bool) {
+		t.Helper()
+		d, err := f.e.store.GetDetail(f.ctx, lcCutoverTaskID)
+		if err != nil || d.Task.ProjectManaged != want {
+			t.Fatalf("detail managed=%v want=%v err=%v", d.Task.ProjectManaged, want, err)
+		}
+		rows, err := f.e.store.ListTasks(f.ctx, ListTasksOptions{TaskID: lcCutoverTaskID})
+		if err != nil || len(rows) != 1 || rows[0].ProjectManaged != want {
+			t.Fatalf("list want managed=%v err=%v", want, err)
+		}
+	}
+	check(false)
+	generation := lcControlToProject(t, f, lcCutoverTaskID)
+	check(true)
+	frozen, err := f.svc.ProjectPilotFreezeTask(f.ctx, f.root, lcCutoverTaskID, generation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+	if _, err = f.svc.ProjectPilotRollbackToLegacyTask(f.ctx, f.root, lcCutoverTaskID, frozen.Generation); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+}
+
+func TestProjectOwnerRegistrationHasStableRevision(t *testing.T) {
+	f := lcNewWakeRouteFixture(t)
+	gen := lcControlToProject(t, f, lcCutoverTaskID)
+	bind := func() int64 {
+		t.Helper()
+		pre, err := f.svc.BindProjectTask(f.ctx, f.root, lcCutoverTaskID, gen, "operator")
+		if err != nil || !pre.Pilot.Eligible || !pre.PilotExpiresAt.IsZero() || pre.PilotRevision == 0 {
+			t.Fatalf("bind: %+v %v", pre, err)
+		}
+		return pre.PilotRevision
+	}
+	old := bind()
+	if _, err := f.svc.ProjectPilotRegister(f.ctx, f.root, lcCutoverTaskID, gen, "operator", time.Hour); !errors.Is(err, ErrProjectPilotControlPilotConflict) {
+		t.Fatalf("replacement: %v", err)
+	}
+	fresh := NewService(testRoots{root: f.e.root})
+	fresh.stores = map[string]*TaskStore{f.root: f.e.store}
+	pre, err := fresh.ProjectPilotPreflight(f.ctx, f.root, lcCutoverTaskID)
+	if err != nil || !pre.Pilot.Eligible || pre.PilotRevision != old || !pre.PilotExpiresAt.IsZero() {
+		t.Fatalf("restart: %+v %v", pre, err)
+	}
+	if _, err = fresh.ProjectPilotRevoke(f.ctx, f.root, lcCutoverTaskID, gen); err != nil {
+		t.Fatal(err)
+	}
+	if f.svc.taskPilot(f.root, lcCutoverTaskID) != nil {
+		t.Fatal("revoked task still managed")
+	}
+	if bind() == old {
+		t.Fatal("old approval identity survived rebind")
+	}
+}

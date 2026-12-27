@@ -20,8 +20,19 @@ func (s *AppContext) checkCodexTaskRouter(req kanban.RouterAgentRequest) error {
 	if len(req.Tools) == 0 {
 		return errors.New("Codex router requires task tools")
 	}
-	if req.ReadOnly && (req.Cwd != "" || len(req.Tools) != 1 || req.Tools[0].Name != "router_read_file" || req.Tools[0].Class != kanban.RouterToolRead || req.Tools[0].Mutability != kanban.RouterToolReadOnly || req.Tools[0].Handler == nil) {
-		return errors.New("Codex verifier requires the scoped file reader only")
+	if req.ReadOnly {
+		if req.Cwd != "" || len(req.Tools) > 2 {
+			return errors.New("invalid Codex verifier scope")
+		}
+		for i, tool := range req.Tools {
+			want := "router_read_file"
+			if i == 1 {
+				want = "router_read_nonfile_delivery"
+			}
+			if tool.Name != want || "router_"+tool.Action != want || tool.Object != kanban.RouterToolTask || tool.Class != kanban.RouterToolRead || tool.Mutability != kanban.RouterToolReadOnly || tool.Handler == nil {
+				return errors.New("Codex verifier requires scoped task readers")
+			}
+		}
 	}
 	return nil
 }

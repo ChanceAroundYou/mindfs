@@ -154,12 +154,19 @@ func (e *projectRunflowActionExecutor) startProjectActionRun(
 	action ProjectAction,
 	payload projectActionDecisionPayload,
 ) (*Runflow, error) {
-	if err := e.prepareProjectTaskWorkspace(ctx, action.TaskID, payload.WorkflowVersion.Graph); err != nil {
-		return nil, err
-	}
 	activity, err := e.svc.ActivityServiceForRoot(action.RootID)
 	if err != nil {
 		return nil, fmt.Errorf("project action: activity service: %w", err)
+	}
+	task, err := e.store.GetTask(ctx, action.TaskID)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkProjectActionSelection(ctx, e.store, activity, task, payload.WorkflowVersion); err != nil {
+		return nil, err
+	}
+	if err := e.prepareProjectTaskWorkspace(ctx, action.TaskID, payload.WorkflowVersion.Graph); err != nil {
+		return nil, err
 	}
 	decision := &RouterDecision{ID: action.ActionID, TaskID: action.TaskID}
 	launch := RouterAction{Kind: RouterActionRunWorkflow, Seq: 0, SessionMode: payload.SessionMode}
@@ -170,6 +177,25 @@ func (e *projectRunflowActionExecutor) startProjectActionRun(
 		}
 		if freshTask.RootID != action.RootID {
 			return errors.New("project action: target task root changed before launch")
+		}
+		if IsBuiltInWorkflowID(payload.WorkflowVersion.WorkflowID) {
+			graph := payload.WorkflowVersion.Graph
+			if len(graph.Nodes) != 1 {
+				return ErrProjectActionSubmitInvalid
+			}
+			node := graph.Nodes[0]
+			body, _ := node.Params["prompt"].(string)
+			var fields projectSelection
+			raw, err := json.Marshal(node.Params)
+			if err != nil || json.Unmarshal(raw, &fields) != nil {
+				return ErrProjectActionSubmitInvalid
+			}
+			selection := fields.turnSelection()
+			selection = activity.resolveBuiltInSelection(ctx, task.ID, selection)
+			if !sameProjectDirect(selection, body, payload.WorkflowVersion) {
+				return ErrProjectActionSubmitInvalid
+			}
+			return activity.beginBuiltInTurnStructured(ctx, freshTask, body, "", selection, runID)
 		}
 		return activity.beginRunflowVersionStructured(ctx, freshTask, payload.WorkflowVersion, "",
 			payload.SessionMode, runID)

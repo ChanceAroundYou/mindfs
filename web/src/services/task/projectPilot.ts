@@ -2,7 +2,7 @@ import { appURL } from "../net/base";
 import { protectedFetch } from "../net/api";
 import { requireProjectNode } from "./projectWorkspace";
 
-export type ProjectPilotAction = "initialize" | "propose" | "issue_read" | "freeze" | "switch" | "register" | "revoke" | "rollback";
+export type ProjectPilotAction = "initialize" | "issue_read" | "freeze" | "switch" | "register" | "revoke" | "rollback";
 export type ProjectPilotTarget = { rootId: string; taskId: string; nodeId?: string };
 export type TaskProjectPilotPreflight = {
   root_id: string;
@@ -17,7 +17,6 @@ export type TaskProjectPilotPreflight = {
   controls_enabled?: boolean;
   can_initialize?: boolean;
   eligible?: boolean;
-  can_propose?: boolean;
   pilot_unavailable?: boolean;
   read_mandate_active?: boolean;
   read_mandate_generation?: number;
@@ -55,7 +54,6 @@ export function getProjectPilotActions(p: TaskProjectPilotPreflight): ProjectPil
   if (p.phase === "active" && !p.frozen) {
     if (p.owner === "project" || (p.adapter_ready && p.read_mandate_active)) actions.push("freeze");
     if (p.owner === "project") {
-      if (p.pilot_registered && p.eligible && p.can_propose && p.adapter_ready && p.read_mandate_active) actions.push("propose");
       if (((!p.pilot_registered && p.unresolved_claims === 0) || p.pilot_renewable === true) && p.adapter_ready && p.read_mandate_active) actions.push("register");
     }
   } else if (p.phase === "frozen" && p.frozen && p.unresolved_claims === 0) {
@@ -73,17 +71,16 @@ export async function fetchTaskProjectPilot(target: ProjectPilotTarget): Promise
   return result;
 }
 
-export async function submitTaskProjectPilot(target: ProjectPilotTarget, snapshot: TaskProjectPilotPreflight, action: ProjectPilotAction, instruction?: string): Promise<void> {
+export async function submitTaskProjectPilot(target: ProjectPilotTarget, snapshot: TaskProjectPilotPreflight, action: ProjectPilotAction): Promise<void> {
   const url = pilotURL(target, "project-pilot");
   if (snapshot.root_id !== target.rootId || snapshot.task_id !== target.taskId || !getProjectPilotActions(snapshot).includes(action)) {
     throw new Error("invalid pilot snapshot");
   }
-  if (action === "propose" && !instruction?.trim()) throw new Error("empty pilot instruction");
   const response = await protectedFetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     redirect: "error",
-    body: JSON.stringify({ action, instruction: action === "propose" ? instruction?.trim() : undefined, generation: snapshot.generation, read_mandate_generation: snapshot.read_mandate_generation, binding_token: snapshot.binding_token }),
+    body: JSON.stringify({ action, generation: snapshot.generation, read_mandate_generation: snapshot.read_mandate_generation, binding_token: snapshot.binding_token }),
   });
   if (response.status !== 204) throw new Error(`HTTP ${response.status}`);
 }

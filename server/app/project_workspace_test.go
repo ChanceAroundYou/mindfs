@@ -117,7 +117,7 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 		post("select_agent", cold, map[string]any{"agent": "claude"}, 204)
 		post("select_agent", cold, map[string]any{"agent": "claude"}, 409)
 		cold = get()
-		if cold["model"] != "claude" || cold["active"] == true || ws.Kanban.RouterConfig().Agent != "codex" {
+		if cold["model"] != "claude" || cold["active"] != true || ws.Kanban.RouterConfig().Agent != "codex" {
 			t.Fatal(cold)
 		}
 	}
@@ -150,7 +150,8 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 	waitForAnswer(1)
 	answered := get()
 	stopBody := map[string]any{"message_id": answered["messages"].([]any)[0].(map[string]any)["id"]}
-	post("stop", cold, stopBody, 409)
+	staleStop := map[string]any{"token": "stale"}
+	post("stop", staleStop, stopBody, 409)
 	post("stop", answered, nil, 409)
 	post("stop", answered, map[string]any{"message_id": "missing"}, 409)
 	post("stop", answered, stopBody, 204)
@@ -201,8 +202,20 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 		t.Helper()
 		previous := get()
 		m, found, err := f.owners.WorkMandate(main.ProjectID, main.OwnerID, controlsync.ProjectReadMandateRole, "", "")
-		if err != nil || !found || m.Revoked {
-			t.Fatalf("expected current read grant: %+v %v", m, err)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !found {
+			m, err = f.owners.GrantWorkMandate(f.projects, main.Ref, controlsync.ProjectMandate{ActorID: main.OwnerID, Role: controlsync.ProjectReadMandateRole, Generation: 1, Scopes: []string{controlsync.ProjectReadMandateScope}})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		if m.Revoked {
+			t.Fatalf("expected current read grant: %+v", m)
+		}
+		if !m.ExpiresAt.IsZero() {
+			t.Fatalf("owner access expires at %v", m.ExpiresAt)
 		}
 		if _, err := controlsync.RevokeProjectReadMandate(f.owners, main.Ref, main.OwnerID, m.Generation); err != nil {
 			t.Fatal(err)
@@ -261,6 +274,9 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 	}
 	task := request("POST", "/api/tasks", create, 200)["task"].(map[string]any)
 	pilot := request("GET", fmt.Sprintf("/api/tasks/%s/project-pilot-preflight?root_id=%s", task["id"], root.ID), nil, 200)
+	if _, limited := pilot["pilot_expires_at"]; limited {
+		t.Fatalf("task management still expires: %v", pilot)
+	}
 	if pilot["owner"] != "project" || pilot["eligible"] != true {
 		t.Fatalf("not handed off: %v", pilot)
 	}
@@ -284,9 +300,33 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 		t.Fatal("missing handoff", posted, err)
 	}
 	create["start_immediately"] = false
-	deferred := request("POST", "/api/tasks", create, 200)["task"].(map[string]any)
-	if got := request("GET", fmt.Sprintf("/api/tasks/%s/project-pilot-preflight?root_id=%s", deferred["id"], root.ID), nil, 200); got["owner"] != "legacy" || got["binding_state"] != "none" {
-		t.Fatal("explicit deferred start was changed", got)
+	deferredResult := request("POST", "/api/tasks", create, 200)
+	if deferredResult["project_handoff_pending"] == true {
+		t.Fatalf("deferred handoff pending: %v", deferredResult)
+	}
+	deferred := deferredResult["task"].(map[string]any)
+	deferredID := deferred["id"].(string)
+	if got := request("GET", fmt.Sprintf("/api/tasks/%s/project-pilot-preflight?root_id=%s", deferredID, root.ID), nil, 200); got["owner"] != "project" || got["binding_state"] != "bound" || got["eligible"] != true {
+		t.Fatal("deferred task not handed off", got)
+	}
+	if (deferred["runflow_id"] != nil && deferred["runflow_id"] != "") || (deferred["started_at"] != nil && deferred["started_at"] != "") {
+		t.Fatal("deferred task started a run", deferred)
+	}
+	activity, err := ws.Kanban.ActivityServiceForRoot(root.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	taskMessages, err := activity.TaskMessages(ctx, deferredID, root.ID, "")
+	if err != nil || len(taskMessages) != 1 || taskMessages[0].State != string(kanban.MessageStateQueued) || taskMessages[0].Body != "review example" {
+		t.Fatalf("deferred original message: %+v %v", taskMessages, err)
+	}
+	afterDeferred, err := ws.Kanban.ProjectDialogMessages(ctx, root.ID, main.ProjectID, main.ContextKey)
+	if err != nil || len(afterDeferred) != len(posted) {
+		t.Fatalf("deferred task produced proposal: %+v %v", afterDeferred, err)
+	}
+	list, err = ws.Kanban.ListTasks(ctx, root.ID, kanban.ListTasksOptions{})
+	if err != nil || len(list) != 4 {
+		t.Fatalf("expected four tasks after deferred creation: %d %v", len(list), err)
 	}
 
 	// A stale prompt can still be stopped after the read grant is gone.
@@ -307,7 +347,7 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 	}
 	after := get()
 	rows := after["messages"].([]any)
-	if after["active"] != false || after["token"] != paused["token"] || len(after["pilots"].([]any)) != 2 ||
+	if after["active"] != false || after["token"] != paused["token"] || len(after["pilots"].([]any)) != 3 ||
 		rows[len(rows)-1].(map[string]any)["state"] != "stopped" {
 		t.Fatal("stop changed access, pilot or receipt", after)
 	}
@@ -342,8 +382,8 @@ func testAccountChat(t *testing.T, role nodeinfo.Role) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if other.ProjectPilotControl == nil || other.ProjectPilotControl.Snapshot != nil {
-		t.Fatal("chat must not grant task takeover controls")
+	if other.ProjectPilotControl == nil || other.ProjectPilotControl.Snapshot == nil {
+		t.Fatal("alternate profile needs its own project task controls")
 	}
 	dir := t.TempDir()
 	var primaryProject string

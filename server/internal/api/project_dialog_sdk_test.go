@@ -5,6 +5,9 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"image"
+	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,13 +44,20 @@ func TestLCProjectSDKLateHandle(t *testing.T) {
 }
 
 // Only the CLI is simulated. Exercise the SDK stream, MCP, pool, session store and project service.
-func TestLCProjectSDKDialog(t *testing.T) {
+func TestLCProjectSDKDialog(t *testing.T) { checkProjectSDKDialog(t, false) }
+func TestProjectClaudeImage(t *testing.T) { checkProjectSDKDialog(t, true) }
+
+func checkProjectSDKDialog(t *testing.T, vision bool) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("XDG_DATA_HOME", dir)
 	cli := filepath.Join(dir, "claude-test")
-	if err := os.WriteFile(cli, []byte(projectSDKCLI), 0700); err != nil {
+	script := projectSDKCLI
+	if vision {
+		script = strings.Replace(script, "vision = False", "vision = True", 1)
+	}
+	if err := os.WriteFile(cli, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
 	dirs := fs.NewRegistry(filepath.Join(dir, "registry.json"))
@@ -61,12 +71,38 @@ func TestLCProjectSDKDialog(t *testing.T) {
 	defer pool.CloseAll()
 	svc := kanban.NewService(singleRootProviderT{root: root})
 	app.Kanban = svc
+	if vision {
+		svc.ProjectTaskIntake = func(context.Context, kanban.ProjectContext, string, string, func() error) (string, error) {
+			return "", errors.New("unexpected intake")
+		}
+		path, err := root.MetaFileAbsolutePath("upload/2026-12-27/shot.png")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.Create(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := png.Encode(f, image.NewRGBA(image.Rect(0, 0, 8, 8))); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
 	svc.SetRouterAgent(app)
 	svc.SetRouterConfig(kanban.RouterConfig{Agent: "claude", Mode: kanban.RouterModeRoute})
 	defer svc.RouterServiceForRoot(root.ID).Close()
 	ref := projectref.ProjectRef{ProjectID: "proj_sdk", RootID: root.ID, NodeID: "local", RootInstance: "instance", Revision: 1}
+	source, timeline := "test", ""
+	if vision {
+		source, timeline = "workspace", "project-main"
+	}
 	post := func(body, origin string) kanban.ProjectDialogMessage {
-		msg, queued, err := svc.PostProjectDialogMessage(t.Context(), kanban.ProjectDialogMessageInput{RootID: root.ID, Ref: ref, Body: body, Origin: origin, Source: "test", ClientMessageID: body})
+		msg, queued, err := svc.PostProjectDialogMessage(t.Context(), kanban.ProjectDialogMessageInput{RootID: root.ID, Ref: ref, Body: body, Origin: origin, Source: source, Timeline: timeline, ClientMessageID: body})
 		if err != nil || !queued {
 			t.Fatalf("post: %v queued=%v", err, queued)
 		}
@@ -87,6 +123,9 @@ func TestLCProjectSDKDialog(t *testing.T) {
 		}
 		wantTools := i == 1 || i == 2
 		if wantTools {
+			if vision {
+				body += "\n[file: .mindfs/upload/2026-12-27/shot.png]"
+			}
 			svc.SetProjectDialogReadGrant(grant)
 		} else {
 			svc.SetProjectDialogReadGrant(nil)
@@ -101,7 +140,7 @@ func TestLCProjectSDKDialog(t *testing.T) {
 		}
 		// 即使调用方丢失模型返回值，原请求重传也只能读回该条答复。
 		replay, queued, err := svc.PostProjectDialogMessage(t.Context(), kanban.ProjectDialogMessageInput{
-			RootID: root.ID, Ref: ref, Body: body, Origin: kanban.ProjectDialogOriginUser, Source: "test", ClientMessageID: body,
+			RootID: root.ID, Ref: ref, Body: body, Origin: kanban.ProjectDialogOriginUser, Source: source, Timeline: timeline, ClientMessageID: body,
 		})
 		if err != nil || queued || replay.ID != msg.ID {
 			t.Fatalf("replay turn %d: queued=%t err=%v", i, queued, err)
@@ -140,14 +179,19 @@ func TestLCProjectSDKDialog(t *testing.T) {
 			(i > 1 && len(env.Backgrounds) != 0) {
 			t.Fatalf("turn %d: envelope=%+v err=%v", i, env, err)
 		}
-		if wantTools && !strings.Contains(wire.Tool, "evidence-"+strings.TrimSpace(body)) || !wantTools && wire.Tool != "" {
+		wantEvidence := "evidence-" + strings.TrimSpace(body)
+		if vision {
+			wantEvidence = "image received"
+		}
+		if wantTools && !strings.Contains(wire.Tool, wantEvidence) || !wantTools && wire.Tool != "" {
 			t.Errorf("turn %d tool=%q want authorized=%t", i, wire.Tool, wantTools)
 		}
 	}
 }
 
 const projectSDKCLI = `#!/usr/bin/env python3
-import sys,json,pathlib,time
+import sys,json,pathlib,time,base64
+vision = False
 servers = []
 def send(**msg):
     print(json.dumps(msg),flush=True)
@@ -164,16 +208,27 @@ for line in sys.stdin:
         prompt=event['message']['content']
         if isinstance(prompt,list): prompt=prompt[0]['text']
         if prompt=='/cost':
-            names=['mcp__mindfs_router__router_read_'+s for s in ['file','log','git_diff']]
+            send(type='control_request',request_id='list',request=dict(subtype='mcp_message',server_name='mindfs_router',message=dict(jsonrpc='2.0',id=0,method='tools/list')))
+            tools=json.loads(next(sys.stdin))['response']['response']['mcp_response']['result']['tools']
+            names=['mcp__mindfs_router__'+spec['name'] for spec in tools]
+            if vision: assert 'mcp__mindfs_router__router_view_image' in names
             send(type='system',subtype='init',session_id='project-sdk',cwd=str(pathlib.Path.cwd()),permissionMode='default',tools=names,mcp_servers=[dict(name='mindfs_router',status='connected')])
             send(type='assistant',session_id='project-sdk',message=dict(content=[dict(type='text',text='Estimated cost: 0')]))
             send(type='result',subtype='success',session_id='project-sdk',usage=dict(input_tokens=0,output_tokens=0))
             continue
         tool=''
         if 'mindfs_router' in servers:
-            send(type='control_request',request_id='read',request=dict(subtype='mcp_message',server_name='mindfs_router',message=dict(jsonrpc='2.0',id=1,method='tools/call',params=dict(name='router_read_file',arguments=dict(path='note.txt')))))
+            name='router_view_image' if vision else 'router_read_file'
+            args=dict(order=1) if vision else dict(path='note.txt')
+            send(type='control_request',request_id='read',request=dict(subtype='mcp_message',server_name='mindfs_router',message=dict(jsonrpc='2.0',id=1,method='tools/call',params=dict(name=name,arguments=args))))
             tool=json.loads(next(sys.stdin))['response']
-            tool=json.dumps(tool,ensure_ascii=False)
+            if vision:
+                block=tool['response']['mcp_response']['result']['content'][0]
+                assert set(block)=={'type','data','mimeType'} and block['type']=='image' and block['mimeType']=='image/jpeg',list(block.keys())
+                assert base64.b64decode(block['data'],validate=True).startswith(b'\xff\xd8')
+                tool='image received'
+            else:
+                tool=json.dumps(tool,ensure_ascii=False)
         pathlib.Path('turn.json').write_text(json.dumps(dict(prompt=prompt,tool=tool,resume='--resume' in sys.argv)))
         folder=pathlib.Path('../claude/projects/test')
         folder.mkdir(parents=True,exist_ok=True)

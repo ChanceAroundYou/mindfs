@@ -120,7 +120,9 @@ type HTTPHandler struct {
 	AcceptSessionLink   func(ctx context.Context, from, fromRoot, fromKey, root, key string, binding SessionLinkBinding) bool
 	OutgoingSessionLink func(context.Context, actionclass.Request) (SessionLinkBinding, bool)
 	// ProjectRefs 由服务端按目标节点/根解析项目引用；客户端自报引用不被信任。
-	ProjectRefs ProjectRefResolver
+	ProjectRefs              ProjectRefResolver
+	ProjectPeerStatusRecheck func(context.Context, controlsync.ProjectRef) error
+	ProjectRouterPeerRecheck func(context.Context, actionclass.Request) error
 	// TargetExecutionRecheck 是目标端实际执行前的复核钩子。
 	TargetExecutionRecheck func(ctx context.Context, req actionclass.Request) error
 	// LifecycleTargetGate 是 Project Router 1c 目标端生产执行闸门：准备/提交

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"mindfs/server/internal/fs"
@@ -14,9 +15,13 @@ import (
 )
 
 type TaskStore struct {
-	root fs.RootInfo
-	db   *sql.DB
-	now  func() time.Time
+	intakeSchemaMu    sync.Mutex
+	intakeSchemaReady bool
+	planSchemaMu      sync.Mutex
+	planSchemaReady   bool
+	root              fs.RootInfo
+	db                *sql.DB
+	now               func() time.Time
 	// keepLegacyOutbox 只由 legacy drill 打开：drill 要把旧行分类成报告，
 	// 不做破坏性删除。生产路径永远是 false。
 	keepLegacyOutbox bool
@@ -41,47 +46,6 @@ type ListTasksOptions struct {
 	ExcludeArchived bool
 	// ArchivedOnly 给「只查已归档」的列表过滤用，与 ExcludeArchived 对称。
 	ArchivedOnly bool
-}
-
-func (s *TaskStore) CreateTask(ctx context.Context, task Task, event TaskEvent) (Task, error) {
-	return s.createTask(ctx, task, TaskWakeTarget{}, event)
-}
-
-func (s *TaskStore) createTask(ctx context.Context, task Task, target TaskWakeTarget, event TaskEvent) (Task, error) {
-	if target.valid() {
-		if err := s.ProjectWait().ensure(); err != nil {
-			return Task{}, err
-		}
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return Task{}, err
-	}
-	defer tx.Rollback()
-	if task.TaskNumber <= 0 {
-		// G-ZL：编号按 root 独立取号（设备单库后同库多 root 并存，
-		// (root_id, task_number) 唯一索引兜底）。
-		var maxNumber int
-		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(task_number), 0) FROM tasks WHERE root_id = ?`, task.RootID).Scan(&maxNumber); err != nil {
-			return Task{}, err
-		}
-		task.TaskNumber = maxNumber + 1
-	}
-	if err := insertTask(ctx, tx, task); err != nil {
-		return Task{}, err
-	}
-	if err := insertTaskEvent(ctx, tx, event); err != nil {
-		return Task{}, err
-	}
-	if target.valid() {
-		if err := s.ProjectWait().registerTaskWake(ctx, tx, task.RootID, task.ID, target, "", task.CreatedAt); err != nil {
-			return Task{}, err
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return Task{}, err
-	}
-	return task, nil
 }
 
 func (s *TaskStore) ListTasks(ctx context.Context, opts ListTasksOptions) ([]Task, error) {

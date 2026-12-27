@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { confirmDialog, promptDialog } from "../../services/dialog";
+import { confirmDialog } from "../../services/dialog";
 import { fetchTaskProjectPilot, getProjectPilotActions, submitTaskProjectPilot, type ProjectPilotAction, type TaskProjectPilotPreflight } from "../../services/task/projectPilot";
 
-export function useTaskProjectPilot(rootId: string, taskId: string, nodeId: string | undefined, t: (key: any, params?: any) => string) {
+export function useTaskRecovery(rootId: string, taskId: string, nodeId: string | undefined, t: (key: any, params?: any) => string, onChanged: () => void) {
   const [snapshot, setSnapshot] = useState<TaskProjectPilotPreflight | null>(null);
-  const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
@@ -23,9 +22,8 @@ export function useTaskProjectPilot(rootId: string, taskId: string, nodeId: stri
   useEffect(() => {
     setSnapshot(null);
     setError("");
-    setSubmitted(false);
-    // An absent or older server simply leaves the panel hidden.
-    void refresh().catch(() => {});
+    const request = sequence.current + 1;
+    void refresh().catch(() => { if (request === sequence.current) setError(t("task.pilotRefreshFailed")); });
     return () => { sequence.current++; };
   }, [refresh]);
 
@@ -37,20 +35,15 @@ export function useTaskProjectPilot(rootId: string, taskId: string, nodeId: stri
       const current = sequence.current;
       const scope = action === "initialize" ? "task.pilotConfirmInitialize" :
         action === "issue_read" ? "task.pilotConfirmRead" : "task.pilotConfirm";
-      const instruction = action === "propose" ? (await promptDialog({
-        message: t("task.pilotProposalPrompt"),
-        confirmLabel: t("task.pilotAction.propose"),
-      }))?.trim() : undefined;
-      const confirmed = action === "propose" ? Boolean(instruction) : await confirmDialog({
+      const confirmed = await confirmDialog({
         message: t(scope, { action: t(`task.pilotAction.${action}`) }),
         danger: true,
       });
       if (!confirmed || current !== sequence.current) return;
       setError("");
-      setSubmitted(false);
       try {
-        await submitTaskProjectPilot({ rootId, taskId, nodeId }, snapshot, action, instruction);
-        if (current === sequence.current && action === "propose") setSubmitted(true);
+        await submitTaskProjectPilot({ rootId, taskId, nodeId }, snapshot, action);
+        if (current === sequence.current) onChanged();
       } catch {
         if (current === sequence.current) setError(t("task.pilotActionFailed"));
       } finally {
@@ -77,5 +70,5 @@ export function useTaskProjectPilot(rootId: string, taskId: string, nodeId: stri
       setBusy(false);
     }
   };
-  return { snapshot, error, busy, run, retry, submitted, actions: snapshot ? getProjectPilotActions(snapshot) : [] };
+  return { snapshot, error, busy, run, retry, actions: snapshot ? getProjectPilotActions(snapshot) : [] };
 }

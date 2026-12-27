@@ -127,14 +127,27 @@ func requirePilotCutoverFrozenForTransition(state ProjectCutoverState) error {
 // 操作者与正 TTL（到期时间），登记后按权威事实复核资格，资格缺失立即撤销
 // 并报可查原因。到期后仅原操作者及同绑定同代次可显式续登记。
 func (s *Service) ProjectPilotRegister(ctx context.Context, rootID, taskID string, expectedGeneration int64, actorID string, ttl time.Duration) (ProjectPilotPreflight, error) {
+	if ttl <= 0 {
+		return ProjectPilotPreflight{}, ErrProjectDialogActionPilotInvalid
+	}
+	return s.registerProjectTask(ctx, rootID, taskID, expectedGeneration, actorID, ttl)
+}
+
+// BindProjectTask ties management to current ownership, with no clock deadline.
+// Explicitly delegated registrations keep their own expiration semantics.
+func (s *Service) BindProjectTask(ctx context.Context, rootID, taskID string, expectedGeneration int64, actorID string) (ProjectPilotPreflight, error) {
+	return s.registerProjectTask(ctx, rootID, taskID, expectedGeneration, actorID, 0)
+}
+
+func (s *Service) registerProjectTask(ctx context.Context, rootID, taskID string, expectedGeneration int64, actorID string, ttl time.Duration) (ProjectPilotPreflight, error) {
 	if s == nil {
 		return ProjectPilotPreflight{}, errors.New("project pilot control: service unavailable")
 	}
 	actorID = strings.TrimSpace(actorID)
 	rootID, taskID = strings.TrimSpace(rootID), strings.TrimSpace(taskID)
-	if actorID == "" || rootID == "" || taskID == "" || ttl <= 0 {
+	if actorID == "" || rootID == "" || taskID == "" {
 		return ProjectPilotPreflight{}, fmt.Errorf(
-			"%w: actor, root, task and positive ttl required (expiry is mandatory)",
+			"%w: actor, root and task required",
 			ErrProjectDialogActionPilotInvalid)
 	}
 	store, state, main, err := projectPilotControlTarget(ctx, s, rootID, taskID)
@@ -171,7 +184,11 @@ func (s *Service) ProjectPilotRegister(ctx context.Context, rootID, taskID strin
 		ActorID: actorID, RootID: rootID, ProjectID: state.Binding.ProjectID,
 		RootInstance: state.Binding.Ref.RootInstance, TaskID: taskID,
 		BindingRevision: state.Binding.Ref.Revision, CutoverGeneration: state.Generation,
-		ExpiresAt: time.Now().UTC().Add(ttl),
+	}
+	if ttl > 0 {
+		pilot.ExpiresAt = time.Now().UTC().Add(ttl)
+	} else {
+		pilot.ownerRevision = time.Now().UnixNano()
 	}
 	existing := s.taskPilot(rootID, taskID)
 	if state.UnresolvedClaims > 0 && existing == nil {

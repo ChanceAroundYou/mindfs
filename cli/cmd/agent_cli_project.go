@@ -9,7 +9,7 @@ import (
 )
 
 const agentCLIProjectUsage = `usage:
-  mindfs project status --root <id>
+  mindfs project status --root <id> [--node <node>]
   mindfs project select --root <id> --agent <codex|claude> --model <id> [--effort <level|default>]
   mindfs project create-task --root <id> [--name <名称>] [--worktree] <任务要求...>
   mindfs project renew-read --root <id> --project <id> --generation <n>
@@ -29,11 +29,11 @@ func agentCLIProject(args []string, c *agentCLIClient, stdout, stderr io.Writer)
 		io.WriteString(stdout, agentCLIProjectUsage)
 		return exitOK
 	}
-	if c.node != "" || strings.TrimSpace(c.root) == "" {
+	if (c.node != "" && args[0] != "status") || strings.TrimSpace(c.root) == "" {
 		return usageErr(stderr, agentCLIProjectUsage)
 	}
 	path := func(suffix string) string {
-		return withQuery(sessionGatewayPath("project", suffix, ""), rootQuery(c.root))
+		return withQuery(sessionGatewayPath("project", suffix, c.node), rootQuery(c.root))
 	}
 	var agent, model, name, effort, project, task, generation, binding string
 	var tree bool

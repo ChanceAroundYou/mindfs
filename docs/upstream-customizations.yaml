@@ -8697,7 +8697,7 @@ groups:
       - server/internal/api/http_router.go:func (h *HTTPHandler) handleTaskRouterDecisions(
       - server/internal/api/usecase/session_send.go:ToolPolicy
       - server/internal/agent/types/session_tools.go:func (p *ToolPolicy) Allows(name string) bool
-      - server/internal/agent/claude/session_open.go:func claudeRouterMcpOptions(tools []types.ToolSpec) []claudeagent.Option
+      - server/internal/agent/claude/session_open.go:func claudeRouterMcpOptions(tools []types.ToolSpec, project bool) []claudeagent.Option
       - server/internal/agent/claude/session_ask_user.go:func (s *session) handleCanUseTool(
       - server/internal/agent/pool_open.go:router tools require an isolated Claude or Codex router session
       - server/internal/session/types.go:TypeRouter = "router"
@@ -24297,6 +24297,7 @@ groups:
     files:
       - server/internal/kanban/task_store_migrate.go
       - server/internal/kanban/task_store.go
+      - server/internal/kanban/task_store_create.go
       - server/internal/kanban/task_store_archive.go
       - server/internal/kanban/task_store_session_lookup.go
       - server/internal/kanban/schema.go
@@ -24308,7 +24309,7 @@ groups:
     anchors:
       - 'server/internal/kanban/task_store_migrate.go:设备单库（link 已废除）'
       - 'server/internal/kanban/task_store_migrate.go:func taskDBRootKey'
-      - 'server/internal/kanban/task_store.go:编号按 root 独立取号'
+      - 'server/internal/kanban/task_store_create.go:编号按 root 独立取号'
       - 'server/internal/kanban/schema.go:idx_tasks_root_number'
       - 'server/internal/kanban/task_store_device_db_test.go:TestTaskDBDeviceSingleFileIsolatesRoots'
 
@@ -25183,8 +25184,10 @@ groups:
     title: "Router 主控看板生命周期、可靠交互与工作流复用"
     kind: feature
     symptom: "任务留言绕过 Router、节点反复换会话、等待和终态投影错误，审批与问题可能不可见；跨节点重连可能复用旧许可，空操作也被计成启动。常规工作易重复扫库，旧会话的模型会覆盖本轮明确选择。项目回合沿用任务超时和身份会打断正常工作，复用进程还可能丢失当轮背景；项目主对话续谈每轮重放全部跨时间线历史，已进入过成功回合的旧事件反复出现在背景里。创建任务的会话无法从 task get 判断唤醒登记、投递和处理进度。空闲项目主对话只能读已知文件，无法定位代码、查询原卡或委派。接管后适配器会拒绝收尾工具。项目对话选型若遗漏模型能力和推理档位，默认模型菜单不显示思考等级。模型端严格化参数会令归档任务查询同时填写互斥选择项，回合切换后也难判断委派与收尾工具缺失原因。项目对话曾显示停止按钮却没有发送取消请求。截图仅以文件标记到达项目对话，二进制被文本读取器拒绝。计划正文与聊天混排，长路线图挤占对话区。"
-    why: "任务调度权归 Router，执行依据真实资源与完成证据；必须保留统一会话、交互及并发保护。启动同时核对主控在途决定、目标本地归属和当前连接，以执行节点或已接收留言确认派发。按可独立验收的结果拆分，给出首个反例和写入范围。常规 Worker 优先 Haiku，同时保留显式选择、已冻结模型与其他 Connector 的默认语义。项目回合独立绑定身份和逐轮输入，静默只诊断，保留明确取消、截止与撤权。长对话只传当前输入、仍未答复的跨时间线原文和游标之后的增量，增量在 SQL 里按 seq 过滤；游标不可信（首轮、失败、重开、提示版本不匹配、找不到游标消息）时保守保留完整背景。唤醒诊断只向创建会话回读本任务账本，区分收件与处理并标识旧 Run；按编号查询须进入详情路径，否则会丢失诊断。项目工具须绑定原始工作台回合，沿用主账户接管锁与逐项审批，并统一两种适配器的精确工具清单。工作台与 CLI 共享模型能力、项目推理档位与下轮生效规则，两个真实客户端通过隔离服务核对请求。主对话从最终绑定自查可用性，单选择项查原卡，限项目实例、当前执行与工作树核对证据。SDK 回调沿用当轮绑定，迟到回调失效。停止回复须绑定原消息，取消该轮执行及待答，保留任务、审批和其他消息。附件须与项目、原消息收据和回合授权关联，视觉结果只由已验证的适配器发送。计划的阶段、目标和路线图独立排版，长计划滚动时须保留收起入口。旧模型关闭后，项目主对话仍须核对显式选型与读取委托，按各卡归属恢复留言和事件。任务排队保留原留言，展示当前接管、冻结和续期提示。规范路径相同或父子嵌套的任务写入范围不能并发放行。"
+    why: "任务调度权归 Router，执行依据真实资源与完成证据；必须保留统一会话、交互及并发保护。启动同时核对主控在途决定、目标本地归属和当前连接，以执行节点或已接收留言确认派发。按可独立验收的结果拆分，给出首个反例和写入范围。常规 Worker 优先 Haiku，同时保留显式选择、已冻结模型与其他 Connector 的默认语义。项目回合独立绑定身份和逐轮输入，静默只诊断，保留明确取消、截止与撤权。长对话只传当前输入、仍未答复的跨时间线原文和游标之后的增量，增量在 SQL 里按 seq 过滤；游标不可信（首轮、失败、重开、提示版本不匹配、找不到游标消息）时保守保留完整背景。唤醒诊断只向创建会话回读本任务账本，区分收件与处理并标识旧 Run；按编号查询须进入详情路径，否则会丢失诊断。项目工具绑定原始工作台回合。负责人按绑定持续管理任务，正常推进和人工批准保留各自的决策记录，换绑或撤权不能沿用旧许可。两种适配器分别核对实际工具清单。工作台与 CLI 共享模型能力、项目推理档位与下轮生效规则，两个真实客户端通过隔离服务核对请求。主对话从最终绑定自查可用性，单选择项查原卡，限所属项目、原任务的当前或历史执行及其工作树核对证据。SDK 回调沿用当轮绑定，迟到回调失效。停止回复须绑定原消息，取消该轮执行及待答，保留任务、审批和其他消息。附件须与项目、原消息收据和回合授权关联，视觉结果只由已验证的适配器发送。计划的阶段、目标和路线图独立排版，长计划滚动时须保留收起入口。旧模型关闭后，项目主对话仍须核对显式选型与负责人绑定，按各卡归属恢复留言和事件。任务排队保留原留言，展示归属和异常恢复提示，日常查看任务不加载管理预检。规范路径相同或父子嵌套的任务写入范围不能并发放行。 各配置档按自己的绑定管理本地任务。跨节点状态查询须使用独立认证的节点通道及一次性收据，目标端核对项目实例和停止状态。 在管任务使用任务名称和实际运行状态，管理权限异常单独提示，按当前节点和项目进入详情、检查权限，避免显示内部编号、过期时间和原始报错。 项目拆卡时用原始消息和子序号持久防重，防止并发或重启导致重复建卡、验收提案及归档任务复活。 建卡与防重记录必须同事务落库，创建路径单独维护。 Claude 项目图片在隔离 SDK 传输时按标准 MCP 图片结果发送，保持图片限额及工具权限校验。 真实 Claude Code 续轮查阅图片时验证模型端收到原生图片。 非文件验收绑定用户确认、真实上游输出及执行代次，由独立复核逐项读取并在完成前重验。 项目主对话跨节点读取绑定活跃回合，消费一次性收据时重验账户与权限。 项目工作台在手机和桌面尺寸均验证在管任务状态、跳转和模型选择。 接管任务保留首条原文、原始选型和指定工作流快照。禁用工作流只能启动内置单节点会话，延期任务待主动释放后再执行。"
     files:
+      - server/internal/kanban/task_execution_engine_projection.go
+      - web/tests/project-plan-entries.test.ts
       - server/app/lifecycle_cross_node_forward_test.go
       - server/app/lifecycle_target_gate_test.go
       - server/internal/api/http_lifecycle_grant_preflight_test.go
@@ -25359,8 +25362,8 @@ groups:
       - cli/cmd/startup_apply.go
       - server/internal/kanban/service_router.go
       - web/src/services/task/projectPilot.ts
-      - web/src/components/task/useTaskProjectPilot.ts
-      - web/src/components/task/TaskProjectPilot.tsx
+      - web/src/components/task/useTaskRecovery.ts
+      - web/src/components/task/ProjectTaskRecovery.tsx
       - server/internal/api/http_project_pilot_control.go
       - server/app/project_pilot_control.go
       - server/app/project_pilot_initialize.go
@@ -25976,7 +25979,50 @@ groups:
       # 共用稳定效果 ID、证据与 Run 归属核对、重放原收据及未决不解封（只在本机单任务试点）。
       - server/internal/kanban/project_cutover_execution.go
       - server/internal/kanban/project_cutover_execution_route.go
+      - server/app/project_dialog_grant_test.go
+      - server/internal/api/http_project_task_intake_test.go
+      - server/internal/kanban/project_intake_intent_test.go
+      - server/internal/kanban/project_owner_legacy.go
+      - server/internal/kanban/project_owner_policy.go
+      - server/internal/kanban/project_owner_policy_test.go
+      - server/app/project_profile_owner_isolation_test.go
+      - server/app/project_peer_status_test.go
+      - server/app/relay_service.go
+      - server/internal/api/project_peer.go
+      - server/internal/api/project_peer_receipt.go
+      - server/internal/api/relay.go
+      - server/internal/api/relay_tunnel.go
+      - server/internal/controlsync/relay_hub.go
+      - server/internal/controlsync/relay_hub_individual_test.go
+      - web/src/app/useTaskBoard.ts
+      - web/src/components/task/ManagedTaskList.tsx
+      - web/src/components/task/managedTaskList.css
+      - web/src/components/task/managedTasks.ts
+      - web/tests/managed-task-list.test.ts
+      - web/tests/managed-tasks.test.ts
+      - server/internal/kanban/project_task_intake_persistence_test.go
+      - server/internal/kanban/task_store_create.go
+      - server/internal/agent/claude/project_image.go
+      - server/internal/agent/claude/project_image_test.go
+      - server/internal/api/project_dialog_sdk_test.go
+      - server/internal/api/project_claude_real_test.go
+      - server/internal/api/router_runtime_codex_test.go
+      - server/internal/kanban/project_closeout_nonfile.go
+      - server/internal/kanban/project_closeout_nonfile_test.go
+      - server/internal/kanban/project_nonfile_review.go
+      - server/internal/kanban/workflow_acceptance.go
+      - server/internal/api/http_local_agent.go
+      - server/internal/controlsync/relay_hub_individual.go
+      - server/internal/kanban/project_peer_status_tool.go
+      - server/internal/kanban/project_peer_status_tool_test.go
+      - web/tests/project-router-browser.mjs
+      - web/tests/project-router-browser.tsx
+      - web/tests/project_router_browser.py
+      - server/internal/kanban/project_action_selection.go
+      - server/internal/kanban/project_action_selection_test.go
+      - server/internal/kanban/project_action_turn_test.go
     tests:
+      - web/tests/project-plan-entries.test.ts
       - server/internal/kanban/project_attachment_test.go
       - server/internal/kanban/project_browser_test.go
       - server/internal/kanban/project_media_test.go
@@ -26281,7 +26327,64 @@ groups:
       # 未决阻止切换、回退/重启重放、Run 归属/图摘要核对与隔离库屏障。
       - server/internal/kanban/project_cutover_execution_fixture_test.go
       - server/internal/kanban/project_cutover_execution_test.go
+      - server/app/project_dialog_dispatch_test.go
+      - server/internal/api/http_project_task_intake_test.go
+      - server/internal/kanban/project_dialog_tasks_test.go
+      - server/internal/kanban/project_intake_intent_test.go
+      - server/internal/kanban/project_multi_test.go
+      - server/internal/kanban/project_owner_policy_test.go
+      - server/internal/kanban/project_search_code_test.go
+      - server/app/project_profile_owner_isolation_test.go
+      - server/app/project_peer_status_test.go
+      - server/internal/controlsync/relay_hub_individual_test.go
+      - web/tests/managed-task-list.test.ts
+      - web/tests/managed-tasks.test.ts
+      - server/internal/kanban/project_task_intake_persistence_test.go
+      - server/internal/agent/claude/project_image_test.go
+      - server/internal/kanban/project_closeout_nonfile_test.go
+      - server/internal/kanban/project_peer_status_tool_test.go
+      - web/tests/project-router-browser.mjs
+      - web/tests/project-router-browser.tsx
+      - web/tests/project_router_browser.py
+      - server/internal/kanban/project_action_selection_test.go
     anchors:
+      - 'server/internal/kanban/project_action_selection_test.go:func TestProjectDirectSelectionSurvivesHandoff('
+      - 'server/internal/kanban/project_action_selection_test.go:func TestProjectActionDirectRealLaunch('
+      - 'web/tests/project_router_browser.py:def verify(browser, root, width, height):'
+      - 'server/internal/kanban/project_peer_status_tool_test.go:func TestProjectPeerStatusToolRequiresActiveTurn('
+      - 'server/internal/kanban/project_closeout_nonfile_test.go:func TestProjectNonfileReviewCloseout('
+      - 'server/internal/agent/claude/project_image_test.go:func TestProjectImageContentBoundaries('
+      - 'server/internal/api/project_dialog_sdk_test.go:func TestProjectClaudeImage('
+      - 'server/internal/kanban/task_store_create.go:func (s *TaskStore) claimProjectIntake('
+      - 'server/internal/kanban/project_task_intake_persistence_test.go:func TestProjectTaskIntakePersistentIdentity('
+      - 'server/internal/kanban/project_task_intake_persistence_test.go:func TestProjectTaskIntakeConcurrentDeduplication('
+      - 'web/src/components/task/useProjectWorkspace.ts:export function managedTaskRefreshRequired('
+      - 'web/src/components/task/managedTasks.ts:export function managedTasks('
+      - 'web/src/components/task/ManagedTaskList.tsx:export function ManagedTaskList('
+      - 'server/internal/kanban/project_intake_intent_test.go:func TestProjectDeferredChangedSelectionStaysQueued('
+      - 'server/internal/kanban/project_intake_intent_test.go:func TestProjectDeferredIntakeCancelledBeforeStart('
+      - 'server/internal/kanban/project_intake_intent_test.go:func TestProjectDeferredIntakeKeepsEditableQueuedMessage('
+      - 'server/app/project_profile_owner_isolation_test.go:func TestProjectProfileOwnerIsolation('
+      - 'server/internal/api/http_local_agent_project_test.go:func TestProjectPeerStatusViaPrimaryReceipt('
+      - 'server/internal/controlsync/relay_hub_individual_test.go:func TestRelayHubAcquireIndividualRejectsLegacyChannel('
+      - 'server/internal/api/http_local_agent_project_test.go:func TestProjectPeerStatusViaPrimaryReceipt('
+      - 'server/internal/api/http_local_agent_project_test.go:func TestProjectPeerCommands('
+      - 'server/app/project_peer_status_test.go:func TestProjectPeerStatusTargetRechecksBindingAndAuthority('
+      - 'server/app/project_peer_status_test.go:func TestProjectPeerStatusProductionGovernance('
+      - 'server/internal/kanban/project_owner_policy_test.go:func TestProjectOwnerRejectsUndatedLegacyPilot('
+      - 'server/internal/kanban/project_pilot_control.go:func (s *Service) BindProjectTask('
+      - 'server/internal/kanban/project_dialog_tasks.go:task_seq'
+      - 'server/internal/kanban/project_workspace_plan_test.go:func TestProjectWorkspacePlanMultipleEntriesAndLegacy('
+      - 'server/internal/kanban/project_search_code_test.go:func TestProjectWorkerHistoryStaysOnOriginalTask('
+      - 'server/internal/kanban/project_pilot_control_test.go:func TestProjectOwnerRegistrationHasStableRevision('
+      - 'server/internal/kanban/project_owner_policy_test.go:func TestProjectOwnerLegacyRevisionPreservesOldApprovals('
+      - 'server/internal/kanban/project_owner_policy_test.go:func TestProjectOwnerPolicyCloseoutLifecycle('
+      - 'server/internal/kanban/project_owner_policy_test.go:func TestProjectOwnerPolicyStartsOriginalRun('
+      - 'server/internal/kanban/project_intake_intent_test.go:func TestProjectIntakeRecordsExactRequestAndDispatchIntent('
+      - 'server/internal/kanban/project_dialog_tasks_test.go:func TestProjectIntakeSplitIsScopedToMessage('
+      - 'server/internal/kanban/project_pilot_control_test.go:func TestTaskProjectManagementProjection('
+      - 'web/src/components/task/ProjectTaskRecovery.tsx:export function ProjectTaskRecovery('
+      - 'web/src/components/task/TaskDetailPanel.tsx:projectManaged={task.project_managed}'
       - 'server/internal/kanban/project_attachment.go:func workspaceUploads('
       - 'server/internal/kanban/project_browser.go:func inspectProjectTrace('
       - 'server/internal/kanban/project_media.go:func projectImage('

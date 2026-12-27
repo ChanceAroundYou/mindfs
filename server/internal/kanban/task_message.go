@@ -58,46 +58,50 @@ type TaskMessage struct {
 // taskMessagePayload 是随消息落库的选择元数据。它参与幂等载荷比较：
 // 同一 client_message_id 重复投递时，元数据不同即冲突。
 type taskMessagePayload struct {
-	ClientMessageID   string                    `json:"client_message_id,omitempty"`
-	WorkflowChoice    string                    `json:"workflow_choice,omitempty"`
-	WorkflowVersionID string                    `json:"workflow_version_id,omitempty"`
-	Agent             string                    `json:"agent,omitempty"`
-	Model             string                    `json:"model,omitempty"`
-	Effort            string                    `json:"effort,omitempty"`
-	FastService       string                    `json:"fast_service,omitempty"`
-	AgentMode         string                    `json:"agent_mode,omitempty"`
-	Source            string                    `json:"source,omitempty"`
-	Origin            string                    `json:"origin,omitempty"`
-	Timeline          string                    `json:"timeline,omitempty"`
-	ReplyID           string                    `json:"reply_id,omitempty"`
-	ReplyToID         string                    `json:"reply_to_id,omitempty"`
-	Attachments       []ProjectDialogAttachment `json:"attachments,omitempty"`
+	ProjectWorkflowSnapshot *WorkflowVersion          `json:"project_workflow_snapshot,omitempty"`
+	ClientMessageID         string                    `json:"client_message_id,omitempty"`
+	WorkflowChoice          string                    `json:"workflow_choice,omitempty"`
+	WorkflowVersionID       string                    `json:"workflow_version_id,omitempty"`
+	Agent                   string                    `json:"agent,omitempty"`
+	Model                   string                    `json:"model,omitempty"`
+	Effort                  string                    `json:"effort,omitempty"`
+	FastService             string                    `json:"fast_service,omitempty"`
+	AgentMode               string                    `json:"agent_mode,omitempty"`
+	Source                  string                    `json:"source,omitempty"`
+	Origin                  string                    `json:"origin,omitempty"`
+	Timeline                string                    `json:"timeline,omitempty"`
+	ReplyID                 string                    `json:"reply_id,omitempty"`
+	ReplyToID               string                    `json:"reply_to_id,omitempty"`
+	Attachments             []ProjectDialogAttachment `json:"attachments,omitempty"`
 	// Deferred 标记「先不执行」：新建任务勾掉立即执行时首条留言带它入队，
 	// 调度与恢复扫描都跳过，等 RunNow 清标后再派发（见 DispatchQueuedUserActivity）。
 	Deferred       bool   `json:"deferred,omitempty"`
+	WasDeferred    bool   `json:"was_deferred,omitempty"`
 	RouterAnswerID string `json:"router_answer_id,omitempty"`
 }
 
 // TaskMessageInput 是任务消息入口的输入。Body 必填；ClientMessageID 提供
 // 时作为幂等稳定 ID；workflow_choice 语义与旧留言入口一致。
 type TaskMessageInput struct {
-	RootID            string
-	TaskID            string
-	Body              string
-	ClientMessageID   string
-	WorkflowChoice    string
-	WorkflowVersionID *string
-	Agent             string
-	Model             string
-	Effort            string
-	FastService       string
-	AgentMode         string
-	Source            string
-	Origin            string
-	Timeline          string
-	ReplyID           string
-	ReplyToID         string
-	Attachments       []ProjectDialogAttachment
+	RootID                  string
+	TaskID                  string
+	Body                    string
+	ClientMessageID         string
+	ProjectInitialMessageID string `json:"-"`
+	WorkflowChoice          string
+	WorkflowVersionID       *string
+	ProjectWorkflowSnapshot *WorkflowVersion `json:"-"`
+	Agent                   string
+	Model                   string
+	Effort                  string
+	FastService             string
+	AgentMode               string
+	Source                  string
+	Origin                  string
+	Timeline                string
+	ReplyID                 string
+	ReplyToID               string
+	Attachments             []ProjectDialogAttachment
 	// Defer 置位时留言入队但不调度：任务停在「待开始」，等 RunNow 派发。
 	Defer bool
 	// 仅由已领取的 Router 提问卡填写，不信任外部 Source。
@@ -125,22 +129,23 @@ func (s *ActivityService) PostTaskMessage(ctx context.Context, in TaskMessageInp
 		return TaskMessage{}, false, err
 	}
 	payload, err := json.Marshal(taskMessagePayload{
-		ClientMessageID:   in.ClientMessageID,
-		WorkflowChoice:    in.WorkflowChoice,
-		WorkflowVersionID: derefTaskMessageVersion(in.WorkflowVersionID),
-		Agent:             in.Agent,
-		Model:             in.Model,
-		Effort:            in.Effort,
-		FastService:       in.FastService,
-		AgentMode:         in.AgentMode,
-		Source:            in.Source,
-		Origin:            in.Origin,
-		Timeline:          in.Timeline,
-		ReplyID:           in.ReplyID,
-		ReplyToID:         in.ReplyToID,
-		Attachments:       in.Attachments,
-		Deferred:          in.Defer,
-		RouterAnswerID:    in.routerAnswerID,
+		ClientMessageID:         in.ClientMessageID,
+		WorkflowChoice:          in.WorkflowChoice,
+		WorkflowVersionID:       derefTaskMessageVersion(in.WorkflowVersionID),
+		ProjectWorkflowSnapshot: in.ProjectWorkflowSnapshot,
+		Agent:                   in.Agent,
+		Model:                   in.Model,
+		Effort:                  in.Effort,
+		FastService:             in.FastService,
+		AgentMode:               in.AgentMode,
+		Source:                  in.Source,
+		Origin:                  in.Origin,
+		Timeline:                in.Timeline,
+		ReplyID:                 in.ReplyID,
+		ReplyToID:               in.ReplyToID,
+		Attachments:             in.Attachments,
+		Deferred:                in.Defer,
+		RouterAnswerID:          in.routerAnswerID,
 	})
 	if err != nil {
 		return TaskMessage{}, false, fmt.Errorf("marshal task message payload: %w", err)
@@ -153,6 +158,9 @@ func (s *ActivityService) PostTaskMessage(ctx context.Context, in TaskMessageInp
 		State:       MessageStateQueued,
 		Body:        in.Body,
 		PayloadJSON: string(payload),
+	}
+	if in.ProjectInitialMessageID != "" {
+		msg.ID = in.ProjectInitialMessageID
 	}
 	if in.ClientMessageID != "" {
 		msg.IdempotencyKey = taskMessageKeyPrefixClient + in.ClientMessageID

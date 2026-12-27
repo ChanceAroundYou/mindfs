@@ -180,7 +180,16 @@ func (s *ActivityService) dispatchDeferredTaskMessage(ctx context.Context, task 
 		if err != nil || !payload.Deferred {
 			continue
 		}
-		updated, err := s.tasks.MessageQueue().claimDeferredMessage(ctx, msg.ID)
+		state, err := s.tasks.ProjectCutover().ResolveTask(ctx, task.RootID, task.ID)
+		if err != nil {
+			return false, err
+		}
+		updated, err := s.tasks.MessageQueue().claimDeferredMessage(ctx, msg.ID, func(current taskMessagePayload) error {
+			if state.Owner == ProjectCutoverSideProject {
+				return validateDeferredProjectSelection(ctx, s.tasks, msg, current)
+			}
+			return nil
+		})
 		if err != nil {
 			return false, err
 		}
@@ -365,4 +374,25 @@ func (s *ActivityService) broadcastUpdatedByID(ctx context.Context, activityID s
 		return
 	}
 	s.broadcastUpdated(activity, changes)
+}
+
+// Recheck persisted execution choices before releasing a deferred message.
+// Editing its body does not change the selected execution profile.
+func validateDeferredProjectSelection(ctx context.Context, store *TaskStore, msg QueuedMessage, p taskMessagePayload) error {
+	if msg.ID == "project-initial-"+msg.TaskID {
+		event, err := loadProjectInitialSelection(ctx, store, msg.TaskID)
+		if err != nil {
+			return err
+		}
+		choice := event.Intent.Choice
+		if choice == "" {
+			choice = CommentWorkflowChoiceEmpty
+		}
+		if event.Project && event.Intent.InitialMessageID == msg.ID && choice == p.WorkflowChoice && event.Intent.VersionID == p.WorkflowVersionID && event.Intent.turnSelection() == p.selection() {
+			return nil
+		}
+	} else if p.selection().empty() && (p.WorkflowChoice == CommentWorkflowChoiceSpecified && p.WorkflowVersionID != "" || (p.WorkflowChoice == "" || p.WorkflowChoice == CommentWorkflowChoiceEmpty) && p.WorkflowVersionID == "") {
+		return nil
+	}
+	return errors.New("project task: execution selection changed; check the queued instruction before starting")
 }

@@ -167,6 +167,16 @@ func evaluateAcceptanceItems(ctx context.Context, s *Service, store *TaskStore, 
 		case AcceptanceArtifact:
 			evaluateAcceptanceArtifact(ctx, s, store, task, rows, rowsErr, item, &status)
 		case AcceptanceIndependentVerification:
+			if strings.HasPrefix(item.EvidenceRef, projectNonfilePrefix) {
+				status.Kind = "project_nonfile_review"
+				status.EvidenceClass = "project_nonfile_review"
+				status.Pass = projectNonfileReviewed(ctx, s, store, task, run, item.NodeID, item.EvidenceRef)
+				status.Detail = "非文件交付尚无有效的独立复核结论"
+				if status.Pass {
+					status.Detail = "非文件交付已独立核实"
+				}
+				break
+			}
 			needsVerification = true
 			status.Detail = "等待独立复核结论"
 		default:

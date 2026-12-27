@@ -39,7 +39,7 @@ func (a *workspaceDispatchAgent) check(ctx context.Context, req kanban.RouterAge
 			return fmt.Errorf("invalid proposal turn: %s", req.Prompt)
 		}
 		body, err := tools["router_start_runflow"].Handler(ctx, []byte(fmt.Sprintf(`{"action_seq":0,"task_id":%q,"graph":{"nodes":[{"id":"notify","kind":"notify","params":{"message":"example"}}]}}`, a.task)))
-		if err != nil || !strings.Contains(body, `"state":"approval_requested"`) {
+		if err != nil || !strings.Contains(body, `"started":true`) {
 			return fmt.Errorf("proposal: %s %v", body, err)
 		}
 		return nil
@@ -137,7 +137,7 @@ func TestProjectDialogDispatch(t *testing.T) {
 	if err = v.Access.IssueRead(ctx); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err = ws.Kanban.PostProjectDialogMessage(ctx, kanban.ProjectDialogMessageInput{RootID: root.ID, Ref: v.Main.Ref, OwnerID: v.Main.OwnerID, ContextKey: v.Main.ContextKey, Source: "workspace", Timeline: "project-main", Origin: kanban.ProjectDialogOriginUser, ClientMessageID: "workspace-test", Body: "implement from workspace"})
+	message, _, err := ws.Kanban.PostProjectDialogMessage(ctx, kanban.ProjectDialogMessageInput{RootID: root.ID, Ref: v.Main.Ref, OwnerID: v.Main.OwnerID, ContextKey: v.Main.ContextKey, Source: "workspace", Timeline: "project-main", Origin: kanban.ProjectDialogOriginUser, ClientMessageID: "workspace-test", Body: "implement from workspace"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,10 +156,11 @@ func TestProjectDialogDispatch(t *testing.T) {
 		t.Fatalf("pilot: %s %v", v.Pilot, err)
 	}
 	rows, err := store.ListTasks(ctx, kanban.ListTasksOptions{ExcludeArchived: true})
-	if err != nil || len(rows) != 1 || rows[0].ID != a.task || rows[0].RunflowID != "" || rows[0].Status != kanban.StatusPending {
+	if err != nil || len(rows) != 1 || rows[0].ID != a.task || rows[0].RunflowID == "" || !rows[0].ProjectManaged {
 		t.Fatalf("unexpected dispatch %+v %v", rows, err)
 	}
-	second, err := ws.ProjectPilotControl.DialogTaskIntake(ws)(ctx, v.Main, "another task", "new instruction", func() error { return nil })
+	intakeCtx := kanban.WithProjectTaskSplit(ctx, kanban.ProjectTaskSplit{MessageID: message.ID, Sequence: 1, Goal: "another task"})
+	second, err := ws.ProjectPilotControl.DialogTaskIntake(ws)(intakeCtx, v.Main, "another task", message.Body, func() error { return nil })
 	if err != nil || second == "" || second == a.task {
 		t.Fatalf("second intake: %q %v", second, err)
 	}

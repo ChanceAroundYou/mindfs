@@ -19,7 +19,7 @@ type ProjectPilotSummary struct {
 	TaskID    string    `json:"task_id"`
 	Eligible  bool      `json:"eligible"`
 	Reason    string    `json:"reason,omitempty"`
-	ExpiresAt time.Time `json:"expires_at"`
+	ExpiresAt time.Time `json:"expires_at,omitzero"`
 }
 
 type ProjectWorkspace struct {
@@ -137,8 +137,8 @@ func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Requ
 		}
 		err = v.Access.Initialize(ctx)
 	case "message":
-		body := strings.TrimSpace(cmd.Body)
-		if body == "" || strings.TrimSpace(cmd.ID) == "" || len(cmd.ID) > 100 {
+		body := cmd.Body
+		if strings.TrimSpace(body) == "" || strings.TrimSpace(cmd.ID) == "" || len(cmd.ID) > 100 {
 			conflict()
 			return
 		}
@@ -182,10 +182,20 @@ func (h *HTTPHandler) selectWorkspaceRouter(ctx context.Context, c *PilotControl
 }
 
 // Web 支持未选项目时沿用原流程。CLI 显式接管调用方必须将 false 作为失败处理。
-// Explicit workflows and deferred starts keep their existing dispatch semantics.
+// Explicit workflows retain their existing dispatch semantics.
 func (h *HTTPHandler) createWorkspaceTask(w http.ResponseWriter, r *http.Request, in kanban.CreateTaskInput, explicit bool) bool {
+	if lifecycleForwarded(r) {
+		return false
+	}
+	return h.createBoundWorkspaceTask(w, r, in, explicit)
+}
+
+// Called after verifying a direct origin or the authenticated project peer.
+func (h *HTTPHandler) createBoundWorkspaceTask(w http.ResponseWriter, r *http.Request, in kanban.CreateTaskInput, explicit bool) bool {
 	c := h.AppContext.ProjectPilotControl
-	if c == nil || c.Workspace == nil || lifecycleForwarded(r) || in.StartImmediately != nil && !*in.StartImmediately || in.WorkflowChoice != "" && in.WorkflowChoice != kanban.CommentWorkflowChoiceEmpty || in.WorkflowVersionID != "" || strings.TrimSpace(in.Input) == "" {
+	specifiedWorkflow := in.WorkflowChoice == kanban.CommentWorkflowChoiceSpecified
+	unsupported := !specifiedWorkflow && (in.WorkflowVersionID != "" || in.WorkflowChoice != "" && in.WorkflowChoice != kanban.CommentWorkflowChoiceEmpty && in.WorkflowChoice != kanban.CommentWorkflowChoiceDisabled)
+	if c == nil || c.Workspace == nil || unsupported || strings.TrimSpace(in.Input) == "" {
 		return false
 	}
 	c.mu.Lock()
@@ -203,7 +213,7 @@ func (h *HTTPHandler) createWorkspaceTask(w http.ResponseWriter, r *http.Request
 		return false
 	}
 	if !h.projectOriginAllowed(r) {
-		respondError(w, 403, errInvalidRequest("primary project account required"))
+		respondError(w, 403, errInvalidRequest("project origin not allowed"))
 		return true
 	}
 	// Only explicit initialization of an unconfigured project may prepare it.
@@ -217,6 +227,15 @@ func (h *HTTPHandler) createWorkspaceTask(w http.ResponseWriter, r *http.Request
 	}
 	svc := h.AppContext.Kanban
 	ready := v.Ready && v.Active && c.Snapshot != nil && svc.ApprovalCreator() != nil && svc.ApprovalUser() == h.AppContext.RuntimeUserID()
+	if specifiedWorkflow {
+		version, resolveErr := svc.ResolveProjectSelectedWorkflow(ctx, in.RootID, in.WorkflowVersionID)
+		if resolveErr != nil {
+			respondError(w, 400, resolveErr)
+			return true
+		}
+		in.WorkflowVersionID = version.Version
+		in.ProjectWorkflowSnapshot = &version
+	}
 	detail, err := svc.CreateProjectTask(ctx, in)
 	if err != nil {
 		respondError(w, 400, err)
@@ -237,6 +256,7 @@ func (h *HTTPHandler) createWorkspaceTask(w http.ResponseWriter, r *http.Request
 		}{detail, true})
 		return true
 	}
+	detail.Task.ProjectManaged = true
 	h.broadcastTaskUpdated(in.RootID, detail)
 	respondJSON(w, 200, h.withTaskWake(r, detail))
 	return true
@@ -256,8 +276,15 @@ func (c *PilotControl) takeNewTask(ctx context.Context, svc *kanban.Service, v P
 	if err != nil {
 		return err
 	}
-	pilot, err := svc.ProjectPilotRegister(ctx, root, id, owned.Generation, svc.ApprovalUser(), time.Hour)
+	pilot, err := svc.BindProjectTask(ctx, root, id, owned.Generation, svc.ApprovalUser())
 	if err != nil {
+		return err
+	}
+	if in.StartImmediately != nil && !*in.StartImmediately {
+		return nil
+	}
+	if in.ProjectQueueRequired() {
+		_, err := svc.RunNow(ctx, kanban.MoveInput{RootID: root, TaskID: id})
 		return err
 	}
 	access, err := c.Snapshot(ctx, pilot)
@@ -268,7 +295,11 @@ func (c *PilotControl) takeNewTask(ctx context.Context, svc *kanban.Service, v P
 		return errInvalidRequest("proposal unavailable")
 	}
 	selection, _ := json.Marshal(map[string]string{"agent": in.Agent, "model": in.Model, "effort": in.Effort, "fast_service": in.FastService, "mode": in.Mode})
-	return access.Propose(ctx, in.Input+"\n执行配置（空值沿用默认） "+string(selection))
+	proposal := in.Input
+	if split, ok := kanban.ProjectTaskSplitFromContext(ctx); ok && split.Goal != "" {
+		proposal += "\n\n本项交付范围（项目负责人拆分）\n" + split.Goal
+	}
+	return access.Propose(ctx, proposal+"\n执行配置（空值沿用默认） "+string(selection))
 }
 
 // prepareWorkspace runs only during an explicit user send/create, under c.mu.
@@ -312,7 +343,7 @@ func (c *PilotControl) prepareWorkspace(ctx context.Context, v ProjectWorkspace)
 }
 
 // DialogTaskIntake reuses the same primary workspace lock and cutover as Web/CLI.
-// The model supplies only a title. It cannot choose a project, actor or worker.
+// The model supplies a title and optional delivery goal; the workspace binds the project, actor and worker.
 // Never renew a revoked read mandate from a tool callback.
 func (c *PilotControl) DialogTaskIntake(app *AppContext) kanban.ProjectTaskIntake {
 	return func(ctx context.Context, main kanban.ProjectContext, name, body string, recheck func() error) (string, error) {
@@ -331,11 +362,31 @@ func (c *PilotControl) DialogTaskIntake(app *AppContext) kanban.ProjectTaskIntak
 			return "", err
 		}
 		in := kanban.CreateTaskInput{RootID: main.RootID, Name: name, Input: body}
-		detail, err := svc.CreateProjectTask(ctx, in)
+		detail, replay, complete, err := svc.CreateProjectTaskOnce(ctx, in)
 		if err != nil {
 			return "", err
 		}
 		id := detail.Task.ID
-		return id, c.takeNewTask(ctx, svc, v, id, in)
+		if replay {
+			if !complete {
+				return id, errors.New("project intake initialization incomplete")
+			}
+			bound, found, err := svc.ProjectContextForTask(ctx, main.RootID, id)
+			if err != nil || !found || bound.Ref != main.Ref || bound.OwnerID != main.OwnerID || bound.ProjectID != main.ProjectID {
+				return id, errors.New("project intake binding unavailable")
+			}
+			pre, err := svc.ProjectPilotPreflight(ctx, main.RootID, id)
+			if err != nil || pre.Owner != kanban.ProjectCutoverSideProject || pre.BindingState != kanban.ProjectPilotBindingBound || !pre.MainSameGeneration || !pre.ExplicitPilot || !pre.Pilot.Eligible {
+				return id, errors.New("project intake authorization unavailable")
+			}
+			return id, nil
+		}
+		if err = c.takeNewTask(ctx, svc, v, id, in); err != nil {
+			return id, err
+		}
+		if err = svc.CompleteProjectTaskIntake(ctx, main.RootID, id); err != nil {
+			return id, err
+		}
+		return id, nil
 	}
 }

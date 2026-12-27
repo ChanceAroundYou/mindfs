@@ -47,8 +47,9 @@ type RelayHub struct {
 }
 
 type relayIdleConn struct {
-	conn  net.Conn
-	since time.Time
+	conn                      net.Conn
+	since                     time.Time
+	individuallyAuthenticated bool
 }
 
 type relayEdge struct {
@@ -204,13 +205,10 @@ func (h *RelayHub) Attach(instanceID string, conn net.Conn) bool {
 	if !ok {
 		return false
 	}
-	return edge.attach(conn)
+	return edge.attach(conn, false)
 }
 
 // Acquire 借一条数据通道，只服务于一次请求。
-//
-// 返回的 conn 由调用方负责关闭（ReverseProxy 的 DisableKeepAlives 会关它）。
-// 等不到就区分两种情况：没有任何隧道 = offline，有隧道但通道被占满 = busy。
 func (h *RelayHub) Acquire(ctx context.Context, instanceID string) (net.Conn, error) {
 	if h == nil {
 		return nil, ErrRelayOffline
@@ -274,14 +272,14 @@ func (e *relayEdge) pruneStale() {
 	}
 }
 
-func (e *relayEdge) attach(conn net.Conn) bool {
+func (e *relayEdge) attach(conn net.Conn, individuallyAuthenticated bool) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.closed {
 		return false
 	}
 	select {
-	case e.idle <- relayIdleConn{conn: conn, since: time.Now()}:
+	case e.idle <- relayIdleConn{conn: conn, since: time.Now(), individuallyAuthenticated: individuallyAuthenticated}:
 		return true
 	default:
 		return false

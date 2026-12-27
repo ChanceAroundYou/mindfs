@@ -124,6 +124,10 @@ func loadProjectActionDecision(ctx context.Context, store *TaskStore, action Pro
 }
 
 func verifyProjectTurnBinding(ctx context.Context, store *TaskStore, turn *ProjectContextTurn) error {
+	return verifyProjectTurnBindingForReplay(ctx, store, turn, false)
+}
+
+func verifyProjectTurnBindingForReplay(ctx context.Context, store *TaskStore, turn *ProjectContextTurn, allowStaleVersion bool) error {
 	if store == nil || store.db == nil || turn == nil {
 		return errors.New("project action: turn binding unavailable")
 	}
@@ -149,7 +153,7 @@ FROM project_contexts WHERE project_id = ? AND context_key = ?`,
 	}
 	if !found || owner.OwnerID != turn.OwnerID || owner.NodeID != turn.Ref.NodeID ||
 		owner.RootID != turn.RootID || owner.RootInstance != turn.Ref.RootInstance ||
-		owner.Revision != turn.Ref.Revision || owner.DecisionVersion != turn.AuthorizationVersion() {
+		owner.Revision != turn.Ref.Revision || (!allowStaleVersion && owner.DecisionVersion != turn.AuthorizationVersion()) {
 		return fmt.Errorf("project action: project owner binding or decision version is stale")
 	}
 	return nil

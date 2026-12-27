@@ -9,16 +9,48 @@ import (
 )
 
 func (s *Service) CreateTask(ctx context.Context, in CreateTaskInput) (TaskDetail, error) {
-	return s.createTask(ctx, in, false)
+	return s.createTask(ctx, in, false, nil)
 }
 
-// CreateProjectTask stores the original input in the creation event. The caller
-// submits it once to project-main, never to the legacy task dispatch queue.
+// CreateProjectTask stores the original input in the creation event. Immediate
+// requests are submitted to project-main; deferred requests retain an editable
+// queued message for delivery after the user starts the task.
 func (s *Service) CreateProjectTask(ctx context.Context, in CreateTaskInput) (TaskDetail, error) {
-	return s.createTask(ctx, in, true)
+	return s.createTask(ctx, in, true, nil)
 }
 
-func (s *Service) createTask(ctx context.Context, in CreateTaskInput, project bool) (TaskDetail, error) {
+type projectIntakeResult struct{ replay, complete bool }
+
+func (s *Service) CreateProjectTaskOnce(ctx context.Context, in CreateTaskInput) (TaskDetail, bool, bool, error) {
+	split, ok := ProjectTaskSplitFromContext(ctx)
+	if !ok || strings.TrimSpace(split.MessageID) == "" || split.Sequence < 0 {
+		return TaskDetail{}, false, false, errors.New("project intake identity required")
+	}
+	result := &projectIntakeResult{}
+	detail, err := s.createTask(ctx, in, true, result)
+	return detail, result.replay, result.complete, err
+}
+
+func (s *Service) CompleteProjectTaskIntake(ctx context.Context, rootID, taskID string) error {
+	store, err := s.taskStore(rootID)
+	if err != nil {
+		return err
+	}
+	result, err := store.db.ExecContext(ctx, `UPDATE project_task_intakes SET completed=1 WHERE root_id=? AND task_id=? AND completed=0`, rootID, taskID)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return errors.New("project intake completion unavailable")
+	}
+	return nil
+}
+
+func (s *Service) createTask(ctx context.Context, in CreateTaskInput, project bool, intakeResult *projectIntakeResult) (TaskDetail, error) {
 	rootID := strings.TrimSpace(in.RootID)
 	if rootID == "" {
 		return TaskDetail{}, errors.New("root_id required")
@@ -44,7 +76,39 @@ func (s *Service) createTask(ctx context.Context, in CreateTaskInput, project bo
 		CreatedAt:          now,
 		UpdatedAt:          now,
 	}
-	created, err := store.createTask(ctx, task, in.Wake, TaskEvent{ID: newID("event"), TaskID: taskID, Type: "task_created", Payload: eventPayload(map[string]any{"input": input, "project_intake": project}), CreatedAt: now})
+	projectQueue := project && input != "" && (in.StartImmediately != nil && !*in.StartImmediately || in.ProjectQueueRequired())
+	initialMessageID := ""
+	if projectQueue {
+		initialMessageID = "project-initial-" + taskID
+	}
+	payload := map[string]any{"input": input, "project_intake": project}
+	if project {
+		// Preserve the exact request and structured dispatch choices for recovery.
+		payload["input"] = in.Input
+		if split, ok := ProjectTaskSplitFromContext(ctx); ok {
+			payload["project_split"] = split
+		}
+		payload["dispatch_intent"] = map[string]any{
+			"start_immediately": in.StartImmediately, "workflow_choice": in.WorkflowChoice, "initial_message_id": initialMessageID,
+			"workflow_version_id": in.WorkflowVersionID, "workflow_snapshot": in.ProjectWorkflowSnapshot, "agent": in.Agent, "model": in.Model,
+			"effort": in.Effort, "fast_service": in.FastService, "mode": in.Mode,
+		}
+	}
+	event := TaskEvent{ID: newID("event"), TaskID: taskID, Type: "task_created", Payload: eventPayload(payload), CreatedAt: now}
+	var created Task
+	if intakeResult != nil {
+		split, _ := ProjectTaskSplitFromContext(ctx)
+		identity := newProjectIntakeIdentity(rootID, split, name, in.Input)
+		if err := store.ensureProjectIntakeSchema(ctx); err != nil {
+			return TaskDetail{}, err
+		}
+		created, intakeResult.replay, intakeResult.complete, err = store.createTaskTracked(ctx, task, in.Wake, event, &identity)
+		if err == nil && intakeResult.replay {
+			return s.GetTask(ctx, rootID, created.ID)
+		}
+	} else {
+		created, err = store.createTask(ctx, task, in.Wake, event)
+	}
 	if err != nil {
 		return TaskDetail{}, err
 	}
@@ -67,7 +131,7 @@ func (s *Service) createTask(ctx context.Context, in CreateTaskInput, project bo
 	//
 	// 「立即执行」勾掉时（StartImmediately=false）留言带 deferred 标记入队、
 	// 不派发：任务立刻出现在看板上，用户之后点「立即执行」（RunNow）再交给 Router。
-	if input != "" && !project {
+	if input != "" && (!project || projectQueue) {
 		activitySvc, actErr := s.ActivityServiceForRoot(rootID)
 		if actErr == nil {
 			var choice string
@@ -75,17 +139,19 @@ func (s *Service) createTask(ctx context.Context, in CreateTaskInput, project bo
 			choice, versionID, actErr = normalizeCreateTaskWorkflow(in.WorkflowChoice, in.WorkflowVersionID)
 			if actErr == nil {
 				_, _, actErr = activitySvc.PostTaskMessage(ctx, TaskMessageInput{
-					RootID:            rootID,
-					TaskID:            taskID,
-					Body:              input,
-					WorkflowChoice:    choice,
-					WorkflowVersionID: versionID,
-					Agent:             in.Agent,
-					Model:             in.Model,
-					Effort:            in.Effort,
-					FastService:       in.FastService,
-					AgentMode:         in.Mode,
-					Defer:             in.StartImmediately != nil && !*in.StartImmediately,
+					RootID:                  rootID,
+					TaskID:                  taskID,
+					Body:                    in.Input,
+					WorkflowChoice:          choice,
+					WorkflowVersionID:       versionID,
+					ProjectWorkflowSnapshot: in.ProjectWorkflowSnapshot,
+					ProjectInitialMessageID: initialMessageID,
+					Agent:                   in.Agent,
+					Model:                   in.Model,
+					Effort:                  in.Effort,
+					FastService:             in.FastService,
+					AgentMode:               in.Mode,
+					Defer:                   project || in.StartImmediately != nil && !*in.StartImmediately,
 				})
 			}
 		}
@@ -96,6 +162,20 @@ func (s *Service) createTask(ctx context.Context, in CreateTaskInput, project bo
 		}
 	}
 	return store.GetDetail(ctx, taskID)
+}
+
+// ResolveProjectSelectedWorkflow pins a selector reference to the version the
+// user chose before the task can be handed to project dispatch.
+func (s *Service) ResolveProjectSelectedWorkflow(ctx context.Context, rootID, ref string) (WorkflowVersion, error) {
+	activity, err := s.ActivityServiceForRoot(rootID)
+	if err != nil {
+		return WorkflowVersion{}, err
+	}
+	v, err := activity.resolveWorkflowVersion(ctx, "", CommentWorkflowChoiceSpecified, &ref)
+	if err != nil {
+		return WorkflowVersion{}, err
+	}
+	return v, nil
 }
 
 // normalizeCreateTaskWorkflow 规整建任务时带的工作流选择。
@@ -177,3 +257,8 @@ func (s *Service) GetTask(ctx context.Context, rootID, taskID string) (TaskDetai
 
 // taskSessionNameSeparator 是任务名与 #编号之间的分隔，与后缀一起构成会话名。
 const taskSessionNameSeparator = " / "
+
+// ProjectQueueRequired keeps explicit execution choices in a durable instruction.
+func (in CreateTaskInput) ProjectQueueRequired() bool {
+	return in.WorkflowChoice == CommentWorkflowChoiceSpecified || in.WorkflowChoice == CommentWorkflowChoiceDisabled || in.Agent != "" || in.Model != "" || in.Effort != "" || in.Mode != "" || in.FastService != ""
+}

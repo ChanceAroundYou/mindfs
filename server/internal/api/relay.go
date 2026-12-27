@@ -106,7 +106,7 @@ func NewRelayHandler(hub RelayHubService) http.Handler {
 				}
 				req.Header.Set("X-MindFS-Relay-Edge", edge.InstanceID)
 			},
-			Transport: &relayTransport{hub: hub, instanceID: edge.InstanceID},
+			Transport: &relayTransport{hub: hub, instanceID: edge.InstanceID, requireIndividual: rest == "/api/project-command"},
 			// -1 = 每写一块就往下游刷。SSE 与 WS 靠它不被缓冲。
 			FlushInterval: -1,
 			ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
@@ -199,8 +199,9 @@ func schemeOf(r *http.Request) string {
 // 「一条数据通道 = 一次请求」因此是这个传输层自然语义，反过来边控端那边也就
 // 不需要在字节流里切分请求边界。
 type relayTransport struct {
-	hub        RelayHubService
-	instanceID string
+	hub               RelayHubService
+	instanceID        string
+	requireIndividual bool
 }
 
 func (t *relayTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -213,7 +214,19 @@ func (t *relayTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	// 通道寿命跟客户端连接走：客户端断开时 ReverseProxy 取消请求上下文，
 	// 响应体随之关闭、连接随之归还；等不到响应头的死连接由 ResponseHeaderTimeout 兜底。
 	ctx := req.Context()
-	conn, err := t.hub.Acquire(ctx, t.instanceID)
+	var conn net.Conn
+	var err error
+	if t.requireIndividual {
+		authenticated, ok := t.hub.(interface {
+			AcquireIndividuallyAuthenticated(context.Context, string) (net.Conn, error)
+		})
+		if !ok {
+			return nil, errRelayOffline
+		}
+		conn, err = authenticated.AcquireIndividuallyAuthenticated(ctx, t.instanceID)
+	} else {
+		conn, err = t.hub.Acquire(ctx, t.instanceID)
+	}
 	if err != nil {
 		return nil, err
 	}
