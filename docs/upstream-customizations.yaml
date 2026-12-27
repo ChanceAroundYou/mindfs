@@ -18954,6 +18954,7 @@ groups:
       - 'server/internal/controlsync/store_relay_tokens.go:func (s *Store) VerifyRelayToken(ctx context.Context, instanceID, token string, now time.Time) (RelayToken, error) {'
       - 'server/app/relay_service.go:func startRelayTunnel(ctx context.Context, opts *RelayOptions, handler http.Handler, onCommand func(controlsync.Command) controlsync.CommandResult) (*controlsync.TunnelClient, error) {'
       - 'server/app/relay_service.go:func (r *relayService) OnTunnelUp(ctx context.Context, instanceID, name, publicBase, role string) {'
+      - 'server/internal/api/relay_token_test.go:waitTunnelReady(t, hub, client, "worker-01", 5*time.Second)'
       - 'server/internal/api/relay_token_test.go:func TestRelayTokenCannotPushControlSync(t *testing.T) {'
       - 'server/internal/api/relay_token_test.go:func TestRelayTokenRoleMustMatchRecord(t *testing.T) {'
       - 'server/internal/controlsync/store_relay_tokens_test.go:func TestRelayTokenIssueVerifyRevoke(t *testing.T) {'

@@ -388,17 +388,6 @@ func waitTunnelReady(t *testing.T, hub *controlsync.RelayHub, client *controlsyn
 	}
 }
 
-func waitOnline(t *testing.T, hub *controlsync.RelayHub, id string, d time.Duration) {
-	t.Helper()
-	deadline := time.Now().Add(d)
-	for !hub.Online(id) {
-		if time.Now().After(deadline) {
-			t.Fatalf("%s 在 %v 内没有上线", id, d)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-}
-
 func insecureClient() *http.Client {
 	return &http.Client{
 		Timeout: 10 * time.Second,

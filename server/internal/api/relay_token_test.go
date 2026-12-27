@@ -51,7 +51,7 @@ func TestWorkerTunnelWithDedicatedRelayToken(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go client.Run(ctx)
-	waitOnline(t, hub, "worker-01", 5*time.Second)
+	waitTunnelReady(t, hub, client, "worker-01", 5*time.Second)
 
 	body := getViaRelay(t, srv.URL+"/relay/"+client.Status().Name+"/api/whoami", 10*time.Second)
 	if !strings.Contains(string(body), "hasee") {
