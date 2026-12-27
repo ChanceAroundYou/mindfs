@@ -8693,7 +8693,7 @@ groups:
       - server/internal/api/http_router.go:func (h *HTTPHandler) handleTaskRouterDecisions(
       - server/internal/api/usecase/session_send.go:ToolPolicy
       - server/internal/agent/types/session_tools.go:func (p *ToolPolicy) Allows(name string) bool
-      - server/internal/agent/claude/session_open.go:func claudeRouterMcpOptions(tools []types.ToolSpec) []claudeagent.Option
+      - server/internal/agent/claude/session_open.go:func claudeRouterMcpOptions(tools []types.ToolSpec, project bool) []claudeagent.Option
       - server/internal/agent/claude/session_ask_user.go:func (s *session) handleCanUseTool(
       - server/internal/agent/pool_open.go:router tools require an isolated Claude or Codex router session
       - server/internal/session/types.go:TypeRouter = "router"
@@ -24279,6 +24279,7 @@ groups:
     files:
       - server/internal/kanban/task_store_migrate.go
       - server/internal/kanban/task_store.go
+      - server/internal/kanban/task_store_create.go
       - server/internal/kanban/task_store_archive.go
       - server/internal/kanban/task_store_session_lookup.go
       - server/internal/kanban/schema.go
@@ -24290,7 +24291,7 @@ groups:
     anchors:
       - 'server/internal/kanban/task_store_migrate.go:设备单库（link 已废除）'
       - 'server/internal/kanban/task_store_migrate.go:func taskDBRootKey'
-      - 'server/internal/kanban/task_store.go:编号按 root 独立取号'
+      - 'server/internal/kanban/task_store_create.go:编号按 root 独立取号'
       - 'server/internal/kanban/schema.go:idx_tasks_root_number'
       - 'server/internal/kanban/task_store_device_db_test.go:TestTaskDBDeviceSingleFileIsolatesRoots'
 
