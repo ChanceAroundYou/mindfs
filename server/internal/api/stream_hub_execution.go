@@ -17,6 +17,11 @@ func (h *StreamHub) reserveExecutionLocked(s *SessionPendingState) {
 	s.TurnExcerpt = ""
 	s.ToolCalls = 0
 	s.runningCommands = nil
+	s.Activity = SessionActivity{Kind: "waiting"}
+	s.activityCallID = ""
+	s.activityTimers = nil
+	s.activityRunning = nil
+	s.activityUpdatedAt = time.Time{}
 	s.Summary = ""
 	s.UpdatedAt = time.Now().UTC()
 }

@@ -11,7 +11,7 @@ import { createSessionWrites } from "./sessionWritesHarness.mjs";
 //   只被盖章 updated_at；
 // - markSessionPending 必须幂等（流式每 chunk 调一次，不能每帧都写列表与 bump 版本）；
 // - 列表盖章只在 currentRootId 命中时发生（切根后不能给旧根的列表项续命）；
-// - 「立即发送」出队必须乐观写 ref，失败时回滚，optimisticDequeuedIds 不能残留。
+// - 「立即发送」以服务端队列为准，不乐观出队或制造 pending。
 const modulePath = path.join(WEB_ROOT, "src/app/useSessionQueueActions.ts");
 const compiled = ts.transpileModule(rawReadFileSync(modulePath, "utf8"), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
@@ -20,8 +20,10 @@ const compiled = ts.transpileModule(rawReadFileSync(modulePath, "utf8"), {
 function loadActions({ sendQueuedMessageNow }) {
   const sandbox = {
     exports: {},
+    window: { alert: () => {} },
     module: { exports: {} },
     require: (id) => {
+      if (id === "../i18n") return { translateNow: (key) => key };
       if (id === "react") return { useCallback: (fn) => fn, useEffect: () => {}, useRef: (v) => ({ current: v }) };
       if (String(id).includes("sessionLock")) return { resolveLockedSessionKey: (v) => String(v || "") || undefined };
       if (String(id).endsWith("services/session")) return { sessionService: { sendQueuedMessageNow } };
@@ -98,24 +100,18 @@ test("pending: 非当前根不盖章列表，只写真相表", () => {
   assert.deepEqual(params.pendingWrites, [["other", "s1", true]]);
 });
 
-test("queue: 立即发送乐观出队，成功时保留删除且标记仍在", async () => {
-  const { actions, params } = makeParams();
-  const cacheKey = "proj::s1";
-  params.queuedMessagesBySessionRef.current[cacheKey] = [
-    { id: "q1", content: "first" },
-    { id: "q2", content: "second" },
-  ];
-  params.boundSessionByRootRef.current["proj"] = "s1";
-
-  await actions.handleSendQueuedMessageNow("q1");
-
-  assert.deepEqual(
-    params.queuedMessagesBySessionRef.current[cacheKey],
-    [{ id: "q2", content: "second" }],
-    "立即发送先乐观移除，服务端确认前不能把 q1 画回来",
-  );
-  assert.ok(params.optimisticDequeuedIdsRef.current[cacheKey]?.has("q1"));
-  assert.deepEqual(params.pendingWrites, [["proj", "s1", true]], "立即发送必须把该会话标成 pending");
+test("queue: 立即发送等待服务端对账，不制造 pending", async () => {
+  let resolveSend;
+  const { actions, params } = makeParams({ sendQueuedMessageNow: () => new Promise(resolve => { resolveSend = resolve; }) });
+  const original = [{ id: "q1", content: "first" }, { id: "q2", content: "second" }];
+  params.queuedMessagesBySessionRef.current["proj::s1"] = original;
+  params.boundSessionByRootRef.current.proj = "s1";
+  const sending = actions.handleSendQueuedMessageNow("q1");
+  assert.deepEqual(params.queuedMessagesBySessionRef.current["proj::s1"], original);
+  assert.deepEqual(params.pendingWrites, []);
+  resolveSend(true);
+  await sending;
+  assert.deepEqual(params.queuedMessagesBySessionRef.current["proj::s1"], original);
 });
 
 test("queue: 立即发送失败时回滚队列并清除 optimistic 标记", async () => {
@@ -131,5 +127,6 @@ test("queue: 立即发送失败时回滚队列并清除 optimistic 标记", asyn
   await actions.handleSendQueuedMessageNow("q1");
 
   assert.deepEqual(params.queuedMessagesBySessionRef.current[cacheKey], original);
-  assert.equal(params.optimisticDequeuedIdsRef.current[cacheKey]?.has("q1"), false);
+  assert.equal(params.optimisticDequeuedIdsRef.current[cacheKey]?.has("q1"), undefined);
+  assert.deepEqual(params.pendingWrites, []);
 });

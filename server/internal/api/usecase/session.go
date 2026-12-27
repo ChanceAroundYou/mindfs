@@ -315,6 +315,8 @@ type CancelSessionTurnInput struct {
 	//	                              不能落到之后起来的新轮上。
 	TargetTurnID uint64
 	TargetPinned bool
+	// RequireTarget reports a missing, stale or unavailable target as a failure.
+	RequireTarget bool
 
 	// TargetOwner 与 TargetTurnID 是两条独立的钉住闸门：workflow 层取消某个
 	// RunflowNode 时带上它的 ID，活跃回合的 owner（registerActiveTurn 登记）对不上
@@ -362,19 +364,33 @@ func (s *Service) CancelSessionTurn(ctx context.Context, in CancelSessionTurnInp
 	if strings.HasPrefix(key, "transient-") {
 		active := getActiveTurn(in.RootID, key)
 		if active == nil || staleCancelTarget(in, active) {
+			if in.RequireTarget {
+				return errors.New("target turn is no longer active")
+			}
 			return nil
 		}
 		if active.session != nil {
 			if questionSession, ok := active.session.(pendingQuestionSession); ok && questionSession.HasPendingQuestion() {
 				log.Printf("[session] turn.cancel.rejected root=%s session=%s reason=ask_waiting", in.RootID, key)
+				if in.RequireTarget {
+					return errors.New("turn is waiting for an answer")
+				}
 				return nil
 			}
 		}
-		active.cancel()
+		if !in.RequireTarget {
+			active.cancel()
+		}
 		if active.session != nil {
 			if err := active.session.CancelCurrentTurn(); err != nil {
 				log.Printf("[session] turn.cancel.error root=%s session=%s err=%v", in.RootID, key, err)
+				if in.RequireTarget {
+					return err
+				}
 			}
+		}
+		if in.RequireTarget {
+			active.cancel()
 		}
 		return nil
 	}
@@ -384,11 +400,17 @@ func (s *Service) CancelSessionTurn(ctx context.Context, in CancelSessionTurnInp
 	}
 	active := getActiveTurn(in.RootID, current.Key)
 	if active == nil || staleCancelTarget(in, active) {
+		if in.RequireTarget {
+			return errors.New("target turn is no longer active")
+		}
 		return nil
 	}
 	if active.session != nil {
 		if questionSession, ok := active.session.(pendingQuestionSession); ok && questionSession.HasPendingQuestion() {
 			log.Printf("[session] turn.cancel.rejected root=%s session=%s reason=ask_waiting", in.RootID, current.Key)
+			if in.RequireTarget {
+				return errors.New("turn is waiting for an answer")
+			}
 			return nil
 		}
 		// Let the runtime emit its own turn boundary after interrupt. Canceling

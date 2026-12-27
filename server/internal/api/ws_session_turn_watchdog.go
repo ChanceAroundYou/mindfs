@@ -36,6 +36,7 @@ func watchSessionTurnIdle(
 	rootID, key, requestID string,
 	done <-chan struct{},
 	stillWaiting func() bool,
+	scheduledWait ...func() bool,
 ) {
 	if timeout <= 0 {
 		timeout = sessionTurnIdleTimeout
@@ -57,6 +58,9 @@ func watchSessionTurnIdle(
 			// 但「等用户回答」必须以 hub 的 awaiting 为准：用户已提交答案（hub 已清）后
 			// tracker 仍停留在 waiting（tool terminal 丢失）时不得无限豁免。
 			if tracker.WaitingForUser() && (stillWaiting == nil || stillWaiting()) {
+				continue
+			}
+			if len(scheduledWait) > 0 && scheduledWait[0] != nil && scheduledWait[0]() {
 				continue
 			}
 			idle := tracker.IdleFor()

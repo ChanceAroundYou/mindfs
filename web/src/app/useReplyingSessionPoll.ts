@@ -1,3 +1,4 @@
+import { beginActivitySnapshot, setNodeSessionActivities } from "../shared/sessionActivity";
 /**
  * 多项目「正在回复」旁路状态轮询 —— R 簇（~140 行）。
  *
@@ -165,6 +166,7 @@ export function useReplyingSessionPoll(params: UseReplyingSessionPollParams) {
    */
   const refreshReplyingOnce = useCallback(async (nid: string) => {
     const accept = beginReplySnapshot(nid);
+    const acceptActivity = beginActivitySnapshot();
     const okNodeIds = new Set<string>();
     const freshPending: Record<string, boolean> = {};
     const freshAwaiting: Record<string, boolean> = {};
@@ -204,6 +206,7 @@ export function useReplyingSessionPoll(params: UseReplyingSessionPollParams) {
       }
       if (!Array.isArray(payload?.sessions) || !accept(payload)) return;
       const items = payload.sessions;
+      setNodeSessionActivities(nid, items, payload, acceptActivity);
       for (const item of items) {
         const rootID = String(item?.rootId || item?.root_id || "");
         const sessionKey = String(item?.sessionKey || item?.session_key || "");
