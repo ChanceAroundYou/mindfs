@@ -176,7 +176,7 @@ func (s *Server) foldBoundRequest(token, adapter string, body []byte, owner *ses
 		// Without the protection set, disk pressure would delete an archive
 		// whose pointer is already inside the model's context; the block would
 		// then silently unfold and the whole folded prefix would be resent.
-		rt.archive.SweepProtected(time.Now(), s.referencedArchives())
+		rt.archive.SweepProtectedLazy(time.Now(), s.referencedArchives)
 		forwarded := est - result.foldedTokens
 		if result.firstForward != nil && result.firstForward.Blocks > 0 {
 			forwarded = wireEstimate

@@ -196,18 +196,7 @@ func (a *ArchiveStore) Sweep(now time.Time) {
 // When protection alone keeps the directory over the cap it stays over the cap
 // and says so; folding then degrades (new blocks stay whole) instead.
 func (a *ArchiveStore) SweepProtected(now time.Time, live map[string]struct{}) {
-	if a == nil || a.dir == "" {
-		return
-	}
-	a.mu.Lock()
-	if !a.lastSweep.IsZero() && now.Sub(a.lastSweep) < a.sweepEvery {
-		a.mu.Unlock()
-		return
-	}
-	a.lastSweep = now
-	a.mu.Unlock()
-
-	a.runSweep(now, live)
+	a.SweepProtectedLazy(now, func() map[string]struct{} { return live })
 }
 
 // SweepProtectedLazy is SweepProtected with the live set computed on demand.
