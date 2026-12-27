@@ -1,12 +1,10 @@
+import { SessionDispatcher } from "../src/services/session/sessionDispatcher";
 import assert from "node:assert/strict";
 import { readFileSync } from "./source-map-fs.mjs";
 import { test } from "vitest";
 
 test("session-done-replay-no-reanchor", async () => {
 const app = readFileSync(new URL("../src/app/useRealtimeEvents.ts", import.meta.url), "utf8");
-// 契约三（状态机先于派发）住在 emitDecrypted 里 —— 2026-10-08 那轮拆分把它连同
-// 订阅登记一起搬进了 services/sessionDispatcher.ts，判据跟着实现走。
-const svc = readFileSync(new URL("../src/services/sessionDispatcher.ts", import.meta.url), "utf8");
 // 2026-09 App.tsx 拆分：WS 事件处理器整块搬到 app/useRealtimeEvents.ts，契约随文件走。
 // 更早的一轮拆分已把 `switch (event.type) { case "x": … }` 变成
 // `"x": (event, payload) => { … }` 的 handler map，切片锚点用后者。
@@ -83,11 +81,11 @@ assert.doesNotMatch(
 // `emit` 同步调用监听者；`updateActiveStreamState` 若排在它后面，监听者读到的就是
 // 「上一帧」的状态。契约一守的环、契约二守的交接失败，都建立在这条之上。
 {
-  const body = clip(svc, "if (sessionKey) {\n      this.updateActiveStreamState", "const handlers = this.handlers.get(sessionKey);");
-  assert.match(
-    body,
-    /this\.updateActiveStreamState\(type, scope, nextPayload\);\s*\}\s*this\.emit\(\{ type, sessionKey, payload: nextPayload \}\);/,
-    "emitDecrypted 必须先 updateActiveStreamState 再 emit（否则监听者读到上一帧的流状态）",
-  );
+  const dispatcher = new SessionDispatcher(() => "home", () => "root");
+  const states = [];
+  dispatcher.subscribeEvents(({ type }) => states.push([type, dispatcher.isSessionStreaming("s")]));
+  dispatcher.emitDecrypted("session.stream", "s", {event: {type: "message_chunk", data: {content:"AB"}}}, {});
+  dispatcher.emitDecrypted("session.done", "s", {}, {});
+  assert.deepEqual(states, [["session.stream", true], ["session.done", false]]);
 }
 });

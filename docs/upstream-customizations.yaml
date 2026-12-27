@@ -18093,7 +18093,7 @@ groups:
       - 'server/internal/api/usecase/session_turn_tail.go:func (s *turnStreamState) appendToolAux('
       - 'server/internal/api/usecase/session_send.go:if aux, ok := turnState.appendToolAux(toolCall); ok {'
       - 'server/internal/api/usecase/session_subagent_stream.go:responseText += chunk.Content'
-      - 'server/internal/api/appcontext_workflow.go:assistantText += chunk.Content'
+      - 'server/internal/api/appcontext_workflow.go:assistantText.Append(chunk)'
       - 'server/internal/api/stream_hub_replay.go:只有真实在途回合才能作为「挂载快照」重放。'
       - 'server/internal/api/stream_hub_stream_active_test.go:func TestReplayDoesNotReplayStreamActiveOnlyTail('
       - 'web/src/hooks/sessionBlocks.ts:if (last && last.type === "assistant_text") {'
@@ -27808,6 +27808,8 @@ groups:
     tests:
       - 'web/tests/stream-message-correction.test.ts'
       - 'web/tests/stream-reset-pending.test.ts'
+      - 'web/tests/session-done-replay-no-reanchor.test.mjs'
+      - 'web/tests/replay-snapshot-no-pending.test.mjs'
     anchors:
       - 'web/src/app/realtimeWsSessionStream.ts:export function discardPendingSessionChunks('
       - 'web/src/app/realtimeWsMessageCorrection.ts:export function correctTransientAgentText('
