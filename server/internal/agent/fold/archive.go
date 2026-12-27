@@ -207,6 +207,36 @@ func (a *ArchiveStore) SweepProtected(now time.Time, live map[string]struct{}) {
 	a.lastSweep = now
 	a.mu.Unlock()
 
+	a.runSweep(now, live)
+}
+
+// SweepProtectedLazy is SweepProtected with the live set computed on demand.
+// Callers on every fold no longer pay to build the protection set when the
+// sweep is throttled: `live` runs only after this call has claimed the sweep
+// window under the lock and released it, and at most one concurrent caller
+// wins the window, so the callback runs at most once per window.
+func (a *ArchiveStore) SweepProtectedLazy(now time.Time, live func() map[string]struct{}) {
+	if a == nil || a.dir == "" {
+		return
+	}
+	a.mu.Lock()
+	if !a.lastSweep.IsZero() && now.Sub(a.lastSweep) < a.sweepEvery {
+		a.mu.Unlock()
+		return
+	}
+	a.lastSweep = now
+	a.mu.Unlock()
+
+	var set map[string]struct{}
+	if live != nil {
+		set = live()
+	}
+	a.runSweep(now, set)
+}
+
+// runSweep is the sweep body shared by SweepProtected and SweepProtectedLazy;
+// callers must have claimed the window and released the lock first.
+func (a *ArchiveStore) runSweep(now time.Time, live map[string]struct{}) {
 	entries, err := os.ReadDir(a.dir)
 	if err != nil {
 		if !os.IsNotExist(err) {
