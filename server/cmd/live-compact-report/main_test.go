@@ -46,3 +46,26 @@ func TestReportEqualWritePriceDoesNotRequireWriteCounter(t *testing.T) {
 		}
 	}
 }
+
+func TestReportInputRangeNoReadBackSurcharge(t *testing.T) {
+	oldRead, oldWrite := *readRatio, *writeRatio
+	t.Cleanup(func() { *readRatio, *writeRatio = oldRead, oldWrite })
+	*readRatio, *writeRatio = .1, 1.25
+	const line = `{"schema_version":1,"evidence":"observed","session_bucket":"private","main_request":true,"harness":"codex","route":"responses","completed":true,"http_status":200,"cache_read_present":true,"actual_context_tokens":10000,"usage":{"Source":"response","CacheRead":9000,"RewriteTokens":1000,"ContextTokens":10000,"Output":400},"read_backs":{"bytes":4000000}}`
+	var buf bytes.Buffer
+	if err := report(strings.NewReader(line), &buf); err != nil {
+		t.Fatal(err)
+	}
+	var result struct {
+		Scenario struct {
+			Ranges []struct{ Low, High float64 } `json:"input_equivalents_by_account"`
+		} `json:"simulated_price_sensitivity"`
+	}
+	if err := json.Unmarshal(buf.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	prices := result.Scenario.Ranges
+	if len(prices) != 1 || prices[0].Low != 1900 || prices[0].High != 2150 || strings.Contains(buf.String(), "private") {
+		t.Fatal(buf.String())
+	}
+}

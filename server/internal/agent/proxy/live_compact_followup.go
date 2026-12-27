@@ -49,23 +49,7 @@ func usableFollowup(r *liveCompactMetadataRecord) bool {
 		u.RewriteTokens == u.ContextTokens-u.CacheRead && u.CacheWrite >= 0 && u.CacheWrite <= u.RewriteTokens
 }
 
-// RequestSequence is node-wide, while SampleSequence is local to a session.
-// Index by the latter so out-of-order completion and unrelated traffic don't
-// masquerade as gaps. A duplicate makes the sample unusable in either direction.
-func replayFoldFollowups(rows []liveCompactMetadataRecord) map[string]FoldFollowups {
-	index := make(map[followupKey]*liveCompactMetadataRecord, len(rows))
-	for i := range rows {
-		r := &rows[i]
-		if r.ProcessEpoch <= 0 || r.Generation == 0 || r.SampleSequence == 0 || r.Harness == "" || r.Route == "" {
-			continue
-		}
-		k := followupIdentity(r)
-		if _, dup := index[k]; dup {
-			index[k] = nil
-		} else {
-			index[k] = r
-		}
-	}
+func replayFoldFollowups(rows []liveCompactMetadataRecord, index sampleIndex) map[string]FoldFollowups {
 	out := make(map[string]FoldFollowups)
 	for i := range rows {
 		r := &rows[i]
@@ -75,7 +59,7 @@ func replayFoldFollowups(rows []liveCompactMetadataRecord) map[string]FoldFollow
 		s := out[r.Harness]
 		s.NewBatches++
 		k := followupIdentity(r)
-		if index[k] != r || !usableFollowup(r) {
+		if index.samples[k] != r || !usableFollowup(r) || index.duplicate(r) || r.Projection != nil && index.pairing(r) != "" {
 			s.Unlinked++
 			out[r.Harness] = s
 			continue
@@ -87,8 +71,8 @@ func replayFoldFollowups(rows []liveCompactMetadataRecord) map[string]FoldFollow
 			s.MissingWrite++
 		}
 		k.seq--
-		prev := index[k]
-		if usableFollowup(prev) && prev.UsageProvenance == r.UsageProvenance && prev.Folds.NewBlocks == 0 &&
+		prev := index.samples[k]
+		if usableFollowup(prev) && index.linked(r, prev) && prev.UsageProvenance == r.UsageProvenance && prev.Folds.NewBlocks == 0 &&
 			prev.Folds.FirstForwardNew == 0 && r.Folds.FirstForwardNew == 0 && r.Cost.NewNetTokens > 0 {
 			s.WithBaseline++
 			excess := int64(max(0, r.Usage.RewriteTokens-prev.Usage.RewriteTokens))
@@ -102,11 +86,11 @@ func replayFoldFollowups(rows []liveCompactMetadataRecord) map[string]FoldFollow
 				s.Sensitivity.ExcessWrites += int64(max(0, r.Usage.CacheWrite-prev.Usage.CacheWrite))
 			}
 			s.UncachedDelta += int64(r.Usage.RewriteTokens - prev.Usage.RewriteTokens)
-			// Sticky totals have no per-block identity. Require the same block
-			// count and net estimate, and stop at the next rewrite or discontinuity.
+			// Legacy rows expose counts only. New rows also require proof
+			// of the adjacent raw and forwarded prefix, not matching totals alone.
 			for k.seq = r.SampleSequence + 1; k.seq != 0; k.seq++ {
-				next := index[k]
-				if !usableFollowup(next) || next.UsageProvenance != r.UsageProvenance || !next.Folds.Changed || !next.Folds.FoldApplied ||
+				next := index.samples[k]
+				if !usableFollowup(next) || !index.linked(next, index.previous(next)) || next.UsageProvenance != r.UsageProvenance || !next.Folds.Changed || !next.Folds.FoldApplied ||
 					next.Folds.NewBlocks != 0 || next.Folds.FirstForwardNew != 0 ||
 					next.Folds.StickyBlocks != r.Folds.StickyBlocks+r.Folds.NewBlocks ||
 					next.Cost.StickyNetTokens != r.Cost.StickyNetTokens+r.Cost.NewNetTokens {

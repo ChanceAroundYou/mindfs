@@ -31,6 +31,16 @@ func report(r io.Reader, w io.Writer) error {
 	}{MetadataReplaySummary: summary}
 	if simulate {
 		s := &priceScenario{Read: *readRatio, Write: *writeRatio, Net: make(map[string]float64), Batches: make(map[string]int)}
+		s.Assumption = "One node. Input equivalents only, no output or read-back surcharge. Ranges follow accounting order, include complete inputs only and bound missing writes from zero to the entire miss. Net uses adjacent historical-fold batches as a sensitivity scenario, not task-level savings."
+		for i := range summary.Accounting {
+			a := &summary.Accounting[i]
+			if a.Complete == 0 {
+				s.Input = append(s.Input, nil)
+				continue
+			}
+			price := a.Price(*readRatio, *writeRatio)
+			s.Input = append(s.Input, &price)
+		}
 		for harness, f := range summary.Followups {
 			net, batches := f.PriceScenario(*readRatio, *writeRatio)
 			s.Batches[harness] = batches
@@ -44,10 +54,12 @@ func report(r io.Reader, w io.Writer) error {
 }
 
 type priceScenario struct {
-	Batches map[string]int     `json:"comparable_batches"`
-	Read    float64            `json:"read_ratio"`
-	Write   float64            `json:"write_ratio"`
-	Net     map[string]float64 `json:"estimated_net_input_equivalents"`
+	Assumption string                   `json:"assumption"`
+	Input      []*proxy.InputPriceRange `json:"input_equivalents_by_account"`
+	Batches    map[string]int           `json:"comparable_batches"`
+	Read       float64                  `json:"read_ratio"`
+	Write      float64                  `json:"write_ratio"`
+	Net        map[string]float64       `json:"estimated_net_input_equivalents"`
 }
 
 func main() {

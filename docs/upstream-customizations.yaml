@@ -27943,6 +27943,12 @@ groups:
       - server/internal/agent/proxy/thread.go
       - server/internal/agent/proxy/usage.go
       - server/internal/agent/proxy/window_state.go
+      - server/cmd/live-compact-report/main.go
+      - server/internal/agent/proxy/live_compact_accounting.go
+      - server/internal/agent/proxy/live_compact_accounting_pair.go
+      - server/internal/agent/proxy/live_compact_comparison.go
+      - server/internal/agent/proxy/live_compact_followup.go
+      - server/internal/agent/proxy/live_compact_metadata_replay.go
     tests:
       - server/internal/agent/proxy/harness_config_test.go
       - server/internal/agent/proxy/live_compact_calibration_test.go
@@ -27953,6 +27959,8 @@ groups:
       - server/internal/agent/proxy/live_compact_metadata_lc6_test.go
       - server/internal/agent/proxy/live_compact_projection_test.go
       - server/internal/agent/proxy/usage_provenance_test.go
+      - server/cmd/live-compact-report/main_test.go
+      - server/internal/agent/proxy/live_compact_accounting_test.go
     anchors:
       - 'docs/plans/2026-12-27-live-compact-meta-harness.md:## 宿主、协议和能力'
       - 'docs/plans/2026-12-27-live-compact-meta-harness.md:## 实施顺序与验收'
@@ -28074,3 +28082,6 @@ groups:
       - 'server/internal/agent/proxy/live_compact_projection.go:func (p *projectionProbe) predict('
       - 'server/internal/agent/proxy/live_compact_projection_test.go:func TestLedgerResponseUsesOriginalBinding('
       - 'server/internal/agent/pool_compact_binding_test.go:func TestCompactConflictingOwners('
+      - 'server/internal/agent/proxy/live_compact_accounting.go:func replayAccounting('
+      - 'server/internal/agent/proxy/live_compact_accounting_test.go:func TestForecastContinuity('
+      - 'server/cmd/live-compact-report/main_test.go:func TestReportInputRangeNoReadBackSurcharge('

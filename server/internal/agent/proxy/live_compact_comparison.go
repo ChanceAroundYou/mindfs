@@ -108,3 +108,80 @@ func (s *FoldComparison) compare(sh *fold.PolicyShadows) {
 	add("pressure_min_net", sh.PressureMinNet, baseline)
 	add("pressure_legacy", sh.PressureLegacy, baseline)
 }
+
+// ForecastGroup scores the three predictions on identical issued requests.
+// Counts describe a threshold crossing, not the planner's decision to fold.
+type ForecastGroup struct {
+	Samples      int            `json:"samples"`
+	PressureHits int            `json:"actual_pressure"`
+	Live         *ForecastError `json:"live,omitempty"`
+	Paired       *ForecastError `json:"paired,omitempty"`
+	Tail         *ForecastError `json:"verified_tail,omitempty"`
+}
+
+type ForecastError struct {
+	P95              int `json:"absolute_error_p95"`
+	FalsePositive    int `json:"pressure_false_positive"`
+	FalseNegative    int `json:"pressure_false_negative"`
+	NewFalseNegative int `json:"additional_misses_vs_live"`
+	errors           []int
+}
+
+func (g *ForecastGroup) add(r *liveCompactMetadataRecord) {
+	p := r.Projection
+	actual := r.ActualContextTokens
+	if g.Samples == 0 {
+		g.Live = &ForecastError{}
+		g.Paired = &ForecastError{}
+		g.Tail = &ForecastError{}
+	}
+	g.Samples++
+	if actual >= p.Pressure {
+		g.PressureHits++
+	}
+	score := func(x int, s *ForecastError) {
+		s.errors = append(s.errors, max(actual-x, x-actual))
+		if x >= p.Pressure && actual < p.Pressure {
+			s.FalsePositive++
+		}
+		if x < p.Pressure && actual >= p.Pressure {
+			s.FalseNegative++
+			if r.ProjectedTokens >= p.Pressure {
+				s.NewFalseNegative++
+			}
+		}
+	}
+	score(r.ProjectedTokens, g.Live)
+	score(p.Paired, g.Paired)
+	score(p.Tail, g.Tail)
+}
+
+func (g *ForecastGroup) finalize() {
+	if g.Samples == 0 {
+		return
+	}
+	for _, s := range []*ForecastError{g.Live, g.Paired, g.Tail} {
+		slices.Sort(s.errors)
+		s.P95 = s.errors[(95*g.Samples-1)/100]
+		s.errors = nil
+	}
+}
+
+func forecastExclusion(r *liveCompactMetadataRecord, pairing, action string) string {
+	// Folded actuals have no unmodified counterfactual, even when projections
+	// and subsequent usage are fully observed.
+	if action != "original" && action != "reuse" {
+		return action
+	}
+	if pairing != "" {
+		return pairing
+	}
+	p := r.Projection
+	if r.ProjectedTokens <= 0 || p.Paired <= 0 || p.Tail <= 0 {
+		return "unknown_prediction"
+	}
+	if p.Pressure <= 0 || r.WindowTokens <= 0 {
+		return "unknown_pressure"
+	}
+	return ""
+}
