@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -30,11 +31,23 @@ func TestLocalAgentProject(t *testing.T) {
 	if get.Code != 200 || !strings.Contains(get.Body.String(), "gpt-6.3-astra") || strings.Contains(get.Body.String(), "hidden") {
 		t.Fatalf("status: %d %s", get.Code, get.Body.String())
 	}
+	// An occupied project can retain a second card even if approvals are offline.
+	// Check the actual handoff receipt so a queued card cannot pass as a started Run.
+	rec := f.do(t, "POST", gateway+"/tasks?root=root", f.chatTok, `{"input":"execute"}`)
+	var queued struct {
+		Task    kanban.Task `json:"task"`
+		Pending bool        `json:"project_handoff_pending"`
+	}
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &queued) != nil || !queued.Pending ||
+		queued.Task.ID == "" || queued.Task.ID == f.taskID || queued.Task.RootID != f.root.ID ||
+		queued.Task.Status != kanban.StatusPending || queued.Task.RunflowID != "" {
+		t.Fatalf("expected new pending project card without a Run: %d %s", rec.Code, rec.Body)
+	}
 	for _, tc := range []struct {
 		target, tok, body string
 		want              int
 	}{
-		{"/tasks?root=root", f.chatTok, `{"input":"execute"}`, 409},
+
 		{"/tasks?root=foreign", f.chatTok, `{"input":"execute"}`, 403},
 		{"/tasks?root=root", f.workerTok, `{"input":"execute"}`, 403},
 		{"/tasks?root=root&node=fn", f.chatTok, `{"input":"execute"}`, 400},
