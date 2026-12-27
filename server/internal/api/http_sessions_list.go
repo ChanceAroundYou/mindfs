@@ -320,11 +320,15 @@ func (h *HTTPHandler) replyingSessionsPayload(r *http.Request, items []ReplyingS
 			"sessionKey":   item.SessionKey,
 			"sessionTitle": sessionTitle,
 			"status":       item.Status,
-			"background":   item.Background, "execution_id": item.ExecutionID,
+			"background":   item.Background,
+			"execution_id": item.ExecutionID,
 			// 客户端（安卓壳 / Web 轮询）直接拿这个字段当提醒正文显示，
 			// 与 Web Push、完成补发账本同规则：去 Markdown、过长留尾部。
 			"summary":   notify.PlainText(item.Summary, notify.BodyMaxRunes),
 			"updatedAt": item.UpdatedAt,
+		}
+		if item.Activity != nil {
+			payloadItem["activity"] = item.Activity
 		}
 		if item.AwaitingAnswer {
 			payloadItem["awaiting_answer"] = true

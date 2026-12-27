@@ -1,3 +1,6 @@
+import { useSessionActivity } from "../../shared/sessionActivity";
+import { scopeSessionKey } from "../../shared/scope";
+import { getActiveNodeId } from "../../services/net/nodeRegistry";
 import React, { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useSessionStream, type TimelineItem } from "../../hooks/useSessionStream";
 import { useTargetSeqScroll } from "./useTargetSeqScroll";
@@ -22,7 +25,6 @@ import {
   supplementOverlayMap,
   type OverlayExchange,
 } from "../../shared/sessionOverlay";
-
 import {
   extractUploadAttachments,
   selectSessionTail,
@@ -49,9 +51,7 @@ import { useUserMessageSummaries } from "./useUserMessageSummaries";
 import { findActiveAskUserCallId } from "./sessionViewerAskUser";
 import { useSessionViewerExchangeProjection } from "./useSessionViewerExchangeProjection";
 import type { ToolCallViewCache } from "../stream/useToolCallCard";
-
 // CUSTOM(G-AT): tool_group 由时间线渲染器统一处理，保持 fork 的分组显示语义。
-
 function SessionViewerInner({
   session,
   presence = "idle",
@@ -104,6 +104,7 @@ function SessionViewerInner({
   // root "mindfs"）仅凭裸 rootId 查裸键映射会串到另一节点（实测窗口 GET 404）。
   const sessionNodeId =
     String((session as any)?._nodeId || "").trim() || undefined;
+  const activity = useSessionActivity(scopeSessionKey(sessionNodeId || getActiveNodeId(), rootId || "", sessionKey || ""));
   // 方案 B（超长会话窗口化）：可视数据以可见窗口为准，初始用全量/窗口做首帧，
   // 随后由 getSessionWindow({ latest: SESSION_WINDOW_SIZE }) 覆盖（见下方初始化 effect）。
   const [visibleExchanges, setVisibleExchanges] = useState<ExchangeArray>(
@@ -200,11 +201,9 @@ function SessionViewerInner({
     setShowJumpToLatest, viewportStickFrameRef, cancelTargetSeqScroll,
     stickSessionToBottom,
   } = useSessionViewerScrollState(activeScrollRef);
-
   useEffect(() => {
     onFileClickRef.current = onFileClick;
   }, [onFileClick]);
-
   useEffect(() => {
     setSavedPromptKeys({});
     setCopiedMessageKeys({});
@@ -213,7 +212,6 @@ function SessionViewerInner({
     );
     copyResetTimersRef.current = {};
   }, [sessionKey]);
-
   const applyWindow = useSessionWindowApply({
     mergeVisibleExchanges,
     setVisibleExchanges,
@@ -445,7 +443,7 @@ function SessionViewerInner({
                   left={
                     <SessionViewerWaitingIndicator
                       isAwaiting={isAwaiting} isStreaming={isStreaming} isDelegating={isDelegating} isAwaitingAnswer={isAwaitingAnswer}
-                      streamStatusText={streamStatusText} rootColor={rootColor} t={t}
+                      streamStatusText={streamStatusText} activity={isAwaiting ? activity : undefined} rootColor={rootColor} t={t}
                     />
                   }
                   right={tailStatus}

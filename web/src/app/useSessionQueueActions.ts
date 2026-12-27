@@ -1,9 +1,10 @@
+import { translateNow } from "../i18n";
 /**
  * 会话 pending 标记 + 队列消息操作 —— A2b/A5 尾部（~132 行）。
  *
  * 覆盖：markSessionPending（流式期间幂等地把会话标成「回复中」，同时写缓存 /
  * 抽屉 / 列表的 updated_at 与多项目 pending 唯一真相表），以及队列消息的删除、
- * 改写、「立即发送」（带乐观出队 + 失败回滚）。
+ * 改写、「立即发送」（等待服务端队列对账）。
  *
  * 做法：hook，参数面 UseSessionQueueActionsParams 即完整契约；函数体逐字搬入
  * （保持源码正则断言可命中，配合 source-map 注册）。
@@ -151,24 +152,14 @@ export function useSessionQueueActions(params: UseSessionQueueActionsParams) {
           ? resolvedSelected
           : (resolveLockedSessionKey(boundKey) ?? "");
       if (!activeRoot || !sessionKey || !queueId) return;
-      const cacheKey = rootSessionKey(activeRoot, sessionKey);
-      const previousQueue = queuedMessagesBySessionRef.current[cacheKey] || [];
-      const nextQueue = previousQueue.filter((item) => item.id !== queueId);
-      queuedMessagesBySessionRef.current[cacheKey] = nextQueue;
-      if (!optimisticDequeuedIdsRef.current[cacheKey]) {
-        optimisticDequeuedIdsRef.current[cacheKey] = new Set();
-      }
-      optimisticDequeuedIdsRef.current[cacheKey].add(queueId);
-      setQueueVersion((v) => v + 1);
-      markSessionPending(activeRoot, sessionKey);
-      const sent = await sessionService.sendQueuedMessageNow(activeRoot, sessionKey, queueId);
-      if (!sent) {
-        optimisticDequeuedIdsRef.current[cacheKey]?.delete(queueId);
-        queuedMessagesBySessionRef.current[cacheKey] = previousQueue;
-        setQueueVersion((v) => v + 1);
+      try {
+        const sent = await sessionService.sendQueuedMessageNow(activeRoot, sessionKey, queueId);
+        if (!sent) window.alert(translateNow("action.queueSendNowFailed"));
+      } catch {
+        window.alert(translateNow("action.queueSendNowFailed"));
       }
     },
-    [markSessionPending, rootSessionKey],
+    [],
   );
 
   return {

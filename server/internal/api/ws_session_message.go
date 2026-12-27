@@ -349,7 +349,9 @@ func (h *WSHandler) runSessionMessage(job sessionMessageJob) {
 	}
 	watchdogDone := make(chan struct{})
 	go watchSessionTurnIdle(msgCtx, cancel, updateTracker,
-		sessionTurnIdleTimeout, sessionTurnIdlePoll, rootID, key, requestID, watchdogDone, stillWaiting)
+		sessionTurnIdleTimeout, sessionTurnIdlePoll, rootID, key, requestID, watchdogDone, stillWaiting, func() bool {
+			return streamHub.scheduledWaitProtected(key, executionID, time.Now())
+		})
 	defer close(watchdogDone)
 
 	err := uc.SendMessage(msgCtx, usecase.SendMessageInput{
@@ -421,7 +423,7 @@ func (h *WSHandler) runSessionMessage(job sessionMessageJob) {
 			if updateToEvent(update) == nil {
 				return
 			}
-			h.AppContext.BroadcastSessionUpdate(rootID, key, update)
+			h.AppContext.broadcastSessionUpdateForExecution(rootID, key, executionID, update)
 		},
 		OnSubSessionCreated: func(created *session.Session) {
 			h.broadcastSessionMetaUpdated(rootID, created)

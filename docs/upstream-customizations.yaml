@@ -22971,7 +22971,7 @@ groups:
       - web/src/app/realtimeWsHandlers.ts
       - web/src/app/useRealtimeEvents.ts
       - web/src/components/session/useSessionWindowing.ts
-      - server/internal/api/stream_hub.go
+      - server/internal/api/stream_hub_replay_send.go
       - server/internal/api/stream_hub_replay_idle_test.go
       - web/tests/reconnect-flicker-regressions.test.mjs
     tests:
@@ -22983,7 +22983,7 @@ groups:
       - 'web/src/app/realtimeWsHandlers.ts:"ws.reconnected": (event: any, payload: any) => {'
       - 'web/src/app/useRealtimeEvents.ts:const replayTargetsForAllRoots = (onlyRootID?: string | null) => {'
       - 'web/src/components/session/useSessionWindowing.ts:reuseWithinMs: OPEN_SESSION_WINDOW_REUSE_MS,'
-      - 'server/internal/api/stream_hub.go:if !step.live || len(step.events) > 0 {'
+      - 'server/internal/api/stream_hub_replay_send.go:if !step.live || len(step.events) > 0 || step.activity != nil {'
   - id: G-XQ
     title: 空闲态 replying-sessions 改用长轮询，控制面追平周期放缓
     kind: perf
@@ -27811,3 +27811,62 @@ groups:
     anchors:
       - 'web/src/app/realtimeWsSessionStream.ts:export function discardPendingSessionChunks('
       - 'web/src/app/realtimeWsMessageCorrection.ts:export function correctTransientAgentText('
+  - id: G-WUH
+    title: "会话活动、定时等待与排队中断保护"
+    kind: feature
+    symptom: "工具定时等待期间一直显示生成中，立即发送可能取消后续回合，失败时消息从队列消失。"
+    why: "ACP 工具状态需按调用和执行代次归并。真实定时器保护空闲超时，定时摘要随实时流、回放和轮询送达。立即发送绑定目标并以服务端队列为准，防止中断新轮或重复投递。"
+    files:
+      - server/internal/agent/acp/process_client.go
+      - server/internal/agent/acp/session.go
+      - server/internal/agent/acp/session_event.go
+      - server/internal/agent/acp/session_schedule.go
+      - server/internal/agent/acp/session_schedule_test.go
+      - server/internal/api/appcontext_broadcast.go
+      - server/internal/api/http_sessions_list.go
+      - server/internal/api/http_sessions_replying_wait.go
+      - server/internal/api/stream_hub.go
+      - server/internal/api/stream_hub_activity.go
+      - server/internal/api/stream_hub_activity_test.go
+      - server/internal/api/stream_hub_execution.go
+      - server/internal/api/stream_hub_queue.go
+      - server/internal/api/stream_hub_queue_send_now_test.go
+      - server/internal/api/stream_hub_replay.go
+      - server/internal/api/stream_hub_replay_send.go
+      - server/internal/api/stream_hub_types.go
+      - server/internal/api/usecase/session.go
+      - server/internal/api/usecase/session_turn_registry_test.go
+      - server/internal/api/ws_session_message.go
+      - server/internal/api/ws_session_queue.go
+      - server/internal/api/ws_session_turn_watchdog.go
+      - server/internal/api/ws_upgrade.go
+      - web/src/app/realtimeWsHandlers.ts
+      - web/src/app/useReplyingSessionPoll.ts
+      - web/src/app/useSessionQueueActions.ts
+      - web/src/components/action/QueuedMessagesList.tsx
+      - web/src/components/session/SessionViewer.tsx
+      - web/src/components/session/SessionViewerWaitingIndicator.tsx
+      - web/src/i18n/locales/en-US-sessions.ts
+      - web/src/i18n/locales/en-US-workspace.ts
+      - web/src/i18n/locales/zh-CN-sessions.ts
+      - web/src/i18n/locales/zh-CN-workspace.ts
+      - web/src/services/session/sessionConnectionManager.ts
+      - web/src/services/session/sessionDispatcher.ts
+      - web/src/shared/sessionActivity.ts
+      - web/tests/pending-queue-owner.test.mjs
+      - web/tests/session-activity-wait.test.ts
+      - docs/plans/PLAN_HISTORY.md
+      - docs/archive/plans/2026-12-27-session-wait.md
+    tests:
+      - server/internal/agent/acp/session_schedule_test.go
+      - server/internal/api/stream_hub_activity_test.go
+      - server/internal/api/stream_hub_queue_send_now_test.go
+      - server/internal/api/usecase/session_turn_registry_test.go
+      - web/tests/pending-queue-owner.test.mjs
+      - web/tests/session-activity-wait.test.ts
+    anchors:
+      - 'server/internal/agent/acp/session_schedule.go:func newScheduleTracker'
+      - 'server/internal/api/stream_hub_activity.go:func (h *StreamHub) scheduledWaitProtected'
+      - 'server/internal/api/stream_hub_queue.go:func (h *StreamHub) finishQueueSendNow'
+      - 'web/src/shared/sessionActivity.ts:export function setNodeSessionActivities'
+      - 'web/src/components/action/QueuedMessagesList.tsx:confirmQueuedSend'

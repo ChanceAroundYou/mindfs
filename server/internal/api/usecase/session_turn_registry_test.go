@@ -212,6 +212,27 @@ func TestCancelSessionTurnDropsStaleTargetTurn(t *testing.T) {
 	_ = oldCtx
 }
 
+func TestRequireCancelTargetRejectsStaleAndWaiting(t *testing.T) {
+	root := rootfs.NewRootInfo("mindfs", "mindfs", t.TempDir())
+	service := Service{Registry: &commandTestRegistry{root: root, manager: session.NewManager(root)}}
+	key := "transient-strict"
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	id := registerActiveTurn(root.ID, key, cancel, "")
+	defer unregisterActiveTurn(root.ID, key, id)
+	fake := &pendingQuestionAgentSession{fakeUsecaseAgentSession: &fakeUsecaseAgentSession{}, pending: true}
+	setActiveTurnSession(root.ID, key, fake)
+	for _, target := range []uint64{0, id + 1, id} {
+		err := service.CancelSessionTurn(context.Background(), CancelSessionTurnInput{RootID: root.ID, Key: key, TargetTurnID: target, TargetPinned: true, RequireTarget: true})
+		if err == nil {
+			t.Fatalf("target %d unexpectedly succeeded", target)
+		}
+	}
+	if ctx.Err() != nil || fake.cancelCalls != 0 {
+		t.Fatal("unavailable target was cancelled")
+	}
+}
+
 // 同一 sessionKey 的重叠登记：旧一轮的注销不能带走新一轮的登记。
 //
 // 现场是「停止按钮点了没反应」的上半段：重复 attach / compact 重入让同一个

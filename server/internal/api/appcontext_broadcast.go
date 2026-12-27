@@ -228,10 +228,15 @@ func (s *AppContext) MarkPendingCompletionSilent(rootID, sessionKey, turnID stri
 }
 
 func (s *AppContext) BroadcastSessionUpdate(rootID, sessionKey string, update agenttypes.Event) {
+	s.broadcastSessionUpdateForExecution(rootID, sessionKey, "", update)
+}
+
+func (s *AppContext) broadcastSessionUpdateForExecution(rootID, sessionKey, executionID string, update agenttypes.Event) {
 	event := updateToEvent(update)
 	if event == nil {
 		return
 	}
+	event.executionID = executionID
 	s.updateSessionAwaitingFromEvent(rootID, sessionKey, event)
 	s.updateTaskAuxFlagsFromEvent(rootID, sessionKey, event)
 	s.notifyAskUserIfNeeded(rootID, sessionKey, event)

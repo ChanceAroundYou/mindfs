@@ -324,6 +324,8 @@ export const zhCNWorkspace = {
   "action.queueCancelEdit": "取消编辑排队消息",
   "action.queueDelete": "删除排队消息",
   "action.queueEdit": "编辑排队消息",
+  "action.queueSendNowFailed": "立即发送失败，请检查队列后按需重试。",
+  "action.queueSendNowConfirm": "立即发送会中断当前回复，确定继续吗？",
   "action.queueSendNow": "立即发送排队消息",
   "action.closePlanMode": "关闭 Plan 模式",
   "action.noCommandHistory": "暂无命令历史，成功执行后会出现在这里",

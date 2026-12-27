@@ -1,3 +1,4 @@
+import { translateNow } from "../i18n";
 import { revertFailedAgent } from "./revertFailedAgent";
 import type { GitHubImportState } from "../shared/projectAddTypes";
 import type { Session } from "../services/session";
@@ -331,6 +332,7 @@ export function createRealtimeWsHandlers(
       },
       "session.accepted": (event: any, payload: any) => handleSessionAccepted(ctx, event, payload),
       "session.error": (event: any, payload: any) => {
+          if (payload?.queue_send_now_failed) { window.alert(translateNow("action.queueSendNowFailed")); return; }
           {
             const wsPayloadNid = String((payload as any)?._nodeId || (payload as any)?.nodeId || "").trim();
             const wsCurNid = String(currentRootNodeIdRef.current || "").trim();

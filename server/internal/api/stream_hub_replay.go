@@ -82,6 +82,11 @@ func (h *StreamHub) appendStreamLocked(rootID, sessionKey string, event StreamEv
 	stored := h.appendReplyEventLocked(sessionKey, event)
 	if s := h.pendingSessions[sessionKey]; s != nil && s.RootID == rootID {
 		s.trackWakeTool(stored)
+		previous := s.currentActivity()
+		s.observeActivity(stored)
+		if s.currentActivity() != previous {
+			h.revision++
+		}
 	}
 	return stored
 }
@@ -408,6 +413,9 @@ func (h *StreamHub) nextReplayStepLocked(clientID, sessionKey string) replayStep
 		replay.Status = ClientStreamStatusLive
 		return replayStep{live: true}
 	}
+	activity := state.currentActivity()
+	step := replayStep{activity: &activity, executionID: state.ExecutionID, turnID: state.MindFSID, revision: h.revision}
+	_, step.epoch = h.CompletionHead()
 	events := make([]StreamEvent, 0, len(state.ReplyingList))
 	maxEventSeq := replay.LastEventSeq
 	for _, event := range state.ReplyingList {
@@ -422,22 +430,12 @@ func (h *StreamHub) nextReplayStepLocked(clientID, sessionKey string) replayStep
 	}
 	if len(events) == 0 {
 		replay.Status = ClientStreamStatusLive
-		return replayStep{live: true}
+		step.live = true
+		return step
 	}
 	replay.LastEventSeq = maxEventSeq
-	return replayStep{events: events}
-}
-
-func (h *StreamHub) replayStepToClient(rootID, clientID, sessionKey string, events []StreamEvent) {
-	if len(events) == 0 {
-		return
-	}
-	// **整批一条消息发出去。** 逐条发的话客户端每收一条就渲染一次，几百条事件就是
-	// 几百次渲染 —— 用户看到的是「打开/切回会话时逐渐刷一大堆」。一条消息里循环应用
-	// 会被 React 批处理成一次渲染，观感是一步到位。
-	batch := make([]StreamEvent, len(events))
-	copy(batch, events)
-	h.SendToClient(clientID, buildSessionStreamBatchResponse(rootID, sessionKey, batch, false))
+	step.events = events
+	return step
 }
 
 // replayQueueToClient 在客户端挂上会话时投一份**权威队列状态**。

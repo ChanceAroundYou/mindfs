@@ -3,6 +3,10 @@ import { renderToolIcon } from "../stream/toolCallIcons";
 import { useI18n } from "../../i18n";
 import { useQueuedMessagesList, type QueuedMessagesListProps } from "./useQueuedMessagesList";
 
+export function confirmQueuedSend(queueId: string, confirm: () => boolean, send: (id: string) => unknown): void {
+  if (confirm()) void send(queueId);
+}
+
 /** 编辑态是本组件私有的：向父层只暴露保存/取消/删除/立即发送四个动作。 */
 export function QueuedMessagesList(props: QueuedMessagesListProps) {
   const { queuedMessages, accentColorRaw, isMobile, onRemove, onSendNow } = props;
@@ -162,7 +166,7 @@ export function QueuedMessagesList(props: QueuedMessagesListProps) {
                   aria-label={t("action.queueSendNow")}
                   title={t("action.queueSendNow")}
                   onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => void onSendNow(item.id)}
+                  onClick={() => confirmQueuedSend(item.id, () => window.confirm(t("action.queueSendNowConfirm")), onSendNow)}
                   style={{ width: "28px", height: "28px", border: "none", borderRadius: "7px", background: "transparent", color: "var(--text-secondary)", display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
                 >
                   <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">

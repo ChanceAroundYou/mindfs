@@ -20,10 +20,11 @@ type processTree interface {
 
 // SessionUpdate is the internal session update type.
 type SessionUpdate struct {
-	Type       UpdateType
-	SessionID  string
-	Raw        acp.SessionUpdate
-	TokenUsage *types.TokenUsage
+	Type                UpdateType
+	SessionID           string
+	Raw                 acp.SessionUpdate
+	TokenUsage          *types.TokenUsage
+	PermissionSynthetic bool
 	// Notice 只用于适配器补发的归一化 compact 事件（UpdateTypeCompact）。
 	Notice *types.CompactNotice
 }
@@ -62,8 +63,9 @@ func (c *mindfsClient) RequestPermission(ctx context.Context, params acp.Request
 				toolCall.Status = *params.ToolCall.Status
 			}
 			handler(SessionUpdate{
-				Type:      UpdateTypeToolCall,
-				SessionID: string(params.SessionId),
+				Type:                UpdateTypeToolCall,
+				SessionID:           string(params.SessionId),
+				PermissionSynthetic: true,
 				Raw: acp.SessionUpdate{
 					ToolCall: toolCall,
 				},

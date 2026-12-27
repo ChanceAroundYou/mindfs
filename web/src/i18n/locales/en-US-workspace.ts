@@ -324,6 +324,8 @@ export const enUSWorkspace = {
   "action.queueCancelEdit": "Cancel queued message edit",
   "action.queueDelete": "Delete queued message",
   "action.queueEdit": "Edit queued message",
+  "action.queueSendNowFailed": "Could not send the queued message now. Check the queue and try again if needed.",
+  "action.queueSendNowConfirm": "Interrupt the current response and send this queued message now?",
   "action.queueSendNow": "Send queued message now",
   "action.closePlanMode": "Close Plan mode",
   "action.noCommandHistory": "No command history yet. Successful commands will appear here.",

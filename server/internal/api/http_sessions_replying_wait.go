@@ -190,6 +190,10 @@ func replyingPayloadSignature(items []ReplyingSessionState) string {
 		b.WriteString(item.Summary)
 		b.WriteByte('|')
 		b.WriteString(item.UpdatedAt.UTC().Format(time.RFC3339Nano))
+		if item.Activity != nil {
+			b.WriteString(item.Activity.Kind)
+			b.WriteString(strconv.FormatInt(item.Activity.WakeAtMS, 10))
+		}
 		b.WriteByte('\n')
 	}
 	return b.String()

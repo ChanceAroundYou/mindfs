@@ -219,7 +219,13 @@ func (h *StreamHub) replyingLocked() []ReplyingSessionState {
 		if state.Active || streamActive && state.MindFSID == "" {
 			status = "replying"
 		}
+		var activity *SessionActivity
+		if state.Active {
+			copy := state.currentActivity()
+			activity = &copy
+		}
 		items = append(items, ReplyingSessionState{
+			Activity:    activity,
 			ExecutionID: state.ExecutionID, Background: !state.Active && streamActive,
 			RootID:         state.RootID,
 			SessionKey:     sessionKey,
@@ -238,48 +244,6 @@ func (h *StreamHub) replyingLocked() []ReplyingSessionState {
 	// 变化、304 永不命中。所以按 SessionKey 升序，顺序稳定不靠运气。
 	sort.Slice(items, func(i, j int) bool { return items[i].SessionKey < items[j].SessionKey })
 	return items
-}
-
-// ReplayPending 把一个刚挂上会话的客户端从「重放」推进到「实时」。
-//
-// **不从客户端取任何进度**：每次挂上都把当前回合的事件整份重发（reset 帧，见
-// buildSessionStreamBatchResponse）。曾经这里接受客户端自报的 event_cursor 做增量续传，
-// 那条路被删掉了 —— 它要求客户端缓存与服务端游标严格同步，而这条不变量在这套系统里
-// 维持不住（游标恒为空 ⇒ 每次都是全量重发，客户端却按「增量」去 merge，于是同一段
-// 正文被拼进一行新的 agent 行，表现为「ask 卡下面多出一整份正文」）。
-//
-// 排空循环本身保留：`GetSessionClientIDs(liveOnly=true)` 会跳过 replay 状态的客户端，
-// 所以「取快照 → 排空期间新到的事件 → 切 live」之间不丢事件、不插序。
-//
-// 空闲会话（没有在途回合、没有待重放事件）不发 reset 帧：这类重连没有内容需要
-// 重建，发了只会让客户端清一次瞬时尾巴，表现为界面闪烁。
-func (h *StreamHub) ReplayPending(rootID, clientID, sessionKey string) {
-	h.mu.Lock()
-	h.replayStates[pendingClientKey(clientID, sessionKey)] = &ClientReplayState{
-		Status: ClientStreamStatusReplay,
-	}
-	h.mu.Unlock()
-
-	h.replayQueueToClient(rootID, clientID, sessionKey)
-	first := true
-	for {
-		step := h.collectReplayStep(clientID, sessionKey)
-		if first {
-			// 首帧带 reset，让「ready 之后尾巴 = 服务端 buffer」无条件成立。
-			// 但没有任何在途回合、也没有待重放事件时（最常见的就是空闲会话上的
-			// 一次 WS 重连），这一帧只有 reset 标志、没有内容：发出去只会让客户端
-			// 白白清一次瞬时尾巴再重建，表现为界面闪一下。这种空转不发。
-			if !step.live || len(step.events) > 0 {
-				h.SendToClient(clientID, buildSessionStreamBatchResponse(rootID, sessionKey, step.events, true))
-			}
-			first = false
-		} else {
-			h.replayStepToClient(rootID, clientID, sessionKey, step.events)
-		}
-		if step.live {
-			return
-		}
-	}
 }
 
 func (h *StreamHub) HasReplayClients(rootID, sessionKey string) bool {
@@ -307,6 +271,10 @@ func (h *StreamHub) ClearSessionPending(sessionKey, turnID string) {
 func (h *StreamHub) clearPendingLocked(sessionKey string, state *SessionPendingState) {
 	h.revision++
 	state.Finishing = false
+	state.Activity = SessionActivity{}
+	state.activityCallID = ""
+	state.activityTimers = nil
+	state.activityRunning = nil
 	// 有未回答的提问 ⇒ 降级保留，不删：回合是结束了（灯不能再是实心），但 agent 在
 	// 等用户，这条会话远没到"全闲"。删掉就等于把"等你回答"和"任务做完"画成同一个样子，
 	// 那正是 C 要修的观感。
@@ -320,7 +288,7 @@ func (h *StreamHub) clearPendingLocked(sessionKey string, state *SessionPendingS
 		h.clearReplayStatesForSessionLocked(sessionKey)
 		return
 	}
-	if len(state.Queue) > 0 {
+	if len(state.Queue) > 0 || state.queueCancelInFlight {
 		state.Active = false
 		state.StreamActive = false
 		state.User = nil
@@ -357,9 +325,19 @@ func (h *StreamHub) BroadcastSessionStream(rootID, sessionKey string, event *Str
 		return
 	}
 	h.mu.Lock()
+	if event.executionID != "" {
+		state := h.pendingSessions[sessionKey]
+		if state == nil || !state.Active || state.ExecutionID != event.executionID {
+			h.mu.Unlock()
+			return
+		}
+	}
 	stored := h.appendStreamLocked(rootID, sessionKey, *event)
 	resp := buildSessionStreamResponse(rootID, sessionKey, &stored)
 	h.stampLocked(sessionKey, resp.Payload)
+	if s := h.pendingSessions[sessionKey]; s != nil && s.Active && (stored.MindFSID == "" || s.MindFSID == stored.MindFSID) {
+		resp.Payload["activity"] = s.currentActivity()
+	}
 	if s := h.pendingSessions[sessionKey]; s != nil && s.Active && stored.MindFSID != "" && s.MindFSID != stored.MindFSID {
 		resp.Payload["background"] = true
 		delete(resp.Payload, "execution_id")

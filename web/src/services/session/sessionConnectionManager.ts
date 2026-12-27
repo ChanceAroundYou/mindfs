@@ -12,12 +12,10 @@ import { wsURL } from "../net/base";
 import { createRequestId } from "./sessionIdentifiers";
 import type { PendingMessage, SessionServiceEvent } from "./sessionTypes";
 import { SessionConnectionOutbound } from "./sessionConnectionOutbound";
-
 export interface SessionConnectionManagerHandlers {
   emit: (event: SessionServiceEvent) => void;
   emitDecrypted: (type: string, sessionKey: string, payload: any, msg: any) => void;
 }
-
 export class SessionConnectionManager {
   private ws: WebSocket | null = null;
   private pendingMessages = new Map<string, PendingMessage>();
@@ -46,12 +44,10 @@ export class SessionConnectionManager {
   private readonly maxConsecutiveProbeFailures = 2;
   private readonly reconnectWatchdogMs = 3000;
   private readonly appProbeIntervalMs = 30000;
-
   private readonly clientId: string;
   private readonly contextCache: Map<string, { selectionKey: string }>;
   private readonly handlers: SessionConnectionManagerHandlers;
   private readonly outbound: SessionConnectionOutbound;
-
   constructor(
     clientId: string,
     contextCache: Map<string, { selectionKey: string }>,
@@ -81,13 +77,11 @@ export class SessionConnectionManager {
       });
     }
   }
-
   private buildWSUrl(nodeId?: string): string {
     const params = new URLSearchParams({ client_id: this.clientId });
     if (nodeId) params.set("node_id", nodeId);
     return wsURL("/ws", params, nodeId);
   }
-
   connect(rootId: string, nodeId?: string) {
     const nextNodeId = nodeId !== undefined ? (nodeId || null) : this.nodeId;
     const nodeIdChanged = nextNodeId !== this.nodeId;
@@ -406,6 +400,7 @@ export class SessionConnectionManager {
     }
     const type = msg.type as string;
     const payload = msg.payload || {};
+    if (type === "session.error" && (msg.error?.code === "session.queue.send_now_failed" || String(msg.id || "").startsWith("queue-send-now-"))) payload.queue_send_now_failed = true;
     if (type === "pong") {
       return;
     }
