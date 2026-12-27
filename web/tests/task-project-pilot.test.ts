@@ -69,6 +69,8 @@ describe("node-scoped task project pilot", () => {
     expect(getProjectPilotActions(expired)).toContain("register");
     expect(getProjectPilotActions({ ...expired, pilot_renewable: false })).not.toContain("register");
     expect(getProjectPilotActions(expired)).not.toContain("propose");
+    expect(getProjectPilotActions({ ...expired, unresolved_claims: 1 })).toContain("register");
+    expect(getProjectPilotActions({ ...expired, pilot_registered: false, pilot_renewable: false, unresolved_claims: 1 })).not.toContain("register");
     const html = renderToStaticMarkup(createElement(TaskProjectPilot, {
       snapshot: { ...expired, pilot_expires_at: "2026-12-27T12:00:00Z" }, actions: getProjectPilotActions(expired),
       busy: false, submitted: false, error: "", retry: async () => {}, run: async () => {},
