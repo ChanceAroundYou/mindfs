@@ -331,7 +331,8 @@ func readLedgerFile(path string, limit int) ([]LedgerEntry, error) {
 // ContextSaving is what the read-only API returns: the newest snapshot plus
 // aggregate counts over the recent history.
 type ContextSaving struct {
-	Latest LedgerEntry `json:"latest"`
+	RecentFolds *RecentFolds `json:"recent_folds,omitempty"`
+	Latest      LedgerEntry  `json:"latest"`
 	// Requests counts folded requests in the retained history.
 	Requests int `json:"requests"`
 	// MaxSavedBytes is the largest single-request saving seen, which is the
@@ -401,6 +402,7 @@ func SummarizeLedger(entries []LedgerEntry) ContextSaving {
 	if len(entries) == 0 {
 		return summary
 	}
+	summary.RecentFolds = summarizeRecent(entries)
 	summary.Latest = entries[len(entries)-1]
 	summary.Requests = len(entries)
 	for _, entry := range entries {
