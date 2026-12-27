@@ -4,6 +4,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gorilla/websocket"
+
 	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/session"
 )
@@ -42,6 +44,7 @@ type SessionPendingState struct {
 	QueueFrozen           bool
 	queueFreezeGeneration uint64
 	queueCancelInFlight   bool
+	queuePinnedID         string
 	User                  *PendingUserMessage
 	Queue                 []QueuedUserMessage
 	ReplyingList          []StreamEvent
@@ -117,6 +120,8 @@ const (
 type ClientReplayState struct {
 	Status       ClientStreamStatus
 	LastEventSeq uint64
+	snapshotSent bool
+	conn         *websocket.Conn
 }
 
 type ReplyingSessionState struct {
@@ -169,6 +174,7 @@ type PendingSessionSnapshot struct {
 }
 
 type replayStep struct {
+	through     uint64
 	activity    *SessionActivity
 	executionID string
 	turnID      string

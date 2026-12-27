@@ -89,5 +89,6 @@ test("ws.connected does the full refresh; ws.reconnected only patches the curren
 test("idle WS replay sends no empty reset frame", () => {
   // 空闲会话挂上 WS 时没有在途回合也没有待重放事件；只带 reset 的空帧会让
   // 客户端丢掉瞬时尾巴再重建（闪一下）。在途回合即使事件已截断，也需要首帧恢复活动摘要。
-  assert.match(streamHub, /if !step\.live \|\| len\(step\.events\) > 0 \|\| step\.activity != nil \{/);
+  assert.match(streamHub, /if step\.live \{\s*return\s*\}\s*var resp WSResponse/);
+  assert.match(streamHub, /if first \{\s*resp = buildSessionStreamBatchResponse\(rootID, sessionKey, step\.events, true\)/);
 });

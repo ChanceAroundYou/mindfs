@@ -51,7 +51,7 @@ func (h *StreamHub) reserveOrQueueSessionMessage(rootID, key, title string, item
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	state := h.ensurePendingSessionLocked(key)
-	if state.Active || state.queueCancelInFlight {
+	if state.Active || state.queueCancelInFlight || state.queuePinnedID != "" {
 		return h.enqueueSessionMessageLocked(rootID, key, title, item), true
 	}
 	state.RootID, state.SessionTitle, state.Active = rootID, title, true
@@ -74,8 +74,17 @@ func (h *StreamHub) enqueueSessionMessageLocked(rootID, sessionKey, sessionTitle
 	}
 	state.Queue = append(state.Queue, item)
 	state.UpdatedAt = item.Timestamp
-	h.clearReplayStatesForSessionLocked(sessionKey)
 	return cloneQueue(state.Queue)
+}
+
+// Invalidate even if a later edit restores the same text or ID. No other
+// queued message inherits the user's send-now instruction.
+func (s *SessionPendingState) invalidateQueuePin(id string) {
+	if s.queuePinnedID == id {
+		s.queuePinnedID = ""
+		s.QueueFrozen = true
+		s.queueFreezeGeneration++
+	}
 }
 
 func (h *StreamHub) RemoveQueuedSessionMessage(sessionKey, queueID string) []QueuedUserMessage {
@@ -88,13 +97,13 @@ func (h *StreamHub) RemoveQueuedSessionMessage(sessionKey, queueID string) []Que
 	next := state.Queue[:0]
 	for _, item := range state.Queue {
 		if item.ID == queueID {
+			state.invalidateQueuePin(queueID)
 			continue
 		}
 		next = append(next, item)
 	}
 	state.Queue = next
 	state.UpdatedAt = time.Now().UTC()
-	h.clearReplayStatesForSessionLocked(sessionKey)
 	return cloneQueue(state.Queue)
 }
 
@@ -107,12 +116,14 @@ func (h *StreamHub) UpdateQueuedSessionMessage(sessionKey, queueID, content stri
 	}
 	for i := range state.Queue {
 		if state.Queue[i].ID == queueID {
+			if state.Queue[i].Content != content {
+				state.invalidateQueuePin(queueID)
+			}
 			state.Queue[i].Content = content
 			break
 		}
 	}
 	state.UpdatedAt = time.Now().UTC()
-	h.clearReplayStatesForSessionLocked(sessionKey)
 	return cloneQueue(state.Queue)
 }
 
@@ -127,6 +138,7 @@ func (h *StreamHub) FreezeQueuedSessionMessages(sessionKey string) ([]QueuedUser
 		return nil, false
 	}
 	state.QueueFrozen = true
+	state.queuePinnedID = ""
 	state.queueFreezeGeneration++
 	state.UpdatedAt = time.Now().UTC()
 	return cloneQueue(state.Queue), true
@@ -157,7 +169,7 @@ func (h *StreamHub) PopQueuedSessionMessage(sessionKey, queueID string) (QueuedU
 	if state == nil || len(state.Queue) == 0 {
 		return QueuedUserMessage{}, nil, false
 	}
-	if state.Active {
+	if state.Active || state.queueCancelInFlight {
 		return QueuedUserMessage{}, cloneQueue(state.Queue), false
 	}
 	index := 0
@@ -176,11 +188,14 @@ func (h *StreamHub) PopQueuedSessionMessage(sessionKey, queueID string) (QueuedU
 		return QueuedUserMessage{}, cloneQueue(state.Queue), false
 	}
 	item := state.Queue[index]
+	if state.queuePinnedID != "" && state.queuePinnedID != item.ID {
+		return QueuedUserMessage{}, cloneQueue(state.Queue), false
+	}
+	state.queuePinnedID = ""
 	state.Active = true
 	h.reserveExecutionLocked(state)
 	state.Queue = append(state.Queue[:index], state.Queue[index+1:]...)
 	state.UpdatedAt = time.Now().UTC()
-	h.clearReplayStatesForSessionLocked(sessionKey)
 	return item, cloneQueue(state.Queue), true
 }
 
@@ -193,7 +208,7 @@ func (h *StreamHub) promoteQueuedForSendNow(rootID, sessionKey, queueID string, 
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	state := h.pendingSessions[sessionKey]
-	if state == nil || len(state.Queue) == 0 || strings.TrimSpace(queueID) == "" || (pin && state.RootID != rootID) || state.queueCancelInFlight {
+	if state == nil || len(state.Queue) == 0 || strings.TrimSpace(queueID) == "" || (pin && state.RootID != rootID) || state.queueCancelInFlight || state.queuePinnedID != "" {
 		return nil, false, 0, 0, false
 	}
 	index := -1
@@ -211,6 +226,9 @@ func (h *StreamHub) promoteQueuedForSendNow(rootID, sessionKey, queueID string, 
 		copy(state.Queue[1:index+1], state.Queue[0:index])
 		state.Queue[0] = item
 	}
+	if pin {
+		state.queuePinnedID = queueID
+	}
 	active := state.Active
 	var target uint64
 	if pin && active {
@@ -222,7 +240,6 @@ func (h *StreamHub) promoteQueuedForSendNow(rootID, sessionKey, queueID string, 
 		state.QueueFrozen = false
 	}
 	state.UpdatedAt = time.Now().UTC()
-	h.clearReplayStatesForSessionLocked(sessionKey)
 	return cloneQueue(state.Queue), active, target, state.queueFreezeGeneration, true
 }
 
@@ -234,7 +251,8 @@ func (h *StreamHub) finishQueueSendNow(sessionKey string, generation uint64, suc
 		return nil, false
 	}
 	state.queueCancelInFlight = false
-	if !success || state.queueFreezeGeneration != generation || !state.QueueFrozen {
+	if !success || state.queueFreezeGeneration != generation || !state.QueueFrozen || state.queuePinnedID == "" || len(state.Queue) == 0 || state.Queue[0].ID != state.queuePinnedID {
+		state.queuePinnedID = ""
 		return cloneQueue(state.Queue), false
 	}
 	state.QueueFrozen = false

@@ -373,7 +373,14 @@ func toolCallText(items []agenttypes.ToolCallContentItem) string {
 }
 
 func (h *StreamHub) collectReplayStep(clientID, sessionKey string) replayStep {
+	return h.collectOwnedReplayStep(clientID, sessionKey, nil)
+}
+func (h *StreamHub) collectOwnedReplayStep(clientID, sessionKey string, owner *ClientReplayState) replayStep {
 	h.mu.Lock()
+	if owner != nil && (h.replayStates[pendingClientKey(clientID, sessionKey)] != owner || h.clients[clientID] != owner.conn) {
+		h.mu.Unlock()
+		return replayStep{live: true}
+	}
 	step := h.nextReplayStepLocked(clientID, sessionKey)
 	h.mu.Unlock()
 	// 排序/克隆都作用在本步私有切片上，放到锁外做：重放挂载期间别的会话的流事件
@@ -428,12 +435,12 @@ func (h *StreamHub) nextReplayStepLocked(clientID, sessionKey string) replayStep
 			maxEventSeq = eventSeq
 		}
 	}
-	if len(events) == 0 {
+	if len(events) == 0 && replay.snapshotSent {
 		replay.Status = ClientStreamStatusLive
 		step.live = true
 		return step
 	}
-	replay.LastEventSeq = maxEventSeq
+	step.through = maxEventSeq
 	step.events = events
 	return step
 }

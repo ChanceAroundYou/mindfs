@@ -160,6 +160,9 @@ func (h *StreamHub) GetSessionClientIDs(sessionKey string, liveOnly bool) []stri
 	}
 	h.mu.RLock()
 	defer h.mu.RUnlock()
+	return h.sessionClientIDsLocked(sessionKey, liveOnly)
+}
+func (h *StreamHub) sessionClientIDsLocked(sessionKey string, liveOnly bool) []string {
 	clientSet := h.sessionClients[sessionKey]
 	if len(clientSet) == 0 {
 		return nil
@@ -343,8 +346,11 @@ func (h *StreamHub) BroadcastSessionStream(rootID, sessionKey string, event *Str
 		delete(resp.Payload, "execution_id")
 		resp.Payload["turn_id"] = stored.MindFSID
 	}
+	// Choose recipients in the same critical section as append. A replay
+	// draining this event must not also receive it after switching to live.
+	clients := h.sessionClientIDsLocked(sessionKey, true)
 	h.mu.Unlock()
-	for _, clientID := range h.GetSessionClientIDs(sessionKey, true) {
+	for _, clientID := range clients {
 		h.SendToClient(clientID, resp)
 	}
 }

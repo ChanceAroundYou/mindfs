@@ -73,8 +73,11 @@ func (h *WSHandler) handleSessionQueueSendNow(ctx context.Context, conn *websock
 		h.sendWSError(conn, clientID, req.ID, "session.queue.send_now_failed", err.Error())
 		return
 	}
-	if queue, changed := streamHub.finishQueueSendNow(key, generation, true); changed {
-		streamHub.BroadcastSessionQueueUpdated(rootID, key, queue)
+	queue, changed := streamHub.finishQueueSendNow(key, generation, true)
+	streamHub.BroadcastSessionQueueUpdated(rootID, key, queue)
+	if !changed {
+		h.sendWSError(conn, clientID, req.ID, "session.queue.send_now_failed", "queued target changed or stopped")
+		return
 	}
 	if req.ID != "" {
 		h.sendWSAccepted(conn, clientID, req.ID, rootID, key)

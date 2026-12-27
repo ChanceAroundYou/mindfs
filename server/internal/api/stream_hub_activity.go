@@ -42,6 +42,9 @@ func wakeAtMillis(v any) int64 {
 // Timers remain live across text and other tools until their own terminal update.
 func (s *SessionPendingState) currentActivity() SessionActivity {
 	activity := s.Activity
+	if activity.Kind == "waiting" && len(s.activityRunning) > 0 {
+		activity.Kind = "tool"
+	}
 	for _, wake := range s.activityTimers {
 		if s.activityUpdatedAt.After(time.UnixMilli(wake)) {
 			continue

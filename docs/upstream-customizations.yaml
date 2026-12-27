@@ -22993,7 +22993,7 @@ groups:
       - 'web/src/app/realtimeWsHandlers.ts:"ws.reconnected": (event: any, payload: any) => {'
       - 'web/src/app/useRealtimeEvents.ts:const replayTargetsForAllRoots = (onlyRootID?: string | null) => {'
       - 'web/src/components/session/useSessionWindowing.ts:reuseWithinMs: isRefresh ? 0 : OPEN_SESSION_WINDOW_REUSE_MS,'
-      - 'server/internal/api/stream_hub_replay_send.go:if !step.live || len(step.events) > 0 || step.activity != nil {'
+      - 'server/internal/api/stream_hub_replay_send.go:if step.live {'
   - id: G-XQ
     title: 空闲态 replying-sessions 改用长轮询，控制面追平周期放缓
     kind: perf
@@ -27852,7 +27852,7 @@ groups:
     title: "会话活动、定时等待与排队中断保护"
     kind: feature
     symptom: "工具定时等待期间一直显示生成中，立即发送可能取消后续回合，失败时消息从队列消失。"
-    why: "ACP 工具状态需按调用和执行代次归并。真实定时器保护空闲超时，定时摘要随实时流、回放和轮询送达。立即发送绑定目标并以服务端队列为准，防止中断新轮或重复投递。"
+    why: "ACP 工具状态需按调用和执行代次归并。真实定时器保护空闲超时，定时摘要随实时流、回放和轮询送达。立即发送绑定目标直至出队，编辑和移除使其失效。仅在写入成功后推进回放游标，保留并行工具状态。"
     files:
       - server/internal/agent/acp/process_client.go
       - server/internal/agent/acp/session.go
@@ -27868,6 +27868,7 @@ groups:
       - server/internal/api/stream_hub_execution.go
       - server/internal/api/stream_hub_queue.go
       - server/internal/api/stream_hub_queue_send_now_test.go
+      - server/internal/api/stream_hub_activity_queue_test.go
       - server/internal/api/stream_hub_replay.go
       - server/internal/api/stream_hub_replay_send.go
       - server/internal/api/stream_hub_types.go
@@ -27899,6 +27900,7 @@ groups:
       - server/internal/agent/acp/session_schedule_test.go
       - server/internal/api/stream_hub_activity_test.go
       - server/internal/api/stream_hub_queue_send_now_test.go
+      - server/internal/api/stream_hub_activity_queue_test.go
       - server/internal/api/usecase/session_turn_registry_test.go
       - web/tests/pending-queue-owner.test.mjs
       - web/tests/session-activity-wait.test.ts
