@@ -78,6 +78,7 @@ func classifyCacheSample(in cacheSampleInput) cacheSampleStatus {
 // sent. Responses are accepted only while this remains the newest main request
 // for the same session record, generation, and compaction epoch.
 type cacheSampleRequest struct {
+	probe           *projectionProbe
 	economics       foldEconomics
 	token           string
 	owner           *sessionState
@@ -170,19 +171,30 @@ func (s *Server) commitCacheSample(req *cacheSampleRequest, totals usageTotals) 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.currentSessionLocked(req.token, req.owner) {
+		req.rejectProjection("stale_owner")
 		return errors.New("proxy: stale cache sample generation")
 	}
 	owner := req.owner
 	if req.generation != owner.generation || req.epoch != owner.live.compactionEpoch {
+		req.rejectProjection("stale_epoch")
 		return errors.New("proxy: stale cache sample epoch")
 	}
 	if req.seq != owner.live.lastCacheSampleSeq {
+		req.rejectProjection("stale_sequence")
 		return errors.New("proxy: stale cache sample sequence")
 	}
 	if req.seq <= owner.live.cacheSampleAppliedSeq {
 		return errors.New("proxy: duplicate cache sample response")
 	}
 	owner.live.cacheSampleAppliedSeq = req.seq
+	if req.probe != nil && s.metadata != nil {
+		req.probe.info.Completion = s.metadata.completed.Add(1)
+	}
+	req.acceptProjection(totals)
+	if totals.invalid {
+		s.markCacheUnobservedLocked(owner, "invalid_usage")
+		return nil
+	}
 	if totals.Seen && totals.cacheFields()&(cacheFieldsRead|cacheFieldsContext) == (cacheFieldsRead|cacheFieldsContext) {
 		owner.live.feedback.observe(req, totals.ContextTokens(), totals.CacheReadInputTokens)
 	} else {

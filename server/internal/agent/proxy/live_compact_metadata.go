@@ -45,6 +45,7 @@ type liveCompactMetadataRecord struct {
 	MainRequest         bool                       `json:"main_request"`
 	Route               string                     `json:"route"`
 	Harness             string                     `json:"harness"`
+	Interrupted         bool                       `json:"interrupted,omitempty"`
 	Completed           bool                       `json:"completed"`
 	HTTPStatus          int                        `json:"http_status,omitempty"`
 	WindowTokens        int                        `json:"window_tokens"`
@@ -77,6 +78,8 @@ type liveCompactMetadataRecord struct {
 	Cost                metadataCost               `json:"cost"`
 	Folds               metadataFolds              `json:"folds"`
 	Shadow              *fold.PolicyShadows        `json:"shadow,omitempty"`
+	BindingReason       string                     `json:"binding_reason,omitempty"`
+	Projection          *metadataProjection        `json:"projection,omitempty"`
 	ReadBacks           fold.FirstForwardReadStats `json:"read_backs"`
 }
 
@@ -118,6 +121,7 @@ type liveCompactMetadataObserver struct {
 	rows         int
 	initialized  bool
 	total        atomic.Uint64
+	completed    atomic.Uint64
 	dropped      atomic.Uint64
 	stop         chan struct{}
 	done         chan struct{}
@@ -210,6 +214,8 @@ type liveCompactMetadataRequest struct {
 }
 
 type metadataRequestContext struct {
+	readBacks     fold.FirstForwardReadStats
+	binding       hostBinding
 	sample        *cacheSampleRequest
 	sequence      uint64
 	generation    uint64
@@ -224,9 +230,19 @@ func (s *Server) startMetadataRequest(token, route, harness string, ctx metadata
 	if s == nil || s.metadata == nil || ctx.sessionBucket == "" || ctx.sample == nil || ctx.sample.auxiliary {
 		return nil
 	}
+	if ctx.binding.host != "" {
+		harness = ctx.binding.host
+	}
 	window, source := gate.window, gate.windowSource
 	if window == 0 {
-		resolved := s.foldEngineFor(harness).ResolveWindow(fold.Request{}, "")
+		engine := s.foldEngineFor(harness)
+		if ctx.binding.protocol != "" {
+			engine = s.harnessRuntimeFor(ctx.binding.host).engines[ctx.binding.protocol]
+		}
+		if engine == nil {
+			return nil
+		}
+		resolved := engine.ResolveWindow(fold.Request{}, "")
 		window, source = resolved.Tokens, resolved.Source
 	}
 	if source == "" {
@@ -243,7 +259,7 @@ func (s *Server) startMetadataRequest(token, route, harness string, ctx metadata
 		SchemaVersion: 1, Evidence: liveCompactEvidenceObserved, TS: time.Now().Unix(),
 		SessionBucket: metadataSessionBucket(ctx.sessionBucket), RequestSequence: ctx.sequence,
 		SampleSequence: ctx.sample.seq, ProcessEpoch: s.metadata.processEpoch,
-		MainRequest: true, Route: route, Harness: harness,
+		MainRequest: true, Route: route, Harness: harness, BindingReason: ctx.binding.reason,
 		WindowTokens: window, WindowSource: source,
 		Generation: ctx.generation, CompactionEpoch: ctx.epoch, CompactionCount: ctx.compactions,
 		CompactionBoundary: ctx.boundary, ProjectedTokens: gate.projected, EstimatedTokens: gate.est, ForwardTokens: forward,
@@ -273,7 +289,12 @@ func (s *Server) startMetadataRequest(token, route, harness string, ctx metadata
 			Skipped:            result.skipped, ArchiveFailures: result.archiveFailures,
 		},
 	}
+	record.ReadBacks = ctx.readBacks
+	if ctx.sample.probe != nil {
+		record.Projection = &ctx.sample.probe.info
+	}
 	if result.firstForward != nil {
+		record.Folds.ArchiveFailures += result.firstForward.ArchiveFailures
 		record.Folds.FirstForwardSavedBytes = result.firstForward.CompactedBytes
 	}
 	return &liveCompactMetadataRequest{base: record, sample: ctx.sample}
@@ -350,6 +371,9 @@ func (r *liveCompactMetadataRequest) complete(status int, usage fold.Usage, afte
 	if r == nil {
 		return
 	}
+	if usage.MissingReason == "interrupted" {
+		r.base.Interrupted = true
+	}
 	r.base.HTTPStatus = status
 	r.base.Completed = true
 	r.base.Usage = usage
@@ -384,16 +408,17 @@ func (r *liveCompactMetadataRequest) emit(s *Server, token string) {
 	}
 	s.mu.Lock()
 	st := s.sessions[token]
-	if st == nil || st.generation != r.base.Generation || st.live.compactionEpoch != r.base.CompactionEpoch {
-		s.mu.Unlock()
-		return
-	}
-	if r.sample != nil && (r.sample.owner != st || st.live.cacheSampleAppliedSeq != r.sample.seq) {
-		r.base.CacheStateAfter = fold.CacheUnobserved
-	} else {
+	r.base.CacheStateAfter = fold.CacheUnobserved
+	if st != nil && st.generation == r.base.Generation && st.live.compactionEpoch == r.base.CompactionEpoch && r.sample != nil && r.sample.owner == st && st.live.cacheSampleAppliedSeq == r.sample.seq {
 		r.base.CacheStateAfter = st.live.cacheEvidence()
 	}
-	r.base.ReadBacks = st.firstForwardReads.Clone()
+	if r.base.Projection != nil {
+		snapshot := *r.base.Projection
+		if snapshot.Completion == 0 {
+			snapshot.Completion = s.metadata.completed.Add(1)
+		}
+		r.base.Projection = &snapshot
+	}
 	s.mu.Unlock()
 	r.base.ObserverDropped = s.metadata.droppedCount()
 	s.metadata.enqueue(r.base)

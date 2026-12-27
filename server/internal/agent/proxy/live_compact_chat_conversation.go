@@ -1,7 +1,6 @@
 package proxy
 
 import (
-	"bytes"
 	"log"
 	"strings"
 
@@ -24,33 +23,23 @@ func antigravityConversationStateKey(token, conversationID string) string {
 	return token + "\x00" + conversationID
 }
 
-// antigravityConversationID extracts the conversation UUID from a Chat
-// Completions body. The marker is in the system prompt near the start of the
-// body, so this is a single scan; requests without it (title generation, plain
-// OpenAI clients) return "", which makes the caller forward them unfolded.
-func antigravityConversationID(body []byte) string {
-	index := bytes.Index(body, []byte(antigravityConversationMarker))
-	if index < 0 {
-		return ""
+func validConversationID(id string) bool {
+	if len(id) != 36 {
+		return false
 	}
-	rest := body[index+len(antigravityConversationMarker):]
-	if len(rest) < 36 {
-		return ""
-	}
-	id := rest[:36]
-	for i, b := range id {
+	for i, b := range []byte(id) {
 		switch i {
 		case 8, 13, 18, 23:
 			if b != '-' {
-				return ""
+				return false
 			}
 		default:
 			if !isHexByte(b) {
-				return ""
+				return false
 			}
 		}
 	}
-	return string(id)
+	return true
 }
 
 func isHexByte(b byte) bool {
@@ -78,7 +67,7 @@ func (s *Server) RegisterConversation(token, conversationID, sessionKey string, 
 		old = s.sessions[key]
 	}
 	s.mu.Unlock()
-	if !ok {
+	if !ok || owner.harness != harnessAntigravity {
 		return false
 	}
 	if old != nil {
@@ -88,10 +77,11 @@ func (s *Server) RegisterConversation(token, conversationID, sessionKey string, 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// The token may have been unregistered while we waited for the old record.
-	if s.sessions[token] != owner {
+	if s.sessions[token] != owner || s.sessions[key] != old {
 		return false
 	}
 	next := newSessionState(owner.harness, owner.realBaseURL, sessionKey, foldAllowed)
+	next.transport = owner
 	if old != nil {
 		next.window.Generation = max(old.window.Generation, fold.CurrentWindowGeneration())
 	}
@@ -129,19 +119,19 @@ func (s *Server) UnregisterConversation(token, conversationID string) {
 // body names a conversation the pool registered. An empty return means forward
 // unfolded: an unregistered conversation has no owner to attribute commits or
 // usage to, and guessing the token's owner would mix two conversations.
-func (s *Server) registeredConversationState(token string, body []byte) (stateKey, conversationID string) {
-	conversationID = antigravityConversationID(body)
-	if conversationID == "" {
-		return "", ""
+func (s *Server) registeredConversationState(token string, body []byte, process *sessionState) (string, string, *sessionState) {
+	id := antigravityConversationID(body)
+	if id == "" {
+		return "", "", nil
 	}
-	key := antigravityConversationStateKey(token, conversationID)
+	key := antigravityConversationStateKey(token, id)
 	s.mu.Lock()
-	_, ok := s.sessions[key]
-	s.mu.Unlock()
-	if !ok {
-		return "", conversationID
+	defer s.mu.Unlock()
+	st := s.sessions[key]
+	if st == nil || st.transport != process || s.sessions[token] != process {
+		return "", id, nil
 	}
-	return key, conversationID
+	return key, id, st
 }
 
 // noteUnknownConversation logs the fail-closed path once per conversation, the
@@ -170,4 +160,11 @@ func shortConversationID(id string) string {
 		return id
 	}
 	return id[:keep]
+}
+
+func (s *Server) ConversationBound(token, id, key string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := s.sessions[antigravityConversationStateKey(token, id)]
+	return st != nil && st.sessionKey == key && st.transport != nil && st.transport == s.sessions[token]
 }

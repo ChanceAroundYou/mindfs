@@ -90,6 +90,7 @@ func TestMessagesLedgerRowTakesProvenanceFromTheRegisteredBase(t *testing.T) {
 		if pending == nil {
 			t.Fatal("server has no ledger")
 		}
+		s.captureLedger(s.cacheSampleOwner(c.token), pending)
 		s.writeFoldLedger(c.token, pending, usageTotals{
 			InputTokens: 10, CacheCreationInputTokens: 2, CacheReadInputTokens: 5,
 			OutputTokens: 3, Seen: true,

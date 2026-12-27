@@ -23,6 +23,9 @@ func newSessionState(harness, realBaseURL, sessionKey string, foldAllowed bool) 
 }
 
 type sessionState struct {
+	transport                   *sessionState // parent of a shared-process conversation
+	routeBucket, windowRevision uint64
+	projection                  projectionBase
 	// foldMu serialises folding decisions, batch-state mutation and commit
 	// bookkeeping for this session only. It is never held across an upstream
 	// request and never shared with another session.

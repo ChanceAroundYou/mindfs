@@ -30,25 +30,13 @@ func threadStateKey(threadID string) string { return threadKeyPrefix + threadID 
 // Registering the same thread again (a resumed session) replaces the mapping,
 // keeping the session key current.
 func (s *Server) RegisterThread(threadID, sessionKey string) {
-	threadID = strings.TrimSpace(threadID)
-	if threadID == "" {
-		return
+	s.RegisterThreadWithAccess(threadID, sessionKey, true)
+}
+
+func (s *Server) RegisterThreadWithAccess(threadID, sessionKey string, mayRead bool) {
+	if id := strings.TrimSpace(threadID); id != "" {
+		s.RegisterSessionWithHarness(threadStateKey(id), "", sessionKey, harnessCodex, mayRead)
 	}
-	key := threadStateKey(threadID)
-	s.mu.Lock()
-	old := s.sessions[key]
-	s.mu.Unlock()
-	if old != nil {
-		old.foldMu.Lock()
-		defer old.foldMu.Unlock()
-	}
-	s.mu.Lock()
-	next := newSessionState(harnessCodex, "", sessionKey, true)
-	if old != nil {
-		next.window.Generation = max(old.window.Generation, fold.CurrentWindowGeneration())
-	}
-	s.sessions[key] = next
-	s.mu.Unlock()
 }
 
 // SignalCompact marks the thread's next fold decision as cache-cold. Codex
@@ -127,12 +115,20 @@ func (s *Server) ThreadSessionKey(threadID string) (string, bool) {
 // three carried the same value in the captures; `session-id` is the documented
 // one, the rest are fallbacks in case it is renamed.
 func providerThreadID(r *http.Request) string {
+	var id string
 	for _, name := range []string{"session-id", "thread-id", "x-client-request-id"} {
-		if value := strings.TrimSpace(r.Header.Get(name)); value != "" {
-			return value
+		for _, v := range r.Header.Values(name) {
+			v = strings.TrimSpace(v)
+			if v == "" {
+				continue
+			}
+			if strings.Contains(v, ",") || id != "" && id != v {
+				return ""
+			}
+			id = v
 		}
 	}
-	return ""
+	return id
 }
 
 // warnUnknownThreadOnce records an unregistered thread. Such a request is

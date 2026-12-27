@@ -61,16 +61,17 @@ type antigravityProxyBinding struct {
 }
 
 type sessionEntry struct {
-	agentName  string
-	sessionKey string
-	protocol   Protocol
-	session    agenttypes.Session
-	lastUsedAt time.Time
-	activeUses int
-	closing    bool
-	closeDone  chan struct{}
-	proxyToken string // set when session routes through compactProxy
-	threadID   string // set for Codex sessions routed through compactProxy
+	agentName         string
+	sessionKey        string
+	protocol          Protocol
+	session           agenttypes.Session
+	lastUsedAt        time.Time
+	activeUses        int
+	closing           bool
+	closeDone         chan struct{}
+	proxyToken        string // set when session routes through compactProxy
+	compactRestricted bool
+	threadID          string // set for Codex sessions routed through compactProxy
 	// conversationID is the ACP session id for an Antigravity session. The
 	// gateway repeats it in every request body, which is how a shared `agy acp`
 	// process's traffic is attributed to the right conversation.
@@ -267,7 +268,8 @@ retryExisting:
 		return nil, err
 	}
 	// openSession starts subprocesses and can be slow, so keep it outside the pool lock.
-	sess, err := p.openSession(ctx, protocol, def, in, lease)
+	entry := &sessionEntry{sessionKey: in.SessionKey, compactRestricted: !compactMayRead(in) || lease != nil}
+	sess, err := p.openBoundSession(ctx, protocol, def, in, lease, entry)
 	if err != nil {
 		releaseWorkerLease(lease)
 		return nil, err
@@ -337,14 +339,15 @@ retryExisting:
 		strings.EqualFold(strings.TrimSpace(in.AgentName), "antigravity") {
 		conversationID = strings.TrimSpace(sess.SessionID())
 	}
-	entry := &sessionEntry{
-		agentName:      in.AgentName,
-		sessionKey:     in.SessionKey,
-		protocol:       protocol,
-		session:        sess,
-		lastUsedAt:     time.Now(),
-		proxyToken:     proxyToken,
-		threadID:       threadID,
+	*entry = sessionEntry{
+		compactRestricted: entry.compactRestricted,
+		agentName:         in.AgentName,
+		sessionKey:        in.SessionKey,
+		protocol:          protocol,
+		session:           sess,
+		lastUsedAt:        time.Now(),
+		proxyToken:        proxyToken,
+
 		conversationID: conversationID,
 		codexRouter:    protocol == ProtocolCodexSDK && in.ToolPolicy != nil,
 		workerLease:    lease,
@@ -357,20 +360,12 @@ retryExisting:
 	// afterwards would leave a mapping nobody owns. With the entry still in
 	// the map, a later close necessarily unregisters what this line creates.
 	if conversationID != "" {
-		p.compactProxy.RegisterConversation(proxyToken, conversationID, in.SessionKey, strings.TrimSpace(in.ConfigDir) == "")
+		p.syncCompactLocked(entry, nil)
+	}
+	if threadID != "" {
+		p.bindThreadLocked(entry, threadID, codexThreadRethreaded(in.AgentSessionID, threadID))
 	}
 	p.mu.Unlock()
-	if threadID != "" {
-		p.compactProxy.RegisterThread(threadID, in.SessionKey)
-		// The only resume path that hands back a different thread id is the
-		// model-provider mismatch fork (rethreadCodexResumeOnProviderMismatch):
-		// the fork copies history, including reasoning encrypted by the old
-		// provider, which the new one cannot decrypt. Tell the proxy so it can
-		// drop those items from every request on this thread.
-		if codexThreadRethreaded(in.AgentSessionID, threadID) {
-			p.compactProxy.MarkProviderSwitch(threadID)
-		}
-	}
 	p.attachWindowObserver(entry)
 	return sess, nil
 }

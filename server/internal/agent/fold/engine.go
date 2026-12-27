@@ -25,6 +25,7 @@ var ErrVerifyFailed = errors.New("live-compact: fold verification failed")
 // Engine folds one harness's requests. It is safe for concurrent use as long as
 // each request passes its own Session and the caller serialises Session access.
 type Engine struct {
+	policy  HostPolicy
 	cfg     Config
 	adapter Adapter
 	archive *ArchiveStore
@@ -35,7 +36,21 @@ type Engine struct {
 // asked to fold (it then reports observe-only); cache may be nil, in which case
 // nothing is cached.
 func NewEngine(cfg Config, a Adapter, archive *ArchiveStore, cache *PointerCache) *Engine {
-	return &Engine{cfg: cfg, adapter: a, archive: archive, cache: cache}
+	// Standalone adapter callers retain their historical defaults.
+	policy := adapterPolicy
+	if a != nil {
+		switch a.Name() {
+		case "anthropic":
+			policy = ClaudePolicy
+		case "responses":
+			policy = CodexPolicy
+		}
+	}
+	return NewHostEngine(cfg, a, archive, cache, policy)
+}
+
+func NewHostEngine(cfg Config, a Adapter, archive *ArchiveStore, cache *PointerCache, policy HostPolicy) *Engine {
+	return &Engine{cfg: cfg, adapter: a, archive: archive, cache: cache, policy: policy}
 }
 
 // Fold runs the policy for one request.
@@ -61,6 +76,7 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 		out.Verdict = Verdict{Block: true, Reason: GateScanFailed}
 		return out, fmt.Errorf("live-compact: scan: %w", err)
 	}
+	req.HistoryProbe.scan(req.Body, conv)
 	out.Estimated = conv.Estimated
 	out.Model = conv.Model
 	resolved := e.ResolveWindow(req, conv.Model)
@@ -396,6 +412,10 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 	decision.WouldFoldTokens = out.FoldedTokens
 	decision.WouldFoldBlocks = out.FoldedBlocks
 
+	var prior []Replacement
+	if req.HistoryProbe != nil {
+		prior = append(prior, replacements[:out.StickyBlocks]...)
+	}
 	hadHistorical := len(replacements) > 0
 	historicalID := historyID(replacements)
 	replacements = append(replacements, ff.replacements...)
@@ -417,6 +437,7 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 	if err := verifyConversation(conv, folded, e.adapter, &out); err != nil {
 		return e.abandon(&out, req.Body, decision.Decision), err
 	}
+	req.HistoryProbe.verified(req.Body, folded, prior, ff.replacements, replacements, out.NewEarliestModified)
 	// Only a verified rewrite may commit: otherwise a restart would treat
 	// blocks as folded that the upstream never saw folded.
 	if out.NewBlocks > 0 {

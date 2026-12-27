@@ -72,6 +72,12 @@ func TestLiveCompactMetadataRoundTripTracksNewThenSticky(t *testing.T) {
 			t.Fatalf("row %d seq=%d process=%d read=%v write=%v origin=%q", i, r.SampleSequence, r.ProcessEpoch, r.CacheReadPresent, r.CacheWritePresent, r.UsageProvenance)
 		}
 	}
+	for i, r := range rows {
+		p := r.Projection
+		if p == nil || p.Acceptance != "accepted" || p.Completion == 0 || p.RouteBucket == 0 || i > 0 && (p.Reason != "ok" || p.BaseSequence != uint64(i) || p.Tail <= 0 || p.Paired <= 0) {
+			t.Fatalf("sample %d: %+v", i, p)
+		}
+	}
 	if rows[1].Shadow == nil || rows[1].Shadow.Baseline == nil || rows[1].Shadow.Baseline.NewBlocks != rows[1].Folds.NewBlocks {
 		t.Fatalf("shadow disagrees with committed batch: %+v", rows[1].Shadow)
 	}

@@ -34,11 +34,11 @@ func (s *Server) recordProxyResponseUsage(resp *http.Response, scanner *usageSca
 	}
 	if chatLedger != nil {
 		chatLedger.afterMissingReason = missingReason
-		s.writeFoldLedgerUsage(chatStateKey, chatLedger, totals.foldUsage(), s.sessionUpstreamBase(chatStateKey))
+		s.writeFoldLedgerUsage(chatStateKey, chatLedger, totals.foldUsage(), chatLedger.upstream)
 	}
 	if messagesLedger != nil && (chatConversation || trackMessages) {
 		messagesLedger.afterMissingReason = missingReason
-		s.writeFoldLedgerUsage(token, messagesLedger, totals.foldUsage(), s.sessionUpstreamBase(token))
+		s.writeFoldLedgerUsage(token, messagesLedger, totals.foldUsage(), messagesLedger.upstream)
 	}
 }
 
@@ -68,17 +68,23 @@ func (s *Server) recordBoundProxyResponseUsage(resp *http.Response, scanner *usa
 	if chatConversation || chatLedger != nil {
 		if chatLedger != nil {
 			chatLedger.afterMissingReason = missingReason
-			s.writeFoldLedgerUsage(chatStateKey, chatLedger, totals.foldUsage(), s.sessionUpstreamBase(chatStateKey))
+			s.writeFoldLedgerUsage(chatStateKey, chatLedger, totals.foldUsage(), chatLedger.upstream)
 		}
 		return
 	}
 	if trackMessages && messagesLedger != nil {
 		messagesLedger.afterMissingReason = missingReason
-		s.writeFoldLedgerUsage(token, messagesLedger, totals.foldUsage(), s.sessionUpstreamBase(token))
+		s.writeFoldLedgerUsage(token, messagesLedger, totals.foldUsage(), messagesLedger.upstream)
 	}
 }
 
 func responseUsageSample(resp *http.Response, scanner *usageScanner) (usageTotals, string) {
+	if scanner != nil && scanner.interrupted {
+		return usageTotals{MissingReason: "interrupted"}, "interrupted"
+	}
+	if scanner != nil && resp != nil && resp.StatusCode != 0 && (resp.StatusCode < 200 || resp.StatusCode >= 300) {
+		return usageTotals{MissingReason: fold.UsageMissingNoUsageBlock}, fold.UsageMissingNoUsageBlock
+	}
 	missingReason := fold.UsageMissingNotObserved
 	if scanner != nil {
 		missingReason = fold.UsageMissingNoUsageBlock
@@ -113,11 +119,11 @@ func (s *Server) finishUsageOnError(token, chatStateKey string, turn *liveCompac
 	s.noteCacheMissing(token, totals.MissingReason)
 	if chatLedger != nil {
 		chatLedger.afterMissingReason = totals.MissingReason
-		s.writeFoldLedgerUsage(chatStateKey, chatLedger, totals.foldUsage(), s.sessionUpstreamBase(chatStateKey))
+		s.writeFoldLedgerUsage(chatStateKey, chatLedger, totals.foldUsage(), chatLedger.upstream)
 	}
 	if trackMessages && messagesLedger != nil {
 		messagesLedger.afterMissingReason = totals.MissingReason
-		s.writeFoldLedgerUsage(token, messagesLedger, totals.foldUsage(), s.sessionUpstreamBase(token))
+		s.writeFoldLedgerUsage(token, messagesLedger, totals.foldUsage(), messagesLedger.upstream)
 	}
 }
 
@@ -134,10 +140,10 @@ func (s *Server) finishBoundUsageOnError(stateKey string, request *cacheSampleRe
 	}
 	if chatLedger != nil {
 		chatLedger.afterMissingReason = totals.MissingReason
-		s.writeFoldLedgerUsage(chatStateKey, chatLedger, totals.foldUsage(), s.sessionUpstreamBase(chatStateKey))
+		s.writeFoldLedgerUsage(chatStateKey, chatLedger, totals.foldUsage(), chatLedger.upstream)
 	}
 	if trackMessages && messagesLedger != nil {
 		messagesLedger.afterMissingReason = totals.MissingReason
-		s.writeFoldLedgerUsage(token, messagesLedger, totals.foldUsage(), s.sessionUpstreamBase(token))
+		s.writeFoldLedgerUsage(token, messagesLedger, totals.foldUsage(), messagesLedger.upstream)
 	}
 }

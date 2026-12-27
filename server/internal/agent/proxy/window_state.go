@@ -27,6 +27,9 @@ func (s *Server) BindWindowObservation(token, thread string, report fold.WindowO
 		}
 		next, ok := fold.MergeWindowObservation(st.window, report, st.sessionKey)
 		if ok {
+			if report.Reset || st.window.Tokens != next.Tokens || st.window.ContextEpoch != next.ContextEpoch {
+				st.windowRevision++
+			}
 			if report.Reset {
 				st.calibrationReset = true
 				st.lastActual, st.lastForwardEst, st.pendingForwardEst, st.lastEstimate = 0, 0, 0, 0
@@ -83,6 +86,7 @@ func (s *Server) ResetSessionWindow(token, sessionKey string, epoch int) bool {
 	if uint64(max(epoch, 0)) < st.window.ContextEpoch {
 		return false
 	}
+	st.windowRevision++
 	st.window.ContextEpoch = uint64(epoch)
 	st.window.Tokens = 0
 	st.window.Source = fold.WindowSourceUnknown

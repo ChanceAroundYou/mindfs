@@ -90,8 +90,9 @@ type Session struct {
 
 // Request is one request as the engine sees it.
 type Request struct {
-	Body    []byte
-	Session *Session
+	HistoryProbe *HistoryProbe
+	Body         []byte
+	Session      *Session
 	// Now is the clock; the engine reads it once so one decision is consistent.
 	Now time.Time
 	// FoldAllowed is the caller's session-level gate (for example an isolated

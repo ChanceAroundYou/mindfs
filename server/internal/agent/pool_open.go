@@ -37,6 +37,10 @@ type compactProxyBinding struct {
 // Also records the token in pendingProxyTokens so GetOrCreate can attach it to
 // the sessionEntry for cleanup on close.
 func (p *Pool) compactProxyEnv(sessionKey string, def Definition, configDir string) *compactProxyBinding {
+	return p.compactProxyAccess(sessionKey, def, configDir, strings.TrimSpace(configDir) == "")
+}
+
+func (p *Pool) compactProxyAccess(sessionKey string, def Definition, configDir string, mayRead bool) *compactProxyBinding {
 	if p.compactProxy == nil {
 		return nil
 	}
@@ -53,7 +57,7 @@ func (p *Pool) compactProxyEnv(sessionKey string, def Definition, configDir stri
 	port := p.compactProxy.Port()
 	// 隔离 ConfigDir 的会话（Router/工作流/结果改写）拿不到用户归档目录的读取权限，
 	// 折叠出的指针对它们等于丢失内容；只测量，不折叠。
-	if strings.TrimSpace(configDir) == "" {
+	if mayRead {
 		p.compactProxy.RegisterSessionWithKey(tok, realBaseURL, sessionKey)
 	} else {
 		p.compactProxy.RegisterSessionObserveOnly(tok, realBaseURL, sessionKey)
@@ -249,7 +253,7 @@ func isClaudeProviderEnvKey(key string) bool {
 func (p *Pool) claudeSessionEnv(def Definition, in agenttypes.OpenSessionInput) (map[string]string, string) {
 	env := withClaudeProviderEnv(cloneEnv(def.Env), in.ConfigDir)
 	settingsJSON := ""
-	if binding := p.compactProxyEnv(in.SessionKey, def, in.ConfigDir); binding != nil {
+	if binding := p.compactProxyAccess(in.SessionKey, def, in.ConfigDir, compactMayRead(in)); binding != nil {
 		env = mergeCompactProxyEnv(env, binding)
 		settingsJSON = binding.settingsJSON
 	}
@@ -292,6 +296,10 @@ func (p *Pool) runtimeChildEnv(protocol Protocol, env map[string]string, callerT
 }
 
 func (p *Pool) openSession(ctx context.Context, protocol Protocol, def Definition, in agenttypes.OpenSessionInput, lease *agenttypes.WorkerLease) (agenttypes.Session, error) {
+	return p.openBoundSession(ctx, protocol, def, in, lease, &sessionEntry{sessionKey: in.SessionKey})
+}
+
+func (p *Pool) openBoundSession(ctx context.Context, protocol Protocol, def Definition, in agenttypes.OpenSessionInput, lease *agenttypes.WorkerLease, owner *sessionEntry) (agenttypes.Session, error) {
 	// 工具回合必须由能执行完整工具策略的适配器承接。
 	if in.SessionChannel != "" && (lease != nil || in.CallerToken != "" || len(in.Tools) > 0 || in.ToolPolicy != nil || (protocol != ProtocolCodexSDK && protocol != ProtocolClaudeSDK && protocol != ProtocolACP)) {
 		return nil, errors.New("session channel requires a dedicated ordinary SDK chat")
@@ -304,14 +312,16 @@ func (p *Pool) openSession(ctx context.Context, protocol Protocol, def Definitio
 	}
 	switch protocol {
 	case ProtocolClaudeSDK:
-		env, settingsJSON := p.claudeSessionEnv(def, in)
-		env = channelEnv(p.runtimeChildEnv(ProtocolClaudeSDK, env, in.CallerToken), in.SessionChannel)
+
 		toolPolicy := in.ToolPolicy
 		if lease != nil && lease.Duty() == agenttypes.WorkerDutyWrite {
 			in.Tools, toolPolicy = lease.FileTools()
 		} else if lease != nil {
 			toolPolicy = agenttypes.WorkerReadOnlyToolPolicy()
 		}
+		in.ToolPolicy = toolPolicy
+		env, settingsJSON := p.claudeSessionEnv(def, in)
+		env = channelEnv(p.runtimeChildEnv(ProtocolClaudeSDK, env, in.CallerToken), in.SessionChannel)
 		return p.openClaudeAdapter(ctx, claude.OpenOptions{
 			AgentName:             in.AgentName,
 			SessionKey:            in.SessionKey,
@@ -342,21 +352,9 @@ func (p *Pool) openSession(ctx context.Context, protocol Protocol, def Definitio
 		var onCompact func(string)
 		var onThreadStarted, onThreadRethreaded func(string)
 		if p.compactProxy != nil {
-			// Codex compacts by itself; tell the proxy the next request's cache
-			// is cold so that fold is free.
-			onCompact = p.compactProxy.SignalCompact
-			// A new thread has no id at open time; the adapter reports it once
-			// the app server assigns one, and that is when the proxy can start
-			// attributing this session's provider traffic.
-			onThreadStarted = func(threadID string) {
-				p.RegisterThread(in.SessionKey, threadID)
-			}
-			// A rethread forks the history onto a new provider: register the new
-			// id *and* mark the cross-provider switch, or the copied
-			// `encrypted_content` gets rejected with invalid_encrypted_content.
-			onThreadRethreaded = func(threadID string) {
-				p.RegisterRethreadedThread(in.SessionKey, threadID)
-			}
+			onCompact = func(id string) { p.compactThread(owner, id) }
+			onThreadStarted = func(id string) { p.bindThread(owner, id, false) }
+			onThreadRethreaded = func(id string) { p.bindThread(owner, id, true) }
 			// Codex reads its providers from config.toml. Point each of them at
 			// the proxy with a command-line override rather than editing that
 			// file: the user's configuration stays untouched. A ChatGPT-login

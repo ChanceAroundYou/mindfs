@@ -25,10 +25,10 @@ type WindowResolution struct {
 func (e *Engine) ResolveWindow(req Request, model string) WindowResolution {
 	fallback := 0
 	if e.adapter != nil {
-		switch e.adapter.Name() {
-		case "responses":
+		switch e.policy {
+		case CodexPolicy:
 			fallback = CodexFallbackWindow
-		case "anthropic":
+		case ClaudePolicy:
 			fallback = ClaudeCodeFallbackWindow
 		}
 	}
@@ -36,7 +36,7 @@ func (e *Engine) ResolveWindow(req Request, model string) WindowResolution {
 	if got.Tokens > 0 {
 		return got
 	}
-	if e.adapter != nil {
+	if e.adapter != nil && e.policy == adapterPolicy {
 		if window := e.adapter.Window(model); window > 0 {
 			return WindowResolution{Tokens: window, Source: WindowSourceAdapter}
 		}

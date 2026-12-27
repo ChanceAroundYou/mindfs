@@ -1,6 +1,9 @@
 package proxy
 
-import "mindfs/server/internal/agent/fold"
+import (
+	"mindfs/server/internal/agent/fold"
+	"strings"
+)
 
 // Session registration. A session's harness decides which wire adapter parses
 // and folds its requests; the adapter is chosen once, at registration.
@@ -21,17 +24,30 @@ func (s *Server) RegisterSessionWithKey(token, realBaseURL, sessionKey string) {
 // format. Antigravity reaches the proxy through its gateway mode and needs the
 // Chat Completions adapter instead of the default Messages one.
 func (s *Server) RegisterSessionWithHarness(token, realBaseURL, sessionKey, harness string, foldAllowed bool) {
-	s.mu.Lock()
-	old := s.sessions[token]
-	s.mu.Unlock()
+	// Concurrent openers must serialize against the actual displaced
+	// record, including a winner that arrived while we waited.
+	var old *sessionState
+	for {
+		old = s.lockFoldSession(token)
+		s.mu.Lock()
+		if s.sessions[token] == old {
+			break
+		}
+		s.mu.Unlock()
+		if old != nil {
+			old.foldMu.Unlock()
+		}
+	}
 	if old != nil {
-		// Wait for any in-flight fold decision on the record being replaced so
-		// its write-back cannot land in the new record. Lock order is always
-		// foldMu then s.mu.
-		old.foldMu.Lock()
 		defer old.foldMu.Unlock()
 	}
-	s.mu.Lock()
+	harness = strings.ToLower(strings.TrimSpace(harness))
+	if profile, ok := registeredHosts[harness]; !ok || !profile.actions.rewrite() {
+		foldAllowed = false
+		if !ok {
+			harness = "unknown"
+		}
+	}
 	next := newSessionState(harness, realBaseURL, sessionKey, foldAllowed)
 	if old != nil {
 		next.window.Generation = max(old.window.Generation, fold.CurrentWindowGeneration())

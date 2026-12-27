@@ -106,9 +106,10 @@ func (s *Server) handleProvider(w http.ResponseWriter, r *http.Request) {
 	// unregistered one is forwarded untouched with one log line (see
 	// thread.go). The adapter is fixed: everything on this route is Responses.
 	key := ""
+	var routed *sessionState
 	threadID := providerThreadID(r)
 	if threadID != "" {
-		if _, known := s.ThreadSessionKey(threadID); known {
+		if routed = s.cacheSampleOwner(threadStateKey(threadID)); routed != nil {
 			key = threadStateKey(threadID)
 		} else {
 			s.warnUnknownThreadOnce(threadID)
@@ -161,18 +162,19 @@ func (s *Server) handleProvider(w http.ResponseWriter, r *http.Request) {
 	}
 	// Usage scanning is part of the observation pipeline: with live compact off
 	// this route stays a byte-for-byte pass-through and pays nothing.
-	observed := scanned && s.harnessRuntimeFor(harnessForAdapter(adapterResponses)).cfg.Observes()
+
 	var pending *foldLedgerPending
 	var gate liveCompactGate
 	var result foldResult
 	var metadataCtx metadataRequestContext
 	if scanned {
-		body, result, pending, gate, metadataCtx = s.foldRequestLedgerForMetadata(key, "responses", body)
+		body, result, pending, gate, metadataCtx = s.foldForOwner(key, adapterResponses, body, name+"\x00"+target.base, routed)
 	}
 	if pending != nil {
 		pending.strictCacheCounters = true
 	}
 	requestSample := metadataCtx.sample
+	observed := requestSample != nil
 	metadata := s.startMetadataRequest(key, liveCompactRouteResponses, harnessCodex, metadataCtx, gate, result)
 
 	req, err := http.NewRequestWithContext(r.Context(), r.Method, targetURL.String(), bytes.NewReader(body))
@@ -243,7 +245,7 @@ func (s *Server) handleProvider(w http.ResponseWriter, r *http.Request) {
 		evidenceScanner = newUsageScanner()
 		reader = io.TeeReader(resp.Body, io.MultiWriter(scanner, evidenceScanner))
 	}
-	_, _ = io.Copy(&flushWriter{w: w}, reader)
+	_, copyErr := io.Copy(&flushWriter{w: w}, reader)
 	// A missing sample keeps a reason: "no usage" is not the same failure as a
 	// compressed body or a stream that ended early, and the log is the only
 	// place that difference is visible.
@@ -255,7 +257,9 @@ func (s *Server) handleProvider(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	usage, seen := fold.Usage{Source: fold.UsageSourceMissing, RewriteTokens: -1, MissingReason: missingReason}, false
-	if scanner != nil {
+	if copyErr != nil || r.Context().Err() != nil || evidenceScanner != nil && evidenceScanner.interrupted {
+		usage.MissingReason = "interrupted"
+	} else if scanner != nil && resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		usage, seen = scanner.Totals().Usage()
 		if !seen {
 			// The scanner owns the "missing" shape but not why it is missing;
@@ -269,6 +273,7 @@ func (s *Server) handleProvider(w http.ResponseWriter, r *http.Request) {
 			raw := evidenceScanner.Totals()
 			if raw.Seen {
 				totals = foldUsageTotals(usage).withPresence(raw.seenRead, raw.seenWrite, raw.seenContext)
+				totals.invalid = raw.invalid
 				totals.MissingReason = usage.MissingReason
 				if raw.CacheTTL != "" {
 					totals.CacheTTL = raw.CacheTTL

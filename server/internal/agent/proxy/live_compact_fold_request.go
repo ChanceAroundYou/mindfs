@@ -44,30 +44,52 @@ func (s *Server) foldRequestLedgerFor(token, adapter string, body []byte) ([]byt
 }
 
 func (s *Server) foldRequestLedgerForMetadata(token, adapter string, body []byte) ([]byte, foldResult, *foldLedgerPending, liveCompactGate, metadataRequestContext) {
-	var metadataCtx metadataRequestContext
-	harness := harnessForAdapter(adapter)
-	rt := s.harnessRuntimeFor(harness)
-	cfg := rt.cfg
-	if !cfg.Observes() {
-		return body, foldResult{}, nil, liveCompactGate{}, metadataCtx
-	}
-	// Serialise this session's decision, batch-state mutation and commit
-	// bookkeeping. The lock is per session and is released when this function
-	// returns, before the caller sends anything upstream: no cross-session lock
-	// and no waiting on upstream while holding it.
-	owner := s.lockFoldSession(token)
-	if owner != nil {
-		defer owner.foldMu.Unlock()
-	}
-	return s.foldBoundRequest(token, adapter, body, owner, rt, cfg)
+	return s.foldRoutedRequest(token, adapter, body, "")
 }
 
-func (s *Server) foldBoundRequest(token, adapter string, body []byte, owner *sessionState, rt *harnessRuntime, cfg LiveCompactConfig) (forward []byte, resultOut foldResult, ledger *foldLedgerPending, verdict liveCompactGate, ctx metadataRequestContext) {
-	harness := harnessForAdapter(adapter)
+func (s *Server) foldRoutedRequest(token, adapter string, body []byte, upstream string) ([]byte, foldResult, *foldLedgerPending, liveCompactGate, metadataRequestContext) {
+	return s.foldForOwner(token, adapter, body, upstream, s.cacheSampleOwner(token))
+}
+
+// Pin the owner seen during routing. A replacement waiting on foldMu
+// cannot inherit a request already read from the previous transport.
+func (s *Server) foldForOwner(token, adapter string, body []byte, upstream string, owner *sessionState) ([]byte, foldResult, *foldLedgerPending, liveCompactGate, metadataRequestContext) {
+	if owner == nil {
+		return body, foldResult{}, nil, liveCompactGate{}, metadataRequestContext{}
+	}
+	owner.foldMu.Lock()
+	defer owner.foldMu.Unlock()
+	if s.cacheSampleOwner(token) != owner {
+		return body, foldResult{}, nil, liveCompactGate{}, metadataRequestContext{}
+	}
+	host := owner.harness
+	if host == "" {
+		host = harnessClaude
+	}
+	binding := registeredHosts.bind(host, adapter, owner.foldAllowed)
+	rt := s.harnessRuntimeFor(host)
+	if binding.actions&observe == 0 || rt.engines[adapter] == nil || !rt.cfg.Observes() {
+		return body, foldResult{}, nil, liveCompactGate{}, metadataRequestContext{binding: binding}
+	}
+	if upstream == "" {
+		upstream = owner.realBaseURL
+	}
+	return s.foldBoundRequest(token, binding, body, owner, rt, upstream)
+}
+
+func (s *Server) foldBoundRequest(token string, binding hostBinding, body []byte, owner *sessionState, rt *harnessRuntime, upstream string) (forward []byte, resultOut foldResult, ledger *foldLedgerPending, verdict liveCompactGate, ctx metadataRequestContext) {
+	harness, adapter, cfg := binding.host, binding.protocol, rt.cfg
+	engine := rt.engines[adapter]
+	wireEstimate := estimateByteTokens(body)
+	probe := s.startProjection(owner, binding, upstream, wireEstimate)
 	metadataCtx := metadataContextFor(s, token)
+	metadataCtx.binding = binding
 	var economics foldEconomics
 	var auxiliary bool
-	wireEstimate := estimateByteTokens(body)
+	var trace *fold.HistoryProbe
+	if probe != nil {
+		trace = &probe.trace
+	}
 	// Capture the exact forwarded size and session while foldMu still orders
 	// requests. A late response must never bind to a replacement session.
 	defer func() {
@@ -76,6 +98,13 @@ func (s *Server) foldBoundRequest(token, adapter string, body []byte, owner *ses
 		ctx.sample = s.bindClassifiedSample(token, owner, verdict.forwardTokens, resultOut.newBlocks > 0, requestCacheTTL(forward, adapter), &auxiliary)
 		if ctx.sample != nil && !ctx.sample.auxiliary {
 			ctx.sample.economics = economics
+			if probe != nil {
+				probe.predict(engine, verdict)
+				ctx.sample.probe = probe
+			}
+			if ledger != nil || ctx.sessionBucket != "" {
+				ctx.readBacks = s.captureLedger(owner, ledger)
+			}
 		}
 		if ctx.sample != nil && !ctx.sample.auxiliary && s.metadata != nil {
 			ctx.sequence = s.metadata.issueSequence()
@@ -88,7 +117,8 @@ func (s *Server) foldBoundRequest(token, adapter string, body []byte, owner *ses
 	previous, growth, auxiliary := s.recordMainEstimate(token, owner, est)
 	actual, forwardEst := s.sessionCalibrationFor(token, owner)
 	sessionWindow, _ := s.sessionWindowFor(token, owner)
-	measured := liveCompactGate{est: est, growth: growth}
+	resolved := engine.ResolveWindow(fold.Request{ContextWindowTokens: sessionWindow}, "")
+	measured := liveCompactGate{est: est, growth: growth, window: resolved.Tokens, windowSource: resolved.Source}
 	// Every path that returns `measured` forwards the body untouched (brake,
 	// observe-only, scan failure). Report its real size instead of zeroed plan
 	// stats so the log can tell "too large / unparsable to scan" apart from
@@ -102,7 +132,7 @@ func (s *Server) foldBoundRequest(token, adapter string, body []byte, owner *ses
 		measured.decision = gateDisabled
 		return body, foldResult{}, nil, measured, metadataCtx
 	}
-	if auxiliary || !s.sessionFoldAllowedFor(token, owner) {
+	if auxiliary || !binding.actions.rewrite() {
 		measured.decision = gateObserveOnly
 		return body, foldResult{}, nil, measured, metadataCtx
 	}
@@ -117,7 +147,8 @@ func (s *Server) foldBoundRequest(token, adapter string, body []byte, owner *ses
 	if index := strings.IndexByte(token, 0); index >= 0 {
 		contextID = token[index+1:]
 	}
-	out, err := rt.engine.Fold(fold.Request{
+	out, err := engine.Fold(fold.Request{
+		HistoryProbe:         trace,
 		Body:                 body,
 		Session:              session,
 		Now:                  start,
@@ -212,7 +243,11 @@ func (s *Server) foldBoundRequest(token, adapter string, body []byte, owner *ses
 // transports reach it through different routes — Claude Code's
 // `/p/{token}/...` (Messages) and Codex's `/c/{provider}/...` (Responses).
 func (s *Server) foldEngineFor(harness string) *fold.Engine {
-	return s.harnessRuntimeFor(harness).engine
+	p := registeredHosts[harness]
+	if len(p.protocols) == 0 {
+		return nil
+	}
+	return s.harnessRuntimeFor(harness).engines[p.protocols[0]]
 }
 
 // sessionFoldCommits returns the session's commitment set, creating it on first
@@ -235,6 +270,9 @@ func (s *Server) sessionFoldCommits(token string) *foldCommits {
 	}
 	sessionKey := st.sessionKey
 	harness := st.harness
+	if harness == "" {
+		harness = harnessClaude
+	}
 	s.mu.Unlock()
 
 	commits := newFoldCommitsFor(s.commitLogFor(harness, sessionKey))
@@ -270,6 +308,9 @@ func (s *Server) sessionFirstForward(token string) *fold.FirstForwardState {
 		}
 		sessionKey := st.sessionKey
 		harness := st.harness
+		if harness == "" {
+			harness = harnessClaude
+		}
 		s.mu.Unlock()
 
 		st.readMu.Lock()

@@ -228,7 +228,9 @@ func TestLiveCompactConcurrentReadStatsSnapshot(t *testing.T) {
 					reason = "range_invalid"
 				}
 				s.recordContextRead(token, "0123456789abcdef01234567.txt", int64(n), 10, 5, 10, reason)
-				s.writeFoldLedgerUsage(token, pending, fold.Usage{
+				issued := *pending
+				s.captureLedger(st, &issued)
+				s.writeFoldLedgerUsage(token, &issued, fold.Usage{
 					Source: fold.UsageSourceResponse, ContextTokens: 100, CacheRead: 50,
 				}, "http://127.0.0.1:1")
 			}

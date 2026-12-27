@@ -1,6 +1,23 @@
 package fold
 
-// Values are tied to harness protocol, never to a model name or inferred
+type HostPolicy string
+
+const (
+	adapterPolicy HostPolicy = "adapter"
+	GenericPolicy HostPolicy = ""
+	ClaudePolicy  HostPolicy = "anthropic"
+	CodexPolicy   HostPolicy = "responses"
+)
+
+// PressureLine exposes the same pre-hysteresis boundary to offline diagnostics.
+func (e *Engine) PressureLine(window int) int {
+	if p := policyForWindow(string(e.policy), window); p.pressure > 0 {
+		return p.pressure
+	}
+	return pressureThreshold(PolicyInput{Window: window})
+}
+
+// Values are tied to the host policy, never to a model name or inferred
 // from the window. Keep the same proportions on a measured larger window.
 type windowPolicy struct {
 	rail, cold, pressure int
@@ -30,7 +47,7 @@ func policyForWindow(name string, window int) windowPolicy {
 // Keep the shared engine immutable. The cold evidence check and both planners
 // must see the same request-specific rails.
 func (e *Engine) withWindow(window int) *Engine {
-	p := policyForWindow(e.adapter.Name(), window)
+	p := policyForWindow(string(e.policy), window)
 	if p.weight == 0 {
 		return e
 	}

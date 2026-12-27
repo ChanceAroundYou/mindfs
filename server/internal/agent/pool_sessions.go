@@ -158,20 +158,9 @@ func (p *Pool) takeSessions(match func(*sessionEntry) bool) []*sessionEntry {
 // entry is only updated while it still belongs to this thread's session, so a
 // late callback from a closed session cannot resurrect its mapping.
 func (p *Pool) RegisterThread(sessionKey, threadID string) {
-	sessionKey = strings.TrimSpace(sessionKey)
-	threadID = strings.TrimSpace(threadID)
-	if sessionKey == "" || threadID == "" || p.compactProxy == nil {
-		return
-	}
 	p.mu.Lock()
-	entry := p.sessions[sessionKey]
-	if entry == nil || entry.closing {
-		p.mu.Unlock()
-		return
-	}
-	entry.threadID = threadID
-	p.mu.Unlock()
-	p.compactProxy.RegisterThread(threadID, sessionKey)
+	defer p.mu.Unlock()
+	p.bindThreadLocked(p.sessions[strings.TrimSpace(sessionKey)], threadID, false)
 }
 
 func (p *Pool) closeSessions(entries []*sessionEntry) {
@@ -182,17 +171,11 @@ func (p *Pool) closeSessions(entries []*sessionEntry) {
 		if entry.session != nil {
 			_ = entry.session.Close()
 		}
-		if entry.conversationID != "" && p.compactProxy != nil {
-			// The conversation goes away; the shared process token may stay.
-			p.compactProxy.UnregisterConversation(entry.proxyToken, entry.conversationID)
-		}
+		p.detachCompact(entry)
 		if entry.proxyToken != "" && p.compactProxy != nil &&
 			!p.proxyTokenShared(entry.proxyToken, entry.sessionKey) &&
 			!p.proxyTokenBoundToLiveProcess(entry.agentName, entry.proxyToken) {
 			p.compactProxy.UnregisterSession(entry.proxyToken)
-		}
-		if entry.threadID != "" && p.compactProxy != nil {
-			p.compactProxy.UnregisterThread(entry.threadID)
 		}
 		releaseWorkerLease(entry.workerLease)
 	}
@@ -266,6 +249,9 @@ func (p *Pool) CloseAll() {
 	// concurrently so shutdown is bounded by one SDK grace period.
 	var dedicatedCloseWG sync.WaitGroup
 	for _, entry := range sessions {
+		if entry != nil {
+			p.detachCompact(entry)
+		}
 		if entry == nil || (entry.protocol != ProtocolClaudeSDK && entry.channel == "") || entry.session == nil {
 			continue
 		}

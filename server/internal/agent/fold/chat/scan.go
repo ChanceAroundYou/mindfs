@@ -17,8 +17,9 @@ const (
 const inputSummaryLimit = 120
 
 type scanRequest struct {
-	model    string
-	messages []scanMessage
+	historyEnd int
+	model      string
+	messages   []scanMessage
 }
 
 type scanMessage struct {
@@ -64,6 +65,7 @@ func scanWireRequest(body []byte) (*scanRequest, error) {
 				return false, fold.ErrScanMalformed
 			}
 			hasMessages = true
+			req.historyEnd = ve - 1
 			if err := fold.ScanEachElement(body, vs, func(ms, me int) error {
 				if ms >= me || body[ms] != '{' {
 					// Unknown element shape: keep it in wire order as a skipped
@@ -239,7 +241,7 @@ func scanCallPayload(body []byte, open, end int) (scanCall, error) {
 // zero results so the planner never touches a call the model is waiting on.
 func conversation(body []byte, req *scanRequest) *fold.Conversation {
 	conv := &fold.Conversation{
-		Model:     req.model,
+		Model: req.model, HistoryEnd: req.historyEnd,
 		Estimated: fold.EstimateByteTokens(body),
 	}
 	type roundState struct {

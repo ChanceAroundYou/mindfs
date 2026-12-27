@@ -146,16 +146,7 @@ func NewServerWithLiveCompact(liveCompact LiveCompactConfig) (*Server, error) {
 	}
 	// The default harness also honors its policy overrides and uses the server's own
 	// stores; registering it here means no later request opens them twice.
-	s.harnessMu.Lock()
-	claudeCfg := cfg.ForHarness(harnessClaude)
-	s.harnessRuntimes[harnessClaude] = &harnessRuntime{
-		cfg:          claudeCfg,
-		archive:      s.archive,
-		pointerCache: s.pointerCache,
-		ledger:       s.ledger,
-		engine:       fold.NewEngine(claudeCfg, adapterForHarness(harnessClaude), s.archive, s.pointerCache),
-	}
-	s.harnessMu.Unlock()
+	s.harnessRuntimeFor(harnessClaude)
 	s.initLiveCompactWorkers()
 	if cfg.Mode == LiveCompactOn && s.archive == nil {
 		// mode=on without an archive directory cannot fold: every pointer would
@@ -319,7 +310,7 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 	// Trim post-compact attachments. stripCompactPayload short-circuits with a
 	// substring check when no marker is present, so ordinary requests pay only
 	// one scan of the body.
-	if len(body) > 0 {
+	if len(body) > 0 && harness == harnessClaude {
 		if stripped := stripCompactPayload(body); len(stripped) != len(body) {
 			// 只记尺寸，不记内容：这是「压缩后剥离真的生效」的唯一线上证据。
 			log.Printf("[proxy] compact-strip token=%s before=%d after=%d",
@@ -363,16 +354,18 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 	chatConversation := false
 	if r.Method == http.MethodPost {
 		switch {
-		case isMessagesPath(remainder):
+		case isMessagesPath(remainder) && registeredHosts.bind(harness, adapterAnthropic, true).actions&observe != 0:
 			// Assign, never declare: `body, _, gate := ...` here would shadow the
 			// outer body inside the if-block and forward the unfolded bytes.
 			var gate liveCompactGate
 			var metadataCtx metadataRequestContext
 			var result foldResult
-			body, result, messagesLedger, gate, metadataCtx = s.foldRequestLedgerForMetadata(token, adapterAnthropic, body)
+			body, result, messagesLedger, gate, metadataCtx = s.foldForOwner(token, adapterAnthropic, body, realBaseURL, st)
 			requestSample = metadataCtx.sample
 			metadata = s.startMetadataRequest(token, liveCompactRouteMessages, harness, metadataCtx, gate, result)
-			turn = s.observeLiveCompact(token, body, gate)
+			if requestSample != nil {
+				turn = s.observeBoundLiveCompact(token, body, gate, requestSample)
+			}
 			if turn != nil {
 				turn.ledger = messagesLedger
 			} else if messagesLedger != nil {
@@ -387,7 +380,7 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 			// is folded synchronously and its ledger is written once the response
 			// usage is known. `turn` stays nil so the Messages observer never
 			// parses a chat body.
-			stateKey, conversationID := s.registeredConversationState(token, body)
+			stateKey, conversationID, conversation := s.registeredConversationState(token, body, st)
 			if stateKey == "" {
 				s.noteUnknownConversation(token, conversationID)
 				break
@@ -397,26 +390,17 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 			var gate liveCompactGate
 			var metadataCtx metadataRequestContext
 			var result foldResult
-			body, result, chatLedger, gate, metadataCtx = s.foldRequestLedgerForMetadata(chatStateKey, adapterChat, body)
+			body, result, chatLedger, gate, metadataCtx = s.foldForOwner(chatStateKey, adapterChat, body, realBaseURL, conversation)
 			requestSample = metadataCtx.sample
 			metadata = s.startMetadataRequest(chatStateKey, liveCompactRouteChat, harness, metadataCtx, gate, result)
 		}
 	}
 
-	trackMessages := isMessagesPath(remainder) && (turn != nil || messagesLedger != nil ||
-		(s.harnessRuntimeFor(harnessClaude).cfg.Observes() &&
-			!s.liveCompactDisabled() && s.sessionFoldAllowed(token)))
+	trackMessages := isMessagesPath(remainder) && requestSample != nil && !s.liveCompactDisabled()
 	activeStateKey := token
 	if chatConversation {
 		activeStateKey = chatStateKey
 	}
-	if r.Method == http.MethodPost && (isMessagesPath(remainder) || chatConversation) {
-
-		if turn != nil {
-			turn.request = requestSample
-		}
-	}
-
 	// Forward request.
 	req, err := http.NewRequestWithContext(r.Context(), r.Method, target.String(), bytes.NewReader(body))
 	if err != nil {
@@ -455,7 +439,10 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 		scanner = newUsageScanner()
 		reader = io.TeeReader(resp.Body, scanner)
 	}
-	_, _ = io.Copy(&flushWriter{w: w}, reader)
+	_, copyErr := io.Copy(&flushWriter{w: w}, reader)
+	if scanner != nil {
+		scanner.interrupted = scanner.interrupted || copyErr != nil || r.Context().Err() != nil
+	}
 	s.recordBoundProxyResponseUsage(resp, scanner, token, chatStateKey, turn, requestSample, messagesLedger, chatLedger, chatConversation, trackMessages)
 	if metadata != nil {
 		totals, _ := responseUsageSample(resp, scanner)

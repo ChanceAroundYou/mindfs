@@ -172,6 +172,9 @@ func (s *Server) liveCompactDisabled() bool {
 // the upstream call failed) so the log line can pair this request's estimate
 // with this request's usage.
 func (s *Server) observeLiveCompact(token string, body []byte, gate liveCompactGate) *liveCompactTurn {
+	return s.observeBoundLiveCompact(token, body, gate, nil)
+}
+func (s *Server) observeBoundLiveCompact(token string, body []byte, gate liveCompactGate, sample *cacheSampleRequest) *liveCompactTurn {
 	cfg := s.harnessRuntimeFor(harnessClaude).cfg
 	if !cfg.Observes() || len(body) < cfg.MinBodyBytes {
 		return nil
@@ -179,7 +182,7 @@ func (s *Server) observeLiveCompact(token string, body []byte, gate liveCompactG
 	if s.liveCompactDisabled() {
 		return nil
 	}
-	turn := &liveCompactTurn{gate: gate}
+	turn := &liveCompactTurn{gate: gate, request: sample}
 	tokenCopy := token
 	// body comes from io.ReadAll in the handler and is never mutated after this
 	// point, so it can be shared with the worker instead of copied. A copy here
@@ -222,7 +225,7 @@ func (s *Server) analyzeLiveCompact(token string, turn *liveCompactTurn, body []
 
 	s.mu.Lock()
 	st, ok := s.sessions[token]
-	if !ok {
+	if !ok || turn.request != nil && (turn.request.owner != st || turn.request.generation != st.generation || turn.request.epoch != st.live.compactionEpoch) {
 		// Session closed while the work was queued. Nothing to report.
 		s.mu.Unlock()
 		return

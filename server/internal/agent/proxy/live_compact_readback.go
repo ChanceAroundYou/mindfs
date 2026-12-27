@@ -33,17 +33,19 @@ func (s *Server) handleProxiedContextRead(w http.ResponseWriter, r *http.Request
 	}
 	s.mu.Unlock()
 	if ok && harness == harnessAntigravity {
-		if conversationID := strings.TrimSpace(r.URL.Query().Get("conversation_id")); conversationID != "" {
-			candidate := antigravityConversationStateKey(token, conversationID)
-			s.mu.Lock()
-			_, known := s.sessions[candidate]
-			s.mu.Unlock()
-			if known {
-				stateKey = candidate
-			}
+		ids := r.URL.Query()["conversation_id"]
+		if len(ids) != 1 || !validConversationID(ids[0]) {
+			writeReadError(w, http.StatusForbidden, "unknown_session")
+			return
 		}
+		stateKey = antigravityConversationStateKey(token, ids[0])
 	}
-	s.handleContextRead(w, r, stateKey)
+	conversation := s.cacheSampleOwner(stateKey)
+	if conversation == nil || st == nil || (conversation != st && conversation.transport != st) {
+		writeReadError(w, http.StatusForbidden, "unknown_session")
+		return
+	}
+	s.handleContextRead(w, r, stateKey, conversation)
 }
 
 func (s *Server) handleProviderContextRead(w http.ResponseWriter, r *http.Request) {
@@ -54,20 +56,31 @@ func (s *Server) handleProviderContextRead(w http.ResponseWriter, r *http.Reques
 	}
 	key := threadStateKey(threadID)
 	s.mu.Lock()
-	_, known := s.sessions[key]
+	owner, known := s.sessions[key]
 	s.mu.Unlock()
 	if !known {
 		writeReadError(w, http.StatusForbidden, "unknown_thread")
 		return
 	}
-	s.handleContextRead(w, r, key)
+	s.handleContextRead(w, r, key, owner)
 }
 
-func (s *Server) handleContextRead(w http.ResponseWriter, r *http.Request, stateKey string) {
+func (s *Server) handleContextRead(w http.ResponseWriter, r *http.Request, stateKey string, owner *sessionState) {
 	if r.Method != http.MethodGet {
 		writeReadError(w, http.StatusMethodNotAllowed, "method_not_allowed")
 		return
 	}
+	owner.foldMu.Lock()
+	if s.cacheSampleOwner(stateKey) != owner {
+		owner.foldMu.Unlock()
+		writeReadError(w, http.StatusForbidden, "unknown_session")
+		return
+	}
+	defer func() {
+		if owner != nil {
+			owner.foldMu.Unlock()
+		}
+	}()
 	query := r.URL.Query()
 	archiveName := query.Get("archive")
 	offset, limit, err := parseReadRange(query)
@@ -82,17 +95,7 @@ func (s *Server) handleContextRead(w http.ResponseWriter, r *http.Request, state
 		return
 	}
 
-	s.mu.Lock()
-	st, ok := s.sessions[stateKey]
-	if !ok {
-		s.mu.Unlock()
-		s.recordContextRead(stateKey, archiveName, offset, limit, 0, 0, "unknown_session")
-		writeReadError(w, http.StatusForbidden, "unknown_session")
-		return
-	}
-	foldAllowed := st.foldAllowed
-	harness := st.harness
-	s.mu.Unlock()
+	foldAllowed, harness := owner.foldAllowed, owner.harness
 	if !foldAllowed {
 		s.recordContextRead(stateKey, archiveName, offset, limit, 0, 0, "permission_denied")
 		writeReadError(w, http.StatusForbidden, "permission_denied")
@@ -117,6 +120,8 @@ func (s *Server) handleContextRead(w http.ResponseWriter, r *http.Request, state
 		return
 	}
 	s.recordContextRead(stateKey, archiveName, offset, limit, len(content), total, "")
+	owner.foldMu.Unlock()
+	owner = nil
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("X-MindFS-Read-Archive", archiveName)
 	w.Header().Set("X-MindFS-Read-Offset", strconv.FormatInt(offset, 10))

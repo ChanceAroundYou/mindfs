@@ -7560,7 +7560,7 @@ groups:
       - 'server/internal/agent/codex/session.go:if !rethreaded && isCodexProviderMismatch(err) && s.emitted.Load() == before {'
       - 'server/internal/agent/codex/session.go:onThreadRethreaded func(threadID string)'
       - 'server/internal/agent/codex/session_open.go:OnThreadRethreaded func(threadID string)'
-      - 'server/internal/agent/pool_open.go:p.RegisterRethreadedThread(in.SessionKey, threadID)'
+      - 'server/internal/agent/pool_open.go:onThreadRethreaded = func(id string) { p.bindThread(owner, id, true) }'
       - 'server/internal/agent/pool_rethread.go:func (p *Pool) RegisterRethreadedThread(sessionKey, threadID string)'
       # 生产上真正的 -32600 形态是 thread 级 error（`codex thread error:`），不是 turn.failed；
       # 上面那些用例全走 turn.failed，所以这条单独钉住真实形态与 fork 的默认预算档位。
@@ -9824,7 +9824,7 @@ groups:
       - server/internal/agent/pool_compact_proxy_test.go
       - cli/cmd/startup_config_test.go
     anchors:
-      - 'server/internal/agent/proxy/proxy.go:turn = s.observeLiveCompact(token, body, gate)'
+      - 'server/internal/agent/proxy/proxy.go:turn = s.observeBoundLiveCompact(token, body, gate, requestSample)'
       - 'server/internal/agent/proxy/proxy.go:if (trackMessages || chatConversation || chatLedger != nil) && resp.Header.Get("Content-Encoding") == ""'
       - 'server/internal/agent/proxy/live_compact.go:func (s *Server) analyzeLiveCompact('
       - 'server/internal/agent/proxy/live_compact.go:actual_in=%d usg_in=%d usg_create=%d usg_read=%d cand_blocks=%d cand_error_blocks=%d'
@@ -9852,15 +9852,15 @@ groups:
       - 'server/internal/agent/proxy/live_compact_log.go:func liveCompactProviderLine(token string, gate liveCompactGate, result foldResult, usage fold.Usage) string {'
       - 'server/internal/agent/proxy/live_compact_log.go:actual=%d cached=%d usage_missing=%s growth=%d projected=%d candidates=%d'
       - 'server/internal/agent/proxy/provider_route.go:scanned := key != "" && r.Method == http.MethodPost'
-      - 'server/internal/agent/proxy/provider_route.go:observed := scanned && s.harnessRuntimeFor(harnessForAdapter(adapterResponses)).cfg.Observes()'
+      - 'server/internal/agent/proxy/provider_route.go:observed := requestSample != nil'
       - 'server/internal/agent/proxy/provider_route.go:if observed && resp.Header.Get("Content-Encoding") == "" {'
       - 'server/internal/agent/proxy/provider_route.go:_ = s.commitCacheSample(requestSample, totals)'
       - 'server/internal/agent/proxy/usage.go:func foldUsageTotals(usage fold.Usage) usageTotals {'
       - 'server/internal/agent/fold/ledger.go:UsageProvenance string `json:"usage_provenance"`'
       - 'server/internal/agent/fold/ledger.go:UsageProvenanceRelay = "relay"'
       - 'server/internal/agent/proxy/usage.go:func usageProvenance(source, upstreamBaseURL string) string {'
-      - 'server/internal/agent/proxy/usage.go:func (s *Server) sessionUpstreamBase(token string) string {'
-      - 'server/internal/agent/proxy/live_compact_ledger.go:func (s *Server) writeFoldLedgerUsage(token string, pending *foldLedgerPending, usage fold.Usage, upstreamBase string) {'
+      - 'server/internal/agent/proxy/live_compact_ledger.go:pending.upstream = owner.realBaseURL'
+      - 'server/internal/agent/proxy/live_compact_ledger.go:func (s *Server) writeFoldLedgerUsage(_ string, pending *foldLedgerPending, usage fold.Usage, upstreamBase string) {'
       - 'server/internal/agent/proxy/provider_route.go:s.writeFoldLedgerUsage(key, pending, usage, target.base)'
       - 'server/internal/agent/proxy/body_limit.go:const maxProxyBodyBytes int64 = 128 << 20'
       - 'server/internal/agent/proxy/provider_route.go:body, oversize, err := readProxyBody(r.Body)'
@@ -9890,14 +9890,14 @@ groups:
       - 'server/internal/agent/pool_codex_proxy.go:func proxyListening(proxyURL string) bool {'
       - 'server/internal/agent/proxy/thread.go:const threadKeyPrefix = "thread:"'
       - 'server/internal/agent/proxy/thread.go:func (s *Server) RegisterThread(threadID, sessionKey string) {'
-      - 'server/internal/agent/proxy/provider_route.go:body, result, pending, gate, metadataCtx = s.foldRequestLedgerForMetadata(key, "responses", body)'
+      - 'server/internal/agent/proxy/provider_route.go:body, result, pending, gate, metadataCtx = s.foldForOwner(key, adapterResponses, body, name+"\x00"+target.base, routed)'
       - 'server/internal/agent/proxy/provider_route.go:logLiveCompactProvider(key, gate, result, usage)'
       - 'server/internal/agent/proxy/proxy.go:return token[:index+1] + token[len(token)-keep:]'
       - 'server/internal/agent/proxy/live_compact_fold_request.go:func (s *Server) foldEngineFor(harness string) *fold.Engine {'
       - 'server/internal/agent/pool.go:threadID = strings.TrimSpace(sess.SessionID())'
       - 'server/internal/agent/pool_open.go:routing := planCodexRouting(cfg, codexChatGPTLogin())'
       - 'server/internal/agent/pool_open.go:args = append(args, codexRoutingArgs(routing, p.compactProxy.ProviderProxyURL)...)'
-      - 'server/internal/agent/pool_open.go:onCompact = p.compactProxy.SignalCompact'
+      - 'server/internal/agent/pool_open.go:onCompact = func(id string) { p.compactThread(owner, id) }'
       - 'server/internal/agent/proxy/thread.go:func (s *Server) SignalCompact(threadID string) {'
       - 'server/internal/agent/codex/session.go:onCompact     func(threadID string)'
       - 'server/internal/agent/codex/session_open.go:OnCompact func(threadID string)'
@@ -9911,7 +9911,7 @@ groups:
       - 'cli/cmd/startup.go:live_compact'
       - 'server/internal/agent/proxy/live_compact_proxy_test.go:func TestLiveCompactSharesBodyWithoutRacingTheRewrite('
       - 'server/internal/agent/proxy/live_compact_turn_test.go:func TestLiveCompactTurnPairsOneRequestEstimateWithItsOwnUsage('
-      - 'server/internal/agent/proxy/proxy.go:body, result, messagesLedger, gate, metadataCtx = s.foldRequestLedgerForMetadata(token, adapterAnthropic, body)'
+      - 'server/internal/agent/proxy/proxy.go:body, result, messagesLedger, gate, metadataCtx = s.foldForOwner(token, adapterAnthropic, body, realBaseURL, st)'
       - 'server/internal/agent/proxy/live_compact_coverage_test.go:func TestFoldCoversBlocksBelowLegacyTokenFloor('
       - 'server/internal/agent/proxy/live_compact_log.go:gate=%s fold_ms=%d'
       - 'server/internal/agent/proxy/live_compact.go:would_fold_tokens=%d'
@@ -13075,7 +13075,7 @@ groups:
       - 'server/internal/agent/proxy/responses_ids.go:func normalizeInputMessageIDs(body []byte) (out []byte, removed int, changed bool) {'
       - 'server/internal/agent/proxy/responses_ids.go:func normalizeMessageIDElement(b []byte, start int) ([]byte, bool) {'
       - 'server/internal/agent/proxy/provider_route.go:		if normalized, removed, changed := normalizeInputMessageIDs(body); changed {'
-      - 'server/internal/agent/pool.go:		if codexThreadRethreaded(in.AgentSessionID, threadID) {'
+      - 'server/internal/agent/pool.go:p.bindThreadLocked(entry, threadID, codexThreadRethreaded(in.AgentSessionID, threadID))'
   - id: G-PL
     title: 总结归属收口：progress 口信不再抢摘要、兜底摘要结构化、600 字句界截断
     kind: fix
@@ -21549,8 +21549,8 @@ groups:
       - 'server/internal/agent/pool_open.go:out["AGY_LLM_GATEWAY_WIRE_PROTOCOL"] = "openai"'
       - 'server/internal/agent/pool_open.go:p.pendingProxyTokens[sessionKey] = binding'
       - 'server/internal/agent/proxy/live_compact_chat_conversation.go:func (s *Server) RegisterConversation('
-      - 'server/internal/agent/proxy/proxy.go:stateKey, conversationID := s.registeredConversationState(token, body)'
-      - 'server/internal/agent/pool.go:p.compactProxy.RegisterConversation(proxyToken, conversationID, in.SessionKey'
+      - 'server/internal/agent/proxy/proxy.go:stateKey, conversationID, conversation := s.registeredConversationState(token, body, st)'
+      - 'server/internal/agent/pool.go:p.syncCompactLocked(entry, nil)'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
@@ -27907,17 +27907,52 @@ groups:
       - 'web/src/components/action/QueuedMessagesList.tsx:confirmQueuedSend'
 
   - id: G-WUL
-    title: "Live Compact 第八期多宿主适配与成本验证方案"
-    kind: docs
+    title: "Live Compact 第八期多宿主适配、旁路投影与成本核算"
+    kind: feature
     symptom: "共用协议可能混淆宿主身份，交错的短请求可能使窗口投影虚高，未缓存输入增量也可能被误记为折叠代价。"
     why: "保留跨宿主接入约束、用量配对和成本归因验收方法，避免按模型猜测窗口或把请求缩减率当作账单收益。"
-    boundary: "本次只登记设计。测试为现有行为基线，后续实现补充新的针对性用例。"
+    boundary: "宿主显式注册，冲突降级，原文回读与响应绑定到对应实例。两种配对预测只记录诊断，沿用现行压缩策略。"
     files:
       - docs/plans/2026-12-27-live-compact-meta-harness.md
+      - server/internal/agent/fold/adapter.go
+      - server/internal/agent/fold/chat/scan.go
+      - server/internal/agent/fold/engine.go
+      - server/internal/agent/fold/history_probe.go
+      - server/internal/agent/fold/policy_thresholds.go
+      - server/internal/agent/fold/window.go
+      - server/internal/agent/pool.go
+      - server/internal/agent/pool_open.go
+      - server/internal/agent/pool_rethread.go
+      - server/internal/agent/pool_sessions.go
+      - server/internal/agent/proxy/cache_sample.go
+      - server/internal/agent/proxy/conversation_marker.go
+      - server/internal/agent/proxy/harness.go
+      - server/internal/agent/proxy/live_compact.go
+      - server/internal/agent/proxy/live_compact_chat_conversation.go
+      - server/internal/agent/proxy/live_compact_fold_request.go
+      - server/internal/agent/proxy/live_compact_ledger.go
+      - server/internal/agent/proxy/live_compact_metadata.go
+      - server/internal/agent/proxy/live_compact_metadata_hooks.go
+      - server/internal/agent/proxy/live_compact_projection.go
+      - server/internal/agent/proxy/live_compact_readback.go
+      - server/internal/agent/proxy/live_compact_usage_tracking.go
+      - server/internal/agent/proxy/provider_route.go
+      - server/internal/agent/proxy/proxy.go
+      - server/internal/agent/proxy/register.go
+      - server/internal/agent/proxy/session_state.go
+      - server/internal/agent/proxy/thread.go
+      - server/internal/agent/proxy/usage.go
+      - server/internal/agent/proxy/window_state.go
     tests:
       - server/internal/agent/proxy/harness_config_test.go
       - server/internal/agent/proxy/live_compact_calibration_test.go
       - server/internal/agent/proxy/live_compact_followup_test.go
+      - server/internal/agent/pool_compact_binding_test.go
+      - server/internal/agent/proxy/harness_binding_test.go
+      - server/internal/agent/proxy/live_compact_concurrency_test.go
+      - server/internal/agent/proxy/live_compact_metadata_lc6_test.go
+      - server/internal/agent/proxy/live_compact_projection_test.go
+      - server/internal/agent/proxy/usage_provenance_test.go
     anchors:
       - 'docs/plans/2026-12-27-live-compact-meta-harness.md:## 宿主、协议和能力'
       - 'docs/plans/2026-12-27-live-compact-meta-harness.md:## 实施顺序与验收'
@@ -28035,3 +28070,7 @@ groups:
       - "web/src/services/task/indexFlight.ts:export function beginTaskIndex"
       - "server/internal/api/http_tasks.go:svc.ListTasks(r.Context(), rootID, opts)"
       - "web/src/app/useTaskBoardIndex.ts:export function useTaskBoardIndex"
+      - 'server/internal/agent/proxy/harness.go:type hostProfile struct {'
+      - 'server/internal/agent/proxy/live_compact_projection.go:func (p *projectionProbe) predict('
+      - 'server/internal/agent/proxy/live_compact_projection_test.go:func TestLedgerResponseUsesOriginalBinding('
+      - 'server/internal/agent/pool_compact_binding_test.go:func TestCompactConflictingOwners('

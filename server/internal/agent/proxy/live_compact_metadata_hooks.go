@@ -37,6 +37,9 @@ func (r *liveCompactMetadataRequest) recordEvidence(t usageTotals, source, base 
 	if r == nil || source != fold.UsageSourceResponse {
 		return
 	}
+	if r.base.Projection != nil {
+		r.base.Projection.OutputPresent = t.seenOutput
+	}
 	r.base.UsageProvenance = usageProvenance(source, base)
 	if t.Seen && t.fieldsObserved && t.seenContext {
 		r.base.CacheReadPresent = t.seenRead

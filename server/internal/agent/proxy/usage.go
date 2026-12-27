@@ -40,18 +40,6 @@ func usageProvenance(source, upstreamBaseURL string) string {
 	return fold.UsageProvenanceRelay
 }
 
-// sessionUpstreamBase is the base URL the session's requests are forwarded to,
-// for the Messages path (the /c/ route knows its own target). Empty when the
-// session is unknown, which leaves provenance unset rather than guessed.
-func (s *Server) sessionUpstreamBase(token string) string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if st, ok := s.sessions[token]; ok {
-		return st.realBaseURL
-	}
-	return ""
-}
-
 // usageScanner reads an SSE stream as a side effect of proxying it and keeps
 // the last usage block it saw. It never delays or buffers the response: the
 // caller wraps the upstream body in io.TeeReader, so bytes reach the client
@@ -61,6 +49,7 @@ func (s *Server) sessionUpstreamBase(token string) string {
 // final output count in `message_delta` (usage). Both shapes are accepted.
 // Non-streaming JSON responses are not scanned; Claude Code always streams.
 type usageScanner struct {
+	interrupted bool
 	pending     []byte
 	maxLine     int
 	totals      usageTotals
@@ -79,6 +68,7 @@ func (t usageTotals) withPresence(read, write, context bool) usageTotals {
 }
 
 type usageTotals struct {
+	invalid, seenOutput      bool
 	InputTokens              int
 	CacheCreationInputTokens int
 	CacheReadInputTokens     int
@@ -145,16 +135,25 @@ func (s *usageScanner) Write(p []byte) (int, error) {
 
 func (s *usageScanner) consumeLine(line []byte) {
 	line = bytes.TrimRight(line, "\r")
+	if bytes.HasPrefix(line, []byte("event:")) {
+		switch string(bytes.TrimSpace(line[len("event:"):])) {
+		case "error", "response.failed", "response.incomplete":
+			s.interrupted = true
+		}
+	}
 	if !bytes.HasPrefix(line, []byte("data:")) {
 		return
 	}
 	data := bytes.TrimSpace(line[len("data:"):])
 	// Do not parse every output delta just to look for a TTL.
-	if !bytes.Contains(data, []byte(`"usage"`)) && !bytes.Contains(data, []byte(`"prompt_cache_options"`)) {
+	if !bytes.Contains(data, []byte(`"usage"`)) && !bytes.Contains(data, []byte(`"prompt_cache_options"`)) &&
+		!bytes.Contains(data, []byte(`"error"`)) && !bytes.Contains(data, []byte(`"response.failed"`)) && !bytes.Contains(data, []byte(`"response.incomplete"`)) {
 		return
 	}
 	var event struct {
-		Usage   *usagePayload `json:"usage"`
+		Type    string          `json:"type"`
+		Error   json.RawMessage `json:"error"`
+		Usage   *usagePayload   `json:"usage"`
 		Message *struct {
 			Usage *usagePayload `json:"usage"`
 		} `json:"message"`
@@ -171,6 +170,10 @@ func (s *usageScanner) consumeLine(line []byte) {
 	if err := json.Unmarshal(data, &event); err != nil {
 		s.parseFailed = true
 		s.totals = usageTotals{}
+		return
+	}
+	if event.Type == "error" || event.Type == "response.failed" || event.Type == "response.incomplete" || len(event.Error) > 0 && string(event.Error) != "null" {
+		s.interrupted = true
 		return
 	}
 	if event.Message != nil && event.Message.Usage != nil {
@@ -203,6 +206,12 @@ func (s *usageScanner) UsageEvidence() usageTotals {
 // overwriting the whole struct would erase the input counts from
 // message_start.
 func (s *usageScanner) merge(payload usagePayload) {
+	s.totals.seenOutput = s.totals.seenOutput || payload.OutputTokens != nil || payload.CompletionTokens != nil
+	for _, v := range []*int{payload.OutputTokens, payload.CompletionTokens, payload.InputTokens, payload.PromptTokens, payload.CacheReadInputTokens, payload.CacheCreationInputTokens} {
+		if v != nil && *v < 0 {
+			s.totals.invalid = true
+		}
+	}
 	s.totals.Seen = true
 	s.totals.fieldsObserved = true
 	if payload.InputTokensDetails != nil && payload.InputTokens != nil {
@@ -221,6 +230,9 @@ func (s *usageScanner) merge(payload usagePayload) {
 			written = *payload.InputTokensDetails.CacheWriteTokens
 			s.totals.CacheCreationInputTokens = written
 			s.totals.seenWrite = true
+		}
+		if cached < 0 || written < 0 || cached > *payload.InputTokens || written > *payload.InputTokens-cached {
+			s.totals.invalid = true
 		}
 		fresh := *payload.InputTokens - cached - written
 		if fresh < 0 {
@@ -258,6 +270,9 @@ func (s *usageScanner) merge(payload usagePayload) {
 		if payload.PromptTokensDetails != nil && payload.PromptTokensDetails.CachedTokens != nil {
 			cached = *payload.PromptTokensDetails.CachedTokens
 			s.totals.seenRead = true
+		}
+		if cached < 0 || cached > *payload.PromptTokens {
+			s.totals.invalid = true
 		}
 		if cached < 0 {
 			cached = 0

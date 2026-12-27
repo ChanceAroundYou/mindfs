@@ -2,7 +2,7 @@ package proxy
 
 import (
 	"path/filepath"
-	"strings"
+
 	"time"
 
 	"mindfs/server/internal/agent/fold"
@@ -11,76 +11,112 @@ import (
 	"mindfs/server/internal/agent/fold/responses"
 )
 
-// Agent harnesses. The policy can differ per harness (see
-// fold.Config.Harnesses), and so must the storage: two harnesses writing into
-// one archive directory would overwrite each other's commit logs and mix one
-// conversation's savings into the other's chip.
 const (
 	harnessClaude      = "claude"
 	harnessCodex       = "codex"
 	harnessAntigravity = "antigravity"
+	adapterAnthropic   = "anthropic"
+	adapterResponses   = "responses"
+	adapterChat        = "chat"
 )
 
-// Wire-format names, used by the fold entry points. One adapter per harness.
+type compactActions uint8
+
 const (
-	adapterAnthropic = "anthropic"
-	adapterResponses = "responses"
-	adapterChat      = "chat"
+	observe compactActions = 1 << iota
+	calibrate
+	attribute
+	firstForward
+	replay
+	history
+	allActions = observe | calibrate | attribute | firstForward | replay | history
 )
 
-// harnessForProvider maps a /c/{provider}/ route to a harness. That route only
-// serves the Responses wire format, and Codex is the harness that speaks it.
-func harnessForProvider(string) string { return harnessCodex }
+// Today's writer commits all three classes atomically. A partial grant
+// stays read-only until the engine can execute that subset independently.
+func (a compactActions) rewrite() bool {
+	return a&(firstForward|replay|history) == firstForward|replay|history
+}
 
-// harnessForAdapter maps a wire format to the harness that uses it.
-func harnessForAdapter(adapter string) string {
-	switch adapter {
-	case adapterResponses:
-		return harnessCodex
-	case adapterChat:
-		return harnessAntigravity
-	default:
-		return harnessClaude
+type hostProfile struct {
+	events    bool
+	protocols []string
+	actions   compactActions
+	policy    fold.HostPolicy
+}
+type hostRegistry map[string]hostProfile
+type hostBinding struct {
+	host, protocol, reason string
+	actions                compactActions
+}
+
+func builtinHosts() hostRegistry {
+	return hostRegistry{
+		harnessClaude:      {true, []string{adapterAnthropic}, allActions, fold.ClaudePolicy},
+		harnessCodex:       {true, []string{adapterResponses}, allActions, fold.CodexPolicy},
+		harnessAntigravity: {false, []string{adapterChat}, allActions, fold.GenericPolicy},
 	}
 }
 
-// harnessForPoolKey reads the harness off a pool-level session key
-// (`<agent>-<session>`). The ledger is keyed by exactly that string, and it is
-// what the context chip asks for, so the read path must resolve the harness the
-// same way the write path did.
-func harnessForPoolKey(key string) string {
-	name, _, ok := strings.Cut(strings.ToLower(strings.TrimSpace(key)), "-")
-	if ok {
-		switch name {
-		case harnessCodex:
-			return harnessCodex
-		case harnessAntigravity:
-			return harnessAntigravity
+var registeredHosts = builtinHosts()
+
+func (r hostRegistry) bind(host, wire string, mayRead bool) hostBinding {
+	b := hostBinding{host: host, protocol: wire}
+	p, ok := r[host]
+	if !ok {
+		b.reason = "unknown_host"
+		return b
+	}
+	if p.events && len(p.protocols) == 0 {
+		b.reason = "events_only"
+		b.actions = observe
+		return b
+	}
+	for _, protocol := range p.protocols {
+		if wire == protocol {
+			b.actions = p.actions
+			if !mayRead {
+				b.actions &= observe | calibrate | attribute
+				b.reason = "no_readback"
+			}
+			return b
 		}
 	}
-	return harnessClaude
+	b.reason = "protocol_mismatch"
+	return b
 }
 
-// harnessRuntime is one harness's view of live compact: the node configuration
-// with that harness's overrides applied, plus the stores and the engine built
-// from it. The default harness shares the server's own stores (its policy is
-// the node policy); every other harness gets a subdirectory of the archive so
-// the two histories stay apart.
 type harnessRuntime struct {
 	cfg          LiveCompactConfig
 	archive      *archiveStore
 	pointerCache *pointerCache
 	ledger       *fold.LedgerStore
-	engine       *fold.Engine
+	engines      map[string]*fold.Engine
 }
 
-// harnessRuntimeFor returns a harness's runtime, building it on first use. An
-// unlisted harness runs with the node configuration unchanged and gets its own
-// storage, which is harmless: only requests attributed to it ever read it.
+func buildHostEngines(rt *harnessRuntime, p hostProfile) *harnessRuntime {
+	rt.engines = make(map[string]*fold.Engine, len(p.protocols))
+	for _, wire := range p.protocols {
+		var a fold.Adapter
+		switch wire {
+		case adapterAnthropic:
+			a = anthropic.New()
+		case adapterChat:
+			a = chat.New()
+		case adapterResponses:
+			a = responses.New()
+		default:
+			continue
+		}
+		rt.engines[wire] = fold.NewHostEngine(rt.cfg, a, rt.archive, rt.pointerCache, p.policy)
+	}
+	return rt
+}
+
 func (s *Server) harnessRuntimeFor(harness string) *harnessRuntime {
-	harness = strings.ToLower(strings.TrimSpace(harness))
-	if harness == "" {
-		harness = harnessClaude
+	profile, ok := registeredHosts[harness]
+	if !ok || len(profile.protocols) == 0 {
+		return &harnessRuntime{}
 	}
 	s.harnessMu.Lock()
 	defer s.harnessMu.Unlock()
@@ -93,35 +129,13 @@ func (s *Server) harnessRuntimeFor(harness string) *harnessRuntime {
 	cfg := s.liveCompact.ForHarness(harness)
 	rt := &harnessRuntime{cfg: cfg}
 	if harness == harnessClaude {
-		// The node's archive, ledger and pointer cache were created with the
-		// server; reuse them rather than opening the same directory twice.
-		rt.archive = s.archive
-		rt.pointerCache = s.pointerCache
-		rt.ledger = s.ledger
-	} else {
-		dir := cfg.ArchiveDir
-		if dir != "" {
-			dir = filepath.Join(dir, harness)
-		}
-		if cfg.ArchiveEnabled && dir != "" {
-			rt.archive = newArchiveStore(dir,
-				time.Duration(cfg.RetentionDays)*24*time.Hour, cfg.MaxArchiveBytes)
-			rt.pointerCache = newPointerCache()
-			rt.ledger = fold.NewLedgerStore(filepath.Join(dir, fold.LedgerDirName))
-		}
+		rt.archive, rt.pointerCache, rt.ledger = s.archive, s.pointerCache, s.ledger
+	} else if cfg.ArchiveEnabled && cfg.ArchiveDir != "" {
+		dir := filepath.Join(cfg.ArchiveDir, harness)
+		rt.archive = newArchiveStore(dir, time.Duration(cfg.RetentionDays)*24*time.Hour, cfg.MaxArchiveBytes)
+		rt.pointerCache = newPointerCache()
+		rt.ledger = fold.NewLedgerStore(filepath.Join(dir, fold.LedgerDirName))
 	}
-	rt.engine = fold.NewEngine(cfg, adapterForHarness(harness), rt.archive, rt.pointerCache)
-	s.harnessRuntimes[harness] = rt
+	s.harnessRuntimes[harness] = buildHostEngines(rt, profile)
 	return rt
-}
-
-func adapterForHarness(harness string) fold.Adapter {
-	switch harness {
-	case harnessCodex:
-		return responses.New()
-	case harnessAntigravity:
-		return chat.New()
-	default:
-		return anthropic.New()
-	}
 }

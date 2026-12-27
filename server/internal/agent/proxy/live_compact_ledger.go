@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"path/filepath"
 	"time"
 
 	"mindfs/server/internal/agent/fold"
@@ -17,6 +18,8 @@ type foldCacheSnapshot struct {
 }
 
 type foldLedgerPending struct {
+	sessionKey, upstream  string
+	readBacks             fold.FirstForwardReadStats
 	harness               string
 	mode                  string
 	reqBytes              int
@@ -96,12 +99,20 @@ func cacheSnapshotFromUsage(usage fold.Usage, missingReason string) foldCacheSna
 	return foldCacheSnapshot{missingReason: reason}
 }
 
-// writeFoldLedger appends the pending line with this turn's rewrite cost. It
-// reads the session key from the proxy's session state rather than taking it as
-// a parameter, so the fold path cannot accidentally log a key it does not own.
-//
-// Observe-only sessions never reach here (they never fold), which is what the
-// design requires: isolated sessions must not inflate the user-facing saving.
+// Snapshot after tool read signals and before dispatch. A response can
+// outlive its owner, including re-registration under the same transport key.
+func (s *Server) captureLedger(owner *sessionState, pending *foldLedgerPending) fold.FirstForwardReadStats {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	reads := owner.firstForwardReads.Clone()
+	if pending != nil {
+		pending.sessionKey = owner.sessionKey
+		pending.readBacks = reads
+		pending.upstream = owner.realBaseURL
+	}
+	return reads
+}
+
 func (s *Server) writeFoldLedger(token string, pending *foldLedgerPending, totals usageTotals) {
 	if pending == nil {
 		return
@@ -128,14 +139,14 @@ func (s *Server) writeFoldLedger(token string, pending *foldLedgerPending, total
 	} else if pending.afterMissingReason != "" {
 		usage.MissingReason = pending.afterMissingReason
 	}
-	s.writeFoldLedgerUsage(token, pending, usage, s.sessionUpstreamBase(token))
+	s.writeFoldLedgerUsage(token, pending, usage, pending.upstream)
 }
 
 // writeFoldLedgerUsage appends the pending line from a normalized usage block,
 // which is what lets both wire formats share one ledger shape. upstreamBase is
 // the URL the request was actually forwarded to; it is what decides whether the
 // counters are the provider's own or a relay's (see usageProvenance).
-func (s *Server) writeFoldLedgerUsage(token string, pending *foldLedgerPending, usage fold.Usage, upstreamBase string) {
+func (s *Server) writeFoldLedgerUsage(_ string, pending *foldLedgerPending, usage fold.Usage, upstreamBase string) {
 	if pending == nil {
 		return
 	}
@@ -143,12 +154,10 @@ func (s *Server) writeFoldLedgerUsage(token string, pending *foldLedgerPending, 
 	if rt.ledger == nil {
 		return
 	}
-	s.mu.Lock()
-	sessionKey := ""
-	if st, ok := s.sessions[token]; ok {
-		sessionKey = st.sessionKey
+	sessionKey := pending.sessionKey
+	if pending.upstream != "" {
+		upstreamBase = pending.upstream
 	}
-	s.mu.Unlock()
 	if sessionKey == "" {
 		return
 	}
@@ -217,11 +226,7 @@ func (s *Server) writeFoldLedgerUsage(token string, pending *foldLedgerPending, 
 	}
 	if pending.result.firstForward != nil {
 		ff := *pending.result.firstForward
-		s.mu.Lock()
-		if st, ok := s.sessions[token]; ok {
-			ff.ReadBacks = st.firstForwardReads.Clone()
-		}
-		s.mu.Unlock()
+		ff.ReadBacks = pending.readBacks
 		entry.FirstForward = &ff
 	}
 	observedRebuild := -1
@@ -277,20 +282,56 @@ func (s *Server) writeFoldLedgerUsage(token string, pending *foldLedgerPending, 
 // only needs the summary; the completion record (Task 13) needs each row's
 // timestamp to cut a run window, which a summary no longer carries.
 func (s *Server) SessionFoldUsage(sessionKey string) []fold.LedgerEntry {
-	rt := s.harnessRuntimeFor(harnessForPoolKey(sessionKey))
-	if rt.ledger == nil {
+	if sessionKey == "" {
 		return nil
 	}
-	return rt.ledger.Read(sessionKey)
+	s.mu.Lock()
+	host := ""
+	for _, st := range s.sessions {
+		if st.sessionKey != sessionKey || st.harness == "" {
+			continue
+		}
+		if host != "" && host != st.harness {
+			s.mu.Unlock()
+			return nil
+		}
+		host = st.harness
+	}
+	s.mu.Unlock()
+	if host != "" {
+		if rt := s.harnessRuntimeFor(host); rt.ledger != nil {
+			return rt.ledger.Read(sessionKey)
+		}
+		return nil
+	}
+	// Restarted or closed sessions have no binding. Probe known ledger paths
+	// read-only without constructing an engine or creating an archive.
+	var records []fold.LedgerEntry
+	for name := range registeredHosts {
+		store := s.ledger
+		if name != harnessClaude {
+			cfg := s.liveCompact.ForHarness(name)
+			if !cfg.ArchiveEnabled || cfg.ArchiveDir == "" {
+				continue
+			}
+			store = fold.NewLedgerStore(filepath.Join(cfg.ArchiveDir, name, fold.LedgerDirName))
+		}
+		if store == nil {
+			continue
+		}
+		if rows := store.Read(sessionKey); len(rows) > 0 {
+			if len(records) > 0 {
+				return nil
+			}
+			records = rows
+		}
+	}
+	return records
 }
 
 // SessionContextSaving returns the ledger summary for a session. It is the
 // read path behind the "context" chip, and it is safe to call for a session
 // that has never folded (returns a zero summary).
 func (s *Server) SessionContextSaving(sessionKey string) fold.ContextSaving {
-	rt := s.harnessRuntimeFor(harnessForPoolKey(sessionKey))
-	if rt.ledger == nil {
-		return fold.ContextSaving{}
-	}
-	return fold.SummarizeLedger(rt.ledger.Read(sessionKey))
+	return fold.SummarizeLedger(s.SessionFoldUsage(sessionKey))
 }
