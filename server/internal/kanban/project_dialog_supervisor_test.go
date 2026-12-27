@@ -2,9 +2,55 @@ package kanban
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 )
+
+func TestProjectDialogSupervisorLegacyOffRequiresSelectionAndGrant(t *testing.T) {
+	f := newLCConsumeFixture(t, "proj_supervisor_off", false)
+	ctx := context.Background()
+	t.Cleanup(f.rs.Close)
+	c, err := f.svc.EnsureProjectContext(ctx, EnsureProjectContextInput{
+		RootID: f.root, Ref: f.ref, ContextKey: ProjectMainContextKey,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := f.svc.Roots.GetRoot(f.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.svc.SetRouterConfig(RouterConfig{Mode: RouterModeOff})
+	grant := &ProjectDialogReadGrant{ActorID: "owner", ProjectID: f.ref.ProjectID,
+		RootInstance: f.ref.RootInstance, RootPath: root.RootPath,
+		Capability: lcVerifiedReadCap(), ExpiresAt: time.Now().Add(time.Hour)}
+	f.svc.SetProjectDialogReadGrant(grant)
+	sup := &projectDialogSupervisor{svc: f.svc, ctx: ctx}
+	if err := sup.authorize(c); !errors.Is(err, ErrRouterReadDisabled) {
+		t.Fatalf("missing selection: %v", err)
+	}
+	_, err = f.store(t).db.ExecContext(ctx, `INSERT INTO project_router_selection
+ (node_id,root_id,project_id,root_instance,revision,agent,model,effort) VALUES (?,?,?,?,?,?,?,?)`,
+		c.NodeID, c.RootID, c.ProjectID, c.RootInstance, c.Revision, "codex", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sup.authorize(c); err != nil {
+		t.Fatalf("selected and granted: %v", err)
+	}
+	f.svc.SetProjectDialogReadGrant(nil)
+	if err := sup.authorize(c); !errors.Is(err, ErrRouterReadUnauthorized) {
+		t.Fatalf("revoked grant: %v", err)
+	}
+	f.svc.SetProjectDialogReadGrant(grant)
+	if _, err := f.store(t).db.ExecContext(ctx, `UPDATE project_router_selection SET agent='disabled' WHERE project_id=?`, c.ProjectID); err != nil {
+		t.Fatal(err)
+	}
+	if err := sup.authorize(c); !errors.Is(err, ErrRouterReadDisabled) {
+		t.Fatalf("disabled selection: %v", err)
+	}
+}
 
 func lcSupervisorRouteConfig() RouterConfig {
 	return RouterConfig{
