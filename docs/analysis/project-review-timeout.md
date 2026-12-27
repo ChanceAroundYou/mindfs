@@ -4,13 +4,15 @@
 
 ## 上线前核对与复核协议
 
-**运行映像尚未包含这两次 #297 修改。** 2026-12-27 22:19:57（+08:00）只读核对用户单元的启动时间和该进程的 Go VCS 元数据。进程于 20:54:42 启用，映像为 `be4865b2`，`vcs.modified=false`，文件写入时间 19:00:57。VCS 源提交时间 18:56:35，精确编译时间未知。这次启动晚于 #296 事发时间，两个时点的映像版本相同。
+**23:05 启用的服务已有总时限修复，仍未包含 #297 的两笔代码提交。** 2026-12-27 23:05:44（+08:00）只读核对用户单元与运行进程的 Go VCS 元数据。服务于 23:05:13 启用，映像和当时的 `main` 均为 `ffd335c7`，`vcs.modified=false`。源提交时间 22:55:21，映像写入时间 22:59:49，精确编译时间未知。22:19:57 的上一次核对记录为 `be4865b2`，当时的进程于 20:54:42 启用。
 
-| 比较点 | 与当前运行映像的差距 |
+| 比较点 | 复核能力与差异 |
 |---|---|
-| `main` 的 `30638c2a` | 领先 5 个提交，包含总预算修复 `9c3501f4`，仍用旧输出解析器 |
-| `task-297` 的 `e1c50acb` | 领先 6 个提交，新增严格解析、复查截止诊断和开发者指令 |
-| 本次增量 | 仅项目独立复核随回合发送严格输出 schema，保留本地校验 |
+| 共同基线 `30638c2a` | 已含 `9c3501f4`，总时限 10 分钟，空闲 90 秒 |
+| 运行版本 `ffd335c7` | 从共同基线新增 18 个提交，项目复核解析器与基线相同，Codex Router 未传 `outputSchema` |
+| 本卡 `e1c50acb`、`a583640c` | 前者严格解析并保留重读截止原因，后者只在项目复核回合发送严格 schema。两者均在任务分支，均未进入上述映像 |
+
+清单门禁需按分支区分。本卡上次 `make check-upstream` 报 #296 和 #297 两份报告未登记。`ffd335c7` 的清单已登记 #296 的报告，尚无本报告。上线前应在目标版本处理 #297 的登记并重新核对门禁。
 
 ### 请求如何到达模型接口
 
@@ -60,6 +62,44 @@ GOMAXPROCS=3 go test -count=1 -v -run '^(TestProjectDeliveryReviewCodexSDK|TestR
 | 缺少 missing、声明 pass 但有缺口、重复 verdict | `failed`，分别指出缺字段、缺证或重复字段 |
 | 只读前三字节、漏读依赖 | `failed`，指出未完整读取的文件 |
 
+### 与运行版本的离线兼容性
+
+在 `task-297` 的 `a583640c` 代码上，将 `ffd335c7` 相对共同基线新增的 25 个和修改的 27 个 Go 文件映射到临时目录。唯一双方都改过的 Go 文件是 `router_rpc.go`，用三方合并的标准输出生成临时副本，保留新版本的上下文窗口统计和本卡的输出约束。其余源码、依赖和测试使用本卡工作树。此检查只覆盖组合后的 Go 调用链。
+
+2026-12-27 使用 Go 1.26.5 和 Codex CLI 0.177.4 复跑。窗口统计、普通回合与复核回合隔离均通过（Codex 包 0.010 s），9 个离线请求及回执场景均执行并通过（API 包 5.131 s）。以下命令在本卡根目录运行，仅需本地 Git 对象。
+
+```sh
+set -e
+D=$(mktemp -d)
+python3 - "$D" <<'PY'
+import json, subprocess as sp, sys
+from pathlib import Path
+d = Path(sys.argv[1])
+def git(*args):
+    return sp.check_output(['git', *args])
+base, live, patch = '30638c2a', 'ffd335c7', 'a583640c'
+def changes(rev):
+    return set(git('diff','--name-only',base,rev,'--','*.go').decode().splitlines())
+new, delta = changes(live), changes(patch)
+assert new & delta == {'server/internal/agent/codex/router_rpc.go'}
+mapping = {}
+for path in sorted(new):
+    target = d/path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(git('show',live+':'+path))
+    if path in delta:
+        ancestor = d/'base.go'
+        ancestor.write_bytes(git('show',base+':'+path))
+        result = git('merge-file','-p',str(target),str(ancestor),path)
+        assert b'outputSchema' in result and b'ContextWindow: r.window' in result
+        target.write_bytes(result)
+    mapping[str(Path(path).resolve())] = str(target)
+(d/'probe.json').write_text(json.dumps({'Replace':mapping}))
+print(len(mapping), 'Go overlays')
+PY
+GOMAXPROCS=3 go test -count=1 -v -overlay "$D/probe.json" -run '^(TestRouterWindowIsLastRequestNotAggregate|TestRouterTurnOutputSchemaIsolation|TestProjectDeliveryReviewCodexSDK)$' ./server/internal/agent/codex ./server/internal/api
+```
+
 ### #305 PNG 取证阻塞
 
 从本地 Git 对象 `454f21ed` 只读提取 `docs/analysis/project-chat-visibility/` 下的两张图，复制到隔离夹具，调用项目复核使用的 `readFileTool`。两张图的首段均含 NUL，`decodeRouterReadText` 返回 `ErrRouterReadBinary`，无法形成从字节 0 到 EOF 的读取记录。`projectReviewReads.verify` 均返回 `not fully read`。若两张图在核验范围内，当前只读链无法完成该复核。结构化输出不能补足媒体证据。
@@ -71,8 +111,8 @@ GOMAXPROCS=3 go test -count=1 -v -run '^(TestProjectDeliveryReviewCodexSDK|TestR
 
 ### 最小启用和回滚条件
 
-- 启用前须由负责人处理现有清单门禁，并用目标 Codex CLI 跑通上述离线契约。确认目标 Responses 提供方支持严格输出与动态工具共用。获得单独的部署及生效授权后，核对实际进程映像含总时限修复、`e1c50acb` 和本次协议增量，确认启动时间。已执行审批不再使用。
-- 若目标适配器丢弃 schema、提供方拒绝请求或普通回合受到影响，暂停新的正式复核。经授权只撤回本次协议增量，保留 `e1c50acb` 的严格解码与超时诊断，并核验进程版本。无数据库迁移，既有回执保持原状。回滚后仍可能收到对象式条目，必须维持拒绝误通过的检查。
+- 启用前须由负责人处理现有清单门禁，并用目标 Codex CLI 跑通上述离线契约。确认目标 Responses 提供方支持严格输出与动态工具共用。获得单独的部署及生效授权后，核对实际进程映像含总时限修复、`e1c50acb` 和 `a583640c` 的改动，确认启动时间。已执行审批不再使用。
+- 若目标适配器丢弃 schema、提供方拒绝请求或普通回合受到影响，暂停新的正式复核。经授权只撤回 `a583640c` 的协议增量，保留 `e1c50acb` 的严格解码与超时诊断，并核验进程版本。无数据库迁移，既有回执保持原状。回滚后仍可能收到对象式条目，必须维持拒绝误通过的检查。
 
 ## 事发现场与版本
 
@@ -192,7 +232,7 @@ go test -count=1 -run '^TestRouterExchange(ActivityWithoutDuplicateText|EarlyNot
 ## #296 恢复正式复核的条件
 
 1. 本次修复保持 90 秒空闲与 10 分钟总预算。模拟结果不能替代正式复核。真实负载下，单次静默、总耗时、上游取消和输出不合约都可能再次阻断。
-2. 正式复核前，负责人需核实实际承载项目复核的主控进程已运行含 `9c3501f4` 或等效修复的构建。要使用本次重读诊断和输出校验，还须确认构建包含本次提交。若仍为旧映像，须另行获得部署与生效授权。用进程映像的版本、构建标识和启动记录复核，不能只看工作树或磁盘安装文件。
+2. 正式复核前，负责人需核实实际承载项目复核的主控进程已运行含 `9c3501f4` 或等效修复的构建。要使用本次重读诊断和输出校验，还须确认构建包含 `e1c50acb` 和 `a583640c` 的改动。若仍为旧映像，须另行获得部署与生效授权。用进程映像的版本、构建标识和启动记录复核，不能只看工作树或磁盘安装文件。
 3. 在原卡核对当前 Run、最新回执、任务输入、节点尝试、审批选型和工作区。确认原 2 个交付、完整 35 文件范围和基线仍有效且范围内干净。按 `project_review_scope.go`，同分支后继提交仅在祖先关系成立、范围未变、其余快照字段相同时可沿用快照。实际回执状态与快照需在原卡核实。
 4. 仅负责人在 #296 原卡办理正式 Codex `gpt-6-luna` `high` 复核。若同快照的最新回执仍是本次 failed 或 unknown，按 `retry_of` 引用原动作号申请新动作并取得新审批。原号重放只核对原结果。若已有 running 则等待，若已有适用的 passed 则核验复用，若快照已变则重新绑定并审批。完整读完全部范围、证据复查通过并取得有效回执后才具备后续验收依据。
 
