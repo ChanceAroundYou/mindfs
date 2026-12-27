@@ -20,8 +20,14 @@ func (rs *RouterService) watchInstructions() {
 		case <-ticker.C:
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		err := rs.recoverQueuedMessages(ctx)
-		if rs.service.RouterConfig().ModeForRoot(rs.rootID) != RouterModeCoordinate {
+		mode := rs.service.RouterConfig().ModeForRoot(rs.rootID)
+		var err error
+		if mode == RouterModeRoute || mode == RouterModeCoordinate {
+			err = rs.recoverQueuedMessages(ctx)
+		} else {
+			err = rs.recoverRouterMessages(ctx)
+		}
+		if mode != RouterModeCoordinate {
 			_, eventErr := rs.ConsumeRouterEvents(ctx, time.Now())
 			err = errors.Join(err, eventErr)
 		}
@@ -33,10 +39,6 @@ func (rs *RouterService) watchInstructions() {
 }
 
 func (rs *RouterService) recoverQueuedMessages(ctx context.Context) error {
-	mode := rs.service.RouterConfig().ModeForRoot(rs.rootID)
-	if mode != RouterModeRoute && mode != RouterModeCoordinate {
-		return rs.recoverRouterMessages(ctx)
-	}
 	return errors.Join(rs.recoverRouterMessages(ctx), rs.recoverNodeMessages(ctx))
 }
 

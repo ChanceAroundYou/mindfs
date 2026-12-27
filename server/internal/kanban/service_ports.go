@@ -120,10 +120,11 @@ func (s *Service) SetRouterConfig(config RouterConfig) {
 	}
 	config = config.Normalized()
 	s.mu.Lock()
+	previous := s.routerConfig.Normalized()
 	s.routerConfig = config
 	var stopped []*RouterService
 	for rootID, router := range s.routers {
-		if config.ModeForRoot(rootID) == RouterModeOff {
+		if config.ModeForRoot(rootID) == RouterModeOff || previous.ModeForRoot(rootID) != config.ModeForRoot(rootID) {
 			delete(s.routers, rootID)
 			stopped = append(stopped, router)
 		}
