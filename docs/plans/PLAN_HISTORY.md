@@ -2,6 +2,10 @@
 
 > 历史执行记录与 Completed 表原文搬移，未改写事实。本文件是历史记录，不维护 Active 清单；Active 只以 [plans 索引](README.md) 为准。
 
+## 2026-12-27 项目对话反馈（Scope: G-WUT）
+
+- [方案与验收](../archive/plans/2026-12-27-router-chat-feedback.md) — ed2fef99。稳定上翻并补齐工具和用量展示，未部署。
+
 ## 2026-12-27 续跑活动时间与工具卡（Scope: G-WUS）
 
 - [方案及验收](../archive/plans/2026-12-27-session-continuation.md) — 2367acd3。续跑落盘后在原回复窗口更新工具卡，推进列表时间。仅本地验证。
