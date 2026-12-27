@@ -223,6 +223,11 @@ func (s *RouterStore) pendingScopedEvents(ctx context.Context, limit int, projec
 	if err := s.ensureRouterEventTable(); err != nil {
 		return nil, err
 	}
+	if projectOnly {
+		if _, err := s.reclaimScopedEvents(ctx, time.Now().UTC().Add(-routerEventClaimLease), "project claim lease expired", filter); err != nil {
+			return nil, err
+		}
+	}
 	if limit <= 0 {
 		limit = 50
 	}

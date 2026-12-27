@@ -30,12 +30,11 @@ func TestProjectDialogSupervisorLegacyOffRequiresSelectionAndGrant(t *testing.T)
 	if err := sup.authorize(c); !errors.Is(err, ErrRouterReadDisabled) {
 		t.Fatalf("missing selection: %v", err)
 	}
-	_, err = f.store(t).db.ExecContext(ctx, `INSERT INTO project_router_selection
- (node_id,root_id,project_id,root_instance,revision,agent,model,effort) VALUES (?,?,?,?,?,?,?,?)`,
-		c.NodeID, c.RootID, c.ProjectID, c.RootInstance, c.Revision, "codex", "", "")
-	if err != nil {
+	cfg := f.svc.ProjectRouterConfig(c.Ref)
+	if err := f.svc.SelectProjectRouter(ctx, c, cfg.Agent, cfg.Model); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(f.svc.RouterServiceForRoot(f.root).Close)
 	if err := sup.authorize(c); err != nil {
 		t.Fatalf("selected and granted: %v", err)
 	}

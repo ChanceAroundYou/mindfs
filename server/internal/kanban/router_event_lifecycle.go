@@ -196,6 +196,10 @@ WHERE status = ? AND `+routerRootScope,
 // 判据是 claimed_at 不是 created_at：排队很久但刚被领走的事件是活的。
 // done/failed/skipped 绝不复活。
 func (s *RouterStore) ReclaimStaleEvents(ctx context.Context, before time.Time, reason string) (int, error) {
+	return s.reclaimScopedEvents(ctx, before, reason, "")
+}
+
+func (s *RouterStore) reclaimScopedEvents(ctx context.Context, before time.Time, reason, filter string) (int, error) {
 	if err := s.ensureRouterEventTable(); err != nil {
 		return 0, err
 	}
@@ -211,7 +215,7 @@ SET status = ?,
     claimed_by = '',
     claimed_at = '',
     updated_at = ?
-WHERE status = ? AND claimed_at <> '' AND claimed_at < ? AND `+routerRootScope,
+WHERE status = ? AND claimed_at <> '' AND claimed_at < ? AND `+routerRootScope+filter,
 		RouterEventPending, reason, reason, now, RouterEventClaimed, before.UTC().Format(routerTimeLayout), s.routingRoot, s.routingRoot)
 	if err != nil {
 		return 0, err

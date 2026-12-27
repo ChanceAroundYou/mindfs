@@ -80,7 +80,9 @@ func (s *Service) selectProjectRouter(ctx context.Context, c ProjectContext, age
 		return ErrProjectInvalidRef
 	}
 	if sameModel && effort == nil {
-		return nil
+		// Explicitly choosing the node default is still a project selection.
+		// Keep the effective reasoning level when no effort was supplied.
+		effort = &current.Effort
 	}
 	if !sameModel {
 		rec, err := rs.store.ProjectContextSession(ctx, c.ProjectID, c.ContextKey)
