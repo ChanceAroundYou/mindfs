@@ -17,7 +17,7 @@ const switcher = readFileSync(new URL("../src/components/MainViewSwitcher.tsx", 
 // 主面板模式不再跨刷新记忆 —— 原 R10（恢复上次模式）作废。见下方 STARTUP 组断言。
 assert.match(
   app,
-  /const \[mainView, setMainView\] = useState<MainViewMode>\(\(\) => "workspace"\);/,
+  /const \[mainView, setMainView\] = useState<MainViewMode>\(\(\) => readURLState\(\)\.session \? "chat" : "workspace"\);/,
   "main view should be a single app-level state, landing on the workspace",
 );
 assert.match(
@@ -25,7 +25,7 @@ assert.match(
   /export type MainViewMode = "workspace" \| "board" \| "files" \| "chat";/,
   "the four modes are workspace / board / files / chat",
 );
-// STARTUP 组：启动落点必须是常量「workspace」，不能是任何 localStorage/URL 读数。
+// STARTUP 组：只有显式会话深链可跳过工作台。
 // 少了这条，「兜底值是 workspace」的旧读法会悄悄复活成「恢复上次模式」。
 assert.doesNotMatch(
   appStorage,

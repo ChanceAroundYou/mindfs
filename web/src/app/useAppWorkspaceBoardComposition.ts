@@ -4,6 +4,7 @@ import type { KanbanTask, TaskDetail } from "../services/tasks";
 import { loadWorkspaceCollapsed, loadWorkspaceFilter, saveWorkspaceCollapsed, saveWorkspaceFilter } from "./appStorage";
 import type { WorkspaceBoardFilter } from "./appStorage";
 import { useWorkspaceBoard } from "./useWorkspaceBoard";
+import { workspaceLiveTask } from "../services/task/indexProjection";
 import type { UseAppViewCompositionParams } from "./useAppViewCompositionTypes";
 
 export function useAppWorkspaceBoardComposition({
@@ -40,7 +41,10 @@ export function useAppWorkspaceBoardComposition({
   const liveTasksById = useMemo(() => {
     const out: Record<string, KanbanTask> = {};
     for (const detail of Object.values(taskDetailsById)) {
-      if (detail?.task?.id) out[detail.task.id] = detail.task;
+      // A snapshot index may predate the workspace overview. A WS task update
+      // is live and can safely update the row without pretending to contain events.
+      const task = workspaceLiveTask(detail);
+      if (task?.id) out[task.id] = task;
     }
     return out;
   }, [taskDetailsById]);

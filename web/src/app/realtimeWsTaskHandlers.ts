@@ -2,6 +2,8 @@ import type { KanbanTask, TaskDetail } from "../services/tasks";
 import { reportError } from "../services/net/error";
 import type { RealtimeEventsContext } from "./useRealtimeEventsContext";
 import { reportTaskNotice } from "./taskNotice";
+import type { IndexedTaskDetail } from "../services/task/indexProjection";
+import { invalidateTaskIndex } from "../services/task/indexFlight";
 
 export function createRealtimeWsTaskHandlers(ctx: RealtimeEventsContext) {
   const {
@@ -26,6 +28,7 @@ export function createRealtimeWsTaskHandlers(ctx: RealtimeEventsContext) {
             const payloadNid = String((payload as any)?.nodeId || (payload as any)?._nodeId || (payload as any)?.task?._nodeId || "").trim();
             const curNid = String(currentRootNodeIdRef.current || "").trim();
             if (payloadNid && curNid && payloadNid !== curNid) { return; }
+            invalidateTaskIndex(payload.root_id, payload.task.id, false, payloadNid);
             const nextTask = payload.task as KanbanTask;
             const detail = payload.detail as TaskDetail | undefined;
             // 「等你在任务里动手」从无到有时响一声。审批/提问统一走 pending_asks，
@@ -50,10 +53,12 @@ export function createRealtimeWsTaskHandlers(ctx: RealtimeEventsContext) {
               applyTaskDetails(payload.root_id, [detail]);
             } else {
               const current = taskDetailsByIdRef.current[nextTask.id];
+              const incomplete = !current || !!(current as IndexedTaskDetail)._indexOnly;
               applyTaskDetails(payload.root_id, [{
                 task: nextTask,
                 events: current?.events || [],
-              }]);
+                ...(incomplete ? { _indexOnly: true, _liveTask: true } : {}),
+              }], !incomplete);
             }
             if (archivedBefore !== archivedAfter) {
               refreshWorkspaceBoard();
@@ -153,6 +158,10 @@ export function createRealtimeWsTaskHandlers(ctx: RealtimeEventsContext) {
           if (!taskId || !rootId) {
             return;
           }
+          const payloadNid = String(payload?.nodeId || payload?._nodeId || "").trim();
+          const curNid = String(currentRootNodeIdRef.current || "").trim();
+          if (payloadNid && curNid && payloadNid !== curNid) return;
+          invalidateTaskIndex(rootId, taskId, true, payloadNid);
           // 摘内存：keep 集合 = 现有全部 id 减去这一个。pruneTaskDetails 内部按 rootId
           // 划定作用域，别的项目不会被误伤。选中态不用管 —— 摘掉之后
           // selectedKanbanTask 解析成 null、面板自己关掉，既有守卫再把 id 清干净。

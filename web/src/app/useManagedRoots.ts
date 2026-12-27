@@ -1,3 +1,4 @@
+import { RootProgress, sessionRootsChanged, type RootLoadOptions } from "./startupRoots";
 /**
  * 托管根读取/刷新协调器；根作用域清理与载荷并发请求仍在此，根 ID 重映射由 useManagedRootRename 负责。
  * `UseManagedRootsParams` 保持 App project-management 层的共享参数契约。
@@ -240,16 +241,17 @@ export function useManagedRoots(params: UseManagedRootsParams) {
     bumpCacheVersion();
     setQueueVersion((value) => value + 1);
   }, [bumpCacheVersion]);
-  const loadManagedRootPayloads = useCallback(async (opts?: { force?: boolean }) => {
+  const progressRef = useRef<RootProgress | null>(null);
+  const loadManagedRootPayloads = useCallback(async (opts?: RootLoadOptions) => {
     if (bootstrapService.snapshot().phase !== "ready") {
       return null;
     }
     if (!opts?.force && managedRootsRequestRef.current) {
+      progressRef.current?.observe(opts?.onNode);
       return managedRootsRequestRef.current;
     }
-    if (opts?.force) {
-      managedRootsRequestRef.current = null;
-    }
+    const progress = progressRef.current = new RootProgress();
+    progress.observe(opts?.onNode);
     const request = (async () => {
       nodeLoadFailuresRef.current = [];
       try {
@@ -267,7 +269,11 @@ export function useManagedRoots(params: UseManagedRootsParams) {
         // 取到的确实是「我的」数据，不再是它主账户的回落。
         // 对方没有这个账户时服务端回 **200 空列表**（不是 404）——所以这里没有
         // 缺账户的特殊分支：空就是空，节点照常显示，只是没有项目。
-        const results = await Promise.all(targets.map((n) => loadNodeManagedRoots(n, nodeFailures)));
+        const results = await Promise.all(targets.map(async (n) => {
+          const roots = await loadNodeManagedRoots(n, nodeFailures);
+          if (progressRef.current === progress) progress.report(n.id, roots);
+          return roots;
+        }));
         nodeLoadFailuresRef.current = nodeFailures;
         const flat = results.flat() as ManagedRootPayload[];
         const seen = new Set<string>();
@@ -278,6 +284,8 @@ export function useManagedRoots(params: UseManagedRootsParams) {
         return null;
       }
     })().finally(() => {
+      if (progressRef.current !== progress) return;
+      progressRef.current = null;
       managedRootsRequestRef.current = null;
     });
     managedRootsRequestRef.current = request;
@@ -299,14 +307,12 @@ export function useManagedRoots(params: UseManagedRootsParams) {
     const previousRootById = managedRootByIdRef.current;
     const indexed = indexManagedRoots(nextDirs as ManagedRootPayload[]);
     const nextRootById = indexed.byId;
-    let clearedRootScopedState = false;
     for (const rootID of Object.keys(previousRootById)) {
       // 判「这个项目还在不在」要看全集：byId 只装唯一归属，同名项目（fn/pc 都有
       // `docs`）在那里查不到，用 byId 判会把它们当成「已删除」→ 每刷新一次就清空
       // 当前项目的选中/绑定/缓存。
       if (!nextRootIdSet.has(rootID)) {
         clearRootScopedClientState(rootID, { removeLastRoot: true });
-        clearedRootScopedState = true;
       }
     }
     for (const rootID of nextRootIds) {
@@ -314,9 +320,9 @@ export function useManagedRoots(params: UseManagedRootsParams) {
       const nextPath = comparableManagedRootPath(nextRootById[rootID]?.root_path);
       if (previousPath && nextPath && previousPath !== nextPath) {
         clearRootScopedClientState(rootID);
-        clearedRootScopedState = true;
       }
     }
+    const previousByKey = managedRootByKeyRef.current;
     managedRootByKeyRef.current = (() => {
       // 全量替换，但保留本轮拉取失败的节点：那些项目还在，只是这台机器暂时连不上，
       // 把它们的条目一起删掉 = 工作台/文件树里「PC 的项目凭空消失」。
@@ -342,16 +348,9 @@ export function useManagedRoots(params: UseManagedRootsParams) {
     // 传完整索引：归属表要知道「这个 id 到底有几台机器有」，只传 byId 会把
     // 同名项目误判成唯一归属。
     publishRootNodeMap(managedRootByKeyRef.current as Record<string, any>);
-    {
-      const curRid = String(currentRootIdRef.current || "").trim();
-      const curNid = String(currentRootNodeIdRef.current || "").trim();
-      const curSlot = curRid && curNid ? `${curNid}::${curRid}` : "(none)";
-    }
-    // 任何索引变化（新增节点/项目/路径）都应重拉多节点会话，确保 PC 等远端分组首屏即出现
-    // 之前仅在 cleared/keySetChanged 时触发，导致清缓存冷启动 PC 迟迟不出现、需点会话才补齐
-    if (multiProjectSessionsEnabled) {
+    if (multiProjectSessionsEnabled && sessionRootsChanged(previousByKey, managedRootByKeyRef.current)) {
       void refreshMultiProjectReplyingSessions();
-      void loadMultiProjectSessionGroups();
+      void loadMultiProjectSessionGroups(undefined, Object.keys(previousByKey).length > 0);
     }
 
     managedRootIdsRef.current = new Set(nextRootIds);

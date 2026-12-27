@@ -69,6 +69,7 @@ export type UseAppDomainLayerParams = {
   lastNonChatViewRef: React.RefObject<MainViewMode>;
   lastPluginChapterRef: React.RefObject<string>;
   lastViewerSelectionRef: React.RefObject<ViewerSelection | null>;
+  loadTaskIndex: (rootId?: string | null) => Promise<void>;
   loadKanbanTasks: (rootId?: string | null, force?: boolean) => Promise<void>;
   loadMultiProjectSessionGroups: () => Promise<void>;
   loadSessionsForRoot: (rootID: string, options?: { beforeTime?: string; afterTime?: string; replace?: boolean; force?: boolean; }) => Promise<void>;
@@ -127,7 +128,7 @@ export type UseAppDomainLayerParams = {
   restoreActiveSession: (rootID: string | null | undefined, sessionKey: string | null | undefined) => Promise<Session | null>;
   rootEntriesRef: React.RefObject<FileEntry[]>;
   rootSessionKey: (rootId: string, sessionKey: string) => string;
-  scheduleMultiProjectSessionReload: () => void;
+  scheduleMultiProjectSessionReload: (nodeId?: string) => void;
   scheduleSessionListReload: (rootID: string, options?: { beforeTime?: string; afterTime?: string; replace?: boolean; force?: boolean; }) => void;
   scopedRootKey: (rootId: string) => string;
   selectRootNode: (rootId: string, nodeId?: string) => void;

@@ -15,6 +15,8 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { OverviewBatch } from "./overviewBatch";
+import { currentUser } from "../services/net/authGate";
 import { getNodes } from "../services/net/nodeRegistry";
 import { useNodeRetry } from "../hooks/useNodeRetry";
 import { scopeKey } from "../shared/scope";
@@ -121,11 +123,18 @@ export function useWorkspaceBoard(params: {
 
   // enabled 从 false 翻到 true 的那一次渲染，本地节点可能还没进 getNodes()/managedRootIds。
   // 若 effect 只认依赖值、而那些值此时恰好没变化，切到工作台就会看到一台节点都不扇出。
+  const initialRoots = useRef(managedRootIds);
+  const batch = useRef(new OverviewBatch<TaskOverviewItem[]>());
   const fanoutKey = enabled
     ? `${managedRootIds.join(",")}|${getNodes().map((n) => String((n as any)?.id || "")).join(",")}`
     : "";
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) {
+      batch.current.clear();
+      return;
+    }
+    const user = currentUser();
+    const request = batch.current.begin(JSON.stringify([user?.id, user?.username, refreshToken, localToken]));
     let cancelled = false;
     setLoading(true);
     void (async () => {
@@ -145,6 +154,7 @@ export function useWorkspaceBoard(params: {
         : [String(cfg.fallbackNodeId || "").trim()].filter(Boolean);
       if (targets.length === 0) {
         if (!cancelled) {
+          batch.current.clear();
           setItems(EMPTY_ITEMS);
           setLoading(false);
         }
@@ -159,7 +169,7 @@ export function useWorkspaceBoard(params: {
       const results = await Promise.all(
         targets.map(async (nid) => {
           try {
-            const list = await fetchTasksOverview(nid || undefined);
+            const list = await request(nid, () => fetchTasksOverview(nid || undefined));
             // 打两个标：nodeId 给分组用，_nodeId 给**卡片动作**用（完成/删除/暂停都按
             // 它选节点）。只打 nodeId 的话，动作层拿到的是一个不认识节点的 task，
             // 只能按 rootId 反查 —— 同名项目在多节点上时必错派（fn 的 `docs` 卡被派到
@@ -176,6 +186,7 @@ export function useWorkspaceBoard(params: {
         }),
       );
       if (cancelled) return;
+      batch.current.finish(!cfg.managedRootIds.length && cfg.managedRootIds === initialRoots.current);
       // 3) 去重：键里带 nodeId，同名项目在两台机器上各算一条
       const byKey = new Map<string, WorkspaceTaskItem>();
       for (const item of results.flat()) {

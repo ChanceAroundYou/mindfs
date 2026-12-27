@@ -57,9 +57,30 @@ func (h *HTTPHandler) handleKanbanTasksList(w http.ResponseWriter, r *http.Reque
 		}
 		opts.TaskNumber = taskNumber
 	}
-	items, err := svc.ListTaskDetails(r.Context(), rootID, opts)
-	if err == nil {
-		err = h.attachTaskPendingAsks(r.Context(), rootID, items)
+	var items any
+	var err error
+	index := r.URL.Query().Get("projection") == "index"
+	if index {
+		var tasks []kanban.Task
+		tasks, err = svc.ListTasks(r.Context(), rootID, opts)
+		if err == nil {
+			details := make([]kanban.TaskDetail, len(tasks))
+			for i := range tasks {
+				details[i].Task = tasks[i]
+			}
+			err = h.attachTaskPendingAsks(r.Context(), rootID, details)
+			for i := range details {
+				tasks[i] = details[i].Task
+			}
+		}
+		items = tasks
+	} else {
+		var details []kanban.TaskDetail
+		details, err = svc.ListTaskDetails(r.Context(), rootID, opts)
+		if err == nil {
+			err = h.attachTaskPendingAsks(r.Context(), rootID, details)
+		}
+		items = details
 	}
 	if err != nil {
 		// 登录态丢失时请求不带 user=，服务端回落主账户；主账户注册表没有这个
@@ -74,6 +95,10 @@ func (h *HTTPHandler) handleKanbanTasksList(w http.ResponseWriter, r *http.Reque
 	}
 	// 看板列表：任务自带 events 审计记录，载荷随任务数线性增长，**不能**套
 	// respondJSONList 瘦身。只做协商。
+	if index {
+		respondJSONConditional(w, r, map[string]any{"items": items, "projection": "index"})
+		return
+	}
 	respondJSONConditional(w, r, map[string]any{"items": items})
 }
 

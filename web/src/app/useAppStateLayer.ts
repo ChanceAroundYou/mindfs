@@ -10,7 +10,7 @@ import { useAppRefSync } from "./useAppRefSync";
 import { useAppProjectDisplay } from "./useAppProjectDisplay";
 import { useAppRootBindingSetters } from "./useAppRootBindingSetters";
 import { useAppReplaceURLState } from "./useAppReplaceURLState";
-import { MainViewMode } from "./appPath";
+import { MainViewMode, readURLState } from "./appPath";
 import { useBackLayer } from "../hooks/useBackLayer";
 import { SessionItem, SlashCommandResult } from "./appSession";
 import { getDirectorySortKey } from "./appUtils";
@@ -102,7 +102,7 @@ export function useAppStateLayer(params: UseAppStateLayerParams) {
     setTaskInlineCandidates,
   });
 
-  const [mainView, setMainView] = useState<MainViewMode>(() => "workspace");
+  const [mainView, setMainView] = useState<MainViewMode>(() => readURLState().session ? "chat" : "workspace");
   const workspaceOpen = mainView === "workspace";
   const workspaceOpenRef = useRef(workspaceOpen);
   workspaceOpenRef.current = workspaceOpen;
@@ -113,9 +113,11 @@ export function useAppStateLayer(params: UseAppStateLayerParams) {
     dropKanbanTask,
     refreshWorkspaceBoard,
     loadKanbanTasks,
+    loadTaskIndex,
     handleMoveKanbanTask,
     kanbanRefreshSpin,
   } = useTaskBoard({
+    mainView,
     currentRootId,
     currentRootNodeId,
     currentRootIdRef,
@@ -416,7 +418,7 @@ export function useAppStateLayer(params: UseAppStateLayerParams) {
     interactionMode, interactionModeRef, invalidTreeCacheKeysRef, isDrawerOpen,
     isLeftOpen, isMobile, isRightOpen, kanbanTasks,
     kanbanTasksLoading, lastMainSessionSnapshotRef, lastNonChatViewRef, lastPluginChapterRef,
-    lastViewerSelectionRef, listLoadErrorAtRef, loadKanbanTasks, loadMoreGitHistory,
+    lastViewerSelectionRef, listLoadErrorAtRef, loadKanbanTasks, loadTaskIndex, loadMoreGitHistory,
     loadedSessionRef, loadingOlderSessions, loadingSessionRef,
     mainDirectoryError, mainDirectoryErrorRef, mainEntries, mainEntriesRef,
     mainView, mainViewRef, managedRootByIdRef, managedRootByKeyRef,

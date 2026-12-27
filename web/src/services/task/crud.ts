@@ -1,9 +1,18 @@
-import type { TaskDetail, TaskOverviewItem } from "./types";
+import type { KanbanTask, TaskDetail, TaskOverviewItem } from "./types";
 import type { WorkflowChoice } from "../../shared/taskComments";
 import { appURL } from "../net/base";
 import { requireProjectNode } from "./projectWorkspace";
 import { getRootNodeId } from "../net/rootNode";
 import { protectedJSON } from "../net/api";
+
+/** Older servers ignore projection and return complete details instead. */
+export async function fetchTaskIndex(rootId: string, nodeId?: string): Promise<{ tasks: KanbanTask[]; details?: TaskDetail[] }> {
+  const params = new URLSearchParams({ root: rootId, projection: "index" });
+  const payload = await protectedJSON<any>(appURL("/api/tasks", params, nodeId || getRootNodeId(rootId)));
+  const items = Array.isArray(payload?.items) ? payload.items : [];
+  if (payload?.projection === "index") return { tasks: items };
+  return { tasks: items.map((detail: TaskDetail) => detail.task).filter(Boolean), details: items };
+}
 
 export async function fetchTaskDetails(rootId: string, filters?: {
   status?: string;

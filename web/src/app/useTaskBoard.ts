@@ -17,6 +17,8 @@ import { getRootNodeId } from "../services/net/rootNode";
 import { shouldApplyTaskDetail } from "../services/taskDetailOrder";
 import { carryTaskNodeTag } from "../shared/taskNodeTag";
 import { taskActionNodeId } from "../services/task/routing";
+import { mergeCompleteTaskDetail } from "../services/task/indexProjection";
+import { taskScopeNeedsLoad, useTaskBoardIndex } from "./useTaskBoardIndex";
 import {
   archiveTask,
   beginTaskFinishWorktree,
@@ -47,6 +49,7 @@ import { useRefreshSpin } from "../hooks";
 import { useTaskDetailsPrune } from "./useTaskDetailsPrune";
 
 export interface UseTaskBoardParams {
+  mainView: string;
   currentRootId: string | null;
   currentRootNodeId: string | null;
   currentRootIdRef: MutableRefObject<string | null>;
@@ -74,6 +77,7 @@ export interface UseTaskBoardParams {
 
 export function useTaskBoard(params: UseTaskBoardParams) {
   const {
+    mainView,
     currentRootId,
     currentRootNodeId,
     currentRootIdRef,
@@ -112,7 +116,10 @@ export function useTaskBoard(params: UseTaskBoardParams) {
     // 后续请求回落到 active node —— 跨节点任务在那边没有 root，回 `root not found`。
     // 这里先把在册的标补回去，后面的节点隔离与缓存前缀才拿得到正确节点。
     details = details.map((detail) =>
-      carryTaskNodeTag(detail, detail?.task?.id ? taskDetailsByIdRef.current[String(detail.task.id)] : undefined),
+      mergeCompleteTaskDetail(
+        carryTaskNodeTag(detail, detail?.task?.id ? taskDetailsByIdRef.current[String(detail.task.id)] : undefined),
+        detail?.task?.id ? taskDetailsByIdRef.current[String(detail.task.id)] : undefined,
+      ),
     );
     // 节点以**数据自带的**为准：工作台详情是跨节点取的，`_nodeId` 是唯一可靠的归属。
     // 只靠 rootId 反查的话，同名项目（fn 与 pc 都有 `docs`）会查到另一台机器，
@@ -310,12 +317,23 @@ export function useTaskBoard(params: UseTaskBoardParams) {
     }
   }, [applyTaskDetails, pruneTaskDetails, t]);
 
+  const loadTaskIndex = useTaskBoardIndex({
+    ...params, loadKanbanTasks, applyTaskDetails, pruneTaskDetails,
+  });
+
   // 刷新必须走全量：增量响应在结构上就看不见「少了谁」，删除永远刷不掉。
   const kanbanRefreshSpin = useRefreshSpin(() => loadKanbanTasks(currentRootId, true));
 
-	  useEffect(() => {
-	    void loadKanbanTasks(currentRootId);
-	  }, [currentRootId, currentRootNodeId, loadKanbanTasks]);
+  const lastTaskScope = useRef<{ root: typeof currentRootId; node: typeof currentRootNodeId; board: boolean } | null>(null);
+  useEffect(() => {
+    const board = mainView === "board";
+    const previous = lastTaskScope.current;
+    const scope = { root: currentRootId, node: currentRootNodeId, board };
+    lastTaskScope.current = scope;
+    if (!taskScopeNeedsLoad(previous, scope)) return;
+    if (board) void loadKanbanTasks(currentRootId, true);
+    else void loadTaskIndex(currentRootId);
+  }, [currentRootId, currentRootNodeId, mainView, loadKanbanTasks, loadTaskIndex]);
 
 	  useEffect(() => {
 	    const curNid = String(currentRootNodeIdRef.current || "").trim();
@@ -467,6 +485,7 @@ export function useTaskBoard(params: UseTaskBoardParams) {
     dropKanbanTask,
     refreshWorkspaceBoard,
     loadKanbanTasks,
+    loadTaskIndex,
     handleMoveKanbanTask,
     kanbanRefreshSpin,
   };
