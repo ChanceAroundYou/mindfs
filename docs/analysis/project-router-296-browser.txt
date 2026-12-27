@@ -1,0 +1,131 @@
+baseline: caf0e6937ae71979b608af3a0e108006fcc4b021
+start_utc: 2026-12-27T17:11:22.118153+00:00
+working_directory: .
+command: [".venv/bin/python", "web/tests/project_router_browser.py"]
+exit_code: 0
+--- tool output ---
+vite v5.4.21 building for production...
+transforming...
+✓ 2549 modules transformed.
+rendering chunks...
+<bundle>/assets/KaTeX_Size3-Regular-CTq5MqoE.woff             4.42 kB
+<bundle>/assets/KaTeX_Size4-Regular-Dl5lxZxV.woff2            4.93 kB
+<bundle>/assets/KaTeX_Size2-Regular-Dy4dx90m.woff2            5.21 kB
+<bundle>/assets/KaTeX_Size1-Regular-mCD8mA8B.woff2            5.47 kB
+<bundle>/assets/KaTeX_Size4-Regular-BF-4gkZK.woff             5.98 kB
+<bundle>/assets/KaTeX_Size2-Regular-oD1tc_U0.woff             6.19 kB
+<bundle>/assets/KaTeX_Size1-Regular-C195tn64.woff             6.50 kB
+<bundle>/assets/KaTeX_Caligraphic-Regular-Di6jR-x-.woff2      6.91 kB
+<bundle>/assets/KaTeX_Caligraphic-Bold-Dq_IR9rO.woff2         6.91 kB
+<bundle>/assets/KaTeX_Size3-Regular-DgpXs0kz.ttf              7.59 kB
+<bundle>/assets/KaTeX_Caligraphic-Regular-CTRA-rTL.woff       7.66 kB
+<bundle>/assets/KaTeX_Caligraphic-Bold-BEiXGLvX.woff          7.72 kB
+<bundle>/assets/KaTeX_Script-Regular-D3wIWfF6.woff2           9.64 kB
+<bundle>/assets/KaTeX_SansSerif-Regular-DDBCnlJ7.woff2       10.34 kB
+<bundle>/assets/KaTeX_Size4-Regular-DWFBv043.ttf             10.36 kB
+<bundle>/assets/KaTeX_Script-Regular-D5yQViql.woff           10.59 kB
+<bundle>/assets/KaTeX_Fraktur-Regular-CTYiF6lA.woff2         11.32 kB
+<bundle>/assets/KaTeX_Fraktur-Bold-CL6g_b3V.woff2            11.35 kB
+<bundle>/assets/KaTeX_Size2-Regular-B7gKUWhC.ttf             11.51 kB
+<bundle>/assets/KaTeX_SansSerif-Italic-C3H0VqGB.woff2        12.03 kB
+<bundle>/assets/KaTeX_SansSerif-Bold-D1sUS0GD.woff2          12.22 kB
+<bundle>/assets/KaTeX_Size1-Regular-Dbsnue_I.ttf             12.23 kB
+<bundle>/assets/KaTeX_SansSerif-Regular-CS6fqUqJ.woff        12.32 kB
+<bundle>/assets/KaTeX_Caligraphic-Regular-wX97UBjC.ttf       12.34 kB
+<bundle>/assets/KaTeX_Caligraphic-Bold-ATXxdsX0.ttf          12.37 kB
+<bundle>/assets/KaTeX_Fraktur-Regular-Dxdc4cR9.woff          13.21 kB
+<bundle>/assets/KaTeX_Fraktur-Bold-BsDP51OF.woff             13.30 kB
+<bundle>/assets/KaTeX_Typewriter-Regular-CO6r4hn1.woff2      13.57 kB
+<bundle>/assets/KaTeX_SansSerif-Italic-DN2j7dab.woff         14.11 kB
+<bundle>/assets/KaTeX_SansSerif-Bold-DbIhKOiC.woff           14.41 kB
+<bundle>/assets/KaTeX_Typewriter-Regular-C0xS9mPB.woff       16.03 kB
+<bundle>/assets/KaTeX_Math-BoldItalic-CZnvNsCZ.woff2         16.40 kB
+<bundle>/assets/KaTeX_Math-Italic-t53AETM-.woff2             16.44 kB
+<bundle>/assets/KaTeX_Script-Regular-C5JkGWo-.ttf            16.65 kB
+<bundle>/assets/KaTeX_Main-BoldItalic-DxDJ3AOS.woff2         16.78 kB
+<bundle>/assets/KaTeX_Main-Italic-NWA7e6Wa.woff2             16.99 kB
+<bundle>/assets/KaTeX_Math-BoldItalic-iY-2wyZ7.woff          18.67 kB
+<bundle>/assets/KaTeX_Math-Italic-DA0__PXp.woff              18.75 kB
+<bundle>/assets/KaTeX_Main-BoldItalic-SpSLRI95.woff          19.41 kB
+<bundle>/assets/KaTeX_SansSerif-Regular-BNo7hRIc.ttf         19.44 kB
+<bundle>/assets/KaTeX_Fraktur-Regular-CB_wures.ttf           19.57 kB
+<bundle>/assets/KaTeX_Fraktur-Bold-BdnERNNW.ttf              19.58 kB
+<bundle>/assets/KaTeX_Main-Italic-BMLOBm91.woff              19.68 kB
+<bundle>/assets/KaTeX_SansSerif-Italic-YYjJ1zSn.ttf          22.36 kB
+<bundle>/assets/KaTeX_SansSerif-Bold-CFMepnvq.ttf            24.50 kB
+<bundle>/assets/KaTeX_Main-Bold-Cx986IdX.woff2               25.32 kB
+<bundle>/assets/KaTeX_Main-Regular-B22Nviop.woff2            26.27 kB
+<bundle>/assets/KaTeX_Typewriter-Regular-D3Ib7_Hf.ttf        27.56 kB
+<bundle>/assets/KaTeX_AMS-Regular-BQhdFMY1.woff2             28.08 kB
+<bundle>/assets/KaTeX_Main-Bold-Jm3AIy58.woff                29.91 kB
+<bundle>/assets/KaTeX_Main-Regular-Dr94JaBh.woff             30.77 kB
+<bundle>/assets/KaTeX_Math-BoldItalic-B3XSjfu4.ttf           31.20 kB
+<bundle>/assets/KaTeX_Math-Italic-flOr_0UB.ttf               31.31 kB
+<bundle>/assets/KaTeX_Main-BoldItalic-DzxPMmG6.ttf           32.97 kB
+<bundle>/assets/KaTeX_AMS-Regular-DMm9YOAa.woff              33.52 kB
+<bundle>/assets/KaTeX_Main-Italic-3WenGoN9.ttf               33.58 kB
+<bundle>/assets/KaTeX_Main-Bold-waoOVXN0.ttf                 51.34 kB
+<bundle>/assets/KaTeX_Main-Regular-ypZvNtVU.ttf              53.58 kB
+<bundle>/assets/KaTeX_AMS-Regular-DRggAlZN.ttf               63.63 kB
+<bundle>/assets/style-DSQJR2OY.css                          139.80 kB
+<bundle>/assets/clone-Bn4sxZqh.js                             0.18 kB
+<bundle>/assets/channel-BNdPovVx.js                           0.20 kB
+<bundle>/assets/init-ZxktEp_H.js                              0.26 kB
+<bundle>/assets/chunk-QZHKN3VN-Ldjz7Jy3.js                    0.38 kB
+<bundle>/assets/chunk-FMBD7UC4-a3XeWnJV.js                    0.43 kB
+<bundle>/assets/index-DCBOtqNC.js                             0.45 kB
+<bundle>/assets/chunk-55IACEB6-CE9HBWJS.js                    0.48 kB
+<bundle>/assets/chunk-4BX2VUAB-BRmycazw.js                    0.50 kB
+<bundle>/assets/web-DJw7rpIg.js                               0.61 kB
+<bundle>/assets/stateDiagram-v2-QKLJ7IA2-C0iMj-BU.js          0.67 kB
+<bundle>/assets/classDiagram-6PBFFD2Q-CNAKzTdm.js             0.74 kB
+<bundle>/assets/classDiagram-v2-HSJHXN6E-CNAKzTdm.js          0.74 kB
+<bundle>/assets/infoDiagram-42DDH7IO-jlrnWRO3.js              1.04 kB
+<bundle>/assets/chunk-EDXVE4YY-Cel3QZAP.js                    1.11 kB
+<bundle>/assets/min-BxQpRZxp.js                               1.40 kB
+<bundle>/assets/ordinal-DSZU4PqD.js                           2.18 kB
+<bundle>/assets/index-BYRCLVxx.js                             2.79 kB
+<bundle>/assets/chunk-YZCP3GAM-jesoZ88V.js                    3.73 kB
+<bundle>/assets/diagram-5BDNPKRD-BugoHF9S.js                  5.52 kB
+<bundle>/assets/arc-BqjTmhde.js                               6.95 kB
+<bundle>/assets/diagram-TYMM5635-CQmszz4M.js                  7.47 kB
+<bundle>/assets/defaultLocale-B2RvLBDe.js                     9.37 kB
+<bundle>/assets/pieDiagram-DEJITSTG-6lXfpKPH.js               9.96 kB
+<bundle>/assets/diagram-MMDJMWI5-Cd3_1vk_.js                 11.17 kB
+<bundle>/assets/linear-CH4FPC33.js                           11.25 kB
+<bundle>/assets/index-G207EKlb.js                            17.80 kB
+<bundle>/assets/stateDiagram-FHFEXIEX-DUOnGBUK.js            19.09 kB
+<bundle>/assets/_baseUniq-D7dD_dDa.js                        22.05 kB
+<bundle>/assets/dagre-KV5264BT-DDQSJDdh.js                   23.03 kB
+<bundle>/assets/graph-CKAlgU7A.js                            32.10 kB
+<bundle>/assets/diagram-G4DWMVQ6-p7PStkU5.js                 32.16 kB
+<bundle>/assets/ishikawaDiagram-UXIWVN3A-CrpsHuKw.js         35.23 kB
+<bundle>/assets/kanban-definition-6JOO6SKY-ClJ5Ks_V.js       38.78 kB
+<bundle>/assets/mindmap-definition-QFDTVHPH-CsIUjbnE.js      44.01 kB
+<bundle>/assets/wardleyDiagram-NUSXRM2D-rlVRoCxA.js          44.05 kB
+<bundle>/assets/sankeyDiagram-XADWPNL6-DxODJIjM.js           44.19 kB
+<bundle>/assets/journeyDiagram-VCZTEJTY-DWt2L48F.js          45.27 kB
+<bundle>/assets/erDiagram-SMLLAGMA-DQD6PDL7.js               48.64 kB
+<bundle>/assets/requirementDiagram-MS252O5E-lEc8GlOH.js      52.95 kB
+<bundle>/assets/gitGraphDiagram-UUTBAWPF-DOt629w9.js         58.41 kB
+<bundle>/assets/timeline-definition-GMOUNBTQ-D7dCK60H.js     61.34 kB
+<bundle>/assets/quadrantDiagram-34T5L4WZ-DcUF2VI9.js         62.07 kB
+<bundle>/assets/layout--JogvQyf.js                           63.71 kB
+<bundle>/assets/chunk-OYMX7WX6-BrAhThCf.js                   71.69 kB
+<bundle>/assets/xychartDiagram-5P7HB3ND-HXZR3FT9.js          75.22 kB
+<bundle>/assets/chunk-4TB4RGXK-C5NITX31.js                   80.64 kB
+<bundle>/assets/vennDiagram-DHZGUBPP-B4oZIJEe.js             88.43 kB
+<bundle>/assets/flowDiagram-DWJPFMVM-Dp3yA_Jg.js            103.25 kB
+<bundle>/assets/c4Diagram-AHTNJAMY-U2O5ydkf.js              118.49 kB
+<bundle>/assets/ganttDiagram-T4ZO3ILL-CsUYGXuJ.js           131.26 kB
+<bundle>/assets/blockDiagram-DXYQGD6D-9hcTvQ6g.js           136.48 kB
+<bundle>/assets/sequenceDiagram-FGHM5R23-C0IkxcGh.js        201.93 kB
+<bundle>/assets/cose-bilkent-S5V4N54A-og76-DG0.js           213.47 kB
+<bundle>/assets/architectureDiagram-Q4EWVU46-CRrBJVRk.js    416.19 kB
+<bundle>/assets/wardley-RL74JXVD-DS366dw7.js                935.97 kB
+<bundle>/assets/cytoscape.esm-Cs2fkpnp.js                   956.93 kB
+<bundle>/assets/mermaid.core-RvSajL3x.js                  1,049.01 kB
+<bundle>/workspace.js                                     3,198.66 kB
+✓ built in 43.29s
+390x844 passed
+1280x800 passed

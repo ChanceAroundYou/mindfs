@@ -1,0 +1,5 @@
+command: mindfs whoami
+time_utc: 2026-12-27T17:12:51.381155+00:00
+exit_code: 0
+output (selected fields):
+{"agent": "codex", "node_id": "run-fc5d81e252647615:implement::0", "node_name": "主控", "role": "worker", "root_id": "mindfs", "runflow_id": "run-fc5d81e252647615", "task_id": "task_c4669ddc3a817208"}
