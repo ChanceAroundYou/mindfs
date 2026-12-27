@@ -4,15 +4,28 @@ import (
 	"context"
 )
 
+type projectOwnerAccessSource interface {
+	ProjectOwnerAccess(context.Context, ProjectContext, string) bool
+}
+
+// A persistent registration identifies the task, not the current account.
+// A workspace with a live owner index must still honor explicit revocation.
+func (s *Service) currentProjectOwner(ctx context.Context, main ProjectContext, pilot *ProjectDialogActionPilot) bool {
+	source := s.projectDialogReadGrantSource()
+	if source == nil {
+		return true // Standalone service, local registration only.
+	}
+	owners, ok := source.(projectOwnerAccessSource)
+	return ok && owners.ProjectOwnerAccess(ctx, main, pilot.ActorID)
+}
+
 // Legacy timed registrations retain their stored identity. Only the current
 // authenticated workspace owner can exercise its independent owner authority.
 func (s *Service) legacyProjectOwnerAccess(ctx context.Context, main ProjectContext, pilot *ProjectDialogActionPilot) bool {
 	if s == nil || pilot == nil || pilot.ownerRevision != 0 || pilot.revision() <= 0 || pilot.ActorID == "" || pilot.ActorID != s.ApprovalUser() {
 		return false
 	}
-	source, ok := s.projectDialogReadGrantSource().(interface {
-		ProjectOwnerAccess(context.Context, ProjectContext, string) bool
-	})
+	source, ok := s.projectDialogReadGrantSource().(projectOwnerAccessSource)
 	return ok && source.ProjectOwnerAccess(ctx, main, pilot.ActorID)
 }
 
@@ -37,7 +50,7 @@ func (s *Service) projectIntentRevisionMatches(ctx context.Context, main Project
 		return false
 	}
 	if revision == pilot.revision() {
-		return revision > 0 || (pilot.ownerRevision > 0 && !pilot.injected && pilot.ExpiresAt.IsZero())
+		return revision > 0 || (pilot.ownerRevision > 0 && !pilot.injected && pilot.ExpiresAt.IsZero() && s.currentProjectOwner(ctx, main, pilot))
 	}
 	return revision < 0 && pilot.ownerRevision == 0 && revision == -pilot.revision() && s.legacyProjectOwnerAccess(ctx, main, pilot)
 }

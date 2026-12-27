@@ -22,6 +22,7 @@ import (
 // MandateGeneration / DecisionVersion 只在授权来源解析时填写，用于区分同内容
 // 的重签：撤销或重签后旧工具回调即使看到相同字段也不能复活。
 type ProjectDialogReadGrant struct {
+	WorkspaceOwner    bool // 仅由可信来源在核实当前工作台身份后设置。
 	ActorID           string
 	ProjectID         string
 	RootID            string
@@ -149,7 +150,8 @@ func sameProjectDialogReadGrant(a, b ProjectDialogReadGrant) bool {
 		a.RootID == b.RootID && a.RootInstance == b.RootInstance &&
 		a.Revision == b.Revision && a.RootPath == b.RootPath &&
 		a.ExpiresAt.Equal(b.ExpiresAt) && a.MandateGeneration == b.MandateGeneration &&
-		a.DecisionVersion == b.DecisionVersion &&
+		a.WorkspaceOwner == b.WorkspaceOwner &&
+		(a.DecisionVersion == b.DecisionVersion || (a.WorkspaceOwner && a.ExpiresAt.IsZero())) &&
 		a.Capability.Adapter == b.Capability.Adapter &&
 		a.Capability.Verified == b.Capability.Verified &&
 		a.Capability.ToolPolicyEnforced == b.Capability.ToolPolicyEnforced &&
@@ -158,7 +160,7 @@ func sameProjectDialogReadGrant(a, b ProjectDialogReadGrant) bool {
 		a.Capability.ExternalToolsDisabled == b.Capability.ExternalToolsDisabled
 }
 
-// projectDialogToolSpecs 绑定主对话读取工具。主账户另按原始消息和审批通道绑定建卡工具。
+// projectDialogToolSpecs 绑定主对话读取工具。按原始消息和负责人身份或委托审批通道绑定建卡工具。
 // 仅在服务侧注入了匹配当前项目/根实例/当前根路径且未过期的授权后才启用；
 // 未装配授权来源且没有静态授权时返回 nil,nil（默认关闭）；来源缺失、
 // 未授权、撤销或过期时返回明确拒绝错误。
@@ -263,6 +265,7 @@ func (s *Service) projectDialogToolSpecs(ctx context.Context, turn *ProjectConte
 	if err != nil {
 		return nil, err
 	}
+	owner := source != nil && initial.WorkspaceOwner && initial.ExpiresAt.IsZero() && turn.ContextKey == ProjectMainContextKey && turn.TaskID == ""
 	env := &routerToolEnv{projectReadTarget: check}
 	tools := env.projectDialogReadTools()
 	if s.ProjectTaskIntake != nil && turn.ContextKey == ProjectMainContextKey && turn.TaskID == "" {
@@ -288,13 +291,32 @@ func (s *Service) projectDialogToolSpecs(ctx context.Context, turn *ProjectConte
 				tools = append(tools, env.projectNodeSession(turn, bound))
 			}
 		}
-		if workspaceTaskRequest(msg) && s.ApprovalCreator() != nil && s.ApprovalUser() != "" {
+		if workspaceTaskRequest(msg) && (owner || s.ApprovalCreator() != nil) && s.ApprovalUser() != "" {
 			turn.canCreate = true
 			tools = append(tools, env.projectCreateTask(turn, msg))
 		}
 	}
 	if s.projectPeerReader() != nil && turn.ContextKey == ProjectMainContextKey && turn.TaskID == "" {
 		tools = append(tools, env.projectPeerStatus(turn))
+	}
+	if owner {
+		// Only reads actually bound to this turn may survive an unrelated decision.
+		// The dynamic grant and context binding are checked again on every such call.
+		reads := map[string]bool{"router_capabilities": input.observationCheck != nil}
+		for _, tool := range tools {
+			if tool.Class == RouterToolRead && tool.Mutability == RouterToolReadOnly {
+				reads[tool.Name] = true
+			}
+		}
+		turn.mu.Lock()
+		turn.ownerReadCheck = func(name string) (bool, error) {
+			if !reads[name] {
+				return false, nil
+			}
+			_, err := check()
+			return true, err
+		}
+		turn.mu.Unlock()
 	}
 	for i := range tools {
 		handler, name := tools[i].Handler, tools[i].Name

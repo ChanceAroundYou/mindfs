@@ -68,6 +68,7 @@ type ProjectContextTurn struct {
 	mu                  sync.RWMutex
 	actionMu            sync.Mutex
 	authVersion         int64
+	ownerReadCheck      func(string) (bool, error)
 	gateHeld, canCreate bool
 	holder              *RouterService
 	laneKey             string
@@ -356,7 +357,7 @@ func (rs *RouterService) finishProjectContextTurnInternal(turn *ProjectContextTu
 }
 
 // ValidateToolCall 校验工具调用所属 turn 仍是当前活动 turn，且捕获的授权版本
-// 仍等于项目最新决定版本；旧回调/过期动作在这里被拒。
+// 仍等于项目最新决定版本。负责人读取可在重新核实身份及绑定后继续。
 func (t *ProjectContextTurn) ValidateToolCall(ctx context.Context, toolName string) error {
 	if t == nil || t.holder == nil {
 		return fmt.Errorf("%w: %s", ErrProjectContextTurnInactive, toolName)
@@ -386,8 +387,17 @@ func (t *ProjectContextTurn) ValidateToolCall(ctx context.Context, toolName stri
 	if err != nil {
 		return err
 	}
-	captured := t.AuthorizationVersion()
+	t.mu.RLock()
+	captured, readCheck := t.authVersion, t.ownerReadCheck
+	t.mu.RUnlock()
 	if current != captured {
+		if current > captured && readCheck != nil {
+			if read, err := readCheck(toolName); err != nil {
+				return err
+			} else if read {
+				return verifyProjectTurnBindingForReplay(ctx, store, t, true)
+			}
+		}
 		return fmt.Errorf("%w: tool %s captured version %d, current %d",
 			ErrProjectContextAuthVersionStale, toolName, captured, current)
 	}

@@ -62,7 +62,9 @@ func testProjectProfileOwnerIsolation(t *testing.T, role nodeinfo.Role) {
 		}
 		roots[i] = root.ID
 		handler := mgr.NewHTTPHandler(ws, "test")
-		ws.Kanban.SetApprovalUserProvider(ws.RuntimeUserID)
+		if ws.Kanban.ApprovalCreator() != nil || ws.Kanban.ApprovalUser() != ws.RuntimeUserID() {
+			t.Fatalf("profile %d: workspace identity should be wired before approval adapter", i)
+		}
 		routes := handler.Routes()
 		call := func(method, path, body string, want int) map[string]any {
 			t.Helper()
@@ -161,6 +163,10 @@ func testProjectProfileOwnerIsolation(t *testing.T, role nodeinfo.Role) {
 		v, e := ws.ProjectPilotControl.Workspace(ctx, roots[i])
 		if e != nil || v.Active != (i == 1) {
 			t.Fatalf("profile %d revocation access=%v err=%v", i, v.Active, e)
+		}
+		pre, err := ws.Kanban.ProjectPilotPreflight(ctx, roots[i], ids[i])
+		if err != nil || pre.Pilot.Eligible != (i == 1) {
+			t.Errorf("profile %d after revocation: task eligible=%v err=%v", i, pre.Pilot.Eligible, err)
 		}
 		if ws.Kanban.ProjectTaskIntake == nil {
 			t.Fatalf("profile %d lacks dialog task intake", i)

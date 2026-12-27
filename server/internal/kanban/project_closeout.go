@@ -51,14 +51,14 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 			}, []string{"text", "evidence_class"})}
 			required = append(required, "items")
 		}
-		description := "申请对已移交的指定任务和当前 Run 执行" + kind + "；验收与完成必须有可核验的证据，归档只允许终态。根据实际回执继续，approval_requested 时等待用户决定。"
+		description := "对指定任务和当前 Run 执行" + kind + "。验收与完成必须有可核验的证据，归档只允许终态。"
 		if kind == "record_acceptance" {
 			description += "非文件成果先经 project_review，再使用 nonfile_evidence 的 node_id 和 evidence_ref 登记 independent_verification。"
 		}
 		if kind == "control_run" {
 			properties["control"] = projectRunControlSchema()
 			required = append(required, "control")
-			description = "按当前 run_id 和 revision 逐项申请 pause 暂停、resume 恢复已暂停运行、edit 修改未执行部分（提供完整 graph）、answer 回答 Worker 问题（ask_id 和 answers）。不能回答审批。"
+			description = "按当前 run_id 和 revision 操作。 pause 暂停、resume 恢复已暂停运行、edit 修改未执行部分（提供完整 graph）、answer 回答 Worker 问题（ask_id 和 answers）。不能回答审批。"
 		}
 		if kind == "review" {
 			properties["reviewer"] = objectSchema(map[string]any{
@@ -67,18 +67,18 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 				"effort": map[string]any{"type": "string", "enum": []string{"low", "medium", "high", "xhigh", "max"}},
 			}, []string{"agent", "model", "effort"})
 			required = append(required, "reviewer")
-			description = "申请由独立只读复核者核对当前 Run 的 Git 提交和已确认的非文件成果。批准后异步执行，必须查询 project_inspect 的 review 结果。"
+			description = "由独立只读复核者核对当前 Run 的 Git 提交和已确认的非文件成果。受理后异步执行，必须查询 project_inspect 的 review 结果。"
 		}
 		if kind == "schedule_check" {
 			properties["at"] = map[string]any{"type": "string", "description": "RFC3339，含时区"}
 			properties["reason"] = map[string]any{"type": "string"}
 			required = append(required, "at", "reason")
-			description = "申请为当前 Run 安排一次有明确原因的未来检查。优先等待已有事件，无变化不轮询。"
+			description = "为当前 Run 安排一次有明确原因的未来检查。优先等待已有事件，无变化不轮询。"
 		}
 		if kind == "control_node" {
 			properties["operation"] = map[string]any{"type": "string", "enum": projectNodeOperations}
 			required = append(required, "operation")
-			description = "对当前 Run 的精确节点执行行申请一次批准。send 向运行中 Worker 追加指令；interrupt 中断；resume 恢复失败或待恢复节点；reconcile 核对节点状态投影，不代替验收。先查 project_inspect(nodes)，每次只申请一项。"
+			description = "先查 project_inspect(nodes)，对当前 Run 中指定的节点执行一项操作。send 向运行中 Worker 追加指令，interrupt 中断，resume 恢复失败或待恢复节点，reconcile 核对节点状态投影。"
 		}
 		if kind == "request_repair" || kind == "control_node" {
 			properties["node_run_id"] = map[string]any{"type": "string", "description": "本次 Run 的节点执行行 ID，非图节点名"}
@@ -89,6 +89,7 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 			properties["summary"] = map[string]any{"type": "string"}
 			required = append(required, "summary")
 		}
+		description += "根据实际回执继续，仅在 approval_requested 时等待原卡决定。"
 		in.Tools = append(in.Tools, RouterToolSpec{Name: name, Description: description, Object: RouterToolTask, Action: kind, Class: RouterToolWrite, Mutability: RouterToolMutable, InputSchema: objectSchema(properties, required), Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			return executeProjectCloseout(ctx, turn, store, pilot, kind, raw)
 		}})
@@ -373,6 +374,11 @@ func priorCloseoutReceipt(ctx context.Context, store *TaskStore, p projectCloseo
 		return "", true, err
 	}
 	p.Stamp = saved.Stamp
+	// An already executed owner action may be read back after the same turn
+	// advanced. This branch returns a receipt only, never a new execution.
+	if a.Status == PendingAskStatusExecuted && a.DecidedBy == PendingAskActorController && ProjectDecisionActorValid(a) && p.Version > saved.Version && saved.Version == snap.ExpectedVersion {
+		p.Version = saved.Version
+	}
 	if !reflect.DeepEqual(saved, p) || a.ActionKind != "project."+p.Kind || a.UserID != user || a.TaskID != p.Args.TaskID ||
 		a.RootID != p.Ref.RootID || a.ActionPayload["action_id"] != id || a.ActionPrecondition["snapshot_hash"] != projectPayloadHash(snap.Payload) {
 		return "", true, ErrProjectActionSubmitConflict

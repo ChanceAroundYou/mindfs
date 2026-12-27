@@ -65,15 +65,18 @@ func (s *Service) requestProjectActionApproval(ctx context.Context, store *TaskS
 	if err := snap.save(ctx, store, i.RequestID); err != nil {
 		return err
 	}
-	creator := s.ApprovalCreator()
-	if creator == nil {
-		return nil
-	}
 	if user := s.ApprovalUser(); user != "" && user != i.ActorID {
 		return ErrPendingAskUnauthorized
 	}
 	if routineProjectAction(i, snap) {
 		return s.applyProjectOwnerPolicy(ctx, store, i, snap)
+	}
+	creator := s.ApprovalCreator()
+	if creator == nil {
+		if i.PilotExpiresNS < 0 {
+			return fmt.Errorf("%w: approval_channel_missing", ErrProjectActionNotAuthorized)
+		}
+		return nil
 	}
 	id, err := creator.CreateTaskApproval(ctx, snap.approval(i))
 	if err != nil || id == "" {

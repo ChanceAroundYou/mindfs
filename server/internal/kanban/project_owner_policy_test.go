@@ -3,12 +3,21 @@ package kanban
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
 )
 
 func TestProjectOwnerPolicyStartsOriginalRun(t *testing.T) {
+	for _, channel := range []bool{true, false} {
+		t.Run(fmt.Sprintf("approval_channel_%t", channel), func(t *testing.T) {
+			testOwnerDirectStart(t, channel)
+		})
+	}
+}
+
+func testOwnerDirectStart(t *testing.T, channel bool) {
 	var fx *lcDialogActionFixture
 	var reply lcActionToolReply
 	fx = newLCDialogActionFixture(t, "owner_policy", func(ctx context.Context, req RouterAgentRequest) (RouterAgentResult, error) {
@@ -22,7 +31,15 @@ func TestProjectOwnerPolicyStartsOriginalRun(t *testing.T) {
 	state := fx.switchTaskToProject(t, "task-a")
 	user := func() string { return "operator-dialog-pilot" }
 	fx.svc.SetApprovalUserProvider(user)
-	fx.svc.SetApprovalCreator(NewPendingAskApprovalLifecycle(fx.svc, user))
+	if channel {
+		fx.svc.SetApprovalCreator(NewPendingAskApprovalLifecycle(fx.svc, user))
+	}
+	// No observer or crash may see a routine operation as an open user request.
+	if _, err := fx.store.db.ExecContext(t.Context(), `CREATE TRIGGER check_owner_insert BEFORE INSERT ON pending_asks
+	WHEN NEW.action_kind='project.start_workflow' AND (NEW.status<>'executing' OR NEW.execution_claim_token='' OR NEW.expires_at<>'')
+	BEGIN SELECT RAISE(ABORT,'routine action entered approval queue'); END`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := fx.svc.BindProjectTask(context.Background(), fx.rootID, fx.tasks["task-a"], state.Generation, user()); err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +49,7 @@ func TestProjectOwnerPolicyStartsOriginalRun(t *testing.T) {
 		t.Fatalf("expected actual start, got %+v", reply)
 	}
 	a := mustResumeAsk(t, fx, msg.ID)
-	if a.Status != PendingAskStatusExecuted || a.DecidedBy != PendingAskActorController {
+	if a.Status != PendingAskStatusExecuted || a.DecidedBy != PendingAskActorController || a.ExecutionClaimedBy != projectOwnerDecision || a.ExpiresAt != nil {
 		t.Fatalf("decision %v/%v", a.Status, a.DecidedBy)
 	}
 }
@@ -66,58 +83,43 @@ func TestProjectOwnerPolicyCloseoutLifecycle(t *testing.T) {
 	if _, err = f.svc.BindProjectTask(ctx, f.rootID, f.tasks["task-a"], state.Generation, f.svc.ApprovalUser()); err != nil {
 		t.Fatal(err)
 	}
-	for _, step := range []struct {
+	f.svc.SetApprovalCreator(nil)
+	steps := []struct {
 		kind   string
 		fields map[string]any
 	}{
 		{"record_acceptance", lcEvidence("result.txt")},
 		{"complete_task", map[string]any{"summary": "verified result"}},
 		{"archive_task", nil},
-	} {
-		t.Run(step.kind, func(t *testing.T) {
-			f.next = func(ctx context.Context, req RouterAgentRequest) error {
-				args := map[string]any{"task_id": f.tasks["task-a"], "run_id": "run-closeout", "action_seq": 0}
-				for k, v := range step.fields {
-					args[k] = v
-				}
-				raw, _ := json.Marshal(args)
-				for _, tool := range req.Tools {
-					if tool.Name == "project_"+step.kind {
-						reply, err := tool.Handler(ctx, raw)
-						if err != nil {
-							return err
-						}
-						var got ProjectActionSubmitResult
-						if err := json.Unmarshal([]byte(reply), &got); err != nil {
-							return err
-						}
-						if !got.Processed || got.State != ProjectActionSubmitProcessed || got.RunID != "run-closeout" {
-							t.Errorf("%s result: %s", step.kind, reply)
-						}
-						if step.kind != "archive_task" {
-							replay, err := tool.Handler(ctx, raw)
-							if err != nil {
-								t.Errorf("replay %s: %v", step.kind, err)
-								return nil
-							}
-							var again ProjectActionSubmitResult
-							if err := json.Unmarshal([]byte(replay), &again); err != nil {
-								return err
-							}
-							if !again.Processed || again.ActionID != got.ActionID || again.RunID != got.RunID {
-								t.Errorf("replay: %s", replay)
-							}
-						}
-						return nil
-					}
-				}
-				t.Errorf("missing %s", step.kind)
-				return nil
-			}
-			f.seq++
-			f.postAndServe(t, fmt.Sprintf("owner-closeout-%d", f.seq), "处理当前工作")
-		})
 	}
+	f.next = func(ctx context.Context, req RouterAgentRequest) error {
+		tools := make(map[string]RouterToolSpec)
+		for _, tool := range req.Tools {
+			tools[tool.Name] = tool
+		}
+		for seq, step := range steps {
+			tool := tools["project_"+step.kind]
+			if tool.Handler == nil {
+				return fmt.Errorf("missing tool %s", step.kind)
+			}
+			args := map[string]any{"task_id": f.tasks["task-a"], "run_id": "run-closeout", "action_seq": seq}
+			for k, v := range step.fields {
+				args[k] = v
+			}
+			got, err := lcInvokeActionTool(ctx, tool, args)
+			if err != nil || !got.Processed || got.State != string(ProjectActionSubmitProcessed) || got.RunID != "run-closeout" || got.ActionID == "" {
+				return fmt.Errorf("%s: %+v err=%v", step.kind, got, err)
+			}
+			if step.kind != "archive_task" {
+				again, err := lcInvokeActionTool(ctx, tool, args)
+				if err != nil || !again.Processed || again.ActionID != got.ActionID || again.RunID != got.RunID {
+					return fmt.Errorf("replay %s: %+v err=%v", step.kind, again, err)
+				}
+			}
+		}
+		return nil
+	}
+	f.postAndServe(t, "owner-closeout", "处理当前工作")
 	task, err := f.store.GetTask(ctx, f.tasks["task-a"])
 	if err != nil || task.Status != StatusSuccess || task.ArchivedAt == "" {
 		t.Fatalf("task=%+v err=%v", task, err)
@@ -193,5 +195,110 @@ func TestProjectOwnerRejectsUndatedLegacyPilot(t *testing.T) {
 	p.injected = true
 	if svc.projectIntentRevisionMatches(ctx, ProjectContext{}, p, -5) {
 		t.Fatal("injected owner identity accepted")
+	}
+}
+
+func TestProjectOwnerClaimPreservesUserCard(t *testing.T) {
+	ctx := t.Context()
+	store := newPendingAskTestStore(t)
+	in := pendingApprovalDecisionInput()
+	in.Source, in.ActionKind = PendingAskSourceActionGate, PendingAskActionProjectStartWorkflow
+	original, err := store.CreatePendingAsk(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []PendingAskStatus{PendingAskStatusPending, PendingAskStatusRejected} {
+		if status == PendingAskStatusRejected {
+			if _, err = store.DecideApproval(ctx, original.ID, PendingAskDecisionInput{Decision: PendingAskDecisionReject, ActorRole: PendingAskActorUser, ActorUserID: in.UserID}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := store.createPendingAsk(ctx, in, true)
+		if err != nil || got.ID != original.ID || got.Status != status || got.ExecutionClaimToken != "" || got.DecidedBy == PendingAskActorController {
+			t.Fatalf("old card changed: %+v %v", got, err)
+		}
+	}
+}
+
+func TestProjectOwnerClaimConcurrentReplay(t *testing.T) {
+	store := newPendingAskTestStore(t)
+	store.db.SetMaxOpenConns(1)
+	in := pendingApprovalDecisionInput()
+	in.Source, in.ActionKind, in.ExpiresAt = PendingAskSourceActionGate, PendingAskActionProjectStartWorkflow, nil
+	const n = 8
+	results := make(chan PendingAsk, n)
+	for k := range n {
+		go func(input PendingAskCreate) {
+			input.ID = fmt.Sprintf("claim-%d", k)
+			got, err := NewPendingAskStore(store.db).createPendingAsk(t.Context(), input, true)
+			if err != nil {
+				t.Errorf("claim: %v", err)
+			}
+			results <- got
+		}(in)
+	}
+	var first PendingAsk
+	for k := range n {
+		got := <-results
+		if k == 0 {
+			first = got
+		}
+		if got.Status != PendingAskStatusExecuting || got.ID != first.ID || got.ExecutionClaimToken == "" || got.ExecutionClaimToken != first.ExecutionClaimToken || got.DecidedBy != PendingAskActorController {
+			t.Errorf("inconsistent claim: %+v", got)
+		}
+	}
+}
+
+func TestProjectOwnerMultiStartSameTurn(t *testing.T) {
+	f := newLCDialogActionFixture(t, "multi-start", nil)
+	f.svc.SetApprovalUserProvider(func() string { return "operator" })
+	for _, label := range []string{"task-a", "task-b"} {
+		state := f.switchTaskToProject(t, label)
+		if _, err := f.svc.BindProjectTask(t.Context(), f.rootID, f.tasks[label], state.Generation, "operator"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runs := map[string]string{}
+	f.agent.run = func(ctx context.Context, req RouterAgentRequest) (RouterAgentResult, error) {
+		tool, err := lcFindActionTool(req)
+		if err != nil {
+			return RouterAgentResult{}, err
+		}
+		for seq, label := range []string{"task-a", "task-b"} {
+			id := f.tasks[label]
+			args := lcNotifyActionArgs(seq, id, label)
+			got, err := lcInvokeActionTool(ctx, tool, args)
+			if err != nil || !got.Started || got.TaskID != id || got.RunID == "" {
+				return RouterAgentResult{}, fmt.Errorf("start %s: %+v %v", id, got, err)
+			}
+			runs[label] = got.RunID
+		}
+		return RouterAgentResult{SessionKey: req.SessionKey, FinalText: "done"}, nil
+	}
+	msg := f.postMessage(t, "multi-start", "处理两个任务")
+	if _, err := f.svc.RunProjectDialogTurn(t.Context(), msg, 10*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 2 || runs["task-a"] == runs["task-b"] {
+		t.Fatalf("runs=%v", runs)
+	}
+}
+
+func TestProjectOwnerNonroutineWithoutApprovalChannel(t *testing.T) {
+	f := newLCDialogActionFixture(t, "no-channel", nil)
+	f.svc.SetApprovalUserProvider(func() string { return "operator" })
+	i := ProjectActionIntent{RequestID: "no-channel", Scope: projectActionScopeStartWorkflow, ActorID: "operator", TaskID: f.tasks["task-a"], PilotExpiresNS: -1}
+	graph := WorkflowDefinition{Nodes: []WorkflowNode{{Kind: NodeKindLoop, Params: map[string]any{"graph": WorkflowDefinition{Nodes: []WorkflowNode{{Kind: "unknown"}}}}}}}
+	if routineProjectGraph(graph) {
+		t.Fatal("nested unknown step classified as routine")
+	}
+	payload, _ := json.Marshal(projectActionDecisionPayload{Version: projectActionPayloadVersion, TaskID: i.TaskID, WorkflowVersion: WorkflowVersion{Graph: graph}})
+	snap := projectActionSnapshot{"no-channel", 0, string(payload)}
+	if err := f.svc.requestProjectActionApproval(t.Context(), f.store, i, snap); !errors.Is(err, ErrProjectActionNotAuthorized) {
+		t.Fatalf("nonroutine requires approval: %v", err)
+	}
+	var count int
+	if err := f.store.db.QueryRow("SELECT count(*) FROM pending_asks").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("claims=%d err=%v", count, err)
 	}
 }

@@ -80,7 +80,8 @@ func (r *projectDialogReadGrantSource) ResolveProjectDialogReadGrant(ctx context
 		return nil, err
 	}
 	return &kanban.ProjectDialogReadGrant{
-		ActorID: ownerID, ProjectID: req.Ref.ProjectID,
+		WorkspaceOwner: r.workspaceProjectOwner(req),
+		ActorID:        ownerID, ProjectID: req.Ref.ProjectID,
 		RootID: req.Ref.RootID, RootInstance: req.Ref.RootInstance, Revision: req.Ref.Revision,
 		RootPath: strings.TrimSpace(req.RootPath), Capability: capability,
 		ExpiresAt:         mandate.ExpiresAt.UTC(),

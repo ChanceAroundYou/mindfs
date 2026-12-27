@@ -57,6 +57,12 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 		}
 		// Only expose targets captured for this turn, even if another project has
 		// a registration in the same root. Recheck each captured grant now.
+		// A plan change keeps observation available, but it invalidates writes
+		// from this turn. Report that distinction before the next tool call.
+		writeErr := turn.ValidateToolCall(ctx, "project_create_task")
+		if writeErr != nil && !errors.Is(writeErr, ErrProjectContextAuthVersionStale) {
+			return "", writeErr
+		}
 		targets := turn.dialogTargets
 		if len(targets) == 0 && turn.dialogPilot != nil {
 			targets = map[string]*ProjectDialogActionPilot{turn.dialogPilot.TaskID: turn.dialogPilot}
@@ -83,7 +89,7 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 			s := svc.taskPilotStatus(ctx, projectDialogMainBinding(turn), id)
 			// A replacement grant is not part of this turn's authority.
 			eligible := s.Eligible && svc.taskPilot(turn.RootID, id) == targets[id]
-			available := eligible && turn.hasApprovalFor(ctx, targets[id])
+			available := writeErr == nil && eligible && turn.hasApprovalFor(ctx, targets[id])
 			policy := "unavailable"
 			if eligible {
 				policy = "timed_delegation"
@@ -115,6 +121,8 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 		}
 		reason := ""
 		switch {
+		case writeErr != nil:
+			reason = "decision_version_changed"
 		case !turn.CanCreateProjectTask():
 			reason = "workspace_user_turn_required"
 		}
@@ -150,6 +158,9 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 			}
 		}
 		describe("router_read_node_session", workerReason, false)
+		if writeErr != nil {
+			reason = "decision_version_changed"
+		}
 		for _, name := range []string{projectActionToolName, "project_record_acceptance", "project_request_repair", "project_control_node", "project_review", "project_schedule_check", "project_control_run", "project_complete_task", "project_archive_task"} {
 			describe(name, reason, anyDelegated)
 			row := rows[name]

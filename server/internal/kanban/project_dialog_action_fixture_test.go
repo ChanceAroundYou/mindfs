@@ -164,10 +164,25 @@ func (f *lcDialogActionFixture) serveProjectDialog(t *testing.T, msg ProjectDial
 		case <-time.After(3 * time.Second):
 		}
 	}()
-	waitForCondition(t, func() bool {
-		r, err := f.store.ProjectInbox().GetReceipt(ctx, projectDialogInboxRequestID(msg.ID))
-		return err == nil && r.State == ProjectInboxProcessed
-	})
+	// One turn can now run several SQLite-backed actions. Wait for the
+	// actual receipt even under -race and surface early dispatcher failures.
+	wait, stop := context.WithTimeout(ctx, 10*time.Second)
+	defer stop()
+	for {
+		r, err := f.store.ProjectInbox().GetReceipt(wait, projectDialogInboxRequestID(msg.ID))
+		if err == nil && r.State == ProjectInboxProcessed {
+			break
+		}
+		select {
+		case err := <-done:
+			stopped = true
+			cancel()
+			t.Fatalf("dispatcher exited before processing %s: %v", msg.ID, err)
+		case <-wait.Done():
+			t.Fatalf("message %s not processed: state=%s err=%v", msg.ID, r.State, err)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
 	cancel()
 	select {
 	case err := <-done:

@@ -260,6 +260,8 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 		workspaceBuildTestSeam.readGrant == nil {
 		src := newProjectDialogReadGrantSource(m, services.Kanban).(*projectDialogReadGrantSource)
 		src.accountID, src.projects, src.owners = userID, projects, owners
+		// Workspace identity is needed before the optional approval channel is attached.
+		services.Kanban.SetApprovalUserProvider(services.RuntimeUserID)
 		services.Kanban.SetProjectDialogReadGrantSource(src)
 		if projects != nil && owners != nil {
 			services.ProjectPilotControl = m.pilotControl(services, src)

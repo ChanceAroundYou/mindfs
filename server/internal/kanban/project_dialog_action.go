@@ -148,6 +148,9 @@ func validateProjectDialogActionTarget(ctx context.Context, store *TaskStore, sv
 		strings.TrimSpace(pilot.TaskID) == "" || pilot.BindingRevision < 1 || pilot.CutoverGeneration < 1 {
 		return ProjectCutoverState{}, fmt.Errorf("%w: incomplete explicit pilot", ErrProjectDialogActionPilotInvalid)
 	}
+	if pilot.ownerRevision > 0 && !svc.currentProjectOwner(ctx, main, pilot) {
+		return ProjectCutoverState{}, fmt.Errorf("%w: workspace owner no longer active", ErrProjectDialogActionPilotStale)
+	}
 	if !pilot.ExpiresAt.IsZero() && !time.Now().UTC().Before(pilot.ExpiresAt.UTC()) && !svc.legacyProjectOwnerAccess(ctx, main, pilot) {
 		return ProjectCutoverState{}, fmt.Errorf("%w: pilot expired", ErrProjectDialogActionPilotStale)
 	}
@@ -321,7 +324,7 @@ func requireProjectDialogActionAuthorization(ctx context.Context, turn *ProjectC
 	return denied
 }
 
-// HasPilotApprovalChannel binds the issuer to this turn. The tool handler
+// HasPilotApprovalChannel checks owner authority or a delegated approval channel. The handler
 // revalidates task, cutover generation and authorization on each invocation.
 func (t *ProjectContextTurn) HasPilotApprovalChannel(ctx context.Context) bool {
 	if t == nil || t.dialogPilot == nil {
@@ -343,8 +346,16 @@ func (t *ProjectContextTurn) hasApprovalFor(ctx context.Context, pilot *ProjectD
 		return false
 	}
 	s := t.holder.service
-	return pilot.ActorID != "" && pilot.ActorID == s.ApprovalUser() && s.ApprovalCreator() != nil &&
-		(pilot.ExpiresAt.IsZero() || time.Now().Before(pilot.ExpiresAt) || t.legacyOwnerAccess(ctx, pilot)) && s.taskPilot(t.RootID, pilot.TaskID) == pilot
+	if pilot.ActorID == "" || pilot.ActorID != s.ApprovalUser() || s.taskPilot(t.RootID, pilot.TaskID) != pilot {
+		return false
+	}
+	if pilot.ownerRevision > 0 {
+		return !pilot.injected && pilot.ExpiresAt.IsZero() && s.currentProjectOwner(ctx, projectDialogMainBinding(t), pilot)
+	}
+	if t.legacyOwnerAccess(ctx, pilot) {
+		return true
+	}
+	return s.ApprovalCreator() != nil && (pilot.ExpiresAt.IsZero() || time.Now().Before(pilot.ExpiresAt))
 }
 
 func prepareTurnAction(ctx context.Context, in *ProjectContextRunInput, turn *ProjectContextTurn, agent string) error {

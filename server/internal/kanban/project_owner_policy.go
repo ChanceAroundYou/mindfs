@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"time"
 )
 
@@ -91,7 +92,7 @@ func (s *Service) applyProjectOwnerPolicy(ctx context.Context, store *TaskStore,
 	askStore := NewPendingAskStore(store.db)
 	id := newID("ask")
 	original := pendingAskCreateFromTaskApproval(snap.approval(i), id, i.ActorID, time.Now(), nil, 0)
-	a, err := askStore.CreatePendingAsk(ctx, original)
+	a, err := askStore.createPendingAsk(ctx, original, true)
 	if err != nil {
 		return err
 	}
@@ -107,14 +108,6 @@ func (s *Service) applyProjectOwnerPolicy(ctx context.Context, store *TaskStore,
 			}
 		}
 		return ErrProjectActionSubmitUnknown
-	}
-	a, err = askStore.DecideApproval(ctx, a.ID, PendingAskDecisionInput{Decision: PendingAskDecisionApprove, ActorRole: PendingAskActorController, ActorUserID: i.ActorID, Note: projectOwnerDecision})
-	if err != nil {
-		return err
-	}
-	a, err = askStore.ClaimApprovalExecution(ctx, a.ID, PendingAskExecutionClaim{ActorRole: PendingAskActorController, ClaimedBy: projectOwnerDecision})
-	if err != nil {
-		return err
 	}
 	result, runErr := s.ResumeApprovedProjectAction(ctx, a)
 	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -133,5 +126,32 @@ func (s *Service) applyProjectOwnerPolicy(ctx context.Context, store *TaskStore,
 	if runErr != nil || err != nil {
 		return errors.Join(runErr, err)
 	}
+	advanceOwnerTurn(finish, store, i, snap)
 	return &projectOwnerResult{result, i.TaskID}
+}
+
+// A completed decision can advance only the issuing turn, by exactly one.
+// Never adopt a concurrent change. On a failed lookup the receipt remains
+// valid, and the next write will be rejected by the usual version check.
+func advanceOwnerTurn(ctx context.Context, store *TaskStore, i ProjectActionIntent, snap projectActionSnapshot) {
+	t, ok := ProjectContextTurnFromContext(ctx)
+	if !ok || t.ProjectID != i.ProjectID || t.RootID != i.RootID || t.Ref.NodeID != i.NodeID || t.Ref.RootInstance != i.RootInstance || t.Ref.Revision != i.Revision || t.AuthorizationVersion() != snap.ExpectedVersion {
+		return
+	}
+	suffix, kind := ":closeout:", "project_"+i.Scope
+	if i.Scope == projectActionScopeStartWorkflow {
+		suffix, kind = ":action:", projectActionDecisionKind
+	}
+	if snap.DecisionID != t.TurnID+suffix+strconv.Itoa(i.ActionSeq) {
+		return
+	}
+	d, found, err := loadProjectDecisionByID(ctx, store, t.ProjectID, snap.DecisionID)
+	if err != nil || !found || d.RequestID != snap.DecisionID+":decision" || d.Kind != kind || d.PayloadJSON != snap.Payload || d.Version != snap.ExpectedVersion+1 {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.authVersion == snap.ExpectedVersion {
+		t.authVersion = d.Version
+	}
 }
