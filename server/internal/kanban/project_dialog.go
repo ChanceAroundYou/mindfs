@@ -131,6 +131,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_project_dialog_client
   WHERE client_message_id <> '';
 CREATE INDEX IF NOT EXISTS idx_project_dialog_order
   ON project_dialog_messages(root_id, project_id, context_key, seq);
+CREATE TABLE IF NOT EXISTS project_upload_proofs (
+  message_id TEXT PRIMARY KEY, root_id TEXT NOT NULL, project_id TEXT NOT NULL,
+  node_id TEXT NOT NULL, root_instance TEXT NOT NULL, revision INTEGER NOT NULL, owner_id TEXT NOT NULL,
+  body_digest TEXT NOT NULL, proof_json TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS project_dialog_process (
   request_id TEXT PRIMARY KEY, host TEXT NOT NULL, pid INTEGER NOT NULL,
   node_id TEXT NOT NULL, root_instance TEXT NOT NULL, revision INTEGER NOT NULL
@@ -218,7 +223,15 @@ func (s *Service) PostProjectDialogMessage(ctx context.Context, in ProjectDialog
 	clientMessageID := strings.TrimSpace(in.ClientMessageID)
 	replyID := strings.TrimSpace(in.ReplyID)
 	attachments := normalizeProjectDialogAttachments(in.Attachments)
-	if origin == ProjectDialogOriginUser && source == "workspace" && timeline == "project-main" && contextKey == ProjectMainContextKey {
+	workspace := origin == ProjectDialogOriginUser && source == "workspace" && timeline == "project-main" && contextKey == ProjectMainContextKey
+	var proof *uploadProof
+	if workspace {
+		if context.Ref == ref && (strings.TrimSpace(in.OwnerID) == "" || context.OwnerID == ownerID) {
+			proof, err = store.newUploadProof(ctx, context, in.Body, clientMessageID, replyID)
+			if err != nil {
+				return ProjectDialogMessage{}, false, err
+			}
+		}
 		attachments = workspaceUploads(store.root, in.Body)
 	}
 	if attachments == nil {
@@ -253,7 +266,7 @@ func (s *Service) PostProjectDialogMessage(ctx context.Context, in ProjectDialog
 		if existing.ClientMessageID != clientMessageID || (replyID != "" && existing.ReplyID != replyID) ||
 			existing.Body != in.Body || existing.Origin != origin || existing.Source != source ||
 			existing.Timeline != timeline || existing.ReplyToID != replyToID ||
-			!slices.Equal(existing.Attachments, attachments) {
+			(!workspace && !slices.Equal(existing.Attachments, attachments)) {
 			return ProjectDialogMessage{}, false, ErrQueuedMessageConflict
 		}
 		// 旧版可能只保存了正文。重传补齐缺失记录，不重开已答问题，也不补派收据。
@@ -298,6 +311,9 @@ ON CONFLICT(root_id, project_id, context_key) DO NOTHING`,
 		OwnerID: context.OwnerID, Sequence: seq, ReplyID: replyID, ReplyToID: replyToID,
 		ClientMessageID: clientMessageID, Body: in.Body, Origin: origin, Source: source,
 		Timeline: timeline, Attachments: attachments, State: "recorded", CreatedAt: now,
+	}
+	if err := saveUploadProof(ctx, tx, current, msgID, msg.Body, proof); err != nil {
+		return ProjectDialogMessage{}, false, err
 	}
 	if err := commitProjectDialogMessage(ctx, tx, msg, projectDialogInboxReceipt{
 		inbox:          store.ProjectInbox().WithTx(tx),

@@ -25264,6 +25264,13 @@ groups:
       - server/internal/kanban/project_retired_entry_test.go
       # TestProjectLegacyBinaryRelocation 核对停机搬迁后的图片内容及无归属的旧绝对路径。
       - server/internal/kanban/project_legacy_binary_test.go
+      # 保留附件原序号和来源摘要。否则迁库后读取第一份附件可能返回第二份文件。
+      # TestProjectUploadProvenance 和 TestProjectUploadPartialSnapshot 核对内容与补件。
+      # 双库恢复不得借用旧节点的退出凭证，工作流留言重放不得改变所选版本。
+      - server/internal/kanban/project_upload_proof.go
+      - server/internal/kanban/project_upload_relocation_test.go
+      - server/internal/kanban/project_dialog_recovery_peer_test.go
+      - server/internal/kanban/project_retired_selection_test.go
       # TestProjectDialogRecoveryChangedBinding 防止旧回执写入新代次。
       - server/internal/kanban/project_dialog_recovery_binding_test.go
       - server/internal/kanban/project_legacy_assets_test.go
@@ -26024,6 +26031,9 @@ groups:
       # 项目主对话单回合消费：锁内核实原文/上下文，授权与提示通过后消费收据；
       # 同文新 ID、失败、无效授权、重传、旧目标/撤权/无收据与并发只调用一次。
       - server/internal/kanban/project_dialog_consume_test.go
+      - server/internal/kanban/project_upload_relocation_test.go
+      - server/internal/kanban/project_dialog_recovery_peer_test.go
+      - server/internal/kanban/project_retired_selection_test.go
       - server/internal/kanban/project_dialog_consume_edge_test.go
       - server/internal/kanban/project_dialog_completion_test.go
       - server/internal/kanban/project_dialog_stop_test.go
@@ -26600,6 +26610,10 @@ groups:
       - 'server/internal/kanban/project_dialog_crash_test.go:func TestProjectDialogProcessExit('
       - 'server/internal/kanban/service_comments_router.go:settledProjectComment(ctx, tx, s.root.ID, in)'
       - 'server/internal/kanban/project_retired_entry_test.go:func TestProjectRetiredEntryReplayAfterProcessingAndRestart('
+      - 'server/internal/kanban/project_upload_proof.go:func (store *TaskStore) BindLegacyUploadSnapshot('
+      - 'server/internal/kanban/project_upload_relocation_test.go:func TestProjectUploadProvenance('
+      - 'server/internal/kanban/project_dialog_recovery_peer_test.go:func TestProjectDialogRecoveryPeerProcessIsolation('
+      - 'server/internal/kanban/project_retired_selection_test.go:func TestProjectRetiredSelectionReplayAfterRestart('
       - 'server/internal/kanban/project_dialog_consume_test.go:func TestLCProjectDialogConsume('
       - 'server/internal/kanban/project_dialog_consume_edge_test.go:func TestLCProjectDialogConsumeEdgeCases('
       - 'server/internal/kanban/project_context_turns.go:runErr = commitProjectDialogAnswerWithPlan('

@@ -3,6 +3,7 @@ package kanban
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -90,7 +91,7 @@ func TestProjectDialogRecoveryPeerProcessIsolation(t *testing.T) {
 			if old.fx.rootID != peer.fx.rootID || old.msg.ID != peer.msg.ID {
 				t.Fatal("fixture IDs differ")
 			}
-			cmd := exec.Command("/bin/true")
+			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^$")
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
 			}

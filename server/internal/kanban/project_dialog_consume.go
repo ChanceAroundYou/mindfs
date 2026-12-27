@@ -117,6 +117,10 @@ func projectDialogCallerMatchesStored(stored, caller ProjectDialogMessage) bool 
 		origin = ProjectDialogOriginUser
 	}
 	ownerID := strings.TrimSpace(caller.OwnerID)
+	attachments := caller.Attachments
+	if stored.Source != "workspace" || stored.Timeline != "project-main" || stored.Origin != ProjectDialogOriginUser {
+		attachments = normalizeProjectDialogAttachments(attachments)
+	}
 	return strings.TrimSpace(caller.ID) == stored.ID &&
 		strings.TrimSpace(caller.RootID) == stored.RootID &&
 		strings.TrimSpace(caller.ProjectID) == stored.ProjectID &&
@@ -130,7 +134,7 @@ func projectDialogCallerMatchesStored(stored, caller ProjectDialogMessage) bool 
 		origin == stored.Origin &&
 		strings.TrimSpace(caller.Source) == stored.Source &&
 		strings.TrimSpace(caller.Timeline) == stored.Timeline &&
-		slices.Equal(normalizeProjectDialogAttachments(caller.Attachments), stored.Attachments)
+		slices.Equal(attachments, stored.Attachments)
 }
 
 // consumeProjectDialogReceipt 复用 3a 收件层把原请求号标 consumed：目标组织

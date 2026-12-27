@@ -17,15 +17,51 @@ import (
 // also issued absolute agent paths on older home-meta installations.
 func workspaceUploads(root fs.RootInfo, body string) []ProjectDialogAttachment {
 	var out []ProjectDialogAttachment
-	meta := root.SharedMetaDir()
+	for _, item := range parseWorkspaceUploads(body, uploadPrefix(root)) {
+		out = append(out, item.ProjectDialogAttachment)
+	}
+	return out
+}
+
+type workspaceUpload struct {
+	ProjectDialogAttachment
+	absolute bool
+}
+
+func uploadPrefix(root fs.RootInfo) string {
+	if meta := root.SharedMetaDir(); filepath.IsAbs(meta) {
+		return meta + string(filepath.Separator)
+	}
+	return ""
+}
+
+func parseWorkspaceUploads(body, prefix string) []workspaceUpload {
+	var out []workspaceUpload
+	order := 0
 	for line := range strings.SplitSeq(body, "\n") {
 		line = strings.TrimSpace(line)
 		if !strings.HasPrefix(line, "[file: ") || !strings.HasSuffix(line, "]") {
 			continue
 		}
 		raw := line[len("[file: ") : len(line)-1]
-		if meta != "" && filepath.IsAbs(raw) && strings.HasPrefix(raw, meta+string(filepath.Separator)) {
-			raw = ".mindfs/" + filepath.ToSlash(raw[len(meta)+1:])
+		absolute := prefix != "" && strings.HasPrefix(raw, prefix)
+		unknown := false
+		if absolute {
+			suffix := raw[len(prefix):]
+			if strings.HasSuffix(prefix, "\\") {
+				suffix = strings.ReplaceAll(suffix, "\\", "/")
+			}
+			raw = ".mindfs/" + suffix
+		} else if !strings.HasPrefix(raw, ".mindfs/") {
+			// A moved absolute upload can no longer be resolved without
+			// source evidence. Keep its slot so later files never move up.
+			slash := strings.ReplaceAll(raw, "\\", "/")
+			pos := strings.LastIndex(slash, "/upload/")
+			if pos < 0 || !(strings.HasPrefix(slash, "/") || (len(slash) > 2 && slash[1:3] == ":/")) {
+				continue
+			}
+			raw = ".mindfs" + slash[pos:]
+			unknown = true
 		}
 		rel, ok := strings.CutPrefix(raw, ".mindfs/upload/")
 		if !ok || len(rel) > 300 || strings.ContainsAny(rel, "\\:\x00\r\n") {
@@ -46,8 +82,11 @@ func workspaceUploads(root fs.RootInfo, body string) []ProjectDialogAttachment {
 		case ".png", ".jpg", ".jpeg", ".gif":
 			kind = "image"
 		}
-		out = append(out, ProjectDialogAttachment{Order: len(out) + 1, Kind: kind, Name: name, Source: "workspace", Path: raw})
-		if len(out) >= 32 {
+		order++
+		if !unknown {
+			out = append(out, workspaceUpload{ProjectDialogAttachment: ProjectDialogAttachment{Order: order, Kind: kind, Name: name, Source: "workspace", Path: raw}, absolute: absolute})
+		}
+		if order >= 32 {
 			break
 		}
 	}
@@ -55,9 +94,10 @@ func workspaceUploads(root fs.RootInfo, body string) []ProjectDialogAttachment {
 }
 
 type projectAttachmentRow struct {
-	ID    string                    `json:"message_id"`
-	Seq   int64                     `json:"seq"`
-	Items []ProjectDialogAttachment `json:"attachments"`
+	digests map[int]string
+	ID      string                    `json:"message_id"`
+	Seq     int64                     `json:"seq"`
+	Items   []ProjectDialogAttachment `json:"attachments"`
 }
 
 // Reconstruct references from receipted user text, including messages saved
@@ -66,15 +106,18 @@ func projectAttachments(ctx context.Context, turn *ProjectContextTurn, until int
 	store := turn.holder.taskStore()
 	c := projectDialogMainBinding(turn)
 	rows, err := store.db.QueryContext(ctx, `
- SELECT m.id,m.seq,m.body FROM project_dialog_messages m
+ SELECT m.id,m.seq,m.body,p.message_id IS NOT NULL,COALESCE(p.body_digest,''),COALESCE(p.proof_json,'') FROM project_dialog_messages m
+ LEFT JOIN project_upload_proofs p ON p.message_id=m.id
  JOIN project_inbox_messages i ON i.request_id='dialog:'||m.id
- WHERE m.root_id=? AND m.project_id=? AND m.context_key=? AND m.owner_id=?
+ WHERE (p.message_id IS NULL OR (p.root_id=m.root_id AND p.project_id=m.project_id AND p.owner_id=m.owner_id
+ AND p.node_id=? AND p.root_instance=? AND p.revision=?))
+ AND m.root_id=? AND m.project_id=? AND m.context_key=? AND m.owner_id=?
  AND m.origin=? AND m.source='workspace' AND m.timeline='project-main'
  AND i.project_id=m.project_id AND i.root_id=m.root_id AND i.body=m.body
  AND i.session_key=? AND i.binding_version=? AND i.task_id='' AND i.state IN ('consumed','processed')
  AND m.seq<=? AND (?='' OR m.id=?) AND (?=0 OR m.seq<?)
  AND instr(m.body,'[file: ')>0 ORDER BY m.seq DESC LIMIT 11`,
-		c.RootID, c.ProjectID, c.ContextKey, c.OwnerID, ProjectDialogOriginUser, c.SessionKey, c.Revision, until, id, id, before, before)
+		c.NodeID, c.RootInstance, c.Revision, c.RootID, c.ProjectID, c.ContextKey, c.OwnerID, ProjectDialogOriginUser, c.SessionKey, c.Revision, until, id, id, before, before)
 	if err != nil {
 		return nil, errors.New("ATTACHMENT_HISTORY_UNAVAILABLE")
 	}
@@ -82,11 +125,32 @@ func projectAttachments(ctx context.Context, turn *ProjectContextTurn, until int
 	out := []projectAttachmentRow{}
 	for rows.Next() {
 		var row projectAttachmentRow
-		var body string
-		if err = rows.Scan(&row.ID, &row.Seq, &body); err != nil {
+		var body, digest, raw string
+		var hasProof bool
+		if err = rows.Scan(&row.ID, &row.Seq, &body, &hasProof, &digest, &raw); err != nil {
 			return nil, err
 		}
-		row.Items = workspaceUploads(store.root, body)
+		prefix := uploadPrefix(store.root)
+		relocated := false
+		if hasProof {
+			proof, e := decodeUploadProof(body, raw, digest)
+			if e != nil {
+				if id != "" {
+					return nil, e
+				}
+				out = append(out, row)
+				continue
+			}
+			relocated = prefix != proof.Prefix
+			prefix = proof.Prefix
+			row.digests = proof.Digests
+		}
+		for _, item := range parseWorkspaceUploads(body, prefix) {
+			if relocated && item.absolute && row.digests[item.Order] == "" {
+				continue
+			}
+			row.Items = append(row.Items, item.ProjectDialogAttachment)
+		}
 		out = append(out, row)
 	}
 	return out, rows.Err()
@@ -175,6 +239,7 @@ func (e *routerToolEnv) projectMediaTool(turn *ProjectContextTurn, msg ProjectDi
 				return "", err
 			}
 			base, rel := target.root, a.Path
+			var expected string
 			if a.Path != "" {
 				if (!resource && !vision && !browser) || a.Order != 0 || a.ID != "" {
 					return "", errors.New("INVALID_RESOURCE_PATH")
@@ -190,15 +255,26 @@ func (e *routerToolEnv) projectMediaTool(turn *ProjectContextTurn, msg ProjectDi
 				if err != nil {
 					return "", err
 				}
-				if len(rows) != 1 || len(rows[0].Items) < a.Order {
+				if len(rows) == 1 {
+					for _, item := range rows[0].Items {
+						if item.Order == a.Order {
+							rel = strings.TrimPrefix(item.Path, ".mindfs/")
+							expected = rows[0].digests[a.Order]
+							break
+						}
+					}
+				}
+				if rel == "" {
 					return "", errors.New("ATTACHMENT_NOT_FOUND")
 				}
 				base = turn.holder.taskStore().root.SharedMetaDir()
-				rel = strings.TrimPrefix(rows[0].Items[a.Order-1].Path, ".mindfs/")
 			}
 			data, err := readProjectMedia(base, rel)
 			if err != nil {
 				return "", err
+			}
+			if expected != "" && uploadDigest(data) != expected {
+				return "", errors.New("ATTACHMENT_CONTENT_CHANGED")
 			}
 			if err = ctx.Err(); err != nil {
 				return "", err

@@ -25,6 +25,11 @@ const projectMediaLimit = 12 << 20
 const projectDocLimit = 2 << 20
 
 func readProjectMedia(base, rel string) ([]byte, error) {
+	return readProjectMediaBounded(base, rel, projectMediaLimit)
+}
+
+func readProjectMediaBounded(base, rel string, limit int) ([]byte, error) {
+	limit = min(limit, projectMediaLimit)
 	unavailable := errors.New("RESOURCE_UNAVAILABLE")
 	if !filepath.IsAbs(base) || len(rel) > 1024 {
 		return nil, unavailable
@@ -38,7 +43,7 @@ func readProjectMedia(base, rel string) ([]byte, error) {
 	if err != nil {
 		return nil, unavailable
 	}
-	if p.Info.Size() > projectMediaLimit {
+	if p.Info.Size() > int64(limit) {
 		return nil, errors.New("RESOURCE_TOO_LARGE")
 	}
 	root, err := os.OpenRoot(base)
@@ -55,8 +60,8 @@ func readProjectMedia(base, rel string) ([]byte, error) {
 	if err != nil || !os.SameFile(info, p.Info) || !info.Mode().IsRegular() {
 		return nil, unavailable
 	}
-	data, err := io.ReadAll(io.LimitReader(file, projectMediaLimit+1))
-	if err != nil || len(data) > projectMediaLimit {
+	data, err := io.ReadAll(io.LimitReader(file, int64(limit)+1))
+	if err != nil || len(data) > limit {
 		return nil, unavailable
 	}
 	return data, nil
