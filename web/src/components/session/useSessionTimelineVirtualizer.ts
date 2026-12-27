@@ -52,7 +52,9 @@ export function useSessionTimelineVirtualizer({
   timelineItemMeta,
   scrollRef,
   sessionKey,
+  externalHistory = false,
 }: {
+  externalHistory?: boolean;
   timeline: TimelineItem[];
   timelineItemMeta: Array<{ userIndex: number }>;
   scrollRef: RefObject<HTMLDivElement | null>;
@@ -92,7 +94,9 @@ export function useSessionTimelineVirtualizer({
     return { map, userIndices, pendingAsk };
   }, [timeline]);
 
-  const virtualized = timeline.length >= TIMELINE_VIRTUALIZE_MIN_ITEMS;
+  // Project pages have 30 questions and variable-height Markdown answers.
+  // Native layout keeps an anchor when earlier tables enter the viewport.
+  const virtualized = !externalHistory && timeline.length >= TIMELINE_VIRTUALIZE_MIN_ITEMS;
   const scrollRefBox = useRef(scrollRef);
 
   const virtualizer = useVirtualizer({

@@ -95,7 +95,8 @@ type AppContext struct {
 	taskWakeChanges      chan struct{}
 	// routerTools 按任务缓存注册给 CLI 的 Router 工具句柄。Router 会话长期
 	// 存活且只注册一次工具，句柄必须按名字路由到当前轮实现（见 routerToolBindings）。
-	routerTools map[string]*routerToolBindings
+	routerTools  map[string]*routerToolBindings
+	projectTools projectToolProgress
 }
 
 // SessionHygiene 把会话卫生状态机交给 usecase（它只持有 Registry，靠可选接口

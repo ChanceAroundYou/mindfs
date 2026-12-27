@@ -28203,3 +28203,43 @@ groups:
       - 'server/internal/api/stream_hub_tail.go:Type: "session.tail.updated"'
       - 'web/src/components/session/useSessionTailRefresh.ts:matchesContinuation(event.payload, rootId'
       - 'web/src/app/realtimeWsSessionStream.ts:if (event?.type === "tail_committed") return;'
+
+  - id: G-WUT
+    title: "项目对话稳定滚动、投递反馈与工具进度"
+    kind: fix
+    symptom: "项目对话上翻长表格时发生跳动，发送后看不到执行进度、工具和窗口用量。"
+    why: "分页项目历史使用自然排版，按消息顺序插入同一账户和项目绑定的工具摘要。仅显示核验答复和调用名称、状态。只用最近请求的实测窗口，累计输入单独标注。"
+    files:
+      - server/internal/agent/codex/router_rpc.go
+      - server/internal/api/appcontext.go
+      - server/internal/api/http_project_workspace.go
+      - server/internal/api/project_context_runtime.go
+      - web/src/components/action/ComposerTopChips.tsx
+      - web/src/components/agent/ContextSavingIndicator.tsx
+      - web/src/components/agent/useContextSaving.ts
+      - web/src/components/session/SessionViewer.tsx
+      - web/src/components/session/useSessionTimelineVirtualizer.ts
+      - web/src/components/task/ProjectWorkspace.tsx
+      - web/src/components/task/projectWorkspace.css
+      - web/src/components/task/useProjectWorkspace.ts
+      - web/src/hooks/useSessionStream.ts
+      - web/src/i18n/locales/en-US-projects.ts
+      - web/src/i18n/locales/zh-CN-projects.ts
+      - web/src/services/task/projectWorkspace.ts
+      - web/tests/project-workspace-layout.test.mjs
+      - server/internal/agent/codex/router_window_test.go
+      - server/internal/api/project_tool_progress.go
+      - server/internal/api/project_tool_progress_test.go
+      - web/src/components/task/projectChatRows.ts
+      - web/tests/project-chat-progress.test.ts
+    tests:
+      - web/tests/project-workspace-layout.test.mjs
+      - server/internal/agent/codex/router_window_test.go
+      - server/internal/api/project_tool_progress_test.go
+      - web/tests/project-chat-progress.test.ts
+    anchors:
+      - 'server/internal/agent/codex/router_rpc.go:ContextWindow: r.window'
+      - 'server/internal/api/project_tool_progress.go:func (p *projectToolProgress) snapshot('
+      - 'web/src/components/session/useSessionTimelineVirtualizer.ts:const virtualized = !externalHistory'
+      - 'web/src/hooks/useSessionStream.ts:const split = orderedHistory'
+      - 'web/src/components/task/ProjectWorkspace.tsx:projectRows(msg, msg.tools)'

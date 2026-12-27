@@ -35,6 +35,7 @@ type routerRPC struct {
 	thread, turn string
 	calls        map[string]routerAnswer
 	usage        *types.TokenUsage
+	window       types.ContextWindow
 	imageBytes   int
 }
 
@@ -222,7 +223,9 @@ func (r *routerRPC) notification(f routerFrame) (bool, error) {
 		Turn             struct{ ID, Status string }
 		Item             json.RawMessage
 		TokenUsage       struct {
-			Total struct {
+			Last               struct{ TotalTokens int }
+			ModelContextWindow int
+			Total              struct {
 				InputTokens, OutputTokens int
 				CachedInputTokens         *int
 			}
@@ -241,7 +244,7 @@ func (r *routerRPC) notification(f routerFrame) (bool, error) {
 		if p.Turn.ID != r.turn || p.Turn.Status != "completed" {
 			return false, fmt.Errorf("Codex router turn not completed (status %q)", p.Turn.Status)
 		}
-		r.s.emit(types.EventTypeMessageDone, types.MessageDone{TokenUsage: r.usage})
+		r.s.emit(types.EventTypeMessageDone, types.MessageDone{TokenUsage: r.usage, ContextWindow: r.window})
 		return true, nil
 	}
 	if p.TurnID != r.turn {
@@ -253,6 +256,10 @@ func (r *routerRPC) notification(f routerFrame) (bool, error) {
 		return false, nil
 	}
 	if f.Method == "thread/tokenUsage/updated" {
+		// The aggregate counts every tool step; only Last is the current window.
+		if p.TokenUsage.Last.TotalTokens > 0 && p.TokenUsage.ModelContextWindow > 0 {
+			r.window = types.ContextWindow{TotalTokens: p.TokenUsage.Last.TotalTokens, ModelContextWindow: p.TokenUsage.ModelContextWindow}
+		}
 		total := p.TokenUsage.Total
 		r.usage = &types.TokenUsage{InputTokens: total.InputTokens, OutputTokens: total.OutputTokens, CacheReadTokens: total.CachedInputTokens}
 		return false, nil

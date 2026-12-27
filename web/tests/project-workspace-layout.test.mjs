@@ -62,7 +62,7 @@ test('project composer shares global Ask and scopes usage to the project session
   expect(chips).toContain('boundSession?.projectNodeId || mappedNodeId');
   expect(chips).not.toContain('showContext=');
   expect(workspace).toContain('status: view?.session_status');
-  expect(workspace).toContain('timestamp: msg.answered_at');
+  expect(read('../src/components/task/projectChatRows.ts')).toContain('timestamp: msg.answered_at');
 });
 
 test('project chat uses the full ordinary chat width only while visible', () => {

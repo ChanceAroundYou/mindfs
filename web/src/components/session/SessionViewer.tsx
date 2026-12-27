@@ -183,6 +183,7 @@ function SessionViewerInner({
     effectiveAux,
     isAwaiting,
     effectiveBlocks,
+    !!externalHistory,
   );
   // CUSTOM(G-AU): 原先在 timeline.map 里对每个 user 项做「切前缀再 filter 数 user」、
   // 对每个 assistant 项做 previousUserTimestamp 反向扫描 —— 两处都是 O(n²)，
@@ -193,6 +194,7 @@ function SessionViewerInner({
   const timelineNav = useSessionTimelineVirtualizer({
     timeline,
     timelineItemMeta,
+    externalHistory: !!externalHistory,
     scrollRef,
     sessionKey,
   });
