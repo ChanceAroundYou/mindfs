@@ -57,7 +57,7 @@ func (h *HTTPHandler) resumeProjectApproval(ctx context.Context, original, a kan
 		return nil, errProjectResumeUnavailable
 	}
 	if !ownedAction(a, user) || a.Status != kanban.PendingAskStatusExecuting || a.ExecutionClaimToken == "" ||
-		a.DecidedBy != kanban.PendingAskActorUser || a.DecidedUserID != user || !isProjectApproval(a.ActionKind) ||
+		!kanban.ProjectDecisionActorValid(a) || a.DecidedUserID != user || !isProjectApproval(a.ActionKind) ||
 		a.ID != original.ID || a.UserID != original.UserID || a.RootID != original.RootID || a.TaskID != original.TaskID ||
 		a.ActionKind != original.ActionKind || a.DecisionID != original.DecisionID || !validProjectCard(a, nodeID) ||
 		!sameProjectBindings(a, original) {

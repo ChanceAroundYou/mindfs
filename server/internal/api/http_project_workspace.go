@@ -19,7 +19,7 @@ type ProjectPilotSummary struct {
 	TaskID    string    `json:"task_id"`
 	Eligible  bool      `json:"eligible"`
 	Reason    string    `json:"reason,omitempty"`
-	ExpiresAt time.Time `json:"expires_at"`
+	ExpiresAt time.Time `json:"expires_at,omitzero"`
 }
 
 type ProjectWorkspace struct {
@@ -137,8 +137,8 @@ func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Requ
 		}
 		err = v.Access.Initialize(ctx)
 	case "message":
-		body := strings.TrimSpace(cmd.Body)
-		if body == "" || strings.TrimSpace(cmd.ID) == "" || len(cmd.ID) > 100 {
+		body := cmd.Body
+		if strings.TrimSpace(body) == "" || strings.TrimSpace(cmd.ID) == "" || len(cmd.ID) > 100 {
 			conflict()
 			return
 		}
@@ -184,8 +184,16 @@ func (h *HTTPHandler) selectWorkspaceRouter(ctx context.Context, c *PilotControl
 // Web 支持未选项目时沿用原流程。CLI 显式接管调用方必须将 false 作为失败处理。
 // Explicit workflows and deferred starts keep their existing dispatch semantics.
 func (h *HTTPHandler) createWorkspaceTask(w http.ResponseWriter, r *http.Request, in kanban.CreateTaskInput, explicit bool) bool {
+	if lifecycleForwarded(r) {
+		return false
+	}
+	return h.createBoundWorkspaceTask(w, r, in, explicit)
+}
+
+// Called after verifying a direct origin or the authenticated project peer.
+func (h *HTTPHandler) createBoundWorkspaceTask(w http.ResponseWriter, r *http.Request, in kanban.CreateTaskInput, explicit bool) bool {
 	c := h.AppContext.ProjectPilotControl
-	if c == nil || c.Workspace == nil || lifecycleForwarded(r) || in.StartImmediately != nil && !*in.StartImmediately || in.WorkflowChoice != "" && in.WorkflowChoice != kanban.CommentWorkflowChoiceEmpty || in.WorkflowVersionID != "" || strings.TrimSpace(in.Input) == "" {
+	if c == nil || c.Workspace == nil || in.StartImmediately != nil && !*in.StartImmediately || in.WorkflowChoice != "" && in.WorkflowChoice != kanban.CommentWorkflowChoiceEmpty || in.WorkflowVersionID != "" || strings.TrimSpace(in.Input) == "" {
 		return false
 	}
 	c.mu.Lock()
@@ -237,6 +245,7 @@ func (h *HTTPHandler) createWorkspaceTask(w http.ResponseWriter, r *http.Request
 		}{detail, true})
 		return true
 	}
+	detail.Task.ProjectManaged = true
 	h.broadcastTaskUpdated(in.RootID, detail)
 	respondJSON(w, 200, h.withTaskWake(r, detail))
 	return true
@@ -256,7 +265,7 @@ func (c *PilotControl) takeNewTask(ctx context.Context, svc *kanban.Service, v P
 	if err != nil {
 		return err
 	}
-	pilot, err := svc.ProjectPilotRegister(ctx, root, id, owned.Generation, svc.ApprovalUser(), time.Hour)
+	pilot, err := svc.BindProjectTask(ctx, root, id, owned.Generation, svc.ApprovalUser())
 	if err != nil {
 		return err
 	}
@@ -268,7 +277,11 @@ func (c *PilotControl) takeNewTask(ctx context.Context, svc *kanban.Service, v P
 		return errInvalidRequest("proposal unavailable")
 	}
 	selection, _ := json.Marshal(map[string]string{"agent": in.Agent, "model": in.Model, "effort": in.Effort, "fast_service": in.FastService, "mode": in.Mode})
-	return access.Propose(ctx, in.Input+"\n执行配置（空值沿用默认） "+string(selection))
+	proposal := in.Input
+	if split, ok := kanban.ProjectTaskSplitFromContext(ctx); ok && split.Goal != "" {
+		proposal += "\n\n本项交付范围（项目负责人拆分）\n" + split.Goal
+	}
+	return access.Propose(ctx, proposal+"\n执行配置（空值沿用默认） "+string(selection))
 }
 
 // prepareWorkspace runs only during an explicit user send/create, under c.mu.

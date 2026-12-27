@@ -51,7 +51,7 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 			}, []string{"text", "evidence_class"})}
 			required = append(required, "items")
 		}
-		description := "申请对已移交的指定任务和当前 Run 执行" + kind + "；验收与完成必须有可核验的证据，归档只允许终态。只创建审批卡，获批执行后再处理下一步。"
+		description := "申请对已移交的指定任务和当前 Run 执行" + kind + "；验收与完成必须有可核验的证据，归档只允许终态。根据实际回执继续，approval_requested 时等待用户决定。"
 		if kind == "control_run" {
 			properties["control"] = projectRunControlSchema()
 			required = append(required, "control")
@@ -109,10 +109,11 @@ func executeProjectCloseout(ctx context.Context, turn *ProjectContextTurn, store
 	}
 	turn.actionMu.Lock()
 	defer turn.actionMu.Unlock()
-	if err := turn.ValidateToolCall(ctx, "project_"+kind); err != nil {
-		return "", err
+	validationErr := turn.ValidateToolCall(ctx, "project_"+kind)
+	if validationErr != nil && !errors.Is(validationErr, ErrProjectContextAuthVersionStale) {
+		return "", validationErr
 	}
-	if err := verifyProjectTurnBinding(ctx, store, turn); err != nil {
+	if err := verifyProjectTurnBindingForReplay(ctx, store, turn, validationErr != nil); err != nil {
 		return "", err
 	}
 	svc := turn.holder.service
@@ -129,7 +130,7 @@ func executeProjectCloseout(ctx context.Context, turn *ProjectContextTurn, store
 	if err := verifyStoredProjectBinding(ctx, store, turn.Ref, turn.OwnerID, args.TaskID); err != nil {
 		return "", err
 	}
-	if !turn.hasApprovalFor(pilot) {
+	if !turn.hasApprovalFor(ctx, pilot) {
 		return "", ErrProjectActionNotAuthorized
 	}
 	if err := normalizeProjectCloseout(kind, &args); err != nil {
@@ -143,6 +144,9 @@ func executeProjectCloseout(ctx context.Context, turn *ProjectContextTurn, store
 	}
 	if reply, found, err := priorCloseoutReceipt(ctx, store, proposal, pilot.ActorID); err != nil || found {
 		return reply, err
+	}
+	if validationErr != nil {
+		return "", validationErr
 	}
 	_, _, stamp, err := checkProjectCloseout(ctx, svc, store, turn.RootID, kind, args)
 	if err != nil {
@@ -170,6 +174,11 @@ func executeProjectCloseout(ctx context.Context, turn *ProjectContextTurn, store
 		return "", err
 	}
 	err = svc.requestProjectActionApproval(ctx, store, intent, snap)
+	var completed *projectOwnerResult
+	if errors.As(err, &completed) {
+		data, marshalErr := json.Marshal(completed)
+		return string(data), marshalErr
+	}
 	var ask *projectApprovalRequested
 	if !errors.As(err, &ask) {
 		if err == nil {
@@ -180,13 +189,18 @@ func executeProjectCloseout(ctx context.Context, turn *ProjectContextTurn, store
 	return closeoutResponse(ask, "approval_requested", false)
 }
 
-func closeoutResponse(ask *projectApprovalRequested, state string, processed bool) (string, error) {
+func closeoutResponse(ask *projectApprovalRequested, state string, processed bool, runID ...string) (string, error) {
+	var run string
+	if processed && len(runID) > 0 {
+		run = runID[0]
+	}
 	reply, err := json.Marshal(struct {
 		*projectApprovalRequested
 		State     string `json:"state"`
 		Started   bool   `json:"started"`
 		Processed bool   `json:"processed"`
-	}{ask, state, false, processed})
+		RunID     string `json:"run_id,omitempty"`
+	}{ask, state, false, processed, run})
 	return string(reply), err
 }
 
@@ -367,6 +381,6 @@ func priorCloseoutReceipt(ctx context.Context, store *TaskStore, p projectCloseo
 	case PendingAskStatusExecuted:
 		state = "processed"
 	}
-	reply, err := closeoutResponse(&projectApprovalRequested{ApprovalID: a.ID, ActionID: id, TaskID: a.TaskID}, state, a.Status == PendingAskStatusExecuted)
+	reply, err := closeoutResponse(&projectApprovalRequested{ApprovalID: a.ID, ActionID: id, TaskID: a.TaskID}, state, a.Status == PendingAskStatusExecuted, p.Args.RunID)
 	return reply, true, err
 }

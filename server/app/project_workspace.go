@@ -62,7 +62,6 @@ func (m *workspaceManager) projectWorkspace(ws *api.AppContext, src *projectDial
 				mode := cfg.ModeForRoot(id)
 				v.Enabled = true
 				v.Active = v.Access.Active
-				v.UseRouter = true
 				v.Ready = v.Access.AdapterReady && (mode == kanban.RouterModeRoute || mode == kanban.RouterModeCoordinate)
 				v.Pilots = make([]api.ProjectPilotSummary, 0)
 				for _, p := range svc.ProjectDialogActionPilotStatuses(ctx, main) {

@@ -354,7 +354,11 @@ func TestLCProjectDialogGrantLifecycle(t *testing.T) {
 
 		msg := lcPostDialog(t, ws.Kanban, rootID, ref, kanban.ProjectMainContextKey,
 			"grant-blocked", "能力未核实")
-		lcWaitGrantState(t, ws.Kanban, ref.ProjectID, kanban.ProjectDialogDispatcherStateUnauthorized)
+		// Before the grant was installed the same state could still be reporting a missing mandate.
+		lcWaitFor(t, "capability blocker", func() bool {
+			st, ok := lcStatusFor(ws.Kanban, ref.ProjectID)
+			return ok && st.State == kanban.ProjectDialogDispatcherStateUnauthorized && strings.Contains(st.LastError, "project dialog read capability blocked")
+		})
 		st, ok := lcStatusFor(ws.Kanban, ref.ProjectID)
 		if !ok || !strings.Contains(st.LastError, "project dialog read capability blocked") {
 			t.Fatalf("capability blocker status=%+v ok=%v", st, ok)

@@ -44,7 +44,20 @@ func (s *Service) createTask(ctx context.Context, in CreateTaskInput, project bo
 		CreatedAt:          now,
 		UpdatedAt:          now,
 	}
-	created, err := store.createTask(ctx, task, in.Wake, TaskEvent{ID: newID("event"), TaskID: taskID, Type: "task_created", Payload: eventPayload(map[string]any{"input": input, "project_intake": project}), CreatedAt: now})
+	payload := map[string]any{"input": input, "project_intake": project}
+	if project {
+		// Preserve the exact request and structured dispatch choices for recovery.
+		payload["input"] = in.Input
+		if split, ok := ProjectTaskSplitFromContext(ctx); ok {
+			payload["project_split"] = split
+		}
+		payload["dispatch_intent"] = map[string]any{
+			"start_immediately": in.StartImmediately, "workflow_choice": in.WorkflowChoice,
+			"workflow_version_id": in.WorkflowVersionID, "agent": in.Agent, "model": in.Model,
+			"effort": in.Effort, "fast_service": in.FastService, "mode": in.Mode,
+		}
+	}
+	created, err := store.createTask(ctx, task, in.Wake, TaskEvent{ID: newID("event"), TaskID: taskID, Type: "task_created", Payload: eventPayload(payload), CreatedAt: now})
 	if err != nil {
 		return TaskDetail{}, err
 	}

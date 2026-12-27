@@ -135,8 +135,8 @@ export function useProjectWorkspace(root: string, node: string, open: boolean) {
     if (stopId) await apply({ action: "stop", message_id: stopId });
   };
   const send = async (message: string) => {
-    const text = message.trim();
-    if (!text) return;
+    const text = message;
+    if (!text.trim()) return;
     if (text !== attempt.current.text) attempt.current = { text, id: createRequestId("project") };
     if (!await apply({ action: "message", body: text, request_id: attempt.current.id })) {
       throw new Error("Project Router"); // ActionBar keeps the editor contents on rejection.

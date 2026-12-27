@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/kanban"
@@ -186,7 +185,7 @@ func (h *HTTPHandler) handleLocalProjectRenew(w http.ResponseWriter, r *http.Req
 			respondError(w, 409, errInvalidRequest("task pilot unavailable"))
 			return
 		}
-		_, err = svc.ProjectPilotRegister(ctx, root, cmd.TaskID, pre.Generation, svc.ApprovalUser(), time.Hour)
+		_, err = svc.BindProjectTask(ctx, root, cmd.TaskID, pre.Generation, svc.ApprovalUser())
 	default:
 		respondError(w, 400, errInvalidRequest("unknown renewal"))
 		return
@@ -300,7 +299,7 @@ func (h *HTTPHandler) handleLocalProjectTakeover(w http.ResponseWriter, r *http.
 		}
 	}
 	if err == nil {
-		_, err = svc.ProjectPilotRegister(ctx, root, cmd.TaskID, pre.Generation, svc.ApprovalUser(), time.Hour)
+		_, err = svc.BindProjectTask(ctx, root, cmd.TaskID, pre.Generation, svc.ApprovalUser())
 	}
 	if err != nil {
 		log.Printf("[project-control] action=%s actor=%q root=%q project=%q task=%q generation=%d result=incomplete", agentgw.ActionProjectRouterTakeover, caller.UserID, root, cmd.ProjectID, cmd.TaskID, *cmd.Generation)

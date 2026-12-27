@@ -13,6 +13,19 @@ import (
 // path. A nonempty ID always denotes a retained card, including on handoff error.
 type ProjectTaskIntake func(ctx context.Context, main ProjectContext, name, body string, recheck func() error) (string, error)
 
+// ProjectTaskSplit records the Router's decomposition separately from the user's message.
+type ProjectTaskSplit struct {
+	MessageID string `json:"message_id"`
+	Sequence  int    `json:"sequence"`
+	Goal      string `json:"goal,omitempty"`
+}
+type projectTaskSplitKey struct{}
+
+func ProjectTaskSplitFromContext(ctx context.Context) (ProjectTaskSplit, bool) {
+	v, ok := ctx.Value(projectTaskSplitKey{}).(ProjectTaskSplit)
+	return v, ok
+}
+
 func workspaceTaskRequest(m ProjectDialogMessage) bool {
 	return m.Origin == ProjectDialogOriginUser && m.Source == "workspace" && m.Timeline == "project-main" && strings.TrimSpace(m.Body) != ""
 }
@@ -24,15 +37,19 @@ func (turn *ProjectContextTurn) CanCreateProjectTask() bool {
 // The canonical user message is consumed once before model invocation. Cache
 // even an uncertain outcome within that turn to avoid duplicate cards.
 func (e *routerToolEnv) projectCreateTask(turn *ProjectContextTurn, msg ProjectDialogMessage) RouterToolSpec {
-	var attempted bool
-	var title, result string
-	var outcome error
+	type creation struct {
+		name, goal, result string
+		outcome            error
+	}
+	attempts := make(map[int]*creation)
 	return RouterToolSpec{Name: "project_create_task", Class: RouterToolWrite, Mutability: RouterToolMutable, Object: RouterToolTask, Action: "create_task",
-		Description: "仅当用户明确要求开始新工作，才用本轮用户原文建立一张项目任务卡并排队提案。仅传任务标题。讨论或查询不要建卡。不会启动 Worker，下一回合提交工作流审批。",
-		InputSchema: objectSchema(map[string]any{"name": map[string]any{"type": "string", "minLength": 1, "maxLength": 120}}, []string{"name"}),
+		Description: "按本轮原始要求建卡。独立子任务使用不同的 task_seq，从 0 开始，重试保留原序号、标题和目标。goal 只补充本项交付范围。讨论或查询不建卡。",
+		InputSchema: objectSchema(map[string]any{"name": map[string]any{"type": "string", "minLength": 1, "maxLength": 120}, "task_seq": map[string]any{"type": "integer", "minimum": 0}, "goal": map[string]any{"type": "string", "maxLength": 4000}}, []string{"name"}),
 		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			var args struct {
 				Name string `json:"name"`
+				Seq  int    `json:"task_seq"`
+				Goal string `json:"goal"`
 			}
 			if err := decodeRouterReadArgs(raw, &args); err != nil {
 				return "", err
@@ -40,6 +57,10 @@ func (e *routerToolEnv) projectCreateTask(turn *ProjectContextTurn, msg ProjectD
 			name := strings.TrimSpace(args.Name)
 			if name == "" || utf8.RuneCountInString(name) > 120 || strings.ContainsAny(name, "\r\n\x00") {
 				return "", errors.New("single line task title required")
+			}
+			goal := strings.TrimSpace(args.Goal)
+			if args.Seq < 0 || utf8.RuneCountInString(goal) > 4000 || strings.ContainsRune(goal, 0) {
+				return "", errors.New("invalid task sequence or goal")
 			}
 			turn.actionMu.Lock()
 			defer turn.actionMu.Unlock()
@@ -56,24 +77,26 @@ func (e *routerToolEnv) projectCreateTask(turn *ProjectContextTurn, msg ProjectD
 			if err := check(); err != nil {
 				return "", err
 			}
-			if attempted {
-				if name != title {
-					return "", errors.New("one task per project message: check the original card")
+			if prev, ok := attempts[args.Seq]; ok {
+				if prev.name != name || prev.goal != goal {
+					return "", errors.New("task_seq already used for a different task")
 				}
-				return result, outcome
+				return prev.result, prev.outcome
 			}
-			attempted, title = true, name
-			id, err := turn.holder.service.ProjectTaskIntake(ctx, projectDialogMainBinding(turn), name, msg.Body, check)
+			current := &creation{name: name, goal: goal}
+			attempts[args.Seq] = current
+			intakeCtx := context.WithValue(ctx, projectTaskSplitKey{}, ProjectTaskSplit{MessageID: msg.ID, Sequence: args.Seq, Goal: goal})
+			id, err := turn.holder.service.ProjectTaskIntake(intakeCtx, projectDialogMainBinding(turn), name, msg.Body, check)
 			if id == "" {
-				outcome = errors.New("project intake unavailable or uncertain: check project_tasks before retrying")
-				return "", outcome
+				current.outcome = errors.New("project intake unavailable or uncertain: check project_tasks before retrying")
+				return "", current.outcome
 			}
 			state := "proposal_queued"
 			if err != nil {
 				state = "project_handoff_pending"
 			}
-			result, outcome = marshalRouterToolJSON(map[string]any{"task_id": id, "state": state, "started": false})
-			return result, outcome
+			current.result, current.outcome = marshalRouterToolJSON(map[string]any{"task_id": id, "state": state, "started": false})
+			return current.result, current.outcome
 		}}
 }
 

@@ -69,7 +69,7 @@ func TestProjectMultiDialogTargets(t *testing.T) {
 			return RouterAgentResult{}, err
 		}
 		turn, ok := ProjectContextTurnFromContext(ctx)
-		if !ok || !turn.HasPilotApprovalChannel() {
+		if !ok || !turn.HasPilotApprovalChannel(context.Background()) {
 			t.Fatal("missing approval channel")
 		}
 		first := turn.dialogPilot
@@ -129,7 +129,7 @@ func TestProjectMultiDialogTargets(t *testing.T) {
 		if _, err := f.svc.ProjectPilotRevoke(ctx, f.rootID, first.TaskID, 2); err != nil {
 			return RouterAgentResult{}, err
 		}
-		if turn.hasApprovalFor(first) || !turn.HasPilotApprovalChannel() {
+		if turn.hasApprovalFor(context.Background(), first) || !turn.HasPilotApprovalChannel(context.Background()) {
 			t.Fatal("revoking the first target must not affect other approvals")
 		}
 		firstAvailable = false

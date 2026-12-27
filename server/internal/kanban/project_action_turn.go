@@ -116,6 +116,11 @@ func executeProjectActionTool(ctx context.Context, turn *ProjectContextTurn, sto
 		prepared, err = prepareProjectActionLocked(ctx, turn, store, executor, pilot, args, seq, sessionMode, deps)
 	}()
 	if err != nil {
+		var completed *projectOwnerResult
+		if errors.As(err, &completed) {
+			data, marshalErr := json.Marshal(completed)
+			return string(data), marshalErr
+		}
 		var ask *projectApprovalRequested
 		if errors.As(err, &ask) {
 			data, marshalErr := json.Marshal(struct {

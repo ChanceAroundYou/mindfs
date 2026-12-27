@@ -103,3 +103,75 @@ func TestProjectWorkspacePilotRoots(t *testing.T) {
 		t.Fatal("revoke crossed roots")
 	}
 }
+
+func TestProjectWorkspacePlanMultipleEntriesAndLegacy(t *testing.T) {
+	ctx := t.Context()
+	f := newLCDeltaFixture(t, "workspace_plan_multiple")
+	store, err := f.svc.taskStore(f.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := f.post(t, lcDeltaUser("方向", "multi", "user:multi", "main"))
+	c, ok, err := f.svc.ResolveProjectContext(ctx, f.root, msg.ProjectID, msg.ContextKey)
+	if err != nil || !ok {
+		t.Fatal(err)
+	}
+	if _, err = store.ProjectPlan(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.db.ExecContext(ctx, `INSERT INTO project_workspace_plans(project_id,root_instance,revision,version,goal,stage,roadmap,use_router) VALUES(?,?,?,?,?,?,?,?)`, c.ProjectID, c.RootInstance, c.Revision, 1, "旧目标", "旧阶段", "旧路线", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := store.ProjectPlan(ctx, c)
+	if err != nil || len(old.Goals) != 1 || old.Goals[0].Title != "旧目标" {
+		t.Fatalf("legacy %+v %v", old, err)
+	}
+	visible, p, ok := projectPlanTail("好的\n<project-workspace-plan>\n{\"goals\":[{\"title\":\"目标一\",\"status\":\"进行中\"},{\"title\":\"目标二\"}],\"stages\":[{\"title\":\"设计\"},{\"title\":\"实施\"}],\"roadmap\":\"逐步推进\"}\n</project-workspace-plan>")
+	if !ok || visible != "好的" {
+		t.Fatal("multi plan rejected")
+	}
+	p.Version = old.Version
+	if err = store.SaveProjectPlan(ctx, c, p); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.ProjectPlan(ctx, c)
+	if err != nil || len(got.Goals) != 2 || got.Goals[0].Status != "进行中" || len(got.Stages) != 2 || got.Goal != "目标一" || !strings.Contains(got.background(), "目标二") {
+		t.Fatalf("multi %+v %v", got, err)
+	}
+	_, update, ok := projectPlanTail("继续\n<project-workspace-plan>\n{\"roadmap\":\"新路线\"}\n</project-workspace-plan>")
+	if !ok {
+		t.Fatal("roadmap update rejected")
+	}
+	tx, err := store.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved, err := saveDialogPlanTx(ctx, tx, c, got, update); err != nil || !saved {
+		t.Fatalf("update %v %v", saved, err)
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := store.ProjectPlan(ctx, c)
+	if err != nil || len(updated.Goals) != 2 || len(updated.Stages) != 2 || updated.Roadmap != "新路线" {
+		t.Fatalf("update lost entries: %+v %v", updated, err)
+	}
+	if _, err = store.db.ExecContext(ctx, `CREATE TRIGGER fail_plan_items BEFORE INSERT ON project_workspace_plan_items BEGIN SELECT RAISE(FAIL, 'forced failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	tx, err = store.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = saveDialogPlanTx(ctx, tx, c, updated, update); err == nil {
+		t.Fatal("expected items failure")
+	}
+	if err = tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	after, err := store.ProjectPlan(ctx, c)
+	if err != nil || after.Version != updated.Version || after.Roadmap != updated.Roadmap {
+		t.Fatalf("failed update persisted: %+v %v", after, err)
+	}
+}

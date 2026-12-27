@@ -54,7 +54,7 @@ func (snap projectActionSnapshot) baseApproval(i ProjectActionIntent) TaskApprov
 		UserID: i.ActorID, OriginNode: i.NodeID, OriginRootID: i.RootID, OriginTaskID: i.TaskID,
 		CallerRole: "router", TargetRootID: i.RootID, TargetNode: i.NodeID,
 		ActionKind: PendingAskActionProjectStartWorkflow, DecisionID: i.RequestID,
-		Summary: "批准启动本机试点任务的工作流", Reason: "仅按原申请中的任务和工作流执行一次。",
+		Summary: "批准启动此任务的工作流", Reason: "仅按原申请中的任务和工作流执行一次。",
 		Payload: map[string]any{"request_id": i.RequestID, "action_id": i.ActionID},
 		Precondition: map[string]any{"intent_hash": i.PayloadHash, "graph_digest": i.GraphDigest,
 			"snapshot_hash": projectPayloadHash(snap.Payload), "cutover_generation": strconv.FormatInt(i.CutoverGeneration, 10)},
@@ -71,6 +71,9 @@ func (s *Service) requestProjectActionApproval(ctx context.Context, store *TaskS
 	}
 	if user := s.ApprovalUser(); user != "" && user != i.ActorID {
 		return ErrPendingAskUnauthorized
+	}
+	if routineProjectAction(i, snap) {
+		return s.applyProjectOwnerPolicy(ctx, store, i, snap)
 	}
 	id, err := creator.CreateTaskApproval(ctx, snap.approval(i))
 	if err != nil || id == "" {

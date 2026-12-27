@@ -64,7 +64,9 @@ func (h *HTTPHandler) handleTaskProjectPilotPreflight(w http.ResponseWriter, r *
 	if result.ExplicitPilot {
 		out["pilot_reason"] = result.Pilot.Reason
 		out["pilot_expired"] = result.PilotExpired
-		out["pilot_expires_at"] = result.PilotExpiresAt
+		if !result.PilotExpiresAt.IsZero() {
+			out["pilot_expires_at"] = result.PilotExpiresAt
+		}
 		out["pilot_renewable"] = result.PilotRenewable
 	}
 	if c := h.AppContext.ProjectPilotControl; c != nil && c.Snapshot != nil && !lifecycleForwarded(r) {

@@ -22,6 +22,12 @@ func TestProjectIntakeBoundaries(t *testing.T) {
 	calls := 0
 	f.svc.ProjectTaskIntake = func(ctx context.Context, main ProjectContext, name, body string, check func() error) (string, error) {
 		calls++
+		if calls == 2 {
+			split, ok := ProjectTaskSplitFromContext(ctx)
+			if name != "second" || body != "  original  " || !ok || split.Goal != "verify only" || split.Sequence != 1 || split.MessageID == "" {
+				t.Fatalf("subtask lost original or split: %q %q %+v", name, body, split)
+			}
+		}
 		if err := check(); err != nil {
 			t.Fatal(err)
 		}
@@ -34,7 +40,7 @@ func TestProjectIntakeBoundaries(t *testing.T) {
 		if source == "pilot" {
 			origin = source
 		}
-		msg, _, err := f.svc.PostProjectDialogMessage(ctx, ProjectDialogMessageInput{RootID: f.rootID, Ref: f.ref, Source: origin, Origin: ProjectDialogOriginUser, Timeline: "project-main", ClientMessageID: source, Body: "original"})
+		msg, _, err := f.svc.PostProjectDialogMessage(ctx, ProjectDialogMessageInput{RootID: f.rootID, Ref: f.ref, Source: origin, Origin: ProjectDialogOriginUser, Timeline: "project-main", ClientMessageID: source, Body: "  original  "})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -64,6 +70,16 @@ func TestProjectIntakeBoundaries(t *testing.T) {
 				} else if err != nil || !strings.Contains(out, "project_handoff_pending") || !strings.Contains(out, "task_saved") {
 					t.Fatalf("lost partial result: %s %v", out, err)
 				}
+				if source == "pending" {
+					for _, raw := range []string{`{"name":"second","task_seq":1,"goal":"verify only"}`, `{"name":"second","goal":"verify only","task_seq":1}`} {
+						if _, err := create.Handler(ctx, []byte(raw)); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if _, err := create.Handler(ctx, []byte(`{"name":"different","task_seq":1}`)); err == nil {
+						t.Fatal("changed task reused original key")
+					}
+				}
 				late = create
 			}
 			return RouterAgentResult{SessionKey: req.SessionKey, FinalText: "ok"}, nil
@@ -78,7 +94,7 @@ func TestProjectIntakeBoundaries(t *testing.T) {
 			}
 		}
 	}
-	if calls != 1 {
+	if calls != 2 {
 		t.Fatalf("calls: %d", calls)
 	}
 }
@@ -179,5 +195,53 @@ func TestProjectObservation(t *testing.T) {
 	msg := f.postMessage(t, "check", "check")
 	if _, err := f.svc.RunProjectDialogTurn(ctx, msg, 0); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestProjectIntakeSplitIsScopedToMessage(t *testing.T) {
+	ctx := t.Context()
+	f := newLCDialogActionFixture(t, "proj_split", nil)
+	root, err := f.svc.Roots.GetRoot(f.rootID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.svc.SetProjectDialogReadGrant(&ProjectDialogReadGrant{ActorID: "owner", ProjectID: f.ref.ProjectID, RootInstance: f.ref.RootInstance, RootPath: root.RootPath, Capability: lcVerifiedReadCap()})
+	f.svc.SetApprovalCreator(&recordingKanbanApprovalCreator{})
+	f.svc.SetApprovalUserProvider(func() string { return "acct" })
+	var splits []ProjectTaskSplit
+	var bodies []string
+	f.svc.ProjectTaskIntake = func(ctx context.Context, _ ProjectContext, _, body string, check func() error) (string, error) {
+		if err := check(); err != nil {
+			return "", err
+		}
+		split, ok := ProjectTaskSplitFromContext(ctx)
+		if !ok {
+			t.Fatal("missing split")
+		}
+		splits = append(splits, split)
+		bodies = append(bodies, body)
+		return "task_saved", nil
+	}
+	f.agent.run = func(ctx context.Context, req RouterAgentRequest) (RouterAgentResult, error) {
+		for _, tool := range req.Tools {
+			if tool.Name == "project_create_task" {
+				_, err := tool.Handler(ctx, []byte(`{"name":"target","task_seq":0,"goal":"part"}`))
+				return RouterAgentResult{SessionKey: req.SessionKey, FinalText: "ok"}, err
+			}
+		}
+		t.Fatal("missing tool")
+		return RouterAgentResult{}, nil
+	}
+	for i, body := range []string{"  first\n", " second  "} {
+		msg, _, err := f.svc.PostProjectDialogMessage(ctx, ProjectDialogMessageInput{RootID: f.rootID, Ref: f.ref, Source: "workspace", Origin: ProjectDialogOriginUser, Timeline: "project-main", ClientMessageID: []string{"first", "second"}[i], Body: body})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = f.svc.RunProjectDialogTurn(ctx, msg, 5*time.Second); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(splits) != 2 || splits[0].MessageID == splits[1].MessageID || splits[0].Sequence != 0 || splits[1].Sequence != 0 || bodies[0] != "  first\n" || bodies[1] != " second  " {
+		t.Fatalf("splits=%+v bodies=%q", splits, bodies)
 	}
 }

@@ -117,7 +117,7 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 		post("select_agent", cold, map[string]any{"agent": "claude"}, 204)
 		post("select_agent", cold, map[string]any{"agent": "claude"}, 409)
 		cold = get()
-		if cold["model"] != "claude" || cold["active"] == true || ws.Kanban.RouterConfig().Agent != "codex" {
+		if cold["model"] != "claude" || cold["active"] != true || ws.Kanban.RouterConfig().Agent != "codex" {
 			t.Fatal(cold)
 		}
 	}
@@ -150,7 +150,8 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 	waitForAnswer(1)
 	answered := get()
 	stopBody := map[string]any{"message_id": answered["messages"].([]any)[0].(map[string]any)["id"]}
-	post("stop", cold, stopBody, 409)
+	staleStop := map[string]any{"token": "stale"}
+	post("stop", staleStop, stopBody, 409)
 	post("stop", answered, nil, 409)
 	post("stop", answered, map[string]any{"message_id": "missing"}, 409)
 	post("stop", answered, stopBody, 204)
@@ -201,8 +202,20 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 		t.Helper()
 		previous := get()
 		m, found, err := f.owners.WorkMandate(main.ProjectID, main.OwnerID, controlsync.ProjectReadMandateRole, "", "")
-		if err != nil || !found || m.Revoked {
-			t.Fatalf("expected current read grant: %+v %v", m, err)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !found {
+			m, err = f.owners.GrantWorkMandate(f.projects, main.Ref, controlsync.ProjectMandate{ActorID: main.OwnerID, Role: controlsync.ProjectReadMandateRole, Generation: 1, Scopes: []string{controlsync.ProjectReadMandateScope}})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		if m.Revoked {
+			t.Fatalf("expected current read grant: %+v", m)
+		}
+		if !m.ExpiresAt.IsZero() {
+			t.Fatalf("owner access expires at %v", m.ExpiresAt)
 		}
 		if _, err := controlsync.RevokeProjectReadMandate(f.owners, main.Ref, main.OwnerID, m.Generation); err != nil {
 			t.Fatal(err)
@@ -261,6 +274,9 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 	}
 	task := request("POST", "/api/tasks", create, 200)["task"].(map[string]any)
 	pilot := request("GET", fmt.Sprintf("/api/tasks/%s/project-pilot-preflight?root_id=%s", task["id"], root.ID), nil, 200)
+	if _, limited := pilot["pilot_expires_at"]; limited {
+		t.Fatalf("task management still expires: %v", pilot)
+	}
 	if pilot["owner"] != "project" || pilot["eligible"] != true {
 		t.Fatalf("not handed off: %v", pilot)
 	}

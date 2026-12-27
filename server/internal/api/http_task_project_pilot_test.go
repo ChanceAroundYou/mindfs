@@ -147,7 +147,7 @@ func TestTaskProjectPilotPreflight(t *testing.T) {
 		t.Fatal(err)
 	}
 	want["explicit_pilot"], want["eligible"] = true, true
-	want["pilot_expired"], want["pilot_renewable"], want["pilot_expires_at"] = false, false, "0001-01-01T00:00:00Z"
+	want["pilot_expired"], want["pilot_renewable"] = false, false
 	check(path+"?root=root-a", want)
 	pilot.CutoverGeneration++
 	if err := svc.SetProjectDialogActionPilot(&pilot); err != nil {

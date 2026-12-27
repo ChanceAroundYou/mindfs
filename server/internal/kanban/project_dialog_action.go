@@ -31,7 +31,8 @@ type ProjectDialogActionPilot struct {
 	BindingRevision   int64
 	CutoverGeneration int64
 	ExpiresAt         time.Time
-	injected          bool // 仅由 SetProjectDialogActionPilot 安装的进程内试点。
+	ownerRevision     int64 // Stable binding identity, separate from any delegated lease.
+	injected          bool  // 仅由 SetProjectDialogActionPilot 安装的进程内试点。
 }
 
 // SetProjectDialogActionPilot 仅用于注入进程内试点。nil 只能撤回这些注入项。
@@ -123,6 +124,9 @@ func (s *Service) taskPilotStatus(ctx context.Context, main ProjectContext, task
 		status.Reason = err.Error()
 		return status
 	}
+	if s.legacyProjectOwnerAccess(ctx, main, pilot) {
+		status.ExpiresAt = time.Time{}
+	}
 	status.Eligible = true
 	status.CutoverGeneration = state.Generation
 	return status
@@ -144,7 +148,7 @@ func validateProjectDialogActionTarget(ctx context.Context, store *TaskStore, sv
 		strings.TrimSpace(pilot.TaskID) == "" || pilot.BindingRevision < 1 || pilot.CutoverGeneration < 1 {
 		return ProjectCutoverState{}, fmt.Errorf("%w: incomplete explicit pilot", ErrProjectDialogActionPilotInvalid)
 	}
-	if !pilot.ExpiresAt.IsZero() && !time.Now().UTC().Before(pilot.ExpiresAt.UTC()) {
+	if !pilot.ExpiresAt.IsZero() && !time.Now().UTC().Before(pilot.ExpiresAt.UTC()) && !svc.legacyProjectOwnerAccess(ctx, main, pilot) {
 		return ProjectCutoverState{}, fmt.Errorf("%w: pilot expired", ErrProjectDialogActionPilotStale)
 	}
 	var archived string
@@ -319,28 +323,28 @@ func requireProjectDialogActionAuthorization(ctx context.Context, turn *ProjectC
 
 // HasPilotApprovalChannel binds the issuer to this turn. The tool handler
 // revalidates task, cutover generation and authorization on each invocation.
-func (t *ProjectContextTurn) HasPilotApprovalChannel() bool {
+func (t *ProjectContextTurn) HasPilotApprovalChannel(ctx context.Context) bool {
 	if t == nil || t.dialogPilot == nil {
 		return false
 	}
 	if len(t.dialogTargets) == 0 {
-		return t.hasApprovalFor(t.dialogPilot)
+		return t.hasApprovalFor(ctx, t.dialogPilot)
 	}
 	for _, pilot := range t.dialogTargets {
-		if t.hasApprovalFor(pilot) {
+		if t.hasApprovalFor(ctx, pilot) {
 			return true
 		}
 	}
 	return false
 }
 
-func (t *ProjectContextTurn) hasApprovalFor(pilot *ProjectDialogActionPilot) bool {
+func (t *ProjectContextTurn) hasApprovalFor(ctx context.Context, pilot *ProjectDialogActionPilot) bool {
 	if t == nil || pilot == nil || t.holder == nil || t.holder.service == nil {
 		return false
 	}
 	s := t.holder.service
 	return pilot.ActorID != "" && pilot.ActorID == s.ApprovalUser() && s.ApprovalCreator() != nil &&
-		(pilot.ExpiresAt.IsZero() || time.Now().Before(pilot.ExpiresAt)) && s.taskPilot(t.RootID, pilot.TaskID) == pilot
+		(pilot.ExpiresAt.IsZero() || time.Now().Before(pilot.ExpiresAt) || t.legacyOwnerAccess(ctx, pilot)) && s.taskPilot(t.RootID, pilot.TaskID) == pilot
 }
 
 func prepareTurnAction(ctx context.Context, in *ProjectContextRunInput, turn *ProjectContextTurn, agent string) error {
@@ -352,16 +356,16 @@ func prepareTurnAction(ctx context.Context, in *ProjectContextRunInput, turn *Pr
 	turn.dialogPilot = in.ProjectAction.Pilot
 	turn.dialogTargets = in.ProjectAction.pilots
 	if in.dialog != nil && (agent == "codex" || (agent == "claude" && len(in.Tools) > 0)) {
-		if !turn.HasPilotApprovalChannel() {
+		if !turn.HasPilotApprovalChannel(ctx) {
 			turn.dialogPilot = nil
 			return nil
 		}
 	}
-	if turn.HasPilotApprovalChannel() && in.dialog != nil {
+	if turn.HasPilotApprovalChannel(ctx) && in.dialog != nil {
 		if len(turn.dialogTargets) > 1 {
 			in.Prompt += "\n已接管多个任务。先用 project_tasks 核对目标任务和当前 Run，再按完整 task_id 操作。不同任务使用不同 action_seq。"
 		} else if hint := projectCloseoutHint(ctx, turn.holder.taskStore(), turn.dialogPilot.TaskID); hint != "" {
-			in.Prompt += "\n" + hint + "\n验收、返修、完成和归档逐项申请。approval_requested 只代表申请已登记。等原卡执行后再提议下一步，返修使用当前 Run 的 node_run_id。"
+			in.Prompt += "\n" + hint + "\n按实际回执推进验收、返修、完成和归档。仅当返回 approval_requested 时等待原卡处理。返修使用当前 Run 的 node_run_id。"
 		}
 	}
 	return attachProjectActionTool(in, turn)

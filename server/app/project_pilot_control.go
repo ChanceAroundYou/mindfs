@@ -65,7 +65,7 @@ func (m *workspaceManager) pilotControl(ws *api.AppContext, src *projectDialogRe
 						return unavailable
 					}
 					// 同一试点内相同指令只投递一次，工作流仍须经原审批入口。
-					body := fmt.Sprintf("请为当前试点任务 task_id=%s 提出工作流。只向 router_start_runflow 提交该任务的提案，等待用户批准。任务要求如下。\n%s", p.TaskID, instruction)
+					body := fmt.Sprintf("请为当前任务 task_id=%s 提出工作流。只向 router_start_runflow 提交该任务，根据实际回执继续。任务要求如下。\n%s", p.TaskID, instruction)
 					key := fmt.Sprintf("pilot-%x", sha256.Sum256([]byte(fmt.Sprintf("%s/%d/%s", p.TaskID, p.PilotRevision, instruction))))
 					_, _, err = ws.Kanban.PostProjectDialogMessage(ctx, kanban.ProjectDialogMessageInput{
 						RootID: p.RootID, Ref: main.Ref, OwnerID: main.OwnerID, ContextKey: main.ContextKey, Body: body,
@@ -103,20 +103,21 @@ func (m *workspaceManager) projectAccess(ctx context.Context, ws *api.AppContext
 	if !found {
 		v.ReadReason = "read mandate missing"
 	} else {
-		v.ReadExpiresAt = mandate.ExpiresAt
+		ownerAccess := src.workspaceProjectOwner(req)
+		if !ownerAccess {
+			v.ReadExpiresAt = mandate.ExpiresAt
+		}
 		switch {
 		case mandate.Revoked:
 			v.ReadReason = "read mandate revoked"
-		case mandate.ExpiresAt.IsZero():
-			v.ReadReason = "read mandate has no expiry"
-		case mandate.DecisionVersion != version:
+		case !ownerAccess && mandate.DecisionVersion != version:
 			v.ReadReason = "read mandate decision version changed"
 		case len(mandate.Scopes) != 1 || mandate.Scopes[0] != controlsync.ProjectReadMandateScope:
 			v.ReadReason = "read mandate scope changed"
-		case !time.Now().UTC().Before(mandate.ExpiresAt):
+		case !ownerAccess && !mandate.ExpiresAt.IsZero() && !time.Now().UTC().Before(mandate.ExpiresAt):
 			v.ReadReason = "read mandate expired"
 		}
-		v.ReadRenewable = !mandate.Revoked && !mandate.ExpiresAt.IsZero() && !time.Now().UTC().Before(mandate.ExpiresAt) && mandate.DecisionVersion == version && len(mandate.Scopes) == 1 && mandate.Scopes[0] == controlsync.ProjectReadMandateScope
+		v.ReadRenewable = !ownerAccess && !mandate.Revoked && !mandate.ExpiresAt.IsZero() && !time.Now().UTC().Before(mandate.ExpiresAt) && mandate.DecisionVersion == version && len(mandate.Scopes) == 1 && mandate.Scopes[0] == controlsync.ProjectReadMandateScope
 	}
 	// Preflight never creates SDK directories or starts a provider.
 	if src.capability.test {
@@ -127,12 +128,12 @@ func (m *workspaceManager) projectAccess(ctx context.Context, ws *api.AppContext
 	} else if cfg.Agent == "codex" {
 		v.AdapterReady = api.CheckProjectCodexAdapter(ws.Agents, cfg.Agent) == nil
 	}
-	if found {
-		_, _, _, err = src.resolveMandate(ctx, req)
-		v.Active = err == nil
-		if err != nil && v.ReadReason == "" {
-			v.ReadReason = err.Error()
-		}
+	_, _, _, err = src.resolveMandate(ctx, req)
+	v.Active = err == nil
+	if v.Active {
+		v.ReadReason = ""
+	} else if v.ReadReason == "" {
+		v.ReadReason = err.Error()
 	}
 
 	raw, err := json.Marshal([]any{ws.RuntimeUserID(), main, cfg.Agent, cfg.Model, version, mandate})
@@ -155,7 +156,7 @@ func (m *workspaceManager) projectAccess(ctx context.Context, ws *api.AppContext
 		}
 		in := ProjectReadMandateInput{
 			Ref: main.Ref, ActorID: main.OwnerID, Action: ProjectReadMandateIssue,
-			ExpectedGeneration: mandate.Generation + 1, ExpiresAt: time.Now().UTC().Add(time.Hour),
+			ExpectedGeneration: mandate.Generation + 1, ownerBound: true,
 		}
 		_, err := m.applyBoundProjectRead(ctx, ws, in, src.projects, src.owners)
 		return err

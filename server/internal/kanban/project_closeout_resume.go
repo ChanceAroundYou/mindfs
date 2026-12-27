@@ -255,7 +255,7 @@ func (r *projectActionResume) resumeCloseout(ctx context.Context) (ProjectAction
 func (r *projectActionResume) checkCloseoutTarget(ctx context.Context, p projectCloseoutProposal) (ProjectCutoverState, error) {
 	var zero ProjectCutoverState
 	pilot := r.svc.taskPilot(r.ask.RootID, r.ask.TaskID)
-	if pilot == nil || pilot.ActorID != r.ask.UserID || pilot.CutoverGeneration != p.Generation || r.intent.PilotExpiresNS == 0 || pilot.ExpiresAt.UnixNano() != r.intent.PilotExpiresNS {
+	if pilot == nil || pilot.ActorID != r.ask.UserID || pilot.CutoverGeneration != p.Generation {
 		return zero, ErrProjectActionNotAuthorized
 	}
 	state, err := r.store.ProjectCutover().ResolveTask(ctx, p.Ref.RootID, p.Args.TaskID)
@@ -265,6 +265,9 @@ func (r *projectActionResume) checkCloseoutTarget(ctx context.Context, p project
 	main, err := r.store.ProjectCutover().ResolveMain(ctx, state.Binding)
 	if err != nil {
 		return zero, err
+	}
+	if !r.svc.projectIntentRevisionMatches(ctx, main, pilot, r.intent.PilotExpiresNS) {
+		return zero, ErrProjectActionNotAuthorized
 	}
 	if main.Ref != p.Ref || main.OwnerID != p.Owner {
 		return zero, ErrProjectCutoverTargetMismatch

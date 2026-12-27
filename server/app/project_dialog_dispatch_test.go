@@ -39,7 +39,7 @@ func (a *workspaceDispatchAgent) check(ctx context.Context, req kanban.RouterAge
 			return fmt.Errorf("invalid proposal turn: %s", req.Prompt)
 		}
 		body, err := tools["router_start_runflow"].Handler(ctx, []byte(fmt.Sprintf(`{"action_seq":0,"task_id":%q,"graph":{"nodes":[{"id":"notify","kind":"notify","params":{"message":"example"}}]}}`, a.task)))
-		if err != nil || !strings.Contains(body, `"state":"approval_requested"`) {
+		if err != nil || !strings.Contains(body, `"started":true`) {
 			return fmt.Errorf("proposal: %s %v", body, err)
 		}
 		return nil
@@ -156,7 +156,7 @@ func TestProjectDialogDispatch(t *testing.T) {
 		t.Fatalf("pilot: %s %v", v.Pilot, err)
 	}
 	rows, err := store.ListTasks(ctx, kanban.ListTasksOptions{ExcludeArchived: true})
-	if err != nil || len(rows) != 1 || rows[0].ID != a.task || rows[0].RunflowID != "" || rows[0].Status != kanban.StatusPending {
+	if err != nil || len(rows) != 1 || rows[0].ID != a.task || rows[0].RunflowID == "" || !rows[0].ProjectManaged {
 		t.Fatalf("unexpected dispatch %+v %v", rows, err)
 	}
 	second, err := ws.ProjectPilotControl.DialogTaskIntake(ws)(ctx, v.Main, "another task", "new instruction", func() error { return nil })

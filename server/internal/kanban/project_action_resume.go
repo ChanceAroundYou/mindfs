@@ -119,7 +119,7 @@ func (r *projectActionResume) readApproval(ctx context.Context) (PendingAsk, err
 	}
 	if a.UserID == "" ||
 		a.DecidedUserID != a.UserID ||
-		a.DecidedBy != PendingAskActorUser ||
+		!ProjectDecisionActorValid(a) ||
 		a.DecidedAt == nil ||
 		a.UserID != r.ask.UserID ||
 		a.RootID != r.ask.RootID {
@@ -216,7 +216,7 @@ func (r *projectActionResume) checkTarget(ctx context.Context, pilot *ProjectDia
 	if a.Status != PendingAskStatusExecuting && !(r.preflight && a.Status == PendingAskStatusApproved) {
 		return ErrPendingAskNotOpen
 	}
-	if pilot == nil || pilot.ActorID != a.UserID || pilot.CutoverGeneration != r.intent.CutoverGeneration || r.intent.PilotExpiresNS == 0 || pilot.ExpiresAt.UnixNano() != r.intent.PilotExpiresNS {
+	if pilot == nil || pilot.ActorID != a.UserID || pilot.CutoverGeneration != r.intent.CutoverGeneration {
 		return ErrProjectActionNotAuthorized
 	}
 	p := r.payload
@@ -234,6 +234,9 @@ func (r *projectActionResume) checkTarget(ctx context.Context, pilot *ProjectDia
 	main, err := r.store.ProjectCutover().ResolveMain(ctx, state.Binding)
 	if err != nil {
 		return err
+	}
+	if !r.svc.projectIntentRevisionMatches(ctx, main, pilot, r.intent.PilotExpiresNS) {
+		return ErrProjectActionNotAuthorized
 	}
 	if main.Ref != p.Ref || main.OwnerID != p.OwnerID {
 		return ErrProjectCutoverTargetMismatch

@@ -81,7 +81,7 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 			s := svc.taskPilotStatus(ctx, projectDialogMainBinding(turn), id)
 			// A replacement grant is not part of this turn's authority.
 			eligible := s.Eligible && svc.taskPilot(turn.RootID, id) == targets[id]
-			available := eligible && turn.hasApprovalFor(targets[id])
+			available := eligible && turn.hasApprovalFor(ctx, targets[id])
 			statuses = append(statuses, targetStatus{id, eligible, available, s.CutoverGeneration})
 			if args.Task == "" || args.Task == id {
 				anyEligible = anyEligible || eligible

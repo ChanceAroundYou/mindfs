@@ -122,7 +122,7 @@ func (h *HTTPHandler) handleTaskProjectPilot(w http.ResponseWriter, r *http.Requ
 			conflict()
 			return
 		}
-		_, err = svc.ProjectPilotRegister(ctx, root, task, pre.Generation, svc.ApprovalUser(), time.Hour)
+		_, err = svc.BindProjectTask(ctx, root, task, pre.Generation, svc.ApprovalUser())
 	case "revoke":
 		_, err = svc.ProjectPilotRevoke(ctx, root, task, pre.Generation)
 	case "rollback":

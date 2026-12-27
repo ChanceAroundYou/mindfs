@@ -101,34 +101,15 @@ func TestProjectCLIHandOff(t *testing.T) {
 		t.Fatalf("task count=%d err=%v", len(list), err)
 	}
 
-	// Expire just one registration, then renew it through the operator-only CLI gateway.
+	// A timed row from an older project workspace still has to match the
+	// current owner. Its obsolete deadline must not gate the managed task.
 	if _, err = ws.Kanban.ProjectPilotRevoke(ctx, root.ID, id, own.Generation); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = ws.Kanban.ProjectPilotRegister(ctx, root.ID, id, own.Generation, ws.Kanban.ApprovalUser(), time.Second); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(1100 * time.Millisecond)
-	expired, err := ws.Kanban.ProjectPilotPreflight(ctx, root.ID, id)
-	if err != nil || !expired.PilotRenewable {
-		t.Fatalf("expected expired registration: %+v %v", expired, err)
-	}
 	operator := reg.Issue(agentgw.CallerIdentity{UserID: ws.RuntimeUserID(), NodeName: lcGrantNodeID, Role: agentgw.RoleOperator})
-	body := fmt.Sprintf(`{"project_id":%q,"task_id":%q,"generation":%d}`, view["project_id"], id, own.Generation)
-	endpoint := "/local/api/agent/project/renew-task?root=" + root.ID
-	if rec := test.do("POST", endpoint, caller, body); rec.Code != 403 {
-		t.Fatalf("chat renewed task: %d %s", rec.Code, rec.Body)
-	}
-	if rec := test.do("POST", endpoint, operator, body); rec.Code != 204 {
-		t.Fatalf("renew task: %d %s", rec.Code, rec.Body)
-	}
-	if rec := test.do("POST", endpoint, operator, body); rec.Code != 409 {
-		t.Fatalf("replayed renewal: %d %s", rec.Code, rec.Body)
-	}
-	renewed, err := ws.Kanban.ProjectPilotPreflight(ctx, root.ID, id)
-	if err != nil || !renewed.Pilot.Eligible {
-		t.Fatalf("renewed pilot: %+v %v", renewed, err)
-	}
 
 	workspace, err := ws.ProjectPilotControl.Workspace(ctx, root.ID)
 	if err != nil {
@@ -144,8 +125,7 @@ func TestProjectCLIHandOff(t *testing.T) {
 		t.Fatalf("unauthorized task create: %d %s", denied.Code, denied.Body)
 	}
 
-	// The CLI caller already has task creation authority; only project-read
-	// authority expires in the pending-handoff scenario below.
+	// Keep the caller's own, separate task creation grant.
 	_, err = f.owners.GrantWorkMandate(f.projects, workspace.Main.Ref, controlsync.ProjectMandate{ActorID: ws.RuntimeUserID(), Role: "chat", SessionKey: "chat-cli", Generation: 1, DecisionVersion: mandate.DecisionVersion, Scopes: []string{"task.create"}, ExpiresAt: time.Now().Add(time.Hour)})
 	if err != nil {
 		t.Fatal(err)
@@ -156,37 +136,13 @@ func TestProjectCLIHandOff(t *testing.T) {
 	}
 	time.Sleep(1100 * time.Millisecond)
 	view = send("GET", "", "", 200)
-	if view["read_renewable"] != true || view["read_reason"] != "read mandate expired" || view["active"] != false {
-		t.Fatalf("expired read status: %v", view)
+	if view["read_renewable"] == true || view["active"] != true || view["read_generation"] != float64(mandate.Generation+1) {
+		t.Fatalf("legacy owner lost access: %v", view)
 	}
-
-	ordinary := test.do("POST", "/local/api/agent/tasks?root="+root.ID, caller, `{"input":"ordinary task while authority expired"}`)
-	if ordinary.Code != 200 {
-		t.Fatalf("ordinary create: %d %s", ordinary.Code, ordinary.Body)
+	pre, err := ws.Kanban.ProjectPilotPreflight(ctx, root.ID, id)
+	if err != nil || !pre.Pilot.Eligible || !pre.PilotExpiresAt.IsZero() || pre.PilotRenewable {
+		t.Fatalf("legacy task lost management: %+v %v", pre, err)
 	}
-	ordinaryBody := decodeLifecycleBody(t, ordinary)
-	if ordinaryBody["project_handoff_pending"] != true {
-		t.Fatalf("ordinary task not marked pending: %v", ordinaryBody)
-	}
-	ordinaryTask := ordinaryBody["task"].(map[string]any)
-	if ordinaryTask["runflow_id"] != nil && ordinaryTask["runflow_id"] != "" {
-		t.Fatalf("ordinary task started: %v", ordinaryTask)
-	}
-	if got := send("GET", "", "", 200); got["active"] != false || got["read_generation"] != float64(mandate.Generation+1) {
-		t.Fatalf("ordinary create renewed read mandate: %v", got)
-	}
-	readBody := fmt.Sprintf(`{"project_id":%q,"generation":%d}`, workspace.ProjectID, mandate.Generation+1)
-	readEndpoint := "/local/api/agent/project/renew-read?root=" + root.ID
-	if rec := test.do("POST", readEndpoint, operator, readBody); rec.Code != 204 {
-		t.Fatalf("renew read: %d %s", rec.Code, rec.Body)
-	}
-	if rec := test.do("POST", readEndpoint, operator, readBody); rec.Code != 409 {
-		t.Fatalf("replayed read renewal: %d %s", rec.Code, rec.Body)
-	}
-	if got := send("GET", "", "", 200); got["active"] != true || got["read_generation"] != float64(mandate.Generation+2) {
-		t.Fatalf("renewed read status: %v", got)
-	}
-
 	normal := test.do("POST", "/local/api/agent/tasks?root="+root.ID, caller, `{"input":"ordinary task with active authority"}`)
 	if normal.Code != 200 {
 		t.Fatalf("ordinary create: %d %s", normal.Code, normal.Body)
@@ -232,7 +188,7 @@ func TestProjectCLIHandOff(t *testing.T) {
 	}
 	rec = test.do("GET", prePath, caller, "")
 	registered := decodeLifecycleBody(t, rec)
-	if rec.Code != 200 || registered["pilot_eligible"] != true || registered["pilot_expired"] != false || registered["pilot_renewable"] != false || registered["pilot_expires_at"] == nil || registered["action_authorization_required"] != true || registered["can_takeover"] != false {
+	if rec.Code != 200 || registered["pilot_eligible"] != true || registered["pilot_expired"] != false || registered["pilot_renewable"] != false || registered["pilot_expires_at"] != nil || registered["action_authorization_required"] != true || registered["can_takeover"] != false {
 		t.Fatalf("registered preflight: %v", registered)
 	}
 	oldPre, err := ws.Kanban.ProjectPilotPreflight(ctx, root.ID, oldID)

@@ -195,7 +195,7 @@ func checkProjectPolicy(p *types.ToolPolicy) error {
 	return nil
 }
 
-func (s *AppContext) checkProjectSend(turn *kanban.ProjectContextTurn, req kanban.RouterAgentRequest, in *usecase.SendMessageInput) error {
+func (s *AppContext) checkProjectSend(ctx context.Context, turn *kanban.ProjectContextTurn, req kanban.RouterAgentRequest, in *usecase.SendMessageInput) error {
 	if req.Agent != in.Agent || !in.TurnScopedTools || turn.RootID != in.RootID {
 		return errors.New("project adapter, root or turn binding changed")
 	}
@@ -228,7 +228,7 @@ func (s *AppContext) checkProjectSend(turn *kanban.ProjectContextTurn, req kanba
 			if !turn.CanCreateProjectTask() {
 				return errors.New("project task creation unavailable")
 			}
-		} else if !turn.HasPilotApprovalChannel() {
+		} else if !turn.HasPilotApprovalChannel(ctx) {
 			return errors.New("project action requires a current pilot approval channel")
 		}
 	}

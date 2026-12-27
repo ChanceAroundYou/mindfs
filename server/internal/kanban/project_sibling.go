@@ -20,9 +20,9 @@ func (o *ProjectOwnership) OnlyApprovedTaskActions(ctx context.Context, ref proj
  JOIN pending_asks a ON a.decision_id=s.request_id
  WHERE d.project_id=? AND d.version>? AND d.version<=?
  AND a.kind='approval' AND a.root_id=? AND a.task_id<>?
- AND a.decided_by=? AND a.user_id=a.decided_user_id AND a.user_id<>''
+ AND (a.decided_by=? OR (a.decided_by=? AND a.decision_note=? AND a.caller_role='router')) AND a.user_id=a.decided_user_id AND a.user_id<>''
  AND a.status IN ('executing','executed','execution_unknown') ORDER BY d.version`,
-		ref.ProjectID, from, to, ref.RootID, exceptTask, PendingAskActorUser)
+		ref.ProjectID, from, to, ref.RootID, exceptTask, PendingAskActorUser, PendingAskActorController, projectOwnerDecision)
 	if err != nil {
 		return false
 	}

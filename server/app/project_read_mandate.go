@@ -37,6 +37,7 @@ const (
 // ProjectReadMandateInput 是一次显式签发/撤销请求；Ref 是签发时持有的原始
 // 绑定，必须仍是当前活动映射。
 type ProjectReadMandateInput struct {
+	ownerBound         bool // Internal workspace owner only. Explicit delegates still need a deadline.
 	Action             ProjectReadMandateAction
 	Ref                projectref.ProjectRef
 	ActorID            string
@@ -134,8 +135,12 @@ func (m *workspaceManager) applyBoundProjectRead(ctx context.Context, ws *api.Ap
 	var mandate controlsync.ProjectMandate
 	switch in.Action {
 	case ProjectReadMandateIssue:
-		mandate, err = controlsync.IssueProjectReadMandate(owners,
-			projects, ref, actorID, in.ExpectedGeneration, decisionVersion, in.ExpiresAt)
+		if in.ownerBound {
+			mandate, err = owners.GrantWorkMandate(projects, ref, controlsync.ProjectMandate{ActorID: actorID, Role: controlsync.ProjectReadMandateRole, Generation: in.ExpectedGeneration, DecisionVersion: decisionVersion, Scopes: []string{controlsync.ProjectReadMandateScope}})
+		} else {
+			mandate, err = controlsync.IssueProjectReadMandate(owners,
+				projects, ref, actorID, in.ExpectedGeneration, decisionVersion, in.ExpiresAt)
+		}
 	case ProjectReadMandateRevoke:
 		mandate, err = controlsync.RevokeProjectReadMandate(owners,
 			ref, actorID, in.ExpectedGeneration)
@@ -166,7 +171,7 @@ func validateProjectReadMandateRequest(in ProjectReadMandateInput, ref projectre
 	if in.ExpectedGeneration <= 0 {
 		return projectReadMandateDenied("expected generation must be positive")
 	}
-	if in.Action == ProjectReadMandateIssue {
+	if in.Action == ProjectReadMandateIssue && !in.ownerBound {
 		expiresAt := in.ExpiresAt.UTC()
 		if expiresAt.IsZero() || !expiresAt.After(time.Now().UTC()) {
 			return projectReadMandateDenied("issue requires a future expires_at")

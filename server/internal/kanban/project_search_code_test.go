@@ -132,3 +132,24 @@ func TestProjectRegisteredWorktree(t *testing.T) {
 		t.Fatal("stale branch accepted")
 	}
 }
+
+func TestProjectWorkerHistoryStaysOnOriginalTask(t *testing.T) {
+	f := newCompletionFixture(t, nil)
+	f.addAttempt(t, "build", RunflowNodeFail, nil, "")
+	ctx := t.Context()
+	_, err := f.store.db.ExecContext(ctx, "UPDATE runflow_nodes SET session_key='old-key' WHERE run_id=?", f.run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.store.db.ExecContext(ctx, "DELETE FROM task_execution_engines WHERE task_id=?", f.task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, key, err := projectWorkerBinding(ctx, f.store, f.task.ID, f.run.ID+"-build")
+	if err != nil || run != f.run.ID || key != "old-key" {
+		t.Fatalf("old binding %q %q %v", run, key, err)
+	}
+	if _, _, err = projectWorkerBinding(ctx, f.store, "different", f.run.ID+"-build"); err == nil {
+		t.Fatal("accepted another task")
+	}
+}

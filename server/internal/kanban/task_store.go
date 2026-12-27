@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"mindfs/server/internal/fs"
@@ -14,9 +15,11 @@ import (
 )
 
 type TaskStore struct {
-	root fs.RootInfo
-	db   *sql.DB
-	now  func() time.Time
+	planSchemaMu    sync.Mutex
+	planSchemaReady bool
+	root            fs.RootInfo
+	db              *sql.DB
+	now             func() time.Time
 	// keepLegacyOutbox 只由 legacy drill 打开：drill 要把旧行分类成报告，
 	// 不做破坏性删除。生产路径永远是 false。
 	keepLegacyOutbox bool
