@@ -9,6 +9,9 @@ import (
 // Request-time predictions and response-time eligibility. Never persist the
 // prefix stamps, route identifiers or the source text used to compare them.
 type metadataProjection struct {
+	HistoryDetail string `json:"history_detail,omitempty"`
+	CapacityMatch string `json:"capacity_match,omitempty"`
+
 	BaseSequence  uint64 `json:"base_sequence,omitempty"`
 	Paired        int    `json:"paired,omitempty"`
 	Tail          int    `json:"tail,omitempty"`
@@ -86,6 +89,7 @@ func (p *projectionProbe) predict(engine *fold.Engine, gate liveCompactGate) {
 	b := p.base
 	p.window = gate.window
 	a := &p.info
+	a.HistoryDetail = p.trace.HistoryDetail
 	a.Pressure = engine.PressureLine(gate.window)
 	switch {
 	case !p.trace.Current.Valid():
@@ -97,16 +101,19 @@ func (p *projectionProbe) predict(engine *fold.Engine, gate liveCompactGate) {
 		return
 	case b.window != gate.window:
 		a.Reason = "window_change"
-	case p.trace.Reason != "ok":
+	case p.trace.Reason != "ok" && !(p.trace.Reason == "history_changed" && p.trace.CapacityMatch == "whitespace"):
 		a.Reason = p.trace.Reason
 	case b.forward <= 0 || b.actual <= 0 || b.raw <= 0:
 		a.Reason = "invalid_base"
 	default:
 		n, d := (fold.Estimate{Actual: b.actual, ForwardEst: b.forward}).Scale()
 		scaled := func(delta int) int { return int(int64(max(0, delta)) * int64(n) / int64(d)) }
-		a.Reason = "ok"
+		a.Reason, a.CapacityMatch = p.trace.Reason, p.trace.CapacityMatch
 		a.Paired = b.actual + scaled(p.raw-b.raw)
 		a.Tail = b.actual + scaled(p.trace.Tail)
+		if a.Reason != "ok" {
+			return
+		}
 		a.FreshEstimate = scaled(p.trace.Fresh)
 		if p.trace.Affected >= 0 {
 			a.RebuildLimit = min(b.actual, scaled(p.trace.Affected))
@@ -126,6 +133,8 @@ func (req *cacheSampleRequest) acceptProjection(t usageTotals) {
 	switch {
 	case p.revision != req.owner.windowRevision:
 		a.Acceptance = "window_change"
+	case t.MissingReason == "recovery_replaced":
+		a.Acceptance = t.MissingReason
 	case t.invalid:
 		a.Acceptance = "invalid_usage"
 	case t.MissingReason == "interrupted":

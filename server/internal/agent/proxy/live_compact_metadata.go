@@ -34,6 +34,10 @@ const (
 // request. It covers requests that were never rewritten and keeps the decision
 // inputs needed for offline policy comparison separate from the chip ledger.
 type liveCompactMetadataRecord struct {
+	StreamOutcome string `json:"stream_outcome,omitempty"`
+	GatewayClass  string `json:"gateway_class,omitempty"`
+	Recovery      string `json:"recovery,omitempty"`
+
 	SchemaVersion       int                        `json:"schema_version"`
 	Evidence            string                     `json:"evidence"`
 	TS                  int64                      `json:"ts"`

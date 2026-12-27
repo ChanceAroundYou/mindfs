@@ -12,7 +12,7 @@ type sampleIndex struct {
 }
 
 func identified(r *liveCompactMetadataRecord) bool {
-	return r.ProcessEpoch > 0 && r.Generation > 0 && r.SampleSequence > 0 && r.Harness != "" && r.Route != ""
+	return r.SessionBucket != "" && r.ProcessEpoch > 0 && r.Generation > 0 && r.SampleSequence > 0 && r.Harness != "" && r.Route != ""
 }
 
 // RequestSequence is node-wide, while SampleSequence is local to a session.
@@ -48,7 +48,7 @@ func (idx sampleIndex) previous(r *liveCompactMetadataRecord) *liveCompactMetada
 }
 
 func (idx sampleIndex) linked(r, previous *liveCompactMetadataRecord) bool {
-	if previous == nil || idx.duplicate(previous) || idx.duplicate(r) || r.WindowTokens != previous.WindowTokens {
+	if previous == nil || previous.Recovery != "" || r.Recovery != "" || idx.duplicate(previous) || idx.duplicate(r) || r.WindowTokens != previous.WindowTokens {
 		return false
 	}
 	if r.Projection == nil {
@@ -89,8 +89,20 @@ func (idx sampleIndex) pairing(r *liveCompactMetadataRecord) string {
 		return "unknown_prefix"
 	case p.Reason != "ok":
 		return p.Reason
-	case p.BaseSequence == 0 || p.BaseSequence >= r.SampleSequence:
+	}
+	return idx.baselineMismatch(r)
+}
+
+// Baseline checks shared by the strict pairing and the shadow capacity
+// group: request-time frozen baseline, unique identity, generation, window,
+// route bucket, provenance and completion order.
+func (idx sampleIndex) baselineMismatch(r *liveCompactMetadataRecord) string {
+	p := r.Projection
+	if p.BaseSequence == 0 || p.BaseSequence >= r.SampleSequence {
 		return "invalid_baseline"
+	}
+	if r.Recovery != "" {
+		return "recovery_replaced"
 	}
 	k := followupIdentity(r)
 	k.seq = p.BaseSequence
@@ -99,7 +111,7 @@ func (idx sampleIndex) pairing(r *liveCompactMetadataRecord) string {
 		return "baseline_unavailable"
 	}
 	b := base.Projection
-	if !trustedContext(base) || b.Acceptance != "accepted" || b.RouteBucket != p.RouteBucket ||
+	if base.Recovery != "" || !trustedContext(base) || b.Acceptance != "accepted" || b.RouteBucket != p.RouteBucket ||
 		base.WindowTokens != r.WindowTokens || base.UsageProvenance != r.UsageProvenance ||
 		base.RequestSequence == 0 || base.RequestSequence >= r.RequestSequence ||
 		b.Completion == 0 || b.Completion >= p.Completion {

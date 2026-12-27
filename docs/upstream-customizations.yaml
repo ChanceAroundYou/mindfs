@@ -27918,7 +27918,7 @@ groups:
     kind: feature
     symptom: "共用协议可能混淆宿主身份，交错的短请求可能使窗口投影虚高，未缓存输入增量也可能被误记为折叠代价。"
     why: "保留跨宿主接入约束、用量配对和成本归因验收方法，避免按模型猜测窗口或把请求缩减率当作账单收益。"
-    boundary: "宿主显式注册，冲突降级，原文回读与响应绑定到对应实例。两种配对预测只记录诊断，沿用现行压缩策略。"
+    boundary: "宿主显式注册，冲突降级，原文回读与响应绑定到对应实例。终帧完整写入后按事件采集用量，换体切断归因。空白差异只进独立容量对照，沿用现行压缩策略。"
     files:
       - docs/plans/2026-12-27-live-compact-meta-harness.md
       - server/internal/agent/fold/adapter.go
@@ -27956,7 +27956,17 @@ groups:
       - server/internal/agent/proxy/live_compact_comparison.go
       - server/internal/agent/proxy/live_compact_followup.go
       - server/internal/agent/proxy/live_compact_metadata_replay.go
+      - server/internal/agent/fold/history_classify.go
+      - server/internal/agent/fold/history_format.go
+      - server/internal/agent/proxy/live_compact_accounting_outcome.go
+      - server/internal/agent/proxy/provider_switch.go
+      - server/internal/agent/proxy/provider_recovery.go
+      - server/internal/agent/proxy/responses_stream.go
     tests:
+      - server/internal/agent/fold/history_detail_test.go
+      - server/internal/agent/proxy/live_compact_accounting_outcome_test.go
+      - server/internal/agent/proxy/provider_recovery_test.go
+      - server/internal/agent/proxy/responses_stream_test.go
       - server/internal/agent/proxy/harness_config_test.go
       - server/internal/agent/proxy/live_compact_calibration_test.go
       - server/internal/agent/proxy/live_compact_followup_test.go
@@ -27969,6 +27979,11 @@ groups:
       - server/cmd/live-compact-report/main_test.go
       - server/internal/agent/proxy/live_compact_accounting_test.go
     anchors:
+      - 'server/internal/agent/fold/history_detail_test.go:func TestHistoryReplayRepresentation('
+      - 'server/internal/agent/proxy/live_compact_projection_test.go:func TestWhitespaceHandlerToReport('
+      - 'server/internal/agent/proxy/live_compact_accounting_outcome_test.go:func TestCapacityExtraExclusiveAndConserved('
+      - 'server/internal/agent/proxy/provider_recovery_test.go:func TestResponsesHandlerRecoveryAccounting('
+      - 'server/internal/agent/proxy/responses_stream_test.go:func TestResponsesHandlerCanceledAfterTerminal('
       - 'docs/plans/2026-12-27-live-compact-meta-harness.md:## 宿主、协议和能力'
       - 'docs/plans/2026-12-27-live-compact-meta-harness.md:## 实施顺序与验收'
       - 'server/internal/agent/proxy/harness_config_test.go:func TestCodexHarnessKeepsItsOwnArchiveAndLedger('
