@@ -16743,10 +16743,13 @@ groups:
     tests:
       - web/tests/session-timeline-chunk-cache-hit.test.mjs
       - web/tests/stream-event-coalescing.test.mjs
+      - web/tests/stream-reset-pending.test.ts
       - server/internal/api/ws_replay_test.go
     anchors:
       - web/src/hooks/sessionTimelineCache.ts:function depsChanged(
-      - web/src/app/realtimeWsSessionStream.ts:const pendingAgentChunks = new Map<string, PendingChunk>();
+      - 'web/src/app/realtimeWsSessionStream.ts:function enqueueChunk(entry: PendingChunk)'
+      - 'web/src/app/realtimeWsSessionStream.ts:prev.thoughtID === entry.thoughtID'
+      - 'web/tests/stream-reset-pending.test.ts:同一帧内的思考与正文按到达顺序显示'
       - web/src/app/useSessionStreamRuntimeMeta.ts:for (let i = exchanges.length - 1; i >= 0; i -= 1) {
       - server/internal/api/stream_hub_replay.go:func (h *StreamHub) AppendReplyEvent(sessionKey string, event StreamEvent) StreamEvent {
       - server/internal/api/stream_hub_replay.go:func mergeContiguousChunkLocked(state *SessionPendingState, event StreamEvent) bool {
