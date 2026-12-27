@@ -133,6 +133,7 @@ export const enUSSessions = {
   "sessionWorktree.notGit": "Not a git repository — only directory switching works.",
   "session.toolKindEdit": "edits",
   "session.toolKindRead": "reads",
+  "session.toolKindProject": "tool calls",
   "session.toolKindExecute": "commands",
   "session.toolOutput": "Result",
   "session.subagentModel": "Agent model",

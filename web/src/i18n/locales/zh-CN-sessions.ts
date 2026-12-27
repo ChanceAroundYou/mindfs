@@ -136,6 +136,7 @@ export const zhCNSessions = {
   "sessionWorktree.notGit": "不是 git 仓库，只能换目录。",
   "session.toolKindEdit": "编辑",
   "session.toolKindRead": "读取",
+  "session.toolKindProject": "工具调用",
   "session.toolKindExecute": "执行",
   "session.toolOutput": "执行结果",
   "session.subagentModel": "子代理模型",

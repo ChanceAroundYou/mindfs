@@ -38,6 +38,8 @@ function kindLabelKey(kind: string): MessageKey | null {
       return "session.toolKindRead";
     case "execute":
       return "session.toolKindExecute";
+    case "project":
+      return "session.toolKindProject";
     default:
       return null;
   }

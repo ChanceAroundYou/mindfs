@@ -28257,8 +28257,12 @@ groups:
     title: "项目对话稳定滚动、投递反馈与工具进度"
     kind: fix
     symptom: "项目对话上翻长表格时发生跳动，发送后看不到执行进度、工具和窗口用量。"
-    why: "分页项目历史使用自然排版，按消息顺序插入同一账户和项目绑定的工具摘要。仅显示核验答复和调用名称、状态。只用最近请求的实测窗口，累计输入单独标注。"
+    why: "分页项目历史使用自然排版，按消息顺序插入同一账户和项目绑定的工具摘要。仅显示核验答复和调用名称、状态，连续项目调用达到五条折叠为可展开组并保留失败标记。只用最近请求的实测窗口，累计输入单独标注。"
     files:
+      - web/src/components/stream/ToolCallGroupCard.tsx
+      - web/src/hooks/sessionTimeline.ts
+      - web/src/i18n/locales/en-US-sessions.ts
+      - web/src/i18n/locales/zh-CN-sessions.ts
       - server/internal/agent/codex/router_rpc.go
       - server/internal/api/appcontext.go
       - server/internal/api/http_project_workspace.go
@@ -28287,6 +28291,7 @@ groups:
       - server/internal/api/project_tool_progress_test.go
       - web/tests/project-chat-progress.test.ts
     anchors:
+      - 'web/src/components/task/projectChatRows.ts:kind: "project", title: call.name'
       - 'server/internal/agent/codex/router_rpc.go:ContextWindow: r.window'
       - 'server/internal/api/project_tool_progress.go:func (p *projectToolProgress) snapshot('
       - 'web/src/components/session/useSessionTimelineVirtualizer.ts:const virtualized = !externalHistory'

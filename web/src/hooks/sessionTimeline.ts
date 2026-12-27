@@ -421,7 +421,7 @@ export function buildTimelineItems(
  *
  * 阈值 5：2–4 张卡直接显示更直观，为它们套一层「展开/收起」反而多一次点击。
  */
-const GROUPABLE_TOOL_KINDS = new Set(["edit", "read", "execute"]);
+const GROUPABLE_TOOL_KINDS = new Set(["edit", "read", "execute", "project"]);
 const TOOL_GROUP_MIN = 5;
 
 export function groupConsecutiveToolCalls(items: TimelineItem[]): TimelineItem[] {

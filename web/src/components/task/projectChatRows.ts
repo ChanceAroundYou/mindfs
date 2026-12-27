@@ -18,7 +18,7 @@ export function projectRows(msg: Exchange, calls: ProjectCall[] = []): ProjectRo
       role: "tool",
       toolCall: {
         callId: "project-" + msg.id + "-" + call.id,
-        kind: "other", title: call.name, status: call.status,
+        kind: "project", title: call.name, status: call.status,
       },
     });
   }

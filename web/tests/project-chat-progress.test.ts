@@ -20,3 +20,16 @@ it("reports measured input separately when context capacity is unavailable", () 
   expect(projectInputLabel({context_window:{totalTokens:31,modelContextWindow:4000}, token_usage:{inputTokens:30,outputTokens:1}})).toBe("");
   expect(projectInputLabel(undefined)).toBe("");
 });
+
+it("groups consecutive project calls within each message without hiding failures or crossing messages", async () => {
+  const { buildTimelineItems, groupConsecutiveToolCalls } = await import("../src/hooks/sessionTimeline");
+  const first = Array.from({length: 7}, (_, i) => ({id:i+1,name:i===4 ? "project_request_repair" : "project_inspect",status:i===4 ? "failed" : "complete"}));
+  const second = Array.from({length: 5}, (_, i) => ({id:i+20,name:"project_inspect",status:"running"}));
+  const rows = [...projectRows(message, first), ...projectRows({...message,id:"other",seq:38},second)];
+  const grouped = groupConsecutiveToolCalls(buildTimelineItems(rows as any, {}, {}));
+  expect(grouped.map(item => item.type)).toEqual(["user_text", "tool_group", "user_text", "tool_group"]);
+  const groups = grouped.filter(item => item.type === "tool_group");
+  expect(groups.map(group => group.toolCalls.length)).toEqual([7,5]);
+  expect(groups[0].toolCalls[4]).toMatchObject({title:"project_request_repair",status:"failed"});
+  expect(groups[1].toolCalls.every(tool => tool.status === "running")).toBe(true);
+});
