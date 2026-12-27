@@ -3,8 +3,10 @@ package kanban
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -27,9 +29,18 @@ var (
 	ErrProjectDialogResultEvidenceMissing = errors.New("project dialog: process evidence missing")
 )
 
-// ProjectDialogResult 是一条项目对话消息的只读结果。Body 只在 processed 且
+// ProjectDialogResult 是一条项目对话消息的只读结果。Actions 是 consumed 回合的已登记动作事实，
+// Started 仅代表启动证据；Body 只在 processed 且
 // 证据全部对上时非空；出错时 Body/ReplyID 恒空。
+type ProjectDialogActionFact struct {
+	ActionID string `json:"action_id"`
+	ActionNo int    `json:"action_no"`
+	Started  bool   `json:"started"`
+	RunID    string `json:"run_id,omitempty"`
+}
+
 type ProjectDialogResult struct {
+	Actions    []ProjectDialogActionFact `json:"actions,omitempty"`
 	stopped    bool
 	answeredAt string
 	MessageID  string            `json:"message_id"`
@@ -75,10 +86,20 @@ func (s *Service) ProjectDialogResult(ctx context.Context, binding ProjectContex
 	binding.RootID, binding.ProjectID, binding.ContextKey = rootID, projectID, contextKey
 	out := ProjectDialogResult{MessageID: id}
 	err = inbox.runTx(ctx, func(tx *sql.Tx) error {
-		return s.loadProjectDialogResult(ctx, tx, binding, &out)
+		if err := s.loadProjectDialogResult(ctx, tx, binding, &out); err != nil {
+			return err
+		}
+		if out.State != ProjectInboxConsumed {
+			return nil
+		}
+		msg, err := scanProjectDialogMessage(tx.QueryRowContext(ctx, projectDialogSelect+` WHERE id = ?`, id))
+		if err != nil {
+			return err
+		}
+		return loadProjectDialogActionFacts(ctx, tx, binding, msg, &out)
 	})
 	if err != nil {
-		out.ReplyID, out.Body = "", ""
+		out.ReplyID, out.Body, out.Actions = "", "", nil
 	}
 	return out, err
 }
@@ -125,8 +146,9 @@ func (s *Service) loadProjectDialogResult(ctx context.Context, tx *sql.Tx, targe
 	}
 	out.State = r.State
 	switch r.State {
-	case ProjectInboxReceived, ProjectInboxConsumed:
-		// 未处理完的消息只报阶段，绝不给正文。
+	case ProjectInboxReceived:
+		return nil
+	case ProjectInboxConsumed:
 		return nil
 	case ProjectInboxRevoked:
 		out.stopped = r.RevokeReason == projectDialogUserStop
@@ -153,6 +175,89 @@ func (s *Service) loadProjectDialogResult(ctx context.Context, tx *sql.Tx, targe
 	out.Body = reply.Body
 	if !r.ProcessedAt.IsZero() {
 		out.answeredAt = r.ProcessedAt.UTC().Format(time.RFC3339Nano)
+	}
+	return nil
+}
+
+// loadProjectDialogActionFacts 只投影属于原回合和当前绑定的已登记动作。
+// started 是启动证据，不代表工作流或对话回合完成。
+func loadProjectDialogActionFacts(ctx context.Context, tx *sql.Tx, c ProjectContext, msg ProjectDialogMessage, out *ProjectDialogResult) error {
+	row, err := loadProjectInboxRow(ctx, tx, projectDialogInboxRequestID(msg.ID))
+	if err != nil {
+		return err
+	}
+	if row.receipt.TurnID != projectDialogInboxRequestID(msg.ID) {
+		return fmt.Errorf("%w: %s turn identity differs", ErrProjectDialogResultEvidenceMissing, msg.ID)
+	}
+	var exists int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type='table' AND name='project_responsibility_records'`).Scan(&exists); err != nil {
+		return err
+	}
+	if exists == 0 {
+		return nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT r.action_id,r.action_no,r.task_id,r.payload_json FROM project_authorized_actions a
+ CROSS JOIN project_responsibility_records r
+ WHERE r.action_id=a.action_id AND a.project_id=? AND a.node_id=? AND a.root_id=? AND a.root_instance=? AND a.revision=? AND a.scope=?
+ AND r.root_id=? AND r.project_id=? AND CASE WHEN json_valid(r.payload_json) THEN json_extract(r.payload_json,'$.decision_id') = ? || r.action_no ELSE 0 END ORDER BY r.action_no`, c.ProjectID, c.NodeID, c.RootID, c.RootInstance, c.Revision, projectActionScopeStartWorkflow, c.RootID, c.ProjectID, projectDialogInboxRequestID(msg.ID)+":action:")
+	if err != nil {
+		return fmt.Errorf("project dialog: query action facts: %w", err)
+	}
+	type candidate struct {
+		id, task, raw string
+		no            int
+	}
+	var candidates []candidate
+	for rows.Next() {
+		var v candidate
+		if err := rows.Scan(&v.id, &v.no, &v.task, &v.raw); err != nil {
+			rows.Close()
+			return err
+		}
+		candidates = append(candidates, v)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	var launchTable int
+	if len(candidates) > 0 {
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type='table' AND name='router_launch_effects'`).Scan(&launchTable); err != nil {
+			return err
+		}
+	}
+	for _, v := range candidates {
+		var p projectActionSubmitPayload
+		if err := json.Unmarshal([]byte(v.raw), &p); err != nil {
+			return fmt.Errorf("project dialog: decode action fact: %w", err)
+		}
+		decision := projectDialogInboxRequestID(msg.ID) + ":action:" + strconv.Itoa(v.no)
+		if v.no < 0 || p.RootID != c.RootID || p.ProjectID != c.ProjectID || p.ContextKey != c.ContextKey ||
+			p.DecisionID != decision || p.ActionSeq != v.no || p.TaskID != v.task || p.BindingGeneration != c.Revision {
+			continue
+		}
+		expectedID := DeriveProjectActionSubmitID(ProjectActionSubmitRequest{RootID: c.RootID, ProjectID: c.ProjectID, ContextKey: c.ContextKey, DecisionID: decision, ActionSeq: v.no})
+		if v.id != expectedID {
+			continue
+		}
+		fact := ProjectDialogActionFact{ActionID: v.id, ActionNo: v.no}
+		var started int
+		var kind, run string
+		err := sql.ErrNoRows
+		if launchTable != 0 {
+			err = tx.QueryRowContext(ctx, `SELECT kind,started,run_id FROM router_launch_effects WHERE decision_id=? AND seq=0`, v.id).Scan(&kind, &started, &run)
+		}
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("project dialog: query launch fact: %w", err)
+		}
+		if err == nil && kind == string(RouterActionRunWorkflow) && started == 1 && run != "" {
+			fact.Started = true
+			fact.RunID = run
+		}
+		out.Actions = append(out.Actions, fact)
 	}
 	return nil
 }

@@ -3,6 +3,7 @@ package kanban
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 )
@@ -101,7 +102,7 @@ func TestLCProjectDialogResult(t *testing.T) {
 			t.Fatalf("replay = %+v queued=%v, want %s", replay, queued, msg.ID)
 		}
 		got, err := f.svc.ProjectDialogResult(ctx, lcResolveBinding(t, f, ctx, f.ref.ProjectID, msg.ContextKey), msg.ID)
-		if err != nil || got != want {
+		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("replay read = %+v err=%v, want %+v", got, err, want)
 		}
 		if f.agent.calls.Load() != 1 {
