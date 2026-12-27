@@ -33,11 +33,15 @@ func (rs *RouterService) watchInstructions() {
 }
 
 func (rs *RouterService) recoverQueuedMessages(ctx context.Context) error {
+	mode := rs.service.RouterConfig().ModeForRoot(rs.rootID)
+	if mode != RouterModeRoute && mode != RouterModeCoordinate {
+		return rs.recoverRouterMessages(ctx)
+	}
 	return errors.Join(rs.recoverRouterMessages(ctx), rs.recoverNodeMessages(ctx))
 }
 
 func (rs *RouterService) recoverRouterMessages(ctx context.Context) error {
-	if rs.agent() == nil {
+	if rs.legacyModelForTest && rs.agent() == nil {
 		return nil
 	}
 	rows, err := rs.store.db.QueryContext(ctx, `SELECT DISTINCT q.task_id FROM message_queue q JOIN tasks t ON t.id=q.task_id WHERE q.root_id=? AND q.target_kind=? AND t.archived_at='' AND t.status IN (?,?)`, rs.rootID, MessageTargetRouter, StatusPending, StatusRunning)
@@ -83,11 +87,14 @@ func (rs *RouterService) recoverRouterMessages(ctx context.Context) error {
 // submitter may have committed first; it must be enqueued first as well.
 func (s *ActivityService) scheduleInstructions(ctx context.Context, task Task, want string) (*TaskActivity, error) {
 	rs := s.router
-	if rs == nil || rs.agent() == nil {
+	if rs == nil || (rs.legacyModelForTest && rs.agent() == nil) {
 		return nil, ErrRouterUnavailable
 	}
 	mode := rs.service.RouterConfig().ModeForRoot(task.RootID)
-	if mode != RouterModeRoute && mode != RouterModeCoordinate {
+	if !rs.legacyModelForTest && (rs.agent() == nil || (mode != RouterModeRoute && mode != RouterModeCoordinate)) && !rs.projectInstructionEligible(ctx, task) {
+		return nil, ErrRouterUnavailable
+	}
+	if rs.legacyModelForTest && mode != RouterModeRoute && mode != RouterModeCoordinate {
 		return nil, ErrRouterUnavailable
 	}
 	lane := rs.lane(task.ID)
@@ -199,8 +206,10 @@ func (s *ActivityService) scheduleInstruction(ctx context.Context, task Task, us
 			return nil, ErrCommentConflict
 		}
 	}
-	if err := s.prepareRouterTurn(ctx, task, placeholder); err != nil {
-		return placeholder, err
+	if rs := s.router; rs.legacyModelForTest {
+		if err := s.prepareRouterTurn(ctx, task, placeholder); err != nil {
+			return placeholder, err
+		}
 	}
 	selection := activityTurnSelection(user)
 	s.router.enqueueInstruction(ctx, RouterTrigger{Kind: RouterTriggerUserMessage, TaskID: task.ID, RootID: task.RootID, UserActivityID: user.ID, PlaceholderID: placeholder.ID, TurnID: "msg:" + user.ID, Mode: mode, Agent: selection.Agent, Model: selection.Model, Effort: selection.Effort})

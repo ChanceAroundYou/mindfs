@@ -160,8 +160,8 @@ func TestCoordinatorModeMatrix(t *testing.T) {
 
 	t.Run("off", func(t *testing.T) {
 		f := newCoordinateFixture(t, RouterModeOff)
-		if f.router != nil {
-			t.Fatal("off mode must not build a Router runtime")
+		if f.router == nil || f.router.coordinateLoopActive() {
+			t.Fatal("off mode must provide the project forwarding lane without a coordinate loop")
 		}
 		var nilRouter *RouterService
 		res, err := nilRouter.ConsumeRouterEvents(ctx, now)

@@ -9,6 +9,32 @@ import (
 	"strings"
 )
 
+// projectInstructionEligible is only an admission hint; forwarding rechecks the
+// binding, generation and registration before claiming any effect.
+func (rs *RouterService) projectInstructionEligible(ctx context.Context, task Task) bool {
+	store := rs.taskStore()
+	if store == nil {
+		return false
+	}
+	state, err := store.ProjectCutover().ResolveTask(ctx, task.RootID, task.ID)
+	if err != nil {
+		return false
+	}
+	if state.Phase != ProjectCutoverPhaseActive || state.Owner != ProjectCutoverSideProject {
+		// Existing claims must be allowed to settle during a freeze. Each
+		// message is independently checked again before any new claim.
+		var count int
+		err := store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM project_task_cutover_claims WHERE root_id=? AND task_id=? AND side=? AND effect_id LIKE 'task-instruction:%'`, task.RootID, task.ID, ProjectCutoverSideProject).Scan(&count)
+		return err == nil && count > 0
+	}
+	main, err := store.ProjectCutover().ResolveMain(ctx, state.Binding)
+	if err != nil {
+		return false
+	}
+	status := rs.service.taskPilotStatus(ctx, main, task.ID)
+	return status.Eligible && status.TaskID == task.ID && status.CutoverGeneration == state.Generation
+}
+
 // forwardProjectInstruction keeps the original queue row until the project
 // dialog has processed it. A cutover claim makes rollback wait for that receipt.
 func (rs *RouterService) forwardProjectInstruction(ctx context.Context, taskID string, trigger RouterTrigger) error {

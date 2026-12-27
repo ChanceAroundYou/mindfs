@@ -91,6 +91,8 @@ func (s *Service) RecoverOnStartupForRoot(ctx context.Context, rootID string, pr
 	} else if n > 0 {
 		log.Printf("[kanban/recover] out-of-band recovered=%d root=%s", n, rootID)
 	}
+	// Start durable project instruction recovery even when the legacy mode is off.
+	s.RouterServiceForRoot(rootID)
 	log.Printf("[kanban/recover] root=%s elapsed=%s tool_replay=%s", rootID, time.Since(started), replayElapsed)
 	return plan, nil
 }

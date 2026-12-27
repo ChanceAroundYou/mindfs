@@ -149,7 +149,7 @@ func (rs *RouterService) enqueueScoped(trigger RouterTrigger, projectOnly bool) 
 			return false
 		}
 		trigger.Mode = RouterModeCoordinate
-	} else if mode != RouterModeShadow && mode != RouterModeRoute && mode != RouterModeCoordinate {
+	} else if rs.legacyModelForTest && mode != RouterModeShadow && mode != RouterModeRoute && mode != RouterModeCoordinate {
 		return false
 	}
 	if trigger.Mode == "" {
