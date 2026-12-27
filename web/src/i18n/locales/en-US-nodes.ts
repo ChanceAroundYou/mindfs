@@ -5,6 +5,7 @@ export const enUSNodes = {
   "nodeManager.addNode": "Add node",
   "nodeManager.rename": "Rename",
   "nodeManager.color": "Color",
+  "nodeManager.relayOnline": "Online via relay",
   "nodeManager.online": "Online",
   "nodeManager.workerNode": "Worker",
   "nodeManager.roleController": "Controller",

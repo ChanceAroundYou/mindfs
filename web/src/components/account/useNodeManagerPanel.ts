@@ -20,6 +20,7 @@ import {
   updateNode,
   type NodeConnection,
 } from "../../services/net/nodeRegistry";
+import { subscribeRoutes, usesRelay } from "../../services/net/nodeFailover";
 import { markNodeReachable, markNodeUnreachable } from "../../services/net/nodeHealth";
 import { fetchTakeoverEligibility, type NodeTakeoverEligibility } from "../../services/net/nodeEligibility";
 import { renameNodeRelay } from "../../services/net/nodeRelay";
@@ -28,14 +29,12 @@ import { useNodePromote } from "./useNodePromote";
 
 type ProbeStatus = "checking" | "online" | "offline";
 
-// 既存节点的探测：走 app 真实请求链路，用 appPath 按 nodeId 解析地址
-// —— 这样原生壳下 local 的 url 为空时也能正确回落到当前连接的服务器。
-// 刻意不套 withNodeRetry：探测要的是快速反馈，不是重试。
-async function probeNode(nodeId: string, timeoutMs = 4000): Promise<ProbeStatus> {
+// 双路径各有 4 秒探测预算。
+async function probeNode(nodeId: string, timeoutMs = 8500): Promise<ProbeStatus> {
   let timer = 0;
   try {
     await Promise.race([
-      protectedJSON<unknown>(appPath("/api/agents", nodeId)),
+      protectedJSON<unknown>(appPath("/api/agents", nodeId), {}, "probe"),
       new Promise((_resolve, reject) => {
         timer = window.setTimeout(() => reject(new Error("node_probe_timeout")), timeoutMs);
       }),
@@ -58,11 +57,11 @@ async function probeNode(nodeId: string, timeoutMs = 4000): Promise<ProbeStatus>
 // instanceId 是边控端自报的控制面身份：主控据此把 relay 通道并回同一台机器的节点行。
 type NodeRoleInfo = { ok?: boolean; role?: string; instanceId?: string };
 
-async function fetchNodeRole(nodeId: string, timeoutMs = 4000): Promise<NodeRoleInfo | null> {
+async function fetchNodeRole(nodeId: string, timeoutMs = 8500): Promise<NodeRoleInfo | null> {
   let timer = 0;
   try {
     const payload = await Promise.race([
-      protectedJSON<NodeRoleInfo>(appPath("/health", nodeId)),
+      protectedJSON<NodeRoleInfo>(appPath("/health", nodeId), {}, "probe"),
       new Promise<NodeRoleInfo>((resolve) => {
         timer = window.setTimeout(() => resolve({}), timeoutMs);
       }),
@@ -332,10 +331,11 @@ export function useNodeManagerPanel({ onClose, onRefreshAll, embedded = false }:
   const nodeRole = (node: NodeConnection): NormalizedNodeRole =>
     normalizeNodeRole(nodeRoles[node.id] || node.role || "");
 
-  // 在线节点都只是「在线」。
+  React.useEffect(() => subscribeRoutes(() => setProbeStatus(prev => ({ ...prev }))), []);
   const statusLabel = (node: NodeConnection): { text: string; color: string } => {
     const status = probeStatus[node.id] || "checking";
     if (status === "online") {
+      if (usesRelay(node)) return { text: t("nodeManager.relayOnline"), color: "#eab308" };
       if (isWorkerNodeRole(nodeRole(node))) return { text: t("nodeManager.workerNode"), color: "#16a34a" };
       return { text: t("nodeManager.online"), color: "#16a34a" };
     }

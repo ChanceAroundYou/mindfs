@@ -121,12 +121,12 @@ assert.doesNotMatch(
   "no client-side request deadline/timeout wrapper may come back into the shared fetch layer",
 );
 
-// 所有 protected 出口直接走 fetch，不注入超时 signal。
+// protected 出口允许只读切换通道，普通业务请求仍不注入超时 signal。
 for (const fn of ["fetchJSON", "fetchMaybeJSON", "protectedFetch", "protectedJSON"]) {
   const start = api.indexOf(`export async function ${fn}`);
   assert.ok(start > 0, `${fn} must exist in services/net/api.ts`);
   const body = api.slice(start, start + 1800);
-  assert.match(body, /(?:await )?fetch\(input, (init|requestInit)\)/, `${fn} must fetch without a timeout wrapper`);
+  assert.match(body, /(?:await )?(?:fetch|fetchNodeRead)\(input, (init|requestInit)(?:, mode)?\)/, `${fn} must fetch without a timeout wrapper`);
 }
 
 // 重试仍保留两次延迟补重试，但不再宣称有 deadline 上界。

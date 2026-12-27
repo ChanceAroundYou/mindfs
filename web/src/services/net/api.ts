@@ -1,3 +1,4 @@
+import { fetchNodeRead } from "./nodeFailover";
 import { bootstrapService } from "./bootstrap";
 import { logout } from "./authGate";
 import { isSameServerAsPage } from "./base";
@@ -93,7 +94,7 @@ export async function protectedFetch(input: RequestInfo | URL, init: RequestInit
   if (!protectedAPIReady()) {
     throw new Error("api_not_ready");
   }
-  return fetch(input, init);
+  return fetchNodeRead(input, init);
 }
 
 // 条件请求（ETag / 304）的客户端半边。
@@ -163,6 +164,7 @@ function forgetConditionalResponse(url: string): void {
 export async function protectedJSON<T>(
   input: RequestInfo | URL,
   init: RequestInit = {},
+  mode: "normal" | "probe" = "normal",
 ): Promise<T> {
   if (!protectedAPIReady()) {
     throw new Error("api_not_ready");
@@ -181,7 +183,7 @@ export async function protectedJSON<T>(
     }
   }
 
-  const response = await fetch(input, requestInit);
+  const response = await fetchNodeRead(input, requestInit, mode);
 
   if (cacheable && response.status === 304) {
     const cached = conditionalPayloadByURL.get(url);

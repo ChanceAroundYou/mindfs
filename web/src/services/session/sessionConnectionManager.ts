@@ -7,6 +7,7 @@
  * CUSTOM(G-BA)：上游没有这个拆分。合上游时若 session.ts 被整体覆盖，
  * 需要把本文件的内容合回去（或重新拆分），否则 WS 连接管理会丢失。
  */
+import { onHandshakeFailure } from "../net/nodeFailover";
 import { wsURL } from "../net/base";
 import { createRequestId } from "./sessionIdentifiers";
 import type { PendingMessage, SessionServiceEvent } from "./sessionTypes";
@@ -137,9 +138,7 @@ export class SessionConnectionManager {
   }
 
   private async openSocket() {
-    if (this.openingSocket) {
-      return;
-    }
+    if (this.openingSocket) return;
     this.openingSocket = true;
     let target = "";
     try {
@@ -151,22 +150,21 @@ export class SessionConnectionManager {
       this.scheduleReconnect();
       return;
     }
-    if (!this.rootId || this.ws) {
-      this.openingSocket = false;
-      return;
-    }
-    const ws = new WebSocket(target);
     this.openingSocket = false;
+    if (!this.rootId || this.ws) return;
+    let opened = false;
+    const ws = new WebSocket(target);
     this.ws = ws;
     this.connectingStartedAt = Date.now();
     this.connectTimeoutTimer = window.setTimeout(() => {
       if (this.ws !== ws || ws.readyState !== WebSocket.CONNECTING) return;
-      console.warn("[Session] WebSocket connect timed out, reconnecting");
+      void onHandshakeFailure(target);
       this.reconnectNow();
     }, this.connectTimeoutMs);
 
     ws.onopen = () => {
       if (this.ws !== ws) return;
+      opened = true;
       this.lastOpenAt = Date.now();
       this.clearConnectTimeout();
       this.clearProbe();
@@ -200,6 +198,7 @@ export class SessionConnectionManager {
 
     ws.onclose = (event) => {
       if (this.ws !== ws) return;
+      if (!opened) void onHandshakeFailure(target);
       this.clearConnectTimeout();
       this.ws = null;
       this.handlers.emit({

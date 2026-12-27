@@ -1,3 +1,4 @@
+import { syncRoutes } from "./nodeFailover";
 import { getStoredString, setStoredString, removeStoredString } from "../prefs/storage";
 import { normalizeExplicitNodeBase, repairDuplicateDeployPrefix } from "./nodeBase";
 import { DEPLOY_PREFIX } from "./prefix";
@@ -55,6 +56,7 @@ export type NodesSyncOutcome = {
 function writeCache(next: NodeConnection[]) {
   const prev = cache;
   cache = next;
+  syncRoutes(next.filter(node => !isSelfNodeConnection(node)));
   try {
     // 只在列表真的变了才广播。syncNodesFromServer 每次都无条件走到这里，而 App 的
     // mindfs:nodes-changed 监听会重跑 refreshManagedRoots → syncNodesFromServer ——

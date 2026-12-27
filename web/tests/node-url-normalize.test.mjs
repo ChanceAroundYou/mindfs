@@ -38,7 +38,7 @@ const tableNormalize = fs.readFileSync(path.join(root, "src/services/net/nodeTab
 const nodeManager = fs.readFileSync(path.join(root, "src/components/account/useNodeManagerPanel.ts"), "utf8");
 assert.match(
   nodeManager,
-  /protectedJSON<unknown>\(appPath\("\/api\/agents", nodeId\)\)/,
+  /protectedJSON<unknown>\(appPath\("\/api\/agents", nodeId\), \{\}, "probe"\)/,
   "node probe must resolve the target node's base by nodeId",
 );
 assert.doesNotMatch(nodeManager, /normalizeBaseURLWithPrefix\(/, "node probe must not inherit the local prefix");
