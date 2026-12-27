@@ -86,3 +86,39 @@ func TestRouterExchangeActivityWithoutDuplicateText(t *testing.T) {
 		t.Fatalf("activity=%d text=%q", activity, text)
 	}
 }
+
+func TestRouterExchangeEarlyNotifications(t *testing.T) {
+	before, ack, _ := strings.Cut(readyRouter, `{"id":3`)
+	ack = `{"id":3` + ack
+	const text = `{"method":"item/completed","params":{"threadId":"t","turnId":"v","item":{"type":"agentMessage","text":"verified"}}}
+`
+	for _, tc := range []struct {
+		name, frames string
+		ok           bool
+	}{
+		{"message", before + text + ack + doneRouter, true},
+		{"done", before + text + doneRouter + ack, true},
+		{"missing_ack", before + text + doneRouter, false},
+		{"wrong_thread", before + strings.Replace(text, `"t"`, `"other"`, 1) + ack + doneRouter, false},
+		{"wrong_turn", before + strings.Replace(text, `"v"`, `"old"`, 1) + ack + doneRouter, false},
+		{"early_callback", before + callRouter + ack + doneRouter, false},
+		{"overflow", before + strings.Repeat(text, 129) + ack + doneRouter, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got string
+			s := routerSession{model: "astra", tools: routerWireTestSpecs(), update: func(e types.Event) {
+				if e.Type == types.EventTypeMessageChunk {
+					got += e.Data.(types.MessageChunk).Content
+				}
+			}}
+			s.tools[0].Handler = func(context.Context, json.RawMessage) (string, error) {
+				t.Fatal("called before binding")
+				return "", nil
+			}
+			err := s.exchange(t.Context(), strings.NewReader(tc.frames), &bytes.Buffer{}, "brief")
+			if (err == nil) != tc.ok || tc.ok && got != "verified" || !tc.ok && got != "" {
+				t.Fatalf("text=%q err=%v", got, err)
+			}
+		})
+	}
+}

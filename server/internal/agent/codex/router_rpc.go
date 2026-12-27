@@ -143,6 +143,10 @@ func (s *routerSession) exchange(ctx context.Context, src io.Reader, dst io.Writ
 	scanner := bufio.NewScanner(src)
 	scanner.Buffer(make([]byte, 65536), 16<<20)
 	expected := 1
+	// A notification can race the response to turn/start. Hold it until the
+	// response supplies the authoritative turn ID. Never defer tool callbacks.
+	var early []routerFrame
+	earlyBytes := 0
 	for scanner.Scan() {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -157,6 +161,14 @@ func (s *routerSession) exchange(ctx context.Context, src io.Reader, dst io.Writ
 				return err
 			}
 		case f.Method != "":
+			if expected == 3 {
+				earlyBytes += len(scanner.Bytes())
+				if len(early) >= 128 || earlyBytes > 1<<20 {
+					return errors.New("too many Codex router notifications before turn confirmation")
+				}
+				early = append(early, f)
+				continue
+			}
 			done, err := r.notification(f)
 			if err != nil || done {
 				return err
@@ -187,6 +199,13 @@ func (s *routerSession) exchange(ctx context.Context, src io.Reader, dst io.Writ
 					return errors.New("Codex did not start router turn")
 				}
 				r.turn = v.Turn.ID
+				for _, event := range early {
+					done, err := r.notification(event)
+					if err != nil || done {
+						return err
+					}
+				}
+				early = nil
 			}
 			expected++
 		}
