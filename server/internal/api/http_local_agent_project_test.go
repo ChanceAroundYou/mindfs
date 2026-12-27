@@ -9,10 +9,13 @@ import (
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"mindfs/server/internal/actionclass"
+	"mindfs/server/internal/agent"
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/controlsync"
 	"mindfs/server/internal/kanban"
@@ -170,13 +173,17 @@ func (p projectPeerRefStub) VerifyRef(ref controlsync.ProjectRef) error {
 	return nil
 }
 
-type projectPeerTestOwnership struct{ revoked bool }
+type projectPeerTestOwnership struct{ revoked, manage bool }
 
 func (p *projectPeerTestOwnership) ResolveMandate(_ context.Context, q actionclass.MandateQuery) (actionclass.Mandate, error) {
 	if p.revoked {
 		return actionclass.Mandate{}, actionclass.ErrMandateStale
 	}
-	return actionclass.Mandate{ActorID: q.Actor.UserID, ProjectID: q.Target.ProjectRef.ProjectID, Role: q.Actor.Role, Generation: 1, DecisionVersion: 1, Scopes: []string{actionclass.ScopeRead, actionclass.ScopeCrossNode}}, nil
+	scopes := []string{actionclass.ScopeRead, actionclass.ScopeCrossNode}
+	if p.manage {
+		scopes = append(scopes, actionclass.ScopeManage)
+	}
+	return actionclass.Mandate{ActorID: q.Actor.UserID, ProjectID: q.Target.ProjectRef.ProjectID, Role: q.Actor.Role, Generation: 1, DecisionVersion: 1, Scopes: scopes}, nil
 }
 func (p *projectPeerTestOwnership) ActiveProhibitions(context.Context, actionclass.MandateQuery) ([]actionclass.Prohibition, error) {
 	return nil, nil
@@ -251,6 +258,77 @@ func TestProjectPeerStatusViaPrimaryReceipt(t *testing.T) {
 		t.Fatalf("receipt replay accepted: %d %s", replayResult.Code, replayResult.Body)
 	}
 
+	const create = "/local/api/agent/project/tasks?node=worker&root=root"
+	const body = `{"input":"exact request","name":"analysis","request_id":"first"}`
+	post := func(raw string) *httptest.ResponseRecorder {
+		return source.do(t, http.MethodPost, create, source.chatTok, raw)
+	}
+	if rec := post(body); rec.Code == 200 {
+		t.Fatal("read-only grant allowed a write")
+	}
+	ownership.manage = true
+	target.svc.SetApprovalCreator(&recordingApprovalCreator{})
+	target.svc.SetApprovalUserProvider(func() string { return "u1" })
+	main, err := target.svc.EnsureProjectContext(t.Context(), kanban.EnsureProjectContextInput{RootID: "root", Ref: ref, OwnerID: "owner", ContextKey: kanban.ProjectMainContextKey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target.handler.AppContext.ProjectPilotControl = &PilotControl{
+		Workspace: func(context.Context, string) (ProjectWorkspace, error) {
+			return ProjectWorkspace{Main: main, RootID: "root", Ready: true, Enabled: true, Active: true}, nil
+		},
+		Snapshot: func(context.Context, kanban.ProjectPilotPreflight) (PilotSnapshot, error) {
+			return PilotSnapshot{}, errors.New("offline handoff")
+		}}
+	cli := filepath.Join(t.TempDir(), "codex")
+	if err := os.WriteFile(cli, []byte(`#!/usr/bin/env python3
+import json,sys
+for line in sys.stdin:
+    m=json.loads(line)
+    if "id" not in m: continue
+    result={"initialize":{"userAgent":"fixture/1.0.0"},"model/list":{"data":[{"id":"test-model","model":"test-model","displayName":"Fixture","isDefault":True}]},"thread/start":{"thread":{"id":"th-1"},"model":"test-model"},"account/read":{"account":{"type":"apiKey"}}}.get(m.get("method"),{})
+    print(json.dumps({"id":m["id"],"result":result}),flush=True)
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := agent.Config{Agents: []agent.Definition{{Name: "codex", Protocol: agent.ProtocolCodexSDK, Command: cli}}}
+	app := target.handler.AppContext
+	app.Agents = agent.NewPool(cfg)
+	defer app.Agents.CloseAll()
+	app.Prober = agent.NewProber(&cfg, app.Agents, 0)
+	probe := app.Prober.ProbeOne(t.Context(), "codex")
+	options := app.projectAgentOptions()
+	if len(options) == 0 || len(options[0].Models) == 0 {
+		t.Fatalf("no target model %s %s %s", probe.Error, probe.ProbeError, probe.ModelsError)
+	}
+	model := options[0].Models[0].ID
+	selectBody, _ := json.Marshal(map[string]string{"agent": "codex", "model": model})
+	rec := source.do(t, http.MethodPost, "/local/api/agent/project/select?node=worker&root=root", source.chatTok, string(selectBody))
+	if rec.Code != 200 || target.svc.ProjectRouterConfig(ref).Model != model {
+		t.Fatalf("selection %d %s", rec.Code, rec.Body)
+	}
+	var first string
+	for i := 0; i < 2; i++ {
+		rec := post(body)
+		var out struct{ Task struct{ ID string } }
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &out) != nil || out.Task.ID == "" || i > 0 && first != out.Task.ID {
+			t.Fatalf("write #%d: %d %s", i, rec.Code, rec.Body)
+		}
+		first = out.Task.ID
+	}
+	stored, err := target.svc.TaskStoreForRoot("root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task, err := stored.GetTask(t.Context(), first); err != nil || task.Name != "analysis" {
+		t.Fatalf("target task missing %v", err)
+	}
+	if rec := post(strings.Replace(body, "exact", "changed", 1)); rec.Code == 200 {
+		t.Fatal("conflicting retry allowed")
+	}
+	if rec := post(`{"agent":"codex","model":"other"}`); rec.Code != 400 {
+		t.Fatal("different operation accepted")
+	}
 	targetRef.RootInstance = "instance-2"
 	stale := source.do(t, http.MethodGet, "/local/api/agent/project?node=worker&root=root", source.chatTok, "")
 	if stale.Code != http.StatusForbidden {

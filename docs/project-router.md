@@ -267,6 +267,8 @@ mindfs project create-task --root mindfs --name '唤醒诊断' '请给出同一 
 
 在主控上，本人经主账户认证后、或具备目标项目读取与跨节点委托的普通会话，可使用 `mindfs project status --root mindfs --node <节点> --json`。项目主对话可在有效回合内用 `project_peer_status` 查询其他节点的项目状态。目标节点通过独立身份校验的中继通道连接。一次性收据在消费时重新检查来源权限。目标端会核对项目实例、负责人和停止状态。绑定不一致、中继不可用或收据已消费时拒绝查询。
 
+同一通道支持 `project select --node <节点> --root <根> --agent codex --model <模型>` 和 `project create-task --node <节点> --root <根> --task-key <稳定标识> <要求>`。受管 CLI 未指定任务标识时使用通道请求号，重试沿用原号。普通会话必须具备目标项目管理和跨节点委托，只读委托不能写入。项目主对话仅在用户发起的有效工作台回合提供 `project_peer_select` 与 `project_peer_create_task`，建卡沿用原文与子任务序号。目标端只接受已启用且管理有效的工作台，重新核对归属与停止状态。跨节点操作不能续权、接管或绕过审批。
+
 负责人只要仍持有当前项目与任务的有效绑定，就无需按时续签。下列命令仅用于维护符合续期条件的旧版登记。使用前核对原始账户、根目录和绑定版本。
 
 ```bash

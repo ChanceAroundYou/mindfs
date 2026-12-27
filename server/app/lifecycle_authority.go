@@ -151,7 +151,7 @@ func (r *lifecycleAuthorityResolver) RecheckTarget(ctx context.Context, req acti
 
 // recheckRouterPeer is only wired to the in-process active-turn bridge.
 func (r *lifecycleAuthorityResolver) recheckRouterPeer(ctx context.Context, req actionclass.Request) error {
-	if req.Action != actionclass.ActionProjectRouterStatus || req.Actor.Role != actionclass.RoleRouter || req.Actor.Source != actionclass.SourceManagedToken || !req.Actor.Resolved || req.Actor.UserID == "" || r.controllerID == "" || req.Actor.NodeID != r.controllerID || req.Target.NodeID == r.controllerID || req.Target.NodeID != req.Target.ProjectRef.NodeID || req.Target.RootID != req.Target.ProjectRef.RootID || req.Actor.TaskID != "" || req.Target.TaskID != "" {
+	if !peerWorkspaceCommand(req.Action) || req.Actor.Role != actionclass.RoleRouter || req.Actor.Source != actionclass.SourceManagedToken || !req.Actor.Resolved || req.Actor.UserID == "" || r.controllerID == "" || req.Actor.NodeID != r.controllerID || req.Target.NodeID == r.controllerID || req.Target.NodeID != req.Target.ProjectRef.NodeID || req.Target.RootID != req.Target.ProjectRef.RootID || req.Actor.TaskID != "" || req.Target.TaskID != "" {
 		return actionclass.ErrMandateMissing
 	}
 	return r.recheckTarget(ctx, req, true)
@@ -177,9 +177,9 @@ func (r *lifecycleAuthorityResolver) recheckTarget(ctx context.Context, req acti
 	if err := r.projects.VerifyRef(ref); err != nil {
 		return fmt.Errorf("%w: %v", actionclass.ErrMandateStale, err)
 	}
-	// Remote status from a verified primary operator has no local source root.
+	// Remote workspace commands from a verified primary operator has no local source root.
 	// The receipt recipient rechecks the target-local owner, decision and stops.
-	if req.Action == actionclass.ActionProjectRouterStatus && req.Actor.Role == actionclass.RoleOperator && req.Actor.Source == actionclass.SourceOperatorAuth && req.Actor.Resolved && req.Actor.UserID != "" && r.controllerID != "" && req.Actor.NodeID == r.controllerID && ref.NodeID != r.controllerID && req.Target.NodeID == ref.NodeID && req.Target.RootID == ref.RootID && req.Actor.TaskID == "" && req.Target.TaskID == "" {
+	if peerWorkspaceCommand(req.Action) && req.Actor.Role == actionclass.RoleOperator && req.Actor.Source == actionclass.SourceOperatorAuth && req.Actor.Resolved && req.Actor.UserID != "" && r.controllerID != "" && req.Actor.NodeID == r.controllerID && ref.NodeID != r.controllerID && req.Target.NodeID == ref.NodeID && req.Target.RootID == ref.RootID && req.Actor.TaskID == "" && req.Target.TaskID == "" {
 		binding, ok, err := r.owners.Owner(ref.ProjectID)
 		if err != nil {
 			return actionclass.ErrOwnershipUnavailable
@@ -363,6 +363,7 @@ func wireLifecycleAuthority(handler *api.HTTPHandler, shared sharedServices, svc
 	}
 	if handler.NodeRole.IsController() && handler.AgentRouter != nil && handler.DispatchRemoteEnabled && handler.DispatchNodeToken != "" && svc != nil && shared.projectMap != nil && shared.projectOwnerIndex != nil {
 		svc.SetProjectPeerStatusReader(handler.ReadProjectPeerForTurn)
+		svc.SetProjectPeerWriter(handler.WriteProjectPeerForTurn)
 	}
 	wireLifecycleTargetGate(handler, shared, svc, link)
 }
@@ -386,4 +387,8 @@ func (r *lifecycleAuthorityResolver) checkPrimaryGrant(ctx context.Context, req 
 		}
 	}
 	return nil
+}
+
+func peerWorkspaceCommand(a actionclass.Action) bool {
+	return a == actionclass.ActionProjectRouterStatus || a == actionclass.ActionProjectRouterCreate || a == actionclass.ActionProjectRouterSelect
 }

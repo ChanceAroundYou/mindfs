@@ -36,7 +36,13 @@ func TestCLIProject(t *testing.T) {
 	if run("status", "--node", "fn") != 0 || len(hits) != 8 || hits[7].query != "node=fn&root=mindfs" {
 		t.Fatal("remote project status", hits)
 	}
-	if len(hits) != 8 {
+	if run("select", "--node", "fn", "--agent", "codex", "--model", "test") != 0 || run("create-task", "--node", "fn", "--task-key", "one", "report") != 0 || len(hits) != 10 || hits[8].query != "node=fn&root=mindfs" || hits[9].body["request_id"] != "one" {
+		t.Fatalf("remote write routes: %+v", hits)
+	}
+	if run("create-task", "--node", "fn", "--task-key", " bad", "report") == 0 || run("takeover-task", "--node", "fn", "--project", "p", "--task", "a", "--generation", "1", "--binding", "bound") == 0 {
+		t.Fatal("accepted unbound remote write")
+	}
+	if len(hits) != 10 {
 		t.Fatal("invalid command reached server")
 	}
 }

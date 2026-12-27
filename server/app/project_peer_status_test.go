@@ -227,6 +227,17 @@ func TestProjectRouterPeerRechecksTargetWithoutExtraMandate(t *testing.T) {
 	if err := f.handler.ProjectRouterPeerRecheck(f.ctx, req); err != nil {
 		t.Fatalf("valid router target: %v", err)
 	}
+	for _, action := range []actionclass.Action{actionclass.ActionProjectRouterSelect, actionclass.ActionProjectRouterCreate} {
+		req.Action = action
+		if err := f.handler.ProjectRouterPeerRecheck(f.ctx, req); err != nil {
+			t.Fatalf("router write blocked: %v", err)
+		}
+	}
+	req.Action = actionclass.ActionProjectRouterTakeover
+	if err := f.handler.ProjectRouterPeerRecheck(f.ctx, req); err == nil {
+		t.Fatal("grant change accepted")
+	}
+	req.Action = actionclass.ActionProjectRouterCreate
 	req.Actor.Role = actionclass.RoleChat
 	if err := f.handler.ProjectRouterPeerRecheck(f.ctx, req); err == nil {
 		t.Fatal("ordinary chat accepted as router")

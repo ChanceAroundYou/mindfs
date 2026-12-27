@@ -67,3 +67,59 @@ func TestProjectPeerStatusToolRequiresActiveTurn(t *testing.T) {
 		t.Fatalf("calls %d", calls)
 	}
 }
+
+func TestProjectPeerWritesBoundToUserTurn(t *testing.T) {
+	f := newLCDialogActionFixture(t, "proj_peer_writes", nil)
+	root, err := f.svc.Roots.GetRoot(f.rootID)
+	must(t, err, "root")
+	f.svc.SetProjectDialogReadGrant(&ProjectDialogReadGrant{ActorID: "owner", ProjectID: f.ref.ProjectID, RootInstance: f.ref.RootInstance, RootPath: root.RootPath, Capability: lcVerifiedReadCap()})
+	f.svc.SetApprovalCreator(&recordingKanbanApprovalCreator{})
+	f.svc.SetApprovalUserProvider(func() string { return "owner" })
+	f.svc.ProjectTaskIntake = func(context.Context, ProjectContext, string, string, func() error) (string, error) {
+		panic("wrong destination")
+	}
+	f.svc.SetProjectPeerStatusReader(func(context.Context, *ProjectContextTurn, string, string, func(context.Context) error) ([]byte, error) {
+		return nil, nil
+	})
+	msg, _, err := f.svc.PostProjectDialogMessage(t.Context(), ProjectDialogMessageInput{RootID: f.rootID, Ref: f.ref, Source: "workspace", Origin: ProjectDialogOriginUser, Timeline: "project-main", ClientMessageID: "peer-write", Body: "original request"})
+	must(t, err, "post")
+	calls := 0
+	f.svc.SetProjectPeerWriter(func(ctx context.Context, turn *ProjectContextTurn, node, root string, w ProjectPeerWrite, check func(context.Context) error) ([]byte, error) {
+		if err := check(ctx); err != nil {
+			return nil, err
+		}
+		if node != "worker" || root != "dst" || w.Action() == "" {
+			t.Error("invalid destination")
+		}
+		if w.Name != "" && (w.Input != msg.Body || w.RequestID != msg.ID || w.Sequence != 1) {
+			t.Error("original request not preserved")
+		}
+		calls++
+		return []byte(`{"ok":true}`), nil
+	})
+	var late RouterToolSpec
+	f.agent.run = func(ctx context.Context, req RouterAgentRequest) (RouterAgentResult, error) {
+		for _, tool := range req.Tools {
+			switch tool.Name {
+			case "project_peer_create_task":
+				late = tool
+				if _, err := tool.Handler(ctx, []byte(`{"node":"worker","root":"dst","task_seq":1,"name":"title","input":"forged"}`)); err == nil {
+					t.Error("allowed caller-supplied request")
+				}
+				_, err := tool.Handler(ctx, []byte(`{"node":"worker","root":"dst","task_seq":1,"name":"title"}`))
+				must(t, err, "create")
+			case "project_peer_select":
+				_, err := tool.Handler(ctx, []byte(`{"node":"worker","root":"dst","agent":"codex","model":"test"}`))
+				must(t, err, "select")
+			}
+		}
+		return RouterAgentResult{SessionKey: req.SessionKey, FinalText: "done"}, nil
+	}
+	_, err = f.svc.RunProjectDialogTurn(t.Context(), msg, 3*time.Second)
+	if err != nil || calls != 2 || late.Handler == nil {
+		t.Fatalf("peer writes calls=%d err=%v", calls, err)
+	}
+	if _, err = late.Handler(t.Context(), []byte(`{}`)); err == nil {
+		t.Fatal("inactive turn")
+	}
+}
