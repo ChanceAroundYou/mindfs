@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // ProjectDeliveryReview is a durable independent review bound to an exact
@@ -355,6 +356,7 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 			prompt += "必查文件 " + string(raw)
 		}
 	}
+	instructions += "\n只返回一个 JSON 对象，恰含 verdict、findings、missing 三个字段。verdict 只能是 pass、fail、uncertain。findings 和 missing 必须是字符串数组，每项为一条非空的具体证据或缺口，禁止对象或单个字符串。无缺口时 missing 为 []。只有 findings 有证据且 missing 为空时才可 pass。"
 	result, err := agent.RunRouterTurn(ctx, RouterAgentRequest{RootID: task.RootID, TaskID: task.ID, SessionKey: session, Agent: selection.Agent, Model: selection.Model, Effort: selection.Effort, ReadOnly: true, Timeout: completionVerifierIdleTimeout, Tools: withRouterToolMetadata(tools), ToolPolicy: DefaultRouterToolPolicy(), Prompt: prompt, DeveloperInstructions: instructions})
 	if nonfile != nil {
 		nonfile.close()
@@ -371,21 +373,12 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 		detail = "review session mismatch"
 		return
 	}
-	verdict, parsed, err := parseVerifierVerdict(result.FinalText)
+	findings, err = parseProjectReviewOutput(result.FinalText)
 	if err != nil {
 		detail = err.Error()
 		return
 	}
-	findings = parsed
-	if verdict != CompletionVerdictPass {
-		detail = "review did not pass"
-		return
-	}
-	var answer struct {
-		Findings []string
-		Missing  []string
-	}
-	if json.Unmarshal([]byte(result.FinalText), &answer) != nil || len(answer.Missing) > 0 || strings.TrimSpace(strings.Join(answer.Findings, "")) == "" || (baseline.Git && !baseline.DirectReply && len(checked) == 0) {
+	if baseline.Git && !baseline.DirectReply && len(checked) == 0 {
 		detail = "review lacks file evidence"
 		return
 	}
@@ -425,8 +418,8 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 	}
 	for _, v := range checked {
 		out, err := read(ctx, v.args)
-		if err != nil || sha256.Sum256([]byte(out)) != v.digest {
-			detail = "review evidence changed"
+		if failure := projectReviewEvidenceFailure(ctx, out, err, v.digest); failure != "" {
+			detail = failure
 			return
 		}
 	}
@@ -444,4 +437,58 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 func projectReviewSessionKey(actionID string) string {
 	sum := sha256.Sum256([]byte(actionID))
 	return fmt.Sprintf("project-review-%x", sum[:16])
+}
+
+// Project receipts require one unambiguous object. Decoding directly into a
+// struct would allow a later verdict or missing field to overwrite the first.
+func parseProjectReviewOutput(raw string) ([]string, error) {
+	dec := json.NewDecoder(strings.NewReader(raw))
+	if first, err := dec.Token(); err != nil || first != json.Delim('{') || !utf8.ValidString(raw) || !json.Valid([]byte(raw)) {
+		return nil, errors.New("project review: expected one JSON object")
+	}
+	var verdict string
+	lists := make(map[string][]string, 2)
+	for dec.More() {
+		key, err := dec.Token()
+		name, ok := key.(string)
+		if err != nil || !ok || lists[name] != nil || name == "verdict" && verdict != "" {
+			return nil, errors.New("project review: invalid or duplicate field")
+		}
+		switch name {
+		case "verdict":
+			if err := dec.Decode(&verdict); err != nil || verdict == "" {
+				return nil, errors.New("project review: invalid verdict")
+			}
+		case "findings", "missing":
+			var items []string
+			if err := dec.Decode(&items); err != nil || items == nil {
+				return nil, fmt.Errorf("project review: %s must be a string array", name)
+			}
+			for i, item := range items {
+				if strings.TrimSpace(item) == "" {
+					return nil, fmt.Errorf("project review: %s[%d] must be a nonempty string", name, i)
+				}
+			}
+			lists[name] = items
+		default:
+			return nil, errors.New("project review: unexpected field")
+		}
+	}
+	findings, missing := lists["findings"], lists["missing"]
+	if findings == nil || missing == nil {
+		return nil, errors.New("project review: findings and missing are required")
+	}
+	if verdict == CompletionVerdictFail || verdict == CompletionVerdictUncertain {
+		return append(findings, missing...), errors.New("review did not pass")
+	}
+	if verdict != CompletionVerdictPass {
+		return nil, errors.New("project review: invalid verdict")
+	}
+	if len(missing) != 0 {
+		return append(findings, missing...), errors.New("project review: pass with missing evidence")
+	}
+	if len(findings) == 0 {
+		return nil, errors.New("project review: pass requires findings")
+	}
+	return findings, nil
 }

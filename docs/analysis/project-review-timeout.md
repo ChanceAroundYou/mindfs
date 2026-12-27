@@ -1,0 +1,341 @@
+# #297 项目交付复核的截止时间与输出校验
+
+**#296 在 2026-12-27 20:14:06（+08:00）报错时，主控运行的服务没有包含项目复核超时修复。** 处理该回合的进程运行 `be4865b2`，将 90 秒空闲预算同时用作整个复核的硬上限。修复 `9c3501f4` 已进入交付代码基线 `30638c2a`，但没有进入该运行映像。现场最符合旧外层截止触发，置信度高。没有逐事件时间线，无法判定截止前读到了哪一页，或换用新版本后这次复核是否会通过。
+
+## 现场与版本
+
+下列时间均为 2026-12-27，时区 +08:00。Run `run-fc5d81e252647615`、动作号、基线和 2 个交付文件、35 个范围文件来自 #297 任务说明。下表沿用 #297 原 diagnose 节点留存的事发取证记录。本次恢复仅以 Git 对象复核版本差异和祖先关系，并重算动作号对应的会话键。表中进程状态限于原取证时点。
+
+| 时间 | 证据 | 结论 |
+|---|---|---|
+| 18:56:35 | 运行映像的 Go VCS 元数据 | `be4865b2c02c7f3222cd4c9700147ffcbb851ee1`，`vcs.modified=false`，`vcs.time=2026-12-27T10:56:35Z` 是源提交时间 |
+| 19:00:57.917363022 | 主仓库构建产物 `/home/xiaokubao/projects/mindfs/mindfs` 的 mtime | 与进程映像同 SHA-256、同 Go build ID。安装路径 `~/.local/bin/mindfs` 的 mtime 为 19:00:57.978353949。精确编译起止需查构建日志，mtime 只标记文件写入 |
+| 19:01:18.735698 | 用户单元 `mindfs.service` 的 Started 日志，`ExecMainStartTimestamp` 与 `ActiveEnterTimestamp` 同秒 | 主进程 PID 3658800 启动，InvocationID `9bb54cada1c444e88f8f005ab060b4fb` |
+| 19:48:45 / 20:07:42 | Git 提交时间及祖先关系 | `be4865b2` → `9c3501f416fe34a6da5a4636749327c559808bba` → `30638c2a907cc6bf1f30e27ffae16ef4bf402144` |
+| 20:12:36.679236 | 同 PID、同会话的 `[session/model] open` | Codex，`gpt-6-luna`，`high` |
+| 20:14:06.677436 | 同 PID、同会话的 `turn.send.no_response` 和 `turn.send.error` | `fail_without_recovery`，`context deadline exceeded`。距 open 89.998200 秒，外层计时起点略早于 open |
+| 20:29–20:31，20:39 再查 PID 和映像 | `systemctl --user show`、`ps`、`ss`、`mindfs status` 和 `/proc/3658800/exe` | 用户单元仍为该 PID，NRestarts=0，监听 127.0.0.1:7331，系统级单元 MainPID=0。运行映像和安装文件同设备及 inode（64518:312058） |
+
+`projectReviewSessionKey` 对动作号原文取 SHA-256 的前 16 字节。由此将现场日志关联到指定动作，排除同日其他复核超时。运行映像由 Go 1.26.5 构建，链接版本和 CLI 版本均为 `v0.5.7-6000-986-gbe4865b2`。事发版本依据同一 PID 的现场日志、连续启动记录及事发前已写入的映像交叉确认。没有事发秒级的独立二进制快照。
+
+```text
+action   pact-3b7da66dc1f3e0fe25dfacb799630099
+session  project-review-3db5b21e1489abfcafc63fc767e88c88
+build ID e1ef2ob6AcuSg_DGsQxy/thYjCFxVrkdSJ4IBjeiy/iY3aFJrecUYtyNbn-CSR/_FTpiJUP3RhDX0ZNpMiY
+SHA-256  edaae869e62f87d108efecf5e8d6d8a3d4c2aff1c2504f8b07c87ea5d4aaacee
+```
+
+原取证命令节选。进程路径随查询时点变化，隔离复跑只需文末的测试命令。
+
+```sh
+printf %s pact-3b7da66dc1f3e0fe25dfacb799630099 | sha256sum
+journalctl --user -u mindfs --since '2026-12-27 20:11:30' --until '2026-12-27 20:14:10' \
+  -o short-iso-precise --grep='project-review-3db5b21e1489abfcafc63fc767e88c88'
+systemctl --user show mindfs -p MainPID -p ExecMainStartTimestamp -p ActiveEnterTimestamp -p InvocationID -p NRestarts
+p=$(systemctl --user show mindfs -p MainPID --value)
+ps -p "$p" -o pid,lstart,etime,comm
+ss -ltnp 'sport = :7331'
+go version -m "/proc/$p/exe"
+go tool buildid "/proc/$p/exe"
+stat -Lc '%n %d:%i birth=%w mtime=%y' "/proc/$p/exe" ~/.local/bin/mindfs
+sha256sum "/proc/$p/exe" /home/xiaokubao/projects/mindfs/mindfs
+git merge-base be4865b2 9c3501f4
+git merge-base 9c3501f4 30638c2a
+git diff be4865b2 30638c2a -- server/internal/kanban/project_delivery_review.go
+```
+
+## 哪个时钟结束了回合
+
+1. **审批和异步边界。** `server/internal/kanban/project_closeout_resume.go` 校验审批、授权与快照，`project_extra.go` 的 `applyProjectExtra` 复核基线后调用 `StartProjectDeliveryReview`。后者用请求 ctx 检查任务、Run、输入、Git 基线并插入 running 回执。进程内按 root 和动作号去重，数据库按原动作号去重并校验身份与基线。只有首次插入才启动 goroutine。审批由上层执行，不能把直接调用 Start 当成取得审批。
+2. **总预算。** `project_delivery_review.go:runProjectDeliveryReview` 从 `context.Background()` 建立独立超时。审批请求返回后的取消不会终止已派发复核。总预算覆盖准备、模型回合和证据复查，事件不能延长。旧版 `3bcfadf6` 引入的项目路径使用 `completionVerifierIdleTimeout`（90 秒）。`9c3501f4` 改为 `completionVerifierMaxRuntime`（10 分钟）。两版 `RouterAgentRequest.Timeout` 都是 90 秒。常量见 `service_completion_verifier.go`。更早的 `696a9841` 已提供空闲看门狗，单靠它无法延长父 ctx。
+3. **空闲预算。** `api/router_runtime.go:RunRouterTurn` 准备只读会话与工具后，将 `newIdleWatchdog` 的子 ctx 交给 `usecase.SendMessage`。每个传到 `OnUpdate` 的事件都调用 `Touch`。按 `agent/codex/router_rpc.go`，动态工具开始和完成、推理或正文增量对应的 RouterActivity、最终正文等可刷新空闲计时。单独的 token 用量更新只记账。看门狗按事件判断活动，文件完整性另行验证。
+4. **错误传播。** `api/usecase/session_send.go` 和 `agent/codex/router_session.go` 逐层派生可取消 ctx。取消时 Codex 路径可返回 `ctx.Err()`。连续静默触发 `api/router_runtime_idle.go` 的 `errRouterTurnIdle`，`idleTurnError` 给错误加上“回合空闲超时”。父级取消或截止分别保留 `context canceled`、`context deadline exceeded`。复核捕获错误文本，用独立后台 ctx 写 failed 回执并尝试投递结果事件。服务日志在空闲翻译之前产生。
+5. **证据门槛。** `project_review_reads.go` 记录成功读取的路径与字节区间，按范围逐一检查从 0 到 EOF 无缺口、大小一致且有非空白内容。越界、脱敏、残页或漏文件不能靠模型自报 pass 补齐。随后复查输入、重读比对摘要并核验工作区。`TestProjectReviewTimeoutAndCoverage` 检查父预算大于空闲预算和整提交模式下未读产物不能登记。它没有跑满旧阈值，也没有覆盖 35 文件的实际计时。
+
+**归因。** 旧外层计时更早开始，空闲看门狗即便从未刷新也要稍后才到 90 秒。日志间隔和裸截止错误都支持外层截止。`session_recovery.go:planSendFailure` 的 no_response 只表明没有助手 MessageChunk，不能据此断言没有工具或推理事件。缺少逐次 OnUpdate、最后一次 Touch、父子 ctx cause 和提供方时间线，无法完全排除同刻上游截止，也不能认定 35 文件本身造成超时。如需细分，应由负责人核对留存的该会话事件时间戳与提供方请求日志。没有留存时，后续经批准的回合才可另采上述时间点。
+
+## 修复范围
+
+### 复查证据时保留真实截止原因
+
+在模型返回后，复核执行器重读每一页并比较摘要。若此时父上下文已截止，工作区检查可能先将数据库读失败包装为 `task workspace changed`。原重读循环又把读取错误与摘要不符合并为 `review evidence changed`。这条路径发生在模型回合之后，无法解释 #296 的发送报错。现由 `projectReviewEvidenceFailure` 优先检查重读时的上下文，失败回执保留 `rechecking evidence` 和截止或取消原因。迟到的相同内容也不能通过。上下文仍有效时，读取失败或摘要不符继续阻断。
+
+### 明确独立复核的 JSON 契约
+
+`RunRouterTurn` 将最终文本交给 `runProjectDeliveryReview`。基线只要求“列证据”，随后由 `parseVerifierVerdict` 提取首尾花括号间文本，按 `[]string` 解码，再由项目复核对原文二次解码。对象条目触发 `cannot unmarshal object ... of type string`，单个字符串触发 `cannot unmarshal string ... of type []string`，两者都被归到“复核输出不是 JSON”。以下为按错误构造的样例，未取得近期报错的原始模型回复。
+
+| 输入（其他字段有效且实际已读文件） | 基线行为 | 本次处理 |
+|---|---|---|
+| `"findings":["result.txt verified"]` 且 `"missing":[]` | 继续验据 | 继续验据 |
+| `"findings":[{"path":"result.txt"}]`、对象、单个字符串或混合数组 | 解码失败 | `failed`，提示 `findings must be a string array` |
+| `"findings":["ok",null]` | 空值被解为零值，仍可通过 | `failed`，定位到空项 |
+| 漏写 `missing` 或写成 `null` | 按零长度处理，可通过 | `failed` |
+| 同一对象先写 `"verdict":"fail"` 再写 `"verdict":"pass"` | 后值覆盖前值，可通过 | `failed`，拒绝重复字段 |
+
+项目复核在文件、直连和非文件路径共用开发者指令和 `parseProjectReviewOutput`。只接受一个 JSON 对象，精确包含小写 `verdict`、`findings`、`missing`，后两项均为非空字符串组成的数组。仅 `pass`、证据至少一条、缺口为空时继续核验证据。合法的 `fail` 和 `uncertain` 保留证据及缺口，但回执仍为 `failed`。未知字段、额外正文和多对象均拒绝。没有约定对象式证据的字段含义，故不把对象序列化为证据或猜测字段。普通完成度复核的解析器保持原状。
+
+## 隔离对照
+
+在 #297 独立工作树内用 Go overlay 临时替换两个计时常量。空闲固定为 900 ms，修复后总预算为 30 s，给未缩时的 Git 和数据库操作留出时间。旧版总预算始终等于空闲预算。旧组另将 Kanban 包差异 Go 文件映射回 `be4865b2`。两版看门狗源码相同，测试中只替换包名。使用 `newLCCloseout` 临时数据库、独立 Git 仓库、模拟审批与模拟 Codex，保留实际复核入口、基线绑定、文件工具和回执逻辑。每组 2 个交付文件加 33 个依赖，共 35 个小文件。等同的是文件数与角色，未复制 #296 内容、字节量或真实模型延迟。
+
+模拟者在成功读页后才调用 Touch，持续进展组每页前等待 35 ms。静默组读完一页后停止活动。取消与提前截止组在 RunRouterTurn 内、看门狗父级注入可取消或限时 ctx，检验下游退出与回执分类。这里只验证回合上游取消，审批请求与后台复核的生命周期分离由源码确认。每组先断言未批准时没有复核回执，再重复恢复同一审批，终态重放同号 Start，检查模拟者仅调用一次且终态不变。
+
+| 版本和情景 | 观测 | 回执 |
+|---|---|---|
+| `be4865b2` 持续读 | 读完 7 页后截止，最长间隔 142 ms，回合 907 ms | `failed`，`context deadline exceeded` |
+| `30638c2a` 持续读 | 35 页，最长间隔 187 ms，回合 5.064 s | `passed` |
+| `30638c2a` 重读前注入截止 | 已读 35 页，内容未变 | `failed`，误报 `review evidence changed` |
+| #297 持续读 | 35 页，最长间隔 187 ms，回合 4.984 s | `passed` |
+| #297 重读前注入截止 | 已读 35 页，内容未变 | `failed`，`project review: rechecking evidence: context deadline exceeded` |
+| #297 真静默 | 1 页后静默 901 ms | `failed`，回合空闲超时 |
+| #297 上游取消 | 第 1 页后取消 | `failed`，`context canceled` |
+| #297 上游提前截止 | 注入 400 ms，回合 401 ms | `failed`，`context deadline exceeded` |
+| #297 漏依赖 | 只读 34 页 | `failed`，`f34.txt` 未读完 |
+| #297 缺尾页 | 35 个文件均打开，第二个交付只读 3 字节 | `failed`，`f01.txt` 未读完 |
+
+## 复跑与结果
+
+在 #297 工作树根目录使用 Go 1.26.5。第一条跑本次涉及的复核测试，第二条从文末附录提取独立脚本，生成临时夹具。预期失败的回执由测试断言，测试本身应该通过。
+
+```sh
+GOMAXPROCS=2 go test -count=1 -run '^(TestProjectReview.*|TestProjectDeliveryReviewAndCloseout|TestProjectDeliveryReviewRecoveryIsUnknown|TestProjectDirectCloseoutWithoutRun|TestProjectNonfileReviewCloseout)$' ./server/internal/kanban
+awk '/^<!-- begin-297 -->/{show=1;next} /^<!-- end-297 -->/{exit} show && !/^```/' docs/analysis/project-review-timeout.md | bash -e
+```
+
+本次未缩时的 Kanban 定向回归通过（60.488 s）。`TestProjectReviewOutput` 在读取实际夹具文件后检查持久回执，覆盖 21 种输出。修复前的测试已复现空条目、缺少或置空 `missing`、重复结论及额外字段误通过。修复后上述输入均失败。重读测试覆盖截止、取消、迟到的相同内容、读取失败、摘要变动与正常返回。
+
+三组缩时对照共 10 个场景均符合预期，包含审批前拦截、重复恢复与同号重放只调用一次的断言。测试比较的是截止原因和回执，表中耗时随机器负载变化。真实单页耗时超过空闲窗口，或证据复查耗尽总预算时，仍会失败。
+
+### 原节点已完成的回归
+
+未缩时的仓库回归，Go 1.26.5，`-count=1`。
+
+```sh
+go test -count=1 -run '^(TestProjectReview.*|TestProjectDeliveryReviewAndCloseout|TestProjectDeliveryReviewRecoveryIsUnknown|TestProjectOwnerReplyReviewNeedsUser|TestProjectCloseoutEffectRecovery|TestLCProjectCloseout.*|TestScopedDeliveryBaseline|TestIdleWatchdog.*|TestProjectCloseoutApproval.*)$' ./server/internal/kanban ./server/internal/api
+go test -count=1 -run '^TestRouterExchange(ActivityWithoutDuplicateText|EarlyNotifications)$' ./server/internal/agent/codex
+```
+
+原节点记录三包均通过，Kanban 54.794 s、API 2.714 s、Codex 0.043 s。覆盖预算探针、完整与缺页读取、证据复用与变化、审批和回执恢复、空闲及父取消、事件转换。模拟对照在 RouterAgent 边界接入看门狗，未做真实模型端到端复核或生产重试。
+
+## #296 恢复正式复核的条件
+
+1. 本次修复保持 90 秒空闲与 10 分钟总预算。模拟结果不能替代正式复核。真实负载下，单次静默、总耗时、上游取消和输出不合约都可能再次阻断。
+2. 正式复核前，负责人需核实实际承载项目复核的主控进程已运行含 `9c3501f4` 或等效修复的构建。要使用本次重读诊断和输出校验，还须确认构建包含本次提交。若仍为旧映像，须另行获得部署与生效授权。用进程映像的版本、构建标识和启动记录复核，不能只看工作树或磁盘安装文件。
+3. 在原卡核对当前 Run、最新回执、任务输入、节点尝试、审批选型和工作区。确认原 2 个交付、完整 35 文件范围和基线仍有效且范围内干净。按 `project_review_scope.go`，同分支后继提交仅在祖先关系成立、范围未变、其余快照字段相同时可沿用快照。实际回执状态与快照需在原卡核实。
+4. 仅负责人在 #296 原卡办理正式 Codex `gpt-6-luna` `high` 复核。若同快照的最新回执仍是本次 failed 或 unknown，按 `retry_of` 引用原动作号申请新动作并取得新审批。原号重放只核对原结果。若已有 running 则等待，若已有适用的 passed 则核验复用，若快照已变则重新绑定并审批。完整读完全部范围、证据复查通过并取得有效回执后才具备后续验收依据。
+
+
+<details>
+<summary>附录 · 可重跑的 35 文件对照命令</summary>
+
+在含 #297 修改的独立工作树根目录运行。脚本仅在临时目录生成 Go overlay 和测试夹具。取本地 Git 中两个历史版本的 Kanban Go 文件，fixed 使用当前工作树。recheck 组在重读前设置已过期的截止时间，其他组不注入截止。进展组报告的 turn 从模拟者进入起算，不含返回后的证据复查。旧组只跑 progress，基线组跑 progress 和 recheck，修复组跑全部场景。预期的失败回执也必须通过断言。
+
+<!-- begin-297 -->
+```sh
+D=$(mktemp -d)
+cat > "$D/compare.go" <<'GO'
+package kanban
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+var expire297 bool
+
+type probe297 struct {
+	codexVerifierAgent
+	calls atomic.Int32
+	turn  func(context.Context, RouterAgentRequest) (RouterAgentResult, error)
+}
+
+func (p *probe297) RunRouterTurn(c context.Context, r RouterAgentRequest) (RouterAgentResult, error) {
+	p.calls.Add(1)
+	return p.turn(c, r)
+}
+func Test297(t *testing.T) {
+	old := os.Getenv("REV") == "be4865b2"
+	modes := []string{"progress"}
+	if !old {
+		modes = append(modes, "recheck")
+	}
+	if os.Getenv("REV") == "fixed" {
+		modes = append(modes, "idle", "cancel", "deadline", "missing", "short")
+	}
+	for _, mode := range modes {
+		t.Run(mode, func(t *testing.T) {
+			expire297 = mode == "recheck"
+			f := newLCCloseout(t)
+			ctx := t.Context()
+			id := f.tasks["task-a"]
+			dir := f.store.root.RootPath
+			names := []string{"result.txt"}
+			for i := 1; i < 35; i++ {
+				n := fmt.Sprintf("f%02d.txt", i)
+				names = append(names, n)
+				must(t, os.WriteFile(filepath.Join(dir, n), []byte("evidence"), 0600), "write")
+			}
+			for _, a := range [][]string{{"init"}, append([]string{"add"}, names...), {"-c", "user.name=t", "-c", "user.email=t@x.invalid", "commit", "-m", "fixture"}} {
+				must(t, exec.Command("git", append([]string{"-C", dir}, a...)...).Run(), "git")
+			}
+			sel := RouterSelection{Agent: "codex", Model: "test-luna", Effort: "high"}
+			f.svc.ProjectReviewAllowed = func(s RouterSelection) bool { return s == sel }
+			ask := f.request(t, "review", map[string]any{"reviewer": sel, "delivery_files": names[:2], "dependency_files": names[2:]}, true)
+			status := func() ProjectDeliveryReview {
+				v, e := f.svc.ProjectDeliveryReviewStatus(ctx, f.rootID, id, f.runID)
+				must(t, e, "status")
+				return v
+			}
+			if status().Status != "not_requested" {
+				t.Fatal("early review")
+			}
+			p := &probe297{}
+			p.turn = func(parent context.Context, r RouterAgentRequest) (RouterAgentResult, error) {
+				start := time.Now()
+				d, _ := parent.Deadline()
+				budget := d.Sub(start)
+				if r.Timeout != 900*time.Millisecond || (budget <= r.Timeout) != old || !r.ReadOnly {
+					t.Error("budget/readonly", budget, r.Timeout)
+				}
+				c, stop := context.WithCancel(parent)
+				defer stop()
+				if mode == "deadline" {
+					var end context.CancelFunc
+					c, end = context.WithTimeout(c, 400*time.Millisecond)
+					defer end()
+				}
+				w := newIdleWatchdog(c, r.Timeout)
+				defer w.Close()
+				child := w.CtxOr(c)
+				pages := 0
+				last := start
+				gap := time.Duration(0)
+				defer func() {
+					t.Logf("outer=%v turn=%v pages=%d maxGap=%v sinceLast=%v cause=%v", budget, time.Since(start), pages, gap, time.Since(last), context.Cause(child))
+				}()
+				for i, n := range names {
+					if mode == "missing" && i == 34 {
+						break
+					}
+					if i == 1 && (mode == "idle" || mode == "cancel" || mode == "deadline") {
+						if mode == "cancel" {
+							stop()
+						}
+						<-child.Done()
+						if w.TimedOut() != (mode == "idle") || mode == "cancel" && time.Since(last) > 100*time.Millisecond || mode == "idle" && time.Since(last) < r.Timeout {
+							t.Error("wrong termination")
+						}
+						return RouterAgentResult{}, idleTurnError(w, r.Timeout, child.Err())
+					}
+					if mode == "progress" {
+						select {
+						case <-child.Done():
+							return RouterAgentResult{}, idleTurnError(w, r.Timeout, child.Err())
+						case <-time.After(35 * time.Millisecond):
+						}
+					}
+					limit := 32
+					if mode == "short" && i == 1 {
+						limit = 3
+					}
+					raw, _ := json.Marshal(map[string]any{"path": n, "max_bytes": limit})
+					out, e := r.Tools[0].Handler(child, raw)
+					if child.Err() != nil {
+						return RouterAgentResult{}, idleTurnError(w, r.Timeout, child.Err())
+					}
+					var page struct {
+						Content   string
+						Truncated bool
+					}
+					if e != nil || json.Unmarshal([]byte(out), &page) != nil || page.Content == "" || page.Truncated != (limit == 3) {
+						return RouterAgentResult{}, fmt.Errorf("read %s: %v %s", n, e, out)
+					}
+					pages++
+					gap = max(gap, time.Since(last))
+					last = time.Now()
+					w.Touch()
+				}
+				return RouterAgentResult{SessionKey: r.SessionKey, FinalText: `{"verdict":"pass","findings":["checked result.txt"],"missing":[]}`}, nil
+			}
+			f.svc.SetRouterAgent(p)
+			f.approve(t, ask)
+			until := time.Now().Add(40 * time.Second)
+			v := status()
+			for v.Status == "running" && time.Now().Before(until) {
+				time.Sleep(10 * time.Millisecond)
+				v = status()
+			}
+			t.Logf("status=%s error=%q", v.Status, v.Error)
+			want := map[string]string{"idle": "回合空闲超时", "cancel": "context canceled", "deadline": "context deadline exceeded", "missing": "f34.txt", "short": "f01.txt"}[mode]
+			if old || expire297 {
+				want = "context deadline exceeded"
+			}
+			if expire297 && os.Getenv("REV") == "30638c2a" {
+				want = "review evidence changed"
+			}
+			if len(projectScopeFiles(v.Baseline)) != 35 || (want == "" && v.Status != "passed") || (want != "" && (v.Status != "failed" || !strings.Contains(v.Error, want))) {
+				t.Fatal("unexpected receipt")
+			}
+			must(t, f.svc.StartProjectDeliveryReview(ctx, f.rootID, id, f.runID, v.ActionID, sel, v.Baseline), "replay")
+			if p.calls.Load() != 1 || status().Status != v.Status {
+				t.Error("replayed")
+			}
+		})
+	}
+}
+GO
+cat > "$D/compare.py" <<'PY'
+import json, os, pathlib, subprocess, sys
+D = pathlib.Path(__file__).resolve().parent
+K = pathlib.Path("server/internal/kanban").resolve()
+def git(*args):
+    return subprocess.check_output(["git", *args], text=True)
+def overlay(rev):
+    tmp = D/rev
+    tmp.mkdir(exist_ok=True)
+    files = {}
+    def add(name, text):
+        (tmp/name).write_text(text)
+        files[str(K/name)] = str(tmp/name)
+    if rev != "fixed":
+        for line in git("diff", "--name-status", rev, "--", "server/internal/kanban/*.go").splitlines():
+            op, path = line.split("\t")
+            if op == "A":
+                files[str(pathlib.Path(path).resolve())] = ""
+            else:
+                add(pathlib.Path(path).name, git("show", rev+":"+path))
+    add("zz297_idle_test.go", (K.parent/"api/router_runtime_idle.go").read_text().replace("package api", "package kanban"))
+    add("zz297_probe_test.go", (D/"compare.go").read_text())
+    name = "service_completion_verifier.go"
+    add(name, (K/name).read_text().replace("90 * time.Second", "900 * time.Millisecond").replace("10 * time.Minute", "30 * time.Second"))
+    name = "project_delivery_review.go"
+    src = pathlib.Path(files.get(str(K/name), K/name)).read_text()
+    marker = "for _, v := range checked {"
+    assert src.count(marker) == 1
+    add(name, src.replace(marker, """if expire297 {
+        var end context.CancelFunc
+        ctx, end = context.WithDeadline(ctx, time.Unix(1,0))
+        defer end()
+    }
+    """ + marker))
+    path = tmp/"overlay.json"
+    path.write_text(json.dumps({"Replace": files}))
+    return str(path)
+for rev in sys.argv[1:]:
+    print(rev, flush=True)
+    subprocess.run(["go", "test", "-overlay", overlay(rev), "-count=1", "-run", "^Test297$", "-v", "./server/internal/kanban"],
+                   env=dict(os.environ, REV=rev, GOMAXPROCS="2"), check=True)
+PY
+python3 "$D/compare.py" be4865b2 30638c2a fixed
+```
+<!-- end-297 -->
+
+</details>

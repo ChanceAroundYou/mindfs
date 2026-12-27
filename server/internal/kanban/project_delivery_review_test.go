@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -174,5 +175,71 @@ func TestProjectDeliveryReviewRecoveryIsUnknown(t *testing.T) {
 	var count int
 	if err = f.store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM router_events WHERE task_id=? AND kind=?`, f.tasks["task-a"], RouterEventWorkerRequest).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("unknown notification count=%d err=%v", count, err)
+	}
+}
+
+// Exercise the persisted verdict after a real tool read, so lack of evidence
+// cannot hide a parser that accepts malformed output.
+func TestProjectReviewOutput(t *testing.T) {
+	f := newLCCloseout(t)
+	ctx, id, dir := t.Context(), f.tasks["task-a"], f.store.root.RootPath
+	for _, args := range [][]string{{"init"}, {"add", "result.txt"}, {"-c", "user.name=t", "-c", "user.email=t@x.invalid", "commit", "-m", "init"}} {
+		must(t, exec.Command("git", append([]string{"-C", dir}, args...)...).Run(), "git")
+	}
+	base, err := CaptureProjectDeliveryBaseline(ctx, dir)
+	must(t, err, "baseline")
+	sel := RouterSelection{Agent: "codex", Model: "test-luna", Effort: "high"}
+	const good = `{"verdict":"pass","findings":["result.txt verified"],"missing":[]}`
+	for _, tc := range []struct{ name, raw, wantError, findings string }{
+		{"strings", good, "", "result.txt verified"},
+		{"object item", `{"verdict":"pass","findings":[{"path":"result.txt","evidence":"ok"}],"missing":[]}`, "findings must be a string array", ""},
+		{"object", `{"verdict":"pass","findings":{"path":"result.txt"},"missing":[]}`, "findings must be a string array", ""},
+		{"scalar", `{"verdict":"pass","findings":"ok","missing":[]}`, "findings must be a string array", ""},
+		{"mixed", `{"verdict":"pass","findings":["ok",{}],"missing":[]}`, "findings must be a string array", ""},
+		{"null item", `{"verdict":"pass","findings":["ok",null],"missing":[]}`, "findings", ""},
+		{"blank", `{"verdict":"pass","findings":[" "],"missing":[]}`, "findings", ""},
+		{"empty", `{"verdict":"pass","findings":[],"missing":[]}`, "findings", ""},
+		{"absent", `{"verdict":"pass","findings":["ok"]}`, "missing", ""},
+		{"null", `{"verdict":"pass","findings":["ok"],"missing":null}`, "missing", ""},
+		{"wrong gaps", `{"verdict":"pass","findings":["ok"],"missing":[{}]}`, "missing", ""},
+		{"gaps", `{"verdict":"pass","findings":["ok"],"missing":["dep"]}`, "missing", "ok|dep"},
+		{"fail", `{"verdict":"fail","findings":[],"missing":["dep"]}`, "did not pass", "dep"},
+		{"uncertain", `{"verdict":"uncertain","findings":["unclear"],"missing":[]}`, "did not pass", "unclear"},
+		{"unknown", `{"verdict":"maybe","findings":["ok"],"missing":[]}`, "verdict", ""},
+		{"duplicate", `{"verdict":"fail","verdict":"pass","findings":["ok"],"missing":[]}`, "field", ""},
+		{"extra", `{"verdict":"pass","findings":["ok"],"missing":[],"error":"bad"}`, "field", ""},
+		{"duplicate gaps", `{"verdict":"pass","findings":["ok"],"missing":["dep"],"missing":[]}`, "field", ""},
+		{"omitted findings", `{"verdict":"pass","missing":[]}`, "findings", ""},
+		{"second object", good + good, "JSON", ""},
+		{"trailing", good + " extra", "JSON", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f.svc.SetRouterAgent(&codexVerifierAgent{testTurn: func(req RouterAgentRequest) string {
+				if tc.raw == good && !strings.Contains(req.DeveloperInstructions, "字符串数组") {
+					t.Error("missing output contract")
+				}
+				if _, err := req.Tools[0].Handler(ctx, json.RawMessage(`{"path":"result.txt"}`)); err != nil {
+					t.Error(err)
+				}
+				return tc.raw
+			}})
+			action := "output-" + tc.name
+			must(t, f.svc.StartProjectDeliveryReview(ctx, f.rootID, id, f.runID, action, sel, base), "start")
+			for until := time.Now().Add(10 * time.Second); ; {
+				v, err := f.svc.ProjectDeliveryReviewStatus(ctx, f.rootID, id, f.runID)
+				must(t, err, "status")
+				if v.Status != "running" || time.Now().After(until) {
+					want := "failed"
+					if tc.wantError == "" {
+						want = "passed"
+					}
+					if v.ActionID != action || v.Status != want || !strings.Contains(v.Error, tc.wantError) || strings.Join(v.Findings, "|") != tc.findings {
+						t.Fatalf("status=%s error=%q findings=%q", v.Status, v.Error, v.Findings)
+					}
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		})
 	}
 }

@@ -1,6 +1,8 @@
 package kanban
 
 import (
+	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -89,4 +91,15 @@ func (r *projectReviewReads) verify(base ProjectDeliveryBaseline) error {
 		}
 	}
 	return nil
+}
+
+func projectReviewEvidenceFailure(ctx context.Context, out string, err error, digest [sha256.Size]byte) string {
+	// The workspace guard can mask a deadline behind a generic read failure.
+	if ctx.Err() != nil {
+		return "project review: rechecking evidence: " + ctx.Err().Error()
+	}
+	if err != nil || sha256.Sum256([]byte(out)) != digest {
+		return "review evidence changed"
+	}
+	return ""
 }
