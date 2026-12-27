@@ -9,13 +9,14 @@ type Props = {
   root: string;
   node: string;
   tasks: KanbanTask[];
+  initialTaskId?: string;
   close: () => void;
   onChanged: () => void;
 };
 
-export function ProjectTaskRecovery({ root, node, tasks, close, onChanged }: Props) {
+export function ProjectTaskRecovery({ root, node, tasks, initialTaskId = "", close, onChanged }: Props) {
   const { t } = useI18n();
-  const [selected, setSelected] = useState("");
+  const [selected, setSelected] = useState(initialTaskId);
   const items = tasks.filter(task => task.root_id === root && !task.archived_at && (!task._nodeId || task._nodeId === node));
   const task = items.find(item => item.id === selected);
   return createPortal(

@@ -213,6 +213,7 @@ export function useTaskBoard(params: UseTaskBoardParams) {
    * 之后同一 root 的重复加载仍走增量（省流量），手动刷新按钮照样强制全量。
    */
   const reconciledRootsRef = useRef<Set<string>>(new Set());
+  const displayedScope = useRef<string | null>(null);
 
   /**
    * 把一张「服务端已经没有」的任务从看板上摘掉（内存 + IndexedDB + 工作台结构）。
@@ -236,6 +237,7 @@ export function useTaskBoard(params: UseTaskBoardParams) {
     }
     const targetRoot = rootId || currentRootIdRef.current;
     if (!targetRoot) {
+      displayedScope.current = null;
       setKanbanTasks([]);
       setKanbanTaskCountItems([]);
       setTaskDetailsById({});
@@ -264,10 +266,13 @@ export function useTaskBoard(params: UseTaskBoardParams) {
     kanbanAbortRef.current?.abort();
     const controller = new AbortController();
     kanbanAbortRef.current = controller;
-    setKanbanTasksLoading(true);
+    // 同一看板后台对账期间保留已展示的卡片和展开状态，不用旧缓存覆盖最新推送。
+    const keepVisible = displayedScope.current === scopeKey;
+    if (!keepVisible) setKanbanTasksLoading(true);
     try {
-      const cached = await getCachedTaskDetails(targetRoot, snapNode || undefined);
+      const cached = keepVisible ? [] : await getCachedTaskDetails(targetRoot, snapNode || undefined);
       if (cached.length > 0 && seq === kanbanLoadSeqRef.current && !controller.signal.aborted && (resolveNodeId(targetRoot) || null) === snapNode) {
+        displayedScope.current = scopeKey;
         applyTaskDetails(targetRoot, cached, false);
         if (seq === kanbanLoadSeqRef.current) setKanbanTasksLoading(false);
       }
@@ -283,6 +288,7 @@ export function useTaskBoard(params: UseTaskBoardParams) {
       ]);
       if (controller.signal.aborted || seq !== kanbanLoadSeqRef.current) { return; }
       if ((resolveNodeId(targetRoot) || null) !== snapNode) { return; }
+      displayedScope.current = scopeKey;
       const tagDetails = (arr: TaskDetail[]) => { for (const d of arr) (d.task as any)._nodeId = (d.task as any)._nodeId || snapNode; };
       if (details.length > 0) { tagDetails(details); applyTaskDetails(targetRoot, details); }
       if (recent.length > 0) { tagDetails(recent); applyTaskDetails(targetRoot, recent); }

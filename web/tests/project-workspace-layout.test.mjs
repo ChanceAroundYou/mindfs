@@ -124,3 +124,22 @@ test('recovery task choices show names without task numbers', () => {
   const recovery = read('../src/components/task/ProjectTaskRecovery.tsx');
   expect(recovery).not.toContain('task_number');
 });
+
+test('same-board refresh keeps the open task list and avoids replaying the cache', () => {
+  const board = read('../src/app/useTaskBoard.ts');
+  expect(board).toContain('const keepVisible = displayedScope.current === scopeKey;');
+  expect(board).toContain('if (!keepVisible) setKanbanTasksLoading(true)');
+  expect(board).toMatch(/keepVisible \? \[\] : await getCachedTaskDetails/);
+  expect(board).toMatch(/if \(\(resolveNodeId\(targetRoot\).*?!== snapNode\).*?[\s\S]*?displayedScope.current = scopeKey/);
+});
+
+test('managed tasks and the plan share disclosure behavior and the task detail entry', () => {
+  const list = read('../src/components/task/ManagedTaskList.tsx');
+  const plan = read('../src/components/task/ProjectPlanRow.tsx');
+  const board = read('../src/components/task/TaskBoardView.tsx');
+  for (const view of [list, plan]) {
+    expect(view).toContain('name="project-overview"');
+    expect(view).toContain('<DisclosureSummary');
+  }
+  expect(board).toMatch(/onOpenTask=\{\(task\).*?openWorkspaceTaskDetail\(\{ root_id: currentRootId, nodeId: projectNodeId/);
+});

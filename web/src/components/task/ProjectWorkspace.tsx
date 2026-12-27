@@ -7,6 +7,7 @@ import { useI18n } from "../../i18n";
 import { SessionViewer } from "../session/SessionViewer";
 import { ActionBar } from "../action/ActionBar";
 import { ProjectPlanRow } from "./ProjectPlanRow";
+import { ManagedTaskList } from "./ManagedTaskList";
 import { useProjectWorkspace } from "./useProjectWorkspace";
 import "./projectWorkspace.css";
 
@@ -18,6 +19,8 @@ type WorkspaceProps = {
   counts?: { done: number; total: number };
   children: ReactNode;
   tasks?: KanbanTask[];
+  taskFirstInputById?: Record<string, string>;
+  onOpenTask?: (task: KanbanTask) => void;
   onTaskChanged?: () => void;
 };
 
@@ -26,14 +29,14 @@ export function ProjectWorkspace(props: WorkspaceProps) {
   return <NodeWorkspace key={JSON.stringify([props.node, props.root])} {...props} />;
 }
 
-function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, onTaskChanged }: WorkspaceProps) {
+function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, taskFirstInputById, onOpenTask, onTaskChanged }: WorkspaceProps) {
   const { t } = useI18n();
   // Mount the editor on first open, then keep its selection and draft across view switches.
   const [selected, setSelected] = useState<"board" | "split" | "chat">();
-  const [recovery, setRecovery] = useState(false);
+  const [recovery, setRecovery] = useState<string | null>(null);
   const mode = selected ?? "board";
   const visible = mode !== "board";
-  const w = useProjectWorkspace(root, node, visible);
+  const w = useProjectWorkspace(root, node, visible, onTaskChanged);
   const showBoard = mode === "board" || (!mobile && mode === "split");
   const header = useContext(ProjectWorkspaceHeader);
   const [edit, setEdit] = useState<{ id: number; content: string } | null>(null);
@@ -88,9 +91,11 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, onTa
           {(view || unverified || w.error) && (
             <div className="pr-head">
               {view && <ProjectPlanRow root={root} plan={view} counts={counts}
-                onRecovery={tasks?.length ? () => setRecovery(true) : undefined} />}
-              {visible && recovery && <ProjectTaskRecovery root={root} node={node} tasks={tasks || []}
-                close={() => setRecovery(false)} onChanged={() => { onTaskChanged?.(); void w.refresh(); }} />}
+                onRecovery={tasks?.length ? () => setRecovery("") : undefined} />}
+              {view && <ManagedTaskList root={root} node={node} tasks={tasks || []} pilots={view.pilots}
+                firstInputs={taskFirstInputById} onOpenTask={onOpenTask} onRecovery={id => setRecovery(id)} />}
+              {visible && recovery !== null && <ProjectTaskRecovery key={recovery} root={root} node={node} tasks={tasks || []} initialTaskId={recovery}
+                close={() => setRecovery(null)} onChanged={() => { onTaskChanged?.(); void w.refresh(); }} />}
               {w.history[w.history.length - 1]?.state === "stopped" && <p role="status">{t("pr.msg.stopped")}</p>}
               {w.queued && <p role="status">{t("pr.nextModel", { model: [w.queued.agent, w.queued.model, w.queued.effort].filter(Boolean).join(" ") })}
                 <button type="button" className="pr-older" onClick={w.cancelNext}>{t("common.cancel")}</button>

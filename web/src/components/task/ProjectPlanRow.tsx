@@ -39,7 +39,7 @@ export function ProjectPlanRow({ root, plan, counts, onRecovery }: ProjectPlanRo
   const progress = counts?.total ? t("pr.taskProgress", { done: counts.done, total: counts.total }) : "";
 
   return (
-    <details className="pr-plan">
+    <details className="pr-plan" name="project-overview">
       <DisclosureSummary style={{ gap: 9 }}>
         <svg className="pr-plan-icon" aria-hidden="true" width="17" height="17" viewBox="0 0 24 24"
           fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">

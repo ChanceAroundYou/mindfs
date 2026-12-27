@@ -1,3 +1,5 @@
+@import "./managedTaskList.css";
+
 /* SessionViewer and ActionBar already provide the ordinary chat gutters. */
 .task-view-content:has(> .pr-board-container .pr-panel:not([hidden])) {
   --task-view-inset: 0;
@@ -109,6 +111,7 @@
   container: plan / inline-size;
   scrollbar-width: thin;
 }
+.pr-plan:not([open]) { flex: none; }
 .pr-plan {
   overflow: auto;
   scrollbar-width: thin;
@@ -185,7 +188,7 @@
   font-variant-numeric: tabular-nums;
   font-weight: 550;
 }
-.pr-plan > summary:not(:has(.pr-progress)) > .mindfs-details-arrow {
+.pr-plan > summary:not(:has(.pr-progress, .pr-managed-summary)) > .mindfs-details-arrow {
   margin-inline-start: auto;
 }
 .pr-track {

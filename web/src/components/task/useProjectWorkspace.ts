@@ -27,7 +27,15 @@ export function mergeExchanges(older: Exchange[], latest: Exchange[]) {
   return [...new Map([...older, ...latest].map((m) => [m.id, m])).values()].sort((a, b) => a.seq - b.seq);
 }
 
-export function useProjectWorkspace(root: string, node: string, open: boolean) {
+export function managedTaskIdentity(pilots: Workspace["pilots"]): string {
+  return JSON.stringify([...new Set((pilots ?? []).map(p => p.task_id).filter(Boolean))].sort());
+}
+
+export function managedTaskRefreshRequired(prior: { scope: string; key: string } | undefined, scope: string, key: string): boolean {
+  return prior?.scope === scope ? prior.key !== key : key !== "[]";
+}
+
+export function useProjectWorkspace(root: string, node: string, open: boolean, onManagedTasksChanged?: () => void) {
   const [view, setView] = useState<Workspace>();
   const [history, setHistory] = useState<Exchange[]>([]);
   const [more, setMore] = useState(false);
@@ -42,6 +50,10 @@ export function useProjectWorkspace(root: string, node: string, open: boolean) {
   const writing = useRef(false);
   const attempt = useRef({ text: "", id: "" });
   const project = useRef<string | undefined>(undefined);
+  const pilotSnapshot = useRef<{ scope: string; key: string } | undefined>(undefined);
+  const resuming = useRef(false);
+  const onManagedTasksChangedRef = useRef(onManagedTasksChanged);
+  onManagedTasksChangedRef.current = onManagedTasksChanged;
   const refresh = useCallback(
     async (before?: number) => {
       const seq = ++sequence.current;
@@ -54,6 +66,16 @@ export function useProjectWorkspace(root: string, node: string, open: boolean) {
           setQueued(undefined);
           if (project.current) attempt.current = { text: "", id: "" };
           project.current = next.project_id;
+        }
+        if (!before) {
+          const scope = JSON.stringify([node, root, next.project_id]);
+          const key = managedTaskIdentity(next.pilots);
+          const prior = pilotSnapshot.current;
+          pilotSnapshot.current = { scope, key };
+          if (resuming.current || managedTaskRefreshRequired(prior, scope, key)) {
+            resuming.current = false;
+            onManagedTasksChangedRef.current?.();
+          }
         }
         setView(old => before && !changed ? { ...next, session_status: old?.session_status } : next);
         setHistory((items) => mergeExchanges(changed ? [] : items, next.messages ?? []));
@@ -73,17 +95,24 @@ export function useProjectWorkspace(root: string, node: string, open: boolean) {
     ? history.some(item => item.state === "received" || item.state === "consumed")
     : Boolean(stopId);
   useEffect(() => {
+    if (open && pilotSnapshot.current) resuming.current = true;
+  }, [open, root, node]);
+  useEffect(() => {
     if (!open) return;
     const sync = () => {
       if (!document.hidden && !writing.current) void refresh();
     };
+    const onVisible = () => {
+      if (!document.hidden) resuming.current = true;
+      sync();
+    };
     sync();
     const timer = window.setInterval(sync, pending ? 3000 : 20000);
-    document.addEventListener("visibilitychange", sync);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       sequence.current++;
       window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", sync);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [open, pending, refresh]);
 

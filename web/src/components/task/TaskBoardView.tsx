@@ -147,7 +147,9 @@ export function TaskBoardView({
       }}
     >
       <ProjectWorkspace root={currentRootId} node={projectNodeId || ""} mobile={isMobile}
-        name={getRootDisplayName(currentRootId)} counts={counts} tasks={tasks} onTaskChanged={() => void loadKanbanTasks(currentRootId, true)}>
+        name={getRootDisplayName(currentRootId)} counts={counts} tasks={tasks} taskFirstInputById={taskFirstInputById}
+        onOpenTask={(task) => { void openWorkspaceTaskDetail({ root_id: currentRootId, nodeId: projectNodeId || "", task: { ...task, _nodeId: projectNodeId || task._nodeId } }); }}
+        onTaskChanged={() => void loadKanbanTasks(currentRootId, true)}>
       <TaskBoardToolbar
         taskCount={tasks?.length}
         currentRootId={currentRootId}
