@@ -8,7 +8,6 @@ import (
 	"time"
 
 	agenttypes "mindfs/server/internal/agent/types"
-	"mindfs/server/internal/notify"
 )
 
 // StreamOnlyActiveTTL 是「只有流事件撑着」的 pending 条目的静默上限。
@@ -135,21 +134,6 @@ func (h *StreamHub) appendReplyEventLocked(sessionKey string, event StreamEvent)
 	return event
 }
 
-// updateReplySummaryLocked 维护「本轮最后一段文本」：Summary 保留末尾 1000 字供
-// 通知/预览；TurnExcerpt 保留同一段完整文本供 Router 结算，合并只改存储形状，
-// 不能改变它逐片累积的语义。
-func updateReplySummaryLocked(state *SessionPendingState, event StreamEvent) {
-	if event.Type == "message_chunk" {
-		if chunk, ok := event.Data.(agenttypes.MessageChunk); ok {
-			state.Summary = lastRunes(state.Summary+chunk.Content, notify.BodyMaxRunes)
-			state.TurnExcerpt = appendTurnExcerpt(state.TurnExcerpt, chunk.Content)
-		}
-	} else if isAuxiliarySummaryBoundary(event.Type) {
-		state.Summary = ""
-		state.TurnExcerpt = ""
-	}
-}
-
 func formatEventCursor(baseExchangeSeq int, eventSeq uint64) string {
 	return fmt.Sprintf("%d:%d", baseExchangeSeq, eventSeq)
 }
@@ -270,7 +254,7 @@ func mergeContiguousChunkLocked(state *SessionPendingState, event StreamEvent) b
 		if !okA || !okB {
 			return false
 		}
-		if a.MessageID != b.MessageID ||
+		if a.ItemID != b.ItemID || a.MessageID != b.MessageID ||
 			a.ParentToolUseID != b.ParentToolUseID ||
 			a.TaskID != b.TaskID ||
 			a.TaskDescription != b.TaskDescription ||
@@ -353,6 +337,8 @@ func approxReplyEventBytes(event StreamEvent) int {
 	switch data := event.Data.(type) {
 	case agenttypes.MessageChunk:
 		return overhead + len(data.Content)
+	case agenttypes.MessageCorrection:
+		return overhead + len(data.Content) + len(data.Previous) + len(data.TurnContent)
 	case agenttypes.ThoughtChunk:
 		return overhead + len(data.Content)
 	case agenttypes.ToolCall:

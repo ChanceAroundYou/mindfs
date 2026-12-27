@@ -63,6 +63,11 @@ func (r *claudeSubagentRouter) Handle(ctx context.Context, update agenttypes.Eve
 		return true
 	}
 	child.noteClaudeRef(ref)
+	if chunk, ok := update.Data.(agenttypes.MessageChunk); ok {
+		child.body.Append(chunk)
+	} else if c, ok := update.Data.(agenttypes.MessageCorrection); ok {
+		child.body.Correct(c)
+	}
 	child.runtime.emit(update)
 	if update.Type == agenttypes.EventTypeMessageDone {
 		child.close()
@@ -120,8 +125,11 @@ func (r *claudeSubagentRouter) handleSubagentTerminalSummary(ctx context.Context
 	if child == nil {
 		return false
 	}
+	if child.closed {
+		return true
+	}
 	child.noteClaudeRef(ref)
-	if strings.TrimSpace(summary) != "" {
+	if strings.TrimSpace(summary) != "" && !strings.HasSuffix(strings.TrimSpace(child.body.String()), strings.TrimSpace(summary)) {
 		child.runtime.emit(agenttypes.Event{
 			Type:      agenttypes.EventTypeMessageChunk,
 			SessionID: update.SessionID,

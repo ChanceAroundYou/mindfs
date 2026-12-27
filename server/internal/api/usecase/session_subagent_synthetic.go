@@ -3,10 +3,11 @@ package usecase
 import (
 	"context"
 	"fmt"
+	"sync"
+
 	"mindfs/server/internal/agent"
 	agenttypes "mindfs/server/internal/agent/types"
 	"mindfs/server/internal/session"
-	"sync"
 )
 
 type subagentSessionInput struct {
@@ -104,6 +105,7 @@ type claudeSyntheticSubagent struct {
 	turnID string
 	in     subagentSessionInput
 	closed bool
+	body   agenttypes.MessageText
 }
 
 // close 是合成子代理的**唯一**收尾点，幂等。

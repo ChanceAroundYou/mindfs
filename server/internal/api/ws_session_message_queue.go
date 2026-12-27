@@ -62,6 +62,10 @@ func (h *WSHandler) sessionMessageContext() (context.Context, context.CancelFunc
 
 func updateToEvent(update agenttypes.Event) *StreamEvent {
 	switch update.Type {
+	case agenttypes.EventTypeMessageCorrection:
+		if c, ok := update.Data.(agenttypes.MessageCorrection); ok {
+			return &StreamEvent{Type: string(update.Type), Data: c}
+		}
 	case agenttypes.EventTypeMessageChunk:
 		if chunk, ok := update.Data.(agenttypes.MessageChunk); ok {
 			return &StreamEvent{Type: "message_chunk", Data: chunk}

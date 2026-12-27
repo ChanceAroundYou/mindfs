@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"strings"
 
@@ -40,6 +41,16 @@ func (s *session) handleTurnEvents(ctx context.Context, events <-chan codexsdk.T
 	defer func() { s.closeAsyncAsk(pending) }()
 	seen := make(map[string]bool)
 	textByID := map[string]string{}
+	completed := map[string]bool{}
+	anonymous := 0
+	messageID := func(msg *codexsdk.AgentMessageItem) *codexsdk.AgentMessageItem {
+		if msg.ID != "" {
+			return msg
+		}
+		copy := *msg
+		copy.ID = fmt.Sprintf("\x00anonymous-%d", anonymous)
+		return &copy
+	}
 	var outcome streamOutcome
 	var first codexsdk.ThreadEvent
 	for {
@@ -115,7 +126,10 @@ func (s *session) handleTurnEvents(ctx context.Context, events <-chan codexsdk.T
 				logUnhandledEvent(s.sessionKey, "item.updated", raw)
 				continue
 			}
-			s.emitMessageDelta(msg, textByID)
+			msg = messageID(msg)
+			if !completed[msg.ID] {
+				s.emitMessageDelta(msg, textByID)
+			}
 		case *codexsdk.ItemCompletedEvent:
 			s.logRawToolItem(e.Item)
 			if toolCall, ok := mapToolItem(e.Item, false); ok {
@@ -132,7 +146,15 @@ func (s *session) handleTurnEvents(ctx context.Context, events <-chan codexsdk.T
 			}
 			msg, ok := e.Item.(*codexsdk.AgentMessageItem)
 			if ok {
-				s.emitMessageDelta(msg, textByID)
+				anonymousMessage := msg.ID == ""
+				msg = messageID(msg)
+				if !completed[msg.ID] {
+					s.emitMessageDelta(msg, textByID)
+					completed[msg.ID] = true
+				}
+				if anonymousMessage {
+					anonymous++
+				}
 				continue
 			}
 			if thought, ok := e.Item.(*codexsdk.ReasoningItem); ok {

@@ -1,3 +1,4 @@
+import { SessionDispatcher } from "../src/services/session/sessionDispatcher";
 import * as revisions from "../src/shared/sessionRevision";
 import assert from "node:assert/strict";
 import { readFileSync } from "./source-map-fs.mjs";
@@ -11,14 +12,6 @@ function transpile(relativePath) {
   return ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText;
-}
-
-function loadDispatcher() {
-  const sandbox = { exports: {}, module: { exports: {} } };
-  vm.runInNewContext(transpile("src/services/session/sessionDispatcher.ts"), sandbox, {
-    filename: "sessionDispatcher.ts",
-  });
-  return sandbox.exports.SessionDispatcher;
 }
 
 function loadStreamHandler() {
@@ -44,7 +37,6 @@ function loadStreamHandler() {
 
 test("replay-snapshot-no-pending", async () => {
   // 1) 批帧展开：只有 reset 快照里的单个事件带 `_replay`；活批帧/单事件帧不带。
-  const SessionDispatcher = loadDispatcher();
   const dispatcher = new SessionDispatcher(() => "home");
   const singles = [];
   dispatcher.subscribeEvents((event) => {

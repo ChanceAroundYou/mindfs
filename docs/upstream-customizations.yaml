@@ -18099,7 +18099,7 @@ groups:
       - 'server/internal/api/usecase/session_turn_tail.go:func (s *turnStreamState) appendToolAux('
       - 'server/internal/api/usecase/session_send.go:if aux, ok := turnState.appendToolAux(toolCall); ok {'
       - 'server/internal/api/usecase/session_subagent_stream.go:responseText += chunk.Content'
-      - 'server/internal/api/appcontext_workflow.go:assistantText += chunk.Content'
+      - 'server/internal/api/appcontext_workflow.go:assistantText.Append(chunk)'
       - 'server/internal/api/stream_hub_replay.go:只有真实在途回合才能作为「挂载快照」重放。'
       - 'server/internal/api/stream_hub_stream_active_test.go:func TestReplayDoesNotReplayStreamActiveOnlyTail('
       - 'web/src/hooks/sessionBlocks.ts:if (last && last.type === "assistant_text") {'
@@ -27760,6 +27760,88 @@ groups:
       - 'server/internal/api/http_local_agent_node_admin.go:func (h *HTTPHandler) handleLocalNodeIssueToken'
       - 'scripts/relay-enroll.sh:mindfs node issue-token'
 
+  - id: G-WUE
+    title: "按原生消息校正主子回合正文并保护 SDK 事件顺序"
+    kind: fix
+    symptom: "流式片段缺失后再收完整快照，回答会出现两份或缺字。"
+    why: "订阅在启动前建立，拥塞显式失败且禁止重发。正文校正按 item 还原工具锚点、临时块、历史与回放，保留合法重复增量。"
+    files:
+      - 'go.mod'
+      - 'server/internal/agent/codex/session.go'
+      - 'server/internal/agent/codex/session_events.go'
+      - 'server/internal/agent/codex/session_events_parse.go'
+      - 'server/internal/agent/probe_verify.go'
+      - 'server/internal/agent/types/event.go'
+      - 'server/internal/agent/types/message_text.go'
+      - 'server/internal/api/appcontext_workflow.go'
+      - 'server/internal/api/project_context_runtime.go'
+      - 'server/internal/api/router_runtime.go'
+      - 'server/internal/api/stream_hub_correction.go'
+      - 'server/internal/api/stream_hub_replay.go'
+      - 'server/internal/api/usecase/session_agent_open.go'
+      - 'server/internal/api/usecase/session_authoring.go'
+      - 'server/internal/api/usecase/session_correction.go'
+      - 'server/internal/api/usecase/session_name.go'
+      - 'server/internal/api/usecase/session_send.go'
+      - 'server/internal/api/usecase/session_stream_provisional.go'
+      - 'server/internal/api/usecase/session_subagent_stream.go'
+      - 'server/internal/api/usecase/session_turn_tail.go'
+      - 'server/internal/api/ws_session_message_queue.go'
+      - 'server/internal/session/blocks_provisional.go'
+      - 'third_party/codex-go-sdk/'
+    tests:
+      - 'server/internal/agent/acp/stream_repeat_test.go'
+      - 'server/internal/agent/codex/session_message_consistency_test.go'
+      - 'server/internal/agent/types/message_text_test.go'
+      - 'server/internal/api/stream_correction_test.go'
+      - 'server/internal/api/usecase/session_correction_test.go'
+      - 'server/internal/api/usecase/session_subscription_failure_test.go'
+      - 'third_party/codex-go-sdk/codex/app_server_subscription_test.go'
+    anchors:
+      - 'server/internal/agent/types/message_text.go:func (m *MessageText) Correct('
+      - 'server/internal/api/usecase/session_correction.go:func applyTurnCorrection('
+      - 'third_party/codex-go-sdk/codex/app_server_exec.go:app server event subscription overflow'
+
+  - id: G-WUF
+    title: "Claude 按父工具和内容块对账并收口子代理报告"
+    kind: fix
+    symptom: "子代理或分块输出可能重发，跨消息共享增量标志可能吞掉新正文。"
+    why: "按流式内容块消费完成事件，独立 final UUID 去重，子代理终态保留不同的真实报告。"
+    files:
+      - 'server/internal/agent/claude/session.go'
+      - 'server/internal/agent/claude/session_message_loop.go'
+      - 'server/internal/agent/claude/session_message_loop_helpers.go'
+      - 'server/internal/agent/claude/session_messages_deltas.go'
+      - 'server/internal/agent/claude/session_turn.go'
+      - 'server/internal/api/usecase/session_subagent_synthetic.go'
+      - 'server/internal/api/usecase/session_subagents.go'
+      - 'server/internal/api/usecase/session_subagents_helpers.go'
+    tests:
+      - 'server/internal/agent/claude/session_stream_consistency_test.go'
+      - 'server/internal/agent/claude/session_subagent_attribution_test.go'
+      - 'server/internal/agent/claude/session_subagent_models_test.go'
+      - 'server/internal/api/usecase/session_subagent_consistency_test.go'
+    anchors:
+      - 'server/internal/agent/claude/session_messages_deltas.go:func (s *session) recordPartial('
+      - 'server/internal/api/usecase/session_subagents.go:child.body.Correct(c)'
+
+  - id: G-WUG
+    title: "会话回放重置与实时正文校正"
+    kind: fix
+    symptom: "回放前未提交的片段被拼进新快照，重连时短暂显示重复文本。"
+    why: "按节点和会话清理待合并片段，校正只更新同轮瞬时正文，保留已持久化的消息及工具位置。"
+    files:
+      - 'web/src/app/realtimeWsHandlers.ts'
+      - 'web/src/app/realtimeWsMessageCorrection.ts'
+      - 'web/src/app/realtimeWsSessionStream.ts'
+    tests:
+      - 'web/tests/stream-message-correction.test.ts'
+      - 'web/tests/stream-reset-pending.test.ts'
+      - 'web/tests/session-done-replay-no-reanchor.test.mjs'
+      - 'web/tests/replay-snapshot-no-pending.test.mjs'
+    anchors:
+      - 'web/src/app/realtimeWsSessionStream.ts:export function discardPendingSessionChunks('
+      - 'web/src/app/realtimeWsMessageCorrection.ts:export function correctTransientAgentText('
   - id: G-WUH
     title: "会话活动、定时等待与排队中断保护"
     kind: feature

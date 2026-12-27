@@ -28,6 +28,8 @@ func (r claudeSubagentRef) keys() []string {
 
 func claudeSubagentRefFromUpdate(update agenttypes.Event) claudeSubagentRef {
 	switch data := update.Data.(type) {
+	case agenttypes.MessageCorrection:
+		return claudeSubagentRef{ParentToolUseID: data.ParentToolUseID, TaskID: data.TaskID}
 	case agenttypes.MessageChunk:
 		return claudeSubagentRef{
 			ParentToolUseID: data.ParentToolUseID,

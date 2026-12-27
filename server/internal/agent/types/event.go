@@ -23,6 +23,18 @@ type MessageChunk struct {
 	//
 	// 只对 ACP 协议有意义；claude 不暴露 assistant message id，恒为空。
 	MessageID string `json:"messageId,omitempty"`
+	ItemID    string `json:"-"`
+}
+
+// MessageCorrection replaces a cumulative provider item. The session layer
+// supplies TurnContent for replay. Native routing keys stay process-local.
+type MessageCorrection struct {
+	ParentToolUseID string `json:"-"`
+	TaskID          string `json:"-"`
+	ItemID          string `json:"-"`
+	Previous        string `json:"-"`
+	Content         string `json:"content"`
+	TurnContent     string `json:"turnContent"`
 }
 
 type ThoughtChunk struct {
@@ -109,17 +121,18 @@ type AskUserAnswer struct {
 }
 
 const (
-	EventTypeMessageChunk   EventType = "message_chunk"
-	EventTypeThoughtChunk   EventType = "thought_chunk"
-	EventTypeToolCall       EventType = "tool_call"
-	EventTypeToolUpdate     EventType = "tool_update"
-	EventTypeTodoUpdate     EventType = "todo_update"
-	EventTypePlanUpdate     EventType = "plan_update"
-	EventTypeCompact        EventType = "compact_notice"
-	EventTypeLogin          EventType = "login_notice"
-	EventTypeMessageDone    EventType = "message_done"
-	EventTypeRecovery       EventType = "recovery"
-	EventTypeRouterActivity EventType = "router_activity" // 只重置空闲计时，不带模型正文。
+	EventTypeMessageChunk      EventType = "message_chunk"
+	EventTypeMessageCorrection EventType = "message_correction"
+	EventTypeThoughtChunk      EventType = "thought_chunk"
+	EventTypeToolCall          EventType = "tool_call"
+	EventTypeToolUpdate        EventType = "tool_update"
+	EventTypeTodoUpdate        EventType = "todo_update"
+	EventTypePlanUpdate        EventType = "plan_update"
+	EventTypeCompact           EventType = "compact_notice"
+	EventTypeLogin             EventType = "login_notice"
+	EventTypeMessageDone       EventType = "message_done"
+	EventTypeRecovery          EventType = "recovery"
+	EventTypeRouterActivity    EventType = "router_activity" // 只重置空闲计时，不带模型正文。
 )
 const (
 	ToolKindRead       ToolKind = "read"

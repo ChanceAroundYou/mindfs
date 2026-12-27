@@ -18,6 +18,7 @@ import { createRealtimeWsTaskHandlers } from "./realtimeWsTaskHandlers";
 import { recoverOrphanedDrafts } from "./pendingDraftRecovery";
 import { applyTurnCompletion } from "./applyTurnCompletion";
 import { learnNodeIdentitiesOnce } from "./nodeIdentitySync";
+import { discardPendingSessionChunks } from "./realtimeWsSessionStream";
 
 /** useRealtimeEvents 提供的回放、流式消息与文件变更处理函数。 */
 export type RealtimeWsHandlersLocal = {
@@ -273,6 +274,7 @@ export function createRealtimeWsHandlers(
           const sessionKey =
             typeof payload?.session_key === "string" ? payload.session_key : "";
           if (!rootID || !sessionKey) return;
+          discardPendingSessionChunks(wsPayloadNid || getNodeIdForRoot(rootID) || wsCurNid, rootID, sessionKey);
           const cacheKey = rootSessionKey(rootID, sessionKey);
           const cached = sessionCacheRef.current[cacheKey];
           if (!cached || cached.key !== sessionKey) return;

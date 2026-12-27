@@ -6,6 +6,7 @@ import (
 	"log"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"mindfs/server/internal/agent/fold"
@@ -25,6 +26,7 @@ const (
 )
 
 type subagentMeta struct {
+	ItemID          string
 	ParentToolUseID string
 	TaskID          string
 	SubagentType    string
@@ -101,6 +103,11 @@ type session struct {
 	// workerLease 非空时把受管 Worker 执行边界接到权限回调；普通会话为 nil。
 	workerLease *types.WorkerLease
 
+	streamLanes     map[string]*claudeStreamLane
+	streamSeq       uint64
+	streamReset     atomic.Bool
+	pendingTextItem string
+	seenFinals      map[string]bool
 	sawDelta        bool
 	sawMessageText  bool
 	pendingText     strings.Builder

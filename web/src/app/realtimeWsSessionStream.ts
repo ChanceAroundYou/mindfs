@@ -5,8 +5,10 @@ import { reportError } from "../services/net/error";
 import { noteStreamActivity } from "../shared/streamActivity";
 import type { SessionItem } from "./appSession";
 import type { RealtimeEventsContext } from "./useRealtimeEventsContext";
+import { correctTransientAgentText } from "./realtimeWsMessageCorrection";
 
 type PendingChunk = {
+  nodeID: string;
   rootID: string;
   sessionKey: string;
   content: string;
@@ -50,6 +52,15 @@ const pendingThoughtChunks = new Map<string, PendingChunk>();
 let chunkFlushTimer: ReturnType<typeof setTimeout> | null = null;
 let chunkAppliers: ChunkAppliers | null = null;
 
+/** Reset 只丢弃目标会话尚未应用的流块，不影响其他会话。 */
+export function discardPendingSessionChunks(nodeID: string, rootID: string, sessionKey: string) {
+  for (const chunks of [pendingAgentChunks, pendingThoughtChunks]) {
+    for (const [key, entry] of chunks) {
+      if (entry.nodeID === nodeID && entry.rootID === rootID && entry.sessionKey === sessionKey) chunks.delete(key);
+    }
+  }
+}
+
 function scheduleChunkFlush() {
   if (chunkFlushTimer !== null) return;
   chunkFlushTimer = setTimeout(() => {
@@ -91,7 +102,7 @@ export function flushPendingChunks() {
 }
 
 function enqueueAgentChunk(entry: PendingChunk) {
-  const key = `${entry.rootID}|${entry.sessionKey}|${entry.mindfsID || ""}`;
+  const key = JSON.stringify([entry.nodeID, entry.rootID, entry.sessionKey, entry.mindfsID || ""]);
   const prev = pendingAgentChunks.get(key);
   if (prev) {
     prev.content += entry.content;
@@ -104,7 +115,7 @@ function enqueueAgentChunk(entry: PendingChunk) {
 }
 
 function enqueueThoughtChunk(entry: PendingChunk) {
-  const key = `${entry.rootID}|${entry.sessionKey}|${entry.mindfsID || ""}|${entry.thoughtID || ""}`;
+  const key = JSON.stringify([entry.nodeID, entry.rootID, entry.sessionKey, entry.mindfsID || "", entry.thoughtID || ""]);
   const prev = pendingThoughtChunks.get(key);
   if (prev) {
     prev.content += entry.content;
@@ -122,7 +133,7 @@ export function createRealtimeWsSessionStreamHandler(
 ) {
   const {
     refs: {
-      currentRootIdRef, currentRootNodeIdRef, pendingBySessionRef,
+      currentRootIdRef, currentRootNodeIdRef, pendingBySessionRef, sessionCacheRef,
     },
     setters: {
       setCodexRateLimitsRefreshToken, setMultiProjectSessionGroups, sessionWrites,
@@ -240,6 +251,7 @@ export function createRealtimeWsSessionStreamHandler(
     switch (event.type) {
       case "message_chunk":
         enqueueAgentChunk({
+          nodeID: wsNid || getNodeIdForRoot(activeRoot) || curNid,
           rootID: activeRoot,
           sessionKey: streamKey,
           content: event.data?.content || "",
@@ -258,6 +270,7 @@ export function createRealtimeWsSessionStreamHandler(
         break;
       case "thought_chunk":
         enqueueThoughtChunk({
+          nodeID: wsNid || getNodeIdForRoot(activeRoot) || curNid,
           rootID: activeRoot,
           sessionKey: streamKey,
           content: event.data?.content || "",
@@ -266,6 +279,19 @@ export function createRealtimeWsSessionStreamHandler(
           mindfsID: event.mindfs_id,
         });
         break;
+      case "message_correction": {
+        if (typeof event.data?.turnContent !== "string") break;
+        const cacheKey = rootSessionKey(activeRoot, streamKey);
+        const cached = sessionCacheRef.current[cacheKey];
+        const now = new Date().toISOString();
+        const base = cached || { key: streamKey, type: "chat", name: "", agent: "", created_at: now, updated_at: now, exchanges: [] };
+        const rows = Array.isArray(base.exchanges) ? base.exchanges : [];
+        const exchanges = correctTransientAgentText(rows, event.mindfs_id, event.data.turnContent);
+        if (exchanges !== rows) {
+          sessionCacheRef.current[cacheKey] = { ...base, exchanges, updated_at: now } as typeof cached;
+        }
+        break;
+      }
       case "tool_call":
         appendToolCallForSession(
           activeRoot,

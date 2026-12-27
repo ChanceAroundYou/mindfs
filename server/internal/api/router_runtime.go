@@ -294,7 +294,7 @@ func (s *AppContext) RunRouterTurn(ctx context.Context, req kanban.RouterAgentRe
 		tools = routerAgentToolSpecs(s.routerToolHandles(rootID, taskID))
 	}
 
-	var text strings.Builder
+	var text agenttypes.MessageText
 	var usage *agenttypes.TokenUsage
 	uc := &usecase.Service{Registry: s}
 	planMode := false
@@ -322,10 +322,14 @@ func (s *AppContext) RunRouterTurn(ctx context.Context, req kanban.RouterAgentRe
 		OnUpdate: func(update agenttypes.Event) {
 			watchdog.Touch()
 			switch update.Type {
+			case agenttypes.EventTypeMessageCorrection:
+				if c, ok := update.Data.(agenttypes.MessageCorrection); ok {
+					text.Correct(c)
+				}
 			case agenttypes.EventTypeMessageChunk:
 				if chunk, ok := update.Data.(agenttypes.MessageChunk); ok &&
 					strings.TrimSpace(chunk.ParentToolUseID) == "" && strings.TrimSpace(chunk.TaskID) == "" {
-					text.WriteString(chunk.Content)
+					text.Append(chunk)
 				}
 			case agenttypes.EventTypeMessageDone:
 				if done, ok := update.Data.(agenttypes.MessageDone); ok && done.TokenUsage != nil {

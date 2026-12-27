@@ -76,6 +76,7 @@ func (s *session) dequeueTurn(waiter chan error) {
 			continue
 		}
 		s.turns = append(s.turns[:i], s.turns[i+1:]...)
+		s.streamReset.Store(true)
 		if s.unknownTimerWaiter == waiter {
 			s.disarmUnknownTimerLocked()
 		}
@@ -87,6 +88,7 @@ func (s *session) dequeueTurn(waiter chan error) {
 }
 
 func (s *session) completeTurn(err error) {
+	s.streamReset.Store(true)
 	s.turnMu.Lock()
 	interrupted := s.consumeTurnInterruptedLocked()
 	if len(s.turns) == 0 {
@@ -200,6 +202,18 @@ func (t *turnTextTail) append(chunk string) {
 	t.mu.Unlock()
 }
 
+// correctSuffix keeps the boundary heuristic aligned when the corrected block is the tail.
+func (t *turnTextTail) correctSuffix(previous, content string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if strings.HasSuffix(string(t.buf), previous) {
+		t.buf = append(t.buf[:len(t.buf)-len(previous)], content...)
+		if len(t.buf) > turnTextTailLimit {
+			t.buf = append([]byte(nil), t.buf[len(t.buf)-turnTextTailLimit:]...)
+		}
+	}
+}
+
 // matchesResultText 是**判据 A**：非人类来源的 result 若正文与本轮已流出的助手正文
 // 尾部逐字节一致，它就是这一轮的终结 result。
 //
@@ -288,6 +302,7 @@ func (s *session) forceCompleteStalledTurn(waiter chan error, outcome string) {
 	}
 	s.turnMu.Unlock()
 	log.Printf("[agent/claude] turn.cancel_converged session=%s outcome=%s", s.sessionKey, outcome)
+	s.streamReset.Store(true)
 	waiter <- errors.New("turn canceled")
 }
 

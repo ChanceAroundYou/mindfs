@@ -26,6 +26,7 @@ func (s *session) emitMessageChunkWithMeta(content string, meta subagentMeta) {
 		SessionID: s.SessionID(),
 		Data: types.MessageChunk{
 			Content:         content,
+			ItemID:          meta.ItemID,
 			ParentToolUseID: meta.ParentToolUseID,
 			TaskID:          meta.TaskID,
 			SubagentType:    meta.SubagentType,

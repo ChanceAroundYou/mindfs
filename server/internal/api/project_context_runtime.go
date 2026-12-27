@@ -128,7 +128,7 @@ func (s *AppContext) sendProjectSDKTurn(ctx context.Context, req kanban.RouterAg
 	tools := routerAgentToolSpecs(s.projectRouterToolHandles(rootID, key))
 	policy := routerAgentToolPolicy(req.ToolPolicy)
 
-	var text strings.Builder
+	var text agenttypes.MessageText
 	var usage *agenttypes.TokenUsage
 	uc := &usecase.Service{Registry: s}
 	planMode := false
@@ -147,10 +147,14 @@ func (s *AppContext) sendProjectSDKTurn(ctx context.Context, req kanban.RouterAg
 	input.OnUpdate = func(update agenttypes.Event) {
 		turn.ObserveActivity()
 		switch update.Type {
+		case agenttypes.EventTypeMessageCorrection:
+			if c, ok := update.Data.(agenttypes.MessageCorrection); ok {
+				text.Correct(c)
+			}
 		case agenttypes.EventTypeMessageChunk:
 			if chunk, ok := update.Data.(agenttypes.MessageChunk); ok &&
 				strings.TrimSpace(chunk.ParentToolUseID) == "" && strings.TrimSpace(chunk.TaskID) == "" {
-				text.WriteString(chunk.Content)
+				text.Append(chunk)
 			}
 		case agenttypes.EventTypeMessageDone:
 			if done, ok := update.Data.(agenttypes.MessageDone); ok && done.TokenUsage != nil && done.ParentToolUseID == "" && done.TaskID == "" {

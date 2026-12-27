@@ -31,6 +31,8 @@ func isNonRecoverableAgentError(err error) bool {
 		return false
 	}
 	needles := []string{
+		// The original turn can still be running after a local subscriber failed.
+		"app server event subscription overflow",
 		"429",
 		"too many requests",
 		"exceeded retry limit",
