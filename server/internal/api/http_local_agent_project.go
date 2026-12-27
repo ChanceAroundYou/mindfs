@@ -309,7 +309,7 @@ func (h *HTTPHandler) handleLocalProjectTakeover(w http.ResponseWriter, r *http.
 	ctx := r.Context()
 	svc := h.AppContext.Kanban
 	v, pre, ready, err := h.localProjectTaskPreflight(ctx, c, root, cmd.ProjectID, cmd.TaskID)
-	if err != nil || !ready || pre.Generation != *cmd.Generation || pre.BindingState != cmd.Binding || svc.ApprovalCreator() == nil || svc.ApprovalUser() != h.AppContext.RuntimeUserID() {
+	if err != nil || !ready || pre.Generation != *cmd.Generation || pre.BindingState != cmd.Binding || svc.ApprovalUser() != h.AppContext.RuntimeUserID() {
 		respondError(w, 409, errInvalidRequest("task changed or cannot be taken over"))
 		return
 	}

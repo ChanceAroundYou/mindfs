@@ -59,7 +59,7 @@ func testProjectProfileOwnerIsolation(t *testing.T, role nodeinfo.Role) {
 		}
 		roots[i] = root.ID
 		handler := mgr.NewHTTPHandler(ws, "test")
-		wireApprovalLedger(ws, handler)
+		ws.Kanban.SetApprovalUserProvider(ws.RuntimeUserID)
 		routes := handler.Routes()
 		call := func(method, path, body string, want int) map[string]any {
 			t.Helper()
@@ -96,6 +96,19 @@ func testProjectProfileOwnerIsolation(t *testing.T, role nodeinfo.Role) {
 		pre, e := ws.Kanban.ProjectPilotPreflight(ctx, root.ID, ids[i])
 		if e != nil || !pre.ExplicitPilot || pre.Owner != kanban.ProjectCutoverSideProject {
 			t.Fatalf("profile %d ownership %+v %v", i, pre, e)
+		}
+		messages, e := ws.Kanban.ProjectDialogMessages(ctx, root.ID, view.Main.ProjectID, view.Main.ContextKey)
+		if e != nil {
+			t.Fatal(e)
+		}
+		proposed := false
+		for _, msg := range messages {
+			if msg.Source == "pilot" && msg.Timeline == "task-"+ids[i] {
+				proposed = true
+			}
+		}
+		if !proposed {
+			t.Fatalf("profile %d task proposal missing", i)
 		}
 	}
 	if roots[0] != roots[1] {

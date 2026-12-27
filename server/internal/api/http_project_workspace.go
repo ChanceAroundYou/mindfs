@@ -226,7 +226,7 @@ func (h *HTTPHandler) createBoundWorkspaceTask(w http.ResponseWriter, r *http.Re
 		}
 	}
 	svc := h.AppContext.Kanban
-	ready := v.Ready && v.Active && c.Snapshot != nil && svc.ApprovalCreator() != nil && svc.ApprovalUser() == h.AppContext.RuntimeUserID()
+	ready := v.Ready && v.Active && c.Snapshot != nil && svc.ApprovalUser() == h.AppContext.RuntimeUserID()
 	if specifiedWorkflow {
 		version, resolveErr := svc.ResolveProjectSelectedWorkflow(ctx, in.RootID, in.WorkflowVersionID)
 		if resolveErr != nil {
@@ -355,7 +355,7 @@ func (c *PilotControl) DialogTaskIntake(app *AppContext) kanban.ProjectTaskIntak
 		defer c.mu.Unlock()
 		svc := app.Kanban
 		v, err := c.Workspace(ctx, main.RootID)
-		if err != nil || v.Main != main || !v.Active || !v.Ready || svc.ApprovalCreator() == nil || svc.ApprovalUser() == "" || svc.ApprovalUser() != app.RuntimeUserID() {
+		if err != nil || v.Main != main || !v.Active || !v.Ready || svc.ApprovalUser() == "" || svc.ApprovalUser() != app.RuntimeUserID() {
 			return "", denied
 		}
 		if err = recheck(); err != nil {

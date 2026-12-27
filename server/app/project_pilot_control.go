@@ -53,7 +53,7 @@ func (m *workspaceManager) pilotControl(ws *api.AppContext, src *projectDialogRe
 			return v, err
 		}
 		v.Token = fmt.Sprintf("%x", sha256.Sum256(encoded))
-		if p.ExplicitPilot && p.Pilot.Eligible && v.Active && v.AdapterReady && p.Owner == kanban.ProjectCutoverSideProject && !p.Frozen && ws.Kanban.ApprovalUser() == ws.RuntimeUserID() && ws.Kanban.ApprovalCreator() != nil {
+		if p.ExplicitPilot && p.Pilot.Eligible && v.Active && v.AdapterReady && p.Owner == kanban.ProjectCutoverSideProject && !p.Frozen && ws.Kanban.ApprovalUser() == ws.RuntimeUserID() {
 			task, err := store.GetTask(ctx, p.TaskID)
 			if err != nil {
 				return v, err
