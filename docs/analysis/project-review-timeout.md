@@ -2,9 +2,81 @@
 
 **#296 在 2026-12-27 20:14:06（+08:00）报错时，主控运行的服务没有包含项目复核超时修复。** 处理该回合的进程运行 `be4865b2`，将 90 秒空闲预算同时用作整个复核的硬上限。修复 `9c3501f4` 已进入交付代码基线 `30638c2a`，但没有进入该运行映像。现场最符合旧外层截止触发，置信度高。没有逐事件时间线，无法判定截止前读到了哪一页，或换用新版本后这次复核是否会通过。
 
-## 现场与版本
+## 上线前核对与复核协议
 
-下列时间均为 2026-12-27，时区 +08:00。Run `run-fc5d81e252647615`、动作号、基线和 2 个交付文件、35 个范围文件来自 #297 任务说明。下表沿用 #297 原 diagnose 节点留存的事发取证记录。本次恢复仅以 Git 对象复核版本差异和祖先关系，并重算动作号对应的会话键。表中进程状态限于原取证时点。
+**运行映像尚未包含这两次 #297 修改。** 2026-12-27 22:19:57（+08:00）只读核对用户单元的启动时间和该进程的 Go VCS 元数据。进程于 20:54:42 启用，映像为 `be4865b2`，`vcs.modified=false`，文件写入时间 19:00:57。VCS 源提交时间 18:56:35，精确编译时间未知。这次启动晚于 #296 事发时间，两个时点的映像版本相同。
+
+| 比较点 | 与当前运行映像的差距 |
+|---|---|
+| `main` 的 `30638c2a` | 领先 5 个提交，包含总预算修复 `9c3501f4`，仍用旧输出解析器 |
+| `task-297` 的 `e1c50acb` | 领先 6 个提交，新增严格解析、复查截止诊断和开发者指令 |
+| 本次增量 | 仅项目独立复核随回合发送严格输出 schema，保留本地校验 |
+
+### 请求如何到达模型接口
+
+根据本卡提供的故障摘要，#297、#299、#301、#302、#305 都曾返回对象式 findings 条目。此次没有访问这些卡的真实会话或回执。旧解析器要求字符串，合法 JSON 也会因条目类型不匹配而解码失败。`e1c50acb` 给出了明确的文字要求，但没有设置生成端的格式约束。离线抓取证实两次请求均带有对应的 developer 消息，均缺少严格的 `text.format`。
+
+1. `project_delivery_review.go` 为一次 `RunRouterTurn` 派生上下文，携带固定 JSON Schema。必填且只允许 `verdict`、`findings`、`missing`，结论为枚举，两个列表的元素均为字符串。该上下文由项目复核入口创建，无须根据会话名、模型名或消息内容判断。
+2. `api/router_runtime.go` 经过 `SplitRouterPromptForRuntime`、只读会话绑定和空闲看门狗，把指令和上下文交给 `usecase.SendMessage`。专用 Codex Router 使用 `router_session.go` 的一次性 app-server 会话。`router_rpc.go` 在 `thread/start` 发送开发者指令，在 `turn/start` 发送 `outputSchema`。普通 Router 没有这个字段。
+3. 实测 Codex CLI 0.177.4 将其转成 Responses 的 `text.format.type=json_schema`、`strict=true` 和完整 schema。`router_provider.go` 经 `routerModelRequest` 校验并重建工具列表后仍保留输出约束。测试同时核对首包及工具返回后的续包。输出约束独立于工具参数的 strict 设置。
+4. 提供方是否支持并执行约束仍取决于目标环境。即使模型无视 schema，本地仍逐项检查重复键、空白值、缺口和证据覆盖。格式错误不会自动降级或发起第二次复核。
+
+### 离线前后对照
+
+从本分支根目录执行，依赖 Go 1.26.5、Python 3、Git 和本地 Codex CLI。用临时工作区、临时数据库及回环 Responses 假服务。模型及推理档位沿用测试夹具，仅核对透传。缺少 CLI 时 SDK 测试会跳过，不能据此判断发包已通过。
+
+先保持当前测试不变，用 Go overlay 将三个生产文件映射回 `e1c50acb`。预期命令失败，本次仅首包和续包的严格 schema 断言失败，均为 `Strict:false Schema:<nil>`。
+
+```sh
+D=$(mktemp -d)
+python3 - "$D" <<'PY'
+from pathlib import Path
+import json, subprocess, sys
+d = Path(sys.argv[1])
+replacements = {}
+for path in ['server/internal/kanban/project_delivery_review.go',
+             'server/internal/agent/types/turn.go',
+             'server/internal/agent/codex/router_rpc.go']:
+    out = d / Path(path).name
+    out.write_bytes(subprocess.check_output(['git', 'show', 'e1c50acb:' + path]))
+    replacements[str(Path(path).resolve())] = str(out)
+(d / 'old.json').write_text(json.dumps({'Replace': replacements}))
+PY
+GOMAXPROCS=3 go test -count=1 -overlay "$D/old.json" -run '^TestProjectDeliveryReviewCodexSDK$/^valid$' ./server/internal/api
+```
+
+当前实现的定向回归命令如下。
+
+```sh
+GOMAXPROCS=3 go test -count=1 -v -run '^(TestProjectDeliveryReviewCodexSDK|TestRouterTurnOutputSchemaIsolation|TestAllGoFilesStayBelowTheHardLine|TestCodexTaskRouterVerifierScope|TestProjectReviewOutput)$' ./server/internal/agent/codex ./server/internal/api ./server/internal/kanban
+```
+
+三个包均通过。SDK 的 9 个场景均实际执行。每例恰好一次复核回合，包含一次取工具请求和一次携带工具结果的续包。同号重放后，持久回执逐字段相同，假服务累计请求数仍为 2。基线不匹配时请求数为 0。RPC 对照另验普通回合没有 schema。
+
+| 假服务返回或证据状态 | 最终回执 |
+|---|---|
+| 合法字符串数组且读完文件 | `passed`，保留原证据 |
+| 对象条目、单个字符串、混合数组 | `failed`，指出 findings 必须是字符串数组 |
+| 缺少 missing、声明 pass 但有缺口、重复 verdict | `failed`，分别指出缺字段、缺证或重复字段 |
+| 只读前三字节、漏读依赖 | `failed`，指出未完整读取的文件 |
+
+### #305 PNG 取证阻塞
+
+从本地 Git 对象 `454f21ed` 只读提取 `docs/analysis/project-chat-visibility/` 下的两张图，复制到隔离夹具，调用项目复核使用的 `readFileTool`。两张图的首段均含 NUL，`decodeRouterReadText` 返回 `ErrRouterReadBinary`，无法形成从字节 0 到 EOF 的读取记录。`projectReviewReads.verify` 均返回 `not fully read`。若两张图在核验范围内，当前只读链无法完成该复核。结构化输出不能补足媒体证据。
+
+| 文件 | 字节数 | 读取结果 |
+|---|---:|---|
+| `before.png` | 148106 | 拒绝二进制内容 |
+| `after.png` | 89885 | 拒绝二进制内容 |
+
+### 最小启用和回滚条件
+
+- 启用前须由负责人处理现有清单门禁，并用目标 Codex CLI 跑通上述离线契约。确认目标 Responses 提供方支持严格输出与动态工具共用。获得单独的部署及生效授权后，核对实际进程映像含总时限修复、`e1c50acb` 和本次协议增量，确认启动时间。已执行审批不再使用。
+- 若目标适配器丢弃 schema、提供方拒绝请求或普通回合受到影响，暂停新的正式复核。经授权只撤回本次协议增量，保留 `e1c50acb` 的严格解码与超时诊断，并核验进程版本。无数据库迁移，既有回执保持原状。回滚后仍可能收到对象式条目，必须维持拒绝误通过的检查。
+
+## 事发现场与版本
+
+下列时间均为 2026-12-27，时区 +08:00。Run `run-fc5d81e252647615`、动作号、基线和 2 个交付文件、35 个范围文件来自 #297 任务说明。下表沿用 #297 原 diagnose 节点留存的事发取证记录。恢复时以 Git 对象复核版本差异和祖先关系，并重算动作号对应的会话键。表中进程状态限于原取证时点。
 
 | 时间 | 证据 | 结论 |
 |---|---|---|
@@ -74,7 +146,7 @@ git diff be4865b2 30638c2a -- server/internal/kanban/project_delivery_review.go
 
 项目复核在文件、直连和非文件路径共用开发者指令和 `parseProjectReviewOutput`。只接受一个 JSON 对象，精确包含小写 `verdict`、`findings`、`missing`，后两项均为非空字符串组成的数组。仅 `pass`、证据至少一条、缺口为空时继续核验证据。合法的 `fail` 和 `uncertain` 保留证据及缺口，但回执仍为 `failed`。未知字段、额外正文和多对象均拒绝。没有约定对象式证据的字段含义，故不把对象序列化为证据或猜测字段。普通完成度复核的解析器保持原状。
 
-## 隔离对照
+## 原节点恢复时的 35 文件隔离对照
 
 在 #297 独立工作树内用 Go overlay 临时替换两个计时常量。空闲固定为 900 ms，修复后总预算为 30 s，给未缩时的 Git 和数据库操作留出时间。旧版总预算始终等于空闲预算。旧组另将 Kanban 包差异 Go 文件映射回 `be4865b2`。两版看门狗源码相同，测试中只替换包名。使用 `newLCCloseout` 临时数据库、独立 Git 仓库、模拟审批与模拟 Codex，保留实际复核入口、基线绑定、文件工具和回执逻辑。每组 2 个交付文件加 33 个依赖，共 35 个小文件。等同的是文件数与角色，未复制 #296 内容、字节量或真实模型延迟。
 
@@ -93,7 +165,7 @@ git diff be4865b2 30638c2a -- server/internal/kanban/project_delivery_review.go
 | #297 漏依赖 | 只读 34 页 | `failed`，`f34.txt` 未读完 |
 | #297 缺尾页 | 35 个文件均打开，第二个交付只读 3 字节 | `failed`，`f01.txt` 未读完 |
 
-## 复跑与结果
+## 35 文件复跑与结果
 
 在 #297 工作树根目录使用 Go 1.26.5。第一条跑本次涉及的复核测试，第二条从文末附录提取独立脚本，生成临时夹具。预期失败的回执由测试断言，测试本身应该通过。
 

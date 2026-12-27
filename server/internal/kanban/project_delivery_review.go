@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	agenttypes "mindfs/server/internal/agent/types"
 )
 
 // ProjectDeliveryReview is a durable independent review bound to an exact
@@ -357,7 +359,11 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 		}
 	}
 	instructions += "\n只返回一个 JSON 对象，恰含 verdict、findings、missing 三个字段。verdict 只能是 pass、fail、uncertain。findings 和 missing 必须是字符串数组，每项为一条非空的具体证据或缺口，禁止对象或单个字符串。无缺口时 missing 为 []。只有 findings 有证据且 missing 为空时才可 pass。"
-	result, err := agent.RunRouterTurn(ctx, RouterAgentRequest{RootID: task.RootID, TaskID: task.ID, SessionKey: session, Agent: selection.Agent, Model: selection.Model, Effort: selection.Effort, ReadOnly: true, Timeout: completionVerifierIdleTimeout, Tools: withRouterToolMetadata(tools), ToolPolicy: DefaultRouterToolPolicy(), Prompt: prompt, DeveloperInstructions: instructions})
+	reviewCtx := agenttypes.WithRouterOutputSchema(ctx, json.RawMessage(`{
+		"type":"object","additionalProperties":false,"required":["verdict","findings","missing"],"properties":{
+		"verdict":{"type":"string","enum":["pass","fail","uncertain"]},
+		"findings":{"type":"array","items":{"type":"string"}},"missing":{"type":"array","items":{"type":"string"}}}}`))
+	result, err := agent.RunRouterTurn(reviewCtx, RouterAgentRequest{RootID: task.RootID, TaskID: task.ID, SessionKey: session, Agent: selection.Agent, Model: selection.Model, Effort: selection.Effort, ReadOnly: true, Timeout: completionVerifierIdleTimeout, Tools: withRouterToolMetadata(tools), ToolPolicy: DefaultRouterToolPolicy(), Prompt: prompt, DeveloperInstructions: instructions})
 	if nonfile != nil {
 		nonfile.close()
 	}
