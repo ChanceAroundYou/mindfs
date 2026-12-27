@@ -128,7 +128,7 @@ func testProjectProfileOwnerIsolation(t *testing.T, role nodeinfo.Role) {
 		if ws.Kanban.ProjectTaskIntake == nil {
 			t.Fatalf("profile %d lacks dialog task intake", i)
 		}
-		id, err := ws.Kanban.ProjectTaskIntake(ctx, v.Main, "dialog task", "new work", func() error { return nil })
+		id, err := ws.Kanban.ProjectTaskIntake(kanban.WithProjectTaskSplit(ctx, kanban.ProjectTaskSplit{MessageID: "isolation-test", Sequence: 0}), v.Main, "dialog task", "new work", func() error { return nil })
 		if i == 0 && err == nil {
 			t.Fatal("revoked owner created a dialog task")
 		}
@@ -139,6 +139,33 @@ func testProjectProfileOwnerIsolation(t *testing.T, role nodeinfo.Role) {
 			pre, e := ws.Kanban.ProjectPilotPreflight(ctx, roots[i], id)
 			if e != nil || pre.Owner != kanban.ProjectCutoverSideProject || !pre.ExplicitPilot {
 				t.Fatalf("other profile dialog task not handed off: %+v %v", pre, e)
+			}
+			messages, err := ws.Kanban.ProjectDialogMessages(ctx, roots[i], v.Main.ProjectID, v.Main.ContextKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			replayCtx := kanban.WithProjectTaskSplit(ctx, kanban.ProjectTaskSplit{MessageID: "isolation-test", Sequence: 0})
+			same, err := ws.Kanban.ProjectTaskIntake(replayCtx, v.Main, "dialog task", "new work", func() error { return nil })
+			if err != nil || same != id {
+				t.Fatalf("intake replay id=%s err=%v want=%s", same, err, id)
+			}
+			after, err := ws.Kanban.ProjectDialogMessages(ctx, roots[i], v.Main.ProjectID, v.Main.ContextKey)
+			if err != nil || len(after) != len(messages) {
+				t.Fatalf("intake replay repeated proposal: before=%d after=%d err=%v", len(messages), len(after), err)
+			}
+			tasks, err := ws.Kanban.ListTasks(ctx, roots[i], kanban.ListTasksOptions{})
+			if err != nil || len(tasks) != 2 {
+				t.Fatalf("intake replay created task: %+v %v", tasks, err)
+			}
+			if _, err = ws.Kanban.ProjectPilotRevoke(ctx, roots[i], id, pre.Generation); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = ws.Kanban.ProjectTaskIntake(replayCtx, v.Main, "dialog task", "new work", func() error { return nil }); err == nil {
+				t.Fatal("revoked task was reaccepted")
+			}
+			afterRevoke, err := ws.Kanban.ListTasks(ctx, roots[i], kanban.ListTasksOptions{})
+			if err != nil || len(afterRevoke) != 2 {
+				t.Fatalf("revoked task recreated: %+v %v", afterRevoke, err)
 			}
 		}
 	}

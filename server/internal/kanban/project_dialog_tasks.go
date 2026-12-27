@@ -21,6 +21,11 @@ type ProjectTaskSplit struct {
 }
 type projectTaskSplitKey struct{}
 
+// WithProjectTaskSplit binds a request identity to the authorized intake context.
+func WithProjectTaskSplit(ctx context.Context, split ProjectTaskSplit) context.Context {
+	return context.WithValue(ctx, projectTaskSplitKey{}, split)
+}
+
 func ProjectTaskSplitFromContext(ctx context.Context) (ProjectTaskSplit, bool) {
 	v, ok := ctx.Value(projectTaskSplitKey{}).(ProjectTaskSplit)
 	return v, ok
@@ -85,9 +90,13 @@ func (e *routerToolEnv) projectCreateTask(turn *ProjectContextTurn, msg ProjectD
 			}
 			current := &creation{name: name, goal: goal}
 			attempts[args.Seq] = current
-			intakeCtx := context.WithValue(ctx, projectTaskSplitKey{}, ProjectTaskSplit{MessageID: msg.ID, Sequence: args.Seq, Goal: goal})
+			intakeCtx := WithProjectTaskSplit(ctx, ProjectTaskSplit{MessageID: msg.ID, Sequence: args.Seq, Goal: goal})
 			id, err := turn.holder.service.ProjectTaskIntake(intakeCtx, projectDialogMainBinding(turn), name, msg.Body, check)
 			if id == "" {
+				if errors.Is(err, ErrProjectTaskIntakeConflict) {
+					current.outcome = err
+					return "", err
+				}
 				current.outcome = errors.New("project intake unavailable or uncertain: check project_tasks before retrying")
 				return "", current.outcome
 			}

@@ -9,17 +9,48 @@ import (
 )
 
 func (s *Service) CreateTask(ctx context.Context, in CreateTaskInput) (TaskDetail, error) {
-	return s.createTask(ctx, in, false)
+	return s.createTask(ctx, in, false, nil)
 }
 
 // CreateProjectTask stores the original input in the creation event. Immediate
 // requests are submitted to project-main; deferred requests retain an editable
 // queued message for delivery after the user starts the task.
 func (s *Service) CreateProjectTask(ctx context.Context, in CreateTaskInput) (TaskDetail, error) {
-	return s.createTask(ctx, in, true)
+	return s.createTask(ctx, in, true, nil)
 }
 
-func (s *Service) createTask(ctx context.Context, in CreateTaskInput, project bool) (TaskDetail, error) {
+type projectIntakeResult struct{ replay, complete bool }
+
+func (s *Service) CreateProjectTaskOnce(ctx context.Context, in CreateTaskInput) (TaskDetail, bool, bool, error) {
+	split, ok := ProjectTaskSplitFromContext(ctx)
+	if !ok || strings.TrimSpace(split.MessageID) == "" || split.Sequence < 0 {
+		return TaskDetail{}, false, false, errors.New("project intake identity required")
+	}
+	result := &projectIntakeResult{}
+	detail, err := s.createTask(ctx, in, true, result)
+	return detail, result.replay, result.complete, err
+}
+
+func (s *Service) CompleteProjectTaskIntake(ctx context.Context, rootID, taskID string) error {
+	store, err := s.taskStore(rootID)
+	if err != nil {
+		return err
+	}
+	result, err := store.db.ExecContext(ctx, `UPDATE project_task_intakes SET completed=1 WHERE root_id=? AND task_id=? AND completed=0`, rootID, taskID)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return errors.New("project intake completion unavailable")
+	}
+	return nil
+}
+
+func (s *Service) createTask(ctx context.Context, in CreateTaskInput, project bool, intakeResult *projectIntakeResult) (TaskDetail, error) {
 	rootID := strings.TrimSpace(in.RootID)
 	if rootID == "" {
 		return TaskDetail{}, errors.New("root_id required")
@@ -58,7 +89,21 @@ func (s *Service) createTask(ctx context.Context, in CreateTaskInput, project bo
 			"effort": in.Effort, "fast_service": in.FastService, "mode": in.Mode,
 		}
 	}
-	created, err := store.createTask(ctx, task, in.Wake, TaskEvent{ID: newID("event"), TaskID: taskID, Type: "task_created", Payload: eventPayload(payload), CreatedAt: now})
+	event := TaskEvent{ID: newID("event"), TaskID: taskID, Type: "task_created", Payload: eventPayload(payload), CreatedAt: now}
+	var created Task
+	if intakeResult != nil {
+		split, _ := ProjectTaskSplitFromContext(ctx)
+		identity := newProjectIntakeIdentity(rootID, split, name, in.Input)
+		if err := store.ensureProjectIntakeSchema(ctx); err != nil {
+			return TaskDetail{}, err
+		}
+		created, intakeResult.replay, intakeResult.complete, err = store.createTaskTracked(ctx, task, in.Wake, event, &identity)
+		if err == nil && intakeResult.replay {
+			return s.GetTask(ctx, rootID, created.ID)
+		}
+	} else {
+		created, err = store.createTask(ctx, task, in.Wake, event)
+	}
 	if err != nil {
 		return TaskDetail{}, err
 	}

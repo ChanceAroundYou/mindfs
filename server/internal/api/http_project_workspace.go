@@ -350,11 +350,31 @@ func (c *PilotControl) DialogTaskIntake(app *AppContext) kanban.ProjectTaskIntak
 			return "", err
 		}
 		in := kanban.CreateTaskInput{RootID: main.RootID, Name: name, Input: body}
-		detail, err := svc.CreateProjectTask(ctx, in)
+		detail, replay, complete, err := svc.CreateProjectTaskOnce(ctx, in)
 		if err != nil {
 			return "", err
 		}
 		id := detail.Task.ID
-		return id, c.takeNewTask(ctx, svc, v, id, in)
+		if replay {
+			if !complete {
+				return id, errors.New("project intake initialization incomplete")
+			}
+			bound, found, err := svc.ProjectContextForTask(ctx, main.RootID, id)
+			if err != nil || !found || bound.Ref != main.Ref || bound.OwnerID != main.OwnerID || bound.ProjectID != main.ProjectID {
+				return id, errors.New("project intake binding unavailable")
+			}
+			pre, err := svc.ProjectPilotPreflight(ctx, main.RootID, id)
+			if err != nil || pre.Owner != kanban.ProjectCutoverSideProject || pre.BindingState != kanban.ProjectPilotBindingBound || !pre.MainSameGeneration || !pre.ExplicitPilot || !pre.Pilot.Eligible {
+				return id, errors.New("project intake authorization unavailable")
+			}
+			return id, nil
+		}
+		if err = c.takeNewTask(ctx, svc, v, id, in); err != nil {
+			return id, err
+		}
+		if err = svc.CompleteProjectTaskIntake(ctx, main.RootID, id); err != nil {
+			return id, err
+		}
+		return id, nil
 	}
 }
