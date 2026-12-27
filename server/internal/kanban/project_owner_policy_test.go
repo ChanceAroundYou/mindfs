@@ -189,4 +189,9 @@ func TestProjectOwnerRejectsUndatedLegacyPilot(t *testing.T) {
 	if svc.projectIntentRevisionMatches(ctx, ProjectContext{}, p, 0) {
 		t.Fatal("undated legacy pilot matched as valid")
 	}
+	p.ownerRevision = 5
+	p.injected = true
+	if svc.projectIntentRevisionMatches(ctx, ProjectContext{}, p, -5) {
+		t.Fatal("injected owner identity accepted")
+	}
 }

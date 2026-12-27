@@ -37,7 +37,7 @@ func (s *Service) projectIntentRevisionMatches(ctx context.Context, main Project
 		return false
 	}
 	if revision == pilot.revision() {
-		return revision > 0 || pilot.ownerRevision > 0
+		return revision > 0 || (pilot.ownerRevision > 0 && !pilot.injected && pilot.ExpiresAt.IsZero())
 	}
 	return revision < 0 && pilot.ownerRevision == 0 && revision == -pilot.revision() && s.legacyProjectOwnerAccess(ctx, main, pilot)
 }

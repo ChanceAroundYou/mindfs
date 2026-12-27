@@ -26231,6 +26231,7 @@ groups:
       - server/internal/kanban/project_owner_policy_test.go
       - server/internal/kanban/project_search_code_test.go
     anchors:
+      - 'server/internal/kanban/project_owner_policy_test.go:func TestProjectOwnerRejectsUndatedLegacyPilot('
       - 'server/internal/kanban/project_pilot_control.go:func (s *Service) BindProjectTask('
       - 'server/internal/kanban/project_dialog_tasks.go:task_seq'
       - 'server/internal/kanban/project_workspace_plan_test.go:func TestProjectWorkspacePlanMultipleEntriesAndLegacy('
