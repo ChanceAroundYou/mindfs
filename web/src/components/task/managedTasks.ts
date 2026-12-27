@@ -1,6 +1,7 @@
 import type { Workspace } from "../../services/task/projectWorkspace";
 import type { KanbanTask } from "../../shared/taskTypes";
 
+export type ManagedPilots = Workspace["pilots"];
 export type ManagedTask = { task: KanbanTask; needsAttention: boolean };
 
 function taskPriority(task: KanbanTask): number {
@@ -15,7 +16,7 @@ function taskPriority(task: KanbanTask): number {
 
 // Pilot rows describe only identifiers from this workspace. Join them to actual
 // cards after filtering their root and node; never expose an unmatched identifier.
-export function managedTasks(root: string, node: string, tasks: KanbanTask[], pilots: Workspace["pilots"]): ManagedTask[] {
+export function managedTasks(root: string, node: string, tasks: KanbanTask[], pilots: ManagedPilots): ManagedTask[] {
   if (!root || !node) return [];
   const byPilot = new Map<string, boolean>();
   for (const pilot of pilots ?? []) {

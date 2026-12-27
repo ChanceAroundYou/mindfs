@@ -1,14 +1,13 @@
 import { useI18n } from "../../i18n";
-import type { Workspace } from "../../services/task/projectWorkspace";
 import type { KanbanTask, TaskStatus } from "../../shared/taskTypes";
 import { DisclosureSummary } from "../common/ChevronIcon";
-import { managedTasks } from "./managedTasks";
+import { managedTasks, type ManagedPilots } from "./managedTasks";
 
 type Props = {
   root: string;
   node: string;
   tasks: KanbanTask[];
-  pilots: Workspace["pilots"];
+  pilots: ManagedPilots;
   firstInputs?: Record<string, string>;
   onOpenTask?: (task: KanbanTask) => void;
   onRecovery: (id: string) => void;

@@ -2,7 +2,8 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "../../i18n/index";
 import type { KanbanTask } from "../../shared/taskTypes";
-import { PanelShell, panelButtonStyle, panelInputStyle } from "../shell/PanelShell";
+import { Select } from "../common/Select";
+import { PanelShell, panelButtonStyle } from "../shell/PanelShell";
 import { useTaskRecovery } from "./useTaskRecovery";
 
 type Props = {
@@ -22,13 +23,16 @@ export function ProjectTaskRecovery({ root, node, tasks, initialTaskId = "", clo
   return createPortal(
     <PanelShell title={t("pr.recovery")} width={420} onClose={close} showCloseButton>
       <div style={{ display: "grid", gap: 12, padding: 14, fontSize: 13, lineHeight: 1.6 }}>
-        <select style={{ ...panelInputStyle(), width: "100%", minWidth: 0 }} aria-label={t("pr.pickTask")}
-          value={task?.id || ""} onChange={event => setSelected(event.target.value)}>
-          <option value="">{t("pr.pickTask")}</option>
-          {items.map(item => <option key={item.id} value={item.id}>
-            {item.name || t("task.defaultTitle")}
-          </option>)}
-        </select>
+        <Select
+          size="panel"
+          ariaLabel={t("pr.pickTask")}
+          value={task?.id || ""}
+          onChange={setSelected}
+          options={[
+            { value: "", label: t("pr.pickTask") },
+            ...items.map(item => ({ value: item.id, label: item.name || t("task.defaultTitle") })),
+          ]}
+        />
         {task && <TaskRecovery key={task.id} root={root} node={node} taskId={task.id} onChanged={onChanged} />}
       </div>
     </PanelShell>, document.body,

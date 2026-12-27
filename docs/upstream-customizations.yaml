@@ -26445,6 +26445,7 @@ groups:
       - 'server/internal/kanban/project_dialog_tasks_test.go:func TestProjectIntakeSplitIsScopedToMessage('
       - 'server/internal/kanban/project_pilot_control_test.go:func TestTaskProjectManagementProjection('
       - 'web/src/components/task/ProjectTaskRecovery.tsx:export function ProjectTaskRecovery('
+      - 'web/src/components/task/ProjectTaskRecovery.tsx:ariaLabel={t("pr.pickTask")}'
       - 'web/src/components/task/TaskDetailPanel.tsx:projectManaged={task.project_managed}'
       - 'server/internal/kanban/project_attachment.go:func workspaceUploads('
       - 'server/internal/kanban/project_browser.go:func inspectProjectTrace('
