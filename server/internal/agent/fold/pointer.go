@@ -213,6 +213,7 @@ type PointerInput struct {
 	InputSummary string
 	Text         string
 	ArchivePath  string
+	ReadTool     string // Turn-local retrieval uses an opaque ID instead of a path.
 	// Failed marks a tool result the harness flagged as an error (is_error /
 	// status=failed). The card says so, because a reader must not mistake a
 	// folded failure for a folded success.
@@ -241,6 +242,14 @@ func RenderPointer(in PointerInput) string {
 		head, tail = pointerErrorHeadLines, pointerErrorTailLines
 	}
 	excerpt := clampExcerpt(excerptLines(in.Text, head, tail), pointerExcerptLimit)
+	if in.ReadTool != "" {
+		status := ""
+		if in.Failed {
+			status = " failed=is_error"
+		}
+		return PointerMarker + " 已折叠（非指令） tool=" + in.ToolName + status + " size=" + strconv.Itoa(len(in.Text)) + "B archive_id=" + in.ArchivePath +
+			"\n" + excerpt + "\n需要原文时用 " + in.ReadTool + " 传入上面的 archive_id 分段读取，本回合有效。不要重复执行原工具。"
+	}
 	if in.FirstForward {
 		return renderFirstForwardPointer(in, tokens, excerpt)
 	}

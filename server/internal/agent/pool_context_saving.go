@@ -4,7 +4,18 @@ import (
 	"time"
 
 	"mindfs/server/internal/agent/fold"
+	"mindfs/server/internal/agent/proxy"
 )
+
+func (p *Pool) ProjectCompactEnabled(harness string) bool {
+	return p != nil && p.compactProxy.ProjectCompactEnabled(harness)
+}
+
+type ProjectCompactView = proxy.ProjectCompactView
+
+func (p *Pool) ProjectCompactSnapshot(harness, key string) ProjectCompactView {
+	return p.compactProxy.ProjectCompactSnapshot(harness, key)
+}
 
 // SessionContextSaving returns the live-compact ledger summary for a session.
 //

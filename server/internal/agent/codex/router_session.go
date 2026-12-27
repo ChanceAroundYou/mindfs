@@ -12,12 +12,17 @@ import (
 	"sync"
 	"time"
 
+	"mindfs/server/internal/agent/fold"
+	"mindfs/server/internal/agent/proxy"
 	"mindfs/server/internal/agent/types"
 )
 
 // routerSession is intentionally one-shot. Neither an interactive SDK client
 // nor a resume ID may carry a different turn's tool set or authority.
 type routerSession struct {
+	compact                                             *proxy.Server
+	archive                                             *fold.TurnArchive
+	sessionKey, compactToken                            string
 	providerErr                                         error
 	attach                                              func(int) error
 	command, endpoint, key, model, effort, instructions string
@@ -35,7 +40,7 @@ func validRouterName(name string) bool {
 	return read || write || routerName.MatchString(name)
 }
 
-func NewRouterSession(command, base, key string, in types.OpenSessionInput) (types.Session, error) {
+func NewRouterSession(command, base, key string, in types.OpenSessionInput, compact *proxy.Server) (types.Session, error) {
 	p := in.ToolPolicy
 	if p == nil || !p.DenyByDefault || p.BuiltinTools == nil || *p.BuiltinTools != "" || len(in.Tools) == 0 {
 		return nil, errors.New("Codex router requires explicit tools and disabled builtins")
@@ -57,7 +62,7 @@ func NewRouterSession(command, base, key string, in types.OpenSessionInput) (typ
 	if harnessModelArg(in.Model) == "" || strings.TrimSpace(in.DeveloperInstructions) == "" {
 		return nil, errors.New("Codex router requires model and instructions")
 	}
-	return &routerSession{command: command, endpoint: u.JoinPath("responses").String(), key: key, model: in.Model, effort: in.Effort, instructions: in.DeveloperInstructions, tools: append([]types.ToolSpec(nil), in.Tools...)}, nil
+	return &routerSession{compact: compact, archive: in.ProjectTurnArchive(), sessionKey: in.SessionKey, command: command, endpoint: u.JoinPath("responses").String(), key: key, model: in.Model, effort: in.Effort, instructions: in.DeveloperInstructions, tools: append([]types.ToolSpec(nil), in.Tools...)}, nil
 }
 
 func (s *routerSession) OnProcessStart(attach func(int) error) { s.attach = attach }

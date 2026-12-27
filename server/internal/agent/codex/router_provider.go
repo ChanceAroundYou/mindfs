@@ -36,11 +36,20 @@ func (s *routerSession) startProvider(ctx context.Context) (string, func(), erro
 			s.mu.Unlock()
 		}
 	})
+	if s.archive != nil && s.compact.ProjectCompactEnabled("codex") {
+		s.compactToken = rand.Text()
+		s.compact.RegisterProjectTurn(s.compactToken, s.endpoint, s.sessionKey, "codex", s.archive)
+	}
 	go func() { _ = server.Serve(ln) }()
-	return "http://" + ln.Addr().String() + route, func() { _ = server.Close() }, nil
+	return "http://" + ln.Addr().String() + route, func() {
+		_ = server.Close()
+		if s.compactToken != "" {
+			s.compact.UnregisterSession(s.compactToken)
+		}
+	}, nil
 }
 
-func (s *routerSession) forwardResponses(w http.ResponseWriter, r *http.Request) error {
+func (s *routerSession) forwardResponses(w http.ResponseWriter, r *http.Request) (forwardErr error) {
 	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16<<20))
 	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
@@ -50,6 +59,12 @@ func (s *routerSession) forwardResponses(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		return err
+	}
+	var usage io.Writer
+	if s.compactToken != "" {
+		var finish func(error)
+		body, usage, finish = s.compact.FoldRouterResponses(s.compactToken, s.archive, body)
+		defer func() { finish(forwardErr) }()
 	}
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, s.endpoint, bytes.NewReader(body))
 	if err != nil {
@@ -71,7 +86,11 @@ func (s *routerSession) forwardResponses(w http.ResponseWriter, r *http.Request)
 		return fmt.Errorf("router provider returned HTTP %d", resp.StatusCode)
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
-	if err := copyRouterEvents(w, resp.Body, s.tools); err != nil {
+	var events io.Reader = resp.Body
+	if usage != nil {
+		events = io.TeeReader(events, usage)
+	}
+	if err := copyRouterEvents(w, events, s.tools); err != nil {
 		// Never let a truncated or rejected stream look like a successful turn.
 		fmt.Fprint(w, "data: {\"type\":\"error\",\"code\":\"invalid_response\",\"message\":\"Codex router rejected provider stream\"}\n\n")
 		return fmt.Errorf("router provider stream: %w", err)

@@ -46,12 +46,13 @@ import (
 // Server is the proxy server. One instance is shared across all Claude sessions
 // managed by a single Pool.
 type Server struct {
-	mu          sync.Mutex
-	sessions    map[string]*sessionState // keyed by token
-	listener    net.Listener
-	srv         *http.Server
-	lifecycle   httpLifecycle
-	liveCompact LiveCompactConfig
+	mu             sync.Mutex
+	sessions       map[string]*sessionState // keyed by token
+	listener       net.Listener
+	srv            *http.Server
+	lifecycle      httpLifecycle
+	liveCompact    LiveCompactConfig
+	projectCompact map[string]ProjectCompactView // last project request status, under mu
 	// archive stores folded tool output. Nil when archiving is disabled, which
 	// also disables folding (mode=on still observes).
 	archive *archiveStore

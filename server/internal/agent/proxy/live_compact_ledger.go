@@ -18,6 +18,7 @@ type foldCacheSnapshot struct {
 }
 
 type foldLedgerPending struct {
+	project               bool
 	sessionKey, upstream  string
 	readBacks             fold.FirstForwardReadStats
 	harness               string
@@ -105,7 +106,11 @@ func (s *Server) captureLedger(owner *sessionState, pending *foldLedgerPending) 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	reads := owner.firstForwardReads.Clone()
+	if owner.turnArchive != nil {
+		reads = owner.turnArchive.ReadStats()
+	}
 	if pending != nil {
+		pending.project = owner.turnArchive != nil
 		pending.sessionKey = owner.sessionKey
 		pending.readBacks = reads
 		pending.upstream = owner.realBaseURL
@@ -275,7 +280,9 @@ func (s *Server) writeFoldLedgerUsage(_ string, pending *foldLedgerPending, usag
 	entry.CacheAfterCacheRead = after.read
 	entry.CacheAfterMissingReason = after.missingReason
 	// The ledger is a diagnostic; a failed write must not fail the turn.
-	_ = rt.ledger.Write(sessionKey, entry)
+	if err := rt.ledger.Write(sessionKey, entry); err == nil && pending.project {
+		s.noteProjectSavings(sessionKey, entry)
+	}
 }
 
 // SessionFoldUsage returns the raw ledger rows for a session. The context chip
