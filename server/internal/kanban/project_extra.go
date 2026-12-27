@@ -48,7 +48,11 @@ func projectExtraStamp(ctx context.Context, svc *Service, store *TaskStore, kind
 	if err != nil {
 		return "", err
 	}
-	if !baseline.Git || baseline.Dirty {
+	baseline.NonfileDigest = projectNonfileDigest(projectNonfileCandidates(ctx, store, task.ID, run.ID))
+	if baseline.NonfileDigest != "" && !baseline.Git {
+		baseline.Root = path
+	}
+	if !baseline.Git && baseline.NonfileDigest == "" || baseline.Dirty {
 		return "", errors.New("independent review requires a clean Git commit")
 	}
 	snapshot, err := json.Marshal(struct {
@@ -91,6 +95,9 @@ func projectReviewLabel(stamp string) string {
 	var expected struct{ Baseline ProjectDeliveryBaseline }
 	if json.Unmarshal([]byte(stamp), &expected) != nil {
 		return "invalid snapshot"
+	}
+	if expected.Baseline.NonfileDigest != "" {
+		return strings.TrimSpace("非文件交付 " + expected.Baseline.Commit)
 	}
 	return fmt.Sprintf("commit %s", expected.Baseline.Commit)
 }

@@ -12,10 +12,11 @@ import (
 // ProjectDeliveryBaseline is the Git identity that reviewers and closeout can
 // bind to. Non-Git workspaces have Git=false and retain their existing flow.
 type ProjectDeliveryBaseline struct {
-	Git    bool   `json:"git"`
-	Root   string `json:"root,omitempty"`
-	Commit string `json:"commit,omitempty"`
-	Dirty  bool   `json:"dirty,omitempty"`
+	NonfileDigest string `json:"nonfile_digest,omitempty"`
+	Git           bool   `json:"git"`
+	Root          string `json:"root,omitempty"`
+	Commit        string `json:"commit,omitempty"`
+	Dirty         bool   `json:"dirty,omitempty"`
 }
 
 func projectBaselineGit(ctx context.Context, dir string, args ...string) ([]byte, error) {

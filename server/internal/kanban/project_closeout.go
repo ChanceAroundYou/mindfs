@@ -46,12 +46,15 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 		if kind == "record_acceptance" {
 			properties["items"] = map[string]any{"type": "array", "items": objectSchema(map[string]any{
 				"node_id": map[string]any{"type": "string"}, "text": map[string]any{"type": "string"},
-				"evidence_class": map[string]any{"type": "string", "enum": []string{"artifact"}},
+				"evidence_class": map[string]any{"type": "string", "enum": []string{"artifact", "independent_verification"}},
 				"evidence_ref":   map[string]any{"type": "string"},
 			}, []string{"text", "evidence_class"})}
 			required = append(required, "items")
 		}
 		description := "申请对已移交的指定任务和当前 Run 执行" + kind + "；验收与完成必须有可核验的证据，归档只允许终态。根据实际回执继续，approval_requested 时等待用户决定。"
+		if kind == "record_acceptance" {
+			description += "非文件成果先经 project_review，再使用 nonfile_evidence 的 node_id 和 evidence_ref 登记 independent_verification。"
+		}
 		if kind == "control_run" {
 			properties["control"] = projectRunControlSchema()
 			required = append(required, "control")
@@ -64,7 +67,7 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 				"effort": map[string]any{"type": "string", "enum": []string{"low", "medium", "high", "xhigh", "max"}},
 			}, []string{"agent", "model", "effort"})
 			required = append(required, "reviewer")
-			description = "申请由独立只读复核者检查当前 Run 的精确 Git 提交。批准后异步执行，必须查询 project_inspect 的 review 结果。"
+			description = "申请由独立只读复核者核对当前 Run 的 Git 提交和已确认的非文件成果。批准后异步执行，必须查询 project_inspect 的 review 结果。"
 		}
 		if kind == "schedule_check" {
 			properties["at"] = map[string]any{"type": "string", "description": "RFC3339，含时区"}
