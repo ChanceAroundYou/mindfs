@@ -291,7 +291,7 @@ func TestProjectCloseoutApprovalRejectsWrongResult(t *testing.T) {
 		{"not processed", kanban.ProjectActionSubmitResult{ActionID: "pact-1", RunID: "run-1", State: kanban.ProjectActionSubmitProcessed}},
 		{"wrong state", kanban.ProjectActionSubmitResult{ActionID: "pact-1", RunID: "run-1", State: kanban.ProjectActionSubmitStarted, Processed: true}},
 		{"wrong action", kanban.ProjectActionSubmitResult{ActionID: "other", RunID: "run-1", State: kanban.ProjectActionSubmitProcessed, Processed: true}},
-		{"no run", kanban.ProjectActionSubmitResult{ActionID: "pact-1", State: kanban.ProjectActionSubmitProcessed, Processed: true}},
+		{"wrong action without run", kanban.ProjectActionSubmitResult{ActionID: "other", State: kanban.ProjectActionSubmitProcessed, Processed: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newPendingAskAnswerFixture(t)
@@ -309,6 +309,43 @@ func TestProjectCloseoutApprovalRejectsWrongResult(t *testing.T) {
 			final, err := f.store.GetPendingAsk(context.Background(), ask.ID)
 			if err != nil || final.Status != kanban.PendingAskStatusExecutionUnknown {
 				t.Fatalf("final=%+v err=%v", final, err)
+			}
+		})
+	}
+}
+
+func TestProjectApprovalWithoutRunIsLimitedToCloseout(t *testing.T) {
+	for _, tc := range []struct {
+		scope string
+		want  kanban.PendingAskStatus
+	}{
+		{"review", kanban.PendingAskStatusExecuted},
+		{"record_acceptance", kanban.PendingAskStatusExecuted},
+		{"complete_task", kanban.PendingAskStatusExecuted},
+		{"archive_task", kanban.PendingAskStatusExecuted},
+		{"request_repair", kanban.PendingAskStatusExecutionUnknown},
+		{"control_node", kanban.PendingAskStatusExecutionUnknown},
+		{"schedule_check", kanban.PendingAskStatusExecutionUnknown},
+		{"control_run", kanban.PendingAskStatusExecutionUnknown},
+		{"start_workflow", kanban.PendingAskStatusExecutionUnknown},
+	} {
+		t.Run(tc.scope, func(t *testing.T) {
+			f := newPendingAskAnswerFixture(t)
+			result := kanban.ProjectActionSubmitResult{ActionID: "pact-1", State: kanban.ProjectActionSubmitProcessed, Processed: true}
+			counter := &lcApprovalCounter{result: &result}
+			lcSetApprovalPort(t, f, counter, tc.scope)
+			in := lcApprovalRequestForScope(t, f, tc.scope)
+			ask, err := f.lifecycle.CreateTaskApprovalWithID(context.Background(), in, "project", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			code, body := postPendingAskAnswer(t, f.handler, ask.TaskID, ask.ID, `{"root_id":"root-1","action":"approve"}`, nil)
+			if code != 200 || counter.calls != 1 {
+				t.Fatalf("HTTP %d body=%v calls=%d", code, body, counter.calls)
+			}
+			final, err := f.store.GetPendingAsk(context.Background(), ask.ID)
+			if err != nil || final.Status != tc.want {
+				t.Fatalf("status=%s want=%s err=%v", final.Status, tc.want, err)
 			}
 		})
 	}

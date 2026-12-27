@@ -79,7 +79,12 @@ func (h *HTTPHandler) resumeProjectApproval(ctx context.Context, original, a kan
 	if err != nil {
 		return nil, err
 	}
-	validResult := result.ActionID == intent.ActionID && strings.TrimSpace(result.RunID) != ""
+	allowNoRun := false
+	switch a.ActionKind {
+	case "project.review", "project.record_acceptance", "project.complete_task", "project.archive_task":
+		allowNoRun = true
+	}
+	validResult := result.ActionID == intent.ActionID && (allowNoRun || strings.TrimSpace(result.RunID) != "")
 	if a.ActionKind == projectStartApproval {
 		validResult = validResult && result.Started && (result.State == kanban.ProjectActionSubmitStarted || result.State == kanban.ProjectActionSubmitProcessed)
 	} else {
