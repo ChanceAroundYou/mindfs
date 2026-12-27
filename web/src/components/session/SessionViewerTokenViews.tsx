@@ -57,7 +57,14 @@ export function CacheHitBadge({
   );
 }
 
-/** 上下文文案；showDetail=false 时隐藏百分比、只留 `161/200K` 用量（无括号），供窄宽度降级。 */
+// 容量以十进制 M 展示，1,048,576 也读作 1M。恰好在半档时保留较小值。
+function contextAmount(tokens: number): string {
+  if (tokens < 1_000) return "<1K";
+  if (tokens < 999_500) return `${Math.round(tokens / 1000)}K`;
+  return `${Math.ceil((tokens - 50_000) / 100_000) / 10}M`;
+}
+
+/** 窄屏只保留用量与上限，精确计数仍用于百分比和提示。 */
 export function formatContextWindowLabel(
   contextWindow?: { totalTokens: number; modelContextWindow: number },
   showDetail = true,
@@ -66,18 +73,10 @@ export function formatContextWindowLabel(
   if (!contextWindow || !metrics) {
     return null;
   }
-  // 同一行只标一次单位。小于 1K 的非零用量不能写成 0，也不能混用个数和千数。
   const limit = contextWindow.modelContextWindow;
-  const thousands = limit >= 1000;
-  const used = !thousands ? metrics.usedTokens : metrics.usedTokens < 1000
-    ? "<1" : Math.round(metrics.usedTokens / 1000);
-  const total = thousands ? `${Math.round(limit / 1000)}K` : limit;
-  // 窄屏先隐藏百分比、保留用量计数（且去掉括号）：用户看的是「用了多少 / 上限」，
-  // 百分比是它的派生值。反过来的顺序（先丢明细只留 46%）会被要求改正。
-  if (!showDetail) {
-    return `${used}/${total}`;
-  }
-  return `${metrics.percent}%(${used}/${total})`;
+  const format = limit < 1000 ? String : contextAmount;
+  const counts = `${format(metrics.usedTokens)} / ${format(limit)}`;
+  return showDetail ? `${metrics.percent}%(${counts})` : counts;
 }
 
 export function ContextWindowBadge({

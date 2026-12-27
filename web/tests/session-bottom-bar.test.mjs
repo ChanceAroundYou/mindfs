@@ -291,12 +291,20 @@ test("状态条按整数 K 展示用量，百分比按原始值计算", async ()
     "../src/components/session/SessionViewerTokenViews.tsx"
   );
   const context = { totalTokens: 92_500, modelContextWindow: 258_400 };
-  assert.equal(formatContextWindowLabel(context), "36%(93/258K)");
-  assert.equal(formatContextWindowLabel(context, false), "93/258K");
+  assert.equal(formatContextWindowLabel(context), "36%(93K / 258K)");
+  assert.equal(formatContextWindowLabel(context, false), "93K / 258K");
+  const label = (modelContextWindow, totalTokens = 200_000) =>
+    formatContextWindowLabel({ totalTokens, modelContextWindow }, false);
+  assert.equal(label(1_000_000), "200K / 1M");
+  assert.equal(label(1_048_576), "200K / 1M");
+  assert.equal(label(1_050_000), "200K / 1M");
+  assert.equal(label(1_050_001), "200K / 1.1M");
+  assert.equal(label(1_150_001), "200K / 1.2M");
+  assert.equal(label(2_000_000, 1_100_000), "1.1M / 2M");
   const screenshot = { totalTokens: 228_400, modelContextWindow: 1_048_576 };
-  assert.equal(formatContextWindowLabel(screenshot, false), "228/1049K");
-  assert.equal(formatContextWindowLabel({ ...screenshot, totalTokens: 230 }, false), "<1/1049K");
-  assert.equal(formatContextWindowLabel({ totalTokens: 230, modelContextWindow: 900 }, false), "230/900");
+  assert.equal(formatContextWindowLabel(screenshot, false), "228K / 1M");
+  assert.equal(formatContextWindowLabel({ ...screenshot, totalTokens: 230 }, false), "<1K / 1M");
+  assert.equal(formatContextWindowLabel({ totalTokens: 230, modelContextWindow: 900 }, false), "230 / 900");
 });
 
 test("尾行每段文本共用 16px 行框，绿色上下文左右留白", () => {
