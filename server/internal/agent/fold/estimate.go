@@ -1,6 +1,10 @@
 package fold
 
-import "unicode/utf8"
+import (
+	"encoding/binary"
+	"math/bits"
+	"unicode/utf8"
+)
 
 // EstimateTokens approximates the token count of a text block without a
 // tokenizer. ASCII runs at roughly 4 bytes per token; every non-ASCII rune
@@ -36,11 +40,20 @@ func EstimateTokens(s string) int {
 // bodies can be tens of megabytes; Phase A estimates them on every large
 // request.
 func EstimateByteTokens(b []byte) int {
-	if len(b) == 0 {
-		return 0
+	// Count eight bytes at a time. A high bit marks a non-ASCII byte,
+	// and the two high bits together identify a non-ASCII rune start.
+	// No decoding state crosses a word boundary, even for invalid UTF-8.
+	const highBits = 0x8080808080808080
+	ascii, nonASCII := 0, 0
+	for len(b) >= 8 {
+		word := binary.LittleEndian.Uint64(b)
+		b = b[8:]
+		ascii += 8
+		if high := word & highBits; high != 0 {
+			ascii -= bits.OnesCount64(high)
+			nonASCII += bits.OnesCount64(high & (word << 1))
+		}
 	}
-	ascii := 0
-	nonASCII := 0
 	for _, c := range b {
 		if c < utf8.RuneSelf {
 			ascii++

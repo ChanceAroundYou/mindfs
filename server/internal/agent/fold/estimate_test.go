@@ -25,3 +25,20 @@ func TestEstimateTokens(t *testing.T) {
 		})
 	}
 }
+
+// Include malformed UTF-8 and multibyte characters straddling every word
+// boundary. EstimateTokens retains the byte-at-a-time reference semantics.
+func TestEstimateByteTokensMatchesStringAtEveryAlignment(t *testing.T) {
+	data := []byte("ascii / 中文 / 🐚 / عربى\n")
+	for i := range 256 {
+		data = append(data, byte(i))
+	}
+	for start := range 8 {
+		for end := start; end <= len(data); end++ {
+			b := data[start:end]
+			if got, want := EstimateByteTokens(b), EstimateTokens(string(b)); got != want {
+				t.Fatalf("bytes[%d:%d]: got %d, want %d", start, end, got, want)
+			}
+		}
+	}
+}
