@@ -11,6 +11,15 @@ import (
 func (r *projectActionResume) verifyCloseoutReceipt(ctx context.Context, p projectCloseoutProposal) error {
 	missing := func(reason string) error { return fmt.Errorf("%w: %s", ErrProjectActionSubmitUnknown, reason) }
 	switch p.Kind {
+	case "archive_task", "request_repair", "record_acceptance":
+		return r.verifyProjectEffect(ctx, p)
+	case "schedule_check":
+		var ok bool
+		err := r.store.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM router_events WHERE task_id=? AND run_id=? AND kind=? AND instance_key=? AND json_extract(payload_json,'$.action_id')=?)`, p.Args.TaskID, p.Args.RunID, RouterEventScheduledCheck, "project-check:"+p.actionID(), p.actionID()).Scan(&ok)
+		if err != nil || !ok {
+			return missing("scheduled check receipt missing")
+		}
+		return nil
 	case "review":
 		if p.Args.Reviewer == nil {
 			return missing("reviewer missing from approved action")
@@ -94,7 +103,7 @@ func (r *projectActionResume) recoverCloseoutClaim(ctx context.Context, p projec
 // ReconcileInterruptedProjectCloseout only accounts for durable effects. It
 // cannot claim an action, dispatch a review, or run completion a second time.
 func (s *Service) ReconcileInterruptedProjectCloseout(ctx context.Context, a PendingAsk, user string) error {
-	if user == "" || s.ApprovalUser() != user || a.UserID != user || a.Status != PendingAskStatusExecutionUnknown || a.ActionKind != "project.review" && a.ActionKind != "project.complete_task" {
+	if user == "" || s.ApprovalUser() != user || a.UserID != user || a.Status != PendingAskStatusExecutionUnknown || !isProjectCloseoutAction(a.ActionKind) {
 		return ErrPendingAskUnauthorized
 	}
 	store, err := s.taskStore(a.RootID)
@@ -127,8 +136,13 @@ func (s *Service) ReconcileInterruptedProjectCloseout(ctx context.Context, a Pen
 		if claim.Side != ProjectCutoverSideProject || claim.Generation != p.Generation || claim.BindingRevision != p.Ref.Revision || claim.RunID != p.Args.RunID || claim.EvidenceJSON != r.snap.Payload {
 			return ErrProjectActionSubmitUnknown
 		}
-		if err = r.verifyCloseoutReceipt(ctx, p); err != nil {
-			return err
+		// All resolved claims are persisted only after successful application,
+		// with the original immutable proposal. Review and completion also
+		// have independent receipts which must agree with that claim.
+		if p.Kind == "review" || p.Kind == "complete_task" {
+			if err = r.verifyCloseoutReceipt(ctx, p); err != nil {
+				return err
+			}
 		}
 	} else if err = r.recoverCloseoutClaim(ctx, p, claim); err != nil {
 		return err

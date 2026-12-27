@@ -68,6 +68,9 @@ func (s *TaskStore) requeueNode(ctx context.Context, source *Runflow, old, next 
 		return RunflowNode{}, false, ErrRunflowNodeNotActionable
 	}
 	if ctx.Value(projectRepairGuardKey{}) != nil {
+		if err := recordProjectEffect(ctx, tx, source.TaskID, source.ID, "request_repair"); err != nil {
+			return RunflowNode{}, false, err
+		}
 		if err := guardProjectRepairTx(ctx, tx, source, old, now); err != nil {
 			return RunflowNode{}, false, err
 		}

@@ -245,7 +245,7 @@ func normalizeProjectCloseout(kind string, a *projectCloseoutArgs) error {
 	}
 	switch kind {
 	case "record_acceptance":
-		normalized, err := normalizeAcceptanceItems(a.Items)
+		normalized, err := normalizeProjectCompletionItems(a.Items)
 		if err != nil {
 			return err
 		}
@@ -338,7 +338,10 @@ func checkProjectCloseout(ctx context.Context, svc *Service, store *TaskStore, r
 		}
 		path = rootInfo.RootPath
 	}
-	baseline, err := captureProjectGitIdentity(ctx, path, false)
+	var baseline ProjectDeliveryBaseline
+	if !direct {
+		baseline, err = captureProjectGitIdentity(ctx, path, false)
+	}
 	if err != nil {
 		return fail(err)
 	}
@@ -365,18 +368,16 @@ func checkProjectCloseout(ctx context.Context, svc *Service, store *TaskStore, r
 		if err != nil {
 			return fail(err)
 		}
-		if len(saved) == 0 {
-			items, err = projectCompletionItems(ctx, store, task, run, review.Baseline, review.Status)
-			if err != nil {
-				return fail(err)
-			}
-		}
-		for _, v := range saved {
-			items = append(items, AcceptanceItemInput{NodeID: v.NodeID, Text: v.Text, EvidenceClass: v.EvidenceClass, EvidenceRef: v.EvidenceRef})
+		items, err = projectCompletionList(ctx, store, task, run, review, saved)
+		if err != nil {
+			return fail(err)
 		}
 	}
 	items, err = normalizeProjectCompletionItems(items)
 	if err != nil {
+		return fail(err)
+	}
+	if err := verifyReviewedArtifacts(ctx, store, review, run, items); err != nil {
 		return fail(err)
 	}
 	if !projectCompletionScopeMatches(items, review.Baseline) {

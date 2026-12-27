@@ -12,7 +12,7 @@ import (
 )
 
 func TestProjectReviewScopeAndReuse(t *testing.T) {
-	for _, mode := range []string{"complete", "partial", "dependency", "attempt", "requirements", "retry"} {
+	for _, mode := range []string{"complete", "extend", "partial", "dependency", "attempt", "requirements", "retry"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
 			f := newLCCloseout(t)
@@ -38,6 +38,12 @@ func TestProjectReviewScopeAndReuse(t *testing.T) {
 			f.svc.ProjectReviewAllowed = func(RouterSelection) bool { return true }
 			sel := RouterSelection{Agent: "codex", Model: "test-luna", Effort: "high"}
 			args := map[string]any{"reviewer": sel, "delivery_files": []string{"result.txt"}, "dependency_files": []string{"dep.txt"}}
+			if mode == "extend" {
+				args["delivery_files"] = []string{"result.txt", "dep.txt"}
+				delete(args, "dependency_files")
+				_, err := f.store.ReplaceAcceptanceItems(ctx, id, f.runID, []AcceptanceItemInput{{Text: "manual", EvidenceClass: AcceptanceArtifact, EvidenceRef: "result.txt"}})
+				must(t, err, "old item")
+			}
 			if mode == "requirements" {
 				run, _, err := f.svc.runflowForTask(ctx, f.store, id)
 				must(t, err, "run")
@@ -149,6 +155,17 @@ func TestProjectReviewScopeAndReuse(t *testing.T) {
 			f.request(t, "record_acceptance", lcEvidence("dep.txt"), false)
 			done := f.request(t, "complete_task", map[string]any{"summary": "done"}, true)
 			items, err := f.store.ListAcceptanceItems(ctx, id, f.runID)
+			if mode == "extend" {
+				if err != nil || len(items) != 1 {
+					t.Fatal("premature change")
+				}
+				f.approve(t, done)
+				items, err = f.store.ListAcceptanceItems(ctx, id, f.runID)
+				if err != nil || len(items) != 2 || items[0].Text != "manual" || items[1].EvidenceRef != "dep.txt" {
+					t.Fatalf("wrong extension %+v %v", items, err)
+				}
+				return
+			}
 			if err != nil || len(items) != 0 {
 				t.Fatal("wrote before approval")
 			}

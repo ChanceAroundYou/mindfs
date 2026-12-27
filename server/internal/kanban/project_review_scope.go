@@ -18,6 +18,9 @@ type projectReviewSnapshot struct {
 
 func projectReviewBaseline(ctx context.Context, path string, task Task, run *Runflow, a projectCloseoutArgs) (ProjectDeliveryBaseline, error) {
 	var zero ProjectDeliveryBaseline
+	if run == nil && a.DirectReply {
+		return ProjectDeliveryBaseline{DirectReply: true, Root: path}, nil
+	}
 	if run == nil && len(a.DirectFiles) > 0 {
 		// Direct files already bind their full content. Tracked files can also
 		// use a branch scope. Preserve strict handling for ignored deliverables.

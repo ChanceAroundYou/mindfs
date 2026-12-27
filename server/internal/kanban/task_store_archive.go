@@ -53,7 +53,12 @@ func (s *TaskStore) SetTaskArchived(ctx context.Context, taskID string, archived
 		}
 		stamp := s.nowUTC()
 		// 显式归档同时清掉「别再自动收我」的留痕：用户重新归档了，语义回到状态本身。
-		res, err := s.db.ExecContext(ctx, `UPDATE tasks SET archived_at = ?, archive_dismissed_at = '' WHERE id = ? AND status IN (?, ?) AND archived_at = ''`, stamp, task.ID, StatusSuccess, StatusCancelled)
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return Task{}, err
+		}
+		defer tx.Rollback()
+		res, err := tx.ExecContext(ctx, `UPDATE tasks SET archived_at = ?, archive_dismissed_at = '' WHERE id = ? AND status IN (?, ?) AND archived_at = ''`, stamp, task.ID, StatusSuccess, StatusCancelled)
 		if err != nil {
 			return Task{}, err
 		}
@@ -65,11 +70,18 @@ func (s *TaskStore) SetTaskArchived(ctx context.Context, taskID string, archived
 		task.ArchivedAt = stamp
 		// 归档刻意不动 updated_at、也不经过状态机，不留事件的话事后无法追「这张卡
 		// 什么时候被收走的」。只在标记真翻转时记，幂等调用不刷屏。
-		_ = s.AddEvent(ctx, TaskEvent{
+		if err = insertTaskEvent(ctx, tx, TaskEvent{
 			ID: newID("event"), TaskID: task.ID, Type: "archived",
 			Payload: eventPayload(map[string]any{"archived_at": stamp}), CreatedAt: s.nowTime().UTC(),
-		})
-		return task, nil
+		}); err != nil {
+			return Task{}, err
+		}
+		if e, ok := ctx.Value(projectEffectKey{}).(projectEffect); ok {
+			if err = recordProjectEffect(ctx, tx, task.ID, e.run, "archive_task"); err != nil {
+				return Task{}, err
+			}
+		}
+		return task, tx.Commit()
 	}
 	if task.ArchivedAt == "" {
 		return task, nil

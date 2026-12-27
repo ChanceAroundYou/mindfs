@@ -63,3 +63,24 @@ func TestProjectCompletionItemsInsertOnlyIfEmpty(t *testing.T) {
 		t.Fatalf("%+v %v", saved, err)
 	}
 }
+
+func TestProjectCompletionCannotOverwriteEditedEvidence(t *testing.T) {
+	f := newLCCloseout(t)
+	ctx := t.Context()
+	id := f.tasks["task-a"]
+	items := []AcceptanceItemInput{{Text: "manual", EvidenceClass: AcceptanceArtifact, EvidenceRef: "result.txt"}, {Text: "next", EvidenceClass: AcceptanceArtifact, EvidenceRef: "second.txt"}}
+	prior, err := f.store.ReplaceAcceptanceItems(ctx, id, f.runID, items[:1])
+	must(t, err, "old")
+	updated := items[0]
+	updated.Text = "edited"
+	_, err = f.store.ReplaceAcceptanceItems(ctx, id, f.runID, []AcceptanceItemInput{updated})
+	must(t, err, "edit")
+	if err = f.store.extendProjectAcceptance(ctx, id, f.runID, prior, items); err == nil {
+		t.Fatal("accepted stale evidence")
+	}
+	saved, err := f.store.ListAcceptanceItems(ctx, id, f.runID)
+	must(t, err, "read back")
+	if len(saved) != 1 || saved[0].Text != "edited" {
+		t.Fatalf("manual evidence overwritten %+v", saved)
+	}
+}

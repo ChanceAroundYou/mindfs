@@ -237,6 +237,10 @@ func (r *projectActionResume) resumeCloseout(ctx context.Context) (ProjectAction
 		return result, nil
 	}
 	switch p.Kind {
+	case "archive_task", "request_repair", "record_acceptance":
+		ctx = context.WithValue(ctx, projectEffectKey{}, r.effect(p))
+	}
+	switch p.Kind {
 	case "control_run":
 		err = r.applyRunControl(ctx, p, task, run)
 	case "review", "schedule_check":

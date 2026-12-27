@@ -9,10 +9,10 @@ import (
 	"io"
 	"path/filepath"
 	"sort"
+	"strings"
 )
 
-// A review may contain more files than a manually submitted list. Preserve
-// the ordinary tool limit and normalize every derived item without shortening a reference.
+// Explicit registration and inferred evidence must support the same delivery size.
 const projectReviewFileLimit = 64
 
 func normalizeProjectCompletionItems(items []AcceptanceItemInput) ([]AcceptanceItemInput, error) {
@@ -55,7 +55,8 @@ func projectCompletionItems(ctx context.Context, store *TaskStore, task Task, ru
 				items = append(items, AcceptanceItemInput{NodeID: s.NodeID, Text: "已复核的非文件交付", EvidenceClass: AcceptanceIndependentVerification, EvidenceRef: s.Reference})
 			}
 		}
-	} else if !base.Git && run != nil && run.Graph.Completion != nil {
+	}
+	if len(items) == 0 && len(paths) == 0 && (status == "passed" || !base.Git) && run != nil && run.Graph.Completion != nil {
 		for _, req := range run.Graph.Completion.Requirements {
 			if req.Kind == CompletionKindFileExists && req.Path != "" {
 				paths = append(paths, req.Path)
@@ -178,26 +179,61 @@ func projectCompletionScopeMatches(items []AcceptanceItemInput, base ProjectDeli
 	return len(seen) == len(expected)
 }
 
+// Only extend a matching subset. Existing rows retain their description,
+// rework count and original timestamps. Never silently discard a manual item.
+func projectCompletionList(ctx context.Context, store *TaskStore, task Task, run *Runflow, review ProjectDeliveryReview, saved []AcceptanceItem) ([]AcceptanceItemInput, error) {
+	var items []AcceptanceItemInput
+	for _, v := range saved {
+		items = append(items, AcceptanceItemInput{NodeID: v.NodeID, Text: v.Text, EvidenceClass: v.EvidenceClass, EvidenceRef: v.EvidenceRef})
+	}
+	if len(items) == 0 {
+		return projectCompletionItems(ctx, store, task, run, review.Baseline, review.Status)
+	}
+	if review.Status != "passed" || review.Baseline.DeliveryFiles == "" || projectCompletionScopeMatches(items, review.Baseline) {
+		return items, nil
+	}
+	delivery, err := projectCompletionItems(ctx, store, task, run, review.Baseline, review.Status)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	for _, v := range items {
+		seen[v.EvidenceRef] = true
+	}
+	for _, v := range delivery {
+		if !seen[v.EvidenceRef] {
+			items = append(items, v)
+		}
+	}
+	if !projectCompletionScopeMatches(items, review.Baseline) {
+		return nil, fmt.Errorf("project closeout: existing evidence outside reviewed scope; replace with project_record_acceptance using %s", review.Baseline.DeliveryFiles)
+	}
+	return items, nil
+}
+
 func (r *projectActionResume) prepareProjectCompletion(ctx context.Context, p projectCloseoutProposal, task Task, run *Runflow) error {
 	saved, err := r.store.ListAcceptanceItems(ctx, task.ID, p.Args.RunID)
 	if err != nil {
 		return err
 	}
-	if len(saved) == 0 {
-		review, err := r.svc.ProjectDeliveryReviewStatus(ctx, task.RootID, task.ID, p.Args.RunID)
+	review, err := r.svc.ProjectDeliveryReviewStatus(ctx, task.RootID, task.ID, p.Args.RunID)
+	if err != nil {
+		return err
+	}
+	items, err := projectCompletionList(ctx, r.store, task, run, review, saved)
+	if err != nil {
+		return err
+	}
+	if len(items) > len(saved) {
+		hash, err := projectCompletionItemsHash(ctx, r.svc, r.store, task, run, items)
 		if err != nil {
 			return err
 		}
-		items, err := projectCompletionItems(ctx, r.store, task, run, review.Baseline, review.Status)
-		if err != nil {
-			return err
+		if !strings.HasSuffix(p.Stamp, ":"+hash) {
+			return fmt.Errorf("completion evidence changed before registration")
 		}
-		inserted, err := r.store.insertAcceptanceItemsIfEmpty(ctx, task.ID, p.Args.RunID, items)
-		if err != nil {
+		if err = r.store.extendProjectAcceptance(ctx, task.ID, p.Args.RunID, saved, items); err != nil {
 			return err
-		}
-		if !inserted {
-			return fmt.Errorf("acceptance evidence changed during completion")
 		}
 	}
 	_, _, stamp, err := checkProjectCloseout(ctx, r.svc, r.store, p.Ref.RootID, p.Kind, p.Args)

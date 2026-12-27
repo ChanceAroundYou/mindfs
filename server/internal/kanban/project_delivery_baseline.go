@@ -73,6 +73,10 @@ func captureProjectGitIdentity(ctx context.Context, path string, wholeTree bool)
 // expected baseline must be persisted with review evidence, not reconstructed
 // from the current workspace at acceptance time.
 func VerifyProjectDeliveryBaseline(ctx context.Context, path string, expected ProjectDeliveryBaseline) error {
+	if expected.DirectReply && !expected.Git && expected.DirectDigest != "" && expected.NonfileDigest != "" && expected.DirectFiles == "" && expected.Scope == "" && expected.Root == path {
+		// The approved historical reply is bound by its exchange digest, never by unrelated Git state.
+		return nil
+	}
 	if expected.Scope != "" {
 		return verifyScopedProjectDeliveryBaseline(ctx, path, expected)
 	}

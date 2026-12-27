@@ -2,6 +2,8 @@ package kanban
 
 import (
 	"context"
+	"database/sql"
+	"fmt"
 	"time"
 )
 
@@ -23,7 +25,7 @@ func (s *TaskStore) insertAcceptanceItemsIfEmpty(ctx context.Context, taskID, ru
 
 func (s *TaskStore) saveAcceptanceItems(ctx context.Context, taskID, runID string, items []AcceptanceItemInput, onlyEmpty bool) ([]AcceptanceItem, error) {
 	normalize := normalizeAcceptanceItems
-	if onlyEmpty {
+	if onlyEmpty || len(items) > acceptanceMaxItems {
 		normalize = normalizeProjectCompletionItems
 	}
 	normalized, err := normalize(items)
@@ -45,30 +47,12 @@ func (s *TaskStore) saveAcceptanceItems(ctx context.Context, taskID, runID strin
 		`DELETE FROM task_acceptance_items WHERE task_id=? AND run_id=?`, taskID, runID); err != nil {
 		return nil, err
 	}
-	out := make([]AcceptanceItem, 0, len(normalized))
-	for index, item := range normalized {
-		row := AcceptanceItem{
-			ID:            acceptanceItemID(taskID, runID, index+1),
-			TaskID:        taskID,
-			RunID:         runID,
-			NodeID:        item.NodeID,
-			Seq:           index + 1,
-			Text:          item.Text,
-			EvidenceClass: item.EvidenceClass,
-			Status:        AcceptanceStatusOpen,
-			EvidenceRef:   item.EvidenceRef,
-			CreatedAt:     now,
-			UpdatedAt:     now,
-		}
-		if _, err := tx.ExecContext(ctx, `
-INSERT INTO task_acceptance_items (id, task_id, run_id, node_id, seq, text, evidence_class, status, evidence_ref, rework_round, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
-			row.ID, row.TaskID, row.RunID, row.NodeID, row.Seq, row.Text,
-			string(row.EvidenceClass), row.Status, row.EvidenceRef,
-			row.CreatedAt.Format(time.RFC3339Nano), row.UpdatedAt.Format(time.RFC3339Nano)); err != nil {
-			return nil, err
-		}
-		out = append(out, row)
+	out, err := insertAcceptanceRows(ctx, tx, taskID, runID, normalized, 0, now)
+	if err != nil {
+		return nil, err
+	}
+	if err := recordProjectEffect(ctx, tx, taskID, runID, "record_acceptance"); err != nil {
+		return nil, err
 	}
 	return out, tx.Commit()
 }
@@ -116,4 +100,69 @@ WHERE task_id=? AND run_id=? AND status != ?`,
 		AcceptanceStatusMet, time.Now().UTC().Format(time.RFC3339Nano),
 		taskID, runID, AcceptanceStatusMet)
 	return err
+}
+
+func insertAcceptanceRows(ctx context.Context, tx *sql.Tx, taskID, runID string, normalized []AcceptanceItemInput, offset int, now time.Time) ([]AcceptanceItem, error) {
+	out := make([]AcceptanceItem, 0, len(normalized))
+	for index, item := range normalized {
+		row := AcceptanceItem{
+			ID:            acceptanceItemID(taskID, runID, offset+index+1),
+			TaskID:        taskID,
+			RunID:         runID,
+			NodeID:        item.NodeID,
+			Seq:           offset + index + 1,
+			Text:          item.Text,
+			EvidenceClass: item.EvidenceClass,
+			Status:        AcceptanceStatusOpen,
+			EvidenceRef:   item.EvidenceRef,
+			CreatedAt:     now,
+			UpdatedAt:     now,
+		}
+		if _, err := tx.ExecContext(ctx, `
+INSERT INTO task_acceptance_items (id, task_id, run_id, node_id, seq, text, evidence_class, status, evidence_ref, rework_round, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+			row.ID, row.TaskID, row.RunID, row.NodeID, row.Seq, row.Text,
+			string(row.EvidenceClass), row.Status, row.EvidenceRef,
+			row.CreatedAt.Format(time.RFC3339Nano), row.UpdatedAt.Format(time.RFC3339Nano)); err != nil {
+			return nil, err
+		}
+		out = append(out, row)
+	}
+	return out, nil
+}
+
+func (s *TaskStore) extendProjectAcceptance(ctx context.Context, taskID, runID string, prior []AcceptanceItem, items []AcceptanceItemInput) error {
+	normalized, err := normalizeProjectCompletionItems(items)
+	if err != nil {
+		return err
+	}
+	if len(normalized) <= len(prior) {
+		return fmt.Errorf("project closeout: invalid extension")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var count int
+	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM task_acceptance_items WHERE task_id=? AND run_id=?", taskID, runID).Scan(&count); err != nil {
+		return err
+	}
+	if count != len(prior) {
+		return fmt.Errorf("acceptance list changed during completion")
+	}
+	for i, v := range prior {
+		var ok bool
+		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM task_acceptance_items WHERE id=? AND task_id=? AND run_id=? AND seq=? AND node_id=? AND text=? AND evidence_class=? AND evidence_ref=? AND status=? AND rework_round=?)`, v.ID, taskID, runID, i+1, v.NodeID, v.Text, v.EvidenceClass, v.EvidenceRef, v.Status, v.ReworkRound).Scan(&ok); err != nil {
+			return err
+		}
+		if !ok {
+			return fmt.Errorf("acceptance item changed during completion")
+		}
+	}
+	_, err = insertAcceptanceRows(ctx, tx, taskID, runID, normalized[len(prior):], len(prior), time.Now().UTC())
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }

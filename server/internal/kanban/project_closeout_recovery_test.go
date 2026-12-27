@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 )
 
 func TestCloseoutRecoveryReceipt(t *testing.T) {
@@ -89,6 +90,44 @@ func TestProjectInterruptedCompletionReconciliation(t *testing.T) {
 			}
 			if err != nil || after.Status != PendingAskStatusExecuted || after.ExecutionClaimToken != a.ExecutionClaimToken || after.ExecutionResult["action_id"] != a.ActionPayload["action_id"] {
 				t.Fatalf("status %s: %v", after.Status, err)
+			}
+		})
+	}
+}
+
+func TestProjectCloseoutEffectRecovery(t *testing.T) {
+	for _, kind := range []string{"record_acceptance", "archive_task", "request_repair", "schedule_check"} {
+		t.Run(kind, func(t *testing.T) {
+			f := newLCCloseout(t)
+			ctx := t.Context()
+			args := lcEvidence("result.txt")
+			if kind == "archive_task" {
+				f.approve(t, f.request(t, "record_acceptance", args, true))
+				f.approve(t, f.request(t, "complete_task", map[string]any{"summary": "done"}, true))
+				args = nil
+			}
+			if kind == "schedule_check" {
+				args = map[string]any{"at": time.Now().Add(time.Hour).Format(time.RFC3339), "reason": "check"}
+			}
+			if kind == "request_repair" {
+				args = map[string]any{"node_run_id": "node-closeout", "instruction": "fix result"}
+				f.svc.workflowDrives = map[string]*workflowDrive{workflowDriveKey(f.rootID, f.tasks["task-a"]): {done: make(chan struct{})}}
+				defer func() { f.svc.workflowDrives = nil }()
+			}
+			a := claimResume(t, f.life, f.request(t, kind, args, true))
+			result, e := f.svc.ResumeApprovedProjectAction(ctx, a)
+			must(t, e, "settled")
+			_, e = f.store.db.ExecContext(ctx, "UPDATE project_task_cutover_claims SET state='claimed',evidence_json='',run_id='' WHERE effect_id=?", result.ActionID)
+			must(t, e, "crash before settlement")
+			_, e = f.life.MarkInterruptedTaskApprovalExecutionsUnknown(ctx, "interrupted")
+			must(t, e, "interrupt")
+			old, e := f.life.GetTaskApproval(ctx, a.ID)
+			must(t, e, "old")
+			must(t, f.svc.ReconcileInterruptedProjectCloseout(ctx, old, a.UserID), "recover")
+			after, e := f.life.GetTaskApproval(ctx, a.ID)
+			must(t, e, "after")
+			if after.Status != PendingAskStatusExecuted || after.ExecutionResult["action_id"] != result.ActionID {
+				t.Fatal("receipt not recovered")
 			}
 		})
 	}

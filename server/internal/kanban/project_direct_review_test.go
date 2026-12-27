@@ -20,7 +20,7 @@ func TestProjectDirectCloseoutWithoutRun(t *testing.T) {
 					return RouterAgentResult{SessionKey: req.SessionKey, FinalText: "done"}, f.next(ctx, req)
 				}
 				if strings.HasPrefix(mode, "reply") {
-					if len(req.Tools) != 2 || req.Tools[1].Name != "router_read_nonfile_delivery" || !strings.Contains(req.Prompt, "deliver analysis") {
+					if len(req.Tools) != 1 || req.Tools[0].Name != "router_read_nonfile_delivery" || !strings.Contains(req.Prompt, "deliver analysis") {
 						return RouterAgentResult{}, ErrProjectActionSubmitInvalid
 					}
 					i := strings.Index(req.Prompt, projectNonfilePrefix)
@@ -30,7 +30,7 @@ func TestProjectDirectCloseoutWithoutRun(t *testing.T) {
 					ref, _, _ := strings.Cut(req.Prompt[i:], "\"")
 					if mode == "reply" || mode == "reply_auto" {
 						args, _ := json.Marshal(map[string]string{"evidence_ref": ref})
-						out, err := req.Tools[1].Handler(ctx, args)
+						out, err := req.Tools[0].Handler(ctx, args)
 						if err != nil || !strings.Contains(out, "written") {
 							t.Errorf("read reply: %v %s", err, out)
 						}

@@ -24,7 +24,7 @@ func (h *HTTPHandler) RecoverApprovedProjectActions(ctx context.Context, l *kanb
 	}
 	var errs []error
 	for _, a := range asks {
-		unknown := a.Status == kanban.PendingAskStatusExecutionUnknown && (a.ActionKind == "project.review" || a.ActionKind == "project.complete_task")
+		unknown := a.Status == kanban.PendingAskStatusExecutionUnknown && a.ActionKind != kanban.PendingAskActionProjectStartWorkflow
 		approved := a.Status == kanban.PendingAskStatusApproved && a.ExpiresAt != nil && a.ExpiresAt.After(time.Now())
 		if (!unknown && !approved) || !isProjectApproval(a.ActionKind) || a.UserID != user || !validProjectCard(a, node) {
 			continue
