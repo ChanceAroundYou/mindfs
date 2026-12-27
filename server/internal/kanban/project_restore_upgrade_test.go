@@ -2,8 +2,8 @@ package kanban
 
 import (
 	"context"
+	"database/sql"
 	"errors"
-	"fmt"
 	"reflect"
 	"testing"
 )
@@ -40,34 +40,8 @@ func TestProjectRestoreUpgradePersistentCutover(t *testing.T) {
 		t.Fatalf("frozen legacy action: %v", err)
 	}
 
-	// Compare all columns, not just counts, across each schema migration and reopen.
-	snapshot := func() []string {
-		t.Helper()
-		rows, err := e.store.db.QueryContext(ctx, `SELECT * FROM project_task_cutover_claims ORDER BY effect_id`)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer rows.Close()
-		columns, err := rows.Columns()
-		if err != nil {
-			t.Fatal(err)
-		}
-		var result []string
-		for rows.Next() {
-			values := make([]any, len(columns))
-			dest := make([]any, len(columns))
-			for i := range values {
-				dest[i] = &values[i]
-			}
-			if err := rows.Scan(dest...); err != nil {
-				t.Fatal(err)
-			}
-			result = append(result, fmt.Sprint(values))
-		}
-		if err := rows.Err(); err != nil {
-			t.Fatal(err)
-		}
-		return result
+	snapshot := func() [][]any {
+		return projectMigrationRows(t, e.store.db, "SELECT * FROM project_task_cutover_claims ORDER BY effect_id")
 	}
 	before := snapshot()
 	if len(before) != 3 {
@@ -114,4 +88,34 @@ func TestProjectRestoreUpgradePersistentCutover(t *testing.T) {
 	if e.runCount() != 2 {
 		t.Fatalf("rejoin replay created run: %d", e.runCount())
 	}
+}
+
+// Compare typed values column by column, including NULLs and binary data.
+func projectMigrationRows(t *testing.T, db *sql.DB, query string) [][]any {
+	t.Helper()
+	rows, err := db.QueryContext(t.Context(), query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	columns, err := rows.Columns()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result [][]any
+	for rows.Next() {
+		values := make([]any, len(columns))
+		dest := make([]any, len(columns))
+		for i := range values {
+			dest[i] = &values[i]
+		}
+		if err := rows.Scan(dest...); err != nil {
+			t.Fatal(err)
+		}
+		result = append(result, values)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return result
 }

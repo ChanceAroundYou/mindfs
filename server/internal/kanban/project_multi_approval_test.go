@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -43,6 +44,31 @@ func TestProjectMultiApprovalIsolation(t *testing.T) {
 	}
 	a = claimResume(t, life, a)
 	b = claimResume(t, life, b)
+	// Both approvals have been claimed but neither effect has begun. Repeating
+	// migrations here must preserve identity, scope and the exact request data.
+	original := make(map[string][][]any)
+	for _, query := range []string{
+		"SELECT * FROM pending_asks ORDER BY id",
+		"SELECT * FROM project_action_snapshots ORDER BY request_id",
+		"SELECT * FROM project_dialog_messages ORDER BY id",
+		"SELECT * FROM project_inbox_messages ORDER BY request_id",
+	} {
+		before := projectMigrationRows(t, fx.store.db, query)
+		if len(before) < 2 {
+			t.Fatalf("%s: expected evidence for both tasks, got %d rows", query, len(before))
+		}
+		original[query] = before
+	}
+	for pass := 1; pass <= 2; pass++ {
+		if err := MigrateTaskSchemaKeepingLegacyTables(fx.store.db); err != nil {
+			t.Fatal(err)
+		}
+		for query, before := range original {
+			if !reflect.DeepEqual(projectMigrationRows(t, fx.store.db, query), before) {
+				t.Fatalf("migration pass %d changed %s", pass, query)
+			}
+		}
+	}
 	ra, err := fx.svc.ResumeApprovedProjectAction(ctx, a)
 	if err != nil || !ra.Started {
 		t.Fatalf("start a: %+v %v", ra, err)
