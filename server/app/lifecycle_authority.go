@@ -237,6 +237,9 @@ func (r *lifecycleAuthorityResolver) recheckTarget(ctx context.Context, req acti
 		record.DecisionVersion != currentVersion {
 		return actionclass.ErrMandateStale
 	}
+	if (req.Action == actionclass.ActionProjectRouterSelect || req.Action == actionclass.ActionProjectRouterCreate) && req.Actor.NodeID != ref.NodeID && (!mandateHasScope(record.Scopes, actionclass.ScopeManage) || !mandateHasScope(record.Scopes, actionclass.ScopeCrossNode)) {
+		return actionclass.ErrMandateMissing
+	}
 	if scope := actionclass.SessionSendScope(req); scope != "" &&
 		!mandateHasScope(record.Scopes, scope) && !mandateHasScope(record.Scopes, actionclass.ScopeManage) {
 		return actionclass.ErrMandateMissing

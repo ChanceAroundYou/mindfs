@@ -263,8 +263,11 @@ func TestProjectPeerStatusViaPrimaryReceipt(t *testing.T) {
 	post := func(raw string) *httptest.ResponseRecorder {
 		return source.do(t, http.MethodPost, create, source.chatTok, raw)
 	}
-	if rec := post(body); rec.Code == 200 {
-		t.Fatal("read-only grant allowed a write")
+	if rec := post(body); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected source to reject read-only grant, got %d: %s", rec.Code, rec.Body)
+	}
+	if rec := source.do(t, http.MethodPost, "/local/api/agent/project/select?node=worker&root=root", source.chatTok, `{"agent":"codex","model":"test-model"}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("read-only grant selected a model: %d", rec.Code)
 	}
 	ownership.manage = true
 	target.svc.SetApprovalCreator(&recordingApprovalCreator{})

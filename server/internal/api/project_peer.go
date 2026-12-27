@@ -42,9 +42,9 @@ func (h *HTTPHandler) forwardProjectCommand(w http.ResponseWriter, r *http.Reque
 		respondError(w, http.StatusForbidden, errInvalidRequest("authenticated operator required"))
 		return
 	}
-	if isAuthenticatedOperator(r, id) {
-		id.NodeName = from
-	}
+	// Resolve the origin from the local gateway even if the caller was
+	// registered before the node acquired a permanent identifier.
+	id.NodeName = from
 	if h.LocalAgentAuthority == nil || h.TargetExecutionRecheck == nil {
 		respondError(w, http.StatusServiceUnavailable, errInvalidRequest("project authority unavailable"))
 		return
