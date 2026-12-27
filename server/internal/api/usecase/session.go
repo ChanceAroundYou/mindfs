@@ -160,6 +160,7 @@ type SendMessageInput struct {
 	TurnOwner           string
 	OnStart             func(MessageStart)
 	OnUpdate            func(agenttypes.Event)
+	OnTailCommit        func(seq int, turnID string, at time.Time)
 	OnSubSessionCreated func(*session.Session)
 	OnSubSessionUpdate  func(sessionKey string, update agenttypes.Event)
 	// OnSubAgentAttached / OnSubAgentTurnFinished 是子会话回合身份的收发两端，由

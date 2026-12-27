@@ -28170,3 +28170,36 @@ groups:
       - "server/internal/session/manager_exchange_write.go:session.lastExchangeAgent = resolvedAgent"
       - "server/internal/session/types_infer.go:return s.lastExchangeAgent"
       - "web/src/components/agent/useCachedAgentIcon.ts:return iconCache.get(url) ??"
+
+  - id: G-WUS
+    title: "回合结束后续跑，按原回复同步工具卡和活动时间"
+    kind: fix
+    symptom: "会话显示几十分钟前完成，新的工具卡排在回复页脚外，重新打开才看见续跑正文。"
+    why: "同一 seq 的块流仍可追加或修订。成功写入后推进列表时间并通知订阅者，窗口按节点、项目、会话合并补读，不重开已结束的回合。"
+    files:
+      - web/src/shared/sessionTypes.ts
+      - server/internal/session/manager_meta.go
+      - server/internal/api/usecase/session.go
+      - server/internal/api/usecase/session_send.go
+      - server/internal/api/usecase/session_turn_tail.go
+      - server/internal/api/ws_session_message.go
+      - server/internal/api/appcontext_workflow.go
+      - server/internal/api/stream_hub_tail.go
+      - server/internal/api/usecase/session_turn_tail_test.go
+      - server/internal/api/stream_hub_tail_test.go
+      - web/src/app/realtimeWsHandlers.ts
+      - web/src/app/realtimeWsSessionStream.ts
+      - web/src/components/session/useSessionTailRefresh.ts
+      - web/src/components/session/useSessionWindowing.ts
+      - web/tests/session-continuation.test.ts
+      - web/tests/continuation-window.test.ts
+    tests:
+      - server/internal/api/usecase/session_turn_tail_test.go
+      - server/internal/api/stream_hub_tail_test.go
+      - web/tests/session-continuation.test.ts
+      - web/tests/continuation-window.test.ts
+    anchors:
+      - 'server/internal/api/usecase/session_turn_tail.go:w.manager.AdvanceTailActivity('
+      - 'server/internal/api/stream_hub_tail.go:Type: "session.tail.updated"'
+      - 'web/src/components/session/useSessionTailRefresh.ts:matchesContinuation(event.payload, rootId'
+      - 'web/src/app/realtimeWsSessionStream.ts:if (event?.type === "tail_committed") return;'

@@ -416,6 +416,7 @@ func (h *WSHandler) runSessionMessage(job sessionMessageJob) {
 			turnID = streamHub.broadcastUserRequest(requestID, rootID, key, job.SessionType, job.SessionName, job.User.Agent, start.Model, start.ModelDisplayName, start.Mode, start.Effort, start.FastService, job.User.PlanMode, job.User.Content, job.User.Timestamp, start.UserExchangeSeq, start.MindFSID, job.ExcludeClientID, job.Queued, job.Sender)
 			h.AppContext.SetSessionTurnOrigin(rootID, key, turnID)
 		},
+		OnTailCommit: streamHub.tailNotifier(rootID, key),
 		OnUpdate: func(update agenttypes.Event) {
 			noteAskUserForIdleWatch(updateTracker, update)
 			updateTracker.Begin()

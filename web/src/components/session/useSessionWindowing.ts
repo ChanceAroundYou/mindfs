@@ -96,8 +96,9 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
   const [armEpoch, setArmEpoch] = useState(0);
   const [refreshToken, setRefreshToken] = useState(0);
   const tail = useRef<Awaited<ReturnType<typeof getSessionWindow>>>(null);
+  const reading = useRef(false);
   useSessionTailRefresh({
-    rootId: rootId || "", nodeId: sessionNodeId, tail,
+    rootId: rootId || "", nodeId: sessionNodeId, tail, reading,
     sessionKey,
     shouldStickToBottomRef,
     isPrependingRef,
@@ -141,10 +142,7 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
     // 首帧种子是 App 缓存里已落盘的行（live 路径与 IndexedDB 都已按预算从**头部**
     // 淘汰过，见 toPersistentSession），这里不再二次截断 ——
     //
-    // 曾经的 `slice(-SESSION_WINDOW_SIZE)` 就是「切会话闪一下」的成因（2026-10-05）：
-    // 它在加载过程中把缓存的头部砍掉，只留尾部 20 条，随后服务端窗口再整体替换一次。
-    // 用户看到的是「完整对话 → 塌成最后一条用户消息 → 回答慢慢补回来」。
-    // 淘汰只能发生在**写入**时、只能从头淘汰，且不该在加载过程中再砍一遍。
+    // 首帧缓存已经按预算裁剪，不在读取侧再次截断。
     if (reseed) {
       tail.current = null;
       const incomingExs = Array.isArray(session?.exchanges) ? (session.exchanges as ExchangeArray) : ([] as ExchangeArray);
@@ -169,6 +167,7 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
       // **上翻一页也加载不出来**（2026-10-27 分页 fixture：seq 起于 233 的会话恒发 beforeSeq=1）。
       setWindowMeta({ total: 0, hasMore: false, minSeq: 0, maxSeq: 0 });
     }
+    reading.current = true;
     getSessionWindow(rootId || "", sessionKey, { latest: SESSION_WINDOW_SIZE,
       nodeId: sessionNodeId,
       openReader: isRefresh ? undefined : "viewer",
@@ -189,9 +188,11 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
           }
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => { if (!cancelled) reading.current = false; });
     return () => {
       cancelled = true;
+      reading.current = false;
       clearWindowedView(sessionKey);
     };
   }, [sessionKey, sessionNodeId, rootId, applyWindow, refreshToken]);

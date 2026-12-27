@@ -162,6 +162,7 @@ export type Session = {
    */
   blocks?: Record<string, SessionBlock[]>;
   exchanges?: Array<{
+    mindfs_id?: string;
     seq?: number;
     role?: string;
     agent?: string;

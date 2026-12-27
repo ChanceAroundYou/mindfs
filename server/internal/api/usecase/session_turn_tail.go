@@ -155,6 +155,7 @@ type turnTailWriter struct {
 	toolBlock map[string]session.Block // callId → 已落盘的块
 	toolRev   map[string]int           // callId → 当前 revision
 	todoPos   int                      // 首轮落盘的待办块 pos，-1 表示没有
+	onCommit  func(int, string, time.Time)
 	lastFlush time.Time
 	timer     *time.Timer
 }
@@ -206,6 +207,11 @@ func newTurnTailWriter(
 	return w
 }
 
+func (w *turnTailWriter) withCommit(notify func(int, string, time.Time)) *turnTailWriter {
+	w.onCommit = notify
+	return w
+}
+
 // note 在有更新到达时调用（OnUpdate 回调线程）。
 //
 // 节奏：距上次落盘已过一个窗口就立刻落；否则挂一个尾刷定时器，静默后把剩下的
@@ -228,14 +234,27 @@ func (w *turnTailWriter) note() {
 	w.mu.Unlock()
 	if due <= 0 {
 		w.flush(false)
+		// A final fragment without a newline still needs a trailing flush.
+		w.mu.Lock()
+		content, _ := w.state.snapshot()
+		if w.contentAt < len(content) && w.timer == nil {
+			w.timer = time.AfterFunc(turnTailFlushInterval, func() { w.flush(true) })
+		}
+		w.mu.Unlock()
 	}
 }
 
 // flush 追加落盘一次。all=false 时只落到最后一个换行（避免把半行正文拆成两个
 // 段落块）；有结构性 aux 待落时总是全落，否则正文会跑到卡片后面去。
 func (w *turnTailWriter) flush(all bool) {
+	var committed time.Time
 	w.mu.Lock()
-	defer w.mu.Unlock()
+	defer func() {
+		w.mu.Unlock()
+		if !committed.IsZero() && w.onCommit != nil {
+			w.onCommit(w.seq, w.turnID, committed)
+		}
+	}()
 	content, rawAux := w.state.snapshot()
 	if w.contentAt > len(content) || w.auxAt > len(rawAux) {
 		// 缓冲只增不减；回退说明 writer 拿到了别的回合的状态，宁可丢掉也不写错轮。
@@ -259,7 +278,7 @@ func (w *turnTailWriter) flush(all bool) {
 		return
 	}
 	prefixLine := turnTailPrefixLines(content[:w.contentAt])
-	if err := w.appendBlocksLocked(delta[:cut], pending, prefixLine); err != nil {
+	if err := w.appendBlocksLocked(delta[:cut], pending, prefixLine, &committed); err != nil {
 		// 游标不推进，下一次重试；块流是追加的，重试不会产生重复位置。
 		log.Printf("[session] turn.tail.append.error session=%s seq=%d err=%v", w.key, w.seq, err)
 		return
@@ -269,7 +288,7 @@ func (w *turnTailWriter) flush(all bool) {
 	w.lastFlush = time.Now()
 }
 
-func (w *turnTailWriter) appendBlocksLocked(delta string, pending []session.ExchangeAux, prefixLine int) error {
+func (w *turnTailWriter) appendBlocksLocked(delta string, pending []session.ExchangeAux, prefixLine int, committed *time.Time) error {
 	shifted := make([]session.ExchangeAux, 0, len(pending))
 	revisions := make([]session.Block, 0, 2)
 	for _, aux := range pending {
@@ -334,7 +353,15 @@ func (w *turnTailWriter) appendBlocksLocked(delta string, pending []session.Exch
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), turnTailWriteTimeout)
 	defer cancel()
-	return w.manager.AppendBlocks(ctx, w.key, all)
+	if err := w.manager.AppendBlocks(ctx, w.key, all); err != nil {
+		return err
+	}
+	*committed = time.Now().UTC()
+	// A clock write failure must not replay already committed tool positions.
+	if err := w.manager.AdvanceTailActivity(ctx, w.key, *committed); err != nil {
+		log.Printf("[session] turn.tail.activity session=%s seq=%d err=%v", w.key, w.seq, err)
+	}
+	return nil
 }
 
 // turnTailPrefixLines 返回「已落盘前缀占满的行数」，用来把 aux 的绝对行号

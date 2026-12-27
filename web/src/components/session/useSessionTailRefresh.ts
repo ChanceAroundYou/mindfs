@@ -1,14 +1,23 @@
+import { getRootNodeId } from "../../services/net/rootNode";
 import { coveredTailReset } from "../../services/session/sessionWindowFetch";
 import type { SessionWindow } from "../../services/session/sessionTypes";
 import { useCallback, useEffect, useRef } from "react";
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { sessionService } from "../../services/session";
 
+export function matchesContinuation(
+  payload: Record<string, unknown> | undefined, root: string, node: string | undefined, key: string,
+) {
+  return !!root && !!node && payload?.root_id === root && payload.session_key === key &&
+    (payload._nodeId || payload.nodeId) === node && Number(payload.seq) > 0;
+}
+
 type TailRefreshOptions = {
   sessionKey: string | null;
   rootId: string;
   nodeId?: string;
   tail: MutableRefObject<SessionWindow | null>;
+  reading: MutableRefObject<boolean>;
   shouldStickToBottomRef: MutableRefObject<boolean>;
   isPrependingRef: MutableRefObject<boolean>;
   setRefreshToken: Dispatch<SetStateAction<number>>;
@@ -16,7 +25,7 @@ type TailRefreshOptions = {
 
 /** 新回合落盘、重连或标签页重新可见后，重拉尾部窗口补齐已打开视图。 */
 export function useSessionTailRefresh({
-  sessionKey, rootId, nodeId, tail,
+  sessionKey, rootId, nodeId, tail, reading,
   shouldStickToBottomRef,
   isPrependingRef,
   setRefreshToken,
@@ -40,9 +49,27 @@ export function useSessionTailRefresh({
     const onVisibility = () => {
       if (document.visibilityState === "visible") scheduleTailRefresh();
     };
+    // Slow windows can outlast a writer flush interval. Wait for the current
+    // read to finish and combine further commits into one trailing read.
+    let deferred: number | undefined;
+    const reconcile = () => {
+      if (deferred !== undefined) return;
+      if (reading.current || !shouldStickToBottomRef.current || isPrependingRef.current) {
+        deferred = window.setTimeout(() => {
+          deferred = undefined;
+          reconcile();
+        }, 750);
+        return;
+      }
+      scheduleTailRefresh();
+    };
     const unsubscribe = sessionService.dispatcher.subscribeEvents((event) => {
       // 全局事件（ws.reconnected）没有 sessionKey；会话事件必须精确匹配。
       if (event.sessionKey && event.sessionKey !== sessionKey) return;
+      if (event.type === "session.tail.updated" && matchesContinuation(event.payload, rootId, nodeId || getRootNodeId(rootId), sessionKey)) {
+        reconcile();
+        return;
+      }
       if (event.type === "session.stream.reset" && coveredTailReset(event.payload, rootId, nodeId, tail.current)) return;
       if (
         event.type === "session.done" ||
@@ -56,6 +83,7 @@ export function useSessionTailRefresh({
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       unsubscribe();
+      window.clearTimeout(deferred);
       window.removeEventListener("focus", scheduleTailRefresh);
       document.removeEventListener("visibilitychange", onVisibility);
       if (tailRefreshTimerRef.current !== null) {
@@ -63,5 +91,5 @@ export function useSessionTailRefresh({
         tailRefreshTimerRef.current = null;
       }
     };
-  }, [sessionKey, rootId, nodeId, tail, scheduleTailRefresh]);
+  }, [sessionKey, rootId, nodeId, tail, reading, shouldStickToBottomRef, isPrependingRef, scheduleTailRefresh]);
 }

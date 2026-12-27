@@ -185,8 +185,16 @@ export function createRealtimeWsSessionStreamHandler(
         );
       }
     }
+    // A commit only advances the list clock. Window reconciliation owns the content.
+    if (event?.type === "tail_committed") return;
     if (wsNid && curNid && wsNid !== curNid) return;
     const ck = rootSessionKey(activeRoot, streamKey);
+    // A background tool for a sealed reply belongs inside that reply's block
+    // stream. A transient row here would appear after its footer.
+    if (contentOnly && event?.mindfs_id &&
+        (event.type === "tool_call" || event.type === "tool_call_update") &&
+        sessionCacheRef?.current[ck]?.exchanges?.some(row =>
+          row.role === "agent" && Number(row.seq) > 0 && row.mindfs_id === event.mindfs_id)) return;
     const pending = pendingBySessionRef.current[ck];
     if (!event?.type) return;
     // message_chunk/thought_chunk 是最高频事件：首次进 pending 用幂等
