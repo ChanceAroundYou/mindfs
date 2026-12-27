@@ -1,5 +1,32 @@
 # #297 项目交付复核的运行归属、截止时间与输出校验
 
+## 2026-12-28 本机主控已切换至 #297 合入版本
+
+**2026-12-28 00:55:01（UTC+08:00）复验，用户级 `mindfs` 正在运行 `491288cf`。** 00:51:50 重启前核对时，安装文件已更新，旧进程 PID `536340` 仍运行 `ffd335c7`。交接日志记录 00:52:20 发起一次用户级重启，00:52:25 新进程 PID `807461` 启用，00:52:32 核验通过。系统级服务保持 `inactive/disabled`。
+
+- 新进程为 `active/running`，监听 `127.0.0.1:7331`。CLI 返回 `controller` 和 `v0.5.7-6000-1015-g491288cf`，可读取项目根 `mindfs`。
+- 运行映像的 `vcs.revision=491288cfc1e6392a5791a1864ac8f7bc8ebf8e61`，`vcs.modified=false`。映像与安装文件同 inode，二者及主根构建产物的 SHA-256 均为 `747cb4614db4aaf68bea9bf9b0363e0865aae70fa127a2379921d31a0ebd2d47`。
+
+本地 `main` 从 `fcf6c382` 合入 `db5d4a03`，生成 `491288cf`。合入前，双根共库夹具在旧主线复现误写 `unknown` 和错投。候选版本中异根查得 `not_requested`，原根保持 `running`，完成后仅向原根通知一次。5 项竞态测试各通过两轮。合入后 45 项定向回归、全量 Go 测试、TypeScript 检查、定制清单门禁和构建通过，Vitest 1,592 项通过、6 项跳过。SDK 使用回环假服务。此次切换未发起真实复核重试，不能据此判定交付通过。
+
+在本机项目主根只读复验（下文运行版本记录为切换前的历史现场）。
+
+```sh
+date -Is
+journalctl --user -u mindfs-deploy-restart.service --since '2026-12-28 00:51:00' --until '2026-12-28 00:53:00' -o cat --no-pager | grep -E 'One authorized|PASS [0-9]|exit='
+systemctl --user show mindfs -p MainPID -p ActiveEnterTimestamp -p ActiveState -p SubState
+systemctl show mindfs -p ActiveState -p UnitFileState
+pid=$(systemctl --user show mindfs -p MainPID --value)
+stat -Lc '%d:%i' "/proc/$pid/exe" "$HOME/.local/bin/mindfs"
+ss -Hlnpt 'sport = :7331'
+"/proc/$pid/exe" --version
+go version -m "/proc/$pid/exe" | grep 'vcs\.'
+git rev-parse 491288cf
+sha256sum "/proc/$pid/exe" "$HOME/.local/bin/mindfs" ./mindfs
+mindfs status --json | jq '{role,addr,version}'
+mindfs root list --json | jq -e '.[] | select(.id=="mindfs" and .root_path==env.PWD) | .id'
+```
+
 ## 23 时五条复核为何提前变为 unknown
 
 **同一个主控进程按根扫描共享任务库时，把其他根仍在执行的复核判成了失联，并向错误的根投递了结果。** 五条原动作在写入 `unknown` 后都留下了复核输出。输出的 `findings` 元素均为对象，按字符串数组契约仍会失败。这五张卡的原回执均不能作为验收依据。
