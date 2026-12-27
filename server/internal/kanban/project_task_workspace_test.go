@@ -132,4 +132,30 @@ func TestProjectWorkspaceConflictingBindings(t *testing.T) {
 	if err = e.prepareProjectTaskWorkspace(ctx, second.Task.ID, graph); err == nil || !strings.Contains(err.Error(), first.Task.ID) {
 		t.Fatalf("missing duplicate tree conflict: %v", err)
 	}
+	child := filepath.Join(tree, "child")
+	if err = os.Mkdir(child, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = store.setWorktreeRefs(ctx, second.Task.ID, root.ID, child, true); err != nil {
+		t.Fatal(err)
+	}
+	if err = e.preflightProjectTaskWorkspace(ctx, second.Task.ID, graph); err == nil || !strings.Contains(err.Error(), first.Task.ID) {
+		t.Fatalf("missing nested tree conflict: %v", err)
+	}
+	if err = store.setWorktreeRefs(ctx, first.Task.ID, root.ID, child, true); err != nil {
+		t.Fatal(err)
+	}
+	if err = store.setWorktreeRefs(ctx, second.Task.ID, root.ID, tree, true); err != nil {
+		t.Fatal(err)
+	}
+	if err = e.preflightProjectTaskWorkspace(ctx, second.Task.ID, graph); err == nil || !strings.Contains(err.Error(), first.Task.ID) {
+		t.Fatalf("missing ancestor tree conflict: %v", err)
+	}
+	independent := t.TempDir()
+	if err = store.setWorktreeRefs(ctx, second.Task.ID, root.ID, independent, true); err != nil {
+		t.Fatal(err)
+	}
+	if err = e.preflightProjectTaskWorkspace(ctx, second.Task.ID, graph); err != nil {
+		t.Fatalf("independent tree blocked: %v", err)
+	}
 }

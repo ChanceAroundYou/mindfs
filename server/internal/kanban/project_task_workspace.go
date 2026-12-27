@@ -174,11 +174,19 @@ func (e *projectRunflowActionExecutor) checkProjectWorkspaceBindings(ctx context
 			}
 			continue
 		}
-		if other == target {
-			return fmt.Errorf("project workspace: task #%d (%s) already uses this workspace", number, id)
+		if projectWorkspaceOverlaps(target, other) {
+			return fmt.Errorf("project workspace: task #%d (%s) already uses an overlapping workspace", number, id)
 		}
 	}
 	return rows.Err()
+}
+
+func projectWorkspaceOverlaps(a, b string) bool {
+	contains := func(parent, child string) bool {
+		rel, err := filepath.Rel(parent, child)
+		return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	}
+	return contains(a, b) || contains(b, a)
 }
 
 // preflightProjectTaskWorkspace performs no provisioning and runs before the
