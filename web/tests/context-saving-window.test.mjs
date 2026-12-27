@@ -83,8 +83,8 @@ test("legacy rows use measured bytes when either body estimate is missing", () =
 test("status bar rounds counts while dialog retains exact Codex window", async () => {
   const { formatContextWindowLabel } = await import("../src/components/session/SessionViewerTokenViews");
   const usage = { totalTokens: 240000, modelContextWindow: 258400 };
-  expect(formatContextWindowLabel(usage)).toBe("93%(240K / 258K)");
-  expect(formatContextWindowLabel(usage, false)).toBe("240K / 258K");
+  expect(formatContextWindowLabel(usage)).toBe("93%(240/258K)");
+  expect(formatContextWindowLabel(usage, false)).toBe("240/258K");
   expect(render()).toContain("240k / 258.4k（93%）");
 });
 

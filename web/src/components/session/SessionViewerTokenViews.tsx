@@ -75,7 +75,10 @@ export function formatContextWindowLabel(
   }
   const limit = contextWindow.modelContextWindow;
   const format = limit < 1000 ? String : contextAmount;
-  const counts = `${format(metrics.usedTokens)} / ${format(limit)}`;
+  const total = format(limit);
+  const used = format(metrics.usedTokens);
+  // K 上限共用尾部单位；M 上限保留用量自身的单位，避免把 200K 读成 200M。
+  const counts = `${total.endsWith("K") ? used.replace(/K$/, "") : used}/${total}`;
   return showDetail ? `${metrics.percent}%(${counts})` : counts;
 }
 

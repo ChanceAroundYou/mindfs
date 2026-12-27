@@ -17844,7 +17844,7 @@ groups:
          文件树的 related 页签。
       ⑤ 尾行视觉必须是**一行**：所有左右间距最小 4px、统一 10px
          字号、统一 nowrap；模型与 effort 连写为 `ok·max`，上下文为
-         `46%(93K / 200K)`（两边各自标注单位），缓存命中为 `♻ 96%`。徽标不得
+         `46%(93/200K)`（K 上限共用尾部单位，M 上限如 200K/1.1M 保留双方单位），缓存命中为 `♻ 96%`。徽标不得
          自带加粗/独立行高，否则与同一行的其它文字看起来不是同一字号。上游没有
          这套紧凑排版，合上游后会被默认 12px 等待提示和 `·used` 文案覆盖。
       ⑥ 紧凑不等于贴死：绿色上下文徽标左右各留 2px 内边距，与行骨架的 4px gap
@@ -17871,7 +17871,7 @@ groups:
          前置绝对定位层都不能盖住复制/fork/时间控件。
       ⑪ 右侧状态条以整数 K 或一位小数 M 展示用量，超过 1.05M 才显示 1.1M。百分比始终按原始值计算。
          观察整行和左槽宽度。完整状态超过行宽的 55% 或剩余空间不足时，先隐藏百分比和
-         括号，保留 161K / 200K，再将缓存压成 ♻，必要时隐藏上下文、最后只留模型。
+         括号，保留 161/200K，再将缓存压成 ♻，必要时隐藏上下文、最后只留模型。
       ⑫ selectSessionTail 仅在尾行接管某轮操作时才跳过该轮的时间线控件。
          运行中、子代理工作及等待回答时，已完成回复各自保留一组复制与 Fork。
          如果等待提示紧跟一组操作，不能用正文的负边距覆盖按钮。未完成的轮次没有操作。
@@ -17922,7 +17922,7 @@ groups:
       - web/tests/message-mechanism-merges.test.mjs
       - web/tests/session-stream-timeline-split.test.mjs
     anchors:
-      - 'web/tests/session-bottom-bar.test.mjs:formatContextWindowLabel(context, false), "93K / 258K"'
+      - 'web/tests/session-bottom-bar.test.mjs:formatContextWindowLabel(context, false), "93/258K"'
       - 'web/src/hooks/sessionBlocks.ts:completed: seq > 0,'
       - 'web/src/hooks/sessionBlocks.ts:if (items.length === 0) return items;'
       - 'web/src/hooks/sessionTimeline.ts:if (next.turnMeta !== item.turnMeta) break;'

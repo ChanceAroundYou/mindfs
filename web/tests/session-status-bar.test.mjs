@@ -58,7 +58,7 @@ test("上下文窗口只有一半数据时不渲染（不伪造）", () => {
   assert.equal(status.contextWindow, undefined);
 });
 
-test("尾行文案紧凑：模型·effort、上下文无 ·used、用量和上限各自标注单位", async () => {
+test("尾行文案紧凑：模型·effort、上下文无 ·used、同为 K 时只标一次单位", async () => {
   const { formatModelMeta } = await import(
     "../src/components/session/sessionViewerFormat.ts"
   );
@@ -94,7 +94,7 @@ test("尾行文案紧凑：模型·effort、上下文无 ·used、用量和上�
   assert.match(html, /ok·max/);
   // 去掉 SSR 的注释分隔符和标签，断言用户真正看到的连续文案。
   const visible = html.replace(/<!--.*?-->/g, "").replace(/<[^>]+>/g, "");
-  assert.match(visible, /46%\(93K \/ 200K\)/, "两边都保留单位");
+  assert.match(visible, /46%\(93\/200K\)/, "共用尾部的 K");
   assert.doesNotMatch(html, /(&middot;|·)used/, "·used 已去掉");
   assert.match(html, /♻ 96%/);
 });
@@ -110,7 +110,7 @@ test("状态条按可用宽度逐级降级：先隐藏上下文百分比，再�
   assert.equal(chooseStatusTier(300, widths), 0);
   assert.equal(chooseStatusTier(300, widths, 340), 1, "手机即便勉强放得下，也保留一点空白");
   assert.equal(chooseStatusTier(300, widths, 800), 0, "宽屏保留百分比");
-  assert.equal(chooseStatusTier(250, widths), 1, "先隐藏百分比，保留 100K / 200K 用量");
+  assert.equal(chooseStatusTier(250, widths), 1, "先隐藏百分比，保留 100/200K 用量");
   assert.equal(chooseStatusTier(175, widths), 2, "还不够就把缓存压成 ♻");
   assert.equal(chooseStatusTier(130, widths), 3, "再不够才隐藏上下文");
   assert.equal(chooseStatusTier(100, widths), 4, "最后只留模型");
@@ -127,14 +127,14 @@ test("状态条按可用宽度逐级降级：先隐藏上下文百分比，再�
       contextWindow: { totalTokens: 100_000, modelContextWindow: 200_000 },
     }),
   );
-  assert.match(visible(context), /50%\(100K \/ 200K\)/);
+  assert.match(visible(context), /50%\(100\/200K\)/);
   const contextCompact = renderToString(
     React.createElement(ContextWindowBadge, {
       contextWindow: { totalTokens: 100_000, modelContextWindow: 200_000 },
       showDetail: false,
     }),
   );
-  assert.equal(visible(contextCompact), "100K / 200K", "窄屏先隐藏百分比，保留用量计数");
+  assert.equal(visible(contextCompact), "100/200K", "窄屏先隐藏百分比，保留用量计数");
   assert.doesNotMatch(visible(contextCompact), /%|\(|\)/, "压缩态不带百分比，也不留括号");
   const cache = renderToString(
     React.createElement(CacheHitBadge, {
