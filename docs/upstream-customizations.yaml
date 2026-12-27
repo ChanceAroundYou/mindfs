@@ -25246,6 +25246,14 @@ groups:
       - server/internal/kanban/project_dual_execution_test.go
       - server/internal/kanban/project_dual_repair_test.go
       - server/internal/kanban/project_retired_router_test.go
+      # TestProjectRetiredEntryReplayAfterProcessingAndRestart：队列清理后按原处理凭证
+      # 核对任务留言正文与工作流选择，避免重启后同号异文被误报为成功。
+      - server/internal/kanban/project_comment_replay.go
+      - server/internal/kanban/project_retired_entry_test.go
+      # TestProjectLegacyBinaryRelocation 核对停机搬迁后的图片内容及无归属的旧绝对路径。
+      - server/internal/kanban/project_legacy_binary_test.go
+      # TestProjectDialogRecoveryChangedBinding 防止旧回执写入新代次。
+      - server/internal/kanban/project_dialog_recovery_binding_test.go
       - server/internal/kanban/project_legacy_assets_test.go
       - server/internal/kanban/project_legacy_upgrade_test.go
       - server/internal/kanban/project_restore_upgrade_test.go
@@ -26578,6 +26586,8 @@ groups:
       - 'server/internal/kanban/project_dialog_dispatch.go:s.recoverDialogReplies(ctx, store, binding)'
       - 'server/internal/kanban/project_dialog_recovery.go:func verifiedDialogLaunch('
       - 'server/internal/kanban/project_dialog_crash_test.go:func TestProjectDialogProcessExit('
+      - 'server/internal/kanban/service_comments_router.go:settledProjectComment(ctx, tx, s.root.ID, in)'
+      - 'server/internal/kanban/project_retired_entry_test.go:func TestProjectRetiredEntryReplayAfterProcessingAndRestart('
       - 'server/internal/kanban/project_dialog_consume_test.go:func TestLCProjectDialogConsume('
       - 'server/internal/kanban/project_dialog_consume_edge_test.go:func TestLCProjectDialogConsumeEdgeCases('
       - 'server/internal/kanban/project_context_turns.go:runErr = commitProjectDialogAnswerWithPlan('

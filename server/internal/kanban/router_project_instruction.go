@@ -159,19 +159,16 @@ func (rs *RouterService) forwardOneProjectInstruction(ctx context.Context, store
 		return errors.New("instruction awaits project receipt")
 	}
 	if claim.State != ProjectCutoverClaimResolved {
-		raw, _ := json.Marshal(struct {
-			RequestID string `json:"request_id"`
-			State     string `json:"state"`
-		}{receipt.RequestID, string(receipt.State)})
+		raw, _ := json.Marshal(projectInstructionReceipt{
+			RequestID: receipt.RequestID, State: string(receipt.State),
+			WorkflowChoice: payload.WorkflowChoice, WorkflowVersionID: payload.WorkflowVersionID,
+		})
 		claim, err = store.ProjectCutover().SettleExecution(ctx, ProjectCutoverSettleRequest{RootID: msg.RootID, TaskID: msg.TaskID, EffectID: effect, Side: ProjectCutoverSideProject, Outcome: ProjectCutoverOutcomeResolved, EvidenceJSON: string(raw)})
 		if err != nil {
 			return err
 		}
 	}
-	var evidence struct {
-		RequestID string `json:"request_id"`
-		State     string `json:"state"`
-	}
+	var evidence projectInstructionReceipt
 	if claim.State != ProjectCutoverClaimResolved || json.Unmarshal([]byte(claim.EvidenceJSON), &evidence) != nil || evidence.RequestID != receipt.RequestID || evidence.State != string(ProjectInboxProcessed) {
 		return fmt.Errorf("instruction claim has invalid receipt evidence")
 	}

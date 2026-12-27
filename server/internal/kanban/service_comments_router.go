@@ -64,6 +64,15 @@ func (s *TaskStore) writePostComment(ctx context.Context, in PostCommentInput) (
 			return TaskActivity{}, QueuedMessage{}, false, ErrCommentConflict
 		}
 	case errors.Is(err, sql.ErrNoRows):
+		// A project receipt outlives its queue row. Check it in the enqueue
+		// transaction so a retry cannot resurrect a settled instruction.
+		replayed, err := settledProjectComment(ctx, tx, s.root.ID, in)
+		if err != nil {
+			return TaskActivity{}, QueuedMessage{}, false, err
+		}
+		if replayed {
+			return act, QueuedMessage{}, false, nil
+		}
 		var enqueued bool
 		queued, enqueued, err = s.MessageQueueTx(tx).Enqueue(ctx, QueuedMessage{
 			ID: in.CommentID, RootID: s.root.ID, TaskID: in.TaskID, TargetKind: MessageTargetRouter,
@@ -107,6 +116,10 @@ func (s *Service) deliverPostCommentToRouter(
 		return act, ContinueRequest{}, nil
 	}
 
+	if queued.ID == "" {
+		// Settled by the project instead of a legacy router decision.
+		return act, ContinueRequest{}, nil
+	}
 	_, err = actSvc.scheduleInstructions(ctx, task, act.ID)
 	return act, ContinueRequest{}, err
 }
