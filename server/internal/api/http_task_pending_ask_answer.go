@@ -273,7 +273,8 @@ func (h *HTTPHandler) answerPendingAskApproval(
 }
 
 func sameUserApprovedDecision(ask kanban.PendingAsk, userID, note string) bool {
-	return ask.Status == kanban.PendingAskStatusApproved &&
+	return isProjectApproval(ask.ActionKind) && ask.UserID == userID &&
+		ask.Status == kanban.PendingAskStatusApproved &&
 		ask.DecidedBy == kanban.PendingAskActorUser &&
 		strings.TrimSpace(userID) != "" && ask.DecidedUserID == userID &&
 		ask.DecisionNote == note

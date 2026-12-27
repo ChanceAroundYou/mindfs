@@ -395,7 +395,7 @@ func TestTaskPendingAskAnswerApprovalNative(t *testing.T) {
 		calls int
 	}{
 		{"proxied", kanban.PendingAskStatusExecuted, 1}, {"success", kanban.PendingAskStatusExecuted, 1}, {"lost", kanban.PendingAskStatusExecutionUnknown, 1}, {"stale", kanban.PendingAskStatusFailed, 0},
-		{"approved-before-execution-retry", kanban.PendingAskStatusExecuted, 1},
+		{"approved-before-execution-retry", kanban.PendingAskStatusApproved, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newPendingAskAnswerFixture(t)
@@ -435,7 +435,11 @@ func TestTaskPendingAskAnswerApprovalNative(t *testing.T) {
 				f.httpHandler.ApprovalPrimaryURL = "https://home.example.org/mindfs"
 				headers = map[string]string{"Origin": "https://home.example.org", "Sec-Fetch-Site": ""}
 			}
-			for _, want := range []int{200, 409} {
+			first := http.StatusOK
+			if tc.name == "approved-before-execution-retry" {
+				first = http.StatusConflict
+			}
+			for _, want := range []int{first, 409} {
 				code, body := postPendingAskAnswer(t, f.handler, f.taskID, "native", `{"root_id":"root-1","action":"approve"}`, headers)
 				if code != want {
 					t.Fatalf("status %d: %v", code, body)
