@@ -1,0 +1,7 @@
+captured_utc: 2026-12-27T17:45:17.524043+00:00
+command: mindfs task get #296 --json
+exit_code: 0
+selected fields: [{"id": "task_c4669ddc3a817208", "task_number": 296, "root_id": "mindfs", "status": "running", "runflow_id": "run-fc5d81e252647615"}]
+command: mindfs task runs task_c4669ddc3a817208 --json
+exit_code: 0
+selected fields: [{"id": "run-fc5d81e252647615", "task_id": "task_c4669ddc3a817208", "status": "running", "revision": 12}]

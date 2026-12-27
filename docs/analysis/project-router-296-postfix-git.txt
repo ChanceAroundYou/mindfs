@@ -1,0 +1,63 @@
+Author email redacted. Captured UTC: 2026-12-27T17:43:59.858269+00:00
+
+Command: git status --short --branch
+## main
+?? docs/analysis/project-router-296-postfix-api.txt
+?? docs/analysis/project-router-296-postfix-kanban.txt
+?? docs/analysis/project-router-296-postfix-vitest.txt
+
+Command: git show --format=fuller --stat f6a0e2a9
+commit f6a0e2a990ef3e0b858cac6ff4e39d437fd0e20d
+Author:     Chance <redacted-email>
+AuthorDate: Mon Dec 28 01:37:09 2026 +0800
+Commit:     Chance <redacted-email>
+CommitDate: Mon Dec 28 01:37:09 2026 +0800
+
+    fix(project): 在途及时保存同模型思考档位
+
+    Scope: G-WTQ
+
+ docs/analysis/project-router-296-verification.md |  16 ++++
+ web/src/components/task/useProjectWorkspace.ts   |   6 ++
+ web/tests/project-router-browser.mjs             |  10 ++-
+ web/tests/project-router-browser.tsx             |   5 +-
+ web/tests/project_router_browser.py              | 108 +++++++++++++++++++----
+ 5 files changed, 124 insertions(+), 21 deletions(-)
+
+Command: git rev-parse f6a0e2a9^
+02ae29cf5fb5b8c6b1c61bedb7abd00eaf9095d5
+
+Command: git ls-tree f6a0e2a9 -- <paths>
+100644 blob 1b0982aa10d00021e8ad3e37673a230276ddc1cf	server/internal/api/project_router_selection_test.go
+100644 blob ae1468a602c4904414561c232be437a71c2ff183	server/internal/kanban/project_dialog_dispatch.go
+100644 blob d0df0bf269100902dda7ac4c0ac16ead92e5ed10	server/internal/kanban/project_dialog_event.go
+100644 blob 767978627e516ca3f630125cda931425424926c3	server/internal/kanban/project_router_selection_test.go
+100644 blob 6c29039fcb3f5c1e194ea89c3b3226a6b2efe2a2	server/internal/kanban/project_usage.go
+100644 blob 963996dbb916d83910b78311c61256f5c08dba70	web/src/components/task/useProjectWorkspace.ts
+100644 blob 90986d376b03465bf9670a079a7339e6a352ab0e	web/tests/agent-selector-menu-layout.test.mjs
+100644 blob bcaa6463784c5d4950df20482261b1f5fa7db302	web/tests/project-router-browser.mjs
+100644 blob dd5d1f00bec57b5ade233ce45664372240af1fed	web/tests/project-router-browser.tsx
+100644 blob 85a6755aa00995ce6d6eadae38a09c79f28e7d54	web/tests/project-workspace-layout.test.mjs
+100644 blob d35855206865f883fd293b5504270473c4736a3f	web/tests/project-workspace.test.ts
+100644 blob 6de4218beedc4aaded71eea8db2b017890b41371	web/tests/project_router_browser.py
+
+Command: git diff f6a0e2a9 HEAD -- <paths>
+
+Command: git show --format= -- web/src/components/task/useProjectWorkspace.ts
+diff --git a/web/src/components/task/useProjectWorkspace.ts b/web/src/components/task/useProjectWorkspace.ts
+index 337148c7..963996db 100644
+--- a/web/src/components/task/useProjectWorkspace.ts
++++ b/web/src/components/task/useProjectWorkspace.ts
+@@ -175,6 +175,12 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
+   const modelKey = JSON.stringify([view?.project_id, view?.session_key, view?.model, view?.effort]);
+   const selectNext = (agent: string, model: string, effort?: string) => {
+     const change: Selection = { action: "select_agent", agent, model, effort };
++    // Effort changes on the active model affect future snapshots only. Save
++    // them now: consecutive event turns may never expose an idle interval.
++    if (effort !== undefined && view?.model.trim() === [agent, model].filter(Boolean).join(" ")) {
++      setQueued(undefined);
++      return void apply(change);
++    }
+     if (!pending) return void apply(change);
+     setBasis(modelKey);
+     setQueued(change);

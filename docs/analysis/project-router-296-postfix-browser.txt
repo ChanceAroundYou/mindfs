@@ -1,0 +1,13 @@
+baseline: f6a0e2a990ef3e0b858cac6ff4e39d437fd0e20d
+start_utc: 2026-12-27T17:43:19.953423+00:00
+working_directory: .
+command: [".venv/bin/python", "web/tests/project_router_browser.py"]
+exit_code: 0
+--- tool output (bundle asset lines omitted) ---
+vite v5.4.21 building for production...
+transforming...
+✓ 2559 modules transformed.
+rendering chunks...
+✓ built in 36.42s
+390x844 passed
+1280x800 passed

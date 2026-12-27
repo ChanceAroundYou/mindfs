@@ -1,0 +1,22 @@
+baseline: f6a0e2a990ef3e0b858cac6ff4e39d437fd0e20d
+start_utc: 2026-12-27T17:43:19.733047+00:00
+working_directory: web
+command: ["npm", "test", "--", "project-workspace-layout.test.mjs", "project-workspace.test.ts", "agent-selector-menu-layout.test.mjs"]
+exit_code: 0
+--- tool output ---
+npm warn Unknown user config "allow-scripts". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> mindfs-web@0.1.0 test
+> vitest run --config ./vitest.config.ts project-workspace-layout.test.mjs project-workspace.test.ts agent-selector-menu-layout.test.mjs
+
+
+ RUN  v2.1.9 <repo>/web
+
+ ✓ tests/agent-selector-menu-layout.test.mjs (4 tests) 33ms
+ ✓ tests/project-workspace-layout.test.mjs (15 tests) 112ms
+ ✓ tests/project-workspace.test.ts (9 tests) 144ms
+
+ Test Files  3 passed (3)
+      Tests  28 passed (28)
+   Start at  01:43:23
+   Duration  3.84s (transform 1.52s, setup 0ms, collect 2.73s, tests 289ms, environment 7ms, prepare 1.59s)

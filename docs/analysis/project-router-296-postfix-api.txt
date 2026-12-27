@@ -1,0 +1,14 @@
+baseline: f6a0e2a990ef3e0b858cac6ff4e39d437fd0e20d
+start_utc: 2026-12-27T17:43:19.853726+00:00
+working_directory: server
+command: ["go", "test", "-json", "-count=1", "-v", "./internal/api", "-run", "^TestProjectEffortCatalog$"]
+exit_code: 0
+--- tool output ---
+{"Time":"2026-12-28T01:43:29.933002121+08:00","Action":"start","Package":"mindfs/server/internal/api"}
+{"Time":"2026-12-28T01:43:30.507080049+08:00","Action":"run","Package":"mindfs/server/internal/api","Test":"TestProjectEffortCatalog"}
+{"Time":"2026-12-28T01:43:30.50714053+08:00","Action":"output","Package":"mindfs/server/internal/api","Test":"TestProjectEffortCatalog","Output":"=== RUN   TestProjectEffortCatalog\n"}
+{"Time":"2026-12-28T01:43:30.507173554+08:00","Action":"output","Package":"mindfs/server/internal/api","Test":"TestProjectEffortCatalog","Output":"--- PASS: TestProjectEffortCatalog (0.00s)\n"}
+{"Time":"2026-12-28T01:43:30.507179922+08:00","Action":"pass","Package":"mindfs/server/internal/api","Test":"TestProjectEffortCatalog","Elapsed":0}
+{"Time":"2026-12-28T01:43:30.507189522+08:00","Action":"output","Package":"mindfs/server/internal/api","Output":"PASS\n"}
+{"Time":"2026-12-28T01:43:30.51476736+08:00","Action":"output","Package":"mindfs/server/internal/api","Output":"ok  \tmindfs/server/internal/api\t0.581s\n"}
+{"Time":"2026-12-28T01:43:30.514814754+08:00","Action":"pass","Package":"mindfs/server/internal/api","Elapsed":0.582}
