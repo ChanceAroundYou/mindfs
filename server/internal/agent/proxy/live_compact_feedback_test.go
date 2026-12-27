@@ -102,3 +102,31 @@ func TestResponsesOrdinaryUsesMeasuredPrefixAcrossRequests(t *testing.T) {
 		}
 	}
 }
+
+// A new fold changes the bytes already sent. Only a subsequent sticky-only
+// request can certify the new prefix for additions after that request.
+func TestResponsesMeasuredPrefixAfterStickyReuse(t *testing.T) {
+	cfg := codexFoldConfig(t)
+	cfg.NetSavingsTokens, cfg.RailTokens, cfg.BatchInterval = 8192, 100000, 1
+	s, _ := newCodexRoute(t, cfg, codexStreamWithUsage(120000, 117000, 20))
+	const start = `{"model":"gpt-6-luna","store":false,"input":[`
+	const opaque = `{"type":"reasoning","encrypted_content":"opaque"}`
+	pair := strings.TrimSuffix(strings.TrimPrefix(string(codexTestBody()), start), "]}")
+	// Pointer keys include content. Different calls with identical results
+	// would otherwise all be eligible for reuse of the first pointer.
+	pair = strings.Replace(pair, strings.Repeat("A", 40000), strings.Repeat("B", 40000), 1)
+	next := strings.NewReplacer(`"c1"`, `"c3"`, `"c2"`, `"c4"`, "B", "C", "A", "D").Replace(pair)
+	body := opaque + "," + pair + "," + opaque
+	for i, input := range []string{opaque, body, body, body + "," + next + "," + opaque} {
+		postCodexThread(t, s, "session-id", "thread-1", []byte(start+input+"]}"))
+		waitLiveCompactMetadata(t, cfg.ArchiveDir, i+1)
+	}
+	rows := readLiveCompactMetadata(t, cfg.ArchiveDir, 4)
+	if rows[1].Folds.NewBlocks != 1 || rows[2].Folds.StickyBlocks != 1 || rows[2].Folds.NewBlocks != 0 {
+		t.Fatalf("unexpected setup: %+v %+v", rows[1].Folds, rows[2].Folds)
+	}
+	last := rows[3]
+	if last.Folds.StickyBlocks != 1 || last.Folds.NewBlocks != 1 || last.Cost.EstimatedRebuildSource != fold.RebuildSourceMeasuredPrefix || last.Cost.EstimatedRebuildTokens != 3000 {
+		t.Fatalf("policy=%s outcome=%+v folds=%+v", last.PolicyReason, last.Cost, last.Folds)
+	}
+}

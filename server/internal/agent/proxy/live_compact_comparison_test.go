@@ -31,3 +31,13 @@ func TestReplayVariantSkipIsNotEquivalent(t *testing.T) {
 		t.Fatalf("skips: %+v", got)
 	}
 }
+
+func TestReplayPressureLegacyIsSeparateFromApplied(t *testing.T) {
+	rows := followupFixture()
+	rows[0].Shadow = &fold.PolicyShadows{Evidence: "simulated", Lane: "pressure", Baseline: &fold.PolicyShadowTrial{},
+		PressureLegacy: &fold.PolicyShadowTrial{NewBlocks: 1, NewNetTokens: 3000}}
+	got := followupSummary(t, rows).Comparisons["claude"]
+	if got.Trials["pressure_legacy"].Added != 1 || got.Trials["pressure_legacy"].DeltaNetTokens != 3000 || got.Trials["pressure_min_net"].Paired != 0 {
+		t.Fatalf("lost or mislabeled old policy: %+v", got)
+	}
+}

@@ -9836,7 +9836,7 @@ groups:
       - 'server/internal/agent/proxy/fold_golden_test.go:const foldGoldenDir = "/tmp/mindfs-fold-golden"'
       - 'server/internal/agent/fold/engine.go:var ErrVerifyFailed = errors.New("live-compact: fold verification failed")'
       - 'server/internal/agent/fold/engine.go:func (e *Engine) Fold(req Request) (Outcome, error) {'
-      - 'server/internal/agent/fold/engine_helpers.go:func verifyConversation(before *Conversation, folded []byte, adapter Adapter) error {'
+      - 'server/internal/agent/fold/engine_helpers.go:func verifyConversation(before *Conversation, folded []byte, adapter Adapter, out *Outcome) error {'
       - 'server/internal/agent/fold/gate.go:func DecideBudget(cfg Config, est Estimate, cold bool, coldReason string, current int, largeBlock bool) (Budget, Decision) {'
       - 'server/internal/agent/fold/plan.go:func PlanCandidates(body []byte, conv *Conversation, cfg Config, commits *Commits) []Candidate {'
       - 'server/internal/agent/fold/plan.go:func largestPart(parts []Span) Span {'
@@ -15901,7 +15901,7 @@ groups:
       - 'server/internal/api/usecase/session_hygiene.go:rec.activeSeconds = 0'
       - 'server/app/session_hygiene.go:defaultHygieneContextPercent = 70'
       - 'web/src/components/agent/ContextSavingIndicator.tsx:if (hygiene?.enabled) {'
-      - 'web/src/i18n/locales/zh-CN-agents.ts:contextSaving.hygieneActive": "距上次压缩"'
+      - 'web/src/i18n/locales/zh-CN-agents.ts:contextSaving.hygieneActive": "压缩后活跃时长"'
       - 'docs/archive/plans/2026-11-21-session-hygiene-long-session-hint.md:# 超长会话提示：久 × 大 三档 + N 轮后自动触发 harness 压缩'
 
   # ── Router 消息与推进定制 ──────────────────────────────────────────
@@ -27083,8 +27083,15 @@ groups:
     title: "Live Compact 第四期 C：策略滞回与分块重建估算"
     kind: fix
     symptom: "普通热缓存的最终提交组合必须达到净节省下限，归档或渲染失败降额时整批延后而不提交小额；触发与回落目标采用滞回；客户端或配置窗口优先于适配器默认；含图像等非文本块时不再按原始字节线性放大缓存前缀，而是标明估算缺失；预览与执行使用同一策略和估算。"
-    why: "按字节位置线性估算会被 base64 图像或非文本载荷放大，导致误判缓存破坏代价；只按候选初始净节省检查又会在归档失败后提交低于门槛的小额批次。必须按消息块分布与粘性替换估算、不可靠时报告缺失，并把净节省复核放到最终可提交组合上，按可靠分块估算时，缓存重建量不能超过折叠后剩余的整个后缀，归档后按实际净节省重新判定收益。保留冷缓存、超大块与窗口紧急保护。五期必须区分当次实测、同代历史、配置与 harness 默认值，避免用适配器 272k 覆盖 Codex 258400 兜底。从实际 SDK 事件向当前会话传递窗口。重连或切换上下文后拒绝旧请求及旧回调，避免复用过期估算。六期挂接监听器时保留原会话并补发有效窗口或重置，防止首次实测丢失及并发读写。每个候选组合分别记录拒绝原因。影子评估比较普通线、非文本前缀和压力下限，只在单个请求中复用分布，按变体记录超限，禁止改写请求或提交状态。"
+    why: "按字节位置线性估算会被 base64 图像或非文本载荷放大，导致误判缓存破坏代价；只按候选初始净节省检查又会在归档失败后提交低于门槛的小额批次。必须按消息块分布与粘性替换估算、不可靠时报告缺失，并把净节省复核放到最终可提交组合上，按可靠分块估算时，缓存重建量不能超过折叠后剩余的整个后缀，归档后按实际净节省重新判定收益。保留冷缓存、超大块与窗口紧急保护。五期必须区分当次实测、同代历史、配置与 harness 默认值，避免用适配器 272k 覆盖 Codex 258400 兜底。从实际 SDK 事件向当前会话传递窗口。重连或切换上下文后拒绝旧请求及旧回调，避免复用过期估算。六期挂接监听器时保留原会话并补发有效窗口或重置，防止首次实测丢失及并发读写。每个候选组合分别记录拒绝原因。影子评估比较普通线、非文本前缀和压力下限，只在单个请求中复用分布，按变体记录超限，禁止改写请求或提交状态。普通折叠用可核实的历史前缀估计重建开销，连续两次高代价后暂缓。压力小批合并至净省 4096，极限救援须有实测依据，复用时避免重复探测和扫描存活归档。"
     files:
+      - server/internal/agent/fold/prefix_evidence.go
+      - server/internal/agent/proxy/live_compact_feedback.go
+      - server/internal/agent/fold/archive.go
+      - server/internal/agent/fold/engine_helpers.go
+      - server/internal/agent/proxy/cache_sample.go
+      - server/internal/agent/proxy/live_compact_session_snapshot.go
+      - server/internal/agent/proxy/live_compact.go
       - server/internal/agent/fold/policy_shadows.go
       - server/internal/agent/fold/policy_shadow_work.go
       - server/internal/agent/fold/rebuild_shadow.go
@@ -27127,6 +27134,12 @@ groups:
       - server/internal/agent/proxy/live_compact_phase2_test.go
       - docs/upstream-customizations.yaml
     tests:
+      - server/internal/agent/fold/prefix_evidence_test.go
+      - server/internal/agent/proxy/live_compact_feedback_test.go
+      - server/internal/agent/fold/reuse_work_test.go
+      - server/internal/agent/fold/policy_window_test.go
+      - server/internal/agent/fold/archive_protect_test.go
+      - server/internal/agent/proxy/live_compact_phase1_test.go
       - server/internal/agent/fold/policy_shadows_test.go
       - server/internal/agent/fold/rebuild_shadow_test.go
       - server/internal/agent/fold/selection_diagnostics_test.go
@@ -27141,6 +27154,13 @@ groups:
       - server/internal/agent/fold/responses/blocks_test.go
       - server/internal/agent/fold/chat/blocks_test.go
     anchors:
+      - 'server/internal/agent/fold/prefix_evidence_test.go:func TestMeasuredPrefixResolvesOpaqueSuffix('
+      - 'server/internal/agent/proxy/live_compact_feedback_test.go:func TestRecentRebuildDebtRequiresRepeatedComparableBatches('
+      - 'server/internal/agent/proxy/live_compact_feedback_test.go:func TestResponsesOrdinaryUsesMeasuredPrefixAcrossRequests('
+      - 'server/internal/agent/proxy/live_compact_feedback_test.go:func TestResponsesMeasuredPrefixAfterStickyReuse('
+      - 'server/internal/agent/fold/policy_window_test.go:func TestPressureMinimumWithEmergencyEscape('
+      - 'server/internal/agent/fold/reuse_work_test.go:func TestStickyRenderNeedsNoSecondProbe('
+      - 'server/internal/agent/fold/archive_protect_test.go:func TestSweepProtectedLazyConcurrentCallbackRunsOnce('
       - 'server/internal/agent/pool_window_test.go:func TestPoolConcurrentOpenBindsClaudeWindowToWinningEntry('
       - 'server/internal/agent/claude/window_test.go:func TestClaudeWindowObserverReplaysEffectiveResult('
       - 'server/internal/agent/fold/selection_diagnostics_test.go:func TestSelectionRejectionsKeepMixedReasons('
@@ -27169,8 +27189,13 @@ groups:
     title: "Live Compact 第四期 D：首次精简配置贯通与账本/回读观测"
     kind: feature
     symptom: "配置文件和启动参数可独立开关首次精简并调整窗口/阈值，含逐 harness 覆盖且显式 CLI 优先；账本区分未精简分母、线体净节省、非缓存输入与改写后可归因的缓存增量重建并兼容旧账本；接口与工具回读信号按逻辑归档范围去重并持久化，只记元数据，明确估算与实测，保留原文与敏感值。"
-    why: "首次精简策略需要可按节点/配置调节，且诊断必须能区分请求改写前后的真实线体节省、未缓存输入与缓存重建归因；否则容易把估算当实测、把重复回读计成多次、把旧账本误算成新样本，或在日志泄漏原文/命令/路径。合上游时丢失会导致配置入口失效、观测口径失真或回读去重/隐私保护退化。五期为主请求单列有界异步元数据，保留未改写分母、会话分组与证据来源，禁止将元数据模拟当成账单或端到端实测。六期保留实际缓存字段存在性与来源。离线回放按进程、会话代次及连续样本关联折叠前后用量。中断和缺失单列，防止将旧数据、未上报写入或模拟收益当作真实节省。"
+    why: "首次精简策略需要可按节点/配置调节，且诊断必须能区分请求改写前后的真实线体节省、未缓存输入与缓存重建归因；否则容易把估算当实测、把重复回读计成多次、把旧账本误算成新样本，或在日志泄漏原文/命令/路径。合上游时丢失会导致配置入口失效、观测口径失真或回读去重/隐私保护退化。五期为主请求单列有界异步元数据，保留未改写分母、会话分组与证据来源，禁止将元数据模拟当成账单或端到端实测。六期保留实际缓存字段存在性与来源。离线回放按进程、会话代次及连续样本关联折叠前后用量。中断和缺失单列，防止将旧数据、未上报写入或模拟收益当作真实节省。默认面板分开展示新增与仅复用，避免把传输缩减比例误读为上下文占比或费用节省。"
     files:
+      - server/internal/agent/fold/ledger_recent.go
+      - web/src/components/agent/ContextSavingIndicator.tsx
+      - web/src/services/agent/contextSaving.ts
+      - web/src/i18n/locales/zh-CN-agents.ts
+      - web/src/i18n/locales/en-US-agents.ts
       - server/cmd/live-compact-report/main.go
       - server/internal/agent/proxy/live_compact_followup.go
       - server/internal/agent/proxy/live_compact_comparison.go
@@ -27203,6 +27228,9 @@ groups:
       - docs/plans/PLAN_HISTORY.md
       - docs/upstream-customizations.yaml
     tests:
+      - server/internal/agent/fold/ledger_recent_test.go
+      - web/tests/context-saving-window.test.mjs
+      - web/tests/context-saving-chip.test.mjs
       - server/cmd/live-compact-report/main_test.go
       - server/internal/agent/proxy/live_compact_followup_test.go
       - server/internal/agent/proxy/live_compact_comparison_test.go
@@ -27216,6 +27244,9 @@ groups:
       - server/internal/agent/proxy/phase4_observability_test.go
       - server/internal/agent/proxy/phase4_candidate_replay_test.go
     anchors:
+      - 'server/internal/agent/fold/ledger_recent_test.go:func TestRecentFoldsSeparateLegacyAndFirstForward('
+      - 'server/internal/agent/proxy/live_compact_comparison_test.go:func TestReplayPressureLegacyIsSeparateFromApplied('
+      - 'web/tests/context-saving-window.test.mjs:Live Compact keeps the screenshot'
       - 'server/cmd/live-compact-report/main_test.go:func TestReportRequiresObservedMetadata('
       - 'server/cmd/live-compact-report/main_test.go:func TestReportEqualWritePriceDoesNotRequireWriteCounter('
       - 'server/internal/agent/proxy/live_compact_comparison_test.go:func TestReplayShadowSeparatesAppliedAndSimulated('
