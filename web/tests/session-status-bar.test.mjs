@@ -189,3 +189,18 @@ test("状态条容器常驻，字段按 harness 上报情况逐项显示", async
   const idle = render([]);
   assert.match(idle, /data-testid="session-status-bar"/, "空会话加载期状态条位置稳定");
 });
+
+
+test("项目上轮输入和已知上下文共用状态行，已知上下文优先", async () => {
+  const React = (await import("react")).default;
+  const { renderToString } = await import("react-dom/server");
+  const { SessionViewerStatusBar } = await import("../src/components/session/SessionViewerStatusBar.tsx");
+  const make = (window) => renderToString(React.createElement(SessionViewerStatusBar, {
+    exchanges: [{ role: "agent", agent: "codex", context_window: window }],
+    themeColor: "#000", fallbackInput: "上轮输入 333K",
+  }));
+  assert.match(make(undefined), /上轮输入 333K/);
+  const actual = make({ totalTokens: 17000, modelContextWindow: 258000 });
+  assert.doesNotMatch(actual, /上轮输入/);
+  assert.match(actual, /17\/258K/);
+});

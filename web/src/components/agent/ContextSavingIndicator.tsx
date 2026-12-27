@@ -33,7 +33,7 @@ export function ContextSavingIndicator(props: ContextSavingIndicatorProps) {
   const { saving, open, loading, error, savedBytes, hygiene, visible, compacting: compactBusy, setOpen, handleOpen, compact } = useContextSaving(props);
 
   if (!visible && props.project && saving && !error) {
-    return <span style={{ whiteSpace: "nowrap", fontSize: COMPOSER_CHIP_FONT_SIZE, color: "var(--text-secondary)" }}>
+    return <span style={{ display: "inline-flex", alignItems: "center", height: "20px", padding: "0 8px", borderRadius: "999px", border: "1px solid var(--border-color)", whiteSpace: "nowrap", fontSize: COMPOSER_CHIP_FONT_SIZE, color: "var(--text-secondary)", fontWeight: 600 }}>
       {t("pr.noSaving")}
     </span>;
   }

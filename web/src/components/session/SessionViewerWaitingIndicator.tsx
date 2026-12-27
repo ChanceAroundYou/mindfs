@@ -35,6 +35,7 @@ export function SessionViewerWaitingIndicator({
   isDelegating,
   isAwaitingAnswer,
   streamStatusText,
+  waitingLabel,
   activity,
   rootColor,
   t,
@@ -44,6 +45,7 @@ export function SessionViewerWaitingIndicator({
   isDelegating?: boolean;
   isAwaitingAnswer?: boolean;
   streamStatusText?: string;
+  waitingLabel?: string;
   activity?: SessionActivity;
   rootColor?: string | null;
   t: (key: any) => string;
@@ -69,7 +71,7 @@ export function SessionViewerWaitingIndicator({
         ? t(`session.activity.${activity.kind}`)
       : isStreaming
         ? streamStatusText || t("session.generating")
-        : t("session.sentWaiting");
+        : waitingLabel || t("session.sentWaiting");
   const awaitingColor = String(rootColor || "").trim() || "var(--accent-color)";
   return (
     <div style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "10px", lineHeight: "16px", color: "var(--text-secondary)" }}>
@@ -82,7 +84,7 @@ export function SessionViewerWaitingIndicator({
             : { width: "8px", height: "8px", borderRadius: "50%", background: awaitingColor, animation: "pulse 1s infinite" }
         }
       />
-      {activity ? label : shortenWaitingText(label)}
+      {activity || (isAwaiting && !isStreaming && waitingLabel) ? label : shortenWaitingText(label)}
       {isAwaitingAnswer && !awaitingAnswer ? <span> · {t("session.awaitingAnswer")}</span> : null}
       {activity?.kind === "scheduled_wait" && activity.wake_at_ms ? (
         <span>{activity.wake_at_ms <= now ? t("session.activity.confirming") : `${formatRemaining(activity.wake_at_ms - now)} · ${t("session.activity.estimatedWake")} ${new Date(activity.wake_at_ms).toLocaleTimeString()}`}</span>

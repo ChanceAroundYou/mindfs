@@ -389,6 +389,7 @@ function SessionViewerInner({
       session={session}
       agents={agents}
       themeColor={themeColor}
+      fallbackInput={externalHistory?.inputLabel}
     />
   );
 
@@ -445,7 +446,7 @@ function SessionViewerInner({
                   left={
                     <SessionViewerWaitingIndicator
                       isAwaiting={isAwaiting} isStreaming={isStreaming} isDelegating={isDelegating} isAwaitingAnswer={isAwaitingAnswer}
-                      streamStatusText={streamStatusText} activity={isAwaiting ? activity : undefined} rootColor={rootColor} t={t}
+                      streamStatusText={streamStatusText} waitingLabel={externalHistory?.waitingLabel} activity={isAwaiting ? activity : undefined} rootColor={rootColor} t={t}
                     />
                   }
                   right={tailStatus}

@@ -1,7 +1,8 @@
 export const zhCNProjects = {
+  "pr.waiting": "已接收",
   "pr.sending": "发送中…",
   "pr.turnInput": "上轮输入 {count}",
-  "pr.noSaving": "请求缩减 暂无记录",
+  "pr.noSaving": "请求缩减 未启用",
   "pr.partial": "任务已保留，尚未接管。请在项目对话的「项目计划」中查看任务权限与恢复。",
   "pr.display": "项目视图",
   "pr.board": "任务看板",

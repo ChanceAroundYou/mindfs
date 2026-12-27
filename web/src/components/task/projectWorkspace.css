@@ -450,15 +450,3 @@
 @container (max-width: 349px) {
   .pr-create span, .pr-task-count { display: none; }
 }
-
-.pr-feedback {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 2px 12px;
-  font-size: 11px;
-  color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-.pr-feedback span:only-child { margin-inline-start: auto; }

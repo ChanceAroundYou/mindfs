@@ -344,3 +344,8 @@ test("没读到用量的样本只留在账本里，不再在胶囊里提示", ()
   assert.doesNotMatch(zh, /"contextSaving\.usageMissing":/);
   assert.doesNotMatch(en, /"contextSaving\.usageMissing":/);
 });
+
+test("项目 Router 未启用请求缩减时明确提示状态", () => {
+  const locale = read("../src/i18n/locales/zh-CN-projects.ts");
+  assert.match(locale, /"pr\.noSaving":\s*"请求缩减 未启用"/);
+});
