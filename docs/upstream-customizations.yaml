@@ -27894,6 +27894,7 @@ groups:
     symptom: "多节点会话事件触发整组重拉，切账号、切节点或主动刷新时可能复用旧快照。"
     why: "按账户和节点合并读取，对真实变更补拉，并保留失败节点。窗口快照容量有界，主动刷新绕过旧请求。"
     files:
+      - web/tests/multi-account-partition.test.mjs
       - "web/src/app/appSession.ts"
       - "web/src/app/nodeRequestFlights.ts"
       - "web/src/app/realtimeWsHandlers.ts"
@@ -27915,6 +27916,7 @@ groups:
       - "web/tests/session-window-cache-behavior.test.ts"
       - "web/tests/session-window-fetch-reuse.test.mjs"
     tests:
+      - web/tests/multi-account-partition.test.mjs
       - "web/tests/multi-project-event-node.test.ts"
       - "web/tests/node-request-flights.test.ts"
       - "web/tests/node-unreachable-auto-retry.test.mjs"
