@@ -25241,6 +25241,9 @@ groups:
       # 核对任务归属和失联时间，同号重放只认原快照，保留完整读取和输出约束。
       - server/internal/kanban/project_review_owner_test.go
       - docs/analysis/project-review-timeout.md
+      # 项目唤醒上下文对照仅记录离线字节与工具次数。
+      - docs/analysis/project-router-usage.md
+      - server/internal/kanban/project_router_usage_test.go
       - server/internal/kanban/project_effect_receipt.go
       - server/internal/api/project_action_approval_test.go
       - server/internal/kanban/acceptance_store.go
