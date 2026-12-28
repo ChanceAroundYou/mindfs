@@ -7,6 +7,7 @@ export type MainViewSwitcherProps = {
   value: MainViewMode;
   onChange: (mode: MainViewMode) => void;
   accentColor?: string;
+  compact?: boolean;
 };
 
 // 左栏底部的四态切换器：主区内容的唯一手动入口（见 docs/archive/specs/main-view-switching-design.md）。
@@ -48,7 +49,7 @@ const LABEL_KEYS = {
   chat: "view.chat",
 } as const;
 
-export function MainViewSwitcher({ value, onChange, accentColor }: MainViewSwitcherProps) {
+export function MainViewSwitcher({ value, onChange, accentColor, compact = false }: MainViewSwitcherProps) {
   const { t } = useI18n();
   const accent = accentColor || "var(--accent-color)";
   return (
@@ -60,7 +61,7 @@ export function MainViewSwitcher({ value, onChange, accentColor }: MainViewSwitc
         display: "grid",
         gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
         gap: 2,
-        padding: 6,
+        padding: compact ? "0 4px" : 6,
         borderTop: "1px solid var(--border-color)",
         background: "var(--mindfs-panel-bg, transparent)",
       }}
@@ -79,8 +80,10 @@ export function MainViewSwitcher({ value, onChange, accentColor }: MainViewSwitc
               display: "flex",
               flexDirection: "column",
               alignItems: "center",
-              gap: 3,
-              padding: "6px 2px",
+              gap: compact ? 2 : 3,
+              justifyContent: "center",
+              minHeight: compact ? 44 : undefined,
+              padding: compact ? "0 2px" : "6px 2px",
               border: "none",
               borderRadius: 8,
               cursor: "pointer",

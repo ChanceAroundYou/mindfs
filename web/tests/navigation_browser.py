@@ -24,6 +24,13 @@ def run(page, script, width):
 
     tabs = page.get_by_role("tab")
     check("pc/chat/")
+    bar = page.get_by_role("tablist")
+    assert tabs.count() == 4
+    assert bar.bounding_box()["height"] <= 46, bar.bounding_box()
+    assert tabs.evaluate_all("ts=>ts.every(t=>t.clientHeight>=44 && t.clientWidth>=44 && t.scrollWidth<=t.clientWidth)")
+    page.evaluate("document.documentElement.style.setProperty('--mindfs-safe-area-bottom','18px')")
+    assert page.locator("nav").bounding_box()["height"] == bar.bounding_box()["height"] + 18
+    page.evaluate("document.documentElement.style.removeProperty('--mindfs-safe-area-bottom')")
     tabs.nth(0).click()
     tabs.nth(1).click()
     page.locator("#task").click()

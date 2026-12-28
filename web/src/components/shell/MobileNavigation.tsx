@@ -29,6 +29,6 @@ export function MobileNavigation(props: { value: MainViewMode; onChange: (mode: 
     };
   }, []);
   return typing ? null : <nav style={{ width: "100%", paddingBottom: "var(--mindfs-safe-area-bottom, env(safe-area-inset-bottom, 0px))" }}>
-    <MainViewSwitcher {...props} />
+    <MainViewSwitcher {...props} compact />
   </nav>;
 }

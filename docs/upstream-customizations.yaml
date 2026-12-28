@@ -28673,7 +28673,7 @@ groups:
     title: "工作台概览、跨页面导航与会话输入恢复"
     kind: feature
     symptom: "切换看板会清空输入，切换会话可能串稿。返回时项目和任务丢失，工作台重复任务操作，离线同步覆盖实时消息。"
-    why: "以节点、项目和目标隔离草稿与历史，确认回执匹配提交版本。移动端直达四个主视图，会话项目徽标以图标直达主控，项目选择器保持实色，附件区仅展示附件和操作，工作台聚合需要关注的信息。同步失败不得丢失实时进度。"
+    why: "以节点、项目和目标隔离草稿与历史，确认回执匹配提交版本。移动端四个主视图使用紧凑底栏，保留 44px 触控高度和安全区。会话项目徽标以图标直达主控，项目选择器保持实色，附件区仅展示附件和操作，工作台聚合需要关注的信息。同步失败不得丢失实时进度。"
     files:
       - web/src/app/AppRootView.tsx
       - web/src/app/appPath.ts
@@ -28722,6 +28722,7 @@ groups:
       - web/src/components/session/useSessionViewerScroll.ts
       - web/src/components/session/useSessionWindowing.ts
       - web/src/components/shell/MobileNavigation.tsx
+      - web/src/components/shell/MainViewSwitcher.tsx
       - web/src/components/task/ConversationView.tsx
       - web/src/components/task/ProjectWorkspace.tsx
       - web/src/components/task/TaskBoardView.tsx
