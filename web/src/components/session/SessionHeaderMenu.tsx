@@ -23,6 +23,7 @@ export function SessionHeaderMenu({
   onRename,
   onArchive,
   onDelete,
+  onOpenProjectFiles,
 }: {
   agent?: string;
   rootId?: string | null;
@@ -36,9 +37,10 @@ export function SessionHeaderMenu({
   /** 有回合在跑（presence !== idle）。 */
   running?: boolean;
   /** 重命名：弹输入框与落库都在 app 层（视图层不许直接调 dialog 服务）。 */
-  onRename: () => void;
-  onArchive: (archived: boolean) => void;
-  onDelete: () => void;
+  onOpenProjectFiles?: () => void;
+  onRename?: () => void;
+  onArchive?: (archived: boolean) => void;
+  onDelete?: () => void;
 }) {
   const { t } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -58,12 +60,14 @@ export function SessionHeaderMenu({
 
   const closeMenu = () => setMenuOpen(false);
   const identityNumber = sessionKey ? shortSessionKey(sessionKey) : "";
+  const menuLabel = onOpenProjectFiles ? t("session.projectMenu") : t("sessionList.menu");
+  const copyLabel = onOpenProjectFiles ? t("session.copyProject") : t("sessionHealth.copyIdentity");
   const identityText = [
     `${t("sessionHealth.identityNode")}: ${nodeLabel || "-"}`,
     `${t("sessionHealth.identityProject")}: ${projectName || "-"}`,
     `${t("sessionHealth.identitySession")}: ${sessionName || "-"}`,
     `${t("sessionHealth.identityNumber")}: ${identityNumber || "-"}`,
-  ].join("\n");
+  ].slice(0, onOpenProjectFiles ? 2 : 4).join("\n");
   const copyIdentity = () => {
     void copyText(identityText)
       .then(() => {
@@ -84,8 +88,8 @@ export function SessionHeaderMenu({
       <button
         type="button"
         onClick={() => setMenuOpen((open) => !open)}
-        aria-label={t("sessionList.menu")}
-        title={t("sessionList.menu")}
+        aria-label={menuLabel} aria-expanded={menuOpen}
+        title={menuLabel}
         style={{
           width: "28px",
           height: "28px",
@@ -112,7 +116,8 @@ export function SessionHeaderMenu({
             position: "absolute",
             top: "calc(100% + 6px)",
             right: 0,
-            width: "min(260px, calc(100vw - 16px))",
+            width: "min(260px, calc(100vw - 64px))",
+            boxSizing: "border-box",
             padding: "6px",
             borderRadius: "10px",
             border: "1px solid var(--border-color)",
@@ -125,8 +130,8 @@ export function SessionHeaderMenu({
           <button
             type="button"
             onClick={copyIdentity}
-            title={identityCopied ? t("sessionHealth.copied") : t("sessionHealth.copyIdentity")}
-            aria-label={identityCopied ? t("sessionHealth.copied") : t("sessionHealth.copyIdentity")}
+            title={identityCopied ? t("sessionHealth.copied") : copyLabel}
+            aria-label={identityCopied ? t("sessionHealth.copied") : copyLabel}
             style={{
               position: "absolute",
               top: 8,
@@ -158,16 +163,24 @@ export function SessionHeaderMenu({
           </button>
           <div style={{ padding: "6px 8px 9px", borderBottom: "1px solid var(--border-color)", display: "flex", flexDirection: "column", gap: 4 }}>
             <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-secondary)", letterSpacing: "0.02em" }}>
-              {t("sessionHealth.identity")}
+              {onOpenProjectFiles ? t("session.projectInfo") : t("sessionHealth.identity")}
             </span>
             {identityRow(t("sessionHealth.identityNode"), nodeLabel)}
             {identityRow(t("sessionHealth.identityProject"), projectName)}
-            {identityRow(t("sessionHealth.identitySession"), sessionName)}
-            {identityRow(t("sessionHealth.identityNumber"), identityNumber)}
+            {!onOpenProjectFiles && identityRow(t("sessionHealth.identitySession"), sessionName)}
+            {!onOpenProjectFiles && identityRow(t("sessionHealth.identityNumber"), identityNumber)}
           </div>
+          {onOpenProjectFiles ? (
+            <button type="button" style={menuItemStyle} onClick={() => { closeMenu(); onOpenProjectFiles(); }}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+              </svg>
+              {t("session.projectFiles")}
+            </button>
+          ) : <>
           <button type="button" onClick={() => {
               closeMenu();
-              onRename();
+              onRename?.();
             }} style={menuItemStyle}>
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M12 20h9" />
@@ -198,7 +211,7 @@ export function SessionHeaderMenu({
             type="button"
             onClick={() => {
               closeMenu();
-              onArchive(!archived);
+              onArchive?.(!archived);
             }}
             style={menuItemStyle}
           >
@@ -213,7 +226,7 @@ export function SessionHeaderMenu({
             type="button"
             onClick={() => {
               closeMenu();
-              onDelete();
+              onDelete?.();
             }}
             style={{ ...menuItemStyle, color: "#dc2626" }}
           >
@@ -226,6 +239,7 @@ export function SessionHeaderMenu({
             </svg>
             {t("common.delete")}
           </button>
+          </>}
         </div>
       ) : null}
     </div>

@@ -28871,3 +28871,23 @@ groups:
       - web/tests/project-chat-progress.test.ts
     anchors:
       - 'web/src/components/session/useTargetSeqScroll.ts:  const jumpToCurrentTurn = () => {'
+  - id: G-WUX
+    title: "空白会话的项目导航和工作树开关"
+    kind: feature
+    symptom: "空白会话页缺少项目入口，未开启的工作树外观像禁用警告。"
+    why: "发送第一条消息前也需要确认目标项目、访问主控和选择工作树。"
+    boundary: "复用会话标题栏，未选会话仅提供项目操作。开关与内存胶囊等高，保留分支选择器。"
+    files:
+      - web/src/components/action/ComposerTopChips.tsx
+      - web/src/components/app/SessionMainContent.tsx
+      - web/src/components/session/SessionHeaderMenu.tsx
+      - web/src/components/session/SessionViewerHeader.tsx
+      - web/src/i18n/locales/en-US-sessions.ts
+      - web/src/i18n/locales/zh-CN-sessions.ts
+    tests:
+      - web/tests/session-maintenance.test.mjs
+      - web/tests/fixtures/empty-chat.tsx
+      - web/tests/empty-chat-browser.py
+    anchors:
+      - 'web/src/components/action/ComposerTopChips.tsx:aria-pressed={createWorktree}'
+      - 'web/src/components/app/SessionMainContent.tsx:onOpenProjectFiles: openProjectFiles'

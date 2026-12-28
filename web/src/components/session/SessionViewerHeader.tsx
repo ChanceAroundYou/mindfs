@@ -40,7 +40,7 @@ export function SessionViewerHeader({ nodeId, interactionMode, rootId, rootColor
   >
     {!editing && rootId ? (
       <ProjectChatBadge rootId={rootId} nodeId={nodeId || undefined} rootColor={rootColor}
-        rootDisplayName={rootDisplayName} onRootClick={onRootClick} maxWidth="40%" />
+        rootDisplayName={rootDisplayName} onRootClick={onRootClick} maxWidth={displayName ? "40%" : "100%"} />
     ) : null}
     {editing ? (
       <InlineEditor value={edit.name} label={t("sessionList.rename")}

@@ -210,12 +210,13 @@ test("面板正文有统一左右内边距，窄屏同样生效", () => {
 });
 
 test("菜单保留复制会话信息，复制按钮是容器右上角的纯图标", () => {
-  assert.match(headerMenu, /title=\{identityCopied \? t\("sessionHealth\.copied"\) : t\("sessionHealth\.copyIdentity"\)\}/);
+  assert.match(headerMenu, /const copyLabel = onOpenProjectFiles \? t\("session\.copyProject"\) : t\("sessionHealth\.copyIdentity"\)/);
+  assert.match(headerMenu, /title=\{identityCopied \? t\("sessionHealth\.copied"\) : copyLabel\}/);
   assert.match(headerMenu, /aria-label=\{identityCopied \?/);
   // 按钮钉在菜单容器右上角：绝对定位 + top/right 8px，而不是标题行右侧。
   assert.match(headerMenu, /position: "absolute",\s*top: 8,\s*right: 8,/);
   // 纯图标：文案只出现在 title/aria-label，按钮内不渲染文字。
-  assert.equal((headerMenu.match(/sessionHealth\.copyIdentity/g) ?? []).length, 2);
+  assert.equal((headerMenu.match(/identityCopied \? t\("sessionHealth\.copied"\) : copyLabel/g) ?? []).length, 2);
   assert.doesNotMatch(headerMenu, />\s*\{t\("sessionHealth\.(copied|copyIdentity)"\)\}\s*</);
   assert.match(hook, /if \(!detail\?\.sessionKey\) return;/);
 });
