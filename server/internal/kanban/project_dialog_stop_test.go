@@ -55,10 +55,43 @@ func TestProjectDialogStop(t *testing.T) {
 	agent.waitStart(t, c.ContextKey)
 	next := f.post(t, lcDeltaUser("next", "u3", "r3", "main"))
 	target(active.ID)
+	turn := f.svc.workspaceTurn(c)
+	turn.SetReplyActivity("generating")
+	if f.svc.WorkspaceActivity(c, active.ID) != "generating" || f.svc.WorkspaceActivity(c, next.ID) != "" {
+		t.Fatal("activity must belong to the active message")
+	}
+	otherContext := c
+	otherContext.SessionKey = "other"
+	if f.svc.WorkspaceActivity(otherContext, active.ID) != "" {
+		t.Fatal("activity crossed sessions")
+	}
+	finish := turn.BeginReplyTool()
+	finishOther := turn.BeginReplyTool()
+	finish()
+	if f.svc.WorkspaceActivity(c, active.ID) != "tool" {
+		t.Fatal("parallel tool was lost")
+	}
+	finishOther()
+	if f.svc.WorkspaceActivity(c, active.ID) != "" {
+		t.Fatal("stale generating status after tool")
+	}
+	turn.SetReplyQuestion("ask", true)
+	turn.SetReplyQuestion("old", false)
+	if f.svc.WorkspaceActivity(c, active.ID) != "awaiting" {
+		t.Fatal("late answer cleared the current question")
+	}
+	turn.SetReplyQuestion("ask", false)
+	if f.svc.WorkspaceActivity(c, active.ID) != "" {
+		t.Fatal("stale question")
+	}
 	stop(active.ID)
 	agent.waitStart(t, c.ContextKey)
 	stop(active.ID)
 	target(next.ID)
+	turn.SetReplyActivity("thinking")
+	if f.svc.WorkspaceActivity(c, active.ID) != "" || f.svc.WorkspaceActivity(c, next.ID) != "" {
+		t.Fatal("stopped turn changed the new turn")
+	}
 	if err := commitProjectDialogAnswer(ctx, f.rs.taskStore(), active, "late"); !errors.Is(err, ErrProjectInboxRevoked) {
 		t.Fatalf("late reply: %v", err)
 	}

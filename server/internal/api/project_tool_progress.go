@@ -40,6 +40,8 @@ func (p *projectToolProgress) instrument(turn *kanban.ProjectContextTurn, specs 
 			continue
 		}
 		out[i].Handler = func(ctx context.Context, args json.RawMessage) (string, error) {
+			finish := turn.BeginReplyTool()
+			defer finish()
 			entry := &projectToolEntry{ref: turn.Ref, owner: turn.OwnerID, root: turn.RootID, project: turn.ProjectID, key: turn.SessionKey, message: id}
 			p.mu.Lock()
 			p.serial++

@@ -206,7 +206,7 @@ export const enUSSessions = {
   "session.activity.estimatedWake": "Estimated wake",
   "session.activity.confirming": "Awaiting confirmation",
   "session.generating": "Generating...",
-  "session.sentWaiting": "Sent, waiting for response...",
+  "session.sentWaiting": "Waiting for reply",
   "session.subagentRunning": "Subagent running",
   "session.awaitingAnswer": "Waiting for your answer",
   "session.relatedFiles": "Related files {count}",

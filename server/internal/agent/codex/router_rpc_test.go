@@ -62,15 +62,12 @@ func TestRouterExchangeFailsClosed(t *testing.T) {
 }
 
 func TestRouterExchangeActivityWithoutDuplicateText(t *testing.T) {
-	var activity int
+	var activity []any
 	var text string
 	s := routerSession{model: "astra", tools: routerWireTestSpecs(), update: func(e types.Event) {
 		switch e.Type {
 		case types.EventTypeRouterActivity:
-			activity++
-			if e.Data != nil {
-				t.Fatal("unexpected activity payload")
-			}
+			activity = append(activity, e.Data)
 		case types.EventTypeMessageChunk:
 			text += e.Data.(types.MessageChunk).Content
 		}
@@ -82,8 +79,8 @@ func TestRouterExchangeActivityWithoutDuplicateText(t *testing.T) {
 	if err := s.exchange(t.Context(), strings.NewReader(readyRouter+events+doneRouter), &bytes.Buffer{}, "brief"); err != nil {
 		t.Fatal(err)
 	}
-	if activity != 2 || text != "OK" {
-		t.Fatalf("activity=%d text=%q", activity, text)
+	if len(activity) != 2 || activity[0] != types.RouterThinking || activity[1] != types.RouterGenerating || text != "OK" {
+		t.Fatalf("activity=%v text=%q", activity, text)
 	}
 }
 

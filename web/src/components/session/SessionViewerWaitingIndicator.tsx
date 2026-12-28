@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import type { SessionActivity } from "../../shared/sessionActivity";
 
 /**
- * 尾行左侧文案最多 7 个字。i18n 文案已经压短，但 streamStatusText 来自 harness
+ * 尾行的本地化状态完整展示。streamStatusText 来自 harness
  * 事件（`event.data.message`），可能是长句；超长时保留前 6 个字加省略号。
  */
 export function shortenWaitingText(value: string): string {
@@ -35,7 +35,7 @@ export function SessionViewerWaitingIndicator({
   isDelegating,
   isAwaitingAnswer,
   streamStatusText,
-  waitingLabel,
+  sending,
   activity,
   rootColor,
   t,
@@ -45,7 +45,7 @@ export function SessionViewerWaitingIndicator({
   isDelegating?: boolean;
   isAwaitingAnswer?: boolean;
   streamStatusText?: string;
-  waitingLabel?: string;
+  sending?: boolean;
   activity?: SessionActivity;
   rootColor?: string | null;
   t: (key: any) => string;
@@ -67,14 +67,16 @@ export function SessionViewerWaitingIndicator({
     ? t("session.awaitingAnswer")
     : delegating
       ? t("session.subagentRunning")
-      : activity
-        ? t(`session.activity.${activity.kind}`)
-      : isStreaming
-        ? streamStatusText || t("session.generating")
-        : waitingLabel || t("session.sentWaiting");
+      : sending
+        ? t("session.sending")
+        : activity
+          ? t(`session.activity.${activity.kind}`)
+          : isStreaming
+            ? shortenWaitingText(streamStatusText || "") || t("session.generating")
+            : t("session.sentWaiting");
   const awaitingColor = String(rootColor || "").trim() || "var(--accent-color)";
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "10px", lineHeight: "16px", color: "var(--text-secondary)" }}>
+    <div role="status" style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "10px", lineHeight: "16px", whiteSpace: "nowrap", color: "var(--text-secondary)" }}>
       <span
         style={
           hollow
@@ -84,7 +86,7 @@ export function SessionViewerWaitingIndicator({
             : { width: "8px", height: "8px", borderRadius: "50%", background: awaitingColor, animation: "pulse 1s infinite" }
         }
       />
-      {activity || (isAwaiting && !isStreaming && waitingLabel) ? label : shortenWaitingText(label)}
+      {label}
       {isAwaitingAnswer && !awaitingAnswer ? <span> · {t("session.awaitingAnswer")}</span> : null}
       {activity?.kind === "scheduled_wait" && activity.wake_at_ms ? (
         <span>{activity.wake_at_ms <= now ? t("session.activity.confirming") : `${formatRemaining(activity.wake_at_ms - now)} · ${t("session.activity.estimatedWake")} ${new Date(activity.wake_at_ms).toLocaleTimeString()}`}</span>
