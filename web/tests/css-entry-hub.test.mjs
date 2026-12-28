@@ -75,7 +75,15 @@ test("index.css 拼接结果与拆分前基线加 KaTeX 降级样式逐字节一
   const original = gitShow("web/src/index.css");
   const marker = ".markdown-document-shell {";
   assert.equal(original.split(marker).length, 2, "拆分前基线应有唯一的样式插入点");
-  const expected = original.replace(marker, readableMathErrors + marker);
+  let expected = original.replace(marker, readableMathErrors + marker);
+  // 94ab4bc7 为项目选择菜单新增两个浅色主题的不透明背景。
+  for (const [anchor, addition] of [
+    ["  --menu-bg: rgba(255, 252, 247, 0.96);\n", "  --menu-solid-bg: #fffdf7;\n"],
+    ["  --menu-bg: rgba(246, 248, 241, 0.96);\n", "  --menu-solid-bg: #f6f8f1;\n"],
+  ]) {
+    assert.equal(expected.split(anchor).length, 2, "主题样式插入点必须唯一");
+    expected = expected.replace(anchor, anchor + addition);
+  }
   const actual = stripHubWrapper("src/index.css", flatten("src/index.css"));
   assert.equal(actual, expected, "src/index.css 的拼接结果与已确认的样式基线不符");
 });
