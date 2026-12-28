@@ -883,3 +883,15 @@ JSON test events: 8610 pass, 18 skip, 0 fail
 完整原始回执留在 /dev/shm/task317-go-fixed.log。本轮 go run ./scripts/check-upstream 仍 exit 0，覆盖 5013 个 delta 文件、669 组。此前通过的 Web 全量和浏览器证据适用于本次三项改动之外的同一 Web tree；修复提交只修改上述 Go 测试文件。
 
 0ecb3c92 仍基于 dbfa69c9。main 的 44554ada 新增 split-intake recovery 测试依旧未集成、未纳入本轮门禁。Go 全量修复已完成，但发布阶段仍须先完成独立复核并重新纳入主干增量。本次没有 main 写入、推送或部署。
+
+本轮在干净树 f945a4e650f974651677a0b111cf64312142c328 构建，该提交相对受测 0ecb3c92 仅增补本报告。构建退出 0，Vite 保留大 chunk 警告。
+
+```text
+GIT_DIR="$(git rev-parse --absolute-git-dir)" GIT_WORK_TREE="$PWD" GOMAXPROCS=2 make build
+✓ built in 45.05s
+ui-manifest: web/dist/ui-manifest.json files=289 build=v0.5.7-6000-1176-gf945a4e6 min_server=v0.5.7-6000-1176-gf945a4e6
+vcs.revision=f945a4e650f974651677a0b111cf64312142c328
+vcs.modified=false
+1a5c96a78857175b9c94ebd53b6e968279db35973b8ec4eb64c6325196569f7e  ./mindfs
+cbe68525e1cc763882915caf71d82852c9de99dc4bdc30dfa55f7dfbaa604038  web/dist/ui-manifest.json
+```
