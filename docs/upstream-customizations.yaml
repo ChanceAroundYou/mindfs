@@ -10584,6 +10584,7 @@ groups:
     files:
       - server/internal/kanban/types.go
       - server/internal/kanban/task_store.go
+      - server/internal/kanban/stop_scope_terminal_recovery.go
       - server/internal/kanban/task_store_scan.go
       - server/internal/kanban/task_store_migrate.go
       - server/internal/kanban/task_store_archive.go
@@ -10642,7 +10643,7 @@ groups:
       - 'server/internal/kanban/task_store_archive.go:func (s *TaskStore) ListTasksDueForArchive('
       - 'server/internal/kanban/task_store_archive.go:func (s *TaskStore) TaskRelatedSessionKeys('
       - 'server/internal/kanban/task_store.go:, "archive_dismissed_at = '''''
-      - "server/internal/kanban/task_store.go:completed_at='', archived_at='', archive_dismissed_at='', updated_at"
+      - "server/internal/kanban/stop_scope_terminal_recovery.go:completed_at='', archived_at='', archive_dismissed_at='', updated_at"
       - 'server/internal/kanban/task_store.go:ArchivedAfter string'
       - 'server/internal/kanban/task_store.go:(updated_at > ? OR archived_at > ?)'
       - 'server/internal/api/http_tasks.go:ArchivedAfter: r.URL.Query().Get("archived_after"),'
@@ -10700,6 +10701,7 @@ groups:
       - server/internal/kanban/service_user_turn.go
       - server/internal/kanban/router_brief.go
       - server/internal/kanban/task_store.go
+      - server/internal/kanban/stop_scope_terminal_recovery.go
       - server/internal/kanban/service_run_moves.go
       - server/internal/api/http_tasks.go
       - server/internal/api/http_routes.go
@@ -10726,7 +10728,7 @@ groups:
       - 'server/internal/kanban/workflow_engine.go:// Run 级结算（成功/失败/取消）都不直接落任务状态：成功要任务级验收，'
       - 'server/internal/kanban/service_user_turn.go:if isTerminalStatus(ProjectStatusFromRun(run)) || runflowEnded(run) {'
       - 'server/internal/kanban/router_brief_views.go:if isTerminalStatus(derived) {'
-      - 'server/internal/kanban/task_store.go:func (s *TaskStore) ReopenTask(ctx context.Context, taskID string) error {'
+      - 'server/internal/kanban/stop_scope_terminal_recovery.go:func (s *TaskStore) ReopenTask(ctx context.Context, taskID string) error {'
       - 'server/internal/kanban/service_run_moves.go:func (s *Service) Reopen(ctx context.Context, in MoveInput) (TaskDetail, error) {'
       - 'server/internal/api/http_tasks.go:func (h *HTTPHandler) handleKanbanTaskReopen(w http.ResponseWriter, r *http.Request) {'
       - 'server/internal/api/http_routes.go:r.Post("/api/tasks/{id}/reopen", h.handleKanbanTaskReopen)'
