@@ -839,3 +839,47 @@ a062cc887fd68451d9e08315ec73b47dc4154716917b8b4f14ef28f20aca4d47  web/dist/ui-ma
 最终对账时本地 main 已从测试基线 `dbfa69c99cd4ae227737504bc7687a88aa322a23` 前移到 `44554adaf0c73d49cde60d82a545ec8ec7c60dc6`，tree `c8c21cc567d05f251f21bd3c03f8df62565ed40f`。新增提交 `44554ada` 的父提交为 `dbfa69c9`，仅添加 `server/internal/kanban/project_intake_split_recovery_test.go`（55 行）和在 `docs/upstream-customizations.yaml` 登记两行；总差异 2 路径、57 行新增。候选 `538b2aad` 没有这个测试，不能声称覆盖该主干增量。远端 main 在最终对账时仍为 `7f21022878d49f18aa4d9d3b97d676a9ddf6cc36`，是本地 main 祖先。按本轮“记录增量、不循环追赶”的范围，未将 `44554ada` 混入候选；它是独立复核与后续重集成需要明确纳入的增量。
 
 最终复核中的分支仍为 `task-317-f26b9ff9`。最终报告 HEAD 以包含本节的独立文档提交为准，直接父提交是报告收尾提交 `88e5141e824a2a3d6c3de5a82e104d5240682d15`；build commit 是 `6c402e891a10bea433c73dadf6b2fbc2461132f3`，受测代码候选是 `538b2aad70ae7314d570d1f8ee0336875ec97acc`。报告和受测代码相对该候选的变化只在报告文件。最终隔离工作树无未提交源码变更。最终 `check-upstream` 退出 0，覆盖 5013 个 delta 文件、669 组。
+
+## 2026-12-29 Go 全量失败修复
+
+修复提交 0ecb3c929e1875315490a97da1ee28b8c0c0e84b，tree a1feaea262f7404126cb0e99e6ad7692abf99816，父提交 be6a5cd0ac381bbecc5e6bdae8b535caee6e58b8。只改三个 Go 测试文件：
+
+```text
+M server/app/project_dialog_dispatch_test.go
+M server/internal/agent/claude/session_cancel_stalled_test.go
+M server/internal/agent/claude/session_interrupt_background_test.go
+```
+
+两个 Claude 用例共用的 fake transport 原先在 Write(initialize) 内同步投递响应。SDK 在 Write 返回后才登记 initialize 响应 waiter，message pump 有机会先消费响应并报为未识别请求，导致初始化永久等待。两个用例现在用 Go testing/synctest 固定 fake 的交互时序，等 SDK 已阻塞在注册后的 waiter 才投递响应，并用带超时的测试 context 限制失控等待。原 25 分钟全量失败栈显示测试停在 SDK waitForSDKResponse，fake reader 等待 transport 输入；同步响应已由提交前验证，且已观察到有界测试中的预期 context deadline exceeded 红例。服务端生产代码未改。
+
+TestProjectDialogDispatch 结束前未等异步项目对话 supervisor 和 workflow 退出，临时目录可能在工作仍进行时被移除。测试清理现在先停止 supervisor，再等待任务 workflow idle，之后测试 context 才取消、临时目录才清理。未修改生产派发行为。
+
+修复后定向重复结果：
+
+```text
+GOMAXPROCS=3 go test ./server/internal/agent/claude -run '^(TestInterruptBackgroundTurnDoesNotArmTurnInterrupted|TestCancelStalledTurnConvergesWithoutResult)$' -count=200 -timeout=20s
+ok  mindfs/server/internal/agent/claude  0.096s
+
+GOMAXPROCS=3 go test -race ./server/internal/agent/claude -run '^(TestInterruptBackgroundTurnDoesNotArmTurnInterrupted|TestCancelStalledTurnConvergesWithoutResult)$' -count=30 -timeout=30s
+ok  mindfs/server/internal/agent/claude  1.131s
+
+TMPDIR=/dev/shm GOMAXPROCS=3 go test -p=2 ./server/app -run '^TestProjectDialogDispatch$' -count=60 -timeout=90s
+ok  mindfs/server/app  21.966s
+```
+
+app 压力复跑沿用 tmpfs 作为快速重复诊断；最终完整门禁使用正常 TMPDIR，没有 tmpfs 覆盖。
+
+固定提交 0ecb3c929e1875315490a97da1ee28b8c0c0e84b 上的完整 Go 门禁退出 0：
+
+```text
+GOMAXPROCS=3 go test -count=1 -p=2 -json -timeout=25m ./...  # exit 0
+server/app: pass, 38.717s
+server/internal/agent/claude: pass, 2.853s
+server/internal/kanban: pass, 334.681s
+JSON package events: 56 pass, 11 no-test-files
+JSON test events: 8610 pass, 18 skip, 0 fail
+```
+
+完整原始回执留在 /dev/shm/task317-go-fixed.log。本轮 go run ./scripts/check-upstream 仍 exit 0，覆盖 5013 个 delta 文件、669 组。此前通过的 Web 全量和浏览器证据适用于本次三项改动之外的同一 Web tree；修复提交只修改上述 Go 测试文件。
+
+0ecb3c92 仍基于 dbfa69c9。main 的 44554ada 新增 split-intake recovery 测试依旧未集成、未纳入本轮门禁。Go 全量修复已完成，但发布阶段仍须先完成独立复核并重新纳入主干增量。本次没有 main 写入、推送或部署。
