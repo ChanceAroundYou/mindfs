@@ -379,3 +379,91 @@ func TestProjectOwnerDecisionAfterRegistration(t *testing.T) {
 		})
 	}
 }
+
+func TestProjectOwnerDecisionMergedNode(t *testing.T) {
+	for _, supplement := range []bool{false, true} {
+		t.Run(fmt.Sprintf("supplement=%t", supplement), func(t *testing.T) {
+			f := ownerMergedFixture(t, supplement)
+			if supplement {
+				f.request(t, "complete_task", map[string]any{"summary": "late verdict alone"}, false)
+				if rec := f.svc.TaskAcceptanceRecovery(t.Context(), f.rootID, f.tasks["task-a"]); rec == nil || rec.State != "owner_supplement" {
+					t.Fatalf("late pass displaced supplement: %+v", rec)
+				}
+			}
+			fields := ownerFields(t, f, "complete")
+			if !supplement {
+				delete(fields, "owner_decision")
+			} else {
+				d := fields["owner_decision"].(*ownerDecision)
+				d.Disagreement = "原复核超时，补交 TestContrast 后当前版本独立复核通过"
+				d.Basis = "重新核对 main.go、完整差异和新增的 TestContrast 记录"
+				d.Result = "PASS TestContrast"
+			}
+			f.approve(t, f.request(t, "record_acceptance", fields, true))
+			f.approve(t, f.request(t, "complete_task", map[string]any{"summary": "Label blue, TestContrast verified"}, true))
+			history, err := ownerReviewHistory(t.Context(), f.store, f.tasks["task-a"], f.runID)
+			if err != nil || len(history) != 2 || history[0].Status != "failed" || history[0].Error != "context deadline exceeded" || history[1].Status != "passed" {
+				t.Fatalf("review history: %+v %v", history, err)
+			}
+			got, err := f.store.GetTask(t.Context(), f.tasks["task-a"])
+			if err != nil || got.Status != StatusSuccess {
+				t.Fatalf("completion: %s %v", got.Status, err)
+			}
+		})
+	}
+}
+
+func TestProjectOwnerDecisionMergedNodeGuards(t *testing.T) {
+	for _, tc := range []struct{ name, change string }{
+		{"active", "UPDATE task_worktrees SET state='active'"},
+		{"not_closed", "UPDATE task_worktrees SET state='merged'"},
+		{"wrong_node", "UPDATE task_worktrees SET node_run_id='another-node'"},
+		{"wrong_branch", "UPDATE task_worktrees SET branch='another-source'"},
+		{"wrong_path", "UPDATE task_worktrees SET path=path||'-other'"},
+		{"unknown", "UPDATE task_worktrees SET merged_commit=''"},
+		{"wrong_target", "UPDATE runflows SET integration_branch='node-label'"},
+		{"incomplete_reads", `UPDATE project_review_artifacts SET paths_json='["main.go","report.md"]'`},
+		{"stale_commit", `UPDATE project_delivery_reviews SET baseline_json=json_set(baseline_json,'$.commit','stale') WHERE status='passed'`},
+		{"timeout", `UPDATE project_delivery_reviews SET status='failed',findings_json='[]',error='context deadline exceeded' WHERE status='passed'`},
+		{"not_integrated", ""},
+		{"changed_after_approval", "UPDATE task_worktrees SET state='active'"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := ownerMergedFixture(t, true)
+			ctx, id := t.Context(), f.tasks["task-a"]
+			var approved PendingAsk
+			if tc.name == "changed_after_approval" {
+				approved = claimResume(t, f.life, f.request(t, "record_acceptance", ownerFields(t, f, "complete"), true))
+			}
+			if tc.name == "not_integrated" {
+				// Advance only the node branch. The registry and node still agree on the old merge.
+				dir := f.store.root.RootPath
+				for _, args := range [][]string{{"checkout", "node-label"}, {"commit", "--allow-empty", "-m", "unmerged work"}, {"checkout", "task-delivery"}} {
+					_, err := projectBaselineGit(ctx, dir, args...)
+					must(t, err, "advance source")
+				}
+			} else {
+				result, err := f.store.db.ExecContext(ctx, tc.change)
+				must(t, err, "alter fixture evidence")
+				if n, _ := result.RowsAffected(); n != 1 {
+					t.Fatalf("changed %d rows", n)
+				}
+			}
+			if approved.ID != "" {
+				if _, err := f.svc.ResumeApprovedProjectAction(ctx, approved); err == nil {
+					t.Fatal("obsolete approval applied")
+				}
+			} else {
+				view := ownerInspect(t, f)
+				if !strings.Contains(fmt.Sprint(view["policy_questions"]), "separate_node_workspace") {
+					t.Fatalf("lost workspace guard: %v", view["policy_questions"])
+				}
+				f.request(t, "record_acceptance", ownerFields(t, f, "complete"), false)
+			}
+			prior, err := lastOwnerReceipt(ctx, f.store, id, f.runID)
+			if err != nil || prior.decision == nil || prior.decision.Outcome != "supplement" {
+				t.Fatalf("supplement displaced: %+v %v", prior, err)
+			}
+		})
+	}
+}

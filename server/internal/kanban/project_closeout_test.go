@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 type lcCloseoutFixture struct {
@@ -249,4 +252,59 @@ func TestLCProjectCloseoutOtherCardBlocksCompletion(t *testing.T) {
 	if err != nil || isTerminalStatus(task.Status) {
 		t.Fatalf("unexpected completion: %s %v", task.Status, err)
 	}
+}
+
+// Use an actual two-parent merge and the same short SHA + subject as gitview.MergeBranch.
+// The historical directory is absent, as it is after successful teardown.
+func ownerMergedFixture(t *testing.T, supplement bool) *lcCloseoutFixture {
+	t.Helper()
+	f := ownerFixture(t, "context deadline exceeded")
+	ctx, id, dir := t.Context(), f.tasks["task-a"], f.store.root.RootPath
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %s", args, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("checkout", "-b", "node-label")
+	tieredGitCommit(t, dir, "main.go", "package labels\n\nfunc Label() string { return \"blue\" }\n")
+	git("checkout", "task-delivery")
+	git("merge", "--no-ff", "node-label", "-m", "Merge branch 'node-label'")
+	merge := git("log", "--oneline", "-1")
+	e, err := f.store.UpsertWorktreeEntry(ctx, WorktreeEntry{TaskID: id, WorktreeID: "node-label", Branch: "node-label", Path: filepath.Join(dir, ".worktree", "node-label"), RunflowNodeID: "node-closeout", State: WorktreeStateClosed, MergedCommit: merge})
+	must(t, err, "closed registry")
+	_, err = f.store.db.Exec("UPDATE runflows SET integration_branch='task-delivery' WHERE id=?", f.runID)
+	must(t, err, "integration target")
+	output := map[string]any{"outcome": "done", "worktree": workflowWorktreeOutput(WorkflowNodeWorktreeResult{Merged: true, Commit: merge})}
+	must(t, f.store.UpsertRunflowNode(ctx, RunflowNode{ID: e.RunflowNodeID, RunID: f.runID, NodeID: "build", Status: RunflowNodeSuccess, WorktreePath: e.Path, WorktreeID: e.WorktreeID, WorktreeBranch: e.Branch, Output: output}), "node receipt")
+	if supplement {
+		f.approve(t, f.request(t, "record_acceptance", ownerFields(t, f, "supplement"), true))
+	}
+	tieredGitCommit(t, dir, "report.md", "go test ./labels -run TestLabel\nPASS TestLabel (blue)\nPASS TestContrast\n")
+	f.svc.ProjectReviewAllowed = func(RouterSelection) bool { return true }
+	reviewer := &codexVerifierAgent{testTurn: func(req RouterAgentRequest) string {
+		for _, name := range []string{"main.go", "report.md", "notes.md"} {
+			if _, err := req.Tools[0].Handler(ctx, json.RawMessage(fmt.Sprintf(`{"path":%q}`, name))); err != nil {
+				t.Errorf("review read: %v", err)
+			}
+		}
+		return `{"verdict":"pass","findings":["main.go returns blue, report.md confirms TestLabel and TestContrast, notes.md checked"],"missing":[]}`
+	}}
+	ask := f.request(t, "review", map[string]any{"reviewer": RouterSelection{Agent: "codex", Model: "test-luna", Effort: "high"}}, true)
+	f.svc.SetRouterAgent(reviewer)
+	defer f.svc.SetRouterAgent(f.agent)
+	f.approve(t, ask)
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		r, err := f.svc.ProjectDeliveryReviewStatus(ctx, f.rootID, id, f.runID)
+		must(t, err, "strict review")
+		if r.Status == "passed" && r.ActionID == ask.ActionPayload["action_id"] {
+			break
+		}
+		if r.Status != "running" || time.Now().After(deadline) {
+			t.Fatalf("review: %+v", r)
+		}
+	}
+	return f
 }
