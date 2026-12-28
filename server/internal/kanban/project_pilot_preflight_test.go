@@ -98,7 +98,7 @@ func TestLCProjectPilotPreflight(t *testing.T) {
 			got.Owner != ProjectCutoverSideLegacy || got.OwnerRecorded ||
 			got.Frozen || got.Generation != 0 || got.UnresolvedClaims != 0 ||
 			got.MainSameGeneration || got.ExplicitPilot ||
-			got.Pilot.Reason != "no explicit pilot" || !got.ActionAuthorizationRequired {
+			got.Pilot.Reason != "project task binding unavailable" || !got.ActionAuthorizationRequired {
 			t.Fatalf("unbound preflight = %+v", got)
 		}
 		if _, err := lcPreflightReadOnly(t, f, "task-preflight-missing"); !errors.Is(err, ErrProjectCutoverTaskNotFound) {
@@ -120,7 +120,7 @@ func TestLCProjectPilotPreflight(t *testing.T) {
 			!got.OwnerRecorded || got.Owner != ProjectCutoverSideLegacy ||
 			!got.Frozen || got.Phase != ProjectCutoverPhaseFrozen || got.Generation != 1 ||
 			got.UnresolvedClaims != 0 || !got.MainSameGeneration || got.ExplicitPilot ||
-			got.Pilot.Reason != "no explicit pilot" || !got.ActionAuthorizationRequired {
+			got.Pilot.Reason != "project task binding unavailable" || !got.ActionAuthorizationRequired {
 			t.Fatalf("frozen preflight = %+v", got)
 		}
 	})
@@ -139,7 +139,7 @@ func TestLCProjectPilotPreflight(t *testing.T) {
 		if got.BindingState != ProjectPilotBindingBound || got.Owner != ProjectCutoverSideProject ||
 			got.Frozen || got.Generation != 2 || got.UnresolvedClaims != 0 ||
 			!got.MainSameGeneration || got.ExplicitPilot ||
-			got.Pilot.Reason != "no explicit pilot" || !got.ActionAuthorizationRequired {
+			got.Pilot.Reason != "project task binding unavailable" || !got.ActionAuthorizationRequired {
 			t.Fatalf("project-side preflight = %+v", got)
 		}
 		lcPreflightRegisterPilot(t, f, task, 2)

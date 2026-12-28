@@ -9,20 +9,17 @@ import (
 	"time"
 )
 
-// Project Router（G-WTQ）：项目主对话逐任务登记的范围与
-// 目标校验。它只决定哪些项目回合可以拿到实际单动作工具，绝不授予动作权限：
-// 动作仍须经过原始 ProjectActionSubmitter 对 project_authorized_actions 的
-// 真实授权、撤销与依赖检查，且本回合不会自行写入授权记录。
+// A task binding scopes tool selection. Authorization and effect receipts
+// are checked separately when an action is submitted.
 var (
 	ErrProjectPilotControlPilotConflict = errors.New("project task scope changed")
-	ErrProjectDialogActionPilotInvalid  = errors.New("project dialog action: explicit pilot invalid")
-	ErrProjectDialogActionPilotStale    = errors.New("project dialog action: explicit pilot revoked or stale")
-	ErrProjectDialogActionNotPiloted    = errors.New("project dialog action: target task is not the piloted task")
+	ErrProjectDialogActionPilotInvalid  = errors.New("project dialog action: task binding invalid")
+	ErrProjectDialogActionPilotStale    = errors.New("project dialog action: task binding revoked or stale")
+	ErrProjectDialogActionNotPiloted    = errors.New("project dialog action: target task is not the bound task")
 )
 
-// ProjectDialogActionPilot 是服务端对一张任务卡的显式登记。它绑定一个已切到
-// 项目方、当前代次唯一绑定的任务，并带明确操作者；过期、撤销、切换方变化、
-// 冻结、代次变化或绑定失配都会拒绝。登记只开放提议入口，实际启动仍须核对动作授权。
+// ProjectDialogActionPilot is the task/owner snapshot derived from the current
+// project context. Expiry is populated only by historical protocol fixtures.
 type ProjectDialogActionPilot struct {
 	ActorID           string
 	RootID            string
@@ -61,11 +58,11 @@ type ProjectDialogActionPilotStatus struct {
 	Reason            string
 }
 
-// ProjectDialogActionPilotStatus 只读评估当前主对话绑定的试点资格与可查原因。
+// ProjectDialogActionPilotStatus 核对当前主对话与任务的归属。
 func (s *Service) taskPilotStatus(ctx context.Context, main ProjectContext, task string) ProjectDialogActionPilotStatus {
 	pilot := s.taskPilot(main.RootID, task)
 	if pilot == nil {
-		return ProjectDialogActionPilotStatus{Reason: "no explicit pilot"}
+		return ProjectDialogActionPilotStatus{Reason: "project task binding unavailable"}
 	}
 	status := ProjectDialogActionPilotStatus{Piloted: true, TaskID: pilot.TaskID, ExpiresAt: pilot.ExpiresAt}
 	store, err := s.taskStore(main.RootID)
@@ -96,21 +93,21 @@ func (s *Service) taskPilotStatus(ctx context.Context, main ProjectContext, task
 func validateProjectDialogActionTarget(ctx context.Context, store *TaskStore, svc *Service,
 	pilot *ProjectDialogActionPilot, main ProjectContext, taskID string) (ProjectCutoverState, error) {
 	if pilot == nil || svc == nil || store == nil || store.db == nil {
-		return ProjectCutoverState{}, fmt.Errorf("%w: explicit pilot unavailable", ErrProjectDialogActionPilotInvalid)
+		return ProjectCutoverState{}, fmt.Errorf("%w: task binding unavailable", ErrProjectDialogActionPilotInvalid)
 	}
 	if svc.taskPilot(main.RootID, pilot.TaskID) != pilot {
-		return ProjectCutoverState{}, fmt.Errorf("%w: pilot grant was revoked or replaced", ErrProjectDialogActionPilotStale)
+		return ProjectCutoverState{}, fmt.Errorf("%w: project binding changed", ErrProjectDialogActionPilotStale)
 	}
 	if strings.TrimSpace(pilot.ActorID) == "" || strings.TrimSpace(pilot.RootID) == "" ||
 		strings.TrimSpace(pilot.ProjectID) == "" || strings.TrimSpace(pilot.RootInstance) == "" ||
 		strings.TrimSpace(pilot.TaskID) == "" || pilot.BindingRevision < 1 || pilot.CutoverGeneration < 1 {
-		return ProjectCutoverState{}, fmt.Errorf("%w: incomplete explicit pilot", ErrProjectDialogActionPilotInvalid)
+		return ProjectCutoverState{}, fmt.Errorf("%w: incomplete task binding", ErrProjectDialogActionPilotInvalid)
 	}
 	if pilot.ownerRevision > 0 && !svc.currentProjectOwner(ctx, main, pilot) {
 		return ProjectCutoverState{}, fmt.Errorf("%w: workspace owner no longer active", ErrProjectDialogActionPilotStale)
 	}
 	if !pilot.ExpiresAt.IsZero() && !time.Now().UTC().Before(pilot.ExpiresAt.UTC()) && !svc.legacyProjectOwnerAccess(ctx, main, pilot) {
-		return ProjectCutoverState{}, fmt.Errorf("%w: pilot expired", ErrProjectDialogActionPilotStale)
+		return ProjectCutoverState{}, fmt.Errorf("%w: legacy snapshot expired", ErrProjectDialogActionPilotStale)
 	}
 	var archived string
 	if err := store.db.QueryRowContext(ctx, `SELECT archived_at FROM tasks WHERE root_id=? AND id=?`, pilot.RootID, pilot.TaskID).Scan(&archived); err != nil {
@@ -125,11 +122,11 @@ func validateProjectDialogActionTarget(ctx context.Context, store *TaskStore, sv
 	}
 	if main.ProjectID != pilot.ProjectID || main.RootID != pilot.RootID ||
 		main.Ref.RootInstance != pilot.RootInstance || main.Ref.Revision != pilot.BindingRevision {
-		return ProjectCutoverState{}, fmt.Errorf("%w: main binding does not match explicit pilot",
+		return ProjectCutoverState{}, fmt.Errorf("%w: main binding does not match task binding",
 			ErrProjectCutoverTargetMismatch)
 	}
 	if strings.TrimSpace(taskID) != pilot.TaskID {
-		return ProjectCutoverState{}, fmt.Errorf("%w: task %q is not the piloted task %q",
+		return ProjectCutoverState{}, fmt.Errorf("%w: task %q is not the bound task %q",
 			ErrProjectDialogActionNotPiloted, taskID, pilot.TaskID)
 	}
 	state, err := store.ProjectCutover().ResolveTask(ctx, main.RootID, taskID)
@@ -145,7 +142,7 @@ func validateProjectDialogActionTarget(ctx context.Context, store *TaskStore, sv
 			ErrProjectCutoverFrozen, taskID, state.Phase, state.Generation)
 	}
 	if state.Generation != pilot.CutoverGeneration {
-		return state, fmt.Errorf("%w: task %s generation=%d want piloted generation %d",
+		return state, fmt.Errorf("%w: task %s generation=%d want binding generation %d",
 			ErrProjectCutoverGenerationConflict, taskID, state.Generation, pilot.CutoverGeneration)
 	}
 	b := state.Binding
@@ -154,7 +151,7 @@ func validateProjectDialogActionTarget(ctx context.Context, store *TaskStore, sv
 		b.OwnerID != main.OwnerID || b.ContextKey != ProjectTaskContextKey(taskID) ||
 		b.SessionKey != RouterSessionKeyForProjectContext(b.ProjectID, b.ContextKey) ||
 		b.NodeID != main.Ref.NodeID || b.Ref != main.Ref {
-		return state, fmt.Errorf("%w: task %s binding does not match piloted main generation",
+		return state, fmt.Errorf("%w: task %s binding does not match current main generation",
 			ErrProjectCutoverGenerationConflict, taskID)
 	}
 	resolvedMain, err := store.ProjectCutover().ResolveMain(ctx, state.Binding)
@@ -162,13 +159,13 @@ func validateProjectDialogActionTarget(ctx context.Context, store *TaskStore, sv
 		return state, fmt.Errorf("project dialog action: resolve main binding: %w", err)
 	}
 	if resolvedMain != main {
-		return state, fmt.Errorf("%w: main context differs from piloted task binding",
+		return state, fmt.Errorf("%w: main context differs from current task binding",
 			ErrProjectCutoverTargetMismatch)
 	}
 	return state, nil
 }
 
-// projectDialogActionOptions 只对显式试点且当前校验通过的项目主对话回合
+// projectDialogActionOptions 只对当前绑定校验通过的项目主对话回合
 // 暴露实际工具；其余回合保持无动作工具，并在日志留下不可用原因。
 func (rs *RouterService) projectDialogActionOptions(ctx context.Context, main ProjectContext, msg ProjectDialogMessage) *ProjectActionTurnOptions {
 	if rs == nil || rs.service == nil || rs.taskStore() == nil {

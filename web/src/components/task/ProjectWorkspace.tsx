@@ -100,7 +100,7 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
           {(view || unverified || w.error) && (
             <div className="pr-head">
               {view && <ProjectPlanRow root={root} plan={view} counts={counts} />}
-              {view && <ManagedTaskList root={root} node={node} tasks={tasks || []} managedTasks={view.managed_tasks}
+              {view && <ManagedTaskList root={root} node={node} tasks={tasks || []} managedTasks={view.managed_tasks} projectID={view.project_id}
                 firstInputs={taskFirstInputById} onOpenTask={onOpenTask} />}
               {!w.awaiting && w.history[w.history.length - 1]?.state === "stopped" && <p role="status">{t("pr.msg.stopped")}</p>}
               {w.stopId && !w.replyPending && !turnNotices.some(item => item.id === w.stopId) && <p role="status">{t("pr.phase.unknownHint")}<button type="button" onClick={() => void w.stop()}>{t("pr.stopUnknown")}</button></p>}

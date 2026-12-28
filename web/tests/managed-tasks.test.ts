@@ -31,6 +31,13 @@ describe("managedTasks", () => {
     expect(managedTasks("root", "node", [running], undefined)).toEqual([{ task: running, review: undefined }]);
   });
 
+  it("keeps neighboring projects under the same root separate", () => {
+    const own = task("own", { project_managed: true, project_id: "mine" });
+    const other = task("other", { project_managed: true, project_id: "theirs" });
+    expect(managedTasks("root", "node", [own, other], [{ task_id: "other" }], "mine"))
+      .toEqual([{ task: own, review: undefined }]);
+  });
+
   it("orders asks, actual problems, running, pending and completed while preserving each group's order", () => {
     const tasks = [
       task("pending-a", { project_managed: true }),

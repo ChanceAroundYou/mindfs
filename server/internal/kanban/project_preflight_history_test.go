@@ -83,7 +83,7 @@ func (s *Service) ProjectPilotPreflight(ctx context.Context, rootID, taskID stri
 		out.PilotExpiresAt = pilot.ExpiresAt
 		out.PilotExpired = !pilot.ExpiresAt.IsZero() && !time.Now().UTC().Before(pilot.ExpiresAt)
 	}
-	out.Pilot.Reason = "no explicit pilot"
+	out.Pilot.Reason = "project task binding unavailable"
 	state, err := store.ProjectCutover().ResolveTask(ctx, out.RootID, out.TaskID)
 	if errors.Is(err, ErrProjectCutoverBindingMismatch) {
 		out.BindingState = ProjectPilotBindingLost

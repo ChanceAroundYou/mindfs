@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 func TestNativeProjectTasksNeedNoRegistration(t *testing.T) {
@@ -15,7 +16,7 @@ func TestNativeProjectTasksNeedNoRegistration(t *testing.T) {
 		t.Fatalf("normal project tasks missing: %+v", got)
 	}
 	cards, err := f.svc.ListTasks(ctx, f.rootID, ListTasksOptions{})
-	if err != nil || len(cards) != 2 || !cards[0].ProjectManaged || !cards[1].ProjectManaged {
+	if err != nil || len(cards) != 2 || cards[0].ProjectID != f.ref.ProjectID || !cards[0].ProjectManaged || !cards[1].ProjectManaged {
 		t.Fatalf("project cards: %+v, %v", cards, err)
 	}
 	for _, table := range []string{"project_pilot_registration", "project_task_cutover"} {
@@ -130,5 +131,36 @@ func TestNativeQueueDoesNotRestartStoppedTask(t *testing.T) {
 	}
 	if err := f.store.UpdateTaskStatus(ctx, b, StatusRunning, false); !errors.Is(err, ErrProjectCutoverFrozen) {
 		t.Fatalf("direct start: %v", err)
+	}
+}
+
+func TestNativeProjectObservesWakeAndDueEvents(t *testing.T) {
+	f := nativeDialogFixture(t, "native-wake", nil)
+	ctx := t.Context()
+	f.svc.SetApprovalUserProvider(func() string { return "owner" })
+	for range 2 {
+		if err := f.svc.recoverProjectTaskWake(ctx, f.store, "owner", time.Now().UTC()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := f.store.taskWakeRows(ctx, "owner")
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("subscriptions=%d err=%v", len(rows), err)
+	}
+	events := NewRouterStore(f.store.db)
+	events.routingRoot = f.rootID
+	for _, row := range rows {
+		if row.project == nil || row.project.ProjectID != f.ref.ProjectID {
+			t.Fatal("wake owner mismatch")
+		}
+		for _, kind := range []RouterEventKind{RouterEventScheduledCheck, RouterEventRunSettled} {
+			if _, _, err := events.InsertEvent(ctx, RouterEvent{RootID: f.rootID, TaskID: row.TaskID, RunID: "run-" + row.TaskID, InstanceKey: "one", Kind: kind, PayloadJSON: `{"due":1}`}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	got, err := events.pendingScopedEvents(ctx, 10, true)
+	if err != nil || len(got) != 4 {
+		t.Fatalf("events=%d err=%v", len(got), err)
 	}
 }

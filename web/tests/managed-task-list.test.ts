@@ -22,7 +22,7 @@ describe("ManagedTaskList", () => {
   it("renders nothing when there are no managed tasks", () => {
     entries.mockReturnValue([]);
     expect(render()).toBe("");
-    expect(entries).toHaveBeenCalledWith("root", "node", [], undefined);
+    expect(entries).toHaveBeenCalledWith("root", "node", [], undefined, undefined);
   });
 
   it("shows actual task status separately from an access problem", () => {

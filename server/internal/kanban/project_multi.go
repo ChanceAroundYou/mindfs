@@ -115,7 +115,7 @@ func (s *Service) ProjectDialogActionPilotStatuses(ctx context.Context, main Pro
 }
 
 func (s *Service) ProjectDialogActionPilotStatus(ctx context.Context, main ProjectContext) ProjectDialogActionPilotStatus {
-	first := ProjectDialogActionPilotStatus{Reason: "no explicit pilot"}
+	first := ProjectDialogActionPilotStatus{Reason: "project task binding unavailable"}
 	for _, p := range s.ProjectDialogActionPilotStatuses(ctx, main) {
 		if p.Eligible {
 			return p

@@ -7,6 +7,7 @@ import { managedTasks, type ManagedTasks } from "./managedTasks";
 type Props = {
   root: string;
   node: string;
+  projectID?: string;
   tasks: KanbanTask[];
   managedTasks: ManagedTasks;
   firstInputs?: Record<string, string>;
@@ -20,9 +21,9 @@ function displayStatus(task: KanbanTask): DisplayStatus {
   return task.status;
 }
 
-export function ManagedTaskList({ root, node, tasks, managedTasks: summaries, firstInputs, onOpenTask }: Props) {
+export function ManagedTaskList({ root, node, projectID, tasks, managedTasks: summaries, firstInputs, onOpenTask }: Props) {
   const { t, locale } = useI18n();
-  const entries = managedTasks(root, node, tasks, summaries);
+  const entries = managedTasks(root, node, tasks, summaries, projectID);
   if (!entries.length) return null;
   const nameFor = (task: KanbanTask) => {
     const name = task.name?.trim();
