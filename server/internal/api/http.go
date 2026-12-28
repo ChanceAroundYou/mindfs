@@ -123,6 +123,11 @@ type HTTPHandler struct {
 	ProjectRefs              ProjectRefResolver
 	ProjectPeerStatusRecheck func(context.Context, controlsync.ProjectRef) error
 	ProjectRouterPeerRecheck func(context.Context, actionclass.Request) error
+	// ProjectSessionReviewRecheck 复核项目主对话向本节点普通会话发起审阅请求
+	// 的委托（账号/节点/项目根/会话精确 ID/有效委托）。nil = fail-closed。
+	// ProjectSessionReviewDeliver 注入投递实现；nil 时用 AppContext 的真实投递。
+	ProjectSessionReviewRecheck func(context.Context, actionclass.Request) error
+	ProjectSessionReviewDeliver func(ctx context.Context, rootID, sessionKey, requestID, body string) (string, error)
 	// TargetExecutionRecheck 是目标端实际执行前的复核钩子。
 	TargetExecutionRecheck func(ctx context.Context, req actionclass.Request) error
 	// LifecycleTargetGate 是 Project Router 1c 目标端生产执行闸门：准备/提交

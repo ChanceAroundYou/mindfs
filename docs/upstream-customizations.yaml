@@ -25867,6 +25867,16 @@ groups:
       - server/internal/kanban/project_dialog_delta.go
       - server/internal/kanban/project_dialog_read.go
       - server/internal/kanban/project_dialog_read_turn_test.go
+      # G-WTQ：项目主对话与普通会话的本节点双向审阅协作——请求绑定服务端解析的
+      # 项目引用与精确会话 ID（名称不代替 ID），稳定 psr: 请求号幂等登记与投递
+      # 回执区分登记/送达/回复/未知；回信按服务端派生身份入库，只作为带出处的
+      # 外部资料（不构成指令、授权、审批或执行证明）；执行状态恒为 unknown，
+      # 跨节点审阅投递本轮不做，未解析别名与远端节点分别拒绝。
+      - server/internal/kanban/project_session_review.go
+      - server/internal/kanban/project_session_review_tool.go
+      - server/internal/kanban/project_session_review_test.go
+      - server/internal/api/project_session_review.go
+      - docs/project-session-review.md
       # G-WTQ：项目主对话新增用户原文与 3a received 收据同事务落库（p3 inbox 接线）。
       - server/internal/kanban/project_dialog_inbox.go
       - server/internal/kanban/project_dialog_inbox_test.go
