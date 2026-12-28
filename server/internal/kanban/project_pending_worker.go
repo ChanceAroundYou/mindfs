@@ -17,13 +17,10 @@ func projectPendingWorkerQuestions(ctx context.Context, turn *ProjectContextTurn
 	if len(targets) == 0 && turn.dialogPilot != nil {
 		targets = map[string]*ProjectDialogActionPilot{turn.dialogPilot.TaskID: turn.dialogPilot}
 	}
+	// An event scoped to an unavailable task must never expand to the
+	// remaining tasks registered on this root.
 	if len(targets) == 0 {
-		targets = map[string]*ProjectDialogActionPilot{}
-		for _, id := range svc.pilotTasks(ctx, turn.RootID) {
-			if pilot := svc.taskPilot(turn.RootID, id); pilot != nil {
-				targets[id] = pilot
-			}
-		}
+		return nil
 	}
 	if taskID != "" {
 		taskIDs = append(taskIDs, taskID)
@@ -81,11 +78,7 @@ func projectPendingWorkerQuestions(ctx context.Context, turn *ProjectContextTurn
 				continue
 			}
 			entry := map[string]any{"ask_id": ask.ID, "node_id": ask.NodeID, "node_run_id": row.ID, "run_id": run.ID, "revision": run.Revision, "task_id": id}
-			data, err := json.Marshal(ask.Questions)
-			if err != nil {
-				return err
-			}
-			if _, redacted := redactRouterReadContent(string(data)); redacted || len(data) > 10000 {
+			if projectWorkerQuestionRequiresUser(ask) {
 				entry["requires_user"] = true
 			} else {
 				entry["questions"] = ask.Questions
@@ -134,4 +127,15 @@ func projectWorkerAskMatches(ask PendingAsk, row RunflowNode) bool {
 		return len(ask.Questions) == 1 && ask.ToolCallID == workflowQuestionToolCallID(row.ID, row.ExecutionGen, ask.Questions[0].Question)
 	}
 	return true
+}
+
+// Keep the observation and answer paths in agreement. A hidden question
+// cannot be answered from a guessed option or a historical event.
+func projectWorkerQuestionRequiresUser(ask PendingAsk) bool {
+	data, err := json.Marshal(ask.Questions)
+	if err != nil || len(data) > 10000 || len(ask.Questions) == 0 {
+		return true
+	}
+	_, redacted := redactRouterReadContent(string(data))
+	return redacted
 }

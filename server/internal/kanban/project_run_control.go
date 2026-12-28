@@ -60,6 +60,9 @@ func projectRunControlStamp(ctx context.Context, store *TaskStore, task Task, ru
 		if !ok || user == "" || ask.UserID != "" && ask.UserID != user || !projectWorkerAskMatches(ask, row) {
 			return "", ErrPendingAskUnauthorized
 		}
+		if projectWorkerQuestionRequiresUser(ask) || ask.ExpiresAt != nil && !NewPendingAskStore(store.db).clock().Before(*ask.ExpiresAt) {
+			return "", ErrPendingAskUnauthorized
+		}
 		if _, err := PendingAskAnswerFromLiveAnswers(ask, c.Answers); err != nil {
 			return "", err
 		}

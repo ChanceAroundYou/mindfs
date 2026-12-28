@@ -55,6 +55,20 @@ func TestProjectPendingWorkerQuestionRoundTrip(t *testing.T) {
 		_, err = f.store.db.Exec("UPDATE pending_asks SET user_id='', session_key=?,runflow_id=? WHERE id=?", in.SessionKey, f.runID, ask.ID)
 		must(t, err, "restore")
 	}
+	sensitive := append([]PendingAskQuestion(nil), in.Questions...)
+	sensitive[0].Question = "api_key=abcdefghijklmnopqrstuvwx"
+	replaceQuestion := func(q []PendingAskQuestion) {
+		raw, err := json.Marshal(q)
+		must(t, err, "question")
+		_, err = f.store.db.Exec("UPDATE pending_asks SET questions_json=? WHERE id=?", string(raw), ask.ID)
+		must(t, err, "change question")
+	}
+	replaceQuestion(sensitive)
+	if s := inspect("requires-user", ""); !strings.Contains(s, `"requires_user":true`) || strings.Contains(s, "abcdefghijklmnop") {
+		t.Fatal("sensitive question incorrectly exposed")
+	}
+	f.request(t, "control_run", map[string]any{"control": &projectRunControl{Mode: "answer", Revision: 1, Reason: "继续", AskID: ask.ID, Answers: map[string]string{"q_0": "hold"}}}, false)
+	replaceQuestion(in.Questions)
 	result := inspect("original")
 	var v struct {
 		Questions []struct {
