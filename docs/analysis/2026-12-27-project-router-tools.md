@@ -61,7 +61,7 @@
 | `router_start_runflow`（常规图） | 长期负责人绑定或有效限时委托；图内只含 agent / notify / human_gate / condition，嵌套 loop 递归同样判定 | 负责人策略 | `pending_asks` 行 `decided_by=controller`、`decision_note=project-owner-policy-v1`、`execution_claimed_by` 同一标识、`expires_at` 为空 | `started` + `action_id` + `run_id` | 重复请求按原动作号返回同一 Run；结果未知先查原卡与节点执行代次，不换号重发 |
 | `project_record_acceptance`、`project_request_repair`、`project_complete_task`、`project_archive_task` | 同上；另需任务阶段、当前 Run 与执行代次匹配 | 负责人策略 | 同上；回执与业务写入同事务提交 | `processed` + 原 `action_id` | 同一回合重复调用返回原动作号；中断后按原认领和持久回执对账，缺证保持未知 |
 | `project_schedule_check`、`project_control_node`、`project_control_run`（pause / resume / answer） | 同上；`edit` 只在图常规时放行 | 负责人策略 | 同上 | 原动作号与状态 | 代次或版本变化后旧动作失效，重新核对再提交 |
-| `project_review`（限定 `delivery_files` / `dependency_files`，或整份提交） | 同上；复核者按批准时冻结的配置 | 负责人策略 | 同上；复核结论另存 `review` 视图 | `review_running` / `review_reused` / `review_failed` / `review_unknown` | 失败或未知先按原动作对账，**相同条件下重试须用户确认（`retry_of`）**；后台扫描不自动启动付费重试 |
+| `project_review`（限定 `delivery_files` / `dependency_files`，或整份提交） | 同上；复核者按批准时冻结的配置 | 负责人策略 | 同上；复核结论另存 `review` 视图 | `review_running` / `review_reused` / `review_failed` / `review_unknown` | 核对旧回执后，负责人可在授权内按当前版本直接发起新的只读复核。已有复核运行时等待原结果。后台不自动重投 |
 | `project_review`（`direct_reply=true`） | 有效绑定 | **用户** | 原审批卡，`decided_by` 为空直到用户决定；执行后只认用户决定 | `approval_requested` | 用户批准后由服务重查身份、绑定、代次和申请内容；重复回调只核对原结果 |
 | 无 Run 历史对话交付（省略 `run_id`，`direct_files`） | 有效绑定；核对历史原文与已完成回复 | **用户** | 原审批卡 + `evidence_ref` | `approval_requested` | 新增要求、内容变化或出现 Run 都使旧审批失效 |
 | 限时委托下的任何动作 | 未过期的限时委托 + 审批通道在线 | **用户** | 原审批卡与到期时间 | `approval_requested` 或原结果 | 到期即失效；续期由用户作出，不能沿用旧批准 |
