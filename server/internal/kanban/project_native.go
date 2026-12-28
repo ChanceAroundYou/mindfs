@@ -42,7 +42,17 @@ func ensureNativeTaskRoutes(ctx context.Context, db *sql.DB) error {
 	if ready {
 		// An older binary can recreate the archive trigger after migration.
 		// Never import its registration rows a second time.
-		if legacyTrigger {
+		if !legacyTrigger {
+			return nil
+		}
+		// Only native routes expose receipt_revision. A legacy route
+		// projection still relies on the trigger to release registrations.
+		var native bool
+		if err := db.QueryRowContext(ctx, `SELECT EXISTS(
+ SELECT 1 FROM pragma_table_info('project_task_routes') WHERE name='receipt_revision')`).Scan(&native); err != nil {
+			return err
+		}
+		if native {
 			_, err := db.ExecContext(ctx, dropLegacyTrigger)
 			return err
 		}
