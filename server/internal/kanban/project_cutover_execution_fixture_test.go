@@ -64,6 +64,7 @@ func (e *lcExecEnv) open() {
 	svc := NewService(testRoots{root: e.root})
 	svc.stores = map[string]*TaskStore{e.root.ID: store}
 	svc.SetWriterGate(NewWriterGate())
+	historicalRouteFixture(e.t, store)
 	e.store, e.svc = store, svc
 }
 

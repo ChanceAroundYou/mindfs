@@ -49,6 +49,9 @@ func dispatchExecProjectOf(t *testing.T, f *lcWakeRouteFixture, taskID string) s
 
 // dispatchExecSeedCutover 直接把任务登记到指定项目（第二个项目用，绕开单项目夹具）。
 func dispatchExecSeedCutover(t *testing.T, store *TaskStore, taskID, projectID string) {
+	if store.scopeSource == nil {
+		historicalRouteFixture(t, store)
+	}
 	t.Helper()
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	if _, err := store.db.ExecContext(context.Background(), `

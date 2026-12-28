@@ -15,6 +15,8 @@ import (
 )
 
 type TaskStore struct {
+	// Historical protocol drills supply their own read-only task scope source.
+	scopeSource       projectTaskScopeSource
 	intakeSchemaMu    sync.Mutex
 	intakeSchemaReady bool
 	planSchemaMu      sync.Mutex
@@ -33,11 +35,12 @@ type TaskStore struct {
 }
 
 type ListTasksOptions struct {
-	Status     string
-	TaskID     string
-	TaskNumber int
-	After      string
-	Before     string
+	projectMain *ProjectContext
+	Status      string
+	TaskID      string
+	TaskNumber  int
+	After       string
+	Before      string
 	// ArchivedAfter 是「归档状态」的独立水位：只看 archived_at > 它。
 	//
 	// 必须与 After 分开：归档刻意不推动 updated_at（它既是看板排序键），所以
@@ -104,7 +107,12 @@ func (s *TaskStore) ListTasks(ctx context.Context, opts ListTasksOptions) ([]Tas
 			args = append(args, opts.Offset)
 		}
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+taskSelectColumns+` FROM tasks WHERE `+strings.Join(where, " AND ")+` ORDER BY updated_at DESC, created_at DESC, id DESC`+limitClause, args...)
+	prefix, table := "", "tasks"
+	if opts.projectMain != nil {
+		prefix, table = visibleTasksCTE, "visible_tasks"
+		args = scopedTaskArgs(*opts.projectMain, args)
+	}
+	rows, err := s.db.QueryContext(ctx, prefix+`SELECT `+taskSelectColumns+` FROM `+table+` WHERE `+strings.Join(where, " AND ")+` ORDER BY updated_at DESC, created_at DESC, id DESC`+limitClause, args...)
 	if err != nil {
 		return nil, err
 	}

@@ -37,7 +37,7 @@ func (s *TaskStore) attachProjectManagement(ctx context.Context, tasks []Task) {
 	if err != nil {
 		return
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT task_id FROM project_task_cutover
+	rows, err := s.db.QueryContext(ctx, `SELECT task_id FROM project_task_routes
  WHERE root_id=? AND owner_side='project' AND task_id IN (SELECT value FROM json_each(?))`, s.root.ID, string(raw))
 	if err != nil {
 		return

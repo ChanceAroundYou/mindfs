@@ -122,7 +122,7 @@ func TestTaskMessageAPI_List(t *testing.T) {
 	for _, msg := range out.Messages {
 		if body, _ := msg["body"].(string); body == "列表可见的留言" {
 			found = true
-			if msg["project_routing"] != "handoff_required" {
+			if msg["project_routing"] != "unconfirmed" {
 				t.Fatalf("unassigned message routing=%v", msg["project_routing"])
 			}
 		}

@@ -14,9 +14,10 @@ import (
 // 动作仍须经过原始 ProjectActionSubmitter 对 project_authorized_actions 的
 // 真实授权、撤销与依赖检查，且本回合不会自行写入授权记录。
 var (
-	ErrProjectDialogActionPilotInvalid = errors.New("project dialog action: explicit pilot invalid")
-	ErrProjectDialogActionPilotStale   = errors.New("project dialog action: explicit pilot revoked or stale")
-	ErrProjectDialogActionNotPiloted   = errors.New("project dialog action: target task is not the piloted task")
+	ErrProjectPilotControlPilotConflict = errors.New("project task scope changed")
+	ErrProjectDialogActionPilotInvalid  = errors.New("project dialog action: explicit pilot invalid")
+	ErrProjectDialogActionPilotStale    = errors.New("project dialog action: explicit pilot revoked or stale")
+	ErrProjectDialogActionNotPiloted    = errors.New("project dialog action: target task is not the piloted task")
 )
 
 // ProjectDialogActionPilot 是服务端对一张任务卡的显式登记。它绑定一个已切到
@@ -33,49 +34,6 @@ type ProjectDialogActionPilot struct {
 	ExpiresAt         time.Time
 	ownerRevision     int64 // Stable binding identity, separate from any delegated lease.
 	injected          bool  // 仅由 SetProjectDialogActionPilot 安装的进程内试点。
-}
-
-// SetProjectDialogActionPilot 仅用于注入进程内试点。nil 只能撤回这些注入项。
-// 持久登记必须通过 ProjectPilotRevoke 指明项目、任务和代次。
-func (s *Service) SetProjectDialogActionPilot(pilot *ProjectDialogActionPilot) error {
-	if s == nil {
-		return errors.New("project dialog action: service unavailable")
-	}
-	if pilot == nil {
-		var injected, durable bool
-		s.dialogPilots.Range(func(_, value any) bool {
-			if value.(*ProjectDialogActionPilot).injected {
-				injected = true
-			} else {
-				durable = true
-			}
-			return true
-		})
-		if durable || !injected {
-			return fmt.Errorf("%w: use ProjectPilotRevoke for a durable registration", ErrProjectPilotControlPilotConflict)
-		}
-		s.dialogPilots.Range(func(key, value any) bool {
-			if value.(*ProjectDialogActionPilot).injected {
-				s.dialogPilots.CompareAndDelete(key, value)
-			}
-			return true
-		})
-		return nil
-	}
-	snapshot := *pilot
-	snapshot.injected = true
-	if strings.TrimSpace(snapshot.ActorID) == "" || strings.TrimSpace(snapshot.RootID) == "" ||
-		strings.TrimSpace(snapshot.ProjectID) == "" || strings.TrimSpace(snapshot.RootInstance) == "" ||
-		strings.TrimSpace(snapshot.TaskID) == "" || snapshot.BindingRevision < 1 ||
-		snapshot.CutoverGeneration < 1 {
-		return fmt.Errorf("%w: actor, root, project, instance, task, binding revision and cutover generation required",
-			ErrProjectDialogActionPilotInvalid)
-	}
-	if current := s.projectDialogActionPilot(snapshot.RootID); current != nil && !current.injected {
-		return ErrProjectPilotControlPilotConflict
-	}
-	s.dialogPilots.Store(snapshot.RootID, &snapshot)
-	return nil
 }
 
 func projectDialogMainBinding(turn *ProjectContextTurn) ProjectContext {

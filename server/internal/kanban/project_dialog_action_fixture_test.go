@@ -56,6 +56,12 @@ type lcDialogActionFixture struct {
 
 func newLCDialogActionFixture(t *testing.T, projectID string, run func(context.Context, RouterAgentRequest) (RouterAgentResult, error)) *lcDialogActionFixture {
 	t.Helper()
+	f := nativeDialogFixture(t, projectID, run)
+	historicalRouteFixture(t, f.store)
+	return f
+}
+func nativeDialogFixture(t *testing.T, projectID string, run func(context.Context, RouterAgentRequest) (RouterAgentResult, error)) *lcDialogActionFixture {
+	t.Helper()
 	agent := &lcDialogActionAgent{run: run}
 	svc, rs, rootID := newLCService(t, agent)
 	fx := &lcDialogActionFixture{

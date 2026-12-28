@@ -19,6 +19,16 @@ func (s *Service) CreateProjectTask(ctx context.Context, in CreateTaskInput) (Ta
 	return s.createTask(ctx, in, true, nil)
 }
 
+// The main context is supplied by the authenticated server, never decoded from task JSON.
+type boundProjectMainKey struct{}
+
+func (s *Service) CreateBoundProjectTask(ctx context.Context, in CreateTaskInput, main ProjectContext) (TaskDetail, error) {
+	return s.CreateProjectTask(context.WithValue(ctx, boundProjectMainKey{}, main), in)
+}
+func (s *Service) CreateBoundProjectTaskOnce(ctx context.Context, in CreateTaskInput, main ProjectContext) (TaskDetail, bool, bool, error) {
+	return s.CreateProjectTaskOnce(context.WithValue(ctx, boundProjectMainKey{}, main), in)
+}
+
 type projectIntakeResult struct{ replay, complete bool }
 
 func (s *Service) CreateProjectTaskOnce(ctx context.Context, in CreateTaskInput) (TaskDetail, bool, bool, error) {
@@ -58,6 +68,16 @@ func (s *Service) createTask(ctx context.Context, in CreateTaskInput, project bo
 	store, err := s.taskStore(rootID)
 	if err != nil {
 		return TaskDetail{}, err
+	}
+	var main *ProjectContext
+	if bound, ok := ctx.Value(boundProjectMainKey{}).(ProjectContext); ok {
+		if !project || bound.RootID != rootID || bound.ContextKey != ProjectMainContextKey || bound.TaskID != "" || bound.ProjectID != bound.Ref.ProjectID || bound.RootID != bound.Ref.RootID || bound.NodeID != bound.Ref.NodeID || bound.RootInstance != bound.Ref.RootInstance || bound.Revision != bound.Ref.Revision || bound.OwnerID == "" {
+			return TaskDetail{}, errors.New("invalid project main context")
+		}
+		if err := ensureProjectContextSchema(ctx, store.db); err != nil {
+			return TaskDetail{}, err
+		}
+		main = &bound
 	}
 	name := strings.TrimSpace(in.Name)
 	input := strings.TrimSpace(in.Input)
@@ -105,25 +125,31 @@ func (s *Service) createTask(ctx context.Context, in CreateTaskInput, project bo
 		if err := store.ensureProjectIntakeSchema(ctx); err != nil {
 			return TaskDetail{}, err
 		}
-		created, intakeResult.replay, intakeResult.complete, err = store.createTaskTracked(ctx, task, in.Wake, event, &identity)
-		if err == nil && intakeResult.replay {
+		created, intakeResult.replay, intakeResult.complete, err = store.createTaskTracked(ctx, task, in.Wake, event, &identity, main)
+		if err == nil && intakeResult.replay && (intakeResult.complete || main == nil) {
 			return s.GetTask(ctx, rootID, created.ID)
 		}
 	} else {
-		created, err = store.createTask(ctx, task, in.Wake, event)
+		created, _, _, err = store.createTaskTracked(ctx, task, in.Wake, event, nil, main)
 	}
 	if err != nil {
 		return TaskDetail{}, err
 	}
 	// 用落库后的行继续：任务号是 CreateTask 里分配的，建树命名（task-<编号>）依赖它。
 	task = created
+	taskID = created.ID
+	if projectQueue {
+		initialMessageID = "project-initial-" + taskID
+	}
 	// 勾了 worktree 就在建卡时把树真正建出来：用户要的是「勾上就有」，而不是等到
 	// 第一个节点要跑才发现活全在主 checkout 里。失败就把刚建的任务删掉并返回错误
 	// （fail closed）—— 留一张「勾了却没树」的卡比直接报错更误导。
 	if task.CreateWorktree {
 		ensured, werr := s.ensureTaskWorktree(ctx, store, task)
 		if werr != nil {
-			_ = store.DeleteTask(ctx, taskID)
+			if main == nil {
+				_ = store.DeleteTask(ctx, taskID)
+			}
 			return TaskDetail{}, fmt.Errorf("create task worktree: %w", werr)
 		}
 		task = ensured
@@ -160,7 +186,9 @@ func (s *Service) createTask(ctx context.Context, in CreateTaskInput, project bo
 		}
 		// 已持久入队的首条指令不能因 Router 暂不可用而回滚任务。
 		if actErr != nil && !errors.Is(actErr, ErrRouterUnavailable) {
-			_ = store.DeleteTask(ctx, taskID)
+			if main == nil {
+				_ = store.DeleteTask(ctx, taskID)
+			}
 			return TaskDetail{}, actErr
 		}
 	}

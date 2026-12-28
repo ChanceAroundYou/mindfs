@@ -10,17 +10,13 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 
 	"mindfs/server/internal/kanban"
 )
 
-type ProjectPilotSummary struct {
-	Review    *kanban.ProjectReviewSummary `json:"review,omitempty"`
-	TaskID    string                       `json:"task_id"`
-	Eligible  bool                         `json:"eligible"`
-	Reason    string                       `json:"reason,omitempty"`
-	ExpiresAt time.Time                    `json:"expires_at,omitzero"`
+type ProjectTaskSummary struct {
+	Review *kanban.ProjectReviewSummary `json:"review,omitempty"`
+	TaskID string                       `json:"task_id"`
 }
 
 type ProjectWorkspace struct {
@@ -29,24 +25,22 @@ type ProjectWorkspace struct {
 	kanban.WorkspacePage
 	Activity string `json:"activity,omitempty"`
 
-	Agents     []projectAgentOption  `json:"agents"`
-	RootID     string                `json:"root_id"`
-	ProjectID  string                `json:"project_id,omitempty"`
-	Token      string                `json:"token"`
-	Enabled    bool                  `json:"enabled"`
-	Active     bool                  `json:"active"`
-	Ready      bool                  `json:"ready"`
-	Busy       bool                  `json:"occupied"`
-	Pilot      string                `json:"pilot_task,omitempty"`
-	Pilots     []ProjectPilotSummary `json:"pilots"`
-	State      string                `json:"state"`
-	Status     *projectSessionStatus `json:"session_status,omitempty"`
-	SessionKey string                `json:"session_key,omitempty"`
-	Model      string                `json:"model"`
-	Effort     string                `json:"effort"`
-	Main       kanban.ProjectContext `json:"-"`
-	Store      *kanban.TaskStore     `json:"-"`
-	Access     PilotSnapshot         `json:"-"`
+	Agents       []projectAgentOption  `json:"agents"`
+	RootID       string                `json:"root_id"`
+	ProjectID    string                `json:"project_id,omitempty"`
+	Token        string                `json:"token"`
+	Enabled      bool                  `json:"enabled"`
+	Active       bool                  `json:"active"`
+	Ready        bool                  `json:"ready"`
+	ManagedTasks []ProjectTaskSummary  `json:"managed_tasks"`
+	State        string                `json:"state"`
+	Status       *projectSessionStatus `json:"session_status,omitempty"`
+	SessionKey   string                `json:"session_key,omitempty"`
+	Model        string                `json:"model"`
+	Effort       string                `json:"effort"`
+	Main         kanban.ProjectContext `json:"-"`
+	Store        *kanban.TaskStore     `json:"-"`
+	Access       PilotSnapshot         `json:"-"`
 }
 
 type workspaceInput struct {
@@ -101,14 +95,14 @@ func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Requ
 	if r.Method == http.MethodGet {
 		v.Agents = h.AppContext.projectAgentOptions()
 		if v.Enabled {
-			if v.Store != nil && len(v.Pilots) > 0 {
-				ids := make([]string, len(v.Pilots))
-				for i, pilot := range v.Pilots {
+			if v.Store != nil && len(v.ManagedTasks) > 0 {
+				ids := make([]string, len(v.ManagedTasks))
+				for i, pilot := range v.ManagedTasks {
 					ids[i] = pilot.TaskID
 				}
 				reviews := v.Store.ProjectReviewSummaries(ctx, ids)
 				for i, id := range ids {
-					v.Pilots[i].Review = reviews[id]
+					v.ManagedTasks[i].Review = reviews[id]
 				}
 			}
 			v.SessionKey = v.Main.SessionKey
@@ -254,7 +248,7 @@ func (h *HTTPHandler) createBoundWorkspaceTask(w http.ResponseWriter, r *http.Re
 		in.WorkflowVersionID = version.Version
 		in.ProjectWorkflowSnapshot = &version
 	}
-	detail, err := svc.CreateProjectTask(ctx, in)
+	detail, err := svc.CreateBoundProjectTask(ctx, in, v.Main)
 	if err != nil {
 		respondError(w, 400, err)
 		return true
@@ -263,7 +257,7 @@ func (h *HTTPHandler) createBoundWorkspaceTask(w http.ResponseWriter, r *http.Re
 	// dispatch to legacy or return a retryable creation error for an existing card.
 	if ready {
 		err = c.takeNewTask(ctx, svc, v, detail.Task.ID, in)
-	} else {
+	} else if err = svc.SyncBoundProjectTaskIndex(ctx, v.Main, detail.Task.ID); err == nil {
 		err = errInvalidRequest("project handoff requires authorization")
 	}
 	if err != nil {
@@ -282,21 +276,16 @@ func (h *HTTPHandler) createBoundWorkspaceTask(w http.ResponseWriter, r *http.Re
 
 func (c *PilotControl) takeNewTask(ctx context.Context, svc *kanban.Service, v ProjectWorkspace, id string, in kanban.CreateTaskInput) error {
 	root := v.RootID
-	_, err := svc.EnsureProjectContext(ctx, kanban.EnsureProjectContextInput{RootID: root, Ref: v.Main.Ref, OwnerID: v.Main.OwnerID, ContextKey: kanban.ProjectTaskContextKey(id)})
+	err := svc.SyncBoundProjectTaskIndex(ctx, v.Main, id)
 	if err != nil {
 		return err
 	}
-	frozen, err := svc.ProjectPilotFreezeTask(ctx, root, id, 0)
+	binding, err := svc.ProjectTaskRoute(ctx, root, id)
 	if err != nil {
 		return err
 	}
-	owned, err := svc.ProjectPilotSwitchToProjectTask(ctx, root, id, frozen.Generation)
-	if err != nil {
-		return err
-	}
-	pilot, err := svc.BindProjectTask(ctx, root, id, owned.Generation, svc.ApprovalUser())
-	if err != nil {
-		return err
+	if !binding.Eligible {
+		return errInvalidRequest("project task unavailable")
 	}
 	if in.StartImmediately != nil && !*in.StartImmediately {
 		return nil
@@ -305,7 +294,7 @@ func (c *PilotControl) takeNewTask(ctx context.Context, svc *kanban.Service, v P
 		_, err := svc.RunNow(ctx, kanban.MoveInput{RootID: root, TaskID: id})
 		return err
 	}
-	access, err := c.Snapshot(ctx, pilot)
+	access, err := c.Snapshot(ctx, binding)
 	if err != nil {
 		return err
 	}
@@ -383,21 +372,18 @@ func (c *PilotControl) projectTaskIntake(app *AppContext, tree bool) kanban.Proj
 			return "", err
 		}
 		in := kanban.CreateTaskInput{RootID: main.RootID, Name: name, Input: body, CreateWorktree: tree}
-		detail, replay, complete, err := svc.CreateProjectTaskOnce(ctx, in)
+		detail, replay, complete, err := svc.CreateBoundProjectTaskOnce(ctx, in, main)
 		if err != nil {
 			return "", err
 		}
 		id := detail.Task.ID
-		if replay {
-			if !complete {
-				return id, errors.New("project intake initialization incomplete")
-			}
+		if replay && complete {
 			bound, found, err := svc.ProjectContextForTask(ctx, main.RootID, id)
 			if err != nil || !found || bound.Ref != main.Ref || bound.OwnerID != main.OwnerID || bound.ProjectID != main.ProjectID {
 				return id, errors.New("project intake binding unavailable")
 			}
-			pre, err := svc.ProjectPilotPreflight(ctx, main.RootID, id)
-			if err != nil || pre.Owner != kanban.ProjectCutoverSideProject || pre.BindingState != kanban.ProjectPilotBindingBound || !pre.MainSameGeneration || !pre.ExplicitPilot || !pre.Pilot.Eligible {
+			pre, err := svc.ProjectTaskRoute(ctx, main.RootID, id)
+			if err != nil || pre.Owner != kanban.ProjectCutoverSideProject || !pre.Eligible {
 				return id, errors.New("project intake authorization unavailable")
 			}
 			return id, nil

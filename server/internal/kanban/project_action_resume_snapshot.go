@@ -68,10 +68,15 @@ func (s *Service) requestProjectActionApproval(ctx context.Context, store *TaskS
 	if user := s.ApprovalUser(); user != "" && user != i.ActorID {
 		return ErrPendingAskUnauthorized
 	}
-	if routineProjectAction(i, snap) {
+	creator := s.ApprovalCreator()
+	// A configured approval channel may require a human decision even for
+	// routine work. It cannot turn a mandatory approval into an automatic one.
+	policy, explicit := creator.(interface {
+		RequiresProjectApproval(TaskApprovalRequest) bool
+	})
+	if routineProjectAction(i, snap) && !(explicit && policy.RequiresProjectApproval(snap.approval(i))) {
 		return s.applyProjectOwnerPolicy(ctx, store, i, snap)
 	}
-	creator := s.ApprovalCreator()
 	if creator == nil {
 		if i.PilotExpiresNS < 0 {
 			return fmt.Errorf("%w: approval_channel_missing", ErrProjectActionNotAuthorized)

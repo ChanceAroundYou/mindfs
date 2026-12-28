@@ -98,19 +98,9 @@ func TestProjectAttachments(t *testing.T) {
 	}
 }
 
-func TestProjectInspectPilotExpiry(t *testing.T) {
-	f := newLCDialogActionFixture(t, "proj_check_pilot", nil)
-	state := f.switchTaskToProject(t, "task-a")
-	pilot := f.registerPilot(t, "task-a", state.Generation)
-	turn := &ProjectContextTurn{holder: f.rs, RootID: f.rootID, ProjectID: f.ref.ProjectID, Ref: f.ref}
-	target := &routerReadTarget{auth: RouterReadAuthorization{ExpiresAt: time.Now().Add(15 * time.Minute)}}
-	got, err := projectPreflight(t.Context(), turn, target, "", map[string]any{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{`"pilot_task":"` + pilot.TaskID + `"`, `"generation":2`, `"owner":"project"`, `"read_expires_at"`, `"pilot_expires_at"`, `"eligible":true`, `"unresolved_claims":0`} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("missing %s: %s", want, got)
-		}
+func TestProjectInspectNoManualTaskAuthority(t *testing.T) {
+	spec := (&routerToolEnv{}).projectInspect(&ProjectContextTurn{})
+	if strings.Contains(spec.Description, "preflight") || strings.Contains(spec.Description, "试点") {
+		t.Fatal(spec.Description)
 	}
 }

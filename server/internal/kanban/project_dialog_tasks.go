@@ -155,6 +155,8 @@ func (e *routerToolEnv) projectTasks(turn *ProjectContextTurn) RouterToolSpec {
 			if store == nil || store.root.ID != turn.RootID {
 				return "", ErrRouterReadCrossProject
 			}
+			mainScope := projectDialogMainBinding(turn)
+			opts.projectMain = &mainScope
 			tasks, err := store.ListTasks(ctx, opts)
 			if err != nil {
 				return "", errors.New("project task list unavailable")
@@ -183,21 +185,11 @@ func (e *routerToolEnv) projectTasks(turn *ProjectContextTurn) RouterToolSpec {
 				if p := turn.holder.service.taskPilot(turn.RootID, task.ID); p != nil {
 					status := turn.holder.service.taskPilotStatus(ctx, projectDialogMainBinding(turn), task.ID)
 					row["eligible"], row["generation"] = status.Eligible, p.CutoverGeneration
-					if !status.ExpiresAt.IsZero() {
-						row["expires_at"] = status.ExpiresAt.UTC()
-					}
-					if status.Eligible == false {
-						row["handoff_state"] = "blocked"
-					}
+
 				}
 				items = append(items, row)
 			}
-			svc := turn.holder.service
-			status := svc.ProjectDialogActionPilotStatus(ctx, projectDialogMainBinding(turn))
-			if exact && len(tasks) == 1 {
-				status = svc.taskPilotStatus(ctx, projectDialogMainBinding(turn), tasks[0].ID)
-			}
-			out := map[string]any{"project_id": turn.ProjectID, "items": items, "truncated": len(tasks) > 20, "occupied": status.Piloted, "eligible": status.Eligible, "pilot_task": status.TaskID, "state": "ok"}
+			out := map[string]any{"project_id": turn.ProjectID, "items": items, "truncated": len(tasks) > 20, "state": "ok"}
 			if len(tasks) > 20 {
 				out["next_offset"] = args.Offset + 20
 			}

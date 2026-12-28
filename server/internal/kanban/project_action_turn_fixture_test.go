@@ -148,6 +148,7 @@ func newLCActionFixture(t *testing.T, script func(*lcActionFixture, context.Cont
 	fx.svc, fx.rs, fx.rootID = svc, rs, rootID
 	fx.ref = lcRef(rootID, "project-lc-action", "instance-lc-action")
 	fx.store = rs.taskStore()
+	historicalRouteFixture(t, fx.store)
 	if fx.store == nil {
 		t.Fatal("task store unavailable")
 	}

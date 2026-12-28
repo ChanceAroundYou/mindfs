@@ -63,6 +63,7 @@ func TestProjectRetiredEntryReplayAfterProcessingAndRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	store.scopeSource = historicalScopes{}
 	rs := svc.RouterServiceForRoot(f.root.ID)
 	life, stop := context.WithCancel(ctx)
 	defer stop()
@@ -116,6 +117,7 @@ func TestProjectRetiredEntryReplayAfterProcessingAndRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	store.scopeSource = historicalScopes{}
 	defer store.Close()
 	rs = svc.RouterServiceForRoot(f.root.ID)
 	defer rs.Close()

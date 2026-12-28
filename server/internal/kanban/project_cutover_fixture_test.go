@@ -52,6 +52,7 @@ func lcCutoverNewEnv(t *testing.T) *lcCutoverEnv {
 	dir := t.TempDir()
 	root := fs.NewRootInfo("root-cut", "root-cut", dir+"/root")
 	store := lcOpenOwnershipStore(t, dir+"/db", root)
+	historicalRouteFixture(t, store)
 	return &lcCutoverEnv{
 		t: t, ctx: context.Background(), dir: dir, root: root, store: store,
 		binding: lcCutoverDefaultBinding(root.ID, lcCutoverTaskID, 1),
@@ -80,6 +81,7 @@ func (e *lcCutoverEnv) reopen() *ProjectCutoverStore {
 		e.t.Fatalf("close store: %v", err)
 	}
 	e.store = lcOpenOwnershipStore(e.t, e.dir+"/db", e.root)
+	historicalRouteFixture(e.t, e.store)
 	return e.store.ProjectCutover()
 }
 

@@ -13,29 +13,9 @@ import (
 	projectref "mindfs/server/internal/controlsync/projectref"
 )
 
-// Project Router 8b 单节点、单任务调度归属切换原语（G-WTQ，
-// docs/plans/2026-12-23-task-lifecycle.md 的 8b）。
-//
-// 语义：
-//   - 缺记录默认旧方（legacy）活跃；只读 CurrentOwner 不授执行。
-//   - 执行必须经 ClaimExecution：按 root/task 与当前 ProjectContext 完整绑定、
-//     调度代次 CAS 判定由哪一侧领取，冻结期间两侧新领取一律拒绝。
-//   - 冻结后才能转唯一项目负责人（SwitchToProject）或回退旧方
-//     （RollbackToLegacy）；两者都要求已结清已认领未确认效果、无在途 Run/任务。
-//   - 未决/失联不自动解封：未知结算、缺失权威 Run/绑定、重启后的冻结行都
-//     保持阻塞，直到显式结清证据。
-//   - 请求中没有任何“安全/已授权”布尔字段；所有事实从服务端 TaskStore 的
-//     权威任务、Run、ProjectContext 与本地账本读取。
-//
-// 主线后续接入点（本单元不改这些文件）：
-//   - 旧派发：ActivityService.ApplyRouteActions（activity_route_apply.go），
-//     逐动作前后分别 ClaimExecution(side=legacy) / SettleExecution；
-//   - 项目动作：ProjectActionSubmit（project_action_submit.go），以执行回执
-//     作为证据 ClaimExecution(side=project) / SettleExecution；
-//   - 通知端：TaskStore.dispatchTaskWake / Service.sweepTaskWake
-//     （task_wake_dispatch.go）与 Service.notifyProjectDialog
-//     （project_dialog_dispatch.go），按当前归属方领取投递并结清。
-
+// The project context is the sole scheduler for a bound task. Old generation
+// and side values remain part of the immutable execution receipt identity.
+// Only unbound tasks with no project history may use the ordinary task path.
 type ProjectCutoverSide string
 
 const (
@@ -262,7 +242,7 @@ func loadCutoverRecordTx(ctx context.Context, tx *sql.Tx, rootID, taskID string)
 	err := tx.QueryRowContext(ctx, `
 SELECT project_id, context_key, owner_id, node_id, root_instance, binding_revision,
        binding_task_id, session_key, root_id, owner_side, phase, generation, created_at, updated_at
-FROM project_task_cutover WHERE root_id = ? AND task_id = ?`, rootID, taskID).
+FROM project_task_routes WHERE root_id = ? AND task_id = ?`, rootID, taskID).
 		Scan(&c.ProjectID, &c.ContextKey, &c.OwnerID, &c.NodeID, &c.RootInstance, &revision,
 			&c.TaskID, &c.SessionKey, &c.RootID, &rec.owner, &rec.phase, &rec.generation, &created, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -328,16 +308,22 @@ func (c *ProjectCutoverStore) CurrentOwner(ctx context.Context, q ProjectCutover
 		return ProjectCutoverState{}, err
 	}
 	defer tx.Rollback()
-	return currentCutoverOwnerTx(ctx, tx, rootID, taskID, binding)
+	return resolveBoundRouteTx(ctx, tx, rootID, taskID, binding, c.store.scopeSource != nil)
 }
 
 func currentCutoverOwnerTx(ctx context.Context, tx *sql.Tx, rootID, taskID string, binding ProjectContext) (ProjectCutoverState, error) {
+	return resolveBoundRouteTx(ctx, tx, rootID, taskID, binding, false)
+}
+func resolveBoundRouteTx(ctx context.Context, tx *sql.Tx, rootID, taskID string, binding ProjectContext, historical bool) (ProjectCutoverState, error) {
 	if _, err := verifyCutoverTaskBindingTx(ctx, tx, rootID, taskID, binding); err != nil {
 		return ProjectCutoverState{}, err
 	}
 	rec, ok, err := loadCutoverRecordTx(ctx, tx, rootID, taskID)
 	if err != nil {
 		return ProjectCutoverState{}, err
+	}
+	if !ok && !historical {
+		return ProjectCutoverState{}, ErrProjectCutoverBindingMismatch
 	}
 	if ok && rec.binding != binding {
 		return ProjectCutoverState{}, fmt.Errorf("%w: recorded binding is stale", ErrProjectCutoverBindingMismatch)

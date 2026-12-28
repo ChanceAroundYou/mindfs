@@ -161,6 +161,15 @@ func (s *TaskStore) migrate() error {
 	if err := s.migrateSchema(); err != nil {
 		return err
 	}
+	// Upgrade before recovery, including before the first queue admission.
+	ctx := context.Background()
+	if exists, err := projectExecTablePresent(ctx, s.db, "project_contexts"); err != nil {
+		return err
+	} else if exists {
+		if err := ensureProjectContextSchema(ctx, s.db); err != nil {
+			return err
+		}
+	}
 	// 历史阶段任务 → conversation + 内联 Runflow。必须在所有相关表建好之后跑。
 	// 转换失败只记录、不阻断启动：事务已回滚，任务仍可按旧模型读，下一次启动会再试。
 	// 成功时由转换器自己把结果追加到库同目录的 migration log。
