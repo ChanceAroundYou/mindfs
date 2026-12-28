@@ -53,6 +53,7 @@ func TestLCProjectPilotRoundtrip(t *testing.T) {
 	if frozen.Phase != ProjectCutoverPhaseFrozen || frozen.Generation != 1 {
 		t.Fatalf("freeze = %+v", frozen)
 	}
+	pilotExec(f).seedFollowUpInstruction()
 	action := pilotExec(f).seedProjectAction("dec-pilot-project", 0, "pilot-project-work")
 	if _, err := pilotExec(f).projectExecutor().Execute(ctx, action); !errors.Is(err, ErrProjectCutoverFrozen) {
 		t.Fatalf("project execute while frozen: %v", err)
