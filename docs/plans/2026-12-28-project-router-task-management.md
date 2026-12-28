@@ -5,7 +5,17 @@
 
 **目标**　任务整行只有一个详情入口。项目负责人依据当前项目身份管理任务。旧试点面板、逐卡发权、续期和负责人切换退出运行路径。同一缺陷没有新事实时，新增写入派发为零。
 
-**范围**　这是 [生命周期计划](2026-12-23-task-lifecycle.md) 的专项实施方案。产品依据见 [项目基线](../project-router.md)。本文提出替换其中“项目侧按需打开撤销、诊断、恢复”的旧交互，描述目标行为和验收条件。以下未勾选项均未实施。使用 Go、SQLite、React、TypeScript。实施时可按 `executing-plans` 逐项推进，独立工作树可并行，接口由集成人统一维护。
+**范围**　这是 [生命周期计划](2026-12-23-task-lifecycle.md) 的专项实施方案。产品依据见 [项目基线](../project-router.md)。勾选表示该项本地实现和相应隔离验证完成。未勾选项包含部分实现或待现场验证的内容。使用 Go、SQLite、React、TypeScript。实施时可按 `executing-plans` 逐项推进，独立工作树可并行，接口由集成人统一维护。
+
+## 12 月 28 日实施记录
+
+- 方案经 Astra 独立检查后修订（`51bd6d5a`）。Luna 将列表改为单一普通详情入口。Terra 分别处理终态一致性与返修防重。集成侧完成原生项目归属、迁移和工具接线。第二轮独立复核补查了任务查询、重新绑定、历史暂停、跨项目用户消息和建卡中断。
+- `ef60a1d3`、`826b69dc` 及 `f68d8c4b` 将项目任务路由改为由当前项目、负责人和任务上下文派生的视图。绑定校验与建卡同事务，外部索引、工作树、投递在提交后核实。项目对话按原消息和拆分序号复用任务，模拟提案持久化后中断，三次请求累计只提交一次提案。旧 CLI 的待派发字段和历史动作签名仍用于兼容回执。
+- `2166cf97`、`186a2d47`、`d95508de` 将节点交付与整卡终态分开。在临时库注入终态写入失败、迟到确认和并发恢复。未核实的停止决定保留原卡和具体原因，重启不会自动重派。历史冻结按普通暂停处理，显式撤销与无法区分撤销的历史停止保持停止。
+- `5ddf20b8`、`7eac81a9` 核对原消息、依赖结果、反例和前阶段验收。返修、恢复、排队续聊及新 Run 在实际写入点复查事实。无来源纠偏仅允许在本卡尚无纠偏记录时执行一次。依赖接续单独计数。报告缺页、工具故障应先查原件和回执，当前没有独立可信的补证或工具故障来源，若直接要求写入返修，仍受缺陷预算限制。人工监督及配额重试沿用原策略。
+- 在集成树执行 `TMPDIR=/dev/shm GOMAXPROCS=4 go test -p=3 -json -timeout=25m ./...`，56 个测试包通过，含子测试共 8601 条通过、16 条跳过。覆盖旧表升级触发器、并发恢复、同一事实反复派发、跨项目隔离、三类唤醒以及原请求重放。旧协议用例先验证无新指令拒绝重启，再追加真实任务指令，断言已执行动作仍被拦截且新指令可被后续独立动作使用。
+- 前端全量通过 1662 项，跳过 6 项。类型检查通过。隔离浏览器在 390×844、1280×800 验证点击状态、键盘操作、单次打开回调和无额外工作台写入。实际详情页、原卡往返及线上模型行为留待现场验证。
+- CLI 和 Router 的工具名清单分别按根命令和工具名生成，本次删除的是子命令与参数选项。两份 golden 内容无需改写。历史控制入口只在旧协议测试夹具中构造，旧表只由迁移代码读取。
 
 ## 现场与工作树
 
@@ -44,27 +54,27 @@
 ### A　从 Router 打开普通任务
 
 - [ ] 修改 `web/tests/managed-task-list.test.ts` 和 `project-workspace-layout.test.mjs`。先用现有列表验证点击状态会误开弹窗。增加桌面、窄屏、键盘、返回和远端同号卡场景。保留折叠区标题只负责展开。
-- [ ] 在 `web/src/components/task/ManagedTaskList.tsx` 将编号、名称、空白、状态和箭头放进唯一按钮。统一调用 `onOpenTask(task)`，复用 `TaskBoardView.tsx` 的 `openWorkspaceTaskDetail`。传原节点、根和任务 ID，返回保留 Router 草稿、滚动和展开状态。无真实待答或审批时不显示等待用户。
-- [ ] 删除 `ProjectWorkspace.tsx`、`ProjectPlanRow.tsx` 的恢复入口与状态，删除 `ProjectTaskRecovery.tsx`、`useTaskRecovery.ts`、`web/src/services/task/projectPilot.ts`、对应中英文文案、过期提示和专属样式。把有效的复核摘要改为普通状态文案。清理 task.queue.handoff、pr.partial 等引导。旧测试改为断言无恢复入口、无预检请求。
-- [ ] 同步 `managedTasks.ts`、`useProjectWorkspace.ts` 和 `web/src/services/task/projectWorkspace.ts`，按节点、根、任务 ID 和归档状态展示。以原任务列表为准，不能只显示旧登记表里的卡。复核仅匹配当前 Run 和交付版本。验收时每个点击点只打开一次同一个任务详情，不出现权限弹窗或裸 ID。
+- [x] 在 `web/src/components/task/ManagedTaskList.tsx` 将编号、名称、空白、状态和箭头放进唯一按钮。统一调用 `onOpenTask(task)`，复用 `TaskBoardView.tsx` 的 `openWorkspaceTaskDetail`。传原节点、根和任务 ID，返回保留 Router 草稿、滚动和展开状态。无真实待答或审批时不显示等待用户。
+- [x] 删除 `ProjectWorkspace.tsx`、`ProjectPlanRow.tsx` 的恢复入口与状态，删除 `ProjectTaskRecovery.tsx`、`useTaskRecovery.ts`、`web/src/services/task/projectPilot.ts`、对应中英文文案、过期提示和专属样式。把有效的复核摘要改为普通状态文案。清理 task.queue.handoff、pr.partial 等引导。旧测试改为断言无恢复入口、无预检请求。
+- [x] 同步 `managedTasks.ts`、`useProjectWorkspace.ts` 和 `web/src/services/task/projectWorkspace.ts`，按节点、根、任务 ID 和归档状态展示。以原任务列表为准，不能只显示旧登记表里的卡。复核仅匹配当前 Run 和交付版本。验收时每个点击点只打开一次同一个任务详情，不出现权限弹窗或裸 ID。
 
 ### B　先修复执行与终态矛盾
 
 - [ ] 在 `server/internal/kanban/stop_scope_worker_test.go`、`project_repair_test.go` 和本机网关测试重放 #315 的 Worker 阶段交付、操作员完成、写终态失败、迟到回复和 resume 交错。覆盖进程重启。检查任务、Run、节点、实际会话和回执五方。
-- [ ] 核对 `http_local_agent_tasks.go`、`service_run_moves.go:Complete`、`workflow_runtime.go:finishRunflowByOperator`。项目 Worker 只能交付当前节点结果，不能把阶段性交付当整卡人工完成。项目负责人走验收收尾入口，用户显式完成和取消保留。
-- [ ] 在 `service_state_moves.go`、`stop_scope_execution.go`、`project_control_node.go` 及重排提交点共用终态检查。终态已生效则补齐投影，禁止重派。封板后未提交则按原操作对账；只有证明未生效、旧执行已隔离且不存在更新的停止决定，才可恢复原卡。证据矛盾时保留待核实原因，不能显示假运行或定时重试。禁止按时间清空认领。
+- [x] 核对 `http_local_agent_tasks.go`、`service_run_moves.go:Complete`、`workflow_runtime.go:finishRunflowByOperator`。项目 Worker 只能交付当前节点结果，不能把阶段性交付当整卡人工完成。项目负责人走验收收尾入口，用户显式完成和取消保留。
+- [x] 在 `service_state_moves.go`、`stop_scope_execution.go`、`project_control_node.go` 及重排提交点共用终态检查。终态已生效则补齐投影，禁止重派。封板后未提交则按原操作对账；只有证明未生效、旧执行已隔离且不存在更新的停止决定，才可恢复原卡。证据矛盾时保留待核实原因，不能显示假运行或定时重试。禁止按时间清空认领。
 - [ ] 断言并发两次恢复最多启动一个执行，已取消、已完成、已归档任务零重启，隔壁任务能继续。没有活动节点、排队项或已确认执行时，卡片不得无限显示 running。
 
 ### C　删除逐卡发权、切换和续期
 
 - [ ] 先为新卡、旧卡、跨节点同号卡、项目解绑重绑、真实撤销、暂停、在途交付、归档后迟到事件和旧客户端补测试。空库不得创建试点登记。存量库迁移两次、重启两次，任务、消息、待答、审批、已生效动作号与工作树归属保持一致。
-- [ ] 以当前账户可访问的项目实例、项目负责人绑定和任务归属为唯一来源。新增内部查询 `resolveProjectTask(ctx, store, taskID)`，只返回项目上下文、原任务和负责人版本。读、写、审核回放、唤醒和收尾在实际执行点重新核对范围。负责人换代使旧写入失效，普通计划更新不影响读取。不能通过请求参数指定负责人。删除长期负责人对临时读票、逐卡代次和到期时间的依赖。
-- [ ] 改写 `server/internal/api/http_project_workspace.go` 的建卡及工具建卡路径，创建任务、绑定项目、保存首条消息和待投递意图一致提交。任务不经过 legacy → freeze → switch → register。提交后再派发；崩溃重试凭原请求恢复同一张卡。保留工作流选择、延迟启动、跨节点来源和原始选型。
-- [ ] 在 `server/app/project_pilot_control.go`、`project_pilot_initialize.go` 提取仍需要的项目身份、工作台与模型选择功能。迁移 `project_multi.go`、`project_dialog_action.go`、`project_observation.go`、`project_task_wake.go`、`project_owner_policy.go` 和 `project_closeout_owner_evidence.go`。沿用 #313 验证过的目标根、已绑定工作树路径与跨项目拒绝测试。项目身份与工作区账户由同一权威来源关联，不再把 pilot.ActorID 当第二个凭据。
-- [ ] 移除 `ProjectPilotPreflight`、`ProjectPilotControl` 的试点职责和 `project_cutover_transitions.go` 的冻结、切换、回退状态机。删除 `http_routes.go`、`http_local.go` 和 `http_local_agent_project.go` 的试点路由及处理器，同步 `cli/cmd/agent_cli_project.go`、MCP、工具说明、提示词与帮助。移除 renew-read、renew-task、task-preflight、takeover-task 和 project-pilot 两个接口。旧调用在执行前终止，不可转到通用写入口。状态接口不再暴露 pilots、occupied、续期和接管字段。保留真正的能力查询和动作结果。
-- [ ] 按 [数据迁移约定](../agent/rules/backend/data-ownership.md) 在隔离库演练。存量表仅由一次性迁移读取，旧 `project_pilot_registration`、`project_task_cutover` 不参与运行，不双写、不重建、不让旧归档触发器继续维护授权。核对显式撤销和项目解绑，保留停止事实，旧冻结映射为普通暂停。历史登记缺失不默认授予旧身份权限。有效项目内旧卡无须人工续签。身份确实冲突则隔离对应卡并报告项目绑定问题，不阻断其他卡。
+- [x] 以当前账户可访问的项目实例、项目负责人绑定和任务归属为唯一来源。通过 `project_task_routes` 和 `resolveTaskBinding` 解析项目与任务当前关联。读、写、审核回放、唤醒和收尾在实际执行点重新核对范围。负责人换代使旧写入失效，普通计划更新不影响读取。不能通过请求参数指定负责人。删除长期负责人对临时读票、逐卡代次和到期时间的依赖。
+- [x] 改写 `server/internal/api/http_project_workspace.go` 的建卡及工具建卡路径，创建任务、绑定项目、保存首条消息和待投递意图一致提交。任务不经过 legacy → freeze → switch → register。提交后再派发；崩溃重试凭原请求恢复同一张卡。保留工作流选择、延迟启动、跨节点来源和原始选型。
+- [x] 在 `server/app/project_pilot_control.go`、`project_pilot_initialize.go` 提取仍需要的项目身份、工作台与模型选择功能。迁移 `project_multi.go`、`project_dialog_action.go`、`project_observation.go`、`project_task_wake.go`、`project_owner_policy.go` 和 `project_closeout_owner_evidence.go`。沿用 #313 验证过的目标根、已绑定工作树路径与跨项目拒绝测试。项目身份与工作区账户由同一权威来源关联，不再把 pilot.ActorID 当第二个凭据。
+- [x] 移除 `ProjectPilotPreflight`、`ProjectPilotControl` 的试点职责和 `project_cutover_transitions.go` 的冻结、切换、回退状态机。删除 `http_routes.go`、`http_local.go` 和 `http_local_agent_project.go` 的试点路由及处理器，同步 `cli/cmd/agent_cli_project.go`、MCP、工具说明、提示词与帮助。移除 renew-read、renew-task、task-preflight、takeover-task 和 project-pilot 两个接口。旧调用在执行前终止，不可转到通用写入口。状态接口不再暴露 pilots、occupied、续期和接管字段。保留真正的能力查询和动作结果。
+- [x] 按 [数据迁移约定](../agent/rules/backend/data-ownership.md) 在隔离库演练。存量表仅由一次性迁移读取，旧 `project_pilot_registration`、`project_task_cutover` 不参与运行，不双写、不重建、不让旧归档触发器继续维护授权。核对显式撤销和项目解绑，保留停止事实，旧冻结映射为普通暂停。历史登记缺失不默认授予旧身份权限。有效项目内旧卡无须人工续签。身份确实冲突则隔离对应卡并报告项目绑定问题，不阻断其他卡。
 - [ ] 将 `project_task_cutover_claims` 中对消息、工作流、审核和收尾仍有业务意义的原动作号、结果与执行证据接入现有动作回执查询，去掉旧侧别和切换资格判断。按效果逐项对账，已生效复用、确认未执行才续接、结果未知时先查执行端。覆盖 `project_action_selection.go`、`project_checks.go`、`project_wake_{route,drain}.go` 和 `project_closeout_recovery.go`。没有回执或有其他未决记录不能授权重发，单卡未知不冻结整个项目。
-- [ ] 退役范围只含项目逐卡管理机制。保持普通会话和跨账户权限、用户显式停止、工作树边界、同一任务单写者、原审批与高风险操作授权。保留普通暂停或恢复能力，不把“冻结调度”改个名字继续做负责人切换。
+- [x] 退役范围只含项目逐卡管理机制。保持普通会话和跨账户权限、用户显式停止、工作树边界、同一任务单写者、原审批与高风险操作授权。保留普通暂停或恢复能力，不把“冻结调度”改个名字继续做负责人切换。
 
 ### D　将返修与接续分开，禁止同一问题循环派发
 
@@ -77,15 +87,15 @@
 | 新要求、新缺陷或新增反证 | 核对来源、影响及已验范围 | 有可追溯新事实才重开必要部分，保留未受影响的结果 |
 
 - [ ] 在 `project_closeout.go` 的原工具参数中加入原因类别和来源引用，由服务端解析原要求、节点输出、复核发现或解除依赖事件。最小依据为原任务与 Run、要求项、证据来源和受影响对象。禁止仅凭模型给出的自由文本、动作号、最新提交号或新执行代次建立新的缺陷。新旧工具调用都经过同一判定。真实缺陷、补证、接续、执行故障分别记录。
-- [ ] 在 `project_repair.go` 的预检和 `task_store_node_reopen.go` 的写事务内复核上一轮结论与证据。复用原动作记录和执行代次，重排、额度、原因与效果原子落库。重复请求返回原回执及下一步，不新增执行代次、队列项或唤醒。覆盖 `project_control_node.go` 的 resume、`workflow_node_supervision_retry.go`、新 Run 和换节点重试，不能换通道重置同一问题。并发两个不同动作号对同一事实最多产生一次写入。
+- [x] 在 `project_repair.go` 的预检和 `task_store_node_reopen.go` 的写事务内复核上一轮结论与证据。复用原动作记录和执行代次，重排、额度、原因与效果原子落库。重复请求返回原回执及下一步，不新增执行代次、队列项或唤醒。覆盖项目侧 `project_control_node.go` 的 resume、send、新 Run 和换节点重试，不能换通道重置同一问题。独立人工监督不纳入自动返修。并发两个不同动作号对同一事实最多产生一次写入。
 - [ ] 沿用已有完成契约的 `MaxRepairs` 作为额外上限，不新增用户开关。对某一事实默认一次自动派发。补证与接续不计作缺陷修复，各自也按来源防重。上限到达后由负责人汇总未解项、已有核验和替代路线。能自行补证、修改方案、判定误报或拆出独立缺陷就直接处理。真正缺业务决定时只提出一次合并问题。禁止为清空队列强行通过，也禁止以换任务、换名称、刷新日期或重做同份报告绕过限制。
 - [ ] 修改 `project_closeout_owner_decision.go`、`project_closeout_owner_evidence.go`、`project_acceptance_recovery.go`、`project_router_prompt.md`。裁决按要求项和当前交付差异核实。过期结论只能作历史，实质问题须有对应验证。未解决的强制审查、用户明确要求的独立复核仍生效。完整证据可用时由负责人连续验收、完成和归档，保留每步回执。
 - [ ] 用 #316 的依赖接续、#314 的连续文档修订、#300 的取证缺口做脱敏回放。至少测试重复原文、不同措辞、无关提交、重启、并发、跨节点、换 Run、真新反例、原执行尚未结束、补证失败、断线后收到迟到结果。观察真实 Worker 启动数、模型请求数、事件和回执，不能只检查页面标签。相同事实第二次起写入派发为零。稳定等待期间无空转请求，其他卡仍推进。
 
 ### E　集成与退出条件
 
-- [ ] 单独处理 `94ab4bc7` 给 themeMeadow.css 和 themeMoss.css 增加的两个菜单底色。把两处准确差异纳入 `web/tests/css-entry-hub.test.mjs` 的预期，保留其余全量比对。禁止把该失败归因给 #313 或 #315。
-- [ ] 更新 `docs/project-router.md`、生命周期计划、工具矩阵、CLI 文档、`cli/cmd/testdata/surface_inventory.json`、`server/internal/kanban/testdata/router_surface.json` 与定制清单。同步替换 G-WTQ 中钉住旧试点、切换与权限面板的断言。检查网页、帮助、服务路由、模型工具表、启动恢复与存储调用，旧概念仅允许留在历史和迁移用例。
+- [x] 单独处理 `94ab4bc7` 给 themeMeadow.css 和 themeMoss.css 增加的两个菜单底色。把两处准确差异纳入 `web/tests/css-entry-hub.test.mjs` 的预期，保留其余全量比对。禁止把该失败归因给 #313 或 #315。
+- [x] 更新 `docs/project-router.md`、生命周期计划、工具矩阵、CLI 文档与定制清单。按实际工具清单验证两份 golden，同步替换 G-WTQ 中钉住旧试点、切换与权限面板的断言。检查网页、帮助、服务路由、模型工具表、启动恢复与存储调用，旧概念仅允许留在历史和迁移用例。
 - [ ] 在临时测试库完成空库、旧库、第二次迁移、断电恢复、旧客户端和混合节点版本回归。运行 Go 全量、前端全量、类型与定制检查。浏览器从 Router 点任务进入普通详情并返回。验证无新增权限网络请求，原卡对话、附件、工作树、选型、未读及来源均正确。
 - [ ] 真实发布另行安排。上线后先只读对账六张原卡，单列每个未决效果的实际结果。对 #300、#304、#313、#315 验证负责人完整分页到末页及跨项目拒绝。先恢复 #315 的一致性，再按当前证据处置 #316、#314、#300，#304 最后汇总。审阅和归档必须有真实交付记录，不能用测试结果代替原卡验收。
 - [ ] 回退演练保留原任务、Run、审批、消息、工作树和已确认执行。迁移前记录基线，旧版本不得在新库上自动恢复逐卡发权或重派已生效动作。发生版本不兼容先停止对应派发并对账，禁止通过删除历史数据回退。
