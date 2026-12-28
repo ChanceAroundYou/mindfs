@@ -40,9 +40,11 @@ export type AttachedFileContext = {
 export type QueuedMessageInfo = {
   id: string;
   content: string;
+  agent?: string;
   created_at?: string;
   steer_token?: string;
-  steer_state?: "sending" | "unknown" | "record_failed" | "rejected";
+  steer_mode?: "tool_batch";
+  steer_state?: "sending" | "sent" | "unknown" | "record_failed" | "rejected";
 };
 
 export type { SessionMode, WSStatus, PendingAttachment, TokenEditorHandle, MessageKey, SendShortcut, UploadProgress };

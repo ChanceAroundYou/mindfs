@@ -86,16 +86,17 @@ export function QueuedMessagesList(props: QueuedMessagesListProps) {
               title={item.content}
               style={{
                 minWidth: 0,
-                overflow: item.steer_state === "unknown" || item.steer_state === "record_failed" ? "visible" : "hidden",
+                overflow: ["sent", "unknown", "record_failed"].includes(item.steer_state || "") ? "visible" : "hidden",
                 textOverflow: "ellipsis",
-                whiteSpace: item.steer_state === "unknown" || item.steer_state === "record_failed" ? "pre-wrap" : "nowrap",
+                whiteSpace: ["sent", "unknown", "record_failed"].includes(item.steer_state || "") ? "pre-wrap" : "nowrap",
+                overflowWrap: ["sent", "unknown", "record_failed"].includes(item.steer_state || "") ? "anywhere" : undefined,
                 fontSize: "12px",
                 color: "var(--text-secondary)",
                 lineHeight: 1.35,
               }}
             >
               {item.content}
-              <div style={{ whiteSpace: "normal" }}>{item.steer_state ? t(({ sending: "action.queueSteerSending", unknown: "action.queueSteerUnknown", record_failed: "action.queueSteerRecordFailed", rejected: "action.queueSteerRejected" } as const)[item.steer_state]) : index === 0 && !queuedMessages.some(row => row.steer_token) ? t("action.queueSteerUnavailable") : null}</div>
+              <div style={{ whiteSpace: "normal" }}>{item.steer_state ? t(({ sending: item.steer_mode === "tool_batch" ? "action.queueSteerBatchWaiting" : "action.queueSteerSending", sent: "action.queueSteerSent", unknown: "action.queueSteerUnknown", record_failed: "action.queueSteerRecordFailed", rejected: "action.queueSteerRejected" } as const)[item.steer_state]) : index === 0 && !queuedMessages.some(row => row.steer_token) ? t(item.agent?.toLowerCase() === "agy" ? "action.queueSteerAgyUnavailable" : "action.queueSteerUnavailable") : null}</div>
             </div>
           )}
           <div
@@ -136,7 +137,7 @@ export function QueuedMessagesList(props: QueuedMessagesListProps) {
               </>
             ) : (
               <>
-                {item.steer_token && !item.steer_state ? <button type="button" disabled={hasSending} title={t("action.queueSteer")} onClick={() => void onSteer(item.id, item.steer_token!)} style={{ minHeight: "28px", padding: "0 7px", border: `1px solid color-mix(in srgb, ${accentColorRaw} 40%, transparent)`, borderRadius: "7px", background: "transparent", color: accentColorRaw, fontSize: "11px", whiteSpace: "nowrap", cursor: hasSending ? "not-allowed" : "pointer", opacity: hasSending ? 0.45 : 1 }}>{t("action.queueSteer")}</button> : null}
+                {item.steer_token && !item.steer_state ? <button type="button" disabled={hasSending} title={t(item.steer_mode === "tool_batch" ? "action.queueSteerToolEnd" : "action.queueSteer")} onClick={() => void onSteer(item.id, item.steer_token!)} style={{ minHeight: "28px", padding: "0 7px", border: `1px solid color-mix(in srgb, ${accentColorRaw} 40%, transparent)`, borderRadius: "7px", background: "transparent", color: accentColorRaw, fontSize: "11px", whiteSpace: "nowrap", cursor: hasSending ? "not-allowed" : "pointer", opacity: hasSending ? 0.45 : 1 }}>{t(item.steer_mode === "tool_batch" ? "action.queueSteerToolEnd" : "action.queueSteer")}</button> : null}
                 <button
                   type="button"
                   disabled={item.steer_state === "sending"}

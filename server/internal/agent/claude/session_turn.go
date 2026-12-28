@@ -29,13 +29,18 @@ func (s *session) SendMessage(ctx context.Context, content string) error {
 	log.Printf("[agent/claude] input session=%s bytes=%d", s.sessionKey, len(content))
 
 	waiter := make(chan error, 1)
-	s.enqueueTurn(waiter)
+	s.enqueueChatTurn(waiter, turnCtx)
 	if err := s.stream.Send(turnCtx, content); err != nil {
 		s.dequeueTurn(waiter)
 		log.Printf("[agent/claude] send.error session=%s err=%v", s.sessionKey, err)
 		return err
 	}
 
+	s.turnMu.Lock()
+	if len(s.turns) > 0 && s.turns[0] == waiter && !s.turnInterrupted {
+		s.chatTurnReady = true
+	}
+	s.turnMu.Unlock()
 	select {
 	case err := <-waiter:
 		if err != nil && !isTurnCanceledError(err) {
@@ -49,6 +54,17 @@ func (s *session) SendMessage(ctx context.Context, content string) error {
 	}
 }
 
+func (s *session) enqueueChatTurn(waiter chan error, ctx context.Context) {
+	s.turnMu.Lock()
+	s.rejectChatSteerLocked()
+	s.turns = append(s.turns, waiter)
+	s.turnGen++
+	s.chatTurnID = agenttypes.PromptTurnIDFromContext(ctx)
+	s.chatTurnCtx = ctx
+	s.chatTurnReady = false
+	s.turnMu.Unlock()
+}
+
 func (s *session) enqueueTurn(waiter chan error) {
 	s.turnMu.Lock()
 	s.turns = append(s.turns, waiter)
@@ -58,6 +74,8 @@ func (s *session) enqueueTurn(waiter chan error) {
 
 func (s *session) markTurnInterrupted() {
 	s.turnMu.Lock()
+	s.rejectChatSteerLocked()
+	s.chatTurnReady = false
 	s.turnInterrupted = true
 	s.turnMu.Unlock()
 }
@@ -75,6 +93,10 @@ func (s *session) dequeueTurn(waiter chan error) {
 		if ch != waiter {
 			continue
 		}
+		s.rejectChatSteerLocked()
+		s.chatTurnReady = false
+		s.chatTurnCtx = nil
+		s.chatTurnID = ""
 		s.turns = append(s.turns[:i], s.turns[i+1:]...)
 		s.streamReset.Store(true)
 		if s.unknownTimerWaiter == waiter {
@@ -98,6 +120,10 @@ func (s *session) completeTurn(err error) {
 		return
 	}
 	waiter := s.turns[0]
+	s.rejectChatSteerLocked()
+	s.chatTurnReady = false
+	s.chatTurnCtx = nil
+	s.chatTurnID = ""
 	s.turns = s.turns[1:]
 	if s.unknownTimerWaiter == waiter {
 		s.disarmUnknownTimerLocked()
@@ -113,6 +139,10 @@ func (s *session) completeTurn(err error) {
 
 func (s *session) failPendingTurns(err error) {
 	s.turnMu.Lock()
+	s.rejectChatSteerLocked()
+	s.chatTurnReady = false
+	s.chatTurnCtx = nil
+	s.chatTurnID = ""
 	pending := s.turns
 	s.turns = nil
 	s.turnInterrupted = false
@@ -293,6 +323,10 @@ func (s *session) forceCompleteStalledTurn(waiter chan error, outcome string) {
 		s.turnMu.Unlock()
 		return
 	}
+	s.rejectChatSteerLocked()
+	s.chatTurnReady = false
+	s.chatTurnCtx = nil
+	s.chatTurnID = ""
 	s.turns = append(s.turns[:idx], s.turns[idx+1:]...)
 	if s.unknownTimerWaiter == waiter {
 		s.disarmUnknownTimerLocked()

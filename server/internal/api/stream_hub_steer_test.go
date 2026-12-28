@@ -27,14 +27,14 @@ func TestChatSteerClaimLifecycle(t *testing.T) {
 	for _, status := range []string{"confirmed", "unknown", "record_failed", "rejected"} {
 		t.Run(status, func(t *testing.T) {
 			h, item := steerFixture(t)
-			if _, ok := h.claimChatSteer("wrong", "k", "q", item.SteerToken); ok {
+			if _, ok := h.claimChatSteer("wrong", "k", "q", item.SteerToken, ""); ok {
 				t.Fatal("root mismatch")
 			}
-			q, ok := h.claimChatSteer("r", "k", "q", item.SteerToken)
+			q, ok := h.claimChatSteer("r", "k", "q", item.SteerToken, "")
 			if !ok {
 				t.Fatal("claim")
 			}
-			if _, ok = h.claimChatSteer("r", "k", "q", item.SteerToken); ok {
+			if _, ok = h.claimChatSteer("r", "k", "q", item.SteerToken, ""); ok {
 				t.Fatal("duplicate")
 			}
 			h.UpdateQueuedSessionMessage("k", "q", "edited")
@@ -90,14 +90,14 @@ func TestChatSteerInvalidation(t *testing.T) {
 	} {
 		h, q := steerFixture(t)
 		invalidate(h)
-		if _, ok := h.claimChatSteer("r", "k", "q", q.SteerToken); ok {
+		if _, ok := h.claimChatSteer("r", "k", "q", q.SteerToken, ""); ok {
 			t.Fatal("accepted stale ticket")
 		}
 	}
 }
 func TestChatSteerUncertainReceipt(t *testing.T) {
 	for _, r := range []types.SteerReceipt{types.SteerReceiptSent, types.SteerReceiptUnknown, ""} {
-		if got := deliverChatSteer(context.Background(), func(context.Context, string) (types.SteerReceipt, error) { return r, nil }, "hello"); got != "unknown" {
+		if got := deliverChatSteer(context.Background(), func(context.Context, string) (types.SteerReceipt, error) { return r, nil }, "hello", ""); got != "unknown" {
 			t.Fatal(got)
 		}
 	}
@@ -127,7 +127,7 @@ func TestChatSteerSimultaneousClicks(t *testing.T) {
 	h, q := steerFixture(t)
 	results := make(chan bool, 12)
 	for range cap(results) {
-		go func() { _, ok := h.claimChatSteer("r", "k", "q", q.SteerToken); results <- ok }()
+		go func() { _, ok := h.claimChatSteer("r", "k", "q", q.SteerToken, ""); results <- ok }()
 	}
 	wins := 0
 	for range cap(results) {

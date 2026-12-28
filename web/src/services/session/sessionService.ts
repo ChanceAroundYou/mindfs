@@ -239,8 +239,8 @@ class SessionService {
     return this.connection.updateQueuedMessage(rootId, sessionKey, queueId, content);
   }
 
-  async steerQueuedMessage(rootId: string, sessionKey: string, queueId: string, token: string): Promise<boolean> {
-    return this.connection.steerQueuedMessage(rootId, sessionKey, queueId, token);
+  async steerQueuedMessage(rootId: string, sessionKey: string, queueId: string, token: string, steerMode?: "tool_batch"): Promise<boolean> {
+    return this.connection.steerQueuedMessage(rootId, sessionKey, queueId, token, steerMode);
   }
 
   async sendQueuedMessageNow(rootId: string, sessionKey: string, queueId: string): Promise<boolean> {

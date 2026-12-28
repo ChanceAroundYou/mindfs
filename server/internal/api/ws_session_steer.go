@@ -8,7 +8,7 @@ import (
 )
 
 func (h *WSHandler) chatSteerTarget(job sessionMessageJob) *chatSteerTarget {
-	if !job.webChat || job.RequestID == "" || job.User.Agent != "codex" || job.Sender != nil || job.DirectInterventionKind != "" {
+	if !job.webChat || job.RequestID == "" || !chatSteerAgent(job.User.Agent) || job.Sender != nil || job.DirectInterventionKind != "" {
 		return nil
 	}
 	pool := h.AppContext.GetAgentPool()
@@ -30,7 +30,7 @@ func (h *WSHandler) chatSteerTarget(job sessionMessageJob) *chatSteerTarget {
 	return &chatSteerTarget{root: job.RootID, turn: turn, send: send}
 }
 
-func deliverChatSteer(ctx context.Context, send func(context.Context, string) (types.SteerReceipt, error), text string) (status string) {
+func deliverChatSteer(ctx context.Context, send func(context.Context, string) (types.SteerReceipt, error), text, mode string) (status string) {
 	status = "unknown"
 	defer func() {
 		if recover() != nil {
@@ -40,6 +40,12 @@ func deliverChatSteer(ctx context.Context, send func(context.Context, string) (t
 	receipt, err := send(ctx, text)
 	if receipt == types.SteerReceiptRejected {
 		return "rejected"
+	}
+	if mode == batchSteerMode {
+		if receipt == types.SteerReceiptSent && err == nil {
+			return "sent"
+		}
+		return "unknown"
 	}
 	if receipt == types.SteerReceiptConfirmed && err == nil {
 		return "confirmed"
@@ -53,19 +59,22 @@ func (h *WSHandler) handleSessionQueueSteer(clientID string, req WSRequest) {
 	id := getString(req.Payload, "queue_id")
 	hub := h.AppContext.GetSessionStreamHub()
 	result := WSResponse{Type: "session.queue.steer_result", Payload: map[string]any{"root_id": root, "session_key": key, "queue_id": id, "status": "stale"}}
-	q, ok := hub.claimChatSteer(root, key, id, getString(req.Payload, "steer_token"))
+	q, ok := hub.claimChatSteer(root, key, id, getString(req.Payload, "steer_token"), getString(req.Payload, "steer_mode"))
 	if !ok {
 		hub.SendToClient(clientID, result)
 		hub.replayQueueToClient(root, clientID, key)
 		return
 	}
+	ctx, cancel := q.steer.ctx, q.steer.cancel
+	if ctx == nil {
+		ctx, cancel = context.WithTimeout(context.Background(), 10*time.Second)
+	}
+	defer cancel()
 	hub.BindSessionClient(key, clientID)
 	hub.BroadcastSessionQueueUpdated(root, key, nil)
 	// Delivery outlives a disconnected tab. The adapter bounds both pipe writes
 	// and response waits and rejects a target that has already ended.
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	status := deliverChatSteer(ctx, q.steer.send, q.Content)
+	status := deliverChatSteer(ctx, q.steer.send, q.Content, q.SteerMode)
 	if status == "confirmed" {
 		manager, err := h.AppContext.GetSessionManager(root)
 		if err != nil || manager == nil || manager.AppendChatSteer(key, q.steer.seq, q.steer.turn, id, q.Content) != nil {

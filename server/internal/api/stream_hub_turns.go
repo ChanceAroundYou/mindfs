@@ -11,6 +11,8 @@ import (
 type TurnWaitStatus string
 
 const (
+	// Sent acknowledges SDK handoff only. No assistant response is implied.
+	TurnWaitSent         TurnWaitStatus = "sent"
 	TurnWaitQueued       TurnWaitStatus = "queued"
 	TurnWaitRunning      TurnWaitStatus = "running"
 	TurnWaitCompleted    TurnWaitStatus = "completed"
@@ -49,7 +51,7 @@ type turnWaitEntry struct {
 
 func terminalTurnStatus(status TurnWaitStatus) bool {
 	switch status {
-	case TurnWaitCompleted, TurnWaitFailed, TurnWaitCancelled, TurnWaitAwaitingUser:
+	case TurnWaitSent, TurnWaitCompleted, TurnWaitFailed, TurnWaitCancelled, TurnWaitAwaitingUser:
 		return true
 	default:
 		return false

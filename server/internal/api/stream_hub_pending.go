@@ -193,6 +193,7 @@ func (h *StreamHub) MarkSessionAwaiting(rootID, sessionKey, callID string, await
 			state.UpdatedAt = time.Now().UTC()
 		}
 		h.revision++
+		state.withdrawBatchSteer()
 		state.AwaitingAnswer = true
 		state.AwaitingCallID = callID
 		return

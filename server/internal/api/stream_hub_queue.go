@@ -126,6 +126,7 @@ func (h *StreamHub) UpdateQueuedSessionMessage(sessionKey, queueID, content stri
 			if state.Queue[i].Content != content {
 				state.invalidateQueuePin(queueID)
 				state.Queue[i].steer = nil
+				state.Queue[i].SteerMode = ""
 				state.Queue[i].SteerToken = ""
 				state.Queue[i].SteerState = ""
 			}

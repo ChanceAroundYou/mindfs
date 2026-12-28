@@ -86,6 +86,9 @@ func (r *Runtime) OpenSession(ctx context.Context, opts OpenOptions) (types.Sess
 		claudeagent.WithAgentProgressSummaries(true),
 		claudeagent.WithForwardSubagentText(true),
 		claudeagent.WithCanUseTool(s.handleCanUseTool),
+		claudeagent.WithHooks(map[claudeagent.HookType][]claudeagent.HookConfig{
+			claudeagent.HookTypePostToolBatch: {{Callback: s.handleChatSteerBatch}},
+		}),
 	}
 	optionList = appendClaudeExtraArgs(optionList, opts.DeveloperInstructions, opts.SettingsJSON, builtinToolsOf(opts.ToolPolicy))
 	if strings.TrimSpace(opts.ConfigDir) != "" {

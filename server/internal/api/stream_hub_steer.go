@@ -4,14 +4,23 @@ import (
 	"context"
 	"crypto/rand"
 	"strings"
+	"time"
 
 	"mindfs/server/internal/agent/types"
 )
+
+const batchSteerMode = "tool_batch"
+
+func chatSteerAgent(agent string) bool {
+	return agent == "codex" || agent == "claude"
+}
 
 // Native identities stay inside the adapter closure. A ticket cannot be used
 // for a different execution, even if overflow recovery reuses the user row.
 type chatSteerTarget struct {
 	root, turn, execution string
+	ctx                   context.Context
+	cancel                context.CancelFunc
 	seq                   int
 	send                  func(context.Context, string) (types.SteerReceipt, error)
 }
@@ -19,7 +28,7 @@ type chatSteerTarget struct {
 func (h *StreamHub) allowChatSteer(key, turn string, user PendingUserMessage) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if s := h.pendingSessions[key]; s != nil && s.Active && s.MindFSID == turn && user.Agent == "codex" && user.Sender == nil && !user.PlanMode && !strings.HasPrefix(strings.TrimSpace(user.Content), "/") {
+	if s := h.pendingSessions[key]; s != nil && s.Active && s.MindFSID == turn && chatSteerAgent(user.Agent) && user.Sender == nil && !user.PlanMode && !strings.HasPrefix(strings.TrimSpace(user.Content), "/") {
 		s.steerUser = &user
 	}
 }
@@ -28,7 +37,26 @@ func (s *SessionPendingState) steering() bool {
 	return len(s.Queue) > 0 && s.Queue[0].SteerState == "sending"
 }
 
+// The Claude hook can be withdrawn up to its atomic claim. Never cancel an
+// already dispatched Codex RPC just because the original turn is finishing.
+func (s *SessionPendingState) withdrawBatchSteer() {
+	if len(s.Queue) == 0 || s.Queue[0].SteerMode != batchSteerMode {
+		return
+	}
+	q := &s.Queue[0]
+	if s.steering() {
+		if q.steer != nil && q.steer.cancel != nil {
+			q.steer.cancel()
+		}
+	} else {
+		q.steer = nil
+		q.SteerToken = ""
+		q.SteerMode = ""
+	}
+}
+
 func (s *SessionPendingState) invalidateSteer() {
+	s.withdrawBatchSteer()
 	s.steerUser = nil
 	if len(s.Queue) > 0 && !s.steering() {
 		s.Queue[0].steer = nil
@@ -37,12 +65,13 @@ func (s *SessionPendingState) invalidateSteer() {
 }
 
 func (s *SessionPendingState) canSteer() bool {
-	return s.steerUser != nil && s.Active && s.User != nil && s.User.Agent == "codex" && s.User.Sender == nil && !s.Starting && !s.Finishing &&
+	return s.steerUser != nil && s.Active && s.User != nil && s.User.Agent == s.steerUser.Agent && chatSteerAgent(s.User.Agent) && s.User.Sender == nil && !s.Starting && !s.Finishing &&
 		s.BaseExchangeSeq > 0 && s.MindFSID != "" && s.ExecutionID != "" && !s.AwaitingAnswer && !s.SubSession && !s.TaskSession && !s.SilentCompletion &&
 		!s.QueueFrozen && !s.queueCancelInFlight && s.queuePinnedID == ""
 }
 
 func (s *SessionPendingState) issueSteerTicket(q *QueuedUserMessage) {
+	q.SteerMode = ""
 	target := q.steer
 	q.steer = nil
 	q.SteerToken = ""
@@ -61,9 +90,12 @@ func (s *SessionPendingState) issueSteerTicket(q *QueuedUserMessage) {
 	target.seq = s.BaseExchangeSeq
 	q.steer = target
 	q.SteerToken = rand.Text()
+	if q.Agent == "claude" {
+		q.SteerMode = batchSteerMode
+	}
 }
 
-func (h *StreamHub) claimChatSteer(root, key, id, token string) (QueuedUserMessage, bool) {
+func (h *StreamHub) claimChatSteer(root, key, id, token, mode string) (QueuedUserMessage, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	s := h.pendingSessions[key]
@@ -72,8 +104,11 @@ func (h *StreamHub) claimChatSteer(root, key, id, token string) (QueuedUserMessa
 	}
 	q := &s.Queue[0]
 	t := q.steer
-	if q.ID != id || q.SteerToken != token || t == nil || t.root != root || t.execution != s.ExecutionID || t.turn != s.MindFSID || t.seq != s.BaseExchangeSeq {
+	if mode != q.SteerMode || q.ID != id || q.SteerToken != token || t == nil || t.root != root || t.execution != s.ExecutionID || t.turn != s.MindFSID || t.seq != s.BaseExchangeSeq {
 		return QueuedUserMessage{}, false
+	}
+	if mode == batchSteerMode {
+		t.ctx, t.cancel = context.WithTimeout(context.Background(), 2*time.Minute)
 	}
 	q.SteerState = "sending"
 	q.SteerToken = ""
@@ -108,7 +143,11 @@ func (h *StreamHub) finishChatSteer(root, key string, q QueuedUserMessage, statu
 		q.steer = nil
 		q.SteerState = status
 		s.steerNotices = append(s.steerNotices, q)
-		outcome = TurnWaitOutcome{Status: TurnWaitFailed, Error: "chat steer: " + status}
+		if status == "sent" {
+			outcome = TurnWaitOutcome{Status: TurnWaitSent}
+		} else {
+			outcome = TurnWaitOutcome{Status: TurnWaitFailed, Error: "chat steer: " + status}
+		}
 	}
 	h.mu.Unlock()
 	h.FinishTurn(root, key, q.ID, outcome)

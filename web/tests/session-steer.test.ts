@@ -13,6 +13,11 @@ describe("in-turn queued messages", () => {
     expect(buildQueueSteerMessage("r", "s", "q", "", "id")).toBeNull();
     expect(buildQueueSteerMessage("r", "s", "q", "token", "id")).toEqual({ id: "id", type: "session.queue.steer", payload: { root_id: "r", session_key: "s", queue_id: "q", steer_token: "token" } });
   });
+  it("adds tool_batch only when explicitly requested", () => {
+    const normal = buildQueueSteerMessage("r", "s", "q", "token", "id");
+    expect(normal?.payload).not.toHaveProperty("steer_mode");
+    expect(buildQueueSteerMessage("r", "s", "q", "token", "id", "tool_batch")?.payload).toMatchObject({ steer_mode: "tool_batch" });
+  });
   it("merges all user text blocks and treats replay and duplicate acknowledgements as the same addition", () => {
     const blocks: Record<string, SessionBlock[]> = { "1": [ { seq: 1, pos: 0, type: "text", text: "first " }, { seq: 1, pos: 1, type: "text", text: "second" } ] };
     const once = mergeConfirmedSteer(blocks, rows, event);
@@ -52,10 +57,11 @@ it("keeps the pending indicator only for a real queued continuation", () => {
   expect(hasQueuedContinuation([item], false)).toBe(true);
   expect(hasQueuedContinuation([{ ...item, steer_state: "rejected" }], false)).toBe(true);
   expect(hasQueuedContinuation([item], true)).toBe(false);
-  for (const state of ["sending", "unknown", "record_failed"] as const) {
+  for (const state of ["sending", "sent", "unknown", "record_failed"] as const) {
     expect(hasQueuedContinuation([{ ...item, steer_state: state }], false)).toBe(false);
   }
   expect(hasQueuedContinuation([{ ...item, steer_token: "ticket" }], false)).toBe(false);
   expect(hasQueuedContinuation([{ ...item, steer_state: "sending" }, { ...item, id: "q2" }], false)).toBe(false);
+  expect(hasQueuedContinuation([{ ...item, steer_state: "sent" }, { ...item, id: "q2" }], false)).toBe(true);
   expect(hasQueuedContinuation([], false, new Set(["hidden"]))).toBe(true);
 });

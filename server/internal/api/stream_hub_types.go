@@ -24,6 +24,7 @@ type PendingUserMessage struct {
 }
 
 type QueuedUserMessage struct {
+	SteerMode  string `json:"steer_mode,omitempty"`
 	SteerToken string `json:"steer_token,omitempty"`
 	SteerState string `json:"steer_state,omitempty"`
 	steer      *chatSteerTarget

@@ -217,7 +217,7 @@ func (h *WSHandler) handleSessionMessage(ctx context.Context, conn *websocket.Co
 		Timestamp:        userTimestamp,
 	}
 	job := sessionMessageJob{
-		webChat:         webChat && jobInterventionKind == "" && !planRequested && !planMode && agentName == "codex",
+		webChat:         webChat && jobInterventionKind == "" && !planRequested && !planMode && chatSteerAgent(agentName),
 		RootID:          rootID,
 		RuntimeRootPath: runtimeRootPath,
 		Key:             key,

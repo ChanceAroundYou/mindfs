@@ -40,6 +40,11 @@ func (s *session) awaitAskUserQuestion(ctx context.Context, qs claudeagent.Quest
 		return nil, errors.New("ask user question missing tool use id")
 	}
 
+	s.turnMu.Lock()
+	s.chatQuestions++
+	s.rejectChatSteerLocked()
+	s.turnMu.Unlock()
+	defer func() { s.turnMu.Lock(); s.chatQuestions--; s.turnMu.Unlock() }()
 	waiter := make(chan askUserAnswerResult, 1)
 	s.questionMu.Lock()
 	if s.questionWaits == nil {

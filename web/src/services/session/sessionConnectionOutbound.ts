@@ -168,8 +168,8 @@ export class SessionConnectionOutbound {
     return msg ? this.send(msg) : false;
   }
 
-  async steerQueuedMessage(rootId: string, sessionKey: string, queueId: string, token: string): Promise<boolean> {
-    const msg = buildQueueSteerMessage(rootId, sessionKey, queueId, token, createRequestId());
+  async steerQueuedMessage(rootId: string, sessionKey: string, queueId: string, token: string, steerMode?: "tool_batch"): Promise<boolean> {
+    const msg = buildQueueSteerMessage(rootId, sessionKey, queueId, token, createRequestId(), steerMode);
     return msg ? this.send(msg) : false;
   }
 

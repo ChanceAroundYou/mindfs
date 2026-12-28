@@ -27993,7 +27993,7 @@ groups:
     title: "会话活动、定时等待、排队中断保护与本轮追加"
     kind: feature
     symptom: "工具定时等待期间一直显示生成中，立即发送可能取消后续回合，失败时消息从队列消失。"
-    why: "ACP 工具状态需按调用和执行代次归并。真实定时器保护空闲超时，定时摘要随实时流、回放和轮询送达。立即发送绑定目标直至出队，编辑和移除使其失效。仅在写入成功后推进回放游标，保留并行工具状态。普通聊天需要隔离子事件和已结束的工具。Codex 仅在原生回合匹配时确认追加，历史按队列 ID 幂等，未知结果与自动续跑隔离。"
+    why: "ACP 工具状态需按调用和执行代次归并。真实定时器保护空闲超时，定时摘要随实时流、回放和轮询送达。立即发送绑定目标直至出队，编辑和移除使其失效。仅在写入成功后推进回放游标，保留并行工具状态。普通聊天需要隔离子事件和已结束的工具。Codex 仅在原生回合匹配时确认追加，历史按队列 ID 幂等，未知结果与自动续跑隔离。Claude 通过同轮根工具批次回调携带用户补充，避免异步输入串轮，SDK 交接不冒充模型确认。缩减标签深色降亮。"
     files:
       - server/internal/agent/acp/process_client.go
       - server/internal/agent/acp/session.go
@@ -28079,6 +28079,18 @@ groups:
       - web/tests/fixtures/chat-steer.tsx
       - web/tests/session-queue-background-clear.test.mjs
       - web/tests/session-steer.test.ts
+      - docs/archive/plans/2026-12-28-chat-guidance.md
+      - server/internal/agent/claude/session.go
+      - server/internal/agent/claude/session_chat_steer.go
+      - server/internal/agent/claude/session_chat_steer_test.go
+      - server/internal/agent/claude/session_guidance_live_test.go
+      - server/internal/agent/claude/session_messages.go
+      - server/internal/agent/claude/session_open.go
+      - server/internal/agent/claude/session_tool_pending.go
+      - server/internal/agent/claude/session_turn.go
+      - server/internal/api/stream_hub_guidance_test.go
+      - server/internal/api/stream_hub_turns.go
+      - web/src/components/agent/ContextSavingIndicator.tsx
     tests:
       - server/internal/agent/acp/session_schedule_test.go
       - server/internal/api/stream_hub_activity_test.go
@@ -28099,6 +28111,9 @@ groups:
       - third_party/codex-go-sdk/codex/chat_steer_context_test.go
       - web/tests/session-queue-background-clear.test.mjs
       - web/tests/session-steer.test.ts
+      - server/internal/agent/claude/session_chat_steer_test.go
+      - server/internal/agent/claude/session_guidance_live_test.go
+      - server/internal/api/stream_hub_guidance_test.go
     anchors:
       - 'server/internal/agent/acp/session_schedule.go:func newScheduleTracker'
       - 'server/internal/api/stream_hub_activity.go:func (h *StreamHub) scheduledWaitProtected'
@@ -28111,6 +28126,10 @@ groups:
       - 'server/internal/session/blocks_chat_steer.go:func (m *Manager) AppendChatSteer'
       - 'web/src/app/sessionQueueContinuation.ts:export function hasQueuedContinuation'
       - 'web/src/app/realtimeWsHandlers.ts:session.queue.steer_result'
+      - 'server/internal/agent/claude/session_chat_steer.go:func (s *session) handleChatSteerBatch'
+      - 'server/internal/agent/claude/session_open.go:HookTypePostToolBatch'
+      - 'server/internal/api/stream_hub_steer.go:func (s *SessionPendingState) withdrawBatchSteer'
+      - 'web/src/app/useQueuedSteer.ts:action.queueSteerClaudeConfirm'
 
   - id: G-WUL
     title: "Live Compact 第八期多宿主适配、旁路投影与成本核算"
