@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 	"sync"
 	"time"
@@ -233,7 +232,7 @@ func (rs *RouterService) RunProjectContextTurn(ctx context.Context, in ProjectCo
 		}
 	}
 	if err := prepareTurnAction(turnCtx, &in, turn, config.Agent); err != nil {
-		return ProjectContextRunResult{}, err
+		return ProjectContextRunResult{}, rs.rejectDialogBeforeSend(ctx, c, in.dialog, dialogRejectedPreparation, err)
 	}
 	attachProjectCapabilities(&in, turn, config)
 	metered, calls := projectMeterTools(in.Tools)
@@ -272,6 +271,9 @@ func (rs *RouterService) RunProjectContextTurn(ctx context.Context, in ProjectCo
 	recordProjectUsage(persistCtx, rs.taskStore(), turn, config, result.Meta, status, started, calls.Load())
 	rec := rs.recordProjectContextSession(persistCtx, turn, c, config, promptHash, key, result, status, errText)
 	out := ProjectContextRunResult{Context: c, Turn: turn, Result: result, Session: rec}
+	if rejected, ok := runErr.(*projectSendRejection); ok && calls.Load() == 0 && !turn.projectSendStarted() {
+		return out, rs.rejectDialogBeforeSend(persistCtx, c, in.dialog, rejected.reason, runErr)
+	}
 	if runErr != nil {
 		return out, runErr
 	}
@@ -451,50 +453,4 @@ func (rs *RouterService) CommitProjectContextAction(ctx context.Context, turn *P
 	turn.authVersion = decision.Version
 	turn.mu.Unlock()
 	return decision, nil
-}
-
-func (rs *RouterService) sweepIdleProjectContexts(ctx context.Context, idleClose time.Duration, now time.Time) {
-	if rs == nil || rs.store == nil {
-		return
-	}
-	records, err := rs.store.ListProjectContextSessions(ctx, rs.rootID)
-	if err != nil {
-		return
-	}
-	for _, record := range records {
-		if record == nil || record.Status != RouterSessionActive || record.LastTurnAt.IsZero() {
-			continue
-		}
-		if now.Sub(record.LastTurnAt) < idleClose {
-			continue
-		}
-		gate := rs.projectGate(ProjectContextLaneKey(record.ProjectID, record.ContextKey))
-		select {
-		case gate <- struct{}{}:
-		default:
-			continue
-		}
-		rs.closeProjectContextSession(ctx, record.ProjectID, record.ContextKey, "idle timeout")
-		gate.release()
-	}
-}
-
-func (rs *RouterService) closeProjectContextSession(ctx context.Context, projectID, contextKey, reason string) {
-	if rs == nil || rs.store == nil {
-		return
-	}
-	record, err := rs.store.ProjectContextSession(ctx, projectID, contextKey)
-	if err != nil || record == nil {
-		return
-	}
-	if agent := rs.agent(); agent != nil && record.SessionKey != "" {
-		if err := agent.CloseRouterSession(ctx, record.RootID, record.SessionKey); err != nil {
-			log.Printf("[router] project_context.close.error project=%s context=%s err=%v", projectID, contextKey, err)
-		}
-	}
-	if err := rs.store.UpdateProjectContextSessionStatus(ctx, projectID, contextKey, RouterSessionClosed, ""); err != nil {
-		log.Printf("[router] project_context.status.error project=%s context=%s err=%v", projectID, contextKey, err)
-		return
-	}
-	log.Printf("[router] project_context.closed project=%s context=%s reason=%s", projectID, contextKey, reason)
 }

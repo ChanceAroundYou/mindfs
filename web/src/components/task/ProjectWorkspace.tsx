@@ -1,5 +1,5 @@
 import { useRouterMode } from "../../hooks/useRouterMode";
-import { projectInputLabel, projectRows } from "./projectChatRows";
+import { projectInputLabel, projectRows, projectTurnNotice } from "./projectChatRows";
 import type { KanbanTask } from "../../shared/taskTypes";
 import { ProjectTaskRecovery } from "./ProjectTaskRecovery";
 import { createPortal } from "react-dom";
@@ -64,6 +64,11 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
     if (w.sending) rows.push(...projectRows(w.sending));
     return rows;
   }, [w.history, w.sending]);
+  const turnNotices = w.history.flatMap((msg, idx) => {
+    if (msg.id !== w.stopId && idx !== w.history.length - 1) return [];
+    const notice = projectTurnNotice(msg);
+    return notice ? [{ id: msg.id, excerpt: msg.body, ...notice }] : [];
+  });
   const sending = w.sending?.state === "sending";
   const activity = !sending && w.error !== "load" && w.stopId ? view?.activity : undefined;
   const awaiting = activity === "awaiting";
@@ -103,9 +108,15 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
               {visible && recovery !== null && <ProjectTaskRecovery key={recovery} root={root} node={node} tasks={tasks || []} initialTaskId={recovery}
                 close={() => setRecovery(null)} onChanged={() => { onTaskChanged?.(); void w.refresh(); }} />}
               {!w.awaiting && w.history[w.history.length - 1]?.state === "stopped" && <p role="status">{t("pr.msg.stopped")}</p>}
+              {w.stopId && !w.replyPending && !turnNotices.some(item => item.id === w.stopId) && <p role="status">{t("pr.phase.unknownHint")}<button type="button" onClick={() => void w.stop()}>{t("pr.stopUnknown")}</button></p>}
               {w.queued && <p role="status">{t("pr.nextModel", { model: [w.queued.agent, w.queued.model, w.queued.effort].filter(Boolean).join(" ") })}
                 <button type="button" className="pr-older" onClick={w.cancelNext}>{t("common.cancel")}</button>
               </p>}
+              {turnNotices.map(item => <p className="pr-turn-notice" data-warning={item.key.startsWith("pr.phase.unknown") || item.key.startsWith("pr.phase.failed")} role="status" key={item.id}>
+                <span className="pr-turn-notice-message">{item.excerpt}</span>
+                <span>{t(item.key as Parameters<typeof t>[0])}{item.elapsedSeconds !== undefined ? ` · ${item.elapsedSeconds < 60 ? t("pr.elapsed.seconds", { count: item.elapsedSeconds }) : t("pr.elapsed.minutes", { count: Math.floor(item.elapsedSeconds / 60) })}` : ""}</span>
+                {item.key.startsWith("pr.phase.unknown") && item.id === w.stopId && !w.sending && <button type="button" onClick={() => void w.stop()}>{t("pr.stopUnknown")}</button>}
+              </p>)}
               {unverified && <p role="alert">{t("pr.msg.unverified")}</p>}
               {w.error && <p role="alert">
                 {t(w.error === "write" ? (w.failedAction === "select_agent" ? "pr.modelFailed" : w.failedAction === "stop" ? "pr.stopFailed" : "pr.failed") : w.denied ? `pr.${w.denied}` : "pr.loadError")}
@@ -135,7 +146,7 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
           />
           <ActionBar
             currentRootId={root}
-            currentSession={{ key, session_key: view?.session_key, pending: Boolean(w.stopId) && canSend, name, type: "chat", agent, model: session.model, effort: view?.effort, projectAgent, root_id: root, projectNodeId: node, projectCompact: w.awaiting ? view?.session_status?.compact : undefined }}
+            currentSession={{ key, session_key: view?.session_key, pending: !!w.stopId && w.replyPending && !w.sending && canSend, name, type: "chat", agent, model: session.model, effort: view?.effort, projectAgent, root_id: root, projectNodeId: node, projectCompact: w.awaiting ? view?.session_status?.compact : undefined }}
             status={canSend ? "connected" : "disconnected"}
             editDraftRequest={edit}
             inputHistory={w.history.map(msg => msg.body).filter(body => body.trim())}

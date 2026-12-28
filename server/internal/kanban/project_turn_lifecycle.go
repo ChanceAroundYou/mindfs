@@ -95,9 +95,22 @@ func (t *ProjectContextTurn) ObserveActivity() {
 // Only the active dialog owns this transient state. Never infer it from
 // previous messages, queued deliveries, or questions on managed tasks.
 type replyActivity struct {
-	phase    types.RouterActivity
-	running  int
-	question string
+	phase       types.RouterActivity
+	running     int
+	question    string
+	sendStarted bool
+}
+
+// MarkProjectSendStarted marks entry into SendMessage, not proof of delivery.
+func (t *ProjectContextTurn) MarkProjectSendStarted() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.reply.sendStarted = true
+}
+func (t *ProjectContextTurn) projectSendStarted() bool {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	return t.reply.sendStarted
 }
 
 func (t *ProjectContextTurn) SetReplyActivity(phase types.RouterActivity) {
@@ -149,13 +162,17 @@ func (s *Service) WorkspaceActivity(c ProjectContext, messageID string) string {
 		return ""
 	default:
 	}
+	return turn.reply.activity()
+}
+
+func (r replyActivity) activity() string {
 	switch {
-	case turn.reply.question != "":
+	case r.question != "":
 		return "awaiting"
-	case turn.reply.running > 0:
+	case r.running > 0:
 		return "tool"
 	default:
-		return string(turn.reply.phase)
+		return string(r.phase)
 	}
 }
 

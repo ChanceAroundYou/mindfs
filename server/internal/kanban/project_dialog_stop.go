@@ -58,33 +58,8 @@ func (s *Service) StopProjectDialog(ctx context.Context, c ProjectContext, id st
 	}
 	inbox := store.ProjectInbox()
 	req := projectDialogInboxRequestID(id)
-	result := ProjectDialogResult{MessageID: id}
-	err = inbox.runTx(ctx, func(tx *sql.Tx) error {
-		err := s.loadProjectDialogResult(ctx, tx, c, &result)
-		if result.stopped {
-			return nil
-		}
-		if err != nil || result.State == ProjectInboxProcessed {
-			return err
-		}
-		now := inbox.clockNow()
-		res, err := tx.ExecContext(ctx, `UPDATE project_inbox_messages SET state='revoked', revoke_reason=?, revoked_at=?
- WHERE request_id=? AND (state='received' OR (state='consumed' AND turn_id=request_id))`,
-			projectDialogUserStop, formatProjectTime(now), req)
-		if err != nil {
-			return err
-		}
-		if n, err := res.RowsAffected(); err != nil || n != 1 {
-			return ErrProjectInboxConflict
-		}
-		if _, err = tx.ExecContext(ctx, "DELETE FROM project_dialog_process WHERE request_id=?", req); err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `UPDATE router_pending_user_inputs SET state='cancelled', updated_at=?
- WHERE root_id=? AND scope_key=? AND message_id=? AND state='pending'`, formatRouterReplyTime(now), c.RootID, projectDialogScopeKey(c.ProjectID, c.ContextKey), id)
-		return err
-	})
-	if err != nil || result.State == ProjectInboxProcessed {
+	stopped, err := s.closeDialogInput(ctx, inbox, c, id, projectDialogUserStop)
+	if err != nil || !stopped {
 		return err
 	}
 	// Never wait on the lane gate held by the running model, or use a session-wide interrupt.
@@ -105,4 +80,40 @@ func stoppedDialogInput(ctx context.Context, store *TaskStore, msg ProjectDialog
 	}
 	r, err := store.ProjectInbox().GetReceipt(ctx, projectDialogInboxRequestID(msg.ID))
 	return err == nil && r.State == ProjectInboxRevoked && r.RevokeReason == projectDialogUserStop
+}
+
+// Retire only the exact original receipt, process and pending input together.
+// A rejection cannot dismiss a queued message or override a concurrent stop.
+func (s *Service) closeDialogInput(ctx context.Context, inbox *ProjectInboxStore, c ProjectContext, id, reason string) (bool, error) {
+	req := projectDialogInboxRequestID(id)
+	result := ProjectDialogResult{MessageID: id}
+	err := inbox.runTx(ctx, func(tx *sql.Tx) error {
+		err := s.loadProjectDialogResult(ctx, tx, c, &result)
+		if result.stopped && reason == projectDialogUserStop {
+			return nil
+		}
+		if err != nil || result.State == ProjectInboxProcessed {
+			return err
+		}
+		if reason != projectDialogUserStop && result.State != ProjectInboxConsumed {
+			return ErrProjectInboxConflict
+		}
+		now := inbox.clockNow()
+		res, err := tx.ExecContext(ctx, `UPDATE project_inbox_messages SET state='revoked', revoke_reason=?, revoked_at=?
+ WHERE request_id=? AND (state='received' OR (state='consumed' AND turn_id=request_id))`,
+			reason, formatProjectTime(now), req)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n != 1 {
+			return ErrProjectInboxConflict
+		}
+		if _, err = tx.ExecContext(ctx, "DELETE FROM project_dialog_process WHERE request_id=?", req); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE router_pending_user_inputs SET state='cancelled', updated_at=?
+ WHERE root_id=? AND scope_key=? AND message_id=? AND state='pending'`, formatRouterReplyTime(now), c.RootID, projectDialogScopeKey(c.ProjectID, c.ContextKey), id)
+		return err
+	})
+	return result.State != ProjectInboxProcessed, err
 }

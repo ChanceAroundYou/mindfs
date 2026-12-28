@@ -73,12 +73,24 @@ func (h *HTTPHandler) projectStatus(w http.ResponseWriter, r *http.Request, c *P
 		respondError(w, 409, errInvalidRequest("project workspace unavailable"))
 		return
 	}
-	respondJSON(w, 200, map[string]any{
+	status := map[string]any{
 		"root_id": root, "project_id": v.ProjectID, "model": v.Model, "effort": v.Effort, "agents": h.AppContext.projectAgentOptions(),
 		"enabled": v.Enabled, "ready": v.Ready, "active": v.Active, "state": v.State,
 		"occupied": v.Busy, "pilot_task": v.Pilot, "pilots": v.Pilots, "task_control": c.Snapshot != nil,
 		"read_generation": v.Access.Generation, "read_expires_at": v.Access.ReadExpiresAt, "read_reason": v.Access.ReadReason, "read_renewable": v.Access.ReadRenewable,
-	})
+	}
+	// No text, attachments, tool arguments or raw model errors in CLI diagnostics.
+	if v.Main.RootID == root && v.Main.ProjectID == v.ProjectID && v.Main.SessionKey != "" && h.AppContext.Kanban != nil {
+		if page, err := h.AppContext.Kanban.WorkspaceChatPage(r.Context(), v.Main, 0); err == nil {
+			status["reply_pending"] = page.ReplyPending
+			status["internal_turn"] = page.InternalTurn
+			if n := len(page.Messages); n > 0 {
+				m := page.Messages[n-1]
+				status["last_dialog"] = projectDialogSummary(m)
+			}
+		}
+	}
+	respondJSON(w, 200, status)
 }
 
 func decodeProjectCommand(w http.ResponseWriter, r *http.Request, out any) bool {
@@ -334,4 +346,8 @@ func (h *HTTPHandler) handleLocalProjectTakeover(w http.ResponseWriter, r *http.
 	}
 	log.Printf("[project-control] action=%s actor=%q root=%q project=%q task=%q generation=%d result=success", agentgw.ActionProjectRouterTakeover, caller.UserID, root, cmd.ProjectID, cmd.TaskID, *cmd.Generation)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func projectDialogSummary(m kanban.WorkspaceExchange) map[string]any {
+	return map[string]any{"state": m.State, "seq": m.Sequence, "phase": m.Phase, "failure_code": m.FailureCode, "at": m.At, "started_at": m.StartedAt, "answered_at": m.AnsweredAt}
 }

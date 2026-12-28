@@ -28,6 +28,16 @@ export function projectRows(msg: Exchange, calls: ProjectCall[] = []): ProjectRo
   return rows;
 }
 
+export function projectTurnNotice(msg: Exchange, now = Date.now()) {
+  const phase = msg.phase ?? (msg.state === "failed" ? "failed" : undefined);
+  if (!phase || msg.answer) return undefined;
+  const started = Date.parse(msg.started_at ?? msg.at ?? "");
+  const elapsedSeconds = phase !== "failed" && phase !== "unknown" && Number.isFinite(started) ? Math.max(0, Math.floor((now - started) / 1000)) : undefined;
+  const key = phase === "unknown" && msg.failure_code === "tool_binding" ? "pr.phase.unknownToolBinding" :
+    phase === "unknown" ? "pr.phase.unknownHint" : phase === "failed" ? `pr.phase.failed.${msg.failure_code ?? "other"}` : `pr.phase.${phase}`;
+  return { key, elapsedSeconds };
+}
+
 // Aggregate input is useful for older turns but cannot stand in for a window.
 export function projectInputLabel(status: Workspace["session_status"]) {
   if (status?.context_window?.modelContextWindow && status.context_window.totalTokens) return "";
