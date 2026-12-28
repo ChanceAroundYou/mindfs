@@ -41,7 +41,7 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
   const showBoard = mode === "board" || (!mobile && mode === "split");
   const header = useContext(ProjectWorkspaceHeader);
   const [edit, setEdit] = useState<{ id: number; content: string } | null>(null);
-  const { view, pendingMessage, awaiting } = w;
+  const { view } = w;
   const unverified = w.history.some(msg => msg.state === "unverified");
   const key = JSON.stringify(["project", node, root]);
   const [agent, ...model] = (view?.model || "router").split(" ");
@@ -63,9 +63,12 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
     if (w.sending) rows.push(...projectRows(w.sending));
     return rows;
   }, [w.history, w.sending]);
+  const sending = w.sending?.state === "sending";
+  const activity = !sending && w.error !== "load" && w.stopId ? view?.activity : undefined;
+  const awaiting = activity === "awaiting";
   const session = useMemo(() => ({
-    key, name, agent, model: view?.model.split(" ").slice(1).join(" "), _nodeId: node, exchanges, pending: awaiting,
-  }), [key, name, agent, view?.model, node, exchanges, awaiting]);
+    key, name, agent, model: view?.model.split(" ").slice(1).join(" "), _nodeId: node, exchanges, pending: w.awaiting && !awaiting,
+  }), [key, name, agent, view?.model, node, exchanges, w.awaiting, awaiting]);
   const input = projectInputLabel(view?.session_status);
   const canSend = Boolean(view) && !w.busy && w.error !== "load";
   const controls = (
@@ -98,7 +101,7 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
                 firstInputs={taskFirstInputById} onOpenTask={onOpenTask} onRecovery={id => setRecovery(id)} />}
               {visible && recovery !== null && <ProjectTaskRecovery key={recovery} root={root} node={node} tasks={tasks || []} initialTaskId={recovery}
                 close={() => setRecovery(null)} onChanged={() => { onTaskChanged?.(); void w.refresh(); }} />}
-              {w.history[w.history.length - 1]?.state === "stopped" && <p role="status">{t("pr.msg.stopped")}</p>}
+              {!w.awaiting && w.history[w.history.length - 1]?.state === "stopped" && <p role="status">{t("pr.msg.stopped")}</p>}
               {w.queued && <p role="status">{t("pr.nextModel", { model: [w.queued.agent, w.queued.model, w.queued.effort].filter(Boolean).join(" ") })}
                 <button type="button" className="pr-older" onClick={w.cancelNext}>{t("common.cancel")}</button>
               </p>}
@@ -113,12 +116,13 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
             interactionMode="drawer"
             rootId={root}
             session={session}
+            presence={awaiting ? "awaiting" : undefined}
             loading={!view && !w.error}
             agents={options}
             externalHistory={{
               status: view?.session_status,
-              waitingLabel: pendingMessage ? t(pendingMessage.state === "sending" ? "pr.sending" :
-                pendingMessage.state === "received" ? "pr.msg.received" : "pr.waiting") : undefined,
+              sending,
+              activity: activity && activity !== "awaiting" ? { kind: activity } : undefined,
               inputLabel: input ? t("pr.turnInput", { count: input }) : undefined,
               before: w.nextBefore ? (
                 <button className="pr-older" disabled={w.busy} onClick={() => void w.refresh(w.nextBefore)}>
@@ -130,7 +134,7 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
           />
           <ActionBar
             currentRootId={root}
-            currentSession={{ key, session_key: view?.session_key, pending: Boolean(w.stopId) && canSend, name, type: "chat", agent, model: session.model, effort: view?.effort, projectAgent, root_id: root, projectNodeId: node, projectCompact: awaiting ? view?.session_status?.compact : undefined }}
+            currentSession={{ key, session_key: view?.session_key, pending: Boolean(w.stopId) && canSend, name, type: "chat", agent, model: session.model, effort: view?.effort, projectAgent, root_id: root, projectNodeId: node, projectCompact: w.awaiting ? view?.session_status?.compact : undefined }}
             status={canSend ? "connected" : "disconnected"}
             editDraftRequest={edit}
             inputHistory={w.history.map(msg => msg.body).filter(body => body.trim())}

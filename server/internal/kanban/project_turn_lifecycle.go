@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"mindfs/internal/brand"
+	"mindfs/server/internal/agent/types"
 )
 
 //go:embed project_router_prompt.md
@@ -89,6 +90,73 @@ func (t *ProjectContextTurn) ObserveActivity() {
 	t.lastActivity = time.Now()
 	t.quietReported = false
 	t.mu.Unlock()
+}
+
+// Only the active dialog owns this transient state. Never infer it from
+// previous messages, queued deliveries, or questions on managed tasks.
+type replyActivity struct {
+	phase    types.RouterActivity
+	running  int
+	question string
+}
+
+func (t *ProjectContextTurn) SetReplyActivity(phase types.RouterActivity) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.reply.phase = phase
+}
+
+// Count the actual handlers. A parallel call may still be running after
+// another finishes, and a prior text delta cannot describe the next step.
+func (t *ProjectContextTurn) BeginReplyTool() func() {
+	t.mu.Lock()
+	t.reply.running++
+	t.reply.phase = ""
+	t.mu.Unlock()
+	return func() {
+		t.mu.Lock()
+		t.reply.running--
+		t.mu.Unlock()
+	}
+}
+
+func (t *ProjectContextTurn) SetReplyQuestion(id string, awaiting bool) {
+	if id == "" {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if awaiting {
+		t.reply.question = id
+		t.reply.phase = ""
+	} else if t.reply.question == id {
+		t.reply.question = ""
+	}
+}
+
+func (s *Service) WorkspaceActivity(c ProjectContext, messageID string) string {
+	if c.ContextKey != ProjectMainContextKey || messageID == "" {
+		return ""
+	}
+	turn := s.workspaceTurn(c)
+	if turn == nil || turn.TurnID != "dialog:"+messageID {
+		return ""
+	}
+	turn.mu.RLock()
+	defer turn.mu.RUnlock()
+	select {
+	case <-turn.done:
+		return ""
+	default:
+	}
+	switch {
+	case turn.reply.question != "":
+		return "awaiting"
+	case turn.reply.running > 0:
+		return "tool"
+	default:
+		return string(turn.reply.phase)
+	}
 }
 
 // 空闲检查只做诊断，每个无事件区间只报告一次。不能取消回合、调用模型或重派。

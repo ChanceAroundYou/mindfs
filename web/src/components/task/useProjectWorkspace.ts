@@ -157,7 +157,6 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
   // user turn may own the viewer's waiting row, receipt and stop control.
   const target = view?.stop_message_id;
   const stopId = view?.internal_turn ? undefined : target;
-  const pendingMessage = sending ?? history.find(m => m.id === stopId && awaitingReply(m));
   const pending = !!sending || (target === undefined ? history.some(awaitingReply) : Boolean(target));
   useEffect(() => {
     if (open && pilotSnapshot.current) resuming.current = true;
@@ -263,7 +262,6 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
     nextBefore,
     width,
     setWidth,
-    pendingMessage,
     awaiting: !!sending || (pending && !view?.internal_turn),
     stopId,
     error,

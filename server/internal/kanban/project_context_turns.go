@@ -75,6 +75,7 @@ type ProjectContextTurn struct {
 	holder              *RouterService
 	laneKey             string
 	lastActivity        time.Time
+	reply               replyActivity
 	quietReported       bool
 	dialogPilot         *ProjectDialogActionPilot
 	dialogTargets       map[string]*ProjectDialogActionPilot

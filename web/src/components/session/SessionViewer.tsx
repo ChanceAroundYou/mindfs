@@ -105,9 +105,9 @@ function SessionViewerInner({
   const sessionNodeId =
     String((session as any)?._nodeId || "").trim() || undefined;
   const { activeId } = useNodeRegistry();
-  const activity = useSessionActivity(scopeSessionKey(sessionNodeId || activeId, rootId || "", sessionKey || ""));
-  // 方案 B（超长会话窗口化）：可视数据以可见窗口为准，初始用全量/窗口做首帧，
-  // 随后由 getSessionWindow({ latest: SESSION_WINDOW_SIZE }) 覆盖（见下方初始化 effect）。
+  const managedActivity = useSessionActivity(scopeSessionKey(sessionNodeId || activeId, rootId || "", sessionKey || ""));
+  const activity = externalHistory ? externalHistory.activity : managedActivity;
+  // 首帧展示已有会话窗口，随后拉取最新窗口。
   const [visibleExchanges, setVisibleExchanges] = useState<ExchangeArray>(
     () => (!externalHistory && Array.isArray(session?.exchanges) ? session.exchanges : []),
   );
@@ -447,7 +447,7 @@ function SessionViewerInner({
                   left={
                     <SessionViewerWaitingIndicator
                       isAwaiting={isAwaiting} isStreaming={isStreaming} isDelegating={isDelegating} isAwaitingAnswer={isAwaitingAnswer}
-                      streamStatusText={streamStatusText} waitingLabel={externalHistory?.waitingLabel} activity={isAwaiting ? activity : undefined} rootColor={rootColor} t={t}
+                      streamStatusText={streamStatusText} sending={externalHistory?.sending} activity={isAwaiting ? activity : undefined} rootColor={rootColor} t={t}
                     />
                   }
                   right={tailStatus}

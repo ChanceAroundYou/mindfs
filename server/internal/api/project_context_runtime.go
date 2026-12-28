@@ -147,6 +147,22 @@ func (s *AppContext) sendProjectSDKTurn(ctx context.Context, req kanban.RouterAg
 	input.OnUpdate = func(update agenttypes.Event) {
 		turn.ObserveActivity()
 		switch update.Type {
+		case agenttypes.EventTypeRouterActivity:
+			if phase, ok := update.Data.(agenttypes.RouterActivity); ok {
+				turn.SetReplyActivity(phase)
+			}
+		case agenttypes.EventTypeThoughtChunk:
+			if chunk, ok := update.Data.(agenttypes.ThoughtChunk); ok && chunk.ParentToolUseID == "" && chunk.TaskID == "" && (chunk.Start || chunk.Content != "") {
+				turn.SetReplyActivity(agenttypes.RouterThinking)
+			}
+		case agenttypes.EventTypeToolCall, agenttypes.EventTypeToolUpdate:
+			if call, ok := update.Data.(agenttypes.ToolCall); ok && call.Kind == agenttypes.ToolKindAskUser {
+				if askUserToolStatusClosed(call.Status) {
+					turn.SetReplyQuestion(call.CallID, false)
+				} else if update.Type == agenttypes.EventTypeToolCall {
+					turn.SetReplyQuestion(call.CallID, true)
+				}
+			}
 		case agenttypes.EventTypeMessageCorrection:
 			if c, ok := update.Data.(agenttypes.MessageCorrection); ok {
 				text.Correct(c)
@@ -154,11 +170,17 @@ func (s *AppContext) sendProjectSDKTurn(ctx context.Context, req kanban.RouterAg
 		case agenttypes.EventTypeMessageChunk:
 			if chunk, ok := update.Data.(agenttypes.MessageChunk); ok &&
 				strings.TrimSpace(chunk.ParentToolUseID) == "" && strings.TrimSpace(chunk.TaskID) == "" {
+				if chunk.Content != "" {
+					turn.SetReplyActivity(agenttypes.RouterGenerating)
+				}
 				text.Append(chunk)
 			}
 		case agenttypes.EventTypeMessageDone:
-			if done, ok := update.Data.(agenttypes.MessageDone); ok && done.TokenUsage != nil && done.ParentToolUseID == "" && done.TaskID == "" {
-				usage = done.TokenUsage
+			if done, ok := update.Data.(agenttypes.MessageDone); ok && done.ParentToolUseID == "" && done.TaskID == "" {
+				turn.SetReplyActivity("")
+				if done.TokenUsage != nil {
+					usage = done.TokenUsage
+				}
 			}
 		}
 	}

@@ -43,7 +43,7 @@ def check(browser, bundle, log, out, baseline):
     users = page.locator("[data-user-message-index]")
     tools = page.get_by_text("10 个工具调用", exact=True)
     stop = page.get_by_role("button", name="停止本轮回复")
-    waiting = page.get_by_text("等待响应", exact=True) if baseline else page.get_by_text("已接收", exact=True)
+    waiting = page.get_by_text("等待响应", exact=True)
     receipt = page.get_by_text("已接收，等待结果" if baseline else "已送达", exact=True)
     editor = page.locator('[contenteditable="true"]').first
     expected = int(baseline)
@@ -75,11 +75,15 @@ def check(browser, bundle, log, out, baseline):
     }""", user["id"])
     editor.fill(user["body"])
     page.locator("[data-composer-send]").click()
-    expect(page.get_by_text("发送中…", exact=True)).to_be_visible()
+    expect(page.get_by_text("发送中", exact=True)).to_be_visible()
     expect(users).to_have_count(1)
     expect(stop).to_have_count(0)
     page.evaluate("ack()")
-    expect(receipt).to_be_visible()
+    # The bottom bar follows the reply, even before polling sees the new row.
+    expect(waiting).to_be_visible()
+    expect(receipt).to_have_count(0)
+    expect(page.get_by_text("已接收", exact=True)).to_have_count(0)
+    expect(stop).to_have_count(0)
     expect(users).to_have_count(1)
     expect(tools).to_have_count(0)
     # No visibility event here. Exercise the 1.2 s pending poll.
@@ -105,7 +109,7 @@ def check(browser, bundle, log, out, baseline):
         document.dispatchEvent(new Event("visibilitychange"));
     }""", mixed)
     expect(page.get_by_text("#297 工作流已启动，确认正在执行")).to_be_visible()
-    for item in (waiting, stop, receipt, page.get_by_text("发送中…", exact=True)):
+    for item in (waiting, stop, receipt, page.get_by_text("发送中", exact=True)):
         expect(item).to_have_count(0)
     expect(users).to_have_count(1)
     expect(tools).to_have_count(1)
@@ -130,7 +134,7 @@ def check(browser, bundle, log, out, baseline):
     page.wait_for_timeout(300)
     expect(users).to_have_count(1)
     expect(tools).to_have_count(1)
-    expect(page.get_by_text("发送中…", exact=True)).to_have_count(0)
+    expect(page.get_by_text("发送中", exact=True)).to_have_count(0)
     expect(page.get_by_text("#297 工作流已启动，确认正在执行")).to_have_count(1)
     assert not errors and not page.evaluate("writes"), errors
     print("local send, receipt, real user tools, mixed turns, input history and reload passed")
