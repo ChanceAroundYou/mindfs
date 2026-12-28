@@ -40,14 +40,16 @@ type ProjectContextRunInput struct {
 	Timeout              time.Duration // 仅调用方明确设置的截止时长，零值无回合时限。
 	dialog               *ProjectDialogMessage
 	dialogPlan           *ProjectPlan
+	dialogEventBody      string
 	observationCheck     func() (*routerReadTarget, error)
 	Agent, Model, Effort string
 }
 type ProjectContextRunResult struct {
-	Context ProjectContext
-	Turn    *ProjectContextTurn
-	Result  RouterAgentResult
-	Session *RouterSessionRecord
+	Context          ProjectContext
+	SkippedTaskEvent bool
+	Turn             *ProjectContextTurn
+	Result           RouterAgentResult
+	Session          *RouterSessionRecord
 }
 
 type ProjectContextAction struct {
@@ -165,6 +167,9 @@ func (rs *RouterService) RunProjectContextTurn(ctx context.Context, in ProjectCo
 	c, err := rs.resolveTurnContext(ctx, in)
 	if err != nil {
 		return ProjectContextRunResult{}, err
+	}
+	if skipped, err := rs.prepareLateProjectTaskEvent(ctx, c, &in); err != nil || skipped {
+		return ProjectContextRunResult{Context: c, SkippedTaskEvent: skipped}, err
 	}
 	turn, err := rs.beginProjectContextTurnInternal(ctx, c, in.TurnID, false)
 	if err != nil {

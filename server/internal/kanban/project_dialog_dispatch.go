@@ -122,6 +122,9 @@ func (rs *RouterService) ServeProjectDialog(ctx context.Context, binding Project
 			}
 			continue
 		}
+		if out.SkippedTaskEvent {
+			continue
+		}
 		if _, isEvent := projectTaskEventRequestID(msg); isEvent {
 			if err := confirmProjectTaskEventProcessed(ctx, store, binding, msg, out); err != nil {
 				return fmt.Errorf("project dialog: confirm task event %s: %w", msg.ID, err)

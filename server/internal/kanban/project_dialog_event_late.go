@@ -1,0 +1,186 @@
+package kanban
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+)
+
+const projectTaskEventSkippedEvidence = "event:terminal-no-action"
+
+// projectTaskEventProjection preserves unrecognized and exceptional events. A missing
+// task is not proof of completion, and a successful run on a pending task needs review.
+func projectTaskEventProjection(ctx context.Context, q messageQueueExecer, root string, events []projectTaskEventPayloadEvent) ([]projectTaskEventPayloadEvent, error) {
+	out := make([]projectTaskEventPayloadEvent, 0, len(events))
+	for _, ev := range events {
+		switch ev.Reason {
+		case "success", "review", "progress", "router_event:run_settled", "router_event:turn_settled",
+			"router_event:step_observed", "router_event:gate_decided", "router_event:scheduled_check", "router_event:turn_heartbeat":
+		default:
+			out = append(out, ev)
+			continue
+		}
+		var status, archived string
+		err := q.QueryRowContext(ctx, `SELECT status, archived_at FROM tasks WHERE root_id=? AND id=?`, root, ev.TaskID).Scan(&status, &archived)
+		if errors.Is(err, sql.ErrNoRows) {
+			out = append(out, ev)
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if status != StatusSuccess && status != StatusCancelled && archived == "" {
+			out = append(out, ev)
+		}
+	}
+	return out, nil
+}
+
+func projectTaskEventBindingMatches(row projectInboxRow, msg ProjectDialogMessage, binding ProjectContext) error {
+	if err := projectTaskEventReceiptMatches(row, msg); err != nil {
+		return err
+	}
+	p, err := parseProjectTaskEventPayload(row.payloadJSON)
+	if err != nil {
+		return err
+	}
+	r := row.receipt
+	hash, err := projectInboxRequestHash(ProjectInboxRequest{Scope: ProjectInboxScope{RootID: r.RootID, ProjectID: r.ProjectID, SessionKey: r.SessionKey, TaskID: r.TaskID}, Body: row.body, PayloadJSON: row.payloadJSON, BindingVersion: r.BindingVersion})
+	if err != nil {
+		return err
+	}
+	if hash != r.PayloadHash {
+		return ErrProjectInboxTargetMismatch
+	}
+	if p.NodeID != binding.NodeID || p.RootInstance != binding.RootInstance || p.RootID != binding.RootID || p.ProjectID != binding.ProjectID || p.OwnerID != binding.OwnerID || p.ContextKey != binding.ContextKey || p.SessionKey != binding.SessionKey || p.Revision != binding.Revision || r.BindingVersion != binding.Revision || r.SessionKey != binding.SessionKey {
+		return ErrProjectInboxTargetMismatch
+	}
+	return nil
+}
+
+// prepareLateProjectTaskEvent runs inside the context gate before any agent/config work.
+func (rs *RouterService) prepareLateProjectTaskEvent(ctx context.Context, c ProjectContext, in *ProjectContextRunInput) (bool, error) {
+	if in.dialog == nil {
+		return false, nil
+	}
+	request, ok := projectTaskEventRequestID(*in.dialog)
+	if !ok {
+		return false, nil
+	}
+	msg, err := rs.service.loadCanonicalProjectDialogMessage(ctx, c, *in.dialog)
+	if err != nil {
+		return false, err
+	}
+	if in.TurnID != "dialog:"+msg.ID {
+		return false, ErrProjectInboxTargetMismatch
+	}
+	store := rs.taskStore()
+	tx, err := store.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	current, found, err := lookupProjectContext(ctx, tx, c.RootID, c.ProjectID, c.ContextKey)
+	if err != nil {
+		return false, err
+	}
+	if !found || current != c {
+		return false, ErrProjectInboxTargetMismatch
+	}
+	row, err := loadProjectInboxRow(ctx, tx, request)
+	if err != nil {
+		return false, err
+	}
+	if err := projectTaskEventBindingMatches(row, msg, c); err != nil {
+		return false, err
+	}
+	if row.receipt.State == ProjectInboxProcessed && row.receipt.ProcessEvidence == projectTaskEventSkippedEvidence {
+		return true, nil
+	}
+	if row.receipt.State == ProjectInboxRevoked {
+		return false, fmt.Errorf("%w: %s", ErrProjectInboxRevoked, request)
+	}
+	if row.receipt.State != ProjectInboxReceived {
+		return false, fmt.Errorf("%w: %s state=%s", ErrProjectDialogAlreadyConsumed, request, row.receipt.State)
+	}
+	payload, err := parseProjectTaskEventPayload(row.payloadJSON)
+	if err != nil {
+		return false, err
+	}
+	events, err := projectTaskEventProjection(ctx, tx, c.RootID, payload.Events)
+	if err != nil {
+		return false, err
+	}
+	if len(events) == 0 {
+		inbox := store.ProjectInbox().WithTx(tx)
+		_, changed, err := inbox.Consume(ctx, ProjectInboxConsume{RequestID: request, TurnID: "dialog:" + msg.ID, Target: ProjectInboxTarget{RootID: c.RootID, ProjectID: c.ProjectID, SessionKey: c.SessionKey, BindingVersion: c.Revision}})
+		if err != nil {
+			return false, err
+		}
+		if !changed {
+			return false, ErrProjectDialogAlreadyConsumed
+		}
+		if _, _, err = inbox.ConfirmProcessed(ctx, ProjectInboxProcessRequest{RequestID: request, Evidence: projectTaskEventSkippedEvidence}); err != nil {
+			return false, err
+		}
+		if err := tx.Commit(); err != nil {
+			return false, err
+		}
+		return true, nil
+	}
+	in.dialogEventBody = projectTaskEventBody(events)
+	if in.ProjectAction != nil {
+		allowed := map[string]bool{}
+		for _, ev := range events {
+			allowed[ev.TaskID] = true
+		}
+		for id := range in.ProjectAction.pilots {
+			if !allowed[id] {
+				delete(in.ProjectAction.pilots, id)
+			}
+		}
+		in.ProjectAction.Pilot = nil
+		for _, pilot := range in.ProjectAction.pilots {
+			in.ProjectAction.Pilot = pilot
+			break
+		}
+		if in.ProjectAction.Pilot == nil {
+			in.ProjectAction = nil
+		}
+	}
+	return false, nil
+}
+
+// Historical event bodies must not reintroduce entries filtered from a mixed batch.
+func projectTaskEventPriorProjection(ctx context.Context, store *TaskStore, binding ProjectContext, prior []ProjectDialogMessage) ([]ProjectDialogMessage, error) {
+	out := make([]ProjectDialogMessage, 0, len(prior))
+	for _, msg := range prior {
+		request, ok := projectTaskEventRequestID(msg)
+		if !ok {
+			out = append(out, msg)
+			continue
+		}
+		row, err := loadProjectInboxRow(ctx, store.db, request)
+		if err != nil {
+			return nil, err
+		}
+		if projectTaskEventBindingMatches(row, msg, binding) != nil || row.receipt.ProcessEvidence == projectTaskEventSkippedEvidence {
+			continue
+		}
+		p, err := parseProjectTaskEventPayload(row.payloadJSON)
+		if err != nil {
+			return nil, err
+		}
+		events, err := projectTaskEventProjection(ctx, store.db, binding.RootID, p.Events)
+		if err != nil {
+			return nil, err
+		}
+		if len(events) == 0 {
+			continue
+		}
+		msg.Body = projectTaskEventBody(events)
+		out = append(out, msg)
+	}
+	return out, nil
+}

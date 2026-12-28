@@ -37,12 +37,12 @@ type projectTaskEventPayloadEvent struct {
 	RunID     string `json:"run_id,omitempty"`
 	Reason    string `json:"reason"`
 	// AskID 是 awaiting_user 事件对应的原问题号（Task-306）。
-	AskID string `json:"ask_id,omitempty"`
-	Number    int    `json:"number"`
-	Phase     string `json:"phase,omitempty"`
-	Attempt   string `json:"attempt,omitempty"`
-	At        string `json:"at,omitempty"`
-	Version   string `json:"version,omitempty"`
+	AskID   string `json:"ask_id,omitempty"`
+	Number  int    `json:"number"`
+	Phase   string `json:"phase,omitempty"`
+	Attempt string `json:"attempt,omitempty"`
+	At      string `json:"at,omitempty"`
+	Version string `json:"version,omitempty"`
 }
 
 type projectTaskEventPayload struct {
@@ -386,6 +386,9 @@ func loadProjectTaskEventReplayMessage(ctx context.Context, tx *sql.Tx, binding 
 	if err := projectTaskEventReceiptMatches(row, msg); err != nil {
 		return ProjectDialogMessage{}, err
 	}
+	if err := projectTaskEventBindingMatches(row, msg, binding); err != nil {
+		return ProjectDialogMessage{}, err
+	}
 	if row.receipt.RootID != binding.RootID || row.receipt.ProjectID != binding.ProjectID ||
 		row.receipt.SessionKey != binding.SessionKey || row.receipt.TaskID != "" ||
 		row.receipt.BindingVersion != binding.Revision {
@@ -446,6 +449,9 @@ func confirmProjectTaskEventProcessed(ctx context.Context, store *TaskStore, bin
 		return err
 	}
 	if err := projectTaskEventReceiptMatches(row, msg); err != nil {
+		return err
+	}
+	if err := projectTaskEventBindingMatches(row, msg, binding); err != nil {
 		return err
 	}
 	r := row.receipt

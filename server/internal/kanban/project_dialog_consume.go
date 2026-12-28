@@ -47,7 +47,11 @@ func (rs *RouterService) prepareProjectDialogTurn(ctx context.Context, turn *Pro
 		}
 		planBefore = &p
 	}
-	env, prompt, err := rs.service.ProjectDialogTurnPrompt(ctx, msg)
+	promptMsg := msg
+	if in.dialogEventBody != "" {
+		promptMsg.Body = in.dialogEventBody
+	}
+	env, prompt, err := rs.service.ProjectDialogTurnPrompt(ctx, promptMsg)
 	if err != nil {
 		return false, err
 	}
