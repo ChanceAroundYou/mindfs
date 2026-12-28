@@ -27959,6 +27959,8 @@ groups:
       - scripts/deploy-all.sh
       - scripts/deploy-node-lib.sh
       - scripts/test-deploy-cli-health.sh
+      - scripts/deploy-win.sh
+      - scripts/win/mindfs-updater.ps1
       - docs/archive/plans/2026-12-27-node-enrollment-cli.md
       - docs/plans/PLAN_HISTORY.md
     tests:

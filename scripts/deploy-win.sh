@@ -126,6 +126,21 @@ PS
 win_probe_health() {
   local ports port code health="" internal="" page
   ports="$(win_listening_ports)"
+  if [[ "${MINDFS_CLI_ONLY:-0}" == 1 ]]; then
+    [[ "$PREFIX" =~ ^/[a-zA-Z0-9/_-]*$ ]] || die "CLI 前缀无效"
+    for port in $ports; do
+      code="$(win_instance_ps "
+\$env:MINDFS_ADDR = 'http://127.0.0.1:$port$PREFIX'
+\$s = & \$exe status --json | Out-String | ConvertFrom-Json
+if (\$LASTEXITCODE -eq 0 -and \$s.role -eq 'edge') { \$s.version }
+" 2>/dev/null || true)"
+      if [[ "$code" == "$VERSION" ]]; then
+        ok "$NODE CLI 确认 role=edge 端口 $port 版本 $code"
+        return 0
+      fi
+    done
+    die "$NODE CLI 未确认边控运行版本 $VERSION"
+  fi
   if [[ -z "$ports" ]]; then
     warn "$NODE: 取不到 mindfs 的监听端口，无法核对 health"
     return 0
@@ -357,8 +372,10 @@ PS
 
   step "$NODE 更新（mindfs-updater.ps1 无参）"
   UPDATER_RC=0
+  health_arg=""
+  if [[ "${MINDFS_CLI_ONLY:-0}" == 1 ]]; then health_arg=" -CliOnly"; fi
   ssh "${SSH_OPTS[@]}" "$WIN_HOST" \
-    "powershell -NoProfile -ExecutionPolicy Bypass -File \"${WIN_PACKAGE_ROOT}\\mindfs-updater.ps1\" -PackageRoot \"${WIN_PACKAGE_ROOT}\"" \
+    "powershell -NoProfile -ExecutionPolicy Bypass -File \"${WIN_PACKAGE_ROOT}\\mindfs-updater.ps1\" -PackageRoot \"${WIN_PACKAGE_ROOT}\"${health_arg}" \
     || UPDATER_RC=$?
   if [[ "$UPDATER_RC" -ne 0 ]]; then
     # 更新器失败时已尝试自动回滚；这里到节点日志里核对是回滚成功还是真故障，

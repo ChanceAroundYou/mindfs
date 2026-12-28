@@ -36,6 +36,7 @@ param(
     # from LOCALAPPDATA rather than written out as a fixed path.
     [string]$PackageRoot = $(if ($env:MINDFS_PACKAGE_ROOT) { $env:MINDFS_PACKAGE_ROOT } else { (Join-Path $env:LOCALAPPDATA (Join-Path 'mindfs' 'packages')) }),
     [string]$TaskName = 'mindfs',
+    [switch]$CliOnly,
     [switch]$VerifyOnly,
     [switch]$Rollback
 )
@@ -150,6 +151,10 @@ function Stop-ServiceTask([string]$ExePath) {
 
 function Test-Health([string]$ExpectedPrefix) {
     $procs = @(Get-Process -Name mindfs -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq 0 })
+    if ($CliOnly) {
+        $exe = (Resolve-InstallLayout).Exe
+        $procs = @($procs | Where-Object { $_.Path -eq $exe })
+    }
     if ($procs.Count -eq 0) { return $false }
     $ports = @()
     foreach ($p in $procs) {
@@ -166,6 +171,18 @@ function Test-Health([string]$ExpectedPrefix) {
     foreach ($port in $ports) {
         foreach ($prefix in $prefixes) {
             try {
+                if ($CliOnly) {
+                    $previousAddr = $env:MINDFS_ADDR
+                    try {
+                        $env:MINDFS_ADDR = "http://127.0.0.1:$port$prefix"
+                        $status = & $exe status --json 2>$null | Out-String | ConvertFrom-Json
+                        if ($LASTEXITCODE -eq 0 -and $status.role -eq 'edge' -and $status.version) {
+                            Write-Log "CLI health OK: role=edge port=$port version=$($status.version)"
+                            return $true
+                        }
+                    } finally { $env:MINDFS_ADDR = $previousAddr }
+                    continue
+                }
                 $resp = Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 `
                     -Uri ("http://127.0.0.1:{0}{1}/health" -f $port, $prefix)
                 if ($resp.StatusCode -eq 200) { return $true }
