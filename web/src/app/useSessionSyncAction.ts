@@ -1,3 +1,4 @@
+import { sessionHistoryBlocks } from "./sessionHistoryBlocks";
 import { useCallback } from "react";
 import { toSessionItem, type SessionItem } from "./appSession";
 import { useI18n } from "../i18n";
@@ -133,6 +134,7 @@ export function useSessionSyncAction(params: Params) {
         const normalized = {
           ...(synced as any),
           key: sessionKey,
+          blocks: sessionHistoryBlocks(cacheKey, synced, sessionCacheRef.current[cacheKey]),
           exchanges: [...syncedExchanges, ...localTransientTail],
         } as Session;
         sessionCacheRef.current[cacheKey] = normalized;

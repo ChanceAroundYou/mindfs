@@ -16,12 +16,32 @@
 export const STREAM_ACTIVITY_TTL_MS = 15_000;
 
 const lastActivityAt = new Map<string, number>();
+const activityState = new Map<string, { revision: number; pending: boolean }>();
+let activityRevision = 0;
+
+export function currentActivityRevision() { return activityRevision; }
+
+export function sessionActivity(key: string) {
+  return activityState.get(key);
+}
+
+function recordActivity(key: string, pending: boolean) {
+  activityState.delete(key);
+  activityState.set(key, { revision: ++activityRevision, pending });
+  if (activityState.size > 4096) activityState.delete(activityState.keys().next().value!);
+}
+
+export function noteSessionCompletion(key: string): void {
+  recordActivity(key, false);
+}
+
 
 /** 记一次活事件。`key` 必须与 pending 表同口径（nodeId::rootId::sessionKey）。 */
 export function noteStreamActivity(key: string, now = Date.now()): void {
   const k = String(key || "");
   if (!k) return;
   lastActivityAt.set(k, now);
+  recordActivity(k, true);
 }
 
 /** 该键是否在 `ttl` 内有过活事件。 */
@@ -50,4 +70,5 @@ export function pruneStreamActivity(now = Date.now()): void {
 /** 测试用：清空模块级状态。 */
 export function resetStreamActivityForTests(): void {
   lastActivityAt.clear();
+  activityState.clear();
 }

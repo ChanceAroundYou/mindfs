@@ -3,7 +3,7 @@ import fs from "./source-map-fs.mjs";
 import path from "node:path";
 import ts from "typescript";
 import vm from "node:vm";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 // 排队样式必须在**非前台**状态下也消失（2026-10-25 用户实测）。
 //
@@ -148,14 +148,56 @@ test("空队列帧不得抹掉用户刚点「立即发送」的乐观出队保�
 });
 
 
-test("queue revisions reject out-of-order frames and reset after reconnect", () => {
-  const { ctx, queuedMessagesBySessionRef } = makeCtx();
-  const handlers = createRealtimeWsHandlers(ctx, local);
-  const update = handlers["session.queue.updated"];
-  update({}, { root_id: "proj", session_key: "s", queue_revision: 3, queue: [{ id: "new", content: "new" }] });
-  update({}, { root_id: "proj", session_key: "s", queue_revision: 2, queue: [{ id: "old", content: "old" }] });
-  assert.equal(queuedMessagesBySessionRef.current["proj::s"][0].id, "new");
-  // A fresh handler represents a fresh connection and can accept a reset counter.
-  createRealtimeWsHandlers(ctx, local)["session.queue.updated"]({}, { root_id: "proj", session_key: "s", queue_revision: 1, queue: [{ id: "reset", content: "reset" }] });
-  assert.equal(queuedMessagesBySessionRef.current["proj::s"][0].id, "reset");
+vi.mock("../src/services/net/base", () => ({ wsURL: () => "ws://fixture" }));
+vi.mock("../src/services/net/nodeFailover", () => ({ onHandshakeFailure: vi.fn() }));
+import { SessionConnectionManager } from "../src/services/session/sessionConnectionManager";
+
+test("queue revision follows the socket across handler rebuilds and project changes", async () => {
+  let socket;
+  class Socket {
+    static OPEN = 1;
+    static CONNECTING = 0;
+    constructor() { socket = this; }
+    readyState = Socket.OPEN;
+    close() {}
+    frame(revision, id, root = "proj", key = "s") {
+      this.onmessage({data: JSON.stringify({type:"session.queue.updated", payload:{
+        root_id: root, session_key: key, queue_revision: revision, queue: [{id,content:id}],
+      }})});
+    }
+  }
+  vi.stubGlobal("window", {addEventListener() {}, setInterval() {}, setTimeout() {}});
+  vi.stubGlobal("WebSocket", Socket);
+  const {ctx, queuedMessagesBySessionRef, getVersion} = makeCtx();
+  let handlers = createRealtimeWsHandlers(ctx, local);
+  const manager = new SessionConnectionManager("client", new Map(), {
+    emit() {},
+    emitDecrypted: (type, key, payload) => handlers[type]({}, payload),
+  });
+  try {
+    manager.connect("proj");
+    socket.onopen();
+    socket.frame(5, "latest");
+    await Promise.resolve();
+    handlers = createRealtimeWsHandlers(ctx, local);
+    manager.connect("other");
+    socket.frame(4, "old");
+    socket.frame(5, "duplicate");
+    socket.frame(1, "other-root", "other");
+    socket.frame(1, "other-session", "proj", "t");
+    await Promise.resolve();
+    assert.equal(queuedMessagesBySessionRef.current["proj::s"][0].id, "latest");
+    assert.equal(getVersion(), 3);
+    socket.frame(9, "late");
+    manager.disconnect();
+    manager.connect("proj");
+    socket.onopen();
+    socket.frame(1, "reset");
+    await Promise.resolve();
+    assert.equal(queuedMessagesBySessionRef.current["proj::s"][0].id, "reset");
+    assert.equal(getVersion(), 4);
+  } finally {
+    manager.disconnect();
+    vi.unstubAllGlobals();
+  }
 });

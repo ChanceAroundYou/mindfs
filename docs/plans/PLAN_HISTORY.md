@@ -2,6 +2,10 @@
 
 > 历史执行记录与 Completed 表原文搬移，未改写事实。本文件是历史记录，不维护 Active 清单；Active 只以 [plans 索引](README.md) 为准。
 
+## 2026-12-28 普通聊天进度恢复和队列顺序（Scope: G-WUQ, G-WUH）
+
+- [方案与验收](../archive/plans/2026-12-28-progress-order.md) — 消除悬挂旧请求对订阅的阻塞，保留实时进度和已确认追加，隔离队列版本并调整移动端排队布局。
+
 ## 2026-12-28 工具批次引导（Scope: G-WUH）
 
 - [方案与验收](../archive/plans/2026-12-28-chat-guidance.md) — Claude Code 在工具批次结束时附加引导，保留 agy 排队和 Codex 原生追加，调低深色缩减标签亮度。

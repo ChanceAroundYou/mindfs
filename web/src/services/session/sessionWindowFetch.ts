@@ -1,3 +1,4 @@
+import { currentActivityRevision } from "../../shared/streamActivity";
 import { appURL } from "../net/base";
 import { getRootNodeId } from "../net/rootNode";
 import { protectedJSON } from "../net/api";
@@ -15,6 +16,10 @@ import type { Session, SessionWindow, SessionWindowMeta, SessionWindowOptions } 
 // in-flight 去重：同参数的并发窗口拉取合并成一次请求。
 // 键含 nodeId —— 同名项目跨节点是两个不同的请求，不能互相顶掉。
 // 在途表在 finally 里删，所以结算后再调用仍会重新发（去重不是缓存）。
+const windowActivityRevision = new WeakMap<SessionWindow, number>();
+export function windowRequestActivityRevision(window: SessionWindow): number | undefined {
+  return windowActivityRevision.get(window);
+}
 const windowInflight = new Map<string, Promise<SessionWindow | null>>();
 
 // CUSTOM(G-JU): in-flight 去重救不了**先后**发生的两个调用。
@@ -51,6 +56,7 @@ type Opening = {
   result?: SessionWindow;
   // Only an interrupted restore may inherit this exact selection's refresh.
   refresh?: Promise<SessionWindow | null>;
+  listeners: Set<() => void>;
 };
 let opening: Opening | undefined;
 function identity(root: string, session: string, node?: string) {
@@ -59,7 +65,9 @@ function identity(root: string, session: string, node?: string) {
 }
 
 export function beginWindowSelection(root: string, session: string, node?: string) {
-  opening = { identity: identity(root, session, node || getRootNodeId(root)), revision: 0, readers: new Set() };
+  const previous = opening;
+  opening = { identity: identity(root, session, node || getRootNodeId(root)), revision: 0, readers: new Set(), listeners: new Set() };
+  if (previous) for (const listener of previous.listeners) listener();
   return opening;
 }
 
@@ -102,11 +110,12 @@ export async function fetchSessionWindow(
     const forceFresh = opts?.reuseWithinMs === 0;
     const selection = windowSelection(rootId, sessionKey, nodeId);
     const reader = opts?.openReader;
-    if (forceFresh || (reader && selection && selection.key !== inflightKey)) {
+    const refreshLatest = forceFresh && !!opts?.latest && !opts.beforeSeq;
+    if (refreshLatest || (reader && selection && selection.key !== inflightKey)) {
       windowSettled.delete(inflightKey);
       windowInflight.delete(inflightKey);
       if (selection) {
-        if (forceFresh || selection.key) selection.revision++;
+        if (refreshLatest || selection.key) selection.revision++;
         selection.key = inflightKey;
         selection.result = undefined;
         selection.refresh = undefined;
@@ -130,6 +139,7 @@ export async function fetchSessionWindow(
       }
     }
     const revision = selection?.revision;
+    const activityRevision = currentActivityRevision();
     const promise = (async (): Promise<SessionWindow | null> => {
       const raw = await protectedJSON<any>(url);
       // Check before resolving the shared promise so joiners also discard a superseded response.
@@ -141,10 +151,13 @@ export async function fetchSessionWindow(
         console.error("[Session] getSessionWindow: missing window_meta", raw);
         return null;
       }
-      return { session, meta, raw };
+      const result = { session, meta, raw };
+      windowActivityRevision.set(result, activityRevision);
+      return result;
     })();
-    if (selection && forceFresh && opts?.latest && !opts.beforeSeq) {
+    if (selection && refreshLatest) {
       selection.refresh = promise.catch(() => null);
+      for (const listener of selection.listeners) listener();
     }
     windowInflight.set(inflightKey, promise);
     try {

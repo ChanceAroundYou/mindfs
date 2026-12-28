@@ -28030,7 +28030,7 @@ groups:
     title: "会话活动、定时等待、排队中断保护与本轮追加"
     kind: feature
     symptom: "工具定时等待期间一直显示生成中，立即发送可能取消后续回合，失败时消息从队列消失。"
-    why: "ACP 工具状态需按调用和执行代次归并。真实定时器保护空闲超时，定时摘要随实时流、回放和轮询送达。立即发送绑定目标直至出队，编辑和移除使其失效。仅在写入成功后推进回放游标，保留并行工具状态。普通聊天需要隔离子事件和已结束的工具。Codex 仅在原生回合匹配时确认追加，历史按队列 ID 幂等，未知结果与自动续跑隔离。Claude 通过同轮根工具批次回调携带用户补充，避免异步输入串轮，SDK 交接不冒充模型确认。缩减标签深色降亮。"
+    why: "ACP 工具状态需按调用和执行代次归并。真实定时器保护空闲超时，定时摘要随实时流、回放和轮询送达。立即发送绑定目标直至出队，编辑和移除使其失效。仅在写入成功后推进回放游标，保留并行工具状态。普通聊天需要隔离子事件和已结束的工具。Codex 仅在原生回合匹配时确认追加，历史按队列 ID 幂等，未知结果与自动续跑隔离。Claude 通过同轮根工具批次回调携带用户补充，避免异步输入串轮，SDK 交接不冒充模型确认。缩减标签深色降亮。队列版本随真实连接重置，确认块按用户行身份与队列 ID 合并。移动端排队操作独立成行。"
     files:
       - server/internal/agent/acp/process_client.go
       - server/internal/agent/acp/session.go
@@ -28128,6 +28128,14 @@ groups:
       - server/internal/api/stream_hub_guidance_test.go
       - server/internal/api/stream_hub_turns.go
       - web/src/components/agent/ContextSavingIndicator.tsx
+      - "web/src/app/useSessionSyncAction.ts"
+      - "web/src/components/session/useSessionWindowApply.ts"
+      - "web/src/components/session/useSessionWindowing.ts"
+      - "web/src/services/net/authGate.ts"
+      - "web/src/app/sessionHistoryBlocks.ts"
+      - "web/tests/queued-mobile-layout.test.mjs"
+      - "web/tests/session-steer-history.test.ts"
+      - "web/tests/use-queued-steer-scope.test.ts"
     tests:
       - server/internal/agent/acp/session_schedule_test.go
       - server/internal/api/stream_hub_activity_test.go
@@ -28151,6 +28159,9 @@ groups:
       - server/internal/agent/claude/session_chat_steer_test.go
       - server/internal/agent/claude/session_guidance_live_test.go
       - server/internal/api/stream_hub_guidance_test.go
+      - "web/tests/queued-mobile-layout.test.mjs"
+      - "web/tests/session-steer-history.test.ts"
+      - "web/tests/use-queued-steer-scope.test.ts"
     anchors:
       - 'server/internal/agent/acp/session_schedule.go:func newScheduleTracker'
       - 'server/internal/api/stream_hub_activity.go:func (h *StreamHub) scheduledWaitProtected'
@@ -28167,6 +28178,8 @@ groups:
       - 'server/internal/agent/claude/session_open.go:HookTypePostToolBatch'
       - 'server/internal/api/stream_hub_steer.go:func (s *SessionPendingState) withdrawBatchSteer'
       - 'web/src/app/useQueuedSteer.ts:action.queueSteerClaudeConfirm'
+      - "web/src/services/session/sessionConnectionManager.ts:const queueRevisions = new Map"
+      - "web/src/services/session/sessionSteerResult.ts:export function mergeSteerHistory"
 
   - id: G-WUL
     title: "Live Compact 第八期多宿主适配、旁路投影与成本核算"
@@ -28415,7 +28428,7 @@ groups:
     title: "按会话选择交接最新消息窗口"
     kind: feature
     symptom: "首开重复下载窗口，快速切回又可能看到旧内容。"
-    why: "预取、恢复与展示共用同次选择的结果，强制刷新和切换均隔离。仅同节点同回合且已落盘的尾部可跳过重放补读。相同选择内强制刷新接手尾窗时，保留首次恢复的流订阅和加载期间到达的工具事件。连接先于项目列表就绪时也要重放当前项目。"
+    why: "预取、恢复与展示共用同次选择的结果，强制刷新和切换均隔离。仅同节点同回合且已落盘的尾部可跳过重放补读。相同选择内强制刷新接手尾窗时，保留首次恢复的流订阅和加载期间到达的工具事件。连接先于项目列表就绪时也要重放当前项目。最新刷新必须能抢占悬挂的窗口或同步，按请求发起后同一会话的活动判定在途状态。"
     files:
       - "web/src/app/useAppInit.ts"
       - "web/src/app/useSessionLifecycle.ts"
@@ -28429,16 +28442,19 @@ groups:
       - "web/src/app/startupRoots.ts"
       - "web/src/app/useRealtimeEvents.ts"
       - "web/tests/session-progress-open.test.ts"
+      - "web/src/app/realtimeWsUserMessage.ts"
+      - "web/src/shared/streamActivity.ts"
     tests:
       - "web/tests/session-progress-open.test.ts"
       - "web/tests/session-window-cache-behavior.test.ts"
       - "web/tests/startup-roots.test.ts"
     anchors:
       - "web/src/app/startupRoots.ts:export function replayRootsOnConnect"
-      - "web/src/app/useSessionLifecycle.ts:win = await selection.refresh"
       - "web/src/services/session/sessionWindowFetch.ts:export function beginWindowSelection"
       - "web/src/app/useSessionSelection.ts:beginWindowSelection(targetRoot, key, nextNode)"
       - "web/src/components/session/useSessionTailRefresh.ts:coveredTailReset(event.payload"
+      - "web/src/app/useSessionLifecycle.ts:Promise.race([request, changed])"
+      - "web/src/shared/streamActivity.ts:export function noteSessionCompletion"
 
   - id: G-WUR
     title: "发送后立即显示本轮 Agent 图标"

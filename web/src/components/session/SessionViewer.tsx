@@ -165,7 +165,7 @@ function SessionViewerInner({
     () => tailOverlay.map((ex) => Number(ex?.seq || 0)).filter((seq) => seq > 0),
     [tailOverlay],
   );
-  useConfirmedSteer(rootId, sessionKey, sessionNodeId, activeId, visibleExchanges, setVisibleBlocks);
+  const mergeSteerBlocks = useConfirmedSteer(rootId, sessionKey, sessionNodeId, activeId, visibleExchanges, setVisibleBlocks);
   const effectiveAux = useMemo(
     () => supplementOverlayMap(visibleAux, session?.exchange_aux, overlaySeqs) || visibleAux,
     [visibleAux, session?.exchange_aux, overlaySeqs],
@@ -219,13 +219,14 @@ function SessionViewerInner({
   }, [sessionKey]);
   const applyWindow = useSessionWindowApply({
     mergeVisibleExchanges,
+    mergeSteerBlocks,
     setVisibleExchanges,
     setVisibleAux,
     setVisibleBlocks,
     setWindowMeta,
   });
   useSessionWindowing({
-    session, sessionKey, sessionNodeId, rootId, windowMeta, loadingMore, applyWindow,
+    session, sessionKey, sessionNodeId, rootId, windowMeta, loadingMore, applyWindow, mergeSteerBlocks,
     setVisibleExchanges, setVisibleAux, setVisibleBlocks, setWindowMeta, setLoadingMore, setShowJumpToLatest,
     shouldStickToBottomRef, isPrependingRef, activeScrollRef, scrollRef, topSentinelRef,
     stickSessionToBottom,

@@ -57,6 +57,7 @@ export function isAdmin(): boolean {
 
 export function logout(): void {
   removeStoredString(USER_KEY);
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("mindfs:logout"));
 }
 
 /**

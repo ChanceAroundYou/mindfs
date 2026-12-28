@@ -110,6 +110,7 @@ export type SessionBlock = {
 };
 
 export type Session = {
+  pending?: boolean;
   key: string;
   session_key?: string;
   root_id?: string;

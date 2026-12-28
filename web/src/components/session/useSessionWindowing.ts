@@ -13,6 +13,7 @@ import {
   type SessionBlock,
   type SessionWindowMeta,
 } from "../../services/session";
+import { combineWindowBlocks } from "../../services/session/sessionSteerResult";
 import { subscribeSessionWindowRefresh } from "../../services/session/sessionWindowRefresh";
 import { useSessionTailRefresh } from "./useSessionTailRefresh";
 import type { ExchangeArray, SessionItem } from "./sessionViewerTypes";
@@ -26,7 +27,6 @@ import type { ExchangeArray, SessionItem } from "./sessionViewerTypes";
  */
 const LOAD_MORE_AHEAD_RATIO = 1;
 
-/** 前插后要再往上滚这么多才算「用户又动了」，才允许下一次自动加载。 */
 const PREPEND_REARM_PX = 24;
 
 export type SessionWindowingCtx = {
@@ -40,6 +40,7 @@ export type SessionWindowingCtx = {
     res: { session: any; meta: SessionWindowMeta } | null,
     opts?: { keepOlder?: boolean },
   ) => boolean | void;
+  mergeSteerBlocks: (incoming: Record<string, SessionBlock[]>, rows: ExchangeArray, previous: Record<string, SessionBlock[]>) => Record<string, SessionBlock[]>;
   setVisibleExchanges: Dispatch<SetStateAction<ExchangeArray>>;
   setVisibleAux: Dispatch<SetStateAction<Record<string, ExchangeAux[]>>>;
   setVisibleBlocks: Dispatch<SetStateAction<Record<string, SessionBlock[]>>>;
@@ -71,7 +72,7 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
     rootId,
     windowMeta,
     loadingMore,
-    applyWindow,
+    applyWindow, mergeSteerBlocks,
     setVisibleExchanges,
     setVisibleAux,
     setVisibleBlocks,
@@ -86,8 +87,7 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
     stickSessionToBottom,
   } = ctx;
 
-  // 「允许自动加载」的闸门。每次前插完成后置假，用户再往上滚 PREPEND_REARM_PX 才置真。
-  // 没有它，触发点提前一屏之后，回补完成时哨兵往往仍在提前量之内，IO 重建即回调，
+  // 前插完成后，等用户继续上滑才重新允许自动加载，避免哨兵在提前量内立即触发，
   // 一次手势能连翻好几页（2026-10-27 已因同样形态连翻 29 页，见 loadMore 注释）。
   const armedRef = useRef(true);
   // 重新武装必须**重建 observer**：哨兵在回补后一直停在提前量之内，intersection 状态
@@ -160,7 +160,7 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
       }
       setVisibleExchanges(seedExs);
       setVisibleAux(seedAux);
-      setVisibleBlocks(seedBlocks);
+      setVisibleBlocks(mergeSteerBlocks(seedBlocks, seedExs, {}));
       // 窗口态按会话重建。留着上一个会话的 meta 会让 `applyWindow(keepOlder)` 取
       // `min(旧 minSeq, 新 minSeq)` —— 旧值更小时 `minSeq` 被永久钉小，`loadMore` 于是
       // 反复请求「比本会话所有历史都老」的一段，服务端回空、`res` 为 null 直接返回，
@@ -306,7 +306,7 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
         flushSync(() => {
           setVisibleExchanges((prev) => mergeSessionExchanges(winExchanges, prev) as ExchangeArray);
           setVisibleAux((prev) => ({ ...prev, ...winAux }));
-          setVisibleBlocks((prev) => ({ ...prev, ...winBlocks }));
+          setVisibleBlocks((prev) => mergeSteerBlocks(combineWindowBlocks(prev, winBlocks, winExchanges), winExchanges, prev));
           setWindowMeta(res.meta);
           setLoadingMore(false);
         });
