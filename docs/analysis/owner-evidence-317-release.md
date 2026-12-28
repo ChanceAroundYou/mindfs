@@ -930,3 +930,28 @@ vcs.modified=false
 本次直接查询 task 的复核决议被 MindFS CLI 以 exit 13 拒绝，原行 `denied: actor must be resolved by the server from a managed identity` 和 `code=actor_unresolved`。本报告未收到独立复核通过回执。部署脚本默认枚举 pc-wsl、hasee-wsl、fn、pc、hasee、home；hasee-wsl 在 node-roles.md 中标为待登记并标注重启需授权，部署记录中没有本任务已批准的精确节点表。当前用户消息要求合并并准备部署，未明确触发正式分发。此节验证了主干基线和候选；复核通道及本次精确部署节点仍是正式分发前缺项。
 
 c1fa7c04 为本轮唯一受测代码候选。其后报告单独提交，并在 main 合并前核对主干、树与差异。
+
+## 2026-12-29 正式分发前回执
+
+用户明确选择部署脚本完整缺省目标集 pc-wsl、hasee-wsl、fn、pc、hasee、home，并直接要求忽略独立复核继续执行。该决定仅作为本次用户决策记录，不表述为独立复核已通过。#315 保持只读；未调用其任务重试、派发或恢复命令。此处的 hasee-wsl 是当前 main 节点表中的已登记 worker。
+
+分发前 main 为本地 merge commit 8b87a80864a40b7322fb4112636425bd4aff9331，tree 09f0777fb0f0eee1b475ca3f6791259146927be1，工作树干净；origin/main 为 7f21022878d49f18aa4d9d3b97d676a9ddf6cc36，是本地 main 祖先。本地 main 前进采用普通合并，没有改写历史。修复及最新主干完整 Go 门禁候选 c1fa7c043a2e9aece0d0bb30f860128d439f16b0，tree 2673c6fe64caae74c98d6a72cce46691cc872d4b。main 合并对象与 c1fa 的服务端、Web、CLI 构建输入相同；多出的变更为报告文档。
+
+分发前运行状态和可重启服务归属如下。所有 Linux 目标都为 user unit active/enabled，系统级 mindfs 单元 MainPID=0/inactive；Windows 目标使用已运行的 mindfs 用户计划任务。Linux 暂存目录均不存在，Windows 用户目录也未见 deploy 脚本传输暂存文件。
+
+| 目标 | 服务 PID / 监听 | 运行版本 | 安装二进制 SHA-256 | 活跃信号 |
+|---|---|---|---|---|
+| home | 21732，127.0.0.1:7331 | v0.5.7-6000-1099-g7f210228 | 由进程 /proc/21732/exe 对账，部署前保留 CLI 状态 | mindfs status busy=true |
+| pc-wsl | 3124483，127.0.0.1:7331 | v0.5.7-6000-1099-g7f210228 | 6c51d8ab33eff0b62ad2fce827a24bddef446e798161c37ca7a2b62ff55832a9 | busy=false |
+| hasee-wsl | 1124583，127.0.0.1:7341 | v0.5.7-6000-1099-g7f210228 | 6c51d8ab33eff0b62ad2fce827a24bddef446e798161c37ca7a2b62ff55832a9 | busy=true |
+| fn | 2372308，*:7331 | v0.5.7-6000-1099-g7f210228 | 6c51d8ab33eff0b62ad2fce827a24bddef446e798161c37ca7a2b62ff55832a9 | busy=false |
+| pc | 53460，Windows Session 0，7332 | v0.5.7-6000-1099-g7f210228 | DB91E3BCA7B109AE0D27470AE9E930E19FD05F9AE243F23A207E041E7AD9D4C9 | busy=false |
+| hasee | 30892，Windows Session 0，7331 | v0.5.7-6000-1099-g7f210228 | DB91E3BCA7B109AE0D27470AE9E930E19FD05F9AE243F23A207E041E7AD9D4C9 | busy=false |
+
+节点 CLI 对五个远程节点的 online 查询均返回 online。home 不是 relay 节点，node online 返回 offline；其本机 user service active，MainPID 21732 正监听 7331，mindfs status 返回 controller。PC 及 hasee 各有一个 Session 0 服务进程和一个登录会话进程，计划任务 mindfs 为 Running；PID 已区分，旧二进制哈希相同。Linux status 保存的 last_error 是历史状态文字，当前 user unit active、CLI 仍响应、端口由对应 PID 监听。分发时以重启后的独立 PID、CLI 版本和脚本对账结果判定生效。
+
+mindfs session list 返回 63 个受管会话，home 与 hasee-wsl 的 CLI busy 信号为 true，包含本卡当前会话。重启会中断活跃托管会话。恢复位置为本报告和 main pre-deploy receipt commit；恢复时先用 mindfs status/session list 与服务 journal 对账各目标现状，再只补尚未完成的单目标核验，禁止重跑整次 deploy-all。
+
+脚本副作用已核对：仅走 bash scripts/deploy-all.sh；其提交推送后运行 Go/Web 门禁、make build/install，部署 Linux 用户单元并重启 Windows mindfs 计划任务，最后读取版本、进程与静态资源摘要。WSL/FN 只删除本次使用的 ~/.mindfs-deploy 暂存目录，预检时均不存在。Windows 更新器先保留旧包并做哈希/健康验证，失败按 updater 日志回滚；服务端静态目录由新包替换。主控当前为 user service，因此 controller-service.sh 走 systemd-run --user 重启路径，不操作 system unit。发布版本记录由脚本在 /tmp 生成。
+
+此节 commit 是重启前持久 receipt。它记录脚本唯一入口、六个授权目标、运行前 PID/version/hash、活跃会话影响和会话恢复检查点。正式执行前最后核对 branch=main、receipt commit 与 worktree clean。部署进程一旦中断，先读取日志及全部目标现状，不能重试已完成步骤。
