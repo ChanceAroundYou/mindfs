@@ -1,4 +1,4 @@
-"""跨项目工作台仅展示摘要，进入看板后提供完整操作并支持返回。"""
+"""跨项目工作台支持筛选，点击看板图标进入对应项目并支持返回。"""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from urllib.parse import parse_qs, urlparse
 import urllib.request
 
 import pytest
-from playwright.sync_api import Page, TimeoutError as PWTimeout
+from playwright.sync_api import Page, expect, TimeoutError as PWTimeout
 
 TASK_NAME = "工作台摘要跳转验收 E2E"
 
@@ -56,10 +56,12 @@ def test_workspace_project_summary_opens_board_and_returns(
 
     page.get_by_role("tab", name="Workspace", exact=True).first.click()
     rows = page.get_by_test_id("workspace-project-summary")
-    row = rows.filter(has_text=workspace_task["root_id"]).first
+    row = rows.and_(page.locator('[title*="' + workspace_task["root_id"] + '"]')).first
     row.wait_for(state="visible", timeout=20_000)
     assert not row.locator("button").count()
     row.click()
+    expect(row).to_have_attribute("aria-pressed", "true")
+    row.locator("..").get_by_test_id("workspace-open-board").click()
     page.wait_for_url("**view=board**")
     assert parse_qs(urlparse(page.url).query)["root"] == [workspace_task["root_id"]]
     page.go_back()

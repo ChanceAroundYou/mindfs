@@ -34,7 +34,7 @@ test("workspace overview separates attention, running, recents, and project summ
   assert.match(projectRow, /onClick=\{\(\) => openWorkspaceProjectTarget\(group, onOpen\)\}/);
   assert.match(projectRow, /onOpen\(group\.rootId, group\.nodeId\)/);
   assert.match(quick, /onClick=\{\(\) => onPick\(group\.rootId, group\.nodeId\)\}/);
-  assert.match(board, /<WorkspaceQuickLaunch projects=\{quickLaunchProjects\}/);
+  assert.match(board, /<WorkspaceQuickLaunch projects=\{selected \? \[selected\] : quickLaunchProjects\}/);
   assert.match(board, /title=\{t\("common\.refresh"\)\}/);
   assert.match(storage, /WORKSPACE_RECENT_VISITS_STORAGE_KEY/);
   assert.match(appTypes, /groupsWithPresence/);

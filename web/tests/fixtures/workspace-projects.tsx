@@ -1,0 +1,50 @@
+import React from "react";
+import { createRoot } from "react-dom/client";
+import { I18nProvider } from "../../src/i18n";
+import { WorkspaceBoard } from "../../src/components/workspace/WorkspaceBoard";
+import { ProjectNavigation } from "../../src/layout/ProjectNavigation";
+import { MainViewSwitcher } from "../../src/components/shell/MainViewSwitcher";
+import { MobileNavigation } from "../../src/components/shell/MobileNavigation";
+import "../../src/styles/tokens.css";
+import "../../src/styles/shell.css";
+
+const data = [
+  ["MindFS", "home", "#346dce", "Project Router｜文档与图片附件验收", "跨节点会话进度同步"],
+  ["AIS", "hasee-wsl", "#b55575", "背部重建｜确认五卡评估标准", "背部重建｜训练与盲测评估"],
+  ["AIS", "pc-wsl", "#138064", "物理渲染基准"],
+];
+const projects = data.map(([rootId, nodeId, color, ...titles], i) => ({
+  rootId, nodeId, rootName: rootId, color, key: nodeId+"::"+rootId,
+  tasks: titles.map((name, j) => ({
+    nodeId, root_id: rootId,
+    task: { id: nodeId+j, name, task_number: 300+i*2+j, status: i===2 || j ? "running" : "pending",
+      started_at: "2026-12-28", create_worktree: true, worktree_path: "test" },
+  })),
+}));
+const recent = projects.map(({nodeId, rootId}, i) => ({
+  nodeId, rootId, projectName: rootId, sessionKey: nodeId, taskId: "", visitedAt: "",
+  sessionTitle: ["前端修改", "背部重建皮肤样张评审", "场景渲染"][i],
+}));
+const record = (...args: unknown[]) => { document.body.dataset.target = JSON.stringify(args); };
+const mobile = innerWidth < 768;
+const navigation = {
+  projects: projects.map(p => ({node: p.nodeId, nodeName:p.nodeId, root:p.rootId, name:p.rootName, color:p.color})),
+  node:"home", choose: record, chat:(root:string,node:string)=>record("chat",root,node),
+};
+const tabs = { value:"workspace" as const, onChange:record };
+createRoot(document.getElementById("root")!).render(<I18nProvider><ProjectNavigation.Provider value={navigation}>
+  <div style={{display:"flex",height:"100dvh",flexDirection:mobile?"column":"row",color:"var(--text-color)",fontFamily:"sans-serif"}}>
+    {!mobile && <div style={{width:210,display:"flex",flexDirection:"column",borderRight:"1px solid var(--border-color)"}}>
+      <div style={{flex:1,padding:16,lineHeight:2.6,fontSize:13}}>项目<br/>▸　MindFS<br/>▸　AIS · hasee-wsl<br/>▸　AIS · pc-wsl</div>
+      <MainViewSwitcher {...tabs}/>
+    </div>}
+    <main style={{display:"flex",flexDirection:"column",flex:1,minHeight:0,minWidth:0,padding:14,gap:16}}>
+      <strong>工作台</strong>
+      <WorkspaceBoard board={{projects,unreachableNodes:[],loading:false,refresh:record}}
+        recentSessions={recent} activeSessions={[]} quickLaunchProjects={projects} filter="all"
+        onFilterChange={record} onOpenSession={record} onOpenProject={record} onOpenTask={record}
+        onCreateTask={record} onRefresh={record} onMove={record} sessionByKey={{}} />
+    </main>
+    {mobile && <MobileNavigation {...tabs}/>}
+  </div>
+</ProjectNavigation.Provider></I18nProvider>);

@@ -1,0 +1,55 @@
+"""Offline workspace project selection and same-root routing."""
+from pathlib import Path
+import json
+import subprocess
+import sys
+from playwright.sync_api import sync_playwright
+
+
+def run(page, width, output):
+    page.set_default_timeout(4000)
+    page.set_content('<style>body{margin:0}</style><div id="root"></div>')
+    page.add_style_tag(path=str(bundle.with_suffix(".css")))
+    page.add_script_tag(path=str(bundle))
+    mobile = width < 768
+    page.locator("article").first.wait_for()
+    if mobile:
+        page.locator('[aria-haspopup=dialog]').click()
+    rows = page.get_by_test_id("workspace-project-summary")
+    rows.nth(1).wait_for()
+    assert page.locator("article").count() == 5
+    assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    if output and width in (390, 1360):
+        page.screenshot(path=output/("workspace-sheet.png" if mobile else "workspace-desktop.png"))
+    rows.nth(1).locator("..").get_by_test_id("workspace-open-board").click()
+    assert json.loads(page.locator("body").get_attribute("data-target")) == ["AIS", "hasee-wsl"]
+    rows.nth(1).click()
+    page.wait_for_function("document.querySelectorAll('article').length===2")
+    assert page.get_by_test_id("workspace-recent-session").count() == 1
+    if mobile:
+        page.get_by_role("dialog").wait_for(state="hidden")
+        if output and width == 390:
+            page.screenshot(path=output/"workspace-mobile.png")
+    badge = page.locator("button[title*='AIS']:has(svg[width='14'])").first
+    assert badge.bounding_box()["height"] <= 22
+    badge.click()
+    assert json.loads(page.locator("body").get_attribute("data-target")) == ["chat", "AIS", "hasee-wsl"]
+    if mobile:
+        page.locator('[aria-haspopup=dialog]').click()
+    rows.nth(2).click()
+    page.wait_for_function("document.querySelectorAll('article').length===1")
+    assert "物理渲染基准" in page.locator("article").inner_text()
+    print(width, "passed")
+
+
+if __name__ == "__main__":
+    bundle = Path("node_modules/.cache/workspace-projects.js")
+    subprocess.run(["node_modules/.bin/esbuild", "tests/fixtures/workspace-projects.tsx", "--bundle",
+                    "--define:import.meta.env={}", f"--outfile={bundle}", "--log-level=error"], check=True)
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        for width in (1360, 390, 320):
+            tab = browser.new_page(viewport={"width": width, "height": 810}, locale="zh-CN")
+            run(tab, width, Path(sys.argv[1]) if len(sys.argv)>1 else None)
+            tab.close()
+        browser.close()
