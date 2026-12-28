@@ -21,6 +21,8 @@ export type Workspace = Plan & {
   project_id?: string;
   session_key?: string;
   stop_message_id?: string;
+  /** Observed on the active reply only, independently of inbox delivery. */
+  activity?: "thinking" | "generating" | "tool" | "awaiting";
   session_status?: Pick<import("../../shared/sessionStatus").SessionStatusExchange,
     "agent" | "model" | "effort" | "fast_service" | "context_window" | "token_usage"> & { compact?: import("../agent/contextSaving").ProjectCompactView };
   version: number;

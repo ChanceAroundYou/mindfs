@@ -10,6 +10,14 @@ type Event struct {
 	Data      any
 }
 
+// RouterActivity carries a display phase only. Deltas stay inside the adapter.
+type RouterActivity string
+
+const (
+	RouterThinking   RouterActivity = "thinking"
+	RouterGenerating RouterActivity = "generating"
+)
+
 type MessageChunk struct {
 	Content         string `json:"content"`
 	ParentToolUseID string `json:"parentToolUseId,omitempty"`
@@ -132,7 +140,7 @@ const (
 	EventTypeLogin             EventType = "login_notice"
 	EventTypeMessageDone       EventType = "message_done"
 	EventTypeRecovery          EventType = "recovery"
-	EventTypeRouterActivity    EventType = "router_activity" // 只重置空闲计时，不带模型正文。
+	EventTypeRouterActivity    EventType = "router_activity" // 刷新活动时间和当前阶段，不带模型正文。
 )
 const (
 	ToolKindRead       ToolKind = "read"

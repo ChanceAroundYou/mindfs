@@ -157,6 +157,55 @@ def verify(browser, root, width, height):
     page.get_by_role("button", name="停止本轮回复").click()
     page.wait_for_function("writes.length === 6")
     assert page.evaluate("writes[5]") == dict(root="demo", node="local", token="v4", action="stop", message_id="m6")
+    expect(page.get_by_text("本轮回复已停止", exact=False)).to_have_count(1)
+    send = page.locator("[data-composer-send]")
+    editor = page.locator("[data-composer-input] [contenteditable]").first
+    editor.click()
+    page.keyboard.insert_text("继续核验")
+    page.evaluate("window.rejectNext = true")
+    send.click()
+    page.wait_for_function("writes.length === 7")
+    expect(editor).to_contain_text("继续核验")
+    expect(send).to_be_enabled()
+    send.click()
+    page.wait_for_function("!!window.deliver")
+    assert page.evaluate("writes[6].request_id === writes[7].request_id")
+    status = page.get_by_test_id("session-bottom-bar-left").get_by_role("status")
+    expect(status).to_have_text("发送中")
+    expect(page.get_by_text("本轮回复已停止", exact=False)).to_have_count(0)
+    page.evaluate("""() => {
+        snapshot.session_status = {agent:"codex", model:"astra", context_window:{totalTokens:27000,modelContextWindow:258400}};
+        window.deliver();
+    }""")
+    expect(status).to_have_text("等待响应")
+    right = page.get_by_test_id("session-bottom-bar-right")
+    expect(right).to_be_visible()
+    height_before = page.get_by_test_id("session-bottom-bar").bounding_box()["height"]
+    for activity, expected in [(None, "等待响应"), ("thinking", "思考中"), ("tool", "执行工具中"),
+                               (None, "等待响应"), ("generating", "生成中"), ("awaiting", "等待你回答")]:
+        page.evaluate("""phase => {
+            snapshot.messages.at(-1).state = "consumed";
+            snapshot.activity = phase;
+            if (phase === "tool") snapshot.tools = {m7:[{id:1,name:"project_inspect",status:"running"}]};
+            else if (snapshot.tools) snapshot.tools.m7[0].status = "complete";
+            document.dispatchEvent(new Event("visibilitychange"));
+        }""", activity)
+        expect(status).to_have_text(expected)
+        expect(page.get_by_test_id("session-bottom-bar")).to_have_count(1)
+        expect(right).not_to_contain_text(expected)
+        expect(right.get_by_test_id("status-context")).to_be_visible()
+        for old in ("已接收", "已送达", "等待 Router 答复"):
+            expect(page.get_by_text(old, exact=False)).to_have_count(0)
+        assert abs(page.get_by_test_id("session-bottom-bar").bounding_box()["height"] - height_before) < 1
+    page.evaluate("""() => {
+        snapshot.stop_message_id = "";
+        Object.assign(snapshot.messages.at(-1), {state:"processed",answer:"验收成功"});
+        document.dispatchEvent(new Event("visibilitychange"));
+    }""")
+    expect(page.get_by_text("验收成功", exact=True)).to_be_visible()
+    expect(status).to_have_count(0)
+    expect(page.get_by_test_id("session-status-bar")).to_have_count(1)
+    expect(page.get_by_test_id("status-context")).to_contain_text("258K")
     assert not errors, errors
     print(f"{width}x{height} passed")
     page.close()

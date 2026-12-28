@@ -26,6 +26,7 @@ type ProjectWorkspace struct {
 	Tools map[string][]projectToolCall `json:"tools,omitempty"`
 	kanban.ProjectPlan
 	StopMessageID string `json:"stop_message_id"`
+	Activity      string `json:"activity,omitempty"`
 
 	Agents     []projectAgentOption       `json:"agents"`
 	RootID     string                     `json:"root_id"`
@@ -118,6 +119,7 @@ func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Requ
 				return
 			}
 		}
+		v.Activity = svc.WorkspaceActivity(v.Main, v.StopMessageID)
 		v.Tools = h.AppContext.projectTools.snapshot(v.Main, v.Messages)
 		respondJSON(w, 200, v)
 		return

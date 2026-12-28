@@ -63,11 +63,13 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
     if (w.sending) rows.push(...projectRows(w.sending));
     return rows;
   }, [w.history, w.sending]);
+  const sending = w.sending?.state === "sending";
+  const activity = !sending && w.error !== "load" && view?.stop_message_id ? view.activity : undefined;
+  const awaiting = activity === "awaiting";
   const session = useMemo(() => ({
-    key, name, agent, model: view?.model.split(" ").slice(1).join(" "), _nodeId: node, exchanges, pending: w.pending,
-  }), [key, name, agent, view?.model, node, exchanges, w.pending]);
+    key, name, agent, model: view?.model.split(" ").slice(1).join(" "), _nodeId: node, exchanges, pending: w.pending && !awaiting,
+  }), [key, name, agent, view?.model, node, exchanges, w.pending, awaiting]);
   const input = projectInputLabel(view?.session_status);
-  const pendingMessage = w.sending || w.history.find(msg => msg.id === view?.stop_message_id);
   const canSend = Boolean(view) && !w.busy && w.error !== "load";
   const controls = (
     <div className="pr-tabs">
@@ -99,7 +101,7 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
                 firstInputs={taskFirstInputById} onOpenTask={onOpenTask} onRecovery={id => setRecovery(id)} />}
               {visible && recovery !== null && <ProjectTaskRecovery key={recovery} root={root} node={node} tasks={tasks || []} initialTaskId={recovery}
                 close={() => setRecovery(null)} onChanged={() => { onTaskChanged?.(); void w.refresh(); }} />}
-              {w.history[w.history.length - 1]?.state === "stopped" && <p role="status">{t("pr.msg.stopped")}</p>}
+              {!w.pending && w.history[w.history.length - 1]?.state === "stopped" && <p role="status">{t("pr.msg.stopped")}</p>}
               {w.queued && <p role="status">{t("pr.nextModel", { model: [w.queued.agent, w.queued.model, w.queued.effort].filter(Boolean).join(" ") })}
                 <button type="button" className="pr-older" onClick={w.cancelNext}>{t("common.cancel")}</button>
               </p>}
@@ -114,12 +116,13 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
             interactionMode="drawer"
             rootId={root}
             session={session}
+            presence={awaiting ? "awaiting" : undefined}
             loading={!view && !w.error}
             agents={options}
             externalHistory={{
               status: view?.session_status,
-              waitingLabel: pendingMessage ? t(pendingMessage.state === "sending" ? "pr.sending" :
-                pendingMessage.state === "received" ? "pr.msg.received" : "pr.waiting") : undefined,
+              sending,
+              activity: activity && activity !== "awaiting" ? { kind: activity } : undefined,
               inputLabel: input ? t("pr.turnInput", { count: input }) : undefined,
               before: w.more ? (
                 <button className="pr-older" disabled={w.busy} onClick={() => void w.refresh(w.history[0]?.seq)}>

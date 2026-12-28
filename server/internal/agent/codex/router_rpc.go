@@ -225,6 +225,7 @@ func (r *routerRPC) notification(f routerFrame) (bool, error) {
 		ThreadID, TurnID string
 		Turn             struct{ ID, Status string }
 		Item             json.RawMessage
+		Delta            string
 		TokenUsage       struct {
 			Last               struct{ TotalTokens int }
 			ModelContextWindow int
@@ -255,7 +256,13 @@ func (r *routerRPC) notification(f routerFrame) (bool, error) {
 	}
 	// Keep the idle watchdog informed without duplicating text or exposing private reasoning.
 	if f.Method == "item/reasoning/summaryTextDelta" || f.Method == "item/reasoning/textDelta" || f.Method == "item/agentMessage/delta" {
-		r.s.emit(types.EventTypeRouterActivity, nil)
+		if p.Delta != "" {
+			phase := types.RouterThinking
+			if f.Method == "item/agentMessage/delta" {
+				phase = types.RouterGenerating
+			}
+			r.s.emit(types.EventTypeRouterActivity, phase)
+		}
 		return false, nil
 	}
 	if f.Method == "thread/tokenUsage/updated" {

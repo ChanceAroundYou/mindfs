@@ -36,6 +36,17 @@ await build({
             window.rejectNext = false;
             throw Error("conflict");
           }
+          if (action.action === "stop") {
+            const current = window.snapshot.messages.find(m => m.id === action.message_id);
+            current.state = "stopped";
+            window.snapshot.stop_message_id = "";
+          }
+          if (action.action === "message") {
+            await new Promise(resolve => { window.deliver = resolve });
+            window.snapshot.stop_message_id = "m7";
+            window.snapshot.messages.push({ id: "m7", seq: 2, state: "received", body: action.body });
+            return "m7";
+          }
           if (action.action === "select_agent") {
             window.snapshot.effort = action.effort;
             window.snapshot.model = [action.agent, action.model].filter(Boolean).join(" ");

@@ -400,16 +400,22 @@ test("等待、流式和回复完成之间切换，每轮只有一组复制和 F
   }
 });
 
-test("项目投递状态复用等待行，不另占一行", async () => {
-  const React = (await import("react")).default;
+test("项目对话复用普通状态文案，正常投递阶段不再单独显示", async () => {
   const { renderToStaticMarkup } = await import("react-dom/server");
+  const React = (await import("react")).default;
   const { SessionViewerWaitingIndicator } = await import("../src/components/session/SessionViewerWaitingIndicator.tsx");
-  const props = { isAwaiting: true, isStreaming: false, waitingLabel: "已送达", t: () => "等待响应" };
-  const html = renderToStaticMarkup(React.createElement(SessionViewerWaitingIndicator, props));
-  assert.match(html, /已送达/);
-  const english = renderToStaticMarkup(React.createElement(SessionViewerWaitingIndicator, { ...props, waitingLabel: "Delivered" }));
-  assert.match(english, /Delivered/);
+  const { zhCNSessions } = await import("../src/i18n/locales/zh-CN-sessions.ts");
+  const render = (props) => renderToStaticMarkup(React.createElement(SessionViewerWaitingIndicator, {
+    isAwaiting: true, isStreaming: false, t: key => zhCNSessions[key], ...props,
+  }));
+  assert.match(render({ sending: true }), /发送中/);
+  assert.match(render({}), /等待响应/);
+  assert.match(render({ activity: { kind: "tool" } }), /执行工具中/);
+  assert.match(render({ activity: { kind: "generating" } }), /生成中/);
+  assert.match(render({ isAwaiting: false, isAwaitingAnswer: true }), /等待你回答/);
+  assert.equal(render({ isAwaiting: false }), "");
   const workspace = read("src/components/task/ProjectWorkspace.tsx");
-  assert.match(workspace, /waitingLabel:/);
-  assert.doesNotMatch(workspace, /className="pr-feedback"/);
+  assert.doesNotMatch(workspace, /waitingLabel|pr-feedback|pr\.(msg\.(received|consumed)|sending|waiting|pending)\b/);
+  assert.match(workspace, /inputLabel: input/);
+  assert.match(read("src/components/session/SessionViewer.tsx"), /fallbackInput=\{externalHistory\?\.inputLabel\}/);
 });
