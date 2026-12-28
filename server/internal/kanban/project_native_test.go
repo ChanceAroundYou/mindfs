@@ -50,7 +50,17 @@ func TestNativeMigrationPreservesStopsAndReceipts(t *testing.T) {
  SELECT root_id,'owner',project_id,root_instance,task_id,binding_revision,generation,0,77,task_id=? FROM project_task_cutover`, f.tasks["task-b"]); err != nil {
 		t.Fatal(err)
 	}
-	for range 2 {
+	for pass := range 3 {
+		if pass == 1 {
+			// Opening registration on the old version reinstalls its trigger.
+			if err := ensurePilotRegistration(ctx, db); err != nil {
+				t.Fatal(err)
+			}
+			var count int
+			if err := db.QueryRow("SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name='project_pilot_release_on_archive'").Scan(&count); err != nil || count != 1 {
+				t.Fatalf("legacy reopen: %v count=%d", err, count)
+			}
+		}
 		if err := ensureProjectContextSchema(ctx, db); err != nil {
 			t.Fatal(err)
 		}
@@ -63,11 +73,24 @@ func TestNativeMigrationPreservesStopsAndReceipts(t *testing.T) {
 		}
 		var count int
 		if err := db.QueryRow("SELECT count(*) FROM sqlite_master WHERE name='project_pilot_release_on_archive'").Scan(&count); err != nil || count != 0 {
-			t.Fatalf("old trigger: %v count=%d", err, count)
+			t.Fatalf("old trigger after pass %d: %v count=%d", pass, err, count)
 		}
-		if _, err := db.Exec("UPDATE project_pilot_registration SET revoked=1-revoked"); err != nil {
-			t.Fatal(err)
+		if pass < 2 {
+			if _, err := db.Exec("UPDATE project_pilot_registration SET revoked=1-revoked"); err != nil {
+				t.Fatal(err)
+			}
 		}
+	}
+	id := f.tasks["task-a"]
+	if _, err := db.Exec("UPDATE tasks SET status=? WHERE id=?", StatusSuccess, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.SetTaskArchived(ctx, id, true); err != nil {
+		t.Fatal(err)
+	}
+	var revoked int
+	if err := db.QueryRow("SELECT revoked FROM project_pilot_registration WHERE root_id=? AND task_id=?", f.rootID, id).Scan(&revoked); err != nil || revoked != 0 {
+		t.Fatalf("archive changed legacy registration: %v revoked=%d", err, revoked)
 	}
 }
 

@@ -32,8 +32,21 @@ WHERE c.task_id<>'' AND c.context_key='task-'||c.task_id
  AND (x.project_id<>c.project_id OR x.context_key<>c.context_key));`
 
 func ensureNativeTaskRoutes(ctx context.Context, db *sql.DB) error {
-	if ready, err := projectExecTablePresent(ctx, db, "project_task_routes"); err != nil || ready {
+	const dropLegacyTrigger = "DROP TRIGGER IF EXISTS project_pilot_release_on_archive"
+	var ready, legacyTrigger bool
+	if err := db.QueryRowContext(ctx, `SELECT
+ EXISTS(SELECT 1 FROM sqlite_master WHERE type IN ('table','view') AND name='project_task_routes'),
+ EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='project_pilot_release_on_archive')`).Scan(&ready, &legacyTrigger); err != nil {
 		return err
+	}
+	if ready {
+		// An older binary can recreate the archive trigger after migration.
+		// Never import its registration rows a second time.
+		if legacyTrigger {
+			_, err := db.ExecContext(ctx, dropLegacyTrigger)
+			return err
+		}
+		return nil
 	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -71,7 +84,7 @@ func ensureNativeTaskRoutes(ctx context.Context, db *sql.DB) error {
 			return err
 		}
 	}
-	if _, err = tx.ExecContext(ctx, "DROP TRIGGER IF EXISTS project_pilot_release_on_archive"); err != nil {
+	if _, err = tx.ExecContext(ctx, dropLegacyTrigger); err != nil {
 		return err
 	}
 	return tx.Commit()
