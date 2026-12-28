@@ -4,6 +4,7 @@ import (
 	"context"
 	"iter"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	types "mindfs/server/internal/agent/types"
@@ -44,14 +45,19 @@ func (f *noResultInterruptTransport) Write(_ context.Context, msg claudeagent.Me
 	}
 	switch req.Request.Subtype {
 	case "initialize":
-		f.push(claudeagent.SDKControlResponse{
-			Type: "control_response",
-			Response: claudeagent.SDKControlResponseBody{
-				Subtype:   "success",
-				RequestID: req.RequestID,
-				Response:  map[string]any{"commands": []any{}},
-			},
-		})
+		// The SDK registers the initialize waiter after Write returns.
+		// Let it block on that waiter before delivering the fake ACK.
+		go func() {
+			synctest.Wait()
+			f.push(claudeagent.SDKControlResponse{
+				Type: "control_response",
+				Response: claudeagent.SDKControlResponseBody{
+					Subtype:   "success",
+					RequestID: req.RequestID,
+					Response:  map[string]any{"commands": []any{}},
+				},
+			})
+		}()
 	case "interrupt":
 		// 只回 ACK，不产生 ResultMessage。复现停滞：CLI 空闲时 interrupt 是 no-op。
 		f.push(claudeagent.SDKControlResponse{
@@ -108,51 +114,55 @@ func (f *noResultInterruptTransport) IsReady() bool { return true }
 // CLI 空闲时 interrupt 只 ACK、不产生 ResultMessage；回合必须在兜底超时内被收口，
 // 否则 waiter 永挂、后续停止全打在同一个死 target_turn 上。
 func TestCancelStalledTurnConvergesWithoutResult(t *testing.T) {
-	prev := cancelConvergeTimeout
-	cancelConvergeTimeout = 80 * time.Millisecond
-	t.Cleanup(func() { cancelConvergeTimeout = prev })
+	synctest.Test(t, func(t *testing.T) {
+		prev := cancelConvergeTimeout
+		cancelConvergeTimeout = 80 * time.Millisecond
+		t.Cleanup(func() { cancelConvergeTimeout = prev })
 
-	fake := newNoResultInterruptTransport()
-	cli, err := claudeagent.NewClient(
-		claudeagent.WithTransport(fake),
-		claudeagent.WithModel("test-model"),
-	)
-	if err != nil {
-		t.Fatalf("new client: %v", err)
-	}
-	t.Cleanup(func() { _ = cli.Close() })
-
-	stream, err := cli.Stream(context.Background())
-	if err != nil {
-		t.Fatalf("stream: %v", err)
-	}
-
-	events := make([]types.Event, 0, 8)
-	s := &session{
-		sessionKey: "claude-stalled",
-		client:     cli,
-		stream:     stream,
-		onUpdate:   func(event types.Event) { events = append(events, event) },
-	}
-
-	waiter := make(chan error, 1)
-	s.enqueueTurn(waiter)
-
-	// 驱动真实取消入口：CancelCurrentTurn 武装 + interrupt ACK + 兜底武装。
-	go func() { _ = s.CancelCurrentTurn() }()
-	select {
-	case <-fake.interruptCh:
-	case <-time.After(2 * time.Second):
-		t.Fatalf("CancelCurrentTurn never issued interrupt")
-	}
-
-	// 关键断言：ACK 已发、无 result 产生；兜底必须在有限时间内收口 waiter。
-	select {
-	case err := <-waiter:
-		if !isTurnCanceledError(err) {
-			t.Fatalf("waiter err = %v, want turn canceled", err)
+		fake := newNoResultInterruptTransport()
+		cli, err := claudeagent.NewClient(
+			claudeagent.WithTransport(fake),
+			claudeagent.WithModel("test-model"),
+		)
+		if err != nil {
+			t.Fatalf("new client: %v", err)
 		}
-	case <-time.After(2 * time.Second):
-		t.Fatalf("stalled turn did not converge after interrupt ACK with no result (G-XL)")
-	}
+		t.Cleanup(func() { _ = cli.Close() })
+
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		defer cancel()
+		stream, err := cli.Stream(ctx)
+		if err != nil {
+			t.Fatalf("stream: %v", err)
+		}
+
+		events := make([]types.Event, 0, 8)
+		s := &session{
+			sessionKey: "claude-stalled",
+			client:     cli,
+			stream:     stream,
+			onUpdate:   func(event types.Event) { events = append(events, event) },
+		}
+
+		waiter := make(chan error, 1)
+		s.enqueueTurn(waiter)
+
+		// 驱动真实取消入口：CancelCurrentTurn 武装 + interrupt ACK + 兜底武装。
+		go func() { _ = s.CancelCurrentTurn() }()
+		select {
+		case <-fake.interruptCh:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("CancelCurrentTurn never issued interrupt")
+		}
+
+		// 关键断言：ACK 已发、无 result 产生；兜底必须在有限时间内收口 waiter。
+		select {
+		case err := <-waiter:
+			if !isTurnCanceledError(err) {
+				t.Fatalf("waiter err = %v, want turn canceled", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("stalled turn did not converge after interrupt ACK with no result (G-XL)")
+		}
+	})
 }

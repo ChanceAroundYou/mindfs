@@ -122,6 +122,18 @@ func TestProjectDialogDispatch(t *testing.T) {
 	}
 	a := &workspaceDispatchAgent{turns: make(chan error, 3)}
 	ws.Kanban.SetRouterAgent(a)
+	// Stop the dispatcher and join its workflow before TempDir removes the root.
+	t.Cleanup(func() {
+		ws.Kanban.StopProjectDialogSupervisor()
+		if a.task == "" {
+			return
+		}
+		idle, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		defer cancel()
+		if err := ws.Kanban.WaitRunflowIdle(idle, root.ID, a.task); err != nil {
+			t.Errorf("wait for dispatch workflow: %v", err)
+		}
+	})
 	workspace := ws.ProjectPilotControl.Workspace
 	v, err := workspace(ctx, root.ID)
 	if err != nil {
