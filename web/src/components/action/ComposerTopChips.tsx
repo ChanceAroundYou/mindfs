@@ -1,6 +1,7 @@
 import { GlobalPendingAskCenter } from "../ask/GlobalPendingAskCenter";
 import React from "react";
 import { WorktreeBranchSelector } from "../task/WorktreeBranchSelector";
+import { worktreePillStyle } from "../task/taskStyles";
 import { NoWorktreeIcon } from "../common/NoWorktreeIcon";
 import { CodexRateLimitIndicator } from "../agent/CodexRateLimitIndicator";
 import { AntigravityQuotaIndicator } from "../agent/AntigravityQuotaIndicator";
@@ -113,7 +114,7 @@ export function ComposerTopChips({
           ) : null}
           {!agentSelectorOpen && !modeSelectorOpen && !hasBoundSession && currentRootIsGitRepo ? (
             <>
-              <button type="button" onClick={onToggleWorktree} disabled={sending} aria-label={createWorktree ? t("task.worktreeTitle") : t("task.noWorktreeTitle")} title={createWorktree ? t("task.worktreeTitle") : t("task.noWorktreeTitle")} style={{ height: "24px", borderRadius: "6px", border: createWorktree ? "1px solid rgba(22, 163, 74, 0.28)" : "1px solid var(--border-color)", background: createWorktree ? "linear-gradient(rgba(22, 163, 74, 0.08), rgba(22, 163, 74, 0.08)), var(--mobile-overlay-bg)" : "linear-gradient(rgba(100, 116, 139, 0.10), rgba(100, 116, 139, 0.10)), var(--mobile-overlay-bg)", color: createWorktree ? "#15803d" : "var(--text-secondary)", padding: createWorktree ? "0 8px" : "0 8px 0 5px", fontSize: COMPOSER_CHIP_FONT_SIZE, fontWeight: 800, cursor: sending ? "not-allowed" : "pointer", whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "3px" }}>
+              <button type="button" onClick={onToggleWorktree} disabled={sending} aria-label={createWorktree ? t("task.worktreeTitle") : t("task.noWorktreeTitle")} title={createWorktree ? t("task.worktreeTitle") : t("task.noWorktreeTitle")} style={{ height: "24px", ...worktreePillStyle(createWorktree ? "enabled" : "none"), padding: createWorktree ? "0 8px" : "0 8px 0 5px", fontSize: COMPOSER_CHIP_FONT_SIZE, fontWeight: 800, cursor: sending ? "not-allowed" : "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "3px" }}>
                 {createWorktree ? "worktree" : <><NoWorktreeIcon size={12} />worktree</>}
               </button>
               {createWorktree ? <><WorktreeBranchSelector branchMode={worktreeBranchMode} branch={worktreeBranch} branches={worktreeBranches.branches} disabled={sending} maxWidth={isMobile ? 150 : 240} menuAlign={isMobile ? "left" : "right"} menuPlacement="top" onChange={onWorktreeBranchChange} />{worktreeBranchesLoading ? <span style={{ fontSize: "11px", color: "var(--text-secondary)", whiteSpace: "nowrap" }}>{t("common.loading")}</span> : worktreeBranchError ? <span title={worktreeBranchError} style={{ fontSize: "11px", color: "#b45309", whiteSpace: "nowrap" }}>{t("common.loadingFailed")}</span> : null}</> : null}

@@ -268,3 +268,20 @@ const keysOf = (src) => new Set([...src.matchAll(/"(task\.(?:finishWorktree|work
 assert.deepEqual([...keysOf(zh)].sort(), [...keysOf(en)].sort(), "zh-CN and en-US must not drift on these keys");
 
 console.log("worktree-badge.test.mjs: OK");
+
+test("Worktree 的三态标签和开关共用主题色胶囊，标签含边框不超过会话行的 14px", async () => {
+  const { taskWorktreeTagStyle, worktreePillStyle } = await import("../src/components/task/taskStyles.ts");
+  const colors = new Set();
+  for (const state of ["enabled", "finished", "none"]) {
+    const tag = taskWorktreeTagStyle(state);
+    assert.match(tag.border, /^1px solid /);
+    assert.match(tag.background, /color-mix/);
+    assert.ok(parseInt(tag.borderRadius) >= 4);
+    assert.equal(parseInt(tag.lineHeight) + 2, 14);
+    assert.match(tag.color, /var\(--/);
+    colors.add(tag.color);
+    const pill = worktreePillStyle(state);
+    for (const name of ["background", "color", "border", "borderRadius"]) assert.equal(tag[name], pill[name]);
+  }
+  assert.equal(colors.size, 3);
+});

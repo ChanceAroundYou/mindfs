@@ -109,25 +109,33 @@ export function taskAuxIconScaleStyle(): React.CSSProperties {
 // 任务状态自己就是 running；再点一次收尾是幂等的，不会再点出第二份活。
 export type WorktreeTagState = "enabled" | "finished" | "none";
 
-
+// 会话与任务共用三态配色。开关只复用胶囊外观，保留各自的触控尺寸。
+export function worktreePillStyle(state: WorktreeTagState): React.CSSProperties {
+  const tone = state === "enabled" ? "var(--status-ok, #15803d)"
+    : state === "finished" ? "var(--text-secondary, #475569)" : "var(--status-warn, #b45309)";
+  return {
+    color: `color-mix(in srgb, ${tone} 74%, var(--text-color))`,
+    border: `1px solid color-mix(in srgb, ${tone} 34%, transparent)`,
+    background: `color-mix(in srgb, ${tone} 10%, transparent)`,
+    borderRadius: "4px",
+    whiteSpace: "nowrap",
+  };
+}
 
 export function taskWorktreeTagStyle(state: WorktreeTagState): React.CSSProperties {
   return {
+    ...worktreePillStyle(state),
     flex: "0 0 auto",
     marginLeft: "auto",
     display: "inline-flex",
     alignItems: "center",
     gap: "1px",
-    color: state === "enabled"
-      ? "color-mix(in srgb, var(--status-ok, #15803d) 60%, var(--text-secondary))"
-      : state === "finished" ? "var(--text-secondary, #475569)" : "var(--status-warn, #b45309)",
     fontSize: "10px",
-    fontWeight: 500,
-    lineHeight: "14px",
+    fontWeight: 700,
+    lineHeight: "12px",
+    padding: state === "enabled" ? "0 4px" : "0 3px 0 2px",
   };
 }
-
-
 
 // 消息/提醒类小胶囊（原 activityMetaPillStyle，活动流退役后随卡面样式收编）。
 // 任务卡摘要行与对话流共用一个尺寸口径。

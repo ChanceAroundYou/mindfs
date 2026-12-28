@@ -3,6 +3,7 @@ import { PanelShell } from "../shell/PanelShell";
 import { composerInputStyle } from "../action/composerStyles";
 import { findTaskProjectRoot, taskProjectScopeKey, DEFAULT_TASK_AGENT } from "../../app/appTask";
 import { WorktreeBranchSelector } from "../task/WorktreeBranchSelector";
+import { worktreePillStyle } from "../task/taskStyles";
 import { NoWorktreeIcon } from "../common/NoWorktreeIcon";
 import { PromptEditor } from "../editor/PromptEditor";
 import { ComposerAttachmentStrip } from "../editor/ComposerAttachmentStrip";
@@ -183,10 +184,7 @@ export function TaskInlineEditPanel(props: TaskInlineEditPanelProps) {
                       title={taskInlineEdit.createWorktree ? t("task.worktreeTitle") : t("task.noWorktreeTitle")}
                       style={{
                         height: "26px",
-                        borderRadius: "6px",
-                        border: taskInlineEdit.createWorktree ? "1px solid rgba(22, 163, 74, 0.28)" : "1px solid var(--border-color)",
-                        background: taskInlineEdit.createWorktree ? "rgba(22, 163, 74, 0.08)" : "rgba(100, 116, 139, 0.10)",
-                        color: taskInlineEdit.createWorktree ? "#15803d" : "var(--text-secondary)",
+                        ...worktreePillStyle(taskInlineEdit.createWorktree ? "enabled" : "none"),
                         padding: "0 8px",
                         fontSize: "12px",
                         fontWeight: 700,
