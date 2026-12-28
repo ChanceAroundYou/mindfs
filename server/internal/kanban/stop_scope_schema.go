@@ -86,14 +86,6 @@ BEGIN
     actor=excluded.actor, result_json='{}', confirmed_at='', updated_at=excluded.updated_at
   WHERE stop_scopes.state='reauthorized';
 END`,
-	`CREATE TRIGGER IF NOT EXISTS trg_stop_scope_task_reauthorize
-AFTER UPDATE OF status ON tasks
-FOR EACH ROW
-WHEN OLD.status IN ('success','cancelled') AND NEW.status='pending'
-BEGIN
-  UPDATE stop_scopes SET state='reauthorized', updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
-  WHERE task_id=NEW.id AND terminal=1 AND state IN ('sealed','confirmed');
-END`,
 	`CREATE TRIGGER IF NOT EXISTS trg_stop_scope_run_reauthorize
 AFTER UPDATE OF status ON tasks
 FOR EACH ROW
@@ -105,7 +97,8 @@ END`,
 	`CREATE TRIGGER IF NOT EXISTS trg_stop_scope_block_task_running
 BEFORE UPDATE OF status ON tasks
 FOR EACH ROW
-WHEN OLD.status IN ('success','cancelled') AND NEW.status='running'
+WHEN NEW.status IN ('pending','running')
+ AND NOT (OLD.status='running' AND NEW.status='pending' AND NEW.last_error='终态停止待核实：旧执行或停止决定尚未收口')
  AND EXISTS (SELECT 1 FROM stop_scopes s WHERE s.task_id=NEW.id AND s.terminal=1 AND s.state IN ('sealed','confirmed'))
 BEGIN
   SELECT RAISE(ABORT, 'stop scope sealed: terminal task cannot return to running');
@@ -113,12 +106,12 @@ END`,
 	`CREATE TRIGGER IF NOT EXISTS trg_stop_scope_block_node_requeue
 BEFORE UPDATE OF status ON runflow_nodes
 FOR EACH ROW
-WHEN OLD.status IN ('success','fail','cancelled','skipped') AND NEW.status='pending'
+WHEN NEW.status='pending'
+ AND NOT (OLD.status IN ('pending','running') AND NEW.pending_reason='recovery_required' AND NEW.execution_gen=OLD.execution_gen AND NEW.session_key=OLD.session_key)
  AND EXISTS (
-   SELECT 1 FROM stop_scopes s JOIN tasks t ON t.id=s.task_id
+   SELECT 1 FROM stop_scopes s
    WHERE s.task_id=(SELECT task_id FROM runflows WHERE id=NEW.run_id)
      AND s.terminal=1 AND s.state IN ('sealed','confirmed')
-     AND t.status IN ('success','cancelled')
  )
 BEGIN
   SELECT RAISE(ABORT, 'stop scope sealed: terminal task node cannot be requeued');
@@ -128,13 +121,22 @@ BEFORE UPDATE OF status ON runflow_nodes
 FOR EACH ROW
 WHEN OLD.status IN ('pending','running') AND NEW.status='running'
  AND EXISTS (
-   SELECT 1 FROM stop_scopes s JOIN tasks t ON t.id=s.task_id
+   SELECT 1 FROM stop_scopes s
    WHERE s.task_id=(SELECT task_id FROM runflows WHERE id=NEW.run_id)
      AND s.terminal=1 AND s.state IN ('sealed','confirmed')
-     AND t.status IN ('success','cancelled')
  )
 BEGIN
   SELECT RAISE(ABORT, 'stop scope sealed: terminal task node cannot restart');
+END`,
+	`CREATE TRIGGER IF NOT EXISTS trg_stop_scope_block_node_insert
+BEFORE INSERT ON runflow_nodes
+FOR EACH ROW
+WHEN NEW.status IN ('pending','running') AND EXISTS (
+  SELECT 1 FROM stop_scopes s WHERE s.task_id=(SELECT task_id FROM runflows WHERE id=NEW.run_id)
+    AND s.terminal=1 AND s.state IN ('sealed','confirmed')
+)
+BEGIN
+  SELECT RAISE(ABORT, 'stop scope sealed: terminal task node cannot be inserted');
 END`,
 }
 
@@ -156,10 +158,39 @@ func MigrateStopScopeSchema(db *sql.DB) error {
 	if _, err := db.Exec(stopScopeTablesDDL); err != nil {
 		return fmt.Errorf("stop scope schema tables: %w", err)
 	}
+	// Upgrade published trigger definitions once, in the same transaction as the
+	// version marker. CREATE TRIGGER IF NOT EXISTS alone cannot upgrade old DBs.
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS stop_scope_schema_versions (version INTEGER PRIMARY KEY)`); err != nil {
+		return err
+	}
+	var version int
+	if err := tx.QueryRow(`SELECT COALESCE(MAX(version), 0) FROM stop_scope_schema_versions`).Scan(&version); err != nil {
+		return err
+	}
+	if version < 3 {
+		for _, name := range []string{"trg_stop_scope_task_reauthorize", "trg_stop_scope_block_task_running", "trg_stop_scope_block_node_requeue", "trg_stop_scope_block_node_restart"} {
+			if _, err := tx.Exec(`DROP TRIGGER IF EXISTS ` + name); err != nil {
+				return err
+			}
+		}
+	}
 	for _, stmt := range stopScopeTriggerDDL {
-		if _, err := db.Exec(stmt); err != nil {
+		if _, err := tx.Exec(stmt); err != nil {
 			return fmt.Errorf("stop scope schema trigger: %w", err)
 		}
+	}
+	if version < 3 {
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO stop_scope_schema_versions(version) VALUES(3)`); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
 	}
 	stopScopeSchemaDBs[db] = struct{}{}
 	return nil

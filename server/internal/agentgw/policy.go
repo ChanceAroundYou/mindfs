@@ -188,6 +188,10 @@ func actionClassRole(role CallerRole) actionclass.ActorRole {
 // and R02 consequences come from the shared actionclass table used by API and
 // Router, so entry points cannot drift from each other.
 func EvaluatePolicy(in PolicyInput) PolicyDecision {
+	if in.Caller.Role == RoleWorker && strings.TrimSpace(in.Caller.RunflowNodeID) != "" && in.Action == ActionTaskComplete {
+		return PolicyDecision{Decision: DecisionFailClosed, ActionStatus: "fail_closed", ExitCode: 13,
+			Code: "workflow_worker_cannot_complete_task", Message: "workflow workers deliver node results; task completion requires the project owner or operator"}
+	}
 	class, ok := actionClassFor(in)
 	if !ok {
 		return PolicyDecision{

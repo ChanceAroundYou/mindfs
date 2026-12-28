@@ -275,13 +275,26 @@ func (s *TaskStore) UpdateTaskStatus(ctx context.Context, taskID, status string,
 // 顺手清 completed_at，调用方仍需自己决定目标状态；ReopenTask 固定回到
 // pending（started_at 保留，UI 据此显示「待处理」而非「未开始」），语义更窄。
 func (s *TaskStore) ReopenTask(ctx context.Context, taskID string) error {
+	if err := ensureStopScopeSchema(ctx, s.db); err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
 	now := s.now().UTC().Format(time.RFC3339Nano)
-	// archived_at = ''：重开后任务回到活动列，归档标记必须一起清掉（归档只属于终态）。
-	// archive_dismissed_at 同理：它约束的是旧一轮终态下的自动归档，重开后重新计。
-	_, err := s.db.ExecContext(ctx,
-		`UPDATE tasks SET status = ?, completed_at = '', archived_at = '', archive_dismissed_at = '', updated_at = ? WHERE id = ?`,
-		StatusPending, now, strings.TrimSpace(taskID))
-	return err
+	taskID = strings.TrimSpace(taskID)
+	// Only an explicit reopen of a committed terminal task can lift its seal.
+	if _, err = tx.ExecContext(ctx, `UPDATE stop_scopes SET state='reauthorized', updated_at=?
+WHERE task_id=? AND terminal=1 AND state IN ('sealed','confirmed')
+AND EXISTS (SELECT 1 FROM tasks WHERE id=? AND status IN ('success','cancelled'))`, now, taskID, taskID); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE tasks SET status=?, completed_at='', archived_at='', archive_dismissed_at='', updated_at=? WHERE id=? AND status IN ('success','cancelled')`, StatusPending, now, taskID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // UpdateTaskResultSummary 记录最近一轮结算后的可读结果，供看板卡/任务列表展示。
