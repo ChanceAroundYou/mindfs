@@ -71,11 +71,15 @@ func (s *SessionPendingState) canSteer() bool {
 }
 
 func (s *SessionPendingState) issueSteerTicket(q *QueuedUserMessage) {
+	s.issueSteerTicketWithAhead(q, len(s.Queue))
+}
+
+func (s *SessionPendingState) issueSteerTicketWithAhead(q *QueuedUserMessage, ahead int) {
 	q.SteerMode = ""
 	target := q.steer
 	q.steer = nil
 	q.SteerToken = ""
-	if target == nil || target.root != s.RootID || len(s.Queue) > 0 || !s.canSteer() || target.turn != s.MindFSID {
+	if target == nil || target.root != s.RootID || ahead > 0 || !s.canSteer() || target.turn != s.MindFSID {
 		return
 	}
 	u := s.steerUser
@@ -95,9 +99,26 @@ func (s *SessionPendingState) issueSteerTicket(q *QueuedUserMessage) {
 	}
 }
 
+func (h *StreamHub) claimNextAutoSteer(root, key string) (QueuedUserMessage, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	s := h.pendingSessions[key]
+	if s == nil || s.RootID != root || len(s.Queue) == 0 || !s.Queue[0].autoSteer {
+		return QueuedUserMessage{}, false
+	}
+	q := &s.Queue[0]
+	q.autoSteer = false
+	s.issueSteerTicketWithAhead(q, 0)
+	return h.claimChatSteerLocked(root, key, q.ID, q.SteerToken, q.SteerMode)
+}
+
 func (h *StreamHub) claimChatSteer(root, key, id, token, mode string) (QueuedUserMessage, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	return h.claimChatSteerLocked(root, key, id, token, mode)
+}
+
+func (h *StreamHub) claimChatSteerLocked(root, key, id, token, mode string) (QueuedUserMessage, bool) {
 	s := h.pendingSessions[key]
 	if s == nil || root == "" || s.RootID != root || token == "" || !s.canSteer() || len(s.Queue) == 0 {
 		return QueuedUserMessage{}, false

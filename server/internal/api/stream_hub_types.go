@@ -28,6 +28,7 @@ type QueuedUserMessage struct {
 	SteerToken string `json:"steer_token,omitempty"`
 	SteerState string `json:"steer_state,omitempty"`
 	steer      *chatSteerTarget
+	autoSteer  bool
 	webChat    bool
 	ID         string `json:"id"`
 	PendingUserMessage

@@ -145,3 +145,82 @@ func TestChatSteerSimultaneousClicks(t *testing.T) {
 		t.Fatal("manual stop lost")
 	}
 }
+
+func TestChatSteerDefaultClaimAndFallback(t *testing.T) {
+	for _, agent := range []string{"codex", "claude"} {
+		t.Run(agent, func(t *testing.T) {
+			h := NewStreamHub()
+			user, mid := h.SetPendingUserAt("r", "k", "", agent, "m", "", "", "", "", false, "original", time.Now(), 1)
+			h.allowChatSteer("k", mid, *user)
+			item := QueuedUserMessage{ID: "first", PendingUserMessage: *user, steer: &chatSteerTarget{root: "r", turn: mid}}
+			item.Content = "first addition"
+			queue, queued, claimed := h.reserveOrQueueSessionMessageAuto("r", "k", "", item, true)
+			if !queued || claimed == nil || len(queue) != 1 || queue[0].SteerState != "sending" || queue[0].SteerToken != "" {
+				t.Fatalf("not claimed: %#v", queue)
+			}
+			if agent == "claude" && claimed.SteerMode != batchSteerMode {
+				t.Fatalf("wrong mode %q", claimed.SteerMode)
+			}
+			if claimed.steer.cancel != nil {
+				defer claimed.steer.cancel()
+			}
+			if _, ok := h.claimChatSteer("r", "k", item.ID, "old", claimed.SteerMode); ok {
+				t.Fatal("duplicate claimed")
+			}
+			if _, _, ok := h.PopQueuedSessionMessage("k", ""); ok {
+				t.Fatal("claimed item was drained")
+			}
+		})
+	}
+	for _, change := range []func(*QueuedUserMessage){
+		func(q *QueuedUserMessage) { q.Content = "/compact" },
+		func(q *QueuedUserMessage) { q.Content = "[file: x]" },
+		func(q *QueuedUserMessage) { q.Model = "different" },
+		func(q *QueuedUserMessage) { q.steer = nil },
+	} {
+		h, item := steerFixture(t)
+		h.RemoveQueuedSessionMessage("k", item.ID)
+		change(&item)
+		queue, queued, claimed := h.reserveOrQueueSessionMessageAuto("r", "k", "", item, true)
+		if !queued || claimed != nil || len(queue) != 1 || queue[0].SteerState != "" {
+			t.Fatalf("expected normal queue: %#v", queue)
+		}
+	}
+}
+
+func TestChatSteerDefaultSerializesAndRechecksQueuedMessages(t *testing.T) {
+	for _, mutate := range []string{"none", "edit", "new-turn", "awaiting"} {
+		t.Run(mutate, func(t *testing.T) {
+			h, item := steerFixture(t)
+			h.RemoveQueuedSessionMessage("k", item.ID)
+			_, _, first := h.reserveOrQueueSessionMessageAuto("r", "k", "", item, true)
+			if first == nil {
+				t.Fatal("first not claimed")
+			}
+			second := item
+			second.ID, second.Content = "second", "second addition"
+			second.steer = &chatSteerTarget{root: "r", turn: first.steer.turn}
+			h.RegisterTurn("r", "k", second.ID, true)
+			queue, queued, claimed := h.reserveOrQueueSessionMessageAuto("r", "k", "", second, true)
+			if !queued || claimed != nil || len(queue) != 2 {
+				t.Fatal("second bypassed in-flight addition")
+			}
+			switch mutate {
+			case "edit":
+				h.UpdateQueuedSessionMessage("k", "second", "changed")
+			case "new-turn":
+				h.SetPendingUserAt("r", "k", "", "codex", "m", "", "", "", "", false, "new turn", time.Now(), 2)
+			case "awaiting":
+				h.MarkSessionAwaiting("r", "k", "ask", true)
+			}
+			h.finishChatSteer("r", "k", *first, "confirmed")
+			next, ok := h.claimNextAutoSteer("r", "k")
+			if (mutate == "none") != ok {
+				t.Fatalf("%s: claim=%v", mutate, ok)
+			}
+			if ok && (next.ID != "second" || next.Content != "second addition") {
+				t.Fatal(next)
+			}
+		})
+	}
+}
