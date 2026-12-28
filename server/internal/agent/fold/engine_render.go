@@ -57,11 +57,11 @@ func (e *Engine) probeNet(body []byte, candidate Candidate) (int, bool) {
 	if !ok || text == "" || strings.HasPrefix(text, PointerMarker) {
 		return 0, false
 	}
-	archivePath := ""
-	if e.archive != nil {
-		archivePath = e.archive.PathFor(text)
+	archivePath, err := e.archiveRef(candidate.Result.ToolName, text, false)
+	if err != nil {
+		return 0, false
 	}
-	literal := e.adapter.Encode(RenderPointer(PointerInput{
+	literal := e.adapter.Encode(e.pointer(PointerInput{
 		ToolName:     candidate.Result.ToolName,
 		InputSummary: candidate.Result.InputSummary,
 		Text:         text,
@@ -105,12 +105,12 @@ func (e *Engine) render(body []byte, candidate Candidate) (rendered, renderSkip)
 	if strings.HasPrefix(text, PointerMarker) {
 		return rendered{}, renderSkipFolded
 	}
-	archivePath, err := e.archive.Write(text)
+	archivePath, err := e.archiveRef(candidate.Result.ToolName, text, true)
 	if err != nil {
 		return rendered{}, renderSkipArchive
 	}
 	tokens := EstimateTokens(text)
-	literal := e.adapter.Encode(RenderPointer(PointerInput{
+	literal := e.adapter.Encode(e.pointer(PointerInput{
 		ToolName:     candidate.Result.ToolName,
 		InputSummary: candidate.Result.InputSummary,
 		Text:         text,

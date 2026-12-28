@@ -389,6 +389,7 @@ function SessionViewerInner({
       session={session}
       agents={agents}
       themeColor={themeColor}
+      fallbackInput={externalHistory?.inputLabel}
     />
   );
 
@@ -415,6 +416,8 @@ function SessionViewerInner({
             minWidth: 0,
             display: "block",
             padding: "24px 16px 8px",
+            // Project chat already has a gap below its pinned overview.
+            ...(externalHistory ? { paddingTop: "10px" } : {}),
             boxSizing: "border-box",
             overflowX: "hidden",
             // CUSTOM(G-MA)：正文始终可选中——即使外层（header / 侧栏）配了
@@ -445,7 +448,7 @@ function SessionViewerInner({
                   left={
                     <SessionViewerWaitingIndicator
                       isAwaiting={isAwaiting} isStreaming={isStreaming} isDelegating={isDelegating} isAwaitingAnswer={isAwaitingAnswer}
-                      streamStatusText={streamStatusText} activity={isAwaiting ? activity : undefined} rootColor={rootColor} t={t}
+                      streamStatusText={streamStatusText} waitingLabel={externalHistory?.waitingLabel} activity={isAwaiting ? activity : undefined} rootColor={rootColor} t={t}
                     />
                   }
                   right={tailStatus}

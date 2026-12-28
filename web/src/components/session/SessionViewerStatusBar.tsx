@@ -59,6 +59,7 @@ export type SessionViewerStatusBarProps = {
   session?: SessionStatusSession | null;
   agents?: AgentStatus[];
   themeColor: string;
+  fallbackInput?: string;
 };
 
 /**
@@ -79,6 +80,7 @@ export function SessionViewerStatusBar({
   session,
   agents,
   themeColor,
+  fallbackInput,
 }: SessionViewerStatusBarProps) {
   const status = selectSessionStatus(exchanges, session);
   // 旧记录可能含供应商返回的真实模型名。状态栏只展示用户选择的配置档。
@@ -126,10 +128,10 @@ export function SessionViewerStatusBar({
       const model = 12 + (modelLabel ? STATUS_GAP + measureText(modelLabel) : 0);
       const contextFull = status.contextWindow
         ? measureText(formatContextWindowLabel(status.contextWindow, true) || "", 4)
-        : 0;
+        : fallbackInput ? measureText(fallbackInput, 4) : 0;
       const contextCounts = status.contextWindow
         ? measureText(formatContextWindowLabel(status.contextWindow, false) || "", 4)
-        : 0;
+        : fallbackInput ? measureText(fallbackInput, 4) : 0;
       const cacheFull = status.tokenUsage
         ? measureText(formatCacheHitLabel(status.tokenUsage, true) || "")
         : 0;
@@ -151,9 +153,9 @@ export function SessionViewerStatusBar({
     if (row) observer.observe(row);
     if (left) observer.observe(left);
     return () => observer.disconnect();
-  }, [modelLabel, status.contextWindow, status.tokenUsage]);
+  }, [modelLabel, status.contextWindow, status.tokenUsage, fallbackInput]);
 
-  const showContext = !!status.contextWindow && tier < 3;
+  const showContext = (!!status.contextWindow || !!fallbackInput) && tier < 3;
   const showCache = cacheHitPercent(status.tokenUsage) !== null && tier < 4;
   return (
     <div
@@ -208,7 +210,7 @@ export function SessionViewerStatusBar({
       </span>
       {showContext ? (
         <span data-testid="status-context" style={{ display: "inline-flex", minWidth: 0 }}>
-          <ContextWindowBadge contextWindow={status.contextWindow} showDetail={tier < 1} />
+          {status.contextWindow ? <ContextWindowBadge contextWindow={status.contextWindow} showDetail={tier < 1} /> : <span style={{ whiteSpace: "nowrap" }}>{fallbackInput}</span>}
         </span>
       ) : null}
       {showCache ? <CacheHitBadge usage={status.tokenUsage} showPercent={tier < 2} /> : null}

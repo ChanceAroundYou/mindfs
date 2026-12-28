@@ -29,6 +29,7 @@ type Engine struct {
 	cfg     Config
 	adapter Adapter
 	archive *ArchiveStore
+	turn    *TurnArchive
 	cache   *PointerCache
 }
 
@@ -442,6 +443,9 @@ func (e *Engine) Fold(req Request) (Outcome, error) {
 	// blocks as folded that the upstream never saw folded.
 	if out.NewBlocks > 0 {
 		out.Prefix = PrefixStamp{}
+	}
+	if e.turn != nil && !e.turn.publish(newPaths, ff.pending) {
+		return e.abandon(&out, req.Body, GateObserveOnly), nil
 	}
 	req.Session.Commits.CommitAll(newKeys, newPaths, newSizes)
 	if len(newKeys) > 0 {

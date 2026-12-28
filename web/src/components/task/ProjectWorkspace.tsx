@@ -118,6 +118,9 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
             agents={options}
             externalHistory={{
               status: view?.session_status,
+              waitingLabel: pendingMessage ? t(pendingMessage.state === "sending" ? "pr.sending" :
+                pendingMessage.state === "received" ? "pr.msg.received" : "pr.waiting") : undefined,
+              inputLabel: input ? t("pr.turnInput", { count: input }) : undefined,
               before: w.more ? (
                 <button className="pr-older" disabled={w.busy} onClick={() => void w.refresh(w.history[0]?.seq)}>
                   {t("pr.older")}
@@ -126,16 +129,9 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
             }}
             onEditUserMessage={(content) => setEdit(prev => ({ id: (prev?.id ?? 0) + 1, content }))}
           />
-          {(input || pendingMessage) && (
-            <div className="pr-feedback" role="status">
-              {pendingMessage && <span>{t(pendingMessage.state === "sending" ? "pr.sending" :
-                pendingMessage.state === "received" ? "pr.msg.received" : "pr.msg.consumed")}</span>}
-              {input && <span>{t("pr.turnInput", { count: input })}</span>}
-            </div>
-          )}
           <ActionBar
             currentRootId={root}
-            currentSession={{ key, session_key: view?.session_key, pending: Boolean(view?.stop_message_id) && canSend, name, type: "chat", agent, model: session.model, effort: view?.effort, projectAgent, root_id: root, projectNodeId: node }}
+            currentSession={{ key, session_key: view?.session_key, pending: Boolean(view?.stop_message_id) && canSend, name, type: "chat", agent, model: session.model, effort: view?.effort, projectAgent, root_id: root, projectNodeId: node, projectCompact: w.pending ? view?.session_status?.compact : undefined }}
             status={canSend ? "connected" : "disconnected"}
             editDraftRequest={edit}
             inputHistory={w.history.map(msg => msg.body)}

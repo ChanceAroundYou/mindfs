@@ -66,7 +66,11 @@ func (s *Server) foldForOwner(token, adapter string, body []byte, upstream strin
 	if host == "" {
 		host = harnessClaude
 	}
-	binding := registeredHosts.bind(host, adapter, owner.foldAllowed)
+	mayFold := owner.foldAllowed
+	if owner.turnArchive != nil {
+		mayFold = s.projectCanFold(body, owner)
+	}
+	binding := registeredHosts.bind(host, adapter, mayFold)
 	rt := s.harnessRuntimeFor(host)
 	if binding.actions&observe == 0 || rt.engines[adapter] == nil || !rt.cfg.Observes() {
 		return body, foldResult{}, nil, liveCompactGate{}, metadataRequestContext{binding: binding}
@@ -80,6 +84,9 @@ func (s *Server) foldForOwner(token, adapter string, body []byte, upstream strin
 func (s *Server) foldBoundRequest(token string, binding hostBinding, body []byte, owner *sessionState, rt *harnessRuntime, upstream string) (forward []byte, resultOut foldResult, ledger *foldLedgerPending, verdict liveCompactGate, ctx metadataRequestContext) {
 	harness, adapter, cfg := binding.host, binding.protocol, rt.cfg
 	engine := rt.engines[adapter]
+	if owner.turnArchive != nil {
+		engine = engine.ForTurn(owner.turnArchive)
+	}
 	wireEstimate := estimateByteTokens(body)
 	probe := s.startProjection(owner, binding, upstream, wireEstimate)
 	metadataCtx := metadataContextFor(s, token)
@@ -213,7 +220,9 @@ func (s *Server) foldBoundRequest(token string, binding hostBinding, body []byte
 		// Without the protection set, disk pressure would delete an archive
 		// whose pointer is already inside the model's context; the block would
 		// then silently unfold and the whole folded prefix would be resent.
-		rt.archive.SweepProtectedLazy(time.Now(), s.referencedArchives)
+		if owner.turnArchive == nil {
+			rt.archive.SweepProtectedLazy(time.Now(), s.referencedArchives)
+		}
 		forwarded := est - result.foldedTokens
 		if result.firstForward != nil && result.firstForward.Blocks > 0 {
 			forwarded = wireEstimate

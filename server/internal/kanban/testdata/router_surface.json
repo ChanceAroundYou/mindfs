@@ -16,6 +16,7 @@
   "router_list_workflows",
   "router_manage_worktree",
   "router_message_user",
+  "router_read_archive",
   "router_read_file",
   "router_read_git_diff",
   "router_read_log",

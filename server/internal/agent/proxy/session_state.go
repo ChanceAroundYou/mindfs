@@ -43,7 +43,8 @@ type sessionState struct {
 	compactions int    // PostCompact signals seen (observability only)
 	requests    int    // proxied requests (first one is logged as evidence)
 	sessionKey  string // MindFS session key, for the live-compact ledger
-	foldAllowed bool   // false for isolated-ConfigDir (Router/workflow) sessions
+	turnArchive *fold.TurnArchive
+	foldAllowed bool // false for isolated-ConfigDir (Router/workflow) sessions
 	live        liveCompactState
 	// window is the last harness-measured context capacity for this session.
 	// It is kept separate from live.lastContext (token usage): a missing window

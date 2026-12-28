@@ -22,7 +22,7 @@ export type Workspace = Plan & {
   session_key?: string;
   stop_message_id?: string;
   session_status?: Pick<import("../../shared/sessionStatus").SessionStatusExchange,
-    "agent" | "model" | "effort" | "fast_service" | "context_window" | "token_usage">;
+    "agent" | "model" | "effort" | "fast_service" | "context_window" | "token_usage"> & { compact?: import("../agent/contextSaving").ProjectCompactView };
   version: number;
   token: string;
   enabled: boolean;

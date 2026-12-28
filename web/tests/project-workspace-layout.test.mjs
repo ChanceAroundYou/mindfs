@@ -149,3 +149,11 @@ test('managed tasks and the plan share disclosure behavior and the task detail e
   }
   expect(board).toMatch(/onOpenTask=\{\(task\).*?openWorkspaceTaskDetail\(\{ root_id: currentRootId, nodeId: projectNodeId/);
 });
+
+test("项目概览与会话正文对齐，等待提示复用普通尾行", () => {
+  const css = read("../src/components/task/projectWorkspace.css");
+  const viewer = read("../src/components/session/SessionViewer.tsx");
+  expect(css).toMatch(/\.pr-head\s*\{[^}]*margin: 4px 16px 6px/);
+  expect(viewer).toMatch(/externalHistory \? \{ paddingTop: "10px" \}/);
+  expect(css).not.toContain(".pr-feedback");
+});

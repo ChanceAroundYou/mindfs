@@ -18,6 +18,10 @@ import (
 	"mindfs/server/internal/kanban"
 )
 
+func (s *AppContext) ProjectCompactEnabled(adapter string) bool {
+	return s != nil && s.Agents.ProjectCompactEnabled(adapter)
+}
+
 // CheckProjectClaudeAdapter 按池当前配置核对实际协议，不以显示名推断能力。
 func CheckProjectClaudeAdapter(pool *agent.Pool, name string) error {
 	if pool == nil || name == "" {
@@ -227,6 +231,14 @@ func (s *AppContext) checkProjectSend(ctx context.Context, turn *kanban.ProjectC
 			}
 		} else if !turn.HasPilotApprovalChannel(ctx) {
 			return errors.New("project action requires a current pilot approval channel")
+		}
+	}
+	for _, tool := range req.Tools {
+		if tool.Name == types.ProjectArchiveReader {
+			if turn.ProjectArchive() == nil || tool.Action != "read_turn_archive" || in.Key != turn.SessionKey || in.RootID != turn.Ref.RootID {
+				return errors.New("archive outside bound project turn")
+			}
+			in.ToolPolicy.ProjectArchive = turn.ProjectArchive()
 		}
 	}
 	if err := checkProjectTools(req.Tools, in.Tools); err != nil {

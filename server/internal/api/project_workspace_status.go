@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"mindfs/server/internal/agent"
 	"mindfs/server/internal/agent/types"
 	"mindfs/server/internal/kanban"
 	"mindfs/server/internal/session"
@@ -36,12 +37,13 @@ func (h *HTTPHandler) projectOriginAllowed(r *http.Request) bool {
 
 // Never serialize the hidden Router transcript into the user-facing workspace.
 type projectSessionStatus struct {
-	Agent         string              `json:"agent,omitempty"`
-	Model         string              `json:"model,omitempty"`
-	Effort        string              `json:"effort,omitempty"`
-	FastService   string              `json:"fast_service,omitempty"`
-	ContextWindow types.ContextWindow `json:"context_window"`
-	TokenUsage    *types.TokenUsage   `json:"token_usage,omitempty"`
+	Compact       *agent.ProjectCompactView `json:"compact,omitempty"`
+	Agent         string                    `json:"agent,omitempty"`
+	Model         string                    `json:"model,omitempty"`
+	Effort        string                    `json:"effort,omitempty"`
+	FastService   string                    `json:"fast_service,omitempty"`
+	ContextWindow types.ContextWindow       `json:"context_window"`
+	TokenUsage    *types.TokenUsage         `json:"token_usage,omitempty"`
 }
 
 func (s *AppContext) projectSessionStatus(ctx context.Context, c kanban.ProjectContext) *projectSessionStatus {
@@ -71,6 +73,10 @@ func (s *AppContext) projectSessionStatus(ctx context.Context, c kanban.ProjectC
 		if status.TokenUsage == nil {
 			status.TokenUsage = row.TokenUsage
 		}
+	}
+	if harness := session.InferAgentFromSession(current); s.Agents != nil && (harness == "codex" || harness == "claude") {
+		view := s.Agents.ProjectCompactSnapshot(harness, wsAgentPoolSessionKey(c.SessionKey, harness))
+		status.Compact = &view
 	}
 	return status
 }

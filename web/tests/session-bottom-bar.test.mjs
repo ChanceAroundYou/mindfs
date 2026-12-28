@@ -399,3 +399,17 @@ test("等待、流式和回复完成之间切换，每轮只有一组复制和 F
     }
   }
 });
+
+test("项目投递状态复用等待行，不另占一行", async () => {
+  const React = (await import("react")).default;
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { SessionViewerWaitingIndicator } = await import("../src/components/session/SessionViewerWaitingIndicator.tsx");
+  const props = { isAwaiting: true, isStreaming: false, waitingLabel: "已送达", t: () => "等待响应" };
+  const html = renderToStaticMarkup(React.createElement(SessionViewerWaitingIndicator, props));
+  assert.match(html, /已送达/);
+  const english = renderToStaticMarkup(React.createElement(SessionViewerWaitingIndicator, { ...props, waitingLabel: "Delivered" }));
+  assert.match(english, /Delivered/);
+  const workspace = read("src/components/task/ProjectWorkspace.tsx");
+  assert.match(workspace, /waitingLabel:/);
+  assert.doesNotMatch(workspace, /className="pr-feedback"/);
+});

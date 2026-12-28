@@ -11,12 +11,17 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 	"mindfs/server/internal/agent/codex"
+	"mindfs/server/internal/agent/proxy"
 	"mindfs/server/internal/agent/types"
 )
 
 // Router never inherits the interactive profile. Only the selected Responses
 // provider is used, and only the parent contacts it with the configured key.
 func openCodexRouter(def Definition, in types.OpenSessionInput) (types.Session, error) {
+	return openCodexRouterWithCompact(def, in, nil)
+}
+
+func openCodexRouterWithCompact(def Definition, in types.OpenSessionInput, compact *proxy.Server) (types.Session, error) {
 	if in.AgentName != "codex" || len(def.Args) != 0 || in.CallerToken != "" || in.WorkerBoundary != nil || in.ForkPoint.AgentSessionID != "" || in.PlanMode {
 		return nil, errors.New("incompatible Codex router launch options")
 	}
@@ -44,7 +49,7 @@ func openCodexRouter(def Definition, in types.OpenSessionInput) (types.Session, 
 	if in.Model == "" || in.Model == "default" {
 		in.Model = cfg.Model
 	}
-	return codex.NewRouterSession(def.Command, provider.BaseURL, key, in)
+	return codex.NewRouterSession(def.Command, provider.BaseURL, key, in, compact)
 }
 
 // CheckCodexRouterReady verifies the same provider and adapter prerequisites

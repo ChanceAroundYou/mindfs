@@ -17,6 +17,7 @@ type GetSessionContextSavingInput struct {
 // SessionContextSavingView 是上下文胶囊的完整读口：折叠账本（内嵌成扁平字段，
 // 老客户端的读法不变）+ 会话卫生判定。
 type SessionContextSavingView struct {
+	ProjectCompactStatus string `json:"project_compact_status,omitempty"`
 	fold.ContextSaving
 	Hygiene HygieneView `json:"hygiene"`
 }
@@ -55,6 +56,9 @@ func (s *Service) GetSessionContextSaving(ctx context.Context, in GetSessionCont
 	}
 	agentName := strings.TrimSpace(session.InferAgentFromSession(current))
 	view.ContextSaving = pool.SessionContextSaving(agentPoolSessionKey(key, agentName))
+	if current.Type == session.TypeRouter && strings.HasPrefix(current.Key, "router-p-") {
+		view.ProjectCompactStatus = pool.ProjectCompactSnapshot(agentName, agentPoolSessionKey(key, agentName)).Status
+	}
 	return view, nil
 }
 

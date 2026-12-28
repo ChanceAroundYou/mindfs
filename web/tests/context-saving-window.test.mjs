@@ -2,6 +2,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ContextSavingIndicator } from "../src/components/agent/ContextSavingIndicator";
+import { zhCNProjects } from "../src/i18n/locales/zh-CN-projects";
 import { zhCNAgents } from "../src/i18n/locales/zh-CN-agents";
 
 const state = vi.hoisted(() => ({}));
@@ -9,7 +10,7 @@ vi.mock("../src/components/agent/useContextSaving", () => ({ useContextSaving: (
 vi.mock("react-dom", () => ({ createPortal: (child) => child }));
 vi.mock("../src/i18n/index", () => ({
   useI18n: () => ({
-    t: (key, args) => (zhCNAgents[key] ?? key).replace(/\{(\w+)\}/g, (_, name) => String(args[name])),
+    t: (key, args) => (zhCNAgents[key] ?? zhCNProjects[key] ?? key).replace(/\{(\w+)\}/g, (_, name) => String(args[name])),
   }),
 }));
 afterEach(() => vi.unstubAllGlobals());
@@ -132,4 +133,40 @@ test("first-forward-only results stay distinct from historical reuse and archive
   const failed = view({ blocks: 0, archive_failures: 1 });
   expect(failed).toContain("归档失败，保留原文");
   expect(failed).not.toContain("仅复用");
+});
+
+test("项目请求缩减在模型保护、等待首次折叠和真实节省之间切换", () => {
+  vi.stubGlobal("document", { body: {} });
+  state.open = true;
+  state.visible = false;
+  state.hygiene = null;
+  state.savedBytes = 0;
+  const project = () => renderToStaticMarkup(createElement(ContextSavingIndicator, { sessionKey: "router-p-1", project: true }));
+  state.saving = { requests: 0, latest: {}, project_compact_status: "ready" };
+  expect(project()).toContain("请求缩减 已启用");
+  expect(project()).toContain("本回合内分段取回原文");
+  expect(project()).not.toContain("立即压缩");
+  state.saving.project_compact_status = "off";
+  expect(project()).toContain("请求缩减 未启用");
+  state.saving.project_compact_status = "unknown";
+  expect(project()).toContain("请求缩减 待检测");
+  render({ enabled: false, state: "disabled" }, {}, { project_compact_status: "ready" });
+  expect(project()).toContain("请求缩减 50.9k");
+  state.saving.project_compact_status = "guarded";
+  expect(project()).toContain("请求缩减 受限");
+  expect(project()).not.toContain("请求缩减 50.9k");
+  expect(project()).toContain("当前模型要求保留完整请求");
+});
+
+test("运行中使用工作台随工具进度返回的最新数字，不等整轮结束", () => {
+  state.saving = { requests: 0, project_compact_status: "unknown" };
+  state.savedBytes = 0;
+  state.open = false;
+  state.hygiene = null;
+  state.visible = false;
+  const html = renderToStaticMarkup(createElement(ContextSavingIndicator, {
+    sessionKey: "router-p-1", project: true, pending: true,
+    projectCompact: { status: "ready", saved_tokens: 1302, saved_bytes: 4213 },
+  }));
+  expect(html).toContain("请求缩减 1,302");
 });

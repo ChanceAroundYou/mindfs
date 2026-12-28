@@ -32,12 +32,11 @@ export function ContextSavingIndicator(props: ContextSavingIndicatorProps) {
   const { t } = useI18n();
   const { saving, open, loading, error, savedBytes, hygiene, visible, compacting: compactBusy, setOpen, handleOpen, compact } = useContextSaving(props);
 
-  if (!visible && props.project && saving && !error) {
-    return <span style={{ whiteSpace: "nowrap", fontSize: COMPOSER_CHIP_FONT_SIZE, color: "var(--text-secondary)" }}>
-      {t("pr.noSaving")}
-    </span>;
-  }
-  if (!visible) return null;
+  // Workspace progress supplies numbers during a turn. Fetch full details
+  // on demand or when the turn completes, without a second polling loop.
+  const live = props.project && !open ? props.projectCompact : undefined;
+  const projectStatus = live?.status ?? (props.project && saving ? saving.project_compact_status ?? "unknown" : undefined);
+  if (!visible && !projectStatus) return null;
 
   // An empty Go ledger still serializes a zero-valued latest object.
   const hasSaving = savedBytes > 0 || !!saving?.requests;
@@ -192,15 +191,25 @@ export function ContextSavingIndicator(props: ContextSavingIndicatorProps) {
       t("contextSaving.recentFoldsValue", { batches: String(recent.new_batches), reusedOnly: String(recent.reused_only) }),
     ]);
   }
-  const chipLabel = hasSaving
-    ? t("contextSaving.badge", { saved: savedLabel })
+  const restricted = projectStatus === "guarded" || projectStatus === "off";
+  const projectHint = projectStatus === "guarded" ? t("pr.savingGuard")
+    : projectStatus === "off" ? t("pr.noSaving")
+    : projectStatus === "ready" ? t("pr.savingHint") : t("pr.savingUnknown");
+  const liveTokens = live?.saved_tokens ?? 0;
+  const liveLabel = liveTokens > 0 ? formatTokenAmount(liveTokens) : live?.saved_bytes ? formatBytes(live.saved_bytes) : "";
+  const liveText = liveTokens > 0 ? t("contextSaving.tokensValue", { count: liveLabel }) : liveLabel;
+  const chipLabel = (hasSaving || liveLabel) && !restricted
+    ? t("contextSaving.badge", { saved: liveLabel || savedLabel })
+    : projectStatus === "ready" ? t("pr.savingReady")
+    : projectStatus === "guarded" ? t("pr.savingProtected")
+    : projectStatus === "off" ? t("pr.noSaving")
+    : projectStatus ? t("pr.savingPending")
     : t("contextSaving.badgeContext", { tokens: hygieneTokens });
-  const chipTitle = hasSaving
-    ? t("contextSaving.badgeTitle", { saved: savedText })
+  const chipTitle = (hasSaving || liveLabel) && !restricted
+    ? t("contextSaving.badgeTitle", { saved: liveText || savedText })
+    : projectStatus ? projectHint
     : hygiene?.state === "hint"
-      ? t("contextSaving.hygieneHintTitle", {
-          tokens: hygieneTokens,
-        })
+      ? t("contextSaving.hygieneHintTitle", { tokens: hygieneTokens })
       : t("contextSaving.hygieneNoticeTitle", { tokens: hygieneTokens });
 
   const modal = open && typeof document !== "undefined" ? createPortal(
@@ -243,7 +252,7 @@ export function ContextSavingIndicator(props: ContextSavingIndicatorProps) {
           {loading && !latest ? (
             <div style={{ padding: "18px 10px", textAlign: "center", color: "var(--text-secondary)", fontSize: "12px" }}>{t("common.loading")}</div>
           ) : compactRows.length === 0 ? (
-            <div style={{ padding: "18px 10px", textAlign: "center", color: "var(--text-secondary)", fontSize: "12px" }}>{t("contextSaving.empty")}</div>
+            <div style={{ padding: "18px 10px", textAlign: "center", color: "var(--text-secondary)", fontSize: "12px" }}>{projectStatus ? projectHint : t("contextSaving.empty")}</div>
           ) : compactRows.map(([label, value], index) => (
             <div key={label} style={{ display: "flex", justifyContent: "space-between", gap: "12px", padding: "9px 12px", borderTop: index === 0 ? "none" : "1px solid var(--border-color)", color: "var(--text-primary)", fontSize: "12px" }}>
               <span style={{ color: "var(--text-secondary)" }}>{label}</span>
@@ -251,6 +260,7 @@ export function ContextSavingIndicator(props: ContextSavingIndicatorProps) {
             </div>
           ))}
         </div>
+        {restricted && latest && <p style={{ fontSize: "12px", color: "var(--text-secondary)" }}>{projectHint}</p>}
         {rows.length > 0 ? (
           <details>
             <summary style={{ marginTop: "12px", cursor: "pointer", fontSize: "12px", color: "var(--text-secondary)" }}>
@@ -319,7 +329,11 @@ export function ContextSavingIndicator(props: ContextSavingIndicatorProps) {
         // 稳定契约：提示文字随语言变，端到端与无障碍都靠这两个属性认这个胶囊。
         data-testid="context-saving-chip"
         data-hygiene={hygiene?.state || "none"}
-        style={{ display: "inline-flex", alignItems: "center", height: "20px", padding: "0 8px", borderRadius: "999px", border: hygieneBand ? "1px solid rgba(180, 83, 9, 0.32)" : "1px solid rgba(15, 118, 110, 0.24)", background: hygieneBand ? "linear-gradient(rgba(180, 83, 9, 0.1), rgba(180, 83, 9, 0.1)), var(--mobile-overlay-bg)" : "linear-gradient(rgba(15, 118, 110, 0.09), rgba(15, 118, 110, 0.09)), var(--mobile-overlay-bg)", color: hygieneBand ? "#b45309" : "#0f766e", fontSize: COMPOSER_CHIP_FONT_SIZE, fontWeight: 700, lineHeight: 1, whiteSpace: "nowrap", cursor: "pointer" }}
+        style={{ display: "inline-flex", alignItems: "center", height: "20px", padding: "0 8px", borderRadius: "999px", border: hygieneBand ? "1px solid rgba(180, 83, 9, 0.32)" : "1px solid rgba(15, 118, 110, 0.24)", background: hygieneBand ? "linear-gradient(rgba(180, 83, 9, 0.1), rgba(180, 83, 9, 0.1)), var(--mobile-overlay-bg)" : "linear-gradient(rgba(15, 118, 110, 0.09), rgba(15, 118, 110, 0.09)), var(--mobile-overlay-bg)", color: hygieneBand ? "#b45309" : "light-dark(#0f766e, #5eead4)", fontSize: COMPOSER_CHIP_FONT_SIZE, fontWeight: 700, lineHeight: 1, whiteSpace: "nowrap", cursor: "pointer",
+          ...(restricted || (projectStatus === "unknown" && !latest) ? {
+            background: "var(--mobile-overlay-bg)", borderColor: "var(--border-color)", color: "var(--text-secondary)",
+          } : {}),
+        }}
       >
         {chipLabel}
       </button>

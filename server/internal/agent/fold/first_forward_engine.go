@@ -217,6 +217,9 @@ func (e *Engine) firstForwardPass(req Request, conv *Conversation, state *FirstF
 				}
 				continue
 			}
+			if e.turn != nil && e.turn.reference(resultItem.ToolName, text) == "" {
+				continue
+			}
 			if strings.HasPrefix(strings.TrimSpace(text), PointerMarker) {
 				continue
 			}
@@ -307,7 +310,7 @@ func (e *Engine) firstForwardText(body []byte, item Result, part Span) (string, 
 }
 
 func (e *Engine) firstForwardLiteral(req Request, item Result, text, archivePath, category string, lines int) string {
-	return e.adapter.Encode(RenderPointer(PointerInput{
+	return e.adapter.Encode(e.pointer(PointerInput{
 		ToolName:      item.ToolName,
 		InputSummary:  item.InputSummary,
 		Text:          text,
@@ -325,10 +328,7 @@ func (e *Engine) firstForwardLiteral(req Request, item Result, text, archivePath
 func (e *Engine) newFirstForwardEntry(req Request, item Result, part Span, text string, decision FirstForwardDecision, preview bool, ledger *FirstForwardLedger) (FirstForwardEntry, bool, string) {
 	width := partWidth(part)
 	if preview {
-		archivePath := ""
-		if e.archive != nil {
-			archivePath = e.archive.PathFor(text)
-		}
+		archivePath, _ := e.archiveRef(item.ToolName, text, false)
 		if archivePath == "" {
 			return FirstForwardEntry{}, false, FirstForwardFallbackArchive
 		}
@@ -349,7 +349,7 @@ func (e *Engine) newFirstForwardEntry(req Request, item Result, part Span, text 
 		}, true, ""
 	}
 	ledger.ArchiveAttempts++
-	archivePath, err := e.archive.Write(text)
+	archivePath, err := e.archiveRef(item.ToolName, text, true)
 	if err != nil {
 		ledger.ArchiveFailures++
 		return FirstForwardEntry{}, false, FirstForwardFallbackArchive
@@ -374,6 +374,12 @@ func (e *Engine) newFirstForwardEntry(req Request, item Result, part Span, text 
 }
 
 func (e *Engine) reuseFirstForwardEntry(req Request, state *FirstForwardState, key PointerCacheKey, item Result, part Span, entry FirstForwardEntry, preview bool, ledger *FirstForwardLedger) (bool, FirstForwardEntry, string) {
+	if e.turn != nil {
+		if _, ok := e.turn.lookup(entry.Path); !ok {
+			return false, entry, FirstForwardFallbackArchive
+		}
+		return len(entry.Literal) < partWidth(part), entry, ""
+	}
 	if firstForwardArchiveUsable(entry.Path, entry.Record.OriginalBytes) {
 		if len(entry.Literal) >= partWidth(part) {
 			return false, entry, FirstForwardFallbackNotSmaller
@@ -388,7 +394,7 @@ func (e *Engine) reuseFirstForwardEntry(req Request, state *FirstForwardState, k
 		return false, entry, FirstForwardFallbackDecode
 	}
 	ledger.ArchiveAttempts++
-	archivePath, err := e.archive.Write(text)
+	archivePath, err := e.archiveRef(item.ToolName, text, true)
 	if err != nil {
 		ledger.ArchiveFailures++
 		return false, entry, FirstForwardFallbackArchive
@@ -413,7 +419,7 @@ func (e *Engine) restoreFirstForwardEntry(req Request, state *FirstForwardState,
 			return FirstForwardEntry{}, false, FirstForwardFallbackArchive
 		}
 		ledger.ArchiveAttempts++
-		written, err := e.archive.Write(text)
+		written, err := e.archiveRef(item.ToolName, text, true)
 		if err != nil {
 			ledger.ArchiveFailures++
 			return FirstForwardEntry{}, false, FirstForwardFallbackArchive

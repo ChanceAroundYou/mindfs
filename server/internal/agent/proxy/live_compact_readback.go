@@ -71,7 +71,7 @@ func (s *Server) handleContextRead(w http.ResponseWriter, r *http.Request, state
 		return
 	}
 	owner.foldMu.Lock()
-	if s.cacheSampleOwner(stateKey) != owner {
+	if s.cacheSampleOwner(stateKey) != owner || owner.turnArchive != nil {
 		owner.foldMu.Unlock()
 		writeReadError(w, http.StatusForbidden, "unknown_session")
 		return

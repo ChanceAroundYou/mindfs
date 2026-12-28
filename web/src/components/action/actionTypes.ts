@@ -14,6 +14,7 @@ export type SessionInfo = {
     disabled: boolean;
   };
   projectNodeId?: string;
+  projectCompact?: import("../../services/agent/contextSaving").ProjectCompactView;
   session_key?: string;
   root_id?: string;
   name: string;

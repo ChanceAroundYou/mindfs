@@ -21,6 +21,7 @@
 | `project_find_files` | 无 | 读取授权 | 双端入参，Go 实调 | 目录和文件名查询 |
 | `router_search_code` | 无 | 读取授权 | 双端入参，Go 实调 | 字面量和文件名 glob，返回行号、上下文、截断与后续 offset。单文件 1 MiB，每次最多 2 万项、64 MiB。scan_incomplete 时缩小目录 |
 | `router_git_inspect` | 无 | 读取授权 | 双端入参，Go 实调 | 默认查分支、HEAD、脏文件与统计。history 或 commit 二选一，不接受任意选项 |
+| `router_read_archive` | 无 | 本项目主对话的当轮读取授权、Live Compact 已开启 | Codex 与 Claude 客户端连接本地模拟上游，验证折叠、分段回读和统计 | 只接受当轮折叠卡的 `archive_id`。可选 `offset` 和 `max_bytes` 以 UTF-8 字节计，每次最多 16 KiB，按 `next_offset` 续读。回合结束后编号失效 |
 | `router_read_file` | 有 | 读取授权 | 双端实调 | 文件范围，拒绝敏感路径和链接 |
 | `router_read_log`、`router_read_git_diff` | 有 | 读取授权 | 双端入参 | 既有日志尾部与单文件差异能力 |
 | `router_validate_runflow` | 无 | 读取授权 | 双端入参，Go 实调 | 预检内联图的结构与节点参数，不申请审批或启动执行 |
@@ -65,6 +66,6 @@
 
 ## 旧入口其余工具与缺口
 
-逐项对照 [旧入口 35 项清单](../../server/internal/kanban/testdata/router_surface.json)。以下工具在旧 Task Router 已注册，在项目入口未直接绑定，两种适配器均不应当据此推断可调用。
+[工具清单](../../server/internal/kanban/testdata/router_surface.json) 覆盖旧入口 35 项工具及项目主对话专用的 `router_read_archive`。以下工具在旧 Task Router 已注册，在项目入口未直接绑定，两种适配器均不应当据此推断可调用。
 
 `router_answer_ask`、`router_archive_task`、`router_ask_user`、`router_cancel_node`、`router_complete_task`、`router_edit_runflow`、`router_edit_workflow`、`router_finish_worktree`、`router_inspect_node`、`router_inspect_runflow`、`router_inspect_task`、`router_inspect_workflow`、`router_inspect_worktree`、`router_interrupt_node`、`router_list_workflows`、`router_manage_worktree`、`router_message_user`、`router_reconcile_node`、`router_request_approval`、`router_resume_node`、`router_save_as_workflow`、`router_schedule_check`、`router_send_to_node`、`router_set_node_session`、`router_stay_silent`、`router_stop_runflow`、`router_unarchive_task`、`router_update_node`、`router_update_task`。

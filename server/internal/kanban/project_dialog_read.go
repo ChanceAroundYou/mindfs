@@ -302,6 +302,7 @@ func (s *Service) projectDialogToolSpecs(ctx context.Context, turn *ProjectConte
 			tools = append(tools, env.projectPeerWrites(turn, msg)...)
 		}
 	}
+	tools = turn.bindArchive(ctx, target.adapter, tools, check)
 	if owner {
 		// Only reads actually bound to this turn may survive an unrelated decision.
 		// The dynamic grant and context binding are checked again on every such call.

@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"mindfs/server/internal/agent/fold"
 	projectref "mindfs/server/internal/controlsync/projectref"
 )
 
@@ -68,6 +69,7 @@ type ProjectContextTurn struct {
 	mu                  sync.RWMutex
 	actionMu            sync.Mutex
 	authVersion         int64
+	archive             *fold.TurnArchive
 	ownerReadCheck      func(string) (bool, error)
 	gateHeld, canCreate bool
 	holder              *RouterService
@@ -168,6 +170,11 @@ func (rs *RouterService) RunProjectContextTurn(ctx context.Context, in ProjectCo
 		return ProjectContextRunResult{}, err
 	}
 	defer rs.finishProjectContextTurnInternal(turn)
+	defer func() {
+		if turn.archive != nil {
+			turn.archive.Close()
+		}
+	}()
 	config, err := rs.turnRouterConfig(c, in)
 	if err != nil {
 		return ProjectContextRunResult{}, err

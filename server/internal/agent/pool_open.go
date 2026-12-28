@@ -15,6 +15,7 @@ import (
 	"mindfs/server/internal/agent/acp"
 	"mindfs/server/internal/agent/claude"
 	"mindfs/server/internal/agent/codex"
+	"mindfs/server/internal/agent/fold"
 	"mindfs/server/internal/agent/proxy"
 	agenttypes "mindfs/server/internal/agent/types"
 )
@@ -37,10 +38,10 @@ type compactProxyBinding struct {
 // Also records the token in pendingProxyTokens so GetOrCreate can attach it to
 // the sessionEntry for cleanup on close.
 func (p *Pool) compactProxyEnv(sessionKey string, def Definition, configDir string) *compactProxyBinding {
-	return p.compactProxyAccess(sessionKey, def, configDir, strings.TrimSpace(configDir) == "")
+	return p.compactProxyAccess(sessionKey, def, configDir, strings.TrimSpace(configDir) == "", nil)
 }
 
-func (p *Pool) compactProxyAccess(sessionKey string, def Definition, configDir string, mayRead bool) *compactProxyBinding {
+func (p *Pool) compactProxyAccess(sessionKey string, def Definition, configDir string, mayRead bool, archive *fold.TurnArchive) *compactProxyBinding {
 	if p.compactProxy == nil {
 		return nil
 	}
@@ -55,9 +56,10 @@ func (p *Pool) compactProxyAccess(sessionKey string, def Definition, configDir s
 	tok := hex.EncodeToString(token)
 
 	port := p.compactProxy.Port()
-	// 隔离 ConfigDir 的会话（Router/工作流/结果改写）拿不到用户归档目录的读取权限，
-	// 折叠出的指针对它们等于丢失内容；只测量，不折叠。
-	if mayRead {
+	// 隔离会话始终不能读用户归档。项目对话可以持有当轮独享的内存归档。
+	if archive != nil {
+		p.compactProxy.RegisterProjectTurn(tok, realBaseURL, sessionKey, "claude", archive)
+	} else if mayRead {
 		p.compactProxy.RegisterSessionWithKey(tok, realBaseURL, sessionKey)
 	} else {
 		p.compactProxy.RegisterSessionObserveOnly(tok, realBaseURL, sessionKey)
@@ -253,7 +255,7 @@ func isClaudeProviderEnvKey(key string) bool {
 func (p *Pool) claudeSessionEnv(def Definition, in agenttypes.OpenSessionInput) (map[string]string, string) {
 	env := withClaudeProviderEnv(cloneEnv(def.Env), in.ConfigDir)
 	settingsJSON := ""
-	if binding := p.compactProxyAccess(in.SessionKey, def, in.ConfigDir, compactMayRead(in)); binding != nil {
+	if binding := p.compactProxyAccess(in.SessionKey, def, in.ConfigDir, compactMayRead(in), in.ProjectTurnArchive()); binding != nil {
 		env = mergeCompactProxyEnv(env, binding)
 		settingsJSON = binding.settingsJSON
 	}
@@ -306,7 +308,7 @@ func (p *Pool) openBoundSession(ctx context.Context, protocol Protocol, def Defi
 	}
 	if protocol != ProtocolClaudeSDK && (len(in.Tools) > 0 || in.ToolPolicy != nil) {
 		if protocol == ProtocolCodexSDK && lease == nil {
-			return openCodexRouter(def, in)
+			return openCodexRouterWithCompact(def, in, p.compactProxy)
 		}
 		return nil, errors.New("router tools require an isolated Claude or Codex router session")
 	}
