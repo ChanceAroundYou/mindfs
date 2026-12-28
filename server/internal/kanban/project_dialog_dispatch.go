@@ -126,13 +126,17 @@ func (rs *RouterService) ServeProjectDialog(ctx context.Context, binding Project
 			if err := confirmProjectTaskEventProcessed(ctx, store, binding, msg, out); err != nil {
 				return fmt.Errorf("project dialog: confirm task event %s: %w", msg.ID, err)
 			}
+		} else if _, isReview := projectSessionReviewEventRequestID(msg); isReview {
+			if err := confirmProjectSessionReviewProcessed(ctx, store, binding, msg, out); err != nil {
+				return fmt.Errorf("project dialog: confirm review event %s: %w", msg.ID, err)
+			}
 		}
 	}
 }
 
 func nextProjectDialogMessage(ctx context.Context, store *TaskStore, b ProjectContext) (ProjectDialogMessage, error) {
 	// 从收件索引筛出未消费的请求，避免每次空闲检查遍历整个对话。用户原文始终
-	// 优先；任务事件只认与内部收据载荷、原请求号和消息正文都对得上的显式来源。
+	// 优先；任务事件与审阅回信只认与内部收据载荷、原请求号和消息正文都对得上的显式来源。
 	return scanProjectDialogMessage(store.db.QueryRowContext(ctx, projectDialogSelect+`
  WHERE id = (
   SELECT m.id FROM project_inbox_messages i
@@ -148,6 +152,12 @@ func nextProjectDialogMessage(ctx context.Context, store *TaskStore, b ProjectCo
         AND i.request_id=substr(m.client_message_id,length(?)+1)
         AND substr(i.payload_json,1,?)=?
       )
+      OR (
+        m.origin=? AND m.source=? AND m.timeline=? AND i.body=m.body
+        AND substr(m.client_message_id,1,?)=?
+        AND i.request_id=substr(m.client_message_id,length(?)+1)
+        AND substr(i.payload_json,1,?)=?
+      )
     )
   ORDER BY CASE WHEN m.origin=? THEN 0 ELSE 1 END, m.seq LIMIT 1
  )`, b.RootID, b.ProjectID, b.SessionKey, b.Revision,
@@ -156,6 +166,10 @@ func nextProjectDialogMessage(ctx context.Context, store *TaskStore, b ProjectCo
 		ProjectDialogOriginEvent, projectTaskEventSource, projectTaskEventTimeline,
 		len(projectTaskEventClientPrefix), projectTaskEventClientPrefix, projectTaskEventClientPrefix,
 		len(projectTaskEventPayloadPrefix), projectTaskEventPayloadPrefix,
+		ProjectDialogOriginEvent, projectSessionReviewSource, projectSessionReviewTimeline,
+		len(projectSessionReviewEventClientPrefix), projectSessionReviewEventClientPrefix,
+		projectSessionReviewEventClientPrefix,
+		len(projectSessionReviewEventPayloadPrefix), projectSessionReviewEventPayloadPrefix,
 		ProjectDialogOriginUser))
 }
 
