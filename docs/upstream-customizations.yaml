@@ -26160,6 +26160,7 @@ groups:
       - web/tests/managed-task-list.test.ts
       - web/tests/managed-tasks.test.ts
       - server/internal/kanban/project_task_intake_persistence_test.go
+      - server/internal/kanban/project_intake_split_recovery_test.go
       - server/internal/kanban/task_store_create.go
       - server/internal/agent/claude/project_image.go
       - server/internal/agent/claude/project_image_test.go
@@ -26206,6 +26207,7 @@ groups:
       - server/internal/kanban/project_review_owner_test.go
       - server/internal/kanban/project_dispatch_regression_test.go
       - server/internal/kanban/project_dispatch_exec_limit_test.go
+      - server/internal/kanban/project_intake_split_recovery_test.go
       # 返修回归：排队重放保序、换绑/交还失效清行、真实工作流入口并发峰值 ≤ 上限、
       # 唤醒失败原路回退（保留原 queued_at，不重排不饿死队首）。
       - server/internal/kanban/project_dispatch_exec_gate_repair_test.go
