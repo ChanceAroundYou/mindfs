@@ -472,3 +472,253 @@ sha256sum mindfs web/dist/ui-manifest.json
 ```
 
 本次仅隔离验证。启动未见 deploy-all 进程。用户服务 active，PID 21732，/proc/21732/exe 指向 /home/xiaokubao/.local/bin/mindfs，运行 revision 为 7f210228，vcs.modified=false。bash scripts/deploy-all.sh --list-targets 返回 pc-wsl hasee-wsl fn pc hasee home。脚本默认清单不能单独证明本次允许重启的服务范围。未写 main、推送、安装、分发、重启或操作生产库。后续由负责人复核触发器残留、版本漂移与登记分支差异，实际发布前须再核服务归属、并发、会话、回执、目标与回退条件。#300、#304、#313 现场读取仍待实际生效后由负责人核验。
+
+## 再升级修复与原登记分支复核
+
+**本次结论以本节为准。** 2026-12-28，发布 blocked，Web 全量未通过，等待独立复核。上一节记录的触发器残留已在本轮合成库往返中修复。真实受阻卡仍待版本生效后由负责人核验。
+
+### 复核对象
+
+登记目录 `/home/xiaokubao/projects/mindfs/.worktree/task-317-f26b9ff9` 启动时干净，未见进行中的测试、合并或 deploy-all。原工作树签出 task-317-reviewed-native，报告 61ee4168c984601692c20e447c373de317a3c114 仍保存在该分支。先 git switch task-317-f26b9ff9，再 git merge --no-commit --no-ff e57604af。两处冲突分别采用主干 CSS 全量断言和 61ee4168 已验证的工作台测试。恢复同一版历史报告，blob 76110f67b205b4804d7b9d81187743f1005a3ba4。合并只发生在本卡原分支，未修改登记信息。主根起始干净，远端 main 为 7f21022878d49f18aa4d9d3b97d676a9ddf6cc36。
+
+| 对象 | 提交 | tree |
+|---|---|---|
+| 原登记分支起点 | 29c4f898b146aa0aeae5993475a66e0e5677fe0b | 2c94548b3334676446c03db35e7dcaec5e939138 |
+| main 基线 | e57604af7a33f36f97d802a74f5440a4c51b9035 | cb8f788bceb62451d59e3c846383d293f94b3b59 |
+| 合并，父提交依次为上述两项 | dc2c98398aea875d0f19b282cce10ca5569ca1d8 | ee2dc414df99b1b269badaf452a0d0731e040d4d |
+| 初版 | cc0135ad984b67e0254f2897204b9e41c90226d5 | d6b76b9afa08a2b6e9e6fcd80567200cff0b5db7 |
+| 最终受测候选 | ef8e854aafb205ce870eed5bb3f6cd1af8d6356f | 23f28fbae002fd43e5e97abeffe9e58857ddc19f |
+
+两个起点的 git merge-base --is-ancestor 检查均退出 0。候选 server tree 为 42cf0bcdbd9ea98891d31f61e8c0921af5f34833，Web 与基线同为 b319fa9dadb20a0ecec5fdb53b6a7ca18e4337ca。以下是候选相对基线的完整净差异。测试与实现已由 G-WUV 文件清单、测试和锚点覆盖。报告单独提交，复核时用 git show -s --format='%H %T %P' HEAD 可取报告提交、树和受测父提交。
+
+```text
+git diff --name-status e57604af ef8e854a
+A	docs/analysis/owner-evidence-317-release.md
+A	docs/analysis/project-router-owner-evidence-verification-tests.txt
+A	docs/analysis/project-router-owner-evidence-verification.md
+M	docs/upstream-customizations.yaml
+M	server/app/project_owner_evidence_test.go
+M	server/internal/kanban/project_native.go
+M	server/internal/kanban/project_native_test.go
+7 files changed, 1099 insertions(+), 6 deletions(-)
+```
+
+### 触发器回归
+
+先扩展 TestNativeMigrationPreservesStopsAndReceipts，第一次升级保留原清理断言，随后模拟旧版登记初始化，确认触发器重建，再次升级并重复打开。反转旧表标志后仍检查原代次、回执和停止状态。归档断言使用已成功的合成任务。修复在同一条只读查询中检查路由与触发器。路由已存在时仅在发现触发器并确认视图有原生 receipt_revision 字段时清理，直接返回，不重导入旧行。首次升级仍在原事务清理。
+
+```text
+GOMAXPROCS=3 go test -count=1 -run '^TestNativeMigrationPreservesStopsAndReceipts$' -v ./server/internal/kanban
+# 修复前 exit 1
+=== RUN   TestNativeMigrationPreservesStopsAndReceipts
+    project_native_test.go:76: old trigger after pass 1: <nil> count=1
+--- FAIL: TestNativeMigrationPreservesStopsAndReceipts (0.07s)
+FAIL
+FAIL	mindfs/server/internal/kanban	0.276s
+FAIL
+# 初版 cc0135ad 对应工作区 exit 0
+=== RUN   TestNativeMigrationPreservesStopsAndReceipts
+--- PASS: TestNativeMigrationPreservesStopsAndReceipts (0.10s)
+PASS
+ok  	mindfs/server/internal/kanban	0.334s
+
+GOMAXPROCS=2 go test -p=1 -count=1 -v ./server/app ./server/internal/kanban -run '^Test(ProjectOwnerEvidence.*|NativeMigrationPreservesStopsAndReceipts|NativeMigratedPauseAndTimedReceipt|NativeQueueDoesNotRestartStoppedTask|ProjectRepairFactSurvivesRestart|ProjectRetiredEntryReplayAfterProcessingAndRestart|TerminalScopeStartupReconcilesInterruptedCompletion)$'  # exit 0
+--- PASS: TestProjectOwnerEvidenceWorkspace (4.91s)
+    --- PASS: TestProjectOwnerEvidenceWorkspace/account (0.05s)
+    --- PASS: TestProjectOwnerEvidenceWorkspace/owner (0.06s)
+    --- PASS: TestProjectOwnerEvidenceWorkspace/unbound (0.07s)
+    --- PASS: TestProjectOwnerEvidenceWorkspace/project (0.08s)
+    --- PASS: TestProjectOwnerEvidenceWorkspace/root (0.10s)
+--- PASS: TestProjectOwnerEvidenceMigrated (4.44s)
+    --- PASS: TestProjectOwnerEvidenceMigrated/account (0.08s)
+    --- PASS: TestProjectOwnerEvidenceMigrated/owner (0.07s)
+    --- PASS: TestProjectOwnerEvidenceMigrated/unbound (0.07s)
+    --- PASS: TestProjectOwnerEvidenceMigrated/project (0.06s)
+    --- PASS: TestProjectOwnerEvidenceMigrated/root (0.09s)
+ok  	mindfs/server/app	9.660s
+--- PASS: TestProjectOwnerEvidenceReadBinding (4.25s)
+--- PASS: TestNativeMigrationPreservesStopsAndReceipts (0.10s)
+--- PASS: TestNativeQueueDoesNotRestartStoppedTask (0.10s)
+--- PASS: TestNativeMigratedPauseAndTimedReceipt (0.09s)
+--- PASS: TestProjectRepairFactSurvivesRestart (0.09s)
+--- PASS: TestProjectRetiredEntryReplayAfterProcessingAndRestart (0.38s)
+--- PASS: TestTerminalScopeStartupReconcilesInterruptedCompletion (0.11s)
+ok  	mindfs/server/internal/kanban	5.367s
+```
+
+初版在 TMPDIR=/dev/shm GOMAXPROCS=3 go test -count=1 -p=2 -json -timeout=25m ./... 下退出 1。有两处失败。
+
+- TestLCProjectReadMandate/换绑后旧绑定拒绝、新绑定需新签发 在 testing.go:1464 临时目录清理时报 directory not empty。TMPDIR=/dev/shm GOMAXPROCS=2 go test -p=1 -count=3 -run '^TestLCProjectReadMandate$/^换绑后旧绑定拒绝、新绑定需新签发$' -v ./server/app 退出 0，未查明清理竞争来源。
+- TestProjectRouterMultitaskArchive 在 project_router_multitask_test.go:374 报 archived registration。历史夹具在 project_registration_history_test.go 以旧表投影创建同名视图，仍需要旧触发器。初版仅按视图名和触发器存在清理，误伤历史投影。最终版只在两者都存在时查询视图列，确认原生回执字段。已就绪且无旧触发器时只查询 sqlite_master，不执行 DDL。两个回归共同验证历史投影和原生视图。
+
+### 最终候选四阶段合成库
+
+沿用前节 7f210228 的 old2.test，执行前复核 SHA-256 与前节一致。新端在受测工作树使用 Go overlay，测试源沿用前节用例，在 import 加 time，并在函数结束前加下列断言。对新合成库分别启动四个独立测试进程，执行器只查本次保存的假回执。旧端初始化会重建旧触发器，故旧版回读包含架构写入。旧版持续业务写入、混跑与生产回滚安全性均不由本演练确立。
+
+```go
+
+	if trigger != map[string]int{"seed": 1, "back": 1}[phase] {
+		t.Fatal("wrong trigger count")
+	}
+	if phase == "again" {
+		_, e := s.CreateTask(ctx, Task{ID: "task-a", RootID: "root-gap", Status: StatusSuccess}, TaskEvent{ID: "evt-a", TaskID: "task-a", Type: "created", CreatedAt: time.Now().UTC()})
+		must(e)
+		card, e := s.SetTaskArchived(ctx, "task-a", true)
+		must(e)
+		var revoked int
+		must(db.QueryRow("SELECT revoked FROM project_pilot_registration WHERE task_id='task-a' AND root_id='root-gap'").Scan(&revoked))
+		if card.ArchivedAt == "" || revoked != 0 {
+			t.Fatal("archive touched registration")
+		}
+		t.Logf("archived=true legacy_revoked=%d", revoked)
+	}
+```
+
+本次目录 d=/var/tmp/317fix.bb7Cf2NI。按前节生成 overlay.json，替换目标为 $d/round.go。四条命令均退出 0。每阶段检查两条路由，旧端核对代次 7、owner_revision 77 和撤销位，新端核对代次 7、receipt_revision 77 及 active/frozen。再次升级后通过 SetTaskArchived 归档，验证旧表未撤权。
+
+```text
+GOPROXY=off GOMAXPROCS=2 go test -overlay="$d/overlay.json" -c -o "$d/final.test" ./server/internal/kanban
+ROUND_DIR="$d/finaldb" ROUND_PHASE=seed /var/tmp/317check.cfbU4tMh/old2.test -test.run '^Test317RoundTrip$' -test.v
+phase=seed routes=2 trigger=1 processed=true run=run-fake-1 executions=1
+ROUND_DIR="$d/finaldb" ROUND_PHASE=up "$d/final.test" -test.run '^Test317RoundTrip$' -test.v
+phase=up routes=2 trigger=0 processed=true run=run-fake-1 executions=0
+ROUND_DIR="$d/finaldb" ROUND_PHASE=back /var/tmp/317check.cfbU4tMh/old2.test -test.run '^Test317RoundTrip$' -test.v
+phase=back routes=2 trigger=1 processed=true run=run-fake-1 executions=0
+ROUND_DIR="$d/finaldb" ROUND_PHASE=again "$d/final.test" -test.run '^Test317RoundTrip$' -test.v
+phase=again routes=2 trigger=0 processed=true run=run-fake-1 executions=0
+archived=true legacy_revoked=0
+
+SHA-256
+round.go 94dc5875054f29d82bcc728df1bbf76ede0d28a19e4683b9aeb1e2a55439537c
+final.test 686a897f3939e079da62e972bf14ff8fe77f86f8396cd17de0190c3574c9ae1a
+seed 6fb41c60429b809a70c100fab422ade8f2379eaf3bc6c679cfc1f8873a2fd2ff
+up a7c65abc9eae890a24b1ef866cbab0c5885a38130c51fc1ecabe465cdbb32bc8
+back f7004df6c7aec93a54c82d9e197126b41bbaa6272eee8b6d3d8e8a9469b844a3
+again 91f06f6f4a87921c3a72c93df2de79282d0b2f45a0e3dd3969ddd17364dcaadb
+```
+
+### 最终固定提交 ef8e854a 的门禁
+
+Go 全量未使用测试缓存。56 个包通过，11 个无测试包，含子测试 8612 项通过、16 项跳过。初版失败的两项均通过。
+
+```text
+TMPDIR=/dev/shm GOMAXPROCS=3 go test -count=1 -p=2 -json -timeout=25m ./...  # exit 0
+--- PASS: TestProjectOwnerEvidenceWorkspace/account (0.09s)
+--- PASS: TestProjectOwnerEvidenceWorkspace/owner (0.09s)
+--- PASS: TestProjectOwnerEvidenceWorkspace/unbound (0.09s)
+--- PASS: TestProjectOwnerEvidenceWorkspace/project (0.10s)
+--- PASS: TestProjectOwnerEvidenceWorkspace/root (0.30s)
+--- PASS: TestProjectOwnerEvidenceWorkspace (6.88s)
+--- PASS: TestProjectOwnerEvidenceMigrated/account (0.11s)
+--- PASS: TestProjectOwnerEvidenceMigrated/owner (0.16s)
+--- PASS: TestProjectOwnerEvidenceMigrated/unbound (0.12s)
+--- PASS: TestProjectOwnerEvidenceMigrated/project (0.09s)
+--- PASS: TestProjectOwnerEvidenceMigrated/root (0.10s)
+--- PASS: TestProjectOwnerEvidenceMigrated (7.27s)
+--- PASS: TestLCProjectReadMandate (1.13s)
+--- PASS: TestProjectToolPersistentHistory (0.48s)
+--- PASS: TestProjectOwnerEvidenceReadBinding/workspace (0.28s)
+--- PASS: TestProjectOwnerEvidenceReadBinding/wrong_account (0.24s)
+--- PASS: TestProjectOwnerEvidenceReadBinding/wrong_owner (0.19s)
+--- PASS: TestProjectOwnerEvidenceReadBinding/no_owner_proof (0.26s)
+--- PASS: TestProjectOwnerEvidenceReadBinding/static_claim (0.28s)
+--- PASS: TestProjectOwnerEvidenceReadBinding/timed_registration (0.38s)
+--- PASS: TestProjectOwnerEvidenceReadBinding/delegated (0.40s)
+--- PASS: TestProjectOwnerEvidenceReadBinding/delegated_mismatch (0.31s)
+--- PASS: TestProjectOwnerEvidenceReadBinding/expired (0.23s)
+--- PASS: TestProjectOwnerEvidenceReadBinding/revoked (0.24s)
+--- PASS: TestProjectOwnerEvidenceReadBinding/unavailable (0.29s)
+--- PASS: TestProjectOwnerEvidenceReadBinding/reissued (0.21s)
+--- PASS: TestProjectOwnerEvidenceReadBinding/decision_changed (0.24s)
+--- PASS: TestProjectOwnerEvidenceReadBinding/root_rebound (0.32s)
+--- PASS: TestProjectOwnerEvidenceReadBinding/capability_lost (0.24s)
+--- PASS: TestProjectOwnerEvidenceReadBinding (4.11s)
+--- PASS: TestNativeMigrationPreservesStopsAndReceipts (0.05s)
+--- PASS: TestProjectRouterMultitaskArchive (0.38s)
+
+# Go skip
+mindfs/server/internal/agent TestRealAgentInteraction
+mindfs/server/internal/agent/claude TestGuidanceRealClaudeAdapterIsolated
+mindfs/server/app TestResolveNodeIdentityWorkerFallback
+mindfs/server/internal/agent/claude TestLiveAskUserQuestion
+mindfs/server/internal/agent/claude TestReplayRealTranscriptOpenTail
+mindfs/server/internal/agent/codex TestForkCodexThreadLive
+mindfs/server/internal/agent/codex TestChatSteerRealCodexIsolated
+mindfs/server/internal/agent/codex TestRethreadCodexResumeOnProviderMismatchLive
+mindfs/server/internal/agent/conformance TestLiveHarnessConformance
+mindfs/server/internal/agent/proxy TestAgyGatewayEndToEnd
+mindfs/server/internal/agent/proxy TestCodexProviderSwitchItemIDsLive
+mindfs/server/app TestSessionLinkWorkerCLI
+mindfs/server/app TestSessionLinkRegisteredSenderCLI
+mindfs/server/internal/api/usecase TestSessionNameRunnerRealAgent
+mindfs/server/internal/api TestTaskCodexRouterProviderSmoke
+mindfs/server/internal/kanban TestProjectRegisteredWorktree
+
+# web 目录
+npm test -- --maxWorkers=1 --minWorkers=1  # exit 1
+ ↓ tests/e2e-message-behavior.test.mjs (1 test | 1 skipped)
+ ↓ tests/e2e-pending-indicators.test.mjs (2 tests | 2 skipped)
+ ↓ tests/e2e-pending-signal.test.mjs (1 test | 1 skipped)
+ ✓ tests/css-entry-hub.test.mjs (4 tests) 177ms
+ ↓ tests/e2e-stream-ownership.test.mjs (1 test | 1 skipped)
+web/tests/session-virtualization.tsx: 513
+ ↓ tests/multi-node-root-routing.test.mjs (1 test | 1 skipped)
+ ✓ tests/task-icons-inventory.test.mjs (1 test) 6ms
+ FAIL  tests/reviewer-architecture-rules.test.mjs > all frontend source files stay under 500 lines
+AssertionError: frontend hard-line violations:
+web/tests/session-virtualization.tsx: 513
+ FAIL  tests/session-bottom-bar.test.mjs > 等待、流式和回复完成之间切换，每轮只有一组复制和 Fork
+Error: Test timed out in 5000ms.
+ Test Files  2 failed | 411 passed | 5 skipped (418)
+      Tests  2 failed | 1661 passed | 6 skipped (1669)
+
+./node_modules/.bin/vitest run tests/session-bottom-bar.test.mjs tests/reviewer-architecture-rules.test.mjs --maxWorkers=1 --minWorkers=1  # exit 1
+ ✓ tests/session-bottom-bar.test.mjs (13 tests) 1743ms
+web/tests/session-virtualization.tsx: 513
+ Test Files  1 failed | 1 passed (2)
+      Tests  1 failed | 15 passed (16)
+
+python3 tests/scroll-gesture-browser.py  # exit 0
+python3 tests/reading-browser.py  # exit 0
+./node_modules/.bin/tsc --noEmit -p tsconfig.json  # exit 0
+
+# 仓库根目录
+go run ./scripts/check-upstream  # exit 0
+· baseline = 9ab957221ee275820e7990017d9283f9fff16509（upstream/main）· 668 组
+
+✓ 全部通过：5010 个 delta 文件被 668 组完整覆盖
+
+GIT_DIR="$(git rev-parse --absolute-git-dir)" GIT_WORK_TREE="$PWD" GOMAXPROCS=2 make build  # exit 0
+✓ built in 50.05s
+go run ./server/cmd/ui-manifest -dist web/dist -build-version "v0.5.7-6000-1162-gef8e854a" -min-server-build "v0.5.7-6000-1162-gef8e854a"
+ui-manifest: web/dist/ui-manifest.json files=289 build=v0.5.7-6000-1162-gef8e854a min_server=v0.5.7-6000-1162-gef8e854a
+go build -ldflags "-X main.version=v0.5.7-6000-1162-gef8e854a -X mindfs/internal/deploy.Prefix=/mindfs" -o mindfs ./cli/cmd
+go version -m ./mindfs
+build	vcs.revision=ef8e854aafb205ce870eed5bb3f6cd1af8d6356f
+build	vcs.modified=false
+sha256sum mindfs web/dist/ui-manifest.json
+290d64f869cf6c576734c16fa66a408f18e619df33585e87b73a7a25c9f3b04a  mindfs
+4975ef6f26284bbb4b4bec7332214a6a10d75c8b064bc66b4313e9f60228c566  web/dist/ui-manifest.json
+```
+
+初版 Web 全量 1662 项通过、6 项跳过，仅文件行数门禁失败。最终版额外出现会话底栏 5000 ms 超时，原设置定向复跑通过，保留全量失败。文件行数在两轮全量和复跑均失败。git show 5899d931:web/tests/session-virtualization.tsx | wc -l 为 499，e57604af 为 513，基线与候选 blob 同为 a1d5a2921996abd850d1b59dec44e4b293d05bb1。需要将该夹具拆分到每文件不超过 500 行后重跑门禁。本轮依范围只修复迁移，未修改前端或规则。
+
+### 后续主干增量和恢复点
+
+末次核对 main 为 dbfa69c99cd4ae227737504bc7687a88aa322a23，tree 1751ad71cca52b25a9f65322e15ccfb557ceb3cd。新增 1a63b81f 空白会话入口与胶囊样式、dbfa69c9 标题展示，10 个路径、243 行新增、35 行删除。server 未变，超行文件仍为 513 行。以下增量未纳入候选。
+
+```text
+git diff --name-status e57604af dbfa69c9
+M	docs/upstream-customizations.yaml
+M	web/src/components/action/ComposerTopChips.tsx
+M	web/src/components/app/SessionMainContent.tsx
+M	web/src/components/session/SessionHeaderMenu.tsx
+M	web/src/components/session/SessionViewerHeader.tsx
+M	web/src/i18n/locales/en-US-sessions.ts
+M	web/src/i18n/locales/zh-CN-sessions.ts
+A	web/tests/empty-chat-browser.py
+A	web/tests/fixtures/empty-chat.tsx
+M	web/tests/session-maintenance.test.mjs
+```
+
+主根曾出现并发 Web 修改，末查干净。候选受测前后原登记树均干净。用户服务状态 active，PID 21732。仅运行 bash scripts/deploy-all.sh --list-targets，输出 pc-wsl hasee-wsl fn pc hasee home。未写 main、推送、安装、分发、重启或访问生产库。报告提交后保留在 task-317-f26b9ff9，请按上述固定提交复核。尚需 Web 门禁通过、正式独立复核和发布前实时对账。现场卡片读取另待实际生效后验证。
