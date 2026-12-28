@@ -1,6 +1,7 @@
 import { ProjectChatBadge } from "../../layout/ProjectChatBadge";
 import { InlineEditor } from "../common/InlineEditor";
 import React from "react";
+import { useBackLayer } from "../../hooks/useBackLayer";
 import { ViewHeader } from "../../layout/ViewHeader";
 import { useI18n } from "../../i18n";
 import { SessionHeaderMenu } from "./SessionHeaderMenu";
@@ -25,7 +26,7 @@ export function SessionViewerHeader({ nodeId, interactionMode, rootId, rootColor
 // （实测：最后一次 mousemove 还有 582 字，抬手时已是 0，且不发 selectionchange）。
 // 所以越界的选区一律交给 useSelectionContainment 在抬手时拉回正文：
 // 拖选过程中标题可能短暂高亮，松手后选区和复制结果只剩正文。
-<ViewHeader padding="0 16px" style={{ zIndex: 10 }}>
+<ViewHeader padding="0 16px" style={{ position: "relative", zIndex: 10 }}>
   <h1
     style={{
       display: "flex",
@@ -51,16 +52,7 @@ export function SessionViewerHeader({ nodeId, interactionMode, rootId, rootColor
             setEdit(current => current?.key === edit.key ? null : current);
           }
         }} />
-    ) : <span
-      style={{
-        minWidth: 0,
-        overflow: "hidden",
-        textOverflow: "ellipsis",
-        whiteSpace: "nowrap",
-      }}
-    >
-      {displayName}
-    </span>}
+    ) : displayName ? <SessionTitle key={displayName} name={displayName} /> : null}
     {/* 委托中/等回答：与列表点、底部文案同一形态（空心、不闪），切会话不抖。 */}
     {hollowLabel ? (
       <span
@@ -91,4 +83,70 @@ export function SessionViewerHeader({ nodeId, interactionMode, rootId, rootColor
   }} /> : null}
 </ViewHeader>
   );
+}
+
+function SessionTitle({ name }: { name: string }) {
+  const label = React.useRef<HTMLSpanElement>(null);
+  const popup = React.useRef<HTMLSpanElement>(null);
+  const id = React.useId();
+  const [clipped, setClipped] = React.useState(false);
+  const [open, setOpen] = React.useState(false);
+  useBackLayer(open, () => setOpen(false));
+
+  React.useLayoutEffect(() => {
+    const el = label.current!;
+    const measure = () => {
+      const truncated = el.scrollWidth > el.clientWidth;
+      setClipped(truncated);
+      if (!truncated) setOpen(false);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  React.useEffect(() => {
+    if (!open) return;
+    const outside = (event: Event) => {
+      const target = event.target as Node;
+      if (!label.current?.contains(target) && !popup.current?.contains(target)) setOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("focusin", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("focusin", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [open]);
+
+  return <>
+    <span ref={label} role={clipped ? "button" : undefined} tabIndex={clipped ? 0 : undefined}
+      aria-expanded={clipped ? open : undefined} aria-controls={open ? id : undefined}
+      onClick={clipped ? () => setOpen(value => !value) : undefined}
+      onKeyDown={event => {
+        if (clipped && (event.key === "Enter" || event.key === " ")) {
+          event.preventDefault();
+          setOpen(value => !value);
+        }
+      }}
+      style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+        lineHeight: "30px", cursor: clipped ? "pointer" : undefined }}>
+      {name}
+    </span>
+    {open && <span ref={popup} id={id} style={{
+      position: "absolute", top: "calc(100% + 4px)", left: 12, right: 12,
+      maxWidth: 640, maxHeight: "30vh", overflowY: "auto", overscrollBehavior: "contain",
+      overflowWrap: "anywhere", whiteSpace: "pre-wrap", boxSizing: "border-box",
+      padding: "8px 12px", fontSize: 13, fontWeight: 600, lineHeight: 1.55,
+      color: "var(--text-primary)", background: "var(--menu-bg)",
+      border: "1px solid var(--menu-border)", borderRadius: 9,
+      boxShadow: "0 4px 14px rgba(15, 23, 42, .12)", userSelect: "text",
+    }}>{name}</span>}
+  </>;
 }

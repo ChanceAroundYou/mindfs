@@ -14,7 +14,25 @@ with sync_playwright() as pw:
         page.on("pageerror", lambda err: print(err))
         page.set_content('<body style="margin:0"><div id="root" style="height:100vh;display:flex;flex-direction:column"></div></body>')
         page.add_script_tag(path=str(bundle))
+        title = page.get_by_role("button", name="将 #313")
+        assert page.get_by_text("短标题").get_attribute("role") is None
+        before = page.get_by_text("短标题").bounding_box()
+        title.click()
+        popup = page.locator('[id="' + title.get_attribute("aria-controls") + '"]')
+        assert popup.inner_text() == title.inner_text()
+        box = popup.bounding_box()
+        assert box["y"] >= 36 and box["x"] >= 0 and box["x"] + box["width"] <= width
+        assert popup.evaluate("el => el.scrollWidth <= el.clientWidth")
+        assert page.get_by_text("短标题").bounding_box() == before
+        title.click()
+        assert not popup.count()
+        title.press("Enter")
+        assert popup.is_visible()
+        page.keyboard.press("Escape")
+        assert not popup.count()
+        title.click()
         page.get_by_text("Demo project", exact=True).click()
+        assert not popup.count()
         assert page.locator("body").get_attribute("data-target") == "demo/pc"
         page.get_by_role("button", name="项目菜单").click()
         files = page.get_by_role("button", name="打开项目文件")

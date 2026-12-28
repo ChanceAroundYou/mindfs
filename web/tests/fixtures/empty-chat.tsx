@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
+import { SessionViewerHeader } from "../../src/components/session/SessionViewerHeader";
 import { SessionMainContent } from "../../src/components/app/SessionMainContent";
 import { ComposerTopChips } from "../../src/components/action/ComposerTopChips";
 import { ProjectNavigation } from "../../src/layout/ProjectNavigation";
@@ -14,6 +15,8 @@ function App() {
   return <ProjectNavigation.Provider value={{node:"pc", projects:[project], chat:record, choose:()=>{}}}>
     <MobileSidebarToggleContext.Provider value={{isMobile:phone,leftOpen:false,rightOpen:false,
       leftLabel:"left",rightLabel:"right",toggle:()=>{}}}>
+      <SessionViewerHeader rootId="demo" displayName={"将 #313 修复合并到主分支 " + "long-title-".repeat(25)} />
+      <SessionViewerHeader rootId="demo" displayName="短标题" />
       <SessionMainContent {...{mainView:"chat",currentRootId:"demo",getDisplayNodeColor:()=>null,
         actionHandlers:{open_dir:({root,nodeId}:any)=>record("files-"+root,nodeId)}, t:(key:string)=>key} as any} />
       <ComposerTopChips {...{currentRootId:"demo",currentRootIsGitRepo:true,mode:"chat",agent:"claude",
