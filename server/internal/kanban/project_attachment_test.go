@@ -1,14 +1,152 @@
 package kanban
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"fmt"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
+
+// This exercises the project-main tool handlers with two independently stored
+// uploads that had the same client-side basename. The returned pixels, rather
+// than the names or references, identify which message/order was read.
+func TestProjectAttachmentToolImageIdentityAcrossMessages(t *testing.T) {
+	f := newLCDialogActionFixture(t, "proj_media_image_identity", nil)
+	root, err := f.svc.Roots.GetRoot(f.rootID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cap := lcVerifiedReadCap()
+	cap.Adapter = "codex"
+	f.svc.SetProjectDialogReadGrant(&ProjectDialogReadGrant{ActorID: "owner", ProjectID: f.ref.ProjectID, RootInstance: f.ref.RootInstance, RootPath: root.RootPath, Capability: cap})
+	f.svc.ProjectTaskIntake = func(context.Context, ProjectContext, string, string, func() error) (string, error) {
+		panic("unexpected write")
+	}
+	dir := filepath.Join(root.SharedMetaDir(), "upload", "2026-12-27")
+	if err = os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	writeMarked := func(name string, mark color.Color) {
+		t.Helper()
+		img := image.NewRGBA(image.Rect(0, 0, 32, 32))
+		for y := 0; y < 32; y++ {
+			for x := 0; x < 32; x++ {
+				img.Set(x, y, mark)
+			}
+		}
+		file, e := os.Create(filepath.Join(dir, name))
+		if e != nil {
+			t.Fatal(e)
+		}
+		if e = png.Encode(file, img); e != nil {
+			file.Close()
+			t.Fatal(e)
+		}
+		if e = file.Close(); e != nil {
+			t.Fatal(e)
+		}
+	}
+	writeMarked("same.png", color.RGBA{R: 240, G: 20, B: 20, A: 255})
+	writeMarked("same (1).png", color.RGBA{R: 20, G: 30, B: 240, A: 255})
+	post := func(clientID, path string) ProjectDialogMessage {
+		t.Helper()
+		msg, _, e := f.svc.PostProjectDialogMessage(t.Context(), ProjectDialogMessageInput{
+			RootID: f.rootID, Ref: f.ref, Origin: ProjectDialogOriginUser, Source: "workspace", Timeline: "project-main",
+			ClientMessageID: clientID, Body: "inspect upload\n[file: .mindfs/upload/2026-12-27/" + path + "]",
+		})
+		if e != nil {
+			t.Fatal(e)
+		}
+		return msg
+	}
+	first := post("image-first", "same.png")
+	second := post("image-second", "same (1).png")
+	decodeMark := func(raw string) color.RGBA {
+		t.Helper()
+		const prefix = "data:image/jpeg;base64,"
+		if !strings.HasPrefix(raw, prefix) {
+			t.Fatalf("tool returned non-image result: %q", raw)
+		}
+		data, e := base64.StdEncoding.DecodeString(strings.TrimPrefix(raw, prefix))
+		if e != nil {
+			t.Fatal(e)
+		}
+		img, e := jpeg.Decode(bytes.NewReader(data))
+		if e != nil {
+			t.Fatal(e)
+		}
+		r, g, b, _ := img.At(img.Bounds().Dx()/2, img.Bounds().Dy()/2).RGBA()
+		return color.RGBA{R: uint8(r >> 8), G: uint8(g >> 8), B: uint8(b >> 8), A: 255}
+	}
+	assertMark := func(got color.RGBA, want color.RGBA) {
+		t.Helper()
+		for _, pair := range [][2]uint8{{got.R, want.R}, {got.G, want.G}, {got.B, want.B}} {
+			delta := int(pair[0]) - int(pair[1])
+			if delta < -25 || delta > 25 {
+				t.Fatalf("decoded center pixel = %+v, want near %+v", got, want)
+			}
+		}
+	}
+	turnIndex := 0
+	f.agent.run = func(ctx context.Context, req RouterAgentRequest) (RouterAgentResult, error) {
+		turnIndex++
+		tools := map[string]RouterToolSpec{}
+		for _, tool := range req.Tools {
+			tools[tool.Name] = tool
+		}
+		view := tools["router_view_image"].Handler
+		list := tools["router_list_attachments"].Handler
+		if view == nil || list == nil {
+			return RouterAgentResult{}, fmt.Errorf("media tools missing")
+		}
+		if req.Prompt == "" {
+			return RouterAgentResult{}, fmt.Errorf("empty prompt")
+		}
+		if req.SessionKey == "" {
+			return RouterAgentResult{}, fmt.Errorf("empty session")
+		}
+		if turnIndex == 1 {
+			got, e := view(ctx, []byte(`{"order":1}`))
+			if e != nil {
+				return RouterAgentResult{}, e
+			}
+			assertMark(decodeMark(got), color.RGBA{R: 240, G: 20, B: 20, A: 255})
+		} else {
+			listed, e := list(ctx, []byte(`{}`))
+			if e != nil || !strings.Contains(listed, second.ID) || !strings.Contains(listed, first.ID) {
+				return RouterAgentResult{}, fmt.Errorf("attachment list lost current/history: %s (%v)", listed, e)
+			}
+			for _, probe := range []struct {
+				args string
+				want color.RGBA
+			}{{`{"order":1}`, color.RGBA{R: 20, G: 30, B: 240, A: 255}}, {fmt.Sprintf(`{"message_id":%q,"order":1}`, first.ID), color.RGBA{R: 240, G: 20, B: 20, A: 255}}} {
+				got, e := view(ctx, []byte(probe.args))
+				if e != nil {
+					return RouterAgentResult{}, e
+				}
+				assertMark(decodeMark(got), probe.want)
+			}
+			if got, e := view(ctx, []byte(fmt.Sprintf(`{"message_id":%q,"order":2}`, first.ID))); e == nil || got != "" {
+				return RouterAgentResult{}, fmt.Errorf("out-of-range order accepted: %q %v", got, e)
+			}
+		}
+		return RouterAgentResult{SessionKey: req.SessionKey, FinalText: "verified image pixels"}, nil
+	}
+	for _, msg := range []ProjectDialogMessage{first, second} {
+		if _, err = f.svc.RunProjectDialogTurn(t.Context(), msg, 10*time.Second); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
 
 func TestProjectAttachments(t *testing.T) {
 	f := newLCDialogActionFixture(t, "proj_media", nil)
