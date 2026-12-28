@@ -417,7 +417,7 @@ func TestLCProjectDialogAction(t *testing.T) {
 		if rxDiscoverErr != nil {
 			t.Fatalf("discover revoked pilot: %v", rxDiscoverErr)
 		}
-		lcRequireActionErr(t, rxToolErr, ErrProjectDialogActionPilotStale, "revoked or replaced")
+		lcRequireActionErr(t, rxToolErr, ErrProjectDialogActionPilotStale, "project binding changed")
 		lcRequireNoWrites(t, rx.mustActionState(t), 1)
 	})
 
@@ -451,7 +451,7 @@ func TestLCProjectDialogAction(t *testing.T) {
 			t.Fatalf("stale binding pilot exposed %q", projectActionToolName)
 		}
 		status = staleRev.svc.ProjectDialogActionPilotStatus(context.Background(), staleRev.mainBinding(t))
-		if status.Eligible || !strings.Contains(status.Reason, "main binding does not match task binding") {
+		if status.Eligible || status.Piloted || status.TaskID != "" || status.Reason != "project task binding unavailable" {
 			t.Fatalf("stale binding status=%+v", status)
 		}
 		lcRequireNoWrites(t, staleRev.mustActionState(t), 0)

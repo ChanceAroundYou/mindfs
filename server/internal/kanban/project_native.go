@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS project_route_history(
 CREATE VIEW IF NOT EXISTS project_task_routes AS
 SELECT c.root_id,c.task_id,c.project_id,c.context_key,c.owner_id,c.node_id,c.root_instance,
  c.revision AS binding_revision,c.task_id AS binding_task_id,c.session_key,
- 'project' AS owner_side, CASE WHEN h.stopped=1 THEN 'frozen' ELSE 'active' END AS phase,
+ 'project' AS owner_side, CASE WHEN h.stopped<>0 THEN 'frozen' ELSE 'active' END AS phase,
  COALESCE(h.generation,c.revision) AS generation,c.created_at,c.updated_at,
  COALESCE(NULLIF(h.receipt_revision,0),c.revision) AS receipt_revision
 FROM project_contexts c
@@ -65,7 +65,7 @@ func ensureNativeTaskRoutes(ctx context.Context, db *sql.DB) error {
 		}
 		_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO project_route_history
    SELECT c.root_id,c.task_id,c.project_id,c.root_instance,c.binding_revision,c.generation,`+receipt+`,`+legacy+`,
-     (c.phase<>'active' OR c.owner_side<>'project' OR `+stopped+`)
+     CASE WHEN `+stopped+` OR c.owner_side<>'project' THEN 1 WHEN c.phase='frozen' THEN 2 ELSE 0 END
    FROM project_task_cutover c `+join)
 		if err != nil {
 			return err
@@ -137,4 +137,45 @@ func (s *Service) ProjectTaskRoute(ctx context.Context, root, id string) (Projec
 	r.Eligible = status.Eligible && status.CutoverGeneration == state.Generation && scope == s.taskPilot(root, id)
 	r.Revision = scope.revision()
 	return r, nil
+}
+
+// Only a historical pause (2) can be lifted by ordinary task start/resume.
+// Revocations and ambiguous rollbacks (1) are never converted into permission.
+// No fresh task ever writes a history row.
+func resumeMigratedProjectPause(ctx context.Context, store *TaskStore, task Task) error {
+	exists, err := projectExecTablePresent(ctx, store.db, "project_route_history")
+	if err != nil || !exists {
+		return err
+	}
+	var stopped int
+	err = store.db.QueryRowContext(ctx, `SELECT h.stopped FROM project_route_history h
+ JOIN project_task_routes r ON r.root_id=h.root_id AND r.task_id=h.task_id AND r.project_id=h.project_id
+ AND r.root_instance=h.root_instance AND r.binding_revision=h.revision AND r.generation=h.generation
+ WHERE h.root_id=? AND h.task_id=? AND h.stopped<>0`, store.root.ID, task.ID).Scan(&stopped)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if stopped != 2 || task.ArchivedAt != "" || task.Status != StatusPending {
+		return ErrProjectCutoverFrozen
+	}
+	result, err := store.db.ExecContext(ctx, `UPDATE project_route_history AS h SET stopped=0
+ WHERE h.root_id=? AND h.task_id=? AND h.stopped=2
+ AND EXISTS(SELECT 1 FROM project_task_routes r JOIN tasks t ON t.id=r.task_id AND t.root_id=r.root_id
+ WHERE r.root_id=h.root_id AND r.task_id=h.task_id AND r.project_id=h.project_id AND r.root_instance=h.root_instance
+ AND r.binding_revision=h.revision AND r.generation=h.generation AND t.status='pending' AND t.archived_at='')
+ AND NOT EXISTS(SELECT 1 FROM project_task_cutover_claims a WHERE a.root_id=h.root_id AND a.task_id=h.task_id AND a.state<>'resolved')`, store.root.ID, task.ID)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return ErrProjectCutoverFrozen
+	}
+	return nil
 }

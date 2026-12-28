@@ -63,10 +63,8 @@ func TestSetTaskArchivedDoesNotLogNoopEvents(t *testing.T) {
 	}
 }
 
-// completed_at 与归档标记同一条口径：任何把任务拉回非终态的写入都意味着「这条
-// 任务又没完成了」，旧封板时间必须清掉。显式重试（createWorkflowNodeAttempt）正是
-// 用 UpdateTaskStatus 把 fail/cancelled 任务复活成 running，而不是走 ReopenTask；
-// 不清 completed_at 会让卡片继续带着上一轮的完成时间。
+// Explicit reopen clears the old completion and archive timestamps. A status
+// write alone must not bring a terminal task back into execution.
 func TestUpdateTaskStatusClearsCompletedAtWhenLeavingTerminal(t *testing.T) {
 	ctx := context.Background()
 	store, _, _ := newDirectReplyRecoveryFixture(t, "task-completed-at", "sess-completed-at", StatusRunning)
@@ -82,6 +80,12 @@ func TestUpdateTaskStatusClearsCompletedAtWhenLeavingTerminal(t *testing.T) {
 		t.Fatal("fixture: terminal status must record completed_at")
 	}
 
+	if err := store.UpdateTaskStatus(ctx, "task-completed-at", StatusRunning, false); err == nil {
+		t.Fatal("implicit reopen bypassed terminal seal")
+	}
+	if err := store.ReopenTask(ctx, "task-completed-at"); err != nil {
+		t.Fatal(err)
+	}
 	if err := store.UpdateTaskStatus(ctx, "task-completed-at", StatusRunning, false); err != nil {
 		t.Fatalf("UpdateTaskStatus(running): %v", err)
 	}

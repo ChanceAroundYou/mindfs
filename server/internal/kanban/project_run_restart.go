@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -34,13 +35,16 @@ func guardProjectRunRestartTx(ctx context.Context, tx *sql.Tx, prior, next *Runf
 		cutoff = t
 	}
 	// Accepted owner evidence belongs to the immediately preceding run.
-	var acceptedAt string
-	err = tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(created_at),'') FROM task_events WHERE task_id=? AND type='project_effect' AND json_extract(payload_json,'$.kind')='record_acceptance' AND json_extract(payload_json,'$.owner_outcome')='complete' AND json_extract(payload_json,'$.run_id')=?`, prior.TaskID, prior.ID).Scan(&acceptedAt)
-	if err != nil {
+	var acceptedAt, action, outcome string
+	err = tx.QueryRowContext(ctx, `SELECT created_at,COALESCE(json_extract(payload_json,'$.action_id'),''),COALESCE(json_extract(payload_json,'$.owner_outcome'),'')
+ FROM task_events WHERE task_id=? AND type='project_effect' AND json_extract(payload_json,'$.kind')='record_acceptance'
+ AND json_extract(payload_json,'$.run_id')=? ORDER BY rowid DESC LIMIT 1`, prior.TaskID, prior.ID).Scan(&acceptedAt, &action, &outcome)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
+	verified, _ := ctx.Value(verifiedStageKey{}).(string)
 	fact := "accepted:" + prior.ID
-	if !parseRouterTime(acceptedAt).After(cutoff) {
+	if outcome != "complete" || action == "" || action != verified || !parseRouterTime(acceptedAt).After(cutoff) {
 		var body, at string
 		err = tx.QueryRowContext(ctx, `SELECT json_extract(brief_json,'$.trigger.user_message.body'),COALESCE(NULLIF(json_extract(brief_json,'$.trigger.user_message.at'),''),created_at) FROM router_decisions WHERE task_id=? AND trigger_kind=? AND json_valid(brief_json) AND json_type(brief_json,'$.trigger.user_message.body')='text' ORDER BY created_at DESC,id DESC LIMIT 1`, prior.TaskID, string(RouterTriggerUserMessage)).Scan(&body, &at)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -56,7 +60,7 @@ func guardProjectRunRestartTx(ctx context.Context, tx *sql.Tx, prior, next *Runf
 		if body == "" || !parseRouterTime(at).After(cutoff) {
 			return errProjectRepairNoNewFact
 		}
-		fact = "user_message:" + projectPayloadHash(body)
+		fact = "user_message:" + projectPayloadHash(strings.TrimSpace(body))
 		var consumed bool
 		err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM runflow_events e JOIN runflows r ON r.id=e.run_id WHERE r.task_id=? AND e.type=? AND json_extract(e.payload_json,'$.project_repair_fact')=?)`, prior.TaskID, projectCorrectionFactEvent, fact).Scan(&consumed)
 		if err != nil {
@@ -110,14 +114,46 @@ func projectUserMessageTx(ctx context.Context, tx *sql.Tx, taskID, messageID str
 			return "", "", sql.ErrNoRows
 		}
 	}
-	query := `SELECT m.body,m.created_at FROM project_dialog_messages m JOIN project_contexts c ON c.project_id=m.project_id AND c.root_id=m.root_id AND c.owner_id=m.owner_id JOIN tasks t ON t.id=c.task_id AND t.root_id=c.root_id WHERE c.task_id=? AND m.origin=? AND (m.context_key=c.context_key OR m.context_key=?)`
+	// A workspace question, system-generated proposal or instruction for a
+	// sibling task is never a reason to start this task again. The ordinary
+	// task conversation is forwarded to project-main with a typed source.
+	query := `SELECT m.body,m.created_at FROM project_dialog_messages m
+ JOIN project_contexts c ON c.project_id=m.project_id AND c.root_id=m.root_id AND c.owner_id=m.owner_id
+ JOIN tasks t ON t.id=c.task_id AND t.root_id=c.root_id
+ WHERE c.task_id=? AND m.origin=? AND c.context_key='task-'||t.id AND m.source<>'pilot'
+ AND (m.context_key=c.context_key OR
+ (m.context_key=? AND m.timeline='task-instruction' AND m.source='task:'||t.id)`
 	args := []any{taskID, ProjectDialogOriginUser, ProjectMainContextKey}
 	if messageID != "" {
-		query += ` AND m.id=?`
-		args = append(args, messageID)
+		// A repair may explicitly cite a workspace instruction naming this
+		// card. Never pick a generic project message as an implicit restart.
+		query += ` OR (m.context_key=? AND m.source='workspace' AND m.timeline='project-main' AND instr(m.body,t.id)>0)) AND m.id=?`
+		args = append(args, ProjectMainContextKey, messageID)
+	} else {
+		query += ")"
 	}
 	query += ` ORDER BY m.created_at DESC,m.seq DESC LIMIT 1`
 	var body, at string
 	err := tx.QueryRowContext(ctx, query, args...).Scan(&body, &at)
 	return body, at, err
+}
+
+// Check the actual delivery outside the SQLite writer lock. The transaction
+// then checks that this is still the latest applied decision for this run.
+type verifiedStageKey struct{}
+
+func (e *projectRunflowActionExecutor) withVerifiedStage(ctx context.Context, task Task) context.Context {
+	run, found, err := e.svc.runflowForTask(ctx, e.store, task.ID)
+	if err != nil || !found || run == nil {
+		return ctx
+	}
+	prior, err := lastOwnerReceipt(ctx, e.store, task.ID, run.ID)
+	if err != nil || prior.decision == nil || prior.decision.Outcome != "complete" {
+		return ctx
+	}
+	evidence, err := readOwnerEvidence(ctx, e.svc, e.store, task, run, prior)
+	if err != nil || !strings.HasPrefix(prior.stamp, "owner:"+evidence.baseline.Commit+":"+evidence.digest+":") {
+		return ctx
+	}
+	return context.WithValue(ctx, verifiedStageKey{}, prior.action)
 }

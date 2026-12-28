@@ -164,3 +164,37 @@ func TestNativeProjectObservesWakeAndDueEvents(t *testing.T) {
 		t.Fatalf("events=%d err=%v", len(got), err)
 	}
 }
+
+func TestNativeMigratedPauseAndTimedReceipt(t *testing.T) {
+	f := nativeDialogFixture(t, "native-hold", nil)
+	ctx := t.Context()
+	f.svc.SetApprovalUserProvider(func() string { return "owner" })
+	db := f.store.db
+	a, b := f.tasks["task-a"], f.tasks["task-b"]
+	if _, err := db.Exec(historicalRouteDDL + `
+ INSERT INTO project_task_cutover SELECT root_id,task_id,project_id,context_key,owner_id,node_id,root_instance,binding_revision,binding_task_id,session_key,owner_side,'frozen',3,created_at,updated_at FROM project_task_routes;
+ DROP VIEW project_task_routes`); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensurePilotRegistration(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	expiry := time.Now().Add(time.Hour).UnixNano()
+	if _, err := db.Exec(`INSERT INTO project_pilot_registration(root_id,actor_id,project_id,root_instance,task_id,binding_revision,generation,expires_ns,owner_revision,revoked)
+ SELECT root_id,'owner',project_id,root_instance,task_id,binding_revision,generation,?,0,task_id=? FROM project_task_cutover`, expiry, b); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureProjectContextSchema(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.RunNow(ctx, MoveInput{RootID: f.rootID, TaskID: b}); !errors.Is(err, ErrProjectCutoverFrozen) {
+		t.Fatalf("revocation bypassed: %v", err)
+	}
+	if _, err := f.svc.RunNow(ctx, MoveInput{RootID: f.rootID, TaskID: a}); err != nil {
+		t.Fatal(err)
+	}
+	p := f.svc.taskPilot(f.rootID, a)
+	if p == nil || p.revision() == expiry || !f.svc.projectIntentRevisionMatches(ctx, f.binds["main"], p, expiry) || f.svc.projectIntentRevisionMatches(ctx, f.binds["main"], p, expiry+1) {
+		t.Fatalf("historical receipt mismatch: %+v", p)
+	}
+}

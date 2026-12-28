@@ -57,12 +57,16 @@ func TestProjectNewRunAllowsAcceptedStage(t *testing.T) {
 	if err := store.SaveRunflow(ctx, first); err != nil {
 		t.Fatal(err)
 	}
-	ev := TaskEvent{ID: "accepted-stage", TaskID: first.TaskID, Type: "project_effect", Payload: eventPayload(map[string]any{"kind": "record_acceptance", "owner_outcome": "complete", "run_id": first.ID}), CreatedAt: time.Now().UTC().Add(time.Second)}
+	ev := TaskEvent{ID: "accepted-stage", TaskID: first.TaskID, Type: "project_effect", Payload: eventPayload(map[string]any{"kind": "record_acceptance", "owner_outcome": "complete", "action_id": "accepted", "run_id": first.ID}), CreatedAt: time.Now().UTC().Add(time.Second)}
 	if err := store.AddEvent(ctx, ev); err != nil {
 		t.Fatal(err)
 	}
 	next := &Runflow{ID: "restart-stage-2", TaskID: first.TaskID, Revision: 1, Graph: agentGraph("next")}
-	if err := store.CreateRunflowAndSetEngine(context.WithValue(ctx, projectRunStartFactKey{}, true), next); err != nil {
+	pctx := context.WithValue(ctx, projectRunStartFactKey{}, true)
+	if err := store.CreateRunflowAndSetEngine(pctx, next); !errors.Is(err, errProjectRepairNoNewFact) {
+		t.Fatalf("unverified stage: %v", err)
+	}
+	if err := store.CreateRunflowAndSetEngine(context.WithValue(pctx, verifiedStageKey{}, "accepted"), next); err != nil {
 		t.Fatalf("accepted next stage: %v", err)
 	}
 }
@@ -94,6 +98,18 @@ func TestProjectNewRunAcceptsBoundProjectUserMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	next := &Runflow{ID: "restart-project-next", TaskID: first.TaskID, Revision: 1, Graph: agentGraph("next")}
+	pctx := context.WithValue(ctx, projectRunStartFactKey{}, true)
+	for _, source := range []string{"workspace", "pilot", "task:sibling"} {
+		if _, err := store.db.ExecContext(ctx, `UPDATE project_dialog_messages SET source=?,timeline='task-instruction' WHERE id='project-user-msg'`, source); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.CreateRunflowAndSetEngine(pctx, next); !errors.Is(err, errProjectRepairNoNewFact) {
+			t.Fatalf("unrelated %s restarted task: %v", source, err)
+		}
+	}
+	if _, err := store.db.ExecContext(ctx, `UPDATE project_dialog_messages SET source=? WHERE id='project-user-msg'`, "task:"+first.TaskID); err != nil {
+		t.Fatal(err)
+	}
 	if err = store.CreateRunflowAndSetEngine(context.WithValue(ctx, projectRunStartFactKey{}, true), next); err != nil {
 		t.Fatalf("project message: %v", err)
 	}

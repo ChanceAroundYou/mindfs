@@ -65,6 +65,7 @@ func (e *projectRunflowActionExecutor) Execute(ctx context.Context, action Proje
 		return ProjectActionExecutionReceipt{}, err
 	}
 	if existing.State != ProjectActionExecutionStarted {
+		ctx = e.withVerifiedStage(ctx, task)
 		if err := preflightProjectRunRestart(ctx, e.store, action.TaskID); err != nil {
 			return ProjectActionExecutionReceipt{}, err
 		}

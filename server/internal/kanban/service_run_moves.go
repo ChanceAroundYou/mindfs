@@ -49,6 +49,9 @@ func (s *Service) Resume(ctx context.Context, in MoveInput) (TaskDetail, error) 
 	if err := rejectActiveTerminalScope(ctx, store, task.ID); err != nil {
 		return TaskDetail{}, err
 	}
+	if err := resumeMigratedProjectPause(ctx, store, task); err != nil {
+		return TaskDetail{}, err
+	}
 	if _, wf, werr := s.runflowForTask(ctx, store, task.ID); werr != nil {
 		return TaskDetail{}, werr
 	} else if wf {
@@ -89,6 +92,9 @@ func (s *Service) RunNow(ctx context.Context, in MoveInput) (TaskDetail, error) 
 		return store.GetDetail(ctx, task.ID)
 	}
 	if err := rejectActiveTerminalScope(ctx, store, task.ID); err != nil {
+		return TaskDetail{}, err
+	}
+	if err := resumeMigratedProjectPause(ctx, store, task); err != nil {
 		return TaskDetail{}, err
 	}
 	if _, wf, werr := s.runflowForTask(ctx, store, task.ID); werr != nil {
