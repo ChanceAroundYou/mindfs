@@ -214,3 +214,27 @@ func TestTerminalScopeLateConfirmationCannotResealReopenedTask(t *testing.T) {
 		t.Fatalf("late confirmation changed scope: %+v err=%v", scope, err)
 	}
 }
+
+func TestTerminalScopeRecoveryUsesCurrentRootOnly(t *testing.T) {
+	ctx := t.Context()
+	store, svc, task, _, node, _, _ := lcStopScopeSetup(t, "recover-other-root")
+	if _, _, err := svc.sealAndRevokeTerminal(ctx, store, task, StatusSuccess, "operator completed"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CancelRunflowNode(ctx, node, "sealed"); err != nil {
+		t.Fatal(err)
+	}
+	before, err := store.GetTask(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := store.root
+	other.ID = "neighbor"
+	if err := svc.reconcileInterruptedTerminalScopes(ctx, &TaskStore{db: store.db, root: other}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := store.GetTask(ctx, task.ID)
+	if err != nil || after.Status != before.Status || after.LastError != before.LastError {
+		t.Fatalf("neighbor modified task: %v %v", after.Status, err)
+	}
+}
