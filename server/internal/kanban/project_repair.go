@@ -8,6 +8,17 @@ import (
 	"time"
 )
 
+// A worker may return blocked without asking a question. It has finished
+// this attempt, but only an explicit project instruction may continue it.
+// Do not change the retry rules for automatic supervision.
+func projectDependencyBlocked(row RunflowNode) bool {
+	reason, _ := row.Output["reason"].(string)
+	return row.Status == RunflowNodePending && row.PendingReason == "" && row.NotBefore == "" &&
+		!row.FinishedAt.IsZero() && strings.TrimSpace(row.SessionKey) != "" &&
+		row.Output["outcome"] == "blocked" && strings.TrimSpace(reason) != "" &&
+		row.Output["question"] == nil && row.Output["unverified"] == nil && row.Output[WorkflowParkOutputKey] == nil
+}
+
 // Check the original task and execution row without scheduling any work.
 func (s *Service) preflightProjectRepair(ctx context.Context, rootID, taskID, runID, runflowNodeID, instruction string) (RunflowNode, error) {
 	instruction = strings.TrimSpace(instruction)
@@ -33,14 +44,15 @@ func (s *Service) preflightProjectRepair(ctx context.Context, rootID, taskID, ru
 		return RunflowNode{}, err
 	}
 	node, ok := workflowNodeByID(run.Graph, row.NodeID)
-	if row.RunID != run.ID || row.LoopPath != "" || !ok || node.Kind != NodeKindAgent || (row.Status != RunflowNodeSuccess && row.Status != RunflowNodeFail && row.Status != RunflowNodeCancelled) {
+	blocked := projectDependencyBlocked(row)
+	if row.RunID != run.ID || row.LoopPath != "" || !ok || node.Kind != NodeKindAgent || (row.Status != RunflowNodeSuccess && row.Status != RunflowNodeFail && row.Status != RunflowNodeCancelled && !blocked) {
 		return RunflowNode{}, fmt.Errorf("%w: node is not a settled top-level agent", ErrRunflowNodeNotActionable)
 	}
 	open, err := store.ListOpenRunflowNodes(ctx, run.ID)
 	if err != nil {
 		return RunflowNode{}, err
 	}
-	if len(open) != 0 {
+	if len(open) != 0 && !(blocked && len(open) == 1 && open[0].ID == row.ID) {
 		return RunflowNode{}, fmt.Errorf("%w: run has active or waiting nodes", ErrRunflowNodeNotActionable)
 	}
 	asks, err := NewPendingAskStore(store.db).ListOpenPendingAsks(ctx, PendingAskFilter{TaskID: taskID, Kind: PendingAskKindQuestion})

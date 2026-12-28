@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"reflect"
 	"time"
 )
 
@@ -27,6 +28,18 @@ func (s *TaskStore) requeueNode(ctx context.Context, source *Runflow, old, next 
 	}
 	defer tx.Rollback()
 	now := time.Now().UTC()
+	// In contrast with a terminal repair, the blocked row stays pending.
+	// Re-read its evidence inside the transaction so an intervening wait or
+	// approval cannot be cleared by a stale request.
+	if old.Status == RunflowNodePending && ctx.Value(projectRepairGuardKey{}) != nil {
+		current, err := scanRunflowNode(tx.QueryRowContext(ctx, "SELECT "+runflowNodeColumns+" FROM runflow_nodes WHERE id=?", old.ID))
+		if err != nil {
+			return RunflowNode{}, false, err
+		}
+		if !projectDependencyBlocked(*current) || !current.FinishedAt.Equal(old.FinishedAt) || !sameExecutionBinding(old, *current) || !reflect.DeepEqual(current.Output, old.Output) {
+			return RunflowNode{}, false, ErrRunflowNodeNotActionable
+		}
+	}
 	res, err := tx.ExecContext(ctx, `UPDATE runflow_nodes SET status=?,session_key=?,binding_version=?,execution_gen=?,model=?,input_json=?,output_json='{}',pending_reason='',started_at='',finished_at='',not_before=?,updated_at=?
  WHERE id=? AND run_id=? AND node_id=? AND status=? AND session_key=? AND binding_version=? AND execution_gen=?`, RunflowNodePending, next.SessionKey, next.BindingVersion, next.ExecutionGen, next.Model, input, next.NotBefore, now.Format(time.RFC3339Nano), old.ID, old.RunID, old.NodeID, old.Status, old.SessionKey, old.BindingVersion, old.ExecutionGen)
 	if err != nil {

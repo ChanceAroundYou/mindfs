@@ -27113,6 +27113,7 @@ groups:
       - 'server/internal/kanban/project_closeout_context_test.go:func TestProjectCloseoutHint('
       - 'server/internal/kanban/project_repair.go:func guardProjectRepairTx('
       - 'server/internal/kanban/project_repair_test.go:func TestProjectRepairTransactionRejectsStalePreflight('
+      - 'server/internal/kanban/project_repair_test.go:func TestProjectRepairBlockedDependency('
       - 'server/internal/api/project_closeout_integration_test.go:func TestProjectCloseoutHTTPOriginalApprovals('
       - 'server/internal/kanban/project_action_turn.go:func executeProjectActionTool('
       - 'server/internal/kanban/project_action_turn.go:func prepareProjectActionLocked('

@@ -118,3 +118,79 @@ func TestProjectRepairTransactionRejectsStalePreflight(t *testing.T) {
 		})
 	}
 }
+
+func TestProjectRepairBlockedDependency(t *testing.T) {
+	for _, tc := range []struct {
+		name, wait, outcome, question string
+		allow                         bool
+	}{
+		{"resolved dependency", "", "blocked", "", true},
+		{"approval", RunflowNodePendingReasonAwaitingApproval, "blocked", "", false},
+		{"question", RunflowNodePendingReasonAwaitingAnswer, "blocked", "why", false},
+		{"hidden question", "", "blocked", "why", false},
+		{"user", RunflowNodePendingReasonAwaitingUser, "blocked", "", false},
+		{"reconcile", RunflowNodePendingReasonRecoveryRequired, "blocked", "", false},
+		{"no result", "", "", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			store, svc, run, root := newWorkflowCommentFixture(t, "repair-task", "repair-run", agentGraph("worker"))
+			row := startWorkflowAgentNode(t, store, run.ID, "worker", "bound")
+			row.PendingReason = tc.wait
+			out := map[string]any{"outcome": tc.outcome, "reason": "needs verified baseline"}
+			if tc.question != "" {
+				out["question"] = tc.question
+			}
+			must(t, store.FinishRunflowNode(ctx, row, RunflowNodePending, out, time.Now(), WorkflowEventNodeBlocked, nil), "block")
+			svc.workflowDrives = map[string]*workflowDrive{workflowDriveKey(root.ID, run.TaskID): {done: make(chan struct{})}}
+			got, err := svc.requestProjectRepair(ctx, root.ID, run.TaskID, run.ID, row.ID, "verified baseline")
+			if !tc.allow {
+				if !errors.Is(err, ErrRunflowNodeNotActionable) {
+					t.Fatalf("unexpected repair: %+v %v", got, err)
+				}
+				return
+			}
+			must(t, err, "resume blocked worker")
+			if got.SessionKey != "bound" || got.ID != row.ID || got.ExecutionGen != row.ExecutionGen+1 || got.Input["user_answer"] != "verified baseline" || !isRouterNodeAnswer(got.Input) {
+				t.Fatalf("wrong resumed worker: %+v", got)
+			}
+			if _, err := svc.requestProjectRepair(ctx, root.ID, run.TaskID, run.ID, row.ID, "verified baseline"); !errors.Is(err, ErrRunflowNodeNotActionable) {
+				t.Fatalf("replay: %v", err)
+			}
+		})
+	}
+}
+
+func TestProjectRepairBlockedTransactionRejectsChangedEvidence(t *testing.T) {
+	for _, change := range []string{"approval", "output", "question", "open node"} {
+		t.Run(change, func(t *testing.T) {
+			ctx := t.Context()
+			store, svc, run, root := newWorkflowCommentFixture(t, "repair-task", "repair-run", agentGraph("worker", "other"))
+			row := startWorkflowAgentNode(t, store, run.ID, "worker", "bound")
+			out := map[string]any{"outcome": "blocked", "reason": "needs baseline"}
+			must(t, store.FinishRunflowNode(ctx, row, RunflowNodePending, out, time.Now(), WorkflowEventNodeBlocked, nil), "block")
+			row, err := svc.preflightProjectRepair(ctx, root.ID, run.TaskID, run.ID, row.ID, "verified baseline")
+			must(t, err, "preflight")
+			switch change {
+			case "approval":
+				_, err = store.db.ExecContext(ctx, "UPDATE runflow_nodes SET pending_reason=? WHERE id=?", RunflowNodePendingReasonAwaitingApproval, row.ID)
+			case "output":
+				_, err = store.db.ExecContext(ctx, "UPDATE runflow_nodes SET output_json=json_set(output_json,'$.summary','new evidence') WHERE id=?", row.ID)
+			case "question":
+				_, err = store.db.ExecContext(ctx, `INSERT INTO pending_asks(id,task_id,source,kind,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)`, "q", run.TaskID, "router", "question", "pending", "now", "now")
+			case "open node":
+				_, _, err = store.ClaimRunflowNode(ctx, RunflowNode{ID: "other-row", RunID: run.ID, NodeID: "other", Status: RunflowNodePending})
+			}
+			must(t, err, "change")
+			guardCtx := context.WithValue(ctx, projectRepairGuardKey{}, true)
+			_, won, err := store.createRetryRunflowNodeWithSessionMode(guardCtx, run, row, RouterSessionModeContinue, "bound")
+			if won || !errors.Is(err, ErrRunflowNodeNotActionable) {
+				t.Fatalf("won=%v err=%v", won, err)
+			}
+			fresh, err := store.RunflowNodeByID(ctx, row.ID)
+			if err != nil || fresh.ExecutionGen != row.ExecutionGen || fresh.Output["outcome"] != "blocked" || fresh.SessionKey != "bound" {
+				t.Fatalf("fresh=%+v err=%v", fresh, err)
+			}
+		})
+	}
+}

@@ -57,6 +57,9 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 			required = append(required, "items")
 		}
 		description := "对指定任务和当前 Run 执行" + kind + "。验收与完成必须有可核验的证据，归档只允许终态。"
+		if kind == "request_repair" {
+			description += "原执行已明确返回 blocked 且没有待答、审批或其他执行时，依赖解除后可携带核实依据请求原节点继续。"
+		}
 		if kind == "record_acceptance" {
 			description += "非文件成果先经 project_review，再使用 nonfile_evidence 的 node_id 和 evidence_ref 登记 independent_verification。"
 		}
@@ -332,6 +335,13 @@ func checkProjectCloseout(ctx context.Context, svc *Service, store *TaskStore, r
 		row, err := svc.preflightProjectRepair(ctx, root, task.ID, run.ID, a.NodeRunID, a.Instruction)
 		if err != nil {
 			return fail(err)
+		}
+		if projectDependencyBlocked(row) {
+			evidence, err := json.Marshal([]any{row.ID, row.BindingVersion, row.SessionKey, row.FinishedAt, row.Output})
+			if err != nil {
+				return fail(err)
+			}
+			stamp += ":" + projectPayloadHash(string(evidence))
 		}
 		return task, run, fmt.Sprintf("%s:%d:%s", stamp, row.ExecutionGen, row.Status), nil
 	}
