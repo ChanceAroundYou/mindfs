@@ -75,7 +75,10 @@ test("index.css 拼接结果与拆分前基线加 KaTeX 降级样式逐字节一
   const original = gitShow("web/src/index.css");
   const marker = ".markdown-document-shell {";
   assert.equal(original.split(marker).length, 2, "拆分前基线应有唯一的样式插入点");
-  const expected = original.replace(marker, readableMathErrors + marker);
+  const expected = original
+    .replace(marker, readableMathErrors + marker)
+    .replace("  --menu-bg: rgba(255, 252, 247, 0.96);\n", "  --menu-bg: rgba(255, 252, 247, 0.96);\n  --menu-solid-bg: #fffdf7;\n")
+    .replace("  --menu-bg: rgba(246, 248, 241, 0.96);\n", "  --menu-bg: rgba(246, 248, 241, 0.96);\n  --menu-solid-bg: #f6f8f1;\n");
   const actual = stripHubWrapper("src/index.css", flatten("src/index.css"));
   assert.equal(actual, expected, "src/index.css 的拼接结果与已确认的样式基线不符");
 });

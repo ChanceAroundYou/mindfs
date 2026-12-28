@@ -48,7 +48,7 @@ def verify(browser, root, width, height):
     managed = page.locator(".pr-managed")
     managed.locator("summary").click()
     expect(plan).not_to_have_attribute("open", "")
-    entries = managed.locator(".pr-managed-open")
+    entries = managed.locator(".pr-managed-row")
     expect(entries).to_have_count(3)
     rows = managed.locator("li")
     for i, (number, title, status) in enumerate([
@@ -60,7 +60,8 @@ def verify(browser, root, width, height):
         expect(entry).to_have_attribute("title", title)
         expect(rows.nth(i).locator("[data-status]")).to_have_text(status)
         expect(entry).to_contain_text(number)
-    expect(managed.locator(".pr-managed-check")).to_have_attribute("title", "复核未通过")
+    expect(rows.nth(0).locator("button")).to_have_count(1)
+    expect(rows.nth(0).locator(".pr-managed-state")).to_have_text("待答复")
     expect(managed).not_to_contain_text("worktree")
     assert rows.evaluate_all("""items => items.every(item =>
         item.offsetHeight <= 44 && item.scrollWidth <= item.clientWidth + 1)""")
@@ -69,8 +70,16 @@ def verify(browser, root, width, height):
     name.evaluate("el=>el.textContent='长标题'.repeat(60)")
     assert rows.first.evaluate("e=>e.offsetHeight <= 46 && e.scrollWidth <= e.clientWidth + 1")
     assert name.evaluate("e=>e.clientHeight <= 2 * parseFloat(getComputedStyle(e).lineHeight) + 1")
-    entries.nth(1).click()
+    expect(page.locator(".pr-managed-row")).to_have_count(3)
+    entries.nth(1).locator(".pr-managed-state").click()
     expect(page.locator("body")).to_have_attribute("data-opened", "a")
+    assert page.evaluate("openCount") == 1
+    assert page.evaluate("writes.length") == 0
+    entries.nth(2).focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("body")).to_have_attribute("data-opened", "c")
+    assert page.evaluate("openCount") == 2
+    assert page.evaluate("writes.length") == 0
     managed.locator("summary").click()
     page.evaluate("window.firstRequest = {model: snapshot.model, effort: snapshot.effort}")
     page.locator('button[title*="astra"]').click()
