@@ -13,33 +13,39 @@ import (
 
 func TestProjectToolProgress(t *testing.T) {
 	var progress projectToolProgress
+	dir := t.TempDir()
+	for _, k := range []string{"HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME"} {
+		t.Setenv(k, dir)
+	}
+	svc := kanban.NewService(singleRootProviderT{root: fs.NewRootInfo("r", "r", dir)})
+	svc.SetApprovalUserProvider(func() string { return "user" })
 	turn := &kanban.ProjectContextTurn{RootID: "r", ProjectID: "p", ContextKey: kanban.ProjectMainContextKey, SessionKey: "s", TurnID: "dialog:m"}
 	binding := kanban.ProjectContext{RootID: "r", ProjectID: "p", ContextKey: turn.ContextKey, SessionKey: "s"}
 	messages := []kanban.WorkspaceExchange{{ID: "m", State: "consumed"}, {ID: "other", State: "received"}}
 	calls := []kanban.RouterToolSpec{{Name: "inspect_task", Handler: func(ctx context.Context, _ json.RawMessage) (string, error) {
-		got := progress.snapshot(binding, messages)
+		got := progress.snapshot(binding, messages, svc)
 		if len(got["m"]) != 1 || got["m"][0].Status != "running" {
 			t.Fatalf("missing live action: %v", got)
 		}
 		return "hidden output", nil
 	}}}
-	handler := progress.instrument(turn, calls)[0].Handler
+	handler := progress.instrument(turn, calls, svc)[0].Handler
 	out, err := handler(t.Context(), json.RawMessage(`{"input":"hidden argument"}`))
 	if err != nil || out != "hidden output" {
 		t.Fatal(err)
 	}
-	got := progress.snapshot(binding, messages)
+	got := progress.snapshot(binding, messages, svc)
 	raw, _ := json.Marshal(got)
 	if len(got) != 1 || got["m"][0].Status != "complete" || strings.Contains(string(raw), "hidden") {
 		t.Fatalf("projection: %s", raw)
 	}
 	binding.RootID = "other"
-	if len(progress.snapshot(binding, messages)) != 0 {
+	if len(progress.snapshot(binding, messages, svc)) != 0 {
 		t.Fatal("cross-root leak")
 	}
 	binding.RootID = "r"
 	messages[0].State = "unverified"
-	if len(progress.snapshot(binding, messages)) != 0 {
+	if len(progress.snapshot(binding, messages, svc)) != 0 {
 		t.Fatal("unverified message exposed")
 	}
 }
@@ -50,6 +56,7 @@ func TestProjectToolProgress(t *testing.T) {
 type chatProgressAgent struct {
 	lcDialogAgent
 	progress *projectToolProgress
+	svc      *kanban.Service
 	live     func()
 	name     string
 }
@@ -64,7 +71,7 @@ func (a *chatProgressAgent) RunRouterTurn(ctx context.Context, req kanban.Router
 		}
 		return "private output", nil
 	}}
-	tool := a.progress.instrument(turn, []kanban.RouterToolSpec{spec})[0]
+	tool := a.progress.instrument(turn, []kanban.RouterToolSpec{spec}, a.svc)[0]
 	for range 10 {
 		if _, err := tool.Handler(ctx, nil); err != nil {
 			return kanban.RouterAgentResult{}, err
@@ -85,7 +92,7 @@ func TestProjectWorkspaceToolVisibility(t *testing.T) {
 	svc := kanban.NewService(singleRootProviderT{root: root})
 	svc.SetWriterGate(kanban.NewWriterGate())
 	app := &AppContext{Kanban: svc}
-	agent := &chatProgressAgent{progress: &app.projectTools}
+	agent := &chatProgressAgent{progress: &app.projectTools, svc: svc}
 	svc.SetRouterConfig(kanban.RouterConfig{Mode: kanban.RouterModeShadow, Agent: "claude-test"}.Normalized())
 	svc.SetRouterAgent(agent)
 	t.Cleanup(svc.RouterServiceForRoot(root.ID).Close)

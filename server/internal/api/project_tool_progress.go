@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 	"sync"
+	"time"
 
-	"mindfs/server/internal/controlsync/projectref"
 	"mindfs/server/internal/kanban"
 )
 
@@ -15,25 +15,26 @@ import (
 // arguments, return values, private transcript, or an adapter's error text.
 type projectToolProgress struct {
 	mu     sync.Mutex
-	serial uint64
-	recent []*projectToolEntry
+	active map[projectToolActiveKey]bool
 }
-type projectToolEntry struct {
-	ref                                projectref.ProjectRef
-	owner, root, project, key, message string
-	call                               projectToolCall
+type projectToolActiveKey struct {
+	root string
+	id   uint64
 }
+
 type projectToolCall struct {
 	ID     uint64 `json:"id"`
 	Name   string `json:"name"`
 	Status string `json:"status"`
 }
 
-func (p *projectToolProgress) instrument(turn *kanban.ProjectContextTurn, specs []kanban.RouterToolSpec) []kanban.RouterToolSpec {
-	id, ok := strings.CutPrefix(turn.TurnID, "dialog:")
-	if !ok || id == "" || turn.ContextKey != kanban.ProjectMainContextKey || turn.TaskID != "" {
+func (p *projectToolProgress) instrument(turn *kanban.ProjectContextTurn, specs []kanban.RouterToolSpec, svc *kanban.Service) []kanban.RouterToolSpec {
+	message, ok := strings.CutPrefix(turn.TurnID, "dialog:")
+	if svc == nil || !ok || message == "" || turn.ContextKey != kanban.ProjectMainContextKey || turn.TaskID != "" {
 		return specs
 	}
+	binding := kanban.ProjectContext{Ref: turn.Ref, RootID: turn.RootID, ProjectID: turn.ProjectID, OwnerID: turn.OwnerID, SessionKey: turn.SessionKey, ContextKey: turn.ContextKey}
+	account := svc.ApprovalUser()
 	out := append([]kanban.RouterToolSpec(nil), specs...)
 	for i, spec := range specs {
 		if spec.Handler == nil {
@@ -42,47 +43,75 @@ func (p *projectToolProgress) instrument(turn *kanban.ProjectContextTurn, specs 
 		out[i].Handler = func(ctx context.Context, args json.RawMessage) (string, error) {
 			finish := turn.BeginReplyTool()
 			defer finish()
-			entry := &projectToolEntry{ref: turn.Ref, owner: turn.OwnerID, root: turn.RootID, project: turn.ProjectID, key: turn.SessionKey, message: id}
-			p.mu.Lock()
-			p.serial++
-			entry.call = projectToolCall{ID: p.serial, Name: spec.Name, Status: "running"}
-			p.recent = append(p.recent, entry)
-			if len(p.recent) > 512 {
-				p.recent[0] = nil
-				p.recent = p.recent[1:]
+			recordCtx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+			id, recordErr := svc.StartProjectTool(recordCtx, binding, account, message, spec.Name)
+			cancel()
+			if recordErr == nil {
+				p.mu.Lock()
+				if p.active == nil {
+					p.active = map[projectToolActiveKey]bool{}
+				}
+				p.active[projectToolActiveKey{binding.RootID, id}] = true
+				p.mu.Unlock()
+				defer func() { p.mu.Lock(); delete(p.active, projectToolActiveKey{binding.RootID, id}); p.mu.Unlock() }()
 			}
-			p.mu.Unlock()
 			result, err := spec.Handler(ctx, args)
-			p.mu.Lock()
-			entry.call.Status = "complete"
-			if err != nil {
-				entry.call.Status = "failed"
+			if recordErr == nil {
+				status := "complete"
+				if err != nil {
+					status = "failed"
+				}
+				recordCtx, cancel = context.WithTimeout(context.Background(), 200*time.Millisecond)
+				_ = svc.FinishProjectTool(recordCtx, binding, account, message, id, status)
+				cancel()
 			}
-			p.mu.Unlock()
 			return result, err
 		}
 	}
 	return out
 }
 
-func (p *projectToolProgress) snapshot(c kanban.ProjectContext, messages []kanban.WorkspaceExchange) map[string][]projectToolCall {
+func (p *projectToolProgress) snapshot(c kanban.ProjectContext, messages []kanban.WorkspaceExchange, svc *kanban.Service) map[string][]projectToolCall {
 	if c.ContextKey != kanban.ProjectMainContextKey {
 		return nil
 	}
 	ids := make(map[string]bool, len(messages))
 	for _, msg := range messages {
 		switch msg.State {
-		case "consumed", "processed", "stopped":
+		case "consumed", "processed", "stopped", "failed":
 			ids[msg.ID] = true
 		}
 	}
 	result := map[string][]projectToolCall{}
+	if svc == nil {
+		return nil
+	}
+	var messageIDs []string
+	for id := range ids {
+		messageIDs = append(messageIDs, id)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	p.mu.Lock()
+	active := make([]uint64, 0, len(p.active))
+	for key := range p.active {
+		if key.root == c.RootID {
+			active = append(active, key.id)
+		}
+	}
+	p.mu.Unlock()
+	records, err := svc.ProjectToolHistory(ctx, c, svc.ApprovalUser(), messageIDs, active)
+	if err != nil {
+		return result
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	for _, e := range p.recent {
-		if ids[e.message] && e.ref == c.Ref && e.owner == c.OwnerID && e.root == c.RootID && e.project == c.ProjectID && e.key == c.SessionKey {
-			result[e.message] = append(result[e.message], e.call)
+	for _, r := range records {
+		status := r.Status
+		if status == "running" && !p.active[projectToolActiveKey{c.RootID, r.ID}] {
+			status = "unknown"
 		}
+		result[r.Message] = append(result[r.Message], projectToolCall{ID: r.ID, Name: r.Name, Status: status})
 	}
 	return result
 }

@@ -130,7 +130,7 @@ func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Requ
 			}
 		}
 		v.Activity = svc.WorkspaceActivity(v.Main, v.StopMessageID)
-		v.Tools = h.AppContext.projectTools.snapshot(v.Main, v.Messages)
+		v.Tools = h.AppContext.projectTools.snapshot(v.Main, v.Messages, svc)
 		respondJSON(w, 200, v)
 		return
 	}
