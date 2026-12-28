@@ -722,3 +722,96 @@ M	web/tests/session-maintenance.test.mjs
 ```
 
 主根曾出现并发 Web 修改，末查干净。候选受测前后原登记树均干净。用户服务状态 active，PID 21732。仅运行 bash scripts/deploy-all.sh --list-targets，输出 pc-wsl hasee-wsl fn pc hasee home。未写 main、推送、安装、分发、重启或访问生产库。报告提交后保留在 task-317-f26b9ff9，请按上述固定提交复核。尚需 Web 门禁通过、正式独立复核和发布前实时对账。现场卡片读取另待实际生效后验证。
+
+## 主干 Web 门禁修复与复测
+
+本轮使用系统提供的目录 `.worktree/task-317-f26b9ff9` 和分支 `task-317-f26b9ff9`。旧报告 `171b938ecdb37c5e2301c784961ef71ffd9e9476` 的父提交为原受测版本 `ef8e854aafb205ce870eed5bb3f6cd1af8d6356f`。开工 HEAD `0ca2d57a5156f66b0289662972c0d87b352a0388` 保留该报告为父提交，两者 tree 都为 `04bd18a2ba9c6c257c5f38fa36a739c26cbfa23f`。在原分支正常合入开工时的 main `dbfa69c99cd4ae227737504bc7687a88aa322a23`，tree `1751ad71cca52b25a9f65322e15ccfb557ceb3cd`，形成双亲提交 `a318d09a0e5e3a43ea417725c6bb0f822be19c4e`。另一目录 `.worktree/task-317` 仍在 `0ca2d57a`，未改动该目录或路由登记。当前候选及报告以本段提交号为准。
+
+实际受测、构建版本是 `bd07584799c6b30a0d47c449ba623886be7c48a4`，tree `86ecac750d3d8352097bd3a83b2be4bb7488ded0`。随后 `538b2aad70ae7314d570d1f8ee0336875ec97acc`，tree `f9b022e70b32de0b29fdecfead277794edfc1f87`，只删去定制清单锚点在分隔冒号后的一个空格。终版清单检查和补充定向复跑在 `538b2aad` 完成。以下是 `git diff --name-status dbfa69c9 538b2aad` 的完整路径：
+
+```text
+A docs/analysis/owner-evidence-317-release.md
+A docs/analysis/project-router-owner-evidence-verification-tests.txt
+A docs/analysis/project-router-owner-evidence-verification.md
+M docs/upstream-customizations.yaml
+M server/app/project_owner_evidence_test.go
+M server/internal/kanban/project_native.go
+M server/internal/kanban/project_native_test.go
+M web/tests/selection-containment.test.mjs
+A web/tests/session-scroll-intent-checks.ts
+M web/tests/session-virtualization.tsx
+```
+
+原受测 `ef8e854a` 和 `538b2aad` 的 server、go.mod、go.sum 完全一致，server tree `42cf0bcdbd9ea98891d31f61e8c0921af5f34833`。本轮未改迁移实现，之前四阶段旧版 → 新版 → 旧版 → 新版的触发器计数 1/0/1/0、停止与回执保留、未重复派发仍对应相同服务端代码和 Go 依赖。候选 web tree `37623072005b2305625c117c2d3f8a990b3077bb`。与当前 main 相比，`web/src`、`scripts`、`Makefile`、Go 模块文件和 Web 包及锁文件逐路径相同。构建使用本机工具链与同一隔离树的 Web 依赖；嵌入构建版本与 UI manifest 指向实际受测提交。
+
+main 中的浏览器夹具仍为 513 行，复现同一硬门禁。将独立 `runScrollIntentChecks` 移到相邻 helper 后，入口 478 行，helper 37 行，保留 `window.runScrollIntentChecks` 与原滚轮、触摸、追加和到底恢复断言。另按 `dbfa69c9` 已实现的标题全文浮层更新选区契约，验证 `userSelect: "text"` 并继续拒绝 `userSelect: "none"`。两处均为测试改动。
+
+```text
+# web 目录，固定 bd075847
+npm test -- --maxWorkers=1 --minWorkers=1  # exit 0
+ ✓ tests/session-bottom-bar.test.mjs (13 tests) 2000ms
+ ✓ tests/selection-containment.test.mjs (10 tests) 10ms
+ ✓ tests/css-entry-hub.test.mjs (4 tests) 123ms
+ ✓ tests/reviewer-architecture-rules.test.mjs (3 tests) 114ms
+ Test Files  413 passed | 5 skipped (418)
+      Tests  1663 passed | 6 skipped (1669)
+
+# web 目录，538b2aad
+./node_modules/.bin/vitest run tests/css-entry-hub.test.mjs tests/session-bottom-bar.test.mjs tests/selection-containment.test.mjs tests/reviewer-architecture-rules.test.mjs --maxWorkers=1 --minWorkers=1  # exit 0
+ Test Files  4 passed (4)
+      Tests  30 passed (30)
+./node_modules/.bin/tsc --noEmit -p tsconfig.json  # exit 0，无输出
+python3 tests/reading-browser.py && python3 tests/scroll-gesture-browser.py && python3 tests/empty-chat-browser.py  # exit 0
+390 passed
+1024 passed
+320 passed
+390 passed
+1024 passed
+
+# 仓库根目录，锚点修正前及修正后
+go run ./scripts/check-upstream  # bd075847，exit 1
+✗ check-upstream 未通过：1 处分组不自洽
+go run ./scripts/check-upstream  # 538b2aad，exit 0
+✓ 全部通过：5013 个 delta 文件被 669 组完整覆盖
+```
+
+已在 Chromium 调用拆出的 `window.runScrollIntentChecks()`，滚轮和触摸各 12 步及恢复断言通过。全量 Web 的跳过沿用原测试条件，详见 `/dev/shm/task317-web-final.log`。本轮未再出现底栏超时。
+
+```text
+GIT_DIR="$(git rev-parse --absolute-git-dir)" GIT_WORK_TREE="$PWD" GOMAXPROCS=2 make build  # bd075847，exit 0
+✓ built in 1m 11s
+ui-manifest: web/dist/ui-manifest.json files=289 build=v0.5.7-6000-1170-gbd075847 min_server=v0.5.7-6000-1170-gbd075847
+go version -m ./mindfs
+build vcs.revision=bd07584799c6b30a0d47c449ba623886be7c48a4
+build vcs.modified=false
+sha256sum ./mindfs web/dist/ui-manifest.json
+0c3cd9e92d905571a0d61f026d982a71ea65315a98474266c9c5af4eb880915f  ./mindfs
+01f413de583a9d61a3e6cdb90966508ed642c092f143be777cad708fb7691c9f  web/dist/ui-manifest.json
+```
+
+构建保留原 Vite 大 chunk 警告。本轮构建回执位于 `/dev/shm/task317-build-final.log`。清单锚点和本报告的提交不生成新运行版本。
+
+## Go 全量门禁结论与阻塞
+
+唯一全量 Go 命令为 `GOMAXPROCS=3 go test -count=1 -p=2 -json -timeout=25m ./...`，启动时固定在 `bd07584799c6b30a0d47c449ba623886be7c48a4`；该提交到终版 `538b2aad` 只有定制 YAML 锚点中冒号后一个空格变化，Go 源码、模块依赖和 server tree 完全一致。命令退出 1，不得记作通过。
+
+原始结果：
+
+```text
+--- FAIL: TestProjectDialogDispatch (0.52s)
+testing.go:1464: TempDir RemoveAll cleanup: unlinkat /dev/shm/TestProjectDialogDispatch3610407821/001/mindfs: directory not empty
+FAIL mindfs/server/app 45.845s
+panic: test timed out after 25m0s
+TestInterruptBackgroundTurnDoesNotArmTurnInterrupted (24m59s)
+FAIL mindfs/server/internal/agent/claude 1500.009s
+```
+
+Claude goroutine 栈停在 fake transport 的 `Connect` 等待。精确命令 `GOMAXPROCS=2 go test -p=1 ./server/internal/agent/claude -run '^TestInterruptBackgroundTurnDoesNotArmTurnInterrupted$' -count=1 -timeout=25s` 单独退出 0，`ok mindfs/server/internal/agent/claude 0.060s`。`GOMAXPROCS=2 go test -p=1 ./server/app -run '^TestProjectDialogDispatch$' -count=3 -timeout=45s` 退出 0，`ok mindfs/server/app 2.412s`。这些重现结果不能覆盖 Go 全量失败。server 测试文件与 main 具有相同 blob，所以失败未由本候选改动引入的证据较强，具体并行全量挂起原因仍未定位。
+
+全量门禁在到达上述硬超时前处理了相关 owner-evidence 包。JSON 回执含 `TestProjectOwnerEvidenceWorkspace`、`TestProjectOwnerEvidenceMigrated`、`TestProjectOwnerEvidenceReadBinding` 和 `TestNativeMigrationPreservesStopsAndReceipts` 通过记录；读取正反例、页间账户/负责人/解绑、项目/根变化、分页及快照覆盖沿用上述隔离测试记录。四阶段升级、旧版回读、再次升级的合成库结果仍是 1/0/1/0。仍缺真实 owner_evidence 当前资格在旧版迁移和回退后的完整现场复验。#313/#315 发布前独立复核尚无通过回执。
+
+`538b2aad` 上重新执行 `go run ./scripts/check-upstream` 通过，覆盖 5013 个 delta 文件、669 组；CSS 4 项、会话底栏 13 项、选区 10 项和架构结构 3 项的集中复跑合计 30 项通过。隔离候选未触碰主根、main、远端、部署或服务状态。
+
+本轮运行前观察到 `systemctl --user show mindfs` 为 active，MainPID 21732，enabled；系统单元 inactive、MainPID 0、disabled。脚本语法检查通过，`bash scripts/deploy-all.sh --list-targets` 原行输出 `pc-wsl hasee-wsl fn pc hasee home`。这是目标枚举，不表示已选定发布清单。Router 本轮范围要求停留在隔离验证和负责人独立复核前；全量 Go 失败也未达到门禁。当前没有 main 合入、push、安装、分发、停服或重启。
+
+当前候选 `538b2aad70ae7314d570d1f8ee0336875ec97acc`。报告第一受控提交会作为该候选的直接子提交。其后的 clean build 与报告收尾提交号在下一节补入，运行对象与受测候选 SHA 分开记录。
