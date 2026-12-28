@@ -159,7 +159,7 @@ func (s *TaskStore) deliverMessageToNodeSession(ctx context.Context, taskID, mes
 		if err != nil {
 			return ContinueRequest{}, err
 		}
-		if err := guardProjectRepairFactTx(ctx, tx, run, n, time.Now().UTC()); err != nil {
+		if err := guardProjectRepairFactTx(context.WithValue(ctx, projectCorrectionOperationKey{}, "send"), tx, run, n, time.Now().UTC()); err != nil {
 			return ContinueRequest{}, err
 		}
 	}

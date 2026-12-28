@@ -37,6 +37,17 @@ func (s *TaskStore) requeueNode(ctx context.Context, source *Runflow, old, next 
 			return RunflowNode{}, false, ErrRunflowNodeNotActionable
 		}
 	}
+	// Verify the source snapshot before the CAS clears output. In particular a
+	// failure source may be this same row, so its old output must be exact.
+	if ctx.Value(projectRepairGuardKey{}) != nil || ctx.Value(projectCorrectionFactKey{}) != nil {
+		current, err := scanRunflowNode(tx.QueryRowContext(ctx, "SELECT "+runflowNodeColumns+" FROM runflow_nodes WHERE id=?", old.ID))
+		if err != nil {
+			return RunflowNode{}, false, err
+		}
+		if current.Status != old.Status || !sameExecutionBinding(old, *current) || !reflect.DeepEqual(current.Output, old.Output) {
+			return RunflowNode{}, false, ErrRunflowNodeNotActionable
+		}
+	}
 	// In contrast with a terminal repair, the blocked row stays pending.
 	// Re-read its evidence inside the transaction so an intervening wait or
 	// approval cannot be cleared by a stale request.
