@@ -171,11 +171,14 @@ func (s *Service) RegisterProjectSessionReview(ctx context.Context, req ProjectS
 }
 
 // SettleProjectSessionReviewDelivery records the durable delivery outcome.
-// state is "delivered" or "unknown"; an unknown outcome keeps the original
-// request number and is never re-issued under a new one. Settlement after the
-// reply already landed is a no-op.
+// state is "submitted" (asynchronous injection started, delivery not yet
+// confirmed), "delivered" (a durable receipt confirms completion) or
+// "unknown" (the outcome cannot be established). An unknown outcome keeps the
+// original request number and is never re-issued under a new one; "submitted"
+// may only be promoted to "delivered" by a later confirmed receipt, never
+// re-delivered. Settlement after the reply already landed is a no-op.
 func (s *Service) SettleProjectSessionReviewDelivery(ctx context.Context, rootID, requestID, state, lastErr string) (ProjectSessionReview, error) {
-	if state != "delivered" && state != "unknown" {
+	if state != "submitted" && state != "delivered" && state != "unknown" {
 		return ProjectSessionReview{}, errors.New("project session review: invalid delivery state")
 	}
 	store, err := s.taskStore(rootID)
@@ -190,12 +193,16 @@ func (s *Service) SettleProjectSessionReviewDelivery(ctx context.Context, rootID
 	if state == "delivered" {
 		deliveredAt = now
 	}
+	// Allowed sources: registered ('') and unknown accept every outcome; a
+	// submitted row accepts re-settlement or promotion to delivered only, never
+	// a downgrade to unknown; delivered is terminal here.
 	if _, err := store.db.ExecContext(ctx, `UPDATE project_session_reviews
  SET delivery_state=?, last_error=?,
  delivered_at=CASE WHEN ?='' THEN delivered_at ELSE COALESCE(NULLIF(delivered_at,''),?) END,
  attempts=attempts+1, updated_at=?
- WHERE request_id=? AND replied_at='' AND (delivery_state='' OR delivery_state='unknown')`,
-		state, lastErr, deliveredAt, deliveredAt, now, requestID); err != nil {
+ WHERE request_id=? AND replied_at='' AND (delivery_state IN ('','unknown')
+   OR (delivery_state='submitted' AND ? IN ('submitted','delivered')))`,
+		state, lastErr, deliveredAt, deliveredAt, now, requestID, state); err != nil {
 		return ProjectSessionReview{}, err
 	}
 	return scanProjectSessionReview(store.db.QueryRowContext(ctx,
@@ -204,10 +211,11 @@ func (s *Service) SettleProjectSessionReviewDelivery(ctx context.Context, rootID
 
 // RecordProjectSessionReviewReply correlates one return from the reviewed
 // session and wakes the project main dialog exactly once: the review row guards
-// the transition and the dialog message deduplicates by the request number, so
+// the transition and the inbox receipt deduplicates by the request number, so
 // a replay neither posts a second message nor signals the dispatcher twice.
-// The reply is stored and forwarded only as sourced external material — never
-// as a user instruction, an authorization, or an execution proof.
+// The reply lands as an event-origin dialog message — sourced external material
+// only, never a user instruction, an authorization, or an execution proof —
+// and only within the request's own project root.
 func (s *Service) RecordProjectSessionReviewReply(ctx context.Context, rootID string, in ProjectSessionReviewReply) (ProjectSessionReview, bool, error) {
 	if s == nil {
 		return ProjectSessionReview{}, false, errors.New("kanban service not initialized")
@@ -236,7 +244,12 @@ func (s *Service) RecordProjectSessionReviewReply(ctx context.Context, rootID st
 		return ProjectSessionReview{}, false, err
 	}
 	// Origin is verified against the recorded target before anything changes:
-	// a reply from another session, account, or node is rejected, not correlated.
+	// a reply from another session, account or node is rejected, not correlated.
+	// This round supports one project root only: a reply recorded under a
+	// different root than the request is a mismatch, never a cross-root relay.
+	if strings.TrimSpace(rootID) != row.RootID {
+		return ProjectSessionReview{}, false, ErrProjectSessionReviewOriginMismatch
+	}
 	if row.AccountID != in.AccountID || row.NodeID != in.NodeID || row.SessionKey != in.SessionKey {
 		return ProjectSessionReview{}, false, ErrProjectSessionReviewOriginMismatch
 	}
@@ -257,17 +270,11 @@ func (s *Service) RecordProjectSessionReviewReply(ctx context.Context, rootID st
 	if binding.Ref.NodeID != row.NodeID || binding.Ref.RootID != row.RootID {
 		return ProjectSessionReview{}, false, ErrProjectInboxTargetMismatch
 	}
-	msg, created, err := s.PostProjectDialogMessage(ctx, ProjectDialogMessageInput{
-		RootID:          row.RootID,
-		Ref:             binding.Ref,
-		ContextKey:      ProjectMainContextKey,
-		OwnerID:         binding.OwnerID,
-		ClientMessageID: in.RequestID,
-		Origin:          ProjectDialogOriginUser,
-		Source:          projectSessionReviewSource,
-		Timeline:        projectSessionReviewTimeline,
-		Body:            projectSessionReviewEnvelope(row, in.Body),
-	})
+	// The reply travels through the formal internal event channel: event
+	// origin, its own source/timeline, an inbox receipt in the same
+	// transaction, and one dispatcher wake per request number. It never becomes
+	// current user input and never creates a user pending-answer record.
+	msg, created, err := s.PostProjectSessionReviewReplyEvent(ctx, binding, in, projectSessionReviewEnvelope(row, in.Body))
 	if err != nil {
 		return ProjectSessionReview{}, false, err
 	}
@@ -333,6 +340,8 @@ func (s *Service) ProjectSessionReviewStatus(ctx context.Context, rootID, reques
 		state = "delivery_unknown"
 	case row.DeliveryState == "delivered":
 		state = "delivered"
+	case row.DeliveryState == "submitted":
+		state = "submitted"
 	}
 	return ProjectSessionReviewStatus{
 		RequestID:     row.RequestID,

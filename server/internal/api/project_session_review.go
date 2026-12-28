@@ -35,11 +35,15 @@ func (h *HTTPHandler) WriteProjectSessionReviewForTurn(ctx context.Context, turn
 	svc := h.AppContext.Kanban
 	recheck := h.ProjectSessionReviewRecheck
 	deliver := h.ProjectSessionReviewDeliver
+	receiptProbe := h.ProjectSessionReviewReceiptFunc
 	if recheck == nil {
 		return nil, errors.New("project session review delegation unavailable")
 	}
 	if deliver == nil {
 		deliver = h.AppContext.DeliverProjectSessionReview
+	}
+	if receiptProbe == nil {
+		receiptProbe = h.AppContext.projectSessionReviewDeliveryReceipt
 	}
 	if err := svc.ValidateProjectSessionReviewSource(ctx, turn, "project_session_review"); err != nil {
 		return nil, err
@@ -119,7 +123,9 @@ func (h *HTTPHandler) WriteProjectSessionReviewForTurn(ctx context.Context, turn
 	}
 	delivery := ""
 	// Busy/closed attempts leave delivery_state empty and are safe to retry
-	// under the same request ID. A durable "unknown" state is never replayed.
+	// under the same request ID. An asynchronous submission settles as
+	// "submitted", never as delivered; only a confirmed receipt promotes it.
+	// A durable "unknown" state is never replayed.
 	if created || (row.DeliveryState == "" && row.RepliedAt == "") {
 		state, derr := deliver(ctx, ref.RootID, sessionKey, requestID, projectSessionReviewRequestBody(requestID, strings.TrimSpace(write.Input)))
 		if derr != nil {
@@ -134,8 +140,12 @@ func (h *HTTPHandler) WriteProjectSessionReviewForTurn(ctx context.Context, turn
 			delivery = "unknown"
 		} else {
 			switch state {
-			case "delivered", "submitted":
+			case "delivered":
 				if row, err = svc.SettleProjectSessionReviewDelivery(ctx, ref.RootID, requestID, "delivered", ""); err != nil {
+					return nil, err
+				}
+			case "submitted":
+				if row, err = svc.SettleProjectSessionReviewDelivery(ctx, ref.RootID, requestID, "submitted", ""); err != nil {
 					return nil, err
 				}
 			default: // busy / closed keep the request registered; a later retry may deliver it.
@@ -145,13 +155,31 @@ func (h *HTTPHandler) WriteProjectSessionReviewForTurn(ctx context.Context, turn
 				delivery = state
 			}
 		}
-	} else {
-		// A replay never re-delivers an established outcome. A request still in
-		// the registered phase is handled above, with this same stable ID.
-		delivery = replayDeliveryState(row.DeliveryState)
-		if row.DeliveryState == "" {
-			delivery = "registered"
+	} else if row.DeliveryState == "submitted" && row.RepliedAt == "" {
+		// Promotion probe: read only the durable receipt, never inject again.
+		// A confirmed receipt promotes to delivered; a still-running turn keeps
+		// submitted; an uncertain outcome settles unknown; no receipt keeps
+		// submitted — the request is never re-delivered under any outcome here.
+		state, found, perr := receiptProbe(ctx, ref.RootID, sessionKey, requestID)
+		switch {
+		case errors.Is(perr, session.ErrDeliveryOutcomeUnknown):
+			if row, err = svc.SettleProjectSessionReviewDelivery(ctx, ref.RootID, requestID, "unknown", perr.Error()); err != nil {
+				return nil, err
+			}
+			delivery = "unknown"
+		case perr != nil:
+			return nil, perr
+		case found && state == "delivered":
+			if row, err = svc.SettleProjectSessionReviewDelivery(ctx, ref.RootID, requestID, "delivered", ""); err != nil {
+				return nil, err
+			}
+			delivery = "delivered"
+		default:
+			delivery = "submitted"
 		}
+	} else {
+		// A replay never re-delivers an established outcome.
+		delivery = replayDeliveryState(row.DeliveryState)
 	}
 	out, err := json.Marshal(projectSessionReviewReceipt{
 		RequestID:  row.RequestID,
@@ -203,6 +231,8 @@ func reviewStateLabel(row kanban.ProjectSessionReview) string {
 		return "delivery_unknown"
 	case row.DeliveryState == "delivered":
 		return "delivered"
+	case row.DeliveryState == "submitted":
+		return "submitted"
 	default:
 		return "registered"
 	}
@@ -216,13 +246,16 @@ func reviewReplyLabel(row kanban.ProjectSessionReview) string {
 }
 
 func replayDeliveryState(state string) string {
-	if state == "delivered" {
+	switch state {
+	case "delivered":
 		return "delivered"
-	}
-	if state == "unknown" {
+	case "submitted":
+		return "submitted"
+	case "unknown":
 		return "unknown"
+	default:
+		return "registered"
 	}
-	return "registered"
 }
 
 // projectSessionReviewRequestBody frames the request inside the target session.
@@ -238,33 +271,30 @@ func projectSessionReviewRequestBody(requestID, input string) string {
 // session on this node, reusing the task-wake delivery primitives: the durable
 // delivery receipt keeps retries from injecting twice, an unknown outcome keeps
 // the original request number, and a busy session stays registered for a later
-// retry. Returns "delivered", "submitted", "busy", "closed" or an error
-// (ErrDeliveryOutcomeUnknown when the outcome cannot be established).
+// retry. Returns "delivered" (a durable receipt confirms completion),
+// "submitted" (asynchronous injection started, not yet confirmed), "busy",
+// "closed" or an error (ErrDeliveryOutcomeUnknown when the outcome cannot be
+// established). A submitted result is never counted as delivered.
 func (s *AppContext) DeliverProjectSessionReview(ctx context.Context, rootID, sessionKey, requestID, body string) (string, error) {
 	if rootID == "" || sessionKey == "" || requestID == "" || body == "" {
 		return "", errors.New("project session review: incomplete delivery identity")
 	}
-	m, err := s.GetSessionManager(rootID)
+	receiptState, found, err := s.projectSessionReviewDeliveryReceipt(ctx, rootID, sessionKey, requestID)
 	if err != nil {
 		return "", err
 	}
-	receipt, found, err := m.GetDelivery(ctx, sessionKey, uiDeliveryID(requestID))
-	if err != nil {
-		return "", err
+	if found {
+		// 已有副作用：只承认据确认的结果，不明结果保留原请求号，不生成新号重放。
+		switch receiptState {
+		case "delivered":
+			return "delivered", nil
+		case "submitted":
+			return "submitted", nil
+		default:
+			return "", session.ErrDeliveryOutcomeUnknown
+		}
 	}
 	hub := s.GetSessionStreamHub()
-	if found {
-		switch receipt.State {
-		case session.DeliveryStateCompleted:
-			return "delivered", nil
-		case session.DeliveryStateStarted:
-			if outcome, ok := hub.WaitTurn(ctx, rootID, sessionKey, requestID, 0); ok && !terminalTurnStatus(outcome.Status) {
-				return "submitted", nil
-			}
-		}
-		// 已有副作用但结果不明。保留原请求号，不能生成新号重放。
-		return "", session.ErrDeliveryOutcomeUnknown
-	}
 	if outcome, ok := hub.WaitTurn(ctx, rootID, sessionKey, requestID, 0); ok && !terminalTurnStatus(outcome.Status) {
 		return "submitted", nil
 	}
@@ -274,6 +304,10 @@ func (s *AppContext) DeliverProjectSessionReview(ctx context.Context, rootID, se
 	hub.mu.RUnlock()
 	if busy {
 		return "busy", nil
+	}
+	m, err := s.GetSessionManager(rootID)
+	if err != nil {
+		return "", err
 	}
 	cur, _, err := m.GetWindow(ctx, sessionKey, 0, 8, 8)
 	if err != nil {
@@ -312,6 +346,34 @@ func (s *AppContext) DeliverProjectSessionReview(ctx context.Context, rootID, se
 		ws.runSessionMessage(job)
 	}()
 	return "submitted", nil
+}
+
+// projectSessionReviewDeliveryReceipt reads only the durable delivery receipt,
+// without any injection side effect. It reports "delivered" when the receipt
+// confirms completion, "submitted" when a started turn is still running,
+// ErrDeliveryOutcomeUnknown when a side effect exists but the outcome cannot be
+// established, and found=false when no receipt exists yet. This is the only
+// probe a replay may use: a submitted request is never re-delivered, only
+// promoted when a later receipt confirms delivery.
+func (s *AppContext) projectSessionReviewDeliveryReceipt(ctx context.Context, rootID, sessionKey, requestID string) (string, bool, error) {
+	m, err := s.GetSessionManager(rootID)
+	if err != nil {
+		return "", false, err
+	}
+	receipt, found, err := m.GetDelivery(ctx, sessionKey, uiDeliveryID(requestID))
+	if err != nil || !found {
+		return "", found, err
+	}
+	switch receipt.State {
+	case session.DeliveryStateCompleted:
+		return "delivered", true, nil
+	case session.DeliveryStateStarted:
+		hub := s.GetSessionStreamHub()
+		if outcome, ok := hub.WaitTurn(ctx, rootID, sessionKey, requestID, 0); ok && !terminalTurnStatus(outcome.Status) {
+			return "submitted", true, nil
+		}
+	}
+	return "", true, session.ErrDeliveryOutcomeUnknown
 }
 
 // handleProjectSessionReviewReply ingests one review return from the reviewed

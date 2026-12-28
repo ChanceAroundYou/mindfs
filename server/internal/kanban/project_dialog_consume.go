@@ -68,6 +68,20 @@ func (rs *RouterService) prepareProjectDialogTurn(ctx context.Context, turn *Pro
 		if err := rs.service.consumeProjectDialogReceipt(ctx, c, msg, requestID, turnID); err != nil {
 			return false, err
 		}
+	} else if requestID, ok := projectSessionReviewEventRequestID(msg); ok {
+		// Review replies are internal events too: verify the receipt against
+		// the stored message, then consume it under the real turn ID. No user
+		// process tracking happens for event origins.
+		if err := rs.service.verifyProjectSessionReviewEventReceipt(ctx, msg, requestID); err != nil {
+			return false, err
+		}
+		turnID := "dialog:" + msg.ID
+		if turn != nil && strings.TrimSpace(turn.TurnID) != "" {
+			turnID = turn.TurnID
+		}
+		if err := rs.service.consumeProjectDialogReceipt(ctx, c, msg, requestID, turnID); err != nil {
+			return false, err
+		}
 	}
 	*in.dialog = msg
 	in.Prompt = prompt
