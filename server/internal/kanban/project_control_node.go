@@ -55,6 +55,12 @@ func projectControlTarget(ctx context.Context, store *TaskStore, run *Runflow, a
 
 func (r *projectActionResume) applyProjectNodeControl(ctx context.Context, p projectCloseoutProposal, task Task, run *Runflow) error {
 	a := p.Args
+	if a.Operation == "send" || a.Operation == "resume" {
+		ctx = context.WithValue(ctx, projectCorrectionFactKey{}, true)
+		if a.RepairSource != nil {
+			ctx = context.WithValue(ctx, projectRepairSourceKey{}, *a.RepairSource)
+		}
+	}
 	row, stamp, err := projectControlTarget(ctx, r.store, run, a)
 	if err != nil {
 		return err

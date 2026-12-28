@@ -28,6 +28,15 @@ func (s *TaskStore) requeueNode(ctx context.Context, source *Runflow, old, next 
 	}
 	defer tx.Rollback()
 	now := time.Now().UTC()
+	if ctx.Value(projectRepairGuardKey{}) != nil {
+		var terminal bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM stop_scopes WHERE task_id=? AND terminal=1 AND state IN ('sealed','confirmed'))`, source.TaskID).Scan(&terminal); err != nil {
+			return RunflowNode{}, false, err
+		}
+		if terminal {
+			return RunflowNode{}, false, ErrRunflowNodeNotActionable
+		}
+	}
 	// In contrast with a terminal repair, the blocked row stays pending.
 	// Re-read its evidence inside the transaction so an intervening wait or
 	// approval cannot be cleared by a stale request.
@@ -79,6 +88,11 @@ func (s *TaskStore) requeueNode(ctx context.Context, source *Runflow, old, next 
 		}
 
 		return RunflowNode{}, false, ErrRunflowNodeNotActionable
+	}
+	if ctx.Value(projectRepairGuardKey{}) != nil || ctx.Value(projectCorrectionFactKey{}) != nil {
+		if err := guardProjectRepairFactTx(ctx, tx, source, old, now); err != nil {
+			return RunflowNode{}, false, err
+		}
 	}
 	if ctx.Value(projectRepairGuardKey{}) != nil {
 		if err := recordProjectEffect(ctx, tx, source.TaskID, source.ID, "request_repair"); err != nil {

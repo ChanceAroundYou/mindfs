@@ -425,13 +425,18 @@ func TestProjectDispatchRepairGateQueuesWhenFull(t *testing.T) {
 	// 返修目标：另一个受管任务（存在、pending、满额）。
 	target := "task-exec-repair-target"
 	dispatchExecTasks(t, f, target)
+	run := &Runflow{ID: "run-exec-repair-target", TaskID: target, Revision: 1, Graph: agentGraph("build")}
+	if err := f.e.store.CreateRunflowAndSetEngine(f.ctx, run); err != nil {
+		t.Fatal(err)
+	}
 
 	tx, err := f.e.store.db.BeginTx(f.ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	state := &projectRepairGateState{}
-	if err := gateProjectExecInTx(f.ctx, tx, target, f.now, state); err != nil {
+	guardCtx := context.WithValue(f.ctx, projectRepairGateStateKey{}, state)
+	if err := guardProjectRepairTx(guardCtx, tx, run, RunflowNode{ID: "node-exec-repair-target"}, f.now); err != nil {
 		t.Fatalf("repair gate err = %v, want nil (queue committed, hit marked)", err)
 	}
 	if !state.hit {
