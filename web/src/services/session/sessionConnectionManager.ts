@@ -164,30 +164,31 @@ export class SessionConnectionManager {
       this.clearProbe();
       this.reconnectDelayMs = 1000;
       this.consecutiveProbeFailures = 0;
-      if (this.hasConnected) {
-        this.handlers.emit({ type: "ws.reconnected" });
-      } else {
-        this.handlers.emit({ type: "ws.connected" });
-      }
+      this.handlers.emit({ type: this.hasConnected ? "ws.reconnected" : "ws.connected" });
       this.hasConnected = true;
       this.resendPendingMessages();
     };
 
-    ws.onmessage = (event) => {
+    // 同一个 socket 切项目也发 reconnected。只有真正换连接才能接受重置的队列版本。
+    const queueRevisions = new Map<string, number>();
+    ws.onmessage = async (event) => {
       if (this.ws !== ws) return;
       this.consecutiveProbeFailures = 0;
       this.clearProbe();
-      void (async () => {
-        try {
-          const msg = await this.parseWSMessage(event.data);
-          if (!msg) {
-            return;
-          }
-          this.handleMessage(msg);
-        } catch (err) {
-          console.error("[Session] Failed to parse message:", err);
+      try {
+        const msg = await this.parseWSMessage(event.data);
+        if (!msg || this.ws !== ws) return;
+        const p = msg.payload;
+        if (msg.type === "session.queue.updated" && Number.isSafeInteger(p?.queue_revision)) {
+          const key = JSON.stringify([p._nodeId || p.nodeId || this.nodeId, p.root_id, p.session_key]);
+          const previous = queueRevisions.get(key);
+          if (previous !== undefined && p.queue_revision <= previous) return;
+          queueRevisions.set(key, p.queue_revision);
         }
-      })();
+        this.handleMessage(msg);
+      } catch (err) {
+        console.error("[Session] Failed to parse message:", err);
+      }
     };
 
     ws.onclose = (event) => {
@@ -423,10 +424,7 @@ export class SessionConnectionManager {
   }
 
   private parseWSMessage(raw: unknown): any | null {
-    if (typeof raw !== "string") {
-      return null;
-    }
-    return JSON.parse(raw);
+    return typeof raw === "string" ? JSON.parse(raw) : null;
   }
 
   private resendPendingMessages() {

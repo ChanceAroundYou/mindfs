@@ -1,3 +1,4 @@
+import { currentUser } from "../net/authGate";
 import type { SessionBlock } from "../../shared/sessionTypes";
 
 export type ConfirmedSteer = { rootId: string; sessionKey: string; nodeId?: string; queueId: string; userSeq: number; mindfsId: string; content: string };
@@ -25,4 +26,59 @@ export function notifySettledSteer(event: SettledSteer) { settledListeners.forEa
 export function subscribeSettledSteer(listener: (event: SettledSteer) => void) {
   settledListeners.add(listener);
   return () => { settledListeners.delete(listener); };
+}
+
+type SteerRow = { seq?: number; role?: string; mindfs_id?: string; content?: string };
+
+/** Server revisions win, except confirmed append-only blocks on the same persistent user row. */
+export function mergeSteerHistory(
+  incoming: Record<string, SessionBlock[]>, rows: ReadonlyArray<SteerRow>,
+  previous: Record<string, SessionBlock[]>, previousRows: ReadonlyArray<SteerRow>,
+  confirmations: ReadonlyArray<ConfirmedSteer> = [],
+): Record<string, SessionBlock[]> {
+  let result = incoming;
+  const priorUsers = new Set(previousRows.filter(row => row.role === "user" && row.seq && row.mindfs_id).map(row => JSON.stringify([row.seq, row.mindfs_id])));
+  for (const row of rows) {
+    if (!row.seq || row.role !== "user" || !row.mindfs_id) continue;
+    if (!priorUsers.has(JSON.stringify([row.seq, row.mindfs_id]))) continue;
+    for (const block of previous[String(row.seq)] || []) {
+      if (!block.steer_queue_id || block.mindfs_id !== row.mindfs_id) continue;
+      const key = String(row.seq);
+      const existing = result[key] || (row.content ? [{ seq: row.seq, pos: 0, type: "text", text: row.content }] : []);
+      if (existing.some(item => item.steer_queue_id === block.steer_queue_id)) continue;
+      const pos = existing.reduce((max, item) => Math.max(max, item.pos), -1) + 1;
+      result = { ...result, [key]: [...existing, { ...block, pos }] };
+    }
+  }
+  for (const event of confirmations) result = mergeConfirmedSteer(result, rows, event);
+  return result;
+}
+
+/** Pending confirmations are partitioned by the caller's account/node/session scope. */
+export function createSteerConfirmationStore() {
+  const scopes = new Map<string, Map<string, ConfirmedSteer>>();
+  return {
+    add(scope: string, event: ConfirmedSteer) {
+      let entries = scopes.get(scope);
+      if (!entries) scopes.set(scope, entries = new Map());
+      entries.set(JSON.stringify([event.userSeq, event.mindfsId, event.queueId]), event);
+      if (entries.size > 1024) entries.delete(entries.keys().next().value!);
+      if (scopes.size > 128) scopes.delete(scopes.keys().next().value!);
+    },
+    get(scope: string) { return [...(scopes.get(scope)?.values() || [])]; },
+    clear(scope: string) { scopes.delete(scope); },
+    clearAll() { scopes.clear(); },
+  };
+}
+export const appSteerConfirmations = createSteerConfirmationStore();
+if (typeof window !== "undefined") window.addEventListener("mindfs:logout", () => appSteerConfirmations.clearAll());
+
+export function appSteerScope(cacheKey: string) { return JSON.stringify([currentUser()?.id || currentUser()?.username || "", cacheKey]); }
+export function getAppSteerConfirmations(cacheKey: string) { return appSteerConfirmations.get(appSteerScope(cacheKey)); }
+
+/** Preserve older pages without carrying blocks across a replaced row identity. */
+export function combineWindowBlocks(previous: Record<string, SessionBlock[]>, incoming: Record<string, SessionBlock[]>, rows: ReadonlyArray<SteerRow>) {
+  const result = { ...previous };
+  for (const row of rows) if (row.seq) delete result[String(row.seq)];
+  return { ...result, ...incoming };
 }

@@ -1,3 +1,5 @@
+import { sessionHistoryBlocks } from "./sessionHistoryBlocks";
+import { noteStreamActivity } from "../shared/streamActivity";
 import { writePatchMultiProjectSession, type SessionItemPatch } from "./appSessionWrites";
 import { acceptSessionRevision } from "../shared/sessionRevision";
 /**
@@ -62,6 +64,7 @@ export function handleSessionUserMessage(
     const live = !payload.background && !payload._replay &&
       acceptSessionRevision(node, rootID, sessionKey, payload);
     if (live) {
+      noteStreamActivity(rootSessionKey(rootID, sessionKey));
       setMultiProjectSessionPending(rootID, sessionKey, true);
     }
     const exchange = payload.exchange;
@@ -204,7 +207,7 @@ export function handleSessionUserMessage(
             ...prevExchanges.slice(mergeIndex + 1),
           ]
         : [...prevExchanges, pushExchange];
-    sessionCacheRef.current[cacheKey] = {
+    const updatedSession = {
       ...(cached as any),
       ...(sessionMeta || {}),
       key: sessionKey,
@@ -243,6 +246,12 @@ export function handleSessionUserMessage(
         exchange?.timestamp ||
         new Date().toISOString(),
     } as Session;
+    if (incomingUserSeq > 0 && incomingMindFSID) {
+      updatedSession.blocks = sessionHistoryBlocks(cacheKey, {
+        ...updatedSession, exchanges: [exchange], blocks: sessionMeta?.blocks,
+      }, cached as Session);
+    }
+    sessionCacheRef.current[cacheKey] = updatedSession;
     if (runtimeAgent) {
       updateSessionAgentForKey(
         rootID,

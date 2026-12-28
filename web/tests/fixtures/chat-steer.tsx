@@ -14,6 +14,7 @@ function Fixture() {
   return <I18nProvider><div id="message" style={{ whiteSpace: "pre-wrap" }}>{blocksTextContent(blocks["1"])}</div><QueuedMessagesList queuedMessages={queue} accentColorRaw="#888" isMobile={window.innerWidth < 600}
     onRemove={id => setQueue(items => items.filter(item => item.id !== id))} onUpdate={() => {}} onSendNow={() => {}}
     onSteer={() => setQueue(items => items.map(item => ({ ...item, steer_token: undefined, steer_state: "sending" })))} />
+    <button id="long" onClick={() => setQueue([{ id: "q", content: "VeryLongUnbrokenQueuedMessage".repeat(8), steer_token: "server-token" }])}>long</button>
     <button id="batch" onClick={() => setQueue([{ id: "q", content: "queued content", steer_token: "batch-token", steer_mode: "tool_batch", agent: "claude" }])}>batch</button>
     <button id="sent" onClick={() => setQueue([{ id: "q", content: "queued content", steer_state: "sent", steer_mode: "tool_batch" }])}>sent</button>
     <button id="confirm" onClick={() => { setBlocks(prev => mergeConfirmedSteer(prev, rows, event) as typeof blocks); setQueue([]); }}>ack</button>

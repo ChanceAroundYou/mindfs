@@ -1,3 +1,4 @@
+import { combineWindowBlocks } from "../../services/session/sessionSteerResult";
 import { useCallback } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import type { ExchangeAux, SessionBlock, SessionWindowMeta } from "../../shared/sessionTypes";
@@ -15,12 +16,14 @@ import type { ExchangeArray } from "./sessionViewerTypes";
  */
 export function useSessionWindowApply({
   mergeVisibleExchanges,
+  mergeSteerBlocks,
   setVisibleExchanges,
   setVisibleAux,
   setVisibleBlocks,
   setWindowMeta,
 }: {
   mergeVisibleExchanges: (previous: unknown[], incoming: unknown[]) => unknown[];
+  mergeSteerBlocks: (incoming: Record<string, SessionBlock[]>, rows: ExchangeArray, previous: Record<string, SessionBlock[]>) => Record<string, SessionBlock[]>;
   setVisibleExchanges: Dispatch<SetStateAction<ExchangeArray>>;
   setVisibleAux: Dispatch<SetStateAction<Record<string, ExchangeAux[]>>>;
   setVisibleBlocks: Dispatch<SetStateAction<Record<string, SessionBlock[]>>>;
@@ -47,7 +50,7 @@ export function useSessionWindowApply({
       setVisibleAux((prev) => (opts?.keepOlder ? { ...prev, ...winAux } : winAux));
       // 块与 aux 同一合并语义：整体替换会把种子/翻出来的历史那部分块扔掉（正文闪一下又没了）。
       setVisibleBlocks((prev) =>
-        opts?.keepOlder ? { ...prev, ...winBlocks } : winBlocks,
+        mergeSteerBlocks(opts?.keepOlder ? combineWindowBlocks(prev, winBlocks, winExchanges) : winBlocks, winExchanges, prev),
       );
       // minSeq 必须报**实际可见的最小 seq**：keepOlder 合并进来的种子可能比窗口更老，
       // 用窗口的 minSeq 会让下一次 loadMore 去取已经有的行（渲染两遍）。
@@ -61,6 +64,6 @@ export function useSessionWindowApply({
       });
       return true;
     },
-    [mergeVisibleExchanges, setVisibleAux, setVisibleBlocks, setVisibleExchanges, setWindowMeta],
+    [mergeVisibleExchanges, mergeSteerBlocks, setVisibleAux, setVisibleBlocks, setVisibleExchanges, setWindowMeta],
   );
 }

@@ -41,12 +41,13 @@ export function QueuedMessagesList(props: QueuedMessagesListProps) {
       {queuedMessages.map((item, index) => (
         <div
           key={item.id}
+          data-testid="queued-message-row"
           style={{
             position: "relative",
             display: "grid",
-            gridTemplateColumns: "minmax(0, 1fr) auto",
-            alignItems: "center",
-            gap: "6px",
+            gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "minmax(0, 1fr) auto",
+            alignItems: isMobile ? "stretch" : "center",
+            gap: isMobile ? "2px" : "6px",
             minHeight: "28px",
             padding: "2px 3px 2px 9px",
             border: `1px solid color-mix(in srgb, ${accentColorRaw} 32%, transparent)`,
@@ -83,13 +84,14 @@ export function QueuedMessagesList(props: QueuedMessagesListProps) {
             />
           ) : (
             <div
+              data-testid="queued-message-content"
               title={item.content}
               style={{
                 minWidth: 0,
-                overflow: ["sent", "unknown", "record_failed"].includes(item.steer_state || "") ? "visible" : "hidden",
+                overflow: isMobile || ["sent", "unknown", "record_failed"].includes(item.steer_state || "") ? "visible" : "hidden",
                 textOverflow: "ellipsis",
-                whiteSpace: ["sent", "unknown", "record_failed"].includes(item.steer_state || "") ? "pre-wrap" : "nowrap",
-                overflowWrap: ["sent", "unknown", "record_failed"].includes(item.steer_state || "") ? "anywhere" : undefined,
+                whiteSpace: isMobile || ["sent", "unknown", "record_failed"].includes(item.steer_state || "") ? "pre-wrap" : "nowrap",
+                overflowWrap: isMobile || ["sent", "unknown", "record_failed"].includes(item.steer_state || "") ? "anywhere" : undefined,
                 fontSize: "12px",
                 color: "var(--text-secondary)",
                 lineHeight: 1.35,
@@ -100,9 +102,11 @@ export function QueuedMessagesList(props: QueuedMessagesListProps) {
             </div>
           )}
           <div
+            data-testid="queued-message-actions"
             style={{
               display: "flex",
               alignItems: "center",
+              justifyContent: isMobile ? "flex-end" : undefined,
               gap: "3px",
             }}
           >

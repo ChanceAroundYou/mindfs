@@ -1,3 +1,4 @@
+import { noteSessionCompletion } from "../shared/streamActivity";
 import { createSteerResultHandler } from "./realtimeWsSteerResult";
 import { scopeSessionKey } from "../shared/scope";
 import { alertDialog } from "../services/dialog";
@@ -101,7 +102,6 @@ export function createRealtimeWsHandlers(
       t,
     },
   } = ctx;
-  const queueRevisions = new Map<string, number>();
   const handleSteerResult = createSteerResultHandler(ctx, reloadSessionForReplay);
   // 断线自愈：新会话的 accepted 回包丢了，绑定就永远停在 `pending-*`，之后每条消息
   // 都会再开一个新会话（2026-11 fn 上实测的用户症状）。重连时用原 request_id 重放，
@@ -141,7 +141,6 @@ export function createRealtimeWsHandlers(
           setStatus("connecting");
       },
       "ws.connected": (event: any, payload: any) => {
-          queueRevisions.clear();
           setStatus("connected");
           const connectedNode = sessionService.nodeId?.trim();
           if (connectedNode) void refreshManagedRoots({ connectedNode });
@@ -166,7 +165,6 @@ export function createRealtimeWsHandlers(
           setStatus("reconnecting");
       },
       "ws.reconnected": (event: any, payload: any) => {
-          queueRevisions.clear();
           setStatus("connected");
           // 项目表轻（每节点一次 /api/dirs），必须重拉：断线期间增删的项目只会
           // 通过 root.changed 推一次，错过就永远看不到。
@@ -306,12 +304,6 @@ export function createRealtimeWsHandlers(
             : [];
           const nodeId = realtimeEventNode(payload);
           const cacheKey = nodeId ? scopeSessionKey(nodeId, rootID, sessionKey) : rootSessionKey(rootID, sessionKey);
-          const revision = payload?.queue_revision;
-          if (typeof revision === "number" && Number.isSafeInteger(revision)) {
-            const previous = queueRevisions.get(cacheKey);
-            if (previous !== undefined && revision <= previous) return;
-            queueRevisions.set(cacheKey, revision);
-          }
           const hidden = optimisticDequeuedIdsRef.current[cacheKey];
           const queue = hidden && hidden.size > 0
             ? incomingQueue.filter((item) => !hidden.has(item.id))
@@ -418,6 +410,7 @@ export function createRealtimeWsHandlers(
                 void sessionService.markCompletionRead(rootID, sessionKey, nodeId);
               }
             }
+            noteSessionCompletion(rootSessionKey(rootID, sessionKey));
             setMultiProjectSessionPending(rootID, sessionKey, false);
             // 重锚定已并入这次收尾（handleSessionStreamDone 内部按 replay 目标判断），
             // 不再在这里单独猜一遍「此刻还在不在流」—— 那个时序代理在监听者里恒为
