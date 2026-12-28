@@ -7097,8 +7097,10 @@ groups:
       - web/src/i18n/locales/zh-CN-sessions.ts
       - web/src/i18n/locales/en-US-sessions.ts
       - docs/archive/plans/notification-sound-and-unread.md
+      - web/tests/notificationSoundHarness.mjs
     tests:
       - web/tests/notification-sound-and-unread.test.mjs
+      - web/tests/notification-sound-wireup.test.mjs
       - web/tests/session-status-badges.test.mjs
       - web/tests/cross-node-replying-state.test.mjs
     anchors:

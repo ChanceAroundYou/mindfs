@@ -1,4 +1,6 @@
 import * as completion from "../src/app/applyTurnCompletion";
+import * as steerResult from "../src/app/realtimeWsSteerResult";
+import * as streamActivity from "../src/shared/streamActivity";
 // 提示音 / 完成未读测试的共用夹具（两个测试文件共享；见 notification-sound-*.test.mjs）。
 import fs from "./source-map-fs.mjs";
 import path from "node:path";
@@ -130,6 +132,8 @@ export function loadWsHandlers(localStorage, windowStub, unread, readCalls = [])
     require: (id) => {
       if (id.includes("shared/unreadCompleted")) return unread;
       if (id.includes("applyTurnCompletion")) return completion;
+      if (id.includes("realtimeWsSteerResult")) return steerResult;
+      if (id.includes("shared/streamActivity")) return streamActivity;
       if (id.includes("realtimeWsSessionMeta")) return { createSessionMetaHandlers: () => ({}) };
       if (id.includes("realtimeWsTaskHandlers")) return { createRealtimeWsTaskHandlers: () => ({}) };
       if (id.includes("realtimeWsUserMessage")) return { handleSessionUserMessage: () => {} };
