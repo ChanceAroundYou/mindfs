@@ -198,6 +198,56 @@ func TestProjectObservation(t *testing.T) {
 	}
 }
 
+// Task-312：wake 收据视图必须暴露唤醒携带的 ask_id，负责人才能把唤醒收据与
+// 原问题精确关联（#310 形状的诊断此前只能靠翻原始 payload）。
+func TestProjectObservationWakeViewExposesAskID(t *testing.T) {
+	f := newLCDialogActionFixture(t, "proj_wake_ask", nil)
+	root, err := f.svc.Roots.GetRoot(f.rootID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.svc.SetProjectDialogReadGrant(&ProjectDialogReadGrant{ActorID: "owner", ProjectID: f.ref.ProjectID, RootInstance: f.ref.RootInstance, RootPath: root.RootPath, Capability: lcVerifiedReadCap()})
+	f.svc.ProjectTaskIntake = func(context.Context, ProjectContext, string, string, func() error) (string, error) {
+		panic("unexpected write")
+	}
+	f.svc.SetApprovalUserProvider(func() string { return "owner" })
+	ctx := t.Context()
+	const id = "task_wake_ask_312"
+	if _, err := f.store.CreateTask(ctx, Task{ID: id, TaskNumber: 312, RootID: f.rootID, Status: StatusPending}, TaskEvent{ID: "event-" + id, TaskID: id, Type: "created", CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.PendingAskStoreForRoot(f.rootID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.svc.PostProjectTaskEvent(ctx, f.mainBinding(t), lcTaskEventBatch(f.rootID, "wake-312",
+		TaskWakeEvent{TaskID: id, Reason: "awaiting_user", AskID: "ask_312_first", Number: 312})); err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	f.agent.run = func(ctx context.Context, req RouterAgentRequest) (RouterAgentResult, error) {
+		for _, tool := range req.Tools {
+			if tool.Name != "project_inspect" {
+				continue
+			}
+			raw, err := tool.Handler(ctx, []byte(`{"view":"wake","task":"312"}`))
+			if err != nil {
+				t.Fatalf("wake inspect: %v", err)
+			}
+			got = raw
+			return RouterAgentResult{SessionKey: req.SessionKey, FinalText: "ok"}, nil
+		}
+		t.Fatal("project_inspect not bound")
+		return RouterAgentResult{}, nil
+	}
+	msg := f.postMessage(t, "wake312", "check")
+	if _, err := f.svc.RunProjectDialogTurn(ctx, msg, 0); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "wake-312") || !strings.Contains(got, "ask_312_first") {
+		t.Fatalf("wake view missing ask binding: %s", got)
+	}
+}
+
 func TestProjectIntakeSplitIsScopedToMessage(t *testing.T) {
 	ctx := t.Context()
 	f := newLCDialogActionFixture(t, "proj_split", nil)

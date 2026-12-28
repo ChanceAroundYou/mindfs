@@ -326,7 +326,7 @@ func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec 
 				// Use only the inbox of this exact main binding. Do not read other chat subscribers.
 				params = []any{turn.RootID, turn.ProjectID, projectDialogMainBinding(turn).SessionKey, turn.Ref.Revision, turn.Ref.RootInstance, turn.OwnerID, taskID, taskID}
 				query = `SELECT i.request_id,i.turn_id,i.state receipt_state,i.received_at,i.consumed_at,i.processed_at,
- json_extract(CASE WHEN ev.type='object' THEN ev.value ELSE '{}' END,'$.task_id') task_id,json_extract(CASE WHEN ev.type='object' THEN ev.value ELSE '{}' END,'$.run_id') run_id,json_extract(CASE WHEN ev.type='object' THEN ev.value ELSE '{}' END,'$.reason') reason
+ json_extract(CASE WHEN ev.type='object' THEN ev.value ELSE '{}' END,'$.task_id') task_id,json_extract(CASE WHEN ev.type='object' THEN ev.value ELSE '{}' END,'$.run_id') run_id,json_extract(CASE WHEN ev.type='object' THEN ev.value ELSE '{}' END,'$.reason') reason,json_extract(CASE WHEN ev.type='object' THEN ev.value ELSE '{}' END,'$.ask_id') ask_id
  FROM (SELECT *,CASE WHEN json_valid(payload_json) THEN payload_json ELSE '{}' END payload FROM project_inbox_messages) i,json_each(i.payload,'$.events') ev
  WHERE i.root_id=? AND i.project_id=? AND i.session_key=? AND i.binding_version=? AND i.task_id=''
  AND json_extract(i.payload,'$.kind')='project_task_event' AND json_extract(i.payload,'$.root_instance')=? AND json_extract(i.payload,'$.owner_id')=?
