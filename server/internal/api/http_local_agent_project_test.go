@@ -339,3 +339,11 @@ for line in sys.stdin:
 	}
 
 }
+
+func TestProjectStatusSafeDispatchSummary(t *testing.T) {
+	info := projectDialogSummary(kanban.WorkspaceExchange{ID: "internal", Sequence: 91, State: "consumed", Phase: "unknown", FailureCode: "tool_binding", Body: "private", Answer: "private", StartedAt: "start"})
+	encoded, err := json.Marshal(info)
+	if err != nil || strings.Contains(string(encoded), "private") || strings.Contains(string(encoded), "internal") || info["phase"] != "unknown" || info["failure_code"] != "tool_binding" || info["started_at"] != "start" {
+		t.Fatalf("summary %s: %v", encoded, err)
+	}
+}

@@ -120,7 +120,7 @@ func (s *AppContext) sendProjectSDKTurn(ctx context.Context, req kanban.RouterAg
 		return kanban.RouterAgentResult{}, err
 	}
 	bindings := s.projectRouterToolBindings(rootID, key)
-	_, endTurn := bindings.BeginTurn(turn.TurnID, projectTurnHandlers(turn, s.projectTools.instrument(turn, req.Tools)),
+	_, endTurn := bindings.BeginTurn(turn.TurnID, projectTurnHandlers(turn, s.projectTools.instrument(turn, req.Tools, s.Kanban)),
 		func(callCtx context.Context, toolName string) error {
 			return turn.ValidateToolCall(callCtx, toolName)
 		})
@@ -186,9 +186,10 @@ func (s *AppContext) sendProjectSDKTurn(ctx context.Context, req kanban.RouterAg
 	}
 	if turn.ContextKey == kanban.ProjectMainContextKey {
 		if err := s.checkProjectSend(ctx, turn, req, &input); err != nil {
-			return kanban.RouterAgentResult{}, fmt.Errorf("%w: %v", kanban.ErrRouterReadCapabilityUnverified, err)
+			return kanban.RouterAgentResult{}, kanban.ProjectSendRejected(fmt.Errorf("%w: %w", kanban.ErrRouterReadCapabilityUnverified, err), errors.Is(err, errProjectToolBinding))
 		}
 	}
+	turn.MarkProjectSendStarted()
 	if err := uc.SendMessage(ctx, input); err != nil {
 		return kanban.RouterAgentResult{}, err
 	}

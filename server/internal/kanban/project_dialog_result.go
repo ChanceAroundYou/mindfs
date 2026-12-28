@@ -39,13 +39,15 @@ type ProjectDialogActionFact struct {
 
 // ProjectDialogResult 只在 processed 的答复证据全部匹配时返回正文。
 type ProjectDialogResult struct {
-	Actions    []ProjectDialogActionFact `json:"actions,omitempty"`
-	stopped    bool
-	answeredAt string
-	MessageID  string            `json:"message_id"`
-	State      ProjectInboxState `json:"state,omitempty"`
-	ReplyID    string            `json:"reply_id,omitempty"`
-	Body       string            `json:"body,omitempty"`
+	Actions     []ProjectDialogActionFact `json:"actions,omitempty"`
+	stopped     bool
+	failureCode string
+	consumedAt  time.Time
+	answeredAt  string
+	MessageID   string            `json:"message_id"`
+	State       ProjectInboxState `json:"state,omitempty"`
+	ReplyID     string            `json:"reply_id,omitempty"`
+	Body        string            `json:"body,omitempty"`
 }
 
 func (s *Service) ProjectDialogResult(ctx context.Context, binding ProjectContext, messageID string) (ProjectDialogResult, error) {
@@ -142,6 +144,7 @@ func (s *Service) readProjectDialogResult(ctx context.Context, tx *sql.Tx, targe
 		return fmt.Errorf("%w: %s receipt does not match the stored message", ErrProjectDialogResultTargetMismatch, out.MessageID)
 	}
 	out.State = r.State
+	out.consumedAt = r.ConsumedAt
 	switch r.State {
 	case ProjectInboxReceived:
 		return nil
@@ -155,6 +158,9 @@ func (s *Service) readProjectDialogResult(ctx context.Context, tx *sql.Tx, targe
 		return loadProjectDialogActionFacts(ctx, tx, current, msg, out)
 	case ProjectInboxRevoked:
 		out.stopped = r.RevokeReason == projectDialogUserStop
+		if r.TurnID == requestID && workspaceTaskRequest(msg) {
+			out.failureCode = dialogFailureCode(r.RevokeReason)
+		}
 		return fmt.Errorf("%w: %s", ErrProjectInboxRevoked, requestID)
 	case ProjectInboxProcessed:
 	default:

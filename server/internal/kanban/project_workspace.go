@@ -164,16 +164,20 @@ func (p ProjectPlan) background() string {
 }
 
 type WorkspaceExchange struct {
-	AnsweredAt string    `json:"answered_at,omitempty"`
-	ID         string    `json:"id"`
-	Body       string    `json:"body"`
-	State      string    `json:"state"`
-	Answer     string    `json:"answer,omitempty"`
-	At         time.Time `json:"at"`
-	Sequence   int64     `json:"seq"`
+	Phase       string    `json:"phase,omitempty"`
+	StartedAt   string    `json:"started_at,omitempty"`
+	FailureCode string    `json:"failure_code,omitempty"`
+	AnsweredAt  string    `json:"answered_at,omitempty"`
+	ID          string    `json:"id"`
+	Body        string    `json:"body"`
+	State       string    `json:"state"`
+	Answer      string    `json:"answer,omitempty"`
+	At          time.Time `json:"at"`
+	Sequence    int64     `json:"seq"`
 }
 
 type WorkspacePage struct {
+	ReplyPending  bool                `json:"reply_pending"`
 	Messages      []WorkspaceExchange `json:"messages"`
 	NextBefore    int64               `json:"next_before"`
 	StopMessageID string              `json:"stop_message_id"`
@@ -209,10 +213,7 @@ func (s *Service) WorkspaceChatPage(ctx context.Context, c ProjectContext, befor
 	if err = routerReplyLedgerForDB(store.db).ensureSchema(ctx); err != nil {
 		return page, err
 	}
-	active := ""
-	if turn := s.workspaceTurn(c); turn != nil {
-		active = turn.TurnID
-	}
+	active, phase := s.workspaceReplyPhase(c)
 	err = inbox.runTx(ctx, func(tx *sql.Tx) error {
 		page = WorkspacePage{Messages: []WorkspaceExchange{}}
 		stopID, err := workspaceStopTarget(ctx, tx, c, active)
@@ -223,10 +224,14 @@ func (s *Service) WorkspaceChatPage(ctx context.Context, c ProjectContext, befor
 		if stopID != "" {
 			// Keep the real busy target for model queueing, independently of
 			// whether the viewer should show a pending reply.
-			if err := tx.QueryRowContext(ctx, `SELECT NOT (`+workspaceChatInput+`)
- FROM project_dialog_messages WHERE id=?`, ProjectDialogOriginUser, stopID).Scan(&page.InternalTurn); err != nil {
+			if err := tx.QueryRowContext(ctx, `SELECT NOT (`+workspaceChatInput+`),
+ EXISTS(SELECT 1 FROM project_inbox_messages WHERE request_id=? AND state='received')
+ FROM project_dialog_messages WHERE id=?`, ProjectDialogOriginUser, projectDialogInboxRequestID(stopID), stopID).Scan(&page.InternalTurn, &page.ReplyPending); err != nil {
 				return err
 			}
+		}
+		if !page.InternalTurn && stopID != "" && active == projectDialogInboxRequestID(stopID) {
+			page.ReplyPending = true
 		}
 		rows, err := tx.QueryContext(ctx, projectDialogSelect+` WHERE root_id=? AND project_id=? AND context_key=?
  AND `+workspaceChatInput+` AND (?=0 OR seq<?) ORDER BY seq DESC`,
@@ -246,6 +251,8 @@ func (s *Service) WorkspaceChatPage(ctx context.Context, c ProjectContext, befor
 			switch {
 			case err == nil:
 				item.State, item.Answer, item.AnsweredAt = string(out.State), out.Body, out.answeredAt
+			case out.failureCode != "":
+				item.State, item.Phase, item.FailureCode = "failed", "failed", out.failureCode
 			case out.stopped:
 				item.State = "stopped"
 			case errors.Is(err, ErrProjectDialogResultTargetMismatch), errors.Is(err, ErrProjectInboxRevoked):
@@ -254,6 +261,10 @@ func (s *Service) WorkspaceChatPage(ctx context.Context, c ProjectContext, befor
 				item.State, item.Body = "unverified", ""
 			default:
 				return err
+			}
+			item.setDispatchPhase(out, active, phase)
+			if item.Phase == "unknown" {
+				item.FailureCode = previousAdmissionHint(ctx, tx, c, item.ID)
 			}
 			// Look ahead by one eligible turn. Revoked or stale bindings
 			// cannot truncate a page or strand the cursor.
