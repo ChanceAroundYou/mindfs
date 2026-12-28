@@ -26,15 +26,20 @@ func TestLocalAgentProject(t *testing.T) {
 	f := newGovernanceFixture(t)
 	app := f.handler.AppContext
 	app.runtimeUserID = "u1"
+	ref := controlsync.ProjectRef{NodeID: "home", RootID: f.root.ID, RootInstance: "instance-1", ProjectID: "p", Revision: 1}
+	main, err := f.svc.EnsureProjectContext(t.Context(), kanban.EnsureProjectContextInput{RootID: f.root.ID, Ref: ref, OwnerID: "owner", ContextKey: kanban.ProjectMainContextKey})
+	if err != nil {
+		t.Fatal(err)
+	}
 	app.ProjectPilotControl = &PilotControl{
 		Workspace: func(ctx context.Context, root string) (ProjectWorkspace, error) {
 			if root != f.root.ID {
 				t.Fatalf("unexpected root %q", root)
 			}
-			return ProjectWorkspace{RootID: root, ProjectID: "p", Model: "codex gpt-6.3-astra", Token: "hidden", Active: true, Enabled: true, Ready: true, SessionKey: "hidden"}, nil
+			return ProjectWorkspace{Main: main, RootID: root, ProjectID: ref.ProjectID, Model: "codex gpt-6.3-astra", Token: "hidden", Active: true, Enabled: true, Ready: true, SessionKey: "hidden"}, nil
 		},
 		Snapshot: func(context.Context, kanban.ProjectTaskRoute) (PilotSnapshot, error) {
-			t.Fatal("unexpected takeover")
+			t.Fatal("unexpected dispatch while approvals are offline")
 			return PilotSnapshot{}, nil
 		},
 	}
@@ -43,8 +48,8 @@ func TestLocalAgentProject(t *testing.T) {
 	if get.Code != 200 || !strings.Contains(get.Body.String(), "gpt-6.3-astra") || strings.Contains(get.Body.String(), "hidden") {
 		t.Fatalf("status: %d %s", get.Code, get.Body.String())
 	}
-	// An occupied project can retain a second card even if approvals are offline.
-	// Check the actual handoff receipt so a queued card cannot pass as a started Run.
+	// A bound project keeps the card even if dispatch is offline.
+	// Check the pending receipt so a queued card cannot pass as a started Run.
 	rec := f.do(t, "POST", gateway+"/tasks?root=root", f.chatTok, `{"input":"execute"}`)
 	var queued struct {
 		Task    kanban.Task `json:"task"`
@@ -54,6 +59,10 @@ func TestLocalAgentProject(t *testing.T) {
 		queued.Task.ID == "" || queued.Task.ID == f.taskID || queued.Task.RootID != f.root.ID ||
 		queued.Task.Status != kanban.StatusPending || queued.Task.RunflowID != "" {
 		t.Fatalf("expected new pending project card without a Run: %d %s", rec.Code, rec.Body)
+	}
+	bound, ok, err := f.svc.ProjectContextForTask(t.Context(), f.root.ID, queued.Task.ID)
+	if err != nil || !ok || bound.Ref != ref || bound.OwnerID != main.OwnerID {
+		t.Fatalf("missing project binding for pending card: %+v %v", bound, err)
 	}
 	for _, tc := range []struct {
 		target, tok, body string
