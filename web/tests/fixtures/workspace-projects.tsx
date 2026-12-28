@@ -25,6 +25,10 @@ const recent = projects.map(({nodeId, rootId}, i) => ({
   nodeId, rootId, projectName: rootId, sessionKey: nodeId, taskId: "", visitedAt: "",
   sessionTitle: ["前端修改", "背部重建皮肤样张评审", "场景渲染"][i],
 }));
+const activeSessions = [
+  { nodeId: "hasee-wsl", rootId: "AIS", projectName: "AIS", sessionKey: "long-session", sessionTitle: "背部重建皮肤样张评审和后续验收", state: "running" as const },
+  { nodeId: "pc-wsl", rootId: "AIS", projectName: "AIS", sessionKey: "awaiting-session", sessionTitle: "等待确认的会话", state: "awaiting" as const },
+];
 const record = (...args: unknown[]) => { document.body.dataset.target = JSON.stringify(args); };
 const mobile = innerWidth < 768;
 const navigation = {
@@ -41,7 +45,7 @@ createRoot(document.getElementById("root")!).render(<I18nProvider><ProjectNaviga
     <main style={{display:"flex",flexDirection:"column",flex:1,minHeight:0,minWidth:0,padding:14,gap:16}}>
       <strong>工作台</strong>
       <WorkspaceBoard board={{projects,unreachableNodes:[],loading:false,refresh:record}}
-        recentSessions={recent} activeSessions={[]} quickLaunchProjects={projects} filter="all"
+        recentSessions={recent} activeSessions={activeSessions} quickLaunchProjects={projects} filter="all"
         onFilterChange={record} onOpenSession={record} onOpenProject={record} onOpenTask={record}
         onCreateTask={record} onRefresh={record} onMove={record} sessionByKey={{}} />
     </main>

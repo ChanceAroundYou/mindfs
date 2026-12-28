@@ -13,6 +13,22 @@ def run(page, width, output):
     page.add_script_tag(path=str(bundle))
     mobile = width < 768
     page.locator("article").first.wait_for()
+    sessions = page.get_by_test_id("workspace-session-summary")
+    assert sessions.count() == 2
+    assert sessions.nth(0).locator('svg').count() == 1
+    for theme in ("light", "dark"):
+        page.evaluate("theme => document.documentElement.dataset.theme=theme", theme)
+        assert sessions.evaluate_all("cards=>cards.every(c=>c.scrollWidth<=c.clientWidth+1 && getComputedStyle(c).borderTopWidth==='1px')")
+    page.evaluate("document.documentElement.dataset.theme='light'")
+    if mobile:
+        grids = page.get_by_test_id("workspace-task-grid")
+        pair = grids.first.locator("article")
+        assert pair.count() >= 2
+        first, second = pair.nth(0).bounding_box(), pair.nth(1).bounding_box()
+        assert abs(first["y"] - second["y"]) < 1 and second["x"] > first["x"]
+        assert pair.evaluate_all("cards=>cards.every(c=>c.scrollWidth<=c.clientWidth+1 && [...c.querySelectorAll('button')].every(b=>b.getBoundingClientRect().right<=c.getBoundingClientRect().right+1))")
+    sessions.first.click()
+    assert json.loads(page.locator("body").get_attribute("data-target")) == ["awaiting-session", "AIS", "", "pc-wsl"]
     if mobile:
         page.locator('[aria-haspopup=dialog]').click()
     rows = page.get_by_test_id("workspace-project-summary")
@@ -25,6 +41,7 @@ def run(page, width, output):
     assert json.loads(page.locator("body").get_attribute("data-target")) == ["AIS", "hasee-wsl"]
     rows.nth(1).click()
     page.wait_for_function("document.querySelectorAll('article').length===2")
+    assert page.get_by_test_id("workspace-session-summary").count() == 1
     assert page.get_by_test_id("workspace-recent-session").count() == 1
     if mobile:
         page.get_by_role("dialog").wait_for(state="hidden")

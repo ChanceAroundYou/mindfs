@@ -1677,16 +1677,19 @@ groups:
     title: 工作台消除重复卡片并与看板分工
     kind: feature
     symptom: "同一任务的提醒、完整卡片和操作在多个区域重复，难以快速找到需要处理的工作。"
-    why: "全局概览按待关注和执行中互斥展示任务与普通会话，摘要保留状态与项目归属，点击直达详情。"
+    why: "全局概览按待关注和执行中互斥展示任务与普通会话。任务与会话分组，卡面共享状态色和视觉层次，移动端双列，点击直达所属节点的详情。"
     boundary: "工作台直接复用看板任务卡与操作，按所属项目和节点跳转及派发，输入预览仅在项目看板展示。"
     tests:
       - web/tests/workspace-board.test.mjs
       - web/tests/task-card-wrap.test.mjs
+      - web/tests/workspace_projects_browser.py
+      - web/tests/fixtures/workspace-projects.tsx
     files:
       - web/src/components/workspace/WorkspaceBoard.tsx
       - web/src/components/workspace/WorkspaceTaskRow.tsx
       - web/src/app/useWorkspaceBoard.ts
       - web/src/components/workspace/workspaceStyles.ts
+      - web/src/components/task/taskStyles.ts
       - web/tests/workspace-board.test.mjs
       - web/tests/task-card-wrap.test.mjs
   - id: G-AY

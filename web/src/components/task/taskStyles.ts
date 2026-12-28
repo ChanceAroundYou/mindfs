@@ -8,6 +8,10 @@ export function taskCardSurfaceStyle(task: KanbanTask, selected = false): React.
   const tone = task.status === "cancelled" && task.last_error ? "var(--status-bad)"
     : isTaskRequiringAttention(task) ? "var(--status-warn)"
     : taskStatusColor(task.status || "");
+  return workspaceCardSurfaceStyle(tone, selected);
+}
+
+export function workspaceCardSurfaceStyle(tone: string, selected = false): React.CSSProperties {
   return {
     position: "relative",
     minWidth: 0,

@@ -5,6 +5,8 @@ import { useResponsive } from "../../app/appMisc";
 import { isTaskRequiringAttention } from "../../app/appTask";
 import { FloatingScroll } from "../common/FloatingScroll";
 import { SyncIcon } from "../task/taskIcons";
+import { workspaceCardSurfaceStyle } from "../task/taskStyles";
+import { ModeIcon } from "../agent/ModeIcon";
 import type { WorkspaceBoard as WorkspaceBoardData, WorkspaceBoardFilter, WorkspaceProjectTarget, WorkspaceRecentSession, WorkspaceSessionSummary, WorkspaceTaskItem } from "../../shared/workspaceBoardTypes";
 import { ProjectNavigation, type ProjectOption } from "../../layout/ProjectNavigation";
 import { ProjectChatBadge } from "../../layout/ProjectChatBadge";
@@ -49,17 +51,55 @@ function SummarySection({ title, items, empty, isMobile, projectInfo, bindings, 
   bindings: WorkspaceCardBindings;
   children?: React.ReactNode;
 }) {
-  const count = items.length + React.Children.count(children);
+  const { t } = useI18n();
+  const sessionCount = React.Children.count(children);
+  const count = items.length + sessionCount;
+  const gridStyle: React.CSSProperties = { display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(auto-fit, minmax(min(100%, max(250px, 48%)), 1fr))", alignItems: "start", gap: "8px" };
   return (
     <section style={isMobile ? { display: "grid", gap: 8 } : panel}>
       <h2 style={heading}>{title} <span style={{ color: "var(--text-secondary)", fontWeight: 500 }}>{count}</span></h2>
       {count ? (
-        <div style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "repeat(auto-fit, minmax(min(100%, max(250px, 48%)), 1fr))", alignItems: "start", gap: "8px" }}>
-          {items.map((item) => <WorkspaceTaskRow key={`${item.nodeId}::${item.root_id}::${item.task.id}`} item={item} {...projectInfo(item)} {...bindings} />)}
-          {children}
-        </div>
+        <>
+          {items.length > 0 && <>
+            {sessionCount > 0 && <span style={{ fontSize: 11, color: "var(--text-secondary)" }}>{t("pr.tasksLabel")}</span>}
+            <div style={gridStyle} data-testid="workspace-task-grid">
+              {items.map((item) => <WorkspaceTaskRow key={`${item.nodeId}::${item.root_id}::${item.task.id}`} item={item} {...projectInfo(item)} {...bindings} />)}
+            </div>
+          </>}
+          {sessionCount > 0 && <>
+            {items.length > 0 && <span style={{ fontSize: 11, color: "var(--text-secondary)" }}>{t("view.chat")}</span>}
+            <div style={gridStyle} data-testid="workspace-session-grid">{children}</div>
+          </>}
+        </>
       ) : <div style={workspaceEmptyTextStyle}>{empty}</div>}
     </section>
+  );
+}
+
+function WorkspaceSessionCard({ session, onOpenSession }: {
+  session: WorkspaceSessionSummary;
+  onOpenSession: WorkspaceCardBindings["onOpenSession"];
+}) {
+  const { t } = useI18n();
+  const awaiting = session.state === "awaiting";
+  const status = t(awaiting ? "task.workspaceAwaitingAnswer" : "task.workspaceRunningSession");
+  return (
+    <button type="button" data-testid="workspace-session-summary"
+      onClick={() => onOpenSession(session.sessionKey, session.rootId, "", session.nodeId)}
+      style={{ ...workspaceCardSurfaceStyle(awaiting ? "var(--status-warn)" : "var(--accent-color)"),
+        width: "100%", display: "flex", flexDirection: "column", alignItems: "stretch", textAlign: "left", color: "var(--text-color)" }}>
+      <span style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 5, minWidth: 0, fontSize: 11, lineHeight: "16px" }}>
+        <span title={session.projectName} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--text-secondary)", fontWeight: 600 }}>{session.projectName}</span>
+        <span style={{ color: awaiting ? "var(--status-warn)" : "var(--accent-color)", flexShrink: 0 }}>{status}</span>
+      </span>
+      <span title={session.sessionTitle} style={{ marginTop: 4, fontSize: 13, lineHeight: "19px", fontWeight: 600,
+        display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere" }}>
+        {session.sessionTitle}
+      </span>
+      <span aria-hidden="true" style={{ marginTop: 8, paddingTop: 6, borderTop: "1px solid color-mix(in srgb, var(--text-secondary) 14%, transparent)", display: "flex", color: "var(--accent-color)" }}>
+        <ModeIcon type="chat" size={16} />
+      </span>
+    </button>
   );
 }
 
@@ -174,10 +214,10 @@ export function WorkspaceBoard({
       <div style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "minmax(0, 1fr) clamp(244px, 28%, 330px)", alignItems: "start", gap: 16 }}>
         <div style={{ display: "grid", minWidth: 0, gap: 16 }}>
           <SummarySection title={t("task.workspaceAttention")} items={attentionTasks} empty={t("task.workspaceNoAttention")} isMobile={isMobile} projectInfo={projectInfo} bindings={bindings}>
-            {awaitingSessions.map((session) => <button key={`${session.nodeId}::${session.rootId}::${session.sessionKey}`} type="button" data-testid="workspace-session-summary" onClick={() => onOpenSession(session.sessionKey, session.rootId, "", session.nodeId)} style={{ minWidth: 0, display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "3px", padding: "8px 10px", border: "1px solid var(--border-color)", borderRadius: "8px", background: "var(--panel-bg)", color: "var(--text-primary)", textAlign: "left", cursor: "pointer" }}><span style={{ width: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: "12px", fontWeight: 700 }}>{session.sessionTitle}</span><span style={{ color: "var(--text-secondary)", fontSize: "10px" }}>{session.projectName} · {t("task.workspaceAwaitingAnswer")}</span></button>)}
+            {awaitingSessions.map((session) => <WorkspaceSessionCard key={`${session.nodeId}::${session.rootId}::${session.sessionKey}`} session={session} onOpenSession={onOpenSession} />)}
           </SummarySection>
           <SummarySection title={t("task.workspaceRunning")} items={runningTasks} empty={t("task.workspaceNoRunning")} isMobile={isMobile} projectInfo={projectInfo} bindings={bindings}>
-            {runningSessions.map((session) => <button key={`${session.nodeId}::${session.rootId}::${session.sessionKey}`} type="button" data-testid="workspace-session-summary" onClick={() => onOpenSession(session.sessionKey, session.rootId, "", session.nodeId)} style={{ minWidth: 0, display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "3px", padding: "8px 10px", border: "1px solid var(--border-color)", borderRadius: "8px", background: "var(--panel-bg)", color: "var(--text-primary)", textAlign: "left", cursor: "pointer" }}><span style={{ width: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: "12px", fontWeight: 700 }}>{session.sessionTitle}</span><span style={{ color: "var(--text-secondary)", fontSize: "10px" }}>{session.projectName} · {t("task.workspaceRunningSession")}</span></button>)}
+            {runningSessions.map((session) => <WorkspaceSessionCard key={`${session.nodeId}::${session.rootId}::${session.sessionKey}`} session={session} onOpenSession={onOpenSession} />)}
           </SummarySection>
         </div>
         <aside style={{ display: "grid", gap: 16, minWidth: 0 }}>
