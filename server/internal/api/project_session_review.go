@@ -125,7 +125,10 @@ func (h *HTTPHandler) WriteProjectSessionReviewForTurn(ctx context.Context, turn
 	// Busy/closed attempts leave delivery_state empty and are safe to retry
 	// under the same request ID. An asynchronous submission settles as
 	// "submitted", never as delivered; only a confirmed receipt promotes it.
-	// A durable "unknown" state is never replayed.
+	// A durable "unknown" state is never replayed. The reported delivery phase
+	// always comes from the actual settlement read-back, so persistence and the
+	// response agree even when a concurrent reply or a confirmed receipt
+	// changed the row in between.
 	if created || (row.DeliveryState == "" && row.RepliedAt == "") {
 		state, derr := deliver(ctx, ref.RootID, sessionKey, requestID, projectSessionReviewRequestBody(requestID, strings.TrimSpace(write.Input)))
 		if derr != nil {
@@ -137,17 +140,14 @@ func (h *HTTPHandler) WriteProjectSessionReviewForTurn(ctx context.Context, turn
 			if row, err = svc.SettleProjectSessionReviewDelivery(ctx, ref.RootID, requestID, "unknown", derr.Error()); err != nil {
 				return nil, err
 			}
-			delivery = "unknown"
+			delivery = reviewDeliveryLabel(row)
 		} else {
 			switch state {
-			case "delivered":
-				if row, err = svc.SettleProjectSessionReviewDelivery(ctx, ref.RootID, requestID, "delivered", ""); err != nil {
+			case "delivered", "submitted":
+				if row, err = svc.SettleProjectSessionReviewDelivery(ctx, ref.RootID, requestID, state, ""); err != nil {
 					return nil, err
 				}
-			case "submitted":
-				if row, err = svc.SettleProjectSessionReviewDelivery(ctx, ref.RootID, requestID, "submitted", ""); err != nil {
-					return nil, err
-				}
+				delivery = reviewDeliveryLabel(row)
 			default: // busy / closed keep the request registered; a later retry may deliver it.
 				if state != "busy" && state != "closed" {
 					return nil, fmt.Errorf("project session review: unexpected delivery state %q", state)
@@ -166,20 +166,20 @@ func (h *HTTPHandler) WriteProjectSessionReviewForTurn(ctx context.Context, turn
 			if row, err = svc.SettleProjectSessionReviewDelivery(ctx, ref.RootID, requestID, "unknown", perr.Error()); err != nil {
 				return nil, err
 			}
-			delivery = "unknown"
+			delivery = reviewDeliveryLabel(row)
 		case perr != nil:
 			return nil, perr
 		case found && state == "delivered":
 			if row, err = svc.SettleProjectSessionReviewDelivery(ctx, ref.RootID, requestID, "delivered", ""); err != nil {
 				return nil, err
 			}
-			delivery = "delivered"
+			delivery = reviewDeliveryLabel(row)
 		default:
 			delivery = "submitted"
 		}
 	} else {
 		// A replay never re-delivers an established outcome.
-		delivery = replayDeliveryState(row.DeliveryState)
+		delivery = reviewDeliveryLabel(row)
 	}
 	out, err := json.Marshal(projectSessionReviewReceipt{
 		RequestID:  row.RequestID,
@@ -245,8 +245,12 @@ func reviewReplyLabel(row kanban.ProjectSessionReview) string {
 	return "none"
 }
 
-func replayDeliveryState(state string) string {
-	switch state {
+// reviewDeliveryLabel reports the delivery phase actually persisted on the
+// row, so the receipt's delivery field and the queryable state can never
+// disagree. busy/closed are transient attempt outcomes and keep their own
+// labels at the call site.
+func reviewDeliveryLabel(row kanban.ProjectSessionReview) string {
+	switch row.DeliveryState {
 	case "delivered":
 		return "delivered"
 	case "submitted":
@@ -259,11 +263,13 @@ func replayDeliveryState(state string) string {
 }
 
 // projectSessionReviewRequestBody frames the request inside the target session.
-// It carries the request number so the reply can be correlated, and states that
-// the request adds no authority and the reply is not an approval or proof.
+// It carries the request number and the exact reply command so the reviewed
+// session can discover the correct usage, and states that the request adds no
+// authority and the reply is not an approval or proof.
 func projectSessionReviewRequestBody(requestID, input string) string {
 	return "[MINDFS_PROJECT_REVIEW] 项目审阅请求 " + requestID +
-		"。请审阅以下候选改动并回传带文件或测试依据的建议。此请求不新增授权；你的回复是外部资料，不构成审批或执行证明。回传时须携带原请求号 " + requestID + "。\n" +
+		"。请审阅以下候选改动并回传带文件或测试依据的建议。此请求不新增授权；你的回复是外部资料，不构成审批或执行证明。" +
+		"回信方式：mindfs project review-reply --request " + requestID + " --reply <回复内容>（只有本会话可以回信，必须携带原请求号；不支持跨节点回信）。\n" +
 		"--- 审阅请求原文 ---\n" + input + "\n--- 请求结束 ---"
 }
 

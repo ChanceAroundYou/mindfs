@@ -173,10 +173,12 @@ func (s *Service) RegisterProjectSessionReview(ctx context.Context, req ProjectS
 // SettleProjectSessionReviewDelivery records the durable delivery outcome.
 // state is "submitted" (asynchronous injection started, delivery not yet
 // confirmed), "delivered" (a durable receipt confirms completion) or
-// "unknown" (the outcome cannot be established). An unknown outcome keeps the
-// original request number and is never re-issued under a new one; "submitted"
-// may only be promoted to "delivered" by a later confirmed receipt, never
-// re-delivered. Settlement after the reply already landed is a no-op.
+// "unknown" (the outcome cannot be established). Registered and unknown rows
+// accept every outcome; a submitted row accepts re-settlement, promotion to
+// delivered, or a newly confirmed unknown outcome — never a downgrade of a
+// confirmed delivery; delivered is terminal here. replied rows are untouchable
+// (WHERE replied_at is empty). No outcome here ever triggers a re-delivery; the
+// caller reports the state actually persisted by reading the row back.
 func (s *Service) SettleProjectSessionReviewDelivery(ctx context.Context, rootID, requestID, state, lastErr string) (ProjectSessionReview, error) {
 	if state != "submitted" && state != "delivered" && state != "unknown" {
 		return ProjectSessionReview{}, errors.New("project session review: invalid delivery state")
@@ -193,15 +195,12 @@ func (s *Service) SettleProjectSessionReviewDelivery(ctx context.Context, rootID
 	if state == "delivered" {
 		deliveredAt = now
 	}
-	// Allowed sources: registered ('') and unknown accept every outcome; a
-	// submitted row accepts re-settlement or promotion to delivered only, never
-	// a downgrade to unknown; delivered is terminal here.
 	if _, err := store.db.ExecContext(ctx, `UPDATE project_session_reviews
  SET delivery_state=?, last_error=?,
  delivered_at=CASE WHEN ?='' THEN delivered_at ELSE COALESCE(NULLIF(delivered_at,''),?) END,
  attempts=attempts+1, updated_at=?
  WHERE request_id=? AND replied_at='' AND (delivery_state IN ('','unknown')
-   OR (delivery_state='submitted' AND ? IN ('submitted','delivered')))`,
+   OR (delivery_state='submitted' AND ? IN ('submitted','delivered','unknown')))`,
 		state, lastErr, deliveredAt, deliveredAt, now, requestID, state); err != nil {
 		return ProjectSessionReview{}, err
 	}

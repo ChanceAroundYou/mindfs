@@ -187,21 +187,57 @@ func TestProjectSessionReviewDeliveryStatesAndConflicts(t *testing.T) {
 	if err != nil || status.State != "submitted" || status.Execution != "unknown" {
 		t.Fatalf("submitted status=%+v err=%v", status, err)
 	}
-	// submitted -> unknown is a downgrade and must not stick.
-	if _, err := svc.SettleProjectSessionReviewDelivery(ctx, rootID, "psr:test-states", "unknown", "downgrade"); err != nil {
+	// A newly confirmed unknown outcome sticks over submitted: it is a
+	// definitive indeterminate fact, not a downgrade, and the read-back state
+	// follows it so the response and the persisted row can never disagree.
+	if _, err := svc.SettleProjectSessionReviewDelivery(ctx, rootID, "psr:test-states", "unknown", "uncertain"); err != nil {
 		t.Fatal(err)
 	}
 	status, _ = svc.ProjectSessionReviewStatus(ctx, rootID, "psr:test-states")
-	if status.State != "submitted" {
-		t.Fatalf("submitted downgraded to %q", status.State)
+	if status.State != "delivery_unknown" {
+		t.Fatalf("submitted settled unknown, state=%q", status.State)
 	}
-	// Promotion by a confirmed receipt.
+	// A confirmed receipt still promotes out of unknown.
 	if _, err := svc.SettleProjectSessionReviewDelivery(ctx, rootID, "psr:test-states", "delivered", ""); err != nil {
 		t.Fatal(err)
 	}
 	status, _ = svc.ProjectSessionReviewStatus(ctx, rootID, "psr:test-states")
 	if status.State != "delivered" || status.DeliveredAt == "" {
 		t.Fatalf("delivered status=%+v", status)
+	}
+
+	// Delivered is terminal: neither submitted nor a late unknown may touch it.
+	registerReviewRequest(t, svc, ctx, rootID, ref, "psr:test-terminal")
+	if _, err := svc.SettleProjectSessionReviewDelivery(ctx, rootID, "psr:test-terminal", "delivered", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SettleProjectSessionReviewDelivery(ctx, rootID, "psr:test-terminal", "submitted", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SettleProjectSessionReviewDelivery(ctx, rootID, "psr:test-terminal", "unknown", "late"); err != nil {
+		t.Fatal(err)
+	}
+	status, _ = svc.ProjectSessionReviewStatus(ctx, rootID, "psr:test-terminal")
+	if status.State != "delivered" {
+		t.Fatalf("delivered not terminal: %q", status.State)
+	}
+
+	// A replied row is untouchable by any settlement.
+	registerReviewRequest(t, svc, ctx, rootID, ref, "psr:test-replied-guard")
+	if _, err := svc.SettleProjectSessionReviewDelivery(ctx, rootID, "psr:test-replied-guard", "submitted", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.RecordProjectSessionReviewReply(ctx, rootID, ProjectSessionReviewReply{
+		RequestID: "psr:test-replied-guard", AccountID: "account-1", NodeID: ref.NodeID, SessionKey: "session-1", Body: "review",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SettleProjectSessionReviewDelivery(ctx, rootID, "psr:test-replied-guard", "unknown", "late"); err != nil {
+		t.Fatal(err)
+	}
+	status, _ = svc.ProjectSessionReviewStatus(ctx, rootID, "psr:test-replied-guard")
+	if status.State != "replied" {
+		t.Fatalf("replied row mutated: %q", status.State)
 	}
 }
 

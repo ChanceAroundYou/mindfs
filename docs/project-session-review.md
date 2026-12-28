@@ -8,7 +8,7 @@ The API verifies the active account, current project turn, source project bindin
 
 Delivery uses the ordinary-session wake path: only an open, idle chat session with an inferable agent is eligible. Active queues and pending user/approval questions are not bypassed. The sender role is `project_review`, and the payload is framed as a review request that grants no authority. Requests are keyed by a stable `psr:` ID derived from the target node, project, and originating project-dialog message. A started/completed delivery receipt prevents replay under a new identity. Known pre-delivery errors and busy/closed outcomes remain registered and retryable under the same ID; an uncertain delivery is recorded as `delivery_unknown` and must not be automatically replayed.
 
-Delivery phases are recorded distinctly and never conflated: `registered` (no side effect yet, retryable under the same ID), `submitted` (asynchronous injection started — **not** confirmed delivery), `delivered` (a durable receipt confirms completion; a submitted row is only ever promoted by a later confirmed receipt, via a receipt-only probe that has no injection side effect), `delivery_unknown` (side effect exists, outcome cannot be established — never replayed), and `replied`. Query and replay paths report the same phase; an asynchronous submission is never counted as delivered.
+Delivery phases are recorded distinctly and never conflated: `registered` (no side effect yet, retryable under the same ID), `submitted` (asynchronous injection started — **not** confirmed delivery), `delivered` (a durable receipt confirms completion; a submitted row is only ever promoted by a later confirmed receipt, via a receipt-only probe that has no injection side effect), `delivery_unknown` (side effect exists, outcome cannot be established — never replayed), and `replied`. An uncertain probe outcome settles as `unknown` even over `submitted`: that is a confirmed indeterminate fact, not a downgrade, and a confirmed `delivered` is never regressed nor touched by a late `unknown`. The receipt's `delivery` field and every query report the phase from the actual settlement read-back, so the response and the persisted row can never disagree; an asynchronous submission is never counted as delivered.
 
 ## Reply and status
 
@@ -27,6 +27,16 @@ Status reports registration, delivery, reply, and execution separately. Executio
 ```
 
 The endpoint uses the existing local-agent guard and requires a `RoleChat` caller with a non-empty exact session key, root, and node identity, and no task/runflow binding. Reply content is limited to 64 KiB.
+
+## CLI reply entry
+
+Ordinary chat reaches the same endpoint through the restricted CLI verb — no new route, no new identity:
+
+```
+mindfs project review-reply --request <psr 请求号> --reply <回复内容>
+```
+
+The verb needs no `--root` and rejects `--node`: account, node, root, and session are derived server-side from the authenticated session caller, so no target or identity field is accepted and no privilege escalation is possible. Replies go only to the request's own recorded session under the original request number; the injected review request itself carries this exact command so the reviewed session can discover the correct usage. A reply is external material — never an approval, authorization, or execution proof.
 
 ## Scope
 
