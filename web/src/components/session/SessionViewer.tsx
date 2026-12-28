@@ -201,9 +201,9 @@ function SessionViewerInner({
     sessionKey,
   });
   const {
-    shouldStickToBottomRef, lastSessionKeyRef, targetSeqScrollKeyRef,
-    targetSeqFrameRef, targetSeqTimerRefs, showJumpToLatest,
-    setShowJumpToLatest, viewportStickFrameRef, cancelTargetSeqScroll,
+    shouldStickToBottomRef, navigating, targetSeqScrollKeyRef,
+    showJumpToLatest,
+    setShowJumpToLatest, viewportStickFrameRef,
     stickSessionToBottom,
   } = useSessionViewerScrollState(activeScrollRef);
   useEffect(() => {
@@ -225,7 +225,7 @@ function SessionViewerInner({
     setVisibleBlocks,
     setWindowMeta,
   });
-  useSessionWindowing({
+  const ready = useSessionWindowing({ navigating,
     session, sessionKey, sessionNodeId, rootId, windowMeta, loadingMore, applyWindow, mergeSteerBlocks,
     setVisibleExchanges, setVisibleAux, setVisibleBlocks, setWindowMeta, setLoadingMore, setShowJumpToLatest,
     shouldStickToBottomRef, isPrependingRef, activeScrollRef, scrollRef, topSentinelRef,
@@ -272,21 +272,21 @@ function SessionViewerInner({
         window.clearTimeout(timer),
       );
       copyResetTimersRef.current = {};
-      if (targetSeqFrameRef.current !== null) {
-        window.cancelAnimationFrame(targetSeqFrameRef.current);
-        targetSeqFrameRef.current = null;
-      }
       if (viewportStickFrameRef.current !== null) {
         window.cancelAnimationFrame(viewportStickFrameRef.current);
         viewportStickFrameRef.current = null;
       }
-      targetSeqTimerRefs.current.forEach((timer) => window.clearTimeout(timer));
-      targetSeqTimerRefs.current = [];
     };
   }, []);
+  const { cancelTargetSeqScroll, jumpToCurrentTurn } = useTargetSeqScroll({
+    identity: externalHistory?.readingKey || (sessionKey ? scopeSessionKey(sessionNodeId || activeId, rootId || "", sessionKey) : ""),
+    rootId, sessionKey, sessionNodeId, targetSeq, targetSeqRequestKey, timeline, windowMeta, loading,
+    activeScrollRef, targetSeqScrollKeyRef, shouldStickToBottomRef, navigating, ready,
+    externalHistory, navigation: timelineNav, applyWindow, isPrependingRef,
+  });
   useSessionViewerScrollPositionEffects({
-    activeScrollRef, interactionMode, isPrependingRef, lastSessionKeyRef,
-    scrollEndRef, sessionKey, scrollIdentity: scopeSessionKey(sessionNodeId || activeId, rootId || "", sessionKey || ""),
+    activeScrollRef, interactionMode, isPrependingRef,
+    scrollEndRef, sessionKey,
     timelineLength: timeline.length,
     timelineTailId: (timeline as any[])[(timeline as any[]).length - 1]?.id || "",
     isStreaming, streamVersion, slashCommandResult, shouldStickToBottomRef,
@@ -300,7 +300,6 @@ function SessionViewerInner({
     currentUserMessageIndex,
     refreshCurrentUserMessageIndex,
     scrollToUserMessageSummary,
-    jumpToCurrentTurn,
     setUserSummaryHoverOpen,
     setUserSummaryPinnedOpen,
   } = useUserMessageSummaries({
@@ -314,16 +313,9 @@ function SessionViewerInner({
   });
   useSessionViewerStickinessEffect({
     activeScrollRef, refreshCurrentUserMessageIndex, sessionKey,
-    shouldStickToBottomRef, setShowJumpToLatest,
+    shouldStickToBottomRef, setShowJumpToLatest, navigating,
   });
 
-
-  useTargetSeqScroll({
-    rootId, sessionKey, sessionNodeId, targetSeq, targetSeqRequestKey, timeline, windowMeta,
-    activeScrollRef, targetSeqScrollKeyRef, shouldStickToBottomRef, targetSeqFrameRef, targetSeqTimerRefs,
-    cancelTargetSeqScroll, setVisibleExchanges, setVisibleAux, setWindowMeta,
-    navigation: timelineNav,
-  });
 
   // 底部关联文件面板已移除（G-SK）：AskUser 卡片仍需要识别「当前在等回答的那一问」。
   // 只认时间线上的 ask 工具调用状态。会话行的 aux_flags 会被回合结束/新一轮清位，
@@ -483,7 +475,8 @@ function SessionViewerInner({
 }
 
 export const SessionViewer = memo(
-  SessionViewerInner,
+  (props: SessionViewerProps) => <SessionViewerInner {...props}
+    key={props.externalHistory?.readingKey || scopeSessionKey(props.session?._nodeId, props.rootId || "", props.session?.key || props.session?.session_key || "")} />,
   (prev, next) =>
     prev.externalHistory === next.externalHistory &&
     prev.session === next.session &&

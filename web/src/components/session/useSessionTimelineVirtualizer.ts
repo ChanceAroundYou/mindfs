@@ -37,6 +37,7 @@ function estimateSize(item: TimelineItem | undefined): number {
 
 export type TimelineNavigation = {
   virtualized: boolean;
+  reveal: (index: number) => void;
   /** 传进 SessionViewerTimeline 的 `virtual`；未虚拟化时为 null（全量渲染）。 */
   virtual: SessionViewerTimelineVirtual | null;
   /** 视口顶部对应的用户消息序号（1 起）；未虚拟化时返回 0，调用方走 DOM 路径。 */
@@ -159,6 +160,7 @@ export function useSessionTimelineVirtualizer({
           measureElement: virtualizer.measureElement,
         }
       : null,
+    reveal: index => virtualizer.scrollToIndex(index, { align: "start" }),
     currentUserIndex,
     scrollToUserIndex,
     scrollToSeq,

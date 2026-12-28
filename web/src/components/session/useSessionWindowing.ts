@@ -18,7 +18,6 @@ import { combineWindowBlocks } from "../../services/session/sessionSteerResult";
 import { subscribeSessionWindowRefresh } from "../../services/session/sessionWindowRefresh";
 import { useSessionTailRefresh } from "./useSessionTailRefresh";
 import type { ExchangeArray, SessionItem } from "./sessionViewerTypes";
-
 /**
  * 顶部预取的提前量：哨兵距视口顶不足「视口高度 × 这个比例」就请求上一页。
  *
@@ -27,10 +26,9 @@ import type { ExchangeArray, SessionItem } from "./sessionViewerTypes";
  * 一页通常不止一屏，所以一次手势仍然只翻一页。
  */
 const LOAD_MORE_AHEAD_RATIO = 1;
-
 const PREPEND_REARM_PX = 24;
-
 export type SessionWindowingCtx = {
+  navigating: MutableRefObject<boolean>;
   session: SessionItem | null;
   sessionKey: string | null;
   sessionNodeId: string | undefined;
@@ -55,7 +53,6 @@ export type SessionWindowingCtx = {
   topSentinelRef: RefObject<HTMLDivElement | null>;
   stickSessionToBottom: (behavior?: ScrollBehavior) => void;
 };
-
 /**
  * 会话窗口化的三件事，共用同一份 `visibleExchanges / visibleAux / windowMeta`：
  *   ① 切换会话时拉尾部窗口当首帧，并把可见行置底；
@@ -87,7 +84,6 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
     topSentinelRef,
     stickSessionToBottom,
   } = ctx;
-
   // 前插完成后，等用户继续上滑才重新允许自动加载，避免哨兵在提前量内立即触发，
   // 一次手势能连翻好几页（2026-10-27 已因同样形态连翻 29 页，见 loadMore 注释）。
   const armedRef = useRef(true);
@@ -98,6 +94,7 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
   const [refreshToken, setRefreshToken] = useState(0);
   const tail = useRef<Awaited<ReturnType<typeof getSessionWindow>>>(null);
   const reading = useRef(false);
+  const [ready, setReady] = useState(!sessionKey);
   useSessionTailRefresh({
     rootId: rootId || "", nodeId: sessionNodeId, tail, reading,
     sessionKey,
@@ -113,7 +110,6 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
   // CUSTOM(G-TF): 绝对顶部时 scrollTop 不能再小，位移条件永远不成立；
   // 顶部意图（wheel / touch / key）每次回顶只消费一次，防止一次手势连翻多页。
   const topIntentConsumedRef = useRef(false);
-
   // 初始化：会话切换时拉取尾部窗口，复位置底；拉取失败回退到 props 传入的全量/窗口。
   useEffect(() => {
     let cancelled = false;
@@ -182,22 +178,20 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
         tail.current = res;
         applyWindow(res, { keepOlder: true });
         if (res) {
-          if (reseed || wasStuck) {
-            shouldStickToBottomRef.current = true;
+          if (shouldStickToBottomRef.current && (reseed || wasStuck)) {
             setShowJumpToLatest(false);
-            window.requestAnimationFrame(() => stickSessionToBottom("auto"));
+            window.requestAnimationFrame(() => { if (!cancelled && shouldStickToBottomRef.current) stickSessionToBottom("auto"); });
           }
         }
       })
       .catch(() => {})
-      .finally(() => { if (!cancelled) reading.current = false; });
+      .finally(() => { if (!cancelled) { reading.current = false; setReady(true); } });
     return () => {
       cancelled = true;
       reading.current = false;
       clearWindowedView(sessionKey);
     };
   }, [sessionKey, sessionNodeId, rootId, applyWindow, refreshToken]);
-
   // 手动同步成功后重拉尾部窗口。事件带 (rootId, sessionKey) 双键，避免同名会话
   // 在另一项目同步时把当前视图刷掉；订阅随组件卸载一起撤销。
   useEffect(() => {
@@ -209,7 +203,6 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
     });
     return unsubscribe;
   }, [sessionKey, rootId, sessionNodeId]);
-
   // 向上翻页：锚定视口内第一条可见行，请求 beforeSeq=minSeq 的历史段，
   // 函数式前置合并后在若干帧里按**真实矩形**回补滚动位置。
   const loadMore = useCallback(() => {
@@ -220,7 +213,7 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
     // 回补完成后可能仍落在提前量之内（短页更是如此），IO 每次重建都会立刻回调 ——
     // 只靠 isPrependingRef 挡不住「page 之间的间隙」，一次手势又会连翻好几页。
     if (
-      !container ||
+      !container || ctx.navigating.current ||
       loadingMore ||
       isPrependingRef.current ||
       !armedRef.current ||
@@ -282,7 +275,7 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
         nodeId: sessionNodeId,
       })
       .then((res) => {
-        if (!res) {
+        if (!res || !container.isConnected || ctx.navigating.current) {
           isPrependingRef.current = false;
           setLoadingMore(false);
           return;
@@ -307,7 +300,7 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
           setVisibleExchanges((prev) => mergeSessionExchanges(winExchanges, prev) as ExchangeArray);
           setVisibleAux((prev) => ({ ...prev, ...winAux }));
           setVisibleBlocks((prev) => mergeSteerBlocks(combineWindowBlocks(prev, winBlocks, winExchanges), winExchanges, prev));
-          setWindowMeta(res.meta);
+          setWindowMeta(prev => ({ ...res.meta, maxSeq: Math.max(prev.maxSeq, res.meta.maxSeq) }));
           setLoadingMore(false);
         });
         let frames = 0;
@@ -393,6 +386,7 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
         // 重渲染），第二次提交仍在绘制前完成，中间态一次都不呈现。
         container.dispatchEvent(new Event("scroll"));
         const settle = () => {
+          if (!container.isConnected || ctx.navigating.current) { isPrependingRef.current = false; return; }
           if (!settleStep()) {
             isPrependingRef.current = false;
             return;
@@ -414,7 +408,6 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
         setLoadingMore(false);
       });
   }, [loadingMore, windowMeta, sessionKey, sessionNodeId, rootId]);
-
   // 顶部哨兵：进入视口（提前量为一整个视口）触发 loadMore，hasMore 耗尽后自动不观察。
   //
   // 提前量从 200px → 半屏 → 一屏：原先要「看见内容不够」才开始加载，观感是滚到顶停一下再补一屏。
@@ -428,7 +421,7 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
     }
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
+        if (entries.some((entry) => entry.isIntersecting) && (!shouldStickToBottomRef.current || root.scrollHeight <= root.clientHeight)) {
           loadMore();
         }
       },
@@ -437,7 +430,6 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
     observer.observe(sentinel);
     return () => observer.disconnect();
   }, [windowMeta.hasMore, loadMore, armEpoch]);
-
   // 重新武装：前插落地后记下视口位置，用户再往上滚 PREPEND_REARM_PX 才允许下一次自动加载。
   // 单独一个 effect（依赖只有 sessionKey），避免给哨兵 effect 增加依赖 —— 它每换一次
   // loadMore 身份就要重建 observer，多一个依赖就多一次重建。
@@ -497,4 +489,5 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
       root.removeEventListener("keydown", onIntent);
     };
   }, [sessionKey]);
+  return ready;
 }

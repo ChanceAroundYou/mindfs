@@ -215,6 +215,7 @@ export const enUSSessions = {
   "session.collapseRelatedFiles": "Collapse related files",
   "session.nonGit": "Non-Git",
   "session.removeRelatedFile": "Remove related file {name}",
+  "session.readingUnavailable": "Could not locate the original message. Check nearby messages.",
   "session.jumpTurnHint": "Drag up or press Arrow Up to return to the start of this turn",
   "session.jumpLatest": "Jump to latest message",
   "session.jumpBottom": "Jump to bottom",

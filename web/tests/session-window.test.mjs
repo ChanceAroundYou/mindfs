@@ -99,8 +99,8 @@ assert.match(viewerSrc, /const LOAD_MORE_AHEAD_RATIO = 1;/, "提前量常量缺�
 assert.match(viewerSrc, /windowMeta\.hasMore/, "hasMore guard missing");
 assert.match(
   viewerSrc,
-  /beforeSeq: targetSeq \+ Math\.floor\(SESSION_WINDOW_SIZE \/ 2\)/,
-  "targetSeq cross-window fetch (centered on the constant) missing",
+  /let beforeSeq = windowMeta.minSeq;[\s\S]*beforeSeq = page.meta.minSeq/,
+  "cross-window navigation must preserve a contiguous path to latest",
 );
 assert.match(viewerSrc, /topSentinelRef/, "topSentinelRef wiring missing");
 assert.match(viewerSrc, /已加载/, "loaded/total indicator missing");

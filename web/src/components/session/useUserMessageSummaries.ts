@@ -145,22 +145,6 @@ export function useUserMessageSummaries({
     setCurrentUserMessageIndex(index);
   };
 
-  const jumpToCurrentTurn = () => {
-    const container = activeScrollRef.current;
-    if (!container) return;
-    shouldStickToBottomRef.current = false;
-    cancelTargetSeqScroll();
-    if (navigation?.virtualized) {
-      navigation.scrollToUserIndex(navigation.currentUserIndex(), "start");
-      return;
-    }
-    const top = container.getBoundingClientRect().top;
-    const nodes = Array.from(container.querySelectorAll<HTMLElement>("[data-user-message-index]"));
-    const previous = nodes.filter((node) => node.getBoundingClientRect().top <= top + 2);
-    const target = previous[previous.length - 1] || nodes[0];
-    if (target) container.scrollTop += target.getBoundingClientRect().top - top;
-  };
-
   useEffect(() => {
     if (!userSummaryOpen) {
       return;
@@ -210,7 +194,6 @@ export function useUserMessageSummaries({
     currentUserMessageIndex,
     refreshCurrentUserMessageIndex,
     scrollToUserMessageSummary,
-    jumpToCurrentTurn,
     setUserSummaryHoverOpen,
     setUserSummaryPinnedOpen,
   };

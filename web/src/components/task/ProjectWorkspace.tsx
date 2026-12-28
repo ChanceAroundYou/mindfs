@@ -126,6 +126,12 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
             loading={!view && !w.error}
             agents={options}
             externalHistory={{
+              readingKey: key,
+              olderCursor: w.nextBefore > 0 ? String(w.nextBefore) : undefined,
+              loadOlder: w.nextBefore > 0 && !w.busy
+                ? () => w.refresh(w.nextBefore)
+                : undefined,
+              visible,
               status: view?.session_status,
               sending,
               activity: activity && activity !== "awaiting" ? { kind: activity } : undefined,

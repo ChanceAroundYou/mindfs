@@ -28842,11 +28842,11 @@ groups:
       - 'server/internal/kanban/project_closeout_owner_binding_test.go:func TestProjectOwnerEvidenceReadBinding('
       - 'web/src/components/task/ManagedTaskList.tsx:onClick={() => onOpenTask?.(task)}'
   - id: G-WUW
-    title: "会话回到底部按钮的上拖导航"
+    title: "会话上拖导航与阅读位置记忆"
     kind: feature
-    symptom: "长回复中需要反复上滑才能回到当前轮的用户消息。"
+    symptom: "长回复难以回到本轮开头，切换会话后首次窗口加载会把读者拉回底部。"
     why: "沿用原有浮动按钮，轻点回最新，上拖回当前轮开头，避免增加遮挡正文的控件。"
-    boundary: "保留按钮现有显示条件；触摸、鼠标及键盘操作分离，手势取消时不触发点击。"
+    boundary: "保留按钮现有显示条件；触摸、鼠标及键盘操作分离，手势取消时不触发点击。普通会话和项目主控按身份保存本机阅读锚点，沿实际游标连续加载旧页，用户操作优先。"
     files:
       - web/src/components/common/ScrollToBottomButton.tsx
       - web/src/components/session/SessionViewer.tsx
@@ -28855,8 +28855,19 @@ groups:
       - web/src/components/session/useUserMessageSummaries.ts
       - web/src/i18n/locales/en-US-sessions.ts
       - web/src/i18n/locales/zh-CN-sessions.ts
+      - web/src/components/session/SessionViewerTimeline.tsx
+      - web/src/components/session/readingAnchor.ts
+      - web/src/components/session/sessionViewerTypes.ts
+      - web/src/components/session/useSessionViewerScroll.ts
+      - web/src/components/session/useSessionWindowing.ts
+      - web/src/components/session/useTargetSeqScroll.ts
+      - web/src/components/task/ProjectWorkspace.tsx
     tests:
       - web/tests/fixtures/scroll-gesture.tsx
       - web/tests/scroll-gesture-browser.py
+      - web/tests/session-virtualization.tsx
+      - web/tests/reading-browser.py
+      - web/tests/session-window.test.mjs
+      - web/tests/project-chat-progress.test.ts
     anchors:
-      - 'web/src/components/session/useUserMessageSummaries.ts:  const jumpToCurrentTurn = () => {'
+      - 'web/src/components/session/useTargetSeqScroll.ts:  const jumpToCurrentTurn = () => {'
