@@ -40,11 +40,12 @@ describe("project acceptance recovery", () => {
     expect(html.match(/<button/g)).toHaveLength(1);
     if (["review_timeout", "review_invalid_output", "review_failed"].includes(state)) {
       expect(html).toContain("owner_evidence");
-      expect(html).toContain("retry_of");
+      expect(html).toContain("project_review");
       expect(html).toContain("processed");
       expect(html).toContain("Worker");
-      expect(html).toMatch(/用户确认|user confirmation/i);
-    } else expect(html).not.toContain("retry_of");
+    }
+    if (state === "review_unknown") expect(html).toContain("project_review");
+    expect(html).not.toContain("retry_of");
     if (state.startsWith("completion_")) expect(html).toContain("pact-demo");
   });
 
@@ -58,7 +59,7 @@ describe("project acceptance recovery", () => {
   it("rejects a recovery for a different task or unknown state", () => {
     expect(render("ready", "another")).not.toContain("run-demo");
     expect(render("review_timeout", "task-demo", "another")).not.toContain("pact-demo");
-    expect(render("review_timeout", "task-demo", "run-demo", "")).not.toContain("retry_of");
+    expect(render("review_timeout", "task-demo", "run-demo", "")).not.toContain("project_review");
     expect(render("future")).not.toContain("pact-demo");
   });
 });

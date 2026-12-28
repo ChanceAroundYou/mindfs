@@ -1,7 +1,7 @@
 import type { Locale } from "../types";
 
-const retry = "复核没有给出有效结论。processed 只表示动作已处理，不能据此判定代码或 Worker 失败。请在项目对话用 project_inspect 的 owner_evidence 核读原要求、完整差异和验证证据，再决定补证、返修、阻塞或完成。同条件重试须用 retry_of 引用原动作，并由用户确认。";
-const retryEN = "No valid verdict. processed only acknowledges the action. It does not indicate a code or Worker failure. Use project_inspect with owner_evidence in project chat to check requirements, the full diff and verification evidence before deciding. A same-scope retry requires retry_of and user confirmation.";
+const retry = "复核没有给出有效结论。processed 只表示动作已处理，不能据此判定代码或 Worker 失败。请在项目对话用 project_inspect 的 owner_evidence 核读原要求、完整差异和验证证据，再决定补证、返修、阻塞或完成。确认没有在途复核后，负责人可在原授权内通过 project_review 重新复核。";
+const retryEN = "No valid verdict. processed only acknowledges the action. It does not indicate a code or Worker failure. Use project_inspect with owner_evidence in project chat to check requirements, the full diff and verification evidence before deciding. When no review is running, the project owner can use project_review within the existing authorization.";
 
 const zh = {
   owner_complete: ["负责人已裁决完成，待核验", "打开验收状态核对当前版本和审批。"],
@@ -15,7 +15,7 @@ const zh = {
   review_running: ["复核中", "等待原复核回执，请勿重复提交。"],
   review_timeout: ["复核超时", retry],
   review_failed: ["复核执行失败", retry],
-  review_unknown: ["复核结果未知", "核对原动作和复核会话，等待回执。结果未查清前请勿重试。"],
+  review_unknown: ["复核结果未知", "核对原复核是否仍在运行。没有在途复核时，负责人可按当前交付通过 project_review 重新复核。"],
   review_stale: ["验收依据已过期", "核对最新要求、Run 和交付文件，按当前范围重新核实并登记。"],
   scope_conflict: ["登记范围冲突", "对照原登记与复核范围，确认后用 project_record_acceptance 登记完整清单。无需返修。"],
   evidence_missing: ["缺少验收证据", "在项目对话核对复核记录和验收清单，补齐可验证的证据。不要派发返修。"],
@@ -45,7 +45,7 @@ const en: RecoveryMessages = {
   review_running: ["Review in progress", "Wait for the original result. Do not resubmit."],
   review_timeout: ["Review timed out", retryEN],
   review_failed: ["Review failed", retryEN],
-  review_unknown: ["Review outcome unknown", "Check the original action and review session. Wait for the receipt. Do not retry."],
+  review_unknown: ["Review outcome unknown", "Check the original review. If it is no longer running, the owner can use project_review for the current delivery."],
   review_stale: ["Stale evidence", "Check current requirements, Run and delivery files before registering evidence again."],
   scope_conflict: ["Acceptance scope conflict", "Compare the records with the reviewed scope. Confirm the full list before using project_record_acceptance. No repair needed."],
   evidence_missing: ["Missing acceptance evidence", "Check the review and acceptance records in project chat. Supply verifiable evidence without requesting a repair."],
