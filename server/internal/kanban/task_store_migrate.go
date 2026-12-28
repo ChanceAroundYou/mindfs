@@ -154,6 +154,9 @@ func (s *TaskStore) migrate() error {
 	if err := s.enableWAL(); err != nil {
 		return err
 	}
+	if err := prepareStopScopeMigration(s.db); err != nil {
+		return err
+	}
 	// 正常启动必须先切换运行时表名。独立演练仍读取旧表，不走此入口。
 	if err := s.upgradeRunflowNames(); err != nil {
 		return err
@@ -196,6 +199,9 @@ func migrateTaskSchema(db *sql.DB, retireOutbox bool) error {
 }
 
 func (s *TaskStore) migrateSchema() error {
+	if err := prepareStopScopeMigration(s.db); err != nil {
+		return err
+	}
 	if err := ensureSchemaMigrations(s.db); err != nil {
 		return err
 	}
@@ -411,17 +417,26 @@ func (s *TaskStore) migrateSchema() error {
 	if err := recordSchemaMigration(s.db, schemaStepProjectOwnership); err != nil {
 		return err
 	}
-	// Install the terminal dispatch guards before any startup projection recovery.
-	if err := MigrateStopScopeSchema(s.db); err != nil {
-		return err
-	}
 	// 状态收敛迁移放最后：runflow_nodes/runflows 表与 pending_reason 列此时
 	// 都已就绪，且每次启动幂等重跑。实现见 task_store_state_migration.go。
 	// drill 模式（keepLegacyOutbox）跳过：演练的职责是分类报告，不是改写存量。
 	if err := s.migrateRunflowProjections(); err != nil {
 		return err
 	}
-	return s.migrateTaskNodeStates()
+	// Upgrade already-installed guards before normalizing retired states. A
+	// newly rebuilt table can still lack pending_reason at this point; in that
+	// case the node guards are installed after the column is added below.
+	invalidateStopScopeSchemaCache(s.db)
+	if err := MigrateStopScopeSchema(s.db); err != nil {
+		return err
+	}
+	if err := s.migrateTaskNodeStates(); err != nil {
+		return err
+	}
+	// Install guards after schema rebuilds and historical status normalization,
+	// but before this store can start dispatch or startup recovery.
+	invalidateStopScopeSchemaCache(s.db)
+	return MigrateStopScopeSchema(s.db)
 }
 
 func (s *TaskStore) backfillTaskNumbers() error {
