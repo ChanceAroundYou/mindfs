@@ -873,11 +873,11 @@ app 压力复跑沿用 tmpfs 作为快速重复诊断；最终完整门禁使用
 
 ```text
 GOMAXPROCS=3 go test -count=1 -p=2 -json -timeout=25m ./...  # exit 0
-server/app: pass, 38.717s
-server/internal/agent/claude: pass, 2.853s
-server/internal/kanban: pass, 334.681s
+server/app: pass, 49.323s
+server/internal/agent/claude: pass, 2.949s
+server/internal/kanban: pass, 318.785s
 JSON package events: 56 pass, 11 no-test-files
-JSON test events: 8610 pass, 18 skip, 0 fail
+JSON test events: 8612 pass, 18 skip, 0 fail
 ```
 
 完整原始回执留在 /dev/shm/task317-go-fixed.log。本轮 go run ./scripts/check-upstream 仍 exit 0，覆盖 5013 个 delta 文件、669 组。此前通过的 Web 全量和浏览器证据适用于本次三项改动之外的同一 Web tree；修复提交只修改上述 Go 测试文件。
