@@ -192,9 +192,15 @@ func readOwnerEvidence(ctx context.Context, svc *Service, store *TaskStore, task
 	}
 	var signals []string
 	summaries := slices.Clone(e.reviews)
+	passedCoverage := e.currentPassedCoverage(ctx, store, task, run)
 	for i, r := range summaries {
 		summaries[i].Baseline.Root = ""
 		signals = append(signals, reviewDisplayState(task.RootID, r))
+		if r.Status == "unknown" && i < len(summaries)-1 && len(r.Findings) == 0 && passedCoverage {
+			if _, active := runningProjectDeliveryReviews.Load(task.RootID + "\x00" + r.ActionID); !active {
+				continue
+			}
+		}
 		if r.Status != "passed" && !ownerToolFailure(r) {
 			e.policy = append(e.policy, reviewDisplayState(task.RootID, r))
 		}
@@ -323,32 +329,40 @@ func ownerReadBinding(ctx context.Context, svc *Service, store *TaskStore, task 
 	return projectIntakeDigest([]any{main.Ref, main.OwnerID, grant.ActorID, state.Generation, grant.MandateGeneration, grant.ExpiresAt}), nil
 }
 
-// A historical node path is not a second delivery only after a complete,
-// current independent review. The normal strict acceptance gate still runs.
-// Never infer a merge from an absent directory or a matching commit subject.
+// A replacement review covers every changed file and is bound to the current
+// inputs and Git baseline. Historical receipts remain in the evidence digest.
+func (e *ownerEvidence) currentPassedCoverage(ctx context.Context, store *TaskStore, task Task, run *Runflow) bool {
+	if len(e.reviews) == 0 || slices.Contains(e.policy, "deleted_file") {
+		return false
+	}
+	r := e.reviews[len(e.reviews)-1]
+	if _, active := runningProjectDeliveryReviews.Load(task.RootID + "\x00" + r.ActionID); active {
+		return false
+	}
+	b := r.Baseline
+	if r.Status != "passed" || r.TaskID != task.ID || r.RunID != run.ID || r.RunRevision != run.Revision || r.GraphHash != run.GraphHash ||
+		!b.Git || b.Dirty || b.Root != e.baseline.Root || b.Commit != e.baseline.Commit || b.Inputs == "" || b.NonfileDigest != "" || b.DirectDigest != "" ||
+		verifyProjectReviewInputs(ctx, store, task, run, b) != nil || VerifyProjectDeliveryBaseline(ctx, e.baseline.Root, b) != nil {
+		return false
+	}
+	var all []AcceptanceItemInput
+	for _, name := range e.files {
+		if b.Scope != "" && !projectScopeContains(b, name) {
+			return false
+		}
+		all = append(all, AcceptanceItemInput{EvidenceClass: AcceptanceArtifact, EvidenceRef: name})
+	}
+	return verifyReviewedArtifacts(ctx, store, r, run, all) == nil
+}
+
+// A closed node is accepted only with a proven merge and either a complete
+// current review or a narrowly classified tool failure for owner adjudication.
 func (e *ownerEvidence) closedNodeMerge(ctx context.Context, store *TaskStore, task Task, run *Runflow, n RunflowNode) string {
 	if len(e.reviews) == 0 || n.RunID != run.ID || n.Status != RunflowNodeSuccess || n.WorktreeID == "" || n.WorktreeBranch == "" || !filepath.IsAbs(n.WorktreePath) ||
 		e.branch != "refs/heads/"+strings.TrimPrefix(run.IntegrationBranch, "refs/heads/") || slices.Contains(e.policy, "deleted_file") {
 		return ""
 	}
-	r := e.reviews[len(e.reviews)-1]
-	b := r.Baseline
-	if r.Status != "passed" || r.TaskID != task.ID || r.RunID != run.ID ||
-		r.RunRevision != run.Revision || r.GraphHash != run.GraphHash ||
-		!b.Git || b.Dirty || b.Root != e.baseline.Root || b.Commit != e.baseline.Commit ||
-		b.Inputs == "" || b.NonfileDigest != "" || b.DirectDigest != "" {
-		return ""
-	}
-	// A whole-commit review can explore a subset. Here it must have read every
-	// changed file, including documents outside the requested acceptance items.
-	var all []AcceptanceItemInput
-	for _, name := range e.files {
-		if b.Scope != "" && !projectScopeContains(b, name) {
-			return ""
-		}
-		all = append(all, AcceptanceItemInput{EvidenceClass: AcceptanceArtifact, EvidenceRef: name})
-	}
-	if verifyReviewedArtifacts(ctx, store, r, run, all) != nil {
+	if !e.currentPassedCoverage(ctx, store, task, run) && !ownerToolFailure(e.reviews[len(e.reviews)-1]) {
 		return ""
 	}
 	entry, err := store.GetWorktreeEntry(ctx, task.ID, n.WorktreeID)

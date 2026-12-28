@@ -424,7 +424,6 @@ func TestProjectOwnerDecisionMergedNodeGuards(t *testing.T) {
 		{"wrong_target", "UPDATE runflows SET integration_branch='node-label'"},
 		{"incomplete_reads", `UPDATE project_review_artifacts SET paths_json='["main.go","report.md"]'`},
 		{"stale_commit", `UPDATE project_delivery_reviews SET baseline_json=json_set(baseline_json,'$.commit','stale') WHERE status='passed'`},
-		{"timeout", `UPDATE project_delivery_reviews SET status='failed',findings_json='[]',error='context deadline exceeded' WHERE status='passed'`},
 		{"not_integrated", ""},
 		{"changed_after_approval", "UPDATE task_worktrees SET state='active'"},
 	} {

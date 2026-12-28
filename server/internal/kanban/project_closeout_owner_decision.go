@@ -162,6 +162,9 @@ func ownerAcceptance(ctx context.Context, svc *Service, store *TaskStore, task T
 			return "", fmt.Errorf("project owner: independent review required (%v)", e.policy)
 		}
 		for _, r := range e.reviews {
+			if _, active := runningProjectDeliveryReviews.Load(task.RootID + "\x00" + r.ActionID); active {
+				return "", stale
+			}
 			if !ownerToolFailure(r) || r.RunRevision != run.Revision || r.GraphHash != run.GraphHash || r.Baseline.Inputs == "" || !r.Baseline.Git || r.Baseline.Commit != e.baseline.Commit || r.Baseline.NonfileDigest != "" || r.Baseline.DirectDigest != "" {
 				return "", stale
 			}
