@@ -955,3 +955,40 @@ mindfs session list 返回 63 个受管会话，home 与 hasee-wsl 的 CLI busy 
 脚本副作用已核对：仅走 bash scripts/deploy-all.sh；其提交推送后运行 Go/Web 门禁、make build/install，部署 Linux 用户单元并重启 Windows mindfs 计划任务，最后读取版本、进程与静态资源摘要。WSL/FN 只删除本次使用的 ~/.mindfs-deploy 暂存目录，预检时均不存在。Windows 更新器先保留旧包并做哈希/健康验证，失败按 updater 日志回滚；服务端静态目录由新包替换。主控当前为 user service，因此 controller-service.sh 走 systemd-run --user 重启路径，不操作 system unit。发布版本记录由脚本在 /tmp 生成。
 
 此节 commit 是重启前持久 receipt。它记录脚本唯一入口、六个授权目标、运行前 PID/version/hash、活跃会话影响和会话恢复检查点。正式执行前最后核对 branch=main、receipt commit 与 worktree clean。部署进程一旦中断，先读取日志及全部目标现状，不能重试已完成步骤。
+
+## 2026-12-29 部署后对账与会话恢复
+
+正式合并 commit 为 47e4d841ed410272e8d21314d5c3f97189f5cda2，tree 4ae0f78b4a844894e93e2cdbb3d9249f0d75e43e；其父提交为 8b87a808 和分发前 receipt commit 28249a18。origin/main 现在与本地 main 同为 47e4d841，正常快进推送完成。当前 main 工作树 clean。
+
+唯一入口 bash scripts/deploy-all.sh 在正确 main 工作树完成门禁、push、build/install 和六个目标的更新过程：
+
+```text
+Go 全量 通过
+tsc 通过
+web 测试通过，Vitest 1663 项通过
+check-upstream 通过
+To github.com:ChanceAroundYou/mindfs.git
+   7f210228..47e4d841  main -> main
+本机已安装 v0.5.7-6000-1185-g47e4d841
+```
+
+构建对象来自 main commit 47e4d841，构建版本 v0.5.7-6000-1185-g47e4d841，ui-manifest 289 files。主控二进制及三个 Linux worker 安装文件的 SHA-256 均为 34d39ff04d05f91ffac6d5a91a695463d1b7670b44e557a8dcc85cb727f372d5；Windows PC 与 hasee 运行二进制的 SHA-256 均为 cf414c31feb8a8b40b886410cdfc77cef154f418693b67152e925ac8bbc02fed。
+
+部署后各目标的独立状态：
+
+| 目标 | 重启后 PID / 可执行文件 | CLI 实际版本 | 状态与静态资源证据 |
+|---|---|---|---|
+| home | PID 2748397；/home/xiaokubao/.local/bin/mindfs | v0.5.7-6000-1185-g47e4d841 | user unit active/enabled；system unit inactive/disabled/MainPID 0；127.0.0.1:7331 由 PID 2748397 监听；running exe SHA 与构建一致；UI index、JS、CSS 与 build/dist 各自逐字节 SHA 相同；status role=controller |
+| pc-wsl | PID 3152466；/home/nnb/.local/bin/mindfs | v0.5.7-6000-1185-g47e4d841 | user unit active/enabled；system mindfs unit inactive/MainPID 0；7331 监听；CLI status 响应；node online |
+| hasee-wsl | PID 2667357；/home/niannianbao/.local/bin/mindfs | v0.5.7-6000-1185-g47e4d841 | user unit active/enabled；system mindfs unit inactive/MainPID 0；7341 监听；CLI status 响应；node online；busy=true |
+| fn | PID 3463594；/vol1/1000/.local/bin/mindfs | v0.5.7-6000-1185-g47e4d841 | user unit active/enabled；system mindfs unit inactive/MainPID 0；7331 监听；CLI status 响应；node online |
+| pc | PID 55340，Session 0，用户安装目录内 mindfs.exe | v0.5.7-6000-1185-g47e4d841 | mindfs 计划任务 Running；7332 监听；updater 哈希验证通过；health 200，/mindfs/ 200，桌面壳/WebView2 存在 |
+| hasee | PID 32492，Session 0，用户安装目录内 mindfs.exe | v0.5.7-6000-1185-g47e4d841 | mindfs 计划任务 Running；7331 监听；updater 哈希验证通过；health 200，/mindfs/ 200，桌面壳/WebView2 存在 |
+
+PC 与 hasee 安装后的 web index SHA-256 均为 7bfe3c3ed5d14240b1664fdeb216b4bee725c9676cdd942a3dd4f18525480b3e，JS assets/index-Dm8JHy6B.js 均为 ae16abe577d1861117e81ef9c77c87467fdea70b221051a29f86fa82ddb22c2b，CSS assets/index-DBYWdht3.css 均为 4f0e4de8c7c9293c6fc5b251657cf309e83ea6fd97f82a608eda56b5af361bfd。它们分别与 web/dist 对应文件的 SHA-256 完全一致。Windows 更新器回执另分别记录 pc web tar sha 145f581f5732d12076a86d60b0503921361aae913e877120e2211c5aea502a43、hasee web tar sha a131fe22ded70fe5af084c1b1c8e1c29b430f1dd9a367990bd36b76d75563fc9。
+
+home user service 的独立重启 journal 显示 01:23:22 启动、01:23:39 服务接管 7331，PID 2748397，运行文件与安装文件一致。systemd-run transient unit Result=success、ExecMainStatus=0。重启后 mindfs status 返回 v0.5.7-6000-1185-g47e4d841、role=controller；session list 仍返回 63 项，当前会话 key 1798465433-ac96103d8806 可读取且仍处于活动 worktree。hasee-wsl status 仍报 busy=true，表示有活跃托管会话；按授权完成服务重启后，该节点仍 online 并以新版本响应。
+
+外层 deploy-all 执行会话在 home service 重启时中断，日志缺少最终的总计成功行，未收到其 shell 最终退出码。中断后已检查无 deploy-all/deploy-wsl/deploy-win 进程；不重跑脚本。所有六个目标的当前版本、PID、可执行文件、监听/健康状态、Windows 静态 bundle 与主控静态 bundle 已独立核对，home transient restart journal 成功。首个错误路径 /dev/shm/task317-ship.log 是在隔离 worktree 上触发，脚本只因分支不是 main 退出，未执行任何部署操作；实际部署日志为 /dev/shm/task317-ship-main.log。没有 rollback 触发，Linux 备份留在各目标 .mindfs-backups 对应 20261229-0120xx 目录，Windows updater 备份留在 package backups 对应 20261229-012154 / 012241 目录。
+
+用户明确要求忽略独立复核继续执行；这不构成独立复核通过回执。owner_unknown 通道仍不可用，因此没有向负责人发送其他卡验收消息。#300、#304、#313 现场 owner_evidence 独立复验仍留待负责人处理。本报告 post-deploy 更新只提交于本任务隔离分支，不会触发再次部署。
