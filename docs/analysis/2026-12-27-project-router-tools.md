@@ -4,11 +4,13 @@
 
 **证据分级。** 「双端实调」指真实客户端连接隔离的模拟模型服务调用指定工具并取得业务返回；「双端入参」指在该客户端模型请求中见到工具定义；「Go 实调」指服务级验证，不推断已完成线上模型调用；「测试断言」指本基线代码中的隔离用例；「历史联测」指接管计划里记录的此前运行结果，本轮未重跑。**下表历史测试的基线是本地 main `88de86ca` 的源码与隔离测试，不代表线上部署状态。** 部署与线上现场按接管计划单列核实。
 
+**接口状态（2026-12-28）**：下方调用样本和运行时字段记录已发布旧版基线；G-WUV 的新 UI/API 形状是本地候选，尚未部署。候选工作台 JSON 以 `managed_tasks?: { task_id: string; review?: { run_id: string; state: string } }[]` 取代 `pilots`，不再包含 `occupied`、`pilot_task` 或读取续期字段。真实卡片列表仍按任务自身的 `project_managed`、节点、根目录和归档状态筛选。候选 `project_inspect` 移除 `preflight` 视图，`router_capabilities` 移除 `pilot_task` / `eligible`，目标条目使用 `task_id` / `available_for_task: boolean`。这项改名和删除均不代表现网已切换。
+
 12 月 28 日增量核对以 home 的 `f1f6a808` 为准。#310 的原节点已收到负责人答复。#312 在依赖解除且没有待答问题后，经显式接续进入原 Run 第 3 代。二者均有实际执行记录。原节点接续与交付复核分别核对。
 
 按运行时输入核对时先调用 `router_capabilities({})`。返回清单来自本轮注入审批工具之后的最终绑定，当前工具的受理条件仍由服务在调用时重查。模型端没有成功建会话时无法从会话内自查，需要查看适配器错误。
 
-## 本轮能做什么：先看 approval_policy
+## 已发布旧版工具能力：approval_policy 实测基线
 
 `router_capabilities` 每项返回 `registered`、`bound`、`available`、`reason`、`approval_required` 和 `approval_policy`。这条分界是机器可读的，不靠模型或文档推断：
 
@@ -24,7 +26,7 @@
 - **长期负责人绑定不要求人工审批组件在线。** 绑定有效即可执行日常动作；到期时间只属于限时委托或执行租约。
 - **限时委托必须有审批通道且未过期。** 到期即失效，续期由用户作出；旧批准不能延长到原期限之外，也不能转给新负责人。
 
-`reason` 单项取值：`task_router_only`、`pilot_required`、`pilot_ineligible`、`approval_channel_missing`、`workspace_user_turn_required`、`transcript_port_missing`、`not_bound_this_turn`、`not_registered`、`adapter_image_result_unsupported`。未通过入口授权时不会向模型下发自查工具。`decision_version_changed` 由外部上下文先改动计划引起，**只把写入与可变更工具标为不可用**，读取与观察仍然可用；在新回合核对变化后再继续写入。
+`reason` 单项取值是本表旧版实测字段：`task_router_only`、`pilot_required`、`pilot_ineligible`、`approval_channel_missing`、`workspace_user_turn_required`、`transcript_port_missing`、`not_bound_this_turn`、`not_registered`、`adapter_image_result_unsupported`。其中 `pilot_required`、`pilot_ineligible` 属于待退役的逐卡试点原因；候选目标资格统一由 `available_for_task` 表示。未通过入口授权时不会向模型下发自查工具。`decision_version_changed` 由外部上下文先改动计划引起，**只把写入与可变更工具标为不可用**，读取与观察仍然可用；在新回合核对变化后再继续写入。
 
 ## 读取与查证工具
 
@@ -48,9 +50,9 @@
 | `router_read_log`、`router_read_git_diff` | 有 | 读取授权 | 双端入参 | 既有日志尾部与单文件差异能力 |
 | `router_validate_runflow` | 无 | 读取授权 | 双端入参，Go 实调 | 预检内联图的结构与节点参数，不申请审批或启动执行 |
 | `project_peer_status` | 无 | 主控项目主对话的有效读取回合 | 回合、收据与目标端校验测试 | 只读查询已连接节点项目，重新核对两端绑定及来源权限 |
-| `project_peer_select`、`project_peer_create_task` | 无 | 主控项目主对话的用户工作台回合 | 双端模拟中继、目标选型、幂等建卡及回合失效测试 | 目标项目重新核验绑定和停止状态，不可续权 |
-| `project_create_task` | 无 | 原始工作台用户消息、有效绑定和审批账户 | Codex 实调，Claude 名称校验 | 建卡回执与 Worker 执行是不同证据，移交失败保留原卡 |
-| `router_read_node_session` | 有 | 有效接管、读取委托和会话读取端口 | Go 执行行校验 | 仅当前 Run 的执行行和已关联会话。查询文本、最近已完成工具类型与状态。无工具参数，不声称正在执行 |
+| `project_peer_select`、`project_peer_create_task` | 无 | 主控项目主对话的用户工作台回合 | 双端模拟中继、目标选型、幂等建卡及回合失效测试 | 目标项目重新核验绑定和停止状态，不改变目标端权限 |
+| `project_create_task` | 无 | 原始工作台用户消息、有效绑定和审批账户 | Codex 实调，Claude 名称校验 | 建卡回执与 Worker 执行是不同证据；旧版移交失败处理只作历史 |
+| `router_read_node_session` | 有 | 当前项目任务范围、读取委托和会话读取端口 | Go 执行行校验 | 仅当前 Run 的执行行和已关联会话。查询文本、最近已完成工具类型与状态。无工具参数，不声称正在执行 |
 
 ## 写入动作：谁决定、记在哪、怎么恢复
 
@@ -73,7 +75,7 @@
 ## 复现与对账
 
 - 用 `project_tasks({"task":"task_d83d19ce2859f201"})` 或 `project_tasks({"task":"#295"})`。两个选择值不会在同一 Schema 出现。Codex Responses 显式发送 `strict:false`，保留服务端严格解码。真实客户端测试以独立数据库复刻同一编号，生产任务另用 CLI 只读回查。
-- 用 `project_inspect({"view":"preflight"})` 查归属、代次、冻结、未决认领、主对话绑定和阻塞原因。可指定 task。读取授权和试点的截止时间分别显示，只有设置了期限才返回相应字段。预检不授权。
+- **旧版历史用法**：`project_inspect({"view":"preflight"})` 曾返回归属、代次、冻结、未决认领、主对话绑定和阻塞原因。G-WUV 候选不再提供该逐卡视图；任务事实从 `project_tasks`、`events`、`runs`、`nodes`、`receipts`、`acceptance` 等现有视图核对。候选尚未发布，旧版运行时行为以部署版本为准。
 - 用 `router_list_attachments({})` 查询附件，按 `next_before` 传给 `before` 翻页。当前消息第一张图片可用 `router_view_image({"order":1})`，历史附件另带 `message_id`。工具从工作台用户原文中识别独立成行的上传引用，每条最多 32 个，兼容本根旧的绝对上传路径。消息保留引用，读取时使用当时磁盘上的文件，不保证文件未被替换。
 - 上传正文用 `router_read_attachment({"order":1})`。报告用 `router_read_resource({"path":"reports/check.docx"})`，可以加 task_id 和 worktree_id。原文件上限 12 MiB。文本最多 2 MiB，按 4000 字符分页。PDF 依赖节点的 pdftotext，不做 OCR。图片限 PNG、JPEG、GIF 首帧，最多 1600 万像素，重编码为 JPEG，单图上限 3 MiB。图片像素无法自动脱敏。
 - 查看测试记录可用 `router_browser_inspect({"path":"reports/trace.zip"})`。也可传 order 和可选 message_id 检查上传包。用 `router_view_image({"path":"reports/trace.zip","frame":1})` 查看截图。DOM 增量引用用 […] 标出，结果不包含网络记录和表单值，不连接浏览器或访问站点。
@@ -83,11 +85,11 @@
 
 用 `mindfs task runs <id>` 查看节点执行行。审批中、未确认启动、执行中与结果未知在工作台分别展示。队列消息号不能充当 Run 收据。
 
-主账户启动时检查已批准且未领取的项目动作。仅在账户、有效期、绑定、代次、原审批快照和执行前提仍匹配时续接。也可由原账户用相同决定和备注重试，执行仍须原子领取。已领取、未知或结算的操作不能通过该入口重放。服务启动先将中断的 `executing` 标为未知，再以原决定、认领和持久回执对账复核发起与任务完成。无凭据的操作继续保留未知。`router_capabilities` 的 `pilot_task` 反映本轮绑定的任务。用 `targets` 核对各卡资格和审批通道，传入 `task` 可按本轮已绑定的任务 ID 过滤能力。
+主账户启动时检查已批准且未领取的项目动作。仅在账户、有效期、绑定、代次、原审批快照和执行前提仍匹配时续接。也可由原账户用相同决定和备注重试，执行仍须原子领取。已领取、未知或结算的操作不能通过该入口重放。服务启动先将中断的 `executing` 标为未知，再以原决定、认领和持久回执对账复核发起与任务完成。无凭据的操作继续保留未知。**旧版历史字段**：`router_capabilities.pilot_task` 反映本轮绑定的任务，`targets` 中的 `eligible` 表示逐卡试点资格。候选目标项使用 `task_id` 和 `available_for_task`，不再暴露这两个试点字段；候选尚未上线，查询时先按真实 `router_capabilities` 响应处理。
 
 工作流可在 agent 节点 `params.project_check_report` 登记相对路径。以 `project_inspect({"view":"check_report","task":"#296","run_id":"…","node_id":"…"})` 查看已批准原图对应、已完成且会话唯一的节点报告，并持久化观测记录。限 1 MiB 内的 JUnit XML，需核对已提交的 Git 版本。用相同参数改为 `check_status` 查快照是否已失效。报告内容属于外部输入，`reported_pass` 只描述 Worker 报告，不能代替独立复核。Git 项目中的原根交付和独立工作树都必须绑定通过复核的提交。
 
-旧入口的工具名只用于兼容查询。运行时留言转交原任务，Worker 事件作为背景事实入箱。未接管的历史任务继续保存队列，交回项目后按原消息对账。
+旧入口工具及运行时留言移交机制是旧版兼容行为。候选契约按当前项目身份解析任务范围，留言与 Worker 事件仍按原消息、任务和收据对账；旧版服务尚未随本地候选退役。
 
 ## 旧入口 35 项与缺口
 
