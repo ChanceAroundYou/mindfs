@@ -9,6 +9,7 @@ import (
 func (h *StreamHub) reserveExecutionLocked(s *SessionPendingState) {
 	h.revision++
 	s.ExecutionID = strconv.FormatUint(h.revision, 36)
+	s.invalidateSteer()
 	s.Starting = true
 	s.Finishing = false
 	s.MindFSID = ""
@@ -21,6 +22,7 @@ func (h *StreamHub) reserveExecutionLocked(s *SessionPendingState) {
 	s.activityCallID = ""
 	s.activityTimers = nil
 	s.activityRunning = nil
+	s.activitySubagents = nil
 	s.activityUpdatedAt = time.Time{}
 	s.Summary = ""
 	s.UpdatedAt = time.Now().UTC()
@@ -65,6 +67,7 @@ func (h *StreamHub) claimExecution(root, key, turn, id string) (PendingSessionSn
 	if s == nil || !s.Active || s.RootID != root || s.Finishing || (id != "" && s.ExecutionID != id) || (turn == "" && id == "") || (turn != "" && s.MindFSID != turn) {
 		return PendingSessionSnapshot{}, "", false
 	}
+	s.withdrawBatchSteer()
 	s.Finishing = true
 	pending, _ := h.snapshotLocked(key)
 	return pending, s.ExecutionID, true

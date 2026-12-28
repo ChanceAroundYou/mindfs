@@ -452,14 +452,10 @@ func (h *StreamHub) nextReplayStepLocked(clientID, sessionKey string) replayStep
 // 拿到的仍是本地旧状态，改写的界面永远留着那条已经执行完的排队消息（2026-10-25 用户报
 // 「排队样式没消失」）。空队列也必须发一帧，客户端据此把本地队列收敛成空。
 func (h *StreamHub) replayQueueToClient(rootID, clientID, sessionKey string) {
-	stateRoot, queue, frozen := h.queueSnapshot(sessionKey)
-	if rootID == "" {
-		rootID = stateRoot
+	resp := h.queueResponse(rootID, sessionKey)
+	if resp.Payload["root_id"] != "" {
+		h.SendToClient(clientID, resp)
 	}
-	if rootID == "" {
-		return
-	}
-	h.SendToClient(clientID, buildSessionQueueUpdatedResponse(rootID, sessionKey, queue, frozen))
 }
 
 func (h *StreamHub) isReplayClientLocked(clientID, sessionKey string) bool {

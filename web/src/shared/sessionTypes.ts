@@ -17,6 +17,9 @@ export type QueuedUserMessage = {
   effort?: string;
   fast_service?: string;
   content: string;
+  steer_token?: string;
+  steer_mode?: "tool_batch";
+  steer_state?: "sending" | "sent" | "unknown" | "record_failed" | "rejected";
   timestamp: string;
 };
 
@@ -89,6 +92,7 @@ export type SessionBlock = {
   seq: number;
   pos: number;
   revision?: number;
+  steer_queue_id?: string;
   type: "reasoning" | "text" | "tool_call" | "todo" | "plan" | "compact" | string;
   text?: string;
   toolcall?: ToolCall | null;

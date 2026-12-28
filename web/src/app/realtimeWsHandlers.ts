@@ -1,3 +1,5 @@
+import { createSteerResultHandler } from "./realtimeWsSteerResult";
+import { scopeSessionKey } from "../shared/scope";
 import { alertDialog } from "../services/dialog";
 import { translateNow } from "../i18n";
 import { revertFailedAgent } from "./revertFailedAgent";
@@ -35,7 +37,6 @@ export type RealtimeWsHandlersLocal = {
   handleFileChanged: (payload: any) => void;
   handleFileChangedBatch: (payload: any) => void;
 };
-
 export function createRealtimeWsHandlers(
   ctx: RealtimeEventsContext,
   local: RealtimeWsHandlersLocal,
@@ -100,7 +101,8 @@ export function createRealtimeWsHandlers(
       t,
     },
   } = ctx;
-
+  const queueRevisions = new Map<string, number>();
+  const handleSteerResult = createSteerResultHandler(ctx, reloadSessionForReplay);
   // 断线自愈：新会话的 accepted 回包丢了，绑定就永远停在 `pending-*`，之后每条消息
   // 都会再开一个新会话（2026-11 fn 上实测的用户症状）。重连时用原 request_id 重放，
   // 服务端只回首次解析出的会话键、不重复跑回合。见 pendingDraftRecovery.ts。
@@ -134,12 +136,12 @@ export function createRealtimeWsHandlers(
       });
     });
   };
-
   return {
       "ws.connecting": (event: any, payload: any) => {
           setStatus("connecting");
       },
       "ws.connected": (event: any, payload: any) => {
+          queueRevisions.clear();
           setStatus("connected");
           const connectedNode = sessionService.nodeId?.trim();
           if (connectedNode) void refreshManagedRoots({ connectedNode });
@@ -164,6 +166,7 @@ export function createRealtimeWsHandlers(
           setStatus("reconnecting");
       },
       "ws.reconnected": (event: any, payload: any) => {
+          queueRevisions.clear();
           setStatus("connected");
           // 项目表轻（每节点一次 /api/dirs），必须重拉：断线期间增删的项目只会
           // 通过 root.changed 推一次，错过就永远看不到。
@@ -301,7 +304,14 @@ export function createRealtimeWsHandlers(
                   typeof item.content === "string",
               ) as SessionQueueItem[])
             : [];
-          const cacheKey = rootSessionKey(rootID, sessionKey);
+          const nodeId = realtimeEventNode(payload);
+          const cacheKey = nodeId ? scopeSessionKey(nodeId, rootID, sessionKey) : rootSessionKey(rootID, sessionKey);
+          const revision = payload?.queue_revision;
+          if (typeof revision === "number" && Number.isSafeInteger(revision)) {
+            const previous = queueRevisions.get(cacheKey);
+            if (previous !== undefined && revision <= previous) return;
+            queueRevisions.set(cacheKey, revision);
+          }
           const hidden = optimisticDequeuedIdsRef.current[cacheKey];
           const queue = hidden && hidden.size > 0
             ? incomingQueue.filter((item) => !hidden.has(item.id))
@@ -321,6 +331,7 @@ export function createRealtimeWsHandlers(
           setQueueVersion((v) => v + 1);
           return;
       },
+      "session.queue.steer_result": handleSteerResult,
       "session.accepted": (event: any, payload: any) => handleSessionAccepted(ctx, event, payload),
       "session.error": (event: any, payload: any) => {
           if (payload?.queue_send_now_failed) { alertDialog(translateNow("action.queueSendNowFailed")); return; }

@@ -67,6 +67,7 @@ type Block struct {
 	ParentToolUseID string `json:"parent_tool_use_id,omitempty"`
 	TaskID          string `json:"task_id,omitempty"`
 	SubagentType    string `json:"subagent_type,omitempty"`
+	SteerQueueID    string `json:"steer_queue_id,omitempty"`
 }
 
 // UnmarshalJSON 兼容块流里的旧键名：turn_id → MindFSID、native_id → AgentID。

@@ -50,3 +50,14 @@ export function reconcileConnectedRoots(
   const old = Object.values(previous);
   return nodes.flatMap(n => n.id === node && !failed ? fresh : old.filter(r => r._nodeId === n.id));
 }
+
+// History can finish before the socket opens and before /dirs publishes.
+// Include the foreground root once, without modifying the managed root set.
+export function replayRootsOnConnect(
+  managed: Iterable<string>, active: string | null, socketNode: string | null,
+  activeNode?: string | null,
+) {
+  const roots = new Set(managed);
+  if (active && (!socketNode || activeNode === socketNode)) roots.add(active);
+  return roots;
+}

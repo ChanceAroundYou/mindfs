@@ -111,27 +111,11 @@ export function useSessionLifecycle(params: UseSessionLifecycleParams) {
       const resolvedNodeId =
         String(nodeID || "").trim() || getNodeIdForRoot(resolvedRoot) || undefined;
       const cacheKey = rootSessionKey(resolvedRoot, resolvedKey);
-      const cachedBeforeSync = sessionCacheRef.current[cacheKey];
-      // 加载前内存缓存里的行 —— 「在途内容（seq=0）」的唯一来源。
-      // 服务端不下发它们（窗口回包只有已落盘行），所以每次加载都必须从这份快照接回，
-      // 见 session.ts 的 composeLoadedExchanges。
-      const cachedExchangesBefore: Exchange[] = Array.isArray(
-        (cachedBeforeSync as any)?.exchanges,
-      )
-        ? ((cachedBeforeSync as any).exchanges as Exchange[])
-        : [];
-      // 这里**不需要**任何「事件进度」的簿记了（2026-10-06）。
-      //
-      // 曾经此处有一段 `clearEventCursor`，以及一段论证它「不能清」的注释 —— 那都是
-      // 「客户端自报进度、服务端只补发缺的那几条」那套续传协议的残余。协议本身已删：
-      // 挂载会话一律是**快照重建**（服务端回一整批带 `reset:true` 的事件，客户端先清
-      // 瞬时尾巴再照单应用），所以「我收到哪儿了」不再是任何一方的输入。
-      //
-      // 顺序上这里也没问题：本函数在窗口/sync 结果**并入缓存之后**才调 markSessionReady
-      // （下面 :2337 / :2396），所以重置帧总是落在组装好的缓存之上，而不是被它覆盖。
       const selection = windowSelection(resolvedRoot, resolvedKey, resolvedNodeId);
-      const revision = selection?.revision;
-      const isCurrent = () => selection === windowSelection(resolvedRoot, resolvedKey, resolvedNodeId)
+      let revision = selection?.revision;
+      const owner = {};
+      const isCurrent = () => (loadingSessionRef.current[cacheKey] as any)?.owner === owner
+        && selection === windowSelection(resolvedRoot, resolvedKey, resolvedNodeId)
         && selection?.revision === revision;
       const inflight = loadingSessionRef.current[cacheKey] as unknown as Promise<Session | null> | undefined;
       if (inflight && (inflight as any).selection === selection && (inflight as any).revision === revision) {
@@ -142,11 +126,19 @@ export function useSessionLifecycle(params: UseSessionLifecycleParams) {
         // 方案 B 首屏按需：先尝试窗口化拉取最新 50 条，失败回退全量 syncSession
         try {
           setWindowedView(resolvedKey, true);
-          const win = await getSessionWindow(resolvedRoot, resolvedKey, {
+          let win = await getSessionWindow(resolvedRoot, resolvedKey, {
             latest: SESSION_WINDOW_SIZE, openReader: "restore",
             nodeId: resolvedNodeId,
             reuseWithinMs: OPEN_SESSION_WINDOW_REUSE_MS,
           });
+          // A same-view refresh supersedes the history read, but the viewer
+          // does not send session.ready. Keep one owner for cache + replay.
+          while (selection && selection.revision !== revision && selection.refresh) {
+            if (selection !== windowSelection(resolvedRoot, resolvedKey, resolvedNodeId)
+              || (loadingSessionRef.current[cacheKey] as any)?.owner !== owner) return null;
+            revision = selection.revision;
+            win = await selection.refresh;
+          }
           if (!isCurrent()) return null;
           if (win && (win as any).session) {
             const sess: any = {
@@ -174,6 +166,8 @@ export function useSessionLifecycle(params: UseSessionLifecycleParams) {
             const winExs = Array.isArray(sess.exchanges)
               ? (sess.exchanges as Exchange[])
               : [];
+            // Read the live cache after the await so incoming tools survive the merge.
+            const cachedBeforeSync = sessionCacheRef.current[cacheKey];
             const toCache = {
               ...sess,
               key: resolvedKey,
@@ -187,7 +181,7 @@ export function useSessionLifecycle(params: UseSessionLifecycleParams) {
               // 加载时的唯一组装规则：服务端行并入缓存，在途时再把 seq=0 接回。
               // 判据是 `pending` —— 不在跑就没有在途内容，缓存里的 seq=0 全是残留
               // （跨多次 compact 堆起来的那种，渲染出来就是「同一段正文两遍」）。
-              exchanges: composeLoadedExchanges(winExs, cachedExchangesBefore, pending),
+              exchanges: composeLoadedExchanges(winExs, cachedBeforeSync?.exchanges, pending),
               // aux 同理并入：exchanges 保住历史而 exchange_aux 只剩窗口那份，
               // 那些行上的工具卡会凭空消失（历史里的 read/edit 变纯文本）。
               // 按 seq 覆盖而非拼接 —— 同一个 seq 被窗口与缓存各带一份时，
@@ -224,7 +218,15 @@ export function useSessionLifecycle(params: UseSessionLifecycleParams) {
         const syncResult = await syncSession(resolvedRoot, resolvedKey, {
           nodeId: resolvedNodeId,
         });
-        if (!isCurrent()) return null;
+        if (!isCurrent()) {
+          // A refresh can also overlap a slow fallback. It owns the history,
+          // but only this lifecycle subscribes to the active stream.
+          if (selection && selection === windowSelection(resolvedRoot, resolvedKey, resolvedNodeId)
+            && (loadingSessionRef.current[cacheKey] as any)?.owner === owner) {
+            await sessionService.markSessionReady(resolvedRoot, resolvedKey);
+          }
+          return null;
+        }
         let fullSession = syncResult?.session as any;
         if (!fullSession) {
           return null;
@@ -248,7 +250,7 @@ export function useSessionLifecycle(params: UseSessionLifecycleParams) {
           ...fullSession,
           exchanges: composeLoadedExchanges(
             (fullSession as any).exchanges,
-            cachedExchangesBefore,
+            sessionCacheRef.current[cacheKey]?.exchanges,
             pending,
           ),
         } as Session;
@@ -289,7 +291,7 @@ export function useSessionLifecycle(params: UseSessionLifecycleParams) {
           _anchoredAt: anchorAt,
         } as Session;
       })();
-      loadingSessionRef.current[cacheKey] = Object.assign(promise, { selection, revision }) as any;
+      loadingSessionRef.current[cacheKey] = Object.assign(promise, { selection, revision, owner }) as any;
       try {
         return await promise;
       } catch (err) {

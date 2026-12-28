@@ -75,6 +75,11 @@ type session struct {
 	turnMu          sync.Mutex
 	turns           []chan error
 	turnInterrupted bool
+	chatTurnID      string
+	chatTurnCtx     context.Context
+	chatTurnReady   bool
+	chatTicket      *chatSteerTicket
+	chatQuestions   int
 
 	// turnGen 是本地回合/generation 关联计数器：每次 enqueueTurn 单调 +1。无法关联到
 	// 当前 generation 的 result 不能永久 ignored —— 由 unknownTimer 在有限窗口后经既有
@@ -119,6 +124,7 @@ type session struct {
 
 	pendingToolMu    sync.Mutex
 	pendingToolCalls map[string]types.ToolCall
+	pendingToolGen   map[string]uint64
 	taskInfos        map[string]claudeTaskInfo
 
 	questionMu    sync.Mutex
@@ -264,6 +270,7 @@ func (s *session) InterruptBackgroundTurn() error {
 }
 
 func (s *session) CancelCurrentTurn() error {
+	s.invalidateChatSteer()
 	s.cancelPendingQuestions(errors.New("turn canceled"))
 	if s.stream == nil {
 		s.turn.Cancel()
@@ -297,6 +304,7 @@ func (s *session) CancelCurrentTurn() error {
 func (s *session) Close() error {
 	var closeErr error
 	s.closeOnce.Do(func() {
+		s.invalidateChatSteer()
 		s.cancelPendingQuestions(errors.New("claude session closed"))
 		if s.cancelStream != nil {
 			s.cancelStream()

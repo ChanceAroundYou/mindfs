@@ -15,6 +15,7 @@ import (
 
 type StreamHub struct {
 	revision        uint64
+	queueRevision   uint64
 	mu              sync.RWMutex
 	clients         map[string]*websocket.Conn
 	connLocks       map[*websocket.Conn]*sync.Mutex
@@ -278,6 +279,7 @@ func (h *StreamHub) clearPendingLocked(sessionKey string, state *SessionPendingS
 	state.activityCallID = ""
 	state.activityTimers = nil
 	state.activityRunning = nil
+	state.activitySubagents = nil
 	// 有未回答的提问 ⇒ 降级保留，不删：回合是结束了（灯不能再是实心），但 agent 在
 	// 等用户，这条会话远没到"全闲"。删掉就等于把"等你回答"和"任务做完"画成同一个样子，
 	// 那正是 C 要修的观感。
@@ -291,7 +293,8 @@ func (h *StreamHub) clearPendingLocked(sessionKey string, state *SessionPendingS
 		h.clearReplayStatesForSessionLocked(sessionKey)
 		return
 	}
-	if len(state.Queue) > 0 || state.queueCancelInFlight {
+	state.invalidateSteer()
+	if len(state.Queue) > 0 || len(state.steerNotices) > 0 || state.queueCancelInFlight {
 		state.Active = false
 		state.StreamActive = false
 		state.User = nil

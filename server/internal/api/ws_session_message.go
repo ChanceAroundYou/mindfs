@@ -16,6 +16,7 @@ import (
 )
 
 type sessionMessageJob struct {
+	webChat         bool
 	RootID          string
 	RuntimeRootPath string
 	Key             string
@@ -86,6 +87,7 @@ func (h *WSHandler) handleSessionMessage(ctx context.Context, conn *websocket.Co
 		}
 		defer h.releaseUnboundRequest(requestID, reservedAt)
 	}
+	webChat := sessionType == session.TypeChat && key == ""
 	sessionName := ""
 	runtimeRootPath := ""
 	if key == "" {
@@ -163,6 +165,7 @@ func (h *WSHandler) handleSessionMessage(ctx context.Context, conn *websocket.Co
 			}(rootID, key, agentName, content)
 		}
 	} else if current, _, err := uc.GetSession(ctx, usecase.GetSessionInput{RootID: rootID, Key: key}); err == nil && current != nil {
+		webChat = sessionType == session.TypeChat && current.Type == session.TypeChat && current.TaskID == "" && current.ParentSessionKey == ""
 		sessionName = current.Name
 		planMode = current.PlanMode
 		runtimeRootPath = sessionRuntimeRootPath(current)
@@ -214,6 +217,7 @@ func (h *WSHandler) handleSessionMessage(ctx context.Context, conn *websocket.Co
 		Timestamp:        userTimestamp,
 	}
 	job := sessionMessageJob{
+		webChat:         webChat && jobInterventionKind == "" && !planRequested && !planMode && chatSteerAgent(agentName),
 		RootID:          rootID,
 		RuntimeRootPath: runtimeRootPath,
 		Key:             key,
@@ -243,7 +247,7 @@ func (h *WSHandler) submitSessionMessage(job sessionMessageJob) bool {
 	}
 	if job.SessionType != session.TypeCommand {
 		queue, queued := streamHub.reserveOrQueueSessionMessage(job.RootID, job.Key, job.SessionName, QueuedUserMessage{
-			ID: job.RequestID, PendingUserMessage: job.User, ClientCtx: job.ClientCtx,
+			webChat: job.webChat, steer: h.chatSteerTarget(job), ID: job.RequestID, PendingUserMessage: job.User, ClientCtx: job.ClientCtx,
 		})
 		if queued {
 			streamHub.BroadcastSessionQueueUpdated(job.RootID, job.Key, queue)
@@ -258,25 +262,6 @@ func (h *WSHandler) submitSessionMessage(job sessionMessageJob) bool {
 	}
 	go h.runSessionMessage(job)
 	return false
-}
-
-// noteAskUserForIdleWatch 把 ask_user 的状态同步给回合空闲看门狗。
-// running/pending/in_progress 表示在等用户回答，其余状态（含 complete/failed）
-// 表示这一问已经收口，看门狗可以恢复按空闲计时。
-func noteAskUserForIdleWatch(tracker *turnUpdateTracker, update agenttypes.Event) {
-	if update.Type != agenttypes.EventTypeToolCall && update.Type != agenttypes.EventTypeToolUpdate {
-		return
-	}
-	tc, ok := update.Data.(agenttypes.ToolCall)
-	if !ok || tc.Kind != agenttypes.ToolKindAskUser {
-		return
-	}
-	switch strings.ToLower(strings.TrimSpace(tc.Status)) {
-	case "running", "pending", "in_progress":
-		tracker.SetWaitingForUser(true)
-	default:
-		tracker.SetWaitingForUser(false)
-	}
 }
 
 func (h *WSHandler) runSessionMessage(job sessionMessageJob) {
@@ -414,6 +399,9 @@ func (h *WSHandler) runSessionMessage(job sessionMessageJob) {
 				return
 			}
 			turnID = streamHub.broadcastUserRequest(requestID, rootID, key, job.SessionType, job.SessionName, job.User.Agent, start.Model, start.ModelDisplayName, start.Mode, start.Effort, start.FastService, job.User.PlanMode, job.User.Content, job.User.Timestamp, start.UserExchangeSeq, start.MindFSID, job.ExcludeClientID, job.Queued, job.Sender)
+			if job.webChat {
+				streamHub.allowChatSteer(key, turnID, job.User)
+			}
 			h.AppContext.SetSessionTurnOrigin(rootID, key, turnID)
 		},
 		OnTailCommit: streamHub.tailNotifier(rootID, key),

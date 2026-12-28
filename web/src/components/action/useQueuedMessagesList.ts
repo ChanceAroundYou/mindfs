@@ -8,6 +8,7 @@ export type QueuedMessagesListProps = {
   isMobile: boolean;
   onRemove: (id: string) => void | Promise<void>;
   onUpdate: (id: string, content: string) => void | Promise<void>;
+  onSteer: (id: string, token: string) => void | Promise<void>;
   onSendNow: (id: string) => void | Promise<void>;
 };
 
@@ -56,7 +57,7 @@ export function useQueuedMessagesList({
 
   useEffect(() => {
     if (!editingQueueId) return;
-    if (!queuedMessages.some((item) => item.id === editingQueueId)) {
+    if (!queuedMessages.some((item) => item.id === editingQueueId && (!item.steer_state || item.steer_state === "rejected"))) {
       cancelEdit();
     }
   }, [cancelEdit, editingQueueId, queuedMessages]);

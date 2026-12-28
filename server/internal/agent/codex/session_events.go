@@ -166,6 +166,7 @@ func (s *session) handleTurnEvents(ctx context.Context, events <-chan codexsdk.T
 			}
 			logUnhandledEvent(s.sessionKey, "item.completed", raw)
 		case *codexsdk.TurnCompletedEvent:
+			s.endChatSteer(ctx)
 			if pending != nil {
 				next, stream, err := s.resumeAfterAsk(ctx, pending)
 				if err != nil {
@@ -186,9 +187,11 @@ func (s *session) handleTurnEvents(ctx context.Context, events <-chan codexsdk.T
 				Data:      types.MessageDone{ContextWindow: contextWindow, TokenUsage: tokenUsage},
 			})
 		case *codexsdk.TurnFailedEvent:
+			s.endChatSteer(ctx)
 			log.Printf("[agent/codex] send.error session=%s err=%s", s.sessionKey, e.Error.Message)
 			return outcome, errors.New("codex turn failed: " + e.Error.Message)
 		case *codexsdk.ThreadErrorEvent:
+			s.endChatSteer(ctx)
 			log.Printf("[agent/codex] send.error session=%s err=%s", s.sessionKey, e.Message)
 			return outcome, errors.New("codex thread error: " + e.Message)
 		case *codexsdk.RawEvent:

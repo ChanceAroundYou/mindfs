@@ -200,6 +200,7 @@ export const enUSSessions = {
   "session.planModeSwitchFailedNotReady": "Plan mode switch failed: connection is not ready. Try again later.",
   "session.activity.thinking": "Thinking",
   "session.activity.generating": "Generating",
+  "session.activity.subagent": "Subagent running",
   "session.activity.tool": "Using tool",
   "session.activity.scheduled_wait": "Scheduled wait",
   "session.activity.waiting": "Waiting",

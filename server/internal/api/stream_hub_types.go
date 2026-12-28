@@ -24,17 +24,25 @@ type PendingUserMessage struct {
 }
 
 type QueuedUserMessage struct {
-	ID string `json:"id"`
+	SteerMode  string `json:"steer_mode,omitempty"`
+	SteerToken string `json:"steer_token,omitempty"`
+	SteerState string `json:"steer_state,omitempty"`
+	steer      *chatSteerTarget
+	webChat    bool
+	ID         string `json:"id"`
 	PendingUserMessage
 	ClientCtx usecase.ClientContext `json:"-"`
 }
 
 type SessionPendingState struct {
+	steerUser             *PendingUserMessage
+	steerNotices          []QueuedUserMessage
 	runningCommands       map[string]struct{}
 	Activity              SessionActivity
 	activityCallID        string
 	activityTimers        map[string]int64
 	activityRunning       map[string]bool
+	activitySubagents     map[string]bool
 	activityUpdatedAt     time.Time
 	ExecutionID           string
 	Starting, Finishing   bool

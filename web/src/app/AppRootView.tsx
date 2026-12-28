@@ -124,7 +124,7 @@ export function AppRootView(props: AppRootViewProps) {
     handleCreateRootStart, handleCreateRootSubmit, handleDirectoryPathClick, handleDisablePendingPlugins,
     handleFileViewerFileClick, handleFileViewerPathClick, handleGitDiffPathClick, handleOpenProjectAdd,
     handleOpenWorktreeLocation, handleRemoveCurrentRoot, handleRemoveCurrentWorktree, handleRemoveQueuedMessage,
-    handleRenameCurrentRoot, handleRequestFileContext, handleSendQueuedMessageNow, handleSessionChipClick,
+    handleRenameCurrentRoot, handleRequestFileContext, handleSendQueuedMessageNow, handleSteerQueuedMessage, handleSessionChipClick,
     handleSwitchWorktreeStart, handleTaskSessionDrawerOpen, handleTrustPendingPlugins, handleUpdateQueuedMessage,
     handleViewerSelectionChange, matchedPlugin, pluginHandlers, pluginRender,
     pluginRendererKey, pluginThemeVars, projectAddMode, projectAddOverlay,
@@ -334,6 +334,7 @@ footer={<
         handleSelectSession={handleSelectSession}
         handleSendMessage={handleSendMessage}
         handleSendQueuedMessageNow={handleSendQueuedMessageNow}
+        handleSteerQueuedMessage={handleSteerQueuedMessage}
         handleSetPlanMode={handleSetPlanMode}
         handleUpdateQueuedMessage={handleUpdateQueuedMessage}
         interactionModeRef={interactionModeRef}

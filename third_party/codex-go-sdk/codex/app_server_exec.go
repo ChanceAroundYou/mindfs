@@ -19,18 +19,22 @@ import (
 	"github.com/fanwenlin/codex-go-sdk/types"
 )
 
-type rpcError struct {
+// RPCError is an explicit JSON-RPC error response from the app server.
+type RPCError struct {
 	Code    int             `json:"code,omitempty"`
 	Message string          `json:"message,omitempty"`
 	Data    json.RawMessage `json:"data,omitempty"`
 }
 
+func (e *RPCError) Error() string { return fmt.Sprintf("app server error (%d): %s", e.Code, e.Message) }
+
 type rpcEnvelope struct {
-	ID     *int64          `json:"id,omitempty"`
-	Method string          `json:"method,omitempty"`
-	Params json.RawMessage `json:"params,omitempty"`
-	Result json.RawMessage `json:"result,omitempty"`
-	Error  *rpcError       `json:"error,omitempty"`
+	ID           *int64          `json:"id,omitempty"`
+	Method       string          `json:"method,omitempty"`
+	Params       json.RawMessage `json:"params,omitempty"`
+	Result       json.RawMessage `json:"result,omitempty"`
+	Error        *RPCError       `json:"error,omitempty"`
+	transportErr error
 }
 
 type appEvent struct {
@@ -275,7 +279,10 @@ func (a *AppServerExec) handleLine(line string) {
 		ch := a.pending[*envelope.ID]
 		a.pendingMu.Unlock()
 		if ch != nil {
-			ch <- envelope
+			select {
+			case ch <- envelope:
+			default:
+			}
 		}
 		return
 	}
@@ -404,7 +411,7 @@ func (a *AppServerExec) call(ctx context.Context, method string, params interfac
 	a.pending[id] = respCh
 	a.pendingMu.Unlock()
 
-	sendErr := a.sendRequest(id, method, params)
+	sendErr := a.sendRequestContext(ctx, id, method, params)
 	if sendErr != nil {
 		a.pendingMu.Lock()
 		delete(a.pending, id)
@@ -413,12 +420,18 @@ func (a *AppServerExec) call(ctx context.Context, method string, params interfac
 	}
 
 	select {
-	case resp := <-respCh:
+	case resp, ok := <-respCh:
 		a.pendingMu.Lock()
 		delete(a.pending, id)
 		a.pendingMu.Unlock()
+		if !ok {
+			return nil, errors.New("app server connection closed")
+		}
+		if resp.transportErr != nil {
+			return nil, resp.transportErr
+		}
 		if resp.Error != nil {
-			return nil, fmt.Errorf("app server error (%d): %s", resp.Error.Code, resp.Error.Message)
+			return nil, resp.Error
 		}
 		return resp.Result, nil
 	case <-ctx.Done():
@@ -489,6 +502,10 @@ func (a *AppServerExec) notify(method string, params interface{}) error {
 }
 
 func (a *AppServerExec) sendRequest(id int64, method string, params interface{}) error {
+	return a.sendRequestContext(context.Background(), id, method, params)
+}
+
+func (a *AppServerExec) sendRequestContext(ctx context.Context, id int64, method string, params interface{}) error {
 	if a.closed.Load() {
 		return errors.New("app server exec is closed")
 	}
@@ -507,6 +524,9 @@ func (a *AppServerExec) sendRequest(id int64, method string, params interface{})
 	}
 	a.writeMu.Lock()
 	defer a.writeMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	_, writeErr := a.stdin.Write(append(data, '\n'))
 	if writeErr != nil {
 		return writeErr
@@ -578,17 +598,12 @@ func (a *AppServerExec) failPendingCalls() {
 	a.pending = make(map[int64]chan rpcEnvelope)
 	a.pendingMu.Unlock()
 
-	envelope := rpcEnvelope{
-		Error: &rpcError{
-			Message: "app server exec is closed",
-		},
-	}
+	envelope := rpcEnvelope{transportErr: errors.New("app server exec is closed")}
 	for _, ch := range pending {
 		select {
 		case ch <- envelope:
 		default:
 		}
-		close(ch)
 	}
 }
 
@@ -772,6 +787,12 @@ func (a *AppServerExec) runTurn(args CodexExecArgs, output chan ExecResult) erro
 	turnID, err := a.startTurn(ctx, threadID, args)
 	if err != nil {
 		return err
+	}
+
+	if turnID != "" && threadID != "" && ctx.Err() == nil {
+		if hook, ok := ctx.Value(turnStartedHookKey{}).(TurnStartedHook); ok {
+			hook(threadID, turnID, a.RPCCall)
+		}
 	}
 
 	if turnID == "" {

@@ -42,9 +42,6 @@ func wakeAtMillis(v any) int64 {
 // Timers remain live across text and other tools until their own terminal update.
 func (s *SessionPendingState) currentActivity() SessionActivity {
 	activity := s.Activity
-	if activity.Kind == "waiting" && len(s.activityRunning) > 0 {
-		activity.Kind = "tool"
-	}
 	for _, wake := range s.activityTimers {
 		if s.activityUpdatedAt.After(time.UnixMilli(wake)) {
 			continue
@@ -53,7 +50,57 @@ func (s *SessionPendingState) currentActivity() SessionActivity {
 			activity = SessionActivity{Kind: "scheduled_wait", WakeAtMS: wake}
 		}
 	}
+	if activity.Kind == "scheduled_wait" {
+		return activity
+	}
+	for id, running := range s.activityRunning {
+		// Timers were resolved above. Once new activity follows the wake time,
+		// a late terminal update must not make the timer look like a normal tool.
+		if !running || s.activityTimers[id] != 0 {
+			continue
+		}
+		activity.Kind = "tool"
+		if s.activitySubagents[id] {
+			activity.Kind = "subagent"
+			break
+		}
+	}
 	return activity
+}
+
+func activityChildOwned(data any) bool {
+	switch value := data.(type) {
+	case agenttypes.ThoughtChunk:
+		return strings.TrimSpace(value.ParentToolUseID) != "" || strings.TrimSpace(value.TaskID) != ""
+	case agenttypes.MessageChunk:
+		return strings.TrimSpace(value.ParentToolUseID) != "" || strings.TrimSpace(value.TaskID) != ""
+	case agenttypes.MessageCorrection:
+		return strings.TrimSpace(value.ParentToolUseID) != "" || strings.TrimSpace(value.TaskID) != ""
+	case agenttypes.MessageDone:
+		return strings.TrimSpace(value.ParentToolUseID) != "" || strings.TrimSpace(value.TaskID) != ""
+	case agenttypes.ToolCall:
+		parent, _ := value.Meta["parentToolUseId"].(string)
+		return strings.TrimSpace(parent) != ""
+	default:
+		return false
+	}
+}
+
+func activityToolIsSubagent(call agenttypes.ToolCall) bool {
+	if subagentType, _ := call.Meta["subagentType"].(string); strings.TrimSpace(subagentType) != "" {
+		return true
+	}
+	rawType, _ := call.Meta["rawType"].(string)
+	tool, _ := call.Meta["tool"].(string)
+	if !strings.EqualFold(strings.TrimSpace(rawType), "collabToolCall") {
+		return false
+	}
+	switch strings.TrimSpace(tool) {
+	case "spawnAgent", "wait":
+		return true
+	default:
+		return false
+	}
 }
 
 func (s *SessionPendingState) observeActivity(event StreamEvent) {
@@ -62,19 +109,28 @@ func (s *SessionPendingState) observeActivity(event StreamEvent) {
 	}
 	switch event.Type {
 	case "thought_chunk":
-		if chunk, ok := event.Data.(agenttypes.ThoughtChunk); ok && (chunk.ParentToolUseID != "" || chunk.TaskID != "") {
+		if activityChildOwned(event.Data) {
 			return
 		}
 		s.activityUpdatedAt = time.Now()
 		s.Activity = SessionActivity{Kind: "thinking"}
-	case "message_chunk", "message_correction":
-		if chunk, ok := event.Data.(agenttypes.MessageChunk); ok && (chunk.ParentToolUseID != "" || chunk.TaskID != "") {
+	case "message_chunk":
+		if activityChildOwned(event.Data) {
+			return
+		}
+		s.activityUpdatedAt = time.Now()
+		s.Activity = SessionActivity{Kind: "generating"}
+	case "message_correction":
+		if activityChildOwned(event.Data) {
+			return
+		}
+		if _, ok := event.Data.(agenttypes.MessageCorrection); !ok {
 			return
 		}
 		s.activityUpdatedAt = time.Now()
 		s.Activity = SessionActivity{Kind: "generating"}
 	case "message_done":
-		if done, ok := event.Data.(agenttypes.MessageDone); ok && (done.ParentToolUseID != "" || done.TaskID != "") {
+		if activityChildOwned(event.Data) {
 			return
 		}
 		s.activityUpdatedAt = time.Now()
@@ -84,10 +140,7 @@ func (s *SessionPendingState) observeActivity(event StreamEvent) {
 		if !ok {
 			return
 		}
-		if parent, _ := call.Meta["parentToolUseId"].(string); parent != "" {
-			return
-		}
-		if task, _ := call.Meta["taskId"].(string); task != "" {
+		if activityChildOwned(call) {
 			return
 		}
 		id := strings.TrimSpace(call.CallID)
@@ -96,19 +149,33 @@ func (s *SessionPendingState) observeActivity(event StreamEvent) {
 		}
 		status := strings.ToLower(strings.TrimSpace(call.Status))
 		if status == "" {
-			if !s.activityRunning[id] {
+			if running, exists := s.activityRunning[id]; !exists || !running {
 				return
 			}
 		} else if status == "running" || status == "in_progress" {
+			if running, exists := s.activityRunning[id]; exists && !running {
+				return
+			}
 			if s.activityRunning == nil {
 				s.activityRunning = make(map[string]bool)
 			}
+			wasRunning := s.activityRunning[id]
 			s.activityRunning[id] = true
+			if s.activitySubagents == nil {
+				s.activitySubagents = make(map[string]bool)
+			}
+			if activityToolIsSubagent(call) || !wasRunning {
+				s.activitySubagents[id] = activityToolIsSubagent(call)
+			}
 			s.activityCallID = id
 			s.activityUpdatedAt = time.Now()
 			s.Activity = SessionActivity{Kind: "tool"}
 		} else if status == "complete" || status == "completed" || status == "failed" || status == "cancelled" || status == "canceled" {
-			delete(s.activityRunning, id)
+			if s.activityRunning == nil {
+				s.activityRunning = make(map[string]bool)
+			}
+			s.activityRunning[id] = false
+			delete(s.activitySubagents, id)
 			delete(s.activityTimers, id)
 			s.activityUpdatedAt = time.Now()
 			if s.activityCallID == id {

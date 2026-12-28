@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"strings"
 
 	agenttypes "mindfs/server/internal/agent/types"
 	"mindfs/server/internal/api/usecase"
@@ -40,6 +41,7 @@ func (h *WSHandler) startNextQueuedSessionMessage(rootID, key string) {
 		RequestID:       item.ID,
 		ClientCtx:       item.ClientCtx,
 		Queued:          true,
+		webChat:         item.webChat,
 		Sender:          item.PendingUserMessage.Sender,
 	})
 }
@@ -115,4 +117,23 @@ func updateToEvent(update agenttypes.Event) *StreamEvent {
 		return &StreamEvent{Type: "recovery", Data: agenttypes.RecoveryStatus{}}
 	}
 	return nil
+}
+
+// noteAskUserForIdleWatch 把 ask_user 的状态同步给回合空闲看门狗。
+// running/pending/in_progress 表示在等用户回答，其余状态（含 complete/failed）
+// 表示这一问已经收口，看门狗可以恢复按空闲计时。
+func noteAskUserForIdleWatch(tracker *turnUpdateTracker, update agenttypes.Event) {
+	if update.Type != agenttypes.EventTypeToolCall && update.Type != agenttypes.EventTypeToolUpdate {
+		return
+	}
+	tc, ok := update.Data.(agenttypes.ToolCall)
+	if !ok || tc.Kind != agenttypes.ToolKindAskUser {
+		return
+	}
+	switch strings.ToLower(strings.TrimSpace(tc.Status)) {
+	case "running", "pending", "in_progress":
+		tracker.SetWaitingForUser(true)
+	default:
+		tracker.SetWaitingForUser(false)
+	}
 }

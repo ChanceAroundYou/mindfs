@@ -60,6 +60,7 @@ export function ActionBar(props: ActionBarProps) {
     onRemoveQueuedMessage,
     onUpdateQueuedMessage,
     onSendQueuedMessageNow,
+    onSteerQueuedMessage,
     onNewSession,
     onSelectProject,
     onSelectSession,
@@ -210,6 +211,7 @@ export function ActionBar(props: ActionBarProps) {
             isMobile={isMobile}
             onRemove={(id) => onRemoveQueuedMessage?.(id)}
             onUpdate={(id, content) => onUpdateQueuedMessage?.(id, content)}
+            onSteer={(id, token) => onSteerQueuedMessage?.(id, token)}
             onSendNow={(id) => onSendQueuedMessageNow?.(id)}
           />
         ) : null}

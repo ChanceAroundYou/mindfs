@@ -50,6 +50,9 @@ type session struct {
 
 	agentDebugLog *logs.AgentLogger
 
+	steerMu  sync.Mutex
+	chatTurn *chatSteerTurn
+
 	questionMu    sync.Mutex
 	asyncAsk      *asyncAsk
 	questionWaits map[string]chan codexAskUserAnswerResult
@@ -61,6 +64,28 @@ func (s *session) SendMessage(ctx context.Context, content string) error {
 	}
 	turnCtx, turnID := s.turn.Begin(ctx)
 	defer s.turn.End(turnID)
+	target := &chatSteerTurn{mindfsID: types.PromptTurnIDFromContext(ctx), ctx: turnCtx}
+	s.steerMu.Lock()
+	s.chatTurn = target
+	s.steerMu.Unlock()
+	defer func() {
+		s.steerMu.Lock()
+		if s.chatTurn == target {
+			s.chatTurn = nil
+		}
+		s.steerMu.Unlock()
+	}()
+	turnCtx = context.WithValue(turnCtx, chatSteerTurnKey{}, target)
+	if target.mindfsID != "" && !strings.HasPrefix(strings.TrimSpace(content), "/") {
+		turnCtx = codexsdk.WithTurnStartedHook(turnCtx, func(threadID, nativeID string, rpc codexRPC) {
+			s.steerMu.Lock()
+			defer s.steerMu.Unlock()
+			if s.chatTurn == target && !target.ended && target.ctx.Err() == nil {
+				target.generation++
+				target.threadID, target.nativeID, target.rpc = threadID, nativeID, rpc
+			}
+		})
+	}
 	log.Printf("[agent/codex] input session=%s bytes=%d", s.sessionKey, len(content))
 
 	var lastErr error
@@ -104,6 +129,12 @@ func (s *session) SendMessage(ctx context.Context, content string) error {
 			return nil
 		}
 
+		s.steerMu.Lock()
+		if s.chatTurn == target {
+			target.generation++
+			target.threadID, target.nativeID, target.rpc = "", "", nil
+		}
+		s.steerMu.Unlock()
 		lastErr = err
 		// 供应商不一致：线程记录的供应商已经不在配置里，重发只会再撞一次同样的
 		// 错误。当场把线程 fork 到当前供应商再重试一轮（只做一次）。这条路径修

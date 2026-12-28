@@ -31,6 +31,7 @@ export type UseAppDomainLayerParams = {
   cancelRequestedBySessionRef: React.RefObject<Record<string, boolean>>;
   clearSessionStale: (rootID: string | null | undefined, sessionKey: string | null | undefined) => void;
   currentFileEditing: boolean;
+  status: WSStatus;
   currentRootId: string | null;
   currentRootIdRef: React.RefObject<string | null>;
   currentRootNodeId: string | null;

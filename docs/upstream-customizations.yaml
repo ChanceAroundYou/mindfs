@@ -28027,10 +28027,10 @@ groups:
       - 'web/src/app/realtimeWsSessionStream.ts:export function discardPendingSessionChunks('
       - 'web/src/app/realtimeWsMessageCorrection.ts:export function correctTransientAgentText('
   - id: G-WUH
-    title: "会话活动、定时等待与排队中断保护"
+    title: "会话活动、定时等待、排队中断保护与本轮追加"
     kind: feature
     symptom: "工具定时等待期间一直显示生成中，立即发送可能取消后续回合，失败时消息从队列消失。"
-    why: "ACP 工具状态需按调用和执行代次归并。真实定时器保护空闲超时，定时摘要随实时流、回放和轮询送达。立即发送绑定目标直至出队，编辑和移除使其失效。仅在写入成功后推进回放游标，保留并行工具状态。"
+    why: "ACP 工具状态需按调用和执行代次归并。真实定时器保护空闲超时，定时摘要随实时流、回放和轮询送达。立即发送绑定目标直至出队，编辑和移除使其失效。仅在写入成功后推进回放游标，保留并行工具状态。普通聊天需要隔离子事件和已结束的工具。Codex 仅在原生回合匹配时确认追加，历史按队列 ID 幂等，未知结果与自动续跑隔离。Claude 通过同轮根工具批次回调携带用户补充，避免异步输入串轮，SDK 交接不冒充模型确认。缩减标签深色降亮。"
     files:
       - server/internal/agent/acp/process_client.go
       - server/internal/agent/acp/session.go
@@ -28074,6 +28074,60 @@ groups:
       - docs/plans/PLAN_HISTORY.md
       - docs/archive/plans/2026-12-27-session-wait.md
       - web/src/components/action/useQueuedMessagesList.ts
+      - docs/archive/plans/2026-12-28-chat-steer.md
+      - server/internal/agent/codex/session.go
+      - server/internal/agent/codex/session_chat_steer.go
+      - server/internal/agent/codex/session_chat_steer_live_test.go
+      - server/internal/agent/codex/session_chat_steer_test.go
+      - server/internal/agent/codex/session_events.go
+      - server/internal/agent/types/session_type.go
+      - server/internal/api/stream_hub_pending.go
+      - server/internal/api/stream_hub_steer.go
+      - server/internal/api/stream_hub_steer_test.go
+      - server/internal/api/ws_session_message_queue.go
+      - server/internal/api/ws_session_steer.go
+      - server/internal/api/ws_session_steer_test.go
+      - server/internal/session/blocks_chat_steer.go
+      - server/internal/session/blocks_chat_steer_test.go
+      - server/internal/session/blocks_store.go
+      - server/internal/session/blocks_type.go
+      - server/internal/session/blocks_window.go
+      - third_party/codex-go-sdk/codex/app_server_exec.go
+      - third_party/codex-go-sdk/codex/app_server_subscription_test.go
+      - third_party/codex-go-sdk/codex/chat_steer_context_test.go
+      - third_party/codex-go-sdk/codex/turn_started_hook.go
+      - web/src/app/AppRootView.tsx
+      - web/src/app/realtimeWsSteerResult.ts
+      - web/src/app/sessionQueueContinuation.ts
+      - web/src/app/useAppDomainLayer.ts
+      - web/src/app/useAppDomainLayerTypes.ts
+      - web/src/app/useQueuedSteer.ts
+      - web/src/app/useRealtimeEvents.ts
+      - web/src/components/action/ActionBar.tsx
+      - web/src/components/action/actionTypes.ts
+      - web/src/components/app/AppActionBar.tsx
+      - web/src/components/session/useConfirmedSteer.ts
+      - web/src/services/session/sessionConnectionOutbound.ts
+      - web/src/services/session/sessionOutbound.ts
+      - web/src/services/session/sessionService.ts
+      - web/src/services/session/sessionSteerResult.ts
+      - web/src/shared/sessionTypes.ts
+      - web/tests/fixtures/chat-steer.html
+      - web/tests/fixtures/chat-steer.tsx
+      - web/tests/session-queue-background-clear.test.mjs
+      - web/tests/session-steer.test.ts
+      - docs/archive/plans/2026-12-28-chat-guidance.md
+      - server/internal/agent/claude/session.go
+      - server/internal/agent/claude/session_chat_steer.go
+      - server/internal/agent/claude/session_chat_steer_test.go
+      - server/internal/agent/claude/session_guidance_live_test.go
+      - server/internal/agent/claude/session_messages.go
+      - server/internal/agent/claude/session_open.go
+      - server/internal/agent/claude/session_tool_pending.go
+      - server/internal/agent/claude/session_turn.go
+      - server/internal/api/stream_hub_guidance_test.go
+      - server/internal/api/stream_hub_turns.go
+      - web/src/components/agent/ContextSavingIndicator.tsx
     tests:
       - server/internal/agent/acp/session_schedule_test.go
       - server/internal/api/stream_hub_activity_test.go
@@ -28085,6 +28139,18 @@ groups:
       - web/tests/upstream-restore.test.mjs
       - web/tests/no-system-dialogs.test.mjs
       - web/tests/reviewer-architecture-rules.test.mjs
+      - server/internal/agent/codex/session_chat_steer_live_test.go
+      - server/internal/agent/codex/session_chat_steer_test.go
+      - server/internal/api/stream_hub_steer_test.go
+      - server/internal/api/ws_session_steer_test.go
+      - server/internal/session/blocks_chat_steer_test.go
+      - third_party/codex-go-sdk/codex/app_server_subscription_test.go
+      - third_party/codex-go-sdk/codex/chat_steer_context_test.go
+      - web/tests/session-queue-background-clear.test.mjs
+      - web/tests/session-steer.test.ts
+      - server/internal/agent/claude/session_chat_steer_test.go
+      - server/internal/agent/claude/session_guidance_live_test.go
+      - server/internal/api/stream_hub_guidance_test.go
     anchors:
       - 'server/internal/agent/acp/session_schedule.go:func newScheduleTracker'
       - 'server/internal/api/stream_hub_activity.go:func (h *StreamHub) scheduledWaitProtected'
@@ -28092,6 +28158,15 @@ groups:
       - 'web/src/shared/sessionActivity.ts:export function setNodeSessionActivities'
       - 'web/src/components/action/QueuedMessagesList.tsx:confirmQueuedSend'
       - 'web/src/components/action/useQueuedMessagesList.ts:await confirmDialog('
+      - 'server/internal/api/stream_hub_steer.go:func (h *StreamHub) claimChatSteer'
+      - 'server/internal/agent/codex/session_chat_steer.go:expectedTurnId'
+      - 'server/internal/session/blocks_chat_steer.go:func (m *Manager) AppendChatSteer'
+      - 'web/src/app/sessionQueueContinuation.ts:export function hasQueuedContinuation'
+      - 'web/src/app/realtimeWsHandlers.ts:session.queue.steer_result'
+      - 'server/internal/agent/claude/session_chat_steer.go:func (s *session) handleChatSteerBatch'
+      - 'server/internal/agent/claude/session_open.go:HookTypePostToolBatch'
+      - 'server/internal/api/stream_hub_steer.go:func (s *SessionPendingState) withdrawBatchSteer'
+      - 'web/src/app/useQueuedSteer.ts:action.queueSteerClaudeConfirm'
 
   - id: G-WUL
     title: "Live Compact 第八期多宿主适配、旁路投影与成本核算"
@@ -28340,7 +28415,7 @@ groups:
     title: "按会话选择交接最新消息窗口"
     kind: feature
     symptom: "首开重复下载窗口，快速切回又可能看到旧内容。"
-    why: "预取、恢复与展示共用同次选择的结果，强制刷新和切换均隔离。仅同节点同回合且已落盘的尾部可跳过重放补读。"
+    why: "预取、恢复与展示共用同次选择的结果，强制刷新和切换均隔离。仅同节点同回合且已落盘的尾部可跳过重放补读。相同选择内强制刷新接手尾窗时，保留首次恢复的流订阅和加载期间到达的工具事件。连接先于项目列表就绪时也要重放当前项目。"
     files:
       - "web/src/app/useAppInit.ts"
       - "web/src/app/useSessionLifecycle.ts"
@@ -28351,10 +28426,16 @@ groups:
       - "web/src/shared/sessionTypes.ts"
       - "web/tests/session-window-cache-behavior.test.ts"
       - "web/tests/startup-roots.test.ts"
+      - "web/src/app/startupRoots.ts"
+      - "web/src/app/useRealtimeEvents.ts"
+      - "web/tests/session-progress-open.test.ts"
     tests:
+      - "web/tests/session-progress-open.test.ts"
       - "web/tests/session-window-cache-behavior.test.ts"
       - "web/tests/startup-roots.test.ts"
     anchors:
+      - "web/src/app/startupRoots.ts:export function replayRootsOnConnect"
+      - "web/src/app/useSessionLifecycle.ts:win = await selection.refresh"
       - "web/src/services/session/sessionWindowFetch.ts:export function beginWindowSelection"
       - "web/src/app/useSessionSelection.ts:beginWindowSelection(targetRoot, key, nextNode)"
       - "web/src/components/session/useSessionTailRefresh.ts:coveredTailReset(event.payload"

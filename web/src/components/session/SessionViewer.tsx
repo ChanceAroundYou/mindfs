@@ -1,3 +1,4 @@
+import { useConfirmedSteer } from "./useConfirmedSteer";
 import { useSessionActivity } from "../../shared/sessionActivity";
 import { scopeSessionKey } from "../../shared/scope";
 import { useNodeRegistry } from "../../hooks/useNodeRegistry";
@@ -164,6 +165,7 @@ function SessionViewerInner({
     () => tailOverlay.map((ex) => Number(ex?.seq || 0)).filter((seq) => seq > 0),
     [tailOverlay],
   );
+  useConfirmedSteer(rootId, sessionKey, sessionNodeId, activeId, visibleExchanges, setVisibleBlocks);
   const effectiveAux = useMemo(
     () => supplementOverlayMap(visibleAux, session?.exchange_aux, overlaySeqs) || visibleAux,
     [visibleAux, session?.exchange_aux, overlaySeqs],
@@ -222,7 +224,6 @@ function SessionViewerInner({
     setVisibleBlocks,
     setWindowMeta,
   });
-
   useSessionWindowing({
     session, sessionKey, sessionNodeId, rootId, windowMeta, loadingMore, applyWindow,
     setVisibleExchanges, setVisibleAux, setVisibleBlocks, setWindowMeta, setLoadingMore, setShowJumpToLatest,
@@ -264,7 +265,6 @@ function SessionViewerInner({
       { keepOlder: true },
     );
   }, [session, sessionKey, applyWindow, keepPersistedExchanges]);
-
   useEffect(() => {
     return () => {
       Object.values(copyResetTimersRef.current).forEach((timer) =>
@@ -283,7 +283,6 @@ function SessionViewerInner({
       targetSeqTimerRefs.current = [];
     };
   }, []);
-
   useSessionViewerScrollPositionEffects({
     activeScrollRef, interactionMode, isPrependingRef, lastSessionKeyRef,
     scrollEndRef, sessionKey,
@@ -292,7 +291,6 @@ function SessionViewerInner({
     isStreaming, streamVersion, slashCommandResult, shouldStickToBottomRef,
     viewportStickFrameRef, stickSessionToBottom,
   });
-
   const {
     userMessageSummaries,
     userSummaryOpen,
@@ -312,7 +310,6 @@ function SessionViewerInner({
     cancelTargetSeqScroll,
     navigation: timelineNav,
   });
-
   useSessionViewerStickinessEffect({
     activeScrollRef, refreshCurrentUserMessageIndex, sessionKey,
     shouldStickToBottomRef, setShowJumpToLatest,

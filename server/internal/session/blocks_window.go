@@ -149,9 +149,10 @@ func chunkHasSeqBelow(buf []byte, skipFirst, skipLast bool, minSeq int) bool {
 			continue
 		}
 		var probe struct {
-			Seq int `json:"seq"`
+			Seq          int    `json:"seq"`
+			SteerQueueID string `json:"steer_queue_id"`
 		}
-		if json.Unmarshal(rawLine, &probe) == nil && probe.Seq > 0 && probe.Seq < minSeq {
+		if json.Unmarshal(rawLine, &probe) == nil && probe.Seq > 0 && probe.Seq < minSeq && probe.SteerQueueID == "" {
 			return true
 		}
 	}
