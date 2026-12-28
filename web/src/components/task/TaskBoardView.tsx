@@ -19,7 +19,6 @@ import {
   TaskExpandIcon,
   TaskGroupChevronIcon,
   taskCardIconButtonStyle,
-  taskCardSurfaceStyle,
 } from "./taskIcons";
 
 /**
@@ -116,6 +115,8 @@ export function TaskBoardView({
       filter={workspaceFilter}
       onFilterChange={onWorkspaceFilterChange}
       onOpenProject={(rootId, nodeId) => { void openWorkspaceProject(rootId, nodeId); }}
+      sessionByKey={sessionByKey}
+      onMove={handleMoveKanbanTask}
       onOpenTask={(item) => { void openWorkspaceTaskDetail(item); }}
       onOpenSession={(sessionKey, rootId, taskId, nodeId) => {
         onRecordWorkspaceVisit(rootId, nodeId, sessionKey);
@@ -284,12 +285,10 @@ export function TaskBoardView({
                     const showTaskStatus = column.index === 1 || column.index === 3;
                     const taskSelected = selectedKanbanTaskId === task.id;
                     return (
-                      <article
-                        key={task.id}
-                        onClick={() => handleSelectKanbanTask(task)}
-                        style={taskCardSurfaceStyle(taskSelected)}
-                      >
                       <TaskCardRows
+                        key={task.id}
+                        onOpen={() => handleSelectKanbanTask(task)}
+                        selected={taskSelected}
                         task={task}
                         taskNameFallback=""
                         sessionKeys={taskSessionKeys}
@@ -356,7 +355,6 @@ export function TaskBoardView({
                           </div>
                         ) : null}
                       </TaskCardRows>
-                      </article>
                     );
                   }) : null}
                     </React.Fragment>

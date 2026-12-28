@@ -13,7 +13,8 @@ def run(page, script, width):
         status=200, content_type="text/html", body='<div id="root"></div>'
     ) if route.request.is_navigation_request() else route.abort())
     page.goto("https://fixture.invalid/?root=AIS&node=pc&session=s&view=chat")
-    page.add_style_tag(path="src/styles/shell.css")
+    for style in ("tokens", "shell", "themeDark", "themeMeadow", "themeMoss"):
+        page.add_style_tag(path=f"src/styles/{style}.css")
     page.add_script_tag(path=str(script))
 
     def check(expected):
@@ -28,11 +29,18 @@ def run(page, script, width):
     page.locator("#task").click()
     check("pc/board/t")
     tabs.nth(3).click()
-    page.locator("h1 button").first.click()
+    project = page.locator("h1 button").first
+    assert project.inner_text() == "AIS"
+    assert "AIS" in project.get_attribute("aria-label")
+    assert project.locator("svg").bounding_box()["width"] <= 14
+    project.click()
     check("pc/board/")
     assert page.locator("output").inner_text() == "chat"
     picker = page.locator("[aria-haspopup=dialog]")
     picker.click()
+    for theme in ("light", "dark", "meadow", "moss"):
+        page.evaluate("t=>document.documentElement.dataset.theme=t", theme)
+        assert page.get_by_role("dialog").evaluate("e=>getComputedStyle(e).backgroundColor.startsWith('rgb(')"), theme
     previous_url = page.url
     page.evaluate("history.back()")
     page.get_by_role("dialog").wait_for(state="hidden")

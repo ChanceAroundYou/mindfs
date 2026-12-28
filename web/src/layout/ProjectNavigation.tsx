@@ -47,7 +47,7 @@ export function ProjectPicker({ root, children }: { root: string; children: Reac
     {open && createPortal(<div style={{ position: "fixed", inset: 0, zIndex: 4100 }} onClick={close}
       onKeyDown={e => { if (e.key === "Escape") close(); }}>
       <div role="dialog" aria-label={t("nav.chooseProject")} onClick={e => e.stopPropagation()}
-        style={{ position: "absolute", ...anchor, background: "var(--content-bg)", color: "var(--text-color)", padding: 8,
+        style={{ position: "absolute", ...anchor, background: "var(--menu-solid-bg, var(--menu-bg))", color: "var(--text-color)", padding: 8,
           width: "min(320px, calc(100vw - 16px))", maxHeight: "65dvh", overflow: "auto", borderRadius: 12,
           border: "1px solid var(--border-color)", boxShadow: "0 8px 28px #0002" }}>
         <input type="search" aria-label={t("nav.searchProject")} placeholder={t("nav.searchProject")} value={query}

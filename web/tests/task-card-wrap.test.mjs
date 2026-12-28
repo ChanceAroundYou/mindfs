@@ -76,14 +76,12 @@ assert.doesNotMatch(
   "工作台样式同样不得搬到 CSS 类里（它也带行内 fontSize，受同一条约束）",
 );
 
-// 11) 任务管理操作留在项目内看板，工作台摘要的长文本仍需截断。
-const board = readFileSync(new URL("../src/components/TaskBoardView.tsx", import.meta.url), "utf8");
+// 11) 工作台和看板共用卡面与状态色，项目名避免撑宽。
 const workbenchRow = readFileSync(new URL("../src/components/workspace/WorkspaceTaskRow.tsx", import.meta.url), "utf8");
-assert.match(board, /<TaskCardRows/, "看板必须渲染共享的 TaskCardRows");
-assert.match(board, /taskCardSurfaceStyle\(taskSelected\)/, "保留完整任务卡样式");
-assert.match(workbenchRow, /data-testid="workspace-task-summary"/);
-assert.match(workbenchRow, /textOverflow: "ellipsis"/);
-assert.doesNotMatch(workbenchRow, /TaskCardRows|taskCardSurfaceStyle/);
+assert.match(workbenchRow, /<TaskCardRows/);
+assert.match(cardRows, /taskCardSurfaceStyle\(task, selected\)/);
+assert.match(cardRows, /textOverflow: "ellipsis"/);
+assert.match(cardRows, /color: "color-mix[^}]*var\(--accent-color\)[^}]*}\}>{numberLabel}/);
 // 死代码 TaskCardText.tsx 必须已删除 —— 它是早期正文溢出测量方案的残留，全仓库无引用。
 let taskCardText = "";
 try {
@@ -92,4 +90,17 @@ try {
   taskCardText = "";
 }
 assert.equal(taskCardText, "", "TaskCardText.tsx 死代码必须已删除");
+});
+
+
+test("任务卡保留主题底色，边框区分未启动、待处理、运行、成功、异常", async () => {
+  const { taskCardSurfaceStyle } = await import("../src/components/task/taskStyles.ts");
+  const states = [{ status: "pending" }, { status: "pending", started_at: "2026-12-28" },
+    { status: "running" }, { status: "success" }, { status: "cancelled", last_error: "error" }];
+  const cards = states.map(task => taskCardSurfaceStyle(task));
+  assert.equal(new Set(cards.map(card => card.border)).size, states.length);
+  assert.ok(cards.every(card => card.background.includes("var(--accent-color)")));
+  const selected = taskCardSurfaceStyle(states[1], true);
+  assert.equal(selected.border, cards[1].border);
+  assert.notEqual(selected.boxShadow, cards[1].boxShadow);
 });

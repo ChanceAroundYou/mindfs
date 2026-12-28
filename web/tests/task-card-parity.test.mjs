@@ -3,7 +3,7 @@ import { readFileSync } from "./source-map-fs.mjs";
 import { test } from "vitest";
 
 test("task-card-parity", async () => {
-// 项目内看板保留完整卡片。跨项目入口只显示项目名、状态和可点击摘要。
+// 两个入口使用同一套任务卡。
 const cardRows = readFileSync(new URL("../src/components/task/TaskCardRows.tsx", import.meta.url), "utf8");
 const finishButton = readFileSync(new URL("../src/components/task/TaskCardFinishButton.tsx", import.meta.url), "utf8");
 const board = readFileSync(new URL("../src/components/task/TaskBoardView.tsx", import.meta.url), "utf8");
@@ -12,21 +12,23 @@ const types = readFileSync(new URL("../src/shared/taskTypes.ts", import.meta.url
 const cardActions = readFileSync(new URL("../src/components/task/taskCardActions.ts", import.meta.url), "utf8");
 const zh = readFileSync(new URL("../src/i18n/locales/zh-CN.ts", import.meta.url), "utf8");
 
-// 完整操作卡仅存在于看板。工作台摘要只负责跳转，不提供改变任务状态的操作。
+// 工作台补齐项目和节点信息。
 assert.match(
   board,
   /from "\.\/TaskCardRows"|from "\.\.\/task\/TaskCardRows"/,
   "the project board must render the shared TaskCardRows",
 );
-assert.doesNotMatch(taskRow, /TaskCardRows|onMoveTask|onDeleteTask/);
-assert.match(taskRow, /onClick=\{\(\) => onOpen\(item\)\}/);
+assert.match(taskRow, /<TaskCardRows/);
+assert.match(taskRow, /root_id: item.root_id, _nodeId: item.nodeId/);
+assert.match(taskRow, /onOpenSession\(key, item.root_id, task.id, item.nodeId\)/);
+assert.match(taskRow, /onOpen=\{\(\) => onOpenTask\(item\)\}/);
 
 assert.match(
   board,
   /hideSessionError=\{showTaskStatus && task\.status === "cancelled"\}/,
   "the board suppresses the aux error icon when the status text already shows failure",
 );
-assert.match(taskRow, /taskStatusLabel\(task.status/, "summary shows the task status");
+assert.match(taskRow, /showStatus/, "workspace shows the task status");
 
 // ── 3. 收尾键的判据只有一处 ──────────────────────────────────────────────────
 // 判据只剩 worktree 三态，并且只写在 taskCardActions.ts 一处：卡片与详情图标行

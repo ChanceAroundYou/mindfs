@@ -284,8 +284,8 @@ assert.doesNotMatch(
 
 // 2) 全部看板与子看板共用同一张卡片
 //    卡片正文统一由 TaskCardRows 渲染，不再按「全部/子」筛选态分叉出两套 DOM。
-const cardStart = board.indexOf("<article");
-const cardEnd = board.indexOf("</article>", cardStart);
+const cardStart = board.indexOf("<TaskCardRows");
+const cardEnd = board.indexOf("</TaskCardRows>", cardStart);
 const cardJsx = board.slice(cardStart, cardEnd);
 assert.match(cardJsx, /<TaskCardRows/, "看板卡片必须走共享的 TaskCardRows");
 assert.equal(

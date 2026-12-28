@@ -16,6 +16,7 @@ export const zhCNProjects = {
   "pr.board": "任务看板",
   "pr.split": "分屏",
   "pr.chat": "项目对话",
+  "pr.openMainChat": "进入 {project} 主控会话",
   "pr.plan": "项目计划",
   "pr.managedTasks": "在管任务",
   "pr.acceptance": "验收状态",

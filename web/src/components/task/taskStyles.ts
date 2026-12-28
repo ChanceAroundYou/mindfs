@@ -1,23 +1,24 @@
+import { isTaskRequiringAttention, taskStatusColor } from "../../app/appTask";
+import type { KanbanTask } from "../../shared/taskTypes";
 import type React from "react";
 import { DEFAULT_NODE_COLOR } from "../../shared/nodePalette";
 import { hexToRgba } from "../../shared/hexToRgba";
 
-
-
-/** 项目看板卡片。仅选中的任务使用强调色边框。 */
-export function taskCardSurfaceStyle(selected = false): React.CSSProperties {
+export function taskCardSurfaceStyle(task: KanbanTask, selected = false): React.CSSProperties {
+  const tone = task.status === "cancelled" && task.last_error ? "var(--status-bad)"
+    : isTaskRequiringAttention(task) ? "var(--status-warn)"
+    : taskStatusColor(task.status || "");
   return {
     position: "relative",
+    minWidth: 0,
     padding: "10px 10px 7px",
-    border: selected ? "1px solid var(--pr-accent, rgba(14, 165, 233, 0.95))" : "1px solid color-mix(in srgb, var(--text-secondary) 18%, transparent)",
+    border: `1px solid color-mix(in srgb, ${tone} 36%, var(--menu-bg))`,
     borderRadius: "8px",
-    background: "var(--menu-bg)",
-    boxShadow: selected ? "0 0 0 2px color-mix(in srgb, var(--pr-accent, #0ea5e9) 16%, transparent)" : "0 1px 2px rgba(15, 23, 42, 0.06)",
+    background: `color-mix(in srgb, var(--accent-color) ${selected ? 10 : 4}%, var(--menu-bg))`,
+    boxShadow: selected ? "0 0 0 2px var(--pr-accent, var(--accent-color))" : "0 1px 2px rgba(15, 23, 42, 0.06)",
     cursor: "pointer",
   };
 }
-
-
 
 export function taskCardIconButtonStyle(tone: "default" | "accent" | "success" | "danger" | "warning" = "default"): React.CSSProperties {
   return {

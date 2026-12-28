@@ -16,6 +16,7 @@ export const enUSProjects = {
   "pr.board": "Board",
   "pr.split": "Split",
   "pr.chat": "Project chat",
+  "pr.openMainChat": "Open {project} controller chat",
   "pr.plan": "Project plan",
   "pr.managedTasks": "Managed tasks",
   "pr.acceptance": "Acceptance",

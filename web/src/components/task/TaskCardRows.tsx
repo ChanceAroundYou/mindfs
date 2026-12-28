@@ -19,6 +19,7 @@ import { taskTodoEntries, type TaskTodoEntry } from "./taskTodoModel";
 import { filterUnseenTodoEntries, isResultAcked, useTaskCardAck } from "./taskCardAck";
 import { attentionSeverityColor, normalizeAttentionSeverity } from "./attentionSeverity";
 import {
+  taskCardSurfaceStyle,
   TASK_CONTROL_GAP,
   TaskRouterAlertIcon,
   TaskRouterAskIcon,
@@ -53,6 +54,9 @@ const taskMetaPairStyle: React.CSSProperties = {
 
 export type TaskCardRowsProps = {
   task: KanbanTask;
+  onOpen: () => void;
+  selected?: boolean;
+  projectName?: string;
   /** 编号/名字/阶段名回退用；工作台跨项目时没有「当前任务」概念，传空串即可 */
   taskNameFallback?: string;
   /** 正文是否渲染在两行之间。默认不渲染 —— 工作台只扫读，正文去项目看板看。 */
@@ -72,6 +76,9 @@ export type TaskCardRowsProps = {
 /** 看板卡片的元信息、标题、输入预览、提醒和操作。 */
 export function TaskCardRows({
   task,
+  onOpen,
+  selected = false,
+  projectName,
   taskNameFallback = "",
   children,
   sessionKeys,
@@ -194,7 +201,17 @@ export function TaskCardRows({
   const taskName = task.name || task.task_template_name || taskNameFallback || t("task.unnamed");
   const title = task.task_template_name || taskNameFallback || t("task.defaultTitle");
   return (
-    <>
+    <article
+      tabIndex={0}
+      onClick={onOpen}
+      onKeyDown={(event) => {
+        if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
+          event.preventDefault();
+          onOpen();
+        }
+      }}
+      style={taskCardSurfaceStyle(task, selected)}
+    >
       {sessionPending ? (
         <span
           aria-label={t("task.replying")}
@@ -216,7 +233,12 @@ export function TaskCardRows({
           fontVariantNumeric: "tabular-nums",
         }}
       >
-        {numberLabel ? <span>{numberLabel}</span> : null}
+        {projectName && (
+          <span title={projectName} style={{ maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: 600 }}>
+            {projectName}
+          </span>
+        )}
+        {numberLabel ? <span style={{ color: "color-mix(in srgb, var(--accent-color) 75%, var(--text-color))", fontWeight: 650 }}>{numberLabel}</span> : null}
         {showStatus ? (
           <>
             <span style={taskMetaPairStyle}>
@@ -450,6 +472,6 @@ export function TaskCardRows({
           })}
         </div>
       </div>
-    </>
+    </article>
   );
 }

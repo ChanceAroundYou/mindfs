@@ -1512,7 +1512,7 @@ groups:
       - 'web/src/components/task/taskCardActions.ts:export function taskCardActions(task: KanbanTask): TaskCardActionKey[] {'
 
       - 'web/src/components/task/useTaskDetailPanel.ts:const setArchived = async (archived: boolean) => {'
-      - web/src/components/workspace/WorkspaceTaskRow.tsx:parseTaskSessionErrorMessage(task.last_error)
+      - web/src/components/workspace/WorkspaceTaskRow.tsx:<TaskCardRows
       - web/src/services/task/worktree.ts:class FinishWorktreeDirty extends Error
       - web/src/services/net/error.ts:"task.action_failed"
       - 'web/src/i18n/locales/zh-CN-tasks.ts:"task.finishWorktreeDirty": "主 checkout 有未提交改动，先提交或暂存后再收尾"'
@@ -1671,7 +1671,7 @@ groups:
     kind: feature
     symptom: "同一任务的提醒、完整卡片和操作在多个区域重复，难以快速找到需要处理的工作。"
     why: "全局概览按待关注和执行中互斥展示任务与普通会话，摘要保留状态与项目归属，点击直达详情。"
-    boundary: "工作台不重复渲染看板操作卡。完整任务管理由项目看板与详情提供。"
+    boundary: "工作台直接复用看板任务卡与操作，按所属项目和节点跳转及派发，输入预览仅在项目看板展示。"
     tests:
       - web/tests/workspace-board.test.mjs
       - web/tests/task-card-wrap.test.mjs
@@ -1889,7 +1889,7 @@ groups:
     title: 任务卡视觉件：待审核状态徽标 / 列框去除 / 浮动滚动条 / 工作台角标移除
     kind: feature
     symptom: "看板「待审核」列的卡片没有任何状态指示；列框把卡片挤窄；原生滚动条占 6px 宽；工作台项目头显示「需要你3 3」（blockedCount 角标和总数角标重复）。"
-    why: "列头区分状态，列内保留浮动滚动条。任务名独占两行以内的完整宽度，编号、状态和工作树放在上方。输入预览使用次级文字，提醒和操作保持可见。"
+    why: "列头区分状态，任务卡使用浅主题底色、状态边框和强调色编号，列内保留浮动滚动条。任务名独占两行以内的完整宽度，编号、状态和工作树放在上方。输入预览使用次级文字，提醒和操作保持可见。"
     boundary: "保留待审核状态文字和无边框列，工作台摘要避免重复计数。161px 窄卡可换行，不挤掉状态及操作按钮。保留原有任务动作、已读和归档行为。"
     tests:
       - web/tests/task-board-view.test.mjs
@@ -28672,7 +28672,7 @@ groups:
     title: "工作台概览、跨页面导航与会话输入恢复"
     kind: feature
     symptom: "切换看板会清空输入，切换会话可能串稿。返回时项目和任务丢失，工作台重复任务操作，离线同步覆盖实时消息。"
-    why: "以节点、项目和目标隔离草稿与历史，确认回执匹配提交版本。移动端直达四个主视图，看板保留项目管理，工作台聚合需要关注的信息。同步失败不得丢失实时进度。"
+    why: "以节点、项目和目标隔离草稿与历史，确认回执匹配提交版本。移动端直达四个主视图，会话项目徽标以图标直达主控，项目选择器保持实色，附件区仅展示附件和操作，工作台聚合需要关注的信息。同步失败不得丢失实时进度。"
     files:
       - web/src/app/AppRootView.tsx
       - web/src/app/appPath.ts
@@ -28737,6 +28737,8 @@ groups:
       - web/src/i18n/locales/zh-CN-tasks.ts
       - web/src/layout/AppShell.tsx
       - web/src/layout/ProjectNavigation.tsx
+      - web/src/styles/themeMeadow.css
+      - web/src/styles/themeMoss.css
       - web/src/layout/ViewHeader.tsx
       - web/src/services/platform/backNavigation.ts
       - web/src/services/session/sessionApi.ts

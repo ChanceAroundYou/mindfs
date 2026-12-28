@@ -15,6 +15,7 @@ export function SessionViewerHeader({ nodeId, interactionMode, rootId, rootColor
   const editing = edit && edit.key === menu?.renameKey;
   React.useEffect(() => setEdit(null), [menu?.renameKey]);
   const accent = String(rootColor || "").trim() || "var(--accent-color)";
+  const projectChatLabel = projects && rootId ? t("pr.openMainChat", { project: rootDisplayName || rootId }) : undefined;
   // 两档空心共用同一个灯形态，只有文案不同（等回答 = 轮到你说话；委托 = 等子代理）。
   const hollowLabel = isAwaitingAnswer
     ? t("session.awaitingAnswer")
@@ -43,18 +44,26 @@ export function SessionViewerHeader({ nodeId, interactionMode, rootId, rootColor
     {!editing && rootId ? (
       <button
         type="button"
-        title={projects ? t("pr.chat") : undefined}
+        title={projectChatLabel}
+        aria-label={projectChatLabel}
         onClick={() => projects ? projects.chat(rootId, nodeId || projects.node) : onRootClick?.(rootId)}
         style={{
           ...rootBadgeButtonStyle,
           background: "var(--node-badge-bg)",
           color: String(rootColor || "").trim() || "var(--text-primary)",
           flexShrink: 0,
-          maxWidth: "40%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+          maxWidth: "40%", display: "inline-flex", alignItems: "center", gap: 4,
           cursor: projects || onRootClick ? "pointer" : "default",
         }}
       >
-        {rootDisplayName || rootId}{projects && <span aria-hidden="true"> ↗</span>}
+        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{rootDisplayName || rootId}</span>
+        {projects && (
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none"
+            stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" style={{ flexShrink: 0 }}>
+            <path d="M6 3h12a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4h-8l-6 4v-5a4 4 0 0 1-2-3V7a4 4 0 0 1 4-4Z" />
+            <path d="M12 7v3m-5 4v-4h10v4" />
+          </svg>
+        )}
       </button>
     ) : null}
     {editing ? (

@@ -29,8 +29,8 @@ test("workspace overview separates attention, running, recents, and project summ
   assert.match(board, /filter === "blocked"/);
   assert.match(board, /onOpenSession\(session\.sessionKey, session\.rootId, session\.taskId, session\.nodeId\)/);
   assert.match(board, /onOpenTask/);
-  assert.doesNotMatch(board, /onMoveTask/);
-  assert.doesNotMatch(taskRow, /TaskCardRows|onMove|complete|cancel/);
+  assert.match(view, /onMove=\{handleMoveKanbanTask\}/);
+  assert.match(taskRow, /onMove=\{onMove\}/);
   assert.match(projectRow, /onClick=\{\(\) => openWorkspaceProjectTarget\(group, onOpen\)\}/);
   assert.match(projectRow, /onOpen\(group\.rootId, group\.nodeId\)/);
   assert.match(quick, /onClick=\{\(\) => onPick\(group\.rootId, group\.nodeId\)\}/);
