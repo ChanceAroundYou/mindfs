@@ -197,7 +197,7 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec {
 	var pages ownerEvidencePages
 	return RouterToolSpec{Name: "project_inspect", Object: RouterToolTask, Action: "inspect_project", Class: RouterToolRead, Mutability: RouterToolReadOnly,
-		Description: "只读。preflight 接管归属、有效期、代次和阻塞原因，默认当前试点；plan 项目计划；pending 未处理审批和问题，指定 task 读取 worker_questions，worker_questions_next_offset 续页；approvals 审批记录；events 任务事件；routing 调度事件；wake 项目主对话唤醒收据；worktrees 工作树；nodes 节点状态、模型与进度时间；runs 执行版本；receipts 节点事件，按 delivery_id 核对纠偏排队和续聊投递，执行结果另验；acceptance 验收证据，review 独立复核，owner_evidence 逐卡核读原要求、完整差异、验证及分歧（task + run_id，按 next_offset 顺序读到 snapshot 后用 project_record_acceptance 裁决），usage 用量，config 模型和推理档位，schedules 定时检查，check_report 读取当前 Run 的指定节点 JUnit（提供 task、run_id、node_id），check_status 核对原报告是否失效。按 task（ID 或 #编号）过滤，offset 翻页。无记录不能推断执行成功。",
+		Description: "只读。preflight 接管归属、有效期、代次和阻塞原因，默认当前试点；plan 项目计划；pending 未处理审批和问题，worker_questions 汇总在管任务，可按 task 筛选，以 worker_questions_next_offset 续页；approvals 审批记录；events 任务事件，指定 task 可查完成说明（仅作线索）；routing 调度事件；wake 项目主对话唤醒收据；worktrees 工作树；nodes 节点状态、模型与进度时间；runs 执行版本；receipts 节点事件，按 delivery_id 核对纠偏排队和续聊投递，执行结果另验；acceptance 验收证据，review 独立复核，owner_evidence 逐卡核读原要求、完整差异、验证及分歧（task + run_id，按 next_offset 顺序读到 snapshot 后用 project_record_acceptance 裁决），usage 用量，config 模型和推理档位，schedules 定时检查，check_report 读取当前 Run 的指定节点 JUnit（提供 task、run_id、node_id），check_status 核对原报告是否失效。按 task（ID 或 #编号）过滤，offset 翻页。无记录不能推断执行成功。",
 		InputSchema: objectSchema(map[string]any{
 			"view":   map[string]any{"type": "string", "enum": []string{"preflight", "plan", "pending", "approvals", "events", "routing", "wake", "worktrees", "nodes", "runs", "receipts", "acceptance", "review", "owner_evidence", "usage", "config", "schedules", "check_report", "check_status"}},
 			"run_id": map[string]any{"type": "string"}, "node_id": map[string]any{"type": "string"}, "task": projectTaskSelectorSchema(), "offset": map[string]any{"type": "integer", "minimum": 0},
@@ -305,7 +305,15 @@ func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec 
 				out["plan"] = plan
 				return marshalRouterToolJSON(out)
 			case "events":
-				query = `SELECT e.id event_id,e.task_id,e.type,e.created_at FROM task_events e JOIN tasks t ON t.id=e.task_id WHERE t.root_id=? AND (?='' OR t.id=?) ORDER BY e.created_at DESC,e.id DESC`
+				if taskID != "" {
+					query = `SELECT e.id event_id,e.task_id,e.type,e.created_at,
+	 CASE WHEN e.type='completed' AND json_valid(e.payload_json) THEN substr(CASE WHEN json_type(e.payload_json,'$.reason')='text' THEN json_extract(e.payload_json,'$.reason') ELSE '' END,1,2048) END completion_reason,
+	 CASE WHEN e.type='completed' THEN 'untrusted_claim' ELSE '' END reason_trust
+	 FROM task_events e JOIN tasks t ON t.id=e.task_id
+ WHERE t.root_id=? AND (?='' OR t.id=?) ORDER BY e.created_at DESC,e.id DESC`
+				} else {
+					query = `SELECT e.id event_id,e.task_id,e.type,e.created_at FROM task_events e JOIN tasks t ON t.id=e.task_id WHERE t.root_id=? AND (?='' OR t.id=?) ORDER BY e.created_at DESC,e.id DESC`
+				}
 			case "routing":
 				query = `SELECT e.id event_id,e.task_id,e.run_id,e.kind,e.status,e.turn_id,e.created_at,e.completed_at FROM router_events e JOIN tasks t ON t.id=e.task_id AND t.root_id=e.root_id WHERE t.root_id=? AND (?='' OR t.id=?) ORDER BY e.created_at DESC,e.id DESC`
 			case "pending", "approvals":
@@ -313,7 +321,7 @@ func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec 
 				if user == "" {
 					return "", errors.New("APPROVAL_ACCOUNT_UNAVAILABLE")
 				}
-				if a.View == "pending" && taskID != "" {
+				if a.View == "pending" {
 					if err := projectPendingWorkerQuestions(ctx, turn, store, taskID, user, a.Offset, out); err != nil {
 						return "", errors.New("WORKER_QUESTIONS_UNAVAILABLE")
 					}
@@ -398,7 +406,7 @@ func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec 
 				return "", errors.New("PROJECT_LEDGER_UNAVAILABLE")
 			}
 			out["items"] = items
-			out["truncated"] = out["next_offset"] != nil
+			out["truncated"] = out["next_offset"] != nil || out["worker_questions_next_offset"] != nil
 			return marshalRouterToolJSON(out)
 		}}
 }
