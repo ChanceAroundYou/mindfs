@@ -29,7 +29,7 @@ func TestProjectTaskEventTerminalProjection(t *testing.T) {
 		t.Fatalf("skip=%+v err=%v calls=%d", out, err, f.agent.calls.Load())
 	}
 	receipt := f.receipt(t, "late-skip")
-	if receipt.State != ProjectInboxProcessed || receipt.ProcessEvidence != projectTaskEventSkippedEvidence {
+	if receipt.State != ProjectInboxProcessed || receipt.ProcessEvidence != projectTaskEventSkippedEvidence(skipped.ID) {
 		t.Fatalf("receipt=%+v", receipt)
 	}
 	tx, err := store.db.BeginTx(ctx, nil)

@@ -230,7 +230,7 @@ func matchesTaskWakeConfirmation(ctx context.Context, tx *sql.Tx, inbox projectI
 		return false, err
 	}
 	if msg.ID == "" || msg.ReplyID != projectDialogInboxRequestID(msg.ID) || r.TurnID != msg.ReplyID ||
-		(r.ProcessEvidence != projectTaskEventEvidence(msg.ID) && r.ProcessEvidence != projectTaskEventSkippedEvidence) || projectTaskEventReceiptMatches(inbox, *msg) != nil {
+		(r.ProcessEvidence != projectTaskEventEvidence(msg.ID) && r.ProcessEvidence != projectTaskEventSkippedEvidence(msg.ID)) || projectTaskEventReceiptMatches(inbox, *msg) != nil {
 		return false, nil
 	}
 	hash, err := projectInboxRequestHash(ProjectInboxRequest{

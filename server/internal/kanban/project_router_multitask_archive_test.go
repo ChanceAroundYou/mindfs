@@ -94,14 +94,17 @@ func TestProjectRouterMultitaskArchiveReceipt(t *testing.T) {
 			t.Run(phase+"/"+state, func(t *testing.T) {
 				f, a, b := multitaskWakePair(t)
 				waitA, waitB := multitaskWait(t, f, a), multitaskWait(t, f, b)
-				if err := f.e.store.UpdateTaskStatus(f.ctx, a, StatusSuccess, true); err != nil {
-					t.Fatal(err)
-				}
+				// Ordinary success is now settled atomically without a model.
+				// Use a real exceptional event to exercise interrupted model delivery.
+				f.setTaskError(a, "requires follow-up")
 				f.sweepOK()
 				req := f.requestFor(a)
 				msg, err := nextProjectDialogMessage(f.ctx, f.e.store, f.main)
 				if err != nil || req == "" || msg.ClientMessageID != projectTaskEventClientMessageID(req) {
 					t.Fatalf("missing original event %s: %v", req, err)
+				}
+				if err := f.e.store.UpdateTaskStatus(f.ctx, a, StatusSuccess, true); err != nil {
+					t.Fatal(err)
 				}
 				if phase == "frozen" {
 					f.freeze(a, 2)

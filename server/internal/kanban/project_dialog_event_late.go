@@ -8,7 +8,9 @@ import (
 	"fmt"
 )
 
-const projectTaskEventSkippedEvidence = "event:terminal-no-action"
+func projectTaskEventSkippedEvidence(messageID string) string {
+	return "event:terminal-no-action:" + messageID
+}
 
 // projectTaskEventProjection preserves unrecognized and exceptional events. A missing
 // task is not proof of completion, and a successful run on a pending task needs review.
@@ -130,7 +132,7 @@ func (rs *RouterService) prepareLateProjectTaskEvent(ctx context.Context, c Proj
 	if err := projectTaskEventBindingMatches(row, msg, c); err != nil {
 		return false, err
 	}
-	if row.receipt.State == ProjectInboxProcessed && row.receipt.ProcessEvidence == projectTaskEventSkippedEvidence {
+	if row.receipt.State == ProjectInboxProcessed && row.receipt.ProcessEvidence == projectTaskEventSkippedEvidence(msg.ID) {
 		return true, nil
 	}
 	if row.receipt.State == ProjectInboxRevoked {
@@ -156,7 +158,7 @@ func (rs *RouterService) prepareLateProjectTaskEvent(ctx context.Context, c Proj
 		if !changed {
 			return false, ErrProjectDialogAlreadyConsumed
 		}
-		if _, _, err = inbox.ConfirmProcessed(ctx, ProjectInboxProcessRequest{RequestID: request, Evidence: projectTaskEventSkippedEvidence}); err != nil {
+		if _, _, err = inbox.ConfirmProcessed(ctx, ProjectInboxProcessRequest{RequestID: request, Evidence: projectTaskEventSkippedEvidence(msg.ID)}); err != nil {
 			return false, err
 		}
 		if err := tx.Commit(); err != nil {
@@ -200,7 +202,7 @@ func projectTaskEventPriorProjection(ctx context.Context, store *TaskStore, bind
 		if err != nil {
 			return nil, err
 		}
-		if projectTaskEventBindingMatches(row, msg, binding) != nil || row.receipt.ProcessEvidence == projectTaskEventSkippedEvidence {
+		if projectTaskEventBindingMatches(row, msg, binding) != nil || row.receipt.ProcessEvidence == projectTaskEventSkippedEvidence(msg.ID) {
 			continue
 		}
 		p, err := parseProjectTaskEventPayload(row.payloadJSON)

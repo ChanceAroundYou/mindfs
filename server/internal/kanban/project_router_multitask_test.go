@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -462,7 +463,7 @@ func TestProjectRouterMultitaskArchiveInFlight(t *testing.T) {
 			f.restart()
 			f.advance(time.Minute)
 			f.sweepOK()
-			if receipt.State != ProjectInboxProcessed || receipt.ProcessEvidence == "" ||
+			if receipt.State != ProjectInboxProcessed || receipt.ProcessEvidence != projectTaskEventSkippedEvidence(strings.TrimPrefix(receipt.TurnID, "dialog:")) || f.agent.calls.Load() != 0 ||
 				!reflect.DeepEqual(receipt, f.receipt(req)) || multitaskWait(t, f, b) != waitB {
 				t.Fatal("late receipt lost or changed B's wait")
 			}
@@ -477,7 +478,7 @@ func TestProjectRouterMultitaskArchiveInFlight(t *testing.T) {
 			f.sweepOK()
 			if c, ok := f.claimFor(b, reqB); !ok || c.state != ProjectCutoverClaimResolved ||
 				c.gen != 2 || multitaskWait(t, f, b) == waitB || len(f.messages()) != 2 ||
-				f.agent.calls.Load() != 2 || len(f.extern) != 0 {
+				f.agent.calls.Load() != 1 || len(f.extern) != 0 {
 				t.Fatalf("B settlement or duplicate delivery: %+v", c)
 			}
 			claim, ok = f.claimFor(a, req)
