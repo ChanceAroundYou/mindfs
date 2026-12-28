@@ -411,6 +411,10 @@ func (s *TaskStore) migrateSchema() error {
 	if err := recordSchemaMigration(s.db, schemaStepProjectOwnership); err != nil {
 		return err
 	}
+	// Install the terminal dispatch guards before any startup projection recovery.
+	if err := MigrateStopScopeSchema(s.db); err != nil {
+		return err
+	}
 	// 状态收敛迁移放最后：runflow_nodes/runflows 表与 pending_reason 列此时
 	// 都已就绪，且每次启动幂等重跑。实现见 task_store_state_migration.go。
 	// drill 模式（keepLegacyOutbox）跳过：演练的职责是分类报告，不是改写存量。
