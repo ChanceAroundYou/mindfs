@@ -833,3 +833,9 @@ a062cc887fd68451d9e08315ec73b47dc4154716917b8b4f14ef28f20aca4d47  web/dist/ui-ma
 ```
 
 该构建提交 `6c402e89` 的父提交是完整受测代码候选 `538b2aad70ae7314d570d1f8ee0336875ec97acc`，tree `f9b022e70b32de0b29fdecfead277794edfc1f87`。构建只把报告纳入 Go 版本元数据，没有代码输入变化。终版报告提交的父提交固定为 `6c402e89`，运行候选 SHA、构建 SHA 与报告 SHA 分开追踪。最终报告增补不触发重新构建或部署。最终工作树检查、报告 SHA、tree 和 main 漂移回执在最终报告提交后核对。
+
+## 最终对账时主干增量
+
+最终对账时本地 main 已从测试基线 `dbfa69c99cd4ae227737504bc7687a88aa322a23` 前移到 `44554adaf0c73d49cde60d82a545ec8ec7c60dc6`，tree `c8c21cc567d05f251f21bd3c03f8df62565ed40f`。新增提交 `44554ada` 的父提交为 `dbfa69c9`，仅添加 `server/internal/kanban/project_intake_split_recovery_test.go`（55 行）和在 `docs/upstream-customizations.yaml` 登记两行；总差异 2 路径、57 行新增。候选 `538b2aad` 没有这个测试，不能声称覆盖该主干增量。远端 main 在最终对账时仍为 `7f21022878d49f18aa4d9d3b97d676a9ddf6cc36`，是本地 main 祖先。按本轮“记录增量、不循环追赶”的范围，未将 `44554ada` 混入候选；它是独立复核与后续重集成需要明确纳入的增量。
+
+最终复核中的分支仍为 `task-317-f26b9ff9`。最终报告 HEAD 以包含本节的独立文档提交为准，直接父提交是报告收尾提交 `88e5141e824a2a3d6c3de5a82e104d5240682d15`；build commit 是 `6c402e891a10bea433c73dadf6b2fbc2461132f3`，受测代码候选是 `538b2aad70ae7314d570d1f8ee0336875ec97acc`。报告和受测代码相对该候选的变化只在报告文件。最终隔离工作树无未提交源码变更。最终 `check-upstream` 退出 0，覆盖 5013 个 delta 文件、669 组。
