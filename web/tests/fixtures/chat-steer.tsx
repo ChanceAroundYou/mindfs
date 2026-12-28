@@ -1,0 +1,21 @@
+import React, { useState } from "react";
+import { createRoot } from "react-dom/client";
+import { I18nProvider } from "../../src/i18n";
+import { QueuedMessagesList } from "../../src/components/action/QueuedMessagesList";
+import { mergeConfirmedSteer } from "../../src/services/session/sessionSteerResult";
+import { blocksTextContent } from "../../src/hooks/sessionBlocks";
+import type { QueuedMessageInfo } from "../../src/components/action/actionTypes";
+
+function Fixture() {
+  const [queue, setQueue] = useState<QueuedMessageInfo[]>([{ id: "q", content: "queued content", steer_token: "server-token" }]);
+  const [blocks, setBlocks] = useState({ "1": [{ seq: 1, pos: 0, type: "text", text: "original " }, { seq: 1, pos: 1, type: "text", text: "message" }] });
+  const event = { rootId: "root", sessionKey: "session", queueId: "q", userSeq: 1, mindfsId: "m", content: "queued content" };
+  const rows = [{ seq: 1, role: "user", mindfs_id: "m" }];
+  return <I18nProvider><div id="message" style={{ whiteSpace: "pre-wrap" }}>{blocksTextContent(blocks["1"])}</div><QueuedMessagesList queuedMessages={queue} accentColorRaw="#888" isMobile={window.innerWidth < 600}
+    onRemove={id => setQueue(items => items.filter(item => item.id !== id))} onUpdate={() => {}} onSendNow={() => {}}
+    onSteer={() => setQueue([{ id: "q", content: "queued content", steer_state: "sending" }])} />
+    <button id="confirm" onClick={() => { setBlocks(prev => mergeConfirmedSteer(prev, rows, event) as typeof blocks); setQueue([]); }}>ack</button>
+    <button id="unknown" onClick={() => setQueue([{ id: "q", content: "queued content", steer_state: "unknown" }])}>unknown</button>
+  </I18nProvider>;
+}
+createRoot(document.getElementById("root")!).render(<Fixture />);

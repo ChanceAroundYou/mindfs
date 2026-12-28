@@ -203,6 +203,7 @@ export const zhCNSessions = {
   "session.planModeSwitchFailedNotReady": "Plan 模式切换失败：连接未就绪，请稍后重试",
   "session.activity.thinking": "思考中",
   "session.activity.generating": "生成中",
+  "session.activity.subagent": "子代理运行中",
   "session.activity.tool": "执行工具中",
   "session.activity.scheduled_wait": "定时等待",
   "session.activity.waiting": "等待中",

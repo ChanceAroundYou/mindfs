@@ -31,6 +31,7 @@ function loadHandlers() {
     exports: {},
     module: { exports: {} },
     require: (id) => {
+      if (id.includes("realtimeWsSteerResult")) return { createSteerResultHandler: () => () => {} };
       if (id.includes("realtimeWsSessionMeta")) return { createSessionMetaHandlers: () => ({}) };
       if (id.includes("realtimeWsTaskHandlers")) return { createRealtimeWsTaskHandlers: () => ({}) };
       if (id.includes("realtimeWsUserMessage")) return { handleSessionUserMessage: () => {} };
@@ -39,6 +40,7 @@ function loadHandlers() {
       if (id.includes("rootNodeMapOwner")) return { publishRootNodeMap: () => {} };
       if (id.includes("nodeRegistry")) return { applyNodesFromServer: () => {}, syncNodesFromServer: () => {} };
       if (id.includes("appMisc")) return { mapManagedRootsToEntries: () => [], normalizeUpdateState: (v) => v };
+      if (id.includes("shared/scope")) return { scopeSessionKey: (...parts) => parts.join("::") };
       if (id.includes("appPath")) return { rootNodeKey: (...parts) => parts.join("::") };
       if (id.includes("appTask")) return { normalizeFastService: (v) => v };
       if (id.includes("appSession")) return { normalizeMode: (v) => v };
@@ -143,4 +145,17 @@ test("空队列帧不得抹掉用户刚点「立即发送」的乐观出队保�
     "乐观出队的条目不能被服务端旧帧重新塞回来",
   );
   assert.equal(queueFrozenBySessionRef.current[cacheKey], false);
+});
+
+
+test("queue revisions reject out-of-order frames and reset after reconnect", () => {
+  const { ctx, queuedMessagesBySessionRef } = makeCtx();
+  const handlers = createRealtimeWsHandlers(ctx, local);
+  const update = handlers["session.queue.updated"];
+  update({}, { root_id: "proj", session_key: "s", queue_revision: 3, queue: [{ id: "new", content: "new" }] });
+  update({}, { root_id: "proj", session_key: "s", queue_revision: 2, queue: [{ id: "old", content: "old" }] });
+  assert.equal(queuedMessagesBySessionRef.current["proj::s"][0].id, "new");
+  // A fresh handler represents a fresh connection and can accept a reset counter.
+  createRealtimeWsHandlers(ctx, local)["session.queue.updated"]({}, { root_id: "proj", session_key: "s", queue_revision: 1, queue: [{ id: "reset", content: "reset" }] });
+  assert.equal(queuedMessagesBySessionRef.current["proj::s"][0].id, "reset");
 });

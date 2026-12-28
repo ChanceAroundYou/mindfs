@@ -1,0 +1,86 @@
+package api
+
+import (
+	"context"
+	"time"
+
+	"mindfs/server/internal/agent/types"
+)
+
+func (h *WSHandler) chatSteerTarget(job sessionMessageJob) *chatSteerTarget {
+	if !job.webChat || job.RequestID == "" || job.User.Agent != "codex" || job.Sender != nil || job.DirectInterventionKind != "" {
+		return nil
+	}
+	pool := h.AppContext.GetAgentPool()
+	if pool == nil {
+		return nil
+	}
+	runtime, ok := pool.Get(wsAgentPoolSessionKey(job.Key, job.User.Agent))
+	if !ok {
+		return nil
+	}
+	agent, ok := runtime.(types.ChatSteerer)
+	if !ok {
+		return nil
+	}
+	turn, send := agent.ChatSteerTarget()
+	if turn == "" || send == nil {
+		return nil
+	}
+	return &chatSteerTarget{root: job.RootID, turn: turn, send: send}
+}
+
+func deliverChatSteer(ctx context.Context, send func(context.Context, string) (types.SteerReceipt, error), text string) (status string) {
+	status = "unknown"
+	defer func() {
+		if recover() != nil {
+			status = "unknown"
+		}
+	}()
+	receipt, err := send(ctx, text)
+	if receipt == types.SteerReceiptRejected {
+		return "rejected"
+	}
+	if receipt == types.SteerReceiptConfirmed && err == nil {
+		return "confirmed"
+	}
+	return status
+}
+
+func (h *WSHandler) handleSessionQueueSteer(clientID string, req WSRequest) {
+	root := getString(req.Payload, "root_id")
+	key := getString(req.Payload, "session_key")
+	id := getString(req.Payload, "queue_id")
+	hub := h.AppContext.GetSessionStreamHub()
+	result := WSResponse{Type: "session.queue.steer_result", Payload: map[string]any{"root_id": root, "session_key": key, "queue_id": id, "status": "stale"}}
+	q, ok := hub.claimChatSteer(root, key, id, getString(req.Payload, "steer_token"))
+	if !ok {
+		hub.SendToClient(clientID, result)
+		hub.replayQueueToClient(root, clientID, key)
+		return
+	}
+	hub.BindSessionClient(key, clientID)
+	hub.BroadcastSessionQueueUpdated(root, key, nil)
+	// Delivery outlives a disconnected tab. The adapter bounds both pipe writes
+	// and response waits and rejects a target that has already ended.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	status := deliverChatSteer(ctx, q.steer.send, q.Content)
+	if status == "confirmed" {
+		manager, err := h.AppContext.GetSessionManager(root)
+		if err != nil || manager == nil || manager.AppendChatSteer(key, q.steer.seq, q.steer.turn, id, q.Content) != nil {
+			status = "record_failed"
+		} else {
+			result.Payload["content"] = q.Content
+			result.Payload["user_seq"] = q.steer.seq
+			result.Payload["mindfs_id"] = q.steer.turn
+		}
+	}
+	hub.finishChatSteer(root, key, q, status)
+	result.Payload["status"] = status
+	for _, cid := range hub.GetSessionClientIDs(key, false) {
+		hub.SendToClient(cid, result)
+	}
+	hub.BroadcastSessionQueueUpdated(root, key, nil)
+	h.startNextQueuedSessionMessage(root, key)
+}

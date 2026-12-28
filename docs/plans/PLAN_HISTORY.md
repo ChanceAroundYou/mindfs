@@ -2,6 +2,10 @@
 
 > 历史执行记录与 Completed 表原文搬移，未改写事实。本文件是历史记录，不维护 Active 清单；Active 只以 [plans 索引](README.md) 为准。
 
+## 2026-12-28 普通聊天活动和本轮追加（Scope: G-WUH）
+
+- [方案与验收](../archive/plans/2026-12-28-chat-steer.md) — 三端活动显示和 Codex 普通回合追加，仅本地验证。
+
 ## 2026-12-27 项目对话反馈（Scope: G-WUT）
 
 - [方案与验收](../archive/plans/2026-12-27-router-chat-feedback.md) — ed2fef99。稳定上翻并补齐工具和用量展示，未部署。

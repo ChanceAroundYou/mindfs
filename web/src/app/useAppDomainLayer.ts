@@ -26,6 +26,7 @@ import { usePopStateSync } from "./usePopStateSync";
 import { useSessionRestore } from "./useSessionRestore";
 import { useAppInit } from "./useAppInit";
 import { useAttachedFileContext } from "./useAttachedFileContext";
+import { useQueuedSteer } from "./useQueuedSteer";
 import { useSessionQueueActions } from "./useSessionQueueActions";
 import type { Session } from "../services/session";
 import type { DirectorySortMode, FileEntry } from "../services/prefs/directorySort";
@@ -95,7 +96,7 @@ export function useAppDomainLayer(params: UseAppDomainLayerParams) {
     setRootEntries, setSelectedDir, setSelectedDirKey, setSelectedKanbanTaskId,
     setSelectedSession, setSelectedSessionLoading, setSessionListMode, sessionWrites, setSlashCommandResults, setStatus, setTaskRelatedFilesById,
     setUpdateState, setViewerSelection, showHiddenFiles,
-    staleSessionKeysRef, suppressedAutoBindSessionByRootRef, switchMainView, t,
+    staleSessionKeysRef, status, suppressedAutoBindSessionByRootRef, switchMainView, t,
     taskDetailsById, taskDetailsByIdRef, taskSessionKeysById, taskSessionKeysByIdRef,
     treeCacheKey, tryShowBoundSessionForRoot, updateSessionAgentForKey, updateSessionRelatedFilesForKey,
     updateSessionRelatedWorktreeForKey, viewerSelection, viewerSelectionRef, workspaceOpenRef } = params;
@@ -415,8 +416,10 @@ export function useAppDomainLayer(params: UseAppDomainLayerParams) {
     restoreActiveSession, setDrawerSessionForRoot, setSelectedSession,
   });
 
+  const steer = useQueuedSteer({ actionBarQueuedMessages: derived.actionBarQueuedMessages, actionBarSession: derived.actionBarSession, currentRootId, status });
   return {
     ...derived,
+    ...steer,
     actionHandlers, actionHandlersRef,
     creatingRootBusy, creatingRootKind, creatingRootName, findManagedRootByPath,
     gitFileStatsByPath, handleClearFileContext, handleCreateRootCancel, handleCreateRootStart,

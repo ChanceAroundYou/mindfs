@@ -1,0 +1,144 @@
+package api
+
+import (
+	"context"
+	"crypto/rand"
+	"strings"
+
+	"mindfs/server/internal/agent/types"
+)
+
+// Native identities stay inside the adapter closure. A ticket cannot be used
+// for a different execution, even if overflow recovery reuses the user row.
+type chatSteerTarget struct {
+	root, turn, execution string
+	seq                   int
+	send                  func(context.Context, string) (types.SteerReceipt, error)
+}
+
+func (h *StreamHub) allowChatSteer(key, turn string, user PendingUserMessage) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if s := h.pendingSessions[key]; s != nil && s.Active && s.MindFSID == turn && user.Agent == "codex" && user.Sender == nil && !user.PlanMode && !strings.HasPrefix(strings.TrimSpace(user.Content), "/") {
+		s.steerUser = &user
+	}
+}
+
+func (s *SessionPendingState) steering() bool {
+	return len(s.Queue) > 0 && s.Queue[0].SteerState == "sending"
+}
+
+func (s *SessionPendingState) invalidateSteer() {
+	s.steerUser = nil
+	if len(s.Queue) > 0 && !s.steering() {
+		s.Queue[0].steer = nil
+		s.Queue[0].SteerToken = ""
+	}
+}
+
+func (s *SessionPendingState) canSteer() bool {
+	return s.steerUser != nil && s.Active && s.User != nil && s.User.Agent == "codex" && s.User.Sender == nil && !s.Starting && !s.Finishing &&
+		s.BaseExchangeSeq > 0 && s.MindFSID != "" && s.ExecutionID != "" && !s.AwaitingAnswer && !s.SubSession && !s.TaskSession && !s.SilentCompletion &&
+		!s.QueueFrozen && !s.queueCancelInFlight && s.queuePinnedID == ""
+}
+
+func (s *SessionPendingState) issueSteerTicket(q *QueuedUserMessage) {
+	target := q.steer
+	q.steer = nil
+	q.SteerToken = ""
+	if target == nil || target.root != s.RootID || len(s.Queue) > 0 || !s.canSteer() || target.turn != s.MindFSID {
+		return
+	}
+	u := s.steerUser
+	if q.Agent != u.Agent || q.Model != u.Model || q.Mode != u.Mode || q.Effort != u.Effort || q.FastService != u.FastService || q.PlanMode || q.Sender != nil || q.ClientCtx.Selection != nil {
+		return
+	}
+	text := strings.TrimSpace(q.Content)
+	if text == "" || strings.HasPrefix(text, "/") || strings.Contains(text, "[file:") || strings.Contains(text, ".mindfs/upload/") {
+		return
+	}
+	target.execution = s.ExecutionID
+	target.seq = s.BaseExchangeSeq
+	q.steer = target
+	q.SteerToken = rand.Text()
+}
+
+func (h *StreamHub) claimChatSteer(root, key, id, token string) (QueuedUserMessage, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	s := h.pendingSessions[key]
+	if s == nil || root == "" || s.RootID != root || token == "" || !s.canSteer() || len(s.Queue) == 0 {
+		return QueuedUserMessage{}, false
+	}
+	q := &s.Queue[0]
+	t := q.steer
+	if q.ID != id || q.SteerToken != token || t == nil || t.root != root || t.execution != s.ExecutionID || t.turn != s.MindFSID || t.seq != s.BaseExchangeSeq {
+		return QueuedUserMessage{}, false
+	}
+	q.SteerState = "sending"
+	q.SteerToken = ""
+	return *q, true
+}
+
+func (h *StreamHub) finishChatSteer(root, key string, q QueuedUserMessage, status string) {
+	h.mu.Lock()
+	s := h.pendingSessions[key]
+	if s == nil || !s.steering() || s.Queue[0].steer != q.steer {
+		h.mu.Unlock()
+		return
+	}
+	if status == "rejected" {
+		s.Queue[0].SteerState = status
+		s.Queue[0].steer = nil
+		h.mu.Unlock()
+		return
+	}
+	s.Queue[0] = QueuedUserMessage{}
+	s.Queue = s.Queue[1:]
+	outcome := TurnWaitOutcome{Status: TurnWaitCompleted, ExchangeSeq: q.steer.seq}
+	if status == "confirmed" {
+		if s.Active && s.User != nil && s.ExecutionID == q.steer.execution && s.MindFSID == q.steer.turn {
+			user := *s.User
+			user.Content += "\n\n" + q.Content
+			s.User = &user
+		}
+	} else {
+		// A lost ack must never be turned into a new prompt by queue drain,
+		// send-now, unfreeze or a reconnect from an old client.
+		q.steer = nil
+		q.SteerState = status
+		s.steerNotices = append(s.steerNotices, q)
+		outcome = TurnWaitOutcome{Status: TurnWaitFailed, Error: "chat steer: " + status}
+	}
+	h.mu.Unlock()
+	h.FinishTurn(root, key, q.ID, outcome)
+}
+
+func (s *SessionPendingState) visibleQueue() []QueuedUserMessage {
+	queue := cloneQueue(s.Queue)
+	if len(queue) > 0 && !s.canSteer() {
+		queue[0].SteerToken = ""
+	}
+	return append(queue, s.steerNotices...)
+}
+
+// Take the queue, freeze flag and revision together, including on reconnect.
+func (h *StreamHub) queueResponse(root, key string) WSResponse {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var queue []QueuedUserMessage
+	frozen := false
+	if s := h.pendingSessions[key]; s != nil {
+		if root == "" {
+			root = s.RootID
+		}
+		if root == s.RootID {
+			queue = s.visibleQueue()
+			frozen = s.QueueFrozen
+		}
+	}
+	resp := buildSessionQueueUpdatedResponse(root, key, queue, frozen)
+	h.queueRevision++
+	resp.Payload["queue_revision"] = h.queueRevision
+	return resp
+}

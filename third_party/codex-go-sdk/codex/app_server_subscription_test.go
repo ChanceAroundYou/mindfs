@@ -151,6 +151,13 @@ func TestRunTurnSubscribesBeforeStartResponse(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
 			id := "thread"
+			hookCalls := 0
+			ctx = WithTurnStartedHook(ctx, func(threadID, turnID string, rpc func(context.Context, string, interface{}) (json.RawMessage, error)) {
+				hookCalls++
+				if threadID != "thread" || turnID != "turn" || rpc == nil {
+					t.Errorf("bad hook: %s %s", threadID, turnID)
+				}
+			})
 			args := CodexExecArgs{Context: ctx, ThreadId: &id}
 			output := make(chan ExecResult, 4)
 			var err error
@@ -161,6 +168,9 @@ func TestRunTurnSubscribesBeforeStartResponse(t *testing.T) {
 			}
 			if err != nil {
 				t.Fatal(err)
+			}
+			if (!review && hookCalls != 1) || (review && hookCalls != 0) {
+				t.Fatalf("review=%v hookCalls=%d", review, hookCalls)
 			}
 			close(output)
 			var got string

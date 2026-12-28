@@ -234,6 +234,8 @@ func (h *WSHandler) handleWSRequest(ctx context.Context, conn *websocket.Conn, c
 		go h.handleSessionQueueRemove(ctx, conn, clientID, req)
 	case "session.queue.update":
 		go h.handleSessionQueueUpdate(ctx, conn, clientID, req)
+	case "session.queue.steer":
+		go h.handleSessionQueueSteer(clientID, req)
 	case "session.queue.send_now":
 		go h.handleSessionQueueSendNow(ctx, conn, clientID, req)
 	default:

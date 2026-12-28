@@ -43,6 +43,14 @@ func (m *Manager) AppendBlocks(ctx context.Context, key string, blocks []Block) 
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.appendBlocksLocked(key, blocks)
+}
+
+// appendBlocksLocked appends blocks while m.mu is held.
+func (m *Manager) appendBlocksLocked(key string, blocks []Block) error {
+	if len(blocks) == 0 {
+		return nil
+	}
 	path, err := m.blocksPath(key)
 	if err != nil {
 		return err

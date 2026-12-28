@@ -41,6 +41,8 @@ export type QueuedMessageInfo = {
   id: string;
   content: string;
   created_at?: string;
+  steer_token?: string;
+  steer_state?: "sending" | "unknown" | "record_failed" | "rejected";
 };
 
 export type { SessionMode, WSStatus, PendingAttachment, TokenEditorHandle, MessageKey, SendShortcut, UploadProgress };
@@ -91,6 +93,7 @@ export type ActionBarProps = {
   onCancelCurrentTurn?: (sessionKey: string) => void;
   onRemoveQueuedMessage?: (queueId: string) => void | Promise<void>;
   onUpdateQueuedMessage?: (queueId: string, content: string) => void | Promise<void>;
+  onSteerQueuedMessage?: (queueId: string, token: string) => void | Promise<void>;
   onSendQueuedMessageNow?: (queueId: string) => void | Promise<void>;
   onNewSession?: () => void;
   /** 蓝环上滑拉出的快捷切换面板：切项目 / 切会话。 */

@@ -219,7 +219,7 @@ func (h *StreamHub) MarkSessionAwaiting(rootID, sessionKey, callID string, await
 	state.AwaitingCallID = ""
 	// 提问是这条条目的**最后一个**存在理由：回合早结束（Active=false）、没有排队
 	// 消息、提问也答完了 —— 那就该整条消失，否则它会一直挂在内存里。
-	if !state.Active && len(state.Queue) == 0 {
+	if !state.Active && len(state.Queue) == 0 && len(state.steerNotices) == 0 {
 		delete(h.pendingSessions, sessionKey)
 		h.clearReplayStatesForSessionLocked(sessionKey)
 	}

@@ -7,6 +7,7 @@ import {
   buildPlanModeMessage,
   buildQueueRemoveMessage,
   buildQueueSendNowMessage,
+  buildQueueSteerMessage,
   buildQueueUpdateMessage,
   buildSessionMessage,
   buildSessionReadyMessage,
@@ -164,6 +165,11 @@ export class SessionConnectionOutbound {
       queueId,
       `queue-send-now-${Date.now()}`,
     );
+    return msg ? this.send(msg) : false;
+  }
+
+  async steerQueuedMessage(rootId: string, sessionKey: string, queueId: string, token: string): Promise<boolean> {
+    const msg = buildQueueSteerMessage(rootId, sessionKey, queueId, token, createRequestId());
     return msg ? this.send(msg) : false;
   }
 

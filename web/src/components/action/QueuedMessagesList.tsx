@@ -9,8 +9,9 @@ export async function confirmQueuedSend(queueId: string, confirm: () => Promise<
 
 /** 编辑态是本组件私有的：向父层只暴露保存/取消/删除/立即发送四个动作。 */
 export function QueuedMessagesList(props: QueuedMessagesListProps) {
-  const { queuedMessages, accentColorRaw, isMobile, onRemove, onSendNow } = props;
+  const { queuedMessages, accentColorRaw, isMobile, onRemove, onSendNow, onSteer } = props;
   const { t } = useI18n();
+  const hasSending = queuedMessages.some(item => item.steer_state === "sending");
   const {
     askToSend,
     editingQueueId,
@@ -37,7 +38,7 @@ export function QueuedMessagesList(props: QueuedMessagesListProps) {
         scrollbarWidth: "none",
       }}
     >
-      {queuedMessages.map((item) => (
+      {queuedMessages.map((item, index) => (
         <div
           key={item.id}
           style={{
@@ -85,15 +86,16 @@ export function QueuedMessagesList(props: QueuedMessagesListProps) {
               title={item.content}
               style={{
                 minWidth: 0,
-                overflow: "hidden",
+                overflow: item.steer_state === "unknown" || item.steer_state === "record_failed" ? "visible" : "hidden",
                 textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
+                whiteSpace: item.steer_state === "unknown" || item.steer_state === "record_failed" ? "pre-wrap" : "nowrap",
                 fontSize: "12px",
                 color: "var(--text-secondary)",
                 lineHeight: 1.35,
               }}
             >
               {item.content}
+              <div style={{ whiteSpace: "normal" }}>{item.steer_state ? t(({ sending: "action.queueSteerSending", unknown: "action.queueSteerUnknown", record_failed: "action.queueSteerRecordFailed", rejected: "action.queueSteerRejected" } as const)[item.steer_state]) : index === 0 && !queuedMessages.some(row => row.steer_token) ? t("action.queueSteerUnavailable") : null}</div>
             </div>
           )}
           <div
@@ -134,8 +136,10 @@ export function QueuedMessagesList(props: QueuedMessagesListProps) {
               </>
             ) : (
               <>
+                {item.steer_token && !item.steer_state ? <button type="button" disabled={hasSending} title={t("action.queueSteer")} onClick={() => void onSteer(item.id, item.steer_token!)} style={{ minHeight: "28px", padding: "0 7px", border: `1px solid color-mix(in srgb, ${accentColorRaw} 40%, transparent)`, borderRadius: "7px", background: "transparent", color: accentColorRaw, fontSize: "11px", whiteSpace: "nowrap", cursor: hasSending ? "not-allowed" : "pointer", opacity: hasSending ? 0.45 : 1 }}>{t("action.queueSteer")}</button> : null}
                 <button
                   type="button"
+                  disabled={item.steer_state === "sending"}
                   aria-label={t("action.queueDelete")}
                   title={t("common.delete")}
                   onMouseDown={(event) => event.preventDefault()}
@@ -152,6 +156,7 @@ export function QueuedMessagesList(props: QueuedMessagesListProps) {
                 </button>
                 <button
                   type="button"
+                  disabled={!!item.steer_state && item.steer_state !== "rejected"}
                   aria-label={t("action.queueEdit")}
                   title={t("common.edit")}
                   onMouseDown={(event) => event.preventDefault()}
@@ -164,6 +169,7 @@ export function QueuedMessagesList(props: QueuedMessagesListProps) {
                 </button>
                 <button
                   type="button"
+                  disabled={hasSending || (!!item.steer_state && item.steer_state !== "rejected")}
                   aria-label={t("action.queueSendNow")}
                   title={t("action.queueSendNow")}
                   onMouseDown={(event) => event.preventDefault()}

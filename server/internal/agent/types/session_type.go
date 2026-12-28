@@ -198,3 +198,10 @@ func SteerOf(s Session) (SteerCapability, bool) {
 	c, ok := s.(SteerCapability)
 	return c, ok
 }
+
+// ChatSteerer binds a steer operation to the current ordinary chat turn.
+// The identifier is the MindFS prompt turn ID; an empty ID and nil function
+// mean that there is no eligible target.
+type ChatSteerer interface {
+	ChatSteerTarget() (string, func(context.Context, string) (SteerReceipt, error))
+}

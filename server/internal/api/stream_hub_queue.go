@@ -23,7 +23,7 @@ func (h *StreamHub) queueSnapshot(sessionKey string) (string, []QueuedUserMessag
 	if state == nil {
 		return "", nil, false
 	}
-	return state.RootID, cloneQueue(state.Queue), state.QueueFrozen
+	return state.RootID, state.visibleQueue(), state.QueueFrozen
 }
 
 func (h *StreamHub) EnqueueSessionMessage(rootID, sessionKey, sessionTitle string, item QueuedUserMessage) []QueuedUserMessage {
@@ -51,7 +51,7 @@ func (h *StreamHub) reserveOrQueueSessionMessage(rootID, key, title string, item
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	state := h.ensurePendingSessionLocked(key)
-	if state.Active || state.queueCancelInFlight || state.queuePinnedID != "" {
+	if state.steering() || state.Active || state.queueCancelInFlight || state.queuePinnedID != "" {
 		return h.enqueueSessionMessageLocked(rootID, key, title, item), true
 	}
 	state.RootID, state.SessionTitle, state.Active = rootID, title, true
@@ -72,6 +72,7 @@ func (h *StreamHub) enqueueSessionMessageLocked(rootID, sessionKey, sessionTitle
 	if strings.TrimSpace(sessionTitle) != "" {
 		state.SessionTitle = strings.TrimSpace(sessionTitle)
 	}
+	state.issueSteerTicket(&item)
 	state.Queue = append(state.Queue, item)
 	state.UpdatedAt = item.Timestamp
 	return cloneQueue(state.Queue)
@@ -94,9 +95,15 @@ func (h *StreamHub) RemoveQueuedSessionMessage(sessionKey, queueID string) []Que
 	if state == nil || queueID == "" {
 		return nil
 	}
+	for i, n := range state.steerNotices {
+		if n.ID == queueID {
+			state.steerNotices = append(state.steerNotices[:i], state.steerNotices[i+1:]...)
+			return state.visibleQueue()
+		}
+	}
 	next := state.Queue[:0]
 	for _, item := range state.Queue {
-		if item.ID == queueID {
+		if item.ID == queueID && item.SteerState != "sending" {
 			state.invalidateQueuePin(queueID)
 			continue
 		}
@@ -115,9 +122,12 @@ func (h *StreamHub) UpdateQueuedSessionMessage(sessionKey, queueID, content stri
 		return nil
 	}
 	for i := range state.Queue {
-		if state.Queue[i].ID == queueID {
+		if state.Queue[i].ID == queueID && state.Queue[i].SteerState != "sending" {
 			if state.Queue[i].Content != content {
 				state.invalidateQueuePin(queueID)
+				state.Queue[i].steer = nil
+				state.Queue[i].SteerToken = ""
+				state.Queue[i].SteerState = ""
 			}
 			state.Queue[i].Content = content
 			break
@@ -137,6 +147,7 @@ func (h *StreamHub) FreezeQueuedSessionMessages(sessionKey string) ([]QueuedUser
 	if state == nil || len(state.Queue) == 0 {
 		return nil, false
 	}
+	state.invalidateSteer()
 	state.QueueFrozen = true
 	state.queuePinnedID = ""
 	state.queueFreezeGeneration++
@@ -169,7 +180,7 @@ func (h *StreamHub) PopQueuedSessionMessage(sessionKey, queueID string) (QueuedU
 	if state == nil || len(state.Queue) == 0 {
 		return QueuedUserMessage{}, nil, false
 	}
-	if state.Active || state.queueCancelInFlight {
+	if state.steering() || state.Active || state.queueCancelInFlight {
 		return QueuedUserMessage{}, cloneQueue(state.Queue), false
 	}
 	index := 0
@@ -208,7 +219,7 @@ func (h *StreamHub) promoteQueuedForSendNow(rootID, sessionKey, queueID string, 
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	state := h.pendingSessions[sessionKey]
-	if state == nil || len(state.Queue) == 0 || strings.TrimSpace(queueID) == "" || (pin && state.RootID != rootID) || state.queueCancelInFlight || state.queuePinnedID != "" {
+	if state == nil || len(state.Queue) == 0 || strings.TrimSpace(queueID) == "" || state.steering() || (pin && state.RootID != rootID) || state.queueCancelInFlight || state.queuePinnedID != "" {
 		return nil, false, 0, 0, false
 	}
 	index := -1
@@ -221,6 +232,7 @@ func (h *StreamHub) promoteQueuedForSendNow(rootID, sessionKey, queueID string, 
 	if index < 0 {
 		return cloneQueue(state.Queue), false, 0, 0, false
 	}
+	state.invalidateSteer()
 	if index > 0 {
 		item := state.Queue[index]
 		copy(state.Queue[1:index+1], state.Queue[0:index])
@@ -259,9 +271,8 @@ func (h *StreamHub) finishQueueSendNow(sessionKey string, generation uint64, suc
 	return cloneQueue(state.Queue), true
 }
 
-func (h *StreamHub) BroadcastSessionQueueUpdated(rootID, sessionKey string, queue []QueuedUserMessage) {
-	_, _, frozen := h.queueSnapshot(sessionKey)
-	resp := buildSessionQueueUpdatedResponse(rootID, sessionKey, queue, frozen)
+func (h *StreamHub) BroadcastSessionQueueUpdated(rootID, sessionKey string, _ []QueuedUserMessage) {
+	resp := h.queueResponse(rootID, sessionKey)
 	for _, clientID := range h.GetSessionClientIDs(sessionKey, false) {
 		h.SendToClient(clientID, resp)
 	}

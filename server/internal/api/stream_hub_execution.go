@@ -9,6 +9,7 @@ import (
 func (h *StreamHub) reserveExecutionLocked(s *SessionPendingState) {
 	h.revision++
 	s.ExecutionID = strconv.FormatUint(h.revision, 36)
+	s.invalidateSteer()
 	s.Starting = true
 	s.Finishing = false
 	s.MindFSID = ""
@@ -21,6 +22,7 @@ func (h *StreamHub) reserveExecutionLocked(s *SessionPendingState) {
 	s.activityCallID = ""
 	s.activityTimers = nil
 	s.activityRunning = nil
+	s.activitySubagents = nil
 	s.activityUpdatedAt = time.Time{}
 	s.Summary = ""
 	s.UpdatedAt = time.Now().UTC()

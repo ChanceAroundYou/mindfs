@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { scopeSessionKey, sessionKeyNodeId } from "./scope";
 
-export type SessionActivity = { kind: "thinking" | "generating" | "tool" | "scheduled_wait" | "waiting"; wake_at_ms?: number };
+export type SessionActivity = { kind: "thinking" | "generating" | "tool" | "subagent" | "scheduled_wait" | "waiting"; wake_at_ms?: number };
 type Stamp = { epoch?: unknown; revision?: unknown };
 const values = new Map<string, SessionActivity>();
 const stamps = new Map<string, { epoch: string; revision: number }>();
@@ -13,7 +13,7 @@ const emit = () => listeners.forEach(fn => fn());
 export function parseSessionActivity(value: unknown): SessionActivity | undefined {
   if (!value || typeof value !== "object") return undefined;
   const v = value as Record<string, unknown>;
-  if (!["thinking", "generating", "tool", "scheduled_wait", "waiting"].includes(String(v.kind))) return undefined;
+  if (!["thinking", "generating", "tool", "subagent", "scheduled_wait", "waiting"].includes(String(v.kind))) return undefined;
   const wake = v.wake_at_ms;
   return { kind: v.kind as SessionActivity["kind"], ...(typeof wake === "number" && Number.isSafeInteger(wake) && wake > 0 ? { wake_at_ms: wake } : {}) };
 }

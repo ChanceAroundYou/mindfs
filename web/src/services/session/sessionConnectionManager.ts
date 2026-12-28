@@ -474,6 +474,10 @@ export class SessionConnectionManager {
     return this.outbound.updateQueuedMessage(...args);
   }
 
+  steerQueuedMessage(...args: Parameters<SessionConnectionOutbound["steerQueuedMessage"]>) {
+    return this.outbound.steerQueuedMessage(...args);
+  }
+
   sendQueuedMessageNow(...args: Parameters<SessionConnectionOutbound["sendQueuedMessageNow"]>) {
     return this.outbound.sendQueuedMessageNow(...args);
   }

@@ -1,3 +1,4 @@
+import { hasQueuedContinuation } from "./sessionQueueContinuation";
 import { useEffect, useMemo, useRef } from "react";
 import type { I18nContextValue } from "../i18n";
 import type { GitHubImportState, ProjectAddMode } from "../shared/projectAddTypes";
@@ -260,10 +261,7 @@ export function useRealtimeEvents(ctx: RealtimeEventsContext) {
       const queued = queuedMessagesBySessionRef.current[cacheKey] || [];
       const queueFrozen = !!queueFrozenBySessionRef.current[cacheKey];
       const hiddenQueued = optimisticDequeuedIdsRef.current[cacheKey];
-      const hasQueuedContinuation =
-        (queued.length > 0 && !queueFrozen) ||
-        !!(hiddenQueued && hiddenQueued.size > 0);
-      if (hasQueuedContinuation && !wasCanceled) {
+      if (hasQueuedContinuation(queued, queueFrozen, hiddenQueued) && !wasCanceled) {
         markSessionPending(rootID, sessionKey);
         return false;
       }

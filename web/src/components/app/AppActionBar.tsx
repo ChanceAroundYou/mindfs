@@ -41,6 +41,7 @@ export interface AppActionBarProps {
   handleSelectSession: (session: any, options?: { preserveTaskSelection?: boolean | undefined; preserveMainView?: boolean | undefined; } | undefined) => Promise<void>;
   handleSendMessage: (message: string, mode: SessionMode, agent: string, model?: string | undefined, agentMode?: string | undefined, effort?: string | undefined, fastService?: "" | "on" | "off" | undefined, shell?: string | undefined, newSessionWorktree?: { create: boolean; branchMode: "new" | "existing"; branch: string; } | undefined) => Promise<void>;
   handleSendQueuedMessageNow: (queueId: string) => Promise<void>;
+  handleSteerQueuedMessage: (queueId: string, token: string) => Promise<void>;
   handleSetPlanMode: (enabled: boolean, targetSessionKey?: string | undefined, targetRootId?: string | undefined) => Promise<void>;
   handleUpdateQueuedMessage: (queueId: string, content: string) => Promise<void>;
   interactionModeRef: RefObject<"main" | "drawer">;
@@ -151,6 +152,7 @@ export function AppActionBar(props: AppActionBarProps) {
                   onCancelCurrentTurn={handleCancelCurrentTurn}
                   onRemoveQueuedMessage={handleRemoveQueuedMessage}
                   onUpdateQueuedMessage={handleUpdateQueuedMessage}
+                  onSteerQueuedMessage={props.handleSteerQueuedMessage}
                   onSendQueuedMessageNow={handleSendQueuedMessageNow}
                   mobileEnterKeySends={mobileEnterKeySends}
                   sendShortcut={sendShortcut}

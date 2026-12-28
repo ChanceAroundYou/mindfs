@@ -250,3 +250,85 @@ func TestActivityCommonAgentEvents(t *testing.T) {
 		})
 	}
 }
+
+func TestActivityRunningToolsSurviveRootTextAndParallelCompletion(t *testing.T) {
+	h := NewStreamHub()
+	h.SetPendingUser("r", "s", "", "codex", "", "", "", "", "", false, "x")
+	append := func(kind string, call agenttypes.ToolCall) {
+		t.Helper()
+		h.AppendStreamEvent("r", "s", StreamEvent{Type: kind, Data: call})
+	}
+	append("tool_call", agenttypes.ToolCall{CallID: "one", Status: "running"})
+	append("tool_call", agenttypes.ToolCall{CallID: "two", Status: "running"})
+	h.AppendStreamEvent("r", "s", StreamEvent{Type: "message_chunk", Data: agenttypes.MessageChunk{Content: "partial"}})
+	if got := h.ListReplyingSessions()[0].Activity.Kind; got != "tool" {
+		t.Fatalf("text hid running tools: %q", got)
+	}
+	append("tool_call_update", agenttypes.ToolCall{CallID: "one", Status: "complete"})
+	if got := h.ListReplyingSessions()[0].Activity.Kind; got != "tool" {
+		t.Fatalf("one completion hid parallel tool: %q", got)
+	}
+	append("tool_call_update", agenttypes.ToolCall{CallID: "two", Status: "failed"})
+	if got := h.ListReplyingSessions()[0].Activity.Kind; got != "waiting" {
+		t.Fatalf("all tools completed: %q", got)
+	}
+}
+
+func TestActivityCorrectionIsolationAndSubagentTools(t *testing.T) {
+	h := NewStreamHub()
+	h.SetPendingUser("r", "s", "", "codex", "", "", "", "", "", false, "x")
+	append := func(kind string, call agenttypes.ToolCall) {
+		t.Helper()
+		h.AppendStreamEvent("r", "s", StreamEvent{Type: kind, Data: call})
+	}
+	append("tool_call", agenttypes.ToolCall{CallID: "agent", Status: "running", RawType: "collabToolCall", Meta: map[string]any{"rawType": "collabToolCall", "tool": "spawnAgent", "receiverThreadIds": []string{"child"}}})
+	h.AppendStreamEvent("r", "s", StreamEvent{Type: "tool_call_update", Data: agenttypes.ToolCall{CallID: "agent", Status: "running"}})
+	if got := h.ListReplyingSessions()[0].Activity.Kind; got != "subagent" {
+		t.Fatalf("collab spawn activity: %q", got)
+	}
+	h.AppendStreamEvent("r", "s", StreamEvent{Type: "message_correction", Data: agenttypes.MessageCorrection{ParentToolUseID: "agent", Content: "child revised"}})
+	if got := h.ListReplyingSessions()[0].Activity.Kind; got != "subagent" {
+		t.Fatalf("child correction changed root: %q", got)
+	}
+	h.AppendStreamEvent("r", "s", StreamEvent{Type: "message_correction", Data: agenttypes.MessageCorrection{Content: "root revised"}})
+	if got := h.ListReplyingSessions()[0].Activity.Kind; got != "subagent" {
+		t.Fatalf("root correction hid active subagent: %q", got)
+	}
+	append("tool_call_update", agenttypes.ToolCall{CallID: "agent", Status: "complete"})
+	if got := h.ListReplyingSessions()[0].Activity.Kind; got != "waiting" {
+		t.Fatalf("subagent completion: %q", got)
+	}
+
+	h.SetPendingUser("r", "s", "", "claude", "", "", "", "", "", false, "next")
+	append("tool_call", agenttypes.ToolCall{CallID: "task", Status: "in_progress", Meta: map[string]any{"subagentType": "Explore"}})
+	if got := h.ListReplyingSessions()[0].Activity.Kind; got != "subagent" {
+		t.Fatalf("claude Task activity: %q", got)
+	}
+}
+
+func TestActivityTerminalToolCannotBeRevivedByLateRunningUpdate(t *testing.T) {
+	h := NewStreamHub()
+	h.SetPendingUser("r", "s", "", "codex", "", "", "", "", "", false, "x")
+	call := func(kind, status string) {
+		t.Helper()
+		h.AppendStreamEvent("r", "s", StreamEvent{Type: kind, Data: agenttypes.ToolCall{CallID: "same-id", Status: status}})
+	}
+	call("tool_call", "running")
+	call("tool_call_update", "complete")
+	call("tool_call_update", "running")
+	if got := h.ListReplyingSessions()[0].Activity.Kind; got != "waiting" {
+		t.Fatalf("late running revived terminal tool: %q", got)
+	}
+}
+
+func TestActivityTaskListToolIsNotMistakenForSubagentEvent(t *testing.T) {
+	h := NewStreamHub()
+	h.SetPendingUser("r", "s", "", "claude", "", "", "", "", "", false, "x")
+	h.AppendStreamEvent("r", "s", StreamEvent{Type: "tool_call", Data: agenttypes.ToolCall{
+		CallID: "task-update", Status: "running", Kind: agenttypes.ToolKindTask,
+		Meta: map[string]any{"taskId": "7", "taskTool": "TaskUpdate"},
+	}})
+	if got := h.ListReplyingSessions()[0].Activity.Kind; got != "tool" {
+		t.Fatalf("root TaskUpdate misclassified: %q", got)
+	}
+}
