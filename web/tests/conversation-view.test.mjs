@@ -406,13 +406,14 @@ test("task asks follow their originating message, including equal timestamps", (
   assert.equal(html.match(/data-testid="ask-user-state"/g)?.length,2);
 });
 
-test("queue explains handoff once and clears the hint when routing resumes", () => {
+test("queued input stays visible without retired task authority prompts", () => {
   const view = (routing) => render(React.createElement(QueuedMessageList, {
     messages: ["a", "b"].map(id => ({ id, body: id, project_routing: routing })),
     locale: "zh-CN", onCancel() {}, onRunNow() {},
   }));
-  assert.equal((view("handoff_required").match(/等待项目接管|Message saved/g) || []).length, 1);
-  assert.match(view("expired"), /续期|Renew the original task/);
-  assert.match(view("frozen"), /冻结|Dispatch is frozen/);
-  assert.doesNotMatch(view(undefined), /role="status"/);
+  for (const value of ["handoff_required", "frozen", "expired", "unconfirmed", undefined]) {
+    const html = view(value);
+    assert.equal((html.match(/data-testid="queued-message"/g) || []).length, 2);
+    assert.doesNotMatch(html, /等待项目接管|续期|冻结|Renew the original task|Dispatch is frozen|Message saved/);
+  }
 });

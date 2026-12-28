@@ -16,9 +16,9 @@ import (
 // The HTTP handler always rebuilds this snapshot before a mutation. Neither the
 // actor nor the project reference comes from the browser.
 func (m *workspaceManager) pilotControl(ws *api.AppContext, src *projectDialogReadGrantSource) *api.PilotControl {
-	return &api.PilotControl{Workspace: m.projectWorkspace(ws, src), Snapshot: func(ctx context.Context, p kanban.ProjectPilotPreflight) (api.PilotSnapshot, error) {
+	return &api.PilotControl{Workspace: m.projectWorkspace(ws, src), Snapshot: func(ctx context.Context, p kanban.ProjectTaskRoute) (api.PilotSnapshot, error) {
 		var v api.PilotSnapshot
-		unavailable := errors.New("project pilot binding unavailable")
+		unavailable := errors.New("project task binding unavailable")
 		if !src.workspaceOwner(ws) {
 			return v, unavailable
 		}
@@ -34,10 +34,7 @@ func (m *workspaceManager) pilotControl(ws *api.AppContext, src *projectDialogRe
 		if err != nil || state.Generation != p.Generation || state.Owner != p.Owner || state.Phase != p.Phase {
 			return v, unavailable
 		}
-		if p.BindingState == kanban.ProjectPilotBindingNone && state.Binding.TaskID == "" {
-			return src.initialPilotSnapshot(ctx, ws, store, root, p)
-		}
-		if !p.MainSameGeneration || !pilotRootMatches(src.localNodeID, root, state.Binding.Ref) {
+		if !pilotRootMatches(src.localNodeID, root, state.Binding.Ref) {
 			return v, unavailable
 		}
 		main, err := store.ProjectCutover().ResolveMain(ctx, state.Binding)
@@ -48,12 +45,12 @@ func (m *workspaceManager) pilotControl(ws *api.AppContext, src *projectDialogRe
 		if err != nil {
 			return v, err
 		}
-		encoded, err := json.Marshal([]any{ws.RuntimeUserID(), main, state.Binding, p.Generation, p.Owner, p.Phase, p.ExplicitPilot, p.PilotRevision, p.PilotExpired, p.PilotRenewable, v.Token})
+		encoded, err := json.Marshal([]any{ws.RuntimeUserID(), main, state.Binding, p.Generation, p.Owner, p.Phase, p.Revision, v.Token})
 		if err != nil {
 			return v, err
 		}
 		v.Token = fmt.Sprintf("%x", sha256.Sum256(encoded))
-		if p.ExplicitPilot && p.Pilot.Eligible && v.Active && v.AdapterReady && p.Owner == kanban.ProjectCutoverSideProject && !p.Frozen && ws.Kanban.ApprovalUser() == ws.RuntimeUserID() {
+		if p.Eligible && v.Active && v.AdapterReady && p.Owner == kanban.ProjectCutoverSideProject && ws.Kanban.ApprovalUser() == ws.RuntimeUserID() {
 			task, err := store.GetTask(ctx, p.TaskID)
 			if err != nil {
 				return v, err
@@ -64,9 +61,9 @@ func (m *workspaceManager) pilotControl(ws *api.AppContext, src *projectDialogRe
 					if err != nil || task.Status != kanban.StatusPending || task.ArchivedAt != "" {
 						return unavailable
 					}
-					// 同一试点内相同指令只投递一次，工作流仍须经原审批入口。
+					// 同一任务内相同指令只投递一次，工作流仍须经原审批入口。
 					body := fmt.Sprintf("请为当前任务 task_id=%s 提出工作流。只向 router_start_runflow 提交该任务，根据实际回执继续。任务要求如下。\n%s", p.TaskID, instruction)
-					key := fmt.Sprintf("pilot-%x", sha256.Sum256([]byte(fmt.Sprintf("%s/%d/%s", p.TaskID, p.PilotRevision, instruction))))
+					key := fmt.Sprintf("pilot-%x", sha256.Sum256([]byte(fmt.Sprintf("%s/%d/%s", p.TaskID, p.Revision, instruction))))
 					_, _, err = ws.Kanban.PostProjectDialogMessage(ctx, kanban.ProjectDialogMessageInput{
 						RootID: p.RootID, Ref: main.Ref, OwnerID: main.OwnerID, ContextKey: main.ContextKey, Body: body,
 						Origin: kanban.ProjectDialogOriginUser, Source: "pilot", Timeline: "task-" + p.TaskID, ClientMessageID: key,

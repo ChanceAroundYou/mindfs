@@ -25,7 +25,7 @@ export function useUserMessageSummaries({
   navigation?: {
     virtualized: boolean;
     currentUserIndex: () => number;
-    scrollToUserIndex: (index: number) => boolean;
+    scrollToUserIndex: (index: number, align?: "start" | "center") => boolean;
   } | null;
 }) {
   const [userSummaryHoverOpen, setUserSummaryHoverOpen] = useState(false);

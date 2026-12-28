@@ -271,10 +271,18 @@ func (s *Service) sealAndRevokeTerminal(ctx context.Context, store *TaskStore, t
 		return scopeID, res, err
 	}
 	res.Confirmed = len(res.UnconfirmedResources) == 0
+	// Persist the revocation outcome before projecting the terminal task. A crash
+	// between these steps must not turn an unverified seal into proof of isolation.
+	if err := s.confirmStopScopeResult(ctx, store, res); err != nil {
+		return scopeID, res, err
+	}
 	return scopeID, res, nil
 }
 
 func (s *Service) confirmStopScopeResult(ctx context.Context, store *TaskStore, res StopScopeResult) error {
+	// A completion from an earlier seal must not overwrite a later reopen or
+	// a newer decision. Only the exact seal whose revocation ran may be updated.
+	expected := formatProjectTime(res.Scope.UpdatedAt)
 	res.Scope.UpdatedAt = time.Now().UTC()
 	if res.Confirmed {
 		res.Scope.State = StopScopeStateConfirmed
@@ -284,11 +292,15 @@ func (s *Service) confirmStopScopeResult(ctx context.Context, store *TaskStore, 
 		res.Scope.ConfirmedAt = time.Time{}
 	}
 	raw, _ := json.Marshal(res)
-	res.Scope.ResultJSON = string(raw)
-	if err := writeStopScope(ctx, store.db, res.Scope); err != nil {
-		return err
+	confirmedAt := ""
+	if res.Confirmed {
+		confirmedAt = formatProjectTime(res.Scope.ConfirmedAt)
 	}
-	return nil
+	_, err := store.db.ExecContext(ctx, `UPDATE stop_scopes SET state=?,result_json=?,updated_at=?,confirmed_at=?
+WHERE scope_id=? AND state='sealed' AND updated_at=? AND terminal_status=? AND actor=?`,
+		res.Scope.State, string(raw), formatProjectTime(res.Scope.UpdatedAt), confirmedAt,
+		res.Scope.ScopeID, expected, res.Scope.TerminalStatus, res.Scope.Actor)
+	return err
 }
 
 // sealStopRunIfNeeded 为暂停/停轮建立调度闸并撤权；批量停止动作已经封过
@@ -453,4 +465,17 @@ func settledStopScopeResult(ctx context.Context, store *TaskStore, run *Runflow,
 		}
 	}
 	return out, err
+}
+
+// rejectActiveTerminalScope prevents scheduling side effects before the SQL
+// trigger gets the chance to reject an attempted restart.
+func rejectActiveTerminalScope(ctx context.Context, store *TaskStore, taskID string) error {
+	var sealed bool
+	if err := store.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM stop_scopes WHERE task_id=? AND terminal=1 AND state IN ('sealed','confirmed'))`, taskID).Scan(&sealed); err != nil {
+		return err
+	}
+	if sealed {
+		return fmt.Errorf("%w: terminal:%s", ErrStopScopeSealed, taskID)
+	}
+	return nil
 }

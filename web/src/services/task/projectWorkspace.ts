@@ -39,9 +39,7 @@ export type Workspace = Plan & {
   enabled: boolean;
   active: boolean;
   ready: boolean;
-  occupied: boolean;
-  pilot_task?: string;
-  pilots?: { task_id: string; eligible: boolean; expires_at: string; reason?: string; review?: { run_id: string; state: string } }[];
+  managed_tasks?: { task_id: string; review?: { run_id: string; state: string } }[];
   effort?: string;
   agents?: { name: string; default_model_id?: string; models: import("../../shared/agentTypes").AgentModelInfo[] | null }[] | null;
   model: string;

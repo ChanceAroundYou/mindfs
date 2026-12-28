@@ -22,6 +22,7 @@ func newCoordinateCutoverFixture(t *testing.T, mode RouterMode) *coordinateCutov
 	t.Helper()
 	f := newCoordinateFixture(t, mode)
 	f.stopLoop(t)
+	historicalRouteFixture(t, f.store)
 	f.router.legacyModelForTest = false
 	env := &lcCutoverEnv{
 		t: t, ctx: context.Background(), dir: t.TempDir(),

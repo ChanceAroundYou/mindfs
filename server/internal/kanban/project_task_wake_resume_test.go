@@ -153,7 +153,12 @@ func TestProjectTaskWakeExplicitCancellationAndTerminal(t *testing.T) {
 		if len(f.messages()) != 1 {
 			t.Fatalf("terminal event redelivered: %d", len(f.messages()))
 		}
-		lcWakeControl(t, f, id, StatusPending, "reopened")
+		if err := f.e.store.ReopenTask(f.ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.e.store.AddEvent(f.ctx, TaskEvent{ID: newID("event"), TaskID: id, Type: "reopened", CreatedAt: time.Now().UTC()}); err != nil {
+			t.Fatal(err)
+		}
 		f.sweepOK()
 		if rows := lcWakeProjectRows(t, f, id); len(rows) != 1 {
 			t.Fatalf("reopen did not restore observer: %+v", rows)

@@ -76,7 +76,7 @@ func recordProjectActionAuthorizationIntent(ctx context.Context, store *TaskStor
 		strings.TrimSpace(in.Pilot.ProjectID) != strings.TrimSpace(turn.ProjectID) ||
 		strings.TrimSpace(in.Pilot.RootInstance) != strings.TrimSpace(turn.Ref.RootInstance) ||
 		in.Pilot.BindingRevision != turn.Ref.Revision {
-		return ProjectActionIntent{}, fmt.Errorf("%w: action intent target does not match explicit pilot",
+		return ProjectActionIntent{}, fmt.Errorf("%w: action intent target does not match task binding",
 			ErrProjectDialogActionPilotInvalid)
 	}
 	scope := in.Scope

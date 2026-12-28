@@ -59,7 +59,7 @@ func TestProjectCLIHandOff(t *testing.T) {
 		t.Fatal("invalid model initialized project")
 	}
 	send("POST", "/select", `{"agent":"claude","model":"pilot-demo"}`, 200)
-	if v := send("GET", "", "", 200); v["model"] != "claude pilot-demo" || v["occupied"] != false {
+	if v := send("GET", "", "", 200); v["model"] != "claude pilot-demo" || v["occupied"] != nil {
 		t.Fatalf("model selection: %v", v)
 	}
 	if ws.Kanban.RouterConfig().Model == "pilot-demo" {
@@ -80,12 +80,12 @@ func TestProjectCLIHandOff(t *testing.T) {
 		t.Fatalf("not handed off: %v", out)
 	}
 	id := fmt.Sprint(task["id"])
-	own, err := ws.Kanban.ProjectPilotPreflight(ctx, root.ID, id)
-	if err != nil || !own.ExplicitPilot || own.Owner != kanban.ProjectCutoverSideProject {
+	own, err := ws.Kanban.ProjectTaskRoute(ctx, root.ID, id)
+	if err != nil || !own.Eligible || own.Owner != kanban.ProjectCutoverSideProject {
 		t.Fatalf("owner: %+v %v", own, err)
 	}
 	view := send("GET", "", "", 200)
-	if view["pilot_task"] != id || view["occupied"] != true || strings.Contains(fmt.Sprint(view), "review pilot example") {
+	if view["pilot_task"] != nil || view["occupied"] != nil || strings.Contains(fmt.Sprint(view), "review pilot example") {
 		t.Fatal(view)
 	}
 	second := send("POST", "/tasks", `{"input":"another task"}`, 200)
@@ -93,23 +93,13 @@ func TestProjectCLIHandOff(t *testing.T) {
 		t.Fatalf("second handoff: %v", second)
 	}
 	view = send("GET", "", "", 200)
-	if len(view["pilots"].([]any)) != 2 {
+	if len(view["managed_tasks"].([]any)) != 2 {
 		t.Fatalf("pilot statuses: %v", view)
 	}
 	list, err := ws.Kanban.ListTasks(ctx, root.ID, kanban.ListTasksOptions{})
 	if err != nil || len(list) != 2 {
 		t.Fatalf("task count=%d err=%v", len(list), err)
 	}
-
-	// A timed row from an older project workspace still has to match the
-	// current owner. Its obsolete deadline must not gate the managed task.
-	if _, err = ws.Kanban.ProjectPilotRevoke(ctx, root.ID, id, own.Generation); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = ws.Kanban.ProjectPilotRegister(ctx, root.ID, id, own.Generation, ws.Kanban.ApprovalUser(), time.Second); err != nil {
-		t.Fatal(err)
-	}
-	operator := reg.Issue(agentgw.CallerIdentity{UserID: ws.RuntimeUserID(), NodeName: lcGrantNodeID, Role: agentgw.RoleOperator})
 
 	workspace, err := ws.ProjectPilotControl.Workspace(ctx, root.ID)
 	if err != nil {
@@ -136,11 +126,11 @@ func TestProjectCLIHandOff(t *testing.T) {
 	}
 	time.Sleep(1100 * time.Millisecond)
 	view = send("GET", "", "", 200)
-	if view["read_renewable"] == true || view["active"] != true || view["read_generation"] != float64(mandate.Generation+1) {
+	if view["read_renewable"] == true || view["active"] != true || view["read_generation"] != nil {
 		t.Fatalf("legacy owner lost access: %v", view)
 	}
-	pre, err := ws.Kanban.ProjectPilotPreflight(ctx, root.ID, id)
-	if err != nil || !pre.Pilot.Eligible || !pre.PilotExpiresAt.IsZero() || pre.PilotRenewable {
+	pre, err := ws.Kanban.ProjectTaskRoute(ctx, root.ID, id)
+	if err != nil || !pre.Eligible {
 		t.Fatalf("legacy task lost management: %+v %v", pre, err)
 	}
 	normal := test.do("POST", "/local/api/agent/tasks?root="+root.ID, caller, `{"input":"ordinary task with active authority"}`)
@@ -152,47 +142,9 @@ func TestProjectCLIHandOff(t *testing.T) {
 		t.Fatalf("ordinary task not handed off: %v", normalBody)
 	}
 	normalTask := normalBody["task"].(map[string]any)
-	normalPre, err := ws.Kanban.ProjectPilotPreflight(ctx, root.ID, fmt.Sprint(normalTask["id"]))
-	if err != nil || !normalPre.Pilot.Eligible {
+	normalPre, err := ws.Kanban.ProjectTaskRoute(ctx, root.ID, fmt.Sprint(normalTask["id"]))
+	if err != nil || !normalPre.Eligible {
 		t.Fatalf("ordinary pilot: %+v %v", normalPre, err)
 	}
 
-	old, err := ws.Kanban.CreateTask(ctx, kanban.CreateTaskInput{RootID: root.ID, Name: "old card", Input: "preserve old card"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	oldID := old.Task.ID
-	prePath := "/local/api/agent/project/task-preflight?root=" + root.ID + "&project=" + workspace.ProjectID + "&task=" + oldID
-	rec := test.do("GET", prePath, caller, "")
-	if rec.Code != 200 {
-		t.Fatalf("preflight: %d %s", rec.Code, rec.Body)
-	}
-	preflight := decodeLifecycleBody(t, rec)
-	if preflight["binding_state"] != "none" || preflight["generation"] != float64(0) || preflight["can_takeover"] != true {
-		t.Fatalf("old preflight: %v", preflight)
-	}
-	takeover := "/local/api/agent/project/takeover-task?root=" + root.ID
-	takeBody := fmt.Sprintf(`{"project_id":%q,"task_id":%q,"binding_state":"none","generation":0}`, workspace.ProjectID, oldID)
-	if rec = test.do("POST", takeover, caller, takeBody); rec.Code != 403 {
-		t.Fatalf("chat took over: %d %s", rec.Code, rec.Body)
-	}
-	wrong := fmt.Sprintf(`{"project_id":%q,"task_id":%q,"binding_state":"bound","generation":0}`, workspace.ProjectID, oldID)
-	if rec = test.do("POST", takeover, operator, wrong); rec.Code != 409 {
-		t.Fatalf("wrong binding: %d %s", rec.Code, rec.Body)
-	}
-	if rec = test.do("POST", takeover, operator, takeBody); rec.Code != 204 {
-		t.Fatalf("takeover: %d %s", rec.Code, rec.Body)
-	}
-	if rec = test.do("POST", takeover, operator, takeBody); rec.Code != 409 {
-		t.Fatalf("replayed takeover: %d %s", rec.Code, rec.Body)
-	}
-	rec = test.do("GET", prePath, caller, "")
-	registered := decodeLifecycleBody(t, rec)
-	if rec.Code != 200 || registered["pilot_eligible"] != true || registered["pilot_expired"] != false || registered["pilot_renewable"] != false || registered["pilot_expires_at"] != nil || registered["action_authorization_required"] != true || registered["can_takeover"] != false {
-		t.Fatalf("registered preflight: %v", registered)
-	}
-	oldPre, err := ws.Kanban.ProjectPilotPreflight(ctx, root.ID, oldID)
-	if err != nil || !oldPre.Pilot.Eligible || oldPre.Owner != kanban.ProjectCutoverSideProject {
-		t.Fatalf("old takeover: %+v %v", oldPre, err)
-	}
 }

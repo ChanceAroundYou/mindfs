@@ -31,6 +31,7 @@ func TestProjectRetiredRouterRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	store.scopeSource = historicalScopes{}
 	defer store.Close()
 	rs := svc.RouterServiceForRoot(f.root.ID)
 	defer rs.Close()

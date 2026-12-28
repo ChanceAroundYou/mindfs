@@ -37,24 +37,27 @@ func (s *TaskStore) attachProjectManagement(ctx context.Context, tasks []Task) {
 	if err != nil {
 		return
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT task_id FROM project_task_cutover
+	rows, err := s.db.QueryContext(ctx, `SELECT task_id,project_id FROM project_task_routes
  WHERE root_id=? AND owner_side='project' AND task_id IN (SELECT value FROM json_each(?))`, s.root.ID, string(raw))
 	if err != nil {
 		return
 	} // Older roots may not have initialized the optional cutover tables.
 	defer rows.Close()
-	managed := make(map[string]bool)
+	managed := make(map[string]string)
 	for rows.Next() {
-		var id string
-		if rows.Scan(&id) != nil {
+		var id, project string
+		if rows.Scan(&id, &project) != nil {
 			return
 		}
-		managed[id] = true
+		managed[id] = project
 	}
 	if rows.Err() != nil {
 		return
 	}
 	for i := range tasks {
-		tasks[i].ProjectManaged = tasks[i].RootID == s.root.ID && managed[tasks[i].ID]
+		if tasks[i].RootID == s.root.ID {
+			tasks[i].ProjectID = managed[tasks[i].ID]
+		}
+		tasks[i].ProjectManaged = tasks[i].RootID == s.root.ID && tasks[i].ProjectID != ""
 	}
 }

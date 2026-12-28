@@ -52,5 +52,19 @@ func (s *Service) projectIntentRevisionMatches(ctx context.Context, main Project
 	if revision == pilot.revision() {
 		return revision > 0 || (pilot.ownerRevision > 0 && !pilot.injected && pilot.ExpiresAt.IsZero() && s.currentProjectOwner(ctx, main, pilot))
 	}
+	// A legacy in-flight approval retains its signed original revision only for
+	// its original actor and binding. New proposals always use the native revision.
+	if pilot.ownerRevision > 0 && pilot.ActorID == s.ApprovalUser() && s.currentProjectOwner(ctx, main, pilot) {
+		store, err := s.taskStore(main.RootID)
+		if err != nil {
+			return false
+		}
+		var ok bool
+		err = store.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM project_route_history
+ WHERE root_id=? AND project_id=? AND task_id=? AND root_instance=? AND revision=? AND generation=?
+ AND receipt_revision=0 AND legacy_actor=? AND stopped=0 AND legacy_expiry>0 AND (legacy_expiry=? OR -legacy_expiry=?))`,
+			main.RootID, main.ProjectID, pilot.TaskID, main.RootInstance, main.Revision, pilot.CutoverGeneration, pilot.ActorID, revision, revision).Scan(&ok)
+		return err == nil && ok
+	}
 	return revision < 0 && pilot.ownerRevision == 0 && revision == -pilot.revision() && s.legacyProjectOwnerAccess(ctx, main, pilot)
 }

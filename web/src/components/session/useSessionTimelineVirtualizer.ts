@@ -37,12 +37,13 @@ function estimateSize(item: TimelineItem | undefined): number {
 
 export type TimelineNavigation = {
   virtualized: boolean;
+  reveal: (index: number) => void;
   /** 传进 SessionViewerTimeline 的 `virtual`；未虚拟化时为 null（全量渲染）。 */
   virtual: SessionViewerTimelineVirtual | null;
   /** 视口顶部对应的用户消息序号（1 起）；未虚拟化时返回 0，调用方走 DOM 路径。 */
   currentUserIndex: () => number;
   /** 滚到第 index 条用户消息（1 起）。未虚拟化时返回 false。 */
-  scrollToUserIndex: (index: number) => boolean;
+  scrollToUserIndex: (index: number, align?: "start" | "center") => boolean;
   /** 滚到某个持久 seq。未虚拟化 / 不在时间线内时返回 false。 */
   scrollToSeq: (seq: number) => boolean;
 };
@@ -129,11 +130,11 @@ export function useSessionTimelineVirtualizer({
   }, [userIndexAt, virtualized, virtualizer]);
 
   const scrollToUserIndex = useCallback(
-    (userIndex: number) => {
+    (userIndex: number, align: "start" | "center" = "center") => {
       if (!virtualized) return false;
       const target = seqToIndex.userIndices[userIndex - 1];
       if (target === undefined) return false;
-      virtualizer.scrollToIndex(target, { align: "center" });
+      virtualizer.scrollToIndex(target, { align });
       return true;
     },
     [seqToIndex.userIndices, virtualized, virtualizer],
@@ -159,6 +160,7 @@ export function useSessionTimelineVirtualizer({
           measureElement: virtualizer.measureElement,
         }
       : null,
+    reveal: index => virtualizer.scrollToIndex(index, { align: "start" }),
     currentUserIndex,
     scrollToUserIndex,
     scrollToSeq,

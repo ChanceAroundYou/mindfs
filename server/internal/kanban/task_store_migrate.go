@@ -154,12 +154,24 @@ func (s *TaskStore) migrate() error {
 	if err := s.enableWAL(); err != nil {
 		return err
 	}
+	if err := prepareStopScopeMigration(s.db); err != nil {
+		return err
+	}
 	// 正常启动必须先切换运行时表名。独立演练仍读取旧表，不走此入口。
 	if err := s.upgradeRunflowNames(); err != nil {
 		return err
 	}
 	if err := s.migrateSchema(); err != nil {
 		return err
+	}
+	// Upgrade before recovery, including before the first queue admission.
+	ctx := context.Background()
+	if exists, err := projectExecTablePresent(ctx, s.db, "project_contexts"); err != nil {
+		return err
+	} else if exists {
+		if err := ensureProjectContextSchema(ctx, s.db); err != nil {
+			return err
+		}
 	}
 	// 历史阶段任务 → conversation + 内联 Runflow。必须在所有相关表建好之后跑。
 	// 转换失败只记录、不阻断启动：事务已回滚，任务仍可按旧模型读，下一次启动会再试。
@@ -196,6 +208,9 @@ func migrateTaskSchema(db *sql.DB, retireOutbox bool) error {
 }
 
 func (s *TaskStore) migrateSchema() error {
+	if err := prepareStopScopeMigration(s.db); err != nil {
+		return err
+	}
 	if err := ensureSchemaMigrations(s.db); err != nil {
 		return err
 	}
@@ -417,7 +432,20 @@ func (s *TaskStore) migrateSchema() error {
 	if err := s.migrateRunflowProjections(); err != nil {
 		return err
 	}
-	return s.migrateTaskNodeStates()
+	// Upgrade already-installed guards before normalizing retired states. A
+	// newly rebuilt table can still lack pending_reason at this point; in that
+	// case the node guards are installed after the column is added below.
+	invalidateStopScopeSchemaCache(s.db)
+	if err := MigrateStopScopeSchema(s.db); err != nil {
+		return err
+	}
+	if err := s.migrateTaskNodeStates(); err != nil {
+		return err
+	}
+	// Install guards after schema rebuilds and historical status normalization,
+	// but before this store can start dispatch or startup recovery.
+	invalidateStopScopeSchemaCache(s.db)
+	return MigrateStopScopeSchema(s.db)
 }
 
 func (s *TaskStore) backfillTaskNumbers() error {

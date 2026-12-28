@@ -36,6 +36,7 @@ export type PendingAskPayload = {
 
 export type KanbanTask = {
   project_managed?: boolean;
+  project_id?: string;
   id: string;
   task_number?: number;
   root_id: string;

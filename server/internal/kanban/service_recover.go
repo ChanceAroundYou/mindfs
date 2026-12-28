@@ -34,6 +34,7 @@ type SessionStateProbe interface {
 // pendingComment 是启动恢复要判定的单条未消费留言。
 type pendingComment struct {
 	MessageID, taskID, nodeID, sessionKey string
+	terminalScope                         bool
 }
 
 // RecoverOnStartup 从 message_queue 读尚未消费的留言，再查 adapter session/turn
@@ -44,7 +45,8 @@ type pendingComment struct {
 // 这正是「重启不该把没发过的留言变成用户待办」的收口。
 func RecoverOnStartup(ctx context.Context, store *TaskStore, probe SessionStateProbe) (RecoveryPlan, error) {
 	rows, err := store.db.QueryContext(ctx, `
-SELECT q.id, q.task_id, q.node_id, q.target_session_key
+SELECT q.id, q.task_id, q.node_id, q.target_session_key,
+ EXISTS (SELECT 1 FROM stop_scopes s WHERE s.task_id=q.task_id AND s.terminal=1 AND s.state IN ('sealed','confirmed'))
 FROM message_queue q
 WHERE q.root_id=? AND q.target_kind=? AND q.state=?
 ORDER BY q.seq ASC`, store.root.ID, MessageTargetNode, string(MessageStateQueued))
@@ -55,7 +57,7 @@ ORDER BY q.seq ASC`, store.root.ID, MessageTargetNode, string(MessageStateQueued
 	var pendings []pendingComment
 	for rows.Next() {
 		var p pendingComment
-		if err := rows.Scan(&p.MessageID, &p.taskID, &p.nodeID, &p.sessionKey); err != nil {
+		if err := rows.Scan(&p.MessageID, &p.taskID, &p.nodeID, &p.sessionKey, &p.terminalScope); err != nil {
 			return RecoveryPlan{}, err
 		}
 		pendings = append(pendings, p)
@@ -67,6 +69,10 @@ ORDER BY q.seq ASC`, store.root.ID, MessageTargetNode, string(MessageStateQueued
 	for _, p := range pendings {
 		if p.nodeID == "" || strings.TrimSpace(p.sessionKey) == "" {
 			// 未绑定或还没定到会话：留言没发出去过，留在队列里，不算未知。
+			continue
+		}
+		if p.terminalScope {
+			plan.markUnknown(ctx, store, p)
 			continue
 		}
 		if probe == nil {

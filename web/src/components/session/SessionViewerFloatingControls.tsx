@@ -2,7 +2,7 @@ import React from "react";
 import { ScrollToBottomButton } from "../common/ScrollToBottomButton";
 
 export function SessionViewerFloatingControls(props: any) {
-  const { showJumpToLatest, sessionKey, composerOverlayInset, cancelTargetSeqScroll, targetSeq, targetSeqScrollKeyRef, targetSeqRequestKey, shouldStickToBottomRef, setShowJumpToLatest, stickSessionToBottom, t, themeColor } = props;
+  const { showJumpToLatest, sessionKey, onJumpToTurn, composerOverlayInset, cancelTargetSeqScroll, targetSeq, targetSeqScrollKeyRef, targetSeqRequestKey, shouldStickToBottomRef, setShowJumpToLatest, stickSessionToBottom, t, themeColor } = props;
   return (showJumpToLatest ? (
           <div
             style={{
@@ -18,6 +18,8 @@ export function SessionViewerFloatingControls(props: any) {
           >
             <ScrollToBottomButton
               label={t("session.jumpLatest")}
+              onJumpToTurn={onJumpToTurn}
+              jumpToTurnLabel={t("session.jumpTurnHint")}
               onClick={() => {
                 cancelTargetSeqScroll();
                 if (targetSeq) {

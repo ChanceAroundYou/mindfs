@@ -6,14 +6,14 @@ import { ManagedTaskList } from "../src/components/task/ManagedTaskList";
 import { managedTasks } from "../src/components/task/managedTasks";
 
 vi.mock("../src/components/task/managedTasks", () => ({ managedTasks: vi.fn() }));
-vi.mock("../src/i18n", () => ({ useI18n: () => ({ t: (key: string, params?: { count?: number }) => params?.count == null ? key : `${key}:${params.count}` }) }));
+vi.mock("../src/i18n", () => ({ useI18n: () => ({ locale: "en-US", t: (key: string, params?: { count?: number }) => params?.count == null ? key : `${key}:${params.count}` }) }));
 
 const task = (id: string, status: KanbanTask["status"], extra: Partial<KanbanTask> = {}): KanbanTask => ({
   id, root_id: "root", task_template_id: "", task_template_name: "", status,
   created_at: "", updated_at: "", ...extra,
 });
 const entries = vi.mocked(managedTasks);
-const props = { root: "root", node: "node", tasks: [] as KanbanTask[], pilots: undefined, onRecovery: vi.fn(), onOpenTask: vi.fn() };
+const props = { root: "root", node: "node", tasks: [] as KanbanTask[], managedTasks: undefined, onOpenTask: vi.fn() };
 const render = (overrides: Partial<Parameters<typeof ManagedTaskList>[0]> = {}) => renderToStaticMarkup(createElement(ManagedTaskList, { ...props, ...overrides }));
 
 beforeEach(() => { vi.clearAllMocks(); });
@@ -22,26 +22,26 @@ describe("ManagedTaskList", () => {
   it("renders nothing when there are no managed tasks", () => {
     entries.mockReturnValue([]);
     expect(render()).toBe("");
-    expect(entries).toHaveBeenCalledWith("root", "node", [], undefined);
+    expect(entries).toHaveBeenCalledWith("root", "node", [], undefined, undefined);
   });
 
   it("shows actual task status separately from an access problem", () => {
-    entries.mockReturnValue([{ task: task("secret-task-id", "running", { name: "Build", last_error: "very long internal error" }), needsAttention: true }]);
+    entries.mockReturnValue([{ task: task("secret-task-id", "running", { name: "Build", last_error: "very long internal error" }) }]);
     const html = render();
     expect(html).toContain('class="pr-plan pr-managed"');
     expect(html).toContain('name="project-overview"');
     expect(html).toContain('data-status="running"');
     expect(html).toContain("task.status.running");
-    expect(html).toContain('class="pr-managed-dot"');
-    expect(html).toContain('class="pr-managed-check"');
+    expect(html).not.toContain('class="pr-managed-dot"');
+    expect(html).toContain('class="pr-managed-row"');
     expect(html).not.toContain("very long internal error");
     expect(html).not.toContain("secret-task-id");
   });
 
   it("shows waiting for an answer, and uses task names or the first message without an internal id", () => {
     entries.mockReturnValue([
-      { task: task("secret-a", "running", { pending_asks: [{ id: "ask", source: "router" }] }), needsAttention: false },
-      { task: task("secret-b", "success", { name: "Done" }), needsAttention: false },
+      { task: task("secret-a", "running", { pending_asks: [{ id: "ask", source: "router" }] }) },
+      { task: task("secret-b", "success", { name: "Done" }) },
     ]);
     const html = render({ firstInputs: { "secret-a": "\n  First request  \nother line" } });
     expect(html).toContain("First request");
@@ -55,8 +55,8 @@ describe("ManagedTaskList", () => {
   });
   it("keeps the task number, title and status without board decorations or actions", () => {
     entries.mockReturnValue([
-      { task: task("a", "running", { name: "Build", task_number: 300, create_worktree: true, worktree_path: "work" }), needsAttention: false },
-      { task: task("b", "success", { name: "Done", task_number: 301, create_worktree: true, worktree_built: true }), needsAttention: false },
+      { task: task("a", "running", { name: "Build", task_number: 300, create_worktree: true, worktree_path: "work" }) },
+      { task: task("b", "success", { name: "Done", task_number: 301, create_worktree: true, worktree_built: true }) },
     ]);
     const html = render();
     expect(html).toContain("#300");
@@ -68,26 +68,25 @@ describe("ManagedTaskList", () => {
     expect(html.match(/<button /g)).toHaveLength(2);
   });
 
-  it("opens the task and its access recovery separately", () => {
+  it("opens every part of a row through its single task button", () => {
     const item = task("click-task", "pending", { name: "Task" });
     const onOpenTask = vi.fn();
-    const onRecovery = vi.fn();
-    entries.mockReturnValue([{ task: item, needsAttention: true }]);
-    const tree = ManagedTaskList({ ...props, onOpenTask, onRecovery }) as any;
+    entries.mockReturnValue([{ task: item }]);
+    const tree = ManagedTaskList({ ...props, onOpenTask }) as any;
     const list = tree.props.children[1];
     const row = list.props.children[0];
-    row.props.children[0].props.onClick();
-    row.props.children[1].props.onClick();
+    row.props.children.props.onClick();
     expect(onOpenTask).toHaveBeenCalledWith(item);
-    expect(onRecovery).toHaveBeenCalledWith(item.id);
+    expect(row.props.children.type).toBe("button");
+    expect(row.props.children.props.children).toHaveLength(4);
   });
 
   it("distinguishes pending, started, approval, and attachment-only titles", () => {
     entries.mockReturnValue([
-      { task: task("internal-a", "pending", { name: "internal-a", task_number: 8 }), needsAttention: false },
-      { task: task("internal-b", "pending", { started_at: "2026-01-01" }), needsAttention: false },
-      { task: task("internal-c", "pending", { pending_approval: { kind: "gate" } }), needsAttention: true },
-      { task: task("internal-d", "running", { router_ask: { question: "answer?" } }), needsAttention: false },
+      { task: task("internal-a", "pending", { name: "internal-a", task_number: 8 }) },
+      { task: task("internal-b", "pending", { started_at: "2026-01-01" }) },
+      { task: task("internal-c", "pending", { pending_approval: { kind: "gate" } }) },
+      { task: task("internal-d", "running", { router_ask: { question: "answer?" } }) },
     ]);
     const html = render({ firstInputs: { "internal-a": "[file: /secret/path]", "internal-b": "[file: /secret/other]" } });
     expect(html).toContain("#8");
@@ -98,14 +97,26 @@ describe("ManagedTaskList", () => {
     expect(html).not.toContain("internal-");
     expect(html).not.toContain("/secret/");
   });
+
+  it("shows only the matching Run review as ordinary row status", () => {
+    const item = task("reviewed", "pending", { name: "Review", runflow_id: "current" });
+    entries.mockReturnValue([{ task: item, review: { run_id: "current", state: "review_timeout" } }]);
+    const renderReview = (run_id: string) => {
+      entries.mockReturnValue([{ task: item, review: { run_id, state: "review_timeout" } }]);
+      return render({ managedTasks: [{ task_id: item.id, review: { run_id, state: "review_timeout" } }] });
+    };
+    expect(renderReview("current")).toContain("Review timed out");
+    expect(renderReview("current")).toContain('class="pr-managed-row"');
+    expect(renderReview("stale")).not.toContain("Review timed out");
+  });
 });
 
 describe("managed task refresh identity", () => {
   it("changes only when the task set changes, not ordering or access state", async () => {
     const { managedTaskIdentity, managedTaskRefreshRequired } = await import("../src/components/task/useProjectWorkspace");
-    const a = { task_id: "a", eligible: true, expires_at: "" };
-    const b = { task_id: "b", eligible: false, expires_at: "" };
-    expect(managedTaskIdentity([a, b])).toBe(managedTaskIdentity([b, { ...a, eligible: false }, a]));
+    const a = { task_id: "a", review: { run_id: "run-a", state: "review_timeout" } };
+    const b = { task_id: "b" };
+    expect(managedTaskIdentity([a, b])).toBe(managedTaskIdentity([b, { ...a, review: { run_id: "run-a", state: "review_timeout" } }, a]));
     expect(managedTaskIdentity([a])).not.toBe(managedTaskIdentity([a, b]));
     expect(managedTaskIdentity(undefined)).toBe("[]");
     const key = managedTaskIdentity([a]);

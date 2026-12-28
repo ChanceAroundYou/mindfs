@@ -324,6 +324,9 @@ func (s *Service) retryWorkflowNodeBound(ctx context.Context, rootID, taskID, ru
 	if err != nil {
 		return RunflowNode{}, err
 	}
+	if err := rejectActiveTerminalScope(ctx, store, task.ID); err != nil {
+		return RunflowNode{}, err
+	}
 	// 显式重试是用户对失败/未知证据的处理动作，可以重开一个已进入 fail/cancelled
 	// 的终态任务。
 	run, found, err := s.runflowForTask(ctx, store, task.ID)

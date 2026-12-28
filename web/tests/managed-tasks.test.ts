@@ -1,35 +1,41 @@
 import { describe, expect, it } from "vitest";
 import { managedTasks } from "../src/components/task/managedTasks";
-import type { Workspace } from "../src/services/task/projectWorkspace";
 import type { KanbanTask } from "../src/shared/taskTypes";
+import type { ManagedTasks } from "../src/components/task/managedTasks";
 
 function task(id: string, fields: Partial<KanbanTask> = {}): KanbanTask {
   return { id, root_id: "root", status: "pending", task_template_id: "", task_template_name: "", created_at: "", updated_at: "", ...fields };
 }
-function pilot(task_id: string, eligible = true): NonNullable<Workspace["pilots"]>[number] {
-  return { task_id, eligible, expires_at: "" };
-}
-
 describe("managedTasks", () => {
-  it("joins old pilot rows and new task flags without leaking other roots or nodes", () => {
+  it("shows actual project-managed tasks without leaking other roots, nodes, or archived cards", () => {
     const local = task("local", { project_managed: true });
-    const old = task("old", { _nodeId: "node" });
-    const tasks = [task("old", { _nodeId: "other" }), local, old, old,
+    const localWithReview = task("old", { _nodeId: "node", project_managed: true, runflow_id: "run-old" });
+    const tasks = [task("old", { _nodeId: "other", project_managed: true }), local, localWithReview, localWithReview,
       task("foreign", { _nodeId: "other", project_managed: true }),
       task("wrong-root", { root_id: "else", project_managed: true }),
       task("archived", { archived_at: "today", project_managed: true }), task("unmanaged")];
-    expect(managedTasks("root", "node", tasks, [pilot("old"), pilot("old"), pilot("missing"), pilot("foreign")]))
-      .toEqual([{ task: local, needsAttention: false }, { task: old, needsAttention: false }]);
-    expect(managedTasks("root", "", tasks, [pilot("old")])).toEqual([]);
+    const summaries: ManagedTasks = [{ task_id: "old", review: { run_id: "run-old", state: "review_timeout" } }, { task_id: "unmanaged" }];
+    expect(managedTasks("root", "node", tasks, summaries)).toEqual([
+      { task: local, review: undefined }, { task: localWithReview, review: summaries[0].review },
+    ]);
+    expect(managedTasks("root", "", tasks, summaries)).toEqual([]);
   });
 
-  it("keeps unavailable management separate from the real task status", () => {
+  it("does not treat a summary entry as management or alter actual task status", () => {
     const running = task("run", { status: "running", project_managed: true });
     const pending = task("wait", { project_managed: true });
-    const result = managedTasks("root", "node", [pending, running], [pilot("run", false), pilot("run"), pilot("wait")]);
-    expect(result).toEqual([{ task: running, needsAttention: true }, { task: pending, needsAttention: false }]);
+    const result = managedTasks("root", "node", [pending, running], [{ task_id: "run" }, { task_id: "wait" }, { task_id: "unmanaged" }]);
+    expect(result).toEqual([{ task: running, review: undefined }, { task: pending, review: undefined }]);
     expect(running.status).toBe("running");
-    expect(managedTasks("root", "node", [running], undefined)).toEqual([{ task: running, needsAttention: false }]);
+    expect(managedTasks("root", "node", [task("unmanaged")], [{ task_id: "unmanaged" }])).toEqual([]);
+    expect(managedTasks("root", "node", [running], undefined)).toEqual([{ task: running, review: undefined }]);
+  });
+
+  it("keeps neighboring projects under the same root separate", () => {
+    const own = task("own", { project_managed: true, project_id: "mine" });
+    const other = task("other", { project_managed: true, project_id: "theirs" });
+    expect(managedTasks("root", "node", [own, other], [{ task_id: "other" }], "mine"))
+      .toEqual([{ task: own, review: undefined }]);
   });
 
   it("orders asks, actual problems, running, pending and completed while preserving each group's order", () => {

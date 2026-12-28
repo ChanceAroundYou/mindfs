@@ -15,6 +15,12 @@ import (
 	"mindfs/server/internal/kanban"
 )
 
+type explicitProjectApprovals struct {
+	*kanban.PendingAskApprovalLifecycle
+}
+
+func (explicitProjectApprovals) RequiresProjectApproval(kanban.TaskApprovalRequest) bool { return true }
+
 type projectApprovalModelFunc func(context.Context, kanban.RouterAgentRequest) (kanban.RouterAgentResult, error)
 
 func (f projectApprovalModelFunc) RunRouterTurn(ctx context.Context, req kanban.RouterAgentRequest) (kanban.RouterAgentResult, error) {
@@ -49,7 +55,7 @@ func testProjectApprovalHTTP(t *testing.T, adapter, recovery string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	f.svc.SetApprovalCreator(f.lifecycle)
+	f.svc.SetApprovalCreator(explicitProjectApprovals{f.lifecycle})
 	f.svc.SetApprovalUserProvider(func() string { return "acct-1" })
 	f.svc.SetRouterConfig(kanban.RouterConfig{Mode: kanban.RouterModeShadow, Agent: adapter})
 	var turns atomic.Int32
@@ -84,20 +90,12 @@ func testProjectApprovalHTTP(t *testing.T, adapter, recovery string) {
 		if in.TaskID == "" {
 			continue
 		}
-		cutover := kanban.ProjectCutoverRequest{RootID: f.root.ID, TaskID: f.taskID, Binding: binding}
-		if _, err := store.ProjectCutover().Freeze(ctx, cutover); err != nil {
-			t.Fatal(err)
-		}
-		cutover.ExpectedGeneration = 1
-		state, err := store.ProjectCutover().SwitchToProject(ctx, cutover)
+		state, err := store.ProjectCutover().CurrentOwner(ctx, kanban.ProjectCutoverQuery{RootID: f.root.ID, TaskID: f.taskID, Binding: binding})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := f.svc.SetProjectDialogActionPilot(&kanban.ProjectDialogActionPilot{
-			ActorID: "acct-1", ProjectID: ref.ProjectID, RootID: ref.RootID, RootInstance: ref.RootInstance,
-			TaskID: f.taskID, BindingRevision: ref.Revision, CutoverGeneration: state.Generation, ExpiresAt: time.Now().Add(time.Hour),
-		}); err != nil {
-			t.Fatal(err)
+		if state.Owner != kanban.ProjectCutoverSideProject {
+			t.Fatal("native project not active")
 		}
 	}
 

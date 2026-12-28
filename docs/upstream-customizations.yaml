@@ -10584,6 +10584,7 @@ groups:
     files:
       - server/internal/kanban/types.go
       - server/internal/kanban/task_store.go
+      - server/internal/kanban/stop_scope_terminal_recovery.go
       - server/internal/kanban/task_store_scan.go
       - server/internal/kanban/task_store_migrate.go
       - server/internal/kanban/task_store_archive.go
@@ -10642,7 +10643,7 @@ groups:
       - 'server/internal/kanban/task_store_archive.go:func (s *TaskStore) ListTasksDueForArchive('
       - 'server/internal/kanban/task_store_archive.go:func (s *TaskStore) TaskRelatedSessionKeys('
       - 'server/internal/kanban/task_store.go:, "archive_dismissed_at = '''''
-      - 'server/internal/kanban/task_store.go:archived_at = '''', archive_dismissed_at = '''', updated_at'
+      - "server/internal/kanban/stop_scope_terminal_recovery.go:completed_at='', archived_at='', archive_dismissed_at='', updated_at"
       - 'server/internal/kanban/task_store.go:ArchivedAfter string'
       - 'server/internal/kanban/task_store.go:(updated_at > ? OR archived_at > ?)'
       - 'server/internal/api/http_tasks.go:ArchivedAfter: r.URL.Query().Get("archived_after"),'
@@ -10700,6 +10701,7 @@ groups:
       - server/internal/kanban/service_user_turn.go
       - server/internal/kanban/router_brief.go
       - server/internal/kanban/task_store.go
+      - server/internal/kanban/stop_scope_terminal_recovery.go
       - server/internal/kanban/service_run_moves.go
       - server/internal/api/http_tasks.go
       - server/internal/api/http_routes.go
@@ -10726,7 +10728,7 @@ groups:
       - 'server/internal/kanban/workflow_engine.go:// Run 级结算（成功/失败/取消）都不直接落任务状态：成功要任务级验收，'
       - 'server/internal/kanban/service_user_turn.go:if isTerminalStatus(ProjectStatusFromRun(run)) || runflowEnded(run) {'
       - 'server/internal/kanban/router_brief_views.go:if isTerminalStatus(derived) {'
-      - 'server/internal/kanban/task_store.go:func (s *TaskStore) ReopenTask(ctx context.Context, taskID string) error {'
+      - 'server/internal/kanban/stop_scope_terminal_recovery.go:func (s *TaskStore) ReopenTask(ctx context.Context, taskID string) error {'
       - 'server/internal/kanban/service_run_moves.go:func (s *Service) Reopen(ctx context.Context, in MoveInput) (TaskDetail, error) {'
       - 'server/internal/api/http_tasks.go:func (h *HTTPHandler) handleKanbanTaskReopen(w http.ResponseWriter, r *http.Request) {'
       - 'server/internal/api/http_routes.go:r.Post("/api/tasks/{id}/reopen", h.handleKanbanTaskReopen)'
@@ -25246,6 +25248,10 @@ groups:
       - server/internal/kanban/project_closeout_acceptance.go
       # #310 对照原要求核读完整交付，保留有据裁决，防止工具超时卡死或迟到通过覆盖返修。
       - docs/project-owner-decision-verification.md
+      # #313 负责人证据读取授权与分页验证，以及 #317 集成发布核验记录。
+      - docs/analysis/project-router-owner-evidence-verification.md
+      - docs/analysis/project-router-owner-evidence-verification-tests.txt
+      - docs/analysis/owner-evidence-317-release.md
       - server/internal/kanban/project_closeout_owner_evidence.go
       - server/internal/kanban/project_closeout_owner_decision.go
       - server/internal/kanban/project_closeout_tiered_test.go
@@ -25284,8 +25290,6 @@ groups:
       - server/internal/kanban/project_acceptance_recovery.go
       - server/internal/kanban/project_acceptance_recovery_test.go
       - server/internal/api/http_task_acceptance_recovery_test.go
-      - web/src/i18n/locales/projectAcceptanceRecovery.ts
-      - web/tests/project-acceptance-recovery.test.ts
       - server/internal/kanban/project_closeout_recovery.go
       - server/internal/kanban/project_closeout_recovery_test.go
       - server/internal/kanban/project_completion_items.go
@@ -25486,7 +25490,6 @@ groups:
       - web/src/i18n/locales/zh-CN-projects.ts
       - web/src/services/task/crud.ts
       - web/tests/task-board-view.test.mjs
-      - web/tests/task-project-pilot.test.ts
       - server/internal/kanban/project_workspace_plan_test.go
       - web/tests/project-workspace-layout.test.mjs
       - web/tests/project-plan-row.test.ts
@@ -25498,9 +25501,6 @@ groups:
       - cli/cmd/router_task_tuning.go
       - cli/cmd/startup_apply.go
       - server/internal/kanban/service_router.go
-      - web/src/services/task/projectPilot.ts
-      - web/src/components/task/useTaskRecovery.ts
-      - web/src/components/task/ProjectTaskRecovery.tsx
       - server/internal/api/http_project_pilot_control.go
       - server/app/project_pilot_control.go
       - server/app/project_pilot_initialize.go
@@ -25914,13 +25914,10 @@ groups:
       # G-WTQ：Project Router 13 本机单任务试点只读预检——复用 ResolveTask/ResolveMain
       # 与试点资格判定汇出当前方、代次、冻结、未决认领、主对话同代绑定与试点原因；
       # 未绑定与丢绑定分开报告，工具可见不等于动作获授权，不开启试点不写任何账本。
-      - server/internal/kanban/project_pilot_preflight.go
       - server/internal/api/http_routes.go
-      - server/internal/api/http_task_project_pilot.go
       # G-WTQ：Project Router 14 单任务受控操作——每次调用只推进状态机一步，按 root/task/
       # 期望代次/权威同代主上下文校验；未决、错代、未冻结原样报错不吞，试点登记须正 TTL
       # 且 CAS 唯一不抢占、资格不足即撤，不授予权限、不调模型、不改线上状态。
-      - server/internal/kanban/project_pilot_control.go
       # 工作树收尾不把登记消失当作产物已归档。未知文件保留原件，交主控核验。
       - server/internal/gitview/worktree_cleanup.go
       # G-WTQ：Project Router 2a 项目唯一负责人、多对话上下文隔离与回合授权绑定。
@@ -26118,7 +26115,6 @@ groups:
       - server/internal/kanban/project_cutover.go
       - server/internal/kanban/project_cutover_schema.go
       - server/internal/kanban/project_cutover_claims.go
-      - server/internal/kanban/project_cutover_transitions.go
       # G-WTQ：任务唤醒按 ProjectCutover 真实归属分组投递；冻结/失配保留待投，
       # 认领后走旧会话或项目主对话，以原始收据证据结清。
       - server/internal/kanban/project_wake_route.go
@@ -26217,7 +26213,6 @@ groups:
       # #299 同条件重试核对最新失败动作与用户确认，未知结果不重复执行，预检和界面只读。
       - server/internal/kanban/project_acceptance_recovery_test.go
       - server/internal/api/http_task_acceptance_recovery_test.go
-      - web/tests/project-acceptance-recovery.test.ts
       - server/internal/api/project_closeout_integration_test.go
       - server/internal/kanban/project_closeout_recovery_test.go
       - server/internal/kanban/project_completion_items_test.go
@@ -26247,7 +26242,6 @@ groups:
       - server/internal/agent/claude/project_isolation_test.go
       # 任务模型独立热切，保留项目主对话和 Worker 的显式配置。
       - cli/cmd/router_task_tuning_test.go
-      - web/tests/task-project-pilot.test.ts
       - server/internal/api/project_action_approval_integration_test.go
       - server/app/project_pilot_control_test.go
       # 真实 app-server 与隔离模型接口验证回包、跨轮解绑、取消、热切和复核拒绝失效证据。
@@ -26591,8 +26585,6 @@ groups:
       - server/internal/kanban/project_review_notifications.go:projectReviewInRoot
       - 'server/internal/kanban/project_review_owner_test.go:func TestProjectReviewSharedDatabase('
       - server/internal/kanban/project_acceptance_recovery.go:TaskAcceptanceRecovery
-      - server/internal/api/http_task_project_pilot.go:svc.TaskAcceptanceRecovery
-      - web/src/components/task/ProjectTaskRecovery.tsx:AcceptanceStatus
       - server/internal/kanban/project_review_scope.go:projectPriorReview
       # 未知或工具失败的复核可由负责人按普通只读策略重新发起；旧回执保留且在途防重，验收判据独立。
       - 'server/internal/kanban/project_acceptance_recovery_test.go:func TestProjectReviewReissueAfterUnknownOrFailure('
@@ -26640,7 +26632,6 @@ groups:
       - 'server/app/project_peer_status_test.go:func TestProjectPeerStatusTargetRechecksBindingAndAuthority('
       - 'server/app/project_peer_status_test.go:func TestProjectPeerStatusProductionGovernance('
       - 'server/internal/kanban/project_owner_policy_test.go:func TestProjectOwnerRejectsUndatedLegacyPilot('
-      - 'server/internal/kanban/project_pilot_control.go:func (s *Service) BindProjectTask('
       - 'server/internal/kanban/project_dialog_tasks.go:task_seq'
       - 'server/internal/kanban/project_workspace_plan_test.go:func TestProjectWorkspacePlanMultipleEntriesAndLegacy('
       - 'server/internal/kanban/project_search_code_test.go:func TestProjectWorkerHistoryStaysOnOriginalTask('
@@ -26651,13 +26642,10 @@ groups:
       - 'server/internal/kanban/project_intake_intent_test.go:func TestProjectIntakeRecordsExactRequestAndDispatchIntent('
       - 'server/internal/kanban/project_dialog_tasks_test.go:func TestProjectIntakeSplitIsScopedToMessage('
       - 'server/internal/kanban/project_pilot_control_test.go:func TestTaskProjectManagementProjection('
-      - 'web/src/components/task/ProjectTaskRecovery.tsx:export function ProjectTaskRecovery('
-      - 'web/src/components/task/ProjectTaskRecovery.tsx:ariaLabel={t("pr.pickTask")}'
       - 'web/src/components/task/TaskDetailPanel.tsx:projectManaged={task.project_managed}'
       - 'server/internal/kanban/project_attachment.go:func workspaceUploads('
       - 'server/internal/kanban/project_browser.go:func inspectProjectTrace('
       - 'server/internal/kanban/project_media.go:func projectImage('
-      - 'server/internal/kanban/project_observation.go:func projectPreflight('
       - 'server/internal/api/project_context_capability_test.go:func TestProjectCodexImage('
       - 'server/internal/kanban/project_attachment_test.go:func TestProjectAttachments('
       - 'server/internal/kanban/project_browser_test.go:func TestProjectBrowserInspect('
@@ -26681,7 +26669,6 @@ groups:
       - 'web/tests/project-workspace-layout.test.mjs:project chat has no persistent pause control'
       - 'server/internal/api/http_project_workspace.go:if err = v.Access.IssueRead(ctx); err != nil {'
       - 'server/app/project_workspace_test.go:an explicit message should renew access on the same main session'
-      - 'server/app/project_pilot_control_test.go:command("revoke_read", snap()), 400'
       - 'server/app/project_workspace_test.go:func TestProjectWorkspaceAccountChat('
       - 'server/internal/api/http_project_workspace.go:!corsOriginAllowed(h.AppContext.GetPreferences(), origin)'
       - 'server/internal/api/project_workspace_status.go:func (h *HTTPHandler) projectOriginAllowed('
@@ -26722,15 +26709,10 @@ groups:
       - 'server/app/router_live_test.go:func TestRouterTaskSelectionAtBootAndReload('
       - 'server/internal/kanban/router_live_test.go:func TestTaskRouterSelectionIsolatedFromProject('
       - 'server/internal/kanban/service_router.go:config := s.taskRouterConfig()'
-      - 'web/src/services/task/projectPilot.ts:export function getProjectPilotActions('
-      - 'server/internal/api/http_project_pilot_control.go:func (h *HTTPHandler) handleTaskProjectPilot('
       - 'server/internal/api/project_context_capability_test.go:func TestLCProjectClaudeReadSendNeedsRuntimeEvidence('
       - 'server/internal/api/project_context_capability_test.go:func TestLCProjectCodexReadDialog('
       - 'server/internal/controlsync/project_read_mandate_atomic_test.go:func TestProjectReadMandateRevokeRequiresOriginalRef('
       - 'server/internal/api/project_action_approval_integration_test.go:func TestProjectApprovalHTTPStartsOriginalRunOnce('
-      - 'server/app/project_pilot_control_test.go:func TestLCProjectPilotOperator('
-      - 'server/app/project_pilot_initialize.go:func (src *projectDialogReadGrantSource) initialPilotSnapshot('
-      - 'server/app/project_pilot_control_test.go:func TestLCProjectPilotRootRegistration('
       - 'server/app/project_workspace_test.go:func TestProjectWorkspace('
       - 'server/internal/api/http_project_workspace.go:func (h *HTTPHandler) handleProjectWorkspace('
       # 先按来源分离整轮再分页，避免委派和回执冒充用户对话、挤掉更早的答复。
@@ -26748,8 +26730,6 @@ groups:
       - 'server/internal/kanban/router_agent_override_test.go:func TestRouterSessionIsolationOnSelectionChange('
       - 'server/internal/kanban/service_completion_verifier_codex.go:func (s *Service) verifyCodexCompletion('
       - 'server/internal/kanban/service_completion_verifier_codex_test.go:func TestCodexVerifierRequiresCurrentEvidence('
-      - 'server/internal/api/http_routes.go:/api/tasks/{id}/project-pilot-preflight'
-      - 'server/internal/api/http_task_project_pilot_test.go:func TestTaskProjectPilotPreflight('
       - 'server/internal/kanban/project_router_prompt.md:Project Router'
       - 'server/internal/kanban/project_turn_lifecycle.go:func (rs *RouterService) checkQuietProjectTurns('
       - 'server/internal/kanban/project_context_turns.go:DeveloperInstructions: projectRouterInstructions(),'
@@ -27214,7 +27194,6 @@ groups:
       - 'server/internal/kanban/project_action_executor.go:func (e *projectRunflowActionExecutor) Lookup('
       - 'server/internal/kanban/project_action_turn_test.go:func TestLCProjectActionSubmitIntegration('
       # G-WTQ：Project Router 12 项目主对话单任务试点动作工具锚点。
-      - 'server/internal/kanban/project_dialog_action.go:func (s *Service) SetProjectDialogActionPilot('
       - 'server/internal/kanban/project_multi.go:func (s *Service) ProjectDialogActionPilotStatus('
       - 'server/internal/kanban/project_dialog_action.go:func validateProjectDialogActionTarget('
       - 'server/internal/kanban/project_dialog_action.go:func (rs *RouterService) projectDialogActionOptions('
@@ -27225,17 +27204,9 @@ groups:
       - 'server/internal/kanban/project_action_intent.go:func (o *ProjectOwnership) ProjectActionIntent('
       - 'server/internal/kanban/project_action_intent_test.go:func TestLCProjectActionIntent('
       # G-WTQ：Project Router 13 本机单任务试点只读预检锚点。
-      - 'server/internal/kanban/project_pilot_preflight.go:func (s *Service) ProjectPilotPreflight('
       # 持久登记与短期授权分离，重启恢复且仅原操作者、绑定和代次可显式续登记。
-      - 'server/internal/kanban/project_pilot_store.go:func registerPilot('
-      - 'server/internal/kanban/project_pilot_store.go:func revokePilot('
       - 'server/internal/kanban/project_pilot_recovery_test.go:func TestLCProjectPilotRecovery('
       # G-WTQ：Project Router 14 单任务受控操作锚点。
-      - 'server/internal/kanban/project_pilot_control.go:func (s *Service) ProjectPilotFreezeTask('
-      - 'server/internal/kanban/project_pilot_control.go:func (s *Service) ProjectPilotSwitchToProjectTask('
-      - 'server/internal/kanban/project_pilot_control.go:func (s *Service) ProjectPilotRollbackToLegacyTask('
-      - 'server/internal/kanban/project_pilot_control.go:func (s *Service) ProjectPilotRegister('
-      - 'server/internal/kanban/project_pilot_control.go:func (s *Service) ProjectPilotRevoke('
       - 'server/internal/kanban/project_pilot_control_test.go:func TestLCProjectPilotControl('
       # 同一项目内预检只看本任务，获批动作不得换图，旧结算回合须等同代、同 Run 收件。
       - 'server/internal/kanban/project_pilot_preflight_test.go:func TestLCProjectPilotPreflightOtherTask('
@@ -27248,7 +27219,6 @@ groups:
       - 'server/internal/kanban/router_coordinate_shared_test.go:func TestLCSharedRootMaintenance('
       - 'server/internal/kanban/project_pilot_recovery_test.go:func TestLCProjectPilotRecoverySharedDevice('
       - 'server/internal/kanban/project_pilot_recovery_test.go:func TestLCProjectPilotRecoveryArchive('
-      - 'server/internal/kanban/project_pilot_store.go:project_pilot_release_on_archive'
       # 工具回执区分已申请、已授权与实际执行。严格工具显式 continue 仍保留原绑定。
       - 'server/internal/kanban/project_action_turn.go:approval_requested'
       - 'server/internal/kanban/project_action_resume_snapshot.go:type projectApprovalRequested struct'
@@ -27276,9 +27246,6 @@ groups:
       - 'server/internal/kanban/project_cutover.go:func (c *ProjectCutoverStore) CurrentOwner('
       - 'server/internal/kanban/project_cutover_claims.go:func (c *ProjectCutoverStore) ClaimExecution('
       - 'server/internal/kanban/project_cutover_claims.go:func (c *ProjectCutoverStore) SettleExecution('
-      - 'server/internal/kanban/project_cutover_transitions.go:func (c *ProjectCutoverStore) Freeze('
-      - 'server/internal/kanban/project_cutover_transitions.go:func (c *ProjectCutoverStore) SwitchToProject('
-      - 'server/internal/kanban/project_cutover_transitions.go:func (c *ProjectCutoverStore) RollbackToLegacy('
       - 'server/internal/kanban/project_cutover_test.go:func TestLCProjectCutover(t *testing.T) {'
       - 'server/internal/kanban/project_cutover_barrier_test.go:func lcCutoverTestBarriers('
       # G-WTQ：Project Router 8c 单任务执行入口认领协议锚点。
@@ -28818,15 +28785,93 @@ groups:
       - 'web/src/app/AppRootView.tsx:<MobileNavigation'
 
   - id: G-WUV
-    title: Project Router 取消逐卡授权与返修治理实施方案
-    kind: docs
+    title: Project Router 取消逐卡授权与返修治理
+    kind: fix
     symptom: 点击项目任务状态跳到权限恢复面板，依赖续接与重复返工混在同一计数，执行状态相互矛盾。
     why: 固定旧试点退出边界、任务工作树取舍、证据复用和停止重复派发的验收用例，防止只隐藏按钮或误删执行回执。
     files:
+      - server/internal/api/http_project_native_intake_test.go
+      - server/internal/kanban/project_run_restart_test.go
+      - server/internal/kanban/stop_scope_schema_compat_test.go
+      - server/internal/kanban/project_run_restart.go
       - docs/plans/2026-12-28-project-router-task-management.md
+      - server/app/project_owner_evidence_test.go
+      - server/internal/kanban/project_closeout_owner_binding_test.go
+      - server/internal/kanban/project_cutover_transitions_history_test.go
+      - server/internal/kanban/project_native.go
+      - server/internal/kanban/project_native_intake.go
+      - server/internal/kanban/project_native_intake_atomic_test.go
+      - server/internal/kanban/project_native_test.go
+      - server/internal/kanban/project_pilot_control_history_test.go
+      - server/internal/kanban/project_preflight_history_test.go
+      - server/internal/kanban/project_registration_history_test.go
+      - server/internal/kanban/project_repair_cycle_regression_test.go
+      - server/internal/kanban/project_repair_fact.go
+      - server/internal/kanban/project_task_visibility.go
+      - server/internal/kanban/stop_scope_terminal_recovery.go
+      - server/internal/kanban/stop_scope_terminal_recovery_test.go
+      - server/internal/kanban/stop_scope_terminal_regression_test.go
+      - web/src/i18n/locales/projectReviewStatus.ts
     tests:
+      - server/internal/api/http_project_native_intake_test.go
+      - server/internal/kanban/project_run_restart_test.go
+      - server/internal/kanban/stop_scope_schema_compat_test.go
       - web/tests/managed-task-list.test.ts
       - server/internal/kanban/project_repair_test.go
+      - server/app/project_owner_evidence_test.go
+      - server/internal/kanban/project_closeout_owner_binding_test.go
+      - server/internal/kanban/project_native_intake_atomic_test.go
+      - server/internal/kanban/project_native_test.go
+      - server/internal/kanban/project_repair_cycle_regression_test.go
+      - server/internal/kanban/stop_scope_terminal_recovery_test.go
+      - server/internal/kanban/stop_scope_terminal_regression_test.go
+      - server/internal/api/http_task_project_pilot_test.go
     anchors:
+      - 'server/internal/api/http_project_native_intake_test.go:func TestProjectNativeIntakeRetryReusesPostedProposal('
+      - 'server/internal/kanban/project_run_restart_test.go:func TestProjectNewRunAcceptsBoundProjectUserMessage('
+      - 'server/internal/kanban/stop_scope_schema_compat_test.go:func TestStopScopeSchemaCompletesAfterLegacyTableUpgrade('
       - 'docs/plans/2026-12-28-project-router-task-management.md:同一缺陷没有新事实时，新增写入派发为零。'
       - 'docs/plans/2026-12-28-project-router-task-management.md:任务整行只有一个详情入口。'
+      - 'server/internal/kanban/project_native.go:CREATE VIEW IF NOT EXISTS project_task_routes'
+      - 'server/internal/kanban/project_native_intake.go:func bindProjectIntakeTx('
+      - 'server/internal/kanban/project_task_visibility.go:const visibleTasksCTE'
+      - 'server/internal/api/http_task_project_pilot_test.go:func TestRetiredProjectTaskControls('
+      - 'server/internal/kanban/project_native_test.go:func TestNativeMigrationPreservesStopsAndReceipts('
+      - 'server/internal/kanban/project_native_test.go:func TestNativeRouteIsolation('
+      - 'server/internal/kanban/project_native_test.go:func TestNativeQueueDoesNotRestartStoppedTask('
+      - 'server/internal/kanban/stop_scope_terminal_regression_test.go:func TestTerminalSealOnlyExplicitReopenReauthorizes('
+      - 'server/internal/kanban/stop_scope_terminal_recovery_test.go:func TestTerminalScopeStartupReconcilesInterruptedCompletion('
+      - 'server/internal/kanban/project_repair_fact.go:func guardProjectRepairFactTx('
+      - 'server/internal/kanban/project_repair_cycle_regression_test.go:func TestProjectRepairConcurrentOneDispatch('
+      - 'server/internal/kanban/project_closeout_owner_binding_test.go:func TestProjectOwnerEvidenceReadBinding('
+      - 'web/src/components/task/ManagedTaskList.tsx:onClick={() => onOpenTask?.(task)}'
+  - id: G-WUW
+    title: "会话上拖导航与阅读位置记忆"
+    kind: feature
+    symptom: "长回复难以回到本轮开头，切换会话后首次窗口加载会把读者拉回底部。"
+    why: "沿用原有浮动按钮，轻点回最新，上拖回当前轮开头，避免增加遮挡正文的控件。"
+    boundary: "保留按钮现有显示条件；触摸、鼠标及键盘操作分离，手势取消时不触发点击。普通会话和项目主控按身份保存本机阅读锚点，沿实际游标连续加载旧页，用户操作优先。"
+    files:
+      - web/src/components/common/ScrollToBottomButton.tsx
+      - web/src/components/session/SessionViewer.tsx
+      - web/src/components/session/SessionViewerFloatingControls.tsx
+      - web/src/components/session/useSessionTimelineVirtualizer.ts
+      - web/src/components/session/useUserMessageSummaries.ts
+      - web/src/i18n/locales/en-US-sessions.ts
+      - web/src/i18n/locales/zh-CN-sessions.ts
+      - web/src/components/session/SessionViewerTimeline.tsx
+      - web/src/components/session/readingAnchor.ts
+      - web/src/components/session/sessionViewerTypes.ts
+      - web/src/components/session/useSessionViewerScroll.ts
+      - web/src/components/session/useSessionWindowing.ts
+      - web/src/components/session/useTargetSeqScroll.ts
+      - web/src/components/task/ProjectWorkspace.tsx
+    tests:
+      - web/tests/fixtures/scroll-gesture.tsx
+      - web/tests/scroll-gesture-browser.py
+      - web/tests/session-virtualization.tsx
+      - web/tests/reading-browser.py
+      - web/tests/session-window.test.mjs
+      - web/tests/project-chat-progress.test.ts
+    anchors:
+      - 'web/src/components/session/useTargetSeqScroll.ts:  const jumpToCurrentTurn = () => {'

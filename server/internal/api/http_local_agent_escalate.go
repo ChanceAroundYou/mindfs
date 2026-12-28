@@ -56,8 +56,8 @@ func (h *HTTPHandler) serveLocalAgentTaskEscalate(
 
 	fallbackReason := h.AppContext.Kanban.WorkerEscalationFallbackReason(rootID, action)
 	if fallbackReason != "" && rootID == identity.RootID && taskID == identity.TaskID {
-		p, err := h.AppContext.Kanban.ProjectPilotPreflight(r.Context(), rootID, taskID)
-		if err == nil && p.Pilot.Eligible && p.Owner == kanban.ProjectCutoverSideProject && p.MainSameGeneration && !p.Frozen {
+		p, err := h.AppContext.Kanban.ProjectTaskRoute(r.Context(), rootID, taskID)
+		if err == nil && p.Eligible && p.Owner == kanban.ProjectCutoverSideProject {
 			fallbackReason = ""
 		}
 	}

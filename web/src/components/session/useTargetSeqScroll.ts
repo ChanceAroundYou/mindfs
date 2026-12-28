@@ -1,187 +1,211 @@
-import { useEffect } from "react";
-import type { Dispatch, MutableRefObject, RefObject, SetStateAction } from "react";
-import {
-  SESSION_WINDOW_SIZE,
-  getSessionWindow,
-  type ExchangeAux,
-  type SessionWindowMeta,
-} from "../../services/session";
+import { useLayoutEffect, useRef, type MutableRefObject, type RefObject } from "react";
+import { getSessionWindow, SESSION_WINDOW_SIZE, type SessionWindowMeta } from "../../services/session";
 import type { TimelineItem } from "../../hooks/useSessionStream";
-import type { ExchangeArray } from "./sessionViewerTypes";
+import type { SessionViewerProps } from "./sessionViewerTypes";
+import type { TimelineNavigation } from "./useSessionTimelineVirtualizer";
+import type { useSessionWindowApply } from "./useSessionWindowApply";
+import { adjustment, capture, readAnchor, rowElement, saveAnchor, seqOf, type Anchor } from "./readingAnchor";
+import { useReportError } from "../../hooks/useReportError";
+import { useI18n } from "../../i18n";
 
-export type TargetSeqScrollCtx = {
-  rootId?: string | null;
+type Context = Pick<SessionViewerProps, "rootId" | "targetSeq" | "targetSeqRequestKey" | "externalHistory" | "loading"> & {
+  identity: string;
   sessionKey: string | null;
-  sessionNodeId: string | undefined;
-  targetSeq?: number;
-  targetSeqRequestKey?: string | number;
+  sessionNodeId?: string;
   timeline: TimelineItem[];
   windowMeta: SessionWindowMeta;
   activeScrollRef: RefObject<HTMLDivElement | null>;
   targetSeqScrollKeyRef: MutableRefObject<string>;
   shouldStickToBottomRef: MutableRefObject<boolean>;
-  targetSeqFrameRef: MutableRefObject<number | null>;
-  targetSeqTimerRefs: MutableRefObject<number[]>;
-  cancelTargetSeqScroll: () => void;
-  setVisibleExchanges: Dispatch<SetStateAction<ExchangeArray>>;
-  setVisibleAux: Dispatch<SetStateAction<Record<string, ExchangeAux[]>>>;
-  setWindowMeta: Dispatch<SetStateAction<SessionWindowMeta>>;
-  /**
-   * 虚拟化导航（CUSTOM(G-JT)）。已启用虚拟化时屏外条目不在 DOM 里，
-   * `querySelector('[data-session-seq=...]')` 会永远找不到目标 —— 必须走索引定位。
-   */
-  navigation?: {
-    virtualized: boolean;
-    scrollToSeq: (seq: number) => boolean;
-  } | null;
+  navigating: MutableRefObject<boolean>;
+  ready: boolean;
+  isPrependingRef: MutableRefObject<boolean>;
+  navigation: TimelineNavigation;
+  applyWindow: ReturnType<typeof useSessionWindowApply>;
 };
 
-/**
- * 「跳到某一条」的定位逻辑：targetSeq 已在窗口内就直接滚过去（并按 80/220/480ms
- * 三次补滚，等工具卡展开把行高撑完）；不在窗口内就先拉一个以它为中心的窗口再滚。
- *
- * 从 SessionViewer 抽出（2026-10-08）：这 107 行只认「目标 seq + 滚动容器 + 三个
- * 定位计时器 ref + 三个窗口 setter」，不读时间线内容也不管首帧加载 —— 宿主里那些
- * 依赖数组和 refs 因此短了一截。
- */
-export function useTargetSeqScroll(ctx: TargetSeqScrollCtx) {
-  const {
-    rootId,
-    sessionKey,
-    sessionNodeId,
-    targetSeq,
-    targetSeqRequestKey,
-    timeline,
-    windowMeta,
-    activeScrollRef,
-    targetSeqScrollKeyRef,
-    shouldStickToBottomRef,
-    targetSeqFrameRef,
-    targetSeqTimerRefs,
-    cancelTargetSeqScroll,
-    setVisibleExchanges,
-    setVisibleAux,
-    setWindowMeta,
-    navigation,
-  } = ctx;
+type Goal = { kind: "restore"; anchor: Anchor } | { kind: "turn"; anchor: Anchor } | { kind: "search"; seq: number };
+const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
 
-  useEffect(() => {
-    if (!targetSeq) {
-      targetSeqScrollKeyRef.current = "";
-      return;
-    }
-    if (!sessionKey) {
-      return;
-    }
-    const scrollKey = `${sessionKey || ""}:${targetSeq}:${targetSeqRequestKey}`;
-    if (targetSeqScrollKeyRef.current === scrollKey) {
-      return;
-    }
-    const container = activeScrollRef?.current;
-    if (!container || !timeline.length) {
-      return;
-    }
-    if (navigation?.virtualized) {
-      const inVirtualRange =
-        windowMeta.minSeq > 0 &&
-        targetSeq >= windowMeta.minSeq &&
-        targetSeq <= windowMeta.maxSeq;
-      if (inVirtualRange && navigation.scrollToSeq(targetSeq)) {
-        targetSeqScrollKeyRef.current = scrollKey;
-        shouldStickToBottomRef.current = false;
-        cancelTargetSeqScroll();
+function locate(rows: TimelineItem[], goal: Goal) {
+  if (goal.kind === "search") return rows.findIndex(item => seqOf(item) === goal.seq);
+  let index = rows.findIndex(item => item.id === goal.anchor.id);
+  if (index < 0 && goal.anchor.seq) index = rows.findIndex(item => seqOf(item) === goal.anchor.seq);
+  if (goal.kind === "turn") {
+    while (index >= 0 && rows[index].type !== "user_text") index--;
+  }
+  return index;
+}
+
+// One owner for restoration, explicit navigation and history reads. Keep a
+// contiguous tail so the existing latest button always has a real destination.
+export function useTargetSeqScroll(ctx: Context) {
+  const { identity, activeScrollRef, navigating, shouldStickToBottomRef, targetSeqScrollKeyRef } = ctx;
+  const visible = ctx.externalHistory?.visible !== false;
+  const current = useRef(ctx);
+  useLayoutEffect(() => { current.current = ctx; });
+  const generation = useRef(0);
+  const report = useReportError();
+  const { t } = useI18n();
+  const cancelTargetSeqScroll = () => {
+    generation.current++;
+    navigating.current = false;
+  };
+
+  async function navigate(goal: Goal) {
+    const el = activeScrollRef.current;
+    if (!el) return;
+    const token = ++generation.current;
+    const valid = () => generation.current === token && el.isConnected;
+    navigating.current = true;
+    shouldStickToBottomRef.current = false;
+    const missed = () => report("session.sync_failed", t("session.readingUnavailable"));
+    try {
+      // Wait for the initial tail and for React to commit each page before
+      // reading its cursor. A gesture invalidates the token even during I/O.
+      await frame();
+      let previousCursor = "";
+      let waits = 0;
+      while (valid()) {
+        const { timeline, navigation, externalHistory, windowMeta, ready, isPrependingRef, loading } = current.current;
+        if (!el.clientHeight || !ready || isPrependingRef.current || (loading && !timeline.length)) {
+          await frame();
+          continue;
+        }
+        let index = locate(timeline, goal);
+        if (index < 0) {
+          const seq = goal.kind === "search" ? goal.seq : goal.anchor.seq;
+          const older = externalHistory ? externalHistory.olderCursor :
+            windowMeta.hasMore && windowMeta.minSeq > 0 ? String(windowMeta.minSeq) : "";
+          const needEarlier = goal.kind === "turn" || !seq ||
+            (externalHistory ? seq < Number(older) * 2 : seq < windowMeta.minSeq);
+          if (older && needEarlier) {
+            if (older === previousCursor || (externalHistory && !externalHistory.loadOlder)) {
+              if (++waits > 90) { missed(); return; }
+              await frame();
+              continue;
+            }
+            previousCursor = older;
+            waits = 0;
+            if (externalHistory) {
+              await externalHistory.loadOlder!();
+            } else if (ctx.sessionKey) {
+              // Do not paint each intermediate page while walking back to
+              // a deep anchor. Commit the continuous batch in a single render.
+              const pages = [];
+              let beforeSeq = windowMeta.minSeq;
+              while (valid()) {
+                const page = await getSessionWindow(ctx.rootId || "", ctx.sessionKey, {
+                  beforeSeq, limit: SESSION_WINDOW_SIZE, nodeId: ctx.sessionNodeId,
+                });
+                if (!valid()) return;
+                if (!page || !page.meta.minSeq || page.meta.minSeq >= beforeSeq) { missed(); return; }
+                pages.push(page);
+                beforeSeq = page.meta.minSeq;
+                if (!page.meta.hasMore || !seq || (goal.kind === "turn"
+                  ? page.session.exchanges?.some((row: {role?: string}) => row.role === "user")
+                  : beforeSeq <= seq)) break;
+              }
+              for (const page of pages) {
+                current.current.applyWindow({ session: page.session, meta: {
+                  ...page.meta, maxSeq: current.current.windowMeta.maxSeq,
+                } }, { keepOlder: true });
+              }
+            }
+            await frame();
+            continue;
+          }
+          missed();
+          if (goal.kind !== "restore" || !timeline.length || !seq) return;
+          index = timeline.findIndex(row => seqOf(row) >= seq);
+          if (index < 0) index = timeline.length - 1;
+        }
+        const id = timeline[index].id;
+        if (navigation?.virtualized) {
+          const targetSeq = goal.kind === "search" ? goal.seq : 0;
+          if (!targetSeq || !navigation.scrollToSeq(targetSeq)) navigation.reveal(index);
+        }
+        let stable = 0;
+        for (let attempt = 0; attempt < 40 && valid(); attempt++) {
+          const i = current.current.timeline.findIndex(row => row.id === id);
+          const wrapper = el.querySelector<HTMLElement>(`[data-reading-index="${i}"]`);
+          const row = wrapper && rowElement(wrapper);
+          if (row) {
+            const target = goal.kind === "turn" ? row.querySelector("[data-user-message-index]") || row : row;
+            const box = target.getBoundingClientRect();
+            const delta = goal.kind === "restore" && id === goal.anchor.id
+              ? adjustment(el, row, goal.anchor)
+              : box.top - el.getBoundingClientRect().top -
+                (goal.kind === "search" ? Math.max(0, (el.clientHeight - box.height) / 2) : 8);
+            const before = el.scrollTop;
+            if (Math.abs(delta) > 0.5) el.scrollTop += delta;
+            stable = before === el.scrollTop ? stable + 1 : 0;
+            if (stable >= 5) return;
+          } else if (i >= 0 && attempt % 5 === 4) current.current.navigation.reveal(i);
+          await frame();
+        }
+        if (valid() && !stable) missed();
         return;
       }
+    } catch {
+      if (valid()) missed();
+    } finally {
+      if (valid()) {
+        navigating.current = false;
+        el.dispatchEvent(new Event("scroll"));
+      }
     }
-    const node = container.querySelector<HTMLElement>(
-      `[data-session-seq="${targetSeq}"]`,
-    );
-    const inRange =
-      windowMeta.minSeq > 0 &&
-      targetSeq >= windowMeta.minSeq &&
-      targetSeq <= windowMeta.maxSeq;
-    if (node && inRange) {
-      targetSeqScrollKeyRef.current = scrollKey;
-      shouldStickToBottomRef.current = false;
+  }
+
+  useLayoutEffect(() => {
+    const el = activeScrollRef.current;
+    if (!identity || !el || !visible) return;
+    const saved = readAnchor(identity);
+    shouldStickToBottomRef.current = !saved;
+    if (saved) void navigate({ kind: "restore", anchor: saved });
+    let last: Anchor | undefined;
+    let timer = 0;
+    const remember = () => {
+      if (navigating.current || !el.clientHeight) return;
+      if (shouldStickToBottomRef.current) {
+        last = undefined;
+        saveAnchor(identity);
+      } else {
+        last = capture(el, current.current.timeline) || last;
+        if (last) saveAnchor(identity, last);
+      }
+    };
+    const schedule = () => {
+      clearTimeout(timer);
+      timer = window.setTimeout(remember, 180);
+    };
+    const events = ["wheel", "touchstart", "pointerdown", "keydown"];
+    for (const event of events) el.addEventListener(event, cancelTargetSeqScroll, { passive: true });
+    el.addEventListener("scroll", schedule);
+    window.addEventListener("pagehide", remember);
+    return () => {
+      clearTimeout(timer);
+      remember();
       cancelTargetSeqScroll();
-      const scrollToNode = () => {
-        const latestContainer = activeScrollRef?.current;
-        const latestNode = latestContainer?.querySelector<HTMLElement>(
-          `[data-session-seq="${targetSeq}"]`,
-        );
-        if (!latestContainer || !latestNode) {
-          return;
-        }
-        shouldStickToBottomRef.current = false;
-        const nextTop = Math.max(
-          0,
-          latestNode.offsetTop -
-            latestContainer.clientHeight / 2 +
-            latestNode.offsetHeight / 2,
-        );
-        latestContainer.scrollTo({ top: nextTop, behavior: "auto" });
-      };
-      targetSeqFrameRef.current = window.requestAnimationFrame(() => {
-        targetSeqFrameRef.current = window.requestAnimationFrame(() => {
-          targetSeqFrameRef.current = null;
-          scrollToNode();
-        });
-      });
-      [80, 220, 480].forEach((delay) => {
-        const timer = window.setTimeout(() => {
-          targetSeqTimerRefs.current = targetSeqTimerRefs.current.filter(
-            (item) => item !== timer,
-          );
-          if (targetSeqScrollKeyRef.current !== scrollKey) {
-            return;
-          }
-          scrollToNode();
-        }, delay);
-        targetSeqTimerRefs.current.push(timer);
-      });
-      return;
-    }
-    // 跨窗口：targetSeq 不在当前可见窗口内，拉取以 targetSeq 为中心的窗口再滚动。
-    if (targetSeq > 0 && !inRange) {
-      targetSeqScrollKeyRef.current = scrollKey;
-      shouldStickToBottomRef.current = false;
-      cancelTargetSeqScroll();
-      getSessionWindow(rootId || "", sessionKey, {
-          beforeSeq: targetSeq + Math.floor(SESSION_WINDOW_SIZE / 2),
-          limit: SESSION_WINDOW_SIZE,
-          nodeId: sessionNodeId,
-        })
-        .then((res) => {
-          if (!res) return;
-          const winSession = res.session as any;
-          const winExchanges = Array.isArray(winSession?.exchanges)
-            ? (winSession.exchanges as ExchangeArray)
-            : [];
-          const winAux =
-            (winSession?.exchange_aux as Record<string, ExchangeAux[]>) || {};
-          setVisibleExchanges(winExchanges);
-          setVisibleAux(winAux);
-          setWindowMeta(res.meta);
-          window.requestAnimationFrame(() => {
-            const el = activeScrollRef?.current;
-            const targetNode = el?.querySelector<HTMLElement>(
-              `[data-session-seq="${targetSeq}"]`,
-            );
-            if (el && targetNode) {
-              shouldStickToBottomRef.current = false;
-              el.scrollTo({
-                top: Math.max(
-                  0,
-                  targetNode.offsetTop -
-                    el.clientHeight / 2 +
-                    targetNode.offsetHeight / 2,
-                ),
-                behavior: "auto",
-              });
-            }
-          });
-        })
-        .catch(() => {});
-    }
-  }, [sessionKey, targetSeq, targetSeqRequestKey, timeline, windowMeta]);
+      el.removeEventListener("scroll", schedule);
+      window.removeEventListener("pagehide", remember);
+      for (const event of events) el.removeEventListener(event, cancelTargetSeqScroll);
+    };
+  }, [identity, visible]);
+
+  useLayoutEffect(() => {
+    const { targetSeq, targetSeqRequestKey, sessionKey } = ctx;
+    if (!targetSeq) { targetSeqScrollKeyRef.current = ""; return; }
+    if (!visible || !sessionKey) return;
+    targetSeqScrollKeyRef.current = `${sessionKey}:${targetSeq}:${targetSeqRequestKey}`;
+    void navigate({ kind: "search", seq: targetSeq });
+  }, [identity, ctx.targetSeq, ctx.targetSeqRequestKey, visible]);
+
+  const jumpToCurrentTurn = () => {
+    const el = activeScrollRef.current;
+    if (!el) return;
+    const anchor = capture(el, ctx.timeline);
+    if (anchor) void navigate({ kind: "turn", anchor });
+  };
+  return { cancelTargetSeqScroll, jumpToCurrentTurn };
 }

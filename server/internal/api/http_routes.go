@@ -183,8 +183,6 @@ func (h *HTTPHandler) Routes() http.Handler {
 	r.Post("/api/project-command/verify", h.handleProjectPeerReceipt)
 	r.Get("/api/project-workspace", h.handleProjectWorkspace)
 	r.Post("/api/project-workspace", h.handleProjectWorkspace)
-	r.Get("/api/tasks/{id}/project-pilot-preflight", h.handleTaskProjectPilotPreflight)
-	r.Post("/api/tasks/{id}/project-pilot", h.handleTaskProjectPilot)
 	// Task Router 调度记录（只读；决策/会话是每节点自己的运行数据）。
 	r.Get("/api/tasks/{id}/router-decisions", h.handleTaskRouterDecisions)
 	r.Get("/api/tasks/{id}/router-decisions/{decisionId}", h.handleTaskRouterDecisionGet)

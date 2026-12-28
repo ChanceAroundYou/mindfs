@@ -19,6 +19,7 @@ func TestProjectRestoreUpgradePersistentCutover(t *testing.T) {
 	}
 	e.finishRuns()
 	e.transitionTo(ProjectCutoverSideProject)
+	e.seedFollowUpInstruction()
 	action := e.seedProjectAction("project-original", 0, "project delivered")
 	receipt, err := e.projectExecutor().Execute(ctx, action)
 	if err != nil || receipt.RunID == "" {

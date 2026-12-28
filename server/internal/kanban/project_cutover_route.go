@@ -25,9 +25,13 @@ func (c *ProjectCutoverStore) ResolveTask(ctx context.Context, rootID, taskID st
 	}
 	defer tx.Rollback()
 	var project, key string
-	err = tx.QueryRowContext(ctx, `SELECT COALESCE(c.project_id,''),COALESCE(c.context_key,'')
+	var count int
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(MIN(c.project_id),''),COALESCE(MIN(c.context_key),''),COUNT(c.task_id)
  FROM tasks t LEFT JOIN project_contexts c ON c.root_id=t.root_id AND c.task_id=t.id
- WHERE t.root_id=? AND t.id=? LIMIT 1`, rootID, taskID).Scan(&project, &key)
+ WHERE t.root_id=? AND t.id=? GROUP BY t.root_id,t.id`, rootID, taskID).Scan(&project, &key, &count)
+	if count > 1 {
+		return ProjectCutoverState{}, ErrProjectCutoverTargetMismatch
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return ProjectCutoverState{}, ErrProjectCutoverTaskNotFound
 	}
@@ -36,8 +40,8 @@ func (c *ProjectCutoverStore) ResolveTask(ctx context.Context, rootID, taskID st
 	}
 	if project == "" && key == "" {
 		var stale bool
-		err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM project_task_cutover WHERE root_id=? AND task_id=?)
-  OR EXISTS(SELECT 1 FROM project_task_cutover_claims WHERE root_id=? AND task_id=?)`, rootID, taskID, rootID, taskID).Scan(&stale)
+		err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM project_task_routes WHERE root_id=? AND task_id=?) OR EXISTS(SELECT 1 FROM project_route_history WHERE root_id=? AND task_id=?)
+  OR EXISTS(SELECT 1 FROM project_task_cutover_claims WHERE root_id=? AND task_id=?)`, rootID, taskID, rootID, taskID, rootID, taskID).Scan(&stale)
 		if err != nil {
 			return ProjectCutoverState{}, err
 		}
@@ -56,7 +60,7 @@ func (c *ProjectCutoverStore) ResolveTask(ctx context.Context, rootID, taskID st
 	if _, _, _, err = c.normalizeTarget(rootID, taskID, binding); err != nil {
 		return ProjectCutoverState{}, err
 	}
-	return currentCutoverOwnerTx(ctx, tx, rootID, taskID, binding)
+	return resolveBoundRouteTx(ctx, tx, rootID, taskID, binding, c.store.scopeSource != nil)
 }
 
 // ResolveMain 从任务工作上下文定位同一绑定代次的项目主对话。接收方还须

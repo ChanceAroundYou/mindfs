@@ -80,9 +80,8 @@ func TestProjectOwnerEffectiveAccess(t *testing.T) {
 					return got
 				}
 				raw := check("project_tasks", `{"task":"`+task+`"}`, true)
-				pre := check("project_inspect", `{"view":"preflight","task":"`+task+`"}`, true)
-				if !strings.Contains(raw, `"eligible":true`) || strings.Contains(raw, `"expires_at"`) == owner || strings.Contains(pre, `"pilot_expires_at"`) == owner {
-					t.Errorf("wrong effective access: %s %s", raw, pre)
+				if !strings.Contains(raw, `"eligible":true`) || strings.Contains(raw, `"expires_at"`) || strings.Contains(raw, `"pilot_task"`) {
+					t.Errorf("wrong effective access: %s", raw)
 				}
 				if (tools["project_create_task"].Handler != nil) != owner {
 					t.Errorf("unexpected owner intake availability")

@@ -139,9 +139,9 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 		reason = ""
 		switch {
 		case len(targets) == 0:
-			reason = "pilot_required"
+			reason = "task_required"
 		case !anyEligible:
-			reason = "pilot_ineligible"
+			reason = "task_unavailable"
 		case turn.dialogPilot == nil:
 			reason = "not_bound_this_turn"
 		case !anyAvailable:
@@ -187,7 +187,7 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 		return marshalRouterToolJSON(map[string]any{"context": turn.ContextKey, "project_id": turn.ProjectID, "root_id": turn.RootID, "turn_id": turn.TurnID, "revision": turn.Ref.Revision,
 			"turn_request": RouterSelection{Agent: cfg.Agent, Model: cfg.Model, Effort: cfg.Effort},
 			"next_config":  RouterSelection{Agent: next.Agent, Model: next.Model, Effort: next.Effort},
-			"pilot_task":   status.TaskID, "pilot_eligible": status.Eligible, "generation": status.CutoverGeneration, "targets": statuses, "tools": result,
+			"task_id":      status.TaskID, "available_for_task": status.Eligible, "generation": status.CutoverGeneration, "targets": statuses, "tools": result,
 			"scope": "turn binding only; approval and current state are checked at invocation", "as_of": time.Now().UTC()})
 	}
 	specs[tool.Name] = tool
@@ -197,9 +197,9 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec {
 	var pages ownerEvidencePages
 	return RouterToolSpec{Name: "project_inspect", Object: RouterToolTask, Action: "inspect_project", Class: RouterToolRead, Mutability: RouterToolReadOnly,
-		Description: "只读。preflight 接管归属、有效期、代次和阻塞原因，默认当前试点；plan 项目计划；pending 未处理审批和问题，worker_questions 汇总在管任务，可按 task 筛选，以 worker_questions_next_offset 续页；approvals 审批记录；events 任务事件，指定 task 可查完成说明（仅作线索）；routing 调度事件；wake 项目主对话唤醒收据；worktrees 工作树；nodes 节点状态、模型与进度时间；runs 执行版本；receipts 节点事件，按 delivery_id 核对纠偏排队和续聊投递，执行结果另验；acceptance 验收证据，review 独立复核，owner_evidence 逐卡核读原要求、完整差异、验证及分歧（task + run_id，按 next_offset 顺序读到 snapshot 后用 project_record_acceptance 裁决），usage 用量，config 模型和推理档位，schedules 定时检查，check_report 读取当前 Run 的指定节点 JUnit（提供 task、run_id、node_id），check_status 核对原报告是否失效。按 task（ID 或 #编号）过滤，offset 翻页。无记录不能推断执行成功。",
+		Description: "只读。plan 项目计划；pending 未处理审批和问题，worker_questions 汇总在管任务，可按 task 筛选，以 worker_questions_next_offset 续页；approvals 审批记录；events 任务事件，指定 task 可查完成说明（仅作线索）；routing 调度事件；wake 项目主对话唤醒收据；worktrees 工作树；nodes 节点状态、模型与进度时间；runs 执行版本；receipts 节点事件，按 delivery_id 核对纠偏排队和续聊投递，执行结果另验；acceptance 验收证据，review 独立复核，owner_evidence 逐卡核读原要求、完整差异、验证及分歧（task + run_id，按 next_offset 顺序读到 snapshot 后用 project_record_acceptance 裁决），usage 用量，config 模型和推理档位，schedules 定时检查，check_report 读取当前 Run 的指定节点 JUnit（提供 task、run_id、node_id），check_status 核对原报告是否失效。按 task（ID 或 #编号）过滤，offset 翻页。无记录不能推断执行成功。",
 		InputSchema: objectSchema(map[string]any{
-			"view":   map[string]any{"type": "string", "enum": []string{"preflight", "plan", "pending", "approvals", "events", "routing", "wake", "worktrees", "nodes", "runs", "receipts", "acceptance", "review", "owner_evidence", "usage", "config", "schedules", "check_report", "check_status"}},
+			"view":   map[string]any{"type": "string", "enum": []string{"plan", "pending", "approvals", "events", "routing", "wake", "worktrees", "nodes", "runs", "receipts", "acceptance", "review", "owner_evidence", "usage", "config", "schedules", "check_report", "check_status"}},
 			"run_id": map[string]any{"type": "string"}, "node_id": map[string]any{"type": "string"}, "task": projectTaskSelectorSchema(), "offset": map[string]any{"type": "integer", "minimum": 0},
 		}, []string{"view"}),
 		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
@@ -219,7 +219,7 @@ func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec 
 			if a.Offset < 0 {
 				return "", errors.New("INVALID_OFFSET")
 			}
-			target, err := e.routerReadTargetForTurn()
+			_, err := e.routerReadTargetForTurn()
 			if err != nil {
 				return "", err
 			}
@@ -234,6 +234,8 @@ func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec 
 				if err != nil {
 					return "", err
 				}
+				mainScope := projectDialogMainBinding(turn)
+				opts.projectMain = &mainScope
 				tasks, err := store.ListTasks(ctx, opts)
 				if err != nil {
 					return "", errors.New("TASK_LOOKUP_UNAVAILABLE")
@@ -286,11 +288,6 @@ func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec 
 				return projectTurnEvidence(ctx, turn, store, a.View, taskID, a.Offset, out)
 			case "schedules":
 				query = `SELECT e.id event_id,e.task_id,e.run_id,e.status,json_extract(e.payload_json,'$.due') due_unix,e.completed_at FROM router_events e JOIN tasks t ON t.id=e.task_id AND t.root_id=e.root_id WHERE t.root_id=? AND (?='' OR t.id=?) AND e.kind='scheduled_check' ORDER BY e.created_at DESC,e.id DESC`
-			case "preflight":
-				if a.Offset != 0 {
-					return "", errors.New("INVALID_OFFSET")
-				}
-				return projectPreflight(ctx, turn, target, taskID, out)
 			case "plan":
 				if taskID != "" || a.Offset != 0 {
 					return "", errors.New("PLAN_IS_PROJECT_SCOPED")
@@ -367,6 +364,10 @@ func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec 
 			default:
 				return "", errors.New("UNKNOWN_VIEW")
 			}
+			if a.View != "wake" {
+				query = visibleTasksCTE + strings.ReplaceAll(query, "JOIN tasks t ON", "JOIN visible_tasks t ON")
+				params = scopedTaskArgs(projectDialogMainBinding(turn), params)
+			}
 			rows, err := store.db.QueryContext(ctx, query+" LIMIT 21 OFFSET ?", append(params, a.Offset)...)
 			if err != nil {
 				return "", errors.New("PROJECT_LEDGER_UNAVAILABLE")
@@ -409,50 +410,4 @@ func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec 
 			out["truncated"] = out["next_offset"] != nil || out["worker_questions_next_offset"] != nil
 			return marshalRouterToolJSON(out)
 		}}
-}
-
-func projectPreflight(ctx context.Context, turn *ProjectContextTurn, target *routerReadTarget, task string, out map[string]any) (string, error) {
-	svc := turn.holder.service
-	pilot := svc.taskPilot(turn.RootID, task)
-	if task == "" {
-		ids := svc.pilotTasks(ctx, turn.RootID)
-		if len(ids) > 1 {
-			out["state"] = "task_required"
-			out["tasks"] = ids
-			return marshalRouterToolJSON(out)
-		}
-		if len(ids) == 1 {
-			pilot = svc.taskPilot(turn.RootID, ids[0])
-		}
-	}
-	if !target.auth.ExpiresAt.IsZero() {
-		out["read_expires_at"] = target.auth.ExpiresAt.UTC()
-	}
-	out["action_authorization_required"] = true
-	if pilot != nil && pilot.ProjectID == turn.ProjectID && pilot.RootInstance == turn.Ref.RootInstance && pilot.BindingRevision == turn.Ref.Revision {
-		if task == "" {
-			task = pilot.TaskID
-		}
-		out["pilot_task"] = pilot.TaskID
-	}
-	if task == "" {
-		out["state"] = "no_pilot"
-		return marshalRouterToolJSON(out)
-	}
-	p, err := svc.ProjectPilotPreflight(ctx, turn.RootID, task)
-	if err != nil {
-		return "", errors.New("PREFLIGHT_UNAVAILABLE")
-	}
-	if !p.PilotExpiresAt.IsZero() {
-		out["pilot_expires_at"] = p.PilotExpiresAt.UTC()
-	}
-	out["task_id"], out["binding_state"], out["owner"], out["phase"] = task, p.BindingState, p.Owner, p.Phase
-	out["frozen"], out["generation"], out["unresolved_claims"] = p.Frozen, p.Generation, p.UnresolvedClaims
-	out["main_same_generation"], out["explicit_pilot"], out["eligible"] = p.MainSameGeneration, p.ExplicitPilot, p.Pilot.Eligible
-	for key, val := range map[string]string{"reason": p.Reason, "main_reason": p.MainReason, "pilot_reason": p.Pilot.Reason} {
-		if val != "" {
-			out[key], _ = redactRouterReadContent(val)
-		}
-	}
-	return marshalRouterToolJSON(out)
 }

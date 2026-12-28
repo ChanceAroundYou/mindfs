@@ -6,7 +6,6 @@ import { MarkdownViewer } from "../common/MarkdownViewer";
 type ProjectPlanRowProps = {
   root: string;
   plan: ProjectPlan;
-  onRecovery?: () => void;
   counts?: { done: number; total: number };
 };
 
@@ -27,7 +26,7 @@ function PlanValues({ items }: { items: ProjectPlanEntry[] }) {
   return <ul>{items.map((item, index) => <li key={index}>{item.title}{item.status?.trim() && <> — {item.status}</>}</li>)}</ul>;
 }
 
-export function ProjectPlanRow({ root, plan, counts, onRecovery }: ProjectPlanRowProps) {
+export function ProjectPlanRow({ root, plan, counts }: ProjectPlanRowProps) {
   const { t } = useI18n();
   const goals = planEntries(plan.goals, plan.goal);
   const stages = planEntries(plan.stages, plan.stage);
@@ -92,7 +91,6 @@ export function ProjectPlanRow({ root, plan, counts, onRecovery }: ProjectPlanRo
           </details>
         )}
         {!summary && !roadmap && <p>{t("pr.noPlan")}</p>}
-        {onRecovery && <button type="button" className="pr-older" onClick={onRecovery}>{t("pr.recovery")}</button>}
       </div>
     </details>
   );

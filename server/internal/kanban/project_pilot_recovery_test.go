@@ -86,7 +86,7 @@ func TestLCProjectPilotRecoverySharedDevice(t *testing.T) {
 	fresh := NewService(testRoots{root: f.e.root})
 	otherRoot := f.e.root
 	otherRoot.ID = other.RootID
-	fresh.stores = map[string]*TaskStore{f.root: f.e.store, other.RootID: {root: otherRoot, db: f.e.store.db, now: time.Now}}
+	fresh.stores = map[string]*TaskStore{f.root: f.e.store, other.RootID: {root: otherRoot, scopeSource: historicalScopes{}, db: f.e.store.db, now: time.Now}}
 	a, b := fresh.projectDialogActionPilot(f.root), fresh.projectDialogActionPilot(other.RootID)
 	if a == nil || b == nil || *a != *p || *b != other {
 		t.Fatalf("after restart: %+v %+v", a, b)

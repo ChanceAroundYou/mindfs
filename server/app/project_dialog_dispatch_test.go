@@ -152,8 +152,8 @@ func TestProjectDialogDispatch(t *testing.T) {
 		}
 	}
 	v, err = workspace(ctx, root.ID)
-	if err != nil || v.Pilot != a.task || !v.Busy {
-		t.Fatalf("pilot: %s %v", v.Pilot, err)
+	if err != nil || len(v.ManagedTasks) != 1 || v.ManagedTasks[0].TaskID != a.task {
+		t.Fatalf("managed tasks: %+v %v", v.ManagedTasks, err)
 	}
 	rows, err := store.ListTasks(ctx, kanban.ListTasksOptions{ExcludeArchived: true})
 	if err != nil || len(rows) != 1 || rows[0].ID != a.task || rows[0].RunflowID == "" || !rows[0].ProjectManaged {
@@ -164,8 +164,8 @@ func TestProjectDialogDispatch(t *testing.T) {
 	if err != nil || second == "" || second == a.task {
 		t.Fatalf("second intake: %q %v", second, err)
 	}
-	pre, err := ws.Kanban.ProjectPilotPreflight(ctx, root.ID, second)
-	if err != nil || !pre.Pilot.Eligible {
+	pre, err := ws.Kanban.ProjectTaskRoute(ctx, root.ID, second)
+	if err != nil || !pre.Eligible {
 		t.Fatalf("second pilot: %+v %v", pre, err)
 	}
 	rows, err = store.ListTasks(ctx, kanban.ListTasksOptions{ExcludeArchived: true})

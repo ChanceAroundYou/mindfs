@@ -10,7 +10,7 @@ import { ChevronIcon } from "../common/ChevronIcon";
  * TaskStartIcon, TaskTerminateIcon,
  * TaskExpandIcon, TaskGroupChevronIcon, RunNowIcon, SyncIcon,
  * WorkflowIcon, TaskRouterAlertIcon, TaskRouterAskIcon.
- * Task styles: taskCardSurfaceStyle,
+ * Task styles: taskCardSurfaceStyle, workspaceCardSurfaceStyle, worktreePillStyle,
  * taskCardIconButtonStyle, taskActionIconStyle, taskAuxBadgeStyle, taskAuxIconScaleStyle,
  * WorktreeTagState, taskWorktreeTagStyle, taskReplyPulseStyle.
  *

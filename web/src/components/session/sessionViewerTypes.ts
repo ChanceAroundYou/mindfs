@@ -59,6 +59,10 @@ export type SessionViewerProps = {
   /** Caller owns the exchanges and pagination. Never open a managed session for this view. */
   externalHistory?: {
     before: React.ReactNode;
+    readingKey?: string;
+    olderCursor?: string;
+    loadOlder?: () => Promise<unknown>;
+    visible?: boolean;
     status?: import("../../shared/sessionStatus").SessionStatusExchange;
     activity?: import("../../shared/sessionActivity").SessionActivity;
     sending?: boolean;

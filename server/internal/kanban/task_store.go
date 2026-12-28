@@ -15,6 +15,8 @@ import (
 )
 
 type TaskStore struct {
+	// Historical protocol drills supply their own read-only task scope source.
+	scopeSource       projectTaskScopeSource
 	intakeSchemaMu    sync.Mutex
 	intakeSchemaReady bool
 	planSchemaMu      sync.Mutex
@@ -33,11 +35,12 @@ type TaskStore struct {
 }
 
 type ListTasksOptions struct {
-	Status     string
-	TaskID     string
-	TaskNumber int
-	After      string
-	Before     string
+	projectMain *ProjectContext
+	Status      string
+	TaskID      string
+	TaskNumber  int
+	After       string
+	Before      string
 	// ArchivedAfter 是「归档状态」的独立水位：只看 archived_at > 它。
 	//
 	// 必须与 After 分开：归档刻意不推动 updated_at（它既是看板排序键），所以
@@ -104,7 +107,12 @@ func (s *TaskStore) ListTasks(ctx context.Context, opts ListTasksOptions) ([]Tas
 			args = append(args, opts.Offset)
 		}
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+taskSelectColumns+` FROM tasks WHERE `+strings.Join(where, " AND ")+` ORDER BY updated_at DESC, created_at DESC, id DESC`+limitClause, args...)
+	prefix, table := "", "tasks"
+	if opts.projectMain != nil {
+		prefix, table = visibleTasksCTE, "visible_tasks"
+		args = scopedTaskArgs(*opts.projectMain, args)
+	}
+	rows, err := s.db.QueryContext(ctx, prefix+`SELECT `+taskSelectColumns+` FROM `+table+` WHERE `+strings.Join(where, " AND ")+` ORDER BY updated_at DESC, created_at DESC, id DESC`+limitClause, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -258,22 +266,6 @@ func (s *TaskStore) UpdateTaskStatus(ctx context.Context, taskID, status string,
 		s.onExecRelease(ctx, s.root.ID, released)
 	}
 	return nil
-}
-
-// ReopenTask 把终态任务放回「待处理」。只动状态与 completed_at：
-// 上一轮的 Run、回复、结果摘要都是证据，重开不该抹掉它们。
-//
-// 单独的 SQL 而不是复用 UpdateTaskStatus：UpdateTaskStatus 只在目标状态非终态时
-// 顺手清 completed_at，调用方仍需自己决定目标状态；ReopenTask 固定回到
-// pending（started_at 保留，UI 据此显示「待处理」而非「未开始」），语义更窄。
-func (s *TaskStore) ReopenTask(ctx context.Context, taskID string) error {
-	now := s.now().UTC().Format(time.RFC3339Nano)
-	// archived_at = ''：重开后任务回到活动列，归档标记必须一起清掉（归档只属于终态）。
-	// archive_dismissed_at 同理：它约束的是旧一轮终态下的自动归档，重开后重新计。
-	_, err := s.db.ExecContext(ctx,
-		`UPDATE tasks SET status = ?, completed_at = '', archived_at = '', archive_dismissed_at = '', updated_at = ? WHERE id = ?`,
-		StatusPending, now, strings.TrimSpace(taskID))
-	return err
 }
 
 // UpdateTaskResultSummary 记录最近一轮结算后的可读结果，供看板卡/任务列表展示。

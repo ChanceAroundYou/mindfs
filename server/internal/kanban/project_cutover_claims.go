@@ -89,6 +89,9 @@ func (c *ProjectCutoverStore) ClaimExecution(ctx context.Context, req ProjectCut
 		return ProjectCutoverClaim{}, err
 	}
 	owner, phase, generation := ProjectCutoverSideLegacy, ProjectCutoverPhaseActive, int64(0)
+	if !ok && c.store.scopeSource == nil {
+		return ProjectCutoverClaim{}, ErrProjectCutoverBindingMismatch
+	}
 	if ok {
 		if rec.binding != binding {
 			return ProjectCutoverClaim{}, fmt.Errorf("%w: recorded binding is stale", ErrProjectCutoverBindingMismatch)
