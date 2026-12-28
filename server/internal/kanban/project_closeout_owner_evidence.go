@@ -87,13 +87,22 @@ func ownerReviewHistory(ctx context.Context, store *TaskStore, id, run string) (
 
 func readOwnerEvidence(ctx context.Context, svc *Service, store *TaskStore, task Task, run *Runflow, prior ownerReceipt) (ownerEvidence, error) {
 	var e ownerEvidence
-	binding, err := ownerReadBinding(ctx, svc, store, task)
+	binding, target, err := ownerReadBinding(ctx, svc, store, task)
 	if err != nil {
 		return e, err
 	}
 	path, err := projectCloseoutWorkspace(ctx, svc, task)
 	if err != nil {
 		return e, err
+	}
+	if task.WorktreePath != "" {
+		target, err = projectWorktreeTarget(ctx, store, target, task.ID, "")
+		if err != nil {
+			return e, err
+		}
+	}
+	if filepath.Clean(path) != target.root {
+		return e, ErrRouterReadCrossProject
 	}
 	e.baseline, err = CaptureProjectDeliveryBaseline(ctx, path)
 	if err != nil || !e.baseline.Git || e.baseline.Dirty || filepath.Clean(path) != filepath.Clean(e.baseline.Root) {
@@ -108,7 +117,7 @@ func readOwnerEvidence(ctx context.Context, svc *Service, store *TaskStore, task
 		return e, err
 	}
 	e.branch = string(branch)
-	patch, err := e.readPatch(ctx, path, task)
+	patch, err := e.readPatch(ctx, target)
 	if err != nil {
 		return e, err
 	}
@@ -222,11 +231,8 @@ func readOwnerEvidence(ctx context.Context, svc *Service, store *TaskStore, task
 	return e, nil
 }
 
-func (e *ownerEvidence) readPatch(ctx context.Context, path string, task Task) (string, error) {
-	target, err := resolveRouterReadRoot(&RouterReadBoundary{}, RouterReadAuthorization{RootID: task.RootID, TaskID: task.ID, RootPath: path})
-	if err != nil {
-		return "", err
-	}
+func (e *ownerEvidence) readPatch(ctx context.Context, target *routerReadTarget) (string, error) {
+	path := target.root
 	raw, err := ownerGitOutput(ctx, path, "diff", "--no-ext-diff", "--no-textconv", "--raw", "-z", "--no-renames", e.fork, e.baseline.Commit, "--")
 	if err != nil || !utf8.Valid(raw) {
 		return "", errors.New("project delivery: inaccessible diff")
@@ -302,31 +308,47 @@ func ownerSensitiveChange(text string) bool {
 
 // The action pilot does not grant read access. Resolve the live read mandate
 // again on approval and completion, without trusting a caller-supplied actor.
-func ownerReadBinding(ctx context.Context, svc *Service, store *TaskStore, task Task) (string, error) {
+func ownerReadBinding(ctx context.Context, svc *Service, store *TaskStore, task Task) (string, *routerReadTarget, error) {
 	state, err := store.ProjectCutover().ResolveTask(ctx, task.RootID, task.ID)
 	if err != nil || state.Owner != ProjectCutoverSideProject || state.Phase != ProjectCutoverPhaseActive {
-		return "", ErrProjectActionNotAuthorized
+		return "", nil, ErrProjectActionNotAuthorized
 	}
 	main, err := store.ProjectCutover().ResolveMain(ctx, state.Binding)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	grant := svc.projectDialogReadGrant()
-	if svc.projectDialogReadGrantSource() != nil {
-		grant, err = svc.resolveProjectDialogReadGrant(ctx, svc.projectDialogReadGrantRequest(main, store.root.RootPath))
+	source := svc.projectDialogReadGrantSource()
+	if source != nil {
+		grant, err = source.ResolveProjectDialogReadGrant(ctx, svc.projectDialogReadGrantRequest(main, store.root.RootPath))
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
 	}
 	pilot := svc.taskPilot(task.RootID, task.ID)
-	if grant == nil || !projectDialogReadGrantMatches(*grant, main.ProjectID, main.Ref) || pilot == nil || pilot.ActorID != grant.ActorID || pilot.CutoverGeneration != state.Generation || filepath.Clean(grant.RootPath) != filepath.Clean(store.root.RootPath) {
-		return "", ErrRouterReadUnauthorized
+	if grant == nil || !projectDialogReadGrantMatches(*grant, main.ProjectID, main.Ref) || pilot == nil || pilot.CutoverGeneration != state.Generation || filepath.Clean(grant.RootPath) != filepath.Clean(store.root.RootPath) {
+		return "", nil, ErrRouterReadUnauthorized
+	}
+	binding := []any{main.Ref, main.OwnerID, grant.ActorID, state.Generation, grant.MandateGeneration, grant.ExpiresAt}
+	if pilot.ActorID != grant.ActorID {
+		// A local owner reads as project-main but binds tasks as the workspace
+		// account. Only the same live source can attest to both identities.
+		owners, ok := source.(projectOwnerAccessSource)
+		if !ok || !grant.WorkspaceOwner || !grant.ExpiresAt.IsZero() ||
+			grant.ActorID != main.OwnerID || main.OwnerID != ProjectMainContextKey ||
+			grant.RootID != main.RootID || grant.Revision != main.Ref.Revision ||
+			pilot.injected || pilot.ownerRevision <= 0 || !pilot.ExpiresAt.IsZero() ||
+			pilot.ActorID != svc.ApprovalUser() || !owners.ProjectOwnerAccess(ctx, main, pilot.ActorID) {
+			return "", nil, ErrRouterReadUnauthorized
+		}
+		binding = append(binding, pilot.ActorID, pilot.ownerRevision)
 	}
 	b := RouterReadBoundary{Capability: grant.Capability, Authorization: RouterReadAuthorization{Authorized: true, ActorID: grant.ActorID, ProjectID: main.ProjectID, RootID: task.RootID, RootPath: grant.RootPath, ExpiresAt: grant.ExpiresAt}}
-	if _, err = b.authorizeProjectRoot(); err != nil {
-		return "", err
+	target, err := b.authorizeProjectRoot()
+	if err != nil {
+		return "", nil, err
 	}
-	return projectIntakeDigest([]any{main.Ref, main.OwnerID, grant.ActorID, state.Generation, grant.MandateGeneration, grant.ExpiresAt}), nil
+	return projectIntakeDigest(binding), target, nil
 }
 
 // A replacement review covers every changed file and is bound to the current
