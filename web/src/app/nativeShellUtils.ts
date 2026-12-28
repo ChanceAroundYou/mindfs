@@ -53,40 +53,6 @@ export function normalizeSystemBarColor(input: string, fallback: string): string
   return `#${parts.map((part) => part.toString(16).padStart(2, "0")).join("")}`;
 }
 
-
-
-
-
-export function parseColorToHex(input: string): string | null {
-  const value = input.trim();
-  if (!value || value === "transparent") {
-    return null;
-  }
-  if (/^#[0-9a-f]{6}$/i.test(value)) {
-    return value.toLowerCase();
-  }
-  const rgbMatch = value.match(/^rgba?\(([^)]+)\)$/i);
-  if (!rgbMatch) {
-    return null;
-  }
-  const parts = rgbMatch[1]
-    .split(",")
-    .slice(0, 4)
-    .map((part) => Number.parseFloat(part.trim()));
-  if (parts.length < 3 || parts.slice(0, 3).some((part) => Number.isNaN(part) || part < 0 || part > 255)) {
-    return null;
-  }
-  const alpha = parts[3] ?? 1;
-  if (alpha <= 0.01) {
-    return null;
-  }
-  return `#${parts.slice(0, 3).map((part) => Math.round(part).toString(16).padStart(2, "0")).join("")}`;
-}
-
-
-
-
-
 export function isDarkColor(hexColor: string): boolean {
   const hex = hexColor.replace("#", "");
   const r = Number.parseInt(hex.slice(0, 2), 16) / 255;
@@ -98,36 +64,6 @@ export function isDarkColor(hexColor: string): boolean {
   const luminance = 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
   return luminance < 0.5;
 }
-
-
-
-
-
-export function resolveTopVisibleColor(): string | null {
-  if (typeof window === "undefined" || typeof document === "undefined") {
-    return null;
-  }
-  const safeTopRaw = getComputedStyle(document.documentElement)
-    .getPropertyValue("--mindfs-safe-area-top")
-    .trim();
-  const safeTop = Number.parseFloat(safeTopRaw) || 0;
-  const sampleX = Math.max(1, Math.min(window.innerWidth - 1, window.innerWidth / 2));
-  const sampleY = Math.max(1, Math.min(window.innerHeight - 1, safeTop + 8));
-  let element = document.elementFromPoint(sampleX, sampleY) as HTMLElement | null;
-  while (element) {
-    const styles = window.getComputedStyle(element);
-    const backgroundColor = parseColorToHex(styles.backgroundColor);
-    if (backgroundColor) {
-      return backgroundColor;
-    }
-    element = element.parentElement;
-  }
-  return null;
-}
-
-
-
-
 
 export function isTextEditableTarget(target: EventTarget | null): target is HTMLElement {
   if (!(target instanceof HTMLElement)) {

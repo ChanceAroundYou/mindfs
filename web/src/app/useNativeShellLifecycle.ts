@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { isNativeShellRuntime } from "../services/platform/runtime";
-import { isNativeLauncherOrigin, nativeLauncherURL, normalizeSystemBarColor, parseColorToHex, isDarkColor, resolveTopVisibleColor, isTextEditableTarget, isIOSWebKit, readRootPixelVar, syncViewportHeight, syncViewportHeightAfterKeyboardChange, canScrollTouchTarget, installKeyboardPanLock } from "./nativeShellUtils";
+import { isNativeLauncherOrigin, nativeLauncherURL, normalizeSystemBarColor, isDarkColor, isTextEditableTarget, isIOSWebKit, syncViewportHeight, syncViewportHeightAfterKeyboardChange, installKeyboardPanLock } from "./nativeShellUtils";
 
 export function useNativeShellLifecycle() {
   const [ready] = useState(() => !isNativeLauncherOrigin());
@@ -51,102 +51,56 @@ export function useNativeShellLifecycle() {
 
     let cleanupThemeSync: (() => void) | undefined;
 
+    let disposed = false;
     if (hasPlugin("StatusBar")) {
       void import("@capacitor/status-bar")
         .then(async ({ StatusBar, Style }) => {
-          try {
-            await StatusBar.setOverlaysWebView({ overlay: true });
-            let syncQueued = false;
-            const syncStatusBar = async () => {
-              const fallback = window.matchMedia("(prefers-color-scheme: dark)").matches
-                ? "#020617"
-                : "#ffffff";
-              const rootStyles = getComputedStyle(document.documentElement);
-              const color = resolveTopVisibleColor()
-                || normalizeSystemBarColor(rootStyles.getPropertyValue("--mindfs-system-bar-bg"), fallback);
-              await StatusBar.setStyle({
-                style: isDarkColor(color) ? Style.Dark : Style.Light,
-              });
-              await StatusBar.setBackgroundColor({
-                color,
-              });
-            };
-            const queueStatusBarSync = () => {
-              if (syncQueued) {
-                return;
-              }
-              syncQueued = true;
-              window.requestAnimationFrame(() => {
-                syncQueued = false;
-                void syncStatusBar();
-              });
-            };
-            await syncStatusBar();
+          if (disposed) return;
+          await StatusBar.setOverlaysWebView({ overlay: true });
+          if (disposed) return;
 
-            const media = window.matchMedia("(prefers-color-scheme: dark)");
-            const handleChange = () => {
-              queueStatusBarSync();
-            };
-            const observer = new MutationObserver(() => {
-              queueStatusBarSync();
+          // The safe area belongs to the shell. Sampling below it can pick up
+          // the Router tabs' translucent background instead of the status bar.
+          const media = window.matchMedia("(prefers-color-scheme: dark)");
+          const syncStatusBar = async () => {
+            const color = normalizeSystemBarColor(
+              getComputedStyle(document.documentElement).getPropertyValue("--mindfs-system-bar-bg"),
+              media.matches ? "#020617" : "#ffffff",
+            );
+            await StatusBar.setStyle({ style: isDarkColor(color) ? Style.Dark : Style.Light });
+            if (!disposed) await StatusBar.setBackgroundColor({ color });
+          };
+
+          let frame: number | undefined;
+          const scheduleSync = () => {
+            if (frame !== undefined || disposed) return;
+            frame = window.requestAnimationFrame(() => {
+              frame = undefined;
+              void syncStatusBar().catch(error => console.warn("[capacitor-status-bar] sync failed", error));
             });
-            observer.observe(document.documentElement, {
-              attributes: true,
-              attributeFilter: ["class", "style", "data-theme"],
-            });
-            observer.observe(document.body, {
-              attributes: true,
-              childList: true,
-              subtree: true,
-              attributeFilter: ["class", "style", "data-theme"],
-            });
-            window.addEventListener("pageshow", handleChange);
-            window.addEventListener("focus", handleChange);
-            window.addEventListener("resize", handleChange);
-            window.visualViewport?.addEventListener("resize", handleChange);
-            window.visualViewport?.addEventListener("scroll", handleChange);
-            window.addEventListener("scroll", handleChange, { passive: true });
-            document.addEventListener("visibilitychange", handleChange);
-            window.addEventListener("mindfs:safe-area-updated", handleChange as EventListener);
-            window.addEventListener("mindfs:native-theme-changed", handleChange as EventListener);
-            if (typeof media.addEventListener === "function") {
-              media.addEventListener("change", handleChange);
-              cleanupThemeSync = () => {
-                media.removeEventListener("change", handleChange);
-                window.removeEventListener("pageshow", handleChange);
-                window.removeEventListener("focus", handleChange);
-                window.removeEventListener("resize", handleChange);
-                window.visualViewport?.removeEventListener("resize", handleChange);
-                window.visualViewport?.removeEventListener("scroll", handleChange);
-                window.removeEventListener("scroll", handleChange);
-                document.removeEventListener("visibilitychange", handleChange);
-                window.removeEventListener("mindfs:safe-area-updated", handleChange as EventListener);
-                window.removeEventListener("mindfs:native-theme-changed", handleChange as EventListener);
-                observer.disconnect();
-              };
-            } else {
-              media.addListener(handleChange);
-              cleanupThemeSync = () => {
-                media.removeListener(handleChange);
-                window.removeEventListener("pageshow", handleChange);
-                window.removeEventListener("focus", handleChange);
-                window.removeEventListener("resize", handleChange);
-                window.visualViewport?.removeEventListener("resize", handleChange);
-                window.visualViewport?.removeEventListener("scroll", handleChange);
-                window.removeEventListener("scroll", handleChange);
-                document.removeEventListener("visibilitychange", handleChange);
-                window.removeEventListener("mindfs:safe-area-updated", handleChange as EventListener);
-                window.removeEventListener("mindfs:native-theme-changed", handleChange as EventListener);
-                observer.disconnect();
-              };
-            }
-          } catch (error) {
-            console.warn("[capacitor-status-bar] overlay unavailable", error);
-          }
+          };
+          const observer = new MutationObserver(scheduleSync);
+          observer.observe(document.documentElement, {
+            attributes: true,
+            attributeFilter: ["class", "data-theme"],
+          });
+          // Android restores the OS preference on resume, even for a fixed app theme.
+          const events = ["pageshow", "focus", "mindfs:safe-area-updated", "mindfs:native-theme-changed"];
+          for (const name of events) window.addEventListener(name, scheduleSync);
+          document.addEventListener("visibilitychange", scheduleSync);
+          if (media.addEventListener) media.addEventListener("change", scheduleSync);
+          else media.addListener(scheduleSync);
+          cleanupThemeSync = () => {
+            if (frame !== undefined) window.cancelAnimationFrame(frame);
+            observer.disconnect();
+            for (const name of events) window.removeEventListener(name, scheduleSync);
+            document.removeEventListener("visibilitychange", scheduleSync);
+            if (media.removeEventListener) media.removeEventListener("change", scheduleSync);
+            else media.removeListener(scheduleSync);
+          };
+          scheduleSync();
         })
-        .catch((error) => {
-          console.warn("[capacitor-status-bar] failed to load plugin", error);
-        });
+        .catch(error => console.warn("[capacitor-status-bar] overlay unavailable", error));
     }
 
     const scrollFocusedIntoView = () => {
@@ -214,6 +168,7 @@ export function useNativeShellLifecycle() {
       window.removeEventListener("mindfs:safe-area-updated", syncViewportHeight as EventListener);
       window.visualViewport?.removeEventListener("resize", syncViewportHeight);
       window.visualViewport?.removeEventListener("scroll", syncViewportHeight);
+      disposed = true;
       cleanupThemeSync?.();
       document.removeEventListener("focusin", onFocusIn);
       window.visualViewport?.removeEventListener("resize", onViewportResize);
