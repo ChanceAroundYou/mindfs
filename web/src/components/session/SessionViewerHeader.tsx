@@ -1,3 +1,4 @@
+import { ProjectNavigation } from "../../layout/ProjectNavigation";
 import { InlineEditor } from "../common/InlineEditor";
 import React from "react";
 import { ViewHeader } from "../../layout/ViewHeader";
@@ -7,7 +8,8 @@ import { SessionHeaderMenu } from "./SessionHeaderMenu";
 import { SessionHistoryMenu } from "./SessionHistoryMenu";
 import { SessionWorktreeButton } from "./SessionWorktreeButton";
 
-export function SessionViewerHeader({ interactionMode, rootId, rootColor, rootDisplayName, displayName, isDelegating, isAwaitingAnswer, onRootClick, menu, history, worktree }: any) {
+export function SessionViewerHeader({ nodeId, interactionMode, rootId, rootColor, rootDisplayName, displayName, isDelegating, isAwaitingAnswer, onRootClick, menu, history, worktree }: any) {
+  const projects = React.useContext(ProjectNavigation);
   const { t } = useI18n();
   const [edit, setEdit] = React.useState<{ key: string; name: string } | null>(null);
   const editing = edit && edit.key === menu?.renameKey;
@@ -41,16 +43,18 @@ export function SessionViewerHeader({ interactionMode, rootId, rootColor, rootDi
     {!editing && rootId ? (
       <button
         type="button"
-        onClick={() => onRootClick?.(rootId)}
+        title={projects ? t("pr.chat") : undefined}
+        onClick={() => projects ? projects.chat(rootId, nodeId || projects.node) : onRootClick?.(rootId)}
         style={{
           ...rootBadgeButtonStyle,
           background: "var(--node-badge-bg)",
           color: String(rootColor || "").trim() || "var(--text-primary)",
           flexShrink: 0,
-          cursor: onRootClick ? "pointer" : "default",
+          maxWidth: "40%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+          cursor: projects || onRootClick ? "pointer" : "default",
         }}
       >
-        {rootDisplayName || rootId}
+        {rootDisplayName || rootId}{projects && <span aria-hidden="true"> ↗</span>}
       </button>
     ) : null}
     {editing ? (

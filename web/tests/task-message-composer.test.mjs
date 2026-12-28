@@ -70,8 +70,8 @@ test("TaskMessageInput keeps the workflow selector and attachments inside the ed
 
 test("ConversationView sends attachments through the message sender", () => {
   const view = read("components/task/ConversationView.tsx");
-  assert.match(view, /usePendingAttachments\(\)/);
-  assert.match(view, /clearPendingAttachments\(\)/);
+  assert.match(view, /usePendingAttachments\(draftKey\)/);
+  assert.match(view, /submittedAttachments\.forEach\(removePendingAttachment\)/);
   assert.match(
     view,
     /attachments: pendingAttachments,/,

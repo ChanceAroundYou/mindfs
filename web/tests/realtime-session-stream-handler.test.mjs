@@ -48,6 +48,7 @@ function loadAcceptedHandler() {
     setTimeout,
     clearTimeout,
     require: (id) => {
+      if (id.includes("composerReceipts")) return { acceptComposerReceipt: () => {} };
       if (id.includes("services/session")) return {
         isSamePendingEcho: (exchange, pending) => {
           if (!pending || exchange?.pending_ack !== true) return false;

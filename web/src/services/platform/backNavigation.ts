@@ -1,125 +1,86 @@
-/**
- * 「返回上一级」的分发器。
- *
- * 以前没有任何地方处理返回：Android 硬件返回键派发了
- * `mindfs:android-back-request` 事件但全项目零监听，浏览器历史只有一个条目
- * （switchMainView 全程 replaceState），iOS 的边缘侧滑又被 html 的
- * overscroll-behavior: none 关掉了 —— 于是「返回」只能退出应用。
- *
- * 这里只做一件事：按 **覆盖层优先、视图栈兜底** 的顺序把一次「返回」路由掉，
- * 真正无处可退时才返回 false，让调用方把控制权交回系统。
- *
- * 刻意不做的：z-index 推导、焦点陷阱、dialogService 改造成栈。
- * 各层自己接既有关闭路径（PanelShell.requestClose / BottomSheet 的 onClose /
- * dialogService.dismiss），所以「有未保存改动要确认」这类既有逻辑自动保留。
- */
+import { buildURLSearch, readURLState, type URLState } from "../../shared/navigationURL";
 
-export type BackLayer = {
-  /** 关掉这一层。返回后本层会被自动注销。 */
-  close: () => void;
-};
-
+export type BackLayer = { close: () => void };
 export const ANDROID_BACK_EVENT = "mindfs:android-back-request";
-
-/** 后注册的在最上面。不用 z-index 推算：谁最后挂载谁在最上面，和 DOM 顺序一致。 */
 const layers: BackLayer[] = [];
+let currentIndex = 0;
+let restoring = 0;
+let returningFromLayer = false;
+export const NAVIGATION_CHANGE_EVENT = "mindfs:navigation-change";
+function notifyNavigation(): void { window.dispatchEvent(new Event(NAVIGATION_CHANGE_EVENT)); }
 
-/** 同一层组件可能反复挂载/卸载，用它避免注销掉别人刚注册的一层。 */
-let unregister: (() => void) | null = null;
+type HistoryState = { mindfsIndex?: number; mindfsTarget?: URLState; [key: string]: unknown };
 
-/**
- * 注册一个可被「返回」关闭的覆盖层，返回注销函数。
- * 卸载时必须调用，否则关闭后再按返回会打到已经消失的层上。
- */
 export function registerBackLayer(layer: BackLayer): () => void {
   layers.push(layer);
-  let active = true;
-  return () => {
-    if (!active) return;
-    active = false;
-    const index = layers.lastIndexOf(layer);
-    if (index >= 0) layers.splice(index, 1);
-  };
+  return () => { const i = layers.lastIndexOf(layer); if (i >= 0) layers.splice(i, 1); };
 }
-
-/** 覆盖层栈非空 = 至少有一层可关。 */
-export function hasBackLayer(): boolean {
-  return layers.length > 0;
-}
-
-/** 关掉最上面那一层。调用方负责处理返回值。 */
+export function hasBackLayer(): boolean { return layers.length > 0; }
 export function closeTopBackLayer(): boolean {
-  const top = layers[layers.length - 1];
-  if (!top) return false;
-  // 先摘再关：close() 可能同步触发 setState 让组件卸载、
-  // 连带执行本层的注销函数，栈里留着这一条会被重复处理。
-  layers.pop();
-  top.close();
+  const layer = layers.pop();
+  if (!layer) return false;
+  layer.close();
   return true;
 }
 
-/**
- * 装一次全局返回监听（Android 硬件返回键）。
- *
- * 关键：这里**不自己消费**，而是走 history.back() —— 让返回键和浏览器后退、
- * iOS 边缘侧滑汇成同一条 popstate 路。以前这里是「关一层 / 退视图」两套逻辑
- * 各走一遍，和 popstate 各自为政，结果一次侧滑关面板、下一次再退视图，
- * 用户看着像「返回要按两下」。统一成 back() 后只有一条路。
- *
- * 没得退时才 preventDefault，把控制权交回系统（退出应用）。
- */
+function targetURL(target: URLState): string {
+  return `${window.location.pathname}${buildURLSearch(target)}${window.location.hash}`;
+}
+function identity(target: URLState): string {
+  return JSON.stringify([target.root, target.node || "", target.view || "", target.session,
+    target.file, target.task || "", target.taskRoot || "", target.taskNode || "", target.router || ""]);
+}
+export function initializeNavigation(): void {
+  const state = (window.history.state || {}) as HistoryState;
+  currentIndex = typeof state.mindfsIndex === "number" ? state.mindfsIndex : 0;
+  const target = readURLState();
+  window.history.replaceState({ ...state, mindfsIndex: currentIndex, mindfsTarget: target }, "", window.location.href);
+}
+/** Record a destination once. Changes to cursor and plugin query update the current entry. */
+export function navigateURLState(target: URLState): void {
+  if (restoring) return;
+  const state = (window.history.state || {}) as HistoryState;
+  if (typeof state.mindfsIndex !== "number") initializeNavigation();
+  const old = readURLState();
+  const same = identity(old) === identity(target);
+  if (!same) currentIndex += 1;
+  const next = { ...window.history.state, mindfsIndex: currentIndex, mindfsTarget: target };
+  if (same) window.history.replaceState(next, "", targetURL(target));
+  else window.history.pushState(next, "", targetURL(target));
+  notifyNavigation();
+}
+export function replaceNavigationTarget(target: URLState): void {
+  const state = (window.history.state || {}) as HistoryState;
+  if (typeof state.mindfsIndex !== "number") initializeNavigation();
+  window.history.replaceState({ ...window.history.state, mindfsIndex: currentIndex, mindfsTarget: target }, "", targetURL(target));
+  notifyNavigation();
+}
+export function beginNavigationRestore(): void { restoring++; }
+export function endNavigationRestore(): void { restoring = Math.max(0, restoring - 1); }
+export function updateNavigationIndex(event: PopStateEvent): boolean {
+  if (returningFromLayer) { returningFromLayer = false; return false; }
+  const index = (event.state as HistoryState | null)?.mindfsIndex;
+  if (hasBackLayer()) {
+    closeTopBackLayer();
+    returningFromLayer = true;
+    if (typeof index === "number" && index > currentIndex) window.history.back();
+    else window.history.forward();
+    return false;
+  }
+  if (typeof index === "number") currentIndex = index;
+  notifyNavigation();
+  return true;
+}
+export function hasViewHistoryEntry(): boolean { return currentIndex > 0; }
+export function navigateBack(): boolean {
+  if (hasBackLayer()) return closeTopBackLayer();
+  if (!hasViewHistoryEntry()) return false;
+  window.history.back();
+  return true;
+}
 export function installBackNavigation(): () => void {
-  const onAndroidBack = (event: Event) => {
-    // 覆盖层开着、但没有视图历史可退时**不能**走 back()：那条路只在视图切换时
-    // 压过记录，冷启动直接开面板时历史只有一条，back() 是空操作、popstate 压根
-    // 不触发 —— 面板就卡在那里关不掉，退出也被 preventDefault 挡死。这种情况直接关层。
-    if (hasBackLayer()) {
-      event.preventDefault();
-      if (hasViewHistoryEntry()) {
-        window.history.back();
-      } else {
-        closeTopBackLayer();
-      }
-      return;
-    }
-    if (hasViewHistoryEntry()) {
-      event.preventDefault();
-      window.history.back();
-    }
-    // 两边都没有 → 不 preventDefault，把控制权交回系统（退出应用）。
-  };
-
-  window.addEventListener(ANDROID_BACK_EVENT, onAndroidBack);
-  return () => window.removeEventListener(ANDROID_BACK_EVENT, onAndroidBack);
-}
-
-/**
- * 视图历史 = **浏览器历史本身**，不再另起一份数组。
- *
- * 这里曾经有个 viewHistory 数组和 pushState 各记一次「从哪来」，两套栈必然
- * 不同步：一次切换压两条记录，返回一次只弹一条，表现就是「按两下才回得去」。
- * 所以数组整套删掉，只留浏览器历史 —— iOS 边缘侧滑和浏览器后退本来就是
- * history 导航，走它不用另写手势；Android 返回键改成 history.back()，
- * 也就并进了同一条路。
- *
- * 只剩一个计数器：切换视图 pushState 一次 +1，popstate 消费一次 -1。
- * 它的唯一用途是让 Android 返回键知道「有没有得退」——没有就把控制权
- * 交回系统（退出应用）。一个数字，不会和真实历史不同步。
- */
-let pendingViewEntries = 0;
-
-/** 切视图时压一条历史。from 是「切之前」那个视图，popstate 靠它退回去。 */
-export function pushViewHistoryEntry(from: string): void {
-  window.history.pushState({ mindfsView: from }, "");
-  pendingViewEntries += 1;
-}
-
-/** popstate 消费掉一条我们自己压的记录。别人压的不动。 */
-export function consumeViewHistoryEntry(): void {
-  if (pendingViewEntries > 0) pendingViewEntries -= 1;
-}
-
-/** 还有没有视图可退。 */
-export function hasViewHistoryEntry(): boolean {
-  return pendingViewEntries > 0;
+  initializeNavigation();
+  const handler = (event: Event) => { if (navigateBack()) event.preventDefault(); };
+  window.addEventListener(ANDROID_BACK_EVENT, handler);
+  return () => window.removeEventListener(ANDROID_BACK_EVENT, handler);
 }

@@ -49,6 +49,7 @@ export function QueuedMessagesList(props: QueuedMessagesListProps) {
             alignItems: isMobile ? "stretch" : "center",
             gap: isMobile ? "2px" : "6px",
             minHeight: "28px",
+            flex: "0 0 auto",
             padding: "2px 3px 2px 9px",
             border: `1px solid color-mix(in srgb, ${accentColorRaw} 32%, transparent)`,
             borderRadius: "8px",
@@ -60,9 +61,12 @@ export function QueuedMessagesList(props: QueuedMessagesListProps) {
             <input
               value={editingQueueText}
               onChange={(event) => setEditingQueueText(event.currentTarget.value)}
+              onCompositionStart={(event) => { event.currentTarget.dataset.composing = "true"; }}
+              onCompositionEnd={(event) => { delete event.currentTarget.dataset.composing; }}
               onKeyDown={(event) => {
                 if (event.key === "Enter") {
                   event.preventDefault();
+                  if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || event.currentTarget.dataset.composing === "true") return;
                   void saveEdit();
                 } else if (event.key === "Escape") {
                   event.preventDefault();
@@ -114,6 +118,7 @@ export function QueuedMessagesList(props: QueuedMessagesListProps) {
               <>
                 <button
                   type="button"
+                  data-testid="queued-message-save"
                   aria-label={t("action.queueSave")}
                   title={t("common.save")}
                   onMouseDown={(event) => event.preventDefault()}
@@ -141,7 +146,7 @@ export function QueuedMessagesList(props: QueuedMessagesListProps) {
               </>
             ) : (
               <>
-                {item.steer_token && !item.steer_state ? <button type="button" disabled={hasSending} title={t(item.steer_mode === "tool_batch" ? "action.queueSteerToolEnd" : "action.queueSteer")} onClick={() => void onSteer(item.id, item.steer_token!)} style={{ minHeight: "28px", padding: "0 7px", border: `1px solid color-mix(in srgb, ${accentColorRaw} 40%, transparent)`, borderRadius: "7px", background: "transparent", color: accentColorRaw, fontSize: "11px", whiteSpace: "nowrap", cursor: hasSending ? "not-allowed" : "pointer", opacity: hasSending ? 0.45 : 1 }}>{t(item.steer_mode === "tool_batch" ? "action.queueSteerToolEnd" : "action.queueSteer")}</button> : null}
+                {item.steer_token && !item.steer_state ? <button data-testid="queued-message-steer" type="button" disabled={hasSending} title={t(item.steer_mode === "tool_batch" ? "action.queueSteerToolEnd" : "action.queueSteer")} onClick={() => void onSteer(item.id, item.steer_token!)} style={{ minHeight: "28px", padding: "0 7px", border: `1px solid color-mix(in srgb, ${accentColorRaw} 40%, transparent)`, borderRadius: "7px", background: "transparent", color: accentColorRaw, fontSize: "11px", whiteSpace: "nowrap", cursor: hasSending ? "not-allowed" : "pointer", opacity: hasSending ? 0.45 : 1 }}>{t(item.steer_mode === "tool_batch" ? "action.queueSteerToolEnd" : "action.queueSteer")}</button> : null}
                 <button
                   type="button"
                   disabled={item.steer_state === "sending"}

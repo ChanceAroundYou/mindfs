@@ -13,7 +13,6 @@ import { useAppSessionSnapshots } from "./useAppSessionSnapshots";
 import { useAppDomainDerived } from "./useAppDomainDerived";
 import { useAppPluginTrust } from "./useAppPluginTrust";
 import { useAppPluginRender } from "./useAppPluginRender";
-import { closeTopBackLayer, consumeViewHistoryEntry, hasBackLayer } from "../services/platform/backNavigation";
 import { indexManagedRoots, mapManagedRootsToEntries, toPluginInput } from "./appMisc";
 import { readURLState } from "./appPath";
 import { AttachedFileContext, MultiProjectSessionGroup, PendingSend, SessionItem, SlashCommandResult, ViewerSelection, WSStatus, hasSessionExchanges, sessionInputHistory, toSessionItem } from "./appSession";
@@ -400,7 +399,7 @@ export function useAppDomainLayer(params: UseAppDomainLayerParams) {
 
 
 
-  usePopStateSync({actionHandlers, closeTopBackLayer, consumeViewHistoryEntry, currentRootIdRef, fileCursorRef, fileRef, handleSelectSessionRef, hasBackLayer, lastNonChatViewRef, loadSessionsForRoot, mainViewRef, readURLState, refreshTreeDir, replaceURLState, selectRootNode, selectedSessionRef, setCurrentRootId, setMainView, setPluginQuery, showBoundSessionOrRootDir, switchMainView, useEffect});
+  usePopStateSync({actionHandlers, currentRootIdRef, fileCursorRef, fileRef, handleSelectSessionRef, lastNonChatViewRef, loadSessionsForRoot, mainViewRef, readURLState, refreshTreeDir, replaceURLState, selectRootNode, selectedSessionRef, setCurrentRootId, setMainView, setPluginQuery, showBoundSessionOrRootDir, switchMainView, useEffect});
 
   const derived = useAppDomainDerived({
     activeBoundSessionKey, actionHandlers, boundSessionByRootRef, bumpCacheVersion,

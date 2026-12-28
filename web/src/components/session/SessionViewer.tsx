@@ -286,7 +286,7 @@ function SessionViewerInner({
   }, []);
   useSessionViewerScrollPositionEffects({
     activeScrollRef, interactionMode, isPrependingRef, lastSessionKeyRef,
-    scrollEndRef, sessionKey,
+    scrollEndRef, sessionKey, scrollIdentity: scopeSessionKey(sessionNodeId || activeId, rootId || "", sessionKey || ""),
     timelineLength: timeline.length,
     timelineTailId: (timeline as any[])[(timeline as any[]).length - 1]?.id || "",
     isStreaming, streamVersion, slashCommandResult, shouldStickToBottomRef,
@@ -403,7 +403,7 @@ function SessionViewerInner({
       }}
     >
       {interactionMode === "drawer" ? null : (
-        <SessionViewerHeader interactionMode={interactionMode} rootId={rootId} rootColor={rootColor} rootDisplayName={rootDisplayName} displayName={displayName} isDelegating={isDelegating} isAwaitingAnswer={isAwaitingAnswer} onRootClick={onRootClick} menu={headerMenu} worktree={headerWorktree} history={headerHistory} />
+        <SessionViewerHeader nodeId={sessionNodeId || activeId} interactionMode={interactionMode} rootId={rootId} rootColor={rootColor} rootDisplayName={rootDisplayName} displayName={displayName} isDelegating={isDelegating} isAwaitingAnswer={isAwaitingAnswer} onRootClick={onRootClick} menu={headerMenu} worktree={headerWorktree} history={headerHistory} />
       )}
 
       {/* 滚动容器 */}

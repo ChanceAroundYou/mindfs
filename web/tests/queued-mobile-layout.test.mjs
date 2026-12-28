@@ -17,3 +17,20 @@ test("mobile queued content wraps above a separate action row while desktop stay
   assert.match(list, /data-testid="queued-message-actions"/);
   assert.match(fixture, /"VeryLongUnbrokenQueuedMessage"\.repeat\(8\)/);
 });
+
+test("queued rows keep their height, only the first item carries steer, and edit guards IME Enter", () => {
+  assert.match(list, /flex:\s*"0 0 auto"/);
+  assert.match(list, /onCompositionStart=/);
+  assert.match(list, /onCompositionEnd=/);
+  assert.match(list, /nativeEvent\.isComposing/);
+  assert.match(list, /nativeEvent\.keyCode === 229/);
+  assert.match(fixture, /id="many"/);
+  assert.match(fixture, /index === 0 \? \{ steer_token: "first-token" \}/);
+});
+
+test("failed queue edits keep the editor open for retry", () => {
+  const hook = read("src/components/action/useQueuedMessagesList.ts");
+  assert.match(hook, /try\s*\{\s*await onUpdate\(queueId, nextText\);\s*\}\s*catch/);
+  assert.ok(hook.indexOf("catch") < hook.indexOf("setEditingQueueId(null)", hook.indexOf("const saveEdit")));
+  assert.match(fixture, /failUpdate/);
+});

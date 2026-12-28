@@ -33,6 +33,7 @@ import { type ActionBarProps } from "./actionTypes";
 import type { ShellStatus } from "../../services/agents";
 import type { SessionMode } from "../../shared/actionBarTypes";
 import { useActionBarHandlers } from "./useActionBarHandlers";
+import { composerDraftKey, readComposerDraft, subscribeComposerDraft, writeComposerDraft } from "./composerDraft";
 
 export function useActionBar(props: ActionBarProps) {
   const {
@@ -40,6 +41,7 @@ export function useActionBar(props: ActionBarProps) {
     agentsVersion = 0,
     codexRateLimitsRefreshToken = 0,
     currentRootId,
+    currentRootNodeId,
     currentRootIsGitRepo = false,
     currentSession,
     pendingPlanMode = false,
@@ -66,7 +68,17 @@ export function useActionBar(props: ActionBarProps) {
   const [agents, setAgents] = useState<AgentStatus[]>([]);
   const [shells, setShells] = useState<ShellStatus[]>([]);
   const [shell, setShell] = useState("");
-  const [serializedInput, setSerializedInput] = useState("");
+  const draftKey = composerDraftKey(currentSession?.projectNodeId ? "router" : "session", currentSession?.projectNodeId || currentRootNodeId || getRootNodeId(currentRootId || "") || "", currentRootId || "", currentSession?.key || currentSession?.session_key || "new");
+  const currentDraftKeyRef = useRef(draftKey);
+  currentDraftKeyRef.current = draftKey;
+  const [serializedInput, setSerializedInputState] = useState(() => readComposerDraft(draftKey));
+  const serializedInputRef = useRef(serializedInput);
+  const setSerializedInput: typeof setSerializedInputState = useCallback((value) => {
+    const next = typeof value === "function" ? value(serializedInputRef.current) : value;
+    serializedInputRef.current = next;
+    writeComposerDraft(draftKey, next);
+    setSerializedInputState(next);
+  }, [draftKey]);
   const [activeToken, setActiveToken] = useState<{ type: "file" | "slash" | "prompt" | "command"; query: string } | null>(null);
   const [sending, setSending] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null);
@@ -79,6 +91,18 @@ export function useActionBar(props: ActionBarProps) {
   const [modeSelectorOpen, setModeSelectorOpen] = useState(false);
   const syncedSessionSignatureRef = useRef<string>("");
   const editorRef = useRef<TokenEditorHandle>(null);
+  useEffect(() => {
+    const restore = () => {
+      const text = readComposerDraft(draftKey);
+      serializedInputRef.current = text;
+      setSerializedInputState(text);
+      editorRef.current?.setText(text);
+    };
+    restore();
+    return subscribeComposerDraft(key => {
+      if (key === draftKey && readComposerDraft(key) !== serializedInputRef.current) restore();
+    });
+  }, [draftKey, hideComposer]);
   const suppressedCommandCandidateTextRef = useRef("");
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const uploadAbortRef = useRef<AbortController | null>(null);
@@ -104,7 +128,7 @@ export function useActionBar(props: ActionBarProps) {
     appendPendingAttachments,
     removePendingAttachment,
     clearPendingAttachments,
-  } = usePendingAttachments();
+  } = usePendingAttachments(draftKey);
   const {
     createWorktree,
     setCreateWorktree,
@@ -318,7 +342,8 @@ export function useActionBar(props: ActionBarProps) {
     setInputHistoryIndex, applyingInputHistoryRef, inputHistoryDraftRef, editorRef,
     suppressedCommandCandidateTextRef, isComposingRef, compositionGuardUntilRef,
     candidates: { candidates, setCandidates, activeCandidateIndex, setActiveCandidateIndex, bumpPromptCandidateRefresh },
-    pendingAttachments, clearPendingAttachments, appendPendingAttachments,
+    pendingAttachments, clearPendingAttachments, removePendingAttachment, appendPendingAttachments,
+    draftKey, currentDraftKeyRef,
     sending, setSending, cancelling, setCancelling, uploadAbortRef, setUploadProgress,
     isMobile, isConnected, effectiveModelForSend, agentMode, supportsEffort, effort,
     supportsServiceTier, fastService, shell, planSessionKey, planRootId,

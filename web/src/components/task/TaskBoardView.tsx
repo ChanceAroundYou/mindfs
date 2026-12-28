@@ -3,11 +3,13 @@ import { useI18n } from "../../i18n/index";
 import { useResponsive } from "../../hooks/useResponsive";
 import type { KanbanTask } from "../../shared/taskTypes";
 import type { WorkspaceBoard as WorkspaceBoardData, WorkspaceBoardFilter } from "../../shared/workspaceBoardTypes";
+import type { WorkspaceProjectTarget, WorkspaceRecentSession, WorkspaceSessionSummary } from "../../shared/workspaceBoardTypes";
 import type { SessionPresentationSummary } from "../../shared/sessionPresentationTypes";
 import type { KanbanColumn, MoveKanbanAction } from "./taskBoardTypes";
 export type { KanbanColumn } from "./taskBoardTypes";
 import { InlineTokenText } from "../common/InlineTokenText";
 import { FloatingScroll } from "../common/FloatingScroll";
+import { useScopedBoardState } from "./useScopedBoardState";
 import { TaskCardRows } from "./TaskCardRows";
 import { projectCounts } from "./useProjectWorkspace";
 import { ProjectWorkspace } from "./ProjectWorkspace";
@@ -32,6 +34,10 @@ export function TaskBoardView({
   currentRootId,
   currentRootIdRef,
   workspaceBoard,
+  recentSessions,
+  activeSessions,
+  quickLaunchProjects,
+  onRecordWorkspaceVisit,
   workspaceFilter,
   onWorkspaceFilterChange,
   workspaceCollapsedKeys,
@@ -46,12 +52,6 @@ export function TaskBoardView({
   kanbanTasksLoading,
   kanbanColumns,
   selectedKanbanTaskId,
-  expandedTaskInputIds,
-  setExpandedTaskInputIds,
-  collapsedTaskCompletionGroups,
-  setCollapsedTaskCompletionGroups,
-  collapsedKanbanColumns,
-  setCollapsedKanbanColumns,
   taskFirstInputById,
   taskSessionKeysById,
   sessionByKey,
@@ -68,6 +68,10 @@ export function TaskBoardView({
   currentRootId: string | null;
   currentRootIdRef: React.MutableRefObject<string | null>;
   workspaceBoard: WorkspaceBoardData;
+  recentSessions: WorkspaceRecentSession[];
+  activeSessions: WorkspaceSessionSummary[];
+  quickLaunchProjects: WorkspaceProjectTarget[];
+  onRecordWorkspaceVisit: (rootId: string, nodeId: string, sessionKey: string) => void;
   workspaceFilter: WorkspaceBoardFilter;
   onWorkspaceFilterChange: (filter: WorkspaceBoardFilter) => void;
   workspaceCollapsedKeys: Set<string>;
@@ -95,29 +99,28 @@ export function TaskBoardView({
   handleSelectKanbanTask: (task: KanbanTask) => void;
   handleMoveKanbanTask: (task: KanbanTask, action: MoveKanbanAction) => Promise<void>;
   openTaskCreateDialog: (targetRootId?: string) => void;
-  handleTaskSessionDrawerOpen: (sessionKey: string, rootOverride?: string | null, taskId?: string) => boolean;
+  handleTaskSessionDrawerOpen: (sessionKey: string, rootOverride?: string | null, taskId?: string, nodeId?: string) => boolean;
   loadKanbanTasks: (rootId?: string | null, force?: boolean) => Promise<void>;
   onOpenWorkflowEditor: () => void;
 }) {
   const { t } = useI18n();
   const { isMobile } = useResponsive();
+  const { expandedTaskInputIds, setExpandedTaskInputIds, collapsedTaskCompletionGroups, setCollapsedTaskCompletionGroups, collapsedKanbanColumns, setCollapsedKanbanColumns } = useScopedBoardState(projectNodeId || "", currentRootId || "");
 
   const workspacePanel = (
     <WorkspaceBoard
       board={workspaceBoard}
+      recentSessions={recentSessions}
+      activeSessions={activeSessions}
+      quickLaunchProjects={quickLaunchProjects}
       filter={workspaceFilter}
       onFilterChange={onWorkspaceFilterChange}
-      collapsedKeys={workspaceCollapsedKeys}
-      onToggleProject={onToggleWorkspaceProject}
-      getNodeColor={getDisplayNodeColor}
       onOpenProject={(rootId, nodeId) => { void openWorkspaceProject(rootId, nodeId); }}
       onOpenTask={(item) => { void openWorkspaceTaskDetail(item); }}
-      onMoveTask={(item, action) => { void handleMoveKanbanTask(item.task, action); }}
-      onOpenSession={(sessionKey, rootId, taskId) => {
-        handleTaskSessionDrawerOpen(sessionKey, rootId, taskId);
+      onOpenSession={(sessionKey, rootId, taskId, nodeId) => {
+        onRecordWorkspaceVisit(rootId, nodeId, sessionKey);
+        handleTaskSessionDrawerOpen(sessionKey, rootId, taskId, nodeId);
       }}
-      taskSessionKeysById={taskSessionKeysById}
-      sessionByKey={sessionByKey}
       onCreateTask={handleWorkspaceCreateTask}
       onRefresh={onRefreshWorkspaceBoard}
     />
@@ -219,7 +222,7 @@ export function TaskBoardView({
                 <TaskGroupChevronIcon collapsed={columnCollapsed} />
               </button>
                 {columnCollapsed ? null : (
-                <FloatingScroll style={{ padding: "2px", display: "flex", flexDirection: "column", gap: "8px" }}>
+                <FloatingScroll scrollKey={JSON.stringify(["board", projectNodeId || "", currentRootId, column.index])} style={{ padding: "2px", display: "flex", flexDirection: "column", gap: "8px" }}>
                   {column.tasks.length === 0 ? (
                     <div style={{ padding: "10px 4px", fontSize: "12px", color: "var(--text-secondary)", textAlign: "center" }}>{t("task.empty")}</div>
                       ) : taskSections.map((section) => {

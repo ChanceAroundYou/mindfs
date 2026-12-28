@@ -1,0 +1,65 @@
+"""Offline Chromium integration checks. Run from web with the project's Playwright Python."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import subprocess
+from playwright.sync_api import sync_playwright
+
+
+def run(page, script, width):
+    page.set_default_timeout(4000)
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.route("**/*", lambda route: route.fulfill(
+        status=200, content_type="text/html", body='<div id="root"></div>'
+    ) if route.request.is_navigation_request() else route.abort())
+    page.goto("https://fixture.invalid/?root=AIS&node=pc&session=s&view=chat")
+    page.add_style_tag(path="src/styles/shell.css")
+    page.add_script_tag(path=str(script))
+
+    def check(expected):
+        page.wait_for_function("e=>document.querySelector('#route')?.textContent===e", arg=expected)
+        assert not errors, errors
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
+
+    tabs = page.get_by_role("tab")
+    check("pc/chat/")
+    tabs.nth(0).click()
+    tabs.nth(1).click()
+    page.locator("#task").click()
+    check("pc/board/t")
+    tabs.nth(3).click()
+    page.locator("h1 button").first.click()
+    check("pc/board/")
+    assert page.locator("output").inner_text() == "chat"
+    picker = page.locator("[aria-haspopup=dialog]")
+    picker.click()
+    previous_url = page.url
+    page.evaluate("history.back()")
+    page.get_by_role("dialog").wait_for(state="hidden")
+    page.wait_for_url(previous_url)
+    check("pc/board/")
+    picker.click()
+    page.locator("input[type=search]").fill("hasee")
+    assert page.locator("section button").count() == 1
+    page.locator("section button").click()
+    check("hasee/board/")
+    assert page.locator("output").inner_text() == "chat"
+    for expected in ["pc/board/", "pc/chat/", "pc/board/t", "pc/board/", "pc/workspace/", "pc/chat/"]:
+        page.go_back()
+        check(expected)
+    page.go_forward()
+    check("pc/workspace/")
+    print(width, "passed")
+
+
+if __name__ == "__main__":
+    with TemporaryDirectory() as temp, sync_playwright() as playwright:
+        bundle = Path(temp) / "navigation.js"
+        subprocess.run(["node_modules/.bin/esbuild", "tests/fixtures/navigation.tsx", "--bundle",
+                        "--define:import.meta.env={}", f"--outfile={bundle}", "--log-level=error"], check=True)
+        browser = playwright.chromium.launch()
+        for size in (320, 360, 390, 1024):
+            tab = browser.new_page(viewport={"width": size, "height": 760})
+            run(tab, bundle, size)
+            tab.close()
+        browser.close()

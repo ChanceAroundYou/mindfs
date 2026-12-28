@@ -130,6 +130,7 @@ export function loadWsHandlers(localStorage, windowStub, unread, readCalls = [])
     window: windowStub,
     document: { visibilityState: "visible" },
     require: (id) => {
+      if (id.includes("composerReceipts")) return { rejectComposerReceipt: () => {} };
       if (id.includes("shared/unreadCompleted")) return unread;
       if (id.includes("applyTurnCompletion")) return completion;
       if (id.includes("realtimeWsSteerResult")) return steerResult;

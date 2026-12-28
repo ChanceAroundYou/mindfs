@@ -1512,7 +1512,7 @@ groups:
       - 'web/src/components/task/taskCardActions.ts:export function taskCardActions(task: KanbanTask): TaskCardActionKey[] {'
 
       - 'web/src/components/task/useTaskDetailPanel.ts:const setArchived = async (archived: boolean) => {'
-      - web/src/components/workspace/WorkspaceTaskRow.tsx:hideSessionError={false}
+      - web/src/components/workspace/WorkspaceTaskRow.tsx:parseTaskSessionErrorMessage(task.last_error)
       - web/src/services/task/worktree.ts:class FinishWorktreeDirty extends Error
       - web/src/services/net/error.ts:"task.action_failed"
       - 'web/src/i18n/locales/zh-CN-tasks.ts:"task.finishWorktreeDirty": "主 checkout 有未提交改动，先提交或暂存后再收尾"'
@@ -1667,11 +1667,11 @@ groups:
       - server/internal/gitview/worktree_finish.go
       - server/internal/gitview/gitview_repo_test.go
   - id: G-AW
-    title: 工作台移除 attention bar + 统一 task card wrapper
+    title: 工作台消除重复卡片并与看板分工
     kind: feature
-    symptom: "工作台顶部有一堆小的灰色卡片（WorkspaceAttentionBar），只显示项目任务阶段，下面的任务卡片已经覆盖了它的信息；任务小卡片与看板卡看起来差不多但用了不同的 wrapper 组件。"
-    why: "attention bar 是冗余的：它显示的「需要你」任务已经出现在下面的任务卡片里，且 TaskCardRows 已包含状态、阶段、操作按钮。WorkspaceTaskRow 的 wrapper 是 <div role=\"button\">，而看板卡是 <article>，统一为 <article> 后两者完全一致。"
-    boundary: "attention bar 必须移除（信息冗余）；WorkspaceTaskRow 的 wrapper 必须与看板卡一致（都是 <article> + taskCardSurfaceStyle + TaskCardRows）。"
+    symptom: "同一任务的提醒、完整卡片和操作在多个区域重复，难以快速找到需要处理的工作。"
+    why: "全局概览按待关注和执行中互斥展示任务与普通会话，摘要保留状态与项目归属，点击直达详情。"
+    boundary: "工作台不重复渲染看板操作卡。完整任务管理由项目看板与详情提供。"
     tests:
       - web/tests/workspace-board.test.mjs
       - web/tests/task-card-wrap.test.mjs
@@ -10714,11 +10714,11 @@ groups:
       - 'web/src/components/task/TaskDetailPanel.tsx:reopen: () => void reopenTask(),'
       - 'web/src/app/useTaskBoard.ts:action === "start" ||'
   - id: G-ND
-    title: 工作台项目头的折叠箭头移到项目名之前
+    title: 工作台项目摘要保留节点身份，直接打开项目看板
     kind: feature
-    symptom: "工作台每个项目的展开/收起箭头挂在行尾（靠 `marginLeft: auto` 撑开），项目名在最左、箭头隔着一整行空白，读名字和看折叠状态都要横跨整行。"
-    why: "必须保留：折叠箭头是这一行的主控，必须与它控制的对象（项目名）相邻，所以排在项目名之前（行首），靠右偏移随之删除；左侧三件（箭头 + 项目名 + 计数）紧凑贴左，**不**让项目名吃掉剩余宽度 —— 行的右半边刻意留空。项目名仍以 `maxWidth: 55%` 封顶并配 `minWidth: 0` + 省略号，超长时截断而不是把计数徽章顶出行外。热区（24×24，2026-11-20 从 40×24 收窄）、`aria-label`/`title` 文案、箭头旋转语义（collapsed → 0deg、展开 → 90deg）、点击回调一律不改，折叠状态本身仍由 useWorkspaceBoard 持有。"
-    boundary: "只改工作台项目头的子元素顺序与项目名的宽度上限；不动任务卡网格、计数徽章样式、折叠状态存储与「项目名跳看板」的热区划分（头仍然只有名字和箭头两个热区）。"
+    symptom: "项目任务列表与工作台重复，项目名过长会挤掉状态计数，同名项目容易跳错节点。"
+    why: "工作台只提供跨项目入口。新布局用单行项目摘要代替可折叠的重复任务列表，保留项目名截断与执行数。"
+    boundary: "完整卡片、折叠和管理操作由项目看板提供。"
     files:
       - web/src/components/workspace/WorkspaceProjectRow.tsx
       - web/src/components/workspace/workspaceStyles.ts
@@ -10726,10 +10726,8 @@ groups:
       - web/tests/workspace-project-toggle.test.ts
       - e2e/test_workspace_project_toggle.py
     anchors:
-      - 'web/src/components/workspace/WorkspaceProjectRow.tsx:aria-label={collapsed ? t("task.workspaceExpand") : t("task.workspaceCollapse")}'
-      - 'web/src/components/workspace/workspaceStyles.ts:maxWidth: "55%",'
-      - 'web/src/components/workspace/workspaceStyles.ts:minWidth: "24px",'
-      - 'web/tests/workspace-project-toggle.test.ts:toggle before the project name'
+      - 'web/src/components/workspace/WorkspaceProjectRow.tsx:workspace-project-summary'
+      - 'web/src/components/workspace/WorkspaceProjectRow.tsx:onOpen(group.rootId, group.nodeId)'
   - id: G-NE
     title: 工作流画布节点可见性与拖动（node.style 不得覆盖 xyflow 定位 transform）
     kind: fix
@@ -18473,8 +18471,8 @@ groups:
       - web/tests/session-sync-window-refresh.test.mjs
     anchors:
       - 'web/src/services/session/sessionWindowRefresh.ts:export function notifySessionWindowRefresh(event: SessionWindowRefreshEvent): void'
-      - 'web/src/app/useSessionSyncAction.ts:notifySessionWindowRefresh({ rootId: rootID, sessionKey, reason: "manual_sync" });'
-      - 'web/src/components/session/useSessionWindowing.ts:if (event.rootId === rootId && event.sessionKey === sessionKey) {'
+      - 'web/src/app/useSessionSyncAction.ts:notifySessionWindowRefresh({ rootId: rootID, sessionKey, nodeId, reason: "manual_sync" });'
+      - 'web/src/components/session/useSessionWindowing.ts:if (event.rootId === rootId && event.sessionKey === sessionKey && (!event.nodeId'
       - 'web/src/components/session/useSessionWindowing.ts:}, [sessionKey, sessionNodeId, rootId, applyWindow, refreshToken]);'
       - 'web/src/components/session/useSessionWindowing.ts:applyWindow(res, { keepOlder: true });'
       - 'web/tests/session-sync-window-refresh.test.mjs:test("session window re-fetches the tail on refresh and keeps older pages"'
@@ -28645,3 +28643,113 @@ groups:
       - 'web/src/components/session/useSessionTimelineVirtualizer.ts:const virtualized = !externalHistory'
       - 'web/src/hooks/useSessionStream.ts:const split = orderedHistory'
       - 'web/src/components/task/ProjectWorkspace.tsx:projectRows(msg, msg.tools)'
+
+  - id: G-WUU
+    title: "工作台概览、跨页面导航与会话输入恢复"
+    kind: feature
+    symptom: "切换看板会清空输入，切换会话可能串稿。返回时项目和任务丢失，工作台重复任务操作，离线同步覆盖实时消息。"
+    why: "以节点、项目和目标隔离草稿与历史，确认回执匹配提交版本。移动端直达四个主视图，看板保留项目管理，工作台聚合需要关注的信息。同步失败不得丢失实时进度。"
+    files:
+      - web/src/app/AppRootView.tsx
+      - web/src/app/appPath.ts
+      - web/src/app/appTask.ts
+      - web/src/app/composerReceipts.ts
+      - web/src/app/openDirectoryAction.ts
+      - web/src/app/realtimeWsHandlers.ts
+      - web/src/app/realtimeWsSessionAccepted.ts
+      - web/src/app/useAppDomainLayer.ts
+      - web/src/app/useAppInit.ts
+      - web/src/app/useAppKanbanTaskPanel.tsx
+      - web/src/app/useAppMainViewActions.ts
+      - web/src/app/useAppReplaceURLState.ts
+      - web/src/app/useAppStateLayer.ts
+      - web/src/app/useAppTaskDrawer.ts
+      - web/src/app/useAppViewComposition.ts
+      - web/src/app/useAppViewCompositionTypes.ts
+      - web/src/app/useAppWorkspaceActions.ts
+      - web/src/app/useAppWorkspaceBoardComposition.ts
+      - web/src/app/usePopStateSync.ts
+      - web/src/app/useProjectNavigation.ts
+      - web/src/app/useSendMessage.ts
+      - web/src/app/useSessionLifecycle.ts
+      - web/src/app/useSessionQueueActions.ts
+      - web/src/app/useSessionSelection.ts
+      - web/src/app/useSessionSyncAction.ts
+      - web/src/app/useWorkspaceBoard.ts
+      - web/src/components/action/AttachmentsArea.tsx
+      - web/src/components/action/QueuedMessagesList.tsx
+      - web/src/components/action/actionTypes.ts
+      - web/src/components/action/composerDraft.ts
+      - web/src/components/action/useActionBar.ts
+      - web/src/components/action/useActionBarHandlers.ts
+      - web/src/components/action/usePendingAttachments.ts
+      - web/src/components/action/useQueuedMessagesList.ts
+      - web/src/components/app/AppActionBar.tsx
+      - web/src/components/app/FileTreePanel.tsx
+      - web/src/components/app/TaskDetailPanelGate.tsx
+      - web/src/components/common/FloatingScroll.tsx
+      - web/src/components/common/useSavedScroll.ts
+      - web/src/components/file/Breadcrumbs.tsx
+      - web/src/components/file/FileTreeHeaderOverlays.tsx
+      - web/src/components/file/FileViewer.tsx
+      - web/src/components/session/SessionViewer.tsx
+      - web/src/components/session/SessionViewerHeader.tsx
+      - web/src/components/session/useSessionViewerScroll.ts
+      - web/src/components/session/useSessionWindowing.ts
+      - web/src/components/shell/MobileNavigation.tsx
+      - web/src/components/task/ConversationView.tsx
+      - web/src/components/task/ProjectWorkspace.tsx
+      - web/src/components/task/TaskBoardView.tsx
+      - web/src/components/task/TaskMessageInput.tsx
+      - web/src/components/task/useScopedBoardState.ts
+      - web/src/components/workspace/WorkspaceBoard.tsx
+      - web/src/components/workspace/WorkspaceProjectRow.tsx
+      - web/src/components/workspace/WorkspaceQuickLaunch.tsx
+      - web/src/components/workspace/WorkspaceTaskRow.tsx
+      - web/src/hooks/useRouterMode.ts
+      - web/src/i18n/locales/en-US-projects.ts
+      - web/src/i18n/locales/en-US-tasks.ts
+      - web/src/i18n/locales/zh-CN-projects.ts
+      - web/src/i18n/locales/zh-CN-tasks.ts
+      - web/src/layout/AppShell.tsx
+      - web/src/layout/ProjectNavigation.tsx
+      - web/src/layout/ViewHeader.tsx
+      - web/src/services/platform/backNavigation.ts
+      - web/src/services/session/sessionApi.ts
+      - web/src/services/session/sessionService.ts
+      - web/src/services/session/sessionWindow.ts
+      - web/src/services/session/sessionWindowRefresh.ts
+      - web/src/shared/navigationURL.ts
+      - web/src/shared/sessionTypes.ts
+      - web/src/shared/workspaceBoardTypes.ts
+      - web/tests/fixtures/chat-steer.tsx
+      - web/tests/fixtures/navigation.tsx
+      - web/tests/navigation_browser.py
+    tests:
+      - e2e/test_workspace_project_toggle.py
+      - web/tests/back-navigation.test.mjs
+      - web/tests/composer-draft.test.ts
+      - web/tests/main-content-view-memory.test.mjs
+      - web/tests/queued-mobile-layout.test.mjs
+      - web/tests/realtime-session-stream-handler.test.mjs
+      - web/tests/send-agent-icons.test.ts
+      - web/tests/session-sync-races.test.ts
+      - web/tests/session-sync-window-refresh.test.mjs
+      - web/tests/task-archive.test.mjs
+      - web/tests/task-board-view.test.mjs
+      - web/tests/task-card-parity.test.mjs
+      - web/tests/task-card-wrap.test.mjs
+      - web/tests/task-composer-mention-image.test.mjs
+      - web/tests/task-detail-open-session-closes-panel.test.mjs
+      - web/tests/task-message-composer.test.mjs
+      - web/tests/workspace-board.test.mjs
+      - web/tests/workspace-dashboard.test.ts
+      - web/tests/workspace-project-toggle.test.ts
+    anchors:
+      - 'web/src/components/action/composerDraft.ts:export function composerDraftKey'
+      - 'web/src/app/composerReceipts.ts:export function watchComposerReceipt'
+      - 'web/src/app/useSessionSyncAction.ts:if (!synced || result.failure)'
+      - 'web/src/services/platform/backNavigation.ts:export function navigateURLState'
+      - 'web/src/components/workspace/WorkspaceBoard.tsx:task.workspaceRecentSessions'
+      - 'web/src/layout/ProjectNavigation.tsx:export function ProjectPicker'
+      - 'web/src/app/AppRootView.tsx:<MobileNavigation'

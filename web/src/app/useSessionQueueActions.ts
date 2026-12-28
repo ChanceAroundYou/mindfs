@@ -131,8 +131,10 @@ export function useSessionQueueActions(params: UseSessionQueueActionsParams) {
         resolvedSelected
           ? resolvedSelected
           : (resolveLockedSessionKey(boundKey) ?? "");
-      if (!activeRoot || !sessionKey || !queueId || !content.trim()) return;
-      await sessionService.updateQueuedMessage(activeRoot, sessionKey, queueId, content);
+      if (!activeRoot || !sessionKey || !queueId || !content.trim() ||
+          !await sessionService.updateQueuedMessage(activeRoot, sessionKey, queueId, content)) {
+        throw new Error("Queue update was not sent");
+      }
     },
     [],
   );

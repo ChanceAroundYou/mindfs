@@ -1,3 +1,4 @@
+import { acceptComposerReceipt } from "./composerReceipts";
 /**
  * session.accepted WS 事件处理器。
  *
@@ -41,6 +42,13 @@ export function handleSessionAccepted(
     },
   } = ctx;
 
+  // A reply can arrive after the user selects another node. Match the original
+  // request before applying the selected-node guard used by the session cache.
+  const receiptId = typeof payload?.request_id === "string" ? payload.request_id : "";
+  const receiptPending = pendingRequestRef.current[receiptId];
+  if (receiptId) {
+    acceptComposerReceipt(receiptId, typeof payload?.session_key === "string" ? payload.session_key : "", receiptPending?.tempKey || "");
+  }
   {
     const wsPayloadNid = String((payload as any)?._nodeId || (payload as any)?.nodeId || "").trim();
     const wsCurNid = String(currentRootNodeIdRef.current || "").trim();

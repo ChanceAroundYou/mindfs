@@ -54,7 +54,7 @@ export type TaskMessageInputProps = {
   placeholder?: string;
   /** 每次发送成功后由父层递增，把编辑器清空。 */
   resetKey?: number;
-  onSend: (text: string) => void;
+  onSend: (text: string) => void | Promise<void>;
 };
 
 /**
@@ -102,7 +102,7 @@ export function TaskMessageInput({
   resetKey,
   onSend,
 }: TaskMessageInputProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const editorRef = useRef<TokenEditorHandle | null>(null);
   // 候选菜单 portal 到 body，按这层容器的矩形定位（见 TaskInlineCandidateMenu）。
@@ -155,7 +155,7 @@ export function TaskMessageInput({
   };
 
   // 发送入口从编辑器读最新文本：输入后立刻回车时，父层 body 可能还没回流。
-  const handleSend = (text: string) => {
+  const handleSend = async (text: string) => {
     const latest = text || body;
     if (!canSendTaskMessage({
       body: latest,
@@ -165,7 +165,7 @@ export function TaskMessageInput({
       hasAttachments: attachments.length > 0,
     })) return;
     onBodyChange(latest);
-    onSend(latest);
+    await onSend(latest);
   };
 
   return (
@@ -251,6 +251,7 @@ export function TaskMessageInput({
         />
       ) : null}
 
+      {attachments.length > 0 && <div style={{ fontSize: 11, color: "var(--text-secondary)" }}>{locale === "zh-CN" ? "附件仅保留在当前页面，刷新后需重新添加" : "Attachments are kept on this page only; add them again after refreshing."}</div>}
       <ComposerAttachmentStrip
         attachments={attachments}
         uploadProgress={uploadProgress}

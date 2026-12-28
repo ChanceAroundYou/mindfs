@@ -1,3 +1,4 @@
+import { useSavedScroll } from "./useSavedScroll";
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 /**
@@ -14,12 +15,13 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
  * 可见性走 overlay 语义：悬停或滚动时可见，停止滚动 1.2s 后淡出。
  * 触屏设备没有悬停，滚动时出现、停手后淡出。
  */
-export function FloatingScroll({ children, style }: {
+export function FloatingScroll({ children, style, scrollKey }: {
   children: React.ReactNode;
   /** 滚动容器样式（padding / gap / 布局方向）；overflow 与滚动条由本组件接管 */
   style?: React.CSSProperties;
+  scrollKey?: string;
 }) {
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const { ref: scrollRef, onScroll: saveScroll, restore } = useSavedScroll(scrollKey);
   const idleTimer = useRef<number | null>(null);
   const [thumb, setThumb] = useState<{ top: number; height: number } | null>(null);
   const [hovered, setHovered] = useState(false);
@@ -52,12 +54,13 @@ export function FloatingScroll({ children, style }: {
 
   const handleScroll = useCallback(() => {
     update();
+    saveScroll();
     scheduleIdle();
-  }, [update, scheduleIdle]);
+  }, [update, scheduleIdle, saveScroll]);
 
   // 挂载时算一次；children 引用变化（卡片异步加载、展开/折叠）时重算 ——
   // 滚动容器自身高度由 flex 给死，ResizeObserver 抓不到内容变高。
-  useLayoutEffect(() => { update(); }, [update, children]);
+  useLayoutEffect(() => { restore(); update(); }, [restore, update, children]);
 
   useEffect(() => {
     const el = scrollRef.current;

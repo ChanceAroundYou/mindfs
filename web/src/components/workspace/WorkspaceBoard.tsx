@@ -2,12 +2,13 @@ import React from "react";
 import { useI18n } from "../../i18n";
 import { useRefreshSpin } from "../../hooks";
 import { useResponsive } from "../../app/appMisc";
+import { isTaskRequiringAttention } from "../../app/appTask";
+import { FloatingScroll } from "../common/FloatingScroll";
 import { SyncIcon } from "../task/taskIcons";
-import type { WorkspaceBoard, WorkspaceBoardFilter, WorkspaceTaskItem } from "../../shared/workspaceBoardTypes";
-import type { TaskCardAction } from "../task/TaskCardRows";
-import type { SessionPresentationSummary } from "../../shared/sessionPresentationTypes";
+import type { WorkspaceBoard as WorkspaceBoardData, WorkspaceBoardFilter, WorkspaceProjectTarget, WorkspaceRecentSession, WorkspaceSessionSummary, WorkspaceTaskItem } from "../../shared/workspaceBoardTypes";
 import { WorkspaceProjectRow } from "./WorkspaceProjectRow";
 import { WorkspaceQuickLaunch } from "./WorkspaceQuickLaunch";
+import { WorkspaceTaskRow } from "./WorkspaceTaskRow";
 import {
   workspaceEmptyTextStyle,
   workspaceFilterButtonStyle,
@@ -16,69 +17,76 @@ import {
   workspaceToolbarStyle,
 } from "./workspaceStyles";
 
-/**
- * 跨项目工作台容器。
- *
- * 信息架构（docs/archive/specs/workspace-design.md）：顶部工具栏（筛选 + 快速发起 + 刷新）
- * + 「需要你」条带 + 按项目分组。唯一按任务状态分区的地方是顶部条带，因为它回答的
- * 是「现在该我做什么」这个与项目无关的问题；其余按项目组织，回答「各项目在干什么」。
- * 跨项目维度只出现一次。
- *
- * 没有任务的项目不出现（筛选后为空壳的也不出现）—— 面板上的每一行都必须是件真事。
- *
- * 纯视图：数据由 useWorkspaceBoard 提供，回调全由 App 传入，组件内不持有业务状态。
- */
 export type WorkspaceBoardProps = {
-  board: WorkspaceBoard;
+  board: WorkspaceBoardData;
+  recentSessions: WorkspaceRecentSession[];
+  activeSessions: WorkspaceSessionSummary[];
+  quickLaunchProjects: WorkspaceProjectTarget[];
   filter: WorkspaceBoardFilter;
   onFilterChange: (filter: WorkspaceBoardFilter) => void;
-  collapsedKeys: Set<string>;
-  onToggleProject: (key: string) => void;
-  getNodeColor: (rootId: string) => string | null;
   onOpenProject: (rootId: string, nodeId: string) => void;
   onOpenTask: (item: WorkspaceTaskItem) => void;
-  onMoveTask: (item: WorkspaceTaskItem, action: TaskCardAction) => void;
-  /** 卡片里的会话 chip 要跳会话，跨项目所以必须带 root 过去 */
-  onOpenSession: (sessionKey: string, rootId: string, taskId: string) => void;
-  taskSessionKeysById: Record<string, string[]>;
-  sessionByKey: Record<string, SessionPresentationSummary>;
-  /** 新建任务：直接打开新建任务面板（面板自带「项目」下拉），不自己挑完再转一手 */
+  onOpenSession: (sessionKey: string, rootId: string, taskId: string, nodeId: string) => void;
   onCreateTask: (rootId: string, nodeId: string) => void;
   onRefresh: () => void;
 };
 
+function SummarySection({ title, items, empty, isMobile, projectName, onOpenTask, children }: {
+  title: string;
+  items: WorkspaceTaskItem[];
+  empty: string;
+  isMobile: boolean;
+  projectName: (item: WorkspaceTaskItem) => string;
+  onOpenTask: (item: WorkspaceTaskItem) => void;
+  children?: React.ReactNode;
+}) {
+  const count = items.length + React.Children.count(children);
+  return (
+    <section style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+      <h2 style={{ margin: 0, color: "var(--text-primary)", fontSize: "13px", fontWeight: 750 }}>{title} <span style={{ color: "var(--text-secondary)", fontWeight: 500 }}>{count}</span></h2>
+      {count ? (
+        <div style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "repeat(2, minmax(0, 1fr))", gap: "6px" }}>
+          {items.map((item) => <WorkspaceTaskRow key={`${item.nodeId}::${item.root_id}::${item.task.id}`} item={item} projectName={projectName(item)} onOpen={onOpenTask} />)}
+          {children}
+        </div>
+      ) : <div style={workspaceEmptyTextStyle}>{empty}</div>}
+    </section>
+  );
+}
+
 export function WorkspaceBoard({
-  board, filter, onFilterChange, collapsedKeys, onToggleProject, getNodeColor,
-  onOpenProject, onOpenTask, onMoveTask, onOpenSession,
-  taskSessionKeysById, sessionByKey, onCreateTask, onRefresh,
+  board, recentSessions, activeSessions, quickLaunchProjects, filter, onFilterChange, onOpenProject, onOpenTask, onOpenSession, onCreateTask, onRefresh,
 }: WorkspaceBoardProps) {
   const { t } = useI18n();
   const { isMobile } = useResponsive();
   const spin = useRefreshSpin(onRefresh);
+  const allTasks = board.projects.flatMap((project) => project.tasks);
+  const attentionTasks = allTasks.filter((item) => isTaskRequiringAttention(item.task));
+  const runningTasks = allTasks.filter((item) => item.task.status === "running" && !isTaskRequiringAttention(item.task));
+  const visibleSessions = filter === "blocked"
+    ? activeSessions.filter((session) => session.state === "awaiting")
+    : activeSessions;
+  const awaitingSessions = visibleSessions.filter((session) => session.state === "awaiting");
+  const runningSessions = visibleSessions.filter((session) => session.state === "running");
+  const projectNames = new Map(board.projects.map((project) => [project.key, project.rootName]));
+  const projectName = (item: WorkspaceTaskItem) => projectNames.get(`${item.nodeId}::${item.root_id}`) || item.root_name || item.root_id;
+
   return (
-    <div style={workspaceRootStyle}>
+    <FloatingScroll scrollKey="workspace" style={workspaceRootStyle}>
       <div style={workspaceToolbarStyle}>
-        {([
-          ["all", "task.workspaceFilterAll"],
-          ["active", "task.workspaceFilterActive"],
-          ["blocked", "task.workspaceFilterBlocked"],
-        ] as Array<[WorkspaceBoardFilter, "task.workspaceFilterAll" | "task.workspaceFilterActive" | "task.workspaceFilterBlocked"]>).map(([value, key]) => (
-          <button
-            key={value}
-            type="button"
-            aria-pressed={filter === value}
-            onClick={() => onFilterChange(value)}
-            style={workspaceFilterButtonStyle(filter === value)}
-          >
-            {t(key)}
-          </button>
-        ))}
-        {/* 右侧动作区：「新建」和「重新拉一遍」都属于对整个面板的动作，挨着放右上角。
-            marginLeft:auto 挂在这个**容器**上（以前挂在刷新键自身），容器只有两个子元素，
-            于是它整体贴右、内部自然紧贴 —— 筛选组则老老实实留在左边。
-            新建放刷新左边：刷新是重复动作，新建是创建动作，后者读起来在前。 */}
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "5px" }}>
+          {([
+            ["all", "task.workspaceFilterAll"],
+            ["active", "task.workspaceFilterActive"],
+            ["blocked", "task.workspaceFilterBlocked"],
+          ] as const).map(([value, key]) => (
+            <button key={value} type="button" aria-pressed={filter === value} onClick={() => onFilterChange(value)} style={workspaceFilterButtonStyle(filter === value)}>
+              {t(key)}
+            </button>
+          ))}
+        </div>
         <div style={workspaceToolbarActionsStyle}>
-          <WorkspaceQuickLaunch projects={board.projects} onPick={onCreateTask} />
+          <WorkspaceQuickLaunch projects={quickLaunchProjects} onPick={onCreateTask} />
           <button
             type="button"
             title={t("common.refresh")}
@@ -87,18 +95,7 @@ export function WorkspaceBoard({
             onMouseDown={() => spin.setPressed(true)}
             onMouseUp={() => spin.setPressed(false)}
             onMouseLeave={() => spin.setPressed(false)}
-            style={{
-              height: "22px",
-              width: "22px",
-              borderRadius: "6px",
-              border: "1px solid var(--border-color)",
-              background: spin.pressed ? "var(--node-row-selected-bg)" : "transparent",
-              color: "var(--text-secondary)",
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              cursor: "pointer",
-            }}
+            style={{ height: "22px", width: "22px", borderRadius: "6px", border: "1px solid var(--border-color)", background: spin.pressed ? "var(--node-row-selected-bg)" : "transparent", color: "var(--text-secondary)", display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
           >
             <SyncIcon style={{ animation: spin.refreshing ? "mindfs-update-spin 0.8s linear infinite" : undefined }} />
           </button>
@@ -106,48 +103,43 @@ export function WorkspaceBoard({
       </div>
 
       {board.unreachableNodes.length > 0 ? (
-        <div
-          role="status"
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "6px",
-            padding: "6px 8px",
-            marginBottom: "6px",
-            borderRadius: "6px",
-            background: "var(--node-row-selected-bg, rgba(0,0,0,0.04))",
-            color: "var(--text-secondary)",
-            fontSize: "11px",
-            lineHeight: 1.5,
-          }}
-        >
-          {t("task.workspaceNodeUnreachable", {
-            names: board.unreachableNodes.map((n) => n.name).join("、"),
-          })}
+        <div role="status" style={{ padding: "6px 8px", borderRadius: "6px", background: "var(--node-row-selected-bg)", color: "var(--text-secondary)", fontSize: "11px", lineHeight: 1.5 }}>
+          {t("task.workspaceNodeUnreachable", { names: board.unreachableNodes.map((node) => node.name).join("、") })}
         </div>
       ) : null}
 
-      {board.loading && board.projects.length === 0 ? (
-        <div style={workspaceEmptyTextStyle}>{t("task.loading")}</div>
-      ) : board.projects.length === 0 ? (
-        <div style={workspaceEmptyTextStyle}>{t("task.workspaceNoProjects")}</div>
-      ) : (
-        board.projects.map((group) => (
-          <WorkspaceProjectRow
-            key={group.key}
-            group={group}
-            collapsed={collapsedKeys.has(group.key)}
-            onToggle={onToggleProject}
-            onOpenProject={onOpenProject}
-            onOpenTask={onOpenTask}
-            sessionKeysById={taskSessionKeysById}
-            sessionByKey={sessionByKey}
-            getNodeColor={getNodeColor}
-            onMoveTask={onMoveTask}
-            onOpenSession={onOpenSession}
-          />
-        ))
-      )}
-    </div>
+      {board.loading && board.projects.length === 0 ? <div style={workspaceEmptyTextStyle}>{t("task.loading")}</div> : null}
+
+      <SummarySection title={t("task.workspaceAttention")} items={attentionTasks} empty={t("task.workspaceNoAttention")} isMobile={isMobile} projectName={projectName} onOpenTask={onOpenTask}>
+        {awaitingSessions.map((session) => <button key={`${session.nodeId}::${session.rootId}::${session.sessionKey}`} type="button" data-testid="workspace-session-summary" onClick={() => onOpenSession(session.sessionKey, session.rootId, "", session.nodeId)} style={{ minWidth: 0, display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "3px", padding: "8px 10px", border: "1px solid var(--border-color)", borderRadius: "8px", background: "var(--panel-bg)", color: "var(--text-primary)", textAlign: "left", cursor: "pointer" }}><span style={{ width: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: "12px", fontWeight: 700 }}>{session.sessionTitle}</span><span style={{ color: "var(--text-secondary)", fontSize: "10px" }}>{session.projectName} · {t("task.workspaceAwaitingAnswer")}</span></button>)}
+      </SummarySection>
+      <SummarySection title={t("task.workspaceRunning")} items={runningTasks} empty={t("task.workspaceNoRunning")} isMobile={isMobile} projectName={projectName} onOpenTask={onOpenTask}>
+        {runningSessions.map((session) => <button key={`${session.nodeId}::${session.rootId}::${session.sessionKey}`} type="button" data-testid="workspace-session-summary" onClick={() => onOpenSession(session.sessionKey, session.rootId, "", session.nodeId)} style={{ minWidth: 0, display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "3px", padding: "8px 10px", border: "1px solid var(--border-color)", borderRadius: "8px", background: "var(--panel-bg)", color: "var(--text-primary)", textAlign: "left", cursor: "pointer" }}><span style={{ width: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: "12px", fontWeight: 700 }}>{session.sessionTitle}</span><span style={{ color: "var(--text-secondary)", fontSize: "10px" }}>{session.projectName} · {t("task.workspaceRunningSession")}</span></button>)}
+      </SummarySection>
+
+      <section style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+        <h2 style={{ margin: 0, color: "var(--text-primary)", fontSize: "13px", fontWeight: 750 }}>{t("task.workspaceRecentSessions")}</h2>
+        {recentSessions.length ? (
+          <div style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "repeat(2, minmax(0, 1fr))", gap: "6px" }}>
+            {recentSessions.map((session) => (
+              <button key={`${session.nodeId}::${session.rootId}::${session.sessionKey}`} type="button" data-testid="workspace-recent-session" onClick={() => onOpenSession(session.sessionKey, session.rootId, session.taskId, session.nodeId)}
+                style={{ minWidth: 0, display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "3px", padding: "8px 10px", border: "1px solid var(--border-color)", borderRadius: "8px", background: "var(--panel-bg)", color: "var(--text-primary)", textAlign: "left", cursor: "pointer" }}>
+                <span style={{ width: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: "12px", fontWeight: 700 }}>{session.sessionTitle}</span>
+                <span style={{ width: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--text-secondary)", fontSize: "10px" }}>{session.projectName}</span>
+              </button>
+            ))}
+          </div>
+        ) : <div style={workspaceEmptyTextStyle}>{t("task.workspaceNoRecentSessions")}</div>}
+      </section>
+
+      <section style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+        <h2 style={{ margin: 0, color: "var(--text-primary)", fontSize: "13px", fontWeight: 750 }}>{t("task.workspaceProjects")}</h2>
+        {board.projects.length ? (
+          <div style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "repeat(2, minmax(0, 1fr))", gap: "6px" }}>
+            {board.projects.map((group) => <WorkspaceProjectRow key={group.key} group={group} onOpen={onOpenProject} />)}
+          </div>
+        ) : !board.loading ? <div style={workspaceEmptyTextStyle}>{t("task.workspaceNoProjects")}</div> : null}
+      </section>
+    </FloatingScroll>
   );
 }

@@ -325,8 +325,9 @@ class SessionService {
     sessionKey: string,
     seq?: number,
     nodeId?: string,
+    propagateFailure = false,
   ): Promise<Session | null> {
-    return getSession(rootId, sessionKey, seq, nodeId);
+    return getSession(rootId, sessionKey, seq, nodeId, propagateFailure);
   }
 
   async syncExternalSession(

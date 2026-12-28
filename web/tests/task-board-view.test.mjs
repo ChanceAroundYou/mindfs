@@ -412,7 +412,7 @@ assert.match(
 assert.match(laneCSS, /@container \(max-width: 599px\)\s*\{\s*\.pr-lane\s*\{[^}]*padding-inline: 3px/);
 assert.match(
   board,
-  /<FloatingScroll style=\{\{ padding: "2px", display: "flex", flexDirection: "column", gap: "8px" \}\}>/,
+  /<FloatingScroll scrollKey=\{JSON\.stringify\(\["board", projectNodeId \|\| "", currentRootId, column\.index\]\)\} style=\{\{ padding: "2px", display: "flex", flexDirection: "column", gap: "8px" \}\}>/,
 );
 assert.match(
   readFileSync(new URL("../src/components/common/FloatingScroll.tsx", import.meta.url), "utf8"),

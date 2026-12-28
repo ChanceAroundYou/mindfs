@@ -1,3 +1,4 @@
+import { getRootNodeId } from "../../services/net/rootNode";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { Dispatch, MutableRefObject, RefObject, SetStateAction } from "react";
@@ -202,13 +203,12 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
   useEffect(() => {
     if (!sessionKey) return;
     const unsubscribe = subscribeSessionWindowRefresh((event) => {
-      if (event.rootId === rootId && event.sessionKey === sessionKey) {
+      if (event.rootId === rootId && event.sessionKey === sessionKey && (!event.nodeId || event.nodeId === sessionNodeId || (!sessionNodeId && event.nodeId === getRootNodeId(rootId)))) {
         setRefreshToken((value) => value + 1);
       }
     });
     return unsubscribe;
-  }, [sessionKey, rootId]);
-
+  }, [sessionKey, rootId, sessionNodeId]);
 
   // 向上翻页：锚定视口内第一条可见行，请求 beforeSeq=minSeq 的历史段，
   // 函数式前置合并后在若干帧里按**真实矩形**回补滚动位置。

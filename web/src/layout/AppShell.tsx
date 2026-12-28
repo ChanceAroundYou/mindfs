@@ -317,6 +317,8 @@ export function AppShell({
 
   const mobileFooterStyle: React.CSSProperties = {
     ...footerStyle,
+    flexDirection: "column",
+    alignItems: "stretch",
     flexShrink: 0,
   };
 

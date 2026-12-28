@@ -1,3 +1,4 @@
+import type { ReceiptCallback } from "../../app/composerReceipts";
 import type { PendingAttachment, SessionMode, TokenEditorHandle, WSStatus } from "../../shared/actionBarTypes";
 import { type MessageKey } from "../../i18n";
 import { type SendShortcut } from "../../services/prefs/sendShortcut";
@@ -54,6 +55,7 @@ export type ActionBarProps = {
   agentsVersion?: number;
   codexRateLimitsRefreshToken?: number;
   currentRootId?: string | null;
+  currentRootNodeId?: string | null;
   currentRootIsGitRepo?: boolean;
   currentSession?: SessionInfo | null;
   pendingPlanMode?: boolean;
@@ -86,6 +88,7 @@ export type ActionBarProps = {
       branchMode: "new" | "existing";
       branch: string;
     },
+    onAccepted?: ReceiptCallback,
   ) => void | Promise<void>;
   onSetPlanMode?: (
     enabled: boolean,

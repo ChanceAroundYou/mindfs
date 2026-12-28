@@ -29,6 +29,7 @@ export function createOpenDirectoryAction(
   } = params;
   return async (params: any) => {
         fileOpenRequestRef.current += 1;
+        const requestId = fileOpenRequestRef.current;
         const path = params.path,
           rootParam = params.root || currentRootIdRef.current,
           isToggle = !!params.toggle,
@@ -136,6 +137,7 @@ export function createOpenDirectoryAction(
           setPluginQuery(nextPluginQuery);
           replaceURLState({
             root,
+            node: resolvedNodeId || undefined,
             file: "",
             session: "",
             cursor: 0,
@@ -167,6 +169,7 @@ export function createOpenDirectoryAction(
               // `docs`）的目录请求打到另一台机器，缓存键却还落在本节点的桶里。
               appURL("/api/tree", new URLSearchParams({ root, dir: apiDir }), resolvedNodeId || undefined),
             );
+            if (requestId !== fileOpenRequestRef.current) return;
             const parsed = normalizeTreeResponse(payload);
             invalidTreeCacheKeysRef.current.delete(cacheKey);
             setMainDirectoryError("");
@@ -184,6 +187,7 @@ export function createOpenDirectoryAction(
             setDrawerOpenForRoot(root, false);
             if (!isToggle && isMobile) setIsLeftOpen(false);
           } catch (error) {
+            if (requestId !== fileOpenRequestRef.current) return;
             if (error instanceof ProtectedAPIError) {
               const message = formatDirectoryLoadError(
                 typeof error.payload?.error === "string" ? error.payload.error : "",
@@ -254,6 +258,7 @@ export function createOpenDirectoryAction(
               pluginQuery: nextPluginQuery,
               closeLeftSidebar: !isToggle,
             });
+            if (requestId !== fileOpenRequestRef.current) return;
             if (restored) {
               void loadSessionsForRoot(path, { replace: true, force: true });
               if (mainViewRef.current === "files" && !mainEntriesRef.current.length && !mainDirectoryErrorRef.current) {
@@ -275,6 +280,7 @@ export function createOpenDirectoryAction(
           setExpanded((prev) => Array.from(new Set([...prev, expandedKey])));
         }
         await loadDirectoryView(path, isActuallyRoot);
+        if (requestId !== fileOpenRequestRef.current) return;
         restoreSuppressedRootExpansion();
       };
 }

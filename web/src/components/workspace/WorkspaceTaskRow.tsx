@@ -1,70 +1,47 @@
 import React from "react";
 import { useI18n } from "../../i18n";
-import { taskCardSurfaceStyle } from "../task/taskIcons";
-import type { SessionPresentationSummary } from "../../shared/sessionPresentationTypes";
-import type { KanbanTask } from "../../shared/taskTypes";
-import { TaskCardRows, type TaskCardAction } from "../task/TaskCardRows";
-import type { WorkspaceTaskItem } from "../../app/useWorkspaceBoard";
+import { parseTaskSessionErrorMessage, taskStatusLabel } from "../../app/appTask";
+import type { WorkspaceTaskItem } from "../../shared/workspaceBoardTypes";
 
-/**
- * 单条任务卡：卡面 + 两行内容全部来自共享的 TaskCardRows（项目看板同一份），
- * 但**不传 children**，所以任务正文那一段不存在 —— 工作台只回答「各项目在干什么」，
- * 正文要看去项目看板。
- *
- * 和看板的差别只有三处，都是参数而不是代码：
- *   1. 阶段名按**状态**给（执行中/待调度才显示），看板按**列**给；
- *   2. 状态文字**恒显示**且带色 —— 看板只有「已结束」列才显示，工作台没有列的概念；
- *   3. 会话跳转带 root 覆盖，跨项目必需。
- *
- * 点卡片不跳项目看板，就地弹任务详情（见 openWorkspaceTaskDetail）。
- */
-export function WorkspaceTaskRow({
-  item,
-  sessionKeysById,
-  sessionByKey,
-  getNodeColor,
-  onOpen,
-  onMove,
-  onOpenSession,
-}: {
+export function WorkspaceTaskRow({ item, projectName, onOpen }: {
   item: WorkspaceTaskItem;
-  sessionKeysById: Record<string, string[]>;
-  sessionByKey: Record<string, SessionPresentationSummary>;
-  getNodeColor: (rootId: string) => string | null;
+  projectName: string;
   onOpen: (item: WorkspaceTaskItem) => void;
-  onMove: (item: WorkspaceTaskItem, action: TaskCardAction) => void;
-  onOpenSession: (sessionKey: string, rootId: string, taskId: string) => void;
 }) {
   const { t } = useI18n();
-  const task: KanbanTask = item.task;
-  const name = task.name || item.root_name || task.task_template_name || t("task.unnamed");
-  const sessionKeys = sessionKeysById[task.id]?.length
-    ? sessionKeysById[task.id]
-    : task.main_session_key
-      ? [task.main_session_key]
-      : [];
-  // 看板按列决定要不要显示状态；工作台没有列，所以恒按状态显示。
+  const task = item.task;
+  const error = parseTaskSessionErrorMessage(task.last_error);
+  const label = task.pending_approval ? t("task.pendingApprovalGate")
+    : task.pending_asks?.length || task.router_ask ? t("task.workspaceAwaitingAnswer")
+    : taskStatusLabel(task.status || "", t);
   return (
-    <article
-      role="button"
-      tabIndex={0}
+    <button
+      type="button"
+      data-testid="workspace-task-summary"
       onClick={() => onOpen(item)}
-      onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpen(item); } }}
-      style={{ ...taskCardSurfaceStyle(false), padding: "8px" }}
+      style={{
+        width: "100%",
+        minWidth: 0,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "flex-start",
+        gap: "3px",
+        padding: "8px 10px",
+        border: "1px solid var(--border-color)",
+        borderRadius: "8px",
+        background: "var(--panel-bg)",
+        color: "var(--text-primary)",
+        textAlign: "left",
+        cursor: "pointer",
+      }}
     >
-      <TaskCardRows
-        task={task}
-        taskNameFallback={name}
-        sessionKeys={sessionKeys}
-        sessionByKey={sessionByKey}
-        getNodeColor={getNodeColor}
-        onOpenSession={onOpenSession}
-        onMove={(_cardTask, action) => onMove(item, action)}
-        showStatus
-        // 工作台恒显示状态文字（看板只有待处理/已结束列才显示）。取消任务的
-        // 错误仍要能看到：取消不再等同于「失败了」，原因图标不能被状态文字遮掉。
-        hideSessionError={false}
-      />
-    </article>
+      <span style={{ width: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: "12px", fontWeight: 700 }}>
+        {task.name || task.task_template_name || t("task.unnamed")}
+      </span>
+      <span style={{ width: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--text-secondary)", fontSize: "10px" }}>
+        {projectName} · {label}
+        {error && <span title={error} style={{ color: "var(--danger-color, var(--text-secondary))" }}> · {error}</span>}
+      </span>
+    </button>
   );
 }

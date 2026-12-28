@@ -29,11 +29,12 @@ export function AttachmentsArea({
   onClearFileContext?: () => void;
   onRemoveAttachment: (id: string) => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const rgba = (alpha: number) => appAccentHexToRgba(accentHex, alpha);
 
   return (
     <>
+      {pendingAttachments.length > 0 && <div style={{ fontSize: 11, color: "var(--text-secondary)", padding: "4px" }}>{locale === "zh-CN" ? "附件仅保留在当前页面，刷新后需重新添加" : "Attachments are kept on this page only; add them again after refreshing."}</div>}
       {attachedFileContext ? (
         <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", padding: isMobile ? "6px 4px 0" : "0 4px" }}>
           <span

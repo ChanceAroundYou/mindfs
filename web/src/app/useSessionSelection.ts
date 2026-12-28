@@ -127,7 +127,7 @@ export function useSessionSelection(params: UseSessionSelectionParams) {
         session: key,
         cursor: 0,
         pluginQuery: {},
-        node: String(options?.urlNode || "").trim() || undefined,
+        node: String(options?.urlNode || nextNode || "").trim() || undefined,
       });
       selectedSessionByRootRef.current[scopedRootKey(targetRoot)] = key;
       const cacheKey = rootSessionKey(targetRoot, key);

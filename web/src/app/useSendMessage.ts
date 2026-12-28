@@ -1,3 +1,4 @@
+import { watchComposerReceipt, rejectComposerReceipt, type ReceiptCallback } from "./composerReceipts";
 import { revertFailedAgent } from "./revertFailedAgent";
 /**
  * 普通消息发送编排：准备目标交给 prepareSendMessageTarget，瞬时 slash command 交给专用 hook。
@@ -45,6 +46,7 @@ export function useSendMessage(params: SendMessageParams): {
       branchMode: "new" | "existing";
       branch: string;
     },
+    onAccepted?: ReceiptCallback,
   ) => Promise<void>;
 } {
   const { t } = useI18n();
@@ -104,12 +106,13 @@ export function useSendMessage(params: SendMessageParams): {
         branchMode: "new" | "existing";
         branch: string;
       },
+      onAccepted?: ReceiptCallback,
     ) => {
       const target = prepareSendMessageTarget(params, {
         message, mode, agent, model, agentMode, effort, fastService, shell,
         newSessionName: t("session.new"),
       });
-      if (!target) return;
+      if (!target) throw new Error(t("session.messageSendFailedNotReady"));
       if ("blocked" in target) {
         // 草稿还没拿到服务端会话 ID：既不能续接也不能当成「没有会话」（那样会再开一条）。
         // 明确告诉用户去哪儿把这条会话找回来，而不是让消息静静消失。
@@ -117,7 +120,7 @@ export function useSendMessage(params: SendMessageParams): {
         reportError("network.disconnected", t("session.draftKeyMissing"), {
           details: { rootId: target.rootId },
         });
-        return;
+        throw new Error(t("session.draftKeyMissing"));
       }
       const {
         activeRoot, sendSessionKey, effectiveMode, effectiveAgent,
@@ -130,6 +133,7 @@ export function useSendMessage(params: SendMessageParams): {
           activeRoot, sendSessionKey, session, effectiveAgent, effectiveModel,
           effectiveAgentMode, effectiveEffort, effectiveFastService, transientSlashCommand,
         });
+        onAccepted?.(sendSessionKey || "", "", true);
         return;
       }
       if (sendSessionKey) {
@@ -168,6 +172,7 @@ export function useSendMessage(params: SendMessageParams): {
       const now = new Date().toISOString();
       const requestId = sessionService.createRequestId("msg");
       const tempKey = sendSessionKey ? "" : session?.key || "";
+      if (onAccepted) watchComposerReceipt(requestId, onAccepted, tempKey);
       const userEx: Exchange = {
         role: "user",
         agent: effectiveAgent,
@@ -399,6 +404,7 @@ export function useSendMessage(params: SendMessageParams): {
       }
       console.info("[session/send] dispatched", { requestId, rootId: activeRoot, sessionKey: sendSessionKey || null, tempKey: tempKey || null, sent });
       if (!sent) {
+        rejectComposerReceipt(requestId);
         console.warn("[session/send] dispatch_failed", { requestId, rootId: activeRoot, sessionKey: sendSessionKey || null });
         reportError("network.disconnected", t("session.messageSendFailedNotReady"), {
           details: {
@@ -422,6 +428,7 @@ export function useSendMessage(params: SendMessageParams): {
           setBoundSessionForRoot(activeRoot, null);
         }
       }
+      if (!sent) throw new Error(t("session.messageSendFailedNotReady"));
     },
     [
       attachedFileContext,

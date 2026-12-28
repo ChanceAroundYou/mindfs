@@ -60,7 +60,8 @@ test.each([
   expect(selectSessionStatus(cache.s.exchanges, { pending }).agent).toBe("codex");
   expect(groups.map(group => group.sessions[0].agent)).toEqual(["codex", "claude"]);
   ack(ok);
-  await result;
+  if (ok) await result;
+  else await expect(result).rejects.toThrow();
   if (!ok) {
     expect(groups[0].sessions[0].agent).toBe("claude");
     expect(selectSessionStatus(cache.s.exchanges, { pending }).agent).toBe("claude");

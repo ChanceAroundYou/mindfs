@@ -1,3 +1,4 @@
+import { recordTask } from "./useProjectNavigation";
 import React, { useCallback, useEffect, useMemo } from "react";
 import { fetchTaskDetails } from "../services/tasks";
 import { mergeTaskIndex } from "../services/task/indexProjection";
@@ -301,8 +302,9 @@ export function useAppViewComposition(params: UseAppViewCompositionParams) {
   });
   const {
     workspaceBoard, workspaceFilter, changeWorkspaceFilter, workspaceCollapsedKeys,
-    toggleWorkspaceProject, setWorkspaceBoardToken,
+    toggleWorkspaceProject, setWorkspaceBoardToken, recentSessions, activeSessions, recordWorkspaceVisit, quickLaunchProjects,
   } = useAppWorkspaceBoardComposition({
+    groupsWithPresence, selectedSession, currentRootNodeId,
     workspaceOpen, workspaceBoardRefreshRef, managedRootIds, getRootDisplayName,
     getDisplayNodeColor, getProjectLabel, getNodeIdForRoot, currentRootIdRef, taskDetailsById,
   });
@@ -310,6 +312,7 @@ export function useAppViewComposition(params: UseAppViewCompositionParams) {
   // 会话选中与面板是正交的两条线——切面板一律不解除选中（面板不显示而已）。
   const { handleMainViewSwitcherChange, switchToRawFileView, switchToPluginView
   } = useAppMainViewActions({
+    selectedSession,
     currentRootIdRef, setDrawerOpenForRoot, interactionModeRef, setInteractionMode,
     mainViewRef, switchMainView, file, gitDiff,
     mainEntriesRef, mainDirectoryErrorRef, selectedDirRef, actionHandlersRef,
@@ -338,6 +341,7 @@ export function useAppViewComposition(params: UseAppViewCompositionParams) {
     // 守卫会立刻把选中清掉，第一击只剩 ack、面板要第二击才开（视频复现）。
     // 详情随后拉到会以新版本覆盖这条（shouldApplyTaskDetail 按 updated_at 把关）。
     applyTaskDetails(rootId, [mergeTaskIndex(item.task, taskDetailsById[item.task.id])], false);
+    recordTask(item.task.id, rootId, item.nodeId);
     setSelectedKanbanTaskId(item.task.id);
     const details = await fetchTaskDetails(rootId, { taskNumber }, item.nodeId).catch(() => [] as TaskDetail[]);
     const detail = details.find((entry) => entry.task?.id === item.task.id) || details[0];
@@ -350,6 +354,7 @@ export function useAppViewComposition(params: UseAppViewCompositionParams) {
   const { kanbanTaskPanel
   } = useAppKanbanTaskPanel({
     workspaceOpen, mainView, currentRootId, currentRootIdRef, workspaceBoard, projectNodeId: currentRootNodeId || getNodeIdForRoot(currentRootId || ""),
+    recentSessions, activeSessions, recordWorkspaceVisit, quickLaunchProjects,
     workspaceFilter, changeWorkspaceFilter, workspaceCollapsedKeys, toggleWorkspaceProject,
     setWorkspaceBoardToken, managedRootIds, getRootDisplayName, openWorkspaceProject,
     openWorkspaceTaskDetail, handleWorkspaceCreateTask, setSelectedKanbanTaskId, kanbanTasksLoading,
@@ -460,7 +465,7 @@ export function useAppViewComposition(params: UseAppViewCompositionParams) {
   });
 
   return {
-    boardSessionByKey, activePendingPluginTrust, currentFileScrollKey, currentRootSlashCommandResult, drawerSessionSnapshot,
+    openWorkspaceProject, boardSessionByKey, activePendingPluginTrust, currentFileScrollKey, currentRootSlashCommandResult, drawerSessionSnapshot,
     handleAskUserAnswer, handleDrawerSessionFileClick, handleEditUserMessage, handleMainViewSwitcherChange,
     handleNodeManagerRefresh, handleProjectTreeRefresh, handleRemoveSessionRelatedFile, kanbanTaskPanel,
     onReloadFile, reloadingFile,

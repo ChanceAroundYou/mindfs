@@ -1,3 +1,4 @@
+import { rejectComposerReceipt } from "./composerReceipts";
 import { noteSessionCompletion } from "../shared/streamActivity";
 import { createSteerResultHandler } from "./realtimeWsSteerResult";
 import { scopeSessionKey } from "../shared/scope";
@@ -326,6 +327,8 @@ export function createRealtimeWsHandlers(
       "session.queue.steer_result": handleSteerResult,
       "session.accepted": (event: any, payload: any) => handleSessionAccepted(ctx, event, payload),
       "session.error": (event: any, payload: any) => {
+          const receiptId = typeof payload?.request_id === "string" ? payload.request_id : "";
+          if (receiptId) rejectComposerReceipt(receiptId);
           if (payload?.queue_send_now_failed) { alertDialog(translateNow("action.queueSendNowFailed")); return; }
           {
             const wsPayloadNid = String((payload as any)?._nodeId || (payload as any)?.nodeId || "").trim();

@@ -1,3 +1,8 @@
+import { NAVIGATION_CHANGE_EVENT, hasViewHistoryEntry, navigateBack } from "../services/platform/backNavigation";
+function subscribeNavigation(update: () => void) {
+  window.addEventListener(NAVIGATION_CHANGE_EVENT, update);
+  return () => window.removeEventListener(NAVIGATION_CHANGE_EVENT, update);
+}
 import React, { createContext, useContext } from "react";
 import { useI18n } from "../i18n";
 
@@ -88,6 +93,7 @@ export function ViewHeader({ children, padding = "0 16px", style, innerStyle, sh
   const ctx = useContext(MobileSidebarToggleContext);
   const { t } = useI18n();
   const isMobile = ctx?.isMobile ?? false;
+  const canReturn = React.useSyncExternalStore(subscribeNavigation, hasViewHistoryEntry, () => false);
   const showButtons = isMobile && showToggles;
 
   const base: React.CSSProperties = {
@@ -120,6 +126,10 @@ export function ViewHeader({ children, padding = "0 16px", style, innerStyle, sh
   return (
     <header {...(rest as Record<string, unknown>)} style={{ ...base, padding: isMobile ? "0 2px" : padding, ...style }}>
       {showButtons ? toggleButton("left") : null}
+      {showToggles && canReturn && <button type="button" style={toggleButtonStyle} aria-label={t("nav.back")}
+        title={t("nav.back")} onClick={navigateBack}>
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2"><path d="m14 5-7 7 7 7" /></svg>
+      </button>}
       {isMobile && showToggles ? (
         <div style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", ...innerStyle }}>{children}</div>
       ) : (

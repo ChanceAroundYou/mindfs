@@ -1,3 +1,4 @@
+import { beginNavigationRestore, endNavigationRestore } from "../services/platform/backNavigation";
 import { beginWindowSelection } from "../services/session/sessionWindowFetch";
 import { getSessionWindow, OPEN_SESSION_WINDOW_REUSE_MS, SESSION_WINDOW_SIZE } from "../services/session";
 import { verifiedSessionTarget, type RootLoadOptions } from "./startupRoots";
@@ -137,9 +138,12 @@ export function useAppInit(params: useAppInitParams) {
             setCurrentRootId(target.id);
             setPluginQuery(initial.pluginQuery);
             switchMainView("chat");
-            void handleSelectSessionRef.current({
+            beginNavigationRestore();
+            const opening = handleSelectSessionRef.current({
               key: initial.session, session_key: initial.session, root_id: target.id, _nodeId: node, _startupOpen: selection,
-            }, { preserveMainView: true, urlNode: node }).catch((err) => {
+            }, { preserveMainView: true, urlNode: node });
+            endNavigationRestore();
+            void opening.catch((err) => {
               if (!cancelled) reportError("app.init_failed", String(err));
             });
           },
@@ -207,7 +211,8 @@ export function useAppInit(params: useAppInitParams) {
           // 否则它要等缓存/网络回来才切，中间会闪一下工作台。
           switchMainView("chat");
           if (cancelled) return;
-          await handleSelectSessionRef.current?.(
+          beginNavigationRestore();
+          const opening = handleSelectSessionRef.current?.(
             {
               key: urlState.session,
               session_key: urlState.session,
@@ -218,16 +223,23 @@ export function useAppInit(params: useAppInitParams) {
             // （深链 ?session=k&view=board 也一律进对话：会话 id 是明确的落点）。
             { preserveMainView: true, urlNode: urlNode },
           );
+          endNavigationRestore();
+          await opening;
         } else if (urlState.file) {
           await ensurePluginsLoaded(preferredRoot);
           if (cancelled) return;
+          switchMainView("files");
+          beginNavigationRestore();
           actionHandlersRef.current.open({
             path: urlState.file,
             root: preferredRoot,
             cursor: urlState.cursor,
             preservePluginQuery: true,
-            preserveMainView: !!urlState.view && urlState.view !== "files",
+            preserveMainView: true,
           });
+          endNavigationRestore();
+        } else if (urlState.task || urlState.router) {
+          switchMainView(urlState.view || "board");
         } else {
           if (cancelled) return;
           await showBoundSessionOrRootDir(preferredRoot, {

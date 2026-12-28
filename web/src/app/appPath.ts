@@ -7,16 +7,8 @@
 import {  DirectorySortMode  } from "../services/prefs/directorySort";
 import {  scopeKey, dirSelKey  } from "../shared/scope";
 
-export type URLState = {
-  root: string;
-  node?: string;
-  file: string;
-  session: string;
-  cursor: number;
-  pluginQuery: Record<string, string>;
-  // 主面板模式也进 URL：按钮高亮与面板显示必须同源恢复（缺省时回落 localStorage）。
-  view?: MainViewMode;
-};
+export { readURLState, buildURLSearch, parsePluginQuery, parseCursor, MAIN_VIEW_MODES } from "../shared/navigationURL";
+export type { URLState, MainViewMode } from "../shared/navigationURL";
 
 export function buildFileScrollKey(
   rootId: string | null | undefined,
@@ -26,24 +18,6 @@ export function buildFileScrollKey(
     return "";
   }
   return `${rootId}::${path}`;
-}
-
-export function parsePluginQuery(search: string): Record<string, string> {
-  const params = new URLSearchParams(search);
-  const query: Record<string, string> = {};
-  params.forEach((value, key) => {
-    if (key.startsWith("vp_")) {
-      query[key.slice("vp_".length)] = value;
-    }
-  });
-  return query;
-}
-
-export function parseCursor(value: string | null): number {
-  if (!value) return 0;
-  const parsed = Number.parseInt(value, 10);
-  if (!Number.isFinite(parsed) || parsed < 0) return 0;
-  return parsed;
 }
 
 export function normalizeCursor(value: unknown): number | null {
@@ -68,38 +42,6 @@ export function isDirectorySortMode(
     value === "size-desc" ||
     value === "size-asc"
   );
-}
-
-export function readURLState(): URLState {
-  const params = new URLSearchParams(window.location.search);
-  const view = params.get("view");
-  return {
-    root: params.get("root") || "",
-    node: params.get("node") || "",
-    file: params.get("file") || "",
-    session: params.get("session") || "",
-    cursor: parseCursor(params.get("cursor")),
-    pluginQuery: parsePluginQuery(window.location.search),
-    view: MAIN_VIEW_MODES.includes(view as MainViewMode)
-      ? (view as MainViewMode)
-      : undefined,
-  };
-}
-
-export function buildURLSearch(next: URLState): string {
-  const params = new URLSearchParams();
-  if (next.root) params.set("root", next.root);
-  if (next.node) params.set("node", next.node);
-  if (next.file) params.set("file", next.file);
-  if (next.session) params.set("session", next.session);
-  if (next.cursor > 0) params.set("cursor", String(next.cursor));
-  if (next.view) params.set("view", next.view);
-  Object.entries(next.pluginQuery).forEach(([key, value]) => {
-    if (!key) return;
-    params.set(`vp_${key}`, String(value));
-  });
-  const encoded = params.toString();
-  return encoded ? `?${encoded}` : "";
 }
 
 export function normalizePath(value: string): string {
@@ -226,7 +168,3 @@ export function buildDirectorySelectionKey(
 export function rootNodeKey(nodeId: string | null | undefined, rootId: string): string {
   return scopeKey(nodeId, rootId);
 }
-
-export type MainViewMode = "workspace" | "board" | "files" | "chat";
-
-export const MAIN_VIEW_MODES: MainViewMode[] = ["workspace", "board", "files", "chat"];

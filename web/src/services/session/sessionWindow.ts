@@ -38,7 +38,7 @@ export function clearWindowedView(sessionKey: string): void {
 export async function syncSession(
   rootId: string,
   sessionKey: string,
-  options?: { full?: boolean; nodeId?: string; windowedView?: boolean },
+  options?: { full?: boolean; nodeId?: string; windowedView?: boolean; isCurrent?: () => boolean },
 ): Promise<SyncSessionResult> {
   const base = await getCachedSession(rootId, sessionKey, options?.nodeId);
   // 窗口化视图（内存标记或显式选项）以增量复用为主：跳过 truncated 全量回补，
@@ -47,13 +47,16 @@ export async function syncSession(
   const baseTruncated = windowed ? false : !!(base as any)?.truncated;
   const seq = baseTruncated ? 0 : getSessionMaxSeq(base);
   // truncated 只需轻量 GET 全量（非 syncExternalSession 的手动转录同步重端点）。
-  const incoming = baseTruncated
-    ? await sessionService.getSession(rootId, sessionKey, 0, options?.nodeId)
-    : options?.full
+  let incoming: Session | null;
+  try {
+    incoming = !baseTruncated && options?.full
       ? await sessionService.syncExternalSession(rootId, sessionKey, seq, options?.nodeId)
-      : await sessionService.getSession(rootId, sessionKey, seq, options?.nodeId);
-  if (!incoming) {
-    return { session: base, hasDelta: false };
+      : await sessionService.getSession(rootId, sessionKey, seq, options?.nodeId, true);
+  } catch (err) {
+    return { session: base, hasDelta: false, failure: { status: Number((err as { status?: number })?.status) || 0 } };
+  }
+  if (!incoming || options?.isCurrent?.() === false) {
+    return { session: base, hasDelta: false, failure: { status: 0 } };
   }
   const effectiveBase = baseTruncated ? null : base;
   const incomingExchanges = Array.isArray(incoming.exchanges)

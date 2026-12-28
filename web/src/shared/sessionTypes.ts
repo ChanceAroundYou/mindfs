@@ -296,6 +296,7 @@ export type StreamEvent = {
 );
 
 export type SyncSessionResult = {
+  failure?: { status: number };
   session: Session | null;
   hasDelta: boolean;
 };

@@ -1,3 +1,6 @@
+import { ProjectNavigation } from "../layout/ProjectNavigation";
+import { MobileNavigation } from "../components/shell/MobileNavigation";
+import { recordTask, useProjectNavigation } from "./useProjectNavigation";
 /**
  * App 的根视图组合：外壳 + 全局浮层（任务内联编辑 / 任务会话错误 /
  * 定时任务 / Toast / DialogHost）。
@@ -69,6 +72,7 @@ export type AppRootViewProps = {
 };
 
 export function AppRootView(props: AppRootViewProps) {
+  const navigation = useProjectNavigation(props);
   // App 自己的 prop，不来自任何一层
   const { onGoHome, state, session, domain, view } = props;
 
@@ -144,6 +148,7 @@ export function AppRootView(props: AppRootViewProps) {
   } = view;
 
   return (
+    <ProjectNavigation.Provider value={navigation}>
     <PendingAsksProvider projectName={getRootDisplayName} openTask={async (ask) => {
       const { root_id: root, task_id: id, _nodeId: node, task_number: taskNumber } = ask;
       if (!root || !id || !node) return false;
@@ -151,6 +156,7 @@ export function AppRootView(props: AppRootViewProps) {
       const detail = details.find(d => d.task?.id === id && d.task.root_id === root);
       if (!detail) return false;
       applyTaskDetails(root, [{ ...detail, task: { ...detail.task, _nodeId: node } }], false);
+      recordTask(id, root, node);
       setSelectedKanbanTaskId(id);
       return true;
     }}>
@@ -309,8 +315,8 @@ main={<
                 worktreeSwitchOpen={worktreeSwitchOpen}
                 worktreeSwitchOverlay={worktreeSwitchOverlay}
         />}
-footer={<
-        AppActionBar
+footer={<>
+        <AppActionBar
         actionBarInputHistory={actionBarInputHistory}
         actionBarQueuedMessages={actionBarQueuedMessages}
         actionBarSession={actionBarSession}
@@ -320,6 +326,7 @@ footer={<
         canOpenSessionDrawer={canOpenSessionDrawer}
         codexRateLimitsRefreshToken={codexRateLimitsRefreshToken}
         currentRootId={currentRootId}
+        currentRootNodeId={currentRootNodeId}
         currentRootIdRef={currentRootIdRef}
         currentRootSlashCommandResult={currentRootSlashCommandResult}
         detachedBoundSession={detachedBoundSession}
@@ -351,7 +358,9 @@ footer={<
         setDrawerOpenForRoot={setDrawerOpenForRoot}
         setInteractionMode={setInteractionMode}
         status={status}
-        />}
+        />
+        {isMobile && <MobileNavigation value={mainView} onChange={handleMainViewSwitcherChange} />}
+        </>}
 drawer={<
         SessionSheet
         BottomSheet={BottomSheet}
@@ -446,5 +455,6 @@ drawer={<
     </>
     </ControlSyncProvider>
     </PendingAsksProvider>
+    </ProjectNavigation.Provider>
   );
 }

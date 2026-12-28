@@ -1,7 +1,8 @@
 import { useCallback } from "react";
 import { sessionService } from "../services/session";
 import type { ActionHandlers } from "./useActionHandlers";
-import type { MainViewMode } from "./appPath";
+import { readURLState, type MainViewMode, type URLState } from "./appPath";
+import { beginNavigationRestore, endNavigationRestore, navigateURLState } from "../services/platform/backNavigation";
 
 /**
  * 工作台里的两个动作：回答 agent 的提问、从工作台打开某个项目。
@@ -42,20 +43,27 @@ export function useAppWorkspaceActions(params: UseAppWorkspaceActionsParams) {
     [],
   );
 
-  const openWorkspaceProject = useCallback(async (rootId: string, nodeId?: string) => {
+  const openWorkspaceProject = useCallback(async (rootId: string, nodeId?: string, router?: URLState["router"]) => {
     if (!rootId) return;
     // nodeId 由调用方从分组上带来：同名项目会在多台机器上各有一份（fn 与 pc 都有
     // `docs`），getNodeIdForRoot 只留得下第一个，按它兜底会把人送进另一台机器的空看板。
     const targetNodeId = String(nodeId || "").trim() || getNodeIdForRoot(rootId) || undefined;
     // R6：工作台里点项目 = 切到该项目并落到「项目看板」，而不是回到文件列表
-    await actionHandlersRef.current.open_dir({
-      path: rootId,
-      root: rootId,
-      isRoot: true,
-      nodeId: targetNodeId,
-      preservePluginQuery: true,
-    });
-    switchMainView("board");
+    navigateURLState({ ...readURLState(), root: rootId, node: targetNodeId, file: "", session: "", cursor: 0, view: "board", task: "", taskRoot: "", taskNode: "", router });
+    beginNavigationRestore();
+    let opening: Promise<void>;
+    try {
+      opening = actionHandlersRef.current.open_dir({
+        path: rootId,
+        root: rootId,
+        isRoot: true,
+        forceDirectory: true,
+        nodeId: targetNodeId,
+        preservePluginQuery: true,
+      });
+      switchMainView("board");
+    } finally { endNavigationRestore(); }
+    await opening;
   }, [switchMainView, getNodeIdForRoot]);
 
   return {

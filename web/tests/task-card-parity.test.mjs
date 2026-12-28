@@ -3,20 +3,7 @@ import { readFileSync } from "./source-map-fs.mjs";
 import { test } from "vitest";
 
 test("task-card-parity", async () => {
-// 看板卡与工作台卡必须是**同一张卡**（2026-10-07）。
-//
-// 两侧早就引用同一个组件 TaskCardRows.tsx，但数据不是同一份：项目看板拿完整任务，
-// 工作台拿 /api/tasks/overview 的投影。投影是手写的允许清单，于是同一个任务在两边
-// 长出不同的按钮和徽标 —— 用户实测到的是「看板卡有小图标、工作台没有」「工作台
-// 有 worktree 的卡片没有收尾键」「同一个任务两边按钮不一样」。
-//
-// 这条测试从**消费者**那一侧钉：把同一份任务数据喂给两个渲染入口，断言按钮集合与
-// 徽标集合逐项相等。投影少一个字段 → 工作台那一侧少一个键 → 红。
-//
-// 服务端那一半由 server/internal/api/http_tasks_overview_card_parity_test.go 守
-// （它从 TaskCardRows.tsx 源码里抽出所有字段读取，断言投影全都带）。两条合起来才
-// 闭合：那条保证「数据够」，这条保证「两侧用得一样」。
-
+// 项目内看板保留完整卡片。跨项目入口只显示项目名、状态和可点击摘要。
 const cardRows = readFileSync(new URL("../src/components/task/TaskCardRows.tsx", import.meta.url), "utf8");
 const finishButton = readFileSync(new URL("../src/components/task/TaskCardFinishButton.tsx", import.meta.url), "utf8");
 const board = readFileSync(new URL("../src/components/task/TaskBoardView.tsx", import.meta.url), "utf8");
@@ -25,33 +12,21 @@ const types = readFileSync(new URL("../src/shared/taskTypes.ts", import.meta.url
 const cardActions = readFileSync(new URL("../src/components/task/taskCardActions.ts", import.meta.url), "utf8");
 const zh = readFileSync(new URL("../src/i18n/locales/zh-CN.ts", import.meta.url), "utf8");
 
-// ── 1. 两侧必须引用同一个卡片组件 ────────────────────────────────────────────
-// 这是「同一张卡」的前提。谁再复制一份卡片实现，这里会红。
+// 完整操作卡仅存在于看板。工作台摘要只负责跳转，不提供改变任务状态的操作。
 assert.match(
   board,
   /from "\.\/TaskCardRows"|from "\.\.\/task\/TaskCardRows"/,
   "the project board must render the shared TaskCardRows",
 );
-assert.match(
-  taskRow,
-  /from "\.\.\/task\/TaskCardRows"/,
-  "the workspace row must render the same shared TaskCardRows",
-);
+assert.doesNotMatch(taskRow, /TaskCardRows|onMoveTask|onDeleteTask/);
+assert.match(taskRow, /onClick=\{\(\) => onOpen\(item\)\}/);
 
-// ── 2. 错误图标只能出现一次 ──────────────────────────────────────────────────
-// 工作台恒显示状态文字（看板只有「待处理/已结束」列才显示），旧失败任务的红色错误图标
-// 会被画两次：一次在状态文字里，一次在 aux 徽章里。hideSessionError 就是那把开关，
-// 两侧必须传同一个值。
 assert.match(
   board,
   /hideSessionError=\{showTaskStatus && task\.status === "cancelled"\}/,
   "the board suppresses the aux error icon when the status text already shows failure",
 );
-assert.match(
-  taskRow,
-  /hideSessionError=\{false\}/,
-  "the workspace row keeps the aux error icon visible for cancelled tasks too",
-);
+assert.match(taskRow, /taskStatusLabel\(task.status/, "summary shows the task status");
 
 // ── 3. 收尾键的判据只有一处 ──────────────────────────────────────────────────
 // 判据只剩 worktree 三态，并且只写在 taskCardActions.ts 一处：卡片与详情图标行

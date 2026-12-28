@@ -202,7 +202,9 @@ export function useSessionLifecycle(params: UseSessionLifecycleParams) {
             typeof (fullSession as any)?.pending === "boolean"
               ? !!(fullSession as any).pending
               : undefined;
-          const pending = pendingFor(serverPending);
+          const pending = syncResult.failure
+            ? sessionCacheRef.current[cacheKey]?.pending ?? pendingFor(undefined)
+            : pendingFor(serverPending);
           // 与窗口分支同一条组装规则。syncSession 的结果来自 IDB 缓存 + 服务端增量，
           // 它不知道内存里正在流式输出的那部分 —— 必须由这里接回（实测 2026-10-06：
           // 服务端只回 15 条已落盘行，内存缓存有 376 条，其中 361 条是在途内容）。
@@ -213,7 +215,7 @@ export function useSessionLifecycle(params: UseSessionLifecycleParams) {
             exchanges: composeLoadedExchanges(
               (fullSession as any).exchanges,
               sessionCacheRef.current[cacheKey]?.exchanges,
-              pending,
+              pending || !!syncResult.failure,
             ),
           } as Session;
           const anchorAt = ++anchorSeqRef.current;
@@ -268,13 +270,21 @@ export function useSessionLifecycle(params: UseSessionLifecycleParams) {
             if (selection && revision !== selection.revision && selection.refresh) continue;
             if (!isCurrent()) return null;
             if (!snapshot?.session) {
-              if (fallback) return null;
+              if (fallback) {
+                sessionLoadFailureRef.current[cacheKey] = { at: Date.now(), status: (snapshot && "failure" in snapshot && snapshot.failure?.status) || 0 };
+                return null;
+              }
               fallback = true;
               clearWindowedView(resolvedKey);
               baselineActivity = sessionActivity(cacheKey)?.revision || 0;
               baselineSeq = maxUserSeq();
-              request = syncSession(resolvedRoot, resolvedKey, { nodeId: resolvedNodeId });
+              request = syncSession(resolvedRoot, resolvedKey, { nodeId: resolvedNodeId, isCurrent });
               continue;
+            }
+            const failure = "failure" in snapshot ? snapshot.failure : undefined;
+            if (failure) {
+              sessionLoadFailureRef.current[cacheKey] = { at: Date.now(), status: failure.status };
+              if (failure.status === 404) return null;
             }
             if ("meta" in snapshot) commitWindow(snapshot);
             else commitSync(snapshot);
@@ -286,6 +296,8 @@ export function useSessionLifecycle(params: UseSessionLifecycleParams) {
             }
             if (selection && revision !== selection.revision && selection.refresh) continue;
             if (!isCurrent()) return null;
+            if (failure) return null;
+            delete sessionLoadFailureRef.current[cacheKey];
             const cached = sessionCacheRef.current[cacheKey];
             const activity = sessionActivity(cacheKey);
             if (!cached) return null;

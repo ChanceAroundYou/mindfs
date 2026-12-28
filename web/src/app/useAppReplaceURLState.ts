@@ -1,6 +1,7 @@
 import { useCallback, type MutableRefObject } from "react";
 
-import { buildURLSearch, type URLState } from "./appPath";
+import { type URLState } from "./appPath";
+import { navigateURLState } from "../services/platform/backNavigation";
 
 export type UseAppReplaceURLStateParams = {
   mainViewRef: MutableRefObject<URLState["view"]>;
@@ -9,7 +10,7 @@ export type UseAppReplaceURLStateParams = {
 };
 
 /**
- * 把「当前该长什么样的地址栏」一次性写进 history（replaceState，不压栈）。
+ * 统一写入导航目标。相同目标只更新光标和插件参数。
  *
  * 主面板模式默认取当前状态：调用点一律紧跟在 switchMainView 之后（或本就不切面板），
  * 因此这里补默认值即可让 URL 与按钮高亮保持同源，无需逐个调用点传参。
@@ -28,9 +29,7 @@ export function useAppReplaceURLState(params: UseAppReplaceURLStateParams) {
     ) {
       merged.node = currentRootNodeIdRef.current;
     }
-    const search = buildURLSearch(merged);
-    const target = `${window.location.pathname}${search}`;
-    window.history.replaceState(null, "", target);
+    navigateURLState(merged);
   }, []);
 
   return { replaceURLState };

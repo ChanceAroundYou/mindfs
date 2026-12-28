@@ -18,7 +18,7 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
       setSettingsOpen(true);
       const next = new URL(window.location.href);
       next.searchParams.delete("settings");
-      window.history.replaceState({}, "", next.toString());
+      window.history.replaceState(window.history.state, "", next.toString());
     }
   }, []);
   const { t,

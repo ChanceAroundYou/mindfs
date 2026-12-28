@@ -21,7 +21,7 @@ const drawerBody = drawer.slice(
 assert.ok(drawerBody.length > 0, "handleTaskSessionDrawerOpen must live in useAppTaskDrawer.ts");
 assert.match(
   drawerBody,
-  /\(sessionKey: string, rootOverride\?: string \| null, taskId\?: string\) => \{/,
+  /\(sessionKey: string, rootOverride\?: string \| null, taskId\?: string, nodeId\?: string\) => \{/,
   "handleTaskSessionDrawerOpen keeps the (sessionKey, rootOverride, taskId) contract",
 );
 for (const guard of ["if (!key) return false;", "if (!root) return false;", "if (!target) return false;"]) {
@@ -41,7 +41,7 @@ assert.match(
 const gate = read("src/components/app/TaskDetailPanelGate.tsx");
 assert.match(
   gate,
-  /handleTaskSessionDrawerOpen: \(sessionKey: string, rootOverride\?: string \| null \| undefined, taskId\?: string \| undefined\) => boolean;/,
+  /handleTaskSessionDrawerOpen: \(sessionKey: string, rootOverride\?: string \| null \| undefined, taskId\?: string \| undefined, nodeId\?: string\) => boolean;/,
   "the gate prop must surface the boolean result",
 );
 assert.equal(

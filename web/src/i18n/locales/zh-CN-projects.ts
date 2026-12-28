@@ -1,4 +1,8 @@
 export const zhCNProjects = {
+  "nav.chooseProject": "切换项目",
+  "nav.searchProject": "搜索项目或节点",
+  "nav.noResults": "没有匹配的项目",
+  "nav.back": "返回",
   "pr.turnInput": "上轮输入 {count}",
   "pr.savingReady": "请求缩减 已启用",
   "pr.savingHint": "本会话还没有缩减记录。符合条件的大段工具输出会自动折叠，Router 可在本回合内分段取回原文。",

@@ -102,7 +102,10 @@ export function useAppStateLayer(params: UseAppStateLayerParams) {
     setTaskInlineCandidates,
   });
 
-  const [mainView, setMainView] = useState<MainViewMode>(() => readURLState().session ? "chat" : "workspace");
+  const [mainView, setMainView] = useState<MainViewMode>(() => {
+    const target = readURLState();
+    return target.session ? "chat" : target.file ? "files" : target.task || target.router ? target.view || "board" : "workspace";
+  });
   const workspaceOpen = mainView === "workspace";
   const workspaceOpenRef = useRef(workspaceOpen);
   workspaceOpenRef.current = workspaceOpen;

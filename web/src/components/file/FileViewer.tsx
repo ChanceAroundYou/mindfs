@@ -1,3 +1,4 @@
+import { ProjectPicker } from "../../layout/ProjectNavigation";
 import { FileNameEditor } from "./FileNameEditor";
 import React, { useEffect, useRef, useState } from "react";
 import { MarkdownViewer } from "../common/MarkdownViewer";
@@ -52,7 +53,7 @@ function Breadcrumbs({ root, rootDisplayName, path, rootColor, onPathClick }: { 
     <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '13px', color: 'var(--text-secondary)', overflow: 'hidden', whiteSpace: 'nowrap', flexShrink: 1, justifyContent: 'flex-start' }}>
       {root && (
         <>
-          <button
+          <ProjectPicker root={root}><button
             type="button"
             onClick={() => onPathClick?.(".")}
             style={{
@@ -65,7 +66,7 @@ function Breadcrumbs({ root, rootDisplayName, path, rootColor, onPathClick }: { 
             onMouseLeave={(e) => { e.currentTarget.style.textDecoration = "none"; }}
           >
             {rootDisplayName || root}
-          </button>
+          </button></ProjectPicker>
           {parts.length > 0 && <span style={{ opacity: 0.4, fontSize: '10px', flexShrink: 0 }}>❯</span>}
         </>
       )}

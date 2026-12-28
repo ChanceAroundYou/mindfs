@@ -261,11 +261,11 @@ export function FileTreePanel(props: FileTreePanelProps) {
                 onGoHome={onGoHome}
               />
                 </div>
-                <MainViewSwitcher
+                {!isMobile && <MainViewSwitcher
                   value={mainView}
                   onChange={handleMainViewSwitcherChange}
                   accentColor={getDisplayNodeColor(String(currentRootId || "")) || undefined}
-                />
+                />}
               </div>
             }
     </>

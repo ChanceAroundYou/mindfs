@@ -5,6 +5,7 @@ import { WorkflowRunEditorProvider, type WorkflowRunEditorLaunchTarget } from ".
 import type { SessionItem } from "./appSession";
 import type { KanbanTask } from "../services/tasks";
 import type { WorkspaceBoard, WorkspaceBoardFilter } from "./useWorkspaceBoard";
+import type { WorkspaceProjectTarget, WorkspaceRecentSession, WorkspaceSessionSummary } from "../shared/workspaceBoardTypes";
 import type { AgentStatus } from "../shared/agentTypes";
 import type { KanbanColumn, MoveKanbanAction } from "../components/task/taskBoardTypes";
 import type { MainViewMode } from "./appPath";
@@ -21,6 +22,10 @@ export type UseAppKanbanTaskPanelParams = {
   projectNodeId?: string;
   currentRootIdRef: React.RefObject<string | null>;
   workspaceBoard: WorkspaceBoard;
+  recentSessions: WorkspaceRecentSession[];
+  activeSessions: WorkspaceSessionSummary[];
+  quickLaunchProjects: WorkspaceProjectTarget[];
+  recordWorkspaceVisit: (rootId: string, nodeId: string, sessionKey: string) => void;
   workspaceFilter: WorkspaceBoardFilter;
   changeWorkspaceFilter: (filter: WorkspaceBoardFilter) => void;
   workspaceCollapsedKeys: Set<string>;
@@ -48,7 +53,7 @@ export type UseAppKanbanTaskPanelParams = {
   handleSelectKanbanTask: (task: KanbanTask) => void;
   handleMoveKanbanTask: (task: KanbanTask, action: MoveKanbanAction) => Promise<void>;
   openTaskCreateDialog: (targetRootId?: string, targetNodeId?: string) => void;
-  handleTaskSessionDrawerOpen: (sessionKey: string, rootOverride?: string | null, taskId?: string) => boolean;
+  handleTaskSessionDrawerOpen: (sessionKey: string, rootOverride?: string | null, taskId?: string, nodeId?: string) => boolean;
   loadKanbanTasks: (rootId?: string | null, force?: boolean) => Promise<void>;
   agents: AgentStatus[];
 };
@@ -64,7 +69,7 @@ export type UseAppKanbanTaskPanelParams = {
  * 名字叫 sessionByKey 只是 TaskBoardView 的 prop 名，别被它带回错误的那张表。
  */
 export function useAppKanbanTaskPanel(params: UseAppKanbanTaskPanelParams) {
-  const { workspaceOpen, mainView, currentRootId, currentRootIdRef, workspaceBoard, workspaceFilter, changeWorkspaceFilter, workspaceCollapsedKeys, toggleWorkspaceProject, setWorkspaceBoardToken, managedRootIds, getRootDisplayName, openWorkspaceProject, openWorkspaceTaskDetail, handleWorkspaceCreateTask, setSelectedKanbanTaskId, kanbanTasksLoading, kanbanColumns, selectedKanbanTaskId, expandedTaskInputIds, setExpandedTaskInputIds, collapsedTaskCompletionGroups, setCollapsedTaskCompletionGroups, collapsedKanbanColumns, setCollapsedKanbanColumns, taskFirstInputById, taskSessionKeysById, boardSessionByKey, getDisplayNodeColor, handleSelectKanbanTask, handleMoveKanbanTask, openTaskCreateDialog, handleTaskSessionDrawerOpen, loadKanbanTasks, agents } = params;
+  const { workspaceOpen, mainView, currentRootId, currentRootIdRef, workspaceBoard, recentSessions, activeSessions, quickLaunchProjects, recordWorkspaceVisit, workspaceFilter, changeWorkspaceFilter, workspaceCollapsedKeys, toggleWorkspaceProject, setWorkspaceBoardToken, managedRootIds, getRootDisplayName, openWorkspaceProject, openWorkspaceTaskDetail, handleWorkspaceCreateTask, setSelectedKanbanTaskId, kanbanTasksLoading, kanbanColumns, selectedKanbanTaskId, expandedTaskInputIds, setExpandedTaskInputIds, collapsedTaskCompletionGroups, setCollapsedTaskCompletionGroups, collapsedKanbanColumns, setCollapsedKanbanColumns, taskFirstInputById, taskSessionKeysById, boardSessionByKey, getDisplayNodeColor, handleSelectKanbanTask, handleMoveKanbanTask, openTaskCreateDialog, handleTaskSessionDrawerOpen, loadKanbanTasks, agents } = params;
 
   // 工作流草稿编辑器是独立页（listWorkflowDrafts 走控制面），盖掉看板本身；
   // 看板状态都住在 app 层 hook 里，来回切换不会丢数据。
@@ -105,6 +110,10 @@ export function useAppKanbanTaskPanel(params: UseAppKanbanTaskPanelParams) {
       currentRootId={currentRootId}
       currentRootIdRef={currentRootIdRef}
       workspaceBoard={workspaceBoard}
+      recentSessions={recentSessions}
+      activeSessions={activeSessions}
+      quickLaunchProjects={quickLaunchProjects}
+      onRecordWorkspaceVisit={recordWorkspaceVisit}
       workspaceFilter={workspaceFilter}
       onWorkspaceFilterChange={changeWorkspaceFilter}
       workspaceCollapsedKeys={workspaceCollapsedKeys}

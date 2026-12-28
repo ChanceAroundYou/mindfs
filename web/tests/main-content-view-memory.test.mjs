@@ -8,18 +8,14 @@ test("main-content-view-memory", async () => {
 // 各断言改为读符号真正所在的那个模块，契约随文件走。
 const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
 const appStorage = readFileSync(new URL("../src/app/appStorage.ts", import.meta.url), "utf8");
-const appPath = readFileSync(new URL("../src/app/appPath.ts", import.meta.url), "utf8");
+const appPath = readFileSync(new URL("../src/shared/navigationURL.ts", import.meta.url), "utf8");
 const panel = readFileSync(new URL("../src/components/DefaultListView.tsx", import.meta.url), "utf8");
 const switcher = readFileSync(new URL("../src/components/MainViewSwitcher.tsx", import.meta.url), "utf8");
 
 // 设计契约见 docs/archive/specs/main-view-switching-design.md：主区内容由**唯一一个**全局状态决定。
 // 2026-10-03 用户决策：冷启动「有会话 id 进那个对话，否则落工作台」，
 // 主面板模式不再跨刷新记忆 —— 原 R10（恢复上次模式）作废。见下方 STARTUP 组断言。
-assert.match(
-  app,
-  /const \[mainView, setMainView\] = useState<MainViewMode>\(\(\) => readURLState\(\)\.session \? "chat" : "workspace"\);/,
-  "main view should be a single app-level state, landing on the workspace",
-);
+assert.match(app, /const \[mainView, setMainView\] = useState<MainViewMode>\(\(\) => \{/);
 assert.match(
   appPath,
   /export type MainViewMode = "workspace" \| "board" \| "files" \| "chat";/,
@@ -37,25 +33,10 @@ assert.doesNotMatch(
   /localStorage\.setItem\(MAIN_VIEW_STORAGE_KEY|loadMainView|loadLegacyMainView/,
   "App must neither read nor write a persisted main view",
 );
-// 唯一的启动指令是会话 id：有就进那个对话，没有才留工作台。
-// 判据必须是 session 而不是 view —— view 是 replaceURLState 每次导航抄进地址栏的
-// 副产物，拿它当启动指令就退化成「上次停在哪就冷启动在哪」。
-assert.match(
-  app,
-  /if \(urlState\.session\) \{\s*(?:\/\/[^\n]*\n\s*)*switchMainView\("chat"\);/,
-  "an explicit session id must switch straight into that conversation",
-);
-assert.doesNotMatch(
-  app,
-  /switchMainView\(urlState\.view\)/,
-  "the URL's view must never steer the cold start on its own",
-);
-// 深链 ?session=k&view=board 也要进对话：已切好 chat，别再被 view 改回去。
-assert.match(
-  app,
-  /\{ preserveMainView: true[^\n]*\},\s*\n\s*\);\s*\n\s*\} else if \(urlState\.file\)/,
-  "session deep links must keep chat instead of being reverted by the URL view",
-);
+// 显式会话/文件与任务/Router 深链使用各自目标，裸 view 回工作台。
+assert.match(app, /target\.session \? "chat" : target\.file \? "files" : target\.task \|\| target\.router \? target\.view \|\| "board" : "workspace"/);
+assert.match(app, /if \(urlState\.session\) \{[\s\S]*?switchMainView\("chat"\)/);
+assert.match(app, /else if \(urlState\.task \|\| urlState\.router\) \{\s*switchMainView\(urlState\.view \|\| "board"\)/);
 
 // 旧的「按项目记忆 + 全局兜底」必须彻底消失：那正是「点目录突然跳到看板」的根因
 assert.doesNotMatch(
@@ -229,7 +210,7 @@ assert.match(
 );
 assert.match(
   app,
-  /preservePluginQuery: true,\s*\n\s*preserveMainView: !!urlState\.view && urlState\.view !== "files",/,
+  /preservePluginQuery: true,\s*\n\s*preserveMainView: true,/,
   "cold-start deep-link restore must let the URL view win over the restored file",
 );
 assert.match(

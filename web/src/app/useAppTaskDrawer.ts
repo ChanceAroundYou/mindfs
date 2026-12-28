@@ -1,4 +1,7 @@
+import { scopeSessionKey } from "../shared/scope";
 import { useCallback } from "react";
+import { readURLState } from "./appPath";
+import { closeTask, recordTask } from "./useProjectNavigation";
 import { sessionService, setCachedSessionRelatedFiles, type RelatedFile, type Session } from "../services/session";
 import { mergeRelatedFileGroups, taskIdsForUpdatedSession } from "../services/taskRelatedFiles";
 import type { FilePayload } from "../services/file";
@@ -62,21 +65,22 @@ export function useAppTaskDrawer(params: UseAppTaskDrawerParams) {
   );
 
 	  const handleTaskSessionDrawerOpen = useCallback(
-    (sessionKey: string, rootOverride?: string | null, taskId?: string) => {
+    (sessionKey: string, rootOverride?: string | null, taskId?: string, nodeId?: string) => {
       const key = String(sessionKey || "").trim();
       if (!key) return false;
-      const matched = sessions.find((item) => (item.key || item.session_key) === key);
+      const matched = sessions.find((item) => (item.key || item.session_key) === key &&
+        (!nodeId || item._nodeId === nodeId) && (!rootOverride || item.root_id === rootOverride));
       // 任务会话就是普通会话：直接走主面板装配（selectedSession + main 模式 + URL + 同步），
       // 不再走 drawer 浮层——drawer 模式下在会话面板里切换工作台/看板没有全屏语境。
       const root = resolveSessionJumpRoot(rootOverride, matched, currentRootIdRef.current);
       if (!root) return false;
-      const cached = sessionCacheRef.current[rootSessionKey(root, key)];
+      const cached = sessionCacheRef.current[nodeId ? scopeSessionKey(nodeId, root, key) : rootSessionKey(root, key)];
       // CUSTOM(G-Z): 缓存里可能是历史写入的无 root 对象，这里强制写回卡片 root，
       // 否则 handleSelectSession 的 `root_id || 当前根` 兜底会把它认成当前项目。
       const target = buildSessionJumpTarget({
         sessionKey: key,
         rootOverride,
-        taskId,
+        taskId, nodeId,
         matched,
         cached,
         currentRoot: currentRootIdRef.current,
@@ -140,7 +144,11 @@ export function useAppTaskDrawer(params: UseAppTaskDrawerParams) {
 	    if (!taskId) return;
 	    // 点开这张卡即把卡面当前提示记为已读，卡面不再重复显示（呈现层，不写服务端）。
 	    ackTaskCard(task);
-	    setSelectedKanbanTaskId((prev) => prev === taskId ? "" : taskId);
+	    const current = readURLState();
+    const selected = current.task === taskId ? "" : taskId;
+    if (selected) recordTask(selected, task.root_id || current.root, task._nodeId || current.node || getNodeIdForRoot(task.root_id || current.root) || "");
+    else closeTask();
+    setSelectedKanbanTaskId(selected);
 	    const root = task.root_id || currentRootIdRef.current || "";
 	    const sessionKeys = Array.from(new Set(
 	      [...(taskSessionKeysById[taskId] || []), task.main_session_key]

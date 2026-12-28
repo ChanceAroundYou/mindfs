@@ -27,6 +27,7 @@ export interface AppActionBarProps {
   canOpenSessionDrawer: boolean;
   codexRateLimitsRefreshToken: number;
   currentRootId: string | null;
+  currentRootNodeId: string | null;
   currentRootIdRef: RefObject<string | null>;
   currentRootSlashCommandResult: SlashCommandResult | null;
   detachedBoundSession: boolean;
@@ -135,6 +136,7 @@ export function AppActionBar(props: AppActionBarProps) {
                   agentsVersion={agentsVersion}
                   codexRateLimitsRefreshToken={codexRateLimitsRefreshToken}
                   currentRootId={currentRootId}
+                  currentRootNodeId={props.currentRootNodeId}
                   currentRootIsGitRepo={managedRootByIdRef.current[currentRootId || ""]?.is_git_repo === true}
                   currentSession={actionBarSession ? { ...actionBarSession, name: actionBarSession.name || "", type: normalizeMode(actionBarSession.type), agent: actionBarSession.agent || "" } : null}
                   pendingPlanMode={pendingPlanMode}

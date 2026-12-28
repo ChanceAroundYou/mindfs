@@ -22,7 +22,7 @@ import { useNodeRetry } from "../hooks/useNodeRetry";
 import { scopeKey } from "../shared/scope";
 import { fetchTasksOverview, type KanbanTask, type TaskOverviewItem } from "../services/tasks";
 import type { WorkspaceBoard, WorkspaceBoardFilter, WorkspaceProjectGroup, WorkspaceTaskItem } from "../shared/workspaceBoardTypes";
-import { isTaskAwaitingAttention } from "./appTask";
+import { isTaskRequiringAttention } from "./appTask";
 export type { WorkspaceBoard, WorkspaceBoardFilter, WorkspaceProjectGroup, WorkspaceTaskItem } from "../shared/workspaceBoardTypes";
 
 const EMPTY_ITEMS: WorkspaceTaskItem[] = [];
@@ -270,13 +270,13 @@ export function useWorkspaceBoard(params: {
   return { projects, loading, unreachableNodes, refresh };
 }
 
-/** 待处理：pending 且已经启动（可能正在等 Ask/审批）。顶部条带与「待处理」筛选按这批。 */
+/** 工作台待关注：任务待处理、审批/提问、Router 阻塞、未解决 asks 与失败。 */
 export function isBlockedTask(task: KanbanTask): boolean {
-  return isTaskAwaitingAttention(task);
+  return isTaskRequiringAttention(task);
 }
 
 /**
- * 「进行中」的口径是**执行中 + 待处理**，不是「非终态」。
+ * 「进行中」的口径是**执行中 + 待关注**，不是「非终态」。
  *
  * 未启动的 pending 属于「未开始」，不算进行中；已完成/已取消也不在。一旦选了
  * 「进行中」，行里就只该出现 running 与已启动 pending 两类。
@@ -284,7 +284,6 @@ export function isBlockedTask(task: KanbanTask): boolean {
 function matchesFilter(task: KanbanTask, filter: WorkspaceBoardFilter): boolean {
   if (filter === "active") return task.status === "running" || isBlockedTask(task);
   if (filter === "blocked") return isBlockedTask(task);
-  // 「全部」不显示已取消的任务：取消是明确的终止，工作台只回答「各项目现在在干什么」。
-  // 已取消的卡仍留在项目看板的「已结束 → 取消」子组里，这里只是工作台不收。
-  return task.status !== "cancelled";
+  // 普通取消仍由项目看板查看；带 last_error 的取消代表失败，留在全局待关注区。
+  return task.status !== "cancelled" || isTaskRequiringAttention(task);
 }

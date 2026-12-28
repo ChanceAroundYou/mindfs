@@ -1,4 +1,8 @@
 export const enUSProjects = {
+  "nav.chooseProject": "Switch project",
+  "nav.searchProject": "Search projects or nodes",
+  "nav.noResults": "No projects found",
+  "nav.back": "Back",
   "pr.turnInput": "Previous input {count}",
   "pr.savingReady": "Request reduction on",
   "pr.savingHint": "No reductions yet. Eligible large tool results are folded automatically. The Router can retrieve the original in chunks during this turn.",

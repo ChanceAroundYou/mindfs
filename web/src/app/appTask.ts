@@ -54,6 +54,11 @@ export function isTaskAwaitingAttention(task: KanbanTask): boolean {
   return task.status === "pending" && isTaskStarted(task);
 }
 
+export function isTaskRequiringAttention(task: KanbanTask): boolean {
+  return isTaskAwaitingAttention(task) || !!task.pending_approval || !!task.router_ask || !!task.router_alert ||
+    !!task.pending_asks?.length || (task.status === "cancelled" && !!String(task.last_error || "").trim());
+}
+
 export function parseTaskSessionErrorMessage(error?: string): string {
   const raw = String(error || "").trim();
   if (!raw) return "";

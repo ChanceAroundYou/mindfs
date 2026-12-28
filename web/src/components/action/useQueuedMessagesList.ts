@@ -41,11 +41,19 @@ export function useQueuedMessagesList({
     setEditingQueueText(item.content || "");
   }, []);
 
+  const latestEdit = React.useRef({ editingQueueId, editingQueueText });
+  latestEdit.current = { editingQueueId, editingQueueText };
   const saveEdit = useCallback(async () => {
     const queueId = editingQueueId;
     const nextText = editingQueueText.trim();
     if (!queueId || !nextText) return;
-    await onUpdate(queueId, nextText);
+    try {
+      await onUpdate(queueId, nextText);
+    } catch {
+      // Keep the editor and its text available for retry after a failed request.
+      return;
+    }
+    if (latestEdit.current.editingQueueId !== queueId || latestEdit.current.editingQueueText !== editingQueueText) return;
     setEditingQueueId(null);
     setEditingQueueText("");
   }, [editingQueueId, editingQueueText, onUpdate]);

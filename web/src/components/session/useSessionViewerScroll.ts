@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject, MutableRefObject, Dispatch, SetStateAction } from "react";
 import { convergeScrollToBottom, STICK_REARM_PX } from "../common/scrollToBottom";
 
@@ -52,9 +52,11 @@ export function useSessionViewerScrollState(activeScrollRef: RefObject<HTMLDivEl
   };
 }
 
+const savedReadingPositions = new Map<string, { top: number; stick: boolean }>();
+
 export function useSessionViewerScrollPositionEffects({
   activeScrollRef, interactionMode, isPrependingRef, lastSessionKeyRef,
-  scrollEndRef, sessionKey, timelineLength,
+  scrollEndRef, sessionKey, scrollIdentity, timelineLength,
   timelineTailId, isStreaming, streamVersion, slashCommandResult, shouldStickToBottomRef,
   viewportStickFrameRef, stickSessionToBottom,
 }: {
@@ -64,6 +66,7 @@ export function useSessionViewerScrollPositionEffects({
   lastSessionKeyRef: MutableRefObject<string | null>;
   scrollEndRef: RefObject<HTMLDivElement | null>;
   sessionKey: string | null;
+  scrollIdentity: string;
   timelineLength: number;
   timelineTailId: string;
   isStreaming: boolean;
@@ -73,12 +76,41 @@ export function useSessionViewerScrollPositionEffects({
   viewportStickFrameRef: MutableRefObject<number | null>;
   stickSessionToBottom: (behavior?: ScrollBehavior) => void;
 }) {
+  const pendingPosition = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const container = activeScrollRef.current;
+    if (!container || !scrollIdentity) return;
+    const saved = savedReadingPositions.get(scrollIdentity);
+    pendingPosition.current = saved && !saved.stick ? saved.top : null;
+    shouldStickToBottomRef.current = saved?.stick ?? true;
+    lastSessionKeyRef.current = sessionKey;
+    if (pendingPosition.current !== null) container.scrollTop = pendingPosition.current;
+    const cancelPending = () => { pendingPosition.current = null; };
+    container.addEventListener("wheel", cancelPending, { passive: true });
+    container.addEventListener("touchstart", cancelPending, { passive: true });
+    container.addEventListener("pointerdown", cancelPending, { passive: true });
+    return () => {
+      container.removeEventListener("wheel", cancelPending);
+      container.removeEventListener("touchstart", cancelPending);
+      container.removeEventListener("pointerdown", cancelPending);
+      savedReadingPositions.set(scrollIdentity, {
+        top: pendingPosition.current ?? container.scrollTop,
+        stick: pendingPosition.current === null && shouldStickToBottomRef.current,
+      });
+    };
+  }, [scrollIdentity, activeScrollRef]);
+
   useEffect(() => {
+    const container = activeScrollRef.current;
+    if (container && pendingPosition.current !== null) {
+      container.scrollTop = pendingPosition.current;
+      if (container.scrollHeight - container.clientHeight >= pendingPosition.current) pendingPosition.current = null;
+      return;
+    }
     if (isPrependingRef.current) {
       // 顶部插入（loadMore 历史段）不触发底部跟随，视口由 loadMore 的 rAF 回补。
       return;
     }
-    const container = activeScrollRef?.current;
     if (!container) {
       if (interactionMode === "drawer" && shouldStickToBottomRef.current) {
         const frame = window.requestAnimationFrame(() => {

@@ -1,3 +1,4 @@
+import { useRouterMode } from "../../hooks/useRouterMode";
 import { projectInputLabel, projectRows } from "./projectChatRows";
 import type { KanbanTask } from "../../shared/taskTypes";
 import { ProjectTaskRecovery } from "./ProjectTaskRecovery";
@@ -33,7 +34,7 @@ export function ProjectWorkspace(props: WorkspaceProps) {
 function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, taskFirstInputById, onOpenTask, onTaskChanged }: WorkspaceProps) {
   const { t } = useI18n();
   // Mount the editor on first open, then keep its selection and draft across view switches.
-  const [selected, setSelected] = useState<"board" | "split" | "chat">();
+  const { selected, setSelected } = useRouterMode(root, node);
   const [recovery, setRecovery] = useState<string | null>(null);
   const mode = selected ?? "board";
   const visible = mode !== "board";

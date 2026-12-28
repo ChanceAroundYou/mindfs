@@ -1,5 +1,6 @@
 export type SessionWindowRefreshEvent = {
   rootId: string;
+  nodeId?: string;
   sessionKey: string;
   reason: "manual_sync";
 };

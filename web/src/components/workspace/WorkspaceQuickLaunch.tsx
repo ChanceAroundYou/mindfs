@@ -1,7 +1,7 @@
 import React from "react";
 import { useI18n } from "../../i18n";
 import { PlusSmallIcon } from "../task/taskIcons";
-import type { WorkspaceProjectGroup } from "../../app/useWorkspaceBoard";
+import type { WorkspaceProjectTarget } from "../../shared/workspaceBoardTypes";
 
 /**
  * 快速发起：工作台工具栏上的一个按钮，点开直接就是**新建任务面板本身**。
@@ -17,7 +17,7 @@ import type { WorkspaceProjectGroup } from "../../app/useWorkspaceBoard";
  * 就在某个项目里起草」和看板上的新建按钮是同一套心智。
  */
 export function WorkspaceQuickLaunch({ projects, onPick }: {
-  projects: WorkspaceProjectGroup[];
+  projects: WorkspaceProjectTarget[];
   onPick: (rootId: string, nodeId: string) => void;
 }) {
   const { t } = useI18n();

@@ -1,3 +1,4 @@
+import { closeTask } from "../../app/useProjectNavigation";
 // 从 App.tsx 抽出的渲染区域（机械搬移，JSX 逐字未改）。
 import { TaskDetailPanel } from "../task/TaskDetailPanel";
 import type { Dispatch, SetStateAction, RefObject } from "react";
@@ -11,7 +12,7 @@ export interface TaskDetailPanelGateProps {
   getDisplayNodeColor: (root: string, node?: string) => string | null;
   getNodeIdForRoot: (rootId: string) => string | undefined;
   dropKanbanTask: (rootId: string, taskId: string, nodeId?: string) => void;
-  handleTaskSessionDrawerOpen: (sessionKey: string, rootOverride?: string | null | undefined, taskId?: string | undefined) => boolean;
+  handleTaskSessionDrawerOpen: (sessionKey: string, rootOverride?: string | null | undefined, taskId?: string | undefined, nodeId?: string) => boolean;
   selectedKanbanTask: KanbanTask | null;
   setSelectedKanbanTaskId: Dispatch<SetStateAction<string>>;
   taskDetailsById: Record<string, TaskDetail>;
@@ -52,7 +53,7 @@ export function TaskDetailPanelGate(props: TaskDetailPanelGateProps) {
                 selectedKanbanTask.root_id || currentRootId || "",
                 taskNodeId(selectedKanbanTask.root_id || currentRootId),
               )}
-              onClose={() => setSelectedKanbanTaskId("")}
+              onClose={() => { setSelectedKanbanTaskId(""); closeTask(); }}
               onOpenSession={(sessionKey) => {
                 // 先导航、后关面板：跳转要用的 root/taskId 在这里按当前任务算好并交给
                 // handleTaskSessionDrawerOpen（内部同步装配 selectedSession + URL + 模式），
@@ -61,6 +62,7 @@ export function TaskDetailPanelGate(props: TaskDetailPanelGateProps) {
                   sessionKey,
                   selectedKanbanTask.root_id || currentRootIdRef.current,
                   selectedKanbanTask.id,
+                  ownNodeId || undefined,
                 );
                 if (navigated) setSelectedKanbanTaskId("");
               }}

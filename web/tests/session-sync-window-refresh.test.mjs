@@ -17,12 +17,12 @@ test("window refresh event module exposes the typed notifier and subscriber", ()
   );
 });
 
-test("manual sync emits a refresh keyed by both root and session", () => {
+test("manual sync emits a refresh scoped by node, root and session", () => {
   const source = read("src/app/useSessionSyncAction.ts");
-  assert.match(source, /if \(!synced\) \{[\s\S]{0,200}?return;/);
+  assert.match(source, /if \(!synced \|\| result\.failure\) \{[\s\S]{0,200}?return;/);
   assert.match(
     source,
-    /if \(!synced\) \{[\s\S]{0,8000}?notifySessionWindowRefresh\(\{ rootId: rootID, sessionKey, reason: "manual_sync" \}\)/,
+    /if \(!synced \|\| result\.failure\) \{[\s\S]{0,8000}?notifySessionWindowRefresh\(\{ rootId: rootID, sessionKey, nodeId, reason: "manual_sync" \}\)/,
   );
 });
 
@@ -33,6 +33,7 @@ test("session window re-fetches the tail on refresh and keeps older pages", () =
     source,
     /subscribeSessionWindowRefresh\(\(event\) => \{[\s\S]{0,400}?event\.rootId === rootId[\s\S]{0,200}?event\.sessionKey === sessionKey[\s\S]{0,200}?setRefreshToken/,
   );
+  assert.match(source, /event\.nodeId === sessionNodeId/);
   assert.match(source, /const unsubscribe = subscribeSessionWindowRefresh/);
   assert.match(source, /return unsubscribe;/);
   assert.match(source, /\}, \[sessionKey, sessionNodeId, rootId, applyWindow, refreshToken\]\);/);

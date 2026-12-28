@@ -1,3 +1,4 @@
+import { ProjectPicker } from "../../layout/ProjectNavigation";
 import { InlineEditor } from "../common/InlineEditor";
 import React from "react";
 import { rootBadgeButtonStyle } from "../../shared/rootBadgeStyle";
@@ -63,7 +64,7 @@ export function Breadcrumbs({
               busy={rootRenaming} onChange={value => onRootDraftChange?.(value)}
               onSave={() => onRootRenameSubmit?.()} onCancel={() => onRootRenameCancel?.()} />
           ) : (
-            <button
+            <ProjectPicker root={root}><button
               type="button"
               onClick={() => onPathClick?.(".")}
               style={{
@@ -80,7 +81,7 @@ export function Breadcrumbs({
               }}
             >
               {rootDisplayName || root}
-            </button>
+            </button></ProjectPicker>
           )}
           {parts.length > 0 && (
             <span style={{ opacity: 0.4, fontSize: "10px", flexShrink: 0 }}>

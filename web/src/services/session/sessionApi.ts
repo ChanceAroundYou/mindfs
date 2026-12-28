@@ -153,6 +153,7 @@ export async function getSession(
   sessionKey: string,
   seq?: number,
   nodeId?: string,
+  propagateFailure = false,
 ): Promise<Session | null> {
   try {
     nodeId = nodeId || getRootNodeId(rootId);
@@ -165,6 +166,7 @@ export async function getSession(
     );
     return data as Session;
   } catch (err) {
+    if (propagateFailure) throw err;
     console.error("[Session] Failed to get session:", err);
     return null;
   }
