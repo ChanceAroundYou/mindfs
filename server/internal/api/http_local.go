@@ -155,6 +155,7 @@ func (h *HTTPHandler) registerLocalRoutes(r chi.Router) {
 			r.Post("/project/renew-task", h.handleLocalProjectRenew)
 			r.Get("/project/task-preflight", h.handleLocalProjectTaskPreflight)
 			r.Post("/project/takeover-task", h.handleLocalProjectTakeover)
+			r.Post("/project-session-review/reply", h.handleProjectSessionReviewReply)
 			r.HandleFunc("/tasks", h.handleLocalAgentTasks)
 			r.HandleFunc("/tasks/*", h.handleLocalAgentTasks)
 			r.HandleFunc("/workflows", h.handleLocalAgentWorkflows)

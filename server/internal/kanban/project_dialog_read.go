@@ -302,6 +302,12 @@ func (s *Service) projectDialogToolSpecs(ctx context.Context, turn *ProjectConte
 			tools = append(tools, env.projectPeerWrites(turn, msg)...)
 		}
 	}
+	if s.projectSessionReviewWriterFn() != nil && turn.ContextKey == ProjectMainContextKey && turn.TaskID == "" {
+		tools = append(tools, env.projectSessionReviewStatus(turn))
+		if turn.CanCreateProjectTask() && workspaceTaskRequest(msg) {
+			tools = append(tools, env.projectSessionReview(turn, msg))
+		}
+	}
 	tools = turn.bindArchive(ctx, target.adapter, tools, check)
 	if owner {
 		// Only reads actually bound to this turn may survive an unrelated decision.
