@@ -98,7 +98,7 @@ END`,
 BEFORE UPDATE OF status ON tasks
 FOR EACH ROW
 WHEN NEW.status IN ('pending','running')
- AND NOT (OLD.status='running' AND NEW.status='pending' AND NEW.last_error='终态停止待核实：旧执行或停止决定尚未收口')
+ AND NOT (NEW.status='pending' AND (OLD.status IN ('paused','waiting_user','queued') OR (OLD.status IN ('pending','running') AND NEW.last_error='终态停止待核实：旧执行或停止决定尚未收口')))
  AND EXISTS (SELECT 1 FROM stop_scopes s WHERE s.task_id=NEW.id AND s.terminal=1 AND s.state IN ('sealed','confirmed'))
 BEGIN
   SELECT RAISE(ABORT, 'stop scope sealed: terminal task cannot return to running');
@@ -107,7 +107,7 @@ END`,
 BEFORE UPDATE OF status ON runflow_nodes
 FOR EACH ROW
 WHEN NEW.status='pending'
- AND NOT (OLD.status IN ('pending','running') AND NEW.pending_reason='recovery_required' AND NEW.execution_gen=OLD.execution_gen AND NEW.session_key=OLD.session_key)
+ AND NOT (OLD.status IN ('queued','waiting_user','unknown') OR (OLD.status IN ('pending','running') AND NEW.pending_reason='recovery_required' AND NEW.execution_gen=OLD.execution_gen AND NEW.session_key=OLD.session_key))
  AND EXISTS (
    SELECT 1 FROM stop_scopes s
    WHERE s.task_id=(SELECT task_id FROM runflows WHERE id=NEW.run_id)
@@ -145,6 +145,30 @@ var (
 	stopScopeSchemaDBs = map[*sql.DB]struct{}{}
 )
 
+// A failed older upgrade could leave the v3 trigger installed on a node
+// table that has not acquired its diagnostic columns yet. SQLite then rejects
+// unrelated ALTER TABLE statements while validating the broken trigger. Only
+// remove that unusable trigger; the running and insert guards remain in place.
+func prepareStopScopeMigration(db *sql.DB) error {
+	var broken bool
+	if err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='trg_stop_scope_block_node_requeue') AND (NOT EXISTS(SELECT 1 FROM pragma_table_info('runflow_nodes') WHERE name='pending_reason') OR NOT EXISTS(SELECT 1 FROM pragma_table_info('runflow_nodes') WHERE name='execution_gen'))`).Scan(&broken); err != nil {
+		return err
+	}
+	if broken {
+		_, err := db.Exec(`DROP TRIGGER IF EXISTS trg_stop_scope_block_node_requeue`)
+		return err
+	}
+	return nil
+}
+
+// A table rebuild drops its attached SQLite triggers; force reinstallation even
+// when this database handle had already been initialized before the rebuild.
+func invalidateStopScopeSchemaCache(db *sql.DB) {
+	stopScopeMigrateMu.Lock()
+	delete(stopScopeSchemaDBs, db)
+	stopScopeMigrateMu.Unlock()
+}
+
 // MigrateStopScopeSchema 幂等创建停止范围账本与调度闸。保留给总迁移入口。
 func MigrateStopScopeSchema(db *sql.DB) error {
 	if db == nil {
@@ -172,27 +196,39 @@ func MigrateStopScopeSchema(db *sql.DB) error {
 	if err := tx.QueryRow(`SELECT COALESCE(MAX(version), 0) FROM stop_scope_schema_versions`).Scan(&version); err != nil {
 		return err
 	}
-	if version < 3 {
+	if version < 4 {
 		for _, name := range []string{"trg_stop_scope_task_reauthorize", "trg_stop_scope_block_task_running", "trg_stop_scope_block_node_requeue", "trg_stop_scope_block_node_restart"} {
 			if _, err := tx.Exec(`DROP TRIGGER IF EXISTS ` + name); err != nil {
 				return err
 			}
 		}
 	}
-	for _, stmt := range stopScopeTriggerDDL {
+	// Migration drills retain the historical workflow_* tables. They are not
+	// dispatchable by the modern runtime; install the node guards once the
+	// modern table and its diagnostic columns actually exist.
+	var modernNodes bool
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='runflows') AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='runflow_nodes') AND EXISTS(SELECT 1 FROM pragma_table_info('runflow_nodes') WHERE name='pending_reason') AND EXISTS(SELECT 1 FROM pragma_table_info('runflow_nodes') WHERE name='execution_gen')`).Scan(&modernNodes); err != nil {
+		return err
+	}
+	for i, stmt := range stopScopeTriggerDDL {
+		if i >= 3 && !modernNodes {
+			continue
+		}
 		if _, err := tx.Exec(stmt); err != nil {
 			return fmt.Errorf("stop scope schema trigger: %w", err)
 		}
 	}
-	if version < 3 {
-		if _, err := tx.Exec(`INSERT OR IGNORE INTO stop_scope_schema_versions(version) VALUES(3)`); err != nil {
+	if version < 4 {
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO stop_scope_schema_versions(version) VALUES(4)`); err != nil {
 			return err
 		}
 	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	stopScopeSchemaDBs[db] = struct{}{}
+	if modernNodes {
+		stopScopeSchemaDBs[db] = struct{}{}
+	}
 	return nil
 }
 
