@@ -103,8 +103,11 @@ func TestProjectAcceptanceRecovery(t *testing.T) {
 	})
 	t.Run("unknown", func(t *testing.T) {
 		f := recoveryFixture(t, "unknown", lostReviewReason, true)
-		f.request(t, "review", map[string]any{"reviewer": RouterSelection{Agent: "codex", Model: "test-luna", Effort: "high"}, "delivery_files": []string{"result.txt"}, "retry_of": "review-original"}, false)
-		inspectRecovery(t, f, "review_unknown", 0, "review-original")
+		ask := f.request(t, "review", map[string]any{"reviewer": RouterSelection{Agent: "codex", Model: "test-luna", Effort: "high"}, "delivery_files": []string{"result.txt"}}, true)
+		if ask.Status != PendingAskStatusPending {
+			t.Fatalf("new review was not submitted through the ordinary authorization path: %s", ask.Status)
+		}
+		inspectRecovery(t, f, "approval_pending", 0, ask.ActionPayload["action_id"])
 	})
 	t.Run("timeout", func(t *testing.T) {
 		f := recoveryFixture(t, "failed", context.DeadlineExceeded.Error(), true)
@@ -267,4 +270,54 @@ func TestProjectRecoveryProcessedIsNotVerdict(t *testing.T) {
 	if len(f.store.ProjectReviewSummaries(ctx, []string{id})) != 0 {
 		t.Fatal("projected historical review onto new Run")
 	}
+}
+
+func TestProjectReviewReissueAfterUnknownOrFailure(t *testing.T) {
+	for _, tc := range []struct{ name, status, reason string }{
+		{"lost contact", "unknown", lostReviewReason},
+		{"legacy restart", "unknown", "review outcome unknown after restart; inspect its session and request a new approved review"},
+		{"timeout", "failed", "context deadline exceeded"},
+		{"provider", "failed", "router provider connection failed"},
+		{"invalid output", "failed", "project review: expected one JSON object"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := recoveryFixture(t, tc.status, tc.reason, true)
+			ctx := t.Context()
+			task, run, stamp, err := checkProjectCloseout(ctx, f.svc, f.store, f.rootID, "review", projectCloseoutArgs{
+				TaskID: f.tasks["task-a"], RunID: f.runID,
+				Reviewer:      &RouterSelection{Agent: "codex", Model: "test-luna", Effort: "high"},
+				DeliveryFiles: []string{"result.txt"},
+			})
+			must(t, err, "snapshot")
+			if run == nil || task.ID != f.tasks["task-a"] {
+				t.Fatal("fixture lost its current run")
+			}
+			reply, err := projectPriorReview(ctx, f.svc, f.rootID, projectCloseoutArgs{
+				TaskID: f.tasks["task-a"], RunID: f.runID,
+				Reviewer:      &RouterSelection{Agent: "codex", Model: "test-luna", Effort: "high"},
+				DeliveryFiles: []string{"result.txt"},
+			}, stamp)
+			if err != nil || reply != "" {
+				t.Fatalf("explicit new review rejected: %q %v", reply, err)
+			}
+			var status, detail string
+			must(t, f.store.db.QueryRowContext(ctx, "SELECT status,error FROM project_delivery_reviews WHERE action_id='review-original'").Scan(&status, &detail), "old receipt")
+			if status != tc.status || detail != tc.reason {
+				t.Fatalf("old receipt changed: %s %q", status, detail)
+			}
+		})
+	}
+	t.Run("unknown with live owner still waits", func(t *testing.T) {
+		f := recoveryFixture(t, "unknown", lostReviewReason, true)
+		key := f.rootID + "\x00review-original"
+		runningProjectDeliveryReviews.Store(key, struct{}{})
+		defer runningProjectDeliveryReviews.Delete(key)
+		args := projectCloseoutArgs{TaskID: f.tasks["task-a"], RunID: f.runID, Reviewer: &RouterSelection{Agent: "codex", Model: "test-luna", Effort: "high"}, DeliveryFiles: []string{"result.txt"}}
+		_, _, stamp, err := checkProjectCloseout(t.Context(), f.svc, f.store, f.rootID, "review", args)
+		must(t, err, "snapshot")
+		reply, err := projectPriorReview(t.Context(), f.svc, f.rootID, args, stamp)
+		if err != nil || !strings.Contains(reply, `"state":"review_running"`) {
+			t.Fatalf("in-flight review was not protected: %q %v", reply, err)
+		}
+	})
 }

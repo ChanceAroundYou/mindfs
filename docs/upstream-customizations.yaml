@@ -26543,6 +26543,8 @@ groups:
       - server/internal/api/http_task_project_pilot.go:svc.TaskAcceptanceRecovery
       - web/src/components/task/ProjectTaskRecovery.tsx:AcceptanceStatus
       - server/internal/kanban/project_review_scope.go:projectPriorReview
+      # 未知或工具失败的复核可由负责人按普通只读策略重新发起；旧回执保留且在途防重，验收判据独立。
+      - 'server/internal/kanban/project_acceptance_recovery_test.go:func TestProjectReviewReissueAfterUnknownOrFailure('
       - server/internal/kanban/project_delivery_scope.go:CaptureScopedProjectDeliveryBaseline
       - server/internal/kanban/project_completion_items.go:projectCompletionItemsHash
       - server/internal/kanban/project_review_reads.go:projectReviewReads

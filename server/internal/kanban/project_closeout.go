@@ -76,7 +76,7 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 		if kind == "review" {
 			properties["delivery_files"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "当前 Run 的完整 Git 交付文件相对路径，须含全部 file_exists。范围不清时省略，按整个提交复核。"}
 			properties["dependency_files"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "交付所依赖的其他文件，逐项复核，不登记为产物。"}
-			properties["retry_of"] = map[string]any{"type": "string", "description": "同条件重试须引用已确认失败的原复核 action_id 并经用户确认。结果未知时只核对回执。"}
+			properties["retry_of"] = map[string]any{"type": "string", "description": "仅用于经用户确认的同条件重试，传已确认失败的原复核 action_id。未知回执或工具失败需要新复核时，直接按当前范围再次调用 project_review，不传 retry_of。"}
 			properties["direct_reply"] = map[string]any{"type": "boolean", "description": "历史对话仅交付回复正文时设为 true，须由用户确认不含代码或文件交付。"}
 			properties["direct_files"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "无 Run 历史对话的文件交付必填，列出要复核的相对文件路径。"}
 			properties["reviewer"] = objectSchema(map[string]any{

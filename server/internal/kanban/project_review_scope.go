@@ -130,11 +130,20 @@ func projectPriorReview(ctx context.Context, svc *Service, root string, a projec
 	case v.Status == "running":
 		state, next = "review_running", "等待原复核结果，勿重复提交。"
 	case v.Status == "unknown":
-		state, next = "review_unknown", "核对原动作和复核会话，结果未查清前不得重试。"
+		// Unknown is not a verdict. Keep a live owner from being duplicated,
+		// while a new explicit project_review request gets its own action and
+		// current snapshot; the old receipt remains immutable.
+		if _, active := runningProjectDeliveryReviews.Load(root + "\x00" + v.ActionID); active {
+			state, next = "review_running", "原复核仍在执行，等待其回执。"
+			break
+		}
+		return "", nil
 	case !same:
 		return "", nil
 	case v.Status == "failed":
-		state, next = "review_"+v.Status, "核对原回执和缺项。仅在确需重试时以 retry_of 引用原动作，交用户确认。"
+		// This is a fresh, explicit review action. It does not erase the prior
+		// result or relax acceptance; the new action carries its own snapshot.
+		return "", nil
 	case v.Status == "passed" && v.Selection == *a.Reviewer:
 		state, next = "review_reused", "沿用原回执，直接尝试 project_complete_task。"
 	default:

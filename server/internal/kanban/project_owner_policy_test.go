@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os/exec"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -123,6 +125,109 @@ func TestProjectOwnerPolicyCloseoutLifecycle(t *testing.T) {
 	task, err := f.store.GetTask(ctx, f.tasks["task-a"])
 	if err != nil || task.Status != StatusSuccess || task.ArchivedAt == "" {
 		t.Fatalf("task=%+v err=%v", task, err)
+	}
+}
+
+func TestProjectOwnerReissuesUnknownReviewWithoutApproval(t *testing.T) {
+	f := newLCCloseout(t)
+	ctx := t.Context()
+	dir, id := f.store.root.RootPath, f.tasks["task-a"]
+	for _, args := range [][]string{{"init"}, {"add", "result.txt"}, {"-c", "user.name=t", "-c", "user.email=t@x.invalid", "commit", "-m", "review baseline"}} {
+		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %s %v", args, out, err)
+		}
+	}
+	sel := RouterSelection{Agent: "codex", Model: "test-luna", Effort: "high"}
+	f.svc.ProjectReviewAllowed = func(RouterSelection) bool { return true }
+	args := projectCloseoutArgs{TaskID: id, RunID: f.runID, Reviewer: &sel, DeliveryFiles: []string{"result.txt"}}
+	_, _, stamp, err := checkProjectCloseout(ctx, f.svc, f.store, f.rootID, "review", args)
+	must(t, err, "review snapshot")
+	var snapshot projectReviewSnapshot
+	must(t, json.Unmarshal([]byte(stamp), &snapshot), "decode review snapshot")
+	selection, _ := json.Marshal(sel)
+	baseline, _ := json.Marshal(snapshot.Baseline)
+	must(t, projectReviewSchema(ctx, f.store), "review schema")
+	_, err = f.store.db.ExecContext(ctx, `INSERT INTO project_delivery_reviews(action_id,task_id,run_id,status,selection_json,baseline_json,run_revision,graph_hash,updated_at,error)
+VALUES('review-original',?,?, 'unknown',?,?,?,?,?,?)`, id, f.runID, string(selection), string(baseline), snapshot.Revision, snapshot.Graph, "before-restart", "review outcome unknown after restart; inspect its session and request a new approved review")
+	must(t, err, "old unknown receipt")
+
+	if err := f.svc.SetProjectDialogActionPilot(nil); err != nil {
+		t.Fatal(err)
+	}
+	state, err := f.store.ProjectCutover().ResolveTask(ctx, f.rootID, id)
+	must(t, err, "resolve owner binding")
+	user := func() string { return "operator" }
+	f.svc.SetApprovalUserProvider(user)
+	f.svc.SetApprovalCreator(nil)
+	if _, err := f.svc.BindProjectTask(ctx, f.rootID, id, state.Generation, user()); err != nil {
+		t.Fatal(err)
+	}
+	var read atomic.Bool
+	reviewer := &codexVerifierAgent{testTurn: func(req RouterAgentRequest) string {
+		for _, tool := range req.Tools {
+			if tool.Name != "router_read_file" {
+				continue
+			}
+			raw, _ := json.Marshal(map[string]any{"path": "result.txt"})
+			if _, err := tool.Handler(ctx, raw); err != nil {
+				t.Errorf("read delivery: %v", err)
+			}
+			read.Store(true)
+		}
+		return `{"verdict":"pass","findings":["result.txt verified"],"missing":[]}`
+	}}
+
+	var got lcActionToolReply
+	var invoked bool
+	f.next = func(call context.Context, req RouterAgentRequest) error {
+		var tool RouterToolSpec
+		for _, candidate := range req.Tools {
+			if candidate.Name == "project_review" {
+				tool = candidate
+				break
+			}
+		}
+		if tool.Handler == nil {
+			return errors.New("project_review not offered")
+		}
+		invoked = true
+		// Keep the dialog's original adapter for this call; the review job reads
+		// the newly configured isolated reviewer after the action is submitted.
+		f.svc.SetRouterAgent(reviewer)
+		input := map[string]any{"task_id": id, "run_id": f.runID, "action_seq": 1, "reviewer": sel, "delivery_files": []string{"result.txt"}}
+		var err error
+		got, err = lcInvokeActionTool(call, tool, input)
+		if err != nil {
+			return err
+		}
+		replay, err := lcInvokeActionTool(call, tool, input)
+		if err != nil || replay.ActionID != got.ActionID || replay.Processed != got.Processed {
+			return fmt.Errorf("review replay changed: %+v %v", replay, err)
+		}
+		return nil
+	}
+	f.postAndServe(t, "owner-review-reissue", "重新核对当前交付")
+	if !invoked || !got.Processed || got.Started || got.RunID != f.runID || got.ActionID == "" || got.ActionID == "review-original" {
+		t.Fatalf("owner review was not directly processed: %+v", got)
+	}
+	var asks, old int
+	must(t, f.store.db.QueryRowContext(ctx, "SELECT count(*) FROM pending_asks WHERE action_kind='project.review' AND status='pending'").Scan(&asks), "pending approvals")
+	must(t, f.store.db.QueryRowContext(ctx, "SELECT count(*) FROM project_delivery_reviews WHERE action_id='review-original' AND status='unknown'").Scan(&old), "old review receipt")
+	if asks != 0 || old != 1 {
+		t.Fatalf("unexpected approval or changed prior receipt: pending=%d old=%d", asks, old)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	var latest ProjectDeliveryReview
+	for time.Now().Before(deadline) {
+		latest, err = f.svc.ProjectDeliveryReviewStatus(ctx, f.rootID, id, f.runID)
+		must(t, err, "new review status")
+		if latest.Status != "running" {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !read.Load() || latest.ActionID != got.ActionID || latest.Status != "passed" || latest.Selection != sel || latest.Baseline != snapshot.Baseline {
+		t.Fatalf("new review receipt: read=%t got=%+v latest=%+v", read.Load(), got, latest)
 	}
 }
 

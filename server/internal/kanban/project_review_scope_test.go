@@ -203,8 +203,15 @@ func TestProjectReviewReceiptStopsRepeatedWork(t *testing.T) {
 			must(t, err, "status")
 		}
 		result, err := projectPriorReview(ctx, f.svc, f.rootID, a, string(stamp))
-		if err != nil || !strings.Contains(result, `"action_id":"old"`) || !strings.Contains(result, `"status":"`+state+`"`) {
-			t.Fatalf("%s %s %v", state, result, err)
+		if err != nil {
+			t.Fatalf("%s %v", state, err)
+		}
+		if state == "unknown" || state == "failed" {
+			if result != "" {
+				t.Fatalf("new explicit review blocked after %s: %s", state, result)
+			}
+		} else if !strings.Contains(result, `"action_id":"old"`) || !strings.Contains(result, `"status":"`+state+`"`) {
+			t.Fatalf("%s %s", state, result)
 		}
 	}
 	changed := strings.Replace(string(stamp), "original", "another", 1)
