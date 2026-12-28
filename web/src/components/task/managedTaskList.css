@@ -23,15 +23,8 @@
 .pr-managed [data-status="running"] { color: var(--plan-ink); }
 .pr-managed [data-status="success"] { color: var(--status-ok); }
 .pr-managed [data-status="waiting"] { color: var(--status-warn); }
-.pr-managed-dot {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--status-warn);
-}
 .pr-managed:not([open]) .pr-managed-summary[data-status] .pr-managed-summary-count,
-.pr-managed[open] > summary :is(.pr-managed-summary-status, .pr-managed-dot) {
+.pr-managed[open] > summary .pr-managed-summary-status {
   display: none;
 }
 .pr-managed[open] .pr-managed-summary { color: var(--text-secondary); }
@@ -41,19 +34,14 @@
   list-style: none;
   background: var(--panel-bg);
 }
-.pr-managed-list > li {
+.pr-managed-list > li + li { border-top: 1px solid var(--plan-line); }
+.pr-managed-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: var(--text-color);
-}
-.pr-managed-list > li + li { border-top: 1px solid var(--plan-line); }
-.pr-managed-list button {
-  display: flex;
-  align-items: center;
   min-width: 0;
+  width: 100%;
   min-height: 32px;
-  align-self: stretch;
   padding: 4px 0;
   border: 0;
   background: transparent;
@@ -62,13 +50,14 @@
   text-align: start;
   cursor: pointer;
 }
-.pr-managed-list button:focus-visible {
+.pr-managed-row:focus-visible {
   outline: 2px solid var(--plan-accent);
   outline-offset: -2px;
   border-radius: 4px;
 }
-.pr-managed-open { flex: 1; gap: 7px; }
-.pr-managed-open:disabled { cursor: default; }
+.pr-managed-row:disabled { cursor: default; }
+.pr-managed-row > svg { flex: none; color: var(--plan-ink); }
+.pr-managed-row .pr-managed-name { flex: 1; }
 .pr-managed-number {
   flex: none;
   color: var(--plan-ink);
@@ -92,11 +81,9 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.pr-managed-list li > :last-child { max-width: 34%; }
-.pr-managed-check { gap: 3px; color: var(--plan-ink); }
-.pr-managed-check svg { flex: none; color: var(--plan-ink); }
+.pr-managed-row .pr-managed-state { max-width: 34%; }
 @container plan (max-width: 540px) {
-  .pr-managed-name {
+  .pr-managed-row .pr-managed-name {
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
@@ -105,11 +92,11 @@
   }
 }
 @media (pointer: coarse) {
-  .pr-managed-list button { min-height: 40px; }
+  .pr-managed-row { min-height: 40px; }
 }
 @media (hover: hover) {
-  .pr-managed-open:enabled:hover .pr-managed-name,
-  .pr-managed-check:hover .pr-managed-state {
+  .pr-managed-row:enabled:hover .pr-managed-name,
+  .pr-managed-row:enabled:hover .pr-managed-state {
     text-decoration: underline;
     text-underline-offset: 3px;
   }

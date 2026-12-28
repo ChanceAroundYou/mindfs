@@ -1,7 +1,6 @@
 import { useRouterMode } from "../../hooks/useRouterMode";
 import { projectInputLabel, projectRows, projectTurnNotice } from "./projectChatRows";
 import type { KanbanTask } from "../../shared/taskTypes";
-import { ProjectTaskRecovery } from "./ProjectTaskRecovery";
 import { createPortal } from "react-dom";
 import { useContext, useMemo, useState, type ReactNode } from "react";
 import { ProjectWorkspaceHeader } from "../../layout/ProjectWorkspaceHeader";
@@ -35,7 +34,6 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
   const { t } = useI18n();
   // Mount the editor on first open, then keep its selection and draft across view switches.
   const { selected, setSelected } = useRouterMode(root, node);
-  const [recovery, setRecovery] = useState<string | null>(null);
   const mode = selected ?? "board";
   const visible = mode !== "board";
   const w = useProjectWorkspace(root, node, visible, onTaskChanged);
@@ -101,12 +99,9 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
         {selected && <aside hidden={!visible} className="pr-panel" style={{ flexBasis: showBoard ? w.width + "%" : "100%" }}>
           {(view || unverified || w.error) && (
             <div className="pr-head">
-              {view && <ProjectPlanRow root={root} plan={view} counts={counts}
-                onRecovery={tasks?.length ? () => setRecovery("") : undefined} />}
-              {view && <ManagedTaskList root={root} node={node} tasks={tasks || []} pilots={view.pilots}
-                firstInputs={taskFirstInputById} onOpenTask={onOpenTask} onRecovery={id => setRecovery(id)} />}
-              {visible && recovery !== null && <ProjectTaskRecovery key={recovery} root={root} node={node} tasks={tasks || []} initialTaskId={recovery}
-                close={() => setRecovery(null)} onChanged={() => { onTaskChanged?.(); void w.refresh(); }} />}
+              {view && <ProjectPlanRow root={root} plan={view} counts={counts} />}
+              {view && <ManagedTaskList root={root} node={node} tasks={tasks || []} managedTasks={view.managed_tasks}
+                firstInputs={taskFirstInputById} onOpenTask={onOpenTask} />}
               {!w.awaiting && w.history[w.history.length - 1]?.state === "stopped" && <p role="status">{t("pr.msg.stopped")}</p>}
               {w.stopId && !w.replyPending && !turnNotices.some(item => item.id === w.stopId) && <p role="status">{t("pr.phase.unknownHint")}<button type="button" onClick={() => void w.stop()}>{t("pr.stopUnknown")}</button></p>}
               {w.queued && <p role="status">{t("pr.nextModel", { model: [w.queued.agent, w.queued.model, w.queued.effort].filter(Boolean).join(" ") })}
