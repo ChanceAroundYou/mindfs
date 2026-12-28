@@ -383,9 +383,6 @@ func loadProjectTaskEventReplayMessage(ctx context.Context, tx *sql.Tx, binding 
 	if err != nil {
 		return ProjectDialogMessage{}, err
 	}
-	if err := projectTaskEventReceiptMatches(row, msg); err != nil {
-		return ProjectDialogMessage{}, err
-	}
 	if err := projectTaskEventBindingMatches(row, msg, binding); err != nil {
 		return ProjectDialogMessage{}, err
 	}
@@ -446,9 +443,6 @@ func confirmProjectTaskEventProcessed(ctx context.Context, store *TaskStore, bin
 	}
 	row, err := loadProjectInboxRow(ctx, tx, requestID)
 	if err != nil {
-		return err
-	}
-	if err := projectTaskEventReceiptMatches(row, msg); err != nil {
 		return err
 	}
 	if err := projectTaskEventBindingMatches(row, msg, binding); err != nil {

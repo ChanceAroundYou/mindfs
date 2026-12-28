@@ -3,6 +3,7 @@ package kanban
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 )
@@ -15,8 +16,8 @@ func projectTaskEventProjection(ctx context.Context, q messageQueueExecer, root 
 	out := make([]projectTaskEventPayloadEvent, 0, len(events))
 	for _, ev := range events {
 		switch ev.Reason {
-		case "success", "review", "progress", "router_event:run_settled", "router_event:turn_settled",
-			"router_event:step_observed", "router_event:gate_decided", "router_event:scheduled_check", "router_event:turn_heartbeat":
+		case "success", "review", "progress", "router_event:run_settled", "router_event:turn_settled", "router_event:worker_request",
+			"router_event:step_observed", "router_event:scheduled_check", "router_event:turn_heartbeat":
 		default:
 			out = append(out, ev)
 			continue
@@ -30,11 +31,45 @@ func projectTaskEventProjection(ctx context.Context, q messageQueueExecer, root 
 		if err != nil {
 			return nil, err
 		}
-		if status != StatusSuccess && status != StatusCancelled && archived == "" {
+		if status != StatusSuccess && status != StatusCancelled && archived == "" || !ordinaryLateEvent(ctx, q, root, ev) {
 			out = append(out, ev)
 		}
 	}
 	return out, nil
+}
+
+// A turn may have failed, and a worker request may require an answer.
+// Only classify these as routine from the original structured event.
+func ordinaryLateEvent(ctx context.Context, q messageQueueExecer, root string, ev projectTaskEventPayloadEvent) bool {
+	if ev.AskID != "" {
+		return false
+	}
+	if ev.Reason != "router_event:turn_settled" && ev.Reason != "router_event:worker_request" {
+		return true
+	}
+	if ev.EventID == "" {
+		return false
+	}
+	var payload, activity string
+	err := q.QueryRowContext(ctx, `SELECT payload_json,user_activity_id FROM router_events
+ WHERE root_id=? AND task_id=? AND run_id=? AND id=? AND 'router_event:'||kind=?`, root, ev.TaskID, ev.RunID, ev.EventID, ev.Reason).Scan(&payload, &activity)
+	if err != nil {
+		return false
+	}
+	if ev.Reason == "router_event:turn_settled" {
+		var turn struct {
+			Failed *bool
+			Error  string
+		}
+		return json.Unmarshal([]byte(payload), &turn) == nil && turn.Failed != nil && !*turn.Failed && turn.Error == ""
+	}
+	var request WorkerRequestPayload
+	if json.Unmarshal([]byte(payload), &request) != nil || request.RequestedAction != "project_review_result" {
+		return false
+	}
+	action, _ := request.Target["action_id"].(string)
+	status, _ := request.Target["status"].(string)
+	return action != "" && activity == "project-review:"+action && request.WorkerSessionKey == projectReviewSessionKey(action) && (status == "passed" || status == "failed" || status == "unknown")
 }
 
 func projectTaskEventBindingMatches(row projectInboxRow, msg ProjectDialogMessage, binding ProjectContext) error {

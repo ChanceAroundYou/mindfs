@@ -143,3 +143,28 @@ func TestProjectTaskEventLateDispatcherReplay(t *testing.T) {
 		t.Fatalf("calls=%d", f.agent.calls.Load())
 	}
 }
+
+func TestLateEventUsesOriginalOutcome(t *testing.T) {
+	f := newLCTaskEventFixture(t, "project-late-outcome")
+	ctx, store := t.Context(), f.store(t)
+	_, err := store.CreateTask(ctx, Task{ID: "done", RootID: f.root, Status: StatusSuccess}, TaskEvent{ID: "create", TaskID: "done", Type: "created", CreatedAt: time.Now()})
+	must(t, err, "task")
+	events := []projectTaskEventPayloadEvent{}
+	add := func(kind RouterEventKind, key, payload string) {
+		ev, _, err := NewRouterStore(store.db).InsertEvent(ctx, RouterEvent{RootID: f.root, TaskID: "done", RunID: "run", Kind: kind, InstanceKey: key, TurnID: key, PayloadJSON: payload})
+		must(t, err, "event")
+		events = append(events, projectTaskEventPayloadEvent{TaskID: "done", RunID: "run", Reason: "router_event:" + string(kind), EventID: ev.ID})
+	}
+	add(RouterEventTurnSettled, "ok", `{"failed":false}`)
+	add(RouterEventTurnSettled, "error", `{"failed":true,"error":"failed check"}`)
+	add(RouterEventGateDecided, "declined", `{"decision":"reject"}`)
+	add(RouterEventWorkerRequest, "question", `{"requested_action":"answer"}`)
+	review, err := f.svc.AppendWorkerRequestEvent(ctx, f.root, "done", "run", "project-review:r1", WorkerRequestPayload{RequestedAction: "project_review_result", WorkerSessionKey: projectReviewSessionKey("r1"), Target: map[string]any{"action_id": "r1", "status": "passed"}})
+	must(t, err, "review event")
+	events = append(events, projectTaskEventPayloadEvent{TaskID: "done", RunID: "run", EventID: review.ID, Reason: "router_event:worker_request"})
+	got, err := projectTaskEventProjection(ctx, store.db, f.root, events)
+	must(t, err, "project")
+	if len(got) != 3 || got[0] != events[1] || got[1] != events[2] || got[2] != events[3] {
+		t.Fatalf("wrong projection: %+v", got)
+	}
+}
