@@ -815,3 +815,21 @@ Claude goroutine 栈停在 fake transport 的 `Connect` 等待。精确命令 `G
 本轮运行前观察到 `systemctl --user show mindfs` 为 active，MainPID 21732，enabled；系统单元 inactive、MainPID 0、disabled。脚本语法检查通过，`bash scripts/deploy-all.sh --list-targets` 原行输出 `pc-wsl hasee-wsl fn pc hasee home`。这是目标枚举，不表示已选定发布清单。Router 本轮范围要求停留在隔离验证和负责人独立复核前；全量 Go 失败也未达到门禁。当前没有 main 合入、push、安装、分发、停服或重启。
 
 当前候选 `538b2aad70ae7314d570d1f8ee0336875ec97acc`。报告第一受控提交会作为该候选的直接子提交。其后的 clean build 与报告收尾提交号在下一节补入，运行对象与受测候选 SHA 分开记录。
+
+## 构建回执与终版提交关系
+
+在第一份阻塞报告提交 `6c402e891a10bea433c73dadf6b2fbc2461132f3` 上重新执行干净构建：
+
+```text
+GIT_DIR="$(git rev-parse --absolute-git-dir)" GIT_WORK_TREE="$PWD" GOMAXPROCS=2 make build  # exit 0
+✓ built in 44.83s
+ui-manifest: web/dist/ui-manifest.json files=289 build=v0.5.7-6000-1172-g6c402e89 min_server=v0.5.7-6000-1172-g6c402e89
+go version -m ./mindfs
+build vcs.revision=6c402e891a10bea433c73dadf6b2fbc2461132f3
+build vcs.modified=false
+sha256sum ./mindfs web/dist/ui-manifest.json
+dfd37fc2ca07e74d698abde2717a2608836741ef97928db95c4b8c41974d2ad5  ./mindfs
+a062cc887fd68451d9e08315ec73b47dc4154716917b8b4f14ef28f20aca4d47  web/dist/ui-manifest.json
+```
+
+该构建提交 `6c402e89` 的父提交是完整受测代码候选 `538b2aad70ae7314d570d1f8ee0336875ec97acc`，tree `f9b022e70b32de0b29fdecfead277794edfc1f87`。构建只把报告纳入 Go 版本元数据，没有代码输入变化。终版报告提交的父提交固定为 `6c402e89`，运行候选 SHA、构建 SHA 与报告 SHA 分开追踪。最终报告增补不触发重新构建或部署。最终工作树检查、报告 SHA、tree 和 main 漂移回执在最终报告提交后核对。
