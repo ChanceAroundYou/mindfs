@@ -33,6 +33,13 @@ func TestProjectRoutineGuard(t *testing.T) {
 		{"empty_request", "  ", ""},
 		{"explicit", "请再找一个独立模型复核", ""},
 		{"high_risk", "整理交付并部署上线", ""},
+		{"security_review", "Please require a security review before completion.", ""},
+		{"security_audit", "Require SECURITY-AUDIT sign off", ""},
+		{"cn_security", "请对报告做安全审查", ""},
+		{"cn_security_review", "信息安全评审后再交付", ""},
+		{"peer_review", "Require peer-review of notes", ""},
+		{"review_required", "Manual review required before delivery", ""},
+		{"third_party", "Require third-party approval", ""},
 		{"negative", "", "review did not pass"},
 		{"unclassified", "", "review failed: repository mismatch"},
 	} {

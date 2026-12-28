@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // projectCloseoutTier 由服务端事实推导收尾等级，调用方不能自报或降级：
@@ -276,8 +277,21 @@ func projectRoutineDocRef(ref string) bool {
 // Explicit reviewer requirements and high-risk actions take precedence
 // over the file extension. Keep ambiguous requests on the strict path.
 func projectExplicitReviewDemand(input string) bool {
-	text := strings.Join(strings.Fields(strings.ToLower(input)), "")
-	for _, term := range []string{"独立", "复核", "复审", "交叉验证", "另一个模型", "第三方审", "高风险", "部署", "上线", "发版", "改权限", "密钥", "停服", "数据迁移", "删除数据", "independent", "secondreview", "peerreview", "highrisk", "high-risk", "deploy", "production", "permission", "credentials"} {
+	// Match a marker even when the request uses a hyphen, punctuation
+	// or a line break between words (peer-review, security / audit).
+	text := strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsNumber(r) {
+			return unicode.ToLower(r)
+		}
+		return -1
+	}, input)
+	for _, term := range []string{
+		"独立", "复核", "复审", "评审", "审查", "审计", "交叉验证", "另一个模型", "第三方审", "第三方批准",
+		"安全", "高风险", "部署", "上线", "发版", "权限", "密钥", "停服", "数据迁移", "删除数据",
+		"security", "audit", "independent", "secondreview", "peerreview", "manualreview", "reviewrequired",
+		"requirereview", "requiresreview", "mustbereviewed", "reviewbefore", "thirdpartyreview", "thirdpartyapproval",
+		"highrisk", "deploy", "production", "permission", "credentials",
+	} {
 		if strings.Contains(text, term) {
 			return true
 		}
