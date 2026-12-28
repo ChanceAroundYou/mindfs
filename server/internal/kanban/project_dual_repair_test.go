@@ -49,8 +49,12 @@ func TestProjectDualRepair(t *testing.T) {
 	defer reopened.Close()
 	svc := NewService(testRoots{root: root})
 	svc.SetWriterGate(NewWriterGate())
+	// Capture the startup wake before manually stepping the same node.
+	// Otherwise the asynchronous driver competes with this test for its claim.
+	drive := &workflowDrive{done: make(chan struct{})}
+	svc.workflowDrives = map[string]*workflowDrive{workflowDriveKey(root.ID, approval.TaskID): drive}
 	plan, err := svc.recoverRunflowsOnStartup(ctx, root.ID, reopened, nil)
-	if err != nil || !reflect.DeepEqual(plan.ResumeRunflowNodeIDs, []string{"node-closeout"}) || len(plan.UnknownTaskIDs) != 0 {
+	if err != nil || !drive.pending || !reflect.DeepEqual(plan.ResumeRunflowNodeIDs, []string{"node-closeout"}) || len(plan.UnknownTaskIDs) != 0 {
 		t.Fatalf("startup repair plan: %+v %v", plan, err)
 	}
 	run, err := reopened.RunflowByID(ctx, "run-closeout")
