@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"mindfs/server/internal/controlsync/projectref"
 	"mindfs/server/internal/kanban"
 	"net/http"
 	"net/http/httptest"
@@ -52,8 +53,13 @@ func TestProjectCreateSpecifiedWorkflowPinsVersionAtRealHTTPEntry(t *testing.T) 
 	if _, err := f.svc.Workflows.CreateDraft(context.Background(), "chosen", "", "tester", graph); err != nil {
 		t.Fatal(err)
 	}
+	ref := projectref.ProjectRef{NodeID: "home", RootID: f.root.ID, RootInstance: "fixture-instance", ProjectID: "fixture-project", Revision: 1}
+	main, err := f.svc.EnsureProjectContext(context.Background(), kanban.EnsureProjectContextInput{RootID: f.root.ID, Ref: ref, ContextKey: kanban.ProjectMainContextKey})
+	if err != nil {
+		t.Fatal(err)
+	}
 	f.handler.AppContext.ProjectPilotControl = &PilotControl{Workspace: func(context.Context, string) (ProjectWorkspace, error) {
-		return ProjectWorkspace{Enabled: true, Ready: false}, nil
+		return ProjectWorkspace{Enabled: true, Ready: false, RootID: f.root.ID, Main: main}, nil
 	}}
 	body := fmt.Sprintf(`{"root_id":%q,"name":"selected","input":"  original  ","start_immediately":false,"workflow_choice":"specified","workflow_version_id":"chosen:draft-r1"}`, f.root.ID)
 	w := httptest.NewRecorder()
@@ -71,6 +77,11 @@ func TestProjectCreateSpecifiedWorkflowPinsVersionAtRealHTTPEntry(t *testing.T) 
 	if !result.Pending || result.Task.ID == "" || result.Task.RunflowID != "" {
 		t.Fatalf("result=%+v", result)
 	}
+	binding, found, err := f.svc.ProjectContextForTask(context.Background(), f.root.ID, result.Task.ID)
+	if err != nil || !found || binding.Ref != main.Ref {
+		t.Fatalf("binding=%+v found=%v err=%v", binding, found, err)
+	}
+
 	var creation struct {
 		Input   string `json:"input"`
 		Project bool   `json:"project_intake"`

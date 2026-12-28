@@ -64,6 +64,7 @@ func (e *lcExecEnv) open() {
 	svc := NewService(testRoots{root: e.root})
 	svc.stores = map[string]*TaskStore{e.root.ID: store}
 	svc.SetWriterGate(NewWriterGate())
+	historicalRouteFixture(e.t, store)
 	e.store, e.svc = store, svc
 }
 
@@ -118,6 +119,17 @@ func (e *lcExecEnv) transitionTo(side ProjectCutoverSide) ProjectCutoverState {
 		e.t.Fatalf("transition to %s: %v", side, err)
 	}
 	return next
+}
+
+func (e *lcExecEnv) seedFollowUpInstruction() {
+	e.t.Helper()
+	at := time.Now().UTC().Format(time.RFC3339Nano)
+	if _, err := e.store.db.ExecContext(e.t.Context(), `INSERT INTO router_decisions
+		(id,task_id,root_id,trigger_kind,turn_id,brief_json,status,created_at,updated_at)
+		VALUES(?,?,?,?,?,?,?,?,?)`, "follow-up", e.taskID, e.rootID, string(RouterTriggerUserMessage),
+		"follow-up-turn", `{"trigger":{"user_message":{"id":"follow-up","body":"Run the second stage"}}}`, "done", at, at); err != nil {
+		e.t.Fatal(err)
+	}
 }
 
 func (e *lcExecEnv) seedProjectAction(decisionID string, seq int, message string) ProjectAction {

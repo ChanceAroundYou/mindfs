@@ -213,6 +213,17 @@ func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, s
 	// 活动属于正在继续的一轮，历史回填绝不能结算。
 	liveRuns := map[string]bool{}
 	for _, b := range bounds {
+		// A sealed terminal decision with unsettled evidence must not be resumed.
+		// It is left for reconciliation rather than replaying a stale attempt.
+		if !isTerminalStatus(b.status) {
+			var sealed bool
+			if err := store.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM stop_scopes WHERE task_id=? AND terminal=1 AND state IN ('sealed','confirmed'))`, b.taskID).Scan(&sealed); err != nil {
+				return plan, err
+			}
+			if sealed {
+				continue
+			}
+		}
 		if isTerminalStatus(b.status) {
 			// 终态任务不会再被驱动：残留的 open 行没有收口方。至少把它们停成
 			// recovery-pending 并留事件，让投影回填/审计能看到「这一行没有结论」。

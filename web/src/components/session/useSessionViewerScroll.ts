@@ -1,25 +1,14 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { RefObject, MutableRefObject, Dispatch, SetStateAction } from "react";
 import { convergeScrollToBottom, STICK_REARM_PX } from "../common/scrollToBottom";
 
 export function useSessionViewerScrollState(activeScrollRef: RefObject<HTMLDivElement | null>) {
   const shouldStickToBottomRef = useRef(true);
-  const lastSessionKeyRef = useRef<string | null>(null);
+  const navigating = useRef(false);
   const targetSeqScrollKeyRef = useRef("");
-  const targetSeqFrameRef = useRef<number | null>(null);
-  const targetSeqTimerRefs = useRef<number[]>([]);
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
   const viewportStickFrameRef = useRef<number | null>(null);
   const bottomConvergeCancelRef = useRef<(() => void) | null>(null);
-
-  const cancelTargetSeqScroll = () => {
-    if (targetSeqFrameRef.current !== null) {
-      window.cancelAnimationFrame(targetSeqFrameRef.current);
-      targetSeqFrameRef.current = null;
-    }
-    targetSeqTimerRefs.current.forEach((timer) => window.clearTimeout(timer));
-    targetSeqTimerRefs.current = [];
-  };
 
   // 逐帧收敛到底（G-KB 回归修复）。收敛算法已抽到 components/common/scrollToBottom.ts，
   // 任务详情面板的「回到底部」用的是同一份，不许在这里另写一套阈值/帧数。
@@ -45,28 +34,24 @@ export function useSessionViewerScrollState(activeScrollRef: RefObject<HTMLDivEl
   }, []);
 
   return {
-    shouldStickToBottomRef, lastSessionKeyRef, targetSeqScrollKeyRef,
-    targetSeqFrameRef, targetSeqTimerRefs, showJumpToLatest,
-    setShowJumpToLatest, viewportStickFrameRef, cancelTargetSeqScroll,
+    shouldStickToBottomRef, navigating, targetSeqScrollKeyRef,
+    showJumpToLatest,
+    setShowJumpToLatest, viewportStickFrameRef,
     stickSessionToBottom,
   };
 }
 
-const savedReadingPositions = new Map<string, { top: number; stick: boolean }>();
-
 export function useSessionViewerScrollPositionEffects({
-  activeScrollRef, interactionMode, isPrependingRef, lastSessionKeyRef,
-  scrollEndRef, sessionKey, scrollIdentity, timelineLength,
+  activeScrollRef, interactionMode, isPrependingRef,
+  scrollEndRef, sessionKey, timelineLength,
   timelineTailId, isStreaming, streamVersion, slashCommandResult, shouldStickToBottomRef,
   viewportStickFrameRef, stickSessionToBottom,
 }: {
   activeScrollRef: RefObject<HTMLDivElement | null>;
   interactionMode: "main" | "drawer";
   isPrependingRef: MutableRefObject<boolean>;
-  lastSessionKeyRef: MutableRefObject<string | null>;
   scrollEndRef: RefObject<HTMLDivElement | null>;
   sessionKey: string | null;
-  scrollIdentity: string;
   timelineLength: number;
   timelineTailId: string;
   isStreaming: boolean;
@@ -76,37 +61,8 @@ export function useSessionViewerScrollPositionEffects({
   viewportStickFrameRef: MutableRefObject<number | null>;
   stickSessionToBottom: (behavior?: ScrollBehavior) => void;
 }) {
-  const pendingPosition = useRef<number | null>(null);
-  useLayoutEffect(() => {
-    const container = activeScrollRef.current;
-    if (!container || !scrollIdentity) return;
-    const saved = savedReadingPositions.get(scrollIdentity);
-    pendingPosition.current = saved && !saved.stick ? saved.top : null;
-    shouldStickToBottomRef.current = saved?.stick ?? true;
-    lastSessionKeyRef.current = sessionKey;
-    if (pendingPosition.current !== null) container.scrollTop = pendingPosition.current;
-    const cancelPending = () => { pendingPosition.current = null; };
-    container.addEventListener("wheel", cancelPending, { passive: true });
-    container.addEventListener("touchstart", cancelPending, { passive: true });
-    container.addEventListener("pointerdown", cancelPending, { passive: true });
-    return () => {
-      container.removeEventListener("wheel", cancelPending);
-      container.removeEventListener("touchstart", cancelPending);
-      container.removeEventListener("pointerdown", cancelPending);
-      savedReadingPositions.set(scrollIdentity, {
-        top: pendingPosition.current ?? container.scrollTop,
-        stick: pendingPosition.current === null && shouldStickToBottomRef.current,
-      });
-    };
-  }, [scrollIdentity, activeScrollRef]);
-
   useEffect(() => {
     const container = activeScrollRef.current;
-    if (container && pendingPosition.current !== null) {
-      container.scrollTop = pendingPosition.current;
-      if (container.scrollHeight - container.clientHeight >= pendingPosition.current) pendingPosition.current = null;
-      return;
-    }
     if (isPrependingRef.current) {
       // 顶部插入（loadMore 历史段）不触发底部跟随，视口由 loadMore 的 rAF 回补。
       return;
@@ -123,12 +79,6 @@ export function useSessionViewerScrollPositionEffects({
     }
     if (!scrollEndRef.current) {
       return;
-    }
-    const nextKey = sessionKey;
-    const isSessionChanged = lastSessionKeyRef.current !== nextKey;
-    if (isSessionChanged) {
-      lastSessionKeyRef.current = nextKey;
-      shouldStickToBottomRef.current = true;
     }
     if (shouldStickToBottomRef.current) {
       stickSessionToBottom("auto");
@@ -173,16 +123,20 @@ export function useSessionViewerScrollPositionEffects({
 }
 
 export function useSessionViewerStickinessEffect({
-  activeScrollRef, refreshCurrentUserMessageIndex, sessionKey,
+  activeScrollRef, refreshCurrentUserMessageIndex, sessionKey, navigating,
   shouldStickToBottomRef, setShowJumpToLatest,
 }: {
   activeScrollRef: RefObject<HTMLDivElement | null>;
   refreshCurrentUserMessageIndex: () => void;
+  navigating: MutableRefObject<boolean>;
   sessionKey: string | null;
   shouldStickToBottomRef: MutableRefObject<boolean>;
   setShowJumpToLatest: Dispatch<SetStateAction<boolean>>;
 }) {
+  const refresh = useRef(refreshCurrentUserMessageIndex);
+  refresh.current = refreshCurrentUserMessageIndex;
   useEffect(() => {
+    const refreshCurrentUserMessageIndex = () => refresh.current();
     const el = activeScrollRef?.current;
     if (!el) {
       shouldStickToBottomRef.current = true;
@@ -190,6 +144,7 @@ export function useSessionViewerStickinessEffect({
       return;
     }
     let lastScrollTop = el.scrollTop;
+    let lastHeight = el.scrollHeight;
     // CUSTOM(G-AU): 滚动事件原先**每个事件**都跑一遍 refreshCurrentUserMessageIndex
     // （querySelectorAll 全部 user 节点 + 逐个 getBoundingClientRect + setState），
     // 没有任何节流 —— 在「往上翻历史」这条路径上就是连续的主线程阻塞。
@@ -207,8 +162,10 @@ export function useSessionViewerStickinessEffect({
         // 2px 以内才认为"在底部"：小幅上滚不应被重新判定为跟随。
         // movedDown 也不再重新吸底 —— 只有回到底部（<=2px）才恢复跟随。
         const isNearBottom = distanceFromBottom <= STICK_REARM_PX;
-        const movedUp = el.scrollTop < lastScrollTop;
-        if (isNearBottom) {
+        const movedUp = el.scrollTop < lastScrollTop + Math.min(0, el.scrollHeight - lastHeight) - 1;
+        lastHeight = el.scrollHeight;
+        if (!el.clientHeight) return;
+        if (isNearBottom && !navigating.current) {
           shouldStickToBottomRef.current = true;
         } else if (movedUp) {
           shouldStickToBottomRef.current = false;
@@ -261,5 +218,5 @@ export function useSessionViewerStickinessEffect({
       el.removeEventListener("touchmove", onTouchMove);
       el.removeEventListener("keydown", onKeyDown);
     };
-  }, [refreshCurrentUserMessageIndex, sessionKey]);
+  }, [sessionKey, activeScrollRef]);
 }

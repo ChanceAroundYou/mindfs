@@ -37,6 +37,7 @@ func TestProjectRetiredSelectionReplayAfterRestart(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		store.scopeSource = historicalScopes{}
 		return svc, svc.RouterServiceForRoot(f.root.ID), store
 	}
 	svc, rs, store := open()

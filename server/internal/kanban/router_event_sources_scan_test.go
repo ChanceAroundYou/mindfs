@@ -42,6 +42,9 @@ func TestRouterEventSourcesScanDoesNotRewriteState(t *testing.T) {
 	f.addRun(t, "task-1", "run-old", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeFail})
 	f.markOwned(t, "task-1", "run-old", "decision-old")
 	f.setTaskStatus(t, "task-1", StatusCancelled)
+	if err := f.store.ReopenTask(t.Context(), "task-1"); err != nil {
+		t.Fatal(err)
+	}
 	f.addRun(t, "task-1", "run-new", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeRunning})
 	f.markOwned(t, "task-1", "run-new", "decision-new")
 	f.setTaskStatus(t, "task-1", StatusRunning)

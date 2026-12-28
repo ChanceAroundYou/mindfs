@@ -15,6 +15,7 @@ import (
 
 // A model can propose one action. Only the separately claimed approval may apply it.
 type projectCloseoutArgs struct {
+	RepairSource    *projectRepairSource  `json:"repair_source,omitempty"`
 	OwnerDecision   *ownerDecision        `json:"owner_decision,omitempty"`
 	DeliveryFiles   []string              `json:"delivery_files,omitempty"`
 	DependencyFiles []string              `json:"dependency_files,omitempty"`
@@ -60,6 +61,8 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 		}
 		description := "对指定任务和当前 Run 执行" + kind + "。验收与完成必须有可核验的证据，归档只允许终态。"
 		if kind == "request_repair" {
+			properties["repair_source"] = objectSchema(map[string]any{"kind": map[string]any{"type": "string", "enum": []string{"user_message", "dependency", "failure"}}, "id": map[string]any{"type": "string"}, "seq": map[string]any{"type": "integer"}}, []string{"kind", "id"})
+			description += "再次返修须提供 repair_source，引用新用户消息 ID，或同任务内依赖成功/失败事件的 run ID 与 seq；依赖须为直接前置且输出非空，失败节点输出须有 counterexample 的 command、input、actual。相同来源内容不能重复派发。"
 			description += "原执行已明确返回 blocked 且没有待答、审批或其他执行时，依赖解除后可携带核实依据请求原节点继续。"
 		}
 		if kind == "record_acceptance" {
@@ -96,7 +99,10 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 		if kind == "control_node" {
 			properties["operation"] = map[string]any{"type": "string", "enum": projectNodeOperations}
 			required = append(required, "operation")
-			description = "先查 project_inspect(nodes)，对当前 Run 中指定的节点执行一项操作。send 在运行中排队，节点成功后才续聊投递，执行结果须另验。interrupt 请求打断当前回合，待节点可重试后用 resume 携指令恢复，reconcile 核对节点状态投影。"
+			description = "先查 project_inspect(nodes)，对当前 Run 中指定的节点执行一项操作。send 在运行中排队，节点成功后另起续聊投递，会再次调用模型；首次无来源按返修防重处理，后续须提供 repair_source，执行结果须另验。interrupt 请求打断当前回合，待节点可重试后用 resume 携指令恢复，reconcile 核对节点状态投影。"
+		}
+		if kind == "control_node" {
+			properties["repair_source"] = objectSchema(map[string]any{"kind": map[string]any{"type": "string", "enum": []string{"user_message", "dependency", "failure"}}, "id": map[string]any{"type": "string"}, "seq": map[string]any{"type": "integer"}}, []string{"kind", "id"})
 		}
 		if kind == "request_repair" || kind == "control_node" {
 			properties["node_run_id"] = map[string]any{"type": "string", "description": "本次 Run 的节点执行行 ID，非图节点名"}
@@ -250,6 +256,9 @@ func normalizeProjectCloseout(kind string, a *projectCloseoutArgs) error {
 	if a.ActionSeq == nil || *a.ActionSeq < 0 || strings.TrimSpace(a.TaskID) == "" || a.RunID != strings.TrimSpace(a.RunID) || a.RunID == "" && !directReviewScope(kind) || (kind != "review" || a.RunID != "") && (a.DirectFiles != nil || a.DirectReply) || a.DirectReply && a.DirectFiles != nil || !isCloseoutScope(kind) {
 		return ErrProjectActionSubmitInvalid
 	}
+	if a.RepairSource != nil && kind != "request_repair" && (kind != "control_node" || a.Operation != "send" && a.Operation != "resume") {
+		return ErrProjectActionSubmitInvalid
+	}
 	if (kind != "review" || a.RunID == "") && (a.DeliveryFiles != nil || a.DependencyFiles != nil) || len(a.DependencyFiles) > 0 && len(a.DeliveryFiles) == 0 || kind != "review" && a.RetryOf != "" {
 		return ErrProjectActionSubmitInvalid
 	}
@@ -333,7 +342,10 @@ func checkProjectCloseout(ctx context.Context, svc *Service, store *TaskStore, r
 		return fail(ErrProjectActionSubmitRevoked)
 	}
 	if kind == "control_node" {
-		_, stamp, err := projectControlTarget(ctx, store, run, a)
+		row, stamp, err := projectControlTarget(ctx, store, run, a)
+		if err == nil && (a.Operation == "send" || a.Operation == "resume") {
+			err = preflightProjectRepairFact(context.WithValue(ctx, projectCorrectionOperationKey{}, a.Operation), store, run, row, a.RepairSource)
+		}
 		return task, run, stamp, err
 	}
 	stamp := ""
@@ -351,6 +363,9 @@ func checkProjectCloseout(ctx context.Context, svc *Service, store *TaskStore, r
 	if kind == "request_repair" {
 		row, err := svc.preflightProjectRepair(ctx, root, task.ID, run.ID, a.NodeRunID, a.Instruction)
 		if err != nil {
+			return fail(err)
+		}
+		if err := preflightProjectRepairFact(ctx, store, run, row, a.RepairSource); err != nil {
 			return fail(err)
 		}
 		if projectDependencyBlocked(row) {

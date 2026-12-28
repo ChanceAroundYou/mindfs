@@ -274,7 +274,7 @@ func (rs *RouterService) turnBrief(ctx context.Context, taskID string, trigger R
 			Body:              truncateRouterText(trigger.UserMessage.Body, routerBriefTriggerBodyLimit),
 			WorkflowChoice:    trigger.UserMessage.WorkflowChoice,
 			WorkflowVersionID: trigger.UserMessage.WorkflowVersionID,
-			At:                trigger.UserMessage.At.UTC().Format(rfc3339),
+			At:                trigger.UserMessage.At.UTC().Format(time.RFC3339Nano),
 		}
 	}
 	// 运行期事件回合补证据三段；事件语义与用户留言不同，必须单独挂载后再按
@@ -381,7 +381,7 @@ func buildSituationBrief(
 					Body:              truncateRouterText(item.Body, routerBriefTriggerBodyLimit),
 					WorkflowChoice:    item.WorkflowChoice,
 					WorkflowVersionID: item.WorkflowVersionID,
-					At:                item.CreatedAt.UTC().Format(rfc3339),
+					At:                item.CreatedAt.UTC().Format(time.RFC3339Nano),
 				}
 			}
 		}
@@ -432,7 +432,7 @@ func attachRouterEventUserMessage(ctx context.Context, store *TaskStore, brief *
 			Body:              truncateRouterText(record.Body, routerEventBriefUserMessageLimit),
 			WorkflowChoice:    record.WorkflowChoice,
 			WorkflowVersionID: record.WorkflowVersionID,
-			At:                record.At.UTC().Format(rfc3339),
+			At:                record.At.UTC().Format(time.RFC3339Nano),
 		}
 		return
 	}
@@ -446,6 +446,6 @@ func attachRouterEventUserMessage(ctx context.Context, store *TaskStore, brief *
 		Body:              truncateRouterText(act.Body, routerEventBriefUserMessageLimit),
 		WorkflowChoice:    act.WorkflowChoice,
 		WorkflowVersionID: act.WorkflowVersionID,
-		At:                act.CreatedAt.UTC().Format(rfc3339),
+		At:                act.CreatedAt.UTC().Format(time.RFC3339Nano),
 	}
 }

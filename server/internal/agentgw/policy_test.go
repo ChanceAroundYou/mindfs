@@ -182,3 +182,11 @@ func TestProjectRenewalAndTakeoverActionsAreClassified(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkflowWorkerCannotCompleteTask(t *testing.T) {
+	worker := CallerIdentity{Role: RoleWorker, TaskID: "task_1", RunflowID: "run_1", RunflowNodeID: "node_1"}
+	got := EvaluatePolicy(PolicyInput{Caller: worker, Action: ActionTaskComplete, TargetTaskID: "task_1"})
+	if got.Decision == DecisionAllow {
+		t.Fatalf("workflow worker completed task: %+v", got)
+	}
+}

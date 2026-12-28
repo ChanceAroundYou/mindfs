@@ -73,6 +73,11 @@ func scopeReadTarget(spec RouterToolSpec, turn *ProjectContextTurn, base *router
 			if err != nil {
 				return nil, err
 			}
+			scope := projectDialogMainBinding(turn)
+			tasks, err := turn.holder.taskStore().ListTasks(ctx, ListTasksOptions{TaskID: task, Limit: 1, projectMain: &scope})
+			if err != nil || len(tasks) != 1 {
+				return nil, ErrRouterReadCrossProject
+			}
 			return projectWorktreeTarget(ctx, turn.holder.taskStore(), main, task, id)
 		}
 		scoped := routerToolEnv{projectReadTarget: resolve}

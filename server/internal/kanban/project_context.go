@@ -330,15 +330,14 @@ func (s *Service) ProjectContextForTask(ctx context.Context, rootID, taskID stri
 		return ProjectContext{}, false, err
 	}
 	var projectID, contextKey string
-	err = store.db.QueryRowContext(ctx, `
-SELECT project_id, context_key FROM project_contexts
-WHERE root_id = ? AND task_id = ? LIMIT 1`,
-		strings.TrimSpace(rootID), strings.TrimSpace(taskID)).Scan(&projectID, &contextKey)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ProjectContext{}, false, nil
-	}
-	if err != nil {
+	var n int
+	err = store.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(MIN(project_id),''), COALESCE(MIN(context_key),'') FROM project_contexts
+WHERE root_id = ? AND task_id = ?`, strings.TrimSpace(rootID), strings.TrimSpace(taskID)).Scan(&n, &projectID, &contextKey)
+	if err != nil || n == 0 {
 		return ProjectContext{}, false, err
+	}
+	if n != 1 {
+		return ProjectContext{}, false, ErrProjectCutoverTargetMismatch
 	}
 	return s.ResolveProjectContext(ctx, rootID, projectID, contextKey)
 }

@@ -96,7 +96,7 @@ func TestProjectMultiDialogTargets(t *testing.T) {
 				t.Fatal(err)
 			}
 			var result struct {
-				PilotTask string `json:"pilot_task"`
+				PilotTask string `json:"task_id"`
 				Targets   []struct {
 					TaskID    string `json:"task_id"`
 					Available bool   `json:"available"`

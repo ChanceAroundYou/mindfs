@@ -214,10 +214,10 @@ func (s *RouterStore) pendingScopedEvents(ctx context.Context, limit int, projec
 		// A root without any cutover has no project events. Avoid creating
 		// project tables or scanning queues for such roots on every tick.
 		var exists bool
-		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='project_task_cutover')`).Scan(&exists); err != nil || !exists {
+		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type IN ('table','view') AND name='project_task_routes')`).Scan(&exists); err != nil || !exists {
 			return nil, err
 		}
-		filter = ` AND EXISTS (SELECT 1 FROM project_task_cutover c
+		filter = ` AND EXISTS (SELECT 1 FROM project_task_routes c
 			WHERE c.root_id=router_events.root_id AND c.task_id=router_events.task_id AND c.owner_side='project') `
 	}
 	if err := s.ensureRouterEventTable(); err != nil {

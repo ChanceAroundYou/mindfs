@@ -101,6 +101,11 @@ func (s *TaskStore) CreateRunflowAndSetEngine(ctx context.Context, run *Runflow)
 		if !runProjectionSettled(bound) && !runflowEnded(bound) && bound.TriggeredBy != WorkflowTriggeredByLegacyImport {
 			return ErrTaskAlreadyWorkflow
 		}
+		if ctx.Value(projectRunStartFactKey{}) != nil {
+			if err := guardProjectRunRestartTx(ctx, tx, bound, run, true); err != nil {
+				return err
+			}
+		}
 	}
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err

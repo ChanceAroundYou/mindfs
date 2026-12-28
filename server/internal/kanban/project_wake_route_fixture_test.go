@@ -277,6 +277,7 @@ func (f *lcWakeRouteFixture) restart() {
 		f.t.Fatalf("close store: %v", err)
 	}
 	reopened := lcOpenOwnershipStore(f.t, f.e.dir+"/db", f.e.root)
+	reopened.scopeSource = historicalScopes{}
 	f.e.store = reopened
 	f.svc.mu.Lock()
 	f.svc.stores[f.root] = reopened

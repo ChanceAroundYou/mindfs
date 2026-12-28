@@ -40,13 +40,13 @@ func TestLCProjectDialogAction(t *testing.T) {
 			t.Fatalf("non-piloted dialog exposed %q", projectActionToolName)
 		}
 		status := fx.svc.ProjectDialogActionPilotStatus(context.Background(), fx.mainBinding(t))
-		if status.Piloted || status.Eligible || status.Reason != "no explicit pilot" {
-			t.Fatalf("status=%+v, want no explicit pilot", status)
+		if status.Piloted || status.Eligible || status.Reason != "project task binding unavailable" {
+			t.Fatalf("status=%+v, want project task binding unavailable", status)
 		}
 		lcRequireNoWrites(t, fx.mustActionState(t), 0)
 	})
 
-	t.Run("explicit pilot uses real adapter, replay and read-only", func(t *testing.T) {
+	t.Run("task binding uses real adapter, replay and read-only", func(t *testing.T) {
 		var fx *lcDialogActionFixture
 		var msgID string
 		var discoverErr, firstErr, replayErr, diffErr error
@@ -417,7 +417,7 @@ func TestLCProjectDialogAction(t *testing.T) {
 		if rxDiscoverErr != nil {
 			t.Fatalf("discover revoked pilot: %v", rxDiscoverErr)
 		}
-		lcRequireActionErr(t, rxToolErr, ErrProjectDialogActionPilotStale, "revoked or replaced")
+		lcRequireActionErr(t, rxToolErr, ErrProjectDialogActionPilotStale, "project binding changed")
 		lcRequireNoWrites(t, rx.mustActionState(t), 1)
 	})
 
@@ -430,7 +430,7 @@ func TestLCProjectDialogAction(t *testing.T) {
 			t.Fatalf("stale generation pilot exposed %q", projectActionToolName)
 		}
 		status := staleGen.svc.ProjectDialogActionPilotStatus(context.Background(), staleGen.mainBinding(t))
-		if status.Eligible || !strings.Contains(status.Reason, "want piloted generation 1") {
+		if status.Eligible || !strings.Contains(status.Reason, "want binding generation 1") {
 			t.Fatalf("stale generation status=%+v", status)
 		}
 		lcRequireNoWrites(t, staleGen.mustActionState(t), 0)
@@ -451,7 +451,7 @@ func TestLCProjectDialogAction(t *testing.T) {
 			t.Fatalf("stale binding pilot exposed %q", projectActionToolName)
 		}
 		status = staleRev.svc.ProjectDialogActionPilotStatus(context.Background(), staleRev.mainBinding(t))
-		if status.Eligible || !strings.Contains(status.Reason, "main binding does not match explicit pilot") {
+		if status.Eligible || status.Piloted || status.TaskID != "" || status.Reason != "project task binding unavailable" {
 			t.Fatalf("stale binding status=%+v", status)
 		}
 		lcRequireNoWrites(t, staleRev.mustActionState(t), 0)

@@ -270,7 +270,7 @@ func taskWakeFrozenClaimHold(ctx context.Context, store *TaskStore, r *taskWakeR
 	var hold bool
 	err := store.db.QueryRowContext(ctx, `SELECT EXISTS (
  SELECT 1 FROM project_wait_wakeups w
- JOIN project_task_cutover c ON c.root_id=w.root_id AND c.task_id=w.source_id
+ JOIN project_task_routes c ON c.root_id=w.root_id AND c.task_id=w.source_id
  JOIN project_task_cutover_claims a ON a.root_id=c.root_id AND a.task_id=c.task_id AND a.effect_id=w.claimed_by
  WHERE w.wakeup_id=? AND w.status='claimed' AND w.claimed_by=? AND c.root_id=? AND c.task_id=?
  AND ((c.phase=? AND a.state<>?) OR (a.side=? AND EXISTS (

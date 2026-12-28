@@ -126,9 +126,14 @@ test("project users can preselect the next model while the current answer stream
   expect(panel).not.toContain("!w.pending && !w.busy");
 });
 
-test('recovery task choices show names without task numbers', () => {
-  const recovery = read('../src/components/task/ProjectTaskRecovery.tsx');
-  expect(recovery).not.toContain('task_number');
+test('managed task rows have one accessible detail entry and no recovery surface', () => {
+  const list = read('../src/components/task/ManagedTaskList.tsx');
+  const workspace = read('../src/components/task/ProjectWorkspace.tsx');
+  expect(list).toContain('className="pr-managed-row"');
+  expect(list).not.toContain('onRecovery');
+  expect(workspace).not.toContain('ProjectTaskRecovery');
+  expect(workspace).not.toContain('onRecovery=');
+  expect(workspace).toContain('managedTasks={view.managed_tasks}');
 });
 
 test('same-board refresh keeps the open task list and avoids replaying the cache', () => {

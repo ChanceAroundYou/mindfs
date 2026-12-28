@@ -120,6 +120,13 @@ func lcExecTestCrossSideOnceRollbackRestart(t *testing.T) {
 	if state := e.transitionTo(ProjectCutoverSideProject); state.Owner != ProjectCutoverSideProject || state.Generation != 2 {
 		t.Fatalf("switched state = %+v", state)
 	}
+	if _, err := exec.Execute(ctx, projectAction); !errors.Is(err, errProjectRepairNoNewFact) {
+		t.Fatalf("new work without a task instruction: %v", err)
+	}
+	// A genuine follow-up permits a new stage but cannot make the previously
+	// completed effect reusable on another side. Rejecting the collision must
+	// leave this instruction available to the next distinct action.
+	e.seedFollowUpInstruction()
 	if _, err := exec.Execute(ctx, projectAction); !errors.Is(err, ErrProjectCutoverClaimConflict) {
 		t.Fatalf("same logical work on project side err = %v, want claim conflict", err)
 	}

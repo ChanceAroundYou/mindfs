@@ -84,6 +84,12 @@ sessionService.getSessionWindow = async (_root, key, opts) => {
       meta: { total: exchanges.length, hasMore: false, minSeq: 1, maxSeq: exchanges.length },
     } as any;
   }
+  if (key === 'split-turn') {
+    const seq = opts?.beforeSeq ? 1 : 2;
+    const content = seq === 1 ? 'Start of split turn' : 'Long answer paragraph.\n\n'.repeat(130);
+    return { session: { key, exchanges: [{ seq, role: seq === 1 ? 'user' : 'agent', content }] },
+      meta: { minSeq: seq, maxSeq: seq, hasMore: seq === 2, total: 2 } } as any;
+  }
   if (key !== 'paging-test') return null;
   if (opts?.beforeSeq) {
     pagingPrepends += 1;
@@ -117,9 +123,12 @@ sessionService.getSessionWindow = async (_root, key, opts) => {
 function Check() {
   const [session,setSession]=useState<any>({key:'virtual-test',exchanges,exchange_aux});
   const [target,setTarget]=useState(0);
+  const [router,setRouter] = useState<string>();
+  const [older,setOlder] = useState(false);
   const [shown,setShown]=useState(true);
   Object.assign(window,{check:{requests:()=>requests,jump:(seq:number)=>setTarget(seq),toggle:()=>setShown(x=>!x),append:()=>setSession((s:any)=>({...s,exchanges:[...s.exchanges,{seq:s.exchanges.length+1,role:'agent',content:'APPENDED '+s.exchanges.length,timestamp:'2026-09-28T00:00:02Z'}]}))}});
   Object.assign((window as any).check, {
+    router: (key: string, history = false) => { setRouter(key); setOlder(history); },
     replaceSession: (next: any) => { setTarget(0); setSession(next); },
     paging: () => { setTarget(0); setSession({key:'paging-test', exchanges:[], exchange_aux:{}}); },
     prepends: () => pagingPrepends,
@@ -142,7 +151,9 @@ function Check() {
       {seq:2,line:0,toolcall:{callId:'shell',kind:'execute',status:'complete',title:'Shell',meta:{source:'userShell',command:'echo ready'},content:[{type:'text',text:'SHELL READY'}]}},
     ]}}),
   });
-  return <I18nProvider><div style={{height:'100vh',display:'flex',flexDirection:'column'}}>{shown && <SessionViewer session={session} rootId="test" targetSeq={target}/>}</div></I18nProvider>;
+  return <I18nProvider><div style={{height:'100vh',display:'flex',flexDirection:'column'}}>{shown && <SessionViewer session={router ? {key:router, exchanges: exchanges.slice(older ? 0 : 40)} : session}
+      externalHistory={router ? {readingKey:router, before:null, olderCursor: older ? undefined : "21",
+        loadOlder: async () => setOlder(true)} : undefined} rootId="test" targetSeq={target}/>}</div></I18nProvider>;
 }
 createRoot(document.getElementById('root')!).render(<Check/>);
 
@@ -474,6 +485,9 @@ Object.assign(window, { runVirtualizationChecks: async () => {
   api().toggle();
   await settle();
   assert(rows() > 0 && rows() < 80, 'Re-entry should remain virtualized');
+  assert(document.querySelector('[data-session-seq="21"]'), 'Re-entry should preserve the selected turn');
+  document.querySelector<HTMLButtonElement>('button[aria-keyshortcuts="ArrowUp"]')!.click();
+  await settle();
   api().append();
   await settle();
   assert(scroller().scrollHeight - scroller().scrollTop - scroller().clientHeight < 2, 'Appending at bottom should follow the tail');

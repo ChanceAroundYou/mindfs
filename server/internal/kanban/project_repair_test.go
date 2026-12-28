@@ -82,9 +82,12 @@ func TestProjectRepairRejectsUnsafeTargets(t *testing.T) {
 
 func TestProjectRepairTransactionRejectsStalePreflight(t *testing.T) {
 	ctx := context.Background()
-	for _, change := range []string{"terminal", "binding", "open node", "question"} {
+	for _, change := range []string{"terminal", "sealed", "confirmed", "binding", "open node", "question"} {
 		t.Run(change, func(t *testing.T) {
 			store, svc, run, root := newWorkflowCommentFixture(t, "repair-task", "repair-run", agentGraph("worker", "other"))
+			if err := MigrateStopScopeSchema(store.db); err != nil {
+				t.Fatal(err)
+			}
 			row := startWorkflowAgentNode(t, store, run.ID, "worker", "bound")
 			if err := store.FinishRunflowNode(ctx, row, RunflowNodeSuccess, nil, time.Now(), WorkflowEventNodeSucceeded, nil); err != nil {
 				t.Fatal(err)
@@ -96,6 +99,8 @@ func TestProjectRepairTransactionRejectsStalePreflight(t *testing.T) {
 			switch change {
 			case "terminal":
 				err = store.UpdateTaskStatus(ctx, run.TaskID, StatusSuccess, true)
+			case "sealed", "confirmed":
+				_, err = store.db.ExecContext(ctx, `INSERT INTO stop_scopes(scope_id,root_id,task_id,kind,state,terminal,created_at,updated_at) VALUES(?,?,?,?,?,1,?,?)`, "scope", root.ID, run.TaskID, "complete_task", change, "now", "now")
 			case "binding":
 				_, err = store.db.ExecContext(ctx, `UPDATE task_execution_engines SET runflow_id=? WHERE task_id=?`, "another", run.TaskID)
 			case "question":

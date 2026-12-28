@@ -13,7 +13,7 @@ import (
 // 不超过配置上限（默认 DefaultProjectExecLimit）。语义：
 //
 //   - 配置：project_dispatch_config 按 (root, project) 存 exec_limit，未配置时用默认值。
-//   - 占用：占用 = 该项目在管任务（project_task_cutover owner_side='project'）中
+//   - 占用：占用 = 该项目在管任务（project_task_routes owner_side='project'）中
 //     status='running' 的去重任务数；同一任务重复开始只占一格。
 //   - 满额：开始、恢复、返修、答后接续和重启重入统一经 UpdateTaskStatus 的
 //     running 写入被闸住，返回 ErrProjectExecLimitReached 并写入 project_exec_queue；
@@ -110,15 +110,26 @@ type queryRower interface {
 
 // projectExecProjectOf 返回任务受管的项目；不在任何项目下时 ok=false（不设限）。
 func projectExecProjectOf(ctx context.Context, q queryRower, root, taskID string) (string, bool, error) {
-	var project string
-	err := q.QueryRowContext(ctx,
-		`SELECT project_id FROM project_task_cutover WHERE root_id=? AND task_id=? AND owner_side='project'`,
-		root, taskID).Scan(&project)
+	var project, phase, owner string
+	err := q.QueryRowContext(ctx, `SELECT project_id,phase,owner_side FROM project_task_routes WHERE root_id=? AND task_id=?`, root, taskID).Scan(&project, &phase, &owner)
 	if errors.Is(err, sql.ErrNoRows) {
+		var stale bool
+		if err = q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM project_contexts WHERE root_id=? AND task_id=?) OR EXISTS(SELECT 1 FROM project_route_history WHERE root_id=? AND task_id=?)`, root, taskID, root, taskID).Scan(&stale); err != nil {
+			return "", false, err
+		}
+		if stale {
+			return "", false, ErrProjectCutoverBindingMismatch
+		}
 		return "", false, nil
 	}
 	if err != nil {
 		return "", false, err
+	}
+	if phase != "active" {
+		return "", false, ErrProjectCutoverFrozen
+	}
+	if owner != "project" {
+		return "", false, nil
 	}
 	return project, true, nil
 }
@@ -127,7 +138,7 @@ func projectExecOccupancy(ctx context.Context, q queryRower, root, projectID, ex
 	var count int
 	err := q.QueryRowContext(ctx, `
 SELECT COUNT(*) FROM tasks t
-JOIN project_task_cutover c ON c.root_id=t.root_id AND c.task_id=t.id AND c.owner_side='project'
+JOIN project_task_routes c ON c.root_id=t.root_id AND c.task_id=t.id AND c.owner_side='project'
 WHERE t.root_id=? AND c.project_id=? AND t.status='running' AND t.archived_at='' AND t.id<>?`,
 		root, projectID, exceptTask).Scan(&count)
 	return count, err
@@ -137,7 +148,7 @@ WHERE t.root_id=? AND c.project_id=? AND t.status='running' AND t.archived_at=''
 // 纯任务 store）不启用并发闸，直接走原路径。
 func projectExecTablePresent(ctx context.Context, q queryRower, table string) (bool, error) {
 	var n int
-	if err := q.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&n); err != nil {
+	if err := q.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type IN ('table','view') AND name=?`, table).Scan(&n); err != nil {
 		return false, err
 	}
 	return n > 0, nil
@@ -166,7 +177,7 @@ func (store *TaskStore) admitProjectExecution(ctx context.Context, taskID string
 		}
 		return tx.Commit()
 	}
-	cutover, err := projectExecTablePresent(ctx, tx, "project_task_cutover")
+	cutover, err := projectExecTablePresent(ctx, tx, "project_task_routes")
 	if err != nil {
 		return err
 	}
@@ -246,7 +257,7 @@ func repairGateFrom(ctx context.Context) *projectRepairGateState {
 // state.hit；不带 state 的调用方命中即返回 ErrProjectExecLimitReached。
 func gateProjectExecInTx(ctx context.Context, tx *sql.Tx, taskID string, now time.Time, state *projectRepairGateState) error {
 	// 没有项目基建表的库不启用闸（旧库、drill）。
-	for _, table := range []string{"project_task_cutover", "project_dispatch_config", "project_exec_queue"} {
+	for _, table := range []string{"project_task_routes", "project_dispatch_config", "project_exec_queue"} {
 		present, err := projectExecTablePresent(ctx, tx, table)
 		if err != nil {
 			return err
@@ -295,7 +306,7 @@ func (s *Service) projectExecQueueTick(ctx context.Context, store *TaskStore, no
 	if err := store.ensureDispatchSchema(ctx); err != nil {
 		return err
 	}
-	cutover, err := projectExecTablePresent(ctx, store.db, "project_task_cutover")
+	cutover, err := projectExecTablePresent(ctx, store.db, "project_task_routes")
 	if err != nil || !cutover {
 		return err
 	}
@@ -380,6 +391,9 @@ func (s *Service) projectExecAdmitQueued(ctx context.Context, store *TaskStore, 
 		return false, "", tx.Commit()
 	}
 	curProject, managed, err := projectExecProjectOf(ctx, tx, store.root.ID, taskID)
+	if errors.Is(err, ErrProjectCutoverFrozen) || errors.Is(err, ErrProjectCutoverBindingMismatch) {
+		return false, "", tx.Commit()
+	}
 	if err != nil {
 		return false, "", err
 	}

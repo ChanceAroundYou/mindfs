@@ -14,10 +14,10 @@ const tasks = [
 ].map(task => ({ root_id: "demo", project_managed: true, _nodeId: "local", ...task }));
 
 Object.assign(window, {
-  writes: [],
+  writes: [], openCount: 0,
   snapshot: {
     root_id: "demo", project_id: "p1", session_key: "s1", token: "v1", version: 1,
-    pilots: [{ task_id: "b", eligible: true, review: { run_id: "run-b", state: "review_not_passed" } }],
+    managed_tasks: [{ task_id: "b", review: { run_id: "run-b", state: "review_not_passed" } }],
     goal: "交付核验", stage: "并行验收", roadmap: "建卡 → 复核 → 验收",
     model: "codex astra", effort: "high", enabled: true, ready: true,
     agents: [{ name: "codex", default_model_id: "astra", models: [
@@ -36,7 +36,7 @@ createRoot(document.getElementById("root")!).render(
   <I18nProvider>
     <ProjectWorkspace root="demo" node="local" mobile={innerWidth < 600} name="demo"
       tasks={tasks as KanbanTask[]} counts={{ done: 1, total: 3 }}
-      onOpenTask={task => { document.body.dataset.opened = task.id; }}>
+      onOpenTask={task => { document.body.dataset.opened = task.id; (window as any).openCount++; }}>
       <div>测试看板</div>
     </ProjectWorkspace>
   </I18nProvider>,

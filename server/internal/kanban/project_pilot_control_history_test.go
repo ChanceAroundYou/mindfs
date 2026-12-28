@@ -24,9 +24,8 @@ import (
 //   - 登记试点必须带正 TTL（有到期时间）且目标已切项目方活跃；已有任何
 //     登记试点时拒绝；到期后仅原操作者与同绑定同代次可显式续登记。
 var (
-	ErrProjectPilotControlMainRequired  = errors.New("project pilot control: authoritative same-generation main context unavailable")
-	ErrProjectPilotControlPilotConflict = errors.New("project pilot control: explicit pilot conflict")
-	ErrProjectPilotControlNoPilot       = errors.New("project pilot control: no explicit pilot registered")
+	ErrProjectPilotControlMainRequired = errors.New("project pilot control: authoritative same-generation main context unavailable")
+	ErrProjectPilotControlNoPilot      = errors.New("project pilot control: no explicit pilot registered")
 )
 
 // projectPilotControlTarget 解析权威绑定并核对同代项目主对话存在。

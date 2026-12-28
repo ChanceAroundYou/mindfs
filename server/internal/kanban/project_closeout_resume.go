@@ -259,6 +259,9 @@ func (r *projectActionResume) resumeCloseout(ctx context.Context) (ProjectAction
 			_, err = r.store.ReplaceAcceptanceItems(ctx, task.ID, a.RunID, a.Items)
 		}
 	case "request_repair":
+		if a.RepairSource != nil {
+			ctx = context.WithValue(ctx, projectRepairSourceKey{}, *a.RepairSource)
+		}
 		_, err = r.svc.requestProjectRepair(ctx, task.RootID, task.ID, run.ID, a.NodeRunID, a.Instruction)
 	case "complete_task":
 		if err = r.prepareProjectCompletion(ctx, p, task, run); err != nil {

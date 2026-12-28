@@ -185,7 +185,11 @@ export function SessionViewerTimeline({
   };
 
   if (!virtual) {
-    return <>{timeline.map((item, idx) => renderTimelineItem(item, idx, timelineItemSpacing(idx > 0 ? timeline[idx - 1] : null, item)))}</>;
+    return <>{timeline.map((item, idx) => (
+      <div key={item.id} data-reading-index={idx} style={{ display: "contents" }}>
+        {renderTimelineItem(item, idx, timelineItemSpacing(idx > 0 ? timeline[idx - 1] : null, item))}
+      </div>
+    ))}</>;
   }
 
   // 虚拟化路径：容器撑到总高度，只挂载视口内的条目，按 start 绝对定位。
@@ -199,7 +203,7 @@ export function SessionViewerTimeline({
         return (
           <div
             key={row.key}
-            data-index={row.index}
+            data-index={row.index} data-reading-index={row.index}
             data-timeline-key={String(row.key)}
             ref={virtual.measureElement}
             style={{

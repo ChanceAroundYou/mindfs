@@ -82,8 +82,9 @@ export async function readChatWindow(
   return { view, history: mergeExchanges(prior, incoming), nextBefore };
 }
 
-export function managedTaskIdentity(pilots: Workspace["pilots"]): string {
-  return JSON.stringify([...new Set((pilots ?? []).map(p => p.task_id).filter(Boolean))].sort());
+export function managedTaskIdentity(tasks: Workspace["managed_tasks"]): string {
+  const byID = new Map((tasks ?? []).filter(item => item.task_id).map(item => [item.task_id, item]));
+  return JSON.stringify([...byID.values()].sort((a, b) => a.task_id.localeCompare(b.task_id)));
 }
 
 export function managedTaskRefreshRequired(prior: { scope: string; key: string } | undefined, scope: string, key: string): boolean {
@@ -108,7 +109,7 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
   const writing = useRef(false);
   const attempt = useRef({ text: "", id: "" });
   const project = useRef<string | undefined>(undefined);
-  const pilotSnapshot = useRef<{ scope: string; key: string } | undefined>(undefined);
+  const managedTaskSnapshot = useRef<{ scope: string; key: string } | undefined>(undefined);
   const resuming = useRef(false);
   const onManagedTasksChangedRef = useRef(onManagedTasksChanged);
   onManagedTasksChangedRef.current = onManagedTasksChanged;
@@ -132,9 +133,9 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
         }
         if (!before) {
           const scope = JSON.stringify([node, root, next.project_id]);
-          const key = managedTaskIdentity(next.pilots);
-          const prior = pilotSnapshot.current;
-          pilotSnapshot.current = { scope, key };
+          const key = managedTaskIdentity(next.managed_tasks);
+          const prior = managedTaskSnapshot.current;
+          managedTaskSnapshot.current = { scope, key };
           if (resuming.current || managedTaskRefreshRequired(prior, scope, key)) {
             resuming.current = false;
             onManagedTasksChangedRef.current?.();
@@ -167,7 +168,7 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
   const pending = !!sending || (view?.reply_pending ?? legacyPending);
   const occupied = pending || !!view?.internal_turn;
   useEffect(() => {
-    if (open && pilotSnapshot.current) resuming.current = true;
+    if (open && managedTaskSnapshot.current) resuming.current = true;
   }, [open, root, node]);
   useEffect(() => {
     if (!open) return;

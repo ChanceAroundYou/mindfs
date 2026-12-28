@@ -82,6 +82,7 @@ func TestProjectRouterMultitaskApprovalAndLateEvent(t *testing.T) {
 	agent := &lcDialogActionAgent{}
 	svc, rs, root := newLCService(t, agent)
 	f := &lcDialogActionFixture{svc: svc, rs: rs, rootID: root, ref: lcRef(root, "multitask", "isolate"), agent: agent, store: rs.taskStore()}
+	historicalRouteFixture(t, f.store)
 	main, err := svc.EnsureProjectContext(ctx, EnsureProjectContextInput{RootID: root, Ref: f.ref, ContextKey: ProjectMainContextKey})
 	if err != nil {
 		t.Fatal(err)
@@ -225,7 +226,7 @@ func multitaskInspect(t *testing.T, f *lcDialogActionFixture, events ...RouterEv
 			tools[tool.Name] = tool
 		}
 		for _, ev := range events {
-			for _, view := range []string{"tasks", "preflight", "routing", "wake"} {
+			for _, view := range []string{"tasks", "routing", "wake"} {
 				name := "project_inspect"
 				args := map[string]string{"task": ev.TaskID}
 				if view == "tasks" {
@@ -248,9 +249,7 @@ func multitaskInspect(t *testing.T, f *lcDialogActionFixture, events ...RouterEv
 					return RouterAgentResult{}, fmt.Errorf("%s: %s %v", view, out, err)
 				}
 				ok := false
-				if view == "preflight" {
-					ok = result.TaskID == ev.TaskID && result.Eligible && result.Generation == 2
-				} else if len(result.Items) == 1 {
+				if len(result.Items) == 1 {
 					row := result.Items[0]
 					ok = row["task_id"] == ev.TaskID && row["run_id"] == ev.RunID
 					switch view {

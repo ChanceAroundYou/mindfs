@@ -215,23 +215,13 @@ func (h *HTTPHandler) handleTaskMessagesList(w http.ResponseWriter, r *http.Requ
 }
 
 // This is a snapshot of the task's routing prerequisites, never a receipt.
-// Recompute on reads so renewal clears the hint without rewriting queued input.
+// Recheck the binding on reads without rewriting queued input.
 func taskMessageProjectRouting(r *http.Request, svc *kanban.Service, rootID, taskID string) string {
-	p, err := svc.ProjectPilotPreflight(r.Context(), rootID, taskID)
-	switch {
-	case err != nil || p.BindingState == kanban.ProjectPilotBindingLost:
+	p, err := svc.ProjectTaskRoute(r.Context(), rootID, taskID)
+	if err != nil || !p.Eligible {
 		return "unconfirmed"
-	case p.Frozen:
-		return "frozen"
-	case p.PilotRenewable:
-		return "expired"
-	case p.Owner != kanban.ProjectCutoverSideProject || !p.ExplicitPilot:
-		return "handoff_required"
-	case !p.MainSameGeneration || !p.Pilot.Eligible:
-		return "unconfirmed"
-	default:
-		return ""
 	}
+	return ""
 }
 
 // handleTaskMessageCancel handles DELETE /api/tasks/{id}/messages/{messageId}.

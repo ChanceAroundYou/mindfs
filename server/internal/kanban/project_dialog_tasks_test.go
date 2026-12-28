@@ -160,13 +160,10 @@ func TestProjectObservation(t *testing.T) {
 		if got := call("router_validate_runflow", `{"graph":{"nodes":[{"id":"notice","kind":"notify","params":{"message":"ok"}}]}}`); !strings.Contains(got, `"valid":true`) || !strings.Contains(got, `"started":false`) {
 			t.Fatal(got)
 		}
-		if got := call("router_capabilities", `{}`); !strings.Contains(got, "pilot_required") || !strings.Contains(got, "router_search_code") || !strings.Contains(got, "router_start_runflow") {
+		if got := call("router_capabilities", `{}`); !strings.Contains(got, "task_required") || !strings.Contains(got, "router_search_code") || !strings.Contains(got, "router_start_runflow") {
 			t.Fatal(got)
 		}
 		if got := call("project_inspect", `{"view":"events","task":"#295"}`); !strings.Contains(got, "event-"+id) {
-			t.Fatal(got)
-		}
-		if got := call("project_inspect", `{"view":"preflight","task":"#295"}`); !strings.Contains(got, `"binding_state":"none"`) || !strings.Contains(got, `"action_authorization_required":true`) {
 			t.Fatal(got)
 		}
 		for _, key := range []string{"runs", "nodes", "receipts", "approvals", "worktrees", "acceptance", "routing", "plan", "schedules", "config", "usage"} {

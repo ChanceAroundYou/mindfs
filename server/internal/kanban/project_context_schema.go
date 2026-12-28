@@ -69,8 +69,10 @@ func ensureProjectContextSchema(ctx context.Context, db *sql.DB) error {
 	}
 	// Existing installations created the selection table with only agent and model.
 	var exists bool
-	if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pragma_table_info('project_router_selection') WHERE name='effort')`).Scan(&exists); err != nil || exists {
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pragma_table_info('project_router_selection') WHERE name='effort')`).Scan(&exists); err != nil {
 		return err
+	} else if exists {
+		return ensureNativeTaskRoutes(ctx, db)
 	}
 	if _, err := db.ExecContext(ctx, `ALTER TABLE project_router_selection ADD COLUMN effort TEXT NOT NULL DEFAULT ''`); err != nil {
 		// A second workspace may have completed the same migration.
@@ -78,5 +80,5 @@ func ensureProjectContextSchema(ctx context.Context, db *sql.DB) error {
 			return err
 		}
 	}
-	return nil
+	return ensureNativeTaskRoutes(ctx, db)
 }

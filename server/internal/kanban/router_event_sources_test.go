@@ -300,6 +300,9 @@ func TestRouterEventSourcesRunFailedAgainAfterRetry(t *testing.T) {
 	}
 
 	// 另一节点已进入重试，但旧失败尚未清除，不能把旧失败当作新的一波。
+	if err := f.store.ReopenTask(t.Context(), "task-1"); err != nil {
+		t.Fatal(err)
+	}
 	f.addRunflowNode(t, RunflowNode{ID: "other-retry", RunID: "run-1", NodeID: "other", Status: RunflowNodeRunning})
 	if mid := f.scan(t, now.Add(time.Second)); len(mid.Produced) != 0 {
 		t.Fatalf("unrelated retry emitted %d new events", len(mid.Produced))

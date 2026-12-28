@@ -112,8 +112,8 @@ func testProjectProfileOwnerIsolation(t *testing.T, role nodeinfo.Role) {
 			t.Fatalf("missing task: %v", task)
 		}
 		ids[i] = fmt.Sprint(item["id"])
-		pre, e := ws.Kanban.ProjectPilotPreflight(ctx, root.ID, ids[i])
-		if e != nil || !pre.ExplicitPilot || pre.Owner != kanban.ProjectCutoverSideProject {
+		pre, e := ws.Kanban.ProjectTaskRoute(ctx, root.ID, ids[i])
+		if e != nil || !pre.Eligible || pre.Owner != kanban.ProjectCutoverSideProject {
 			t.Fatalf("profile %d ownership %+v %v", i, pre, e)
 		}
 		messages, e := ws.Kanban.ProjectDialogMessages(ctx, root.ID, view.Main.ProjectID, view.Main.ContextKey)
@@ -164,9 +164,9 @@ func testProjectProfileOwnerIsolation(t *testing.T, role nodeinfo.Role) {
 		if e != nil || v.Active != (i == 1) {
 			t.Fatalf("profile %d revocation access=%v err=%v", i, v.Active, e)
 		}
-		pre, err := ws.Kanban.ProjectPilotPreflight(ctx, roots[i], ids[i])
-		if err != nil || pre.Pilot.Eligible != (i == 1) {
-			t.Errorf("profile %d after revocation: task eligible=%v err=%v", i, pre.Pilot.Eligible, err)
+		pre, err := ws.Kanban.ProjectTaskRoute(ctx, roots[i], ids[i])
+		if err != nil || pre.Eligible != (i == 1) {
+			t.Errorf("profile %d after revocation: task eligible=%v err=%v", i, pre.Eligible, err)
 		}
 		if ws.Kanban.ProjectTaskIntake == nil {
 			t.Fatalf("profile %d lacks dialog task intake", i)
@@ -179,8 +179,8 @@ func testProjectProfileOwnerIsolation(t *testing.T, role nodeinfo.Role) {
 			if err != nil {
 				t.Fatalf("other profile dialog task failed: %v", err)
 			}
-			pre, e := ws.Kanban.ProjectPilotPreflight(ctx, roots[i], id)
-			if e != nil || pre.Owner != kanban.ProjectCutoverSideProject || !pre.ExplicitPilot {
+			pre, e := ws.Kanban.ProjectTaskRoute(ctx, roots[i], id)
+			if e != nil || pre.Owner != kanban.ProjectCutoverSideProject || !pre.Eligible {
 				t.Fatalf("other profile dialog task not handed off: %+v %v", pre, e)
 			}
 			messages, err := ws.Kanban.ProjectDialogMessages(ctx, roots[i], v.Main.ProjectID, v.Main.ContextKey)
@@ -200,9 +200,7 @@ func testProjectProfileOwnerIsolation(t *testing.T, role nodeinfo.Role) {
 			if err != nil || len(tasks) != 2 {
 				t.Fatalf("intake replay created task: %+v %v", tasks, err)
 			}
-			if _, err = ws.Kanban.ProjectPilotRevoke(ctx, roots[i], id, pre.Generation); err != nil {
-				t.Fatal(err)
-			}
+			ws.Kanban.SetApprovalUserProvider(func() string { return "another-account" })
 			if _, err = ws.Kanban.ProjectTaskIntake(replayCtx, v.Main, "dialog task", "new work", func() error { return nil }); err == nil {
 				t.Fatal("revoked task was reaccepted")
 			}

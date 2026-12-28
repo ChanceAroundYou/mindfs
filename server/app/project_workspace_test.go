@@ -261,10 +261,6 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 	if get()["active"] != false {
 		t.Fatal("task creation renewed read authority")
 	}
-	pendingPre := request("GET", fmt.Sprintf("/api/tasks/%s/project-pilot-preflight?root_id=%s", pendingTask["id"], root.ID), nil, 200)
-	if pendingPre["owner"] != "legacy" || pendingPre["pilot_registered"] != false {
-		t.Fatalf("pending task took over: %v", pendingPre)
-	}
 	workspace, err := ws.ProjectPilotControl.Workspace(ctx, root.ID)
 	if err != nil || workspace.Access.IssueRead == nil {
 		t.Fatalf("read issuance unavailable: %v", err)
@@ -273,27 +269,22 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 		t.Fatal(err)
 	}
 	task := request("POST", "/api/tasks", create, 200)["task"].(map[string]any)
-	pilot := request("GET", fmt.Sprintf("/api/tasks/%s/project-pilot-preflight?root_id=%s", task["id"], root.ID), nil, 200)
-	if _, limited := pilot["pilot_expires_at"]; limited {
-		t.Fatalf("task management still expires: %v", pilot)
-	}
-	if pilot["owner"] != "project" || pilot["eligible"] != true {
-		t.Fatalf("not handed off: %v", pilot)
+	if task["project_managed"] != true {
+		t.Fatalf("unmanaged: %v", task)
 	}
 	second := request("POST", "/api/tasks", create, 200)["task"].(map[string]any)
 	if second["id"] == task["id"] {
 		t.Fatal("second task was not created")
 	}
-	secondPilot := request("GET", fmt.Sprintf("/api/tasks/%s/project-pilot-preflight?root_id=%s", second["id"], root.ID), nil, 200)
-	if secondPilot["owner"] != "project" || secondPilot["eligible"] != true {
-		t.Fatalf("second task not handed off: %v", secondPilot)
+	if second["project_managed"] != true {
+		t.Fatalf("unmanaged: %v", second)
 	}
 	list, err := ws.Kanban.ListTasks(ctx, root.ID, kanban.ListTasksOptions{})
 	if err != nil || len(list) != 3 {
 		t.Fatal("expected three tasks", err)
 	}
-	if got := get(); len(got["pilots"].([]any)) != 2 {
-		t.Fatal("wrong pilot statuses", got)
+	if got := get(); len(got["managed_tasks"].([]any)) != 3 {
+		t.Fatal("wrong task bindings", got)
 	}
 	posted, err := ws.Kanban.ProjectDialogMessages(ctx, root.ID, main.ProjectID, main.ContextKey)
 	if err != nil || len(posted) != 4 || !strings.Contains(posted[2].Body, task["id"].(string)) || !strings.Contains(posted[3].Body, second["id"].(string)) || !strings.Contains(posted[2].Body, "review example") {
@@ -317,8 +308,8 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 	}
 	deferred := deferredResult["task"].(map[string]any)
 	deferredID := deferred["id"].(string)
-	if got := request("GET", fmt.Sprintf("/api/tasks/%s/project-pilot-preflight?root_id=%s", deferredID, root.ID), nil, 200); got["owner"] != "project" || got["binding_state"] != "bound" || got["eligible"] != true {
-		t.Fatal("deferred task not handed off", got)
+	if deferredID == "" {
+		t.Fatal("missing deferred task")
 	}
 	if (deferred["runflow_id"] != nil && deferred["runflow_id"] != "") || (deferred["started_at"] != nil && deferred["started_at"] != "") {
 		t.Fatal("deferred task started a run", deferred)
@@ -340,6 +331,19 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 		t.Fatalf("expected four tasks after deferred creation: %d %v", len(list), err)
 	}
 
+	// Let the two earlier proposals settle. Otherwise the stop button still
+	// correctly points at the in-flight proposal instead of our next input.
+	deadline := time.Now().Add(12 * time.Second)
+	for {
+		snap := get()
+		if snap["stop_message_id"] == nil || snap["stop_message_id"] == "" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("previous proposal still active: %v", snap["stop_message_id"])
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 	// A stale prompt can still be stopped after the read grant is gone.
 	paused := legacyPause()
 	queued, _, err := ws.Kanban.PostProjectDialogMessage(ctx, kanban.ProjectDialogMessageInput{
@@ -362,9 +366,9 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 	if err != nil || receipt.State != kanban.ProjectInboxRevoked || receipt.RevokeReason != "user_stopped" {
 		t.Fatal("stop receipt", receipt, err)
 	}
-	if after["active"] != false || after["token"] != paused["token"] || len(after["pilots"].([]any)) != 3 ||
+	if after["active"] != false || after["token"] != paused["token"] || len(after["managed_tasks"].([]any)) != 0 ||
 		after["stop_message_id"] == queued.ID || len(rows) != 2 {
-		t.Fatal("stop changed access, pilot or receipt", after)
+		t.Fatal("stop exposed inaccessible tasks or changed receipt", after)
 	}
 
 	if role.IsController() {

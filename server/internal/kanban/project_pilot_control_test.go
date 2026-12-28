@@ -64,7 +64,7 @@ func TestLCProjectPilotControl(t *testing.T) {
 		if err != nil {
 			t.Fatalf("revoke pilot: %v", err)
 		}
-		if pre.ExplicitPilot || pre.Pilot.Reason != "no explicit pilot" {
+		if pre.ExplicitPilot || pre.Pilot.Reason != "project task binding unavailable" {
 			t.Fatalf("revoked preflight = %+v pilot=%+v", pre, pre.Pilot)
 		}
 

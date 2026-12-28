@@ -2,6 +2,10 @@ package kanban
 
 import "context"
 
+type projectTaskScopeSource interface {
+	resolve(context.Context, *TaskStore, string, string) (*ProjectDialogActionPilot, bool, error)
+	tasks(context.Context, *TaskStore, string) []string
+}
 type pilotKey struct{ root, task string }
 
 func (s *Service) injectedPilot(root, task string) *ProjectDialogActionPilot {
@@ -32,10 +36,13 @@ func (s *Service) pilotTasks(ctx context.Context, root string) []string {
 		return nil
 	}
 	store, err := s.taskStore(root)
-	if err != nil || ensurePilotRegistration(ctx, store.db) != nil {
+	if err != nil || ensureProjectContextSchema(ctx, store.db) != nil {
 		return nil
 	}
-	rows, err := store.db.QueryContext(ctx, `SELECT task_id FROM project_pilot_registration WHERE root_id=? AND revoked=0 ORDER BY task_id`, root)
+	if store.scopeSource != nil {
+		return store.scopeSource.tasks(ctx, store, root)
+	}
+	rows, err := store.db.QueryContext(ctx, `SELECT c.task_id FROM project_task_routes c JOIN tasks t ON c.root_id=t.root_id AND c.task_id=t.id WHERE c.root_id=? AND c.phase='active' AND c.owner_side='project' AND t.archived_at='' ORDER BY c.task_id`, root)
 	if err != nil {
 		return nil
 	}
@@ -66,7 +73,7 @@ func (s *Service) taskPilot(rootID, taskID string) *ProjectDialogActionPilot {
 		return nil
 	}
 	key := pilotKey{rootID, taskID}
-	persisted, found, err := readPilotRegistration(context.Background(), store, rootID, taskID)
+	persisted, found, err := s.resolveTaskBinding(context.Background(), store, rootID, taskID)
 	if err != nil {
 		return nil
 	}
@@ -95,6 +102,10 @@ func (s *Service) taskPilot(rootID, taskID string) *ProjectDialogActionPilot {
 func (s *Service) ProjectDialogActionPilotStatuses(ctx context.Context, main ProjectContext) []ProjectDialogActionPilotStatus {
 	var out []ProjectDialogActionPilotStatus
 	for _, id := range s.pilotTasks(ctx, main.RootID) {
+		scope := s.taskPilot(main.RootID, id)
+		if scope == nil || scope.ProjectID != main.ProjectID || scope.RootInstance != main.Ref.RootInstance || scope.BindingRevision != main.Ref.Revision {
+			continue
+		}
 		status := s.taskPilotStatus(ctx, main, id)
 		if status.Piloted {
 			out = append(out, status)
@@ -104,7 +115,7 @@ func (s *Service) ProjectDialogActionPilotStatuses(ctx context.Context, main Pro
 }
 
 func (s *Service) ProjectDialogActionPilotStatus(ctx context.Context, main ProjectContext) ProjectDialogActionPilotStatus {
-	first := ProjectDialogActionPilotStatus{Reason: "no explicit pilot"}
+	first := ProjectDialogActionPilotStatus{Reason: "project task binding unavailable"}
 	for _, p := range s.ProjectDialogActionPilotStatuses(ctx, main) {
 		if p.Eligible {
 			return p

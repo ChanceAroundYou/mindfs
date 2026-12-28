@@ -15,11 +15,11 @@ func (s *TaskStore) CreateTask(ctx context.Context, task Task, event TaskEvent) 
 }
 
 func (s *TaskStore) createTask(ctx context.Context, task Task, target TaskWakeTarget, event TaskEvent) (Task, error) {
-	created, _, _, err := s.createTaskTracked(ctx, task, target, event, nil)
+	created, _, _, err := s.createTaskTracked(ctx, task, target, event, nil, nil)
 	return created, err
 }
 
-func (s *TaskStore) createTaskTracked(ctx context.Context, task Task, target TaskWakeTarget, event TaskEvent, intake *projectIntakeIdentity) (Task, bool, bool, error) {
+func (s *TaskStore) createTaskTracked(ctx context.Context, task Task, target TaskWakeTarget, event TaskEvent, intake *projectIntakeIdentity, main *ProjectContext) (Task, bool, bool, error) {
 	if target.valid() {
 		if err := s.ProjectWait().ensure(); err != nil {
 			return Task{}, false, false, err
@@ -36,6 +36,18 @@ func (s *TaskStore) createTaskTracked(ctx context.Context, task Task, target Tas
 			return Task{}, false, false, err
 		}
 		if existing != "" {
+			var available bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM tasks WHERE id=? AND root_id=? AND archived_at='')`, existing, task.RootID).Scan(&available); err != nil {
+				return Task{}, false, false, err
+			}
+			if !available {
+				return Task{}, false, false, fmt.Errorf("project intake existing task unavailable")
+			}
+			if main != nil {
+				if err := bindProjectIntakeTx(ctx, tx, *main, existing); err != nil {
+					return Task{}, false, false, err
+				}
+			}
 			if err = tx.Commit(); err != nil {
 				return Task{}, false, false, err
 			}
@@ -57,6 +69,11 @@ func (s *TaskStore) createTaskTracked(ctx context.Context, task Task, target Tas
 	}
 	if err := insertTask(ctx, tx, task); err != nil {
 		return Task{}, false, false, err
+	}
+	if main != nil {
+		if err := bindProjectIntakeTx(ctx, tx, *main, task.ID); err != nil {
+			return Task{}, false, false, err
+		}
 	}
 	if err := insertTaskEvent(ctx, tx, event); err != nil {
 		return Task{}, false, false, err
