@@ -164,19 +164,26 @@ func (r *lifecycleAuthorityResolver) recheckRouterPeer(ctx context.Context, req 
 // and the Router still needs a live WorkMandate — a missing or stale delegation
 // is a rejection, never a pass.
 func (r *lifecycleAuthorityResolver) recheckProjectSessionReview(ctx context.Context, req actionclass.Request) error {
-	if req.Action != actionclass.ActionSessionSend || req.Actor.Role != actionclass.RoleRouter ||
+	if r == nil || strings.TrimSpace(req.Target.ProjectRef.ProjectID) == "" ||
+		strings.TrimSpace(req.Actor.SessionKey) == "" || strings.TrimSpace(req.Actor.SessionKey) != req.Actor.SessionKey ||
+		strings.TrimSpace(req.Target.SessionKey) != req.Target.SessionKey ||
+		req.Action != actionclass.ActionSessionSend || req.Actor.Role != actionclass.RoleRouter ||
 		req.Actor.Source != actionclass.SourceManagedToken || !req.Actor.Resolved || req.Actor.UserID == "" ||
 		r.controllerID == "" || req.Actor.NodeID != r.controllerID || req.Target.NodeID != r.controllerID ||
 		req.Target.NodeID != req.Target.ProjectRef.NodeID || req.Target.RootID != req.Target.ProjectRef.RootID ||
 		req.Target.SessionKey == "" || req.Actor.TaskID != "" || req.Target.TaskID != "" {
 		return actionclass.ErrMandateMissing
 	}
-	return r.recheckTarget(ctx, req, false)
+	return r.recheckTargetScope(ctx, req, false, "session.send:"+req.Target.SessionKey)
 }
 
 func (r *lifecycleAuthorityResolver) recheckTarget(ctx context.Context, req actionclass.Request, verifiedRouterTurn bool) error {
+	return r.recheckTargetScope(ctx, req, verifiedRouterTurn, "")
+}
+
+func (r *lifecycleAuthorityResolver) recheckTargetScope(ctx context.Context, req actionclass.Request, verifiedRouterTurn bool, exactScope string) error {
 	ref := req.Target.ProjectRef
-	if r != nil && r.sessionLinks.allowed(ctx, req) {
+	if exactScope == "" && r != nil && r.sessionLinks.allowed(ctx, req) {
 		return nil
 	}
 	if strings.TrimSpace(ref.ProjectID) == "" {
@@ -255,6 +262,9 @@ func (r *lifecycleAuthorityResolver) recheckTarget(ctx context.Context, req acti
 		return actionclass.ErrMandateStale
 	}
 	if (req.Action == actionclass.ActionProjectRouterSelect || req.Action == actionclass.ActionProjectRouterCreate) && req.Actor.NodeID != ref.NodeID && (!mandateHasScope(record.Scopes, actionclass.ScopeManage) || !mandateHasScope(record.Scopes, actionclass.ScopeCrossNode)) {
+		return actionclass.ErrMandateMissing
+	}
+	if exactScope != "" && !mandateHasScope(record.Scopes, exactScope) {
 		return actionclass.ErrMandateMissing
 	}
 	if scope := actionclass.SessionSendScope(req); scope != "" &&

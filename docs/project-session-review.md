@@ -4,7 +4,7 @@ Project main dialog Router turns may request a review from one ordinary session 
 
 ## Authorization and delivery
 
-The API verifies the active account, current project turn, source project binding, local target project reference, and exact target session metadata. The authority recheck requires a live router WorkMandate and rechecks current project ownership, decision version, and confirmed stop records. A missing or stale delegation fails closed.
+The API verifies the active account, current project turn, source project binding, local target project reference, and exact target session metadata. The authority recheck requires a live router WorkMandate for the source Router session with the exact `session.send:<target session key>` scope and rechecks current project ownership, decision version, and confirmed stop records. A missing or stale delegation fails closed.
 
 Delivery uses the ordinary-session wake path: only an open, idle chat session with an inferable agent is eligible. Active queues and pending user/approval questions are not bypassed. The sender role is `project_review`, and the payload is framed as a review request that grants no authority. Requests are keyed by a stable `psr:` ID derived from the target node, project, and originating project-dialog message. A started/completed delivery receipt prevents replay under a new identity. Known pre-delivery errors and busy/closed outcomes remain registered and retryable under the same ID; an uncertain delivery is recorded as `delivery_unknown` and must not be automatically replayed.
 
