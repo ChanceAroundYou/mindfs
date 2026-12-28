@@ -28841,3 +28841,22 @@ groups:
       - 'server/internal/kanban/project_repair_cycle_regression_test.go:func TestProjectRepairConcurrentOneDispatch('
       - 'server/internal/kanban/project_closeout_owner_binding_test.go:func TestProjectOwnerEvidenceReadBinding('
       - 'web/src/components/task/ManagedTaskList.tsx:onClick={() => onOpenTask?.(task)}'
+  - id: G-WUW
+    title: "会话回到底部按钮的上拖导航"
+    kind: feature
+    symptom: "长回复中需要反复上滑才能回到当前轮的用户消息。"
+    why: "沿用原有浮动按钮，轻点回最新，上拖回当前轮开头，避免增加遮挡正文的控件。"
+    boundary: "保留按钮现有显示条件；触摸、鼠标及键盘操作分离，手势取消时不触发点击。"
+    files:
+      - web/src/components/common/ScrollToBottomButton.tsx
+      - web/src/components/session/SessionViewer.tsx
+      - web/src/components/session/SessionViewerFloatingControls.tsx
+      - web/src/components/session/useSessionTimelineVirtualizer.ts
+      - web/src/components/session/useUserMessageSummaries.ts
+      - web/src/i18n/locales/en-US-sessions.ts
+      - web/src/i18n/locales/zh-CN-sessions.ts
+    tests:
+      - web/tests/fixtures/scroll-gesture.tsx
+      - web/tests/scroll-gesture-browser.py
+    anchors:
+      - 'web/src/components/session/useUserMessageSummaries.ts:  const jumpToCurrentTurn = () => {'

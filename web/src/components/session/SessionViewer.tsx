@@ -300,6 +300,7 @@ function SessionViewerInner({
     currentUserMessageIndex,
     refreshCurrentUserMessageIndex,
     scrollToUserMessageSummary,
+    jumpToCurrentTurn,
     setUserSummaryHoverOpen,
     setUserSummaryPinnedOpen,
   } = useUserMessageSummaries({
@@ -469,7 +470,7 @@ function SessionViewerInner({
           </div>
         </div>
         {<SessionViewerFloatingControls
-          showJumpToLatest={showJumpToLatest} sessionKey={sessionKey}
+          showJumpToLatest={showJumpToLatest} sessionKey={sessionKey} onJumpToTurn={jumpToCurrentTurn}
           composerOverlayInset={composerOverlayInset} cancelTargetSeqScroll={cancelTargetSeqScroll}
           targetSeq={targetSeq} targetSeqScrollKeyRef={targetSeqScrollKeyRef} targetSeqRequestKey={targetSeqRequestKey}
           shouldStickToBottomRef={shouldStickToBottomRef} setShowJumpToLatest={setShowJumpToLatest}
