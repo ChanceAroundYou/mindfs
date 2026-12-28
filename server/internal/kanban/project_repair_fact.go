@@ -18,6 +18,8 @@ type projectRepairSource struct {
 }
 type projectRepairSourceKey struct{}
 type projectCorrectionFactKey struct{}
+type projectCorrectionOperationKey struct{}
+type projectCorrectionActionKey struct{}
 
 const projectCorrectionFactEvent = "project_correction_fact"
 
@@ -28,7 +30,7 @@ var errProjectRepairNoNewFact = errors.New("project repair: no new verifiable fa
 func guardProjectRepairFactTx(ctx context.Context, tx *sql.Tx, run *Runflow, row RunflowNode, now time.Time) error {
 	var previous int
 	var latest string
-	err := tx.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(MAX(e.created_at),'') FROM runflow_events e JOIN runflows r ON r.id=e.run_id WHERE r.task_id=? AND e.node_id=? AND ((e.type=? AND json_extract(e.payload_json,'$.project_repair_fact') IS NOT NULL) OR (e.type=? AND json_extract(e.payload_json,'$.reason') IN ('project_repair','project_resume')) OR e.type=?)`, run.TaskID, row.NodeID, projectCorrectionFactEvent, WorkflowEventNodeRetried, correctionQueued).Scan(&previous, &latest)
+	err := tx.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(MAX(e.created_at),'') FROM runflow_events e JOIN runflows r ON r.id=e.run_id WHERE r.task_id=? AND e.node_id=? AND ((e.type=? AND COALESCE(json_extract(e.payload_json,'$.category'),'defect')<>'stage' AND json_extract(e.payload_json,'$.project_repair_fact') IS NOT NULL) OR (e.type=? AND json_extract(e.payload_json,'$.reason') IN ('project_repair','project_resume')) OR e.type=?)`, run.TaskID, row.NodeID, projectCorrectionFactEvent, WorkflowEventNodeRetried, correctionQueued).Scan(&previous, &latest)
 	if err != nil {
 		return err
 	}
@@ -43,20 +45,32 @@ func guardProjectRepairFactTx(ctx context.Context, tx *sql.Tx, run *Runflow, row
 				return ErrProjectActionSubmitInvalid
 			}
 			err = tx.QueryRowContext(ctx, `SELECT json_extract(brief_json,'$.trigger.user_message.body'), COALESCE(NULLIF(json_extract(brief_json,'$.trigger.user_message.at'),''),created_at) FROM router_decisions WHERE task_id=? AND trigger_kind=? AND json_extract(brief_json,'$.trigger.user_message.id')=? ORDER BY created_at LIMIT 1`, run.TaskID, string(RouterTriggerUserMessage), src.ID).Scan(&content, &at)
+			if errors.Is(err, sql.ErrNoRows) {
+				content, at, err = projectUserMessageTx(ctx, tx, run.TaskID, src.ID)
+			}
 		case "dependency", "failure":
 			if src.ID == "" || src.Seq <= 0 {
 				return ErrProjectActionSubmitInvalid
 			}
-			var typ, node, payload, output, status string
-			var gen int
-			err = tx.QueryRowContext(ctx, `SELECT e.type,e.node_id,e.payload_json,e.created_at,n.output_json,n.status,n.execution_gen FROM runflow_events e JOIN runflows r ON r.id=e.run_id JOIN runflow_nodes n ON n.id=e.node_run_id AND n.run_id=e.run_id AND n.node_id=e.node_id WHERE r.task_id=? AND e.run_id=? AND e.seq=?`, run.TaskID, src.ID, src.Seq).Scan(&typ, &node, &payload, &at, &output, &status, &gen)
+			var typ, node, sourceNodeID, payload, output, status string
+			var gen int64
+			err = tx.QueryRowContext(ctx, `SELECT e.type,e.node_id,e.node_run_id,e.payload_json,e.created_at,n.output_json,n.status,n.execution_gen FROM runflow_events e JOIN runflows r ON r.id=e.run_id JOIN runflow_nodes n ON n.id=e.node_run_id AND n.run_id=e.run_id AND n.node_id=e.node_id WHERE r.task_id=? AND e.run_id=? AND e.seq=?`, run.TaskID, src.ID, src.Seq).Scan(&typ, &node, &sourceNodeID, &payload, &at, &output, &status, &gen)
 			if err == nil {
+				// The target projection was just cleared by the CAS. Use the
+				// transaction-verified old snapshot for its own failure.
+				if sourceNodeID == row.ID && src.ID == row.RunID {
+					data, e := json.Marshal(row.Output)
+					if e != nil {
+						return e
+					}
+					output, status, gen = string(data), row.Status, row.ExecutionGen
+				}
 				var p map[string]any
 				if json.Unmarshal([]byte(payload), &p) != nil {
 					return ErrProjectActionSubmitInvalid
 				}
 				eventGen, ok := toInt(p["execution_gen"])
-				if !ok || eventGen != gen {
+				if !ok || int64(eventGen) != gen {
 					return ErrProjectActionSubmitInvalid
 				}
 				var result map[string]any
@@ -70,7 +84,7 @@ func guardProjectRepairFactTx(ctx context.Context, tx *sql.Tx, run *Runflow, row
 							linked = true
 						}
 					}
-					if !projectDependencyBlocked(row) || !linked || typ != WorkflowEventNodeSucceeded || status != RunflowNodeSuccess {
+					if src.ID != run.ID || !projectDependencyBlocked(row) || !linked || !parseRouterTime(at).After(row.FinishedAt) || typ != WorkflowEventNodeSucceeded || status != RunflowNodeSuccess {
 						return ErrProjectActionSubmitInvalid
 					}
 					b, e := json.Marshal(result)
@@ -118,7 +132,7 @@ func guardProjectRepairFactTx(ctx context.Context, tx *sql.Tx, run *Runflow, row
 		// correction anywhere in this task. Dependency results are scoped to
 		// their target, since one dependency can unblock several nodes.
 		if src.Kind != "dependency" {
-			err = tx.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE(MAX(e.created_at),'') FROM runflow_events e JOIN runflows r ON r.id=e.run_id WHERE r.task_id=? AND ((e.type=? AND json_extract(e.payload_json,'$.project_repair_fact') IS NOT NULL) OR (e.type=? AND json_extract(e.payload_json,'$.reason') IN ('project_repair','project_resume')) OR e.type=?)`, run.TaskID, projectCorrectionFactEvent, WorkflowEventNodeRetried, correctionQueued).Scan(&previous, &latest)
+			err = tx.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE(MAX(e.created_at),'') FROM runflow_events e JOIN runflows r ON r.id=e.run_id WHERE r.task_id=? AND ((e.type=? AND COALESCE(json_extract(e.payload_json,'$.category'),'defect')<>'stage' AND json_extract(e.payload_json,'$.project_repair_fact') IS NOT NULL) OR (e.type=? AND json_extract(e.payload_json,'$.reason') IN ('project_repair','project_resume')) OR e.type=?)`, run.TaskID, projectCorrectionFactEvent, WorkflowEventNodeRetried, correctionQueued).Scan(&previous, &latest)
 			if err != nil {
 				return err
 			}
@@ -135,7 +149,7 @@ func guardProjectRepairFactTx(ctx context.Context, tx *sql.Tx, run *Runflow, row
 		}
 		// A newly numbered event or Run is not new evidence.
 		if previous > 0 && (parseRouterTime(at).IsZero() || !parseRouterTime(at).After(parseRouterTime(latest))) {
-			return errProjectRepairNoNewFact
+			return projectRepairDuplicateTx(ctx, tx, run.TaskID)
 		}
 		if src.Kind == "failure" {
 			// The same counterexample under a genuinely new user requirement
@@ -145,9 +159,17 @@ func guardProjectRepairFactTx(ctx context.Context, tx *sql.Tx, run *Runflow, row
 			if e != nil && !errors.Is(e, sql.ErrNoRows) {
 				return e
 			}
+			projectRequirement, projectAt, projectErr := projectUserMessageTx(ctx, tx, run.TaskID, "")
+			if projectErr != nil && !errors.Is(projectErr, sql.ErrNoRows) {
+				return projectErr
+			}
+			if projectErr == nil && parseRouterTime(projectAt).After(parseRouterTime(requirementAt)) {
+				requirement, requirementAt = projectRequirement, projectAt
+				e = nil
+			}
 			if e == nil {
 				if parseRouterTime(requirementAt).After(parseRouterTime(at)) {
-					return errProjectRepairNoNewFact
+					return projectRepairDuplicateTx(ctx, tx, run.TaskID)
 				}
 				content = projectPayloadHash(strings.TrimSpace(requirement)) + ":" + content
 			}
@@ -163,13 +185,13 @@ func guardProjectRepairFactTx(ctx context.Context, tx *sql.Tx, run *Runflow, row
 			return err
 		}
 		if consumed > 0 {
-			return errProjectRepairNoNewFact
+			return projectRepairDuplicateTx(ctx, tx, run.TaskID)
 		}
 	} else {
 		// A renamed node or a fresh Run is not evidence. Without a source,
 		// permit only one unstructured dispatch across the task.
 		var taskPrevious int
-		err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM runflow_events e JOIN runflows r ON r.id=e.run_id WHERE r.task_id=? AND ((e.type=? AND json_extract(e.payload_json,'$.project_repair_fact') IS NOT NULL) OR (e.type=? AND json_extract(e.payload_json,'$.reason') IN ('project_repair','project_resume')) OR e.type=?)`, run.TaskID, projectCorrectionFactEvent, WorkflowEventNodeRetried, correctionQueued).Scan(&taskPrevious)
+		err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM runflow_events e JOIN runflows r ON r.id=e.run_id WHERE r.task_id=? AND ((e.type=? AND COALESCE(json_extract(e.payload_json,'$.category'),'defect')<>'stage' AND json_extract(e.payload_json,'$.project_repair_fact') IS NOT NULL) OR (e.type=? AND json_extract(e.payload_json,'$.reason') IN ('project_repair','project_resume')) OR e.type=?)`, run.TaskID, projectCorrectionFactEvent, WorkflowEventNodeRetried, correctionQueued).Scan(&taskPrevious)
 		if err != nil {
 			return err
 		}
@@ -178,10 +200,30 @@ func guardProjectRepairFactTx(ctx context.Context, tx *sql.Tx, run *Runflow, row
 			return err
 		}
 		if taskPrevious > 0 || effectCount > 0 {
-			return errProjectRepairNoNewFact
+			return projectRepairDuplicateTx(ctx, tx, run.TaskID)
 		}
 	}
-	_, err = appendRunflowEventTx(ctx, tx, RunflowEvent{RunID: run.ID, NodeID: row.NodeID, RunflowNodeID: row.ID, Type: projectCorrectionFactEvent, Payload: map[string]any{"project_repair_fact": fact, "source_kind": src.Kind, "source_id": src.ID, "source_seq": src.Seq}, CreatedAt: now})
+	operation, _ := ctx.Value(projectCorrectionOperationKey{}).(string)
+	if operation == "" {
+		operation = "repair"
+	}
+	category := "defect"
+	if projectDependencyBlocked(row) {
+		category = "dependency"
+	}
+	if category == "defect" {
+		if err := guardProjectRepairBudgetTx(ctx, tx, run); err != nil {
+			return err
+		}
+	}
+	receipt := map[string]any{"project_repair_fact": fact, "source_kind": src.Kind, "source_id": src.ID, "source_seq": src.Seq, "category": category, "operation": operation, "execution_gen": row.ExecutionGen + 1}
+	if e, ok := ctx.Value(projectEffectKey{}).(projectEffect); ok {
+		receipt["action_id"] = e.action
+	}
+	if action, _ := ctx.Value(projectCorrectionActionKey{}).(string); action != "" {
+		receipt["action_id"] = action
+	}
+	_, err = appendRunflowEventTx(ctx, tx, RunflowEvent{RunID: run.ID, NodeID: row.NodeID, RunflowNodeID: row.ID, Type: projectCorrectionFactEvent, Payload: receipt, CreatedAt: now})
 	return err
 }
 
@@ -197,4 +239,46 @@ func preflightProjectRepairFact(ctx context.Context, store *TaskStore, run *Runf
 	}
 	defer tx.Rollback()
 	return guardProjectRepairFactTx(ctx, tx, run, row, time.Now().UTC())
+}
+
+// The completion record already counts rejected decisions; never increment it
+// here. Independently count dispatched repairs so a new Run cannot reset the
+// cap. A matching legacy retry event and its fact receipt count only once.
+func guardProjectRepairBudgetTx(ctx context.Context, tx *sql.Tx, run *Runflow) error {
+	max := completionRepairsMaxFor(run)
+	var used int
+	err := tx.QueryRowContext(ctx, `SELECT repairs_used FROM task_completion WHERE task_id=?`, run.TaskID).Scan(&used)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if used > max {
+		return fmt.Errorf("%w: completion repair limit reached", errProjectRepairNoNewFact)
+	}
+	var dispatched int
+	err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM runflow_events e JOIN runflows r ON r.id=e.run_id WHERE r.task_id=? AND ((e.type=? AND COALESCE(json_extract(e.payload_json,'$.category'),'defect')='defect') OR (e.type=? AND json_extract(e.payload_json,'$.reason') IN ('project_repair','project_resume') AND NOT EXISTS(SELECT 1 FROM runflow_events f WHERE f.run_id=e.run_id AND f.node_run_id=e.node_run_id AND f.type=? AND json_extract(f.payload_json,'$.execution_gen')=json_extract(e.payload_json,'$.execution_gen'))))`, run.TaskID, projectCorrectionFactEvent, WorkflowEventNodeRetried, projectCorrectionFactEvent).Scan(&dispatched)
+	if err != nil {
+		return err
+	}
+	if dispatched >= max {
+		return fmt.Errorf("%w: completion repair limit %d reached", errProjectRepairNoNewFact, max)
+	}
+	return nil
+}
+
+func projectRepairDuplicateTx(ctx context.Context, tx *sql.Tx, task string) error {
+	var run, action string
+	var seq int64
+	err := tx.QueryRowContext(ctx, `SELECT e.run_id,e.seq,COALESCE(json_extract(e.payload_json,'$.action_id'),'') FROM runflow_events e JOIN runflows r ON r.id=e.run_id WHERE r.task_id=? AND e.type=? AND COALESCE(json_extract(e.payload_json,'$.category'),'defect')<>'stage' ORDER BY e.created_at DESC,e.seq DESC LIMIT 1`, task, projectCorrectionFactEvent).Scan(&run, &seq, &action)
+	if errors.Is(err, sql.ErrNoRows) {
+		_ = tx.QueryRowContext(ctx, `SELECT COALESCE(json_extract(payload_json,'$.run_id'),''),COALESCE(json_extract(payload_json,'$.action_id'),'') FROM task_events WHERE task_id=? AND type='project_effect' AND json_extract(payload_json,'$.kind')='request_repair' ORDER BY rowid DESC LIMIT 1`, task).Scan(&run, &action)
+	} else if err != nil {
+		return err
+	}
+	if action != "" {
+		return fmt.Errorf("%w: prior action %s, run %s; inspect its receipt and unresolved evidence", errProjectRepairNoNewFact, action, run)
+	}
+	if run != "" {
+		return fmt.Errorf("%w: prior run %s event %d; inspect its receipt and unresolved evidence", errProjectRepairNoNewFact, run, seq)
+	}
+	return errProjectRepairNoNewFact
 }

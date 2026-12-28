@@ -99,7 +99,7 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 		if kind == "control_node" {
 			properties["operation"] = map[string]any{"type": "string", "enum": projectNodeOperations}
 			required = append(required, "operation")
-			description = "先查 project_inspect(nodes)，对当前 Run 中指定的节点执行一项操作。send 在运行中排队，节点成功后才续聊投递，执行结果须另验。interrupt 请求打断当前回合，待节点可重试后用 resume 携指令恢复，reconcile 核对节点状态投影。"
+			description = "先查 project_inspect(nodes)，对当前 Run 中指定的节点执行一项操作。send 在运行中排队，节点成功后另起续聊投递，会再次调用模型；首次无来源按返修防重处理，后续须提供 repair_source，执行结果须另验。interrupt 请求打断当前回合，待节点可重试后用 resume 携指令恢复，reconcile 核对节点状态投影。"
 		}
 		if kind == "control_node" {
 			properties["repair_source"] = objectSchema(map[string]any{"kind": map[string]any{"type": "string", "enum": []string{"user_message", "dependency", "failure"}}, "id": map[string]any{"type": "string"}, "seq": map[string]any{"type": "integer"}}, []string{"kind", "id"})
@@ -344,7 +344,7 @@ func checkProjectCloseout(ctx context.Context, svc *Service, store *TaskStore, r
 	if kind == "control_node" {
 		row, stamp, err := projectControlTarget(ctx, store, run, a)
 		if err == nil && (a.Operation == "send" || a.Operation == "resume") {
-			err = preflightProjectRepairFact(ctx, store, run, row, a.RepairSource)
+			err = preflightProjectRepairFact(context.WithValue(ctx, projectCorrectionOperationKey{}, a.Operation), store, run, row, a.RepairSource)
 		}
 		return task, run, stamp, err
 	}

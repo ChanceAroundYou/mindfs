@@ -65,6 +65,9 @@ func (e *projectRunflowActionExecutor) Execute(ctx context.Context, action Proje
 		return ProjectActionExecutionReceipt{}, err
 	}
 	if existing.State != ProjectActionExecutionStarted {
+		if err := preflightProjectRunRestart(ctx, e.store, action.TaskID); err != nil {
+			return ProjectActionExecutionReceipt{}, err
+		}
 		if err := e.preflightProjectTaskWorkspace(ctx, action.TaskID, payload.WorkflowVersion.Graph); err != nil {
 			return ProjectActionExecutionReceipt{}, err
 		}
@@ -168,6 +171,7 @@ func (e *projectRunflowActionExecutor) startProjectActionRun(
 	if err := e.prepareProjectTaskWorkspace(ctx, action.TaskID, payload.WorkflowVersion.Graph); err != nil {
 		return nil, err
 	}
+	ctx = context.WithValue(ctx, projectRunStartFactKey{}, true)
 	decision := &RouterDecision{ID: action.ActionID, TaskID: action.TaskID}
 	launch := RouterAction{Kind: RouterActionRunWorkflow, Seq: 0, SessionMode: payload.SessionMode}
 	if err := activity.dispatchRouteLaunchStructured(ctx, decision, launch, func(runID string) error {
