@@ -18,7 +18,21 @@ def run(page, width, output):
     assert sessions.nth(0).locator('svg').count() == 1
     for theme in ("light", "dark"):
         page.evaluate("theme => document.documentElement.dataset.theme=theme", theme)
-        assert sessions.evaluate_all("cards=>cards.every(c=>c.scrollWidth<=c.clientWidth+1 && getComputedStyle(c).borderTopWidth==='1px')")
+        assert sessions.evaluate_all("cards=>cards.every(c=>c.scrollWidth<=c.clientWidth+1 && getComputedStyle(c).borderTopWidth==='0px' && c.clientWidth===c.parentElement.clientWidth)")
+    assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--menu-bg').trim()") == "#0f172a"
+    if output:
+        page.screenshot(path=output/f"workspace-dark-{width}.png")
+    cards = page.locator("article")
+    assert len(set(cards.evaluate_all("els=>els.map(e=>e.offsetHeight)"))) == 1
+    assert not cards.locator("[data-status], [data-testid=task-card-attention], [data-testid=task-card-result]").count()
+    assert set(cards.locator("[data-worktree]").evaluate_all("els=>els.map(e=>e.dataset.worktree)")) == {"enabled","none","finished"}
+    assert "worktree" not in cards.first.inner_text()
+    colors = cards.evaluate_all("""els=>els.map(card=>getComputedStyle(card.querySelector('[data-worktree] ~ [title]')).color)""")
+    assert colors[0] == colors[2] and len(set(colors)) == 3
+    notice = cards.first.get_by_role("button", name="提醒", exact=True)
+    assert "测试错误" in notice.get_attribute("title") and "测试告警" in notice.get_attribute("title")
+    notice.click()
+    assert not page.locator("body").get_attribute("data-target")
     page.evaluate("document.documentElement.dataset.theme='light'")
     if mobile:
         grids = page.get_by_test_id("workspace-task-grid")

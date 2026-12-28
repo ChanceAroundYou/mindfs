@@ -24,8 +24,7 @@ export function WorkspaceTaskRow({ item, projectName, color, onOpenTask, session
       getNodeColor={() => color}
       onOpenSession={(key) => onOpenSession(key, item.root_id, task.id, item.nodeId)}
       onMove={onMove}
-      showStatus
-      hideSessionError={task.status === "cancelled"}
+      workspace
     />
   );
 }

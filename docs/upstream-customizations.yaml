@@ -28900,3 +28900,22 @@ groups:
       - 'web/src/components/session/SessionViewerHeader.tsx:function SessionTitle('
       - 'web/src/components/action/ComposerTopChips.tsx:aria-pressed={createWorktree}'
       - 'web/src/components/app/SessionMainContent.tsx:onOpenProjectFiles: openProjectFiles'
+  - id: G-WUY
+    title: "工作台等高任务卡与通栏会话行"
+    kind: feature
+    symptom: "分区内重复状态，提醒和结果把卡片撑高，活跃会话与任务难以区分。"
+    why: "任务卡保留看板动作和状态边框，顶部显示编号、工作树图标与节点色项目名，错误和报警从左下角集中查看。"
+    boundary: "仅工作台收起正文，审批和提问标记独立保留。活跃会话单列，用分组标题和分隔线区分。"
+    files:
+      - web/src/components/task/TaskCardRows.tsx
+      - web/src/components/workspace/WorkspaceTaskMeta.tsx
+      - web/src/components/workspace/WorkspaceTaskRow.tsx
+      - web/src/components/workspace/WorkspaceBoard.tsx
+    tests:
+      - web/tests/task-card-parity.test.mjs
+      - web/tests/fixtures/workspace-projects.tsx
+      - web/tests/workspace_projects_browser.py
+    anchors:
+      - 'web/src/components/workspace/WorkspaceTaskMeta.tsx:data-worktree={state}'
+      - 'web/src/components/workspace/WorkspaceBoard.tsx:function WorkspaceSessionRow('
+      - 'web/src/components/task/TaskCardRows.tsx:reportTaskNotice(taskName, noticeText)'

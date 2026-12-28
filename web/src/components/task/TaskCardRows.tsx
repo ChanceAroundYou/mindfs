@@ -32,6 +32,7 @@ import {
   taskWorktreeTagStyle,
   type WorktreeTagState,
 } from "./taskIcons";
+import { WorkspaceTaskMeta } from "../workspace/WorkspaceTaskMeta";
 import { HumanGateNodeIcon } from "./WorkflowNodeIcons";
 
 /**
@@ -53,7 +54,8 @@ const taskMetaPairStyle: React.CSSProperties = {
 
 
 /** 看板和工作台共用的任务卡标题与元信息。 */
-function TaskCardHeading({ task, taskName, projectName, statusText, children }: {
+function TaskCardHeading({ task, taskName, projectName, statusText, children, workspaceColor }: {
+  workspaceColor?: string;
   task: KanbanTask;
   taskName: string;
   projectName?: string;
@@ -62,27 +64,11 @@ function TaskCardHeading({ task, taskName, projectName, statusText, children }: 
 }) {
   const { t } = useI18n();
   const numberLabel = task.task_number ? `#${task.task_number}` : "";
-  // 徽标说的是「**现在**有没有 worktree」，不是「当初要不要建树」。create_worktree
-  // 是创建时的配置，永久为 true；收尾之后它一点没变，于是徽标照样显示绿色 worktree，
-  // 用户刚点完收尾看到的还是「我有 worktree」。判据必须看 worktree_path 在不在 ——
-  // 收尾会把它清空，这就是「已收尾」的信号。
+  // create_worktree 是创建意愿，实际状态取决于是否建过、路径及目录是否仍存在。
   const worktreeEnabled = task.create_worktree === true;
-  // 没开过 worktree 的任务不该因为「path 恰好有值」就显示有树 —— create_worktree
-  // 才是「这个任务用不用 worktree」的开关，path 只是结果。
   const hasWorktreePath = worktreeEnabled && !!task.worktree_path;
-  // 服务端派生的失效标记：worktree_path 还指着那个目录，但目录已经被删了
-  // （DELETE /api/git/worktrees、wt-finish.sh cleanup、手工 rm）。
   const worktreeMissing = worktreeEnabled && task.worktree_missing === true;
-  // 「建过」的判据：worktree_built 或 path 非空 —— path 非空本身就证明建过。
   const worktreeBuilt = worktreeEnabled && (task.worktree_built === true || hasWorktreePath);
-  // 已收尾 = 建过、但目录此刻不在（path 被清空，或 path 还在而目录已经被删）。
-  //
-  // **目录消失是金标准**：不管字段标着什么，没有目录就既没有树可执行、也没有树可拆，
-  // 读「已收尾」比读「红色失效」诚实。以前这里把「建过但目录被删」判成红色的 missing，
-  // 实测 14 个早已收完尾的历史任务全是这个形状 —— 挂着一个没人能兑现的红色警报。
-  //
-  // 反过来也不能只看 create_worktree：它永久为 true，收尾之后一点没变，
-  // 光看它会让收完尾的任务照样显示「有 worktree」。
   const worktreeGone = worktreeBuilt && (!hasWorktreePath || worktreeMissing);
   // 三档：从来没建（amber 禁止符）、建着（绿）、收尾拆掉了（灰「已收尾」）。
   const worktreeTagState: WorktreeTagState = worktreeGone
@@ -102,7 +88,7 @@ function TaskCardHeading({ task, taskName, projectName, statusText, children }: 
           display: "flex",
           alignItems: "center",
           gap: "5px",
-          flexWrap: "wrap",
+          flexWrap: workspaceColor === undefined ? "wrap" : "nowrap",
           minWidth: 0,
           color: "var(--text-secondary)",
           fontSize: "11px",
@@ -111,29 +97,34 @@ function TaskCardHeading({ task, taskName, projectName, statusText, children }: 
           fontVariantNumeric: "tabular-nums",
         }}
       >
-        {projectName && (
-          <span title={projectName} style={{ maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: 600 }}>
-            {projectName}
-          </span>
-        )}
-        {numberLabel ? <span style={{ color: "color-mix(in srgb, var(--accent-color) 75%, var(--text-color))", fontWeight: 650 }}>{numberLabel}</span> : null}
-        {statusText && (
-          <span style={taskMetaPairStyle}>
-            {(numberLabel || projectName) && <span style={{ flex: "0 0 auto", opacity: 0.55 }}>·</span>}
-            <span data-status={task.status} style={{ color: taskStatusColor(task.status || ""), fontWeight: 500 }}>
-              {statusText}
+        {workspaceColor !== undefined ? (
+          <WorkspaceTaskMeta number={numberLabel} project={projectName} color={workspaceColor}
+            state={worktreeTagState} label={worktreeTagTitle}>{children}</WorkspaceTaskMeta>
+        ) : <>
+          {projectName && (
+            <span title={projectName} style={{ maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: 600 }}>
+              {projectName}
             </span>
+          )}
+          {numberLabel ? <span style={{ color: "color-mix(in srgb, var(--accent-color) 75%, var(--text-color))", fontWeight: 650 }}>{numberLabel}</span> : null}
+          {statusText && (
+            <span style={taskMetaPairStyle}>
+              {(numberLabel || projectName) && <span style={{ flex: "0 0 auto", opacity: 0.55 }}>·</span>}
+              <span data-status={task.status} style={{ color: taskStatusColor(task.status || ""), fontWeight: 500 }}>
+                {statusText}
+              </span>
+            </span>
+          )}
+          {children}
+          <span
+            title={worktreeTagTitle}
+            aria-label={worktreeTagTitle}
+            style={taskWorktreeTagStyle(worktreeTagState)}
+          >
+            {worktreeTagState === "enabled" ? null : <NoWorktreeIcon />}
+            {worktreeTagState === "finished" ? t("task.worktreeFinishedLabel") : "worktree"}
           </span>
-        )}
-        {children}
-        <span
-          title={worktreeTagTitle}
-          aria-label={worktreeTagTitle}
-          style={taskWorktreeTagStyle(worktreeTagState)}
-        >
-          {worktreeTagState === "enabled" ? null : <NoWorktreeIcon />}
-          {worktreeTagState === "finished" ? t("task.worktreeFinishedLabel") : "worktree"}
-        </span>
+        </>}
       </span>
       <span
         title={taskName}
@@ -141,6 +132,7 @@ function TaskCardHeading({ task, taskName, projectName, statusText, children }: 
           marginTop: "4px",
           fontSize: "13px",
           lineHeight: "19px",
+          minHeight: workspaceColor !== undefined ? 38 : undefined,
           textWrap: "balance",
           fontWeight: 600,
           color: "var(--text-color)",
@@ -172,7 +164,7 @@ export type TaskCardRowsProps = {
   /** 没有就传 0/空串 —— 看板的「跳到这一列」是它自己的滚动行为 */
   onOpenSession: (sessionKey: string, rootId: string, taskId: string) => void;
   onMove: (task: KanbanTask, action: TaskCardAction) => void;
-  /** 状态文字是否带色显示在工作台上 */
+  workspace?: boolean;
   showStatus?: boolean;
   /** fail 状态已由状态文字表达时，别再在操作行重复一个错误入口 */
   hideSessionError?: boolean;
@@ -191,6 +183,7 @@ export function TaskCardRows({
   getNodeColor,
   onOpenSession,
   onMove,
+  workspace = false,
   showStatus = false,
   hideSessionError = false,
 }: TaskCardRowsProps) {
@@ -217,7 +210,7 @@ export function TaskCardRows({
   // 原样显示就是一串符号。title 与正文同源，悬停看到的与卡片上的一致。
   const resultSummary = task.result_summary ? summaryPlainText(task.result_summary) : "";
   // 已看过且文本未变的结果不再显示；新一轮结果（文本变化）重新亮起。
-  const resultAcked = isResultAcked(cardAck, task.result_summary);
+  const resultAcked = workspace || isResultAcked(cardAck, task.result_summary);
   const reminderBadge = (
     entry: TaskTodoEntry,
   ): { id: string; key: string; label: string; icon: React.ReactNode; attention: boolean } | null => {
@@ -256,18 +249,29 @@ export function TaskCardRows({
         return null;
     }
   };
-  const auxBadges = todoEntries.map(reminderBadge).filter(
-    (item): item is { id: string; key: string; label: string; icon: React.ReactNode; attention: boolean } => Boolean(item),
-  );
+  const notices = workspace ? [sessionError, ...sessionErrorDetails, latestAttentionText] : [];
+  const auxBadges = todoEntries.flatMap(entry => {
+    const badge = reminderBadge(entry);
+    if (!badge) return [];
+    if (workspace && entry.kind === "router_alert") {
+      notices.push(badge.label);
+      return [];
+    }
+    return [badge];
+  });
+  const noticeText = [...new Set(notices.filter(Boolean))].join("\n");
+  const markers = auxBadges.length > 0 ? (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 2, flexWrap: workspace ? "nowrap" : "wrap" }}>
+      {auxBadges.map(badge => (
+        <span key={badge.id} data-badge-key={badge.key} data-todo-id={badge.id}
+          title={badge.label} aria-label={badge.label} style={taskAuxBadgeStyle(badge.attention)}>
+          <span style={taskAuxIconScaleStyle()}>{badge.icon}</span>
+        </span>
+      ))}
+    </span>
+  ) : null;
   const statusText = taskStatusLabel(task.status || "", t);
-  // 收尾要有可拆的 worktree：目录不在了给的是「重建」，没有 worktree 可拆。
-  // **终态也给**（与 TaskDetailPanel 同步）：任务跑完但 worktree 还留着没收，
-  // 那正是收尾唯一有意义的场景；服务端会把它复活成 running 再起收尾回合。
-  // 收尾进行中照样可点，且必须幂等 —— 收尾回合卡住时，用户能再点一次走机械清场
-  // （后端按「分支是否已合进主干」分流，见 handleKanbanTaskBeginFinish）。
-  // 卡片与任务详情 header 读同一份「实际渲染的图标键」（taskActionButtons）：
-  // 两边各抄一遍条件，就是「卡片有、详情没有」的来源。暂停只在一轮真的在跑时给；
-  // 等待/未开始没有「暂停」可言，恢复同理。
+  // 与详情共用动作判据，终态仍有工作树的任务也能执行收尾。
   const buttons = taskActionButtons(task);
   const taskName = task.name || task.task_template_name || taskNameFallback || t("task.unnamed");
   const title = task.task_template_name || taskNameFallback || t("task.defaultTitle");
@@ -281,16 +285,17 @@ export function TaskCardRows({
           onOpen();
         }
       }}
-      style={taskCardSurfaceStyle(task, selected)}
+      style={{ ...taskCardSurfaceStyle(task, selected), ...(workspace && { padding: "9px 8px 6px" }) }}
     >
-      {sessionPending ? (
+      {sessionPending && !workspace ? (
         <span
           aria-label={t("task.replying")}
           title={t("task.replying")}
           style={taskReplyPulseStyle(nodeColor || undefined)}
         />
       ) : null}
-      <TaskCardHeading task={task} taskName={taskName} projectName={projectName} statusText={showStatus ? statusText : undefined}>
+      <TaskCardHeading task={task} taskName={taskName} projectName={projectName} workspaceColor={workspace ? nodeColor : undefined} statusText={showStatus ? statusText : undefined}>
+        {workspace && markers}
         {showStatus && task.status === "cancelled" && sessionError ? (
           <button
             type="button"
@@ -319,7 +324,7 @@ export function TaskCardRows({
       </TaskCardHeading>
       {/* 归档卡默认紧凑：正文与过程细节留在详情里，不在卡面重复。打开过的卡同理。 */}
       {archived || cardAck?.body ? null : children}
-      {latestAttentionText ? (
+      {!workspace && latestAttentionText ? (
         <div
           data-testid="task-card-attention"
           data-severity={latestAttentionSeverity}
@@ -375,8 +380,15 @@ export function TaskCardRows({
           {resultSummary}
         </div>
       ) : null}
-      <div style={{ marginTop: "8px", paddingTop: "6px", borderTop: "1px solid color-mix(in srgb, var(--text-secondary) 14%, transparent)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "4px", flexWrap: "wrap" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: "4px", flexWrap: "wrap", minWidth: 0 }}>
+      <div style={{ marginTop: "8px", paddingTop: "6px", borderTop: "1px solid color-mix(in srgb, var(--text-secondary) 14%, transparent)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "4px", flexWrap: "wrap", ...(workspace && { gap: 0, flexWrap: "nowrap", minHeight: 22 }) }}>
+        <div style={{ display: "flex", alignItems: "center", gap: workspace ? 0 : "4px", flexWrap: workspace ? "nowrap" : "wrap", minWidth: 0 }}>
+          {noticeText && (
+            <button type="button" title={noticeText} aria-label={t("task.activity.type.attention")}
+              onClick={event => { event.stopPropagation(); reportTaskNotice(taskName, noticeText); }}
+              style={{ ...taskCardIconButtonStyle("warning"), flexShrink: 0 }}>
+              <TaskSessionErrorIcon />
+            </button>
+          )}
           {sessionKeys.length > 0 ? (
             sessionKeys.map((sessionKey, sessionIndex) => {
               const session = sessionByKey[sessionKey] || null;
@@ -429,7 +441,7 @@ export function TaskCardRows({
               );
             })
           ) : null}
-          {sessionError && !hideSessionError ? (
+          {!workspace && sessionError && !hideSessionError ? (
             <button
               type="button"
               title={t("task.viewError")}
@@ -443,22 +455,7 @@ export function TaskCardRows({
               <TaskSessionErrorIcon />
             </button>
           ) : null}
-          {auxBadges.length > 0 ? (
-            <div style={{ display: "inline-flex", alignItems: "center", gap: "2px", flexWrap: "wrap" }}>
-              {auxBadges.map((badge) => (
-                <span
-                  key={badge.id}
-                  data-badge-key={badge.key}
-                  data-todo-id={badge.id}
-                  title={badge.label}
-                  aria-label={badge.label}
-                  style={taskAuxBadgeStyle(badge.attention)}
-                >
-                  <span style={taskAuxIconScaleStyle()}>{badge.icon}</span>
-                </span>
-              ))}
-            </div>
-          ) : null}
+          {!workspace && markers}
         </div>
         {/* 动作行与详情 header 同源：键序来自 taskActionButtons，文案与配色来自
             TASK_ACTION_BUTTON_META。未结束 → 收尾/暂停/恢复/完成/取消；
@@ -466,7 +463,7 @@ export function TaskCardRows({
         {/* 换行后靠 marginLeft:auto 仍贴右（space-between 在单行时本来也等效） */}
         {/* 键间距与详情 header 同一条 TASK_CONTROL_GAP；按钮自身 flexShrink:0
             （见 taskActionIconStyle），窄卡上也保持 22×22。 */}
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: TASK_CONTROL_GAP, marginLeft: "auto" }}>
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: TASK_CONTROL_GAP, marginLeft: "auto", ...(workspace && { gap: 0 }) }}>
           {buttons.map((key) => {
             if (key === "finish-worktree") {
               return <TaskCardFinishButton key={key} task={task} onMove={onMove} />;

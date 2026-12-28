@@ -28,7 +28,7 @@ assert.match(
   /hideSessionError=\{showTaskStatus && task\.status === "cancelled"\}/,
   "the board suppresses the aux error icon when the status text already shows failure",
 );
-assert.match(taskRow, /showStatus/, "workspace shows the task status");
+assert.doesNotMatch(taskRow, /showStatus/, "workspace sections already show the task status");
 
 // ── 3. 收尾键的判据只有一处 ──────────────────────────────────────────────────
 // 判据只剩 worktree 三态，并且只写在 taskCardActions.ts 一处：卡片与详情图标行
