@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 )
@@ -120,15 +121,31 @@ func (s *Service) ReconcileInterruptedProjectCloseout(ctx context.Context, a Pen
 	if r.ask.Status != PendingAskStatusExecutionUnknown {
 		return ErrPendingAskNotOpen
 	}
+	ordinaryReview := p.Kind == "review" && p.Args.RunID != "" && p.Args.RetryOf == "" && !p.Args.DirectReply
+	if ordinaryReview {
+		if err := projectReviewSchema(ctx, store); err != nil {
+			return err
+		}
+	}
 	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
+	defer tx.Rollback()
 	claim, ok, err := loadCutoverClaimTx(ctx, tx, a.RootID, a.TaskID, p.actionID())
-	tx.Rollback()
 	if err != nil {
 		return err
 	}
+	if ordinaryReview && (!ok || claim.State != ProjectCutoverClaimResolved) {
+		var launched bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM project_delivery_reviews WHERE action_id=?)", p.actionID()).Scan(&launched); err != nil {
+			return err
+		}
+		if !launched {
+			return r.settleUnstartedReview(ctx, tx, p, claim, ok)
+		}
+	}
+	tx.Rollback()
 	if !ok {
 		return ErrProjectActionSubmitUnknown
 	}
@@ -165,4 +182,63 @@ func (s *Service) ReconcileInterruptedProjectCloseout(ctx context.Context, a Pen
 		return ErrPendingAskNotOpen
 	}
 	return nil
+}
+
+// StartProjectDeliveryReview persists the launch before spawning the reviewer.
+// With the approval lock held and no launch row, fail only the original attempt.
+// A fresh request still needs the current task, evidence and reviewer checks.
+func (r *projectActionResume) settleUnstartedReview(ctx context.Context, tx *sql.Tx, p projectCloseoutProposal, claim ProjectCutoverClaim, found bool) error {
+	a, id := r.ask, p.actionID()
+	if _, active := runningProjectDeliveryReviews.Load(a.RootID + "\x00" + id); active {
+		return ErrProjectActionSubmitUnknown
+	}
+	binding, ok, err := lookupProjectContext(ctx, tx, a.RootID, p.Ref.ProjectID, ProjectTaskContextKey(a.TaskID))
+	if err != nil {
+		return err
+	}
+	if !ok || binding.Ref != p.Ref || binding.OwnerID != p.Owner {
+		return ErrProjectActionSubmitUnknown
+	}
+	state, err := currentCutoverOwnerTx(ctx, tx, a.RootID, a.TaskID, binding)
+	if err != nil {
+		return err
+	}
+	if state.Owner != ProjectCutoverSideProject || state.Generation != p.Generation {
+		return ErrProjectActionSubmitUnknown
+	}
+	now := formatPendingAskTime(NewPendingAskStore(r.store.db).clock())
+	if found {
+		if claim.Side != state.Owner || claim.Generation != p.Generation || claim.BindingRevision != p.Ref.Revision ||
+			claim.BindingHash != projectCutoverBindingDigest(binding) || (claim.RunID != "" && claim.RunID != p.Args.RunID) ||
+			(claim.State != ProjectCutoverClaimClaimed && claim.State != ProjectCutoverClaimUnknown) {
+			return ErrProjectActionSubmitUnknown
+		}
+		evidence, err := json.Marshal(map[string]string{"state": "not_started", "action_id": id, "previous_evidence": claim.EvidenceJSON})
+		if err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, `UPDATE project_task_cutover_claims SET state='resolved', evidence_json=?,run_id=?,updated_at=?
+ WHERE root_id=? AND task_id=? AND effect_id=? AND side=? AND generation=? AND binding_revision=? AND binding_hash=? AND state=?`,
+			string(evidence), p.Args.RunID, now, a.RootID, a.TaskID, id, claim.Side, claim.Generation, claim.BindingRevision, claim.BindingHash, claim.State)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n != 1 {
+			return ErrProjectActionSubmitUnknown
+		}
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE pending_asks SET status='failed', execution_result_json='{}',
+ execution_error='review interrupted before launch', executed_at=?,end_reason='failed',ended_at=?,updated_at=?
+ WHERE id=? AND decision_id=? AND root_id=? AND task_id=? AND action_kind='project.review' AND status='execution_unknown'
+ AND execution_claim_token=? AND user_id=? AND json_extract(action_payload_json,'$.action_id')=?
+ AND NOT EXISTS (SELECT 1 FROM project_delivery_reviews WHERE action_id=?)
+ AND (SELECT id FROM runflows WHERE task_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1)=?`,
+		now, now, now, a.ID, a.DecisionID, a.RootID, a.TaskID, a.ExecutionClaimToken, a.UserID, id, id, a.TaskID, p.Args.RunID)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return ErrProjectActionSubmitUnknown
+	}
+	return tx.Commit()
 }

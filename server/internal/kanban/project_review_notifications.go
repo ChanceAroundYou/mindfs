@@ -9,7 +9,7 @@ import (
 // recover or deliver its receipt, including receipts written before this guard.
 const projectReviewInRoot = `EXISTS (SELECT 1 FROM tasks WHERE id=project_delivery_reviews.task_id AND root_id=?)`
 
-const lostReviewReason = "review outcome unknown after losing contact with reviewer; inspect its session and request a new approved review"
+const lostReviewReason = "review outcome unknown; check the original receipt and active reviewer before requesting a fresh review"
 
 // A missing local owner is not proof of a restart. Allow another process the
 // full review budget plus the existing settlement grace. Match the observed

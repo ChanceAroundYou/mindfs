@@ -116,7 +116,18 @@ func (s *Service) applyProjectOwnerPolicy(ctx context.Context, store *TaskStore,
 	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	if errors.Is(runErr, ErrProjectActionSubmitUnknown) || errors.Is(runErr, context.Canceled) || errors.Is(runErr, context.DeadlineExceeded) {
-		_, err = askStore.MarkApprovalExecutionUnknown(finish, a.ID, PendingAskExecutionUnknownInput{ClaimToken: a.ExecutionClaimToken, Reason: runErr.Error()})
+		unknown, err := askStore.MarkApprovalExecutionUnknown(finish, a.ID, PendingAskExecutionUnknownInput{ClaimToken: a.ExecutionClaimToken, Reason: runErr.Error()})
+		// Resume has released the approval lock. Do not leave a known
+		// pre-launch failure blocking the task until the next restart.
+		if err == nil && i.Scope == "review" {
+			err = s.ReconcileInterruptedProjectCloseout(finish, unknown, a.UserID)
+			if err == nil {
+				settled, readErr := askStore.GetPendingAsk(finish, a.ID)
+				if readErr == nil && settled.Status == PendingAskStatusFailed {
+					return errors.New("project review: not started; check reviewer availability and current evidence before requesting a fresh review")
+				}
+			}
+		}
 		return errors.Join(runErr, err)
 	}
 	completion := PendingAskExecutionCompletion{ClaimToken: a.ExecutionClaimToken, Succeeded: runErr == nil}
