@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 )
 
 // ProjectToolRecord deliberately excludes arguments, results and errors.
@@ -26,6 +27,10 @@ func (s *Service) StartProjectTool(ctx context.Context, c ProjectContext, accoun
 	if err != nil {
 		return 0, err
 	}
+	// Opening the root may run migrations or wait for a concurrent opener.
+	// Start the write budget only when the store is ready. Keep earlier caller deadlines.
+	ctx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+	defer cancel()
 	r := c.Ref
 	insert := `INSERT INTO project_tool_history
  (node_id,root_id,ref_root_id,ref_project_id,root_instance,revision,project_id,owner_id,session_key,account,message_id,name,status)

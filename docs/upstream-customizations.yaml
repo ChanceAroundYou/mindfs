@@ -28627,6 +28627,8 @@ groups:
       - web/tests/project-workspace-layout.test.mjs
       - server/internal/agent/codex/router_window_test.go
       - server/internal/api/project_tool_progress.go
+      - server/internal/kanban/project_tool_history.go
+      - server/internal/api/project_tool_progress_persistent_test.go
       - server/internal/api/project_tool_progress_test.go
       - web/src/components/task/projectChatRows.ts
       - web/tests/project-chat-progress.test.ts
@@ -28648,6 +28650,7 @@ groups:
       - web/tests/project-workspace-layout.test.mjs
       - server/internal/agent/codex/router_window_test.go
       - server/internal/api/project_tool_progress_test.go
+      - server/internal/api/project_tool_progress_persistent_test.go
       - web/tests/project-chat-progress.test.ts
     anchors:
       - 'server/internal/api/http_project_workspace.go:v.Activity = svc.WorkspaceActivity(v.Main, v.StopMessageID)'

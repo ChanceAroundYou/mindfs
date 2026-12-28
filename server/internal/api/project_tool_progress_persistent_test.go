@@ -7,11 +7,20 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"mindfs/server/internal/controlsync/projectref"
 	"mindfs/server/internal/fs"
 	"mindfs/server/internal/kanban"
 )
+
+// Simulate a cold store opening slower than the history write budget.
+type coldToolRoot struct{ singleRootProviderT }
+
+func (p coldToolRoot) GetRoot(id string) (fs.RootInfo, error) {
+	time.Sleep(250 * time.Millisecond)
+	return p.singleRootProviderT.GetRoot(id)
+}
 
 func TestProjectToolPersistentHistory(t *testing.T) {
 	dir := t.TempDir()
@@ -19,7 +28,7 @@ func TestProjectToolPersistentHistory(t *testing.T) {
 		t.Setenv(key, dir)
 	}
 	root := fs.NewRootInfo("history", "history", dir)
-	svc := kanban.NewService(singleRootProviderT{root: root})
+	svc := kanban.NewService(coldToolRoot{singleRootProviderT{root: root}})
 	account := "alice"
 	svc.SetApprovalUserProvider(func() string { return account })
 	ref := projectref.ProjectRef{ProjectID: "p", RootID: root.ID, NodeID: "n", RootInstance: "instance", Revision: 1}

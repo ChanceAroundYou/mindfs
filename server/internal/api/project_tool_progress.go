@@ -43,9 +43,7 @@ func (p *projectToolProgress) instrument(turn *kanban.ProjectContextTurn, specs 
 		out[i].Handler = func(ctx context.Context, args json.RawMessage) (string, error) {
 			finish := turn.BeginReplyTool()
 			defer finish()
-			recordCtx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-			id, recordErr := svc.StartProjectTool(recordCtx, binding, account, message, spec.Name)
-			cancel()
+			id, recordErr := svc.StartProjectTool(context.Background(), binding, account, message, spec.Name)
 			if recordErr == nil {
 				p.mu.Lock()
 				if p.active == nil {
@@ -61,7 +59,7 @@ func (p *projectToolProgress) instrument(turn *kanban.ProjectContextTurn, specs 
 				if err != nil {
 					status = "failed"
 				}
-				recordCtx, cancel = context.WithTimeout(context.Background(), 200*time.Millisecond)
+				recordCtx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 				_ = svc.FinishProjectTool(recordCtx, binding, account, message, id, status)
 				cancel()
 			}
