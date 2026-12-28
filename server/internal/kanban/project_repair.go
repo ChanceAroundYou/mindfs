@@ -198,8 +198,12 @@ func guardProjectRepairTx(ctx context.Context, tx *sql.Tx, run *Runflow, row Run
 	// 项目并发闸（Task-306）：返修是重新开始执行，在 writer lock 内原子判定；
 	// 满额时节点照常重排、任务保持 pending 并登记排队，提交后由补位放行，
 	// 不抢占在跑任务，也不整单回滚吞掉返修指令。
-	if err := gateProjectExecInTx(ctx, tx, run.TaskID, now, repairGateFrom(ctx)); err != nil {
+	gate := repairGateFrom(ctx)
+	if err := gateProjectExecInTx(ctx, tx, run.TaskID, now, gate); err != nil {
 		return err
+	}
+	if gate != nil && gate.hit {
+		return nil
 	}
 	stamp := now.Format(time.RFC3339Nano)
 	result, err := tx.ExecContext(ctx, `UPDATE tasks SET status=?, updated_at=?, started_at=CASE WHEN started_at='' THEN ? ELSE started_at END, archived_at='', archive_dismissed_at='', completed_at='' WHERE id=? AND status=?`, StatusRunning, stamp, stamp, run.TaskID, StatusPending)
