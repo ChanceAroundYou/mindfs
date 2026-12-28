@@ -88,8 +88,10 @@ func TestRouterJourneyScenario3ThreeQuestionsOneUserChoice(t *testing.T) {
 		if len(rows) != 3 {
 			return false
 		}
+		// Newly queued nodes are pending too. Wait for all three workers
+		// to persist their questions before checking the actual content.
 		for _, n := range rows {
-			if n.Status != RunflowNodePending {
+			if n.Status != RunflowNodePending || n.PendingReason != RunflowNodePendingReasonAwaitingAnswer {
 				return false
 			}
 		}
