@@ -28869,6 +28869,7 @@ groups:
     tests:
       - web/tests/fixtures/scroll-gesture.tsx
       - web/tests/scroll-gesture-browser.py
+      - web/tests/session-scroll-intent-checks.ts
       - web/tests/session-virtualization.tsx
       - web/tests/reading-browser.py
       - web/tests/session-window.test.mjs
