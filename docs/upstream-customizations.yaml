@@ -28808,3 +28808,17 @@ groups:
       - 'web/src/components/workspace/WorkspaceBoard.tsx:task.workspaceRecentSessions'
       - 'web/src/layout/ProjectNavigation.tsx:export function ProjectPicker'
       - 'web/src/app/AppRootView.tsx:<MobileNavigation'
+
+  - id: G-WUV
+    title: Project Router 取消逐卡授权与返修治理实施方案
+    kind: docs
+    symptom: 点击项目任务状态跳到权限恢复面板，依赖续接与重复返工混在同一计数，执行状态相互矛盾。
+    why: 固定旧试点退出边界、任务工作树取舍、证据复用和停止重复派发的验收用例，防止只隐藏按钮或误删执行回执。
+    files:
+      - docs/plans/2026-12-28-project-router-task-management.md
+    tests:
+      - web/tests/managed-task-list.test.ts
+      - server/internal/kanban/project_repair_test.go
+    anchors:
+      - 'docs/plans/2026-12-28-project-router-task-management.md:同一缺陷没有新事实时，新增写入派发为零。'
+      - 'docs/plans/2026-12-28-project-router-task-management.md:任务整行只有一个详情入口。'
