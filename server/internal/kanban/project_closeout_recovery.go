@@ -55,7 +55,7 @@ func (r *projectActionResume) verifyCloseoutReceipt(ctx context.Context, p proje
 		if !found || receipt.Status != CompletionStatusCompleted || receipt.DecisionID != p.Decision || receipt.RunID != p.Args.RunID {
 			return missing("original completion receipt unavailable or mismatched")
 		}
-		task, err := r.store.GetTask(ctx, p.Args.TaskID)
+		task, err := readAcceptanceTask(ctx, r.store, p.Args.TaskID)
 		if err != nil {
 			return err
 		}

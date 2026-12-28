@@ -106,7 +106,8 @@ func (s *Service) requestProjectRepair(ctx context.Context, rootID, taskID, runI
 	row.Input["user_answer"] = instruction
 	row.Input["user_answer_activity_id"] = routerNodeAnswerPrefix + "project-repair"
 	row.NotBefore = ""
-	repairCtx := context.WithValue(ctx, projectRepairGuardKey{}, true)
+	repairGate := &projectRepairGateState{}
+	repairCtx := context.WithValue(context.WithValue(ctx, projectRepairGuardKey{}, true), projectRepairGateStateKey{}, repairGate)
 	next := resumedNode(run, row)
 	if row.Status == RunflowNodeFail {
 		if kind, _ := classifySupervisionFailure(row); kind != SupervisionFailureQuota {
@@ -133,6 +134,11 @@ func (s *Service) requestProjectRepair(ctx context.Context, rootID, taskID, runI
 		return RunflowNode{}, err
 	}
 	_ = store.AddEvent(ctx, TaskEvent{ID: newID("event"), TaskID: task.ID, Type: "workflow_node_retried", Payload: eventPayload(map[string]any{"graph_node_id": row.NodeID, "node_id": retried.ID, "execution_gen": retried.ExecutionGen, "reason": "project_repair", "session_mode": mode}), CreatedAt: time.Now().UTC()})
+	if repairGate.hit {
+		// 满额：返修指令已排队（节点重排 + project_exec_queue），任务保持 pending，
+		// 释放后补位放行再唤醒，不抢占在跑任务。
+		return retried, nil
+	}
 	if err = s.WakeRunflow(ctx, rootID, taskID, "project_repair"); err != nil {
 		return RunflowNode{}, err
 	}
@@ -176,6 +182,12 @@ func guardProjectRepairTx(ctx context.Context, tx *sql.Tx, run *Runflow, row Run
 	}
 	if count != 0 {
 		return fmt.Errorf("%w: task has an unanswered question", ErrRunflowNodeNotActionable)
+	}
+	// 项目并发闸（Task-306）：返修是重新开始执行，在 writer lock 内原子判定；
+	// 满额时节点照常重排、任务保持 pending 并登记排队，提交后由补位放行，
+	// 不抢占在跑任务，也不整单回滚吞掉返修指令。
+	if err := gateProjectExecInTx(ctx, tx, run.TaskID, now, repairGateFrom(ctx)); err != nil {
+		return err
 	}
 	stamp := now.Format(time.RFC3339Nano)
 	result, err := tx.ExecContext(ctx, `UPDATE tasks SET status=?, updated_at=?, started_at=CASE WHEN started_at='' THEN ? ELSE started_at END, archived_at='', archive_dismissed_at='', completed_at='' WHERE id=? AND status=?`, StatusRunning, stamp, stamp, run.TaskID, StatusPending)

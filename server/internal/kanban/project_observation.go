@@ -196,7 +196,7 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 
 func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec {
 	return RouterToolSpec{Name: "project_inspect", Object: RouterToolTask, Action: "inspect_project", Class: RouterToolRead, Mutability: RouterToolReadOnly,
-		Description: "只读。preflight 接管归属、有效期、代次和阻塞原因，默认当前试点；plan 项目计划；pending 未处理审批和问题；approvals 审批记录；events 任务事件；routing 调度事件；wake 项目主对话唤醒收据；worktrees 工作树；nodes 节点状态、模型与进度时间；runs 执行版本；receipts 节点事件；acceptance 验收证据，review 独立复核，usage 用量，config 模型和推理档位，schedules 定时检查，check_report 读取当前 Run 的指定节点 JUnit（提供 task、run_id、node_id），check_status 核对原报告是否失效。按 task（ID 或 #编号）过滤，offset 翻页。无记录不能推断执行成功。",
+		Description: "只读。preflight 接管归属、有效期、代次和阻塞原因，默认当前试点；plan 项目计划；pending 未处理审批和问题；approvals 审批记录；events 任务事件；routing 调度事件；wake 项目主对话唤醒收据；worktrees 工作树；nodes 节点状态、模型与进度时间；runs 执行版本；receipts 节点事件，按 delivery_id 核对纠偏排队和续聊投递，执行结果另验；acceptance 验收证据，review 独立复核，usage 用量，config 模型和推理档位，schedules 定时检查，check_report 读取当前 Run 的指定节点 JUnit（提供 task、run_id、node_id），check_status 核对原报告是否失效。按 task（ID 或 #编号）过滤，offset 翻页。无记录不能推断执行成功。",
 		InputSchema: objectSchema(map[string]any{
 			"view":   map[string]any{"type": "string", "enum": []string{"preflight", "plan", "pending", "approvals", "events", "routing", "wake", "worktrees", "nodes", "runs", "receipts", "acceptance", "review", "usage", "config", "schedules", "check_report", "check_status"}},
 			"run_id": map[string]any{"type": "string"}, "node_id": map[string]any{"type": "string"}, "task": projectTaskSelectorSchema(), "offset": map[string]any{"type": "integer", "minimum": 0},
@@ -331,8 +331,17 @@ func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec 
 			case "nodes":
 				query = `SELECT r.task_id,r.id run_id,n.id node_run_id,n.node_id,n.agent,n.model,n.status,n.pending_reason,cast(n.execution_gen as text) execution_gen,n.worktree_id,n.not_before,n.started_at,n.last_output_at,n.finished_at,n.updated_at FROM runflow_nodes n JOIN runflows r ON r.id=n.run_id JOIN tasks t ON t.id=r.task_id WHERE t.root_id=? AND (?='' OR t.id=?) ORDER BY n.updated_at DESC,n.id DESC`
 			case "receipts":
-				query = `SELECT r.task_id,e.run_id,e.node_run_id,e.node_id,e.type,cast(e.seq as text) seq,e.created_at FROM runflow_events e JOIN runflows r ON r.id=e.run_id JOIN tasks t ON t.id=r.task_id WHERE t.root_id=? AND (?='' OR t.id=?) ORDER BY e.created_at DESC,e.run_id,e.seq DESC`
+				query = `SELECT r.task_id,e.run_id,e.node_run_id,e.node_id,e.type,cast(e.seq as text) seq,e.created_at,
+ CASE WHEN json_valid(e.payload_json) THEN CASE WHEN json_type(e.payload_json,'$.execution_gen')='integer'
+ THEN cast(json_extract(e.payload_json,'$.execution_gen') AS text) END END execution_gen,
+ CASE WHEN e.type IN ('node_correction_queued','node_correction_delivered') AND json_valid(e.payload_json)
+ THEN json_extract(e.payload_json,'$.delivery_id') END delivery_id FROM runflow_events e JOIN runflows r ON r.id=e.run_id JOIN tasks t ON t.id=r.task_id WHERE t.root_id=? AND (?='' OR t.id=?) ORDER BY e.created_at DESC,e.run_id,e.seq DESC`
 			case "acceptance":
+				if taskID != "" {
+					if recovery := turn.holder.service.TaskAcceptanceRecovery(ctx, turn.RootID, taskID); recovery != nil {
+						out["recovery"] = recovery
+					}
+				}
 				query = `SELECT a.task_id,a.run_id,a.node_id,a.status,a.id item_id,a.evidence_class,a.evidence_ref,a.updated_at FROM task_acceptance_items a JOIN tasks t ON t.id=a.task_id WHERE t.root_id=? AND (?='' OR t.id=?) ORDER BY a.updated_at DESC,a.id`
 			case "worktrees":
 				query = `SELECT w.task_id,w.worktree_id,w.branch,w.state,w.node_run_id FROM task_worktrees w JOIN tasks t ON t.id=w.task_id WHERE t.root_id=? AND (?='' OR t.id=?) ORDER BY w.updated_at DESC,w.task_id,w.worktree_id`

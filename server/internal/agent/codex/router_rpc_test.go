@@ -161,3 +161,28 @@ func TestRouterTurnOutputSchemaIsolation(t *testing.T) {
 		})
 	}
 }
+
+func TestRouterStructuredMessageBoundary(t *testing.T) {
+	const msg = `{"method":"item/completed","params":{"threadId":"t","turnId":"v","item":{"type":"agentMessage","text":"piece"}}}
+`
+	for _, structured := range []bool{false, true} {
+		ctx := t.Context()
+		if structured {
+			ctx = types.WithRouterOutputSchema(ctx, json.RawMessage(`{"type":"object"}`))
+		}
+		var got []string
+		s := routerSession{model: "astra", tools: routerWireTestSpecs(), update: func(e types.Event) {
+			if chunk, ok := e.Data.(types.MessageChunk); ok {
+				got = append(got, chunk.Content)
+			}
+		}}
+		err := s.exchange(ctx, strings.NewReader(readyRouter+msg+msg+doneRouter), &bytes.Buffer{}, "brief")
+		if structured {
+			if err == nil || !strings.Contains(err.Error(), "multiple") || len(got) != 1 {
+				t.Fatalf("structured: %v %v", got, err)
+			}
+		} else if err != nil || strings.Join(got, "|") != "piece|piece" {
+			t.Fatalf("ordinary: %v %v", got, err)
+		}
+	}
+}

@@ -19,12 +19,17 @@ type TaskStore struct {
 	intakeSchemaReady bool
 	planSchemaMu      sync.Mutex
 	planSchemaReady   bool
+	dispatchSchemaMu  sync.Mutex
+	dispatchSchemaOK  bool
 	root              fs.RootInfo
 	db                *sql.DB
 	now               func() time.Time
 	// keepLegacyOutbox 只由 legacy drill 打开：drill 要把旧行分类成报告，
 	// 不做破坏性删除。生产路径永远是 false。
 	keepLegacyOutbox bool
+	// onExecRelease 由 Service 注入：任务离开 running 后事件驱动地补位排队。
+	// 未注入（测试夹具、drill）时补位只靠 sweep 拍，不阻塞状态写入。
+	onExecRelease func(ctx context.Context, rootID, taskID string)
 }
 
 type ListTasksOptions struct {
@@ -216,16 +221,26 @@ func (s *TaskStore) UpdateTaskStatus(ctx context.Context, taskID, status string,
 	if !taskStatusAllowed(status) {
 		return fmt.Errorf("%w: %q (task statuses are pending/running/success/cancelled)", ErrTaskStatusRetired, status)
 	}
-	now := s.now().UTC().Format(time.RFC3339Nano)
-	set := []string{"status = ?", "updated_at = ?"}
-	args := []any{status, now}
+	now := s.now().UTC()
 	if status == StatusRunning {
-		set = append(set, "started_at = CASE WHEN started_at = '' THEN ? ELSE started_at END")
-		args = append(args, now)
+		// 项目并发闸：running 写入在 IMMEDIATE 事务里原子判定占用，满额排队。
+		if err := s.admitProjectExecution(ctx, strings.TrimSpace(taskID), completed, now); err != nil {
+			return err
+		}
+		return nil
 	}
+	// 释放检测：离开 running 的记录一次事件驱动补位（提交后、不阻塞调用方）。
+	released := ""
+	var current string
+	if err := s.db.QueryRowContext(ctx, `SELECT status FROM tasks WHERE id=?`, strings.TrimSpace(taskID)).Scan(&current); err == nil && current == StatusRunning {
+		released = strings.TrimSpace(taskID)
+	}
+	stamp := now.Format(time.RFC3339Nano)
+	set := []string{"status = ?", "updated_at = ?"}
+	args := []any{status, stamp}
 	if completed {
 		set = append(set, "completed_at = ?")
-		args = append(args, now)
+		args = append(args, stamp)
 	}
 	// 归档只属于终态任务：任何把任务拉回非终态的写入（重开、恢复、新的执行轮）
 	// 都必须顺手清掉归档标记，否则卡片会「明明在跑却躺在归档组里」。
@@ -236,7 +251,13 @@ func (s *TaskStore) UpdateTaskStatus(ctx context.Context, taskID, status string,
 	}
 	args = append(args, strings.TrimSpace(taskID))
 	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET `+strings.Join(set, ", ")+` WHERE id = ?`, args...)
-	return err
+	if err != nil {
+		return err
+	}
+	if released != "" && s.onExecRelease != nil {
+		s.onExecRelease(ctx, s.root.ID, released)
+	}
+	return nil
 }
 
 // ReopenTask 把终态任务放回「待处理」。只动状态与 completed_at：

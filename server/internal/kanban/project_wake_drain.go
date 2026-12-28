@@ -4,17 +4,17 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"strings"
 	"time"
 )
 
-// Project Router 8b 冻结收尾（G-WTQ）：冻结后只按原请求、原任务与代次证据
+// Project Router 8b 冻结及归档收尾（G-WTQ）：只按原请求、原任务与代次证据
 // 读出原认领并结清，不重调模型、不重投。收到或消费都不算处理，缺证保持阻塞。
 
 type taskWakeDrainWakeup struct {
 	rootID, projectID, sessionKey, runID string
 	sourceKind, sourceID, changeVersion  string
 	reason, status, claimedBy, ownerRef  string
+	archived                             bool
 }
 
 func loadTaskWakeDrainWakeup(ctx context.Context, q messageQueueExecer,
@@ -22,20 +22,23 @@ func loadTaskWakeDrainWakeup(ctx context.Context, q messageQueueExecer,
 	var w taskWakeDrainWakeup
 	err := q.QueryRowContext(ctx, `
 SELECT root_id, project_id, session_key, run_id, source_kind, source_id,
-       change_version, reason, status, COALESCE(claimed_by,''), owner_ref
-FROM project_wait_wakeups WHERE wakeup_id = ?`, wakeupID).Scan(
+       change_version, reason, status, COALESCE(claimed_by,''), owner_ref,
+       EXISTS (SELECT 1 FROM tasks t WHERE t.root_id=q.root_id AND t.id=q.source_id AND t.archived_at<>'')
+FROM project_wait_wakeups q WHERE wakeup_id = ?
+ AND EXISTS (SELECT 1 FROM project_waits w WHERE w.wait_id=q.wait_id AND w.target_json=q.target_json
+ AND w.project_id=q.project_id AND w.trigger_change_version=q.change_version)
+ AND EXISTS (SELECT 1 FROM project_wait_signals s WHERE s.wait_id=q.wait_id AND s.condition_id='change'
+ AND s.source_kind=q.source_kind AND s.source_id=q.source_id AND s.change_version=q.change_version
+ AND s.run_id=q.run_id AND s.reason=q.reason)`, wakeupID).Scan(
 		&w.rootID, &w.projectID, &w.sessionKey, &w.runID, &w.sourceKind,
-		&w.sourceID, &w.changeVersion, &w.reason, &w.status, &w.claimedBy, &w.ownerRef)
+		&w.sourceID, &w.changeVersion, &w.reason, &w.status, &w.claimedBy, &w.ownerRef, &w.archived)
 	if errors.Is(err, sql.ErrNoRows) {
 		return taskWakeDrainWakeup{}, false, nil
 	}
-	if err != nil {
-		return taskWakeDrainWakeup{}, false, err
-	}
-	return w, true, nil
+	return w, err == nil, err
 }
 
-// drainFrozenTaskWake 只读核对冻结中的原请求收据、原任务绑定与认领代次证据，
+// drainFrozenTaskWake 只读核对冻结或归档时的原请求收据、原任务绑定与认领代次证据，
 // 证据完整时结清原认领并把原唤醒行收口为已送达。证据缺失或未处理时原样保留。
 func (s *Service) drainFrozenTaskWake(ctx context.Context, store *TaskStore,
 	r *taskWakeRow, now time.Time) (bool, error) {
@@ -52,11 +55,10 @@ func (s *Service) drainFrozenTaskWake(ctx context.Context, store *TaskStore,
 	if err != nil {
 		return false, err
 	}
-	rollback := func() { _ = tx.Rollback() }
+	defer tx.Rollback()
 
 	wakeup, found, err := loadTaskWakeDrainWakeup(ctx, tx, r.wakeID)
 	if err != nil {
-		rollback()
 		return false, err
 	}
 	ownerRef := "task-wake:" + r.target.UserID
@@ -67,65 +69,60 @@ func (s *Service) drainFrozenTaskWake(ctx context.Context, store *TaskStore,
 		wakeup.rootID != rootID || wakeup.sessionKey != r.target.SessionKey ||
 		wakeup.sourceKind != string(taskWakeSource) || wakeup.sourceID != r.TaskID ||
 		wakeup.changeVersion == "" || wakeup.changeVersion != r.cursor ||
-		wakeup.reason == "" || wakeup.ownerRef != ownerRef {
-		rollback()
+		wakeup.reason == "" || wakeup.ownerRef != ownerRef ||
+		r.wakeID != projectWaitWakeupID(r.waitID, taskWakeSource, r.TaskID, r.cursor) {
 		return false, nil
 	}
 
 	rec, ok, err := loadCutoverRecordTx(ctx, tx, rootID, r.TaskID)
-	if err != nil {
-		rollback()
+	if err != nil || !ok || rec.owner != ProjectCutoverSideProject {
 		return false, err
 	}
-	if !ok || rec.phase != ProjectCutoverPhaseFrozen {
-		rollback()
+	// 归档只撤销登记，冻结才推进代次。两条路径都只认发送时的代次。
+	generation := rec.generation
+	if rec.phase == ProjectCutoverPhaseFrozen {
+		generation--
+	} else if rec.phase != ProjectCutoverPhaseActive || !wakeup.archived {
 		return false, nil
 	}
 	claim, found, err := loadCutoverClaimTx(ctx, tx, rootID, r.TaskID, request)
 	if err != nil {
-		rollback()
 		return false, err
 	}
-	if !found || claim.Side != ProjectCutoverSideProject || rec.owner != claim.Side ||
+	if !found || rec.owner != claim.Side ||
 		claim.State != ProjectCutoverClaimClaimed && claim.State != ProjectCutoverClaimUnknown &&
 			claim.State != ProjectCutoverClaimResolved {
-		rollback()
 		return false, nil
 	}
-	if claim.Generation != rec.generation-1 ||
+	if claim.Generation != generation || claim.RunID != "" && claim.RunID != wakeup.runID ||
 		claim.BindingRevision != rec.binding.Revision ||
 		claim.BindingHash != projectCutoverBindingDigest(rec.binding) {
-		rollback()
 		return false, nil
 	}
 
-	// A native subscription is scoped to the generation before the freeze.
 	if p := r.project; p != nil && (p.Kind != "project_task_wake" ||
 		p.ProjectID != rec.binding.ProjectID || wakeup.projectID != p.ProjectID ||
 		p.Generation != claim.Generation || p.Revision != claim.BindingRevision) {
-		rollback()
 		return false, nil
 	}
 
 	inbox, err := loadProjectInboxRow(ctx, tx, request)
 	if errors.Is(err, ErrProjectInboxNotFound) {
-		rollback()
 		return false, nil
 	}
 	if err != nil {
-		rollback()
 		return false, err
 	}
 	receipt := inbox.receipt
 	if receipt.RequestID != request || receipt.RootID != rootID ||
 		receipt.ProjectID != rec.binding.ProjectID ||
 		receipt.BindingVersion != rec.binding.Revision ||
-		receipt.SessionKey == "" ||
-		receipt.State != ProjectInboxProcessed || receipt.TurnID == "" ||
-		receipt.PayloadHash == "" ||
-		strings.TrimSpace(receipt.ProcessEvidence) == "" || inbox.payloadJSON == "" {
-		rollback()
+		receipt.State != ProjectInboxProcessed {
 		return false, nil
+	}
+	valid, err := matchesTaskWakeConfirmation(ctx, tx, inbox)
+	if err != nil || !valid {
+		return false, err
 	}
 	payload, err := parseProjectTaskEventPayload(inbox.payloadJSON)
 	if err != nil || payload.RootID != rootID ||
@@ -137,7 +134,6 @@ func (s *Service) drainFrozenTaskWake(ctx context.Context, store *TaskStore,
 		payload.ContextKey != ProjectMainContextKey ||
 		payload.Target.UserID != r.target.UserID ||
 		payload.Target.SessionKey != r.target.SessionKey {
-		rollback()
 		return false, nil
 	}
 	var matched *projectTaskEventPayloadEvent
@@ -146,18 +142,30 @@ func (s *Service) drainFrozenTaskWake(ctx context.Context, store *TaskStore,
 			continue
 		}
 		if matched != nil {
-			rollback()
 			return false, nil
 		}
 		matched = &payload.Events[i]
 	}
 	if matched == nil || matched.Reason != wakeup.reason || matched.RunID != wakeup.runID ||
 		matched.Version != "" && matched.Version != wakeup.changeVersion {
-		rollback()
 		return false, nil
 	}
+	if wakeup.archived {
+		var bound bool
+		err := tx.QueryRowContext(ctx, `SELECT COALESCE(e.runflow_id,'')=?
+ AND (?='' OR EXISTS(SELECT 1 FROM runflows WHERE id=? AND task_id=t.id))
+ FROM tasks t LEFT JOIN task_execution_engines e ON e.task_id=t.id
+ WHERE t.root_id=? AND t.id=? AND t.task_number=? AND t.archived_at<>''`,
+			wakeup.runID, wakeup.runID, wakeup.runID, rootID, r.TaskID, matched.Number).Scan(&bound)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		if err != nil || !bound {
+			return false, err
+		}
+	}
 	event := *matched
-	rollback()
+	_ = tx.Rollback()
 
 	state, err := store.ProjectCutover().ResolveTask(ctx, rootID, r.TaskID)
 	if err != nil {
@@ -166,7 +174,7 @@ func (s *Service) drainFrozenTaskWake(ctx context.Context, store *TaskStore,
 		}
 		return false, err
 	}
-	if state.Phase != ProjectCutoverPhaseFrozen || state.Owner != claim.Side ||
+	if state.Phase != rec.phase || state.Owner != claim.Side ||
 		state.Generation != rec.generation || state.Binding != rec.binding {
 		return false, nil
 	}
@@ -186,9 +194,9 @@ func (s *Service) drainFrozenTaskWake(ctx context.Context, store *TaskStore,
 	}
 
 	if claim.State == ProjectCutoverClaimResolved {
-		result, ok := parseTaskWakeClaimResult(claim, request)
-		if !ok || result != TaskWakeDelivered {
-			return false, nil
+		expected, err := taskWakeClaimEvidenceJSON(claim.Side, request, TaskWakeDelivered, &receipt)
+		if err != nil || claim.EvidenceJSON != expected {
+			return false, err
 		}
 	} else if err := settleTaskWakeClaims(ctx, store, []taskWakeClaimRef{{
 		taskID: r.TaskID, effectID: request, side: claim.Side,
@@ -203,7 +211,10 @@ func (s *Service) drainFrozenTaskWake(ctx context.Context, store *TaskStore,
 		Number: event.Number, RootID: rootID, Phase: event.Phase,
 		Attempt: event.Attempt, At: event.At, Version: event.Version,
 	}
-	settled.cursor = wakeup.changeVersion
+	if wakeup.archived {
+		// 错误或停滞可能早于完成。只结束原唤醒，不走非终态事件的重新订阅。
+		return finishArchivedTaskWake(ctx, store, settled, now)
+	}
 	if err := store.settleTaskWakes(ctx, []taskWakeRow{settled}, request, now,
 		TaskWakeDelivered, false, ""); err != nil {
 		return false, err
@@ -211,40 +222,60 @@ func (s *Service) drainFrozenTaskWake(ctx context.Context, store *TaskStore,
 	return true, nil
 }
 
-// taskWakeFrozenClaimHold 阻止冻结中的旧行在任务更新、归档或缺失时被提前清理：
-// 原认领未结清前保留原唤醒行，等待原请求取得处理证据后由收尾入口结清。
-func taskWakeFrozenClaimHold(ctx context.Context, store *TaskStore, r *taskWakeRow) (bool, error) {
-	if r == nil || r.wakeID == "" || r.request == "" || r.TaskID == "" {
-		return false, nil
-	}
-	var status, claimedBy string
-	err := store.db.QueryRowContext(ctx, `
-SELECT status, COALESCE(claimed_by,'') FROM project_wait_wakeups WHERE wakeup_id = ?`,
-		r.wakeID).Scan(&status, &claimedBy)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
+func matchesTaskWakeConfirmation(ctx context.Context, tx *sql.Tx, inbox projectInboxRow) (bool, error) {
+	r := inbox.receipt
+	msg, err := findExistingProjectDialogMessage(ctx, tx, r.RootID, r.ProjectID, ProjectMainContextKey,
+		projectTaskEventClientMessageID(r.RequestID), "")
+	if err != nil || msg == nil {
 		return false, err
 	}
-	if status != "claimed" || claimedBy != r.request {
+	if msg.ID == "" || msg.ReplyID != projectDialogInboxRequestID(msg.ID) || r.TurnID != msg.ReplyID ||
+		r.ProcessEvidence != projectTaskEventEvidence(msg.ID) || projectTaskEventReceiptMatches(inbox, *msg) != nil {
 		return false, nil
 	}
-	if err := ensureProjectCutoverSchema(ctx, store.db); err != nil {
-		return false, err
-	}
+	hash, err := projectInboxRequestHash(ProjectInboxRequest{
+		Scope: ProjectInboxScope{RootID: r.RootID, ProjectID: r.ProjectID, SessionKey: r.SessionKey},
+		Body:  inbox.body, PayloadJSON: inbox.payloadJSON, BindingVersion: r.BindingVersion,
+	})
+	return hash == r.PayloadHash, err
+}
+
+func finishArchivedTaskWake(ctx context.Context, store *TaskStore, row taskWakeRow, now time.Time) (bool, error) {
 	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
 	}
 	defer tx.Rollback()
-	rec, ok, err := loadCutoverRecordTx(ctx, tx, store.root.ID, r.TaskID)
-	if err != nil || !ok || rec.phase != ProjectCutoverPhaseFrozen {
+	stamp := formatProjectWaitTime(now)
+	if err := updateTaskWake(ctx, tx, `UPDATE project_wait_wakeups
+ SET status='done',completed_at=?,updated_at=?,last_error=''
+ WHERE wakeup_id=? AND status='claimed' AND claimed_by=?`, stamp, stamp, row.wakeID, row.request); err != nil {
 		return false, err
 	}
-	claim, found, err := loadCutoverClaimTx(ctx, tx, store.root.ID, r.TaskID, r.request)
-	if err != nil || !found {
+	if err := store.taskWakeStallDeliver(ctx, tx, row.TaskWakeEvent, now); err != nil {
 		return false, err
 	}
-	return claim.State != ProjectCutoverClaimResolved, nil
+	return true, tx.Commit()
+}
+
+// 冻结中的旧认领和归档时已路由到项目的认领均需等原回执。
+// 后者可能来自接管前的普通订阅，不能按会话终态提前取消。
+func taskWakeFrozenClaimHold(ctx context.Context, store *TaskStore, r *taskWakeRow) (bool, error) {
+	if r == nil || r.wakeID == "" || r.request == "" || r.TaskID == "" {
+		return false, nil
+	}
+	if err := ensureProjectCutoverSchema(ctx, store.db); err != nil {
+		return false, err
+	}
+	var hold bool
+	err := store.db.QueryRowContext(ctx, `SELECT EXISTS (
+ SELECT 1 FROM project_wait_wakeups w
+ JOIN project_task_cutover c ON c.root_id=w.root_id AND c.task_id=w.source_id
+ JOIN project_task_cutover_claims a ON a.root_id=c.root_id AND a.task_id=c.task_id AND a.effect_id=w.claimed_by
+ WHERE w.wakeup_id=? AND w.status='claimed' AND w.claimed_by=? AND c.root_id=? AND c.task_id=?
+ AND ((c.phase=? AND a.state<>?) OR (a.side=? AND EXISTS (
+ SELECT 1 FROM tasks t WHERE t.root_id=c.root_id AND t.id=c.task_id AND t.archived_at<>''))))`,
+		r.wakeID, r.request, store.root.ID, r.TaskID, ProjectCutoverPhaseFrozen,
+		ProjectCutoverClaimResolved, ProjectCutoverSideProject).Scan(&hold)
+	return hold, err
 }

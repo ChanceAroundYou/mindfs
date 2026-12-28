@@ -443,8 +443,7 @@ function SessionViewerInner({
             {showTailRow ? (
               showWaiting ? (
                 <SessionViewerActionRow
-                  testId="session-bottom-bar"
-                  marginTop={tailMarginTop}
+                  testId="session-bottom-bar" marginTop={tailMarginTop}
                   left={
                     <SessionViewerWaitingIndicator
                       isAwaiting={isAwaiting} isStreaming={isStreaming} isDelegating={isDelegating} isAwaitingAnswer={isAwaitingAnswer}

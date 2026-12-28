@@ -299,6 +299,17 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 	if err != nil || len(posted) != 4 || !strings.Contains(posted[2].Body, task["id"].(string)) || !strings.Contains(posted[3].Body, second["id"].(string)) || !strings.Contains(posted[2].Body, "review example") {
 		t.Fatal("missing handoff", posted, err)
 	}
+	// The workspace hides proposals even before their answers arrive. The
+	// existing management route still returns the exact task handoff.
+	chat := get()
+	if len(chat["messages"].([]any)) != 2 || chat["next_before"] != float64(0) {
+		t.Fatal("handoff leaked into project chat", chat)
+	}
+	logPath := "/api/tasks/project:" + main.ProjectID + "/messages?root_id=" + root.ID
+	log := request("GET", logPath, nil, 200)["messages"].([]any)
+	if len(log) != 4 || log[2].(map[string]any)["id"] != posted[2].ID || log[2].(map[string]any)["body"] != posted[2].Body {
+		t.Fatal("missing internal handoff", log)
+	}
 	create["start_immediately"] = false
 	deferredResult := request("POST", "/api/tasks", create, 200)
 	if deferredResult["project_handoff_pending"] == true {
@@ -339,7 +350,7 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 		t.Fatal(err)
 	}
 	view := get()
-	if view["stop_message_id"] != queued.ID {
+	if view["stop_message_id"] != queued.ID || view["internal_turn"] != true {
 		t.Fatal("missing queued target", view)
 	}
 	for i := 0; i < 2; i++ {
@@ -347,8 +358,12 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 	}
 	after := get()
 	rows := after["messages"].([]any)
+	receipt, err := workspace.Store.ProjectInbox().GetReceipt(ctx, "dialog:"+queued.ID)
+	if err != nil || receipt.State != kanban.ProjectInboxRevoked || receipt.RevokeReason != "user_stopped" {
+		t.Fatal("stop receipt", receipt, err)
+	}
 	if after["active"] != false || after["token"] != paused["token"] || len(after["pilots"].([]any)) != 3 ||
-		rows[len(rows)-1].(map[string]any)["state"] != "stopped" {
+		after["stop_message_id"] == queued.ID || len(rows) != 2 {
 		t.Fatal("stop changed access, pilot or receipt", after)
 	}
 

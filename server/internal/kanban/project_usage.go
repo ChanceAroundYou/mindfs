@@ -97,11 +97,15 @@ func projectTurnEvidence(ctx context.Context, t *ProjectContextTurn, store *Task
 			if err != nil {
 				return "", errors.New("REVIEW_UNAVAILABLE")
 			}
-			if review.Status == "passed" && !isTerminalStatus(card.Status) {
-				_, _, _, gap := checkProjectCloseout(ctx, svc, store, t.RootID, "complete_task", projectCloseoutArgs{TaskID: task, RunID: runIDOf(run)})
-				out["completion_ready"] = gap == nil
-				if gap != nil {
-					detail, _ := redactRouterReadContent(gap.Error())
+			recovery, gap := svc.acceptanceRecovery(ctx, store, card, run, review)
+			if recovery.State != "" {
+				out["recovery"] = recovery
+				out["completion_ready"] = recovery.ready()
+				if !recovery.ready() {
+					detail := recovery.State
+					if gap != nil {
+						detail, _ = redactRouterReadContent(gap.Error())
+					}
 					out["completion_gap"], _ = truncateRouterReadContent(detail, 2000)
 				}
 			}

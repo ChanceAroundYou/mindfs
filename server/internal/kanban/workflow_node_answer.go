@@ -150,8 +150,14 @@ func (s *Service) AnswerWaitingWorkflowNodeWithSession(ctx context.Context, root
 	}); err != nil {
 		return RunflowNode{}, false, err
 	}
+	queued := false
 	if err := store.UpdateTaskStatus(ctx, task.ID, StatusRunning, false); err != nil {
-		return RunflowNode{}, false, err
+		// 并发闸满额：答复已经落进节点行（上面已提交），只是接续执行排队。
+		// 不把满额当成答复失败，也不释放已领取的答复。
+		if !errors.Is(err, ErrProjectExecLimitReached) {
+			return RunflowNode{}, false, err
+		}
+		queued = true
 	}
 	_ = store.AddEvent(ctx, TaskEvent{
 		ID: newID("event"), TaskID: task.ID, Type: "workflow_node_answered",
@@ -162,8 +168,10 @@ func (s *Service) AnswerWaitingWorkflowNodeWithSession(ctx context.Context, root
 		}),
 		CreatedAt: time.Now().UTC(),
 	})
-	if err := s.WakeRunflow(ctx, rootID, task.ID, "answer"); err != nil {
-		return RunflowNode{}, false, err
+	if !queued {
+		if err := s.WakeRunflow(ctx, rootID, task.ID, "answer"); err != nil {
+			return RunflowNode{}, false, err
+		}
 	}
 	return answered, true, nil
 }

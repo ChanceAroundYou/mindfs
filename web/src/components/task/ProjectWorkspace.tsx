@@ -41,7 +41,7 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
   const showBoard = mode === "board" || (!mobile && mode === "split");
   const header = useContext(ProjectWorkspaceHeader);
   const [edit, setEdit] = useState<{ id: number; content: string } | null>(null);
-  const { view } = w;
+  const { view, pendingMessage, awaiting } = w;
   const unverified = w.history.some(msg => msg.state === "unverified");
   const key = JSON.stringify(["project", node, root]);
   const [agent, ...model] = (view?.model || "router").split(" ");
@@ -64,10 +64,9 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
     return rows;
   }, [w.history, w.sending]);
   const session = useMemo(() => ({
-    key, name, agent, model: view?.model.split(" ").slice(1).join(" "), _nodeId: node, exchanges, pending: w.pending,
-  }), [key, name, agent, view?.model, node, exchanges, w.pending]);
+    key, name, agent, model: view?.model.split(" ").slice(1).join(" "), _nodeId: node, exchanges, pending: awaiting,
+  }), [key, name, agent, view?.model, node, exchanges, awaiting]);
   const input = projectInputLabel(view?.session_status);
-  const pendingMessage = w.sending || w.history.find(msg => msg.id === view?.stop_message_id);
   const canSend = Boolean(view) && !w.busy && w.error !== "load";
   const controls = (
     <div className="pr-tabs">
@@ -121,8 +120,8 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
               waitingLabel: pendingMessage ? t(pendingMessage.state === "sending" ? "pr.sending" :
                 pendingMessage.state === "received" ? "pr.msg.received" : "pr.waiting") : undefined,
               inputLabel: input ? t("pr.turnInput", { count: input }) : undefined,
-              before: w.more ? (
-                <button className="pr-older" disabled={w.busy} onClick={() => void w.refresh(w.history[0]?.seq)}>
+              before: w.nextBefore ? (
+                <button className="pr-older" disabled={w.busy} onClick={() => void w.refresh(w.nextBefore)}>
                   {t("pr.older")}
                 </button>
               ) : null,
@@ -131,10 +130,10 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
           />
           <ActionBar
             currentRootId={root}
-            currentSession={{ key, session_key: view?.session_key, pending: Boolean(view?.stop_message_id) && canSend, name, type: "chat", agent, model: session.model, effort: view?.effort, projectAgent, root_id: root, projectNodeId: node, projectCompact: w.pending ? view?.session_status?.compact : undefined }}
+            currentSession={{ key, session_key: view?.session_key, pending: Boolean(w.stopId) && canSend, name, type: "chat", agent, model: session.model, effort: view?.effort, projectAgent, root_id: root, projectNodeId: node, projectCompact: awaiting ? view?.session_status?.compact : undefined }}
             status={canSend ? "connected" : "disconnected"}
             editDraftRequest={edit}
-            inputHistory={w.history.map(msg => msg.body)}
+            inputHistory={w.history.map(msg => msg.body).filter(body => body.trim())}
             mobileEnterKeySends={w.mobileEnterKeySends}
             sendShortcut={w.sendShortcut}
             onSendMessage={w.send}

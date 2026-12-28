@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 )
 
@@ -100,7 +101,7 @@ func projectCloseoutRun(ctx context.Context, store *TaskStore, taskID string) *p
 				data.Truncated = true
 				break
 			}
-			if !projectHintID(node.NodeRunID) || !projectHintID(node.NodeID) || !workflowNodeStatusValid(node.Status) {
+			if !projectNodeRunID(node.NodeRunID) || !projectHintID(node.NodeID) || !workflowNodeStatusValid(node.Status) {
 				continue
 			}
 			data.Nodes = append(data.Nodes, node)
@@ -136,4 +137,21 @@ func projectHintTaskStatus(s string) bool {
 		return true
 	}
 	return false
+}
+
+// The driver emits run:node:loop:iteration. Imported rows may instead have
+// an opaque ID. Keep the stricter hint grammar for all other fields.
+func projectNodeRunID(id string) bool {
+	if projectHintID(id) {
+		return true
+	}
+	if len(id) > 128 {
+		return false
+	}
+	parts := strings.Split(id, ":")
+	if len(parts) != 4 || !projectHintID(parts[0]) || !projectHintID(parts[1]) || (parts[2] != "" && !projectHintID(parts[2])) {
+		return false
+	}
+	_, err := strconv.ParseUint(parts[3], 10, 63)
+	return err == nil
 }

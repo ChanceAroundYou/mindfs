@@ -12,11 +12,13 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"mindfs/server/internal/agent/types"
 )
 
 // Even with environments disabled some Codex builds inject additional_tools
 // (including code mode). Limit both the advertised schema and incoming events.
-func (s *routerSession) startProvider(ctx context.Context) (string, func(), error) {
+func (s *routerSession) startProvider(ctx context.Context, abort context.CancelCauseFunc) (string, func(), error) {
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return "", nil, err
@@ -29,6 +31,12 @@ func (s *routerSession) startProvider(ctx context.Context) (string, func(), erro
 			return
 		}
 		if err := s.forwardResponses(w, r); err != nil {
+			// An app-server may wait for a retry after a rejected stream.
+			// A structured review must fail on the original protocol error.
+			if types.RouterOutputSchemaFromContext(ctx) != nil {
+				abort(err)
+				return
+			}
 			s.mu.Lock()
 			if s.providerErr == nil {
 				s.providerErr = err
@@ -55,7 +63,7 @@ func (s *routerSession) forwardResponses(w http.ResponseWriter, r *http.Request)
 		w.WriteHeader(http.StatusBadRequest)
 		return errors.New("invalid router request body")
 	}
-	body, err := routerModelRequest(b, s.model, s.tools)
+	body, err := routerModelRequest(r.Context(), b, s.model, s.tools)
 	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		return err
@@ -90,7 +98,13 @@ func (s *routerSession) forwardResponses(w http.ResponseWriter, r *http.Request)
 	if usage != nil {
 		events = io.TeeReader(events, usage)
 	}
-	if err := copyRouterEvents(w, events, s.tools); err != nil {
+	if err := copyRouterEvents(r.Context(), w, events, s.tools); err != nil {
+		if stats := types.ReviewOutputFromContext(r.Context()); stats != nil {
+			stats.StreamErrors.Add(1)
+			if errors.Is(err, io.ErrUnexpectedEOF) {
+				stats.Truncated.Add(1)
+			}
+		}
 		// Never let a truncated or rejected stream look like a successful turn.
 		fmt.Fprint(w, "data: {\"type\":\"error\",\"code\":\"invalid_response\",\"message\":\"Codex router rejected provider stream\"}\n\n")
 		return fmt.Errorf("router provider stream: %w", err)

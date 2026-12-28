@@ -3,6 +3,7 @@ package codex
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,7 +17,7 @@ import (
 
 // Router 的 app-server 可能把内置工具与动态工具一起编码为 additional_tools。
 // 只采用本回合服务端登记的定义，不合并 CLI 或上游给出的工具面。
-func routerModelRequest(body []byte, model string, tools []types.ToolSpec) ([]byte, error) {
+func routerModelRequest(ctx context.Context, body []byte, model string, tools []types.ToolSpec) ([]byte, error) {
 	req, err := routerWireObject(body)
 	if err != nil || strings.TrimSpace(model) == "" || req["model"] != model || req["stream"] != true {
 		return nil, errors.New("router requires a streaming request for its configured model")
@@ -67,6 +68,14 @@ func routerModelRequest(body []byte, model string, tools []types.ToolSpec) ([]by
 	delete(req, "additional_tools")
 	req["input"], req["tools"] = kept, defs
 	req["parallel_tool_calls"], req["tool_choice"] = false, "auto"
+	if stats := types.ReviewOutputFromContext(ctx); stats != nil {
+		stats.Requests.Add(1)
+		text, _ := req["text"].(map[string]any)
+		format, _ := text["format"].(map[string]any)
+		if format["type"] == "json_schema" && format["strict"] == true {
+			stats.Strict.Add(1)
+		}
+	}
 	return json.Marshal(req)
 }
 
@@ -88,7 +97,7 @@ func newRouterWireFilter(tools []types.ToolSpec) (*routerWireFilter, error) {
 
 // Responses SSE 每个 data 行是一个 JSON 对象。先验再写，保留空行、心跳和
 // event 标签；禁止用额外 CR 或多行拼接让下游解析出不同的事件。
-func copyRouterEvents(w http.ResponseWriter, r io.Reader, tools []types.ToolSpec) error {
+func copyRouterEvents(ctx context.Context, w http.ResponseWriter, r io.Reader, tools []types.ToolSpec) error {
 	filter, err := newRouterWireFilter(tools)
 	if err != nil {
 		return err
@@ -96,6 +105,8 @@ func copyRouterEvents(w http.ResponseWriter, r io.Reader, tools []types.ToolSpec
 	controller := http.NewResponseController(w)
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 8192), 8<<20)
+	structured := types.RouterOutputSchemaFromContext(ctx) != nil
+	review := reviewResponse{stats: types.ReviewOutputFromContext(ctx)}
 	var event string
 	var dataSeen, terminal bool
 	for scanner.Scan() {
@@ -114,6 +125,10 @@ func copyRouterEvents(w http.ResponseWriter, r io.Reader, tools []types.ToolSpec
 				return errors.New("unsupported router SSE event")
 			}
 			event = value
+			// Hold the label until any missing item event has been forwarded.
+			if structured && event == "response.completed" {
+				continue
+			}
 		case field == "data" && !dataSeen:
 			dataSeen = true
 			if value == "[DONE]" {
@@ -130,6 +145,14 @@ func copyRouterEvents(w http.ResponseWriter, r io.Reader, tools []types.ToolSpec
 				}
 				if err := filter.checkEvent(event, payload); err != nil {
 					return err
+				}
+				if structured {
+					if err := review.observe(w, payload); err != nil {
+						return err
+					}
+					if event == "response.completed" {
+						line = "event: response.completed\n" + line
+					}
 				}
 				switch payload["type"] {
 				case "response.completed", "response.failed", "response.incomplete", "error":

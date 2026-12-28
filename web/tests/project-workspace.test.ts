@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
-import { fetchWorkspace, updateWorkspace } from "../src/services/task/projectWorkspace";
-import { mergeExchanges, projectCounts } from "../src/components/task/useProjectWorkspace";
+import { fetchWorkspace, updateWorkspace, type Workspace } from "../src/services/task/projectWorkspace";
+import { mergeExchanges, projectCounts, readChatWindow } from "../src/components/task/useProjectWorkspace";
 vi.mock("../src/services/net/api", () => ({ protectedFetch: (...a: Parameters<typeof fetch>) => fetch(...a) }));
 vi.mock("../src/services/net/nodeRegistry", () => ({
   getNodeById: (id: string) => id === "edge" ? {id,relayUrl:"/relay/edge"} : null,
@@ -38,11 +38,11 @@ describe("project workspace", () => {
     const mock = vi
       .fn()
       .mockResolvedValueOnce(Response.json({ root_id: "other" }))
-      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+      .mockResolvedValueOnce(new Response(null, { status: 204, headers: { "X-Project-Message-ID": "pmsg_user" } }));
     vi.stubGlobal("fetch", mock);
     try {
       await expect(fetchWorkspace("x", "local")).rejects.toThrow();
-      await updateWorkspace("x", "local", "v1", { action: "message", request_id: "one", body: "test" });
+      expect(await updateWorkspace("x", "local", "v1", { action: "message", request_id: "one", body: "test" })).toBe("pmsg_user");
       expect(mock.mock.calls[1][0]).toBe("/api/project-workspace?root_id=x");
       expect(JSON.parse(mock.mock.calls[1][1].body)).toEqual({
         action: "message",
@@ -82,5 +82,63 @@ describe("project workspace", () => {
         { ...t, id: "e", status: "cancelled" },
       ] as any),
     ).toEqual({ total: 2, done: 1, running: 1, waiting: 0 });
+  });
+});
+
+describe("project chat history", () => {
+  const rows = Array.from({length: 65}, (_, i) => ({
+    id: String(i), seq: i * 3 + 1, body: "同文 #297", answer: String(i), state: "processed",
+  }));
+  const read = async (before?: number) => {
+    const candidates = rows.filter(m => !before || m.seq < before);
+    return { project_id: "p", messages: candidates.slice(-30),
+      next_before: candidates.length > 30 ? candidates.at(-30)!.seq : 0 } as Workspace;
+  };
+  it("bridges reconnect bursts and resolves a pending reply outside the latest page", async () => {
+    const pending = { ...rows[2], answer: undefined, state: "consumed" };
+    const prior = [pending, ...rows.slice(3, 34)];
+    const fetch = vi.fn(read);
+    const result = await readChatWindow(fetch, "p", prior);
+    expect(fetch.mock.calls.map(([before]) => before)).toEqual([undefined, rows[35].seq, rows[5].seq]);
+    expect(result.history).toEqual(rows);
+    expect(result.nextBefore).toBe(0);
+  });
+  it("keeps the oldest cursor on poll, follows the server across short pages and stops on exact multiples", async () => {
+    const first = await readChatWindow(read, undefined, []);
+    const older = await readChatWindow(read, "p", first.history, first.nextBefore);
+    expect(older.nextBefore).toBe(rows[5].seq);
+    const poll = await readChatWindow(read, "p", older.history);
+    expect(poll.nextBefore).toBeUndefined();
+    expect(poll.history).toBe(older.history);
+    const exact = await readChatWindow(async () => ({...await read(), next_before: 0}), "p", []);
+    expect(exact.nextBefore).toBe(0);
+    const short = await readChatWindow(async () => ({...await read(), messages:[rows[35]]}), "p", []);
+    expect(short.nextBefore).toBe(rows[35].seq);
+  });
+  it("joins each page's calls only to its own visible message, including tool-only updates", async () => {
+    const call = {id: 1, name: "inspect_task", status: "running"};
+    const hidden = {id: 2, name: "project_inspect", status: "running"};
+    const prior = [{...rows[3], state:"consumed", answer:undefined}];
+    const pages = async (before?: number) => ({
+      ...await read(before), tools: {hidden:[hidden], [before === rows[5].seq ? "3" : "64"]:[call]},
+    });
+    const first = await readChatWindow(pages, "p", prior);
+    expect(first.history[3].tools).toEqual([call]);
+    expect(first.history[64].tools).toEqual([call]);
+    expect(first.history.flatMap(m => m.tools ?? [])).toEqual([call, call]);
+    const done = {...call, status:"complete"};
+    const updated = await readChatWindow(async () => ({...await read(), tools: {"64":[done], hidden:[hidden]}}), "p", first.history);
+    expect(updated.history[64].tools).toEqual([done]);
+    expect(updated.history[3]).toBe(first.history[3]);
+    expect(updated.history[63].tools).toBeUndefined();
+  });
+  it("uses the old cursor only if missing and rejects a stalled read", async () => {
+    const legacy = async () => ({...await read(), next_before: undefined});
+    expect((await readChatWindow(legacy, undefined, [])).nextBefore).toBe(rows[35].seq);
+    await expect(readChatWindow(legacy, "p", [rows[0]])).rejects.toThrow("invalid history cursor");
+  });
+  it("never joins pages across bindings", async () => {
+    const changed = async (before?: number) => ({ ...await read(before), project_id: before ? "other" : "p" });
+    await expect(readChatWindow(changed, "p", [rows[0]])).rejects.toThrow("project changed");
   });
 });

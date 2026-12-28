@@ -195,7 +195,9 @@ func (s *Service) taskWakeStallFact(ctx context.Context, store *TaskStore, r *ta
 		return true, "", true, nil
 	}
 	probeInactive := probeOK && !probe.Active
-	confirmedNoOutput := !outputSeen && !probeInactive && (wmKnown || (probeOK && probe.Active))
+	// A newly completed edit is output even when no text has streamed.
+	// Replayed history sets only the baseline at start.
+	confirmedNoOutput := !outputSeen && !toolProgressAt.After(start) && !probeInactive && (wmKnown || (probeOK && probe.Active))
 	var kind, episode string
 	var anchor time.Time
 	// 已开始输出的任务仍要检测随后失联。只用本次尝试的输出水位，

@@ -61,6 +61,11 @@ func (h *HTTPHandler) handleTaskProjectPilotPreflight(w http.ResponseWriter, r *
 		"eligible":                      result.Pilot.Eligible,
 		"action_authorization_required": result.ActionAuthorizationRequired,
 	}
+	if result.BindingState == kanban.ProjectPilotBindingBound && result.MainSameGeneration && !lifecycleForwarded(r) {
+		if recovery := svc.TaskAcceptanceRecovery(r.Context(), rootID, taskID); recovery != nil {
+			out["recovery"] = recovery
+		}
+	}
 	if result.ExplicitPilot {
 		out["pilot_reason"] = result.Pilot.Reason
 		out["pilot_expired"] = result.PilotExpired

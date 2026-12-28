@@ -156,6 +156,18 @@ func (s *Service) reconcileWorkflowCommentsAfterRunflowNode(ctx context.Context,
 			RunflowNode:     delivery,
 			Prompt:          r.Body,
 		}
+		current, err := store.projectSendCurrent(ctx, task.ID, delivery, r.CommentID)
+		if err != nil || !current {
+			release()
+			if err != nil {
+				return err
+			}
+			// Preserve a stale correction for inspection without blocking newer messages.
+			if err := blockCommentRows(ctx, store, run.TaskID, run.ID, "纠偏目标已换代或换绑", []workflowCommentRow{r}); err != nil {
+				return err
+			}
+			continue
+		}
 		sendErr := store.sendBoundComment(ctx, exec, r, sender)
 		release()
 		if sendErr != nil {
@@ -163,6 +175,12 @@ func (s *Service) reconcileWorkflowCommentsAfterRunflowNode(ctx context.Context,
 			// 下一轮恢复按同一个投递 ID 重试。投递 ID 稳定，接收端能去重，所以
 			// 重发不会变成两次对话；后面的留言也没被跳过，FIFO 照旧。
 			return sendErr
+		}
+		if isProjectCorrection(r.CommentID) {
+			if err := store.confirmProjectCorrection(ctx, exec, r.DeliveryID); err != nil {
+				return err
+			}
+			continue
 		}
 		if err := store.SetWorkflowCommentStatus(ctx, run.TaskID, r.CommentID, ContinueRequestConsumed, r.RunflowNodeID, r.SessionKey); err != nil {
 			return err
@@ -175,7 +193,7 @@ func (s *Service) reconcileWorkflowCommentsAfterRunflowNode(ctx context.Context,
 // 这种回落路径。绑定对不上就不发。
 func (s *TaskStore) sendBoundComment(ctx context.Context, exec WorkflowNodeExecution, r workflowCommentRow, sender WorkflowCommentSender) error {
 	q := s.MessageQueue()
-	target := MessageTarget{TaskID: exec.Task.ID, Kind: MessageTargetNode, RunflowID: exec.RunflowNode.RunID, NodeID: exec.Node.ID, SessionKey: exec.RunflowNode.SessionKey, BindingVersion: exec.RunflowNode.BindingVersion}
+	target := workflowCommentTarget(exec)
 	head, err := q.NextPending(ctx, target)
 	if err != nil {
 		return err
@@ -319,4 +337,9 @@ func noteCommentAttention(ctx context.Context, store *TaskStore, id, taskID, run
 		Payload: eventPayload(payload), CreatedAt: time.Now().UTC(),
 	})
 	return err
+}
+
+func workflowCommentTarget(exec WorkflowNodeExecution) MessageTarget {
+	row := exec.RunflowNode
+	return MessageTarget{TaskID: exec.Task.ID, Kind: MessageTargetNode, RunflowID: row.RunID, NodeID: exec.Node.ID, SessionKey: row.SessionKey, BindingVersion: row.BindingVersion}
 }

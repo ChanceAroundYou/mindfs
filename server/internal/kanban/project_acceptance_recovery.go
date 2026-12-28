@@ -1,0 +1,237 @@
+package kanban
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"strings"
+)
+
+// ProjectAcceptanceRecovery contains only the identifiers and state needed to
+// inspect the original action. It conveys no permission to execute it.
+type ProjectAcceptanceRecovery struct {
+	State        string `json:"state"`
+	TaskID       string `json:"task_id"`
+	RunID        string `json:"run_id"`
+	ActionID     string `json:"action_id,omitempty"`
+	ReviewAbsent bool   `json:"review_absent,omitempty"`
+}
+
+func (v ProjectAcceptanceRecovery) ready() bool {
+	return v.State == "ready" || v.State == "auto_register"
+}
+
+// Reading an ordinary task card also initializes the stall-alert schema.
+// Recovery needs only the original task row, even on an older database.
+func readAcceptanceTask(ctx context.Context, store *TaskStore, id string) (Task, error) {
+	return scanTask(store.db.QueryRowContext(ctx, "SELECT "+taskSelectColumns+" FROM tasks WHERE root_id=? AND id=?", store.root.ID, id))
+}
+
+// TaskAcceptanceRecovery is the read-only workbench projection. Do not call
+// ProjectDeliveryReviewStatus for a running row here: it settles lost owners.
+func (s *Service) TaskAcceptanceRecovery(ctx context.Context, root, id string) *ProjectAcceptanceRecovery {
+	store, err := s.taskStore(root)
+	if err != nil {
+		return nil
+	}
+	task, err := readAcceptanceTask(ctx, store, id)
+	if err != nil || task.RootID != root {
+		return nil
+	}
+	run, current, err := s.runflowForTask(ctx, store, id)
+	if err != nil || current != (run != nil) || run != nil && run.TaskID != id {
+		return nil
+	}
+	v := ProjectAcceptanceRecovery{TaskID: id, RunID: runIDOf(run), State: "unavailable"}
+	var exists bool
+	if err = store.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='project_delivery_reviews')`).Scan(&exists); err != nil {
+		return &v
+	}
+	review := ProjectDeliveryReview{Status: "not_requested"}
+	if exists {
+		review, err = scanProjectReview(store.db.QueryRowContext(ctx, `SELECT `+projectReviewCols+` FROM project_delivery_reviews WHERE task_id=? AND run_id=? ORDER BY rowid DESC LIMIT 1`, id, v.RunID))
+		if errors.Is(err, sql.ErrNoRows) {
+			review.Status = "not_requested"
+		} else if err != nil {
+			return &v
+		}
+	}
+	v, _ = s.acceptanceRecovery(ctx, store, task, run, review)
+	if v.State == "" {
+		return nil
+	}
+	return &v
+}
+
+func (s *Service) acceptanceRecovery(ctx context.Context, store *TaskStore, task Task, run *Runflow, review ProjectDeliveryReview) (ProjectAcceptanceRecovery, error) {
+	v := ProjectAcceptanceRecovery{TaskID: task.ID, RunID: runIDOf(run)}
+	switch {
+	case task.ArchivedAt != "":
+		v.State = "archived"
+	case task.Status == StatusCancelled:
+		v.State = "cancelled"
+	case s.openAcceptanceAction(ctx, store, task, &v):
+		// A lost completion receipt takes precedence over the success badge.
+	case task.Status == StatusSuccess:
+		v.State = "completed"
+	default:
+		v.ActionID = review.ActionID
+		v.State = reviewDisplayState(task.RootID, review)
+		if review.Status == "not_requested" {
+			if run == nil && task.StartedAt == "" {
+				return ProjectAcceptanceRecovery{}, nil
+			}
+			v.State = "review_not_requested"
+			v.ReviewAbsent = true
+		}
+		if review.Status == "passed" || run != nil && (review.Status == "not_requested" || review.Status == "failed" && projectRoutineFailedReviewAllows(review)) {
+			stamp, register, gap := checkProjectAcceptance(ctx, s, store, task, run, "complete_task", projectCloseoutArgs{TaskID: task.ID, RunID: v.RunID}, review)
+			if gap != nil {
+				if review.Status == "passed" || !strings.HasPrefix(gap.Error(), "project closeout: independent review required") {
+					v.State = acceptanceGapState(gap)
+				}
+				return v, gap
+			}
+			if review.Status == "passed" || strings.Contains(stamp, ":tier-routine:") {
+				v.State = "ready"
+				if register {
+					v.State = "auto_register"
+				}
+			}
+		}
+	}
+	return v, nil
+}
+
+// Classify diagnostics only after the authoritative completion gate rejected
+// the request. A diagnostic can never enable completion.
+func acceptanceGapState(err error) string {
+	msg := err.Error()
+	switch {
+	case strings.HasPrefix(msg, "project delivery:"), strings.HasPrefix(msg, "project review: task requirements"), strings.HasPrefix(msg, "project closeout: independent review required"), strings.HasPrefix(msg, "project closeout: current independent direct review required"), strings.HasPrefix(msg, "project closeout: reviewed non-file evidence changed"):
+		return "review_stale"
+	case strings.HasPrefix(msg, "project closeout: existing evidence outside reviewed scope"), strings.HasPrefix(msg, "project closeout: acceptance files differ"), strings.HasPrefix(msg, "project closeout: artifacts differ"):
+		return "scope_conflict"
+	case strings.HasPrefix(msg, "project closeout: evidence gate"):
+		return "completion_blocked"
+	case strings.HasPrefix(msg, "project closeout:"):
+		return "evidence_missing"
+	default:
+		return "unavailable"
+	}
+}
+
+// Project approval cards do not carry the Run in runflow_id. Recover it from
+// the immutable proposal and check the card's action before showing any ID.
+func (s *Service) openAcceptanceAction(ctx context.Context, store *TaskStore, task Task, v *ProjectAcceptanceRecovery) bool {
+	user := s.ApprovalUser()
+	if user == "" {
+		return false
+	}
+	a, err := scanPendingAsk(store.db.QueryRowContext(ctx, `SELECT `+pendingAskColumns+` FROM pending_asks
+ WHERE root_id=? AND task_id=? AND user_id=? AND kind='approval'
+ AND action_kind IN ('project.complete_task','project.review','project.record_acceptance','project.archive_task')
+ AND status IN ('pending','approved','executing','execution_unknown')
+ ORDER BY status='execution_unknown' DESC,status='executing' DESC,created_at DESC,id DESC LIMIT 1`, task.RootID, task.ID, user))
+	if errors.Is(err, sql.ErrNoRows) {
+		return false
+	}
+	v.State = "unavailable"
+	if err != nil {
+		return true
+	}
+	snap, err := loadProjectActionSnapshot(ctx, store, a.DecisionID)
+	var p projectCloseoutProposal
+	if err != nil || json.Unmarshal([]byte(snap.Payload), &p) != nil || p.Args.ActionSeq == nil || p.Decision != snap.DecisionID ||
+		p.Ref.RootID != task.RootID || p.Args.TaskID != task.ID || p.Args.RunID != v.RunID || "project."+p.Kind != a.ActionKind ||
+		a.ActionPayload["action_id"] != p.actionID() || a.DecisionID != ProjectActionIntentRequestID(p.actionID()) ||
+		a.ActionPrecondition["snapshot_hash"] != projectPayloadHash(snap.Payload) {
+		return true
+	}
+	v.ActionID = p.actionID()
+	switch a.Status {
+	case PendingAskStatusPending:
+		v.State = "approval_pending"
+	case PendingAskStatusApproved, PendingAskStatusExecuting:
+		v.State = "action_running"
+	case PendingAskStatusExecutionUnknown:
+		v.State = "action_unknown"
+		if p.Kind == "complete_task" {
+			v.State = "completion_unknown"
+			r := projectActionResume{svc: s, store: store, ask: a}
+			if original, err := r.readCloseout(ctx); err == nil && original.actionID() == v.ActionID && r.verifyCloseoutReceipt(ctx, original) == nil {
+				v.State = "completion_applied"
+			}
+		}
+	}
+	return true
+}
+
+// Classify existing receipts for display only. A failed review can represent
+// either a verdict or an execution error. Neither changes the task status.
+func reviewDisplayState(root string, r ProjectDeliveryReview) string {
+	switch r.Status {
+	case "running":
+		if _, active := runningProjectDeliveryReviews.Load(root + "\x00" + r.ActionID); active {
+			return "review_running"
+		}
+		return "review_unknown"
+	case "unknown":
+		return "review_unknown"
+	case "passed":
+		return "review_recorded"
+	case "failed":
+		reason := strings.ToLower(strings.TrimSpace(r.Error))
+		switch {
+		case reason == "review did not pass":
+			return "review_not_passed"
+		case reason == "project review: expected one json object", reason == "project review: findings must be a string array", reason == "project review: missing must be a string array", strings.HasPrefix(reason, "复核输出不是 json"), strings.Contains(reason, "cannot unmarshal") && strings.Contains(reason, "findings"):
+			return "review_invalid_output"
+		case strings.Contains(reason, "deadline exceeded"), strings.Contains(reason, "timed out"), strings.Contains(reason, "timeout"), strings.Contains(reason, "超时"):
+			return "review_timeout"
+		default:
+			return "review_failed"
+		}
+	}
+	return "unavailable"
+}
+
+// ProjectReviewSummary describes the latest receipt, not completion readiness.
+type ProjectReviewSummary struct {
+	RunID string `json:"run_id"`
+	State string `json:"state"`
+}
+
+// ProjectReviewSummaries reads the workspace's pilot rows in one query.
+// Do not run Git, initialize optional tables or expose raw diagnostics here.
+func (s *TaskStore) ProjectReviewSummaries(ctx context.Context, ids []string) map[string]*ProjectReviewSummary {
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT r.task_id,r.run_id,r.action_id,r.status,r.error
+ FROM project_delivery_reviews r JOIN (
+ SELECT d.task_id,MAX(d.rowid) latest FROM project_delivery_reviews d
+ JOIN tasks t ON t.id=d.task_id AND t.root_id=?
+ LEFT JOIN task_execution_engines e ON e.task_id=t.id
+ WHERE d.task_id IN (SELECT value FROM json_each(?)) AND d.run_id=coalesce(e.runflow_id,'')
+ AND (e.engine IS NULL OR e.engine!='workflow' OR e.runflow_id!='')
+ GROUP BY d.task_id) current ON r.rowid=current.latest`, s.root.ID, string(raw))
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	out := make(map[string]*ProjectReviewSummary)
+	for rows.Next() {
+		var r ProjectDeliveryReview
+		if rows.Scan(&r.TaskID, &r.RunID, &r.ActionID, &r.Status, &r.Error) != nil {
+			return nil
+		}
+		out[r.TaskID] = &ProjectReviewSummary{RunID: r.RunID, State: reviewDisplayState(s.root.ID, r)}
+	}
+	if rows.Err() != nil {
+		return nil
+	}
+	return out
+}

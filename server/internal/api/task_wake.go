@@ -60,6 +60,9 @@ func taskWakeMessage(b kanban.TaskWakeBatch) string {
 	body.WriteString("[MINDFS_TASK_EVENT] 平台通知。请按已有授权核对任务和当前 Run，处理需要验收或介入的事项。此通知不新增授权。若用户已暂停，请勿继续推进。疑似停滞须先核实，不自动取消或重派。\n")
 	for _, ev := range b.Events {
 		line := fmt.Sprintf("#%d task=%s run=%s event=%s", ev.Number, ev.TaskID, ev.RunID, ev.Reason)
+		if ev.AskID != "" {
+			line += " ask=" + ev.AskID
+		}
 		if ev.Phase != "" {
 			line += " phase=" + ev.Phase
 		}

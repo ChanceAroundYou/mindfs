@@ -1,3 +1,4 @@
+import { recoveryText } from "../../i18n/locales/projectAcceptanceRecovery";
 import { useI18n } from "../../i18n";
 import type { KanbanTask, TaskStatus } from "../../shared/taskTypes";
 import { DisclosureSummary } from "../common/ChevronIcon";
@@ -21,7 +22,7 @@ function displayStatus(task: KanbanTask): DisplayStatus {
 }
 
 export function ManagedTaskList({ root, node, tasks, pilots, firstInputs, onOpenTask, onRecovery }: Props) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const entries = managedTasks(root, node, tasks, pilots);
   if (!entries.length) return null;
   const nameFor = (task: KanbanTask) => {
@@ -37,6 +38,7 @@ export function ManagedTaskList({ root, node, tasks, pilots, firstInputs, onOpen
     if (status === "pending") return t(task.started_at ? "task.column.waitingUser" : "task.column.pending");
     return t(`task.status.${status}`);
   };
+  const reviews = new Map(pilots?.map(p => [p.task_id, p.review]));
   const first = entries[0].task;
   const firstName = nameFor(first);
   const attention = entries.some(entry => entry.needsAttention);
@@ -58,12 +60,20 @@ export function ManagedTaskList({ root, node, tasks, pilots, firstInputs, onOpen
       {entries.map(({ task, needsAttention }) => {
         const name = nameFor(task);
         const status = displayStatus(task);
+        const review = reviews.get(task.id);
+        const label = review && review.run_id === (task.runflow_id ?? "") && task.status !== "success" && task.status !== "cancelled"
+          ? recoveryText(locale, review.state)?.[0] : undefined;
         return <li key={task.id}>
           <button type="button" className="pr-managed-open" disabled={!onOpenTask} onClick={() => onOpenTask?.(task)} title={name}>
             <span className="pr-managed-name">{name}</span>
             <span className="pr-managed-state" data-status={status}>{labelFor(task, status)}</span>
           </button>
-          {needsAttention && <button type="button" className="pr-managed-check" onClick={() => onRecovery(task.id)}>{t("pr.checkAccess")}</button>}
+          {(needsAttention || label || status === "pending") && (
+            <button type="button" className="pr-managed-check" onClick={() => onRecovery(task.id)}>
+              {label || (!needsAttention && t("pr.acceptance"))}
+              {needsAttention && <div>{t("pr.checkAccess")}</div>}
+            </button>
+          )}
         </li>;
       })}
     </ul>

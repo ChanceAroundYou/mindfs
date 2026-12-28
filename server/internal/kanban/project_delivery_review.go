@@ -39,7 +39,7 @@ func projectReviewSchema(ctx context.Context, store *TaskStore) error {
  error TEXT NOT NULL DEFAULT '', notified INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)`)
 	return err
 }
-func scanProjectReview(row *sql.Row) (ProjectDeliveryReview, error) {
+func scanProjectReview(row scanner) (ProjectDeliveryReview, error) {
 	var out ProjectDeliveryReview
 	var sel, base, findings string
 	err := row.Scan(&out.ActionID, &out.TaskID, &out.RunID, &out.Status, &sel, &base, &out.RunRevision, &out.GraphHash, &findings, &out.Error, &out.UpdatedAt)
@@ -337,6 +337,8 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 		"type":"object","additionalProperties":false,"required":["verdict","findings","missing"],"properties":{
 		"verdict":{"type":"string","enum":["pass","fail","uncertain"]},
 		"findings":{"type":"array","items":{"type":"string"}},"missing":{"type":"array","items":{"type":"string"}}}}`))
+	var stats agenttypes.ReviewOutput
+	reviewCtx = agenttypes.WithReviewOutput(reviewCtx, &stats)
 	result, err := agent.RunRouterTurn(reviewCtx, RouterAgentRequest{RootID: task.RootID, TaskID: task.ID, SessionKey: session, Agent: selection.Agent, Model: selection.Model, Effort: selection.Effort, ReadOnly: true, Timeout: completionVerifierIdleTimeout, Tools: withRouterToolMetadata(tools), ToolPolicy: DefaultRouterToolPolicy(), Prompt: prompt, DeveloperInstructions: instructions})
 	if nonfile != nil {
 		nonfile.close()
@@ -345,15 +347,7 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 	closed = true
 	checked := append([]observed(nil), reads...)
 	mu.Unlock()
-	if err != nil {
-		detail = err.Error()
-		return
-	}
-	if result.SessionKey != session {
-		detail = "review session mismatch"
-		return
-	}
-	findings, err = parseProjectReviewOutput(result.FinalText)
+	findings, err = checkReviewOutput(session, &stats, result, err)
 	if err != nil {
 		detail = err.Error()
 		return

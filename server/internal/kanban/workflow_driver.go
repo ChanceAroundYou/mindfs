@@ -150,6 +150,10 @@ func (s *Service) advanceWorkflowNode(ctx context.Context, store *TaskStore, run
 		}
 		_, err = s.RunWorkflowNodeAttempt(ctx, store, run, node, nr)
 		if err != nil {
+			// 满额排队：任务已入队、节点行保持 pending，干净停住等补位拍唤醒。
+			if errors.Is(err, ErrProjectExecLimitReached) {
+				return false, nil
+			}
 			return false, err
 		}
 		// Agent already projected NodeStates/task status; reload on the next step

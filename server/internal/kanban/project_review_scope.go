@@ -120,8 +120,8 @@ func projectPriorReview(ctx context.Context, svc *Service, root string, a projec
 	}
 	same := v.Status != "not_requested" && sameReviewSnapshot(ctx, projectReviewSnapshot{v.RunRevision, v.GraphHash, v.Baseline}, now)
 	if a.RetryOf != "" {
-		if !same || v.ActionID != a.RetryOf || v.Status != "failed" && v.Status != "unknown" {
-			return "", errors.New("project review: retry must reference the current failed or unknown receipt")
+		if !same || v.ActionID != a.RetryOf || v.Status != "failed" || a.Reviewer == nil || *a.Reviewer != v.Selection {
+			return "", errors.New("project review: retry must match the reviewer and current failed receipt")
 		}
 		return "", nil
 	}
@@ -129,9 +129,11 @@ func projectPriorReview(ctx context.Context, svc *Service, root string, a projec
 	switch {
 	case v.Status == "running":
 		state, next = "review_running", "等待原复核结果，勿重复提交。"
+	case v.Status == "unknown":
+		state, next = "review_unknown", "核对原动作和复核会话，结果未查清前不得重试。"
 	case !same:
 		return "", nil
-	case v.Status == "failed" || v.Status == "unknown":
+	case v.Status == "failed":
 		state, next = "review_"+v.Status, "核对原回执和缺项。仅在确需重试时以 retry_of 引用原动作，交用户确认。"
 	case v.Status == "passed" && v.Selection == *a.Reviewer:
 		state, next = "review_reused", "沿用原回执，直接尝试 project_complete_task。"

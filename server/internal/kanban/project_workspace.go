@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 )
@@ -172,69 +173,100 @@ type WorkspaceExchange struct {
 	Sequence   int64     `json:"seq"`
 }
 
-// WorkspaceHistory reads user messages and verified answers in a single
-// snapshot, never the raw agent transcript or unverified reply projection.
+type WorkspacePage struct {
+	Messages      []WorkspaceExchange `json:"messages"`
+	NextBefore    int64               `json:"next_before"`
+	StopMessageID string              `json:"stop_message_id"`
+	InternalTurn  bool                `json:"internal_turn,omitempty"`
+}
+
+// WorkspaceHistory retains the message and stop-target contract for non-HTTP callers.
 func (s *Service) WorkspaceHistory(ctx context.Context, c ProjectContext, before int64) ([]WorkspaceExchange, string, error) {
+	page, err := s.WorkspaceChatPage(ctx, c, before)
+	return page.Messages, page.StopMessageID, err
+}
+
+// The pilot and task queue both use user_input for delivery. Neither is a
+// project chat turn. Keep legacy direct inputs without source or timeline.
+const workspaceChatInput = `origin=? AND source NOT IN ('pilot','task_wake')
+ AND timeline NOT IN ('task-instruction','task_wake')`
+
+// WorkspaceChatPage pages over visible turns, including their verified replies,
+// in one snapshot. Internal traffic never consumes a slot or a cursor.
+func (s *Service) WorkspaceChatPage(ctx context.Context, c ProjectContext, before int64) (WorkspacePage, error) {
+	var page WorkspacePage
 	store, err := s.taskStore(c.RootID)
 	if err != nil {
-		return nil, "", err
+		return page, err
 	}
 	if err = ensureProjectDialogSchema(ctx, store.db); err != nil {
-		return nil, "", err
+		return page, err
 	}
 	inbox := store.ProjectInbox()
 	if err = inbox.ensureSchema(); err != nil {
-		return nil, "", err
+		return page, err
 	}
 	if err = routerReplyLedgerForDB(store.db).ensureSchema(ctx); err != nil {
-		return nil, "", err
+		return page, err
 	}
-	active, stopID := "", ""
+	active := ""
 	if turn := s.workspaceTurn(c); turn != nil {
 		active = turn.TurnID
 	}
-	items := []WorkspaceExchange{}
 	err = inbox.runTx(ctx, func(tx *sql.Tx) error {
-		items = items[:0]
-		rows, err := tx.QueryContext(ctx, projectDialogSelect+` WHERE root_id=? AND project_id=? AND context_key=? AND origin=? AND (?=0 OR seq<?) ORDER BY seq DESC LIMIT 30`, c.RootID, c.ProjectID, c.ContextKey, ProjectDialogOriginUser, before, before)
+		page = WorkspacePage{Messages: []WorkspaceExchange{}}
+		stopID, err := workspaceStopTarget(ctx, tx, c, active)
+		if err != nil {
+			return err
+		}
+		page.StopMessageID = stopID
+		if stopID != "" {
+			// Keep the real busy target for model queueing, independently of
+			// whether the viewer should show a pending reply.
+			if err := tx.QueryRowContext(ctx, `SELECT NOT (`+workspaceChatInput+`)
+ FROM project_dialog_messages WHERE id=?`, ProjectDialogOriginUser, stopID).Scan(&page.InternalTurn); err != nil {
+				return err
+			}
+		}
+		rows, err := tx.QueryContext(ctx, projectDialogSelect+` WHERE root_id=? AND project_id=? AND context_key=?
+ AND `+workspaceChatInput+` AND (?=0 OR seq<?) ORDER BY seq DESC`,
+			c.RootID, c.ProjectID, c.ContextKey, ProjectDialogOriginUser, before, before)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
-		var msgs []ProjectDialogMessage
 		for rows.Next() {
 			msg, err := scanProjectDialogMessage(rows)
 			if err != nil {
 				return err
 			}
-			msgs = append(msgs, msg)
-		}
-		if err = rows.Err(); err != nil {
-			return err
-		}
-		for i := len(msgs) - 1; i >= 0; i-- {
-			msg := msgs[i]
+			item := WorkspaceExchange{ID: msg.ID, Sequence: msg.Sequence, At: msg.CreatedAt, Body: msg.Body}
 			out := ProjectDialogResult{MessageID: msg.ID}
-			if err = s.loadProjectDialogResult(ctx, tx, c, &out); err != nil {
-				if out.stopped {
-					items = append(items, WorkspaceExchange{ID: msg.ID, Sequence: msg.Sequence, Body: msg.Body, State: "stopped", At: msg.CreatedAt})
-					continue
-				}
-				if errors.Is(err, ErrProjectDialogResultTargetMismatch) || errors.Is(err, ErrProjectInboxRevoked) {
-					continue
-				}
-				if !errors.Is(err, ErrProjectDialogResultEvidenceMissing) && !errors.Is(err, ErrProjectDialogResultNotFound) {
-					return err
-				}
-				items = append(items, WorkspaceExchange{ID: msg.ID, Sequence: msg.Sequence, State: "unverified", At: msg.CreatedAt})
+			err = s.loadProjectDialogResult(ctx, tx, c, &out)
+			switch {
+			case err == nil:
+				item.State, item.Answer, item.AnsweredAt = string(out.State), out.Body, out.answeredAt
+			case out.stopped:
+				item.State = "stopped"
+			case errors.Is(err, ErrProjectDialogResultTargetMismatch), errors.Is(err, ErrProjectInboxRevoked):
 				continue
+			case errors.Is(err, ErrProjectDialogResultEvidenceMissing), errors.Is(err, ErrProjectDialogResultNotFound):
+				item.State, item.Body = "unverified", ""
+			default:
+				return err
 			}
-			items = append(items, WorkspaceExchange{ID: msg.ID, Sequence: msg.Sequence, Body: msg.Body, State: string(out.State), Answer: out.Body, AnsweredAt: out.answeredAt, At: msg.CreatedAt})
+			// Look ahead by one eligible turn. Revoked or stale bindings
+			// cannot truncate a page or strand the cursor.
+			if len(page.Messages) == 30 {
+				page.NextBefore = page.Messages[len(page.Messages)-1].Sequence
+				break
+			}
+			page.Messages = append(page.Messages, item)
 		}
-		stopID, err = workspaceStopTarget(ctx, tx, c, active)
-		return err
+		slices.Reverse(page.Messages)
+		return rows.Err()
 	})
-	return items, stopID, err
+	return page, err
 }
 
 func (s *Service) ProjectPilotOccupied(rootID string) bool {

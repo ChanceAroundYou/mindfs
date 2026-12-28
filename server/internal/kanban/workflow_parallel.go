@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"errors"
 	"sync"
 )
 
@@ -115,6 +116,10 @@ func (s *Service) runReadyNodeBatch(ctx context.Context, store *TaskStore, run *
 	}
 	for _, err := range errs {
 		if err != nil {
+			// 满额排队不是批失败：退回串行再核，由单节点路径干净停住。
+			if errors.Is(err, ErrProjectExecLimitReached) {
+				return false, nil
+			}
 			return true, err
 		}
 	}

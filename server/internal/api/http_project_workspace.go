@@ -16,36 +16,36 @@ import (
 )
 
 type ProjectPilotSummary struct {
-	TaskID    string    `json:"task_id"`
-	Eligible  bool      `json:"eligible"`
-	Reason    string    `json:"reason,omitempty"`
-	ExpiresAt time.Time `json:"expires_at,omitzero"`
+	Review    *kanban.ProjectReviewSummary `json:"review,omitempty"`
+	TaskID    string                       `json:"task_id"`
+	Eligible  bool                         `json:"eligible"`
+	Reason    string                       `json:"reason,omitempty"`
+	ExpiresAt time.Time                    `json:"expires_at,omitzero"`
 }
 
 type ProjectWorkspace struct {
 	Tools map[string][]projectToolCall `json:"tools,omitempty"`
 	kanban.ProjectPlan
-	StopMessageID string `json:"stop_message_id"`
+	kanban.WorkspacePage
 
-	Agents     []projectAgentOption       `json:"agents"`
-	RootID     string                     `json:"root_id"`
-	ProjectID  string                     `json:"project_id,omitempty"`
-	Token      string                     `json:"token"`
-	Enabled    bool                       `json:"enabled"`
-	Active     bool                       `json:"active"`
-	Ready      bool                       `json:"ready"`
-	Busy       bool                       `json:"occupied"`
-	Pilot      string                     `json:"pilot_task,omitempty"`
-	Pilots     []ProjectPilotSummary      `json:"pilots"`
-	State      string                     `json:"state"`
-	Status     *projectSessionStatus      `json:"session_status,omitempty"`
-	SessionKey string                     `json:"session_key,omitempty"`
-	Model      string                     `json:"model"`
-	Effort     string                     `json:"effort"`
-	Messages   []kanban.WorkspaceExchange `json:"messages"`
-	Main       kanban.ProjectContext      `json:"-"`
-	Store      *kanban.TaskStore          `json:"-"`
-	Access     PilotSnapshot              `json:"-"`
+	Agents     []projectAgentOption  `json:"agents"`
+	RootID     string                `json:"root_id"`
+	ProjectID  string                `json:"project_id,omitempty"`
+	Token      string                `json:"token"`
+	Enabled    bool                  `json:"enabled"`
+	Active     bool                  `json:"active"`
+	Ready      bool                  `json:"ready"`
+	Busy       bool                  `json:"occupied"`
+	Pilot      string                `json:"pilot_task,omitempty"`
+	Pilots     []ProjectPilotSummary `json:"pilots"`
+	State      string                `json:"state"`
+	Status     *projectSessionStatus `json:"session_status,omitempty"`
+	SessionKey string                `json:"session_key,omitempty"`
+	Model      string                `json:"model"`
+	Effort     string                `json:"effort"`
+	Main       kanban.ProjectContext `json:"-"`
+	Store      *kanban.TaskStore     `json:"-"`
+	Access     PilotSnapshot         `json:"-"`
 }
 
 type workspaceInput struct {
@@ -100,6 +100,16 @@ func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Requ
 	if r.Method == http.MethodGet {
 		v.Agents = h.AppContext.projectAgentOptions()
 		if v.Enabled {
+			if v.Store != nil && len(v.Pilots) > 0 {
+				ids := make([]string, len(v.Pilots))
+				for i, pilot := range v.Pilots {
+					ids[i] = pilot.TaskID
+				}
+				reviews := v.Store.ProjectReviewSummaries(ctx, ids)
+				for i, id := range ids {
+					v.Pilots[i].Review = reviews[id]
+				}
+			}
 			v.SessionKey = v.Main.SessionKey
 			before := int64(0)
 			if q.Has("before") {
@@ -112,7 +122,7 @@ func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Requ
 			if before == 0 {
 				v.Status = h.AppContext.projectSessionStatus(ctx, v.Main)
 			}
-			v.Messages, v.StopMessageID, err = svc.WorkspaceHistory(ctx, v.Main, before)
+			v.WorkspacePage, err = svc.WorkspaceChatPage(ctx, v.Main, before)
 			if err != nil {
 				respondError(w, 503, errInvalidRequest("history unavailable"))
 				return

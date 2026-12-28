@@ -75,6 +75,10 @@ func (s *Service) advanceWorkflowLoop(ctx context.Context, store *TaskStore, run
 			nr := workflowLoopRunflowNode(run, node, inner, ls.Iteration, RunflowNodePending)
 			finished, runErr := s.RunWorkflowNodeAttempt(ctx, store, run, inner, nr)
 			if runErr != nil {
+				// 满额排队：干净停住，补位拍重新放行；节点行保持 pending。
+				if errors.Is(runErr, ErrProjectExecLimitReached) {
+					return false, nil
+				}
 				// The attempt is already persisted as a terminal failure; the next
 				// step maps it onto the loop projection. Only a non-persisted
 				// error (e.g. DB failure) is returned as fatal.
@@ -292,6 +296,10 @@ func (s *Service) projectWorkflowTaskStatus(ctx context.Context, store *TaskStor
 		status = StatusRunning
 	}
 	if err := store.UpdateTaskStatus(ctx, run.TaskID, status, isTerminalStatus(status)); err != nil {
+		// 并发闸满额：投影不强行抬状态，任务保持排队（queued），释放后补位放行。
+		if errors.Is(err, ErrProjectExecLimitReached) {
+			return nil
+		}
 		return err
 	}
 	// 任务投影是这一轮唯一可信的终态来源：把结果结算回 Router 的回复。

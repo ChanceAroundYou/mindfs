@@ -127,6 +127,11 @@ func (s *Service) sweepTaskWake(ctx context.Context, store *TaskStore, user stri
 	if err := s.dispatchRoutedTaskWakes(ctx, store, routed, now, deliver); err != nil {
 		errs = append(errs, err)
 	}
+	// 并发闸补位拍：释放后的事件驱动补位也在这里兜底（重启重入与丢失通知），
+	// 主路径由 UpdateTaskStatus 的释放钩子即时触发。
+	if err := s.projectExecQueueTick(ctx, store, now); err != nil {
+		errs = append(errs, err)
+	}
 	return errors.Join(errs...)
 }
 

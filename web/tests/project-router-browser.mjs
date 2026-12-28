@@ -22,9 +22,9 @@ await build({
       return `
         export class WorkspaceAccessError extends Error {}
         export const requireProjectNode = node => node;
-        export const fetchWorkspace = async (root,node) => {
+        export const fetchWorkspace = async (root,node,before) => {
           if (root !== "demo" || node !== "local") throw Error("wrong scope");
-          return structuredClone(window.snapshot);
+          return structuredClone(window.readChat ? window.readChat(before) : window.snapshot);
         };
         export async function updateWorkspace(root, node, token, action) {
           window.writes.push({root, node, token, ...action});
@@ -36,6 +36,7 @@ await build({
             window.rejectNext = false;
             throw Error("conflict");
           }
+          if (action.action === "message" && window.acceptChat) return window.acceptChat(action);
           if (action.action === "select_agent") {
             window.snapshot.effort = action.effort;
             window.snapshot.model = [action.agent, action.model].filter(Boolean).join(" ");

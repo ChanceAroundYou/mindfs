@@ -86,7 +86,7 @@ func verifyReviewedArtifacts(ctx context.Context, store *TaskStore, v ProjectDel
 		}
 	}
 	path := store.root.RootPath
-	task, err := store.GetTask(ctx, v.TaskID)
+	task, err := readAcceptanceTask(ctx, store, v.TaskID)
 	if err != nil {
 		return err
 	}

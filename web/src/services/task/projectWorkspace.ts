@@ -21,6 +21,8 @@ export type Workspace = Plan & {
   project_id?: string;
   session_key?: string;
   stop_message_id?: string;
+  internal_turn?: boolean;
+  next_before?: number;
   session_status?: Pick<import("../../shared/sessionStatus").SessionStatusExchange,
     "agent" | "model" | "effort" | "fast_service" | "context_window" | "token_usage"> & { compact?: import("../agent/contextSaving").ProjectCompactView };
   version: number;
@@ -30,7 +32,7 @@ export type Workspace = Plan & {
   ready: boolean;
   occupied: boolean;
   pilot_task?: string;
-  pilots?: { task_id: string; eligible: boolean; expires_at: string; reason?: string }[];
+  pilots?: { task_id: string; eligible: boolean; expires_at: string; reason?: string; review?: { run_id: string; state: string } }[];
   effort?: string;
   agents?: { name: string; default_model_id?: string; models: import("../../shared/agentTypes").AgentModelInfo[] | null }[] | null;
   model: string;

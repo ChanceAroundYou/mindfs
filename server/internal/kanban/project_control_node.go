@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -65,7 +66,8 @@ func (r *projectActionResume) applyProjectNodeControl(ctx context.Context, p pro
 	defer cancel()
 	switch a.Operation {
 	case "resume":
-		next, err := r.svc.RetryFailedWorkflowNode(ctx, task.RootID, task.ID, row.ID, a.Instruction)
+		next, err := r.svc.retrySupervisedNode(ctx, task.RootID, task.ID, row.ID, "project_resume", "", "",
+			&projectNodeCorrection{target: row, instruction: a.Instruction})
 		if err != nil {
 			return err
 		}
@@ -92,7 +94,7 @@ func (r *projectActionResume) applyProjectNodeControl(ctx context.Context, p pro
 		if a.Operation == "send" {
 			action.Kind = RouterActionSendToNode
 			action.Body = a.Instruction
-			return act.applyRouteSendToNode(ctx, decision, task, action)
+			return act.applyBoundSendToNode(ctx, decision, task, action, &row)
 		}
 		action.Kind = RouterActionInterruptNode
 		canceller := r.svc.workflowCancellerFor(task.RootID)
@@ -120,4 +122,97 @@ func (r *projectActionResume) applyProjectNodeControl(ctx context.Context, p pro
 	default:
 		return ErrProjectActionSubmitInvalid
 	}
+}
+
+// Only an approved project resume carries a new instruction. Generic retry
+// reasons are audit metadata and never enter a Worker prompt.
+type projectNodeCorrection struct {
+	target      RunflowNode
+	instruction string
+}
+
+func (c *projectNodeCorrection) bind(row *RunflowNode) error {
+	expected := c.target
+	if row.Status != expected.Status || row.PendingReason != expected.PendingReason || !sameExecutionBinding(expected, *row) {
+		return ErrProjectActionSubmitConflict
+	}
+	row.Input["project_correction"] = c.instruction
+	row.Input["project_correction_gen"] = fmt.Sprint(row.ExecutionGen + 1)
+	return nil
+}
+
+func withProjectCorrection(row RunflowNode, prompt string) string {
+	instruction, _ := row.Input["project_correction"].(string)
+	if instruction == "" || row.Input["project_correction_gen"] != fmt.Sprint(row.ExecutionGen) {
+		return prompt
+	}
+	return prompt + "\n\n## 项目 Router 本次恢复指令（不增加权限）\n" + instruction
+}
+
+func sameRunningExecution(expected, current RunflowNode) bool {
+	return current.Status == RunflowNodeRunning && sameExecutionBinding(expected, current)
+}
+
+func sameExecutionBinding(expected, current RunflowNode) bool {
+	return expected.RunID == current.RunID &&
+		expected.ID == current.ID && expected.NodeID == current.NodeID && expected.ExecutionGen == current.ExecutionGen &&
+		expected.BindingVersion == current.BindingVersion && expected.SessionKey == current.SessionKey
+}
+
+// A restart can keep both the session and binding version. Use the durable
+// send action to recover the approved generation, never the current one.
+func (s *TaskStore) projectSendCurrent(ctx context.Context, taskID string, row RunflowNode, commentID string) (bool, error) {
+	if !isProjectCorrection(commentID) {
+		return true, nil
+	}
+	var ok bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (
+ SELECT 1 FROM project_interrupt_actions a
+ JOIN runflow_nodes n ON n.id=a.runflow_node_id AND n.execution_gen=a.execution_gen
+ AND n.binding_version=a.binding_version AND n.session_key=a.session_key
+ JOIN task_execution_engines e ON e.task_id=a.task_id AND e.runflow_id=n.run_id AND e.engine=?
+ JOIN runflows r ON r.id=n.run_id AND r.task_id=a.task_id
+ JOIN tasks t ON t.id=a.task_id AND t.root_id=a.root_id AND t.archived_at=''
+ WHERE a.root_id=? AND a.task_id=? AND a.action_kind=? AND 'route-send:'||a.decision_id||':'||a.action_seq=?
+ AND n.status=? AND n.node_id=a.node_id AND n.run_id=? AND n.id=? AND n.execution_gen=? AND n.binding_version=? AND n.session_key=?)`,
+		EngineWorkflow, s.root.ID, taskID, RouterActionSendToNode, commentID, RunflowNodeSuccess, row.RunID, row.ID, row.ExecutionGen, row.BindingVersion, row.SessionKey).Scan(&ok)
+	return ok, err
+}
+
+const (
+	correctionQueued    = "node_correction_queued"
+	correctionDelivered = "node_correction_delivered"
+)
+
+func isProjectCorrection(commentID string) bool {
+	return strings.HasPrefix(commentID, "route-send:pact-")
+}
+
+// Keep receipts atomic with the queue transition. Neither event asserts
+// execution of the instruction, which requires independent output evidence.
+func projectCorrectionReceipt(ctx context.Context, tx *sql.Tx, row RunflowNode, id, kind string) error {
+	_, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
+		RunID: row.RunID, NodeID: row.NodeID, RunflowNodeID: row.ID, Type: kind,
+		Payload: map[string]any{"delivery_id": id, "execution_gen": row.ExecutionGen},
+	})
+	return err
+}
+
+func (s *TaskStore) confirmProjectCorrection(ctx context.Context, exec WorkflowNodeExecution, id string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	consumed, err := s.MessageQueueTx(tx).ConfirmConsumed(ctx, id, workflowCommentTarget(exec))
+	if err != nil {
+		return err
+	}
+	if !consumed {
+		return ErrCommentBindingConflict
+	}
+	if err := projectCorrectionReceipt(ctx, tx, exec.RunflowNode, id, correctionDelivered); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

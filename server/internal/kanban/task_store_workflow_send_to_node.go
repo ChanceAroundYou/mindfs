@@ -28,7 +28,7 @@ func (s *TaskStore) DeliverActivityToRunflowNode(ctx context.Context, taskID, ac
 // 作者随参数走（G-WTQ 退役：不再经 task_activities 占位行，留言真值是
 // message_queue 的一行）。绑定与校验语义与旧路径一致。
 func (s *TaskStore) DeliverRouterMessageToNodeSession(ctx context.Context, taskID, messageID, body, runflowNodeID, requestedSessionKey string) (ContinueRequest, error) {
-	return s.deliverMessageToNodeSession(ctx, taskID, messageID, body, "router", runflowNodeID, requestedSessionKey)
+	return s.deliverMessageToNodeSession(ctx, taskID, messageID, body, "router", runflowNodeID, requestedSessionKey, nil)
 }
 
 // DeliverActivityToRunflowNodeSession optionally targets an earlier session of the same
@@ -51,10 +51,10 @@ func (s *TaskStore) DeliverActivityToRunflowNodeSession(ctx context.Context, tas
 		}
 		return ContinueRequest{}, err
 	}
-	return s.deliverMessageToNodeSession(ctx, taskID, activityID, body, author, runflowNodeID, requestedSessionKey)
+	return s.deliverMessageToNodeSession(ctx, taskID, activityID, body, author, runflowNodeID, requestedSessionKey, nil)
 }
 
-func (s *TaskStore) deliverMessageToNodeSession(ctx context.Context, taskID, messageID, body, author, runflowNodeID, requestedSessionKey string) (ContinueRequest, error) {
+func (s *TaskStore) deliverMessageToNodeSession(ctx context.Context, taskID, messageID, body, author, runflowNodeID, requestedSessionKey string, expected *RunflowNode) (ContinueRequest, error) {
 	taskID = strings.TrimSpace(taskID)
 	messageID = strings.TrimSpace(messageID)
 	runflowNodeID = strings.TrimSpace(runflowNodeID)
@@ -102,8 +102,8 @@ func (s *TaskStore) deliverMessageToNodeSession(ctx context.Context, taskID, mes
 
 	var n RunflowNode
 	if err := tx.QueryRowContext(ctx,
-		`SELECT id, run_id, node_id, status, pending_reason, session_key, binding_version FROM runflow_nodes WHERE id=?`,
-		runflowNodeID).Scan(&n.ID, &n.RunID, &n.NodeID, &n.Status, &n.PendingReason, &n.SessionKey, &n.BindingVersion); err != nil {
+		`SELECT id, run_id, node_id, status, pending_reason, session_key, binding_version, execution_gen FROM runflow_nodes WHERE id=?`,
+		runflowNodeID).Scan(&n.ID, &n.RunID, &n.NodeID, &n.Status, &n.PendingReason, &n.SessionKey, &n.BindingVersion, &n.ExecutionGen); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ContinueRequest{}, fmt.Errorf("%w: node run %s not found", ErrCommentTargetNotActive, runflowNodeID)
 		}
@@ -115,6 +115,9 @@ func (s *TaskStore) deliverMessageToNodeSession(ctx context.Context, taskID, mes
 	}
 	if n.RunID != runID {
 		return ContinueRequest{}, fmt.Errorf("%w: node run %s is not in the task's current run", ErrCommentTargetNotActive, runflowNodeID)
+	}
+	if expected != nil && !sameRunningExecution(*expected, n) {
+		return ContinueRequest{}, ErrProjectActionSubmitConflict
 	}
 	switch n.Status {
 	case RunflowNodeRunning:
@@ -150,6 +153,11 @@ func (s *TaskStore) deliverMessageToNodeSession(ctx context.Context, taskID, mes
 	b := workflowCommentBinding{RunID: runID, RunflowNodeID: n.ID, SessionKey: targetSessionKey, Status: ContinueRequestQueued}
 	if err := s.updateCommentBindingTx(ctx, tx, taskID, messageID, b); err != nil {
 		return ContinueRequest{}, err
+	}
+	if expected != nil {
+		if err := projectCorrectionReceipt(ctx, tx, n, msg.ID, correctionQueued); err != nil {
+			return ContinueRequest{}, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return ContinueRequest{}, err

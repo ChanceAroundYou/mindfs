@@ -94,10 +94,12 @@ func TestProjectReviewUnrelatedRead(t *testing.T) {
 			t.Fatalf("%s %v", b, e)
 		}
 	}
-	must(t, os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("/*\n!result.txt\n!.gitignore\n!other.txt\n"), 0600), "ignore")
+	// 严格交付用非文档产物：无关读取不能为它登记验收。
+	must(t, os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("/*\n!result.go\n!.gitignore\n!other.txt\n"), 0600), "ignore")
+	must(t, os.WriteFile(filepath.Join(dir, "result.go"), []byte("package main\n"), 0600), "delivery")
 	must(t, os.WriteFile(filepath.Join(dir, "other.txt"), []byte("unrelated"), 0600), "other")
 	git("init")
-	git("add", ".gitignore", "result.txt", "other.txt")
+	git("add", ".gitignore", "result.go", "other.txt")
 	git("-c", "user.name=t", "-c", "user.email=t@x.invalid", "commit", "-m", "init")
 	f.svc.ProjectReviewAllowed = func(RouterSelection) bool { return true }
 	sel := RouterSelection{Agent: "codex", Model: "test-luna", Effort: "high"}
@@ -127,7 +129,7 @@ func TestProjectReviewUnrelatedRead(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	f.svc.SetRouterAgent(agent)
-	f.request(t, "record_acceptance", lcEvidence("result.txt"), false)
+	f.request(t, "record_acceptance", lcEvidence("result.go"), false)
 }
 
 func TestProjectOrphanRecoveryWithoutInspect(t *testing.T) {
@@ -253,5 +255,22 @@ func TestProjectReviewEvidenceDeadline(t *testing.T) {
 				t.Fatalf("failure = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestProjectReviewOutputShape(t *testing.T) {
+	for _, tc := range []struct{ raw, shape string }{
+		{"", "empty"}, {" \n\t", "empty"}, {"{}", "object"},
+		{`{"field":"}{"}`, "object"}, {"{}\n{}", "multiple_objects"},
+		{"{} {} extra", "invalid"}, {"prefix {}", "invalid"}, {"{} {", "invalid"},
+		{"[]", "non_object"}, {"null", "non_object"}, {"{} []", "non_object"},
+		{"{\"x\":\"\xff\"}", "invalid"},
+	} {
+		if got := reviewOutputShape(tc.raw); got != tc.shape {
+			t.Errorf("shape=%s, want %s", got, tc.shape)
+		}
+		if _, err := parseProjectReviewOutput(tc.raw); err == nil {
+			t.Error("diagnostic fixture must not pass review")
+		}
 	}
 }

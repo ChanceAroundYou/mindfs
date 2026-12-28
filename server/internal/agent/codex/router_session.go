@@ -73,7 +73,8 @@ func (s *routerSession) SendMessage(parent context.Context, content string) erro
 		s.mu.Unlock()
 		return errors.New("Codex router session already consumed")
 	}
-	ctx, cancel := context.WithCancel(parent)
+	ctx, abort := context.WithCancelCause(parent)
+	cancel := func() { abort(context.Canceled) }
 	s.used, s.cancel = true, cancel
 	s.mu.Unlock()
 	defer cancel()
@@ -82,7 +83,7 @@ func (s *routerSession) SendMessage(parent context.Context, content string) erro
 		return err
 	}
 	defer os.RemoveAll(home)
-	address, stop, err := s.startProvider(ctx)
+	address, stop, err := s.startProvider(ctx, abort)
 	if err != nil {
 		return err
 	}
@@ -117,8 +118,14 @@ func (s *routerSession) SendMessage(parent context.Context, content string) erro
 		}
 	}
 	err = s.exchange(ctx, output, input, content)
+	if stats := types.ReviewOutputFromContext(ctx); stats != nil && err == nil {
+		stats.TurnDone.Add(1)
+	}
 	if ctx.Err() != nil {
-		return ctx.Err()
+		if parent.Err() != nil {
+			return parent.Err()
+		}
+		return context.Cause(ctx)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

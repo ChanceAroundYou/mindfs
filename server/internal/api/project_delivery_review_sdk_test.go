@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -31,6 +33,15 @@ func TestProjectDeliveryReviewCodexSDK(t *testing.T) {
 	const valid = `{"verdict":"pass","findings":["result.txt contains sdk-review-evidence"],"missing":[]}`
 	for _, tc := range []struct{ name, output, wantErr string }{
 		{"valid", valid, ""},
+		{"terminal-only", valid, ""},
+		{"terminal-absent", "", "expected one JSON object"},
+		{"terminal-extra", "prefix " + valid, "expected one JSON object"},
+		{"terminal-multiple", valid + valid, "expected one JSON object"},
+		{"terminal-missing", `{"verdict":"pass","findings":["ok"]}`, "missing"},
+		{"terminal-empty", "", "expected one JSON object"},
+		{"commentary", valid, "expected one JSON object"},
+		{"split-items", valid, "multiple"},
+		{"truncated", valid, "unexpected EOF"},
 		{"object", `{"verdict":"pass","findings":[{"path":"result.txt"}],"missing":[]}`, "findings must be a string array"},
 		{"scalar", `{"verdict":"pass","findings":"ok","missing":[]}`, "findings must be a string array"},
 		{"mixed", `{"verdict":"pass","findings":["ok",{"path":"result.txt"}],"missing":[]}`, "findings must be a string array"},
@@ -47,6 +58,10 @@ func TestProjectDeliveryReviewCodexSDK(t *testing.T) {
 }
 
 func testProjectReviewWire(t *testing.T, codex, scenario, output, wantErr string) {
+	var records reviewLog
+	prev := log.Writer()
+	log.SetOutput(&records)
+	defer log.SetOutput(prev)
 	app, rootID, _ := newWindowTestApp(t)
 	root, err := app.GetRoot(rootID)
 	if err != nil {
@@ -98,6 +113,10 @@ func testProjectReviewWire(t *testing.T, codex, scenario, output, wantErr string
 	if err = store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatal(err)
 	}
+	selection := kanban.RouterSelection{Agent: "codex", Model: "gpt-6.3-luna", Effort: "low"}
+	if strings.HasPrefix(scenario, "terminal-") {
+		selection.Model, selection.Effort = "gpt-6-luna", "high"
+	}
 	var calls atomic.Int32
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
@@ -123,7 +142,7 @@ func testProjectReviewWire(t *testing.T, codex, scenario, output, wantErr string
 				}
 			}
 		}
-		if err := json.Unmarshal(body, &request); err != nil || r.URL.Path != "/v1/responses" || !request.Stream || request.Model != "gpt-6.3-luna" || request.Reasoning.Effort != "low" || len(request.Tools) != 1 || request.Tools[0].Name != "router_read_file" || strings.Contains(string(body), root.RootPath) {
+		if err := json.Unmarshal(body, &request); err != nil || r.URL.Path != "/v1/responses" || !request.Stream || request.Model != selection.Model || request.Reasoning.Effort != selection.Effort || len(request.Tools) != 1 || request.Tools[0].Name != "router_read_file" || strings.Contains(string(body), root.RootPath) {
 			t.Errorf("unexpected provider request: model=%s effort=%s tools=%v err=%v", request.Model, request.Reasoning.Effort, request.Tools, err)
 			w.WriteHeader(400)
 			return
@@ -154,6 +173,7 @@ func testProjectReviewWire(t *testing.T, codex, scenario, output, wantErr string
 			args = `{"path":"result.txt","max_bytes":3}`
 		}
 		item := fmt.Sprintf(`{"type":"function_call","name":"router_read_file","id":"fc_1","arguments":%q,"call_id":"call_a"}`, args)
+		items := []string{item}
 		if n == 2 {
 			if scenario == "partial" {
 				if !strings.Contains(string(body), `\"truncated\":true`) || strings.Contains(string(body), "sdk-review-evidence") {
@@ -162,7 +182,16 @@ func testProjectReviewWire(t *testing.T, codex, scenario, output, wantErr string
 			} else if !strings.Contains(string(body), "sdk-review-evidence") {
 				t.Error("actual file content did not reach model")
 			}
-			item = fmt.Sprintf(`{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"output_text","text":%q}]}`, output)
+			message := func(id int, text string) string {
+				return fmt.Sprintf(`{"type":"message","id":"msg_%d","role":"assistant","content":[{"type":"output_text","text":%q}]}`, id, text)
+			}
+			items[0] = message(1, output)
+			switch scenario {
+			case "commentary":
+				items[0] = strings.Replace(items[0], `"role"`, `"phase":"commentary","role"`, 1)
+			case "split-items":
+				items = []string{message(1, output[:10]), message(2, output[10:])}
+			}
 		}
 		if n > 2 {
 			t.Error("unexpected extra model turn")
@@ -170,7 +199,23 @@ func testProjectReviewWire(t *testing.T, codex, scenario, output, wantErr string
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprintf(w, "data: %s\n\ndata: %s\n\ndata: %s\n\n", `{"type":"response.created","response":{"id":"r1"}}`, `{"type":"response.output_item.done","item":`+item+`}`, `{"type":"response.completed","response":{"id":"r1","status":"completed","output":[`+item+`],"usage":{"input_tokens":20,"output_tokens":10,"total_tokens":30}}}`)
+		fmt.Fprint(w, `data: {"type":"response.created","response":{"id":"r1"}}`+"\n\n")
+		if n == 2 && scenario == "truncated" {
+			fmt.Fprint(w, `data: {"type":"response.output_text.delta","delta":"private-test"}`+"\n\n")
+			return
+		}
+		if n != 2 || !strings.HasPrefix(scenario, "terminal-") {
+			for _, part := range items {
+				fmt.Fprintf(w, "data: %s\n\n", `{"type":"response.output_item.done","item":`+part+`}`)
+			}
+		} else {
+			items[0] = strings.Replace(items[0], `"role"`, `"phase":"final_answer","status":"completed","role"`, 1)
+			if scenario == "terminal-absent" {
+				items = nil
+			}
+			fmt.Fprint(w, "event: response.completed\n")
+		}
+		fmt.Fprintf(w, "data: %s\n\n", `{"type":"response.completed","response":{"id":"r1","status":"completed","output":[`+strings.Join(items, ",")+`],"usage":{"input_tokens":20,"output_tokens":10,"total_tokens":30}}}`)
 	}))
 	defer mock.Close()
 	home := t.TempDir()
@@ -186,10 +231,9 @@ func testProjectReviewWire(t *testing.T, codex, scenario, output, wantErr string
 	base.DeliveryFiles = `["result.txt"]`
 	wrong := base
 	wrong.Commit = "wrong"
-	if err = svc.StartProjectDeliveryReview(ctx, rootID, task.ID, run.ID, "mismatched-action", kanban.RouterSelection{Agent: "codex", Model: "gpt-6.3-luna", Effort: "low"}, wrong); err == nil || calls.Load() != 0 {
+	if err = svc.StartProjectDeliveryReview(ctx, rootID, task.ID, run.ID, "mismatched-action", selection, wrong); err == nil || calls.Load() != 0 {
 		t.Fatalf("unapproved commit started: %v calls=%d", err, calls.Load())
 	}
-	selection := kanban.RouterSelection{Agent: "codex", Model: "gpt-6.3-luna", Effort: "low"}
 	start := func() error {
 		return svc.StartProjectDeliveryReview(ctx, rootID, task.ID, run.ID, "approved-sdk-action", selection, base)
 	}
@@ -225,6 +269,7 @@ func testProjectReviewWire(t *testing.T, codex, scenario, output, wantErr string
 	if err != nil || !reflect.DeepEqual(status, replay) || calls.Load() != 2 {
 		t.Fatalf("replay=%+v err=%v provider requests=%d", replay, err, calls.Load())
 	}
+	records.check(t, scenario)
 	manager, err := app.GetSessionManager(rootID)
 	if err != nil {
 		t.Fatal(err)
@@ -232,7 +277,54 @@ func testProjectReviewWire(t *testing.T, codex, scenario, output, wantErr string
 	digest := sha256.Sum256([]byte("approved-sdk-action"))
 	key := fmt.Sprintf("project-review-%x", digest[:16])
 	sess, err := manager.GetMeta(ctx, key)
-	if err != nil || sess.TaskID != task.ID || sess.Key != key || sess.Model != "gpt-6.3-luna" || sess.WorkDir != "" {
+	if err != nil || sess.TaskID != task.ID || sess.Key != key || sess.Model != selection.Model || sess.WorkDir != "" {
 		t.Fatalf("review session=%+v err=%v", sess, err)
+	}
+}
+
+// Only retain the diagnostic line. The SDK and the app also log concurrently.
+type reviewLog struct {
+	sync.Mutex
+	lines []string
+}
+
+func (l *reviewLog) Write(p []byte) (int, error) {
+	l.Lock()
+	defer l.Unlock()
+	if _, line, ok := strings.Cut(string(p), "[project-review-output] "); ok {
+		l.lines = append(l.lines, line)
+	}
+	return len(p), nil
+}
+
+func (l *reviewLog) check(t *testing.T, scenario string) {
+	t.Helper()
+	l.Lock()
+	defer l.Unlock()
+	if len(l.lines) != 1 {
+		t.Fatalf("diagnostic count=%d", len(l.lines))
+	}
+	line := l.lines[0]
+	for _, secret := range []string{"private-test", "approved-sdk-action", "sdk-review-evidence", "result.txt", "prefix", "verdict", "missing", "findings"} {
+		if strings.Contains(line, secret) {
+			t.Fatal("diagnostic contains payload or identity")
+		}
+	}
+	want := map[string][]string{
+		"truncated":         {"completed=1", "stream_errors=1", "truncated=1", "deltas=1/12", "turn_done=0", "shape=unavailable", "stage=turn_error"},
+		"valid":             {"done=1/86", "terminal=1/86", "restored=0", "rpc=1/86", "chunks=1/86", "turn_done=1", "shape=object"},
+		"terminal-only":     {"done=0/0", "terminal=1/86", "restored=1", "rpc=1/86", "chunks=1/86", "bytes=86", "shape=object"},
+		"terminal-absent":   {"terminal=0/0", "restored=0", "rpc=0/0", "chunks=0/0", "shape=empty"},
+		"terminal-empty":    {"terminal=1/0", "restored=1", "shape=empty"},
+		"terminal-extra":    {"shape=invalid"},
+		"terminal-multiple": {"shape=multiple_objects"},
+		"terminal-missing":  {"shape=object", "stage=parse_error"},
+		"split-items":       {"done=2/86", "stage=turn_error", "shape=unavailable", "stream_errors=1"},
+		"commentary":        {"rpc=0/0", "shape=empty", "commentary=1"},
+	}
+	for _, field := range append(want[scenario], "requests=2", "strict=2") {
+		if !strings.Contains(" "+strings.TrimSpace(line)+" ", " "+field+" ") {
+			t.Errorf("diagnostic missing %s", field)
+		}
 	}
 }

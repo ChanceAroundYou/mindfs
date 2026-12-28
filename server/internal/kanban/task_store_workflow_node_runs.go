@@ -213,7 +213,7 @@ func (s *TaskStore) BeginRunflowNode(ctx context.Context, runflowNode RunflowNod
 	if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
 		RunID: runflowNode.RunID, Type: WorkflowEventNodeStarted, NodeID: runflowNode.NodeID, RunflowNodeID: runflowNode.ID,
 		Payload: map[string]any{
-			"agent": runflowNode.Agent,
+			"execution_gen": runflowNode.ExecutionGen, "agent": runflowNode.Agent,
 			"model": runflowNode.Model, "capability_basis": runflowNode.CapabilityBasis,
 		}, CreatedAt: startedAt,
 	}); err != nil {
@@ -245,7 +245,7 @@ func (s *TaskStore) BindWorkflowNodeSession(ctx context.Context, runflowNode Run
 	}
 	if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
 		RunID: runflowNode.RunID, Type: WorkflowEventNodeSessionBound, NodeID: runflowNode.NodeID, RunflowNodeID: runflowNode.ID,
-		Payload: map[string]any{"session_key": sessionKey},
+		Payload: map[string]any{"session_key": sessionKey, "execution_gen": runflowNode.ExecutionGen},
 	}); err != nil {
 		return err
 	}
@@ -333,6 +333,11 @@ func (s *TaskStore) FinishRunflowNode(ctx context.Context, runflowNode RunflowNo
 	if changed != 1 {
 		return fmt.Errorf("workflow node run %s cannot finish from a non-running state or stale session", runflowNode.ID)
 	}
+	payload = cloneWorkflowOutput(payload)
+	if payload == nil {
+		payload = map[string]any{}
+	}
+	payload["execution_gen"] = runflowNode.ExecutionGen
 	if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
 		RunID: runflowNode.RunID, Type: eventType, NodeID: runflowNode.NodeID, RunflowNodeID: runflowNode.ID,
 		Payload: payload, CreatedAt: finishedAt,

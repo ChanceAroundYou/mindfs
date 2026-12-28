@@ -16,6 +16,7 @@ export const enUSProjects = {
   "pr.chat": "Project chat",
   "pr.plan": "Project plan",
   "pr.managedTasks": "Managed tasks",
+  "pr.acceptance": "Acceptance",
   "pr.checkAccess": "Check access",
   "pr.awaitingReply": "Needs reply",
   "pr.taskProgress": "Tasks completed: {done} / {total} (excluding archived and cancelled)",

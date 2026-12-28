@@ -37,6 +37,45 @@ export function mergeExchanges(older: Exchange[], latest: Exchange[]) {
   return changed ? [...entries.values()].sort((a, b) => a.seq - b.seq) : older;
 }
 
+// The tool map belongs to this page's snapshot. Never append orphan calls
+// to the tail or reuse a different page's tool map.
+function pageMessages(view: Workspace) {
+  return (view.messages ?? []).map(m => ({ ...m, tools: view.tools?.[m.id] }));
+}
+
+function pageCursor(view: Workspace) {
+  // Older nodes report only the 30-row window. A server-supplied zero is final.
+  return view.next_before ?? (view.messages?.length === 30 ? view.messages[0].seq : 0);
+}
+
+function awaitingReply(item: Exchange) {
+  return item.state === "received" || item.state === "consumed";
+}
+
+export async function readChatWindow(
+  read: (before?: number) => Promise<Workspace>, project: string | undefined, loaded: Exchange[], before?: number,
+) {
+  let view = await read(before);
+  if (before && view.project_id !== project) view = await read();
+  const prior = view.project_id === project ? loaded : [];
+  const incoming = pageMessages(view);
+  let cursor = pageCursor(view);
+  // A reconnect may span several pages. Revisit the oldest unanswered
+  // exchange too, since its answer updates the original row in place.
+  const target = prior.find(awaitingReply) ?? prior[prior.length - 1];
+  while (!before && target && cursor > target.seq) {
+    const page = await read(cursor);
+    if (page.project_id !== view.project_id) throw new Error("project changed during history read");
+    const next = pageCursor(page);
+    if (next >= cursor) throw new Error("invalid history cursor");
+    incoming.push(...pageMessages(page));
+    cursor = next;
+  }
+  // A tail refresh must not reset the pagination boundary of a longer window.
+  const nextBefore = before || !prior.length || cursor <= prior[0].seq ? cursor : undefined;
+  return { view, history: mergeExchanges(prior, incoming), nextBefore };
+}
+
 export function managedTaskIdentity(pilots: Workspace["pilots"]): string {
   return JSON.stringify([...new Set((pilots ?? []).map(p => p.task_id).filter(Boolean))].sort());
 }
@@ -48,7 +87,8 @@ export function managedTaskRefreshRequired(prior: { scope: string; key: string }
 export function useProjectWorkspace(root: string, node: string, open: boolean, onManagedTasksChanged?: () => void) {
   const [view, setView] = useState<Workspace>();
   const [history, setHistory] = useState<Exchange[]>([]);
-  const [more, setMore] = useState(false);
+  const [nextBefore, setNextBefore] = useState(0);
+  const loaded = useRef<Exchange[]>([]);
   const [error, setError] = useState<"load" | "write" | null>(null);
   const [denied, setDenied] = useState<WorkspaceAccessError["reason"]>();
   type Selection = Extract<WorkspaceAction, { action: "select_agent" }>;
@@ -71,7 +111,11 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
       const seq = ++sequence.current;
       reading.current = seq;
       try {
-        const next = await fetchWorkspace(root, node, before);
+        const result = await readChatWindow(async cursor => {
+          if (seq !== sequence.current) throw new Error("superseded read");
+          return fetchWorkspace(root, node, cursor);
+        }, project.current, loaded.current, before);
+        const next = result.view;
         if (seq !== sequence.current) return;
         setDenied(undefined);
         const changed = next.project_id !== project.current;
@@ -91,10 +135,12 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
           }
         }
         setView(old => before && !changed ? { ...next, session_status: old?.session_status } : next);
-        const page = (next.messages ?? []).map(m => ({ ...m, tools: next.tools?.[m.id] }));
-        setHistory(items => mergeExchanges(changed ? [] : items, page));
-        if (!before) setSending(old => changed || page.some(m => m.id === old?.id) ? undefined : old);
-        if (changed || before) setMore(next.messages?.length === 30);
+        loaded.current = result.history;
+        setHistory(result.history);
+        if (changed || !before) {
+          setSending(old => changed || result.history.some(m => m.id === old?.id) ? undefined : old);
+        }
+        if (result.nextBefore !== undefined) setNextBefore(result.nextBefore);
         setError((e) => (e === "load" ? null : e));
       } catch (cause) {
         if (seq !== sequence.current) return;
@@ -107,10 +153,12 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
     [root, node],
   );
   // The server can see the active turn even if it is outside the loaded history.
-  const stopId = view?.stop_message_id;
-  const pending = !!sending || (stopId === undefined
-    ? history.some(item => item.state === "received" || item.state === "consumed")
-    : Boolean(stopId));
+  // Keep the real occupied state for polling and model selection. Only a
+  // user turn may own the viewer's waiting row, receipt and stop control.
+  const target = view?.stop_message_id;
+  const stopId = view?.internal_turn ? undefined : target;
+  const pendingMessage = sending ?? history.find(m => m.id === stopId && awaitingReply(m));
+  const pending = !!sending || (target === undefined ? history.some(awaitingReply) : Boolean(target));
   useEffect(() => {
     if (open && pilotSnapshot.current) resuming.current = true;
   }, [open, root, node]);
@@ -212,10 +260,12 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
     mobileEnterKeySends: loadMobileEnterKeySends(),
     sendShortcut: loadSendShortcut(),
     history, sending,
-    more,
+    nextBefore,
     width,
     setWidth,
-    pending,
+    pendingMessage,
+    awaiting: !!sending || (pending && !view?.internal_turn),
+    stopId,
     error,
     denied,
     busy,

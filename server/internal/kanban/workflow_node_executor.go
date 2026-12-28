@@ -315,6 +315,7 @@ func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, r
 	}
 	prompt = withUserAnswerPrompt(ctx, store, runflowNode, prompt)
 	prompt = withPrevAttemptPrompt(ctx, store, runflowNode, prompt)
+	prompt = withProjectCorrection(runflowNode, prompt)
 	// 节点间上下文由运行时隐式注入：默认直接上游摘要，context_in 可选结构化字段。
 	prompt = withWorkflowNodeContext(ctx, store, run, node, runflowNode, prompt)
 	rootPath := strings.TrimSpace(runtimeRoot)

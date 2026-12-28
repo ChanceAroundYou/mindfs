@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from playwright.sync_api import expect, sync_playwright
 
 
-def verify(browser, root, width, height):
+def open_workspace(browser, root, width, height):
     page = browser.new_page(locale="zh-CN", viewport={"width": width, "height": height},
                             has_touch=width < 600, is_mobile=width < 600)
     page.set_default_timeout(6500)
@@ -34,6 +34,11 @@ def verify(browser, root, width, height):
 
     page.route("**/*", static_only)
     page.goto(origin)
+    return page, errors
+
+
+def verify(browser, root, width, height):
+    page, errors = open_workspace(browser, root, width, height)
     page.get_by_role("button", name="项目对话", exact=True).click()
     expect(page.get_by_text("答复证据不完整")).to_be_visible()
     expect(page.get_by_text("已核实启动 run-one", exact=False)).to_be_visible()

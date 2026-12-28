@@ -10,7 +10,7 @@ type ProjectRow = {
 };
 
 export function projectRows(msg: Exchange, calls: ProjectCall[] = []): ProjectRow[] {
-  if (msg.state === "unverified") return [];
+  if (msg.state === "unverified" || !msg.body.trim()) return [];
   const user = { seq: msg.seq * 2, role: "user", content: msg.body, timestamp: msg.at };
   const rows: ProjectRow[] = [user];
   for (const call of calls) {

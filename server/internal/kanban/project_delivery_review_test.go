@@ -33,13 +33,13 @@ func testDeliveryReview(t *testing.T, worktree bool) {
 	git("init")
 	git("config", "user.name", "test")
 	git("config", "user.email", "test@example.invalid")
-	file := filepath.Join(dir, "result.txt")
+	file := filepath.Join(dir, "result.go")
 	if err := os.WriteFile(file, []byte("implementation"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	git("add", "result.txt")
+	git("add", "result.go")
 	if !worktree {
-		must(t, os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("/*\n!result.txt\n!.gitignore\n"), 0600), "ignore local state")
+		must(t, os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("/*\n!result.go\n!.gitignore\n"), 0600), "ignore local state")
 		git("add", ".gitignore")
 	}
 	git("commit", "-m", "delivery")
@@ -49,7 +49,7 @@ func testDeliveryReview(t *testing.T, worktree bool) {
 		}
 	}
 	seq := 0
-	args := projectCloseoutArgs{ActionSeq: &seq, TaskID: id, RunID: "run-closeout", Items: []AcceptanceItemInput{{Text: "proof", EvidenceClass: AcceptanceArtifact, EvidenceRef: "result.txt"}}}
+	args := projectCloseoutArgs{ActionSeq: &seq, TaskID: id, RunID: "run-closeout", Items: []AcceptanceItemInput{{Text: "proof", EvidenceClass: AcceptanceArtifact, EvidenceRef: "result.go"}}}
 	if _, _, _, err := checkProjectCloseout(ctx, f.svc, f.store, f.store.root.ID, "record_acceptance", args); err == nil {
 		t.Fatal("worker self-report accepted without independent review")
 	}
@@ -57,10 +57,10 @@ func testDeliveryReview(t *testing.T, worktree bool) {
 	a := &codexVerifierAgent{}
 	a.testTurn = func(req RouterAgentRequest) string {
 		agentReq = req
-		if _, err := req.Tools[0].Handler(ctx, json.RawMessage(`{"path":"result.txt"}`)); err != nil {
+		if _, err := req.Tools[0].Handler(ctx, json.RawMessage(`{"path":"result.go"}`)); err != nil {
 			t.Errorf("read evidence: %v", err)
 		}
-		return `{"verdict":"pass","findings":["result.txt confirms implementation"],"missing":[]}`
+		return `{"verdict":"pass","findings":["result.go confirms implementation"],"missing":[]}`
 	}
 	f.svc.SetRouterAgent(a)
 	f.svc.SetRouterConfig(RouterConfig{Mode: RouterModeOff})
@@ -116,7 +116,7 @@ func testDeliveryReview(t *testing.T, worktree bool) {
 	if _, _, _, err := checkProjectCloseout(ctx, f.svc, f.store, f.store.root.ID, "record_acceptance", args); err == nil {
 		t.Fatal("dirty workspace accepted")
 	}
-	git("add", "result.txt")
+	git("add", "result.go")
 	git("commit", "-m", "change")
 	if _, _, _, err := checkProjectCloseout(ctx, f.svc, f.store, f.store.root.ID, "record_acceptance", args); err == nil {
 		t.Fatal("changed commit accepted")

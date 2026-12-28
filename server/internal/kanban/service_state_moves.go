@@ -237,8 +237,24 @@ func (s *Service) taskStore(rootID string) (*TaskStore, error) {
 	if err != nil {
 		return nil, err
 	}
+	store.onExecRelease = func(ctx context.Context, rootID, taskID string) {
+		s.projectExecAfterRelease(ctx, rootID, taskID)
+	}
 	s.stores[rootID] = store
 	return store, nil
+}
+
+// projectExecAfterRelease 是并发闸的释放侧：任务离开 running 后事件驱动地
+// 补位排队，不轮询、不抢占。失败只记日志，不回写状态写入本身。
+func (s *Service) projectExecAfterRelease(ctx context.Context, rootID, taskID string) {
+	store, err := s.taskStore(rootID)
+	if err != nil {
+		kanbanLogDebugf("[project-exec] release lookup %s: %v", rootID, err)
+		return
+	}
+	if err := s.projectExecQueueTick(ctx, store, time.Now().UTC()); err != nil {
+		kanbanLogDebugf("[project-exec] release tick %s: %v", taskID, err)
+	}
 }
 
 func eventPayload(value map[string]any) string {

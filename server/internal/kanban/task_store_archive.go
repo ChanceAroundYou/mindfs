@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"strings"
 	"time"
@@ -30,7 +31,7 @@ const (
 // 那正是「看不见却还在跑」的事故形状，所以直接拒绝。
 var ErrTaskNotArchivable = errors.New("only finished tasks can be archived")
 
-// SetTaskArchived 只改任务自己的归档标记，不碰 updated_at。
+// SetTaskArchived 归档时同步释放空闲项目等待，不碰任务 updated_at。
 //
 // 为什么不动 updated_at：它是看板排序键。归档是「收起来」而不是「这条任务又动了」，
 // 改它会让卡片在被归档的瞬间跳到列表最前，也会干扰依赖 updated_at 的增量同步水位。
@@ -51,7 +52,8 @@ func (s *TaskStore) SetTaskArchived(ctx context.Context, taskID string, archived
 		if task.ArchivedAt != "" {
 			return task, nil
 		}
-		stamp := s.nowUTC()
+		now := s.nowTime().UTC()
+		stamp := now.Format(time.RFC3339Nano)
 		// 显式归档同时清掉「别再自动收我」的留痕：用户重新归档了，语义回到状态本身。
 		tx, err := s.db.BeginTx(ctx, nil)
 		if err != nil {
@@ -66,6 +68,9 @@ func (s *TaskStore) SetTaskArchived(ctx context.Context, taskID string, archived
 			return Task{}, err
 		} else if n == 0 {
 			return Task{}, ErrTaskNotArchivable
+		}
+		if err := cancelArchivedProjectWaits(ctx, tx, task.RootID, task.ID, formatProjectWaitTime(now)); err != nil {
+			return Task{}, err
 		}
 		task.ArchivedAt = stamp
 		// 归档刻意不动 updated_at、也不经过状态机，不留事件的话事后无法追「这张卡
@@ -96,6 +101,31 @@ func (s *TaskStore) SetTaskArchived(ctx context.Context, taskID string, archived
 		Payload: eventPayload(map[string]any{"archive_dismissed_at": dismissed}), CreatedAt: s.nowTime().UTC(),
 	})
 	return task, nil
+}
+
+// 等待表按需创建。项目订阅把任务记在观察条件上，已触发的等待及唤醒由原回执结算。
+func cancelArchivedProjectWaits(ctx context.Context, tx *sql.Tx, root, task, stamp string) error {
+	var exists bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_master
+ WHERE type='table' AND name='project_waits')`).Scan(&exists); err != nil || !exists {
+		return err
+	}
+	const idle = `SELECT w.wait_id FROM project_waits w
+ JOIN project_wait_conditions c ON c.wait_id=w.wait_id
+ WHERE w.root_id=? AND w.task_id='' AND w.status='waiting'
+ AND w.owner_ref GLOB 'project-task-wake:?*'
+ AND CASE WHEN json_valid(w.target_json) THEN json_extract(w.target_json,'$.kind')='project_task_wake' ELSE 0 END
+ AND c.condition_id='change' AND c.source_kind='task_change' AND c.source_id=?
+ AND NOT EXISTS (SELECT 1 FROM project_wait_conditions other WHERE other.wait_id=w.wait_id AND other.condition_id<>'change')
+ AND NOT EXISTS (SELECT 1 FROM project_wait_wakeups q WHERE q.wait_id=w.wait_id)`
+	if _, err := tx.ExecContext(ctx, `UPDATE project_wait_conditions SET status='cancelled',updated_at=?
+ WHERE status='pending' AND condition_id='change' AND wait_id IN (`+idle+`)`, stamp, root, task); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE project_waits
+ SET status='cancelled',trigger_reason='task inactive',updated_at=?,settled_at=?
+ WHERE wait_id IN (`+idle+`)`, stamp, stamp, root, task)
+	return err
 }
 
 func (s *TaskStore) nowUTC() string {

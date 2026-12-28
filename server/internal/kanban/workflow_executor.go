@@ -51,6 +51,11 @@ func (s *Service) RunWorkflowNodeAttempt(ctx context.Context, store *TaskStore, 
 		runflowNode.Model = resolved.Model
 		runflowNode.CapabilityBasis = basis
 	}
+	// 项目并发闸在执行收口点占格：pending 受管任务认领前原子抬到 running（取代原
+	// markTaskRuntimeRunning 抬升）；满额已排队（幂等保序）并返回 ErrProjectExecLimitReached。
+	if err := s.admitExecSlotForAttempt(ctx, store, run.TaskID); err != nil {
+		return RunflowNode{}, err
+	}
 	runflowNode.Status = RunflowNodePending
 	if runflowNode.Input == nil {
 		runflowNode.Input = map[string]any{"prompt": node.Params["prompt"]}
@@ -85,10 +90,6 @@ func (s *Service) RunWorkflowNodeAttempt(ctx context.Context, store *TaskStore, 
 	if out, err := s.enforceStopScopeForAttempt(ctx, store, run, runflowNode, true); err != nil {
 		return out, err
 	}
-	// 节点真的开始跑了：任务头必须抬到 running。上一轮的投影可能把任务留在
-	// waiting_user（审核态），节点却已在会话里干活 —— 不在这里抬，界面就一直
-	// 显示待处理直到下一个终态投影。
-	s.markTaskRuntimeRunning(ctx, store, run.TaskID)
 	// Dispatch-aligned explicit-model gate: fail here — before any workspace is
 	// prepared — instead of silently running on a harness default. Validate the
 	// effective profile (graph params plus frozen connector), not just the row.

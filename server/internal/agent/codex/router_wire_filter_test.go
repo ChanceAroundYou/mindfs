@@ -26,7 +26,7 @@ func TestRouterModelRequest(t *testing.T) {
 			{"type":"function_call","name":"router_test","arguments":"{}","call_id":"call_a"},
 			{"type":"function_call_output","call_id":"call_a","output":"test-OK"}]}`
 	tools := routerWireTestSpecs()
-	got, err := routerModelRequest([]byte(body), "gpt-6.3-astra", tools)
+	got, err := routerModelRequest(t.Context(), []byte(body), "gpt-6.3-astra", tools)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestRouterModelRequest(t *testing.T) {
 		strings.Replace(body, `"type":"message"`, `"type":"shell_call"`, 1),
 		strings.Replace(body, `"type":"message"`, `"type":"message","tools":[]`, 1),
 	} {
-		if _, err := routerModelRequest([]byte(bad), "gpt-6.3-astra", tools); err == nil {
+		if _, err := routerModelRequest(t.Context(), []byte(bad), "gpt-6.3-astra", tools); err == nil {
 			t.Fatalf("accepted %s", bad)
 		}
 	}
@@ -68,7 +68,7 @@ func TestCopyRouterEvents(t *testing.T) {
 		`data: {"type":"response.completed","response":{"id":"r1","output":[` + wireDoneItem + `,{"type":"message","role":"assistant","content":[{"type":"output_text","text":"hello"}]}]}}` + "\n\n" +
 		"data: [DONE]\n\n"
 	w := httptest.NewRecorder()
-	if err := copyRouterEvents(w, strings.NewReader(response), routerWireTestSpecs()); err != nil {
+	if err := copyRouterEvents(t.Context(), w, strings.NewReader(response), routerWireTestSpecs()); err != nil {
 		t.Fatal(err)
 	}
 	if !w.Flushed || w.Body.String() != response {
@@ -80,7 +80,7 @@ func TestCopyRouterEventsRejectsUnregisteredItems(t *testing.T) {
 	check := func(line string) {
 		t.Helper()
 		w := httptest.NewRecorder()
-		if err := copyRouterEvents(w, strings.NewReader("data: "+line+"\n\n"), routerWireTestSpecs()); err == nil || w.Body.Len() != 0 {
+		if err := copyRouterEvents(t.Context(), w, strings.NewReader("data: "+line+"\n\n"), routerWireTestSpecs()); err == nil || w.Body.Len() != 0 {
 			t.Fatalf("forwarded %s: err=%v body=%s", line, err, w.Body)
 		}
 	}
@@ -120,7 +120,7 @@ func TestCopyRouterEventsFrames(t *testing.T) {
 	const msg = `data: {"type":"response.output_item.done","item":` + wireDoneItem + "}\n\n"
 	const stop = `data: {"type":"response.completed","response":{"id":"r1"}}` + "\n\n"
 	w := &routerFlushRecorder{ResponseRecorder: httptest.NewRecorder()}
-	if err := copyRouterEvents(w, strings.NewReader(msg+stop), routerWireTestSpecs()); err != nil || w.flushes != 4 || w.Body.String() != msg+stop {
+	if err := copyRouterEvents(t.Context(), w, strings.NewReader(msg+stop), routerWireTestSpecs()); err != nil || w.flushes != 4 || w.Body.String() != msg+stop {
 		t.Fatalf("done without added: err=%v flushes=%d body=%s", err, w.flushes, w.Body)
 	}
 	for _, bad := range []string{
@@ -132,7 +132,7 @@ func TestCopyRouterEventsFrames(t *testing.T) {
 		`data: {"type":"response.output_text.delta","delta":"ok","output":[{"type":"shell_call"}]}` + "\n\n" + stop,
 		stop + msg,
 	} {
-		if err := copyRouterEvents(httptest.NewRecorder(), strings.NewReader(bad), routerWireTestSpecs()); err == nil {
+		if err := copyRouterEvents(t.Context(), httptest.NewRecorder(), strings.NewReader(bad), routerWireTestSpecs()); err == nil {
 			t.Fatalf("unexpectedly accepted %q", bad)
 		}
 	}
@@ -142,7 +142,7 @@ func TestProjectRouterWireTools(t *testing.T) {
 	for _, name := range []string{"project_find_files", "project_tasks", "project_create_task", "project_record_acceptance", "project_request_repair", "project_complete_task", "project_archive_task", "project_control_node", "project_review", "project_schedule_check", "project_control_run", "project_unknown"} {
 		specs := routerWireTestSpecs()
 		specs[0].Name = name
-		body, err := routerModelRequest([]byte(`{"model":"test","stream":true,"input":[]}`), "test", specs)
+		body, err := routerModelRequest(t.Context(), []byte(`{"model":"test","stream":true,"input":[]}`), "test", specs)
 		if name == "project_unknown" {
 			if err == nil {
 				t.Fatal("unknown project tool allowed")
@@ -152,5 +152,48 @@ func TestProjectRouterWireTools(t *testing.T) {
 		if err != nil || !strings.Contains(string(body), name) {
 			t.Fatalf("%s missing: %v", name, err)
 		}
+	}
+}
+
+func TestReviewTerminalMessage(t *testing.T) {
+	ctx := types.WithRouterOutputSchema(t.Context(), json.RawMessage(`{"type":"object"}`))
+	const message = `{"id":"m","type":"message","role":"assistant","content":[{"type":"output_text","text":"whole"}]}`
+	const done = `data: {"type":"response.output_item.done","item":` + message + "}\n\n"
+	const end = "event: response.completed\n" + `data: {"type":"response.completed","response":{"id":"r","status":"completed","output":[` + message + "]}}\n\n"
+	const delta = `data: {"type":"response.output_text.delta","delta":"extra"}` + "\n\n"
+	for _, tc := range []struct {
+		name, input        string
+		structured, reject bool
+		count              int
+	}{
+		{"ordinary", end, false, false, 0},
+		{"terminal", end, true, false, 1},
+		{"mirror", done + end, true, false, 1},
+		{"conflict", done + strings.Replace(end, "whole", "other", 1), true, true, 1},
+		{"changed-id", done + strings.Replace(end, `"m"`, `"n"`, 1), true, true, 1},
+		{"multiple", strings.Replace(end, message, message+","+message, 1), true, true, 0},
+		{"fragment", delta + end, true, true, 0},
+		{"commentary-relabel", strings.Replace(done, `"role":`, `"phase":"commentary","role":`, 1) + end, true, true, 1},
+		{"refusal", strings.Replace(end, "output_text", "refusal", 1), true, true, 0},
+		{"extra-part", strings.Replace(end, `"content":[`, `"content":[{"type":"output_text","text":"extra"},`, 1), true, true, 0},
+		{"commentary", strings.Replace(end, `"role":`, `"phase":"commentary","role":`, 1), true, false, 0},
+		{"incomplete", strings.Replace(end, `"status":"completed"`, `"status":"incomplete"`, 1), true, true, 0},
+		{"tool", strings.Replace(end, message, wireDoneItem+","+message, 1), true, true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			turn := t.Context()
+			if tc.structured {
+				turn = ctx
+			}
+			w := httptest.NewRecorder()
+			err := copyRouterEvents(turn, w, strings.NewReader(tc.input), routerWireTestSpecs())
+			body := w.Body.String()
+			if (err != nil) != tc.reject || strings.Count(body, `"type":"response.output_item.done"`) != tc.count {
+				t.Fatalf("err=%v body=%s", err, body)
+			}
+			if !tc.reject && !strings.HasSuffix(body, tc.input) {
+				t.Fatalf("original terminal frame changed: %s", body)
+			}
+		})
 	}
 }

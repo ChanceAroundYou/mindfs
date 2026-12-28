@@ -36,6 +36,8 @@ type projectTaskEventPayloadEvent struct {
 	Summary   string `json:"summary,omitempty"`
 	RunID     string `json:"run_id,omitempty"`
 	Reason    string `json:"reason"`
+	// AskID 是 awaiting_user 事件对应的原问题号（Task-306）。
+	AskID string `json:"ask_id,omitempty"`
 	Number    int    `json:"number"`
 	Phase     string `json:"phase,omitempty"`
 	Attempt   string `json:"attempt,omitempty"`
@@ -128,6 +130,7 @@ func normalizeProjectTaskEventBatch(batch TaskWakeBatch, rootID string) (normali
 			EventID: strings.TrimSpace(ev.EventID), NodeRunID: strings.TrimSpace(ev.NodeRunID), Summary: ev.Summary,
 			RunID:  strings.TrimSpace(ev.RunID),
 			Reason: strings.TrimSpace(ev.Reason),
+			AskID:  strings.TrimSpace(ev.AskID),
 			Number: ev.Number,
 			Phase:  ev.Phase, Attempt: ev.Attempt, At: ev.At, Version: ev.Version,
 		}
@@ -150,6 +153,9 @@ func projectTaskEventBody(events []projectTaskEventPayloadEvent) string {
 		fmt.Fprintf(&b, "\n- task_id=%s reason=%s number=%d", ev.TaskID, ev.Reason, ev.Number)
 		if ev.RunID != "" {
 			fmt.Fprintf(&b, " run_id=%s", ev.RunID)
+		}
+		if ev.AskID != "" {
+			fmt.Fprintf(&b, " ask_id=%s", ev.AskID)
 		}
 		if ev.EventID != "" {
 			fmt.Fprintf(&b, " event_id=%s", ev.EventID)

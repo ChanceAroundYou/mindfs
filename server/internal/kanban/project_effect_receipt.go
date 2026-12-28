@@ -4,20 +4,29 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 )
 
 // The effect and its receipt must commit together. Never infer authorship from
 // current task state (an unrelated manual action can produce the same state).
 type projectEffectKey struct{}
-type projectEffect struct{ action, task, run, kind, digest string }
+type projectEffect struct{ action, task, run, kind, digest, routineStamp string }
 
 func (r *projectActionResume) effect(p projectCloseoutProposal) projectEffect {
-	return projectEffect{p.actionID(), p.Args.TaskID, p.Args.RunID, p.Kind, projectPayloadHash(r.snap.Payload)}
+	e := projectEffect{action: p.actionID(), task: p.Args.TaskID, run: p.Args.RunID, kind: p.Kind, digest: projectPayloadHash(r.snap.Payload)}
+	if p.Kind == "record_acceptance" && strings.Contains(p.Stamp, ":tier-routine:") {
+		e.routineStamp = p.Stamp
+	}
+	return e
 }
 
 func (e projectEffect) event() TaskEvent {
-	return TaskEvent{ID: "project-effect:" + e.action, TaskID: e.task, Type: "project_effect", Payload: eventPayload(map[string]any{"action_id": e.action, "run_id": e.run, "kind": e.kind, "digest": e.digest}), CreatedAt: time.Now().UTC()}
+	payload := map[string]any{"action_id": e.action, "run_id": e.run, "kind": e.kind, "digest": e.digest}
+	if e.routineStamp != "" {
+		payload["routine_stamp"] = e.routineStamp
+	}
+	return TaskEvent{ID: "project-effect:" + e.action, TaskID: e.task, Type: "project_effect", Payload: eventPayload(payload), CreatedAt: time.Now().UTC()}
 }
 
 func recordProjectEffect(ctx context.Context, tx *sql.Tx, task, run, kind string) error {

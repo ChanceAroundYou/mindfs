@@ -25,6 +25,7 @@ export type TaskProjectPilotPreflight = {
   pilot_registered?: boolean;
   pilot_expired?: boolean;
   pilot_renewable?: boolean;
+  recovery?: { state: string; task_id: string; run_id: string; action_id?: string; review_absent?: boolean };
   pilot_reason?: string;
   pilot_expires_at?: string;
 };

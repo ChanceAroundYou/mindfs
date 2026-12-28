@@ -22,6 +22,12 @@ func (s *ActivityService) applyRouteSendToNode(
 	task Task,
 	action RouterAction,
 ) error {
+	return s.applyBoundSendToNode(ctx, decision, task, action, nil)
+}
+
+// Project control may only enqueue on the approved running execution. It
+// must never take the task router's implicit retry or wake branches.
+func (s *ActivityService) applyBoundSendToNode(ctx context.Context, decision *RouterDecision, task Task, action RouterAction, expected *RunflowNode) error {
 	body := strings.TrimSpace(action.Body)
 	if body == "" {
 		return errors.New("send_to_node body required")
@@ -35,6 +41,9 @@ func (s *ActivityService) applyRouteSendToNode(
 	row, rowFound, err := resolveSendToRunflowNode(ctx, s.tasks, run.ID, runflowNodeID, nodeID)
 	if err != nil {
 		return err
+	}
+	if expected != nil && (!rowFound || !sameRunningExecution(*expected, row)) {
+		return ErrProjectActionSubmitConflict
 	}
 	if !rowFound && nodeID == "" {
 		return fmt.Errorf("send_to_node: node_run_id %q has no row in run %s", runflowNodeID, run.ID)
@@ -82,8 +91,8 @@ func (s *ActivityService) applyRouteSendToNode(
 		Body: body, Row: row, Interrupt: interrupt,
 		Deliver: func(ctx context.Context, current RunflowNode) error {
 			// ID 由决策 + seq 定死；外层账本已按同键去重，重放不会再次投递。
-			_, err := s.tasks.DeliverRouterMessageToNodeSession(ctx, task.ID,
-				"route-send:"+decision.ID+":"+strconv.Itoa(action.Seq), body, current.ID, action.BoundSessionKey)
+			_, err := s.tasks.deliverMessageToNodeSession(ctx, task.ID,
+				"route-send:"+decision.ID+":"+strconv.Itoa(action.Seq), body, "router", current.ID, action.BoundSessionKey, expected)
 			if err != nil {
 				return fmt.Errorf("send to node: %w", err)
 			}

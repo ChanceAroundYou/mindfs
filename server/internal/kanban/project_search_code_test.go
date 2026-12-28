@@ -82,11 +82,11 @@ func TestProjectObservedWorker(t *testing.T) {
 	if _, err := f.store.db.ExecContext(ctx, `UPDATE runflow_nodes SET session_key='bound' WHERE run_id=?`, f.run.ID); err != nil {
 		t.Fatal(err)
 	}
-	run, key, err := projectWorkerBinding(ctx, f.store, f.task.ID, f.run.ID+"-build")
-	if err != nil || run != f.run.ID || key != "bound" {
-		t.Fatalf("binding: %q %q %v", run, key, err)
+	ref, err := projectWorkerBinding(ctx, f.store, f.task.ID, f.run.ID+"-build")
+	if err != nil || ref.run != f.run.ID || ref.key != "bound" {
+		t.Fatalf("binding mismatch: %v", err)
 	}
-	if _, _, err = projectWorkerBinding(ctx, f.store, f.task.ID, "other-attempt"); err == nil {
+	if _, err = projectWorkerBinding(ctx, f.store, f.task.ID, "other-attempt"); err == nil {
 		t.Fatal("unrelated attempt accepted")
 	}
 }
@@ -145,11 +145,11 @@ func TestProjectWorkerHistoryStaysOnOriginalTask(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, key, err := projectWorkerBinding(ctx, f.store, f.task.ID, f.run.ID+"-build")
-	if err != nil || run != f.run.ID || key != "old-key" {
-		t.Fatalf("old binding %q %q %v", run, key, err)
+	ref, err := projectWorkerBinding(ctx, f.store, f.task.ID, f.run.ID+"-build")
+	if err != nil || ref.run != f.run.ID || ref.key != "old-key" {
+		t.Fatalf("old binding mismatch: %v", err)
 	}
-	if _, _, err = projectWorkerBinding(ctx, f.store, "different", f.run.ID+"-build"); err == nil {
+	if _, err = projectWorkerBinding(ctx, f.store, "different", f.run.ID+"-build"); err == nil {
 		t.Fatal("accepted another task")
 	}
 }

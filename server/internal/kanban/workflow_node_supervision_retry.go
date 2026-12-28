@@ -45,6 +45,10 @@ func (s *Service) RetryFailedWorkflowNode(ctx context.Context, rootID, taskID, r
 // requested session belongs to this node before requeueing the row in place.
 // Existing callers resume the previous binding when available.
 func (s *Service) RetryFailedWorkflowNodeWithSession(ctx context.Context, rootID, taskID, runflowNodeID, reason, sessionMode, sessionKey string) (RunflowNode, error) {
+	return s.retrySupervisedNode(ctx, rootID, taskID, runflowNodeID, reason, sessionMode, sessionKey, nil)
+}
+
+func (s *Service) retrySupervisedNode(ctx context.Context, rootID, taskID, runflowNodeID, reason, sessionMode, sessionKey string, correction *projectNodeCorrection) (RunflowNode, error) {
 	store, _, err := s.loadForMove(ctx, rootID, taskID)
 	if err != nil {
 		return RunflowNode{}, err
@@ -53,6 +57,9 @@ func (s *Service) RetryFailedWorkflowNodeWithSession(ctx context.Context, rootID
 	if existing, ok, err := supervisionAlreadyRetried(ctx, store, taskID, runflowNodeID); err != nil {
 		return RunflowNode{}, err
 	} else if ok {
+		if correction != nil {
+			return RunflowNode{}, ErrProjectActionSubmitConflict
+		}
 		return existing, nil
 	}
 	if strings.TrimSpace(reason) == "" {
@@ -67,7 +74,7 @@ func (s *Service) RetryFailedWorkflowNodeWithSession(ctx context.Context, rootID
 			notBefore = quotaHoldUntil(summary, time.Now().UTC(), hold).Format(time.RFC3339)
 		}
 	}
-	return s.retryWorkflowNodeWithSession(ctx, rootID, taskID, runflowNodeID, reason, notBefore, sessionMode, sessionKey, "")
+	return s.retryWorkflowNodeBound(ctx, rootID, taskID, runflowNodeID, reason, notBefore, sessionMode, sessionKey, "", correction)
 }
 
 // supervisionAlreadyRetried 报告该节点行是否已经被重排过（就地重排，execution_gen

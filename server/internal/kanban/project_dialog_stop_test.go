@@ -58,6 +58,9 @@ func TestProjectDialogStop(t *testing.T) {
 	stop(active.ID)
 	agent.waitStart(t, c.ContextKey)
 	stop(active.ID)
+	if !stoppedDialogInput(ctx, f.rs.taskStore(), active) {
+		t.Fatal("hidden pilot lost its stop receipt")
+	}
 	target(next.ID)
 	if err := commitProjectDialogAnswer(ctx, f.rs.taskStore(), active, "late"); !errors.Is(err, ErrProjectInboxRevoked) {
 		t.Fatalf("late reply: %v", err)
@@ -65,13 +68,13 @@ func TestProjectDialogStop(t *testing.T) {
 	agent.releaseChannel(c.ContextKey) <- struct{}{}
 	for {
 		rows, _, err := f.svc.WorkspaceHistory(ctx, c, 0)
-		if err != nil || len(rows) != 3 {
+		if err != nil || len(rows) != 2 {
 			t.Fatalf("history %v %v", rows, err)
 		}
-		if rows[0].State != "stopped" || rows[1].State != "stopped" || rows[1].Answer != "" {
+		if rows[0].ID != first.ID || rows[0].State != "stopped" || rows[1].ID != next.ID {
 			t.Fatal(rows)
 		}
-		if rows[2].Answer != "" {
+		if rows[1].Answer != "" {
 			break
 		}
 		select {

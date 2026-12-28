@@ -16,6 +16,7 @@ export const zhCNProjects = {
   "pr.chat": "项目对话",
   "pr.plan": "项目计划",
   "pr.managedTasks": "在管任务",
+  "pr.acceptance": "验收状态",
   "pr.checkAccess": "检查权限",
   "pr.awaitingReply": "待答复",
   "pr.taskProgress": "已完成任务 {done} / {total}（不含归档和取消）",

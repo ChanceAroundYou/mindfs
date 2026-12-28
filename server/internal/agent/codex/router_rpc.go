@@ -37,6 +37,9 @@ type routerRPC struct {
 	usage        *types.TokenUsage
 	window       types.ContextWindow
 	imageBytes   int
+	structured   bool
+	sentText     bool
+	stats        *types.ReviewOutput
 }
 
 func (r *routerRPC) request(id int, method string, params any) error {
@@ -83,6 +86,8 @@ func (r *routerRPC) startTurn(ctx context.Context, raw json.RawMessage, content 
 	}
 	if schema := types.RouterOutputSchemaFromContext(ctx); schema != nil {
 		params["outputSchema"] = schema
+		r.structured = true
+		r.stats = types.ReviewOutputFromContext(ctx)
 	}
 	return r.request(3, "turn/start", params)
 }
@@ -274,7 +279,19 @@ func (r *routerRPC) notification(f routerFrame) (bool, error) {
 	started := f.Method == "item/started"
 	switch item.Type {
 	case "agentMessage":
+		if !started && r.stats != nil {
+			if item.Phase == "commentary" {
+				r.stats.Commentary.Add(1)
+			} else {
+				r.stats.RPC.Add(len(item.Text))
+			}
+		}
 		if !started && item.Phase != "commentary" {
+			// MessageText otherwise concatenates separate replies across tool steps.
+			if r.structured && r.sentText {
+				return false, errors.New("multiple Codex router final messages")
+			}
+			r.sentText = true
 			r.s.emit(types.EventTypeMessageChunk, types.MessageChunk{Content: item.Text})
 		}
 	case "dynamicToolCall":

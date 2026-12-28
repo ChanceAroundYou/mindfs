@@ -60,6 +60,9 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 		if kind == "record_acceptance" {
 			description += "非文件成果先经 project_review，再使用 nonfile_evidence 的 node_id 和 evidence_ref 登记 independent_verification。"
 		}
+		if kind == "complete_task" || kind == "record_acceptance" {
+			description += "交付声明与真实变更范围全为已提交文档、且卡片未要求独立复核时，登记证据并经负责人核实后可完成；范围混合、产物未入库或其余交付须独立复核通过。"
+		}
 		if kind == "control_run" {
 			properties["control"] = projectRunControlSchema()
 			required = append(required, "control")
@@ -68,7 +71,7 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 		if kind == "review" {
 			properties["delivery_files"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "当前 Run 的完整 Git 交付文件相对路径，须含全部 file_exists。范围不清时省略，按整个提交复核。"}
 			properties["dependency_files"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "交付所依赖的其他文件，逐项复核，不登记为产物。"}
-			properties["retry_of"] = map[string]any{"type": "string", "description": "只在查清失败或未知结果且确需重试时填原复核 action_id，须用户确认。"}
+			properties["retry_of"] = map[string]any{"type": "string", "description": "同条件重试须引用已确认失败的原复核 action_id 并经用户确认。结果未知时只核对回执。"}
 			properties["direct_reply"] = map[string]any{"type": "boolean", "description": "历史对话仅交付回复正文时设为 true，须由用户确认不含代码或文件交付。"}
 			properties["direct_files"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "无 Run 历史对话的文件交付必填，列出要复核的相对文件路径。"}
 			properties["reviewer"] = objectSchema(map[string]any{
@@ -88,7 +91,7 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 		if kind == "control_node" {
 			properties["operation"] = map[string]any{"type": "string", "enum": projectNodeOperations}
 			required = append(required, "operation")
-			description = "先查 project_inspect(nodes)，对当前 Run 中指定的节点执行一项操作。send 向运行中 Worker 追加指令，interrupt 中断，resume 恢复失败或待恢复节点，reconcile 核对节点状态投影。"
+			description = "先查 project_inspect(nodes)，对当前 Run 中指定的节点执行一项操作。send 在运行中排队，节点成功后才续聊投递，执行结果须另验。interrupt 请求打断当前回合，待节点可重试后用 resume 携指令恢复，reconcile 核对节点状态投影。"
 		}
 		if kind == "request_repair" || kind == "control_node" {
 			properties["node_run_id"] = map[string]any{"type": "string", "description": "本次 Run 的节点执行行 ID，非图节点名"}
@@ -171,6 +174,17 @@ func executeProjectCloseout(ctx context.Context, turn *ProjectContextTurn, store
 		return "", err
 	}
 	if kind == "review" {
+		// A different turn must not create a second approval while the first
+		// action is unresolved. Exact replays returned their receipt above.
+		var open bool
+		if err := store.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pending_asks
+ WHERE root_id=? AND task_id=? AND user_id=? AND action_kind='project.review'
+ AND status IN ('pending','approved','executing','execution_unknown'))`, turn.RootID, args.TaskID, pilot.ActorID).Scan(&open); err != nil {
+			return "", err
+		}
+		if open {
+			return "", ErrProjectActionSubmitUnknown
+		}
 		if reply, err := projectPriorReview(ctx, svc, turn.RootID, args, stamp); err != nil || reply != "" {
 			return reply, err
 		}
@@ -255,7 +269,7 @@ func normalizeProjectCloseout(kind string, a *projectCloseoutArgs) error {
 			return errors.New("project closeout: summary required")
 		}
 	case "control_node":
-		if !slices.Contains(projectNodeOperations, a.Operation) || strings.TrimSpace(a.Instruction) == "" || len(a.Instruction) > 8000 || !projectHintID(a.NodeRunID) {
+		if !slices.Contains(projectNodeOperations, a.Operation) || strings.TrimSpace(a.Instruction) == "" || len(a.Instruction) > 8000 || !projectNodeRunID(a.NodeRunID) {
 			return ErrProjectActionSubmitInvalid
 		}
 	case "request_repair":
@@ -325,88 +339,9 @@ func checkProjectCloseout(ctx context.Context, svc *Service, store *TaskStore, r
 	if err != nil {
 		return fail(err)
 	}
-	// Older code tasks can deliver directly in the project root.
-	// Bind acceptance and completion to the same reviewed Git commit.
-	path := strings.TrimSpace(task.WorktreePath)
-	if path == "" {
-		if task.CreateWorktree {
-			return fail(errors.New("project closeout: task worktree missing"))
-		}
-		rootInfo, err := svc.Roots.GetRoot(root)
-		if err != nil {
-			return fail(err)
-		}
-		path = rootInfo.RootPath
-	}
-	var baseline ProjectDeliveryBaseline
-	if !direct {
-		baseline, err = captureProjectGitIdentity(ctx, path, false)
-	}
+	stamp, _, err = checkProjectAcceptance(ctx, svc, store, task, run, kind, a, review)
 	if err != nil {
 		return fail(err)
-	}
-	if direct {
-		if review.Status != "passed" || review.Baseline.DirectDigest == "" || verifyDirectReview(ctx, store, task, path, review.Baseline) != nil {
-			return fail(errors.New("project closeout: current independent direct review required"))
-		}
-		stamp = review.ActionID + ":" + review.Baseline.DirectDigest
-	} else if baseline.Git || review.Status != "not_requested" {
-		if review.Status != "passed" || review.RunRevision != run.Revision || review.GraphHash != run.GraphHash {
-			return fail(fmt.Errorf("project closeout: independent review required for this run (status=%s, action=%s). Check project_inspect review before retry", review.Status, review.ActionID))
-		}
-		if err := verifyProjectReviewInputs(ctx, store, task, run, review.Baseline); err != nil {
-			return fail(err)
-		}
-		if err := VerifyProjectDeliveryBaseline(ctx, path, review.Baseline); err != nil {
-			return fail(err)
-		}
-		stamp += ":" + review.ActionID + ":" + review.Baseline.Commit
-	}
-	items := a.Items
-	if kind == "complete_task" {
-		saved, err := store.ListAcceptanceItems(ctx, task.ID, a.RunID)
-		if err != nil {
-			return fail(err)
-		}
-		items, err = projectCompletionList(ctx, store, task, run, review, saved)
-		if err != nil {
-			return fail(err)
-		}
-	}
-	items, err = normalizeProjectCompletionItems(items)
-	if err != nil {
-		return fail(err)
-	}
-	if err := verifyReviewedArtifacts(ctx, store, review, run, items); err != nil {
-		return fail(err)
-	}
-	if !projectCompletionScopeMatches(items, review.Baseline) {
-		return fail(errors.New("project closeout: acceptance files differ from reviewed delivery files"))
-	}
-	if direct && !directAcceptanceMatches(items, review.Baseline) {
-		return fail(errors.New("project closeout: artifacts differ from direct review"))
-	}
-	if err := validateProjectAcceptanceEvidence(ctx, svc, store, task, run, items); err != nil {
-		return fail(err)
-	}
-	if kind == "complete_task" {
-		hash, err := projectCompletionItemsHash(ctx, svc, store, task, run, items)
-		if err != nil {
-			return fail(err)
-		}
-		stamp += ":" + hash
-		report, err := svc.EvaluateCompletion(ctx, store, task, run)
-		if err != nil {
-			return fail(err)
-		}
-		if !report.Passed {
-			if gaps := completionGapLines(report); len(gaps) > 0 {
-				detail, _ := redactRouterReadContent(strings.Join(gaps, "\n"))
-				detail, _ = truncateRouterReadContent(detail, 2000)
-				return fail(fmt.Errorf("project closeout: evidence gate: %s", detail))
-			}
-			return fail(errors.New("project closeout: evidence gate not passed"))
-		}
 	}
 	return task, run, stamp, nil
 }

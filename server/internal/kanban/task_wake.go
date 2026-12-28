@@ -25,6 +25,9 @@ type TaskWakeEvent struct {
 	Number                      int
 	RootID, Phase               string
 	Attempt, At, Version        string
+	// AskID 是 awaiting_user 唤醒对应的原问题号（Task-306）：Router 凭它精确
+	// 绑定原问题、任务与当前 Run，不必事后自查 pending 造成代次竞态。
+	AskID string
 }
 
 type TaskWakeBatch struct {
@@ -118,9 +121,9 @@ func (s *Service) taskWakeFact(ctx context.Context, store *TaskStore, r *taskWak
 	err = store.db.QueryRowContext(ctx, `SELECT t.task_number,t.status,t.last_error,t.archived_at,t.updated_at,t.main_session_key,t.started_at,
  COALESCE(e.runflow_id,''),
  COALESCE((SELECT type FROM task_events WHERE task_id=t.id AND type IN ('task_paused','resumed','task_failed','cancelled','completed','reopened') ORDER BY rowid DESC LIMIT 1),''),
- COALESCE((SELECT id FROM pending_asks WHERE task_id=t.id AND status='pending'
+ COALESCE((SELECT id FROM pending_asks WHERE task_id=t.id AND status='pending' AND kind=?
  AND (runflow_id='' OR runflow_id=e.runflow_id) ORDER BY rowid DESC LIMIT 1),'')
- FROM tasks t LEFT JOIN task_execution_engines e ON e.task_id=t.id WHERE t.root_id=? AND t.id=?`, store.root.ID, r.TaskID).
+ FROM tasks t LEFT JOIN task_execution_engines e ON e.task_id=t.id WHERE t.root_id=? AND t.id=?`, string(PendingAskKindQuestion), store.root.ID, r.TaskID).
 		Scan(&r.Number, &status, &lastError, &archived, &updated, &mainSession, &started, &r.RunID, &control, &ask)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", true, nil
@@ -144,6 +147,7 @@ func (s *Service) taskWakeFact(ctx context.Context, store *TaskStore, r *taskWak
 		r.Reason = "success"
 	case ask != "":
 		r.Reason = "awaiting_user"
+		r.AskID = ask
 		evidence = ask
 	case lastError != "":
 		r.Reason = "task_error"

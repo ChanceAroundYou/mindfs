@@ -316,6 +316,10 @@ func (s *Service) retryWorkflowNode(ctx context.Context, rootID, taskID, runflow
 }
 
 func (s *Service) retryWorkflowNodeWithSession(ctx context.Context, rootID, taskID, runflowNodeID, reason, notBefore, sessionMode, requestedSessionKey string, expectedStatus string) (RunflowNode, error) {
+	return s.retryWorkflowNodeBound(ctx, rootID, taskID, runflowNodeID, reason, notBefore, sessionMode, requestedSessionKey, expectedStatus, nil)
+}
+
+func (s *Service) retryWorkflowNodeBound(ctx context.Context, rootID, taskID, runflowNodeID, reason, notBefore, sessionMode, requestedSessionKey string, expectedStatus string, correction *projectNodeCorrection) (RunflowNode, error) {
 	store, task, err := s.loadForMove(ctx, rootID, taskID)
 	if err != nil {
 		return RunflowNode{}, err
@@ -435,6 +439,13 @@ func (s *Service) retryWorkflowNodeWithSession(ctx context.Context, rootID, task
 	if original.Input == nil {
 		original.Input = map[string]any{}
 	}
+	delete(original.Input, "project_correction")
+	delete(original.Input, "project_correction_gen")
+	if correction != nil {
+		if err := correction.bind(&original); err != nil {
+			return RunflowNode{}, err
+		}
+	}
 	delete(original.Input, "prev_attempt_progress")
 	if progress := s.prevAttemptProgress(ctx, task.RootID, original); progress != "" {
 		original.Input["prev_attempt_progress"] = progress
@@ -445,6 +456,9 @@ func (s *Service) retryWorkflowNodeWithSession(ctx context.Context, rootID, task
 		return RunflowNode{}, err
 	}
 	if !created {
+		if correction != nil {
+			return RunflowNode{}, ErrProjectActionSubmitConflict
+		}
 		// 并发重试已经重排了同一行：该节点正在排队/在跑，
 		// 这是幂等结果，不重复记账、不重复唤醒。
 		if retried.Status == RunflowNodePending || retried.Status == RunflowNodeRunning {
@@ -460,16 +474,23 @@ func (s *Service) retryWorkflowNodeWithSession(ctx context.Context, rootID, task
 	}); err != nil {
 		return RunflowNode{}, err
 	}
+	queued := false
 	if err := store.UpdateTaskStatus(ctx, task.ID, StatusRunning, false); err != nil {
-		return RunflowNode{}, err
+		// 并发闸满额：重试节点已排队（pending 行已建），执行等释放后补位。
+		if !errors.Is(err, ErrProjectExecLimitReached) {
+			return RunflowNode{}, err
+		}
+		queued = true
 	}
 	_ = store.AddEvent(ctx, TaskEvent{
 		ID: newID("event"), TaskID: task.ID, Type: "workflow_node_retried",
 		Payload:   eventPayload(map[string]any{"graph_node_id": original.NodeID, "node_id": retried.ID, "execution_gen": retried.ExecutionGen, "reason": strings.TrimSpace(reason), "session_mode": sessionMode}),
 		CreatedAt: time.Now().UTC(),
 	})
-	if err := s.WakeRunflow(ctx, rootID, task.ID, "retry"); err != nil {
-		return RunflowNode{}, err
+	if !queued {
+		if err := s.WakeRunflow(ctx, rootID, task.ID, "retry"); err != nil {
+			return RunflowNode{}, err
+		}
 	}
 	return retried, nil
 }

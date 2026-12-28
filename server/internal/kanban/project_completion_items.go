@@ -211,6 +211,54 @@ func projectCompletionList(ctx context.Context, store *TaskStore, task Task, run
 	return items, nil
 }
 
+// projectCloseoutTierItems collects every delivery declaration the tier is
+// derived from: contract file paths, already registered items and the items
+// proposed in this action. Only these server-side facts classify the closeout.
+func projectCloseoutTierItems(run *Runflow, saved []AcceptanceItem, proposed []AcceptanceItemInput) []AcceptanceItemInput {
+	out := append([]AcceptanceItemInput(nil), proposed...)
+	for _, v := range saved {
+		out = append(out, AcceptanceItemInput{NodeID: v.NodeID, Text: v.Text, EvidenceClass: v.EvidenceClass, EvidenceRef: v.EvidenceRef})
+	}
+	if run != nil && run.Graph.Completion != nil {
+		for _, req := range run.Graph.Completion.Requirements {
+			if req.Kind == CompletionKindFileExists && req.Path != "" {
+				out = append(out, AcceptanceItemInput{Text: req.Path, EvidenceClass: AcceptanceArtifact, EvidenceRef: req.Path})
+			}
+		}
+	}
+	return out
+}
+
+// projectRoutineCompletionItems derives the delivery list for an
+// owner-verified closeout: registered items plus contract-declared files.
+// There is no reviewed-delivery scope on this path, so validity comes from the
+// same machine checks every other class goes through.
+func projectRoutineCompletionItems(run *Runflow, saved []AcceptanceItem) ([]AcceptanceItemInput, error) {
+	items := make([]AcceptanceItemInput, 0, len(saved))
+	seen := map[string]bool{}
+	for _, v := range saved {
+		items = append(items, AcceptanceItemInput{NodeID: v.NodeID, Text: v.Text, EvidenceClass: v.EvidenceClass, EvidenceRef: v.EvidenceRef})
+		seen[v.EvidenceRef] = true
+	}
+	if run != nil && run.Graph.Completion != nil {
+		for _, req := range run.Graph.Completion.Requirements {
+			if req.Kind != CompletionKindFileExists || req.Path == "" || seen[req.Path] {
+				continue
+			}
+			p := req.Path
+			if filepath.IsAbs(p) || filepath.Clean(p) != p || !filepath.IsLocal(p) {
+				return nil, fmt.Errorf("project closeout: invalid delivery path %q", p)
+			}
+			seen[p] = true
+			items = append(items, AcceptanceItemInput{Text: "交付文件：" + p, EvidenceClass: AcceptanceArtifact, EvidenceRef: p})
+		}
+	}
+	if len(items) == 0 {
+		return nil, fmt.Errorf("project closeout: missing delivery evidence; register acceptance items or declare file_exists")
+	}
+	return items, nil
+}
+
 func (r *projectActionResume) prepareProjectCompletion(ctx context.Context, p projectCloseoutProposal, task Task, run *Runflow) error {
 	saved, err := r.store.ListAcceptanceItems(ctx, task.ID, p.Args.RunID)
 	if err != nil {
@@ -220,7 +268,16 @@ func (r *projectActionResume) prepareProjectCompletion(ctx context.Context, p pr
 	if err != nil {
 		return err
 	}
-	items, err := projectCompletionList(ctx, r.store, task, run, review, saved)
+	_, routine, err := projectRoutineCloseoutAllowed(ctx, r.svc, r.store, task, run, review, p.Args.Items, saved)
+	if err != nil {
+		return err
+	}
+	var items []AcceptanceItemInput
+	if routine {
+		items, err = projectRoutineCompletionItems(run, saved)
+	} else {
+		items, err = projectCompletionList(ctx, r.store, task, run, review, saved)
+	}
 	if err != nil {
 		return err
 	}
