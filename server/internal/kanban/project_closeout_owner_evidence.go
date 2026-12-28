@@ -168,15 +168,20 @@ func readOwnerEvidence(ctx context.Context, svc *Service, store *TaskStore, task
 			outputs = append(outputs, []any{n.ID, check.ReportPath, check.ReportSHA256, check.Result, check.Tests, check.Failures, check.Errors, check.Skipped})
 		}
 	}
-	for _, n := range nodes {
-		outputs = append(outputs, []any{n.ID, n.NodeID, n.ExecutionGen, n.Status, n.Output})
-		if n.WorktreePath != "" && filepath.Clean(n.WorktreePath) != filepath.Clean(path) {
-			e.policy = append(e.policy, "separate_node_workspace")
-		}
-	}
 	e.reviews, err = ownerReviewHistory(ctx, store, task.ID, run.ID)
 	if err != nil {
 		return e, err
+	}
+	for _, n := range nodes {
+		outputs = append(outputs, []any{n.ID, n.NodeID, n.ExecutionGen, n.Status, n.Output})
+		if n.WorktreePath != "" && filepath.Clean(n.WorktreePath) != filepath.Clean(path) {
+			merge := e.closedNodeMerge(ctx, store, task, run, n)
+			if merge == "" {
+				e.policy = append(e.policy, "separate_node_workspace")
+			} else {
+				outputs = append(outputs, map[string]string{"node_run_id": n.ID, "worktree_id": n.WorktreeID, "branch": n.WorktreeBranch, "closed_merge": merge, "path_digest": projectIntakeDigest(n.WorktreePath)})
+			}
+		}
 	}
 	saved, err := store.ListAcceptanceItems(ctx, task.ID, run.ID)
 	if err != nil {
@@ -316,4 +321,90 @@ func ownerReadBinding(ctx context.Context, svc *Service, store *TaskStore, task 
 		return "", err
 	}
 	return projectIntakeDigest([]any{main.Ref, main.OwnerID, grant.ActorID, state.Generation, grant.MandateGeneration, grant.ExpiresAt}), nil
+}
+
+// A historical node path is not a second delivery only after a complete,
+// current independent review. The normal strict acceptance gate still runs.
+// Never infer a merge from an absent directory or a matching commit subject.
+func (e *ownerEvidence) closedNodeMerge(ctx context.Context, store *TaskStore, task Task, run *Runflow, n RunflowNode) string {
+	if len(e.reviews) == 0 || n.RunID != run.ID || n.Status != RunflowNodeSuccess || n.WorktreeID == "" || n.WorktreeBranch == "" || !filepath.IsAbs(n.WorktreePath) ||
+		e.branch != "refs/heads/"+strings.TrimPrefix(run.IntegrationBranch, "refs/heads/") || slices.Contains(e.policy, "deleted_file") {
+		return ""
+	}
+	r := e.reviews[len(e.reviews)-1]
+	b := r.Baseline
+	if r.Status != "passed" || r.TaskID != task.ID || r.RunID != run.ID ||
+		r.RunRevision != run.Revision || r.GraphHash != run.GraphHash ||
+		!b.Git || b.Dirty || b.Root != e.baseline.Root || b.Commit != e.baseline.Commit ||
+		b.Inputs == "" || b.NonfileDigest != "" || b.DirectDigest != "" {
+		return ""
+	}
+	// A whole-commit review can explore a subset. Here it must have read every
+	// changed file, including documents outside the requested acceptance items.
+	var all []AcceptanceItemInput
+	for _, name := range e.files {
+		if b.Scope != "" && !projectScopeContains(b, name) {
+			return ""
+		}
+		all = append(all, AcceptanceItemInput{EvidenceClass: AcceptanceArtifact, EvidenceRef: name})
+	}
+	if verifyReviewedArtifacts(ctx, store, r, run, all) != nil {
+		return ""
+	}
+	entry, err := store.GetWorktreeEntry(ctx, task.ID, n.WorktreeID)
+	if err != nil || entry.RunflowNodeID != n.ID || entry.Path != n.WorktreePath || entry.Branch != n.WorktreeBranch ||
+		entry.State != WorktreeStateClosed || entry.MergedCommit == "" || len(entry.ConflictFiles) > 0 || entry.ConflictOutput != "" {
+		return ""
+	}
+	receipt, _ := n.Output["worktree"].(map[string]any)
+	if receipt["merged"] != true || receipt["commit"] != entry.MergedCommit || receipt["close_error"] != nil || receipt["conflict_files"] != nil {
+		return ""
+	}
+	return e.deliveryMerge(ctx, entry)
+}
+
+// gitview.MergeBranch records git log --oneline, often with an abbreviated
+// object ID. Resolve it unambiguously and require the recorded --no-ff merge
+// on this delivery's first-parent chain, not on a sibling or pre-fork branch.
+func (e *ownerEvidence) deliveryMerge(ctx context.Context, entry WorktreeEntry) string {
+	short, subject, _ := strings.Cut(entry.MergedCommit, " ")
+	if len(short) < 4 || len(short) > len(e.baseline.Commit) || strings.Trim(short, "0123456789abcdef") != "" {
+		return ""
+	}
+	want := "Merge branch '" + entry.Branch + "'"
+	if subject != "" && subject != want {
+		return ""
+	}
+	root := e.baseline.Root
+	raw, err := projectBaselineGit(ctx, root, "rev-parse", "--disambiguate="+short)
+	if err != nil || len(raw) != len(e.baseline.Commit) {
+		return ""
+	}
+	merge := string(raw)
+	history, err := ownerGitOutput(ctx, root, "log", "--first-parent", "--merges", "--format=%H", e.fork+".."+e.baseline.Commit)
+	if err != nil || !slices.Contains(strings.Fields(string(history)), merge) {
+		return ""
+	}
+	details, err := projectBaselineGit(ctx, root, "show", "-s", "--format=%P%n%s", merge)
+	parents, title, ok := strings.Cut(string(details), "\n")
+	ids := strings.Fields(parents)
+	if err != nil || !ok || title != want || len(ids) != 2 {
+		return ""
+	}
+	// A remaining branch must still point at the merged tip and be unused.
+	source := "refs/heads/" + entry.Branch
+	tip, err := projectBaselineGit(ctx, root, "for-each-ref", "--format=%(objectname)", source)
+	if err != nil || len(tip) > 0 && string(tip) != ids[1] {
+		return ""
+	}
+	trees, err := ownerGitOutput(ctx, root, "worktree", "list", "--porcelain", "-z")
+	if err != nil {
+		return ""
+	}
+	for _, field := range strings.Split(string(trees), "\x00") {
+		if field == "branch "+source || field == "worktree "+filepath.ToSlash(filepath.Clean(entry.Path)) {
+			return ""
+		}
+	}
+	return merge
 }
