@@ -196,7 +196,7 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 
 func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec {
 	return RouterToolSpec{Name: "project_inspect", Object: RouterToolTask, Action: "inspect_project", Class: RouterToolRead, Mutability: RouterToolReadOnly,
-		Description: "只读。preflight 接管归属、有效期、代次和阻塞原因，默认当前试点；plan 项目计划；pending 未处理审批和问题；approvals 审批记录；events 任务事件；routing 调度事件；wake 项目主对话唤醒收据；worktrees 工作树；nodes 节点状态、模型与进度时间；runs 执行版本；receipts 节点事件，按 delivery_id 核对纠偏排队和续聊投递，执行结果另验；acceptance 验收证据，review 独立复核，usage 用量，config 模型和推理档位，schedules 定时检查，check_report 读取当前 Run 的指定节点 JUnit（提供 task、run_id、node_id），check_status 核对原报告是否失效。按 task（ID 或 #编号）过滤，offset 翻页。无记录不能推断执行成功。",
+		Description: "只读。preflight 接管归属、有效期、代次和阻塞原因，默认当前试点；plan 项目计划；pending 未处理审批和问题，指定 task 读取 worker_questions，worker_questions_next_offset 续页；approvals 审批记录；events 任务事件；routing 调度事件；wake 项目主对话唤醒收据；worktrees 工作树；nodes 节点状态、模型与进度时间；runs 执行版本；receipts 节点事件，按 delivery_id 核对纠偏排队和续聊投递，执行结果另验；acceptance 验收证据，review 独立复核，usage 用量，config 模型和推理档位，schedules 定时检查，check_report 读取当前 Run 的指定节点 JUnit（提供 task、run_id、node_id），check_status 核对原报告是否失效。按 task（ID 或 #编号）过滤，offset 翻页。无记录不能推断执行成功。",
 		InputSchema: objectSchema(map[string]any{
 			"view":   map[string]any{"type": "string", "enum": []string{"preflight", "plan", "pending", "approvals", "events", "routing", "wake", "worktrees", "nodes", "runs", "receipts", "acceptance", "review", "usage", "config", "schedules", "check_report", "check_status"}},
 			"run_id": map[string]any{"type": "string"}, "node_id": map[string]any{"type": "string"}, "task": projectTaskSelectorSchema(), "offset": map[string]any{"type": "integer", "minimum": 0},
@@ -306,6 +306,11 @@ func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec 
 				user := turn.holder.service.ApprovalUser()
 				if user == "" {
 					return "", errors.New("APPROVAL_ACCOUNT_UNAVAILABLE")
+				}
+				if a.View == "pending" && taskID != "" {
+					if err := projectPendingWorkerQuestions(ctx, turn, store, taskID, user, a.Offset, out); err != nil {
+						return "", errors.New("WORKER_QUESTIONS_UNAVAILABLE")
+					}
 				}
 				params = append(params, user)
 				query = `SELECT a.id approval_id,a.task_id,a.runflow_id run_id,a.node_id,a.kind,a.action_kind,a.status,a.decision_id,a.decided_by,a.created_at,a.decided_at,a.executed_at,a.execution_unknown_at,

@@ -321,7 +321,7 @@ func checkProjectCloseout(ctx context.Context, svc *Service, store *TaskStore, r
 		stamp = fmt.Sprintf("%d", run.Revision)
 	}
 	if kind == "control_run" {
-		stamp, err := projectRunControlStamp(ctx, store, task, run, a.Control)
+		stamp, err := projectRunControlStamp(ctx, store, task, run, a.Control, svc.ApprovalUser())
 		return task, run, stamp, err
 	}
 	if kind == "schedule_check" || kind == "review" {

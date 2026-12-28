@@ -28,7 +28,7 @@ func projectRunControlSchema() map[string]any {
 		"graph":    map[string]any{"type": "object"},
 	}, []string{"mode", "revision", "reason"})
 }
-func projectRunControlStamp(ctx context.Context, store *TaskStore, task Task, run *Runflow, c *projectRunControl) (string, error) {
+func projectRunControlStamp(ctx context.Context, store *TaskStore, task Task, run *Runflow, c *projectRunControl, user string) (string, error) {
 	if c == nil || c.Revision != run.Revision || strings.TrimSpace(c.Reason) == "" || len(c.Reason) > 1500 || c.Mode != "edit" && c.Graph != nil || c.Mode != "answer" && (c.AskID != "" || c.Answers != nil) {
 		return "", ErrProjectActionSubmitInvalid
 	}
@@ -57,13 +57,13 @@ func projectRunControlStamp(ctx context.Context, store *TaskStore, task Task, ru
 			return "", ErrPendingAskUnauthorized
 		}
 		row, ok := workflowLatestTopLevelRunflowNodes(rows)[ask.NodeID]
-		if !ok || ask.SessionKey != row.SessionKey || row.Status != RunflowNodeRunning && row.Status != RunflowNodePending {
+		if !ok || user == "" || ask.UserID != "" && ask.UserID != user || !projectWorkerAskMatches(ask, row) {
 			return "", ErrPendingAskUnauthorized
 		}
 		if _, err := PendingAskAnswerFromLiveAnswers(ask, c.Answers); err != nil {
 			return "", err
 		}
-		state = append(state, ask.Questions, ask.ToolCallID, ask.NodeID)
+		state = append(state, ask.Questions, ask.ToolCallID, ask.NodeID, ask.UserID, row.ID, row.ExecutionGen, row.BindingVersion, row.SessionKey)
 	case "edit":
 		if c.Graph == nil {
 			return "", ErrProjectActionSubmitInvalid
