@@ -1,0 +1,11 @@
+{"Time":"2026-12-28T01:52:58.191806542+08:00","Action":"run","Package":"mindfs/server/internal/kanban","Test":"TestProjectPeerStatusToolRequiresActiveTurn"}
+{"Time":"2026-12-28T01:52:58.333526252+08:00","Action":"pass","Package":"mindfs/server/internal/kanban","Test":"TestProjectPeerStatusToolRequiresActiveTurn","Elapsed":0.14}
+{"Time":"2026-12-28T01:52:58.333544476+08:00","Action":"run","Package":"mindfs/server/internal/kanban","Test":"TestProjectPeerWritesBoundToUserTurn"}
+{"Time":"2026-12-28T01:52:58.489285698+08:00","Action":"pass","Package":"mindfs/server/internal/kanban","Test":"TestProjectPeerWritesBoundToUserTurn","Elapsed":0.16}
+{"Time":"2026-12-28T01:52:58.489296732+08:00","Action":"run","Package":"mindfs/server/internal/kanban","Test":"TestProjectRouterPeerValidationIsolatedTwoEnds"}
+{"Time":"2026-12-28T01:52:58.914382385+08:00","Action":"pass","Package":"mindfs/server/internal/kanban","Test":"TestProjectRouterPeerValidationIsolatedTwoEnds","Elapsed":0.42}
+{"Time":"2026-12-28T01:52:58.914394022+08:00","Action":"run","Package":"mindfs/server/internal/kanban","Test":"TestProjectRouterSelection"}
+{"Time":"2026-12-28T01:52:59.021346909+08:00","Action":"pass","Package":"mindfs/server/internal/kanban","Test":"TestProjectRouterSelection","Elapsed":0.11}
+{"Time":"2026-12-28T01:52:59.021358784+08:00","Action":"run","Package":"mindfs/server/internal/kanban","Test":"TestProjectEffortNextTurn"}
+{"Time":"2026-12-28T01:52:59.134738015+08:00","Action":"pass","Package":"mindfs/server/internal/kanban","Test":"TestProjectEffortNextTurn","Elapsed":0.11}
+{"Time":"2026-12-28T01:52:59.140206023+08:00","Action":"pass","Package":"mindfs/server/internal/kanban","Elapsed":1.327}
