@@ -232,8 +232,10 @@ func (r *projectActionResume) settleUnstartedReview(ctx context.Context, tx *sql
  WHERE id=? AND decision_id=? AND root_id=? AND task_id=? AND action_kind='project.review' AND status='execution_unknown'
  AND execution_claim_token=? AND user_id=? AND json_extract(action_payload_json,'$.action_id')=?
  AND NOT EXISTS (SELECT 1 FROM project_delivery_reviews WHERE action_id=?)
- AND (SELECT id FROM runflows WHERE task_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1)=?`,
-		now, now, now, a.ID, a.DecisionID, a.RootID, a.TaskID, a.ExecutionClaimToken, a.UserID, id, id, a.TaskID, p.Args.RunID)
+ AND EXISTS (SELECT 1 FROM task_execution_engines e JOIN runflows r ON r.task_id=e.task_id
+ WHERE e.task_id=? AND e.engine=? AND r.id=? AND r.id=COALESCE(NULLIF(trim(e.runflow_id),''),
+ (SELECT id FROM runflows WHERE task_id=e.task_id ORDER BY created_at DESC,rowid DESC LIMIT 1)))`,
+		now, now, now, a.ID, a.DecisionID, a.RootID, a.TaskID, a.ExecutionClaimToken, a.UserID, id, id, a.TaskID, EngineWorkflow, p.Args.RunID)
 	if err != nil {
 		return err
 	}

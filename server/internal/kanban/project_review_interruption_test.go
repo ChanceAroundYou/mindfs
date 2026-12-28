@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 )
@@ -48,6 +49,15 @@ func TestProjectReviewInterruptedBeforeLaunch(t *testing.T) {
 				_, err = f.store.db.ExecContext(ctx, "UPDATE project_task_cutover_claims SET generation=generation-1 WHERE effect_id=?", a.ActionPayload["action_id"])
 				must(t, err, "restore generation")
 			}
+			for _, change := range []string{"engine='conversation'", "runflow_id='different'"} {
+				_, err = f.store.db.ExecContext(ctx, "UPDATE task_execution_engines SET "+change+" WHERE task_id=?", a.TaskID)
+				must(t, err, "simulate changed run")
+				if err = f.svc.ReconcileInterruptedProjectCloseout(ctx, old, a.UserID); err == nil {
+					t.Fatal("released wrong run")
+				}
+				_, err = f.store.db.ExecContext(ctx, "UPDATE task_execution_engines SET engine=?,runflow_id=? WHERE task_id=?", EngineWorkflow, f.runID, a.TaskID)
+				must(t, err, "restore run")
+			}
 			must(t, f.svc.ReconcileInterruptedProjectCloseout(ctx, old, a.UserID), "reconcile pre-launch")
 			after, err := f.life.GetTaskApproval(ctx, a.ID)
 			must(t, err, "read settled")
@@ -58,6 +68,17 @@ func TestProjectReviewInterruptedBeforeLaunch(t *testing.T) {
 			must(t, f.store.db.QueryRowContext(ctx, "SELECT count(*) FROM project_delivery_reviews WHERE action_id=?", a.ActionPayload["action_id"]).Scan(&n), "no launch")
 			if n != 0 {
 				t.Fatal("fabricated review")
+			}
+			snap, err := loadProjectActionSnapshot(ctx, f.store, a.DecisionID)
+			must(t, err, "old snapshot")
+			var proposal projectCloseoutProposal
+			must(t, json.Unmarshal([]byte(snap.Payload), &proposal), "original proposal")
+			var stamp projectReviewSnapshot
+			must(t, json.Unmarshal([]byte(proposal.Stamp), &stamp), "original stamp")
+			// Simulate the original process resuming after the other process settled the attempt.
+			err = f.svc.startProjectDeliveryReview(ctx, a.RootID, a.TaskID, f.runID, proposal.actionID(), *proposal.Args.Reviewer, stamp.Baseline, &a)
+			if !errors.Is(err, ErrPendingAskNotOpen) {
+				t.Fatalf("late launch crossed recovery: %v", err)
 			}
 			if _, err := f.svc.ResumeApprovedProjectAction(ctx, a); err == nil {
 				t.Fatal("replayed old approval")
@@ -92,12 +113,20 @@ func TestProjectOwnerReviewLaunchFailureDoesNotBlock(t *testing.T) {
 			f.svc.mu.Lock()
 			agent := f.svc.routerAgent
 			f.svc.mu.Unlock()
+			turn, ok := ProjectContextTurnFromContext(ctx)
+			if !ok {
+				return errors.New("missing turn")
+			}
+			version := turn.AuthorizationVersion()
 			f.svc.SetRouterAgent(nil)
 			defer f.svc.SetRouterAgent(agent)
 			_, err := lcInvokeActionTool(ctx, tool, map[string]any{"task_id": id, "run_id": f.runID, "action_seq": 0,
 				"reviewer": RouterSelection{Agent: "codex", Model: "test-luna", Effort: "high"}, "delivery_files": []string{"result.txt"}})
 			if err == nil {
 				return errors.New("unavailable reviewer succeeded")
+			}
+			if turn.AuthorizationVersion() != version+1 {
+				return errors.New("failed launch blocked remaining owner turn")
 			}
 			return nil
 		}

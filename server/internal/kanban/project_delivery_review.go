@@ -89,6 +89,10 @@ var runningProjectDeliveryReviews sync.Map
 // StartProjectDeliveryReview must only be called after approval of actionID and
 // the exact selection. A fresh approval/actionID permits retry after failure.
 func (s *Service) StartProjectDeliveryReview(ctx context.Context, rootID, taskID, runID, actionID string, selection RouterSelection, expected ProjectDeliveryBaseline) error {
+	return s.startProjectDeliveryReview(ctx, rootID, taskID, runID, actionID, selection, expected, nil)
+}
+
+func (s *Service) startProjectDeliveryReview(ctx context.Context, rootID, taskID, runID, actionID string, selection RouterSelection, expected ProjectDeliveryBaseline, ask *PendingAsk) error {
 	if strings.TrimSpace(actionID) == "" || strings.TrimSpace(selection.Agent) != "codex" || strings.TrimSpace(selection.Model) == "" {
 		return errors.New("project review: approved Codex reviewer and model required")
 	}
@@ -163,7 +167,17 @@ func (s *Service) StartProjectDeliveryReview(ctx context.Context, rootID, taskID
 	sel, _ := json.Marshal(selection)
 	b, _ := json.Marshal(base)
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	res, err := store.db.ExecContext(ctx, `INSERT OR IGNORE INTO project_delivery_reviews(action_id,task_id,run_id,status,selection_json,baseline_json,run_revision,graph_hash,updated_at) VALUES(?,?,?,'running',?,?,?,?,?)`, actionID, taskID, runID, string(sel), string(b), revision, graphHash, now)
+	query := `INSERT OR IGNORE INTO project_delivery_reviews(action_id,task_id,run_id,status,selection_json,baseline_json,run_revision,graph_hash,updated_at)
+ SELECT ?,?,?,'running',?,?,?,?,?`
+	args := []any{actionID, taskID, runID, string(sel), string(b), revision, graphHash, now}
+	if ask != nil {
+		// Serialize the durable launch with recovery in another process.
+		query += ` WHERE EXISTS (SELECT 1 FROM pending_asks WHERE id=? AND decision_id=? AND root_id=? AND task_id=?
+ AND action_kind='project.review' AND status='executing' AND execution_claim_token=? AND execution_claim_token<>''
+ AND json_extract(action_payload_json,'$.action_id')=?)`
+		args = append(args, ask.ID, ask.DecisionID, rootID, taskID, ask.ExecutionClaimToken, actionID)
+	}
+	res, err := store.db.ExecContext(ctx, query, args...)
 	if err != nil {
 		return err
 	}
@@ -173,6 +187,9 @@ func (s *Service) StartProjectDeliveryReview(ctx context.Context, rootID, taskID
 	}
 	if n == 0 {
 		old, err := scanProjectReview(store.db.QueryRowContext(ctx, `SELECT `+projectReviewCols+` FROM project_delivery_reviews WHERE action_id=?`, actionID))
+		if ask != nil && errors.Is(err, sql.ErrNoRows) {
+			return ErrPendingAskNotOpen
+		}
 		if err != nil {
 			return err
 		}

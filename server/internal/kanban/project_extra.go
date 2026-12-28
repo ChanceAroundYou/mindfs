@@ -105,7 +105,7 @@ func (r *projectActionResume) applyProjectExtra(ctx context.Context, p projectCl
 	if err := VerifyProjectDeliveryBaseline(ctx, expected.Baseline.Root, expected.Baseline); err != nil {
 		return err
 	}
-	return r.svc.StartProjectDeliveryReview(ctx, task.RootID, task.ID, runIDOf(run), p.actionID(), *a.Reviewer, expected.Baseline)
+	return r.svc.startProjectDeliveryReview(ctx, task.RootID, task.ID, runIDOf(run), p.actionID(), *a.Reviewer, expected.Baseline, &r.ask)
 }
 
 func projectReviewLabel(stamp string) string {
