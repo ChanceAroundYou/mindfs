@@ -157,6 +157,23 @@ func (r *lifecycleAuthorityResolver) recheckRouterPeer(ctx context.Context, req 
 	return r.recheckTarget(ctx, req, true)
 }
 
+// recheckProjectSessionReview guards the project main dialog's review request
+// to one ordinary session on the controller's own node. Unlike the router peer
+// path (remote relay only), the target must resolve to the controller itself;
+// the account, node, project root and exact session ID are re-verified here,
+// and the Router still needs a live WorkMandate — a missing or stale delegation
+// is a rejection, never a pass.
+func (r *lifecycleAuthorityResolver) recheckProjectSessionReview(ctx context.Context, req actionclass.Request) error {
+	if req.Action != actionclass.ActionSessionSend || req.Actor.Role != actionclass.RoleRouter ||
+		req.Actor.Source != actionclass.SourceManagedToken || !req.Actor.Resolved || req.Actor.UserID == "" ||
+		r.controllerID == "" || req.Actor.NodeID != r.controllerID || req.Target.NodeID != r.controllerID ||
+		req.Target.NodeID != req.Target.ProjectRef.NodeID || req.Target.RootID != req.Target.ProjectRef.RootID ||
+		req.Target.SessionKey == "" || req.Actor.TaskID != "" || req.Target.TaskID != "" {
+		return actionclass.ErrMandateMissing
+	}
+	return r.recheckTarget(ctx, req, false)
+}
+
 func (r *lifecycleAuthorityResolver) recheckTarget(ctx context.Context, req actionclass.Request, verifiedRouterTurn bool) error {
 	ref := req.Target.ProjectRef
 	if r != nil && r.sessionLinks.allowed(ctx, req) {
@@ -358,11 +375,17 @@ func wireLifecycleAuthority(handler *api.HTTPHandler, shared sharedServices, svc
 	if handler.ProjectRouterPeerRecheck == nil && handler.NodeRole.IsController() {
 		handler.ProjectRouterPeerRecheck = resolver.recheckRouterPeer
 	}
+	if handler.ProjectSessionReviewRecheck == nil && handler.NodeRole.IsController() {
+		handler.ProjectSessionReviewRecheck = resolver.recheckProjectSessionReview
+	}
 	if handler.ProjectPeerStatusRecheck == nil {
 		handler.ProjectPeerStatusRecheck = resolver.recheckPeerStatus
 	}
 	if handler.TargetExecutionRecheck == nil {
 		handler.TargetExecutionRecheck = resolver.RecheckTarget
+	}
+	if handler.NodeRole.IsController() && svc != nil && shared.projectMap != nil && shared.projectOwnerIndex != nil {
+		svc.SetProjectSessionReviewWriter(handler.WriteProjectSessionReviewForTurn)
 	}
 	if handler.NodeRole.IsController() && handler.AgentRouter != nil && handler.DispatchRemoteEnabled && handler.DispatchNodeToken != "" && svc != nil && shared.projectMap != nil && shared.projectOwnerIndex != nil {
 		svc.SetProjectPeerStatusReader(handler.ReadProjectPeerForTurn)
