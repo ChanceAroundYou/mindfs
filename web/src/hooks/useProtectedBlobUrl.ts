@@ -1,5 +1,10 @@
 import { useEffect, useState } from "react";
 import { fetchProofProtectedBlob } from "../services/file";
+import { getRootNodeId } from "../services/net/rootNode";
+
+export function protectedBlobNode(rootId: string) {
+  return getRootNodeId(rootId);
+}
 
 export function useProtectedBlobUrl(request?: {
   rootId: string;

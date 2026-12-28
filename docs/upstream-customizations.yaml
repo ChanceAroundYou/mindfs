@@ -7047,6 +7047,7 @@ groups:
     files:
       - web/src/components/session/useSessionTimelineVirtualizer.ts
       - web/src/components/common/MarkdownImage.tsx
+      - web/src/hooks/useProtectedBlobUrl.ts
     tests:
       - web/tests/session-timeline-virtualization.test.mjs
       - web/tests/session-timeline-incremental-id.test.mjs

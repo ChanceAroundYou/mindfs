@@ -1,7 +1,6 @@
-import { getRootNodeId } from "../../services/net/rootNode";
 import React, { useState } from "react";
 import { isDirectImageSrc, resolveMarkdownHref } from "../common/markdownUtils";
-import { useProtectedBlobUrl } from "../../hooks/useProtectedBlobUrl";
+import { protectedBlobNode, useProtectedBlobUrl } from "../../hooks/useProtectedBlobUrl";
 import { ImageZoomOverlay } from "../common/ImageZoomOverlay";
 import { useI18n } from "../../i18n/index";
 
@@ -31,8 +30,9 @@ export function MarkdownImage({
   const resolvedPath = trimmedSrc && root && !directSrc
     ? resolveMarkdownHref(currentPath, trimmedSrc)
     : "";
+  const nodeId = root && resolvedPath ? protectedBlobNode(root) : undefined;
   const protectedSrc = useProtectedBlobUrl(
-    root && resolvedPath ? { rootId: root, path: resolvedPath } : undefined,
+    root && resolvedPath ? { rootId: root, path: resolvedPath, nodeId } : undefined,
   );
   const resolvedSrc = directSrc
     ? trimmedSrc
@@ -42,7 +42,7 @@ export function MarkdownImage({
         ? protectedSrc
         : "";
 
-  const key = resolvedPath ? JSON.stringify([getRootNodeId(root || ""), root, resolvedPath]) : "";
+  const key = resolvedPath ? JSON.stringify([nodeId, root, resolvedPath]) : "";
   const size = key && imageSizes.get(key);
   const reserved: React.CSSProperties = size ? {
     width: width ?? size.width, maxWidth: "100%", aspectRatio: `auto ${size.width}/${size.height}`,

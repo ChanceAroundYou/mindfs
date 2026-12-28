@@ -50,6 +50,7 @@ if __name__ == "__main__":
           build.onResolve({filter:/useProtectedBlobUrl$/},()=>({path:'blob',namespace:'fixture'}))
           build.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:`
             let first = true;
+            export const protectedBlobNode = () => "fixture";
             export function useProtectedBlobUrl() {
               if (!first) return ''
               first = false
