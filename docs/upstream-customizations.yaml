@@ -28811,6 +28811,7 @@ groups:
       - 'web/src/services/platform/backNavigation.ts:export function navigateURLState'
       - 'web/src/components/workspace/WorkspaceBoard.tsx:task.workspaceRecentSessions'
       - 'web/src/layout/ProjectNavigation.tsx:export function ProjectPicker'
+      - 'web/src/layout/ProjectChatBadge.tsx:<ModeIcon type="chat"'
       - 'web/src/app/AppRootView.tsx:<MobileNavigation'
 
   - id: G-WUV

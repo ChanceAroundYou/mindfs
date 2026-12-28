@@ -17,7 +17,7 @@ export function ProjectPicker({ root, children }: { root: string; children: Reac
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [anchor, setAnchor] = useState({ left: 0, top: 0 });
+  const [anchor, setAnchor] = useState({ left: 0, top: 0, width: 0 });
   const close = () => { setOpen(false); setQuery(""); };
   useBackLayer(open, close);
   const groups = useMemo(() => {
@@ -39,28 +39,38 @@ export function ProjectPicker({ root, children }: { root: string; children: Reac
         display: "inline-flex", alignItems: "center", gap: 4, color: selected?.color || "var(--text-color)", background: "var(--node-badge-bg)" }}
       onClick={event => {
         const rect = event.currentTarget.getBoundingClientRect();
-        setAnchor({ left: Math.max(8, Math.min(rect.left, window.innerWidth - 328)), top: rect.bottom + 6 });
+        const width = Math.min(window.innerWidth - 16, window.innerWidth < 480 ? window.innerWidth - 16 : 320);
+        const left = window.innerWidth < 480 ? 8 : Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+        setAnchor({ left, top: rect.bottom + 6, width });
         setOpen(true);
       }}>
-      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{selected?.name || root}</span> ▾
+      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{selected?.name || root}</span>
+      <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
+        strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, transform: open ? "rotate(180deg)" : undefined }}>
+        <path d="m6 9 6 6 6-6" />
+      </svg>
     </button>
     {open && createPortal(<div style={{ position: "fixed", inset: 0, zIndex: 4100 }} onClick={close}
       onKeyDown={e => { if (e.key === "Escape") close(); }}>
       <div role="dialog" aria-label={t("nav.chooseProject")} onClick={e => e.stopPropagation()}
         style={{ position: "absolute", ...anchor, background: "var(--menu-solid-bg, var(--menu-bg))", color: "var(--text-color)", padding: 8,
-          width: "min(320px, calc(100vw - 16px))", maxHeight: "65dvh", overflow: "auto", borderRadius: 12,
+          boxSizing: "border-box", maxHeight: "65dvh", overflow: "auto", borderRadius: 12,
           border: "1px solid var(--border-color)", boxShadow: "0 8px 28px #0002" }}>
         <input type="search" aria-label={t("nav.searchProject")} placeholder={t("nav.searchProject")} value={query}
-          onChange={e => setQuery(e.target.value)} style={{ width: "100%", padding: 9, background: "transparent",
+          onChange={e => setQuery(e.target.value)} style={{ boxSizing: "border-box", width: "100%", padding: 9, background: "transparent",
             color: "inherit", borderRadius: 7, border: "1px solid var(--border-color)" }} />
         {!groups.length && <p>{t("nav.noResults")}</p>}
         {groups.map(rows => <section key={rows[0].node}>
           <strong style={{ display: "block", fontSize: 12, padding: "10px 8px 4px", color: "var(--text-secondary)" }}>{rows[0].nodeName}</strong>
           {rows.map(item => <button key={item.root} type="button" aria-current={item === selected}
             onClick={() => { close(); context.choose(item); }}
-            style={{ display: "block", width: "100%", textAlign: "left", border: 0, borderRadius: 6, padding: "11px 8px",
+            style={{ display: "flex", alignItems: "center", gap: 6, width: "100%", textAlign: "left", border: 0, borderRadius: 6, padding: "11px 8px", fontWeight: 600,
               cursor: "pointer", overflowWrap: "anywhere", background: item === selected ? "var(--node-row-selected-bg)" : "transparent",
-              color: item.color || "inherit" }}>{item.name}{item === selected ? " ✓" : ""}</button>)}
+              color: item.color || "inherit" }}><span style={{ minWidth: 0, flex: 1 }}>{item.name}</span>{item === selected && (
+                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
+                  <path d="m5 12 4 4L19 6" />
+                </svg>
+              )}</button>)}
         </section>)}
       </div>
     </div>, document.body)}
