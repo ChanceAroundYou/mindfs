@@ -5,6 +5,8 @@ import { PendingPluginTrustView } from "./PendingPluginTrustView";
 // 从 App.tsx 抽出的渲染区域（机械搬移，JSX 逐字未改）。
 import { Renderer } from "../../renderer/Renderer";
 import type { FilePayload } from "../../shared/fileTypes";
+import { SessionViewerHeader } from "../session/SessionViewerHeader";
+import { ProjectNavigation } from "../../layout/ProjectNavigation";
 import { ViewHeader } from "../../layout/ViewHeader";
 import { ModeIcon } from "../agent/ModeIcon";
 import { FileViewer } from "../file/FileViewer";
@@ -48,6 +50,7 @@ import React, {
 } from "react";
 
 export function SessionMainContent(props: Omit<SessionPaneProps, "sessionView" | "showSessionPane">) {
+  const projects = React.useContext(ProjectNavigation);
   const actionHandlers = props.actionHandlers;
   const activePendingPluginTrust = props.activePendingPluginTrust;
   const clearFileCacheForRoot = props.clearFileCacheForRoot;
@@ -128,11 +131,22 @@ export function SessionMainContent(props: Omit<SessionPaneProps, "sessionView" |
   function renderWorkspaceView(): ReactNode {
   if (mainView === "chat" && !selectedSession) {
       // chat 模式但没有选中会话：给一个明确空态，而不是把看板/文件列表塞回来（否则看起来像「自己跳走了」）。
-      // 空态也必须带 ViewHeader：移动端侧栏切换按钮只挂在各视图 header 上，没有 header
-      // 就一个按钮都没有，等于卡死。桌面端因此多一条 36px 空 header，与选中会话时一致。
+      const project = projects?.projects.find(item => item.node === projects.node && item.root === currentRootId);
+      const projectName = project?.name || currentRootDisplayName || currentRootId;
+      const openProjectFiles = () => {
+        if (currentRootId) void actionHandlers.open_dir({
+          root: currentRootId, path: currentRootId, nodeId: projects?.node,
+          isRoot: true, forceDirectory: true, switchToFiles: true,
+        });
+      };
       return (
         <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
-          <ViewHeader />
+          {currentRootId ? (
+            <SessionViewerHeader key={JSON.stringify([projects?.node, currentRootId])}
+              rootId={currentRootId} nodeId={projects?.node} rootDisplayName={projectName}
+              rootColor={project?.color || getDisplayNodeColor(currentRootId)} onRootClick={openProjectFiles}
+              menu={{ projectName, nodeLabel: project?.nodeName || projects?.node, onOpenProjectFiles: openProjectFiles }} />
+          ) : <ViewHeader />}
           <div
             style={{
               flex: 1,
