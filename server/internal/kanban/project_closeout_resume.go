@@ -69,6 +69,11 @@ func (snap projectActionSnapshot) closeoutApproval(i ProjectActionIntent) TaskAp
 		detail = p.Args.At + " " + p.Args.Reason
 	case "record_acceptance":
 		title = "登记验收产物"
+		if d := p.Args.OwnerDecision; d != nil {
+			title = "负责人裁决 " + d.Outcome
+			b, _ := json.Marshal(d)
+			detail = p.Stamp + " " + string(b)
+		}
 		for _, item := range p.Args.Items {
 			detail += fmt.Sprintf("\n%s %s %s", item.NodeID, item.Text, item.EvidenceRef)
 		}
@@ -248,7 +253,11 @@ func (r *projectActionResume) resumeCloseout(ctx context.Context) (ProjectAction
 	case "control_node":
 		err = r.applyProjectNodeControl(ctx, p, task, run)
 	case "record_acceptance":
-		_, err = r.store.ReplaceAcceptanceItems(ctx, task.ID, a.RunID, a.Items)
+		if d := a.OwnerDecision; d != nil && d.Outcome != "complete" {
+			err = r.store.appendOwnerHold(ctx, task.ID, a.RunID)
+		} else {
+			_, err = r.store.ReplaceAcceptanceItems(ctx, task.ID, a.RunID, a.Items)
+		}
 	case "request_repair":
 		_, err = r.svc.requestProjectRepair(ctx, task.RootID, task.ID, run.ID, a.NodeRunID, a.Instruction)
 	case "complete_task":

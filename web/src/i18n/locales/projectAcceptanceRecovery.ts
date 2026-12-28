@@ -1,9 +1,13 @@
 import type { Locale } from "../types";
 
-const retry = "复核没有给出有效结论。processed 只表示动作已处理，不能据此判定代码或 Worker 失败。请在项目对话核对下方原动作、Run 和复核范围。同条件重试须用 retry_of 引用原动作，并由用户确认。";
-const retryEN = "No valid verdict. processed only acknowledges the action. It does not indicate a code or Worker failure. Check the original action, Run and scope in project chat. A same-scope retry requires retry_of and user confirmation.";
+const retry = "复核没有给出有效结论。processed 只表示动作已处理，不能据此判定代码或 Worker 失败。请在项目对话用 project_inspect 的 owner_evidence 核读原要求、完整差异和验证证据，再决定补证、返修、阻塞或完成。同条件重试须用 retry_of 引用原动作，并由用户确认。";
+const retryEN = "No valid verdict. processed only acknowledges the action. It does not indicate a code or Worker failure. Use project_inspect with owner_evidence in project chat to check requirements, the full diff and verification evidence before deciding. A same-scope retry requires retry_of and user confirmation.";
 
 const zh = {
+  owner_complete: ["负责人已裁决完成，待核验", "打开验收状态核对当前版本和审批。"],
+  owner_supplement: ["负责人要求补证", "请按原裁决补齐验证证据，再用 owner_evidence 核读并重新裁决。"],
+  owner_repair: ["负责人要求返修", "核对原要求与差异，按 project_request_repair 单独发起返修。"],
+  owner_block: ["负责人保留阻塞", "在项目对话核对待确认项，澄清后重新裁决。"],
   review_not_requested: ["尚未复核", "当前任务没有复核记录。请先核对交付范围。"],
   review_not_passed: ["复核未通过", "在项目对话核对复核发现和缺项，再判断是否需要返修。"],
   review_invalid_output: ["复核输出格式错误", retry],
@@ -30,6 +34,10 @@ const zh = {
 
 type RecoveryMessages = Record<keyof typeof zh, string[]>;
 const en: RecoveryMessages = {
+  owner_complete: ["Owner chose completion · check pending", "Open recovery to verify the version and approvals."],
+  owner_supplement: ["Owner requested additional evidence", "Supply the missing verification, then inspect owner_evidence and decide again."],
+  owner_repair: ["Owner requested repair", "Check the requirements and diff before requesting repairs via project_request_repair."],
+  owner_block: ["On hold by owner", "Resolve the open questions in project chat before deciding again."],
   review_not_requested: ["Review not requested", "No review on record. Check the delivery scope first."],
   review_not_passed: ["Review did not pass", "Inspect findings and gaps in project chat before deciding on repairs."],
   review_invalid_output: ["Invalid review output format", retryEN],

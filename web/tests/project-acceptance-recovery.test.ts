@@ -19,6 +19,8 @@ function render(state: string, task = "task-demo", runId = "run-demo", action = 
 
 describe("project acceptance recovery", () => {
   it.each([
+    ["owner_block", /保留阻塞|on hold/i], ["owner_repair", /返修|repair/i],
+    ["owner_supplement", /补证|additional evidence/i],
     ["review_running", /等待|wait/i], ["review_timeout", /超时|timed out/i],
     ["review_not_requested", /未复核|not requested/i],
     ["review_invalid_output", /格式|format/i], ["review_not_passed", /未通过|did not pass/i],
@@ -37,6 +39,7 @@ describe("project acceptance recovery", () => {
     expect(html).not.toContain("private-token");
     expect(html.match(/<button/g)).toHaveLength(1);
     if (["review_timeout", "review_invalid_output", "review_failed"].includes(state)) {
+      expect(html).toContain("owner_evidence");
       expect(html).toContain("retry_of");
       expect(html).toContain("processed");
       expect(html).toContain("Worker");

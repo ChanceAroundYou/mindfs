@@ -1,0 +1,410 @@
+package kanban
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"unicode/utf8"
+)
+
+// A cursor belongs to this read tool's bound turn. A new version cannot
+// supply the tail of a different diff or a receipt for skipped pages.
+type ownerEvidencePages struct {
+	mu       sync.Mutex
+	snapshot string
+	next     int
+}
+
+type ownerEvidence struct {
+	baseline                             ProjectDeliveryBaseline
+	fork, branch, body, digest, snapshot string
+	files                                []string
+	reports                              map[string]string
+	reviews                              []ProjectDeliveryReview
+	policy                               []string
+}
+
+func (p *ownerEvidencePages) inspect(ctx context.Context, svc *Service, store *TaskStore, id, runID string, offset int) (string, error) {
+	task, err := readAcceptanceTask(ctx, store, id)
+	if err != nil {
+		return "", err
+	}
+	run, current, err := svc.runflowForTask(ctx, store, id)
+	if err != nil || !current || run == nil || run.ID != runID || run.TaskID != id || isTerminalStatus(task.Status) || task.ArchivedAt != "" {
+		return "", ErrProjectCutoverTargetMismatch
+	}
+	prior, err := lastOwnerReceipt(ctx, store, id, runID)
+	if err != nil {
+		return "", err
+	}
+	ev, err := readOwnerEvidence(ctx, svc, store, task, run, prior)
+	if err != nil {
+		return "", err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if offset < 0 || offset >= len(ev.body) || offset != 0 && (offset != p.next || p.snapshot != ev.snapshot) {
+		return "", ErrProjectActionSubmitConflict
+	}
+	content, more := truncateRouterReadContent(ev.body[offset:], 12000)
+	out := map[string]any{"task_id": id, "run_id": runID, "revision": run.Revision, "commit": ev.baseline.Commit, "base": ev.fork, "offset": offset, "content": content, "policy_questions": ev.policy, "previous_action": prior.action}
+	if more {
+		p.snapshot, p.next = ev.snapshot, offset+len(content)
+		out["next_offset"] = p.next
+	} else {
+		p.snapshot, p.next = "", 0
+		out["snapshot"] = ev.snapshot
+	}
+	return marshalRouterToolJSON(out)
+}
+
+func ownerReviewHistory(ctx context.Context, store *TaskStore, id, run string) ([]ProjectDeliveryReview, error) {
+	var exists bool
+	if err := store.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='project_delivery_reviews' AND type='table')").Scan(&exists); err != nil || !exists {
+		return nil, err
+	}
+	rows, err := store.db.QueryContext(ctx, "SELECT "+projectReviewCols+" FROM project_delivery_reviews WHERE task_id=? AND run_id=? ORDER BY rowid", id, run)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var history []ProjectDeliveryReview
+	for rows.Next() {
+		r, err := scanProjectReview(rows)
+		if err != nil {
+			return nil, err
+		}
+		history = append(history, r)
+	}
+	return history, rows.Err()
+}
+
+func readOwnerEvidence(ctx context.Context, svc *Service, store *TaskStore, task Task, run *Runflow, prior ownerReceipt) (ownerEvidence, error) {
+	var e ownerEvidence
+	binding, err := ownerReadBinding(ctx, svc, store, task)
+	if err != nil {
+		return e, err
+	}
+	path, err := projectCloseoutWorkspace(ctx, svc, task)
+	if err != nil {
+		return e, err
+	}
+	e.baseline, err = CaptureProjectDeliveryBaseline(ctx, path)
+	if err != nil || !e.baseline.Git || e.baseline.Dirty || filepath.Clean(path) != filepath.Clean(e.baseline.Root) {
+		return e, errors.New("project delivery: owner inspection requires clean task Git root")
+	}
+	e.fork, err = projectDeliveryFork(ctx, path, run.IntegrationBranch, e.baseline.Commit)
+	if err != nil || e.fork == "" {
+		return e, errors.New("project delivery: ambiguous delivery range")
+	}
+	branch, err := projectBaselineGit(ctx, path, "symbolic-ref", "HEAD")
+	if err != nil {
+		return e, err
+	}
+	e.branch = string(branch)
+	patch, err := e.readPatch(ctx, path, task)
+	if err != nil {
+		return e, err
+	}
+	events, err := store.ListEvents(ctx, task.ID)
+	if err != nil {
+		return e, err
+	}
+	var origins []string
+	for _, v := range events {
+		if v.Type != "task_created" {
+			continue
+		}
+		var data struct {
+			Input string `json:"input"`
+		}
+		if json.Unmarshal([]byte(v.Payload), &data) != nil || strings.TrimSpace(data.Input) == "" {
+			e.policy = append(e.policy, "missing_request")
+		}
+		origins = append(origins, data.Input)
+	}
+	if len(origins) == 0 {
+		e.policy = append(e.policy, "missing_request")
+	}
+	messages, err := listRouterUserMessages(ctx, store.db, task.ID)
+	if err != nil {
+		return e, err
+	}
+	requests := []string{task.Name, latestUserMessageBody(ctx, store, task.ID)}
+	requests = append(requests, origins...)
+	for _, v := range messages {
+		requests = append(requests, v.Body)
+	}
+	for _, req := range requests {
+		if projectExplicitReviewDemand(req) || ownerSensitiveChange(req) {
+			e.policy = append(e.policy, "independent_review_required")
+			break
+		}
+	}
+	nodes, err := store.ListRunflowNodes(ctx, run.ID)
+	if err != nil {
+		return e, err
+	}
+	var outputs []any
+	for _, n := range run.Graph.Nodes {
+		if prompt, ok := n.Params["prompt"].(string); ok && (projectExplicitReviewDemand(prompt) || ownerSensitiveChange(prompt)) {
+			e.policy = append(e.policy, "workflow_review_required")
+		}
+		if _, ok := n.Params["project_check_report"]; ok {
+			state, err := store.ProjectCutover().ResolveTask(ctx, task.RootID, task.ID)
+			if err != nil {
+				return e, err
+			}
+			check, err := svc.inspectProjectCheck(ctx, task.RootID, state.Binding.ProjectID, task.ID, run.ID, n.ID)
+			if err != nil || check.Result != "reported_pass" {
+				e.policy = append(e.policy, "verification_incomplete")
+			}
+			outputs = append(outputs, []any{n.ID, check.ReportPath, check.ReportSHA256, check.Result, check.Tests, check.Failures, check.Errors, check.Skipped})
+		}
+	}
+	e.reviews, err = ownerReviewHistory(ctx, store, task.ID, run.ID)
+	if err != nil {
+		return e, err
+	}
+	for _, n := range nodes {
+		outputs = append(outputs, []any{n.ID, n.NodeID, n.ExecutionGen, n.Status, n.Output})
+		if n.WorktreePath != "" && filepath.Clean(n.WorktreePath) != filepath.Clean(path) {
+			merge := e.closedNodeMerge(ctx, store, task, run, n)
+			if merge == "" {
+				e.policy = append(e.policy, "separate_node_workspace")
+			} else {
+				outputs = append(outputs, map[string]string{"node_run_id": n.ID, "worktree_id": n.WorktreeID, "branch": n.WorktreeBranch, "closed_merge": merge, "path_digest": projectIntakeDigest(n.WorktreePath)})
+			}
+		}
+	}
+	saved, err := store.ListAcceptanceItems(ctx, task.ID, run.ID)
+	if err != nil {
+		return e, err
+	}
+	if len(e.reviews) == 0 {
+		e.policy = append(e.policy, "no_review")
+	}
+	var signals []string
+	summaries := slices.Clone(e.reviews)
+	for i, r := range summaries {
+		summaries[i].Baseline.Root = ""
+		signals = append(signals, reviewDisplayState(task.RootID, r))
+		if r.Status != "passed" && !ownerToolFailure(r) {
+			e.policy = append(e.policy, reviewDisplayState(task.RootID, r))
+		}
+	}
+	meta := map[string]any{"requirements": requests, "completion": run.Graph.Completion, "nodes": outputs, "reviews": summaries, "review_states": signals, "files": e.files, "documents": e.reports}
+	e.digest = projectIntakeDigest([]any{binding, task.RootID, task.ID, run.ID, run.Revision, run.GraphHash, run.IntegrationBranch, e.baseline, e.branch, e.fork, meta, e.reviews, patch})
+	meta["registered"] = saved
+	meta["previous_decision"] = prior.decision
+	raw, err := json.Marshal(meta)
+	if err != nil {
+		return e, err
+	}
+	body, redacted := redactRouterReadContent(string(raw) + "\n" + patch)
+	if redacted {
+		e.policy = append(e.policy, "redacted_evidence")
+	}
+	e.body = body
+	e.snapshot = projectIntakeDigest([]any{e.digest, saved, prior.action, e.policy})
+	return e, nil
+}
+
+func (e *ownerEvidence) readPatch(ctx context.Context, path string, task Task) (string, error) {
+	target, err := resolveRouterReadRoot(&RouterReadBoundary{}, RouterReadAuthorization{RootID: task.RootID, TaskID: task.ID, RootPath: path})
+	if err != nil {
+		return "", err
+	}
+	raw, err := ownerGitOutput(ctx, path, "diff", "--no-ext-diff", "--no-textconv", "--raw", "-z", "--no-renames", e.fork, e.baseline.Commit, "--")
+	if err != nil || !utf8.Valid(raw) {
+		return "", errors.New("project delivery: inaccessible diff")
+	}
+	parts := strings.Split(string(raw), "\x00")
+	if len(parts) < 3 || len(parts)%2 != 1 || parts[len(parts)-1] != "" {
+		return "", errors.New("project delivery: incomplete range")
+	}
+	for i := 0; i+1 < len(parts); i += 2 {
+		mode, name := strings.Fields(parts[i]), parts[i+1]
+		if len(mode) != 5 || !slices.Contains([]string{":100644", ":000000"}, mode[0]) || !slices.Contains([]string{"100644", "000000"}, mode[1]) {
+			return "", errors.New("project delivery: non-regular files require separate review")
+		}
+		deleted := mode[1] == "000000"
+		resolved, err := target.resolvePath(name, routerReadResolveOptions{requireRegular: !deleted, allowMissingFinal: deleted})
+		if err != nil || resolved.Rel != name {
+			return "", ErrRouterReadSensitive
+		}
+		if deleted {
+			e.policy = append(e.policy, "deleted_file")
+			continue
+		}
+		if !projectRoutineDocRef(name) && !slices.Contains([]string{".go", ".ts", ".tsx", ".js", ".jsx", ".css", ".py", ".rs", ".java", ".kt", ".swift"}, filepath.Ext(name)) {
+			e.policy = append(e.policy, "unclassified_file")
+		}
+		e.files = append(e.files, name)
+	}
+	diff, err := ownerGitOutput(ctx, path, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--full-index", "--text", e.fork, e.baseline.Commit, "--")
+	if err != nil || !utf8.Valid(diff) || strings.ContainsRune(string(diff), 0) || len(diff) > 2<<20 {
+		return "", errors.New("project delivery: full text diff unavailable")
+	}
+	if ownerSensitiveChange(string(diff)) {
+		e.policy = append(e.policy, "sensitive_change")
+	}
+	e.reports = map[string]string{}
+	size := len(diff)
+	for _, name := range e.files {
+		if !projectRoutineDocRef(name) {
+			continue
+		}
+		doc, err := ownerGitOutput(ctx, path, "cat-file", "blob", e.baseline.Commit+":"+name)
+		size += len(doc)
+		if err != nil || size > 2<<20 || !utf8.Valid(doc) || bytes.IndexByte(doc, 0) >= 0 {
+			return "", errors.New("project delivery: complete verification documents unavailable")
+		}
+		e.reports[name] = string(doc)
+	}
+	return string(diff), nil
+}
+
+// Preserve trailing whitespace in the patch and cap the subprocess output
+// before materializing it in the tool response.
+func ownerGitOutput(ctx context.Context, path string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", path, "-c", "core.fsmonitor=false", "--no-optional-locks"}, args...)...)
+	cmd.Env = append(cmd.Environ(), "LC_ALL=C")
+	var buf bytes.Buffer
+	cmd.Stdout = &projectCheckBoundedWriter{out: &buf, remaining: 2 << 20}
+	if err := cmd.Run(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func ownerSensitiveChange(text string) bool {
+	text = strings.ToLower(text)
+	for _, term := range []string{"权限", "密钥", "认证", "鉴权", "审批", "支付", "迁移", "删除数据", "停服", "高风险", "部署", "auth", "password", "secret", "token", "permission", "security", "deploy", "migration", "billing", "payment", "credential", "approval", "production", "chmod", "drop table", "delete from", "private key", "access control", "high risk", "sudo "} {
+		if strings.Contains(text, term) {
+			return true
+		}
+	}
+	return false
+}
+
+// The action pilot does not grant read access. Resolve the live read mandate
+// again on approval and completion, without trusting a caller-supplied actor.
+func ownerReadBinding(ctx context.Context, svc *Service, store *TaskStore, task Task) (string, error) {
+	state, err := store.ProjectCutover().ResolveTask(ctx, task.RootID, task.ID)
+	if err != nil || state.Owner != ProjectCutoverSideProject || state.Phase != ProjectCutoverPhaseActive {
+		return "", ErrProjectActionNotAuthorized
+	}
+	main, err := store.ProjectCutover().ResolveMain(ctx, state.Binding)
+	if err != nil {
+		return "", err
+	}
+	grant := svc.projectDialogReadGrant()
+	if svc.projectDialogReadGrantSource() != nil {
+		grant, err = svc.resolveProjectDialogReadGrant(ctx, svc.projectDialogReadGrantRequest(main, store.root.RootPath))
+		if err != nil {
+			return "", err
+		}
+	}
+	pilot := svc.taskPilot(task.RootID, task.ID)
+	if grant == nil || !projectDialogReadGrantMatches(*grant, main.ProjectID, main.Ref) || pilot == nil || pilot.ActorID != grant.ActorID || pilot.CutoverGeneration != state.Generation || filepath.Clean(grant.RootPath) != filepath.Clean(store.root.RootPath) {
+		return "", ErrRouterReadUnauthorized
+	}
+	b := RouterReadBoundary{Capability: grant.Capability, Authorization: RouterReadAuthorization{Authorized: true, ActorID: grant.ActorID, ProjectID: main.ProjectID, RootID: task.RootID, RootPath: grant.RootPath, ExpiresAt: grant.ExpiresAt}}
+	if _, err = b.authorizeProjectRoot(); err != nil {
+		return "", err
+	}
+	return projectIntakeDigest([]any{main.Ref, main.OwnerID, grant.ActorID, state.Generation, grant.MandateGeneration, grant.ExpiresAt}), nil
+}
+
+// A historical node path is not a second delivery only after a complete,
+// current independent review. The normal strict acceptance gate still runs.
+// Never infer a merge from an absent directory or a matching commit subject.
+func (e *ownerEvidence) closedNodeMerge(ctx context.Context, store *TaskStore, task Task, run *Runflow, n RunflowNode) string {
+	if len(e.reviews) == 0 || n.RunID != run.ID || n.Status != RunflowNodeSuccess || n.WorktreeID == "" || n.WorktreeBranch == "" || !filepath.IsAbs(n.WorktreePath) ||
+		e.branch != "refs/heads/"+strings.TrimPrefix(run.IntegrationBranch, "refs/heads/") || slices.Contains(e.policy, "deleted_file") {
+		return ""
+	}
+	r := e.reviews[len(e.reviews)-1]
+	b := r.Baseline
+	if r.Status != "passed" || r.TaskID != task.ID || r.RunID != run.ID ||
+		r.RunRevision != run.Revision || r.GraphHash != run.GraphHash ||
+		!b.Git || b.Dirty || b.Root != e.baseline.Root || b.Commit != e.baseline.Commit ||
+		b.Inputs == "" || b.NonfileDigest != "" || b.DirectDigest != "" {
+		return ""
+	}
+	// A whole-commit review can explore a subset. Here it must have read every
+	// changed file, including documents outside the requested acceptance items.
+	var all []AcceptanceItemInput
+	for _, name := range e.files {
+		if b.Scope != "" && !projectScopeContains(b, name) {
+			return ""
+		}
+		all = append(all, AcceptanceItemInput{EvidenceClass: AcceptanceArtifact, EvidenceRef: name})
+	}
+	if verifyReviewedArtifacts(ctx, store, r, run, all) != nil {
+		return ""
+	}
+	entry, err := store.GetWorktreeEntry(ctx, task.ID, n.WorktreeID)
+	if err != nil || entry.RunflowNodeID != n.ID || entry.Path != n.WorktreePath || entry.Branch != n.WorktreeBranch ||
+		entry.State != WorktreeStateClosed || entry.MergedCommit == "" || len(entry.ConflictFiles) > 0 || entry.ConflictOutput != "" {
+		return ""
+	}
+	receipt, _ := n.Output["worktree"].(map[string]any)
+	if receipt["merged"] != true || receipt["commit"] != entry.MergedCommit || receipt["close_error"] != nil || receipt["conflict_files"] != nil {
+		return ""
+	}
+	return e.deliveryMerge(ctx, entry)
+}
+
+// gitview.MergeBranch records git log --oneline, often with an abbreviated
+// object ID. Resolve it unambiguously and require the recorded --no-ff merge
+// on this delivery's first-parent chain, not on a sibling or pre-fork branch.
+func (e *ownerEvidence) deliveryMerge(ctx context.Context, entry WorktreeEntry) string {
+	short, subject, _ := strings.Cut(entry.MergedCommit, " ")
+	if len(short) < 4 || len(short) > len(e.baseline.Commit) || strings.Trim(short, "0123456789abcdef") != "" {
+		return ""
+	}
+	want := "Merge branch '" + entry.Branch + "'"
+	if subject != "" && subject != want {
+		return ""
+	}
+	root := e.baseline.Root
+	raw, err := projectBaselineGit(ctx, root, "rev-parse", "--disambiguate="+short)
+	if err != nil || len(raw) != len(e.baseline.Commit) {
+		return ""
+	}
+	merge := string(raw)
+	history, err := ownerGitOutput(ctx, root, "log", "--first-parent", "--merges", "--format=%H", e.fork+".."+e.baseline.Commit)
+	if err != nil || !slices.Contains(strings.Fields(string(history)), merge) {
+		return ""
+	}
+	details, err := projectBaselineGit(ctx, root, "show", "-s", "--format=%P%n%s", merge)
+	parents, title, ok := strings.Cut(string(details), "\n")
+	ids := strings.Fields(parents)
+	if err != nil || !ok || title != want || len(ids) != 2 {
+		return ""
+	}
+	// A remaining branch must still point at the merged tip and be unused.
+	source := "refs/heads/" + entry.Branch
+	tip, err := projectBaselineGit(ctx, root, "for-each-ref", "--format=%(objectname)", source)
+	if err != nil || len(tip) > 0 && string(tip) != ids[1] {
+		return ""
+	}
+	trees, err := ownerGitOutput(ctx, root, "worktree", "list", "--porcelain", "-z")
+	if err != nil {
+		return ""
+	}
+	for _, field := range strings.Split(string(trees), "\x00") {
+		if field == "branch "+source || field == "worktree "+filepath.ToSlash(filepath.Clean(entry.Path)) {
+			return ""
+		}
+	}
+	return merge
+}

@@ -15,6 +15,7 @@ import (
 
 // A model can propose one action. Only the separately claimed approval may apply it.
 type projectCloseoutArgs struct {
+	OwnerDecision   *ownerDecision        `json:"owner_decision,omitempty"`
 	DeliveryFiles   []string              `json:"delivery_files,omitempty"`
 	DependencyFiles []string              `json:"dependency_files,omitempty"`
 	RetryOf         string                `json:"retry_of,omitempty"`
@@ -49,6 +50,7 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 		}
 		required := []string{"action_seq", "task_id", "run_id"}
 		if kind == "record_acceptance" {
+			properties["owner_decision"] = ownerDecisionSchema()
 			properties["items"] = map[string]any{"type": "array", "items": objectSchema(map[string]any{
 				"node_id": map[string]any{"type": "string"}, "text": map[string]any{"type": "string"},
 				"evidence_class": map[string]any{"type": "string", "enum": []string{"artifact", "independent_verification"}},
@@ -61,10 +63,10 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 			description += "原执行已明确返回 blocked 且没有待答、审批或其他执行时，依赖解除后可携带核实依据请求原节点继续。"
 		}
 		if kind == "record_acceptance" {
-			description += "非文件成果先经 project_review，再使用 nonfile_evidence 的 node_id 和 evidence_ref 登记 independent_verification。"
+			description += "逐卡先读 project_inspect(view=owner_evidence)。owner_decision 给出 snapshot、依据、分歧和逐项核实结论。complete 登记产物和验证报告 report、报告中命令和结果原行 command/result，checks 各项 status 须为 verified 并填写 basis，仍须 project_complete_task。supplement 补证、repair 返修、block 保留阻塞使用空 items，实际返修另走 project_request_repair。非文件成果先经 project_review，再使用 nonfile_evidence 的 node_id 和 evidence_ref 登记 independent_verification。"
 		}
 		if kind == "complete_task" || kind == "record_acceptance" {
-			description += "交付声明与真实变更范围全为已提交文档、且卡片未要求独立复核时，登记证据并经负责人核实后可完成；范围混合、产物未入库或其余交付须独立复核通过。"
+			description += "交付声明与真实变更范围全为已提交文档、且卡片未要求独立复核时，登记证据并经负责人核实后可完成；常规代码仅在明确超时或格式故障时可凭负责人有据裁决登记，强制复核仍须通过。"
 		}
 		if kind == "control_run" {
 			properties["control"] = projectRunControlSchema()
@@ -257,11 +259,26 @@ func normalizeProjectCloseout(kind string, a *projectCloseoutArgs) error {
 	if err := validateProjectExtra(kind, a); err != nil {
 		return err
 	}
+	if a.OwnerDecision != nil && (kind != "record_acceptance" || a.RunID == "") {
+		return ErrProjectActionSubmitInvalid
+	}
 	if kind != "record_acceptance" && a.Items != nil || kind != "complete_task" && a.Summary != "" || kind != "control_node" && a.Operation != "" || kind != "control_node" && kind != "request_repair" && (a.Instruction != "" || a.NodeRunID != "") {
 		return ErrProjectActionSubmitInvalid
 	}
 	switch kind {
 	case "record_acceptance":
+		if d := a.OwnerDecision; d != nil {
+			if err := d.validate(); err != nil {
+				return err
+			}
+			if d.Outcome != "complete" {
+				if len(a.Items) != 0 {
+					return ErrProjectActionSubmitInvalid
+				}
+				a.Items = nil
+				return nil
+			}
+		}
 		normalized, err := normalizeProjectCompletionItems(a.Items)
 		if err != nil {
 			return err
