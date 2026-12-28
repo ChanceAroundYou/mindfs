@@ -664,7 +664,7 @@ groups:
       # 新建任务后新卡补进工作台：applyTaskDetails 只能更新已在板上的卡。
       - 'web/src/app/useTaskComposer.ts:refreshWorkspaceBoard();'
       # 「全部」筛选不收已取消的任务：取消是明确终止，工作台只回答「各项目现在在干什么」。
-      - 'web/src/app/useWorkspaceBoard.ts:return task.status !== "cancelled";'
+      - 'web/src/app/useWorkspaceBoard.ts:return task.status !== "cancelled" || isTaskRequiringAttention(task);'
     files:
       - web/src/App.tsx
       - web/src/app/sessionJump.ts
@@ -6102,7 +6102,7 @@ groups:
       - web/tests/naming-convention.test.mjs:test("standalone component entries use the exported component name"
       - web/tests/naming-convention.test.mjs:test("standalone hook entries use the exported hook name"
       - web/src/hooks/useBackLayer.ts:export function useBackLayer
-      - web/src/services/platform/backNavigation.ts:export function pushViewHistoryEntry
+      - web/src/services/platform/backNavigation.ts:export function navigateURLState
       - docs/agent/rules/frontend/naming.md:export 数量或“没有同名 export”本身不构成违规
 
   - id: G-IX
@@ -12232,7 +12232,7 @@ groups:
       - 'web/src/components/app/TaskDetailPanelGate.tsx:if (navigated) setSelectedKanbanTaskId("");'
       - 'web/src/app/useAppTaskDrawer.ts:// 返回「是否真的发起了跳转」：详情面板要等这一步完成后再关自己，'
       - 'web/src/app/useAppTaskDrawer.ts:void handleSelectSession(target as any, { preserveTaskSelection: true });'
-      - 'web/src/components/task/TaskBoardView.tsx:handleTaskSessionDrawerOpen: (sessionKey: string, rootOverride?: string | null, taskId?: string) => boolean;'
+      - 'web/src/components/task/TaskBoardView.tsx:handleTaskSessionDrawerOpen: (sessionKey: string, rootOverride?: string | null, taskId?: string, nodeId?: string) => boolean;'
       - 'web/tests/task-detail-open-session-closes-panel.test.mjs:assert.ok(closeAt > handlerAt, "closing the panel must come after the navigation call");'
       - 'e2e/live/harness.py:"matches_dist_entry"'
       - 'web/src/i18n/locales/zh-CN-tasks.ts:"task.startImmediatelyHint": "建完任务就立刻派发首条留言",'
@@ -18453,7 +18453,7 @@ groups:
     tests:
       - web/tests/session-deep-link-node-preserve.test.mjs
     anchors:
-      - 'web/src/app/useSessionSelection.ts:node: String(options?.urlNode || "").trim() || undefined,'
+      - 'web/src/app/useSessionSelection.ts:node: String(options?.urlNode || nextNode || "").trim() || undefined,'
       - 'web/src/app/useAppInit.ts:{ preserveMainView: true, urlNode: urlNode },'
       - 'web/src/app/useManagedRoots.ts:if (url.session && url.root && nextRootIds.includes(url.root)) {'
       - 'web/src/app/useManagedRoots.ts:currentRootNodeIdRef.current = url.node || String(currentRootNodeIdRef.current || "");'
