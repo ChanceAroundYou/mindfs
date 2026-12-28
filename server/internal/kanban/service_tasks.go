@@ -46,7 +46,7 @@ func (s *Service) CompleteProjectTaskIntake(ctx context.Context, rootID, taskID 
 	if err != nil {
 		return err
 	}
-	result, err := store.db.ExecContext(ctx, `UPDATE project_task_intakes SET completed=1 WHERE root_id=? AND task_id=? AND completed=0`, rootID, taskID)
+	result, err := store.db.ExecContext(ctx, `UPDATE project_task_intakes SET completed=1 WHERE root_id=? AND task_id=?`, rootID, taskID)
 	if err != nil {
 		return err
 	}
@@ -150,6 +150,10 @@ func (s *Service) createTask(ctx context.Context, in CreateTaskInput, project bo
 			if main == nil {
 				_ = store.DeleteTask(ctx, taskID)
 			}
+			if main != nil {
+				detail, _ := store.GetDetail(ctx, taskID)
+				return detail, fmt.Errorf("create task worktree: %w", werr)
+			}
 			return TaskDetail{}, fmt.Errorf("create task worktree: %w", werr)
 		}
 		task = ensured
@@ -188,6 +192,10 @@ func (s *Service) createTask(ctx context.Context, in CreateTaskInput, project bo
 		if actErr != nil && !errors.Is(actErr, ErrRouterUnavailable) {
 			if main == nil {
 				_ = store.DeleteTask(ctx, taskID)
+			}
+			if main != nil {
+				detail, _ := store.GetDetail(ctx, taskID)
+				return detail, actErr
 			}
 			return TaskDetail{}, actErr
 		}

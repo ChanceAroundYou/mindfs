@@ -331,6 +331,19 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 		t.Fatalf("expected four tasks after deferred creation: %d %v", len(list), err)
 	}
 
+	// Let the two earlier proposals settle. Otherwise the stop button still
+	// correctly points at the in-flight proposal instead of our next input.
+	deadline := time.Now().Add(12 * time.Second)
+	for {
+		snap := get()
+		if snap["stop_message_id"] == nil || snap["stop_message_id"] == "" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("previous proposal still active: %v", snap["stop_message_id"])
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 	// A stale prompt can still be stopped after the read grant is gone.
 	paused := legacyPause()
 	queued, _, err := ws.Kanban.PostProjectDialogMessage(ctx, kanban.ProjectDialogMessageInput{

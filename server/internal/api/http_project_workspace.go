@@ -229,7 +229,7 @@ func (h *HTTPHandler) createBoundWorkspaceTask(w http.ResponseWriter, r *http.Re
 		return true
 	}
 	// Only explicit initialization of an unconfigured project may prepare it.
-	// Existing projects with missing authority retain the card for manual handoff.
+	// Keep the bound card if the workspace cannot dispatch yet.
 	if !v.Enabled {
 		v, err = c.prepareWorkspace(ctx, v)
 		if err != nil {
@@ -250,7 +250,16 @@ func (h *HTTPHandler) createBoundWorkspaceTask(w http.ResponseWriter, r *http.Re
 	}
 	detail, err := svc.CreateBoundProjectTask(ctx, in, v.Main)
 	if err != nil {
-		respondError(w, 400, err)
+		if detail.Task.ID == "" {
+			respondError(w, 400, err)
+			return true
+		}
+		_ = svc.SyncBoundProjectTaskIndex(ctx, v.Main, detail.Task.ID)
+		h.broadcastTaskUpdated(in.RootID, detail)
+		respondJSON(w, 200, struct {
+			kanban.TaskDetail
+			Pending bool `json:"project_handoff_pending"`
+		}{detail, true})
 		return true
 	}
 	// After creation keep the original task even on partial failure. Never silently
@@ -258,7 +267,7 @@ func (h *HTTPHandler) createBoundWorkspaceTask(w http.ResponseWriter, r *http.Re
 	if ready {
 		err = c.takeNewTask(ctx, svc, v, detail.Task.ID, in)
 	} else if err = svc.SyncBoundProjectTaskIndex(ctx, v.Main, detail.Task.ID); err == nil {
-		err = errInvalidRequest("project handoff requires authorization")
+		err = errInvalidRequest("workspace unavailable for dispatch")
 	}
 	if err != nil {
 		h.broadcastTaskUpdated(in.RootID, detail)
@@ -269,6 +278,7 @@ func (h *HTTPHandler) createBoundWorkspaceTask(w http.ResponseWriter, r *http.Re
 		return true
 	}
 	detail.Task.ProjectManaged = true
+	detail.Task.ProjectID = v.Main.ProjectID
 	h.broadcastTaskUpdated(in.RootID, detail)
 	respondJSON(w, 200, h.withTaskWake(r, detail))
 	return true
@@ -298,15 +308,23 @@ func (c *PilotControl) takeNewTask(ctx context.Context, svc *kanban.Service, v P
 	if err != nil {
 		return err
 	}
-	if access.Propose == nil {
-		return errInvalidRequest("proposal unavailable")
-	}
 	selection, _ := json.Marshal(map[string]string{"agent": in.Agent, "model": in.Model, "effort": in.Effort, "fast_service": in.FastService, "mode": in.Mode})
 	proposal := in.Input
 	if split, ok := kanban.ProjectTaskSplitFromContext(ctx); ok && split.Goal != "" {
 		proposal += "\n\n本项交付范围（项目负责人拆分）\n" + split.Goal
 	}
-	return access.Propose(ctx, proposal+"\n执行配置（空值沿用默认） "+string(selection))
+	instruction := proposal + "\n执行配置（空值沿用默认） " + string(selection)
+	exists, err := svc.ProjectTaskIntakeProposalExists(ctx, v.Main, id, instruction)
+	if err != nil {
+		return err
+	}
+	if exists {
+		return nil
+	}
+	if access.Propose == nil {
+		return errInvalidRequest("proposal unavailable")
+	}
+	return access.Propose(ctx, instruction)
 }
 
 // prepareWorkspace runs only during an explicit user send/create, under c.mu.
@@ -374,7 +392,10 @@ func (c *PilotControl) projectTaskIntake(app *AppContext, tree bool) kanban.Proj
 		in := kanban.CreateTaskInput{RootID: main.RootID, Name: name, Input: body, CreateWorktree: tree}
 		detail, replay, complete, err := svc.CreateBoundProjectTaskOnce(ctx, in, main)
 		if err != nil {
-			return "", err
+			if detail.Task.ID != "" {
+				_ = svc.SyncBoundProjectTaskIndex(ctx, main, detail.Task.ID)
+			}
+			return detail.Task.ID, err
 		}
 		id := detail.Task.ID
 		if replay && complete {

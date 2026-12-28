@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -45,6 +46,17 @@ func (s *Service) SyncBoundProjectTaskIndex(ctx context.Context, main ProjectCon
 		if !ok || current != main {
 			return errors.New("project main binding changed")
 		}
+		store, err := s.taskStore(main.RootID)
+		if err != nil {
+			return err
+		}
+		var ownerCurrent bool
+		if err := store.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM project_owners WHERE project_id=? AND owner_id=? AND node_id=? AND root_id=? AND root_instance=? AND revision=?)`, main.ProjectID, main.OwnerID, main.NodeID, main.RootID, main.RootInstance, main.Revision).Scan(&ownerCurrent); err != nil {
+			return err
+		}
+		if !ownerCurrent {
+			return errors.New("project owner binding changed")
+		}
 		bound, ok, err := s.ProjectContextForTask(ctx, main.RootID, taskID)
 		if err != nil {
 			return err
@@ -66,4 +78,27 @@ func (s *Service) SyncBoundProjectTaskIndex(ctx context.Context, main ProjectCon
 		}
 	}
 	return check()
+}
+
+// ProjectTaskIntakeProposalExists recognizes the original durable proposal
+// after a crash between posting it and marking intake complete.
+func (s *Service) ProjectTaskIntakeProposalExists(ctx context.Context, main ProjectContext, taskID, instruction string) (bool, error) {
+	current, found, err := s.ResolveProjectContext(ctx, main.RootID, main.ProjectID, ProjectMainContextKey)
+	if err != nil {
+		return false, err
+	}
+	if !found || current != main {
+		return false, errors.New("project main binding changed")
+	}
+	store, err := s.taskStore(main.RootID)
+	if err != nil {
+		return false, err
+	}
+	if err = ensureProjectDialogSchema(ctx, store.db); err != nil {
+		return false, err
+	}
+	body := fmt.Sprintf("请为当前任务 task_id=%s 提出工作流。只向 router_start_runflow 提交该任务，根据实际回执继续。任务要求如下。\n%s", taskID, instruction)
+	var exists bool
+	err = store.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM project_dialog_messages WHERE root_id=? AND project_id=? AND context_key=? AND owner_id=? AND origin=? AND source='pilot' AND timeline=? AND body=? AND client_message_id LIKE 'pilot-%')`, main.RootID, main.ProjectID, main.ContextKey, main.OwnerID, ProjectDialogOriginUser, "task-"+taskID, body).Scan(&exists)
+	return exists, err
 }
