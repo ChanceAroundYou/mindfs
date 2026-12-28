@@ -28378,7 +28378,7 @@ groups:
     title: "按会话选择交接最新消息窗口"
     kind: feature
     symptom: "首开重复下载窗口，快速切回又可能看到旧内容。"
-    why: "预取、恢复与展示共用同次选择的结果，强制刷新和切换均隔离。仅同节点同回合且已落盘的尾部可跳过重放补读。"
+    why: "预取、恢复与展示共用同次选择的结果，强制刷新和切换均隔离。仅同节点同回合且已落盘的尾部可跳过重放补读。相同选择内强制刷新接手尾窗时，保留首次恢复的流订阅和加载期间到达的工具事件。连接先于项目列表就绪时也要重放当前项目。"
     files:
       - "web/src/app/useAppInit.ts"
       - "web/src/app/useSessionLifecycle.ts"
@@ -28389,10 +28389,16 @@ groups:
       - "web/src/shared/sessionTypes.ts"
       - "web/tests/session-window-cache-behavior.test.ts"
       - "web/tests/startup-roots.test.ts"
+      - "web/src/app/startupRoots.ts"
+      - "web/src/app/useRealtimeEvents.ts"
+      - "web/tests/session-progress-open.test.ts"
     tests:
+      - "web/tests/session-progress-open.test.ts"
       - "web/tests/session-window-cache-behavior.test.ts"
       - "web/tests/startup-roots.test.ts"
     anchors:
+      - "web/src/app/startupRoots.ts:export function replayRootsOnConnect"
+      - "web/src/app/useSessionLifecycle.ts:win = await selection.refresh"
       - "web/src/services/session/sessionWindowFetch.ts:export function beginWindowSelection"
       - "web/src/app/useSessionSelection.ts:beginWindowSelection(targetRoot, key, nextNode)"
       - "web/src/components/session/useSessionTailRefresh.ts:coveredTailReset(event.payload"

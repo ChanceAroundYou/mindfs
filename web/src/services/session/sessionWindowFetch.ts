@@ -49,6 +49,8 @@ type Opening = {
   revision: number;
   readers: Set<string>;
   result?: SessionWindow;
+  // Only an interrupted restore may inherit this exact selection's refresh.
+  refresh?: Promise<SessionWindow | null>;
 };
 let opening: Opening | undefined;
 function identity(root: string, session: string, node?: string) {
@@ -107,6 +109,7 @@ export async function fetchSessionWindow(
         if (forceFresh || selection.key) selection.revision++;
         selection.key = inflightKey;
         selection.result = undefined;
+        selection.refresh = undefined;
         selection.readers.clear();
       }
     }
@@ -140,6 +143,9 @@ export async function fetchSessionWindow(
       }
       return { session, meta, raw };
     })();
+    if (selection && forceFresh && opts?.latest && !opts.beforeSeq) {
+      selection.refresh = promise.catch(() => null);
+    }
     windowInflight.set(inflightKey, promise);
     try {
       const value = await promise;

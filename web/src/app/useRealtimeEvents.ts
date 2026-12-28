@@ -1,3 +1,4 @@
+import { replayRootsOnConnect } from "./startupRoots";
 import { hasQueuedContinuation } from "./sessionQueueContinuation";
 import { useEffect, useMemo, useRef } from "react";
 import type { I18nContextValue } from "../i18n";
@@ -185,7 +186,11 @@ export function useRealtimeEvents(ctx: RealtimeEventsContext) {
     };
     const replayTargetsForAllRoots = (onlyRootID?: string | null) => {
       const replayCacheKeys = new Set<string>();
-      const roots = onlyRootID ? [onlyRootID] : managedRootIdsRef.current;
+      const active = currentRootIdRef.current;
+      const roots = onlyRootID ? [onlyRootID] : replayRootsOnConnect(
+        managedRootIdsRef.current, active, sessionService.nodeId,
+        ctx.refs.currentRootNodeIdRef.current || (active && getNodeIdForRoot(active)),
+      );
       for (const rootID of roots) {
         if (!rootID) continue;
         const replayTargets = getReplayTargetsForRoot(rootID);
