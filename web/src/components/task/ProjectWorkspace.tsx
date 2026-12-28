@@ -67,7 +67,7 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
   const turnNotices = w.history.flatMap((msg, idx) => {
     if (msg.id !== w.stopId && idx !== w.history.length - 1) return [];
     const notice = projectTurnNotice(msg);
-    return notice ? [{ id: msg.id, excerpt: msg.body, ...notice }] : [];
+    return notice ? [{ id: msg.id, ...notice }] : [];
   });
   const sending = w.sending?.state === "sending";
   const activity = !sending && w.error !== "load" && w.stopId ? view?.activity : undefined;
@@ -112,9 +112,8 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
               {w.queued && <p role="status">{t("pr.nextModel", { model: [w.queued.agent, w.queued.model, w.queued.effort].filter(Boolean).join(" ") })}
                 <button type="button" className="pr-older" onClick={w.cancelNext}>{t("common.cancel")}</button>
               </p>}
-              {turnNotices.map(item => <p className="pr-turn-notice" data-warning={item.key.startsWith("pr.phase.unknown") || item.key.startsWith("pr.phase.failed")} role="status" key={item.id}>
-                <span className="pr-turn-notice-message">{item.excerpt}</span>
-                <span>{t(item.key as Parameters<typeof t>[0])}{item.elapsedSeconds !== undefined ? ` · ${item.elapsedSeconds < 60 ? t("pr.elapsed.seconds", { count: item.elapsedSeconds }) : t("pr.elapsed.minutes", { count: Math.floor(item.elapsedSeconds / 60) })}` : ""}</span>
+              {turnNotices.map(item => <p role="status" key={item.id}>
+                {t(item.key)}
                 {item.key.startsWith("pr.phase.unknown") && item.id === w.stopId && !w.sending && <button type="button" onClick={() => void w.stop()}>{t("pr.stopUnknown")}</button>}
               </p>)}
               {unverified && <p role="alert">{t("pr.msg.unverified")}</p>}

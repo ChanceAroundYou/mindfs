@@ -35,12 +35,17 @@ it("groups consecutive project calls within each message without hiding failures
   expect(groups[1].toolCalls.every(tool => tool.status === "running")).toBe(true);
 });
 
-it("keeps unknown tool binding outcomes uncertain and reports elapsed time for the same message", () => {
-  expect(projectTurnNotice({ ...message, phase: "unknown", failure_code: "tool_binding", started_at: "2026-01-01T00:00:00Z" }, Date.parse("2026-01-01T00:01:12Z")))
-    .toEqual({ key: "pr.phase.unknownToolBinding", elapsedSeconds: undefined });
-  expect(projectTurnNotice({ ...message, phase: "failed", failure_code: "prepare_failed", started_at: "2026-01-01T00:00:00Z" }, Date.parse("2026-01-01T00:00:11Z")))
-    .toEqual({ key: "pr.phase.failed.prepare_failed", elapsedSeconds: undefined });
-  expect(projectTurnNotice({ ...message, phase: "tool", started_at: "2026-01-01T00:00:00Z" }, Date.parse("2026-01-01T00:01:12Z")))
-    .toEqual({ key: "pr.phase.tool", elapsedSeconds: 72 });
+it("keeps normal progress in the bottom bar only", () => {
+  for (const phase of ["queued", "preparing", "waiting", "thinking", "generating", "tool", "awaiting"] as const) {
+    expect(projectTurnNotice({ ...message, phase, started_at: "2026-01-01T00:00:00Z" })).toBeUndefined();
+  }
+});
+
+it("only reports failed or uncertain delivery without repeating message text or elapsed time", () => {
+  expect(projectTurnNotice({ ...message, phase: "unknown", failure_code: "tool_binding" }))
+    .toEqual({ key: "pr.phase.unknownToolBinding" });
+  expect(projectTurnNotice({ ...message, phase: "failed", failure_code: "prepare_failed" }))
+    .toEqual({ key: "pr.phase.failed.prepare_failed" });
+  expect(projectTurnNotice({ ...message, state: "failed" })).toEqual({ key: "pr.phase.failed.other" });
   expect(projectTurnNotice({ ...message, phase: "unknown", answer: "done" })).toBeUndefined();
 });

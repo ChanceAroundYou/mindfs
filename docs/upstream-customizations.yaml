@@ -28678,6 +28678,8 @@ groups:
       - 'web/src/components/agent/ContextSavingIndicator.tsx:props.projectCompact'
       - 'web/src/components/session/SessionViewer.tsx:sending={externalHistory?.sending}'
       - 'web/src/components/task/projectChatRows.ts:kind: "project", title: call.name'
+      # 正常进度只在底栏显示，顶部仅提示送达异常，不重复用户正文或计时。
+      - 'web/src/components/task/projectChatRows.ts:export function projectTurnNotice(msg: Exchange)'
       - 'server/internal/agent/codex/router_rpc.go:ContextWindow: r.window'
       - 'server/internal/api/project_tool_progress.go:func (p *projectToolProgress) snapshot('
       - 'web/src/components/session/useSessionTimelineVirtualizer.ts:const virtualized = !externalHistory'

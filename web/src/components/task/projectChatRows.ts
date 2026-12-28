@@ -28,14 +28,14 @@ export function projectRows(msg: Exchange, calls: ProjectCall[] = []): ProjectRo
   return rows;
 }
 
-export function projectTurnNotice(msg: Exchange, now = Date.now()) {
+// The bottom bar owns normal progress. Only delivery issues need a separate notice.
+export function projectTurnNotice(msg: Exchange) {
+  if (msg.answer) return;
   const phase = msg.phase ?? (msg.state === "failed" ? "failed" : undefined);
-  if (!phase || msg.answer) return undefined;
-  const started = Date.parse(msg.started_at ?? msg.at ?? "");
-  const elapsedSeconds = phase !== "failed" && phase !== "unknown" && Number.isFinite(started) ? Math.max(0, Math.floor((now - started) / 1000)) : undefined;
-  const key = phase === "unknown" && msg.failure_code === "tool_binding" ? "pr.phase.unknownToolBinding" :
-    phase === "unknown" ? "pr.phase.unknownHint" : phase === "failed" ? `pr.phase.failed.${msg.failure_code ?? "other"}` : `pr.phase.${phase}`;
-  return { key, elapsedSeconds };
+  if (phase === "unknown") {
+    return { key: msg.failure_code === "tool_binding" ? "pr.phase.unknownToolBinding" : "pr.phase.unknownHint" } as const;
+  }
+  if (phase === "failed") return { key: `pr.phase.failed.${msg.failure_code ?? "other"}` } as const;
 }
 
 // Aggregate input is useful for older turns but cannot stand in for a window.

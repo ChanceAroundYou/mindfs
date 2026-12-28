@@ -208,11 +208,16 @@ def verify(browser, root, width, height):
         page.evaluate("""phase => {
             snapshot.messages.at(-1).state = "consumed";
             snapshot.activity = phase;
+            snapshot.messages.at(-1).phase = phase || "waiting";
+            snapshot.messages.at(-1).started_at = new Date(Date.now()-9000).toISOString();
             if (phase === "tool") snapshot.tools = {m7:[{id:1,name:"project_inspect",status:"running"}]};
             else if (snapshot.tools) snapshot.tools.m7[0].status = "complete";
             document.dispatchEvent(new Event("visibilitychange"));
         }""", activity)
         expect(status).to_have_text(expected)
+        expect(page.locator(".pr-head")).not_to_contain_text("继续核验")
+        expect(page.locator(".pr-head")).not_to_contain_text("等待模型响应")
+        expect(page.locator(".pr-head [role=status]")).to_have_count(0)
         expect(page.get_by_test_id("session-bottom-bar")).to_have_count(1)
         expect(right).not_to_contain_text(expected)
         expect(right.get_by_test_id("status-context")).to_be_visible()
