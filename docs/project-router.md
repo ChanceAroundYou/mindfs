@@ -306,7 +306,7 @@ MindFS 自动提供当前委托、执行绑定、工作区与未提交变更、�
 | 工作台用户消息 | `project_create_task` | 可按同一条明确要求拆分多张任务。每张卡分开保存用户原文、拆解目标与执行选项，`goal` 补充本项交付范围。不同子任务使用不同的 `task_seq`，从 0 开始。同一项目内按原消息和子序号防重。重启后重试仍返回原卡，修改标题、交付范围或原文会被拒绝。后台事件不能自行建卡 |
 | 在管任务 | `router_start_runflow` | 按当前任务和工作流启动执行。常规执行图由负责人策略放行；收到 `approval_requested` 时等待原卡决定，收到 `started` 后按返回的 Run 查证 |
 
-项目负责人不直接通过 Shell 写入工程文件。模型适配器检查当轮工具清单，名称或权限不匹配时拒绝。旧版 `proposal_queued`、`project_handoff_pending` 响应及其处理方式留在版本历史，不属于候选工作台契约。
+项目负责人不直接通过 Shell 写入工程文件。模型适配器检查当轮工具清单，名称或权限不匹配时拒绝。建卡响应保留兼容字段 `project_handoff_pending`。收到该标记时按返回的任务 ID 核对提案或投递结果，避免重复建卡。
 
 `project_inspect` 的 `usage` 视图按回合展示项目主对话发出的模型请求配置、工具次数、耗时及可用的 Token 数据。按任务筛选时仅汇总当前 Run 的 Worker 折叠样本。未上报的用量和费用保留为空。用 `config` 查当前配置，不能据此推定供应商实际模型。用 `review` 核对当前 Run 的复核者、提交和结论，`schedules` 核对预约记录。复核处于未知状态时先核实原动作，查询本身不会重启付费回合。
 
@@ -345,13 +345,25 @@ go test ./server/internal/kanban -count=1 -v -run '^Test(ProjectWorker|ProjectOb
 | `project_complete_task` | 优先使用已有清单，从已审交付补齐空清单或相符子集，检查完成条件后标记成功 | 清单变化、其他阻塞审批、缺失产物或完成条件未满足 |
 | `project_archive_task` | 归档已结束任务，结束该任务的活动管理周期 | 任务未结束、当前 Run 或归属已变化 |
 
+**返修与接续。** 首先查 `project_inspect` 的 `nodes`、`receipts` 和 `owner_evidence`。缺少报告或工具超时先核查原交付。只有首次纠偏可省略来源。再次返修时用 `repair_source` 引用可验证的新事实。
+
+| kind | 引用 | 服务端检查 |
+|---|---|---|
+| `user_message` | 原用户消息的 `id` | 来自本卡，或明确写有完整任务 ID 的项目指令。按原文核对，排除自动提案 |
+| `dependency` | 当前 Run 的 `id` 与成功事件 `seq` | 节点确实被依赖阻塞，直接前置在阻塞后成功，存在新的非空结果 |
+| `failure` | 本卡 Run 的 `id` 与失败事件 `seq` | 失败代次一致，节点输出的 `counterexample` 含非空 `command`、`input`、`actual` |
+
+返修、`resume` 和 `send` 共用防重记录。`send` 在运行中排队，节点成功后才启动一次续聊，入队回执不能证明 Worker 已执行。相同依据被拒后按回执检查原结果，不能只换指令、节点或 Run。依赖接续单列，其他写入纠偏受完成契约的 `MaxRepairs` 限制。再次启动工作流需本卡新指令，或上阶段与当前交付仍一致的负责人验收记录。
+
+**终态恢复。** 工作流 Worker 仅交付节点结果。重启后，已确认的操作员完成或取消决定须等执行、写入者和外部资源收口后才能补写终态。证据冲突时显示待核实并停止派发。已完成或取消的任务需要显式重开。
+
 **常规文档验收。** 对当前 Run 的 Git 交付，服务端核对原始要求、登记项、约定文件和实际改动。使用 Run 的集成目标与当前提交的唯一分叉点。目标缺失或指向任务自身时，仅在本地能确定唯一的 main 或 master 时回退。变更范围含删除、类型变化和重命名两侧。仅普通文档可由负责人按原授权核实并完成，无需另调复核模型。工作树须干净，产物须与当前提交中的普通文件一致。登记后版本或执行输入变化须重新核实。高风险、明确要求独立复核、基线不明、混入代码或非文件成果均保留独立复核要求。
 
 **复核异常。** 正在复核或结论未知时先对账。实质否决和具体缺项会阻止完成。已识别的复核工具限制本身不能证明交付有缺陷。只有常规文档补齐当前版本证据、通过相同完成条件后，负责人才能按原策略完成。诊断按阶段记录数量、长度和输出形态，保留原回执。终帧冲突或多条消息拼接均不能作为通过结论。
 
 **文件复核范围。** 当前 Run 的 `project_review` 可用 `delivery_files` 声明全部交付文件，另用 `dependency_files` 列出依赖。两者合计最多 64 个不同的受版本控制的普通文本文件，文件名相对于任务 Git 根。所有 `file_exists` 交付都必须列入前者。复核者须在同一只读回合读完两组文件。任务要求、运行图、节点执行代次、输出、工作树和分支保持一致，原提交仍是当前提交祖先且范围内文件未变，才可跨无关提交沿用结果。范围不明确时省略两项，按完整提交检查。整份提交模式只允许登记该次实际完整读过且受版本控制的文件，必须覆盖所有约定的文件。旧的整份提交复核缺少读取回执时，应先核实交付范围，再以显式范围发起复核。复核空闲上限为 90 秒，总时长上限为 10 分钟。
 
-**查看验收进度。** 在项目工作台展开「在管任务」，点击复核状态或「验收状态」。列表显示当前 Run 的最近复核记录，详情按当前证据检查能否完成。「刷新」只回读。任务仍可为 `pending`，`processed` 只表示动作已处理，复核结论要看 `project_inspect` 的 `review` 视图。按任务查询 `review` 和 `acceptance` 均可查看 `recovery`。验收清单可能含历史记录，按 `run_id` 对照。
+**查看验收进度。** 在项目工作台展开「在管任务」，点击任务编号、标题、状态或行内空白，均打开普通任务详情。列表可附当前 Run 的复核摘要，负责人另用 `project_inspect` 核查验收证据。任务仍可为 `pending`，`processed` 只表示动作已处理，复核结论要看 `project_inspect` 的 `review` 视图。按任务查询 `review` 和 `acceptance` 均可查看 `recovery`。验收清单可能含历史记录，按 `run_id` 对照。
 
 | 看到的状态 | 如何处理 |
 |---|---|
@@ -395,7 +407,7 @@ mindfs project create-task --root mindfs --name '唤醒诊断' '请给出同一 
 
 同一通道支持 `project select --node <节点> --root <根> --agent codex --model <模型>` 和 `project create-task --node <节点> --root <根> --task-key <稳定标识> <要求>`。受管 CLI 未指定任务标识时使用通道请求号，重试沿用原号。普通会话必须具备目标项目管理和跨节点委托，只读委托不能写入。项目主对话仅在用户发起的有效工作台回合提供 `project_peer_select` 与 `project_peer_create_task`，建卡沿用原文与子任务序号。目标端重新核对项目绑定与停止状态。跨节点操作不创建逐卡授权或负责人切换。
 
-候选界面和 CLI 契约不要求逐卡授权、手动续期或接管。`renew-read`、`renew-task`、`task-preflight`、`takeover-task` 不列为当前用户操作；其在已发布版本中的状态见下方历史说明。工作台 JSON 用 `managed_tasks?: { task_id: string; review?: { run_id: string; state: string } }[]`，不含 `occupied`、`pilot_task`、`pilots` 或读取续期字段。`project_inspect` 不含逐卡 `preflight`；`router_capabilities` 目标条目用 `task_id` / `available_for_task: boolean` 表示任务可用性。实际任务仍以任务记录里的 `project_managed`、节点、根目录和归档状态为准。
+候选界面和 CLI 契约不要求逐卡授权、手动续期或接管。`renew-read`、`renew-task`、`task-preflight`、`takeover-task` 不列为当前用户操作；其在已发布版本中的状态见下方历史说明。工作台 JSON 用 `managed_tasks?: { task_id: string; review?: { run_id: string; state: string } }[]`，不含 `occupied`、`pilot_task`、`pilots` 或读取续期字段。`project_inspect` 不含逐卡 `preflight`；`router_capabilities` 目标条目用 `task_id` / `available_for_task: boolean` 表示任务可用性。实际任务按 `project_managed`、项目 ID、节点、根目录和归档状态筛选。
 
 项目对话输入栏的 Agent 菜单提供「思考等级」。默认模型和指定模型均按当前设备返回的能力显示可选档位。保存后菜单回显下一轮的配置，历史状态栏仍显示上一轮实际用量和档位。同一模型可在运行时调整档位，正在进行的请求保持原配置。运行时可在当前页面预选 Agent 或模型，待当前回合结束后才应用，切换时清除旧档位。使用「恢复默认」或 CLI 的 `--effort default` 可取消显式档位，`project status` 的 `effort` 返回项目当前的有效配置。
 

@@ -6,6 +6,15 @@
 
 **接口状态（2026-12-28）**：下方调用样本和运行时字段记录已发布旧版基线；G-WUV 的新 UI/API 形状是本地候选，尚未部署。候选工作台 JSON 以 `managed_tasks?: { task_id: string; review?: { run_id: string; state: string } }[]` 取代 `pilots`，不再包含 `occupied`、`pilot_task` 或读取续期字段。真实卡片列表仍按任务自身的 `project_managed`、节点、根目录和归档状态筛选。候选 `project_inspect` 移除 `preflight` 视图，`router_capabilities` 移除 `pilot_task` / `eligible`，目标条目使用 `task_id` / `available_for_task: boolean`。这项改名和删除均不代表现网已切换。
 
+### G-WUV 本地工具变化
+
+| 入口 | 使用与验收 |
+|---|---|
+| `project_tasks`、`project_inspect` | 在筛选与翻页前核对项目范围。用 `receipts` 查询节点事件的 Run 与序号，用 `owner_evidence` 逐页核对任务工作树 |
+| `project_create_task` | 任务、首条留言、项目绑定在同一事务落库。按原消息和 `task_seq` 重试可复用原卡和已投递提案 |
+| `project_request_repair`、`project_control_node` | 再次返修、恢复或排队续聊需核对 `repair_source`。支持原用户消息、直接前置结果与结构化反例，见[来源校验](../project-router.md#项目任务的验收返修和归档) |
+| `router_start_runflow` | 已有工作流时核查新的本卡指令或前一阶段有效验收，换图和普通项目闲聊不能触发重复执行 |
+
 12 月 28 日增量核对以 home 的 `f1f6a808` 为准。#310 的原节点已收到负责人答复。#312 在依赖解除且没有待答问题后，经显式接续进入原 Run 第 3 代。二者均有实际执行记录。原节点接续与交付复核分别核对。
 
 按运行时输入核对时先调用 `router_capabilities({})`。返回清单来自本轮注入审批工具之后的最终绑定，当前工具的受理条件仍由服务在调用时重查。模型端没有成功建会话时无法从会话内自查，需要查看适配器错误。
