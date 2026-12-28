@@ -28876,6 +28876,7 @@ groups:
       - web/tests/project-chat-progress.test.ts
     anchors:
       - 'web/src/components/session/useTargetSeqScroll.ts:  const jumpToCurrentTurn = () => {'
+      - 'web/tests/session-scroll-intent-checks.ts: export async function runScrollIntentChecks() {'
   - id: G-WUX
     title: "会话标题展开、空白会话项目导航和工作树开关"
     kind: feature
