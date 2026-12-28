@@ -152,6 +152,8 @@ function Stop-ServiceTask([string]$ExePath) {
 function Test-Health([string]$ExpectedPrefix) {
     $procs = @(Get-Process -Name mindfs -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq 0 })
     if ($CliOnly) {
+        # Decode UTF-8 JSON even when the profile path contains non-ASCII characters.
+        [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
         $exe = (Resolve-InstallLayout).Exe
         $procs = @($procs | Where-Object { $_.Path -eq $exe })
     }

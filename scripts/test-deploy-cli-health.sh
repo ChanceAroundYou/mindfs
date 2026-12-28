@@ -36,3 +36,4 @@ cli_version=v-old
 if (win_probe_health); then echo "stale edge version accepted" >&2; exit 1; fi
 grep -Fq 'health_arg=" -CliOnly"' scripts/deploy-win.sh
 grep -Fq '& $exe status --json' scripts/win/mindfs-updater.ps1
+grep -Fq '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8' scripts/win/mindfs-updater.ps1
