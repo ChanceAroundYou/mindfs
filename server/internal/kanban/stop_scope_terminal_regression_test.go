@@ -21,7 +21,7 @@ func TestTerminalSealBlocksInterruptedCompletionRequeue(t *testing.T) {
 	if _, err := store.db.ExecContext(ctx, `CREATE TRIGGER trg_stop_scope_block_node_requeue BEFORE UPDATE OF status ON runflow_nodes BEGIN SELECT 1; END`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.db.ExecContext(ctx, `DELETE FROM stop_scope_schema_versions WHERE version=1`); err != nil {
+	if _, err := store.db.ExecContext(ctx, `DELETE FROM stop_scope_schema_versions`); err != nil {
 		t.Fatal(err)
 	}
 	stopScopeMigrateMu.Lock()

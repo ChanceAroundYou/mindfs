@@ -98,6 +98,7 @@ END`,
 BEFORE UPDATE OF status ON tasks
 FOR EACH ROW
 WHEN NEW.status IN ('pending','running')
+ AND NOT (OLD.status='running' AND NEW.status='pending' AND NEW.last_error='终态停止待核实：旧执行或停止决定尚未收口')
  AND EXISTS (SELECT 1 FROM stop_scopes s WHERE s.task_id=NEW.id AND s.terminal=1 AND s.state IN ('sealed','confirmed'))
 BEGIN
   SELECT RAISE(ABORT, 'stop scope sealed: terminal task cannot return to running');
@@ -106,6 +107,7 @@ END`,
 BEFORE UPDATE OF status ON runflow_nodes
 FOR EACH ROW
 WHEN NEW.status='pending'
+ AND NOT (OLD.status IN ('pending','running') AND NEW.pending_reason='recovery_required' AND NEW.execution_gen=OLD.execution_gen AND NEW.session_key=OLD.session_key)
  AND EXISTS (
    SELECT 1 FROM stop_scopes s
    WHERE s.task_id=(SELECT task_id FROM runflows WHERE id=NEW.run_id)
@@ -170,7 +172,7 @@ func MigrateStopScopeSchema(db *sql.DB) error {
 	if err := tx.QueryRow(`SELECT COALESCE(MAX(version), 0) FROM stop_scope_schema_versions`).Scan(&version); err != nil {
 		return err
 	}
-	if version < 1 {
+	if version < 3 {
 		for _, name := range []string{"trg_stop_scope_task_reauthorize", "trg_stop_scope_block_task_running", "trg_stop_scope_block_node_requeue", "trg_stop_scope_block_node_restart"} {
 			if _, err := tx.Exec(`DROP TRIGGER IF EXISTS ` + name); err != nil {
 				return err
@@ -182,8 +184,8 @@ func MigrateStopScopeSchema(db *sql.DB) error {
 			return fmt.Errorf("stop scope schema trigger: %w", err)
 		}
 	}
-	if version < 1 {
-		if _, err := tx.Exec(`INSERT INTO stop_scope_schema_versions(version) VALUES(1)`); err != nil {
+	if version < 3 {
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO stop_scope_schema_versions(version) VALUES(3)`); err != nil {
 			return err
 		}
 	}

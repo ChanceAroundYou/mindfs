@@ -46,6 +46,9 @@ func (s *Service) Resume(ctx context.Context, in MoveInput) (TaskDetail, error) 
 		// running 幂等返回；终态任务不唤醒——重开与重试走 Reopen / RetryWorkflowTask。
 		return store.GetDetail(ctx, task.ID)
 	}
+	if err := rejectActiveTerminalScope(ctx, store, task.ID); err != nil {
+		return TaskDetail{}, err
+	}
 	if _, wf, werr := s.runflowForTask(ctx, store, task.ID); werr != nil {
 		return TaskDetail{}, werr
 	} else if wf {
@@ -84,6 +87,9 @@ func (s *Service) RunNow(ctx context.Context, in MoveInput) (TaskDetail, error) 
 	}
 	if isTerminalStatus(task.Status) {
 		return store.GetDetail(ctx, task.ID)
+	}
+	if err := rejectActiveTerminalScope(ctx, store, task.ID); err != nil {
+		return TaskDetail{}, err
 	}
 	if _, wf, werr := s.runflowForTask(ctx, store, task.ID); werr != nil {
 		return TaskDetail{}, werr

@@ -37,6 +37,9 @@ func (s *Service) RecoverOnStartupForRoot(ctx context.Context, rootID string, pr
 		log.Printf("[kanban/recover] root=%s store error=%v", rootID, err)
 		return plan, nil
 	}
+	if err := s.reconcileInterruptedTerminalScopes(ctx, store); err != nil {
+		return plan, err
+	}
 	plan, err = RecoverOnStartup(ctx, store, probe)
 	if err != nil {
 		return plan, err
