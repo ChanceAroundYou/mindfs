@@ -25372,6 +25372,19 @@ groups:
       - server/internal/api/project_router_selection.go
       - server/internal/kanban/project_router_selection.go
       - docs/analysis/project-router-296-verification.md
+      - docs/analysis/project-router-296-blobs.txt
+      - docs/analysis/project-router-296-browser.txt
+      - docs/analysis/project-router-296-go-api.txt
+      - docs/analysis/project-router-296-go-kanban.txt
+      - docs/analysis/project-router-296-identity.txt
+      - docs/analysis/project-router-296-postfix-api.txt
+      - docs/analysis/project-router-296-postfix-browser.txt
+      - docs/analysis/project-router-296-postfix-git.txt
+      - docs/analysis/project-router-296-postfix-kanban.txt
+      - docs/analysis/project-router-296-postfix-task.txt
+      - docs/analysis/project-router-296-postfix-typecheck.txt
+      - docs/analysis/project-router-296-postfix-vitest.txt
+      - docs/analysis/project-router-296-vitest.txt
       - server/internal/kanban/project_router_selection_test.go
       # 项目对话和普通会话共用时间线与输入栏。
       - web/src/components/action/ActionBar.tsx
