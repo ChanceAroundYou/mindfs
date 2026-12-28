@@ -154,6 +154,15 @@ func (s *TaskStore) deliverMessageToNodeSession(ctx context.Context, taskID, mes
 	if err := s.updateCommentBindingTx(ctx, tx, taskID, messageID, b); err != nil {
 		return ContinueRequest{}, err
 	}
+	if expected != nil && ctx.Value(projectCorrectionFactKey{}) != nil {
+		run, err := scanRunflow(tx.QueryRowContext(ctx, `SELECT `+runflowColumns+` FROM runflows WHERE id=?`, n.RunID))
+		if err != nil {
+			return ContinueRequest{}, err
+		}
+		if err := guardProjectRepairFactTx(ctx, tx, run, n, time.Now().UTC()); err != nil {
+			return ContinueRequest{}, err
+		}
+	}
 	if expected != nil {
 		if err := projectCorrectionReceipt(ctx, tx, n, msg.ID, correctionQueued); err != nil {
 			return ContinueRequest{}, err
