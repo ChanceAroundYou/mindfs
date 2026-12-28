@@ -25,6 +25,16 @@ def open_chat(browser, bundle, rows):
     return page, errors
 
 
+WATCH_INTERNAL_IDS = """
+      window.leaks = [];
+      new MutationObserver(records => {
+        for (const record of records) for (const node of record.addedNodes) {
+          if (/run_demo_297|task_demo/.test(node.textContent)) leaks.push(node.textContent);
+        }
+      }).observe(document, {subtree:true, childList:true});
+"""
+
+
 def load_rows(page, rows):
     page.evaluate("""rows => {
       Object.assign(snapshot, {stop_message_id:"", messages:rows});
@@ -34,13 +44,8 @@ def load_rows(page, rows):
         const older = snapshot.messages.filter(m => !before || m.seq < before);
         return {...snapshot, messages:older.slice(-30), next_before:older.length > 30 ? older.at(-30).seq : 0};
       };
-      window.leaks = [];
-      new MutationObserver(records => {
-        for (const record of records) for (const node of record.addedNodes) {
-          if (/run_demo_297|task_demo/.test(node.textContent)) leaks.push(node.textContent);
-        }
-      }).observe(document.body, {subtree:true, childList:true});
     }""", rows)
+    page.evaluate(WATCH_INTERNAL_IDS)
     page.get_by_role("button", name="项目对话", exact=True).click()
 
 
@@ -61,12 +66,18 @@ def compare(browser, bundle, rows, out, baseline):
     if not baseline:
         assert page.evaluate("leaks") == []
         expect(page.locator("[data-session-seq]")).to_have_count(2)
+        # Reload preserves router=chat and fetches immediately, before load_rows can run.
+        page.add_init_script("""
+            const initialRows = %s;
+            window.readChat = () => ({...window.snapshot, stop_message_id: "", messages: initialRows});
+        """ % json.dumps(rows) + WATCH_INTERNAL_IDS)
         page.reload()
-        load_rows(page, rows)
         expect(page.locator("[data-session-seq]")).to_have_count(2)
         assert page.evaluate("leaks") == []
         page.locator(".pr-managed summary").click()
-        expect(page.get_by_text("确认基线待答复")).to_be_visible()
+        first = page.locator(".pr-managed-open").first
+        expect(first).to_contain_text("确认基线")
+        expect(first.locator("[data-status]")).to_have_text("待答复")
         page.locator(".pr-managed-open").first.click()
         expect(page.locator("body")).to_have_attribute("data-opened", "b")
     assert not errors and page.evaluate("writes") == [], errors

@@ -52,6 +52,112 @@ const taskMetaPairStyle: React.CSSProperties = {
 };
 
 
+/** 三个入口共用卡头。Router 提供待答复等状态，任务操作由各入口单独渲染。 */
+export function TaskCardHeading({ task, taskName, projectName, status = task.status, statusText, children }: {
+  task: KanbanTask;
+  taskName: string;
+  projectName?: string;
+  status?: KanbanTask["status"] | "waiting";
+  statusText?: string;
+  children?: React.ReactNode;
+}) {
+  const { t } = useI18n();
+  const numberLabel = task.task_number ? `#${task.task_number}` : "";
+  // 徽标说的是「**现在**有没有 worktree」，不是「当初要不要建树」。create_worktree
+  // 是创建时的配置，永久为 true；收尾之后它一点没变，于是徽标照样显示绿色 worktree，
+  // 用户刚点完收尾看到的还是「我有 worktree」。判据必须看 worktree_path 在不在 ——
+  // 收尾会把它清空，这就是「已收尾」的信号。
+  const worktreeEnabled = task.create_worktree === true;
+  // 没开过 worktree 的任务不该因为「path 恰好有值」就显示有树 —— create_worktree
+  // 才是「这个任务用不用 worktree」的开关，path 只是结果。
+  const hasWorktreePath = worktreeEnabled && !!task.worktree_path;
+  // 服务端派生的失效标记：worktree_path 还指着那个目录，但目录已经被删了
+  // （DELETE /api/git/worktrees、wt-finish.sh cleanup、手工 rm）。
+  const worktreeMissing = worktreeEnabled && task.worktree_missing === true;
+  // 「建过」的判据：worktree_built 或 path 非空 —— path 非空本身就证明建过。
+  const worktreeBuilt = worktreeEnabled && (task.worktree_built === true || hasWorktreePath);
+  // 已收尾 = 建过、但目录此刻不在（path 被清空，或 path 还在而目录已经被删）。
+  //
+  // **目录消失是金标准**：不管字段标着什么，没有目录就既没有树可执行、也没有树可拆，
+  // 读「已收尾」比读「红色失效」诚实。以前这里把「建过但目录被删」判成红色的 missing，
+  // 实测 14 个早已收完尾的历史任务全是这个形状 —— 挂着一个没人能兑现的红色警报。
+  //
+  // 反过来也不能只看 create_worktree：它永久为 true，收尾之后一点没变，
+  // 光看它会让收完尾的任务照样显示「有 worktree」。
+  const worktreeGone = worktreeBuilt && (!hasWorktreePath || worktreeMissing);
+  // 三档：从来没建（amber 禁止符）、建着（绿）、收尾拆掉了（灰「已收尾」）。
+  const worktreeTagState: WorktreeTagState = worktreeGone
+    ? "finished"
+    : hasWorktreePath
+      ? "enabled"
+      : "none";
+  const worktreeTagTitle = worktreeTagState === "finished"
+    ? t("task.worktreeFinishedTitle")
+    : worktreeTagState === "enabled"
+      ? t("task.worktreeTitle")
+      : t("task.noWorktreeTitle");
+  return (
+    <>
+      <span
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: "5px",
+          flexWrap: "wrap",
+          minWidth: 0,
+          color: "var(--text-secondary)",
+          fontSize: "11px",
+          fontWeight: 500,
+          lineHeight: "16px",
+          fontVariantNumeric: "tabular-nums",
+        }}
+      >
+        {projectName && (
+          <span title={projectName} style={{ maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: 600 }}>
+            {projectName}
+          </span>
+        )}
+        {numberLabel ? <span style={{ color: "color-mix(in srgb, var(--accent-color) 75%, var(--text-color))", fontWeight: 650 }}>{numberLabel}</span> : null}
+        {statusText && (
+          <span style={taskMetaPairStyle}>
+            {(numberLabel || projectName) && <span style={{ flex: "0 0 auto", opacity: 0.55 }}>·</span>}
+            <span data-status={status} style={{ color: status === "waiting" ? taskStatusColor("waiting_user") : taskStatusColor(task.status || ""), fontWeight: 500 }}>
+              {statusText}
+            </span>
+          </span>
+        )}
+        {children}
+        <span
+          title={worktreeTagTitle}
+          aria-label={worktreeTagTitle}
+          style={taskWorktreeTagStyle(worktreeTagState)}
+        >
+          {worktreeTagState === "enabled" ? null : <NoWorktreeIcon />}
+          {worktreeTagState === "finished" ? t("task.worktreeFinishedLabel") : "worktree"}
+        </span>
+      </span>
+      <span
+        title={taskName}
+        style={{
+          marginTop: "4px",
+          fontSize: "13px",
+          lineHeight: "19px",
+          textWrap: "balance",
+          fontWeight: 600,
+          color: "var(--text-color)",
+          display: "-webkit-box",
+          WebkitLineClamp: 2,
+          WebkitBoxOrient: "vertical",
+          overflow: "hidden",
+          overflowWrap: "anywhere",
+        }}
+      >
+        {taskName}
+      </span>
+    </>
+  );
+}
+
 export type TaskCardRowsProps = {
   task: KanbanTask;
   onOpen: () => void;
@@ -155,39 +261,6 @@ export function TaskCardRows({
     (item): item is { id: string; key: string; label: string; icon: React.ReactNode; attention: boolean } => Boolean(item),
   );
   const statusText = taskStatusLabel(task.status || "", t);
-  // 徽标说的是「**现在**有没有 worktree」，不是「当初要不要建树」。create_worktree
-  // 是创建时的配置，永久为 true；收尾之后它一点没变，于是徽标照样显示绿色 worktree，
-  // 用户刚点完收尾看到的还是「我有 worktree」。判据必须看 worktree_path 在不在 ——
-  // 收尾会把它清空，这就是「已收尾」的信号。
-  const worktreeEnabled = task.create_worktree === true;
-  // 没开过 worktree 的任务不该因为「path 恰好有值」就显示有树 —— create_worktree
-  // 才是「这个任务用不用 worktree」的开关，path 只是结果。
-  const hasWorktreePath = worktreeEnabled && !!task.worktree_path;
-  // 服务端派生的失效标记：worktree_path 还指着那个目录，但目录已经被删了
-  // （DELETE /api/git/worktrees、wt-finish.sh cleanup、手工 rm）。
-  const worktreeMissing = worktreeEnabled && task.worktree_missing === true;
-  // 「建过」的判据：worktree_built 或 path 非空 —— path 非空本身就证明建过。
-  const worktreeBuilt = worktreeEnabled && (task.worktree_built === true || hasWorktreePath);
-  // 已收尾 = 建过、但目录此刻不在（path 被清空，或 path 还在而目录已经被删）。
-  //
-  // **目录消失是金标准**：不管字段标着什么，没有目录就既没有树可执行、也没有树可拆，
-  // 读「已收尾」比读「红色失效」诚实。以前这里把「建过但目录被删」判成红色的 missing，
-  // 实测 14 个早已收完尾的历史任务全是这个形状 —— 挂着一个没人能兑现的红色警报。
-  //
-  // 反过来也不能只看 create_worktree：它永久为 true，收尾之后一点没变，
-  // 光看它会让收完尾的任务照样显示「有 worktree」。
-  const worktreeGone = worktreeBuilt && (!hasWorktreePath || worktreeMissing);
-  // 三档：从来没建（amber 禁止符）、建着（绿）、收尾拆掉了（灰「已收尾」）。
-  const worktreeTagState: WorktreeTagState = worktreeGone
-    ? "finished"
-    : hasWorktreePath
-      ? "enabled"
-      : "none";
-  const worktreeTagTitle = worktreeTagState === "finished"
-    ? t("task.worktreeFinishedTitle")
-    : worktreeTagState === "enabled"
-      ? t("task.worktreeTitle")
-      : t("task.noWorktreeTitle");
   // 收尾要有可拆的 worktree：目录不在了给的是「重建」，没有 worktree 可拆。
   // **终态也给**（与 TaskDetailPanel 同步）：任务跑完但 worktree 还留着没收，
   // 那正是收尾唯一有意义的场景；服务端会把它复活成 running 再起收尾回合。
@@ -197,7 +270,6 @@ export function TaskCardRows({
   // 两边各抄一遍条件，就是「卡片有、详情没有」的来源。暂停只在一轮真的在跑时给；
   // 等待/未开始没有「暂停」可言，恢复同理。
   const buttons = taskActionButtons(task);
-  const numberLabel = task.task_number ? `#${task.task_number}` : "";
   const taskName = task.name || task.task_template_name || taskNameFallback || t("task.unnamed");
   const title = task.task_template_name || taskNameFallback || t("task.defaultTitle");
   return (
@@ -219,47 +291,20 @@ export function TaskCardRows({
           style={taskReplyPulseStyle(nodeColor || undefined)}
         />
       ) : null}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: "5px",
-          flexWrap: "wrap",
-          minWidth: 0,
-          color: "var(--text-secondary)",
-          fontSize: "11px",
-          fontWeight: 500,
-          lineHeight: "16px",
-          fontVariantNumeric: "tabular-nums",
-        }}
-      >
-        {projectName && (
-          <span title={projectName} style={{ maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: 600 }}>
-            {projectName}
-          </span>
-        )}
-        {numberLabel ? <span style={{ color: "color-mix(in srgb, var(--accent-color) 75%, var(--text-color))", fontWeight: 650 }}>{numberLabel}</span> : null}
-        {showStatus ? (
-          <>
-            <span style={taskMetaPairStyle}>
-              <span style={{ flex: "0 0 auto", opacity: 0.55 }}>·</span>
-              <span style={{ flex: "0 0 auto", color: taskStatusColor(task.status || ""), fontWeight: 500 }}>{statusText}</span>
-            </span>
-            {task.status === "cancelled" && sessionError ? (
-              <button
-                type="button"
-                title={t("task.viewError")}
-                aria-label={t("task.viewTaskError")}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  reportTaskNotice(title, sessionError, sessionErrorDetails);
-                }}
-                style={{ ...taskCardIconButtonStyle("warning"), width: "16px", height: "16px" }}
-              >
-                <TaskSessionErrorIcon />
-              </button>
-            ) : null}
-          </>
+      <TaskCardHeading task={task} taskName={taskName} projectName={projectName} statusText={showStatus ? statusText : undefined}>
+        {showStatus && task.status === "cancelled" && sessionError ? (
+          <button
+            type="button"
+            title={t("task.viewError")}
+            aria-label={t("task.viewTaskError")}
+            onClick={(event) => {
+              event.stopPropagation();
+              reportTaskNotice(title, sessionError, sessionErrorDetails);
+            }}
+            style={{ ...taskCardIconButtonStyle("warning"), width: "16px", height: "16px" }}
+          >
+            <TaskSessionErrorIcon />
+          </button>
         ) : null}
         {/* 归档卡默认紧凑：只补完成时间，不重复过程信息。 */}
         {archived && completedAtText ? (
@@ -272,33 +317,7 @@ export function TaskCardRows({
             {t("task.archivedCompletedAt", { time: completedAtText })}
           </span>
         ) : null}
-        <span
-          title={worktreeTagTitle}
-          aria-label={worktreeTagTitle}
-          style={taskWorktreeTagStyle(worktreeTagState)}
-        >
-          {worktreeTagState === "enabled" ? null : <NoWorktreeIcon />}
-          {worktreeTagState === "finished" ? t("task.worktreeFinishedLabel") : "worktree"}
-        </span>
-      </div>
-      <div
-        title={taskName}
-        style={{
-          marginTop: "4px",
-          fontSize: "13px",
-          lineHeight: "19px",
-          textWrap: "balance",
-          fontWeight: 600,
-          color: "var(--text-color)",
-          display: "-webkit-box",
-          WebkitLineClamp: 2,
-          WebkitBoxOrient: "vertical",
-          overflow: "hidden",
-          overflowWrap: "anywhere",
-        }}
-      >
-        {taskName}
-      </div>
+      </TaskCardHeading>
       {/* 归档卡默认紧凑：正文与过程细节留在详情里，不在卡面重复。打开过的卡同理。 */}
       {archived || cardAck?.body ? null : children}
       {latestAttentionText ? (

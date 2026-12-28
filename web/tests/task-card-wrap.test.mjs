@@ -22,7 +22,7 @@ const clampProps = cardRows.match(
 assert.ok(clampProps, "任务名应是 2 行截断（-webkit-box + WebkitLineClamp + WebkitBoxOrient 三件套齐全）");
 
 // 标题在元信息行之外，不能和状态标签争抢宽度。
-assert.match(cardRows, /style=\{taskWorktreeTagStyle\(worktreeTagState\)\}[\s\S]*?<\/div>\s*<div\s+title=\{taskName\}/);
+assert.match(cardRows, /style=\{taskWorktreeTagStyle\(worktreeTagState\)\}[\s\S]*?<\/span>\s*<span\s+title=\{taskName\}/);
 assert.match(cardRows, /title=\{taskName\}[\s\S]*?fontSize: "13px"[\s\S]*?fontWeight: 600/);
 const boardBody = readFileSync(new URL("../src/components/task/TaskBoardView.tsx", import.meta.url), "utf8");
 assert.match(boardBody, /<TaskCardRows[\s\S]*?marginTop: "5px"[\s\S]*?color: "var\(--text-secondary\)"[\s\S]*?fontWeight: 400/);

@@ -5,9 +5,9 @@ import { ProjectWorkspace } from "../src/components/task/ProjectWorkspace";
 import "../src/index.css";
 
 const tasks = [
-  { id: "a", name: "核对附件", status: "running" },
-  { id: "b", name: "确认基线", status: "running", pending_approval: { id: "decision" } },
-  { id: "c", name: "迁移测试", status: "success" },
+  { id: "a", name: "核对附件", task_number: 304, create_worktree: true, worktree_path: "feature", status: "running" },
+  { id: "b", name: "确认基线", task_number: 300, runflow_id: "run-b", status: "running", pending_approval: { id: "decision" } },
+  { id: "c", name: "迁移测试", task_number: 298, create_worktree: true, worktree_built: true, status: "success" },
   { id: "d", name: "已归档", status: "success", archived_at: "2026-12-27" },
   { id: "a", name: "异节点同号", status: "success", _nodeId: "other" },
   { id: "e", name: "异项目", status: "pending", root_id: "other" },
@@ -17,6 +17,7 @@ Object.assign(window, {
   writes: [],
   snapshot: {
     root_id: "demo", project_id: "p1", session_key: "s1", token: "v1", version: 1,
+    pilots: [{ task_id: "b", eligible: true, review: { run_id: "run-b", state: "review_not_passed" } }],
     goal: "交付核验", stage: "并行验收", roadmap: "建卡 → 复核 → 验收",
     model: "codex astra", effort: "high", enabled: true, ready: true,
     agents: [{ name: "codex", default_model_id: "astra", models: [

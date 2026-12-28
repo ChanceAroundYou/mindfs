@@ -2,6 +2,8 @@ import { recoveryText } from "../../i18n/locales/projectAcceptanceRecovery";
 import { useI18n } from "../../i18n";
 import type { KanbanTask, TaskStatus } from "../../shared/taskTypes";
 import { DisclosureSummary } from "../common/ChevronIcon";
+import { TaskCardHeading } from "./TaskCardRows";
+import { taskCardSurfaceStyle } from "./taskStyles";
 import { managedTasks, type ManagedPilots } from "./managedTasks";
 
 type Props = {
@@ -31,7 +33,7 @@ export function ManagedTaskList({ root, node, tasks, pilots, firstInputs, onOpen
     const firstLine = firstInputs?.[task.id]?.split(/\r?\n/)
       .map(line => line.replace(/\[file:\s*[^\]]*\]/g, "").trim())
       .find(line => line && line !== task.id);
-    return firstLine || (task.task_number ? `#${task.task_number}` : t("task.defaultTitle"));
+    return firstLine || t("task.defaultTitle");
   };
   const labelFor = (task: KanbanTask, status: DisplayStatus) => {
     if (status === "waiting") return t("pr.awaitingReply");
@@ -40,7 +42,7 @@ export function ManagedTaskList({ root, node, tasks, pilots, firstInputs, onOpen
   };
   const reviews = new Map(pilots?.map(p => [p.task_id, p.review]));
   const first = entries[0].task;
-  const firstName = nameFor(first);
+  const firstName = [first.task_number && `#${first.task_number}`, nameFor(first)].filter(Boolean).join(" ");
   const attention = entries.some(entry => entry.needsAttention);
   return <details className="pr-plan pr-managed" name="project-overview">
     <DisclosureSummary style={{ gap: 9 }}>
@@ -63,15 +65,16 @@ export function ManagedTaskList({ root, node, tasks, pilots, firstInputs, onOpen
         const review = reviews.get(task.id);
         const label = review && review.run_id === (task.runflow_id ?? "") && task.status !== "success" && task.status !== "cancelled"
           ? recoveryText(locale, review.state)?.[0] : undefined;
-        return <li key={task.id}>
+        return <li key={task.id} style={{ ...taskCardSurfaceStyle(task), padding: 0, cursor: "default" }}>
           <button type="button" className="pr-managed-open" disabled={!onOpenTask} onClick={() => onOpenTask?.(task)} title={name}>
-            <span className="pr-managed-name">{name}</span>
-            <span className="pr-managed-state" data-status={status}>{labelFor(task, status)}</span>
+            <TaskCardHeading task={task} taskName={name} status={status} statusText={labelFor(task, status)} />
           </button>
           {(needsAttention || label || status === "pending") && (
             <button type="button" className="pr-managed-check" onClick={() => onRecovery(task.id)}>
-              {label || (!needsAttention && t("pr.acceptance"))}
-              {needsAttention && <div>{t("pr.checkAccess")}</div>}
+              <span>{[label || (!needsAttention && t("pr.acceptance")), needsAttention && t("pr.checkAccess")].filter(Boolean).join(" · ")}</span>
+              <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5">
+                <path d="m4 2 4 4-4 4" />
+              </svg>
             </button>
           )}
         </li>;
