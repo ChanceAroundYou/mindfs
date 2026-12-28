@@ -158,30 +158,38 @@ func projectCloseoutWorkspace(ctx context.Context, svc *Service, task Task) (str
 // Use the Run's integration target. When it names the task branch itself,
 // only a unique local main/master can supply the missing fork point. A
 // sibling task branch can contain part of this delivery and hide code.
-func projectRoutineDeliveryDocsOnly(ctx context.Context, path, integration, commit string) (bool, error) {
+func projectDeliveryFork(ctx context.Context, path, integration, commit string) (string, error) {
 	branch, err := projectBaselineGit(ctx, path, "symbolic-ref", "--short", "HEAD")
 	if err != nil || len(branch) == 0 {
-		return false, nil
+		return "", nil
 	}
 	target := strings.TrimPrefix(strings.TrimSpace(integration), "refs/heads/")
 	if target == "" || target == string(branch) {
 		refs, err := projectBaselineGit(ctx, path, "for-each-ref", "--format=%(refname)", "refs/heads/main", "refs/heads/master")
 		if err != nil || (string(refs) != "refs/heads/main" && string(refs) != "refs/heads/master") {
-			return false, nil
+			return "", nil
 		}
 		target = strings.TrimPrefix(string(refs), "refs/heads/")
 	}
 	if target == string(branch) {
-		return false, nil
+		return "", nil
 	}
 	out, err := projectBaselineGit(ctx, path, "merge-base", "--all", "refs/heads/"+target, commit)
 	bases := strings.Fields(string(out))
 	if err != nil || len(bases) != 1 || bases[0] == commit {
-		return false, nil
+		return "", nil
+	}
+	return bases[0], nil
+}
+
+func projectRoutineDeliveryDocsOnly(ctx context.Context, path, integration, commit string) (bool, error) {
+	base, err := projectDeliveryFork(ctx, path, integration, commit)
+	if err != nil || base == "" {
+		return false, err
 	}
 	// Include deletions, type changes and both sides of renames. Raw mode
 	// also distinguishes text files from executables, links and submodules.
-	changed, err := projectBaselineGit(ctx, path, "diff", "--raw", "-z", "--no-renames", bases[0], commit)
+	changed, err := projectBaselineGit(ctx, path, "diff", "--raw", "-z", "--no-renames", base, commit)
 	if err != nil || len(changed) == 0 {
 		return false, nil
 	}
