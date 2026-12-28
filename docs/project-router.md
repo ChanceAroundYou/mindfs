@@ -385,6 +385,10 @@ mindfs project select --root mindfs --agent codex --model gpt-6.3-astra --effort
 mindfs project create-task --root mindfs --name '唤醒诊断' '请给出同一 Run 的唤醒回执和处理证据'
 ```
 
+本机的 `project status` 区分调度服务与最近一条可见消息。服务处于 `running` 时，仍需看 `last_dialog.phase` 和 `reply_pending`。排队、准备、等待模型、思考、工具执行和生成回复分别显示。明确未进入模型发送步骤的拒绝会结清原等待并标为 `failed`。核对后可以发新消息。旧回合已被认领但没有可靠结果时显示 `unknown`，不会自动重发。结束等待只针对该条消息，已启动的任务继续运行。
+
+工具列表沿用会话的聚合展示。从此版本起，系统在本地按账户、项目绑定和原消息保存工具名称、顺序和状态，刷新和重启后可重新查询。重启前没有结算的工具显示为结果未知。历史版本只存在内存里的调用无法补录。
+
 在主控上，本人经主账户认证后、或具备目标项目读取与跨节点委托的普通会话，可使用 `mindfs project status --root mindfs --node <节点> --json`。项目主对话可在有效回合内用 `project_peer_status` 查询其他节点的项目状态。目标节点通过独立身份校验的中继通道连接。一次性收据在消费时重新检查来源权限。目标端会核对项目实例、负责人和停止状态。绑定不一致、中继不可用或收据已消费时拒绝查询。
 
 同一通道支持 `project select --node <节点> --root <根> --agent codex --model <模型>` 和 `project create-task --node <节点> --root <根> --task-key <稳定标识> <要求>`。受管 CLI 未指定任务标识时使用通道请求号，重试沿用原号。普通会话必须具备目标项目管理和跨节点委托，只读委托不能写入。项目主对话仅在用户发起的有效工作台回合提供 `project_peer_select` 与 `project_peer_create_task`，建卡沿用原文与子任务序号。目标端只接受已启用且管理有效的工作台，重新核对归属与停止状态。跨节点操作不能续权、接管或绕过审批。
