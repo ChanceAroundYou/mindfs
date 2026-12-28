@@ -2,8 +2,6 @@ import { recoveryText } from "../../i18n/locales/projectAcceptanceRecovery";
 import { useI18n } from "../../i18n";
 import type { KanbanTask, TaskStatus } from "../../shared/taskTypes";
 import { DisclosureSummary } from "../common/ChevronIcon";
-import { TaskCardHeading } from "./TaskCardRows";
-import { taskCardSurfaceStyle } from "./taskStyles";
 import { managedTasks, type ManagedPilots } from "./managedTasks";
 
 type Props = {
@@ -65,18 +63,28 @@ export function ManagedTaskList({ root, node, tasks, pilots, firstInputs, onOpen
         const review = reviews.get(task.id);
         const label = review && review.run_id === (task.runflow_id ?? "") && task.status !== "success" && task.status !== "cancelled"
           ? recoveryText(locale, review.state)?.[0] : undefined;
-        return <li key={task.id} style={{ ...taskCardSurfaceStyle(task), padding: 0, cursor: "default" }}>
+        const recovery = [label, needsAttention && t("pr.checkAccess")].filter(Boolean).join(" · ")
+          || (status === "pending" ? t("pr.acceptance") : "");
+        // 待答复优先。待处理时用本轮复核结果替代泛化的状态，避免同一行出现两组标签。
+        const state = <span className="pr-managed-state" data-status={status}>
+          {status === "pending" && label ? label : labelFor(task, status)}
+        </span>;
+        return <li key={task.id}>
           <button type="button" className="pr-managed-open" disabled={!onOpenTask} onClick={() => onOpenTask?.(task)} title={name}>
-            <TaskCardHeading task={task} taskName={name} status={status} statusText={labelFor(task, status)} />
+            {!!task.task_number && <span className="pr-managed-number">#{task.task_number}</span>}
+            <span className="pr-managed-name" title={name}>{name}</span>
           </button>
-          {(needsAttention || label || status === "pending") && (
-            <button type="button" className="pr-managed-check" onClick={() => onRecovery(task.id)}>
-              <span>{[label || (!needsAttention && t("pr.acceptance")), needsAttention && t("pr.checkAccess")].filter(Boolean).join(" · ")}</span>
-              <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5">
-                <path d="m4 2 4 4-4 4" />
-              </svg>
+          {recovery ? (
+            <button type="button" className="pr-managed-check" onClick={() => onRecovery(task.id)}
+              title={recovery} aria-label={name + " · " + labelFor(task, status) + " · " + recovery}>
+              {state}
+              {needsAttention ? <span className="pr-managed-dot" aria-hidden="true" /> : (
+                <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5">
+                  <path d="m4 2 4 4-4 4" />
+                </svg>
+              )}
             </button>
-          )}
+          ) : state}
         </li>;
       })}
     </ul>

@@ -26152,8 +26152,6 @@ groups:
       - server/internal/controlsync/relay_hub_individual_test.go
       - web/src/app/useTaskBoard.ts
       - web/src/components/task/ManagedTaskList.tsx
-      - web/src/components/task/TaskCardRows.tsx
-      - web/src/components/task/taskStyles.ts
       - web/src/components/task/managedTaskList.css
       - web/src/components/task/managedTasks.ts
       - web/tests/managed-task-list.test.ts
@@ -26621,9 +26619,9 @@ groups:
       - 'web/src/components/task/useProjectWorkspace.ts:export function managedTaskRefreshRequired('
       - 'web/src/components/task/managedTasks.ts:export function managedTasks('
       - 'web/src/components/task/ManagedTaskList.tsx:export function ManagedTaskList('
-      # Router 在管任务与看板、工作台共用卡头和状态色边框，复核与任务详情保持独立入口。
-      - 'web/src/components/task/ManagedTaskList.tsx:<TaskCardHeading'
-      - 'web/src/components/task/ManagedTaskList.tsx:...taskCardSurfaceStyle(task)'
+      # Router 在管任务只列编号、标题和状态。窄屏标题最多两行，状态直达复核或验收。
+      - 'web/src/components/task/ManagedTaskList.tsx:className="pr-managed-number"'
+      - 'web/src/components/task/managedTaskList.css:.pr-managed-name {'
       - 'server/internal/kanban/project_intake_intent_test.go:func TestProjectDeferredChangedSelectionStaysQueued('
       - 'server/internal/kanban/project_intake_intent_test.go:func TestProjectDeferredIntakeCancelledBeforeStart('
       - 'server/internal/kanban/project_intake_intent_test.go:func TestProjectDeferredIntakeKeepsEditableQueuedMessage('

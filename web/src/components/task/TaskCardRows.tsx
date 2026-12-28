@@ -52,12 +52,11 @@ const taskMetaPairStyle: React.CSSProperties = {
 };
 
 
-/** 三个入口共用卡头。Router 提供待答复等状态，任务操作由各入口单独渲染。 */
-export function TaskCardHeading({ task, taskName, projectName, status = task.status, statusText, children }: {
+/** 看板和工作台共用的任务卡标题与元信息。 */
+function TaskCardHeading({ task, taskName, projectName, statusText, children }: {
   task: KanbanTask;
   taskName: string;
   projectName?: string;
-  status?: KanbanTask["status"] | "waiting";
   statusText?: string;
   children?: React.ReactNode;
 }) {
@@ -121,7 +120,7 @@ export function TaskCardHeading({ task, taskName, projectName, status = task.sta
         {statusText && (
           <span style={taskMetaPairStyle}>
             {(numberLabel || projectName) && <span style={{ flex: "0 0 auto", opacity: 0.55 }}>·</span>}
-            <span data-status={status} style={{ color: status === "waiting" ? taskStatusColor("waiting_user") : taskStatusColor(task.status || ""), fontWeight: 500 }}>
+            <span data-status={task.status} style={{ color: taskStatusColor(task.status || ""), fontWeight: 500 }}>
               {statusText}
             </span>
           </span>

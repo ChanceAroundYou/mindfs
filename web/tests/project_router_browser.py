@@ -50,23 +50,25 @@ def verify(browser, root, width, height):
     expect(plan).not_to_have_attribute("open", "")
     entries = managed.locator(".pr-managed-open")
     expect(entries).to_have_count(3)
-    for i, (number, title, status, tag) in enumerate([
-        ("#300", "确认基线", "待答复", "worktree"),
-        ("#304", "核对附件", "运行中", "worktree"),
-        ("#298", "迁移测试", "已完成", "已收尾"),
+    rows = managed.locator("li")
+    for i, (number, title, status) in enumerate([
+        ("#300", "确认基线", "待答复"),
+        ("#304", "核对附件", "运行中"),
+        ("#298", "迁移测试", "已完成"),
     ]):
         entry = entries.nth(i)
         expect(entry).to_have_attribute("title", title)
-        expect(entry.locator("[data-status]")).to_have_text(status)
+        expect(rows.nth(i).locator("[data-status]")).to_have_text(status)
         expect(entry).to_contain_text(number)
-        expect(entry).to_contain_text(tag)
-    expect(managed.locator(".pr-managed-check")).to_have_text("复核未通过")
-    assert managed.locator("li").evaluate_all("""cards => cards.every(card =>
-        getComputedStyle(card).borderTopWidth === '1px' && card.scrollWidth <= card.clientWidth + 1)""")
+    expect(managed.locator(".pr-managed-check")).to_have_attribute("title", "复核未通过")
+    expect(managed).not_to_contain_text("worktree")
+    assert rows.evaluate_all("""items => items.every(item =>
+        item.offsetHeight <= 44 && item.scrollWidth <= item.clientWidth + 1)""")
     assert managed.evaluate("e => e.scrollWidth <= e.clientWidth + 1")
-    if width >= 1200:
-        tops = entries.locator("[data-status]").evaluate_all("els=>els.map(e=>e.getBoundingClientRect().top)")
-        assert max(tops) - min(tops) <= 1
+    name = entries.first.locator(".pr-managed-name")
+    name.evaluate("el=>el.textContent='长标题'.repeat(60)")
+    assert rows.first.evaluate("e=>e.offsetHeight <= 46 && e.scrollWidth <= e.clientWidth + 1")
+    assert name.evaluate("e=>e.clientHeight <= 2 * parseFloat(getComputedStyle(e).lineHeight) + 1")
     entries.nth(1).click()
     expect(page.locator("body")).to_have_attribute("data-opened", "a")
     managed.locator("summary").click()

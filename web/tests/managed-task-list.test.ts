@@ -53,7 +53,7 @@ describe("ManagedTaskList", () => {
     expect(html).not.toContain("secret-a");
     expect(html).not.toContain("pr.managed-check");
   });
-  it("uses the board card surface, number, and worktree states without exposing task actions", () => {
+  it("keeps the task number, title and status without board decorations or actions", () => {
     entries.mockReturnValue([
       { task: task("a", "running", { name: "Build", task_number: 300, create_worktree: true, worktree_path: "work" }), needsAttention: false },
       { task: task("b", "success", { name: "Done", task_number: 301, create_worktree: true, worktree_built: true }), needsAttention: false },
@@ -61,9 +61,10 @@ describe("ManagedTaskList", () => {
     const html = render();
     expect(html).toContain("#300");
     expect(html).toContain("#301");
-    expect(html).toContain("task.worktreeFinishedLabel");
-    expect(html).toContain("task.worktreeTitle");
-    expect(html).toContain("border:1px solid color-mix");
+    expect(html).not.toContain("task.worktreeFinishedLabel");
+    expect(html).not.toContain("task.worktreeTitle");
+    expect(html).not.toContain("border:1px solid color-mix");
+    expect(html).toContain('class="pr-managed-name"');
     expect(html.match(/<button /g)).toHaveLength(2);
   });
 

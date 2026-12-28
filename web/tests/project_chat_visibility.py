@@ -77,7 +77,7 @@ def compare(browser, bundle, rows, out, baseline):
         page.locator(".pr-managed summary").click()
         first = page.locator(".pr-managed-open").first
         expect(first).to_contain_text("确认基线")
-        expect(first.locator("[data-status]")).to_have_text("待答复")
+        expect(page.locator(".pr-managed li").first.locator("[data-status]")).to_have_text("待答复")
         page.locator(".pr-managed-open").first.click()
         expect(page.locator("body")).to_have_attribute("data-opened", "b")
     assert not errors and page.evaluate("writes") == [], errors
