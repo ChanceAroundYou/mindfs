@@ -18,7 +18,6 @@ import { taskActionIcons } from "./taskActionIcons";
 import { taskTodoEntries, type TaskTodoEntry } from "./taskTodoModel";
 import { filterUnseenTodoEntries, isResultAcked, useTaskCardAck } from "./taskCardAck";
 import { attentionSeverityColor, normalizeAttentionSeverity } from "./attentionSeverity";
-import { taskMetaPillStyle } from "./taskStyles";
 import {
   TASK_CONTROL_GAP,
   TaskRouterAlertIcon,
@@ -70,17 +69,7 @@ export type TaskCardRowsProps = {
   hideSessionError?: boolean;
 };
 
-/**
- * 任务卡的两行：标题行（编号 / 名字 / 状态 / worktree）+ 操作行。
- *
- * 项目看板和跨项目工作台**共用这一份**。以前两边各写各的，结果工作台那张卡
- * 只有一个名字和三个按钮，既看不见会话也看不见状态，配色也和看板不一致。
- * 「他们本来就该用同一套组件」—— 所以现在真的是同一个组件。
- *
- * 中间的任务正文**不在这里**：看板要全文 + 展开/折叠，从 children 传进来；
- * 工作台不传，于是那一段自然不存在。正文相关的 props 也就完全不进这个组件 ——
- * 这条由 tests/workspace-board.test.mjs 断言钉住。
- */
+/** 看板卡片的元信息、标题、输入预览、提醒和操作。 */
 export function TaskCardRows({
   task,
   taskNameFallback = "",
@@ -218,47 +207,21 @@ export function TaskCardRows({
           display: "flex",
           alignItems: "center",
           gap: "5px",
-          // 窄容器（220px 工作台卡 / 161px 移动端两列）里原来 5 个元素挤一条 nowrap 线，
-          // 任务名是唯一可伸缩项，被挤到只剩 23px ≈ 2 个汉字。允许换行后信息分两行各自完整。
           flexWrap: "wrap",
           minWidth: 0,
           color: "var(--text-secondary)",
-          fontSize: "10px",
-          fontWeight: 700,
-          lineHeight: "14px",
+          fontSize: "11px",
+          fontWeight: 500,
+          lineHeight: "16px",
+          fontVariantNumeric: "tabular-nums",
         }}
       >
-        {numberLabel ? (
-          <span style={{ flex: "0 0 auto", color: "#0ea5e9", fontWeight: 800 }}>{numberLabel}</span>
-        ) : null}
-        {/* flex-basis 是全部：换行按 base size 判定、收缩只发生在换行之后，
-            不给一个明确的小 basis，名字的 auto(=max-content) 仍会被当成占满整行。
-            basis 用百分比而非固定 px：固定 px 会在 300~400px 段反常地比 220px 更窄
-            （那时阶段/状态刚好都排得下、又把剩余全吃掉的名字挤回去）；50% 各段都 ≥ 它。
-            注意 grow 只吃**剩余**空间，拿不走别人的，所以这里不是"名字通吃"。 */}
-        <span
-          title={taskName}
-          style={{
-            flex: "1 1 50%",
-            minWidth: 0,
-            // 2 行截断：与 TaskBoardView 正文折叠同一套写法（仓库先例），不新增 CSS 类。
-            display: "-webkit-box",
-            WebkitLineClamp: 2,
-            WebkitBoxOrient: "vertical",
-            overflow: "hidden",
-            wordBreak: "break-word",
-            overflowWrap: "anywhere",
-            fontWeight: 800,
-            color: "var(--text-color)",
-          }}
-        >
-          {taskName}
-        </span>
+        {numberLabel ? <span>{numberLabel}</span> : null}
         {showStatus ? (
           <>
             <span style={taskMetaPairStyle}>
               <span style={{ flex: "0 0 auto", opacity: 0.55 }}>·</span>
-              <span style={{ flex: "0 0 auto", color: taskStatusColor(task.status || ""), fontWeight: 800 }}>{statusText}</span>
+              <span style={{ flex: "0 0 auto", color: taskStatusColor(task.status || ""), fontWeight: 500 }}>{statusText}</span>
             </span>
             {task.status === "cancelled" && sessionError ? (
               <button
@@ -296,6 +259,24 @@ export function TaskCardRows({
           {worktreeTagState === "finished" ? t("task.worktreeFinishedLabel") : "worktree"}
         </span>
       </div>
+      <div
+        title={taskName}
+        style={{
+          marginTop: "4px",
+          fontSize: "13px",
+          lineHeight: "19px",
+          textWrap: "balance",
+          fontWeight: 600,
+          color: "var(--text-color)",
+          display: "-webkit-box",
+          WebkitLineClamp: 2,
+          WebkitBoxOrient: "vertical",
+          overflow: "hidden",
+          overflowWrap: "anywhere",
+        }}
+      >
+        {taskName}
+      </div>
       {/* 归档卡默认紧凑：正文与过程细节留在详情里，不在卡面重复。打开过的卡同理。 */}
       {archived || cardAck?.body ? null : children}
       {latestAttentionText ? (
@@ -311,7 +292,7 @@ export function TaskCardRows({
             minWidth: 0,
           }}
         >
-          <span style={{ ...taskMetaPillStyle, color: latestAttentionTone, flex: "0 0 auto" }}>
+          <span style={{ fontSize: "11px", lineHeight: "16px", fontWeight: 600, color: latestAttentionTone, flex: "0 0 auto" }}>
             {t("task.activity.type.attention")}
           </span>
           <span
@@ -354,8 +335,8 @@ export function TaskCardRows({
           {resultSummary}
         </div>
       ) : null}
-      <div style={{ marginTop: "8px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "4px", flexWrap: "wrap" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+      <div style={{ marginTop: "8px", paddingTop: "6px", borderTop: "1px solid color-mix(in srgb, var(--text-secondary) 14%, transparent)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "4px", flexWrap: "wrap" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "4px", flexWrap: "wrap", minWidth: 0 }}>
           {sessionKeys.length > 0 ? (
             sessionKeys.map((sessionKey, sessionIndex) => {
               const session = sessionByKey[sessionKey] || null;
@@ -423,7 +404,7 @@ export function TaskCardRows({
             </button>
           ) : null}
           {auxBadges.length > 0 ? (
-            <div style={{ display: "inline-flex", alignItems: "center", gap: "2px" }}>
+            <div style={{ display: "inline-flex", alignItems: "center", gap: "2px", flexWrap: "wrap" }}>
               {auxBadges.map((badge) => (
                 <span
                   key={badge.id}

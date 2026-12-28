@@ -1889,14 +1889,17 @@ groups:
     title: 任务卡视觉件：待审核状态徽标 / 列框去除 / 浮动滚动条 / 工作台角标移除
     kind: feature
     symptom: "看板「待审核」列的卡片没有任何状态指示；列框把卡片挤窄；原生滚动条占 6px 宽；工作台项目头显示「需要你3 3」（blockedCount 角标和总数角标重复）。"
-    why: "状态文字走 TaskCardRows 现有 showStatus 路径，与工作台卡同一渲染路径；列框去除后列的边界靠列头 borderBottom 分隔线 + 网格 gap 表达；FloatingScroll 自绘浮动拇指替代已废弃的 overflow: overlay；「需要你」角标移除后待审核信息由卡标题行状态文字 + 筛选档位承载。"
-    boundary: "任务卡的视觉件 —— 待审核列的状态文字、列框与列表内边距、列内滚动条形态、工作台项目头的「需要你」角标。这四件共享同一组渲染文件，合上游时要么全留要么全弃。"
+    why: "列头区分状态，列内保留浮动滚动条。任务名独占两行以内的完整宽度，编号、状态和工作树放在上方。输入预览使用次级文字，提醒和操作保持可见。"
+    boundary: "保留待审核状态文字和无边框列，工作台摘要避免重复计数。161px 窄卡可换行，不挤掉状态及操作按钮。保留原有任务动作、已读和归档行为。"
     tests:
       - web/tests/task-board-view.test.mjs
       - web/tests/task-card-wrap.test.mjs
       - web/tests/workspace-board.test.mjs
     files:
       - web/src/components/task/TaskBoardView.tsx
+      - web/src/components/task/taskStyles.ts
+      - web/src/components/task/projectWorkspace.css
+      - web/src/components/task/TaskCardRows.tsx
       - web/src/components/common/FloatingScroll.tsx
       - web/src/components/TaskCardText.tsx
       - web/src/components/workspace/WorkspaceProjectRow.tsx

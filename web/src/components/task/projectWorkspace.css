@@ -411,7 +411,6 @@
 }
 .pr-lane[data-column="1"] {
   --lane-dot: #d18b18;
-  --task-card-border: color-mix(in srgb, var(--lane-dot) 44%, var(--menu-bg));
 }
 .pr-lane[data-column="2"] { --lane-dot: var(--pr-accent, var(--accent-color)); }
 .pr-lane[data-column="3"] { --lane-dot: #149c86; }

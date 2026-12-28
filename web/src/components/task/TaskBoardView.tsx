@@ -287,7 +287,7 @@ export function TaskBoardView({
                       <article
                         key={task.id}
                         onClick={() => handleSelectKanbanTask(task)}
-                        style={{ ...taskCardSurfaceStyle(taskSelected), padding: "8px" }}
+                        style={taskCardSurfaceStyle(taskSelected)}
                       >
                       <TaskCardRows
                         task={task}
@@ -305,10 +305,10 @@ export function TaskBoardView({
                         <div
                           style={{
                             marginTop: "5px",
-                            color: firstInput ? "var(--text-color)" : "var(--text-secondary)",
+                            color: "var(--text-secondary)",
                             fontSize: "12px",
                             lineHeight: "18px",
-                            fontWeight: firstInput ? 700 : 500,
+                            fontWeight: 400,
                           }}
                         >
                           <div

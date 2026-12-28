@@ -5,14 +5,7 @@ import { test } from "vitest";
 test("task-card-wrap", async () => {
 // 任务卡排版在窄容器下的换行契约。
 //
-// 背景：卡片标题原来是一条 nowrap 的 flex 行，挤了编号/名字/阶段/状态/worktree 五项，
-// 只有名字可伸缩。flex 先按 base size 排完一行、再收缩，于是名字被挤到只剩 23px ≈ 2 个汉字
-// （220px 工作台卡；移动端项目看板两列只有 161px，更糟）。
-// 看板与工作台共用 TaskCardRows，所以这一处守卫同时覆盖两个面。
-//
-// 排版细节本身是**渲染出来的**，测试测不出宽度；这里守的是「不退回 nowrap 硬截」这条
-// 结构不变量。真机验证见计划里的浏览器实测清单。
-
+// 161px 双列窄卡也应给标题完整行，状态和 worktree 在上方自行换行。
 const cardRows = readFileSync(new URL("../src/components/TaskCardRows.tsx", import.meta.url), "utf8");
 const styles = readFileSync(new URL("../src/components/workspace/workspaceStyles.ts", import.meta.url), "utf8");
 
@@ -28,13 +21,11 @@ const clampProps = cardRows.match(
 );
 assert.ok(clampProps, "任务名应是 2 行截断（-webkit-box + WebkitLineClamp + WebkitBoxOrient 三件套齐全）");
 
-// 3) flex-basis 必须在：换行按 base size 判定、收缩只发生在换行之后。
-//    没有明确 basis 时名字的 auto(=max-content) 会被当成占满整行，加 flexWrap 也不换。
-assert.match(
-  cardRows,
-  /flex: "1 1 50%",\s*\n\s*minWidth: 0,/,
-  "任务名要有明确的 flex basis（这是换行能否生效的关键）",
-);
+// 标题在元信息行之外，不能和状态标签争抢宽度。
+assert.match(cardRows, /style=\{taskWorktreeTagStyle\(worktreeTagState\)\}[\s\S]*?<\/div>\s*<div\s+title=\{taskName\}/);
+assert.match(cardRows, /title=\{taskName\}[\s\S]*?fontSize: "13px"[\s\S]*?fontWeight: 600/);
+const boardBody = readFileSync(new URL("../src/components/task/TaskBoardView.tsx", import.meta.url), "utf8");
+assert.match(boardBody, /<TaskCardRows[\s\S]*?marginTop: "5px"[\s\S]*?color: "var\(--text-secondary\)"[\s\S]*?fontWeight: 400/);
 
 // 4) 长英文名/URL 也要能断，否则 break-word 不够，卡片会横向溢出撑破网格
 assert.match(
